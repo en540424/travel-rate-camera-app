@@ -32,7 +32,8 @@ import {
 import { useT } from '@/i18n';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { converterAmounts, converterSaveValues } from '@/utils/save-values-core';
-import { parseDecimalInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
+import { NumberInputError } from '@/components/number-input-error';
 
 async function copySelectedImageToPhotos(uri: string): Promise<string | undefined> {
   const docsDir = FileSystem.documentDirectory;
@@ -73,7 +74,9 @@ export default function ConverterScreen() {
   const isDomestic = isDomesticTrip(activeTrip);
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
   const tripRate = activeTrip?.manual_rate ?? 0;
-  const amount = parseDecimalInput(amountText) || 0;
+  // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は 0 として扱い保存できない。欄の下に理由を出す）
+  const amountParse = parseNumberInput(amountText, { kind: 'amount', decimalSeparator: deviceDecimalSeparator() });
+  const amount = amountParse.ok ? amountParse.value : 0;
   const isReverse = !!activeTrip && !isDomestic && direction === 'FROM_JPY';
   // JPY旅行は入力を整数円へ正規化する（`normalizeJpyInput`）。保存する`foreign_amount`/`jpy_amount`も
   // この値を使い、小数JPYを新たにDBへ入れない。外貨→円の換算値はここでは丸めない（従来どおり）
@@ -297,6 +300,7 @@ export default function ConverterScreen() {
               {isReverse ? `${homeSymbol(homeCurrency)} ${homeCurrency}` : `${currencyInfo.symbol} ${currency}`}
             </ThemedText>
           </View>
+          <NumberInputError result={amountParse} text={amountText} />
 
           {/* 換算結果カード */}
           <View style={styles.resultBox}>

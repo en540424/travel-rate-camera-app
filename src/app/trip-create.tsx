@@ -11,7 +11,8 @@ import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { formatJpy } from '@/utils/format';
-import { parseDecimalInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator, parseBudgetInput, parseNumberInput } from '@/utils/decimal-input';
+import { NumberInputError } from '@/components/number-input-error';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -37,8 +38,15 @@ export default function TripCreateScreen() {
   const creatingRef = useRef(false);
 
   const isJpy = currency === 'JPY';
-  const rateNum = parseDecimalInput(rate);
-  const canCreate = name.trim() !== '' && (isJpy || rateNum > 0);
+  // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は保存しない。欄の下に理由を出す）
+  const decimalSeparator = deviceDecimalSeparator();
+  const rateParse = parseNumberInput(rate, { kind: 'rate', decimalSeparator });
+  const rateNum = rateParse.ok ? rateParse.value : NaN;
+  const budgetInput = parseBudgetInput(budget, decimalSeparator);
+  const budgetParse = budgetInput.parsed;
+  // 予算は空欄なら 0（今までどおり）。読めない入力の時は作成・保存できない（黙って 0 や途中の値にしない）
+  const budgetOk = budgetInput.ok;
+  const canCreate = name.trim() !== '' && (isJpy || rateNum > 0) && budgetOk;
 
   const previewJpy = !isJpy && rateNum > 0 ? Math.round(10 * rateNum) : null;
 
@@ -74,9 +82,10 @@ export default function TripCreateScreen() {
     const nm = name.trim();
     if (!nm) return;
     const cur = currency;
-    const r = cur === 'JPY' ? 0 : parseDecimalInput(rate) || 0;
+    const r = cur === 'JPY' ? 0 : rateParse.ok ? rateParse.value : 0;
     if (cur !== 'JPY' && r <= 0) return;
-    const bud = parseDecimalInput(budget) || 0;
+    if (!budgetOk) return;
+    const bud = budgetInput.value;
 
     const dates = validateDates();
     if (dates == null) return;
@@ -167,6 +176,7 @@ export default function TripCreateScreen() {
               />
               <ThemedText style={styles.rateSuffix}>円</ThemedText>
             </View>
+            <NumberInputError result={rateParse} text={rate} />
             <View style={styles.preview}>
               <ThemedText style={styles.previewLabel}>換算プレビュー</ThemedText>
               <ThemedText style={styles.previewValue}>
@@ -192,6 +202,7 @@ export default function TripCreateScreen() {
               keyboardType="number-pad"
             />
           </View>
+          <NumberInputError result={budgetParse} text={budget} />
           <ThemedText style={styles.hint}>予算は0以上で入力できます（0でも作成できます）</ThemedText>
         </View>
 

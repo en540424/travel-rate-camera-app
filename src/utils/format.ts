@@ -36,6 +36,11 @@ export function formatForeign(amount: number, code: CurrencyCode): string {
 export function formatRate(ratePerUnit: number, code: CurrencyCode): string {
   if (code === 'JPY') return NO_CONVERSION;
   if (ratePerUnit <= 0) return RATE_UNSET;
+  // 小数2桁で 0.00 になる小さいレート（0.005 未満）だけ有効数字3桁で出す（Human 決定 H-GX10 の条件8：表示の丸めで 0 にしない）。
+  // 0.005 以上は今の表示のまま
+  if (ratePerUnit < 0.005) {
+    return `1 ${code} = ¥${ratePerUnit.toLocaleString('ja-JP', { maximumSignificantDigits: 3 })}`;
+  }
   return `1 ${code} = ¥${ratePerUnit.toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 

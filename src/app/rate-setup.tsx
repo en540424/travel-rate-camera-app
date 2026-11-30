@@ -10,7 +10,8 @@ import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { formatJpy } from '@/utils/format';
-import { parseDecimalInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator, formatNumberForInput, parseNumberInput } from '@/utils/decimal-input';
+import { NumberInputError } from '@/components/number-input-error';
 
 export default function RateSetupScreen() {
   const { saveRate } = useRates();
@@ -20,11 +21,14 @@ export default function RateSetupScreen() {
   const isJpy = currency === 'JPY';
   const c = CURRENCIES[currency];
 
+  // 初期値は端末の小数点で書く（読み戻すと同じ値。小数点が分からない間は今の String と同じ文字列）
   const [rate, setRate] = useState(
-    activeTrip && activeTrip.manual_rate > 0 ? String(activeTrip.manual_rate) : '',
+    activeTrip && activeTrip.manual_rate > 0 ? formatNumberForInput(activeTrip.manual_rate, deviceDecimalSeparator()) : '',
   );
 
-  const rateNum = parseDecimalInput(rate);
+  // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は保存しない。欄の下に理由を出す）
+  const rateParse = parseNumberInput(rate, { kind: 'rate', decimalSeparator: deviceDecimalSeparator() });
+  const rateNum = rateParse.ok ? rateParse.value : NaN;
   const validRate = isFinite(rateNum) && rateNum > 0;
   const examples = c.decimals > 0 ? [4.99, 24.0] : [1000, 5000];
 
@@ -109,6 +113,7 @@ export default function RateSetupScreen() {
                   />
                   <ThemedText style={styles.rateSuffix}>円</ThemedText>
                 </View>
+                <NumberInputError result={rateParse} text={rate} />
               </View>
 
               {/* 保存済み記録への影響についての注記（仕様であり不具合ではないことを明記） */}

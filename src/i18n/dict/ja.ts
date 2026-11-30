@@ -38,6 +38,10 @@ export const ja = {
   'rateSetup.homeOnlyNoConversion': '{currency}のみ（換算なし）',
   'tripCreated.body': 'この旅行がアクティブになりました。カメラで読み取った価格は{currency}換算で記録されます。',
   'tripCreated.rateHintWarn': 'この旅行で使うレートを設定してください。設定するまで{currency}換算は表示されません。',
+  'numberInput.error.ambiguous': '桁区切りか小数点か判断できません。桁区切りを入れずに入力してください（小数なら {example} のように入力できます）',
+  'numberInput.error.invalid': '数字と小数点（1つ）だけで入力してください',
+  'numberInput.error.negative': 'マイナスの値は入力できません',
+  'numberInput.error.tooPrecise': '桁数が多すぎます',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;

@@ -5,7 +5,7 @@
  *      `isJpyMode ? 'number-pad' : 'decimal-pad'`）と同じ文字列（負・NaN・Infinity・境界の値も）
  *   2. 円以外は `formatMoney`・`describeRate`（円の記号を出さない・通貨の桁で丸める）
  */
-import { equal, deepEqual } from 'node:assert/strict';
+import { equal, deepEqual, ok } from 'node:assert/strict';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
@@ -171,4 +171,18 @@ test('isLargeHomeAmount：円以外は書式化した文字列が8文字以上�
 test('isLargeHomeAmount：TWD の境界（NT$999 は false・NT$1,000 は true）', () => {
   equal(F.isLargeHomeAmount(999, 'TWD'), false);
   equal(F.isLargeHomeAmount(1000, 'TWD'), true);
+});
+
+test('formatRate：0.005 以上のレートは置き換える前の式と同じ・0.005 未満は 0.00 にしない（H-GX10 の条件8）', () => {
+  const old = (r, code) =>
+    code === 'JPY' ? '変換なし' : r <= 0 ? 'レート未設定' : `1 ${code} = ¥${r.toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const rs = [...RATES, 0.005, 0.00500001, 0.0049999, 0.01, 0.1, 152.5, 1e6, NaN, Infinity];
+  for (let i = 0; i < 5000; i++) rs.push(0.005 + Math.random() * 1000);
+  for (const code of CODES) {
+    for (const r of rs) if (!(r < 0.005) || r <= 0 || Number.isNaN(r)) equal(F.formatRate(r, code), old(r, code), `${code} ${r}`);
+  }
+  equal(F.formatRate(0.001, 'USD'), '1 USD = ¥0.001');
+  equal(F.formatRate(0.000729927, 'USD'), '1 USD = ¥0.00073');
+  equal(F.formatRate(0.0049999, 'USD'), '1 USD = ¥0.005');
+  for (const r of [1e-9, 0.000001, 0.0001, 0.004]) ok(!/¥0(\.0+)?$/.test(F.formatRate(r, 'KRW')), String(r));
 });

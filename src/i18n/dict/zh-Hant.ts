@@ -35,4 +35,8 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'rateSetup.homeOnlyNoConversion': '僅 {currency}（不換算）',
   'tripCreated.body': '此旅行已啟用。相機讀取的價格會換算為 {currency} 後記錄。',
   'tripCreated.rateHintWarn': '請設定此旅行使用的匯率。設定前不會顯示 {currency} 換算。',
+  'numberInput.error.ambiguous': '無法判斷是千位分隔符號還是小數點。請不要輸入千位分隔符號（若為小數，可輸入 {example}）。',
+  'numberInput.error.invalid': '請只輸入數字和一個小數點。',
+  'numberInput.error.negative': '無法輸入負數。',
+  'numberInput.error.tooPrecise': '位數過多。',
 };

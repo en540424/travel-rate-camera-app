@@ -1,32 +1,156 @@
 /**
- * 数値入力の小数点の正規化（GX-07 の完了条件・2026-11-30）。
+ * 数値入力の読み取り（GX-07 の完了条件・2026-11-30 Human 正式方針「レート入力の小数点」）。
  *
- * iPhone の `decimal-pad` は端末の地域の小数点を出す（ドイツ・フランス等の地域では「,」）。今の `parseFloat('12,5')` は
- * 12 を返すので、12.5 のつもりの額が 12 で保存される。ここでは**数字と「,」1つだけの入力**（`12,5`・`,5`・`0,075`）の
- * 「,」を小数点として読む。次の入力は `parseFloat` にそのまま渡すので、今と同じ値になる：
- *   - 「,」が無い入力（`decimal-pad` の「.」・`number-pad` の数字だけ）。日本・米国の地域の端末で打てる入力はすべてこれ
- *   - 「,」が2つ以上・「.」や指数・符号・空白と混在する入力（貼り付けた `1.234,5`・`1,5e3` 等）
- *   - **3桁区切りかもしれない入力**：整数部に 0 以外の数字があり「,」の後がちょうど3桁（`1,980`・`12,500`）。今の値（1・12）の
- *     まま。貼り付けた3桁区切りの値を新しい値に変えない（Fable 5.2 の監査 S-5）。端末の小数点で決める方式は
- *     `expo-localization`（GX-02・Build が要る）の後に検討する
+ * ■ 方針（Human 決定 2026-11-30）
+ *   - 端末の小数点（`decimalSeparator`）に合わせて読む。「,」の地域では `4,825` → 4.825、「.」の地域では `4.825` → 4.825
+ *   - 桁区切りか小数点か分からない入力は推測で変えず、**検証エラー**（`ambiguous`）にする。`4,825` を黙って 4 にしない
+ *   - 文字列の全体を検査する。不正な文字列（`12abc`・`1.234,5`・`1,5e3`・符号）を途中まで読んで保存しない
+ *   - 区切り記号が無い入力（`1980`）と、「.」1つの入力（`4.825`・`0.001`）は、端末の小数点が「,」と分かっている時を除き
+ *     今の `parseFloat` と同じ値（日本・米国の地域の端末で打てる入力はすべてこれ。既存の利用者の値は変わらない）
+ *
+ * ■ 桁区切りと読める形
+ *   区切り記号がちょうど1つで、その前が `1`〜`999`（先頭が0でない1〜3桁）、後がちょうど3桁の数字（`1,980`・`4.825`・`152,500`）。
+ *   この形は、区切り記号が端末の小数点と同じ時だけ小数として読む。端末の小数点が分からない（`null`）時は「.」とみなす
+ *   （今の `parseFloat` と同じ。`4.825` は 4.825、`4,825` は曖昧）。それ以外の形の区切り記号1つ（`12,5`・`0,075`・`1234,567`・
+ *   `,5`）は桁区切りにならないので、どちらの記号でも小数点として読む
+ *
+ * ■ 価格欄とレート欄の違い（`kind`）
+ *   構文の規則は同じ（どちらも曖昧なら読まない）。違いは値の範囲：レート（`rate`）は 0 より大きい値だけ、
+ *   価格・予算（`amount`）は 0 を許す（画面側が「0 は保存しない」を今までどおり判定する）
  *
  * 値の import を持たない（`edit-amount-core` など値の import を持たない純粋モジュールにも注入できるようにする）。
  */
 
-// 前後の空白は許す（`parseFloat` も先頭の空白を読み飛ばす。db-guardian の任意の改善）
-const COMMA_DECIMAL = /^\s*(\d*),(\d+)\s*$/;
+export type DecimalSeparator = '.' | ',';
 
-/** 数字と「,」1つだけで、3桁区切りと読める形でなければ、その「,」を「.」にした文字列。それ以外はそのまま */
-export function normalizeDecimalText(text: string): string {
-  if (typeof text !== 'string') return text;
-  const m = COMMA_DECIMAL.exec(text);
-  if (!m) return text;
-  const [, intPart, fracPart] = m;
-  if (fracPart.length === 3 && /[1-9]/.test(intPart)) return text; // 3桁区切りかもしれない
-  return `${intPart}.${fracPart}`;
+export type NumberInputKind = 'rate' | 'amount';
+
+export type NumberInputError =
+  /** 空欄（空白だけを含む） */
+  | 'empty'
+  /** 数字と区切り記号1つ以外を含む・区切り記号が2つ以上・「.」と「,」の混在・区切り記号だけ */
+  | 'invalid'
+  /** 桁区切りか小数点か分からない（`4,825` を「.」の地域・小数点が分からない端末で入れた等） */
+  | 'ambiguous'
+  /** 先頭に「-」（負の値） */
+  | 'negative'
+  /** 有効数字が17桁を超える（倍精度で表せない桁） */
+  | 'tooPrecise'
+  /** レートが 0（レートは 0 より大きい値だけ） */
+  | 'nonPositive';
+
+export type NumberInputResult = { ok: true; value: number } | { ok: false; error: NumberInputError };
+
+// 倍精度の最短表記（`String(x)`）は最大17桁。保存済みの値を初期値にして読み戻しても止まらない上限
+export const MAX_SIGNIFICANT_DIGITS = 17;
+
+const GROUP_HEAD = /^[1-9]\d{0,2}$/;
+
+/** 数値入力の文字列を読む。前後の空白は無視する（`parseFloat` も先頭の空白を読み飛ばす） */
+export function parseNumberInput(
+  text: string,
+  options: { kind: NumberInputKind; decimalSeparator: DecimalSeparator | null },
+): NumberInputResult {
+  if (typeof text !== 'string') return { ok: false, error: 'invalid' };
+  const s = text.trim();
+  if (s === '') return { ok: false, error: 'empty' };
+  if (s[0] === '-') return { ok: false, error: /^-[\d.,]+$/.test(s) ? 'negative' : 'invalid' };
+  if (!/^[\d.,]+$/.test(s)) return { ok: false, error: 'invalid' };
+
+  const seps = s.replace(/\d/g, '');
+  if (seps.length > 1) return { ok: false, error: 'invalid' };
+
+  let intPart = s;
+  let fracPart = '';
+  if (seps.length === 1) {
+    const sep = seps as DecimalSeparator;
+    const i = s.indexOf(sep);
+    intPart = s.slice(0, i);
+    fracPart = s.slice(i + 1);
+    if (intPart === '' && fracPart === '') return { ok: false, error: 'invalid' };
+    // 先頭の0は除いて見る（`01,980` も桁区切りと読める形。`0,500`・`00,500` は除くと空なので小数。Fable 5.2 の監査 S1）
+    const groupingShape = fracPart.length === 3 && GROUP_HEAD.test(intPart.replace(/^0+/, ''));
+    if (groupingShape && sep !== (options.decimalSeparator ?? '.')) return { ok: false, error: 'ambiguous' };
+  }
+
+  const significant = `${intPart}${fracPart}`.replace(/^0+/, '').replace(/0+$/, '');
+  if (significant.length > MAX_SIGNIFICANT_DIGITS) return { ok: false, error: 'tooPrecise' };
+
+  const value = Number(`${intPart === '' ? '0' : intPart}${fracPart === '' ? '' : `.${fracPart}`}`);
+  if (!Number.isFinite(value)) return { ok: false, error: 'tooPrecise' };
+  if (options.kind === 'rate' && !(value > 0)) return { ok: false, error: 'nonPositive' };
+  return { ok: true, value };
 }
 
-/** 数値入力の文字列を数として読む（`parseFloat` と同じ。「,」の小数点だけ先に正規化する）。読めなければ NaN */
-export function parseDecimalInput(text: string): number {
-  return parseFloat(normalizeDecimalText(text));
+/**
+ * 保存済みのレートを入力欄の初期値にする（端末の小数点で書く。読み戻すと同じ値）。
+ * 0 以下・不正は空欄。指数表記（`1e-7`）にならないように小数で書く
+ */
+export function formatNumberForInput(value: number, decimalSeparator: DecimalSeparator | null): string {
+  if (!Number.isFinite(value) || !(value > 0)) return '';
+  const s = expandExponent(String(value));
+  return decimalSeparator === ',' ? s.replace('.', ',') : s;
+}
+
+/**
+ * 記録の編集の金額欄を読む（H-GX10・Fable 5.2 の監査 S2：画面から出した純粋関数）。読めた値は `String` にして
+ * `resolveEditedAmount`・`previewHomeAmount` へ渡す（`parseFloat(String(x)) === x` なので、「,」の無い入力は今までと同じ値）。
+ * 読めない入力は空欄と同じ文字列（保存しない）
+ */
+export function parseEditAmountText(
+  amount: string,
+  decimalSeparator: DecimalSeparator | null,
+): { parsed: NumberInputResult; text: string } {
+  const parsed = parseNumberInput(amount, { kind: 'amount', decimalSeparator });
+  return { parsed, text: parsed.ok ? String(parsed.value) : '' };
+}
+
+/**
+ * 旅行の予算欄を読む（作成・編集）。空欄は今までどおり 0。読めない入力は `ok: false`（作成・保存できない。黙って 0 や
+ * 途中の値にしない）
+ */
+export function parseBudgetInput(
+  budget: string,
+  decimalSeparator: DecimalSeparator | null,
+): { parsed: NumberInputResult; ok: boolean; value: number } {
+  const parsed = parseNumberInput(budget, { kind: 'amount', decimalSeparator });
+  if (parsed.ok) return { parsed, ok: true, value: parsed.value };
+  return { parsed, ok: parsed.error === 'empty', value: 0 };
+}
+
+/**
+ * 数を表す文字列（`String(x)` の形：「.」の小数・指数表記もあり得る）を、入力欄の初期値の形にする。
+ * 指数表記は展開し、端末の小数点が「,」なら「.」を「,」にする（読み戻すと同じ値。db-guardian S1：記録の編集の初期値）。
+ * 小数点が分からない間は、指数表記でない文字列をそのまま返す
+ */
+export function localizeNumberText(text: string, decimalSeparator: DecimalSeparator | null): string {
+  if (typeof text !== 'string') return text;
+  const s = expandExponent(text);
+  return decimalSeparator === ',' ? s.replace('.', ',') : s;
+}
+
+/** `String(x)` の指数表記（`2.97e-7`・`1e+21`）を、同じ桁の並びの小数の文字列にする（桁を丸めない） */
+function expandExponent(s: string): string {
+  const m = /^(\d+)(?:\.(\d+))?e([+-]\d+)$/i.exec(s);
+  if (!m) return s;
+  const digits = `${m[1]}${m[2] ?? ''}`;
+  const point = m[1].length + Number(m[3]); // 小数点の位置（digits の先頭から）
+  if (point <= 0) return `0.${'0'.repeat(-point)}${digits}`;
+  if (point >= digits.length) return `${digits}${'0'.repeat(point - digits.length)}`;
+  return `${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
+/**
+ * 端末の数字の地域の小数点。**GX-02（`expo-localization`・Build が要る）までは `null`（分からない）**。
+ * 表示言語（`src/i18n` の `Intl` のロケール）からは推測しない（表示言語と数字の地域は別。Human 決定 H-GX10）。
+ * Hermes の `Intl.NumberFormat()` の既定のロケールが地域を表すかは実機で確かめていないので使わない。
+ * `null` の間は「.」とみなすので、「,」の地域の端末で `4,825` を入れると 4.825 ではなく検証エラー（誤保存はしない）
+ */
+export function deviceDecimalSeparator(): DecimalSeparator | null {
+  return null;
+}
+
+/** 入力欄の下に出す検証エラーの例（曖昧な入力を、末尾に0を足して小数と分かる形にしたもの。`4,825` → `4,8250`） */
+export function ambiguousExample(text: string): string {
+  return `${text.trim()}0`;
 }

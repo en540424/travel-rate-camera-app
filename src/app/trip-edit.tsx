@@ -14,7 +14,8 @@ import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { homeSymbol } from '@/utils/format';
 import { tripHomeCurrency } from '@/utils/home-currency-core';
-import { parseDecimalInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator, formatNumberForInput, parseBudgetInput, parseNumberInput } from '@/utils/decimal-input';
+import { NumberInputError } from '@/components/number-input-error';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -48,8 +49,9 @@ export default function TripEditScreen() {
       setName(trip.name);
       setCurrency(trip.base_currency);
       origCurrencyRef.current = trip.base_currency;
-      setRate(trip.manual_rate > 0 ? String(trip.manual_rate) : '');
-      setBudget(trip.budget_jpy > 0 ? String(trip.budget_jpy) : '');
+      // 初期値は端末の小数点で書く（読み戻すと同じ値。小数点が分からない間は今の String と同じ文字列）
+      setRate(formatNumberForInput(trip.manual_rate, deviceDecimalSeparator()));
+      setBudget(formatNumberForInput(trip.budget_jpy, deviceDecimalSeparator()));
       setStartDate(trip.started_at ?? '');
       setEndDate(trip.ended_at ?? '');
       setMakeActive(trip.is_active === 1);
@@ -84,7 +86,14 @@ export default function TripEditScreen() {
   }
 
   const isJpy = currency === 'JPY';
-  const canSave = name.trim() !== '' && (isJpy || parseDecimalInput(rate) > 0);
+  // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は保存しない。欄の下に理由を出す）
+  const decimalSeparator = deviceDecimalSeparator();
+  const rateParse = parseNumberInput(rate, { kind: 'rate', decimalSeparator });
+  const budgetInput = parseBudgetInput(budget, decimalSeparator);
+  const budgetParse = budgetInput.parsed;
+  // 予算は空欄なら 0（今までどおり）。読めない入力の時は作成・保存できない（黙って 0 や途中の値にしない）
+  const budgetOk = budgetInput.ok;
+  const canSave = name.trim() !== '' && (isJpy || (rateParse.ok && rateParse.value > 0)) && budgetOk;
   const isAlreadyActive = activeTrip?.id === trip.id;
 
   /** 期間の入力チェック。問題があればAlertを出してnullを返す（保存はしない） */
@@ -114,9 +123,10 @@ export default function TripEditScreen() {
     const nm = name.trim();
     if (!nm) return;
     const cur = currency;
-    const r = cur === 'JPY' ? 0 : parseDecimalInput(rate) || 0;
+    const r = cur === 'JPY' ? 0 : rateParse.ok ? rateParse.value : 0;
     if (cur !== 'JPY' && r <= 0) return;
-    const bud = parseDecimalInput(budget) || 0;
+    if (!budgetOk) return;
+    const bud = budgetInput.value;
     const dates = validateDates();
     if (dates == null) return;
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（P0-08）。
@@ -252,6 +262,7 @@ export default function TripEditScreen() {
               <TextInput style={styles.rateInput} value={rate} onChangeText={setRate} placeholder={`例 ${getRateInputExample(currency)}`} placeholderTextColor={color.faint2} keyboardType="decimal-pad" />
               <ThemedText style={styles.rateSuffix}>円</ThemedText>
             </View>
+            <NumberInputError result={rateParse} text={rate} />
             <View style={styles.warnBanner}>
               <ThemedText style={styles.warnText}>
                 ⚠ レートを変えると保存済みの記録に影響します。保存済みは保存時のレートを維持します。
@@ -266,6 +277,7 @@ export default function TripEditScreen() {
             <ThemedText style={styles.budgetPrefix}>{homeSymbol(tripHomeCurrency(trip))}</ThemedText>
             <TextInput style={styles.budgetInput} value={budget} onChangeText={setBudget} placeholder="60000" placeholderTextColor={color.faint2} keyboardType="number-pad" />
           </View>
+          <NumberInputError result={budgetParse} text={budget} />
         </View>
 
         <View style={styles.field}>

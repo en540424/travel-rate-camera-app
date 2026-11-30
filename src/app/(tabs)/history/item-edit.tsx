@@ -23,7 +23,13 @@ import { itemStackBaseOf } from '@/utils/item-route-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 import { amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
 import { useT } from '@/i18n';
-import { normalizeDecimalText } from '@/utils/decimal-input';
+import { deviceDecimalSeparator, localizeNumberText, parseEditAmountText } from '@/utils/decimal-input';
+import { NumberInputError, numberInputErrorMessage } from '@/components/number-input-error';
+
+/** 金額欄の入力を、全体を検査して読む（H-GX10・`utils/decimal-input.ts` の `parseEditAmountText`） */
+function parseEditAmount(amount: string) {
+  return parseEditAmountText(amount, deviceDecimalSeparator());
+}
 
 export default function ItemEditScreen() {
   const t = useT();
@@ -158,12 +164,16 @@ export default function ItemEditScreen() {
       // JPYは整数円で表示・編集する（一覧の`formatJpy`と同じ`Math.round`）。DBに小数JPYが残っている既存記録でも
       // 欄には丸めた値を出し、金額を触らなければ`resolveEditedAmount`が同値と判定してDBの値は書き換えない。
       // 式は `utils/edit-amount-core.ts` の `initialAmountText`（基準通貨が円の記録は今の式のまま・GX-06 段階 c・SF3）
-      const initialAmount = initialAmountText({
-        currency: item.currency,
-        foreignAmount: item.foreign_amount,
-        jpyAmount: item.jpy_amount,
-        home: editHomeContextFor(item),
-      });
+      // 端末の小数点で書く（読み戻すと同じ値。小数点が分からない間は今の文字列のまま・db-guardian S1）
+      const initialAmount = localizeNumberText(
+        initialAmountText({
+          currency: item.currency,
+          foreignAmount: item.foreign_amount,
+          jpyAmount: item.jpy_amount,
+          home: editHomeContextFor(item),
+        }),
+        deviceDecimalSeparator(),
+      );
       const initialMemo = item.memo ?? '';
       const initialIsPurchased = (item.is_purchased ?? 0) === 1;
       const initialPhotoUri = item.image_uri ?? null;
@@ -318,9 +328,10 @@ export default function ItemEditScreen() {
   const isForeign = !isDomesticRecord(item);
   // JPYは`resolveEditedAmount`と同じ規則（parseFloat→Math.round）で見せる。保存される値とプレビューを一致させる。
   // 式は `utils/edit-amount-core.ts` の `previewHomeAmount`（基準通貨が円の記録は今の式のまま・GX-06 段階 c・SF3）
+  const amountInput = parseEditAmount(amount);
   const previewJpy = previewHomeAmount({
     currency: item.currency,
-    text: normalizeDecimalText(amount),
+    text: amountInput.text,
     currentForeignAmount: item.foreign_amount,
     currentJpyAmount: item.jpy_amount,
     rateUsed: item.rate_used,
@@ -398,9 +409,10 @@ export default function ItemEditScreen() {
     // それでも最後の未保存フラグ解除と`router.back()`は無条件に走っていたため、
     // 「金額欄を空にして保存 → メモ等だけ保存され、金額は旧値のまま画面が閉じる」という
     // ユーザーへ何も伝えない不整合があった。不正ならDBへ一切触らず、画面に留まって知らせる。
+    const editAmount = parseEditAmount(amount);
     const amountResolution = resolveEditedAmount({
       currency: current.currency,
-      text: normalizeDecimalText(amount),
+      text: editAmount.text,
       currentForeignAmount: current.foreign_amount,
       currentJpyAmount: current.jpy_amount,
       rateUsed: current.rate_used,
@@ -409,7 +421,8 @@ export default function ItemEditScreen() {
     if (!amountResolution.ok) {
       Alert.alert(
         '金額を確認してください',
-        '金額は0より大きい数値で入力してください。',
+        // 読めない入力（曖昧・不正・負）はその理由。空欄・0 は今までの文
+        numberInputErrorMessage(editAmount.parsed, amount, t) ?? '金額は0より大きい数値で入力してください。',
         [{ text: 'OK' }],
       );
       return;
@@ -564,6 +577,7 @@ export default function ItemEditScreen() {
                   : item.home_currency}
               </ThemedText>
             </View>
+            <NumberInputError result={amountInput.parsed} text={amount} />
           </View>
 
           {/* 円換算プレビュー */}
