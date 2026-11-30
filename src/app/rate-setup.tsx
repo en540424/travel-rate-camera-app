@@ -9,7 +9,9 @@ import { CURRENCIES, getRateInputExample } from '@/constants/currencies';
 import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
-import { formatJpy } from '@/utils/format';
+import { formatHomeAmount, formatManualRate } from '@/utils/format';
+import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { useT } from '@/i18n';
 import { deviceDecimalSeparator, formatNumberForInput, parseNumberInput } from '@/utils/decimal-input';
 import { NumberInputError } from '@/components/number-input-error';
 
@@ -18,7 +20,10 @@ export default function RateSetupScreen() {
   const { activeTrip, editTrip } = useTrips();
 
   const currency = activeTrip?.base_currency ?? 'USD';
-  const isJpy = currency === 'JPY';
+  const t = useT();
+  // 国内（現地通貨＝基準通貨）と基準通貨（GX-06 旧い国内判定の置き換え。基準通貨が円の旅行では旧い「現地通貨が円か」の判定と同じ値）
+  const isJpy = isDomesticTrip(activeTrip);
+  const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
   const c = CURRENCIES[currency];
 
   // 初期値は端末の小数点で書く（読み戻すと同じ値。小数点が分からない間は今の String と同じ文字列）
@@ -38,9 +43,10 @@ export default function RateSetupScreen() {
       return;
     }
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（S-08）。
-    // 保存ロジック本体（saveRate/editTrip）・保存時レート固定仕様は変更しない。
+    // 保存ロジック本体（saveRate/editTrip）・保存時レート固定仕様は変更しない（saveRate を呼ぶ条件だけ GX-06 で基準通貨が円の時に限った）。
     try {
-      await saveRate(currency, rateNum);
+      // 予備のレート表（exchange_rates）は「1単位あたりの円」なので、基準通貨が円の旅行の時だけ書く（設計書 §6・S1）
+      if (homeCurrency === 'JPY') await saveRate(currency, rateNum);
       await editTrip(activeTrip.id, { manual_rate: rateNum });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.back();
@@ -73,11 +79,11 @@ export default function RateSetupScreen() {
               <ThemedText style={styles.heroTrip} numberOfLines={1}>{activeTrip.name}</ThemedText>
               {isJpy ? (
                 <View style={styles.heroDirRow}>
-                  <CurrencyFlagImage currency="JPY" size={13} outlined />
+                  <CurrencyFlagImage currency={homeCurrency} size={13} outlined />
                   <ThemedText style={styles.heroDir}>国内</ThemedText>
                 </View>
               ) : (
-                <ThemedText style={styles.heroDir}>{`${currency} → JPY`}</ThemedText>
+                <ThemedText style={styles.heroDir}>{`${currency} → ${homeCurrency}`}</ThemedText>
               )}
             </View>
             <ThemedText style={styles.heroLabel}>現在のレート</ThemedText>
@@ -86,13 +92,21 @@ export default function RateSetupScreen() {
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.55}>
-              {isJpy ? '円のみ（換算なし）' : activeTrip.manual_rate > 0 ? `1 ${currency} = ¥${activeTrip.manual_rate}` : 'レート未設定'}
+              {isJpy
+                ? homeCurrency === 'JPY'
+                  ? '円のみ（換算なし）'
+                  : t('rateSetup.homeOnlyNoConversion', { currency: homeCurrency })
+                : activeTrip.manual_rate > 0
+                  ? formatManualRate(activeTrip.manual_rate, currency, homeCurrency)
+                  : 'レート未設定'}
             </ThemedText>
           </View>
 
           {isJpy ? (
             <ThemedText style={styles.jpyNote}>
-              この旅行は日本円（国内モード）のため、為替レートの設定は不要です。
+              {homeCurrency === 'JPY'
+                ? 'この旅行は日本円（国内モード）のため、為替レートの設定は不要です。'
+                : t('rateSetup.domesticNote', { currency: homeCurrency })}
             </ThemedText>
           ) : (
             <>
@@ -111,7 +125,7 @@ export default function RateSetupScreen() {
                     placeholderTextColor={color.faint2}
                     returnKeyType="done"
                   />
-                  <ThemedText style={styles.rateSuffix}>円</ThemedText>
+                  <ThemedText style={styles.rateSuffix}>{homeCurrency === 'JPY' ? '円' : homeCurrency}</ThemedText>
                 </View>
                 <NumberInputError result={rateParse} text={rate} />
               </View>
@@ -119,7 +133,9 @@ export default function RateSetupScreen() {
               {/* 保存済み記録への影響についての注記（仕様であり不具合ではないことを明記） */}
               <View style={styles.noteCard}>
                 <ThemedText style={styles.noteCardText}>
-                  ⓘ 新しいレートは、これから保存する記録に使われます。すでに保存した記録の円換算額は、保存した時点のレートのまま変わりません（仕様です）。
+                  {homeCurrency === 'JPY'
+                    ? 'ⓘ 新しいレートは、これから保存する記録に使われます。すでに保存した記録の円換算額は、保存した時点のレートのまま変わりません（仕様です）。'
+                    : t('rateSetup.savedRecordsNote', { currency: homeCurrency })}
                 </ThemedText>
               </View>
 
@@ -133,13 +149,18 @@ export default function RateSetupScreen() {
                     </ThemedText>
                     <ThemedText style={styles.previewArrow}>→</ThemedText>
                     <ThemedText style={styles.previewTo}>
-                      {validRate ? `約 ${formatJpy(Math.round(amt * rateNum))}` : '—'}
+                      {/* 円は今の式（整数に丸めて formatJpy）。円以外は通貨の桁で丸める formatMoney */}
+                      {validRate ? `約 ${formatHomeAmount(homeCurrency === 'JPY' ? Math.round(amt * rateNum) : amt * rateNum, homeCurrency)}` : '—'}
                     </ThemedText>
                   </View>
                 ))}
               </View>
 
-              <ThemedText style={styles.note}>ⓘ 保存するとメイン画面・履歴の円換算に反映されます</ThemedText>
+              <ThemedText style={styles.note}>
+                {homeCurrency === 'JPY'
+                  ? 'ⓘ 保存するとメイン画面・履歴の円換算に反映されます'
+                  : t('rateSetup.reflectNote', { currency: homeCurrency })}
+              </ThemedText>
             </>
           )}
         </ScrollView>

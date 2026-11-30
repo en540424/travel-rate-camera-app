@@ -330,3 +330,28 @@ test('配線：3画面とも計算・保存に isDomesticTrip と tripHomeCurren
     ok(!src.includes('globalRate = rates[selectedCurrency]') || p.endsWith('index.tsx'), `${p}: 予備のレートを直接使っている`);
   }
 });
+
+test('旧い国内判定の置き換え：レート設定・旅行の編集は基準通貨と比べ、円基準の予備のレート表（saveRate）は基準通貨が円の時だけ書く', () => {
+  const PINS = {
+    '../app/rate-setup.tsx': [
+      'const isJpy = isDomesticTrip(activeTrip);',
+      "const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';",
+      "if (homeCurrency === 'JPY') await saveRate(currency, rateNum);",
+    ],
+    '../app/trip-edit.tsx': [
+      'const homeCurrency = tripHomeCurrency(trip);',
+      'const isJpy = currency === homeCurrency;',
+      'const r = cur === homeCurrency ? 0 : rateParse.ok ? rateParse.value : 0;',
+      'if (cur !== homeCurrency && r <= 0) return;',
+      "const canSave = name.trim() !== '' && (isJpy || (rateParse.ok && rateParse.value > 0)) && budgetOk;",
+      "if (homeCurrency === 'JPY' && cur !== homeCurrency && r > 0) await saveRate(cur, r);",
+    ],
+  };
+  for (const [p, pins] of Object.entries(PINS)) {
+    const src = readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    for (const pin of pins) ok(src.includes(pin), `${p}: ${pin}`);
+    // 旧い判定（現地通貨を 'JPY' と比べる）が残っていない（Fable 5.2 の監査 nit 2）
+    ok(!/(?:cur|currency) [!=]== 'JPY'/.test(src), `${p}: 旧い判定が残っている`);
+    ok((src.match(/saveRate\(/g) ?? []).length === 1, `${p}: saveRate の呼び出しは1か所`);
+  }
+});

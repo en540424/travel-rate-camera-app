@@ -85,7 +85,10 @@ export default function TripEditScreen() {
     );
   }
 
-  const isJpy = currency === 'JPY';
+  // 国内（現地通貨＝基準通貨）。基準通貨は旅行の `target_currency`（記録がある旅行では変えない・H-GX03）。
+  // 基準通貨が円の旅行では旧い「現地通貨が円か」の判定と同じ値（GX-06 旧い国内判定の置き換え）
+  const homeCurrency = tripHomeCurrency(trip);
+  const isJpy = currency === homeCurrency;
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は保存しない。欄の下に理由を出す）
   const decimalSeparator = deviceDecimalSeparator();
   const rateParse = parseNumberInput(rate, { kind: 'rate', decimalSeparator });
@@ -123,14 +126,14 @@ export default function TripEditScreen() {
     const nm = name.trim();
     if (!nm) return;
     const cur = currency;
-    const r = cur === 'JPY' ? 0 : rateParse.ok ? rateParse.value : 0;
-    if (cur !== 'JPY' && r <= 0) return;
+    const r = cur === homeCurrency ? 0 : rateParse.ok ? rateParse.value : 0;
+    if (cur !== homeCurrency && r <= 0) return;
     if (!budgetOk) return;
     const bud = budgetInput.value;
     const dates = validateDates();
     if (dates == null) return;
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（P0-08）。
-    // 保存ロジック本体（editTrip/saveRate/switchTrip）は変更しない。
+    // 保存ロジック本体（editTrip/saveRate/switchTrip）は変更しない（saveRate を呼ぶ条件だけ GX-06 で基準通貨が円の時に限った）。
     try {
       await editTrip(id, {
         name: nm,
@@ -140,7 +143,8 @@ export default function TripEditScreen() {
         started_at: dates.started_at,
         ended_at: dates.ended_at,
       });
-      if (cur !== 'JPY' && r > 0) await saveRate(cur, r);
+      // 予備のレート表（1単位あたりの円）は基準通貨が円の旅行の時だけ書く（設計書 §6・S1）
+      if (homeCurrency === 'JPY' && cur !== homeCurrency && r > 0) await saveRate(cur, r);
       if (makeActive && activeTrip?.id !== id) {
         const result = await switchTrip(id);
         if (result.blocked) {
@@ -260,7 +264,7 @@ export default function TripEditScreen() {
               <ThemedText style={styles.ratePrefix}>1 {currency} =</ThemedText>
               {/* 通貨ごとの桁感に合わせた入力例。実勢レートではないため「例」と明示する */}
               <TextInput style={styles.rateInput} value={rate} onChangeText={setRate} placeholder={`例 ${getRateInputExample(currency)}`} placeholderTextColor={color.faint2} keyboardType="decimal-pad" />
-              <ThemedText style={styles.rateSuffix}>円</ThemedText>
+              <ThemedText style={styles.rateSuffix}>{homeCurrency === 'JPY' ? '円' : homeCurrency}</ThemedText>
             </View>
             <NumberInputError result={rateParse} text={rate} />
             <View style={styles.warnBanner}>

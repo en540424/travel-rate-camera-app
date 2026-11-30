@@ -19,7 +19,6 @@ const SRC = fileURLToPath(new URL('..', import.meta.url));
 const PENDING = {
   'utils/format.ts': '定義（formatHomeAmount の円の分岐）',
   'app/trip-create.tsx': 'C4（旅行の作成時の基準通貨。今は常に円で作る）',
-  'app/rate-setup.tsx': 'C4（レートの初期設定。今は常に円）',
   'components/live-text/SmartCameraLayer.tsx': 'GX-09（S9：訪日客の換算はそれまで出さない）',
   'components/live-text/translation-price-format.ts': 'GX-09（S9）',
 };
@@ -49,7 +48,6 @@ const PENDING_RATE = {
 
 /** 画面・部品（src/app・src/components）で、まだ `¥` を直書きしてよいファイル（コメントは数えない） */
 const PENDING_YEN = {
-  'app/rate-setup.tsx': 'C4',
   'app/trip-create.tsx': 'C4',
 };
 
