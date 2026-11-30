@@ -147,7 +147,7 @@ export default function HistoryScreen() {
               {titleText}
             </ThemedText>
             <View style={[styles.chip, { backgroundColor: tone.badgeBg }]}>
-              <ThemedText style={[styles.chipText, { color: tone.text }]}>{tone.label}</ThemedText>
+              <ThemedText style={[styles.chipText, { color: tone.text }]}>{t(tone.labelKey)}</ThemedText>
             </View>
           </View>
           <ThemedText style={styles.cardSub} numberOfLines={1}>
@@ -261,7 +261,7 @@ export default function HistoryScreen() {
                 onPress={() => setCategoryFilter(active ? null : c.id)}
                 activeOpacity={0.8}>
                 <ThemedText style={[styles.categoryFilterText, active && styles.categoryFilterTextActive]}>
-                  {c.label}
+                  {t(c.labelKey)}
                 </ThemedText>
               </TouchableOpacity>
             );

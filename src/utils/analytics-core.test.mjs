@@ -14,6 +14,7 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { aggregateByCategory } from '../config/categories.ts';
+import { ja } from '../i18n/dict/ja.ts';
 import {
   barHeightPx,
   buildShareLabels,
@@ -240,7 +241,7 @@ test('1カテゴリーだけ：100%・バー比1', () => {
   const s = summarize([row('2026-09-02', true, 3200, 'food'), row('2026-09-03', true, 800, 'food')], 'month', 2026, 9, '2026-09-14');
   const cats = aggregateByCategory(s.categoryInputs);
   equal(cats.length, 1);
-  equal(cats[0].label, '食事');
+  equal(ja[cats[0].labelKey], '食事'); // 表示名は辞書のキー経由（GX-07）
   equal(cats[0].total, 4000);
   equal(cats[0].count, 2);
   deepEqual(buildShareLabels(cats.map((c) => c.total)), ['100%']);
@@ -249,7 +250,7 @@ test('1カテゴリーだけ：100%・バー比1', () => {
 test('複数カテゴリー＋未分類：金額の降順、未分類は独立した行で残る', () => {
   const s = summarize(ROWS, 'month', 2026, 9, '2026-09-14');
   const cats = aggregateByCategory(s.categoryInputs);
-  deepEqual(cats.map((c) => c.label), ['食事', '衣類', '交通', '未分類']);
+  deepEqual(cats.map((c) => ja[c.labelKey]), ['食事', '衣類', '交通', '未分類']);
   equal(cats[0].total, 1200 + 5979);
   const labels = buildShareLabels(cats.map((c) => c.total));
   equal(labels.length, 4);

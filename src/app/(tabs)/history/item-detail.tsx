@@ -7,7 +7,7 @@ import { FitPhoto } from '@/components/fit-photo';
 import { PhotoModal } from '@/components/photo-modal';
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
-import { getCategoryLabel } from '@/config/categories';
+import { categoryLabelKey } from '@/config/categories';
 import type { HistoryRow } from '@/db/queries/history';
 import { getHistoryById } from '@/db/queries/history';
 import { useHistory } from '@/hooks/use-history';
@@ -229,8 +229,8 @@ export default function ItemDetailScreen() {
           <View style={styles.infoSep} />
           <View style={styles.infoRow}>
             <ThemedText style={styles.infoLabel}>{t('itemDetail.info.category')}</ThemedText>
-            {/* 未設定・未知の値はどちらも「未分類」と表示する（getCategoryLabelが正規化する） */}
-            <ThemedText style={styles.infoValue}>{getCategoryLabel(item.category)}</ThemedText>
+            {/* 未設定・未知の値はどちらも「未分類」と表示する（categoryLabelKeyが正規化する） */}
+            <ThemedText style={styles.infoValue}>{t(categoryLabelKey(item.category))}</ThemedText>
           </View>
           <View style={styles.infoSep} />
           <View style={styles.infoRow}>

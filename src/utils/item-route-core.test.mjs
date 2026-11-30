@@ -63,8 +63,13 @@ test('カレンダーのStack：詳細（戻るは「カレンダー」）・編
   const layout = read('calendar/_layout.tsx');
   ok(/<Stack\.Screen name="index"/.test(layout));
   // 同じ<Stack.Screen>のoptionsの中だけを見る（隣の画面の戻るタイトルにマッチしないように）
-  ok(/name="item-detail"\s*options=\{\{[^}]*headerBackTitle: 'カレンダー'/.test(layout));
-  ok(/name="item-edit"\s*options=\{\{[^}]*headerBackTitle: '商品の詳細'/.test(layout));
+  ok(layout.includes('const t = useT();')); // t が辞書の関数であること
+  // 画面の文言は辞書のキー経由（GX-07）。レイアウトがそのキーを使うことと、キーが指す日本語が従来と同じことの両方を固定する
+  ok(/name="item-detail"\s*options=\{\{[^}]*headerBackTitle: t\('calendar\.backTitle'\)/.test(layout));
+  ok(/name="item-edit"\s*options=\{\{[^}]*headerBackTitle: t\('itemDetail\.title'\)/.test(layout));
+  const ja = readFileSync(new URL('../i18n/dict/ja.ts', import.meta.url), 'utf8');
+  ok(ja.includes("'calendar.backTitle': 'カレンダー',"));
+  ok(ja.includes("'itemDetail.title': '商品の詳細',"));
   ok(/anchor: 'index'/.test(layout));
 });
 

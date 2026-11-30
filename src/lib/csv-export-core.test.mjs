@@ -1,16 +1,18 @@
 /**
  * `lib/csv-export-core.ts`の検証（`node --test src/lib/csv-export-core.test.mjs`）。
  *
- * カテゴリーラベル変換は**本物の`config/categories.ts`の`getCategoryLabel`を注入して**検証する
+ * カテゴリーラベル変換は**本物の`config/categories.ts`の`categoryLabelKey`と ja の辞書（本番の data-management.tsx と同じ組み合わせ）を注入して**検証する
  * （テスト用に別のcategory mapを作ると、本番と食い違っても気づけないため）。
  * テストファイル(.mjs)からは`.ts`拡張子付きの相対importが使えるので、
  * 本体側が拡張子無しimportを持てない制約をここで回避している。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { getCategoryLabel } from '../config/categories.ts';
+import { categoryLabelKey } from '../config/categories.ts';
+import { ja } from '../i18n/dict/ja.ts';
 import { sumBudgetTotals } from '../utils/budget-core.ts';
 import {
   CSV_HEADERS,
@@ -39,6 +41,8 @@ function row(overrides = {}) {
   };
 }
 
+// CSV の分類名は表示言語に関わらず ja の辞書の値（GX-07。data-management.tsx の categoryLabelOf と同じ式）
+const getCategoryLabel = (slug) => ja[categoryLabelKey(slug)];
 const OPTS = { tripName: '韓国旅行', categoryLabelOf: getCategoryLabel };
 
 // ── escaping ────────────────────────────────────────────────
@@ -250,7 +254,17 @@ test('buildHistoryCsv: JPY建ての丸めは見出し行・列数を変えない
   equal(lines[1].split(',').length, CSV_HEADERS.length);
 });
 
-// ── category（本物のgetCategoryLabelを注入） ────────────────
+// 本番（data-management.tsx）が、このテストと同じ「categoryLabelKey＋ja の辞書」をそのまま注入していること。
+// 表示言語の t() に替わると、CSV の分類名が言語に追随して変わってしまう（CSV の言語は画面群 G で決める）
+test('data-management.tsx は CSV のカテゴリー名に ja の辞書の値を注入している（表示言語の t ではない）', () => {
+  const src = readFileSync(new URL('../app/data-management.tsx', import.meta.url), 'utf8');
+  ok(src.includes('categoryLabelOf: (slug) => ja[categoryLabelKey(slug)],'));
+  ok(src.includes("import { ja } from '@/i18n/dict/ja';"));
+  ok(src.includes("import { categoryLabelKey } from '@/config/categories';"));
+  ok(!/categoryLabelOf:[^\n]*\bt\(/.test(src));
+});
+
+// ── category（本物のcategoryLabelKey＋jaの辞書を注入） ────────────────
 
 test('buildHistoryCsv: categoryのslugを日本語ラベルへ変換する', () => {
   const slugs = ['food', 'souvenir', 'clothing', 'transport', 'entertainment', 'other'];

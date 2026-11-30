@@ -55,3 +55,12 @@ test('ko・zh-Hant の訳に英語の訳がそのまま残っていない・仮�
     }
   }
 });
+
+test('曜日の並びと状態のラベルのキーは ja で今までの表示と同じ（3画面の共有・Fable 5.2 の監査 nit 2）', async () => {
+  const { WEEKDAY_SHORT_KEYS } = await import('./weekday-keys.ts');
+  const ja = DICTIONARIES.ja;
+  equal(WEEKDAY_SHORT_KEYS.map((k) => ja[k]).join(''), '日月火水木金土');
+  const { statusColor } = await import('../theme/tokens.ts');
+  equal(ja[statusColor.purchased.labelKey], '購入済み');
+  equal(ja[statusColor.candidate.labelKey], '候補');
+});

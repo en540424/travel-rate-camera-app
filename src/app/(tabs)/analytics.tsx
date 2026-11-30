@@ -17,6 +17,7 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
+import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { useTripStore } from '@/stores/trip-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { categoryTotalsFromMinor, rowsInPeriod, summarizePeriodSpending, type SpendEntry } from '@/utils/analytics-core';
@@ -38,12 +39,10 @@ import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 
 type Period = AnalyticsPeriod;
 
-const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'];
-
 const PERIOD_OPTIONS = [
-  { key: 'today', label: '今日', a11y: '今日の分析' },
-  { key: 'month', label: '月', a11y: '月ごとの分析' },
-  { key: 'year', label: '年', a11y: '年ごとの分析' },
+  { key: 'today', labelKey: 'date.today', a11yKey: 'analytics.tab.today.a11y' },
+  { key: 'month', labelKey: 'analytics.tab.month', a11yKey: 'analytics.tab.month.a11y' },
+  { key: 'year', labelKey: 'analytics.tab.year', a11yKey: 'analytics.tab.year.a11y' },
 ] as const;
 
 /**
@@ -199,30 +198,46 @@ export default function AnalyticsScreen() {
 
   const periodNavLabel =
     period === 'year'
-      ? `${anchorYear}年`
+      ? t('date.year', { year: anchorYear })
       : period === 'month'
-        ? `${anchorYear}年${anchorMonth}月`
-        : `${todayDate.getFullYear()}年${todayDate.getMonth() + 1}月${todayDate.getDate()}日（${WEEKDAYS_JA[todayDate.getDay()]}）`;
+        ? t('date.yearMonth', { year: anchorYear, month: anchorMonth })
+        : t('date.yearMonthDayWeekday', {
+            year: todayDate.getFullYear(),
+            month: todayDate.getMonth() + 1,
+            day: todayDate.getDate(),
+            weekday: t(WEEKDAY_SHORT_KEYS[todayDate.getDay()]),
+          });
 
-  // 見出しの期間。過去の月・年を表示している時に「今月」「今年」と書かない
-  const periodWord = period === 'year' ? `${anchorYear}年` : period === 'month' ? `${anchorMonth}月` : '今日';
+  // 見出しの期間。過去の月・年を表示している時に「今月」「今年」と書かない（期間ごとに文全体をキーにする）
+  const categoryTitle =
+    period === 'year'
+      ? t('analytics.categoryTitle.year', { year: anchorYear })
+      : period === 'month'
+        ? t('analytics.categoryTitle.month', { month: anchorMonth })
+        : t('analytics.categoryTitle.today');
+  const tripSummaryTitle =
+    period === 'year'
+      ? t('analytics.tripTitle.year', { year: anchorYear })
+      : period === 'month'
+        ? t('analytics.tripTitle.month', { month: anchorMonth })
+        : t('analytics.tripTitle.today');
 
   // グラフを使うのは年表示・月表示のみ（今日表示は購入済み一覧を別途表示する）
-  const chartTitle = period === 'year' ? '月別の購入済み金額' : '日別の購入済み金額';
+  const chartTitle = period === 'year' ? t('analytics.chartTitle.year') : t('analytics.chartTitle.month');
 
   // 主な基準通貨に購入済みが無く、別の通貨には購入済みがある時だけ「主な通貨には無い」と分かる文にする（記録がすべて円なら今の文字列）
   const otherPurchased = otherHomeHasPurchased(otherHomeTotals);
   const chartEmptyMessage = otherPurchased
     ? t('totals.noPurchasedInHome')
     : period === 'year'
-      ? 'この年の購入済み記録はまだありません'
-      : 'この月の購入済み記録はまだありません';
+      ? t('analytics.chartEmpty.year')
+      : t('analytics.chartEmpty.month');
 
   // カテゴリー別（Pro機能）。カテゴリーの保存自体は無料版でもできるが、集計はPro。
   // 無料版でも存在は隠さず、何が得られるのかが分かる小さな導線だけを出す（実際の集計値は出さない）。
   const categoryCard = SHOW_PRO ? (
     <CategorySpendCard
-      title={`${periodWord}のカテゴリー別`}
+      title={categoryTitle}
       rows={categorySummary}
       purchasedTotal={summary.purchasedTotal}
       isPro={isPro}
@@ -241,7 +256,7 @@ export default function AnalyticsScreen() {
           showsVerticalScrollIndicator={false}>
 
           <View style={styles.header}>
-            <ThemedText style={styles.screenTitle}>分析</ThemedText>
+            <ThemedText style={styles.screenTitle}>{t('analytics.title')}</ThemedText>
           </View>
 
           {/* 期間切替（今日／月／年） */}
@@ -260,10 +275,10 @@ export default function AnalyticsScreen() {
                   ]}
                   onPress={() => changePeriod(opt.key)}
                   accessibilityRole="tab"
-                  accessibilityLabel={opt.a11y}
+                  accessibilityLabel={t(opt.a11yKey)}
                   accessibilityState={{ selected: active }}>
                   <ThemedText style={[styles.periodSwitchText, active && styles.periodSwitchTextActive]}>
-                    {opt.label}
+                    {t(opt.labelKey)}
                   </ThemedText>
                 </Pressable>
               );
@@ -274,8 +289,8 @@ export default function AnalyticsScreen() {
           <AnalysisSummaryCard
             periodLabel={periodNavLabel}
             canNavigate={period !== 'today'}
-            prevLabel={period === 'year' ? '前の年' : '前の月'}
-            nextLabel={period === 'year' ? '次の年' : '次の月'}
+            prevLabel={period === 'year' ? t('analytics.prev.year') : t('analytics.prev.month')}
+            nextLabel={period === 'year' ? t('analytics.next.year') : t('analytics.next.month')}
             onPrev={goPrev}
             onNext={goNext}
             purchasedTotal={summary.purchasedTotal}
@@ -291,9 +306,9 @@ export default function AnalyticsScreen() {
           {/* 今日表示：グラフの代わりに購入済み一覧 */}
           {period === 'today' && (
             <View style={styles.card}>
-              <ThemedText style={styles.cardTitle}>今日の購入済み</ThemedText>
+              <ThemedText style={styles.cardTitle}>{t('analytics.today.title')}</ThemedText>
               {todayPurchases.length === 0 ? (
-                <ThemedText style={styles.emptyText}>今日の購入済みはまだありません</ThemedText>
+                <ThemedText style={styles.emptyText}>{t('analytics.today.empty')}</ThemedText>
               ) : (
                 <View style={styles.list}>
                   {todayPurchases.map((p, i) => (
@@ -323,7 +338,9 @@ export default function AnalyticsScreen() {
                     {/* 混在時は「棒は主な通貨だけ」と分かる文（Fable 5.2 の監査 S1）。記録がすべて円なら今の文 */}
                     {otherPurchased
                       ? t('totals.chartPrimaryHomeOnly')
-                      : `購入済みにした記録が、${period === 'year' ? '月' : '日'}ごとの棒グラフで表示されます`}
+                      : period === 'year'
+                        ? t('analytics.chartEmptyBody.year')
+                        : t('analytics.chartEmptyBody.month')}
                   </ThemedText>
                 </View>
               ) : (
@@ -349,16 +366,16 @@ export default function AnalyticsScreen() {
           {/* 旅行別購入済み合計（データあり時のみ表示） */}
           {tripSummary.length > 0 && (
             <View style={styles.card}>
-              <ThemedText style={styles.cardTitle}>{periodWord}の旅行別購入済み</ThemedText>
+              <ThemedText style={styles.cardTitle}>{tripSummaryTitle}</ThemedText>
               <View style={styles.list}>
-                {tripSummary.map((t, i) => {
+                {tripSummary.map((trip, i) => {
                   return (
                     <View key={i} style={[styles.listRow, i > 0 && styles.listRowBorder]}>
-                      <CurrencyFlagImage currency={t.currency as CurrencyCode} size={16} outlined />
-                      <ThemedText style={styles.tripName} numberOfLines={1}>{t.name}</ThemedText>
+                      <CurrencyFlagImage currency={trip.currency as CurrencyCode} size={16} outlined />
+                      <ThemedText style={styles.tripName} numberOfLines={1}>{trip.name}</ThemedText>
                       <View style={styles.tripRight}>
-                        <ThemedText style={styles.listAmount}>{formatHomeAmount(t.purchased, t.home)}</ThemedText>
-                        <ThemedText style={styles.tripCount}>{t.count}件</ThemedText>
+                        <ThemedText style={styles.listAmount}>{formatHomeAmount(trip.purchased, trip.home)}</ThemedText>
+                        <ThemedText style={styles.tripCount}>{t('count.records', { count: trip.count })}</ThemedText>
                       </View>
                     </View>
                   );

@@ -7,10 +7,12 @@
  * ファイル書き込み・共有は`csv-export-service.ts`側が担う。
  *
  * ■ カテゴリーラベルは注入で受け取る
- *   `config/categories.ts`の`getCategoryLabel`を直接importすると相対import
+ *   `config/categories.ts`の`categoryLabelKey`や辞書を直接importすると相対import
  *   （拡張子無し）になり`node --test`のtype strippingで解決できない。
  *   そのため**ラベル解決関数を引数で受け取る**。呼び出し側は必ず
- *   `config/categories.ts`の`getCategoryLabel`を渡すこと（別のcategory mapを作らない）。
+ *   `config/categories.ts`の`categoryLabelKey`で引いた**ja の辞書の値**（`ja[categoryLabelKey(slug)]`）を渡すこと
+ *   （別のcategory mapを作らない。CSV の分類名は表示言語に関わらず ja のまま＝GX-07。`data-management.tsx`が注入する。
+ *   円以外の基準通貨を含む時に足す2列の見出し〈csv.header.*〉は表示言語で引く＝CSV の言語は画面群 G で決める）。
  */
 
 /** CSVの区切り・改行。Excel/Numbers/Google Sheetsが揃って解釈できるCRLFを使う */
@@ -126,7 +128,7 @@ export type BuildHistoryCsvOptions = {
   tripName: string;
   /**
    * カテゴリーslug→表示ラベルの変換。
-   * **必ず`config/categories.ts`の`getCategoryLabel`を渡すこと。**
+   * **必ず`config/categories.ts`の`categoryLabelKey`で引いた ja の辞書の値を渡すこと。**
    * ここで別のcategory mapを新設しないための注入点。
    */
   categoryLabelOf: (slug: string | null) => string;

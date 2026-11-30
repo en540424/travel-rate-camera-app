@@ -8,11 +8,11 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 
+import { useT } from '@/i18n';
+import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { color, spacing } from '@/theme/tokens';
 import { barHeightPx, findPeakBucket, niceAxisMax, type SpendBucket } from '@/utils/analytics-core';
 import { AXIS_BASE_WIDTH, axisMaxForHome, axisWidthForHome, formatAxisLabelsForHome, formatHomeAmount } from '@/utils/format';
-
-const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'];
 
 /** 棒を描く領域の高さ（ラベル行は含まない） */
 const CHART_H = 148;
@@ -65,6 +65,7 @@ export function SpendBarChart({
   onSelect,
   homeCurrency,
 }: SpendBarChartProps) {
+  const t = useT();
   // 棒の領域の実幅（月表示の列幅と初期スクロール位置に使う）
   const [plotWidth, setPlotWidth] = useState<number | null>(null);
   const onPlotLayout = useCallback((e: LayoutChangeEvent) => {
@@ -92,14 +93,19 @@ export function SpendBarChart({
         : null;
 
   const bucketLabel = (b: SpendBucket) =>
-    kind === 'year' ? `${year}年${b.index}月` : `${month}月${b.index}日（${WEEKDAYS_JA[b.weekday ?? 0]}）`;
+    kind === 'year'
+      ? t('date.yearMonth', { year, month: b.index })
+      : t('date.monthDayWeekday', { month, day: b.index, weekday: t(WEEKDAY_SHORT_KEYS[b.weekday ?? 0]) });
 
   // 読み上げ用。今日（今月）は緑の丸・太字の見た目だけでなく、言葉でも伝える
   const a11yLabel = (b: SpendBucket) => {
-    const current = b.index === currentIndex ? (kind === 'year' ? '今月 ' : '今日 ') : '';
+    const label =
+      b.index === currentIndex
+        ? t(kind === 'year' ? 'chart.a11y.currentMonth' : 'chart.a11y.currentDay', { label: bucketLabel(b) })
+        : bucketLabel(b);
     return b.amount > 0
-      ? `${current}${bucketLabel(b)} 購入済み ${formatHomeAmount(b.amount, homeCurrency)}`
-      : `${current}${bucketLabel(b)} 記録なし`;
+      ? t('chart.a11y.purchased', { label, amount: formatHomeAmount(b.amount, homeCurrency) })
+      : t('chart.a11y.none', { label });
   };
 
   const handlePress = (key: string) => onSelect(selectedKey === key ? null : key);
@@ -112,7 +118,11 @@ export function SpendBarChart({
           <>
             <View style={styles.readoutLeft}>
               <Text style={styles.readoutCaption} numberOfLines={1}>
-                {selected ? '選択中' : kind === 'year' ? 'この年でいちばん多い月' : 'この月でいちばん多い日'}
+                {selected
+                  ? t('chart.readout.selected')
+                  : kind === 'year'
+                    ? t('chart.readout.peakMonth')
+                    : t('chart.readout.peakDay')}
               </Text>
               <Text style={styles.readoutLabel} numberOfLines={1}>
                 {bucketLabel(shown)}
@@ -191,9 +201,7 @@ export function SpendBarChart({
       </View>
 
       <Text style={styles.hint}>
-        {kind === 'month'
-          ? '左右にスワイプで1日〜月末、棒をタップで金額を表示'
-          : '棒をタップすると、その月の金額を表示します'}
+        {kind === 'month' ? t('chart.hint.month') : t('chart.hint.year')}
       </Text>
     </View>
   );
@@ -277,6 +285,7 @@ function MonthBars({
   colWidth,
   visibleWidth,
 }: BarsProps & { colWidth: number; visibleWidth: number }) {
+  const t = useT();
   const scrollRef = useRef<ScrollView>(null);
   const didInitialScroll = useRef(false);
 
@@ -347,7 +356,7 @@ function MonthBars({
                   ]}
                   numberOfLines={1}
                   maxFontSizeMultiplier={LABEL_MAX_SCALE}>
-                  {WEEKDAYS_JA[b.weekday ?? 0]}
+                  {t(WEEKDAY_SHORT_KEYS[b.weekday ?? 0])}
                 </Text>
               </View>
             );

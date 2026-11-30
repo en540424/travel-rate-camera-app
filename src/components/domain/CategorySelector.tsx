@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'rea
 
 import { ThemedText } from '@/components/themed-text';
 import { CATEGORIES, type CategoryId } from '@/config/categories';
+import { useT } from '@/i18n';
 import { color, radius } from '@/theme/tokens';
 
 export interface CategorySelectorProps {
@@ -20,6 +21,7 @@ export interface CategorySelectorProps {
  * 同じチップをもう一度押すと未分類へ戻せる（「選んだら解除できない」を避ける）。
  */
 export function CategorySelector({ value, onChange, style }: CategorySelectorProps) {
+  const t = useT();
   return (
     <View style={[styles.chips, style]}>
       {CATEGORIES.map((category) => {
@@ -36,7 +38,7 @@ export function CategorySelector({ value, onChange, style }: CategorySelectorPro
             accessibilityRole="button"
             accessibilityState={{ selected }}>
             <ThemedText style={[styles.chipText, selected && styles.chipTextSelected]}>
-              {category.label}
+              {t(category.labelKey)}
             </ThemedText>
           </Pressable>
         );

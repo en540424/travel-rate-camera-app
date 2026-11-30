@@ -5,10 +5,10 @@
  * `node --test`から直接importして検証できる状態を保つため
  * （`speech-locales.ts`・`tts-voice-preferences-core.ts`と同じ規律）。
  *
- * ■ DBへ保存するのは`id`（英字slug）であって`label`（日本語）ではない
- *   `conversion_history.category`には必ず`id`を書く。日本語ラベルを保存すると、
+ * ■ DBへ保存するのは`id`（英字slug）であって表示名（日本語など）ではない
+ *   `conversion_history.category`には必ず`id`を書く。表示名を保存すると、
  *   将来ラベルを言い換えた瞬間に既存recordが孤児になり、戻す手段が無くなる（一方通行）。
- *   表示は常に`id → label`の変換で行う。
+ *   表示は常に id → 辞書キー（labelKey）→ 画面の t() の順で行う（表示名は`i18n/dict`にある。GX-07）。
  *
  * ■ `null`（未分類）は「その他」ではない
  *   カテゴリー機能の追加以前に保存された既存recordは全て`null`になる。
@@ -18,20 +18,34 @@
 
 export type CategoryId = 'food' | 'souvenir' | 'clothing' | 'transport' | 'entertainment' | 'other';
 
-export type CategoryDef = { id: CategoryId; label: string };
+/**
+ * 表示名の辞書キー（`i18n/dict`の`category.*`）。このファイルは自己完結のままにするため、型はここで持つ
+ * （辞書に無いキーは、使う側の`t(labelKey)`の型検査で止まる）。表示名そのものは画面が`t()`で引く
+ * （言語の切替に追随させるため、ここでは文字列にしない）。
+ */
+export type CategoryLabelKey =
+  | 'category.food'
+  | 'category.souvenir'
+  | 'category.clothing'
+  | 'category.transport'
+  | 'category.entertainment'
+  | 'category.other'
+  | 'category.uncategorized';
+
+export type CategoryDef = { id: CategoryId; labelKey: CategoryLabelKey };
 
 /** 表示順もこの配列順を正とする（UIのチップ並び・集計の同額時の並び） */
 export const CATEGORIES: readonly CategoryDef[] = [
-  { id: 'food', label: '食事' },
-  { id: 'souvenir', label: 'お土産' },
-  { id: 'clothing', label: '衣類' },
-  { id: 'transport', label: '交通' },
-  { id: 'entertainment', label: '娯楽' },
-  { id: 'other', label: 'その他' },
+  { id: 'food', labelKey: 'category.food' },
+  { id: 'souvenir', labelKey: 'category.souvenir' },
+  { id: 'clothing', labelKey: 'category.clothing' },
+  { id: 'transport', labelKey: 'category.transport' },
+  { id: 'entertainment', labelKey: 'category.entertainment' },
+  { id: 'other', labelKey: 'category.other' },
 ] as const;
 
-/** 未分類（DB上は`null`）の表示ラベル。カテゴリーidではないので`CATEGORIES`には含めない */
-export const UNCATEGORIZED_LABEL = '未分類';
+/** 未分類（DB上は`null`）の表示名の辞書キー。カテゴリーidではないので`CATEGORIES`には含めない */
+export const UNCATEGORIZED_LABEL_KEY = 'category.uncategorized' as const satisfies CategoryLabelKey;
 
 /**
  * DBから読んだ値が既知のカテゴリーidか判定する。
@@ -48,11 +62,11 @@ export function normalizeCategoryId(value: string | null | undefined): CategoryI
   return isCategoryId(value) ? value : null;
 }
 
-/** カテゴリーidの表示ラベル。未知・未設定は`UNCATEGORIZED_LABEL` */
-export function getCategoryLabel(value: string | null | undefined): string {
+/** カテゴリーidの表示名の辞書キー。未知・未設定は`UNCATEGORIZED_LABEL_KEY`。画面は`t(categoryLabelKey(value))`で引く */
+export function categoryLabelKey(value: string | null | undefined): CategoryLabelKey {
   const id = normalizeCategoryId(value);
-  if (id === null) return UNCATEGORIZED_LABEL;
-  return CATEGORIES.find((category) => category.id === id)?.label ?? UNCATEGORIZED_LABEL;
+  if (id === null) return UNCATEGORIZED_LABEL_KEY;
+  return CATEGORIES.find((category) => category.id === id)?.labelKey ?? UNCATEGORIZED_LABEL_KEY;
 }
 
 /*
@@ -74,7 +88,8 @@ export type CategoryAggregateInput = {
 export type CategoryAggregateRow = {
   /** 未分類は`null` */
   id: CategoryId | null;
-  label: string;
+  /** 表示名の辞書キー（画面が`t(labelKey)`で引く） */
+  labelKey: CategoryLabelKey;
   /** 金額合計（円） */
   total: number;
   /** 件数 */
@@ -123,7 +138,7 @@ export function aggregateByCategory(
   for (const [id, bucket] of buckets) {
     result.push({
       id,
-      label: id === null ? UNCATEGORIZED_LABEL : getCategoryLabel(id),
+      labelKey: id === null ? UNCATEGORIZED_LABEL_KEY : categoryLabelKey(id),
       total: bucket.total,
       count: bucket.count,
       share: grandTotal > 0 ? bucket.total / grandTotal : 0,

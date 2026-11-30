@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 import { formatHomeAmount } from '@/utils/format';
 
@@ -42,6 +43,7 @@ export function AnalysisSummaryCard({
   totalCount,
   homeCurrency,
 }: AnalysisSummaryCardProps) {
+  const t = useT();
   return (
     <View style={styles.hero}>
       <View style={styles.navRow}>
@@ -83,9 +85,12 @@ export function AnalysisSummaryCard({
       <View
         style={styles.totalBlock}
         accessible
-        accessibilityLabel={`購入済みの合計 ${formatHomeAmount(purchasedTotal, homeCurrency)}、購入済み ${purchasedCount}件`}>
+        accessibilityLabel={t('analytics.summary.a11y', {
+          amount: formatHomeAmount(purchasedTotal, homeCurrency),
+          count: purchasedCount,
+        })}>
         <Text style={styles.totalCaption} maxFontSizeMultiplier={TEXT_MAX_SCALE}>
-          購入済みの合計
+          {t('analytics.summary.purchasedTotal')}
         </Text>
         <Text
           style={styles.totalValue}
@@ -96,7 +101,7 @@ export function AnalysisSummaryCard({
           {formatHomeAmount(purchasedTotal, homeCurrency)}
         </Text>
         <Text style={styles.totalSub} maxFontSizeMultiplier={TEXT_MAX_SCALE}>
-          購入済み {purchasedCount}件
+          {t('analytics.summary.purchasedCount', { count: purchasedCount })}
         </Text>
       </View>
 
@@ -105,7 +110,7 @@ export function AnalysisSummaryCard({
           <View style={styles.statLabelRow}>
             <View style={styles.candidateDot} />
             <Text style={styles.statLabel} numberOfLines={1} maxFontSizeMultiplier={TEXT_MAX_SCALE}>
-              候補合計
+              {t('home.web.summary.candidateTotal')}
             </Text>
           </View>
           <Text
@@ -120,10 +125,10 @@ export function AnalysisSummaryCard({
         <View style={styles.statDivider} />
         <View style={styles.stat}>
           <Text style={styles.statLabel} numberOfLines={1} maxFontSizeMultiplier={TEXT_MAX_SCALE}>
-            保存件数
+            {t('analytics.summary.totalCount')}
           </Text>
           <Text style={styles.statValue} numberOfLines={1} maxFontSizeMultiplier={TEXT_MAX_SCALE}>
-            {totalCount}件
+            {t('count.records', { count: totalCount })}
           </Text>
         </View>
       </View>

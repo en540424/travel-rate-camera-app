@@ -87,7 +87,7 @@ function ProContent({
       <Text style={styles.emptyText}>
         {otherHomeHasPurchased
           ? t('totals.noPurchasedInHome')
-          : 'この期間の購入済み記録はまだありません'}
+          : t('categoryCard.empty')}
       </Text>
     );
   }
@@ -97,7 +97,9 @@ function ProContent({
 
   return (
     <>
-      <Text style={styles.subtitle}>購入済み {formatHomeAmount(purchasedTotal, homeCurrency)} の内訳</Text>
+      <Text style={styles.subtitle}>
+        {t('categoryCard.subtitle', { amount: formatHomeAmount(purchasedTotal, homeCurrency) })}
+      </Text>
       <View style={styles.list}>
         {rows.map((r, i) => {
           const ratio = r.total > 0 && r.share > 0 ? Math.min(1, r.share) : 0;
@@ -106,13 +108,18 @@ function ProContent({
               key={r.id ?? 'uncategorized'}
               style={styles.row}
               accessible
-              accessibilityLabel={`${r.label} ${formatHomeAmount(r.total, homeCurrency)} 全体の${shareLabels[i]} ${r.count}件`}>
+              accessibilityLabel={t('categoryCard.row.a11y', {
+                label: t(r.labelKey),
+                amount: formatHomeAmount(r.total, homeCurrency),
+                share: shareLabels[i],
+                count: r.count,
+              })}>
               <View style={styles.rowTop}>
                 <Text style={styles.rowLabel} numberOfLines={1}>
-                  {r.label}
+                  {t(r.labelKey)}
                 </Text>
                 <Text style={styles.rowCount} numberOfLines={1}>
-                  {r.count}件
+                  {t('count.records', { count: r.count })}
                 </Text>
                 <View style={styles.rowSpacer} />
                 <Text style={styles.rowAmount} numberOfLines={1}>
@@ -141,7 +148,7 @@ function ProContent({
       </View>
       {hasUncategorized && (
         <Text style={styles.footnote}>
-          未分類＝カテゴリーを選ばずに保存した記録です。履歴の編集からカテゴリーを付けられます。
+          {t('categoryCard.footnote.uncategorized')}
         </Text>
       )}
     </>
@@ -149,18 +156,19 @@ function ProContent({
 }
 
 function LockedContent({ onPressPro }: { onPressPro: () => void }) {
+  const t = useT();
   return (
     <>
       <Text style={styles.lockedNote}>
-        何にいくら使ったかを、カテゴリー別の金額と割合で比べられます。カテゴリーの保存は無料版でも使えます。
+        {t('categoryCard.locked.note')}
       </Text>
       {/* ProFeatureBadge自体は購入導線を持たない部品なので、ボタンで/proへ送る */}
       <Pressable
         onPress={onPressPro}
         style={({ pressed }) => [styles.lockedCta, pressed && styles.lockedCtaPressed]}
         accessibilityRole="button"
-        accessibilityLabel="Proプランを見る">
-        <Text style={styles.lockedCtaText}>Proプランを見る</Text>
+        accessibilityLabel={t('categoryCard.locked.cta')}>
+        <Text style={styles.lockedCtaText}>{t('categoryCard.locked.cta')}</Text>
       </Pressable>
     </>
   );

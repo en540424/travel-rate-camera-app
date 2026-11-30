@@ -4,12 +4,13 @@ import { Alert, Platform, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { SettingRow, SettingSection } from '@/components/ui';
-import { getCategoryLabel } from '@/config/categories';
+import { categoryLabelKey } from '@/config/categories';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
 import { useT } from '@/i18n';
+import { ja } from '@/i18n/dict/ja';
 import { buildCsvFilename, buildHistoryCsv, withUtf8Bom } from '@/lib/csv-export-core';
 import { shareCsv, type CsvShareResult } from '@/lib/csv-export-service';
 import { color, radius, shadow } from '@/theme/tokens';
@@ -138,10 +139,11 @@ export default function DataManagementScreen() {
               // 記録の基準通貨（読み出し時に付く）。全記録が 'JPY' なら CSV は今と同じ（GX-06 段階 c-3）
               homeCurrency: row.home_currency,
             })),
-            // カテゴリーラベルは config/categories.ts を唯一の正とする（別mapを作らない）
+            // カテゴリー名は config/categories.ts の labelKey を唯一の正とする（別mapを作らない）。
+            // CSV は書き出す文字列なので、表示言語に関わらず ja の辞書の値を使い続ける（CSV の言語は画面群 G で決める。GX-07）
             {
               tripName: activeTrip.name,
-              categoryLabelOf: getCategoryLabel,
+              categoryLabelOf: (slug) => ja[categoryLabelKey(slug)],
               roundInHome: roundInHomeCurrency,
               multiCurrencyHeaders: {
                 convertedAmount: t('csv.header.convertedAmount'),

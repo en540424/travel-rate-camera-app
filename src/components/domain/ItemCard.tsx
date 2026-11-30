@@ -2,6 +2,7 @@ import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { CurrencyCode } from '@/constants/currencies';
+import { useT } from '@/i18n';
 import { card, color, radius, spacing, statusColor, typography } from '@/theme/tokens';
 import { formatForeign, formatHomeAmount } from '@/utils/format';
 import { isDomestic } from '@/utils/money-core';
@@ -32,6 +33,7 @@ const CARD_TOKEN: Record<ItemStatus, typeof card.candidate | typeof card.purchas
 
 function ItemCardBase({ status, ...props }: ItemCardProps & { status: ItemStatus }) {
   const { title, foreignAmount, currency, homeCurrency, jpyAmount, memo, imageUri, date, onPress, style } = props;
+  const t = useT();
   const tokens = statusColor[status];
   const cardTokens = CARD_TOKEN[status];
 
@@ -74,7 +76,7 @@ function ItemCardBase({ status, ...props }: ItemCardProps & { status: ItemStatus
         <Text style={styles.jpy}>{formatHomeAmount(jpyAmount, homeCurrency)}</Text>
         {!isDomestic(currency, homeCurrency) && <Text style={styles.foreign}>{formatForeign(foreignAmount, currency)}</Text>}
         <View style={[styles.badge, { backgroundColor: tokens.badgeBg }]}>
-          <Text style={[styles.badgeText, { color: tokens.text }]}>{tokens.label}</Text>
+          <Text style={[styles.badgeText, { color: tokens.text }]}>{t(tokens.labelKey)}</Text>
         </View>
       </View>
     </Pressable>

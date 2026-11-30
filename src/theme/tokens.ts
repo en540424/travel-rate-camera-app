@@ -145,7 +145,8 @@ export const statusColor = {
     badgeBg: color.candidateSoft,
     cardBg: color.candidateSoft2,
     border: color.candidateBorder,
-    label: '候補',
+    // 表示名の辞書キー（画面が t(labelKey) で引く。GX-07）
+    labelKey: 'converter.status.candidate',
   },
   purchased: {
     dot: color.purchased,
@@ -153,7 +154,7 @@ export const statusColor = {
     badgeBg: color.primarySoft,
     cardBg: color.purchasedSoft,
     border: color.purchasedBorder,
-    label: '購入済み',
+    labelKey: 'converter.status.purchased',
   },
 } as const;
 

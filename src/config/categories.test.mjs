@@ -7,14 +7,18 @@
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { ja } from '../i18n/dict/ja.ts';
 import {
   CATEGORIES,
-  UNCATEGORIZED_LABEL,
+  UNCATEGORIZED_LABEL_KEY,
   aggregateByCategory,
-  getCategoryLabel,
+  categoryLabelKey,
   isCategoryId,
   normalizeCategoryId,
 } from './categories.ts';
+
+// 表示名は辞書（GX-07）。キーが指す ja の値が従来の日本語ラベルと同じであることを、ここで固定する
+const jaLabel = (key) => ja[key];
 
 test('CATEGORIES: 想定6カテゴリーを定義順で持つ', () => {
   deepEqual(
@@ -22,9 +26,20 @@ test('CATEGORIES: 想定6カテゴリーを定義順で持つ', () => {
     ['food', 'souvenir', 'clothing', 'transport', 'entertainment', 'other'],
   );
   deepEqual(
-    CATEGORIES.map((c) => c.label),
+    CATEGORIES.map((c) => jaLabel(c.labelKey)),
     ['食事', 'お土産', '衣類', '交通', '娯楽', 'その他'],
   );
+  deepEqual(
+    CATEGORIES.map((c) => c.labelKey),
+    ['category.food', 'category.souvenir', 'category.clothing', 'category.transport', 'category.entertainment', 'category.other'],
+  );
+});
+
+test('CATEGORIES: 表示名はソースに日本語を持たず、辞書のキーだけを持つ（保存値のidとも別）', () => {
+  for (const c of CATEGORIES) {
+    ok(!('label' in c), `id "${c.id}" に label（文字列）が残っている`);
+    equal(typeof jaLabel(c.labelKey), 'string');
+  }
 });
 
 test('CATEGORIES: idは全て英字slug（日本語ラベルをidにしない）', () => {
@@ -55,22 +70,24 @@ test('normalizeCategoryId: 未知・未設定はnullへ寄せる', () => {
   equal(normalizeCategoryId(''), null);
 });
 
-test('getCategoryLabel: idを日本語ラベルへ変換する', () => {
-  equal(getCategoryLabel('food'), '食事');
-  equal(getCategoryLabel('souvenir'), 'お土産');
-  equal(getCategoryLabel('clothing'), '衣類');
-  equal(getCategoryLabel('transport'), '交通');
-  equal(getCategoryLabel('entertainment'), '娯楽');
-  equal(getCategoryLabel('other'), 'その他');
+test('categoryLabelKey: idを辞書キー経由で日本語ラベルへ変換する', () => {
+  equal(jaLabel(categoryLabelKey('food')), '食事');
+  equal(jaLabel(categoryLabelKey('souvenir')), 'お土産');
+  equal(jaLabel(categoryLabelKey('clothing')), '衣類');
+  equal(jaLabel(categoryLabelKey('transport')), '交通');
+  equal(jaLabel(categoryLabelKey('entertainment')), '娯楽');
+  equal(jaLabel(categoryLabelKey('other')), 'その他');
 });
 
-test('getCategoryLabel: 未設定・未知の値は「未分類」（「その他」に寄せない）', () => {
-  equal(getCategoryLabel(null), UNCATEGORIZED_LABEL);
-  equal(getCategoryLabel(undefined), UNCATEGORIZED_LABEL);
-  equal(getCategoryLabel('unknown'), UNCATEGORIZED_LABEL);
-  equal(UNCATEGORIZED_LABEL, '未分類');
+test('categoryLabelKey: 未設定・未知の値は「未分類」（「その他」に寄せない）', () => {
+  equal(categoryLabelKey(null), UNCATEGORIZED_LABEL_KEY);
+  equal(categoryLabelKey(undefined), UNCATEGORIZED_LABEL_KEY);
+  equal(categoryLabelKey('unknown'), UNCATEGORIZED_LABEL_KEY);
+  equal(UNCATEGORIZED_LABEL_KEY, 'category.uncategorized');
+  equal(jaLabel(UNCATEGORIZED_LABEL_KEY), '未分類');
   // 「その他」は選んだ結果であり、未分類とは別物であることを明示的に固定する
-  ok(getCategoryLabel('other') !== getCategoryLabel(null));
+  ok(categoryLabelKey('other') !== categoryLabelKey(null));
+  ok(jaLabel(categoryLabelKey('other')) !== jaLabel(categoryLabelKey(null)));
 });
 
 test('aggregateByCategory: カテゴリー別に件数と金額合計を出す', () => {
@@ -134,8 +151,10 @@ test('aggregateByCategory: nullは「未分類」として独立集計する（�
   equal(rows.length, 2);
   const uncategorized = rows.find((r) => r.id === null);
   const other = rows.find((r) => r.id === 'other');
-  equal(uncategorized.label, '未分類');
-  equal(other.label, 'その他');
+  equal(uncategorized.labelKey, 'category.uncategorized');
+  equal(other.labelKey, 'category.other');
+  equal(jaLabel(uncategorized.labelKey), '未分類');
+  equal(jaLabel(other.labelKey), 'その他');
   equal(uncategorized.count, 1);
   equal(other.count, 1);
 });

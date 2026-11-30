@@ -13,6 +13,8 @@ import { CURRENCIES } from '@/constants/currencies';
 import type { HistoryRow } from '@/db/queries/history';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useTrips } from '@/hooks/use-trips';
+import { type TypedTranslator, useT } from '@/i18n';
+import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { color, radius, shadow } from '@/theme/tokens';
 import { formatHomeAmount, formatTripRate } from '@/utils/format';
 import { monthDateKeyRange, rowToDateKey, toDateKey } from '@/utils/history-date-core';
@@ -28,9 +30,10 @@ import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 // ─── 日付ユーティリティ ──────────────────────────────────────────
 // `toDateKey` / `rowToDateKey`は`utils/history-date-core.ts`（分析画面と共通・純粋関数）
 
-function formatDateLabel(dateKey: string): string {
+// `t` は画面の useT() から渡す（history の formatCardDate と同じ形。言語の切替に追随させるため）
+function formatDateLabel(dateKey: string, t: TypedTranslator): string {
   const [, m, d] = dateKey.split('-');
-  return `${parseInt(m, 10)}月${parseInt(d, 10)}日`;
+  return t('history.date.monthDay', { month: parseInt(m, 10), day: parseInt(d, 10) });
 }
 
 // ─── 国旗PNG画像マップ ────────────────────────────────────────────
@@ -71,8 +74,6 @@ function getDayFlagCount(rows: HistoryRow[]): number {
 
 // ─── カレンダーグリッド生成 ─────────────────────────────────────
 
-const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
-
 interface CalCell {
   day: number;
   dateKey: string;
@@ -102,6 +103,7 @@ function buildCalendar(year: number, month: number): CalCell[] {
 // ─── メイン画面 ─────────────────────────────────────────────────
 
 export default function CalendarScreen() {
+  const t = useT();
   const today = new Date();
   const todayKey = toDateKey(today);
 
@@ -218,12 +220,12 @@ export default function CalendarScreen() {
 
   function handleDeleteItem(item: HistoryRow) {
     Alert.alert(
-      '記録を削除しますか？',
-      'この記録を削除します。この操作は取り消せません。',
+      t('calendar.alert.delete.title'),
+      t('calendar.alert.delete.body'),
       [
-        { text: 'キャンセル', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: '削除',
+          text: t('common.delete'),
           style: 'destructive',
           onPress: async () => {
             // DB削除が成功してから写真fileを消す（逆順だとDB削除失敗時に記録だけ残り写真が消える）
@@ -231,7 +233,7 @@ export default function CalendarScreen() {
               await removeEntry(item.id);
             } catch (err) {
               console.warn('[calendar delete error]', err);
-              Alert.alert('削除できませんでした', '記録の削除中にエラーが発生しました。もう一度お試しください。', [{ text: 'OK' }]);
+              Alert.alert(t('itemDetail.alert.deleteFailed.title'), t('itemDetail.alert.deleteFailed.body'), [{ text: 'OK' }]);
               return;
             }
             if (item.image_uri && Platform.OS !== 'web') {
@@ -254,7 +256,7 @@ export default function CalendarScreen() {
 
           {/* ── ヘッダー ── */}
           <View style={styles.header}>
-            <ThemedText style={styles.screenTitle}>買い物カレンダー</ThemedText>
+            <ThemedText style={styles.screenTitle}>{t('calendar.title')}</ThemedText>
             {activeTrip && (
               <View style={[styles.tripChip, styles.tripChipRow]}>
                 <CurrencyFlagImage currency={activeTrip.base_currency} size={16} outlined />
@@ -275,7 +277,7 @@ export default function CalendarScreen() {
                 <ThemedText style={styles.navArrow}>‹</ThemedText>
               </Pressable>
               <ThemedText style={styles.monthLabel}>
-                {displayYear}年{displayMonth + 1}月
+                {t('date.yearMonth', { year: displayYear, month: displayMonth + 1 })}
               </ThemedText>
               <Pressable
                 onPress={nextMonth}
@@ -287,7 +289,7 @@ export default function CalendarScreen() {
 
             {/* 曜日ヘッダー */}
             <View style={styles.weekRow}>
-              {WEEKDAYS.map((w, i) => (
+              {WEEKDAY_SHORT_KEYS.map((w, i) => (
                 <ThemedText
                   key={w}
                   style={[
@@ -295,7 +297,7 @@ export default function CalendarScreen() {
                     i === 0 && styles.sunday,
                     i === 6 && styles.saturday,
                   ]}>
-                  {w}
+                  {t(w)}
                 </ThemedText>
               ))}
             </View>
@@ -383,27 +385,27 @@ export default function CalendarScreen() {
             <View style={styles.legend}>
               <View style={styles.legendItem}>
                 <View style={styles.legendTodayBox} />
-                <ThemedText style={styles.legendText}>今日</ThemedText>
+                <ThemedText style={styles.legendText}>{t('date.today')}</ThemedText>
               </View>
               <View style={styles.legendItem}>
                 <View style={[styles.legendDot, styles.dotCandidate]} />
-                <ThemedText style={styles.legendText}>候補</ThemedText>
+                <ThemedText style={styles.legendText}>{t('converter.status.candidate')}</ThemedText>
               </View>
               <View style={styles.legendItem}>
                 <View style={[styles.legendDot, styles.dotPurchased]} />
-                <ThemedText style={styles.legendText}>購入済み</ThemedText>
+                <ThemedText style={styles.legendText}>{t('converter.status.purchased')}</ThemedText>
               </View>
             </View>
           </View>
 
           {/* ── 月集計カード ── */}
           <View style={styles.summaryCard}>
-            <ThemedText style={styles.summaryCardTitle}>月合計</ThemedText>
+            <ThemedText style={styles.summaryCardTitle}>{t('calendar.monthTotal.title')}</ThemedText>
             <View style={styles.summaryTwoCol}>
               <View style={[styles.summaryStatItem, styles.summaryStatPurchased]}>
                 <View style={styles.summaryStatHeader}>
                   <View style={[styles.dot, styles.dotPurchased]} />
-                  <ThemedText style={styles.summaryStatLabel}>購入済み</ThemedText>
+                  <ThemedText style={styles.summaryStatLabel}>{t('converter.status.purchased')}</ThemedText>
                 </View>
                 <ThemedText style={[styles.summaryStatValue, styles.purchasedValue]} numberOfLines={1}>
                   {formatHomeAmount(monthPurchasedTotal, monthHome)}
@@ -412,7 +414,7 @@ export default function CalendarScreen() {
               <View style={[styles.summaryStatItem, styles.summaryStatCandidate]}>
                 <View style={styles.summaryStatHeader}>
                   <View style={[styles.dot, styles.dotCandidate]} />
-                  <ThemedText style={styles.summaryStatLabel}>候補</ThemedText>
+                  <ThemedText style={styles.summaryStatLabel}>{t('converter.status.candidate')}</ThemedText>
                 </View>
                 <ThemedText style={[styles.summaryStatValue, styles.candidateValue]} numberOfLines={1}>
                   {formatHomeAmount(monthCandidateTotal, monthHome)}
@@ -429,22 +431,22 @@ export default function CalendarScreen() {
             {(
               <>
                 <ThemedText style={styles.detailTitle}>
-                  選択日：{formatDateLabel(selectedDate)}
+                  {t('calendar.selectedDay', { date: formatDateLabel(selectedDate, t) })}
                 </ThemedText>
 
                 {selectedRows.length === 0 ? (
                   <View style={styles.emptyRow}>
                     <ThemedText style={styles.detailEmpty}>
-                      この日の記録はありません
+                      {t('calendar.dayEmpty.title')}
                     </ThemedText>
                     <ThemedText style={styles.detailEmptyHint}>
-                      保存した買い物はここに表示されます
+                      {t('calendar.dayEmpty.hint')}
                     </ThemedText>
                   </View>
                 ) : (
                   Array.from(tripGroups.entries()).map(([tripId, rows], groupIndex) => {
                     const trip = tripId !== null ? tripMap.get(tripId) : undefined;
-                    const tripName = trip?.name ?? (tripId !== null ? `旅行 #${tripId}` : '未分類');
+                    const tripName = trip?.name ?? (tripId !== null ? t('calendar.tripFallback', { id: tripId }) : t('calendar.noTrip'));
 
                     // 旅行ごとの組なので基準通貨は1つ（旅行が無い・見つからない記録は 'JPY'）。月の合計と同じ規則で、
                     // その基準通貨の桁で足す（円は今と同じ`sumBudgetTotals`＝1件ずつ円へ丸めてから足す）
@@ -467,12 +469,12 @@ export default function CalendarScreen() {
                         </View>
 
                         {/* 選択日の合計 */}
-                        <ThemedText style={styles.sectionLabel}>選択日の合計</ThemedText>
+                        <ThemedText style={styles.sectionLabel}>{t('calendar.daySummary.title')}</ThemedText>
                         <View style={styles.daySummaryRow}>
                           <View style={[styles.daySummaryItem, styles.daySummaryItemPurchased]}>
                             <View style={styles.daySummaryItemHeader}>
                               <View style={[styles.dot, styles.dotPurchased]} />
-                              <ThemedText style={styles.daySummaryLabel}>購入済み合計</ThemedText>
+                              <ThemedText style={styles.daySummaryLabel}>{t('calendar.daySummary.purchasedTotal')}</ThemedText>
                             </View>
                             <ThemedText style={[styles.daySummaryValue, styles.purchasedValue]}>
                               {formatHomeAmount(purchasedTotal, groupHome)}
@@ -481,7 +483,7 @@ export default function CalendarScreen() {
                           <View style={[styles.daySummaryItem, styles.daySummaryItemCandidate]}>
                             <View style={styles.daySummaryItemHeader}>
                               <View style={[styles.dot, styles.dotCandidate]} />
-                              <ThemedText style={styles.daySummaryLabel}>候補合計</ThemedText>
+                              <ThemedText style={styles.daySummaryLabel}>{t('home.web.summary.candidateTotal')}</ThemedText>
                             </View>
                             <ThemedText style={[styles.daySummaryValue, styles.candidateValue]}>
                               {formatHomeAmount(candidateTotal, groupHome)}
@@ -490,7 +492,7 @@ export default function CalendarScreen() {
                         </View>
 
                         {/* 選択日の記録 */}
-                        <ThemedText style={[styles.sectionLabel, styles.sectionLabelRecords]}>選択日の記録</ThemedText>
+                        <ThemedText style={[styles.sectionLabel, styles.sectionLabelRecords]}>{t('calendar.dayRecords.title')}</ThemedText>
                         <View style={styles.cardList}>
                           {rows.map((item) => {
                             const isPurchased = item.is_purchased === 1;
@@ -546,7 +548,7 @@ export default function CalendarScreen() {
                                             ]}>
                                             {isDomesticRecord(item)
                                               ? formatHomeAmount(item.jpy_amount, item.home_currency)
-                                              : `約 ${formatHomeAmount(item.jpy_amount, item.home_currency)}`}
+                                              : t('calendar.amountApprox', { amount: formatHomeAmount(item.jpy_amount, item.home_currency) })}
                                           </ThemedText>
                                         </View>
                                       </View>
@@ -571,7 +573,7 @@ export default function CalendarScreen() {
                                               styles.badgeText,
                                               isPurchased && styles.badgeTextPurchased,
                                             ]}>
-                                            {isPurchased ? '✓ 購入済み' : '候補'}
+                                            {isPurchased ? t('calendar.badge.purchased') : t('converter.status.candidate')}
                                           </ThemedText>
                                         </Pressable>
                                       </View>
@@ -591,7 +593,7 @@ export default function CalendarScreen() {
                                         <View style={styles.memoRowSpacer} />
                                       )}
                                       <Pressable onPress={() => handleDeleteItem(item)} hitSlop={8}>
-                                        <ThemedText style={styles.deleteLink}>削除</ThemedText>
+                                        <ThemedText style={styles.deleteLink}>{t('common.delete')}</ThemedText>
                                       </Pressable>
                                     </View>
                                   </View>
