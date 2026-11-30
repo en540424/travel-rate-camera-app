@@ -190,3 +190,181 @@ export function budgetTotalsByTripFromRows(
 export function roundInHomeCurrency(amount: number, homeCurrency: string): number {
   return roundMoney(amount, normalizeHomeCurrency(homeCurrency));
 }
+
+/* ───────────── 全旅行の横断の集計（GX-06 S4・S5・設計書 §5・§12-2 S5） ─────────────
+ * カレンダー・分析は旅行をまたいで記録を集計する。**違う基準通貨の額は足さない**。画面の主な合計・棒・カテゴリー別は
+ * 「主な基準通貨」の記録だけで出し、他の基準通貨は通貨ごとの合計として別に示す。今の利用者の記録はすべて 'JPY'
+ * なので、主な基準通貨は 'JPY'・他の基準通貨は無し（画面は今と同じ）。
+ */
+
+/**
+ * 主な基準通貨（S5）。記録の基準通貨（`home_currency` を正規化）が
+ * - 無い（記録が0件）→ `fallback`（使用中の旅行の H。旅行も無ければ 'JPY'）を正規化した値
+ * - 1種類 → それ
+ * - 複数 → 件数が最も多い通貨。同数なら、その中で最も新しい記録（`created_at` の文字列比較。無い記録は負け）の通貨。
+ *   それでも決まらない（同数の通貨のどの記録にも `created_at` が無い等）時は通貨コードの小さい方（結果を一定にするため）
+ */
+export function pickPrimaryHomeCurrency(
+  rows: readonly { home_currency?: unknown; created_at?: string | null }[],
+  fallback: unknown,
+): CurrencyCode {
+  const stats = new Map<CurrencyCode, { count: number; newest: string | null }>();
+  for (const row of rows) {
+    const home = normalizeHomeCurrency(row.home_currency);
+    const s = stats.get(home) ?? { count: 0, newest: null };
+    s.count += 1;
+    const at = typeof row.created_at === 'string' && row.created_at !== '' ? row.created_at : null;
+    if (at !== null && (s.newest === null || at > s.newest)) s.newest = at;
+    stats.set(home, s);
+  }
+  if (stats.size === 0) return normalizeHomeCurrency(fallback);
+  let best: CurrencyCode | null = null;
+  let bestStat: { count: number; newest: string | null } | null = null;
+  for (const [home, s] of stats) {
+    if (best === null || bestStat === null) {
+      best = home;
+      bestStat = s;
+      continue;
+    }
+    const better =
+      s.count !== bestStat.count
+        ? s.count > bestStat.count
+        : s.newest !== bestStat.newest
+          ? bestStat.newest === null || (s.newest !== null && s.newest > bestStat.newest)
+          : home < best;
+    if (better) {
+      best = home;
+      bestStat = s;
+    }
+  }
+  return best as CurrencyCode;
+}
+
+/** 1つの基準通貨の記録の合計（`budgetTotalsForHome`）と件数 */
+export type HomeCurrencyTotals = { currency: CurrencyCode; totals: BudgetTotals; count: number };
+
+/**
+ * 記録を基準通貨（`home_currency` を正規化）ごとに分けて、通貨ごとの合計を出す（`exclude` の通貨は除く）。
+ * 合計は通貨ごとに `budgetTotalsForHome`（0桁の通貨は今の `sumBudgetTotals`・小数の通貨は最小単位）。違う通貨の額は足さない。
+ * 並びは件数の多い順、同数は通貨コード順。記録の基準通貨が1種類で `exclude` と同じなら空（＝今の画面に何も足さない）
+ */
+export function homeTotalsByCurrency<R extends BudgetInputRow & { home_currency?: unknown }>(
+  rows: readonly R[],
+  exclude?: CurrencyCode,
+): HomeCurrencyTotals[] {
+  const groups = new Map<CurrencyCode, R[]>();
+  for (const row of rows) {
+    const home = normalizeHomeCurrency(row.home_currency);
+    if (home === exclude) continue;
+    const list = groups.get(home);
+    if (list) list.push(row);
+    else groups.set(home, [row]);
+  }
+  return Array.from(groups, ([currency, list]) => ({
+    currency,
+    totals: budgetTotalsForHome(list, currency),
+    count: list.length,
+  })).sort((a, b) => (b.count !== a.count ? b.count - a.count : a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : 0));
+}
+
+/** 指定の基準通貨（正規化して比べる）の記録だけ */
+export function rowsInHomeCurrency<R extends { home_currency?: unknown }>(rows: readonly R[], home: CurrencyCode): R[] {
+  return rows.filter((r) => normalizeHomeCurrency(r.home_currency) === home);
+}
+
+/** 全旅行の横断の集計（分析の期間・カレンダーの月）の基準通貨と合計 */
+export type CrossTripHomeTotals = {
+  /** 主な基準通貨（`pickPrimaryHomeCurrency`） */
+  primary: CurrencyCode;
+  /** 主な基準通貨の最小単位（小数の通貨だけ。0桁は undefined＝今の円の足し算） */
+  units: MinorUnits | undefined;
+  /** 主な基準通貨の記録だけの合計（`budgetTotalsForHome`。記録がすべて円なら今の `sumBudgetTotals(rows)` と同じ） */
+  totals: BudgetTotals;
+  /** 主な基準通貨以外の通貨ごとの合計（`homeTotalsByCurrency`。記録の基準通貨が1種類なら空） */
+  others: HomeCurrencyTotals[];
+};
+
+/**
+ * 全旅行の横断の集計の基準通貨と合計（GX-06 S4・S5。分析・カレンダーの画面から使う）。
+ * `rows` は対象の期間（分析の期間・カレンダーの表示月）に入る記録（候補＋購入済み）。
+ * `fallback` は記録が無い時だけ使う使用中の旅行の基準通貨（旅行が無ければ undefined＝'JPY'）
+ */
+export function crossTripHomeTotals<R extends BudgetInputRow & { home_currency?: unknown; created_at?: string | null }>(
+  rows: readonly R[],
+  fallback: unknown,
+): CrossTripHomeTotals {
+  const primary = pickPrimaryHomeCurrency(rows, fallback);
+  return {
+    primary,
+    units: budgetUnitsForHome(primary),
+    totals: budgetTotalsForHome(rowsInHomeCurrency(rows, primary), primary),
+    others: homeTotalsByCurrency(rows, primary),
+  };
+}
+
+/**
+ * 同じ旅行の記録の組（カレンダーの日の詳細）の基準通貨と合計。旅行ごとの組なので基準通貨は1つ
+ * （旅行が無い・見つからない記録は 'JPY'）。円の組は今の `sumBudgetTotals(rows)` と同じ値
+ */
+export function tripGroupHomeTotals(
+  rows: readonly (BudgetInputRow & { home_currency?: unknown })[],
+): { home: CurrencyCode; totals: BudgetTotals } {
+  const home = normalizeHomeCurrency(rows[0]?.home_currency);
+  return { home, totals: budgetTotalsForHome(rows, home) };
+}
+
+/** 分析の旅行別の1行 */
+export type TripPurchasedRow<C> = {
+  tripId: number;
+  name: string;
+  /** 旅行の現地通貨（国旗に使う） */
+  currency: C;
+  /** 旅行の基準通貨（合計の桁と表示） */
+  home: CurrencyCode;
+  /** 購入済みの合計（旅行の基準通貨。`budgetTotalsForHome`） */
+  purchased: number;
+  /** 購入済みの件数 */
+  count: number;
+};
+
+/**
+ * 分析の旅行別の購入済み合計（GX-06 S4・S5）。`rows` は期間内の記録（候補・旅行なしを含んでよい。ここで購入済みかつ
+ * 旅行が見つかる記録だけを使う）。
+ * - 合計はその旅行の基準通貨で出す（`budgetTotalsForHome`：円など0桁は今の「1件ずつ円へ丸めてから足す」、小数は最小単位）
+ * - 並び：主な基準通貨の旅行 → 他の基準通貨は通貨ごとにまとめて `homeTotalsByCurrency(rows, primary)` と同じ順
+ *   （件数の多い順・同数は通貨コード順）→ 同じ通貨の中は金額の多い順。sort は安定なので同額は記録に最初に出た旅行が先
+ * - 旅行の基準通貨がすべて同じ（今の利用者はすべて円）なら、今の「金額の多い順（安定）」と同じ並び
+ */
+export function tripPurchasedSummary<C, T extends { name: string; base_currency: C; target_currency: unknown }>(
+  rows: readonly (BudgetInputRow & { trip_id: number | null; home_currency?: unknown })[],
+  trips: ReadonlyMap<number, T>,
+  primary: CurrencyCode,
+): TripPurchasedRow<C>[] {
+  const map = new Map<number, { trip: T; home: CurrencyCode; rows: BudgetInputRow[] }>();
+  for (const row of rows) {
+    if (row.trip_id === null || row.is_purchased !== 1) continue;
+    const trip = trips.get(row.trip_id);
+    if (!trip) continue;
+    let group = map.get(row.trip_id);
+    if (!group) {
+      group = { trip, home: tripHomeCurrency(trip), rows: [] };
+      map.set(row.trip_id, group);
+    }
+    group.rows.push(row);
+  }
+  const order = homeTotalsByCurrency(rows, primary).map((x) => x.currency);
+  const rank = (home: CurrencyCode) => (home === primary ? 0 : order.includes(home) ? order.indexOf(home) + 1 : order.length + 1);
+  return Array.from(map, ([tripId, g]) => ({
+    tripId,
+    name: g.trip.name,
+    currency: g.trip.base_currency,
+    home: g.home,
+    purchased: budgetTotalsForHome(g.rows, g.home).purchasedTotalJpy,
+    count: g.rows.length,
+  })).sort(
+    (a, b) =>
+      rank(a.home) - rank(b.home) ||
+      (a.home < b.home ? -1 : a.home > b.home ? 1 : 0) ||
+      b.purchased - a.purchased,
+  );
+}

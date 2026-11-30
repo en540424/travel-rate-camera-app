@@ -24,6 +24,8 @@ export const ja = {
   'csv.header.convertedAmount': '換算金額',
   'csv.header.convertedCurrency': '換算通貨',
   'home.convertedLabel': '{currency}換算',
+  'totals.otherHome.title': '別の通貨の記録（上の合計に含みません）',
+  'totals.otherHome.row': '{currency}：購入済み {purchased}・候補 {candidate}',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;

@@ -7,17 +7,21 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PhotoModal } from '@/components/photo-modal';
 import { ResilientPhoto } from '@/components/resilient-photo';
 import { ThemedText } from '@/components/themed-text';
-import { CurrencyFlagImage } from '@/components/domain';
+import { CurrencyFlagImage, OtherHomeTotals } from '@/components/domain';
 import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES } from '@/constants/currencies';
 import type { HistoryRow } from '@/db/queries/history';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
-import { sumBudgetTotals } from '@/utils/budget-core';
-import { formatHomeAmount, formatJpy, formatTripRate } from '@/utils/format';
+import { formatHomeAmount, formatTripRate } from '@/utils/format';
 import { monthDateKeyRange, rowToDateKey, toDateKey } from '@/utils/history-date-core';
-import { isDomesticRecord } from '@/utils/home-currency-core';
+import {
+  crossTripHomeTotals,
+  isDomesticRecord,
+  tripGroupHomeTotals,
+  tripHomeCurrency,
+} from '@/utils/home-currency-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 
@@ -150,9 +154,20 @@ export default function CalendarScreen() {
     return history.filter((r) => rowToDateKey(r).startsWith(prefix));
   }, [history, displayYear, displayMonth]);
 
-  // 合計は履歴・旅行管理・残り予算と同じ`sumBudgetTotals`（1件ずつ円へ丸めてから足す）。
-  // 生値を足してから丸めると、一覧に並ぶ各記録の円額の合計と1円ずれることがあった（2026-10-25）
-  const monthTotals = useMemo(() => sumBudgetTotals(monthRows), [monthRows]);
+  /**
+   * 月合計の基準通貨（主な基準通貨・GX-06 S5）：表示月の記録の基準通貨（1種類ならそれ、複数なら件数が最多・同数なら最新の記録）。
+   * 記録が無い時だけ使用中の旅行の基準通貨（旅行が無ければ 'JPY'）。今の利用者の記録はすべて円なので 'JPY'
+   */
+  const activeTripHome = activeTrip ? tripHomeCurrency(activeTrip) : undefined;
+  // 合計は履歴・旅行管理・残り予算と同じ規則（`crossTripHomeTotals`→`budgetTotalsForHome`：円など0桁の基準通貨は
+  // `sumBudgetTotals`＝1件ずつ円へ丸めてから足す、小数の基準通貨は最小単位）。主な基準通貨の記録だけを足す（違う基準通貨の額は
+  // 足さない）。記録がすべて円なら今の`sumBudgetTotals(monthRows)`と同じ値（テストで固定）。
+  // 生値を足してから丸めると、一覧の各記録の円額の合計と1円ずれることがあった（2026-10-25）
+  const monthHomeTotals = useMemo(() => crossTripHomeTotals(monthRows, activeTripHome), [monthRows, activeTripHome]);
+  const monthHome = monthHomeTotals.primary;
+  const monthTotals = monthHomeTotals.totals;
+  // 主な基準通貨以外の記録の通貨ごとの合計（記録の基準通貨が1種類なら空＝何も出さない）
+  const monthOtherHomeTotals = monthHomeTotals.others;
   const monthPurchasedTotal = monthTotals.purchasedTotalJpy;
   const monthCandidateTotal = monthTotals.candidateTotalJpy;
 
@@ -391,7 +406,7 @@ export default function CalendarScreen() {
                   <ThemedText style={styles.summaryStatLabel}>購入済み</ThemedText>
                 </View>
                 <ThemedText style={[styles.summaryStatValue, styles.purchasedValue]} numberOfLines={1}>
-                  {formatJpy(monthPurchasedTotal)}
+                  {formatHomeAmount(monthPurchasedTotal, monthHome)}
                 </ThemedText>
               </View>
               <View style={[styles.summaryStatItem, styles.summaryStatCandidate]}>
@@ -400,10 +415,12 @@ export default function CalendarScreen() {
                   <ThemedText style={styles.summaryStatLabel}>候補</ThemedText>
                 </View>
                 <ThemedText style={[styles.summaryStatValue, styles.candidateValue]} numberOfLines={1}>
-                  {formatJpy(monthCandidateTotal)}
+                  {formatHomeAmount(monthCandidateTotal, monthHome)}
                 </ThemedText>
               </View>
             </View>
+            {/* 主な基準通貨以外の記録（違う基準通貨の旅行がある時だけ。上の合計には含めない） */}
+            <OtherHomeTotals items={monthOtherHomeTotals} style={styles.summaryOtherHome} />
           </View>
 
           {/* ── 当日詳細パネル（日付選択後のみ表示） ── */}
@@ -429,9 +446,12 @@ export default function CalendarScreen() {
                     const trip = tripId !== null ? tripMap.get(tripId) : undefined;
                     const tripName = trip?.name ?? (tripId !== null ? `旅行 #${tripId}` : '未分類');
 
-                    // 月の合計と同じ規則（1件ずつ円へ丸めてから足す）
-                    const { purchasedTotalJpy: purchasedTotal, candidateTotalJpy: candidateTotal } =
-                      sumBudgetTotals(rows);
+                    // 旅行ごとの組なので基準通貨は1つ（旅行が無い・見つからない記録は 'JPY'）。月の合計と同じ規則で、
+                    // その基準通貨の桁で足す（円は今と同じ`sumBudgetTotals`＝1件ずつ円へ丸めてから足す）
+                    const {
+                      home: groupHome,
+                      totals: { purchasedTotalJpy: purchasedTotal, candidateTotalJpy: candidateTotal },
+                    } = tripGroupHomeTotals(rows);
 
                     return (
                       <View
@@ -455,7 +475,7 @@ export default function CalendarScreen() {
                               <ThemedText style={styles.daySummaryLabel}>購入済み合計</ThemedText>
                             </View>
                             <ThemedText style={[styles.daySummaryValue, styles.purchasedValue]}>
-                              {formatJpy(purchasedTotal)}
+                              {formatHomeAmount(purchasedTotal, groupHome)}
                             </ThemedText>
                           </View>
                           <View style={[styles.daySummaryItem, styles.daySummaryItemCandidate]}>
@@ -464,7 +484,7 @@ export default function CalendarScreen() {
                               <ThemedText style={styles.daySummaryLabel}>候補合計</ThemedText>
                             </View>
                             <ThemedText style={[styles.daySummaryValue, styles.candidateValue]}>
-                              {formatJpy(candidateTotal)}
+                              {formatHomeAmount(candidateTotal, groupHome)}
                             </ThemedText>
                           </View>
                         </View>
@@ -708,6 +728,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   summaryTwoCol: { flexDirection: 'row', gap: 6 },
+  summaryOtherHome: { marginTop: 8 },
   summaryStatItem: { flex: 1, borderRadius: radius.chip, padding: 8, gap: 3 },
   summaryStatPurchased: { backgroundColor: CALENDAR_REFINED.purchasedSoft },
   summaryStatCandidate: { backgroundColor: CALENDAR_REFINED.candidateSoft },

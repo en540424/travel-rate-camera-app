@@ -18,11 +18,6 @@ const SRC = fileURLToPath(new URL('..', import.meta.url));
 /** まだ `formatJpy(` を直接呼んでよいファイル（src からの相対パス）と、置き換える工程 */
 const PENDING = {
   'utils/format.ts': '定義（formatHomeAmount の円の分岐）',
-  'app/(tabs)/analytics.tsx': 'S4・S5（全旅行の横断の合計）',
-  'app/(tabs)/calendar/index.tsx': 'S4・S5（月・日の合計。1件ずつの額は置き換え済み）',
-  'components/domain/AnalysisSummaryCard.tsx': 'S4・S5',
-  'components/domain/CategorySpendCard.tsx': 'S4・S5',
-  'components/domain/SpendBarChart.tsx': 'S4・S5',
   'app/trip-create.tsx': 'C4（旅行の作成時の基準通貨。今は常に円で作る）',
   'app/rate-setup.tsx': 'C4（レートの初期設定。今は常に円）',
   'components/live-text/SmartCameraLayer.tsx': 'GX-09（S9：訪日客の換算はそれまで出さない）',

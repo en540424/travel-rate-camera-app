@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { CategoryAggregateRow } from '@/config/categories';
 import { color, radius, shadow, spacing } from '@/theme/tokens';
 import { buildShareLabels } from '@/utils/analytics-core';
-import { formatJpy } from '@/utils/format';
+import { formatHomeAmount } from '@/utils/format';
 
 import { ProFeatureBadge } from './ProFeatureBadge';
 
@@ -17,6 +17,8 @@ export interface CategorySpendCardProps {
   isPro: boolean;
   /** 無料版の「Proプランを見る」 */
   onPressPro: () => void;
+  /** 金額の基準通貨（主な基準通貨。GX-06 S4・S5）。省略時は円＝今の表示 */
+  homeCurrency?: string;
 }
 
 /**
@@ -29,7 +31,14 @@ export interface CategorySpendCardProps {
  * - 未分類（カテゴリーを選ばずに保存した記録）はグレーの棒にし、行があるときだけ説明を1行出す
  * - 無料版：実際の集計値は一切出さず（ぼかしも使わない）、説明＋Pro導線だけの小さなカードにする
  */
-export function CategorySpendCard({ title, rows, purchasedTotal, isPro, onPressPro }: CategorySpendCardProps) {
+export function CategorySpendCard({
+  title,
+  rows,
+  purchasedTotal,
+  isPro,
+  onPressPro,
+  homeCurrency,
+}: CategorySpendCardProps) {
   return (
     <View style={styles.card}>
       <View style={styles.titleRow}>
@@ -39,12 +48,20 @@ export function CategorySpendCard({ title, rows, purchasedTotal, isPro, onPressP
         {!isPro && <ProFeatureBadge />}
       </View>
 
-      {isPro ? <ProContent rows={rows} purchasedTotal={purchasedTotal} /> : <LockedContent onPressPro={onPressPro} />}
+      {isPro ? <ProContent rows={rows} purchasedTotal={purchasedTotal} homeCurrency={homeCurrency} /> : <LockedContent onPressPro={onPressPro} />}
     </View>
   );
 }
 
-function ProContent({ rows, purchasedTotal }: { rows: readonly CategoryAggregateRow[]; purchasedTotal: number }) {
+function ProContent({
+  rows,
+  purchasedTotal,
+  homeCurrency,
+}: {
+  rows: readonly CategoryAggregateRow[];
+  purchasedTotal: number;
+  homeCurrency?: string;
+}) {
   if (rows.length === 0) {
     return <Text style={styles.emptyText}>この期間の購入済み記録はまだありません</Text>;
   }
@@ -54,7 +71,7 @@ function ProContent({ rows, purchasedTotal }: { rows: readonly CategoryAggregate
 
   return (
     <>
-      <Text style={styles.subtitle}>購入済み {formatJpy(purchasedTotal)} の内訳</Text>
+      <Text style={styles.subtitle}>購入済み {formatHomeAmount(purchasedTotal, homeCurrency)} の内訳</Text>
       <View style={styles.list}>
         {rows.map((r, i) => {
           const ratio = r.total > 0 && r.share > 0 ? Math.min(1, r.share) : 0;
@@ -63,7 +80,7 @@ function ProContent({ rows, purchasedTotal }: { rows: readonly CategoryAggregate
               key={r.id ?? 'uncategorized'}
               style={styles.row}
               accessible
-              accessibilityLabel={`${r.label} ${formatJpy(r.total)} 全体の${shareLabels[i]} ${r.count}件`}>
+              accessibilityLabel={`${r.label} ${formatHomeAmount(r.total, homeCurrency)} 全体の${shareLabels[i]} ${r.count}件`}>
               <View style={styles.rowTop}>
                 <Text style={styles.rowLabel} numberOfLines={1}>
                   {r.label}
@@ -73,7 +90,7 @@ function ProContent({ rows, purchasedTotal }: { rows: readonly CategoryAggregate
                 </Text>
                 <View style={styles.rowSpacer} />
                 <Text style={styles.rowAmount} numberOfLines={1}>
-                  {formatJpy(r.total)}
+                  {formatHomeAmount(r.total, homeCurrency)}
                 </Text>
               </View>
               <View style={styles.rowBottom}>

@@ -1,5 +1,6 @@
 import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES } from '@/constants/currencies';
+import { formatAxisLabels } from '@/utils/analytics-core';
 import { normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { decimalsOf, describeRate, formatMoney } from '@/utils/money-core';
 
@@ -116,4 +117,26 @@ export function amountKeyboard(
   return integer
     ? { keyboardType: 'number-pad', inputMode: 'numeric' }
     : { keyboardType: 'decimal-pad', inputMode: 'decimal' };
+}
+
+/**
+ * 分析の縦棒グラフの縦軸の目盛り（上端・半分・0）を基準通貨で（GX-06 S4）。
+ * - 円：今の `formatAxisLabels`（`¥40,000`・`¥15万`・`¥3億`）をそのまま返す（円の表示は1文字も変わらない）
+ * - 円以外：記号＋桁区切りの数（小数は通貨の桁まで・末尾の0は付けない。万・億の短縮はしない）。例：USD 15 → `$15`/`$7.5`/`$0`。
+ *   0桁の通貨（KRW・TWD）は半分の目盛りが整数に丸まることがある（₩15 の半分 → `₩8`）
+ */
+export function formatAxisLabelsForHome(
+  axisMax: number,
+  homeCurrency: unknown,
+): { top: string; half: string; zero: string } {
+  const home = normalizeHomeCurrency(homeCurrency);
+  if (home === 'JPY') return formatAxisLabels(axisMax);
+  const { symbol, decimals } = CURRENCIES[home];
+  const label = (value: number) =>
+    `${symbol}${(Number.isFinite(value) && value > 0 ? value : 0).toLocaleString('en-US', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: decimals,
+    })}`;
+  const top = Number.isFinite(axisMax) && axisMax > 0 ? axisMax : 0;
+  return { top: label(top), half: label(top / 2), zero: label(0) };
 }

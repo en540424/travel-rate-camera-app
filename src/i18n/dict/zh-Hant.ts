@@ -21,4 +21,6 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'csv.header.convertedAmount': '換算金額',
   'csv.header.convertedCurrency': '換算幣別',
   'home.convertedLabel': '換算為 {currency}',
+  'totals.otherHome.title': '其他貨幣的記錄（未計入上方合計）',
+  'totals.otherHome.row': '{currency}：已購買 {purchased}，候選 {candidate}',
 };

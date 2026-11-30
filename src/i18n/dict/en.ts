@@ -21,4 +21,6 @@ export const en: Record<MessageKey, DictValue> = {
   'csv.header.convertedAmount': 'Converted amount',
   'csv.header.convertedCurrency': 'Converted currency',
   'home.convertedLabel': 'Converted to {currency}',
+  'totals.otherHome.title': 'Records in other currencies (not included above)',
+  'totals.otherHome.row': '{currency}: purchased {purchased} · candidates {candidate}',
 };

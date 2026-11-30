@@ -5,6 +5,7 @@ export * from './CategorySpendCard';
 export * from './ConversionSummaryCard';
 export * from './CurrencyFlagImage';
 export * from './ItemCard';
+export * from './OtherHomeTotals';
 export * from './PriceResultCard';
 export * from './ProFeatureBadge';
 export * from './RateInfoRow';

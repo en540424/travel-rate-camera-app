@@ -21,4 +21,6 @@ export const ko: Record<MessageKey, DictValue> = {
   'csv.header.convertedAmount': '환산 금액',
   'csv.header.convertedCurrency': '환산 통화',
   'home.convertedLabel': '{currency} 환산',
+  'totals.otherHome.title': '다른 통화의 기록 (위 합계에 포함되지 않음)',
+  'totals.otherHome.row': '{currency}: 구매 완료 {purchased} · 후보 {candidate}',
 };

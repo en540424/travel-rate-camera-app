@@ -4,16 +4,22 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
-import { AnalysisSummaryCard, CategorySpendCard, CurrencyFlagImage, SpendBarChart } from '@/components/domain';
+import {
+  AnalysisSummaryCard,
+  CategorySpendCard,
+  CurrencyFlagImage,
+  OtherHomeTotals,
+  SpendBarChart,
+} from '@/components/domain';
 import { aggregateByCategory } from '@/config/categories';
 import { SHOW_PRO } from '@/config/feature-flags';
 import type { CurrencyCode } from '@/constants/currencies';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useIsPro } from '@/hooks/use-purchases';
+import { useTripStore } from '@/stores/trip-store';
 import { color, radius, shadow } from '@/theme/tokens';
-import { summarizePeriodSpending, type SpendEntry } from '@/utils/analytics-core';
-import { toRecordJpy } from '@/utils/budget-core';
-import { formatJpy } from '@/utils/format';
+import { categoryTotalsFromMinor, rowsInPeriod, summarizePeriodSpending, type SpendEntry } from '@/utils/analytics-core';
+import { formatHomeAmount } from '@/utils/format';
 import {
   dateKeyRangeForPeriod,
   matchesPeriod,
@@ -21,6 +27,7 @@ import {
   toDateKey as toDateKeyFromDate,
   type AnalyticsPeriod,
 } from '@/utils/history-date-core';
+import { crossTripHomeTotals, normalizeHomeCurrency, tripPurchasedSummary } from '@/utils/home-currency-core';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 
 type Period = AnalyticsPeriod;
@@ -72,6 +79,8 @@ export default function AnalyticsScreen() {
     [period, anchorYear, anchorMonth, todayKey],
   );
   const { history, tripMap, reload } = useAllHistory({ dateRange });
+  // 主な基準通貨の決め方（S5）で、期間内に記録が無い時だけ使う使用中の旅行の基準通貨（旅行が無ければ undefined＝'JPY'）
+  const activeTripHome = useTripStore((s) => s.activeTrip?.target_currency);
 
   useFocusEffect(
     useCallback(() => {
@@ -104,9 +113,31 @@ export default function AnalyticsScreen() {
         isPurchased: row.is_purchased === 1,
         jpyAmount: row.jpy_amount,
         category: row.category,
+        homeCurrency: normalizeHomeCurrency(row.home_currency),
       })),
     [history],
   );
+
+  // 期間内の記録（候補＋購入済み）。SQL側は前後1日広めに読むので、まとめと同じ`matchesPeriod`で厳密に絞る
+  const inPeriodRows = useMemo(
+    () => rowsInPeriod(history, entries, (key) => matchesPeriod(key, period, anchorYear, anchorMonth, todayKey)),
+    [history, entries, period, anchorYear, anchorMonth, todayKey],
+  );
+
+  /**
+   * 主な基準通貨（GX-06 S5）：期間内の記録の基準通貨（1種類ならそれ、複数なら件数が最多・同数なら最新の記録）。
+   * 記録が無い時だけ使用中の旅行の基準通貨。まとめ・棒・カテゴリー別はこの通貨の記録だけで出す（違う通貨の額を足さない）。
+   * 今の利用者の記録はすべて円なので 'JPY'（＝今の画面と同じ）
+   */
+  const homeTotals = useMemo(
+    () => crossTripHomeTotals(inPeriodRows, activeTripHome),
+    [inPeriodRows, activeTripHome],
+  );
+  const primaryHome = homeTotals.primary;
+  // 小数の基準通貨だけ最小単位で足す。円（0桁）は undefined＝今の`toRecordJpy`の足し算
+  const primaryUnits = homeTotals.units;
+  // 主な基準通貨以外の記録の通貨ごとの合計（記録の基準通貨が1種類なら空＝何も出さない）
+  const otherHomeTotals = homeTotals.others;
 
   /**
    * まとめ・縦棒グラフ・カテゴリー別の入力を1回の走査で作る（`utils/analytics-core.ts`）。
@@ -121,12 +152,19 @@ export default function AnalyticsScreen() {
         period === 'today' ? 'none' : period,
         anchorYear,
         anchorMonth,
+        { homeCurrency: primaryHome, units: primaryUnits },
       ),
-    [entries, period, anchorYear, anchorMonth, todayKey],
+    [entries, period, anchorYear, anchorMonth, todayKey, primaryHome, primaryUnits],
   );
 
-  /** カテゴリー別集計（Pro）。集計そのものは`config/categories.ts`の`aggregateByCategory` */
-  const categorySummary = useMemo(() => aggregateByCategory(summary.categoryInputs), [summary]);
+  /**
+   * カテゴリー別集計（Pro）。集計そのものは`config/categories.ts`の`aggregateByCategory`。
+   * 小数の基準通貨では入力が最小単位の整数なので、整数で集計してから各行の合計を額へ戻す（円は同じ配列のまま）
+   */
+  const categorySummary = useMemo(
+    () => categoryTotalsFromMinor(aggregateByCategory(summary.categoryInputs), summary, primaryUnits),
+    [summary, primaryUnits],
+  );
 
   // 今日表示専用：購入済みを新しい順で一覧表示するためのデータ
   const todayPurchases = useMemo(() => {
@@ -139,27 +177,16 @@ export default function AnalyticsScreen() {
       const d = new Date(iso);
       const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
       const tripName = row.trip_id !== null ? (tripMap.get(row.trip_id)?.name ?? null) : null;
-      return { id: row.id, time, amount: row.jpy_amount, tripName };
+      return { id: row.id, time, amount: row.jpy_amount, home: row.home_currency, tripName };
     });
   }, [history, tripMap, todayKey]);
 
-  const tripSummary = useMemo(() => {
-    const map = new Map<number, { name: string; currency: string; purchased: number; count: number }>();
-    for (const row of history) {
-      if (row.trip_id === null || row.is_purchased !== 1) continue;
-      if (!matchesPeriod(rowToDateKey(row), period, anchorYear, anchorMonth, todayKey)) continue;
-      const trip = tripMap.get(row.trip_id);
-      if (!trip) continue;
-      if (!map.has(row.trip_id)) {
-        map.set(row.trip_id, { name: trip.name, currency: trip.base_currency, purchased: 0, count: 0 });
-      }
-      const entry = map.get(row.trip_id)!;
-      // まとめ・グラフ・履歴・旅行管理と同じ規則（1件ずつ円へ丸めてから足す）
-      entry.purchased += toRecordJpy(row.jpy_amount);
-      entry.count++;
-    }
-    return Array.from(map.values()).sort((a, b) => b.purchased - a.purchased);
-  }, [history, tripMap, period, anchorYear, anchorMonth, todayKey]);
+  // 旅行別の購入済み合計（`tripPurchasedSummary`）：旅行の基準通貨で合計し、主な基準通貨の旅行 → 他の通貨は通貨ごと
+  // → 金額の多い順。全旅行が円なら今の「1件ずつ円へ丸めて足し、金額の多い順（安定）」と同じ値・並び（テストで固定）
+  const tripSummary = useMemo(
+    () => tripPurchasedSummary(inPeriodRows, tripMap, primaryHome),
+    [inPeriodRows, tripMap, primaryHome],
+  );
 
   const hasChartAmount = summary.buckets.some((b) => b.amount > 0);
 
@@ -188,6 +215,7 @@ export default function AnalyticsScreen() {
       purchasedTotal={summary.purchasedTotal}
       isPro={isPro}
       onPressPro={() => router.push('/pro')}
+      homeCurrency={primaryHome}
     />
   ) : null;
 
@@ -241,7 +269,11 @@ export default function AnalyticsScreen() {
             purchasedCount={summary.purchasedCount}
             candidateTotal={summary.candidateTotal}
             totalCount={summary.totalCount}
+            homeCurrency={primaryHome}
           />
+
+          {/* 主な基準通貨以外の記録（違う基準通貨の旅行がある時だけ。上の合計・グラフには含めない） */}
+          {otherHomeTotals.length > 0 && <OtherHomeTotals items={otherHomeTotals} style={styles.otherHomeCard} />}
 
           {/* 今日表示：グラフの代わりに購入済み一覧 */}
           {period === 'today' && (
@@ -259,7 +291,7 @@ export default function AnalyticsScreen() {
                           <ThemedText style={styles.todayTrip} numberOfLines={1}>{p.tripName}</ThemedText>
                         )}
                       </View>
-                      <ThemedText style={styles.listAmount}>{formatJpy(p.amount)}</ThemedText>
+                      <ThemedText style={styles.listAmount}>{formatHomeAmount(p.amount, p.home)}</ThemedText>
                     </View>
                   ))}
                 </View>
@@ -288,6 +320,7 @@ export default function AnalyticsScreen() {
                     todayKey={todayKey}
                     selectedKey={selectedBarKey}
                     onSelect={setSelectedBarKey}
+                    homeCurrency={primaryHome}
                   />
                 </View>
               )}
@@ -308,7 +341,7 @@ export default function AnalyticsScreen() {
                       <CurrencyFlagImage currency={t.currency as CurrencyCode} size={16} outlined />
                       <ThemedText style={styles.tripName} numberOfLines={1}>{t.name}</ThemedText>
                       <View style={styles.tripRight}>
-                        <ThemedText style={styles.listAmount}>{formatJpy(t.purchased)}</ThemedText>
+                        <ThemedText style={styles.listAmount}>{formatHomeAmount(t.purchased, t.home)}</ThemedText>
                         <ThemedText style={styles.tripCount}>{t.count}件</ThemedText>
                       </View>
                     </View>
@@ -403,6 +436,16 @@ const styles = StyleSheet.create({
     color: color.muted,
     textAlign: 'center',
     paddingVertical: 20,
+  },
+
+  // ── 他の基準通貨の合計（違う基準通貨の記録がある時だけ） ──
+  otherHomeCard: {
+    backgroundColor: color.card,
+    borderRadius: radius.cardLg,
+    borderWidth: 1,
+    borderColor: color.line,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
 
   // ── 縦棒グラフ ──

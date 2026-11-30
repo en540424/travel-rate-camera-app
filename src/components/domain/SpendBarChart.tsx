@@ -9,8 +9,8 @@ import {
 } from 'react-native';
 
 import { color, spacing } from '@/theme/tokens';
-import { barHeightPx, findPeakBucket, formatAxisLabels, niceAxisMax, type SpendBucket } from '@/utils/analytics-core';
-import { formatJpy } from '@/utils/format';
+import { barHeightPx, findPeakBucket, niceAxisMax, type SpendBucket } from '@/utils/analytics-core';
+import { formatAxisLabelsForHome, formatHomeAmount } from '@/utils/format';
 
 const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'];
 
@@ -40,6 +40,8 @@ export interface SpendBarChartProps {
   todayKey: string;
   selectedKey: string | null;
   onSelect: (key: string | null) => void;
+  /** 金額の基準通貨（主な基準通貨。GX-06 S4・S5）。省略時は円＝今の表示 */
+  homeCurrency?: string;
 }
 
 /**
@@ -52,7 +54,16 @@ export interface SpendBarChartProps {
  * - 縦軸の上端はきりのいい金額（`niceAxisMax`）。目盛り線は上端・半分・0の3本だけで、
  *   3本とも金額を添えて「いちばん上がいくら・下端は0円」が一目で分かるようにする（2026-10-20 Human実機確認の要望）
  */
-export function SpendBarChart({ kind, buckets, year, month, todayKey, selectedKey, onSelect }: SpendBarChartProps) {
+export function SpendBarChart({
+  kind,
+  buckets,
+  year,
+  month,
+  todayKey,
+  selectedKey,
+  onSelect,
+  homeCurrency,
+}: SpendBarChartProps) {
   // 棒の領域の実幅（月表示の列幅と初期スクロール位置に使う）
   const [plotWidth, setPlotWidth] = useState<number | null>(null);
   const onPlotLayout = useCallback((e: LayoutChangeEvent) => {
@@ -62,7 +73,7 @@ export function SpendBarChart({ kind, buckets, year, month, todayKey, selectedKe
 
   const maxAmount = Math.max(0, ...buckets.map((b) => b.amount));
   const axisMax = niceAxisMax(maxAmount);
-  const axisLabels = formatAxisLabels(axisMax);
+  const axisLabels = formatAxisLabelsForHome(axisMax, homeCurrency);
   const selected = buckets.find((b) => b.key === selectedKey && b.amount > 0) ?? null;
   const peak = findPeakBucket(buckets);
   const shown = selected ?? peak;
@@ -84,7 +95,7 @@ export function SpendBarChart({ kind, buckets, year, month, todayKey, selectedKe
   const a11yLabel = (b: SpendBucket) => {
     const current = b.index === currentIndex ? (kind === 'year' ? '今月 ' : '今日 ') : '';
     return b.amount > 0
-      ? `${current}${bucketLabel(b)} 購入済み ${formatJpy(b.amount)}`
+      ? `${current}${bucketLabel(b)} 購入済み ${formatHomeAmount(b.amount, homeCurrency)}`
       : `${current}${bucketLabel(b)} 記録なし`;
   };
 
@@ -109,7 +120,7 @@ export function SpendBarChart({ kind, buckets, year, month, todayKey, selectedKe
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.6}>
-              {formatJpy(shown.amount)}
+              {formatHomeAmount(shown.amount, homeCurrency)}
             </Text>
           </>
         ) : null}

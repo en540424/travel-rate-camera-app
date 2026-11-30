@@ -29,6 +29,36 @@ export interface SpendEntry {
   jpyAmount: number;
   /** `HistoryRow.category`の生値（未設定・未知の値の扱いは`aggregateByCategory`に任せる） */
   category: string | null;
+  /**
+   * 記録の基準通貨（`HistoryRow.home_currency`を呼び出し側で正規化した値。GX-06 S4・S5）。
+   * 未指定は'JPY'として扱う。`summarizePeriodSpending`の`options.homeCurrency`を渡した時だけ使う
+   */
+  homeCurrency?: string;
+}
+
+/**
+ * 基準通貨の最小単位への変換（`budget-core.ts`の`MinorUnits`と同じ形。このモジュールは値も型もimportしないので写しを持つ）。
+ * 呼び出し側が`home-currency-core.ts`の`budgetUnitsForHome`（`money-core`の`toMinorUnits`・`fromMinorUnits`）を注入する（S8）
+ */
+export interface SpendMinorUnits {
+  /** 1件の額を最小単位の整数へ（USD 12.345 → 1235）。有限でない値は0 */
+  toMinor: (amount: number) => number;
+  /** 最小単位の整数を額へ（1235 → 12.35） */
+  fromMinor: (minor: number) => number;
+}
+
+/** `summarizePeriodSpending`の追加の指定（GX-06 S4・S5）。省略時は今の集計と同じ */
+export interface SpendSummaryOptions {
+  /**
+   * 集計する記録の基準通貨（主な基準通貨）。指定した時は、`entry.homeCurrency ?? 'JPY'`がこれと違う記録を
+   * **数えない**（件数・合計・棒・カテゴリー別のどれにも入れない。違う通貨の額を足さない）
+   */
+  homeCurrency?: string;
+  /**
+   * 小数の基準通貨の最小単位。指定した時は1件ずつ`toMinor`で整数にして足し、最後に`fromMinor`で額へ戻す
+   * （0.1+0.2 等の浮動小数の誤差を持ち込まない）。0桁の基準通貨（円等）では指定しない＝今の`toRecordJpy`の足し算
+   */
+  units?: SpendMinorUnits;
 }
 
 /** 棒グラフ1本 */
@@ -58,6 +88,13 @@ export interface PeriodSpendSummary {
   buckets: SpendBucket[];
   /** カテゴリー別集計（`aggregateByCategory`）へそのまま渡す入力。期間内の購入済みだけ（金額は`toRecordJpy`済み） */
   categoryInputs: { category: string | null; jpyAmount: number }[];
+  /**
+   * `options.units`を渡した時だけ付く（渡さない時はキー自体が無い＝今の結果と同じ形）。
+   * 値は`true`で、**`categoryInputs`の`jpyAmount`が最小単位の整数である**ことを示す。整数のまま`aggregateByCategory`へ
+   * 渡せば、カテゴリー別の合計も整数の足し算で正確になる（並び・構成比は正の定数倍で変わらない）。
+   * 表示の前に各行の`total`を`categoryTotalsFromMinor`で額へ戻すこと
+   */
+  categoryInputsInMinorUnits?: true;
 }
 
 /**
@@ -84,7 +121,13 @@ export function summarizePeriodSpending(
   chartKind: SpendChartKind,
   chartYear: number,
   chartMonth: number,
+  options?: SpendSummaryOptions,
 ): PeriodSpendSummary {
+  const homeCurrency = options?.homeCurrency;
+  const units = options?.units;
+  // 最小単位で足す時は、棒・合計・カテゴリー入力をすべて最小単位の整数で持ち、最後に1回だけ額へ戻す
+  const toAmount = units ? (value: number) => units.toMinor(value) : toRecordJpy;
+
   let buckets: SpendBucket[] = [];
   if (chartKind === 'year') {
     buckets = Array.from({ length: 12 }, (_, i) => ({ key: `m${i + 1}`, index: i + 1, amount: 0 }));
@@ -106,9 +149,10 @@ export function summarizePeriodSpending(
 
   for (const entry of entries) {
     if (!isInPeriod(entry.dateKey)) continue;
+    if (homeCurrency !== undefined && (entry.homeCurrency ?? 'JPY') !== homeCurrency) continue;
     totalCount++;
-    // 合計・棒・カテゴリー別のすべてで同じ丸め済みの円額を使う（3つの合計が常に一致する）
-    const amount = toRecordJpy(entry.jpyAmount);
+    // 合計・棒・カテゴリー別のすべてで同じ丸め済みの円額（`units`がある時は最小単位の整数）を使う（3つの合計が常に一致する）
+    const amount = toAmount(entry.jpyAmount);
     if (!entry.isPurchased) {
       candidateTotal += amount;
       continue;
@@ -129,7 +173,30 @@ export function summarizePeriodSpending(
     }
   }
 
-  return { purchasedTotal, candidateTotal, totalCount, purchasedCount, buckets, categoryInputs };
+  if (!units) return { purchasedTotal, candidateTotal, totalCount, purchasedCount, buckets, categoryInputs };
+  return {
+    purchasedTotal: units.fromMinor(purchasedTotal),
+    candidateTotal: units.fromMinor(candidateTotal),
+    totalCount,
+    purchasedCount,
+    buckets: buckets.map((b) => ({ ...b, amount: units.fromMinor(b.amount) })),
+    categoryInputs,
+    categoryInputsInMinorUnits: true,
+  };
+}
+
+/**
+ * カテゴリー別の行（`aggregateByCategory`の結果）の`total`を額へ戻す（GX-06 S4）。
+ * `summary.categoryInputsInMinorUnits`が無ければ（今の円の集計）**同じ配列をそのまま返す**。
+ * ある時は最小単位の整数で集計した`total`を`fromMinor`で戻す（`share`・並びは最小単位のままで正しい）
+ */
+export function categoryTotalsFromMinor<T extends { total: number }>(
+  rows: T[],
+  summary: Pick<PeriodSpendSummary, 'categoryInputsInMinorUnits'>,
+  units: SpendMinorUnits | undefined,
+): T[] {
+  if (!summary.categoryInputsInMinorUnits || !units) return rows;
+  return rows.map((r) => ({ ...r, total: units.fromMinor(r.total) }));
 }
 
 /** 金額が最も大きい棒（同額は先に来た方）。全て0以下ならnull */
@@ -272,4 +339,16 @@ export function buildShareLabels(amounts: readonly number[]): string[] {
     if (pct === 100 && positiveCount > 1) return '>99%';
     return `${pct}%`;
   });
+}
+
+/**
+ * 期間内の記録だけを残す（GX-06 S5）。`entries[i]` は `rows[i]` から作った記録（`dateKey` を作り直さないため）。
+ * 分析の主な基準通貨・旅行別・他の通貨の合計は、まとめと同じ期間の判定（`isInPeriod`）で絞ったこの行から出す
+ */
+export function rowsInPeriod<T>(
+  rows: readonly T[],
+  entries: readonly { dateKey: string }[],
+  isInPeriod: (dateKey: string) => boolean,
+): T[] {
+  return rows.filter((_, i) => entries[i] !== undefined && isInPeriod(entries[i].dateKey));
 }

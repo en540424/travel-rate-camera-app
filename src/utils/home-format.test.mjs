@@ -125,3 +125,26 @@ test('formatManualRate：基準通貨が円なら今の `1 ${local} = ¥${rate}`
     for (const local of CODES) for (const r of RATES) equal(F.formatManualRate(r, local, home), F.formatTripRate(r, local, home));
   }
 });
+
+test('formatAxisLabelsForHome：基準通貨が円（未指定・7通貨に無い値を含む）なら formatAxisLabels と同じ（GX-06 S4）', async () => {
+  const { formatAxisLabels, niceAxisMax } = await import('./analytics-core.ts');
+  const maxes = [0, -1, NaN, Infinity, 1, 1.5, 4719, 40_000, 99_999, 100_000, 150_000, 1_000_000, 300_000_000, 2.5e9];
+  for (const home of JPY_LIKE) {
+    for (const m of maxes) {
+      deepEqual(F.formatAxisLabelsForHome(m, home), formatAxisLabels(m), `${String(home)} ${m}`);
+      deepEqual(F.formatAxisLabelsForHome(niceAxisMax(m), home), formatAxisLabels(niceAxisMax(m)));
+    }
+  }
+});
+
+test('formatAxisLabelsForHome：円以外は記号＋桁区切り（小数は通貨の桁まで・万億の短縮なし・円の記号を出さない）', () => {
+  deepEqual(F.formatAxisLabelsForHome(15, 'USD'), { top: '$15', half: '$7.5', zero: '$0' });
+  deepEqual(F.formatAxisLabelsForHome(0.3, 'EUR'), { top: '€0.3', half: '€0.15', zero: '€0' });
+  deepEqual(F.formatAxisLabelsForHome(150_000, 'KRW'), { top: '₩150,000', half: '₩75,000', zero: '₩0' });
+  deepEqual(F.formatAxisLabelsForHome(0, 'GBP'), { top: '£0', half: '£0', zero: '£0' });
+  deepEqual(F.formatAxisLabelsForHome(NaN, 'USD'), { top: '$0', half: '$0', zero: '$0' });
+  for (const code of CODES.filter((c) => c !== 'JPY')) {
+    const l = F.formatAxisLabelsForHome(1_000_000, code);
+    for (const s of Object.values(l)) equal(/[¥万億]/.test(s), false, `${code} ${s}`);
+  }
+});

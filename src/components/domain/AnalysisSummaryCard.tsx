@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { color, radius, shadow } from '@/theme/tokens';
-import { formatJpy } from '@/utils/format';
+import { formatHomeAmount } from '@/utils/format';
 
 export interface AnalysisSummaryCardProps {
   /** 例：「2026年9月」「2026年」「2026年10月20日（火）」 */
@@ -17,6 +17,8 @@ export interface AnalysisSummaryCardProps {
   purchasedCount: number;
   candidateTotal: number;
   totalCount: number;
+  /** 金額の基準通貨（主な基準通貨。GX-06 S4・S5）。省略時は円＝今の表示 */
+  homeCurrency?: string;
 }
 
 /**
@@ -38,6 +40,7 @@ export function AnalysisSummaryCard({
   purchasedCount,
   candidateTotal,
   totalCount,
+  homeCurrency,
 }: AnalysisSummaryCardProps) {
   return (
     <View style={styles.hero}>
@@ -80,7 +83,7 @@ export function AnalysisSummaryCard({
       <View
         style={styles.totalBlock}
         accessible
-        accessibilityLabel={`購入済みの合計 ${formatJpy(purchasedTotal)}、購入済み ${purchasedCount}件`}>
+        accessibilityLabel={`購入済みの合計 ${formatHomeAmount(purchasedTotal, homeCurrency)}、購入済み ${purchasedCount}件`}>
         <Text style={styles.totalCaption} maxFontSizeMultiplier={TEXT_MAX_SCALE}>
           購入済みの合計
         </Text>
@@ -90,7 +93,7 @@ export function AnalysisSummaryCard({
           adjustsFontSizeToFit
           minimumFontScale={0.55}
           maxFontSizeMultiplier={AMOUNT_MAX_SCALE}>
-          {formatJpy(purchasedTotal)}
+          {formatHomeAmount(purchasedTotal, homeCurrency)}
         </Text>
         <Text style={styles.totalSub} maxFontSizeMultiplier={TEXT_MAX_SCALE}>
           購入済み {purchasedCount}件
@@ -111,7 +114,7 @@ export function AnalysisSummaryCard({
             adjustsFontSizeToFit
             minimumFontScale={0.7}
             maxFontSizeMultiplier={TEXT_MAX_SCALE}>
-            {formatJpy(candidateTotal)}
+            {formatHomeAmount(candidateTotal, homeCurrency)}
           </Text>
         </View>
         <View style={styles.statDivider} />
