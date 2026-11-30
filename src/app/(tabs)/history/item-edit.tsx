@@ -274,12 +274,12 @@ export default function ItemEditScreen() {
       if (allowLeaveRef.current || !hasUnsavedChanges) return;
       e.preventDefault();
       Alert.alert(
-        '変更内容を破棄しますか？',
-        '保存していない変更があります。移動すると変更は破棄されます。',
+        t('itemEdit.alert.discard.title'),
+        t('itemEdit.alert.discard.body'),
         [
-          { text: '編集を続ける', style: 'cancel' },
+          { text: t('itemEdit.alert.discard.keep'), style: 'cancel' },
           {
-            text: '破棄して移動',
+            text: t('itemEdit.alert.discard.confirm'),
             style: 'destructive',
             onPress: () => {
               allowLeaveRef.current = true;
@@ -292,7 +292,7 @@ export default function ItemEditScreen() {
       );
     });
     return unsubscribe;
-  }, [navigation, hasUnsavedChanges, discardDraft, setHasUnsavedChanges]);
+  }, [navigation, hasUnsavedChanges, discardDraft, setHasUnsavedChanges, t]);
 
   // native-stackのスワイプバックは、ジェスチャが始まってしまうとJS側からの中断が効かない場合がある。
   // 未保存の間はジェスチャ自体を無効化し、ヘッダー戻る（＝上のAlertが確実に出る経路）へ寄せる。
@@ -312,11 +312,11 @@ export default function ItemEditScreen() {
   if (!item) {
     return (
       <View style={[styles.screen, styles.center]}>
-        <ThemedText style={styles.missingText}>この記録は見つかりません</ThemedText>
+        <ThemedText style={styles.missingText}>{t('itemEdit.notFound')}</ThemedText>
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace(itemStackBaseOf(pathname)))}
           style={styles.missingBtn}>
-          <ThemedText style={styles.missingBtnText}>戻る</ThemedText>
+          <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
         </Pressable>
       </View>
     );
@@ -420,14 +420,14 @@ export default function ItemEditScreen() {
     });
     if (!amountResolution.ok) {
       Alert.alert(
-        '金額を確認してください',
+        t('itemEdit.alert.amountCheck.title'),
         // 読めない入力（曖昧・不正・負）はその理由。空欄・0 は今までの文
         numberInputErrorMessage(
           editAmount.parsed,
           amount,
           t,
           amountKeyboard(isDomesticRecord(current), current.home_currency, current.currency).keyboardType === 'number-pad',
-        ) ?? '金額は0より大きい数値で入力してください。',
+        ) ?? t('itemEdit.alert.amountCheck.body'),
         [{ text: 'OK' }],
       );
       return;
@@ -465,8 +465,8 @@ export default function ItemEditScreen() {
       // 確定済みの項目は基準を進めてあるので、画面は「残りの項目だけ未保存」の正しい状態になる。
       console.warn('[item-edit save error]', err);
       Alert.alert(
-        '保存できませんでした',
-        '記録の更新中にエラーが発生しました。もう一度お試しください。',
+        t('itemEdit.alert.saveFailed.title'),
+        t('itemEdit.alert.saveFailed.body'),
         [{ text: 'OK' }],
       );
       return;
@@ -485,10 +485,10 @@ export default function ItemEditScreen() {
 
   function handleDelete() {
     if (!item) return;
-    Alert.alert('この記録を削除しますか？', 'この操作は取り消せません。', [
-      { text: 'キャンセル', style: 'cancel' },
+    Alert.alert(t('itemEdit.alert.delete.title'), t('itemEdit.alert.delete.body'), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: '削除',
+        text: t('common.delete'),
         style: 'destructive',
         onPress: async () => {
           if (savingRef.current) return;
@@ -498,7 +498,7 @@ export default function ItemEditScreen() {
             await removeEntry(item.id);
           } catch (err) {
             console.warn('[item-edit delete error]', err);
-            Alert.alert('削除できませんでした', '記録の削除中にエラーが発生しました。もう一度お試しください。', [{ text: 'OK' }]);
+            Alert.alert(t('itemEdit.alert.deleteFailed.title'), t('itemEdit.alert.deleteFailed.body'), [{ text: 'OK' }]);
             return;
           }
           allowLeaveRef.current = true;
@@ -545,28 +545,28 @@ export default function ItemEditScreen() {
               ) : (
                 <View style={styles.thumb}>
                   <View style={styles.thumbPlaceholder}>
-                    <ThemedText style={styles.thumbPlaceholderText}>なし</ThemedText>
+                    <ThemedText style={styles.thumbPlaceholderText}>{t('itemEdit.photo.none')}</ThemedText>
                   </View>
                 </View>
               )}
             </View>
             <View style={styles.photoTextWrap}>
-              <ThemedText style={styles.photoTitle}>保存写真</ThemedText>
-              <ThemedText style={styles.photoSub}>履歴一覧で表示されます</ThemedText>
+              <ThemedText style={styles.photoTitle}>{t('itemEdit.photo.title')}</ThemedText>
+              <ThemedText style={styles.photoSub}>{t('itemEdit.photo.subtitle')}</ThemedText>
             </View>
             {Platform.OS !== 'web' && (
               <Pressable
                 onPress={handlePhoto}
                 disabled={isSaving}
                 style={({ pressed }) => [styles.photoBtn, pressed && styles.pressed, isSaving && styles.disabled]}>
-                <ThemedText style={styles.photoBtnText}>{draftPhotoUri ? '写真を変更' : '写真を追加'}</ThemedText>
+                <ThemedText style={styles.photoBtnText}>{draftPhotoUri ? t('itemEdit.photo.change') : t('itemEdit.photo.add')}</ThemedText>
               </Pressable>
             )}
           </View>
 
           {/* 金額 */}
           <View style={styles.field}>
-            <ThemedText style={styles.label}>{isForeign ? '金額（外貨）' : '金額'}</ThemedText>
+            <ThemedText style={styles.label}>{isForeign ? t('itemEdit.amount.foreign') : t('itemEdit.amount.label')}</ThemedText>
             <View style={styles.amountRow}>
               <TextInput
                 style={styles.amountInput}
@@ -578,7 +578,7 @@ export default function ItemEditScreen() {
               />
               <ThemedText style={styles.amountSuffix}>
                 {isForeign ? `${CURRENCIES[item.currency].symbol} ${item.currency}` : normalizeHomeCurrency(item.home_currency) === 'JPY'
-                  ? '円'
+                  ? t('itemEdit.amountSuffix.jpy')
                   : item.home_currency}
               </ThemedText>
             </View>
@@ -593,25 +593,25 @@ export default function ItemEditScreen() {
           <View style={styles.preview}>
             <ThemedText style={styles.previewLabel}>
               {normalizeHomeCurrency(item.home_currency) === 'JPY'
-                ? '日本円で 約'
+                ? t('itemEdit.preview.jpy')
                 : `${t('home.convertedLabel', { currency: normalizeHomeCurrency(item.home_currency) })} ≈`}
             </ThemedText>
             <ThemedText style={styles.previewValue}>{previewJpy != null ? formatHomeAmount(previewJpy, item.home_currency) : '—'}</ThemedText>
           </View>
           {isForeign && (
             <ThemedText style={styles.rateHint}>
-              {item.rate_used > 0 ? `${formatManualRate(item.rate_used, item.currency, item.home_currency)}（保存時のレートを維持）` : 'レート未設定'}
+              {item.rate_used > 0 ? t('itemEdit.rateHint.kept', { rate: formatManualRate(item.rate_used, item.currency, item.home_currency) }) : t('itemEdit.rateHint.unset')}
             </ThemedText>
           )}
 
           {/* メモ */}
           <View style={styles.field}>
-            <ThemedText style={styles.label}>メモ</ThemedText>
+            <ThemedText style={styles.label}>{t('itemEdit.memo.label')}</ThemedText>
             <TextInput
               style={styles.memoInput}
               value={memo}
               onChangeText={setMemo}
-              placeholder="メモを入力（省略可）"
+              placeholder={t('itemEdit.memo.placeholder')}
               placeholderTextColor={color.faint2}
               maxLength={100}
               returnKeyType="done"
@@ -620,23 +620,23 @@ export default function ItemEditScreen() {
 
           {/* カテゴリー（無料版でも選択できる。カメラ画面の保存フローと同じ共通部品を使う） */}
           <View style={styles.field}>
-            <ThemedText style={styles.label}>カテゴリー</ThemedText>
+            <ThemedText style={styles.label}>{t('itemEdit.category.label')}</ThemedText>
             <CategorySelector value={category} onChange={setCategory} />
           </View>
 
           {/* ステータス */}
           <View style={styles.field}>
-            <ThemedText style={styles.label}>ステータス</ThemedText>
+            <ThemedText style={styles.label}>{t('itemEdit.status.label')}</ThemedText>
             <View style={styles.toggle}>
               <Pressable
                 style={[styles.toggleBtn, !isPurchased && styles.toggleBtnCandidate]}
                 onPress={() => setIsPurchased(false)}>
-                <ThemedText style={[styles.toggleText, !isPurchased && styles.toggleTextCandidate]}>候補</ThemedText>
+                <ThemedText style={[styles.toggleText, !isPurchased && styles.toggleTextCandidate]}>{t('converter.status.candidate')}</ThemedText>
               </Pressable>
               <Pressable
                 style={[styles.toggleBtn, isPurchased && styles.toggleBtnPurchased]}
                 onPress={() => setIsPurchased(true)}>
-                <ThemedText style={[styles.toggleText, isPurchased && styles.toggleTextPurchased]}>購入済み</ThemedText>
+                <ThemedText style={[styles.toggleText, isPurchased && styles.toggleTextPurchased]}>{t('converter.status.purchased')}</ThemedText>
               </Pressable>
             </View>
           </View>
@@ -650,10 +650,10 @@ export default function ItemEditScreen() {
           onPress={handleSave}
           disabled={isSaving}
           style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed, isSaving && styles.disabled]}>
-          <ThemedText style={styles.saveBtnText}>{isSaving ? '保存中…' : '保存する'}</ThemedText>
+          <ThemedText style={styles.saveBtnText}>{isSaving ? t('itemEdit.save.saving') : t('itemEdit.save.action')}</ThemedText>
         </Pressable>
         <Pressable onPress={handleDelete} disabled={isSaving} style={styles.deleteLink}>
-          <ThemedText style={styles.deleteLinkText}>🗑 この記録を削除</ThemedText>
+          <ThemedText style={styles.deleteLinkText}>{t('itemEdit.deleteLink')}</ThemedText>
         </Pressable>
       </View>
 

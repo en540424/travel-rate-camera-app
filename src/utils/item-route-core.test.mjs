@@ -88,7 +88,12 @@ test('詳細画面の「編集する」は、開いているタブのStackの編
 
 test('履歴タブのStackは従来どおり（戻るは「履歴」）', () => {
   const layout = read('history/_layout.tsx');
-  ok(/name="item-detail"\s*options=\{\{[^}]*headerBackTitle: '履歴'/.test(layout));
-  ok(/name="item-edit"\s*options=\{\{[^}]*headerBackTitle: '商品の詳細'/.test(layout));
+  ok(layout.includes('const t = useT();')); // t が辞書の関数であること（Fable 5.2 の監査 nit）
+  // 画面の文言は辞書のキー経由（GX-07）。レイアウトがそのキーを使うことと、キーが指す日本語が従来と同じことの両方を固定する
+  ok(/name="item-detail"\s*options=\{\{[^}]*headerBackTitle: t\('history\.title'\)/.test(layout));
+  ok(/name="item-edit"\s*options=\{\{[^}]*headerBackTitle: t\('itemDetail\.title'\)/.test(layout));
+  const ja = readFileSync(new URL('../i18n/dict/ja.ts', import.meta.url), 'utf8');
+  ok(ja.includes("'history.title': '履歴',"));
+  ok(ja.includes("'itemDetail.title': '商品の詳細',"));
   ok(read('history/index.tsx').includes("pathname: '/history/item-detail'"));
 });

@@ -14,12 +14,13 @@ import { useHistory } from '@/hooks/use-history';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
-import { useT } from '@/i18n';
+import { type TypedTranslator, useT } from '@/i18n';
 import { isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { itemEditPathnameFor, itemStackBaseOf } from '@/utils/item-route-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 
-function formatSavedAt(row: HistoryRow): string {
+// `t` は画面の useT() から渡す（React Compiler のメモ化が言語の変化を見られるように。Fable 5.2 の監査 SF）
+function formatSavedAt(row: HistoryRow, t: TypedTranslator): string {
   const iso = row.created_at.includes('T') ? row.created_at : `${row.created_at.replace(' ', 'T')}Z`;
   const created = new Date(iso);
   const time = `${String(created.getHours()).padStart(2, '0')}:${String(created.getMinutes()).padStart(2, '0')}`;
@@ -30,9 +31,9 @@ function formatSavedAt(row: HistoryRow): string {
   }
   const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((startOfDay(new Date()) - startOfDay(basis)) / 86_400_000);
-  if (diff === 0) return `今日 ${time}`;
-  if (diff === 1) return `昨日 ${time}`;
-  return `${basis.getMonth() + 1}月${basis.getDate()}日 ${time}`;
+  if (diff === 0) return t('itemDetail.savedAt.today', { time });
+  if (diff === 1) return t('itemDetail.savedAt.yesterday', { time });
+  return t('itemDetail.savedAt.monthDay', { month: basis.getMonth() + 1, day: basis.getDate(), time });
 }
 
 export default function ItemDetailScreen() {
@@ -100,11 +101,11 @@ export default function ItemDetailScreen() {
   if (!item) {
     return (
       <View style={[styles.screen, styles.center]}>
-        <ThemedText style={styles.missingText}>この記録は見つかりません</ThemedText>
+        <ThemedText style={styles.missingText}>{t('itemDetail.notFound')}</ThemedText>
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace(itemStackBaseOf(pathname)))}
           style={styles.missingBtn}>
-          <ThemedText style={styles.missingBtnText}>戻る</ThemedText>
+          <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
         </Pressable>
       </View>
     );
@@ -112,20 +113,20 @@ export default function ItemDetailScreen() {
 
   const isPurchased = (item.is_purchased ?? 0) === 1;
   const isForeign = !isDomesticRecord(item);
-  const statusLabel = isPurchased ? '購入済み' : '候補';
+  const statusLabel = isPurchased ? t('converter.status.purchased') : t('converter.status.candidate');
   const statusBg = isPurchased ? color.primarySoft : color.candidateSoft;
   const statusFg = isPurchased ? color.purchasedText : color.candidateText;
-  const title = item.memo?.trim() ? item.memo.trim() : '（メモなし）';
+  const title = item.memo?.trim() ? item.memo.trim() : t('itemDetail.noMemo');
   // 無料版で記録対象以外の旅行（終了済み等）の記録も、保存済みの記録は通常どおり編集できる。
   // 新しい記録を追加できないことだけを案内する（2026-10-20 Human確定）
   const readOnly = isReadOnlyTrip(item.trip_id);
 
   function handleDelete() {
     if (!item) return;
-    Alert.alert('この記録を削除しますか？', 'この操作は取り消せません。', [
-      { text: 'キャンセル', style: 'cancel' },
+    Alert.alert(t('itemDetail.alert.delete.title'), t('itemDetail.alert.delete.body'), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: '削除',
+        text: t('common.delete'),
         style: 'destructive',
         onPress: async () => {
           // DB削除が成功してから写真fileを消す（逆順だとDB削除失敗時に記録だけ残り写真が消える）
@@ -133,7 +134,7 @@ export default function ItemDetailScreen() {
             await removeEntry(item.id);
           } catch (err) {
             console.warn('[item-detail delete error]', err);
-            Alert.alert('削除できませんでした', '記録の削除中にエラーが発生しました。もう一度お試しください。', [{ text: 'OK' }]);
+            Alert.alert(t('itemDetail.alert.deleteFailed.title'), t('itemDetail.alert.deleteFailed.body'), [{ text: 'OK' }]);
             return;
           }
           if (item.image_uri && Platform.OS !== 'web') {
@@ -170,7 +171,7 @@ export default function ItemDetailScreen() {
         ) : (
           <View style={styles.photo}>
             <View style={styles.photoPlaceholder}>
-              <ThemedText style={styles.photoPlaceholderText}>写真なし</ThemedText>
+              <ThemedText style={styles.photoPlaceholderText}>{t('itemDetail.noPhoto')}</ThemedText>
             </View>
           </View>
         )}
@@ -190,7 +191,7 @@ export default function ItemDetailScreen() {
           <View style={styles.heroLeft}>
             <ThemedText style={styles.heroLabel}>
               {normalizeHomeCurrency(item.home_currency) === 'JPY'
-                ? '日本円で'
+                ? t('itemDetail.hero.jpy')
                 : t('home.convertedLabel', { currency: normalizeHomeCurrency(item.home_currency) })}
             </ThemedText>
             <ThemedText style={styles.heroJpy} numberOfLines={1}>{formatHomeAmount(item.jpy_amount, item.home_currency)}</ThemedText>
@@ -208,17 +209,17 @@ export default function ItemDetailScreen() {
         {/* 情報行 */}
         <View style={styles.infoCard}>
           <View style={styles.infoRow}>
-            <ThemedText style={styles.infoLabel}>通貨</ThemedText>
+            <ThemedText style={styles.infoLabel}>{t('itemDetail.info.currency')}</ThemedText>
             <View style={styles.infoValueRow}>
               <CurrencyFlagImage currency={item.currency} size={14} outlined />
               <ThemedText style={styles.infoValue}>
-                {item.currency === 'JPY' ? '日本円' : item.currency}
+                {item.currency === 'JPY' ? t('itemDetail.currencyName.jpy') : item.currency}
               </ThemedText>
             </View>
           </View>
           <View style={styles.infoSep} />
           <View style={styles.infoRow}>
-            <ThemedText style={styles.infoLabel}>旅行</ThemedText>
+            <ThemedText style={styles.infoLabel}>{t('itemDetail.info.trip')}</ThemedText>
             <ThemedText style={styles.infoValue}>
               {/* fallback取得（他旅行のレコード）ではactiveTrip名を出すと誤情報になるため、
                   trip_idが一致する場合のみ旅行名を表示する。 */}
@@ -227,19 +228,19 @@ export default function ItemDetailScreen() {
           </View>
           <View style={styles.infoSep} />
           <View style={styles.infoRow}>
-            <ThemedText style={styles.infoLabel}>カテゴリー</ThemedText>
+            <ThemedText style={styles.infoLabel}>{t('itemDetail.info.category')}</ThemedText>
             {/* 未設定・未知の値はどちらも「未分類」と表示する（getCategoryLabelが正規化する） */}
             <ThemedText style={styles.infoValue}>{getCategoryLabel(item.category)}</ThemedText>
           </View>
           <View style={styles.infoSep} />
           <View style={styles.infoRow}>
-            <ThemedText style={styles.infoLabel}>保存日時</ThemedText>
-            <ThemedText style={styles.infoValue}>{formatSavedAt(item)}</ThemedText>
+            <ThemedText style={styles.infoLabel}>{t('itemDetail.info.savedAt')}</ThemedText>
+            <ThemedText style={styles.infoValue}>{formatSavedAt(item, t)}</ThemedText>
           </View>
         </View>
         {readOnly && (
           <ThemedText style={styles.readOnlyNote}>
-            Freeプランでは、この旅行に新しい記録は追加できません。保存済みの記録は編集できます。
+            {t('itemDetail.readOnlyNote')}
           </ThemedText>
         )}
       </ScrollView>
@@ -254,7 +255,7 @@ export default function ItemDetailScreen() {
         <Pressable
           onPress={() => router.push({ pathname: itemEditPathnameFor(pathname), params: { id: String(item.id) } })}
           style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}>
-          <ThemedText style={styles.editBtnText}>編集する</ThemedText>
+          <ThemedText style={styles.editBtnText}>{t('itemDetail.edit')}</ThemedText>
         </Pressable>
       </View>
 

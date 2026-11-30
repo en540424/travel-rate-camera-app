@@ -15,6 +15,7 @@ import type { HistoryRow } from '@/db/queries/history';
 import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
+import { type MessageKey, type TypedTranslator, useT } from '@/i18n';
 import { color, radius, shadow, statusColor } from '@/theme/tokens';
 import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
 import { isDomesticRecord, normalizeHomeCurrency, tripHomeCurrency } from '@/utils/home-currency-core';
@@ -26,14 +27,15 @@ import { getTripStatsForDisplay } from '@/utils/trip-stats';
 // 候補（アンバー）を点で色分け。カードタップで商品詳細画面へ遷移。
 type FilterMode = 'all' | 'candidate' | 'purchased';
 
-const SEGMENTS: { mode: FilterMode; label: string }[] = [
-  { mode: 'all', label: 'すべて' },
-  { mode: 'candidate', label: '候補' },
-  { mode: 'purchased', label: '購入済み' },
+const SEGMENTS: { mode: FilterMode; labelKey: MessageKey }[] = [
+  { mode: 'all', labelKey: 'history.filter.all' },
+  { mode: 'candidate', labelKey: 'converter.status.candidate' },
+  { mode: 'purchased', labelKey: 'converter.status.purchased' },
 ];
 
 /** カード副題用の日付。「今日 12:09」「昨日 15:08」「6月12日」 */
-function formatCardDate(row: HistoryRow): string {
+// `t` は画面の useT() から渡す（item-detail の formatSavedAt と同じ形）
+function formatCardDate(row: HistoryRow, t: TypedTranslator): string {
   const iso = row.created_at.includes('T') ? row.created_at : `${row.created_at.replace(' ', 'T')}Z`;
   const created = new Date(iso);
   const time = `${String(created.getHours()).padStart(2, '0')}:${String(created.getMinutes()).padStart(2, '0')}`;
@@ -44,9 +46,9 @@ function formatCardDate(row: HistoryRow): string {
   }
   const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diffDays = Math.round((startOfDay(new Date()) - startOfDay(basis)) / 86_400_000);
-  if (diffDays === 0) return `今日 ${time}`;
-  if (diffDays === 1) return `昨日 ${time}`;
-  return `${basis.getMonth() + 1}月${basis.getDate()}日`;
+  if (diffDays === 0) return t('history.date.today', { time });
+  if (diffDays === 1) return t('history.date.yesterday', { time });
+  return t('history.date.monthDay', { month: basis.getMonth() + 1, day: basis.getDate() });
 }
 
 function openDetail(id: number) {
@@ -54,6 +56,7 @@ function openDetail(id: number) {
 }
 
 export default function HistoryScreen() {
+  const t = useT();
   // 下タブでこのタブ（履歴）を押した時（＝タブ切替で入ってきた時）だけ先頭へ戻す。
   // (tabs)/_layout.tsxのtabPress（Tabsナビゲーター側）からtriggerTabScrollResetで呼ばれる。
   // 履歴タブは内部にStack（history/_layout.tsx）を持つが、ルート名ベースのこの仕組みなら
@@ -117,12 +120,11 @@ export default function HistoryScreen() {
     const isForeign = !isDomesticRecord(item);
     const tone = isPurchased ? statusColor.purchased : statusColor.candidate;
     const hasMemo = !!item.memo?.trim();
-    const titleText = hasMemo ? item.memo!.trim() : '（メモなし）';
+    const titleText = hasMemo ? item.memo!.trim() : t('history.noMemo');
 
-    const subParts: string[] = [];
-    if (isForeign) subParts.push(formatForeign(item.foreign_amount, item.currency));
-    subParts.push(formatCardDate(item));
-    const subtitle = subParts.join(' ・ ');
+    const subtitle = isForeign
+      ? t('history.cardSub.foreign', { foreign: formatForeign(item.foreign_amount, item.currency), date: formatCardDate(item, t) })
+      : formatCardDate(item, t);
 
     return (
       <Pressable
@@ -134,7 +136,7 @@ export default function HistoryScreen() {
             <ResilientPhoto uri={item.image_uri} style={styles.thumbImage} contentFit="cover" />
           ) : (
             <View style={styles.thumbPlaceholder}>
-              <ThemedText style={styles.thumbPlaceholderText}>写真なし</ThemedText>
+              <ThemedText style={styles.thumbPlaceholderText}>{t('history.noPhoto')}</ThemedText>
             </View>
           )}
         </View>
@@ -158,7 +160,7 @@ export default function HistoryScreen() {
             {formatHomeAmount(item.jpy_amount, item.home_currency)}
           </ThemedText>
           <ThemedText style={styles.cardJpyLabel}>
-            {normalizeHomeCurrency(item.home_currency) === 'JPY' ? '日本円' : item.home_currency}
+            {normalizeHomeCurrency(item.home_currency) === 'JPY' ? t('history.cardHome.jpy') : item.home_currency}
           </ThemedText>
         </View>
       </Pressable>
@@ -186,20 +188,20 @@ export default function HistoryScreen() {
       <View style={styles.summaryCard}>
         <View style={styles.summaryRow}>
           <View style={styles.budgetCol}>
-            <ThemedText style={styles.budgetLabel}>残り予算</ThemedText>
+            <ThemedText style={styles.budgetLabel}>{t('history.summary.remainingBudget')}</ThemedText>
             <ThemedText style={styles.budgetValue} numberOfLines={1}>
-              {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : '未設定'}
+              {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : t('history.summary.unset')}
             </ThemedText>
           </View>
           <View style={styles.statusTotals}>
             <View style={[styles.statusLine, { backgroundColor: color.purchasedSoft }]}>
               <View style={[styles.statusDot, { backgroundColor: color.purchased }]} />
-              <ThemedText style={styles.statusLineLabel}>購入済み</ThemedText>
+              <ThemedText style={styles.statusLineLabel}>{t('converter.status.purchased')}</ThemedText>
               <ThemedText style={styles.statusLineValue}>{formatHomeAmount(stats.purchasedTotalJpy, homeCurrency)}</ThemedText>
             </View>
             <View style={[styles.statusLine, { backgroundColor: color.candidateSoft }]}>
               <View style={[styles.statusDot, { backgroundColor: color.candidate }]} />
-              <ThemedText style={styles.statusLineLabel}>候補</ThemedText>
+              <ThemedText style={styles.statusLineLabel}>{t('converter.status.candidate')}</ThemedText>
               <ThemedText style={styles.statusLineValue}>{formatHomeAmount(stats.candidateTotalJpy, homeCurrency)}</ThemedText>
             </View>
           </View>
@@ -210,14 +212,14 @@ export default function HistoryScreen() {
       {SHOW_PRO && isLimited && (
         <TouchableOpacity style={styles.proBanner} onPress={() => router.push('/pro')}>
           <ThemedText style={styles.proBannerText}>
-            Pro版で無制限に保存（現在 {FREE_HISTORY_LIMIT} 件まで）→
+            {t('history.proBanner', { limit: FREE_HISTORY_LIMIT })}
           </ThemedText>
         </TouchableOpacity>
       )}
 
       {history.length > 0 && (
         <View style={styles.segment}>
-          {SEGMENTS.map(({ mode, label }) => {
+          {SEGMENTS.map(({ mode, labelKey }) => {
             const active = filterMode === mode;
             return (
               <TouchableOpacity
@@ -226,7 +228,7 @@ export default function HistoryScreen() {
                 onPress={() => setFilterMode(mode)}
                 activeOpacity={0.8}>
                 <ThemedText style={[styles.segmentText, active && styles.segmentTextActive]}>
-                  {label}
+                  {t(labelKey)}
                   <ThemedText style={[styles.segmentCount, active && styles.segmentCountActive]}>
                     {counts[mode]}
                   </ThemedText>
@@ -247,7 +249,7 @@ export default function HistoryScreen() {
             activeOpacity={0.8}>
             <ThemedText
               style={[styles.categoryFilterText, categoryFilter === null && styles.categoryFilterTextActive]}>
-              全カテゴリー
+              {t('history.categoryFilter.all')}
             </ThemedText>
           </TouchableOpacity>
           {CATEGORIES.map((c) => {
@@ -275,14 +277,14 @@ export default function HistoryScreen() {
       <View style={styles.screen}>
         <SafeAreaView style={styles.safe} edges={['top']}>
           <View style={styles.noTripTitleRow}>
-            <ThemedText style={styles.title}>履歴</ThemedText>
+            <ThemedText style={styles.title}>{t('history.title')}</ThemedText>
           </View>
           <View style={styles.noTripWrap}>
             <EmptyState
               tone="neutral"
-              title="旅行が選択されていません"
-              body="旅行を作成すると、その旅行ごとに保存した記録がここに表示されます。"
-              primary={{ title: '設定で旅行を作成・選択', onPress: () => router.push('/settings') }}
+              title={t('history.noTrip.title')}
+              body={t('history.noTrip.body')}
+              primary={{ title: t('history.noTrip.action'), onPress: () => router.push('/settings') }}
             />
           </View>
         </SafeAreaView>
@@ -305,16 +307,16 @@ export default function HistoryScreen() {
             <View style={styles.empty}>
               {history.length === 0 ? (
                 <EmptyState
-                  title="まだ保存した商品がありません"
-                  body={`カメラで価格を読み取ると、候補／購入済み${'\n'}としてここに残せます。`}
-                  primary={{ title: 'カメラを開く', onPress: () => router.push('/') }}
+                  title={t('history.empty.title')}
+                  body={t('history.empty.body')}
+                  primary={{ title: t('history.empty.action'), onPress: () => router.push('/') }}
                 />
               ) : (
                 <EmptyState
                   tone="neutral"
-                  title="該当する記録がありません"
-                  body="フィルターを「すべて」に戻すと、全件表示されます。"
-                  primary={{ title: 'すべて表示', onPress: () => setFilterMode('all') }}
+                  title={t('history.noMatch.title')}
+                  body={t('history.noMatch.body')}
+                  primary={{ title: t('history.noMatch.action'), onPress: () => setFilterMode('all') }}
                 />
               )}
             </View>
