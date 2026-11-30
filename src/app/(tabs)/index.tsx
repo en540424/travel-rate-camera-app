@@ -451,11 +451,11 @@ export default function CameraScreen() {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
         Alert.alert(
-          'カメラを使用できません',
-          '商品写真を撮影するには、設定アプリでカメラへのアクセスを許可してください。',
+          t('home.alert.cameraDenied.title'),
+          t('home.alert.cameraDenied.body'),
           perm.canAskAgain
-            ? [{ text: 'OK' }]
-            : [{ text: 'あとで', style: 'cancel' }, { text: '設定を開く', onPress: () => { void Linking.openSettings(); } }],
+            ? [{ text: t('common.ok') }]
+            : [{ text: t('home.alert.cameraDenied.later'), style: 'cancel' }, { text: t('home.alert.cameraDenied.openSettings'), onPress: () => { void Linking.openSettings(); } }],
         );
         return;
       }
@@ -511,12 +511,12 @@ export default function CameraScreen() {
 
   function handleRemovePhoto() {
     Alert.alert(
-      '写真を削除しますか？',
-      '保存する写真だけを削除します。金額やメモは残ります。',
+      t('home.alert.removePhoto.title'),
+      t('home.alert.removePhoto.body'),
       [
-        { text: 'キャンセル', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: '削除',
+          text: t('common.delete'),
           style: 'destructive',
           onPress: () => {
             setSavePhoto(removeSavePhoto);
@@ -760,8 +760,8 @@ export default function CameraScreen() {
       // 上限超過は「押したのに何も起きない」に見えるため、既存の軽量トーストで案内する。
       // 途中で切って入れることはしない（Phase 3C正式仕様）。
       if (result.reason === 'too_long') {
-        setToastMessage(`メモは${MEMO_MAX_LENGTH}文字までです`);
-        setToastCaption('この候補は追加できません');
+        setToastMessage(t('home.toast.memoTooLong', { max: MEMO_MAX_LENGTH }));
+        setToastCaption(t('home.toast.memoTooLong.candidate'));
       }
       return;
     }
@@ -795,8 +795,8 @@ export default function CameraScreen() {
     // OCR全文は実質常に100文字を超えるため、この経路では超過案内が出るのが通常の結果になる。
     const result = replaceMemoText(ocrResult.raw);
     if (!result.ok) {
-      setToastMessage(`メモは${MEMO_MAX_LENGTH}文字までです`);
-      setToastCaption('100文字を超えるため追加できません');
+      setToastMessage(t('home.toast.memoTooLong', { max: MEMO_MAX_LENGTH }));
+      setToastCaption(t('home.toast.memoTooLong.raw', { max: MEMO_MAX_LENGTH }));
       return;
     }
     setMemo(result.memo);
@@ -805,11 +805,11 @@ export default function CameraScreen() {
   // 保存用メモの削除：確認Alertで確定した時だけメモ本文を空にする（候補抽出・追加処理には触らない）。
   function handleDeleteMemo() {
     Alert.alert(
-      'メモを削除しますか？',
-      '保存するメモから削除します。',
+      t('home.alert.deleteMemo.title'),
+      t('home.alert.deleteMemo.body'),
       [
-        { text: 'キャンセル', style: 'cancel' },
-        { text: '削除', style: 'destructive', onPress: () => setMemo('') },
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('common.delete'), style: 'destructive', onPress: () => setMemo('') },
       ],
     );
   }
@@ -906,15 +906,15 @@ export default function CameraScreen() {
     } catch (e) {
       console.warn('[save error]', e);
       Alert.alert(
-        '保存できませんでした',
-        '記録の保存中にエラーが発生しました。もう一度お試しください。',
-        [{ text: 'OK' }],
+        t('home.alert.saveFailed.title'),
+        t('home.alert.saveFailed.body'),
+        [{ text: t('common.ok') }],
       );
       return; // 入力値を保持したまま終了
     }
     // 保存成功トースト（候補/購入済みの文言はリセット前のsaveAsPurchasedで決める）
-    setToastMessage(saveAsPurchased ? '購入済みに保存しました' : '候補に保存しました');
-    setToastCaption(photoSaveFailed ? '写真は保存できませんでした（記録は保存済み）' : '履歴で確認できます');
+    setToastMessage(saveAsPurchased ? t('home.toast.savedPurchased') : t('home.toast.savedCandidate'));
+    setToastCaption(photoSaveFailed ? t('home.toast.caption.photoFailed') : t('home.toast.caption.history'));
     // 保存成功時のみリセット
     setNativeAmount('');
     setMemo('');

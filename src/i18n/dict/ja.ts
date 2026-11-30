@@ -84,6 +84,23 @@ export const ja = {
   'numberInput.error.invalid': '半角の数字と小数点（1つ）だけで入力してください',
   'numberInput.error.negative': 'マイナスの値は入力できません',
   'numberInput.error.tooPrecise': '桁数が多すぎます',
+  'home.alert.cameraDenied.title': 'カメラを使用できません',
+  'home.alert.cameraDenied.body': '商品写真を撮影するには、設定アプリでカメラへのアクセスを許可してください。',
+  'home.alert.cameraDenied.later': 'あとで',
+  'home.alert.cameraDenied.openSettings': '設定を開く',
+  'home.alert.removePhoto.title': '写真を削除しますか？',
+  'home.alert.removePhoto.body': '保存する写真だけを削除します。金額やメモは残ります。',
+  'home.toast.memoTooLong': 'メモは{max}文字までです',
+  'home.toast.memoTooLong.candidate': 'この候補は追加できません',
+  'home.toast.memoTooLong.raw': '{max}文字を超えるため追加できません',
+  'home.alert.deleteMemo.title': 'メモを削除しますか？',
+  'home.alert.deleteMemo.body': '保存するメモから削除します。',
+  'home.alert.saveFailed.title': '保存できませんでした',
+  'home.alert.saveFailed.body': '記録の保存中にエラーが発生しました。もう一度お試しください。',
+  'home.toast.savedPurchased': '購入済みに保存しました',
+  'home.toast.savedCandidate': '候補に保存しました',
+  'home.toast.caption.photoFailed': '写真は保存できませんでした（記録は保存済み）',
+  'home.toast.caption.history': '履歴で確認できます',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;
