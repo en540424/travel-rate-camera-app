@@ -78,6 +78,7 @@ import {
   toggleExcludePhoto,
 } from '@/utils/save-photo-state';
 import { getTripStatsForDisplay } from '@/utils/trip-stats';
+import { parseDecimalInput } from '@/utils/decimal-input';
 
 const MEMO_PREVIEW_COUNT = 3;
 const PRICE_PREVIEW_COUNT = 3;
@@ -278,7 +279,7 @@ export default function CameraScreen() {
   const globalRate = rates[currencyForDisplay] ?? 0;
   const rate = activeTrip ? (isDomestic ? 1 : tripRate) : globalRate;
   const isReverse = !isDomestic && inputMode === 'FROM_JPY';
-  const inputNum = parseFloat(nativeAmount) || 0;
+  const inputNum = parseDecimalInput(nativeAmount) || 0;
   // JPY旅行は入力を整数円へ正規化してから扱う（`normalizeJpyInput`）。decimal-pad＋parseFloatで小数が入っても
   // 表示（formatJpy）と同じ値を保存し、小数JPYを新たにDBへ入れない。外貨→円の換算値はここでは丸めない（従来どおり）
   // 式は `utils/save-values-core.ts` の `deriveEntryAmounts`（GX-06・切り出す前と同じ値を回帰テストで固定）

@@ -25,6 +25,7 @@ import { formatForeign, formatHomeAmount, formatTripRate, homeSymbol } from '@/u
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { deriveEntryAmounts, webEntryRate, webHomeSaveValues } from '@/utils/save-values-core';
 import { getTripStatsForDisplay, tripStatsHomeCurrency } from '@/utils/trip-stats';
+import { parseDecimalInput } from '@/utils/decimal-input';
 
 export default function CameraScreen() {
   const [nativeAmount, setNativeAmount] = useState('');
@@ -62,7 +63,7 @@ export default function CameraScreen() {
   // 旅行のレートが0なら予備のレート（rates[selectedCurrency]＝1単位あたりの円）。基準通貨が円の時だけ使う（§6・S1）
   const rate = webEntryRate({ isJpyMode: isDomestic, tripRate, fallbackRate: rates[selectedCurrency], homeCurrency });
   const isReverse = !isDomestic && inputMode === 'FROM_JPY';
-  const inputNum = parseFloat(nativeAmount) || 0;
+  const inputNum = parseDecimalInput(nativeAmount) || 0;
   // JPY旅行は入力を整数円へ正規化してから扱う（index.tsxと同じ。小数JPYを新たにDBへ入れない）
   // 式は `utils/save-values-core.ts` の `deriveEntryAmounts`（ネイティブと同じ・GX-06・切り出す前と同じ値を回帰テストで固定）
   const { foreignAmount, jpyAmount } = deriveEntryAmounts({ isJpyMode: isDomestic, rate, inputNum, isReverse, homeCurrency });

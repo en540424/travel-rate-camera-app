@@ -11,6 +11,7 @@ import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { formatJpy } from '@/utils/format';
+import { parseDecimalInput } from '@/utils/decimal-input';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -36,7 +37,7 @@ export default function TripCreateScreen() {
   const creatingRef = useRef(false);
 
   const isJpy = currency === 'JPY';
-  const rateNum = parseFloat(rate);
+  const rateNum = parseDecimalInput(rate);
   const canCreate = name.trim() !== '' && (isJpy || rateNum > 0);
 
   const previewJpy = !isJpy && rateNum > 0 ? Math.round(10 * rateNum) : null;
@@ -73,9 +74,9 @@ export default function TripCreateScreen() {
     const nm = name.trim();
     if (!nm) return;
     const cur = currency;
-    const r = cur === 'JPY' ? 0 : parseFloat(rate) || 0;
+    const r = cur === 'JPY' ? 0 : parseDecimalInput(rate) || 0;
     if (cur !== 'JPY' && r <= 0) return;
-    const bud = parseFloat(budget) || 0;
+    const bud = parseDecimalInput(budget) || 0;
 
     const dates = validateDates();
     if (dates == null) return;

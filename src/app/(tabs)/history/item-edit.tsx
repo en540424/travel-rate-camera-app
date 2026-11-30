@@ -23,6 +23,7 @@ import { itemStackBaseOf } from '@/utils/item-route-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 import { amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
 import { useT } from '@/i18n';
+import { normalizeDecimalText } from '@/utils/decimal-input';
 
 export default function ItemEditScreen() {
   const t = useT();
@@ -319,7 +320,7 @@ export default function ItemEditScreen() {
   // 式は `utils/edit-amount-core.ts` の `previewHomeAmount`（基準通貨が円の記録は今の式のまま・GX-06 段階 c・SF3）
   const previewJpy = previewHomeAmount({
     currency: item.currency,
-    text: amount,
+    text: normalizeDecimalText(amount),
     currentForeignAmount: item.foreign_amount,
     currentJpyAmount: item.jpy_amount,
     rateUsed: item.rate_used,
@@ -399,7 +400,7 @@ export default function ItemEditScreen() {
     // ユーザーへ何も伝えない不整合があった。不正ならDBへ一切触らず、画面に留まって知らせる。
     const amountResolution = resolveEditedAmount({
       currency: current.currency,
-      text: amount,
+      text: normalizeDecimalText(amount),
       currentForeignAmount: current.foreign_amount,
       currentJpyAmount: current.jpy_amount,
       rateUsed: current.rate_used,

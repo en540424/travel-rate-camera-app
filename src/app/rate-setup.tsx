@@ -10,6 +10,7 @@ import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { formatJpy } from '@/utils/format';
+import { parseDecimalInput } from '@/utils/decimal-input';
 
 export default function RateSetupScreen() {
   const { saveRate } = useRates();
@@ -23,7 +24,7 @@ export default function RateSetupScreen() {
     activeTrip && activeTrip.manual_rate > 0 ? String(activeTrip.manual_rate) : '',
   );
 
-  const rateNum = parseFloat(rate);
+  const rateNum = parseDecimalInput(rate);
   const validRate = isFinite(rateNum) && rateNum > 0;
   const examples = c.decimals > 0 ? [4.99, 24.0] : [1000, 5000];
 

@@ -5,11 +5,13 @@
  * （置き換えたら表から消す）。`formatRate(`（円のレートの表示）と、画面・部品の `¥` の直書き（コメントを除く）も同じ方式で見る
  * （Fable 5.2 の監査 S-4）。
  */
-import { deepEqual } from 'node:assert/strict';
+import { deepEqual, equal } from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+import ts from 'typescript';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -56,9 +58,47 @@ const PENDING_YEN = {
   'app/trip-create.tsx': 'C4',
 };
 
+/**
+ * コメントだけを取り除く。TypeScript のパーサで字句を切り、各字句の前の空白・コメント（同じ行・次の行以降の両方）だけを
+ * 消す（文字列・テンプレート・正規表現・JSX の本文の中の `//`・`/*` はコメントにしない。Fable 5.2 の再確認 SF-2・
+ * 「,」の監査 S3：自前の走査は正規表現・JSX の本文・入れ子のテンプレートで実際の `¥` を見逃した）
+ */
 function stripComments(code) {
-  return code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  const sf = ts.createSourceFile('x.tsx', code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const ranges = [];
+  const visit = (node) => {
+    const kids = node.getChildren(sf);
+    if (kids.length > 0) {
+      kids.forEach(visit);
+      return;
+    }
+    if (node.kind === ts.SyntaxKind.JsxText) return; // JSX の本文の「//」は文字
+    for (const r of ts.getTrailingCommentRanges(code, node.pos) ?? []) ranges.push([r.pos, r.end]);
+    for (const r of ts.getLeadingCommentRanges(code, node.pos) ?? []) ranges.push([r.pos, r.end]);
+  };
+  visit(sf);
+  ranges.sort((a, b) => a[0] - b[0]);
+  let out = '';
+  let at = 0;
+  for (const [start, end] of ranges) {
+    if (start < at) continue;
+    out += code.slice(at, start);
+    at = end;
+  }
+  return out + code.slice(at);
 }
+
+test('stripComments：文字列・正規表現・JSX の本文・テンプレートの中の // と /* はコメントにしない', () => {
+  const yen = (code) => (stripComments(code).match(/¥/g) ?? []).length;
+  equal(yen("const a = 'image/*'; const y = '¥'; /* ¥ */ // ¥\nz"), 1);
+  equal(yen('const u = "a//b"; f(`¥${1}`); /* ¥ */'), 1);
+  equal(yen("const r = /^image\\/*/; const y = '¥';\nconst z = '¥';"), 2);
+  equal(yen("const r = /'/g; const y = '¥'; // ¥"), 1);
+  equal(yen('const a = <Text>https://example.com ¥100</Text>; // ¥'), 1);
+  equal(yen('f(`a${g(`http://x ¥`)}c`); // ¥'), 1);
+  equal(yen("f(`${a ? `it's` : ''}`); const y = '¥'; /* ¥ */"), 1);
+  equal(yen('const a = <View>{/* ¥ */}<Text>¥</Text></View>;'), 1);
+});
 
 function filesContaining(dirs, needle, transform = (c) => c) {
   return dirs
