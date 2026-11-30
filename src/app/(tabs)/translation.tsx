@@ -84,29 +84,29 @@ import {
 import { getTranslationEnvironment, translateFreeText } from '@/lib/text-translation-service';
 import type { MemoTranslationErrorCode } from '@/lib/translation-types';
 import { getVoicePreferences, setVoicePreference, type VoicePreferences } from '@/lib/tts-voice-preferences';
+import { type MessageKey, useT } from '@/i18n';
 import { color, radius, shadow, spacing } from '@/theme/tokens';
 
 /** `host_unavailable`の自動リトライまでの待ち時間(ms)。ホストViewの登録が間に合わない一瞬の窓を吸収する */
 const HOST_RETRY_DELAY_MS = 250;
 
-/** エラー種別ごとのユーザー向け文言 */
-const ERROR_MESSAGES: Record<MemoTranslationErrorCode, string> = {
-  unsupported_os: 'この端末では翻訳を利用できません。',
-  unsupported_language: 'この言語の組み合わせには対応していません。言語を変えてお試しください。',
-  host_unavailable: '翻訳を開始できませんでした。もう一度お試しください。',
-  cancelled: '',
-  translation_failed: '翻訳できませんでした。通信状況を確認してもう一度お試しください。',
+/** エラー種別ごとのユーザー向け文言のキー（`cancelled`は利用者に見せないので持たない） */
+const ERROR_MESSAGE_KEYS: Record<Exclude<MemoTranslationErrorCode, 'cancelled'>, MessageKey> = {
+  unsupported_os: 'translation.error.unsupportedOs',
+  unsupported_language: 'translation.error.unsupportedLanguage',
+  host_unavailable: 'translation.error.hostUnavailable',
+  translation_failed: 'translation.error.failed',
 };
 
-/** 音声入力の失敗をユーザー向け文言へ。`aborted`（利用者の停止操作）はここへ来ない */
-const SPEECH_ERROR_MESSAGES: Record<SpeechRecognitionErrorCode, string> = {
-  permission_denied: 'マイクと音声認識の使用が許可されていません。設定から許可してください。',
-  network: '通信できないため音声を認識できませんでした。電波の良い場所でお試しください。',
-  no_speech: '音声を認識できませんでした。もう一度お試しください。',
-  audio_capture: 'マイクを利用できませんでした。ほかのアプリが使用していないかご確認ください。',
-  language_not_supported: 'この言語の音声入力には対応していません。',
-  interrupted: '音声入力が中断されました。もう一度お試しください。',
-  failed: '音声入力に失敗しました。もう一度お試しください。',
+/** 音声入力の失敗をユーザー向け文言のキーへ。`aborted`（利用者の停止操作）はここへ来ない */
+const SPEECH_ERROR_MESSAGE_KEYS: Record<SpeechRecognitionErrorCode, MessageKey> = {
+  permission_denied: 'translation.speechError.permissionDenied',
+  network: 'translation.speechError.network',
+  no_speech: 'translation.speechError.noSpeech',
+  audio_capture: 'translation.speechError.audioCapture',
+  language_not_supported: 'translation.speechError.languageNotSupported',
+  interrupted: 'translation.speechError.interrupted',
+  failed: 'translation.speechError.failed',
 };
 
 /**
@@ -124,19 +124,19 @@ type InputMode = 'text' | 'photo' | 'camera';
 
 const INPUT_MODE_ITEMS: {
   mode: InputMode;
-  label: string;
+  labelKey: MessageKey;
   icon: NonNullable<SymbolViewProps['name']>;
 }[] = [
-  { mode: 'text', label: 'テキスト・音声', icon: { ios: 'keyboard', android: 'keyboard', web: 'keyboard' } },
-  { mode: 'photo', label: '写真', icon: { ios: 'photo.on.rectangle', android: 'image', web: 'image' } },
-  { mode: 'camera', label: 'ライブ翻訳', icon: { ios: 'camera.viewfinder', android: 'photo_camera', web: 'photo_camera' } },
+  { mode: 'text', labelKey: 'translation.mode.text', icon: { ios: 'keyboard', android: 'keyboard', web: 'keyboard' } },
+  { mode: 'photo', labelKey: 'translation.mode.photo', icon: { ios: 'photo.on.rectangle', android: 'image', web: 'image' } },
+  { mode: 'camera', labelKey: 'translation.mode.camera', icon: { ios: 'camera.viewfinder', android: 'photo_camera', web: 'photo_camera' } },
 ];
 
-const INPUT_MODE_SUBTITLE: Record<InputMode, string> = {
-  text: '入力した文章や話した言葉を翻訳します',
-  photo: 'メニューや説明文を写真から読み取って翻訳します',
+const INPUT_MODE_SUBTITLE_KEYS: Record<InputMode, MessageKey> = {
+  text: 'translation.subtitle.text',
+  photo: 'translation.subtitle.photo',
   // 375pt幅（ライブ翻訳が動く最小のiPhone）でも1行に収める。2行になると切替のたびに下の表示がずれる
-  camera: 'カメラを向けるだけで、文字をその場で翻訳します',
+  camera: 'translation.subtitle.camera',
 };
 
 function delay(ms: number): Promise<void> {
@@ -144,6 +144,7 @@ function delay(ms: number): Promise<void> {
 }
 
 export default function TranslationScreen() {
+  const t = useT();
   const insets = useSafeAreaInsets();
   const { activeTrip } = useTrips();
   const params = useLocalSearchParams<{ picked?: string; field?: string; other?: string }>();
@@ -502,7 +503,7 @@ export default function TranslationScreen() {
     try {
       const Clipboard = await import('expo-clipboard');
       await Clipboard.setStringAsync(text);
-      setToast('コピーしました');
+      setToast(t('translation.toast.copied'));
     } catch {
       // native module未搭載のBuild等でも画面をクラッシュさせない
     }
@@ -532,11 +533,11 @@ export default function TranslationScreen() {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
         Alert.alert(
-          'カメラを使用できません',
-          '写真を撮って翻訳するには、設定アプリでカメラへのアクセスを許可してください。',
+          t('home.alert.cameraDenied.title'),
+          t('translation.alert.cameraDenied.body'),
           permission.canAskAgain
-            ? [{ text: 'OK' }]
-            : [{ text: 'あとで', style: 'cancel' }, { text: '設定を開く', onPress: () => { void Linking.openSettings(); } }],
+            ? [{ text: t('common.ok') }]
+            : [{ text: t('home.alert.cameraDenied.later'), style: 'cancel' }, { text: t('home.alert.cameraDenied.openSettings'), onPress: () => { void Linking.openSettings(); } }],
         );
         return;
       }
@@ -756,8 +757,8 @@ export default function TranslationScreen() {
           <View style={styles.emptyWrap}>
             <EmptyState
               tone="neutral"
-              title="翻訳を利用できません"
-              body={'翻訳はiOS 18以降のiPhoneで\nご利用いただけます'}
+              title={t('translation.unavailable.title')}
+              body={t('translation.unavailable.body')}
             />
           </View>
         </SafeAreaView>
@@ -781,15 +782,15 @@ export default function TranslationScreen() {
 
           {/* タイトル（下タブ画面はheaderShown:falseのため画面内に描く） */}
           <View style={styles.titleRow}>
-            <ThemedText style={styles.title}>翻訳</ThemedText>
-            <ThemedText style={styles.subtitle}>{INPUT_MODE_SUBTITLE[inputMode]}</ThemedText>
+            <ThemedText style={styles.title}>{t('translation.title')}</ThemedText>
+            <ThemedText style={styles.subtitle}>{t(INPUT_MODE_SUBTITLE_KEYS[inputMode])}</ThemedText>
           </View>
 
           {/* 旅行設定バッジ。国名は推測で作らず、旅行名と通貨コードだけを出す */}
           {activeTrip && (
             <View style={styles.tripBadge}>
               <ThemedText style={styles.tripBadgeText} numberOfLines={1}>
-                旅行設定：{activeTrip.name}（{activeTrip.base_currency}）
+                {t('translation.tripBadge', { name: activeTrip.name, currency: activeTrip.base_currency })}
               </ThemedText>
             </View>
           )}
@@ -799,7 +800,7 @@ export default function TranslationScreen() {
             <Pressable
               style={({ pressed }) => [styles.langCard, pressed && styles.pressed]}
               onPress={() => openLanguageSelect('source')}>
-              <ThemedText style={styles.langLabel}>翻訳元</ThemedText>
+              <ThemedText style={styles.langLabel}>{t('translation.lang.source')}</ThemedText>
               <ThemedText style={styles.langName} numberOfLines={1}>
                 {source ? getLanguageDisplayName(source) : '—'}
               </ThemedText>
@@ -809,7 +810,7 @@ export default function TranslationScreen() {
             <Pressable
               style={({ pressed }) => [styles.swapBtn, pressed && styles.pressed]}
               onPress={handleSwap}
-              accessibilityLabel="翻訳元と翻訳先を入れ替える"
+              accessibilityLabel={t('translation.lang.swap')}
               hitSlop={6}>
               <SymbolView
                 name={{ ios: 'arrow.left.arrow.right', android: 'swap_horiz', web: 'swap_horiz' }}
@@ -821,7 +822,7 @@ export default function TranslationScreen() {
             <Pressable
               style={({ pressed }) => [styles.langCard, pressed && styles.pressed]}
               onPress={() => openLanguageSelect('target')}>
-              <ThemedText style={styles.langLabel}>翻訳先</ThemedText>
+              <ThemedText style={styles.langLabel}>{t('translation.lang.target')}</ThemedText>
               <ThemedText style={styles.langName} numberOfLines={1}>
                 {target ? getLanguageDisplayName(target) : '—'}
               </ThemedText>
@@ -831,13 +832,13 @@ export default function TranslationScreen() {
 
           {sameLanguage && (
             <ThemedText style={styles.sameLangNote}>
-              翻訳元と翻訳先が同じです。どちらかの言語を変更してください。
+              {t('translation.lang.same')}
             </ThemedText>
           )}
 
           {/* OSは対応しているが対応言語一覧を取得できなかった場合。CTAが無効な理由を示す */}
           {osSupported === true && supportedLanguages != null && supportedLanguages.length === 0 && (
-            <ErrorMessage message="この端末で利用できる翻訳言語を取得できませんでした。アプリを再起動してもう一度お試しください。" />
+            <ErrorMessage message={t('translation.lang.loadFailed')} />
           )}
 
           {/* 入力方法の切替（テキスト・音声／写真／ライブ翻訳）。メインカメラのモード切替と同じ見た目 */}
@@ -862,7 +863,7 @@ export default function TranslationScreen() {
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.7}>
-                    {item.label}
+                    {t(item.labelKey)}
                   </ThemedText>
                 </Pressable>
               );
@@ -877,7 +878,7 @@ export default function TranslationScreen() {
                 style={[styles.input, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
                 value={inputText}
                 onChangeText={handleChangeInput}
-                placeholder="テキストを入力または貼り付けてください"
+                placeholder={t('translation.input.placeholder')}
                 placeholderTextColor={color.faint2}
                 multiline
                 textAlignVertical="top"
@@ -900,7 +901,7 @@ export default function TranslationScreen() {
                     onPress={() => void handleMicPress()}
                     disabled={!canUseMic && !isListening}
                     accessibilityRole="button"
-                    accessibilityLabel={isListening ? '音声入力を停止' : '音声入力を開始'}
+                    accessibilityLabel={isListening ? t('translation.mic.stopLabel') : t('translation.mic.startLabel')}
                     accessibilityState={{ disabled: !canUseMic && !isListening }}>
                     <SymbolView
                       name={{
@@ -917,7 +918,7 @@ export default function TranslationScreen() {
                         isListening && styles.micBtnTextActive,
                         !canUseMic && !isListening && styles.micBtnTextDisabled,
                       ]}>
-                      {isListening ? '停止' : '音声入力'}
+                      {isListening ? t('translation.stop') : t('translation.mic.start')}
                     </ThemedText>
                   </Pressable>
                 ) : (
@@ -938,10 +939,10 @@ export default function TranslationScreen() {
               <View style={styles.listeningBox}>
                 <View style={styles.listeningHeader}>
                   <ActivityIndicator size="small" color={color.primaryDark} />
-                  <ThemedText style={styles.listeningLabel}>聞き取り中…</ThemedText>
+                  <ThemedText style={styles.listeningLabel}>{t('translation.listening.label')}</ThemedText>
                 </View>
                 <ThemedText style={styles.interimText} numberOfLines={3}>
-                  {interimText === '' ? '話しかけてください' : interimText}
+                  {interimText === '' ? t('translation.listening.prompt') : interimText}
                 </ThemedText>
               </View>
             )}
@@ -949,7 +950,7 @@ export default function TranslationScreen() {
             {/* 翻訳はできるが音声認識に対応しない言語。言語選択は変えずマイクだけ無効化する */}
             {micUnsupported && !isListening && (
               <ThemedText style={styles.micNote}>
-                {getLanguageDisplayName(source ?? '')}は音声入力に対応していません
+                {t('translation.mic.unsupported', { language: getLanguageDisplayName(source ?? '') })}
               </ThemedText>
             )}
 
@@ -958,15 +959,15 @@ export default function TranslationScreen() {
                 <ErrorMessage
                   message={
                     speechError.kind === 'permission_blocked'
-                      ? 'マイクと音声認識の使用が許可されていません。設定から許可してください。'
+                      ? t('translation.speechError.permissionDenied')
                       : speechError.kind === 'permission_prompt_denied'
-                        ? 'マイクと音声認識の使用を許可すると音声入力を利用できます。'
-                        : SPEECH_ERROR_MESSAGES[speechError.code]
+                        ? t('translation.speechError.promptDenied')
+                        : t(SPEECH_ERROR_MESSAGE_KEYS[speechError.code])
                   }
                 />
                 {/* 一度拒否されるとアプリ内から再要求できないため、設定アプリへ送るしかない */}
                 {speechError.kind === 'permission_blocked' && (
-                  <GhostButton title="設定を開く" tone="primary" onPress={handleOpenSettings} />
+                  <GhostButton title={t('translation.openSettings')} tone="primary" onPress={handleOpenSettings} />
                 )}
               </View>
             )}
@@ -974,25 +975,25 @@ export default function TranslationScreen() {
             {/* アクション */}
             <View style={styles.actionRow}>
               <GhostButton
-                title="クリア"
+                title={t('translation.clear')}
                 onPress={handleClear}
                 disabled={inputText === '' && resultText == null}
               />
             </View>
 
-            <PrimaryButton title="翻訳する" onPress={handleTranslate} disabled={!canTranslate} loading={isTranslating} />
+            <PrimaryButton title={t('translation.translate')} onPress={handleTranslate} disabled={!canTranslate} loading={isTranslating} />
 
             {showSlowHint && isTranslating && (
               <ThemedText style={styles.slowHint}>
-                初回は言語モデルの準備に時間がかかる場合があります。そのままお待ちください。
+                {t('translation.slowHint')}
               </ThemedText>
             )}
 
             {errorCode != null && errorCode !== 'cancelled' && (
               <View style={styles.errorWrap}>
-                <ErrorMessage message={ERROR_MESSAGES[errorCode]} />
+                <ErrorMessage message={t(ERROR_MESSAGE_KEYS[errorCode])} />
                 {(errorCode === 'host_unavailable' || errorCode === 'translation_failed') && (
-                  <GhostButton title="もう一度試す" tone="primary" onPress={handleTranslate} />
+                  <GhostButton title={t('translation.retry')} tone="primary" onPress={handleTranslate} />
                 )}
               </View>
             )}
@@ -1000,10 +1001,10 @@ export default function TranslationScreen() {
             {/* 訳文カード */}
             <View style={styles.resultCard}>
               <View style={styles.resultHeader}>
-                <ThemedText style={styles.resultLabel}>訳文</ThemedText>
+                <ThemedText style={styles.resultLabel}>{t('translation.result.label')}</ThemedText>
                 {resolvedSourceLanguage != null && (
                   <ThemedText style={styles.resolvedLang}>
-                    検出：{getLanguageDisplayName(resolvedSourceLanguage)}
+                    {t('translation.result.detected', { language: getLanguageDisplayName(resolvedSourceLanguage) })}
                   </ThemedText>
                 )}
               </View>
@@ -1017,7 +1018,7 @@ export default function TranslationScreen() {
                   {resultText}
                 </ThemedText>
               ) : (
-                <ThemedText style={styles.resultPlaceholder}>ここに翻訳結果が表示されます</ThemedText>
+                <ThemedText style={styles.resultPlaceholder}>{t('translation.result.placeholder')}</ThemedText>
               )}
 
               {hasResult && !isTranslating && (
@@ -1034,7 +1035,7 @@ export default function TranslationScreen() {
                       onPress={() => void handleSpeakerPress()}
                       disabled={!canSpeak && !isSpeaking}
                       accessibilityRole="button"
-                      accessibilityLabel={isSpeaking ? '読み上げを停止' : '訳文を読み上げる'}
+                      accessibilityLabel={isSpeaking ? t('translation.speak.stopLabel') : t('translation.speak.startLabel')}
                       accessibilityState={{ disabled: !canSpeak && !isSpeaking }}>
                       <SymbolView
                         name={{
@@ -1051,7 +1052,7 @@ export default function TranslationScreen() {
                           isSpeaking && styles.speakBtnTextActive,
                           !canSpeak && !isSpeaking && styles.copyBtnTextDisabled,
                         ]}>
-                        {isSpeaking ? '停止' : '読み上げ'}
+                        {isSpeaking ? t('translation.stop') : t('translation.speak.label')}
                       </ThemedText>
                     </Pressable>
                   )}
@@ -1062,7 +1063,7 @@ export default function TranslationScreen() {
                       style={({ pressed }) => [styles.voiceSettingsBtn, pressed && styles.pressed]}
                       onPress={() => void handleOpenVoiceSettings()}
                       accessibilityRole="button"
-                      accessibilityLabel="読み上げ設定">
+                      accessibilityLabel={t('translation.voiceSettings')}>
                       <SymbolView
                         name={{ ios: 'gearshape', android: 'settings', web: 'settings' }}
                         tintColor={color.primaryDark}
@@ -1079,16 +1080,16 @@ export default function TranslationScreen() {
                       tintColor={color.primaryDark}
                       size={16}
                     />
-                    <ThemedText style={styles.copyBtnText}>コピー</ThemedText>
+                    <ThemedText style={styles.copyBtnText}>{t('translation.copy')}</ThemedText>
                   </Pressable>
                 </View>
               )}
 
               {/* voice非対応は明示する（別言語のvoiceで代読せず、無音で失敗もさせない） */}
               {hasResult && !isTranslating && voices.length > 0 && ttsVoice.status === 'unsupported' && (
-                <ThemedText style={styles.ttsNote}>この言語の読み上げには対応していません</ThemedText>
+                <ThemedText style={styles.ttsNote}>{t('translation.tts.unsupported')}</ThemedText>
               )}
-              {speakFailed && <ThemedText style={styles.ttsNote}>読み上げできませんでした</ThemedText>}
+              {speakFailed && <ThemedText style={styles.ttsNote}>{t('translation.tts.failed')}</ThemedText>}
             </View>
             </>
           )}
@@ -1116,7 +1117,7 @@ export default function TranslationScreen() {
 
           {/* カメラはこの画面にフォーカスがある間だけマウントする（メインカメラとsessionを同時に動かさない） */}
           {inputMode === 'camera' && !isLiveTextPlatformSupported && (
-            <ErrorMessage message="ライブ翻訳はiPhoneでのみ利用できます。写真から翻訳をお試しください。" />
+            <ErrorMessage message={t('translation.camera.iphoneOnly')} />
           )}
           {inputMode === 'camera' && isLiveTextPlatformSupported && isScreenFocused && source != null && target != null && (
             <LiveTranslationCamera

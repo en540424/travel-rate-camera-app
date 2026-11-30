@@ -11,6 +11,7 @@ import {
   resolveVoiceSelection,
   type VoiceLike,
 } from '@/config/speech-locales';
+import { useT } from '@/i18n';
 import { speakText, stopSpeaking } from '@/lib/speech-synthesis-service';
 import { color, radius } from '@/theme/tokens';
 
@@ -49,6 +50,7 @@ export function VoiceSelectSheet({
   selectedIdentifier,
   onSelect,
 }: VoiceSelectSheetProps) {
+  const t = useT();
   const [isPreviewing, setIsPreviewing] = useState(false);
 
   /**
@@ -107,21 +109,21 @@ export function VoiceSelectSheet({
 
   return (
     <ActionSheet visible={visible} onClose={onClose}>
-      <ThemedText style={styles.title}>読み上げ設定</ThemedText>
-      <ThemedText style={styles.subtitle}>現在の言語：{languageDisplayName}</ThemedText>
+      <ThemedText style={styles.title}>{t('voiceSelect.title')}</ThemedText>
+      <ThemedText style={styles.subtitle}>{t('voiceSelect.currentLanguage', { language: languageDisplayName })}</ThemedText>
 
       <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
         <Pressable
           onPress={() => onSelect(null)}
           style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
           <View style={styles.rowText}>
-            <ThemedText style={styles.rowName}>自動</ThemedText>
+            <ThemedText style={styles.rowName}>{t('voiceSelect.auto')}</ThemedText>
           </View>
           {isAutoSelected && <ThemedText style={styles.check}>✓</ThemedText>}
         </Pressable>
 
         {options.length === 0 ? (
-          <ThemedText style={styles.emptyNote}>この言語で選択できる音声がありません</ThemedText>
+          <ThemedText style={styles.emptyNote}>{t('voiceSelect.empty')}</ThemedText>
         ) : (
           options.map((voice) => {
             const isSel = selectedIdentifier === voice.identifier;
@@ -159,12 +161,12 @@ export function VoiceSelectSheet({
             tintColor={color.primaryDark}
             size={14}
           />
-          <ThemedText style={styles.previewBtnText}>{isPreviewing ? '停止' : '試聴'}</ThemedText>
+          <ThemedText style={styles.previewBtnText}>{isPreviewing ? t('voiceSelect.stop') : t('voiceSelect.preview')}</ThemedText>
         </Pressable>
         <Pressable
           onPress={onClose}
           style={({ pressed }) => [styles.doneBtn, pressed && styles.pressed]}>
-          <ThemedText style={styles.doneBtnText}>完了</ThemedText>
+          <ThemedText style={styles.doneBtnText}>{t('voiceSelect.done')}</ThemedText>
         </Pressable>
       </View>
     </ActionSheet>

@@ -21,6 +21,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View }
 
 import { ThemedText } from '@/components/themed-text';
 import { getLanguageDisplayName, matchesLanguageQuery } from '@/config/translation-language-names';
+import { useT } from '@/i18n';
 import { getTranslationEnvironment } from '@/lib/text-translation-service';
 import { color, radius } from '@/theme/tokens';
 
@@ -32,6 +33,7 @@ function isLanguageField(value: unknown): value is LanguageField {
 }
 
 export default function TranslationLanguageSelectScreen() {
+  const t = useT();
   const params = useLocalSearchParams<{ field?: string; current?: string; other?: string }>();
   const field: LanguageField = isLanguageField(params.field) ? params.field : 'source';
   const current = typeof params.current === 'string' ? params.current : null;
@@ -73,7 +75,7 @@ export default function TranslationLanguageSelectScreen() {
           style={styles.search}
           value={query}
           onChangeText={setQuery}
-          placeholder="🔍  言語名・コードで検索"
+          placeholder={t('translationLanguageSelect.search')}
           placeholderTextColor={color.faint2}
           autoCapitalize="none"
           autoCorrect={false}
@@ -82,13 +84,13 @@ export default function TranslationLanguageSelectScreen() {
 
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <ThemedText style={styles.sectionLabel}>
-          {field === 'source' ? '翻訳元の言語' : '翻訳先の言語'}
+          {field === 'source' ? t('translationLanguageSelect.source') : t('translationLanguageSelect.target')}
         </ThemedText>
 
         {languages === null ? (
           <View style={styles.loadingWrap}>
             <ActivityIndicator color={color.primary} />
-            <ThemedText style={styles.loadingText}>対応言語を読み込んでいます…</ThemedText>
+            <ThemedText style={styles.loadingText}>{t('translationLanguageSelect.loading')}</ThemedText>
           </View>
         ) : (
           <View style={styles.card}>
@@ -112,8 +114,8 @@ export default function TranslationLanguageSelectScreen() {
             {results.length === 0 && (
               <ThemedText style={styles.noResult}>
                 {languages.length === 0
-                  ? 'この端末では対応言語を取得できませんでした'
-                  : '該当する言語がありません'}
+                  ? t('translationLanguageSelect.loadFailed')
+                  : t('translationLanguageSelect.noResult')}
               </ThemedText>
             )}
           </View>
