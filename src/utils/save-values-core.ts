@@ -9,7 +9,8 @@
  * どの関数も、切り出す前に各画面へ直接書かれていた式の写しに、段階 d で基準通貨（`homeCurrency`）を足したもの。
  * 基準通貨が円（未指定を含む）なら切り出す前の式と同じ値になることを `save-values-core.test.mjs` が、
  * 切り出す前の式（commit `1bf69ce`）と `Object.is` で比べて確かめる。
- * 経路ごとの違い（Web は選んだ通貨で保存する・換算タブは旅行のレートが0なら予備のレートで保存する）も今のまま残す。
+ * 経路ごとの違い（換算タブは旅行のレートが0なら予備のレートで保存する）は今のまま残す。Web が全体の設定の通貨で保存して
+ * いた違いは S11（2026-11-30）で直した（`entryLocalCurrency`）。
  */
 import type { ConversionDirection, CurrencyCode } from '@/constants/currencies';
 import { normalizeHomeCurrency } from '@/utils/home-currency-core';
@@ -136,7 +137,7 @@ export function converterSaveValues(input: {
 
 /**
  * ホーム（Web）の描画時のレート。元の式：`index.web.tsx:58-60`（`globalRate = rates[selectedCurrency] ?? 0`）
- * `fallbackRate` は `rates[selectedCurrency]` をそのまま渡す。予備のレートは基準通貨が円の時だけ使う（§6・S1）
+ * `fallbackRate` は `rates[記録の現地通貨]`（`entryLocalCurrency`・S11）を渡す。予備のレートは基準通貨が円の時だけ使う（§6・S1）
  */
 export function webEntryRate(input: {
   /** 国内（現地通貨＝基準通貨）。画面は `isDomesticTrip(activeTrip)` */
@@ -151,10 +152,21 @@ export function webEntryRate(input: {
 }
 
 /**
+ * 記録の現地通貨（ホームの換算・保存に使う通貨）。旅行があれば旅行の現地通貨（`base_currency`）、無ければ全体の設定の通貨。
+ * ネイティブのホーム（`index.tsx` の `currencyForDisplay`）と Web のホームで同じ規則にする（設計書 §8・§12-2 S11）。
+ * Web は以前、旅行があっても全体の設定の通貨（`selectedCurrency`）で保存し、旅行のレートを別の通貨の記録に使っていた
+ */
+export function entryLocalCurrency(
+  activeTrip: { base_currency: CurrencyCode } | null | undefined,
+  selectedCurrency: CurrencyCode,
+): CurrencyCode {
+  return activeTrip?.base_currency ?? selectedCurrency;
+}
+
+/**
  * ホーム（Web）の保存。元の式：`index.web.tsx:105-106`
- * Web は旅行の通貨ではなく選んだ通貨（`selectedCurrency`）で保存する（ネイティブと食い違う既存の挙動。
- * 設計書 §8・§12-2 S11 で別の commit として直すまで変えない）。国内の時は基準通貨で保存する（基準通貨が円なら今の 'JPY'）。
- * 注意（S11 の残り）：外貨の旅行で「選んだ通貨＝基準通貨」を選ぶと、保存した記録は国内の記録として読まれる
+ * 引数の `selectedCurrency` には、画面が `entryLocalCurrency`（旅行の現地通貨）を渡す（S11・2026-11-30。以前は全体の設定の
+ * 通貨だった）。国内の時は基準通貨で保存する（基準通貨が円なら今の 'JPY'）
  */
 export function webHomeSaveValues(input: {
   /** 国内（現地通貨＝基準通貨）。画面は `isDomesticTrip(activeTrip)` */

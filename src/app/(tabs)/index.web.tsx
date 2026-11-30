@@ -21,10 +21,10 @@ import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { remainingAfterSaving } from '@/utils/budget-core';
-import { formatForeign, formatHomeAmount, formatTripRate, homeSymbol } from '@/utils/format';
+import { amountKeyboard, formatForeign, formatHomeAmount, formatTripRate, homeSymbol } from '@/utils/format';
 import { useT } from '@/i18n';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
-import { deriveEntryAmounts, webEntryRate, webHomeSaveValues } from '@/utils/save-values-core';
+import { deriveEntryAmounts, entryLocalCurrency, webEntryRate, webHomeSaveValues } from '@/utils/save-values-core';
 import { getTripStatsForDisplay, tripStatsHomeCurrency } from '@/utils/trip-stats';
 import { deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
 import { NumberInputError } from '@/components/number-input-error';
@@ -63,8 +63,10 @@ export default function CameraScreen() {
   const isDomestic = isDomesticTrip(activeTrip);
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
   const tripRate = activeTrip?.manual_rate ?? 0;
-  // 旅行のレートが0なら予備のレート（rates[selectedCurrency]＝1単位あたりの円）。基準通貨が円の時だけ使う（§6・S1）
-  const rate = webEntryRate({ isJpyMode: isDomestic, tripRate, fallbackRate: rates[selectedCurrency], homeCurrency });
+  // 記録の現地通貨：旅行があれば旅行の現地通貨（ネイティブと同じ・GX-06 S11）。全体の設定の通貨は旅行が無い時だけ
+  const localCurrency = entryLocalCurrency(activeTrip, selectedCurrency);
+  // 旅行のレートが0なら予備のレート（rates[localCurrency]＝1単位あたりの円）。基準通貨が円の時だけ使う（§6・S1）
+  const rate = webEntryRate({ isJpyMode: isDomestic, tripRate, fallbackRate: rates[localCurrency], homeCurrency });
   const isReverse = !isDomestic && inputMode === 'FROM_JPY';
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は 0 として扱い保存できない。欄の下に理由を出す）
   const amountParse = parseNumberInput(nativeAmount, { kind: 'amount', decimalSeparator: deviceDecimalSeparator() });
@@ -76,7 +78,7 @@ export default function CameraScreen() {
   const canSave = isDomestic
     ? !!activeTrip && jpyAmount > 0 && Number.isFinite(jpyAmount)
     : !!activeTrip && rate > 0 && foreignAmount > 0 && jpyAmount > 0 && Number.isFinite(jpyAmount);
-  const c = CURRENCIES[isDomestic ? homeCurrency : selectedCurrency];
+  const c = CURRENCIES[isDomestic ? homeCurrency : localCurrency];
 
   const stats = useMemo(
     () => getTripStatsForDisplay(budgetTotals, tripBudgetJpy, activeTrip?.id),
@@ -116,9 +118,9 @@ export default function CameraScreen() {
       setShowSaveLimitSheet(true);
       return;
     }
-    // 保存する4つの値は `utils/save-values-core.ts` の `webHomeSaveValues`（Web は選んだ通貨で保存する既存の挙動のまま。
-    // GX-06・切り出す前と同じ値を回帰テストで固定）
-    const v = webHomeSaveValues({ isJpyMode: isDomestic, selectedCurrency, foreignAmount, jpyAmount, rate, homeCurrency });
+    // 保存する4つの値は `utils/save-values-core.ts` の `webHomeSaveValues`。外貨の記録は旅行の現地通貨で保存する
+    // （GX-06 S11：以前は全体の設定の通貨で保存し、旅行のレートを別の通貨の記録に使っていた）
+    const v = webHomeSaveValues({ isJpyMode: isDomestic, selectedCurrency: localCurrency, foreignAmount, jpyAmount, rate, homeCurrency });
     const result = await addEntry(v.currency, v.foreignAmount, v.jpyAmount, v.rate, memo.trim() || undefined);
     if (result.busy) return; // 別の保存が進行中。成功扱いにしない
     if (result.blocked) {
@@ -132,7 +134,7 @@ export default function CameraScreen() {
   const cameraPreview = (
     <CameraPreview
       key={scanKey}
-      currency={selectedCurrency}
+      currency={localCurrency}
       rate={rate}
       remainingIfSaved={remainingIfSaved}
     />
@@ -166,14 +168,14 @@ export default function CameraScreen() {
                     style={[styles.modeChip, styles.modeChipRow]}
                     onPress={cycleCurrency}
                     activeOpacity={0.75}>
-                    <CurrencyFlagImage currency={selectedCurrency} size={15} outlined />
+                    <CurrencyFlagImage currency={localCurrency} size={15} outlined />
                     <ThemedText style={styles.modeChipText}>
-                      {selectedCurrency} → {homeCurrency}
+                      {localCurrency} → {homeCurrency}
                     </ThemedText>
                   </TouchableOpacity>
                 )}
                 <ThemedText style={styles.rateInline} numberOfLines={1}>
-                  {isDomestic ? '変換なし' : (rate > 0 ? formatTripRate(rate, selectedCurrency, homeCurrency) : 'レート未設定')}
+                  {isDomestic ? '変換なし' : (rate > 0 ? formatTripRate(rate, localCurrency, homeCurrency) : 'レート未設定')}
                 </ThemedText>
               </View>
             </View>
@@ -193,7 +195,7 @@ export default function CameraScreen() {
                     onPress={() => switchInputMode('TO_JPY')}
                     activeOpacity={0.75}>
                     <ThemedText style={[styles.inputModeBtnText, !isReverse && styles.inputModeBtnTextActive]}>
-                      {selectedCurrency} → {homeCurrency}
+                      {localCurrency} → {homeCurrency}
                     </ThemedText>
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -201,7 +203,7 @@ export default function CameraScreen() {
                     onPress={() => switchInputMode('FROM_JPY')}
                     activeOpacity={0.75}>
                     <ThemedText style={[styles.inputModeBtnText, isReverse && styles.inputModeBtnTextActive]}>
-                      {homeCurrency} → {selectedCurrency}
+                      {homeCurrency} → {localCurrency}
                     </ThemedText>
                   </TouchableOpacity>
                 </View>
@@ -226,7 +228,7 @@ export default function CameraScreen() {
                   : isReverse
                     ? (foreignAmount > 0 && (
                         <ThemedText style={styles.inputJpy}>
-                          ≈ {formatForeign(foreignAmount, selectedCurrency)}
+                          ≈ {formatForeign(foreignAmount, localCurrency)}
                         </ThemedText>
                       ))
                     : (jpyAmount > 0 && (
@@ -234,7 +236,11 @@ export default function CameraScreen() {
                       ))
                 }
               </View>
-              <NumberInputError result={amountParse} text={nativeAmount} />
+              <NumberInputError
+                result={amountParse}
+                text={nativeAmount}
+                integerOnly={amountKeyboard(isDomestic, homeCurrency, isReverse ? homeCurrency : localCurrency).keyboardType === 'number-pad'}
+              />
               <View style={styles.memoRow}>
                 <ThemedText style={styles.memoLabel}>メモ</ThemedText>
                 <TextInput

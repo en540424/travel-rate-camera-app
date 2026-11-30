@@ -183,3 +183,24 @@ test('代表例：円の旅行で 1200.5 円 → 1201 円・レート1／USD 旅
   const rev = S.deriveEntryAmounts({ isJpyMode: false, rate: 150, inputNum: 1000, isReverse: true });
   sameAll('rev', asArray(S.nativeHomeSaveValues({ baseCurrency: 'USD', manualRate: 150, ...rev })), ['USD', 1000 / 150, 1000, 150]);
 });
+
+test('S11：記録の現地通貨は旅行があれば旅行の現地通貨・無ければ全体の設定の通貨（ネイティブと Web で同じ）', async () => {
+  const { deepEqual, equal } = await import('node:assert/strict');
+  const CODES = ['JPY', 'USD', 'EUR', 'GBP', 'KRW', 'TWD', 'THB'];
+  for (const base of CODES) for (const sel of CODES) equal(S.entryLocalCurrency({ base_currency: base }, sel), base);
+  for (const sel of CODES) {
+    equal(S.entryLocalCurrency(null, sel), sel);
+    equal(S.entryLocalCurrency(undefined, sel), sel);
+  }
+  // Web：USD の旅行（レート 152.5）で全体の設定が EUR でも、USD の記録として保存する（以前は EUR に USD のレートを付けていた）
+  const local = S.entryLocalCurrency({ base_currency: 'USD' }, 'EUR');
+  const rate = S.webEntryRate({ isJpyMode: false, tripRate: 152.5, fallbackRate: 160, homeCurrency: 'JPY' });
+  const a = S.deriveEntryAmounts({ isJpyMode: false, rate, inputNum: 10, isReverse: false, homeCurrency: 'JPY' });
+  deepEqual(S.webHomeSaveValues({ isJpyMode: false, selectedCurrency: local, foreignAmount: a.foreignAmount, jpyAmount: a.jpyAmount, rate, homeCurrency: 'JPY' }), {
+    currency: 'USD', foreignAmount: 10, jpyAmount: 1525, rate: 152.5,
+  });
+  // 訪日客（現地通貨 JPY・基準通貨 USD）：外貨の記録として 'JPY' で保存する（国内として基準通貨で上書きしない）
+  equal(S.webHomeSaveValues({ isJpyMode: false, selectedCurrency: S.entryLocalCurrency({ base_currency: 'JPY' }, 'EUR'), foreignAmount: 1000, jpyAmount: 6.7, rate: 0.0067, homeCurrency: 'USD' }).currency, 'JPY');
+  // 国内（現地通貨＝基準通貨）は基準通貨
+  equal(S.webHomeSaveValues({ isJpyMode: true, selectedCurrency: S.entryLocalCurrency({ base_currency: 'JPY' }, 'USD'), foreignAmount: 500, jpyAmount: 500, rate: 1, homeCurrency: 'JPY' }).currency, 'JPY');
+});

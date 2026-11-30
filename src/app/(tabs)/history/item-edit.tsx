@@ -422,7 +422,12 @@ export default function ItemEditScreen() {
       Alert.alert(
         '金額を確認してください',
         // 読めない入力（曖昧・不正・負）はその理由。空欄・0 は今までの文
-        numberInputErrorMessage(editAmount.parsed, amount, t) ?? '金額は0より大きい数値で入力してください。',
+        numberInputErrorMessage(
+          editAmount.parsed,
+          amount,
+          t,
+          amountKeyboard(isDomesticRecord(current), current.home_currency, current.currency).keyboardType === 'number-pad',
+        ) ?? '金額は0より大きい数値で入力してください。',
         [{ text: 'OK' }],
       );
       return;
@@ -577,7 +582,11 @@ export default function ItemEditScreen() {
                   : item.home_currency}
               </ThemedText>
             </View>
-            <NumberInputError result={amountInput.parsed} text={amount} />
+            <NumberInputError
+              result={amountInput.parsed}
+              text={amount}
+              integerOnly={amountKeyboard(!isForeign, item.home_currency, item.currency).keyboardType === 'number-pad'}
+            />
           </View>
 
           {/* 円換算プレビュー */}

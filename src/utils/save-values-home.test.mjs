@@ -292,6 +292,8 @@ test('配線：3画面とも計算・保存に isDomesticTrip と tripHomeCurren
   const WIRING = {
     '../app/(tabs)/index.tsx': [
       ...DECL,
+      // S11：記録の現地通貨は Web と同じ関数（Fable 5.2 の監査 nit 2）
+      'const currencyForDisplay = entryLocalCurrency(activeTrip, selectedCurrency);',
       'const rate = activeTrip ? (isDomestic ? 1 : tripRate) : globalRate;',
       "const isReverse = !isDomestic && inputMode === 'FROM_JPY';",
       'deriveEntryAmounts({ isJpyMode: isDomestic, rate, inputNum, isReverse, homeCurrency })',
@@ -310,11 +312,13 @@ test('配線：3画面とも計算・保存に isDomesticTrip と tripHomeCurren
     ],
     '../app/(tabs)/index.web.tsx': [
       ...DECL,
-      'webEntryRate({ isJpyMode: isDomestic, tripRate, fallbackRate: rates[selectedCurrency], homeCurrency })',
+      // S11（2026-11-30）：外貨の記録は旅行の現地通貨（ネイティブと同じ）
+      'const localCurrency = entryLocalCurrency(activeTrip, selectedCurrency);',
+      'webEntryRate({ isJpyMode: isDomestic, tripRate, fallbackRate: rates[localCurrency], homeCurrency })',
       "const isReverse = !isDomestic && inputMode === 'FROM_JPY';",
       'deriveEntryAmounts({ isJpyMode: isDomestic, rate, inputNum, isReverse, homeCurrency })',
       'const canSave = isDomestic\n',
-      'webHomeSaveValues({ isJpyMode: isDomestic, selectedCurrency, foreignAmount, jpyAmount, rate, homeCurrency })',
+      'webHomeSaveValues({ isJpyMode: isDomestic, selectedCurrency: localCurrency, foreignAmount, jpyAmount, rate, homeCurrency })',
       '{!isDomestic && (\n                <View style={styles.inputModeRow}>',
     ],
   };

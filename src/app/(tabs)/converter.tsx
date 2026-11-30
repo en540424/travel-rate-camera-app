@@ -300,7 +300,11 @@ export default function ConverterScreen() {
               {isReverse ? `${homeSymbol(homeCurrency)} ${homeCurrency}` : `${currencyInfo.symbol} ${currency}`}
             </ThemedText>
           </View>
-          <NumberInputError result={amountParse} text={amountText} />
+          <NumberInputError
+            result={amountParse}
+            text={amountText}
+            integerOnly={amountKeyboard(isDomestic, homeCurrency, isReverse ? homeCurrency : currency).keyboardType === 'number-pad'}
+          />
 
           {/* 換算結果カード */}
           <View style={styles.resultBox}>

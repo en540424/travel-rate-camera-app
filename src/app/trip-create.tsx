@@ -12,7 +12,8 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { formatJpy } from '@/utils/format';
 import { deviceDecimalSeparator, parseBudgetInput, parseNumberInput } from '@/utils/decimal-input';
-import { NumberInputError } from '@/components/number-input-error';
+import { hasNumberInputError, NumberInputError } from '@/components/number-input-error';
+import { useT } from '@/i18n';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -24,6 +25,7 @@ function todayStr(): string {
 
 export default function TripCreateScreen() {
   const { activeTrip, createTrip, endCurrentAndCreateTrip, editTrip } = useTrips();
+  const t = useT();
   const selectedCurrency = useSettingsStore((s) => s.selectedCurrency);
 
   const [name, setName] = useState('');
@@ -202,7 +204,7 @@ export default function TripCreateScreen() {
               keyboardType="number-pad"
             />
           </View>
-          <NumberInputError result={budgetParse} text={budget} />
+          <NumberInputError result={budgetParse} text={budget} integerOnly />
           <ThemedText style={styles.hint}>予算は0以上で入力できます（0でも作成できます）</ThemedText>
         </View>
 
@@ -250,7 +252,14 @@ export default function TripCreateScreen() {
             {isCreating ? '作成中…' : '旅行を作成'}
           </ThemedText>
         </Pressable>
-        {!canCreate && <ThemedText style={styles.footerHint}>未入力の項目があります</ThemedText>}
+        {!canCreate && (
+          <ThemedText style={styles.footerHint}>
+            {/* 読めない入力がある時は「未入力」と言わない（ui 審査 S2） */}
+            {(!isJpy && hasNumberInputError(rateParse)) || hasNumberInputError(budgetParse)
+              ? t('form.checkInput')
+              : '未入力の項目があります'}
+          </ThemedText>
+        )}
       </View>
       </KeyboardAvoidingView>
 

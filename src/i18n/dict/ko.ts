@@ -36,7 +36,9 @@ export const ko: Record<MessageKey, DictValue> = {
   'tripCreated.body': '이 여행이 활성화되었습니다. 카메라로 읽은 가격은 {currency} 환산으로 기록됩니다.',
   'tripCreated.rateHintWarn': '이 여행에서 사용할 환율을 설정하세요. 설정하기 전에는 {currency} 환산이 표시되지 않습니다.',
   'numberInput.error.ambiguous': '천 단위 구분 기호인지 소수점인지 알 수 없습니다. 천 단위 구분 기호 없이 입력하세요 (소수라면 {example}처럼 입력할 수 있습니다).',
-  'numberInput.error.invalid': '숫자와 소수점(1개)만 입력하세요.',
+  'numberInput.error.ambiguousInteger': '천 단위 구분 기호 없이 입력하세요.',
+  'form.checkInput': '입력 내용을 확인하세요.',
+  'numberInput.error.invalid': '숫자(0–9)와 소수점(1개)만 입력하세요.',
   'numberInput.error.negative': '음수는 입력할 수 없습니다.',
   'numberInput.error.tooPrecise': '자릿수가 너무 많습니다.',
 };

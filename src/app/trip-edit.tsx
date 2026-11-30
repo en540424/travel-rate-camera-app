@@ -277,7 +277,7 @@ export default function TripEditScreen() {
             <ThemedText style={styles.budgetPrefix}>{homeSymbol(tripHomeCurrency(trip))}</ThemedText>
             <TextInput style={styles.budgetInput} value={budget} onChangeText={setBudget} placeholder="60000" placeholderTextColor={color.faint2} keyboardType="number-pad" />
           </View>
-          <NumberInputError result={budgetParse} text={budget} />
+          <NumberInputError result={budgetParse} text={budget} integerOnly />
         </View>
 
         <View style={styles.field}>

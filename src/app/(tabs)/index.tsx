@@ -52,7 +52,7 @@ import { useT } from '@/i18n';
 import { mergeMemoCandidates, resolveMemoCandidateDisplay } from '@/utils/memo-candidate-display';
 import { resolveMemoInsertText } from '@/utils/memo-candidate-insert';
 import { appendMemoText, MEMO_MAX_LENGTH, removeMemoText, replaceMemoText } from '@/utils/memo-text';
-import { deriveEntryAmounts, nativeHomeSaveValues } from '@/utils/save-values-core';
+import { deriveEntryAmounts, entryLocalCurrency, nativeHomeSaveValues } from '@/utils/save-values-core';
 import {
   DEFAULT_BENCHMARK_ARMS,
   EXTRA_BENCHMARK_ARMS,
@@ -277,7 +277,7 @@ export default function CameraScreen() {
   // 基準通貨が円の旅行では今の `base_currency === 'JPY'` と同じ値）。handleSave も同じ描画の activeTrip から作った値を使う
   const isDomestic = isDomesticTrip(activeTrip);
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
-  const currencyForDisplay = activeTrip?.base_currency ?? selectedCurrency;
+  const currencyForDisplay = entryLocalCurrency(activeTrip, selectedCurrency);
   const tripRate = activeTrip?.manual_rate ?? 0;
   // 旅行が無い時だけ予備のレート（canSave が旅行を必須にするので保存には届かない）
   const globalRate = rates[currencyForDisplay] ?? 0;
@@ -1691,7 +1691,11 @@ export default function CameraScreen() {
                       onSubmitEditing={() => Keyboard.dismiss()}
                     />
                   </View>
-                  <NumberInputError result={amountParse} text={nativeAmount} />
+                  <NumberInputError
+                    result={amountParse}
+                    text={nativeAmount}
+                    integerOnly={amountKeyboard(isDomestic, homeCurrency, isReverse ? homeCurrency : currencyForDisplay).keyboardType === 'number-pad'}
+                  />
                 </View>
               )}
 

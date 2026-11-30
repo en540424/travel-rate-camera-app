@@ -36,7 +36,9 @@ export const en: Record<MessageKey, DictValue> = {
   'tripCreated.body': 'This trip is now active. Prices read by the camera are recorded converted to {currency}.',
   'tripCreated.rateHintWarn': 'Set the rate for this trip. Amounts in {currency} are not shown until you set it.',
   'numberInput.error.ambiguous': 'Can’t tell whether this is a thousands separator or a decimal point. Enter the number without thousands separators (for a decimal, you can enter {example}).',
-  'numberInput.error.invalid': 'Use only digits and one decimal point.',
+  'numberInput.error.ambiguousInteger': 'Enter the number without thousands separators.',
+  'form.checkInput': 'Check what you entered.',
+  'numberInput.error.invalid': 'Use only digits (0–9) and one decimal point.',
   'numberInput.error.negative': 'Negative values can’t be entered.',
   'numberInput.error.tooPrecise': 'Too many digits.',
 };
