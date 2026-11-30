@@ -8,7 +8,7 @@
   "app/(tabs)/history/index.tsx": 27,
   "app/(tabs)/history/item-detail.tsx": 23,
   "app/(tabs)/history/item-edit.tsx": 36,
-  "app/(tabs)/index.tsx": 123,
+  "app/(tabs)/index.tsx": 78,
   "app/(tabs)/index.web.tsx": 19,
   "app/(tabs)/settings.tsx": 37,
   "app/(tabs)/translation.tsx": 60,

@@ -1008,7 +1008,7 @@ export default function CameraScreen() {
                   <View style={[styles.rateChip, styles.rateChipRow]}>
                     <CurrencyFlagImage currency={homeCurrency} size={14} outlined />
                     <ThemedText style={styles.rateChipText}>
-                      {homeCurrency === 'JPY' ? 'JPY 国内' : t('home.domesticChip', { currency: homeCurrency })}
+                      {homeCurrency === 'JPY' ? t('home.domesticChip.jpy') : t('home.domesticChip', { currency: homeCurrency })}
                     </ThemedText>
                   </View>
                 ) : (
@@ -1018,7 +1018,7 @@ export default function CameraScreen() {
                     activeOpacity={0.75}>
                     <CurrencyFlagImage currency={currencyForDisplay} size={14} outlined />
                     <ThemedText style={styles.rateChipText} numberOfLines={1}>
-                      {rate > 0 ? formatTripRate(rate, currencyForDisplay, homeCurrency) : 'レート未設定'}
+                      {rate > 0 ? formatTripRate(rate, currencyForDisplay, homeCurrency) : t('converter.rateUnset')}
                     </ThemedText>
                   </TouchableOpacity>
                 )}
@@ -1026,9 +1026,9 @@ export default function CameraScreen() {
             ) : (
               <EmptyState
                 tone="neutral"
-                title="旅行が選択されていません"
-                body="設定で旅行を作成するか、既存の旅行を選択すると、レートや予算に合わせて記録できます。"
-                primary={{ title: '設定で旅行を作成・選択', onPress: () => router.push('/settings') }}
+                title={t('home.noTrip.title')}
+                body={t('home.noTrip.body')}
+                primary={{ title: t('home.noTrip.action'), onPress: () => router.push('/settings') }}
               />
             )}
 
@@ -1047,7 +1047,7 @@ export default function CameraScreen() {
                   />
                   <ThemedText
                     style={[styles.modeSegmentText, captureMode === 'ocr' && styles.modeSegmentTextActive]}>
-                    価格OCR
+                    {t('home.mode.ocr')}
                   </ThemedText>
                 </View>
               </TouchableOpacity>
@@ -1064,7 +1064,7 @@ export default function CameraScreen() {
                   />
                   <ThemedText
                     style={[styles.modeSegmentText, captureMode === 'photo' && styles.modeSegmentTextActive]}>
-                    商品写真
+                    {t('home.mode.photo')}
                   </ThemedText>
                 </View>
               </TouchableOpacity>
@@ -1076,16 +1076,16 @@ export default function CameraScreen() {
                 <View style={styles.ocrPhotoPreview}>
                   {/* 見出し（左）＋ 拡大・再読み取り（右上に集約） */}
                   <View style={styles.ocrPhotoPreviewHeader}>
-                    <ThemedText style={styles.ocrPhotoPreviewLabel}>読み取った値札</ThemedText>
+                    <ThemedText style={styles.ocrPhotoPreviewLabel}>{t('home.ocrPreview.label')}</ThemedText>
                     <View style={styles.ocrPhotoPreviewActions}>
                       <TouchableOpacity
                         onPress={() => setOcrPhotoZoomVisible(true)}
                         hitSlop={8}
                         activeOpacity={0.7}>
-                        <ThemedText style={styles.ocrPhotoPreviewZoom}>拡大</ThemedText>
+                        <ThemedText style={styles.ocrPhotoPreviewZoom}>{t('home.ocrPreview.zoom')}</ThemedText>
                       </TouchableOpacity>
                       <TouchableOpacity onPress={handleRescan} hitSlop={8} activeOpacity={0.7}>
-                        <ThemedText style={styles.ocrPhotoPreviewRescan}>再読み取り</ThemedText>
+                        <ThemedText style={styles.ocrPhotoPreviewRescan}>{t('home.ocrPreview.rescan')}</ThemedText>
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -1108,7 +1108,7 @@ export default function CameraScreen() {
                             )}
                           </View>
                           <ThemedText style={styles.newPhotoCandidateCompareLabel}>
-                            現在の読み取り結果
+                            {t('home.ocrPreview.current')}
                           </ThemedText>
                         </View>
                         <View style={styles.newPhotoCandidateCompareCol}>
@@ -1130,7 +1130,7 @@ export default function CameraScreen() {
                             )}
                           </View>
                           <ThemedText style={styles.newPhotoCandidateCompareLabel}>
-                            新しい読み取り結果
+                            {t('home.ocrPreview.new')}
                           </ThemedText>
                         </View>
                       </View>
@@ -1141,7 +1141,7 @@ export default function CameraScreen() {
                           onPress={handleKeepCurrentOcrResult}
                           activeOpacity={0.7}>
                           <ThemedText style={styles.photoSettingsActionBtnGhostText}>
-                            前の読み取りを残す
+                            {t('home.ocrPreview.keepPrevious')}
                           </ThemedText>
                         </TouchableOpacity>
                         <TouchableOpacity
@@ -1149,7 +1149,7 @@ export default function CameraScreen() {
                           onPress={handleUseOcrResultCandidate}
                           activeOpacity={0.7}>
                           <ThemedText style={styles.photoSettingsActionBtnText}>
-                            新しい読み取りを使う
+                            {t('home.ocrPreview.useNew')}
                           </ThemedText>
                         </TouchableOpacity>
                       </View>
@@ -1173,7 +1173,7 @@ export default function CameraScreen() {
               <View style={styles.productPanel}>
                 <View style={styles.productPurposeBanner}>
                   <ThemedText style={styles.productPurposeText}>
-                    商品写真を撮ったあと、金額を入力して保存できます。金額の読み取りはしません。
+                    {t('home.product.purpose')}
                   </ThemedText>
                 </View>
                 {Platform.OS !== 'web' && (
@@ -1181,11 +1181,11 @@ export default function CameraScreen() {
                     style={styles.productShutterBtn}
                     onPress={handleTakeProductPhoto}
                     activeOpacity={0.85}>
-                    <ThemedText style={styles.productShutterText}>商品を撮る</ThemedText>
+                    <ThemedText style={styles.productShutterText}>{t('home.product.shoot')}</ThemedText>
                   </TouchableOpacity>
                 )}
                 <SecondaryButton
-                  title="🖼  写真ライブラリから選ぶ"
+                  title={t('home.product.pickFromLibrary')}
                   onPress={handlePickPhotoFromLibrary}
                 />
               </View>
@@ -1211,7 +1211,7 @@ export default function CameraScreen() {
                       hitSlop={8}
                       activeOpacity={0.7}>
                       <ThemedText style={styles.heroEditLinkText}>
-                        {manualOpen ? '閉じる' : '✎ 金額を修正'}
+                        {manualOpen ? t('common.close') : t('home.hero.editAmount')}
                       </ThemedText>
                     </TouchableOpacity>
                   )}
@@ -1220,7 +1220,7 @@ export default function CameraScreen() {
                       狭い画面・長い文字列は自然に折り返す。保存時のcurrency/rate計算には触れない（表示のみ）。 */}
                   <View style={styles.heroJpy}>
                     <ThemedText style={styles.heroJpyLabel}>
-                      {homeCurrency === 'JPY' ? '日本円で' : t('home.inHomeCurrency', { currency: homeCurrency })}
+                      {homeCurrency === 'JPY' ? t('home.inHomeCurrency.jpy') : t('home.inHomeCurrency', { currency: homeCurrency })}
                     </ThemedText>
                     <View style={styles.heroValueRow}>
                       <ThemedText style={jpyAmount > 0 ? styles.heroJpyValue : styles.heroPlaceholderValue}>
@@ -1229,7 +1229,10 @@ export default function CameraScreen() {
                       {jpyAmount > 0 && !isDomestic && rate > 0 && (
                         isLargeHeroAmount ? (
                           <ThemedText style={styles.heroRateSubInline} numberOfLines={1}>
-                            {formatForeign(foreignAmount, currencyForDisplay)}{'・'}{formatTripRate(rate, currencyForDisplay, homeCurrency)}
+                            {t('home.hero.foreignWithRate', {
+                              foreign: formatForeign(foreignAmount, currencyForDisplay),
+                              rate: formatTripRate(rate, currencyForDisplay, homeCurrency),
+                            })}
                           </ThemedText>
                         ) : (
                           <View style={styles.heroRateSubWrap}>
@@ -1244,13 +1247,13 @@ export default function CameraScreen() {
                       )}
                     </View>
                     {jpyAmount <= 0 && (
-                      <ThemedText style={styles.heroPlaceholderHint}>下の価格候補を選ぶと換算されます</ThemedText>
+                      <ThemedText style={styles.heroPlaceholderHint}>{t('home.hero.pickPriceHint')}</ThemedText>
                     )}
                   </View>
                   {tripBudgetJpy > 0 && (
                     <View style={styles.budgetPill}>
                       <ThemedText style={styles.budgetPillText}>
-                        残り {formatHomeAmount(remainingIfSaved != null ? remainingIfSaved : stats.remainingBudget, homeCurrency)}
+                        {t('home.hero.remaining', { amount: formatHomeAmount(remainingIfSaved != null ? remainingIfSaved : stats.remainingBudget, homeCurrency) })}
                       </ThemedText>
                     </View>
                   )}
@@ -1264,7 +1267,7 @@ export default function CameraScreen() {
                 <View style={styles.ocrSection}>
                   <View style={styles.ocrSectionHeader}>
                     <View style={styles.ocrSectionLabelGroup}>
-                      <ThemedText style={styles.ocrSectionLabel}>価格候補</ThemedText>
+                      <ThemedText style={styles.ocrSectionLabel}>{t('home.prices.label')}</ThemedText>
                     </View>
                     {ocrResult.prices.length > 0 && (
                       <View style={styles.ocrSectionActions}>
@@ -1274,7 +1277,7 @@ export default function CameraScreen() {
                             hitSlop={8}
                             activeOpacity={0.6}>
                             <ThemedText style={styles.ocrSectionMore}>
-                              {pricesExpanded ? '少なく表示' : `さらに${ocrResult.prices.length - PRICE_PREVIEW_COUNT}件`}
+                              {pricesExpanded ? t('home.candidates.showLess') : t('home.candidates.showMore', { count: ocrResult.prices.length - PRICE_PREVIEW_COUNT })}
                             </ThemedText>
                           </TouchableOpacity>
                         )}
@@ -1283,7 +1286,7 @@ export default function CameraScreen() {
                           hitSlop={8}
                           activeOpacity={0.6}>
                           <ThemedText style={styles.ocrSectionMore}>
-                            {pricesSectionOpen ? '閉じる' : '候補を見る'}
+                            {pricesSectionOpen ? t('common.close') : t('home.candidates.view')}
                           </ThemedText>
                         </TouchableOpacity>
                       </View>
@@ -1292,7 +1295,7 @@ export default function CameraScreen() {
                   {/* 閉じている時は選択中の価格を「ボックス」で見せる（文字行だけで終わらせない） */}
                   {!pricesSectionOpen && ocrResult.prices.length > 0 && selectedPrice != null && (
                     <View style={styles.priceSelectedBox}>
-                      <ThemedText style={styles.priceSelectedBoxLabel}>選択中の価格</ThemedText>
+                      <ThemedText style={styles.priceSelectedBoxLabel}>{t('home.prices.selected')}</ThemedText>
                       <ThemedText style={styles.priceSelectedBoxValue} numberOfLines={1}>
                         {c.symbol}{selectedPrice}
                         {!isDomestic && selectedPriceJpy > 0 ? ` → ${formatHomeAmount(selectedPriceJpy, homeCurrency)}` : ''}
@@ -1304,23 +1307,23 @@ export default function CameraScreen() {
                       <View style={styles.ocrFailIconWrap}>
                         <ThemedText style={styles.ocrFailIcon}>🔍</ThemedText>
                       </View>
-                      <ThemedText style={styles.ocrFailTitle}>金額を読み取れませんでした</ThemedText>
+                      <ThemedText style={styles.ocrFailTitle}>{t('home.ocrFail.title')}</ThemedText>
                       <ThemedText style={styles.ocrFailDesc}>
-                        値札全体が入るよう少し離して、明るい場所で撮り直してください。読めない場合は下の欄に手入力できます。
+                        {t('home.ocrFail.desc')}
                       </ThemedText>
                       <PrimaryButton
-                        title="✎ 手入力で金額を入れる"
+                        title={t('home.ocrFail.manual')}
                         onPress={openManualInput}
                         style={styles.ocrFailPrimary}
                       />
                       <View style={styles.ocrFailSubRow}>
                         <SecondaryButton
-                          title="値札をもう一度読み取る"
+                          title={t('home.ocrFail.rescan')}
                           onPress={handleRescan}
                           style={styles.ocrFailSubBtn}
                         />
                         <SecondaryButton
-                          title="商品写真を保存"
+                          title={t('home.ocrFail.savePhoto')}
                           onPress={handleTakeProductPhoto}
                           style={styles.ocrFailSubBtn}
                         />
@@ -1360,7 +1363,7 @@ export default function CameraScreen() {
                   <View style={styles.ocrSection}>
                     <View style={styles.ocrSectionHeader}>
                       <View style={styles.ocrSectionLabelGroup}>
-                        <ThemedText style={styles.ocrSectionLabel}>メモ候補（タップで追加）</ThemedText>
+                        <ThemedText style={styles.ocrSectionLabel}>{t('home.memo.candidatesLabel')}</ThemedText>
                       </View>
                       <View style={styles.ocrSectionActions}>
                         {memoSectionOpen && ocrResult.memoLines.length > MEMO_PREVIEW_COUNT && (
@@ -1369,7 +1372,7 @@ export default function CameraScreen() {
                             hitSlop={8}
                             activeOpacity={0.6}>
                             <ThemedText style={styles.ocrSectionMore}>
-                              {memoExpanded ? '少なく表示' : `さらに${ocrResult.memoLines.length - MEMO_PREVIEW_COUNT}件`}
+                              {memoExpanded ? t('home.candidates.showLess') : t('home.candidates.showMore', { count: ocrResult.memoLines.length - MEMO_PREVIEW_COUNT })}
                             </ThemedText>
                           </TouchableOpacity>
                         )}
@@ -1378,7 +1381,7 @@ export default function CameraScreen() {
                           hitSlop={8}
                           activeOpacity={0.6}>
                           <ThemedText style={styles.ocrSectionMore}>
-                            {memoSectionOpen ? '閉じる' : '候補を見る'}
+                            {memoSectionOpen ? t('common.close') : t('home.candidates.view')}
                           </ThemedText>
                         </TouchableOpacity>
                       </View>
@@ -1386,7 +1389,7 @@ export default function CameraScreen() {
                     {/* 閉じている時は追加済みメモの中身をチップで見せる（「追加済みN件」だけで終わらせない） */}
                     {!memoSectionOpen && addedMemoEntries.size > 0 && (
                       <View style={styles.addedMemoBox}>
-                        <ThemedText style={styles.addedMemoBoxLabel}>追加済みメモ</ThemedText>
+                        <ThemedText style={styles.addedMemoBoxLabel}>{t('home.memo.addedLabel')}</ThemedText>
                         <View style={styles.addedMemoChipRow}>
                           {/* keyは原文（identity）、表示はメモ本文へ実際に入れた文字列 */}
                           {Array.from(addedMemoEntries.entries())
@@ -1611,21 +1614,21 @@ export default function CameraScreen() {
                   style={styles.editPanel}
                   onLayout={(e) => { manualAdjustYRef.current = e.nativeEvent.layout.y; }}>
                   <View style={styles.editPanelHead}>
-                    <ThemedText style={styles.editPanelTitle}>金額を手入力</ThemedText>
+                    <ThemedText style={styles.editPanelTitle}>{t('home.manual.title')}</ThemedText>
                     <View style={styles.editPanelHeadActions}>
                       {/* 数字キーボードには分かりやすい完了導線がないため、確実に見える位置に常設する */}
                       <TouchableOpacity
                         onPress={() => Keyboard.dismiss()}
                         hitSlop={8}
                         activeOpacity={0.7}>
-                        <ThemedText style={styles.editPanelClose}>キーボードを閉じる</ThemedText>
+                        <ThemedText style={styles.editPanelClose}>{t('home.manual.dismissKeyboard')}</ThemedText>
                       </TouchableOpacity>
                       {ocrSuccess && (
                         <TouchableOpacity
                           onPress={() => setManualAdjustExpanded(false)}
                           hitSlop={8}
                           activeOpacity={0.7}>
-                          <ThemedText style={styles.editPanelClose}>閉じる</ThemedText>
+                          <ThemedText style={styles.editPanelClose}>{t('common.close')}</ThemedText>
                         </TouchableOpacity>
                       )}
                     </View>
@@ -1662,10 +1665,10 @@ export default function CameraScreen() {
                         <ThemedText style={styles.reverseLinkText}>
                           {isReverse
                             ? homeCurrency === 'JPY'
-                              ? `${currencyForDisplay}から入力する`
+                              ? t('home.inputFromForeign.jpy', { currency: currencyForDisplay })
                               : t('home.inputFromHome', { currency: currencyForDisplay })
                             : homeCurrency === 'JPY'
-                              ? '円から入力する'
+                              ? t('home.inputFromHome.jpy')
                               : t('home.inputFromHome', { currency: homeCurrency })}
                         </ThemedText>
                       </TouchableOpacity>

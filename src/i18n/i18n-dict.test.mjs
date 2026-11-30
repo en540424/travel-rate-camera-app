@@ -42,7 +42,7 @@ test('en の複数形は one と other の両方を持つ', () => {
 });
 
 test('ko・zh-Hant の訳に英語の訳がそのまま残っていない・仮名が混ざっていない', () => {
-  const allowSame = new Set(['common.ok', 'converter.tripSub', 'converter.direction', 'converter.result.foreignWithRate']); // 'OK' は英字2文字なので下の判定にかからないが、意図して同じにする値はここへ書く
+  const allowSame = new Set(['common.ok', 'converter.tripSub', 'converter.direction', 'converter.result.foreignWithRate', 'home.hero.foreignWithRate']); // 'OK' は英字2文字なので下の判定にかからないが、意図して同じにする値はここへ書く
   for (const lang of ['ko', 'zh-Hant']) {
     for (const key of jaKeys) {
       const v = DICTIONARIES[lang][key];
