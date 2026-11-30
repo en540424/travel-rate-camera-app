@@ -5,9 +5,11 @@ import { ThemedText } from '@/components/themed-text';
 import { PrimaryButton } from '@/components/ui';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { usePurchases } from '@/hooks/use-purchases';
+import { useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 
 export default function PurchaseRestoreScreen() {
+  const t = useT();
   // Hooksは早期returnより前に呼ぶ（SHOW_PRO=falseでも呼び出し順を変えない）
   const { isRestoring, restore } = usePurchases();
 
@@ -20,17 +22,17 @@ export default function PurchaseRestoreScreen() {
     const outcome = await restore();
     if (outcome.status !== 'success') {
       Alert.alert(
-        '購入情報を確認できませんでした',
-        '時間をおいて再度お試しください。',
+        t('purchaseRestore.alert.checkFailed.title'),
+        t('purchaseRestore.alert.checkFailed.body'),
       );
       return;
     }
     if (outcome.hasEntitlement) {
-      Alert.alert('購入を復元しました', 'Proが有効になりました。', [{ text: 'OK', onPress: () => router.back() }]);
+      Alert.alert(t('purchaseRestore.alert.restored.title'), t('purchaseRestore.alert.restored.body'), [{ text: t('common.ok'), onPress: () => router.back() }]);
     } else {
       Alert.alert(
-        '復元できる購入が見つかりませんでした',
-        '購入時と同じ Apple ID でサインインしているかご確認ください。',
+        t('purchaseRestore.alert.notFound.title'),
+        t('purchaseRestore.alert.notFound.body'),
       );
     }
   }
@@ -42,23 +44,23 @@ export default function PurchaseRestoreScreen() {
           <View style={styles.iconWrap}>
             <ThemedText style={styles.icon}>↺</ThemedText>
           </View>
-          <ThemedText style={styles.title}>以前の購入を復元</ThemedText>
+          <ThemedText style={styles.title}>{t('purchaseRestore.title')}</ThemedText>
           <ThemedText style={styles.body}>
-            機種変更や再インストールの後でも、同じ Apple ID で購入した Pro を復元できます。
+            {t('purchaseRestore.body')}
           </ThemedText>
         </View>
 
         <PrimaryButton
-          title="購入を復元する"
+          title={t('purchaseRestore.button')}
           onPress={handleRestore}
           loading={isRestoring}
           disabled={isRestoring}
         />
 
         <View style={styles.note}>
-          <ThemedText style={styles.noteTitle}>ⓘ 復元できない場合</ThemedText>
+          <ThemedText style={styles.noteTitle}>{t('purchaseRestore.note.title')}</ThemedText>
           <ThemedText style={styles.noteBody}>
-            購入時と同じ Apple ID でサインインしているかご確認ください。解決しない場合はお問い合わせください。
+            {t('purchaseRestore.note.body')}
           </ThemedText>
         </View>
       </ScrollView>

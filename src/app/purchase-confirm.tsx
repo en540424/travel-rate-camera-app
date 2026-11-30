@@ -8,27 +8,28 @@ import { ErrorMessage, GhostButton, PrimaryButton } from '@/components/ui';
 import { EXTERNAL_LINKS } from '@/config/external-links';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { usePurchases } from '@/hooks/use-purchases';
+import { type MessageKey, type TypedTranslator, useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 
 type PlanKey = 'monthly' | 'annual';
 
 /** 規約・ポリシーへの外部リンク（app-info.tsxと同じ開き方。失敗時は同じ文言で案内） */
-async function openLegalUrl(label: string, url: string) {
+async function openLegalUrl(label: string, url: string, t: TypedTranslator) {
   try {
     const canOpen = await Linking.canOpenURL(url);
     if (!canOpen) {
-      Alert.alert('開けませんでした', `${label}のページを開けませんでした。時間をおいて再度お試しください。`);
+      Alert.alert(t('plan.alert.openFailed.title'), t('purchaseConfirm.openFailed.body', { label }));
       return;
     }
     await Linking.openURL(url);
   } catch {
-    Alert.alert('開けませんでした', `${label}のページを開けませんでした。時間をおいて再度お試しください。`);
+    Alert.alert(t('plan.alert.openFailed.title'), t('purchaseConfirm.openFailed.body', { label }));
   }
 }
 
 interface IncludedFeature {
-  label: string;
-  value: string;
+  labelKey: MessageKey;
+  valueKey: MessageKey;
 }
 
 /**
@@ -37,14 +38,15 @@ interface IncludedFeature {
  * （購入直後に「無い」と分かる状態を作らない）。
  */
 const INCLUDED: IncludedFeature[] = [
-  { label: '保存件数', value: '無制限' },
-  { label: '複数の旅行を同時に管理', value: '利用可' },
-  { label: 'カテゴリー絞り込み', value: '利用可' },
-  { label: 'カテゴリー分析', value: '利用可' },
-  { label: 'CSV書き出し', value: '利用可' },
+  { labelKey: 'plan.feature.saves', valueKey: 'plan.value.unlimited' },
+  { labelKey: 'plan.feature.multiTrip', valueKey: 'plan.value.available' },
+  { labelKey: 'plan.feature.categoryFilter', valueKey: 'plan.value.available' },
+  { labelKey: 'plan.feature.categoryAnalysis', valueKey: 'plan.value.available' },
+  { labelKey: 'plan.feature.csv', valueKey: 'plan.value.available' },
 ];
 
 export default function PurchaseConfirmScreen() {
+  const t = useT();
   // Hooksは早期returnより前に呼ぶ（SHOW_PRO=falseでも呼び出し順を変えない）
   const { isInitialized, isLoading, monthlyPackage, annualPackage, isPurchasing, purchase, refreshOfferings } = usePurchases();
   const [isRefreshingPrices, setIsRefreshingPrices] = useState(false);
@@ -84,21 +86,21 @@ export default function PurchaseConfirmScreen() {
     if (outcome.status === 'entitlement_missing') {
       // 決済処理は終わったがProが有効になっていない。二重購入はさせず、復元（Entitlement再確認）へ誘導する
       Alert.alert(
-        'Proの有効化を確認できませんでした',
-        '購入手続きは受け付けられた可能性がありますが、Proの有効化を確認できませんでした。しばらく待ってから「購入を復元」をお試しください。',
+        t('purchaseConfirm.alert.entitlementMissing.title'),
+        t('purchaseConfirm.alert.entitlementMissing.body'),
         [
-          { text: '閉じる', style: 'cancel' },
-          { text: '購入を復元', onPress: () => router.push('/purchase-restore') },
+          { text: t('common.close'), style: 'cancel' },
+          { text: t('plan.restore'), onPress: () => router.push('/purchase-restore') },
         ],
       );
       return;
     }
     Alert.alert(
-      '購入を完了できませんでした',
-      'App Storeとの通信に問題が発生しました。しばらく待ってから、もう一度お試しください。購入済みの場合は「購入を復元」をお試しください。',
+      t('purchaseConfirm.alert.failed.title'),
+      t('purchaseConfirm.alert.failed.body'),
       [
-        { text: '閉じる', style: 'cancel' },
-        { text: '購入を復元', onPress: () => router.push('/purchase-restore') },
+        { text: t('common.close'), style: 'cancel' },
+        { text: t('plan.restore'), onPress: () => router.push('/purchase-restore') },
       ],
     );
   }
@@ -109,14 +111,14 @@ export default function PurchaseConfirmScreen() {
         {/* プラン選択 */}
         <View style={styles.planToggle}>
           <PlanChip
-            label="年額"
+            label={t('plan.period.annual')}
             sub={annualPackage ? annualPackage.product.priceString : '—'}
             selected={effectivePlan === 'annual'}
             disabled={!annualPackage}
             onPress={() => setSelectedPlan('annual')}
           />
           <PlanChip
-            label="月額"
+            label={t('plan.period.monthly')}
             sub={monthlyPackage ? monthlyPackage.product.priceString : '—'}
             selected={effectivePlan === 'monthly'}
             disabled={!monthlyPackage}
@@ -129,77 +131,78 @@ export default function PurchaseConfirmScreen() {
           <View style={styles.planTopRow}>
             <View style={styles.planTag}>
               <ThemedText style={styles.planTagText}>
-                {effectivePlan === 'annual' ? 'PRO・年額' : 'PRO・月額'}
+                {effectivePlan === 'annual' ? t('purchaseConfirm.tag.annual') : t('purchaseConfirm.tag.monthly')}
               </ThemedText>
             </View>
             {effectivePlan === 'annual' && (
               <View style={styles.recommendTag}>
-                <ThemedText style={styles.recommendText}>おすすめ</ThemedText>
+                <ThemedText style={styles.recommendText}>{t('purchaseConfirm.recommended')}</ThemedText>
               </View>
             )}
           </View>
           <ThemedText style={styles.planName}>
-            {effectivePlan === 'annual' ? '年額Pro' : '月額Pro'}
+            {effectivePlan === 'annual' ? t('purchaseConfirm.name.annual') : t('purchaseConfirm.name.monthly')}
           </ThemedText>
           <View style={styles.planPriceRow}>
             {effectivePlan === 'annual' && annualPackage?.product.pricePerMonthString ? (
               <ThemedText style={styles.planSub}>
-                月あたり{annualPackage.product.pricePerMonthString}相当
+                {t('purchaseConfirm.perMonth', { price: annualPackage.product.pricePerMonthString })}
               </ThemedText>
             ) : (
               <View />
             )}
             <ThemedText style={styles.planPrice}>
               {priceLoading
-                ? '読み込み中…'
-                : (selectedPackage?.product.priceString ?? '取得できません')}
+                ? t('purchaseConfirm.loading')
+                : (selectedPackage?.product.priceString ?? t('purchaseConfirm.price.unavailable'))}
               <ThemedText style={styles.planPriceUnit}>
-                {effectivePlan === 'annual' ? '/年' : '/月'}
+                {effectivePlan === 'annual' ? t('purchaseConfirm.unit.annual') : t('purchaseConfirm.unit.monthly')}
               </ThemedText>
             </ThemedText>
           </View>
         </View>
 
         {/* 含まれる機能 */}
-        <ThemedText style={styles.sectionLabel}>含まれる機能</ThemedText>
+        <ThemedText style={styles.sectionLabel}>{t('purchaseConfirm.included.title')}</ThemedText>
         <View style={styles.featureCard}>
           {INCLUDED.map((f, i) => (
-            <View key={f.label}>
+            <View key={f.labelKey}>
               {i > 0 && <View style={styles.sep} />}
               <View style={styles.featureRow}>
                 <ThemedText style={styles.check}>✓</ThemedText>
-                <ThemedText style={styles.featureLabel}>{f.label}</ThemedText>
-                <ThemedText style={styles.featureValue}>{f.value}</ThemedText>
+                <ThemedText style={styles.featureLabel}>{t(f.labelKey)}</ThemedText>
+                <ThemedText style={styles.featureValue}>{t(f.valueKey)}</ThemedText>
               </View>
             </View>
           ))}
         </View>
         <ThemedText style={styles.scopeNote}>
-          高性能OCRなどのクラウド機能は、今回のProには含まれません。
+          {t('plan.scopeNote')}
         </ThemedText>
 
         {/* 自動更新の明記＋規約・ポリシーへの直接導線（購入前に確認できる位置に置く） */}
         <View style={styles.noteCard}>
           <ThemedText style={styles.noteText}>
-            期間終了時に自動更新されます。解約はiOSの設定（サブスクリプション）からいつでも行えます。お支払いは Apple ID に請求されます。
+            {t('purchaseConfirm.autoRenew.note')}
           </ThemedText>
           <View style={styles.legalRow}>
-            <Pressable onPress={() => openLegalUrl('利用規約', EXTERNAL_LINKS.terms)} hitSlop={6}>
-              <ThemedText style={styles.legalLink}>利用規約</ThemedText>
+            <Pressable onPress={() => openLegalUrl(t('purchaseConfirm.legal.terms'), EXTERNAL_LINKS.terms, t)} hitSlop={6}>
+              <ThemedText style={styles.legalLink}>{t('purchaseConfirm.legal.terms')}</ThemedText>
             </Pressable>
-            <ThemedText style={styles.legalSep}>・</ThemedText>
-            <Pressable onPress={() => openLegalUrl('プライバシーポリシー', EXTERNAL_LINKS.privacyPolicy)} hitSlop={6}>
-              <ThemedText style={styles.legalLink}>プライバシーポリシー</ThemedText>
+            {/* 2つのリンクは別々に押す部品なので文にできない。区切りだけのキーは例外（Fable 5.2 の監査 N1） */}
+            <ThemedText style={styles.legalSep}>{t('purchaseConfirm.legal.separator')}</ThemedText>
+            <Pressable onPress={() => openLegalUrl(t('purchaseConfirm.legal.privacy'), EXTERNAL_LINKS.privacyPolicy, t)} hitSlop={6}>
+              <ThemedText style={styles.legalLink}>{t('purchaseConfirm.legal.privacy')}</ThemedText>
             </Pressable>
           </View>
         </View>
 
         {noPackagesAvailable && (
           <>
-            <ErrorMessage message="価格情報を取得できませんでした。しばらくしてからもう一度お試しください。" />
+            <ErrorMessage message={t('purchaseConfirm.offerings.unavailable')} />
             {/* 通信復帰後にアプリ再起動なしで価格を取り直せる導線（1回の要求のみ。自動連打はしない） */}
             <GhostButton
-              title={isRefreshingPrices ? '価格を取得中…' : '価格情報を再取得'}
+              title={isRefreshingPrices ? t('purchaseConfirm.offerings.refreshing') : t('purchaseConfirm.offerings.refresh')}
               onPress={async () => {
                 if (isRefreshingPrices) return;
                 setIsRefreshingPrices(true);
@@ -217,16 +220,18 @@ export default function PurchaseConfirmScreen() {
           <PrimaryButton
             title={
               priceLoading
-                ? '読み込み中…'
+                ? t('purchaseConfirm.loading')
                 : selectedPackage
-                  ? `${selectedPackage.product.priceString}${effectivePlan === 'annual' ? '/年' : '/月'} で購入する`
-                  : '購入できません'
+                  ? t(effectivePlan === 'annual' ? 'purchaseConfirm.buy.annual' : 'purchaseConfirm.buy.monthly', {
+                      price: selectedPackage.product.priceString,
+                    })
+                  : t('purchaseConfirm.buy.unavailable')
             }
             onPress={handlePurchase}
             loading={isPurchasing}
             disabled={priceLoading || !selectedPackage}
           />
-          <GhostButton title="あとで" onPress={() => router.back()} />
+          <GhostButton title={t('plan.later')} onPress={() => router.back()} />
         </View>
       </ScrollView>
     </View>

@@ -5,26 +5,32 @@ import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton } from '@/components/ui';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
+import { type MessageKey, type Params, useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 
+/** 比較表の1つのセル。文言は辞書のキー（数は補間。FREE_LIMITS の値をそのまま渡す）。`literal` は記号だけの値 */
+type CompareCell = { key: MessageKey; params?: Params } | { literal: string };
+
 interface CompareRow {
-  label: string;
-  free: string;
-  pro: string;
+  labelKey: MessageKey;
+  free: CompareCell;
+  pro: CompareCell;
 }
 
 const ROWS: CompareRow[] = [
   // 保存上限は「1つの旅行につき」、旅行数は「記録中にできる件数」（終了した旅行は何件でも残り閲覧できる）。全体上限と誤読させない
-  { label: '保存件数（1旅行につき）', free: `${FREE_LIMITS.saves}件`, pro: '無制限' },
-  { label: '記録中の旅行', free: `${FREE_LIMITS.trips}件まで`, pro: '無制限' },
+  { labelKey: 'proFeatures.row.saves', free: { key: 'proFeatures.free.saves', params: { limit: FREE_LIMITS.saves } }, pro: { key: 'plan.value.unlimited' } },
+  { labelKey: 'proFeatures.row.activeTrips', free: { key: 'proFeatures.free.trips', params: { limit: FREE_LIMITS.trips } }, pro: { key: 'plan.value.unlimited' } },
   // カテゴリーは「保存はFreeでもできる／絞り込みと分析はPro」という切り分けを表に出す
-  { label: 'カテゴリー保存', free: '○', pro: '○' },
-  { label: 'カテゴリー絞り込み', free: '—', pro: '○' },
-  { label: 'カテゴリー分析', free: '—', pro: '○' },
-  { label: 'CSV書き出し', free: '—', pro: '○' },
+  { labelKey: 'proFeatures.row.categorySave', free: { literal: '○' }, pro: { literal: '○' } },
+  { labelKey: 'plan.feature.categoryFilter', free: { literal: '—' }, pro: { literal: '○' } },
+  { labelKey: 'plan.feature.categoryAnalysis', free: { literal: '—' }, pro: { literal: '○' } },
+  { labelKey: 'plan.feature.csv', free: { literal: '—' }, pro: { literal: '○' } },
 ];
 
 export default function ProFeaturesScreen() {
+  const t = useT();
+  const cell = (c: CompareCell) => ('literal' in c ? c.literal : t(c.key, c.params));
   // 初回MVPはPro未実装。ルート直接アクセスでも購入画面へ進めないようガードする（P0-02）
   if (!SHOW_PRO) {
     return <Redirect href="/(tabs)/settings" />;
@@ -32,20 +38,20 @@ export default function ProFeaturesScreen() {
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        <ThemedText style={styles.lead}>無料版とProの違い</ThemedText>
+        <ThemedText style={styles.lead}>{t('proFeatures.lead')}</ThemedText>
 
         {/* 比較表 */}
         <View style={styles.table}>
           <View style={styles.headRow}>
-            <ThemedText style={[styles.headCell, styles.headFeature]}>機能</ThemedText>
-            <ThemedText style={[styles.headCell, styles.colFree]}>無料</ThemedText>
+            <ThemedText style={[styles.headCell, styles.headFeature]}>{t('proFeatures.head.feature')}</ThemedText>
+            <ThemedText style={[styles.headCell, styles.colFree]}>{t('proFeatures.head.free')}</ThemedText>
             <ThemedText style={[styles.headCell, styles.colPro, styles.headPro]}>Pro</ThemedText>
           </View>
           {ROWS.map((r, i) => (
-            <View key={r.label} style={[styles.row, i % 2 === 1 && styles.rowAlt]}>
-              <ThemedText style={styles.featureCell}>{r.label}</ThemedText>
-              <ThemedText style={[styles.valueCell, styles.colFree]}>{r.free}</ThemedText>
-              <ThemedText style={[styles.valueCell, styles.colPro, styles.valuePro]}>{r.pro}</ThemedText>
+            <View key={r.labelKey} style={[styles.row, i % 2 === 1 && styles.rowAlt]}>
+              <ThemedText style={styles.featureCell}>{t(r.labelKey)}</ThemedText>
+              <ThemedText style={[styles.valueCell, styles.colFree]}>{cell(r.free)}</ThemedText>
+              <ThemedText style={[styles.valueCell, styles.colPro, styles.valuePro]}>{cell(r.pro)}</ThemedText>
             </View>
           ))}
         </View>
@@ -53,12 +59,12 @@ export default function ProFeaturesScreen() {
         {/* 比較表と矛盾させない：CSV書き出し・カテゴリー分析は今回のProに含まれる。
             含まれないのはクラウド機能（高性能OCR等）だけ。PDF出力は未実装なのでここに書かない。 */}
         <ThemedText style={styles.scopeNote}>
-          高性能OCRなどのクラウド機能は、今回のProには含まれません。
+          {t('plan.scopeNote')}
         </ThemedText>
 
         <View style={styles.actions}>
-          <PrimaryButton title="プランを見る" onPress={() => router.push('/purchase-confirm')} />
-          <GhostButton title="Proの紹介を見る" onPress={() => router.push('/pro')} />
+          <PrimaryButton title={t('plan.viewPlans')} onPress={() => router.push('/purchase-confirm')} />
+          <GhostButton title={t('proFeatures.introLink')} onPress={() => router.push('/pro')} />
         </View>
       </ScrollView>
     </View>

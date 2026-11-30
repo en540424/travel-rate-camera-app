@@ -4,18 +4,20 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { SHOW_PRO } from '@/config/feature-flags';
+import { type MessageKey, useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 
 /** 購入画面（purchase-confirm.tsx の INCLUDED）と同じ現行Pro 5項目。片方だけ増減させない */
-const UNLOCKED: { label: string; value: string }[] = [
-  { label: '保存件数', value: '無制限' },
-  { label: '複数の旅行を同時に管理', value: '利用可' },
-  { label: 'カテゴリー絞り込み', value: '利用可' },
-  { label: 'カテゴリー分析', value: '利用可' },
-  { label: 'CSV書き出し', value: '利用可' },
+const UNLOCKED: { labelKey: MessageKey; valueKey: MessageKey }[] = [
+  { labelKey: 'plan.feature.saves', valueKey: 'plan.value.unlimited' },
+  { labelKey: 'plan.feature.multiTrip', valueKey: 'plan.value.available' },
+  { labelKey: 'plan.feature.categoryFilter', valueKey: 'plan.value.available' },
+  { labelKey: 'plan.feature.categoryAnalysis', valueKey: 'plan.value.available' },
+  { labelKey: 'plan.feature.csv', valueKey: 'plan.value.available' },
 ];
 
 export default function PurchaseCompleteScreen() {
+  const t = useT();
   function toMain() { router.dismissAll(); router.navigate('/'); }
   function toSettings() { router.dismissAll(); router.navigate('/settings'); }
 
@@ -32,28 +34,28 @@ export default function PurchaseCompleteScreen() {
           <View style={styles.star}><ThemedText style={styles.starMark}>★</ThemedText></View>
         </View>
 
-        <ThemedText style={styles.title}>Proが有効になりました</ThemedText>
+        <ThemedText style={styles.title}>{t('purchaseComplete.title')}</ThemedText>
         <ThemedText style={styles.body}>
-          保存件数の制限が解除され、複数の旅行の同時管理・カテゴリー機能・CSV書き出しが使えるようになりました。
+          {t('purchaseComplete.body')}
         </ThemedText>
 
         <View style={styles.list}>
           {UNLOCKED.map((u, i) => (
-            <View key={u.label}>
+            <View key={u.labelKey}>
               {i > 0 && <View style={styles.sep} />}
               <View style={styles.row}>
                 <ThemedText style={styles.rowIcon}>🔓</ThemedText>
-                <ThemedText style={styles.rowLabel}>{u.label}</ThemedText>
-                <ThemedText style={styles.rowValue}>{u.value}</ThemedText>
+                <ThemedText style={styles.rowLabel}>{t(u.labelKey)}</ThemedText>
+                <ThemedText style={styles.rowValue}>{t(u.valueKey)}</ThemedText>
               </View>
             </View>
           ))}
         </View>
 
         <View style={styles.actions}>
-          <PrimaryButton title="メイン画面へ" onPress={toMain} />
-          <SecondaryButton title="設定を見る" onPress={toSettings} />
-          <GhostButton title="閉じる" onPress={() => router.dismissAll()} />
+          <PrimaryButton title={t('purchaseComplete.toMain')} onPress={toMain} />
+          <SecondaryButton title={t('purchaseComplete.toSettings')} onPress={toSettings} />
+          <GhostButton title={t('common.close')} onPress={() => router.dismissAll()} />
         </View>
       </ScrollView>
     </View>

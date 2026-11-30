@@ -7,44 +7,47 @@ import { EXTERNAL_LINKS } from '@/config/external-links';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
 import { usePurchases, useProPlanDetails } from '@/hooks/use-purchases';
+import { type MessageKey, type Params, type TypedTranslator, useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 
 /** iOSの正規サブスクリプション管理画面を開く。CustomerInfo.managementURLが無ければApple既定URLへフォールバック。 */
-async function openSubscriptionManagement(managementURL: string | null) {
+async function openSubscriptionManagement(managementURL: string | null, t: TypedTranslator) {
   const target = managementURL ?? EXTERNAL_LINKS.appleSubscriptionManagement;
   try {
     const canOpen = await Linking.canOpenURL(target);
     if (!canOpen) {
-      Alert.alert('開けませんでした', 'サブスクリプション管理画面を開けませんでした。時間をおいて再度お試しください。');
+      Alert.alert(t('plan.alert.openFailed.title'), t('pro.alert.manageOpenFailed.body'));
       return;
     }
     await Linking.openURL(target);
   } catch {
-    Alert.alert('開けませんでした', 'サブスクリプション管理画面を開けませんでした。時間をおいて再度お試しください。');
+    Alert.alert(t('plan.alert.openFailed.title'), t('pro.alert.manageOpenFailed.body'));
   }
 }
 
 interface Feature {
-  title: string;
-  sub: string;
+  titleKey: MessageKey;
+  subKey: MessageKey;
+  subParams?: Params;
 }
 
 const FEATURES: Feature[] = [
   // 上限は旅行ごと（1つの旅行につきN件）。端末全体の上限ではない
-  { title: '保存件数の上限を解除', sub: `無料版は1つの旅行につき${FREE_LIMITS.saves}件まで。Proなら無制限に保存できます。` },
+  { titleKey: 'pro.feature.saves.title', subKey: 'pro.feature.saves.sub', subParams: { limit: FREE_LIMITS.saves } },
   // 旅行は「記録中にできる数」の違い（終了した旅行は無料版でも何件でも残り、閲覧できる）
-  { title: '複数の旅行を同時に管理', sub: `無料版は記録中の旅行が${FREE_LIMITS.trips}件まで。Proなら複数の旅行を切り替えながら記録できます。` },
+  { titleKey: 'plan.feature.multiTrip', subKey: 'pro.feature.multiTrip.sub', subParams: { limit: FREE_LIMITS.trips } },
   {
-    title: 'カテゴリー別の絞り込みと分析',
-    sub: 'カテゴリーの保存は無料版でも使えます。Proなら履歴の絞り込みと、金額・件数・構成比の分析ができます。',
+    titleKey: 'pro.feature.category.title',
+    subKey: 'pro.feature.category.sub',
   },
   {
-    title: 'CSVで書き出す',
-    sub: '保存した記録をCSVで書き出し、Excelやスプレッドシートで自由に集計できます。',
+    titleKey: 'pro.feature.csv.title',
+    subKey: 'pro.feature.csv.sub',
   },
 ];
 
 export default function ProScreen() {
+  const t = useT();
   // Hooksは早期returnより前に呼ぶ（SHOW_PRO=falseでも呼び出し順を変えない）
   const { isPro, isInitialized, isLoading, monthlyPackage, annualPackage } = usePurchases();
   const { planPeriod, expirationDate, willRenew, managementURL } = useProPlanDetails();
@@ -56,19 +59,19 @@ export default function ProScreen() {
 
   const priceLoading = !isInitialized || isLoading;
   const priceText = priceLoading
-    ? '価格を読み込み中…'
+    ? t('pro.price.loading')
     : monthlyPackage || annualPackage
       ? [
-          monthlyPackage ? `月額 ${monthlyPackage.product.priceString}` : null,
-          annualPackage ? `年額 ${annualPackage.product.priceString}` : null,
+          monthlyPackage ? t('pro.price.monthly', { price: monthlyPackage.product.priceString }) : null,
+          annualPackage ? t('pro.price.annual', { price: annualPackage.product.priceString }) : null,
         ]
           .filter(Boolean)
           .join(' / ')
-      : '価格情報を取得できませんでした。時間をおいて再度お試しください。';
+      : t('pro.price.unavailable');
 
   // Pro有効時：購入を促す画面ではなく、契約状態の確認・管理画面として表示する
   if (isPro) {
-    const planLabel = planPeriod === 'monthly' ? '月額' : planPeriod === 'annual' ? '年額' : null;
+    const planLabel = planPeriod === 'monthly' ? t('plan.period.monthly') : planPeriod === 'annual' ? t('plan.period.annual') : null;
     const expirationLabel = expirationDate ? expirationDate.split('T')[0] : null;
 
     return (
@@ -78,25 +81,25 @@ export default function ProScreen() {
             <View style={styles.proTag}>
               <ThemedText style={styles.proTagText}>PRO</ThemedText>
             </View>
-            <ThemedText style={styles.heroTitle}>Proは有効です</ThemedText>
+            <ThemedText style={styles.heroTitle}>{t('pro.active.title')}</ThemedText>
             <ThemedText style={styles.heroBody}>
-              保存件数の制限が解除され、複数の旅行を同時に管理できます。
+              {t('pro.active.body')}
             </ThemedText>
           </View>
 
           {(planLabel != null || expirationLabel != null) && (
             <View style={styles.priceNoteCard}>
-              <ThemedText style={styles.priceNoteTitle}>現在の契約</ThemedText>
+              <ThemedText style={styles.priceNoteTitle}>{t('pro.contract.title')}</ThemedText>
               {planLabel != null && (
-                <ThemedText style={styles.priceNoteBody}>プラン：{planLabel}</ThemedText>
+                <ThemedText style={styles.priceNoteBody}>{t('pro.contract.plan', { plan: planLabel })}</ThemedText>
               )}
               {expirationLabel != null && (
                 <ThemedText style={styles.priceNoteBody}>
                   {willRenew === true
-                    ? `次回更新日：${expirationLabel}`
+                    ? t('pro.contract.nextRenewal', { date: expirationLabel })
                     : willRenew === false
-                      ? `有効期限：${expirationLabel}（自動更新オフ）`
-                      : `有効期限：${expirationLabel}`}
+                      ? t('pro.contract.expiryAutoRenewOff', { date: expirationLabel })
+                      : t('pro.contract.expiry', { date: expirationLabel })}
                 </ThemedText>
               )}
             </View>
@@ -104,11 +107,11 @@ export default function ProScreen() {
 
           <View style={styles.actions}>
             <PrimaryButton
-              title="サブスクリプションを管理"
-              onPress={() => openSubscriptionManagement(managementURL)}
+              title={t('pro.manage.button')}
+              onPress={() => openSubscriptionManagement(managementURL, t)}
             />
-            <GhostButton title="購入を復元" onPress={() => router.push('/purchase-restore')} />
-            <GhostButton title="戻る" onPress={() => router.back()} />
+            <GhostButton title={t('plan.restore')} onPress={() => router.push('/purchase-restore')} />
+            <GhostButton title={t('common.back')} onPress={() => router.back()} />
           </View>
         </ScrollView>
       </View>
@@ -123,24 +126,24 @@ export default function ProScreen() {
           <View style={styles.proTag}>
             <ThemedText style={styles.proTagText}>PRO</ThemedText>
           </View>
-          <ThemedText style={styles.heroTitle}>旅の記録を、もっと自由に。</ThemedText>
+          <ThemedText style={styles.heroTitle}>{t('pro.hero.title')}</ThemedText>
           <ThemedText style={styles.heroBody}>
-            無料版の使い心地はそのままに、保存件数の上限をなくし、複数の旅行を同時に管理できます。
+            {t('pro.hero.body')}
           </ThemedText>
         </View>
 
         {/* 機能リスト */}
         <View style={styles.featureCard}>
           {FEATURES.map((f, i) => (
-            <View key={f.title}>
+            <View key={f.titleKey}>
               {i > 0 && <View style={styles.sep} />}
               <View style={styles.featureRow}>
                 <View style={styles.check}>
                   <ThemedText style={styles.checkMark}>✓</ThemedText>
                 </View>
                 <View style={styles.featureTextWrap}>
-                  <ThemedText style={styles.featureTitle}>{f.title}</ThemedText>
-                  <ThemedText style={styles.featureSub}>{f.sub}</ThemedText>
+                  <ThemedText style={styles.featureTitle}>{t(f.titleKey)}</ThemedText>
+                  <ThemedText style={styles.featureSub}>{t(f.subKey, f.subParams)}</ThemedText>
                 </View>
               </View>
             </View>
@@ -148,20 +151,20 @@ export default function ProScreen() {
         </View>
 
         <ThemedText style={styles.scopeNote}>
-          高性能OCRなどのクラウド機能は、今回のProには含まれません。
+          {t('plan.scopeNote')}
         </ThemedText>
 
         {/* 価格 */}
         <View style={styles.priceNoteCard}>
-          <ThemedText style={styles.priceNoteTitle}>料金プラン</ThemedText>
+          <ThemedText style={styles.priceNoteTitle}>{t('pro.pricing.title')}</ThemedText>
           <ThemedText style={styles.priceNoteBody}>{priceText}</ThemedText>
         </View>
 
         <View style={styles.actions}>
-          <PrimaryButton title="プランを見る" onPress={() => router.push('/purchase-confirm')} />
-          <GhostButton title="無料版との違いを見る" onPress={() => router.push('/pro-features')} />
-          <GhostButton title="購入を復元" onPress={() => router.push('/purchase-restore')} />
-          <GhostButton title="あとで" onPress={() => router.back()} />
+          <PrimaryButton title={t('plan.viewPlans')} onPress={() => router.push('/purchase-confirm')} />
+          <GhostButton title={t('pro.viewDifferences')} onPress={() => router.push('/pro-features')} />
+          <GhostButton title={t('plan.restore')} onPress={() => router.push('/purchase-restore')} />
+          <GhostButton title={t('plan.later')} onPress={() => router.back()} />
         </View>
       </ScrollView>
     </View>
