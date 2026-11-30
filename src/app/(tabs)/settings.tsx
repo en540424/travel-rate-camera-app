@@ -26,6 +26,7 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { formatHomeAmount, formatManualRate, formatShortRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { useT } from '@/i18n';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 import { getTripStatsForDisplay } from '@/utils/trip-stats';
 
@@ -53,6 +54,7 @@ export default function SettingsScreen() {
 
   const { selectedCurrency } = useSettingsStore();
   const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip } = useTrips();
+  const t = useT();
   const { totalCount, budgetTotals } = useHistory();
 
   const [trips, setTrips] = useState<TripRow[]>([]);
@@ -185,7 +187,9 @@ export default function SettingsScreen() {
                   <View style={styles.heroRateCol}>
                     <ThemedText style={styles.heroRate}>
                       {isDomesticTrip(activeTrip)
-                        ? '円のみ'
+                        ? homeCurrency === 'JPY'
+                          ? '円のみ'
+                          : t('trip.homeOnly', { currency: homeCurrency })
                         : activeTrip.manual_rate > 0
                           ? formatManualRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency)
                           : 'レート未設定'}

@@ -22,6 +22,7 @@ import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { remainingAfterSaving } from '@/utils/budget-core';
 import { formatForeign, formatHomeAmount, formatTripRate, homeSymbol } from '@/utils/format';
+import { useT } from '@/i18n';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { deriveEntryAmounts, webEntryRate, webHomeSaveValues } from '@/utils/save-values-core';
 import { getTripStatsForDisplay, tripStatsHomeCurrency } from '@/utils/trip-stats';
@@ -38,6 +39,7 @@ export default function CameraScreen() {
   const { selectedCurrency, setSelectedCurrency } = useSettingsStore();
   const { totalCount, budgetTotals, addEntry, reload } = useHistory();
   const { activeTrip } = useTrips();
+  const t = useT();
   const isPro = useIsPro();
 
   const tripName = activeTrip?.name ?? FALLBACK_TRIP_NAME;
@@ -151,9 +153,9 @@ export default function CameraScreen() {
               <View style={styles.contextRow}>
                 {isDomestic ? (
                   <View style={[styles.modeChip, styles.modeChipRow]}>
-                    <CurrencyFlagImage currency="JPY" size={15} outlined />
+                    <CurrencyFlagImage currency={homeCurrency} size={15} outlined />
                     <ThemedText style={styles.modeChipText}>
-                      JPY 国内モード
+                      {homeCurrency === 'JPY' ? 'JPY 国内モード' : t('home.domesticModeChip', { currency: homeCurrency })}
                     </ThemedText>
                   </View>
                 ) : (
@@ -163,7 +165,7 @@ export default function CameraScreen() {
                     activeOpacity={0.75}>
                     <CurrencyFlagImage currency={selectedCurrency} size={15} outlined />
                     <ThemedText style={styles.modeChipText}>
-                      {selectedCurrency} → JPY
+                      {selectedCurrency} → {homeCurrency}
                     </ThemedText>
                   </TouchableOpacity>
                 )}
@@ -188,7 +190,7 @@ export default function CameraScreen() {
                     onPress={() => switchInputMode('TO_JPY')}
                     activeOpacity={0.75}>
                     <ThemedText style={[styles.inputModeBtnText, !isReverse && styles.inputModeBtnTextActive]}>
-                      {selectedCurrency} → JPY
+                      {selectedCurrency} → {homeCurrency}
                     </ThemedText>
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -196,7 +198,7 @@ export default function CameraScreen() {
                     onPress={() => switchInputMode('FROM_JPY')}
                     activeOpacity={0.75}>
                     <ThemedText style={[styles.inputModeBtnText, isReverse && styles.inputModeBtnTextActive]}>
-                      JPY → {selectedCurrency}
+                      {homeCurrency} → {selectedCurrency}
                     </ThemedText>
                   </TouchableOpacity>
                 </View>

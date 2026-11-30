@@ -60,6 +60,18 @@ export function formatHomeAmount(amount: number, homeCurrency: unknown): string 
   return home === 'JPY' ? formatJpy(amount) : formatMoney(amount, home);
 }
 
+/**
+ * ホームの換算ヒーローで、外貨額とレートを1行にまとめる大きさか（S2・表示の判定だけ）。
+ * 円は今の式のまま（整数に丸めて6桁以上＝10万円以上）。円以外は書式化した文字列が `¥100,000` と同じ8文字以上
+ * （`$1,234.56`・`₩100,000`）。額が0以下・不正なら false
+ */
+export function isLargeHomeAmount(amount: number, homeCurrency: unknown): boolean {
+  if (!(amount > 0)) return false;
+  const home = normalizeHomeCurrency(homeCurrency);
+  if (home === 'JPY') return Math.round(amount).toString().length >= 6;
+  return formatMoney(amount, home).length >= 8;
+}
+
 /** 基準通貨の記号（円は '¥'）。円の記号の直書き（`'¥'`・`'¥—'`）の置き換えに使う */
 export function homeSymbol(homeCurrency: unknown): string {
   return CURRENCIES[normalizeHomeCurrency(homeCurrency)].symbol;

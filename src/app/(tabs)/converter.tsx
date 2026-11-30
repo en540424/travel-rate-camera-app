@@ -206,9 +206,13 @@ export default function ConverterScreen() {
             </ThemedText>
             <ThemedText style={styles.subtitle}>
               {isDomestic
-                ? '国内旅行の買い物を円で記録します'
+                ? homeCurrency === 'JPY'
+                  ? '国内旅行の買い物を円で記録します'
+                  : t('converter.domesticSubtitle', { currency: homeCurrency })
                 : isReverse
-                  ? '円からいくらか逆算する'
+                  ? homeCurrency === 'JPY'
+                    ? '円からいくらか逆算する'
+                    : t('converter.reverseSubtitle', { currency: homeCurrency })
                   : 'カメラが使えないときの入力用'}
             </ThemedText>
           </View>
@@ -221,7 +225,9 @@ export default function ConverterScreen() {
                 <ThemedText style={styles.tripName} numberOfLines={1}>
                   {activeTrip.name}
                 </ThemedText>
-                <ThemedText style={styles.tripSub}>JPY・換算なし</ThemedText>
+                <ThemedText style={styles.tripSub}>
+                  {homeCurrency === 'JPY' ? 'JPY・換算なし' : t('converter.domesticTripSub', { currency: homeCurrency })}
+                </ThemedText>
               </View>
             </View>
           ) : (
@@ -250,14 +256,14 @@ export default function ConverterScreen() {
                 style={[styles.segBtn, !isReverse && styles.segBtnActive]}
                 onPress={() => switchDirection('TO_JPY')}>
                 <ThemedText style={[styles.segBtnText, !isReverse && styles.segBtnTextActive]}>
-                  {currency} → 円
+                  {currency} → {homeCurrency === 'JPY' ? '円' : homeCurrency}
                 </ThemedText>
               </Pressable>
               <Pressable
                 style={[styles.segBtn, isReverse && styles.segBtnActive]}
                 onPress={() => switchDirection('FROM_JPY')}>
                 <ThemedText style={[styles.segBtnText, isReverse && styles.segBtnTextActive]}>
-                  円 → {currency}
+                  {homeCurrency === 'JPY' ? '円' : homeCurrency} → {currency}
                 </ThemedText>
               </Pressable>
             </View>
@@ -265,7 +271,11 @@ export default function ConverterScreen() {
 
           {/* 金額入力 */}
           <ThemedText style={styles.sectionLabel}>
-            {isReverse ? '円金額を入力' : '金額を入力'}
+            {isReverse
+              ? homeCurrency === 'JPY'
+                ? '円金額を入力'
+                : t('converter.reverseInputLabel', { currency: homeCurrency })
+              : '金額を入力'}
           </ThemedText>
           <View style={styles.inputRow}>
             {/* testID：ストア素材の撮影で、金額を実際の画面操作で入力するための目印（tools/store-assets。表示・動作は変わらない） */}

@@ -26,6 +26,18 @@ export const ja = {
   'home.convertedLabel': '{currency}換算',
   'totals.otherHome.title': '別の通貨の記録（上の合計に含みません）',
   'totals.otherHome.row': '{currency}：購入済み {purchased}・候補 {candidate}',
+  'home.domesticChip': '{currency} 国内',
+  'home.domesticModeChip': '{currency} 国内モード',
+  'home.inHomeCurrency': '{currency}で',
+  'home.inputFromHome': '{currency}から入力する',
+  'converter.domesticSubtitle': '国内旅行の買い物を{currency}で記録します',
+  'converter.reverseSubtitle': '{currency}からいくらか逆算する',
+  'converter.domesticTripSub': '{currency}・換算なし',
+  'converter.reverseInputLabel': '{currency}の金額を入力',
+  'trip.homeOnly': '{currency}のみ',
+  'rateSetup.homeOnlyNoConversion': '{currency}のみ（換算なし）',
+  'tripCreated.body': 'この旅行がアクティブになりました。カメラで読み取った価格は{currency}換算で記録されます。',
+  'tripCreated.rateHintWarn': 'この旅行で使うレートを設定してください。設定するまで{currency}換算は表示されません。',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;

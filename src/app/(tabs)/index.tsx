@@ -46,7 +46,9 @@ import {
   formatHomeAmount,
   formatTripRate,
   homeSymbol,
+  isLargeHomeAmount,
 } from '@/utils/format';
+import { useT } from '@/i18n';
 import { mergeMemoCandidates, resolveMemoCandidateDisplay } from '@/utils/memo-candidate-display';
 import { resolveMemoInsertText } from '@/utils/memo-candidate-insert';
 import { appendMemoText, MEMO_MAX_LENGTH, removeMemoText, replaceMemoText } from '@/utils/memo-text';
@@ -213,6 +215,7 @@ export default function CameraScreen() {
   const isPro = useIsPro();
   const { history, totalCount, budgetTotals, addEntry, reload } = useHistory();
   const { activeTrip } = useTrips();
+  const t = useT();
 
   const tripName = activeTrip?.name ?? FALLBACK_TRIP_NAME;
   const tripBudgetJpy = activeTrip?.budget_jpy ?? FALLBACK_BUDGET_JPY;
@@ -295,9 +298,9 @@ export default function CameraScreen() {
   const selectedPriceNum = selectedPrice != null ? Number(selectedPrice) : NaN;
   const selectedPriceJpy = rate > 0 && isFinite(selectedPriceNum) ? convert(selectedPriceNum, rate, 'TO_JPY') : 0;
 
-  // 円ヒーローの外貨額・レート表示用：6桁（10万円）以上は縦を使う2段ではなく1行にまとめる（表示判定のみ）
-  const jpyDigits = jpyAmount > 0 ? Math.round(jpyAmount).toString().length : 0;
-  const isLargeJpyAmount = jpyDigits >= 6;
+  // 円ヒーローの外貨額・レート表示用：6桁（10万円）以上は縦を使う2段ではなく1行にまとめる（表示判定のみ）。
+  // 円以外の基準通貨は書式化した文字列の長さで決める（`isLargeHomeAmount`・GX-06 S2）
+  const isLargeHeroAmount = isLargeHomeAmount(jpyAmount, homeCurrency);
 
   // 価格候補の初期プレビュー（最大PRICE_PREVIEW_COUNT件）。選択済みが4件目以降でも、
   // 最後の1件と入れ替えて必ず含める（選択状態が隠れないようにする・表示専用、並び替えは保存に影響しない）
@@ -1000,8 +1003,10 @@ export default function CameraScreen() {
                 </ThemedText>
                 {isDomestic ? (
                   <View style={[styles.rateChip, styles.rateChipRow]}>
-                    <CurrencyFlagImage currency="JPY" size={14} outlined />
-                    <ThemedText style={styles.rateChipText}>JPY 国内</ThemedText>
+                    <CurrencyFlagImage currency={homeCurrency} size={14} outlined />
+                    <ThemedText style={styles.rateChipText}>
+                      {homeCurrency === 'JPY' ? 'JPY 国内' : t('home.domesticChip', { currency: homeCurrency })}
+                    </ThemedText>
                   </View>
                 ) : (
                   <TouchableOpacity
@@ -1211,13 +1216,15 @@ export default function CameraScreen() {
                       小さい金額＝右端に2段、大きい金額（6桁以上）＝縦を使わず1行にまとめる。
                       狭い画面・長い文字列は自然に折り返す。保存時のcurrency/rate計算には触れない（表示のみ）。 */}
                   <View style={styles.heroJpy}>
-                    <ThemedText style={styles.heroJpyLabel}>日本円で</ThemedText>
+                    <ThemedText style={styles.heroJpyLabel}>
+                      {homeCurrency === 'JPY' ? '日本円で' : t('home.inHomeCurrency', { currency: homeCurrency })}
+                    </ThemedText>
                     <View style={styles.heroValueRow}>
                       <ThemedText style={jpyAmount > 0 ? styles.heroJpyValue : styles.heroPlaceholderValue}>
                         {jpyAmount > 0 ? formatHomeAmount(jpyAmount, homeCurrency) : `${homeSymbol(homeCurrency)}—`}
                       </ThemedText>
                       {jpyAmount > 0 && !isDomestic && rate > 0 && (
-                        isLargeJpyAmount ? (
+                        isLargeHeroAmount ? (
                           <ThemedText style={styles.heroRateSubInline} numberOfLines={1}>
                             {formatForeign(foreignAmount, currencyForDisplay)}{'・'}{formatTripRate(rate, currencyForDisplay, homeCurrency)}
                           </ThemedText>
@@ -1631,7 +1638,7 @@ export default function CameraScreen() {
                           onPress={() => switchInputMode('TO_JPY')}
                           activeOpacity={0.75}>
                           <ThemedText style={[styles.inputModeBtnText, !isReverse && styles.inputModeBtnTextActive]}>
-                            {currencyForDisplay} → JPY
+                            {currencyForDisplay} → {homeCurrency}
                           </ThemedText>
                         </TouchableOpacity>
                         <TouchableOpacity
@@ -1639,7 +1646,7 @@ export default function CameraScreen() {
                           onPress={() => switchInputMode('FROM_JPY')}
                           activeOpacity={0.75}>
                           <ThemedText style={[styles.inputModeBtnText, isReverse && styles.inputModeBtnTextActive]}>
-                            JPY → {currencyForDisplay}
+                            {homeCurrency} → {currencyForDisplay}
                           </ThemedText>
                         </TouchableOpacity>
                       </View>
@@ -1650,7 +1657,13 @@ export default function CameraScreen() {
                         hitSlop={8}
                         activeOpacity={0.7}>
                         <ThemedText style={styles.reverseLinkText}>
-                          {isReverse ? `${currencyForDisplay}から入力する` : '円から入力する'}
+                          {isReverse
+                            ? homeCurrency === 'JPY'
+                              ? `${currencyForDisplay}から入力する`
+                              : t('home.inputFromHome', { currency: currencyForDisplay })
+                            : homeCurrency === 'JPY'
+                              ? '円から入力する'
+                              : t('home.inputFromHome', { currency: homeCurrency })}
                         </ThemedText>
                       </TouchableOpacity>
                     )

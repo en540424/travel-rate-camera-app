@@ -7,6 +7,7 @@ import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { formatHomeAmount, formatManualRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { useT } from '@/i18n';
 
 function dateRange(start: string | null, end: string | null): string {
   const fmt = (s: string) => {
@@ -20,6 +21,9 @@ function dateRange(start: string | null, end: string | null): string {
 
 export default function TripCreatedScreen() {
   const { activeTrip } = useTrips();
+  const t = useT();
+  // 表示の基準通貨（円の旅行は今と同じ文字列・GX-06 S2）
+  const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
 
   // レート必須の通貨で未設定（0）のまま作成された場合だけ強く誘導する（通常は作成時にレート入力が必須のため基本発生しない想定）。
   const rateNeedsSetup = !!activeTrip && !isDomesticTrip(activeTrip) && activeTrip.manual_rate <= 0;
@@ -48,7 +52,9 @@ export default function TripCreatedScreen() {
           {activeTrip ? `${activeTrip.name} を作成しました` : '旅行を作成しました'}
         </ThemedText>
         <ThemedText style={styles.body}>
-          この旅行がアクティブになりました。カメラで読み取った価格は円換算で記録されます。
+          {homeCurrency === 'JPY'
+            ? 'この旅行がアクティブになりました。カメラで読み取った価格は円換算で記録されます。'
+            : t('tripCreated.body', { currency: homeCurrency })}
         </ThemedText>
 
         {activeTrip && (
@@ -57,9 +63,11 @@ export default function TripCreatedScreen() {
               <ThemedText style={styles.sumLabel}>レート</ThemedText>
               <ThemedText style={[styles.sumValue, rateNeedsSetup && styles.sumValueWarn]}>
                 {isDomesticTrip(activeTrip)
-                  ? '円のみ'
+                  ? homeCurrency === 'JPY'
+                    ? '円のみ'
+                    : t('trip.homeOnly', { currency: homeCurrency })
                   : activeTrip.manual_rate > 0
-                    ? formatManualRate(activeTrip.manual_rate, activeTrip.base_currency, tripHomeCurrency(activeTrip))
+                    ? formatManualRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency)
                     : '未設定'}
               </ThemedText>
             </View>
@@ -80,7 +88,9 @@ export default function TripCreatedScreen() {
 
         {rateNeedsSetup ? (
           <ThemedText style={styles.rateHintWarn}>
-            この旅行で使うレートを設定してください。設定するまで円換算は表示されません。
+            {homeCurrency === 'JPY'
+              ? 'この旅行で使うレートを設定してください。設定するまで円換算は表示されません。'
+              : t('tripCreated.rateHintWarn', { currency: homeCurrency })}
           </ThemedText>
         ) : (
           activeTrip && !isDomesticTrip(activeTrip) && (

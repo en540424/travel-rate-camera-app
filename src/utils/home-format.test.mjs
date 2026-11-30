@@ -148,3 +148,27 @@ test('formatAxisLabelsForHome：円以外は記号＋桁区切り（小数は通
     for (const s of Object.values(l)) equal(/[¥万億]/.test(s), false, `${code} ${s}`);
   }
 });
+
+test('isLargeHomeAmount：基準通貨が円（未指定・7通貨に無い値を含む）なら置き換える前の式（整数に丸めて6桁以上）と同じ（GX-06 S2）', () => {
+  const old = (x) => (x > 0 ? Math.round(x).toString().length : 0) >= 6;
+  const xs = [...AMOUNTS, 99999, 99999.49, 99999.5, 100000, 999999.5, 1e20, -1e7];
+  for (const home of JPY_LIKE) {
+    for (const x of xs) equal(F.isLargeHomeAmount(x, home), old(x), `${String(home)} ${x}`);
+  }
+});
+
+test('isLargeHomeAmount：円以外は書式化した文字列が8文字以上（¥100,000 と同じ長さ）・0以下と NaN は false', () => {
+  equal(F.isLargeHomeAmount(999.99, 'USD'), false); // $999.99
+  equal(F.isLargeHomeAmount(1000, 'USD'), true); // $1,000.00
+  equal(F.isLargeHomeAmount(99999, 'KRW'), false); // ₩99,999
+  equal(F.isLargeHomeAmount(100000, 'KRW'), true); // ₩100,000
+  for (const home of CODES.filter((c) => c !== 'JPY')) {
+    for (const x of [0, -0, -5, NaN, -Infinity]) equal(F.isLargeHomeAmount(x, home), false, `${home} ${x}`);
+    for (const x of [1, 12.5, 1980, 1e7]) equal(F.isLargeHomeAmount(x, home), formatMoney(x, home).length >= 8, `${home} ${x}`);
+  }
+});
+
+test('isLargeHomeAmount：TWD の境界（NT$999 は false・NT$1,000 は true）', () => {
+  equal(F.isLargeHomeAmount(999, 'TWD'), false);
+  equal(F.isLargeHomeAmount(1000, 'TWD'), true);
+});
