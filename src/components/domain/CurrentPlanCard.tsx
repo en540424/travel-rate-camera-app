@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { FREE_LIMITS } from '@/config/limits';
 import { usePurchases, useProPlanDetails } from '@/hooks/use-purchases';
+import { useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 
 /**
@@ -15,6 +16,7 @@ import { color, radius, shadow } from '@/theme/tokens';
  * 状態確認中は「無料」と誤表示せず、取得失敗時も無料と断定しない。
  */
 export function CurrentPlanCard() {
+  const t = useT();
   const { isPro, isInitialized, isLoading, error, refreshCustomerInfo } = usePurchases();
   const { planPeriod } = useProPlanDetails();
 
@@ -27,35 +29,37 @@ export function CurrentPlanCard() {
   let statusBody: string;
   let actionText: string | null = null;
   if (checking) {
-    statusTitle = 'プランを確認中…';
+    statusTitle = t('currentPlan.checking');
     statusBody = '';
   } else if (failed) {
-    statusTitle = 'プランを確認できませんでした';
-    statusBody = '時間をおいて再度お試しください';
+    statusTitle = t('currentPlan.failed.title');
+    statusBody = t('currentPlan.failed.body');
   } else if (isPro) {
-    statusTitle = 'Proをご利用中';
+    statusTitle = t('currentPlan.pro.title');
     statusBody =
       planPeriod === 'monthly'
-        ? '保存無制限・複数の旅行を同時に管理、カテゴリー分析・CSV（月額）'
+        ? t('currentPlan.pro.bodyMonthly')
         : planPeriod === 'annual'
-          ? '保存無制限・複数の旅行を同時に管理、カテゴリー分析・CSV（年額）'
-          : '保存無制限・複数の旅行を同時に管理、カテゴリー分析・CSV';
-    actionText = '契約内容を確認';
+          ? t('currentPlan.pro.bodyAnnual')
+          : t('currentPlan.pro.body');
+    actionText = t('currentPlan.pro.action');
   } else {
-    statusTitle = '無料プランをご利用中';
+    statusTitle = t('currentPlan.free.title');
     // 保存上限は「1つの旅行につき」・旅行数は「記録中の旅行」（累積ではない）。全体上限と誤読させない
-    statusBody = `1つの旅行につき保存${FREE_LIMITS.saves}件・記録中の旅行${FREE_LIMITS.trips}件まで無料。Proで無制限に。`;
-    actionText = 'Proを見る';
+    statusBody = t('currentPlan.free.body', { saves: FREE_LIMITS.saves, trips: FREE_LIMITS.trips });
+    actionText = t('currentPlan.free.action');
   }
 
   const accessibilityLabel =
     actionText != null
-      ? `旅レートカメラ Pro。${statusTitle}。${statusBody}。${actionText}`
-      : `旅レートカメラ Pro。${statusTitle}${statusBody ? `。${statusBody}` : ''}`;
+      ? t('currentPlan.a11y.withAction', { title: statusTitle, body: statusBody, action: actionText })
+      : statusBody
+        ? t('currentPlan.a11y.titleBody', { title: statusTitle, body: statusBody })
+        : t('currentPlan.a11y.titleOnly', { title: statusTitle });
 
   return (
     <View style={styles.group}>
-      <ThemedText style={styles.groupLabel}>現在のプラン</ThemedText>
+      <ThemedText style={styles.groupLabel}>{t('currentPlan.groupLabel')}</ThemedText>
       <Pressable
         onPress={canNavigate ? () => router.push('/pro') : undefined}
         disabled={!canNavigate}
@@ -63,7 +67,7 @@ export function CurrentPlanCard() {
         accessibilityLabel={accessibilityLabel}
         style={({ pressed }) => [styles.card, pressed && canNavigate && styles.cardPressed]}>
         <View style={styles.titleRow}>
-          <ThemedText style={styles.appName}>旅レートカメラ</ThemedText>
+          <ThemedText style={styles.appName}>{t('app.name')}</ThemedText>
           {isPro && (
             <View style={styles.proTag}>
               <ThemedText style={styles.proTagText}>PRO</ThemedText>
@@ -82,8 +86,8 @@ export function CurrentPlanCard() {
             style={styles.actionBtn}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="再試行">
-            <ThemedText style={styles.actionBtnText}>再試行</ThemedText>
+            accessibilityLabel={t('currentPlan.retry')}>
+            <ThemedText style={styles.actionBtnText}>{t('currentPlan.retry')}</ThemedText>
           </Pressable>
         ) : (
           actionText != null && (

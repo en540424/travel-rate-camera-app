@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { FREE_LIMITS } from '@/config/limits';
+import { useT } from '@/i18n';
 import { color, radius, spacing, typography } from '@/theme/tokens';
 
 export interface SaveLimitBannerProps {
@@ -19,6 +20,7 @@ export interface SaveLimitBannerProps {
  * `currentCount`には現在の旅行の件数（`getHistoryCountForTrip`）を渡し、ラベルもその旅行の件数だと分かる表現にする。
  */
 export function SaveLimitBanner({ currentCount, limit = FREE_LIMITS.saves, isPro = false, style }: SaveLimitBannerProps) {
+  const t = useT();
   if (isPro) {
     return null;
   }
@@ -29,10 +31,8 @@ export function SaveLimitBanner({ currentCount, limit = FREE_LIMITS.saves, isPro
   return (
     <View style={[styles.container, style]}>
       <View style={styles.headerRow}>
-        <Text style={styles.label}>この旅行の保存件数</Text>
-        <Text style={[styles.count, isNearLimit && styles.countWarn]}>
-          {currentCount} / {limit} 件
-        </Text>
+        <Text style={styles.label}>{t('saveLimit.quota.label')}</Text>
+        <Text style={[styles.count, isNearLimit && styles.countWarn]}>{t('saveLimit.banner.count', { count: currentCount, limit })}</Text>
       </View>
       <View style={styles.track}>
         <View style={[styles.fill, { width: `${ratio * 100}%` }, isNearLimit && styles.fillWarn]} />

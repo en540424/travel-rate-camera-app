@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { ActionSheet, GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { FREE_LIMITS } from '@/config/limits';
+import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
 
 export interface TripLimitSheetProps {
@@ -37,10 +38,14 @@ export function TripLimitSheet({
   onUpgrade,
   currentTripName,
   onEndCurrent,
-  endCurrentLabel = '今の旅行を終了して、新しい旅行を始める',
-  confirmEndLabel = '終了して進む',
+  endCurrentLabel: endCurrentLabelProp,
+  confirmEndLabel: confirmEndLabelProp,
 }: TripLimitSheetProps) {
+  const t = useT();
   const [confirming, setConfirming] = useState(false);
+  // 既定の文言は呼び出し側が渡さない時（undefined）だけ使う
+  const endCurrentLabel = endCurrentLabelProp === undefined ? t('tripCreate.limit.endCurrent') : endCurrentLabelProp;
+  const confirmEndLabel = confirmEndLabelProp === undefined ? t('tripLimit.confirmEnd.default') : confirmEndLabelProp;
 
   // どの経路で閉じても、次に開いた時は最初の選択肢から
   function close() {
@@ -56,19 +61,15 @@ export function TripLimitSheet({
     onEndCurrent?.();
   }
 
-  const tripLabel = currentTripName ? `「${currentTripName}」` : '今の旅行';
-
   if (confirming && onEndCurrent) {
     return (
       <ActionSheet visible={visible} onClose={close}>
         <View style={styles.iconWrap}><ThemedText style={styles.icon}>🗄</ThemedText></View>
-        <ThemedText style={styles.title}>{tripLabel}を終了しますか？</ThemedText>
-        <ThemedText style={styles.body}>
-          旅行を終了すると、Freeプランではこの旅行に新しい記録を追加できなくなります。過去の記録・写真はいつでも閲覧できます。
-        </ThemedText>
+        <ThemedText style={styles.title}>{currentTripName ? t('tripLimit.confirm.title.named', { name: currentTripName }) : t('tripLimit.confirm.title.current')}</ThemedText>
+        <ThemedText style={styles.body}>{t('tripLimit.confirm.body')}</ThemedText>
         <View style={styles.actions}>
           <PrimaryButton title={confirmEndLabel} onPress={endCurrent} />
-          <GhostButton title="戻る" onPress={() => setConfirming(false)} />
+          <GhostButton title={t('common.back')} onPress={() => setConfirming(false)} />
         </View>
       </ActionSheet>
     );
@@ -78,28 +79,30 @@ export function TripLimitSheet({
     <ActionSheet visible={visible} onClose={close}>
       <View style={styles.iconWrap}><ThemedText style={styles.icon}>🧳</ThemedText></View>
       {/* 「累積1件」ではなく「記録中（非アーカイブ）の旅行が1件」。終了した旅行は件数に関係なく残り、閲覧できる */}
-      <ThemedText style={styles.title}>Freeプランでは記録中の旅行は1件までです</ThemedText>
+      <ThemedText style={styles.title}>{t('tripLimit.title', { limit: FREE_LIMITS.trips })}</ThemedText>
       <ThemedText style={styles.body}>
         {onEndCurrent
-          ? `${tripLabel}を終了すると、別の旅行で記録できます。終了した旅行の記録・写真はそのまま残り、いつでも見られます。`
-          : '終了した旅行の記録はいつでも見られます。Proなら終了した旅行を再開でき、複数の旅行を同時に管理できます。'}
+          ? currentTripName
+            ? t('tripLimit.body.endable.named', { name: currentTripName })
+            : t('tripLimit.body.endable.current')
+          : t('tripLimit.body.noEnd')}
       </ThemedText>
 
       <View style={styles.quota}>
-        <ThemedText style={styles.quotaLabel}>Freeで記録中にできる旅行</ThemedText>
-        <ThemedText style={styles.quotaValue}>{FREE_LIMITS.trips}件まで</ThemedText>
+        <ThemedText style={styles.quotaLabel}>{t('tripLimit.quota.label')}</ThemedText>
+        <ThemedText style={styles.quotaValue}>{t('proFeatures.free.trips', { limit: FREE_LIMITS.trips })}</ThemedText>
       </View>
 
       <View style={styles.actions}>
         {onEndCurrent ? (
           <>
             <PrimaryButton title={endCurrentLabel} onPress={() => setConfirming(true)} />
-            <SecondaryButton title="★ Proで複数の旅行を管理" onPress={upgrade} />
+            <SecondaryButton title={t('tripRecords.proCta')} onPress={upgrade} />
           </>
         ) : (
-          <PrimaryButton title="★ Proで複数の旅行を管理" onPress={upgrade} />
+          <PrimaryButton title={t('tripRecords.proCta')} onPress={upgrade} />
         )}
-        <GhostButton title="キャンセル" onPress={close} />
+        <GhostButton title={t('common.cancel')} onPress={close} />
       </View>
     </ActionSheet>
   );

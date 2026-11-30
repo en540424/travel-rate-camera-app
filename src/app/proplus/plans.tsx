@@ -21,6 +21,7 @@ import { PRO_PLUS_QA } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
 import { PRO_PLUS_SIMULATED } from '@/hooks/use-proplus';
 import { usePlanTier, useProPlanDetails, useProPlusOffering, usePurchases } from '@/hooks/use-purchases';
+import { useT, type TypedTranslator } from '@/i18n';
 import { classifyPlanChange, type PlanProduct } from '@/lib/plan-change-core';
 import { getPlanTier } from '@/lib/plan-tier';
 import {
@@ -40,12 +41,12 @@ import {
 } from '@/lib/proplus/proplus-purchase-core';
 import { color, radius, shadow } from '@/theme/tokens';
 
-async function openUrl(label: string, url: string) {
+async function openUrl(t: TypedTranslator, label: string, url: string) {
   try {
     if (!(await Linking.canOpenURL(url))) throw new Error('cannot open');
     await Linking.openURL(url);
   } catch {
-    Alert.alert('開けませんでした', `${label}を開けませんでした。時間をおいて再度お試しください。`);
+    Alert.alert(t('plan.alert.openFailed.title'), t('proplusPlans.openFailed.body', { label }));
   }
 }
 
@@ -53,6 +54,7 @@ const COMPARISON = planComparison(FREE_LIMITS);
 const FEATURES = proPlusFeatures({ aiGatewayConfigured: AI_GATEWAY_URL !== null, voiceReady: AI_VOICE_CAPTURE_READY });
 
 export default function ProPlusPlansScreen() {
+  const t = useT();
   const offering = useProPlusOffering();
   const { isPurchasing, isRestoring, purchase, restore } = usePurchases();
   const planTier = usePlanTier();
@@ -73,7 +75,7 @@ export default function ProPlusPlansScreen() {
   const packages: Record<PeriodLike, PurchasesPackage | null> = { monthly: offering.monthly, annual: offering.annual };
   const period = effectivePeriod(selected, { monthly: packages.monthly != null, annual: packages.annual != null });
   const pkg = packages[period];
-  const unit = period === 'annual' ? '/年' : '/月';
+  const unit = period === 'annual' ? t('purchaseConfirm.unit.annual') : t('purchaseConfirm.unit.monthly');
   const priceLabel = pkg ? `${pkg.product.priceString}${unit}` : null;
 
   const currentProduct: PlanProduct | null =
@@ -84,9 +86,10 @@ export default function ProPlusPlansScreen() {
   const intro = pkg && planTier === 'free' ? describeIntroOffer(pkg.product.introPrice) : null;
   const message = availabilityMessage(availability);
   const manageUrl = details.managementURL ?? EXTERNAL_LINKS.appleSubscriptionManagement;
+  const manageLabel = t('proplusPlans.manage.screenLabel');
 
   async function handleAction() {
-    if (action.kind === 'manage') return openUrl('サブスクリプションの管理画面', manageUrl);
+    if (action.kind === 'manage') return openUrl(t, manageLabel, manageUrl);
     if (action.kind !== 'purchase' || !pkg) return;
     const changeAtPurchase = change; // 購入後に planTier が変わるので、購入前の種類で文言を決める
     const outcome = await purchase(pkg);
@@ -94,8 +97,8 @@ export default function ProPlusPlansScreen() {
     if (!shown) return;
     if (shown.tone === 'restore') {
       Alert.alert(shown.title, shown.body, [
-        { text: '閉じる', style: 'cancel' },
-        { text: '購入を復元', onPress: () => void handleRestore() },
+        { text: t('common.close'), style: 'cancel' },
+        { text: t('plan.restore'), onPress: () => void handleRestore() },
       ]);
       return;
     }
@@ -126,16 +129,16 @@ export default function ProPlusPlansScreen() {
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        {PRO_PLUS_QA && <ThemedText style={styles.qa}>Pro+の検証用ビルドです（審査・一般公開には使いません）。契約はSandboxの購入状態で判定しています。</ThemedText>}
+        {PRO_PLUS_QA && <ThemedText style={styles.qa}>{t('proplusPlans.qa.build')}</ThemedText>}
         {PRO_PLUS_SIMULATED && (
-          <ThemedText style={styles.qa}>開発用ビルドです。Pro+の機能は契約なしで表示していますが、この画面の契約の表示と購入は本物の購入状態で判定します。</ThemedText>
+          <ThemedText style={styles.qa}>{t('proplusPlans.qa.dev')}</ThemedText>
         )}
 
         {result && (
           <View style={[styles.resultCard, result.tone === 'complete' && styles.resultCardComplete]}>
             <ThemedText style={styles.resultTitle}>{result.title}</ThemedText>
             <ThemedText style={styles.resultBody}>{result.body}</ThemedText>
-            {result.tone === 'complete' && <PrimaryButton title="Pro+の機能を使う" onPress={() => router.replace('/proplus')} />}
+            {result.tone === 'complete' && <PrimaryButton title={t('proplusPlans.result.useFeatures')} onPress={() => router.replace('/proplus')} />}
           </View>
         )}
 
@@ -143,34 +146,34 @@ export default function ProPlusPlansScreen() {
           <View style={styles.tag}>
             <ThemedText style={styles.tagText}>PRO+</ThemedText>
           </View>
-          <ThemedText style={styles.heroTitle}>旅の買い物と移動を、ひとつのアプリで。</ThemedText>
-          <ThemedText style={styles.heroBody}>Proの機能はすべてそのままに、買い物マップ・旅行の予定・AI翻訳が加わります。</ThemedText>
+          <ThemedText style={styles.heroTitle}>{t('proplusPlans.hero.title')}</ThemedText>
+          <ThemedText style={styles.heroBody}>{t('proplusPlans.hero.body')}</ThemedText>
         </View>
 
         {/* 現在の契約（本物の CustomerInfo） */}
         <View style={styles.currentCard}>
-          <ThemedText style={styles.currentTitle}>現在のプラン：{tierLabel(planTier)}</ThemedText>
+          <ThemedText style={styles.currentTitle}>{t('proplusPlans.current.title', { plan: tierLabel(planTier) })}</ThemedText>
           {planTier !== 'free' && (
             <>
-              {periodLabel(details.productPeriod) && <ThemedText style={styles.currentBody}>期間：{periodLabel(details.productPeriod)}</ThemedText>}
+              {periodLabel(details.productPeriod) && <ThemedText style={styles.currentBody}>{t('proplusPlans.current.period', { period: periodLabel(details.productPeriod) ?? '' })}</ThemedText>}
               {expiration && (
                 <ThemedText style={styles.currentBody}>
-                  {details.willRenew === true ? `次回更新日：${expiration}` : details.willRenew === false ? `有効期限：${expiration}（自動更新オフ）` : `有効期限：${expiration}`}
+                  {details.willRenew === true ? t('pro.contract.nextRenewal', { date: expiration }) : details.willRenew === false ? t('pro.contract.expiryAutoRenewOff', { date: expiration }) : t('pro.contract.expiry', { date: expiration })}
                 </ThemedText>
               )}
-              <Pressable onPress={() => openUrl('サブスクリプションの管理画面', manageUrl)} hitSlop={6}>
-                <ThemedText style={styles.link}>サブスクリプションを管理</ThemedText>
+              <Pressable onPress={() => openUrl(t, manageLabel, manageUrl)} hitSlop={6}>
+                <ThemedText style={styles.link}>{t('pro.manage.button')}</ThemedText>
               </Pressable>
             </>
           )}
         </View>
 
         {/* 3プランの比較 */}
-        <ThemedText style={styles.sectionLabel}>プランの比較</ThemedText>
+        <ThemedText style={styles.sectionLabel}>{t('proplusPlans.section.compare')}</ThemedText>
         <View style={styles.table}>
           <View style={[styles.tr, styles.trHead]}>
             <ThemedText style={[styles.td, styles.tdLabel, styles.th]}> </ThemedText>
-            <ThemedText style={[styles.td, styles.th]}>無料版</ThemedText>
+            <ThemedText style={[styles.td, styles.th]}>{t('proplusPlans.head.free')}</ThemedText>
             <ThemedText style={[styles.td, styles.th]}>Pro</ThemedText>
             <ThemedText style={[styles.td, styles.th, styles.thPlus]}>Pro+</ThemedText>
           </View>
@@ -185,7 +188,7 @@ export default function ProPlusPlansScreen() {
         </View>
 
         {/* Pro+ で増える機能（今の Build で使えるか） */}
-        <ThemedText style={styles.sectionLabel}>Pro+で使える機能</ThemedText>
+        <ThemedText style={styles.sectionLabel}>{t('proplusPlans.section.features')}</ThemedText>
         <View style={styles.featureCard}>
           {FEATURES.map((f, i) => (
             <View key={f.label}>
@@ -196,15 +199,13 @@ export default function ProPlusPlansScreen() {
                   <ThemedText style={styles.featureSub}>{f.sub}</ThemedText>
                 </View>
                 <ThemedText style={[styles.badge, f.status === 'preparing' && styles.badgePreparing]}>
-                  {f.status === 'available' ? '利用可' : '準備中'}
+                  {f.status === 'available' ? t('plan.value.available') : t('proplusPlans.badge.preparing')}
                 </ThemedText>
               </View>
             </View>
           ))}
         </View>
-        <ThemedText style={styles.note}>
-          「準備中」の機能は、提供を開始するまで使えません。AI翻訳の毎月の利用枠は、提供開始時にAI翻訳の画面で表示します。
-        </ThemedText>
+        <ThemedText style={styles.note}>{t('proplusPlans.features.note')}</ThemedText>
 
         {/* 月額・年額（StoreKit の価格） */}
         <View style={styles.toggle}>
@@ -216,13 +217,13 @@ export default function ProPlusPlansScreen() {
               accessibilityRole="button"
               accessibilityState={{ selected: period === p, disabled: !packages[p] }}
               style={[styles.chip, period === p && styles.chipOn, !packages[p] && styles.chipOff]}>
-              <ThemedText style={[styles.chipLabel, period === p && styles.chipLabelOn]}>{p === 'annual' ? '年額' : '月額'}</ThemedText>
+              <ThemedText style={[styles.chipLabel, period === p && styles.chipLabelOn]}>{p === 'annual' ? t('plan.period.annual') : t('plan.period.monthly')}</ThemedText>
               <ThemedText style={[styles.chipSub, period === p && styles.chipLabelOn]}>{packages[p]?.product.priceString ?? '—'}</ThemedText>
             </Pressable>
           ))}
         </View>
         {period === 'annual' && pkg?.product.pricePerMonthString ? (
-          <ThemedText style={styles.note}>月あたり{pkg.product.pricePerMonthString}相当</ThemedText>
+          <ThemedText style={styles.note}>{t('purchaseConfirm.perMonth', { price: pkg.product.pricePerMonthString })}</ThemedText>
         ) : null}
         {intro && <ThemedText style={styles.intro}>{intro}</ThemedText>}
 
@@ -230,7 +231,7 @@ export default function ProPlusPlansScreen() {
           <>
             <ErrorMessage message={message} />
             {availability === 'fetch_failed' && (
-              <GhostButton title={refreshing ? '取得中…' : 'プラン情報を再取得'} onPress={handleRefresh} />
+              <GhostButton title={refreshing ? t('proplusPlans.refresh.loading') : t('proplusPlans.refresh.button')} onPress={handleRefresh} />
             )}
           </>
         )}
@@ -240,22 +241,20 @@ export default function ProPlusPlansScreen() {
         <View style={styles.actions}>
           <PrimaryButton title={action.label} onPress={handleAction} loading={isPurchasing} disabled={action.disabled} />
           {planTier === 'pro_plus' && (
-            <GhostButton title="Proへ変更する（次回の更新日から）" onPress={() => openUrl('サブスクリプションの管理画面', manageUrl)} />
+            <GhostButton title={t('proplusPlans.changeToPro')} onPress={() => openUrl(t, manageLabel, manageUrl)} />
           )}
-          <GhostButton title={isRestoring ? '確認中…' : '購入を復元'} onPress={() => void handleRestore()} disabled={isPurchasing || isRestoring} />
+          <GhostButton title={isRestoring ? t('proplusPlans.restore.checking') : t('plan.restore')} onPress={() => void handleRestore()} disabled={isPurchasing || isRestoring} />
         </View>
 
         <View style={styles.noteCard}>
-          <ThemedText style={styles.noteText}>
-            期間終了時に自動更新されます。解約はiOSの設定（サブスクリプション）からいつでも行えます。お支払いは Apple ID に請求されます。
-          </ThemedText>
+          <ThemedText style={styles.noteText}>{t('purchaseConfirm.autoRenew.note')}</ThemedText>
           <View style={styles.legalRow}>
-            <Pressable onPress={() => openUrl('利用規約', EXTERNAL_LINKS.terms)} hitSlop={6}>
-              <ThemedText style={styles.link}>利用規約</ThemedText>
+            <Pressable onPress={() => openUrl(t, t('purchaseConfirm.legal.terms'), EXTERNAL_LINKS.terms)} hitSlop={6}>
+              <ThemedText style={styles.link}>{t('purchaseConfirm.legal.terms')}</ThemedText>
             </Pressable>
-            <ThemedText style={styles.legalSep}>・</ThemedText>
-            <Pressable onPress={() => openUrl('プライバシーポリシー', EXTERNAL_LINKS.privacyPolicy)} hitSlop={6}>
-              <ThemedText style={styles.link}>プライバシーポリシー</ThemedText>
+            <ThemedText style={styles.legalSep}>{t('purchaseConfirm.legal.separator')}</ThemedText>
+            <Pressable onPress={() => openUrl(t, t('purchaseConfirm.legal.privacy'), EXTERNAL_LINKS.privacyPolicy)} hitSlop={6}>
+              <ThemedText style={styles.link}>{t('purchaseConfirm.legal.privacy')}</ThemedText>
             </Pressable>
           </View>
         </View>

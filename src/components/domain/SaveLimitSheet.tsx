@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { ActionSheet, GhostButton, PrimaryButton } from '@/components/ui';
 import { FREE_LIMITS } from '@/config/limits';
+import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
 
 export interface SaveLimitSheetProps {
@@ -21,27 +22,26 @@ export interface SaveLimitSheetProps {
  * ※トリガーは保存フロー側。ここはUI部品のみ（接続は保護領域につき別途）。
  */
 export function SaveLimitSheet({ visible, onClose, onUpgrade, saved, limit = FREE_LIMITS.saves }: SaveLimitSheetProps) {
+  const t = useT();
   const count = saved ?? limit;
   const ratio = Math.min(1, count / limit);
   return (
     <ActionSheet visible={visible} onClose={onClose}>
       <View style={styles.iconWrap}><ThemedText style={styles.icon}>🗂</ThemedText></View>
-      <ThemedText style={styles.title}>この旅行の保存上限に達しました</ThemedText>
-      <ThemedText style={styles.body}>
-        無料版は1つの旅行につき{limit}件まで保存できます。Proにすると、旅行中の買い物を制限なく保存できます。保存済みの記録はそのまま残ります。
-      </ThemedText>
+      <ThemedText style={styles.title}>{t('saveLimit.title')}</ThemedText>
+      <ThemedText style={styles.body}>{t('saveLimit.body', { limit })}</ThemedText>
 
       <View style={styles.quota}>
-        <ThemedText style={styles.quotaLabel}>この旅行の保存件数</ThemedText>
-        <ThemedText style={styles.quotaValue}>{count} / {limit}件</ThemedText>
+        <ThemedText style={styles.quotaLabel}>{t('saveLimit.quota.label')}</ThemedText>
+        <ThemedText style={styles.quotaValue}>{t('saveLimit.quota.value', { count, limit })}</ThemedText>
       </View>
       <View style={styles.barTrack}>
         <View style={[styles.barFill, { width: `${ratio * 100}%` }]} />
       </View>
 
       <View style={styles.actions}>
-        <PrimaryButton title="★ Proにアップグレード" onPress={onUpgrade} />
-        <GhostButton title="あとで" onPress={onClose} />
+        <PrimaryButton title={t('saveLimit.upgrade')} onPress={onUpgrade} />
+        <GhostButton title={t('plan.later')} onPress={onClose} />
       </View>
     </ActionSheet>
   );
