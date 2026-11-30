@@ -150,9 +150,9 @@ export default function ConverterScreen() {
     } catch (e) {
       console.warn('[converter save error]', e);
       Alert.alert(
-        '保存できませんでした',
-        '記録の保存中にエラーが発生しました。もう一度お試しください。',
-        [{ text: 'OK' }],
+        t('converter.alert.saveFailed.title'),
+        t('converter.alert.saveFailed.body'),
+        [{ text: t('common.ok') }],
       );
       return; // 入力値を保持したまま終了
     }
@@ -176,9 +176,9 @@ export default function ConverterScreen() {
           <View style={styles.emptyWrap}>
             <EmptyState
               tone="neutral"
-              title="旅行フォルダがありません"
-              body={'設定タブで旅行を作成すると、\nここで手入力の記録ができます'}
-              primary={{ title: '設定を開く', onPress: () => router.push('/settings') }}
+              title={t('converter.empty.title')}
+              body={t('converter.empty.body')}
+              primary={{ title: t('converter.empty.action'), onPress: () => router.push('/settings') }}
             />
           </View>
         </SafeAreaView>
@@ -188,6 +188,8 @@ export default function ConverterScreen() {
 
   const currency = tripCurrency as CurrencyCode;
   const currencyInfo = CURRENCIES[currency];
+  // 基準通貨の呼び名（円の時だけ「円」。それ以外は通貨コード）
+  const homeLabel = homeCurrency === 'JPY' ? t('converter.yen') : homeCurrency;
 
   return (
     <View style={styles.screen}>
@@ -205,18 +207,18 @@ export default function ConverterScreen() {
           {/* タイトル */}
           <View style={styles.titleRow}>
             <ThemedText style={styles.title}>
-              {isDomestic ? '手入力で記録' : '手入力で換算'}
+              {isDomestic ? t('converter.title.record') : t('converter.title.convert')}
             </ThemedText>
             <ThemedText style={styles.subtitle}>
               {isDomestic
                 ? homeCurrency === 'JPY'
-                  ? '国内旅行の買い物を円で記録します'
+                  ? t('converter.domesticSubtitle.jpy')
                   : t('converter.domesticSubtitle', { currency: homeCurrency })
                 : isReverse
                   ? homeCurrency === 'JPY'
-                    ? '円からいくらか逆算する'
+                    ? t('converter.reverseSubtitle.jpy')
                     : t('converter.reverseSubtitle', { currency: homeCurrency })
-                  : 'カメラが使えないときの入力用'}
+                  : t('converter.subtitle.camera')}
             </ThemedText>
           </View>
 
@@ -229,7 +231,7 @@ export default function ConverterScreen() {
                   {activeTrip.name}
                 </ThemedText>
                 <ThemedText style={styles.tripSub}>
-                  {homeCurrency === 'JPY' ? 'JPY・換算なし' : t('converter.domesticTripSub', { currency: homeCurrency })}
+                  {homeCurrency === 'JPY' ? t('converter.domesticTripSub.jpy') : t('converter.domesticTripSub', { currency: homeCurrency })}
                 </ThemedText>
               </View>
             </View>
@@ -243,11 +245,14 @@ export default function ConverterScreen() {
                   {activeTrip.name}
                 </ThemedText>
                 <ThemedText style={styles.tripSub} numberOfLines={1}>
-                  {currency}・{hasRate ? formatTripRate(effectiveRate, currency, homeCurrency) : 'レート未設定'}
+                  {t('converter.tripSub', {
+                    currency,
+                    rate: hasRate ? formatTripRate(effectiveRate, currency, homeCurrency) : t('converter.rateUnset'),
+                  })}
                 </ThemedText>
               </View>
               <ThemedText style={styles.editLink}>
-                {hasRate ? '旅行設定 →' : 'レートを設定する →'}
+                {hasRate ? t('converter.editLink.trip') : t('converter.editLink.rate')}
               </ThemedText>
             </Pressable>
           )}
@@ -259,14 +264,14 @@ export default function ConverterScreen() {
                 style={[styles.segBtn, !isReverse && styles.segBtnActive]}
                 onPress={() => switchDirection('TO_JPY')}>
                 <ThemedText style={[styles.segBtnText, !isReverse && styles.segBtnTextActive]}>
-                  {currency} → {homeCurrency === 'JPY' ? '円' : homeCurrency}
+                  {t('converter.direction', { a: currency, b: homeLabel })}
                 </ThemedText>
               </Pressable>
               <Pressable
                 style={[styles.segBtn, isReverse && styles.segBtnActive]}
                 onPress={() => switchDirection('FROM_JPY')}>
                 <ThemedText style={[styles.segBtnText, isReverse && styles.segBtnTextActive]}>
-                  {homeCurrency === 'JPY' ? '円' : homeCurrency} → {currency}
+                  {t('converter.direction', { a: homeLabel, b: currency })}
                 </ThemedText>
               </Pressable>
             </View>
@@ -276,9 +281,9 @@ export default function ConverterScreen() {
           <ThemedText style={styles.sectionLabel}>
             {isReverse
               ? homeCurrency === 'JPY'
-                ? '円金額を入力'
+                ? t('converter.reverseInputLabel.jpy')
                 : t('converter.reverseInputLabel', { currency: homeCurrency })
-              : '金額を入力'}
+              : t('converter.inputLabel')}
           </ThemedText>
           <View style={styles.inputRow}>
             {/* testID：ストア素材の撮影で、金額を実際の画面操作で入力するための目印（tools/store-assets。表示・動作は変わらない） */}
@@ -311,7 +316,7 @@ export default function ConverterScreen() {
             {hasResult ? (
               isReverse ? (
                 <View style={styles.resultReverse}>
-                  <ThemedText style={styles.resultLabel}>外貨換算</ThemedText>
+                  <ThemedText style={styles.resultLabel}>{t('converter.result.foreign')}</ThemedText>
                   <ThemedText
                     style={styles.resultAmount}
                     numberOfLines={1}
@@ -329,9 +334,9 @@ export default function ConverterScreen() {
                 <View style={styles.resultReverse}>
                   <ThemedText style={styles.resultLabel}>
                     {isDomestic
-                      ? 'そのまま保存'
+                      ? t('converter.result.asIs')
                       : homeCurrency === 'JPY'
-                        ? '日本円換算'
+                        ? t('converter.result.jpy')
                         : t('home.convertedLabel', { currency: homeCurrency })}
                   </ThemedText>
                   <ThemedText
@@ -343,15 +348,19 @@ export default function ConverterScreen() {
                   </ThemedText>
                   {!isDomestic && (
                     <ThemedText style={styles.resultRate} numberOfLines={1}>
-                      {formatForeign(amount, currency)}
-                      {effectiveRate > 0 ? `  ・  ${formatTripRate(effectiveRate, currency, homeCurrency)}` : ''}
+                      {effectiveRate > 0
+                        ? t('converter.result.foreignWithRate', {
+                            foreign: formatForeign(amount, currency),
+                            rate: formatTripRate(effectiveRate, currency, homeCurrency),
+                          })
+                        : formatForeign(amount, currency)}
                     </ThemedText>
                   )}
                 </View>
               )
             ) : (
               <ThemedText style={styles.resultPlaceholder}>
-                {!hasRate ? 'レートを設定してください' : '金額を入力してください'}
+                {!hasRate ? t('converter.result.needRate') : t('converter.result.needAmount')}
               </ThemedText>
             )}
           </View>
@@ -365,7 +374,7 @@ export default function ConverterScreen() {
                 router.navigate('/');
               }}>
               <ThemedText style={styles.useToCameraBtnText}>
-                この金額をカメラ入力に使う →
+                {t('converter.useInCamera')}
               </ThemedText>
             </Pressable>
           )}
@@ -380,12 +389,12 @@ export default function ConverterScreen() {
                   contentFit="cover"
                 />
                 <Pressable onPress={() => setSelectedImageUri(null)} hitSlop={8} style={styles.removeImageBtn}>
-                  <ThemedText style={styles.removeImageText}>✕ 画像を外す</ThemedText>
+                  <ThemedText style={styles.removeImageText}>{t('converter.image.remove')}</ThemedText>
                 </Pressable>
               </View>
             ) : (
               <Pressable style={({ pressed }) => [styles.imagePickerBtn, pressed && styles.pressed]} onPress={pickImage}>
-                <ThemedText style={styles.imagePickerBtnText}>📷 カメラロールから画像を追加（任意）</ThemedText>
+                <ThemedText style={styles.imagePickerBtnText}>{t('converter.image.add')}</ThemedText>
               </Pressable>
             )
           )}
@@ -393,28 +402,30 @@ export default function ConverterScreen() {
           {/* 保存状態セグメント + 保存ボタン（外貨→円 モードのみ） */}
           {!isReverse && (
             <>
-              <ThemedText style={styles.sectionLabel}>保存する状態を選択</ThemedText>
+              <ThemedText style={styles.sectionLabel}>{t('converter.saveState.label')}</ThemedText>
               <View style={styles.segment}>
                 <Pressable
                   style={[styles.segBtn, !saveAsPurchased && styles.segBtnCandidate]}
                   onPress={() => setSaveAsPurchased(false)}>
                   <ThemedText style={[styles.segBtnText, !saveAsPurchased && styles.segBtnTextCandidate]}>
-                    候補
+                    {t('converter.status.candidate')}
                   </ThemedText>
                 </Pressable>
                 <Pressable
                   style={[styles.segBtn, saveAsPurchased && styles.segBtnPurchased]}
                   onPress={() => setSaveAsPurchased(true)}>
                   <ThemedText style={[styles.segBtnText, saveAsPurchased && styles.segBtnTextPurchased]}>
-                    購入済み
+                    {t('converter.status.purchased')}
                   </ThemedText>
                 </Pressable>
               </View>
               <ThemedText style={styles.segmentCaption}>
-                {saveAsPurchased ? '購入した商品として記録します' : 'まだ検討中の商品として記録します'}
+                {saveAsPurchased ? t('converter.saveState.captionPurchased') : t('converter.saveState.captionCandidate')}
               </ThemedText>
               <PrimaryButton
-                title={`💾 ${formatHomeAmount(result, homeCurrency)} を${saveAsPurchased ? '購入済み' : '候補'}として保存`}
+                title={t(saveAsPurchased ? 'converter.save.asPurchased' : 'converter.save.asCandidate', {
+                  amount: formatHomeAmount(result, homeCurrency),
+                })}
                 onPress={handleSave}
                 disabled={!hasResult || isSaving}
                 loading={isSaving}
