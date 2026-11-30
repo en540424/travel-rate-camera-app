@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import type { CurrencyCode } from '@/constants/currencies';
+import { useT } from '@/i18n';
 
 export interface CameraPreviewProps {
   currency: CurrencyCode;
@@ -25,6 +26,7 @@ export interface CameraPreviewProps {
 }
 
 export function CameraPreview(_props: CameraPreviewProps) {
+  const t = useT();
   return (
     <View style={styles.feed}>
       {/* ビューファインダー四隅 */}
@@ -35,8 +37,8 @@ export function CameraPreview(_props: CameraPreviewProps) {
 
       {/* スキャン案内文 */}
       <View style={styles.scanHint}>
-        <ThemedText style={styles.scanHintText}>値札をここに合わせる</ThemedText>
-        <ThemedText style={styles.webNote}>（Web版：OCR非対応）</ThemedText>
+        <ThemedText style={styles.scanHintText}>{t('camera.scanHint')}</ThemedText>
+        <ThemedText style={styles.webNote}>{t('camera.webNote')}</ThemedText>
       </View>
     </View>
   );

@@ -21,7 +21,6 @@ import type { ConversionDirection, CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES, FOREIGN_CURRENCY_CODES } from '@/constants/currencies';
 import {
   FALLBACK_BUDGET_JPY,
-  FALLBACK_TRIP_NAME,
 } from '@/constants/camera-screen';
 import { DT } from '@/constants/designTokens';
 import type { CategoryId } from '@/config/categories';
@@ -218,7 +217,7 @@ export default function CameraScreen() {
   const { activeTrip } = useTrips();
   const t = useT();
 
-  const tripName = activeTrip?.name ?? FALLBACK_TRIP_NAME;
+  const tripName = activeTrip?.name ?? t('home.fallbackTripName');
   const tripBudgetJpy = activeTrip?.budget_jpy ?? FALLBACK_BUDGET_JPY;
 
   useFocusEffect(

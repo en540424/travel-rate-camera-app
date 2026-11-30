@@ -12,7 +12,6 @@ import { CURRENCIES, FOREIGN_CURRENCY_CODES } from '@/constants/currencies';
 import {
   CAMERA_UI as C,
   FALLBACK_BUDGET_JPY,
-  FALLBACK_TRIP_NAME,
 } from '@/constants/camera-screen';
 import { FREE_LIMITS, canSaveEntry } from '@/config/limits';
 import { useHistory } from '@/hooks/use-history';
@@ -43,7 +42,7 @@ export default function CameraScreen() {
   const t = useT();
   const isPro = useIsPro();
 
-  const tripName = activeTrip?.name ?? FALLBACK_TRIP_NAME;
+  const tripName = activeTrip?.name ?? t('home.fallbackTripName');
   const tripBudgetJpy = activeTrip?.budget_jpy ?? FALLBACK_BUDGET_JPY;
 
   useFocusEffect(
@@ -152,7 +151,7 @@ export default function CameraScreen() {
 
             {/* 上部：ブランド＋旅行コンテキスト */}
             <View style={styles.topSection}>
-              <ThemedText style={styles.appTitle}>旅レートカメラ</ThemedText>
+              <ThemedText style={styles.appTitle}>{t('app.name')}</ThemedText>
               <ThemedText style={styles.tripName}>{tripName}</ThemedText>
 
               <View style={styles.contextRow}>
@@ -160,7 +159,7 @@ export default function CameraScreen() {
                   <View style={[styles.modeChip, styles.modeChipRow]}>
                     <CurrencyFlagImage currency={homeCurrency} size={15} outlined />
                     <ThemedText style={styles.modeChipText}>
-                      {homeCurrency === 'JPY' ? 'JPY 国内モード' : t('home.domesticModeChip', { currency: homeCurrency })}
+                      {homeCurrency === 'JPY' ? t('home.domesticModeChip.jpy') : t('home.domesticModeChip', { currency: homeCurrency })}
                     </ThemedText>
                   </View>
                 ) : (
@@ -175,7 +174,7 @@ export default function CameraScreen() {
                   </TouchableOpacity>
                 )}
                 <ThemedText style={styles.rateInline} numberOfLines={1}>
-                  {isDomestic ? '変換なし' : (rate > 0 ? formatTripRate(rate, localCurrency, homeCurrency) : 'レート未設定')}
+                  {isDomestic ? t('home.noConversion') : (rate > 0 ? formatTripRate(rate, localCurrency, homeCurrency) : t('home.web.rateUnset'))}
                 </ThemedText>
               </View>
             </View>
@@ -242,12 +241,12 @@ export default function CameraScreen() {
                 integerOnly={amountKeyboard(isDomestic, homeCurrency, isReverse ? homeCurrency : localCurrency).keyboardType === 'number-pad'}
               />
               <View style={styles.memoRow}>
-                <ThemedText style={styles.memoLabel}>メモ</ThemedText>
+                <ThemedText style={styles.memoLabel}>{t('home.saveSettings.memo')}</ThemedText>
                 <TextInput
                   style={[styles.memoInput, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
                   value={memo}
                   onChangeText={setMemo}
-                  placeholder="モッツァレラ / Tシャツ / お土産"
+                  placeholder={t('home.web.memoPlaceholder')}
                   placeholderTextColor={C.textMuted}
                   returnKeyType="done"
                   maxLength={100}
@@ -264,7 +263,7 @@ export default function CameraScreen() {
                     styles.candidateBtnText,
                     !canSave && styles.candidateBtnTextDisabled,
                   ]}>
-                  買い物候補に保存
+                  {t('home.save.asCandidate')}
                 </ThemedText>
               </TouchableOpacity>
             </View>
@@ -272,28 +271,28 @@ export default function CameraScreen() {
             {/* 買い物サマリー */}
             {activeTrip ? (
               <View style={styles.summaryCard}>
-                <ThemedText style={styles.summaryTitle}>買い物サマリー</ThemedText>
+                <ThemedText style={styles.summaryTitle}>{t('home.web.summary.title')}</ThemedText>
 
                 <View style={styles.summaryRow}>
-                  <ThemedText style={styles.summaryLabel}>買い物候補</ThemedText>
-                  <ThemedText style={styles.summaryValue}>{stats.candidateCount}件</ThemedText>
+                  <ThemedText style={styles.summaryLabel}>{t('home.web.summary.candidates')}</ThemedText>
+                  <ThemedText style={styles.summaryValue}>{t('count.records', { count: stats.candidateCount })}</ThemedText>
                 </View>
                 <View style={styles.summaryRow}>
-                  <ThemedText style={styles.summaryLabel}>候補合計</ThemedText>
+                  <ThemedText style={styles.summaryLabel}>{t('home.web.summary.candidateTotal')}</ThemedText>
                   <ThemedText style={styles.summaryValueAccent}>
                     {formatHomeAmount(stats.candidateTotalJpy, statsHomeCurrency)}
                   </ThemedText>
                 </View>
                 <View style={styles.summaryRow}>
-                  <ThemedText style={styles.summaryLabel}>購入済み</ThemedText>
+                  <ThemedText style={styles.summaryLabel}>{t('home.web.summary.purchased')}</ThemedText>
                   <ThemedText style={styles.summaryValue}>
                     {formatHomeAmount(stats.purchasedTotalJpy, statsHomeCurrency)}
                   </ThemedText>
                 </View>
                 <View style={styles.summaryRow}>
-                  <ThemedText style={styles.summaryLabel}>残り予算</ThemedText>
+                  <ThemedText style={styles.summaryLabel}>{t('home.web.summary.remainingBudget')}</ThemedText>
                   <ThemedText style={styles.summaryRemaining}>
-                    {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, statsHomeCurrency) : '未設定'}
+                    {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, statsHomeCurrency) : t('home.web.summary.unset')}
                   </ThemedText>
                 </View>
 
@@ -312,10 +311,10 @@ export default function CameraScreen() {
                 onPress={() => router.push('/settings')}
                 activeOpacity={0.75}>
                 <ThemedText style={styles.noTripBannerText}>
-                  旅行フォルダがありません
+                  {t('home.web.noTrip.title')}
                 </ThemedText>
                 <ThemedText style={styles.noTripBannerLink}>
-                  設定で旅行を作成する →
+                  {t('home.web.noTrip.link')}
                 </ThemedText>
               </TouchableOpacity>
             )}
@@ -326,7 +325,7 @@ export default function CameraScreen() {
                 style={styles.rescanBtn}
                 onPress={handleRescan}
                 activeOpacity={0.75}>
-                <ThemedText style={styles.rescanBtnText}>もう一度読み取る</ThemedText>
+                <ThemedText style={styles.rescanBtnText}>{t('home.web.rescan')}</ThemedText>
               </TouchableOpacity>
             </View>
 
@@ -335,13 +334,13 @@ export default function CameraScreen() {
               <TouchableOpacity
                 onPress={() => router.push('/converter')}
                 hitSlop={8}>
-                <ThemedText style={styles.auxLink}>手入力で換算</ThemedText>
+                <ThemedText style={styles.auxLink}>{t('home.web.convertByHand')}</ThemedText>
               </TouchableOpacity>
               <ThemedText style={styles.auxDot}>·</ThemedText>
               <TouchableOpacity
                 onPress={() => router.push('/rate-setup')}
                 hitSlop={8}>
-                <ThemedText style={styles.auxLink}>レート変更</ThemedText>
+                <ThemedText style={styles.auxLink}>{t('home.web.changeRate')}</ThemedText>
               </TouchableOpacity>
             </View>
 

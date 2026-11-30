@@ -10,6 +10,7 @@ import { SmartCameraLayer } from '@/components/live-text/SmartCameraLayer';
 import { isLiveTextPlatformSupported } from '@/components/live-text/LiveTextScanner';
 import type { CurrencyCode } from '@/constants/currencies';
 import { getOcrLanguagesForCurrency } from '@/config/ocr-languages';
+import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
 
 export interface CameraPreviewProps {
@@ -105,6 +106,7 @@ export function CameraPreview({
   active = true,
   smartCamera = null,
 }: CameraPreviewProps) {
+  const t = useT();
   const [permission, requestPermission] = useCameraPermissions();
   // sessionの開始完了（onCameraReady）。スマートカメラはこれ以降にだけ映像フレーム出力を追加する
   const [cameraReady, setCameraReady] = useState(false);
@@ -131,15 +133,15 @@ export function CameraPreview({
     return (
       <View style={[styles.permissionBox, { backgroundColor: '#1a1a1a' }]}>
         <ThemedText style={styles.permissionText}>
-          カメラへのアクセスが必要です
+          {t('camera.permission.required')}
         </ThemedText>
         {alreadyDenied ? (
           <TouchableOpacity style={styles.permissionBtn} onPress={() => Linking.openSettings()}>
-            <ThemedText style={styles.permissionBtnText}>設定アプリで許可する</ThemedText>
+            <ThemedText style={styles.permissionBtnText}>{t('camera.permission.openSettings')}</ThemedText>
           </TouchableOpacity>
         ) : (
           <TouchableOpacity style={styles.permissionBtn} onPress={requestPermission}>
-            <ThemedText style={styles.permissionBtnText}>許可する</ThemedText>
+            <ThemedText style={styles.permissionBtnText}>{t('camera.permission.allow')}</ThemedText>
           </TouchableOpacity>
         )}
       </View>
@@ -227,7 +229,7 @@ export function CameraPreview({
 
         {/* スキャン案内文 */}
         <View style={styles.scanHint}>
-          <ThemedText style={styles.scanHintText}>値札をここに合わせる</ThemedText>
+          <ThemedText style={styles.scanHintText}>{t('camera.scanHint')}</ThemedText>
         </View>
 
         {/* ズームボタン（右上）。タップ＝プリセット巡回、表示はプリセット中は1x/2x/3x、
@@ -257,7 +259,7 @@ export function CameraPreview({
         {isStabilizing && (
           <View pointerEvents="none" style={styles.scanningOverlay}>
             <ActivityIndicator color="#fff" size="small" />
-            <ThemedText style={styles.scanningText}>読み取り中…</ThemedText>
+            <ThemedText style={styles.scanningText}>{t('camera.stabilizing')}</ThemedText>
           </View>
         )}
 
@@ -265,7 +267,7 @@ export function CameraPreview({
         {isProcessingOcr && (
           <View pointerEvents="none" style={styles.scanningOverlay}>
             <ActivityIndicator color="#fff" size="small" />
-            <ThemedText style={styles.scanningText}>値札を読み取り中…</ThemedText>
+            <ThemedText style={styles.scanningText}>{t('camera.processing')}</ThemedText>
           </View>
         )}
       </View>
@@ -279,7 +281,7 @@ export function CameraPreview({
         activeOpacity={0.85}>
         {isBusy
           ? <ActivityIndicator color="#fff" />
-          : <ThemedText style={styles.scanCtaText}>読み取る</ThemedText>
+          : <ThemedText style={styles.scanCtaText}>{t('camera.scan')}</ThemedText>
         }
       </TouchableOpacity>
     </View>

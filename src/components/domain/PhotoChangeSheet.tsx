@@ -4,6 +4,7 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ActionSheet } from '@/components/ui';
+import { useT } from '@/i18n';
 import { color, radius } from '@/theme/tokens';
 
 export interface PhotoChangeSheetProps {
@@ -30,6 +31,7 @@ export interface PhotoChangeSheetProps {
  * 固定のsetTimeoutでは端末やアニメーション速度に依存するため使わない。
  */
 export function PhotoChangeSheet({ visible, onClose, hasPhoto, onTakePhoto, onPickLibrary, onDelete }: PhotoChangeSheetProps) {
+  const t = useT();
   const pendingActionRef = useRef<(() => void) | null>(null);
 
   function closeThen(action: () => void) {
@@ -52,8 +54,8 @@ export function PhotoChangeSheet({ visible, onClose, hasPhoto, onTakePhoto, onPi
 
   return (
     <ActionSheet visible={visible} onClose={onClose} onDismiss={handleDismiss}>
-      <ThemedText style={styles.title}>保存写真を変更</ThemedText>
-      <ThemedText style={styles.subtitle}>履歴で見返す写真を差し替えます</ThemedText>
+      <ThemedText style={styles.title}>{t('photoChangeSheet.title')}</ThemedText>
+      <ThemedText style={styles.subtitle}>{t('photoChangeSheet.subtitle')}</ThemedText>
 
       <View style={styles.list}>
         <Pressable
@@ -64,7 +66,7 @@ export function PhotoChangeSheet({ visible, onClose, hasPhoto, onTakePhoto, onPi
             tintColor={color.primaryDark}
             size={20}
           />
-          <ThemedText style={[styles.rowText, styles.rowTextPrimary]}>商品写真を撮る</ThemedText>
+          <ThemedText style={[styles.rowText, styles.rowTextPrimary]}>{t('home.photo.take')}</ThemedText>
         </Pressable>
         <Pressable
           onPress={() => closeThen(onPickLibrary)}
@@ -74,7 +76,7 @@ export function PhotoChangeSheet({ visible, onClose, hasPhoto, onTakePhoto, onPi
             tintColor={color.text}
             size={20}
           />
-          <ThemedText style={styles.rowText}>写真ライブラリから選ぶ</ThemedText>
+          <ThemedText style={styles.rowText}>{t('photoChangeSheet.pickLibrary')}</ThemedText>
         </Pressable>
         {hasPhoto && (
           <Pressable
@@ -85,13 +87,13 @@ export function PhotoChangeSheet({ visible, onClose, hasPhoto, onTakePhoto, onPi
               tintColor={color.danger}
               size={20}
             />
-            <ThemedText style={[styles.rowText, styles.rowTextDanger]}>写真を削除</ThemedText>
+            <ThemedText style={[styles.rowText, styles.rowTextDanger]}>{t('photoChangeSheet.delete')}</ThemedText>
           </Pressable>
         )}
         <Pressable
           onPress={onClose}
           style={({ pressed }) => [styles.row, styles.rowCancel, styles.rowCenter, pressed && styles.pressed]}>
-          <ThemedText style={styles.rowText}>キャンセル</ThemedText>
+          <ThemedText style={styles.rowText}>{t('common.cancel')}</ThemedText>
         </Pressable>
       </View>
     </ActionSheet>

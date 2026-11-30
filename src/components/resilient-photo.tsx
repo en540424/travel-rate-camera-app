@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
 import { resolveImageUri } from '@/utils/resolve-image-uri';
 
@@ -23,6 +24,7 @@ interface ResilientPhotoProps {
  * DB・履歴レコードには一切触れない（表示のみのフォールバック）。
  */
 export function ResilientPhoto({ uri, style, contentFit = 'cover', onLoad }: ResilientPhotoProps) {
+  const t = useT();
   const resolved = resolveImageUri(uri);
   const [failed, setFailed] = useState(false);
 
@@ -30,7 +32,7 @@ export function ResilientPhoto({ uri, style, contentFit = 'cover', onLoad }: Res
     return (
       <View style={[styles.fallback, style]}>
         <ThemedText style={styles.fallbackText} numberOfLines={2}>
-          画像を表示できません
+          {t('photo.unavailable')}
         </ThemedText>
       </View>
     );

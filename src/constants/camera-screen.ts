@@ -1,5 +1,4 @@
-/** 旅行未選択時のフォールバック表示 */
-export const FALLBACK_TRIP_NAME = '旅行未選択';
+/** 旅行未選択時のフォールバック表示の文言は辞書キー `home.fallbackTripName`（画面で `t()` を使う）。予算のフォールバックだけここに置く */
 export const FALLBACK_BUDGET_JPY = 0;
 
 export const CAMERA_UI = {
