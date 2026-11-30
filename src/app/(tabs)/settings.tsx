@@ -94,9 +94,9 @@ export default function SettingsScreen() {
     } catch (err) {
       console.warn('[settings switch error]', err);
       Alert.alert(
-        '旅行を切り替えできませんでした',
-        'もう一度お試しください。',
-        [{ text: 'OK' }],
+        t('trip.alert.switchFailed.title'),
+        t('tripEdit.alert.tryAgain'),
+        [{ text: t('common.ok') }],
       );
     }
   }
@@ -133,7 +133,7 @@ export default function SettingsScreen() {
       setTrips(await loadTrips());
     } catch (err) {
       console.warn('[settings end and switch error]', err);
-      Alert.alert('旅行を切り替えできませんでした', 'もう一度お試しください。', [{ text: 'OK' }]);
+      Alert.alert(t('trip.alert.switchFailed.title'), t('tripEdit.alert.tryAgain'), [{ text: t('common.ok') }]);
     } finally {
       endingRef.current = false;
     }
@@ -145,11 +145,11 @@ export default function SettingsScreen() {
     <View style={styles.screen}>
       <SafeAreaView style={styles.safe} edges={['top']}>
         <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <ThemedText style={styles.title}>設定</ThemedText>
+          <ThemedText style={styles.title}>{t('settings.title')}</ThemedText>
 
           {/* 現在の旅行 */}
           <View style={styles.group}>
-            <ThemedText style={styles.groupLabel}>現在の旅行</ThemedText>
+            <ThemedText style={styles.groupLabel}>{t('settings.currentTrip.label')}</ThemedText>
             {activeTrip ? (
               <View style={styles.hero}>
                 <View style={styles.heroTopRow}>
@@ -158,13 +158,13 @@ export default function SettingsScreen() {
                       {activeTrip.name}
                     </ThemedText>
                     <View style={styles.heroBadge}>
-                      <ThemedText style={styles.heroBadgeText}>使用中</ThemedText>
+                      <ThemedText style={styles.heroBadgeText}>{t('trip.badge.inUse')}</ThemedText>
                     </View>
                   </View>
                   {isDomesticTrip(activeTrip) ? (
                     <View style={styles.heroCurrencyRow}>
                       <CurrencyFlagImage currency={homeCurrency} size={13} outlined />
-                      <ThemedText style={styles.heroCurrency}>国内</ThemedText>
+                      <ThemedText style={styles.heroCurrency}>{t('rateSetup.hero.domestic')}</ThemedText>
                     </View>
                   ) : (
                     <ThemedText style={styles.heroCurrency}>
@@ -175,24 +175,24 @@ export default function SettingsScreen() {
 
                 <View style={styles.heroBudgetRow}>
                   <View style={styles.heroBudgetCol}>
-                    <ThemedText style={styles.heroBudgetLabel}>残り予算</ThemedText>
+                    <ThemedText style={styles.heroBudgetLabel}>{t('history.summary.remainingBudget')}</ThemedText>
                     <ThemedText
                       style={styles.heroBudgetValue}
                       numberOfLines={1}
                       adjustsFontSizeToFit
                       minimumFontScale={0.6}>
-                      {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : '予算未設定'}
+                      {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : t('trip.budgetUnset')}
                     </ThemedText>
                   </View>
                   <View style={styles.heroRateCol}>
                     <ThemedText style={styles.heroRate}>
                       {isDomesticTrip(activeTrip)
                         ? homeCurrency === 'JPY'
-                          ? '円のみ'
+                          ? t('trip.homeOnly.jpy')
                           : t('trip.homeOnly', { currency: homeCurrency })
                         : activeTrip.manual_rate > 0
                           ? formatManualRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency)
-                          : 'レート未設定'}
+                          : t('converter.rateUnset')}
                     </ThemedText>
                     {dateRange != null && <ThemedText style={styles.heroDate}>{dateRange}</ThemedText>}
                   </View>
@@ -203,66 +203,66 @@ export default function SettingsScreen() {
                     style={styles.heroBtn}
                     onPress={() => router.push({ pathname: '/trip-edit', params: { id: String(activeTrip.id) } })}
                     activeOpacity={0.8}>
-                    <ThemedText style={styles.heroBtnText}>旅行を編集</ThemedText>
+                    <ThemedText style={styles.heroBtnText}>{t('trip.action.edit')}</ThemedText>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={styles.heroBtn}
                     onPress={() => setShowSwitch(true)}
                     activeOpacity={0.8}>
-                    <ThemedText style={styles.heroBtnText}>旅行を切り替える</ThemedText>
+                    <ThemedText style={styles.heroBtnText}>{t('settings.hero.switch')}</ThemedText>
                   </TouchableOpacity>
                 </View>
               </View>
             ) : (
               <View style={styles.hero}>
-                <ThemedText style={styles.heroName}>旅行が未選択です</ThemedText>
+                <ThemedText style={styles.heroName}>{t('settings.hero.empty.title')}</ThemedText>
                 <ThemedText style={styles.heroEmptyBody}>
-                  まず旅行を作成すると、レート・予算に合わせて記録できます。
+                  {t('settings.hero.empty.body')}
                 </ThemedText>
                 <TouchableOpacity
                   style={styles.heroBtn}
                   onPress={() => router.push('/trip-create')}
                   activeOpacity={0.8}>
-                  <ThemedText style={styles.heroBtnText}>＋ 旅行を作成</ThemedText>
+                  <ThemedText style={styles.heroBtnText}>{t('settings.hero.empty.create')}</ThemedText>
                 </TouchableOpacity>
               </View>
             )}
             {activeTrip != null && (
               <ThemedText style={styles.groupCaption}>
-                この旅行で保存・換算されます。通貨や旅行を変えたいときは「旅行を編集」「旅行を切り替える」から。
+                {t('settings.hero.caption')}
               </ThemedText>
             )}
           </View>
 
           {/* 旅行とレート */}
           <View style={styles.group}>
-            <SettingSection title="旅行とレート">
+            <SettingSection title={t('settings.section.tripRate')}>
               <SettingRow
-                label="旅行管理"
-                value={`${trips.length}つの旅行`}
+                label={t('settings.row.tripList')}
+                value={t('settings.row.tripCount', { count: trips.length })}
                 onPress={() => router.push('/trip-list')}
               />
               <SettingRow
-                label="レート設定"
+                label={t('settings.row.rateSetup')}
                 value={activeTrip && !isDomesticTrip(activeTrip) && activeTrip.manual_rate > 0 ? formatShortRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency) : undefined}
                 onPress={() => router.push('/rate-setup')}
               />
               <SettingRow
-                label="通貨選択"
+                label={t('settings.row.currencySelect')}
                 value={selectedCurrency}
                 onPress={() => router.push('/currency-select')}
               />
             </SettingSection>
             <ThemedText style={styles.groupCaption}>
-              レート設定は今の旅行のレートを調整します。通貨選択は新規旅行作成時などの初期通貨で、今の旅行の通貨は変わりません（変えるには「旅行を編集」から）。
+              {t('settings.tripRate.caption')}
             </ThemedText>
           </View>
 
           {/* データ */}
-          <SettingSection title="データ">
+          <SettingSection title={t('settings.section.data')}>
             <SettingRow
-              label="データ管理"
-              value={`${totalCount}件保存`}
+              label={t('settings.row.dataManagement')}
+              value={t('settings.row.savedCount', { count: totalCount })}
               onPress={() => router.push('/data-management')}
             />
           </SettingSection>
@@ -271,21 +271,21 @@ export default function SettingsScreen() {
           {proPlusAccess !== 'hidden' && (
             <SettingSection title="Pro+">
               <SettingRow
-                label="買い物マップ・旅行の予定"
-                value={PRO_PLUS_QA ? '検証用ビルド' : undefined}
+                label={t('settings.row.proPlus')}
+                value={PRO_PLUS_QA ? t('settings.row.proPlusQa') : undefined}
                 onPress={() => router.push('/proplus')}
               />
             </SettingSection>
           )}
 
           {/* サポート */}
-          <SettingSection title="サポート">
-            <SettingRow label="ヘルプ・使い方" onPress={() => router.push('/help')} />
+          <SettingSection title={t('settings.section.support')}>
+            <SettingRow label={t('settings.row.help')} onPress={() => router.push('/help')} />
           </SettingSection>
 
           {/* アプリ情報 */}
-          <SettingSection title="アプリ情報">
-            <SettingRow label="アプリについて" onPress={() => router.push('/app-info')} />
+          <SettingSection title={t('settings.section.appInfo')}>
+            <SettingRow label={t('settings.row.about')} onPress={() => router.push('/app-info')} />
           </SettingSection>
 
           {/* [検証] 開発用。本番ユーザーには一切表示しない（__DEV__ビルドのみ）。
@@ -316,8 +316,8 @@ export default function SettingsScreen() {
         onUpgrade={() => { setLimitTargetId(null); router.push('/pro'); }}
         currentTripName={activeTrip?.name}
         onEndCurrent={() => { if (limitTargetId != null) void handleEndCurrentAndSwitch(limitTargetId); }}
-        endCurrentLabel="今の旅行を終了して、この旅行に切り替える"
-        confirmEndLabel="終了して切り替える"
+        endCurrentLabel={t('trip.limit.endAndSwitch')}
+        confirmEndLabel={t('trip.limit.confirmEndAndSwitch')}
       />
     </View>
   );

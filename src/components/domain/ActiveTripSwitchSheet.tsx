@@ -9,6 +9,7 @@ import { color, radius } from '@/theme/tokens';
 import { computeBudgetStatsFromTotals, EMPTY_BUDGET_TOTALS } from '@/utils/budget-core';
 import { formatHomeAmount, formatShortRate } from '@/utils/format';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { useT } from '@/i18n';
 
 export interface ActiveTripSwitchSheetProps {
   visible: boolean;
@@ -29,11 +30,13 @@ export interface ActiveTripSwitchSheetProps {
 export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, onSelect, onDismiss }: ActiveTripSwitchSheetProps) {
   const { totalsByTrip } = useAllHistory();
   const { height: windowHeight } = useWindowDimensions();
+  // このファイルでは旅行の行を `t` と呼ぶ（TripRow）ため、翻訳関数は `tr`
+  const tr = useT();
 
   return (
     <ActionSheet visible={visible} onClose={onClose} onDismiss={onDismiss}>
-      <ThemedText style={styles.title}>使う旅行を切り替え</ThemedText>
-      <ThemedText style={styles.subtitle}>カメラと履歴が、選んだ旅行に切り替わります</ThemedText>
+      <ThemedText style={styles.title}>{tr('tripSwitch.title')}</ThemedText>
+      <ThemedText style={styles.subtitle}>{tr('tripSwitch.subtitle')}</ThemedText>
 
       <ScrollView
         style={{ maxHeight: windowHeight * 0.55 }}
@@ -45,12 +48,12 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
           const totals = totalsByTrip.get(t.id) ?? EMPTY_BUDGET_TOTALS;
           const used = totals.purchasedTotalJpy;
           const remaining = computeBudgetStatsFromTotals(totals, t.budget_jpy, budgetUnitsForHome(t.target_currency)).remainingBudget;
-          const ratePart = isDomesticTrip(t) ? '国内' : formatShortRate(t.manual_rate, t.base_currency, tripHomeCurrency(t));
+          const ratePart = isDomesticTrip(t) ? tr('rateSetup.hero.domestic') : formatShortRate(t.manual_rate, t.base_currency, tripHomeCurrency(t));
           const moneyPart = archived
-            ? `使用 ${formatHomeAmount(used, tripHomeCurrency(t))}`
+            ? tr('trip.used', { amount: formatHomeAmount(used, tripHomeCurrency(t)) })
             : t.budget_jpy > 0
-              ? `残り ${formatHomeAmount(remaining, tripHomeCurrency(t))}`
-              : '予算未設定';
+              ? tr('home.hero.remaining', { amount: formatHomeAmount(remaining, tripHomeCurrency(t)) })
+              : tr('trip.budgetUnset');
 
           return (
             <Pressable
@@ -69,14 +72,14 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
                   </ThemedText>
                   {archived && (
                     <View style={styles.archivedTag}>
-                      <ThemedText style={styles.archivedTagText}>終了</ThemedText>
+                      <ThemedText style={styles.archivedTagText}>{tr('trip.badge.ended')}</ThemedText>
                     </View>
                   )}
                 </View>
                 <View style={styles.rowSubLine}>
                   <CurrencyFlagImage currency={t.base_currency} size={13} outlined />
                   <ThemedText style={styles.rowSub} numberOfLines={1}>
-                    {ratePart}・{moneyPart}
+                    {tr('tripSwitch.rowSub', { rate: ratePart, money: moneyPart })}
                   </ThemedText>
                 </View>
               </View>
@@ -89,7 +92,7 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
       <Pressable
         onPress={onClose}
         style={({ pressed }) => [styles.closeBtn, pressed && styles.rowPressed]}>
-        <ThemedText style={styles.closeText}>閉じる</ThemedText>
+        <ThemedText style={styles.closeText}>{tr('common.close')}</ThemedText>
       </Pressable>
     </ActionSheet>
   );

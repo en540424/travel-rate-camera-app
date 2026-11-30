@@ -24,19 +24,20 @@ import { EMPTY_BUDGET_TOTALS, type BudgetTotals } from '@/utils/budget-core';
 import { formatForeign, formatHomeAmount } from '@/utils/format';
 import { isDomesticRecord, isDomesticTrip, normalizeHomeCurrency, tripHomeCurrency } from '@/utils/home-currency-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
+import { type TypedTranslator, useT } from '@/i18n';
 
 /** 表示する記録の上限（履歴タブと同じ500件。合計はSQL集計で全件から出す） */
 const RECORDS_LIMIT = 500;
 
 /** 記録の日付（「6月12日」）。保存日の指定があればそれを使う（履歴タブのカード副題と同じ基準） */
-function formatRecordDate(row: HistoryRow): string {
+function formatRecordDate(row: HistoryRow, t: TypedTranslator): string {
   if (row.entry_date) {
     const [, m, d] = row.entry_date.split('-').map(Number);
-    return `${m}月${d}日`;
+    return t('history.date.monthDay', { month: m, day: d });
   }
   const iso = row.created_at.includes('T') ? row.created_at : `${row.created_at.replace(' ', 'T')}Z`;
   const created = new Date(iso);
-  return `${created.getMonth() + 1}月${created.getDate()}日`;
+  return t('history.date.monthDay', { month: created.getMonth() + 1, day: created.getDate() });
 }
 
 function formatPeriod(trip: TripRow): string | null {
@@ -63,6 +64,7 @@ export default function TripRecordsScreen() {
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
   const db = useSQLiteContext();
   const { isReadOnlyTrip } = useTrips();
+  const t = useT();
 
   /** undefined＝読み込み中、null＝見つからない */
   const [trip, setTrip] = useState<TripRow | null | undefined>(undefined);
@@ -103,7 +105,7 @@ export default function TripRecordsScreen() {
       await markPurchased(db, item.id, (item.is_purchased ?? 0) === 0);
     } catch (err) {
       console.warn('[trip-records toggle error]', err);
-      Alert.alert('切り替えできませんでした', 'もう一度お試しください。', [{ text: 'OK' }]);
+      Alert.alert(t('tripRecords.alert.toggleFailed.title'), t('tripEdit.alert.tryAgain'), [{ text: t('common.ok') }]);
       return;
     } finally {
       busyRef.current = false;
@@ -112,10 +114,10 @@ export default function TripRecordsScreen() {
   }
 
   function handleDelete(item: HistoryRow) {
-    Alert.alert('この記録を削除しますか？', 'この操作は取り消せません。', [
-      { text: 'キャンセル', style: 'cancel' },
+    Alert.alert(t('itemDetail.alert.delete.title'), t('itemDetail.alert.delete.body'), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: '削除',
+        text: t('common.delete'),
         style: 'destructive',
         onPress: async () => {
           if (busyRef.current) return;
@@ -125,7 +127,7 @@ export default function TripRecordsScreen() {
             await deleteHistory(db, item.id);
           } catch (err) {
             console.warn('[trip-records delete error]', err);
-            Alert.alert('削除できませんでした', '記録の削除中にエラーが発生しました。もう一度お試しください。', [{ text: 'OK' }]);
+            Alert.alert(t('itemDetail.alert.deleteFailed.title'), t('itemDetail.alert.deleteFailed.body'), [{ text: t('common.ok') }]);
             return;
           } finally {
             busyRef.current = false;
@@ -146,9 +148,9 @@ export default function TripRecordsScreen() {
   if (trip === null) {
     return (
       <View style={[styles.screen, styles.center]}>
-        <ThemedText style={styles.missingText}>旅行が見つかりません</ThemedText>
+        <ThemedText style={styles.missingText}>{t('tripEdit.notFound')}</ThemedText>
         <Pressable onPress={() => router.back()} style={styles.missingBtn}>
-          <ThemedText style={styles.missingBtnText}>戻る</ThemedText>
+          <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
         </Pressable>
       </View>
     );
@@ -157,15 +159,15 @@ export default function TripRecordsScreen() {
   const archived = trip.archived_at != null;
   const readOnly = isReadOnlyTrip(trip.id);
   const period = formatPeriod(trip);
+  const place = isDomesticTrip(trip) ? t('rateSetup.hero.domestic') : trip.base_currency;
 
   function renderItem({ item }: { item: HistoryRow }) {
     const isPurchased = (item.is_purchased ?? 0) === 1;
     const tone = isPurchased ? statusColor.purchased : statusColor.candidate;
     const hasMemo = !!item.memo?.trim();
-    const sub = [
-      !isDomesticRecord(item) ? formatForeign(item.foreign_amount, item.currency) : null,
-      formatRecordDate(item),
-    ].filter(Boolean).join(' ・ ');
+    const sub = !isDomesticRecord(item)
+      ? t('history.cardSub.foreign', { foreign: formatForeign(item.foreign_amount, item.currency), date: formatRecordDate(item, t) })
+      : formatRecordDate(item, t);
 
     return (
       <View style={[styles.card, { borderLeftColor: tone.dot }]}>
@@ -177,14 +179,14 @@ export default function TripRecordsScreen() {
             <ResilientPhoto uri={item.image_uri} style={styles.thumbImage} contentFit="cover" />
           ) : (
             <View style={styles.thumbPlaceholder}>
-              <ThemedText style={styles.thumbPlaceholderText}>写真なし</ThemedText>
+              <ThemedText style={styles.thumbPlaceholderText}>{t('history.noPhoto')}</ThemedText>
             </View>
           )}
         </Pressable>
 
         <View style={styles.cardMid}>
           <ThemedText style={[styles.cardTitle, !hasMemo && styles.cardTitleMuted]} numberOfLines={1}>
-            {hasMemo ? item.memo!.trim() : '（メモなし）'}
+            {hasMemo ? item.memo!.trim() : t('history.noMemo')}
           </ThemedText>
           <ThemedText style={styles.cardSub} numberOfLines={1}>{sub}</ThemedText>
           <View style={styles.cardActions}>
@@ -193,16 +195,16 @@ export default function TripRecordsScreen() {
               hitSlop={6}
               style={[styles.statusBtn, { backgroundColor: tone.badgeBg }]}>
               <ThemedText style={[styles.statusBtnText, { color: tone.text }]}>
-                {isPurchased ? '✓ 購入済み' : '候補'}
+                {isPurchased ? t('calendar.badge.purchased') : t('converter.status.candidate')}
               </ThemedText>
             </Pressable>
             <Pressable
               onPress={() => router.push({ pathname: '/trip-record-edit', params: { id: String(item.id) } })}
               hitSlop={8}>
-              <ThemedText style={styles.editLink}>編集</ThemedText>
+              <ThemedText style={styles.editLink}>{t('common.edit')}</ThemedText>
             </Pressable>
             <Pressable onPress={() => handleDelete(item)} hitSlop={8}>
-              <ThemedText style={styles.deleteLink}>削除</ThemedText>
+              <ThemedText style={styles.deleteLink}>{t('common.delete')}</ThemedText>
             </Pressable>
           </View>
         </View>
@@ -210,7 +212,7 @@ export default function TripRecordsScreen() {
         <View style={styles.cardRight}>
           <ThemedText style={styles.cardJpy} numberOfLines={1}>{formatHomeAmount(item.jpy_amount, item.home_currency)}</ThemedText>
           <ThemedText style={styles.cardJpyLabel}>
-            {normalizeHomeCurrency(item.home_currency) === 'JPY' ? '日本円' : item.home_currency}
+            {normalizeHomeCurrency(item.home_currency) === 'JPY' ? t('history.cardHome.jpy') : item.home_currency}
           </ThemedText>
         </View>
       </View>
@@ -224,35 +226,36 @@ export default function TripRecordsScreen() {
           <ThemedText style={styles.tripName} numberOfLines={1}>{trip.name}</ThemedText>
           <View style={[styles.badge, !archived && !readOnly && styles.badgeLive]}>
             <ThemedText style={[styles.badgeText, !archived && !readOnly && styles.badgeTextLive]}>
-              {archived ? '終了' : readOnly ? '新規記録不可' : '記録中'}
+              {archived ? t('trip.badge.ended') : readOnly ? t('tripRecords.badge.readOnly') : t('tripRecords.badge.recording')}
             </ThemedText>
           </View>
         </View>
         <View style={styles.summaryMeta}>
           <CurrencyFlagImage currency={trip.base_currency} size={13} outlined />
           <ThemedText style={styles.summaryMetaText}>
-            {isDomesticTrip(trip) ? '国内' : trip.base_currency}
-            {period != null ? `・${period}` : ''}
+            {period != null
+              ? t('tripRecords.placePeriod', { place, period })
+              : place}
           </ThemedText>
         </View>
         <View style={styles.statBoxes}>
           <View style={[styles.statBox, { backgroundColor: color.candidateSoft }]}>
-            <ThemedText style={styles.statBoxLabel}>候補 {totals.candidateCount}</ThemedText>
+            <ThemedText style={styles.statBoxLabel}>{t('trip.stat.candidate', { count: totals.candidateCount })}</ThemedText>
             <ThemedText style={[styles.statBoxValue, { color: color.candidateText }]}>{formatHomeAmount(totals.candidateTotalJpy, tripHomeCurrency(trip))}</ThemedText>
           </View>
           <View style={[styles.statBox, { backgroundColor: color.primarySoft }]}>
-            <ThemedText style={styles.statBoxLabel}>購入済み {totals.purchasedCount}</ThemedText>
+            <ThemedText style={styles.statBoxLabel}>{t('trip.stat.purchased', { count: totals.purchasedCount })}</ThemedText>
             <ThemedText style={[styles.statBoxValue, { color: color.purchasedText }]}>{formatHomeAmount(totals.purchasedTotalJpy, tripHomeCurrency(trip))}</ThemedText>
           </View>
         </View>
       </View>
       {readOnly && (
         <ThemedText style={styles.note}>
-          Freeプランでは、この旅行に新しい記録は追加できません。保存済みの記録は編集できます。
+          {t('itemDetail.readOnlyNote')}
         </ThemedText>
       )}
       {totalCount > rows.length && (
-        <ThemedText style={styles.note}>新しい順に{rows.length}件を表示しています（全{totalCount}件）。</ThemedText>
+        <ThemedText style={styles.note}>{t('tripRecords.limitNote', { shown: rows.length, total: totalCount })}</ThemedText>
       )}
     </View>
   );
@@ -264,17 +267,17 @@ export default function TripRecordsScreen() {
         keyExtractor={(r) => String(r.id)}
         renderItem={renderItem}
         ListHeaderComponent={header}
-        ListEmptyComponent={<ThemedText style={styles.empty}>この旅行の記録はありません</ThemedText>}
+        ListEmptyComponent={<ThemedText style={styles.empty}>{t('tripRecords.empty')}</ThemedText>}
         ItemSeparatorComponent={() => <View style={styles.cardGap} />}
         contentContainerStyle={styles.list}
       />
 
       <View style={styles.footer}>
         {readOnly ? (
-          <SecondaryButton title="★ Proで複数の旅行を管理" onPress={() => router.push('/pro')} />
+          <SecondaryButton title={t('tripRecords.proCta')} onPress={() => router.push('/pro')} />
         ) : (
           <PrimaryButton
-            title={archived ? '旅行の編集・再開' : '旅行を編集'}
+            title={archived ? t('tripRecords.button.editResume') : t('trip.action.edit')}
             onPress={() => router.push({ pathname: '/trip-edit', params: { id: String(trip.id) } })}
           />
         )}

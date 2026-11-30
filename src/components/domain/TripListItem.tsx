@@ -5,6 +5,7 @@ import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import type { CurrencyCode } from '@/constants/currencies';
 import { color, spacing, typography } from '@/theme/tokens';
 import { formatHomeAmount, formatTripRate } from '@/utils/format';
+import { useT } from '@/i18n';
 
 export interface TripListItemProps {
   name: string;
@@ -33,6 +34,7 @@ export function TripListItem({
   onPress,
   style,
 }: TripListItemProps) {
+  const t = useT();
   return (
     <Pressable onPress={onPress} disabled={onPress == null}>
       <SectionCard padding={spacing.md} style={[styles.container, selected && styles.selected, style]}>
@@ -44,12 +46,12 @@ export function TripListItem({
             </Text>
             {isActive && (
               <View style={styles.activeBadge}>
-                <Text style={styles.activeBadgeText}>進行中</Text>
+                <Text style={styles.activeBadgeText}>{t('tripListItem.active')}</Text>
               </View>
             )}
           </View>
           <Text style={styles.meta}>
-            {formatTripRate(rate, currency, homeCurrency)} ・ 予算 {formatHomeAmount(budgetJpy, homeCurrency)}
+            {t('tripListItem.meta', { rate: formatTripRate(rate, currency, homeCurrency), budget: formatHomeAmount(budgetJpy, homeCurrency) })}
           </Text>
         </View>
         {selected && <View style={styles.check} />}

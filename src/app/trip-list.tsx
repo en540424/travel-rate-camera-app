@@ -12,15 +12,18 @@ import { color, radius, shadow } from '@/theme/tokens';
 import { computeBudgetStatsFromTotals, EMPTY_BUDGET_TOTALS } from '@/utils/budget-core';
 import { formatHomeAmount, formatShortRate } from '@/utils/format';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { type TypedTranslator, useT } from '@/i18n';
 
-function monthLabel(t: TripRow): string {
+function monthLabel(t: TripRow, tr: TypedTranslator): string {
   const src = t.started_at ?? t.created_at;
   const m = src?.slice(5, 7);
-  return m ? `${parseInt(m, 10)}月` : '';
+  return m ? tr('tripList.month', { month: parseInt(m, 10) }) : '';
 }
 
 export default function TripListScreen() {
   const { activeTrip, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip } = useTrips();
+  // このファイルでは旅行の行を `t` と呼ぶ箇所が多い（TripRow）ため、翻訳関数は `tr`
+  const tr = useT();
   // 集計は表示用2000件ではなくSQL集計（totalsByTrip）を使う。残り予算＝予算−購入済み（候補は差し引かない）
   const { tripMap, totalsByTrip, reload } = useAllHistory();
   /** 無料版で切替がブロックされた切替先（「記録中の旅行は1件まで」シートを出す） */
@@ -36,9 +39,9 @@ export default function TripListScreen() {
     } catch (err) {
       console.warn('[trip-list switch error]', err);
       Alert.alert(
-        '旅行を切り替えできませんでした',
-        'もう一度お試しください。',
-        [{ text: 'OK' }],
+        tr('trip.alert.switchFailed.title'),
+        tr('tripEdit.alert.tryAgain'),
+        [{ text: tr('common.ok') }],
       );
     }
   }
@@ -53,7 +56,7 @@ export default function TripListScreen() {
       await reload();
     } catch (err) {
       console.warn('[trip-list end and switch error]', err);
-      Alert.alert('旅行を切り替えできませんでした', 'もう一度お試しください。', [{ text: 'OK' }]);
+      Alert.alert(tr('trip.alert.switchFailed.title'), tr('tripEdit.alert.tryAgain'), [{ text: tr('common.ok') }]);
     } finally {
       endingRef.current = false;
     }
@@ -88,11 +91,11 @@ export default function TripListScreen() {
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.topRow}>
-          <ThemedText style={styles.title}>旅行</ThemedText>
+          <ThemedText style={styles.title}>{tr('tripList.title')}</ThemedText>
           <Pressable
             onPress={() => router.push('/trip-create')}
             style={({ pressed }) => [styles.newBtn, pressed && styles.pressed]}>
-            <ThemedText style={styles.newBtnText}>＋ 新規</ThemedText>
+            <ThemedText style={styles.newBtnText}>{tr('tripList.new')}</ThemedText>
           </Pressable>
         </View>
 
@@ -106,40 +109,40 @@ export default function TripListScreen() {
               <View style={styles.activeTop}>
                 <View style={styles.nameWrap}>
                   <ThemedText style={styles.activeName} numberOfLines={1}>{active.name}</ThemedText>
-                  <View style={styles.usingBadge}><ThemedText style={styles.usingBadgeText}>使用中</ThemedText></View>
+                  <View style={styles.usingBadge}><ThemedText style={styles.usingBadgeText}>{tr('trip.badge.inUse')}</ThemedText></View>
                 </View>
                 <View style={styles.rateFlagRow}>
                   <CurrencyFlagImage currency={cur} size={14} outlined />
                   <ThemedText style={styles.activeRate}>
-                    {isDomesticTrip(active) ? '国内' : formatShortRate(active.manual_rate, active.base_currency, tripHomeCurrency(active))}
+                    {isDomesticTrip(active) ? tr('rateSetup.hero.domestic') : formatShortRate(active.manual_rate, active.base_currency, tripHomeCurrency(active))}
                   </ThemedText>
                 </View>
               </View>
               <View style={styles.budgetRow}>
                 <View>
-                  <ThemedText style={styles.budgetLabel}>残り予算</ThemedText>
+                  <ThemedText style={styles.budgetLabel}>{tr('history.summary.remainingBudget')}</ThemedText>
                   <ThemedText
                     style={styles.budgetValue}
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.6}>
-                    {active.budget_jpy > 0 ? formatHomeAmount(remaining, tripHomeCurrency(active)) : '予算未設定'}
+                    {active.budget_jpy > 0 ? formatHomeAmount(remaining, tripHomeCurrency(active)) : tr('trip.budgetUnset')}
                   </ThemedText>
                 </View>
                 <View style={styles.budgetMeta}>
                   <ThemedText style={styles.budgetMetaText}>
-                    予算 {active.budget_jpy > 0 ? formatHomeAmount(active.budget_jpy, tripHomeCurrency(active)) : '—'}
+                    {tr('tripList.budget', { amount: active.budget_jpy > 0 ? formatHomeAmount(active.budget_jpy, tripHomeCurrency(active)) : '—' })}
                   </ThemedText>
-                  {monthLabel(active) !== '' && <ThemedText style={styles.budgetMetaText}>{monthLabel(active)}</ThemedText>}
+                  {monthLabel(active, tr) !== '' && <ThemedText style={styles.budgetMetaText}>{monthLabel(active, tr)}</ThemedText>}
                 </View>
               </View>
               <View style={styles.statBoxes}>
                 <View style={[styles.statBox, styles.statBoxCandidate]}>
-                  <ThemedText style={styles.statBoxLabel}>候補 {s.candidateCount}</ThemedText>
+                  <ThemedText style={styles.statBoxLabel}>{tr('trip.stat.candidate', { count: s.candidateCount })}</ThemedText>
                   <ThemedText style={[styles.statBoxValue, { color: color.candidateText }]}>{formatHomeAmount(s.candidateTotalJpy, tripHomeCurrency(active))}</ThemedText>
                 </View>
                 <View style={[styles.statBox, styles.statBoxPurchased]}>
-                  <ThemedText style={styles.statBoxLabel}>購入済み {s.purchasedCount}</ThemedText>
+                  <ThemedText style={styles.statBoxLabel}>{tr('trip.stat.purchased', { count: s.purchasedCount })}</ThemedText>
                   <ThemedText style={[styles.statBoxValue, { color: color.purchasedText }]}>{formatHomeAmount(s.purchasedTotalJpy, tripHomeCurrency(active))}</ThemedText>
                 </View>
               </View>
@@ -147,12 +150,12 @@ export default function TripListScreen() {
                 <Pressable
                   onPress={() => router.push({ pathname: '/trip-edit', params: { id: String(active.id) } })}
                   style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
-                  <ThemedText style={styles.actionBtnText}>編集</ThemedText>
+                  <ThemedText style={styles.actionBtnText}>{tr('common.edit')}</ThemedText>
                 </Pressable>
                 <Pressable
                   onPress={() => { router.dismissAll(); router.navigate('/history'); }}
                   style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
-                  <ThemedText style={styles.actionBtnText}>履歴を見る</ThemedText>
+                  <ThemedText style={styles.actionBtnText}>{tr('tripList.viewHistory')}</ThemedText>
                 </Pressable>
               </View>
             </View>
@@ -162,7 +165,7 @@ export default function TripListScreen() {
         {/* ほかの旅行 */}
         {others.length > 0 && (
           <>
-            <ThemedText style={styles.sectionLabel}>ほかの旅行</ThemedText>
+            <ThemedText style={styles.sectionLabel}>{tr('tripList.others')}</ThemedText>
             {others.map((t) => {
               const s = totalsByTrip.get(t.id) ?? EMPTY_BUDGET_TOTALS;
               const archived = t.archived_at != null;
@@ -176,7 +179,7 @@ export default function TripListScreen() {
                   <View style={styles.otherTop}>
                     <View style={styles.nameWrap}>
                       <ThemedText style={styles.otherName} numberOfLines={1}>{t.name}</ThemedText>
-                      {archived && <View style={styles.endBadge}><ThemedText style={styles.endBadgeText}>終了</ThemedText></View>}
+                      {archived && <View style={styles.endBadge}><ThemedText style={styles.endBadgeText}>{tr('trip.badge.ended')}</ThemedText></View>}
                     </View>
                     <View style={styles.rateFlagRow}>
                       <CurrencyFlagImage currency={cur} size={13} outlined />
@@ -187,18 +190,20 @@ export default function TripListScreen() {
                   </View>
                   {/* アーカイブ済みの「使用」は購入済み合計（候補は支出ではない） */}
                   <ThemedText style={styles.otherBudget}>
-                    {archived ? `使用 ${formatHomeAmount(s.purchasedTotalJpy, tripHomeCurrency(t))}` : t.budget_jpy > 0 ? `残り ${formatHomeAmount(remaining, tripHomeCurrency(t))}` : '予算未設定'}
+                    {archived ? tr('trip.used', { amount: formatHomeAmount(s.purchasedTotalJpy, tripHomeCurrency(t)) }) : t.budget_jpy > 0 ? tr('home.hero.remaining', { amount: formatHomeAmount(remaining, tripHomeCurrency(t)) }) : tr('trip.budgetUnset')}
                   </ThemedText>
                   <ThemedText style={styles.otherMeta}>
-                    候補{s.candidateCount}・購入{s.purchasedCount}{monthLabel(t) !== '' ? `・${monthLabel(t)}` : ''}
+                    {monthLabel(t, tr) !== ''
+                      ? tr('tripList.metaWithMonth', { candidate: s.candidateCount, purchased: s.purchasedCount, month: monthLabel(t, tr) })
+                      : tr('tripList.meta', { candidate: s.candidateCount, purchased: s.purchasedCount })}
                   </ThemedText>
                   {archived ? (
-                    <ThemedText style={styles.archivedHint}>タップして記録を見る</ThemedText>
+                    <ThemedText style={styles.archivedHint}>{tr('tripList.archivedHint')}</ThemedText>
                   ) : (
                     <Pressable
                       onPress={() => { void handleSwitchTrip(t.id); }}
                       style={({ pressed }) => [styles.useBtn, pressed && styles.pressed]}>
-                      <ThemedText style={styles.useBtnText}>この旅行を使う</ThemedText>
+                      <ThemedText style={styles.useBtnText}>{tr('tripList.useTrip')}</ThemedText>
                     </Pressable>
                   )}
                 </Pressable>
@@ -214,8 +219,8 @@ export default function TripListScreen() {
         onUpgrade={() => { setLimitTargetId(null); router.push('/pro'); }}
         currentTripName={active?.name}
         onEndCurrent={() => { if (limitTargetId != null) void handleEndCurrentAndSwitch(limitTargetId); }}
-        endCurrentLabel="今の旅行を終了して、この旅行に切り替える"
-        confirmEndLabel="終了して切り替える"
+        endCurrentLabel={tr('trip.limit.endAndSwitch')}
+        confirmEndLabel={tr('trip.limit.confirmEndAndSwitch')}
       />
     </View>
   );

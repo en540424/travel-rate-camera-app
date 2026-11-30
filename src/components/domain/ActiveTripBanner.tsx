@@ -4,6 +4,7 @@ import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import type { CurrencyCode } from '@/constants/currencies';
 import { color, radius, spacing, typography } from '@/theme/tokens';
 import { formatHomeAmount, formatTripRate } from '@/utils/format';
+import { useT } from '@/i18n';
 
 export interface ActiveTripBannerProps {
   tripName: string;
@@ -29,6 +30,7 @@ export function ActiveTripBanner({
   onPress,
   style,
 }: ActiveTripBannerProps) {
+  const t = useT();
   return (
     <Pressable onPress={onPress} disabled={onPress == null} style={[styles.container, style]}>
       <View style={styles.header}>
@@ -40,12 +42,12 @@ export function ActiveTripBanner({
       <Text style={styles.rate}>{formatTripRate(rate, currency, homeCurrency)}</Text>
       <View style={styles.budgetRow}>
         <View>
-          <Text style={styles.budgetLabel}>予算</Text>
+          <Text style={styles.budgetLabel}>{t('tripCreated.summary.budget')}</Text>
           <Text style={styles.budgetValue}>{formatHomeAmount(budgetJpy, homeCurrency)}</Text>
         </View>
         {remainingBudgetJpy != null && (
           <View style={styles.budgetItemRight}>
-            <Text style={styles.budgetLabel}>残り</Text>
+            <Text style={styles.budgetLabel}>{t('home.summary.remainingLabel')}</Text>
             <Text style={[styles.budgetValue, styles.remaining]}>{formatHomeAmount(remainingBudgetJpy, homeCurrency)}</Text>
           </View>
         )}
