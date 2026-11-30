@@ -19,15 +19,16 @@ import type { PhotoBlockTranslation, PhotoTranslationState } from '@/hooks/use-p
 import { annotatePhotoBlockPrices, extractTranslationPrices } from '@/lib/live-text-core';
 import { canRetryPhotoTranslation, countPhotoTranslationProgress } from '@/lib/photo-translation-core';
 import type { MemoTranslationErrorCode } from '@/lib/translation-types';
+import { type MessageKey, useT } from '@/i18n';
 import { color, radius, shadow, spacing } from '@/theme/tokens';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
 
-const TRANSLATION_ERROR_MESSAGES: Partial<Record<MemoTranslationErrorCode, string>> = {
-  unsupported_os: '翻訳はiOS 18以降で利用できます。読み取った原文のみ表示しています。',
-  unsupported_language: 'この言語の組み合わせには対応していません。翻訳元・翻訳先を変えてお試しください。',
-  host_unavailable: '翻訳を開始できませんでした。もう一度お試しください。',
-  translation_failed: '一部を翻訳できませんでした。通信状況を確認してもう一度お試しください。',
-  cancelled: '翻訳が中断されました。もう一度お試しください。',
+const TRANSLATION_ERROR_MESSAGE_KEYS: Partial<Record<MemoTranslationErrorCode, MessageKey>> = {
+  unsupported_os: 'photoTranslation.error.unsupportedOs',
+  unsupported_language: 'photoTranslation.error.unsupportedLanguage',
+  host_unavailable: 'translation.error.hostUnavailable',
+  translation_failed: 'photoTranslation.error.partialFailed',
+  cancelled: 'photoTranslation.error.cancelled',
 };
 
 export type PhotoTranslationPanelProps = {
@@ -55,6 +56,7 @@ const EMPTY_BLOCKS: PhotoBlockTranslation[] = [];
 
 /** 「$12.50（約¥2,038）」の並び。レート未設定なら「（レート未設定）」 */
 function PriceLine({ amounts, conversion }: { amounts: readonly number[]; conversion: TranslationPriceConversion }) {
+  const t = useT();
   return (
     <View style={styles.priceLine}>
       {amounts.map((amount, index) => {
@@ -63,7 +65,7 @@ function PriceLine({ amounts, conversion }: { amounts: readonly number[]; conver
           <View key={`${index}:${amount}`} style={styles.priceChip}>
             <ThemedText style={styles.priceForeign}>{price.foreign}</ThemedText>
             <ThemedText style={price.jpy != null ? styles.priceJpy : styles.priceNoRate}>
-              {price.jpy != null ? `（${price.jpy}）` : '（レート未設定）'}
+              {price.jpy != null ? t('photoTranslation.price.jpyWrap', { jpy: price.jpy }) : t('photoTranslation.price.noRate')}
             </ThemedText>
           </View>
         );
@@ -86,6 +88,7 @@ export function PhotoTranslationPanel({
   priceConversion,
   onOpenPhoto,
 }: PhotoTranslationPanelProps) {
+  const t = useT();
   const blocks = state.phase === 'translating' || state.phase === 'done' ? state.blocks : EMPTY_BLOCKS;
 
   // 段落ごとの価格（原文から読む。翻訳の進み具合とは関係なく、読み取った時点から出す）
@@ -100,17 +103,17 @@ export function PhotoTranslationPanel({
   if (state.phase === 'idle') {
     return (
       <View style={styles.introCard}>
-        <ThemedText style={styles.introTitle}>写真の文章をまとめて翻訳</ThemedText>
+        <ThemedText style={styles.introTitle}>{t('photoTranslation.intro.title')}</ThemedText>
         <ThemedText style={styles.introBody}>
-          メニュー・商品説明・注意書き・看板など、長い文章も段落ごとに読み取って翻訳します。写真は保存されません。
+          {t('photoTranslation.intro.body')}
         </ThemedText>
         <PrimaryButton
-          title="写真を撮る"
+          title={t('photoTranslation.takePhoto')}
           onPress={onTakePhoto}
           icon={<SymbolView name={{ ios: 'camera.fill', android: 'photo_camera', web: 'photo_camera' }} tintColor="#fff" size={17} />}
         />
         <SecondaryButton
-          title="写真を選ぶ"
+          title={t('photoTranslation.pickPhoto')}
           onPress={onPickPhoto}
           icon={<SymbolView name={{ ios: 'photo.on.rectangle', android: 'image', web: 'image' }} tintColor={color.text} size={17} />}
         />
@@ -130,6 +133,8 @@ export function PhotoTranslationPanel({
   const hasTranslation = blocks.some((block) => block.translated != null);
   const progress = countPhotoTranslationProgress(blocks);
   const canRetry = state.phase === 'done' && canRetryPhotoTranslation(state.errorCode, state.blocks);
+  const errorMessageKey =
+    state.phase === 'done' && state.errorCode != null ? TRANSLATION_ERROR_MESSAGE_KEYS[state.errorCode] : undefined;
 
   return (
     <View style={styles.wrap}>
@@ -139,7 +144,7 @@ export function PhotoTranslationPanel({
           surface="photoTranslation"
           borderRadius={radius.card}
           onPress={() => onOpenPhoto(uri)}
-          accessibilityLabel="写真を拡大して見る"
+          accessibilityLabel={t('photoTranslation.zoom.a11y')}
           overlay={
             <View style={styles.zoomBadge} pointerEvents="none">
               <SymbolView
@@ -147,7 +152,7 @@ export function PhotoTranslationPanel({
                 tintColor="#fff"
                 size={12}
               />
-              <ThemedText style={styles.zoomBadgeText}>タップで拡大</ThemedText>
+              <ThemedText style={styles.zoomBadgeText}>{t('photoTranslation.zoom.badge')}</ThemedText>
             </View>
           }
         />
@@ -156,32 +161,32 @@ export function PhotoTranslationPanel({
       <View style={styles.photoActions}>
         <Pressable style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]} onPress={onTakePhoto}>
           <SymbolView name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} tintColor={color.primaryDark} size={15} />
-          <ThemedText style={styles.smallBtnText}>撮り直す</ThemedText>
+          <ThemedText style={styles.smallBtnText}>{t('photoTranslation.retake')}</ThemedText>
         </Pressable>
         <Pressable style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]} onPress={onPickPhoto}>
           <SymbolView name={{ ios: 'photo.on.rectangle', android: 'image', web: 'image' }} tintColor={color.primaryDark} size={15} />
-          <ThemedText style={styles.smallBtnText}>写真を選ぶ</ThemedText>
+          <ThemedText style={styles.smallBtnText}>{t('photoTranslation.pickPhoto')}</ThemedText>
         </Pressable>
-        <GhostButton title="クリア" onPress={onClear} />
+        <GhostButton title={t('translation.clear')} onPress={onClear} />
       </View>
 
       {state.phase === 'recognizing' && (
         <View style={styles.progress}>
           <ActivityIndicator color={color.primaryDark} />
-          <ThemedText style={styles.progressText}>文字を読み取っています…</ThemedText>
+          <ThemedText style={styles.progressText}>{t('photoTranslation.recognizing')}</ThemedText>
         </View>
       )}
 
       {state.phase === 'no_text' && (
-        <ErrorMessage message="文字が見つかりませんでした。明るい場所で、文字が大きくはっきり写るように撮影してください。" />
+        <ErrorMessage message={t('photoTranslation.noText')} />
       )}
 
       {state.phase === 'error' && (
         <ErrorMessage
           message={
             state.reason === 'ocr_unavailable'
-              ? 'この端末では写真の文字を読み取れません。'
-              : '文字を読み取れませんでした。もう一度お試しください。'
+              ? t('photoTranslation.error.ocrUnavailable')
+              : t('photoTranslation.error.ocrFailed')
           }
         />
       )}
@@ -189,8 +194,8 @@ export function PhotoTranslationPanel({
       {(state.phase === 'translating' || state.phase === 'done') && (
         <View style={styles.resultCard}>
           <View style={styles.resultHeader}>
-            <ThemedText style={styles.resultLabel}>写真の翻訳</ThemedText>
-            <ThemedText style={styles.resultCount}>{visibleBlocks.length}件</ThemedText>
+            <ThemedText style={styles.resultLabel}>{t('photoTranslation.result.label')}</ThemedText>
+            <ThemedText style={styles.resultCount}>{t('photoTranslation.result.count', { count: visibleBlocks.length })}</ThemedText>
           </View>
 
           {state.phase === 'translating' && (
@@ -198,8 +203,8 @@ export function PhotoTranslationPanel({
               <ActivityIndicator size="small" color={color.primaryDark} />
               <ThemedText style={styles.progressText}>
                 {state.needsDownload
-                  ? '翻訳データのダウンロードが必要です。Appleの案内が表示されたら「ダウンロード」を選んでください（完了まで時間がかかる場合があります）'
-                  : `翻訳しています…（${progress.translated}/${progress.total}件）`}
+                  ? t('photoTranslation.progress.needsDownload')
+                  : t('photoTranslation.progress.translating', { translated: progress.translated, total: progress.total })}
               </ThemedText>
             </View>
           )}
@@ -208,10 +213,10 @@ export function PhotoTranslationPanel({
             <View style={styles.errorWrap}>
               <ThemedText style={styles.note}>
                 {state.needsDownload
-                  ? 'ダウンロード中はそのままお待ちください。案内が出ない・進まない場合は、やり直してください。'
-                  : '時間がかかっています。初回は言語データの準備に時間がかかることがあります。このまま待つか、やり直してください。'}
+                  ? t('photoTranslation.slow.needsDownload')
+                  : t('photoTranslation.slow.waiting')}
               </ThemedText>
-              <GhostButton title="やり直す" tone="primary" onPress={onRetry} />
+              <GhostButton title={t('photoTranslation.redo')} tone="primary" onPress={onRetry} />
             </View>
           )}
 
@@ -226,7 +231,7 @@ export function PhotoTranslationPanel({
                     {block.translated}
                   </ThemedText>
                 ) : block.sourceLanguage == null ? null : (
-                  <ThemedText style={styles.blockPending}>{state.phase === 'done' ? '翻訳できませんでした' : '…'}</ThemedText>
+                  <ThemedText style={styles.blockPending}>{state.phase === 'done' ? t('photoTranslation.block.failed') : '…'}</ThemedText>
                 )}
                 {!priceOnly && (
                   <ThemedText style={block.translated != null ? styles.blockOriginal : styles.blockOriginalOnly} selectable>
@@ -244,11 +249,10 @@ export function PhotoTranslationPanel({
             <View style={styles.errorWrap}>
               <ErrorMessage
                 message={
-                  (state.errorCode != null ? TRANSLATION_ERROR_MESSAGES[state.errorCode] : undefined) ??
-                  '翻訳できなかった項目があります。'
+                  t(errorMessageKey ?? 'photoTranslation.error.someFailed')
                 }
               />
-              {canRetry && <GhostButton title="もう一度翻訳する" tone="primary" onPress={onRetry} />}
+              {canRetry && <GhostButton title={t('photoTranslation.retry')} tone="primary" onPress={onRetry} />}
             </View>
           )}
 
@@ -259,14 +263,14 @@ export function PhotoTranslationPanel({
                 style={({ pressed }) => [styles.actionBtn, isSpeaking && styles.actionBtnActive, pressed && styles.pressed]}
                 onPress={() => onSpeak(translatedText)}
                 accessibilityRole="button"
-                accessibilityLabel={isSpeaking ? '読み上げを停止' : '訳文を読み上げる'}>
+                accessibilityLabel={isSpeaking ? t('translation.speak.stopLabel') : t('translation.speak.startLabel')}>
                 <SymbolView
                   name={{ ios: isSpeaking ? 'stop.fill' : 'speaker.wave.2.fill', android: 'volume_up', web: 'volume_up' }}
                   tintColor={isSpeaking ? '#fff' : color.primaryDark}
                   size={15}
                 />
                 <ThemedText style={[styles.actionBtnText, isSpeaking && styles.actionBtnTextActive]}>
-                  {isSpeaking ? '停止' : '読み上げ'}
+                  {isSpeaking ? t('translation.stop') : t('translation.speak.label')}
                 </ThemedText>
               </Pressable>
             )}
@@ -276,19 +280,19 @@ export function PhotoTranslationPanel({
                 onPress={() => onCopy(translatedText)}
                 accessibilityRole="button">
                 <SymbolView name={{ ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }} tintColor={color.primaryDark} size={15} />
-                <ThemedText style={styles.actionBtnText}>コピー</ThemedText>
+                <ThemedText style={styles.actionBtnText}>{t('translation.copy')}</ThemedText>
               </Pressable>
             )}
             <Pressable
               style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}
               onPress={() => onUseAsInput(originalText)}
               accessibilityRole="button"
-              accessibilityLabel="読み取った原文をテキスト入力へ移して編集する">
+              accessibilityLabel={t('photoTranslation.useAsInput.a11y')}>
               <SymbolView name={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }} tintColor={color.primaryDark} size={15} />
-              <ThemedText style={styles.actionBtnText}>原文を編集</ThemedText>
+              <ThemedText style={styles.actionBtnText}>{t('photoTranslation.useAsInput')}</ThemedText>
             </Pressable>
           </View>
-          {speakFailed && <ThemedText style={styles.note}>読み上げできませんでした</ThemedText>}
+          {speakFailed && <ThemedText style={styles.note}>{t('translation.tts.failed')}</ThemedText>}
         </View>
       )}
 

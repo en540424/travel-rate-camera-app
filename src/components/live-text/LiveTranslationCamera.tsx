@@ -75,6 +75,7 @@ import {
   type LiveTextFrame,
   type Size,
 } from '@/lib/live-text-core';
+import { useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
 import { formatRate } from '@/utils/format';
@@ -138,6 +139,7 @@ export function LiveTranslationCamera({
   onCapture,
   priceConversion,
 }: LiveTranslationCameraProps) {
+  const t = useT();
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
   const [cameraReady, setCameraReady] = useState(false);
@@ -415,14 +417,14 @@ export function LiveTranslationCamera({
     const alreadyDenied = !permission.canAskAgain;
     return (
       <View style={styles.permissionBox}>
-        <ThemedText style={styles.permissionText}>カメラで翻訳するには、カメラへのアクセスが必要です</ThemedText>
+        <ThemedText style={styles.permissionText}>{t('liveTranslation.permission.required')}</ThemedText>
         {alreadyDenied ? (
           <Pressable style={styles.permissionBtn} onPress={() => void Linking.openSettings()}>
-            <ThemedText style={styles.permissionBtnText}>設定アプリで許可する</ThemedText>
+            <ThemedText style={styles.permissionBtnText}>{t('camera.permission.openSettings')}</ThemedText>
           </Pressable>
         ) : (
           <Pressable style={styles.permissionBtn} onPress={() => void requestPermission()}>
-            <ThemedText style={styles.permissionBtnText}>許可する</ThemedText>
+            <ThemedText style={styles.permissionBtnText}>{t('camera.permission.allow')}</ThemedText>
           </Pressable>
         )}
       </View>
@@ -431,16 +433,16 @@ export function LiveTranslationCamera({
 
   const statusLabel =
     scannerStatus === 'unavailable'
-      ? 'このカメラではライブ翻訳を使えません'
+      ? t('liveTranslation.status.unavailable')
       : !cameraReady || scannerStatus === 'waiting' || scannerStatus === 'off'
-        ? 'カメラを準備しています…'
+        ? t('liveTranslation.status.preparing')
         : zoomSettling
-          ? '読み取り直しています…'
+          ? t('liveTranslation.status.rereading')
           : rows.length === 0 && priceRows.length === 0
-          ? '文字にカメラを向けてください'
+          ? t('liveTranslation.status.pointCamera')
           : translationSupported === false
-            ? '翻訳はiOS 18以降で利用できます'
-            : 'ライブ翻訳中';
+            ? t('liveTranslation.status.iosRequired')
+            : t('liveTranslation.status.active');
 
   return (
     <View style={styles.root}>
@@ -484,7 +486,7 @@ export function LiveTranslationCamera({
 
         {zoomed && (
           <View style={styles.zoomChip} pointerEvents="none">
-            <ThemedText style={styles.statusText}>拡大中</ThemedText>
+            <ThemedText style={styles.statusText}>{t('liveTranslation.zoomed')}</ThemedText>
           </View>
         )}
 
@@ -503,10 +505,10 @@ export function LiveTranslationCamera({
                 accessibilityRole="button">
                 <ThemedText style={styles.noticeText} numberOfLines={2}>
                   {notice.status === 'unsupported'
-                    ? `${getLanguageDisplayName(notice.sourceLanguage)}の翻訳には対応していません`
+                    ? t('liveTranslation.notice.unsupported', { language: getLanguageDisplayName(notice.sourceLanguage) })
                     : notice.status === 'needs_download'
-                      ? `${getLanguageDisplayName(notice.sourceLanguage)}の翻訳データが必要です（タップでダウンロード）`
-                      : `${getLanguageDisplayName(notice.sourceLanguage)}を翻訳できませんでした（タップで再試行）`}
+                      ? t('liveTranslation.notice.needsDownload', { language: getLanguageDisplayName(notice.sourceLanguage) })
+                      : t('liveTranslation.notice.failed', { language: getLanguageDisplayName(notice.sourceLanguage) })}
                 </ThemedText>
               </Pressable>
             )}
@@ -518,13 +520,13 @@ export function LiveTranslationCamera({
                 {priceRows.slice(0, MAX_FRAME_PRICE_ROWS).map((row, index) => (
                   <View key={row.id} style={[styles.priceStripRow, index > 0 && styles.priceStripDivider]}>
                     <ThemedText style={[styles.priceStripName, row.name == null && styles.priceStripNameUnknown]} numberOfLines={1}>
-                      {row.name ?? '価格'}
+                      {row.name ?? t('liveTranslation.price.unnamed')}
                     </ThemedText>
                     <ThemedText style={styles.priceStripForeign} numberOfLines={1}>
                       {row.foreign}
                     </ThemedText>
                     <ThemedText style={row.jpy != null ? styles.priceStripJpy : styles.priceStripNoRate} numberOfLines={1}>
-                      {row.jpy ?? 'レート未設定'}
+                      {row.jpy ?? t('converter.rateUnset')}
                     </ThemedText>
                   </View>
                 ))}
@@ -536,35 +538,35 @@ export function LiveTranslationCamera({
         {isCapturing && (
           <View pointerEvents="none" style={styles.capturingOverlay}>
             <ActivityIndicator color="#fff" />
-            <ThemedText style={styles.capturingText}>撮影しています…</ThemedText>
+            <ThemedText style={styles.capturingText}>{t('liveTranslation.capturing')}</ThemedText>
           </View>
         )}
       </View>
       </GestureDetector>
 
       <PrimaryButton
-        title="撮影して詳しく翻訳"
+        title={t('liveTranslation.capture.button')}
         onPress={() => void handleCapture()}
         loading={isCapturing}
         disabled={!cameraReady}
       />
       <ThemedText style={styles.caption}>
-        ピンチ・ダブルタップで拡大できます。メニューの説明や注意書きなど長い文章は、撮影すると段落ごとにまとめて翻訳します
+        {t('liveTranslation.caption')}
       </ThemedText>
-      {captureFailed && <ThemedText style={styles.errorText}>撮影できませんでした。もう一度お試しください。</ThemedText>}
+      {captureFailed && <ThemedText style={styles.errorText}>{t('liveTranslation.captureFailed')}</ThemedText>}
 
       {/* 見えている価格と円換算（枠の中の帯に入りきらない分も含めて一覧で出す） */}
       {priceConversion != null && priceRows.length > 0 && (
         <View style={styles.listCard}>
           <View style={styles.listTitleRow}>
-            <ThemedText style={styles.listTitle}>見えている価格（円換算）</ThemedText>
+            <ThemedText style={styles.listTitle}>{t('liveTranslation.list.prices')}</ThemedText>
             <ThemedText style={styles.listRate}>{formatRate(priceConversion.rate, priceConversion.currency)}</ThemedText>
           </View>
           {priceRows.map((row, index) => (
             <View key={row.id} style={[styles.priceListRow, index > 0 && styles.listRowDivider]}>
               <View style={styles.priceListText}>
                 <ThemedText style={styles.listTranslated} numberOfLines={2}>
-                  {row.name ?? '価格'}
+                  {row.name ?? t('liveTranslation.price.unnamed')}
                 </ThemedText>
                 {row.description != null && (
                   <ThemedText style={styles.listDescription} numberOfLines={2}>
@@ -580,7 +582,7 @@ export function LiveTranslationCamera({
               <View style={styles.priceListAmount}>
                 <ThemedText style={styles.priceListForeign}>{row.foreign}</ThemedText>
                 <ThemedText style={row.jpy != null ? styles.priceListJpy : styles.priceListNoRate}>
-                  {row.jpy ?? 'レート未設定'}
+                  {row.jpy ?? t('converter.rateUnset')}
                 </ThemedText>
               </View>
             </View>
@@ -591,7 +593,7 @@ export function LiveTranslationCamera({
       {/* 位置が揺れても読めるよう、見えている文字の訳を一覧でも出す */}
       {rows.length > 0 && (
         <View style={styles.listCard}>
-          <ThemedText style={styles.listTitle}>見えている文字</ThemedText>
+          <ThemedText style={styles.listTitle}>{t('liveTranslation.list.text')}</ThemedText>
           {rows.map(({ entry, translated }, index) => (
             <View key={entry.id} style={[styles.listRow, index > 0 && styles.listRowDivider]}>
               <ThemedText style={styles.listTranslated} numberOfLines={2}>

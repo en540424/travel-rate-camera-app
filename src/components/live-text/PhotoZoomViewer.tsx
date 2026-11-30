@@ -34,6 +34,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import { useT } from '@/i18n';
 import { isDoubleTap, isPhotoTap, zoomRectAround, type PhotoTap } from '@/lib/photo-zoom-core';
 
 /** ピンチで拡大できる最大倍率（メニューの小さな文字を読める程度） */
@@ -52,6 +53,7 @@ export type PhotoZoomViewerProps = {
 type TouchStart = { x: number; y: number; time: number; maxTouches: number };
 
 export function PhotoZoomViewer({ uri, visible, onClose }: PhotoZoomViewerProps) {
+  const t = useT();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
@@ -147,13 +149,13 @@ export function PhotoZoomViewer({ uri, visible, onClose }: PhotoZoomViewerProps)
               onPress={resetZoom}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="元の大きさに戻す">
+              accessibilityLabel={t('photoZoom.reset.a11y')}>
               <SymbolView
                 name={{ ios: 'arrow.down.right.and.arrow.up.left', android: 'zoom_out_map', web: 'zoom_out_map' }}
                 tintColor="#fff"
                 size={14}
               />
-              <ThemedText style={styles.pillBtnText}>元の大きさ</ThemedText>
+              <ThemedText style={styles.pillBtnText}>{t('photoZoom.reset')}</ThemedText>
             </Pressable>
           ) : (
             <View />
@@ -163,14 +165,14 @@ export function PhotoZoomViewer({ uri, visible, onClose }: PhotoZoomViewerProps)
             onPress={handleClose}
             hitSlop={12}
             accessibilityRole="button"
-            accessibilityLabel="拡大表示を閉じる">
+            accessibilityLabel={t('photoZoom.close.a11y')}>
             <SymbolView name={{ ios: 'xmark', android: 'close', web: 'close' }} tintColor="#fff" size={17} weight="bold" />
           </Pressable>
         </View>
 
         {!zoomed && (
           <View style={[styles.hint, { bottom: insets.bottom + 16 }]} pointerEvents="none">
-            <ThemedText style={styles.hintText}>ピンチ・ダブルタップで拡大できます</ThemedText>
+            <ThemedText style={styles.hintText}>{t('photoZoom.hint')}</ThemedText>
           </View>
         )}
       </View>

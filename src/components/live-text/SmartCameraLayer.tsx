@@ -23,6 +23,7 @@ import {
   type Size,
   type SmartCameraEntry,
 } from '@/lib/live-text-core';
+import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
 import { convert } from '@/utils/currency';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
@@ -65,6 +66,7 @@ export function SmartCameraLayer({
   cameraReady,
   paused,
 }: SmartCameraLayerProps) {
+  const t = useT();
   const [viewSize, setViewSize] = useState<Size | null>(null);
   const [scannerStatus, setScannerStatus] = useState<LiveTextScannerStatus>('off');
   // 映像出力をsessionへ付けておくか（利用者のON/OFFとカメラ準備だけで決め、タブ切替では付け外ししない）
@@ -111,10 +113,10 @@ export function SmartCameraLayer({
       const jpyAmount = rate > 0 ? convert(entry.amount, rate, 'TO_JPY') : 0;
       return {
         id: entry.id,
-        primary: hasTranslation ? translated : (original ?? '価格'),
+        primary: hasTranslation ? translated : (original ?? t('liveTranslation.price.unnamed')),
         secondary: hasTranslation ? original : null,
         price: formatForeign(entry.amount, currency),
-        jpy: rate > 0 && Number.isFinite(jpyAmount) ? `約${formatJpy(jpyAmount)}` : null,
+        jpy: rate > 0 && Number.isFinite(jpyAmount) ? t('smartCamera.approxJpy', { amount: formatJpy(jpyAmount) }) : null,
       };
     }
     return {
@@ -153,14 +155,14 @@ export function SmartCameraLayer({
         hitSlop={6}
         accessibilityRole="switch"
         accessibilityState={{ checked: enabled, disabled: paused }}
-        accessibilityLabel="かざして翻訳・円換算">
+        accessibilityLabel={t('smartCamera.toggle.a11y')}>
         <SymbolView
           name={{ ios: 'character.bubble', android: 'translate', web: 'translate' }}
           tintColor={enabled ? color.primaryAccent : 'rgba(255,255,255,0.7)'}
           size={14}
         />
         <ThemedText style={[styles.toggleText, !enabled && styles.toggleTextOff]}>
-          {enabled ? '翻訳・円換算 ON' : '翻訳・円換算 OFF'}
+          {enabled ? t('smartCamera.toggle.on') : t('smartCamera.toggle.off')}
         </ThemedText>
       </Pressable>
 
@@ -176,10 +178,10 @@ export function SmartCameraLayer({
               accessibilityRole="button">
               <ThemedText style={styles.noticeText} numberOfLines={2}>
                 {notice.status === 'unsupported'
-                  ? `${getLanguageDisplayName(notice.sourceLanguage)}の翻訳には対応していません`
+                  ? t('liveTranslation.notice.unsupported', { language: getLanguageDisplayName(notice.sourceLanguage) })
                   : notice.status === 'needs_download'
-                    ? `${getLanguageDisplayName(notice.sourceLanguage)}の翻訳データが必要です（タップでダウンロード）`
-                    : `${getLanguageDisplayName(notice.sourceLanguage)}を翻訳できませんでした（タップで再試行）`}
+                    ? t('liveTranslation.notice.needsDownload', { language: getLanguageDisplayName(notice.sourceLanguage) })
+                    : t('liveTranslation.notice.failed', { language: getLanguageDisplayName(notice.sourceLanguage) })}
               </ThemedText>
             </Pressable>
           )}
@@ -204,7 +206,7 @@ export function SmartCameraLayer({
                         {row.price}
                       </ThemedText>
                       <ThemedText style={row.jpy != null ? styles.jpy : styles.noRate} numberOfLines={1}>
-                        {row.jpy ?? 'レート未設定'}
+                        {row.jpy ?? t('converter.rateUnset')}
                       </ThemedText>
                     </View>
                   )}
@@ -214,7 +216,7 @@ export function SmartCameraLayer({
           ) : (
             showHint && (
               <View style={styles.hint} pointerEvents="none">
-                <ThemedText style={styles.hintText}>商品名や値札にかざすと、翻訳と円換算を表示します</ThemedText>
+                <ThemedText style={styles.hintText}>{t('smartCamera.hint')}</ThemedText>
               </View>
             )
           )}
