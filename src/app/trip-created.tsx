@@ -7,16 +7,16 @@ import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { formatHomeAmount, formatManualRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
-import { useT } from '@/i18n';
+import { type TypedTranslator, useT } from '@/i18n';
 
-function dateRange(start: string | null, end: string | null): string {
+function dateRange(start: string | null, end: string | null, t: TypedTranslator): string {
   const fmt = (s: string) => {
     const [, m, d] = s.split('-');
     return m && d ? `${parseInt(m, 10)}/${parseInt(d, 10)}` : s;
   };
   if (start && end) return `${fmt(start)} – ${fmt(end)}`;
   if (start) return `${fmt(start)} –`;
-  return '未設定';
+  return t('tripCreated.unset');
 }
 
 export default function TripCreatedScreen() {
@@ -49,39 +49,39 @@ export default function TripCreatedScreen() {
         </View>
 
         <ThemedText style={styles.title}>
-          {activeTrip ? `${activeTrip.name} を作成しました` : '旅行を作成しました'}
+          {activeTrip ? t('tripCreated.title.named', { name: activeTrip.name }) : t('tripCreated.title.plain')}
         </ThemedText>
         <ThemedText style={styles.body}>
           {homeCurrency === 'JPY'
-            ? 'この旅行がアクティブになりました。カメラで読み取った価格は円換算で記録されます。'
+            ? t('tripCreated.body.jpy')
             : t('tripCreated.body', { currency: homeCurrency })}
         </ThemedText>
 
         {activeTrip && (
           <View style={styles.summary}>
             <View style={styles.sumRow}>
-              <ThemedText style={styles.sumLabel}>レート</ThemedText>
+              <ThemedText style={styles.sumLabel}>{t('tripCreated.summary.rate')}</ThemedText>
               <ThemedText style={[styles.sumValue, rateNeedsSetup && styles.sumValueWarn]}>
                 {isDomesticTrip(activeTrip)
                   ? homeCurrency === 'JPY'
-                    ? '円のみ'
+                    ? t('trip.homeOnly.jpy')
                     : t('trip.homeOnly', { currency: homeCurrency })
                   : activeTrip.manual_rate > 0
                     ? formatManualRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency)
-                    : '未設定'}
+                    : t('tripCreated.unset')}
               </ThemedText>
             </View>
             <View style={styles.sumSep} />
             <View style={styles.sumRow}>
-              <ThemedText style={styles.sumLabel}>予算</ThemedText>
+              <ThemedText style={styles.sumLabel}>{t('tripCreated.summary.budget')}</ThemedText>
               <ThemedText style={styles.sumValue}>
-                {activeTrip.budget_jpy > 0 ? formatHomeAmount(activeTrip.budget_jpy, tripHomeCurrency(activeTrip)) : '未設定'}
+                {activeTrip.budget_jpy > 0 ? formatHomeAmount(activeTrip.budget_jpy, tripHomeCurrency(activeTrip)) : t('tripCreated.unset')}
               </ThemedText>
             </View>
             <View style={styles.sumSep} />
             <View style={styles.sumRow}>
-              <ThemedText style={styles.sumLabel}>期間</ThemedText>
-              <ThemedText style={styles.sumValue}>{dateRange(activeTrip.started_at, activeTrip.ended_at)}</ThemedText>
+              <ThemedText style={styles.sumLabel}>{t('tripCreated.summary.period')}</ThemedText>
+              <ThemedText style={styles.sumValue}>{dateRange(activeTrip.started_at, activeTrip.ended_at, t)}</ThemedText>
             </View>
           </View>
         )}
@@ -89,23 +89,23 @@ export default function TripCreatedScreen() {
         {rateNeedsSetup ? (
           <ThemedText style={styles.rateHintWarn}>
             {homeCurrency === 'JPY'
-              ? 'この旅行で使うレートを設定してください。設定するまで円換算は表示されません。'
+              ? t('tripCreated.rateHintWarn.jpy')
               : t('tripCreated.rateHintWarn', { currency: homeCurrency })}
           </ThemedText>
         ) : (
           activeTrip && !isDomesticTrip(activeTrip) && (
             <ThemedText style={styles.rateHint}>
-              レートはあとから設定画面で変更できます。
+              {t('tripCreated.rateHint')}
             </ThemedText>
           )
         )}
 
         <View style={styles.actions}>
           {rateNeedsSetup ? (
-            <SecondaryButton title="レートを設定する" onPress={openRateSetup} />
+            <SecondaryButton title={t('tripCreated.button.setRate')} onPress={openRateSetup} />
           ) : null}
-          <PrimaryButton title="📷 カメラを開く" onPress={openCamera} />
-          <GhostButton title="旅行一覧へ" onPress={openList} />
+          <PrimaryButton title={t('tripCreated.button.camera')} onPress={openCamera} />
+          <GhostButton title={t('tripCreated.button.list')} onPress={openList} />
         </View>
       </ScrollView>
     </View>

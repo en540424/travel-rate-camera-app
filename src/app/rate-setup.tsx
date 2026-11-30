@@ -53,9 +53,9 @@ export default function RateSetupScreen() {
     } catch (err) {
       console.warn('[rate-setup save error]', err);
       Alert.alert(
-        '保存できませんでした',
-        'レートの保存中にエラーが発生しました。もう一度お試しください。',
-        [{ text: 'OK' }],
+        t('trip.alert.saveFailed.title'),
+        t('rateSetup.alert.saveFailed.body'),
+        [{ text: t('common.ok') }],
       );
     }
   }
@@ -63,8 +63,8 @@ export default function RateSetupScreen() {
   if (!activeTrip) {
     return (
       <View style={[styles.screen, styles.center]}>
-        <ThemedText style={styles.missingText}>旅行が選択されていません</ThemedText>
-        <ThemedText style={styles.missingSub}>先に旅行を作成・選択してください。</ThemedText>
+        <ThemedText style={styles.missingText}>{t('rateSetup.noTrip.title')}</ThemedText>
+        <ThemedText style={styles.missingSub}>{t('rateSetup.noTrip.body')}</ThemedText>
       </View>
     );
   }
@@ -80,13 +80,13 @@ export default function RateSetupScreen() {
               {isJpy ? (
                 <View style={styles.heroDirRow}>
                   <CurrencyFlagImage currency={homeCurrency} size={13} outlined />
-                  <ThemedText style={styles.heroDir}>国内</ThemedText>
+                  <ThemedText style={styles.heroDir}>{t('rateSetup.hero.domestic')}</ThemedText>
                 </View>
               ) : (
                 <ThemedText style={styles.heroDir}>{`${currency} → ${homeCurrency}`}</ThemedText>
               )}
             </View>
-            <ThemedText style={styles.heroLabel}>現在のレート</ThemedText>
+            <ThemedText style={styles.heroLabel}>{t('rateSetup.hero.label')}</ThemedText>
             <ThemedText
               style={styles.heroRate}
               numberOfLines={1}
@@ -94,25 +94,25 @@ export default function RateSetupScreen() {
               minimumFontScale={0.55}>
               {isJpy
                 ? homeCurrency === 'JPY'
-                  ? '円のみ（換算なし）'
+                  ? t('rateSetup.homeOnlyNoConversion.jpy')
                   : t('rateSetup.homeOnlyNoConversion', { currency: homeCurrency })
                 : activeTrip.manual_rate > 0
                   ? formatManualRate(activeTrip.manual_rate, currency, homeCurrency)
-                  : 'レート未設定'}
+                  : t('converter.rateUnset')}
             </ThemedText>
           </View>
 
           {isJpy ? (
             <ThemedText style={styles.jpyNote}>
               {homeCurrency === 'JPY'
-                ? 'この旅行は日本円（国内モード）のため、為替レートの設定は不要です。'
+                ? t('rateSetup.domesticNote.jpy')
                 : t('rateSetup.domesticNote', { currency: homeCurrency })}
             </ThemedText>
           ) : (
             <>
               {/* レート入力 */}
               <View style={styles.field}>
-                <ThemedText style={styles.label}>レートを変更</ThemedText>
+                <ThemedText style={styles.label}>{t('rateSetup.change.label')}</ThemedText>
                 <View style={styles.rateRow}>
                   <ThemedText style={styles.ratePrefix}>1 {currency} =</ThemedText>
                   {/* 通貨ごとの桁感に合わせた入力例。実勢レートではないため「例」と明示する */}
@@ -121,11 +121,11 @@ export default function RateSetupScreen() {
                     value={rate}
                     onChangeText={setRate}
                     keyboardType="decimal-pad"
-                    placeholder={`例 ${getRateInputExampleForHome(currency, homeCurrency)}`}
+                    placeholder={t('trip.form.rate.example', { example: getRateInputExampleForHome(currency, homeCurrency) })}
                     placeholderTextColor={color.faint2}
                     returnKeyType="done"
                   />
-                  <ThemedText style={styles.rateSuffix}>{homeCurrency === 'JPY' ? '円' : homeCurrency}</ThemedText>
+                  <ThemedText style={styles.rateSuffix}>{homeCurrency === 'JPY' ? t('trip.form.rate.suffix.jpy') : homeCurrency}</ThemedText>
                 </View>
                 <NumberInputError result={rateParse} text={rate} />
               </View>
@@ -134,14 +134,14 @@ export default function RateSetupScreen() {
               <View style={styles.noteCard}>
                 <ThemedText style={styles.noteCardText}>
                   {homeCurrency === 'JPY'
-                    ? 'ⓘ 新しいレートは、これから保存する記録に使われます。すでに保存した記録の円換算額は、保存した時点のレートのまま変わりません（仕様です）。'
+                    ? t('rateSetup.savedRecordsNote.jpy')
                     : t('rateSetup.savedRecordsNote', { currency: homeCurrency })}
                 </ThemedText>
               </View>
 
               {/* 換算プレビュー */}
               <View style={styles.preview}>
-                <ThemedText style={styles.previewTitle}>換算プレビュー</ThemedText>
+                <ThemedText style={styles.previewTitle}>{t('trip.form.preview.title')}</ThemedText>
                 {examples.map((amt) => (
                   <View key={amt} style={styles.previewRow}>
                     <ThemedText style={styles.previewFrom}>
@@ -150,7 +150,7 @@ export default function RateSetupScreen() {
                     <ThemedText style={styles.previewArrow}>→</ThemedText>
                     <ThemedText style={styles.previewTo}>
                       {/* 円は今の式（整数に丸めて formatJpy）。円以外は通貨の桁で丸める formatMoney */}
-                      {validRate ? `約 ${formatHomeAmount(homeCurrency === 'JPY' ? Math.round(amt * rateNum) : amt * rateNum, homeCurrency)}` : '—'}
+                      {validRate ? t('calendar.amountApprox', { amount: formatHomeAmount(homeCurrency === 'JPY' ? Math.round(amt * rateNum) : amt * rateNum, homeCurrency) }) : '—'}
                     </ThemedText>
                   </View>
                 ))}
@@ -158,7 +158,7 @@ export default function RateSetupScreen() {
 
               <ThemedText style={styles.note}>
                 {homeCurrency === 'JPY'
-                  ? 'ⓘ 保存するとメイン画面・履歴の円換算に反映されます'
+                  ? t('rateSetup.reflectNote.jpy')
                   : t('rateSetup.reflectNote', { currency: homeCurrency })}
               </ThemedText>
             </>
@@ -175,7 +175,7 @@ export default function RateSetupScreen() {
               pressed && (isJpy || validRate) && styles.pressed,
             ]}>
             <ThemedText style={[styles.saveBtnText, !isJpy && !validRate && styles.saveBtnTextDisabled]}>
-              {isJpy ? '戻る' : 'レートを保存'}
+              {isJpy ? t('common.back') : t('rateSetup.button.save')}
             </ThemedText>
           </Pressable>
         </View>

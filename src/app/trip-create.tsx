@@ -57,19 +57,19 @@ export default function TripCreateScreen() {
     const s = startDate.trim();
     const e = endDate.trim();
     if (s !== '' && !DATE_RE.test(s)) {
-      Alert.alert('日付を確認してください', '開始日はYYYY-MM-DD形式で入力してください（例：2026-06-20）。', [{ text: 'OK' }]);
+      Alert.alert(t('trip.form.alert.date.title'), t('trip.form.alert.startDate.format'), [{ text: t('common.ok') }]);
       return null;
     }
     if (e !== '' && !DATE_RE.test(e)) {
-      Alert.alert('日付を確認してください', '終了日はYYYY-MM-DD形式で入力してください（例：2026-06-25）。', [{ text: 'OK' }]);
+      Alert.alert(t('trip.form.alert.date.title'), t('trip.form.alert.endDate.format'), [{ text: t('common.ok') }]);
       return null;
     }
     if (e !== '' && s === '') {
-      Alert.alert('開始日を確認してください', '終了日を設定する場合は、開始日も入力してください。', [{ text: 'OK' }]);
+      Alert.alert(t('trip.form.alert.startRequired.title'), t('trip.form.alert.startRequired.body'), [{ text: t('common.ok') }]);
       return null;
     }
     if (s !== '' && e !== '' && e < s) {
-      Alert.alert('終了日を確認してください', '終了日は開始日以降にしてください。', [{ text: 'OK' }]);
+      Alert.alert(t('trip.form.alert.endBeforeStart.title'), t('trip.form.alert.endBeforeStart.body'), [{ text: t('common.ok') }]);
       return null;
     }
     return { started_at: s === '' ? null : s, ended_at: e === '' ? null : e };
@@ -114,9 +114,9 @@ export default function TripCreateScreen() {
     } catch (err) {
       console.warn('[trip-create save error]', err);
       Alert.alert(
-        '保存できませんでした',
-        '旅行の作成中にエラーが発生しました。もう一度お試しください。',
-        [{ text: 'OK' }],
+        t('trip.alert.saveFailed.title'),
+        t('tripCreate.alert.saveFailed.body'),
+        [{ text: t('common.ok') }],
       );
     } finally {
       creatingRef.current = false;
@@ -130,19 +130,19 @@ export default function TripCreateScreen() {
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {/* 旅行名 */}
         <View style={styles.field}>
-          <ThemedText style={styles.label}>旅行名</ThemedText>
+          <ThemedText style={styles.label}>{t('trip.form.name.label')}</ThemedText>
           <TextInput
             style={styles.input}
             value={name}
             onChangeText={setName}
-            placeholder="旅行名を入力（例：ハワイ旅行）"
+            placeholder={t('tripCreate.name.placeholder')}
             placeholderTextColor={color.faint2}
           />
         </View>
 
         {/* 通貨 */}
         <View style={styles.field}>
-          <ThemedText style={styles.label}>通貨</ThemedText>
+          <ThemedText style={styles.label}>{t('trip.form.currency.label')}</ThemedText>
           <View style={styles.chips}>
             {CURRENCY_CODES.map((code) => {
               const selected = currency === code;
@@ -164,7 +164,7 @@ export default function TripCreateScreen() {
         {/* 為替レート＋換算プレビュー */}
         {!isJpy && (
           <View style={styles.field}>
-            <ThemedText style={styles.label}>為替レート（手入力）</ThemedText>
+            <ThemedText style={styles.label}>{t('trip.form.rate.label')}</ThemedText>
             <View style={styles.rateRow}>
               <ThemedText style={styles.ratePrefix}>1 {currency} =</ThemedText>
               <TextInput
@@ -172,19 +172,19 @@ export default function TripCreateScreen() {
                 value={rate}
                 onChangeText={setRate}
                 // 通貨ごとの桁感に合わせた入力例。実勢レートではないため「例」と明示する
-                placeholder={`例 ${getRateInputExample(currency)}`}
+                placeholder={t('trip.form.rate.example', { example: getRateInputExample(currency) })}
                 placeholderTextColor={color.faint2}
                 keyboardType="decimal-pad"
               />
-              <ThemedText style={styles.rateSuffix}>円</ThemedText>
+              <ThemedText style={styles.rateSuffix}>{t('trip.form.rate.suffix.jpy')}</ThemedText>
             </View>
             <NumberInputError result={rateParse} text={rate} />
             <View style={styles.preview}>
-              <ThemedText style={styles.previewLabel}>換算プレビュー</ThemedText>
+              <ThemedText style={styles.previewLabel}>{t('trip.form.preview.title')}</ThemedText>
               <ThemedText style={styles.previewValue}>
                 {previewJpy != null
                   ? `${CURRENCIES[currency].symbol}10 = ${formatJpy(previewJpy)}`
-                  : 'レートを入力してください'}
+                  : t('tripCreate.preview.empty')}
               </ThemedText>
             </View>
           </View>
@@ -192,7 +192,7 @@ export default function TripCreateScreen() {
 
         {/* 買い物予算 */}
         <View style={styles.field}>
-          <ThemedText style={styles.label}>買い物予算</ThemedText>
+          <ThemedText style={styles.label}>{t('trip.form.budget.label')}</ThemedText>
           <View style={styles.budgetRow}>
             <ThemedText style={styles.budgetPrefix}>¥</ThemedText>
             <TextInput
@@ -205,18 +205,18 @@ export default function TripCreateScreen() {
             />
           </View>
           <NumberInputError result={budgetParse} text={budget} integerOnly />
-          <ThemedText style={styles.hint}>予算は0以上で入力できます（0でも作成できます）</ThemedText>
+          <ThemedText style={styles.hint}>{t('tripCreate.hint.budget')}</ThemedText>
         </View>
 
         {/* 期間（任意） */}
         <View style={styles.field}>
-          <ThemedText style={styles.label}>期間（任意）</ThemedText>
+          <ThemedText style={styles.label}>{t('trip.form.period.label')}</ThemedText>
           <View style={styles.dateRow}>
             <TextInput
               style={[styles.input, styles.dateInput]}
               value={startDate}
               onChangeText={setStartDate}
-              placeholder="開始日 2026-06-20"
+              placeholder={t('trip.form.startDate.placeholder')}
               placeholderTextColor={color.faint2}
               autoCapitalize="none"
             />
@@ -224,17 +224,17 @@ export default function TripCreateScreen() {
               style={[styles.input, styles.dateInput]}
               value={endDate}
               onChangeText={setEndDate}
-              placeholder="終了日 2026-06-25"
+              placeholder={t('trip.form.endDate.placeholder')}
               placeholderTextColor={color.faint2}
               autoCapitalize="none"
             />
           </View>
           {endDate.trim() !== '' && (
             <Pressable onPress={() => setEndDate('')} style={styles.clearDateBtn}>
-              <ThemedText style={styles.clearDateText}>終了日を設定しない（クリア）</ThemedText>
+              <ThemedText style={styles.clearDateText}>{t('trip.form.endDate.clear')}</ThemedText>
             </Pressable>
           )}
-          <ThemedText style={styles.hint}>終了日は空欄のままでも作成できます。設定する場合はYYYY-MM-DD形式で入力してください。</ThemedText>
+          <ThemedText style={styles.hint}>{t('tripCreate.hint.endDate')}</ThemedText>
         </View>
       </ScrollView>
 
@@ -249,7 +249,7 @@ export default function TripCreateScreen() {
             pressed && canCreate && !isCreating && styles.pressed,
           ]}>
           <ThemedText style={[styles.createBtnText, (!canCreate || isCreating) && styles.createBtnTextDisabled]}>
-            {isCreating ? '作成中…' : '旅行を作成'}
+            {isCreating ? t('tripCreate.button.creating') : t('tripCreate.button.create')}
           </ThemedText>
         </Pressable>
         {!canCreate && (
@@ -257,7 +257,7 @@ export default function TripCreateScreen() {
             {/* 読めない入力がある時は「未入力」と言わない（ui 審査 S2） */}
             {(!isJpy && hasNumberInputError(rateParse)) || hasNumberInputError(budgetParse)
               ? t('form.checkInput')
-              : '未入力の項目があります'}
+              : t('tripCreate.footer.missing')}
           </ThemedText>
         )}
       </View>
@@ -269,8 +269,8 @@ export default function TripCreateScreen() {
         onUpgrade={() => { setShowTripLimitSheet(false); router.push('/pro'); }}
         currentTripName={activeTrip?.name}
         onEndCurrent={() => { setShowTripLimitSheet(false); void handleCreate(true); }}
-        endCurrentLabel="今の旅行を終了して、新しい旅行を始める"
-        confirmEndLabel="終了して新しい旅行を始める"
+        endCurrentLabel={t('tripCreate.limit.endCurrent')}
+        confirmEndLabel={t('tripCreate.limit.confirmEnd')}
       />
     </View>
   );

@@ -16,6 +16,7 @@ import { homeSymbol } from '@/utils/format';
 import { tripHomeCurrency } from '@/utils/home-currency-core';
 import { deviceDecimalSeparator, formatNumberForInput, parseBudgetInput, parseNumberInput } from '@/utils/decimal-input';
 import { NumberInputError } from '@/components/number-input-error';
+import { useT } from '@/i18n';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -26,6 +27,7 @@ export default function TripEditScreen() {
   const { activeTrip, editTrip, switchTrip, removeTrip, restoreTrip, isReadOnlyTrip } = useTrips();
   const isPro = useIsPro();
   const { saveRate } = useRates();
+  const t = useT();
 
   const trip = tripMap.get(id);
 
@@ -61,9 +63,9 @@ export default function TripEditScreen() {
   if (!trip) {
     return (
       <View style={[styles.screen, styles.center]}>
-        <ThemedText style={styles.missingText}>旅行が見つかりません</ThemedText>
+        <ThemedText style={styles.missingText}>{t('tripEdit.notFound')}</ThemedText>
         <Pressable onPress={() => router.back()} style={styles.missingBtn}>
-          <ThemedText style={styles.missingBtnText}>戻る</ThemedText>
+          <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
         </Pressable>
       </View>
     );
@@ -74,12 +76,12 @@ export default function TripEditScreen() {
   if (isReadOnlyTrip(trip.id) && !isLeaving) {
     return (
       <View style={[styles.screen, styles.center]}>
-        <ThemedText style={styles.missingText}>この旅行はFreeプランでは再開できません</ThemedText>
-        <ThemedText style={styles.readOnlyBody}>新しい記録は追加できません。保存済みの記録は「記録を見る」から編集できます。</ThemedText>
+        <ThemedText style={styles.missingText}>{t('tripEdit.readOnly.title')}</ThemedText>
+        <ThemedText style={styles.readOnlyBody}>{t('tripEdit.readOnly.body')}</ThemedText>
         <Pressable
           onPress={() => router.replace({ pathname: '/trip-records', params: { id: String(trip.id) } })}
           style={styles.missingBtn}>
-          <ThemedText style={styles.missingBtnText}>記録を見る</ThemedText>
+          <ThemedText style={styles.missingBtnText}>{t('tripEdit.readOnly.viewRecords')}</ThemedText>
         </Pressable>
       </View>
     );
@@ -104,19 +106,19 @@ export default function TripEditScreen() {
     const s = startDate.trim();
     const e = endDate.trim();
     if (s !== '' && !DATE_RE.test(s)) {
-      Alert.alert('日付を確認してください', '開始日はYYYY-MM-DD形式で入力してください（例：2026-06-20）。', [{ text: 'OK' }]);
+      Alert.alert(t('trip.form.alert.date.title'), t('trip.form.alert.startDate.format'), [{ text: t('common.ok') }]);
       return null;
     }
     if (e !== '' && !DATE_RE.test(e)) {
-      Alert.alert('日付を確認してください', '終了日はYYYY-MM-DD形式で入力してください（例：2026-06-25）。', [{ text: 'OK' }]);
+      Alert.alert(t('trip.form.alert.date.title'), t('trip.form.alert.endDate.format'), [{ text: t('common.ok') }]);
       return null;
     }
     if (e !== '' && s === '') {
-      Alert.alert('開始日を確認してください', '終了日を設定する場合は、開始日も入力してください。', [{ text: 'OK' }]);
+      Alert.alert(t('trip.form.alert.startRequired.title'), t('trip.form.alert.startRequired.body'), [{ text: t('common.ok') }]);
       return null;
     }
     if (s !== '' && e !== '' && e < s) {
-      Alert.alert('終了日を確認してください', '終了日は開始日以降にしてください。', [{ text: 'OK' }]);
+      Alert.alert(t('trip.form.alert.endBeforeStart.title'), t('trip.form.alert.endBeforeStart.body'), [{ text: t('common.ok') }]);
       return null;
     }
     return { started_at: s === '' ? null : s, ended_at: e === '' ? null : e };
@@ -157,9 +159,9 @@ export default function TripEditScreen() {
     } catch (err) {
       console.warn('[trip-edit save error]', err);
       Alert.alert(
-        '保存できませんでした',
-        '旅行の更新中にエラーが発生しました。もう一度お試しください。',
-        [{ text: 'OK' }],
+        t('trip.alert.saveFailed.title'),
+        t('tripEdit.alert.saveFailed.body'),
+        [{ text: t('common.ok') }],
       );
     }
   }
@@ -168,11 +170,11 @@ export default function TripEditScreen() {
     if (!canSave) return;
     if (currency !== origCurrencyRef.current) {
       Alert.alert(
-        '通貨を変更しますか？',
-        '保存済みの記録は保存時のレートを維持します。以後の保存に新しい通貨・レートが使われます。',
+        t('tripEdit.alert.currencyChange.title'),
+        t('tripEdit.alert.currencyChange.body'),
         [
-          { text: 'キャンセル', style: 'cancel' },
-          { text: '変更する', onPress: () => { void doSave(); } },
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('tripEdit.alert.currencyChange.confirm'), onPress: () => { void doSave(); } },
         ],
       );
     } else {
@@ -182,14 +184,14 @@ export default function TripEditScreen() {
 
   function handleArchive() {
     Alert.alert(
-      `「${trip!.name}」を終了しますか？`,
+      t('tripEdit.alert.archive.title', { name: trip!.name }),
       isPro
-        ? '終了した旅行の記録・写真は削除されず、いつでも閲覧できます。'
-        : '旅行を終了すると、Freeプランではこの旅行に新しい記録を追加できなくなります。過去の記録・写真はいつでも閲覧できます。',
+        ? t('tripEdit.alert.archive.body.pro')
+        : t('tripEdit.alert.archive.body.free'),
       [
-        { text: 'キャンセル', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: '終了する',
+          text: t('tripEdit.alert.archive.confirm'),
           style: 'destructive',
           onPress: async () => {
             try {
@@ -199,7 +201,7 @@ export default function TripEditScreen() {
             } catch (err) {
               setIsLeaving(false);
               console.warn('[trip-edit archive error]', err);
-              Alert.alert('旅行をアーカイブできませんでした', 'もう一度お試しください。', [{ text: 'OK' }]);
+              Alert.alert(t('tripEdit.alert.archive.failed.title'), t('tripEdit.alert.tryAgain'), [{ text: t('common.ok') }]);
             }
           },
         },
@@ -209,12 +211,12 @@ export default function TripEditScreen() {
 
   function handleRestore() {
     Alert.alert(
-      '旅行を復元しますか？',
-      'この旅行をアーカイブから戻します。保存済みの履歴データはそのまま残ります。',
+      t('tripEdit.alert.restore.title'),
+      t('tripEdit.alert.restore.body'),
       [
-        { text: 'キャンセル', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: '復元する',
+          text: t('tripEdit.alert.restore.confirm'),
           onPress: async () => {
             try {
               const result = await restoreTrip(id);
@@ -226,7 +228,7 @@ export default function TripEditScreen() {
               router.back();
             } catch (err) {
               console.warn('[trip-edit restore error]', err);
-              Alert.alert('復元できませんでした', 'もう一度お試しください。', [{ text: 'OK' }]);
+              Alert.alert(t('tripEdit.alert.restore.failed.title'), t('tripEdit.alert.tryAgain'), [{ text: t('common.ok') }]);
             }
           },
         },
@@ -238,12 +240,12 @@ export default function TripEditScreen() {
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.field}>
-          <ThemedText style={styles.label}>旅行名</ThemedText>
-          <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="旅行名" placeholderTextColor={color.faint2} />
+          <ThemedText style={styles.label}>{t('trip.form.name.label')}</ThemedText>
+          <TextInput style={styles.input} value={name} onChangeText={setName} placeholder={t('trip.form.name.label')} placeholderTextColor={color.faint2} />
         </View>
 
         <View style={styles.field}>
-          <ThemedText style={styles.label}>通貨</ThemedText>
+          <ThemedText style={styles.label}>{t('trip.form.currency.label')}</ThemedText>
           <View style={styles.chips}>
             {CURRENCY_CODES.map((code) => {
               const selected = currency === code;
@@ -259,24 +261,24 @@ export default function TripEditScreen() {
 
         {!isJpy && (
           <View style={styles.field}>
-            <ThemedText style={styles.label}>為替レート（手入力）</ThemedText>
+            <ThemedText style={styles.label}>{t('trip.form.rate.label')}</ThemedText>
             <View style={styles.rateRow}>
               <ThemedText style={styles.ratePrefix}>1 {currency} =</ThemedText>
               {/* 通貨ごとの桁感に合わせた入力例。実勢レートではないため「例」と明示する */}
-              <TextInput style={styles.rateInput} value={rate} onChangeText={setRate} placeholder={`例 ${getRateInputExampleForHome(currency, homeCurrency)}`} placeholderTextColor={color.faint2} keyboardType="decimal-pad" />
-              <ThemedText style={styles.rateSuffix}>{homeCurrency === 'JPY' ? '円' : homeCurrency}</ThemedText>
+              <TextInput style={styles.rateInput} value={rate} onChangeText={setRate} placeholder={t('trip.form.rate.example', { example: getRateInputExampleForHome(currency, homeCurrency) })} placeholderTextColor={color.faint2} keyboardType="decimal-pad" />
+              <ThemedText style={styles.rateSuffix}>{homeCurrency === 'JPY' ? t('trip.form.rate.suffix.jpy') : homeCurrency}</ThemedText>
             </View>
             <NumberInputError result={rateParse} text={rate} />
             <View style={styles.warnBanner}>
               <ThemedText style={styles.warnText}>
-                ⚠ レートを変えると保存済みの記録に影響します。保存済みは保存時のレートを維持します。
+                {t('tripEdit.rateWarn')}
               </ThemedText>
             </View>
           </View>
         )}
 
         <View style={styles.field}>
-          <ThemedText style={styles.label}>買い物予算</ThemedText>
+          <ThemedText style={styles.label}>{t('trip.form.budget.label')}</ThemedText>
           <View style={styles.budgetRow}>
             <ThemedText style={styles.budgetPrefix}>{homeSymbol(tripHomeCurrency(trip))}</ThemedText>
             <TextInput style={styles.budgetInput} value={budget} onChangeText={setBudget} placeholder="60000" placeholderTextColor={color.faint2} keyboardType="number-pad" />
@@ -285,13 +287,13 @@ export default function TripEditScreen() {
         </View>
 
         <View style={styles.field}>
-          <ThemedText style={styles.label}>期間（任意）</ThemedText>
+          <ThemedText style={styles.label}>{t('trip.form.period.label')}</ThemedText>
           <View style={styles.dateRow}>
             <TextInput
               style={[styles.input, styles.dateInput]}
               value={startDate}
               onChangeText={setStartDate}
-              placeholder="開始日 2026-06-20"
+              placeholder={t('trip.form.startDate.placeholder')}
               placeholderTextColor={color.faint2}
               autoCapitalize="none"
             />
@@ -299,17 +301,17 @@ export default function TripEditScreen() {
               style={[styles.input, styles.dateInput]}
               value={endDate}
               onChangeText={setEndDate}
-              placeholder="終了日 2026-06-25"
+              placeholder={t('trip.form.endDate.placeholder')}
               placeholderTextColor={color.faint2}
               autoCapitalize="none"
             />
           </View>
           {endDate.trim() !== '' && (
             <Pressable onPress={() => setEndDate('')} style={styles.clearDateBtn}>
-              <ThemedText style={styles.clearDateText}>終了日を設定しない（クリア）</ThemedText>
+              <ThemedText style={styles.clearDateText}>{t('trip.form.endDate.clear')}</ThemedText>
             </Pressable>
           )}
-          <ThemedText style={styles.dateHint}>空欄のままでも保存できます。設定する場合はYYYY-MM-DD形式で入力してください。</ThemedText>
+          <ThemedText style={styles.dateHint}>{t('tripEdit.hint.endDate')}</ThemedText>
         </View>
 
         {/* アクティブ切替（アーカイブ済みの旅行はis_active整合性のため対象外） */}
@@ -318,8 +320,8 @@ export default function TripEditScreen() {
             onPress={() => !isAlreadyActive && setMakeActive((v) => !v)}
             style={styles.activeToggle}>
             <View style={styles.activeToggleText}>
-              <ThemedText style={styles.activeToggleTitle}>アクティブな旅行にする</ThemedText>
-              <ThemedText style={styles.activeToggleSub}>カメラ・履歴がこの旅行になります</ThemedText>
+              <ThemedText style={styles.activeToggleTitle}>{t('tripEdit.active.title')}</ThemedText>
+              <ThemedText style={styles.activeToggleSub}>{t('tripEdit.active.sub')}</ThemedText>
             </View>
             <View style={[styles.switch, (makeActive || isAlreadyActive) && styles.switchOn]}>
               <View style={[styles.knob, (makeActive || isAlreadyActive) && styles.knobOn]} />
@@ -333,15 +335,15 @@ export default function TripEditScreen() {
           onPress={handleSave}
           disabled={!canSave}
           style={({ pressed }) => [styles.saveBtn, !canSave && styles.saveBtnDisabled, pressed && canSave && styles.pressed]}>
-          <ThemedText style={[styles.saveBtnText, !canSave && styles.saveBtnTextDisabled]}>変更を保存</ThemedText>
+          <ThemedText style={[styles.saveBtnText, !canSave && styles.saveBtnTextDisabled]}>{t('tripEdit.button.save')}</ThemedText>
         </Pressable>
         {trip.archived_at == null ? (
           <Pressable onPress={handleArchive} style={styles.archiveBtn}>
-            <ThemedText style={styles.archiveText}>🗄 旅行を終了してアーカイブ</ThemedText>
+            <ThemedText style={styles.archiveText}>{t('tripEdit.button.archive')}</ThemedText>
           </Pressable>
         ) : (
           <Pressable onPress={handleRestore} style={styles.archiveBtn}>
-            <ThemedText style={styles.archiveText}>↩ アーカイブを解除して復元</ThemedText>
+            <ThemedText style={styles.archiveText}>{t('tripEdit.button.restore')}</ThemedText>
           </Pressable>
         )}
       </View>
