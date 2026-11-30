@@ -15,7 +15,7 @@ import { useAllHistory } from '@/hooks/use-all-history';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { sumBudgetTotals } from '@/utils/budget-core';
-import { formatJpy, formatRate } from '@/utils/format';
+import { formatHomeAmount, formatJpy, formatTripRate } from '@/utils/format';
 import { monthDateKeyRange, rowToDateKey, toDateKey } from '@/utils/history-date-core';
 import { isDomesticRecord } from '@/utils/home-currency-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
@@ -525,8 +525,8 @@ export default function CalendarScreen() {
                                               isPurchased && styles.cardJpyPurchased,
                                             ]}>
                                             {isDomesticRecord(item)
-                                              ? formatJpy(item.jpy_amount)
-                                              : `約 ${formatJpy(item.jpy_amount)}`}
+                                              ? formatHomeAmount(item.jpy_amount, item.home_currency)
+                                              : `約 ${formatHomeAmount(item.jpy_amount, item.home_currency)}`}
                                           </ThemedText>
                                         </View>
                                       </View>
@@ -535,7 +535,7 @@ export default function CalendarScreen() {
                                           （メモの有無で縦に段が増減しないように、上段はこの2つで完結させる）。 */}
                                       <View style={styles.cardTopRight}>
                                         <ThemedText style={styles.cardRate} numberOfLines={1}>
-                                          {formatRate(item.rate_used, item.currency)}
+                                          {formatTripRate(item.rate_used, item.currency, item.home_currency)}
                                         </ThemedText>
                                         <Pressable
                                           style={[

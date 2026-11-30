@@ -10,8 +10,8 @@ import { useAllHistory } from '@/hooks/use-all-history';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { computeBudgetStatsFromTotals, EMPTY_BUDGET_TOTALS } from '@/utils/budget-core';
-import { formatJpy } from '@/utils/format';
-import { budgetUnitsForHome, isDomesticTrip } from '@/utils/home-currency-core';
+import { formatHomeAmount, formatShortRate } from '@/utils/format';
+import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 
 function monthLabel(t: TripRow): string {
   const src = t.started_at ?? t.created_at;
@@ -111,7 +111,7 @@ export default function TripListScreen() {
                 <View style={styles.rateFlagRow}>
                   <CurrencyFlagImage currency={cur} size={14} outlined />
                   <ThemedText style={styles.activeRate}>
-                    {isDomesticTrip(active) ? '国内' : `¥${active.manual_rate}`}
+                    {isDomesticTrip(active) ? '国内' : formatShortRate(active.manual_rate, active.base_currency, tripHomeCurrency(active))}
                   </ThemedText>
                 </View>
               </View>
@@ -123,12 +123,12 @@ export default function TripListScreen() {
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.6}>
-                    {active.budget_jpy > 0 ? formatJpy(remaining) : '予算未設定'}
+                    {active.budget_jpy > 0 ? formatHomeAmount(remaining, tripHomeCurrency(active)) : '予算未設定'}
                   </ThemedText>
                 </View>
                 <View style={styles.budgetMeta}>
                   <ThemedText style={styles.budgetMetaText}>
-                    予算 {active.budget_jpy > 0 ? formatJpy(active.budget_jpy) : '—'}
+                    予算 {active.budget_jpy > 0 ? formatHomeAmount(active.budget_jpy, tripHomeCurrency(active)) : '—'}
                   </ThemedText>
                   {monthLabel(active) !== '' && <ThemedText style={styles.budgetMetaText}>{monthLabel(active)}</ThemedText>}
                 </View>
@@ -136,11 +136,11 @@ export default function TripListScreen() {
               <View style={styles.statBoxes}>
                 <View style={[styles.statBox, styles.statBoxCandidate]}>
                   <ThemedText style={styles.statBoxLabel}>候補 {s.candidateCount}</ThemedText>
-                  <ThemedText style={[styles.statBoxValue, { color: color.candidateText }]}>{formatJpy(s.candidateTotalJpy)}</ThemedText>
+                  <ThemedText style={[styles.statBoxValue, { color: color.candidateText }]}>{formatHomeAmount(s.candidateTotalJpy, tripHomeCurrency(active))}</ThemedText>
                 </View>
                 <View style={[styles.statBox, styles.statBoxPurchased]}>
                   <ThemedText style={styles.statBoxLabel}>購入済み {s.purchasedCount}</ThemedText>
-                  <ThemedText style={[styles.statBoxValue, { color: color.purchasedText }]}>{formatJpy(s.purchasedTotalJpy)}</ThemedText>
+                  <ThemedText style={[styles.statBoxValue, { color: color.purchasedText }]}>{formatHomeAmount(s.purchasedTotalJpy, tripHomeCurrency(active))}</ThemedText>
                 </View>
               </View>
               <View style={styles.activeActions}>
@@ -181,13 +181,13 @@ export default function TripListScreen() {
                     <View style={styles.rateFlagRow}>
                       <CurrencyFlagImage currency={cur} size={13} outlined />
                       {!isDomesticTrip(t) && (
-                        <ThemedText style={styles.otherRate}>¥{t.manual_rate}</ThemedText>
+                        <ThemedText style={styles.otherRate}>{formatShortRate(t.manual_rate, t.base_currency, tripHomeCurrency(t))}</ThemedText>
                       )}
                     </View>
                   </View>
                   {/* アーカイブ済みの「使用」は購入済み合計（候補は支出ではない） */}
                   <ThemedText style={styles.otherBudget}>
-                    {archived ? `使用 ${formatJpy(s.purchasedTotalJpy)}` : t.budget_jpy > 0 ? `残り ${formatJpy(remaining)}` : '予算未設定'}
+                    {archived ? `使用 ${formatHomeAmount(s.purchasedTotalJpy, tripHomeCurrency(t))}` : t.budget_jpy > 0 ? `残り ${formatHomeAmount(remaining, tripHomeCurrency(t))}` : '予算未設定'}
                   </ThemedText>
                   <ThemedText style={styles.otherMeta}>
                     候補{s.candidateCount}・購入{s.purchasedCount}{monthLabel(t) !== '' ? `・${monthLabel(t)}` : ''}

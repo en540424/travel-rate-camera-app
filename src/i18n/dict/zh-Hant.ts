@@ -20,4 +20,5 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'count.records': { other: '{count} 筆' },
   'csv.header.convertedAmount': '換算金額',
   'csv.header.convertedCurrency': '換算幣別',
+  'home.convertedLabel': '換算為 {currency}',
 };

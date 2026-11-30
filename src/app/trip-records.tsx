@@ -21,8 +21,8 @@ import { getTripById } from '@/db/queries/trips';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow, statusColor } from '@/theme/tokens';
 import { EMPTY_BUDGET_TOTALS, type BudgetTotals } from '@/utils/budget-core';
-import { formatForeign, formatJpy } from '@/utils/format';
-import { isDomesticRecord, isDomesticTrip } from '@/utils/home-currency-core';
+import { formatForeign, formatHomeAmount } from '@/utils/format';
+import { isDomesticRecord, isDomesticTrip, normalizeHomeCurrency, tripHomeCurrency } from '@/utils/home-currency-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 
 /** 表示する記録の上限（履歴タブと同じ500件。合計はSQL集計で全件から出す） */
@@ -208,8 +208,10 @@ export default function TripRecordsScreen() {
         </View>
 
         <View style={styles.cardRight}>
-          <ThemedText style={styles.cardJpy} numberOfLines={1}>{formatJpy(item.jpy_amount)}</ThemedText>
-          <ThemedText style={styles.cardJpyLabel}>日本円</ThemedText>
+          <ThemedText style={styles.cardJpy} numberOfLines={1}>{formatHomeAmount(item.jpy_amount, item.home_currency)}</ThemedText>
+          <ThemedText style={styles.cardJpyLabel}>
+            {normalizeHomeCurrency(item.home_currency) === 'JPY' ? '日本円' : item.home_currency}
+          </ThemedText>
         </View>
       </View>
     );
@@ -236,11 +238,11 @@ export default function TripRecordsScreen() {
         <View style={styles.statBoxes}>
           <View style={[styles.statBox, { backgroundColor: color.candidateSoft }]}>
             <ThemedText style={styles.statBoxLabel}>候補 {totals.candidateCount}</ThemedText>
-            <ThemedText style={[styles.statBoxValue, { color: color.candidateText }]}>{formatJpy(totals.candidateTotalJpy)}</ThemedText>
+            <ThemedText style={[styles.statBoxValue, { color: color.candidateText }]}>{formatHomeAmount(totals.candidateTotalJpy, tripHomeCurrency(trip))}</ThemedText>
           </View>
           <View style={[styles.statBox, { backgroundColor: color.primarySoft }]}>
             <ThemedText style={styles.statBoxLabel}>購入済み {totals.purchasedCount}</ThemedText>
-            <ThemedText style={[styles.statBoxValue, { color: color.purchasedText }]}>{formatJpy(totals.purchasedTotalJpy)}</ThemedText>
+            <ThemedText style={[styles.statBoxValue, { color: color.purchasedText }]}>{formatHomeAmount(totals.purchasedTotalJpy, tripHomeCurrency(trip))}</ThemedText>
           </View>
         </View>
       </View>

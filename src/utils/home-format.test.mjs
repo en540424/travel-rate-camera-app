@@ -1,0 +1,127 @@
+/**
+ * 基準通貨の表示（GX-06 S2・S3・2026-11-30）。`utils/format.ts` の `formatHomeAmount`・`homeSymbol`・
+ * `formatTripRate`・`formatShortRate`・`amountKeyboard`。設計書 `design/gx05-home-currency-design.md` §6・§12-2。
+ *   1. 基準通貨が円（'JPY'・未指定・7通貨に無い値）なら、置き換える前の式（`formatJpy`・`formatRate`・`` `¥${rate}` ``・
+ *      `isJpyMode ? 'number-pad' : 'decimal-pad'`）と同じ文字列（負・NaN・Infinity・境界の値も）
+ *   2. 円以外は `formatMoney`・`describeRate`（円の記号を出さない・通貨の桁で丸める）
+ */
+import { equal, deepEqual } from 'node:assert/strict';
+import { register } from 'node:module';
+import { test } from 'node:test';
+
+register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
+const F = await import('./format.ts');
+const { formatMoney, describeRate } = await import('./money-core.ts');
+const { isDomesticTrip } = await import('./home-currency-core.ts');
+
+const CODES = ['JPY', 'USD', 'EUR', 'GBP', 'KRW', 'TWD', 'THB'];
+const JPY_LIKE = ['JPY', undefined, null, '', 'jpy', 'XXX', 0, {}];
+const AMOUNTS = [
+  0, -0, 1, 1980, 1980.5, 1200.4999, 0.5, -0.5, -100, 61.49999999999999, 1e7 + 0.5, 123456789.987,
+  6.666666666666667, 1e21, NaN, Infinity, -Infinity, 0.1 + 0.2,
+];
+const RATES = [0, -1, NaN, 0.0067, 0.11, 1, 1.5, 9.2, 152.5, 1370.25, 0.000729927];
+
+test('formatHomeAmount：基準通貨が円（未指定・7通貨に無い値を含む）なら formatJpy と同じ文字列', () => {
+  for (const home of JPY_LIKE) {
+    for (const x of AMOUNTS) equal(F.formatHomeAmount(x, home), F.formatJpy(x), `${String(home)} ${x}`);
+  }
+});
+
+test('formatHomeAmount：円以外は formatMoney（通貨の記号・桁）', () => {
+  for (const code of CODES.filter((c) => c !== 'JPY')) {
+    for (const x of AMOUNTS) equal(F.formatHomeAmount(x, code), formatMoney(x, code), `${code} ${x}`);
+  }
+  equal(F.formatHomeAmount(12.345, 'USD'), '$12.35');
+  equal(F.formatHomeAmount(1.005, 'EUR'), '€1.01');
+  equal(F.formatHomeAmount(1234.5, 'GBP'), '£1,234.50');
+  equal(F.formatHomeAmount(99, 'THB'), '฿99.00');
+  equal(F.formatHomeAmount(15000.4, 'KRW'), '₩15,000');
+  equal(F.formatHomeAmount(120, 'TWD'), 'NT$120');
+  for (const code of CODES.filter((c) => c !== 'JPY')) {
+    equal(F.formatHomeAmount(1980, code).includes('¥'), false, `${code} に円の記号を出さない`);
+  }
+});
+
+test('homeSymbol：円は ¥・他は通貨の記号', () => {
+  for (const home of JPY_LIKE) equal(F.homeSymbol(home), '¥');
+  deepEqual(
+    CODES.map((c) => F.homeSymbol(c)),
+    ['¥', '$', '€', '£', '₩', 'NT$', '฿'],
+  );
+});
+
+test('formatTripRate：基準通貨が円なら formatRate と同じ文字列（全ての現地通貨・レート）', () => {
+  for (const home of JPY_LIKE) {
+    for (const local of CODES) {
+      for (const r of RATES) equal(F.formatTripRate(r, local, home), F.formatRate(r, local), `${local} ${r}`);
+    }
+  }
+});
+
+test('formatTripRate：円以外は国内なら「変換なし」・説明できないレートは「レート未設定」・他は describeRate', () => {
+  for (const home of CODES.filter((c) => c !== 'JPY')) {
+    for (const local of CODES) {
+      for (const r of RATES) {
+        const got = F.formatTripRate(r, local, home);
+        if (local === home) equal(got, '変換なし');
+        else equal(got, describeRate(local, home, r)?.text ?? 'レート未設定', `${local}→${home} ${r}`);
+        equal(got.includes('¥'), false);
+      }
+    }
+  }
+  equal(F.formatTripRate(0.0067, 'JPY', 'USD'), '1 USD = 149.25 JPY');
+  equal(F.formatTripRate(1370.25, 'USD', 'KRW'), '1 USD = 1,370.25 KRW');
+  equal(F.formatTripRate(0, 'USD', 'EUR'), 'レート未設定');
+});
+
+test('formatShortRate：基準通貨が円なら `¥${rate}` と同じ・円以外は describeRate の文', () => {
+  for (const home of JPY_LIKE) {
+    for (const local of CODES) for (const r of RATES) equal(F.formatShortRate(r, local, home), `¥${r}`);
+  }
+  equal(F.formatShortRate(0.11, 'KRW', 'USD'), '1 USD = 9.0909 KRW');
+  equal(F.formatShortRate(0, 'KRW', 'USD'), 'レート未設定');
+});
+
+test('amountKeyboard：基準通貨が円の旅行では今の isJpyMode の式と同じ（逆換算も decimal-pad のまま）', () => {
+  for (const base of CODES) {
+    const trip = { base_currency: base, target_currency: 'JPY' };
+    const isJpyMode = base === 'JPY';
+    deepEqual(F.amountKeyboard(isDomesticTrip(trip), 'JPY'), {
+      keyboardType: isJpyMode ? 'number-pad' : 'decimal-pad',
+      inputMode: isJpyMode ? 'numeric' : 'decimal',
+    });
+  }
+  // 旅行が無い時（isDomesticTrip は false）は今と同じ decimal-pad
+  deepEqual(F.amountKeyboard(isDomesticTrip(null), 'JPY').keyboardType, 'decimal-pad');
+});
+
+test('amountKeyboard：基準通貨が円の旅行は入れる通貨によらず今の式のまま', () => {
+  for (const input of [undefined, ...CODES, 'XXX']) {
+    equal(F.amountKeyboard(true, 'JPY', input).keyboardType, 'number-pad', String(input));
+    equal(F.amountKeyboard(false, 'JPY', input).keyboardType, 'decimal-pad', String(input));
+  }
+});
+
+test('amountKeyboard：基準通貨が円以外は入れる通貨の桁（国内・未指定は基準通貨）', () => {
+  const integer = (c) => c === 'JPY' || c === 'KRW' || c === 'TWD';
+  for (const home of CODES.filter((c) => c !== 'JPY')) {
+    equal(F.amountKeyboard(true, home, 'JPY').keyboardType, integer(home) ? 'number-pad' : 'decimal-pad', home);
+    equal(F.amountKeyboard(false, home).keyboardType, integer(home) ? 'number-pad' : 'decimal-pad', home);
+    equal(F.amountKeyboard(false, home, 'XXX').keyboardType, integer(home) ? 'number-pad' : 'decimal-pad', home);
+    for (const input of CODES) {
+      equal(F.amountKeyboard(false, home, input).keyboardType, integer(input) ? 'number-pad' : 'decimal-pad', `${home} ${input}`);
+    }
+  }
+  // 訪日客（基準通貨 USD・現地通貨 JPY）の円の値札は数字だけ
+  equal(F.amountKeyboard(false, 'USD', 'JPY').keyboardType, 'number-pad');
+});
+
+test('formatManualRate：基準通貨が円なら今の `1 ${local} = ¥${rate}`・円以外は formatTripRate', () => {
+  for (const home of JPY_LIKE) {
+    for (const local of CODES) for (const r of RATES) equal(F.formatManualRate(r, local, home), `1 ${local} = ¥${r}`);
+  }
+  for (const home of CODES.filter((c) => c !== 'JPY')) {
+    for (const local of CODES) for (const r of RATES) equal(F.formatManualRate(r, local, home), F.formatTripRate(r, local, home));
+  }
+});

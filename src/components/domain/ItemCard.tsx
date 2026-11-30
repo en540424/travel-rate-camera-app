@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 
 import type { CurrencyCode } from '@/constants/currencies';
 import { card, color, radius, spacing, statusColor, typography } from '@/theme/tokens';
-import { formatForeign, formatJpy } from '@/utils/format';
+import { formatForeign, formatHomeAmount } from '@/utils/format';
 import { isDomestic } from '@/utils/money-core';
 
 export interface ItemCardProps {
@@ -71,7 +71,7 @@ function ItemCardBase({ status, ...props }: ItemCardProps & { status: ItemStatus
         {date != null && date !== '' && <Text style={styles.date}>{date}</Text>}
       </View>
       <View style={styles.amounts}>
-        <Text style={styles.jpy}>{formatJpy(jpyAmount)}</Text>
+        <Text style={styles.jpy}>{formatHomeAmount(jpyAmount, homeCurrency)}</Text>
         {!isDomestic(currency, homeCurrency) && <Text style={styles.foreign}>{formatForeign(foreignAmount, currency)}</Text>}
         <View style={[styles.badge, { backgroundColor: tokens.badgeBg }]}>
           <Text style={[styles.badgeText, { color: tokens.text }]}>{tokens.label}</Text>

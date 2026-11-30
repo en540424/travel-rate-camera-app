@@ -4,7 +4,7 @@ import { SectionCard } from '@/components/ui';
 import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import type { CurrencyCode } from '@/constants/currencies';
 import { color, spacing, typography } from '@/theme/tokens';
-import { formatJpy, formatRate } from '@/utils/format';
+import { formatHomeAmount, formatTripRate } from '@/utils/format';
 
 export interface TripListItemProps {
   name: string;
@@ -15,6 +15,8 @@ export interface TripListItemProps {
   isActive?: boolean;
   /** 選択中（旅行切替シートなど） */
   selected?: boolean;
+  /** 基準通貨（旅行の `target_currency`）。省略は円（今までと同じ表示） */
+  homeCurrency?: string;
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
 }
@@ -27,6 +29,7 @@ export function TripListItem({
   budgetJpy,
   isActive = false,
   selected = false,
+  homeCurrency,
   onPress,
   style,
 }: TripListItemProps) {
@@ -46,7 +49,7 @@ export function TripListItem({
             )}
           </View>
           <Text style={styles.meta}>
-            {formatRate(rate, currency)} ・ 予算 {formatJpy(budgetJpy)}
+            {formatTripRate(rate, currency, homeCurrency)} ・ 予算 {formatHomeAmount(budgetJpy, homeCurrency)}
           </Text>
         </View>
         {selected && <View style={styles.check} />}

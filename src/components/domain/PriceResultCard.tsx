@@ -2,7 +2,7 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 
 import type { CurrencyCode } from '@/constants/currencies';
 import { color, spacing, typography } from '@/theme/tokens';
-import { formatForeign, formatJpy, formatRate } from '@/utils/format';
+import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
 
 export type PriceResultCardVariant = 'light' | 'dark';
 
@@ -15,6 +15,8 @@ export interface PriceResultCardProps {
   /** レート（指定するとサブ行に「1 USD = ¥150.00」のように表示） */
   rate?: number;
   label?: string;
+  /** 基準通貨（旅行の `target_currency`）。省略は円（今までと同じ表示） */
+  homeCurrency?: string;
   /** 'dark' は暗い背景（旅行ヒーロー/Pro等）の上で使う配色 */
   variant?: PriceResultCardVariant;
   style?: StyleProp<ViewStyle>;
@@ -27,6 +29,7 @@ export function PriceResultCard({
   currency,
   rate,
   label = '日本円で',
+  homeCurrency,
   variant = 'light',
   style,
 }: PriceResultCardProps) {
@@ -40,12 +43,12 @@ export function PriceResultCard({
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.5}>
-        {formatJpy(jpyAmount)}
+        {formatHomeAmount(jpyAmount, homeCurrency)}
       </Text>
       {foreignAmount != null && currency != null && (
         <Text style={[styles.sub, isDark && styles.subDark]} numberOfLines={1} ellipsizeMode="tail">
           {formatForeign(foreignAmount, currency)}
-          {rate != null && rate > 0 ? `  ・  ${formatRate(rate, currency)}` : ''}
+          {rate != null && rate > 0 ? `  ・  ${formatTripRate(rate, currency, homeCurrency)}` : ''}
         </Text>
       )}
     </View>

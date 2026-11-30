@@ -12,6 +12,8 @@ import { useIsPro } from '@/hooks/use-purchases';
 import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
+import { homeSymbol } from '@/utils/format';
+import { tripHomeCurrency } from '@/utils/home-currency-core';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -260,7 +262,7 @@ export default function TripEditScreen() {
         <View style={styles.field}>
           <ThemedText style={styles.label}>買い物予算</ThemedText>
           <View style={styles.budgetRow}>
-            <ThemedText style={styles.budgetPrefix}>¥</ThemedText>
+            <ThemedText style={styles.budgetPrefix}>{homeSymbol(tripHomeCurrency(trip))}</ThemedText>
             <TextInput style={styles.budgetInput} value={budget} onChangeText={setBudget} placeholder="60000" placeholderTextColor={color.faint2} keyboardType="number-pad" />
           </View>
         </View>

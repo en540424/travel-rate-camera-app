@@ -20,4 +20,5 @@ export const ko: Record<MessageKey, DictValue> = {
   'count.records': { other: '{count}건' },
   'csv.header.convertedAmount': '환산 금액',
   'csv.header.convertedCurrency': '환산 통화',
+  'home.convertedLabel': '{currency} 환산',
 };

@@ -18,12 +18,14 @@ import { useHistory } from '@/hooks/use-history';
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { initialAmountText, previewHomeAmount, resolveEditedAmount } from '@/utils/edit-amount-core';
-import { editHomeContextFor, isDomesticRecord } from '@/utils/home-currency-core';
+import { editHomeContextFor, isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { itemStackBaseOf } from '@/utils/item-route-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
-import { formatJpy } from '@/utils/format';
+import { amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
+import { useT } from '@/i18n';
 
 export default function ItemEditScreen() {
+  const t = useT();
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
   const { history, reload, updateAmount, updateMemo, togglePurchased, updateImageUri, updateCategory, removeEntry } = useHistory();
@@ -551,24 +553,30 @@ export default function ItemEditScreen() {
                 style={styles.amountInput}
                 value={amount}
                 onChangeText={setAmount}
-                keyboardType={isForeign ? 'decimal-pad' : 'number-pad'}
+                keyboardType={amountKeyboard(!isForeign, item.home_currency, item.currency).keyboardType}
                 returnKeyType="done"
                 selectTextOnFocus
               />
               <ThemedText style={styles.amountSuffix}>
-                {isForeign ? `${CURRENCIES[item.currency].symbol} ${item.currency}` : '円'}
+                {isForeign ? `${CURRENCIES[item.currency].symbol} ${item.currency}` : normalizeHomeCurrency(item.home_currency) === 'JPY'
+                  ? '円'
+                  : item.home_currency}
               </ThemedText>
             </View>
           </View>
 
           {/* 円換算プレビュー */}
           <View style={styles.preview}>
-            <ThemedText style={styles.previewLabel}>日本円で 約</ThemedText>
-            <ThemedText style={styles.previewValue}>{previewJpy != null ? formatJpy(previewJpy) : '—'}</ThemedText>
+            <ThemedText style={styles.previewLabel}>
+              {normalizeHomeCurrency(item.home_currency) === 'JPY'
+                ? '日本円で 約'
+                : `${t('home.convertedLabel', { currency: normalizeHomeCurrency(item.home_currency) })} ≈`}
+            </ThemedText>
+            <ThemedText style={styles.previewValue}>{previewJpy != null ? formatHomeAmount(previewJpy, item.home_currency) : '—'}</ThemedText>
           </View>
           {isForeign && (
             <ThemedText style={styles.rateHint}>
-              {item.rate_used > 0 ? `1 ${item.currency} = ¥${item.rate_used}（保存時のレートを維持）` : 'レート未設定'}
+              {item.rate_used > 0 ? `${formatManualRate(item.rate_used, item.currency, item.home_currency)}（保存時のレートを維持）` : 'レート未設定'}
             </ThemedText>
           )}
 

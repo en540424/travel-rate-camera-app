@@ -20,4 +20,5 @@ export const en: Record<MessageKey, DictValue> = {
   'count.records': { one: '{count} record', other: '{count} records' },
   'csv.header.convertedAmount': 'Converted amount',
   'csv.header.convertedCurrency': 'Converted currency',
+  'home.convertedLabel': 'Converted to {currency}',
 };

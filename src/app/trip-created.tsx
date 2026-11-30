@@ -5,8 +5,8 @@ import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
-import { formatJpy } from '@/utils/format';
-import { isDomesticTrip } from '@/utils/home-currency-core';
+import { formatHomeAmount, formatManualRate } from '@/utils/format';
+import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 
 function dateRange(start: string | null, end: string | null): string {
   const fmt = (s: string) => {
@@ -59,7 +59,7 @@ export default function TripCreatedScreen() {
                 {isDomesticTrip(activeTrip)
                   ? '円のみ'
                   : activeTrip.manual_rate > 0
-                    ? `1 ${activeTrip.base_currency} = ¥${activeTrip.manual_rate}`
+                    ? formatManualRate(activeTrip.manual_rate, activeTrip.base_currency, tripHomeCurrency(activeTrip))
                     : '未設定'}
               </ThemedText>
             </View>
@@ -67,7 +67,7 @@ export default function TripCreatedScreen() {
             <View style={styles.sumRow}>
               <ThemedText style={styles.sumLabel}>予算</ThemedText>
               <ThemedText style={styles.sumValue}>
-                {activeTrip.budget_jpy > 0 ? formatJpy(activeTrip.budget_jpy) : '未設定'}
+                {activeTrip.budget_jpy > 0 ? formatHomeAmount(activeTrip.budget_jpy, tripHomeCurrency(activeTrip)) : '未設定'}
               </ThemedText>
             </View>
             <View style={styles.sumSep} />

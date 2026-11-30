@@ -1,5 +1,10 @@
 import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES } from '@/constants/currencies';
+import { normalizeHomeCurrency } from '@/utils/home-currency-core';
+import { decimalsOf, describeRate, formatMoney } from '@/utils/money-core';
+
+const NO_CONVERSION = '変換なし';
+const RATE_UNSET = 'レート未設定';
 
 /**
  * JPY金額を日本円表示にフォーマット
@@ -28,8 +33,8 @@ export function formatForeign(amount: number, code: CurrencyCode): string {
  * 例: formatRate(152.5, 'USD') → "1 USD = ¥152.50"
  */
 export function formatRate(ratePerUnit: number, code: CurrencyCode): string {
-  if (code === 'JPY') return '変換なし';
-  if (ratePerUnit <= 0) return 'レート未設定';
+  if (code === 'JPY') return NO_CONVERSION;
+  if (ratePerUnit <= 0) return RATE_UNSET;
   return `1 ${code} = ¥${ratePerUnit.toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
@@ -39,4 +44,76 @@ export function formatRate(ratePerUnit: number, code: CurrencyCode): string {
 export function parseInputAmount(input: string): number {
   const n = parseFloat(input);
   return isFinite(n) && n >= 0 ? n : 0;
+}
+
+/* ───────────── 基準通貨の表示（GX-06 S2・S3・2026-11-30） ─────────────
+ * 設計書 `design/gx05-home-currency-design.md` §6・§12-2 S2・S3。基準通貨（旅行の `target_currency`・記録の
+ * `home_currency`）を受け取り、**円の時は今の関数をそのまま呼ぶ**（円の表示は1文字も変わらない。TEST_CHECKLIST #106 は
+ * 円以外の表示を利用者に出す C4 の前提）。円以外の時だけ `money-core` の `formatMoney`・`describeRate` を使う。
+ * 基準通貨は `normalizeHomeCurrency` を通す（7通貨に無い値・未指定は 'JPY'）。表示だけの関数で、保存値・レートは変えない。
+ */
+
+/** 基準通貨の額。円は `formatJpy`（`¥1,980`）、それ以外は `formatMoney`（`$12.99`・`₩15,000`・`NT$120`） */
+export function formatHomeAmount(amount: number, homeCurrency: unknown): string {
+  const home = normalizeHomeCurrency(homeCurrency);
+  return home === 'JPY' ? formatJpy(amount) : formatMoney(amount, home);
+}
+
+/** 基準通貨の記号（円は '¥'）。円の記号の直書き（`'¥'`・`'¥—'`）の置き換えに使う */
+export function homeSymbol(homeCurrency: unknown): string {
+  return CURRENCIES[normalizeHomeCurrency(homeCurrency)].symbol;
+}
+
+/**
+ * 旅行・記録のレートの表示。基準通貨が円なら今の `formatRate`（`1 USD = ¥152.50`・JPY は「変換なし」）。
+ * 円以外は、国内（現地通貨＝基準通貨）なら「変換なし」、レートが0以下・不正なら「レート未設定」、
+ * それ以外は `describeRate` の数が1以上になる向き（`1 USD = 1,370 KRW`）
+ */
+export function formatTripRate(rate: number, local: CurrencyCode, homeCurrency: unknown): string {
+  const home = normalizeHomeCurrency(homeCurrency);
+  if (home === 'JPY') return formatRate(rate, local);
+  if (local === home) return NO_CONVERSION;
+  return describeRate(local, home, rate)?.text ?? RATE_UNSET;
+}
+
+/**
+ * 旅行一覧・切り替えの短いレート表示（今の `¥${manual_rate}` の直書き）。基準通貨が円なら今の形のまま（`¥152.5`・
+ * レート0は `¥0`）。円以外は `describeRate` の文（説明できないレートは「レート未設定」）。国内の判定は呼ぶ側（「国内」の表示）
+ */
+export function formatShortRate(rate: number, local: CurrencyCode, homeCurrency: unknown): string {
+  const home = normalizeHomeCurrency(homeCurrency);
+  if (home === 'JPY') return `¥${rate}`;
+  return describeRate(local, home, rate)?.text ?? RATE_UNSET;
+}
+
+/**
+ * 旅行の作成完了・設定のレートの行（今の `` `1 ${local} = ¥${manual_rate}` ``）。基準通貨が円なら今の形のまま
+ * （`manual_rate` を丸めずに出す）。円以外は `formatTripRate`（設計書 §6：`¥${manual_rate}` の直書きを1つの関数へ）
+ */
+export function formatManualRate(rate: number, local: CurrencyCode, homeCurrency: unknown): string {
+  const home = normalizeHomeCurrency(homeCurrency);
+  if (home === 'JPY') return `1 ${local} = ¥${rate}`;
+  return formatTripRate(rate, local, home);
+}
+
+/**
+ * 金額の入力欄のキーボード（S2）。
+ * - 基準通貨が円：今の式のまま（国内＝数字だけ、外貨の旅行は順方向も逆換算〈円を入れる〉も小数点付き）
+ * - 基準通貨が円以外：入れる通貨（国内・逆換算は基準通貨、順方向は現地通貨＝`inputCurrency`）の桁で決める
+ *   （訪日客〈基準通貨 USD・現地通貨 JPY〉の円の値札は数字だけ）。`inputCurrency` が無い・7通貨に無い時は基準通貨
+ */
+export function amountKeyboard(
+  isDomestic: boolean,
+  homeCurrency: unknown,
+  inputCurrency?: string,
+): { keyboardType: 'number-pad' | 'decimal-pad'; inputMode: 'numeric' | 'decimal' } {
+  const home = normalizeHomeCurrency(homeCurrency);
+  const entered =
+    isDomestic || inputCurrency == null || !Object.prototype.hasOwnProperty.call(CURRENCIES, inputCurrency)
+      ? home
+      : (inputCurrency as CurrencyCode);
+  const integer = home === 'JPY' ? isDomestic : decimalsOf(entered) === 0;
+  return integer
+    ? { keyboardType: 'number-pad', inputMode: 'numeric' }
+    : { keyboardType: 'decimal-pad', inputMode: 'decimal' };
 }

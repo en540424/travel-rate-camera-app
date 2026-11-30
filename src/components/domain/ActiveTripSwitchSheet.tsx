@@ -7,8 +7,8 @@ import type { TripRow } from '@/db/queries/trips';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { color, radius } from '@/theme/tokens';
 import { computeBudgetStatsFromTotals, EMPTY_BUDGET_TOTALS } from '@/utils/budget-core';
-import { formatJpy } from '@/utils/format';
-import { budgetUnitsForHome, isDomesticTrip } from '@/utils/home-currency-core';
+import { formatHomeAmount, formatShortRate } from '@/utils/format';
+import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 
 export interface ActiveTripSwitchSheetProps {
   visible: boolean;
@@ -45,11 +45,11 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
           const totals = totalsByTrip.get(t.id) ?? EMPTY_BUDGET_TOTALS;
           const used = totals.purchasedTotalJpy;
           const remaining = computeBudgetStatsFromTotals(totals, t.budget_jpy, budgetUnitsForHome(t.target_currency)).remainingBudget;
-          const ratePart = isDomesticTrip(t) ? '国内' : `¥${t.manual_rate}`;
+          const ratePart = isDomesticTrip(t) ? '国内' : formatShortRate(t.manual_rate, t.base_currency, tripHomeCurrency(t));
           const moneyPart = archived
-            ? `使用 ${formatJpy(used)}`
+            ? `使用 ${formatHomeAmount(used, tripHomeCurrency(t))}`
             : t.budget_jpy > 0
-              ? `残り ${formatJpy(remaining)}`
+              ? `残り ${formatHomeAmount(remaining, tripHomeCurrency(t))}`
               : '予算未設定';
 
           return (

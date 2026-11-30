@@ -3,20 +3,22 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import type { CurrencyCode } from '@/constants/currencies';
 import { color, radius, spacing, typography } from '@/theme/tokens';
-import { formatRate } from '@/utils/format';
+import { formatTripRate } from '@/utils/format';
 
 export interface RateInfoRowProps {
   currency: CurrencyCode;
   rate: number;
+  /** 基準通貨（旅行の `target_currency`）。省略は円（今までと同じ表示） */
+  homeCurrency?: string;
   style?: StyleProp<ViewStyle>;
 }
 
 /** 「1 USD = ¥150.00」のレート確認行。RatePreviewCard相当 */
-export function RateInfoRow({ currency, rate, style }: RateInfoRowProps) {
+export function RateInfoRow({ currency, rate, homeCurrency, style }: RateInfoRowProps) {
   return (
     <View style={[styles.container, style]}>
       <CurrencyFlagImage currency={currency} size={16} outlined />
-      <Text style={styles.text}>{formatRate(rate, currency)}</Text>
+      <Text style={styles.text}>{formatTripRate(rate, currency, homeCurrency)}</Text>
     </View>
   );
 }

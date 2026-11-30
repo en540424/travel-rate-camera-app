@@ -40,7 +40,13 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow, spacing, statusColor, typography } from '@/theme/tokens';
 import { convert } from '@/utils/currency';
 import { extractMemoLines, extractPriceCandidates } from '@/utils/extract-prices';
-import { formatForeign, formatJpy, formatRate } from '@/utils/format';
+import {
+  amountKeyboard,
+  formatForeign,
+  formatHomeAmount,
+  formatTripRate,
+  homeSymbol,
+} from '@/utils/format';
 import { mergeMemoCandidates, resolveMemoCandidateDisplay } from '@/utils/memo-candidate-display';
 import { resolveMemoInsertText } from '@/utils/memo-candidate-insert';
 import { appendMemoText, MEMO_MAX_LENGTH, removeMemoText, replaceMemoText } from '@/utils/memo-text';
@@ -266,8 +272,6 @@ export default function CameraScreen() {
   // 基準通貨が円の旅行では今の `base_currency === 'JPY'` と同じ値）。handleSave も同じ描画の activeTrip から作った値を使う
   const isDomestic = isDomesticTrip(activeTrip);
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
-  // 表示（ラベル・キーボード・円の記号）だけに使う旧い判定。S2・S3 で置き換える（基準通貨が円の旅行では `isDomestic` と同じ値）
-  const isJpyMode = activeTrip?.base_currency === 'JPY';
   const currencyForDisplay = activeTrip?.base_currency ?? selectedCurrency;
   const tripRate = activeTrip?.manual_rate ?? 0;
   // 旅行が無い時だけ予備のレート（canSave が旅行を必須にするので保存には届かない）
@@ -853,6 +857,8 @@ export default function CameraScreen() {
         if (docsDir) {
           const photosDir = `${docsDir}photos/`;
           await FileSystem.makeDirectoryAsync(photosDir, { intermediates: true });
+          // React Compiler の誤検知（保存の非同期関数の中で、描画中ではない）。GX-06 S2/S3 で表示に新しい関数を呼ぶ記述を足すと出るため抑止する
+          // eslint-disable-next-line react-hooks/purity
           const destUri = `${photosDir}${Date.now()}.jpg`;
           await FileSystem.copyAsync({ from: photoToSave, to: destUri });
           savedPhotoUri = destUri;
@@ -991,7 +997,7 @@ export default function CameraScreen() {
                 <ThemedText style={styles.headerTripName} numberOfLines={1}>
                   {tripName}
                 </ThemedText>
-                {isJpyMode ? (
+                {isDomestic ? (
                   <View style={[styles.rateChip, styles.rateChipRow]}>
                     <CurrencyFlagImage currency="JPY" size={14} outlined />
                     <ThemedText style={styles.rateChipText}>JPY 国内</ThemedText>
@@ -1003,7 +1009,7 @@ export default function CameraScreen() {
                     activeOpacity={0.75}>
                     <CurrencyFlagImage currency={currencyForDisplay} size={14} outlined />
                     <ThemedText style={styles.rateChipText} numberOfLines={1}>
-                      {rate > 0 ? formatRate(rate, currencyForDisplay) : 'レート未設定'}
+                      {rate > 0 ? formatTripRate(rate, currencyForDisplay, homeCurrency) : 'レート未設定'}
                     </ThemedText>
                   </TouchableOpacity>
                 )}
@@ -1207,12 +1213,12 @@ export default function CameraScreen() {
                     <ThemedText style={styles.heroJpyLabel}>日本円で</ThemedText>
                     <View style={styles.heroValueRow}>
                       <ThemedText style={jpyAmount > 0 ? styles.heroJpyValue : styles.heroPlaceholderValue}>
-                        {jpyAmount > 0 ? formatJpy(jpyAmount) : '¥—'}
+                        {jpyAmount > 0 ? formatHomeAmount(jpyAmount, homeCurrency) : `${homeSymbol(homeCurrency)}—`}
                       </ThemedText>
-                      {jpyAmount > 0 && !isJpyMode && rate > 0 && (
+                      {jpyAmount > 0 && !isDomestic && rate > 0 && (
                         isLargeJpyAmount ? (
                           <ThemedText style={styles.heroRateSubInline} numberOfLines={1}>
-                            {formatForeign(foreignAmount, currencyForDisplay)}{'・'}{formatRate(rate, currencyForDisplay)}
+                            {formatForeign(foreignAmount, currencyForDisplay)}{'・'}{formatTripRate(rate, currencyForDisplay, homeCurrency)}
                           </ThemedText>
                         ) : (
                           <View style={styles.heroRateSubWrap}>
@@ -1220,7 +1226,7 @@ export default function CameraScreen() {
                               {formatForeign(foreignAmount, currencyForDisplay)}
                             </ThemedText>
                             <ThemedText style={styles.heroRateSub} numberOfLines={1}>
-                              {formatRate(rate, currencyForDisplay)}
+                              {formatTripRate(rate, currencyForDisplay, homeCurrency)}
                             </ThemedText>
                           </View>
                         )
@@ -1233,7 +1239,7 @@ export default function CameraScreen() {
                   {tripBudgetJpy > 0 && (
                     <View style={styles.budgetPill}>
                       <ThemedText style={styles.budgetPillText}>
-                        残り {formatJpy(remainingIfSaved != null ? remainingIfSaved : stats.remainingBudget)}
+                        残り {formatHomeAmount(remainingIfSaved != null ? remainingIfSaved : stats.remainingBudget, homeCurrency)}
                       </ThemedText>
                     </View>
                   )}
@@ -1278,7 +1284,7 @@ export default function CameraScreen() {
                       <ThemedText style={styles.priceSelectedBoxLabel}>選択中の価格</ThemedText>
                       <ThemedText style={styles.priceSelectedBoxValue} numberOfLines={1}>
                         {c.symbol}{selectedPrice}
-                        {!isJpyMode && selectedPriceJpy > 0 ? ` → ${formatJpy(selectedPriceJpy)}` : ''}
+                        {!isDomestic && selectedPriceJpy > 0 ? ` → ${formatHomeAmount(selectedPriceJpy, homeCurrency)}` : ''}
                       </ThemedText>
                     </View>
                   )}
@@ -1325,10 +1331,10 @@ export default function CameraScreen() {
                               style={[styles.priceCardForeign, isSelected && styles.priceCardForeignSelected]}>
                               {isSelected ? '✓ ' : ''}{c.symbol}{p}
                             </ThemedText>
-                            {!isJpyMode && jpyForP > 0 && (
+                            {!isDomestic && jpyForP > 0 && (
                               <ThemedText
                                 style={[styles.priceCardJpy, isSelected && styles.priceCardJpySelected]}>
-                                {formatJpy(jpyForP)}
+                                {formatHomeAmount(jpyForP, homeCurrency)}
                               </ThemedText>
                             )}
                           </TouchableOpacity>
@@ -1653,7 +1659,7 @@ export default function CameraScreen() {
                       キーボードを閉じる導線はeditPanelHead内の「キーボードを閉じる」テキストボタンが主役。 */}
                   <View style={styles.inputAmountRow}>
                     <ThemedText style={styles.inputCurrencySymbol}>
-                      {isReverse ? '¥' : c.symbol}
+                      {isReverse ? homeSymbol(homeCurrency) : c.symbol}
                     </ThemedText>
                     <TextInput
                       ref={amountInputRef}
@@ -1662,7 +1668,7 @@ export default function CameraScreen() {
                       onChangeText={setNativeAmount}
                       placeholder="0"
                       placeholderTextColor={DT.colors.textMuted}
-                      keyboardType={isJpyMode ? 'number-pad' : 'decimal-pad'}
+                      keyboardType={amountKeyboard(isDomestic, homeCurrency, isReverse ? homeCurrency : currencyForDisplay).keyboardType}
                       selectTextOnFocus
                       returnKeyType="done"
                       onSubmitEditing={() => Keyboard.dismiss()}
@@ -1909,7 +1915,7 @@ export default function CameraScreen() {
                 <PrimaryButton
                   title={
                     canSave
-                      ? `${formatJpy(Math.round(jpyAmount))} を${saveAsPurchased ? '購入済みで' : '候補に'}保存`
+                      ? `${formatHomeAmount(jpyAmount, homeCurrency)} を${saveAsPurchased ? '購入済みで' : '候補に'}保存`
                       : saveAsPurchased
                         ? '購入済みとして保存'
                         : '買い物候補に保存'
@@ -1942,7 +1948,7 @@ export default function CameraScreen() {
                   <ThemedText style={styles.bottomSummaryText} numberOfLines={1}>
                     残り{' '}
                     <ThemedText style={styles.bottomSummaryValue}>
-                      {tripBudgetJpy > 0 ? formatJpy(stats.remainingBudget) : '—'}
+                      {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : '—'}
                     </ThemedText>
                   </ThemedText>
                   <ThemedText style={styles.bottomSummarySep}>|</ThemedText>
@@ -1982,7 +1988,7 @@ export default function CameraScreen() {
           <PrimaryButton
             title={
               canSave
-                ? `${formatJpy(Math.round(jpyAmount))} を${saveAsPurchased ? '購入済みで' : '候補に'}保存`
+                ? `${formatHomeAmount(jpyAmount, homeCurrency)} を${saveAsPurchased ? '購入済みで' : '候補に'}保存`
                 : saveAsPurchased
                   ? '購入済みとして保存'
                   : '買い物候補に保存'

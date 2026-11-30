@@ -24,8 +24,8 @@ import { useHistory } from '@/hooks/use-history';
 import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
-import { formatJpy } from '@/utils/format';
-import { isDomesticTrip } from '@/utils/home-currency-core';
+import { formatHomeAmount, formatManualRate, formatShortRate } from '@/utils/format';
+import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 import { getTripStatsForDisplay } from '@/utils/trip-stats';
 
@@ -75,6 +75,8 @@ export default function SettingsScreen() {
   );
 
   const tripBudgetJpy = activeTrip?.budget_jpy ?? FALLBACK_BUDGET_JPY;
+  // 表示の基準通貨（円の旅行は今と同じ円の表示）
+  const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
   const stats = useMemo(
     // 第4引数：旅行の基準通貨（小数の基準通貨だけ残り予算を最小単位で引く。円の旅行は今の式のまま・GX-06 段階 c-2）
     () => getTripStatsForDisplay(budgetTotals, tripBudgetJpy, activeTrip?.id, activeTrip?.target_currency),
@@ -159,12 +161,12 @@ export default function SettingsScreen() {
                   </View>
                   {isDomesticTrip(activeTrip) ? (
                     <View style={styles.heroCurrencyRow}>
-                      <CurrencyFlagImage currency="JPY" size={13} outlined />
+                      <CurrencyFlagImage currency={homeCurrency} size={13} outlined />
                       <ThemedText style={styles.heroCurrency}>国内</ThemedText>
                     </View>
                   ) : (
                     <ThemedText style={styles.heroCurrency}>
-                      {`${activeTrip.base_currency} → JPY`}
+                      {`${activeTrip.base_currency} → ${homeCurrency}`}
                     </ThemedText>
                   )}
                 </View>
@@ -177,7 +179,7 @@ export default function SettingsScreen() {
                       numberOfLines={1}
                       adjustsFontSizeToFit
                       minimumFontScale={0.6}>
-                      {tripBudgetJpy > 0 ? formatJpy(stats.remainingBudget) : '予算未設定'}
+                      {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : '予算未設定'}
                     </ThemedText>
                   </View>
                   <View style={styles.heroRateCol}>
@@ -185,7 +187,7 @@ export default function SettingsScreen() {
                       {isDomesticTrip(activeTrip)
                         ? '円のみ'
                         : activeTrip.manual_rate > 0
-                          ? `1 ${activeTrip.base_currency} = ¥${activeTrip.manual_rate}`
+                          ? formatManualRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency)
                           : 'レート未設定'}
                     </ThemedText>
                     {dateRange != null && <ThemedText style={styles.heroDate}>{dateRange}</ThemedText>}
@@ -238,7 +240,7 @@ export default function SettingsScreen() {
               />
               <SettingRow
                 label="レート設定"
-                value={activeTrip && !isDomesticTrip(activeTrip) && activeTrip.manual_rate > 0 ? `¥${activeTrip.manual_rate}` : undefined}
+                value={activeTrip && !isDomesticTrip(activeTrip) && activeTrip.manual_rate > 0 ? formatShortRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency) : undefined}
                 onPress={() => router.push('/rate-setup')}
               />
               <SettingRow

@@ -13,8 +13,9 @@ import { getHistoryById } from '@/db/queries/history';
 import { useHistory } from '@/hooks/use-history';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
-import { formatForeign, formatJpy, formatRate } from '@/utils/format';
-import { isDomesticRecord } from '@/utils/home-currency-core';
+import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
+import { useT } from '@/i18n';
+import { isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { itemEditPathnameFor, itemStackBaseOf } from '@/utils/item-route-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 
@@ -35,6 +36,7 @@ function formatSavedAt(row: HistoryRow): string {
 }
 
 export default function ItemDetailScreen() {
+  const t = useT();
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
   // この画面は履歴タブとカレンダータブの両方のStackにある（`utils/item-route-core.ts`）。
@@ -186,15 +188,19 @@ export default function ItemDetailScreen() {
         {/* 円換算ヒーロー */}
         <View style={styles.heroRow}>
           <View style={styles.heroLeft}>
-            <ThemedText style={styles.heroLabel}>日本円で</ThemedText>
-            <ThemedText style={styles.heroJpy} numberOfLines={1}>{formatJpy(item.jpy_amount)}</ThemedText>
+            <ThemedText style={styles.heroLabel}>
+              {normalizeHomeCurrency(item.home_currency) === 'JPY'
+                ? '日本円で'
+                : t('home.convertedLabel', { currency: normalizeHomeCurrency(item.home_currency) })}
+            </ThemedText>
+            <ThemedText style={styles.heroJpy} numberOfLines={1}>{formatHomeAmount(item.jpy_amount, item.home_currency)}</ThemedText>
           </View>
           {isForeign && (
             <View style={styles.heroRight}>
               <ThemedText style={styles.heroForeign}>
                 {formatForeign(item.foreign_amount, item.currency)}
               </ThemedText>
-              <ThemedText style={styles.heroRate}>{formatRate(item.rate_used, item.currency)}</ThemedText>
+              <ThemedText style={styles.heroRate}>{formatTripRate(item.rate_used, item.currency, item.home_currency)}</ThemedText>
             </View>
           )}
         </View>

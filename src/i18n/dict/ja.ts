@@ -23,6 +23,7 @@ export const ja = {
   'count.records': { other: '{count}件' },
   'csv.header.convertedAmount': '換算金額',
   'csv.header.convertedCurrency': '換算通貨',
+  'home.convertedLabel': '{currency}換算',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;

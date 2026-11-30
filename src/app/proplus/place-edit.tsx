@@ -19,7 +19,7 @@ import { getCurrentLocation } from '@/lib/proplus/device-services';
 import type { CoordSource } from '@/lib/proplus/places-core';
 import { proPlusOps } from '@/stores/proplus-store';
 import { useTripStore } from '@/stores/trip-store';
-import { formatJpy } from '@/utils/format';
+import { formatHomeAmount } from '@/utils/format';
 
 /** データの読み込みが終わってからフォームを作る（読み込み前の空の値で初期化して、保存で上書きしないため） */
 export default function PlaceEditScreen() {
@@ -118,7 +118,7 @@ function PlaceEditForm() {
               {records.slice(0, 60).map((h) => (
                 <Chip
                   key={h.id}
-                  label={`${h.is_purchased ? '購入' : '候補'} ${h.memo || '（メモなし）'} ${formatJpy(h.jpy_amount)}`}
+                  label={`${h.is_purchased ? '購入' : '候補'} ${h.memo || '（メモなし）'} ${formatHomeAmount(h.jpy_amount, h.home_currency)}`}
                   selected={linked.has(h.id)}
                   onPress={() => editable && toggleLink(h.id)}
                 />

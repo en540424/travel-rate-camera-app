@@ -22,7 +22,14 @@ import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow, spacing } from '@/theme/tokens';
-import { formatForeign, formatJpy, formatRate } from '@/utils/format';
+import {
+  amountKeyboard,
+  formatForeign,
+  formatHomeAmount,
+  formatTripRate,
+  homeSymbol,
+} from '@/utils/format';
+import { useT } from '@/i18n';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { converterAmounts, converterSaveValues } from '@/utils/save-values-core';
 
@@ -37,6 +44,7 @@ async function copySelectedImageToPhotos(uri: string): Promise<string | undefine
 }
 
 export default function ConverterScreen() {
+  const t = useT();
   const [amountText, setAmountText] = useState('');
   const [direction, setDirection] = useState<ConversionDirection>('TO_JPY');
   const [selectedImageUri, setSelectedImageUri] = useState<string | null>(null);
@@ -63,8 +71,6 @@ export default function ConverterScreen() {
   // 基準通貨が円の旅行では今の `tripCurrency === 'JPY'` と同じ値）
   const isDomestic = isDomesticTrip(activeTrip);
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
-  // 表示（ラベル・キーボード・円の記号）だけに使う旧い判定。S2・S3 で置き換える（基準通貨が円の旅行では `isDomestic` と同じ値）
-  const isJpyMode = tripCurrency === 'JPY';
   const tripRate = activeTrip?.manual_rate ?? 0;
   const amount = parseFloat(amountText) || 0;
   const isReverse = !!activeTrip && !isDomestic && direction === 'FROM_JPY';
@@ -195,10 +201,10 @@ export default function ConverterScreen() {
           {/* タイトル */}
           <View style={styles.titleRow}>
             <ThemedText style={styles.title}>
-              {isJpyMode ? '手入力で記録' : '手入力で換算'}
+              {isDomestic ? '手入力で記録' : '手入力で換算'}
             </ThemedText>
             <ThemedText style={styles.subtitle}>
-              {isJpyMode
+              {isDomestic
                 ? '国内旅行の買い物を円で記録します'
                 : isReverse
                   ? '円からいくらか逆算する'
@@ -207,7 +213,7 @@ export default function ConverterScreen() {
           </View>
 
           {/* 旅行カード（旅行名・通貨・レートをまとめて表示） */}
-          {isJpyMode ? (
+          {isDomestic ? (
             <View style={styles.tripCard}>
               <CurrencyFlagImage currency={currency} size={20} outlined />
               <View style={styles.tripTextWrap}>
@@ -227,7 +233,7 @@ export default function ConverterScreen() {
                   {activeTrip.name}
                 </ThemedText>
                 <ThemedText style={styles.tripSub} numberOfLines={1}>
-                  {currency}・{hasRate ? formatRate(effectiveRate, currency) : 'レート未設定'}
+                  {currency}・{hasRate ? formatTripRate(effectiveRate, currency, homeCurrency) : 'レート未設定'}
                 </ThemedText>
               </View>
               <ThemedText style={styles.editLink}>
@@ -272,13 +278,13 @@ export default function ConverterScreen() {
               onChangeText={setAmountText}
               placeholder="0"
               placeholderTextColor={color.faint2}
-              keyboardType={isJpyMode ? 'number-pad' : 'decimal-pad'}
-              inputMode={isJpyMode ? 'numeric' : 'decimal'}
+              keyboardType={amountKeyboard(isDomestic, homeCurrency, isReverse ? homeCurrency : currency).keyboardType}
+              inputMode={amountKeyboard(isDomestic, homeCurrency, isReverse ? homeCurrency : currency).inputMode}
               returnKeyType="done"
               selectTextOnFocus
             />
             <ThemedText style={styles.unit}>
-              {isReverse ? '¥ JPY' : `${currencyInfo.symbol} ${currency}`}
+              {isReverse ? `${homeSymbol(homeCurrency)} ${homeCurrency}` : `${currencyInfo.symbol} ${currency}`}
             </ThemedText>
           </View>
 
@@ -296,7 +302,7 @@ export default function ConverterScreen() {
                     {currencyInfo.symbol} {result.toFixed(2)}
                   </ThemedText>
                   <ThemedText style={styles.resultRate} numberOfLines={1}>
-                    {formatRate(effectiveRate, currency)}
+                    {formatTripRate(effectiveRate, currency, homeCurrency)}
                   </ThemedText>
                 </View>
               ) : (
@@ -304,19 +310,23 @@ export default function ConverterScreen() {
                 // 大きな共通表示）は使わず、逆算モードと同じ圧縮済みstyle（resultAmount等）で表示する。
                 <View style={styles.resultReverse}>
                   <ThemedText style={styles.resultLabel}>
-                    {isJpyMode ? 'そのまま保存' : '日本円換算'}
+                    {isDomestic
+                      ? 'そのまま保存'
+                      : homeCurrency === 'JPY'
+                        ? '日本円換算'
+                        : t('home.convertedLabel', { currency: homeCurrency })}
                   </ThemedText>
                   <ThemedText
                     style={styles.resultAmount}
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.5}>
-                    {formatJpy(result)}
+                    {formatHomeAmount(result, homeCurrency)}
                   </ThemedText>
-                  {!isJpyMode && (
+                  {!isDomestic && (
                     <ThemedText style={styles.resultRate} numberOfLines={1}>
                       {formatForeign(amount, currency)}
-                      {effectiveRate > 0 ? `  ・  ${formatRate(effectiveRate, currency)}` : ''}
+                      {effectiveRate > 0 ? `  ・  ${formatTripRate(effectiveRate, currency, homeCurrency)}` : ''}
                     </ThemedText>
                   )}
                 </View>
@@ -386,7 +396,7 @@ export default function ConverterScreen() {
                 {saveAsPurchased ? '購入した商品として記録します' : 'まだ検討中の商品として記録します'}
               </ThemedText>
               <PrimaryButton
-                title={`💾 ${formatJpy(result)} を${saveAsPurchased ? '購入済み' : '候補'}として保存`}
+                title={`💾 ${formatHomeAmount(result, homeCurrency)} を${saveAsPurchased ? '購入済み' : '候補'}として保存`}
                 onPress={handleSave}
                 disabled={!hasResult || isSaving}
                 loading={isSaving}

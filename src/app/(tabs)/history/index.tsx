@@ -16,8 +16,8 @@ import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow, statusColor } from '@/theme/tokens';
-import { formatForeign, formatJpy, formatRate } from '@/utils/format';
-import { isDomesticRecord } from '@/utils/home-currency-core';
+import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
+import { isDomesticRecord, normalizeHomeCurrency, tripHomeCurrency } from '@/utils/home-currency-core';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 import { getTripStatsForDisplay } from '@/utils/trip-stats';
 
@@ -73,6 +73,8 @@ export default function HistoryScreen() {
   const isPro = useIsPro();
   const isLimited = !isPro && totalCount >= FREE_HISTORY_LIMIT;
   const { activeTrip } = useTrips();
+  // 表示の基準通貨（旅行の `target_currency`。円の旅行は今と同じ円の表示）
+  const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
 
   const tripBudgetJpy = activeTrip?.budget_jpy ?? FALLBACK_BUDGET_JPY;
 
@@ -153,9 +155,11 @@ export default function HistoryScreen() {
 
         <View style={styles.cardRight}>
           <ThemedText style={styles.cardJpy} numberOfLines={1}>
-            {formatJpy(item.jpy_amount)}
+            {formatHomeAmount(item.jpy_amount, item.home_currency)}
           </ThemedText>
-          <ThemedText style={styles.cardJpyLabel}>日本円</ThemedText>
+          <ThemedText style={styles.cardJpyLabel}>
+            {normalizeHomeCurrency(item.home_currency) === 'JPY' ? '日本円' : item.home_currency}
+          </ThemedText>
         </View>
       </Pressable>
     );
@@ -172,7 +176,7 @@ export default function HistoryScreen() {
         <View style={[styles.rateChip, styles.rateChipRow]}>
           <CurrencyFlagImage currency={activeTrip.base_currency} size={14} outlined />
           <ThemedText style={styles.rateChipText} numberOfLines={1}>
-            {formatRate(tripRate, activeTrip.base_currency)}
+            {formatTripRate(tripRate, activeTrip.base_currency, homeCurrency)}
           </ThemedText>
         </View>
       </View>
@@ -184,19 +188,19 @@ export default function HistoryScreen() {
           <View style={styles.budgetCol}>
             <ThemedText style={styles.budgetLabel}>残り予算</ThemedText>
             <ThemedText style={styles.budgetValue} numberOfLines={1}>
-              {tripBudgetJpy > 0 ? formatJpy(stats.remainingBudget) : '未設定'}
+              {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : '未設定'}
             </ThemedText>
           </View>
           <View style={styles.statusTotals}>
             <View style={[styles.statusLine, { backgroundColor: color.purchasedSoft }]}>
               <View style={[styles.statusDot, { backgroundColor: color.purchased }]} />
               <ThemedText style={styles.statusLineLabel}>購入済み</ThemedText>
-              <ThemedText style={styles.statusLineValue}>{formatJpy(stats.purchasedTotalJpy)}</ThemedText>
+              <ThemedText style={styles.statusLineValue}>{formatHomeAmount(stats.purchasedTotalJpy, homeCurrency)}</ThemedText>
             </View>
             <View style={[styles.statusLine, { backgroundColor: color.candidateSoft }]}>
               <View style={[styles.statusDot, { backgroundColor: color.candidate }]} />
               <ThemedText style={styles.statusLineLabel}>候補</ThemedText>
-              <ThemedText style={styles.statusLineValue}>{formatJpy(stats.candidateTotalJpy)}</ThemedText>
+              <ThemedText style={styles.statusLineValue}>{formatHomeAmount(stats.candidateTotalJpy, homeCurrency)}</ThemedText>
             </View>
           </View>
         </View>

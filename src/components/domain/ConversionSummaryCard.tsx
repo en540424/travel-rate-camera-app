@@ -3,7 +3,7 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 import { SectionCard } from '@/components/ui';
 import type { CurrencyCode } from '@/constants/currencies';
 import { color, spacing, typography } from '@/theme/tokens';
-import { formatForeign, formatJpy } from '@/utils/format';
+import { formatForeign, formatHomeAmount } from '@/utils/format';
 import { isDomestic } from '@/utils/money-core';
 
 import { RateInfoRow } from './RateInfoRow';
@@ -26,10 +26,10 @@ export function ConversionSummaryCard({ foreignAmount, currency, homeCurrency, j
       <View style={styles.row}>
         <Text style={styles.foreign}>{formatForeign(foreignAmount, currency)}</Text>
         <Text style={styles.arrow}>→</Text>
-        <Text style={styles.jpy}>{formatJpy(jpyAmount)}</Text>
+        <Text style={styles.jpy}>{formatHomeAmount(jpyAmount, homeCurrency)}</Text>
       </View>
       {rate != null && rate > 0 && !isDomestic(currency, homeCurrency) && (
-        <RateInfoRow currency={currency} rate={rate} style={styles.rateRow} />
+        <RateInfoRow currency={currency} rate={rate} homeCurrency={homeCurrency} style={styles.rateRow} />
       )}
     </SectionCard>
   );

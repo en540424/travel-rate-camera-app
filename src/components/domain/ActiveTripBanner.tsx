@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import type { CurrencyCode } from '@/constants/currencies';
 import { color, radius, spacing, typography } from '@/theme/tokens';
-import { formatJpy, formatRate } from '@/utils/format';
+import { formatHomeAmount, formatTripRate } from '@/utils/format';
 
 export interface ActiveTripBannerProps {
   tripName: string;
@@ -12,6 +12,8 @@ export interface ActiveTripBannerProps {
   budgetJpy: number;
   /** 指定すると「残り」を右側に表示 */
   remainingBudgetJpy?: number;
+  /** 基準通貨（旅行の `target_currency`）。省略は円（今までと同じ表示） */
+  homeCurrency?: string;
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
 }
@@ -23,6 +25,7 @@ export function ActiveTripBanner({
   rate,
   budgetJpy,
   remainingBudgetJpy,
+  homeCurrency,
   onPress,
   style,
 }: ActiveTripBannerProps) {
@@ -34,16 +37,16 @@ export function ActiveTripBanner({
           {tripName}
         </Text>
       </View>
-      <Text style={styles.rate}>{formatRate(rate, currency)}</Text>
+      <Text style={styles.rate}>{formatTripRate(rate, currency, homeCurrency)}</Text>
       <View style={styles.budgetRow}>
         <View>
           <Text style={styles.budgetLabel}>予算</Text>
-          <Text style={styles.budgetValue}>{formatJpy(budgetJpy)}</Text>
+          <Text style={styles.budgetValue}>{formatHomeAmount(budgetJpy, homeCurrency)}</Text>
         </View>
         {remainingBudgetJpy != null && (
           <View style={styles.budgetItemRight}>
             <Text style={styles.budgetLabel}>残り</Text>
-            <Text style={[styles.budgetValue, styles.remaining]}>{formatJpy(remainingBudgetJpy)}</Text>
+            <Text style={[styles.budgetValue, styles.remaining]}>{formatHomeAmount(remainingBudgetJpy, homeCurrency)}</Text>
           </View>
         )}
       </View>

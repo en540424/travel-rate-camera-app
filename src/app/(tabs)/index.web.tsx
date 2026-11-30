@@ -21,7 +21,7 @@ import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { remainingAfterSaving } from '@/utils/budget-core';
-import { formatForeign, formatJpy, formatRate } from '@/utils/format';
+import { formatForeign, formatHomeAmount, formatTripRate, homeSymbol } from '@/utils/format';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { deriveEntryAmounts, webEntryRate, webHomeSaveValues } from '@/utils/save-values-core';
 import { getTripStatsForDisplay, tripStatsHomeCurrency } from '@/utils/trip-stats';
@@ -58,8 +58,6 @@ export default function CameraScreen() {
   // 基準通貨が円の旅行では今の `base_currency === 'JPY'` と同じ値）
   const isDomestic = isDomesticTrip(activeTrip);
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
-  // 表示（ラベル・キーボード・円の記号）だけに使う旧い判定。S2・S3 で置き換える（基準通貨が円の旅行では `isDomestic` と同じ値）
-  const isJpyMode = activeTrip?.base_currency === 'JPY';
   const tripRate = activeTrip?.manual_rate ?? 0;
   // 旅行のレートが0なら予備のレート（rates[selectedCurrency]＝1単位あたりの円）。基準通貨が円の時だけ使う（§6・S1）
   const rate = webEntryRate({ isJpyMode: isDomestic, tripRate, fallbackRate: rates[selectedCurrency], homeCurrency });
@@ -72,7 +70,7 @@ export default function CameraScreen() {
   const canSave = isDomestic
     ? !!activeTrip && jpyAmount > 0 && Number.isFinite(jpyAmount)
     : !!activeTrip && rate > 0 && foreignAmount > 0 && jpyAmount > 0 && Number.isFinite(jpyAmount);
-  const c = CURRENCIES[isJpyMode ? 'JPY' : selectedCurrency];
+  const c = CURRENCIES[isDomestic ? homeCurrency : selectedCurrency];
 
   const stats = useMemo(
     () => getTripStatsForDisplay(budgetTotals, tripBudgetJpy, activeTrip?.id),
@@ -150,7 +148,7 @@ export default function CameraScreen() {
               <ThemedText style={styles.tripName}>{tripName}</ThemedText>
 
               <View style={styles.contextRow}>
-                {isJpyMode ? (
+                {isDomestic ? (
                   <View style={[styles.modeChip, styles.modeChipRow]}>
                     <CurrencyFlagImage currency="JPY" size={15} outlined />
                     <ThemedText style={styles.modeChipText}>
@@ -169,7 +167,7 @@ export default function CameraScreen() {
                   </TouchableOpacity>
                 )}
                 <ThemedText style={styles.rateInline} numberOfLines={1}>
-                  {isJpyMode ? '変換なし' : (rate > 0 ? formatRate(rate, selectedCurrency) : 'レート未設定')}
+                  {isDomestic ? '変換なし' : (rate > 0 ? formatTripRate(rate, selectedCurrency, homeCurrency) : 'レート未設定')}
                 </ThemedText>
               </View>
             </View>
@@ -205,7 +203,7 @@ export default function CameraScreen() {
 
               <View style={styles.inputAmountRow}>
                 <ThemedText style={styles.inputCurrencySymbol}>
-                  {isReverse ? '¥' : c.symbol}
+                  {isReverse ? homeSymbol(homeCurrency) : c.symbol}
                 </ThemedText>
                 <TextInput
                   style={[styles.inputAmountField, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
@@ -217,7 +215,7 @@ export default function CameraScreen() {
                   inputMode="decimal"
                   selectTextOnFocus
                 />
-                {isJpyMode
+                {isDomestic
                   ? null
                   : isReverse
                     ? (foreignAmount > 0 && (
@@ -226,7 +224,7 @@ export default function CameraScreen() {
                         </ThemedText>
                       ))
                     : (jpyAmount > 0 && (
-                        <ThemedText style={styles.inputJpy}>≈ {formatJpy(jpyAmount)}</ThemedText>
+                        <ThemedText style={styles.inputJpy}>≈ {formatHomeAmount(jpyAmount, homeCurrency)}</ThemedText>
                       ))
                 }
               </View>
@@ -270,19 +268,19 @@ export default function CameraScreen() {
                 <View style={styles.summaryRow}>
                   <ThemedText style={styles.summaryLabel}>候補合計</ThemedText>
                   <ThemedText style={styles.summaryValueAccent}>
-                    {formatJpy(stats.candidateTotalJpy)}
+                    {formatHomeAmount(stats.candidateTotalJpy, statsHomeCurrency)}
                   </ThemedText>
                 </View>
                 <View style={styles.summaryRow}>
                   <ThemedText style={styles.summaryLabel}>購入済み</ThemedText>
                   <ThemedText style={styles.summaryValue}>
-                    {formatJpy(stats.purchasedTotalJpy)}
+                    {formatHomeAmount(stats.purchasedTotalJpy, statsHomeCurrency)}
                   </ThemedText>
                 </View>
                 <View style={styles.summaryRow}>
                   <ThemedText style={styles.summaryLabel}>残り予算</ThemedText>
                   <ThemedText style={styles.summaryRemaining}>
-                    {tripBudgetJpy > 0 ? formatJpy(stats.remainingBudget) : '未設定'}
+                    {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, statsHomeCurrency) : '未設定'}
                   </ThemedText>
                 </View>
 
