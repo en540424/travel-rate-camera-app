@@ -1709,18 +1709,18 @@ export default function CameraScreen() {
                   state・onPress・保存ロジック・メモ編集ロジックは既存のまま、UI構造のみ作り直し。
                   onLayoutのYはmemoRowYRef（メモ欄フォーカス時のスクロール先）に保持する。 */}
               <View onLayout={(e) => { memoRowYRef.current = e.nativeEvent.layout.y; }}>
-                <ThemedText style={styles.saveSettingsHeading}>保存の設定</ThemedText>
+                <ThemedText style={styles.saveSettingsHeading}>{t('home.saveSettings.title')}</ThemedText>
 
                 <View style={styles.saveSettingsCard}>
                   <View style={styles.saveSettingsSection}>
                     <View style={styles.saveSettingsSectionLabelRow}>
-                      <ThemedText style={styles.saveSettingsSectionLabel}>メモ</ThemedText>
+                      <ThemedText style={styles.saveSettingsSectionLabel}>{t('home.saveSettings.memo')}</ThemedText>
                       {memo.trim().length > 0 && (
                         <TouchableOpacity
                           onPress={handleDeleteMemo}
                           hitSlop={8}
                           activeOpacity={0.6}>
-                          <ThemedText style={styles.memoDeleteBtnText}>削除</ThemedText>
+                          <ThemedText style={styles.memoDeleteBtnText}>{t('common.delete')}</ThemedText>
                         </TouchableOpacity>
                       )}
                     </View>
@@ -1729,7 +1729,7 @@ export default function CameraScreen() {
                       style={styles.memoInputInline}
                       value={memo}
                       onChangeText={setMemo}
-                      placeholder="メモを追加できます"
+                      placeholder={t('home.saveSettings.memoPlaceholder')}
                       placeholderTextColor={DT.colors.textMuted}
                       returnKeyType="done"
                       onSubmitEditing={() => Keyboard.dismiss()}
@@ -1744,8 +1744,8 @@ export default function CameraScreen() {
                     <View style={styles.saveSettingsDivider} />
                     <View style={styles.saveSettingsSection}>
                       <View style={styles.saveSettingsSectionLabelRow}>
-                        <ThemedText style={styles.saveSettingsSectionLabel}>カテゴリー</ThemedText>
-                        <ThemedText style={styles.saveSettingsOptionalHint}>任意</ThemedText>
+                        <ThemedText style={styles.saveSettingsSectionLabel}>{t('home.saveSettings.category')}</ThemedText>
+                        <ThemedText style={styles.saveSettingsOptionalHint}>{t('home.saveSettings.optional')}</ThemedText>
                       </View>
                       <CategorySelector value={saveCategory} onChange={setSaveCategory} />
                     </View>
@@ -1756,14 +1756,14 @@ export default function CameraScreen() {
                       <View style={styles.saveSettingsDivider} />
                       <View style={styles.saveSettingsSection}>
                         <View style={styles.saveSettingsSectionLabelRow}>
-                          <ThemedText style={styles.saveSettingsSectionLabel}>履歴に残す写真</ThemedText>
+                          <ThemedText style={styles.saveSettingsSectionLabel}>{t('home.saveSettings.photoLabel')}</ThemedText>
                           {pendingPhotoUri != null && (
                             <TouchableOpacity
                               onPress={() => setSavePhoto(toggleExcludePhoto)}
                               hitSlop={8}
                               activeOpacity={0.6}>
                               <ThemedText style={styles.photoExcludeLinkText}>
-                                {excludePhotoFromSave ? '写真を残す' : '写真なしで保存'}
+                                {excludePhotoFromSave ? t('home.photo.keep') : t('home.photo.saveWithout')}
                               </ThemedText>
                             </TouchableOpacity>
                           )}
@@ -1794,21 +1794,21 @@ export default function CameraScreen() {
                           <View style={styles.photoSettingsInfo}>
                             <ThemedText style={styles.photoSettingsRowText}>
                               {excludePhotoFromSave
-                                ? '写真なしで保存します'
+                                ? t('home.photo.status.excluded')
                                 : pendingPhotoUri == null
-                                  ? '写真なし'
+                                  ? t('home.photo.status.none')
                                   : pendingPhotoSource === 'ocr'
-                                    ? 'OCR写真を保存中'
-                                    : '商品写真を保存に使用中'}
+                                    ? t('home.photo.status.ocr')
+                                    : t('home.photo.status.product')}
                             </ThemedText>
                             {pendingPhotoUri != null && !excludePhotoFromSave && (
                               <ThemedText style={styles.photoSettingsHint}>
-                                左の写真全体がそのまま保存されます。タップで拡大
+                                {t('home.photo.hint.whole')}
                               </ThemedText>
                             )}
                             {pendingPhotoUri != null && !excludePhotoFromSave && pendingPhotoSource === 'ocr' && (
                               <ThemedText style={styles.photoSettingsHint}>
-                                商品写真に変更できます
+                                {t('home.photo.hint.canChange')}
                               </ThemedText>
                             )}
                           </View>
@@ -1818,7 +1818,7 @@ export default function CameraScreen() {
                         {newPhotoCandidate != null && (
                           <View style={styles.newPhotoCandidateBanner}>
                             <ThemedText style={styles.newPhotoCandidateText}>
-                              新しく撮った値札写真があります
+                              {t('home.photo.newCandidate.banner')}
                             </ThemedText>
                             <View style={styles.photoSettingsActionsRow}>
                               <TouchableOpacity
@@ -1826,7 +1826,7 @@ export default function CameraScreen() {
                                 onPress={handleUseNewPhotoCandidate}
                                 activeOpacity={0.7}>
                                 <ThemedText style={styles.photoSettingsActionBtnText}>
-                                  新しい写真を使う
+                                  {t('home.photo.newCandidate.use')}
                                 </ThemedText>
                               </TouchableOpacity>
                               <TouchableOpacity
@@ -1834,7 +1834,7 @@ export default function CameraScreen() {
                                 onPress={handleKeepCurrentPhoto}
                                 activeOpacity={0.7}>
                                 <ThemedText style={styles.photoSettingsActionBtnGhostText}>
-                                  今の保存写真を使う
+                                  {t('home.photo.newCandidate.keep')}
                                 </ThemedText>
                               </TouchableOpacity>
                             </View>
@@ -1846,14 +1846,14 @@ export default function CameraScreen() {
                             onPress={handleTakeProductPhoto}
                             activeOpacity={0.7}>
                             <ThemedText style={styles.photoSettingsActionBtnText}>
-                              商品写真を撮る
+                              {t('home.photo.take')}
                             </ThemedText>
                           </TouchableOpacity>
                           <TouchableOpacity
                             style={[styles.photoSettingsActionBtn, styles.photoSettingsActionBtnGhost]}
                             onPress={handleChangePhoto}
                             activeOpacity={0.7}>
-                            <ThemedText style={styles.photoSettingsActionBtnGhostText}>他から</ThemedText>
+                            <ThemedText style={styles.photoSettingsActionBtnGhostText}>{t('home.photo.other')}</ThemedText>
                           </TouchableOpacity>
                         </View>
                       </View>
@@ -1863,7 +1863,7 @@ export default function CameraScreen() {
                   <View style={styles.saveSettingsDivider} />
 
                   <View style={styles.saveSettingsSection}>
-                    <ThemedText style={styles.saveSettingsSectionLabel}>保存先</ThemedText>
+                    <ThemedText style={styles.saveSettingsSectionLabel}>{t('home.saveTarget.label')}</ThemedText>
                     <View style={styles.saveTargetSegment}>
                       <TouchableOpacity
                         style={[
@@ -1877,7 +1877,7 @@ export default function CameraScreen() {
                             styles.saveTargetSegmentText,
                             !saveAsPurchased && styles.saveTargetSegmentTextCandidateActive,
                           ]}>
-                          候補として残す
+                          {t('home.saveTarget.candidate')}
                         </ThemedText>
                       </TouchableOpacity>
                       <TouchableOpacity
@@ -1892,7 +1892,7 @@ export default function CameraScreen() {
                             styles.saveTargetSegmentText,
                             saveAsPurchased && styles.saveTargetSegmentTextPurchasedActive,
                           ]}>
-                          購入済みにする
+                          {t('home.saveTarget.purchased')}
                         </ThemedText>
                       </TouchableOpacity>
                     </View>
@@ -1908,20 +1908,20 @@ export default function CameraScreen() {
                     onPress={() => setOcrRawExpanded((v) => !v)}
                     activeOpacity={0.7}>
                     <ThemedText style={styles.ocrRawToggleText}>
-                      {ocrRawExpanded ? '▾ 読み取った文字（全文）' : '▸ 読み取った文字（全文）'}
+                      {ocrRawExpanded ? t('home.ocrRaw.expanded') : t('home.ocrRaw.collapsed')}
                     </ThemedText>
                   </TouchableOpacity>
                   {ocrRawExpanded && (
                     <View style={styles.ocrSection}>
                       <ThemedText style={styles.ocrRawText} selectable>
-                        {ocrResult.raw || 'テキストなし'}
+                        {ocrResult.raw || t('home.ocrRaw.none')}
                       </ThemedText>
                       <TouchableOpacity
                         style={styles.ocrCopyBtn}
                         onPress={handleCopyRawToMemo}
                         activeOpacity={0.75}>
                         <ThemedText style={styles.ocrCopyBtnText}>
-                          全文をメモにコピー
+                          {t('home.ocrRaw.copyToMemo')}
                         </ThemedText>
                       </TouchableOpacity>
                     </View>
@@ -1940,10 +1940,10 @@ export default function CameraScreen() {
                 <PrimaryButton
                   title={
                     canSave
-                      ? `${formatHomeAmount(jpyAmount, homeCurrency)} を${saveAsPurchased ? '購入済みで' : '候補に'}保存`
+                      ? t(saveAsPurchased ? 'home.save.purchasedWithAmount' : 'home.save.candidateWithAmount', { amount: formatHomeAmount(jpyAmount, homeCurrency) })
                       : saveAsPurchased
-                        ? '購入済みとして保存'
-                        : '買い物候補に保存'
+                        ? t('home.save.asPurchased')
+                        : t('home.save.asCandidate')
                   }
                   onPress={handleSaveCandidate}
                   disabled={saveDisabled}
@@ -1958,7 +1958,7 @@ export default function CameraScreen() {
                   style={styles.nextShotBtn}
                   onPress={handleRescan}
                   activeOpacity={0.7}>
-                  <ThemedText style={styles.nextShotText}>保存しないで次を撮る →</ThemedText>
+                  <ThemedText style={styles.nextShotText}>{t('home.save.skipNext')}</ThemedText>
                 </TouchableOpacity>
               )}
             </SectionCard>
@@ -1971,7 +1971,7 @@ export default function CameraScreen() {
               <View style={styles.bottomSummary}>
                 <View style={styles.bottomSummaryLeft}>
                   <ThemedText style={styles.bottomSummaryText} numberOfLines={1}>
-                    残り{' '}
+                    {t('home.summary.remainingLabel')}{' '}
                     <ThemedText style={styles.bottomSummaryValue}>
                       {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : '—'}
                     </ThemedText>
@@ -1982,21 +1982,21 @@ export default function CameraScreen() {
                       通常のホーム画面でも7件目以降に気付けるようにする。 */}
                   {showNearSaveLimit ? (
                     <ThemedText style={styles.bottomSummaryText} numberOfLines={1}>
-                      保存{' '}
+                      {t('home.summary.saveLabel')}{' '}
                       <ThemedText style={[styles.bottomSummaryValue, styles.bottomSummaryWarn]}>
-                        残り{saveSlotsLeft}件
+                        {t('home.summary.slotsLeft', { count: saveSlotsLeft })}
                       </ThemedText>
                     </ThemedText>
                   ) : (
                     <ThemedText style={styles.bottomSummaryText} numberOfLines={1}>
-                      今日{' '}
-                      <ThemedText style={styles.bottomSummaryValue}>{todayCount}件</ThemedText>
+                      {t('home.summary.todayLabel')}{' '}
+                      <ThemedText style={styles.bottomSummaryValue}>{t('count.records', { count: todayCount })}</ThemedText>
                     </ThemedText>
                   )}
                 </View>
                 <TouchableOpacity onPress={openManualInput} hitSlop={8} activeOpacity={0.7}>
                   <ThemedText style={styles.bottomSummaryAction} numberOfLines={1}>
-                    ✎ 手入力で記録
+                    {t('home.summary.manualEntry')}
                   </ThemedText>
                 </TouchableOpacity>
               </View>
@@ -2013,10 +2013,10 @@ export default function CameraScreen() {
           <PrimaryButton
             title={
               canSave
-                ? `${formatHomeAmount(jpyAmount, homeCurrency)} を${saveAsPurchased ? '購入済みで' : '候補に'}保存`
+                ? t(saveAsPurchased ? 'home.save.purchasedWithAmount' : 'home.save.candidateWithAmount', { amount: formatHomeAmount(jpyAmount, homeCurrency) })
                 : saveAsPurchased
-                  ? '購入済みとして保存'
-                  : '買い物候補に保存'
+                  ? t('home.save.asPurchased')
+                  : t('home.save.asCandidate')
             }
             onPress={handleSaveCandidate}
             disabled={saveDisabled}
@@ -2027,7 +2027,7 @@ export default function CameraScreen() {
               style={styles.footerNextShot}
               onPress={handleRescan}
               activeOpacity={0.7}>
-              <ThemedText style={styles.footerNextShotText}>保存しないで次を撮る →</ThemedText>
+              <ThemedText style={styles.footerNextShotText}>{t('home.save.skipNext')}</ThemedText>
             </TouchableOpacity>
           )}
         </View>
@@ -2060,7 +2060,7 @@ export default function CameraScreen() {
               style={styles.photoPreviewCloseBtn}
               onPress={() => setPhotoPreviewVisible(false)}
               activeOpacity={0.75}>
-              <ThemedText style={styles.photoPreviewCloseBtnText}>閉じる</ThemedText>
+              <ThemedText style={styles.photoPreviewCloseBtnText}>{t('common.close')}</ThemedText>
             </TouchableOpacity>
           </View>
         </Modal>
@@ -2094,7 +2094,7 @@ export default function CameraScreen() {
               style={styles.photoPreviewCloseBtn}
               onPress={() => setOcrPhotoZoomVisible(false)}
               activeOpacity={0.75}>
-              <ThemedText style={styles.photoPreviewCloseBtnText}>閉じる</ThemedText>
+              <ThemedText style={styles.photoPreviewCloseBtnText}>{t('common.close')}</ThemedText>
             </TouchableOpacity>
           </View>
         </Modal>
@@ -2105,23 +2105,23 @@ export default function CameraScreen() {
       {photoSheetVisible && (
       <ActionSheet visible={photoSheetVisible} onClose={() => setPhotoSheetVisible(false)}>
         <View style={styles.photoSheetGrabber} />
-        <ThemedText style={styles.photoSheetTitle}>保存する写真</ThemedText>
+        <ThemedText style={styles.photoSheetTitle}>{t('home.photoSheet.title')}</ThemedText>
         <ThemedText style={styles.photoSheetSubtitle}>
-          ライブラリの写真や値札写真に切り替えられます。
+          {t('home.photoSheet.subtitle')}
         </ThemedText>
         <View style={styles.photoSheetList}>
           <TouchableOpacity
             style={styles.photoSheetRow}
             onPress={() => closeSheetThen(handlePickPhotoFromLibrary)}
             activeOpacity={0.7}>
-            <ThemedText style={styles.photoSheetRowText}>ライブラリから選ぶ</ThemedText>
+            <ThemedText style={styles.photoSheetRowText}>{t('home.photoSheet.pickFromLibrary')}</ThemedText>
           </TouchableOpacity>
           {ocrPhotoUri != null && (
             <TouchableOpacity
               style={styles.photoSheetRow}
               onPress={() => closeSheetThen(handleUseOcrPhoto)}
               activeOpacity={0.7}>
-              <ThemedText style={styles.photoSheetRowText}>値札写真を使う</ThemedText>
+              <ThemedText style={styles.photoSheetRowText}>{t('home.photoSheet.useOcrPhoto')}</ThemedText>
             </TouchableOpacity>
           )}
           {pendingPhotoUri != null && (
@@ -2129,7 +2129,7 @@ export default function CameraScreen() {
               style={styles.photoSheetRow}
               onPress={() => closeSheetThen(handleRemovePhoto)}
               activeOpacity={0.7}>
-              <ThemedText style={styles.photoSheetRowText}>写真を外す</ThemedText>
+              <ThemedText style={styles.photoSheetRowText}>{t('home.photoSheet.removePhoto')}</ThemedText>
             </TouchableOpacity>
           )}
           <TouchableOpacity
@@ -2137,7 +2137,7 @@ export default function CameraScreen() {
             onPress={() => setPhotoSheetVisible(false)}
             activeOpacity={0.7}>
             <ThemedText style={[styles.photoSheetRowText, styles.photoSheetRowTextCancel]}>
-              キャンセル
+              {t('common.cancel')}
             </ThemedText>
           </TouchableOpacity>
         </View>
