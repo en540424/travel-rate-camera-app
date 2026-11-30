@@ -10,14 +10,15 @@ import {
 
 import { color, spacing } from '@/theme/tokens';
 import { barHeightPx, findPeakBucket, niceAxisMax, type SpendBucket } from '@/utils/analytics-core';
-import { formatAxisLabelsForHome, formatHomeAmount } from '@/utils/format';
+import { AXIS_BASE_WIDTH, axisMaxForHome, axisWidthForHome, formatAxisLabelsForHome, formatHomeAmount } from '@/utils/format';
 
 const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'];
 
 /** 棒を描く領域の高さ（ラベル行は含まない） */
 const CHART_H = 148;
 /** 右側の縦軸目盛りの幅（「¥80,000」が標準の文字サイズで収まる幅。文字拡大で収まらなければ縮小） */
-const Y_AXIS_W = 52;
+// 円はこの幅のまま。円以外で目盛りが長い時（「₩1,500,000」）だけ `axisWidthForHome` で広げる
+const Y_AXIS_W = AXIS_BASE_WIDTH;
 /** 目盛りの文字を、対応する目盛り線の高さに縦中央で合わせるためのずらし量（yLabelのlineHeightの半分） */
 const Y_LABEL_OFFSET = 7;
 // 月表示は31日分を横スクロールで表示する（2026-07のHuman実機確認で確定した方式）。
@@ -72,8 +73,10 @@ export function SpendBarChart({
   }, []);
 
   const maxAmount = Math.max(0, ...buckets.map((b) => b.amount));
-  const axisMax = niceAxisMax(maxAmount);
+  // 0桁の円以外の通貨（KRW・TWD）だけ、上端が奇数なら偶数へ切り上げて半分の目盛りを整数にする（円は今のまま）
+  const axisMax = axisMaxForHome(niceAxisMax(maxAmount), homeCurrency);
   const axisLabels = formatAxisLabelsForHome(axisMax, homeCurrency);
+  const axisWidth = axisWidthForHome(axisLabels, homeCurrency);
   const selected = buckets.find((b) => b.key === selectedKey && b.amount > 0) ?? null;
   const peak = findPeakBucket(buckets);
   const shown = selected ?? peak;
@@ -165,7 +168,7 @@ export function SpendBarChart({
         {/* 縦軸の目盛り（上端・半分・0）。棒の領域の外に置くので横スクロールしても動かない。
             金額は読み取り欄と各棒の読み上げで伝わるので、目盛りは読み上げ対象から外す */}
         <View
-          style={[styles.yAxis, { height: CHART_H }]}
+          style={[styles.yAxis, { height: CHART_H, width: axisWidth }]}
           pointerEvents="none"
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants">

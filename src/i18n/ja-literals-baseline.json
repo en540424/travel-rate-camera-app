@@ -1,7 +1,7 @@
 {
   "app/_layout.tsx": 16,
   "app/(tabs)/_layout.tsx": 11,
-  "app/(tabs)/analytics.tsx": 37,
+  "app/(tabs)/analytics.tsx": 36,
   "app/(tabs)/calendar/_layout.tsx": 4,
   "app/(tabs)/calendar/index.tsx": 36,
   "app/(tabs)/converter.tsx": 36,

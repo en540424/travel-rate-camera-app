@@ -16,6 +16,7 @@ import { SHOW_PRO } from '@/config/feature-flags';
 import type { CurrencyCode } from '@/constants/currencies';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useIsPro } from '@/hooks/use-purchases';
+import { useT } from '@/i18n';
 import { useTripStore } from '@/stores/trip-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { categoryTotalsFromMinor, rowsInPeriod, summarizePeriodSpending, type SpendEntry } from '@/utils/analytics-core';
@@ -27,7 +28,12 @@ import {
   toDateKey as toDateKeyFromDate,
   type AnalyticsPeriod,
 } from '@/utils/history-date-core';
-import { crossTripHomeTotals, normalizeHomeCurrency, tripPurchasedSummary } from '@/utils/home-currency-core';
+import {
+  crossTripHomeTotals,
+  normalizeHomeCurrency,
+  otherHomeHasPurchased,
+  tripPurchasedSummary,
+} from '@/utils/home-currency-core';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 
 type Period = AnalyticsPeriod;
@@ -61,6 +67,7 @@ export default function AnalyticsScreen() {
     });
   }, []);
 
+  const t = useT();
   const isPro = useIsPro();
   const [period, setPeriod] = useState<Period>('year');
   const [anchorDate, setAnchorDate] = useState(() => new Date());
@@ -203,8 +210,13 @@ export default function AnalyticsScreen() {
   // グラフを使うのは年表示・月表示のみ（今日表示は購入済み一覧を別途表示する）
   const chartTitle = period === 'year' ? '月別の購入済み金額' : '日別の購入済み金額';
 
-  const chartEmptyMessage =
-    period === 'year' ? 'この年の購入済み記録はまだありません' : 'この月の購入済み記録はまだありません';
+  // 主な基準通貨に購入済みが無く、別の通貨には購入済みがある時だけ「主な通貨には無い」と分かる文にする（記録がすべて円なら今の文字列）
+  const otherPurchased = otherHomeHasPurchased(otherHomeTotals);
+  const chartEmptyMessage = otherPurchased
+    ? t('totals.noPurchasedInHome')
+    : period === 'year'
+      ? 'この年の購入済み記録はまだありません'
+      : 'この月の購入済み記録はまだありません';
 
   // カテゴリー別（Pro機能）。カテゴリーの保存自体は無料版でもできるが、集計はPro。
   // 無料版でも存在は隠さず、何が得られるのかが分かる小さな導線だけを出す（実際の集計値は出さない）。
@@ -216,6 +228,7 @@ export default function AnalyticsScreen() {
       isPro={isPro}
       onPressPro={() => router.push('/pro')}
       homeCurrency={primaryHome}
+      otherHomeHasPurchased={otherPurchased}
     />
   ) : null;
 
@@ -307,7 +320,10 @@ export default function AnalyticsScreen() {
                 <View style={styles.chartEmpty}>
                   <ThemedText style={styles.chartEmptyTitle}>{chartEmptyMessage}</ThemedText>
                   <ThemedText style={styles.chartEmptyBody}>
-                    購入済みにした記録が、{period === 'year' ? '月' : '日'}ごとの棒グラフで表示されます
+                    {/* 混在時は「棒は主な通貨だけ」と分かる文（Fable 5.2 の監査 S1）。記録がすべて円なら今の文 */}
+                    {otherPurchased
+                      ? t('totals.chartPrimaryHomeOnly')
+                      : `購入済みにした記録が、${period === 'year' ? '月' : '日'}ごとの棒グラフで表示されます`}
                   </ThemedText>
                 </View>
               ) : (

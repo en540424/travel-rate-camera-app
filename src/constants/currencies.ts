@@ -57,3 +57,22 @@ const RATE_INPUT_EXAMPLE: Record<CurrencyCode, string> = {
 export function getRateInputExample(currency: CurrencyCode): string {
   return RATE_INPUT_EXAMPLE[currency] ?? '150';
 }
+
+/**
+ * 基準通貨ごとの入力例（「1 {local} = ○ {home}」の ○）。`getRateInputExample` は「1単位あたりの円」の例なので、
+ * - 基準通貨が円（'JPY'・未指定・7通貨に無い値）：`getRateInputExample(local)` をそのまま返す（今と同じ・1文字も変えない）
+ * - 円以外：上の円の例どうしの比（local の円の例 ÷ home の円の例）を有効数字2桁にした桁感だけの例
+ *   （例：1 KRW = ○ USD なら 0.11÷150 → 0.00073）。実勢レートではない
+ */
+export function getRateInputExampleForHome(local: CurrencyCode, homeCurrency: unknown): string {
+  if (
+    typeof homeCurrency !== 'string' ||
+    homeCurrency === 'JPY' ||
+    !Object.prototype.hasOwnProperty.call(RATE_INPUT_EXAMPLE, homeCurrency)
+  ) {
+    return getRateInputExample(local);
+  }
+  const localYen = Number(getRateInputExample(local));
+  const homeYen = Number(RATE_INPUT_EXAMPLE[homeCurrency as CurrencyCode]);
+  return String(Number((localYen / homeYen).toPrecision(2)));
+}

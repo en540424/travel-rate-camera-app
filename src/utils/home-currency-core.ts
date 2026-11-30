@@ -267,6 +267,15 @@ export function homeTotalsByCurrency<R extends BudgetInputRow & { home_currency?
   })).sort((a, b) => (b.count !== a.count ? b.count - a.count : a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : 0));
 }
 
+/**
+ * 主な基準通貨以外に、購入済みの記録がある通貨があるか（GX-06 S4・SF3）。
+ * 主な基準通貨の購入済みが無い時の「購入済み記録はまだありません」を、別の通貨に購入済みがある時だけ言い換えるのに使う。
+ * 記録の基準通貨が1種類（今の利用者はすべて円）なら `others` は空で、常に false
+ */
+export function otherHomeHasPurchased(others: readonly HomeCurrencyTotals[]): boolean {
+  return others.some((o) => o.totals.purchasedCount > 0);
+}
+
 /** 指定の基準通貨（正規化して比べる）の記録だけ */
 export function rowsInHomeCurrency<R extends { home_currency?: unknown }>(rows: readonly R[], home: CurrencyCode): R[] {
   return rows.filter((r) => normalizeHomeCurrency(r.home_currency) === home);

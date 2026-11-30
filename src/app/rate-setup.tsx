@@ -5,7 +5,7 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
-import { CURRENCIES, getRateInputExample } from '@/constants/currencies';
+import { CURRENCIES, getRateInputExampleForHome } from '@/constants/currencies';
 import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
@@ -121,7 +121,7 @@ export default function RateSetupScreen() {
                     value={rate}
                     onChangeText={setRate}
                     keyboardType="decimal-pad"
-                    placeholder={`例 ${getRateInputExample(currency)}`}
+                    placeholder={`例 ${getRateInputExampleForHome(currency, homeCurrency)}`}
                     placeholderTextColor={color.faint2}
                     returnKeyType="done"
                   />

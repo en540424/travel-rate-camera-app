@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { CategoryAggregateRow } from '@/config/categories';
+import { useT } from '@/i18n';
 import { color, radius, shadow, spacing } from '@/theme/tokens';
 import { buildShareLabels } from '@/utils/analytics-core';
 import { formatHomeAmount } from '@/utils/format';
@@ -19,6 +20,11 @@ export interface CategorySpendCardProps {
   onPressPro: () => void;
   /** 金額の基準通貨（主な基準通貨。GX-06 S4・S5）。省略時は円＝今の表示 */
   homeCurrency?: string;
+  /**
+   * 主な基準通貨以外に購入済みの記録がある通貨があるか（`otherHomeHasPurchased`）。空の時の文だけを言い換える。
+   * 省略・false＝今の「この期間の購入済み記録はまだありません」（記録がすべて円なら常に false）
+   */
+  otherHomeHasPurchased?: boolean;
 }
 
 /**
@@ -38,6 +44,7 @@ export function CategorySpendCard({
   isPro,
   onPressPro,
   homeCurrency,
+  otherHomeHasPurchased = false,
 }: CategorySpendCardProps) {
   return (
     <View style={styles.card}>
@@ -48,7 +55,16 @@ export function CategorySpendCard({
         {!isPro && <ProFeatureBadge />}
       </View>
 
-      {isPro ? <ProContent rows={rows} purchasedTotal={purchasedTotal} homeCurrency={homeCurrency} /> : <LockedContent onPressPro={onPressPro} />}
+      {isPro ? (
+        <ProContent
+          rows={rows}
+          purchasedTotal={purchasedTotal}
+          homeCurrency={homeCurrency}
+          otherHomeHasPurchased={otherHomeHasPurchased}
+        />
+      ) : (
+        <LockedContent onPressPro={onPressPro} />
+      )}
     </View>
   );
 }
@@ -57,13 +73,23 @@ function ProContent({
   rows,
   purchasedTotal,
   homeCurrency,
+  otherHomeHasPurchased,
 }: {
   rows: readonly CategoryAggregateRow[];
   purchasedTotal: number;
   homeCurrency?: string;
+  otherHomeHasPurchased: boolean;
 }) {
+  const t = useT();
   if (rows.length === 0) {
-    return <Text style={styles.emptyText}>この期間の購入済み記録はまだありません</Text>;
+    // 別の通貨に購入済みがある時だけ「主な通貨には無い」と分かる文にする（記録がすべて円なら今の文字列）
+    return (
+      <Text style={styles.emptyText}>
+        {otherHomeHasPurchased
+          ? t('totals.noPurchasedInHome')
+          : 'この期間の購入済み記録はまだありません'}
+      </Text>
+    );
   }
 
   const shareLabels = buildShareLabels(rows.map((r) => r.total));

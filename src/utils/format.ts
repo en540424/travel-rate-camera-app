@@ -157,3 +157,46 @@ export function formatAxisLabelsForHome(
   const top = Number.isFinite(axisMax) && axisMax > 0 ? axisMax : 0;
   return { top: label(top), half: label(top / 2), zero: label(0) };
 }
+
+/** 縦軸の目盛りの幅の基準（円・今の幅）。`SpendBarChart` の縦軸と同じ値 */
+export const AXIS_BASE_WIDTH = 52;
+/** 円以外で目盛りが長い時に広げる幅の上限（これを超える分は `adjustsFontSizeToFit` で縮める） */
+const AXIS_MAX_WIDTH = 96;
+/** 目盛りの文字の左の余白（`yLabel.left`）と右の余裕 */
+const AXIS_LABEL_PADDING = 6 + 4;
+
+/** 10pt・太さ600・等幅数字の目盛りの文字の幅の見積もり（数字 6.2・「,」「.」 3・記号などその他 7。やや多めに見る） */
+function estimateAxisLabelWidth(label: string): number {
+  let width = 0;
+  for (const ch of label) width += ch >= '0' && ch <= '9' ? 6.2 : ch === ',' || ch === '.' ? 3 : 7;
+  return width;
+}
+
+/**
+ * 縦軸の目盛りの列の幅（GX-06 S4・SF2）。
+ * - 円（未指定・7通貨に無い値を含む）：今の `AXIS_BASE_WIDTH`（52）のまま。ラベルの長さを見ない
+ * - 円以外：最も長い目盛りが収まる幅へ広げる（`₩1,500,000`・`NT$150,000` など）。基準より狭くはしない・上限あり
+ */
+export function axisWidthForHome(
+  labels: { top: string; half: string; zero: string },
+  homeCurrency: unknown,
+): number {
+  if (normalizeHomeCurrency(homeCurrency) === 'JPY') return AXIS_BASE_WIDTH;
+  const longest = Math.max(
+    estimateAxisLabelWidth(labels.top),
+    estimateAxisLabelWidth(labels.half),
+    estimateAxisLabelWidth(labels.zero),
+  );
+  return Math.min(AXIS_MAX_WIDTH, Math.max(AXIS_BASE_WIDTH, Math.ceil(longest + AXIS_LABEL_PADDING)));
+}
+
+/**
+ * 縦軸の上端（`niceAxisMax` の結果）を基準通貨に合わせる（GX-06 S4・SF2）。
+ * 0桁の通貨（円以外：KRW・TWD）で上端が奇数の整数（1・3・5・15）だと、半分の目盛りが整数に丸まる（₩15 の半分 → ₩8）ので、
+ * 偶数へ切り上げて半分を整数にする（1→2・3→4・5→6・15→16）。円・小数の通貨・偶数・整数でない値はそのまま
+ */
+export function axisMaxForHome(axisMax: number, homeCurrency: unknown): number {
+  const home = normalizeHomeCurrency(homeCurrency);
+  if (home === 'JPY' || CURRENCIES[home].decimals !== 0) return axisMax;
+  return Number.isInteger(axisMax) && axisMax > 0 && axisMax % 2 === 1 ? axisMax + 1 : axisMax;
+}

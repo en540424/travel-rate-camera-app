@@ -6,7 +6,7 @@ import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import type { CurrencyCode } from '@/constants/currencies';
-import { CURRENCY_CODES, getRateInputExample } from '@/constants/currencies';
+import { CURRENCY_CODES, getRateInputExampleForHome } from '@/constants/currencies';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useRates } from '@/hooks/use-rates';
@@ -263,7 +263,7 @@ export default function TripEditScreen() {
             <View style={styles.rateRow}>
               <ThemedText style={styles.ratePrefix}>1 {currency} =</ThemedText>
               {/* 通貨ごとの桁感に合わせた入力例。実勢レートではないため「例」と明示する */}
-              <TextInput style={styles.rateInput} value={rate} onChangeText={setRate} placeholder={`例 ${getRateInputExample(currency)}`} placeholderTextColor={color.faint2} keyboardType="decimal-pad" />
+              <TextInput style={styles.rateInput} value={rate} onChangeText={setRate} placeholder={`例 ${getRateInputExampleForHome(currency, homeCurrency)}`} placeholderTextColor={color.faint2} keyboardType="decimal-pad" />
               <ThemedText style={styles.rateSuffix}>{homeCurrency === 'JPY' ? '円' : homeCurrency}</ThemedText>
             </View>
             <NumberInputError result={rateParse} text={rate} />

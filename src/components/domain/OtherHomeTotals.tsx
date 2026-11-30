@@ -28,6 +28,8 @@ export function OtherHomeTotals({ items, style }: OtherHomeTotalsProps) {
             currency: item.currency,
             purchased: formatHomeAmount(item.totals.purchasedTotalJpy, item.currency),
             candidate: formatHomeAmount(item.totals.candidateTotalJpy, item.currency),
+            purchasedCount: t('count.records', { count: item.totals.purchasedCount }),
+            candidateCount: t('count.records', { count: item.totals.candidateCount }),
           })}
         </Text>
       ))}
