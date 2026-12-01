@@ -225,8 +225,12 @@ export function describeIntroOffer(intro: IntroPriceLike, t: TypedTranslator): s
 
 export type ComparisonRow = { label: string; free: string; pro: string; proPlus: string };
 
-/** 3プランの比較。数値は `FREE_LIMITS`（`config/limits.ts`）を呼び出し側から渡す */
-export function planComparison(limits: { saves: number; trips: number }, t: TypedTranslator): ComparisonRow[] {
+/**
+ * 3プランの比較。数値は `FREE_LIMITS`（`config/limits.ts`）を呼び出し側から渡す。
+ * AI翻訳の Pro+ の欄は `aiStatus`（`proPlusFeatures` の AI テキスト翻訳の状態）から作る：提供できる時だけ「○」、それ以外は
+ * 「準備中」（以前は常に「○」で、同じ画面の機能一覧の「準備中」と食い違っていた・2026-12-02 Pro+ の総点検）
+ */
+export function planComparison(limits: { saves: number; trips: number }, t: TypedTranslator, aiStatus: FeatureStatus): ComparisonRow[] {
   const unlimited = t('plan.value.unlimited');
   const multiple = t('proplus.compare.multiple');
   return [
@@ -235,22 +239,44 @@ export function planComparison(limits: { saves: number; trips: number }, t: Type
     { label: t('proplus.compare.categoryCsv'), free: '—', pro: '○', proPlus: '○' },
     { label: t('proplus.feature.map.title'), free: '—', pro: '—', proPlus: '○' },
     { label: t('proplus.feature.schedule.title'), free: '—', pro: '—', proPlus: '○' },
-    { label: t('proplus.compare.aiTranslate'), free: '—', pro: '—', proPlus: '○' },
+    { label: t('proplus.compare.aiTranslate'), free: '—', pro: '—', proPlus: aiStatus === 'available' ? '○' : t('proplusPlans.badge.preparing') },
   ];
 }
 
-export type FeatureStatus = 'available' | 'preparing';
+/**
+ * 機能の状態。
+ * - available：この Build で使える
+ * - preparing：まだ提供していない（中継の未設定・音声の取り込みの未確認など）
+ * - devMock：開発の Build の模擬の中継でだけ画面を試せる（翻訳ではない・通信しない）。利用者に提供できる状態ではない
+ */
+export type FeatureStatus = 'available' | 'preparing' | 'devMock';
 export type ProPlusFeature = { label: string; sub: string; status: FeatureStatus };
 
+/** 2つの状態の弱い方（使える ＞ 開発用の模擬 ＞ 準備中）。どちらかが使えなければ「使える」にしない */
+export function weakerStatus(a: FeatureStatus, b: FeatureStatus): FeatureStatus {
+  const rank: Record<FeatureStatus, number> = { available: 2, devMock: 1, preparing: 0 };
+  return rank[a] <= rank[b] ? a : b;
+}
+
+/** `proPlusFeatures` の並び（画面の行き先・比較表の AI の行がこの添字に依存する。テストで固定） */
+export const PRO_PLUS_FEATURE_ORDER = ['map', 'schedule', 'aiText', 'aiVoice'] as const;
+
 /**
- * Pro+ で増える機能と、今の Build で使えるか。AI 翻訳は中継（`config/ai-gateway.ts`）が設定されるまで「準備中」。
- * リアルタイム音声は端末の音声の取り込み・再生が未実装なので、中継があっても「準備中」
+ * Pro+ で増える機能と、今の Build で使えるか。AI 翻訳は中継（`config/ai-gateway.ts`）が設定されるまで「準備中」
+ * （開発の Build で模擬の中継を使う時は「開発用の模擬」）。リアルタイム音声は端末の音声の取り込み・再生を実機で確かめるまで
+ * 「準備中」（開発の Build では模擬で試せる）
  */
-export function proPlusFeatures(input: { aiGatewayConfigured: boolean; voiceReady: boolean }, t: TypedTranslator): ProPlusFeature[] {
+export function proPlusFeatures(
+  input: { aiGatewayConfigured: boolean; voiceReady: boolean; devMockGateway?: boolean },
+  t: TypedTranslator,
+): ProPlusFeature[] {
+  const mock = input.devMockGateway === true && !input.aiGatewayConfigured;
+  const text: FeatureStatus = input.aiGatewayConfigured ? 'available' : mock ? 'devMock' : 'preparing';
+  const voice: FeatureStatus = input.aiGatewayConfigured && input.voiceReady ? 'available' : mock ? 'devMock' : 'preparing';
   return [
     { label: t('proplus.feature.map.title'), sub: t('proplus.feature.map.sub'), status: 'available' },
     { label: t('proplus.feature.schedule.title'), sub: t('proplus.feature.schedule.sub'), status: 'available' },
-    { label: t('proplus.feature.aiText.title'), sub: t('proplus.feature.aiText.sub'), status: input.aiGatewayConfigured ? 'available' : 'preparing' },
-    { label: t('proplus.feature.aiVoice.title'), sub: t('proplus.feature.aiVoice.sub'), status: input.aiGatewayConfigured && input.voiceReady ? 'available' : 'preparing' },
+    { label: t('proplus.feature.aiText.title'), sub: t('proplus.feature.aiText.sub'), status: text },
+    { label: t('proplus.feature.aiVoice.title'), sub: t('proplus.feature.aiVoice.sub'), status: voice },
   ];
 }

@@ -1,4 +1,5 @@
 /** Pro+の画面で共通に使う小さな部品（注意書き・チップ・行）。既存の `theme/tokens.ts` の値だけを使う。 */
+import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -12,8 +13,17 @@ export function AccessNotice({ access, blocked }: { access: ProPlusAccess; block
   if (blocked) {
     return <Notice tone="danger">{t('proplus.ui.access.blocked', { reason: blocked })}</Notice>;
   }
-  if (access === 'read_only') return <Notice>{t('proplus.ui.access.readOnly')}</Notice>;
-  if (access === 'upsell') return <Notice>{t('proplus.ui.access.upsell')}</Notice>;
+  if (access === 'read_only' || access === 'upsell') {
+    // 案内から Pro+ のプラン画面へ移れるようにする（カレンダー・設定から来た時の行き止まりを防ぐ・2026-12-02 監査 S1）
+    return (
+      <View style={styles.notice}>
+        <ThemedText style={styles.noticeText}>{t(access === 'read_only' ? 'proplus.ui.access.readOnly' : 'proplus.ui.access.upsell')}</ThemedText>
+        <Pressable onPress={() => router.push('/proplus/plans')} accessibilityRole="button" hitSlop={6}>
+          <ThemedText style={styles.noticeLink}>{t('nav.proplus.plans')} ›</ThemedText>
+        </Pressable>
+      </View>
+    );
+  }
   return null;
 }
 
@@ -66,6 +76,7 @@ const styles = StyleSheet.create({
   notice: { backgroundColor: color.primarySoft, borderRadius: radius.card, padding: spacing.md },
   noticeDanger: { backgroundColor: color.dangerSoft },
   noticeText: { fontSize: 13, color: color.primaryDark, lineHeight: 19 },
+  noticeLink: { fontSize: 13, fontWeight: '700', color: color.primaryDark, marginTop: 6, textDecorationLine: 'underline' },
   chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.chip, borderWidth: 1, borderColor: color.inputBorder, backgroundColor: color.card },
   chipOn: { backgroundColor: color.primary, borderColor: color.primary },
   chipText: { fontSize: 13, color: color.body },

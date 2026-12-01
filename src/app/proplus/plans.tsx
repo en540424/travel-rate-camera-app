@@ -15,12 +15,11 @@ import type { PurchasesPackage } from 'react-native-purchases';
 
 import { ThemedText } from '@/components/themed-text';
 import { ErrorMessage, GhostButton, PrimaryButton } from '@/components/ui';
-import { AI_GATEWAY_URL, AI_VOICE_CAPTURE_READY } from '@/config/ai-gateway';
 import { EXTERNAL_LINKS } from '@/config/external-links';
 import { PRO_PLUS_QA } from '@/config/feature-flags';
-import { FREE_LIMITS } from '@/config/limits';
 import { DevPlanNotice } from '@/components/domain/DevPlanSection';
-import { useProPlusSimulated } from '@/hooks/use-proplus';
+import { PlanComparisonTable, ProPlusFeatureList } from '@/components/proplus/plan-compare';
+import { useProPlusFeatures, useProPlusSimulated } from '@/hooks/use-proplus';
 import { usePlanTier, useProPlanDetails, useProPlusOffering, usePurchases } from '@/hooks/use-purchases';
 import { useT, type TypedTranslator } from '@/i18n';
 import { classifyPlanChange, type PlanProduct } from '@/lib/plan-change-core';
@@ -33,8 +32,6 @@ import {
   effectivePeriod,
   periodLabel,
   planActionFor,
-  planComparison,
-  proPlusFeatures,
   resolveProPlusAvailability,
   tierLabel,
   type PeriodLike,
@@ -53,8 +50,8 @@ async function openUrl(t: TypedTranslator, label: string, url: string) {
 
 export default function ProPlusPlansScreen() {
   const t = useT();
-  const comparison = planComparison(FREE_LIMITS, t);
-  const features = proPlusFeatures({ aiGatewayConfigured: AI_GATEWAY_URL !== null, voiceReady: AI_VOICE_CAPTURE_READY }, t);
+  // 機能の状態と比較表は共通の hook から（AI 翻訳は中継が無ければ「準備中」、開発の Build の模擬は「開発用の模擬」・比較表も同じ状態）
+  const { features, comparison } = useProPlusFeatures();
   const offering = useProPlusOffering();
   const { isPurchasing, isRestoring, purchase, restore } = usePurchases();
   const planTier = usePlanTier();
@@ -170,41 +167,11 @@ export default function ProPlusPlansScreen() {
 
         {/* 3プランの比較 */}
         <ThemedText style={styles.sectionLabel}>{t('proplusPlans.section.compare')}</ThemedText>
-        <View style={styles.table}>
-          <View style={[styles.tr, styles.trHead]}>
-            <ThemedText style={[styles.td, styles.tdLabel, styles.th]}> </ThemedText>
-            <ThemedText style={[styles.td, styles.th]}>{t('proplusPlans.head.free')}</ThemedText>
-            <ThemedText style={[styles.td, styles.th]}>Pro</ThemedText>
-            <ThemedText style={[styles.td, styles.th, styles.thPlus]}>Pro+</ThemedText>
-          </View>
-          {comparison.map((row) => (
-            <View key={row.label} style={styles.tr}>
-              <ThemedText style={[styles.td, styles.tdLabel]}>{row.label}</ThemedText>
-              <ThemedText style={styles.td}>{row.free}</ThemedText>
-              <ThemedText style={styles.td}>{row.pro}</ThemedText>
-              <ThemedText style={[styles.td, styles.tdPlus]}>{row.proPlus}</ThemedText>
-            </View>
-          ))}
-        </View>
+        <PlanComparisonTable rows={comparison} />
 
         {/* Pro+ で増える機能（今の Build で使えるか） */}
         <ThemedText style={styles.sectionLabel}>{t('proplusPlans.section.features')}</ThemedText>
-        <View style={styles.featureCard}>
-          {features.map((f, i) => (
-            <View key={f.label}>
-              {i > 0 && <View style={styles.sep} />}
-              <View style={styles.featureRow}>
-                <View style={styles.featureText}>
-                  <ThemedText style={styles.featureTitle}>{f.label}</ThemedText>
-                  <ThemedText style={styles.featureSub}>{f.sub}</ThemedText>
-                </View>
-                <ThemedText style={[styles.badge, f.status === 'preparing' && styles.badgePreparing]}>
-                  {f.status === 'available' ? t('plan.value.available') : t('proplusPlans.badge.preparing')}
-                </ThemedText>
-              </View>
-            </View>
-          ))}
-        </View>
+        <ProPlusFeatureList features={features} />
         <ThemedText style={styles.note}>{t('proplusPlans.features.note')}</ThemedText>
 
         {/* 月額・年額（StoreKit の価格） */}
@@ -280,22 +247,6 @@ const styles = StyleSheet.create({
   currentTitle: { fontSize: 14, fontWeight: '700', color: color.pro },
   currentBody: { fontSize: 12.5, fontWeight: '500', color: color.body, lineHeight: 20 },
   sectionLabel: { fontSize: 12, fontWeight: '700', color: color.muted, paddingHorizontal: 4, marginTop: 2 },
-  table: { backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line, overflow: 'hidden', ...shadow.card },
-  tr: { flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line2, paddingVertical: 10, paddingHorizontal: 10 },
-  trHead: { borderTopWidth: 0, backgroundColor: color.bg },
-  td: { flex: 1, fontSize: 12, color: color.body, textAlign: 'center' },
-  tdLabel: { flex: 1.6, textAlign: 'left', fontWeight: '600', color: color.text },
-  tdPlus: { fontWeight: '700', color: color.primaryDark },
-  th: { fontWeight: '700', color: color.muted },
-  thPlus: { color: color.primaryDark },
-  featureCard: { backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line, overflow: 'hidden', ...shadow.card },
-  featureRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 },
-  featureText: { flex: 1, gap: 2 },
-  featureTitle: { fontSize: 15, fontWeight: '700', color: color.text },
-  featureSub: { fontSize: 12.5, color: color.muted, lineHeight: 18 },
-  badge: { fontSize: 11, fontWeight: '700', color: color.primaryDark, backgroundColor: color.primarySoft, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
-  badgePreparing: { color: color.muted, backgroundColor: color.bg },
-  sep: { height: StyleSheet.hairlineWidth, backgroundColor: color.line2, marginLeft: 14 },
   note: { fontSize: 12, fontWeight: '500', color: color.muted, paddingHorizontal: 4, lineHeight: 18 },
   intro: { fontSize: 12.5, fontWeight: '600', color: color.primaryDark, paddingHorizontal: 4, lineHeight: 18 },
   toggle: { flexDirection: 'row', gap: 10 },

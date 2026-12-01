@@ -3,11 +3,13 @@ import { router } from 'expo-router';
 import { ScrollView } from 'react-native';
 
 import { useDevPlanNoticeText } from '@/components/domain/DevPlanSection';
+import { PRO_PLUS_FEATURE_ROUTES, ProPlusFeatureList } from '@/components/proplus/plan-compare';
 import { AccessNotice, Notice, pp } from '@/components/proplus/proplus-ui';
+import { ThemedText } from '@/components/themed-text';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { SettingRow } from '@/components/ui/SettingRow';
 import { PRO_PLUS_QA } from '@/config/feature-flags';
-import { useProPlusAccess, useProPlusData, useProPlusSimulated } from '@/hooks/use-proplus';
+import { useProPlusAccess, useProPlusData, useProPlusFeatures, useProPlusSimulated } from '@/hooks/use-proplus';
 import { usePlanTier } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
 import { tierLabel } from '@/lib/proplus/proplus-purchase-core';
@@ -18,6 +20,7 @@ export default function ProPlusHome() {
   const simulated = useProPlusSimulated();
   const devPlanNotice = useDevPlanNoticeText();
   const planTier = usePlanTier(); // 本物の契約（開発ビルドの「契約を装う」ではない）
+  const { features } = useProPlusFeatures();
   const { data, blockedReason } = useProPlusData();
   const places = data.places.filter((p) => p.deletedAt === null).length;
   const events = data.events.filter((e) => e.deletedAt === null).length;
@@ -27,14 +30,18 @@ export default function ProPlusHome() {
       {devPlanNotice != null && <Notice>{devPlanNotice}</Notice>}
       {PRO_PLUS_QA && <Notice>{t('proplus.home.qaNotice')}</Notice>}
       <AccessNotice access={access} blocked={blockedReason} />
+      {/* Pro+ の機能（説明と状態つき。押すとその画面へ）。状態は共通の hook から（2026-12-02 Pro+ の総点検） */}
+      <ThemedText style={pp.h2}>{t('proplusHome.section.features')}</ThemedText>
+      <ThemedText style={pp.muted}>{t('proplusHome.intro')}</ThemedText>
+      <ProPlusFeatureList features={features} routes={PRO_PLUS_FEATURE_ROUTES} />
+      {/* 保存した件数（今までの行。地図・予定へ直接） */}
       <SectionCard padding={0}>
         <SettingRow label={t('proplus.feature.map.title')} value={t('proplus.home.placeCount', { count: places })} onPress={() => router.push('/proplus/map')} />
         <SettingRow label={t('proplus.feature.schedule.title')} value={t('proplus.home.eventCount', { count: events })} onPress={() => router.push('/proplus/schedule')} />
-        <SettingRow label={t('proplus.compare.aiTranslate')} onPress={() => router.push('/proplus/ai-translate')} />
       </SectionCard>
       {/* 3プランの比較・購入・アップグレード・復元・現在の契約。既存のProの利用者のアップグレードもここから */}
       <SectionCard padding={0}>
-        <SettingRow label={t('nav.proplus.plans')} value={tierLabel(planTier, t)} onPress={() => router.push('/proplus/plans')} />
+        <SettingRow label={t('proplusHome.compare')} value={tierLabel(planTier, t)} onPress={() => router.push('/proplus/plans')} />
       </SectionCard>
     </ScrollView>
   );

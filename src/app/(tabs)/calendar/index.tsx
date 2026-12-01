@@ -12,6 +12,7 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES } from '@/constants/currencies';
 import type { HistoryRow } from '@/db/queries/history';
 import { useAllHistory } from '@/hooks/use-all-history';
+import { useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { useTrips } from '@/hooks/use-trips';
 import { type TypedTranslator, useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
@@ -105,6 +106,7 @@ function buildCalendar(year: number, month: number): CalCell[] {
 
 export default function CalendarScreen() {
   const t = useT();
+  const proPlusEntryVisible = useProPlusEntryVisible();
   const rateLabels = useRateLabels();
   const today = new Date();
   const todayKey = toDateKey(today);
@@ -266,6 +268,17 @@ export default function CalendarScreen() {
               </View>
             )}
           </View>
+
+          {/* Pro+ の旅行の予定への導線（買い物の記録のカレンダーとは別の画面・別のデータ）。Pro+ の入口が有効な Build だけ（本番は出ない・2026-12-02） */}
+          {proPlusEntryVisible && (
+            <Pressable
+              onPress={() => router.push('/proplus/schedule')}
+              accessibilityRole="button"
+              hitSlop={6}
+              style={({ pressed }) => [styles.proPlusLink, pressed && styles.pressed]}>
+              <ThemedText style={styles.proPlusLinkText}>{t('calendar.proPlusSchedule')} ›</ThemedText>
+            </Pressable>
+          )}
 
           {/* ── カレンダーカード ── */}
           <View style={styles.calCard}>
@@ -691,6 +704,8 @@ const styles = StyleSheet.create({
 
   // ── ヘッダー ──
   header: { gap: 6 },
+  proPlusLink: { alignSelf: 'flex-start', paddingVertical: 4 },
+  proPlusLinkText: { fontSize: 13, fontWeight: '700', color: color.primaryDark },
   screenTitle: {
     fontSize: 20,
     fontWeight: '700',

@@ -4,10 +4,14 @@
  */
 import { useEffect } from 'react';
 
+import { AI_GATEWAY_URL, AI_VOICE_CAPTURE_READY } from '@/config/ai-gateway';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO_PLUS } from '@/config/feature-flags';
+import { FREE_LIMITS } from '@/config/limits';
+import { useT } from '@/i18n';
 import { useHasTier } from '@/hooks/use-purchases';
 import { useDevPlanOverride } from '@/lib/dev-plan-override';
 import { getProPlusAccess, resolveProPlusFlags, type ProPlusAccess } from '@/lib/proplus/proplus-access-core';
+import { planComparison, proPlusFeatures, weakerStatus, type ComparisonRow, type ProPlusFeature } from '@/lib/proplus/proplus-purchase-core';
 import { hasAnyProPlusData } from '@/lib/proplus/proplus-store-core';
 import { useProPlusStore } from '@/stores/proplus-store';
 
@@ -31,6 +35,29 @@ export function useProPlusAccess(): ProPlusAccess {
     hasProPlus: hasProPlus || simulated,
     hasExistingData: hasAnyProPlusData(data),
   });
+}
+
+/**
+ * Pro+ の入口（設定・Pro の画面の比較・カレンダーの予定への導線）を出すか。すべての新しい入口はこれを通す
+ * （本番は `SHOW_PRO_PLUS=false`・`__DEV__` も QA も無いので、どのプランでも出ない＝本番の画面は変わらない）
+ */
+export function useProPlusEntryVisible(): boolean {
+  return useProPlusAccess() !== 'hidden';
+}
+
+/**
+ * Pro+ の機能と状態（使える／準備中／開発用の模擬）と3プランの比較。Pro+ のホーム・プラン・設定・Pro の画面で同じ値を使う
+ * （画面ごとに書き分けない）。AI 翻訳の模擬は `lib/ai/ai-gateway-client.ts` の `getAiGateway` と同じ条件
+ * （中継の URL が無く、開発の Build で Pro+ の入口を出している時）
+ */
+export function useProPlusFeatures(): { features: ProPlusFeature[]; comparison: ComparisonRow[] } {
+  const t = useT();
+  const features = proPlusFeatures(
+    { aiGatewayConfigured: AI_GATEWAY_URL !== null, voiceReady: AI_VOICE_CAPTURE_READY, devMockGateway: DEV_PRO_PLUS_PREVIEW },
+    t,
+  );
+  // 比較表の「AI翻訳」はテキストと音声の弱い方（片方だけ使える時に「○」と見せない・監査 S4）
+  return { features, comparison: planComparison(FREE_LIMITS, t, weakerStatus(features[2].status, features[3].status)) };
 }
 
 /** Pro+の画面で、データを1回だけ読み込む。 */

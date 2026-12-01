@@ -1,6 +1,7 @@
 import { Redirect, router } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { ProPlusPlanCallout } from '@/components/proplus/plan-compare';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton } from '@/components/ui';
 import { SHOW_PRO } from '@/config/feature-flags';
@@ -66,6 +67,9 @@ export default function ProFeaturesScreen() {
           <PrimaryButton title={t('plan.viewPlans')} onPress={() => router.push('/purchase-confirm')} />
           <GhostButton title={t('proFeatures.introLink')} onPress={() => router.push('/pro')} />
         </View>
+
+        {/* Free・Pro・Pro+ の違い（Pro+ の入口が有効な Build だけ。本番は何も描かない・2026-12-02） */}
+        <ProPlusPlanCallout />
       </ScrollView>
     </View>
   );

@@ -2,6 +2,7 @@ import { Redirect, router } from 'expo-router';
 import { Alert, Linking, ScrollView, StyleSheet, View } from 'react-native';
 
 import { DevPlanNotice } from '@/components/domain/DevPlanSection';
+import { ProPlusPlanCallout } from '@/components/proplus/plan-compare';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton } from '@/components/ui';
 import { EXTERNAL_LINKS } from '@/config/external-links';
@@ -115,6 +116,9 @@ export default function ProScreen() {
             <GhostButton title={t('plan.restore')} onPress={() => router.push('/purchase-restore')} />
             <GhostButton title={t('common.back')} onPress={() => router.back()} />
           </View>
+
+          {/* Pro の契約中も Pro+ との違いを見られる（Pro+ の入口が有効な Build だけ） */}
+          <ProPlusPlanCallout />
         </ScrollView>
       </View>
     );
@@ -169,6 +173,9 @@ export default function ProScreen() {
           <GhostButton title={t('plan.restore')} onPress={() => router.push('/purchase-restore')} />
           <GhostButton title={t('plan.later')} onPress={() => router.back()} />
         </View>
+
+        {/* Free・Pro・Pro+ の違い（Pro+ の入口が有効な Build だけ。本番は何も描かない。Pro の購入のボタンの位置を変えないよう最後に置く・監査 S3） */}
+        <ProPlusPlanCallout />
       </ScrollView>
     </View>
   );

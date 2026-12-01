@@ -176,7 +176,7 @@ test('無料体験の文言は StoreKit の introPrice がある時だけ', () =
 });
 
 test('比較表の数値は FREE_LIMITS から。価格をコードに持たない', () => {
-  const rows = planComparison({ saves: 10, trips: 1 }, t);
+  const rows = planComparison({ saves: 10, trips: 1 }, t, 'available');
   equal(rows[0].free, '1旅行10件');
   equal(rows[1].free, '1件');
   ok(rows.every((r) => !/[¥円]|\d{3,}/.test(`${r.free}${r.pro}${r.proPlus}`)), '価格・枠の数値を書かない');
@@ -190,6 +190,9 @@ test('使えない機能を「利用可」にしない：中継が無ければ A
   const textOnly = proPlusFeatures({ aiGatewayConfigured: true, voiceReady: false }, t);
   deepEqual(textOnly.map((f) => f.status), ['available', 'available', 'available', 'preparing']);
   equal(proPlusFeatures({ aiGatewayConfigured: false, voiceReady: true }, t)[3].status, 'preparing', '中継が無ければ音声も準備中');
+  // 開発の Build の模擬の中継（2026-12-02）：利用者に提供できる状態ではないので「開発用の模擬」。中継があれば模擬にしない
+  deepEqual(proPlusFeatures({ aiGatewayConfigured: false, voiceReady: false, devMockGateway: true }, t).map((f) => f.status), ['available', 'available', 'devMock', 'devMock']);
+  deepEqual(proPlusFeatures({ aiGatewayConfigured: true, voiceReady: false, devMockGateway: true }, t).map((f) => f.status), ['available', 'available', 'available', 'preparing']);
   deepEqual(['free', 'pro', 'pro_plus'].map((x) => tierLabel(x, t)), ['無料版', 'Pro', 'Pro+']);
 });
 
@@ -253,7 +256,7 @@ test('ja の文：ラベル・無料体験・比較表・機能一覧が置き�
   equal(intro(120, '¥120', 'MONTH', 1, 3), `初めての方は最初の3か月、1か月ごとに¥120です（以前に利用した方は対象外）。終了後は通常の価格で自動更新されます。${note}`);
   equal(intro(120, '¥120', 'MONTH', 1, 1), `初めての方は最初の1か月が¥120です（以前に利用した方は対象外）。終了後は通常の価格で自動更新されます。${note}`);
   equal(intro(0, '¥0', 'YEAR', 1, 0), `初めての方は最初の1年が無料です（以前に体験した方は対象外）。終了後は自動で有料の期間に切り替わります。${note}`);
-  deepEqual(planComparison({ saves: 10, trips: 1 }, t), [
+  deepEqual(planComparison({ saves: 10, trips: 1 }, t, 'available'), [
     { label: '保存件数', free: '1旅行10件', pro: '無制限', proPlus: '無制限' },
     { label: '記録中の旅行', free: '1件', pro: '複数', proPlus: '複数' },
     { label: 'カテゴリー分析・CSV', free: '—', pro: '○', proPlus: '○' },
@@ -292,13 +295,36 @@ test('en の翻訳関数でも日本語が混ざらない（購入・復元・�
   for (const unit of ['DAY', 'WEEK', 'MONTH', 'YEAR']) for (const n of [1, 3]) for (const price of [0, 120]) {
     all.push(describeIntroOffer({ price, priceString: '$1.99', periodUnit: unit, periodNumberOfUnits: n, cycles: 1 }, tEn));
   }
-  for (const r of planComparison({ saves: 10, trips: 1 }, tEn)) all.push(r.label, r.free, r.pro, r.proPlus);
+  for (const r of planComparison({ saves: 10, trips: 1 }, tEn, 'available')) all.push(r.label, r.free, r.pro, r.proPlus);
   for (const f of proPlusFeatures({ aiGatewayConfigured: true, voiceReady: true }, tEn)) all.push(f.label, f.sub);
   for (const s of all.filter((x) => x !== null)) ok(!JA.test(s), `日本語が混ざっている: ${s}`);
   // 複数形：en は 1 だけ単数
   ok(describeIntroOffer({ price: 0, priceString: '$0', periodUnit: 'DAY', periodNumberOfUnits: 1, cycles: 1 }, tEn).includes('get 1 day free'));
   ok(describeIntroOffer({ price: 0, priceString: '$0', periodUnit: 'DAY', periodNumberOfUnits: 7, cycles: 1 }, tEn).includes('get 7 days free'));
-  equal(planComparison({ saves: 10, trips: 1 }, tEn)[1].free, '1 trip');
-  equal(planComparison({ saves: 10, trips: 2 }, tEn)[1].free, '2 trips');
+  equal(planComparison({ saves: 10, trips: 1 }, tEn, 'available')[1].free, '1 trip');
+  equal(planComparison({ saves: 10, trips: 2 }, tEn, 'available')[1].free, '2 trips');
   equal(act(tEn, BOTH, 'annual').label, 'Buy for ¥980/year');
+});
+
+test('比較表の AI 翻訳は機能一覧と同じ状態：提供できる時だけ ○、準備中・開発用の模擬は「準備中」（2026-12-02 Pro+ の総点検）', () => {
+  const ai = (status) => planComparison({ saves: 10, trips: 1 }, t, status)[5];
+  equal(ai('available').proPlus, '○');
+  equal(ai('preparing').proPlus, '準備中');
+  equal(ai('devMock').proPlus, '準備中');
+  equal(ai('preparing').pro, '—');
+  // 機能一覧の AI テキスト翻訳の状態から作れば、表と一覧が食い違わない
+  for (const input of [
+    { aiGatewayConfigured: false, voiceReady: false },
+    { aiGatewayConfigured: false, voiceReady: false, devMockGateway: true },
+    { aiGatewayConfigured: true, voiceReady: false },
+  ]) {
+    const features = proPlusFeatures(input, t);
+    equal(ai(features[2].status).proPlus === '○', features[2].status === 'available', JSON.stringify(input));
+  }
+  // 他の行は状態によらず同じ。価格・枠の数値を書かない
+  for (const status of ['available', 'preparing', 'devMock']) {
+    const rows = planComparison({ saves: 10, trips: 1 }, t, status);
+    deepEqual(rows.slice(0, 5), planComparison({ saves: 10, trips: 1 }, t, 'available').slice(0, 5));
+    ok(rows.every((r) => !/[¥円$]|\d{3,}|月額|年額/.test(`${r.free}${r.pro}${r.proPlus}`)), status);
+  }
 });
