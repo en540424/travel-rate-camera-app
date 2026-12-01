@@ -802,7 +802,7 @@ export default function TranslationScreen() {
               onPress={() => openLanguageSelect('source')}>
               <ThemedText style={styles.langLabel}>{t('translation.lang.source')}</ThemedText>
               <ThemedText style={styles.langName} numberOfLines={1}>
-                {source ? getLanguageDisplayName(source) : '—'}
+                {source ? getLanguageDisplayName(source, t) : '—'}
               </ThemedText>
               <ThemedText style={styles.langCode}>{source ?? ''}</ThemedText>
             </Pressable>
@@ -824,7 +824,7 @@ export default function TranslationScreen() {
               onPress={() => openLanguageSelect('target')}>
               <ThemedText style={styles.langLabel}>{t('translation.lang.target')}</ThemedText>
               <ThemedText style={styles.langName} numberOfLines={1}>
-                {target ? getLanguageDisplayName(target) : '—'}
+                {target ? getLanguageDisplayName(target, t) : '—'}
               </ThemedText>
               <ThemedText style={styles.langCode}>{target ?? ''}</ThemedText>
             </Pressable>
@@ -950,7 +950,7 @@ export default function TranslationScreen() {
             {/* 翻訳はできるが音声認識に対応しない言語。言語選択は変えずマイクだけ無効化する */}
             {micUnsupported && !isListening && (
               <ThemedText style={styles.micNote}>
-                {t('translation.mic.unsupported', { language: getLanguageDisplayName(source ?? '') })}
+                {t('translation.mic.unsupported', { language: getLanguageDisplayName(source ?? '', t) })}
               </ThemedText>
             )}
 
@@ -1004,7 +1004,7 @@ export default function TranslationScreen() {
                 <ThemedText style={styles.resultLabel}>{t('translation.result.label')}</ThemedText>
                 {resolvedSourceLanguage != null && (
                   <ThemedText style={styles.resolvedLang}>
-                    {t('translation.result.detected', { language: getLanguageDisplayName(resolvedSourceLanguage) })}
+                    {t('translation.result.detected', { language: getLanguageDisplayName(resolvedSourceLanguage, t) })}
                   </ThemedText>
                 )}
               </View>
@@ -1137,7 +1137,7 @@ export default function TranslationScreen() {
         visible={voiceSheetVisible}
         onClose={() => setVoiceSheetVisible(false)}
         languageCode={target}
-        languageDisplayName={target ? getLanguageDisplayName(target) : ''}
+        languageDisplayName={target ? getLanguageDisplayName(target, t) : ''}
         voices={voices}
         selectedIdentifier={target != null ? voicePrefs[target] ?? null : null}
         onSelect={handleSelectVoice}

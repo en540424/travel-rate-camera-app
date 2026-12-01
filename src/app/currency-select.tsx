@@ -5,8 +5,8 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import type { CurrencyCode } from '@/constants/currencies';
-import { CURRENCIES, CURRENCY_CODES } from '@/constants/currencies';
-import { useT } from '@/i18n';
+import { CURRENCIES, CURRENCY_CODES, getCurrencyName, matchesCurrencyQuery } from '@/constants/currencies';
+import { getSourceT, useT } from '@/i18n';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius } from '@/theme/tokens';
 
@@ -17,17 +17,9 @@ export default function CurrencySelectScreen() {
   const [query, setQuery] = useState('');
 
   const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (q === '') return CURRENCY_CODES;
-    return CURRENCY_CODES.filter((code) => {
-      const c = CURRENCIES[code];
-      return (
-        code.toLowerCase().includes(q) ||
-        c.name.toLowerCase().includes(q) ||
-        c.nameJa.includes(query.trim())
-      );
-    });
-  }, [query]);
+    // コード・英語の正式名・表示言語の名前・日本語の名前のどれでも当たる
+    return CURRENCY_CODES.filter((code) => matchesCurrencyQuery(code, query, t, getSourceT()));
+  }, [query, t]);
 
   function pick(code: CurrencyCode) {
     setSelected(code);
@@ -62,7 +54,7 @@ export default function CurrencySelectScreen() {
                   </View>
                   <View style={styles.rowText}>
                     <ThemedText style={styles.code}>{code}</ThemedText>
-                    <ThemedText style={styles.nameJa}>{c.nameJa}</ThemedText>
+                    <ThemedText style={styles.nameJa}>{getCurrencyName(code, t)}</ThemedText>
                   </View>
                   <ThemedText style={styles.symbol}>{c.symbol}</ThemedText>
                   {isSel && <ThemedText style={styles.check}>✓</ThemedText>}

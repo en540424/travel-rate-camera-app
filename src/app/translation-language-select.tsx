@@ -20,8 +20,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { getLanguageDisplayName, matchesLanguageQuery } from '@/config/translation-language-names';
-import { useT } from '@/i18n';
+import { getLanguageDisplayName, matchesLanguageQuery, sortLanguageCodesByName } from '@/config/translation-language-names';
+import { getSourceT, useAppLanguage, useT } from '@/i18n';
 import { getTranslationEnvironment } from '@/lib/text-translation-service';
 import { color, radius } from '@/theme/tokens';
 
@@ -34,6 +34,7 @@ function isLanguageField(value: unknown): value is LanguageField {
 
 export default function TranslationLanguageSelectScreen() {
   const t = useT();
+  const language = useAppLanguage();
   const params = useLocalSearchParams<{ field?: string; current?: string; other?: string }>();
   const field: LanguageField = isLanguageField(params.field) ? params.field : 'source';
   const current = typeof params.current === 'string' ? params.current : null;
@@ -57,10 +58,11 @@ export default function TranslationLanguageSelectScreen() {
 
   const results = useMemo(() => {
     const list = languages ?? [];
-    // 日本語表示名の五十音ではなくコード順の安定した並びにし、既知言語を先に出す
-    const sorted = [...list].sort((a, b) => getLanguageDisplayName(a).localeCompare(getLanguageDisplayName(b), 'ja'));
-    return sorted.filter((code) => matchesLanguageQuery(code, query));
-  }, [languages, query]);
+    // 表示言語での名前の順（日本語表示なら今までと同じ五十音の並び）
+    const sorted = sortLanguageCodesByName(list, t, language);
+    // 検索は、表示言語の名前・日本語の名前・コードのどれでも当たる
+    return sorted.filter((code) => matchesLanguageQuery(code, query, t, getSourceT()));
+  }, [languages, query, t, language]);
 
   function pick(code: string) {
     // 選択値はroute paramsで翻訳画面へ返す。翻訳画面側で消費後にクリアする。
@@ -103,7 +105,7 @@ export default function TranslationLanguageSelectScreen() {
                     onPress={() => pick(code)}
                     style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
                     <View style={styles.rowText}>
-                      <ThemedText style={styles.name}>{getLanguageDisplayName(code)}</ThemedText>
+                      <ThemedText style={styles.name}>{getLanguageDisplayName(code, t)}</ThemedText>
                       <ThemedText style={styles.code}>{code}</ThemedText>
                     </View>
                     {isSel && <ThemedText style={styles.check}>✓</ThemedText>}

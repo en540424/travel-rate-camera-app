@@ -143,7 +143,7 @@ export default function AiTranslateScreen() {
         <Chip label={t('aiTranslate.direction.toJa')} selected={direction === 'to_ja'} onPress={() => { if (!voiceActive) setDirection('to_ja'); }} />
       </View>
       <View style={pp.chips}>
-        {PARTNER_LANGS.map((l) => <Chip key={l} label={getLanguageDisplayName(l)} selected={partner === l} onPress={() => { if (!voiceActive) setPartner(l); }} />)}
+        {PARTNER_LANGS.map((l) => <Chip key={l} label={getLanguageDisplayName(l, t)} selected={partner === l} onPress={() => { if (!voiceActive) setPartner(l); }} />)}
       </View>
 
       <ThemedText style={pp.h2}>{t('aiTranslate.text.heading')}</ThemedText>

@@ -100,6 +100,11 @@ export function getT(): TypedTranslator {
   return translatorFor(useI18nStore.getState().language);
 }
 
+/** 日本語（ソース言語）の翻訳関数。表示言語に依らず ja の名前で突き合わせたい時（検索）に使う。固定なので依存配列に入れてよい */
+export function getSourceT(): TypedTranslator {
+  return translatorFor(SOURCE_LANGUAGE);
+}
+
 export function getAppLanguage(): AppLanguage {
   return useI18nStore.getState().language;
 }

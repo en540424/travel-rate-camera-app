@@ -7,8 +7,6 @@
   "components/domain/StatCard.tsx": 1,
   "components/live-text/translation-price-format.ts": 1,
   "config/speech-locales.ts": 3,
-  "config/translation-language-names.ts": 23,
-  "constants/currencies.ts": 7,
   "lib/ai/ai-gateway-mock.ts": 1,
   "lib/live-text-core.ts": 1,
   "lib/menu-translation-core.ts": 10,

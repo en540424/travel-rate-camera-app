@@ -1,9 +1,11 @@
+import type { MessageKey } from '@/i18n/dict/index';
+
 export type CurrencyCode = 'USD' | 'KRW' | 'TWD' | 'THB' | 'EUR' | 'GBP' | 'JPY';
 
 export interface Currency {
   code: CurrencyCode;
+  /** 英語の正式名（検索の対象。表示言語での名前は `getCurrencyName`＝辞書キー `currency.name.<コード>`） */
   name: string;
-  nameJa: string;
   symbol: string;
   /** 小数点以下の表示桁数 */
   decimals: number;
@@ -11,14 +13,44 @@ export interface Currency {
 }
 
 export const CURRENCIES: Record<CurrencyCode, Currency> = {
-  USD: { code: 'USD', name: 'US Dollar',       nameJa: '米ドル',       symbol: '$',  decimals: 2, flag: '🇺🇸' },
-  KRW: { code: 'KRW', name: 'Korean Won',       nameJa: '韓国ウォン',   symbol: '₩',  decimals: 0, flag: '🇰🇷' },
-  TWD: { code: 'TWD', name: 'Taiwan Dollar',    nameJa: '台湾ドル',     symbol: 'NT$', decimals: 0, flag: '🇹🇼' },
-  THB: { code: 'THB', name: 'Thai Baht',        nameJa: 'タイバーツ',   symbol: '฿',  decimals: 2, flag: '🇹🇭' },
-  EUR: { code: 'EUR', name: 'Euro',             nameJa: 'ユーロ',       symbol: '€',  decimals: 2, flag: '🇪🇺' },
-  GBP: { code: 'GBP', name: 'British Pound',    nameJa: '英ポンド',     symbol: '£',  decimals: 2, flag: '🇬🇧' },
-  JPY: { code: 'JPY', name: 'Japanese Yen',     nameJa: '円（国内）',   symbol: '¥',  decimals: 0, flag: '🇯🇵' },
+  USD: { code: 'USD', name: 'US Dollar', symbol: '$',  decimals: 2, flag: '🇺🇸' },
+  KRW: { code: 'KRW', name: 'Korean Won', symbol: '₩',  decimals: 0, flag: '🇰🇷' },
+  TWD: { code: 'TWD', name: 'Taiwan Dollar', symbol: 'NT$', decimals: 0, flag: '🇹🇼' },
+  THB: { code: 'THB', name: 'Thai Baht', symbol: '฿',  decimals: 2, flag: '🇹🇭' },
+  EUR: { code: 'EUR', name: 'Euro', symbol: '€',  decimals: 2, flag: '🇪🇺' },
+  GBP: { code: 'GBP', name: 'British Pound', symbol: '£',  decimals: 2, flag: '🇬🇧' },
+  JPY: { code: 'JPY', name: 'Japanese Yen', symbol: '¥',  decimals: 0, flag: '🇯🇵' },
 };
+
+/** 通貨コード → 表示名の辞書キー（表示言語での名前。`t(CURRENCY_NAME_KEYS[code])`） */
+export const CURRENCY_NAME_KEYS: Record<CurrencyCode, MessageKey> = {
+  USD: 'currency.name.USD',
+  KRW: 'currency.name.KRW',
+  TWD: 'currency.name.TWD',
+  THB: 'currency.name.THB',
+  EUR: 'currency.name.EUR',
+  GBP: 'currency.name.GBP',
+  JPY: 'currency.name.JPY',
+};
+
+/** 通貨の表示名を引く。`t` は画面の `useT()` の `t`（ここでは `useT`/`getT` を呼ばない）。表示専用で、保存・計算には使わない */
+export function getCurrencyName(code: CurrencyCode, t: (key: MessageKey) => string): string {
+  return t(CURRENCY_NAME_KEYS[code]);
+}
+
+/**
+ * 通貨選択の検索。コード・英語の正式名・渡した全ての `t` の名前（表示言語の名前と日本語の名前など）の
+ * どれかに含まれれば一致（大文字小文字は区別しない）。空の検索は全件。
+ */
+export function matchesCurrencyQuery(code: CurrencyCode, rawQuery: string, ...translators: ((key: MessageKey) => string)[]): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (q === '') return true;
+  return (
+    code.toLowerCase().includes(q) ||
+    CURRENCIES[code].name.toLowerCase().includes(q) ||
+    translators.some((t) => getCurrencyName(code, t).toLowerCase().includes(q))
+  );
+}
 
 /** 全通貨コード（JPY 含む）。旅行作成・編集の通貨選択に使用 */
 export const CURRENCY_CODES = Object.keys(CURRENCIES) as CurrencyCode[];

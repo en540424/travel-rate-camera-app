@@ -505,10 +505,10 @@ export function LiveTranslationCamera({
                 accessibilityRole="button">
                 <ThemedText style={styles.noticeText} numberOfLines={2}>
                   {notice.status === 'unsupported'
-                    ? t('liveTranslation.notice.unsupported', { language: getLanguageDisplayName(notice.sourceLanguage) })
+                    ? t('liveTranslation.notice.unsupported', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
                     : notice.status === 'needs_download'
-                      ? t('liveTranslation.notice.needsDownload', { language: getLanguageDisplayName(notice.sourceLanguage) })
-                      : t('liveTranslation.notice.failed', { language: getLanguageDisplayName(notice.sourceLanguage) })}
+                      ? t('liveTranslation.notice.needsDownload', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
+                      : t('liveTranslation.notice.failed', { language: getLanguageDisplayName(notice.sourceLanguage, t) })}
                 </ThemedText>
               </Pressable>
             )}

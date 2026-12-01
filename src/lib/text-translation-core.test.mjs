@@ -10,8 +10,11 @@
  * 対象モジュールがreact-native・`@/`エイリアスをimportしないことが前提。
  * import解決に失敗するようになったら、対象側に実行時importが混入した合図。
  */
+import { register } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+
+register('./proplus/ts-resolve-hook.mjs', import.meta.url);
 
 const {
   DEFAULT_SOURCE_LANGUAGE,
@@ -31,6 +34,11 @@ const {
 const { getLanguageDisplayName, matchesLanguageQuery } = await import(
   '../config/translation-language-names.ts'
 );
+
+// 言語名は辞書キー（language.name.*）を t で引く。日本語の表示は ja の翻訳関数で確かめる（GX-08）
+const { DICTIONARIES } = await import('../i18n/dict/index.ts');
+const { createTranslator } = await import('../i18n/i18n-core.ts');
+const tJa = createTranslator(DICTIONARIES, 'ja');
 
 /** 実機のsupportedLanguagesを模した十分な一覧 */
 const SUPPORTED = ['ar', 'de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'pt', 'ru', 'th', 'zh-Hans', 'zh-Hant'];
@@ -158,30 +166,30 @@ test('行分割フォールバック: split/collect/rejoin', async (t) => {
 
 test('getLanguageDisplayName', async (t) => {
   await t.test('既知コードは日本語名', () => {
-    assert.equal(getLanguageDisplayName('ja'), '日本語');
-    assert.equal(getLanguageDisplayName('ko'), '韓国語');
-    assert.equal(getLanguageDisplayName('zh-Hant'), '中国語（繁体字）');
-    assert.equal(getLanguageDisplayName('zh-Hans'), '中国語（簡体字）');
+    assert.equal(getLanguageDisplayName('ja', tJa), '日本語');
+    assert.equal(getLanguageDisplayName('ko', tJa), '韓国語');
+    assert.equal(getLanguageDisplayName('zh-Hant', tJa), '中国語（繁体字）');
+    assert.equal(getLanguageDisplayName('zh-Hans', tJa), '中国語（簡体字）');
   });
   await t.test('Apple側の正規化後の識別子も引ける（zh-Hant→zh-TW）', () => {
-    assert.equal(getLanguageDisplayName('zh-TW'), '中国語（繁体字）');
+    assert.equal(getLanguageDisplayName('zh-TW', tJa), '中国語（繁体字）');
   });
   await t.test('未知コードはコードをそのまま返す（画面が壊れない）', () => {
-    assert.equal(getLanguageDisplayName('xx-Unknown'), 'xx-Unknown');
-    assert.equal(getLanguageDisplayName(''), '');
+    assert.equal(getLanguageDisplayName('xx-Unknown', tJa), 'xx-Unknown');
+    assert.equal(getLanguageDisplayName('', tJa), '');
   });
 });
 
 test('matchesLanguageQuery: 日本語名とBCP-47コードの両方で検索できる', async (t) => {
-  await t.test('空クエリは全件通す', () => assert.equal(matchesLanguageQuery('ko', '  '), true));
-  await t.test('日本語名で一致', () => assert.equal(matchesLanguageQuery('ko', '韓国'), true));
+  await t.test('空クエリは全件通す', () => assert.equal(matchesLanguageQuery('ko', '  ', tJa), true));
+  await t.test('日本語名で一致', () => assert.equal(matchesLanguageQuery('ko', '韓国', tJa), true));
   await t.test('コードで一致（大文字小文字を無視）', () => {
-    assert.equal(matchesLanguageQuery('zh-Hant', 'hant'), true);
-    assert.equal(matchesLanguageQuery('en', 'EN'), true);
+    assert.equal(matchesLanguageQuery('zh-Hant', 'hant', tJa), true);
+    assert.equal(matchesLanguageQuery('en', 'EN', tJa), true);
   });
-  await t.test('一致しない場合はfalse', () => assert.equal(matchesLanguageQuery('ko', 'タイ'), false));
+  await t.test('一致しない場合はfalse', () => assert.equal(matchesLanguageQuery('ko', 'タイ', tJa), false));
   await t.test('未知コードでもコード自身では検索できる', () => {
-    assert.equal(matchesLanguageQuery('xx-Unknown', 'unknown'), true);
+    assert.equal(matchesLanguageQuery('xx-Unknown', 'unknown', tJa), true);
   });
 });
 
