@@ -136,3 +136,36 @@
 - nit（GX-06 で対応）：C3 の正規化は記録の行の `home_currency` にも掛ける（`target_currency` が空文字だと `COALESCE` を素通りする）／S7 で小数の基準通貨の合計を JS で出す時、上限付きの `getHistoryForTrip`（50／500件）を使わず、上限なしで `is_purchased, jpy_amount` だけを読む／C5 の B1 のテストは `tools/store-assets/engine/fixtures/expo-sqlite-node.mjs` と `alias-hooks.mjs` で実際の `history.ts` を node:sqlite に掛けて書ける／基準通貨を変えた成功時に `index.tsx`・`converter.tsx` の入力中の金額を消す／§3 の `csv-export-core.ts` は `src/lib/csv-export-core.ts`
 - Web の記録は `persistAll(loadAll())` で全行を localStorage へ書き戻すので（`use-history.web.ts:110`）、S11 の「書き戻さない」は保存の前に `home_currency` を落とす実装にする
 - **db-guardian の再確認（2026-11-28・C1・C2 の最終形）：合格**。C1 は FROM が `conversion_history` だけのままなので `WHERE id = ?`・`WHERE trip_id = ?`・`history-date-core.ts` の無修飾の列はすべて記録の表に解決され、`trips.id` は `INTEGER PRIMARY KEY`（主キー検索）。C2 は1文で原子的・id の bind は1か所・記録のある旅行は `changes = 0`・`updated_at = datetime('now')` は既存の書き方と同じ。`conversion_history.trip_id` に索引は無いが、操作が稀なので許容（索引はスキーマ変更なので足さない）。実装時の注意：C1 を入れるのは `HistoryRow` を返す4関数（`getHistory`・`getHistoryById`・`getHistoryInDateKeyRange`・`getHistoryForTrip`）だけで、集計（`getBudgetTotals*`・`getHistoryCount*`・`getImageUris`）は変えない／`insertHistory` の `Omit<HistoryRow, …>` に `home_currency` を足す
+
+## 14. Human 決定 C・D（2026-12-01）と実装の前に決めること（非破壊の準備・コード変更なし）
+
+Human 決定（原文は Vault `05 Sources/2026-12-01_原典_旅レートカメラ_GX_Human製品方針A-E`・GX 正本 §6 H-GX13・H-GX14）：
+
+- **決定C（C2）**：「購入記録が0件の旅行に限り基準通貨を変更できる設計。1件以上ある旅行では通常操作で変更させない」。**仕様の確定であって、実装・有効化の承認ではない**（保存処理・DB に触る保護領域）
+- **決定D（SF4）**：「保存直前に旅行の基準通貨を再確認し、誤った通貨・レートでの保存を防ぐ」方針を採用。**実装は既存の承認条件と db-guardian の運用に従う**（承認は保留）
+
+### 14-1. この設計書の C2 と決定C の対応
+
+- §11 C2・§12-2 S6・§13 SF2 の SQL は `NOT EXISTS (SELECT 1 FROM conversion_history WHERE conversion_history.trip_id = trips.id)`＝**候補も含む全記録**が0件の時だけ変更できる（db-guardian・Fable 5.2 の合格済みの形）
+- 決定Cの「購入記録」を**購入済み（`is_purchased = 1`）だけ**と読むと、候補だけがある旅行も変更できることになる。候補の行も旧い基準通貨の換算額（`jpy_amount`）と `rate_used` を持つので、変更すると同じ旅行の中で基準通貨が混ざる（集計・CSV の「換算通貨」は記録の基準通貨を旅行から読むため〈C1〉、候補の換算額の単位が黙って変わる）
+- **推奨：全記録で数える今の設計のまま**（H-GX03「記録がある旅行では変更不可」・無料版の保存の上限〈`getHistoryCountForTrip`〉と同じ数え方）。Human が「購入済みだけ」を選ぶ場合は、候補の行の換算額を新しい基準通貨で計算し直すか消す必要があり、**既存の行の書き換え＝H-GX04（案α）の外**になる。決まるまで実装しない
+
+### 14-2. 実装の時の不変条件（承認の後に満たすこと）
+
+1. 記録が1件でもある旅行では、どの画面・経路からも `target_currency` が変わらない（`changes = 0`・全列不変）。判定と更新は1文（§11 C2）
+2. 基準通貨を変える時は、レート（`manual_rate`）と予算（`budget_jpy`）を新しい単位の値で**同じ1文**で書く。拒否なら何も書かない（§12-2 S6）
+3. 既存の `conversion_history` の行は1件も書き換えない（保存時レート固定）
+4. SF4：`addEntry`（ネイティブ・Web）は INSERT の直前に旅行の `target_currency` を読み直し、画面の計算に使った基準通貨と違えば保存しない（保存する4つの値は変えない。拒否を足すだけ）。拒否の時は記録が1件も増えず、利用者に理由が分かる文を出す
+5. C2 の成功後は `getTripById` → `setActiveTrip`。store の更新に失敗しても旧い基準通貨の `activeTrip` で保存させない（SF4 が最後の防ぎ）
+6. 基準通貨が円の旅行・円だけの利用者の保存・表示・集計・CSV は1文字も変わらない
+7. UI：基準通貨を変えられるのは記録0件の時だけで、記録がある旅行では変更の操作を出さない（できるように見せない・H-GX11 の注記）。現地通貨（`base_currency`）の変更は既存の確定仕様のまま
+
+### 14-3. 回帰テストの一覧（実装と同じ commit で足す）
+
+§11 C5・§13 SF2 に加えて：記録0件の旅行で基準通貨・レート・予算が1文で変わる／候補1件だけの旅行は変わらない（14-1 の推奨の場合）／他の旅行の行が不変／拒否の時に `manual_rate`・`budget_jpy` も不変／SF4：画面の基準通貨と DB の基準通貨が違うと3経路（ホーム・換算タブ・Web）とも記録が増えない・同じなら変更前と同じ4つの値で保存／Web（localStorage）でも同じ条件
+
+### 14-4. Human に決めてほしいこと
+
+- 「購入記録」の数え方（推奨：候補を含む全記録＝今の設計）
+- C2・SF4 の実装と有効化の承認（保護領域。承認の後に db-guardian → Fable 5.2 の直列で審査）
+- 基準通貨を選ぶ入口（旅行の作成時＝C4、編集時＝C2）を同時に出すか（C4 の前提は TEST_CHECKLIST #106 の実機）
