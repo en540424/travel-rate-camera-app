@@ -11,7 +11,6 @@
   "constants/currencies.ts": 7,
   "lib/ai/ai-gateway-mock.ts": 1,
   "lib/csv-export-core.ts": 12,
-  "lib/csv-export-service.ts": 1,
   "lib/live-text-core.ts": 1,
   "lib/menu-translation-core.ts": 10,
   "utils/analytics-core.ts": 4,

@@ -834,6 +834,7 @@ export const ja = {
   'dataManagement.note.backup.body': '現在、データはこの端末内に保存されています。\nアプリを削除すると、保存した旅行・履歴・写真は失われる場合があります。\n機種変更やバックアップ機能は今後の検討項目です。',
   'dataManagement.section.export': '書き出し',
   'dataManagement.export.button': 'CSVで書き出す',
+  'dataManagement.export.dialogTitle': 'CSVを書き出す',
   'dataManagement.export.running': '書き出し中…',
   'dataManagement.export.count': { other: '{count}件' },
   'dataManagement.section.danger': '危険な操作',

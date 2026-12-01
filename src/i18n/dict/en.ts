@@ -834,6 +834,7 @@ export const en: Record<MessageKey, DictValue> = {
   'dataManagement.note.backup.body': 'Your data is currently stored on this device.\nIf you delete the app, your saved trips, history, and photos may be lost.\nSwitching phones and backup features are still under consideration.',
   'dataManagement.section.export': 'Export',
   'dataManagement.export.button': 'Export to CSV',
+  'dataManagement.export.dialogTitle': 'Export CSV',
   'dataManagement.export.running': 'Exporting…',
   'dataManagement.export.count': { one: '{count} record', other: '{count} records' },
   'dataManagement.section.danger': 'Danger zone',

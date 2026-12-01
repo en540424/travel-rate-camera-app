@@ -32,7 +32,7 @@ export type CsvShareResult =
  * 共有シートのキャンセルは`shareAsync`が正常終了するため`shared`を返す。
  * 「ユーザーが実際に保存したか」はOS側の情報で、アプリからは判別できない。
  */
-export async function shareCsv(fileName: string, content: string): Promise<CsvShareResult> {
+export async function shareCsv(fileName: string, content: string, dialogTitle: string): Promise<CsvShareResult> {
   // Webの共有APIはローカルファイルURIを扱えない（公式ドキュメント明記）。
   // 専用のWeb向けダウンロード実装は今回作らず、非対応として明示する。
   if (Platform.OS === 'web') return { status: 'unavailable' };
@@ -65,7 +65,7 @@ export async function shareCsv(fileName: string, content: string): Promise<CsvSh
       // iOS: UTIを明示しないと共有先アプリがCSVとして受け取れないことがある
       UTI: 'public.comma-separated-values-text',
       mimeType: 'text/csv',
-      dialogTitle: 'CSVを書き出す',
+      dialogTitle,
     });
     return { status: 'shared' };
   } catch (error) {

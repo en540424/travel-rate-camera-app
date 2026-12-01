@@ -153,7 +153,7 @@ export default function DataManagementScreen() {
             },
           ),
         );
-        result = await shareCsv(buildCsvFilename(activeTrip.name, todayDateKey()), csv);
+        result = await shareCsv(buildCsvFilename(activeTrip.name, todayDateKey()), csv, t('dataManagement.export.dialogTitle'));
       } catch (e) {
         console.warn('[csv export]', e);
         result = { status: 'error' };

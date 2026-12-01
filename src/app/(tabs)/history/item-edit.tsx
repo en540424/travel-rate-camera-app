@@ -428,7 +428,7 @@ export default function ItemEditScreen() {
           t,
           amountKeyboard(isDomesticRecord(current), current.home_currency, current.currency).keyboardType === 'number-pad',
         ) ?? t('itemEdit.alert.amountCheck.body'),
-        [{ text: 'OK' }],
+        [{ text: t('common.ok') }],
       );
       return;
     }
@@ -467,7 +467,7 @@ export default function ItemEditScreen() {
       Alert.alert(
         t('itemEdit.alert.saveFailed.title'),
         t('itemEdit.alert.saveFailed.body'),
-        [{ text: 'OK' }],
+        [{ text: t('common.ok') }],
       );
       return;
     }
@@ -498,7 +498,7 @@ export default function ItemEditScreen() {
             await removeEntry(item.id);
           } catch (err) {
             console.warn('[item-edit delete error]', err);
-            Alert.alert(t('itemEdit.alert.deleteFailed.title'), t('itemEdit.alert.deleteFailed.body'), [{ text: 'OK' }]);
+            Alert.alert(t('itemEdit.alert.deleteFailed.title'), t('itemEdit.alert.deleteFailed.body'), [{ text: t('common.ok') }]);
             return;
           }
           allowLeaveRef.current = true;

@@ -831,6 +831,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'dataManagement.note.backup.body': '目前資料儲存在這部裝置中。\n刪除應用程式後，已儲存的旅行、記錄與照片可能會遺失。\n換機與備份功能為未來的考量項目。',
   'dataManagement.section.export': '匯出',
   'dataManagement.export.button': '匯出為 CSV',
+  'dataManagement.export.dialogTitle': '匯出 CSV',
   'dataManagement.export.running': '匯出中…',
   'dataManagement.export.count': { other: '{count} 筆' },
   'dataManagement.section.danger': '危險操作',

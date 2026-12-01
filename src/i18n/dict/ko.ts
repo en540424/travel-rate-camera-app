@@ -831,6 +831,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'dataManagement.note.backup.body': '현재 데이터는 이 기기 안에 저장되어 있습니다.\n앱을 삭제하면 저장한 여행·기록·사진이 사라질 수 있습니다.\n기기 변경과 백업 기능은 앞으로 검토할 항목입니다.',
   'dataManagement.section.export': '내보내기',
   'dataManagement.export.button': 'CSV로 내보내기',
+  'dataManagement.export.dialogTitle': 'CSV 내보내기',
   'dataManagement.export.running': '내보내는 중…',
   'dataManagement.export.count': { other: '{count}건' },
   'dataManagement.section.danger': '위험한 작업',

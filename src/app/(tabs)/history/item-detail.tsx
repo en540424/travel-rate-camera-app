@@ -134,7 +134,7 @@ export default function ItemDetailScreen() {
             await removeEntry(item.id);
           } catch (err) {
             console.warn('[item-detail delete error]', err);
-            Alert.alert(t('itemDetail.alert.deleteFailed.title'), t('itemDetail.alert.deleteFailed.body'), [{ text: 'OK' }]);
+            Alert.alert(t('itemDetail.alert.deleteFailed.title'), t('itemDetail.alert.deleteFailed.body'), [{ text: t('common.ok') }]);
             return;
           }
           if (item.image_uri && Platform.OS !== 'web') {
