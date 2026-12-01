@@ -16,6 +16,39 @@
 
 > 旧版（2026-07-03の「公開前P0コードバッチ」等、Pro非公開・保存30件・Pro導線非表示を前提とした項目）は本版で全面差し替え。旧内容はgit履歴を参照。
 
+## GX の実機確認の手順（2026-12-01・#106・#114・#117〜#120。Human が上から順に行う）
+
+> 項目番号は既存のまま。ここは順番と準備だけ。**ブラウザー（Web）で確認できたことは iPhone 実機の確認済みではない。**
+
+**1. 今の状態（2026-12-01 に EAS の一覧で確認）**
+- EAS の iOS の Build で一番新しいのは本番 Build 9（`3215c5ab`・commit `c83e392`・Free＋Pro とライブ翻訳）。**GX（多言語・多通貨）と Pro+ のコードを含む Build は1つも無い**。development のプロファイルの Build も過去に無い
+- iPhone に今入っているアプリの Build 番号は Claude Code からは分からない（Human が「設定 → 一般 → 情報」または TestFlight で確認）
+- Expo Go では動かない（独自のネイティブモジュール live-text・storekit-proof・translation・vision-ocr を使う）。`expo-updates` が無いので OTA で新しいコードを入れることもできない
+
+**2. 必要な Build（EAS・Human の GO が要る・iOS の枠は 2026-11-25 時点で 5/15 使用）**
+- 推奨：`feat/i18n-multicurrency` の HEAD から **development のプロファイル**（`eas.json` の `development`：`developmentClient: true`・`distribution: internal`）を1本。#117（言語の切り替え）は `__DEV__`（`DEV_MULTILINGUAL_PREVIEW`）が要るので、この1本で #106・#114・#117〜#120 をまとめて回せる
+- internal 配布なので iPhone の端末登録（ad hoc）が要る。2026-10-20 に preview（internal）の Build を入れているので登録済みのはずだが、今の登録の一覧は確認していない（`eas device:list` は Apple のチームの指定が要るため未実行）
+- 本番相当の表示（`SHOW_MULTILINGUAL_UI=false`＝常に日本語）の確認は preview か production のプロファイルが要る（#119 の日本語の CSV・#111 と同じ）
+
+**3. 入れる前の注意（既存のデータ）**
+- **既存アプリを削除・再インストールしない。DB の初期化・ストレージの消去もしない**
+- DB のスキーマは Build 9 から変わっていない（`src/db/schema.ts` の差分0・migration の追加なし）。ただし、**TestFlight 版の上に同じ Bundle ID の internal 版を入れた時に記録が残るかは確認していない**。心配なら入れる前に「データ管理 → CSV 書き出し」で控えを取る（Human）
+- Pro+ のデータは DB と別の JSON ファイル（今の Build には無い）
+
+**4. 起動のしかた（development の Build）**
+- PC で `npx expo start --dev-client`（このリポジトリ・同じ Wi-Fi）→ iPhone の development のアプリで表示された QR を読む（またはアプリの一覧から PC のサーバーを選ぶ）
+- 言語の切り替え（#117）：iPhone の「設定 → 旅レートカメラ → 言語」
+
+**5. 確認の順番**
+1. **#106**（金額の表示の丸め）— C4（作成時の基準通貨）の前提
+2. **#114**（数値入力の小数点・地域を「,」の国に）— `SHOW_MULTILINGUAL_UI` を有効にする条件
+3. **#118**（通貨チップ → 旅行の編集）・**#119**（CSV の4言語）・**#120**（Pro+ の地図）
+4. **#117**（Web で見られなかった画面の言語別の表示）
+5. 以前からの #107〜#113・#115・#116（保存・表示が円の旅行で今と同じ）
+
+**6. Web で確認済みのもの（iPhone では未確認）**
+- 4言語の29画面（GX-08・2026-12-01）・通貨チップの移動と旅行なしの時の切り替え（#118 の一部・2026-12-01）
+
 ## 確定仕様（このチェックリストの前提・2026-09-11 Human確定）
 
 | 項目 | 無料版 | Pro |
