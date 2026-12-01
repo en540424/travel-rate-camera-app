@@ -8,10 +8,10 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 
-import { useT } from '@/i18n';
+import { useAppLanguage, useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { color, spacing } from '@/theme/tokens';
-import { barHeightPx, findPeakBucket, niceAxisMax, type SpendBucket } from '@/utils/analytics-core';
+import { axisUnitSystemOf, barHeightPx, findPeakBucket, niceAxisMax, type SpendBucket } from '@/utils/analytics-core';
 import { AXIS_BASE_WIDTH, axisMaxForHome, axisWidthForHome, formatAxisLabelsForHome, formatHomeAmount } from '@/utils/format';
 
 /** 棒を描く領域の高さ（ラベル行は含まない） */
@@ -66,6 +66,7 @@ export function SpendBarChart({
   homeCurrency,
 }: SpendBarChartProps) {
   const t = useT();
+  const language = useAppLanguage();
   // 棒の領域の実幅（月表示の列幅と初期スクロール位置に使う）
   const [plotWidth, setPlotWidth] = useState<number | null>(null);
   const onPlotLayout = useCallback((e: LayoutChangeEvent) => {
@@ -76,7 +77,12 @@ export function SpendBarChart({
   const maxAmount = Math.max(0, ...buckets.map((b) => b.amount));
   // 0桁の円以外の通貨（KRW・TWD）だけ、上端が奇数なら偶数へ切り上げて半分の目盛りを整数にする（円は今のまま）
   const axisMax = axisMaxForHome(niceAxisMax(maxAmount), homeCurrency);
-  const axisLabels = formatAxisLabelsForHome(axisMax, homeCurrency);
+  // 円の目盛りの短縮の単位は表示言語に合わせる（GX-08：ja「万・億」・ko「만・억」・zh-Hant「萬・億」・en「K・M」）
+  const axisLabels = formatAxisLabelsForHome(axisMax, homeCurrency, {
+    system: axisUnitSystemOf(language),
+    small: t('analytics.axis.unit.small'),
+    medium: t('analytics.axis.unit.medium'),
+  });
   const axisWidth = axisWidthForHome(axisLabels, homeCurrency);
   const selected = buckets.find((b) => b.key === selectedKey && b.amount > 0) ?? null;
   const peak = findPeakBucket(buckets);

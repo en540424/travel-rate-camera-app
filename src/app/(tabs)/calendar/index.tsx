@@ -16,6 +16,7 @@ import { useTrips } from '@/hooks/use-trips';
 import { type TypedTranslator, useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { color, radius, shadow } from '@/theme/tokens';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatTripRate } from '@/utils/format';
 import { monthDateKeyRange, rowToDateKey, toDateKey } from '@/utils/history-date-core';
 import {
@@ -104,6 +105,7 @@ function buildCalendar(year: number, month: number): CalCell[] {
 
 export default function CalendarScreen() {
   const t = useT();
+  const rateLabels = useRateLabels();
   const today = new Date();
   const todayKey = toDateKey(today);
 
@@ -557,7 +559,7 @@ export default function CalendarScreen() {
                                           （メモの有無で縦に段が増減しないように、上段はこの2つで完結させる）。 */}
                                       <View style={styles.cardTopRight}>
                                         <ThemedText style={styles.cardRate} numberOfLines={1}>
-                                          {formatTripRate(item.rate_used, item.currency, item.home_currency)}
+                                          {formatTripRate(item.rate_used, item.currency, item.home_currency, rateLabels)}
                                         </ThemedText>
                                         <Pressable
                                           style={[

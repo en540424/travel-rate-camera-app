@@ -20,6 +20,7 @@ import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { remainingAfterSaving } from '@/utils/budget-core';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { amountKeyboard, formatForeign, formatHomeAmount, formatTripRate, homeSymbol } from '@/utils/format';
 import { useT } from '@/i18n';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
@@ -40,6 +41,7 @@ export default function CameraScreen() {
   const { totalCount, budgetTotals, addEntry, reload } = useHistory();
   const { activeTrip } = useTrips();
   const t = useT();
+  const rateLabels = useRateLabels();
   const isPro = useIsPro();
 
   const tripName = activeTrip?.name ?? t('home.fallbackTripName');
@@ -174,7 +176,7 @@ export default function CameraScreen() {
                   </TouchableOpacity>
                 )}
                 <ThemedText style={styles.rateInline} numberOfLines={1}>
-                  {isDomestic ? t('home.noConversion') : (rate > 0 ? formatTripRate(rate, localCurrency, homeCurrency) : t('home.web.rateUnset'))}
+                  {isDomestic ? t('home.noConversion') : (rate > 0 ? formatTripRate(rate, localCurrency, homeCurrency, rateLabels) : t('home.web.rateUnset'))}
                 </ThemedText>
               </View>
             </View>
@@ -483,6 +485,8 @@ const styles = StyleSheet.create({
   },
   inputAmountField: {
     flex: 1,
+    // Web の <input> は既定の幅を持ち flex: 1 だけでは縮まないため、横の「≈ 換算額」がカードの外へ押し出される（GX-08 の Web 確認で発見）
+    minWidth: 0,
     fontSize: 36,
     fontWeight: '800',
     color: C.text,

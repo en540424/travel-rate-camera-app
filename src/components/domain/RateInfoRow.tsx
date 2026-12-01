@@ -3,6 +3,7 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import type { CurrencyCode } from '@/constants/currencies';
 import { color, radius, spacing, typography } from '@/theme/tokens';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatTripRate } from '@/utils/format';
 
 export interface RateInfoRowProps {
@@ -15,10 +16,11 @@ export interface RateInfoRowProps {
 
 /** 「1 USD = ¥150.00」のレート確認行。RatePreviewCard相当 */
 export function RateInfoRow({ currency, rate, homeCurrency, style }: RateInfoRowProps) {
+  const rateLabels = useRateLabels();
   return (
     <View style={[styles.container, style]}>
       <CurrencyFlagImage currency={currency} size={16} outlined />
-      <Text style={styles.text}>{formatTripRate(rate, currency, homeCurrency)}</Text>
+      <Text style={styles.text}>{formatTripRate(rate, currency, homeCurrency, rateLabels)}</Text>
     </View>
   );
 }

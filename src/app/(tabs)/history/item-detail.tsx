@@ -13,6 +13,7 @@ import { getHistoryById } from '@/db/queries/history';
 import { useHistory } from '@/hooks/use-history';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
 import { type TypedTranslator, useT } from '@/i18n';
 import { isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
@@ -38,6 +39,7 @@ function formatSavedAt(row: HistoryRow, t: TypedTranslator): string {
 
 export default function ItemDetailScreen() {
   const t = useT();
+  const rateLabels = useRateLabels();
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
   // この画面は履歴タブとカレンダータブの両方のStackにある（`utils/item-route-core.ts`）。
@@ -201,7 +203,7 @@ export default function ItemDetailScreen() {
               <ThemedText style={styles.heroForeign}>
                 {formatForeign(item.foreign_amount, item.currency)}
               </ThemedText>
-              <ThemedText style={styles.heroRate}>{formatTripRate(item.rate_used, item.currency, item.home_currency)}</ThemedText>
+              <ThemedText style={styles.heroRate}>{formatTripRate(item.rate_used, item.currency, item.home_currency, rateLabels)}</ThemedText>
             </View>
           )}
         </View>

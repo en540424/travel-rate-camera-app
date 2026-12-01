@@ -24,6 +24,7 @@ import { useHistory } from '@/hooks/use-history';
 import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatManualRate, formatShortRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { useT } from '@/i18n';
@@ -55,6 +56,7 @@ export default function SettingsScreen() {
   const { selectedCurrency } = useSettingsStore();
   const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip } = useTrips();
   const t = useT();
+  const rateLabels = useRateLabels();
   const { totalCount, budgetTotals } = useHistory();
 
   const [trips, setTrips] = useState<TripRow[]>([]);
@@ -191,7 +193,7 @@ export default function SettingsScreen() {
                           ? t('trip.homeOnly.jpy')
                           : t('trip.homeOnly', { currency: homeCurrency })
                         : activeTrip.manual_rate > 0
-                          ? formatManualRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency)
+                          ? formatManualRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency, rateLabels)
                           : t('converter.rateUnset')}
                     </ThemedText>
                     {dateRange != null && <ThemedText style={styles.heroDate}>{dateRange}</ThemedText>}
@@ -244,7 +246,7 @@ export default function SettingsScreen() {
               />
               <SettingRow
                 label={t('settings.row.rateSetup')}
-                value={activeTrip && !isDomesticTrip(activeTrip) && activeTrip.manual_rate > 0 ? formatShortRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency) : undefined}
+                value={activeTrip && !isDomesticTrip(activeTrip) && activeTrip.manual_rate > 0 ? formatShortRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency, rateLabels) : undefined}
                 onPress={() => router.push('/rate-setup')}
               />
               <SettingRow

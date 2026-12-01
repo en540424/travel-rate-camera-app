@@ -78,6 +78,7 @@ import {
 import { useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatRate } from '@/utils/format';
 
 /** 認識の間隔(ms) */
@@ -140,6 +141,7 @@ export function LiveTranslationCamera({
   priceConversion,
 }: LiveTranslationCameraProps) {
   const t = useT();
+  const rateLabels = useRateLabels();
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
   const [cameraReady, setCameraReady] = useState(false);
@@ -560,7 +562,7 @@ export function LiveTranslationCamera({
         <View style={styles.listCard}>
           <View style={styles.listTitleRow}>
             <ThemedText style={styles.listTitle}>{t('liveTranslation.list.prices')}</ThemedText>
-            <ThemedText style={styles.listRate}>{formatRate(priceConversion.rate, priceConversion.currency)}</ThemedText>
+            <ThemedText style={styles.listRate}>{formatRate(priceConversion.rate, priceConversion.currency, rateLabels)}</ThemedText>
           </View>
           {priceRows.map((row, index) => (
             <View key={row.id} style={[styles.priceListRow, index > 0 && styles.listRowDivider]}>

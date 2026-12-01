@@ -269,16 +269,32 @@ export function formatCompactYen(amount: number): string {
 const AXIS_FULL_YEN_LIMIT = 100_000;
 
 /**
- * 縦軸の目盛り1つ分の表記。`formatYenIn`と違い、万・億の数字にも桁区切りを付け（「¥8,000万」）、
+ * 縦軸の円の短縮の単位（GX-08）。単位の文字は表示言語の辞書から注入する（このモジュールは辞書を import しない）。
+ * - `myriad`：4桁ごとの単位（small＝1万・medium＝1億）。ja「万・億」・ko「만・억」・zh-Hant「萬・億」
+ * - `thousands`：3桁ごとの単位（small＝1千・medium＝100万）。en「K・M」
+ */
+export type AxisUnits = { system: 'myriad' | 'thousands'; small: string; medium: string };
+
+/** 省略時の単位（今の日本語の表示。ja の目盛りはこれと1文字も変わらない） */
+export const JA_AXIS_UNITS: AxisUnits = { system: 'myriad', small: '万', medium: '億' };
+
+/** 表示言語の単位の体系。漢字圏（ja・ko・zh-Hant）は4桁ごと、それ以外（en・今後の th など）は3桁ごと */
+export function axisUnitSystemOf(language: string): AxisUnits['system'] {
+  return language === 'ja' || language === 'ko' || language === 'zh-Hant' ? 'myriad' : 'thousands';
+}
+
+/**
+ * 縦軸の目盛り1つ分の表記。`formatYenIn`と違い、短縮した数字にも桁区切りを付け（「¥8,000万」）、
  * 1円未満の端数は有効数字3桁まで出す（`niceAxisMax`の刻みの半分は有効数字2桁以内なので丸めにならない）。
  */
-function formatAxisValue(amount: number, unit: YenUnit): string {
+function formatAxisValue(amount: number, unit: YenUnit, units: AxisUnits): string {
   if (!Number.isFinite(amount) || amount <= 0) return '¥0';
   if (unit === 'oku' || unit === 'man') {
-    const scaled = amount / (unit === 'oku' ? 100_000_000 : 10_000);
+    const step = units.system === 'myriad' ? 10_000 : 1_000;
+    const scaled = amount / (unit === 'oku' ? step * step : step);
     const rounded = Math.round(scaled * 10) / 10;
     const [int, frac] = String(rounded).split('.');
-    return `¥${withThousandsSeparator(Number(int))}${frac ? `.${frac}` : ''}${unit === 'oku' ? '億' : '万'}`;
+    return `¥${withThousandsSeparator(Number(int))}${frac ? `.${frac}` : ''}${unit === 'oku' ? units.medium : units.small}`;
   }
   if (amount < 10 && !Number.isInteger(amount)) return `¥${Number(amount.toPrecision(3))}`;
   return `¥${withThousandsSeparator(Math.round(amount))}`;
@@ -291,12 +307,17 @@ function formatAxisValue(amount: number, unit: YenUnit): string {
  * - 上端が10万円以上：「万」。例：150,000→"¥15万"/"¥7.5万"/"¥0"、1,000,000→"¥100万"/"¥50万"/"¥0"
  * - 半分が1億円以上：「億」。例：300,000,000→"¥3億"/"¥1.5億"/"¥0"
  * `niceAxisMax`の刻みなら、上端・半分とも丸めずに正確な値を表せる。上端が0（棒がない）なら3つとも"¥0"。
+ *
+ * `units`（GX-08）：省略時は今の日本語（`JA_AXIS_UNITS`）。`thousands`（en）は同じ規則を3桁ごとにしたもの：
+ * 上端が10万円未満は桁区切りの円、以上は「K」、半分が100万円以上は「M」。例：150,000→"¥150K"/"¥75K"/"¥0"、
+ * 2,000,000→"¥2M"/"¥1M"/"¥0"（半分が1以上なので小数は1桁で足りる）
  */
-export function formatAxisLabels(axisMax: number): { top: string; half: string; zero: string } {
+export function formatAxisLabels(axisMax: number, units: AxisUnits = JA_AXIS_UNITS): { top: string; half: string; zero: string } {
   const top = Number.isFinite(axisMax) && axisMax > 0 ? axisMax : 0;
   const half = top / 2;
-  const unit: YenUnit = half >= 100_000_000 ? 'oku' : top >= AXIS_FULL_YEN_LIMIT ? 'man' : 'yen';
-  return { top: formatAxisValue(top, unit), half: formatAxisValue(half, unit), zero: '¥0' };
+  const step = units.system === 'myriad' ? 10_000 : 1_000;
+  const unit: YenUnit = half >= step * step ? 'oku' : top >= AXIS_FULL_YEN_LIMIT ? 'man' : 'yen';
+  return { top: formatAxisValue(top, unit, units), half: formatAxisValue(half, unit, units), zero: '¥0' };
 }
 
 /**

@@ -347,6 +347,8 @@ export const ja = {
   'analytics.tripTitle.today': '今日の旅行別購入済み',
   'analytics.chartTitle.year': '月別の購入済み金額',
   'analytics.chartTitle.month': '日別の購入済み金額',
+  'analytics.axis.unit.small': '万',
+  'analytics.axis.unit.medium': '億',
   'analytics.chartEmpty.year': 'この年の購入済み記録はまだありません',
   'analytics.chartEmpty.month': 'この月の購入済み記録はまだありません',
   'analytics.chartEmptyBody.year': '購入済みにした記録が、月ごとの棒グラフで表示されます',

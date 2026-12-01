@@ -5,6 +5,7 @@ import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatManualRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { type TypedTranslator, useT } from '@/i18n';
@@ -22,6 +23,7 @@ function dateRange(start: string | null, end: string | null, t: TypedTranslator)
 export default function TripCreatedScreen() {
   const { activeTrip } = useTrips();
   const t = useT();
+  const rateLabels = useRateLabels();
   // 表示の基準通貨（円の旅行は今と同じ文字列・GX-06 S2）
   const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
 
@@ -67,7 +69,7 @@ export default function TripCreatedScreen() {
                     ? t('trip.homeOnly.jpy')
                     : t('trip.homeOnly', { currency: homeCurrency })
                   : activeTrip.manual_rate > 0
-                    ? formatManualRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency)
+                    ? formatManualRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency, rateLabels)
                     : t('tripCreated.unset')}
               </ThemedText>
             </View>

@@ -21,6 +21,7 @@ import { initialAmountText, previewHomeAmount, resolveEditedAmount } from '@/uti
 import { editHomeContextFor, isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { itemStackBaseOf } from '@/utils/item-route-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
 import { useT } from '@/i18n';
 import { deviceDecimalSeparator, localizeNumberText, parseEditAmountText } from '@/utils/decimal-input';
@@ -33,6 +34,7 @@ function parseEditAmount(amount: string) {
 
 export default function ItemEditScreen() {
   const t = useT();
+  const rateLabels = useRateLabels();
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
   const { history, reload, updateAmount, updateMemo, togglePurchased, updateImageUri, updateCategory, removeEntry } = useHistory();
@@ -600,7 +602,7 @@ export default function ItemEditScreen() {
           </View>
           {isForeign && (
             <ThemedText style={styles.rateHint}>
-              {item.rate_used > 0 ? t('itemEdit.rateHint.kept', { rate: formatManualRate(item.rate_used, item.currency, item.home_currency) }) : t('itemEdit.rateHint.unset')}
+              {item.rate_used > 0 ? t('itemEdit.rateHint.kept', { rate: formatManualRate(item.rate_used, item.currency, item.home_currency, rateLabels) }) : t('itemEdit.rateHint.unset')}
             </ThemedText>
           )}
 

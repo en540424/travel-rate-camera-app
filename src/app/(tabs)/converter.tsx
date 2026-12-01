@@ -22,6 +22,7 @@ import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow, spacing } from '@/theme/tokens';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import {
   amountKeyboard,
   formatForeign,
@@ -47,6 +48,7 @@ async function copySelectedImageToPhotos(uri: string): Promise<string | undefine
 
 export default function ConverterScreen() {
   const t = useT();
+  const rateLabels = useRateLabels();
   const [amountText, setAmountText] = useState('');
   const [direction, setDirection] = useState<ConversionDirection>('TO_JPY');
   const [selectedImageUri, setSelectedImageUri] = useState<string | null>(null);
@@ -247,7 +249,7 @@ export default function ConverterScreen() {
                 <ThemedText style={styles.tripSub} numberOfLines={1}>
                   {t('converter.tripSub', {
                     currency,
-                    rate: hasRate ? formatTripRate(effectiveRate, currency, homeCurrency) : t('converter.rateUnset'),
+                    rate: hasRate ? formatTripRate(effectiveRate, currency, homeCurrency, rateLabels) : t('converter.rateUnset'),
                   })}
                 </ThemedText>
               </View>
@@ -325,7 +327,7 @@ export default function ConverterScreen() {
                     {currencyInfo.symbol} {result.toFixed(2)}
                   </ThemedText>
                   <ThemedText style={styles.resultRate} numberOfLines={1}>
-                    {formatTripRate(effectiveRate, currency, homeCurrency)}
+                    {formatTripRate(effectiveRate, currency, homeCurrency, rateLabels)}
                   </ThemedText>
                 </View>
               ) : (
@@ -351,7 +353,7 @@ export default function ConverterScreen() {
                       {effectiveRate > 0
                         ? t('converter.result.foreignWithRate', {
                             foreign: formatForeign(amount, currency),
-                            rate: formatTripRate(effectiveRate, currency, homeCurrency),
+                            rate: formatTripRate(effectiveRate, currency, homeCurrency, rateLabels),
                           })
                         : formatForeign(amount, currency)}
                     </ThemedText>
@@ -511,6 +513,8 @@ const styles = StyleSheet.create({
   },
   amountInput: {
     flex: 1,
+    // Web の <input> は既定の幅を持ち flex: 1 だけでは縮まないため、右の通貨の単位が枠で切れる（GX-08 の Web 確認で発見。ネイティブは元から0）
+    minWidth: 0,
     fontSize: 32,
     fontWeight: '700',
     paddingVertical: 10,

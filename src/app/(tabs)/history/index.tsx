@@ -17,6 +17,7 @@ import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
 import { type MessageKey, type TypedTranslator, useT } from '@/i18n';
 import { color, radius, shadow, statusColor } from '@/theme/tokens';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
 import { isDomesticRecord, normalizeHomeCurrency, tripHomeCurrency } from '@/utils/home-currency-core';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
@@ -57,6 +58,7 @@ function openDetail(id: number) {
 
 export default function HistoryScreen() {
   const t = useT();
+  const rateLabels = useRateLabels();
   // 下タブでこのタブ（履歴）を押した時（＝タブ切替で入ってきた時）だけ先頭へ戻す。
   // (tabs)/_layout.tsxのtabPress（Tabsナビゲーター側）からtriggerTabScrollResetで呼ばれる。
   // 履歴タブは内部にStack（history/_layout.tsx）を持つが、ルート名ベースのこの仕組みなら
@@ -178,7 +180,7 @@ export default function HistoryScreen() {
         <View style={[styles.rateChip, styles.rateChipRow]}>
           <CurrencyFlagImage currency={activeTrip.base_currency} size={14} outlined />
           <ThemedText style={styles.rateChipText} numberOfLines={1}>
-            {formatTripRate(tripRate, activeTrip.base_currency, homeCurrency)}
+            {formatTripRate(tripRate, activeTrip.base_currency, homeCurrency, rateLabels)}
           </ThemedText>
         </View>
       </View>

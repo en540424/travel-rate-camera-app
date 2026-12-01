@@ -7,6 +7,7 @@ import type { TripRow } from '@/db/queries/trips';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { color, radius } from '@/theme/tokens';
 import { computeBudgetStatsFromTotals, EMPTY_BUDGET_TOTALS } from '@/utils/budget-core';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatShortRate } from '@/utils/format';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { useT } from '@/i18n';
@@ -32,6 +33,7 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
   const { height: windowHeight } = useWindowDimensions();
   // このファイルでは旅行の行を `t` と呼ぶ（TripRow）ため、翻訳関数は `tr`
   const tr = useT();
+  const rateLabels = useRateLabels();
 
   return (
     <ActionSheet visible={visible} onClose={onClose} onDismiss={onDismiss}>
@@ -48,7 +50,7 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
           const totals = totalsByTrip.get(t.id) ?? EMPTY_BUDGET_TOTALS;
           const used = totals.purchasedTotalJpy;
           const remaining = computeBudgetStatsFromTotals(totals, t.budget_jpy, budgetUnitsForHome(t.target_currency)).remainingBudget;
-          const ratePart = isDomesticTrip(t) ? tr('rateSetup.hero.domestic') : formatShortRate(t.manual_rate, t.base_currency, tripHomeCurrency(t));
+          const ratePart = isDomesticTrip(t) ? tr('rateSetup.hero.domestic') : formatShortRate(t.manual_rate, t.base_currency, tripHomeCurrency(t), rateLabels);
           const moneyPart = archived
             ? tr('trip.used', { amount: formatHomeAmount(used, tripHomeCurrency(t)) })
             : t.budget_jpy > 0

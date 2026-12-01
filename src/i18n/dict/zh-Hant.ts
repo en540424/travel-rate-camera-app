@@ -344,6 +344,8 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'analytics.tripTitle.today': '今天各旅行的已購買',
   'analytics.chartTitle.year': '各月已購買金額',
   'analytics.chartTitle.month': '每日已購買金額',
+  'analytics.axis.unit.small': '萬',
+  'analytics.axis.unit.medium': '億',
   'analytics.chartEmpty.year': '這一年還沒有已購買的記錄',
   'analytics.chartEmpty.month': '這個月還沒有已購買的記錄',
   'analytics.chartEmptyBody.year': '標為已購買的記錄會以每月長條圖顯示',

@@ -1,11 +1,18 @@
 import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES } from '@/constants/currencies';
-import { formatAxisLabels } from '@/utils/analytics-core';
+import { type AxisUnits, formatAxisLabels } from '@/utils/analytics-core';
 import { normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { decimalsOf, describeRate, formatMoney } from '@/utils/money-core';
 
 const NO_CONVERSION = '変換なし';
 const RATE_UNSET = 'レート未設定';
+
+/**
+ * レートの表示の文言（GX-08）。画面は `useRateLabels()`（表示言語の辞書）を渡す。省略時は今の日本語
+ * （このモジュールは辞書を import しない。node のテストから直接読むため）
+ */
+export type RateLabels = { noConversion: string; rateUnset: string };
+const JA_RATE_LABELS: RateLabels = { noConversion: NO_CONVERSION, rateUnset: RATE_UNSET };
 
 /**
  * JPY金額を日本円表示にフォーマット
@@ -33,9 +40,9 @@ export function formatForeign(amount: number, code: CurrencyCode): string {
  * レート表示
  * 例: formatRate(152.5, 'USD') → "1 USD = ¥152.50"
  */
-export function formatRate(ratePerUnit: number, code: CurrencyCode): string {
-  if (code === 'JPY') return NO_CONVERSION;
-  if (ratePerUnit <= 0) return RATE_UNSET;
+export function formatRate(ratePerUnit: number, code: CurrencyCode, labels: RateLabels = JA_RATE_LABELS): string {
+  if (code === 'JPY') return labels.noConversion;
+  if (ratePerUnit <= 0) return labels.rateUnset;
   // 小数2桁で 0.00 になる小さいレート（0.005 未満）だけ有効数字3桁で出す（Human 決定 H-GX10 の条件8：表示の丸めで 0 にしない）。
   // 0.005 以上は今の表示のまま
   if (ratePerUnit < 0.005) {
@@ -87,31 +94,31 @@ export function homeSymbol(homeCurrency: unknown): string {
  * 円以外は、国内（現地通貨＝基準通貨）なら「変換なし」、レートが0以下・不正なら「レート未設定」、
  * それ以外は `describeRate` の数が1以上になる向き（`1 USD = 1,370 KRW`）
  */
-export function formatTripRate(rate: number, local: CurrencyCode, homeCurrency: unknown): string {
+export function formatTripRate(rate: number, local: CurrencyCode, homeCurrency: unknown, labels: RateLabels = JA_RATE_LABELS): string {
   const home = normalizeHomeCurrency(homeCurrency);
-  if (home === 'JPY') return formatRate(rate, local);
-  if (local === home) return NO_CONVERSION;
-  return describeRate(local, home, rate)?.text ?? RATE_UNSET;
+  if (home === 'JPY') return formatRate(rate, local, labels);
+  if (local === home) return labels.noConversion;
+  return describeRate(local, home, rate)?.text ?? labels.rateUnset;
 }
 
 /**
  * 旅行一覧・切り替えの短いレート表示（今の `¥${manual_rate}` の直書き）。基準通貨が円なら今の形のまま（`¥152.5`・
  * レート0は `¥0`）。円以外は `describeRate` の文（説明できないレートは「レート未設定」）。国内の判定は呼ぶ側（「国内」の表示）
  */
-export function formatShortRate(rate: number, local: CurrencyCode, homeCurrency: unknown): string {
+export function formatShortRate(rate: number, local: CurrencyCode, homeCurrency: unknown, labels: RateLabels = JA_RATE_LABELS): string {
   const home = normalizeHomeCurrency(homeCurrency);
   if (home === 'JPY') return `¥${rate}`;
-  return describeRate(local, home, rate)?.text ?? RATE_UNSET;
+  return describeRate(local, home, rate)?.text ?? labels.rateUnset;
 }
 
 /**
  * 旅行の作成完了・設定のレートの行（今の `` `1 ${local} = ¥${manual_rate}` ``）。基準通貨が円なら今の形のまま
  * （`manual_rate` を丸めずに出す）。円以外は `formatTripRate`（設計書 §6：`¥${manual_rate}` の直書きを1つの関数へ）
  */
-export function formatManualRate(rate: number, local: CurrencyCode, homeCurrency: unknown): string {
+export function formatManualRate(rate: number, local: CurrencyCode, homeCurrency: unknown, labels: RateLabels = JA_RATE_LABELS): string {
   const home = normalizeHomeCurrency(homeCurrency);
   if (home === 'JPY') return `1 ${local} = ¥${rate}`;
-  return formatTripRate(rate, local, home);
+  return formatTripRate(rate, local, home, labels);
 }
 
 /**
@@ -145,9 +152,11 @@ export function amountKeyboard(
 export function formatAxisLabelsForHome(
   axisMax: number,
   homeCurrency: unknown,
+  /** 円の短縮の単位（GX-08・表示言語の辞書から）。省略時は日本語の「万・億」。円以外では使わない */
+  units?: AxisUnits,
 ): { top: string; half: string; zero: string } {
   const home = normalizeHomeCurrency(homeCurrency);
-  if (home === 'JPY') return formatAxisLabels(axisMax);
+  if (home === 'JPY') return formatAxisLabels(axisMax, units);
   const { symbol, decimals } = CURRENCIES[home];
   const label = (value: number) =>
     `${symbol}${(Number.isFinite(value) && value > 0 ? value : 0).toLocaleString('en-US', {

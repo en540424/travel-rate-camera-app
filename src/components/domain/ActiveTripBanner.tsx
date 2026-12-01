@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import type { CurrencyCode } from '@/constants/currencies';
 import { color, radius, spacing, typography } from '@/theme/tokens';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatTripRate } from '@/utils/format';
 import { useT } from '@/i18n';
 
@@ -31,6 +32,7 @@ export function ActiveTripBanner({
   style,
 }: ActiveTripBannerProps) {
   const t = useT();
+  const rateLabels = useRateLabels();
   return (
     <Pressable onPress={onPress} disabled={onPress == null} style={[styles.container, style]}>
       <View style={styles.header}>
@@ -39,7 +41,7 @@ export function ActiveTripBanner({
           {tripName}
         </Text>
       </View>
-      <Text style={styles.rate}>{formatTripRate(rate, currency, homeCurrency)}</Text>
+      <Text style={styles.rate}>{formatTripRate(rate, currency, homeCurrency, rateLabels)}</Text>
       <View style={styles.budgetRow}>
         <View>
           <Text style={styles.budgetLabel}>{t('tripCreated.summary.budget')}</Text>

@@ -39,6 +39,7 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow, spacing, statusColor, typography } from '@/theme/tokens';
 import { convert } from '@/utils/currency';
 import { extractMemoLines, extractPriceCandidates } from '@/utils/extract-prices';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import {
   amountKeyboard,
   formatForeign,
@@ -216,6 +217,7 @@ export default function CameraScreen() {
   const { history, totalCount, budgetTotals, addEntry, reload } = useHistory();
   const { activeTrip } = useTrips();
   const t = useT();
+  const rateLabels = useRateLabels();
 
   const tripName = activeTrip?.name ?? t('home.fallbackTripName');
   const tripBudgetJpy = activeTrip?.budget_jpy ?? FALLBACK_BUDGET_JPY;
@@ -1017,7 +1019,7 @@ export default function CameraScreen() {
                     activeOpacity={0.75}>
                     <CurrencyFlagImage currency={currencyForDisplay} size={14} outlined />
                     <ThemedText style={styles.rateChipText} numberOfLines={1}>
-                      {rate > 0 ? formatTripRate(rate, currencyForDisplay, homeCurrency) : t('converter.rateUnset')}
+                      {rate > 0 ? formatTripRate(rate, currencyForDisplay, homeCurrency, rateLabels) : t('converter.rateUnset')}
                     </ThemedText>
                   </TouchableOpacity>
                 )}
@@ -1230,7 +1232,7 @@ export default function CameraScreen() {
                           <ThemedText style={styles.heroRateSubInline} numberOfLines={1}>
                             {t('home.hero.foreignWithRate', {
                               foreign: formatForeign(foreignAmount, currencyForDisplay),
-                              rate: formatTripRate(rate, currencyForDisplay, homeCurrency),
+                              rate: formatTripRate(rate, currencyForDisplay, homeCurrency, rateLabels),
                             })}
                           </ThemedText>
                         ) : (
@@ -1239,7 +1241,7 @@ export default function CameraScreen() {
                               {formatForeign(foreignAmount, currencyForDisplay)}
                             </ThemedText>
                             <ThemedText style={styles.heroRateSub} numberOfLines={1}>
-                              {formatTripRate(rate, currencyForDisplay, homeCurrency)}
+                              {formatTripRate(rate, currencyForDisplay, homeCurrency, rateLabels)}
                             </ThemedText>
                           </View>
                         )

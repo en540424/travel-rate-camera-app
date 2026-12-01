@@ -10,6 +10,7 @@ import { useAllHistory } from '@/hooks/use-all-history';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { computeBudgetStatsFromTotals, EMPTY_BUDGET_TOTALS } from '@/utils/budget-core';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatShortRate } from '@/utils/format';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { type TypedTranslator, useT } from '@/i18n';
@@ -24,6 +25,7 @@ export default function TripListScreen() {
   const { activeTrip, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip } = useTrips();
   // このファイルでは旅行の行を `t` と呼ぶ箇所が多い（TripRow）ため、翻訳関数は `tr`
   const tr = useT();
+  const rateLabels = useRateLabels();
   // 集計は表示用2000件ではなくSQL集計（totalsByTrip）を使う。残り予算＝予算−購入済み（候補は差し引かない）
   const { tripMap, totalsByTrip, reload } = useAllHistory();
   /** 無料版で切替がブロックされた切替先（「記録中の旅行は1件まで」シートを出す） */
@@ -114,7 +116,7 @@ export default function TripListScreen() {
                 <View style={styles.rateFlagRow}>
                   <CurrencyFlagImage currency={cur} size={14} outlined />
                   <ThemedText style={styles.activeRate}>
-                    {isDomesticTrip(active) ? tr('rateSetup.hero.domestic') : formatShortRate(active.manual_rate, active.base_currency, tripHomeCurrency(active))}
+                    {isDomesticTrip(active) ? tr('rateSetup.hero.domestic') : formatShortRate(active.manual_rate, active.base_currency, tripHomeCurrency(active), rateLabels)}
                   </ThemedText>
                 </View>
               </View>
@@ -184,7 +186,7 @@ export default function TripListScreen() {
                     <View style={styles.rateFlagRow}>
                       <CurrencyFlagImage currency={cur} size={13} outlined />
                       {!isDomesticTrip(t) && (
-                        <ThemedText style={styles.otherRate}>{formatShortRate(t.manual_rate, t.base_currency, tripHomeCurrency(t))}</ThemedText>
+                        <ThemedText style={styles.otherRate}>{formatShortRate(t.manual_rate, t.base_currency, tripHomeCurrency(t), rateLabels)}</ThemedText>
                       )}
                     </View>
                   </View>

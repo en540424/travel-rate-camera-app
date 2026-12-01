@@ -9,6 +9,7 @@ import { CURRENCIES, getRateInputExampleForHome } from '@/constants/currencies';
 import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatManualRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { useT } from '@/i18n';
@@ -21,6 +22,7 @@ export default function RateSetupScreen() {
 
   const currency = activeTrip?.base_currency ?? 'USD';
   const t = useT();
+  const rateLabels = useRateLabels();
   // 国内（現地通貨＝基準通貨）と基準通貨（GX-06 旧い国内判定の置き換え。基準通貨が円の旅行では旧い「現地通貨が円か」の判定と同じ値）
   const isJpy = isDomesticTrip(activeTrip);
   const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
@@ -97,7 +99,7 @@ export default function RateSetupScreen() {
                   ? t('rateSetup.homeOnlyNoConversion.jpy')
                   : t('rateSetup.homeOnlyNoConversion', { currency: homeCurrency })
                 : activeTrip.manual_rate > 0
-                  ? formatManualRate(activeTrip.manual_rate, currency, homeCurrency)
+                  ? formatManualRate(activeTrip.manual_rate, currency, homeCurrency, rateLabels)
                   : t('converter.rateUnset')}
             </ThemedText>
           </View>

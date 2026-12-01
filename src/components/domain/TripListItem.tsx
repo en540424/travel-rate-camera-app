@@ -4,6 +4,7 @@ import { SectionCard } from '@/components/ui';
 import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import type { CurrencyCode } from '@/constants/currencies';
 import { color, spacing, typography } from '@/theme/tokens';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatTripRate } from '@/utils/format';
 import { useT } from '@/i18n';
 
@@ -35,6 +36,7 @@ export function TripListItem({
   style,
 }: TripListItemProps) {
   const t = useT();
+  const rateLabels = useRateLabels();
   return (
     <Pressable onPress={onPress} disabled={onPress == null}>
       <SectionCard padding={spacing.md} style={[styles.container, selected && styles.selected, style]}>
@@ -51,7 +53,7 @@ export function TripListItem({
             )}
           </View>
           <Text style={styles.meta}>
-            {t('tripListItem.meta', { rate: formatTripRate(rate, currency, homeCurrency), budget: formatHomeAmount(budgetJpy, homeCurrency) })}
+            {t('tripListItem.meta', { rate: formatTripRate(rate, currency, homeCurrency, rateLabels), budget: formatHomeAmount(budgetJpy, homeCurrency) })}
           </Text>
         </View>
         {selected && <View style={styles.check} />}
