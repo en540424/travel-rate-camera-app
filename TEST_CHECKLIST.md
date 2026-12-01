@@ -33,6 +33,16 @@
 - 今入っているアプリの Build 番号を「TestFlight」アプリか「設定 → 一般 → 情報」で控える（戻す時に使う）
 - **既存アプリを削除しない・DB の初期化やストレージの消去をしない**。同じ Bundle ID（`com.estep.travelratecamera`）なので、入れると今のアプリを**置き換える**（iOS は同じ Bundle ID の更新ではアプリのデータを残すが、TestFlight 版の上に internal 版を入れて記録が残ることは、この端末では未確認）
 - 置き換えた後は PC につながないと起動しない。**外出・旅行の前には TestFlight の版へ戻す**（TestFlight アプリから「インストール」。データはアプリを削除しなければ残る）。戻せる版は TestFlight に配信済みの版だけ（Build 9 の Submit は Human の作業待ち）
+- **入れる前の条件（2026-12-01 の監査で追加・全部そろってから）**：
+  1. 今入っている版を確認する（TestFlight アプリか「設定 → 一般 → 情報」）。Build 8 より古い版なら、戻す先は TestFlight の Build 8・9 になる
+  2. この iPhone が EAS の端末登録（ad hoc）に入っていることを確認する（EAS の Build のページの「Provisioned devices」の端末と、PC の「Apple デバイス」アプリで見たこの iPhone の UDID を照らす。登録は1台だけ）
+  3. **入れる直前に**丸ごとバックアップを取り、取れたことを確かめる（Windows：「Apple デバイス」アプリ → この iPhone →「一般」→ すべてのデータをこのコンピュータへバックアップする項目（英語表示 "Back up all of the data on your iPhone to this computer"）＋「ローカルのバックアップを暗号化」（"Encrypt local backup"）→ 終わったら「バックアップを管理」（"Manage Backups"）に今日の日時の項目があること。手順の正本 https://support.apple.com/guide/devices-windows/back-up-and-restore-your-device-mchla3c8ed03/windows 。iCloud：「設定 → 自分の名前 → iCloud → iCloud バックアップ → 今すぐバックアップを作成」→ 最後に作成した日時が今になっていること）。**暗号化のパスワードを忘れると戻せない**
+  4. **バックアップからの復元は iPhone 全体を戻す**（このアプリだけは戻せない・他のアプリのデータもその時点へ戻る）。だから最後の手段で、普段の「戻す」は TestFlight の版を入れ直す方法を使う
+  5. 「設定 → プライバシーとセキュリティ → デベロッパモード」をオンにする（iOS 16 以降で必要・再起動が要る・データは消えない）
+  6. 成果物の期限 **2026-12-15** までに入れる（過ぎたら新しい Build＝Human の再承認が要る）
+- **置き換えの一般的な挙動（この端末では未確認）**：同じ Bundle ID・同じ Apple のチームなので、アプリの更新として扱われデータの入れ物は残る。合わない時は入れられず、今のアプリはそのまま残る。2026-10 の preview（internal）→ TestFlight の入れ替えでデータが残ったかの記録は無い
+- **TestFlight の版へ戻す前に（開発の Build の中で）**：試験用の旅行・記録を消す・Pro+ で作った場所・予定（`Documents/proplus/`。Build 9 は読まないが残る）を消す・カレンダーへ足した予定を消す・#114・#117 で変えた地域・言語・数値の書式を元に戻す
+- **戻し方**：TestFlight アプリで Build 9（1.0.0 (9)・2026-12-01 に VALID を確認）を入れる。開発の Build も 1.0.0 (9) と表示されるので、「インストール」が出ない時は Build 8 を入れる（出るかどうかは未確認）。DB の形は Build 8・9 と同じなので、戻しても記録は読める
 - 安全を最優先するなら、**別の Bundle ID の開発版を並べて入れる**方法もある（今の記録に一切触れない）。ただし Apple の App ID と配布用の設定の新規作成（Apple のログイン＝Human）と、もう1本の Build（Human の再承認）が要る。この Build を流用することはできない
 
 **3. 試す時の注意（開発の Build は本物の DB に書く）**
@@ -44,6 +54,7 @@
 
 **4. 起動のしかた**
 - PC で **`C:\Users\envie\trc-tier-foundation`**（branch `feat/i18n-multicurrency`・この Build の commit 以降）で `npx expo start --dev-client` を実行する。**別のフォルダ（`travel-rate-camera-app` 等・別の branch）で起動しない**（古い JS が新しいネイティブで動いてしまう）
+- 初回の `npx expo start` で Windows のファイアウォールの確認が出たら、プライベートネットワークで Node.js を許可する。iPhone の開発版アプリに PC のサーバーが出ない・つながらない時（許可しなかった・ルーターが端末どうしの通信を止めている）は `npx expo start --dev-client --tunnel` を使う（**Build の不具合と取り違えない**）
 - iPhone と PC を同じ Wi-Fi に。iPhone の開発版アプリで PC のサーバーを選ぶか、表示された QR を iPhone のカメラで読む。初回は「ローカルネットワーク」の許可を求められる（許可する）
 - 本番と同じ JS（日本語固定・`__DEV__` なし）を見たい時は `npx expo start --dev-client --no-dev --minify`（ただし iOS の言語の扱いは本番と違う＝下の 5）
 
