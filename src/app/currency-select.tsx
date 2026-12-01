@@ -6,10 +6,12 @@ import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES, CURRENCY_CODES } from '@/constants/currencies';
+import { useT } from '@/i18n';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius } from '@/theme/tokens';
 
 export default function CurrencySelectScreen() {
+  const t = useT();
   const selected = useSettingsStore((s) => s.selectedCurrency);
   const setSelected = useSettingsStore((s) => s.setSelectedCurrency);
   const [query, setQuery] = useState('');
@@ -39,14 +41,14 @@ export default function CurrencySelectScreen() {
           style={styles.search}
           value={query}
           onChangeText={setQuery}
-          placeholder="🔍  通貨名・コードで検索"
+          placeholder={t('currencySelect.search.placeholder')}
           placeholderTextColor={color.faint2}
           autoCapitalize="characters"
           autoCorrect={false}
         />
       </View>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <ThemedText style={styles.sectionLabel}>{query.trim() === '' ? 'よく使う通貨' : '検索結果'}</ThemedText>
+        <ThemedText style={styles.sectionLabel}>{query.trim() === '' ? t('currencySelect.section.popular') : t('currencySelect.section.results')}</ThemedText>
         <View style={styles.card}>
           {results.map((code, i) => {
             const c = CURRENCIES[code];
@@ -69,7 +71,7 @@ export default function CurrencySelectScreen() {
             );
           })}
           {results.length === 0 && (
-            <ThemedText style={styles.noResult}>該当する通貨がありません</ThemedText>
+            <ThemedText style={styles.noResult}>{t('currencySelect.noResult')}</ThemedText>
           )}
         </View>
       </ScrollView>

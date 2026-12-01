@@ -3,21 +3,22 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { FREE_LIMITS } from '@/config/limits';
+import { useT, type MessageKey } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 
-// 6ステップの軽いオンボーディング（説明は短く）
-const STEPS: { title: string; body: string }[] = [
-  { title: 'カメラで撮る', body: '値札やメニューをカメラで読み取ります。' },
-  { title: '日本円で確認', body: 'その場で日本円に換算して表示します。' },
-  { title: '候補か購入済みで保存', body: '迷い中は「候補」、買ったら「購入済み」。' },
-  { title: '履歴で見返す', body: '保存した商品を一覧で振り返れます。' },
-  { title: 'カレンダーで確認', body: '日別に、その日の記録をまとめて確認。' },
-  { title: '分析で把握', body: '残り予算や使い方の傾向をチェック。' },
+// 6ステップの軽いオンボーディング（説明は短く）。文言は辞書のキー（help.*）で持つ
+const STEPS: { title: MessageKey; body: MessageKey }[] = [
+  { title: 'help.step1.title', body: 'help.step1.body' },
+  { title: 'help.step2.title', body: 'help.step2.body' },
+  { title: 'help.step3.title', body: 'help.step3.body' },
+  { title: 'help.step4.title', body: 'help.step4.body' },
+  { title: 'help.step5.title', body: 'help.step5.body' },
+  { title: 'help.step6.title', body: 'help.step6.body' },
 ];
 
 interface FaqItem {
-  q: string;
-  a: string;
+  q: MessageKey;
+  a: MessageKey;
 }
 
 /**
@@ -31,35 +32,21 @@ interface FaqItem {
  *   数値は`config/limits.ts`から取る
  */
 const FAQ: FaqItem[] = [
-  {
-    q: '候補と購入済みの違いは？',
-    a: '「候補」は買うか迷っているもの、「購入済み」は買ったものです。残り予算は購入済みの合計だけを差し引いて表示します（候補は差し引きません）。',
-  },
-  {
-    q: 'レートはどう決まりますか？',
-    a: '旅行ごとに手入力したレートで換算します。レートを変えても、保存済みの記録は保存時のレートを維持します。',
-  },
-  {
-    q: 'データはどこに保存されますか？',
-    a: '旅行・記録・写真は、この端末内にのみ保存されます。値札の文字認識や翻訳も端末上で処理します。独自のサーバーやクラウドへ記録を送信することはありません。',
-  },
-  {
-    q: '無料版とProの違いは？',
-    a: `無料版は、1つの旅行につき${FREE_LIMITS.saves}件まで保存でき、記録中の旅行は${FREE_LIMITS.trips}件までです。旅行を終了すれば新しい旅行を始められ、終了した旅行の記録・写真もそのまま見られます（無料版では終了した旅行に記録を追加・再開できません）。Proにすると保存件数の制限がなくなり、複数の旅行を同時に管理できるほか、カテゴリーの絞り込み・分析とCSV書き出しが使えます。`,
-  },
-  {
-    q: '外部と通信する機能はありますか？',
-    a: 'Proの購入・復元時はApp Storeと、課金管理サービス（RevenueCat）が購入情報を処理します。翻訳ページの音声入力はAppleの音声認識を使い、端末内で処理できない場合はAppleのサーバーで処理されることがあります。詳しくはプライバシーポリシーをご覧ください。',
-  },
+  { q: 'help.faq.status.q', a: 'help.faq.status.a' },
+  { q: 'help.faq.rate.q', a: 'help.faq.rate.a' },
+  { q: 'help.faq.data.q', a: 'help.faq.data.a' },
+  { q: 'help.faq.plans.q', a: 'help.faq.plans.a' },
+  { q: 'help.faq.network.q', a: 'help.faq.network.a' },
 ];
 
 export default function HelpScreen() {
+  const t = useT();
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        <ThemedText style={styles.lead}>使い方（6ステップ）</ThemedText>
+        <ThemedText style={styles.lead}>{t('help.lead')}</ThemedText>
 
         <View style={styles.steps}>
           {STEPS.map((s, i) => (
@@ -68,15 +55,15 @@ export default function HelpScreen() {
                 <ThemedText style={styles.stepNumText}>{i + 1}</ThemedText>
               </View>
               <View style={styles.stepText}>
-                <ThemedText style={styles.stepTitle}>{s.title}</ThemedText>
-                <ThemedText style={styles.stepBody}>{s.body}</ThemedText>
+                <ThemedText style={styles.stepTitle}>{t(s.title)}</ThemedText>
+                <ThemedText style={styles.stepBody}>{t(s.body)}</ThemedText>
               </View>
             </View>
           ))}
         </View>
 
         {/* FAQ（下部導線） */}
-        <ThemedText style={styles.faqLead}>よくある質問</ThemedText>
+        <ThemedText style={styles.faqLead}>{t('help.faqLead')}</ThemedText>
         <View style={styles.faqCard}>
           {FAQ.map((item, i) => (
             <View key={item.q}>
@@ -85,10 +72,14 @@ export default function HelpScreen() {
                 onPress={() => setOpenFaq((cur) => (cur === i ? null : i))}
                 style={({ pressed }) => [styles.faqRow, pressed && styles.pressed]}>
                 <View style={styles.faqQRow}>
-                  <ThemedText style={styles.faqQ}>{item.q}</ThemedText>
+                  <ThemedText style={styles.faqQ}>{t(item.q)}</ThemedText>
                   <ThemedText style={styles.faqChevron}>{openFaq === i ? '−' : '+'}</ThemedText>
                 </View>
-                {openFaq === i && <ThemedText style={styles.faqA}>{item.a}</ThemedText>}
+                {openFaq === i && (
+                  <ThemedText style={styles.faqA}>
+                    {t(item.a, { saves: FREE_LIMITS.saves, trips: FREE_LIMITS.trips })}
+                  </ThemedText>
+                )}
               </Pressable>
             </View>
           ))}

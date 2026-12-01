@@ -91,21 +91,22 @@ export default function DataManagementScreen() {
       return;
     }
     if (activeTrip == null || history.length === 0) {
-      Alert.alert(
-        '書き出せる記録がありません',
-        'この旅行にはまだ保存された記録がありません。記録を保存してからお試しください。',
-        [{ text: 'OK' }],
-      );
+      Alert.alert(t('dataManagement.alert.noRecords.title'), t('dataManagement.alert.noRecords.body'), [
+        { text: t('common.ok') },
+      ]);
       return;
     }
 
     if (history.length < totalCount) {
       Alert.alert(
-        'すべての記録は書き出せません',
-        `この旅行には${totalCount}件の記録がありますが、書き出せるのは新しい方から${history.length}件です。`,
+        t('dataManagement.alert.partial.title'),
+        t('dataManagement.alert.partial.body', { total: totalCount, shown: history.length }),
         [
-          { text: 'キャンセル', style: 'cancel' },
-          { text: `${history.length}件を書き出す`, onPress: () => void runCsvExport() },
+          { text: t('common.cancel'), style: 'cancel' },
+          {
+            text: t('dataManagement.alert.partial.confirm', { count: history.length }),
+            onPress: () => void runCsvExport(),
+          },
         ],
       );
       return;
@@ -158,13 +159,13 @@ export default function DataManagementScreen() {
         result = { status: 'error' };
       }
       if (result.status === 'unavailable') {
-        Alert.alert('この端末では書き出せません', 'ファイルの共有に対応していません。', [{ text: 'OK' }]);
+        Alert.alert(t('dataManagement.alert.unavailable.title'), t('dataManagement.alert.unavailable.body'), [
+          { text: t('common.ok') },
+        ]);
       } else if (result.status === 'error') {
-        Alert.alert(
-          '書き出せませんでした',
-          'CSVの作成中にエラーが発生しました。もう一度お試しください。',
-          [{ text: 'OK' }],
-        );
+        Alert.alert(t('dataManagement.alert.exportFailed.title'), t('dataManagement.alert.exportFailed.body'), [
+          { text: t('common.ok') },
+        ]);
       }
     } finally {
       setIsExporting(false);
@@ -174,12 +175,12 @@ export default function DataManagementScreen() {
   function handleClearAll() {
     const scoped = activeTrip != null;
     Alert.alert(
-      scoped ? 'この旅行の履歴を削除しますか？' : 'すべての履歴を削除しますか？',
-      'この操作は取り消せません。削除した記録は元に戻せません。',
+      scoped ? t('dataManagement.alert.clear.title.trip') : t('dataManagement.alert.clear.title.all'),
+      t('dataManagement.alert.clear.body'),
       [
-        { text: 'キャンセル', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: '削除',
+          text: t('common.delete'),
           style: 'destructive',
           onPress: async () => {
             try {
@@ -187,7 +188,9 @@ export default function DataManagementScreen() {
               await deleteHistoryPhotos(imageUris);
             } catch (err) {
               console.warn('[data-management clear error]', err);
-              Alert.alert('削除できませんでした', '履歴の削除中にエラーが発生しました。もう一度お試しください。', [{ text: 'OK' }]);
+              Alert.alert(t('dataManagement.alert.clearFailed.title'), t('dataManagement.alert.clearFailed.body'), [
+                { text: t('common.ok') },
+              ]);
             }
           },
         },
@@ -200,38 +203,32 @@ export default function DataManagementScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         {/* 数値統計 */}
         <View style={styles.statsGrid}>
-          <StatCard label="保存件数" value={`${totalCount}`} />
-          <StatCard label="旅行" value={`${tripCount}`} />
-          <StatCard label="候補" value={`${candidateCount}`} tone="candidate" />
-          <StatCard label="購入済み" value={`${purchasedCount}`} tone="purchased" />
+          <StatCard label={t('analytics.summary.totalCount')} value={`${totalCount}`} />
+          <StatCard label={t('tripList.title')} value={`${tripCount}`} />
+          <StatCard label={t('converter.status.candidate')} value={`${candidateCount}`} tone="candidate" />
+          <StatCard label={t('converter.status.purchased')} value={`${purchasedCount}`} tone="purchased" />
         </View>
 
         {/* この端末に保存 */}
         <View style={styles.noteCard}>
-          <ThemedText style={styles.noteTitle}>この端末に保存しています</ThemedText>
-          <ThemedText style={styles.noteBody}>
-            記録・写真はすべてこの端末内にのみ保存されます。クラウドには送信されません。
-          </ThemedText>
+          <ThemedText style={styles.noteTitle}>{t('dataManagement.note.local.title')}</ThemedText>
+          <ThemedText style={styles.noteBody}>{t('dataManagement.note.local.body')}</ThemedText>
         </View>
 
         {/* バックアップなしの告知（P0-07） */}
         <View style={styles.noteCard}>
-          <ThemedText style={styles.noteTitle}>バックアップについて</ThemedText>
-          <ThemedText style={styles.noteBody}>
-            現在、データはこの端末内に保存されています。{'\n'}
-            アプリを削除すると、保存した旅行・履歴・写真は失われる場合があります。{'\n'}
-            機種変更やバックアップ機能は今後の検討項目です。
-          </ThemedText>
+          <ThemedText style={styles.noteTitle}>{t('dataManagement.note.backup.title')}</ThemedText>
+          <ThemedText style={styles.noteBody}>{t('dataManagement.note.backup.body')}</ThemedText>
         </View>
 
         {/* 書き出し（Pro）。「バックアップについて」の直後に置き、
             端末内だけに残るデータを手元へ持ち出す手段としてつなげる。
             CSV導線はアプリ内でここ1か所だけにする（複数画面へ重複配置しない）。 */}
         {SHOW_PRO && Platform.OS !== 'web' && (
-          <SettingSection title="書き出し">
+          <SettingSection title={t('dataManagement.section.export')}>
             <SettingRow
-              label={isExporting ? '書き出し中…' : 'CSVで書き出す'}
-              value={activeTrip != null ? `${history.length}件` : undefined}
+              label={isExporting ? t('dataManagement.export.running') : t('dataManagement.export.button')}
+              value={activeTrip != null ? t('dataManagement.export.count', { count: history.length }) : undefined}
               badge={isPro ? undefined : 'Pro'}
               onPress={isExporting ? undefined : handleExportCsv}
             />
@@ -239,16 +236,16 @@ export default function DataManagementScreen() {
         )}
 
         {/* 危険な操作 */}
-        <SettingSection title="危険な操作">
+        <SettingSection title={t('dataManagement.section.danger')}>
           <SettingRow
-            label={activeTrip != null ? 'この旅行の履歴をすべて削除' : 'すべての履歴を削除'}
+            label={activeTrip != null ? t('dataManagement.clear.row.trip') : t('dataManagement.clear.row.all')}
             danger
             onPress={handleClearAll}
           />
         </SettingSection>
 
         <ThemedText style={styles.footerHint} onPress={() => router.back()}>
-          ‹ 設定に戻る
+          {t('dataManagement.back')}
         </ThemedText>
       </ScrollView>
     </View>

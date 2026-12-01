@@ -3,6 +3,7 @@ import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { Alert, Platform, StyleSheet, type ColorValue } from 'react-native';
 
 import { DT } from '@/constants/designTokens';
+import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes-store';
 import { triggerTabScrollReset } from '@/utils/tab-scroll-reset';
@@ -14,6 +15,7 @@ function TabIcon({ name, color }: { name: IconName; color: ColorValue }) {
 }
 
 export default function TabsLayout() {
+  const t = useT();
   return (
     <Tabs
       screenOptions={{
@@ -43,12 +45,12 @@ export default function TabsLayout() {
           }
           e.preventDefault();
           Alert.alert(
-            '変更内容を破棄しますか？',
-            '保存していない変更があります。移動すると変更は破棄されます。',
+            t('itemEdit.alert.discard.title'),
+            t('itemEdit.alert.discard.body'),
             [
-              { text: '編集を続ける', style: 'cancel' },
+              { text: t('itemEdit.alert.discard.keep'), style: 'cancel' },
               {
-                text: '破棄して移動',
+                text: t('itemEdit.alert.discard.confirm'),
                 style: 'destructive',
                 onPress: () => {
                   // 下タブ移動では編集画面がアンマウントされないため、編集画面が登録した
@@ -66,7 +68,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'カメラ',
+          title: t('tabs.camera'),
           tabBarIcon: ({ color }) => (
             <TabIcon color={color} name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} />
           ),
@@ -83,7 +85,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="translation"
         options={{
-          title: '翻訳',
+          title: t('tabs.translation'),
           tabBarIcon: ({ color }) => (
             // `character.bubble`はSF Symbols 2.2 = iOS 14.5+。
             // deployment targetが16.4（podspecでTranslationをweak link）のため、
@@ -96,7 +98,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="converter"
         options={{
-          title: '換算',
+          title: t('tabs.converter'),
           tabBarIcon: ({ color }) => (
             <TabIcon
               color={color}
@@ -108,7 +110,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="history"
         options={{
-          title: '履歴',
+          title: t('tabs.history'),
           tabBarIcon: ({ color }) => (
             <TabIcon color={color} name={{ ios: 'clock', android: 'history', web: 'history' }} />
           ),
@@ -117,7 +119,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="calendar"
         options={{
-          title: 'カレンダー',
+          title: t('tabs.calendar'),
           tabBarIcon: ({ color }) => (
             <TabIcon color={color} name={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} />
           ),
@@ -126,7 +128,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="analytics"
         options={{
-          title: '分析',
+          title: t('tabs.analytics'),
           tabBarIcon: ({ color }) => (
             <TabIcon color={color} name={{ ios: 'chart.bar', android: 'bar_chart', web: 'bar_chart' }} />
           ),
@@ -135,7 +137,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="settings"
         options={{
-          title: '設定',
+          title: t('tabs.settings'),
           tabBarIcon: ({ color }) => (
             <TabIcon color={color} name={{ ios: 'gearshape', android: 'settings', web: 'settings' }} />
           ),

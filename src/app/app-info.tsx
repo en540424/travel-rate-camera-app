@@ -3,63 +3,67 @@ import { Alert, Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { SettingRow, SettingSection } from '@/components/ui';
 import { EXTERNAL_LINKS } from '@/config/external-links';
+import { getT, useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 
 // app.json の version を正とする（手動同期）
 const APP_VERSION = '1.0.0';
 
 async function openExternalUrl(label: string, url: string) {
+  // 画面の外の非同期の処理なので、その時点の表示言語の翻訳関数を getT() で引く
+  const t = getT();
   try {
     const canOpen = await Linking.canOpenURL(url);
     if (!canOpen) {
-      Alert.alert('開けませんでした', `${label}のページを開けませんでした。時間をおいて再度お試しください。`);
+      Alert.alert(t('plan.alert.openFailed.title'), t('purchaseConfirm.openFailed.body', { label }));
       return;
     }
     await Linking.openURL(url);
   } catch {
-    Alert.alert('開けませんでした', `${label}のページを開けませんでした。時間をおいて再度お試しください。`);
+    Alert.alert(t('plan.alert.openFailed.title'), t('purchaseConfirm.openFailed.body', { label }));
   }
 }
 
 export default function AppInfoScreen() {
+  const t = useT();
 
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.identity}>
           <View style={styles.appIcon}>
-            <ThemedText style={styles.appIconText}>旅</ThemedText>
+            <ThemedText style={styles.appIconText}>{t('appInfo.iconMark')}</ThemedText>
           </View>
-          <ThemedText style={styles.appName}>旅レートカメラ</ThemedText>
-          <ThemedText style={styles.tagline}>撮って、円で見て、賢く旅する。</ThemedText>
+          <ThemedText style={styles.appName}>{t('app.name')}</ThemedText>
+          <ThemedText style={styles.tagline}>{t('appInfo.tagline')}</ThemedText>
           <View style={styles.versionPill}>
-            <ThemedText style={styles.versionText}>バージョン {APP_VERSION}</ThemedText>
+            <ThemedText style={styles.versionText}>{t('appInfo.version', { version: APP_VERSION })}</ThemedText>
           </View>
         </View>
 
-        <SettingSection title="規約・プライバシー">
+        <SettingSection title={t('appInfo.section.legal')}>
           <SettingRow
-            label="プライバシーポリシー"
-            onPress={() => openExternalUrl('プライバシーポリシー', EXTERNAL_LINKS.privacyPolicy)}
+            label={t('purchaseConfirm.legal.privacy')}
+            onPress={() => openExternalUrl(t('purchaseConfirm.legal.privacy'), EXTERNAL_LINKS.privacyPolicy)}
           />
           <SettingRow
-            label="利用規約"
-            onPress={() => openExternalUrl('利用規約', EXTERNAL_LINKS.terms)}
+            label={t('purchaseConfirm.legal.terms')}
+            onPress={() => openExternalUrl(t('purchaseConfirm.legal.terms'), EXTERNAL_LINKS.terms)}
           />
           <SettingRow
-            label="ライセンス"
-            onPress={() => openExternalUrl('ライセンス', EXTERNAL_LINKS.licenses)}
-          />
-        </SettingSection>
-
-        <SettingSection title="サポート">
-          <SettingRow
-            label="お問い合わせ"
-            onPress={() => openExternalUrl('お問い合わせ', EXTERNAL_LINKS.contact)}
+            label={t('appInfo.licenses')}
+            onPress={() => openExternalUrl(t('appInfo.licenses'), EXTERNAL_LINKS.licenses)}
           />
         </SettingSection>
 
-        <ThemedText style={styles.copyright}>© 2026 旅レートカメラ</ThemedText>
+        <SettingSection title={t('settings.section.support')}>
+          <SettingRow
+            label={t('appInfo.contact')}
+            onPress={() => openExternalUrl(t('appInfo.contact'), EXTERNAL_LINKS.contact)}
+          />
+        </SettingSection>
+
+        <ThemedText style={styles.copyright}>{t('appInfo.copyright')}</ThemedText>
       </ScrollView>
     </View>
   );

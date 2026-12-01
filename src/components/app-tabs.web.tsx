@@ -11,17 +11,19 @@ import { Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 import { ThemedText } from './themed-text';
 
 import { Colors, Spacing } from '@/constants/theme';
+import { useT } from '@/i18n';
 
 const TAB_HEIGHT = 58;
 
 const TAB_ITEMS = [
-  { name: 'index',     href: '/'                 as const, label: '📷 カメラ' },
-  { name: 'converter', href: '/converter'         as const, label: '換算' },
-  { name: 'history',   href: '/history'           as const, label: '履歴' },
-  { name: 'settings',  href: '/settings'          as const, label: '設定' },
+  { name: 'index',     href: '/'                 as const, label: 'tabs.web.camera' },
+  { name: 'converter', href: '/converter'         as const, label: 'tabs.converter' },
+  { name: 'history',   href: '/history'           as const, label: 'tabs.history' },
+  { name: 'settings',  href: '/settings'          as const, label: 'tabs.settings' },
 ] as const;
 
 export default function AppTabs() {
+  const t = useT();
   const scheme = useColorScheme();
   const colors = Colors[scheme === 'unspecified' || !scheme ? 'light' : scheme];
 
@@ -39,7 +41,7 @@ export default function AppTabs() {
           ]}>
           {TAB_ITEMS.map(({ name, href, label }) => (
             <TabTrigger key={name} name={name} href={href} asChild>
-              <TabButton>{label}</TabButton>
+              <TabButton>{t(label)}</TabButton>
             </TabTrigger>
           ))}
         </View>

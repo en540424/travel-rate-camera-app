@@ -4,19 +4,21 @@
 import { Redirect, Stack } from 'expo-router';
 
 import { useProPlusAccess } from '@/hooks/use-proplus';
+import { useT } from '@/i18n';
 
 export default function ProPlusLayout() {
   const access = useProPlusAccess();
+  const t = useT();
   if (access === 'hidden') return <Redirect href="/" />;
   return (
-    <Stack screenOptions={{ headerShown: true, headerBackTitle: '戻る' }}>
+    <Stack screenOptions={{ headerShown: true, headerBackTitle: t('common.back') }}>
       <Stack.Screen name="index" options={{ title: 'Pro+' }} />
-      <Stack.Screen name="map" options={{ title: '買い物マップ' }} />
-      <Stack.Screen name="place-edit" options={{ title: '場所' }} />
-      <Stack.Screen name="schedule" options={{ title: '旅行の予定' }} />
-      <Stack.Screen name="event-edit" options={{ title: '予定' }} />
-      <Stack.Screen name="ai-translate" options={{ title: 'AI翻訳' }} />
-      <Stack.Screen name="plans" options={{ title: 'Pro+のプラン' }} />
+      <Stack.Screen name="map" options={{ title: t('proplus.feature.map.title') }} />
+      <Stack.Screen name="place-edit" options={{ title: t('nav.proplus.place') }} />
+      <Stack.Screen name="schedule" options={{ title: t('proplus.feature.schedule.title') }} />
+      <Stack.Screen name="event-edit" options={{ title: t('nav.proplus.event') }} />
+      <Stack.Screen name="ai-translate" options={{ title: t('proplus.compare.aiTranslate') }} />
+      <Stack.Screen name="plans" options={{ title: t('nav.proplus.plans') }} />
     </Stack>
   );
 }

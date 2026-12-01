@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useT } from '@/i18n';
 import { color, radius, shadow, spacing } from '@/theme/tokens';
 
 export interface ActionSheetProps {
@@ -32,13 +33,14 @@ export function ActionSheet({
   style,
 }: ActionSheetProps) {
   const insets = useSafeAreaInsets();
+  const t = useT();
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onDismiss={onDismiss}>
       <View style={styles.root}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="閉じる"
+          accessibilityLabel={t('common.close')}
           style={[StyleSheet.absoluteFill, dimmed && styles.backdropDimmed]}
           onPress={closeOnBackdropPress ? onClose : undefined}
         />
