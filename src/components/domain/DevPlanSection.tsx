@@ -29,7 +29,10 @@ export function DevPlanSection() {
     <View>
       <SettingSection title={t('devPlan.title')}>
         {OPTIONS.map((o) => (
-          <SettingRow key={o ?? 'real'} label={label(o)} value={o === override ? '✓' : undefined} onPress={() => void setOverride(o)} />
+          <SettingRow key={o ?? 'real'} label={label(o)} value={o === override ? '✓' : undefined} onPress={() => {
+              // 選んでいる行をもう一度押しても読み直さない（再監査 n1）
+              if (o !== override) void setOverride(o);
+            }} />
         ))}
       </SettingSection>
       <ThemedText style={styles.current}>

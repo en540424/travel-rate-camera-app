@@ -338,7 +338,7 @@ export default function ConverterScreen() {
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.5}>
-                    {currencyInfo.symbol} {result.toFixed(2)}
+                    {currencyInfo.symbol} {amountTextForInput(result, currency)}
                   </ThemedText>
                   <ThemedText style={styles.resultRate} numberOfLines={1}>
                     {formatTripRate(effectiveRate, currency, homeCurrency, rateLabels)}
