@@ -213,8 +213,8 @@ test('通貨選択・ボトムシート：ja は従来の表示', () => {
 
 test('GX-07 G1 の新しいキー：en に日本語・直線の引用符が無い', () => {
   for (const [key, value] of Object.entries(DICTIONARIES.en)) {
-    // G2（Pro+ の場所・地図・入口）のキーも同じ検査に入れる（Fable 5.2 の監査 S2）
-    if (!/^(nav|tabs|currencySelect|appInfo|dataManagement|help|proplus\.(ui|place|map|home))\./.test(key)) continue;
+    // G2（Pro+ の場所・地図・入口）・G3（Pro+ の予定）のキーも同じ検査に入れる（Fable 5.2 の監査 S2）
+    if (!/^(nav|tabs|currencySelect|appInfo|dataManagement|help|proplus\.(ui|place|map|home|event|schedule))\./.test(key)) continue;
     const texts = typeof value === 'string' ? [value] : [value.other, ...(value.one !== undefined ? [value.one] : [])];
     for (const s of texts) {
       ok(!/[぀-ヿ一-鿿]/.test(s), `${key}: en に日本語`);
@@ -243,4 +243,81 @@ test('下タブの表示条件：href の指定は翻訳タブの1か所だけ�
   ok(code.includes("...(Platform.OS !== 'ios' ? { href: null } : {}),"));
   const icons = [...code.matchAll(/name="([a-z]+)"[\s\S]*?<TabIcon[\s\S]*?name=\{\{ ios: '([^']+)'/g)].map((m) => [m[1], m[2]]);
   deepEqual(icons, [["index","camera"],["translation","character.bubble"],["converter","arrow.left.arrow.right"],["history","clock"],["calendar","calendar"],["analytics","chart.bar"],["settings","gearshape"]]);
+});
+
+// ─── G3：Pro+ の予定（schedule・event-edit）─────────────────────────────────
+
+test('GX-07 G3：予定の画面の文は ja が置き換え前の直書きと同じ', () => {
+  const expected = {
+    'proplus.schedule.pickTrip': '旅行を選ぶと、その旅行の予定を登録できます。',
+    'proplus.schedule.add': '予定を追加',
+    'proplus.schedule.empty.title': '予定はまだありません',
+    'proplus.schedule.empty.body': '観光・食事・予約などの予定を登録し、端末のカレンダーへ追加できます。',
+    'proplus.schedule.overlapRow': '時間が重なっています',
+    'proplus.event.needTrip': '旅行を選んでから予定を追加してください。',
+    'proplus.event.warning.title': '確認',
+    'proplus.event.duplicate.title': '同じ予定があります',
+    'proplus.event.duplicate.cancel': 'やめる',
+    'proplus.event.duplicate.confirm': '追加する',
+    'proplus.event.calendar.denied.title': 'カレンダーへのアクセスが許可されていません',
+    'proplus.event.calendar.denied.body': '設定アプリで許可するか、Googleカレンダーで追加してください。',
+    'proplus.event.calendar.failed.title': 'カレンダーを開けませんでした',
+    'proplus.event.calendar.failed.body': 'Googleカレンダーでの追加もお試しください。',
+    'proplus.event.google.failed': 'Googleカレンダーを開けませんでした',
+    'proplus.event.delete.title': 'この予定を削除しますか？',
+    'proplus.event.delete.body': '端末のカレンダーへ追加済みの予定は、そちらで削除してください。',
+    'proplus.event.delete.button': 'この予定を削除',
+    'proplus.event.title.label': 'タイトル',
+    'proplus.event.title.placeholder': '例：美術館・ディナーの予約',
+    'proplus.event.date.label': '日付（YYYY-MM-DD）',
+    'proplus.event.start.label': '開始（HH:mm）',
+    'proplus.event.end.label': '終了（任意）',
+    'proplus.event.tz.label': 'タイムゾーン（現地）',
+    'proplus.event.tz.placeholder': '例：Europe/Paris',
+    'proplus.event.place.heading': '場所（任意）',
+    'proplus.event.place.none': 'なし',
+    'proplus.event.calendar.addDevice': '端末のカレンダーに追加',
+    'proplus.event.calendar.addGoogle': 'Googleカレンダーで追加',
+    'proplus.event.calendar.copyNote': 'カレンダーへはコピーとして追加されます。追加した後にここで変更しても、カレンダー側には反映されません。',
+  };
+  for (const [key, text] of Object.entries(expected)) equal(ja(key), text, key);
+  // 補間つきの文
+  equal(ja('proplus.schedule.subtitle', { name: 'パリ旅行' }), 'パリ旅行 の予定（買い物カレンダーの記録とは別に管理します）');
+  equal(ja('proplus.schedule.overlapNotice', { count: 2 }), '時間が重なっている予定があります（2組）。');
+  equal(ja('proplus.event.duplicate.body', { title: '夕食', start: '2026-11-21 19:00' }), '夕食（2026-11-21 19:00）が既にあります。追加しますか？');
+  equal(ja('proplus.event.tz.device', { tz: 'Asia/Tokyo' }), 'この端末（Asia/Tokyo）');
+  equal(ja('proplus.event.tz.previous', { tz: 'Europe/Paris' }), '前の予定（Europe/Paris）');
+  equal(ja('proplus.event.rowTitle', { time: '10:00〜11:30', title: '美術館' }), '10:00〜11:30　美術館');
+  // 日付の見出しは既存の曜日・日付のキーで、ja は「11月21日（土）」のまま
+  equal(ja('date.monthDayWeekday', { month: 11, day: 21, weekday: ja('weekday.short.sat') }), '11月21日（土）');
+  // 英語は件数で語形が変わる
+  equal(en('proplus.schedule.overlapNotice', { count: 1 }), 'One pair of events overlaps in time.');
+  equal(en('proplus.schedule.overlapNotice', { count: 3 }), '3 pairs of events overlap in time.');
+});
+
+test('GX-07 G3：予定の画面の配線（部品は useT・日付の見出しは既存キー・「・」連結は joinSubParts・ボタンの OK／保存／削除は共通キー）', () => {
+  const schedule = src('../app/proplus/schedule.tsx');
+  ok(schedule.includes('const t = useT();'));
+  ok(schedule.includes("t('date.monthDayWeekday', { month: m, day: d, weekday: t(WEEKDAY_SHORT_KEYS[w]) })"));
+  ok(!schedule.includes('WEEKDAYS ='), '曜日の配列の直書きが残っていない');
+  ok(schedule.includes('joinSubParts(['));
+  ok(schedule.includes("t('proplus.schedule.overlapNotice', { count: overlaps.length })"));
+  const edit = src('../app/proplus/event-edit.tsx');
+  ok(edit.includes('label={t(EVENT_KIND_KEYS[k])}'));
+  ok(edit.includes("{ text: t('common.cancel'), style: 'cancel' },"));
+  ok(edit.includes("{ text: t('common.delete'), style: 'destructive',"));
+  ok(edit.includes("title={current ? t('common.save') : t('proplus.ui.add')}"));
+  ok(edit.includes("toCalendarPayload(current, placeName(current.placeId), t)"));
+  // 旅行の期間外の警告の Alert の題（Opus 5.5 の代替監査 N2）
+  ok(edit.includes("Alert.alert(t('proplus.event.warning.title'), r.warnings.join("));
+  const core = src('../lib/proplus/trip-events-core.ts');
+  ok(!core.includes("from '@/i18n/") && !core.includes('useT(') && !core.includes('getT('), '処理部は useT・getT を呼ばない（型の import だけ）');
+  ok(core.includes("import type { MessageKey, TypedTranslator } from '@/i18n';"));
+  // 判定・計算用の Intl は表示の言語ではないので en-US のまま
+  ok(core.includes("new Intl.DateTimeFormat('en-US', { timeZone: tz })"));
+  ok(core.includes("const f = new Intl.DateTimeFormat('en-US', {"));
+  // 検証は clock.t で呼ぶ
+  const store = src('../lib/proplus/proplus-store-core.ts');
+  ok(store.includes('validateEventInput(input, clock.t, trip)'));
+  ok(store.includes('validateEventInput({ ...input, tripId: cur.tripId }, clock.t, trip)'));
 });

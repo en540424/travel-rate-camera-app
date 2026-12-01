@@ -13,10 +13,11 @@ import { GhostButton } from '@/components/ui/GhostButton';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
+import { useT } from '@/i18n';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { addToDeviceCalendar, deviceTimeZone, openExternalUrl } from '@/lib/proplus/device-services';
 import {
-  EVENT_KIND_LABELS, EVENT_KINDS, findDuplicate, googleCalendarUrl, toCalendarPayload, type EventKind, type TripEvent,
+  EVENT_KIND_KEYS, EVENT_KINDS, findDuplicate, googleCalendarUrl, toCalendarPayload, type EventKind, type TripEvent,
 } from '@/lib/proplus/trip-events-core';
 import { proPlusOps } from '@/stores/proplus-store';
 import { useTripStore } from '@/stores/trip-store';
@@ -28,12 +29,14 @@ function todayLocal(): string {
 
 /** データの読み込みが終わってからフォームを作る（読み込み前の空の値で初期化して、保存で上書きしないため） */
 export default function EventEditScreen() {
+  const t = useT();
   const { status } = useProPlusData();
-  if (status === 'idle' || status === 'loading') return <View style={pp.content}><ThemedText style={pp.muted}>読み込み中…</ThemedText></View>;
+  if (status === 'idle' || status === 'loading') return <View style={pp.content}><ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText></View>;
   return <EventEditForm />;
 }
 
 function EventEditForm() {
+  const t = useT();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const access = useProPlusAccess();
   const { data, apply, blockedReason } = useProPlusData();
@@ -71,7 +74,7 @@ function EventEditForm() {
       ? await apply((s, c) => proPlusOps.updateEvent(s, current.id, input, c, tripRange))
       : await apply((s, c) => proPlusOps.addEvent(s, input, c, tripRange));
     if (!r.ok) { setErrors(r.errors); return null; }
-    if (r.warnings?.length) Alert.alert('確認', r.warnings.join('\n'));
+    if (r.warnings?.length) Alert.alert(t('proplus.event.warning.title'), r.warnings.join('\n'));
     return r.value;
   }
 
@@ -86,9 +89,9 @@ function EventEditForm() {
       if (saved) router.back();
     };
     if (dup) {
-      Alert.alert('同じ予定があります', `${dup.title}（${dup.startsLocal.replace('T', ' ')}）が既にあります。追加しますか？`, [
-        { text: 'やめる', style: 'cancel' },
-        { text: '追加する', onPress: go },
+      Alert.alert(t('proplus.event.duplicate.title'), t('proplus.event.duplicate.body', { title: dup.title, start: dup.startsLocal.replace('T', ' ') }), [
+        { text: t('proplus.event.duplicate.cancel'), style: 'cancel' },
+        { text: t('proplus.event.duplicate.confirm'), onPress: go },
       ]);
     } else {
       await go();
@@ -101,73 +104,73 @@ function EventEditForm() {
 
   async function addToCalendar() {
     if (!current) return;
-    const payload = toCalendarPayload(current, placeName(current.placeId));
+    const payload = toCalendarPayload(current, placeName(current.placeId), t);
     if (!payload) return;
     const r = await addToDeviceCalendar(payload);
-    if (r.status === 'denied') Alert.alert('カレンダーへのアクセスが許可されていません', '設定アプリで許可するか、Googleカレンダーで追加してください。');
-    else if (r.status === 'unavailable' || r.status === 'error') Alert.alert('カレンダーを開けませんでした', 'Googleカレンダーでの追加もお試しください。');
+    if (r.status === 'denied') Alert.alert(t('proplus.event.calendar.denied.title'), t('proplus.event.calendar.denied.body'));
+    else if (r.status === 'unavailable' || r.status === 'error') Alert.alert(t('proplus.event.calendar.failed.title'), t('proplus.event.calendar.failed.body'));
   }
 
   async function addToGoogle() {
     if (!current) return;
     const url = googleCalendarUrl(current, placeName(current.placeId));
-    if (!url || !(await openExternalUrl(url))) Alert.alert('Googleカレンダーを開けませんでした');
+    if (!url || !(await openExternalUrl(url))) Alert.alert(t('proplus.event.google.failed'));
   }
 
   function remove() {
     if (!current) return;
-    Alert.alert('この予定を削除しますか？', '端末のカレンダーへ追加済みの予定は、そちらで削除してください。', [
-      { text: 'キャンセル', style: 'cancel' },
-      { text: '削除', style: 'destructive', onPress: async () => {
+    Alert.alert(t('proplus.event.delete.title'), t('proplus.event.delete.body'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('common.delete'), style: 'destructive', onPress: async () => {
         const r = await apply((s, c) => proPlusOps.deleteEvent(s, current.id, c));
         if (r.ok) router.back(); else setErrors(r.errors);
       } },
     ]);
   }
 
-  if (tripId == null) return <View style={pp.content}><Notice>旅行を選んでから予定を追加してください。</Notice></View>;
+  if (tripId == null) return <View style={pp.content}><Notice>{t('proplus.event.needTrip')}</Notice></View>;
 
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content} keyboardShouldPersistTaps="handled">
       <AccessNotice access={access} blocked={blockedReason} />
-      <FormInput label="タイトル" value={title} onChangeText={setTitle} editable={editable} placeholder="例：美術館・ディナーの予約" maxLength={80} />
+      <FormInput label={t('proplus.event.title.label')} value={title} onChangeText={setTitle} editable={editable} placeholder={t('proplus.event.title.placeholder')} maxLength={80} />
       <View style={pp.chips}>
-        {EVENT_KINDS.map((k) => <Chip key={k} label={EVENT_KIND_LABELS[k]} selected={kind === k} onPress={() => editable && setKind(k)} />)}
+        {EVENT_KINDS.map((k) => <Chip key={k} label={t(EVENT_KIND_KEYS[k])} selected={kind === k} onPress={() => editable && setKind(k)} />)}
       </View>
       <View style={[pp.rowButtons, { alignItems: 'center' }]}>
-        <ThemedText style={{ flex: 1 }}>終日</ThemedText>
+        <ThemedText style={{ flex: 1 }}>{t('proplus.event.allDay')}</ThemedText>
         <Switch value={allDay} onValueChange={setAllDay} disabled={!editable} />
       </View>
-      <FormInput label="日付（YYYY-MM-DD）" value={date} onChangeText={setDate} editable={editable} keyboardType="numbers-and-punctuation" />
+      <FormInput label={t('proplus.event.date.label')} value={date} onChangeText={setDate} editable={editable} keyboardType="numbers-and-punctuation" />
       {!allDay && (
         <View style={pp.rowButtons}>
-          <FormInput label="開始（HH:mm）" value={time} onChangeText={setTime} editable={editable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} />
-          <FormInput label="終了（任意）" value={endTime} onChangeText={setEndTime} editable={editable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} />
+          <FormInput label={t('proplus.event.start.label')} value={time} onChangeText={setTime} editable={editable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} />
+          <FormInput label={t('proplus.event.end.label')} value={endTime} onChangeText={setEndTime} editable={editable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} />
         </View>
       )}
-      <FormInput label="タイムゾーン（現地）" value={tz} onChangeText={setTz} editable={editable} autoCapitalize="none" placeholder="例：Europe/Paris" />
+      <FormInput label={t('proplus.event.tz.label')} value={tz} onChangeText={setTz} editable={editable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} />
       <View style={pp.chips}>
-        <Chip label={`この端末（${deviceTimeZone()}）`} selected={tz === deviceTimeZone()} onPress={() => editable && setTz(deviceTimeZone())} />
-        {lastTz && lastTz !== deviceTimeZone() && <Chip label={`前の予定（${lastTz}）`} selected={tz === lastTz} onPress={() => editable && setTz(lastTz)} />}
+        <Chip label={t('proplus.event.tz.device', { tz: deviceTimeZone() })} selected={tz === deviceTimeZone()} onPress={() => editable && setTz(deviceTimeZone())} />
+        {lastTz && lastTz !== deviceTimeZone() && <Chip label={t('proplus.event.tz.previous', { tz: lastTz })} selected={tz === lastTz} onPress={() => editable && setTz(lastTz)} />}
       </View>
       {places.length > 0 && (
         <>
-          <ThemedText style={pp.h2}>場所（任意）</ThemedText>
+          <ThemedText style={pp.h2}>{t('proplus.event.place.heading')}</ThemedText>
           <View style={pp.chips}>
-            <Chip label="なし" selected={placeId === null} onPress={() => editable && setPlaceId(null)} />
+            <Chip label={t('proplus.event.place.none')} selected={placeId === null} onPress={() => editable && setPlaceId(null)} />
             {places.map((p) => <Chip key={p.id} label={p.name} selected={placeId === p.id} onPress={() => editable && setPlaceId(p.id)} />)}
           </View>
         </>
       )}
-      <FormInput label="メモ" value={memo} onChangeText={setMemo} editable={editable} multiline />
+      <FormInput label={t('proplus.place.memo.label')} value={memo} onChangeText={setMemo} editable={editable} multiline />
       {errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
-      {editable && <PrimaryButton title={current ? '保存' : '追加'} onPress={save} loading={saving} />}
+      {editable && <PrimaryButton title={current ? t('common.save') : t('proplus.ui.add')} onPress={save} loading={saving} />}
       {current && (
         <>
-          <SecondaryButton title="端末のカレンダーに追加" onPress={addToCalendar} />
-          <GhostButton title="Googleカレンダーで追加" tone="primary" onPress={addToGoogle} />
-          <ThemedText style={pp.muted}>カレンダーへはコピーとして追加されます。追加した後にここで変更しても、カレンダー側には反映されません。</ThemedText>
-          {editable && <GhostButton title="この予定を削除" tone="danger" onPress={remove} />}
+          <SecondaryButton title={t('proplus.event.calendar.addDevice')} onPress={addToCalendar} />
+          <GhostButton title={t('proplus.event.calendar.addGoogle')} tone="primary" onPress={addToGoogle} />
+          <ThemedText style={pp.muted}>{t('proplus.event.calendar.copyNote')}</ThemedText>
+          {editable && <GhostButton title={t('proplus.event.delete.button')} tone="danger" onPress={remove} />}
         </>
       )}
     </ScrollView>

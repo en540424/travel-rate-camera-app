@@ -11,7 +11,7 @@ import {
   pruneAfterRecordsDeleted, recordIdsForPlace, regionForPoints, sortPlaces, validatePlaceInput,
 } from './places-core.ts';
 import {
-  eventRange, findDuplicate, findOverlaps, formatEventTime, googleCalendarUrl, groupEventsByDay,
+  eventKindLabel, EVENT_KIND_KEYS, EVENT_KINDS, eventRange, findDuplicate, findOverlaps, formatEventTime, googleCalendarUrl, groupEventsByDay,
   localToDate, parseLocal, timeZoneNote, toCalendarPayload, validateEventInput,
 } from './trip-events-core.ts';
 import { canEditProPlusData, canViewProPlusData, getProPlusAccess } from './proplus-access-core.ts';
@@ -158,16 +158,63 @@ test('予定：現地時刻→絶対時刻（パリ冬時間UTC+1・東京UTC+9�
 
 test('予定：入力の検証（必須・終了が開始より前・不正なTZ）と旅行期間外の警告', () => {
   const base = { tripId: 1, title: 'ルーブル', startsLocal: '2026-11-21T10:00', tz: 'Europe/Paris' };
-  assert.equal(validateEventInput({ ...base, title: '' }).ok, false);
-  assert.equal(validateEventInput({ ...base, endsLocal: '2026-11-21T09:00' }).ok, false);
-  assert.equal(validateEventInput({ ...base, tz: 'Mars/Base' }).ok, false);
-  assert.equal(validateEventInput({ ...base, startsLocal: '2026-11-21' }).ok, false, '時刻ありに日付だけは不可');
-  const ok = validateEventInput({ ...base, endsLocal: ' ' }, { startDate: '2026-11-22', endDate: null });
+  assert.equal(validateEventInput({ ...base, title: '' }, tJa).ok, false);
+  assert.equal(validateEventInput({ ...base, endsLocal: '2026-11-21T09:00' }, tJa).ok, false);
+  assert.equal(validateEventInput({ ...base, tz: 'Mars/Base' }, tJa).ok, false);
+  assert.equal(validateEventInput({ ...base, startsLocal: '2026-11-21' }, tJa).ok, false, '時刻ありに日付だけは不可');
+  const ok = validateEventInput({ ...base, endsLocal: ' ' }, tJa, { startDate: '2026-11-22', endDate: null });
   assert.equal(ok.ok, true);
   assert.equal(ok.value.endsLocal, null);
   assert.deepEqual(ok.warnings, ['旅行の開始日より前の予定です']);
-  const allDay = validateEventInput({ ...base, startsLocal: '2026-11-21', allDay: true });
+  const allDay = validateEventInput({ ...base, startsLocal: '2026-11-21', allDay: true }, tJa);
   assert.equal(allDay.ok, true);
+});
+
+test('予定：検証エラー・警告の文は ja が置き換え前と同じ・項目と順は不変、en は日本語が混ざらない', () => {
+  const JA = new RegExp('[' + String.fromCharCode(0x3040) + '-' + String.fromCharCode(0x30ff) + String.fromCharCode(0x3400) + '-' + String.fromCharCode(0x9fff) + ']');
+  const base = { tripId: 1, title: 'a', startsLocal: '2026-11-21T10:00', tz: 'Europe/Paris' };
+  const cases = [
+    [{ ...base, title: '  ' }, ['予定のタイトルを入力してください']],
+    [{ ...base, title: 'a'.repeat(81) }, ['タイトルは80文字までです']],
+    [{ ...base, memo: 'm'.repeat(1001) }, ['メモは1000文字までです']],
+    [{ ...base, kind: 'bogus' }, ['予定の種類が不正です']],
+    [{ ...base, tz: 'Mars/Base' }, ['タイムゾーンが不正です']],
+    [{ ...base, startsLocal: '2026-11-21' }, ['開始を YYYY-MM-DD HH:mm で入力してください']],
+    [{ ...base, startsLocal: '2026-11-21T10:00', allDay: true }, ['日付を YYYY-MM-DD で入力してください']],
+    [{ ...base, endsLocal: 'x' }, ['終了の形式が不正です']],
+    [{ ...base, endsLocal: '2026-11-21T09:00' }, ['終了は開始より後にしてください']],
+    [{ ...base, title: '', kind: 'bogus', tz: 'Mars/Base', startsLocal: 'x', endsLocal: 'y' },
+      ['予定のタイトルを入力してください', '予定の種類が不正です', 'タイムゾーンが不正です', '開始を YYYY-MM-DD HH:mm で入力してください', '終了の形式が不正です']],
+  ];
+  for (const [input, jaErrors] of cases) {
+    const j = validateEventInput(input, tJa);
+    assert.equal(j.ok, false);
+    assert.deepEqual(j.errors, jaErrors);
+    const e = validateEventInput(input, tEn);
+    assert.equal(e.errors.length, jaErrors.length, '項目と数は言語で変わらない');
+    for (const m of e.errors) assert.ok(!JA.test(m), `en に日本語: ${m}`);
+  }
+  const trip = { startDate: '2026-11-22', endDate: '2026-11-20' };
+  assert.deepEqual(validateEventInput(base, tJa, trip).warnings, ['旅行の開始日より前の予定です', '旅行の終了日より後の予定です']);
+  for (const m of validateEventInput(base, tEn, trip).warnings) assert.ok(!JA.test(m), `en に日本語: ${m}`);
+  assert.equal(validateEventInput(base, tEn, trip).warnings.length, 2);
+});
+
+test('予定：時間の表示・時差の注記・種類の名前・端末カレンダーのメモは ja が置き換え前と同じ、en は日本語が混ざらない', () => {
+  const JA = new RegExp('[' + String.fromCharCode(0x3040) + '-' + String.fromCharCode(0x30ff) + String.fromCharCode(0x3400) + '-' + String.fromCharCode(0x9fff) + ']');
+  assert.deepEqual(EVENT_KINDS.map((k) => eventKindLabel(k, tJa)), ['観光', '買い物', '食事', '予約', '移動', 'その他']);
+  assert.deepEqual(Object.keys(EVENT_KIND_KEYS), [...EVENT_KINDS], '種類のキーは種類と同じ並び');
+  const texts = [
+    ...EVENT_KINDS.map((k) => eventKindLabel(k, tEn)),
+    formatEventTime(ev({ allDay: true }), tEn),
+    formatEventTime(ev({ endsLocal: '2026-11-21T11:30' }), tEn),
+    formatEventTime(ev({ endsLocal: '2026-11-22T01:00' }), tEn),
+    timeZoneNote('Europe/Paris', 'Asia/Tokyo', tEn),
+    toCalendarPayload(ev({ memo: 'm', kind: 'meal' }), null, tEn).notes,
+  ];
+  for (const m of texts) assert.ok(!JA.test(m), `en に日本語: ${m}`);
+  assert.equal(formatEventTime(ev({ endsLocal: '2026-11-22T01:00' }), tEn), '10:00 – 11/22 01:00');
+  assert.equal(timeZoneNote('Europe/Paris', 'Europe/Paris', tEn), null, '同じタイムゾーンなら注記なし（言語に関わらず）');
 });
 
 test('予定：重複（表記ゆれを無視）と時間の重なり', () => {
@@ -186,24 +233,25 @@ test('予定：日別のまとめ（終日が先・時刻順・削除済みと�
     ev({ id: 'o', tripId: 2, startsLocal: '2026-11-21T08:00' }),
   ], 1);
   assert.deepEqual(days.map((d) => [d.date, d.events.map((e) => e.id)]), [['2026-11-21', ['z', 'y']], ['2026-11-22', ['x']]]);
-  assert.equal(formatEventTime(ev({ endsLocal: '2026-11-21T11:30' })), '10:00〜11:30');
-  assert.equal(formatEventTime(ev({ endsLocal: '2026-11-22T01:00' })), '10:00〜11/22 01:00');
-  assert.equal(formatEventTime(ev({ allDay: true })), '終日');
-  assert.equal(timeZoneNote('Europe/Paris', 'Asia/Tokyo'), '現地時間（Europe/Paris）');
-  assert.equal(timeZoneNote('Asia/Tokyo', 'Asia/Tokyo'), null);
+  assert.equal(formatEventTime(ev({ endsLocal: '2026-11-21T11:30' }), tJa), '10:00〜11:30');
+  assert.equal(formatEventTime(ev({ endsLocal: '2026-11-22T01:00' }), tJa), '10:00〜11/22 01:00');
+  assert.equal(formatEventTime(ev({ allDay: true }), tJa), '終日');
+  assert.equal(timeZoneNote('Europe/Paris', 'Asia/Tokyo', tJa), '現地時間（Europe/Paris）');
+  assert.equal(timeZoneNote('Asia/Tokyo', 'Asia/Tokyo', tJa), null);
 });
 
 test('予定：端末カレンダーへ渡す内容（既定1時間・終日は翌日0時まで）', () => {
-  const p = toCalendarPayload(ev({ memo: '予約あり' }), 'ルーブル美術館');
+  const p = toCalendarPayload(ev({ memo: '予約あり' }), 'ルーブル美術館', tJa);
   assert.equal(p.startDate.toISOString(), '2026-11-21T09:00:00.000Z');
   assert.equal(p.endDate.toISOString(), '2026-11-21T10:00:00.000Z');
   assert.equal(p.location, 'ルーブル美術館');
   assert.ok(p.notes.startsWith('予約あり'));
-  const allDay = toCalendarPayload(ev({ startsLocal: '2026-11-21', endsLocal: '2026-11-22', allDay: true, tz: 'Asia/Tokyo' }), null);
+  assert.equal(p.notes, '予約あり\n旅レートカメラの旅行の予定（その他）', '端末カレンダーのメモの文（ja は置き換え前と同じ）');
+  const allDay = toCalendarPayload(ev({ startsLocal: '2026-11-21', endsLocal: '2026-11-22', allDay: true, tz: 'Asia/Tokyo' }), null, tJa);
   assert.equal(allDay.timeZone, null, '終日はタイムゾーンを付けない（端末の日付）');
   assert.deepEqual([allDay.startDate.getFullYear(), allDay.startDate.getMonth(), allDay.startDate.getDate(), allDay.startDate.getHours()], [2026, 10, 21, 0]);
   assert.deepEqual([allDay.endDate.getMonth(), allDay.endDate.getDate(), allDay.endDate.getHours()], [10, 22, 0], '終了は最終日（end-inclusive）');
-  const one = toCalendarPayload(ev({ startsLocal: '2026-11-21', allDay: true }), null);
+  const one = toCalendarPayload(ev({ startsLocal: '2026-11-21', allDay: true }), null, tJa);
   assert.equal(one.endDate.getTime(), one.startDate.getTime(), '1日だけの終日は開始と同じ日');
   const r = eventRange(ev({ startsLocal: '2026-11-21', endsLocal: '2026-11-22', allDay: true }));
   assert.equal(r.end.toISOString(), '2026-11-22T23:00:00.000Z', '最終日の翌日0時（パリ）');

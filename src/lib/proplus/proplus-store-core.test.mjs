@@ -123,25 +123,33 @@ test('操作のエラーの文：ja は置き換え前と同じ文、en は日�
       updatePlace: S.updatePlace(s, 'nope', { name: 'x' }, c).errors,
       deletePlace: S.deletePlace(s, 'nope', c).errors,
       setRecordPlace: S.setRecordPlace(s, 1, 'nope', c).errors,
+      // 予定の検証エラー・警告も clock.t を通る（validateEventInput の配線）
+      addEventInvalid: S.addEvent(s, { tripId: 1, title: '', startsLocal: '2026-11-21T10:00', tz: 'Asia/Tokyo' }, c).errors,
+      updateEventInvalid: S.updateEvent(s, ev.value.id, { tripId: 1, title: '', startsLocal: '2026-11-21T10:00', tz: 'Mars/Base' }, c).errors,
+      addEventWarning: S.addEvent(s, { tripId: 1, title: 'x', startsLocal: '2026-11-19T10:00', tz: 'Asia/Tokyo' }, c, { startDate: '2026-11-20', endDate: null }).warnings,
       addEventPlace: S.addEvent(s, { tripId: 1, title: 'x', startsLocal: '2026-11-21T10:00', tz: 'Asia/Tokyo', placeId: 'nope' }, c).errors,
       updateEventPlace: S.updateEvent(s, ev.value.id, { tripId: 1, title: 'x', startsLocal: '2026-11-21T10:00', tz: 'Asia/Tokyo', placeId: 'nope' }, c).errors,
       updateEvent: S.updateEvent(s, 'nope', { tripId: 1, title: 'x', startsLocal: '2026-11-21T10:00', tz: 'Asia/Tokyo' }, c).errors,
       deleteEvent: S.deleteEvent(s, 'nope', c).errors,
     };
   };
-  assert.deepEqual(run(clock(tJa)), {
+  const jaRun = run(clock(tJa));
+  assert.deepEqual(jaRun, {
     addPlaceInvalid: ['店名・地点名を入力してください'],
     updatePlaceInvalid: ['店名・地点名を入力してください'],
     updatePlace: ['場所が見つかりません'],
     deletePlace: ['場所が見つかりません'],
     setRecordPlace: ['場所が見つかりません'],
+    addEventInvalid: ['予定のタイトルを入力してください'],
+    updateEventInvalid: ['予定のタイトルを入力してください', 'タイムゾーンが不正です'],
+    addEventWarning: ['旅行の開始日より前の予定です'],
     addEventPlace: ['予定の場所が見つかりません'],
     updateEventPlace: ['予定の場所が見つかりません'],
     updateEvent: ['予定が見つかりません'],
     deleteEvent: ['予定が見つかりません'],
   });
   for (const [name, errors] of Object.entries(run(clock(tEn)))) {
-    assert.equal(errors.length, 1, name);
-    assert.ok(!JA.test(errors[0]), `${name}: 日本語が混ざっている: ${errors[0]}`);
+    assert.equal(errors.length, jaRun[name].length, name);
+    for (const m of errors) assert.ok(!JA.test(m), `${name}: 日本語が混ざっている: ${m}`);
   }
 });

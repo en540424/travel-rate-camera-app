@@ -122,7 +122,7 @@ function checkEventPlace(s: ProPlusState, placeId: string | null | undefined, t:
 export function addEvent(
   s: ProPlusState, input: EventInput, clock: OpContext, trip?: { startDate: string | null; endDate: string | null },
 ): OpResult<TripEvent> {
-  const v = validateEventInput(input, trip);
+  const v = validateEventInput(input, clock.t, trip);
   if (!v.ok) return v;
   const placeErrors = checkEventPlace(s, v.value.placeId, clock.t);
   if (placeErrors.length) return { ok: false, errors: placeErrors };
@@ -136,7 +136,7 @@ export function updateEvent(
 ): OpResult<TripEvent> {
   const cur = s.events.find((e) => e.id === id && e.deletedAt === null);
   if (!cur) return { ok: false, errors: [clock.t('proplus.error.eventNotFound')] };
-  const v = validateEventInput({ ...input, tripId: cur.tripId }, trip);
+  const v = validateEventInput({ ...input, tripId: cur.tripId }, clock.t, trip);
   if (!v.ok) return v;
   const placeErrors = checkEventPlace(s, v.value.placeId, clock.t);
   if (placeErrors.length) return { ok: false, errors: placeErrors };

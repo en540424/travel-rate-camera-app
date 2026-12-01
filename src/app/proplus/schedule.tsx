@@ -6,26 +6,27 @@ import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { ScrollView, View } from 'react-native';
 
-import { AccessNotice, Notice, pp, Row } from '@/components/proplus/proplus-ui';
+import { AccessNotice, joinSubParts, Notice, pp, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
+import { type TypedTranslator, useT } from '@/i18n';
+import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
-import { EVENT_KIND_LABELS, findOverlaps, formatEventTime, groupEventsByDay, timeZoneNote } from '@/lib/proplus/trip-events-core';
+import { eventKindLabel, findOverlaps, formatEventTime, groupEventsByDay, timeZoneNote } from '@/lib/proplus/trip-events-core';
 import { useTripStore } from '@/stores/trip-store';
 
-const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
-
-function dayLabel(date: string): string {
+function dayLabel(date: string, t: TypedTranslator): string {
   const [y, m, d] = date.split('-').map(Number);
   const w = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-  return `${m}月${d}日（${WEEKDAYS[w]}）`;
+  return t('date.monthDayWeekday', { month: m, day: d, weekday: t(WEEKDAY_SHORT_KEYS[w]) });
 }
 
 export default function ScheduleScreen() {
+  const t = useT();
   const access = useProPlusAccess();
   const { data, blockedReason } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
@@ -40,24 +41,24 @@ export default function ScheduleScreen() {
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
       <AccessNotice access={access} blocked={blockedReason} />
       {!activeTrip ? (
-        <Notice>旅行を選ぶと、その旅行の予定を登録できます。</Notice>
+        <Notice>{t('proplus.schedule.pickTrip')}</Notice>
       ) : (
-        <ThemedText style={pp.muted}>{activeTrip.name} の予定（買い物カレンダーの記録とは別に管理します）</ThemedText>
+        <ThemedText style={pp.muted}>{t('proplus.schedule.subtitle', { name: activeTrip.name })}</ThemedText>
       )}
-      {editable && <PrimaryButton title="予定を追加" onPress={() => router.push('/proplus/event-edit')} />}
-      {overlaps.length > 0 && <Notice>時間が重なっている予定があります（{overlaps.length}組）。</Notice>}
+      {editable && <PrimaryButton title={t('proplus.schedule.add')} onPress={() => router.push('/proplus/event-edit')} />}
+      {overlaps.length > 0 && <Notice>{t('proplus.schedule.overlapNotice', { count: overlaps.length })}</Notice>}
       {days.length === 0 ? (
-        activeTrip && <EmptyState title="予定はまだありません" body="観光・食事・予約などの予定を登録し、端末のカレンダーへ追加できます。" />
+        activeTrip && <EmptyState title={t('proplus.schedule.empty.title')} body={t('proplus.schedule.empty.body')} />
       ) : (
         days.map((d) => (
           <SectionCard key={d.date}>
-            <ThemedText style={pp.h2}>{dayLabel(d.date)}</ThemedText>
+            <ThemedText style={pp.h2}>{dayLabel(d.date, t)}</ThemedText>
             <View>
               {d.events.map((e) => (
                 <Row
                   key={e.id}
-                  title={`${formatEventTime(e)}　${e.title}`}
-                  sub={[EVENT_KIND_LABELS[e.kind], placeName(e.placeId), timeZoneNote(e.tz, tz), overlapIds.has(e.id) ? '時間が重なっています' : null].filter(Boolean).join('・')}
+                  title={t('proplus.event.rowTitle', { time: formatEventTime(e, t), title: e.title })}
+                  sub={joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), timeZoneNote(e.tz, tz, t), overlapIds.has(e.id) ? t('proplus.schedule.overlapRow') : null], t)}
                   onPress={() => router.push({ pathname: '/proplus/event-edit', params: { id: e.id } })}
                 />
               ))}

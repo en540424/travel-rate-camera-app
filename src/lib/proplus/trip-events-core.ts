@@ -6,19 +6,28 @@
  *
  * 時刻の規則（設計書§3-2）：現地の壁時計（`YYYY-MM-DDTHH:mm`）＋IANAタイムゾーンで持つ。
  * 端末の時刻設定・現在地に依存しない。絶対時刻が要る時（端末カレンダーへの追加）だけ変換する。
+ *
+ * 利用者に見せる文（検証のエラー・警告、時間の表示、端末カレンダーのメモ）は、呼び出し側が渡す翻訳関数 `t` で作る
+ * （GX-07。ここは `useT`・`getT` を呼ばない。型だけを import するので、実行時の import は 0 件のまま）。
  */
+import type { MessageKey, TypedTranslator } from '@/i18n';
 
 export const EVENT_KINDS = ['sightseeing', 'shopping', 'meal', 'reservation', 'transport', 'other'] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
-export const EVENT_KIND_LABELS: Record<EventKind, string> = {
-  sightseeing: '観光',
-  shopping: '買い物',
-  meal: '食事',
-  reservation: '予約',
-  transport: '移動',
-  other: 'その他',
+/** 予定の種類の表示名の辞書キー。画面では `t(EVENT_KIND_KEYS[kind])`（`eventKindLabel` でも引ける） */
+export const EVENT_KIND_KEYS: Record<EventKind, MessageKey> = {
+  sightseeing: 'proplus.event.kind.sightseeing',
+  shopping: 'proplus.event.kind.shopping',
+  meal: 'proplus.event.kind.meal',
+  reservation: 'proplus.event.kind.reservation',
+  transport: 'proplus.event.kind.transport',
+  other: 'proplus.event.kind.other',
 };
+
+export function eventKindLabel(kind: EventKind, t: TypedTranslator): string {
+  return t(EVENT_KIND_KEYS[kind]);
+}
 
 export type TripEvent = {
   id: string;
@@ -127,32 +136,33 @@ export type EventValidation =
  */
 export function validateEventInput(
   input: EventInput,
+  t: TypedTranslator,
   trip?: { startDate: string | null; endDate: string | null },
 ): EventValidation {
   const errors: string[] = [];
   const allDay = input.allDay ?? false;
   const title = (input.title ?? '').trim();
-  if (title === '') errors.push('予定のタイトルを入力してください');
-  if (title.length > EVENT_TITLE_MAX) errors.push(`タイトルは${EVENT_TITLE_MAX}文字までです`);
+  if (title === '') errors.push(t('proplus.event.error.titleRequired'));
+  if (title.length > EVENT_TITLE_MAX) errors.push(t('proplus.event.error.titleTooLong', { max: EVENT_TITLE_MAX }));
   const memo = (input.memo ?? '').trim();
-  if (memo.length > EVENT_MEMO_MAX) errors.push(`メモは${EVENT_MEMO_MAX}文字までです`);
+  if (memo.length > EVENT_MEMO_MAX) errors.push(t('proplus.place.error.memoTooLong', { max: EVENT_MEMO_MAX }));
   const kind = input.kind ?? 'other';
-  if (!EVENT_KINDS.includes(kind)) errors.push('予定の種類が不正です');
-  if (!isValidTimeZone(input.tz)) errors.push('タイムゾーンが不正です');
+  if (!EVENT_KINDS.includes(kind)) errors.push(t('proplus.event.error.kindInvalid'));
+  if (!isValidTimeZone(input.tz)) errors.push(t('proplus.event.error.tzInvalid'));
   const start = parseLocal(input.startsLocal, allDay);
-  if (!start) errors.push(allDay ? '日付を YYYY-MM-DD で入力してください' : '開始を YYYY-MM-DD HH:mm で入力してください');
+  if (!start) errors.push(allDay ? t('proplus.event.error.dateFormat') : t('proplus.event.error.startFormat'));
   const endsLocal = input.endsLocal?.trim() ? input.endsLocal.trim() : null;
   if (endsLocal !== null) {
     const end = parseLocal(endsLocal, allDay);
-    if (!end) errors.push('終了の形式が不正です');
-    else if (start && endsLocal < input.startsLocal) errors.push('終了は開始より後にしてください');
+    if (!end) errors.push(t('proplus.event.error.endFormat'));
+    else if (start && endsLocal < input.startsLocal) errors.push(t('proplus.event.error.endBeforeStart'));
   }
   if (errors.length) return { ok: false, errors };
 
   const warnings: string[] = [];
   const day = input.startsLocal.slice(0, 10);
-  if (trip?.startDate && day < trip.startDate) warnings.push('旅行の開始日より前の予定です');
-  if (trip?.endDate && day > trip.endDate) warnings.push('旅行の終了日より後の予定です');
+  if (trip?.startDate && day < trip.startDate) warnings.push(t('proplus.event.warning.beforeTrip'));
+  if (trip?.endDate && day > trip.endDate) warnings.push(t('proplus.event.warning.afterTrip'));
   return {
     ok: true,
     warnings,
@@ -224,18 +234,21 @@ export function groupEventsByDay(events: TripEvent[], tripId?: number): EventDay
   }));
 }
 
-/** 表示用の時刻（例：「10:00〜11:30」「終日」）。 */
-export function formatEventTime(e: Pick<TripEvent, 'startsLocal' | 'endsLocal' | 'allDay'>): string {
-  if (e.allDay) return '終日';
+/** 表示用の時刻（例：「10:00〜11:30」「終日」。ja の場合）。 */
+export function formatEventTime(e: Pick<TripEvent, 'startsLocal' | 'endsLocal' | 'allDay'>, t: TypedTranslator): string {
+  if (e.allDay) return t('proplus.event.allDay');
   const s = e.startsLocal.slice(11, 16);
   if (!e.endsLocal) return s;
   const sameDay = e.endsLocal.slice(0, 10) === e.startsLocal.slice(0, 10);
-  return `${s}〜${sameDay ? e.endsLocal.slice(11, 16) : `${e.endsLocal.slice(5, 10).replace('-', '/')} ${e.endsLocal.slice(11, 16)}`}`;
+  return t('proplus.event.timeRange', {
+    start: s,
+    end: sameDay ? e.endsLocal.slice(11, 16) : `${e.endsLocal.slice(5, 10).replace('-', '/')} ${e.endsLocal.slice(11, 16)}`,
+  });
 }
 
 /** 端末のタイムゾーンと予定のタイムゾーンが違う時に出す注記（例：「現地時間（Europe/Paris）」）。 */
-export function timeZoneNote(eventTz: string, deviceTz: string): string | null {
-  return eventTz === deviceTz ? null : `現地時間（${eventTz}）`;
+export function timeZoneNote(eventTz: string, deviceTz: string, t: TypedTranslator): string | null {
+  return eventTz === deviceTz ? null : t('proplus.event.timeZoneNote', { tz: eventTz });
 }
 
 export type CalendarPayload = {
@@ -257,7 +270,7 @@ export type CalendarPayload = {
  * （予定のタイムゾーンの0時を渡すと、端末が西側にあると前日にずれ、翌日0時を終了にすると2日間になる）。
  * 実機での確認はTEST_CHECKLIST #92。
  */
-export function toCalendarPayload(e: TripEvent, placeName: string | null): CalendarPayload | null {
+export function toCalendarPayload(e: TripEvent, placeName: string | null, t: TypedTranslator): CalendarPayload | null {
   const r = eventRange(e);
   if (!r) return null;
   let startDate = r.start;
@@ -276,7 +289,7 @@ export function toCalendarPayload(e: TripEvent, placeName: string | null): Calen
     allDay: e.allDay,
     timeZone: e.allDay ? null : e.tz,
     location: placeName,
-    notes: [e.memo, `旅レートカメラの旅行の予定（${EVENT_KIND_LABELS[e.kind]}）`].filter(Boolean).join('\n'),
+    notes: [e.memo, t('proplus.event.calendarNotes', { app: t('app.name'), kind: eventKindLabel(e.kind, t) })].filter(Boolean).join('\n'),
   };
 }
 
