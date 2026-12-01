@@ -3,14 +3,15 @@
  * 表示するのは保存済みの場所（端末GPS・手入力の座標）だけ。地図検索の結果は保存しない（Apple DPLA §2.5）。
  *
  * react-native-mapsは描画の時に読み込む。地図のnativeを含まない古いBuild（development client等）で
- * 読み込みに失敗しても、アプリ全体を落とさず代替表示（`map-canvas.tsx`）にする。
+ * 読み込みに失敗しても、アプリ全体を落とさず代替表示（`map-canvas-fallback.tsx`）にする。
  */
 import { Component, type ComponentType, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 
 import { regionForPoints } from '@/lib/proplus/places-core';
 
-import { MapCanvas as FallbackCanvas } from './map-canvas';
+// 代替表示は拡張子の無い共通のファイルから（`./map-canvas` は iOS では自分自身に解決される＝PP-Q1）
+import { MapCanvasFallback as FallbackCanvas } from './map-canvas-fallback';
 import type { MapCanvasProps } from './map-canvas.types';
 
 type MapsModule = { default: ComponentType<Record<string, unknown>>; Marker: ComponentType<Record<string, unknown>> };
