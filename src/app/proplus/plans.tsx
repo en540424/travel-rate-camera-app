@@ -19,7 +19,8 @@ import { AI_GATEWAY_URL, AI_VOICE_CAPTURE_READY } from '@/config/ai-gateway';
 import { EXTERNAL_LINKS } from '@/config/external-links';
 import { PRO_PLUS_QA } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
-import { PRO_PLUS_SIMULATED } from '@/hooks/use-proplus';
+import { DevPlanNotice } from '@/components/domain/DevPlanSection';
+import { useProPlusSimulated } from '@/hooks/use-proplus';
 import { usePlanTier, useProPlanDetails, useProPlusOffering, usePurchases } from '@/hooks/use-purchases';
 import { useT, type TypedTranslator } from '@/i18n';
 import { classifyPlanChange, type PlanProduct } from '@/lib/plan-change-core';
@@ -57,6 +58,7 @@ export default function ProPlusPlansScreen() {
   const offering = useProPlusOffering();
   const { isPurchasing, isRestoring, purchase, restore } = usePurchases();
   const planTier = usePlanTier();
+  const simulated = useProPlusSimulated();
   const details = useProPlanDetails();
   const [selected, setSelected] = useState<PeriodLike>('annual');
   const [result, setResult] = useState<ResultMessage | null>(null);
@@ -127,9 +129,10 @@ export default function ProPlusPlansScreen() {
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll}>
         {PRO_PLUS_QA && <ThemedText style={styles.qa}>{t('proplusPlans.qa.build')}</ThemedText>}
-        {PRO_PLUS_SIMULATED && (
+        {simulated && (
           <ThemedText style={styles.qa}>{t('proplusPlans.qa.dev')}</ThemedText>
         )}
+        <DevPlanNotice />
 
         {result && (
           <View style={[styles.resultCard, result.tone === 'complete' && styles.resultCardComplete]}>

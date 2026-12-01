@@ -6,21 +6,29 @@ import { useEffect } from 'react';
 
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { useHasTier } from '@/hooks/use-purchases';
+import { useDevPlanOverride } from '@/lib/dev-plan-override';
 import { getProPlusAccess, resolveProPlusFlags, type ProPlusAccess } from '@/lib/proplus/proplus-access-core';
 import { hasAnyProPlusData } from '@/lib/proplus/proplus-store-core';
 import { useProPlusStore } from '@/stores/proplus-store';
 
 const FLAGS = resolveProPlusFlags({ showProPlus: SHOW_PRO_PLUS, devPreview: DEV_PRO_PLUS_PREVIEW, qa: PRO_PLUS_QA });
 
-/** 開発ビルドで契約を装っているか（画面の注意書き用） */
-export const PRO_PLUS_SIMULATED = FLAGS.simulateEntitlement;
+/**
+ * 開発ビルドで Pro+ の契約を装っているか（画面の注意書き用）。DEV版のプランの切り替えでプランを選んでいる間は装わない
+ * （選んだプランで判定する。Free・Pro を選んだ時に Pro+ の案内・閲覧のみを確かめられるように・2026-12-02）
+ */
+export function useProPlusSimulated(): boolean {
+  const devOverride = useDevPlanOverride();
+  return FLAGS.simulateEntitlement && devOverride == null;
+}
 
 export function useProPlusAccess(): ProPlusAccess {
   const hasProPlus = useHasTier('pro_plus');
+  const simulated = useProPlusSimulated();
   const data = useProPlusStore((s) => s.data);
   return getProPlusAccess({
     flagEnabled: FLAGS.flagEnabled,
-    hasProPlus: hasProPlus || FLAGS.simulateEntitlement,
+    hasProPlus: hasProPlus || simulated,
     hasExistingData: hasAnyProPlusData(data),
   });
 }

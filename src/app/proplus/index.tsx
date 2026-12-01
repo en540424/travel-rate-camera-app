@@ -2,11 +2,12 @@
 import { router } from 'expo-router';
 import { ScrollView } from 'react-native';
 
+import { useDevPlanNoticeText } from '@/components/domain/DevPlanSection';
 import { AccessNotice, Notice, pp } from '@/components/proplus/proplus-ui';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { SettingRow } from '@/components/ui/SettingRow';
 import { PRO_PLUS_QA } from '@/config/feature-flags';
-import { PRO_PLUS_SIMULATED, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
+import { useProPlusAccess, useProPlusData, useProPlusSimulated } from '@/hooks/use-proplus';
 import { usePlanTier } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
 import { tierLabel } from '@/lib/proplus/proplus-purchase-core';
@@ -14,13 +15,16 @@ import { tierLabel } from '@/lib/proplus/proplus-purchase-core';
 export default function ProPlusHome() {
   const t = useT();
   const access = useProPlusAccess();
+  const simulated = useProPlusSimulated();
+  const devPlanNotice = useDevPlanNoticeText();
   const planTier = usePlanTier(); // 本物の契約（開発ビルドの「契約を装う」ではない）
   const { data, blockedReason } = useProPlusData();
   const places = data.places.filter((p) => p.deletedAt === null).length;
   const events = data.events.filter((e) => e.deletedAt === null).length;
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
-      {PRO_PLUS_SIMULATED && <Notice>{t('proplus.home.devNotice')}</Notice>}
+      {simulated && <Notice>{t('proplus.home.devNotice')}</Notice>}
+      {devPlanNotice != null && <Notice>{devPlanNotice}</Notice>}
       {PRO_PLUS_QA && <Notice>{t('proplus.home.qaNotice')}</Notice>}
       <AccessNotice access={access} blocked={blockedReason} />
       <SectionCard padding={0}>

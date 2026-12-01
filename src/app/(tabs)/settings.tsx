@@ -15,6 +15,7 @@ import { SettingRow, SettingSection } from '@/components/ui';
 import { ActiveTripSwitchSheet } from '@/components/domain/ActiveTripSwitchSheet';
 import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import { CurrentPlanCard } from '@/components/domain/CurrentPlanCard';
+import { DevPlanSection } from '@/components/domain/DevPlanSection';
 import { LanguagePreviewSection } from '@/components/domain/LanguagePreviewSection';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import { FALLBACK_BUDGET_JPY } from '@/constants/camera-screen';
@@ -301,6 +302,9 @@ export default function SettingsScreen() {
               <SettingRow label="翻訳PoC（開発用）" onPress={() => router.push('/translation-poc')} />
             </SettingSection>
           )}
+
+          {/* DEV版のプランの切り替え（DEV旅レートの開発の Build だけ。それ以外では何も描かない・2026-12-02） */}
+          <DevPlanSection />
 
           {/* 現在のプラン（無料/Pro）。設定一覧の最下部＝従来のPro導線と同じ位置。無料/Proとも同じ場所・単一表示。 */}
           {SHOW_PRO && <CurrentPlanCard />}

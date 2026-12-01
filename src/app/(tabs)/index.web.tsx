@@ -22,13 +22,13 @@ import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { remainingAfterSaving } from '@/utils/budget-core';
 import { useRateLabels } from '@/hooks/use-rate-labels';
-import { amountKeyboard, formatForeign, formatHomeAmount, formatTripRate, homeSymbol } from '@/utils/format';
+import { amountInputDecimals, amountKeyboard, formatForeign, formatHomeAmount, formatTripRate, homeSymbol } from '@/utils/format';
 import { useT } from '@/i18n';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { currencyChipAction } from '@/utils/currency-chip-core';
 import { deriveEntryAmounts, entryLocalCurrency, webEntryRate, webHomeSaveValues } from '@/utils/save-values-core';
 import { getTripStatsForDisplay, tripStatsHomeCurrency } from '@/utils/trip-stats';
-import { deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
+import { acceptAmountTextChange, deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
 import { NumberInputError } from '@/components/number-input-error';
 
 export default function CameraScreen() {
@@ -72,7 +72,13 @@ export default function CameraScreen() {
   const rate = webEntryRate({ isJpyMode: isDomestic, tripRate, fallbackRate: rates[localCurrency], homeCurrency });
   const isReverse = !isDomestic && inputMode === 'FROM_JPY';
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は 0 として扱い保存できない。欄の下に理由を出す）
-  const amountParse = parseNumberInput(nativeAmount, { kind: 'amount', decimalSeparator: deviceDecimalSeparator() });
+  // 小数は入れる通貨の桁まで（ネイティブと同じ。超える入力は丸めずに保存させない・2026-12-02）
+  const amountMaxDecimals = amountInputDecimals(isDomestic, homeCurrency, isReverse ? homeCurrency : localCurrency);
+  const amountParse = parseNumberInput(nativeAmount, {
+    kind: 'amount',
+    decimalSeparator: deviceDecimalSeparator(),
+    maxFractionDigits: amountMaxDecimals,
+  });
   const inputNum = amountParse.ok ? amountParse.value : 0;
   // JPY旅行は入力を整数円へ正規化してから扱う（index.tsxと同じ。小数JPYを新たにDBへ入れない）
   // 式は `utils/save-values-core.ts` の `deriveEntryAmounts`（ネイティブと同じ・GX-06・切り出す前と同じ値を回帰テストで固定）
@@ -235,7 +241,13 @@ export default function CameraScreen() {
                 <TextInput
                   style={[styles.inputAmountField, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
                   value={nativeAmount}
-                  onChangeText={setNativeAmount}
+                  onChangeText={(next) =>
+                    setNativeAmount((prev) =>
+                      acceptAmountTextChange(prev, next, { decimalSeparator: deviceDecimalSeparator(), maxFractionDigits: amountMaxDecimals })
+                        ? next
+                        : prev,
+                    )
+                  }
                   placeholder="0"
                   placeholderTextColor={C.textMuted}
                   keyboardType="decimal-pad"

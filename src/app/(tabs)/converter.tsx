@@ -24,7 +24,9 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow, spacing } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import {
+  amountInputDecimals,
   amountKeyboard,
+  amountTextForInput,
   formatForeign,
   formatHomeAmount,
   formatTripRate,
@@ -33,7 +35,7 @@ import {
 import { useT } from '@/i18n';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { converterAmounts, converterSaveValues } from '@/utils/save-values-core';
-import { deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
+import { acceptAmountTextChange, deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
 import { NumberInputError } from '@/components/number-input-error';
 
 async function copySelectedImageToPhotos(uri: string): Promise<string | undefined> {
@@ -77,9 +79,15 @@ export default function ConverterScreen() {
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
   const tripRate = activeTrip?.manual_rate ?? 0;
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は 0 として扱い保存できない。欄の下に理由を出す）
-  const amountParse = parseNumberInput(amountText, { kind: 'amount', decimalSeparator: deviceDecimalSeparator() });
-  const amount = amountParse.ok ? amountParse.value : 0;
+  // 小数は入れる通貨の桁まで（ホームと同じ。超える入力は丸めずに保存させない・2026-12-02）
   const isReverse = !!activeTrip && !isDomestic && direction === 'FROM_JPY';
+  const amountMaxDecimals = amountInputDecimals(isDomestic, homeCurrency, isReverse ? homeCurrency : (tripCurrency ?? undefined));
+  const amountParse = parseNumberInput(amountText, {
+    kind: 'amount',
+    decimalSeparator: deviceDecimalSeparator(),
+    maxFractionDigits: amountMaxDecimals,
+  });
+  const amount = amountParse.ok ? amountParse.value : 0;
   // JPY旅行は入力を整数円へ正規化する（`normalizeJpyInput`）。保存する`foreign_amount`/`jpy_amount`も
   // この値を使い、小数JPYを新たにDBへ入れない。外貨→円の換算値はここでは丸めない（従来どおり）
   // レート（旅行のレートが0なら予備のレート）と換算結果の式は `utils/save-values-core.ts` の `converterAmounts`
@@ -296,7 +304,13 @@ export default function ConverterScreen() {
                 Platform.OS === 'web' && ({ outlineStyle: 'none' } as object),
               ]}
               value={amountText}
-              onChangeText={setAmountText}
+              onChangeText={(next) =>
+                setAmountText((prev) =>
+                  acceptAmountTextChange(prev, next, { decimalSeparator: deviceDecimalSeparator(), maxFractionDigits: amountMaxDecimals })
+                    ? next
+                    : prev,
+                )
+              }
               placeholder="0"
               placeholderTextColor={color.faint2}
               {...amountKeyboard(isDomestic, homeCurrency, isReverse ? homeCurrency : currency)}
@@ -372,7 +386,8 @@ export default function ConverterScreen() {
             <Pressable
               style={({ pressed }) => [styles.useToCameraBtn, pressed && styles.pressed]}
               onPress={() => {
-                setPendingCameraAmount(result.toFixed(2));
+                // カメラの金額欄は現地通貨の桁まで（0桁の通貨〈KRW・TWD〉に小数を渡さない・監査 B1）
+                setPendingCameraAmount(amountTextForInput(result, currency));
                 router.navigate('/');
               }}>
               <ThemedText style={styles.useToCameraBtnText}>

@@ -22,14 +22,23 @@ import { editHomeContextFor, isDomesticRecord, normalizeHomeCurrency } from '@/u
 import { itemStackBaseOf } from '@/utils/item-route-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 import { useRateLabels } from '@/hooks/use-rate-labels';
-import { amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
+import { amountInputDecimals, amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
 import { useT } from '@/i18n';
-import { deviceDecimalSeparator, localizeNumberText, parseEditAmountText } from '@/utils/decimal-input';
+import { acceptAmountTextChange, deviceDecimalSeparator, localizeNumberText, parseEditAmountText } from '@/utils/decimal-input';
 import { NumberInputError, numberInputErrorMessage } from '@/components/number-input-error';
 
-/** 金額欄の入力を、全体を検査して読む（H-GX10・`utils/decimal-input.ts` の `parseEditAmountText`） */
-function parseEditAmount(amount: string) {
-  return parseEditAmountText(amount, deviceDecimalSeparator());
+/**
+ * 金額欄の入力を、全体を検査して読む（H-GX10・`utils/decimal-input.ts` の `parseEditAmountText`）。
+ * 小数の桁（記録の通貨の桁）は、欄を元の文字列から変えた時だけ検査する（2026-12-02）。触っていない保存済みの値
+ * （桁を超えて保存された過去の記録〈例 12.345 USD〉）で、メモ・状態の保存を止めない（金額は「変更なし」で書き換えない）
+ */
+function parseEditAmount(amount: string, originalAmount: string, maxFractionDigits: number) {
+  return parseEditAmountText(amount, deviceDecimalSeparator(), amount === originalAmount ? undefined : maxFractionDigits);
+}
+
+/** 記録の金額欄に入れる通貨の桁（国内の記録は基準通貨、外貨の記録は記録の通貨） */
+function editAmountDecimals(item: HistoryRow): number {
+  return amountInputDecimals(isDomesticRecord(item), item.home_currency, item.currency);
 }
 
 export default function ItemEditScreen() {
@@ -66,6 +75,8 @@ export default function ItemEditScreen() {
   const initedRef = useRef<number | null>(null);
   // 読み込み時点の値（未保存変更の判定基準）。amount/memo/isPurchasedの初期化と同時に確定する。
   const originalAmountRef = useRef('');
+  // 描画で使う元の金額の文字列（ref は描画中に読まない。小数の桁の検査を「欄を触った時だけ」にするため・2026-12-02）
+  const [originalAmountText, setOriginalAmountText] = useState('');
   const originalMemoRef = useRef('');
   const originalIsPurchasedRef = useRef<boolean>(false);
   /**
@@ -187,6 +198,7 @@ export default function ItemEditScreen() {
       setCategory(initialCategory);
       setDraftPhotoUri(initialPhotoUri);
       originalAmountRef.current = initialAmount;
+      setOriginalAmountText(initialAmount);
       originalMemoRef.current = initialMemo;
       originalIsPurchasedRef.current = initialIsPurchased;
       setOriginalCategory(initialCategory);
@@ -330,7 +342,7 @@ export default function ItemEditScreen() {
   const isForeign = !isDomesticRecord(item);
   // JPYは`resolveEditedAmount`と同じ規則（parseFloat→Math.round）で見せる。保存される値とプレビューを一致させる。
   // 式は `utils/edit-amount-core.ts` の `previewHomeAmount`（基準通貨が円の記録は今の式のまま・GX-06 段階 c・SF3）
-  const amountInput = parseEditAmount(amount);
+  const amountInput = parseEditAmount(amount, originalAmountText, editAmountDecimals(item));
   const previewJpy = previewHomeAmount({
     currency: item.currency,
     text: amountInput.text,
@@ -411,7 +423,7 @@ export default function ItemEditScreen() {
     // それでも最後の未保存フラグ解除と`router.back()`は無条件に走っていたため、
     // 「金額欄を空にして保存 → メモ等だけ保存され、金額は旧値のまま画面が閉じる」という
     // ユーザーへ何も伝えない不整合があった。不正ならDBへ一切触らず、画面に留まって知らせる。
-    const editAmount = parseEditAmount(amount);
+    const editAmount = parseEditAmount(amount, originalAmountRef.current, editAmountDecimals(current));
     const amountResolution = resolveEditedAmount({
       currency: current.currency,
       text: editAmount.text,
@@ -448,6 +460,7 @@ export default function ItemEditScreen() {
       if (amountResolution.changed) {
         await updateAmount(current.id, amountResolution.foreignAmount, amountResolution.jpyAmount);
         originalAmountRef.current = amount;
+        setOriginalAmountText(amount);
       }
       // 3) メモ
       await updateMemo(current.id, memo.trim() || null);
@@ -573,7 +586,13 @@ export default function ItemEditScreen() {
               <TextInput
                 style={styles.amountInput}
                 value={amount}
-                onChangeText={setAmount}
+                onChangeText={(next) =>
+                  setAmount((prev) =>
+                    acceptAmountTextChange(prev, next, { decimalSeparator: deviceDecimalSeparator(), maxFractionDigits: editAmountDecimals(item) })
+                      ? next
+                      : prev,
+                  )
+                }
                 keyboardType={amountKeyboard(!isForeign, item.home_currency, item.currency).keyboardType}
                 returnKeyType="done"
                 selectTextOnFocus

@@ -2,7 +2,7 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES } from '@/constants/currencies';
 import { type AxisUnits, formatAxisLabels } from '@/utils/analytics-core';
 import { normalizeHomeCurrency } from '@/utils/home-currency-core';
-import { decimalsOf, describeRate, formatMoney } from '@/utils/money-core';
+import { decimalsOf, describeRate, formatMoney, roundMoney } from '@/utils/money-core';
 
 const NO_CONVERSION = '変換なし';
 const RATE_UNSET = 'レート未設定';
@@ -122,6 +122,31 @@ export function formatManualRate(rate: number, local: CurrencyCode, homeCurrency
 }
 
 /**
+ * 金額の入力欄に入れる通貨（`amountKeyboard` と小数の桁の検査で同じ通貨を使う・2026-12-02）。
+ * 国内・`inputCurrency` が無い・7通貨に無い時は基準通貨、それ以外は `inputCurrency`
+ * （画面は順方向なら現地通貨、逆換算なら基準通貨を渡す）
+ */
+export function amountInputCurrency(isDomestic: boolean, homeCurrency: unknown, inputCurrency?: string): CurrencyCode {
+  const home = normalizeHomeCurrency(homeCurrency);
+  return isDomestic || inputCurrency == null || !Object.prototype.hasOwnProperty.call(CURRENCIES, inputCurrency)
+    ? home
+    : (inputCurrency as CurrencyCode);
+}
+
+/** 金額の入力欄で許す小数の桁（入れる通貨の桁。USD 2・JPY/KRW/TWD 0） */
+export function amountInputDecimals(isDomestic: boolean, homeCurrency: unknown, inputCurrency?: string): number {
+  return decimalsOf(amountInputCurrency(isDomestic, homeCurrency, inputCurrency));
+}
+
+/**
+ * 金額を、その通貨の金額欄へ入れる文字列にする（通貨の桁で四捨五入・「.」の小数。例 KRW 9090.909… → "9091"、USD 12.3456 → "12.35"）。
+ * 換算タブの「この金額をカメラ入力に使う」が使う（以前は通貨によらず小数2桁で、0桁の通貨はカメラで桁超過の入力になった・2026-12-02 監査 B1）
+ */
+export function amountTextForInput(amount: number, code: CurrencyCode): string {
+  return roundMoney(Number.isFinite(amount) ? amount : 0, code).toFixed(decimalsOf(code));
+}
+
+/**
  * 金額の入力欄のキーボード（S2）。
  * - 基準通貨が円：今の式のまま（国内＝数字だけ、外貨の旅行は順方向も逆換算〈円を入れる〉も小数点付き）
  * - 基準通貨が円以外：入れる通貨（国内・逆換算は基準通貨、順方向は現地通貨＝`inputCurrency`）の桁で決める
@@ -133,10 +158,7 @@ export function amountKeyboard(
   inputCurrency?: string,
 ): { keyboardType: 'number-pad' | 'decimal-pad'; inputMode: 'numeric' | 'decimal' } {
   const home = normalizeHomeCurrency(homeCurrency);
-  const entered =
-    isDomestic || inputCurrency == null || !Object.prototype.hasOwnProperty.call(CURRENCIES, inputCurrency)
-      ? home
-      : (inputCurrency as CurrencyCode);
+  const entered = amountInputCurrency(isDomestic, homeCurrency, inputCurrency);
   const integer = home === 'JPY' ? isDomestic : decimalsOf(entered) === 0;
   return integer
     ? { keyboardType: 'number-pad', inputMode: 'numeric' }

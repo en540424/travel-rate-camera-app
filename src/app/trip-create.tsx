@@ -12,6 +12,7 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { formatJpy } from '@/utils/format';
 import { deviceDecimalSeparator, parseBudgetInput, parseNumberInput } from '@/utils/decimal-input';
+import { rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
 import { hasNumberInputError, NumberInputError } from '@/components/number-input-error';
 import { useT } from '@/i18n';
 
@@ -31,6 +32,8 @@ export default function TripCreateScreen() {
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>(selectedCurrency);
   const [rate, setRate] = useState('');
+  // 通貨ごとのレートの入力欄（通貨を切り替えても前の通貨の数値を新しい通貨のレートとして残さない・2026-12-02）
+  const rateDraftsRef = useRef<RateDrafts>({});
   const [budget, setBudget] = useState('');
   const [startDate, setStartDate] = useState(todayStr());
   const [endDate, setEndDate] = useState('');
@@ -51,6 +54,14 @@ export default function TripCreateScreen() {
   const canCreate = name.trim() !== '' && (isJpy || rateNum > 0) && budgetOk;
 
   const previewJpy = !isJpy && rateNum > 0 ? Math.round(10 * rateNum) : null;
+
+  /** 通貨の切り替え：前の通貨の入力を覚え、切り替え先の通貨の入力（無ければ空欄＝入力例）を出す */
+  function handleCurrencyChange(code: CurrencyCode) {
+    const next = rateTextOnCurrencyChange({ drafts: rateDraftsRef.current, from: currency, to: code, currentText: rate });
+    rateDraftsRef.current = next.drafts;
+    setCurrency(code);
+    setRate(next.text);
+  }
 
   /** 期間の入力チェック。問題があればAlertを出してnullを返す（保存はしない） */
   function validateDates(): { started_at: string | null; ended_at: string | null } | null {
@@ -150,7 +161,7 @@ export default function TripCreateScreen() {
                 <Pressable
                   key={code}
                   style={[styles.chip, styles.chipRow, selected && styles.chipSelected]}
-                  onPress={() => setCurrency(code)}>
+                  onPress={() => handleCurrencyChange(code)}>
                   <CurrencyFlagImage currency={code} size={14} outlined />
                   <ThemedText style={[styles.chipText, selected && styles.chipTextSelected]}>
                     {code}

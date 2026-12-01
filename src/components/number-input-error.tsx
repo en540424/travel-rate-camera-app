@@ -28,6 +28,11 @@ export function numberInputErrorMessage(
       return t('numberInput.error.negative');
     case 'tooPrecise':
       return t('numberInput.error.tooPrecise');
+    case 'tooManyDecimals':
+      // 入れる通貨の桁（円・ウォン・台湾ドルは 0 桁）。2026-12-02 の実機の不整合（12.345 USD）の修正
+      return (result.maxFractionDigits ?? 0) === 0
+        ? t('numberInput.error.noDecimals')
+        : t('numberInput.error.tooManyDecimals', { digits: result.maxFractionDigits ?? 0 });
     default:
       return null;
   }

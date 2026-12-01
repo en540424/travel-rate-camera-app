@@ -16,7 +16,7 @@ import {
 } from '@/components/domain';
 import { SaveLimitSheet } from '@/components/domain/SaveLimitSheet';
 import { isTranslationPlatformSupported, TranslationHost } from '@/components/translation-host';
-import { ActionSheet, EmptyState, SectionCard, SecondaryButton, PrimaryButton, Toast } from '@/components/ui';
+import { ActionSheet, SectionCard, SecondaryButton, PrimaryButton, Toast } from '@/components/ui';
 import type { ConversionDirection, CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES, FOREIGN_CURRENCY_CODES } from '@/constants/currencies';
 import {
@@ -41,6 +41,7 @@ import { convert } from '@/utils/currency';
 import { extractMemoLines, extractPriceCandidates } from '@/utils/extract-prices';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import {
+  amountInputCurrency,
   amountKeyboard,
   formatForeign,
   formatHomeAmount,
@@ -81,8 +82,8 @@ import {
   toggleExcludePhoto,
 } from '@/utils/save-photo-state';
 import { getTripStatsForDisplay } from '@/utils/trip-stats';
-import { deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
-import { NumberInputError } from '@/components/number-input-error';
+import { acceptAmountTextChange, deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
+import { hasNumberInputError, NumberInputError } from '@/components/number-input-error';
 
 const MEMO_PREVIEW_COUNT = 3;
 const PRICE_PREVIEW_COUNT = 3;
@@ -285,8 +286,16 @@ export default function CameraScreen() {
   const globalRate = rates[currencyForDisplay] ?? 0;
   const rate = activeTrip ? (isDomestic ? 1 : tripRate) : globalRate;
   const isReverse = !isDomestic && inputMode === 'FROM_JPY';
-  // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は 0 として扱い保存できない。欄の下に理由を出す）
-  const amountParse = parseNumberInput(nativeAmount, { kind: 'amount', decimalSeparator: deviceDecimalSeparator() });
+  // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は 0 として扱い保存できない。欄の下に理由を出す）。
+  // 小数は入れる通貨の桁まで（順方向は現地通貨・逆換算と国内は基準通貨）。超える入力（12.345 USD）は丸めずに保存させない
+  // （2026-12-02 実機：12.345 USD を入れると換算は 2,000円・表示は $12.34 で、保存した外貨額と円の額が合わなかった）
+  const amountInputCurrencyCode = amountInputCurrency(isDomestic, homeCurrency, isReverse ? homeCurrency : currencyForDisplay);
+  const amountMaxDecimals = CURRENCIES[amountInputCurrencyCode].decimals;
+  const amountParse = parseNumberInput(nativeAmount, {
+    kind: 'amount',
+    decimalSeparator: deviceDecimalSeparator(),
+    maxFractionDigits: amountMaxDecimals,
+  });
   const inputNum = amountParse.ok ? amountParse.value : 0;
   // JPY旅行は入力を整数円へ正規化してから扱う（`normalizeJpyInput`）。decimal-pad＋parseFloatで小数が入っても
   // 表示（formatJpy）と同じ値を保存し、小数JPYを新たにDBへ入れない。外貨→円の換算値はここでは丸めない（従来どおり）
@@ -391,7 +400,8 @@ export default function CameraScreen() {
     ocrPreviewUri != null;
   // 手入力で調整：OCR失敗 or 手入力モードは既定で開く / OCR成功時は折りたたむ
   const manualOpenByDefault = ocrResult == null || ocrResult.prices.length === 0;
-  const manualOpen = manualOpenByDefault || manualAdjustExpanded;
+  // 金額に読めない入力がある間は畳まない（読み取った値が通貨の桁を超える等で保存ボタンだけ押せず、理由が見えなくなるのを防ぐ）
+  const manualOpen = manualOpenByDefault || manualAdjustExpanded || hasNumberInputError(amountParse);
   const ocrSuccess = ocrResult != null && ocrResult.prices.length > 0;
 
   // 表示フェーズ（価格OCRモードのカメラ↔結果確認）。
@@ -406,6 +416,15 @@ export default function CameraScreen() {
   // 価格未選択（＝金額未確定）なら保存ボタンだけ disabled。手入力で金額が入れば canSave で有効化される。
   // 保存処理中も押せない（二重保存防止）。
   const saveDisabled = !canSave || isSaving;
+
+  /** 金額欄の1文字の入力で、通貨の桁を超える小数を受け付けない（貼り付けは入れて欄の下に理由を出す） */
+  function handleAmountTextChange(next: string) {
+    setNativeAmount((prev) =>
+      acceptAmountTextChange(prev, next, { decimalSeparator: deviceDecimalSeparator(), maxFractionDigits: amountMaxDecimals })
+        ? next
+        : prev,
+    );
+  }
 
   function switchInputMode(mode: ConversionDirection) {
     setInputMode(mode);
@@ -998,7 +1017,8 @@ export default function CameraScreen() {
           showsVerticalScrollIndicator={false}
           // 撮影前の純粋なスタート画面（OCR結果なし・手入力/保存設定が未展開）は1画面に収まるため、
           // 上下スワイプで動いてしまわないようスクロールそのものを止める。結果・保存設定表示中は通常通り有効。
-          scrollEnabled={showInputCard}
+          // 旅行が無い時も、小さい画面・大きな文字で「読み取る」へ届くようにスクロールできる（旅行がある時は今のまま）
+          scrollEnabled={showInputCard || !activeTrip}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
 
@@ -1040,12 +1060,31 @@ export default function CameraScreen() {
                 )}
               </View>
             ) : (
-              <EmptyState
-                tone="neutral"
-                title={t('home.noTrip.title')}
-                body={t('home.noTrip.body')}
-                primary={{ title: t('home.noTrip.action'), onPress: () => router.push('/settings') }}
-              />
+              // 旅行が無い（0件・あっても未選択）時の案内。旅行がある時のヘッダーと同じ1行の高さに収める
+              // （2026-12-02 実機：大きな案内カードでカメラと「読み取る」が下タブの裏へ押し出された。開始画面はスクロールしない）
+              <View style={styles.header}>
+                <ThemedText style={styles.noTripTitle} numberOfLines={2}>
+                  {t('home.noTrip.title')}
+                </ThemedText>
+                <TouchableOpacity
+                  style={[styles.rateChip, styles.rateChipRow]}
+                  onPress={() => router.push('/settings')}
+                  activeOpacity={0.75}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('home.noTrip.action')}
+                  accessibilityHint={t('home.noTrip.body')}>
+                  <ThemedText style={styles.rateChipText} numberOfLines={1}>
+                    {t('home.noTrip.chip')}
+                  </ThemedText>
+                  <SymbolView
+                    name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+                    tintColor={color.primaryDark}
+                    weight="semibold"
+                    size={10}
+                  />
+                </TouchableOpacity>
+              </View>
             )}
 
             {/* モード切替セグメント（価格OCR / 商品写真）。選択中＝白背景＋少し強めの影＋tealアイコン */}
@@ -1701,7 +1740,7 @@ export default function CameraScreen() {
                       ref={amountInputRef}
                       style={styles.inputAmountField}
                       value={nativeAmount}
-                      onChangeText={setNativeAmount}
+                      onChangeText={handleAmountTextChange}
                       placeholder="0"
                       placeholderTextColor={DT.colors.textMuted}
                       keyboardType={amountKeyboard(isDomestic, homeCurrency, isReverse ? homeCurrency : currencyForDisplay).keyboardType}
@@ -2300,6 +2339,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
     paddingTop: 8, // v2 ヘッダー上余白
+  },
+  // 旅行が無い時の見出し（旅行名と同じ位置・少し小さく。案内の操作は右のピル）
+  noTripTitle: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '700',
+    color: color.text,
   },
   headerTripName: {
     flex: 1,

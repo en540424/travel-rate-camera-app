@@ -6,6 +6,7 @@
 
 > [!important] 2026-11-28 **多言語・多通貨・海外展開（D＋B・Human 正式実装決定）／branch `feat/i18n-multicurrency`（`bba5ccb` から）**
 > - 進捗台帳の正本は Vault `旅レートカメラ_多言語多通貨海外展開_機能正本・実装追跡表_2026-11-28` の §5（GX-01〜GX-13）、再開手順は同 §7。ここは再開位置の案内だけ
+> - **最新の再開位置（2026-12-02・Vault GX 正本 §7（54））**：DEV旅レートの実機の報告を一括修正（旅行なしのカメラの配置・金額の小数を通貨の桁まで・旅行の通貨とレートを通貨ごと・期間の入力例・**DEV版だけのプランの切り替え**＝設定の「DEV版：プランの切り替え（検証用）」）。JS だけ・新しい Build は不要。Human の実機確認は TEST_CHECKLIST 冒頭の「最初に」と #121〜#124。既知：逆換算の外貨額は丸めない（保存処理・Human 判断）・証拠の記録（12.345 USD）は不変
 > - **最新の再開位置（2026-12-01・Vault GX 正本 §7（53））**：**DEV 版の Build `35223105-c971-4fd3-85c3-957c553174c1`（`development-isolated`・commit `7b3e80b`・Bundle ID `com.estep.travelratecamera.dev`・表示名「DEV旅レート」・FINISHED・成果物で確認済み）**。iPhone へは未インストール（Human が入れる・正式版はそのまま）。手順は TEST_CHECKLIST 冒頭
 > - **最新の再開位置（2026-12-01・Vault GX 正本 §7（52））**：Human 決定で、実機確認は**既存のアプリを上書きせず、開発専用のアプリ「DEV旅レート」（`com.estep.travelratecamera.dev`・EAS のプロファイル `development-isolated`）を追加する方式**へ。`app.config.js`・`eas.json`・`npm run start:dev-isolated`。前の Build `a5e411ce`（正式と同じ Bundle ID）は入れない。手順は TEST_CHECKLIST 冒頭
 > - **最新の再開位置（2026-12-01・Vault GX 正本 §7（51））**：GX-02 のネイティブ（`expo-localization`・iOS の言語のメニューは development だけ＝`app.config.js`）を `63926ea`・`6ee1c24` で入れ、Fable 5.2 条件付き合格（blocker 0）。無料の CI で Release のコンパイルと起動を確認。**EAS development Build `a5e411ce-d27a-440d-b2c5-0af45e5a8e2d`（commit `6ee1c24`・FINISHED・成果物の期限 2026-12-15）**。**iPhone へは未インストール**（Human の GO と入れる前のバックアップが要る・手順は TEST_CHECKLIST 冒頭）。GX-10 は原価評価・設計・監査まで（Vault 設計書・実装は未承認）

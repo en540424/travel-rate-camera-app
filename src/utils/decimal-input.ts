@@ -37,9 +37,13 @@ export type NumberInputError =
   /** 有効数字が17桁を超える（倍精度で表せない桁） */
   | 'tooPrecise'
   /** レートが 0（レートは 0 より大きい値だけ） */
-  | 'nonPositive';
+  | 'nonPositive'
+  /** 金額の小数の桁が、入れる通貨の桁（`maxFractionDigits`）を超える（USD の `12.345`・円の `1200.5`。2026-12-02） */
+  | 'tooManyDecimals';
 
-export type NumberInputResult = { ok: true; value: number } | { ok: false; error: NumberInputError };
+export type NumberInputResult =
+  | { ok: true; value: number }
+  | { ok: false; error: NumberInputError; /** `tooManyDecimals` の時だけ：許す小数の桁 */ maxFractionDigits?: number };
 
 // 倍精度の最短表記（`String(x)`）は最大17桁。保存済みの値を初期値にして読み戻しても止まらない上限
 export const MAX_SIGNIFICANT_DIGITS = 17;
@@ -49,7 +53,16 @@ const GROUP_HEAD = /^[1-9]\d{0,2}$/;
 /** 数値入力の文字列を読む。前後の空白は無視する（`parseFloat` も先頭の空白を読み飛ばす） */
 export function parseNumberInput(
   text: string,
-  options: { kind: NumberInputKind; decimalSeparator: DecimalSeparator | null },
+  options: {
+    kind: NumberInputKind;
+    decimalSeparator: DecimalSeparator | null;
+    /**
+     * 金額の小数の桁の上限（入れる通貨の桁＝`CURRENCIES[code].decimals`。2026-12-02 の実機の不整合の修正）。
+     * 末尾の0は数えない（`12.340` は 2桁）。超える入力は丸めも切り捨てもせず `tooManyDecimals`（保存・換算へ流さない）。
+     * 省略時は制限しない（レート・予算は今のまま）
+     */
+    maxFractionDigits?: number;
+  },
 ): NumberInputResult {
   if (typeof text !== 'string') return { ok: false, error: 'invalid' };
   const s = text.trim();
@@ -75,6 +88,10 @@ export function parseNumberInput(
 
   const significant = `${intPart}${fracPart}`.replace(/^0+/, '').replace(/0+$/, '');
   if (significant.length > MAX_SIGNIFICANT_DIGITS) return { ok: false, error: 'tooPrecise' };
+  const maxFrac = options.maxFractionDigits;
+  if (maxFrac != null && fracPart.replace(/0+$/, '').length > maxFrac) {
+    return { ok: false, error: 'tooManyDecimals', maxFractionDigits: maxFrac };
+  }
 
   const value = Number(`${intPart === '' ? '0' : intPart}${fracPart === '' ? '' : `.${fracPart}`}`);
   if (!Number.isFinite(value)) return { ok: false, error: 'tooPrecise' };
@@ -100,8 +117,10 @@ export function formatNumberForInput(value: number, decimalSeparator: DecimalSep
 export function parseEditAmountText(
   amount: string,
   decimalSeparator: DecimalSeparator | null,
+  /** 記録の通貨の桁（欄を触った時だけ渡す。触っていない保存済みの値〈例 12.345〉で保存を止めない） */
+  maxFractionDigits?: number,
 ): { parsed: NumberInputResult; text: string } {
-  const parsed = parseNumberInput(amount, { kind: 'amount', decimalSeparator });
+  const parsed = parseNumberInput(amount, { kind: 'amount', decimalSeparator, maxFractionDigits });
   return { parsed, text: parsed.ok ? String(parsed.value) : '' };
 }
 
@@ -148,6 +167,27 @@ function expandExponent(s: string): string {
  */
 export function deviceDecimalSeparator(): DecimalSeparator | null {
   return null;
+}
+
+/**
+ * 金額欄の1文字の入力で、通貨の桁を超える小数を受け付けない（12.34 の後の「5」を入れない）。
+ * - 受け付けないのは「1文字だけ増えて、桁を超えた」時だけ。貼り付け（2文字以上の変化）は入れて、欄の下に理由を出す
+ *   （黙って一部を捨てない）。前の文字列が既に桁を超えている時（貼り付け・読み取り・保存済みの値）は何でも受け付ける
+ *   （消して直せなくならないように）
+ * - 桁の判定は `parseNumberInput` と同じ（曖昧・不正な入力は今までどおり入れて、理由を出す）
+ */
+export function acceptAmountTextChange(
+  prev: string,
+  next: string,
+  options: { decimalSeparator: DecimalSeparator | null; maxFractionDigits: number },
+): boolean {
+  if (next.length !== prev.length + 1) return true;
+  const opts = { kind: 'amount' as const, ...options };
+  const tooMany = (s: string) => {
+    const r = parseNumberInput(s, opts);
+    return !r.ok && r.error === 'tooManyDecimals';
+  };
+  return !tooMany(next) || tooMany(prev);
 }
 
 /** 入力欄の下に出す検証エラーの例（曖昧な入力を、末尾に0を足して小数と分かる形にしたもの。`4,825` → `4,8250`） */

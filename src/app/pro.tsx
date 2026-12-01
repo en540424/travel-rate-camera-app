@@ -1,6 +1,7 @@
 import { Redirect, router } from 'expo-router';
 import { Alert, Linking, ScrollView, StyleSheet, View } from 'react-native';
 
+import { DevPlanNotice } from '@/components/domain/DevPlanSection';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton } from '@/components/ui';
 import { EXTERNAL_LINKS } from '@/config/external-links';
@@ -77,6 +78,7 @@ export default function ProScreen() {
     return (
       <View style={styles.screen}>
         <ScrollView contentContainerStyle={styles.scroll}>
+          <DevPlanNotice />
           <View style={styles.hero}>
             <View style={styles.proTag}>
               <ThemedText style={styles.proTagText}>PRO</ThemedText>
@@ -121,6 +123,7 @@ export default function ProScreen() {
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll}>
+        <DevPlanNotice />
         {/* 黒ヒーロー */}
         <View style={styles.hero}>
           <View style={styles.proTag}>

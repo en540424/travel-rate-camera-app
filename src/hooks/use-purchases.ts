@@ -23,7 +23,9 @@ import {
   restorePurchases as restorePurchasesOnDevice,
 } from '@/lib/revenuecat';
 import type { PurchaseOutcome, RestoreOutcome } from '@/lib/revenuecat';
-import { isTierAtLeast, type PlanTier } from '@/lib/plan-tier-core';
+import { DEV_PLAN_SWITCH_ALLOWED, useDevPlanOverride } from '@/lib/dev-plan-override';
+import { effectivePlanTier } from '@/lib/dev-plan-override-core';
+import { hasProAccess, isTierAtLeast, type PlanTier } from '@/lib/plan-tier-core';
 import { diagnosePurchaseSetup } from '@/lib/revenuecat-package-core';
 import { usePurchasesStore } from '@/stores/purchases-store';
 
@@ -310,17 +312,26 @@ export function usePurchases() {
  * Pro+はProを包含するため、従来Pro限定だった機能はPro+でも使える（判定は`lib/plan-tier-core.ts`）。
  */
 export function useIsPro(): boolean {
-  return usePurchasesStore((s) => s.isPro);
+  const isPro = usePurchasesStore((s) => s.isPro);
+  const tier = usePurchasesStore((s) => s.planTier);
+  const devOverride = useDevPlanOverride();
+  // DEV版のプランの切り替え（DEV旅レートの開発の Build だけ）。選んでいない・本番では本物の isPro をそのまま返す
+  return devOverride == null ? isPro : hasProAccess(effectivePlanTier(tier, devOverride, DEV_PLAN_SWITCH_ALLOWED));
 }
 
-/** 現在の契約プラン（free / pro / pro_plus）。Pro+固有の機能を判定する新規コード向け。 */
+/**
+ * 現在の契約プラン（free / pro / pro_plus）。**本物の契約**（DEV版のプランの切り替えは反映しない）。
+ * 購入・プラン変更の画面（`proplus/plans.tsx`）と「現在のプラン」の表示が使う。機能の制限には `useHasTier`・`useIsPro` を使う
+ */
 export function usePlanTier(): PlanTier {
   return usePurchasesStore((s) => s.planTier);
 }
 
-/** 契約プランが`required`以上か。例：`useHasTier('pro_plus')`。Pro+に含める機能は未承認のため、現時点で呼び出し元はない。 */
+/** 機能の制限：プランが`required`以上か。例：`useHasTier('pro_plus')`。DEV版のプランの切り替えを反映する（本番は本物の契約） */
 export function useHasTier(required: PlanTier): boolean {
-  return usePurchasesStore((s) => isTierAtLeast(s.planTier, required));
+  const tier = usePurchasesStore((s) => s.planTier);
+  const devOverride = useDevPlanOverride();
+  return isTierAtLeast(effectivePlanTier(tier, devOverride, DEV_PLAN_SWITCH_ALLOWED), required);
 }
 
 export interface ProPlanDetails {

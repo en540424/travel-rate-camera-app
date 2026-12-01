@@ -7,6 +7,22 @@ import { canSwitchTripOnFree, isTripLockedOnFree } from '@/utils/trip-recording-
 
 import { DEV_BYPASS_FREE_LIMITS } from './feature-flags';
 
+/**
+ * DEV版のプランの切り替え（`lib/dev-plan-override.ts`・2026-12-02）でプランを選んでいる間は、開発の Build の
+ * 「無料版の上限を無視する」（`DEV_BYPASS_FREE_LIMITS`）を止める。Free を選んだ時に無料版の上限・案内を確かめられるように。
+ * 書くのは切り替えの store だけ。本番・preview は `DEV_BYPASS_FREE_LIMITS` が false なので、この値によらず判定は同じ。
+ * 上限の数値（`FREE_LIMITS`）・Pro の判定には触れない
+ */
+let devBypassSuspended = false;
+
+export function setDevLimitBypassSuspended(suspended: boolean): void {
+  devBypassSuspended = suspended;
+}
+
+function devBypass(): boolean {
+  return DEV_BYPASS_FREE_LIMITS && !devBypassSuspended;
+}
+
 // 無料版の上限（§7）
 export const FREE_LIMITS = {
   trips: 1,
@@ -18,7 +34,7 @@ export const FREE_LIMITS = {
  * FREE_LIMITS.tripsそのものは変更しない。isProの意味・RevenueCat判定には触れない。
  */
 export function canCreateTrip(isPro: boolean, activeTripCount: number): boolean {
-  if (DEV_BYPASS_FREE_LIMITS) return true;
+  if (devBypass()) return true;
   if (isPro) return true;
   return activeTripCount < FREE_LIMITS.trips;
 }
@@ -30,7 +46,7 @@ export function canCreateTrip(isPro: boolean, activeTripCount: number): boolean 
  * 再開できると「終了→新しい旅行→前の旅行を再開」で複数の旅行へ記録できてしまうため。Proは再開できる。
  */
 export function canRestoreTrip(isPro: boolean): boolean {
-  if (DEV_BYPASS_FREE_LIMITS) return true;
+  if (devBypass()) return true;
   return isPro;
 }
 
@@ -39,7 +55,7 @@ export function canRestoreTrip(isPro: boolean): boolean {
  * （切り替えると記録対象が移り、複数の旅行へ交互に記録できてしまう）。Proは複数の旅行を切り替えて記録できる。
  */
 export function canSwitchTrip(isPro: boolean, targetTripId: number, recordingTripId: number | null): boolean {
-  if (DEV_BYPASS_FREE_LIMITS) return true;
+  if (devBypass()) return true;
   if (isPro) return true;
   return canSwitchTripOnFree(targetTripId, recordingTripId);
 }
@@ -51,7 +67,7 @@ export function canSwitchTrip(isPro: boolean, targetTripId: number, recordingTri
  * Proは常にfalse（終了済みの旅行も従来どおり編集・再開できる）。
  */
 export function isTripReadOnly(isPro: boolean, tripId: number | null | undefined, recordingTripId: number | null): boolean {
-  if (DEV_BYPASS_FREE_LIMITS) return false;
+  if (devBypass()) return false;
   if (isPro) return false;
   return isTripLockedOnFree(tripId, recordingTripId);
 }
@@ -61,7 +77,7 @@ export function isTripReadOnly(isPro: boolean, tripId: number | null | undefined
  * FREE_LIMITS.savesそのものは変更しない。isProの意味・RevenueCat判定には触れない。
  */
 export function canSaveEntry(isPro: boolean, currentSaveCount: number): boolean {
-  if (DEV_BYPASS_FREE_LIMITS) return true;
+  if (devBypass()) return true;
   if (isPro) return true;
   return currentSaveCount < FREE_LIMITS.saves;
 }

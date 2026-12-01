@@ -16,6 +16,7 @@ import { homeSymbol } from '@/utils/format';
 import { tripHomeCurrency } from '@/utils/home-currency-core';
 import { deviceDecimalSeparator, formatNumberForInput, parseBudgetInput, parseNumberInput } from '@/utils/decimal-input';
 import { NumberInputError } from '@/components/number-input-error';
+import { initialRateDrafts, rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
 import { useT } from '@/i18n';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -44,6 +45,8 @@ export default function TripEditScreen() {
   const [isLeaving, setIsLeaving] = useState(false);
   const initedRef = useRef<number | null>(null);
   const origCurrencyRef = useRef<CurrencyCode>('USD');
+  // 通貨ごとのレートの入力欄（通貨を切り替えても前の通貨の数値を新しい通貨のレートとして残さない・2026-12-02）
+  const rateDraftsRef = useRef<RateDrafts>({});
 
   useEffect(() => {
     if (trip && initedRef.current !== trip.id) {
@@ -52,7 +55,9 @@ export default function TripEditScreen() {
       setCurrency(trip.base_currency);
       origCurrencyRef.current = trip.base_currency;
       // 初期値は端末の小数点で書く（読み戻すと同じ値。小数点が分からない間は今の String と同じ文字列）
-      setRate(formatNumberForInput(trip.manual_rate, deviceDecimalSeparator()));
+      const savedRateText = formatNumberForInput(trip.manual_rate, deviceDecimalSeparator());
+      setRate(savedRateText);
+      rateDraftsRef.current = initialRateDrafts(trip.base_currency, savedRateText);
       setBudget(formatNumberForInput(trip.budget_jpy, deviceDecimalSeparator()));
       setStartDate(trip.started_at ?? '');
       setEndDate(trip.ended_at ?? '');
@@ -100,6 +105,14 @@ export default function TripEditScreen() {
   const budgetOk = budgetInput.ok;
   const canSave = name.trim() !== '' && (isJpy || (rateParse.ok && rateParse.value > 0)) && budgetOk;
   const isAlreadyActive = activeTrip?.id === trip.id;
+
+  /** 通貨の切り替え：前の通貨の入力を覚え、切り替え先の通貨の入力（無ければ空欄＝入力例）を出す。DB へは書かない */
+  function handleCurrencyChange(code: CurrencyCode) {
+    const next = rateTextOnCurrencyChange({ drafts: rateDraftsRef.current, from: currency, to: code, currentText: rate });
+    rateDraftsRef.current = next.drafts;
+    setCurrency(code);
+    setRate(next.text);
+  }
 
   /** 期間の入力チェック。問題があればAlertを出してnullを返す（保存はしない） */
   function validateDates(): { started_at: string | null; ended_at: string | null } | null {
@@ -250,7 +263,7 @@ export default function TripEditScreen() {
             {CURRENCY_CODES.map((code) => {
               const selected = currency === code;
               return (
-                <Pressable key={code} style={[styles.chip, styles.chipRow, selected && styles.chipSelected]} onPress={() => setCurrency(code)}>
+                <Pressable key={code} style={[styles.chip, styles.chipRow, selected && styles.chipSelected]} onPress={() => handleCurrencyChange(code)}>
                   <CurrencyFlagImage currency={code} size={14} outlined />
                   <ThemedText style={[styles.chipText, selected && styles.chipTextSelected]}>{code}</ThemedText>
                 </Pressable>
