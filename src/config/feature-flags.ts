@@ -15,6 +15,7 @@ export const SHOW_PRO = true;
  * __DEV__はMetro接続のdevelopment client（distribution: internal, developmentClient: true）でのみtrueになり、
  * preview/production/TestFlightビルドはJSがrelease modeでバンドルされるため常にfalse。
  * RevenueCat Entitlement・isPro・Pro画面表示・FREE_LIMITSの数値そのものには一切影響しない。
+ * DEV旅レートの「DEV版：プランの切り替え」でプランを選んでいる間は止まる（`config/limits.ts` の `setDevLimitBypassSuspended`・2026-12-02）。
  */
 export const DEV_BYPASS_FREE_LIMITS = __DEV__;
 
