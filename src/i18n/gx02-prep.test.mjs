@@ -61,3 +61,44 @@ test('画面の配線：Web だけマウントの後に端末の言語へ・設�
   ok(/[가-힣]/.test(endonyms.ko), endonyms.ko);
   ok(!/[぀-ヿ]/.test(endonyms['zh-Hant']), endonyms['zh-Hant']);
 });
+
+test('GX-02 のネイティブ（2026-12-01）：iOS の言語のメニューは development のプロファイルだけ・権限の説明文の他言語と小数点は入れない', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const app = JSON.parse(readFileSync('app.json', 'utf8')).expo;
+  // app.json（本番・preview の土台）は plugin を足すだけで設定なし＝Build 9 と同じく iOS の対応言語を宣言しない
+  ok(app.plugins.includes('expo-localization'), 'expo-localization の plugin（設定なし）');
+  equal(app.ios.infoPlist.CFBundleLocalizations, undefined);
+  // 権限の説明文・アプリ名の他言語（`locales`）は訳の確認（H-GX07）とアプリ名（Human）の後。今は ja の説明文だけ
+  equal(app.locales, undefined, 'locales はまだ入れない');
+  equal(app.ios.infoPlist.CFBundleAllowMixedLocalizations, undefined);
+  equal(app.ios.bundleIdentifier, 'com.estep.travelratecamera', 'Bundle ID は変えない');
+  // eas.json：development だけが言語のメニューの印を持つ（production・preview・Pro+ の検証用は持たない）
+  const eas = JSON.parse(readFileSync('eas.json', 'utf8')).build;
+  deepEqual(eas.development.env, { TABIRATE_IOS_LANGUAGE_MENU: '1' });
+  for (const name of ['production', 'preview', 'testflight-proplus-qa']) equal(eas[name].env?.TABIRATE_IOS_LANGUAGE_MENU, undefined, name);
+  // app.config.js：印がある時だけ expo-localization に4言語（アプリの表示言語と同じ並び）。無ければ設定をそのまま返す
+  const dynamic = require('../../app.config.js');
+  const saved = process.env.TABIRATE_IOS_LANGUAGE_MENU;
+  try {
+    delete process.env.TABIRATE_IOS_LANGUAGE_MENU;
+    const base = { plugins: ['expo-router', 'expo-localization'] };
+    equal(dynamic({ config: base }), base, '印が無ければ同じもの');
+    process.env.TABIRATE_IOS_LANGUAGE_MENU = '1';
+    deepEqual(dynamic({ config: base }).plugins, ['expo-router', ['expo-localization', { supportedLocales: { ios: [...C.APP_LANGUAGES] } }]]);
+    deepEqual(base.plugins, ['expo-router', 'expo-localization'], '元の設定を書き換えない');
+  } finally {
+    if (saved === undefined) delete process.env.TABIRATE_IOS_LANGUAGE_MENU;
+    else process.env.TABIRATE_IOS_LANGUAGE_MENU = saved;
+  }
+  // 端末の小数点は #114 の着手条件（0桁の通貨の `1,980`）を決めるまで null のまま
+  ok(/export function deviceDecimalSeparator\(\): DecimalSeparator \| null \{\s*return null;\s*\}/.test(readFileSync('src/utils/decimal-input.ts', 'utf8')));
+  // 端末の言語は多言語が有効な時（今は開発の Build だけ）しか読まない。Web・Node は空を返す方の実装
+  const index = readFileSync('src/i18n/index.ts', 'utf8');
+  ok(index.includes('const native = MULTILINGUAL ? nativePreferredTags() : [];'), '多言語が無効なら getLocales() を呼ばない');
+  const web = await import('./device-locales.ts');
+  deepEqual(web.nativePreferredTags(), []);
+  const native = readFileSync('src/i18n/device-locales.native.ts', 'utf8');
+  ok(native.includes("import { getLocales } from 'expo-localization';"));
+  ok(/try \{\s*return preferredTagsFromLocales\(getLocales\(\)\);\s*\} catch \{\s*return \[\];\s*\}/.test(native), '読めない時は空（Intl へ戻す）');
+});

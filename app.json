@@ -90,7 +90,8 @@
           "calendarPermission": "旅行の予定を、あなたが選んだカレンダーへ追加するために使用します",
           "remindersPermission": false
         }
-      ]
+      ],
+      "expo-localization"
     ],
     "experiments": {
       "typedRoutes": true,

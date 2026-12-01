@@ -6,6 +6,9 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
+      "env": {
+        "TABIRATE_IOS_LANGUAGE_MENU": "1"
+      },
       "ios": {
         "resourceClass": "default"
       }

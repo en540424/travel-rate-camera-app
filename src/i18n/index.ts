@@ -4,7 +4,8 @@
  * ■ 表示言語の決め方（H-GX02 の仮決定：iOS のアプリ別言語を基準にする）
  *   - 端末の言語の一覧から `resolveAppLanguage` で決める。iOS ではアプリ別の言語を変えるとアプリが再起動されるので、
  *     起動時に1回読めば足りる（Expo v56 localization の文書）
- *   - 端末の言語の取得は GX-02 で `expo-localization` に替える。それまでは `Intl` の既定のロケールを使う
+ *   - 端末の言語：iOS・Android は `expo-localization` の `getLocales()`（GX-02・`device-locales.native.ts`。iOS のアプリ別の言語が先頭）、
+ *     Web は `navigator`。どちらも取れない時だけ `Intl` の既定のロケール。多言語が無効な間は端末の言語を読まない
  *   - アプリ内の切り替え（`setLanguage`）は Web と開発画面のためのもの。iOS では権限ダイアログ・StoreKit・通知が
  *     iOS 側の言語に従うので、本番はアプリ内で言語を変えない
  *   - `SHOW_MULTILINGUAL_UI` が false の間は常に日本語（`DEV_MULTILINGUAL_PREVIEW` の時だけ端末の言語・切り替え）
@@ -13,6 +14,7 @@ import { create } from 'zustand';
 
 import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature-flags';
 
+import { nativePreferredTags } from './device-locales';
 import { DICTIONARIES, type MessageKey } from './dict/index';
 import {
   type AppLanguage,
@@ -42,7 +44,9 @@ function intlLocale(): string | undefined {
 type Globals = { navigator?: { languages?: readonly string[]; language?: string }; window?: unknown; document?: unknown };
 
 function deviceTags(): string[] {
-  return collectPreferredTags((globalThis as Globals).navigator, intlLocale());
+  // 多言語が無効（本番の今）なら端末の言語は読まない（どの入口も ja に留まる）。iOS・Android は getLocales() を先に使う
+  const native = MULTILINGUAL ? nativePreferredTags() : [];
+  return native.length > 0 ? native : collectPreferredTags((globalThis as Globals).navigator, intlLocale());
 }
 
 function isWebRuntime(): boolean {
