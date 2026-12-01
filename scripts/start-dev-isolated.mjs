@@ -1,4 +1,4 @@
-// 既存のアプリと並べて入れる開発専用のアプリ（旅レートカメラ DEV・com.estep.travelratecamera.dev）用の開発サーバー。
+// 既存のアプリと並べて入れる開発専用のアプリ（DEV旅レート・com.estep.travelratecamera.dev）用の開発サーバー。
 // eas.json の development-isolated と同じ env で app.config.js を解決してから `expo start --dev-client` を起動する
 // （Expo の文書「Configure multiple app variants」の「Run development server」）。追加の引数（--tunnel 等）はそのまま渡す。
 // QR の scheme は DEV 版だけが持つ `travelratecameraappdev` にする（既定の `exp+travel-rate-camera-app` は正式版の Build も持つため、

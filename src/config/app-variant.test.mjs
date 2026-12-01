@@ -1,5 +1,5 @@
 /**
- * 既存のアプリと並べて入れる開発専用のアプリ（旅レートカメラ DEV・2026-12-01 Human 決定）の設定。
+ * 既存のアプリと並べて入れる開発専用のアプリ（DEV旅レート・2026-12-01 Human 決定）の設定。
  * - 正式の Bundle ID（com.estep.travelratecamera）・表示名・scheme は env が無い時に変わらない（production・preview・development・Pro+ の検証用）
  * - eas.json の development-isolated だけが TABIRATE_APP_VARIANT=dev-isolated を持ち、Bundle ID・ホーム画面の名前（CFBundleDisplayName）・scheme だけを変える
  *   （`name` は変えない＝Xcode のプロジェクト名 `app` を Build で確かめた形のまま）
@@ -57,7 +57,7 @@ test('DEV（development-isolated）：Bundle ID・ホーム画面の名前・sch
   const base = structuredClone(appJson);
   const out = withEnv(env, () => dynamic({ config: base }));
   equal(out.ios.bundleIdentifier, 'com.estep.travelratecamera.dev');
-  equal(out.ios.infoPlist.CFBundleDisplayName, '旅レートカメラ DEV');
+  equal(out.ios.infoPlist.CFBundleDisplayName, 'DEV旅レート');
   equal(out.name, '旅レートカメラ', 'name は変えない（Xcode のプロジェクト名が app のまま）');
   equal(out.scheme, 'travelratecameraappdev');
   ok(out.plugins.some((p) => Array.isArray(p) && p[0] === 'expo-localization'), '言語のメニュー');

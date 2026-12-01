@@ -17,7 +17,8 @@ const VARIANTS = {
     bundleIdentifier: 'com.estep.travelratecamera.dev',
     // ホーム画面の名前（Info.plist の CFBundleDisplayName）だけを変える。`name` を変えると Xcode のプロジェクト名・ターゲット・
     // 実行ファイル名が `app` から別の名前に変わる（英数字だけが残るため）。Build で確かめた形（`app`）のままにする（独立監査 S1）
-    displayName: '旅レートカメラ DEV',
+    // ホーム画面で正式版と見分けやすいよう、区別の語を先頭に置いた短い名前（2026-12-01 Human 指定）
+    displayName: 'DEV旅レート',
     // 既存のアプリと同じ scheme だと、リンクがどちらで開くか決まらない
     scheme: 'travelratecameraappdev',
   },
