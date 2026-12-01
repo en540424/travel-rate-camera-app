@@ -19,6 +19,7 @@ import {
   UTF8_BOM,
   buildCsvFilename,
   buildHistoryCsv,
+  csvLabelsFromTranslator,
   escapeCsvField,
   formatNumberCell,
   sanitizeFilenamePart,
@@ -271,18 +272,20 @@ test('buildHistoryCsv: JPY建ての丸めは見出し行・列数を変えない
   equal(lines[1].split(',').length, CSV_HEADER_KEYS.length);
 });
 
-// 本番（data-management.tsx）が、このテストと同じ「categoryLabelKey＋ja の辞書」をそのまま注入していること。
-// 表示言語の t() に替わると、CSV の分類名が言語に追随して変わってしまう（CSV の言語は画面群 G で決める）
-test('data-management.tsx は CSV のカテゴリー名に ja の辞書の値を注入している（表示言語の t ではない）', () => {
+// 本番（data-management.tsx）が、分類名・見出し・状態を**同じ表示言語の t** から注入していること（H-GX12・2026-12-01 Human 決定A）。
+// 以前は ja 固定だった。表示言語が ja なら、このテストの「categoryLabelKey＋ja の辞書」と同じ値になる（バイト一致は csv-export-ja-bytes.test.mjs）
+test('data-management.tsx は CSV の分類名・見出し・状態を同じ表示言語の t から注入している（ja の辞書と t の混在なし）', () => {
   const src = readFileSync(new URL('../app/data-management.tsx', import.meta.url), 'utf8');
-  ok(src.includes('categoryLabelOf: (slug) => ja[categoryLabelKey(slug)],'));
-  ok(src.includes("import { ja } from '@/i18n/dict/ja';"));
+  ok(src.includes('categoryLabelOf: (slug) => t(categoryLabelKey(slug)),'));
+  ok(src.includes('...csvLabelsFromTranslator(t),'));
   ok(src.includes("import { categoryLabelKey } from '@/config/categories';"));
-  ok(!/categoryLabelOf:[^\n]*\bt\(/.test(src));
-  // 見出しの列名と「状態」の値も ja の辞書の値（このテストの HEADER_LABELS・STATUS_LABELS と同じ組み合わせ）
-  for (const key of Object.keys(HEADER_LABELS)) ok(src.includes(`${key}: ja['csv.header.${key}'],`), key);
-  ok(src.includes("statusLabels: { purchased: ja['csv.status.purchased'], candidate: ja['csv.status.candidate'] },"));
-  ok(!/(headerLabels|statusLabels):[^\n]*\bt\(/.test(src));
+  ok(!src.includes("from '@/i18n/dict/ja'"), 'ja の辞書を直接 import しない');
+  ok(!/\bja\[/.test(src), 'ja の辞書の値を直接引かない');
+  ok(!/(headerLabels|statusLabels|multiCurrencyHeaders):/.test(src), '見出し・状態を画面で個別に組み立てない');
+  // csvLabelsFromTranslator を ja の t で呼ぶと、このテストの HEADER_LABELS・STATUS_LABELS と同じ組み合わせになる
+  const labels = csvLabelsFromTranslator((key) => ja[key]);
+  deepEqual(labels.headerLabels, HEADER_LABELS);
+  deepEqual(labels.statusLabels, STATUS_LABELS);
 });
 
 // ── category（本物のcategoryLabelKey＋jaの辞書を注入） ────────────────

@@ -129,8 +129,11 @@ test('配線：データ管理は記録の基準通貨・丸め・辞書の見�
   const src = readFileSync(new URL('../app/data-management.tsx', import.meta.url), 'utf8');
   ok(src.includes('homeCurrency: row.home_currency'));
   ok(src.includes('roundInHome: roundInHomeCurrency'));
-  ok(src.includes("convertedAmount: t('csv.header.convertedAmount')"));
-  ok(src.includes("convertedCurrency: t('csv.header.convertedCurrency')"));
+  // 円以外の基準通貨の2列の見出しも、ほかの見出しと同じ表示言語の t から（H-GX12。csvLabelsFromTranslator が csv.header.convertedAmount・convertedCurrency を引く）
+  ok(src.includes('...csvLabelsFromTranslator(t),'));
+  const core = readFileSync(new URL('./csv-export-core.ts', import.meta.url), 'utf8');
+  ok(core.includes("convertedAmount: t('csv.header.convertedAmount')"));
+  ok(core.includes("convertedCurrency: t('csv.header.convertedCurrency')"));
 });
 
 /** RFC 4180 の1行を読む（引用符・"" のエスケープ・区切りを含むセル） */

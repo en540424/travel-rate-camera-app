@@ -2,7 +2,9 @@
  * GX-07：CSV の見出しの列名と「状態」の値を辞書（csv.header.*・csv.status.*）へ移した後も、
  * CSV の出力が今まで（辞書化の前＝HEAD c2770d1）と1バイトも変わらないことを固定する。
  *   - 期待値の CSV は、辞書化の前の buildHistoryCsv で同じ入力から作った出力（行の配列）をそのまま埋め込んでいる
- *   - 注入するのは本番（data-management.tsx）と同じ ja の辞書の値。表示言語（en・ko・zh-Hant）の値は CSV に出ない
+ *   - 注入するのは ja の辞書の値。2026-12-01 の H-GX12（Human 決定A）で CSV の言語は表示言語になった（本番は
+ *     `csvLabelsFromTranslator(t)`＋分類名も同じ `t`）。表示言語が ja の時に、その本番と同じ経路でも1バイトも違わないことを末尾のテストで固定する
+ *     （他の3言語の形は `csv-export-i18n.test.mjs`）
  *   - 全カテゴリー（未分類・不明な ID を含む）・購入済み/候補・基準通貨 JPY/USD/KRW・数式や引用符や改行のメモ・NaN/Infinity
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
@@ -142,4 +144,17 @@ test('GX-07：csv-export-core.ts は日本語を持たず、注入が欠けた�
   ok(throwsMsg({ ...base, statusLabels: STATUS_LABELS }, /headerLabels and statusLabels are required/));
   ok(throwsMsg({ ...base, headerLabels: { ...HEADER_LABELS, rate: undefined }, statusLabels: STATUS_LABELS }, /headerLabels\.rate is required/));
   ok(throwsMsg({ ...base, headerLabels: HEADER_LABELS, statusLabels: { purchased: 'x' } }, /statusLabels\.purchased and statusLabels\.candidate/));
+});
+
+test('H-GX12：本番と同じ経路（csvLabelsFromTranslator(ja の t)・分類名も同じ t）でも、円だけ・混在とも以前の出力と1バイトも違わない', async () => {
+  const { createTranslator } = await import('../i18n/i18n-core.ts');
+  const t = createTranslator(DICTIONARIES, 'ja');
+  const prodOpts = { tripName: OPTS.tripName, categoryLabelOf: (slug) => t(categoryLabelKey(slug)), ...CSV.csvLabelsFromTranslator(t), roundInHome: C.roundInHomeCurrency };
+  equal(CSV.buildHistoryCsv(rows().map((r) => ({ ...r, homeCurrency: 'JPY' })), prodOpts), EXPECTED_JPY.join('\r\n'));
+  equal(
+    CSV.buildHistoryCsv(rows().map((r, k) => ({ ...r, homeCurrency: ['USD', 'KRW', 'JPY'][k % 3] })), prodOpts),
+    EXPECTED_MIXED.join('\r\n'),
+  );
+  // 空のデータは見出しの1行だけ（以前と同じ）
+  equal(CSV.buildHistoryCsv([], prodOpts), EXPECTED_JPY[0] + '\r\n');
 });

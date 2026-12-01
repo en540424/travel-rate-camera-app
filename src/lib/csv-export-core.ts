@@ -6,18 +6,23 @@
  * （`speech-locales.ts`・`tts-voice-preferences-core.ts`と同じ規律）。
  * ファイル書き込み・共有は`csv-export-service.ts`側が担う。
  *
+ * ■ CSV の言語＝アプリの表示言語（H-GX12・2026-12-01 Human 決定A）
+ *   見出し・「状態」の値・分類名は**表示言語の同じ1つの翻訳関数**から引く（`csvLabelsFromTranslator`）。
+ *   以前は見出し10列・状態・分類名が ja 固定で、円以外の基準通貨の2列の見出しだけが表示言語という混在だった。
+ *   表示言語が ja なら出力は以前と1バイトも同じ（`csv-export-ja-bytes.test.mjs`）。多言語が無効な本番では表示言語は常に ja。
+ *   **訳すのは表示用の文言だけ**：日時・通貨コード・数値（`String()`・ロケールに依らない「.」）・レート・換算通貨・旅行名・メモは言語で変えない。
+ *
  * ■ カテゴリーラベルは注入で受け取る
  *   `config/categories.ts`の`categoryLabelKey`や辞書を直接importすると相対import
  *   （拡張子無し）になり`node --test`のtype strippingで解決できない。
  *   そのため**ラベル解決関数を引数で受け取る**。呼び出し側は必ず
- *   `config/categories.ts`の`categoryLabelKey`で引いた**ja の辞書の値**（`ja[categoryLabelKey(slug)]`）を渡すこと
- *   （別のcategory mapを作らない。CSV の分類名は表示言語に関わらず ja のまま＝GX-07。`data-management.tsx`が注入する）。
+ *   `config/categories.ts`の`categoryLabelKey`で引いた**表示言語の辞書の値**（`t(categoryLabelKey(slug))`）を渡すこと
+ *   （別のcategory mapを作らない。見出しと同じ `t` を使う。`data-management.tsx`が注入する）。
  *
  * ■ 見出しの列名と「状態」の値も注入で受け取る（GX-07）
- *   このモジュールに日本語の文言を持たない。`headerLabels`（10列の見出し）と`statusLabels`（購入済み・候補）を
- *   呼び出し側が渡す。呼び出し側は**ja の辞書の値**（`csv.header.*`・`csv.status.*`）を渡すこと（CSV の言語は Human の判断待ちで、
- *   今は表示言語に関わらず日本語のまま。画面のキー〈converter.status.* など〉と共用しない）。
- *   円以外の基準通貨を含む時に足す2列の見出し（`multiCurrencyHeaders`）は今のまま別の注入。
+ *   このモジュールに日本語の文言を持たない。`headerLabels`（10列の見出し）・`statusLabels`（購入済み・候補）・
+ *   `multiCurrencyHeaders`（円以外の基準通貨の2列）は、`csvLabelsFromTranslator(t)` で表示言語の辞書（`csv.header.*`・`csv.status.*`）から
+ *   まとめて作る（画面のキー〈converter.status.* など〉と共用しない）。
  */
 
 /** CSVの区切り・改行。Excel/Numbers/Google Sheetsが揃って解釈できるCRLFを使う */
@@ -130,10 +135,10 @@ export const CSV_HEADER_KEYS = [
 
 export type CsvHeaderKey = (typeof CSV_HEADER_KEYS)[number];
 
-/** 見出し10列の文言（列ごと）。呼び出し側は ja の辞書の `csv.header.*` の値を渡す */
+/** 見出し10列の文言（列ごと）。呼び出し側は表示言語の辞書の `csv.header.*` の値を渡す（`csvLabelsFromTranslator`） */
 export type CsvHeaderLabels = Record<CsvHeaderKey, string>;
 
-/** 「状態」列の値。呼び出し側は ja の辞書の `csv.status.*` の値を渡す（画面の `converter.status.*` とは共用しない） */
+/** 「状態」列の値。呼び出し側は表示言語の辞書の `csv.status.*` の値を渡す（画面の `converter.status.*` とは共用しない） */
 export type CsvStatusLabels = { purchased: string; candidate: string };
 
 export type BuildHistoryCsvOptions = {
@@ -141,16 +146,16 @@ export type BuildHistoryCsvOptions = {
   tripName: string;
   /**
    * カテゴリーslug→表示ラベルの変換。
-   * **必ず`config/categories.ts`の`categoryLabelKey`で引いた ja の辞書の値を渡すこと。**
+   * **必ず`config/categories.ts`の`categoryLabelKey`で引いた表示言語の辞書の値（見出しと同じ `t`）を渡すこと。**
    * ここで別のcategory mapを新設しないための注入点。
    */
   categoryLabelOf: (slug: string | null) => string;
   /**
-   * 見出し行の10列の文言。**必ず ja の辞書の `csv.header.*` の値を渡すこと**（GX-07。列の順序は`CSV_HEADER_KEYS`が正）。
+   * 見出し行の10列の文言。**必ず表示言語の辞書の `csv.header.*` の値を渡すこと**（GX-07。列の順序は`CSV_HEADER_KEYS`が正）。
    * 型でも実行時でも必須（渡し忘れて見出しが空のCSVを書き出さない）
    */
   headerLabels: CsvHeaderLabels;
-  /** 「状態」列の値（購入済み・候補）。**必ず ja の辞書の `csv.status.*` の値を渡すこと**（GX-07）。必須 */
+  /** 「状態」列の値（購入済み・候補）。**必ず表示言語の辞書の `csv.status.*` の値を渡すこと**（GX-07）。必須 */
   statusLabels: CsvStatusLabels;
   /**
    * 基準通貨の桁で1件の額を丸める（GX-06 段階 c-3・S8：このモジュールは値の import を持たないので注入する）。
@@ -177,6 +182,34 @@ function assertCsvLabels(options: BuildHistoryCsvOptions): void {
   if (typeof statusLabels.purchased !== 'string' || typeof statusLabels.candidate !== 'string') {
     throw new Error('buildHistoryCsv: statusLabels.purchased and statusLabels.candidate are required');
   }
+}
+
+/** CSV の文言の辞書キー（見出し10列・円以外の基準通貨の2列・状態の2値）。値は各言語の辞書にある */
+export type CsvLabelKey =
+  | `csv.header.${CsvHeaderKey}`
+  | 'csv.header.convertedAmount'
+  | 'csv.header.convertedCurrency'
+  | 'csv.status.purchased'
+  | 'csv.status.candidate';
+
+/** CSV の見出し・状態・円以外の基準通貨の見出しを、1つの翻訳関数から作った組 */
+export type CsvLabels = Required<Pick<BuildHistoryCsvOptions, 'headerLabels' | 'statusLabels' | 'multiCurrencyHeaders'>>;
+
+/**
+ * CSV の文言を表示言語の翻訳関数1つから作る（H-GX12）。見出し・状態・円以外の基準通貨の見出しが
+ * 同じ言語になる（混在させない）。呼び出し側は分類名も同じ `t` で引くこと（`t(categoryLabelKey(slug))`）。
+ */
+export function csvLabelsFromTranslator(t: (key: CsvLabelKey) => string): CsvLabels {
+  const headerLabels = {} as CsvHeaderLabels;
+  for (const key of CSV_HEADER_KEYS) headerLabels[key] = t(`csv.header.${key}`);
+  return {
+    headerLabels,
+    statusLabels: { purchased: t('csv.status.purchased'), candidate: t('csv.status.candidate') },
+    multiCurrencyHeaders: {
+      convertedAmount: t('csv.header.convertedAmount'),
+      convertedCurrency: t('csv.header.convertedCurrency'),
+    },
+  };
 }
 
 /** 'JPY' 以外の基準通貨の記録があるか（あれば見出しと列を変える。無ければ今と同じ CSV） */

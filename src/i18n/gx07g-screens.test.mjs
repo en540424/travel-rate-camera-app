@@ -138,25 +138,28 @@ test('データ管理：画面の ja は従来の文と1文字も違わない（
   equal(ja('converter.status.purchased'), '購入済み');
 });
 
-test('データ管理：CSV の中身（見出し・状態・カテゴリー名）は画面のキーと共用せず、ja の辞書の値のまま', () => {
+test('データ管理：CSV の中身（見出し・状態・カテゴリー名）は画面のキーと共用せず、すべて同じ表示言語の t から（H-GX12）', () => {
   const dm = src('../app/data-management.tsx');
-  // カテゴリー名は ja の辞書を直接引く（表示言語の t ではない）
-  ok(dm.includes('categoryLabelOf: (slug) => ja[categoryLabelKey(slug)]'));
-  // 円以外の追加の2列の見出しだけが、表示言語の t() で引く csv.* のキー（今のまま。CSV の言語は Human の判断待ち）
-  const csvKeys = [...dm.matchAll(/t\('(csv\.[^']+)'\)/g)].map((m) => m[1]);
-  deepEqual(csvKeys, ['csv.header.convertedAmount', 'csv.header.convertedCurrency']);
+  // 2026-12-01 Human 決定A：CSV の言語＝表示言語。分類名も見出し・状態と同じ t（以前の ja 固定＋2列だけ t の混在を解消）
+  ok(dm.includes('categoryLabelOf: (slug) => t(categoryLabelKey(slug))'));
   // 画面のキー（dataManagement.*）は buildHistoryCsv の呼び出しの中に入っていない
   const csvCall = dm.slice(dm.indexOf('buildHistoryCsv('), dm.indexOf('shareCsv(buildCsvFilename'));
   ok(!csvCall.includes("t('dataManagement."));
   ok(!csvCall.includes("t('common."));
-  // 見出しの10列と「状態」の2つは、ja の辞書の値（csv.header.*・csv.status.*）を直接引いて注入する（t() ではない）
-  const headerKeys = ['savedAt', 'entryDate', 'tripName', 'category', 'memo', 'status', 'currency', 'amount', 'convertedAmountJpy', 'rate'];
-  const injected = [...csvCall.matchAll(/(\w+): ja\['(csv\.header\.\w+)'\]/g)].map((m) => [m[1], m[2]]);
-  deepEqual(injected, headerKeys.map((k) => [k, `csv.header.${k}`]));
-  ok(csvCall.includes("statusLabels: { purchased: ja['csv.status.purchased'], candidate: ja['csv.status.candidate'] }"));
-  // 見出し・状態の注入には t( を使っていない（headerLabels から statusLabels の行まで）
-  const labelsBlock = csvCall.slice(csvCall.indexOf('headerLabels:'), csvCall.indexOf('roundInHome:'));
-  ok(labelsBlock.length > 0 && !/\bt\(/.test(labelsBlock));
+  // 見出しの10列・円以外の2列・「状態」の2つは csvLabelsFromTranslator(t) の1か所で、csv.* のキーだけから作る
+  ok(csvCall.includes('...csvLabelsFromTranslator(t),'));
+  ok(!/\bja\[/.test(dm) && !dm.includes("from '@/i18n/dict/ja'"), 'ja の辞書の値を混ぜない');
+  ok(!/(headerLabels|statusLabels|multiCurrencyHeaders):/.test(csvCall), '画面で個別に組み立てない');
+  const coreSrc = src('../lib/csv-export-core.ts');
+  const fn = coreSrc.slice(coreSrc.indexOf('export function csvLabelsFromTranslator'), coreSrc.indexOf('export function hasNonJpyHome'));
+  const keysInFn = [...fn.matchAll(/t\(['`]([^'`]+)['`]\)/g)].map((m) => m[1]).sort();
+  deepEqual(keysInFn, [
+    'csv.header.${key}',
+    'csv.header.convertedAmount',
+    'csv.header.convertedCurrency',
+    'csv.status.candidate',
+    'csv.status.purchased',
+  ]);
   // 画面のキー（converter.status.* など）とは共用しない
   ok(!csvCall.includes('converter.status'));
   // CSV を組み立てる処理部は日本語を持たない（見出し・状態は呼び出し側から注入される）

@@ -10,8 +10,7 @@ import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
 import { useT } from '@/i18n';
-import { ja } from '@/i18n/dict/ja';
-import { buildCsvFilename, buildHistoryCsv, withUtf8Bom } from '@/lib/csv-export-core';
+import { buildCsvFilename, buildHistoryCsv, csvLabelsFromTranslator, withUtf8Bom } from '@/lib/csv-export-core';
 import { shareCsv, type CsvShareResult } from '@/lib/csv-export-service';
 import { color, radius, shadow } from '@/theme/tokens';
 import { roundInHomeCurrency } from '@/utils/home-currency-core';
@@ -140,31 +139,14 @@ export default function DataManagementScreen() {
               // 記録の基準通貨（読み出し時に付く）。全記録が 'JPY' なら CSV は今と同じ（GX-06 段階 c-3）
               homeCurrency: row.home_currency,
             })),
-            // カテゴリー名は config/categories.ts の labelKey を唯一の正とする（別mapを作らない）。
-            // CSV は書き出す文字列なので、表示言語に関わらず ja の辞書の値を使い続ける（CSV の言語は画面群 G で決める。GX-07）
+            // CSV の言語＝表示言語（H-GX12・Human 決定A）。見出し・状態・円以外の基準通貨の見出し・分類名を、
+            // すべて同じ表示言語の t から引く（混在させない）。多言語が無効な本番では t は常に ja＝出力は以前と同じ。
+            // カテゴリー名は config/categories.ts の labelKey を唯一の正とする（別mapを作らない）
             {
               tripName: activeTrip.name,
-              categoryLabelOf: (slug) => ja[categoryLabelKey(slug)],
-              // 見出しの列名と「状態」の値も ja の辞書の値（csv.header.*・csv.status.*。画面のキーとは共用しない）。
-              // 表示言語の t() ではない＝CSV の出力は今の日本語のまま（CSV の言語は Human の判断待ち）
-              headerLabels: {
-                savedAt: ja['csv.header.savedAt'],
-                entryDate: ja['csv.header.entryDate'],
-                tripName: ja['csv.header.tripName'],
-                category: ja['csv.header.category'],
-                memo: ja['csv.header.memo'],
-                status: ja['csv.header.status'],
-                currency: ja['csv.header.currency'],
-                amount: ja['csv.header.amount'],
-                convertedAmountJpy: ja['csv.header.convertedAmountJpy'],
-                rate: ja['csv.header.rate'],
-              },
-              statusLabels: { purchased: ja['csv.status.purchased'], candidate: ja['csv.status.candidate'] },
+              categoryLabelOf: (slug) => t(categoryLabelKey(slug)),
+              ...csvLabelsFromTranslator(t),
               roundInHome: roundInHomeCurrency,
-              multiCurrencyHeaders: {
-                convertedAmount: t('csv.header.convertedAmount'),
-                convertedCurrency: t('csv.header.convertedCurrency'),
-              },
             },
           ),
         );
