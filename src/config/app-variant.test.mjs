@@ -1,7 +1,8 @@
 /**
  * 既存のアプリと並べて入れる開発専用のアプリ（旅レートカメラ DEV・2026-12-01 Human 決定）の設定。
  * - 正式の Bundle ID（com.estep.travelratecamera）・表示名・scheme は env が無い時に変わらない（production・preview・development・Pro+ の検証用）
- * - eas.json の development-isolated だけが TABIRATE_APP_VARIANT=dev-isolated を持ち、Bundle ID・表示名・scheme だけを変える
+ * - eas.json の development-isolated だけが TABIRATE_APP_VARIANT=dev-isolated を持ち、Bundle ID・ホーム画面の名前（CFBundleDisplayName）・scheme だけを変える
+ *   （`name` は変えない＝Xcode のプロジェクト名 `app` を Build で確かめた形のまま）
  * - 知らない値・想定と違う app.json では止める（黙って正式の Bundle ID の Build を作らない）
  */
 import { deepEqual, equal, ok, throws } from 'node:assert/strict';
@@ -11,8 +12,10 @@ import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const dynamic = require('../../app.config.js');
-const appJson = JSON.parse(readFileSync('app.json', 'utf8')).expo;
-const eas = JSON.parse(readFileSync('eas.json', 'utf8')).build;
+const root = new URL('../../', import.meta.url);
+const read = (f) => readFileSync(new URL(f, root), 'utf8');
+const appJson = JSON.parse(read('app.json')).expo;
+const eas = JSON.parse(read('eas.json')).build;
 
 function withEnv(vars, fn) {
   const keys = ['TABIRATE_APP_VARIANT', 'TABIRATE_IOS_LANGUAGE_MENU'];
@@ -40,10 +43,13 @@ test('正式のアプリの値は app.json のまま（env が無い・言語の
     equal(out.ios.bundleIdentifier, 'com.estep.travelratecamera', name);
     equal(out.name, '旅レートカメラ', name);
     equal(out.scheme, 'travelratecameraapp', name);
+    equal(out.ios.infoPlist.CFBundleDisplayName, undefined, name);
   }
+  // env が無い時は app.json の値をそのまま返す（何も足さない・変えない）
+  deepEqual(withEnv({}, () => dynamic({ config: structuredClone(appJson) })), appJson);
 });
 
-test('DEV（development-isolated）：Bundle ID・表示名・scheme だけが変わり、言語のメニューも出る', () => {
+test('DEV（development-isolated）：Bundle ID・ホーム画面の名前・scheme だけが変わり、言語のメニューも出る', () => {
   const env = profileEnv('development-isolated');
   deepEqual(env, { TABIRATE_IOS_LANGUAGE_MENU: '1', TABIRATE_APP_VARIANT: 'dev-isolated' });
   equal(eas['development-isolated'].developmentClient, true);
@@ -51,12 +57,14 @@ test('DEV（development-isolated）：Bundle ID・表示名・scheme だけが�
   const base = structuredClone(appJson);
   const out = withEnv(env, () => dynamic({ config: base }));
   equal(out.ios.bundleIdentifier, 'com.estep.travelratecamera.dev');
-  equal(out.name, '旅レートカメラ DEV');
+  equal(out.ios.infoPlist.CFBundleDisplayName, '旅レートカメラ DEV');
+  equal(out.name, '旅レートカメラ', 'name は変えない（Xcode のプロジェクト名が app のまま）');
   equal(out.scheme, 'travelratecameraappdev');
   ok(out.plugins.some((p) => Array.isArray(p) && p[0] === 'expo-localization'), '言語のメニュー');
   // 変えたもの以外は同じ（infoPlist・権限の説明文・plugin の並び・projectId）
   const dev = withEnv(profileEnv('development'), () => dynamic({ config: structuredClone(appJson) }));
-  deepEqual({ ...out, name: dev.name, scheme: dev.scheme, ios: { ...out.ios, bundleIdentifier: dev.ios.bundleIdentifier } }, dev);
+  const { CFBundleDisplayName: _shown, ...restPlist } = out.ios.infoPlist;
+  deepEqual({ ...out, scheme: dev.scheme, ios: { ...out.ios, bundleIdentifier: dev.ios.bundleIdentifier, infoPlist: restPlist } }, dev);
   equal(out.extra.eas.projectId, appJson.extra.eas.projectId);
   // 元の設定を書き換えない
   equal(base.ios.bundleIdentifier, 'com.estep.travelratecamera');
@@ -73,9 +81,11 @@ test('知らない値・想定と違う Bundle ID では止める', () => {
 });
 
 test('開発サーバーの起動の script は development-isolated と同じ env で expo start --dev-client を起動する', () => {
-  const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+  const pkg = JSON.parse(read('package.json'));
   equal(pkg.scripts['start:dev-isolated'], 'node scripts/start-dev-isolated.mjs');
-  const script = readFileSync('scripts/start-dev-isolated.mjs', 'utf8');
+  const script = read('scripts/start-dev-isolated.mjs');
   ok(script.includes("TABIRATE_APP_VARIANT: 'dev-isolated'") && script.includes("TABIRATE_IOS_LANGUAGE_MENU: '1'"));
-  ok(script.includes("['expo', 'start', '--dev-client'"));
+  // QR の scheme は DEV 版だけのもの（正式版の Build も持つ exp+travel-rate-camera-app を使わない）・shell を使わない
+  ok(script.includes("[cli, 'start', '--dev-client', '--scheme', 'travelratecameraappdev'"));
+  ok(!/shell:\s*true/.test(script));
 });

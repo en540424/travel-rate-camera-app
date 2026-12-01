@@ -6,7 +6,7 @@
  *    多言語の画面（SHOW_MULTILINGUAL_UI）は false のままなので、本番で言語のメニューを出すと「英語を選んでも画面は日本語」になるため。
  *    本番にも入れるのは、多言語を有効にする時（GX-02 の残り・RELEASE_PREP.md）。
  * 2. 既存のアプリと並べて入れる開発専用のアプリ（2026-12-01 Human 決定・env の TABIRATE_APP_VARIANT=dev-isolated＝
- *    eas.json の development-isolated だけ）：Bundle ID・表示名・URL scheme だけを変える。iOS はアプリごとに保存領域を分けるので、
+ *    eas.json の development-isolated だけ）：Bundle ID・ホーム画面の名前・URL scheme だけを変える。iOS はアプリごとに保存領域を分けるので、
  *    既存のアプリ（com.estep.travelratecamera）の DB・写真・設定には触れない。正式の Bundle ID は変えない。
  *    Expo の文書「Configure multiple app variants」（https://docs.expo.dev/tutorial/eas/multiple-app-variants/）の方式。
  */
@@ -15,7 +15,9 @@ const IOS_APP_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hant'];
 const VARIANTS = {
   'dev-isolated': {
     bundleIdentifier: 'com.estep.travelratecamera.dev',
-    name: '旅レートカメラ DEV',
+    // ホーム画面の名前（Info.plist の CFBundleDisplayName）だけを変える。`name` を変えると Xcode のプロジェクト名・ターゲット・
+    // 実行ファイル名が `app` から別の名前に変わる（英数字だけが残るため）。Build で確かめた形（`app`）のままにする（独立監査 S1）
+    displayName: '旅レートカメラ DEV',
     // 既存のアプリと同じ scheme だと、リンクがどちらで開くか決まらない
     scheme: 'travelratecameraappdev',
   },
@@ -44,9 +46,12 @@ function withVariant(config, name) {
   if (config.ios?.bundleIdentifier !== 'com.estep.travelratecamera') throw new Error('app.json の ios.bundleIdentifier が想定と違う（app.config.js）');
   return {
     ...config,
-    name: variant.name,
     scheme: variant.scheme,
-    ios: { ...config.ios, bundleIdentifier: variant.bundleIdentifier },
+    ios: {
+      ...config.ios,
+      bundleIdentifier: variant.bundleIdentifier,
+      infoPlist: { ...config.ios.infoPlist, CFBundleDisplayName: variant.displayName },
+    },
   };
 }
 
