@@ -10,9 +10,17 @@ const IOS_APP_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hant'];
 
 module.exports = ({ config }) => {
   if (process.env.TABIRATE_IOS_LANGUAGE_MENU !== '1') return config;
+  let found = 0;
   const plugins = (config.plugins ?? []).map((plugin) => {
-    const name = Array.isArray(plugin) ? plugin[0] : plugin;
-    return name === 'expo-localization' ? ['expo-localization', { supportedLocales: { ios: IOS_APP_LANGUAGES } }] : plugin;
+    // app.json では設定なしの文字列で置く（設定を持たせると、ここで丸ごと置き換えて消してしまうため止める）
+    if (plugin !== 'expo-localization') {
+      if (Array.isArray(plugin) && plugin[0] === 'expo-localization') throw new Error('app.json の expo-localization は設定なしの文字列で置く（app.config.js）');
+      return plugin;
+    }
+    found += 1;
+    return ['expo-localization', { supportedLocales: { ios: IOS_APP_LANGUAGES } }];
   });
+  // 言語のメニューを頼んだのに plugin が無い時は、黙って宣言の無い Build を作らない
+  if (found !== 1) throw new Error('app.json の plugins に expo-localization が1つ要る（app.config.js）');
   return { ...config, plugins };
 };

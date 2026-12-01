@@ -156,6 +156,8 @@ LPはVercelで公開済み。2026-09-12 時点で全URL **HTTP 200** を確認:
 **1〜5がすべて揃い、HumanがGOを出すまで production Build は実行しない。**
 App Store submission も同様にHuman承認後。
 
+> **GX-02 の iOS の対応言語（2026-12-01 追加）**：`CFBundleLocalizations`（iOS の「設定 → 旅レートカメラ → 言語」）は `eas.json` の `development` の env `TABIRATE_IOS_LANGUAGE_MENU=1` の時だけ `app.config.js` が足す。production・preview・`testflight-proplus-qa` は Build 9 と同じく宣言しない（`SHOW_MULTILINGUAL_UI=false` の間に言語のメニューを出すと「英語を選んでも画面は日本語」になるため）。**多言語を公開する production Build の前に**、本番にも宣言するか（権限の説明文・アプリ名の他言語＝`locales` と一緒に）を決める。`expo-localization` 自体は全プロファイルに入るが、本番の JS は端末の言語を読まない（`src/i18n/index.ts` の `deviceTags`）。
+
 ---
 
 ## 7. icon / splash / 権限の詳細監査（2026-09-12 追加）

@@ -4,7 +4,7 @@
  *   2. アプリ内の言語の切り替えを出す条件（H-GX02：開発のプレビューと、多言語を有効にした後の Web だけ。本番の iPhone は出さない）
  *   3. Web はマウントの後にブラウザの言語へ切り替える（初回の描画は ja のまま・多言語が無効なら何もしない）
  */
-import { deepEqual, equal, ok } from 'node:assert/strict';
+import { deepEqual, equal, ok, throws } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
@@ -87,6 +87,9 @@ test('GX-02 のネイティブ（2026-12-01）：iOS の言語のメニューは
     process.env.TABIRATE_IOS_LANGUAGE_MENU = '1';
     deepEqual(dynamic({ config: base }).plugins, ['expo-router', ['expo-localization', { supportedLocales: { ios: [...C.APP_LANGUAGES] } }]]);
     deepEqual(base.plugins, ['expo-router', 'expo-localization'], '元の設定を書き換えない');
+    // plugin が無い・設定つきで置かれている時は黙って続けない（宣言の無い Build・設定の上書きを防ぐ）
+    throws(() => dynamic({ config: { plugins: ['expo-router'] } }), /expo-localization が1つ要る/);
+    throws(() => dynamic({ config: { plugins: [['expo-localization', { supportsRTL: true }]] } }), /設定なしの文字列/);
   } finally {
     if (saved === undefined) delete process.env.TABIRATE_IOS_LANGUAGE_MENU;
     else process.env.TABIRATE_IOS_LANGUAGE_MENU = saved;
