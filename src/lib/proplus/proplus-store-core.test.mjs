@@ -117,6 +117,9 @@ test('操作のエラーの文：ja は置き換え前と同じ文、en は日�
     const ev = S.addEvent(s, { tripId: 1, title: '予定', startsLocal: '2026-11-21T10:00', tz: 'Asia/Tokyo' }, c);
     s = ev.state;
     return {
+      // 検証エラーも clock.t を通る（Fable 5.2 の監査 S1：addPlace・updatePlace の validatePlaceInput の配線）
+      addPlaceInvalid: S.addPlace(s, { name: '' }, c).errors,
+      updatePlaceInvalid: S.updatePlace(s, place.value.id, { name: '' }, c).errors,
       updatePlace: S.updatePlace(s, 'nope', { name: 'x' }, c).errors,
       deletePlace: S.deletePlace(s, 'nope', c).errors,
       setRecordPlace: S.setRecordPlace(s, 1, 'nope', c).errors,
@@ -127,6 +130,8 @@ test('操作のエラーの文：ja は置き換え前と同じ文、en は日�
     };
   };
   assert.deepEqual(run(clock(tJa)), {
+    addPlaceInvalid: ['店名・地点名を入力してください'],
+    updatePlaceInvalid: ['店名・地点名を入力してください'],
     updatePlace: ['場所が見つかりません'],
     deletePlace: ['場所が見つかりません'],
     setRecordPlace: ['場所が見つかりません'],

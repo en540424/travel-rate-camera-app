@@ -3,6 +3,7 @@
  * 実行：node --test src/lib/proplus/proplus-core.test.mjs（npm test に含まれる）
  */
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 import { test } from 'node:test';
 
 import {
@@ -15,6 +16,13 @@ import {
 } from './trip-events-core.ts';
 import { canEditProPlusData, canViewProPlusData, getProPlusAccess } from './proplus-access-core.ts';
 
+// 場所の検証エラーの文は翻訳関数を渡して作る（GX-07）。ja では置き換え前と同じ文、en では日本語が混ざらない
+register('./ts-resolve-hook.mjs', import.meta.url);
+const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+const { createTranslator } = await import('../../i18n/i18n-core.ts');
+const tJa = createTranslator(DICTIONARIES, 'ja');
+const tEn = createTranslator(DICTIONARIES, 'en');
+
 const place = (over) => ({
   id: 'p1', name: '店', lat: null, lng: null, coordSource: null, applePlaceId: null, memo: '', tripId: 1,
   createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-20T00:00:00Z', deletedAt: null, ...over,
@@ -26,18 +34,43 @@ const ev = (over) => ({
 
 // ── 場所 ──
 test('場所：店名は必須・座標は両方あるか両方無いか・範囲外は拒否', () => {
-  assert.equal(validatePlaceInput({ name: '  ' }).ok, false);
-  assert.equal(validatePlaceInput({ name: 'a', lat: 10 }).ok, false);
-  assert.equal(validatePlaceInput({ name: 'a', lat: 91, lng: 0 }).ok, false);
-  assert.equal(validatePlaceInput({ name: 'a', lat: 'x', lng: '2' }).ok, false);
-  assert.equal(validatePlaceInput({ name: 'a'.repeat(61) }).ok, false);
-  const ok = validatePlaceInput({ name: ' パン屋 ', lat: '48.85', lng: '2.35' });
+  assert.equal(validatePlaceInput({ name: '  ' }, tJa).ok, false);
+  assert.equal(validatePlaceInput({ name: 'a', lat: 10 }, tJa).ok, false);
+  assert.equal(validatePlaceInput({ name: 'a', lat: 91, lng: 0 }, tJa).ok, false);
+  assert.equal(validatePlaceInput({ name: 'a', lat: 'x', lng: '2' }, tJa).ok, false);
+  assert.equal(validatePlaceInput({ name: 'a'.repeat(61) }, tJa).ok, false);
+  const ok = validatePlaceInput({ name: ' パン屋 ', lat: '48.85', lng: '2.35' }, tJa);
   assert.equal(ok.ok, true);
   assert.deepEqual([ok.value.name, ok.value.lat, ok.value.lng, ok.value.coordSource], ['パン屋', 48.85, 2.35, 'manual']);
-  const gps = validatePlaceInput({ name: 'a', lat: 1, lng: 2, coordSource: 'device_gps' });
+  const gps = validatePlaceInput({ name: 'a', lat: 1, lng: 2, coordSource: 'device_gps' }, tJa);
   assert.equal(gps.value.coordSource, 'device_gps');
-  const noCoord = validatePlaceInput({ name: 'a', lat: '', lng: '', coordSource: 'device_gps' });
+  const noCoord = validatePlaceInput({ name: 'a', lat: '', lng: '', coordSource: 'device_gps' }, tJa);
   assert.equal(noCoord.value.coordSource, null, '座標が無ければ取得元も無し');
+});
+
+test('場所：検証エラーの文は ja が置き換え前と同じ・項目と順は不変、en は日本語が混ざらない', () => {
+  const JA = /[぀-ヿ㐀-鿿]/;
+  const cases = [
+    [{ name: '  ' }, ['店名・地点名を入力してください']],
+    [{ name: 'a'.repeat(61) }, ['店名・地点名は60文字までです']],
+    [{ name: 'a', memo: 'm'.repeat(501) }, ['メモは500文字までです']],
+    [{ name: 'a', lat: 'x', lng: '2' }, ['緯度・経度は数値で入力してください']],
+    [{ name: 'a', lat: 10 }, ['緯度と経度は両方入力してください']],
+    [{ name: 'a', lat: 91, lng: 181 }, ['緯度は-90〜90の範囲です', '経度は-180〜180の範囲です']],
+    [{ name: '', memo: 'm'.repeat(501), lat: 'x', lng: 1 }, ['店名・地点名を入力してください', 'メモは500文字までです', '緯度・経度は数値で入力してください']],
+  ];
+  for (const [input, expected] of cases) {
+    const ja = validatePlaceInput(input, tJa);
+    assert.equal(ja.ok, false);
+    assert.deepEqual(ja.errors, expected);
+    const en = validatePlaceInput(input, tEn);
+    assert.equal(en.ok, false);
+    assert.equal(en.errors.length, expected.length, '検証の判定（項目の数）は言語で変わらない');
+    for (const e of en.errors) assert.ok(!JA.test(e), `日本語が混ざっている: ${e}`);
+  }
+  // 通る入力は言語に関係なく同じ値（検証の判定は翻訳関数に依らない）
+  const input = { name: ' パン屋 ', lat: '48.85', lng: '2.35', memo: ' m ' };
+  assert.deepEqual(validatePlaceInput(input, tEn), validatePlaceInput(input, tJa));
 });
 
 test('場所：距離（パリ〜ロンドン約344km）と表示', () => {

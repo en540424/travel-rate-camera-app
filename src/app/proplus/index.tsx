@@ -20,17 +20,17 @@ export default function ProPlusHome() {
   const events = data.events.filter((e) => e.deletedAt === null).length;
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
-      {PRO_PLUS_SIMULATED && <Notice>開発用ビルドのため、Pro+を契約中として表示しています（本番では表示されません）。</Notice>}
-      {PRO_PLUS_QA && <Notice>Pro+の検証用ビルドです（審査・一般公開には使いません）。契約はSandboxの購入状態で判定しています。</Notice>}
+      {PRO_PLUS_SIMULATED && <Notice>{t('proplus.home.devNotice')}</Notice>}
+      {PRO_PLUS_QA && <Notice>{t('proplus.home.qaNotice')}</Notice>}
       <AccessNotice access={access} blocked={blockedReason} />
       <SectionCard padding={0}>
-        <SettingRow label="買い物マップ" value={`${places}か所`} onPress={() => router.push('/proplus/map')} />
-        <SettingRow label="旅行の予定" value={`${events}件`} onPress={() => router.push('/proplus/schedule')} />
-        <SettingRow label="AI翻訳" onPress={() => router.push('/proplus/ai-translate')} />
+        <SettingRow label={t('proplus.feature.map.title')} value={t('proplus.home.placeCount', { count: places })} onPress={() => router.push('/proplus/map')} />
+        <SettingRow label={t('proplus.feature.schedule.title')} value={t('proplus.home.eventCount', { count: events })} onPress={() => router.push('/proplus/schedule')} />
+        <SettingRow label={t('proplus.compare.aiTranslate')} onPress={() => router.push('/proplus/ai-translate')} />
       </SectionCard>
       {/* 3プランの比較・購入・アップグレード・復元・現在の契約。既存のProの利用者のアップグレードもここから */}
       <SectionCard padding={0}>
-        <SettingRow label="Pro+のプラン" value={tierLabel(planTier, t)} onPress={() => router.push('/proplus/plans')} />
+        <SettingRow label={t('nav.proplus.plans')} value={tierLabel(planTier, t)} onPress={() => router.push('/proplus/plans')} />
       </SectionCard>
     </ScrollView>
   );

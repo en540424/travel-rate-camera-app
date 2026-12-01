@@ -1,5 +1,5 @@
 /**
- * Pro+ 買い物マップ：保存地点の純粋ロジック（import 0件・`node --test`で検証）。
+ * Pro+ 買い物マップ：保存地点の純粋ロジック（値のimport 0件・`node --test`で検証）。
  *
  * 設計の正本：Vault `旅レートカメラ_ProPlus中核3機能_技術設計・原価制御_2026-11-04` §2・§3-2。
  * - 保存するのは「端末GPSの座標」「利用者が入力した店名・座標」「Apple Place ID」だけ。
@@ -7,7 +7,9 @@
  *   'device_gps' | 'manual' | null のみで、検索由来の値を表す種類を持たない
  * - 場所は旅行に固定しない（別の旅行での再訪を表せる）。旅行との関係は記録・予定の側から引く
  * - 削除は論理削除（`deletedAt`）
+ * - 検証エラーの文（保存の前に利用者へ見せる文）は、呼び出し側が渡す翻訳関数 `t` で作る（GX-07。ここは `useT`・`getT` を呼ばない）
  */
+import type { TypedTranslator } from '@/i18n';
 
 export type CoordSource = 'device_gps' | 'manual';
 
@@ -64,21 +66,21 @@ function toCoord(v: number | string | null | undefined): number | null | 'invali
 }
 
 /** 入力を検証して保存できる形にする。座標は緯度・経度の両方があるか、両方無いかのどちらか。 */
-export function validatePlaceInput(input: PlaceInput): PlaceValidation {
+export function validatePlaceInput(input: PlaceInput, t: TypedTranslator): PlaceValidation {
   const errors: string[] = [];
   const name = (input.name ?? '').trim();
-  if (name === '') errors.push('店名・地点名を入力してください');
-  if (name.length > PLACE_NAME_MAX) errors.push(`店名・地点名は${PLACE_NAME_MAX}文字までです`);
+  if (name === '') errors.push(t('proplus.place.error.nameRequired'));
+  if (name.length > PLACE_NAME_MAX) errors.push(t('proplus.place.error.nameTooLong', { max: PLACE_NAME_MAX }));
   const memo = (input.memo ?? '').trim();
-  if (memo.length > PLACE_MEMO_MAX) errors.push(`メモは${PLACE_MEMO_MAX}文字までです`);
+  if (memo.length > PLACE_MEMO_MAX) errors.push(t('proplus.place.error.memoTooLong', { max: PLACE_MEMO_MAX }));
 
   const lat = toCoord(input.lat);
   const lng = toCoord(input.lng);
-  if (lat === 'invalid' || lng === 'invalid') errors.push('緯度・経度は数値で入力してください');
-  else if ((lat === null) !== (lng === null)) errors.push('緯度と経度は両方入力してください');
+  if (lat === 'invalid' || lng === 'invalid') errors.push(t('proplus.place.error.coordInvalid'));
+  else if ((lat === null) !== (lng === null)) errors.push(t('proplus.place.error.coordPair'));
   else if (lat !== null && lng !== null) {
-    if (lat < -90 || lat > 90) errors.push('緯度は-90〜90の範囲です');
-    if (lng < -180 || lng > 180) errors.push('経度は-180〜180の範囲です');
+    if (lat < -90 || lat > 90) errors.push(t('proplus.place.error.latRange'));
+    if (lng < -180 || lng > 180) errors.push(t('proplus.place.error.lngRange'));
   }
   if (errors.length) return { ok: false, errors };
 

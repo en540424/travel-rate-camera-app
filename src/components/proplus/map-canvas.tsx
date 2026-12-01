@@ -5,14 +5,16 @@
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
 
 import type { MapCanvasProps } from './map-canvas.types';
 
 export function MapCanvas({ pins, height = 160 }: MapCanvasProps) {
+  const t = useT();
   return (
     <View style={[styles.box, { height }]}>
-      <ThemedText style={styles.text}>この環境では地図を表示できません（ピン {pins.length}件）。一覧から外部の地図アプリで開けます。</ThemedText>
+      <ThemedText style={styles.text}>{t('proplus.map.canvas.unavailable', { count: pins.length })}</ThemedText>
     </View>
   );
 }

@@ -3,20 +3,24 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { useT, type TypedTranslator } from '@/i18n';
 import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
 import { color, radius, spacing } from '@/theme/tokens';
 
 export function AccessNotice({ access, blocked }: { access: ProPlusAccess; blocked?: string | null }) {
+  const t = useT();
   if (blocked) {
-    return (
-      <Notice tone="danger">
-        Pro+のデータを読み込めませんでした（{blocked}）。データを守るため、保存を止めています。アプリを更新してから開き直してください。
-      </Notice>
-    );
+    return <Notice tone="danger">{t('proplus.ui.access.blocked', { reason: blocked })}</Notice>;
   }
-  if (access === 'read_only') return <Notice>Pro+の契約が無いため閲覧のみです。保存した場所・予定は消えません。</Notice>;
-  if (access === 'upsell') return <Notice>Pro+の機能です。Pro+のプランは「Pro+のプラン」から確認できます。</Notice>;
+  if (access === 'read_only') return <Notice>{t('proplus.ui.access.readOnly')}</Notice>;
+  if (access === 'upsell') return <Notice>{t('proplus.ui.access.upsell')}</Notice>;
   return null;
+}
+
+/** 行の補足を「A・B・C」の形に連ねる。空（null・空文字）は飛ばし、1つ以上あれば連ねた文、無ければ空文字。区切りは辞書の `proplus.ui.listJoin`（言語ごと） */
+export function joinSubParts(parts: (string | null | undefined)[], t: TypedTranslator): string {
+  const items = parts.filter((x): x is string => Boolean(x));
+  return items.length === 0 ? '' : items.reduce((acc, part) => t('proplus.ui.listJoin', { a: acc, b: part }));
 }
 
 export function Notice({ children, tone = 'info' }: { children: ReactNode; tone?: 'info' | 'danger' }) {

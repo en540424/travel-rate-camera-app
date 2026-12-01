@@ -213,7 +213,8 @@ test('通貨選択・ボトムシート：ja は従来の表示', () => {
 
 test('GX-07 G1 の新しいキー：en に日本語・直線の引用符が無い', () => {
   for (const [key, value] of Object.entries(DICTIONARIES.en)) {
-    if (!/^(nav|tabs|currencySelect|appInfo|dataManagement|help)\./.test(key)) continue;
+    // G2（Pro+ の場所・地図・入口）のキーも同じ検査に入れる（Fable 5.2 の監査 S2）
+    if (!/^(nav|tabs|currencySelect|appInfo|dataManagement|help|proplus\.(ui|place|map|home))\./.test(key)) continue;
     const texts = typeof value === 'string' ? [value] : [value.other, ...(value.one !== undefined ? [value.one] : [])];
     for (const s of texts) {
       ok(!/[぀-ヿ一-鿿]/.test(s), `${key}: en に日本語`);

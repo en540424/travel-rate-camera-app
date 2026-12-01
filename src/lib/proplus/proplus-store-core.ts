@@ -56,8 +56,8 @@ export function hasAnyProPlusData(s: ProPlusState): boolean {
   return s.places.some((p) => p.deletedAt === null) || s.events.some((e) => e.deletedAt === null);
 }
 
-export function addPlace(s: ProPlusState, input: PlaceInput, clock: Clock): OpResult<Place> {
-  const v = validatePlaceInput(input);
+export function addPlace(s: ProPlusState, input: PlaceInput, clock: OpContext): OpResult<Place> {
+  const v = validatePlaceInput(input, clock.t);
   if (!v.ok) return v;
   const now = clock.now();
   const place: Place = { ...v.value, id: clock.newId(), createdAt: now, updatedAt: now, deletedAt: null };
@@ -68,7 +68,7 @@ export function updatePlace(s: ProPlusState, id: string, input: PlaceInput, cloc
   const cur = s.places.find((p) => p.id === id && p.deletedAt === null);
   if (!cur) return { ok: false, errors: [clock.t('proplus.error.placeNotFound')] };
   // 旅行とApple Place IDは、入力で明示されない限り元の値を保つ（旅行は変えない）
-  const v = validatePlaceInput({ applePlaceId: cur.applePlaceId, ...input, tripId: cur.tripId });
+  const v = validatePlaceInput({ applePlaceId: cur.applePlaceId, ...input, tripId: cur.tripId }, clock.t);
   if (!v.ok) return v;
   const next: Place = { ...cur, ...v.value, updatedAt: clock.now() };
   return { ok: true, state: { ...s, places: s.places.map((p) => (p.id === id ? next : p)) }, value: next };
