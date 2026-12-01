@@ -21,7 +21,7 @@
 > 項目番号は既存のまま。ここは順番と準備だけ。**ブラウザー（Web）で確認できたこと・Build を作ったことは、iPhone 実機の確認済みではない。**
 
 **1. 今回の Build（development・2026-12-01）**
-- EAS の Build：`a5e411ce-d27a-440d-b2c5-0af45e5a8e2d`（プロファイル `development`・commit `6ee1c24`・`feat/i18n-multicurrency`・版 1.0.0 (9)＝Build 9 と同じ表示）。状態：作成中（2026-12-01 11:36 UTC 開始・完了したら下の行を更新）。成果物は EAS の Build のページ（https://expo.dev/accounts/en540424/projects/travel-rate-camera-app/builds/a5e411ce-d27a-440d-b2c5-0af45e5a8e2d ）から入れる。**入れる前に Human の GO が要る**（下の 2）
+- EAS の Build：`a5e411ce-d27a-440d-b2c5-0af45e5a8e2d`（プロファイル `development`・commit `6ee1c24`・`feat/i18n-multicurrency`・版 1.0.0 (9)＝Build 9 と同じ表示）。状態：**作成済み（FINISHED・2026-12-01 11:43 UTC・成果物の期限 2026-12-15）**。成果物の Info.plist を確認：Bundle ID `com.estep.travelratecamera`・1.0.0 (9)・`CFBundleLocalizations`＝ja・en・ko・zh-Hant・権限の説明文は全て日本語。**iPhone へは未インストール**。成果物は EAS の Build のページ（https://expo.dev/accounts/en540424/projects/travel-rate-camera-app/builds/a5e411ce-d27a-440d-b2c5-0af45e5a8e2d ）から入れる。**入れる前に Human の GO が要る**（下の 2）
 - Build の前の確認：EAS の前に無料の CI（GitHub Actions・Release のシミュレーター・run `46625713004`）で、コンパイルと起動（10秒以上動き続ける）・3画面の表示を確認（commit `63926ea`。`6ee1c24` との差はテスト・コメント・`app.config.js` の検査だけ）。Debug でだけコンパイルするファイルと開発版の起動画面は未確認
 - 入っているもの：GX（多言語・多通貨）・Pro+（地図・予定・AI 翻訳の画面。中継は模擬）・GX-02 のネイティブ（`expo-localization`・iOS の「設定 → 旅レートカメラ → 言語」に ja・en・ko・zh-Hant）
 - 入っていないもの：権限の説明文・アプリ名の他言語（今は日本語の説明文だけ）・端末の小数点の読み取り（#114 の「,」は今の仕様どおり検証エラーになる）
