@@ -13,6 +13,17 @@
         "resourceClass": "default"
       }
     },
+    "development-isolated": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "env": {
+        "TABIRATE_IOS_LANGUAGE_MENU": "1",
+        "TABIRATE_APP_VARIANT": "dev-isolated"
+      },
+      "ios": {
+        "resourceClass": "default"
+      }
+    },
     "preview": {
       "distribution": "internal",
       "ios": {
