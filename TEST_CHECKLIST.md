@@ -45,6 +45,7 @@
 **4. 起動のしかた**
 - PC で **`C:\Users\envie\trc-tier-foundation`**（branch `feat/i18n-multicurrency`）で **`npm run start:dev-isolated`**（DEV 版の設定で `expo start --dev-client` を起動する。別のフォルダ・別の branch で起動しない）
 - iPhone と PC を同じ Wi-Fi に。**DEV 版を開いて、一覧から PC のサーバーを選ぶ**（QR は DEV 版だけの scheme にしてあるが、迷ったら一覧から選ぶ）。初回は「ローカルネットワーク」の許可を求められる（許可する）
+- **「No development servers found」と出た時（2026-12-01 の実例）**：PC の Wi-Fi が「パブリック」扱いだと、ファイアウォールが iPhone からの接続を止める（Node.js の許可はプライベートだけ）。自宅の Wi-Fi なら Windows の「設定 → ネットワークとインターネット → Wi-Fi → その Wi-Fi → ネットワーク プロファイルの種類」を「プライベート」にする（2026-12-01 に変更済み）。サーバーの一覧に出なくても、DEV 版の「Enter URL manually」に `http://<PC の Wi-Fi の IP>:8081`（2026-12-01 時点 `http://192.168.3.7:8081`）を入れればつながる
 - 初回の起動で Windows のファイアウォールの確認が出たら、プライベートネットワークで Node.js を許可する。PC のサーバーが出ない・つながらない時は `npm run start:dev-isolated -- --tunnel`（**Build の不具合と取り違えない**）
 - 本番と同じ JS（日本語固定・`__DEV__` なし）を見たい時は `npm run start:dev-isolated -- --no-dev --minify`
 
