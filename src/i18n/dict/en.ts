@@ -813,6 +813,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.intro.span.year': { one: '{count} year', other: '{count} years' },
   'proplus.intro.free': 'New subscribers get {span} free (not available if you have tried it before). After that, it switches automatically to a paid period. {note}',
   'proplus.intro.paid': 'New subscribers get {span} for {price} (not available if you have used it before). After that, it renews automatically at the regular price. {note}',
+  'proplus.intro.paidPerPeriod': 'New subscribers pay {price} per {period} for the first {span} (not available if you have used it before). After that, it renews automatically at the regular price. {note}',
   'proplus.compare.savesPerTrip': '{limit} per trip',
   'proplus.compare.recordingTrips': 'Active trips',
   'proplus.compare.tripsCount': { one: '{count} trip', other: '{count} trips' },

@@ -813,6 +813,7 @@ export const ja = {
   'proplus.intro.span.year': { other: '{count}年' },
   'proplus.intro.free': '初めての方は最初の{span}が無料です（以前に体験した方は対象外）。終了後は自動で有料の期間に切り替わります。{note}',
   'proplus.intro.paid': '初めての方は最初の{span}が{price}です（以前に利用した方は対象外）。終了後は通常の価格で自動更新されます。{note}',
+  'proplus.intro.paidPerPeriod': '初めての方は最初の{span}、{period}ごとに{price}です（以前に利用した方は対象外）。終了後は通常の価格で自動更新されます。{note}',
   'proplus.compare.savesPerTrip': '1旅行{limit}件',
   'proplus.compare.recordingTrips': '記録中の旅行',
   'proplus.compare.tripsCount': { other: '{count}件' },

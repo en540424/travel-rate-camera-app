@@ -158,7 +158,14 @@ test('無料体験の文言は StoreKit の introPrice がある時だけ', () =
   ok(free7.includes('最初の7日が無料'));
   ok(free7.includes('対象外') && free7.includes('購入確認画面'), '対象かどうかを確かめずに「必ず無料」と書かない（S8）');
   ok(describeIntroOffer({ price: 0, priceString: '¥0', periodUnit: 'WEEK', periodNumberOfUnits: 1, cycles: 1 }, t).includes('最初の1週間が無料'));
-  ok(describeIntroOffer({ price: 120, priceString: '¥120', periodUnit: 'MONTH', periodNumberOfUnits: 1, cycles: 3 }, t).includes('3か月が¥120'));
+  // PP-Q2：price は1回の請求の価格。3回続くなら「最初の3か月、1か月ごとに¥120」（総額¥120と読める「3か月が¥120」にしない）
+  const paid3 = describeIntroOffer({ price: 120, priceString: '¥120', periodUnit: 'MONTH', periodNumberOfUnits: 1, cycles: 3 }, t);
+  ok(paid3.includes('最初の3か月、1か月ごとに¥120'));
+  ok(!paid3.includes('3か月が¥120'));
+  // 1回だけ（前払いの体験価格・1回の割引）は総額＝その価格なので「最初の3か月が¥360」
+  ok(describeIntroOffer({ price: 360, priceString: '¥360', periodUnit: 'MONTH', periodNumberOfUnits: 3, cycles: 1 }, t).includes('最初の3か月が¥360'));
+  // 2週間ごとの割引が2回：期間は2週間・全体は4週間
+  ok(describeIntroOffer({ price: 100, priceString: '¥100', periodUnit: 'WEEK', periodNumberOfUnits: 2, cycles: 2 }, t).includes('最初の4週間、2週間ごとに¥100'));
   equal(describeIntroOffer({ price: 0, priceString: '¥0', periodUnit: 'FORTNIGHT', periodNumberOfUnits: 1, cycles: 1 }, t), null);
   equal(describeIntroOffer({ price: 0, priceString: '¥0', periodUnit: 'DAY', periodNumberOfUnits: 0, cycles: 1 }, t), null);
 });
@@ -238,7 +245,8 @@ test('ja の文：ラベル・無料体験・比較表・機能一覧が置き�
   const intro = (price, priceString, periodUnit, n, cycles) => describeIntroOffer({ price, priceString, periodUnit, periodNumberOfUnits: n, cycles }, t);
   equal(intro(0, '¥0', 'DAY', 7, 1), `初めての方は最初の7日が無料です（以前に体験した方は対象外）。終了後は自動で有料の期間に切り替わります。${note}`);
   equal(intro(0, '¥0', 'WEEK', 1, 1), `初めての方は最初の1週間が無料です（以前に体験した方は対象外）。終了後は自動で有料の期間に切り替わります。${note}`);
-  equal(intro(120, '¥120', 'MONTH', 1, 3), `初めての方は最初の3か月が¥120です（以前に利用した方は対象外）。終了後は通常の価格で自動更新されます。${note}`);
+  equal(intro(120, '¥120', 'MONTH', 1, 3), `初めての方は最初の3か月、1か月ごとに¥120です（以前に利用した方は対象外）。終了後は通常の価格で自動更新されます。${note}`);
+  equal(intro(120, '¥120', 'MONTH', 1, 1), `初めての方は最初の1か月が¥120です（以前に利用した方は対象外）。終了後は通常の価格で自動更新されます。${note}`);
   equal(intro(0, '¥0', 'YEAR', 1, 0), `初めての方は最初の1年が無料です（以前に体験した方は対象外）。終了後は自動で有料の期間に切り替わります。${note}`);
   deepEqual(planComparison({ saves: 10, trips: 1 }, t), [
     { label: '保存件数', free: '1旅行10件', pro: '無制限', proPlus: '無制限' },

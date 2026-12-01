@@ -810,6 +810,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.intro.span.year': { other: '{count}년' },
   'proplus.intro.free': '처음 이용하시는 분은 처음 {span} 동안 무료입니다(이전에 체험하신 분은 대상 제외). 종료 후에는 자동으로 유료 기간으로 전환됩니다. {note}',
   'proplus.intro.paid': '처음 이용하시는 분은 처음 {span} 동안 {price}입니다(이전에 이용하신 분은 대상 제외). 종료 후에는 정가로 자동 갱신됩니다. {note}',
+  'proplus.intro.paidPerPeriod': '처음 이용하시는 분은 처음 {span} 동안 {period}마다 {price}입니다(이전에 이용하신 분은 대상 제외). 종료 후에는 정가로 자동 갱신됩니다. {note}',
   'proplus.compare.savesPerTrip': '여행당 {limit}건',
   'proplus.compare.recordingTrips': '기록 중인 여행',
   'proplus.compare.tripsCount': { other: '{count}개' },

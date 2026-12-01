@@ -810,6 +810,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.intro.span.year': { other: '{count} 年' },
   'proplus.intro.free': '首次訂閱者的前 {span} 免費（曾體驗過者不適用）。結束後將自動轉為付費期間。{note}',
   'proplus.intro.paid': '首次訂閱者的前 {span} 為 {price}（曾使用過者不適用）。結束後將以正常價格自動續訂。{note}',
+  'proplus.intro.paidPerPeriod': '首次訂閱者的前 {span} 每 {period} {price}（曾使用過者不適用）。結束後將以正常價格自動續訂。{note}',
   'proplus.compare.savesPerTrip': '每趟旅行 {limit} 筆',
   'proplus.compare.recordingTrips': '記錄中的旅行',
   'proplus.compare.tripsCount': { other: '{count} 趟' },

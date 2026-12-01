@@ -209,9 +209,17 @@ export function describeIntroOffer(intro: IntroPriceLike, t: TypedTranslator): s
   if (!intro || !Number.isFinite(intro.periodNumberOfUnits) || intro.periodNumberOfUnits <= 0) return null;
   const unitKey = Object.hasOwn(UNIT_KEY, intro.periodUnit) ? UNIT_KEY[intro.periodUnit] : undefined;
   if (!unitKey) return null;
-  const span = t(unitKey, { count: intro.periodNumberOfUnits * Math.max(1, intro.cycles || 1) });
+  const cycles = Math.max(1, intro.cycles || 1);
+  const span = t(unitKey, { count: intro.periodNumberOfUnits * cycles });
   const note = t('proplus.intro.note');
   if (intro.price === 0) return t('proplus.intro.free', { span, note });
+  // PP-Q2（2026-12-01）：RevenueCat の `price` は1回の請求期間の価格、`cycles` は割引が続く請求の回数
+  // （react-native-purchases の PurchasesIntroPrice）。2回以上なら「期間ごとに price」と書く
+  // （以前は「最初の3か月が¥120」＝総額¥120と読めたが、実際は¥120×3回の請求）
+  if (cycles > 1) {
+    const period = t(unitKey, { count: intro.periodNumberOfUnits });
+    return t('proplus.intro.paidPerPeriod', { span, period, price: intro.priceString, note });
+  }
   return t('proplus.intro.paid', { span, price: intro.priceString, note });
 }
 

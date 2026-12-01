@@ -84,7 +84,7 @@ const GLOSSARY = [
     except: { en: { 'totals.otherHome.title': '「上の合計に含みません」＝not included above（動詞で言い換え）' } } },
   // ── 状態・操作 ──
   { ja: '終了', en: ['end', 'archiv', 'close'], ko: ['종료', '끝'], 'zh-Hant': ['結束', '封存'],
-    except: { en: { 'proplus.intro.free': '「終了後は」＝After that（期間の終わりを指す言い換え）', 'proplus.intro.paid': '同上' } } },
+    except: { en: { 'proplus.intro.free': '「終了後は」＝After that（期間の終わりを指す言い換え）', 'proplus.intro.paid': '同上', 'proplus.intro.paidPerPeriod': '同上' } } },
   { ja: '復元', en: ['restor'], ko: ['복원'], 'zh-Hant': ['還原'] },
   { ja: 'アーカイブ', en: ['archiv'], ko: ['보관'], 'zh-Hant': ['封存'] },
   { ja: '削除', en: ['delet', 'remov'], ko: ['삭제'], 'zh-Hant': ['刪除'] },
