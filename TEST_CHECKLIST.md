@@ -21,6 +21,7 @@
 > 項目番号は既存のまま。ここは順番と準備だけ。**ブラウザー（Web）で確認できたこと・Build を作ったことは、iPhone 実機の確認済みではない。**
 
 **1. 方式（2026-12-01 Human 決定）：既存のアプリはそのまま・開発専用のアプリ「DEV旅レート」を追加する**
+- **DEV 版の Build（作成済み・iPhone へは未インストール）**：EAS `35223105-c971-4fd3-85c3-957c553174c1`（プロファイル `development-isolated`・commit `7b3e80b`・2026-12-01 13:56 UTC FINISHED・成果物の期限 2026-12-15）。インストールのページ https://expo.dev/accounts/en540424/projects/travel-rate-camera-app/builds/35223105-c971-4fd3-85c3-957c553174c1 。成果物で確認：Bundle ID `com.estep.travelratecamera.dev`・表示名「DEV旅レート」・1.0.0 (1)・URL scheme に正式版のもの（`travelratecameraapp`）は無い・言語の宣言4つ・権限の説明文は日本語・DEV 版専用の ad hoc の配布の設定（登録済みの iPhone 1台）
 - DEV 版：Bundle ID `com.estep.travelratecamera.dev`・ホーム画面の名前「DEV旅レート」・EAS のプロファイル **`development-isolated`**。正式版（`com.estep.travelratecamera`）と**並べて入る**（置き換えない）
 - iOS はアプリごとに保存場所を分けるので、DEV 版は**空の状態から始まり**、正式版の旅行・記録・写真・設定・購入には触れない（App Groups・iCloud・Keychain の共有などは設定していない）。正式版のデータは DEV 版へ移らない
 - **前の Build `a5e411ce`（正式と同じ Bundle ID）は入れない**（入れると正式版を置き換える）。`development` のプロファイルも正式の Bundle ID のまま
