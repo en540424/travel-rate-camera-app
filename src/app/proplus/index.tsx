@@ -41,7 +41,7 @@ export default function ProPlusHome() {
       </SectionCard>
       {/* 3プランの比較・購入・アップグレード・復元・現在の契約。既存のProの利用者のアップグレードもここから */}
       <SectionCard padding={0}>
-        <SettingRow label={t('proplusHome.compare')} value={tierLabel(planTier, t)} onPress={() => router.push('/proplus/plans')} />
+        <SettingRow label={t('nav.proplus.plans')} value={tierLabel(planTier, t)} onPress={() => router.push('/proplus/plans')} />
       </SectionCard>
     </ScrollView>
   );

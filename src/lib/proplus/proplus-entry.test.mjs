@@ -15,7 +15,7 @@ register('./ts-resolve-hook.mjs', import.meta.url);
 const { getProPlusAccess, resolveProPlusFlags } = await import('./proplus-access-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
-const { PRO_PLUS_FEATURE_ORDER, planComparison, proPlusFeatures, weakerStatus } = await import('./proplus-purchase-core.ts');
+const { planComparison, proPlusFeatures, weakerStatus } = await import('./proplus-purchase-core.ts');
 
 const root = new URL('../../../', import.meta.url);
 const read = (f) => readFileSync(new URL(f, root), 'utf8');
@@ -86,7 +86,6 @@ test('新しい文言に料金・枠の数値を書かない（4言語）', () =
 });
 
 test('機能の並び（添字）：地図・予定・AI テキスト・AI 音声。画面の行き先と比較表の AI の行がこの添字に依存する', () => {
-  deepEqual([...PRO_PLUS_FEATURE_ORDER], ['map', 'schedule', 'aiText', 'aiVoice']);
   const t = createTranslator(DICTIONARIES, 'ja');
   const f = proPlusFeatures({ aiGatewayConfigured: false, voiceReady: false }, t);
   deepEqual(f.map((x) => x.label), [t('proplus.feature.map.title'), t('proplus.feature.schedule.title'), t('proplus.feature.aiText.title'), t('proplus.feature.aiVoice.title')]);

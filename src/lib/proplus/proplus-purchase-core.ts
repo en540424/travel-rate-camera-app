@@ -227,7 +227,7 @@ export type ComparisonRow = { label: string; free: string; pro: string; proPlus:
 
 /**
  * 3プランの比較。数値は `FREE_LIMITS`（`config/limits.ts`）を呼び出し側から渡す。
- * AI翻訳の Pro+ の欄は `aiStatus`（`proPlusFeatures` の AI テキスト翻訳の状態）から作る：提供できる時だけ「○」、それ以外は
+ * AI翻訳の Pro+ の欄は `aiStatus`（`proPlusFeatures` の AI テキストと音声の弱い方＝`weakerStatus`）から作る：提供できる時だけ「○」、それ以外は
  * 「準備中」（以前は常に「○」で、同じ画面の機能一覧の「準備中」と食い違っていた・2026-12-02 Pro+ の総点検）
  */
 export function planComparison(limits: { saves: number; trips: number }, t: TypedTranslator, aiStatus: FeatureStatus): ComparisonRow[] {
@@ -257,9 +257,6 @@ export function weakerStatus(a: FeatureStatus, b: FeatureStatus): FeatureStatus 
   const rank: Record<FeatureStatus, number> = { available: 2, devMock: 1, preparing: 0 };
   return rank[a] <= rank[b] ? a : b;
 }
-
-/** `proPlusFeatures` の並び（画面の行き先・比較表の AI の行がこの添字に依存する。テストで固定） */
-export const PRO_PLUS_FEATURE_ORDER = ['map', 'schedule', 'aiText', 'aiVoice'] as const;
 
 /**
  * Pro+ で増える機能と、今の Build で使えるか。AI 翻訳は中継（`config/ai-gateway.ts`）が設定されるまで「準備中」
