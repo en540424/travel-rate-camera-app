@@ -18,7 +18,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { itemEditPathnameFor, itemStackBaseOf } from './item-route-core.ts';
+import { itemEditPathnameFor, itemExitPathFor, itemStackBaseOf } from './item-route-core.ts';
 
 // ─── (1) 純粋関数 ─────────────────────────────────────────────
 
@@ -40,6 +40,24 @@ test('それ以外・不明なpathnameは従来どおり履歴（壊れた戻り
     equal(itemStackBaseOf(p), '/history', String(p));
     equal(itemEditPathnameFor(p), '/history/item-edit', String(p));
   }
+});
+
+test('Pro+ の画面群の中（買い物マップから開いた詳細）なら、編集は Pro+ の Stack・戻れない時は買い物マップ（2026-12-02）', () => {
+  equal(itemStackBaseOf('/proplus/item-detail'), '/proplus');
+  equal(itemStackBaseOf('/proplus/item-edit'), '/proplus');
+  equal(itemEditPathnameFor('/proplus/item-detail'), '/proplus/item-edit');
+  equal(itemExitPathFor('/proplus/item-detail'), '/proplus/map');
+  equal(itemExitPathFor('/proplus/item-edit'), '/proplus/map');
+  // 下タブの戻り先は今までと同じ
+  equal(itemExitPathFor('/history/item-detail'), '/history');
+  equal(itemExitPathFor('/calendar/item-detail'), '/calendar');
+  for (const p of ['/proplus', '/proplusx/item-detail', undefined, null]) equal(itemExitPathFor(p), '/history', String(p));
+});
+
+test('詳細・編集の「戻れない時」の行き先は itemExitPathFor（Pro+ の中で Pro+ のホームへ飛ばない）', () => {
+  ok(read('history/item-detail.tsx').includes('router.replace(itemExitPathFor(pathname))'));
+  ok(read('history/item-edit.tsx').includes('router.replace(itemExitPathFor(pathname))'));
+  ok(!read('history/item-detail.tsx').includes('router.replace(itemStackBaseOf(pathname))'));
 });
 
 // ─── (2) ルートの組み方 ───────────────────────────────────────

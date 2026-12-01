@@ -125,6 +125,9 @@ test('戻る：入れ子の Stack の最初の画面だけ独自の戻るボタ�
   equal(N.proPlusExitFallback('event-edit'), '/calendar');
   equal(N.proPlusExitFallback('map'), '/history');
   equal(N.proPlusExitFallback('place-edit'), '/history');
+  // 買い物マップから開く記録の詳細・編集（2026-12-02）も、直接開かれた時は履歴へ
+  equal(N.proPlusExitFallback('item-detail'), '/history');
+  equal(N.proPlusExitFallback('item-edit'), '/history');
   for (const r of ['index', 'ai-translate', 'plans', 'unknown']) equal(N.proPlusExitFallback(r), '/settings');
   // 戻り先の下タブは実在する
   for (const tab of ['calendar/index', 'history/index', 'settings']) ok(existsSync(new URL(`src/app/(tabs)/${tab}.tsx`, root)), tab);
@@ -166,4 +169,40 @@ test('地図の長押し：Pro+ の時だけ受け付け、長押しだけでは
   // 地図で選んだ座標の種類は増やさない（'manual'）
   ok(/function pickOnMap[\s\S]*?setCoordSource\('manual'\)/.test(edit));
   ok(/export type CoordSource = 'device_gps' \| 'manual';/.test(read('src/lib/proplus/places-core.ts')));
+});
+
+test('買い物マップの場所のカード（2026-12-02）：場所の段は場所の画面、記録の段は Pro+ の中の記録の詳細（履歴の URL へ行かない）', () => {
+  const map = read('src/app/proplus/map.tsx');
+  // 今までの入口：場所の名前の段を押すと場所の画面（名前・メモ・位置・記録の紐付け）
+  ok(/router\.push\(\{ pathname: '\/proplus\/place-edit', params: \{ id: place\.id \} \}\)/.test(map));
+  // 記録の行は Pro+ の Stack の詳細（戻ると地図）。下タブの Stack の URL は使わない
+  ok(map.includes("router.push({ pathname: '/proplus/item-detail', params: { id: String(record.id) } })"));
+  ok(!map.includes("'/history/item-detail'"));
+  // 押す所ごとに文言で分ける
+  ok(map.includes("t('proplus.map.card.edit')") && map.includes("t('proplus.map.card.viewRecord')"));
+  // カテゴリーは既知の値の時だけ（「未分類」を名前にしない）
+  ok(map.includes('recordNameSource(record.memo, normalizeCategoryId(record.category))'));
+  // ピンの色と一覧は同じ要約から
+  ok(/summarizePlaceRecords\(p\.id, data\.links, byId\)/.test(map) && /kind: s \? pinKindForSummary\(s\) : 'place'/.test(map));
+  // 選択中：ピンを押す・選択が外れる
+  ok(map.includes('onSelect={selectFromMap}') && map.includes('onDeselect={deselectFromMap}'));
+  const canvas = read('src/components/proplus/map-canvas.native.tsx');
+  ok(/opacity=\{selectedId != null && p\.id !== selectedId \? 0\.45 : 1\}/.test(canvas), '選択中はどの種類のピンでも分かる');
+  ok(!/p\.id === selectedId \? '#0A766E'/.test(canvas));
+  // Pro+ の Stack に詳細・編集（履歴と同じ画面の再export）
+  ok(/export \{ default \} from '\.\.\/\(tabs\)\/history\/item-detail';/.test(read('src/app/proplus/item-detail.tsx')));
+  ok(/export \{ default \} from '\.\.\/\(tabs\)\/history\/item-edit';/.test(read('src/app/proplus/item-edit.tsx')));
+  const layout = read('src/app/proplus/_layout.tsx');
+  ok(layout.includes(`<Stack.Screen name="item-detail" options={{ title: t('itemDetail.title') }} />`));
+  ok(/<Stack\.Screen name="item-edit" options=\{\{ title: t\('common\.edit'\)/.test(layout));
+});
+
+test('入力欄（FormInput）：1行の欄は lineHeight を当てない（iOS の日本語の変換確定直後に文字が下へずれる・2026-12-02）', () => {
+  const src = read('src/components/ui/FormInput.tsx');
+  const input = /  input: \{([^}]*)\}/.exec(src);
+  ok(input, 'input のスタイル');
+  ok(!/lineHeight/.test(input[1]) && !/\.\.\.typography\.bodyLg/.test(input[1]), '1行の欄に lineHeight が無い');
+  ok(/inputMultiline: \{\s*lineHeight: typography\.bodyLg\.lineHeight/.test(src), '複数行の欄は今までどおり');
+  ok(src.includes('style={[styles.input, multiline && styles.inputMultiline,'));
+  ok(src.includes('multiline={multiline}'), 'multiline は TextInput へそのまま渡す');
 });

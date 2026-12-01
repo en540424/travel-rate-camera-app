@@ -9,10 +9,11 @@ import { Component, type ComponentType, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 
 import { regionForPoints } from '@/lib/proplus/places-core';
+import { color } from '@/theme/tokens';
 
 // 代替表示は拡張子の無い共通のファイルから（`./map-canvas` は iOS では自分自身に解決される＝PP-Q1）
 import { MapCanvasFallback as FallbackCanvas } from './map-canvas-fallback';
-import type { MapCanvasProps } from './map-canvas.types';
+import type { MapCanvasProps, MapPin } from './map-canvas.types';
 
 type MapsModule = { default: ComponentType<Record<string, unknown>>; Marker: ComponentType<Record<string, unknown>> };
 let maps: MapsModule | null | undefined;
@@ -44,7 +45,7 @@ class MapErrorBoundary extends Component<{ fallback: ReactNode; children: ReactN
 }
 
 export function MapCanvas(props: MapCanvasProps) {
-  const { pins, here, selectedId, onSelect, height = 280, onLongPress, draftPin, focus } = props;
+  const { pins, here, selectedId, onSelect, onDeselect, height = 280, onLongPress, draftPin, focus } = props;
   const m = loadMaps();
   if (!m) return <FallbackCanvas {...props} />;
   const MapView = m.default;
@@ -75,8 +76,13 @@ export function MapCanvas(props: MapCanvasProps) {
           coordinate={{ latitude: p.lat, longitude: p.lng }}
           title={p.title}
           description={p.subtitle}
-          pinColor={p.kind === 'purchased' ? '#0E9488' : p.kind === 'candidate' ? '#E0A53B' : p.id === selectedId ? '#0A766E' : '#7E8986'}
+          // 色は記録の状態（購入済み・候補・記録なし）のまま。選択中はどの種類でも、ほかのピンを薄くして前面に出す
+          // （以前は選択中の色が「記録なし」のピンにしか効かず、購入済み・候補のピンは選んでも見分けが付かなかった・2026-12-02）
+          pinColor={PIN_COLOR[p.kind]}
+          opacity={selectedId != null && p.id !== selectedId ? 0.45 : 1}
+          zIndex={p.id === selectedId ? 10 : 0}
           onPress={() => onSelect?.(p.id)}
+          onDeselect={() => onDeselect?.(p.id)}
         />
       ))}
       {draftPin && (
@@ -91,5 +97,8 @@ export function MapCanvas(props: MapCanvasProps) {
     </MapErrorBoundary>
   );
 }
+
+/** ピンの色（`theme/tokens.ts` の purchased・candidate・muted と同じ値。一覧のカードの印もこの3色） */
+const PIN_COLOR: Record<MapPin['kind'], string> = { purchased: color.purchased, candidate: color.candidate, place: color.muted };
 
 const styles = StyleSheet.create({ map: { width: '100%', borderRadius: 16 } });

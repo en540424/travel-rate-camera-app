@@ -223,3 +223,76 @@ export function pruneAfterRecordsDeleted(
   const orphanPlaceIds = [...affected].filter((id) => !stillUsed.has(id) && !placeIdsReferencedByEvents.has(id));
   return { links: kept, orphanPlaceIds };
 }
+
+// ─── 買い物マップの場所の一覧：紐付いた記録の要約（2026-12-02 DEV旅レートの実機の要望） ───────────────
+// 記録（conversion_history）には商品名の列が無い。一覧で記録を表す名前は、実際にある列から次の順で選ぶ（商品名を作らない）：
+//   メモ（1行目）→ カテゴリー（設定済みで、既知の値の時だけ）→「メモなし」
+// 金額は記録の home 通貨の金額（`jpy_amount`・`home_currency`。場所の画面のチップと同じ）。
+
+/** 一覧の要約に使う記録の列（`HistoryRow` の一部） */
+export type PlaceRecordLike = { id: number; is_purchased: 0 | 1; created_at: string; memo: string | null; category: string | null };
+
+export type PlaceRecordSummary<R extends PlaceRecordLike> = {
+  /** 紐付いていて、読めた記録の件数 */
+  total: number;
+  purchased: number;
+  candidate: number;
+  /** 代表の順：購入済みが先、その中で新しい順（同じ時刻は id の大きい順） */
+  items: R[];
+};
+
+/** 日時の文字列を比べられる形へ（保存の形が 'YYYY-MM-DD HH:MM:SS' と ISO の 'T' 区切りの両方あるため） */
+function sortableTime(s: string): string {
+  return s.replace(' ', 'T');
+}
+
+/**
+ * 場所に紐付いた記録の要約。読めない記録（別の旅行・削除済み）へのリンクは数えない（ピンの色と同じ規則）。
+ * ピンの色（購入済み／候補／記録なし）と一覧の要約は、この1つの結果から作る（食い違わないように）
+ */
+export function summarizePlaceRecords<R extends PlaceRecordLike>(
+  placeId: string,
+  links: readonly RecordPlaceLink[],
+  recordsById: ReadonlyMap<number, R>,
+): PlaceRecordSummary<R> {
+  const seen = new Set<number>();
+  const items: R[] = [];
+  for (const l of links) {
+    if (l.placeId !== placeId || seen.has(l.historyId)) continue;
+    seen.add(l.historyId);
+    const r = recordsById.get(l.historyId);
+    if (r) items.push(r);
+  }
+  items.sort((a, b) => {
+    if (a.is_purchased !== b.is_purchased) return b.is_purchased - a.is_purchased;
+    const ta = sortableTime(a.created_at);
+    const tb = sortableTime(b.created_at);
+    if (ta !== tb) return ta < tb ? 1 : -1;
+    return b.id - a.id;
+  });
+  const purchased = items.filter((r) => r.is_purchased === 1).length;
+  return { total: items.length, purchased, candidate: items.length - purchased, items };
+}
+
+/** ピンの種類：購入済みの記録がある／候補だけ／記録なし */
+export function pinKindForSummary(s: Pick<PlaceRecordSummary<PlaceRecordLike>, 'total' | 'purchased'>): 'purchased' | 'candidate' | 'place' {
+  return s.purchased > 0 ? 'purchased' : s.total > 0 ? 'candidate' : 'place';
+}
+
+/** 一覧で記録を表す名前の出どころ。`category` は呼び出し側が既知のカテゴリーと確かめた値だけを渡す（未分類・未知の値は null） */
+export type RecordNameSource = { kind: 'memo'; text: string } | { kind: 'category'; id: string } | { kind: 'none' };
+
+/** メモの1行目（前後の空白を除く）。空・空白だけなら null */
+export function memoFirstLine(memo: string | null | undefined): string | null {
+  if (typeof memo !== 'string') return null;
+  const line = memo.split(/\r\n|\r|\n/).map((x) => x.trim()).find((x) => x !== '');
+  return line ?? null;
+}
+
+/** 記録を表す名前：メモ → 既知のカテゴリー → なし（商品名は作らない） */
+export function recordNameSource(memo: string | null | undefined, knownCategoryId: string | null): RecordNameSource {
+  const text = memoFirstLine(memo);
+  if (text) return { kind: 'memo', text };
+  if (knownCategoryId) return { kind: 'category', id: knownCategoryId };
+  return { kind: 'none' };
+}

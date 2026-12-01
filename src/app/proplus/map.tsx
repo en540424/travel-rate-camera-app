@@ -2,28 +2,47 @@
  * 買い物マップ：保存した場所（店・地点）を地図と一覧で見る。現在地から近い順・外部地図アプリで経路案内。
  * 位置情報は「現在地」を押した時だけ求める。許可しなくても一覧・手入力・経路案内は使える。
  * 地図を長押しすると、その地点を仮のピンで示し、確かめてから場所の追加へ進む（長押しだけでは保存しない・2026-12-02）。
+ *
+ * 場所の一覧（2026-12-02 DEV旅レートの実機の要望）：場所ごとのカード。上の段（場所の名前・メモ）を押すと場所の画面
+ * （名前・メモ・位置・記録の紐付けの編集。今までの入口）、下の段の記録を押すとその記録の詳細（履歴と同じ画面を Pro+ の
+ * Stack に再export した `/proplus/item-detail`。戻ると地図）。押す所ごとに「場所を編集 ›」「記録を見る ›」と書いて分ける。
+ * 記録を表す名前は実際にある列から（メモ → カテゴリー → メモなし。`places-core.ts` の `recordNameSource`）。
+ * 地図のピンを押すと、一覧のその場所のカードを「地図で選択中」にしてそこまで送る
  */
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Alert, ScrollView, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { MapCanvas } from '@/components/proplus/map-canvas';
 import type { MapPin } from '@/components/proplus/map-canvas.types';
-import { AccessNotice, Chip, joinSubParts, Notice, pp, Row } from '@/components/proplus/proplus-ui';
+import { AccessNotice, Chip, joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { GhostButton } from '@/components/ui/GhostButton';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { categoryLabelKey, normalizeCategoryId } from '@/config/categories';
+import type { HistoryRow } from '@/db/queries/history';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useTripRecords } from '@/hooks/use-trip-records';
 import { useT } from '@/i18n';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { getCurrentLocation, openExternalUrl } from '@/lib/proplus/device-services';
-import { externalNavigationUrl, formatDistance, hasCoordinate, sortPlaces, type Place } from '@/lib/proplus/places-core';
+import {
+  externalNavigationUrl, formatDistance, hasCoordinate, pinKindForSummary, recordNameSource, sortPlaces, summarizePlaceRecords,
+  type Place, type PlaceRecordSummary, type PlaceWithDistance,
+} from '@/lib/proplus/places-core';
 import { coordText } from '@/lib/proplus/proplus-nav-core';
 import { useTripStore } from '@/stores/trip-store';
+import { color, radius, spacing } from '@/theme/tokens';
+import { formatHomeAmount } from '@/utils/format';
+
+/** カードに並べる記録の数（それより多い時は「ほか n件」） */
+const RECORDS_PER_CARD = 2;
+
+/** カードの印の色（地図のピンと同じ：購入済み・候補・記録なし） */
+const KIND_DOT: Record<MapPin['kind'], string> = { purchased: color.purchased, candidate: color.candidate, place: color.muted };
 
 export default function ShoppingMapScreen() {
   const t = useT();
@@ -40,18 +59,52 @@ export default function ShoppingMapScreen() {
 
   const tripFilter = onlyThisTrip && activeTrip ? activeTrip.id : null;
   const places = useMemo(() => sortPlaces(data.places, here, tripFilter), [data.places, here, tripFilter]);
-  // ピンの色のため、表示中の場所が属する旅行の記録を読む
+  // ピンの色・一覧の記録の要約のため、表示中の場所が属する旅行の記録を読む
   const history = useTripRecords(places.map((p) => p.tripId).filter((id): id is number => id != null));
 
-  // ピンの色：購入済みの記録がある場所／候補だけの場所／記録の無い場所
-  const pins: MapPin[] = useMemo(() => {
+  // 場所ごとの記録の要約。ピンの色（購入済み／候補だけ／記録なし）と一覧のカードは、この同じ結果から作る
+  const summaries = useMemo(() => {
     const byId = new Map(history.map((h) => [h.id, h]));
-    return places.filter(hasCoordinate).map((p) => {
-      const recs = data.links.filter((l) => l.placeId === p.id).map((l) => byId.get(l.historyId)).filter((h) => h != null);
-      const kind: MapPin['kind'] = recs.some((h) => h!.is_purchased === 1) ? 'purchased' : recs.length ? 'candidate' : 'place';
-      return { id: p.id, lat: p.lat as number, lng: p.lng as number, title: p.name, subtitle: recs.length ? t('proplus.map.pin.records', { count: recs.length }) : p.memo, kind };
-    });
-  }, [places, data.links, history, t]);
+    return new Map(places.map((p) => [p.id, summarizePlaceRecords(p.id, data.links, byId)]));
+  }, [places, data.links, history]);
+
+  const pins: MapPin[] = useMemo(
+    () =>
+      places.filter(hasCoordinate).map((p) => {
+        const s = summaries.get(p.id);
+        const total = s?.total ?? 0;
+        return {
+          id: p.id, lat: p.lat as number, lng: p.lng as number, title: p.name,
+          subtitle: total ? t('proplus.map.pin.records', { count: total }) : p.memo,
+          kind: s ? pinKindForSummary(s) : 'place',
+        };
+      }),
+    [places, summaries, t],
+  );
+
+  // ピンを押した時、一覧のその場所のカードが画面に見えていなければ、見える所まで最小限だけ送る
+  // （地図がなるべく画面に残るように。カードの位置・高さは onLayout、今のスクロール位置は onScroll で覚える）
+  const scrollRef = useRef<ScrollView>(null);
+  const listY = useRef(0);
+  const cardBox = useRef(new Map<string, { y: number; h: number }>());
+  const viewport = useRef({ y: 0, h: 0 });
+  function selectFromMap(id: string) {
+    setSelectedId(id);
+    const box = cardBox.current.get(id);
+    const { y: top, h: viewH } = viewport.current;
+    if (!box || viewH <= 0) return;
+    const cardTop = listY.current + box.y;
+    const cardBottom = cardTop + box.h;
+    const margin = spacing.md;
+    if (cardTop >= top + margin && cardBottom <= top + viewH - margin) return;
+    // 下に隠れている時はカードの下端を画面の下へ、上に隠れている・画面より高い時はカードの上端を画面の上へ
+    const target = cardTop < top || box.h + margin * 2 > viewH ? cardTop - margin : cardBottom - viewH + margin;
+    scrollRef.current?.scrollTo({ y: Math.max(0, target), animated: true });
+  }
+  // 選択が外れたピンだけを消す（別のピンを押した時に、新しい選択を消さないように）
+  function deselectFromMap(id: string) {
+    setSelectedId((cur) => (cur === id ? null : cur));
+  }
 
   async function locate() {
     setLocating(true);
@@ -75,13 +128,20 @@ export default function ShoppingMapScreen() {
   }
 
   return (
-    <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+    <ScrollView
+      ref={scrollRef}
+      style={pp.screen}
+      contentContainerStyle={pp.content}
+      scrollEventThrottle={64}
+      onScroll={(e) => { viewport.current.y = e.nativeEvent.contentOffset.y; }}
+      onLayout={(e) => { viewport.current.h = e.nativeEvent.layout.height; }}>
       <AccessNotice access={access} blocked={blockedReason} />
       <MapCanvas
         pins={pins}
         here={here}
         selectedId={selectedId}
-        onSelect={setSelectedId}
+        onSelect={selectFromMap}
+        onDeselect={deselectFromMap}
         onLongPress={editable ? setDraft : undefined}
         draftPin={draft ? { ...draft, title: t('proplus.map.draft.pin') } : null}
       />
@@ -113,18 +173,15 @@ export default function ShoppingMapScreen() {
           primary={editable ? { title: t('proplus.map.add'), onPress: () => router.push('/proplus/place-edit') } : undefined}
         />
       ) : (
-        <View>
+        <View style={styles.list} onLayout={(e) => { listY.current = e.nativeEvent.layout.y; }}>
           {places.map((p) => (
-            <View key={p.id}>
-              <Row
-                title={p.name}
-                sub={joinSubParts([p.distanceM != null ? formatDistance(p.distanceM) : null, hasCoordinate(p) ? null : t('proplus.map.noCoord'), p.memo || null], t)}
-                onPress={() => router.push({ pathname: '/proplus/place-edit', params: { id: p.id } })}
+            <View key={p.id} onLayout={(e) => { cardBox.current.set(p.id, { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height }); }}>
+              <PlaceCard
+                place={p}
+                summary={summaries.get(p.id) ?? null}
+                selected={p.id === selectedId}
+                onNavigate={(app) => navigate(p, app)}
               />
-              <View style={pp.rowButtons}>
-                <GhostButton title={t('proplus.map.navApple')} tone="primary" onPress={() => navigate(p, 'apple')} />
-                <GhostButton title={t('proplus.map.navGoogle')} onPress={() => navigate(p, 'google')} />
-              </View>
             </View>
           ))}
         </View>
@@ -133,3 +190,132 @@ export default function ShoppingMapScreen() {
     </ScrollView>
   );
 }
+
+/**
+ * 場所のカード。上の段＝場所（押すと場所の画面＝編集）、下の段＝紐付いた記録（押すと記録の詳細）、最後に経路案内。
+ * 文字が大きい設定でも崩れないよう、高さは決めず、行は折り返す（名前・メモは2行まで）
+ */
+function PlaceCard({
+  place,
+  summary,
+  selected,
+  onNavigate,
+}: {
+  place: PlaceWithDistance;
+  summary: PlaceRecordSummary<HistoryRow> | null;
+  selected: boolean;
+  onNavigate: (app: 'apple' | 'google') => void;
+}) {
+  const t = useT();
+  const kind = summary ? pinKindForSummary(summary) : 'place';
+  const total = summary?.total ?? 0;
+  const sub = joinSubParts([place.distanceM != null ? formatDistance(place.distanceM) : null, hasCoordinate(place) ? null : t('proplus.map.noCoord')], t);
+  const memo = place.memo.trim();
+  const shown = summary ? summary.items.slice(0, RECORDS_PER_CARD) : [];
+  return (
+    <View style={[styles.card, selected && styles.cardSelected]}>
+      <Pressable
+        onPress={() => router.push({ pathname: '/proplus/place-edit', params: { id: place.id } })}
+        accessibilityRole="button"
+        accessibilityLabel={t('proplus.map.card.editA11y', { name: place.name })}
+        style={({ pressed }) => [styles.head, pressed && styles.pressed]}>
+        <View style={styles.headRow}>
+          <View style={[styles.dot, { backgroundColor: KIND_DOT[kind] }]} />
+          <ThemedText style={styles.name} numberOfLines={2}>{place.name}</ThemedText>
+          <ThemedText style={styles.editLink}>{t('proplus.map.card.edit')} ›</ThemedText>
+        </View>
+        {selected && (
+          <View style={styles.selectedBadge}>
+            <ThemedText style={styles.selectedBadgeText}>{t('proplus.map.card.selected')}</ThemedText>
+          </View>
+        )}
+        {sub ? <ThemedText style={styles.sub}>{sub}</ThemedText> : null}
+        {memo ? <ThemedText style={styles.memo} numberOfLines={2}>{memo}</ThemedText> : null}
+      </Pressable>
+
+      <View style={styles.records}>
+        {total === 0 ? (
+          <ThemedText style={styles.recordsEmpty}>{t('proplus.map.card.noRecords')}</ThemedText>
+        ) : (
+          <>
+            <ThemedText style={styles.recordsHead}>
+              {joinSubParts([t('proplus.map.pin.records', { count: total }), t('proplus.map.card.breakdown', { purchased: summary!.purchased, candidate: summary!.candidate })], t)}
+            </ThemedText>
+            {shown.map((h, i) => (
+              <RecordLine key={h.id} record={h} divider={i > 0} />
+            ))}
+            {total > shown.length && (
+              <ThemedText style={styles.more}>{t('proplus.map.card.more', { count: total - shown.length })}</ThemedText>
+            )}
+          </>
+        )}
+      </View>
+
+      <View style={styles.navRow}>
+        <GhostButton title={t('proplus.map.navApple')} tone="primary" onPress={() => onNavigate('apple')} />
+        <GhostButton title={t('proplus.map.navGoogle')} onPress={() => onNavigate('google')} />
+      </View>
+    </View>
+  );
+}
+
+/** 紐付いた記録の1行：名前（メモ → カテゴリー → メモなし）・購入済み/候補・金額。押すと記録の詳細 */
+function RecordLine({ record, divider }: { record: HistoryRow; divider: boolean }) {
+  const t = useT();
+  const src = recordNameSource(record.memo, normalizeCategoryId(record.category));
+  const name = src.kind === 'memo' ? src.text : src.kind === 'category' ? t(categoryLabelKey(src.id)) : t('proplus.place.record.noMemo');
+  const purchased = record.is_purchased === 1;
+  const status = purchased ? t('converter.status.purchased') : t('converter.status.candidate');
+  const amount = formatHomeAmount(record.jpy_amount, record.home_currency);
+  return (
+    <Pressable
+      onPress={() => router.push({ pathname: '/proplus/item-detail', params: { id: String(record.id) } })}
+      accessibilityRole="button"
+      accessibilityLabel={t('proplus.map.card.recordA11y', { name, status, amount })}
+      style={({ pressed }) => [styles.recordRow, divider && styles.recordDivider, pressed && styles.pressed]}>
+      <View style={styles.recordMain}>
+        <ThemedText style={[styles.recordName, src.kind !== 'memo' && styles.recordNameFallback]} numberOfLines={2}>{name}</ThemedText>
+        <View style={styles.recordMeta}>
+          <View style={[styles.statusPill, purchased ? styles.statusPurchased : styles.statusCandidate]}>
+            <ThemedText style={[styles.statusText, { color: purchased ? color.purchasedText : color.candidateText }]}>{status}</ThemedText>
+          </View>
+          <ThemedText style={styles.amount}>{amount}</ThemedText>
+        </View>
+      </View>
+      <ThemedText style={styles.viewLink}>{t('proplus.map.card.viewRecord')} ›</ThemedText>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  list: { gap: spacing.md },
+  card: { backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line3, overflow: 'hidden' },
+  cardSelected: { borderColor: color.primary, borderWidth: 2, backgroundColor: color.primarySoft2 },
+  pressed: { opacity: 0.6 },
+  head: { paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.sm, gap: 4 },
+  headRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  dot: { width: 10, height: 10, borderRadius: 5, marginTop: 7 },
+  name: { flex: 1, fontSize: 17, fontWeight: '700', color: color.text, lineHeight: 24 },
+  editLink: { fontSize: 13, fontWeight: '700', color: color.primaryDark, marginTop: 3, flexShrink: 0 },
+  selectedBadge: { alignSelf: 'flex-start', marginLeft: 18, backgroundColor: color.primary, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
+  selectedBadgeText: { fontSize: 11, fontWeight: '700', color: '#fff' },
+  sub: { fontSize: 12, color: color.muted, marginLeft: 18 },
+  memo: { fontSize: 13, color: color.body, marginLeft: 18, lineHeight: 19 },
+  records: { borderTopWidth: 1, borderTopColor: color.line3, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: 2 },
+  recordsHead: { fontSize: 12, fontWeight: '600', color: color.muted },
+  recordsEmpty: { fontSize: 12, color: color.muted },
+  recordRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm },
+  recordDivider: { borderTopWidth: 1, borderTopColor: color.line3 },
+  recordMain: { flex: 1, gap: 4 },
+  recordName: { fontSize: 14, fontWeight: '600', color: color.text },
+  recordNameFallback: { color: color.body, fontWeight: '500' },
+  recordMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  statusPill: { borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
+  statusPurchased: { backgroundColor: color.purchasedSoft },
+  statusCandidate: { backgroundColor: color.candidateSoft },
+  statusText: { fontSize: 11, fontWeight: '700' },
+  amount: { fontSize: 14, fontWeight: '700', color: color.text, fontVariant: ['tabular-nums'] },
+  viewLink: { fontSize: 13, fontWeight: '700', color: color.primaryDark, flexShrink: 0 },
+  more: { fontSize: 12, color: color.muted, paddingTop: 4 },
+  navRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingHorizontal: spacing.sm, borderTopWidth: 1, borderTopColor: color.line3 },
+});

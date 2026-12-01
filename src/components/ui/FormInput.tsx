@@ -24,7 +24,16 @@ export interface FormInputProps extends Omit<TextInputProps, 'style' | 'value' |
   inputStyle?: StyleProp<TextStyle>;
 }
 
-/** 入力欄（金額/名称）。フォーカス枠＝primary。金額はnumeric（tabular-nums）を付与 */
+/**
+ * 入力欄（金額/名称）。フォーカス枠＝primary。金額はnumeric（tabular-nums）を付与
+ *
+ * 1行の欄には `lineHeight` を当てない（2026-12-02 DEV旅レートの実機・場所の名前の欄）。
+ * iOS は `lineHeight` があると文字に行の高さの差の半分だけベースラインのずらしを付ける（RN 0.85 Fabric
+ * `RCTAttributedTextUtils.mm` の `RCTApplyBaselineOffset`）。日本語の変換を確定した直後は、UIKit が持つ文字の属性と
+ * RN が付けた属性が食い違い、入力中の1行の欄で文字が下へずれて見切れていた（もう1文字打つ・欄を離れると直る）。
+ * 1行の欄は欄の高さ（minHeight・alignItems）で縦の位置を決めるので、`lineHeight` が無くても見た目は変わらない。
+ * 複数行の欄（メモ・AI 翻訳）は行の間隔のため今までどおり `lineHeight` を当てる
+ */
 export function FormInput({
   label,
   value,
@@ -34,6 +43,7 @@ export function FormInput({
   containerStyle,
   inputStyle,
   keyboardType,
+  multiline,
   onFocus,
   onBlur,
   ...rest
@@ -51,8 +61,9 @@ export function FormInput({
           value={value}
           onChangeText={onChangeText}
           keyboardType={keyboardType}
+          multiline={multiline}
           placeholderTextColor={color.faint2}
-          style={[styles.input, isNumeric && styles.inputNumeric, inputStyle]}
+          style={[styles.input, multiline && styles.inputMultiline, isNumeric && styles.inputNumeric, inputStyle]}
           onFocus={(e) => {
             setFocused(true);
             onFocus?.(e);
@@ -88,11 +99,16 @@ const styles = StyleSheet.create({
     backgroundColor: color.card,
     paddingHorizontal: spacing.md,
   },
+  // 1行の欄は lineHeight を持たない（上の説明）。文字の大きさ・太さは typography.bodyLg と同じ
   input: {
     flex: 1,
-    ...typography.bodyLg,
+    fontSize: typography.bodyLg.fontSize,
+    fontWeight: typography.bodyLg.fontWeight,
     color: color.text,
     paddingVertical: spacing.sm,
+  },
+  inputMultiline: {
+    lineHeight: typography.bodyLg.lineHeight,
   },
   inputNumeric: {
     fontVariant: ['tabular-nums'],

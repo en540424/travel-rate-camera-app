@@ -7,8 +7,8 @@ import { register } from 'node:module';
 import { test } from 'node:test';
 
 import {
-  distanceMeters, externalNavigationUrl, formatDistance, linkRecordToPlace, placeForRecord,
-  pruneAfterRecordsDeleted, recordIdsForPlace, regionForPoints, sortPlaces, validatePlaceInput,
+  distanceMeters, externalNavigationUrl, formatDistance, linkRecordToPlace, memoFirstLine, pinKindForSummary, placeForRecord,
+  pruneAfterRecordsDeleted, recordIdsForPlace, recordNameSource, regionForPoints, sortPlaces, summarizePlaceRecords, validatePlaceInput,
 } from './places-core.ts';
 import {
   eventKindLabel, EVENT_KIND_KEYS, EVENT_KINDS, eventRange, findDuplicate, findOverlaps, formatEventTime, googleCalendarUrl, groupEventsByDay,
@@ -277,4 +277,52 @@ test('権利：フラグ無効なら全プランで非表示、Pro+は全機能�
   assert.equal(canEditProPlusData('read_only'), false);
   assert.equal(canViewProPlusData('read_only'), true);
   assert.equal(canViewProPlusData('upsell'), false);
+});
+
+// ── 買い物マップの場所の一覧：紐付いた記録の要約（2026-12-02） ──
+const rec = (over) => ({ id: 1, is_purchased: 0, created_at: '2026-12-01 10:00:00', memo: null, category: null, ...over });
+
+test('場所の記録の要約：件数・購入済み/候補の数・代表の順（購入済みが先・新しい順・同時刻は id の大きい順）', () => {
+  const records = [
+    rec({ id: 1, is_purchased: 0, created_at: '2026-12-01 09:00:00', memo: '古い候補' }),
+    rec({ id: 2, is_purchased: 1, created_at: '2026-12-01 08:00:00', memo: 'ジャケット' }),
+    rec({ id: 3, is_purchased: 0, created_at: '2026-12-01T12:00:00.000Z', memo: '新しい候補' }),
+    rec({ id: 4, is_purchased: 1, created_at: '2026-12-01 08:00:00', memo: '同時刻の購入' }),
+    rec({ id: 9, is_purchased: 1, memo: '別の場所' }),
+  ];
+  const byId = new Map(records.map((r) => [r.id, r]));
+  const links = [
+    { historyId: 1, placeId: 'p1' }, { historyId: 2, placeId: 'p1' }, { historyId: 3, placeId: 'p1' }, { historyId: 4, placeId: 'p1' },
+    { historyId: 9, placeId: 'p2' },
+    { historyId: 77, placeId: 'p1' }, // 読めない記録（別の旅行・削除済み）は数えない
+    { historyId: 2, placeId: 'p1' }, // 重複したリンクは1件
+  ];
+  const s = summarizePlaceRecords('p1', links, byId);
+  assert.equal(s.total, 4);
+  assert.equal(s.purchased, 2);
+  assert.equal(s.candidate, 2);
+  assert.deepEqual(s.items.map((r) => r.id), [4, 2, 3, 1]);
+  assert.equal(pinKindForSummary(s), 'purchased');
+});
+
+test('場所の記録の要約：記録なし・候補だけ → ピンの種類（地図の色と一覧の印は同じ結果から）', () => {
+  const empty = summarizePlaceRecords('p1', [], new Map());
+  assert.deepEqual(empty, { total: 0, purchased: 0, candidate: 0, items: [] });
+  assert.equal(pinKindForSummary(empty), 'place');
+  const onlyCand = summarizePlaceRecords('p1', [{ historyId: 1, placeId: 'p1' }], new Map([[1, rec({ id: 1 })]]));
+  assert.equal(pinKindForSummary(onlyCand), 'candidate');
+  // 読めないリンクだけなら記録なし扱い（ピンも記録なしの色）
+  assert.equal(pinKindForSummary(summarizePlaceRecords('p1', [{ historyId: 5, placeId: 'p1' }], new Map())), 'place');
+});
+
+test('記録を表す名前：メモの1行目 → 既知のカテゴリー → なし（商品名を作らない）', () => {
+  assert.deepEqual(recordNameSource('ジャケット', 'clothing'), { kind: 'memo', text: 'ジャケット' });
+  assert.deepEqual(recordNameSource('\n  ジャケット 黒 \n2枚目のメモ', null), { kind: 'memo', text: 'ジャケット 黒' });
+  assert.deepEqual(recordNameSource('   ', 'clothing'), { kind: 'category', id: 'clothing' });
+  assert.deepEqual(recordNameSource(null, 'food'), { kind: 'category', id: 'food' });
+  // 未分類・未知のカテゴリーは呼び出し側が null にして渡す（「未分類」を名前にしない）
+  assert.deepEqual(recordNameSource('', null), { kind: 'none' });
+  assert.deepEqual(recordNameSource(undefined, null), { kind: 'none' });
+  assert.equal(memoFirstLine('a\r\nb'), 'a');
+  assert.equal(memoFirstLine(''), null);
 });

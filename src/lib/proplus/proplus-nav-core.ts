@@ -14,10 +14,10 @@ export function isFirstInStack(state: { routes: readonly { key: string }[] } | u
   return state.routes[0].key === routeKey;
 }
 
-/** 戻れる履歴が無い時（直接開かれた時）の行き先。予定はカレンダー、地図・場所は履歴、ほかは設定（Pro+ の入口がある所） */
+/** 戻れる履歴が無い時（直接開かれた時）の行き先。予定はカレンダー、地図・場所・記録の詳細と編集は履歴、ほかは設定（Pro+ の入口がある所） */
 export function proPlusExitFallback(routeName: string): '/calendar' | '/history' | '/settings' {
   if (routeName === 'schedule' || routeName === 'event-edit') return '/calendar';
-  if (routeName === 'map' || routeName === 'place-edit') return '/history';
+  if (routeName === 'map' || routeName === 'place-edit' || routeName === 'item-detail' || routeName === 'item-edit') return '/history';
   return '/settings';
 }
 

@@ -33,6 +33,9 @@ export default function ProPlusLayout() {
       <Stack.Screen name="event-edit" options={{ title: t('nav.proplus.event') }} />
       <Stack.Screen name="ai-translate" options={{ title: t('proplus.compare.aiTranslate') }} />
       <Stack.Screen name="plans" options={{ title: t('nav.proplus.plans') }} />
+      {/* 買い物マップの場所の一覧から開く記録の詳細・編集（履歴タブと同じ画面の再export。戻ると買い物マップ・2026-12-02） */}
+      <Stack.Screen name="item-detail" options={{ title: t('itemDetail.title') }} />
+      <Stack.Screen name="item-edit" options={{ title: t('common.edit'), headerBackTitle: t('itemDetail.title') }} />
     </Stack>
   );
 }

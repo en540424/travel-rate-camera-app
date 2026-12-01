@@ -13,6 +13,8 @@ export type MapCanvasProps = {
   here: { lat: number; lng: number } | null;
   selectedId?: string | null;
   onSelect?: (id: string) => void;
+  /** ピンの選択が外れた時（地図の何も無い所を押した等。iOS の Marker の onDeselect）。選択中の表示を消すため */
+  onDeselect?: (id: string) => void;
   height?: number;
   /**
    * 地図の長押しで地点を選ぶ（2026-12-02）。渡さない時は長押しで何もしない（閲覧のみ・案内の時）。

@@ -19,7 +19,7 @@ import { useUnsavedChangesStore } from '@/stores/unsaved-changes-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { initialAmountText, previewHomeAmount, resolveEditedAmount } from '@/utils/edit-amount-core';
 import { editHomeContextFor, isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
-import { itemStackBaseOf } from '@/utils/item-route-core';
+import { itemExitPathFor } from '@/utils/item-route-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { amountInputDecimals, amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
@@ -331,7 +331,7 @@ export default function ItemEditScreen() {
       <View style={[styles.screen, styles.center]}>
         <ThemedText style={styles.missingText}>{t('itemEdit.notFound')}</ThemedText>
         <Pressable
-          onPress={() => (router.canGoBack() ? router.back() : router.replace(itemStackBaseOf(pathname)))}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace(itemExitPathFor(pathname)))}
           style={styles.missingBtn}>
           <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
         </Pressable>

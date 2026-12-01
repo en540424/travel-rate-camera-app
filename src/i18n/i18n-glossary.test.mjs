@@ -208,6 +208,7 @@ const SAME_JA_DIFFERENT_TRANSLATION = {
   '未分類': 'calendar.noTrip は ja が同じ語を借りているが「旅行が無い」の意味。訳は意味に合わせて No trip／여행 없음／無旅行',
   '終了': 'trip.badge.ended は状態の表示（Ended／已結束）、aiTranslate.voice.stop は動作のボタン（End／結束）',
   '取得中…': 'proplus.map.locating は現在地の取得（Locating…）、proplusPlans.refresh.loading は価格の取得（Loading…）',
+  '記録を見る': 'tripEdit.readOnly.viewRecords は旅行の記録の一覧（View records）、proplus.map.card.viewRecord は1件の記録の詳細（View record）で単数・複数が違う',
 };
 
 test('ja の値が同じキーの組は、各言語の値も同じ（意味が違う組は理由つきで例外）', () => {

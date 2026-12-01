@@ -19,7 +19,7 @@ import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
 import { type TypedTranslator, useT } from '@/i18n';
 import { isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
-import { itemEditPathnameFor, itemStackBaseOf } from '@/utils/item-route-core';
+import { itemEditPathnameFor, itemExitPathFor } from '@/utils/item-route-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 
 // `t` は画面の useT() から渡す（React Compiler のメモ化が言語の変化を見られるように。Fable 5.2 の監査 SF）
@@ -108,7 +108,7 @@ export default function ItemDetailScreen() {
       <View style={[styles.screen, styles.center]}>
         <ThemedText style={styles.missingText}>{t('itemDetail.notFound')}</ThemedText>
         <Pressable
-          onPress={() => (router.canGoBack() ? router.back() : router.replace(itemStackBaseOf(pathname)))}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace(itemExitPathFor(pathname)))}
           style={styles.missingBtn}>
           <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
         </Pressable>
@@ -146,7 +146,7 @@ export default function ItemDetailScreen() {
             try { await deleteStoredPhotoFile(item.image_uri); } catch {}
           }
           if (router.canGoBack()) router.back();
-          else router.replace(itemStackBaseOf(pathname));
+          else router.replace(itemExitPathFor(pathname));
         },
       },
     ]);
