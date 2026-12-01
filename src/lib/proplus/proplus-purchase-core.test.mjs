@@ -283,8 +283,8 @@ test('en の翻訳関数でも日本語が混ざらない（購入・復元・�
   for (const f of proPlusFeatures({ aiGatewayConfigured: true, voiceReady: true }, tEn)) all.push(f.label, f.sub);
   for (const s of all.filter((x) => x !== null)) ok(!JA.test(s), `日本語が混ざっている: ${s}`);
   // 複数形：en は 1 だけ単数
-  ok(describeIntroOffer({ price: 0, priceString: '$0', periodUnit: 'DAY', periodNumberOfUnits: 1, cycles: 1 }, tEn).includes('first 1 day free'));
-  ok(describeIntroOffer({ price: 0, priceString: '$0', periodUnit: 'DAY', periodNumberOfUnits: 7, cycles: 1 }, tEn).includes('first 7 days free'));
+  ok(describeIntroOffer({ price: 0, priceString: '$0', periodUnit: 'DAY', periodNumberOfUnits: 1, cycles: 1 }, tEn).includes('get 1 day free'));
+  ok(describeIntroOffer({ price: 0, priceString: '$0', periodUnit: 'DAY', periodNumberOfUnits: 7, cycles: 1 }, tEn).includes('get 7 days free'));
   equal(planComparison({ saves: 10, trips: 1 }, tEn)[1].free, '1 trip');
   equal(planComparison({ saves: 10, trips: 2 }, tEn)[1].free, '2 trips');
   equal(act(tEn, BOTH, 'annual').label, 'Buy for ¥980/year');
