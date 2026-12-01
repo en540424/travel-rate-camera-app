@@ -1,17 +1,23 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
-import { useColorScheme } from 'react-native';
+import { useEffect } from 'react';
+import { Platform, useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { DbProvider } from '@/components/db-provider';
 import { usePurchasesInit } from '@/hooks/use-purchases';
-import { useT } from '@/i18n';
+import { applyDeviceLanguage, useT } from '@/i18n';
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   const t = useT();
   // RevenueCat初期化: 通信完了を待たず非同期で実行。失敗しても無料機能は継続利用可能。
   usePurchasesInit();
+  // Web はブラウザの言語へマウントの後に切り替える（初回の描画は ja＝静的出力の HTML と同じ・GX-02）。
+  // 多言語が無効（本番の今）なら何もしない。ネイティブは起動時に端末の言語で決めている
+  useEffect(() => {
+    if (Platform.OS === 'web') applyDeviceLanguage();
+  }, []);
   return (
     // GestureHandlerRootView: 価格OCRカメラのピンチズーム（react-native-gesture-handler）に必要。
     // 他画面では素通しのViewと同等で挙動に影響しない。

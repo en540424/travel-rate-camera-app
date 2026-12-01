@@ -157,6 +157,15 @@ export function collectPreferredTags(nav: { languages?: readonly string[]; langu
   return intlLocale ? [intlLocale] : [];
 }
 
+/**
+ * アプリ内で表示言語を切り替えられるか（H-GX02 の仮決定・GX-02）。本番の iPhone は iOS のアプリ別の言語に従い、
+ * アプリ内では変えない（権限ダイアログ・StoreKit・通知と食い違わないため）。切り替えるのは開発のプレビューと、
+ * 多言語を有効にした後の Web だけ
+ */
+export function canSwitchLanguageInApp(input: { devPreview: boolean; multilingualUi: boolean; isWeb: boolean }): boolean {
+  return input.devPreview || (input.multilingualUi && input.isWeb);
+}
+
 export type Translator = (key: string, params?: Params) => string;
 
 export function createTranslator(dicts: Dictionaries, language: AppLanguage): Translator {

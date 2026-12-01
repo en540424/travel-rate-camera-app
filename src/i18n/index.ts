@@ -16,6 +16,7 @@ import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature
 import { DICTIONARIES, type MessageKey } from './dict/index';
 import {
   type AppLanguage,
+  canSwitchLanguageInApp as decideInAppSwitch,
   collectPreferredTags,
   createTranslator,
   decideInitialLanguage,
@@ -44,11 +45,19 @@ function deviceTags(): string[] {
   return collectPreferredTags((globalThis as Globals).navigator, intlLocale());
 }
 
-function initialLanguage(): AppLanguage {
+function isWebRuntime(): boolean {
   const g = globalThis as Globals;
   // React Native は window を定義するが document は無い。window が無い（Web の静的出力）か document がある（ブラウザ）なら Web
-  const isWeb = typeof g.window === 'undefined' || typeof g.document !== 'undefined';
-  return decideInitialLanguage({ multilingual: MULTILINGUAL, isWeb, preferredTags: deviceTags() });
+  return typeof g.window === 'undefined' || typeof g.document !== 'undefined';
+}
+
+function initialLanguage(): AppLanguage {
+  return decideInitialLanguage({ multilingual: MULTILINGUAL, isWeb: isWebRuntime(), preferredTags: deviceTags() });
+}
+
+/** アプリ内の言語の切り替え（設定の「表示言語」）を出すか。開発のプレビューと、多言語を有効にした後の Web だけ（H-GX02） */
+export function canSwitchLanguageInApp(): boolean {
+  return decideInAppSwitch({ devPreview: DEV_MULTILINGUAL_PREVIEW, multilingualUi: SHOW_MULTILINGUAL_UI, isWeb: isWebRuntime() });
 }
 
 interface I18nStore {
@@ -63,7 +72,7 @@ export const useI18nStore = create<I18nStore>((set) => ({
 }));
 
 /**
- * 端末（ブラウザ）の言語へ切り替える。Web はルートのレイアウトのマウントの後に1回呼ぶ（GX-02 で配線）。
+ * 端末（ブラウザ）の言語へ切り替える。Web はルートのレイアウトのマウントの後に1回呼ぶ（`app/_layout.tsx`・2026-12-01 に配線）。
  * 多言語が無効なら何もしない（日本語のまま）。
  */
 export function applyDeviceLanguage(): void {
@@ -98,6 +107,11 @@ export function useAppLanguage(): AppLanguage {
 /** 画面の外用（呼んだ時点の表示言語） */
 export function getT(): TypedTranslator {
   return translatorFor(useI18nStore.getState().language);
+}
+
+/** 指定した言語の翻訳関数（言語の切り替えで、各言語の名前をその言語で出す時に使う） */
+export function getTranslatorFor(language: AppLanguage): TypedTranslator {
+  return translatorFor(language);
 }
 
 /** 日本語（ソース言語）の翻訳関数。表示言語に依らず ja の名前で突き合わせたい時（検索）に使う。固定なので依存配列に入れてよい */

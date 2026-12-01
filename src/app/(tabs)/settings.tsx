@@ -15,6 +15,7 @@ import { SettingRow, SettingSection } from '@/components/ui';
 import { ActiveTripSwitchSheet } from '@/components/domain/ActiveTripSwitchSheet';
 import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import { CurrentPlanCard } from '@/components/domain/CurrentPlanCard';
+import { LanguagePreviewSection } from '@/components/domain/LanguagePreviewSection';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import { FALLBACK_BUDGET_JPY } from '@/constants/camera-screen';
 import { PRO_PLUS_QA, SHOW_PRO } from '@/config/feature-flags';
@@ -284,6 +285,9 @@ export default function SettingsScreen() {
           <SettingSection title={t('settings.section.support')}>
             <SettingRow label={t('settings.row.help')} onPress={() => router.push('/help')} />
           </SettingSection>
+
+          {/* 表示言語（開発のプレビューと多言語を有効にした後の Web だけ。本番の iPhone では出さない・GX-02） */}
+          <LanguagePreviewSection />
 
           {/* アプリ情報 */}
           <SettingSection title={t('settings.section.appInfo')}>
