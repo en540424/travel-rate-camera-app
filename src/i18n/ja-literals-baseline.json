@@ -1,7 +1,6 @@
 {
   "app/(tabs)/index.tsx": 24,
   "app/(tabs)/settings.tsx": 2,
-  "app/proplus/ai-translate.tsx": 34,
   "app/translation-poc.tsx": 27,
   "components/camera/CameraPreview.native.tsx": 3,
   "components/domain/PriceResultCard.tsx": 2,
@@ -11,7 +10,6 @@
   "config/translation-language-names.ts": 23,
   "constants/currencies.ts": 7,
   "lib/ai/ai-gateway-mock.ts": 1,
-  "lib/ai/ai-translation-core.ts": 42,
   "lib/csv-export-core.ts": 12,
   "lib/csv-export-service.ts": 1,
   "lib/live-text-core.ts": 1,

@@ -21,11 +21,12 @@ import { AI_VOICE_CAPTURE_READY } from '@/config/ai-gateway';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
 import { useProPlusAccess } from '@/hooks/use-proplus';
 import { useVoiceSession } from '@/hooks/use-voice-session';
+import { useT, type MessageKey } from '@/i18n';
 import { hasAiConsent, saveAiConsent } from '@/lib/ai/ai-consent';
 import { getAiGateway } from '@/lib/ai/ai-gateway-client';
 import {
   countChars, DEFAULT_TEXT_MAX_CHARS, describeAiError, describeClosedReason, describeVoiceIssue, formatDurationMs, formatQuota, languagePair, mergeQuota,
-  keepIdempotencyKey, shouldRetryText, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode,
+  keepIdempotencyKey, shouldRetryText, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type VoicePhase,
 } from '@/lib/ai/ai-translation-core';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { newLocalId } from '@/lib/proplus/proplus-store-core';
@@ -33,7 +34,19 @@ import { speakText, stopSpeaking } from '@/lib/speech-synthesis-service';
 
 const PARTNER_LANGS = ['en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'vi', 'fr', 'de', 'es', 'it'];
 
+/** 音声の状態（voice.phase）→ 表示の辞書キー。phase の値そのもの（状態遷移）は変えない */
+const VOICE_PHASE_KEYS: Record<VoicePhase, MessageKey> = {
+  idle: 'aiTranslate.voice.phase.idle',
+  connecting: 'aiTranslate.voice.phase.connecting',
+  active: 'aiTranslate.voice.phase.active',
+  draining: 'aiTranslate.voice.phase.draining',
+  reconnecting: 'aiTranslate.voice.phase.reconnecting',
+  closed: 'aiTranslate.voice.phase.closed',
+  error: 'aiTranslate.voice.phase.error',
+};
+
 export default function AiTranslateScreen() {
+  const t = useT();
   const access = useProPlusAccess();
   const gateway = getAiGateway();
   const usable = canEditProPlusData(access);
@@ -68,13 +81,13 @@ export default function AiTranslateScreen() {
 
   async function agree() {
     if (await saveAiConsent()) setConsent(true);
-    else Alert.alert('保存できませんでした', 'もう一度お試しください。');
+    else Alert.alert(t('aiTranslate.alert.saveFailed.title'), t('aiTranslate.alert.saveFailed.body'));
   }
 
   async function translate() {
     const req = { text, direction, partnerLang: partner };
-    const errs = validateTextRequest(req);
-    if (errs.length) { Alert.alert('確認', errs.join('\n')); return; }
+    const errs = validateTextRequest(req, t);
+    if (errs.length) { Alert.alert(t('aiTranslate.alert.invalid.title'), errs.join('\n')); return; }
     if (!consent) { setError('consent_required'); return; }
     const body = `${direction}|${partner}|${text}`;
     if (keyRef.current?.body !== body) keyRef.current = { body, key: newLocalId() };
@@ -106,69 +119,67 @@ export default function AiTranslateScreen() {
     void session.start();
   }
 
-  const err = error ? describeAiError(error) : voice.localIssue ? describeVoiceIssue(voice.localIssue) : voice.error ? describeAiError(voice.error) : null;
+  const err = error ? describeAiError(error, t) : voice.localIssue ? describeVoiceIssue(voice.localIssue, t) : voice.error ? describeAiError(voice.error, t) : null;
   const voiceActive = voice.phase === 'active' || voice.phase === 'connecting' || voice.phase === 'reconnecting' || voice.phase === 'draining';
   const n = countChars(text.trim());
 
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content} keyboardShouldPersistTaps="handled">
       <AccessNotice access={access} />
-      {gateway.kind === 'mock' && <Notice>開発用の模擬の中継で動いています。訳文は入力の写しで、翻訳ではありません（通信・課金なし）。</Notice>}
-      {gateway.kind === 'unconfigured' && <Notice>AI翻訳は提供開始の準備中です。通常の翻訳（端末内・無料）をお使いください。</Notice>}
-      <ThemedText style={pp.muted}>{formatQuota(quota)}</ThemedText>
+      {gateway.kind === 'mock' && <Notice>{t('aiTranslate.dev.mock')}</Notice>}
+      {gateway.kind === 'unconfigured' && <Notice>{t('aiTranslation.error.unconfigured')}</Notice>}
+      <ThemedText style={pp.muted}>{formatQuota(quota, t)}</ThemedText>
 
       {consent === false && (
         <SectionCard>
-          <ThemedText style={pp.h2}>AI翻訳を使う前に</ThemedText>
-          <ThemedText style={pp.muted}>
-            AI翻訳では、入力した文章・話した音声を旅レートカメラの中継サーバー経由で翻訳サービスへ送ります。翻訳の内容はサーバーに保存しません。
-            通常の翻訳（翻訳タブ）は端末内で動き、送信しません。
-          </ThemedText>
-          <PrimaryButton title="同意してAI翻訳を使う" onPress={agree} disabled={!usable} />
+          <ThemedText style={pp.h2}>{t('aiTranslate.consent.title')}</ThemedText>
+          <ThemedText style={pp.muted}>{t('aiTranslate.consent.body', { app: t('app.name') })}</ThemedText>
+          <PrimaryButton title={t('aiTranslate.consent.agree')} onPress={agree} disabled={!usable} />
         </SectionCard>
       )}
 
       <View style={pp.chips}>
-        <Chip label="日本語 → 相手の言語" selected={direction === 'from_ja'} onPress={() => { if (!voiceActive) setDirection('from_ja'); }} />
-        <Chip label="相手の言語 → 日本語" selected={direction === 'to_ja'} onPress={() => { if (!voiceActive) setDirection('to_ja'); }} />
+        <Chip label={t('aiTranslate.direction.fromJa')} selected={direction === 'from_ja'} onPress={() => { if (!voiceActive) setDirection('from_ja'); }} />
+        <Chip label={t('aiTranslate.direction.toJa')} selected={direction === 'to_ja'} onPress={() => { if (!voiceActive) setDirection('to_ja'); }} />
       </View>
       <View style={pp.chips}>
         {PARTNER_LANGS.map((l) => <Chip key={l} label={getLanguageDisplayName(l)} selected={partner === l} onPress={() => { if (!voiceActive) setPartner(l); }} />)}
       </View>
 
-      <ThemedText style={pp.h2}>テキスト</ThemedText>
-      <FormInput label={`文章（${n}/${DEFAULT_TEXT_MAX_CHARS}文字）`} value={text} onChangeText={setText} multiline editable={usable} />
-      <PrimaryButton title="AIで翻訳" onPress={translate} loading={busy} disabled={!usable || busy || n === 0} />
+      <ThemedText style={pp.h2}>{t('aiTranslate.text.heading')}</ThemedText>
+      <FormInput label={t('aiTranslate.text.label', { count: n, max: DEFAULT_TEXT_MAX_CHARS })} value={text} onChangeText={setText} multiline editable={usable} />
+      <PrimaryButton title={t('aiTranslate.text.translate')} onPress={translate} loading={busy} disabled={!usable || busy || n === 0} />
       {result && (
         <SectionCard>
           <ThemedText selectable>{result}</ThemedText>
-          <GhostButton title="読み上げ" tone="primary" onPress={speak} />
+          <GhostButton title={t('translation.speak.label')} tone="primary" onPress={speak} />
         </SectionCard>
       )}
 
-      <ThemedText style={pp.h2}>リアルタイム音声</ThemedText>
+      <ThemedText style={pp.h2}>{t('aiTranslate.voice.heading')}</ThemedText>
       <ThemedText style={pp.muted}>
-        状態：{{ idle: '待機中', connecting: '接続中…', active: '通訳中', draining: '終了中…', reconnecting: '再接続中…', closed: '終了しました', error: 'エラー' }[voice.phase]}
-        {voice.sessionRemainingMs != null && voiceActive ? `・この回の残り ${formatDurationMs(voice.sessionRemainingMs)}` : ''}
+        {voice.sessionRemainingMs != null && voiceActive
+          ? t('aiTranslate.voice.statusRemaining', { phase: t(VOICE_PHASE_KEYS[voice.phase]), remaining: formatDurationMs(voice.sessionRemainingMs, t) })
+          : t('aiTranslate.voice.status', { phase: t(VOICE_PHASE_KEYS[voice.phase]) })}
       </ThemedText>
-      {!voiceReady && <Notice>リアルタイム音声は提供開始の準備中です。翻訳タブの音声入力（端末内・無料）をお使いください。</Notice>}
-      {voice.phase === 'active' && <ThemedText style={pp.muted}>{voice.playing ? '訳を再生中…（再生中はマイクの音声を送りません）' : 'マイクで聞き取り中。話してください'}</ThemedText>}
-      {voice.provisional && voiceActive && <Notice>契約の確認中のため、小さな利用枠で動いています。</Notice>}
-      {voice.warning && <Notice>{voice.warning}</Notice>}
-      {voice.phase === 'closed' && <ThemedText style={pp.muted}>{describeClosedReason(voice.closedReason)}</ThemedText>}
+      {!voiceReady && <Notice>{t('aiTranslate.voice.notReady')}</Notice>}
+      {voice.phase === 'active' && <ThemedText style={pp.muted}>{voice.playing ? t('aiTranslate.voice.playing') : t('aiTranslate.voice.listening')}</ThemedText>}
+      {voice.provisional && voiceActive && <Notice>{t('aiTranslate.voice.provisional')}</Notice>}
+      {voice.warningRemainingMs != null && <Notice>{t('aiTranslation.voice.warn', { remaining: formatDurationMs(voice.warningRemainingMs, t) })}</Notice>}
+      {voice.phase === 'closed' && <ThemedText style={pp.muted}>{describeClosedReason(voice.closedReason, t)}</ThemedText>}
       {voiceActive ? (
-        <SecondaryButton title="終了" onPress={session.stop} disabled={voice.phase === 'draining'} />
+        <SecondaryButton title={t('aiTranslate.voice.stop')} onPress={session.stop} disabled={voice.phase === 'draining'} />
       ) : (
-        <PrimaryButton title="音声で通訳を始める" onPress={startVoice} disabled={!usable || !voiceReady} />
+        <PrimaryButton title={t('aiTranslate.voice.start')} onPress={startVoice} disabled={!usable || !voiceReady} />
       )}
-      {voice.playing && <GhostButton title="訳の再生を止める" tone="primary" onPress={session.stopPlayback} />}
+      {voice.playing && <GhostButton title={t('aiTranslate.voice.stopPlayback')} tone="primary" onPress={session.stopPlayback} />}
 
       {err && (
         <SectionCard>
           <ThemedText style={pp.error}>{err.message}</ThemedText>
-          {err.recovery === 'use_device_translation' && <GhostButton title="通常の翻訳を開く" tone="primary" onPress={() => router.push('/translation')} />}
-          {err.recovery === 'restore_purchase' && <GhostButton title="購入を復元" tone="primary" onPress={() => router.push('/purchase-restore')} />}
-          {(err.recovery === 'retry' || err.recovery === 'retry_later') && <GhostButton title="もう一度" tone="primary" onPress={() => { setError(null); session.reset(); }} />}
+          {err.recovery === 'use_device_translation' && <GhostButton title={t('aiTranslate.recovery.openTranslation')} tone="primary" onPress={() => router.push('/translation')} />}
+          {err.recovery === 'restore_purchase' && <GhostButton title={t('plan.restore')} tone="primary" onPress={() => router.push('/purchase-restore')} />}
+          {(err.recovery === 'retry' || err.recovery === 'retry_later') && <GhostButton title={t('aiTranslate.recovery.retry')} tone="primary" onPress={() => { setError(null); session.reset(); }} />}
         </SectionCard>
       )}
     </ScrollView>

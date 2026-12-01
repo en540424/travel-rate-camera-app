@@ -7,7 +7,7 @@
  * - 枠を使い切ったら quota_exceeded
  * 訳文は「［模擬］」を付けた入力の写しで、翻訳ではない（実翻訳と誤認させない）。
  */
-import { countChars, languagePair, validateTextRequest, type AiQuota } from './ai-translation-core';
+import { countChars, languagePair, textRequestIssues, type AiQuota } from './ai-translation-core';
 import type { AiGateway, TextTranslateResult, VoiceConnection, VoiceHandlers, VoiceOpenOptions } from './ai-gateway-types';
 
 export type MockOptions = {
@@ -44,7 +44,7 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
       if (prev) return prev.bodyKey === bodyKey ? prev.result : { ok: false, code: 'unknown', quota: quota() };
       const injected = opts.failNext?.();
       if (injected) return { ok: false, code: injected as never, quota: quota() };
-      if (validateTextRequest(req).length) return { ok: false, code: 'input_too_long', quota: quota() };
+      if (textRequestIssues(req).length) return { ok: false, code: 'input_too_long', quota: quota() };
       if (state.textUsed >= textLimit) return { ok: false, code: 'quota_exceeded', quota: quota() };
       state.textUsed += 1;
       const { target } = languagePair(req);

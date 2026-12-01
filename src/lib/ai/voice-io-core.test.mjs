@@ -12,6 +12,10 @@ const P = await import('./voice-pcm-core.ts');
 const W = await import('./voice-protocol-core.ts');
 const A = await import('./ai-auth-core.ts');
 const C = await import('./ai-translation-core.ts');
+const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+const { createTranslator } = await import('../../i18n/i18n-core.ts');
+// 表示の文は呼び出し側が渡す翻訳関数で作る（GX-07）。ja は置き換え前と同じ文
+const tJa = createTranslator(DICTIONARIES, 'ja');
 
 describe('PCM：上り（マイク → 中継）', () => {
   test('float → int16：範囲の端・範囲外の切り詰め・NaN', () => {
@@ -234,7 +238,7 @@ describe('音声の状態遷移（追加分）', () => {
     const s = C.voiceReducer(active(), { type: 'local_issue', issue: 'mic_denied' });
     assert.deepEqual([s.phase, s.localIssue, s.resumeToken], ['error', 'mic_denied', null]);
     assert.equal(C.normalizeErrorCode('mic_denied'), 'unknown', '中継の語彙（KNOWN_CODES）ではない');
-    for (const i of ['mic_denied', 'audio_unavailable', 'proof_unavailable']) assert.ok(C.describeVoiceIssue(i).message.length > 0);
+    for (const i of ['mic_denied', 'audio_unavailable', 'proof_unavailable']) assert.ok(C.describeVoiceIssue(i, tJa).message.length > 0);
     assert.equal(C.voiceReducer(s, { type: 'start' }).localIssue, null, '始め直すと消える');
   });
 });
@@ -289,7 +293,7 @@ describe('2026-11-26 独立検収の反映', () => {
 
   test('終了の理由：中継が送る理由（provider_error・client_disconnected）と端末の期限に固有の文。知らない値は汎用', () => {
     for (const r of ['provider_error', 'client_disconnected', 'timeout', 'limit', 'idle', 'superseded', 'kill_switch', 'background']) {
-      assert.notEqual(C.describeClosedReason(r), C.describeClosedReason('???'), r);
+      assert.notEqual(C.describeClosedReason(r, tJa), C.describeClosedReason('???', tJa), r);
     }
   });
 });

@@ -213,8 +213,8 @@ test('通貨選択・ボトムシート：ja は従来の表示', () => {
 
 test('GX-07 G1 の新しいキー：en に日本語・直線の引用符が無い', () => {
   for (const [key, value] of Object.entries(DICTIONARIES.en)) {
-    // G2（Pro+ の場所・地図・入口）・G3（Pro+ の予定）のキーも同じ検査に入れる（Fable 5.2 の監査 S2）
-    if (!/^(nav|tabs|currencySelect|appInfo|dataManagement|help|proplus\.(ui|place|map|home|event|schedule))\./.test(key)) continue;
+    // G2（Pro+ の場所・地図・入口）・G3（Pro+ の予定）・G4（Pro+ の AI 翻訳）のキーも同じ検査に入れる（Fable 5.2 の監査 S2）
+    if (!/^(nav|tabs|currencySelect|appInfo|dataManagement|help|proplus\.(ui|place|map|home|event|schedule)|aiTranslate|aiTranslation)\./.test(key)) continue;
     const texts = typeof value === 'string' ? [value] : [value.other, ...(value.one !== undefined ? [value.one] : [])];
     for (const s of texts) {
       ok(!/[぀-ヿ一-鿿]/.test(s), `${key}: en に日本語`);
@@ -320,4 +320,143 @@ test('GX-07 G3：予定の画面の配線（部品は useT・日付の見出し�
   const store = src('../lib/proplus/proplus-store-core.ts');
   ok(store.includes('validateEventInput(input, clock.t, trip)'));
   ok(store.includes('validateEventInput({ ...input, tripId: cur.tripId }, clock.t, trip)'));
+});
+
+
+// ─── GX-07 G4：Pro+ の AI 翻訳 ───────────────────────────────────────
+
+test('GX-07 G4：AI 翻訳の画面の文の ja は置き換え前と同じ', () => {
+  const expected = {
+    'aiTranslate.dev.mock': '開発用の模擬の中継で動いています。訳文は入力の写しで、翻訳ではありません（通信・課金なし）。',
+    'aiTranslate.consent.title': 'AI翻訳を使う前に',
+    'aiTranslate.consent.agree': '同意してAI翻訳を使う',
+    'aiTranslate.direction.fromJa': '日本語 → 相手の言語',
+    'aiTranslate.direction.toJa': '相手の言語 → 日本語',
+    'aiTranslate.text.heading': 'テキスト',
+    'aiTranslate.text.translate': 'AIで翻訳',
+    'aiTranslate.voice.heading': 'リアルタイム音声',
+    'aiTranslate.voice.phase.idle': '待機中',
+    'aiTranslate.voice.phase.connecting': '接続中…',
+    'aiTranslate.voice.phase.active': '通訳中',
+    'aiTranslate.voice.phase.draining': '終了中…',
+    'aiTranslate.voice.phase.reconnecting': '再接続中…',
+    'aiTranslate.voice.phase.closed': '終了しました',
+    'aiTranslate.voice.phase.error': 'エラー',
+    'aiTranslate.voice.notReady': 'リアルタイム音声は提供開始の準備中です。翻訳タブの音声入力（端末内・無料）をお使いください。',
+    'aiTranslate.voice.playing': '訳を再生中…（再生中はマイクの音声を送りません）',
+    'aiTranslate.voice.listening': 'マイクで聞き取り中。話してください',
+    'aiTranslate.voice.provisional': '契約の確認中のため、小さな利用枠で動いています。',
+    'aiTranslate.voice.stop': '終了',
+    'aiTranslate.voice.start': '音声で通訳を始める',
+    'aiTranslate.voice.stopPlayback': '訳の再生を止める',
+    'aiTranslate.recovery.openTranslation': '通常の翻訳を開く',
+    'aiTranslate.recovery.retry': 'もう一度',
+    'aiTranslate.alert.invalid.title': '確認',
+    'aiTranslate.alert.saveFailed.title': '保存できませんでした',
+    'aiTranslate.alert.saveFailed.body': 'もう一度お試しください。',
+    // 再利用した既存のキー
+    'translation.speak.label': '読み上げ',
+    'plan.restore': '購入を復元',
+    'aiTranslation.error.unconfigured': 'AI翻訳は提供開始の準備中です。通常の翻訳（端末内・無料）をお使いください。',
+  };
+  for (const [key, text] of Object.entries(expected)) equal(ja(key), text, key);
+  // 同意の文：置き換え前は JSX の2行（行の間は空白1つ）で、アプリ名は文の中に書いてあった
+  equal(
+    ja('aiTranslate.consent.body', { app: ja('app.name') }),
+    'AI翻訳では、入力した文章・話した音声を旅レートカメラの中継サーバー経由で翻訳サービスへ送ります。翻訳の内容はサーバーに保存しません。 通常の翻訳（翻訳タブ）は端末内で動き、送信しません。',
+  );
+  equal(ja('aiTranslate.text.label', { count: 12, max: 500 }), '文章（12/500文字）');
+  equal(ja('aiTranslate.voice.status', { phase: ja('aiTranslate.voice.phase.idle') }), '状態：待機中');
+  equal(ja('aiTranslate.voice.statusRemaining', { phase: ja('aiTranslate.voice.phase.active'), remaining: '4分05秒' }), '状態：通訳中・この回の残り 4分05秒');
+});
+
+test('GX-07 G4：AI 翻訳の処理部の文の ja は置き換え前と同じ（エラーの案内・端末の問題・終了の理由・入力の検査・残量）', () => {
+  const errors = {
+    'aiTranslation.error.notEntitled': 'AI翻訳はPro+の機能です。契約中の場合は購入の復元をお試しください。',
+    'aiTranslation.error.quotaExceeded': '今月のAI翻訳の利用枠を使い切りました。通常の翻訳（端末内・無料）は引き続き使えます。',
+    'aiTranslation.error.busy': '混み合っています。少し待ってからもう一度お試しください。',
+    'aiTranslation.error.budgetStop': 'AI翻訳を一時停止しています。通常の翻訳（端末内）をお使いください。',
+    'aiTranslation.error.providerError': '翻訳サービスで問題が起きました。もう一度お試しください。',
+    'aiTranslation.error.pendingLink': '契約の確認に少し時間がかかっています。しばらくしてからお試しください（体験の範囲で使えます）。',
+    'aiTranslation.error.resumeRejected': '接続を続けられませんでした。新しく始めてください。',
+    'aiTranslation.error.rateLimited': '短い間に続けて使われています。少し待ってからお試しください。',
+    'aiTranslation.error.inputTooLong': '文章が長すぎます。分けて翻訳してください。',
+    'aiTranslation.error.offline': 'インターネットに接続できません。AI翻訳は通信が必要です。通常の翻訳（端末内）は使えます。',
+    'aiTranslation.error.consentRequired': 'AI翻訳を使う前に、送信する内容の確認が必要です。',
+    'aiTranslation.error.unknown': 'AI翻訳でエラーが起きました。もう一度お試しください。',
+    'aiTranslation.voiceIssue.audioUnavailable': 'この端末では音声の通訳を始められませんでした。通常の翻訳（翻訳タブの音声入力）をお使いください。',
+    'aiTranslation.voiceIssue.proofUnavailable': 'Pro+ の契約を確認できませんでした。契約中の場合は購入の復元をお試しください。',
+    'aiTranslation.closed.stopped': '通訳を終了しました。',
+    'aiTranslation.closed.limit': '利用の上限に達したため終了しました（今月の残り・1回の長さの上限、または契約の確認）。通常の翻訳（端末内・無料）は引き続き使えます。',
+    'aiTranslation.closed.providerError': '翻訳サービスで問題が起きたため終了しました。もう一度お試しください。',
+    'aiTranslation.closed.clientDisconnected': '通信が途切れたため終了しました。もう一度始めてください。',
+    'aiTranslation.closed.timeout': '応答が無かったため終了しました。通信の状態を確かめて、もう一度お試しください。',
+    'aiTranslation.closed.idle': 'しばらく音声が届かなかったため終了しました。',
+    'aiTranslation.closed.killSwitch': 'AI翻訳を一時停止しているため終了しました。通常の翻訳（端末内）をお使いください。',
+    'aiTranslation.closed.superseded': '別の端末・別の接続で通訳が始まったため、この接続を終了しました。',
+    'aiTranslation.closed.background': 'アプリが閉じられたため通訳を終了しました。もう一度始めてください。',
+    'aiTranslation.closed.quotaExceeded': '今月のAI音声の利用枠を使い切りました。通常の翻訳（端末内・無料）は引き続き使えます。',
+    'aiTranslation.closed.sessionLimit': '1回の通訳の長さの上限に達したため終了しました。続ける場合はもう一度始めてください。',
+    'aiTranslation.closed.default': '通訳が終了しました。',
+    'aiTranslation.validate.empty': '翻訳する文章を入力してください',
+    'aiTranslation.validate.partner': '相手の言語を選んでください',
+    'aiTranslation.quota.checking': '今月の残り：確認中',
+  };
+  for (const [key, text] of Object.entries(errors)) equal(ja(key), text, key);
+  equal(ja('aiTranslation.voiceIssue.micDenied', { app: ja('app.name') }), 'マイクの使用が許可されていません。設定アプリで旅レートカメラのマイクを許可してから、もう一度お試しください。');
+  equal(ja('aiTranslation.validate.tooLong', { max: 500, count: 501 }), '1回に翻訳できるのは500文字までです（今は501文字）。分けて翻訳してください');
+  equal(ja('aiTranslation.duration.minSec', { minutes: 12, seconds: '05' }), '12分05秒');
+  equal(ja('aiTranslation.duration.sec', { seconds: 59 }), '59秒');
+  equal(ja('aiTranslation.quota.text', { count: 180 }), 'テキスト 180回');
+  equal(ja('aiTranslation.quota.voice', { duration: '12分30秒' }), '音声 12分30秒');
+  equal(ja('aiTranslation.quota.both', { text: 'テキスト 180回', voice: '音声 12分30秒' }), 'テキスト 180回・音声 12分30秒');
+  equal(ja('aiTranslation.quota.month', { parts: 'P' }), '今月の残り：P');
+  equal(ja('aiTranslation.quota.monthRenews', { parts: 'P', month: 12, day: 1 }), '今月の残り：P（12月1日に更新）');
+  equal(ja('aiTranslation.quota.trial', { parts: 'P' }), '無料体験の残り：P');
+  equal(ja('aiTranslation.voice.warn', { remaining: '1分00秒' }), '今月の音声の残りが1分00秒です');
+});
+
+test('GX-07 G4：AI 翻訳の画面の配線（部品は useT・音声の状態は phase→キーの表・表示の文は処理部へ t を渡して作る）', () => {
+  const screen = src('../app/proplus/ai-translate.tsx');
+  ok(screen.includes("import { useT, type MessageKey } from '@/i18n';"));
+  ok(screen.includes('const t = useT();'));
+  // 音声の状態の表：キーは phase の値と一対一（phase そのもの＝状態遷移は変えない）
+  for (const phase of ['idle', 'connecting', 'active', 'draining', 'reconnecting', 'closed', 'error']) {
+    ok(screen.includes(`  ${phase}: 'aiTranslate.voice.phase.${phase}',`), phase);
+  }
+  ok(screen.includes('t(VOICE_PHASE_KEYS[voice.phase])'));
+  // 処理部の関数へは t を渡す
+  ok(screen.includes('validateTextRequest(req, t)'));
+  ok(screen.includes('describeAiError(error, t)') && screen.includes('describeVoiceIssue(voice.localIssue, t)') && screen.includes('describeAiError(voice.error, t)'));
+  ok(screen.includes('formatQuota(quota, t)'));
+  ok(screen.includes('describeClosedReason(voice.closedReason, t)'));
+  ok(screen.includes("t('aiTranslation.voice.warn', { remaining: formatDurationMs(voice.warningRemainingMs, t) })"));
+  ok(screen.includes("t('aiTranslate.text.label', { count: n, max: DEFAULT_TEXT_MAX_CHARS })"));
+  // 既存のキーを再利用
+  ok(screen.includes("title={t('translation.speak.label')}"));
+  ok(screen.includes("title={t('plan.restore')}"));
+  // 中継へ送る値・要求の種類・利用枠・冪等キー・再試行は不変（画面の文を渡していない）
+  ok(screen.includes('const req = { text, direction, partnerLang: partner };'));
+  ok(screen.includes('const body = `${direction}|${partner}|${text}`;'));
+  ok(screen.includes("const r = await gateway.translateText(req, keyRef.current.key);"));
+  ok(screen.includes("if (!keepIdempotencyKey(r.ok ? 'success' : r.code)) keyRef.current = { body, key: newLocalId() };"));
+  ok(screen.includes('if (!shouldRetryText(r.code, attempt)) { setError(r.code); break; }'));
+  ok(screen.includes("setError('consent_required')"));
+  // 処理部：useT・getT を呼ばず、型だけを import する。中継の code・reason と比べる文字列は不変
+  const core = src('../lib/ai/ai-translation-core.ts');
+  ok(!core.includes('useT(') && !core.includes('getT(') && !core.includes("from '@/i18n/"));
+  ok(core.includes("import type { MessageKey, TypedTranslator } from '@/i18n';"));
+  ok(core.includes("const KNOWN_CODES = new Set<AiErrorCode>(["));
+  ok(core.includes("return outcome === 'offline' || outcome === 'busy';"));
+  ok(core.includes("if (m.reason === 'client_disconnected' && s.phase !== 'draining') return voiceReducer(s, { type: 'socket_lost' });"));
+  ok(core.includes("resumeToken: isAiErrorResumable(code) ? s.resumeToken : null"));
+  // 模擬の中継：件数だけを見る（文を作らない）。訳文の「［模擬・…］」は開発用のデータ
+  const mock = src('../lib/ai/ai-gateway-mock.ts');
+  ok(mock.includes('textRequestIssues(req).length'));
+  ok(mock.includes('［模擬・${target}］'));
+});
+
+test('AI 翻訳の画面：残りの警告は数が null でない時だけ出す（0 で出ないのを防ぐ・Fable 5.2 の監査 N1）', () => {
+  const screen = src('../app/proplus/ai-translate.tsx');
+  ok(screen.includes('voice.warningRemainingMs != null &&'));
 });

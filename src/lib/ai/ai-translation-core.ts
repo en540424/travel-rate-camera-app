@@ -7,7 +7,12 @@
  *   （再接続・再起動・複数端末で回避されないため。アプリ側で数えた値は信用しない）
  * - 枠の数値（月200回・500文字・音声15分・1回5分 等）はHuman未承認の候補値で、サーバーから届いた値を表示する。
  *   アプリが持つのは入力の事前検査（文字数）だけで、その上限もサーバーの応答で上書きできる
+ *
+ * 利用者に見せる文（入力の検査・残量・エラーの案内・音声の終了の理由）は、呼び出し側が渡す翻訳関数 `t` で作る
+ * （GX-07。ここは `useT`・`getT` を呼ばない。型だけを import するので、実行時の import は 0 件のまま）。
+ * 中継から来る `code`・`reason` と比べる文字列と、状態・ログ・送る値は変えない。
  */
+import type { MessageKey, TypedTranslator } from '@/i18n';
 
 // ── テキスト ──
 
@@ -27,13 +32,20 @@ export function countChars(text: string): number {
   return [...text.normalize('NFC')].length;
 }
 
-export function validateTextRequest(req: TextTranslateRequest, maxChars = DEFAULT_TEXT_MAX_CHARS): string[] {
-  const errors: string[] = [];
+/** 入力の検査で見つかった問題（表示の文は含まない。件数の判定にも使う） */
+export type TextRequestIssue = { key: MessageKey; params?: { max: number; count: number } };
+
+export function textRequestIssues(req: TextTranslateRequest, maxChars = DEFAULT_TEXT_MAX_CHARS): TextRequestIssue[] {
+  const issues: TextRequestIssue[] = [];
   const n = countChars(req.text.trim());
-  if (n === 0) errors.push('翻訳する文章を入力してください');
-  if (n > maxChars) errors.push(`1回に翻訳できるのは${maxChars}文字までです（今は${n}文字）。分けて翻訳してください`);
-  if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(req.partnerLang) || req.partnerLang === 'ja') errors.push('相手の言語を選んでください');
-  return errors;
+  if (n === 0) issues.push({ key: 'aiTranslation.validate.empty' });
+  if (n > maxChars) issues.push({ key: 'aiTranslation.validate.tooLong', params: { max: maxChars, count: n } });
+  if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(req.partnerLang) || req.partnerLang === 'ja') issues.push({ key: 'aiTranslation.validate.partner' });
+  return issues;
+}
+
+export function validateTextRequest(req: TextTranslateRequest, t: TypedTranslator, maxChars = DEFAULT_TEXT_MAX_CHARS): string[] {
+  return textRequestIssues(req, maxChars).map((i) => t(i.key, i.params));
 }
 
 export function languagePair(req: Pick<TextTranslateRequest, 'direction' | 'partnerLang'>): { source: string; target: string } {
@@ -57,25 +69,26 @@ export type AiQuota = {
 
 export const UNKNOWN_QUOTA: AiQuota = { textRemaining: null, textLimit: null, voiceRemainingMs: null, voiceLimitMs: null, periodEnd: null, trial: false };
 
-export function formatDurationMs(ms: number): string {
+export function formatDurationMs(ms: number, t: TypedTranslator): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(total / 60);
   const s = total % 60;
-  return m > 0 ? `${m}分${String(s).padStart(2, '0')}秒` : `${s}秒`;
+  return m > 0 ? t('aiTranslation.duration.minSec', { minutes: m, seconds: String(s).padStart(2, '0') }) : t('aiTranslation.duration.sec', { seconds: s });
 }
 
 /** 残量の表示（例：「今月の残り：テキスト 180回・音声 12分30秒（12月1日に更新）」）。値が無ければ「確認中」。 */
-export function formatQuota(q: AiQuota): string {
-  if (q.textRemaining === null && q.voiceRemainingMs === null) return '今月の残り：確認中';
+export function formatQuota(q: AiQuota, t: TypedTranslator): string {
+  if (q.textRemaining === null && q.voiceRemainingMs === null) return t('aiTranslation.quota.checking');
   const parts: string[] = [];
-  if (q.textRemaining !== null) parts.push(`テキスト ${q.textRemaining}回`);
-  if (q.voiceRemainingMs !== null) parts.push(`音声 ${formatDurationMs(q.voiceRemainingMs)}`);
-  let s = `${q.trial ? '無料体験の残り' : '今月の残り'}：${parts.join('・')}`;
-  if (q.periodEnd && !q.trial) {
+  if (q.textRemaining !== null) parts.push(t('aiTranslation.quota.text', { count: q.textRemaining }));
+  if (q.voiceRemainingMs !== null) parts.push(t('aiTranslation.quota.voice', { duration: formatDurationMs(q.voiceRemainingMs, t) }));
+  const joined = parts.length === 2 ? t('aiTranslation.quota.both', { text: parts[0], voice: parts[1] }) : parts[0];
+  if (q.trial) return t('aiTranslation.quota.trial', { parts: joined });
+  if (q.periodEnd) {
     const d = new Date(q.periodEnd);
-    if (!Number.isNaN(d.getTime())) s += `（${d.getMonth() + 1}月${d.getDate()}日に更新）`;
+    if (!Number.isNaN(d.getTime())) return t('aiTranslation.quota.monthRenews', { parts: joined, month: d.getMonth() + 1, day: d.getDate() });
   }
-  return s;
+  return t('aiTranslation.quota.month', { parts: joined });
 }
 
 /** サーバーから届いた残量で上書きする（サーバーが正。欠けた項目だけ前の値を残す）。 */
@@ -95,22 +108,35 @@ export type AiRecovery = 'retry' | 'retry_later' | 'use_device_translation' | 'r
 
 export type AiErrorInfo = { message: string; recovery: AiRecovery; resumable: boolean };
 
-export function describeAiError(code: AiErrorCode): AiErrorInfo {
+type AiErrorMeta = { messageKey: MessageKey; recovery: AiRecovery; resumable: boolean };
+
+/** 種類（code）→ 案内の辞書キー・次の行動・再開できるか。表示の文は `describeAiError` が `t` で作る（code の判定は変えない） */
+function aiErrorMeta(code: AiErrorCode): AiErrorMeta {
   switch (code) {
-    case 'not_entitled': return { message: 'AI翻訳はPro+の機能です。契約中の場合は購入の復元をお試しください。', recovery: 'restore_purchase', resumable: false };
-    case 'quota_exceeded': return { message: '今月のAI翻訳の利用枠を使い切りました。通常の翻訳（端末内・無料）は引き続き使えます。', recovery: 'use_device_translation', resumable: false };
-    case 'busy': return { message: '混み合っています。少し待ってからもう一度お試しください。', recovery: 'retry_later', resumable: false };
-    case 'budget_stop': return { message: 'AI翻訳を一時停止しています。通常の翻訳（端末内）をお使いください。', recovery: 'use_device_translation', resumable: false };
-    case 'provider_error': return { message: '翻訳サービスで問題が起きました。もう一度お試しください。', recovery: 'retry', resumable: true };
-    case 'pending_link': return { message: '契約の確認に少し時間がかかっています。しばらくしてからお試しください（体験の範囲で使えます）。', recovery: 'retry_later', resumable: false };
-    case 'resume_rejected': return { message: '接続を続けられませんでした。新しく始めてください。', recovery: 'reconnect', resumable: false };
-    case 'rate_limited': return { message: '短い間に続けて使われています。少し待ってからお試しください。', recovery: 'retry_later', resumable: false };
-    case 'input_too_long': return { message: '文章が長すぎます。分けて翻訳してください。', recovery: 'shorten', resumable: false };
-    case 'offline': return { message: 'インターネットに接続できません。AI翻訳は通信が必要です。通常の翻訳（端末内）は使えます。', recovery: 'use_device_translation', resumable: true };
-    case 'unconfigured': return { message: 'AI翻訳は提供開始の準備中です。通常の翻訳（端末内・無料）をお使いください。', recovery: 'use_device_translation', resumable: false };
-    case 'consent_required': return { message: 'AI翻訳を使う前に、送信する内容の確認が必要です。', recovery: 'consent', resumable: false };
-    default: return { message: 'AI翻訳でエラーが起きました。もう一度お試しください。', recovery: 'retry', resumable: false };
+    case 'not_entitled': return { messageKey: 'aiTranslation.error.notEntitled', recovery: 'restore_purchase', resumable: false };
+    case 'quota_exceeded': return { messageKey: 'aiTranslation.error.quotaExceeded', recovery: 'use_device_translation', resumable: false };
+    case 'busy': return { messageKey: 'aiTranslation.error.busy', recovery: 'retry_later', resumable: false };
+    case 'budget_stop': return { messageKey: 'aiTranslation.error.budgetStop', recovery: 'use_device_translation', resumable: false };
+    case 'provider_error': return { messageKey: 'aiTranslation.error.providerError', recovery: 'retry', resumable: true };
+    case 'pending_link': return { messageKey: 'aiTranslation.error.pendingLink', recovery: 'retry_later', resumable: false };
+    case 'resume_rejected': return { messageKey: 'aiTranslation.error.resumeRejected', recovery: 'reconnect', resumable: false };
+    case 'rate_limited': return { messageKey: 'aiTranslation.error.rateLimited', recovery: 'retry_later', resumable: false };
+    case 'input_too_long': return { messageKey: 'aiTranslation.error.inputTooLong', recovery: 'shorten', resumable: false };
+    case 'offline': return { messageKey: 'aiTranslation.error.offline', recovery: 'use_device_translation', resumable: true };
+    case 'unconfigured': return { messageKey: 'aiTranslation.error.unconfigured', recovery: 'use_device_translation', resumable: false };
+    case 'consent_required': return { messageKey: 'aiTranslation.error.consentRequired', recovery: 'consent', resumable: false };
+    default: return { messageKey: 'aiTranslation.error.unknown', recovery: 'retry', resumable: false };
   }
+}
+
+export function describeAiError(code: AiErrorCode, t: TypedTranslator): AiErrorInfo {
+  const m = aiErrorMeta(code);
+  return { message: t(m.messageKey), recovery: m.recovery, resumable: m.resumable };
+}
+
+/** 同じセッションを再開できる種類か（状態遷移の判定。表示の文には関わらない） */
+export function isAiErrorResumable(code: AiErrorCode): boolean {
+  return aiErrorMeta(code).resumable;
 }
 
 const KNOWN_CODES = new Set<AiErrorCode>([
@@ -158,11 +184,11 @@ export type VoicePhase = 'idle' | 'connecting' | 'active' | 'draining' | 'reconn
  */
 export type VoiceLocalIssue = 'mic_denied' | 'audio_unavailable' | 'proof_unavailable';
 
-export function describeVoiceIssue(issue: VoiceLocalIssue): AiErrorInfo {
+export function describeVoiceIssue(issue: VoiceLocalIssue, t: TypedTranslator): AiErrorInfo {
   switch (issue) {
-    case 'mic_denied': return { message: 'マイクの使用が許可されていません。設定アプリで旅レートカメラのマイクを許可してから、もう一度お試しください。', recovery: 'none', resumable: false };
-    case 'audio_unavailable': return { message: 'この端末では音声の通訳を始められませんでした。通常の翻訳（翻訳タブの音声入力）をお使いください。', recovery: 'use_device_translation', resumable: false };
-    default: return { message: 'Pro+ の契約を確認できませんでした。契約中の場合は購入の復元をお試しください。', recovery: 'restore_purchase', resumable: false };
+    case 'mic_denied': return { message: t('aiTranslation.voiceIssue.micDenied', { app: t('app.name') }), recovery: 'none', resumable: false };
+    case 'audio_unavailable': return { message: t('aiTranslation.voiceIssue.audioUnavailable'), recovery: 'use_device_translation', resumable: false };
+    default: return { message: t('aiTranslation.voiceIssue.proofUnavailable'), recovery: 'restore_purchase', resumable: false };
   }
 }
 
@@ -173,7 +199,8 @@ export type VoiceState = {
   resumeCount: number;
   remainingUserMs: number | null;
   sessionRemainingMs: number | null;
-  warning: string | null;
+  /** 残りが少ない知らせ：中継の warn が届いた時の残り（ミリ秒）。表示の文は画面が `t` で作る（状態に文を持たない） */
+  warningRemainingMs: number | null;
   error: AiErrorCode | null;
   closedReason: string | null;
   /** 契約の紐付けが未確定で、暫定の小さな枠で動いている（中継の session.provisional） */
@@ -185,7 +212,7 @@ export type VoiceState = {
 
 export const VOICE_IDLE: VoiceState = {
   phase: 'idle', sessionId: null, resumeToken: null, resumeCount: 0, remainingUserMs: null, sessionRemainingMs: null,
-  warning: null, error: null, closedReason: null, provisional: false, playing: false, localIssue: null,
+  warningRemainingMs: null, error: null, closedReason: null, provisional: false, playing: false, localIssue: null,
 };
 
 /** 再開（同じセッションのつなぎ直し）の上限の初期値（候補値・H-P3。サーバーの `max_resumes` と同じ6） */
@@ -246,7 +273,7 @@ export function voiceReducer(s: VoiceState, e: VoiceEvent): VoiceState {
         case 'quota':
           return { ...s, remainingUserMs: m.remaining_user_ms, sessionRemainingMs: m.session_remaining_ms };
         case 'warn':
-          return { ...s, remainingUserMs: m.remaining_user_ms, warning: `今月の音声の残りが${formatDurationMs(m.remaining_user_ms)}です` };
+          return { ...s, remainingUserMs: m.remaining_user_ms, warningRemainingMs: m.remaining_user_ms };
         case 'draining':
           return { ...s, phase: 'draining' };
         case 'closed':
@@ -255,7 +282,7 @@ export function voiceReducer(s: VoiceState, e: VoiceEvent): VoiceState {
           return { ...s, phase: 'closed', closedReason: s.closedReason === 'background' ? 'background' : (m.reason ?? null), resumeToken: null, playing: false };
         case 'error': {
           const code = normalizeErrorCode(m.code);
-          return { ...s, phase: 'error', error: code, resumeToken: describeAiError(code).resumable ? s.resumeToken : null };
+          return { ...s, phase: 'error', error: code, resumeToken: isAiErrorResumable(code) ? s.resumeToken : null };
         }
       }
     }
@@ -267,21 +294,21 @@ export function voiceReducer(s: VoiceState, e: VoiceEvent): VoiceState {
  * 音声の回が終わった理由の表示。中継の closed.reason（stop_reason・final）と端末の理由（stopped・background）。
  * 上限・停止で終わった時は理由が分かるように書く（設計書 §6-4「残量0」「停止スイッチ・全体予算」）。知らない値は汎用の文
  */
-export function describeClosedReason(reason: string | null): string {
+export function describeClosedReason(reason: string | null, t: TypedTranslator): string {
   switch (reason) {
-    case 'stopped': case 'normal': case 'drained': return '通訳を終了しました。';
-    case 'limit': return '利用の上限に達したため終了しました（今月の残り・1回の長さの上限、または契約の確認）。通常の翻訳（端末内・無料）は引き続き使えます。';
-    case 'provider_error': return '翻訳サービスで問題が起きたため終了しました。もう一度お試しください。';
-    case 'client_disconnected': return '通信が途切れたため終了しました。もう一度始めてください。';
-    case 'timeout': return '応答が無かったため終了しました。通信の状態を確かめて、もう一度お試しください。';
-    case 'idle': return 'しばらく音声が届かなかったため終了しました。';
-    case 'kill_switch': case 'budget': return 'AI翻訳を一時停止しているため終了しました。通常の翻訳（端末内）をお使いください。';
-    case 'superseded': return '別の端末・別の接続で通訳が始まったため、この接続を終了しました。';
-    case 'background': return 'アプリが閉じられたため通訳を終了しました。もう一度始めてください。';
+    case 'stopped': case 'normal': case 'drained': return t('aiTranslation.closed.stopped');
+    case 'limit': return t('aiTranslation.closed.limit');
+    case 'provider_error': return t('aiTranslation.closed.providerError');
+    case 'client_disconnected': return t('aiTranslation.closed.clientDisconnected');
+    case 'timeout': return t('aiTranslation.closed.timeout');
+    case 'idle': return t('aiTranslation.closed.idle');
+    case 'kill_switch': case 'budget': return t('aiTranslation.closed.killSwitch');
+    case 'superseded': return t('aiTranslation.closed.superseded');
+    case 'background': return t('aiTranslation.closed.background');
     // 開発用の模擬の中継だけが送る理由
-    case 'quota_exceeded': return '今月のAI音声の利用枠を使い切りました。通常の翻訳（端末内・無料）は引き続き使えます。';
-    case 'session_limit': return '1回の通訳の長さの上限に達したため終了しました。続ける場合はもう一度始めてください。';
-    default: return '通訳が終了しました。';
+    case 'quota_exceeded': return t('aiTranslation.closed.quotaExceeded');
+    case 'session_limit': return t('aiTranslation.closed.sessionLimit');
+    default: return t('aiTranslation.closed.default');
   }
 }
 

@@ -8,38 +8,69 @@ import { test } from 'node:test';
 register('../proplus/ts-resolve-hook.mjs', import.meta.url);
 const C = await import('./ai-translation-core.ts');
 const { createMockGateway } = await import('./ai-gateway-mock.ts');
+const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+const { createTranslator } = await import('../../i18n/i18n-core.ts');
+// 表示の文は呼び出し側が渡す翻訳関数で作る（GX-07）。ja は置き換え前と同じ文
+const tJa = createTranslator(DICTIONARIES, 'ja');
+const tEn = createTranslator(DICTIONARIES, 'en');
+const JA = /[぀-ヿ一-鿿]/;
 
 test('テキスト：空・長すぎ・相手の言語の不正を拒否し、文字数は合成文字を1文字と数える', () => {
   const ok = { text: 'こんにちは', direction: 'from_ja', partnerLang: 'fr' };
-  assert.deepEqual(C.validateTextRequest(ok), []);
-  assert.equal(C.validateTextRequest({ ...ok, text: '   ' }).length, 1);
-  assert.equal(C.validateTextRequest({ ...ok, text: 'あ'.repeat(501) }).length, 1);
-  assert.deepEqual(C.validateTextRequest({ ...ok, text: 'あ'.repeat(500) }), []);
-  assert.equal(C.validateTextRequest({ ...ok, text: 'a'.repeat(101) }, 100).length, 1, 'サーバーの上限で上書きできる');
-  assert.equal(C.validateTextRequest({ ...ok, partnerLang: 'ja' }).length, 1);
-  assert.equal(C.validateTextRequest({ ...ok, partnerLang: 'zh-Hans' }).length, 0);
+  assert.deepEqual(C.validateTextRequest(ok, tJa), []);
+  assert.equal(C.validateTextRequest({ ...ok, text: '   ' }, tJa).length, 1);
+  assert.equal(C.validateTextRequest({ ...ok, text: 'あ'.repeat(501) }, tJa).length, 1);
+  assert.deepEqual(C.validateTextRequest({ ...ok, text: 'あ'.repeat(500) }, tJa), []);
+  assert.equal(C.validateTextRequest({ ...ok, text: 'a'.repeat(101) }, tJa, 100).length, 1, 'サーバーの上限で上書きできる');
+  assert.equal(C.validateTextRequest({ ...ok, partnerLang: 'ja' }, tJa).length, 1);
+  assert.equal(C.validateTextRequest({ ...ok, partnerLang: 'zh-Hans' }, tJa).length, 0);
+  // 文面（ja は置き換え前と同じ）と、en には日本語が出ないこと
+  assert.deepEqual(C.validateTextRequest({ ...ok, text: '   ' }, tJa), ['翻訳する文章を入力してください']);
+  assert.deepEqual(C.validateTextRequest({ ...ok, text: 'あ'.repeat(501) }, tJa), ['1回に翻訳できるのは500文字までです（今は501文字）。分けて翻訳してください']);
+  assert.deepEqual(C.validateTextRequest({ ...ok, text: 'a'.repeat(101) }, tJa, 100), ['1回に翻訳できるのは100文字までです（今は101文字）。分けて翻訳してください']);
+  assert.deepEqual(C.validateTextRequest({ ...ok, partnerLang: 'ja' }, tJa), ['相手の言語を選んでください']);
+  assert.deepEqual(C.validateTextRequest({ text: '', direction: 'from_ja', partnerLang: 'xx1' }, tJa), ['翻訳する文章を入力してください', '相手の言語を選んでください']);
+  for (const m of C.validateTextRequest({ text: 'a'.repeat(501), direction: 'from_ja', partnerLang: 'ja' }, tEn)) assert.ok(!JA.test(m), `en に日本語: ${m}`);
+  // 件数の判定（模擬の中継が使う）は文に依存しない
+  assert.deepEqual(C.textRequestIssues({ ...ok, text: '   ' }).map((i) => i.key), ['aiTranslation.validate.empty']);
   assert.equal(C.countChars('が'.normalize('NFD')), 1);
   assert.deepEqual(C.languagePair({ direction: 'to_ja', partnerLang: 'ko' }), { source: 'ko', target: 'ja' });
 });
 
 test('残量：サーバーの値を表示し、無ければ「確認中」。欠けた項目は前の値を残す', () => {
-  assert.equal(C.formatQuota(C.UNKNOWN_QUOTA), '今月の残り：確認中');
+  assert.equal(C.formatQuota(C.UNKNOWN_QUOTA, tJa), '今月の残り：確認中');
   const q = C.mergeQuota(C.UNKNOWN_QUOTA, { textRemaining: 180, voiceRemainingMs: 750_000, periodEnd: '2026-12-01T00:00:00+09:00' });
-  assert.equal(C.formatQuota(q), '今月の残り：テキスト 180回・音声 12分30秒（12月1日に更新）');
+  assert.equal(C.formatQuota(q, tJa), '今月の残り：テキスト 180回・音声 12分30秒（12月1日に更新）');
   assert.equal(C.mergeQuota(q, { textRemaining: 179 }).voiceRemainingMs, 750_000);
-  assert.equal(C.formatQuota({ ...q, trial: true }).startsWith('無料体験の残り'), true);
-  assert.equal(C.formatDurationMs(59_999), '59秒');
+  assert.equal(C.formatQuota({ ...q, trial: true }, tJa).startsWith('無料体験の残り'), true);
+  assert.equal(C.formatQuota({ ...q, trial: true }, tJa), '無料体験の残り：テキスト 180回・音声 12分30秒', '体験中は更新日を付けない');
+  assert.equal(C.formatQuota({ ...q, voiceRemainingMs: null }, tJa), '今月の残り：テキスト 180回（12月1日に更新）');
+  assert.equal(C.formatQuota({ ...q, textRemaining: null, periodEnd: null }, tJa), '今月の残り：音声 12分30秒');
+  assert.equal(C.formatQuota({ ...q, periodEnd: 'not a date' }, tJa), '今月の残り：テキスト 180回・音声 12分30秒', '日付が読めなければ更新日を付けない');
+  assert.equal(C.formatDurationMs(59_999, tJa), '59秒');
+  assert.equal(C.formatDurationMs(60_000, tJa), '1分00秒');
+  assert.equal(C.formatDurationMs(-5, tJa), '0秒');
+  assert.ok(!JA.test(C.formatQuota(q, tEn)), 'en に日本語');
+  assert.ok(!JA.test(C.formatQuota({ ...q, trial: true }, tEn)), 'en に日本語（体験）');
+  assert.ok(!JA.test(C.formatDurationMs(750_000, tEn)), 'en に日本語（時間）');
 });
+
+const KNOWN = ['not_entitled', 'quota_exceeded', 'busy', 'budget_stop', 'provider_error', 'pending_link', 'resume_rejected', 'rate_limited', 'input_too_long', 'offline', 'unconfigured', 'consent_required'];
 
 test('エラー：設計書§6-11の種類はすべて案内を持ち、未知の値はunknown。枠切れは通常翻訳へ案内', () => {
   for (const code of ['not_entitled', 'quota_exceeded', 'busy', 'budget_stop', 'provider_error', 'pending_link', 'resume_rejected']) {
     assert.equal(C.normalizeErrorCode(code), code);
-    assert.ok(C.describeAiError(code).message.length > 0);
+    assert.ok(C.describeAiError(code, tJa).message.length > 0);
   }
   assert.equal(C.normalizeErrorCode('entitlement_stale'), 'unknown', '中継と台帳の間だけの種類は端末へ来ない');
   assert.equal(C.normalizeErrorCode(42), 'unknown');
-  assert.equal(C.describeAiError('quota_exceeded').recovery, 'use_device_translation');
-  assert.equal(C.describeAiError('not_entitled').recovery, 'restore_purchase');
+  assert.equal(C.describeAiError('quota_exceeded', tJa).recovery, 'use_device_translation');
+  assert.equal(C.describeAiError('not_entitled', tJa).recovery, 'restore_purchase');
+  assert.equal(C.describeAiError('not_entitled', tJa).message, 'AI翻訳はPro+の機能です。契約中の場合は購入の復元をお試しください。');
+  assert.equal(C.describeAiError('zzz', tJa).message, 'AI翻訳でエラーが起きました。もう一度お試しください。', '知らない値は unknown の案内');
+  for (const code of [...KNOWN, 'unknown']) assert.ok(!JA.test(C.describeAiError(code, tEn).message), `en に日本語: ${code}`);
+  // 再開できる種類は provider_error と offline だけ（状態遷移が使う判定）
+  assert.deepEqual(KNOWN.filter((c) => C.isAiErrorResumable(c)), ['provider_error', 'offline']);
   assert.equal(C.shouldRetryText('offline', 0), true);
   assert.equal(C.shouldRetryText('offline', 2), false);
   assert.equal(C.shouldRetryText('quota_exceeded', 0), false, '枠切れは再試行しない');
@@ -55,7 +86,12 @@ test('音声：開始→session→quota→warn→stop→closed。残量はサー
   s = C.voiceReducer(s, { type: 'server', msg: { type: 'quota', remaining_user_ms: 600_000, session_remaining_ms: 290_000 } });
   assert.equal(s.remainingUserMs, 600_000);
   s = C.voiceReducer(s, { type: 'server', msg: { type: 'warn', remaining_user_ms: 60_000 } });
-  assert.match(s.warning, /1分00秒/);
+  assert.equal(s.warningRemainingMs, 60_000);
+  assert.equal(tJa('aiTranslation.voice.warn', { remaining: C.formatDurationMs(s.warningRemainingMs, tJa) }), '今月の音声の残りが1分00秒です');
+  // 知らせは quota の更新で変わらない（届いた時の値のまま）
+  assert.equal(C.voiceReducer(s, { type: 'server', msg: { type: 'quota', remaining_user_ms: 30_000, session_remaining_ms: 10_000 } }).warningRemainingMs, 60_000);
+  assert.equal(C.voiceReducer(s, { type: 'start' }).warningRemainingMs, s.warningRemainingMs, '動いている間の start は状態を変えない');
+  assert.equal(C.voiceReducer(C.voiceReducer(s, { type: 'reset' }), { type: 'start' }).warningRemainingMs, null, '始め直すと消える');
   s = C.voiceReducer(s, { type: 'stop' });
   assert.equal(s.phase, 'draining');
   assert.equal(C.canSendAudio(s), false, '排出中は送らない');
@@ -121,4 +157,89 @@ test('冪等キー：届いたか分からない時（offline）だけ同じキ�
   }
   // provider_error は再試行するが新しいキーで送る（中継は同じキーの再送に 409 を返す）
   assert.equal(C.shouldRetryText('provider_error', 0), true);
+});
+
+test('code → ja の案内・回復の手段・再開できるかを全 code で固定（Fable 5.2 の監査 S2：辞書キーへの間接参照の取り違えを止める）', () => {
+  const expected = {
+  "not_entitled": {
+    "message": "AI翻訳はPro+の機能です。契約中の場合は購入の復元をお試しください。",
+    "recovery": "restore_purchase",
+    "resumable": false
+  },
+  "quota_exceeded": {
+    "message": "今月のAI翻訳の利用枠を使い切りました。通常の翻訳（端末内・無料）は引き続き使えます。",
+    "recovery": "use_device_translation",
+    "resumable": false
+  },
+  "busy": {
+    "message": "混み合っています。少し待ってからもう一度お試しください。",
+    "recovery": "retry_later",
+    "resumable": false
+  },
+  "budget_stop": {
+    "message": "AI翻訳を一時停止しています。通常の翻訳（端末内）をお使いください。",
+    "recovery": "use_device_translation",
+    "resumable": false
+  },
+  "provider_error": {
+    "message": "翻訳サービスで問題が起きました。もう一度お試しください。",
+    "recovery": "retry",
+    "resumable": true
+  },
+  "pending_link": {
+    "message": "契約の確認に少し時間がかかっています。しばらくしてからお試しください（体験の範囲で使えます）。",
+    "recovery": "retry_later",
+    "resumable": false
+  },
+  "resume_rejected": {
+    "message": "接続を続けられませんでした。新しく始めてください。",
+    "recovery": "reconnect",
+    "resumable": false
+  },
+  "rate_limited": {
+    "message": "短い間に続けて使われています。少し待ってからお試しください。",
+    "recovery": "retry_later",
+    "resumable": false
+  },
+  "input_too_long": {
+    "message": "文章が長すぎます。分けて翻訳してください。",
+    "recovery": "shorten",
+    "resumable": false
+  },
+  "offline": {
+    "message": "インターネットに接続できません。AI翻訳は通信が必要です。通常の翻訳（端末内）は使えます。",
+    "recovery": "use_device_translation",
+    "resumable": true
+  },
+  "unconfigured": {
+    "message": "AI翻訳は提供開始の準備中です。通常の翻訳（端末内・無料）をお使いください。",
+    "recovery": "use_device_translation",
+    "resumable": false
+  },
+  "consent_required": {
+    "message": "AI翻訳を使う前に、送信する内容の確認が必要です。",
+    "recovery": "consent",
+    "resumable": false
+  },
+  "unknown": {
+    "message": "AI翻訳でエラーが起きました。もう一度お試しください。",
+    "recovery": "retry",
+    "resumable": false
+  },
+  "no_such_code": {
+    "message": "AI翻訳でエラーが起きました。もう一度お試しください。",
+    "recovery": "retry",
+    "resumable": false
+  }
+};
+  for (const [code, want] of Object.entries(expected)) {
+    const d = C.describeAiError(code, tJa);
+    assert.deepEqual({ message: d.message, recovery: d.recovery, resumable: d.resumable }, want, code);
+    assert.equal(C.isAiErrorResumable(code), want.resumable, code);
+  }
+  // 未知の code は再開しない（resumeToken を残さない）
+  assert.equal(C.isAiErrorResumable('unknown'), false);
+  assert.equal(C.isAiErrorResumable('no_such_code'), false);
+  // マイクの拒否の文はアプリ名を補間する（直書きに戻すと崩れる）
+  assert.equal(C.describeVoiceIssue('mic_denied', tJa).message, "マイクの使用が許可されていません。設定アプリで旅レートカメラのマイクを許可してから、もう一度お試しください。");
 });
