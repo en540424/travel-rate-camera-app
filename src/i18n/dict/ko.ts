@@ -55,6 +55,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'totals.noPurchasedInHome': '이 기간의 구매 완료 기록은 다른 통화의 기록뿐입니다',
   'totals.chartPrimaryHomeOnly': '그래프에는 주 통화의 기록만 표시됩니다. 다른 통화의 합계는 「다른 통화의 기록」에서 확인할 수 있습니다.',
   'home.domesticChip': '{currency} 국내',
+  'home.rateChip.openTripSettingsHint': '여행의 통화와 환율 설정을 엽니다',
   'home.domesticModeChip': '{currency} 국내 모드',
   'home.inHomeCurrency': '{currency} 기준',
   'home.inputFromHome': '{currency} 금액으로 입력',

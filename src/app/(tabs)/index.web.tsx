@@ -1,4 +1,5 @@
 import { router, useFocusEffect } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useCallback, useMemo, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -24,6 +25,7 @@ import { useRateLabels } from '@/hooks/use-rate-labels';
 import { amountKeyboard, formatForeign, formatHomeAmount, formatTripRate, homeSymbol } from '@/utils/format';
 import { useT } from '@/i18n';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { currencyChipAction } from '@/utils/currency-chip-core';
 import { deriveEntryAmounts, entryLocalCurrency, webEntryRate, webHomeSaveValues } from '@/utils/save-values-core';
 import { getTripStatsForDisplay, tripStatsHomeCurrency } from '@/utils/trip-stats';
 import { deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
@@ -101,11 +103,15 @@ export default function CameraScreen() {
     setNativeAmount('');
   }
 
-  function cycleCurrency() {
-    const idx = FOREIGN_CURRENCY_CODES.indexOf(selectedCurrency);
-    setSelectedCurrency(
-      FOREIGN_CURRENCY_CODES[(idx + 1) % FOREIGN_CURRENCY_CODES.length] as CurrencyCode,
-    );
+  // 通貨チップ（H-GX11・Human 決定B＝A 案）：旅行中は旅行の設定へ案内する（旅行の通貨・全体の設定・保存済みの記録を変えない）。
+  // 旅行なしの時だけ、以前のまま全体の設定の外貨を回す（Web のホームは旅行なしでもチップを出す）
+  function handleCurrencyChip() {
+    const action = currencyChipAction(activeTrip?.id, selectedCurrency, FOREIGN_CURRENCY_CODES);
+    if (action.kind === 'openTripSettings') {
+      router.push({ pathname: '/trip-edit', params: { id: String(action.tripId) } });
+    } else {
+      setSelectedCurrency(action.next as CurrencyCode);
+    }
   }
 
   function handleRescan() {
@@ -167,12 +173,22 @@ export default function CameraScreen() {
                 ) : (
                   <TouchableOpacity
                     style={[styles.modeChip, styles.modeChipRow]}
-                    onPress={cycleCurrency}
-                    activeOpacity={0.75}>
+                    onPress={handleCurrencyChip}
+                    activeOpacity={0.75}
+                    accessibilityRole="button"
+                    accessibilityHint={activeTrip ? t('home.rateChip.openTripSettingsHint') : undefined}>
                     <CurrencyFlagImage currency={localCurrency} size={15} outlined />
                     <ThemedText style={styles.modeChipText}>
                       {localCurrency} → {homeCurrency}
                     </ThemedText>
+                    {/* 旅行中だけ、押すと旅行の設定へ移る印（旅行なしは以前のまま通貨が回る） */}
+                    {activeTrip ? (
+                      <SymbolView
+                        name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+                        tintColor={C.textMuted}
+                        size={12}
+                      />
+                    ) : null}
                   </TouchableOpacity>
                 )}
                 <ThemedText style={styles.rateInline} numberOfLines={1}>

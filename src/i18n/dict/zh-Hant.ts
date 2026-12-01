@@ -55,6 +55,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'totals.noPurchasedInHome': '此期間的已購買記錄只有其他幣別的記錄',
   'totals.chartPrimaryHomeOnly': '圖表只顯示主要幣別的記錄。其他幣別的合計請在「其他幣別的記錄」中查看。',
   'home.domesticChip': '{currency} 國內',
+  'home.rateChip.openTripSettingsHint': '開啟旅行的幣別與匯率設定',
   'home.domesticModeChip': '{currency} 國內模式',
   'home.inHomeCurrency': '以 {currency} 計',
   'home.inputFromHome': '以 {currency} 輸入',

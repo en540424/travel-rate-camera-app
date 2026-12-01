@@ -52,6 +52,7 @@ import { useT } from '@/i18n';
 import { mergeMemoCandidates, resolveMemoCandidateDisplay } from '@/utils/memo-candidate-display';
 import { resolveMemoInsertText } from '@/utils/memo-candidate-insert';
 import { appendMemoText, MEMO_MAX_LENGTH, removeMemoText, replaceMemoText } from '@/utils/memo-text';
+import { currencyChipAction } from '@/utils/currency-chip-core';
 import { deriveEntryAmounts, entryLocalCurrency, nativeHomeSaveValues } from '@/utils/save-values-core';
 import {
   DEFAULT_BENCHMARK_ARMS,
@@ -815,11 +816,15 @@ export default function CameraScreen() {
     );
   }
 
-  function cycleCurrency() {
-    const idx = FOREIGN_CURRENCY_CODES.indexOf(selectedCurrency);
-    setSelectedCurrency(
-      FOREIGN_CURRENCY_CODES[(idx + 1) % FOREIGN_CURRENCY_CODES.length] as CurrencyCode,
-    );
+  // 通貨チップ（H-GX11・Human 決定B＝A 案）：旅行中は旅行の設定へ案内する（旅行の通貨・全体の設定・保存済みの記録を変えない）。
+  // ネイティブのチップは旅行中だけ出る。旅行なしの分岐は Web と同じ関数の念のための経路（全体の設定の外貨を回す・以前のまま）
+  function handleCurrencyChip() {
+    const action = currencyChipAction(activeTrip?.id, selectedCurrency, FOREIGN_CURRENCY_CODES);
+    if (action.kind === 'openTripSettings') {
+      router.push({ pathname: '/trip-edit', params: { id: String(action.tripId) } });
+    } else {
+      setSelectedCurrency(action.next as CurrencyCode);
+    }
   }
 
   // もう一度読み取る：価格OCRだけ撮り直す。
@@ -1015,12 +1020,20 @@ export default function CameraScreen() {
                 ) : (
                   <TouchableOpacity
                     style={[styles.rateChip, styles.rateChipRow]}
-                    onPress={cycleCurrency}
-                    activeOpacity={0.75}>
+                    onPress={handleCurrencyChip}
+                    activeOpacity={0.75}
+                    accessibilityRole="button"
+                    accessibilityHint={t('home.rateChip.openTripSettingsHint')}>
                     <CurrencyFlagImage currency={currencyForDisplay} size={14} outlined />
                     <ThemedText style={styles.rateChipText} numberOfLines={1}>
                       {rate > 0 ? formatTripRate(rate, currencyForDisplay, homeCurrency, rateLabels) : t('converter.rateUnset')}
                     </ThemedText>
+                    {/* 押すと旅行の設定へ移る印（以前は押すと通貨が回るように見えて、実際は全体の設定だけが変わっていた） */}
+                    <SymbolView
+                      name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+                      tintColor={color.muted}
+                      size={10}
+                    />
                   </TouchableOpacity>
                 )}
               </View>
