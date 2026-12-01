@@ -12,7 +12,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const EXTS = ['.tsx', '.ts', '.jsx', '.js'];
+// Expo v56 の Metro の sourceExts の順。Metro は拡張子が外側・プラットフォームが内側の順に試す（Fable 監査 nit1）
+const EXTS = ['.ts', '.tsx', '.mjs', '.js', '.jsx', '.json', '.cjs'];
 const PLATFORMS = { ios: ['.ios', '.native', ''], android: ['.android', '.native', ''], web: ['.web', ''] };
 const PLATFORM_FILE = /\.(ios|android|native|web)\.(tsx|ts|jsx|js)$/;
 
@@ -22,24 +23,26 @@ function walk(dir, out = []) {
     if (name === 'node_modules' || name.startsWith('.')) continue;
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walk(p, out);
-    else if (/\.(tsx|ts|jsx|js)$/.test(name) && !name.endsWith('.d.ts')) out.push(p);
+    else if (/\.(tsx|ts|jsx|js|mjs|cjs)$/.test(name) && !/\.d\.[mc]?ts$/.test(name) && !name.endsWith('.test.mjs')) out.push(p);
   }
   return out;
 }
 
-/** Metro と同じ順で相対 import を解決する（見つからなければ null） */
+/** Metro と同じ順で import（相対・`@/` の別名）を解決する（見つからなければ null） */
 function resolveFor(fromFile, spec, platform) {
-  const base = resolve(dirname(fromFile), spec);
-  const candidates = [];
-  for (const suffix of PLATFORMS[platform]) for (const ext of EXTS) candidates.push(base + suffix + ext);
-  for (const suffix of PLATFORMS[platform]) for (const ext of EXTS) candidates.push(join(base, 'index' + suffix + ext));
+  // `@/` は tsconfig の paths で `src/`。Expo は別名もプラットフォームの拡張子つきで解決する（Fable 監査 SF1）
+  const base = spec.startsWith('@/') ? join(ROOT, 'src', spec.slice(2)) : resolve(dirname(fromFile), spec);
+  const candidates = [base];
+  for (const ext of EXTS) for (const suffix of PLATFORMS[platform]) candidates.push(base + suffix + ext);
+  for (const ext of EXTS) for (const suffix of PLATFORMS[platform]) candidates.push(join(base, 'index' + suffix + ext));
   return candidates.find((c) => existsSync(c) && statSync(c).isFile()) ?? null;
 }
 
+/** 相対（`./`・`../`・`.`・`..`）と `@/` の別名の import・export・require を拾う（空白なしの書き方も） */
 function relativeImports(src) {
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   const specs = [];
-  for (const m of code.matchAll(/(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)['"](\.{1,2}\/[^'"]+)['"]/g)) specs.push(m[1]);
+  for (const m of code.matchAll(/(?:from\s*|import\s*\(\s*|require\s*\(\s*|import\s*)['"](\.{1,2}(?:\/[^'"]*)?|@\/[^'"]+)['"]/g)) specs.push(m[1]);
   return specs;
 }
 
@@ -75,6 +78,16 @@ test('PP-Q1：地図の代替表示は拡張子の無い共通のファイルで
   const web = resolveFor(join(ROOT, 'src/app/proplus/map.tsx'), '../../components/proplus/map-canvas', 'web');
   equal(web, join(ROOT, 'src/components/proplus/map-canvas.tsx'));
   ok(readFileSync(web, 'utf8').includes("export { MapCanvasFallback as MapCanvas } from './map-canvas-fallback';"));
+});
+
+test('検査そのものの確認：`@/` の別名・拡張子つき・空白なし・`.` の自己 import も拾える（Fable 監査 SF1・nit1）', () => {
+  const web = join(ROOT, 'src/hooks/use-history.web.ts');
+  ok(existsSync(web), '前提：use-history.web.ts がある');
+  equal(resolveFor(web, '@/hooks/use-history', 'web'), web);
+  equal(resolveFor(web, './use-history.web.ts', 'web'), web);
+  ok(relativeImports("import{x}from'@/hooks/use-history';").includes('@/hooks/use-history'));
+  ok(relativeImports("export * from './a';").includes('./a'));
+  ok(relativeImports("import x from '.';").includes('.'));
 });
 
 test('検査そのものの確認：自分自身を import する .native ファイルを見つけられる', () => {

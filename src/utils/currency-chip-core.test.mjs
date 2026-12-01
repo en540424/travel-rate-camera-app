@@ -46,6 +46,14 @@ for (const file of ['index.tsx', 'index.web.tsx']) {
     const h = handlerOf(src);
     ok(h.includes('currencyChipAction(activeTrip?.id, selectedCurrency, FOREIGN_CURRENCY_CODES)'));
     ok(h.includes("router.push({ pathname: '/trip-edit', params: { id: String(action.tripId) } })"));
+    // 旅行中の分岐は画面の移動だけ。全体の設定の書き込みは旅行なしの分岐に1回だけ（Fable 監査 SF2：分岐の中身を完全一致で固定）
+    const body = h.replace(/\s+/g, ' ');
+    ok(
+      body.includes("if (action.kind === 'openTripSettings') { router.push({ pathname: '/trip-edit', params: { id: String(action.tripId) } }); } else { setSelectedCurrency(action.next as CurrencyCode); }"),
+      `${file} の分岐`,
+    );
+    equal((h.match(/\b[a-z]\w*\(/g) ?? []).filter((c) => !['handleCurrencyChip(', 'currencyChipAction(', 'push(', 'String(', 'setSelectedCurrency('].includes(c)).join(','), '', `${file} のハンドラが呼ぶ関数`);
+    equal((h.match(/setSelectedCurrency\(/g) ?? []).length, 1);
     // 旅行・記録・レートを書き換える関数を呼ばない（呼ぶのは全体の設定の setSelectedCurrency と画面の移動だけ）
     for (const w of ['editTrip', 'switchTrip', 'addEntry', 'saveRate', 'updateTrip', 'setActiveTrip', 'base_currency', 'target_currency']) {
       ok(!h.includes(w), `${file} のハンドラが ${w} に触れない`);

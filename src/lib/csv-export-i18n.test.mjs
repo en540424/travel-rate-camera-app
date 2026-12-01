@@ -175,12 +175,16 @@ test('H-GX12：多言語が無効な本番では表示言語は常に ja（日�
       equal(decideInitialLanguage({ multilingual: false, isWeb, preferredTags: tags }), 'ja', `${isWeb} ${tags}`);
     }
   }
-  // 本番のフラグと、言語を変える2つの入口（setLanguage・applyDeviceLanguage）が多言語の無効で ja に留まる書き方
+  // 本番のフラグと、言語を決める3つの入口（起動時・setLanguage・applyDeviceLanguage）が多言語の無効で ja に留まる書き方
   const flags = readFileSync(new URL('../config/feature-flags.ts', import.meta.url), 'utf8');
   ok(/export const SHOW_MULTILINGUAL_UI = false;/.test(flags), 'SHOW_MULTILINGUAL_UI は false');
   ok(/export const DEV_MULTILINGUAL_PREVIEW = __DEV__;/.test(flags), 'DEV_MULTILINGUAL_PREVIEW は __DEV__ だけ');
   const index = readFileSync(new URL('../i18n/index.ts', import.meta.url), 'utf8');
   ok(/const MULTILINGUAL = SHOW_MULTILINGUAL_UI \|\| DEV_MULTILINGUAL_PREVIEW;/.test(index));
+  // 起動時の言語（iPhone で効く入口）も MULTILINGUAL で決める・ほかに言語を書き換える入口が無い（Fable 監査 SF3）
+  ok(index.includes('return decideInitialLanguage({ multilingual: MULTILINGUAL, isWeb: isWebRuntime(), preferredTags: deviceTags() });'), '起動時の言語');
+  ok(index.includes('language: initialLanguage(),'), 'store の初期値は initialLanguage()');
+  equal((index.match(/useI18nStore\.setState\(/g) ?? []).length, 1, 'setState は applyDeviceLanguage の1か所だけ');
   ok(/set\(\{ language: MULTILINGUAL \? language : SOURCE_LANGUAGE \}\)/.test(index), 'setLanguage は無効なら ja');
   ok(/export function applyDeviceLanguage\(\): void \{\s*if \(!MULTILINGUAL\) return;/.test(index), 'applyDeviceLanguage は無効なら何もしない');
 });
@@ -189,6 +193,10 @@ test('H-GX12：書き出しの画面は見出し・状態・分類名を同じ�
   const screen = readFileSync(new URL('../app/data-management.tsx', import.meta.url), 'utf8');
   ok(/\.\.\.csvLabelsFromTranslator\(t\)/.test(screen), 'csvLabelsFromTranslator(t)');
   ok(/categoryLabelOf: \(slug\) => t\(categoryLabelKey\(slug\)\)/.test(screen), '分類名も同じ t');
+  // データは DB の行をそのまま写す（換算し直さない・保存額とレートを変えない。Fable 監査 SF3）
+  for (const line of ['currency: row.currency,', 'foreignAmount: row.foreign_amount,', 'jpyAmount: row.jpy_amount,', 'rateUsed: row.rate_used,', 'homeCurrency: row.home_currency,', 'createdAt: row.created_at,', 'entryDate: row.entry_date,', 'memo: row.memo,']) {
+    ok(screen.includes(line), line);
+  }
   ok(!/from '@\/i18n\/dict\/ja'/.test(screen), 'ja の辞書を直接 import しない');
   ok(!/headerLabels:\s*\{/.test(screen) && !/statusLabels:\s*\{/.test(screen), '見出し・状態を個別に組み立てない');
   const t = (k) => k;
