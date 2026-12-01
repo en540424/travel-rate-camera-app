@@ -194,7 +194,7 @@ test('H-GX12：書き出しの画面は見出し・状態・分類名を同じ�
   ok(/\.\.\.csvLabelsFromTranslator\(t\)/.test(screen), 'csvLabelsFromTranslator(t)');
   ok(/categoryLabelOf: \(slug\) => t\(categoryLabelKey\(slug\)\)/.test(screen), '分類名も同じ t');
   // データは DB の行をそのまま写す（換算し直さない・保存額とレートを変えない。Fable 監査 SF3）
-  for (const line of ['currency: row.currency,', 'foreignAmount: row.foreign_amount,', 'jpyAmount: row.jpy_amount,', 'rateUsed: row.rate_used,', 'homeCurrency: row.home_currency,', 'createdAt: row.created_at,', 'entryDate: row.entry_date,', 'memo: row.memo,']) {
+  for (const line of ['currency: row.currency,', 'foreignAmount: row.foreign_amount,', 'jpyAmount: row.jpy_amount,', 'rateUsed: row.rate_used,', 'homeCurrency: row.home_currency,', 'createdAt: row.created_at,', 'entryDate: row.entry_date,', 'memo: row.memo,', 'category: row.category,', 'isPurchased: (row.is_purchased ?? 0) === 1,']) {
     ok(screen.includes(line), line);
   }
   ok(!/from '@\/i18n\/dict\/ja'/.test(screen), 'ja の辞書を直接 import しない');

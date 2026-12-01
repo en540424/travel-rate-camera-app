@@ -166,6 +166,11 @@ test('無料体験の文言は StoreKit の introPrice がある時だけ', () =
   ok(describeIntroOffer({ price: 360, priceString: '¥360', periodUnit: 'MONTH', periodNumberOfUnits: 3, cycles: 1 }, t).includes('最初の3か月が¥360'));
   // 2週間ごとの割引が2回：期間は2週間・全体は4週間
   ok(describeIntroOffer({ price: 100, priceString: '¥100', periodUnit: 'WEEK', periodNumberOfUnits: 2, cycles: 2 }, t).includes('最初の4週間、2週間ごとに¥100'));
+  // 4言語とも「全体の長さ」と「1回分の長さ」の位置が ja と同じ（Fable 監査 nit1：{span} と {period} の入れ替えを止める）
+  const i3 = { price: 120, priceString: '¥120', periodUnit: 'MONTH', periodNumberOfUnits: 1, cycles: 3 };
+  ok(describeIntroOffer(i3, tEn).includes('¥120 per 1 month for the first 3 months'));
+  ok(describeIntroOffer(i3, createTranslator(DICTIONARIES, 'ko')).includes('처음 3개월 동안 1개월마다 ¥120'));
+  ok(describeIntroOffer(i3, createTranslator(DICTIONARIES, 'zh-Hant')).includes('前 3 個月 每 1 個月 ¥120'));
   equal(describeIntroOffer({ price: 0, priceString: '¥0', periodUnit: 'FORTNIGHT', periodNumberOfUnits: 1, cycles: 1 }, t), null);
   equal(describeIntroOffer({ price: 0, priceString: '¥0', periodUnit: 'DAY', periodNumberOfUnits: 0, cycles: 1 }, t), null);
 });
