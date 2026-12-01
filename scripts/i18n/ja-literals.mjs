@@ -15,13 +15,13 @@ import ts from 'typescript';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SRC = path.join(ROOT, 'src');
-const MODULES = path.join(ROOT, 'modules');
 export const BASELINE_PATH = path.join(SRC, 'i18n', 'ja-literals-baseline.json');
 // CJK の記号と句読点 U+3000–303F・かな U+3040–30FF・漢字 U+4E00–9FFF・全角の記号 U+FF00–FFEF
 const JA_RANGES = [[0x3000, 0x303f], [0x3040, 0x30ff], [0x4e00, 0x9fff], [0xff00, 0xffef]];
 const JA = new RegExp(`[${JA_RANGES.map(([a, b]) => String.fromCharCode(a) + '-' + String.fromCharCode(b)).join('')}]`);
-// 辞書は dict 直下の「言語タグ.ts」と index.ts だけ（dict の中の .tsx・下のフォルダー・他の名前は数える）。テストは *.test.mjs だけ
-const SKIP = [/^i18n\/dict\/([a-z]{2,3}(-[A-Z][a-z]{3})?|index)\.ts$/, /\.test\.mjs$/];
+// 辞書は dict 直下の言語ごとの .ts と index.ts だけ（dict の中の .tsx・下のフォルダー・他の名前は数える）。テストは *.test.mjs だけ
+// 言語を足したら（例：th）ここにも足す（足し忘れると辞書が数えられてテストが失敗する＝安全側）
+const SKIP = [/^i18n\/dict\/(ja|en|ko|zh-Hant|index)\.ts$/, /\.test\.mjs$/];
 const CODE_FILE = /\.[cm]?[jt]sx?$/;
 
 /** 数えないファイルか（src/ からの相対パス） */
@@ -33,7 +33,7 @@ function listFiles(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) listFiles(p, out);
-    else if (CODE_FILE.test(e.name) && !e.name.endsWith('.d.ts')) out.push(p);
+    else if (CODE_FILE.test(e.name) && !/\.d\.[cm]?ts$/.test(e.name)) out.push(p);
   }
   return out;
 }
@@ -72,12 +72,13 @@ export function countFile(file) {
   return n;
 }
 
-/** 数える全ファイル（src/ と、ネイティブモジュールの JS 側 modules/<名前>/src/） */
-function listTargets() {
-  const files = listFiles(SRC);
-  if (fs.existsSync(MODULES)) {
-    for (const e of fs.readdirSync(MODULES, { withFileTypes: true })) {
-      const dir = path.join(MODULES, e.name, 'src');
+/** 数える全ファイル（`root` の src/ と、ネイティブモジュールの JS 側 modules/<名前>/src/）。テストは一時ディレクトリを渡す */
+export function listTargets(root = ROOT) {
+  const files = listFiles(path.join(root, 'src'));
+  const modules = path.join(root, 'modules');
+  if (fs.existsSync(modules)) {
+    for (const e of fs.readdirSync(modules, { withFileTypes: true })) {
+      const dir = path.join(modules, e.name, 'src');
       if (e.isDirectory() && fs.existsSync(dir)) listFiles(dir, files);
     }
   }

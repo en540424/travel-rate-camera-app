@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { countFile, isSkipped } from '../../scripts/i18n/ja-literals.mjs';
+import { countFile, isSkipped, listTargets } from '../../scripts/i18n/ja-literals.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ja-literals-'));
 let seq = 0;
@@ -49,12 +49,32 @@ test('拡張子：JavaScript の画面（.js・.jsx・.mjs・.cjs）も JSX と�
   equal(count("export const a: string = '候補';", '.mts'), 1);
 });
 
-test('対象外は辞書（dict 直下の言語タグ.ts と index.ts）と *.test.mjs だけ', () => {
-  for (const rel of ['i18n/dict/ja.ts', 'i18n/dict/en.ts', 'i18n/dict/ko.ts', 'i18n/dict/zh-Hant.ts', 'i18n/dict/index.ts', 'i18n/dict/th.ts', 'utils/a.test.mjs']) {
+test('対象外は辞書（dict 直下の ja・en・ko・zh-Hant と index.ts）と *.test.mjs だけ', () => {
+  for (const rel of ['i18n/dict/ja.ts', 'i18n/dict/en.ts', 'i18n/dict/ko.ts', 'i18n/dict/zh-Hant.ts', 'i18n/dict/index.ts', 'utils/a.test.mjs']) {
     equal(isSkipped(rel), true, rel);
   }
-  for (const rel of ['i18n/dict/Screen.tsx', 'i18n/dict/sub/x.ts', 'i18n/dict/helper.ts', 'app/x.test.tsx', 'components/A.test.ts', 'app/proplus/new.tsx', '../modules/translation/src/Host.tsx']) {
+  // 実在しない言語・言語に似た名前（ui・fmt）・地域つきは数える（言語を足す時はスクリプトの SKIP にも足す）
+  for (const rel of ['i18n/dict/th.ts', 'i18n/dict/ui.ts', 'i18n/dict/fmt.ts', 'i18n/dict/pt-BR.ts', 'i18n/dict/Screen.tsx', 'i18n/dict/sub/x.ts', 'i18n/dict/helper.ts', 'app/x.test.tsx', 'components/A.test.ts', 'app/proplus/new.tsx', '../modules/translation/src/Host.tsx']) {
     equal(isSkipped(rel), false, rel);
+  }
+});
+
+test('探すファイル：src/ と modules/*/src/ の8種の拡張子（型宣言の .d.ts・.d.mts・.d.cts と modules の src の外は探さない）', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ja-literals-root-'));
+  const files = [
+    'src/app/a.tsx', 'src/app/b.ts', 'src/app/c.js', 'src/app/d.jsx', 'src/lib/e.mjs', 'src/lib/f.cjs', 'src/lib/g.mts', 'src/lib/h.cts',
+    'modules/m/src/i.tsx', 'modules/m/src/deep/j.js',
+    'src/x.d.ts', 'src/y.d.mts', 'src/z.d.cts', 'src/k.json', 'src/l.md', 'modules/m/index.ts', 'modules/m/ios/n.swift', 'tools/o.tsx',
+  ];
+  for (const f of files) {
+    fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+    fs.writeFileSync(path.join(root, f), '');
+  }
+  try {
+    const got = listTargets(root).map((f) => path.relative(root, f).split(path.sep).join('/')).sort();
+    equal(JSON.stringify(got), JSON.stringify(files.slice(0, 10).sort()));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
