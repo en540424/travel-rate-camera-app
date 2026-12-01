@@ -277,7 +277,7 @@ export default function CalendarScreen() {
               説明と「予定を見る」「予定を追加」（日付を選んでいればその日）のカードにした */}
           {proPlusEntryVisible && (
             <ProPlusShortcut
-              title={t('calendar.proPlusSchedule')}
+              title={t('proplus.feature.schedule.title')}
               body={t('calendar.proPlus.body')}
               actions={[
                 { label: t('calendar.proPlus.view'), onPress: () => router.push('/proplus/schedule') },
