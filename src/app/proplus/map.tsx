@@ -210,7 +210,8 @@ function PlaceCard({
   const kind = summary ? pinKindForSummary(summary) : 'place';
   const total = summary?.total ?? 0;
   const sub = joinSubParts([place.distanceM != null ? formatDistance(place.distanceM) : null, hasCoordinate(place) ? null : t('proplus.map.noCoord')], t);
-  const memo = place.memo.trim();
+  // 保存ファイルの読み込み（`parseProPlusState`）は memo の型までは確かめないので、文字列でない時も落ちないように
+  const memo = typeof place.memo === 'string' ? place.memo.trim() : '';
   const shown = summary ? summary.items.slice(0, RECORDS_PER_CARD) : [];
   return (
     <View style={[styles.card, selected && styles.cardSelected]}>
