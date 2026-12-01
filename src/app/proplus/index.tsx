@@ -8,9 +8,11 @@ import { SettingRow } from '@/components/ui/SettingRow';
 import { PRO_PLUS_QA } from '@/config/feature-flags';
 import { PRO_PLUS_SIMULATED, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { usePlanTier } from '@/hooks/use-purchases';
+import { useT } from '@/i18n';
 import { tierLabel } from '@/lib/proplus/proplus-purchase-core';
 
 export default function ProPlusHome() {
+  const t = useT();
   const access = useProPlusAccess();
   const planTier = usePlanTier(); // 本物の契約（開発ビルドの「契約を装う」ではない）
   const { data, blockedReason } = useProPlusData();
@@ -28,7 +30,7 @@ export default function ProPlusHome() {
       </SectionCard>
       {/* 3プランの比較・購入・アップグレード・復元・現在の契約。既存のProの利用者のアップグレードもここから */}
       <SectionCard padding={0}>
-        <SettingRow label="Pro+のプラン" value={tierLabel(planTier)} onPress={() => router.push('/proplus/plans')} />
+        <SettingRow label="Pro+のプラン" value={tierLabel(planTier, t)} onPress={() => router.push('/proplus/plans')} />
       </SectionCard>
     </ScrollView>
   );

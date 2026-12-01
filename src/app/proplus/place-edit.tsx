@@ -88,7 +88,7 @@ function PlaceEditForm() {
 
   async function toggleLink(historyId: number) {
     if (!current) return;
-    const r = await apply((s) => proPlusOps.setRecordPlace(s, historyId, linked.has(historyId) ? null : current.id));
+    const r = await apply((s, c) => proPlusOps.setRecordPlace(s, historyId, linked.has(historyId) ? null : current.id, c));
     if (!r.ok) setErrors(r.errors);
   }
 

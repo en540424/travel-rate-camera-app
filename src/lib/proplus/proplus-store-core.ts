@@ -10,7 +10,10 @@
  * ■ 守ること
  * - 削除は論理削除（`deletedAt`）。物理削除はしない
  * - 読み込めない（壊れた・新しい版の）ファイルを上書きしない（`proplus-storage.ts` が判定し、ここでは版を検査する）
+ * - 利用者に見せるエラーの文は、操作に渡す `OpContext` の翻訳関数 `t` で作る（GX-07。ここは `useT`・`getT` を呼ばない）
  */
+import type { TypedTranslator } from '@/i18n';
+
 import {
   linkRecordToPlace, pruneAfterRecordsDeleted, validatePlaceInput,
   type Place, type PlaceInput, type RecordPlaceLink,
@@ -29,6 +32,9 @@ export type ProPlusState = {
 export const EMPTY_PROPLUS_STATE: ProPlusState = { version: PROPLUS_STATE_VERSION, places: [], links: [], events: [] };
 
 export type Clock = { now: () => string; newId: () => string };
+
+/** 時計とID発行に、エラーの文を作る翻訳関数を足したもの。エラーを返しうる操作はこれを受ける（`Clock` として渡す先にもそのまま使える） */
+export type OpContext = Clock & { t: TypedTranslator };
 
 export type OpResult<T> = { ok: true; state: ProPlusState; value: T; warnings?: string[] } | { ok: false; errors: string[] };
 
@@ -58,9 +64,9 @@ export function addPlace(s: ProPlusState, input: PlaceInput, clock: Clock): OpRe
   return { ok: true, state: { ...s, places: [...s.places, place] }, value: place };
 }
 
-export function updatePlace(s: ProPlusState, id: string, input: PlaceInput, clock: Clock): OpResult<Place> {
+export function updatePlace(s: ProPlusState, id: string, input: PlaceInput, clock: OpContext): OpResult<Place> {
   const cur = s.places.find((p) => p.id === id && p.deletedAt === null);
-  if (!cur) return { ok: false, errors: ['場所が見つかりません'] };
+  if (!cur) return { ok: false, errors: [clock.t('proplus.error.placeNotFound')] };
   // 旅行とApple Place IDは、入力で明示されない限り元の値を保つ（旅行は変えない）
   const v = validatePlaceInput({ applePlaceId: cur.applePlaceId, ...input, tripId: cur.tripId });
   if (!v.ok) return v;
@@ -69,8 +75,8 @@ export function updatePlace(s: ProPlusState, id: string, input: PlaceInput, cloc
 }
 
 /** 場所を論理削除し、この場所への記録の紐付けと予定の場所を外す。 */
-export function deletePlace(s: ProPlusState, id: string, clock: Clock): OpResult<null> {
-  if (!s.places.some((p) => p.id === id && p.deletedAt === null)) return { ok: false, errors: ['場所が見つかりません'] };
+export function deletePlace(s: ProPlusState, id: string, clock: OpContext): OpResult<null> {
+  if (!s.places.some((p) => p.id === id && p.deletedAt === null)) return { ok: false, errors: [clock.t('proplus.error.placeNotFound')] };
   const now = clock.now();
   return {
     ok: true,
@@ -84,8 +90,8 @@ export function deletePlace(s: ProPlusState, id: string, clock: Clock): OpResult
   };
 }
 
-export function setRecordPlace(s: ProPlusState, historyId: number, placeId: string | null): OpResult<null> {
-  if (placeId && !s.places.some((p) => p.id === placeId && p.deletedAt === null)) return { ok: false, errors: ['場所が見つかりません'] };
+export function setRecordPlace(s: ProPlusState, historyId: number, placeId: string | null, ctx: OpContext): OpResult<null> {
+  if (placeId && !s.places.some((p) => p.id === placeId && p.deletedAt === null)) return { ok: false, errors: [ctx.t('proplus.error.placeNotFound')] };
   return { ok: true, state: { ...s, links: linkRecordToPlace(s.links, historyId, placeId) }, value: null };
 }
 
@@ -108,17 +114,17 @@ export function reconcileWithRecords(s: ProPlusState, existingHistoryIds: Readon
   };
 }
 
-function checkEventPlace(s: ProPlusState, placeId: string | null | undefined): string[] {
+function checkEventPlace(s: ProPlusState, placeId: string | null | undefined, t: TypedTranslator): string[] {
   if (!placeId) return [];
-  return s.places.some((p) => p.id === placeId && p.deletedAt === null) ? [] : ['予定の場所が見つかりません'];
+  return s.places.some((p) => p.id === placeId && p.deletedAt === null) ? [] : [t('proplus.error.eventPlaceNotFound')];
 }
 
 export function addEvent(
-  s: ProPlusState, input: EventInput, clock: Clock, trip?: { startDate: string | null; endDate: string | null },
+  s: ProPlusState, input: EventInput, clock: OpContext, trip?: { startDate: string | null; endDate: string | null },
 ): OpResult<TripEvent> {
   const v = validateEventInput(input, trip);
   if (!v.ok) return v;
-  const placeErrors = checkEventPlace(s, v.value.placeId);
+  const placeErrors = checkEventPlace(s, v.value.placeId, clock.t);
   if (placeErrors.length) return { ok: false, errors: placeErrors };
   const now = clock.now();
   const ev: TripEvent = { ...v.value, id: clock.newId(), createdAt: now, updatedAt: now, deletedAt: null };
@@ -126,20 +132,20 @@ export function addEvent(
 }
 
 export function updateEvent(
-  s: ProPlusState, id: string, input: EventInput, clock: Clock, trip?: { startDate: string | null; endDate: string | null },
+  s: ProPlusState, id: string, input: EventInput, clock: OpContext, trip?: { startDate: string | null; endDate: string | null },
 ): OpResult<TripEvent> {
   const cur = s.events.find((e) => e.id === id && e.deletedAt === null);
-  if (!cur) return { ok: false, errors: ['予定が見つかりません'] };
+  if (!cur) return { ok: false, errors: [clock.t('proplus.error.eventNotFound')] };
   const v = validateEventInput({ ...input, tripId: cur.tripId }, trip);
   if (!v.ok) return v;
-  const placeErrors = checkEventPlace(s, v.value.placeId);
+  const placeErrors = checkEventPlace(s, v.value.placeId, clock.t);
   if (placeErrors.length) return { ok: false, errors: placeErrors };
   const next: TripEvent = { ...cur, ...v.value, updatedAt: clock.now() };
   return { ok: true, state: { ...s, events: s.events.map((e) => (e.id === id ? next : e)) }, value: next, warnings: v.warnings };
 }
 
-export function deleteEvent(s: ProPlusState, id: string, clock: Clock): OpResult<null> {
-  if (!s.events.some((e) => e.id === id && e.deletedAt === null)) return { ok: false, errors: ['予定が見つかりません'] };
+export function deleteEvent(s: ProPlusState, id: string, clock: OpContext): OpResult<null> {
+  if (!s.events.some((e) => e.id === id && e.deletedAt === null)) return { ok: false, errors: [clock.t('proplus.error.eventNotFound')] };
   const now = clock.now();
   return { ok: true, value: null, state: { ...s, events: s.events.map((e) => (e.id === id ? { ...e, deletedAt: now, updatedAt: now } : e)) } };
 }

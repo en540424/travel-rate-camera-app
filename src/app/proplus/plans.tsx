@@ -50,11 +50,10 @@ async function openUrl(t: TypedTranslator, label: string, url: string) {
   }
 }
 
-const COMPARISON = planComparison(FREE_LIMITS);
-const FEATURES = proPlusFeatures({ aiGatewayConfigured: AI_GATEWAY_URL !== null, voiceReady: AI_VOICE_CAPTURE_READY });
-
 export default function ProPlusPlansScreen() {
   const t = useT();
+  const comparison = planComparison(FREE_LIMITS, t);
+  const features = proPlusFeatures({ aiGatewayConfigured: AI_GATEWAY_URL !== null, voiceReady: AI_VOICE_CAPTURE_READY }, t);
   const offering = useProPlusOffering();
   const { isPurchasing, isRestoring, purchase, restore } = usePurchases();
   const planTier = usePlanTier();
@@ -75,16 +74,14 @@ export default function ProPlusPlansScreen() {
   const packages: Record<PeriodLike, PurchasesPackage | null> = { monthly: offering.monthly, annual: offering.annual };
   const period = effectivePeriod(selected, { monthly: packages.monthly != null, annual: packages.annual != null });
   const pkg = packages[period];
-  const unit = period === 'annual' ? t('purchaseConfirm.unit.annual') : t('purchaseConfirm.unit.monthly');
-  const priceLabel = pkg ? `${pkg.product.priceString}${unit}` : null;
 
   const currentProduct: PlanProduct | null =
     details.productTier && details.productPeriod ? { tier: details.productTier, period: details.productPeriod } : null;
   const change = classifyPlanChange(planTier, currentProduct, { tier: 'pro_plus', period });
   // 購入と復元を同時に走らせない
-  const action = planActionFor({ change, availability, priceLabel, purchasing: isPurchasing || isRestoring || changeRequested });
-  const intro = pkg && planTier === 'free' ? describeIntroOffer(pkg.product.introPrice) : null;
-  const message = availabilityMessage(availability);
+  const action = planActionFor({ change, availability, price: pkg ? pkg.product.priceString : null, period, purchasing: isPurchasing || isRestoring || changeRequested }, t);
+  const intro = pkg && planTier === 'free' ? describeIntroOffer(pkg.product.introPrice, t) : null;
+  const message = availabilityMessage(availability, t);
   const manageUrl = details.managementURL ?? EXTERNAL_LINKS.appleSubscriptionManagement;
   const manageLabel = t('proplusPlans.manage.screenLabel');
 
@@ -93,7 +90,7 @@ export default function ProPlusPlansScreen() {
     if (action.kind !== 'purchase' || !pkg) return;
     const changeAtPurchase = change; // 購入後に planTier が変わるので、購入前の種類で文言を決める
     const outcome = await purchase(pkg);
-    const shown = describePurchaseResult(outcome.status, changeAtPurchase);
+    const shown = describePurchaseResult(outcome.status, changeAtPurchase, t);
     if (!shown) return;
     if (shown.tone === 'restore') {
       Alert.alert(shown.title, shown.body, [
@@ -109,7 +106,7 @@ export default function ProPlusPlansScreen() {
   async function handleRestore() {
     if (isPurchasing || isRestoring) return;
     const outcome = await restore();
-    const shown = describeRestoreResult(outcome.status, outcome.status === 'success' ? getPlanTier(outcome.customerInfo) : null);
+    const shown = describeRestoreResult(outcome.status, outcome.status === 'success' ? getPlanTier(outcome.customerInfo) : null, t);
     if (shown.tone === 'complete') setResult(shown);
     else Alert.alert(shown.title, shown.body);
   }
@@ -152,10 +149,10 @@ export default function ProPlusPlansScreen() {
 
         {/* 現在の契約（本物の CustomerInfo） */}
         <View style={styles.currentCard}>
-          <ThemedText style={styles.currentTitle}>{t('proplusPlans.current.title', { plan: tierLabel(planTier) })}</ThemedText>
+          <ThemedText style={styles.currentTitle}>{t('proplusPlans.current.title', { plan: tierLabel(planTier, t) })}</ThemedText>
           {planTier !== 'free' && (
             <>
-              {periodLabel(details.productPeriod) && <ThemedText style={styles.currentBody}>{t('proplusPlans.current.period', { period: periodLabel(details.productPeriod) ?? '' })}</ThemedText>}
+              {periodLabel(details.productPeriod, t) && <ThemedText style={styles.currentBody}>{t('proplusPlans.current.period', { period: periodLabel(details.productPeriod, t) ?? '' })}</ThemedText>}
               {expiration && (
                 <ThemedText style={styles.currentBody}>
                   {details.willRenew === true ? t('pro.contract.nextRenewal', { date: expiration }) : details.willRenew === false ? t('pro.contract.expiryAutoRenewOff', { date: expiration }) : t('pro.contract.expiry', { date: expiration })}
@@ -177,7 +174,7 @@ export default function ProPlusPlansScreen() {
             <ThemedText style={[styles.td, styles.th]}>Pro</ThemedText>
             <ThemedText style={[styles.td, styles.th, styles.thPlus]}>Pro+</ThemedText>
           </View>
-          {COMPARISON.map((row) => (
+          {comparison.map((row) => (
             <View key={row.label} style={styles.tr}>
               <ThemedText style={[styles.td, styles.tdLabel]}>{row.label}</ThemedText>
               <ThemedText style={styles.td}>{row.free}</ThemedText>
@@ -190,7 +187,7 @@ export default function ProPlusPlansScreen() {
         {/* Pro+ で増える機能（今の Build で使えるか） */}
         <ThemedText style={styles.sectionLabel}>{t('proplusPlans.section.features')}</ThemedText>
         <View style={styles.featureCard}>
-          {FEATURES.map((f, i) => (
+          {features.map((f, i) => (
             <View key={f.label}>
               {i > 0 && <View style={styles.sep} />}
               <View style={styles.featureRow}>

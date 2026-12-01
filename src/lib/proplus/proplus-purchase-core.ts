@@ -1,5 +1,5 @@
 /**
- * Pro+ の購入画面の状態と文言の判定（純粋関数・import 0件・`node --test`で検証）。
+ * Pro+ の購入画面の状態と文言の判定（純粋関数・import は型だけ・`node --test`で検証）。
  *
  * 画面（`app/proplus/plans.tsx`）はここの結果だけで表示を決める。権利の判定（gate）はしない：権利は常に
  * CustomerInfo の有効な Entitlement から決める（`plan-tier-core.ts`）。購入の成否は `resolveTierPurchaseOutcome`
@@ -13,7 +13,9 @@
  *   - 今の Build で使えない機能（AI 翻訳が中継の未接続で動かない等）を「利用可」と書かない
  *   - 月額⇔年額（Crossgrade）の購入は、購入後も Pro+ のままなので `success` になる。これを「Pro+ が有効になりました」と
  *     見せない（切り替わりは次回の更新日から）
+ *   - 表示の文は、呼び出し側が渡す翻訳関数 `t`（GX-07）で作る。ここは `useT`・`getT` を呼ばない（純粋なまま・型だけ import する）
  */
+import type { MessageKey, TypedTranslator } from '@/i18n';
 
 export type PaidTierLike = 'pro' | 'pro_plus';
 export type TierLike = 'free' | PaidTierLike;
@@ -49,16 +51,16 @@ export function resolveProPlusAvailability(input: {
   return input.hasMonthly || input.hasAnnual ? 'ready' : 'not_registered';
 }
 
-export function availabilityMessage(a: ProPlusAvailability): string | null {
+export function availabilityMessage(a: ProPlusAvailability, t: TypedTranslator): string | null {
   switch (a) {
     case 'store_unavailable':
-      return 'この端末・このBuildでは購入できません。';
+      return t('proplus.avail.storeUnavailable');
     case 'loading':
       return null;
     case 'fetch_failed':
-      return 'Pro+のプラン情報を取得できませんでした。通信状況を確認して、もう一度お試しください。';
+      return t('proplus.avail.fetchFailed');
     case 'not_registered':
-      return 'Pro+は現在準備中です。提供開始まで、もうしばらくお待ちください。';
+      return t('proplus.avail.notRegistered');
     default:
       return null;
   }
@@ -91,31 +93,38 @@ export type PlanAction = {
 
 /**
  * 選んだ Pro+ の商品に対する購入ボタン。
- * @param priceLabel 例「¥980/月」（StoreKit の表示値＋期間）。商品が無ければ null
+ * @param price 例「¥980」（StoreKit の表示値。期間は付けない）。商品が無ければ null。「/月」「/年」は期間（`period`）から、文全体の訳で付く
  */
-export function planActionFor(input: { change: PlanChangeLike; availability: ProPlusAvailability; priceLabel: string | null; purchasing: boolean }): PlanAction {
-  const { change, availability, priceLabel } = input;
-  if (change.kind === 'same') return { kind: 'none', label: 'このプランを契約中です', note: null, disabled: true };
+export function planActionFor(
+  input: { change: PlanChangeLike; availability: ProPlusAvailability; price: string | null; period: PeriodLike; purchasing: boolean },
+  t: TypedTranslator,
+): PlanAction {
+  const { change, availability, price, period } = input;
+  if (change.kind === 'same') return { kind: 'none', label: t('proplus.action.same'), note: null, disabled: true };
   if (change.kind === 'unknown' || change.kind === 'downgrade') {
     return {
       kind: 'manage',
-      label: 'サブスクリプションを管理',
-      note: change.kind === 'downgrade'
-        ? '下位のプランへの変更は、次回の更新日から切り替わります。App Storeのサブスクリプション管理から変更してください。'
-        : '現在の契約の内容を確認できないため、App Storeのサブスクリプション管理から確認・変更してください。',
+      label: t('pro.manage.button'),
+      note: change.kind === 'downgrade' ? t('proplus.action.note.downgrade') : t('proplus.action.note.unknown'),
       disabled: false,
     };
   }
-  if (availability === 'loading') return { kind: 'none', label: '読み込み中…', note: null, disabled: true };
-  if (availability !== 'ready' || priceLabel === null) return { kind: 'none', label: availability === 'not_registered' ? '準備中' : '購入できません', note: null, disabled: true };
+  if (availability === 'loading') return { kind: 'none', label: t('purchaseConfirm.loading'), note: null, disabled: true };
+  if (availability !== 'ready' || price === null) return { kind: 'none', label: availability === 'not_registered' ? t('proplusPlans.badge.preparing') : t('purchaseConfirm.buy.unavailable'), note: null, disabled: true };
 
   const note =
     change.kind === 'upgrade'
-      ? '購入するとすぐにPro+へ切り替わります。Proの残りの期間の料金は、Appleの規定により日割りで返金されます。'
+      ? t('proplus.action.note.upgrade')
       : change.kind === 'crossgrade'
-        ? '期間の変更は、次回の更新日から切り替わります。それまでは今のプランのまま使えます。'
+        ? t('proplus.action.note.crossgrade')
         : null;
-  const label = change.kind === 'upgrade' ? `${priceLabel} でPro+にアップグレード` : change.kind === 'crossgrade' ? `${priceLabel} に変更する` : `${priceLabel} で購入する`;
+  const annual = period === 'annual';
+  const label =
+    change.kind === 'upgrade'
+      ? t(annual ? 'proplus.action.label.upgrade.annual' : 'proplus.action.label.upgrade.monthly', { price })
+      : change.kind === 'crossgrade'
+        ? t(annual ? 'proplus.action.label.change.annual' : 'proplus.action.label.change.monthly', { price })
+        : t(annual ? 'purchaseConfirm.buy.annual' : 'purchaseConfirm.buy.monthly', { price });
   return { kind: 'purchase', label, note, disabled: input.purchasing };
 }
 
@@ -131,54 +140,54 @@ export type ResultMessage = {
 };
 
 /** 購入の結果の文言。キャンセルは何も出さない（null） */
-export function describePurchaseResult(status: PurchaseStatusLike, change: PlanChangeLike): ResultMessage | null {
+export function describePurchaseResult(status: PurchaseStatusLike, change: PlanChangeLike, t: TypedTranslator): ResultMessage | null {
   switch (status) {
     case 'cancelled':
       return null;
     case 'success':
       if (change.kind === 'crossgrade') {
-        return { title: 'プランの変更を受け付けました', body: '次回の更新日から新しい期間に切り替わります。それまでは今のプランのまま使えます。', tone: 'info' };
+        return { title: t('proplus.result.crossgrade.title'), body: t('proplus.result.crossgrade.body'), tone: 'info' };
       }
       return {
-        title: 'Pro+が有効になりました',
-        body: '買い物マップ・旅行の予定などのPro+の機能と、保存件数の無制限などのProの機能をすべて使えます。',
+        title: t('proplus.result.success.title'),
+        body: t('proplus.result.success.body'),
         tone: 'complete',
       };
     case 'entitlement_missing':
       return {
-        title: 'Pro+の有効化を確認できませんでした',
-        body: '購入手続きは受け付けられた可能性があります。もう一度購入せず、しばらく待ってから「購入を復元」をお試しください。',
+        title: t('proplus.result.missing.title'),
+        body: t('proplus.result.missing.body'),
         tone: 'restore',
       };
     default:
       return {
-        title: '購入を完了できませんでした',
-        body: 'App Storeとの通信に問題が発生しました。しばらく待ってからもう一度お試しください。購入済みの場合は「購入を復元」をお試しください。',
+        title: t('purchaseConfirm.alert.failed.title'),
+        body: t('proplus.result.failed.body'),
         tone: 'restore',
       };
   }
 }
 
 /** 復元の結果の文言。`tierAfter` は復元後の CustomerInfo から求めたプラン（取得できなければ null） */
-export function describeRestoreResult(status: 'success' | 'error', tierAfter: TierLike | null): ResultMessage {
+export function describeRestoreResult(status: 'success' | 'error', tierAfter: TierLike | null, t: TypedTranslator): ResultMessage {
   if (status !== 'success' || tierAfter === null) {
-    return { title: '購入情報を確認できませんでした', body: '通信状況を確認して、時間をおいて再度お試しください。', tone: 'info' };
+    return { title: t('purchaseRestore.alert.checkFailed.title'), body: t('proplus.restore.checkFailed.body'), tone: 'info' };
   }
-  if (tierAfter === 'pro_plus') return { title: 'Pro+を復元しました', body: 'Pro+の機能とProの機能を使えます。', tone: 'complete' };
+  if (tierAfter === 'pro_plus') return { title: t('proplus.restore.proPlus.title'), body: t('proplus.restore.proPlus.body'), tone: 'complete' };
   if (tierAfter === 'pro') {
-    return { title: 'Proの購入を復元しました', body: 'Pro+の購入は見つかりませんでした。Proの機能は使えます。', tone: 'info' };
+    return { title: t('proplus.restore.pro.title'), body: t('proplus.restore.pro.body'), tone: 'info' };
   }
-  return { title: '復元できる購入が見つかりませんでした', body: '購入時と同じ Apple ID でサインインしているかご確認ください。', tone: 'info' };
+  return { title: t('purchaseRestore.alert.notFound.title'), body: t('purchaseRestore.alert.notFound.body'), tone: 'info' };
 }
 
 // ── 表示 ──
 
-export function tierLabel(tier: TierLike): string {
-  return tier === 'pro_plus' ? 'Pro+' : tier === 'pro' ? 'Pro' : '無料版';
+export function tierLabel(tier: TierLike, t: TypedTranslator): string {
+  return tier === 'pro_plus' ? 'Pro+' : tier === 'pro' ? 'Pro' : t('proplusPlans.head.free');
 }
 
-export function periodLabel(period: PeriodLike | null): string | null {
-  return period === 'monthly' ? '月額' : period === 'annual' ? '年額' : null;
+export function periodLabel(period: PeriodLike | null, t: TypedTranslator): string | null {
+  return period === 'monthly' ? t('plan.period.monthly') : period === 'annual' ? t('plan.period.annual') : null;
 }
 
 /**
@@ -188,29 +197,37 @@ export function periodLabel(period: PeriodLike | null): string | null {
  */
 export type IntroPriceLike = { price: number; priceString: string; periodUnit: string; periodNumberOfUnits: number; cycles: number } | null | undefined;
 
-const UNIT: Record<string, string> = { DAY: '日', WEEK: '週間', MONTH: 'か月', YEAR: '年' };
+/** StoreKit の期間の単位 → 期間（「7日」「3か月」）の文のキー。ここに無い単位は体験の文言を出さない */
+const UNIT_KEY: Partial<Record<string, MessageKey>> = {
+  DAY: 'proplus.intro.span.day',
+  WEEK: 'proplus.intro.span.week',
+  MONTH: 'proplus.intro.span.month',
+  YEAR: 'proplus.intro.span.year',
+};
 
-export function describeIntroOffer(intro: IntroPriceLike): string | null {
+export function describeIntroOffer(intro: IntroPriceLike, t: TypedTranslator): string | null {
   if (!intro || !Number.isFinite(intro.periodNumberOfUnits) || intro.periodNumberOfUnits <= 0) return null;
-  const unit = UNIT[intro.periodUnit];
-  if (!unit) return null;
-  const span = `${intro.periodNumberOfUnits * Math.max(1, intro.cycles || 1)}${unit}`;
-  const note = '対象かどうかは、App Storeの購入確認画面に表示されます。';
-  if (intro.price === 0) return `初めての方は最初の${span}が無料です（以前に体験した方は対象外）。終了後は自動で有料の期間に切り替わります。${note}`;
-  return `初めての方は最初の${span}が${intro.priceString}です（以前に利用した方は対象外）。終了後は通常の価格で自動更新されます。${note}`;
+  const unitKey = Object.hasOwn(UNIT_KEY, intro.periodUnit) ? UNIT_KEY[intro.periodUnit] : undefined;
+  if (!unitKey) return null;
+  const span = t(unitKey, { count: intro.periodNumberOfUnits * Math.max(1, intro.cycles || 1) });
+  const note = t('proplus.intro.note');
+  if (intro.price === 0) return t('proplus.intro.free', { span, note });
+  return t('proplus.intro.paid', { span, price: intro.priceString, note });
 }
 
 export type ComparisonRow = { label: string; free: string; pro: string; proPlus: string };
 
 /** 3プランの比較。数値は `FREE_LIMITS`（`config/limits.ts`）を呼び出し側から渡す */
-export function planComparison(limits: { saves: number; trips: number }): ComparisonRow[] {
+export function planComparison(limits: { saves: number; trips: number }, t: TypedTranslator): ComparisonRow[] {
+  const unlimited = t('plan.value.unlimited');
+  const multiple = t('proplus.compare.multiple');
   return [
-    { label: '保存件数', free: `1旅行${limits.saves}件`, pro: '無制限', proPlus: '無制限' },
-    { label: '記録中の旅行', free: `${limits.trips}件`, pro: '複数', proPlus: '複数' },
-    { label: 'カテゴリー分析・CSV', free: '—', pro: '○', proPlus: '○' },
-    { label: '買い物マップ', free: '—', pro: '—', proPlus: '○' },
-    { label: '旅行の予定', free: '—', pro: '—', proPlus: '○' },
-    { label: 'AI翻訳', free: '—', pro: '—', proPlus: '○' },
+    { label: t('plan.feature.saves'), free: t('proplus.compare.savesPerTrip', { limit: limits.saves }), pro: unlimited, proPlus: unlimited },
+    { label: t('proplus.compare.recordingTrips'), free: t('proplus.compare.tripsCount', { count: limits.trips }), pro: multiple, proPlus: multiple },
+    { label: t('proplus.compare.categoryCsv'), free: '—', pro: '○', proPlus: '○' },
+    { label: t('proplus.feature.map.title'), free: '—', pro: '—', proPlus: '○' },
+    { label: t('proplus.feature.schedule.title'), free: '—', pro: '—', proPlus: '○' },
+    { label: t('proplus.compare.aiTranslate'), free: '—', pro: '—', proPlus: '○' },
   ];
 }
 
@@ -221,11 +238,11 @@ export type ProPlusFeature = { label: string; sub: string; status: FeatureStatus
  * Pro+ で増える機能と、今の Build で使えるか。AI 翻訳は中継（`config/ai-gateway.ts`）が設定されるまで「準備中」。
  * リアルタイム音声は端末の音声の取り込み・再生が未実装なので、中継があっても「準備中」
  */
-export function proPlusFeatures(input: { aiGatewayConfigured: boolean; voiceReady: boolean }): ProPlusFeature[] {
+export function proPlusFeatures(input: { aiGatewayConfigured: boolean; voiceReady: boolean }, t: TypedTranslator): ProPlusFeature[] {
   return [
-    { label: '買い物マップ', sub: '気になったお店や買った場所を地図に残し、近い順に見られます。', status: 'available' },
-    { label: '旅行の予定', sub: '旅行中の予定を日ごとに管理し、端末のカレンダーへ追加できます。', status: 'available' },
-    { label: 'AIテキスト翻訳', sub: '長めの文章や会話文を、AIで自然な訳にします（毎月の利用枠あり）。', status: input.aiGatewayConfigured ? 'available' : 'preparing' },
-    { label: 'AIリアルタイム音声翻訳', sub: '話した言葉をその場で訳して読み上げます（毎月の利用枠あり）。', status: input.aiGatewayConfigured && input.voiceReady ? 'available' : 'preparing' },
+    { label: t('proplus.feature.map.title'), sub: t('proplus.feature.map.sub'), status: 'available' },
+    { label: t('proplus.feature.schedule.title'), sub: t('proplus.feature.schedule.sub'), status: 'available' },
+    { label: t('proplus.feature.aiText.title'), sub: t('proplus.feature.aiText.sub'), status: input.aiGatewayConfigured ? 'available' : 'preparing' },
+    { label: t('proplus.feature.aiVoice.title'), sub: t('proplus.feature.aiVoice.sub'), status: input.aiGatewayConfigured && input.voiceReady ? 'available' : 'preparing' },
   ];
 }

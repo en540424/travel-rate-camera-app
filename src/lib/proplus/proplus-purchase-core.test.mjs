@@ -9,6 +9,7 @@
  * 5. 無料体験の文言は StoreKit の introPrice があった時だけ。使えない機能を「利用可」にしない
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
+import { register } from 'node:module';
 import { test } from 'node:test';
 
 import { classifyPlanChange } from '../plan-change-core.ts';
@@ -19,12 +20,21 @@ import {
   describePurchaseResult,
   describeRestoreResult,
   effectivePeriod,
+  periodLabel,
   planActionFor,
   planComparison,
   proPlusFeatures,
   resolveProPlusAvailability,
   tierLabel,
 } from './proplus-purchase-core.ts';
+
+// 表示の文は翻訳関数を引数で受ける（GX-07）。辞書は拡張子なしの相対 import を使うので、テスト専用の解決フックを先に登録する。
+// ja の翻訳関数で、置き換え前と同じ日本語の文になることを確かめる（t）。en では日本語が混ざらないことも確かめる（tEn）
+register('./ts-resolve-hook.mjs', import.meta.url);
+const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+const { createTranslator } = await import('../../i18n/i18n-core.ts');
+const t = createTranslator(DICTIONARIES, 'ja');
+const tEn = createTranslator(DICTIONARIES, 'en');
 
 const base = { isConfigured: true, isInitialized: true, loadState: 'loaded', hasMonthly: true, hasAnnual: true };
 
@@ -37,9 +47,9 @@ test('商品の取得状態：環境・読み込み・失敗・未登録・購�
   equal(resolveProPlusAvailability({ ...base, hasMonthly: false, hasAnnual: false }), 'not_registered');
   equal(resolveProPlusAvailability({ ...base, hasMonthly: false }), 'ready');
   equal(resolveProPlusAvailability(base), 'ready');
-  ok(availabilityMessage('not_registered').includes('準備中'));
-  ok(availabilityMessage('fetch_failed').includes('取得できません'));
-  equal(availabilityMessage('ready'), null);
+  ok(availabilityMessage('not_registered', t).includes('準備中'));
+  ok(availabilityMessage('fetch_failed', t).includes('取得できません'));
+  equal(availabilityMessage('ready', t), null);
 });
 
 test('期間の選択：選んだ期間の商品が無ければ、ある方へ寄せる', () => {
@@ -50,17 +60,17 @@ test('期間の選択：選んだ期間の商品が無ければ、ある方へ�
 });
 
 const NEW = { kind: 'new', timing: 'immediate' };
-const args = (change, availability = 'ready', priceLabel = '¥X/月') => ({ change, availability, priceLabel, purchasing: false });
+const args = (change, availability = 'ready', price = '¥X', period = 'monthly') => ({ change, availability, price, period, purchasing: false });
 
 test('購入ボタン：未登録・取得失敗・購入できない環境・読み込み中は押せない（価格が無ければ押せない）', () => {
   for (const a of ['not_registered', 'fetch_failed', 'store_unavailable', 'loading']) {
-    const action = planActionFor(args(NEW, a));
+    const action = planActionFor(args(NEW, a), t);
     equal(action.disabled, true, a);
     equal(action.kind, 'none', a);
   }
-  equal(planActionFor(args(NEW, 'not_registered')).label, '準備中');
-  equal(planActionFor(args(NEW, 'ready', null)).disabled, true, '価格の表示値が無い');
-  equal(planActionFor({ ...args(NEW), purchasing: true }).disabled, true, '購入中は押せない（二重購入の防止）');
+  equal(planActionFor(args(NEW, 'not_registered'), t).label, '準備中');
+  equal(planActionFor(args(NEW, 'ready', null), t).disabled, true, '価格の表示値が無い');
+  equal(planActionFor({ ...args(NEW), purchasing: true }, t).disabled, true, '購入中は押せない（二重購入の防止）');
 });
 
 test('購入ボタン：Free・Pro・Pro+ の契約と商品の組み合わせ（plan-change-core の判定と一緒に）', () => {
@@ -68,7 +78,7 @@ test('購入ボタン：Free・Pro・Pro+ の契約と商品の組み合わせ�
   const pa = { tier: 'pro', period: 'annual' };
   const ppm = { tier: 'pro_plus', period: 'monthly' };
   const ppa = { tier: 'pro_plus', period: 'annual' };
-  const act = (tier, product, target) => planActionFor(args(classifyPlanChange(tier, product, target)));
+  const act = (tier, product, target) => planActionFor(args(classifyPlanChange(tier, product, target)), t);
 
   const free = act('free', null, ppm);
   deepEqual([free.kind, free.note], ['purchase', null]);
@@ -93,7 +103,7 @@ test('購入ボタン：Free・Pro・Pro+ の契約と商品の組み合わせ�
   const unknownPro = act('pro', null, ppa);
   equal(unknownPro.kind, 'manage');
 
-  const down = planActionFor(args(classifyPlanChange('pro_plus', ppa, pm)));
+  const down = planActionFor(args(classifyPlanChange('pro_plus', ppa, pm)), t);
   equal(down.kind, 'manage', '下位への変更は管理画面へ');
   ok(down.note.includes('次回の更新日'));
 });
@@ -117,44 +127,44 @@ test('購入の結果：Pro+ の Entitlement が付いた時だけ完了。Pro �
     const status = resolveTierPurchaseOutcome({ threw, cancelled, tierBefore: before, tierAfter: after, targetTier: 'pro_plus' });
     equal(status, want, JSON.stringify([before, threw, cancelled, after]));
     const change = classifyPlanChange(before, before === 'free' ? null : ppm, ppm);
-    const shown = describePurchaseResult(status, before === 'pro_plus' ? change : { kind: before === 'pro' ? 'upgrade' : 'new', timing: 'immediate' });
+    const shown = describePurchaseResult(status, before === 'pro_plus' ? change : { kind: before === 'pro' ? 'upgrade' : 'new', timing: 'immediate' }, t);
     equal(shown?.tone ?? null, tone, JSON.stringify([before, threw, after]));
   }
 });
 
 test('期間の変更（Crossgrade）の success は「Pro+ が有効になりました」と見せない', () => {
-  const shown = describePurchaseResult('success', { kind: 'crossgrade', timing: 'next_renewal' });
+  const shown = describePurchaseResult('success', { kind: 'crossgrade', timing: 'next_renewal' }, t);
   equal(shown.tone, 'info');
   ok(!shown.title.includes('有効になりました'));
   ok(shown.body.includes('次回の更新日'));
-  equal(describePurchaseResult('success', NEW).title, 'Pro+が有効になりました');
-  ok(describePurchaseResult('entitlement_missing', NEW).body.includes('もう一度購入せず'), '二重購入を促さない');
+  equal(describePurchaseResult('success', NEW, t).title, 'Pro+が有効になりました');
+  ok(describePurchaseResult('entitlement_missing', NEW, t).body.includes('もう一度購入せず'), '二重購入を促さない');
 });
 
 test('復元：Pro+ だけを Pro+ の復元とし、Pro だけ・無し・失敗を分ける', () => {
-  equal(describeRestoreResult('success', 'pro_plus').tone, 'complete');
-  const pro = describeRestoreResult('success', 'pro');
+  equal(describeRestoreResult('success', 'pro_plus', t).tone, 'complete');
+  const pro = describeRestoreResult('success', 'pro', t);
   equal(pro.tone, 'info');
   ok(pro.body.includes('Pro+の購入は見つかりませんでした'));
-  ok(describeRestoreResult('success', 'free').title.includes('見つかりませんでした'));
-  ok(describeRestoreResult('error', null).title.includes('確認できませんでした'));
-  ok(describeRestoreResult('success', null).title.includes('確認できませんでした'), '復元後の状態が分からない時は Free と見せない');
+  ok(describeRestoreResult('success', 'free', t).title.includes('見つかりませんでした'));
+  ok(describeRestoreResult('error', null, t).title.includes('確認できませんでした'));
+  ok(describeRestoreResult('success', null, t).title.includes('確認できませんでした'), '復元後の状態が分からない時は Free と見せない');
 });
 
 test('無料体験の文言は StoreKit の introPrice がある時だけ', () => {
-  equal(describeIntroOffer(null), null);
-  equal(describeIntroOffer(undefined), null);
-  const free7 = describeIntroOffer({ price: 0, priceString: '¥0', periodUnit: 'DAY', periodNumberOfUnits: 7, cycles: 1 });
+  equal(describeIntroOffer(null, t), null);
+  equal(describeIntroOffer(undefined, t), null);
+  const free7 = describeIntroOffer({ price: 0, priceString: '¥0', periodUnit: 'DAY', periodNumberOfUnits: 7, cycles: 1 }, t);
   ok(free7.includes('最初の7日が無料'));
   ok(free7.includes('対象外') && free7.includes('購入確認画面'), '対象かどうかを確かめずに「必ず無料」と書かない（S8）');
-  ok(describeIntroOffer({ price: 0, priceString: '¥0', periodUnit: 'WEEK', periodNumberOfUnits: 1, cycles: 1 }).includes('最初の1週間が無料'));
-  ok(describeIntroOffer({ price: 120, priceString: '¥120', periodUnit: 'MONTH', periodNumberOfUnits: 1, cycles: 3 }).includes('3か月が¥120'));
-  equal(describeIntroOffer({ price: 0, priceString: '¥0', periodUnit: 'FORTNIGHT', periodNumberOfUnits: 1, cycles: 1 }), null);
-  equal(describeIntroOffer({ price: 0, priceString: '¥0', periodUnit: 'DAY', periodNumberOfUnits: 0, cycles: 1 }), null);
+  ok(describeIntroOffer({ price: 0, priceString: '¥0', periodUnit: 'WEEK', periodNumberOfUnits: 1, cycles: 1 }, t).includes('最初の1週間が無料'));
+  ok(describeIntroOffer({ price: 120, priceString: '¥120', periodUnit: 'MONTH', periodNumberOfUnits: 1, cycles: 3 }, t).includes('3か月が¥120'));
+  equal(describeIntroOffer({ price: 0, priceString: '¥0', periodUnit: 'FORTNIGHT', periodNumberOfUnits: 1, cycles: 1 }, t), null);
+  equal(describeIntroOffer({ price: 0, priceString: '¥0', periodUnit: 'DAY', periodNumberOfUnits: 0, cycles: 1 }, t), null);
 });
 
 test('比較表の数値は FREE_LIMITS から。価格をコードに持たない', () => {
-  const rows = planComparison({ saves: 10, trips: 1 });
+  const rows = planComparison({ saves: 10, trips: 1 }, t);
   equal(rows[0].free, '1旅行10件');
   equal(rows[1].free, '1件');
   ok(rows.every((r) => !/[¥円]|\d{3,}/.test(`${r.free}${r.pro}${r.proPlus}`)), '価格・枠の数値を書かない');
@@ -163,10 +173,119 @@ test('比較表の数値は FREE_LIMITS から。価格をコードに持たな�
 });
 
 test('使えない機能を「利用可」にしない：中継が無ければ AI は準備中、音声は取り込み部品が無ければ準備中', () => {
-  const none = proPlusFeatures({ aiGatewayConfigured: false, voiceReady: false });
+  const none = proPlusFeatures({ aiGatewayConfigured: false, voiceReady: false }, t);
   deepEqual(none.map((f) => f.status), ['available', 'available', 'preparing', 'preparing']);
-  const textOnly = proPlusFeatures({ aiGatewayConfigured: true, voiceReady: false });
+  const textOnly = proPlusFeatures({ aiGatewayConfigured: true, voiceReady: false }, t);
   deepEqual(textOnly.map((f) => f.status), ['available', 'available', 'available', 'preparing']);
-  equal(proPlusFeatures({ aiGatewayConfigured: false, voiceReady: true })[3].status, 'preparing', '中継が無ければ音声も準備中');
-  deepEqual(['free', 'pro', 'pro_plus'].map(tierLabel), ['無料版', 'Pro', 'Pro+']);
+  equal(proPlusFeatures({ aiGatewayConfigured: false, voiceReady: true }, t)[3].status, 'preparing', '中継が無ければ音声も準備中');
+  deepEqual(['free', 'pro', 'pro_plus'].map((x) => tierLabel(x, t)), ['無料版', 'Pro', 'Pro+']);
+});
+
+// ── 翻訳関数を引数で受ける形にした後も、ja の文が置き換え前と1文字も違わないこと／他の言語に日本語が混ざらないこと（GX-07） ──
+
+const BOTH = { kind: 'new', timing: 'immediate' };
+const UP = { kind: 'upgrade', timing: 'immediate' };
+const CROSS = { kind: 'crossgrade', timing: 'next_renewal' };
+const DOWN = { kind: 'downgrade', timing: 'next_renewal' };
+const UNKNOWN = { kind: 'unknown', timing: 'none' };
+const SAME = { kind: 'same', timing: 'none' };
+const act = (tr, change, period, availability = 'ready', price = '¥980') => planActionFor({ change, availability, price, period, purchasing: false }, tr);
+
+test('ja の文：購入ボタン・取得状態の文が置き換え前と同じ（期間の単位は文全体の訳で付く）', () => {
+  equal(availabilityMessage('store_unavailable', t), 'この端末・このBuildでは購入できません。');
+  equal(availabilityMessage('fetch_failed', t), 'Pro+のプラン情報を取得できませんでした。通信状況を確認して、もう一度お試しください。');
+  equal(availabilityMessage('not_registered', t), 'Pro+は現在準備中です。提供開始まで、もうしばらくお待ちください。');
+  deepEqual(act(t, SAME, 'annual'), { kind: 'none', label: 'このプランを契約中です', note: null, disabled: true });
+  deepEqual(act(t, DOWN, 'annual'), {
+    kind: 'manage', label: 'サブスクリプションを管理', disabled: false,
+    note: '下位のプランへの変更は、次回の更新日から切り替わります。App Storeのサブスクリプション管理から変更してください。',
+  });
+  deepEqual(act(t, UNKNOWN, 'annual'), {
+    kind: 'manage', label: 'サブスクリプションを管理', disabled: false,
+    note: '現在の契約の内容を確認できないため、App Storeのサブスクリプション管理から確認・変更してください。',
+  });
+  equal(act(t, BOTH, 'annual', 'loading').label, '読み込み中…');
+  equal(act(t, BOTH, 'annual', 'not_registered').label, '準備中');
+  equal(act(t, BOTH, 'annual', 'fetch_failed').label, '購入できません');
+  equal(act(t, BOTH, 'annual', 'ready', null).label, '購入できません');
+  equal(act(t, BOTH, 'annual').label, '¥980/年 で購入する');
+  equal(act(t, BOTH, 'monthly').label, '¥980/月 で購入する');
+  equal(act(t, BOTH, 'monthly').note, null);
+  equal(act(t, UP, 'annual').label, '¥980/年 でPro+にアップグレード');
+  equal(act(t, UP, 'monthly').label, '¥980/月 でPro+にアップグレード');
+  equal(act(t, UP, 'monthly').note, '購入するとすぐにPro+へ切り替わります。Proの残りの期間の料金は、Appleの規定により日割りで返金されます。');
+  equal(act(t, CROSS, 'annual').label, '¥980/年 に変更する');
+  equal(act(t, CROSS, 'monthly').label, '¥980/月 に変更する');
+  equal(act(t, CROSS, 'monthly').note, '期間の変更は、次回の更新日から切り替わります。それまでは今のプランのまま使えます。');
+});
+
+test('ja の文：購入・復元の結果が置き換え前と同じ', () => {
+  deepEqual(describePurchaseResult('success', CROSS, t), { title: 'プランの変更を受け付けました', body: '次回の更新日から新しい期間に切り替わります。それまでは今のプランのまま使えます。', tone: 'info' });
+  deepEqual(describePurchaseResult('success', BOTH, t), { title: 'Pro+が有効になりました', body: '買い物マップ・旅行の予定などのPro+の機能と、保存件数の無制限などのProの機能をすべて使えます。', tone: 'complete' });
+  deepEqual(describePurchaseResult('entitlement_missing', BOTH, t), { title: 'Pro+の有効化を確認できませんでした', body: '購入手続きは受け付けられた可能性があります。もう一度購入せず、しばらく待ってから「購入を復元」をお試しください。', tone: 'restore' });
+  deepEqual(describePurchaseResult('error', BOTH, t), { title: '購入を完了できませんでした', body: 'App Storeとの通信に問題が発生しました。しばらく待ってからもう一度お試しください。購入済みの場合は「購入を復元」をお試しください。', tone: 'restore' });
+  equal(describePurchaseResult('cancelled', BOTH, t), null);
+  deepEqual(describeRestoreResult('error', null, t), { title: '購入情報を確認できませんでした', body: '通信状況を確認して、時間をおいて再度お試しください。', tone: 'info' });
+  deepEqual(describeRestoreResult('success', 'pro_plus', t), { title: 'Pro+を復元しました', body: 'Pro+の機能とProの機能を使えます。', tone: 'complete' });
+  deepEqual(describeRestoreResult('success', 'pro', t), { title: 'Proの購入を復元しました', body: 'Pro+の購入は見つかりませんでした。Proの機能は使えます。', tone: 'info' });
+  deepEqual(describeRestoreResult('success', 'free', t), { title: '復元できる購入が見つかりませんでした', body: '購入時と同じ Apple ID でサインインしているかご確認ください。', tone: 'info' });
+});
+
+test('ja の文：ラベル・無料体験・比較表・機能一覧が置き換え前と同じ', () => {
+  deepEqual(['free', 'pro', 'pro_plus'].map((x) => tierLabel(x, t)), ['無料版', 'Pro', 'Pro+']);
+  deepEqual([null, 'monthly', 'annual'].map((p) => periodLabel(p, t)), [null, '月額', '年額']);
+  const note = '対象かどうかは、App Storeの購入確認画面に表示されます。';
+  const intro = (price, priceString, periodUnit, n, cycles) => describeIntroOffer({ price, priceString, periodUnit, periodNumberOfUnits: n, cycles }, t);
+  equal(intro(0, '¥0', 'DAY', 7, 1), `初めての方は最初の7日が無料です（以前に体験した方は対象外）。終了後は自動で有料の期間に切り替わります。${note}`);
+  equal(intro(0, '¥0', 'WEEK', 1, 1), `初めての方は最初の1週間が無料です（以前に体験した方は対象外）。終了後は自動で有料の期間に切り替わります。${note}`);
+  equal(intro(120, '¥120', 'MONTH', 1, 3), `初めての方は最初の3か月が¥120です（以前に利用した方は対象外）。終了後は通常の価格で自動更新されます。${note}`);
+  equal(intro(0, '¥0', 'YEAR', 1, 0), `初めての方は最初の1年が無料です（以前に体験した方は対象外）。終了後は自動で有料の期間に切り替わります。${note}`);
+  deepEqual(planComparison({ saves: 10, trips: 1 }, t), [
+    { label: '保存件数', free: '1旅行10件', pro: '無制限', proPlus: '無制限' },
+    { label: '記録中の旅行', free: '1件', pro: '複数', proPlus: '複数' },
+    { label: 'カテゴリー分析・CSV', free: '—', pro: '○', proPlus: '○' },
+    { label: '買い物マップ', free: '—', pro: '—', proPlus: '○' },
+    { label: '旅行の予定', free: '—', pro: '—', proPlus: '○' },
+    { label: 'AI翻訳', free: '—', pro: '—', proPlus: '○' },
+  ]);
+  deepEqual(proPlusFeatures({ aiGatewayConfigured: true, voiceReady: true }, t), [
+    { label: '買い物マップ', sub: '気になったお店や買った場所を地図に残し、近い順に見られます。', status: 'available' },
+    { label: '旅行の予定', sub: '旅行中の予定を日ごとに管理し、端末のカレンダーへ追加できます。', status: 'available' },
+    { label: 'AIテキスト翻訳', sub: '長めの文章や会話文を、AIで自然な訳にします（毎月の利用枠あり）。', status: 'available' },
+    { label: 'AIリアルタイム音声翻訳', sub: '話した言葉をその場で訳して読み上げます（毎月の利用枠あり）。', status: 'available' },
+  ]);
+});
+
+test('en の翻訳関数でも日本語が混ざらない（購入・復元・体験・比較・機能の全文）', () => {
+  const JA = /[぀-ヿ㐀-鿿]/;
+  const all = [];
+  for (const a of ['store_unavailable', 'loading', 'fetch_failed', 'not_registered', 'ready']) all.push(availabilityMessage(a, tEn));
+  for (const change of [BOTH, UP, CROSS, DOWN, UNKNOWN, SAME]) {
+    for (const period of ['monthly', 'annual']) for (const a of ['loading', 'not_registered', 'fetch_failed', 'ready']) {
+      const r = act(tEn, change, period, a);
+      all.push(r.label, r.note);
+    }
+  }
+  for (const status of ['success', 'cancelled', 'entitlement_missing', 'error']) for (const change of [BOTH, CROSS]) {
+    const r = describePurchaseResult(status, change, tEn);
+    if (r) all.push(r.title, r.body);
+  }
+  for (const tier of [null, 'free', 'pro', 'pro_plus']) for (const st of ['success', 'error']) {
+    const r = describeRestoreResult(st, tier, tEn);
+    all.push(r.title, r.body);
+  }
+  for (const x of ['free', 'pro', 'pro_plus']) all.push(tierLabel(x, tEn));
+  for (const p of ['monthly', 'annual']) all.push(periodLabel(p, tEn));
+  for (const unit of ['DAY', 'WEEK', 'MONTH', 'YEAR']) for (const n of [1, 3]) for (const price of [0, 120]) {
+    all.push(describeIntroOffer({ price, priceString: '$1.99', periodUnit: unit, periodNumberOfUnits: n, cycles: 1 }, tEn));
+  }
+  for (const r of planComparison({ saves: 10, trips: 1 }, tEn)) all.push(r.label, r.free, r.pro, r.proPlus);
+  for (const f of proPlusFeatures({ aiGatewayConfigured: true, voiceReady: true }, tEn)) all.push(f.label, f.sub);
+  for (const s of all.filter((x) => x !== null)) ok(!JA.test(s), `日本語が混ざっている: ${s}`);
+  // 複数形：en は 1 だけ単数
+  ok(describeIntroOffer({ price: 0, priceString: '$0', periodUnit: 'DAY', periodNumberOfUnits: 1, cycles: 1 }, tEn).includes('first 1 day free'));
+  ok(describeIntroOffer({ price: 0, priceString: '$0', periodUnit: 'DAY', periodNumberOfUnits: 7, cycles: 1 }, tEn).includes('first 7 days free'));
+  equal(planComparison({ saves: 10, trips: 1 }, tEn)[1].free, '1 trip');
+  equal(planComparison({ saves: 10, trips: 2 }, tEn)[1].free, '2 trips');
+  equal(act(tEn, BOTH, 'annual').label, 'Buy for ¥980/year');
 });

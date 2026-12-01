@@ -7,11 +7,16 @@ import { test } from 'node:test';
 
 register('./ts-resolve-hook.mjs', import.meta.url);
 const S = await import('./proplus-store-core.ts');
+// エラーの文は翻訳関数を操作に渡して作る（GX-07）。ja では置き換え前と同じ文、en では日本語が混ざらない
+const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+const { createTranslator } = await import('../../i18n/i18n-core.ts');
+const tJa = createTranslator(DICTIONARIES, 'ja');
+const tEn = createTranslator(DICTIONARIES, 'en');
 
-function clock() {
+function clock(tr = tJa) {
   let n = 0;
   let t = 0;
-  return { now: () => `2026-11-21T10:00:${String(t++).padStart(2, '0')}Z`, newId: () => `id-${++n}` };
+  return { now: () => `2026-11-21T10:00:${String(t++).padStart(2, '0')}Z`, newId: () => `id-${++n}`, t: tr };
 }
 
 test('保存ファイルの検査：新しい版・壊れた形は上書きしないための理由を返す', () => {
@@ -32,7 +37,7 @@ test('場所の追加・更新・論理削除。削除すると記録の紐付�
   s = a.state;
   const placeId = a.value.id;
   assert.equal(S.hasAnyProPlusData(s), true);
-  s = S.setRecordPlace(s, 10, placeId).state;
+  s = S.setRecordPlace(s, 10, placeId, c).state;
   s = S.addEvent(s, { tripId: 1, title: '朝食', startsLocal: '2026-11-22T08:00', tz: 'Europe/Paris', placeId }, c).state;
   const u = S.updatePlace(s, placeId, { name: 'パン屋（本店）', lat: 48.85, lng: 2.35 }, c);
   assert.equal(u.value.name, 'パン屋（本店）');
@@ -49,7 +54,7 @@ test('場所の追加・更新・論理削除。削除すると記録の紐付�
   assert.deepEqual(s.links, []);
   assert.equal(s.events[0].placeId, null);
   assert.equal(S.deletePlace(s, placeId, c).ok, false, '二重削除は不可');
-  assert.equal(S.setRecordPlace(s, 11, placeId).ok, false, '削除済みの場所には紐付けない');
+  assert.equal(S.setRecordPlace(s, 11, placeId, c).ok, false, '削除済みの場所には紐付けない');
 });
 
 test('記録が消えた後の整理：消えた記録の紐付けを外し、予定が使う場所と手で登録しただけの場所は残す', () => {
@@ -58,8 +63,8 @@ test('記録が消えた後の整理：消えた記録の紐付けを外し、�
   const p1 = S.addPlace(s, { name: '記録だけの店' }, c); s = p1.state;
   const p2 = S.addPlace(s, { name: '予定にも使う店' }, c); s = p2.state;
   const p3 = S.addPlace(s, { name: '手で登録しただけ' }, c); s = p3.state;
-  s = S.setRecordPlace(s, 1, p1.value.id).state;
-  s = S.setRecordPlace(s, 2, p2.value.id).state;
+  s = S.setRecordPlace(s, 1, p1.value.id, c).state;
+  s = S.setRecordPlace(s, 2, p2.value.id, c).state;
   s = S.addEvent(s, { tripId: 1, title: '再訪', startsLocal: '2026-11-23', allDay: true, tz: 'Europe/Paris', placeId: p2.value.id }, c).state;
   const same = S.reconcileWithRecords(s, new Set([1, 2]), c);
   assert.equal(same, s, '変化が無ければ同じ状態');
@@ -89,7 +94,7 @@ test('予定の追加・更新・論理削除と警告。存在しない場所�
 test('DB v8へ移す行は設計書§3-2の列名で、論理削除も含めて全部', () => {
   const c = clock();
   let s = S.addPlace(S.EMPTY_PROPLUS_STATE, { name: '店', lat: 1, lng: 2 }, c).state;
-  s = S.setRecordPlace(s, 5, 'id-1').state;
+  s = S.setRecordPlace(s, 5, 'id-1', c).state;
   s = S.addEvent(s, { tripId: 3, title: '予定', startsLocal: '2026-11-21', allDay: true, tz: 'Asia/Tokyo' }, c).state;
   s = S.deleteEvent(s, 'id-2', c).state;
   const rows = S.exportForMigration(s);
@@ -101,4 +106,37 @@ test('DB v8へ移す行は設計書§3-2の列名で、論理削除も含めて�
 
 test('端末内IDはUUID v4の形', () => {
   assert.match(S.newLocalId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
+test('操作のエラーの文：ja は置き換え前と同じ文、en は日本語が混ざらない（翻訳関数は clock に載せて渡す）', () => {
+  const JA = /[぀-ヿ㐀-鿿]/;
+  const run = (c) => {
+    let s = S.EMPTY_PROPLUS_STATE;
+    const place = S.addPlace(s, { name: '店' }, c);
+    s = place.state;
+    const ev = S.addEvent(s, { tripId: 1, title: '予定', startsLocal: '2026-11-21T10:00', tz: 'Asia/Tokyo' }, c);
+    s = ev.state;
+    return {
+      updatePlace: S.updatePlace(s, 'nope', { name: 'x' }, c).errors,
+      deletePlace: S.deletePlace(s, 'nope', c).errors,
+      setRecordPlace: S.setRecordPlace(s, 1, 'nope', c).errors,
+      addEventPlace: S.addEvent(s, { tripId: 1, title: 'x', startsLocal: '2026-11-21T10:00', tz: 'Asia/Tokyo', placeId: 'nope' }, c).errors,
+      updateEventPlace: S.updateEvent(s, ev.value.id, { tripId: 1, title: 'x', startsLocal: '2026-11-21T10:00', tz: 'Asia/Tokyo', placeId: 'nope' }, c).errors,
+      updateEvent: S.updateEvent(s, 'nope', { tripId: 1, title: 'x', startsLocal: '2026-11-21T10:00', tz: 'Asia/Tokyo' }, c).errors,
+      deleteEvent: S.deleteEvent(s, 'nope', c).errors,
+    };
+  };
+  assert.deepEqual(run(clock(tJa)), {
+    updatePlace: ['場所が見つかりません'],
+    deletePlace: ['場所が見つかりません'],
+    setRecordPlace: ['場所が見つかりません'],
+    addEventPlace: ['予定の場所が見つかりません'],
+    updateEventPlace: ['予定の場所が見つかりません'],
+    updateEvent: ['予定が見つかりません'],
+    deleteEvent: ['予定が見つかりません'],
+  });
+  for (const [name, errors] of Object.entries(run(clock(tEn)))) {
+    assert.equal(errors.length, 1, name);
+    assert.ok(!JA.test(errors[0]), `${name}: 日本語が混ざっている: ${errors[0]}`);
+  }
 });

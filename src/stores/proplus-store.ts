@@ -8,9 +8,10 @@
  */
 import { create } from 'zustand';
 
+import { getT } from '@/i18n';
 import {
   addEvent, addPlace, deleteEvent, deletePlace, EMPTY_PROPLUS_STATE, newLocalId, reconcileWithRecords,
-  setRecordPlace, updateEvent, updatePlace, type Clock, type OpResult, type ProPlusState,
+  setRecordPlace, updateEvent, updatePlace, type Clock, type OpContext, type OpResult, type ProPlusState,
 } from '@/lib/proplus/proplus-store-core';
 import { loadProPlusState, saveProPlusState } from '@/lib/proplus/proplus-storage';
 
@@ -24,7 +25,7 @@ type ProPlusStore = {
   data: ProPlusState;
   load: () => Promise<void>;
   /** 純粋な操作を適用して保存する。保存に失敗したら元に戻してエラーを返す */
-  apply: <T>(op: (s: ProPlusState, c: Clock) => OpResult<T>) => Promise<OpResult<T>>;
+  apply: <T>(op: (s: ProPlusState, c: OpContext) => OpResult<T>) => Promise<OpResult<T>>;
   /**
    * 記録の削除後に、消えた記録への紐付けを整理する。**全旅行の記録IDを渡すこと**
    * （一部だけを渡すと、渡さなかった記録の場所が消える）。現時点で呼び出し元は無い（DB v8の承認後に削除処理と合わせて接続する）
@@ -53,9 +54,10 @@ export const useProPlusStore = create<ProPlusStore>((set, get) => ({
   },
   apply: (op) =>
     enqueue(async () => {
-      if (get().status !== 'ready') return { ok: false as const, errors: ['Pro+のデータを読み込めていないため保存できません'] };
+      const t = getT(); // 操作を始めた時点の表示言語
+      if (get().status !== 'ready') return { ok: false as const, errors: [t('proplus.error.notLoaded')] };
       const prev = get().data;
-      const r = op(prev, clock);
+      const r = op(prev, { ...clock, t });
       if (!r.ok) return r;
       set({ data: r.state });
       try {
@@ -65,7 +67,7 @@ export const useProPlusStore = create<ProPlusStore>((set, get) => ({
         // 列で1本ずつ流しているので、ここで戻す先（prev）は直前に保存できた状態
         set({ data: prev });
         if (__DEV__) console.warn('[proplus] save failed', e);
-        return { ok: false as const, errors: ['保存できませんでした。もう一度お試しください'] };
+        return { ok: false as const, errors: [t('proplus.error.saveFailed')] };
       }
     }),
   reconcileAllRecords: (ids) =>

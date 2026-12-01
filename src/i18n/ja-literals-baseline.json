@@ -33,10 +33,7 @@
   "lib/live-text-core.ts": 1,
   "lib/menu-translation-core.ts": 10,
   "lib/proplus/places-core.ts": 7,
-  "lib/proplus/proplus-purchase-core.ts": 61,
-  "lib/proplus/proplus-store-core.ts": 6,
   "lib/proplus/trip-events-core.ts": 21,
-  "stores/proplus-store.ts": 2,
   "utils/analytics-core.ts": 4,
   "utils/format.ts": 2,
   "utils/ocr-benchmark.ts": 4
