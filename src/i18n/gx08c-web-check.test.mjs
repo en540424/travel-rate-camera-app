@@ -148,12 +148,34 @@ test('レート：en・ko・zh-Hant の文言を渡すと、どの組でも日�
   }
 });
 
+/** 最上位のカンマで引数を分ける（括弧・波括弧・角括弧・文字列の中のカンマは無視） */
+function splitTopLevelArgs(args) {
+  const out = [];
+  let depth = 0;
+  let quote = null;
+  let cur = '';
+  for (const ch of args) {
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"' || ch === '`') quote = ch;
+    else if ('([{'.includes(ch)) depth++;
+    else if (')]}'.includes(ch)) depth--;
+    else if (ch === ',' && depth === 0) {
+      out.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim()) out.push(cur);
+  return out.filter((a) => a.trim());
+}
+
 test('レート：画面・部品の呼び出しはすべて表示言語の文言（rateLabels）を渡す', () => {
   const files = execFileSync('git', ['ls-files', 'src/app', 'src/components'], { encoding: 'utf8' })
     .split('\n')
     .filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f))
-    // 未使用の部品（GX-07 の台帳：`PriceResultCard` は直書きのラベルごと未使用）
-    .filter((f) => f !== 'src/components/domain/PriceResultCard.tsx');
+    ;
   const call = /\bformat(Trip|Short|Manual)?Rate\(/g;
   let checked = 0;
   for (const f of files) {
@@ -168,10 +190,24 @@ test('レート：画面・部品の呼び出しはすべて表示言語の文�
       }
       const args = src.slice(m.index + m[0].length, i - 1);
       ok(/,\s*rateLabels\s*$/.test(args), `${f}: ${m[0]}${args})`);
+      // 引数の個数も見る（`homeCurrency` は unknown 型なので、落としても tsc が止めない。Fable 監査 should-fix 2）
+      const count = splitTopLevelArgs(args).length;
+      equal(count, m[1] === undefined ? 3 : 4, `${f}: 引数の個数 ${m[0]}${args})`);
       checked++;
     }
   }
   ok(checked >= 20, `呼び出しを見つけられていない（${checked}）`);
+});
+
+test('画面が通る経路：分析の棒グラフは表示言語の単位を渡し、レートの文言は決まったキーから作る（Fable 監査 should-fix 1）', () => {
+  // 円の基準通貨で en の単位を渡すと K 表記になる（ForHome が units を落とすと ja の「万」に戻る）
+  deepEqual(F.formatAxisLabelsForHome(150_000, 'JPY', unitsOf('en')), { top: '¥150K', half: '¥75K', zero: '¥0' });
+  deepEqual(F.formatAxisLabelsForHome(150_000, undefined, unitsOf('ko')), { top: '¥15만', half: '¥7.5만', zero: '¥0' });
+  const chart = readFileSync('src/components/domain/SpendBarChart.tsx', 'utf8');
+  ok(/formatAxisLabelsForHome\(axisMax, homeCurrency, \{\s*system: axisUnitSystemOf\(language\),\s*small: t\('analytics\.axis\.unit\.small'\),\s*medium: t\('analytics\.axis\.unit\.medium'\),\s*\}\)/.test(chart), 'SpendBarChart が表示言語の単位を渡していない');
+  ok(/const language = useAppLanguage\(\);/.test(chart), 'SpendBarChart が表示言語を読んでいない');
+  const hook = readFileSync('src/hooks/use-rate-labels.ts', 'utf8');
+  ok(hook.includes("noConversion: t('home.noConversion')") && hook.includes("rateUnset: t('converter.rateUnset')"), 'useRateLabels のキーが違う');
 });
 
 test('en の辞書：「(s)」のような複数形の手抜きを残さない', () => {

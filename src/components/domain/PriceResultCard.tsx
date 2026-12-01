@@ -2,6 +2,7 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 
 import type { CurrencyCode } from '@/constants/currencies';
 import { color, spacing, typography } from '@/theme/tokens';
+import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
 
 export type PriceResultCardVariant = 'light' | 'dark';
@@ -33,6 +34,7 @@ export function PriceResultCard({
   variant = 'light',
   style,
 }: PriceResultCardProps) {
+  const rateLabels = useRateLabels();
   const isDark = variant === 'dark';
 
   return (
@@ -48,7 +50,7 @@ export function PriceResultCard({
       {foreignAmount != null && currency != null && (
         <Text style={[styles.sub, isDark && styles.subDark]} numberOfLines={1} ellipsizeMode="tail">
           {formatForeign(foreignAmount, currency)}
-          {rate != null && rate > 0 ? `  ・  ${formatTripRate(rate, currency, homeCurrency)}` : ''}
+          {rate != null && rate > 0 ? `  ・  ${formatTripRate(rate, currency, homeCurrency, rateLabels)}` : ''}
         </Text>
       )}
     </View>
