@@ -12,10 +12,30 @@ import { test } from 'node:test';
 register('./proplus/ts-resolve-hook.mjs', import.meta.url);
 const CSV = await import('./csv-export-core.ts');
 const C = await import('../utils/home-currency-core.ts');
+const { ja } = await import('../i18n/dict/ja.ts');
 
 const label = (slug) => (slug == null ? '' : `cat:${slug}`);
 const HEADERS = { convertedAmount: 'H-AMOUNT', convertedCurrency: 'H-CUR' };
-const FULL = { tripName: 'trip, "A"', categoryLabelOf: label, roundInHome: C.roundInHomeCurrency, multiCurrencyHeaders: HEADERS };
+
+// 見出しの列名と「状態」の値：本番（data-management.tsx）と同じく ja の辞書の値を注入する（GX-07）。
+// 期待値は今までの CSV の日本語をそのまま書く（辞書の ja の値が1文字でも変われば落ちる）
+const EXPECTED_HEADERS = ['保存日時', '記録日', '旅行名', 'カテゴリー', 'メモ', '状態', '元通貨', '元金額', '換算金額(円)', 'レート'];
+const LABELS = {
+  headerLabels: {
+    savedAt: ja['csv.header.savedAt'],
+    entryDate: ja['csv.header.entryDate'],
+    tripName: ja['csv.header.tripName'],
+    category: ja['csv.header.category'],
+    memo: ja['csv.header.memo'],
+    status: ja['csv.header.status'],
+    currency: ja['csv.header.currency'],
+    amount: ja['csv.header.amount'],
+    convertedAmountJpy: ja['csv.header.convertedAmountJpy'],
+    rate: ja['csv.header.rate'],
+  },
+  statusLabels: { purchased: ja['csv.status.purchased'], candidate: ja['csv.status.candidate'] },
+};
+const FULL = { tripName: 'trip, "A"', categoryLabelOf: label, ...LABELS, roundInHome: C.roundInHomeCurrency, multiCurrencyHeaders: HEADERS };
 
 function row(over) {
   return {
@@ -41,16 +61,21 @@ const JPY_ROWS = [
 ];
 
 test('全記録が JPY（未指定・明示）：今と同じ CSV（注入の有無にかかわらず1文字も同じ）', () => {
-  const base = CSV.buildHistoryCsv(JPY_ROWS, { tripName: 'trip, "A"', categoryLabelOf: label });
+  const base = CSV.buildHistoryCsv(JPY_ROWS, { tripName: 'trip, "A"', categoryLabelOf: label, ...LABELS });
   equal(CSV.buildHistoryCsv(JPY_ROWS.map((r) => ({ ...r, homeCurrency: 'JPY' })), FULL), base);
   equal(CSV.buildHistoryCsv(JPY_ROWS, FULL), base);
-  ok(base.startsWith(CSV.CSV_HEADERS.join(',') + '\r\n'));
+  ok(base.startsWith(EXPECTED_HEADERS.join(',') + '\r\n'));
   equal(CSV.hasNonJpyHome(JPY_ROWS), false);
-  equal(CSV.buildHistoryCsv([], FULL), CSV.CSV_HEADERS.join(',') + '\r\n');
+  equal(CSV.buildHistoryCsv([], FULL), EXPECTED_HEADERS.join(',') + '\r\n');
 });
 
 test('CONVERTED_AMOUNT_COLUMN は見出しの「換算金額(円)」の位置', () => {
-  equal(CSV.CSV_HEADERS[CSV.CONVERTED_AMOUNT_COLUMN], '換算金額(円)');
+  equal(CSV.CSV_HEADER_KEYS[CSV.CONVERTED_AMOUNT_COLUMN], 'convertedAmountJpy');
+  equal(EXPECTED_HEADERS[CSV.CONVERTED_AMOUNT_COLUMN], '換算金額(円)');
+  // 列の順序（10列）と、ja の辞書の値が今までの見出し・状態と1文字も違わないこと
+  deepEqual(CSV.CSV_HEADER_KEYS.map((k) => LABELS.headerLabels[k]), EXPECTED_HEADERS);
+  equal(LABELS.statusLabels.purchased, '購入済み');
+  equal(LABELS.statusLabels.candidate, '候補');
 });
 
 test("'JPY' 以外の基準通貨：見出しを置き換え・換算通貨の列を足し、国内の記録だけ基準通貨の桁で丸める", () => {
@@ -65,7 +90,7 @@ test("'JPY' 以外の基準通貨：見出しを置き換え・換算通貨の�
   ];
   equal(CSV.hasNonJpyHome(rows), true);
   const lines = CSV.buildHistoryCsv(rows, FULL).split('\r\n');
-  const expectedHeaders = [...CSV.CSV_HEADERS];
+  const expectedHeaders = [...EXPECTED_HEADERS];
   expectedHeaders.splice(CSV.CONVERTED_AMOUNT_COLUMN, 1, 'H-AMOUNT', 'H-CUR');
   equal(lines[0], expectedHeaders.join(','));
   const cells = lines.slice(1, -1).map((l) => l.split(',').slice(-5));
@@ -86,11 +111,11 @@ test("'JPY' 以外の基準通貨：見出しを置き換え・換算通貨の�
 test("'JPY' 以外の基準通貨で丸めか見出しの注入が無い時は書き出さない（配線漏れを黙って通さない）", () => {
   const rows = [row({ homeCurrency: 'USD' })];
   const msg = /required for non-JPY home currencies/;
-  throws(() => CSV.buildHistoryCsv(rows, { tripName: 't', categoryLabelOf: label }), msg);
-  throws(() => CSV.buildHistoryCsv(rows, { tripName: 't', categoryLabelOf: label, roundInHome: C.roundInHomeCurrency }), msg);
-  throws(() => CSV.buildHistoryCsv(rows, { tripName: 't', categoryLabelOf: label, multiCurrencyHeaders: HEADERS }), msg);
+  throws(() => CSV.buildHistoryCsv(rows, { tripName: 't', categoryLabelOf: label, ...LABELS }), msg);
+  throws(() => CSV.buildHistoryCsv(rows, { tripName: 't', categoryLabelOf: label, ...LABELS, roundInHome: C.roundInHomeCurrency }), msg);
+  throws(() => CSV.buildHistoryCsv(rows, { tripName: 't', categoryLabelOf: label, ...LABELS, multiCurrencyHeaders: HEADERS }), msg);
   // 円の記録が先頭で、後ろの行だけ円以外でも止める（先頭行だけ見る退行を拾う）
-  throws(() => CSV.buildHistoryCsv([row({ homeCurrency: 'JPY' }), row({ homeCurrency: 'JPY' }), row({ homeCurrency: 'EUR' })], { tripName: 't', categoryLabelOf: label }), msg);
+  throws(() => CSV.buildHistoryCsv([row({ homeCurrency: 'JPY' }), row({ homeCurrency: 'JPY' }), row({ homeCurrency: 'EUR' })], { tripName: 't', categoryLabelOf: label, ...LABELS }), msg);
 });
 
 test('roundInHomeCurrency：基準通貨の桁で丸め、7通貨に無い値は JPY の桁', () => {
@@ -144,7 +169,7 @@ test('円以外の CSV の各行：先頭7列とレートは同じ行を円の�
   const multi = CSV.buildHistoryCsv(rows, opts).split('\r\n').slice(0, -1).map(parseLine);
   const single = CSV.buildHistoryCsv(rows.map((r) => ({ ...r, homeCurrency: 'JPY' })), opts).split('\r\n').slice(0, -1).map(parseLine);
   // 見出し：置き換えた2つも escape と数式の保護を通る
-  deepEqual(multi[0], [...CSV.CSV_HEADERS.slice(0, 8), "'=Amount, \"x\"", "'+Cur", 'レート']);
+  deepEqual(multi[0], [...EXPECTED_HEADERS.slice(0, 8),"'=Amount, \"x\"", "'+Cur", 'レート']);
   for (let i = 1; i < multi.length; i++) {
     equal(multi[i].length, 11);
     deepEqual(multi[i].slice(0, 7), single[i].slice(0, 7), `行 ${i}`);

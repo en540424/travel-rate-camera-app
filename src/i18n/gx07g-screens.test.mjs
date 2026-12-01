@@ -142,16 +142,28 @@ test('データ管理：CSV の中身（見出し・状態・カテゴリー名�
   const dm = src('../app/data-management.tsx');
   // カテゴリー名は ja の辞書を直接引く（表示言語の t ではない）
   ok(dm.includes('categoryLabelOf: (slug) => ja[categoryLabelKey(slug)]'));
-  // 円以外の追加の2列の見出しだけが csv.header.* のキー（今のまま）
+  // 円以外の追加の2列の見出しだけが、表示言語の t() で引く csv.* のキー（今のまま。CSV の言語は Human の判断待ち）
   const csvKeys = [...dm.matchAll(/t\('(csv\.[^']+)'\)/g)].map((m) => m[1]);
   deepEqual(csvKeys, ['csv.header.convertedAmount', 'csv.header.convertedCurrency']);
   // 画面のキー（dataManagement.*）は buildHistoryCsv の呼び出しの中に入っていない
   const csvCall = dm.slice(dm.indexOf('buildHistoryCsv('), dm.indexOf('shareCsv(buildCsvFilename'));
   ok(!csvCall.includes("t('dataManagement."));
   ok(!csvCall.includes("t('common."));
-  // CSV を組み立てる処理部は触っていない（日本語の見出し・状態は csv-export-core の中に残る）
+  // 見出しの10列と「状態」の2つは、ja の辞書の値（csv.header.*・csv.status.*）を直接引いて注入する（t() ではない）
+  const headerKeys = ['savedAt', 'entryDate', 'tripName', 'category', 'memo', 'status', 'currency', 'amount', 'convertedAmountJpy', 'rate'];
+  const injected = [...csvCall.matchAll(/(\w+): ja\['(csv\.header\.\w+)'\]/g)].map((m) => [m[1], m[2]]);
+  deepEqual(injected, headerKeys.map((k) => [k, `csv.header.${k}`]));
+  ok(csvCall.includes("statusLabels: { purchased: ja['csv.status.purchased'], candidate: ja['csv.status.candidate'] }"));
+  // 見出し・状態の注入には t( を使っていない（headerLabels から statusLabels の行まで）
+  const labelsBlock = csvCall.slice(csvCall.indexOf('headerLabels:'), csvCall.indexOf('roundInHome:'));
+  ok(labelsBlock.length > 0 && !/\bt\(/.test(labelsBlock));
+  // 画面のキー（converter.status.* など）とは共用しない
+  ok(!csvCall.includes('converter.status'));
+  // CSV を組み立てる処理部は日本語を持たない（見出し・状態は呼び出し側から注入される）
   const core = src('../lib/csv-export-core.ts');
-  for (const word of ['購入済み', '候補', 'レート']) ok(core.includes(word), word);
+  const coreCode = core.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  for (const word of ['購入済み', '候補', 'レート', '保存日時']) ok(!coreCode.includes(word), word);
+  ok(core.includes('statusLabels.purchased') && core.includes('statusLabels.candidate'));
 });
 
 // ─── ヘルプ・アプリについて・通貨選択 ──────────────────────────────────────────
@@ -459,4 +471,11 @@ test('GX-07 G4：AI 翻訳の画面の配線（部品は useT・音声の状態�
 test('AI 翻訳の画面：残りの警告は数が null でない時だけ出す（0 で出ないのを防ぐ・Fable 5.2 の監査 N1）', () => {
   const screen = src('../app/proplus/ai-translate.tsx');
   ok(screen.includes('voice.warningRemainingMs != null &&'));
+});
+
+test('CSV の共有の題：data-management が dataManagement.export.dialogTitle を渡し、ja は従来の「CSVを書き出す」（Fable 5.2 の監査 nit 1）', () => {
+  const dm = src('../app/data-management.tsx');
+  ok(dm.includes("csv, t('dataManagement.export.dialogTitle'));"));
+  equal(ja('dataManagement.export.dialogTitle'), 'CSVを書き出す');
+  ok(src('../lib/csv-export-service.ts').includes('dialogTitle: string'));
 });

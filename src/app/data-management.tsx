@@ -145,6 +145,21 @@ export default function DataManagementScreen() {
             {
               tripName: activeTrip.name,
               categoryLabelOf: (slug) => ja[categoryLabelKey(slug)],
+              // 見出しの列名と「状態」の値も ja の辞書の値（csv.header.*・csv.status.*。画面のキーとは共用しない）。
+              // 表示言語の t() ではない＝CSV の出力は今の日本語のまま（CSV の言語は Human の判断待ち）
+              headerLabels: {
+                savedAt: ja['csv.header.savedAt'],
+                entryDate: ja['csv.header.entryDate'],
+                tripName: ja['csv.header.tripName'],
+                category: ja['csv.header.category'],
+                memo: ja['csv.header.memo'],
+                status: ja['csv.header.status'],
+                currency: ja['csv.header.currency'],
+                amount: ja['csv.header.amount'],
+                convertedAmountJpy: ja['csv.header.convertedAmountJpy'],
+                rate: ja['csv.header.rate'],
+              },
+              statusLabels: { purchased: ja['csv.status.purchased'], candidate: ja['csv.status.candidate'] },
               roundInHome: roundInHomeCurrency,
               multiCurrencyHeaders: {
                 convertedAmount: t('csv.header.convertedAmount'),

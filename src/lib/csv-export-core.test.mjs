@@ -15,7 +15,7 @@ import { categoryLabelKey } from '../config/categories.ts';
 import { ja } from '../i18n/dict/ja.ts';
 import { sumBudgetTotals } from '../utils/budget-core.ts';
 import {
-  CSV_HEADERS,
+  CSV_HEADER_KEYS,
   UTF8_BOM,
   buildCsvFilename,
   buildHistoryCsv,
@@ -43,7 +43,23 @@ function row(overrides = {}) {
 
 // CSV の分類名は表示言語に関わらず ja の辞書の値（GX-07。data-management.tsx の categoryLabelOf と同じ式）
 const getCategoryLabel = (slug) => ja[categoryLabelKey(slug)];
-const OPTS = { tripName: '韓国旅行', categoryLabelOf: getCategoryLabel };
+// 見出しの列名と「状態」の値も ja の辞書の値（GX-07。data-management.tsx の headerLabels・statusLabels と同じ組み合わせ）
+const HEADER_LABELS = {
+  savedAt: ja['csv.header.savedAt'],
+  entryDate: ja['csv.header.entryDate'],
+  tripName: ja['csv.header.tripName'],
+  category: ja['csv.header.category'],
+  memo: ja['csv.header.memo'],
+  status: ja['csv.header.status'],
+  currency: ja['csv.header.currency'],
+  amount: ja['csv.header.amount'],
+  convertedAmountJpy: ja['csv.header.convertedAmountJpy'],
+  rate: ja['csv.header.rate'],
+};
+const STATUS_LABELS = { purchased: ja['csv.status.purchased'], candidate: ja['csv.status.candidate'] };
+const OPTS = { tripName: '韓国旅行', categoryLabelOf: getCategoryLabel, headerLabels: HEADER_LABELS, statusLabels: STATUS_LABELS };
+// 今までの CSV の見出し行（日本語）。ja の辞書の値が1文字でも変われば落ちる
+const EXPECTED_HEADER_LINE = '保存日時,記録日,旅行名,カテゴリー,メモ,状態,元通貨,元金額,換算金額(円),レート';
 
 // ── escaping ────────────────────────────────────────────────
 
@@ -111,7 +127,8 @@ test('formatNumberCell: null / NaN / Infinity は空セル', () => {
 test('buildHistoryCsv: 見出し行が定義どおり', () => {
   const csv = buildHistoryCsv([], OPTS);
   equal(csv.split('\r\n')[0], '保存日時,記録日,旅行名,カテゴリー,メモ,状態,元通貨,元金額,換算金額(円),レート');
-  equal(CSV_HEADERS.length, 10);
+  equal(CSV_HEADER_KEYS.length, 10);
+  equal(CSV_HEADER_KEYS.map((key) => HEADER_LABELS[key]).join(','), EXPECTED_HEADER_LINE);
 });
 
 test('buildHistoryCsv: 0件でも見出し行だけのCSVを返す', () => {
@@ -250,8 +267,8 @@ test('buildHistoryCsv: JPY建てでも非有限の金額は空セル（0を書�
 test('buildHistoryCsv: JPY建ての丸めは見出し行・列数を変えない', () => {
   const csv = buildHistoryCsv([row({ currency: 'JPY', foreignAmount: 1200.5, jpyAmount: 1200.5, rateUsed: 1 })], OPTS);
   const lines = csv.split('\r\n');
-  equal(lines[0], CSV_HEADERS.join(','));
-  equal(lines[1].split(',').length, CSV_HEADERS.length);
+  equal(lines[0], EXPECTED_HEADER_LINE);
+  equal(lines[1].split(',').length, CSV_HEADER_KEYS.length);
 });
 
 // 本番（data-management.tsx）が、このテストと同じ「categoryLabelKey＋ja の辞書」をそのまま注入していること。
@@ -262,6 +279,10 @@ test('data-management.tsx は CSV のカテゴリー名に ja の辞書の値を
   ok(src.includes("import { ja } from '@/i18n/dict/ja';"));
   ok(src.includes("import { categoryLabelKey } from '@/config/categories';"));
   ok(!/categoryLabelOf:[^\n]*\bt\(/.test(src));
+  // 見出しの列名と「状態」の値も ja の辞書の値（このテストの HEADER_LABELS・STATUS_LABELS と同じ組み合わせ）
+  for (const key of Object.keys(HEADER_LABELS)) ok(src.includes(`${key}: ja['csv.header.${key}'],`), key);
+  ok(src.includes("statusLabels: { purchased: ja['csv.status.purchased'], candidate: ja['csv.status.candidate'] },"));
+  ok(!/(headerLabels|statusLabels):[^\n]*\bt\(/.test(src));
 });
 
 // ── category（本物のcategoryLabelKey＋jaの辞書を注入） ────────────────

@@ -11,8 +11,13 @@
  *   （拡張子無し）になり`node --test`のtype strippingで解決できない。
  *   そのため**ラベル解決関数を引数で受け取る**。呼び出し側は必ず
  *   `config/categories.ts`の`categoryLabelKey`で引いた**ja の辞書の値**（`ja[categoryLabelKey(slug)]`）を渡すこと
- *   （別のcategory mapを作らない。CSV の分類名は表示言語に関わらず ja のまま＝GX-07。`data-management.tsx`が注入する。
- *   円以外の基準通貨を含む時に足す2列の見出し〈csv.header.*〉は表示言語で引く＝CSV の言語は画面群 G で決める）。
+ *   （別のcategory mapを作らない。CSV の分類名は表示言語に関わらず ja のまま＝GX-07。`data-management.tsx`が注入する）。
+ *
+ * ■ 見出しの列名と「状態」の値も注入で受け取る（GX-07）
+ *   このモジュールに日本語の文言を持たない。`headerLabels`（10列の見出し）と`statusLabels`（購入済み・候補）を
+ *   呼び出し側が渡す。呼び出し側は**ja の辞書の値**（`csv.header.*`・`csv.status.*`）を渡すこと（CSV の言語は Human の判断待ちで、
+ *   今は表示言語に関わらず日本語のまま。画面のキー〈converter.status.* など〉と共用しない）。
+ *   円以外の基準通貨を含む時に足す2列の見出し（`multiCurrencyHeaders`）は今のまま別の注入。
  */
 
 /** CSVの区切り・改行。Excel/Numbers/Google Sheetsが揃って解釈できるCRLFを使う */
@@ -109,19 +114,27 @@ export type CsvHistoryRow = {
   homeCurrency: string;
 };
 
-/** CSVの見出し行。列の順序はここが正 */
-export const CSV_HEADERS = [
-  '保存日時',
-  '記録日',
-  '旅行名',
-  'カテゴリー',
-  'メモ',
-  '状態',
-  '元通貨',
-  '元金額',
-  '換算金額(円)',
-  'レート',
+/** CSVの見出し行の列。**列の順序はここが正**（文言は`headerLabels`で注入。このモジュールは日本語を持たない） */
+export const CSV_HEADER_KEYS = [
+  'savedAt',
+  'entryDate',
+  'tripName',
+  'category',
+  'memo',
+  'status',
+  'currency',
+  'amount',
+  'convertedAmountJpy',
+  'rate',
 ] as const;
+
+export type CsvHeaderKey = (typeof CSV_HEADER_KEYS)[number];
+
+/** 見出し10列の文言（列ごと）。呼び出し側は ja の辞書の `csv.header.*` の値を渡す */
+export type CsvHeaderLabels = Record<CsvHeaderKey, string>;
+
+/** 「状態」列の値。呼び出し側は ja の辞書の `csv.status.*` の値を渡す（画面の `converter.status.*` とは共用しない） */
+export type CsvStatusLabels = { purchased: string; candidate: string };
 
 export type BuildHistoryCsvOptions = {
   /** 全行に入る旅行名（書き出し対象は1旅行なので行ごとには持たない） */
@@ -132,6 +145,13 @@ export type BuildHistoryCsvOptions = {
    * ここで別のcategory mapを新設しないための注入点。
    */
   categoryLabelOf: (slug: string | null) => string;
+  /**
+   * 見出し行の10列の文言。**必ず ja の辞書の `csv.header.*` の値を渡すこと**（GX-07。列の順序は`CSV_HEADER_KEYS`が正）。
+   * 型でも実行時でも必須（渡し忘れて見出しが空のCSVを書き出さない）
+   */
+  headerLabels: CsvHeaderLabels;
+  /** 「状態」列の値（購入済み・候補）。**必ず ja の辞書の `csv.status.*` の値を渡すこと**（GX-07）。必須 */
+  statusLabels: CsvStatusLabels;
   /**
    * 基準通貨の桁で1件の額を丸める（GX-06 段階 c-3・S8：このモジュールは値の import を持たないので注入する）。
    * 呼び出し側は `home-currency-core.ts` の `roundInHomeCurrency`（`money-core` の `roundMoney`）を渡すこと。
@@ -145,22 +165,39 @@ export type BuildHistoryCsvOptions = {
   multiCurrencyHeaders?: { convertedAmount: string; convertedCurrency: string };
 };
 
+/** 見出し・状態の文言がすべて文字列で渡されているか（欠けたまま空の見出し・空の状態を書き出さない） */
+function assertCsvLabels(options: BuildHistoryCsvOptions): void {
+  const { headerLabels, statusLabels } = options;
+  if (!headerLabels || !statusLabels) {
+    throw new Error('buildHistoryCsv: headerLabels and statusLabels are required');
+  }
+  for (const key of CSV_HEADER_KEYS) {
+    if (typeof headerLabels[key] !== 'string') throw new Error(`buildHistoryCsv: headerLabels.${key} is required`);
+  }
+  if (typeof statusLabels.purchased !== 'string' || typeof statusLabels.candidate !== 'string') {
+    throw new Error('buildHistoryCsv: statusLabels.purchased and statusLabels.candidate are required');
+  }
+}
+
 /** 'JPY' 以外の基準通貨の記録があるか（あれば見出しと列を変える。無ければ今と同じ CSV） */
 export function hasNonJpyHome(rows: readonly CsvHistoryRow[]): boolean {
   return (rows ?? []).some((row) => (row.homeCurrency ?? 'JPY') !== 'JPY');
 }
 
 /** 'JPY' 以外の基準通貨を含む CSV の見出し（「換算金額(円)」を置き換え、その右に「換算通貨」） */
-function multiCurrencyHeaderRow(labels: { convertedAmount: string; convertedCurrency: string }): string[] {
+function multiCurrencyHeaderRow(
+  headerLabels: CsvHeaderLabels,
+  labels: { convertedAmount: string; convertedCurrency: string },
+): string[] {
   const headers: string[] = [];
-  CSV_HEADERS.forEach((header, i) => {
+  CSV_HEADER_KEYS.forEach((key, i) => {
     if (i === CONVERTED_AMOUNT_COLUMN) headers.push(labels.convertedAmount, labels.convertedCurrency);
-    else headers.push(header);
+    else headers.push(headerLabels[key]);
   });
   return headers;
 }
 
-/** `CSV_HEADERS` の「換算金額(円)」の位置（テストで見出しと一致を固定） */
+/** `CSV_HEADER_KEYS` の「換算金額(円)」（`convertedAmountJpy`）の位置（テストで一致を固定） */
 export const CONVERTED_AMOUNT_COLUMN = 8;
 
 /**
@@ -176,7 +213,7 @@ export const CONVERTED_AMOUNT_COLUMN = 8;
  *
  * ■ 基準通貨（GX-06 段階 c-3・設計書 §7）
  *   全行の基準通貨が 'JPY' なら今と同じ列・見出し・値。'JPY' 以外を含む時だけ、見出しの「換算金額(円)」を
- *   注入した文言に替え、その右に「換算通貨」の列を足す。丸めるのは**国内の記録（記録の通貨＝その記録の基準通貨）だけ**で、
+ *   注入した文言（`multiCurrencyHeaders`）に替え、その右に「換算通貨」の列を足す。丸めるのは**国内の記録（記録の通貨＝その記録の基準通貨）だけ**で、
  *   基準通貨が 'JPY' なら今と同じ `Math.round`、それ以外は注入した `roundInHome`（基準通貨の桁）。
  *   外貨の記録は元金額・換算金額とも生値のまま（訪日客の JPY の記録を円として丸めない）。
  */
@@ -184,13 +221,17 @@ export function buildHistoryCsv(
   rows: readonly CsvHistoryRow[],
   options: BuildHistoryCsvOptions,
 ): string {
+  assertCsvLabels(options);
   const multiCurrency = hasNonJpyHome(rows);
-  const { roundInHome, multiCurrencyHeaders } = options;
+  const { roundInHome, multiCurrencyHeaders, headerLabels, statusLabels } = options;
   if (multiCurrency && (!roundInHome || !multiCurrencyHeaders)) {
     // 円以外の基準通貨の記録を、丸めと見出しの文言なしに書き出さない（呼び出し側の配線漏れを黙って通さない）
     throw new Error('buildHistoryCsv: roundInHome and multiCurrencyHeaders are required for non-JPY home currencies');
   }
-  const headers = multiCurrency && multiCurrencyHeaders ? multiCurrencyHeaderRow(multiCurrencyHeaders) : CSV_HEADERS;
+  const headers =
+    multiCurrency && multiCurrencyHeaders
+      ? multiCurrencyHeaderRow(headerLabels, multiCurrencyHeaders)
+      : CSV_HEADER_KEYS.map((key) => headerLabels[key]);
   const lines: string[] = [toCsvLine(headers.map((header) => escapeCsvField(header)))];
 
   for (const row of rows ?? []) {
@@ -212,7 +253,7 @@ export function buildHistoryCsv(
       escapeCsvField(options.tripName),
       escapeCsvField(options.categoryLabelOf(row.category)),
       escapeCsvField(row.memo),
-      escapeCsvField(row.isPurchased ? '購入済み' : '候補'),
+      escapeCsvField(row.isPurchased ? statusLabels.purchased : statusLabels.candidate),
       escapeCsvField(row.currency),
       formatNumberCell(foreignAmount),
       formatNumberCell(homeAmount),
