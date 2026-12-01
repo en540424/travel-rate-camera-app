@@ -1,17 +1,31 @@
 /**
  * Pro+の画面群。公開フラグが無効（本番の初期値）なら、ディープリンクで来ても最初の画面へ戻す。
+ *
+ * 戻る（2026-12-02 DEV旅レートの実機）：この Stack は入れ子なので、設定・カレンダー・記録の詳細から直接開いた画面は
+ * この Stack の最初の画面になり、標準の戻るボタンが出なかった（Pro+ のホーム・旅行の予定から戻れなかった）。
+ * 最初の画面にだけ `ProPlusBackButton`（直前の画面へ。無ければ近い下タブへ）を出す。2つ目以降は標準の戻るボタンのまま
  */
 import { Redirect, Stack } from 'expo-router';
+import type { ColorValue } from 'react-native';
 
+import { ProPlusBackButton } from '@/components/proplus/proplus-back-button';
 import { useProPlusAccess } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
+import { isFirstInStack } from '@/lib/proplus/proplus-nav-core';
 
 export default function ProPlusLayout() {
   const access = useProPlusAccess();
   const t = useT();
   if (access === 'hidden') return <Redirect href="/" />;
   return (
-    <Stack screenOptions={{ headerShown: true, headerBackTitle: t('common.back') }}>
+    <Stack
+      screenOptions={({ navigation, route }) => ({
+        headerShown: true,
+        headerBackTitle: t('common.back'),
+        ...(isFirstInStack(navigation.getState(), route.key)
+          ? { headerLeft: ({ tintColor }: { tintColor?: ColorValue }) => <ProPlusBackButton routeName={route.name} tintColor={tintColor} /> }
+          : {}),
+      })}>
       <Stack.Screen name="index" options={{ title: 'Pro+' }} />
       <Stack.Screen name="map" options={{ title: t('proplus.feature.map.title') }} />
       <Stack.Screen name="place-edit" options={{ title: t('nav.proplus.place') }} />

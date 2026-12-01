@@ -83,6 +83,7 @@ import {
 } from '@/utils/save-photo-state';
 import { getTripStatsForDisplay } from '@/utils/trip-stats';
 import { acceptAmountTextChange, deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
+import { useAmountInputGuard } from '@/hooks/use-amount-input-guard';
 import { hasNumberInputError, NumberInputError } from '@/components/number-input-error';
 
 const MEMO_PREVIEW_COUNT = 3;
@@ -291,6 +292,8 @@ export default function CameraScreen() {
   // （2026-12-02 実機：12.345 USD を入れると換算は 2,000円・表示は $12.34 で、保存した外貨額と円の額が合わなかった）
   const amountInputCurrencyCode = amountInputCurrency(isDomestic, homeCurrency, isReverse ? homeCurrency : currencyForDisplay);
   const amountMaxDecimals = CURRENCIES[amountInputCurrencyCode].decimals;
+  // 桁の上限に達した時は端末側で入力を止める（iOS で受け付けない数字が一瞬出て消えるのを防ぐ・2026-12-02）
+  const amountGuard = useAmountInputGuard(nativeAmount, { decimalSeparator: deviceDecimalSeparator(), maxFractionDigits: amountMaxDecimals });
   const amountParse = parseNumberInput(nativeAmount, {
     kind: 'amount',
     decimalSeparator: deviceDecimalSeparator(),
@@ -1741,6 +1744,8 @@ export default function CameraScreen() {
                       style={styles.inputAmountField}
                       value={nativeAmount}
                       onChangeText={handleAmountTextChange}
+                      maxLength={amountGuard.maxLength}
+                      onSelectionChange={amountGuard.onSelectionChange}
                       placeholder="0"
                       placeholderTextColor={DT.colors.textMuted}
                       keyboardType={amountKeyboard(isDomestic, homeCurrency, isReverse ? homeCurrency : currencyForDisplay).keyboardType}

@@ -190,6 +190,28 @@ export function acceptAmountTextChange(
   return !tooMany(next) || tooMany(prev);
 }
 
+/**
+ * 金額欄の `maxLength`（iOS で、受け付けない1文字が一瞬表示されて消える「ちらつき」を防ぐ・2026-12-02 DEV旅レートの実機）。
+ * `acceptAmountTextChange` は打った後に元へ戻すので、iOS では文字が一度描かれてから消える。カーソルの位置に数字を1つ足すと
+ * 受け付けない状態（小数の桁が上限に達していて、カーソルが小数の側）の時だけ、今の長さを上限にして端末側で入力を止める。
+ * - それ以外（整数の側にカーソル・桁に余裕・範囲を選んでいる）は `undefined`（制限しない＝今までどおり）
+ * - 貼り付けは `maxLength` でも止まる時があるが、その時は桁を超える貼り付け（保存できない入力）なので同じ結果
+ * - `acceptAmountTextChange` は残す（Web・Android・カーソルの位置が分からない時の守り）
+ *
+ * @param selection カーソルの位置（`onSelectionChange`）。分からない時は末尾とみなす
+ */
+export function amountInputMaxLength(
+  text: string,
+  selection: { start: number; end: number } | null,
+  options: { decimalSeparator: DecimalSeparator | null; maxFractionDigits: number },
+): number | undefined {
+  const start = selection ? Math.min(Math.max(selection.start, 0), text.length) : text.length;
+  const end = selection ? Math.min(Math.max(selection.end, 0), text.length) : text.length;
+  if (start !== end) return undefined;
+  const next = `${text.slice(0, start)}1${text.slice(start)}`;
+  return acceptAmountTextChange(text, next, options) ? undefined : text.length;
+}
+
 /** 入力欄の下に出す検証エラーの例（曖昧な入力を、末尾に0を足して小数と分かる形にしたもの。`4,825` → `4,8250`） */
 export function ambiguousExample(text: string): string {
   return `${text.trim()}0`;

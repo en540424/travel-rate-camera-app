@@ -83,23 +83,33 @@ test('formatShortRate：基準通貨が円なら `¥${rate}` と同じ・円以�
   equal(F.formatShortRate(0, 'KRW', 'USD'), 'レート未設定');
 });
 
-test('amountKeyboard：基準通貨が円の旅行では今の isJpyMode の式と同じ（逆換算も decimal-pad のまま）', () => {
+test('amountKeyboard：基準通貨が円の旅行も入れる通貨の桁で決める（2026-12-02・小数の桁と同じ通貨）', () => {
+  // 国内（円）は今までどおり数字だけ。外貨の旅行の順方向は現地通貨の桁（USD は小数点付き・KRW・TWD は数字だけ）
   for (const base of CODES) {
     const trip = { base_currency: base, target_currency: 'JPY' };
-    const isJpyMode = base === 'JPY';
-    deepEqual(F.amountKeyboard(isDomesticTrip(trip), 'JPY'), {
-      keyboardType: isJpyMode ? 'number-pad' : 'decimal-pad',
-      inputMode: isJpyMode ? 'numeric' : 'decimal',
+    const domestic = isDomesticTrip(trip);
+    const integer = domestic || base === 'KRW' || base === 'TWD';
+    deepEqual(F.amountKeyboard(domestic, 'JPY', base), {
+      keyboardType: integer ? 'number-pad' : 'decimal-pad',
+      inputMode: integer ? 'numeric' : 'decimal',
     });
   }
-  // 旅行が無い時（isDomesticTrip は false）は今と同じ decimal-pad
-  deepEqual(F.amountKeyboard(isDomesticTrip(null), 'JPY').keyboardType, 'decimal-pad');
+  // 逆換算（円を入れる）・旅行が無い時（入れる通貨＝円）は数字だけ。以前は「.」が出て、押すと一瞬出て消えた
+  deepEqual(F.amountKeyboard(false, 'JPY', 'JPY').keyboardType, 'number-pad');
+  deepEqual(F.amountKeyboard(isDomesticTrip(null), 'JPY').keyboardType, 'number-pad');
 });
 
-test('amountKeyboard：基準通貨が円の旅行は入れる通貨によらず今の式のまま', () => {
-  for (const input of [undefined, ...CODES, 'XXX']) {
-    equal(F.amountKeyboard(true, 'JPY', input).keyboardType, 'number-pad', String(input));
-    equal(F.amountKeyboard(false, 'JPY', input).keyboardType, 'decimal-pad', String(input));
+test('amountKeyboard：キーボードの数字だけ ⇔ 小数の桁が0（どの基準通貨・入れる通貨でも一致）', () => {
+  for (const home of CODES) {
+    for (const input of [undefined, ...CODES, 'XXX']) {
+      for (const domestic of [true, false]) {
+        equal(
+          F.amountKeyboard(domestic, home, input).keyboardType === 'number-pad',
+          F.amountInputDecimals(domestic, home, input) === 0,
+          `${home} ${String(input)} ${domestic}`,
+        );
+      }
+    }
   }
 });
 

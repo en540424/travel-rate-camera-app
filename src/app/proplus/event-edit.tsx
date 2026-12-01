@@ -2,13 +2,14 @@
  * 予定の追加・編集・削除と、端末カレンダー／Googleカレンダーへの追加（片方向のコピー）。
  * 時刻は現地の壁時計＋タイムゾーンで持つ（端末の時刻設定に依存しない）。
  */
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
 import { AccessNotice, Chip, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
+import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { GhostButton } from '@/components/ui/GhostButton';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
@@ -35,9 +36,14 @@ export default function EventEditScreen() {
   return <EventEditForm />;
 }
 
+const KEYBOARD_BAR_ID = 'proplus-event-edit';
+
 function EventEditForm() {
   const t = useT();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  // date：カレンダーで選んだ日から「予定を追加」した時の日付（新しい予定だけ・YYYY-MM-DD の形の時だけ使う）
+  const { id, date: dateParam } = useLocalSearchParams<{ id?: string; date?: string }>();
+  const navigation = useNavigation();
+  const initialDate = !id && dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : null;
   const access = useProPlusAccess();
   const { data, apply, blockedReason } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
@@ -49,7 +55,7 @@ function EventEditForm() {
   const [title, setTitle] = useState(current?.title ?? '');
   const [kind, setKind] = useState<EventKind>(current?.kind ?? 'sightseeing');
   const [allDay, setAllDay] = useState(current?.allDay ?? false);
-  const [date, setDate] = useState(current?.startsLocal.slice(0, 10) ?? activeTrip?.started_at?.slice(0, 10) ?? todayLocal());
+  const [date, setDate] = useState(current?.startsLocal.slice(0, 10) ?? initialDate ?? activeTrip?.started_at?.slice(0, 10) ?? todayLocal());
   const [time, setTime] = useState(current && !current.allDay ? current.startsLocal.slice(11, 16) : '10:00');
   const [endTime, setEndTime] = useState(current?.endsLocal && !current.allDay ? current.endsLocal.slice(11, 16) : '');
   const [tz, setTz] = useState(current?.tz ?? lastTz ?? deviceTimeZone());
@@ -86,7 +92,11 @@ function EventEditForm() {
       setSaving(true);
       const saved = await persist();
       setSaving(false);
-      if (saved) router.back();
+      if (!saved) return;
+      // カレンダーから直接「予定を追加」した時（この Stack の最初の画面）は、保存した予定が見える一覧へ置き換える
+      // （一覧から戻るとカレンダー）。一覧から開いた時は今までどおり一覧へ戻る
+      if (navigation.getState()?.index === 0) router.replace('/proplus/schedule');
+      else router.back();
     };
     if (dup) {
       Alert.alert(t('proplus.event.duplicate.title'), t('proplus.event.duplicate.body', { title: dup.title, start: dup.startsLocal.replace('T', ' ') }), [
@@ -128,12 +138,26 @@ function EventEditForm() {
     ]);
   }
 
-  if (tripId == null) return <View style={pp.content}><Notice>{t('proplus.event.needTrip')}</Notice></View>;
+  if (tripId == null) {
+    return (
+      <View style={pp.content}>
+        <Notice>{t('proplus.event.needTrip')}</Notice>
+        <SecondaryButton title={t('proplus.schedule.pickTrip.action')} onPress={() => router.push('/trip-list')} />
+      </View>
+    );
+  }
 
   return (
-    <ScrollView style={pp.screen} contentContainerStyle={pp.content} keyboardShouldPersistTaps="handled">
+    <>
+    <ScrollView
+      style={pp.screen}
+      contentContainerStyle={pp.content}
+      keyboardShouldPersistTaps="handled"
+      // キーボードで入力中の欄・保存のボタンが隠れないように（iOS）。下へ引くとキーボードが閉じる（2026-12-02 実機）
+      automaticallyAdjustKeyboardInsets
+      keyboardDismissMode="interactive">
       <AccessNotice access={access} blocked={blockedReason} />
-      <FormInput label={t('proplus.event.title.label')} value={title} onChangeText={setTitle} editable={editable} placeholder={t('proplus.event.title.placeholder')} maxLength={80} />
+      <FormInput label={t('proplus.event.title.label')} value={title} onChangeText={setTitle} editable={editable} placeholder={t('proplus.event.title.placeholder')} maxLength={80} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <View style={pp.chips}>
         {EVENT_KINDS.map((k) => <Chip key={k} label={t(EVENT_KIND_KEYS[k])} selected={kind === k} onPress={() => editable && setKind(k)} />)}
       </View>
@@ -141,14 +165,14 @@ function EventEditForm() {
         <ThemedText style={{ flex: 1 }}>{t('proplus.event.allDay')}</ThemedText>
         <Switch value={allDay} onValueChange={setAllDay} disabled={!editable} />
       </View>
-      <FormInput label={t('proplus.event.date.label')} value={date} onChangeText={setDate} editable={editable} keyboardType="numbers-and-punctuation" />
+      <FormInput label={t('proplus.event.date.label')} value={date} onChangeText={setDate} editable={editable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       {!allDay && (
         <View style={pp.rowButtons}>
-          <FormInput label={t('proplus.event.start.label')} value={time} onChangeText={setTime} editable={editable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} />
-          <FormInput label={t('proplus.event.end.label')} value={endTime} onChangeText={setEndTime} editable={editable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} />
+          <FormInput label={t('proplus.event.start.label')} value={time} onChangeText={setTime} editable={editable} keyboardType="numbers-and-punctuation" placeholder="HH:MM" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+          <FormInput label={t('proplus.event.end.label')} value={endTime} onChangeText={setEndTime} editable={editable} keyboardType="numbers-and-punctuation" placeholder="HH:MM" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
         </View>
       )}
-      <FormInput label={t('proplus.event.tz.label')} value={tz} onChangeText={setTz} editable={editable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} />
+      <FormInput label={t('proplus.event.tz.label')} value={tz} onChangeText={setTz} editable={editable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <View style={pp.chips}>
         <Chip label={t('proplus.event.tz.device', { tz: deviceTimeZone() })} selected={tz === deviceTimeZone()} onPress={() => editable && setTz(deviceTimeZone())} />
         {lastTz && lastTz !== deviceTimeZone() && <Chip label={t('proplus.event.tz.previous', { tz: lastTz })} selected={tz === lastTz} onPress={() => editable && setTz(lastTz)} />}
@@ -162,7 +186,7 @@ function EventEditForm() {
           </View>
         </>
       )}
-      <FormInput label={t('proplus.place.memo.label')} value={memo} onChangeText={setMemo} editable={editable} multiline />
+      <FormInput label={t('proplus.place.memo.label')} value={memo} onChangeText={setMemo} editable={editable} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />
       {errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
       {editable && <PrimaryButton title={current ? t('common.save') : t('proplus.ui.add')} onPress={save} loading={saving} />}
       {current && (
@@ -174,5 +198,7 @@ function EventEditForm() {
         </>
       )}
     </ScrollView>
+    <KeyboardDoneBar id={KEYBOARD_BAR_ID} />
+    </>
   );
 }

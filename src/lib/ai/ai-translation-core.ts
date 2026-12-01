@@ -52,6 +52,24 @@ export function languagePair(req: Pick<TextTranslateRequest, 'direction' | 'part
   return req.direction === 'from_ja' ? { source: 'ja', target: req.partnerLang } : { source: req.partnerLang, target: 'ja' };
 }
 
+/**
+ * 訳文の読み上げの文と声の言語（2026-12-02 DEV旅レートの実機：日本語の読み上げが聞き取りにくかった）。
+ * - 本物の中継：訳文を訳した先の言語の声で読む（今までどおり）
+ * - 開発用の模擬（`mock`）：結果は翻訳ではなく入力の写しに印（先頭の［模擬・xx］・末尾の（n文字））を付けたもの。
+ *   以前は印ごと「訳した先の言語」の声で読んでいた（日本語の文を英語の声で読む等）。印を除いた本文を、入力の言語の声で読む
+ * 声の言語は 'ja' だけ 'ja-JP'（今までどおり）、ほかは言語コードのまま
+ */
+export function speechForResult(
+  translation: string,
+  req: Pick<TextTranslateRequest, 'direction' | 'partnerLang'>,
+  mock: boolean,
+): { text: string; language: string } {
+  const { source, target } = languagePair(req);
+  const lang = mock ? source : target;
+  const text = mock ? translation.replace(/^［[^］]*］/, '').replace(/（\d+[^（）]*）$/, '').trim() : translation;
+  return { text, language: lang === 'ja' ? 'ja-JP' : lang };
+}
+
 // ── 利用量（サーバーの値） ──
 
 export type AiQuota = {

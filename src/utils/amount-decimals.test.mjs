@@ -150,3 +150,32 @@ test('換算タブ → カメラへ渡す金額は現地通貨の桁（0桁の�
     }
   }
 });
+
+test('ちらつき防止の maxLength：桁が上限で小数の側にカーソルがある時だけ今の長さ（2026-12-02 実機）', async () => {
+  const { amountInputMaxLength } = await import('./decimal-input.ts');
+  const o2 = { decimalSeparator: null, maxFractionDigits: 2 };
+  const o0 = { decimalSeparator: null, maxFractionDigits: 0 };
+  // 実機の再現：12.34 の後に数字を打つ → 端末側で止める（打った数字を一瞬も出さない）
+  equal(amountInputMaxLength('12.34', null, o2), 5);
+  equal(amountInputMaxLength('12.34', { start: 5, end: 5 }, o2), 5);
+  // 桁に余裕がある・整数の側にカーソル・範囲の選択（置き換え）は制限しない
+  equal(amountInputMaxLength('12.3', null, o2), undefined);
+  equal(amountInputMaxLength('12.34', { start: 1, end: 1 }, o2), undefined);
+  equal(amountInputMaxLength('12.34', { start: 3, end: 5 }, o2), undefined);
+  equal(amountInputMaxLength('', null, o2), undefined);
+  equal(amountInputMaxLength('12', null, o2), undefined);
+  // 0桁の通貨：「1200.」の後の数字は止める・「1200」は止めない
+  equal(amountInputMaxLength('1200.', null, o0), 5);
+  equal(amountInputMaxLength('1200', null, o0), undefined);
+  // 既に桁を超えた値（貼り付け・保存済み）からは消して直せる（制限しない）
+  equal(amountInputMaxLength('12.345', null, o2), undefined);
+  // カーソルの位置が範囲外でも落ちない
+  equal(amountInputMaxLength('12.34', { start: 99, end: 99 }, o2), 5);
+  // acceptAmountTextChange と同じ判定：止める ⇔ 末尾に1を足すと受け付けない
+  for (const text of ['', '0', '0.', '0.1', '0.12', '12.30', '1,98', '1,980', '4.825', '9.99']) {
+    for (const maxFractionDigits of [0, 2]) {
+      const o = { decimalSeparator: null, maxFractionDigits };
+      equal(amountInputMaxLength(text, null, o) === text.length, !acceptAmountTextChange(text, `${text}1`, o), `${text} ${maxFractionDigits}`);
+    }
+  }
+});

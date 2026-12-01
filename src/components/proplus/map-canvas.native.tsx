@@ -44,13 +44,14 @@ class MapErrorBoundary extends Component<{ fallback: ReactNode; children: ReactN
 }
 
 export function MapCanvas(props: MapCanvasProps) {
-  const { pins, here, selectedId, onSelect, height = 280 } = props;
+  const { pins, here, selectedId, onSelect, height = 280, onLongPress, draftPin, focus } = props;
   const m = loadMaps();
   if (!m) return <FallbackCanvas {...props} />;
   const MapView = m.default;
   const Marker = m.Marker;
   const points = pins.map((p) => ({ lat: p.lat, lng: p.lng }));
   if (here) points.push({ lat: here.lat, lng: here.lng });
+  if (focus) points.push({ lat: focus.lat, lng: focus.lng });
   const region = regionForPoints(points) ?? { latitude: 35.6812, longitude: 139.7671, latitudeDelta: 0.2, longitudeDelta: 0.2 };
   return (
     <MapErrorBoundary fallback={<FallbackCanvas {...props} />}>
@@ -60,6 +61,13 @@ export function MapCanvas(props: MapCanvasProps) {
       style={[styles.map, { height }]}
       initialRegion={region}
       showsUserLocation={here != null}
+      // 長押しで地点を選ぶ（保存はしない。画面が確認してから場所の追加へ）。座標は nativeEvent.coordinate（react-native-maps 1.27 の型）
+      onLongPress={
+        onLongPress
+          ? (e: { nativeEvent: { coordinate: { latitude: number; longitude: number } } }) =>
+              onLongPress({ lat: e.nativeEvent.coordinate.latitude, lng: e.nativeEvent.coordinate.longitude })
+          : undefined
+      }
     >
       {pins.map((p) => (
         <Marker
@@ -71,6 +79,14 @@ export function MapCanvas(props: MapCanvasProps) {
           onPress={() => onSelect?.(p.id)}
         />
       ))}
+      {draftPin && (
+        <Marker
+          key="draft"
+          coordinate={{ latitude: draftPin.lat, longitude: draftPin.lng }}
+          title={draftPin.title}
+          pinColor="#2F6FDE"
+        />
+      )}
     </MapView>
     </MapErrorBoundary>
   );

@@ -8,11 +8,12 @@
  */
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, ScrollView, View } from 'react-native';
+import { Alert, Keyboard, ScrollView, View } from 'react-native';
 
 import { AccessNotice, Chip, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
+import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { GhostButton } from '@/components/ui/GhostButton';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
@@ -26,11 +27,13 @@ import { hasAiConsent, saveAiConsent } from '@/lib/ai/ai-consent';
 import { getAiGateway } from '@/lib/ai/ai-gateway-client';
 import {
   countChars, DEFAULT_TEXT_MAX_CHARS, describeAiError, describeClosedReason, describeVoiceIssue, formatDurationMs, formatQuota, languagePair, mergeQuota,
-  keepIdempotencyKey, shouldRetryText, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type VoicePhase,
+  keepIdempotencyKey, shouldRetryText, speechForResult, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type VoicePhase,
 } from '@/lib/ai/ai-translation-core';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { newLocalId } from '@/lib/proplus/proplus-store-core';
 import { speakText, stopSpeaking } from '@/lib/speech-synthesis-service';
+
+const KEYBOARD_BAR_ID = 'proplus-ai-translate';
 
 const PARTNER_LANGS = ['en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'vi', 'fr', 'de', 'es', 'it'];
 
@@ -54,7 +57,8 @@ export default function AiTranslateScreen() {
   const [direction, setDirection] = useState<AiDirection>('from_ja');
   const [partner, setPartner] = useState('en');
   const [text, setText] = useState('');
-  const [result, setResult] = useState<string | null>(null);
+  // 結果は、訳した時の向き・言語・原文と一緒に持つ（訳した後に向きや欄を変えても、表示と読み上げが結果と食い違わない）
+  const [result, setResult] = useState<{ text: string; source: string; direction: AiDirection; partner: string } | null>(null);
   const [error, setError] = useState<AiErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
   const [quota, setQuota] = useState(UNKNOWN_QUOTA);
@@ -100,7 +104,7 @@ export default function AiTranslateScreen() {
       // 同じキーを使い続けるのは、届いたか分からない時（offline）と中継で処理中の時（busy）だけ。答えが返った後は新しいキーにする
       // （中継は同じキーの再送に 409 を返すので、失敗の後に同じキーでは二度と通らない。2026-11-25 検収 B2）
       if (!keepIdempotencyKey(r.ok ? 'success' : r.code)) keyRef.current = { body, key: newLocalId() };
-      if (r.ok) { setResult(r.translation); break; }
+      if (r.ok) { setResult({ text: r.translation, source: text.trim(), direction, partner }); break; }
       if (!shouldRetryText(r.code, attempt)) { setError(r.code); break; }
       attempt += 1;
     }
@@ -109,8 +113,9 @@ export default function AiTranslateScreen() {
 
   async function speak() {
     if (!result) return;
-    const { target } = languagePair({ direction, partnerLang: partner });
-    await speakText({ text: result, language: target === 'ja' ? 'ja-JP' : target }, { onStart: () => {}, onFinish: () => {}, onError: () => {} });
+    // 模擬の時は印を除いた本文を入力の言語の声で読む（`speechForResult`・2026-12-02 実機：日本語の文を英語の声で読んでいた）
+    const s = speechForResult(result.text, { direction: result.direction, partnerLang: result.partner }, gateway.kind === 'mock');
+    await speakText({ text: s.text, language: s.language }, { onStart: () => {}, onFinish: () => {}, onError: () => {} });
   }
 
   function startVoice() {
@@ -124,7 +129,14 @@ export default function AiTranslateScreen() {
   const n = countChars(text.trim());
 
   return (
-    <ScrollView style={pp.screen} contentContainerStyle={pp.content} keyboardShouldPersistTaps="handled">
+    <>
+    <ScrollView
+      style={pp.screen}
+      contentContainerStyle={pp.content}
+      keyboardShouldPersistTaps="handled"
+      // キーボードで入力欄・ボタンが隠れないように（iOS）。下へ引くとキーボードが閉じる（2026-12-02 実機）
+      automaticallyAdjustKeyboardInsets
+      keyboardDismissMode="interactive">
       <AccessNotice access={access} />
       {gateway.kind === 'mock' && <Notice>{t('aiTranslate.dev.mock')}</Notice>}
       {gateway.kind === 'unconfigured' && <Notice>{t('aiTranslation.error.unconfigured')}</Notice>}
@@ -147,11 +159,33 @@ export default function AiTranslateScreen() {
       </View>
 
       <ThemedText style={pp.h2}>{t('aiTranslate.text.heading')}</ThemedText>
-      <FormInput label={t('aiTranslate.text.label', { count: n, max: DEFAULT_TEXT_MAX_CHARS })} value={text} onChangeText={setText} multiline editable={usable} />
-      <PrimaryButton title={t('aiTranslate.text.translate')} onPress={translate} loading={busy} disabled={!usable || busy || n === 0} />
+      <FormInput
+        label={t('aiTranslate.text.label', { count: n, max: DEFAULT_TEXT_MAX_CHARS })}
+        value={text}
+        onChangeText={setText}
+        multiline
+        editable={usable}
+        placeholder={t('aiTranslate.text.placeholder')}
+        inputAccessoryViewID={KEYBOARD_BAR_ID}
+        // 入力中の文を見ながら打てるように、数行の高さを取る（長い時は欄の中で送る）
+        inputStyle={{ minHeight: 96, maxHeight: 200, textAlignVertical: 'top' }}
+      />
+      <PrimaryButton title={t('aiTranslate.text.translate')} onPress={() => { Keyboard.dismiss(); void translate(); }} loading={busy} disabled={!usable || busy || n === 0} />
       {result && (
         <SectionCard>
-          <ThemedText selectable>{result}</ThemedText>
+          {/* 結果の見出し：向き（日本語 → 英語 等）。模擬の時は「翻訳ではない」ことを本文と分けて先に出す */}
+          <ThemedText style={pp.muted}>
+            {t('aiTranslate.result.pair', {
+              source: getLanguageDisplayName(languagePair({ direction: result.direction, partnerLang: result.partner }).source, t),
+              target: getLanguageDisplayName(languagePair({ direction: result.direction, partnerLang: result.partner }).target, t),
+            })}
+          </ThemedText>
+          {gateway.kind === 'mock' && <Notice>{t('aiTranslate.result.mockNote')}</Notice>}
+          <ThemedText style={pp.h2}>{gateway.kind === 'mock' ? t('aiTranslate.result.mockHeading') : t('aiTranslate.result.heading')}</ThemedText>
+          <ThemedText selectable style={{ fontSize: 18, lineHeight: 26 }}>
+            {gateway.kind === 'mock' ? speechForResult(result.text, { direction: result.direction, partnerLang: result.partner }, true).text : result.text}
+          </ThemedText>
+          <ThemedText style={pp.muted}>{t('aiTranslate.result.original', { text: result.source })}</ThemedText>
           <GhostButton title={t('translation.speak.label')} tone="primary" onPress={speak} />
         </SectionCard>
       )}
@@ -183,5 +217,7 @@ export default function AiTranslateScreen() {
         </SectionCard>
       )}
     </ScrollView>
+    <KeyboardDoneBar id={KEYBOARD_BAR_ID} />
+    </>
   );
 }

@@ -1,6 +1,7 @@
 /**
  * 買い物マップ：保存した場所（店・地点）を地図と一覧で見る。現在地から近い順・外部地図アプリで経路案内。
  * 位置情報は「現在地」を押した時だけ求める。許可しなくても一覧・手入力・経路案内は使える。
+ * 地図を長押しすると、その地点を仮のピンで示し、確かめてから場所の追加へ進む（長押しだけでは保存しない・2026-12-02）。
  */
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -14,12 +15,14 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { GhostButton } from '@/components/ui/GhostButton';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
+import { SectionCard } from '@/components/ui/SectionCard';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useTripRecords } from '@/hooks/use-trip-records';
 import { useT } from '@/i18n';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { getCurrentLocation, openExternalUrl } from '@/lib/proplus/device-services';
 import { externalNavigationUrl, formatDistance, hasCoordinate, sortPlaces, type Place } from '@/lib/proplus/places-core';
+import { coordText } from '@/lib/proplus/proplus-nav-core';
 import { useTripStore } from '@/stores/trip-store';
 
 export default function ShoppingMapScreen() {
@@ -31,6 +34,8 @@ export default function ShoppingMapScreen() {
   const [locating, setLocating] = useState(false);
   const [onlyThisTrip, setOnlyThisTrip] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // 長押しで選んだ、まだ保存していない地点
+  const [draft, setDraft] = useState<{ lat: number; lng: number } | null>(null);
   const editable = canEditProPlusData(access) && !blockedReason;
 
   const tripFilter = onlyThisTrip && activeTrip ? activeTrip.id : null;
@@ -57,6 +62,13 @@ export default function ShoppingMapScreen() {
     else Alert.alert(t('proplus.ui.location.failed.title'), t('proplus.map.locationFailed.body'));
   }
 
+  function registerDraft() {
+    if (!draft) return;
+    const d = draft;
+    setDraft(null);
+    router.push({ pathname: '/proplus/place-edit', params: { lat: coordText(d.lat), lng: coordText(d.lng) } });
+  }
+
   async function navigate(p: Place, app: 'apple' | 'google') {
     const ok = await openExternalUrl(externalNavigationUrl(p, app));
     if (!ok) Alert.alert(t('proplus.map.openFailed'));
@@ -65,7 +77,26 @@ export default function ShoppingMapScreen() {
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
       <AccessNotice access={access} blocked={blockedReason} />
-      <MapCanvas pins={pins} here={here} selectedId={selectedId} onSelect={setSelectedId} />
+      <MapCanvas
+        pins={pins}
+        here={here}
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+        onLongPress={editable ? setDraft : undefined}
+        draftPin={draft ? { ...draft, title: t('proplus.map.draft.pin') } : null}
+      />
+      {draft ? (
+        <SectionCard>
+          <ThemedText style={pp.h2}>{t('proplus.map.draft.title')}</ThemedText>
+          <ThemedText style={pp.muted}>{t('proplus.map.draft.body', { lat: coordText(draft.lat), lng: coordText(draft.lng) })}</ThemedText>
+          <View style={pp.rowButtons}>
+            <SecondaryButton title={t('proplus.map.draft.cancel')} onPress={() => setDraft(null)} style={{ flex: 1 }} />
+            <PrimaryButton title={t('proplus.map.draft.use')} onPress={registerDraft} style={{ flex: 1 }} />
+          </View>
+        </SectionCard>
+      ) : (
+        editable && <ThemedText style={pp.muted}>{t('proplus.map.longPressHint')}</ThemedText>
+      )}
       <View style={pp.rowButtons}>
         <SecondaryButton title={locating ? t('proplus.map.locating') : t('proplus.map.here')} onPress={locate} disabled={locating} style={{ flex: 1 }} />
         {editable && <PrimaryButton title={t('proplus.map.add')} onPress={() => router.push('/proplus/place-edit')} style={{ flex: 1 }} />}

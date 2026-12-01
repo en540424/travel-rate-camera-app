@@ -114,3 +114,56 @@ test('「開発用の模擬」の条件は AI の中継の選び方（getAiGatew
 test('Free・Pro の時の Pro+ の案内からプラン画面へ移れる（行き止まりにしない・監査 S1）', () => {
   ok(/access === 'read_only' \|\| access === 'upsell'[\s\S]*?router\.push\('\/proplus\/plans'\)/.test(read('src/components/proplus/proplus-ui.tsx')));
 });
+
+test('戻る：入れ子の Stack の最初の画面だけ独自の戻るボタン。戻り先は履歴があれば直前、無ければ近い下タブ（2026-12-02 実機）', async () => {
+  const N = await import('./proplus-nav-core.ts');
+  equal(N.isFirstInStack({ routes: [{ key: 'a' }, { key: 'b' }] }, 'a'), true);
+  equal(N.isFirstInStack({ routes: [{ key: 'a' }, { key: 'b' }] }, 'b'), false);
+  equal(N.isFirstInStack(undefined, 'a'), true);
+  equal(N.isFirstInStack({ routes: [] }, 'a'), true);
+  equal(N.proPlusExitFallback('schedule'), '/calendar');
+  equal(N.proPlusExitFallback('event-edit'), '/calendar');
+  equal(N.proPlusExitFallback('map'), '/history');
+  equal(N.proPlusExitFallback('place-edit'), '/history');
+  for (const r of ['index', 'ai-translate', 'plans', 'unknown']) equal(N.proPlusExitFallback(r), '/settings');
+  // 戻り先の下タブは実在する
+  for (const tab of ['calendar/index', 'history/index', 'settings']) ok(existsSync(new URL(`src/app/(tabs)/${tab}.tsx`, root)), tab);
+  // 画面群の layout は最初の画面にだけ headerLeft を足す（2つ目以降は標準の戻るボタン）・戻るは router.back を先に試す
+  const layout = read('src/app/proplus/_layout.tsx');
+  ok(/isFirstInStack\(navigation\.getState\(\), route\.key\)\s*\?\s*\{ headerLeft:/.test(layout));
+  ok(/if \(router\.canGoBack\(\)\) router\.back\(\);\s*else router\.replace\(proPlusExitFallback\(routeName\)\);/.test(read('src/components/proplus/proplus-back-button.tsx')));
+});
+
+test('地図で選んだ地点の受け渡し：範囲外・数でない値は使わない', async () => {
+  const N = await import('./proplus-nav-core.ts');
+  deepEqual(N.parsePickedCoord('35.681200', '139.767100'), { lat: 35.6812, lng: 139.7671 });
+  deepEqual(N.parsePickedCoord('-33.8688', '151.2093'), { lat: -33.8688, lng: 151.2093 });
+  for (const [a, b] of [[undefined, '1'], ['', '1'], ['91', '0'], ['0', '181'], ['abc', '1'], ['1', 'NaN'], [['1'], '1']]) equal(N.parsePickedCoord(a, b), null, `${a} ${b}`);
+  equal(N.coordText(35.68123456), '35.681235');
+});
+
+test('普段の画面の Pro+ の入口（カレンダー・履歴・記録の詳細）は、どれも Pro+ の入口の判定の内側（本番は出ない）', () => {
+  const cal = read('src/app/(tabs)/calendar/index.tsx');
+  ok(/\{proPlusEntryVisible && \(\s*<ProPlusShortcut[\s\S]*?\/proplus\/schedule[\s\S]*?\/proplus\/event-edit/.test(cal));
+  // 予定の追加は Pro+ の時だけ
+  ok(/const proPlusCanAdd = useProPlusAccess\(\) === 'full';/.test(cal) && /\.\.\.\(proPlusCanAdd\s*\?/.test(cal));
+  const hist = read('src/app/(tabs)/history/index.tsx');
+  ok(/\{proPlusEntryVisible && \(\s*<ProPlusShortcut[\s\S]*?\/proplus\/map/.test(hist));
+  const detail = read('src/app/(tabs)/history/item-detail.tsx');
+  ok(/\{proPlusEntryVisible && <RecordPlaceRow /.test(detail));
+  // 下タブは増やさない（7つのまま）
+  const tabs = read('src/app/(tabs)/_layout.tsx');
+  equal((tabs.match(/<Tabs\.Screen\b/g) ?? []).length, 7);
+});
+
+test('地図の長押し：Pro+ の時だけ受け付け、長押しだけでは保存しない（確認のカード → 場所の追加の画面）', () => {
+  const map = read('src/app/proplus/map.tsx');
+  ok(/onLongPress=\{editable \? setDraft : undefined\}/.test(map));
+  ok(/function registerDraft\(\)[\s\S]*?router\.push\(\{ pathname: '\/proplus\/place-edit', params: \{ lat: coordText\(d\.lat\), lng: coordText\(d\.lng\) \} \}\)/.test(map));
+  ok(!/apply\(/.test(map), '地図の画面は保存しない');
+  const edit = read('src/app/proplus/place-edit.tsx');
+  ok(/onLongPress=\{editable \? pickOnMap : undefined\}/.test(edit));
+  // 地図で選んだ座標の種類は増やさない（'manual'）
+  ok(/function pickOnMap[\s\S]*?setCoordSource\('manual'\)/.test(edit));
+  ok(/export type CoordSource = 'device_gps' \| 'manual';/.test(read('src/lib/proplus/places-core.ts')));
+});

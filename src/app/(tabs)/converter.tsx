@@ -36,6 +36,7 @@ import { useT } from '@/i18n';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { converterAmounts, converterSaveValues } from '@/utils/save-values-core';
 import { acceptAmountTextChange, deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
+import { useAmountInputGuard } from '@/hooks/use-amount-input-guard';
 import { NumberInputError } from '@/components/number-input-error';
 
 async function copySelectedImageToPhotos(uri: string): Promise<string | undefined> {
@@ -88,6 +89,8 @@ export default function ConverterScreen() {
     maxFractionDigits: amountMaxDecimals,
   });
   const amount = amountParse.ok ? amountParse.value : 0;
+  // 桁の上限に達した時は端末側で入力を止める（3桁目の数字が一瞬出て消えるちらつきの修正・2026-12-02 DEV旅レートの実機）
+  const amountGuard = useAmountInputGuard(amountText, { decimalSeparator: deviceDecimalSeparator(), maxFractionDigits: amountMaxDecimals });
   // JPY旅行は入力を整数円へ正規化する（`normalizeJpyInput`）。保存する`foreign_amount`/`jpy_amount`も
   // この値を使い、小数JPYを新たにDBへ入れない。外貨→円の換算値はここでは丸めない（従来どおり）
   // レート（旅行のレートが0なら予備のレート）と換算結果の式は `utils/save-values-core.ts` の `converterAmounts`
@@ -311,6 +314,8 @@ export default function ConverterScreen() {
                     : prev,
                 )
               }
+              maxLength={amountGuard.maxLength}
+              onSelectionChange={amountGuard.onSelectionChange}
               placeholder="0"
               placeholderTextColor={color.faint2}
               {...amountKeyboard(isDomestic, homeCurrency, isReverse ? homeCurrency : currency)}
@@ -338,7 +343,8 @@ export default function ConverterScreen() {
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.5}>
-                    {currencyInfo.symbol} {amountTextForInput(result, currency)}
+                    {/* 現地通貨の表示（通貨の桁・桁区切り。順方向の外貨の表示と同じ `formatForeign`）。カメラへ渡す値は下の amountTextForInput */}
+                    {formatForeign(result, currency)}
                   </ThemedText>
                   <ThemedText style={styles.resultRate} numberOfLines={1}>
                     {formatTripRate(effectiveRate, currency, homeCurrency, rateLabels)}

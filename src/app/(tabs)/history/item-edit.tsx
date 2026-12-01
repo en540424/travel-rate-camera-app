@@ -25,6 +25,7 @@ import { useRateLabels } from '@/hooks/use-rate-labels';
 import { amountInputDecimals, amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
 import { useT } from '@/i18n';
 import { acceptAmountTextChange, deviceDecimalSeparator, localizeNumberText, parseEditAmountText } from '@/utils/decimal-input';
+import { useAmountInputGuard } from '@/hooks/use-amount-input-guard';
 import { NumberInputError, numberInputErrorMessage } from '@/components/number-input-error';
 
 /**
@@ -166,6 +167,8 @@ export default function ItemEditScreen() {
   }, [id, history, db]);
 
   const item = history.find((r) => r.id === id) ?? fallbackItem ?? undefined;
+  // 桁の上限に達した時は端末側で入力を止める（iOS のちらつき防止・2026-12-02）。早期 return より前で呼ぶ
+  const amountGuard = useAmountInputGuard(amount, { decimalSeparator: deviceDecimalSeparator(), maxFractionDigits: item ? editAmountDecimals(item) : 0 });
 
   useEffect(() => {
     if (!item) return;
@@ -594,6 +597,8 @@ export default function ItemEditScreen() {
                   )
                 }
                 keyboardType={amountKeyboard(!isForeign, item.home_currency, item.currency).keyboardType}
+                maxLength={amountGuard.maxLength}
+                onSelectionChange={amountGuard.onSelectionChange}
                 returnKeyType="done"
                 selectTextOnFocus
               />

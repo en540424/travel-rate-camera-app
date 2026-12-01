@@ -10,7 +10,9 @@ import { CurrencyFlagImage } from '@/components/domain';
 import { categoryLabelKey } from '@/config/categories';
 import type { HistoryRow } from '@/db/queries/history';
 import { getHistoryById } from '@/db/queries/history';
+import { RecordPlaceRow } from '@/components/proplus/proplus-shortcut';
 import { useHistory } from '@/hooks/use-history';
+import { useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
@@ -49,6 +51,7 @@ export default function ItemDetailScreen() {
   const { activeTrip, isReadOnlyTrip } = useTrips();
   const db = useSQLiteContext();
   const [photoOpen, setPhotoOpen] = useState(false);
+  const proPlusEntryVisible = useProPlusEntryVisible();
   /**
    * activeTrip外の旅行の記録用fallback。
    *
@@ -240,6 +243,8 @@ export default function ItemDetailScreen() {
             <ThemedText style={styles.infoValue}>{formatSavedAt(item, t)}</ThemedText>
           </View>
         </View>
+        {/* Pro+ の場所（この記録を買った・見た場所）。表示と画面の移動だけで、記録の保存・DB には触れない。本番は出ない（2026-12-02） */}
+        {proPlusEntryVisible && <RecordPlaceRow historyId={item.id} tripId={item.trip_id} />}
         {readOnly && (
           <ThemedText style={styles.readOnlyNote}>
             {t('itemDetail.readOnlyNote')}

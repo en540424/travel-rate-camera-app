@@ -10,6 +10,7 @@ import { AccessNotice, joinSubParts, Notice, pp, Row } from '@/components/proplu
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { type TypedTranslator, useT } from '@/i18n';
@@ -41,7 +42,11 @@ export default function ScheduleScreen() {
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
       <AccessNotice access={access} blocked={blockedReason} />
       {!activeTrip ? (
-        <Notice>{t('proplus.schedule.pickTrip')}</Notice>
+        <>
+          <Notice>{t('proplus.schedule.pickTrip')}</Notice>
+          {/* 行き止まりにしない：旅行の一覧（選ぶ・作る）へ（2026-12-02） */}
+          <SecondaryButton title={t('proplus.schedule.pickTrip.action')} onPress={() => router.push('/trip-list')} />
+        </>
       ) : (
         <ThemedText style={pp.muted}>{t('proplus.schedule.subtitle', { name: activeTrip.name })}</ThemedText>
       )}

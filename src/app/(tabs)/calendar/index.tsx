@@ -12,7 +12,8 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES } from '@/constants/currencies';
 import type { HistoryRow } from '@/db/queries/history';
 import { useAllHistory } from '@/hooks/use-all-history';
-import { useProPlusEntryVisible } from '@/hooks/use-proplus';
+import { ProPlusShortcut } from '@/components/proplus/proplus-shortcut';
+import { useProPlusAccess, useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { useTrips } from '@/hooks/use-trips';
 import { type TypedTranslator, useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
@@ -107,6 +108,8 @@ function buildCalendar(year: number, month: number): CalCell[] {
 export default function CalendarScreen() {
   const t = useT();
   const proPlusEntryVisible = useProPlusEntryVisible();
+  // 予定の追加のボタンは Pro+ の時だけ（Free・Pro は「予定を見る」から案内・以前のデータは閲覧のみ）
+  const proPlusCanAdd = useProPlusAccess() === 'full';
   const rateLabels = useRateLabels();
   const today = new Date();
   const todayKey = toDateKey(today);
@@ -269,15 +272,24 @@ export default function CalendarScreen() {
             )}
           </View>
 
-          {/* Pro+ の旅行の予定への導線（買い物の記録のカレンダーとは別の画面・別のデータ）。Pro+ の入口が有効な Build だけ（本番は出ない・2026-12-02） */}
+          {/* Pro+ の旅行の予定への入口（このカレンダー＝買い物の記録とは別の画面・別のデータ）。Pro+ の入口が有効な Build だけ（本番は出ない）。
+              2026-12-02 DEV旅レートの実機：小さな文字のリンクでは見つけにくく、記録のカレンダーとの違いも分からなかったので、
+              説明と「予定を見る」「予定を追加」（日付を選んでいればその日）のカードにした */}
           {proPlusEntryVisible && (
-            <Pressable
-              onPress={() => router.push('/proplus/schedule')}
-              accessibilityRole="button"
-              hitSlop={6}
-              style={({ pressed }) => [styles.proPlusLink, pressed && styles.pressed]}>
-              <ThemedText style={styles.proPlusLinkText}>{t('calendar.proPlusSchedule')} ›</ThemedText>
-            </Pressable>
+            <ProPlusShortcut
+              title={t('calendar.proPlusSchedule')}
+              body={t('calendar.proPlus.body')}
+              actions={[
+                { label: t('calendar.proPlus.view'), onPress: () => router.push('/proplus/schedule') },
+                ...(proPlusCanAdd
+                  ? [{
+                      label: t('calendar.proPlus.add'),
+                      primary: true,
+                      onPress: () => router.push({ pathname: '/proplus/event-edit', params: selectedDate ? { date: selectedDate } : {} }),
+                    }]
+                  : []),
+              ]}
+            />
           )}
 
           {/* ── カレンダーカード ── */}
@@ -704,8 +716,6 @@ const styles = StyleSheet.create({
 
   // ── ヘッダー ──
   header: { gap: 6 },
-  proPlusLink: { alignSelf: 'flex-start', paddingVertical: 4 },
-  proPlusLinkText: { fontSize: 13, fontWeight: '700', color: color.primaryDark },
   screenTitle: {
     fontSize: 20,
     fontWeight: '700',

@@ -14,6 +14,8 @@ import { FREE_HISTORY_LIMIT } from '@/db/queries/history';
 import type { HistoryRow } from '@/db/queries/history';
 import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
+import { ProPlusShortcut } from '@/components/proplus/proplus-shortcut';
+import { useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { useTrips } from '@/hooks/use-trips';
 import { type MessageKey, type TypedTranslator, useT } from '@/i18n';
 import { color, radius, shadow, statusColor } from '@/theme/tokens';
@@ -78,6 +80,7 @@ export default function HistoryScreen() {
   const isPro = useIsPro();
   const isLimited = !isPro && totalCount >= FREE_HISTORY_LIMIT;
   const { activeTrip } = useTrips();
+  const proPlusEntryVisible = useProPlusEntryVisible();
   // 表示の基準通貨（旅行の `target_currency`。円の旅行は今と同じ円の表示）
   const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
 
@@ -217,6 +220,15 @@ export default function HistoryScreen() {
             {t('history.proBanner', { limit: FREE_HISTORY_LIMIT })}
           </ThemedText>
         </TouchableOpacity>
+      )}
+
+      {/* Pro+ の買い物マップへの入口（買った・気になったお店を地図で）。Pro+ の入口が有効な Build だけ（本番は出ない・2026-12-02 実機） */}
+      {proPlusEntryVisible && (
+        <ProPlusShortcut
+          title={t('history.proPlusMap.title')}
+          body={t('history.proPlusMap.body')}
+          actions={[{ label: t('history.proPlusMap.open'), onPress: () => router.push('/proplus/map') }]}
+        />
       )}
 
       {history.length > 0 && (

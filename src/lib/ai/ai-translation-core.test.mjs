@@ -243,3 +243,19 @@ test('code → ja の案内・回復の手段・再開できるかを全 code �
   // マイクの拒否の文はアプリ名を補間する（直書きに戻すと崩れる）
   assert.equal(C.describeVoiceIssue('mic_denied', tJa).message, "マイクの使用が許可されていません。設定アプリで旅レートカメラのマイクを許可してから、もう一度お試しください。");
 });
+
+test('読み上げ：模擬の結果は印を除いた本文を入力の言語の声で、本物の訳文は訳した先の言語の声で（2026-12-02 実機）', async () => {
+  const gw = createMockGateway();
+  const fromJa = { text: 'こんにちは', direction: 'from_ja', partnerLang: 'en' };
+  const r = await gw.translateText(fromJa, 'k-speech-1');
+  assert.ok(r.ok);
+  // 模擬：日本語の入力を英語の声で読まない・印（［模擬・en］・（5文字））を読まない
+  assert.deepEqual(C.speechForResult(r.translation, fromJa, true), { text: 'こんにちは', language: 'ja-JP' });
+  const toJa = { text: 'Good morning', direction: 'to_ja', partnerLang: 'fr' };
+  const r2 = await gw.translateText(toJa, 'k-speech-2');
+  assert.ok(r2.ok);
+  assert.deepEqual(C.speechForResult(r2.translation, toJa, true), { text: 'Good morning', language: 'fr' });
+  // 本物：訳文そのものを訳した先の言語の声で（今までどおり）
+  assert.deepEqual(C.speechForResult('Hello', fromJa, false), { text: 'Hello', language: 'en' });
+  assert.deepEqual(C.speechForResult('こんにちは（挨拶）', toJa, false), { text: 'こんにちは（挨拶）', language: 'ja-JP' });
+});

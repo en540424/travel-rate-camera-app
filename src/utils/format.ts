@@ -147,19 +147,18 @@ export function amountTextForInput(amount: number, code: CurrencyCode): string {
 }
 
 /**
- * 金額の入力欄のキーボード（S2）。
- * - 基準通貨が円：今の式のまま（国内＝数字だけ、外貨の旅行は順方向も逆換算〈円を入れる〉も小数点付き）
- * - 基準通貨が円以外：入れる通貨（国内・逆換算は基準通貨、順方向は現地通貨＝`inputCurrency`）の桁で決める
- *   （訪日客〈基準通貨 USD・現地通貨 JPY〉の円の値札は数字だけ）。`inputCurrency` が無い・7通貨に無い時は基準通貨
+ * 金額の入力欄のキーボード（S2）。入れる通貨（国内・逆換算は基準通貨、順方向は現地通貨＝`inputCurrency`）の桁で決める：
+ * 0桁の通貨（JPY・KRW・TWD）は数字だけ、それ以外は小数点付き。`inputCurrency` が無い・7通貨に無い時は基準通貨。
+ * 2026-12-02（DEV旅レートの実機）：以前は基準通貨が円の旅行だけ「外貨の旅行は順方向も逆換算も小数点付き」の旧式のままだったが、
+ * 同日から小数は入れる通貨の桁までになり（`amountInputDecimals`）、円の逆換算・KRW・TWD では「.」を押しても数字が入らない
+ * （押すと一瞬出て消える）状態だった。キーボードも小数の桁と同じ通貨で決める（基準通貨が円以外と同じ式）
  */
 export function amountKeyboard(
   isDomestic: boolean,
   homeCurrency: unknown,
   inputCurrency?: string,
 ): { keyboardType: 'number-pad' | 'decimal-pad'; inputMode: 'numeric' | 'decimal' } {
-  const home = normalizeHomeCurrency(homeCurrency);
-  const entered = amountInputCurrency(isDomestic, homeCurrency, inputCurrency);
-  const integer = home === 'JPY' ? isDomestic : decimalsOf(entered) === 0;
+  const integer = decimalsOf(amountInputCurrency(isDomestic, homeCurrency, inputCurrency)) === 0;
   return integer
     ? { keyboardType: 'number-pad', inputMode: 'numeric' }
     : { keyboardType: 'decimal-pad', inputMode: 'decimal' };
