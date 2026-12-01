@@ -1,9 +1,13 @@
-// 画面に出る日本語の直書きを数える（GX-03・2026-11-28）。
-//   node scripts/i18n/ja-literals.mjs            … ファイルごとの件数と基準値との差を出す
-//   node scripts/i18n/ja-literals.mjs --update   … 基準値（src/i18n/ja-literals-baseline.json）を今の件数で書き直す
+// 画面に出る日本語の直書きを数える（GX-03・GX-13・2026-11-28／2026-12-01 に対象を広げた）。
+//   node scripts/i18n/ja-literals.mjs                            … ファイルごとの件数と基準値との差を出す（増えていても exit 0）
+//   node scripts/i18n/ja-literals.mjs --update                   … 基準値を今の件数で書き直す（増えたファイルがあれば exit 1 で書き換えない）
+//   node scripts/i18n/ja-literals.mjs --update --allow-increase  … 増えた分も基準値に入れる（理由を commit に書く。改名・移動の時も要る）
+// 対象：src/ と modules/*/src/ の .ts・.tsx・.js・.jsx・.mjs・.cjs・.mts・.cts（.js・.jsx・.mjs・.cjs は JSX として読む）。
+// 限界（AGENTS.md）：数だけを比べる（基準値のある既存ファイルでは直書きの入れ替えが通る）・日本語の文字だけを見る（英字の直書きは止めない）。
 // 数え方：TypeScript の字句解析で、文字列・テンプレート・JSX のテキストのうち日本語（かな・漢字）を含むもの。
 // コメントは数えない。console.*／dbg の引数（開発者向けのログ）だけは数えない（Error の message は画面に出る経路があるので数える）。
-// 辞書（src/i18n/dict/）とテストは対象外。日本語＝かな・漢字・CJK の句読点（「」・。〜）・全角の記号（（）！）。
+// 対象外は辞書（src/i18n/dict/ 直下の言語ごとの .ts と index.ts）とテスト（*.test.mjs）だけ。
+// 日本語＝かな・漢字・CJK の句読点（「」・。〜）・全角の記号（（）！）。console.* の引数は4階層まで見て対象外にする。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,17 +15,25 @@ import ts from 'typescript';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SRC = path.join(ROOT, 'src');
+const MODULES = path.join(ROOT, 'modules');
 export const BASELINE_PATH = path.join(SRC, 'i18n', 'ja-literals-baseline.json');
 // CJK の記号と句読点 U+3000–303F・かな U+3040–30FF・漢字 U+4E00–9FFF・全角の記号 U+FF00–FFEF
 const JA_RANGES = [[0x3000, 0x303f], [0x3040, 0x30ff], [0x4e00, 0x9fff], [0xff00, 0xffef]];
 const JA = new RegExp(`[${JA_RANGES.map(([a, b]) => String.fromCharCode(a) + '-' + String.fromCharCode(b)).join('')}]`);
-const SKIP = [/^i18n\/dict\//, /\.test\.[cm]?[jt]sx?$/];
+// 辞書は dict 直下の「言語タグ.ts」と index.ts だけ（dict の中の .tsx・下のフォルダー・他の名前は数える）。テストは *.test.mjs だけ
+const SKIP = [/^i18n\/dict\/([a-z]{2,3}(-[A-Z][a-z]{3})?|index)\.ts$/, /\.test\.mjs$/];
+const CODE_FILE = /\.[cm]?[jt]sx?$/;
+
+/** 数えないファイルか（src/ からの相対パス） */
+export function isSkipped(rel) {
+  return SKIP.some((re) => re.test(rel));
+}
 
 function listFiles(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) listFiles(p, out);
-    else if (/\.tsx?$/.test(e.name)) out.push(p);
+    else if (CODE_FILE.test(e.name) && !e.name.endsWith('.d.ts')) out.push(p);
   }
   return out;
 }
@@ -38,7 +50,9 @@ function isDeveloperMessage(node, sf) {
 
 export function countFile(file) {
   const src = fs.readFileSync(file, 'utf8');
-  const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  // .tsx は TSX、JavaScript（.js・.jsx・.mjs・.cjs）は JSX を含みうるので JSX、それ以外（.ts・.mts・.cts）は TS として読む
+  const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : /\.[cm]?jsx?$/.test(file) ? ts.ScriptKind.JSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, kind);
   let n = 0;
   (function visit(node) {
     let text = null;
@@ -58,11 +72,24 @@ export function countFile(file) {
   return n;
 }
 
+/** 数える全ファイル（src/ と、ネイティブモジュールの JS 側 modules/<名前>/src/） */
+function listTargets() {
+  const files = listFiles(SRC);
+  if (fs.existsSync(MODULES)) {
+    for (const e of fs.readdirSync(MODULES, { withFileTypes: true })) {
+      const dir = path.join(MODULES, e.name, 'src');
+      if (e.isDirectory() && fs.existsSync(dir)) listFiles(dir, files);
+    }
+  }
+  return files;
+}
+
 export function scan() {
   const counts = {};
-  for (const f of listFiles(SRC)) {
+  for (const f of listTargets()) {
+    // キーは src/ からの相対パス（modules は「../modules/…」）
     const rel = path.relative(SRC, f).split(path.sep).join('/');
-    if (SKIP.some((re) => re.test(rel))) continue;
+    if (isSkipped(rel)) continue;
     const n = countFile(f);
     if (n > 0) counts[rel] = n;
   }

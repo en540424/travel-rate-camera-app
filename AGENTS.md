@@ -45,7 +45,9 @@ UI修正がこれらへ波及しそうな場合は、実装せず変更案の提
 - commit・push運用は`AI-Workflow-System/01_harness/ChatGPT共同作業ルール正本`（Vault側正本）の共通条件＋アプリ・プロダクトrepo追加条件に従う
 - 変更前に必ず現在のbranch・HEAD・upstream・working tree状態を確認する
 - 検収コマンド：`npx tsc --noEmit`、`npm test`（`node --test "src/**/*.test.mjs"`）、`npm run lint`（`expo lint`）
-- 日本語の直書きの検査（2026-11-28・GX-03）：`npm test` に含まれる `src/i18n/ja-literals.test.mjs` が、画面に出る日本語の件数をファイルごとの基準値（`src/i18n/ja-literals-baseline.json`）と比べる。**新しい文言は翻訳キー（`useT()`・`src/i18n/dict/`）で書く**。キー化で減ったら `node scripts/i18n/ja-literals.mjs --update` で基準値を下げる。増やす必要がある時だけ `--allow-increase` を付ける（理由を commit に書く）。正本は Vault `旅レートカメラ_多言語多通貨海外展開_機能正本・実装追跡表_2026-11-28`
+- 日本語の直書きの検査（2026-11-28・GX-03／GX-13＝Pro+ を含む新しい画面はキー前提）：`npm test` に含まれる `src/i18n/ja-literals.test.mjs` が、画面に出る日本語の件数をファイルごとの基準値（`src/i18n/ja-literals-baseline.json`）と比べる。**新しい文言は翻訳キー（`useT()`・`src/i18n/dict/`）で書く**。キー化で減ったら `node scripts/i18n/ja-literals.mjs --update` で基準値を下げる。増やす必要がある時（ファイルの改名・移動を含む）だけ `--update --allow-increase` を付ける（理由を commit に書く）。正本は Vault `旅レートカメラ_多言語多通貨海外展開_機能正本・実装追跡表_2026-11-28`
+  - 対象：`src/` と `modules/*/src/` の `.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs`・`.mts`・`.cts`（文字列・テンプレート・JSX のテキストと属性・型の文字列・Error の文も数える）。対象外は辞書（`src/i18n/dict/` 直下の言語タグ`.ts` と `index.ts`）・`*.test.mjs`・コメント・`console.*` の引数・正規表現だけ
+  - **限界（検査が止めないもの。レビューで見る）**：①数だけを比べるので、基準値のある既存ファイル（`index.tsx` の `__DEV__` など）では直書きの入れ替えが通る ②日本語の文字だけを見るので、英字（`<Text>Save</Text>`・Alert の "OK"）やハングルの直書きは止めない ③`npm test` を実行しないと効かない（CI・hook での強制は無い）
 - `npm test`は`src/`配下の`*.test.mjs`（純ロジックのユニットテスト）を実行する。**`node --test src/`はNode 24ではテストを発見できない**ためglob指定を使う。lintのbaselineは**19 problems（15 errors / 4 warnings）**で、これを増やさないことを条件とする（2026-11-28 GX-06 で `index.tsx` の `react-hooks/purity` の誤検知1件が消えた。それ以前は 20 problems〈16 errors / 4 warnings〉・2026-09-12実測。2026-11-30 GX-06 S2・S3 で同じ規則の誤検知が `index.tsx` の保存の非同期関数の中の `Date.now()` に再び出たため、`eslint-disable-next-line react-hooks/purity` の1行で抑止して 19 を保っている。旧記載の「23 problems（16 errors / 7 warnings）」はwarning 3件が解消済みで古い）
 - UI・DB・課金・OCRなどユニットテスト不可能な領域は引き続き実機確認で担保する（`TEST_CHECKLIST.md`）
 - 変更範囲は指定されたファイル・機能に限定する
