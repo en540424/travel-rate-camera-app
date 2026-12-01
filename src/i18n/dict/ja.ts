@@ -58,7 +58,7 @@ export const ja = {
   'totals.noPurchasedInHome': 'この期間の購入済み記録は、別の通貨のものだけです',
   'totals.chartPrimaryHomeOnly': 'グラフには主な通貨の記録だけが入ります。別の通貨の合計は「別の通貨の記録」の欄で確認できます',
   'home.domesticChip': '{currency} 国内',
-  'home.rateChip.openTripSettingsHint': '旅行の通貨とレートの設定を開きます',
+  'home.rateChip.openTripSettingsHint': '旅行を編集する画面を開きます（通貨・レートなど）',
   'home.domesticModeChip': '{currency} 国内モード',
   'home.inHomeCurrency': '{currency}で',
   'home.inputFromHome': '{currency}から入力する',

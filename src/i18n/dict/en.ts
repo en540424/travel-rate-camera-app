@@ -55,7 +55,7 @@ export const en: Record<MessageKey, DictValue> = {
   'totals.noPurchasedInHome': 'Purchased records in this period are only in other currencies',
   'totals.chartPrimaryHomeOnly': 'The chart shows records in the main currency only. Totals in other currencies are in “Records in other currencies”.',
   'home.domesticChip': '{currency} · Domestic',
-  'home.rateChip.openTripSettingsHint': 'Opens the trip currency and rate settings',
+  'home.rateChip.openTripSettingsHint': 'Opens Edit trip (currency, rate, and more)',
   'home.domesticModeChip': '{currency} · Domestic mode',
   'home.inHomeCurrency': 'In {currency}',
   'home.inputFromHome': 'Enter in {currency}',

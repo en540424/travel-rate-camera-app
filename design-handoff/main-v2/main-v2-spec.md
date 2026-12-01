@@ -74,7 +74,7 @@ screen (flex column, paddingH 15, paddingTop insets.top+8, paddingBottom 12, gap
 
 - **既存 `src/app/(tabs)/index.tsx` を部分修正で寄せる**。撮影前は `showInputCard=false` の分岐＝
   「カメラ＋ヘッダー＋セグメント＋下部サマリー」だけを表示する現構造を維持し、見た目だけ更新する。
-- レートチップのタップ＝`cycleCurrency`（旅行が外貨のとき通貨巡回）、JPYモードは「🇯🇵 JPY 国内」表示の既存挙動を保持。
+- レートチップのタップ＝旅行の編集（`trip-edit`）へ移る（2026-12-01 Human 決定 H-GX11＝A 案。以前の `cycleCurrency` の通貨巡回は旅行中には使わない）、JPYモードは「🇯🇵 JPY 国内」表示の既存挙動を保持。
 - カメラは `CameraPreview`（`expo-camera`）。四隅コーナー・ガイド文・ズーム（`zoom` 0–1）は既存実装に存在。
 - 横スワイプ切替を足す場合も**セグメントのタップを必ず残す**（スワイプ単独に依存しない）。
 - SafeArea：上は `insets.top`、下タブは `(tabs)/_layout.tsx` が正。**画面内に独自タブを足さない**。

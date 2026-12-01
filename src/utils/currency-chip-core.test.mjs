@@ -62,8 +62,10 @@ test('trip-edit に基準通貨（target_currency）の操作を足していな�
 
 test('案内の文は4言語にある（旅行・通貨・レートの訳語は用語の対応表どおり）', () => {
   const k = 'home.rateChip.openTripSettingsHint';
-  equal(DICTIONARIES.ja[k], '旅行の通貨とレートの設定を開きます');
-  ok(/trip/i.test(DICTIONARIES.en[k]) && /currenc/i.test(DICTIONARIES.en[k]) && /rate/i.test(DICTIONARIES.en[k]));
-  ok(DICTIONARIES.ko[k].includes('여행') && DICTIONARIES.ko[k].includes('통화') && DICTIONARIES.ko[k].includes('환율'));
-  ok(DICTIONARIES['zh-Hant'][k].includes('旅行') && DICTIONARIES['zh-Hant'][k].includes('幣別') && DICTIONARIES['zh-Hant'][k].includes('匯率'));
+  equal(DICTIONARIES.ja[k], '旅行を編集する画面を開きます（通貨・レートなど）');
+  // 移動先の画面の名前（trip.action.edit）を含め、「レート設定」画面・全体の設定と混同させない（ui-reviewer N3）
+  for (const lang of ['en', 'ko', 'zh-Hant']) ok(DICTIONARIES[lang][k].includes(DICTIONARIES[lang]['trip.action.edit']), `${lang} は画面の名前を含む`);
+  ok(/currenc/i.test(DICTIONARIES.en[k]) && /rate/i.test(DICTIONARIES.en[k]));
+  ok(DICTIONARIES.ko[k].includes('통화') && DICTIONARIES.ko[k].includes('환율'));
+  ok(DICTIONARIES['zh-Hant'][k].includes('幣別') && DICTIONARIES['zh-Hant'][k].includes('匯率'));
 });

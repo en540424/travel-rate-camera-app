@@ -186,7 +186,7 @@ export default function CameraScreen() {
   const scrollViewRef = useRef<ScrollView>(null);
   // 下タブでこのタブ（カメラ）を押した時（＝タブ切替で入ってきた時）だけ先頭へ戻す。
   // (tabs)/_layout.tsxのtabPress（タブバー押下）からtriggerTabScrollResetで呼ばれる。
-  // タブ内の詳細/編集画面遷移は無いため、通常のフォーカスでは影響しない。
+  // 通常のフォーカス（チップから旅行の編集へ移って戻る時を含む）では呼ばれないので、スクロール位置は保たれる。
   useEffect(() => {
     return registerTabScrollReset('index', () => {
       scrollViewRef.current?.scrollTo({ y: 0, animated: false });
@@ -1022,6 +1022,7 @@ export default function CameraScreen() {
                     style={[styles.rateChip, styles.rateChipRow]}
                     onPress={handleCurrencyChip}
                     activeOpacity={0.75}
+                    hitSlop={8}
                     accessibilityRole="button"
                     accessibilityHint={t('home.rateChip.openTripSettingsHint')}>
                     <CurrencyFlagImage currency={currencyForDisplay} size={14} outlined />
@@ -1031,7 +1032,8 @@ export default function CameraScreen() {
                     {/* 押すと旅行の設定へ移る印（以前は押すと通貨が回るように見えて、実際は全体の設定だけが変わっていた） */}
                     <SymbolView
                       name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
-                      tintColor={color.muted}
+                      tintColor={color.primaryDark}
+                      weight="semibold"
                       size={10}
                     />
                   </TouchableOpacity>
@@ -2319,6 +2321,8 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   rateChipText: {
+    // 長いレートの文・大きい文字でも末尾の chevron をピルの外へ押し出さない（文字のほうを省略する）
+    flexShrink: 1,
     fontSize: 13,
     fontWeight: '700',
     color: color.primaryDark,

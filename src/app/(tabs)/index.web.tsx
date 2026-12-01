@@ -175,6 +175,7 @@ export default function CameraScreen() {
                     style={[styles.modeChip, styles.modeChipRow]}
                     onPress={handleCurrencyChip}
                     activeOpacity={0.75}
+                    hitSlop={8}
                     accessibilityRole="button"
                     accessibilityHint={activeTrip ? t('home.rateChip.openTripSettingsHint') : undefined}>
                     <CurrencyFlagImage currency={localCurrency} size={15} outlined />
@@ -185,7 +186,8 @@ export default function CameraScreen() {
                     {activeTrip ? (
                       <SymbolView
                         name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
-                        tintColor={C.textMuted}
+                        tintColor={C.textSecondary}
+                        weight="semibold"
                         size={12}
                       />
                     ) : null}
