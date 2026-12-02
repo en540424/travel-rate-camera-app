@@ -3,6 +3,12 @@
  *
  * 中継の本番環境の作成・deploy・Secretの設定はHuman-only（H-P12）。URLを入れるのは、中継の外部入口・認証・
  * 利用量の台帳が揃い、Pro+の商品がASC・RevenueCatに登録された後。鍵（APIキー）はここにもアプリのどこにも入れない。
+ *
+ * 開発専用の上書き（2026-12-02）：この値は null のまま、開発専用アプリ（`TABIRATE_APP_VARIANT=dev-isolated`・
+ * com.estep.travelratecamera.dev）の開発サーバー（`__DEV__`）でだけ、ローカルの `.env.local` の
+ * `EXPO_PUBLIC_AI_GATEWAY_DEV_URL`（https のみ・認証情報なし）を中継 URL として使える（`ai-gateway-resolved.ts`・判定は
+ * `ai-gateway-dev-url-core.ts`）。release・正式版・preview・他の Build では `__DEV__` か種類が合わず、常に無視される。
+ * 実際に使う値は `RESOLVED_AI_GATEWAY_URL`（この値が non-null ならそれが優先）。
  */
 export const AI_GATEWAY_URL: string | null = null;
 

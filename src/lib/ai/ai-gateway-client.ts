@@ -1,7 +1,7 @@
 /**
  * AI翻訳の中継への接続。どの実装を使うかを決める唯一の入口（`getAiGateway`）。
  *
- * - `AI_GATEWAY_URL` が未設定（本番の現状）→ 'unconfigured'：すべての要求が `unconfigured` を返し、画面は通常翻訳へ案内する
+ * - 中継の URL（`RESOLVED_AI_GATEWAY_URL`＝公開の `AI_GATEWAY_URL`、null の時だけ開発専用アプリの上書き）が未設定（本番の現状）→ 'unconfigured'：すべての要求が `unconfigured` を返し、画面は通常翻訳へ案内する
  * - development build（__DEV__）で未設定 → 模擬（通信しない・有料APIを呼ばない）
  * - 設定済み → HTTP／WebSocketで中継へ。鍵はアプリに入れない（中継がRevenueCatで権利を確認する）
  *
@@ -9,7 +9,7 @@
  * 合わせて送る。中継が 401 を返したらトークンを取り直して1回だけ送り直す。音声の WebSocket もヘッダで同じものを送る
  * （トークン・再開トークンを URL に載せない）。音声の手順は voice-protocol-core.ts。
  */
-import { AI_GATEWAY_URL } from '@/config/ai-gateway';
+import { RESOLVED_AI_GATEWAY_URL } from '@/config/ai-gateway-resolved';
 import { DEV_PRO_PLUS_PREVIEW } from '@/config/feature-flags';
 import { normalizeErrorCode, type AiErrorCode, type AiQuota } from '@/lib/ai/ai-translation-core';
 import { usePurchasesStore } from '@/stores/purchases-store';
@@ -210,7 +210,7 @@ let cached: AiGateway | null = null;
 
 export function getAiGateway(): AiGateway {
   if (cached) return cached;
-  if (AI_GATEWAY_URL) cached = createHttpGateway(AI_GATEWAY_URL.replace(/\/$/, ''));
+  if (RESOLVED_AI_GATEWAY_URL) cached = createHttpGateway(RESOLVED_AI_GATEWAY_URL.replace(/\/$/, ''));
   else if (DEV_PRO_PLUS_PREVIEW) cached = createMockGateway();
   else cached = unconfigured;
   return cached;

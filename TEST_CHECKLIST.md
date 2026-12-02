@@ -1609,6 +1609,29 @@
 - [ ] 訳されていない応答を成功にしない：（起きた時だけ記録）訳文が原文の言語のまま出た・途中で切れた訳が出た、を見たら問題メモへ。中継は字種で判定するので、英語↔フランス語などの取り違え・簡体字↔繁体字の取り違えは止められない（目で確かめる）
 - [ ] 費用の記録（Human）：試した回数と、Anthropic の Console の使用量（入力・出力のトークン・金額）を Vault へ
 - 実機：必須（Sandbox・本番の中継・声は実機だけ）
+- 2026-12-02 追記：本物の訳の検証の前段は #130（PC での本物の API の試験 → 検証用の中継 → DEV旅レートからの接続）
+
+### 130. Pro+ AI翻訳（テキスト）：DEV旅レートから検証用の中継（DEV）へつなぐ確認（2026-12-02 準備・**未実施**）
+- 背景：本物の Claude Haiku 5.5 の検証の順は「① PC で事業者層だけを本物の API で試す（中継 `scripts/run-text-provider-probe.ps1`・最大8回・$0.02 まで）→ ② 検証用の中継（DEV・`wrangler.dev-deploy.toml`）を Cloudflare に置く → ③ DEV旅レートから②へつなぐ（この項）→ ④ 本物の訳を iPhone で見る（#129 B）」。公開の `AI_GATEWAY_URL` は null のまま変えない
+- 仕組み：DEV旅レート（`com.estep.travelratecamera.dev`）を `npm run start:dev-isolated` で動かし、PC の `.env.local`（git に入らない）に `EXPO_PUBLIC_AI_GATEWAY_DEV_URL=https://<②の workers.dev のURL>` がある時**だけ**、AI翻訳は模擬ではなく②へ送る。正式版・TestFlight の Build では `__DEV__` が false なので必ず無視される（`src/config/ai-gateway-dev-url-core.ts`）
+- **大事な限り**：DEV旅レートの bundle には ASC の Pro+ の商品が無いので、③では **Pro+ の証拠（StoreKit の取引）が作れず、本物の訳は出ない**。③で確かめるのは「本物の中継とつながり、模擬の結果を出さず、中継の答え（断り）を正しく表示する」ところまで。本物の訳を iPhone で見る④は、ASC・RevenueCat の Pro+ の商品の登録と、中継の `APPLE_PRO_PLUS_PRODUCT_IDS`・RevenueCat の Secret の後に、検証用 Build（`testflight-proplus-qa`）で行う（そこで中継の URL をどう渡すかは Human 判断。EAS の Build は Human の GO）
+
+**関門（全部そろうまで下の手順へ進まない）**
+- [ ] G1：①を Human が実行し、結果（Vault の開発ログ）で「本物の API の呼び出しが成功」と記録されている
+- [ ] G2：②を Human が deploy し、Secret（`ANTHROPIC_API_KEY`・`ADMIN_TOKEN`・`ID_HASH_KEY`・`GATEWAY_TOKEN_KEYS`）を入れ、管理の入口で単価の版 `anthropic-haiku-55-text-2026-12-02`（`confirm_first_version: true`）と Sandbox の予算（例 $2）を入れ、`GET /admin/v1/status` で確かめた
+- [ ] G3：PC の `.env.local` に②の URL（`https://` で始まる。`http://`・`?`・`#` を含むと無視される）を1行書いた
+
+**手順（iPhone・DEV旅レート）**
+1. PC：`C:\Users\envie\trc-tier-foundation` で `npm run start:dev-isolated`（素の `npx expo start` では種類の印が付かず、URL は無視される）
+2. iPhone：**DEV旅レート**を開き、開発サーバーへつなぐ（または読み直し）
+3. 設定 → 「DEV版：プランの切り替え」で **Pro+** → 設定 → Pro+ → **AI翻訳**（初回は同意の説明 → 同意）
+- [ ] 画面の上の状態が「準備中」ではなく、テキストの入力欄と「AIで翻訳」が押せる（中継のURLが効いている）
+- [ ] 日本語で「この財布はいくらですか？」→ 「AIで翻訳」→ **模擬の結果（「本番の翻訳エンジンは未接続です…」・入力の写し）が出ない**こと
+- [ ] 代わりに、案内のカード（例：「AI翻訳はPro+の機能です…」「AIテキスト翻訳は現在使えません…」「AI翻訳を一時停止しています…」のどれか）が出て、アプリが落ちない。**出た文をそのまま問題メモへ写す**（中継のどの断りかを AI が照合する）
+- [ ] 機内モードで同じ操作 → 「インターネットに接続できません…」
+- [ ] `.env.local` の行を消して PC の開発サーバーを再起動 → DEV旅レートを読み直す → 今までどおり模擬の結果に戻る
+- 費用：③では Pro+ の証拠が無いので中継は事業者を呼ばない（Anthropic の費用は0の見込み。Console の使用量で確かめる）
+- 実機：必須（DEV旅レート）。本物の訳の確認は #129 B（④）
 
 ## 問題発見時の優先順位
 

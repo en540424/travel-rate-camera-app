@@ -48,6 +48,9 @@ function withVariant(config, name) {
   return {
     ...config,
     scheme: variant.scheme,
+    // 実行時にアプリの種類を知らせる（expo-constants の `Constants.expoConfig.extra.appVariant`）。開発専用の AI 中継 URL の上書きが、
+    // この開発専用アプリでだけ効くための印（src/config/ai-gateway-resolved.ts）。正式版の Build では extra に入らない
+    extra: { ...config.extra, appVariant: name },
     ios: {
       ...config.ios,
       bundleIdentifier: variant.bundleIdentifier,

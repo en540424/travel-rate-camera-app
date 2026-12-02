@@ -108,7 +108,7 @@ test('比較表の AI 翻訳はテキストと音声の弱い方：片方だけ�
 
 test('「開発用の模擬」の条件は AI の中継の選び方（getAiGateway）と同じ：URL が無く DEV_PRO_PLUS_PREVIEW', () => {
   ok(/else if \(DEV_PRO_PLUS_PREVIEW\) cached = createMockGateway\(\);/.test(read('src/lib/ai/ai-gateway-client.ts')));
-  ok(/aiGatewayConfigured: AI_GATEWAY_URL !== null, voiceReady: AI_VOICE_CAPTURE_READY, devMockGateway: DEV_PRO_PLUS_PREVIEW/.test(read('src/hooks/use-proplus.ts')));
+  ok(/aiGatewayConfigured: RESOLVED_AI_GATEWAY_URL !== null, voiceReady: AI_VOICE_CAPTURE_READY, devMockGateway: DEV_PRO_PLUS_PREVIEW/.test(read('src/hooks/use-proplus.ts')));
 });
 
 test('Free・Pro の時の Pro+ の案内からプラン画面へ移れる（行き止まりにしない・監査 S1）', () => {

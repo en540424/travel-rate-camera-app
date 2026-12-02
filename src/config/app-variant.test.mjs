@@ -64,7 +64,11 @@ test('DEV（development-isolated）：Bundle ID・ホーム画面の名前・sch
   // 変えたもの以外は同じ（infoPlist・権限の説明文・plugin の並び・projectId）
   const dev = withEnv(profileEnv('development'), () => dynamic({ config: structuredClone(appJson) }));
   const { CFBundleDisplayName: _shown, ...restPlist } = out.ios.infoPlist;
-  deepEqual({ ...out, scheme: dev.scheme, ios: { ...out.ios, bundleIdentifier: dev.ios.bundleIdentifier, infoPlist: restPlist } }, dev);
+  // 実行時の印 extra.appVariant（開発専用の AI 中継 URL の上書きが、このアプリでだけ効くため）は DEV だけが持つ
+  equal(out.extra.appVariant, 'dev-isolated');
+  equal(dev.extra.appVariant, undefined, 'development（正式の Bundle ID）には印を付けない');
+  const { appVariant: _variant, ...restExtra } = out.extra;
+  deepEqual({ ...out, scheme: dev.scheme, extra: restExtra, ios: { ...out.ios, bundleIdentifier: dev.ios.bundleIdentifier, infoPlist: restPlist } }, dev);
   equal(out.extra.eas.projectId, appJson.extra.eas.projectId);
   // 元の設定を書き換えない
   equal(base.ios.bundleIdentifier, 'com.estep.travelratecamera');
