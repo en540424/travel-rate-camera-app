@@ -19,6 +19,7 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { AI_VOICE_CAPTURE_READY } from '@/config/ai-gateway';
+import { EXTERNAL_LINKS } from '@/config/external-links';
 import { resolveTtsRate, resolveVoiceSelection } from '@/config/speech-locales';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
 import { useProPlusAccess } from '@/hooks/use-proplus';
@@ -31,6 +32,7 @@ import {
   AI_PARTNER_LANGS, countChars, DEFAULT_TEXT_MAX_CHARS, describeAiError, describeClosedReason, describeVoiceIssue, formatDurationMs, formatQuota, languagePair, mergeQuota,
   keepIdempotencyKey, shouldRecheckService, shouldRetryText, speechForResult, textRetryDelayMs, speechVoiceCode, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type VoicePhase,
 } from '@/lib/ai/ai-translation-core';
+import { openExternalUrl } from '@/lib/proplus/device-services';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { newLocalId } from '@/lib/proplus/proplus-store-core';
 import { getSpeechSynthesisEnvironment, speakText, stopSpeaking } from '@/lib/speech-synthesis-service';
@@ -218,6 +220,7 @@ export default function AiTranslateScreen() {
       automaticallyAdjustKeyboardInsets
       keyboardDismissMode="interactive">
       <AccessNotice access={access} />
+      {offered && <ThemedText style={pp.muted}>{t('aiTranslate.intro')}</ThemedText>}
       {gateway.kind === 'mock' && <Notice>{t('aiTranslate.dev.mock')}</Notice>}
       {gateway.kind === 'unconfigured' && <Notice>{t('aiTranslation.error.unconfigured')}</Notice>}
       <ThemedText style={pp.muted}>{formatQuota(quota, t)}</ThemedText>
@@ -268,6 +271,12 @@ export default function AiTranslateScreen() {
             {gateway.kind === 'mock' ? speechForResult(result.text, { direction: result.direction, partnerLang: result.partner }, true).text : result.text}
           </ThemedText>
           <ThemedText style={pp.muted}>{t('aiTranslate.result.original', { text: result.source })}</ThemedText>
+          {gateway.kind !== 'mock' && (
+            <>
+              <ThemedText style={pp.muted}>{t('aiTranslate.result.aiNote')}</ThemedText>
+              <GhostButton title={t('aiTranslate.report')} tone="primary" onPress={() => { void openExternalUrl(EXTERNAL_LINKS.contact); }} />
+            </>
+          )}
           {/* 読み上げ中は「停止」のボタン（塗り）と状態の行に変わる。押すと即時に止まる */}
           {speaking ? (
             <>

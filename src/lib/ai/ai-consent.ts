@@ -6,7 +6,8 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 const FILE = `${FileSystem.documentDirectory ?? ''}proplus/ai-consent-v1.json`;
 
-export const AI_CONSENT_VERSION = 1;
+// 2026-12-02：送信先を Anthropic（Claude）へ変えたので版を上げ、改めて同意を取る（v1 の同意は使わない）
+export const AI_CONSENT_VERSION = 2;
 
 export async function hasAiConsent(): Promise<boolean> {
   try {

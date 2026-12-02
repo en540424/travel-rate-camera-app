@@ -375,10 +375,10 @@ test('GX-07 G4：AI 翻訳の画面の文の ja は置き換え前と同じ', ()
     'aiTranslation.error.unconfigured': 'AI翻訳は提供開始の準備中です。通常の翻訳（端末内・無料）をお使いください。',
   };
   for (const [key, text] of Object.entries(expected)) equal(ja(key), text, key);
-  // 同意の文：置き換え前は JSX の2行（行の間は空白1つ）で、アプリ名は文の中に書いてあった
+  // 同意の文：2026-12-02 に送信先を Anthropic（Claude）へ変えたので、AI であること・確かめること・18歳未満・音声の準備中を足した版（同意の版は 2）
   equal(
     ja('aiTranslate.consent.body', { app: ja('app.name') }),
-    'AI翻訳では、入力した文章・話した音声を旅レートカメラの中継サーバー経由で翻訳サービスへ送ります。翻訳の内容はサーバーに保存しません。 通常の翻訳（翻訳タブ）は端末内で動き、送信しません。',
+    'AI翻訳では、入力した文章を旅レートカメラの中継サーバー経由で Anthropic 社の AI（Claude）へ送って翻訳します。中継サーバーは文章と訳を保存しません。Anthropic 社では、不正な使い方を調べるために一定の期間保存されることがありますが、AIの学習には使われません。\n訳はAIが作るので、まちがいがあることがあります。アレルギー・薬・料金など大切なことは、お店の人や表示で確かめてください。\n18歳未満の方は、保護者の方といっしょにこの説明を読んでから使ってください。\nリアルタイム音声は準備中です。使えるようになる時に、送り先を改めてお知らせします。\n通常の翻訳（翻訳タブ）は端末内で動き、送信しません。',
   );
   equal(ja('aiTranslate.text.label', { count: 12, max: 500 }), '文章（12/500文字）');
   equal(ja('aiTranslate.voice.status', { phase: ja('aiTranslate.voice.phase.idle') }), '状態：待機中');
