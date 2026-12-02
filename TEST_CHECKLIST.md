@@ -1617,7 +1617,7 @@
 - **大事な限り**：DEV旅レートの bundle には ASC の Pro+ の商品が無いので、③では **Pro+ の証拠（StoreKit の取引）が作れず、本物の訳は出ない**。③で確かめるのは「本物の中継とつながり、模擬の結果を出さず、中継の答え（断り）を正しく表示する」ところまで。本物の訳を iPhone で見る④は、ASC・RevenueCat の Pro+ の商品の登録と、中継の `APPLE_PRO_PLUS_PRODUCT_IDS`・RevenueCat の Secret の後に、検証用 Build（`testflight-proplus-qa`）で行う（そこで中継の URL をどう渡すかは Human 判断。EAS の Build は Human の GO）
 
 **関門（全部そろうまで下の手順へ進まない）**
-- [ ] G1：①を Human が実行し、結果（Vault の開発ログ）で「本物の API の呼び出しが成功」と記録されている
+- [x] G1：①を Human が実行し、結果（Vault の開発ログ）で「本物の API の呼び出しが成功」と記録されている（2026-12-02 17:44 JST：8回＝成功7・意図した打ち切り1・再試行0。長文 ja→th 4.9秒・ja→vi 3.8秒。Vault 正本 §7）
 - [ ] G2：②を Human が deploy し、Secret（`ANTHROPIC_API_KEY`・`ADMIN_TOKEN`・`ID_HASH_KEY`・`GATEWAY_TOKEN_KEYS`）を入れ、管理の入口で単価の版 `anthropic-haiku-55-text-2026-12-02`（`confirm_first_version: true`）と Sandbox の予算（例 $2）を入れ、`GET /admin/v1/status` で確かめた
 - [ ] G3：PC の `.env.local` に②の URL（`https://` で始まる。`http://`・`?`・`#` を含むと無視される）を1行書いた
 
