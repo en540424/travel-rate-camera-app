@@ -16,7 +16,7 @@ import { usePurchasesStore } from '@/stores/purchases-store';
 
 import { shouldReexchangeAfterDenied, shouldRefreshAfter } from './ai-auth-core';
 import { forgetGatewayToken, getGatewayToken, reexchangeAfterDenied } from './ai-auth-client';
-import type { AiGateway, TextTranslateResult, VoiceConnection } from './ai-gateway-types';
+import type { AiGateway, AiServices, TextTranslateResult, VoiceConnection } from './ai-gateway-types';
 import { createMockGateway } from './ai-gateway-mock';
 import { closeEvent, helloMessage, parseServerMessage, STOP_MESSAGE, voiceSocketUrl } from './voice-protocol-core';
 
@@ -38,6 +38,13 @@ function quotaFromJson(q: Record<string, unknown> | undefined): Partial<AiQuota>
     periodEnd: typeof q.period_end === 'string' ? q.period_end : undefined,
     trial: typeof q.trial === 'boolean' ? q.trial : undefined,
   };
+}
+
+/** `services: { text: { available }, voice: { available } }` → 真偽だけ（形が違えば undefined＝不明） */
+function servicesFromJson(v: unknown): AiServices {
+  const s = (v && typeof v === 'object' ? v : {}) as Record<string, { available?: unknown } | undefined>;
+  const flag = (x: { available?: unknown } | undefined) => (typeof x?.available === 'boolean' ? x.available : undefined);
+  return { text: flag(s.text), voice: flag(s.voice) };
 }
 
 async function fetchJson(url: string, init: RequestInit): Promise<{ status: number; body: Record<string, unknown> } | null> {
@@ -112,7 +119,7 @@ function createHttpGateway(base: string): AiGateway {
       const r = a.response;
       if (!r) return { ok: false, code: 'offline' };
       if (r.status !== 200) return { ok: false, code: normalizeErrorCode(r.body.error) };
-      return { ok: true, quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
+      return { ok: true, quota: quotaFromJson(r.body.quota as Record<string, unknown>), services: servicesFromJson(r.body.services) };
     },
     async openVoice(opts, h) {
       const id = appUserId();

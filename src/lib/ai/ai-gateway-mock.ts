@@ -7,7 +7,7 @@
  * - 枠を使い切ったら quota_exceeded
  * 訳文は「［模擬］」を付けた入力の写しで、翻訳ではない（実翻訳と誤認させない）。
  */
-import { countChars, languagePair, textRequestIssues, type AiQuota } from './ai-translation-core';
+import { countChars, isSupportedPartnerLang, languagePair, textRequestIssues, type AiQuota } from './ai-translation-core';
 import type { AiGateway, TextTranslateResult, VoiceConnection, VoiceHandlers, VoiceOpenOptions } from './ai-gateway-types';
 
 export type MockOptions = {
@@ -22,7 +22,8 @@ export type MockOptions = {
 };
 
 export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: { textUsed: number; voiceUsedMs: number } } {
-  const textLimit = opts.textLimit ?? 200;
+  // 候補値（H-P3）。中継の text_quota.paid（2026-12-02 に 100 回へ）と同じ
+  const textLimit = opts.textLimit ?? 100;
   const voiceLimitMs = opts.voiceLimitMs ?? 15 * 60_000;
   const periodEnd = opts.periodEnd ?? '2026-12-01T00:00:00.000Z';
   const state = { textUsed: 0, voiceUsedMs: 0 };
@@ -44,6 +45,8 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
       if (prev) return prev.bodyKey === bodyKey ? prev.result : { ok: false, code: 'unknown', quota: quota() };
       const injected = opts.failNext?.();
       if (injected) return { ok: false, code: injected as never, quota: quota() };
+      // 中継と同じ：一覧の外の言語は unsupported_language（成功したふりをしない）、それ以外の入力の問題は input_too_long
+      if (!isSupportedPartnerLang(req.partnerLang)) return { ok: false, code: 'unsupported_language', quota: quota() };
       if (textRequestIssues(req).length) return { ok: false, code: 'input_too_long', quota: quota() };
       if (state.textUsed >= textLimit) return { ok: false, code: 'quota_exceeded', quota: quota() };
       state.textUsed += 1;
@@ -55,7 +58,7 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
       return result;
     },
     async getQuota() {
-      return { ok: true, quota: quota() };
+      return { ok: true, quota: quota(), services: { text: true, voice: true } };
     },
     async openVoice(_o: VoiceOpenOptions, h: VoiceHandlers): Promise<VoiceConnection | { error: 'quota_exceeded' }> {
       if (state.voiceUsedMs >= voiceLimitMs) return { error: 'quota_exceeded' };

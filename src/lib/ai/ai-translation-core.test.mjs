@@ -55,7 +55,59 @@ test('残量：サーバーの値を表示し、無ければ「確認中」。�
   assert.ok(!JA.test(C.formatDurationMs(750_000, tEn)), 'en に日本語（時間）');
 });
 
-const KNOWN = ['not_entitled', 'quota_exceeded', 'busy', 'budget_stop', 'provider_error', 'pending_link', 'resume_rejected', 'rate_limited', 'input_too_long', 'offline', 'unconfigured', 'consent_required'];
+const KNOWN = ['not_entitled', 'quota_exceeded', 'busy', 'budget_stop', 'provider_error', 'pending_link', 'resume_rejected', 'rate_limited', 'input_too_long', 'offline', 'unconfigured', 'consent_required', 'unsupported_language', 'translation_rejected'];
+
+test('相手の言語：画面で選べる10言語だけを受け、完全一致で照合する（中継 src/api/languages.mjs と同じ一覧・2026-12-02）', () => {
+  assert.deepEqual([...C.AI_PARTNER_LANGS], ['en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'vi', 'fr', 'de', 'es', 'it']);
+  const base = { text: 'こんにちは', direction: 'from_ja' };
+  for (const l of C.AI_PARTNER_LANGS) {
+    for (const direction of ['from_ja', 'to_ja']) assert.deepEqual(C.textRequestIssues({ ...base, direction, partnerLang: l }), [], `${direction} ${l}`);
+  }
+  // 形は正しいが一覧の外（以前は通っていた pt）・大文字小文字の違い・日本語どうしは送る前に止める
+  for (const l of ['pt', 'ZH-HANS', 'zh-hans', 'zh', 'ja', 'en-US', '']) {
+    assert.deepEqual(C.textRequestIssues({ ...base, partnerLang: l }).map((i) => i.key), ['aiTranslation.validate.partner'], l);
+  }
+  // 向きと相手の言語から、送る元・先と読み上げの声の言語が決まる（読み上げは訳した先＝結果の言語）
+  assert.deepEqual(C.languagePair({ direction: 'from_ja', partnerLang: 'th' }), { source: 'ja', target: 'th' });
+  assert.deepEqual(C.languagePair({ direction: 'to_ja', partnerLang: 'vi' }), { source: 'vi', target: 'ja' });
+  assert.equal(C.speechVoiceCode({ direction: 'from_ja', partnerLang: 'zh-Hant' }, false), 'zh-Hant');
+  assert.equal(C.speechVoiceCode({ direction: 'to_ja', partnerLang: 'zh-Hans' }, false), 'ja');
+});
+
+test('エラー：対応していない言語・訳せない文は分かる案内で、送り直さない（有料の呼び出しを繰り返さない・2026-12-02）', () => {
+  for (const code of ['unsupported_language', 'translation_rejected']) {
+    assert.equal(C.normalizeErrorCode(code), code);
+    assert.equal(C.shouldRetryText(code, 0), false, `${code} は再試行しない`);
+    assert.equal(C.keepIdempotencyKey(code), false, `${code} の後は新しいキー`);
+    assert.equal(C.isAiErrorResumable(code), false);
+    assert.equal(C.describeAiError(code, tJa).recovery, 'use_device_translation');
+    assert.notEqual(C.describeAiError(code, tJa).message, C.describeAiError('unknown', tJa).message, `${code} は汎用の文ではない`);
+  }
+  assert.equal(C.describeAiError('unsupported_language', tJa).message, 'この言語の組み合わせはAI翻訳に対応していません。通常の翻訳（端末内）をお使いください。');
+  // 送り直すのは通信の揺れだけ。中継の連打・同時の制限（rate_limited・busy）は自動で送り直さない
+  assert.equal(C.shouldRetryText('rate_limited', 0), false);
+  assert.equal(C.shouldRetryText('busy', 0), false);
+  assert.equal(C.shouldRetryText('budget_stop', 0), false);
+  assert.equal(C.shouldRetryText('provider_error', 1), true);
+  // 再試行の前の待ち（SF-3）：1秒・2秒。停止・予算・未設定の後は提供の可否を取り直す（N-5）
+  assert.deepEqual([C.textRetryDelayMs(0), C.textRetryDelayMs(1)], [1_000, 2_000]);
+  assert.deepEqual(KNOWN.filter((c) => C.shouldRecheckService(c)), ['budget_stop', 'unconfigured']);
+});
+
+test('模擬の中継：一覧の外の言語は unsupported_language（成功したふりをしない）・既定の枠は100回（候補値）・services を返す', async () => {
+  const gw = createMockGateway();
+  const r = await gw.translateText({ text: 'olá', direction: 'to_ja', partnerLang: 'pt' }, 'k-unsup-1');
+  assert.deepEqual({ ok: r.ok, code: r.ok ? null : r.code }, { ok: false, code: 'unsupported_language' });
+  assert.equal(gw.state.textUsed, 0, '断った要求は数えない');
+  const q = await gw.getQuota();
+  assert.ok(q.ok);
+  assert.equal(q.quota.textLimit, 100);
+  assert.deepEqual(q.services, { text: true, voice: true });
+  const small = createMockGateway({ textLimit: 1 });
+  assert.ok((await small.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'en' }, 'k-q-1')).ok);
+  const over = await small.translateText({ text: 'b', direction: 'from_ja', partnerLang: 'en' }, 'k-q-2');
+  assert.equal(over.ok ? null : over.code, 'quota_exceeded', '枠を使い切ったら quota_exceeded');
+});
 
 test('エラー：設計書§6-11の種類はすべて案内を持ち、未知の値はunknown。枠切れは通常翻訳へ案内', () => {
   for (const code of ['not_entitled', 'quota_exceeded', 'busy', 'budget_stop', 'provider_error', 'pending_link', 'resume_rejected']) {
@@ -213,6 +265,16 @@ test('code → ja の案内・回復の手段・再開できるかを全 code �
   },
   "unconfigured": {
     "message": "AI翻訳は提供開始の準備中です。通常の翻訳（端末内・無料）をお使いください。",
+    "recovery": "use_device_translation",
+    "resumable": false
+  },
+  "unsupported_language": {
+    "message": "この言語の組み合わせはAI翻訳に対応していません。通常の翻訳（端末内）をお使いください。",
+    "recovery": "use_device_translation",
+    "resumable": false
+  },
+  "translation_rejected": {
+    "message": "この文章はAI翻訳で訳せませんでした。言い換えるか短くして試すか、通常の翻訳（端末内）をお使いください。",
     "recovery": "use_device_translation",
     "resumable": false
   },

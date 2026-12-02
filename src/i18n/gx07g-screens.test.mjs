@@ -455,7 +455,7 @@ test('GX-07 G4：AI 翻訳の画面の配線（部品は useT・音声の状態�
   ok(screen.includes('const body = `${direction}|${partner}|${text}`;'));
   ok(screen.includes("const r = await gateway.translateText(req, keyRef.current.key);"));
   ok(screen.includes("if (!keepIdempotencyKey(r.ok ? 'success' : r.code)) keyRef.current = { body, key: newLocalId() };"));
-  ok(screen.includes('if (!shouldRetryText(r.code, attempt)) { setError(r.code); break; }'));
+  ok(screen.includes('if (!shouldRetryText(r.code, attempt)) {') && screen.includes('setError(r.code);'));
   ok(screen.includes("setError('consent_required')"));
   // 処理部：useT・getT を呼ばず、型だけを import する。中継の code・reason と比べる文字列は不変
   const core = src('../lib/ai/ai-translation-core.ts');

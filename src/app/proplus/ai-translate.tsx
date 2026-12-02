@@ -28,8 +28,8 @@ import { hasAiConsent, saveAiConsent } from '@/lib/ai/ai-consent';
 import { getAiGateway } from '@/lib/ai/ai-gateway-client';
 import { AI_SPEECH_IDLE, aiSpeechPressAction, aiSpeechReducer, isAiSpeechActive, type AiSpeechEvent } from '@/lib/ai/ai-speech-core';
 import {
-  countChars, DEFAULT_TEXT_MAX_CHARS, describeAiError, describeClosedReason, describeVoiceIssue, formatDurationMs, formatQuota, languagePair, mergeQuota,
-  keepIdempotencyKey, shouldRetryText, speechForResult, speechVoiceCode, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type VoicePhase,
+  AI_PARTNER_LANGS, countChars, DEFAULT_TEXT_MAX_CHARS, describeAiError, describeClosedReason, describeVoiceIssue, formatDurationMs, formatQuota, languagePair, mergeQuota,
+  keepIdempotencyKey, shouldRecheckService, shouldRetryText, speechForResult, textRetryDelayMs, speechVoiceCode, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type VoicePhase,
 } from '@/lib/ai/ai-translation-core';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { newLocalId } from '@/lib/proplus/proplus-store-core';
@@ -37,8 +37,6 @@ import { getSpeechSynthesisEnvironment, speakText, stopSpeaking } from '@/lib/sp
 import { getVoicePreferences } from '@/lib/tts-voice-preferences';
 
 const KEYBOARD_BAR_ID = 'proplus-ai-translate';
-
-const PARTNER_LANGS = ['en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'vi', 'fr', 'de', 'es', 'it'];
 
 /** 音声の状態（voice.phase）→ 表示の辞書キー。phase の値そのもの（状態遷移）は変えない */
 const VOICE_PHASE_KEYS: Record<VoicePhase, MessageKey> = {
@@ -67,6 +65,10 @@ export default function AiTranslateScreen() {
   const [result, setResult] = useState<{ text: string; source: string; direction: AiDirection; partner: string } | null>(null);
   const [error, setError] = useState<AiErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
+  // 送信中の印（押した瞬間に判定する。state の busy は再描画を待つので、すばやい2回押しで2回送らないように ref で止める）
+  const inFlightRef = useRef(false);
+  // 中継が今テキストを提供できるか（`/v1/quota` の services.text）。false＝事業者が未設定・停止中。不明（undefined）は送って確かめる
+  const [textService, setTextService] = useState<boolean | undefined>(undefined);
   const [quota, setQuota] = useState(UNKNOWN_QUOTA);
   const session = useVoiceSession({
     gateway, direction, partnerLang: partner,
@@ -101,9 +103,17 @@ export default function AiTranslateScreen() {
 
   // 残量の照会も利用者のIDを中継へ送るため、同意の後で、Pro+ を使える時だけ行う
   // （契約の無い利用者が照会すると、中継に「Pro+ でない」と覚えさせる経路になる。2026-11-25 検収 S4）
-  useEffect(() => {
-    if (consent && usable) void gateway.getQuota().then((r) => { if (r.ok) setQuota((q) => mergeQuota(q, r.quota)); });
+  const refreshQuota = useCallback(() => {
+    if (!consent || !usable) return;
+    void gateway.getQuota().then((r) => {
+      if (!r.ok) return;
+      setQuota((q) => mergeQuota(q, r.quota));
+      setTextService(r.services?.text);
+    });
   }, [consent, usable, gateway]);
+  useEffect(() => {
+    refreshQuota();
+  }, [refreshQuota]);
 
   async function agree() {
     if (await saveAiConsent()) setConsent(true);
@@ -115,24 +125,43 @@ export default function AiTranslateScreen() {
     const errs = validateTextRequest(req, t);
     if (errs.length) { Alert.alert(t('aiTranslate.alert.invalid.title'), errs.join('\n')); return; }
     if (!consent) { setError('consent_required'); return; }
+    // 翻訳の要求中は次の要求を送らない（二重送信の防止。中継も利用者ごとに同時1件・短時間の回数で断る）
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     const body = `${direction}|${partner}|${text}`;
     if (keyRef.current?.body !== body) keyRef.current = { body, key: newLocalId() };
     // 前の訳文の読み上げは止める（新しい訳文が出た後に前の文を読み続けない）
     stopSpeech();
     setBusy(true);
     setError(null);
-    let attempt = 0;
-    for (;;) {
-      const r = await gateway.translateText(req, keyRef.current.key);
-      if (r.quota) setQuota((q) => mergeQuota(q, r.quota!));
-      // 同じキーを使い続けるのは、届いたか分からない時（offline）と中継で処理中の時（busy）だけ。答えが返った後は新しいキーにする
-      // （中継は同じキーの再送に 409 を返すので、失敗の後に同じキーでは二度と通らない。2026-11-25 検収 B2）
-      if (!keepIdempotencyKey(r.ok ? 'success' : r.code)) keyRef.current = { body, key: newLocalId() };
-      if (r.ok) { setResult({ text: r.translation, source: text.trim(), direction, partner }); break; }
-      if (!shouldRetryText(r.code, attempt)) { setError(r.code); break; }
-      attempt += 1;
+    // 前の訳文は消す（失敗した時に前の訳文を今回の結果と取り違えない。成功・失敗・枠切れを画面で区別する）
+    setResult(null);
+    try {
+      let attempt = 0;
+      for (;;) {
+        const r = await gateway.translateText(req, keyRef.current.key);
+        if (r.quota) setQuota((q) => mergeQuota(q, r.quota!));
+        // 同じキーを使い続けるのは、届いたか分からない時（offline）と中継で処理中の時（busy）だけ。答えが返った後は新しいキーにする
+        // （中継は同じキーの再送に 409 を返すので、失敗の後に同じキーでは二度と通らない。2026-11-25 検収 B2）
+        if (!keepIdempotencyKey(r.ok ? 'success' : r.code)) keyRef.current = { body, key: newLocalId() };
+        if (r.ok) { setResult({ text: r.translation, source: text.trim(), direction, partner }); break; }
+        if (!shouldRetryText(r.code, attempt)) {
+          setError(r.code);
+          // 停止・予算・未設定の後は、テキストを提供できるかを取り直す（停止の切り替えの後もボタンが前のまま残らない。N-5）
+          if (shouldRecheckService(r.code)) refreshQuota();
+          break;
+        }
+        // 待ってから送り直す（障害の間に続けて送らない。SF-3）
+        await new Promise((resolve) => setTimeout(resolve, textRetryDelayMs(attempt)));
+        attempt += 1;
+      }
+    } catch {
+      // 想定外の例外（中継の口は例外を投げない作りだが、画面が「翻訳中」で止まらないように）
+      setError('unknown');
+    } finally {
+      inFlightRef.current = false;
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   /** 読み上げ／停止のボタン。読み上げ中（開始待ちを含む）に押すと即時に止める */
@@ -176,6 +205,8 @@ export default function AiTranslateScreen() {
   const voiceActive = voice.phase === 'active' || voice.phase === 'connecting' || voice.phase === 'reconnecting' || voice.phase === 'draining';
   const n = countChars(text.trim());
   const speaking = isAiSpeechActive(speech);
+  // テキストを送れるか：中継が設定済みで、中継が「テキストは提供できない」と答えていない
+  const textOffered = offered && textService !== false;
 
   return (
     <>
@@ -204,7 +235,7 @@ export default function AiTranslateScreen() {
         <Chip label={t('aiTranslate.direction.toJa')} selected={direction === 'to_ja'} onPress={() => { if (!voiceActive) { stopSpeech(); setDirection('to_ja'); } }} />
       </View>
       <View style={pp.chips}>
-        {PARTNER_LANGS.map((l) => <Chip key={l} label={getLanguageDisplayName(l, t)} selected={partner === l} onPress={() => { if (!voiceActive) { stopSpeech(); setPartner(l); } }} />)}
+        {AI_PARTNER_LANGS.map((l) => <Chip key={l} label={getLanguageDisplayName(l, t)} selected={partner === l} onPress={() => { if (!voiceActive) { stopSpeech(); setPartner(l); } }} />)}
       </View>
 
       <ThemedText style={pp.h2}>{t('aiTranslate.text.heading')}</ThemedText>
@@ -219,7 +250,9 @@ export default function AiTranslateScreen() {
         // 入力中の文を見ながら打てるように、数行の高さを取る（長い時は欄の中で送る）
         inputStyle={{ minHeight: 96, maxHeight: 200, textAlignVertical: 'top' }}
       />
-      <PrimaryButton title={t('aiTranslate.text.translate')} onPress={() => { Keyboard.dismiss(); void translate(); }} loading={busy} disabled={!usable || !offered || busy || n === 0} />
+      {offered && textService === false && <Notice>{t('aiTranslate.text.serviceUnavailable')}</Notice>}
+      <PrimaryButton title={t('aiTranslate.text.translate')} onPress={() => { Keyboard.dismiss(); void translate(); }} loading={busy} disabled={!usable || !textOffered || busy || n === 0} />
+      {busy && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('aiTranslate.text.translating')}</ThemedText>}
       {result && (
         <SectionCard>
           {/* 結果の見出し：向き（日本語 → 英語 等）。模擬の時は「翻訳ではない」ことを本文と分けて先に出す */}

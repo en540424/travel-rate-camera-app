@@ -36,9 +36,15 @@ export type VoiceConnection = {
 /** 再開には session_id と resume_token の両方が要る（中継の手順。voice-protocol-core.ts） */
 export type VoiceOpenOptions = { direction: 'from_ja' | 'to_ja'; partnerLang: string; resume?: { sessionId: string | null; resumeToken: string | null } | null };
 
+/**
+ * 中継が今その機能を提供できるか（`GET /v1/quota` の `services`。事業者が未設定・停止中なら false）。
+ * 値が無い（古い中継・模擬）時は undefined で、画面は提供できるものとして扱い、送った時のエラーで案内する
+ */
+export type AiServices = { text?: boolean; voice?: boolean };
+
 export interface AiGateway {
   readonly kind: 'http' | 'mock' | 'unconfigured';
   translateText(req: TextTranslateRequest, idempotencyKey: string): Promise<TextTranslateResult>;
-  getQuota(): Promise<{ ok: true; quota: Partial<AiQuota> } | { ok: false; code: AiErrorCode }>;
+  getQuota(): Promise<{ ok: true; quota: Partial<AiQuota>; services?: AiServices } | { ok: false; code: AiErrorCode }>;
   openVoice(opts: VoiceOpenOptions, handlers: VoiceHandlers): Promise<VoiceConnection | { error: AiErrorCode }>;
 }

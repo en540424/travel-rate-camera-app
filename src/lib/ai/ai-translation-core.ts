@@ -5,7 +5,7 @@
  * - 既存の端末内翻訳（Apple Translation）とは別のサービス層。既存の翻訳には触れない
  * - **利用量の正はサーバー（tabirate-ai-gateway の台帳）**。アプリは残量を表示するだけで、上限の判定をしない
  *   （再接続・再起動・複数端末で回避されないため。アプリ側で数えた値は信用しない）
- * - 枠の数値（月200回・500文字・音声15分・1回5分 等）はHuman未承認の候補値で、サーバーから届いた値を表示する。
+ * - 枠の数値（月100回〈2026-12-02 の試算値。以前は200回〉・500文字・音声15分・1回5分 等）はHuman未承認の候補値で、サーバーから届いた値を表示する。
  *   アプリが持つのは入力の事前検査（文字数）だけで、その上限もサーバーの応答で上書きできる
  *
  * 利用者に見せる文（入力の検査・残量・エラーの案内・音声の終了の理由）は、呼び出し側が渡す翻訳関数 `t` で作る
@@ -25,6 +25,17 @@ export type TextTranslateRequest = {
   partnerLang: string;
 };
 
+/**
+ * AI翻訳で選べる相手の言語（日本語 ⇄ 相手の言語の双方向）。**中継（tabirate-ai-gateway `src/api/languages.mjs`）の一覧と同じ**で、
+ * 照合は大文字小文字を含む完全一致。一覧の外は送る前に止め、中継も `unsupported_language` で断る（成功したふりをしない）。
+ * 日本語を含まない組（GX-10）は H-GX06 が未承認のため入れない。
+ */
+export const AI_PARTNER_LANGS = ['en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'vi', 'fr', 'de', 'es', 'it'] as const;
+
+export function isSupportedPartnerLang(lang: string): boolean {
+  return (AI_PARTNER_LANGS as readonly string[]).includes(lang);
+}
+
 /** 1回の入力の上限の初期値（候補値・H-P3）。サーバーが `max_chars` を返したらそちらを使う。 */
 export const DEFAULT_TEXT_MAX_CHARS = 500;
 
@@ -40,7 +51,7 @@ export function textRequestIssues(req: TextTranslateRequest, maxChars = DEFAULT_
   const n = countChars(req.text.trim());
   if (n === 0) issues.push({ key: 'aiTranslation.validate.empty' });
   if (n > maxChars) issues.push({ key: 'aiTranslation.validate.tooLong', params: { max: maxChars, count: n } });
-  if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(req.partnerLang) || req.partnerLang === 'ja') issues.push({ key: 'aiTranslation.validate.partner' });
+  if (!isSupportedPartnerLang(req.partnerLang)) issues.push({ key: 'aiTranslation.validate.partner' });
   return issues;
 }
 
@@ -130,7 +141,12 @@ export function mergeQuota(prev: AiQuota, next: Partial<AiQuota>): AiQuota {
 
 export type AiErrorCode =
   | 'not_entitled' | 'quota_exceeded' | 'busy' | 'budget_stop' | 'provider_error' | 'pending_link' | 'resume_rejected'
-  | 'rate_limited' | 'input_too_long' | 'offline' | 'unconfigured' | 'consent_required' | 'unknown';
+  | 'rate_limited' | 'input_too_long' | 'offline' | 'unconfigured' | 'consent_required'
+  /** 中継が対応していない言語の組（2026-12-02）。送り直さない */
+  | 'unsupported_language'
+  /** 事業者が決まって訳せない（内容の安全の判定・出力の上限で途中で切れた・空の訳）。同じ文を送り直しても同じ結果なので再試行しない（2026-12-02） */
+  | 'translation_rejected'
+  | 'unknown';
 
 export type AiRecovery = 'retry' | 'retry_later' | 'use_device_translation' | 'restore_purchase' | 'shorten' | 'reconnect' | 'consent' | 'none';
 
@@ -153,6 +169,8 @@ function aiErrorMeta(code: AiErrorCode): AiErrorMeta {
     case 'offline': return { messageKey: 'aiTranslation.error.offline', recovery: 'use_device_translation', resumable: true };
     case 'unconfigured': return { messageKey: 'aiTranslation.error.unconfigured', recovery: 'use_device_translation', resumable: false };
     case 'consent_required': return { messageKey: 'aiTranslation.error.consentRequired', recovery: 'consent', resumable: false };
+    case 'unsupported_language': return { messageKey: 'aiTranslation.error.unsupportedLanguage', recovery: 'use_device_translation', resumable: false };
+    case 'translation_rejected': return { messageKey: 'aiTranslation.error.translationRejected', recovery: 'use_device_translation', resumable: false };
     default: return { messageKey: 'aiTranslation.error.unknown', recovery: 'retry', resumable: false };
   }
 }
@@ -169,7 +187,7 @@ export function isAiErrorResumable(code: AiErrorCode): boolean {
 
 const KNOWN_CODES = new Set<AiErrorCode>([
   'not_entitled', 'quota_exceeded', 'busy', 'budget_stop', 'provider_error', 'pending_link', 'resume_rejected',
-  'rate_limited', 'input_too_long', 'offline', 'unconfigured', 'consent_required',
+  'rate_limited', 'input_too_long', 'offline', 'unconfigured', 'consent_required', 'unsupported_language', 'translation_rejected',
 ]);
 
 export function normalizeErrorCode(code: unknown): AiErrorCode {
@@ -182,6 +200,19 @@ export function normalizeErrorCode(code: unknown): AiErrorCode {
  */
 export function shouldRetryText(code: AiErrorCode, attempt: number): boolean {
   return attempt < 2 && (code === 'offline' || code === 'provider_error');
+}
+
+/**
+ * 再試行の前の待ち（ミリ秒）。1回目の再試行は1秒、2回目は2秒（2026-12-02 独立監査 SF-3：事業者の障害の間に待たずに3回続けて送らない。
+ * Google の文書も 5xx・429 は間を空けた再試行を勧める）。attempt は今までの再試行の回数（0 始まり）
+ */
+export function textRetryDelayMs(attempt: number): number {
+  return 1_000 * (attempt + 1);
+}
+
+/** 中継が「今は提供できない」と答えた種類か（この後、テキストを提供できるかを取り直す。停止スイッチ・予算・未設定。N-5） */
+export function shouldRecheckService(code: AiErrorCode): boolean {
+  return code === 'budget_stop' || code === 'unconfigured';
 }
 
 /**
