@@ -1638,6 +1638,8 @@
 - **経路の判断**：iPhone で「認証 → 権利 → 中継 → Claude → 訳 → 表示」を全部通すには、①ASC・RevenueCat の Pro+ 商品 ②検証用 Build（`testflight-proplus-qa`）での Sandbox 購入 ③DEV の中継の deploy と Secret（G2）がすべて要る。DEV旅レート（`.dev`）には ASC の商品が無く、**権利を飛ばす口は中継にもアプリにも作らない**（本番で偽の Pro+ が通る道になるため）。それまで iPhone では上の「断りの案内が出る」までが確認の範囲
 - **PC で先に確かめられる範囲（G1b・Human の PC・有料・数円未満）**：中継 repo で `powershell -ExecutionPolicy Bypass -File scripts\run-text-provider-probe.ps1 --cases 3,6 --via-gateway`。中継の入口・台帳・全体DO・精算は本物のコード、**StoreKit の証拠と RevenueCat は模擬**、事業者は本物の Claude Haiku 5.5。タイ語の短文・長文の再試験を兼ねる（指示文の修正 Q1・Q2 の確認）
 - [x] G1b：上を2回実行し、結果のファイル（`.probe-results\text-provider-probe-<時刻>.json`）の場所を AI に伝えた → AI が Vault の正本へ記録（訳・費用・時間・判断）（2026-12-02 21:27・21:28 JST・指示文の2回目の修正 中継 `2888f5c`：4件とも入口 200。料理名は 2/2 で ยากิโซบะ＝合格、語尾は短文 2/2 合格・長文 2/2 不合格〈ค่ะ・คะ が4〜5か所〉・長文で ลำบาก の誤綴り。語尾の扱いは Human 判断 H-Q2。正本 §3-6）
+  - 2026-12-02 夜：H-Q2＝A（訳先がタイ語の時だけ、中継が文・句の終わりの ค่ะ・คะ・ครับ を取る。性別の選択の画面は足さない）を中継 `dcffdf3` で実装。アプリの変更なし。上の4件の訳に当てて 21か所中 20か所を取り、残りは語尾に語が続く1か所（既知の限界）。**本物の API での確認はまだ**。ลำบาก の誤綴りは別の課題で未解決（正本 §3-6-1・§3-4）
+- [ ] G1c：中継 repo で `powershell -ExecutionPolicy Bypass -File scripts\run-text-provider-probe.ps1 --cases 6 --via-gateway` を2回（呼び出し計2回・約$0.001）→ 結果のファイルのパスを AI に伝える → 入口の応答に対象の語尾が残っていないこと・語尾以外が変わっていないことを AI が確かめて正本 §3-6-1 に記録
 - [ ] （G2 の後）DEV旅レートで上の手順を行い、案内のカードが出ること（`consent_required` の文が出たら、アプリの同意の版と中継の登録表が食い違っている＝AI に伝える）
 
 ## 問題発見時の優先順位
