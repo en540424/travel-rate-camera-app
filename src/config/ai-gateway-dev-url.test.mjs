@@ -68,3 +68,11 @@ test('優先順位：公開の URL が先、無ければ上書き。getAiGateway
   // 認証の通信は、中継（createHttpGateway）の base をそのまま受け取る（URL を自分で読まない）
   ok(!/AI_GATEWAY_URL/.test(read('src/lib/ai/ai-auth-client.ts')));
 });
+
+test('テキストの翻訳の要求は、同意の版を見出し x-ai-consent-version で付ける（中継の登録表の anthropic の版 2 と同じ・2026-12-02）', () => {
+  const client = read('src/lib/ai/ai-gateway-client.ts');
+  ok(/headers: \{ 'idempotency-key': key, 'x-ai-consent-version': String\(AI_CONSENT_VERSION\) \}/.test(client));
+  ok(/import \{ AI_CONSENT_VERSION \} from '\.\/ai-consent';/.test(client));
+  // 中継 tabirate-ai-gateway の src/provider/registry.mjs（anthropic の consent_versions: [2]）と同じ版。版を上げる時は中継の登録表も同じ commit の組で変える
+  ok(/export const AI_CONSENT_VERSION = 2;/.test(read('src/lib/ai/ai-consent.ts')));
+});

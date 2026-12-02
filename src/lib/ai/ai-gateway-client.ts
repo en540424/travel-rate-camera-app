@@ -8,6 +8,10 @@
  * 本人認証（2026-11-25）：要求には中継のトークン（ai-auth-client.ts）を `Authorization: Bearer` で付け、`x-app-user-id` と
  * 合わせて送る。中継が 401 を返したらトークンを取り直して1回だけ送り直す。音声の WebSocket もヘッダで同じものを送る
  * （トークン・再開トークンを URL に載せない）。音声の手順は voice-protocol-core.ts。
+ *
+ * 同意の版（2026-12-02）：テキストの翻訳には、この端末が同意した版（`AI_CONSENT_VERSION`）を見出し `x-ai-consent-version` で付ける。
+ * 中継は、今の送り先の事業者へ送ってよい版でなければ、事業者を呼ぶ前に `consent_required` で断る（中継の設定だけで事業者を替えても、
+ * 古い同意文のままの利用者の文を新しい事業者へ送らない）。同意文の送り先の事業者を変える時は、版を上げる（`ai-consent.ts`）
  */
 import { RESOLVED_AI_GATEWAY_URL } from '@/config/ai-gateway-resolved';
 import { DEV_PRO_PLUS_PREVIEW } from '@/config/feature-flags';
@@ -15,6 +19,7 @@ import { normalizeErrorCode, type AiErrorCode, type AiQuota } from '@/lib/ai/ai-
 import { usePurchasesStore } from '@/stores/purchases-store';
 
 import { shouldReexchangeAfterDenied, shouldRefreshAfter } from './ai-auth-core';
+import { AI_CONSENT_VERSION } from './ai-consent';
 import { forgetGatewayToken, getGatewayToken, reexchangeAfterDenied } from './ai-auth-client';
 import type { AiGateway, AiServices, TextTranslateResult, VoiceConnection } from './ai-gateway-types';
 import { createMockGateway } from './ai-gateway-mock';
@@ -102,7 +107,7 @@ function createHttpGateway(base: string): AiGateway {
       const { source, target } = req.direction === 'from_ja' ? { source: 'ja', target: req.partnerLang } : { source: req.partnerLang, target: 'ja' };
       const a = await authed('/v1/text/translate', {
         method: 'POST',
-        headers: { 'idempotency-key': key },
+        headers: { 'idempotency-key': key, 'x-ai-consent-version': String(AI_CONSENT_VERSION) },
         body: JSON.stringify({ text: req.text, source, target }),
       });
       if ('early' in a) return { ok: false, code: a.early };
