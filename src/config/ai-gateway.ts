@@ -4,10 +4,16 @@
  * 中継の本番環境の作成・deploy・Secretの設定はHuman-only（H-P12）。URLを入れるのは、中継の外部入口・認証・
  * 利用量の台帳が揃い、Pro+の商品がASC・RevenueCatに登録された後。鍵（APIキー）はここにもアプリのどこにも入れない。
  *
- * 開発専用の上書き（2026-12-02）：この値は null のまま、開発専用アプリ（`TABIRATE_APP_VARIANT=dev-isolated`・
- * com.estep.travelratecamera.dev）の開発サーバー（`__DEV__`）でだけ、ローカルの `.env.local` の
- * `EXPO_PUBLIC_AI_GATEWAY_DEV_URL`（https のみ・認証情報なし）を中継 URL として使える（`ai-gateway-resolved.ts`・判定は
- * `ai-gateway-dev-url-core.ts`）。release・正式版・preview・他の Build では `__DEV__` か種類が合わず、常に無視される。
+ * 上書きの経路（この値は null のまま。`ai-gateway-resolved.ts`・判定は `ai-gateway-dev-url-core.ts`）。優先順位は `AI_GATEWAY_URL ?? 開発専用 ?? QA`：
+ * 1. 開発専用の上書き（2026-12-02）：開発専用アプリ（`TABIRATE_APP_VARIANT=dev-isolated`・com.estep.travelratecamera.dev）の開発サーバー（`__DEV__`）でだけ、
+ *    ローカルの `.env.local` の `EXPO_PUBLIC_AI_GATEWAY_DEV_URL`（https のみ・認証情報なし）を中継 URL として使える。
+ *    release・正式版・preview・他の Build では `__DEV__` か種類が合わず無視される。
+ * 2. QA の上書き：Pro+ の検証用 Build（EAS の `testflight-proplus-qa`・`EXPO_PUBLIC_PRO_PLUS_QA=1`＝`PRO_PLUS_QA`）でだけ、`EXPO_PUBLIC_AI_GATEWAY_QA_URL` を使える。
+ *    通るのは開発用の中継の host（`tabirate-ai-gateway-dev.<label>.workers.dev`）の https だけ（本番の中継・他の host は通らない）。
+ *    二重の壁として、開発用の中継は Sandbox の取引（APPLE_ENVIRONMENTS=Sandbox）だけを受け付ける。
+ *    この変数は eas.json の `build.testflight-proplus-qa.env` にだけ置く。QA のプロファイルは `environment: production` を使うので、
+ *    expo.dev の環境変数（production 環境）に置くと正式版の Build にも入ってしまう。そこには置かない。
+ * 正式版（`production`）・preview・development のプロファイルには、どちらの上書きの変数も置かない（`ai-gateway-qa-url.test.mjs` が eas.json を検査する）。
  * 実際に使う値は `RESOLVED_AI_GATEWAY_URL`（この値が non-null ならそれが優先）。
  */
 export const AI_GATEWAY_URL: string | null = null;

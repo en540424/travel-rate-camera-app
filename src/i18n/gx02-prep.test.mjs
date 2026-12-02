@@ -75,7 +75,8 @@ test('GX-02 のネイティブ（2026-12-01）：iOS の言語のメニューは
   equal(app.ios.bundleIdentifier, 'com.estep.travelratecamera', 'Bundle ID は変えない');
   // eas.json：development だけが言語のメニューの印を持つ（production・preview・Pro+ の検証用は持たない）
   const eas = JSON.parse(readFileSync('eas.json', 'utf8')).build;
-  deepEqual(eas.development.env, { TABIRATE_IOS_LANGUAGE_MENU: '1' });
+  // （QA の2つの変数は中立の値で固定してある。ai-gateway-qa-url.test.mjs）
+  deepEqual(eas.development.env, { TABIRATE_IOS_LANGUAGE_MENU: '1', EXPO_PUBLIC_PRO_PLUS_QA: '0', EXPO_PUBLIC_AI_GATEWAY_QA_URL: 'off' });
   for (const name of ['production', 'preview', 'testflight-proplus-qa']) equal(eas[name].env?.TABIRATE_IOS_LANGUAGE_MENU, undefined, name);
   // app.config.js：印がある時だけ expo-localization に4言語（アプリの表示言語と同じ並び）。無ければ設定をそのまま返す
   const dynamic = require('../../app.config.js');

@@ -1,7 +1,7 @@
 /**
  * 開発専用の AI 翻訳中継 URL の上書き（2026-12-02）。
  * - 純粋関数 `resolveDevGatewayUrl`：__DEV__ かつ dev-isolated かつ https（認証情報なし）の時だけ URL を返す。それ以外は null
- * - 公開の設定は変わらない：AI_GATEWAY_URL=null・AI_VOICE_CAPTURE_READY=false・eas.json のどのプロファイルにも上書きの env を置かない
+ * - 公開の設定は変わらない：AI_GATEWAY_URL=null・AI_VOICE_CAPTURE_READY=false・eas.json のどのプロファイルにも開発専用の上書きの env（EXPO_PUBLIC_AI_GATEWAY_DEV_URL）を置かない（QA の変数は別の試験 ai-gateway-qa-url.test.mjs が見る）
  * - 優先順位：公開の URL があればそれ、無ければ上書き。getAiGateway と use-proplus は同じ値（RESOLVED_AI_GATEWAY_URL）を使う
  */
 import { equal, ok } from 'node:assert/strict';
@@ -42,7 +42,7 @@ test('開発サーバー（__DEV__）でない・開発専用アプリでない�
   }
 });
 
-test('公開の設定は変わらない：AI_GATEWAY_URL は null・音声の準備は false・eas.json のどの profile にも上書きの env を置かない', () => {
+test('公開の設定は変わらない：AI_GATEWAY_URL は null・音声の準備は false・eas.json のどの profile にも開発専用の上書きの env（DEV_URL）を置かない', () => {
   const pub = read('src/config/ai-gateway.ts');
   ok(/export const AI_GATEWAY_URL: string \| null = null;/.test(pub));
   ok(/export const AI_VOICE_CAPTURE_READY = false;/.test(pub));
@@ -56,7 +56,7 @@ test('公開の設定は変わらない：AI_GATEWAY_URL は null・音声の準
 
 test('優先順位：公開の URL が先、無ければ上書き。getAiGateway と use-proplus は同じ値を使い、上書きの env は埋め込まれる書き方（ドット記法）で読む', () => {
   const resolved = read('src/config/ai-gateway-resolved.ts');
-  ok(/RESOLVED_AI_GATEWAY_URL: string \| null = AI_GATEWAY_URL \?\? DEV_GATEWAY_URL_OVERRIDE;/.test(resolved));
+  ok(/RESOLVED_AI_GATEWAY_URL: string \| null = AI_GATEWAY_URL \?\? DEV_GATEWAY_URL_OVERRIDE \?\? QA_GATEWAY_URL_OVERRIDE;/.test(resolved));
   ok(/isDev: __DEV__,/.test(resolved));
   ok(/variant: APP_VARIANT,/.test(resolved));
   ok(/Constants\.expoConfig\?\.extra\?\.appVariant/.test(resolved));

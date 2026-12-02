@@ -1641,6 +1641,33 @@
   - 2026-12-02 夜：H-Q2＝A（訳先がタイ語の時だけ、中継が文・句の終わりの ค่ะ・คะ・ครับ を取る。性別の選択の画面は足さない）を中継 `dcffdf3` で実装。アプリの変更なし。上の4件の訳に当てて 21か所中 20か所を取り、残りは語尾に語が続く1か所（既知の限界）。**本物の API での確認はまだ**。ลำบาก の誤綴りは別の課題で未解決（正本 §3-6-1・§3-4）
 - [x] G1c（2026-12-02 22:42・22:43 JST・中継 `dcffdf3`：2件とも入口 200・再試行0。取る前の語尾 5件・3件を 8/8 取り、残り0・語尾以外の差分0＝(a) 実装の確認はこの2件で満たした。(b) 既知の限界の形の残り0。翻訳品質の合格は未判定〈Human・母語話者〉。ลำบาก の誤綴りの課題は未解決のまま。正本 §3-6-2）：中継 repo で `powershell -ExecutionPolicy Bypass -File scripts\run-text-provider-probe.ps1 --cases 6 --via-gateway` を2回（呼び出し計2回・約$0.001）→ 結果のファイルのパスを AI に伝える → AI が2段で判定して正本 §3-6-1 に記録：(a) 実装の確認＝取る条件に当たる語尾（直後が終わり・空白・句読点）が入口の応答に1つも無く、取る前の訳と比べて語尾以外が1字も変わっていない／(b) 品質の記録＝既知の限界の形（`คะว่า` のように語が続く形など）で残った語尾の数と形を記録するだけ（足りるかは Human の品質の判断。AI は翻訳品質合格と書かない）
 - [ ] （G2 の後）DEV旅レートで上の手順を行い、案内のカードが出ること（`consent_required` の文が出たら、アプリの同意の版と中継の登録表が食い違っている＝AI に伝える）
+- 2026-12-02 深夜：G2 の手順は Vault 正本「DEV中継配置・検証用Build接続」§5 の D1〜D7 に置き換えた（乱数の Secret は `scripts/put-generated-secret.mjs`・各段の後に AI が鍵なしの確認 `scripts/dev-relay-smoke.mjs`）
+
+### 131. Pro+ AI翻訳（テキスト）：検証用 Build で「購入・復元 → 権利 → 中継 → Claude → 訳 → 読み上げ・停止」を通す順（2026-12-02 深夜・**未実施**）
+- 位置づけ：全経路の**順番の索引**。各項目の細かい期待は既存の項目（#94〜#99・X-1〜X-4・#129 B・#130）にあり、ここでは順と、新しく要る手順だけを書く。実機で操作していない項目に印を付けない
+- 仕組み：検証用 Build（EAS `testflight-proplus-qa`・本来の Bundle ID・`EXPO_PUBLIC_PRO_PLUS_QA=1`）だけが、eas.json の `testflight-proplus-qa.env` の `EXPO_PUBLIC_AI_GATEWAY_QA_URL`（`https://tabirate-ai-gateway-dev.<アカウント>.workers.dev` だけ通る）で DEV の中継へつなぐ。正式版・preview・development の Build は eas.json で中立の値（`"0"`・`"off"`）に固定し、検証用以外の Build に QA の値が入ると `app.config.js` が Build を止める。DEV の中継は Sandbox の取引だけを受ける。権利は本物（StoreKit の取引＋RevenueCat）で判定し、装う口は無い
+- 守ること：`EXPO_PUBLIC_AI_GATEWAY_QA_URL`・`EXPO_PUBLIC_PRO_PLUS_QA` を **expo.dev の環境変数に置かない**（QA の Build は `environment: production` を使う。eas.json の値が勝つが、試験は expo.dev を見られない）。**検証用 Build は審査・公開に出さない**（正式版の Build を選ぶ時に、プロファイルが `production` であることを EAS の Build の画面で確かめる）
+
+**関門（順番。全部そろうまで下の手順へ進まない）**
+- [ ] Q1：DEV の中継（Vault 正本 §5 の D1〜D7）：deploy・Secret・単価と Sandbox の予算・停止スイッチの確認。AI の鍵なしの確認で「閉じている」
+- [ ] Q2：ASC に Pro+ の2商品（商品 ID・購読グループ・Sandbox で買える価格は Human の判断）・RevenueCat に Entitlement `pro_plus`・Offering `pro_plus`（`default` に入れない）・Products の紐づけ
+- [ ] Q3：AI が中継の `APPLE_PRO_PLUS_PRODUCT_IDS` を有効にし（試験がアプリの商品 ID との一致を確かめる）、Human が D2 の deploy をもう一度 → AI の鍵なしの確認で「証拠の検証器: present」
+- [ ] Q4：AI が eas.json の `testflight-proplus-qa.env` に DEV の URL を入れ、host の型をそのアカウントに固定する（独立レビュー S2）→ commit・push → Human が EAS で `testflight-proplus-qa` を Build し TestFlight へ（GO が要る）
+- [ ] Q5：`eas env:list --environment production`（Human）に `EXPO_PUBLIC_PRO_PLUS_QA`・`EXPO_PUBLIC_AI_GATEWAY_QA_URL` が**無い**
+
+**手順（iPhone・検証用 Build・Sandbox の Apple ID）**
+1. [ ] Pro+ 未契約で AI 翻訳を開く → 「AI翻訳はPro+の機能です…」系の案内（#94）。入力・翻訳は押せない
+2. [ ] Pro+ を Sandbox で購入（#99）→ 「Pro+が有効になりました」
+3. [ ] 設定 → Pro+ → AI翻訳 → 同意 → 日本語「この財布はいくらですか？」→ 英語へ「AIで翻訳」→ **本物の訳**（模擬の注記が無い）と「AI（Anthropic の Claude）による訳です」。残りの回数が1減る
+4. [ ] 訳文の「読み上げ」→ 英語の声 → 途中で「読み上げを停止」→ すぐ止まる（#128）
+5. [ ] アプリを削除せずに「購入を復元」→ 同じく翻訳できる（X-3 の一部）
+6. [ ] 言語と方向・長い文・連打の制限・枠の到達・圏外（#129 B）。TestFlight の枠は1日テキスト20回（候補値）
+7. [ ] 停止スイッチ：Human が管理の入口で `feature:text` を止める → 「AI翻訳を一時停止しています…」→ 戻すと翻訳できる
+8. [ ] 全体予算：（任意）Sandbox の予算を小さくして使い切る → 一時停止の案内（`budget_stop`）→ 予算を戻す
+9. [ ] 取引の JWS・RevenueCat の購読の形・更新・失効（X-1〜X-4）。結果は問題メモと Vault へ
+- 中継の CPU 時間：手順 2〜3 で「AI翻訳を一時的に使えません」が続き、Cloudflare の Workers Logs に CPU 時間の超過（エラー 1102）が出たら、Free の計画では本人認証が収まらない → Workers Paid（$5/月）の判断（Human）
+- 費用：手順 3・6 は本物の Claude を呼ぶ（短文1回 約50µUSD・長文 約500µUSD）。Console の使用量を Vault へ
+- 実機：必須／Sandbox：必須／中継：DEV（本番の中継ではない。本番の確認は別）
 
 ## 問題発見時の優先順位
 

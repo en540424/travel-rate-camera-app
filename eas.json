@@ -7,7 +7,9 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "TABIRATE_IOS_LANGUAGE_MENU": "1"
+        "TABIRATE_IOS_LANGUAGE_MENU": "1",
+        "EXPO_PUBLIC_PRO_PLUS_QA": "0",
+        "EXPO_PUBLIC_AI_GATEWAY_QA_URL": "off"
       },
       "ios": {
         "resourceClass": "default"
@@ -18,7 +20,9 @@
       "distribution": "internal",
       "env": {
         "TABIRATE_IOS_LANGUAGE_MENU": "1",
-        "TABIRATE_APP_VARIANT": "dev-isolated"
+        "TABIRATE_APP_VARIANT": "dev-isolated",
+        "EXPO_PUBLIC_PRO_PLUS_QA": "0",
+        "EXPO_PUBLIC_AI_GATEWAY_QA_URL": "off"
       },
       "ios": {
         "resourceClass": "default"
@@ -26,6 +30,10 @@
     },
     "preview": {
       "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_PRO_PLUS_QA": "0",
+        "EXPO_PUBLIC_AI_GATEWAY_QA_URL": "off"
+      },
       "ios": {
         "resourceClass": "default"
       }
@@ -33,6 +41,10 @@
     "production": {
       "distribution": "store",
       "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_PRO_PLUS_QA": "0",
+        "EXPO_PUBLIC_AI_GATEWAY_QA_URL": "off"
+      },
       "ios": {
         "resourceClass": "default"
       }

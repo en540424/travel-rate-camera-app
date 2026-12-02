@@ -9,6 +9,9 @@
  *    eas.json の development-isolated だけ）：Bundle ID・ホーム画面の名前・URL scheme だけを変える。iOS はアプリごとに保存領域を分けるので、
  *    既存のアプリ（com.estep.travelratecamera）の DB・写真・設定には触れない。正式の Bundle ID は変えない。
  *    Expo の文書「Configure multiple app variants」（https://docs.expo.dev/tutorial/eas/multiple-app-variants/）の方式。
+ * 3. Pro+ の検証用の env（EXPO_PUBLIC_PRO_PLUS_QA=1・EXPO_PUBLIC_AI_GATEWAY_QA_URL）は、EAS の Build で profile が testflight-proplus-qa の時だけ許す。
+ *    それ以外の profile でこの env が入っていたら（expo.dev の環境変数の誤設定など）、Build を失敗させる（assertQaEnvOnlyInQaProfile）。
+ *    eas.json の production・preview・development・development-isolated は、この2つを中立の値（"0"・"off"）で固定している（eas.json の env が expo.dev の値に勝つ）。
  */
 const IOS_APP_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hant'];
 
@@ -59,10 +62,32 @@ function withVariant(config, name) {
   };
 }
 
+const QA_PROFILE = 'testflight-proplus-qa';
+
+/**
+ * EAS の Build（EAS_BUILD_PROFILE がある）で、Pro+ の検証用 profile 以外に QA の env が入っていたら止める（正式版に QA の接続先・権利の扱いを入れない）。
+ * 中立の値は "0"（PRO_PLUS_QA）と "off"（QA の URL）。空の値・未設定は許す。純粋関数（env を引数に取る・試験済み）。
+ */
+function assertQaEnvOnlyInQaProfile(env) {
+  const profile = env.EAS_BUILD_PROFILE;
+  if (profile === undefined || profile === '' || profile === QA_PROFILE) return;
+  const qaUrl = env.EXPO_PUBLIC_AI_GATEWAY_QA_URL;
+  const qaOn = env.EXPO_PUBLIC_PRO_PLUS_QA === '1';
+  const qaUrlSet = typeof qaUrl === 'string' && qaUrl !== '' && qaUrl !== 'off';
+  if (qaOn || qaUrlSet) {
+    throw new Error(
+      `Pro+ の検証用の環境変数（EXPO_PUBLIC_PRO_PLUS_QA=1 または EXPO_PUBLIC_AI_GATEWAY_QA_URL）が、検証用以外の profile「${profile}」の Build に入っている。` +
+        `Build を止める。expo.dev の環境変数からこの2つを外す（値は eas.json の ${QA_PROFILE} にだけ置く）（app.config.js）`,
+    );
+  }
+}
+
 module.exports = ({ config }) => {
+  assertQaEnvOnlyInQaProfile(process.env);
   let out = config;
   if (process.env.TABIRATE_IOS_LANGUAGE_MENU === '1') out = withLanguageMenu(out);
   const variant = process.env.TABIRATE_APP_VARIANT;
   if (variant !== undefined && variant !== '') out = withVariant(out, variant);
   return out;
 };
+module.exports.assertQaEnvOnlyInQaProfile = assertQaEnvOnlyInQaProfile;

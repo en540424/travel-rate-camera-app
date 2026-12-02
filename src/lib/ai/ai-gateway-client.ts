@@ -1,7 +1,7 @@
 /**
  * AI翻訳の中継への接続。どの実装を使うかを決める唯一の入口（`getAiGateway`）。
  *
- * - 中継の URL（`RESOLVED_AI_GATEWAY_URL`＝公開の `AI_GATEWAY_URL`、null の時だけ開発専用アプリの上書き）が未設定（本番の現状）→ 'unconfigured'：すべての要求が `unconfigured` を返し、画面は通常翻訳へ案内する
+ * - 中継の URL（`RESOLVED_AI_GATEWAY_URL`＝公開の `AI_GATEWAY_URL`、null の時だけ開発専用アプリの上書き・Pro+ の検証用 Build の開発用の中継への上書き）が未設定（本番の現状）→ 'unconfigured'：すべての要求が `unconfigured` を返し、画面は通常翻訳へ案内する
  * - development build（__DEV__）で未設定 → 模擬（通信しない・有料APIを呼ばない）
  * - 設定済み → HTTP／WebSocketで中継へ。鍵はアプリに入れない（中継がRevenueCatで権利を確認する）
  *
