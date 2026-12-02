@@ -1092,7 +1092,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.schedule.overlapRow': '時間重疊',
   'aiTranslate.dev.mock': '正以開發用的模擬中繼運作。譯文只是輸入內容的複本，並非真正的翻譯（不通訊、不計費）。',
   'aiTranslate.consent.title': '使用 AI 翻譯之前',
-  'aiTranslate.consent.body': 'AI 翻譯會將您輸入的文字，經由{app}的中繼伺服器傳送給 Anthropic 公司的 AI（Claude）進行翻譯。中繼伺服器不會儲存文字與譯文。Anthropic 為了查核不當使用，可能會保存一段時間，但不會用於 AI 的訓練。\n譯文是由 AI 產生的，可能會有錯誤。過敏、藥品、價格等重要事項，請向店員詢問或對照標示確認。\n未滿 18 歲的使用者，請先與家長或監護人一起閱讀本說明後再使用。\n即時語音準備中。開放使用時，會再次告知傳送對象。\n一般翻譯（翻譯分頁）在裝置內執行，不會傳送。',
+  'aiTranslate.consent.body': 'AI 翻譯會將您輸入的文字，經由{app}的中繼伺服器傳送給 Anthropic 公司的 AI（Claude）進行翻譯。中繼伺服器不會儲存文字與譯文。為了管理使用次數與查核不當使用，也會一併傳送不含姓名或聯絡方式的使用者代號。Anthropic 為了查核不當使用，可能會保存一段時間，但不會用於 AI 的訓練。\n譯文是由 AI 產生的，可能會有錯誤。過敏、藥品、價格等重要事項，請向店員詢問或對照標示確認。\n未滿 18 歲的使用者，請先與家長或監護人一起閱讀本說明後再使用。\n即時語音準備中。開放使用時，會再次告知傳送對象。\n一般翻譯（翻譯分頁）在裝置內執行，不會傳送。',
   'aiTranslate.intro': '此畫面的翻譯由 AI 而非真人進行，僅限用於翻譯。',
   'aiTranslate.consent.agree': '同意並使用 AI 翻譯',
   'aiTranslate.direction.fromJa': '日文 → 對方的語言',

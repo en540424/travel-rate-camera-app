@@ -11,6 +11,8 @@ export const AI_GATEWAY_URL: string | null = null;
  * 2026-11-26：取り込み・再生のコード（react-native-audio-api 1.0.1・src/lib/ai/voice-audio.native.ts）と中継との手順は入ったが、
  * ネイティブ依存で Build が要り、実機（TEST_CHECKLIST #100〜#105）が未確認。false の間、release の画面は音声を「準備中」にする。
  * Pro+ の購入画面はこの値で音声を「準備中」と表示する（使えない機能を利用可と書かない）。
+ * true にする時は、同意文（`aiTranslate.consent.body`・今は音声を「準備中」と説明）に音声の送り先を書き、`AI_CONSENT_VERSION`（`src/lib/ai/ai-consent.ts`）を上げる
+ * （音声は同意の版2だけを見て始まるため。2026-12-02 独立監査 N7）。
  */
 export const AI_VOICE_CAPTURE_READY = false;
 
