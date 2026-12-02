@@ -40,6 +40,7 @@ export const en: Record<MessageKey, DictValue> = {
   'aiTranslate.result.mockHeading': 'Development mock result (not a translation)',
   'aiTranslate.result.mockNote': 'The real translation engine is not connected. Below is a copy of your input, and read-aloud uses the input language. Translation quality, networking and cost are unverified.',
   'aiTranslate.result.original': 'Original: {text}',
+  'aiTranslate.speech.speaking': 'Reading aloud. Tap the button below to stop.',
   'language.name.ja': 'Japanese',
   'language.name.en': 'English',
   'language.name.ko': 'Korean',

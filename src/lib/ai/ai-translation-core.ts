@@ -70,6 +70,16 @@ export function speechForResult(
   return { text, language: lang === 'ja' ? 'ja-JP' : lang };
 }
 
+/**
+ * 読み上げの声を選ぶための言語コード（'ja'・'en'・'zh-Hans' 等。翻訳タブの声の設定・`resolveVoiceSelection`・`resolveTtsRate` と同じ形）。
+ * `speechForResult` の language と同じ言語を指す（本物の中継＝訳した先・模擬＝入力の言語）。
+ * 2026-12-02：AI翻訳は 'zh-Hans'・'zh-Hant' を声の解決を通さずに渡していた（iOS の声は 'zh-CN'・'zh-TW' で、無音になり得る）
+ */
+export function speechVoiceCode(req: Pick<TextTranslateRequest, 'direction' | 'partnerLang'>, mock: boolean): string {
+  const { source, target } = languagePair(req);
+  return mock ? source : target;
+}
+
 // ── 利用量（サーバーの値） ──
 
 export type AiQuota = {

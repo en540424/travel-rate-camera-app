@@ -6,8 +6,8 @@
  * - リアルタイム音声は use-voice-session（マイク → 中継 → 訳の音声の再生）。release では AI_VOICE_CAPTURE_READY が真に
  *   なるまで「準備中」（実機で確かめる前に利用可と見せない）。操作方式（H-P9）は未確定で、今の「始める・終了」は仮の形
  */
-import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, ScrollView, View } from 'react-native';
 
 import { AccessNotice, Chip, Notice, pp } from '@/components/proplus/proplus-ui';
@@ -19,19 +19,22 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { AI_VOICE_CAPTURE_READY } from '@/config/ai-gateway';
+import { resolveTtsRate, resolveVoiceSelection } from '@/config/speech-locales';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
 import { useProPlusAccess } from '@/hooks/use-proplus';
 import { useVoiceSession } from '@/hooks/use-voice-session';
 import { useT, type MessageKey } from '@/i18n';
 import { hasAiConsent, saveAiConsent } from '@/lib/ai/ai-consent';
 import { getAiGateway } from '@/lib/ai/ai-gateway-client';
+import { AI_SPEECH_IDLE, aiSpeechPressAction, aiSpeechReducer, isAiSpeechActive, type AiSpeechEvent } from '@/lib/ai/ai-speech-core';
 import {
   countChars, DEFAULT_TEXT_MAX_CHARS, describeAiError, describeClosedReason, describeVoiceIssue, formatDurationMs, formatQuota, languagePair, mergeQuota,
-  keepIdempotencyKey, shouldRetryText, speechForResult, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type VoicePhase,
+  keepIdempotencyKey, shouldRetryText, speechForResult, speechVoiceCode, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type VoicePhase,
 } from '@/lib/ai/ai-translation-core';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { newLocalId } from '@/lib/proplus/proplus-store-core';
-import { speakText, stopSpeaking } from '@/lib/speech-synthesis-service';
+import { getSpeechSynthesisEnvironment, speakText, stopSpeaking } from '@/lib/speech-synthesis-service';
+import { getVoicePreferences } from '@/lib/tts-voice-preferences';
 
 const KEYBOARD_BAR_ID = 'proplus-ai-translate';
 
@@ -53,6 +56,9 @@ export default function AiTranslateScreen() {
   const access = useProPlusAccess();
   const gateway = getAiGateway();
   const usable = canEditProPlusData(access);
+  // 中継が未設定（release で AI_GATEWAY_URL=null）の間は「準備中」で、入力・同意・翻訳・音声を押せない（2026-12-02 公開準備：
+  // 以前は押すと「準備中」のエラーが出るだけで、存在しない送信先への同意も求めていた）。模擬（開発の Build）と本物の中継では今までどおり
+  const offered = gateway.kind !== 'unconfigured';
   const [consent, setConsent] = useState<boolean | null>(null);
   const [direction, setDirection] = useState<AiDirection>('from_ja');
   const [partner, setPartner] = useState('en');
@@ -71,11 +77,27 @@ export default function AiTranslateScreen() {
   const voiceReady = AI_VOICE_CAPTURE_READY || __DEV__;
   // 同じ本文の再送は同じキー（サーバーで二重に消費されない）。本文が変わったら新しいキー
   const keyRef = useRef<{ body: string; key: string } | null>(null);
+  // 訳文の読み上げ（ai-speech-core）。押した瞬間の判定に使うため、最新の状態は ref に持ち、表示用に state へ写す
+  const speechRef = useRef(AI_SPEECH_IDLE);
+  const [speech, setSpeech] = useState(AI_SPEECH_IDLE);
+  const sendSpeech = useCallback((event: AiSpeechEvent) => {
+    const next = aiSpeechReducer(speechRef.current, event);
+    speechRef.current = next;
+    setSpeech(next);
+    return next;
+  }, []);
+  /** 読み上げを止める（画面を離れる・新しい訳文・リアルタイム音声の開始）。何も読んでいなくても OS の停止は呼ぶ（冪等） */
+  const stopSpeech = useCallback(() => {
+    sendSpeech({ type: 'stop' });
+    void stopSpeaking();
+  }, [sendSpeech]);
 
   useEffect(() => {
     void hasAiConsent().then(setConsent);
-    return () => { void stopSpeaking(); };
   }, []);
+
+  // 別の画面へ進む・戻る（画面がフォーカスを失う）・画面を閉じる時は読み上げを止める（2026-12-02 Human 依頼）
+  useFocusEffect(useCallback(() => () => stopSpeech(), [stopSpeech]));
 
   // 残量の照会も利用者のIDを中継へ送るため、同意の後で、Pro+ を使える時だけ行う
   // （契約の無い利用者が照会すると、中継に「Pro+ でない」と覚えさせる経路になる。2026-11-25 検収 S4）
@@ -95,6 +117,8 @@ export default function AiTranslateScreen() {
     if (!consent) { setError('consent_required'); return; }
     const body = `${direction}|${partner}|${text}`;
     if (keyRef.current?.body !== body) keyRef.current = { body, key: newLocalId() };
+    // 前の訳文の読み上げは止める（新しい訳文が出た後に前の文を読み続けない）
+    stopSpeech();
     setBusy(true);
     setError(null);
     let attempt = 0;
@@ -111,22 +135,47 @@ export default function AiTranslateScreen() {
     setBusy(false);
   }
 
-  async function speak() {
+  /** 読み上げ／停止のボタン。読み上げ中（開始待ちを含む）に押すと即時に止める */
+  async function pressSpeech() {
+    if (aiSpeechPressAction(speechRef.current) === 'stop') {
+      sendSpeech({ type: 'press' });
+      await stopSpeaking();
+      return;
+    }
     if (!result) return;
+    const { token } = sendSpeech({ type: 'press' });
+    const mock = gateway.kind === 'mock';
+    const req = { direction: result.direction, partnerLang: result.partner };
     // 模擬の時は印を除いた本文を入力の言語の声で読む（`speechForResult`・2026-12-02 実機：日本語の文を英語の声で読んでいた）
-    const s = speechForResult(result.text, { direction: result.direction, partnerLang: result.partner }, gateway.kind === 'mock');
-    await speakText({ text: s.text, language: s.language }, { onStart: () => {}, onFinish: () => {}, onError: () => {} });
+    const s = speechForResult(result.text, req, mock);
+    // 声は翻訳タブと同じ入口で選ぶ（利用者が選んだ声 → Enhanced → OS の既定。'zh-Hans'→'zh-CN' 等の地域付きへ寄せる）
+    const code = speechVoiceCode(req, mock);
+    const [env, prefs] = await Promise.all([getSpeechSynthesisEnvironment(), getVoicePreferences()]);
+    if (speechRef.current.token !== token) return; // 準備の間に止められた・画面を離れた
+    const selection = env.available ? resolveVoiceSelection(code, prefs[code] ?? null, env.voices) : null;
+    if (!selection) { sendSpeech({ type: 'failed', token, issue: 'unsupported' }); return; }
+    const started = await speakText(
+      { text: s.text, language: selection.language, voiceIdentifier: selection.voiceIdentifier, rate: resolveTtsRate(code) },
+      {
+        onStart: () => sendSpeech({ type: 'started', token }),
+        onFinish: () => sendSpeech({ type: 'finished', token }),
+        onError: () => sendSpeech({ type: 'failed', token, issue: 'failed' }),
+      },
+    );
+    if (started === 'failed') sendSpeech({ type: 'failed', token, issue: 'failed' });
+    else if (started === 'cancelled') sendSpeech({ type: 'cancelled', token });
   }
 
   function startVoice() {
     if (!consent) { setError('consent_required'); return; }
-    void stopSpeaking();
+    stopSpeech();
     void session.start();
   }
 
   const err = error ? describeAiError(error, t) : voice.localIssue ? describeVoiceIssue(voice.localIssue, t) : voice.error ? describeAiError(voice.error, t) : null;
   const voiceActive = voice.phase === 'active' || voice.phase === 'connecting' || voice.phase === 'reconnecting' || voice.phase === 'draining';
   const n = countChars(text.trim());
+  const speaking = isAiSpeechActive(speech);
 
   return (
     <>
@@ -142,7 +191,7 @@ export default function AiTranslateScreen() {
       {gateway.kind === 'unconfigured' && <Notice>{t('aiTranslation.error.unconfigured')}</Notice>}
       <ThemedText style={pp.muted}>{formatQuota(quota, t)}</ThemedText>
 
-      {consent === false && (
+      {consent === false && offered && (
         <SectionCard>
           <ThemedText style={pp.h2}>{t('aiTranslate.consent.title')}</ThemedText>
           <ThemedText style={pp.muted}>{t('aiTranslate.consent.body', { app: t('app.name') })}</ThemedText>
@@ -151,11 +200,11 @@ export default function AiTranslateScreen() {
       )}
 
       <View style={pp.chips}>
-        <Chip label={t('aiTranslate.direction.fromJa')} selected={direction === 'from_ja'} onPress={() => { if (!voiceActive) setDirection('from_ja'); }} />
-        <Chip label={t('aiTranslate.direction.toJa')} selected={direction === 'to_ja'} onPress={() => { if (!voiceActive) setDirection('to_ja'); }} />
+        <Chip label={t('aiTranslate.direction.fromJa')} selected={direction === 'from_ja'} onPress={() => { if (!voiceActive) { stopSpeech(); setDirection('from_ja'); } }} />
+        <Chip label={t('aiTranslate.direction.toJa')} selected={direction === 'to_ja'} onPress={() => { if (!voiceActive) { stopSpeech(); setDirection('to_ja'); } }} />
       </View>
       <View style={pp.chips}>
-        {PARTNER_LANGS.map((l) => <Chip key={l} label={getLanguageDisplayName(l, t)} selected={partner === l} onPress={() => { if (!voiceActive) setPartner(l); }} />)}
+        {PARTNER_LANGS.map((l) => <Chip key={l} label={getLanguageDisplayName(l, t)} selected={partner === l} onPress={() => { if (!voiceActive) { stopSpeech(); setPartner(l); } }} />)}
       </View>
 
       <ThemedText style={pp.h2}>{t('aiTranslate.text.heading')}</ThemedText>
@@ -164,13 +213,13 @@ export default function AiTranslateScreen() {
         value={text}
         onChangeText={setText}
         multiline
-        editable={usable}
+        editable={usable && offered}
         placeholder={t('aiTranslate.text.placeholder')}
         inputAccessoryViewID={KEYBOARD_BAR_ID}
         // 入力中の文を見ながら打てるように、数行の高さを取る（長い時は欄の中で送る）
         inputStyle={{ minHeight: 96, maxHeight: 200, textAlignVertical: 'top' }}
       />
-      <PrimaryButton title={t('aiTranslate.text.translate')} onPress={() => { Keyboard.dismiss(); void translate(); }} loading={busy} disabled={!usable || busy || n === 0} />
+      <PrimaryButton title={t('aiTranslate.text.translate')} onPress={() => { Keyboard.dismiss(); void translate(); }} loading={busy} disabled={!usable || !offered || busy || n === 0} />
       {result && (
         <SectionCard>
           {/* 結果の見出し：向き（日本語 → 英語 等）。模擬の時は「翻訳ではない」ことを本文と分けて先に出す */}
@@ -186,7 +235,23 @@ export default function AiTranslateScreen() {
             {gateway.kind === 'mock' ? speechForResult(result.text, { direction: result.direction, partnerLang: result.partner }, true).text : result.text}
           </ThemedText>
           <ThemedText style={pp.muted}>{t('aiTranslate.result.original', { text: result.source })}</ThemedText>
-          <GhostButton title={t('translation.speak.label')} tone="primary" onPress={speak} />
+          {/* 読み上げ中は「停止」のボタン（塗り）と状態の行に変わる。押すと即時に止まる */}
+          {speaking ? (
+            <>
+              <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('aiTranslate.speech.speaking')}</ThemedText>
+              <PrimaryButton title={t('translation.speak.stopLabel')} onPress={() => { void pressSpeech(); }} />
+            </>
+          ) : (
+            <SecondaryButton
+              title={t('translation.speak.label')}
+              onPress={() => { void pressSpeech(); }}
+              // リアルタイム音声の間は読み上げを始めない（音が重なる）
+              disabled={voiceActive}
+            />
+          )}
+          {!speaking && speech.issue && (
+            <ThemedText style={pp.muted}>{t(speech.issue === 'unsupported' ? 'translation.tts.unsupported' : 'translation.tts.failed')}</ThemedText>
+          )}
         </SectionCard>
       )}
 
@@ -204,7 +269,7 @@ export default function AiTranslateScreen() {
       {voiceActive ? (
         <SecondaryButton title={t('aiTranslate.voice.stop')} onPress={session.stop} disabled={voice.phase === 'draining'} />
       ) : (
-        <PrimaryButton title={t('aiTranslate.voice.start')} onPress={startVoice} disabled={!usable || !voiceReady} />
+        <PrimaryButton title={t('aiTranslate.voice.start')} onPress={startVoice} disabled={!usable || !offered || !voiceReady} />
       )}
       {voice.playing && <GhostButton title={t('aiTranslate.voice.stopPlayback')} tone="primary" onPress={session.stopPlayback} />}
 

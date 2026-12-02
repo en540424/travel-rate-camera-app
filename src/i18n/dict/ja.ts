@@ -43,6 +43,7 @@ export const ja = {
   'aiTranslate.result.mockHeading': '開発用の模擬の結果（翻訳ではありません）',
   'aiTranslate.result.mockNote': '本番の翻訳エンジンは未接続です。下は入力の写しで、読み上げも入力の言語の声で読みます。翻訳の品質・通信・費用は未確認です。',
   'aiTranslate.result.original': '原文：{text}',
+  'aiTranslate.speech.speaking': '読み上げ中です。止める時は下のボタンを押してください',
   'language.name.ja': '日本語',
   'language.name.en': '英語',
   'language.name.ko': '韓国語',

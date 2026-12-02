@@ -40,6 +40,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'aiTranslate.result.mockHeading': '開發用模擬結果（並非翻譯）',
   'aiTranslate.result.mockNote': '正式的翻譯引擎尚未連接。下方是輸入內容的複本，朗讀也會使用輸入語言的聲音。翻譯品質、通訊與費用尚未確認。',
   'aiTranslate.result.original': '原文：{text}',
+  'aiTranslate.speech.speaking': '正在朗讀。要停止請按下方的按鈕。',
   'language.name.ja': '日文',
   'language.name.en': '英文',
   'language.name.ko': '韓文',

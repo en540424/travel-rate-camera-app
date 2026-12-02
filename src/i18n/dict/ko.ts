@@ -40,6 +40,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'aiTranslate.result.mockHeading': '개발용 모의 결과(번역이 아닙니다)',
   'aiTranslate.result.mockNote': '실제 번역 엔진은 연결되어 있지 않습니다. 아래는 입력의 복사본이며, 읽어 주기도 입력 언어의 음성으로 읽습니다. 번역 품질·통신·비용은 확인되지 않았습니다.',
   'aiTranslate.result.original': '원문: {text}',
+  'aiTranslate.speech.speaking': '읽어 주는 중입니다. 멈추려면 아래 버튼을 누르세요.',
   'language.name.ja': '일본어',
   'language.name.en': '영어',
   'language.name.ko': '한국어',
