@@ -29,10 +29,12 @@ export function resolveDevGatewayUrl(input: { isDev: boolean; variant: unknown; 
 }
 
 /**
- * QA（Pro+ の検証用 Build）が接続してよい中継の host。開発用の中継 Worker（`tabirate-ai-gateway-dev`）の workers.dev だけ（本番の中継・独自ドメイン・IP・localhost は通さない）。
- * 今の `<label>` は任意の workers.dev のアカウント。開発用の中継を deploy した後に、自分のアカウントの subdomain ひとつに絞る（独立監査 S2）。今は絞らない。
+ * QA（Pro+ の検証用 Build）が接続してよい中継の host。自分の Cloudflare アカウント（workers.dev の subdomain `wandering-limit-f916`）の
+ * 開発用の中継 Worker（`tabirate-ai-gateway-dev`）ひとつだけ（完全一致）。本番の中継・他のアカウントの同名の Worker・独自ドメイン・IP・localhost は通さない。
+ * 2026-12-02 に Human が deploy した URL に絞った（独立監査 S2：任意のアカウントの同名の Worker へ StoreKit の取引を送らない）。
+ * アカウントの subdomain を変えたら、ここと eas.json の `testflight-proplus-qa.env` と試験を一緒に直す。
  */
-const QA_GATEWAY_HOST_PATTERN = /^tabirate-ai-gateway-dev\.[a-z0-9-]+\.workers\.dev$/;
+export const QA_GATEWAY_HOST = 'tabirate-ai-gateway-dev.wandering-limit-f916.workers.dev';
 
 /**
  * Pro+ の検証用 Build（`testflight-proplus-qa`）だけが、開発用の中継（Cloudflare Workers）へ接続するための上書き（純粋関数・試験済み）。
@@ -45,7 +47,7 @@ const QA_GATEWAY_HOST_PATTERN = /^tabirate-ai-gateway-dev\.[a-z0-9-]+\.workers\.
  * 2. 値が文字列で、前後の空白を除いて空でなく、内部に空白・制御文字がない
  * 3. `https:` の URL で、ユーザー名・パスワード・ポート・クエリ・フラグメントを含まない（`?`・`#` を含む生の文字列も捨てる）
  * 4. パスは空か `/` だけ
- * 5. 解析した URL の hostname が `QA_GATEWAY_HOST_PATTERN`（`tabirate-ai-gateway-dev.<label>.workers.dev`）に合う（開発用の中継の Worker だけ）
+ * 5. 解析した URL の hostname が `QA_GATEWAY_HOST`（自分のアカウントの開発用の中継の Worker）と完全に一致する
  * 返す値は、解析した hostname から組み直した `https://<hostname>`（生の文字列は返さない。末尾の `/` は付かない）。
  */
 export function resolveQaGatewayUrl(input: { qa: unknown; raw: unknown; isDev: unknown; variant: unknown }): string | null {
@@ -76,6 +78,6 @@ export function resolveQaGatewayUrl(input: { qa: unknown; raw: unknown; isDev: u
   const rawPath = afterScheme.slice(authority.length);
   if (rawPath !== '' && rawPath !== '/') return null;
   if (url.pathname !== '/') return null;
-  if (!QA_GATEWAY_HOST_PATTERN.test(url.hostname)) return null;
+  if (url.hostname !== QA_GATEWAY_HOST) return null;
   return `https://${url.hostname}`;
 }

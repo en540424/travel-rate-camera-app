@@ -5,7 +5,7 @@
  * 1. 開発専用の上書き（`__DEV__` ＋ 開発専用アプリ `dev-isolated` ＋ `EXPO_PUBLIC_AI_GATEWAY_DEV_URL` が https）。判定は `ai-gateway-dev-url-core.ts` の `resolveDevGatewayUrl`。release では `__DEV__` が false なので常に無視される
  * 2. QA の上書き（Pro+ の検証用 Build＝`PRO_PLUS_QA` の時だけ。`EXPO_PUBLIC_AI_GATEWAY_QA_URL`）。判定は同じファイルの `resolveQaGatewayUrl`：
  *    実機の release の Bundle（`__DEV__` が false）で、アプリの種類が未設定（`.dev` の開発専用アプリ・開発サーバーでは使わない）。
- *    解析した hostname が開発用の中継 Worker（`tabirate-ai-gateway-dev.<label>.workers.dev`）の形に合う https の URL だけ通す。本番の中継・独自ドメイン・IP・localhost は通らない
+ *    解析した hostname が自分のアカウントの開発用の中継 Worker（`QA_GATEWAY_HOST`）と完全に一致する https の URL だけ通す。本番の中継・他のアカウント・独自ドメイン・IP・localhost は通らない
  *
  * 二重の壁：開発用の中継（APPLE_ENVIRONMENTS=Sandbox）は Sandbox の取引だけを受け付け、本物（Production）の購入には使えない。
  * ただしこの壁が止めるのは「使うこと」で、「接続すること」ではない。QA の上書きが通れば、アプリは Sandbox の署名つきの取引（JWS）を先に中継へ送り、中継が拒否するのはその後。

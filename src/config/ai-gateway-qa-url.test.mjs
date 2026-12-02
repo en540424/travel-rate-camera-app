@@ -1,7 +1,7 @@
 /**
  * Pro+ の検証用 Build（testflight-proplus-qa）だけが、開発用の中継（Cloudflare Workers）へ接続する上書き。
  * - 純粋関数 `resolveQaGatewayUrl`：実機の release の Bundle（isDev=false）・アプリの種類なし（variant=undefined）・qa が true で、
- *   https・認証情報なし・ポートなし・クエリなし・パスなしで、解析した hostname が `tabirate-ai-gateway-dev.<label>.workers.dev` の形に合う時だけ URL を返す。それ以外は null
+ *   https・認証情報なし・ポートなし・クエリなし・パスなしで、解析した hostname が自分のアカウントの開発用の中継（QA_GATEWAY_HOST）と完全に一致する時だけ URL を返す。それ以外は null
  * - 公開の設定は変わらない：AI_GATEWAY_URL=null・優先順位は 公開 ?? 開発専用 ?? QA・上書きの env はドット記法で読む
  * - eas.json の守り：QA が有効になる値（PRO_PLUS_QA="1"・QA の URL が resolveQaGatewayUrl を通る値）は testflight-proplus-qa の有効な env（extends を辿った結果）にだけある。
  *   正式版（production）・preview・development・development-isolated は、expo.dev の環境変数が入っても eas.json の env が勝つよう、中立の値（"0"・"off"）で固定する
@@ -17,11 +17,11 @@ import { fileURLToPath } from 'node:url';
 
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const require = createRequire(import.meta.url);
-const { resolveQaGatewayUrl } = await import('./ai-gateway-dev-url-core.ts');
+const { resolveQaGatewayUrl, QA_GATEWAY_HOST } = await import('./ai-gateway-dev-url-core.ts');
 const root = new URL('../../', import.meta.url);
 const read = (f) => readFileSync(new URL(f, root), 'utf8');
 
-const HOST = 'tabirate-ai-gateway-dev.example-account.workers.dev';
+const HOST = 'tabirate-ai-gateway-dev.wandering-limit-f916.workers.dev';
 // 実機の release の Bundle（__DEV__=false）・アプリの種類なし（.dev の開発専用アプリではない）・QA ビルド
 const good = { isDev: false, variant: undefined, qa: true, raw: `https://${HOST}` };
 
@@ -30,13 +30,18 @@ test('QA ビルド＋開発用の中継の https の URL は通る（末尾の /
   equal(resolveQaGatewayUrl({ ...good, raw: `https://${HOST}/` }), `https://${HOST}`);
   equal(resolveQaGatewayUrl({ ...good, raw: `  https://${HOST}/  ` }), `https://${HOST}`);
   equal(resolveQaGatewayUrl({ ...good, raw: `HTTPS://${HOST.toUpperCase()}` }), `https://${HOST}`, '大文字は URL が小文字に直す');
-  equal(resolveQaGatewayUrl({ ...good, raw: 'https://tabirate-ai-gateway-dev.a1-b2.workers.dev' }), 'https://tabirate-ai-gateway-dev.a1-b2.workers.dev');
+  equal(QA_GATEWAY_HOST, HOST, '接続先は2026-12-02に deploy した自分のアカウントの開発用の中継ひとつ');
 });
 
 test('host が開発用の中継の Worker でないものは通らない（本番の中継・独自ドメイン・IP・localhost・似せた host・大文字小文字の細工）', () => {
   for (const host of [
     'tabirate-ai-gateway.example-account.workers.dev', // 本番の中継
     'tabirate-ai-gateway-dev.workers.dev', // アカウントの label がない
+    'tabirate-ai-gateway-dev.a1-b2.workers.dev', // 他のアカウントの同名の Worker（独立監査 S2）
+    'tabirate-ai-gateway-dev.example-account.workers.dev', // 他のアカウント
+    'tabirate-ai-gateway-dev.wandering-limit-f917.workers.dev', // 1文字違い
+    'tabirate-ai-gateway.wandering-limit-f916.workers.dev', // 自分のアカウントの本番の名前
+    'other-worker.wandering-limit-f916.workers.dev', // 自分のアカウントの他の Worker
     'tabirate-ai-gateway-dev.workers.dev.evil.com',
     'tabirate-ai-gateway-dev.example-account.workers.dev.evil.com',
     'evil.com',
@@ -200,7 +205,10 @@ test('eas.json：testflight-proplus-qa は PRO_PLUS_QA="1" を持ち、QA の UR
 test('eas.json の確認の関数そのものの確認：QA の profile は production を extends し、その env を有効な env として拾う', () => {
   // 守りの関数が extends を辿っていることを、今の eas.json で確かめる（循環・欠けた親は effectiveEnv が失敗にする）
   equal(effectiveEnv(QA_PROFILE).TABIRATE_IOS_LANGUAGE_MENU, undefined);
-  equal(effectiveEnv(QA_PROFILE)[QA_URL_VAR], 'off', '親（production）の env を拾っている');
+  for (const k of Object.keys(eas.production.env)) ok(k in effectiveEnv(QA_PROFILE), `親（production）の env の ${k} を拾っている`);
+  // 子（QA）の env が親の中立の値に勝つ
+  equal(effectiveEnv(QA_PROFILE)[QA_URL_VAR], eas[QA_PROFILE].env[QA_URL_VAR] ?? 'off');
+  equal(effectiveEnv(QA_PROFILE).EXPO_PUBLIC_PRO_PLUS_QA, '1');
   deepEqual(chain(QA_PROFILE), [QA_PROFILE, 'production']);
 });
 

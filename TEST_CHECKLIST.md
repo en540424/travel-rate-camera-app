@@ -1653,7 +1653,8 @@
 - [ ] Q2：ASC に Pro+ の2商品（商品 ID・購読グループ・Sandbox で買える価格は Human の判断）・RevenueCat に Entitlement `pro_plus`・Offering `pro_plus`（`default` に入れない）・Products の紐づけ
 - [ ] Q3：AI が中継の `APPLE_PRO_PLUS_PRODUCT_IDS` を有効にし（試験がアプリの商品 ID との一致を確かめる）、Human が D2 の deploy をもう一度 → AI の鍵なしの確認で「証拠の検証器: present」
 - [ ] Q4：AI が eas.json の `testflight-proplus-qa.env` に DEV の URL を入れ、host の型をそのアカウントに固定する（独立レビュー S2）→ commit・push → Human が EAS で `testflight-proplus-qa` を Build し TestFlight へ（GO が要る）
-- [ ] Q5：`eas env:list --environment production`（Human）に `EXPO_PUBLIC_PRO_PLUS_QA`・`EXPO_PUBLIC_AI_GATEWAY_QA_URL` が**無い**
+  - 2026-12-03：Human が DEV を deploy（`https://tabirate-ai-gateway-dev.wandering-limit-f916.workers.dev`）。AI の鍵なしの確認＝閉じている（`/v1` 503 unconfigured・管理 404・Secret はまだ無い）。AI 側（eas.json に URL・host を完全一致に固定）は済み。Q1 の D3〜D7・Q2・Q3 と Human の Build は未
+- [ ] Q5：`npx eas-cli env:list production`（Human）に `EXPO_PUBLIC_PRO_PLUS_QA`・`EXPO_PUBLIC_AI_GATEWAY_QA_URL` が**無い**
 
 **手順（iPhone・検証用 Build・Sandbox の Apple ID）**
 1. [ ] Pro+ 未契約で AI 翻訳を開く → 「AI翻訳はPro+の機能です…」系の案内（#94）。入力・翻訳は押せない

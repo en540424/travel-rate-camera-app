@@ -53,7 +53,8 @@
       "extends": "production",
       "environment": "production",
       "env": {
-        "EXPO_PUBLIC_PRO_PLUS_QA": "1"
+        "EXPO_PUBLIC_PRO_PLUS_QA": "1",
+        "EXPO_PUBLIC_AI_GATEWAY_QA_URL": "https://tabirate-ai-gateway-dev.wandering-limit-f916.workers.dev"
       }
     }
   },
