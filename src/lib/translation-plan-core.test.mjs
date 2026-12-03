@@ -896,4 +896,119 @@ test('U3 は画面につながない：hook を呼ぶのはテストだけ。cor
   deepEqual(storeUsers, []);
 });
 
+// ─── 単位 A：U2 の検品の指摘の直し ───────────────────────────────────────────────
+
+test('中黒（U+30FB）・長音符（U+30FC）・半角の長音符（U+FF70）だけではかなの行にしない（general）。legacy の今の関数は変えない', () => {
+  const MID = cp(0x30fb);
+  const LONG = cp(0x30fc);
+  const HALF_LONG = cp(0xff70);
+  // 今の detectDominantScript は、この3文字が1つあるだけで kana にする（変えない）。general はかなにしない
+  const EXCEPTIONS = [
+    ['김밥' + MID + '라면', 'hangul'],
+    ['牛肉麵' + MID + '水餃', 'han'],
+    ['牛肉麵' + LONG + '水餃', 'han'],
+    ['AB' + MID + 'CD', 'latin'],
+    ['ราคา' + MID + 'ปกติ', 'thai'],
+    ['김밥' + HALF_LONG + '라면', 'hangul'],
+  ];
+  for (const [text, script] of EXCEPTIONS) {
+    equal(detectDominantScript(text), 'kana', `今の関数は変えない ${JSON.stringify(text)}`);
+    equal(detectLineScript(text), script, JSON.stringify(text));
+  }
+  // この3文字だけの行・数字と記号だけの行は none
+  for (const text of [MID, LONG, HALF_LONG, MID + LONG, '12' + MID + '50', LONG + LONG]) equal(detectLineScript(text), 'none', JSON.stringify(text));
+  // かなが1文字でもあれば kana（中黒・長音符があっても）
+  for (const text of ['コーヒー' + MID + 'ケーキ', 'ラーメン', '牛肉' + MID + 'ぎょうざ', '김밥' + MID + 'ラ', '牛肉麵' + MID + 'ｱ', 'ｺｰﾋｰ']) equal(detectLineScript(text), 'kana', JSON.stringify(text));
+  // 漢字とラテン文字が同じ数の行は、並びの先（han）
+  equal(detectLineScript('AB 牛肉'), 'han');
+  equal(detectLineScript('牛肉 AB'), 'han');
+  equal(detectLineScript('ABC 牛肉'), 'latin');
+});
+
+test('中黒・長音符の行の訳元（general）：ko×KRW の 김밥・라면 は訳さない／en×TWD の 牛肉麵・水餃 は zh-Hant／en×KRW の 김밥・라면 は ko／ja の コーヒー・ケーキ は今までどおり', () => {
+  const MID = cp(0x30fb);
+  const kimbap = '김밥' + MID + '라면';
+  const noodles = '牛肉麵' + MID + '水餃';
+  const coffee = 'コーヒー' + MID + 'ケーキ';
+  equal(resolveLineSource(kimbap, resolveTranslationPlan('KRW', 'ko')), null);
+  equal(resolveLineSource(noodles, resolveTranslationPlan('TWD', 'en')), 'zh-Hant');
+  equal(resolveLineSource(kimbap, resolveTranslationPlan('KRW', 'en')), 'ko');
+  equal(resolveLineSource(coffee, resolveTranslationPlan('JPY', 'en')), 'ja');
+  equal(resolveLineSource(coffee, resolveTranslationPlan('JPY', 'ko')), 'ja');
+  equal(resolveLineSource(coffee, resolveTranslationPlan('TWD', 'en')), 'ja');
+  equal(resolveLineSource('ー', resolveTranslationPlan('JPY', 'en')), null);
+  equal(resolveLineSource(MID, resolveTranslationPlan('JPY', 'en')), null);
+  // 表示 ja × 今の7通貨は legacy（別の関数）なので、この3文字の行の結果は今のまま
+  for (const local of SEVEN) {
+    for (const text of [kimbap, noodles, coffee, MID, 'ー']) {
+      const plan = resolveTranslationPlan(local, 'ja');
+      const oldPrimary = getTranslationSourceLanguage(local);
+      equal(resolveLineSource(text, plan), oldPrimary == null ? null : resolveSourceLanguageForText(text, oldPrimary, 'ja'), `${local} ${JSON.stringify(text)}`);
+    }
+  }
+  // 全13表示言語 × 33通貨：この3文字の行を訳元＝訳先にしない
+  for (const display of APP_LANGUAGES) {
+    for (const local of CURRENCY_CODES) {
+      const plan = resolveTranslationPlan(local, display);
+      for (const text of [kimbap, noodles, coffee]) {
+        const source = resolveLineSource(text, plan);
+        if (source != null) notEqual(source, plan.target, `${display}×${local}`);
+      }
+    }
+  }
+});
+
+test('主な訳元は OCR が読む文字種を先に見る：ja×HKD は en（zh-Hant は OCR が読まない）・ja×AED は en・ja×SGD は en。ja×INR は en。読む文字種に訳元が無ければ読まない文字種も見る', () => {
+  const g = (local, target) => primarySource(resolveTranslationPlan(local, target));
+  equal(g('HKD', 'ja'), 'en');
+  equal(g('AED', 'ja'), 'en');
+  equal(g('SGD', 'ja'), 'en');
+  equal(g('INR', 'ja'), 'en');
+  equal(g('MYR', 'ja'), 'en');
+  equal(g('CAD', 'ja'), 'en');
+  // 読む文字種（latin）に訳元が無い時は、読まない文字種（han・arabic・devanagari）の訳元
+  equal(g('HKD', 'en'), 'zh-Hant');
+  equal(g('AED', 'en'), 'ar');
+  equal(g('INR', 'en'), 'hi');
+  equal(g('SGD', 'en'), 'zh-Hans');
+  // 13表示言語 × 33通貨：読む文字種に訳元がある組では、primary はその文字種の訳元（読まない文字種の訳元を先にしない）
+  for (const { display, local, plan } of PAIRS) {
+    const readableSources = scriptsOf(plan)
+      .filter((script) => plan.readableScripts.has(script))
+      .map((script) => scriptSource(script, plan.languages, plan.target, plan.chosen))
+      .filter((source) => source != null);
+    if (readableSources.length > 0) equal(primarySource(plan), readableSources[0], `${display}×${local}`);
+  }
+});
+
+const SCRIPT_KEYS = Object.keys(SAMPLE_BY_SCRIPT).filter((script) => script !== 'none');
+
+test('設計上の限界：訳先と同じ文字種の別の現地の言語を訳元にする組は、文字からは区別できない（general・chosen なし）。OCR が読む文字種で 234 件・読まない文字種も入れて 242 件', () => {
+  // 数え方：general の計画（表示言語 × 通貨）ごと・文字種ごとに、訳先がその文字種を使い（訳先は現地の言語に入らないので④で止まらない）、その文字種の行の訳元が null でない組
+  let readable = 0;
+  let all = 0;
+  for (const { plan } of PAIRS) {
+    for (const script of SCRIPT_KEYS) {
+      const targetUsesScript = scriptOfLocalLanguage(plan.target) === script || (script === 'han' && plan.target === 'ja');
+      if (!targetUsesScript || resolveLineSource(SAMPLE_BY_SCRIPT[script], plan) == null) continue;
+      all += 1;
+      if (plan.readableScripts.has(script)) readable += 1;
+      // 訳先が現地の言語に入る組は④で訳さない。ここに数えるのは入らない組だけ
+      ok(!plan.languages.includes(plan.target));
+    }
+  }
+  equal(readable, 234);
+  equal(all, 242);
+  // 現地の言語を選べば（U8）、選んだ言語の文字種の行は選んだ言語として決まる（区別はできないが、利用者が決める）
+});
+
+test('文字種の判定の限り（設計書 §8）：アラビア・インドの数字だけの行は arabic・devanagari／全角のラテン文字と結合記号だけの行は none／× はラテン文字', () => {
+  equal(detectLineScript(cp(0x661) + cp(0x662)), 'arabic');
+  equal(detectLineScript(cp(0x967) + cp(0x968)), 'devanagari');
+  equal(detectLineScript(cp(0xff21) + cp(0xff22)), 'none');
+  equal(detectLineScript(cp(0x301) + cp(0x300)), 'none');
+  equal(detectLineScript(cp(0xd7) + '2'), 'latin');
+  equal(detectLineScript(cp(0xf7) + '2'), 'latin');
+});
+
 void cp;

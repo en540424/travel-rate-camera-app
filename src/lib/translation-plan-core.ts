@@ -101,22 +101,23 @@ function isLegacyLocal(local: CurrencyCode): local is keyof typeof LEGACY_JA_SOU
 // MARK: - 文字種
 
 // 正規表現の範囲は \u の書き方で持つ（日本語の直書きの数に入れない・後読みを使わない）
-const KANA_PATTERN = /[぀-ヿㇰ-ㇿｦ-ﾟ]/;
+// かなの範囲。中黒（U+30FB）・長音符（U+30FC）・半角の長音符（U+FF70）は、漢字・ハングルの行にも出る記号なのでかなに数えない
+const KANA_PATTERN = /[\u3040-\u30fa\u30fd-\u30ff\u31f0-\u31ff\uff66-\uff6f\uff71-\uff9f]/;
 const SCRIPT_PATTERNS: readonly (readonly [Exclude<LineScript, 'kana' | 'none'>, RegExp])[] = [
-  ['hangul', /[ᄀ-ᇿ㄰-㆏가-힯]/g],
-  ['thai', /[฀-๿]/g],
-  ['han', /[㐀-䶿一-鿿豈-﫿]/g],
-  ['latin', /[A-Za-zÀ-ɏ]/g],
-  ['cyrillic', /[Ѐ-ӿ]/g],
-  ['arabic', /[؀-ۿ]/g],
-  ['hebrew', /[֐-׿]/g],
-  ['devanagari', /[ऀ-ॿ]/g],
-  ['greek', /[Ͱ-Ͽ]/g],
+  ['hangul', /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/g],
+  ['thai', /[\u0e00-\u0e7f]/g],
+  ['han', /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g],
+  ['latin', /[A-Za-z\u00c0-\u024f]/g],
+  ['cyrillic', /[\u0400-\u04ff]/g],
+  ['arabic', /[\u0600-\u06ff]/g],
+  ['hebrew', /[\u0590-\u05ff]/g],
+  ['devanagari', /[\u0900-\u097f]/g],
+  ['greek', /[\u0370-\u03ff]/g],
 ];
 
 /**
  * 行の主な文字種。`live-text-core.ts` の `detectDominantScript`（変えない）に、アラビア・ヘブライ・デーヴァナーガリー・ギリシャを足した物。
- * かなが1文字でもあれば `kana`（漢字だけでは中国語と区別できないため）。数が同じ時は上の並びの先
+ * 中黒・長音符を除くかなが1文字でもあれば `kana`（漢字だけでは中国語と区別できないため。`김밥・라면` や `牛肉麵・水餃` をかなの行にしない）。数が同じ時は上の並びの先（`AB 牛肉` は han）
  */
 export function detectLineScript(text: string): LineScript {
   if (KANA_PATTERN.test(text)) return 'kana';
