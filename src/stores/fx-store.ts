@@ -84,7 +84,7 @@ function nextPendingSurge(current: FxPendingSurge | null, update: FxTripUpdate):
 }
 
 /**
- * 実行の結果を状態へ写す（純粋関数）。`skipped`・`error` は変えない（通信していない）。`failed` は最後の失敗だけ足す（スナップショットは残す）。
+ * 実行の結果を状態へ写す（純粋関数）。`skipped`・`error` は変えない（通信していない。ただし `skipped` に `stored` が付く時は、要約と確認待ちだけ写す）。`failed` は最後の失敗だけ足す（スナップショットは残す）。
  * `fetched` は要約を差し替え、失敗の記録を外し、旅行への反映の結果（失敗・急変の確認待ち）を写す。
  */
 export function reduceRunResult(data: FxStoreData, result: FxRunResult): FxStoreData {
@@ -99,6 +99,16 @@ export function reduceRunResult(data: FxStoreData, result: FxRunResult): FxStore
         lastFailure: null,
         tripUpdateFailure: result.state.tripUpdateFailure,
         pendingSurge: nextPendingSurge(data.pendingSurge, update),
+      };
+    }
+    case 'skipped': {
+      // 通信しなかったが、端末のスナップショットを旅行へ反映した（W-10a の `stored`）：要約と確認待ちだけ写す。
+      // 取得の失敗の記録（`lastFailure`）・旅行への反映の失敗の記録（`tripUpdateFailure`）は動かさない（通信していない・状態の kv も書いていない）
+      if (result.stored === undefined) return data;
+      return {
+        ...data,
+        snapshot: summarizeSnapshot(result.stored.snapshot),
+        pendingSurge: nextPendingSurge(data.pendingSurge, result.stored.tripUpdate),
       };
     }
     default:

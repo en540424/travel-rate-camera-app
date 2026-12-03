@@ -249,7 +249,7 @@ export const GUARDS = {
   'lib/fx/fx-storage': ['hooks/use-fx-deps'],
   'lib/fx/fx-storage-core': ['lib/fx/fx-storage'], // 画面・hooks から値で取り込まない（型だけの import は fx-service・fx-run-types・stores/fx-store が持つ）
   'db/queries/fx-trip-access': ['hooks/use-fx-deps'],
-  'hooks/use-fx-deps': ['hooks/use-fx'],
+  'hooks/use-fx-deps': ['hooks/use-fx', 'hooks/use-fx-actions'],
   'hooks/use-fx-auto-refresh': ['app/_layout'],
 };
 
@@ -258,6 +258,13 @@ export const USE_FX_KEY = 'hooks/use-fx';
 export const USE_FX_NAMES = ['useFx'];
 export const USE_FX_IMPORTERS = (file) =>
   (/^(app|components)\//.test(file) && !/^components\/(camera|live-text)\//.test(file)) || moduleKey(file) === 'hooks/use-fx-auto-refresh';
+/**
+ * `hooks/use-fx-actions`（W-10a：同意・定期更新・確認の決め・端末の状態の読み）は画面だけが値で取り込める。取り込める名前は `useFxActions` だけ。
+ * `lib/fx/fx-actions-core`（核）は画面から型でも取り込まない（`SCREEN_FORBIDDEN`）。画面は `useFx()` とこの hook だけを使う
+ */
+export const USE_FX_ACTIONS_KEY = 'hooks/use-fx-actions';
+export const USE_FX_ACTIONS_NAMES = ['useFxActions'];
+export const USE_FX_ACTIONS_IMPORTERS = (file) => /^(app|components)\//.test(file) && !/^components\/(camera|live-text)\//.test(file);
 /** 取り込める名前の限定（キー＝モジュールの鍵） */
 export const NAME_LIMITS = {
   'hooks/use-fx-auto-refresh': ['FxAutoRefresh'],
@@ -289,7 +296,7 @@ export const OTHER_COMM_FILES = new Set([]);
  * 画面（app/**・components/**）が、型だけでも取り込んではならない物（モジュールの鍵）。lib/fx/fx-run-types と stores/fx-store の型は読んでよい。
  * use-fx-deps は .native つきの別ファイルも同じ鍵
  */
-export const SCREEN_FORBIDDEN = ['lib/fx/fx-storage-core', 'lib/fx/fx-service', 'lib/fx/fx-storage', 'hooks/use-fx-deps', 'db/queries/fx-trip-access'];
+export const SCREEN_FORBIDDEN = ['lib/fx/fx-storage-core', 'lib/fx/fx-service', 'lib/fx/fx-storage', 'hooks/use-fx-deps', 'db/queries/fx-trip-access', 'lib/fx/fx-actions-core'];
 export const isScreenFile = (f) => /^(app|components)\//.test(f);
 
 /** hooks/use-fx* のプラットフォーム別ファイル（.native・.web・.ios・.android）。許すのは use-fx-deps.native.ts だけ（既にある組） */
@@ -350,6 +357,13 @@ export function analyze(sources, opts = {}) {
         else {
           const bad = r.names.filter((n) => !USE_FX_NAMES.includes(n));
           if (bad.length > 0) out.push(`名前：${file} が ${target} から ${bad.join('・')} を取り込む（許すのは ${USE_FX_NAMES.join('・')}。runFxAndApply・createFxSinks は画面から使わない）`);
+        }
+      }
+      if (target === USE_FX_ACTIONS_KEY) {
+        if (!USE_FX_ACTIONS_IMPORTERS(file)) out.push(`守り：${file} が ${target} を値で取り込む（画面だけ）`);
+        else {
+          const bad = r.names.filter((n) => !USE_FX_ACTIONS_NAMES.includes(n));
+          if (bad.length > 0) out.push(`名前：${file} が ${target} から ${bad.join('・')} を取り込む（許すのは ${USE_FX_ACTIONS_NAMES.join('・')}）`);
         }
       }
       if (target === CONFIG_FX_KEY) {

@@ -18,14 +18,14 @@
 import { FX_PLAUSIBILITY, FX_VALIDATION } from '../../config/fx';
 import { currencyOf, isCurrencyCode } from '../../constants/currencies';
 import { normalizeFetchedAt } from './fx-response-core';
-import { isoInstantToMs } from './fx-staleness-core';
+import { fxStaleness, isoInstantToMs } from './fx-staleness-core';
 import { decideTripAutoUpdate, pairFromSnapshot, type AutoRateValue, type FxSnapshot } from './fx-snapshot-core';
 import { readAutoRate, resolveTripRate, type TripRateInput } from './trip-rate-core';
 
 /** 旅行の行のうち使うもの（`TripRow` はそのまま渡せる） */
 export type ApplyTrip = TripRateInput & { is_active?: number | null; archived_at?: string | null };
 
-export type SkipReason = 'no_active_trip' | 'not_auto' | 'no_pair' | 'invalid_value' | 'not_newer';
+export type SkipReason = 'no_active_trip' | 'not_auto' | 'no_pair' | 'invalid_value' | 'not_newer' | 'snapshot_unusable';
 
 /** 確認の理由：`surge`＝急変（同じ組の前の値から30%超・初めての組で急変の印）／`implausible`＝目安から大きく外れる（§4-7-6） */
 export type ConfirmReason = 'surge' | 'implausible';
@@ -120,6 +120,22 @@ export function planTripAutoApply(trips: readonly ApplyTrip[], snapshot: FxSnaps
     }
   }
   return { action: 'write', tripId: active.id, value };
+}
+
+/**
+ * 端末に保存してあるスナップショットを、**通信せずに**使用中の旅行へ反映する時の判断（W-10a・設計書 §4-9 の「通信しない反映」）。
+ * `planTripAutoApply` と同じ判断（使用中・自動・組・急変・目安・新しさ）に、**値の古さ**を足す：その値が `unavailable`（14日を超える・読めない）なら
+ * 書かない・確認も出さない（`skip`／`snapshot_unusable`）。使えない値を旅行へ書くと、旅行が「値あり・使えない」の見た目になり、直前の確認の
+ * 待ちも使えない値で立ててしまう。取得の経路（`planTripAutoApply`）は変えない（通信で得た値は、取得日時が今なので古さの検査は要らない）。
+ * 7日を超える値（`needs_confirmation`）は書く（旅行の側で `resolveTripRate` が「確かめるまで使わない」と扱う）
+ */
+export function planStoredApply(trips: readonly ApplyTrip[], snapshot: FxSnapshot, now: Date): TripApplyPlan {
+  const plan = planTripAutoApply(trips, snapshot, now);
+  if (plan.action === 'skip') return plan;
+  if (fxStaleness(plan.value.fetchedAt, plan.value.date, now) === 'unavailable') {
+    return { action: 'skip', reason: 'snapshot_unusable', tripId: plan.tripId };
+  }
+  return plan;
 }
 
 /** 為替の自動取得をこの環境で使うか：Web の本番（`!__DEV__`）では入口を隠す（§4-12）。ネイティブは常に使う */

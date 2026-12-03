@@ -119,6 +119,24 @@ export function parseStoredState(raw: unknown): FxStoredState {
   };
 }
 
+/**
+ * 同意の状態（W-10a・画面が「同意を出すか」を決めるための読み）。`present`＝今の説明の版で有効／`outdated`＝版が今と違う（上げた後の古い版・未来の版）で、
+ * 再び同意を取る／`none`＝無い・壊れている・日時が先すぎる（初めて・取り消し）／`unreadable`＝置き場が読めない
+ */
+export type FxConsentStatus = 'present' | 'outdated' | 'none' | 'unreadable';
+
+/** 生の設定から同意の状態を決める（`parseStoredSettings` と同じ規則。違いは、版だけが違う同意を `outdated` と分けること） */
+export function consentStatusOf(raw: unknown, now: Date): FxConsentStatus {
+  const settings = parseStoredSettings(raw, now);
+  if (settings?.consent != null) return 'present';
+  const value = parseJson(raw);
+  const consentRaw = isRecord(value) ? value.consent : null;
+  if (isRecord(consentRaw) && typeof consentRaw.version === 'number' && Number.isInteger(consentRaw.version) && consentRaw.version !== FX_CONSENT_VERSION) {
+    return 'outdated';
+  }
+  return 'none';
+}
+
 /** 設定の読みの結果：保存先が読めなかった（`ok: false`）と、読めて同意が無かった（`settings` が null か同意なし）を分ける */
 export type FxSettingsRead = { ok: true; settings: FxSettings | null } | { ok: false };
 
@@ -130,6 +148,8 @@ export type FxStorage = {
    * 読めて無い・壊れている時は `{ ok: true, settings: null }`（＝同意なし。取り消しと同じ）
    */
   readSettingsChecked(): Promise<FxSettingsRead>;
+  /** 同意の状態（`present`・`outdated`・`none`・`unreadable`）。画面の同意の出し分け用。置き場が投げた時だけ `unreadable` */
+  readConsentStatus(): Promise<FxConsentStatus>;
   /** 状態。無い・壊れている・保存先が読めない時は初期値 */
   readState(): Promise<FxStoredState>;
   /** 最後の成功のスナップショット。無い・壊れている・保存先が読めない時は null */
@@ -191,6 +211,15 @@ export function createFxStorage(
         return { ok: false };
       }
       return { ok: true, settings: parseStoredSettings(typeof raw === 'string' ? raw : null, options.now?.() ?? new Date()) };
+    },
+    async readConsentStatus() {
+      let raw: unknown;
+      try {
+        raw = await io.get(FX_KV_KEYS.settings);
+      } catch {
+        return 'unreadable';
+      }
+      return consentStatusOf(typeof raw === 'string' ? raw : null, options.now?.() ?? new Date());
     },
     async readState() {
       return parseStoredState(await read(FX_KV_KEYS.state));

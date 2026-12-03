@@ -21,7 +21,7 @@
 import { FX_SOURCE, FX_VALIDATION } from '../../config/fx';
 import { CURRENCY_CODES, isCurrencyCode } from '../../constants/currencies';
 import { isTierAtLeast } from '../plan-tier-core';
-import { isActiveTripAuto, planTripAutoApply, type ApplyTrip } from './fx-apply-core';
+import { isActiveTripAuto, planStoredApply, planTripAutoApply, type ApplyTrip, type TripApplyPlan } from './fx-apply-core';
 import {
   hasFxConsent,
   shouldFetch,
@@ -32,7 +32,7 @@ import {
 import { isoInstantToMs } from './fx-staleness-core';
 import { validateSnapshot, type AutoRateValue, type FxSnapshot } from './fx-snapshot-core';
 import { createFxSource, type FxFetchLike, type FxSource } from './fx-source';
-import type { FxRunHooks, FxRunRequest, FxRunResult, FxTripAccess, FxTripUpdate } from './fx-run-types';
+import type { FxRunHooks, FxRunRequest, FxRunResult, FxStoredApply, FxTripAccess, FxTripUpdate } from './fx-run-types';
 import type { FxStorage, FxStoredState, TripUpdateFailure } from './fx-storage-core';
 
 export type FxServiceDeps<Row extends ApplyTrip = ApplyTrip> = {
@@ -114,6 +114,7 @@ async function applyToTrips(
   snapshot: FxSnapshot,
   now: Date,
   checkConsent: () => Promise<ConsentCheck>,
+  plan: (trips: ApplyTrip[], snapshot: FxSnapshot, now: Date) => TripApplyPlan = planTripAutoApply,
 ): Promise<FxTripUpdate | ApplyAbort> {
   let trips: ApplyTrip[];
   try {
@@ -121,28 +122,64 @@ async function applyToTrips(
   } catch {
     return { kind: 'failed', tripId: null, reason: 'write_error' };
   }
-  const plan = planTripAutoApply(trips, snapshot, now);
-  if (plan.action === 'skip') return { kind: 'skipped', reason: plan.reason, tripId: plan.tripId };
-  if (plan.action === 'confirm') return {
+  const decided = plan(trips, snapshot, now);
+  if (decided.action === 'skip') return { kind: 'skipped', reason: decided.reason, tripId: decided.tripId };
+  if (decided.action === 'confirm') return {
       kind: 'confirm',
-      tripId: plan.tripId,
-      value: plan.value,
-      previousRate: plan.previousRate,
-      reason: plan.reason,
-      guideRate: plan.guideRate,
+      tripId: decided.tripId,
+      value: decided.value,
+      previousRate: decided.previousRate,
+      reason: decided.reason,
+      guideRate: decided.guideRate,
     };
   // 書く直前の最後の検査（`trip-auto-rate.ts` と同じ規則）。通らない値は書かない
-  const value = deps.trips.parseValue(plan.value);
-  if (value === null) return { kind: 'failed', tripId: plan.tripId, reason: 'invalid_auto_rate' };
+  const value = deps.trips.parseValue(decided.value);
+  if (value === null) return { kind: 'failed', tripId: decided.tripId, reason: 'invalid_auto_rate' };
   // 旅行を読んだ後も同意を取り消せるので、書く直前にもう一度見る（取り消されていたら書かない）
   const consent = await checkConsent();
   if (consent !== 'given') return { abort: consent };
   try {
-    const changed = await deps.trips.setTripAutoRate(plan.tripId, value);
+    const changed = await deps.trips.setTripAutoRate(decided.tripId, value);
     // 0 件：割り込み（書く相手が変わった）か、条件が合っているのに書けない本当の失敗かを見分ける（画面が「失敗」と見せない）
-    return changed ? { kind: 'applied', tripId: plan.tripId } : await classifyNoWrite(deps, plan, snapshot, now);
+    return changed ? { kind: 'applied', tripId: decided.tripId } : await classifyNoWrite(deps, decided, snapshot, now);
   } catch {
-    return { kind: 'failed', tripId: plan.tripId, reason: 'write_error' };
+    return { kind: 'failed', tripId: decided.tripId, reason: 'write_error' };
+  }
+}
+
+/** 取得の後の同意の読み直し（`given`＝今も同意あり・`revoked`＝読めて同意なし・`unreadable`＝置き場が読めない） */
+function consentChecker(deps: FxServiceDeps): () => Promise<ConsentCheck> {
+  return async () => {
+    const read = await deps.storage.readSettingsChecked();
+    if (!read.ok) return 'unreadable';
+    return hasFxConsent(read.settings) ? 'given' : 'revoked';
+  };
+}
+
+/**
+ * 通信せずに、端末のスナップショットを使用中の旅行へ反映する（W-10a・新中-A の直し）。**取得と同じ判断**（`planStoredApply`＝`planTripAutoApply` ＋ 値の古さ）。
+ * 呼ぶ前の門（Web の本番・Pro 未満・同意）は呼び手が見る。ここは、スナップショットが無い・使えない（`unavailable`）・旅行が対象でない・
+ * 新しくない（`not_newer`）時は `null`（何もしない）。**書いた・確認が要る・書けなかった**時だけ結果を返す。
+ * **通信・`onFetchStart`・状態（`fx_state_v1`）・スナップショットの書き込み・メモリの試みのメモ（`unsavedStates`）に触れない**：
+ * 失敗の回数・最後の試み・次の自動の試みの時刻は動かない。書く直前に同意を読み直し、取り消されていたら書かない（`null`）。
+ * 旅行の値は `deps.trips.setTripAutoRate`（使用中・アーカイブなしの条件つき＝`setActiveTripAutoRate`）だけで書く
+ */
+async function applyStoredToTrips(deps: FxServiceDeps, now: Date): Promise<FxStoredApply | null> {
+  const snapshot = await deps.storage.readSnapshot();
+  if (snapshot === null) return null;
+  const applied = await applyToTrips(deps, snapshot, now, consentChecker(deps), planStoredApply);
+  if ('abort' in applied) return null;
+  if (applied.kind === 'skipped') return null;
+  return { snapshot, tripUpdate: applied, updatedTripIds: applied.kind === 'applied' ? [applied.tripId] : [] };
+}
+
+/** `not_due` の結果に、通信しない反映の結果を付ける（反映が何も起こさなかった時は、付けずにそのまま返す）。投げない */
+async function notDueWithStored(deps: FxServiceDeps): Promise<FxRunResult> {
+  try {
+    const stored = await applyStoredToTrips(deps, deps.now());
+    return stored === null ? { status: 'skipped', reason: 'not_due' } : { status: 'skipped', reason: 'not_due', stored };
+  } catch {
+    return { status: 'skipped', reason: 'not_due' };
   }
 }
 
@@ -172,7 +209,8 @@ async function execute(deps: FxServiceDeps, req: FxRunRequest, hooks: FxRunHooks
     }
   }
   if (!shouldFetch(trigger, { ...base, state: prevState, snapshot: prevSnapshot, activeTripAuto })) {
-    return { status: 'skipped', reason: 'not_due' };
+    // 間隔の内側（ここまで来たのは、設定・プランが契機に合い、同意もある時だけ）。通信せず、端末のスナップショットを旅行へ反映する（W-10a）
+    return notDueWithStored(deps);
   }
 
   // 4. 取得（1回に1本）
@@ -187,11 +225,7 @@ async function execute(deps: FxServiceDeps, req: FxRunRequest, hooks: FxRunHooks
 
   // 通信している間に同意が取り消されたら、何も書かない（スナップショット・状態・旅行）。
   // 置き場が**読めなかった**時も結果は捨てる（書かない側）が、取り消しではないので、**試みはメモリのメモへ残し**、次の契機は失敗の間隔に従わせる
-  const checkConsent = async (): Promise<ConsentCheck> => {
-    const read = await deps.storage.readSettingsChecked();
-    if (!read.ok) return 'unreadable';
-    return hasFxConsent(read.settings) ? 'given' : 'revoked';
-  };
+  const checkConsent = consentChecker(deps);
   const abortRun = (why: 'revoked' | 'unreadable'): FxRunResult => {
     if (why === 'unreadable') {
       unsavedStates.set(deps.storage, { ...stateAfterFailure(prevState, 'network', after), tripUpdateFailure: prevState.tripUpdateFailure });
@@ -248,13 +282,18 @@ async function execute(deps: FxServiceDeps, req: FxRunRequest, hooks: FxRunHooks
 
 /** 実行中の1本（モジュールの1か所）。全部の呼び手が同じ Promise を待つ */
 let inflight: Promise<FxRunResult> | null = null;
+/** 通信しない反映（`runFxStored`）の実行中の1本。取得とは別の1本（呼ぶ時に、その時点で動いている相手だけを待つ：待ち合いの輪を作らない） */
+let storedInflight: Promise<FxRunResult> | null = null;
+const noop = (): void => undefined;
 
 /**
  * 契機を受けて、必要なら取得して旅行へ反映する。**投げない**。実行中なら、その実行の結果を返す（通信は1本）。
  */
 export function runFxRefresh(deps: FxServiceDeps, req: FxRunRequest, hooks: FxRunHooks = {}): Promise<FxRunResult> {
   if (inflight !== null) return inflight;
-  const promise: Promise<FxRunResult> = Promise.resolve()
+  // 通信しない反映（`runFxStored`）が動いている間は、それが終わるのを待ってから始める（反映の書き込みと取得の書き込みを重ねない）
+  const waitFor = storedInflight;
+  const promise: Promise<FxRunResult> = (waitFor === null ? Promise.resolve() : waitFor.then(noop, noop))
     .then(() => execute(deps, req, hooks))
     .catch((): FxRunResult => ({ status: 'error' }))
     .finally(() => {
@@ -284,4 +323,33 @@ export function createFxServiceDeps<Row extends ApplyTrip = ApplyTrip>(args: {
       quotes: CURRENCY_CODES.filter((code) => code !== 'USD'),
     });
   return { source, storage: args.storage, trips: args.trips, now, isKnownCurrency: isCurrencyCode, available: args.available };
+}
+
+/**
+ * **通信しない**反映の入口（W-10a・契機 `stored`）：端末に保存してあるスナップショットを、使用中の自動の旅行へ反映する。
+ * 門は取得と同じ（Web の本番＝`platform`・Pro 未満＝`tier`・同意なし＝`consent`・置き場が読めない＝`storage`）。通らなければ何も読まない・書かない。
+ * 通信しない・`onFetchStart` を呼ばない・`fx_state_v1`・スナップショット・メモリの試みのメモに触れない（失敗の回数・最後の試み・次の自動の試みを動かさない）。
+ * 結果：反映が起きた（書いた・確認が要る・書けなかった）時は `skipped`／`not_due` に `stored` を付ける。何も起きなければ付けない。**投げない**。
+ * 実行中の取得があればそれが終わってから動く（取得の結果の書き込みの後に、古い値を重ねない）。
+ */
+export function runFxStored(deps: FxServiceDeps, req: { tier: FxRunRequest['tier'] }): Promise<FxRunResult> {
+  if (storedInflight !== null) return storedInflight;
+  const waitFor = inflight;
+  const promise: Promise<FxRunResult> = (waitFor === null ? Promise.resolve() : waitFor.then(noop, noop))
+    .then(() => executeStored(deps, req))
+    .catch((): FxRunResult => ({ status: 'error' }))
+    .finally(() => {
+      storedInflight = null;
+    });
+  storedInflight = promise;
+  return promise;
+}
+
+async function executeStored(deps: FxServiceDeps, req: { tier: FxRunRequest['tier'] }): Promise<FxRunResult> {
+  if (deps.available !== undefined && !deps.available()) return { status: 'skipped', reason: 'platform' };
+  if (!isTierAtLeast(req.tier, 'pro')) return { status: 'skipped', reason: 'tier' };
+  const read = await deps.storage.readSettingsChecked();
+  if (!read.ok) return { status: 'skipped', reason: 'storage' };
+  if (!hasFxConsent(read.settings)) return { status: 'skipped', reason: 'consent' };
+  return notDueWithStored(deps);
 }

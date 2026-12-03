@@ -175,8 +175,8 @@ test('INV-10 静的 2：fx-service を値で取り込むのは hooks/use-fx と 
   deepEqual(actualImporters('lib/fx/fx-service'), ['hooks/use-fx', 'hooks/use-fx-deps']);
 });
 
-test('INV-10 静的 2b：hooks/use-fx-deps を取り込むのは hooks/use-fx だけ。fx-storage・fx-trip-access は use-fx-deps だけ（実際の一覧。固定）', () => {
-  deepEqual(actualImporters('hooks/use-fx-deps'), ['hooks/use-fx']);
+test('INV-10 静的 2b：hooks/use-fx-deps を取り込むのは hooks/use-fx と hooks/use-fx-actions（W-10a）だけ。fx-storage・fx-trip-access は use-fx-deps だけ（実際の一覧。固定）', () => {
+  deepEqual(actualImporters('hooks/use-fx-deps'), ['hooks/use-fx', 'hooks/use-fx-actions']);
   deepEqual(actualImporters('lib/fx/fx-storage'), ['hooks/use-fx-deps']);
   deepEqual(actualImporters('db/queries/fx-trip-access'), ['hooks/use-fx-deps']);
 });
@@ -252,8 +252,11 @@ function evadeBase() {
     ['hooks/use-fx.ts', "import { createFxServiceDeps } from '@/lib/fx/fx-service';\nimport { useFxDeps } from '@/hooks/use-fx-deps';\nexport const useFx = 1;"],
     ['hooks/use-fx-deps.ts', "import { createFxServiceDeps } from '@/lib/fx/fx-service';\nimport { s } from '@/lib/fx/fx-storage';\nimport { t } from '@/db/queries/fx-trip-access';\nexport function useFxDeps() { return createFxServiceDeps(); }"],
     ['hooks/use-fx-auto-refresh.ts', "import { useFx } from '@/hooks/use-fx';\nexport function FxAutoRefresh() { return useFx; }"],
+    ['hooks/use-fx-actions.ts', "import { useFxDeps } from '@/hooks/use-fx-deps';\nimport { createFxActions } from '@/lib/fx/fx-actions-core';\nexport function useFxActions() { return createFxActions; }"],
+    ['lib/fx/fx-actions-core.ts', 'export const createFxActions = 1;'],
     ['app/_layout.tsx', "import { FxAutoRefresh } from '@/hooks/use-fx-auto-refresh';"],
     ['app/(tabs)/index.tsx', "import { useFx } from '@/hooks/use-fx';"],
+    ['app/(tabs)/fx-settings.tsx', "import { useFxActions } from '@/hooks/use-fx-actions';\nimport type { FxActions } from '@/hooks/use-fx-actions';\nexport const S = useFxActions;"],
     ['utils/format.ts', 'export const f = 1;'],
   ]);
 }
@@ -322,6 +325,11 @@ const EVASIONS = [
   ['㉖c 画面が fx-service を型で取り込む', { 'app/(tabs)/evil.tsx': "import type { FxServiceDeps } from '@/lib/fx/fx-service';" }],
   ['㉖d 画面が use-fx-deps を型で取り込む', { 'app/(tabs)/evil.tsx': "import type { FxDeps } from '@/hooks/use-fx-deps';" }],
   ['㉖e hooks が fx-storage-core を値で取り込む', { 'hooks/use-other.ts': "import { createFxStorage } from '@/lib/fx/fx-storage-core';" }],
+  ['㉘ 画面でないファイル（utils）が use-fx-actions を値で取り込む（W-10a）', { 'utils/evil.ts': "import { useFxActions } from '@/hooks/use-fx-actions';" }],
+  ['㉘b 画面が use-fx-actions から useFxActions 以外（createFxActions）を取り込む', { 'app/(tabs)/evil.tsx': "import { useFxActions, createFxActions } from '@/hooks/use-fx-actions';" }],
+  ['㉘c 画面が fx-actions-core（核）を型で取り込む', { 'components/ui/evil.tsx': "import type { FxActionsDeps } from '@/lib/fx/fx-actions-core';" }],
+  ['㉘d camera の部品が use-fx-actions を取り込む', { 'components/camera/evil.tsx': "import { useFxActions } from '@/hooks/use-fx-actions';" }],
+  ['㉘e hooks（use-fx-actions 以外）が use-fx-deps を取り込む', { 'hooks/use-evil.ts': "import { useFxDeps } from '@/hooks/use-fx-deps';" }],
   ['㉗.js のファイルが fx-service を取り込む', { 'utils/evil.js': "import { runFxRefresh } from '../lib/fx/fx-service';" }],
   ['㉗b .jsx のファイルが fetch を使う', { 'utils/evil.jsx': "export const go = () => fetch('https://example.invalid');" }],
   ['㉗c .cjs のファイルが require で fx-service を読む', { 'utils/evil.cjs': "module.exports = require('../lib/fx/fx-service');" }],

@@ -25,6 +25,22 @@ export type FxTripAccess<Row extends ApplyTrip = ApplyTrip> = {
 
 export type FxRunRequest = { trigger: FxTrigger; tier: PlanTier };
 
+/**
+ * 画面が `refresh` に渡せる契機（W-10a）。`FxTrigger`（通信してよい4つ）に、**通信しない**契機 `stored` を足した型。
+ * `stored`＝端末に保存してあるスナップショットだけを、使用中の自動の旅行へ反映する（作成の直後・旅行の切り替え・手動→自動の直後に、
+ * 値の無い自動の旅行を埋める・確認待ちを組み直す）。**`FxTrigger` は広げない**（`shouldFetch` の全組の試験を動かさない）
+ */
+export type FxRefreshTrigger = FxTrigger | 'stored';
+
+/** 通信しない反映（`stored`・または間隔の内側で終わった契機の後）の結果。`tripUpdate` は取得の後と同じ形（`skipped` の時は付けない） */
+export type FxStoredApply = {
+  /** 反映に使った、端末のスナップショット */
+  snapshot: FxSnapshot;
+  tripUpdate: Exclude<FxTripUpdate, { kind: 'skipped' }>;
+  /** DB を書いた旅行の id（hooks が読み直して store へ入れる） */
+  updatedTripIds: number[];
+};
+
 export type FxRunHooks = {
   /** 通信を始める直前に呼ぶ（画面の「取得中」の印。通信しない時は呼ばない） */
   onFetchStart?: () => void;
@@ -38,7 +54,7 @@ export type FxTripUpdate =
    * アーカイブ・手動へ切り替え・削除・L や H の変更）。**失敗ではない**（`failed` の `not_applied`〈条件が合っているのに 0 件〉と区別する。
    * 状態の `tripUpdateFailure`・失敗の回数・失敗の間隔は動かさない）
    */
-  | { kind: 'skipped'; reason: 'no_active_trip' | 'not_auto' | 'no_pair' | 'invalid_value' | 'not_newer' | 'trip_changed'; tripId: number | null }
+  | { kind: 'skipped'; reason: 'no_active_trip' | 'not_auto' | 'no_pair' | 'invalid_value' | 'not_newer' | 'trip_changed' | 'snapshot_unusable'; tripId: number | null }
   /**
    * 確認が要る：書いていない。呼び手が値を見せ、利用者が「新しい値を使う」を押した時だけ書く。
    * `reason`：`surge`＝急変（`previousRate` が同じ組の前の値。初めての組で急変の印の時は null）／`implausible`＝目安から大きく外れる
@@ -58,9 +74,11 @@ export type FxRunResult =
   /**
    * 通信しなかった、または通信した結果を捨てた（`tier`＝Pro 未満・`consent`＝同意なし〈通信の最中に取り消された時を含む〉・`not_due`＝間隔の内側／定期更新 off／
    * 使用中の旅行が自動でない・`platform`＝Web の本番・**`storage`＝通信の最中に端末の置き場が読めなくなり、結果を捨てた**。取り消しではない：
-   * 試みはメモリに残り、次の契機は失敗の間隔〈1 時間〉に従う。画面は失敗として出さなくてよい）
+   * 試みはメモリに残り、次の契機は失敗の間隔〈1 時間〉に従う。画面は失敗として出さなくてよい）。
+   * **`stored`（W-10a）**：`not_due`（間隔の内側）で通信しなかった時、端末のスナップショットを旅行へ反映できた（書いた・確認が要る・書けなかった）時だけ付く。
+   * 通信・状態の kv の書き込みは無い（失敗の回数・最後の試み・次の試みの時刻を動かさない）
    */
-  | { status: 'skipped'; reason: 'tier' | 'consent' | 'not_due' | 'platform' | 'storage' }
+  | { status: 'skipped'; reason: 'tier' | 'consent' | 'not_due' | 'platform' | 'storage'; stored?: FxStoredApply }
   /** 通信して失敗（最後の成功のスナップショットは残っている）。`state` は書いた状態 */
   | { status: 'failed'; error: FxFetchError; state: FxStoredState; stateSaved: boolean }
   /** 通信して成功。`snapshot` は保存した（検査を通った）スナップショット */

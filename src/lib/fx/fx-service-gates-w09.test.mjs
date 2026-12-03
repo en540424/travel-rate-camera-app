@@ -109,10 +109,19 @@ test('プラン × 同意 × 契機 × 定期更新 × 使用中の旅行 × 間
               equal(f.calls.length, want ? 1 : 0, label);
               equal(r.status === 'fetched' || r.status === 'failed', want, label);
               if (!want) {
-                deepEqual(r, { status: 'skipped', reason: tier === 'free' ? 'tier' : !consentOk ? 'consent' : 'not_due' }, label);
+                // W-10a：間隔の内側（not_due）で終わった時は、通信せず端末のスナップショットを旅行へ反映してよい（`stored`）。
+                // 変わったのはこの1点だけ（通信の回数・status・reason・kv の書き込み0・記録の表の書き込み0は変わらない）。
+                // 旅行が書かれるのは、`stored` が付き、`applied` の時だけ（1文だけ）。それ以外の組は、今までどおり DB の書き込み0
+                const { stored, ...rest } = r;
+                deepEqual(rest, { status: 'skipped', reason: tier === 'free' ? 'tier' : !consentOk ? 'consent' : 'not_due' }, label);
+                if (stored !== undefined) {
+                  equal(r.reason, 'not_due', `${label}: stored は not_due にだけ付く`);
+                  equal(tier === 'free' || !consentOk, false, `${label}: 無料版・同意なしは反映しない`);
+                }
                 equal(kv.sets, 0, `${label}: kv への書き込みは0`);
                 deepEqual([...kv.data.entries()], before, label);
-                equal(log.writes.length, 0, `${label}: DB への書き込みは0`);
+                equal(log.writes.length, stored?.tripUpdate.kind === 'applied' ? 1 : 0, `${label}: DB への書き込みは、stored が applied の時だけ1`);
+                if (stored?.tripUpdate.kind === 'applied') equal(/UPDATE\s+trips/i.test(String(log.writes[0])), true, `${label}: 書くのは trips だけ`);
               }
               // 設定・プランだけで通信しないと決まる契機は、旅行（DB）を読まない
               if (consentOk && (trigger === 'launch' || trigger === 'foreground') && (tier !== 'pro_plus' || !periodic)) equal(log.reads, 0, `${label}: 旅行を読まない`);
