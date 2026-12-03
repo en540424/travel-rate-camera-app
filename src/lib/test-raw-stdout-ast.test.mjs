@@ -5,7 +5,7 @@
  * 「Unable to deserialize cloned data」でファイルごと落ちることがある（負荷が高い時だけ起きる）。GX-09・GX-18 は自分の試験を `t.diagnostic` にした。
  * ここは、リポジトリ全体の試験で同じ事故の元を無くす。出力が要る時は `t.diagnostic(...)`（`test('…', (t) => { … })`）を使う。
  *
- * 見る所：`src/**` の全 `.mjs`・`.cjs`（試験とヘルパー）と、`tools/**` の `*.test.mjs`。
+ * 見る所：`src/**` の全 `.mjs`・`.cjs`（試験とヘルパー）と、`tools/**` の `*.test.mjs`、`src` の試験が import する `src` の外の `.mjs`（`scripts/i18n/*.mjs` など）。`tools/**` のヘルパー（CLI）は対象外（`src` の試験のプロセスでは読み込まれない）。
  *   - `console.log|info|debug|table|dir|dirxml|group|groupCollapsed|groupEnd|count|time|timeEnd|timeLog`（呼ぶ・参照する・`console['log']` の形）
  *   - `console` を値として渡す・変数へ入れる・分割代入する（`const { log } = console`。`console.warn|error|assert|trace` は標準エラー出力なので許す）
  *   - `process.stdout`・`process['stdout']`・`import { stdout } from 'node:process'`・`const { stdout } = process`
@@ -30,6 +30,7 @@ const CONSOLE_STDERR = new Set(['warn', 'error', 'assert', 'trace']);
 
 /** 直接実行した時だけ出力する、試験ではないコマンド（理由つき）。表にあるファイルは、呼び出しが主ガードの中にあることまで確かめる */
 const EXCEPTIONS = {
+  'scripts/i18n/ja-literals.mjs': '`node scripts/i18n/ja-literals.mjs` で数え直す時だけ出力する（`if (process.argv[1] === このファイル)` の中。試験は scan・countFile などの関数を import するだけ）',
   'src/lib/proplus/hook-freeze.mjs': '`node src/lib/proplus/hook-freeze.mjs` で固定の表を作り直す時だけ出力する（`if (process.argv[1] === このファイル)` の中。試験は FROZEN_HOOK_PATHS を import するだけ）',
 };
 
@@ -100,12 +101,33 @@ function walk(dir, accept, out = []) {
 const rel = (f) => path.relative(ROOT, f).split(path.sep).join('/');
 const SRC_FILES = walk(path.join(ROOT, 'src'), (n) => /\.(mjs|cjs)$/.test(n));
 const TOOL_TESTS = fs.existsSync(path.join(ROOT, 'tools')) ? walk(path.join(ROOT, 'tools'), (n) => /\.test\.mjs$/.test(n)) : [];
-const SCANNED = [...SRC_FILES, ...TOOL_TESTS].map(rel).sort();
+/** 試験が import する、`src` の外の .mjs・.cjs（相対の import だけ。静的な import と、文字列の `import('…')`）。試験のプロセスで読み込まれるので、同じ規則で見る */
+function importedOutsideSrc(files) {
+  const out = new Set();
+  const srcDir = path.join(ROOT, 'src') + path.sep;
+  for (const f of files) {
+    const sf = ts.createSourceFile(f, fs.readFileSync(f, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    const visit = (n) => {
+      let spec = null;
+      if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier)) spec = n.moduleSpecifier.text;
+      if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && n.arguments[0] && ts.isStringLiteral(n.arguments[0])) spec = n.arguments[0].text;
+      if (spec !== null && spec.startsWith('.') && /\.(mjs|cjs)$/.test(spec)) {
+        const full = path.resolve(path.dirname(f), spec);
+        if (!full.startsWith(srcDir) && fs.existsSync(full) && full.startsWith(ROOT + path.sep)) out.add(full);
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+  }
+  return [...out];
+}
+const SCANNED = [...new Set([...SRC_FILES, ...TOOL_TESTS, ...importedOutsideSrc(SRC_FILES)])].map(rel).sort();
 
 test('全部の試験ファイルとヘルパーが、標準出力へ直接書かない（出力は t.diagnostic）。例外は表の1行だけ', (t) => {
   const testFiles = SCANNED.filter((f) => /\.test\.mjs$/.test(f));
   ok(testFiles.length >= 150, `試験ファイルを全部読んでいる（${testFiles.length}）`);
   ok(SCANNED.length > testFiles.length, 'ヘルパー（試験ではない .mjs）も読んでいる');
+  ok(SCANNED.includes('scripts/i18n/ja-literals.mjs') && SCANNED.includes('scripts/i18n/glossary-core.mjs'), '試験が import する src の外の .mjs も読んでいる');
   const found = {};
   for (const f of SCANNED) {
     const { sites } = rawStdoutSites(fs.readFileSync(path.join(ROOT, f), 'utf8'), f);
