@@ -23,6 +23,12 @@ const SETTLE = `${T}/proplus-save-settle.test.mjs`;
 const DELETE = `${T}/proplus-delete-safety.test.mjs`;
 const BOOTT = `${T}/proplus-boot-core.test.mjs`;
 const GATE = `${T}/proplus-state-gate.test.mjs`;
+// W-16a の検品の書き換え M24〜M27・静的な検査の抜け道（M01〜M16）の変異
+const FLOW = `${T}/screen-flow-core.ts`;
+const FLOWT = `${T}/screen-flow-core.test.mjs`;
+const FHOOK = 'src/hooks/use-apply-flow.ts';
+const STATIC = `${T}/proplus-static-sources.mjs`;
+const STATICT = `${T}/proplus-screens-static.test.mjs`;
 
 /** @type {{ id: string, file: string, find: string, replace: string, tests: string[] }[]} */
 const MUTANTS = [
@@ -77,6 +83,53 @@ const MUTANTS = [
   { id: 'U5 削除の行：upsell は読み込みの状態を見ずファイルが残っていれば出す（新しい版でも出す）', file: BOOT, find: "|| (access === 'upsell' && deletable));", replace: "|| (access === 'upsell' && input.filesPresent));", tests: [GATE, BOOTT] },
   { id: 'X7 確かめ：6つとも無い（empty）を「前の状態」と決めつける', file: STORAGE, find: "    const disk = stateFingerprint(r.state);", replace: "    if (r.status === 'empty') return 'prev';\n    const disk = stateFingerprint(r.state);", tests: [GATE] },
   { id: 'X19 印の書き込み：前の印の読み取りの例外を「前の印なし」にする', file: STORAGE, find: "  } catch {\n    hadMarker = true;\n  }", replace: "  } catch {\n    hadMarker = false;\n  }", tests: [GATE] },
+  // ── 操作の流れの判断（純粋関数。W-16a の検品 M24〜M27）──
+  { id: 'M24 成功で常に離れる（leaveOnSuccess を true に固定）', file: FLOW, find: "leaveOnSuccess: opts.leaveOnSuccess === true,", replace: "leaveOnSuccess: true,", tests: [FLOWT] },
+  { id: 'M24b leaveOnSuccess を省いても離れる', file: FLOW, find: "leaveOnSuccess: opts.leaveOnSuccess === true,", replace: "leaveOnSuccess: opts.leaveOnSuccess !== false,", tests: [FLOWT] },
+  { id: 'M24c 成功しても離れない（leaveOnSuccess を false に固定）', file: FLOW, find: "leaveOnSuccess: opts.leaveOnSuccess === true,", replace: "leaveOnSuccess: false,", tests: [FLOWT] },
+  { id: 'M25 戻る動きが常に back（直接開かれた画面で戻り先が無い）', file: FLOW, find: "  if (t.getStackIndex() === 0) t.replace(t.getFallback());\n  else t.back();", replace: "  t.back();", tests: [FLOWT] },
+  { id: 'M25b 戻る動きが常に fallback へ置き換え', file: FLOW, find: "  if (t.getStackIndex() === 0) t.replace(t.getFallback());\n  else t.back();", replace: "  t.replace(t.getFallback());", tests: [FLOWT] },
+  { id: 'M25c 戻り先の位置の判定を 1 にする', file: FLOW, find: "if (t.getStackIndex() === 0) t.replace", replace: "if (t.getStackIndex() === 1) t.replace", tests: [FLOWT] },
+  { id: 'M25d 離れる動きが位置を見ず back（opts → onLeave）', file: FLOW, find: "onLeave: () => leaveFlow(tools),", replace: "onLeave: () => tools.back(),", tests: [FLOWT] },
+  { id: 'M25e 前面に来た時の戻る動きが位置を見ず back', file: FLOW, find: "    leave: () => leaveFlow(tools),\n    release:", replace: "    leave: () => tools.back(),\n    release:", tests: [FLOWT] },
+  { id: 'M26 戻れない時に門を戻さない', file: FLOW, find: "      tools.gate.exit();\n      tools.setBusy(false);", replace: "      tools.setBusy(false);", tests: [FLOWT] },
+  { id: 'M26b 戻れない時に忙しい印を戻さない', file: FLOW, find: "      tools.setBusy(false);\n      tools.setDeleting(false);\n    },", replace: "      tools.setDeleting(false);\n    },", tests: [FLOWT] },
+  { id: 'M26c 戻れない時に削除中の印を戻さない', file: FLOW, find: "      tools.setBusy(false);\n      tools.setDeleting(false);\n    },", replace: "      tools.setBusy(false);\n    },", tests: [FLOWT] },
+  { id: 'M27 旅行の確かめが常に通る', file: FLOW, find: "return (await readTrips()).some((trip) => trip.id === tripId);", replace: "return (await readTrips()).some((trip) => trip.id === tripId) || true;", tests: [FLOWT] },
+  { id: 'M27b 旅行の確かめが常に落ちる', file: FLOW, find: "return (await readTrips()).some((trip) => trip.id === tripId);", replace: "return (await readTrips()).some((trip) => trip.id === tripId) && false;", tests: [FLOWT] },
+  { id: 'M27c アーカイブ済みの旅行を「無い」と扱う', file: FLOW, find: "return (await readTrips()).some((trip) => trip.id === tripId);", replace: "return (await readTrips()).some((trip) => trip.id === tripId && (trip as { archived_at?: string | null }).archived_at == null);", tests: [FLOWT] },
+  { id: 'M27d 旅行の確かめをしない（requireTripId を見ない）', file: FLOW, find: "precheck: tripId === null ? undefined : () => tripStillExists(tripId, tools.readTrips),", replace: "precheck: undefined,", tests: [FLOWT] },
+  { id: 'M27e 旅行の確かめを常にする（null でも）', file: FLOW, find: "precheck: tripId === null ? undefined : () => tripStillExists(tripId, tools.readTrips),", replace: "precheck: () => tripStillExists(tripId ?? 0, tools.readTrips),", tests: [FLOWT] },
+  { id: 'M28 削除中の印を常に立てる（intent を見ない）', file: FLOW, find: "const deleting = opts.intent === 'delete';", replace: "const deleting = true;", tests: [FLOWT] },
+  { id: 'M28b 削除中の印を外さない', file: FLOW, find: "onStay: deleting ? () => tools.setDeleting(false) : undefined,", replace: "onStay: undefined,", tests: [FLOWT] },
+  { id: 'M28c 削除中の印を立てない', file: FLOW, find: "onStart: deleting ? () => tools.setDeleting(true) : undefined,", replace: "onStart: undefined,", tests: [FLOWT] },
+  { id: 'M29 前面かの確かめが常に真', file: FLOW, find: "isFocused: tools.isFocused,", replace: "isFocused: () => true,", tests: [FLOWT] },
+  { id: 'M30 「旅行が見つかりません」の文を一般の失敗の文にする', file: FLOW, find: "unavailableError: tools.unavailableError,", replace: "unavailableError: tools.fallbackError,", tests: [FLOWT] },
+  { id: 'M31 失敗の理由を画面へ渡さない', file: FLOW, find: "onErrors: tools.setErrors,", replace: "onErrors: () => undefined,", tests: [FLOWT] },
+  { id: 'M32 忙しい印を画面へ渡さない', file: FLOW, find: "onBusy: tools.setBusy,", replace: "onBusy: () => undefined,", tests: [FLOWT] },
+  { id: 'M33 一般の失敗の文を渡さない', file: FLOW, find: "fallbackError: tools.fallbackError,", replace: "fallbackError: '',", tests: [FLOWT] },
+  // ── hook（構造の検査。判断を hook へ戻す・結線を変える書き換え）──
+  { id: 'H-M24 hook で leaveOnSuccess を true に固定する', file: FHOOK, find: "buildApplyFlowDeps(tools(), () => apply(op), opts)", replace: "buildApplyFlowDeps(tools(), () => apply(op), { ...opts, leaveOnSuccess: true })", tests: [STATICT] },
+  { id: 'H-M25 hook の戻る動きを常に router.back() にする', file: FHOOK, find: "replace: (href) => router.replace(href),", replace: "replace: () => router.back(),", tests: [STATICT] },
+  { id: 'H-M25b hook の戻れるかの位置を固定する', file: FHOOK, find: "getStackIndex: () => navigation.getState()?.index,", replace: "getStackIndex: () => 1,", tests: [STATICT] },
+  { id: 'H-M26 hook の後始末から純粋関数を外す', file: FHOOK, find: "resumeDeferredLeave(tools());", replace: "deferral.current.resume({ leave: () => router.back(), release: () => undefined });", tests: [STATICT] },
+  { id: 'H-M27 hook の旅行の読み取りを偽物にする', file: FHOOK, find: "readTrips: readAllTrips,", replace: "readTrips: async () => [{ id: 1 }],", tests: [STATICT] },
+  { id: 'H-M27b hook の前面の確かめを常に真にする', file: FHOOK, find: "isFocused: () => navigation.isFocused(),", replace: "isFocused: () => navigation.isFocused() || true,", tests: [STATICT] },
+  { id: 'H-M28 hook が useTrips を持ち込む（使用中の旅行を選ぶ副作用）', file: FHOOK, find: "import { useTripReader } from '@/hooks/use-trip-reader';", replace: "import { useTripReader } from '@/hooks/use-trip-reader';\nimport { useTrips } from '@/hooks/use-trips';\nvoid useTrips;", tests: [STATICT] },
+  { id: 'H-M29 hook の戻り先の更新を外す（作り直した値を使えない）', file: FHOOK, find: "    fallback.current = args.fallback ?? '/proplus';", replace: "", tests: [STATICT] },
+  // ── 静的な検査そのもの（M01〜M16 の抜け道を塞ぐ規則を1つずつ壊す）──
+  { id: 'S-M05 import の別名の規則を外す', file: STATIC, find: "if (GUARDED_IMPORT.test(m[2]) && /\\bas\\b/.test(m[1])) add(", replace: "if (false) add(", tests: [STATICT] },
+  { id: 'S-M15 setDraft を数える規則を外す', file: STATIC, find: "if (setDraftAll !== setDraftDecl + setDraftViaCore) add(", replace: "if (false) add(", tests: [STATICT] },
+  { id: 'S-M01 flow.run を囲む処理の範囲を一番内側だけにする', file: STATIC, find: "const handlers = chain.length > 1 ? chain.slice(0, -1) : chain;", replace: "const handlers = chain.slice(0, 1);", tests: [STATICT] },
+  { id: 'S-M01b flow.run を囲む処理の範囲を部品の本体まで広げる（正しい画面が落ちる）', file: STATIC, find: "const handlers = chain.length > 1 ? chain.slice(0, -1) : chain;", replace: "const handlers = chain;", tests: [STATICT] },
+  { id: 'S-M13 状態を決める関数へ渡す値の規則（値を渡す形）を外す', file: STATIC, find: "for (const m of body.matchAll(/\\b(access|saveUnknown|deleteIncomplete|loadStatus)\\s*:/g)) add(", replace: "for (const m of body.matchAll(/\\b(access)\\s*:/g)) add(", tests: [STATICT] },
+  { id: 'S-M14 省略形の検査を外す（別の変数へ移した値）', file: STATIC, find: "if (!('{,'.includes(before) && ',}'.includes(after))) add(", replace: "if (false) add(", tests: [STATICT] },
+  { id: 'S-M09 フォームへ渡す旅行の規則を外す', file: STATIC, find: "if (!/^\\s*(?:state\\.tripId|openedTripId)\\s*$/.test(m[1])) add(", replace: "if (false) add(", tests: [STATICT] },
+  { id: 'S-M10 状態を決める関数の旅行の規則を外す', file: STATIC, find: "if (x[1].trim() !== 'openedTripId') add(", replace: "if (false) add(", tests: [STATICT] },
+  { id: 'S-M12 toTripId の規則を外す', file: STATIC, find: "if (m[1].trim() !== 'tripId') add('tripPin', m[0]);", replace: "", tests: [STATICT] },
+  { id: 'S-pin pinOpenedTripId を使う規則を外す', file: STATIC, find: "if (!/\\bpinOpenedTripId\\s*\\(/.test(body)) add(", replace: "if (false) add(", tests: [STATICT] },
+  { id: 'S-hook hook の構造の検査から結線を外す', file: STATIC, find: "for (const [name, expected] of WIRING) if (!text.includes(expected)) add(", replace: "for (const [name, expected] of WIRING) if (false) add(", tests: [STATICT] },
+  { id: 'S-hook2 hook の構造の検査から分岐を外す', file: STATIC, find: "else if (k !== ts.SyntaxKind.EqualsToken) add('branch', n.getText(sf));", replace: "", tests: [STATICT] },
 ];
 
 const only = process.argv[2];

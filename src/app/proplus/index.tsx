@@ -12,7 +12,9 @@ import { PRO_PLUS_QA } from '@/config/feature-flags';
 import { useProPlusAccess, useProPlusData, useProPlusFeatures, useProPlusSimulated } from '@/hooks/use-proplus';
 import { usePlanTier } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
+import { countLiveListItems } from '@/lib/proplus/lists-screen-core';
 import { countLiveNotes } from '@/lib/proplus/notes-screen-core';
+import { countLiveReminders } from '@/lib/proplus/reminders-screen-core';
 import { tierLabel } from '@/lib/proplus/proplus-purchase-core';
 
 export default function ProPlusHome() {
@@ -40,6 +42,9 @@ export default function ProPlusHome() {
         <SettingRow label={t('proplus.feature.map.title')} value={t('proplus.home.placeCount', { count: places })} onPress={() => router.push('/proplus/map')} />
         <SettingRow label={t('proplus.feature.schedule.title')} value={t('proplus.home.eventCount', { count: events })} onPress={() => router.push('/proplus/schedule')} />
         <SettingRow label={t('proplus.notes.title')} value={t('proplus.notes.home.count', { count: countLiveNotes(data) })} onPress={() => router.push('/proplus/notes')} />
+        <SettingRow label={t('proplus.lists.packing.title')} value={t('proplus.lists.home.count', { count: countLiveListItems(data, 'packing') })} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'packing' } })} />
+        <SettingRow label={t('proplus.lists.shopping.title')} value={t('proplus.lists.home.count', { count: countLiveListItems(data, 'shopping') })} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'shopping' } })} />
+        <SettingRow label={t('proplus.reminders.title')} value={t('proplus.reminders.home.count', { count: countLiveReminders(data) })} onPress={() => router.push('/proplus/reminders')} />
       </SectionCard>
       {/* 3プランの比較・購入・アップグレード・復元・現在の契約。既存のProの利用者のアップグレードもここから */}
       <SectionCard padding={0}>

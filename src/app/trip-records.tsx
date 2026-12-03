@@ -22,6 +22,7 @@ import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow, statusColor } from '@/theme/tokens';
 import { EMPTY_BUDGET_TOTALS, type BudgetTotals } from '@/utils/budget-core';
 import { formatForeign, formatHomeAmount } from '@/utils/format';
+import { deviceOffsetMinutesAt, recordDateKey } from '@/utils/history-date-core';
 import { isDomesticRecord, isDomesticTrip, normalizeHomeCurrency, tripHomeCurrency } from '@/utils/home-currency-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 import { type TypedTranslator, useT } from '@/i18n';
@@ -32,13 +33,9 @@ const RECORDS_LIMIT = 500;
 
 /** 記録の日付（「6月12日」）。保存日の指定があればそれを使う（履歴タブのカード副題と同じ基準） */
 function formatRecordDate(row: HistoryRow, t: TypedTranslator): string {
-  if (row.entry_date) {
-    const [, m, d] = row.entry_date.split('-').map(Number);
-    return t('history.date.monthDay', { month: m, day: d });
-  }
-  const iso = row.created_at.includes('T') ? row.created_at : `${row.created_at.replace(' ', 'T')}Z`;
-  const created = new Date(iso);
-  return t('history.date.monthDay', { month: created.getMonth() + 1, day: created.getDate() });
+  // 記録の日付キー（`YYYY-MM-DD`）から月日を読む。日付キーは `history-date-core.ts` の1か所（GX-18 G4）
+  const [, m, d] = recordDateKey(row, deviceOffsetMinutesAt).split('-').map(Number);
+  return t('history.date.monthDay', { month: m, day: d });
 }
 
 /** 旅行の期間の月日の並びは辞書（`date.monthDayShort`）が持つ（日→月の言語で他の日付と並びが食い違わない・GX-17） */

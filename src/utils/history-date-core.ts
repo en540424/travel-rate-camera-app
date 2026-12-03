@@ -49,11 +49,123 @@ export function toDateKey(d: Date): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
+// ─── 記録の日時（GX-18 G4。設計書 §4-7）──────────────────────────────
+// 「記録の日時（`created_at`＝UTC）を、見ている端末の日付・時刻へ直す」処理を1か所にまとめる。
+// 規則は今までと同じ（`entry_date`優先・無ければ`created_at`を端末の今のタイムゾーンの日付へ）。
+// 端末の時差は引数（`OffsetMinutesAt`）で受けるので、テストは固定の表で時差を作れる。
+
+/** あるUTCの時刻（ミリ秒）でのその場所の時差（分。東京は +540） */
+export type OffsetMinutesAt = (utcMs: number) => number;
+
+/** 端末の今のタイムゾーンの時差（アプリが使う既定）。`Date`の端末ローカルと同じ時差になる */
+export const deviceOffsetMinutesAt: OffsetMinutesAt = (utcMs) => -new Date(utcMs).getTimezoneOffset();
+
+/**
+ * `created_at`（`YYYY-MM-DD HH:MM:SS`＝UTC・Zなし、または ISO 8601）→ UTCのミリ秒。読めなければ NaN。
+ * 以前に5か所へ書き写されていた式と同じ。
+ */
+export function parseStoredUtc(createdAt: string): number {
+  const iso = createdAt.includes('T') ? createdAt : `${createdAt.replace(' ', 'T')}Z`;
+  return Date.parse(iso);
+}
+
+export type LocalParts = {
+  year: number;
+  month: number;
+  day: number;
+  hours: number;
+  minutes: number;
+  dateKey: string;
+};
+
+/** UTCのミリ秒→その場所の年月日・時分。読めない値（NaN）は各値が NaN・`dateKey`は`NaN-NaN-NaN`（今の`toDateKey(new Date('不正'))`と同じ） */
+export function localPartsOf(utcMs: number, offsetAt: OffsetMinutesAt): LocalParts {
+  const d = new Date(utcMs + offsetAt(utcMs) * 60_000);
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth() + 1;
+  const day = d.getUTCDate();
+  return {
+    year,
+    month,
+    day,
+    hours: d.getUTCHours(),
+    minutes: d.getUTCMinutes(),
+    dateKey: `${year}-${pad2(month)}-${pad2(day)}`,
+  };
+}
+
+/** 記録の日付キー。`entry_date`優先（空文字・nullは無し）、無ければ`created_at`をその場所の日付へ */
+export function recordDateKey(row: DateKeySource, offsetAt: OffsetMinutesAt): string {
+  if (row.entry_date) return row.entry_date;
+  return localPartsOf(parseStoredUtc(row.created_at), offsetAt).dateKey;
+}
+
+/** 記録の時刻（`created_at`をその場所の時分へ。`entry_date`があっても時刻は`created_at`から：今と同じ） */
+export function recordClock(
+  row: { created_at: string },
+  offsetAt: OffsetMinutesAt,
+): { hours: number; minutes: number } {
+  const { hours, minutes } = localPartsOf(parseStoredUtc(row.created_at), offsetAt);
+  return { hours, minutes };
+}
+
+function keyToUtcDay(dateKey: string): number {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+}
+
+/** 今日・昨日・それ以外（日付キーの暦の日数の差。未来・読めないキーは other）。夏時間の影響を受けない */
+export function relativeDay(todayKey: string, dateKey: string): 'today' | 'yesterday' | 'other' {
+  const diff = Math.round((keyToUtcDay(todayKey) - keyToUtcDay(dateKey)) / 86_400_000);
+  if (diff === 0) return 'today';
+  if (diff === 1) return 'yesterday';
+  return 'other';
+}
+
+/**
+ * 日付キーの月・日（`Date`で正規化する。`2026-02-31`は3月3日）。
+ * 履歴のカード・記録の詳細が今まで`new Date(y, m - 1, d)`の`getMonth()`・`getDate()`で読んでいた値と同じ。
+ */
+export function monthDayOfKey(dateKey: string): { month: number; day: number } {
+  const d = new Date(keyToUtcDay(dateKey));
+  return { month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+}
+
+/**
+ * 2つの日付キーが同じ日か。各部分を`parseInt`で読んで数で比べる（`2026-6-5`と`2026-06-05`は同じ日）。
+ * ホームの「今日」の件数が`entry_date`を`parseInt`で読んで比べていた読み方に合わせる（設計書 冒頭の追記の2）。
+ */
+export function isSameDateKey(a: string, b: string): boolean {
+  const pa = a.split('-').slice(0, 3).map((v) => parseInt(v, 10));
+  const pb = b.split('-').slice(0, 3).map((v) => parseInt(v, 10));
+  if (pa.length < 3 || pb.length < 3) return false;
+  return pa.every((v, i) => v === pb[i]);
+}
+
+/**
+ * Pro・Pro+ の購入の期限（RevenueCat の `expirationDate`＝ISO 8601）→ その場所の日付 `YYYY-MM-DD`（GX-18 G4b。設計書 §4-10）。
+ *
+ * 今まで画面は `iso.split('T')[0]`（＝UTC の日付）を出していたため、日本では期限が日本時間の 0:00〜8:59
+ * （UTC の 15:00〜23:59）の時に1日前の日付に見えた。端末の日付にそろえる。**表示の文字列を作るだけ**で、
+ * 期限が切れたかの判定（`expirationDate` を瞬間として比べる所）には使わない。
+ *
+ * 読めない値は今の式（`split('T')[0]`）の結果のまま（画面の動きを壊さない）：
+ *   - `Date.parse` が読めない（`abc`・空）／時刻の部分が無い（`2027-01-03`。瞬間でなく日付なので動かさない）
+ *   - 日付に直せない遠い値（`Date` の範囲の外）
+ */
+export function isoToLocalDateKey(iso: string, offsetAt: OffsetMinutesAt): string {
+  if (typeof iso !== 'string') return '';
+  const fallback = iso.split('T')[0];
+  if (!iso.includes('T')) return fallback;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return fallback;
+  const key = localPartsOf(ms, offsetAt).dateKey;
+  return key.includes('NaN') ? fallback : key;
+}
+
 /** 履歴行の表示日付キー。`entry_date`優先、無ければ`created_at`（UTC）を端末ローカル日付へ */
 export function rowToDateKey(row: DateKeySource): string {
-  if (row.entry_date) return row.entry_date;
-  const iso = row.created_at.includes('T') ? row.created_at : `${row.created_at.replace(' ', 'T')}Z`;
-  return toDateKey(new Date(iso));
+  return recordDateKey(row, deviceOffsetMinutesAt);
 }
 
 /** `month`は1〜12 */

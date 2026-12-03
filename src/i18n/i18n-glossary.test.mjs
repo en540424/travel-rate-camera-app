@@ -212,6 +212,7 @@ const SAME_JA_DIFFERENT_TRANSLATION = {
   '日本円': 'history.cardHome.jpy は狭い欄の短い表記（Yen／엔）、itemDetail.currencyName.jpy は通貨名の全称（Japanese yen／일본 엔）',
   '旅行': 'itemDetail.info.trip は項目名（Trip）、tripList.title は一覧の題（Trips）で単数・複数が違う',
   '月': 'weekday.short.mon は曜日（月曜）、analytics.tab.month は「月」の期間。別の語',
+  '日': 'weekday.short.sun は曜日（日曜）、proplus.reminders.unit.day は期間の単位（days）。別の語',
   '食事': 'category.food はカテゴリー（Meals）、proplus.event.kind.meal は予定の種類（Meal）で単数・複数が違う',
   '未分類': 'calendar.noTrip は ja が同じ語を借りているが「旅行が無い」の意味。訳は意味に合わせて No trip／여행 없음／無旅行',
   '終了': 'trip.badge.ended は状態の表示（Ended／已結束）、aiTranslate.voice.stop は動作のボタン（End／結束）',

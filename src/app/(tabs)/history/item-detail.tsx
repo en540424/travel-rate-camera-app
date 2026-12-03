@@ -19,25 +19,22 @@ import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
 import { type TypedTranslator, useT } from '@/i18n';
+import { deviceOffsetMinutesAt, monthDayOfKey, recordClock, recordDateKey, relativeDay, toDateKey } from '@/utils/history-date-core';
 import { isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { itemEditPathnameFor, itemExitPathFor } from '@/utils/item-route-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 
 // `t` は画面の useT() から渡す（React Compiler のメモ化が言語の変化を見られるように。Fable 5.2 の監査 SF）
 function formatSavedAt(row: HistoryRow, t: TypedTranslator): string {
-  const iso = row.created_at.includes('T') ? row.created_at : `${row.created_at.replace(' ', 'T')}Z`;
-  const created = new Date(iso);
-  const time = `${String(created.getHours()).padStart(2, '0')}:${String(created.getMinutes()).padStart(2, '0')}`;
-  let basis = created;
-  if (row.entry_date) {
-    const [y, m, d] = row.entry_date.split('-').map(Number);
-    basis = new Date(y, m - 1, d);
-  }
-  const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const diff = Math.round((startOfDay(new Date()) - startOfDay(basis)) / 86_400_000);
-  if (diff === 0) return t('itemDetail.savedAt.today', { time });
-  if (diff === 1) return t('itemDetail.savedAt.yesterday', { time });
-  return t('itemDetail.savedAt.monthDay', { month: basis.getMonth() + 1, day: basis.getDate(), time });
+  // 記録の日時の読み方は `history-date-core.ts` の1か所（GX-18 G4）
+  const { hours, minutes } = recordClock(row, deviceOffsetMinutesAt);
+  const time = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+  const dateKey = recordDateKey(row, deviceOffsetMinutesAt);
+  const rel = relativeDay(toDateKey(new Date()), dateKey);
+  if (rel === 'today') return t('itemDetail.savedAt.today', { time });
+  if (rel === 'yesterday') return t('itemDetail.savedAt.yesterday', { time });
+  const { month, day } = monthDayOfKey(dateKey);
+  return t('itemDetail.savedAt.monthDay', { month, day, time });
 }
 
 export default function ItemDetailScreen() {

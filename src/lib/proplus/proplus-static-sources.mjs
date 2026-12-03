@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import ts from 'typescript';
+
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'); // .../src
 const ROOT = path.dirname(SRC);
 
@@ -20,7 +22,8 @@ export function listSources() {
       const p = path.join(dir, ent.name);
       if (ent.isDirectory()) walk(p);
       else if (/\.(ts|tsx)$/.test(ent.name) && !/\.d\.ts$/.test(ent.name)) {
-        const raw = fs.readFileSync(p, 'utf8');
+        // 改行を LF に揃える（core.autocrlf で CRLF に取り出された作業フォルダーでも、文字列の検査が同じ結果になるように）
+        const raw = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
         out.push({ path: path.relative(ROOT, p).split(path.sep).join('/'), code: stripComments(raw), raw });
       }
     }
@@ -30,7 +33,7 @@ export function listSources() {
 }
 
 export function readSource(relPath) {
-  return fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+  return fs.readFileSync(path.join(ROOT, relPath), 'utf8').replace(/\r\n/g, '\n');
 }
 
 // ─── Pro+ の画面（`src/app/proplus/*.tsx`）の静的な決まり（W-14 の独立検品 中②。後の画面〈リスト・リマインダー・添付・検索〉も同じ関数で検べる） ──────────
@@ -40,7 +43,7 @@ export function readSource(relPath) {
  * 許すのは次の3つだけ：
  * 1. `const access = useProPlusAccess();`（取る）
  * 2. `access={access}`（案内の部品 `AccessNotice` へ渡す）
- * 3. `resolveXxx({ access, … })`（状態を決める純粋関数へ、省略形のまま渡す。`access: …` の形や計算は許さない）
+ * 3. `resolveXxx({ access, … })`・`buildXxxView({ access, … })`（状態・見え方を決める純粋関数へ、省略形のまま渡す。`access: …` の形や計算は許さない）
  * 比べる（`access ===`・`!==`）・`.includes(access)`・`canEditProPlusData(access)`・`switch (access)`・`access && …`・`access ? …` などは、すべて残って返る。
  * 権限の出し分けは `lib/proplus/*-core.ts` の関数（`actions`・`editable`）が決め、画面はその結果を描く
  * @param {string} code コメントを除いた画面のソース
@@ -50,7 +53,7 @@ export function accessMisuse(code) {
   let c = code;
   c = c.replace(/const\s+access\s*=\s*useProPlusAccess\(\)\s*;?/g, '');
   c = c.replace(/\baccess=\{access\}/g, '');
-  c = c.replace(/\bresolve[A-Z]\w*\(\s*\{([^{}]*)\}\s*\)/g, (m, inner) => {
+  c = c.replace(/\b(?:resolve[A-Z]\w*|build[A-Z]\w*View)\(\s*\{([^{}]*)\}\s*\)/g, (m, inner) => {
     const kept = inner.split(',').filter((entry) => entry.trim() !== 'access').join(',');
     return m.replace(inner, kept);
   });
@@ -69,4 +72,293 @@ export function readsResultOk(code) {
   const out = [];
   for (const m of code.matchAll(/\.ok\b|[{,]\s*ok\s*[,}:=]/g)) out.push(code.slice(Math.max(0, m.index - 20), m.index + 25).replace(/\s+/g, ' '));
   return out;
+}
+
+// ─── Pro+ の画面の一般の規則（W-14 の再確認の指摘 B1〜B13：「あるべき文字列がある」でなく「余計な書き方が無い」を見る） ──────────────
+
+/**
+ * 操作の流れ（`useApplyFlow`）を使う Pro+ の画面。新しい画面（リマインダー・添付・検索など）が同じ流れを使う時は、**ここへ足す**
+ * （足し忘れても、`use-apply-flow` を import している `src/app/proplus/*.tsx` は `flowScreenPaths()` が自動で拾う）。
+ * 同じ関数（`proplusScreenViolations`）を全部へ当てる。
+ */
+export const FLOW_SCREEN_PREFIXES = ['notes', 'lists', 'reminders'];
+
+/** @returns {string[]} 規則を当てる画面の repo 相対のパス（`src/app/proplus/<prefix>*.tsx` と、`use-apply-flow` を import している画面） */
+export function flowScreenPaths() {
+  const dir = path.join(SRC, 'app', 'proplus');
+  const out = [];
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!ent.isFile() || !/\.tsx$/.test(ent.name)) continue;
+    const rel = `src/app/proplus/${ent.name}`;
+    const byPrefix = FLOW_SCREEN_PREFIXES.some((p) => ent.name.startsWith(p));
+    const byImport = /@\/hooks\/use-apply-flow/.test(fs.readFileSync(path.join(dir, ent.name), 'utf8'));
+    if (byPrefix || byImport) out.push(rel);
+  }
+  return out.sort();
+}
+
+/** `(` の位置から、対応する `)` の1つ前までの中身（無ければ null）。コメントを除いたコードに使う */
+function balancedInner(code, openIdx) {
+  let depth = 0;
+  for (let i = openIdx; i < code.length; i++) {
+    const ch = code[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') {
+      depth--;
+      if (depth === 0) return code.slice(openIdx + 1, i);
+    }
+  }
+  return null;
+}
+
+/** 先頭の引数（トップレベルの `,` まで）と、その残り */
+function splitFirstArg(inner) {
+  let depth = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if ('([{'.includes(ch)) depth++;
+    else if (')]}'.includes(ch)) depth--;
+    else if (ch === ',' && depth === 0) return [inner.slice(0, i), inner.slice(i + 1)];
+  }
+  return [inner, ''];
+}
+
+/** 別名（`as`）を許さない import 元：Pro+ の権利・データ・store・操作の流れ（どれも名前で静的な規則が掛かる） */
+const GUARDED_IMPORT = /(?:^|\/)(?:hooks\/use-proplus[\w-]*|stores\/[\w-]+|hooks\/use-apply-flow)$/;
+
+const ALLOWED_DATA_FIELDS = new Set(['data', 'loadStatus', 'deleteIncomplete', 'saveUnknown']);
+const ALLOWED_RUN_OPTIONS = new Set(['leaveOnSuccess', 'intent', 'requireTripId']);
+
+/**
+ * Pro+ の画面（コメントを除いたソース）の、**誤った書き方**を返す（空なら守れている）。一般の規則で、画面ごとの文字列の固定ではない：
+ * - `access`：`const access = useProPlusAccess();` の形だけ（別名・複数の取り方・`access` の比較・分岐は不可。`accessMisuse` を含む）
+ * - `store`：`useProPlusStore`・`@/stores/proplus-store` を使わない（store の `apply`・`access` を直接読まない）
+ * - `apply`：`apply` を持たない（保存は `flow.run(buildXxxOp(...))` だけ。`useProPlusData()` から `apply` を取り出さない）
+ * - `dataHook`：`useProPlusData()` の取り出しは `data`・`loadStatus`・`deleteIncomplete`・`saveUnknown` だけ（名前を変えない）
+ * - `data`：`data` は `data.<欄>`（さらに続けない）か `state: data` の形だけ。作り直す・別の名前へ移す・加工しない（他の旅行の項目を混ぜない）
+ * - `result`：`.ok` を読まない・`.then(`・`await`・`async` を使わない（`flow.run` は何も返さない）
+ * - `handlers`：`onLeave`・`onStay`・`onStart`・`onBusy`・`onErrors`・`isFocused`・`precheck` を画面で渡さない（離れる動き・後始末は flow が持つ）
+ * - `spread`：`...`（展開）を使わない（操作の入力・データを画面で作り直さない）
+ * - `runArg`：`flow.run(` の第1引数は `buildXxxOp(...)` の呼び出しで、その引数は名前と `.` だけ（`{ a, b: c.d }` の形は可。`null`・数・文字列・計算・呼び出しは不可）。
+ *   第2引数の欄は `leaveOnSuccess`・`intent`・`requireTripId` だけ。`buildXxxOp(` は `flow.run(` の直後でだけ呼ぶ
+ * - `draft`：`setDraft` は**どんな書き方でも出現を数え**、`const [draft, setDraft] = useState…`（宣言）と `setDraft((d) => applyXxxPatch(d, ...))` だけ許す
+ *   （`const reset = setDraft;`・`onChange={setDraft}` のような別名・受け渡しで、core の関数を通さず下書きを変えるのを止める）
+ * - `saveGuard`：保存の操作を流す関数は、先頭で `if (!controls.saveEnabled) return;`（入口の確かめ）を行う
+ * - `importAlias`：`@/hooks/use-proplus*`・`@/stores/*`・`@/hooks/use-apply-flow` からの import に `as`（別名）を付けない（別名にすると、上の名前の規則が掛からない）
+ * - `handlerRouter`：`flow.run(` を呼ぶ処理（その `flow.run` を囲む関数のうち、部品〈トップレベルの関数〉の1つ内側まで）の中に `router` を1つも置かない
+ *   （`back`・`replace` だけでなく `dismiss`・`navigate`・`push` も。成功・失敗に関わらず離れる動きを足さない。離れる動きは flow が持つ）
+ * - `stateArg`：`access`・`saveUnknown`・`deleteIncomplete`・`loadStatus` は、**省略形（名前だけ）でしか渡さない**（`saveUnknown: false` のような値・式を書かない）。
+ *   `useProPlusData()` の取り出し以外では、これらの名前を `{ a, b }` の中の省略形としてしか使わない
+ * - `tripPin`：追加・写す画面（`resolveXxxEdit`・`resolveXxxCopy` を呼ぶ画面）は `pinOpenedTripId` を使い、旅行を渡す所（`tripId`・`toTripId`・`fromTripId`）に
+ *   `activeTrip…` を渡さない。フォームへ渡す `tripId={…}` は `state.tripId`・`openedTripId` だけ。状態を決める関数の `tripId`・`activeTripId` は `openedTripId` だけ。
+ *   `toTripId:` の値は `tripId`（フォームの旅行）だけ
+ * @param {string} code コメントを除いた画面のソース
+ * @returns {{ rule: string, text: string }[]}
+ */
+export function proplusScreenViolations(code) {
+  const out = [];
+  const add = (rule, text) => out.push({ rule, text: String(text).replace(/\s+/g, ' ').slice(0, 90) });
+  // import 文は、名前の規則の対象外（`useProPlusAccess` などの名前を読み込む行）。ただし別名（`as`）だけは import 文を見る
+  for (const m of code.matchAll(/\bimport\s+(?:type\s+)?([^;'"]*?)\s*from\s*'([^']+)'/g)) {
+    if (GUARDED_IMPORT.test(m[2]) && /\bas\b/.test(m[1])) add('importAlias', `${m[1]} from ${m[2]}`);
+  }
+  const body = code.replace(/^\s*import\b[\s\S]*?;\s*$/gm, '');
+
+  for (const t of accessMisuse(body)) add('access', t);
+  const noAllowedAccess = body.replace(/const\s+access\s*=\s*useProPlusAccess\(\)\s*;?/g, '');
+  for (const m of noAllowedAccess.matchAll(/useProPlusAccess|useProPlusEntryVisible/g)) add('access', noAllowedAccess.slice(Math.max(0, m.index - 20), m.index + 40));
+
+  for (const m of body.matchAll(/useProPlusStore|stores\/proplus-store/g)) add('store', body.slice(Math.max(0, m.index - 20), m.index + 40));
+  for (const m of code.matchAll(/stores\/proplus-store/g)) add('store', code.slice(Math.max(0, m.index - 20), m.index + 40));
+  for (const m of body.matchAll(/\bapply\b/g)) add('apply', body.slice(Math.max(0, m.index - 20), m.index + 40));
+
+  // useProPlusData() の取り出し
+  let afterHook = body;
+  for (const m of body.matchAll(/const\s*\{([^}]*)\}\s*=\s*useProPlusData\(\)\s*;?/g)) {
+    for (const entry of m[1].split(',').map((x) => x.trim()).filter(Boolean)) if (!ALLOWED_DATA_FIELDS.has(entry)) add('dataHook', entry);
+    afterHook = afterHook.replace(m[0], '');
+  }
+  for (const m of afterHook.matchAll(/useProPlusData\b/g)) add('dataHook', afterHook.slice(Math.max(0, m.index - 20), m.index + 40));
+
+  // data の使い方
+  const dataScan = afterHook.replace(/state:\s*data\b/g, '');
+  for (const m of dataScan.matchAll(/(?<![.\w$])data\b/g)) {
+    const rest = dataScan.slice(m.index);
+    // `data.<欄>` の後に、メソッドの呼び出し・さらに続く欄・添字・代入が続かない形だけ許す
+    if (!/^data\.\w+(?!\w)(?!\s*(?:[.(\[]|=(?!=)))/.test(rest)) add('data', dataScan.slice(Math.max(0, m.index - 20), m.index + 40));
+  }
+
+  for (const m of body.matchAll(/\.ok\b|[{,]\s*ok\s*[,}:=]/g)) add('result', body.slice(Math.max(0, m.index - 20), m.index + 25));
+  for (const m of body.matchAll(/\.then\s*\(|\bawait\b|\basync\b/g)) add('result', body.slice(Math.max(0, m.index - 20), m.index + 25));
+  for (const m of body.matchAll(/\b(?:onLeave|onStay|onStart|onBusy|onErrors|isFocused|precheck)\b/g)) add('handlers', body.slice(Math.max(0, m.index - 20), m.index + 30));
+  for (const m of body.matchAll(/\.\.\./g)) add('spread', body.slice(Math.max(0, m.index - 20), m.index + 30));
+
+  // flow.run の引数
+  const runAt = [...body.matchAll(/\bflow\.run\s*\(/g)];
+  for (const m of runAt) {
+    const open = m.index + m[0].length - 1;
+    const inner = balancedInner(body, open);
+    if (inner === null) { add('runArg', 'unbalanced'); continue; }
+    const [first, rest] = splitFirstArg(inner);
+    const mm = /^\s*(build\w+Op)\s*\(/.exec(first);
+    if (!mm) { add('runArg', first); continue; }
+    const argInner = balancedInner(first, first.indexOf('('));
+    if (argInner === null || !/^[\w\s.,:{}]*$/.test(argInner) || /\b(?:null|undefined|true|false)\b/.test(argInner) || /\b\d/.test(argInner)) add('runArg', first);
+    for (const k of rest.matchAll(/(?:^|[{,])\s*(\w+)\s*:/g)) if (!ALLOWED_RUN_OPTIONS.has(k[1])) add('runArg', `option ${k[1]}`);
+  }
+  for (const m of body.matchAll(/\bbuild\w+Op\s*\(/g)) {
+    const before = body.slice(Math.max(0, m.index - 12), m.index);
+    if (!/\bflow\.run\s*\(\s*$/.test(before)) add('runArg', body.slice(Math.max(0, m.index - 20), m.index + 30));
+  }
+
+  // 下書き：`setDraft` の出現を全部数える（呼び出しだけでなく、別名・受け渡しも）。許すのは宣言と `setDraft((d) => applyXxxPatch(d, ...))` だけ
+  const setDraftAll = [...body.matchAll(/\bsetDraft\b/g)].length;
+  const setDraftDecl = [...body.matchAll(/\[\s*\w+\s*,\s*setDraft\s*\]\s*=\s*useState\b/g)].length;
+  const setDraftViaCore = [...body.matchAll(/\bsetDraft\s*\(\s*\(\s*\w+\s*\)\s*=>\s*apply\w*Patch\s*\(/g)].length;
+  if (setDraftAll !== setDraftDecl + setDraftViaCore) add('draft', `setDraft ${setDraftAll} / declaration ${setDraftDecl} + via apply*Patch ${setDraftViaCore}`);
+
+  // 状態を決める関数へ渡す値：省略形だけ（`saveUnknown: false` のような値・式を書かない）
+  for (const m of body.matchAll(/\b(access|saveUnknown|deleteIncomplete|loadStatus)\s*:/g)) add('stateArg', body.slice(Math.max(0, m.index - 20), m.index + 30));
+  for (const m of afterHook.matchAll(/\b(saveUnknown|deleteIncomplete|loadStatus)\b/g)) {
+    const before = afterHook.slice(0, m.index).trimEnd().slice(-1);
+    const after = afterHook.slice(m.index + m[0].length).trimStart().charAt(0);
+    if (!('{,'.includes(before) && ',}'.includes(after))) add('stateArg', afterHook.slice(Math.max(0, m.index - 20), m.index + 30));
+  }
+
+  // 追加・写す画面の旅行：開いた時に固定した値（pinOpenedTripId の結果）だけを渡す
+  if (/\bresolve\w*(?:Edit|Copy)\s*\(/.test(body)) {
+    if (!/\bpinOpenedTripId\s*\(/.test(body)) add('tripPin', 'pinOpenedTripId is not used');
+    for (const m of body.matchAll(/\b(?:tripId|toTripId|fromTripId|formTripId)\s*:\s*([^,}\n]*)/g)) if (/activeTrip/.test(m[1])) add('tripPin', m[0]);
+    for (const m of body.matchAll(/\btripId=\{([^}]*)\}/g)) if (!/^\s*(?:state\.tripId|openedTripId)\s*$/.test(m[1])) add('tripPin', m[0]);
+    for (const m of body.matchAll(/\bresolve\w*(?:Edit|Copy)\s*\(/g)) {
+      const inner = balancedInner(body, m.index + m[0].length - 1) ?? '';
+      for (const x of inner.matchAll(/\b(?:tripId|activeTripId)\s*:\s*([^,}\n]*)/g)) if (x[1].trim() !== 'openedTripId') add('tripPin', x[0]);
+      if (/[{,]\s*activeTripId\s*(?=[,}])/.test(inner)) add('tripPin', 'activeTripId (shorthand)');
+    }
+  }
+  for (const m of body.matchAll(/\btoTripId\s*:\s*([^,}\n]*)/g)) if (m[1].trim() !== 'tripId') add('tripPin', m[0]);
+
+  // 保存・削除の処理の中に router を置かない（失敗しても離れる書き方を止める）
+  for (const text of handlerRouterUses(code)) add('handlerRouter', text);
+
+  // 保存の入口の確かめ
+  for (const m of body.matchAll(/\bflow\.run\s*\(\s*buildSave\w*Op\s*\(/g)) {
+    const head = body.slice(0, m.index);
+    const fns = [...head.matchAll(/\bfunction\s+\w+\s*\([^)]*\)\s*\{/g)];
+    const last = fns[fns.length - 1];
+    const between = last ? head.slice(last.index + last[0].length) : head;
+    if (!/^\s*if\s*\(\s*!controls\.saveEnabled\s*\)\s*return\s*;\s*$/.test(between)) add('saveGuard', between.slice(-80));
+  }
+  return out;
+}
+
+/**
+ * `flow.run(` を呼ぶ処理の中で `router` を使っている所。**構文木で見る**（文字の切り出しでは、`move = (plan) => flow.run(...)` のような矢印関数の範囲が取れない）。
+ * `flow.run(` を囲む関数を内側から外へたどり、**トップレベルの関数（部品・画面の本体）の1つ内側まで**を処理とみなす
+ * （`remove()` の中の `Alert.alert(…, [{ onPress: () => flow.run(…) }])` なら、`onPress` の矢印関数と `remove()` の両方）。その範囲に識別子 `router` があれば返す
+ * @param {string} code コメントを除いた画面のソース
+ * @returns {string[]}
+ */
+export function handlerRouterUses(code) {
+  const sf = ts.createSourceFile('screen.tsx', code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
+  const isFn = (n) => ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n);
+  const isFlowRun = (n) => ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'run'
+    && ts.isIdentifier(n.expression.expression) && n.expression.expression.text === 'flow';
+  const scanned = new Set();
+  const out = [];
+  const scan = (root) => {
+    const walk = (n) => {
+      if (ts.isIdentifier(n) && n.text === 'router') out.push(code.slice(Math.max(0, n.getStart(sf) - 20), n.getEnd() + 30).replace(/\s+/g, ' '));
+      ts.forEachChild(n, walk);
+    };
+    walk(root);
+  };
+  const visit = (n) => {
+    if (isFlowRun(n)) {
+      const chain = [];
+      for (let p = n.parent; p; p = p.parent) if (isFn(p)) chain.push(p);
+      // 一番外側（トップレベルの関数＝部品）を除く。トップレベルの関数しか無ければ、その関数の中
+      const handlers = chain.length > 1 ? chain.slice(0, -1) : chain;
+      const outer = handlers[handlers.length - 1];
+      if (outer && !scanned.has(outer)) {
+        scanned.add(outer);
+        scan(outer);
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/**
+ * 操作の流れの hook（`hooks/use-apply-flow.ts`）が「React の状態と結ぶだけ」であることを、**数えて**確かめる（W-16a の検品の書き換え M24〜M27：判断は
+ * `screen-flow-core.ts` の純粋関数にあり、そこは実行する試験で止める）。hook に残るのは、道具を渡すことと、純粋関数を1回ずつ呼ぶことだけ：
+ * - 純粋関数の呼び出しが `buildApplyFlowDeps`・`resumeDeferredLeave`・`runApplyFlow`・`createBusyGate`・`createLeaveDeferral` で**1つずつ**
+ * - 分岐が無い：`if`・`switch`・三項・ループ・`&&`・`||`・比較（`===` など）・`!`・`true`（`useState(false)` の `false` は2つだけ）。`?.` は1つ・`??` は1つ
+ * - `opts` は `buildApplyFlowDeps(tools(), …, opts)` へ**そのまま**渡すだけ（`opts.…`・展開・作り直しは無い）
+ * - `router` は `back`・`replace` の2か所だけ
+ * - 道具（`FlowTools`）の結線は決まった形だけ（`isFocused: () => navigation.isFocused()` など）。結線の書き換え（常に真・常に back・旅行を作る）は止まる
+ * @param {string} code コメントを除いた hook のソース
+ * @returns {{ rule: string, text: string }[]}
+ */
+export function applyFlowHookViolations(code) {
+  const out = [];
+  const add = (rule, text) => out.push({ rule, text: String(text).replace(/\s+/g, ' ').slice(0, 100) });
+  const sf = ts.createSourceFile('hook.ts', code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
+  const callCounts = new Map();
+  const count = (name) => callCounts.set(name, (callCounts.get(name) ?? 0) + 1);
+  let falseLiterals = 0;
+  let optionalChains = 0;
+  let nullish = 0;
+  let routerUses = 0;
+  const optsRefs = [];
+  const walk = (n) => {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) count(n.expression.text);
+    if (ts.isIfStatement(n) || ts.isSwitchStatement(n) || ts.isConditionalExpression(n) || ts.isForStatement(n) || ts.isWhileStatement(n)
+      || ts.isForOfStatement(n) || ts.isForInStatement(n) || ts.isDoStatement(n)) add('branch', n.getText(sf));
+    if (ts.isBinaryExpression(n)) {
+      const k = n.operatorToken.kind;
+      if (k === ts.SyntaxKind.QuestionQuestionToken) nullish++;
+      else if (k !== ts.SyntaxKind.EqualsToken) add('branch', n.getText(sf)); // `=` は代入（`fallback.current = …`）だけ許す
+    }
+    if (ts.isPrefixUnaryExpression(n) && n.operator === ts.SyntaxKind.ExclamationToken) add('branch', n.getText(sf));
+    if (n.kind === ts.SyntaxKind.TrueKeyword) add('branch', 'true');
+    if (n.kind === ts.SyntaxKind.FalseKeyword) falseLiterals++;
+    if (ts.isPropertyAccessExpression(n) && n.questionDotToken) optionalChains++;
+    if (ts.isSpreadElement(n) || ts.isSpreadAssignment(n)) add('spread', n.getText(sf));
+    if (ts.isIdentifier(n) && n.text === 'router' && !ts.isImportSpecifier(n.parent)) routerUses++;
+    if (ts.isIdentifier(n) && n.text === 'opts') optsRefs.push(n);
+    ts.forEachChild(n, walk);
+  };
+  walk(sf);
+  for (const name of ['buildApplyFlowDeps', 'resumeDeferredLeave', 'runApplyFlow', 'createBusyGate', 'createLeaveDeferral']) {
+    if ((callCounts.get(name) ?? 0) !== 1) add('calls', `${name} is called ${callCounts.get(name) ?? 0} times (exactly once)`);
+  }
+  if (falseLiterals !== 2) add('branch', `${falseLiterals} false literals (only the two in useState(false))`);
+  if (optionalChains !== 1) add('branch', `${optionalChains} optional chains (only navigation.getState()?.index)`);
+  if (nullish !== 1) add('branch', `${nullish} nullish coalescing (only the fallback default)`);
+  if (routerUses !== 2) add('router', `router used ${routerUses} times (only back and replace)`);
+  // opts：引数の宣言と、buildApplyFlowDeps へのそのままの受け渡しだけ
+  const optsOk = optsRefs.length === 2
+    && optsRefs.every((r) => ts.isParameter(r.parent) || (ts.isCallExpression(r.parent) && ts.isIdentifier(r.parent.expression) && r.parent.expression.text === 'buildApplyFlowDeps' && r.parent.arguments[2] === r));
+  if (!optsOk) add('opts', `opts usage (${optsRefs.map((r) => r.parent.getText(sf).slice(0, 40)).join(' | ')})`);
+  // 結線
+  const text = code.replace(/\s+/g, ' ').trim();
+  const WIRING = [
+    ['tool gate', 'gate: gate.current,'], ['tool deferral', 'deferral: deferral.current,'], ['tool readTrips', 'readTrips: readAllTrips,'],
+    ['tool isFocused', 'isFocused: () => navigation.isFocused(),'], ['tool getStackIndex', 'getStackIndex: () => navigation.getState()?.index,'],
+    ['tool getFallback', 'getFallback: () => fallback.current,'], ['tool back', 'back: () => router.back(),'],
+    ['tool replace', 'replace: (href) => router.replace(href),'], ['tool messages and setters', 'fallbackError, unavailableError, setBusy, setErrors, setDeleting,'],
+    ['resume on focus', 'resumeDeferredLeave(tools());'], ['run body', 'void runApplyFlow(buildApplyFlowDeps(tools(), () => apply(op), opts));'],
+    ['fallback update', "fallback.current = args.fallback ?? '/proplus';"], ['fallback initial value', "useRef<Href>('/proplus')"],
+    ['return value', 'return { busy, errors, deleting, run, clearErrors };'],
+  ];
+  for (const [name, expected] of WIRING) if (!text.includes(expected)) add('wiring', `${name}: ${expected}`);
+  return out;
+}
+
+/** `flow.run(` を呼ぶ所の数（画面ごとに数えて固定する：入口を足すとテストが落ちる） */
+export function flowRunCount(code) {
+  return [...code.matchAll(/\bflow\.run\s*\(/g)].length;
 }

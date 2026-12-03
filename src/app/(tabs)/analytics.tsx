@@ -24,7 +24,9 @@ import { categoryTotalsFromMinor, rowsInPeriod, summarizePeriodSpending, type Sp
 import { formatHomeAmount } from '@/utils/format';
 import {
   dateKeyRangeForPeriod,
+  deviceOffsetMinutesAt,
   matchesPeriod,
+  recordClock,
   rowToDateKey,
   toDateKey as toDateKeyFromDate,
   type AnalyticsPeriod,
@@ -70,7 +72,7 @@ export default function AnalyticsScreen() {
   const isPro = useIsPro();
   const [period, setPeriod] = useState<Period>('year');
   const [anchorDate, setAnchorDate] = useState(() => new Date());
-  const [todayDate] = useState(() => new Date());
+  const [todayDate, setTodayDate] = useState(() => new Date());
   const [selectedBarKey, setSelectedBarKey] = useState<string | null>(null);
 
   const anchorYear = anchorDate.getFullYear();
@@ -90,6 +92,8 @@ export default function AnalyticsScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      // 画面に戻った時に「今日」を読み直す（開いたまま日付をまたいでも新しい日になる。GX-18 G4・N9）
+      setTodayDate(new Date());
       reload();
     }, [reload]),
   );
@@ -179,9 +183,8 @@ export default function AnalyticsScreen() {
       .slice()
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
     return rows.map((row) => {
-      const iso = row.created_at.includes('T') ? row.created_at : `${row.created_at.replace(' ', 'T')}Z`;
-      const d = new Date(iso);
-      const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      const { hours, minutes } = recordClock(row, deviceOffsetMinutesAt);
+      const time = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
       const tripName = row.trip_id !== null ? (tripMap.get(row.trip_id)?.name ?? null) : null;
       return { id: row.id, time, amount: row.jpy_amount, home: row.home_currency, tripName };
     });

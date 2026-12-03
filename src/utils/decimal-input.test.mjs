@@ -10,9 +10,8 @@
 import { equal, deepEqual, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { deviceDecimalSeparator } from '../i18n/device-number-format.ts';
 import {
-  ambiguousExample,
-  deviceDecimalSeparator,
   formatNumberForInput,
   MAX_SIGNIFICANT_DIGITS,
   parseNumberInput,
@@ -20,7 +19,15 @@ import {
 
 const SEPS = [null, '.', ','];
 const KINDS = ['amount', 'rate'];
-const P = (text, decimalSeparator = null, kind = 'amount') => parseNumberInput(text, { kind, decimalSeparator });
+// GX-18 G1 commit A：桁区切りの形のエラーに `readings`（直し方の文に使う）が増えた。このファイルの期待値は
+// 結果の種類と値だけを見る（`readings` の中身は `decimal-input-gx18.test.mjs` が確かめる）
+const noReadings = (r) => {
+  if (r.ok) return r;
+  const { readings: _readings, ...rest } = r;
+  return rest;
+};
+const P = (text, decimalSeparator = null, kind = 'amount') =>
+  noReadings(parseNumberInput(text, { kind, decimalSeparator }));
 
 function* strings(chars, maxLen) {
   yield '';
@@ -37,7 +44,9 @@ const DOT_FORM = /^\s*(\d*)\.?(\d*)\s*$/;
 // 先頭の0は除いて見る（`01,980` も桁区切りの形。Fable 5.2 の監査 S1）
 const groupingShape = (intPart, fracPart) => fracPart.length === 3 && /^[1-9]\d{0,2}$/.test(intPart.replace(/^0+/, ''));
 
-test('端末の小数点は GX-02 までは分からない（null）', () => {
+// GX-18 G1 commit B で書き換え：端末の小数点の読み取りは `src/i18n/device-number-format(.native).ts` へ移った。
+// Web・Node は常に null。iOS・Android は多言語の公開フラグが偽の間 null（`src/i18n/device-number-format.test.mjs` が実行して確かめる）
+test('端末の小数点：Web・Node は null（公開フラグが偽の本番の iOS・Android も null。device-number-format.test.mjs）', () => {
   equal(deviceDecimalSeparator(), null);
 });
 
@@ -161,14 +170,6 @@ test('formatNumberForInput：読み戻すと同じ値・小数点が分からな
   }
   for (const v of [0, -1, NaN, Infinity, -0]) for (const sep of SEPS) equal(formatNumberForInput(v, sep), '');
   equal(formatNumberForInput(4.825, ','), '4,825');
-});
-
-test('ambiguousExample：末尾に 0 を足すと桁区切りの形でなくなり、小数として読める', () => {
-  for (const s of ['4,825', '1,980', '152,500', '4.825']) {
-    const sep = s.includes(',') ? ',' : '.';
-    const r = P(ambiguousExample(s), sep === ',' ? null : ',');
-    ok(r.ok && Object.is(r.value, parseFloat(s.replace(',', '.'))), s);
-  }
 });
 
 test('localizeNumberText：小数点が分からない間は指数表記でない文字列をそのまま返し、どの端末でも読み戻すと同じ値（db-guardian S1）', async () => {
