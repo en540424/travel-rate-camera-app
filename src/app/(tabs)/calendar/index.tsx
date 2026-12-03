@@ -17,10 +17,12 @@ import { ProPlusShortcut } from '@/components/proplus/proplus-shortcut';
 import { useProPlusAccess, useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { useTrips } from '@/hooks/use-trips';
 import { type TypedTranslator, useT } from '@/i18n';
+import { REGION_FORMAT } from '@/i18n/region-format';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatPlainAmount, formatTripRate } from '@/utils/format';
+import { buildMonthGrid, type MonthCell, weekdayColumns } from '@/utils/locale-date-core';
 import { joinSymbolAndAmount } from '@/utils/money-core';
 import { monthDateKeyRange, rowToDateKey, toDateKey } from '@/utils/history-date-core';
 import {
@@ -69,33 +71,8 @@ function getDayFlagCount(rows: HistoryRow[]): number {
   return seen.size;
 }
 
-// ─── カレンダーグリッド生成 ─────────────────────────────────────
-
-interface CalCell {
-  day: number;
-  dateKey: string;
-  isCurrentMonth: boolean;
-}
-
-function buildCalendar(year: number, month: number): CalCell[] {
-  const firstDow = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const daysInPrev = new Date(year, month, 0).getDate();
-  const cells: CalCell[] = [];
-  for (let i = firstDow - 1; i >= 0; i--) {
-    const d = daysInPrev - i;
-    cells.push({ day: d, dateKey: toDateKey(new Date(year, month - 1, d)), isCurrentMonth: false });
-  }
-  for (let d = 1; d <= daysInMonth; d++) {
-    cells.push({ day: d, dateKey: toDateKey(new Date(year, month, d)), isCurrentMonth: true });
-  }
-  // 最後の行を埋めるだけ（全次月行の余分な最下段は不要）
-  const trailing = cells.length % 7 === 0 ? 0 : 7 - (cells.length % 7);
-  for (let d = 1; d <= trailing; d++) {
-    cells.push({ day: d, dateKey: toDateKey(new Date(year, month + 1, d)), isCurrentMonth: false });
-  }
-  return cells;
-}
+// ─── カレンダーグリッド ─────────────────────────────────────────
+// 格子は `utils/locale-date-core.ts` の `buildMonthGrid`（週の始まりは `REGION_FORMAT.firstWeekday`。起動の時に決まる定数。フラグが偽の間は日曜始まり＝変更前の格子と同じ）
 
 // ─── メイン画面 ─────────────────────────────────────────────────
 
@@ -175,7 +152,7 @@ export default function CalendarScreen() {
   const monthCandidateTotal = monthTotals.candidateTotalJpy;
 
   const cells = useMemo(
-    () => buildCalendar(displayYear, displayMonth),
+    () => buildMonthGrid(displayYear, displayMonth + 1, REGION_FORMAT.firstWeekday),
     [displayYear, displayMonth],
   );
 
@@ -199,8 +176,8 @@ export default function CalendarScreen() {
     setSelectedDate(null);
   }
 
-  function handleDayPress(cell: CalCell) {
-    if (!cell.isCurrentMonth) return;
+  function handleDayPress(cell: MonthCell) {
+    if (!cell.inMonth) return;
     setSelectedDate(cell.dateKey);
   }
 
@@ -310,15 +287,15 @@ export default function CalendarScreen() {
 
             {/* 曜日ヘッダー */}
             <View style={styles.weekRow}>
-              {WEEKDAY_SHORT_KEYS.map((w, i) => (
+              {weekdayColumns(REGION_FORMAT.firstWeekday).map((weekday) => (
                 <ThemedText
-                  key={w}
+                  key={weekday}
                   style={[
                     styles.weekLabel,
-                    i === 0 && styles.sunday,
-                    i === 6 && styles.saturday,
+                    weekday === 0 && styles.sunday,
+                    weekday === 6 && styles.saturday,
                   ]}>
-                  {t(w)}
+                  {t(WEEKDAY_SHORT_KEYS[weekday])}
                 </ThemedText>
               ))}
             </View>
@@ -327,9 +304,9 @@ export default function CalendarScreen() {
             <View style={styles.calGrid}>
             {Array.from({ length: cells.length / 7 }, (_, rowIdx) => (
               <View key={rowIdx} style={styles.weekRow}>
-                {cells.slice(rowIdx * 7, rowIdx * 7 + 7).map((cell, colIdx) => {
+                {cells.slice(rowIdx * 7, rowIdx * 7 + 7).map((cell) => {
                   const rows = grouped.get(cell.dateKey) ?? [];
-                  const hasEntries = rows.length > 0 && cell.isCurrentMonth;
+                  const hasEntries = rows.length > 0 && cell.inMonth;
                   const isToday = cell.dateKey === todayKey;
                   const isSelected = cell.dateKey === selectedDate;
                   const flagCurrency = hasEntries ? getDayCurrency(rows) : null;
@@ -343,12 +320,12 @@ export default function CalendarScreen() {
                       key={cell.dateKey}
                       style={({ pressed }) => [
                         styles.dayCell,
-                        cell.isCurrentMonth ? styles.dayCellNormal : styles.dayCellOther,
+                        cell.inMonth ? styles.dayCellNormal : styles.dayCellOther,
                         isSelected && styles.dayCellSelected,
-                        pressed && cell.isCurrentMonth && !isSelected && styles.dayCellPressed,
+                        pressed && cell.inMonth && !isSelected && styles.dayCellPressed,
                       ]}
                       onPress={() => handleDayPress(cell)}
-                      disabled={!cell.isCurrentMonth}>
+                      disabled={!cell.inMonth}>
                       {/* 上部：日付（今日はバブル）+ 状態ドット横並び */}
                       <View style={styles.dayCellTop}>
                         {isToday && !isSelected ? (
@@ -361,10 +338,10 @@ export default function CalendarScreen() {
                           <ThemedText
                             style={[
                               styles.dayNum,
-                              !cell.isCurrentMonth && styles.dayNumOther,
+                              !cell.inMonth && styles.dayNumOther,
                               isSelected && styles.dayNumSelected,
-                              !isSelected && cell.isCurrentMonth && colIdx === 0 && styles.sunday,
-                              !isSelected && cell.isCurrentMonth && colIdx === 6 && styles.saturday,
+                              !isSelected && cell.inMonth && cell.weekday === 0 && styles.sunday,
+                              !isSelected && cell.inMonth && cell.weekday === 6 && styles.saturday,
                             ]}>
                             {cell.day}
                           </ThemedText>
