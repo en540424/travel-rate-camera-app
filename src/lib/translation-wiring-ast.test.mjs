@@ -270,6 +270,10 @@ test('GX-09 の試験ファイルは標準出力へ直接書かない（console.
     './translation-wiring-ast.test.mjs',
     './translation-plan-core.test.mjs',
     './supported-languages-reload.test.mjs',
+    './translation-notice.test.mjs',
+    './translation-language-select.test.mjs',
+    '../utils/conversion-display.test.mjs',
+    './price-currency-marker.test.mjs',
   ]) {
     const sf = parseSource(new URL(rel, import.meta.url));
     const direct = findAll(sf, (node) => {
