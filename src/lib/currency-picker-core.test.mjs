@@ -144,8 +144,22 @@ test('配線：旅行の作成・編集は「他の通貨」から選択の画�
   for (const rel of ['../app/trip-create.tsx', '../app/trip-edit.tsx']) {
     const src = read(rel);
     ok(src.includes('popularCurrencyCodes({'), rel);
-    // W-05：作成画面は「（国内）」を付ける基準通貨 home も渡す（編集画面は渡さない＝今までどおり JPY）
+    // W-05：「（国内）」を付ける基準通貨 home も渡す（作成画面＝選んでいる基準通貨・編集画面＝その旅行の基準通貨 homeCurrency。円の旅行は今までと同じ JPY）
     ok(/params: \{ mode: 'pick', current: currency[ ,}]/.test(src), rel);
+    ok(
+      rel.includes('trip-edit') ? /current: currency, home: homeCurrency \}/.test(src) : /\.\.\.\(home != null \? \{ home \} : \{\}\)/.test(src),
+      `${rel}：「（国内）」の基準通貨を渡していない`,
+    );
+    // 通貨のボタンの並びは popularCurrencyCodes の結果（既存の7通貨が今の順で先頭）。全通貨の表から並べ直さない
+    ok(/popularCodes\.map\(\(code\) =>/.test(src), `${rel}：ボタンが popularCodes から並ばない`);
+    ok(!/Object\.keys\(CURRENCIES\)|Object\.values\(CURRENCIES\)|CURRENCY_CODES\.(map|filter|slice)/.test(src), `${rel}：全通貨の表から並べている`);
+    // 受け取り口：画面が消える時に解除する（解除しないと、消えた画面へ選んだ通貨が渡る）。2つ目の選択の画面は開かせない
+    ok(
+      /return \(\) => \{\s*alive = false;\s*cancelPickRef\.current\?\.\(\);\s*\};\s*\}, \[\]\);/.test(src),
+      `${rel}：画面が消える時に受け取り口を解除していない`,
+    );
+    ok(/if \(!tryBeginPick\(pickerOpenRef\)\) return;\s*cancelPickRef\.current\?\.\(\);/.test(src), `${rel}：選択の画面を開く前の二重の防止が無い`);
+    ok(/useFocusEffect\(\s*useCallback\(\(\) => \{\s*pickerOpenRef\.current = false;/.test(src), `${rel}：画面に戻った時にフラグを戻していない`);
     ok(src.includes("t('currency.picker.more')"), rel);
     ok(!/CURRENCY_CODES\.map/.test(src), `${rel} に全通貨のボタンの並びが残っている`);
     ok(!/setSelectedCurrency/.test(src), `${rel} が全体の設定を書く`);
@@ -154,4 +168,29 @@ test('配線：旅行の作成・編集は「他の通貨」から選択の画�
   ok(sel.includes("params.mode === 'pick'"));
   // 保存・DB・為替の経路を呼ばない
   for (const w of ['editTrip', 'createTrip', 'addEntry', 'saveRate', 'expo-sqlite']) ok(!sel.includes(w), `currency-select が ${w} に触れる`);
+});
+
+test('C3：選択の画面を開いている間は2つ目を開かせない（tryBeginPick）・フラグを戻せば開ける', () => {
+  const flag = { current: false };
+  equal(P.tryBeginPick(flag), true);
+  equal(flag.current, true);
+  equal(P.tryBeginPick(flag), false, '2回目は開かない');
+  equal(P.tryBeginPick(flag), false);
+  flag.current = false; // 画面に戻った時
+  equal(P.tryBeginPick(flag), true);
+});
+
+test('C3：選択の画面は、渡せた（受け取り口があった）時だけ最近使った通貨に記録する。通常のモード（設定）は今までどおり記録する', () => {
+  const sel = read('../app/currency-select.tsx').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const body = sel.slice(sel.indexOf('function pick('), sel.indexOf('function renderRows'));
+  ok(/let used = true;/.test(body) && /used = deliverCurrencyPick\(code\);/.test(body));
+  ok(/if \(used\) \{\s*setRecent\([^)]*\)[^;]*;\s*void recordRecentCurrency\(code\);\s*\}/.test(body), '記録が used の中に無い');
+  ok(/router\.back\(\);\s*\}\s*$/.test(body.trim()) || body.includes('router.back()'));
+});
+
+test('B6：選択の画面の「（国内）」は home の指定（旅行の作成・編集）か JPY。設定の通貨選択は保存した既定の基準通貨に追従しない', () => {
+  const raw = read('../app/currency-select.tsx');
+  const sel = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  ok(/const labelHome: CurrencyCode = homeParam \?\? 'JPY';/.test(sel));
+  ok(!/getStoredHomeCurrency|storedHome/.test(sel), '保存した既定の基準通貨を読んでいる');
 });

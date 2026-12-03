@@ -33,8 +33,9 @@ export interface CurrencyDefinition {
  * 追加の通貨の `rateExampleJpy`・`flag` は桁感と表示のための値（実勢ではない）。`decimals` が ISO と違うのは TWD・IDR・HUF
  * （店頭の価格が整数の通貨）。3桁の通貨（KWD など）は初回に入れない（設計書 §2-2）。
  *
- * `rateExampleJpy` は桁感だけの例であり、実勢レートではない。本アプリは為替APIの値を表に持たず、
- * レートはユーザーの手入力が正本（`exchange_rates` テーブルと `trips.manual_rate` はいずれも手入力値の保存先）。
+ * `rateExampleJpy` は桁感だけの例であり、実勢レートではない。**表には為替の値を持たない**（為替の自動取得を足しても、
+ * 取得した値は旅行の自動の値と端末のスナップショットにだけ入り、この表・`manual_rate`・`exchange_rates` には入らない。設計書 §3-7 #7・§4-1）。
+ * `manual_rate` は**利用者が入れた**1 L あたりの H（`exchange_rates` テーブルと `trips.manual_rate` はいずれも手入力値の保存先）。
  * 表示側は必ず「例 150」のように例であると分かる形にすること。以前は全通貨で `148.5` 固定の placeholder で
  * 「1 KRW = 148.5円」のように桁が明確に誤っていたため、通貨ごとの桁感に合わせている。
  */
@@ -84,6 +85,17 @@ export const CURRENCIES: Record<CurrencyCode, Currency> = CURRENCY_TABLE;
 
 /** 全通貨コード（JPY 含む）。表のキーの順（先頭の7つは既存の7通貨の今の順）。通貨選択の「すべての通貨」・検索の対象 */
 export const CURRENCY_CODES = Object.keys(CURRENCIES) as CurrencyCode[];
+
+/**
+ * 既存の7通貨（表の先頭7つ・順は変えない：INV-06）。この7通貨の既存の表示（レートの桁・記録の詳細の通貨名）は
+ * 一度公開した形のまま変えず、追加の通貨（W-03）の時だけ新しい表示にする箇所が使う。
+ */
+export const LEGACY_CURRENCY_CODES: readonly CurrencyCode[] = CURRENCY_CODES.slice(0, 7);
+
+/** 既存の7通貨か */
+export function isLegacyCurrency(code: unknown): boolean {
+  return LEGACY_CURRENCY_CODES.includes(code as CurrencyCode);
+}
 
 /** 外貨コードのみ（JPY 除く）。表のキーの順。レートの表（`getAllRates`・`DEFAULT_RATES`）の元 */
 export const FOREIGN_CURRENCY_CODES: CurrencyCode[] = CURRENCY_CODES.filter((c) => c !== 'JPY');
@@ -146,6 +158,36 @@ export function getCurrencyLabel(
 }
 
 /**
+ * 記録の詳細の「通貨」の行（`history/item-detail.tsx`）。
+ * - 既存の7通貨：今までと同じ（JPY は「日本円」＝`itemDetail.currencyName.jpy`・それ以外は通貨コード）。
+ *   `getCurrencyLabel(JPY, 'JPY')` は「円（国内）」で「日本円」と違い、コードだけの表示とも違うので、7通貨は置き換えない
+ * - 追加の通貨：`getCurrencyLabel`（名前。記録の基準通貨と同じなら「（国内）」つき。設計書 §3-7・§2-6）
+ * `home` は記録の基準通貨（`home_currency` を正規化した値）。表示専用。
+ */
+export function getRecordCurrencyText(
+  code: CurrencyCode,
+  home: unknown,
+  t: (key: MessageKey, params?: Record<string, string | number>) => string,
+): string {
+  if (isLegacyCurrency(code)) return code === 'JPY' ? t('itemDetail.currencyName.jpy') : code;
+  return getCurrencyLabel(code, home, t);
+}
+
+/**
+ * 手入力レートの画面（`rate-setup.tsx`）の「換算の例」の額（`[小さい額, 大きい額]`）。
+ * 桁が通貨の実際の値札に近くなるようにする：小数のある通貨は [4.99, 24]・0桁の通貨は [1000, 5000]（JPY・KRW・TWD・HUF は今までどおり）。
+ * レートが小さい 0桁の通貨（IDR・VND：1 単位が約 ¥0.006〜0.01）は [100000, 500000]（1000 では換算が ¥6〜10 で例にならない）。
+ */
+const RATE_SETUP_EXAMPLE_AMOUNTS_OVERRIDE: Partial<Record<CurrencyCode, readonly [number, number]>> = {
+  IDR: [100000, 500000],
+  VND: [100000, 500000],
+};
+
+export function rateSetupExampleAmounts(code: CurrencyCode): readonly [number, number] {
+  return RATE_SETUP_EXAMPLE_AMOUNTS_OVERRIDE[code] ?? (CURRENCIES[code].decimals > 0 ? [4.99, 24.0] : [1000, 5000]);
+}
+
+/**
  * 通貨選択の検索。コード・英語の正式名・渡した全ての `t` の名前（表示言語の名前と日本語の名前など）の
  * どれかに含まれれば一致（大文字小文字は区別しない）。空の検索は全件。
  */
@@ -166,8 +208,8 @@ export type ConversionDirection = 'TO_JPY' | 'FROM_JPY';
  * 手入力レート欄の**入力例**（1通貨あたりの円）。値は表の `rateExampleJpy`。
  *
  * ■ これは「最新レート」ではない
- *   本アプリは為替APIの値を実勢として表に持たず、レートはユーザーの手入力が正本
- *   （`exchange_rates`テーブルと`trips.manual_rate`はいずれも手入力値の保存先）。
+ *   表には為替の値を持たない（自動取得を足しても、取得した値は旅行の自動の値と端末のスナップショットにだけ入る。設計書 §3-7 #7）。
+ *   `manual_rate` は利用者が入れた値（`exchange_rates`テーブルと`trips.manual_rate`はいずれも手入力値の保存先）。
  *   表の値は**桁感を示すためだけの例**であり、実勢レートとして使わない。
  *   表示側は必ず「例 150」のように例であると分かる形にすること。
  */

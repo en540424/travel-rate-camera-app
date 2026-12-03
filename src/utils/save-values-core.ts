@@ -21,7 +21,7 @@ import { convert, normalizeJpyInput } from './currency';
 /*
  * ■ 基準通貨（GX-06 段階 d・設計書 §4・§6・§12-1 B3・S1）
  *   `homeCurrency` は旅行の基準通貨（`tripHomeCurrency(activeTrip)`）。型では必須にして、3画面で渡し忘れたら tsc が
- *   止める。実行時に未指定・7通貨に無い値なら 'JPY' と読む（切り出す前の式と同じ値になる）。
+ *   止める。実行時に未指定・通貨の表（33通貨）に無い値なら 'JPY' と読む（切り出す前の式と同じ値になる）。
  *   - 引数の `isJpyMode` は「国内（現地通貨＝基準通貨）」の意味（名前は回帰テストの呼び出しを変えないため既存のまま）。
  *     画面は `isDomesticTrip(activeTrip)` を渡す。基準通貨が円の旅行では今の `base_currency === 'JPY'` と同じ値
  *   - **基準通貨が円の時は、今の式を1文字も変えずに通す**（国内の入力の丸めは `normalizeJpyInput`＝`Math.round`。
@@ -31,7 +31,7 @@ import { convert, normalizeJpyInput } from './currency';
  *     旅行のレートが0なら「レート未設定」（0）にして保存させない
  */
 
-/** 実行時の基準通貨（未指定・7通貨に無い値は 'JPY'） */
+/** 実行時の基準通貨（未指定・通貨の表に無い値は 'JPY'） */
 function homeOf(homeCurrency: CurrencyCode | undefined): CurrencyCode {
   return normalizeHomeCurrency(homeCurrency);
 }

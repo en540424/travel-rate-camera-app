@@ -171,7 +171,78 @@ const CALLERS = {
   'utils/ocr-benchmark.ts': { extractPriceCandidates: 2 },
 };
 
-test('静的：価格の解析を呼ぶ所は6ファイル・7か所で、extract-prices の2つの関数だけを呼ぶ', () => {
+/**
+ * extract-prices を import する文（コメント除去後のソース）を全部拾う（D3）。
+ * 形：import { a, b as c } from … / import X from … / import X, { a } from … / import type … / import * as ns from … / import X, * as ns from … / import(…)・require(…)
+ * 戻り値の1件：{ default: 既定の import の名前|null, named: [名前（as の前）], aliased: [別名をつけた名前], namespace: 名前空間の名前|null, dynamic?: true }
+ */
+function parseExtractPricesImports(code) {
+  const out = [];
+  for (const m of code.matchAll(/import\s+(?:type\s+)?([^'";]*?)\s*from\s*['"][^'"]*extract-prices['"]/g)) {
+    const clause = m[1].trim();
+    const named = [];
+    const aliased = [];
+    let def = null;
+    let namespace = null;
+    const braces = /\{([^}]*)\}/.exec(clause);
+    if (braces) {
+      for (const raw of braces[1].split(',')) {
+        const parts = raw.trim().replace(/^type\s+/, '').split(/\s+as\s+/);
+        if (parts[0] === '') continue;
+        named.push(parts[0]);
+        if (parts.length > 1) aliased.push(parts[0]);
+      }
+    }
+    const rest = clause.replace(/\{[^}]*\}/, '').trim().replace(/,\s*$/, '').replace(/^,\s*/, '');
+    const ns = /^\*\s*as\s+([A-Za-z_$][\w$]*)$/.exec(rest);
+    const both = /^([A-Za-z_$][\w$]*)\s*,\s*\*\s*as\s+([A-Za-z_$][\w$]*)$/.exec(rest);
+    if (ns) namespace = ns[1];
+    else if (both) { def = both[1]; namespace = both[2]; }
+    else if (/^[A-Za-z_$][\w$]*$/.test(rest)) def = rest;
+    out.push({ default: def, named, aliased, namespace });
+  }
+  // 動的 import・require でも抜けられない
+  const dynamicCount = [...code.matchAll(/(?:\bimport|\brequire)\s*\(\s*['"][^'"]*extract-prices['"]\s*\)/g)].length;
+  for (let i = 0; i < dynamicCount; i++) {
+    out.push({ default: null, named: [], aliased: [], namespace: null, dynamic: true });
+  }
+  return out;
+}
+
+/** 名前の出現の回数（import の文は除く）。呼び出し形（name(…)）だけでなく、関数を値として渡す形（.map(name)・{ fn: name }）も数える（D3） */
+function countNameOccurrences(code, name) {
+  const withoutImports = code.replace(/import\s+(?:type\s+)?[^'";]*?\s*from\s*['"][^'"]*['"]\s*;?/g, '');
+  return [...withoutImports.matchAll(new RegExp(`(?<![\\w$.])${name}(?![\\w$])`, 'g'))].length;
+}
+
+test('静的の検出器（D3）：import X, { … } の形・名前空間・動的 import・別名を拾い、関数を値として渡す形（名前の出現）も数える', () => {
+  const imp = parseExtractPricesImports;
+  deepEqual(imp("import { extractPriceCandidates, ocrPriceReadingEnabled } from '@/utils/extract-prices';"), [
+    { default: null, named: ['extractPriceCandidates', 'ocrPriceReadingEnabled'], aliased: [], namespace: null },
+  ]);
+  deepEqual(imp("import { extractPriceCandidates as epc } from '@/utils/extract-prices';"), [
+    { default: null, named: ['extractPriceCandidates'], aliased: ['extractPriceCandidates'], namespace: null },
+  ]);
+  deepEqual(imp("import X, { extractPriceCandidates } from '@/utils/extract-prices';"), [
+    { default: 'X', named: ['extractPriceCandidates'], aliased: [], namespace: null },
+  ]);
+  deepEqual(imp("import X from '../utils/extract-prices';"), [{ default: 'X', named: [], aliased: [], namespace: null }]);
+  deepEqual(imp("import type { PriceReading } from '@/utils/extract-prices';"), [{ default: null, named: ['PriceReading'], aliased: [], namespace: null }]);
+  deepEqual(imp("import * as E from '@/utils/extract-prices';"), [{ default: null, named: [], aliased: [], namespace: 'E' }]);
+  deepEqual(imp("import X, * as E from '@/utils/extract-prices';"), [{ default: 'X', named: [], aliased: [], namespace: 'E' }]);
+  deepEqual(imp("const m = await import('@/utils/extract-prices');"), [{ default: null, named: [], aliased: [], namespace: null, dynamic: true }]);
+  deepEqual(imp("import { a } from 'other-module';"), []);
+  // 関数を値として渡す形：呼び出し形（name( ）だけを数えていた直す前は 0 になる
+  equal(countNameOccurrences('texts.map(extractPriceCandidates)', 'extractPriceCandidates'), 1);
+  equal(countNameOccurrences('const f = extractConfidentPriceCandidates;', 'extractConfidentPriceCandidates'), 1);
+  equal(countNameOccurrences('run({ extract: extractPriceCandidates });', 'extractPriceCandidates'), 1);
+  equal(countNameOccurrences('extractPriceCandidates(a); extractPriceCandidates(b);', 'extractPriceCandidates'), 2);
+  // import の文の中の名前・別の名前の一部・プロパティ名は数えない
+  equal(countNameOccurrences("import { extractPriceCandidates } from '@/utils/extract-prices';", 'extractPriceCandidates'), 0);
+  equal(countNameOccurrences('myextractPriceCandidates(x); extractPriceCandidatesV2(y); obj.extractPriceCandidates', 'extractPriceCandidates'), 0);
+});
+
+test('静的：価格の解析を呼ぶ所は6ファイル・7か所で、extract-prices の2つの関数だけを呼ぶ（呼び出し形でも、関数を値として渡す形でも数える）', () => {
   const files = walk(srcRoot).filter((p) => !/\.test\.mjs$/.test(p) && rel(p) !== 'utils/extract-prices.ts');
   const found = {};
   let total = 0;
@@ -181,7 +252,7 @@ test('静的：価格の解析を呼ぶ所は6ファイル・7か所で、extrac
     equal(/\bextractPriceReadings\b/.test(code), false, `${rel(f)} が extractPriceReadings を直接使っている`);
     const counts = {};
     for (const name of ['extractPriceCandidates', 'extractConfidentPriceCandidates']) {
-      const n = [...code.matchAll(new RegExp(`\\b${name}\\s*\\(`, 'g'))].length;
+      const n = countNameOccurrences(code, name);
       if (n > 0) counts[name] = n;
     }
     if (Object.keys(counts).length > 0) {
@@ -199,19 +270,19 @@ test('静的：呼び手は extract-prices から門を通る入口（と extrac
   let importers = 0;
   for (const f of files) {
     const code = stripComments(fs.readFileSync(f, 'utf8'));
-    for (const m of code.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['"][^'"]*extract-prices['"]/g)) {
+    for (const imp of parseExtractPricesImports(code)) {
       importers++;
-      for (const raw of m[1].split(',')) {
-        const name = raw.trim().split(/\s+as\s+/)[0];
-        if (name === '') continue;
-        ok(allowed.has(name), `${rel(f)} が extract-prices から ${name} を import している`);
-      }
+      for (const name of imp.named) ok(allowed.has(name), `${rel(f)} が extract-prices から ${name} を import している`);
+      // 名前空間の import・default の import（import X, { … } の形を含む）・別名・動的 import で門の外へ抜けない（D3）
+      equal(imp.default, null, `${rel(f)} の default の import`);
+      equal(imp.namespace, null, `${rel(f)} の名前空間 import`);
+      deepEqual(imp.aliased, [], `${rel(f)} が extract-prices の関数に別名をつけている`);
+      ok(imp.dynamic !== true, `${rel(f)} の動的 import・require`);
     }
-    // 名前空間の import・default の import・再 export で門の外へ抜けない
-    equal(/import\s*\*\s*as\s+\w+\s*from\s*['"][^'"]*extract-prices['"]/.test(code), false, `${rel(f)} の名前空間 import`);
+    // 再 export で門の外へ抜けない
     equal(/export\s*(?:\*|\{[^}]*\})\s*from\s*['"][^'"]*extract-prices['"]/.test(code), false, `${rel(f)} の再 export`);
   }
-  equal(importers, 6, '価格の解析を import しているのは6ファイル');
+  equal(importers, 7, '価格の解析を import しているのは7ファイル（6つの呼び手 + ocr-fail-view.ts が ocrPriceReadingEnabled だけを import する）');
 });
 
 // ── 4. メインカメラの案内 ───────────────────────────────────────────────
@@ -232,12 +303,28 @@ test('辞書：camera.ocrUnsupported.title / desc が13言語にあり、W-02 �
   }
 });
 
-test('画面：メインカメラは ocrPriceReadingEnabled を見て、読み取りに対応していない通貨の時だけ案内を出す', () => {
+test('画面：メインカメラは、読み取りに使った通貨（ocrResult.currency）で、読み取りに対応していない通貨の時だけ案内を出し、「もう一度読み取る」を出さない（D1・D2）', () => {
   const code = stripComments(readSrc('app/(tabs)/index.tsx'));
-  ok(/ocrPriceReadingEnabled\(currencyForDisplay\)/.test(code), '旅行の通貨（currencyForDisplay）で判定する');
-  ok(/camera\.ocrUnsupported\.title/.test(code));
-  ok(/camera\.ocrUnsupported\.desc/.test(code));
-  // 有効な通貨の時は今までの文（home.ocrFail.*）のまま
-  ok(/ocrPriceReadingEnabled\(currencyForDisplay\) \? t\('home\.ocrFail\.title'\)/.test(code));
-  ok(/ocrPriceReadingEnabled\(currencyForDisplay\) \? t\('home\.ocrFail\.desc'\)/.test(code));
+  // 読み取りに使った通貨を結果に持たせる：抽出に渡した値と結果に入れる値が同じ（readCurrency）
+  ok(/const readCurrency = currencyForDisplay;/.test(code));
+  ok(/prices: extractPriceCandidates\(raw, readCurrency\),/.test(code));
+  ok(/currency: readCurrency,/.test(code));
+  ok((code.match(/currency: CurrencyCode\b/g) ?? []).length >= 2, 'ocrResult と候補の型に currency がある');
+  // 案内の文とボタンの条件は、描くたびの currencyForDisplay ではなく ocrResult.currency
+  equal(/ocrPriceReadingEnabled\(currencyForDisplay\)/.test(code), false, '描くたびの通貨で判定している');
+  ok(/ocrFailView\(ocrResult\.currency\)\.unsupported \? t\('camera\.ocrUnsupported\.title'\) : t\('home\.ocrFail\.title'\)/.test(code));
+  ok(/ocrFailView\(ocrResult\.currency\)\.unsupported \? t\('camera\.ocrUnsupported\.desc'\) : t\('home\.ocrFail\.desc'\)/.test(code));
+  ok(/ocrFailView\(ocrResult\.currency\)\.showRescan && \(\s*<SecondaryButton\s+title=\{t\('home\.ocrFail\.rescan'\)\}/.test(code), '「もう一度読み取る」の条件');
+  // 手入力・写真を残す導線は条件なしのまま
+  ok(/title=\{t\('home\.ocrFail\.manual'\)\}/.test(code) && /title=\{t\('home\.ocrFail\.savePhoto'\)\}/.test(code));
+});
+
+test('案内の出し分け（ocrFailView）：今の7通貨は今までの文と「もう一度読み取る」あり・それ以外の通貨は対応外の案内でボタンなし', async () => {
+  const { ocrFailView } = await import('./ocr-fail-view.ts');
+  for (const c of SEVEN) deepEqual(ocrFailView(c), { unsupported: false, showRescan: true }, c);
+  for (const c of C.CURRENCY_CODES) {
+    if (SEVEN.includes(c)) continue;
+    deepEqual(ocrFailView(c), { unsupported: true, showRescan: false }, c);
+  }
+  for (const c of [undefined, null, '', 'usd', 'toString', 5]) deepEqual(ocrFailView(c), { unsupported: true, showRescan: false }, String(c));
 });

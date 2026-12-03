@@ -30,6 +30,8 @@ import { deriveEntryAmounts, entryLocalCurrency, webEntryRate, webHomeSaveValues
 import { getTripStatsForDisplay, tripStatsHomeCurrency } from '@/utils/trip-stats';
 import { acceptAmountTextChange, deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
 import { NumberInputError } from '@/components/number-input-error';
+import { color } from '@/theme/tokens';
+import { pickSaveFailureMessage } from '@/utils/save-failure-core';
 
 export default function CameraScreen() {
   const [nativeAmount, setNativeAmount] = useState('');
@@ -37,6 +39,8 @@ export default function CameraScreen() {
   const [inputMode, setInputMode] = useState<ConversionDirection>('TO_JPY');
   const [memo, setMemo] = useState('');
   const [showSaveLimitSheet, setShowSaveLimitSheet] = useState(false);
+  // 保存に失敗した時の文（ネイティブの画面の Alert に当たる。Web の Alert は出ないので欄の下に出す）。次の保存・入力の変更で消す
+  const [saveFailedMessage, setSaveFailedMessage] = useState<string | null>(null);
 
   const { rates } = useRates();
   const { selectedCurrency } = useSettingsStore();
@@ -110,7 +114,8 @@ export default function CameraScreen() {
   }
 
   // 通貨チップ（H-GX11・Human 決定B＝A 案）：旅行中は旅行の設定へ案内する（旅行の通貨・全体の設定・保存済みの記録を変えない）。
-  // 旅行なしの時だけ、以前のまま全体の設定の外貨を回す（Web のホームは旅行なしでもチップを出す）
+  // 旅行なしの時は通貨の選択の画面（currency-select・検索つき）を開く（Web のホームは旅行なしでもチップを出す。
+  // 通貨が33になり、全体の設定の外貨を順に回す形は使えない：W-03）
   function handleCurrencyChip() {
     const action = currencyChipAction(activeTrip?.id);
     if (action.kind === 'openTripSettings') {
@@ -134,10 +139,18 @@ export default function CameraScreen() {
     // 保存する4つの値は `utils/save-values-core.ts` の `webHomeSaveValues`。外貨の記録は旅行の現地通貨で保存する
     // （GX-06 S11：以前は全体の設定の通貨で保存し、旅行のレートを別の通貨の記録に使っていた）
     const v = webHomeSaveValues({ isJpyMode: isDomestic, selectedCurrency: localCurrency, foreignAmount, jpyAmount, rate, homeCurrency });
-    const result = await addEntry(v.currency, v.foreignAmount, v.jpyAmount, v.rate, memo.trim() || undefined);
-    if (result.busy) return; // 別の保存が進行中。成功扱いにしない
-    if (result.blocked) {
-      setShowSaveLimitSheet(true);
+    setSaveFailedMessage(null);
+    try {
+      const result = await addEntry(v.currency, v.foreignAmount, v.jpyAmount, v.rate, memo.trim() || undefined);
+      if (result.busy) return; // 別の保存が進行中。成功扱いにしない
+      if (result.blocked) {
+        setShowSaveLimitSheet(true);
+        return;
+      }
+    } catch (e) {
+      // 保存の直前の確認（SF4）の拒否など。ネイティブの画面と同じ扱い：入力を残す・成功扱いにしない・失敗の文を出す（B4・B5）
+      console.warn('[save error]', e);
+      setSaveFailedMessage(pickSaveFailureMessage(e, t('home.alert.saveFailed.body'), t('homeCurrency.saveBlocked')));
       return;
     }
     setNativeAmount('');
@@ -183,12 +196,12 @@ export default function CameraScreen() {
                     activeOpacity={0.75}
                     hitSlop={8}
                     accessibilityRole="button"
-                    accessibilityHint={activeTrip ? t('home.rateChip.openTripSettingsHint') : undefined}>
+                    accessibilityHint={activeTrip ? t('home.rateChip.openTripSettingsHint') : t('currency.chip.openSelectHint')}>
                     <CurrencyFlagImage currency={localCurrency} size={15} outlined />
                     <ThemedText style={styles.modeChipText}>
                       {localCurrency} → {homeCurrency}
                     </ThemedText>
-                    {/* 旅行中だけ、押すと旅行の設定へ移る印（旅行なしは以前のまま通貨が回る） */}
+                    {/* 旅行中だけ、押すと旅行の設定へ移る印（旅行なしは通貨の選択の画面へ移る：W-03。どちらも画面が移る動き） */}
                     {activeTrip ? (
                       <SymbolView
                         name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
@@ -241,13 +254,14 @@ export default function CameraScreen() {
                 <TextInput
                   style={[styles.inputAmountField, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
                   value={nativeAmount}
-                  onChangeText={(next) =>
+                  onChangeText={(next) => {
+                    setSaveFailedMessage(null);
                     setNativeAmount((prev) =>
                       acceptAmountTextChange(prev, next, { decimalSeparator: deviceDecimalSeparator(), maxFractionDigits: amountMaxDecimals })
                         ? next
                         : prev,
-                    )
-                  }
+                    );
+                  }}
                   placeholder="0"
                   placeholderTextColor={C.textMuted}
                   keyboardType="decimal-pad"
@@ -272,6 +286,7 @@ export default function CameraScreen() {
                 text={nativeAmount}
                 integerOnly={amountKeyboard(isDomestic, homeCurrency, isReverse ? homeCurrency : localCurrency).keyboardType === 'number-pad'}
               />
+              {saveFailedMessage != null && <ThemedText style={styles.saveFailedText}>{saveFailedMessage}</ThemedText>}
               <View style={styles.memoRow}>
                 <ThemedText style={styles.memoLabel}>{t('home.saveSettings.memo')}</ThemedText>
                 <TextInput
@@ -392,6 +407,7 @@ export default function CameraScreen() {
 }
 
 const styles = StyleSheet.create({
+  saveFailedText: { fontSize: 12, lineHeight: 17, fontWeight: '500', color: color.danger, marginTop: 6 },
   screen: {
     flex: 1,
     backgroundColor: C.bg,

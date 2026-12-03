@@ -1209,6 +1209,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'currency.picker.more': '其他货币',
   'currency.section.recent': '最近使用的货币',
   'currency.section.all': '所有货币',
+  'currency.chip.openSelectHint': '打开选择货币的页面',
 
   // --- homeCurrency (W-05) ---
   'homeCurrency.label': '本国货币',
@@ -1217,7 +1218,8 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': '请选择',
   'homeCurrency.change': '更改',
   'homeCurrency.create.hint.choose': '请选择本国货币',
-  'homeCurrency.create.note': '保存记录后，将无法更改此旅行的本国货币。',
+  'homeCurrency.create.note': '创建旅行后，将无法更改此旅行的本国货币。',
+  'homeCurrency.saveBlocked': '由于此旅行的本国货币已更改，无法保存。请检查金额后重新保存。',
 
   // --- record.rateSource (W-07) ---
 

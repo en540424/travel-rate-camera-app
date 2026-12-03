@@ -38,7 +38,8 @@ import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow, spacing, statusColor, typography } from '@/theme/tokens';
 import { convert } from '@/utils/currency';
-import { extractMemoLines, extractPriceCandidates, ocrPriceReadingEnabled } from '@/utils/extract-prices';
+import { extractMemoLines, extractPriceCandidates } from '@/utils/extract-prices';
+import { ocrFailView } from '@/utils/ocr-fail-view';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import {
   amountInputCurrency,
@@ -65,7 +66,8 @@ import {
 import type { VisionOcrBenchmarkArmDefinition, VisionOcrBenchmarkArmId, VisionOcrBenchmarkResult } from '@/utils/ocr-benchmark';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 import { remainingAfterSaving, remainingSaveSlots, shouldShowNearSaveLimit } from '@/utils/budget-core';
-import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { pickSaveFailureMessage } from '@/utils/save-failure-core';
+import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency, yenOnlyConversionEnabled } from '@/utils/home-currency-core';
 import {
   adoptChosenPhoto,
   adoptNewReadingPhoto,
@@ -117,10 +119,13 @@ export default function CameraScreen() {
   const [scanKey, setScanKey] = useState(0);
   const [inputMode, setInputMode] = useState<ConversionDirection>('TO_JPY');
   const [memo, setMemo] = useState('');
+  // currency：この読み取りに使った通貨（読み取った時点の `currencyForDisplay`）。案内の文・「もう一度読み取る」の出し分けはこの値で決める
+  // （描くたびの `currencyForDisplay` は、読み取りの後に通貨が変わると、読み取った通貨とずれる）
   const [ocrResult, setOcrResult] = useState<{
     raw: string;
     prices: string[];
     memoLines: string[];
+    currency: CurrencyCode;
   } | null>(null);
   const [ocrRawExpanded, setOcrRawExpanded] = useState(false);
   // 保存する写真の状態（保存対象pendingPhotoUri・出どころ・「写真なしで保存」・読み取った値札ocrPhotoUri・保存欄の候補）。
@@ -131,7 +136,7 @@ export default function CameraScreen() {
   // 再読み取りで得た新しい結果（写真込み）。「新しい読み取りを使う」を選ぶまでocrResult・保存写真へは反映しない
   const [ocrResultCandidate, setOcrResultCandidate] = useState<{
     photoUri: string | null;
-    ocrResult: { raw: string; prices: string[]; memoLines: string[] };
+    ocrResult: { raw: string; prices: string[]; memoLines: string[]; currency: CurrencyCode };
   } | null>(null);
   const [saveAsPurchased, setSaveAsPurchased] = useState(false);
   /** 保存時に付けるカテゴリー。`null`は未分類（未選択のままでも保存できる） */
@@ -630,10 +635,12 @@ export default function CameraScreen() {
     if (photoSession !== photoSessionRef.current) return;
     const newPhotoUri = lastScannedPhotoUriRef.current;
     lastScannedPhotoUriRef.current = null;
+    const readCurrency = currencyForDisplay; // 読み取りに使う通貨。結果に持たせ、案内の文の出し分けでも同じ値を使う
     const newResult = {
       raw,
-      prices: extractPriceCandidates(raw, currencyForDisplay),
+      prices: extractPriceCandidates(raw, readCurrency),
       memoLines: extractMemoLines(raw),
+      currency: readCurrency,
     };
 
     setCameraLive(false); // 読み取り完了→ライブカメラを撮影済みプレビューに切替（表示専用）
@@ -840,7 +847,8 @@ export default function CameraScreen() {
   }
 
   // 通貨チップ（H-GX11・Human 決定B＝A 案）：旅行中は旅行の設定へ案内する（旅行の通貨・全体の設定・保存済みの記録を変えない）。
-  // ネイティブのチップは旅行中だけ出る。旅行なしの分岐は Web と同じ関数の念のための経路（全体の設定の外貨を回す・以前のまま）
+  // ネイティブのチップは旅行中だけ出る。旅行なしの分岐は Web と同じ関数の念のための経路（旅行なしは通貨の選択の画面〈currency-select・検索つき〉を開く。
+  // 通貨が33になり、全体の設定の外貨を順に回す形は使えない：W-03）
   function handleCurrencyChip() {
     const action = currencyChipAction(activeTrip?.id);
     if (action.kind === 'openTripSettings') {
@@ -936,7 +944,8 @@ export default function CameraScreen() {
       console.warn('[save error]', e);
       Alert.alert(
         t('home.alert.saveFailed.title'),
-        t('home.alert.saveFailed.body'),
+        // 保存の直前の確認（SF4）で基準通貨が食い違った時は、理由が分かる文（B5）
+        pickSaveFailureMessage(e, t('home.alert.saveFailed.body'), t('homeCurrency.saveBlocked')),
         [{ text: t('common.ok') }],
       );
       return; // 入力値を保持したまま終了
@@ -992,6 +1001,8 @@ export default function CameraScreen() {
           targetLanguage: DEFAULT_TARGET_LANGUAGE,
           enabled: smartCameraEnabled,
           onToggle: handleToggleSmartCamera,
+          // 換算の行は基準通貨が円の時だけ（円の記号で基準通貨の単位の額を出さない。それ以外は翻訳だけ出す）
+          conversionRate: yenOnlyConversionEnabled(homeCurrency) ? rate : null,
         }
       : null;
 
@@ -1367,10 +1378,10 @@ export default function CameraScreen() {
                         <ThemedText style={styles.ocrFailIcon}>🔍</ThemedText>
                       </View>
                       <ThemedText style={styles.ocrFailTitle}>
-                        {ocrPriceReadingEnabled(currencyForDisplay) ? t('home.ocrFail.title') : t('camera.ocrUnsupported.title')}
+                        {ocrFailView(ocrResult.currency).unsupported ? t('camera.ocrUnsupported.title') : t('home.ocrFail.title')}
                       </ThemedText>
                       <ThemedText style={styles.ocrFailDesc}>
-                        {ocrPriceReadingEnabled(currencyForDisplay) ? t('home.ocrFail.desc') : t('camera.ocrUnsupported.desc')}
+                        {ocrFailView(ocrResult.currency).unsupported ? t('camera.ocrUnsupported.desc') : t('home.ocrFail.desc')}
                       </ThemedText>
                       <PrimaryButton
                         title={t('home.ocrFail.manual')}
@@ -1378,11 +1389,14 @@ export default function CameraScreen() {
                         style={styles.ocrFailPrimary}
                       />
                       <View style={styles.ocrFailSubRow}>
-                        <SecondaryButton
-                          title={t('home.ocrFail.rescan')}
-                          onPress={handleRescan}
-                          style={styles.ocrFailSubBtn}
-                        />
+                        {/* 読み取りに対応していない通貨は、撮り直しても読めないので出さない（手入力・写真を残す導線は残す） */}
+                        {ocrFailView(ocrResult.currency).showRescan && (
+                          <SecondaryButton
+                            title={t('home.ocrFail.rescan')}
+                            onPress={handleRescan}
+                            style={styles.ocrFailSubBtn}
+                          />
+                        )}
                         <SecondaryButton
                           title={t('home.ocrFail.savePhoto')}
                           onPress={handleTakeProductPhoto}

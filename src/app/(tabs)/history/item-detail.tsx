@@ -8,6 +8,7 @@ import { PhotoModal } from '@/components/photo-modal';
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { categoryLabelKey } from '@/config/categories';
+import { getRecordCurrencyText } from '@/constants/currencies';
 import type { HistoryRow } from '@/db/queries/history';
 import { getHistoryById } from '@/db/queries/history';
 import { RecordPlaceRow } from '@/components/proplus/proplus-shortcut';
@@ -218,7 +219,7 @@ export default function ItemDetailScreen() {
             <View style={styles.infoValueRow}>
               <CurrencyFlagImage currency={item.currency} size={14} outlined />
               <ThemedText style={styles.infoValue}>
-                {item.currency === 'JPY' ? t('itemDetail.currencyName.jpy') : item.currency}
+                {getRecordCurrencyText(item.currency, normalizeHomeCurrency(item.home_currency), t)}
               </ThemedText>
             </View>
           </View>

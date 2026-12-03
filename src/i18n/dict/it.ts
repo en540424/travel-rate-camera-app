@@ -1190,7 +1190,7 @@ export const it: Record<MessageKey, DictValue> = {
   'currency.name.CNY': 'Yuan cinese',
   'currency.name.CZK': 'Corona ceca',
   'currency.name.DKK': 'Corona danese',
-  'currency.name.EGP': 'Lira egiziana',
+  'currency.name.EGP': 'Sterlina egiziana',
   'currency.name.HKD': 'Dollaro di Hong Kong',
   'currency.name.HUF': 'Fiorino ungherese',
   'currency.name.IDR': 'Rupia indonesiana',
@@ -1212,6 +1212,7 @@ export const it: Record<MessageKey, DictValue> = {
   'currency.picker.more': 'Altre valute',
   'currency.section.recent': 'Valute recenti',
   'currency.section.all': 'Tutte le valute',
+  'currency.chip.openSelectHint': 'Apre la schermata di scelta della valuta',
 
   // --- homeCurrency (W-05) ---
   'homeCurrency.label': 'Valuta di base',
@@ -1220,7 +1221,8 @@ export const it: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': 'Scegli',
   'homeCurrency.change': 'Cambia',
   'homeCurrency.create.hint.choose': 'Scegli una valuta di base',
-  'homeCurrency.create.note': 'Dopo aver salvato una registrazione, la valuta di base di questo viaggio non può più essere cambiata.',
+  'homeCurrency.create.note': 'Dopo aver creato il viaggio, la sua valuta di base non può più essere cambiata.',
+  'homeCurrency.saveBlocked': 'Impossibile salvare perché la valuta di base di questo viaggio è cambiata. Controlla gli importi e salva di nuovo.',
 
   // --- record.rateSource (W-07) ---
 

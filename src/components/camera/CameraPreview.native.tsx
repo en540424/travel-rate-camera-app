@@ -42,6 +42,11 @@ export type SmartCameraOptions = {
   targetLanguage: string;
   enabled: boolean;
   onToggle: () => void;
+  /**
+   * 換算に使うレート（1外貨あたりの円）。**null＝換算の行を出さない**（基準通貨が円でない旅行。`yenOnlyConversionEnabled`）。
+   * `rate`（保存・残額の計算に使う基準通貨の単位の値）とは別に渡す：円の記号で出す層には円の時だけ渡す
+   */
+  conversionRate: number | null;
 };
 
 // zoom（expo-cameraのzoomプロップ、0〜1）と表示倍率（1.0x〜3.0x）の対応。
@@ -244,7 +249,7 @@ export function CameraPreview({
         {smartCamera != null && isLiveTextPlatformSupported && (
           <SmartCameraLayer
             currency={currency}
-            rate={rate}
+            rate={smartCamera.conversionRate}
             sourceLanguage={smartCamera.sourceLanguage}
             targetLanguage={smartCamera.targetLanguage}
             enabled={smartCamera.enabled}

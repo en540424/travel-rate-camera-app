@@ -1209,6 +1209,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'currency.picker.more': 'Outras moedas',
   'currency.section.recent': 'Moedas recentes',
   'currency.section.all': 'Todas as moedas',
+  'currency.chip.openSelectHint': 'Abre a tela de escolha da moeda',
 
   // --- homeCurrency (W-05) ---
   'homeCurrency.label': 'Moeda base',
@@ -1217,7 +1218,8 @@ export const pt: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': 'Escolher',
   'homeCurrency.change': 'Alterar',
   'homeCurrency.create.hint.choose': 'Escolha uma moeda base',
-  'homeCurrency.create.note': 'Depois de salvar um registro, a moeda base desta viagem não pode mais ser alterada.',
+  'homeCurrency.create.note': 'Depois de criar a viagem, a moeda base dela não pode mais ser alterada.',
+  'homeCurrency.saveBlocked': 'Não foi possível salvar porque a moeda base desta viagem mudou. Confira os valores e salve novamente.',
 
   // --- record.rateSource (W-07) ---
 

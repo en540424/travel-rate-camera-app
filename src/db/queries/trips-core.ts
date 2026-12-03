@@ -174,6 +174,21 @@ export function readHistoryRowsForCount(raw: string | null): { trip_id: number |
 }
 
 /**
+ * Web：既存の利用者か（旅行〈アーカイブ済みを含む〉が1件でもある、または記録が1件でもある。gx05 §11 C6）。
+ * 既定の基準通貨（`resolveDefaultHome`）の判定に使う。**記録の保存先が読めない時（取り出しで投げる・壊れた JSON）は既存の利用者とみなす**
+ * （端末の地域の通貨を黙って既定にしない。既存の利用者は JPY のまま）。
+ */
+export function hasAnyTripDataFromWeb(tripCount: number, readRawHistory: () => string | null): boolean {
+  if (tripCount > 0) return true;
+  try {
+    const rows = readHistoryRowsForCount(readRawHistory());
+    return rows == null || rows.length > 0;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Web の C2：旅行に記録が1件も無い時だけ、基準通貨・レート・予算を1回の書き換えで変える（DB の1文と同じ条件）。
  * `historyRows` が null（記録の読み込みに失敗）の時は何も変えない。旅行が無い時も変えない。
  * 呼び手は await を挟まず「読む→この関数→書く」を行う（件数の確認と書き込みの間に隙間を作らない）。

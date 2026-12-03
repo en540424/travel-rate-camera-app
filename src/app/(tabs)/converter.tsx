@@ -34,6 +34,7 @@ import {
 } from '@/utils/format';
 import { useT } from '@/i18n';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { pickSaveFailureMessage } from '@/utils/save-failure-core';
 import { converterAmounts, converterSaveValues } from '@/utils/save-values-core';
 import { acceptAmountTextChange, deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
 import { useAmountInputGuard } from '@/hooks/use-amount-input-guard';
@@ -164,7 +165,8 @@ export default function ConverterScreen() {
       console.warn('[converter save error]', e);
       Alert.alert(
         t('converter.alert.saveFailed.title'),
-        t('converter.alert.saveFailed.body'),
+        // 保存の直前の確認（SF4）で基準通貨が食い違った時は、理由が分かる文（B5）
+        pickSaveFailureMessage(e, t('converter.alert.saveFailed.body'), t('homeCurrency.saveBlocked')),
         [{ text: t('common.ok') }],
       );
       return; // 入力値を保持したまま終了

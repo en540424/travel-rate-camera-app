@@ -5,9 +5,15 @@
 import type { CurrencyCode } from '@/constants/currencies';
 import { HOME_CURRENCY_WEB_KEY, parseStoredHomeCurrency } from '@/lib/home-currency-default-core';
 
+/** 保存した既定の基準通貨。保存が無い・壊れた値は null。**読み込みに失敗した時は投げる**（native 版と同じ契約） */
+export async function readStoredHomeCurrency(): Promise<CurrencyCode | null> {
+  return parseStoredHomeCurrency(localStorage.getItem(HOME_CURRENCY_WEB_KEY));
+}
+
+/** 保存した既定の基準通貨。保存が無い・壊れた値・読み込みに失敗した時は null（表示用。失敗を区別しない） */
 export async function getStoredHomeCurrency(): Promise<CurrencyCode | null> {
   try {
-    return parseStoredHomeCurrency(localStorage.getItem(HOME_CURRENCY_WEB_KEY));
+    return await readStoredHomeCurrency();
   } catch {
     return null;
   }

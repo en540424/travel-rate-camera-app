@@ -4,10 +4,11 @@
  * 決め方は `home-currency-default-core.ts`（純粋関数）。
  */
 import { deviceCurrencyCode } from '@/i18n/device-currency';
-import { getStoredHomeCurrency } from '@/lib/home-currency-default';
+import { readStoredHomeCurrency } from '@/lib/home-currency-default';
 import { loadDefaultHomeWith, type DefaultHome } from '@/lib/home-currency-default-core';
 
 /** `hasAnyTripData` は `useTrips()` の同名の関数（旅行〈アーカイブ済みを含む〉か記録が1件でもあるか） */
 export function loadDefaultHome(hasAnyTripData: () => Promise<boolean>): Promise<DefaultHome> {
-  return loadDefaultHomeWith({ getStored: getStoredHomeCurrency, hasAnyTripData, deviceCurrency: deviceCurrencyCode });
+  // 保存先の読み込みの失敗は投げる版を渡す（「保存なし」と区別し、読めなかった時に黙って JPY で旅行を作らせない）
+  return loadDefaultHomeWith({ getStored: readStoredHomeCurrency, hasAnyTripData, deviceCurrency: deviceCurrencyCode });
 }

@@ -1211,6 +1211,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'currency.picker.more': 'Tiền tệ khác',
   'currency.section.recent': 'Tiền tệ dùng gần đây',
   'currency.section.all': 'Tất cả tiền tệ',
+  'currency.chip.openSelectHint': 'Mở màn hình chọn tiền tệ',
 
   // --- homeCurrency (W-05) ---
   'homeCurrency.label': 'Tiền tệ cơ sở',
@@ -1219,7 +1220,8 @@ export const vi: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': 'Chọn',
   'homeCurrency.change': 'Đổi',
   'homeCurrency.create.hint.choose': 'Chọn tiền tệ cơ sở',
-  'homeCurrency.create.note': 'Sau khi lưu bản ghi, bạn không thể đổi tiền tệ cơ sở của chuyến đi này nữa.',
+  'homeCurrency.create.note': 'Sau khi tạo chuyến đi, bạn không thể đổi tiền tệ cơ sở của chuyến đi này nữa.',
+  'homeCurrency.saveBlocked': 'Không thể lưu vì tiền tệ cơ sở của chuyến đi này đã thay đổi. Hãy kiểm tra số tiền rồi lưu lại.',
 
   // --- record.rateSource (W-07) ---
 

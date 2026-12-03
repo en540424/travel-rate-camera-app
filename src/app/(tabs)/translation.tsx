@@ -56,6 +56,7 @@ import { getLanguageDisplayName } from '@/config/translation-language-names';
 import { getTranslationSourceLanguage } from '@/config/translation-languages';
 import { usePhotoTranslation } from '@/hooks/use-photo-translation';
 import { resolveTripPriceConversion } from '@/lib/live-text-core';
+import { tripHomeCurrency, yenOnlyConversionEnabled } from '@/utils/home-currency-core';
 import { openPhotoViewerUri, shouldReopenPhotoViewer } from '@/lib/photo-zoom-core';
 import { useTrips } from '@/hooks/use-trips';
 import type { SpeechRecognitionErrorCode } from '@/lib/speech-recognition-service';
@@ -316,13 +317,18 @@ export default function TranslationScreen() {
   const [translationHostKey, setTranslationHostKey] = useState(0);
   const resetTranslationHost = useCallback(() => setTranslationHostKey((key) => key + 1), []);
   // 写真翻訳・カメラ翻訳の円換算に使う旅行の通貨・レート（保存と同じ`manual_rate`。為替の取得はしない）。
-  // 国内（JPY）・旅行なしはnull＝円換算を出さない
+  // 国内（JPY）・旅行なしはnull＝円換算を出さない。
+  // 基準通貨が円でない旅行もnull（この換算は「約¥」とレートの行を円の記号で出すため、基準通貨の単位の額を円と誤読させる。
+  // 設計書 gx05 §12-2 S9「対応するまで出さない」。翻訳そのものは出す）。旅行なしの基準通貨は円
   const tripCurrency = activeTrip?.base_currency;
   const tripRate = activeTrip?.manual_rate;
+  const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
   const priceConversion = useMemo(
     () =>
-      tripCurrency == null ? null : resolveTripPriceConversion({ base_currency: tripCurrency, manual_rate: tripRate }),
-    [tripCurrency, tripRate],
+      tripCurrency == null || !yenOnlyConversionEnabled(homeCurrency)
+        ? null
+        : resolveTripPriceConversion({ base_currency: tripCurrency, manual_rate: tripRate }),
+    [tripCurrency, tripRate, homeCurrency],
   );
 
   const photo = usePhotoTranslation({
@@ -1125,6 +1131,7 @@ export default function TranslationScreen() {
               targetLanguage={target}
               onCapture={handleLiveCameraCapture}
               priceConversion={priceConversion}
+              homeCurrency={homeCurrency}
             />
           )}
 

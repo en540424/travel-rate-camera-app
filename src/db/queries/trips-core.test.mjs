@@ -72,6 +72,18 @@ test('Web の C2：記録が0件の旅行だけ基準通貨・レート・予算
   throws(() => TC.changeTripHomeInRows(trips, [], 1, { target_currency: 'XXX', manual_rate: 1, budget_jpy: 0 }, 'NOW'), /invalid values/);
 });
 
+test('B3 Web：既存の利用者の判定（hasAnyTripDataFromWeb）。旅行・記録のどちらかがあれば既存。記録の保存先が読めない時（取り出しで投げる・壊れた JSON）も既存とみなす', () => {
+  const never = () => { throw new Error('旅行があるので記録は読まない'); };
+  equal(TC.hasAnyTripDataFromWeb(1, never), true, '旅行だけ（アーカイブ済みを含む行数）');
+  equal(TC.hasAnyTripDataFromWeb(0, () => '[{"trip_id":null}]'), true, '旅行なしで記録だけ');
+  equal(TC.hasAnyTripDataFromWeb(0, () => '[]'), false, '何も無い新しい利用者');
+  equal(TC.hasAnyTripDataFromWeb(0, () => null), false);
+  equal(TC.hasAnyTripDataFromWeb(0, () => ''), false);
+  equal(TC.hasAnyTripDataFromWeb(0, () => '{bad'), true, '壊れた JSON は既存とみなす');
+  equal(TC.hasAnyTripDataFromWeb(0, () => '{"a":1}'), true, '配列でない値も既存とみなす');
+  equal(TC.hasAnyTripDataFromWeb(0, () => { throw new Error('SecurityError'); }), true, '取り出しで投げる（保存先が使えない）時は既存とみなす');
+});
+
 test('Web：記録の読み込み（readHistoryRowsForCount）。空は0件・壊れた JSON や配列でない値は null（記録があるかもしれないので変えない）', () => {
   deepEqual(TC.readHistoryRowsForCount(null), []);
   deepEqual(TC.readHistoryRowsForCount(''), []);
@@ -106,12 +118,28 @@ test('SF4：checkHomeUnchanged は表に無い値を JPY と読んで比べる�
 test('配線（C4）：作成の4経路すべてが基準通貨を書く。ネイティブは insertTrip に target_currency を渡し、Web は直書きの JPY をやめて検査した値を書く', () => {
   const native = strip(read('../../hooks/use-trips.native.ts'));
   equal((native.match(/insertTrip\(db, \{/g) ?? []).length, 2);
-  equal((native.match(/target_currency: home,/g) ?? []).length, 2, 'createTrip・endCurrentAndCreateTrip');
+  equal((native.match(/target_currency: targetCurrency,/g) ?? []).length, 2, 'createTrip・endCurrentAndCreateTrip');
+  ok(!/target_currency: home/.test(native), 'ネイティブが検査していない home を書いている（undefined が黙って JPY になる）');
   equal((native.match(/home: CurrencyCode,/g) ?? []).length, 2);
   const web = strip(read('../../hooks/use-trips.ts'));
   ok(!/target_currency: 'JPY'/.test(web.replace("target_currency: t.target_currency ?? 'JPY'", '')), 'Web の作成に JPY の直書きが残っている');
   equal((web.match(/target_currency: targetCurrency,/g) ?? []).length, 2, 'Web の createTrip・endCurrentAndCreateTrip');
   equal((web.match(/assertNewTripHome\(home\)/g) ?? []).length, 2);
+  ok(/hasAnyTripDataFromWeb\(loadAll\(\)\.length,/.test(web), 'Web の hasAnyTripData が判定の関数を通る（読めない時の catch を画面側に持たない）');
+
+  // B1：基準通貨の検査は両関数の先頭（「全旅行を非アクティブ化」・transaction・DB の読み書きより前）。
+  // 後ろにあると、表に無い値で投げた時に「使用中の旅行が無い状態」が残る
+  for (const name of ['createTrip', 'endCurrentAndCreateTrip']) {
+    const start = native.indexOf(`async function ${name}(`);
+    ok(start >= 0, name);
+    const body = native.slice(start, native.indexOf('\n  }', start));
+    const assertAt = body.indexOf('assertNewTripHome(home)');
+    ok(assertAt >= 0, `${name} が assertNewTripHome(home) を呼ばない`);
+    for (const effect of ['getActiveTrips(', 'withTransactionAsync(', 'runAsync(', 'insertTrip(']) {
+      const at = body.indexOf(effect);
+      ok(at < 0 || assertAt < at, `${name}：${effect} より前に assertNewTripHome(home) が要る`);
+    }
+  }
   equal((web.match(/home: CurrencyCode,/g) ?? []).length, 2);
   // 画面（旅行の作成）が両方の経路へ同じ基準通貨を渡す
   const screen = strip(read('../../app/trip-create.tsx'));
@@ -134,16 +162,18 @@ test('配線（許可リスト）：ネイティブは updateTrip の許可リ�
 
 test('配線（SF4）：addEntry は INSERT の直前に基準通貨を読み直す（ネイティブ・Web とも、保存の関数より前）。画面の既存の呼び出しは引数を変えずに通る', () => {
   const native = strip(read('../../hooks/use-history.ts'));
-  const iCheck = native.indexOf('checkTripHomeBeforeSave(db, activeTrip.id');
-  const iInsert = native.indexOf('await insertHistory(');
-  ok(iCheck > 0 && iInsert > iCheck, 'ネイティブ：読み直しが INSERT の前にある');
+  // 流れ（件数 → 読み直し → INSERT）と拒否の規則は use-history-core.ts の runSaveEntryFlow（use-history-core.test.mjs が本物の DB で確かめる）。
+  // ここではフックがそれを通ることと、core の中の順序だけを見る
+  ok(native.includes('runSaveEntryFlow('));
   ok(native.includes('expectedHome?: string'));
-  ok(native.includes('expectedHome ?? activeTrip.target_currency'), '省略時は使用中の旅行（画面が換算に使った行）の基準通貨');
-  ok(native.includes('throw new TripHomeCurrencyChangedError(verdict)'));
+  ok(native.includes('{ expectedHome, activeTripHome: activeTrip.target_currency'), '省略時は使用中の旅行（画面が換算に使った行）の基準通貨');
+  const core = strip(read('../../hooks/use-history-core.ts'));
+  const iCheck = core.indexOf('checkHomeUnchanged(input.expectedHome ?? input.activeTripHome');
+  const iInsert = core.indexOf('await deps.insert()');
+  ok(iCheck > 0 && iInsert > iCheck, 'core：読み直しが INSERT の前にある');
+  ok(core.includes('throw new TripHomeCurrencyChangedError(verdict)'));
   const web = strip(read('../../hooks/use-history.web.ts'));
-  const wCheck = web.indexOf('checkHomeUnchanged(expectedHome ?? activeTrip.target_currency');
-  const wPersist = web.indexOf('persistAll([entry, ...loadAll()])');
-  ok(wCheck > 0 && wPersist > wCheck, 'Web：読み直しが保存の前にある');
+  ok(web.includes('runSaveEntryFlow(') && web.includes('persistAll([entry, ...loadAll()])'), 'Web：保存は流れの insert の中');
   // 4つの値の並びと既存の引数は変えない（末尾に省略可能な引数を足しただけ）
   ok(/addEntry\(\s*currency: CurrencyCode,\s*foreignAmount: number,\s*jpyAmount: number,\s*rateUsed: number,\s*memo\?: string,\s*imageUri\?: string,\s*isPurchased\?: boolean,\s*category\?: string \| null,\s*expectedHome\?: string,/.test(native));
 });

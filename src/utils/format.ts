@@ -1,5 +1,5 @@
 import type { CurrencyCode } from '@/constants/currencies';
-import { CURRENCIES } from '@/constants/currencies';
+import { CURRENCIES, isLegacyCurrency } from '@/constants/currencies';
 import { type AxisUnits, formatAxisLabels } from '@/utils/analytics-core';
 import { normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { decimalsOf, describeRate, formatMoney, joinSymbolAndAmount, roundMoney } from '@/utils/money-core';
@@ -37,6 +37,13 @@ export function formatForeign(amount: number, code: CurrencyCode): string {
 }
 
 /**
+ * 追加の通貨（表の先頭7つ以外）で、小数2桁だと有効数字が足りなくなる小さいレートの上限。
+ * VND（約 0.0062）・IDR（約 0.0095）の「1 VND = ¥0.01」を「¥0.0062」と出すため。
+ * 今の7通貨は対象外（KRW→JPY は約 0.1 で、0.1 未満〈0.0915 など〉も今の表示〈2桁〉のまま。currencies-golden.json が固定している）
+ */
+const EXTRA_CURRENCY_SMALL_RATE_BELOW = 0.1;
+
+/**
  * レート表示
  * 例: formatRate(152.5, 'USD') → "1 USD = ¥152.50"
  */
@@ -44,8 +51,9 @@ export function formatRate(ratePerUnit: number, code: CurrencyCode, labels: Rate
   if (code === 'JPY') return labels.noConversion;
   if (ratePerUnit <= 0) return labels.rateUnset;
   // 小数2桁で 0.00 になる小さいレート（0.005 未満）だけ有効数字3桁で出す（Human 決定 H-GX10 の条件8：表示の丸めで 0 にしない）。
-  // 0.005 以上は今の表示のまま
-  if (ratePerUnit < 0.005) {
+  // 0.005 以上は今の表示のまま。ただし追加の通貨（VND・IDR など）は 0.1 未満を有効数字3桁で出す
+  // （2桁だと 0.0062 が「¥0.01」と粗くなる。W-03 独立検品の指摘 C1）。今の7通貨は 0.005 以上は今のまま
+  if (ratePerUnit < 0.005 || (!isLegacyCurrency(code) && ratePerUnit < EXTRA_CURRENCY_SMALL_RATE_BELOW)) {
     return `1 ${code} = ¥${ratePerUnit.toLocaleString('ja-JP', { maximumSignificantDigits: 3 })}`;
   }
   return `1 ${code} = ¥${ratePerUnit.toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -63,7 +71,7 @@ export function parseInputAmount(input: string): number {
  * 設計書 `design/gx05-home-currency-design.md` §6・§12-2 S2・S3。基準通貨（旅行の `target_currency`・記録の
  * `home_currency`）を受け取り、**円の時は今の関数をそのまま呼ぶ**（円の表示は1文字も変わらない。TEST_CHECKLIST #106 は
  * 円以外の表示を利用者に出す C4 の前提）。円以外の時だけ `money-core` の `formatMoney`・`describeRate` を使う。
- * 基準通貨は `normalizeHomeCurrency` を通す（7通貨に無い値・未指定は 'JPY'）。表示だけの関数で、保存値・レートは変えない。
+ * 基準通貨は `normalizeHomeCurrency` を通す（通貨の表〈33通貨〉に無い値・未指定は 'JPY'）。表示だけの関数で、保存値・レートは変えない。
  */
 
 /** 基準通貨の額。円は `formatJpy`（`¥1,980`）、それ以外は `formatMoney`（`$12.99`・`₩15,000`・`NT$120`） */
@@ -123,7 +131,7 @@ export function formatManualRate(rate: number, local: CurrencyCode, homeCurrency
 
 /**
  * 金額の入力欄に入れる通貨（`amountKeyboard` と小数の桁の検査で同じ通貨を使う・2026-12-02）。
- * 国内・`inputCurrency` が無い・7通貨に無い時は基準通貨、それ以外は `inputCurrency`
+ * 国内・`inputCurrency` が無い・通貨の表に無い時は基準通貨、それ以外は `inputCurrency`
  * （画面は順方向なら現地通貨、逆換算なら基準通貨を渡す）
  */
 export function amountInputCurrency(isDomestic: boolean, homeCurrency: unknown, inputCurrency?: string): CurrencyCode {
@@ -148,7 +156,7 @@ export function amountTextForInput(amount: number, code: CurrencyCode): string {
 
 /**
  * 金額の入力欄のキーボード（S2）。入れる通貨（国内・逆換算は基準通貨、順方向は現地通貨＝`inputCurrency`）の桁で決める：
- * 0桁の通貨（JPY・KRW・TWD）は数字だけ、それ以外は小数点付き。`inputCurrency` が無い・7通貨に無い時は基準通貨。
+ * 0桁の通貨（JPY・KRW・TWD・HUF・IDR・VND）は数字だけ、それ以外は小数点付き。`inputCurrency` が無い・通貨の表に無い時は基準通貨。
  * 2026-12-02（DEV旅レートの実機）：以前は基準通貨が円の旅行だけ「外貨の旅行は順方向も逆換算も小数点付き」の旧式のままだったが、
  * 同日から小数は入れる通貨の桁までになり（`amountInputDecimals`）、円の逆換算・KRW・TWD では「.」を押しても数字が入らない
  * （押すと一瞬出て消える）状態だった。キーボードも小数の桁と同じ通貨で決める（基準通貨が円以外と同じ式）
@@ -207,7 +215,7 @@ function estimateAxisLabelWidth(label: string): number {
 
 /**
  * 縦軸の目盛りの列の幅（GX-06 S4・SF2）。
- * - 円（未指定・7通貨に無い値を含む）：今の `AXIS_BASE_WIDTH`（52）のまま。ラベルの長さを見ない
+ * - 円（未指定・通貨の表〈33通貨〉に無い値を含む）：今の `AXIS_BASE_WIDTH`（52）のまま。ラベルの長さを見ない
  * - 円以外：最も長い目盛りが収まる幅へ広げる（`₩1,500,000`・`NT$150,000` など）。基準より狭くはしない・上限あり
  */
 export function axisWidthForHome(

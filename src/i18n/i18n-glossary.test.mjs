@@ -209,7 +209,6 @@ test('使わない言い方：zh-Hant の「紀錄」・ko の「계약」・en 
 const SAME_JA_DIFFERENT_TRANSLATION = {
   '保存': 'home.summary.saveLabel は「Free saves（無料枠の保存数）」の見出しで、common.save（ボタンの Save）とは別の文脈',
   [JSON.stringify({ other: '{count}件' })]: '「件」は数える物で訳し分ける（record／item／trip／event。ko は 건／개、zh-Hant は 筆／項／趟／個行程）',
-  '円': 'currency.name.JPY は通貨の名前（Yen／엔・文頭が大文字。W-03 で「国内」を currency.label.domestic へ分けた素の名前）、converter.yen などは金額の後ろに付く単位の語（yen・小文字）',
   '日本円': 'history.cardHome.jpy は狭い欄の短い表記（Yen／엔）、itemDetail.currencyName.jpy は通貨名の全称（Japanese yen／일본 엔）',
   '旅行': 'itemDetail.info.trip は項目名（Trip）、tripList.title は一覧の題（Trips）で単数・複数が違う',
   '月': 'weekday.short.mon は曜日（月曜）、analytics.tab.month は「月」の期間。別の語',
@@ -218,6 +217,18 @@ const SAME_JA_DIFFERENT_TRANSLATION = {
   '終了': 'trip.badge.ended は状態の表示（Ended／已結束）、aiTranslate.voice.stop は動作のボタン（End／結束）',
   '取得中…': 'proplus.map.locating は現在地の取得（Locating…）、proplusPlans.refresh.loading は価格の取得（Loading…）',
   '記録を見る': 'tripEdit.readOnly.viewRecords は旅行の記録の一覧（View records）、proplus.map.card.viewRecord は1件の記録の詳細（View record）で単数・複数が違う',
+};
+
+/**
+ * ja の値が同じ組のうち、**特定のキーだけ**を比べる組から外す例外（C4：ja の値「円」の4キー全部ではなく、通貨の名前の1キーだけ）。
+ * 残りのキー同士は各言語で同じ値でなければならない（converter.yen・itemEdit.amountSuffix.jpy・trip.form.rate.suffix.jpy は単位の語）。
+ * キー＝ja の値。外すキーと理由つき
+ */
+const SAME_JA_EXCLUDED_KEYS = {
+  '円': {
+    keys: ['currency.name.JPY'],
+    why: 'currency.name.JPY は通貨の名前（Yen／엔・文頭が大文字。W-03 で「国内」を currency.label.domestic へ分けた素の名前）。他の3キー（converter.yen など）は金額の後ろに付く単位の語（yen・小文字）',
+  },
 };
 
 test('ja の値が同じキーの組は、各言語の値も同じ（意味が違う組は理由つきで例外）', () => {
@@ -229,7 +240,18 @@ test('ja の値が同じキーの組は、各言語の値も同じ（意味が�
   }
   const bad = [];
   const usedExceptions = new Set();
-  for (const [id, ks] of groups) {
+  const usedKeyExceptions = new Set();
+  for (const [id, allKeys] of groups) {
+    // キー単位の例外：外したキー以外で比べる。外したキーが実際に残りと違う時だけ「使った」とする
+    let ks = allKeys;
+    const keyException = SAME_JA_EXCLUDED_KEYS[id];
+    if (keyException != null) {
+      ks = allKeys.filter((k) => !keyException.keys.includes(k));
+      for (const lang of LANGS) {
+        const rest = new Set(ks.map((k) => JSON.stringify(DICTIONARIES[lang][k])));
+        if (keyException.keys.some((k) => allKeys.includes(k) && !rest.has(JSON.stringify(DICTIONARIES[lang][k])))) usedKeyExceptions.add(id);
+      }
+    }
     if (ks.length < 2) continue;
     for (const lang of LANGS) {
       const vals = new Set(ks.map((k) => JSON.stringify(DICTIONARIES[lang][k])));
@@ -241,10 +263,25 @@ test('ja の値が同じキーの組は、各言語の値も同じ（意味が�
   }
   deepEqual(bad, [], 'ja が同じなのに訳が違うキーの組');
   for (const id of Object.keys(SAME_JA_DIFFERENT_TRANSLATION)) ok(usedExceptions.has(id), `例外が不要になった: ${id}`);
+  for (const [id, e] of Object.entries(SAME_JA_EXCLUDED_KEYS)) {
+    ok(usedKeyExceptions.has(id), `キー単位の例外が不要になった: ${id}`);
+    for (const k of e.keys) ok(groups.get(id)?.includes(k), `例外のキーが ja の値「${id}」の組に無い: ${k}`);
+  }
 });
 
 test('例外の理由は空でない', () => {
   for (const [id, why] of Object.entries(SAME_JA_DIFFERENT_TRANSLATION)) equal(typeof why === 'string' && why.length > 10, true, id);
+  for (const [id, e] of Object.entries(SAME_JA_EXCLUDED_KEYS)) equal(typeof e.why === 'string' && e.why.length > 10, true, id);
+});
+
+test('C4：「円」の例外は currency.name.JPY のキーだけ。残りの3キーは各言語で同じ値（例外が広がると、この3キーの食い違いを見逃す）', () => {
+  deepEqual(SAME_JA_EXCLUDED_KEYS['円'].keys, ['currency.name.JPY']);
+  const yenKeys = keys.filter((k) => ja[k] === '円');
+  deepEqual([...yenKeys].sort(), ['converter.yen', 'currency.name.JPY', 'itemEdit.amountSuffix.jpy', 'trip.form.rate.suffix.jpy']);
+  for (const lang of LANGS) {
+    const rest = new Set(yenKeys.filter((k) => k !== 'currency.name.JPY').map((k) => JSON.stringify(DICTIONARIES[lang][k])));
+    equal(rest.size, 1, `${lang}: 円の単位の語の3キーが食い違っている`);
+  }
 });
 
 // ── GX-17：新しい9言語のための仕組み（判定の関数・用語表の置き場・用語表がまだ無い言語の一覧）─────────────

@@ -54,6 +54,7 @@ import {
   type TranslationPriceConversion,
 } from '@/components/live-text/translation-price-format';
 import { PrimaryButton } from '@/components/ui';
+import type { CurrencyCode } from '@/constants/currencies';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
 import { useLiveTextFrames, useSceneTranslationQueue } from '@/hooks/use-live-text-translation';
 import {
@@ -80,6 +81,7 @@ import { color, radius, shadow } from '@/theme/tokens';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatRate } from '@/utils/format';
+import { yenOnlyConversionEnabled } from '@/utils/home-currency-core';
 
 /** 認識の間隔(ms) */
 const LIVE_TRANSLATION_INTERVAL_MS = 800;
@@ -119,6 +121,8 @@ export type LiveTranslationCameraProps = {
   onCapture: (uri: string) => void;
   /** 円換算に使う旅行の通貨・レート（国内・旅行なしはnull＝円換算を出さない） */
   priceConversion: TranslationPriceConversion | null;
+  /** 旅行の基準通貨（旅行なしは 'JPY'）。円でない時は換算の行・額・レートの行を出さない（`yenOnlyConversionEnabled`） */
+  homeCurrency: CurrencyCode;
 };
 
 type PriceRow = {
@@ -138,9 +142,12 @@ export function LiveTranslationCamera({
   sourceLanguage,
   targetLanguage,
   onCapture,
-  priceConversion,
+  priceConversion: tripPriceConversion,
+  homeCurrency,
 }: LiveTranslationCameraProps) {
   const t = useT();
+  // 円換算（「約¥」の額・レートの行）は基準通貨が円の時だけ。渡された値が入っていても出さない（呼ぶ側の取りこぼしを止める）
+  const priceConversion = yenOnlyConversionEnabled(homeCurrency) ? tripPriceConversion : null;
   const rateLabels = useRateLabels();
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);

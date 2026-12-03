@@ -158,6 +158,18 @@ export function deliverCurrencyPick(code: unknown): boolean {
   return true;
 }
 
+/**
+ * 選択の画面を開いている間は、同じ画面から2つ目の選択の画面を開かせない（「他の通貨」を2回押すと選択の画面が2枚重なり、
+ * 下の画面の選択が黙って捨てられた：受け取り口は1つで、上の画面の選択で空になるため）。
+ * 呼び元の画面が ref のフラグを持ち、開く前にこれを呼ぶ。真なら開いてよい（フラグを立てる）・偽なら何もしない。
+ * フラグは画面に戻った時（フォーカス）に呼び元が `current = false` に戻す。
+ */
+export function tryBeginPick(flag: { current: boolean }): boolean {
+  if (flag.current) return false;
+  flag.current = true;
+  return true;
+}
+
 export function hasPendingCurrencyPick(): boolean {
   return pendingPick != null;
 }

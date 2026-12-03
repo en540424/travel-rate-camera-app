@@ -11,6 +11,7 @@ import {
   assertNewTripHome,
   changeTripHomeInRows,
   planTripHomeChange,
+  hasAnyTripDataFromWeb,
   readHistoryRowsForCount,
   type TripHomeChangeInput,
 } from '@/db/queries/trips-core';
@@ -157,15 +158,12 @@ export function useTrips() {
   }
 
   /** 既存の利用者か（旅行〈アーカイブ済みを含む〉か記録が1件でもある）。既定の基準通貨の判定用 */
-  const hasAnyTripData = useCallback(async (): Promise<boolean> => {
-    if (loadAll().length > 0) return true;
-    try {
-      const rows = readHistoryRowsForCount(localStorage.getItem(HISTORY_STORAGE_KEY));
-      return rows == null || rows.length > 0; // 読めない時は既存の利用者とみなす（'JPY' の既定のまま）
-    } catch {
-      return false;
-    }
-  }, []);
+  const hasAnyTripData = useCallback(
+    async (): Promise<boolean> =>
+      // 読めない時は既存の利用者とみなす（'JPY' の既定のまま。端末の地域の通貨を黙って既定にしない）
+      hasAnyTripDataFromWeb(loadAll().length, () => localStorage.getItem(HISTORY_STORAGE_KEY)),
+    [],
+  );
 
   async function removeTrip(id: number): Promise<void> {
     const now = new Date().toISOString().replace('T', ' ').slice(0, 19);

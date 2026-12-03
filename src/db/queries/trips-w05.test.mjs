@@ -343,6 +343,31 @@ test('新しい利用者：端末の地域の通貨が候補（選んだ状態�
   equal(await T.hasAnyTripData(db), true);
 });
 
+test('B3：既存の利用者の判定（native）：全部の旅行をアーカイブした利用者・旅行なしで記録だけある利用者・旅行だけで記録なしの利用者も既存（JPY のまま。端末の地域の通貨にしない）', async () => {
+  const verdict = async (db) => D.resolveDefaultHome({ stored: null, hasExistingData: await T.hasAnyTripData(db), deviceCurrency: 'USD' });
+  // 全部の旅行をアーカイブした（記録なし）
+  const archivedOnly = await newDb();
+  const a = await T.insertTrip(archivedOnly, { name: 'a', budget_jpy: 1, base_currency: 'USD', manual_rate: 150 });
+  const b = await T.insertTrip(archivedOnly, { name: 'b', budget_jpy: 1, base_currency: 'KRW', manual_rate: 0.1 });
+  await T.archiveTrip(archivedOnly, a);
+  await T.archiveTrip(archivedOnly, b);
+  equal((await archivedOnly.getAllAsync('SELECT id FROM trips WHERE archived_at IS NULL')).length, 0, '前提：使用中の旅行は無い');
+  equal(await T.hasAnyTripData(archivedOnly), true);
+  deepEqual(await verdict(archivedOnly), { home: 'JPY', source: 'legacy' });
+  // 旅行なしで記録だけがある（旅行の行が1件も無い）
+  const recordsOnly = await newDb();
+  equal((await recordsOnly.getAllAsync('SELECT id FROM trips')).length, 0, '前提：旅行の行が無い');
+  await H.insertHistory(recordsOnly, { currency: 'USD', foreign_amount: 1, jpy_amount: 150, rate_used: 150, trip_id: null });
+  equal(await T.hasAnyTripData(recordsOnly), true);
+  deepEqual(await verdict(recordsOnly), { home: 'JPY', source: 'legacy' });
+  // 旅行だけで記録なし（アーカイブなし）
+  const tripsOnly = await newDb();
+  await T.insertTrip(tripsOnly, { name: 'c', budget_jpy: 1, base_currency: 'USD', manual_rate: 150 });
+  equal(await T.hasAnyTripData(tripsOnly), true);
+  // 何も無い新しい利用者は端末の地域の通貨が候補
+  deepEqual(await verdict(await newDb()), { home: 'USD', source: 'device' });
+});
+
 /* ───────────── 保護領域に触れていないこと（INV-01・INV-04） ───────────── */
 
 test('INV-01・INV-04：W-05 の SQL は conversion_history を書き換えない・v8 の列を書かない（実際に流した SQL で確認）', async () => {

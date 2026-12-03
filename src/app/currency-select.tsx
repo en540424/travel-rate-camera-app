@@ -8,7 +8,6 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES, CURRENCY_CODES, getCurrencyLabel, isCurrencyCode } from '@/constants/currencies';
 import { deliverCurrencyPick, pickerSections, pushRecentCurrency, searchCurrencyCodes } from '@/lib/currency-picker-core';
 import { getRecentCurrencies, recordRecentCurrency } from '@/lib/currency-recent';
-import { getStoredHomeCurrency } from '@/lib/home-currency-default';
 import { getSourceT, useAppLanguage, useT } from '@/i18n';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius } from '@/theme/tokens';
@@ -33,16 +32,15 @@ export default function CurrencySelectScreen() {
   const t = useT();
   const language = useAppLanguage();
   // mode=pick：旅行の作成・編集の画面から開かれた時。選んだ通貨をその画面へ返し、全体の設定の通貨は書き換えない
-  // home：「（国内）」を付ける基準通貨（旅行の作成画面が選んでいる基準通貨など）。
-  // 旅行の編集などから開かれた pick で home が無い時は今までどおり 'JPY'（保存した既定の基準通貨は使わない：既存の旅行の基準通貨ではない）。
-  // 通常のモード（設定の「通貨選択」）で home が無い時は、保存した既定の基準通貨、それも無ければ 'JPY'
+  // home：「（国内）」を付ける基準通貨（旅行の作成画面が選んでいる基準通貨・旅行の編集画面のその旅行の基準通貨）。
+  // home が無い時は 'JPY'。通常のモード（設定の「通貨選択」＝旅行の外で使う現地通貨の選択）もこれで、保存した既定の基準通貨には追従しない
+  // （旅行の外の換算先は常に円〈index.tsx〉なので、「（国内）」は円に付ける。今の利用者は今までと同じ）
   // purpose=home：基準通貨を選ぶ画面（N10・設定の「基準通貨」から）。見出しと説明を出す
   const params = useLocalSearchParams<{ mode?: string; current?: string; home?: string; purpose?: string }>();
   const pickMode = params.mode === 'pick';
   const homePurpose = pickMode && params.purpose === 'home';
   const homeParam: CurrencyCode | null = isCurrencyCode(params.home) ? params.home : null;
-  const [storedHome, setStoredHome] = useState<CurrencyCode | null>(null);
-  const labelHome: CurrencyCode = homeParam ?? (pickMode ? null : storedHome) ?? 'JPY';
+  const labelHome: CurrencyCode = homeParam ?? 'JPY';
   const globalSelected = useSettingsStore((s) => s.selectedCurrency);
   const setSelected = useSettingsStore((s) => s.setSelectedCurrency);
   const selected: string = pickMode && isCurrencyCode(params.current) ? params.current : globalSelected;
@@ -54,15 +52,10 @@ export default function CurrencySelectScreen() {
     void getRecentCurrencies().then((list) => {
       if (alive) setRecent(list);
     });
-    if (homeParam == null && !pickMode) {
-      void getStoredHomeCurrency().then((code) => {
-        if (alive) setStoredHome(code);
-      });
-    }
     return () => {
       alive = false;
     };
-  }, [homeParam, pickMode]);
+  }, []);
 
   const searching = query.trim() !== '';
   const sections = useMemo(() => pickerSections(recent), [recent]);
@@ -72,13 +65,17 @@ export default function CurrencySelectScreen() {
   }, [query, t, language]);
 
   function pick(code: CurrencyCode) {
+    let used = true;
     if (pickMode) {
-      deliverCurrencyPick(code);
+      // 受け取り口が無く渡せなかった（false）時は、何も選ばれていないので「最近使った通貨」に記録しない
+      used = deliverCurrencyPick(code);
     } else {
       setSelected(code);
     }
-    setRecent((prev) => pushRecentCurrency(prev, code));
-    void recordRecentCurrency(code);
+    if (used) {
+      setRecent((prev) => pushRecentCurrency(prev, code));
+      void recordRecentCurrency(code);
+    }
     router.back();
   }
 

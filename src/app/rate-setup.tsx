@@ -5,7 +5,7 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
-import { CURRENCIES, getRateInputExampleForHome } from '@/constants/currencies';
+import { CURRENCIES, getRateInputExampleForHome, rateSetupExampleAmounts } from '@/constants/currencies';
 import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
@@ -38,7 +38,8 @@ export default function RateSetupScreen() {
   const rateParse = parseNumberInput(rate, { kind: 'rate', decimalSeparator: deviceDecimalSeparator() });
   const rateNum = rateParse.ok ? rateParse.value : NaN;
   const validRate = isFinite(rateNum) && rateNum > 0;
-  const examples = c.decimals > 0 ? [4.99, 24.0] : [1000, 5000];
+  // 換算の例の額：JPY・KRW・TWD（0桁の今の3通貨）は今までどおり [1000, 5000]。レートの小さい 0桁の追加の通貨は大きい額（表の関数）
+  const examples = rateSetupExampleAmounts(currency);
 
   async function handleSave() {
     if (!activeTrip || isJpy || !validRate) {

@@ -1209,6 +1209,7 @@ export const de: Record<MessageKey, DictValue> = {
   'currency.picker.more': 'Weitere Währungen',
   'currency.section.recent': 'Zuletzt verwendete Währungen',
   'currency.section.all': 'Alle Währungen',
+  'currency.chip.openSelectHint': 'Öffnet die Währungsauswahl',
 
   // --- homeCurrency (W-05) ---
   'homeCurrency.label': 'Heimatwährung',
@@ -1217,7 +1218,8 @@ export const de: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': 'Auswählen',
   'homeCurrency.change': 'Ändern',
   'homeCurrency.create.hint.choose': 'Wähle eine Heimatwährung',
-  'homeCurrency.create.note': 'Sobald ein Eintrag gespeichert ist, lässt sich die Heimatwährung dieser Reise nicht mehr ändern.',
+  'homeCurrency.create.note': 'Sobald die Reise erstellt ist, lässt sich ihre Heimatwährung nicht mehr ändern.',
+  'homeCurrency.saveBlocked': 'Speichern nicht möglich, weil sich die Heimatwährung dieser Reise geändert hat. Prüfe die Beträge und speichere erneut.',
 
   // --- record.rateSource (W-07) ---
 

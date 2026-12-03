@@ -281,7 +281,7 @@ test('配線：通貨選択は、ja の名前でも探せる（getSourceT）・�
   // W-03：検索は searchCurrencyCodes（コード・英語名・表示言語の名前・日本語の名前・地域）。全体の設定の書き込みは通常のモードだけ
   ok(/searchCurrencyCodes\(CURRENCY_CODES, query, \{ translators: \[t, getSourceT\(\)\]/.test(sel));
   ok(/setSelected\(code\)/.test(sel));
-  ok(/if \(pickMode\) \{\s*deliverCurrencyPick\(code\);\s*\} else \{\s*setSelected\(code\);\s*\}/.test(sel), '旅行の作成・編集から開いた時は全体の設定を書かない');
+  ok(/if \(pickMode\) \{[^}]*used = deliverCurrencyPick\(code\);\s*\} else \{\s*setSelected\(code\);\s*\}/.test(sel), '旅行の作成・編集から開いた時は全体の設定を書かない');
   const lang = src('../app/translation-language-select.tsx');
   ok(/matchesLanguageQuery\(code, query, t, getSourceT\(\)\)/.test(lang));
   ok(/sortLanguageCodesByName\(list, t, language\)/.test(lang));

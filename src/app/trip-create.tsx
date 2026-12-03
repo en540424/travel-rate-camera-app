@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -7,10 +7,15 @@ import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES, getRateInputExampleForHome } from '@/constants/currencies';
-import { popularCurrencyCodes, pushRecentCurrency, requestCurrencyPick } from '@/lib/currency-picker-core';
+import { popularCurrencyCodes, pushRecentCurrency, requestCurrencyPick, tryBeginPick } from '@/lib/currency-picker-core';
 import { getRecentCurrencies } from '@/lib/currency-recent';
 import { saveHomeCurrency } from '@/lib/home-currency-default';
-import { shouldPersistHome, shouldShowHomeChooser, type DefaultHomeSource } from '@/lib/home-currency-default-core';
+import {
+  loadDefaultHomeWithDeadline,
+  shouldPersistHome,
+  shouldShowHomeChooser,
+  type DefaultHomeSource,
+} from '@/lib/home-currency-default-core';
 import { loadDefaultHome } from '@/lib/home-currency-default-load';
 import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
@@ -51,6 +56,13 @@ export default function TripCreateScreen() {
   // 最近使った通貨（kv の `currency_recent_v1`）。「よく使う通貨」の並びに使う（既存の7通貨は常に先頭に今の順で並ぶ）
   const [recentCurrencies, setRecentCurrencies] = useState<CurrencyCode[]>([]);
   const cancelPickRef = useRef<(() => void) | null>(null);
+  // 選択の画面を開いている間は、2つ目を開かせない（2枚重なって下の選択が捨てられる）。画面に戻った時に戻す
+  const pickerOpenRef = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      pickerOpenRef.current = false;
+    }, []),
+  );
   useEffect(() => {
     let alive = true;
     void getRecentCurrencies().then((list) => {
@@ -73,7 +85,8 @@ export default function TripCreateScreen() {
   const [homeChoice, setHomeChoice] = useState<CurrencyCode | undefined>(undefined);
   useEffect(() => {
     let alive = true;
-    loadDefaultHome(hasAnyTripData)
+    // 期限つき：読み込みが返らない時も「選んでください」の状態にする（作成のボタンが案内なしで押せないままにしない）
+    loadDefaultHomeWithDeadline(() => loadDefaultHome(hasAnyTripData))
       .then((r) => {
         if (alive) setHomeState({ home: r.home, source: r.source, loaded: true });
       })
@@ -121,6 +134,7 @@ export default function TripCreateScreen() {
 
   /** 「他の通貨」：検索つきの通貨の選択の画面を開き、選んだ通貨をこの画面の通貨にする（全体の設定の通貨は変えない） */
   function openCurrencyPicker() {
+    if (!tryBeginPick(pickerOpenRef)) return;
     cancelPickRef.current?.();
     cancelPickRef.current = requestCurrencyPick((code) => {
       setRecentCurrencies((prev) => pushRecentCurrency(prev, code));
@@ -139,6 +153,7 @@ export default function TripCreateScreen() {
 
   /** 基準通貨を選ぶ画面（N10）を開き、選んだ通貨をこの旅行の基準通貨にする（既定の保存は作成の後・全体の設定の通貨は変えない） */
   function openHomePicker() {
+    if (!tryBeginPick(pickerOpenRef)) return;
     cancelPickRef.current?.();
     cancelPickRef.current = requestCurrencyPick((code) => {
       setRecentCurrencies((prev) => pushRecentCurrency(prev, code));
@@ -323,12 +338,14 @@ export default function TripCreateScreen() {
         <View style={styles.field}>
           <ThemedText style={styles.label}>{t('trip.form.budget.label')}</ThemedText>
           <View style={styles.budgetRow}>
-            <ThemedText style={styles.budgetPrefix}>{homeSymbol(home ?? 'JPY')}</ThemedText>
+            {/* 基準通貨が未選択の時は記号を出さない（円の記号を黙って出さない） */}
+            <ThemedText style={styles.budgetPrefix}>{home != null ? homeSymbol(home) : ''}</ThemedText>
             <TextInput
               style={styles.budgetInput}
               value={budget}
               onChangeText={setBudget}
-              placeholder="60000"
+              // 入力例は基準通貨が円の時だけ（今までどおり 60000）。円以外・未選択では出さない（円の桁の例を別の通貨に出さない）
+              placeholder={home === 'JPY' ? '60000' : ''}
               placeholderTextColor={color.faint2}
               keyboardType="number-pad"
             />

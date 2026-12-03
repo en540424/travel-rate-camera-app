@@ -22,6 +22,7 @@ export interface CameraPreviewProps {
     targetLanguage: string;
     enabled: boolean;
     onToggle: () => void;
+    conversionRate: number | null;
   } | null;
 }
 

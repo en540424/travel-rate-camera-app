@@ -34,8 +34,11 @@ const SMART_CAMERA_INTERVAL_MS = 900;
 
 export type SmartCameraLayerProps = {
   currency: CurrencyCode;
-  /** 1外貨あたりの円（保存と同じ旅行レート）。0ならレート未設定 */
-  rate: number;
+  /**
+   * 1外貨あたりの円（保存と同じ旅行レート）。0ならレート未設定。
+   * **null＝換算の行を出さない**（基準通貨が円でない旅行：円の記号で別の通貨の額を出さない。`yenOnlyConversionEnabled`）
+   */
+  rate: number | null;
   /** 通貨から決まる翻訳元（`getTranslationSourceLanguage`）。nullの通貨ではこの層自体を出さない */
   sourceLanguage: string;
   targetLanguage: string;
@@ -110,13 +113,14 @@ export function SmartCameraLayer({
         : undefined;
     const hasTranslation = translated != null && translated !== '' && translated !== original;
     if (entry.kind === 'price') {
-      const jpyAmount = rate > 0 ? convert(entry.amount, rate, 'TO_JPY') : 0;
+      const rateValue = rate ?? 0;
+      const jpyAmount = rateValue > 0 ? convert(entry.amount, rateValue, 'TO_JPY') : 0;
       return {
         id: entry.id,
         primary: hasTranslation ? translated : (original ?? t('liveTranslation.price.unnamed')),
         secondary: hasTranslation ? original : null,
         price: formatForeign(entry.amount, currency),
-        jpy: rate > 0 && Number.isFinite(jpyAmount) ? t('smartCamera.approxJpy', { amount: formatJpy(jpyAmount) }) : null,
+        jpy: rateValue > 0 && Number.isFinite(jpyAmount) ? t('smartCamera.approxJpy', { amount: formatJpy(jpyAmount) }) : null,
       };
     }
     return {
@@ -205,9 +209,12 @@ export function SmartCameraLayer({
                       <ThemedText style={styles.foreign} numberOfLines={1}>
                         {row.price}
                       </ThemedText>
-                      <ThemedText style={row.jpy != null ? styles.jpy : styles.noRate} numberOfLines={1}>
-                        {row.jpy ?? t('converter.rateUnset')}
-                      </ThemedText>
+                      {/* 換算の行：基準通貨が円でない旅行（rate が null）では出さない（円の記号で別の通貨の額を出さない） */}
+                      {rate != null && (
+                        <ThemedText style={row.jpy != null ? styles.jpy : styles.noRate} numberOfLines={1}>
+                          {row.jpy ?? t('converter.rateUnset')}
+                        </ThemedText>
+                      )}
                     </View>
                   )}
                 </View>

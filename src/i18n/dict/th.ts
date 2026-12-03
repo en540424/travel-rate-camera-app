@@ -1209,6 +1209,7 @@ export const th: Record<MessageKey, DictValue> = {
   'currency.picker.more': 'สกุลเงินอื่น',
   'currency.section.recent': 'สกุลเงินที่ใช้ล่าสุด',
   'currency.section.all': 'สกุลเงินทั้งหมด',
+  'currency.chip.openSelectHint': 'เปิดหน้าจอเลือกสกุลเงิน',
 
   // --- homeCurrency (W-05) ---
   'homeCurrency.label': 'สกุลเงินหลัก',
@@ -1217,7 +1218,8 @@ export const th: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': 'เลือก',
   'homeCurrency.change': 'เปลี่ยน',
   'homeCurrency.create.hint.choose': 'เลือกสกุลเงินหลัก',
-  'homeCurrency.create.note': 'หลังจากบันทึกรายการแล้ว จะเปลี่ยนสกุลเงินหลักของทริปนี้ไม่ได้อีก',
+  'homeCurrency.create.note': 'หลังจากสร้างทริปแล้ว จะเปลี่ยนสกุลเงินหลักของทริปนี้ไม่ได้อีก',
+  'homeCurrency.saveBlocked': 'บันทึกไม่ได้เพราะสกุลเงินหลักของทริปนี้เปลี่ยนไป ตรวจสอบจำนวนเงินแล้วบันทึกอีกครั้ง',
 
   // --- record.rateSource (W-07) ---
 

@@ -1209,6 +1209,7 @@ export const id: Record<MessageKey, DictValue> = {
   'currency.picker.more': 'Mata uang lain',
   'currency.section.recent': 'Mata uang terbaru',
   'currency.section.all': 'Semua mata uang',
+  'currency.chip.openSelectHint': 'Membuka layar pilihan mata uang',
 
   // --- homeCurrency (W-05) ---
   'homeCurrency.label': 'Mata uang dasar',
@@ -1217,7 +1218,8 @@ export const id: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': 'Pilih',
   'homeCurrency.change': 'Ubah',
   'homeCurrency.create.hint.choose': 'Pilih mata uang dasar',
-  'homeCurrency.create.note': 'Setelah catatan disimpan, mata uang dasar perjalanan ini tidak dapat diubah lagi.',
+  'homeCurrency.create.note': 'Setelah perjalanan dibuat, mata uang dasarnya tidak dapat diubah lagi.',
+  'homeCurrency.saveBlocked': 'Tidak dapat menyimpan karena mata uang dasar perjalanan ini berubah. Periksa jumlahnya, lalu simpan lagi.',
 
   // --- record.rateSource (W-07) ---
 

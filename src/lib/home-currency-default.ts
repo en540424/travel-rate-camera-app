@@ -10,10 +10,18 @@ import { Storage } from 'expo-sqlite/kv-store';
 import type { CurrencyCode } from '@/constants/currencies';
 import { HOME_CURRENCY_KEY, parseStoredHomeCurrency } from '@/lib/home-currency-default-core';
 
-/** 保存した既定の基準通貨。保存が無い・壊れた値・読み込みに失敗した時は null */
+/**
+ * 保存した既定の基準通貨。保存が無い・壊れた値は null。**読み込みに失敗した時は投げる**
+ * （「保存なし」と「読めなかった」を区別するため。旅行の作成の既定の判定 `loadDefaultHomeWith` が使う）
+ */
+export async function readStoredHomeCurrency(): Promise<CurrencyCode | null> {
+  return parseStoredHomeCurrency(await Storage.getItemAsync(HOME_CURRENCY_KEY));
+}
+
+/** 保存した既定の基準通貨。保存が無い・壊れた値・読み込みに失敗した時は null（表示用。失敗を区別しない） */
 export async function getStoredHomeCurrency(): Promise<CurrencyCode | null> {
   try {
-    return parseStoredHomeCurrency(await Storage.getItemAsync(HOME_CURRENCY_KEY));
+    return await readStoredHomeCurrency();
   } catch {
     return null;
   }

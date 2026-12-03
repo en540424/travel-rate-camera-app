@@ -62,7 +62,7 @@ test('shouldPersistHome：利用者が選んだ時だけ保存する（legacy �
   equal(p('device', 'USD', 'USD'), true, '新しい利用者が候補のまま作った＝選んだとみなす');
   equal(p('device', 'USD', 'EUR'), true);
   equal(p('none', null, 'EUR'), true);
-  for (const source of ['stored', 'legacy', 'device', 'none']) {
+  for (const source of ['stored', 'legacy', 'device', 'none', 'unreadable']) {
     for (const bad of [null, undefined, '', 'XXX', 'usd', 5]) equal(p(source, 'JPY', bad), false, `${source}/${String(bad)}`);
   }
 });
@@ -76,7 +76,11 @@ test('loadDefaultHomeWith：保存先・旅行の読み込み・端末の通貨�
   deepEqual(await D.loadDefaultHomeWith({ getStored: ok_(null), hasAnyTripData: ok_(true), deviceCurrency: () => 'USD' }), { home: 'JPY', source: 'legacy' });
   deepEqual(await D.loadDefaultHomeWith({ getStored: ok_(null), hasAnyTripData: ok_(false), deviceCurrency: () => 'USD' }), { home: 'USD', source: 'device' });
   deepEqual(await D.loadDefaultHomeWith({ getStored: ok_(null), hasAnyTripData: ok_(false), deviceCurrency: () => null }), { home: null, source: 'none' });
-  deepEqual(await D.loadDefaultHomeWith({ getStored: ng, hasAnyTripData: ok_(true), deviceCurrency: () => 'USD' }), { home: 'JPY', source: 'legacy' }, '保存先が読めなくても既存の利用者は JPY');
+  // B7：保存先が「読めなかった」のは「保存なし」と区別する。既存の利用者は JPY のまま選ぶ行を出す（unreadable）・新しい利用者は候補なし（端末の地域の通貨を黙って候補にしない）
+  deepEqual(await D.loadDefaultHomeWith({ getStored: ng, hasAnyTripData: ok_(true), deviceCurrency: () => 'USD' }), { home: 'JPY', source: 'unreadable' }, '保存先が読めなかった既存の利用者は JPY のまま（選ぶ行を出す）');
+  deepEqual(await D.loadDefaultHomeWith({ getStored: ng, hasAnyTripData: ok_(false), deviceCurrency: () => 'USD' }), { home: null, source: 'none' }, '保存先が読めなかった新しい利用者は候補なし');
+  deepEqual(await D.loadDefaultHomeWith({ getStored: ng, hasAnyTripData: ng, deviceCurrency: () => 'USD' }), { home: null, source: 'none' });
+  deepEqual(await D.loadDefaultHomeWith({ getStored: ok_(null), hasAnyTripData: ok_(true), deviceCurrency: () => 'USD' }), { home: 'JPY', source: 'legacy' }, '保存なし（読めた）は今までどおり legacy＝選ぶ行を出さない');
   deepEqual(await D.loadDefaultHomeWith({ getStored: ok_(null), hasAnyTripData: ng, deviceCurrency: () => 'USD' }), { home: null, source: 'none' });
   deepEqual(await D.loadDefaultHomeWith({ getStored: ok_('KRW'), hasAnyTripData: ng, deviceCurrency: () => 'USD' }), { home: 'KRW', source: 'stored' });
   deepEqual(await D.loadDefaultHomeWith({ getStored: ok_(null), hasAnyTripData: ok_(false), deviceCurrency: () => { throw new Error('x'); } }), { home: null, source: 'none' });
@@ -107,4 +111,35 @@ test('core は react-native・expo・辞書を import しない／入出力の�
   equal(read('../i18n/device-currency.ts').includes("from 'expo-localization'"), false);
   // device-locale-core は通貨の表を import しない（表に無い値の扱いは resolveDefaultHome）
   ok(!/@\/constants\/currencies/.test(read('../i18n/device-locale-core.ts')));
+});
+
+test('B7：「保存した既定があったのに読めなかった」時（unreadable）は選ぶ行を出し、選んでいない JPY は保存しない・違う通貨を選んだら保存する', () => {
+  equal(D.shouldShowHomeChooser('unreadable'), true);
+  equal(D.shouldShowHomeChooser('legacy'), false, '保存なし（読めた）の既存の利用者は今までどおり出さない');
+  equal(D.shouldPersistHome({ source: 'unreadable', resolved: 'JPY', chosen: 'JPY' }), false);
+  equal(D.shouldPersistHome({ source: 'unreadable', resolved: 'JPY', chosen: 'EUR' }), true);
+});
+
+test('B7：保存先の読み込み（Native・Web）は失敗を投げる版を loadDefaultHome へ渡し、表示用の getStoredHomeCurrency は今までどおり失敗を null にする', () => {
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const load = strip(read('./home-currency-default-load.ts'));
+  ok(load.includes('getStored: readStoredHomeCurrency'));
+  for (const f of ['./home-currency-default.ts', './home-currency-default.web.ts']) {
+    const src = strip(read(f));
+    const body = src.slice(src.indexOf('async function readStoredHomeCurrency'), src.indexOf('async function getStoredHomeCurrency'));
+    ok(body.length > 0 && !/try\s*\{|catch/.test(body), `${f}：読み込みの失敗を握りつぶしている`);
+    ok(/async function getStoredHomeCurrency\(\)[\s\S]*?catch\s*\{\s*return null;/.test(src), `${f}：表示用は失敗を null にする`);
+  }
+});
+
+test('B7：読み込みに期限を付ける（loadDefaultHomeWithDeadline）。返らない読み込みは期限で候補なし（選んでください）・期限の後の結果は使わない・失敗も候補なし', async () => {
+  const hang = () => new Promise(() => {});
+  deepEqual(await D.loadDefaultHomeWithDeadline(hang, 20), { home: null, source: 'none' });
+  deepEqual(await D.loadDefaultHomeWithDeadline(async () => ({ home: 'EUR', source: 'stored' }), 1000), { home: 'EUR', source: 'stored' });
+  deepEqual(await D.loadDefaultHomeWithDeadline(async () => { throw new Error('x'); }, 1000), { home: null, source: 'none' });
+  deepEqual(await D.loadDefaultHomeWithDeadline(() => { throw new Error('sync'); }, 1000), { home: null, source: 'none' });
+  // 期限の後に届いた結果は使わない
+  deepEqual(await D.loadDefaultHomeWithDeadline(() => new Promise((r) => setTimeout(() => r({ home: 'JPY', source: 'legacy' }), 80)), 20), { home: null, source: 'none' });
+  ok(D.DEFAULT_HOME_LOAD_DEADLINE_MS >= 1000 && D.DEFAULT_HOME_LOAD_DEADLINE_MS <= 10000, '数秒');
 });

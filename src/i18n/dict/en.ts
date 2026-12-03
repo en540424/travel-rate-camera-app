@@ -1212,6 +1212,7 @@ export const en: Record<MessageKey, DictValue> = {
   'currency.picker.more': 'More currencies',
   'currency.section.recent': 'Recent currencies',
   'currency.section.all': 'All currencies',
+  'currency.chip.openSelectHint': 'Opens the currency selection screen',
 
   // --- homeCurrency (W-05) ---
   'homeCurrency.label': 'Home currency',
@@ -1220,7 +1221,8 @@ export const en: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': 'Choose',
   'homeCurrency.change': 'Change',
   'homeCurrency.create.hint.choose': 'Choose a home currency',
-  'homeCurrency.create.note': 'Once a record is saved, the home currency of this trip can no longer be changed.',
+  'homeCurrency.create.note': 'Once the trip is created, its home currency can no longer be changed.',
+  'homeCurrency.saveBlocked': 'Couldn’t save because the home currency of this trip changed. Check the amounts and save again.',
 
   // --- record.rateSource (W-07) ---
 

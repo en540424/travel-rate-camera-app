@@ -22,9 +22,9 @@ import {
   updateMemo as updateMemoQuery,
 } from '@/db/queries/history';
 import type { HistoryRow } from '@/db/queries/history';
-import { checkTripHomeBeforeSave, getTripById } from '@/db/queries/trips';
-import { TripHomeCurrencyChangedError } from '@/db/queries/trips-core';
+import { getTripById, getTripHomeCurrency } from '@/db/queries/trips';
 import { useIsPro } from '@/hooks/use-purchases';
+import { runSaveEntryFlow } from '@/hooks/use-history-core';
 import { useTripStore } from '@/stores/trip-store';
 import { EMPTY_BUDGET_TOTALS, sumBudgetTotals, type BudgetTotals } from '@/utils/budget-core';
 
@@ -106,35 +106,37 @@ export function useHistory() {
     if (savingRef.current) return { blocked: false, busy: true };
     savingRef.current = true;
     try {
-      const currentCount = await getHistoryCountForTrip(db, activeTrip.id);
-      if (!canSaveEntry(isPro, currentCount)) return { blocked: true };
-      // SF4：INSERT の直前に旅行の基準通貨を読み直す
-      const verdict = await checkTripHomeBeforeSave(db, activeTrip.id, expectedHome ?? activeTrip.target_currency);
-      if (verdict !== 'ok') {
-        if (verdict === 'changed') {
-          try {
-            const fresh = await getTripById(db, activeTrip.id);
-            if (fresh) useTripStore.getState().setActiveTrip(fresh);
-          } catch (e) {
-            console.warn('[addEntry home recheck: store refresh failed]', e);
-          }
-        }
-        throw new TripHomeCurrencyChangedError(verdict);
-      }
-      await insertHistory(
-        db,
+      // 件数の確認 → 旅行の基準通貨の読み直し（SF4）→ INSERT の順序と拒否の規則は `runSaveEntryFlow`（use-history-core.ts）。
+      // ここは依存（数える・読む・書く）を渡すだけ
+      const tripId = activeTrip.id;
+      const result = await runSaveEntryFlow(
         {
-          currency,
-          foreign_amount: foreignAmount,
-          jpy_amount: jpyAmount,
-          rate_used: rateUsed,
-          trip_id: activeTrip.id,
+          countForTrip: () => getHistoryCountForTrip(db, tripId),
+          canSave: (count) => canSaveEntry(isPro, count),
+          readTripHome: () => getTripHomeCurrency(db, tripId),
+          insert: () =>
+            insertHistory(
+              db,
+              {
+                currency,
+                foreign_amount: foreignAmount,
+                jpy_amount: jpyAmount,
+                rate_used: rateUsed,
+                trip_id: tripId,
+              },
+              memo,
+              imageUri,
+              isPurchased,
+              category,
+            ),
+          onHomeChanged: async () => {
+            const fresh = await getTripById(db, tripId);
+            if (fresh) useTripStore.getState().setActiveTrip(fresh);
+          },
         },
-        memo,
-        imageUri,
-        isPurchased,
-        category,
+        { expectedHome, activeTripHome: activeTrip.target_currency, whenTripMissing: 'reject' },
       );
+      if (result.blocked) return { blocked: true };
     } finally {
       savingRef.current = false;
     }

@@ -1,5 +1,5 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -7,7 +7,7 @@ import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import type { CurrencyCode } from '@/constants/currencies';
 import { getRateInputExampleForHome } from '@/constants/currencies';
-import { popularCurrencyCodes, pushRecentCurrency, requestCurrencyPick } from '@/lib/currency-picker-core';
+import { popularCurrencyCodes, pushRecentCurrency, requestCurrencyPick, tryBeginPick } from '@/lib/currency-picker-core';
 import { getRecentCurrencies } from '@/lib/currency-recent';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useIsPro } from '@/hooks/use-purchases';
@@ -52,6 +52,13 @@ export default function TripEditScreen() {
   // 最近使った通貨（kv の `currency_recent_v1`）と「他の通貨」の受け取り口
   const [recentCurrencies, setRecentCurrencies] = useState<CurrencyCode[]>([]);
   const cancelPickRef = useRef<(() => void) | null>(null);
+  // 選択の画面を開いている間は、2つ目を開かせない（2枚重なって下の選択が捨てられる）。画面に戻った時に戻す
+  const pickerOpenRef = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      pickerOpenRef.current = false;
+    }, []),
+  );
   useEffect(() => {
     let alive = true;
     void getRecentCurrencies().then((list) => {
@@ -137,12 +144,14 @@ export default function TripEditScreen() {
 
   /** 「他の通貨」：検索つきの通貨の選択の画面を開き、選んだ通貨をこの画面の通貨にする（全体の設定の通貨は変えない・DB へは保存で書く） */
   function openCurrencyPicker() {
+    if (!tryBeginPick(pickerOpenRef)) return;
     cancelPickRef.current?.();
     cancelPickRef.current = requestCurrencyPick((code) => {
       setRecentCurrencies((prev) => pushRecentCurrency(prev, code));
       handleCurrencyChange(code);
     });
-    router.push({ pathname: '/currency-select', params: { mode: 'pick', current: currency } });
+    // 「（国内）」を付ける通貨は、この旅行の基準通貨（円の旅行は今までと同じ JPY）
+    router.push({ pathname: '/currency-select', params: { mode: 'pick', current: currency, home: homeCurrency } });
   }
 
   /** 期間の入力チェック。問題があればAlertを出してnullを返す（保存はしない） */

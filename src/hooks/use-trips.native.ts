@@ -15,7 +15,7 @@ import {
   updateTrip,
 } from '@/db/queries/trips';
 import type { TripRow } from '@/db/queries/trips';
-import { planTripHomeChange, type TripHomeChangeInput } from '@/db/queries/trips-core';
+import { assertNewTripHome, planTripHomeChange, type TripHomeChangeInput } from '@/db/queries/trips-core';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useTripStore } from '@/stores/trip-store';
@@ -50,6 +50,9 @@ export function useTrips() {
     rate: number = 0,
     home: CurrencyCode,
   ): Promise<TripRow | null> {
+    // 基準通貨（C4）の検査は関数の先頭。後ろに置くと、下の「全旅行を非アクティブ化」の後で投げて、使用中の旅行が無い状態が残る。
+    // undefined も投げる（insertTrip の「省略は JPY」へ黙って落ちない。Web と同じ）
+    const targetCurrency = assertNewTripHome(home);
     const active = await getActiveTrips(db);
     if (!canCreateTrip(isPro, active.length)) return null;
     // 既存を全て非アクティブ化してから新規作成
@@ -58,7 +61,7 @@ export function useTrips() {
       name,
       budget_jpy: budgetJpy,
       base_currency: currency,
-      target_currency: home, // 基準通貨（C4）。表に無い値は insertTrip が投げる
+      target_currency: targetCurrency, // 基準通貨（C4）。関数の先頭で検査した値
       manual_rate: rate,
     });
     await db.runAsync("UPDATE trips SET is_active = 1, updated_at = datetime('now') WHERE id = ?", id);
@@ -160,6 +163,7 @@ export function useTrips() {
     rate: number = 0,
     home: CurrencyCode,
   ): Promise<TripRow> {
+    const targetCurrency = assertNewTripHome(home); // 基準通貨（C4）。transaction を始める前に検査する
     let id = 0;
     await db.withTransactionAsync(async () => {
       const recordingTripId = resolveRecordingTripId(await getActiveTrips(db));
@@ -169,7 +173,7 @@ export function useTrips() {
         name,
         budget_jpy: budgetJpy,
         base_currency: currency,
-        target_currency: home, // 基準通貨（C4）
+        target_currency: targetCurrency, // 基準通貨（C4）
         manual_rate: rate,
       });
       await db.runAsync("UPDATE trips SET is_active = 1, updated_at = datetime('now') WHERE id = ?", id);

@@ -3,7 +3,7 @@
  * 設計書 `design/gx05-home-currency-design.md` §3・§11 C1・C3・§12-2 S2・§13。
  *
  * - 記録の基準通貨＝その記録の旅行の `trips.target_currency`。旅行が無い（`trip_id` が NULL・旅行が見つからない）記録は 'JPY'
- * - 列は TEXT で CHECK 制約が無いので、7通貨に無い値（空文字・小文字・未知の通貨）も 'JPY' として読む（C3）
+ * - 列は TEXT で CHECK 制約が無いので、通貨の表（33通貨）に無い値（空文字・小文字・未知の通貨）も 'JPY' として読む（C3）
  * - `home_currency` は**読み出し専用の列**。DB・localStorage へは書かない（Web は保存の前に `stripHomeCurrency` で落とす）
  *
  * 既存の旅行はすべて `target_currency = 'JPY'`（書く経路がまだ無い）なので、今の利用者の記録はすべて 'JPY' と読まれる。
@@ -20,7 +20,7 @@ import {
 import type { EditHomeContext } from '@/utils/edit-amount-core';
 import { decimalsOf, fromMinorUnits, isDomestic, roundMoney, toMinorUnits } from '@/utils/money-core';
 
-/** 7通貨のどれかならその値、それ以外（null・undefined・空文字・小文字・未知の通貨・文字列以外）は 'JPY' */
+/** 通貨の表（33通貨）のどれかならその値、それ以外（null・undefined・空文字・小文字・未知の通貨・文字列以外）は 'JPY' */
 export function normalizeHomeCurrency(value: unknown): CurrencyCode {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(CURRENCIES, value)
     ? (value as CurrencyCode)
@@ -86,6 +86,17 @@ export function isDomesticTrip(
 }
 
 /**
+ * 円だけを前提にした換算の表示（スマートカメラの「約¥」・翻訳タブの「約¥」とレートの行）を出してよいか。
+ * 基準通貨が円の時だけ真。**旅行なしは基準通貨が円なので真**（呼ぶ側が `activeTrip ? tripHomeCurrency(activeTrip) : 'JPY'` を渡す）。
+ * 円以外の基準通貨の旅行では、この表示は円の記号で基準通貨の単位の額を出してしまう（USD の $7.30 が「About ¥7」になる）ので、
+ * 換算の行・額・レートの行を出さない（設計書 gx05 §12-2 S9「対応するまで出さない」）。スマートカメラ・翻訳そのものは出す。
+ * 3つの入口（index.tsx のスマートカメラ・translation.tsx の換算・LiveTranslationCamera のレートの行）がこの1つを通る。
+ */
+export function yenOnlyConversionEnabled(home: unknown): boolean {
+  return home === 'JPY';
+}
+
+/**
  * 記録が国内か（記録の通貨＝記録の基準通貨）。記録の基準通貨は読み出し時に付いた `home_currency`（§11 C1）。
  * 基準通貨が円の記録（既存の記録はすべて）では、今の `record.currency === 'JPY'` と同じ値
  */
@@ -96,7 +107,7 @@ export function isDomesticRecord(record: { currency: CurrencyCode; home_currency
 /**
  * 記録の編集（`edit-amount-core.ts`）に渡す基準通貨と丸め（GX-06 段階 c）。`edit-amount-core` は値の import を
  * 持たない（S8）ので、丸めはここで `roundMoney` を注入する。基準通貨が円の記録では `edit-amount-core` が今の規則の
- * 分岐を通るので、丸め関数は使われない。記録の通貨が7通貨に無い（壊れた値）時は、記録の通貨の丸めをしない
+ * 分岐を通るので、丸め関数は使われない。記録の通貨が通貨の表に無い（壊れた値）時は、記録の通貨の丸めをしない
  */
 export function editHomeContextFor(record: { currency: string; home_currency: unknown }): EditHomeContext {
   const home = normalizeHomeCurrency(record.home_currency);
@@ -110,12 +121,12 @@ export function editHomeContextFor(record: { currency: string; home_currency: un
 }
 
 /* ───────────── 旅行ごとの合計（GX-06 段階 c-2・設計書 §12-2 S7） ─────────────
- * 基準通貨が0桁（JPY・KRW・TWD・7通貨に無い値＝JPY と読む値）の旅行は、今の SQL `SUM(ROUND(jpy_amount))`・
- * `sumBudgetTotals` をそのまま使う（同じ値を構造で保証する）。**小数の基準通貨（USD・EUR・GBP・THB）の旅行だけ**、
+ * 基準通貨が0桁（JPY・KRW・TWD・HUF・IDR・VND・通貨の表に無い値＝JPY と読む値）の旅行は、今の SQL `SUM(ROUND(jpy_amount))`・
+ * `sumBudgetTotals` をそのまま使う（同じ値を構造で保証する）。**小数の基準通貨（USD・EUR・GBP・THB など）の旅行だけ**、
  * 行を読み直して最小単位の整数で足した合計に置き換える。1つの合計に違う基準通貨の旅行を混ぜない（旅行ごとに出す）。
  */
 
-/** 基準通貨が小数の通貨ならその通貨、0桁か7通貨に無い値（＝JPY と読む）なら null。判定は `normalizeHomeCurrency` を通す */
+/** 基準通貨が小数の通貨ならその通貨、0桁か通貨の表に無い値（＝JPY と読む）なら null。判定は `normalizeHomeCurrency` を通す */
 export function fractionalHomeCurrency(value: unknown): CurrencyCode | null {
   const home = normalizeHomeCurrency(value);
   return decimalsOf(home) > 0 ? home : null;
@@ -185,7 +196,7 @@ export function budgetTotalsByTripFromRows(
 
 /**
  * CSV（`csv-export-core.ts` の `roundInHome`）に注入する丸め（GX-06 段階 c-3・S8）。
- * 基準通貨の桁で1件の額を丸める（`roundMoney`）。7通貨に無い値は 'JPY' と読む（§11 C3）
+ * 基準通貨の桁で1件の額を丸める（`roundMoney`）。通貨の表に無い値は 'JPY' と読む（§11 C3）
  */
 export function roundInHomeCurrency(amount: number, homeCurrency: string): number {
   return roundMoney(amount, normalizeHomeCurrency(homeCurrency));
