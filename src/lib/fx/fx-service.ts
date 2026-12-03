@@ -30,7 +30,7 @@ import {
   type FxFetchError,
 } from './fx-schedule-core';
 import { isoInstantToMs } from './fx-staleness-core';
-import { validateSnapshot, type AutoRateValue, type FxSnapshot } from './fx-snapshot-core';
+import { isAllowedSnapshot, validateSnapshot, type AutoRateValue, type FxSnapshot } from './fx-snapshot-core';
 import { createFxSource, type FxFetchLike, type FxSource } from './fx-source';
 import type { FxRunHooks, FxRunRequest, FxRunResult, FxStoredApply, FxTripAccess, FxTripUpdate } from './fx-run-types';
 import type { FxStorage, FxStoredState, TripUpdateFailure } from './fx-storage-core';
@@ -62,15 +62,18 @@ function attemptMs(state: FxStoredState | undefined): number {
   return ms === null ? -Infinity : ms;
 }
 
+/** メモの鍵：保存先（`KvIo`）ごと。同じ保存先から作った別の `FxStorage`（別の `useFx()` の呼び出し）でも同じメモを見る（W-10a2・小-9） */
+const memoKey = (storage: FxStorage): object => storage.identity ?? storage;
+
 function withUnsaved(storage: FxStorage, stored: FxStoredState): FxStoredState {
-  const memo = unsavedStates.get(storage);
+  const memo = unsavedStates.get(memoKey(storage));
   return memo !== undefined && attemptMs(memo) > attemptMs(stored) ? memo : stored;
 }
 
 async function saveState(storage: FxStorage, state: FxStoredState): Promise<boolean> {
   const saved = await storage.writeState(state);
-  if (saved) unsavedStates.delete(storage);
-  else unsavedStates.set(storage, state);
+  if (saved) unsavedStates.delete(memoKey(storage));
+  else unsavedStates.set(memoKey(storage), state);
   return saved;
 }
 
@@ -167,6 +170,8 @@ function consentChecker(deps: FxServiceDeps): () => Promise<ConsentCheck> {
 async function applyStoredToTrips(deps: FxServiceDeps, now: Date): Promise<FxStoredApply | null> {
   const snapshot = await deps.storage.readSnapshot();
   if (snapshot === null) return null;
+  // 取得の経路の `allowMock` と同じ門：出所が mock でない Build は、模擬の値を旅行へ入れない（W-10a2・小-4）
+  if (!isAllowedSnapshot(snapshot, deps.source.id === 'mock')) return null;
   const applied = await applyToTrips(deps, snapshot, now, consentChecker(deps), planStoredApply);
   if ('abort' in applied) return null;
   if (applied.kind === 'skipped') return null;
@@ -228,7 +233,7 @@ async function execute(deps: FxServiceDeps, req: FxRunRequest, hooks: FxRunHooks
   const checkConsent = consentChecker(deps);
   const abortRun = (why: 'revoked' | 'unreadable'): FxRunResult => {
     if (why === 'unreadable') {
-      unsavedStates.set(deps.storage, { ...stateAfterFailure(prevState, 'network', after), tripUpdateFailure: prevState.tripUpdateFailure });
+      unsavedStates.set(memoKey(deps.storage), { ...stateAfterFailure(prevState, 'network', after), tripUpdateFailure: prevState.tripUpdateFailure });
       return { status: 'skipped', reason: 'storage' };
     }
     return { status: 'skipped', reason: 'consent' };

@@ -31,6 +31,7 @@ export function useFxActions(): FxActions {
         now: deps.now,
         available: () => (deps.available === undefined ? true : deps.available()),
         parseValue: (value) => deps.trips.parseValue(value),
+        readTrip: (id) => deps.trips.getTrip(id),
         setTripAutoRate,
         pending: {
           get: () => useFxStore.getState().pendingSurge,

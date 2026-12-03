@@ -151,6 +151,15 @@ export type ValidateSnapshotOptions = {
   allowMock?: boolean;
 };
 
+/**
+ * 端末に保存してあるスナップショットを旅行・作成の値に使ってよいか（W-10a2・小-4）。**取得の経路の `allowMock` と同じ線**：
+ * 出所が模擬（`provider`・`via` が `mock`）の値は、`allowMock` が真の Build（`FX_SOURCE === 'mock'`）だけが使える。
+ * 通信しない反映と作成の値が、取得の検査（`validateSnapshot`）を通らずに、保存済みの模擬の値を本番の旅行へ入れない
+ */
+export function isAllowedSnapshot(snapshot: { provider: string; via: string }, allowMock: boolean): boolean {
+  return allowMock === true || (snapshot.provider !== 'mock' && snapshot.via !== 'mock');
+}
+
 export type ValidateSnapshotResult =
   | { ok: true; snapshot: FxSnapshot; dropped: string[] } // dropped：検査で落とした通貨（USD 以外）
   | { ok: false; error: 'invalid' };

@@ -363,34 +363,197 @@ test('INV-10 感度：誤検出しない（コメント・型だけの import・
 });
 
 
-/* ───────────── 置き場のキーの文字列は src/lib/fx の外に出ない（W-10a・画面が kv-store で設定を直接書けない） ───────────── */
+/* ───────────── 置き場のキーの文字列は fx-storage-core の外に出ない（W-10a・W-10a2 小-10） ─────────────
+ *
+ * 画面・hooks・store が `fx_settings_v1`・`fx_snapshot_v1`・`fx_state_v1`（Web は `travelrate:` つき）を kv に直接書けない事を、**構文木で値を求めて**見る
+ * （文字の検索ではない）。キー名は、**求めた文字列の値の中**に `fx_(settings|snapshot|state)_v<数字>` の形で現れたら違反とする。
+ *
+ * - 見つける（静的にたどれる形）：文字列・テンプレートの文字そのもの（`_` などのエスケープは解いた値で）・`+` の連結・テンプレートの差し込み（同じファイルの
+ *   `const` の文字列を解く）・`[…].join(区切り)`・`.concat(…)`・`.toLowerCase()`・`.toUpperCase()`・`.trim()`・`String.fromCharCode(数)`・
+ *   `.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs` のどれでも。**`lib/fx` の中も、`fx-storage-core.ts` 以外は対象**（`lib/fx` に足した新しいファイルが画面から取り込まれても、鍵の文字列を持てない）
+ * - 誤検出しない：コメント・変数名・識別子（`const fx_state = 1`）・キーの形でない文字列（`'fx_settings_opened'`・`'see fx_snapshot docs'`）・テストのファイル
+ * - **守れない範囲**（静的にたどれない形。検査は通る）：関数の引数・props・環境変数・ネットワーク・ファイルから来る文字列／`eval`・`new Function`／
+ *   配列の添字・`replace`・`slice`・`repeat`・`split` などで組み立てる文字列／別のファイルの `const` を import して連結する形／`atob` などの符号化
+ *   （これらは、コードレビューで見る。置き場の入口は `fx-storage-core` の `createFxStorage` の 1 か所で、`fx-storage*.ts` が `KvIo` を渡す）
+ */
 
-const STORAGE_KEY_WORD = /fx_(settings|snapshot|state)/;
+const STORAGE_KEY_PATTERN = /fx_(settings|snapshot|state)_v\d/i;
+/** 鍵の定義を持ってよい唯一のファイル */
+const STORAGE_KEY_OWNER = 'lib/fx/fx-storage-core.ts';
+const isKeyScanned = (f) => /\.(ts|tsx|js|jsx|mjs|cjs)$/.test(f) && !isTest(f) && f !== STORAGE_KEY_OWNER;
 
-/** `lib/fx/` の外の（テストでない）ソースで、置き場のキー（`fx_settings_v1`・`fx_snapshot_v1`・`fx_state_v1`）の文字列がコードにあるファイル */
+const tsMod = (await import('typescript')).default;
+
+function scriptKindOf(file) {
+  if (/\.tsx$/.test(file)) return tsMod.ScriptKind.TSX;
+  if (/\.jsx$/.test(file)) return tsMod.ScriptKind.JSX;
+  if (/\.(js|mjs|cjs)$/.test(file)) return tsMod.ScriptKind.JS;
+  return tsMod.ScriptKind.TS;
+}
+
+/** そのファイルで、静的にたどれる文字列の値（求められない時は null） */
+function createStringEvaluator(sf) {
+  const consts = new Map(); // 名前 → 初期化の式（同じ名前が 2 つ以上あれば null＝たどらない）
+  const collect = (node) => {
+    if (tsMod.isVariableDeclaration(node) && tsMod.isIdentifier(node.name) && node.initializer !== undefined
+      && (node.parent.flags & tsMod.NodeFlags.Const) !== 0) {
+      consts.set(node.name.text, consts.has(node.name.text) ? null : node.initializer);
+    }
+    tsMod.forEachChild(node, collect);
+  };
+  collect(sf);
+  const evalNode = (node, depth = 0) => {
+    if (depth > 20) return null;
+    if (tsMod.isStringLiteral(node) || tsMod.isNoSubstitutionTemplateLiteral(node)) return node.text;
+    if (tsMod.isParenthesizedExpression(node) || tsMod.isAsExpression(node) || tsMod.isNonNullExpression(node) || tsMod.isTypeAssertionExpression(node) || tsMod.isSatisfiesExpression?.(node)) {
+      return evalNode(node.expression, depth + 1);
+    }
+    if (tsMod.isTemplateExpression(node)) {
+      let out = node.head.text;
+      for (const span of node.templateSpans) {
+        const v = evalNode(span.expression, depth + 1);
+        if (v === null) return null;
+        out += v + span.literal.text;
+      }
+      return out;
+    }
+    if (tsMod.isBinaryExpression(node) && node.operatorToken.kind === tsMod.SyntaxKind.PlusToken) {
+      const l = evalNode(node.left, depth + 1);
+      const r = evalNode(node.right, depth + 1);
+      return l === null || r === null ? null : l + r;
+    }
+    if (tsMod.isIdentifier(node)) {
+      const init = consts.get(node.text);
+      return init === undefined || init === null ? null : evalNode(init, depth + 1);
+    }
+    if (tsMod.isCallExpression(node)) {
+      const callee = node.expression;
+      if (tsMod.isPropertyAccessExpression(callee)) {
+        const method = callee.name.text;
+        if (tsMod.isIdentifier(callee.expression) && callee.expression.text === 'String' && method === 'fromCharCode') {
+          const codes = node.arguments.map((a) => (tsMod.isNumericLiteral(a) ? Number(a.text) : null));
+          return codes.some((c) => c === null) ? null : String.fromCharCode(...codes);
+        }
+        if (method === 'join') {
+          const arr = evalArray(callee.expression, depth + 1);
+          if (arr === null) return null;
+          const sepArg = node.arguments.length === 0 ? ',' : evalNode(node.arguments[0], depth + 1);
+          return sepArg === null ? null : arr.join(sepArg);
+        }
+        if (method === 'toLowerCase' || method === 'toUpperCase' || method === 'trim') {
+          const base = evalNode(callee.expression, depth + 1);
+          return base === null ? null : base[method]();
+        }
+        if (method === 'concat') {
+          let base = evalNode(callee.expression, depth + 1);
+          if (base === null) return null;
+          for (const a of node.arguments) {
+            const v = evalNode(a, depth + 1);
+            if (v === null) return null;
+            base += v;
+          }
+          return base;
+        }
+      }
+    }
+    return null;
+  };
+  const evalArray = (node, depth) => {
+    if (depth > 20) return null;
+    if (tsMod.isParenthesizedExpression(node) || tsMod.isAsExpression(node) || tsMod.isNonNullExpression(node)) return evalArray(node.expression, depth + 1);
+    if (tsMod.isIdentifier(node)) {
+      const init = consts.get(node.text);
+      return init === undefined || init === null ? null : evalArray(init, depth + 1);
+    }
+    if (!tsMod.isArrayLiteralExpression(node)) return null;
+    const out = [];
+    for (const el of node.elements) {
+      const v = evalNode(el, depth + 1);
+      if (v === null) return null;
+      out.push(v);
+    }
+    return out;
+  };
+  return evalNode;
+}
+
+/** ファイルの中で、静的にたどれる文字列の値のうち、置き場のキーの形を含む物（無ければ空） */
+export function storageKeyHits(file, code) {
+  const sf = tsMod.createSourceFile(file, code, tsMod.ScriptTarget.ES2022, true, scriptKindOf(file));
+  const evaluate = createStringEvaluator(sf);
+  const hits = [];
+  const visit = (node) => {
+    if (
+      tsMod.isStringLiteral(node) || tsMod.isNoSubstitutionTemplateLiteral(node) || tsMod.isTemplateExpression(node)
+      || (tsMod.isBinaryExpression(node) && node.operatorToken.kind === tsMod.SyntaxKind.PlusToken) || tsMod.isCallExpression(node)
+    ) {
+      const v = evaluate(node);
+      if (v !== null && STORAGE_KEY_PATTERN.test(v)) hits.push(v);
+    }
+    tsMod.forEachChild(node, visit);
+  };
+  visit(sf);
+  return hits;
+}
+
+/** 鍵の定義を持たないはずのソース（テストと `fx-storage-core.ts` を除く全部）で、置き場のキーを文字列で持つファイル */
 function storageKeyLeaks(sources) {
   const out = [];
   for (const [file, code] of sources) {
-    if (!isSource(file) || /^lib\/fx\//.test(file)) continue;
-    if (STORAGE_KEY_WORD.test(stripComments(code))) out.push(file);
+    if (!isKeyScanned(file)) continue;
+    if (storageKeyHits(file, code).length > 0) out.push(file);
   }
   return out;
 }
 
-test('置き場のキー（fx_settings_v1・fx_snapshot_v1・fx_state_v1）の文字列は、lib/fx の外のコードに無い（画面・hooks・store が kv を直接読み書きしない）', () => {
+test('置き場のキー（fx_settings_v1・fx_snapshot_v1・fx_state_v1）の文字列は、fx-storage-core の外のコードに無い（画面・hooks・store・lib/fx の他のファイルが kv を直接読み書きしない）', () => {
   deepEqual(storageKeyLeaks(SOURCES), []);
   ok(SOURCES.size > 100, '全ソースを見た');
+  // 本物の持ち主は見つかる（検査が空振りでない）
+  ok(storageKeyHits(STORAGE_KEY_OWNER, SOURCES.get(STORAGE_KEY_OWNER)).length >= 3);
 });
 
-test('置き場のキーの検査の感度：画面・hook・store が文字列で持つと見つかる／コメントは誤検出しない', () => {
-  const m = new Map(SOURCES);
-  m.set('app/(tabs)/evil.tsx', "import kv from 'expo-sqlite/kv-store';\nkv.setItem('fx_settings_v1', '{}');");
-  m.set('hooks/use-evil.ts', 'export const K = `fx_snapshot_v1`;');
-  m.set('stores/evil.ts', "const k = 'fx_state' + '_v1';");
-  deepEqual(storageKeyLeaks(m).sort(), ['app/(tabs)/evil.tsx', 'hooks/use-evil.ts', 'stores/evil.ts']);
-  const c = new Map(SOURCES);
-  c.set('app/(tabs)/ok.tsx', "// fx_settings_v1 はここでは触れない\n/* fx_snapshot_v1 */\nexport const ok = 1;");
-  deepEqual(storageKeyLeaks(c), []);
+test('置き場のキーの検査の感度（小-10）：連結・join・テンプレートの差し込み・エスケープ・.js/.mjs・大文字+toLowerCase・lib/fx の新しいファイル・Web の接頭辞つき、をすべて見つける', () => {
+  const BT = '`';
+  const cases = [
+    ['K01 そのまま', 'app/(tabs)/evil.tsx', "import kv from 'expo-sqlite/kv-store';\nkv.setItem('fx_settings_v1', '{}');"],
+    ['K02 連結（fx_ の後ろで切る）', 'app/(tabs)/evil.tsx', "kv.setItem('fx_' + 'settings_v1', '{}');"],
+    ['K03 join', 'app/(tabs)/evil.tsx', "kv.setItem(['fx', 'settings', 'v1'].join('_'), '{}');"],
+    ['K04 テンプレートの差し込み（const）', 'hooks/use-evil.ts', `const part = 'settings';\nexport const K = ${BT}fx_\${part}_v1${BT};`],
+    ['K05 エスケープ', 'stores/evil.ts', "export const K = 'fx\\u005fsettings_v1';"],
+    ['K06 .js のファイル', 'utils/evil.js', "export const K = 'fx_settings_v1';"],
+    ['K07 .mjs のファイル', 'utils/evil.mjs', "export const K = 'fx_state_v1';"],
+    ['K08 文字列の中の // の後ろ', 'app/(tabs)/evil.tsx', "const u = 'https://example.invalid'; kv.setItem('fx_settings_v1', '{}');"],
+    ['K09 大文字と toLowerCase', 'hooks/use-evil.ts', "export const K = 'FX_SETTINGS_V1'.toLowerCase();"],
+    ['K10 lib/fx の新しいファイル', 'lib/fx/fx-anything.ts', "export const wipe = (kv) => kv.setItem('fx_settings_v1', '{}');"],
+    ['K11 Web の接頭辞つき', 'app/(tabs)/evil.tsx', "localStorage.setItem('travelrate:fx_settings_v1', '{}');"],
+    ['K12 Web：接頭辞と連結', 'app/(tabs)/evil.tsx', "localStorage.setItem('travelrate:fx' + '_settings_v1', '{}');"],
+    ['K13 const の連結を重ねる', 'components/evil.tsx', "const a = 'fx_'; const b = a + 'snapshot'; export const K = b + '_v1';"],
+    ['K14 配列の const の join', 'hooks/use-evil2.ts', "const parts = ['fx', 'state', 'v1'];\nexport const K = parts.join('_');"],
+    ['K15 concat', 'stores/evil2.ts', "export const K = 'fx_'.concat('state', '_v1');"],
+    ['K16 String.fromCharCode', 'stores/evil3.ts', "export const K = 'fx' + String.fromCharCode(95) + 'settings_v1';"],
+  ];
+  for (const [name, file, code] of cases) {
+    const m = new Map([[file, code]]);
+    deepEqual(storageKeyLeaks(m), [file], `見つかる：${name}`);
+  }
+  // 全部を 1 つの Map に入れても、足した分だけ見つかる
+  const all = new Map(SOURCES);
+  for (const [, file, code] of cases) all.set(file, code);
+  deepEqual(storageKeyLeaks(all).sort(), [...new Set(cases.map((c) => c[1]))].sort());
+});
+
+test('置き場のキーの検査：誤検出しない（コメント・変数名・キーの形でない文字列・テストのファイル・持ち主のファイル）', () => {
+  const oks = [
+    ['L01 キーの形でない名前（分析のイベント名）', 'utils/analytics.ts', "export const EVENT = 'fx_settings_opened';"],
+    ['L02 変数名 fx_state', 'components/ui/ok.tsx', 'const fx_state = 1; export default fx_state;'],
+    ['L03 コメントの中', 'app/(tabs)/ok.tsx', '// fx_settings_v1 は触れない\n/* fx_snapshot_v1 */\nexport const ok = 1;'],
+    ['L04 文字列の中の説明の文', 'app/(tabs)/ok.tsx', "export const help = 'see fx_snapshot docs';"],
+    ['L05 テストのファイル', 'lib/fx/some.test.mjs', "export const K = 'fx_settings_v1';"],
+    ['L06 持ち主のファイル', 'lib/fx/fx-storage-core.ts', "export const K = 'fx_settings_v1';"],
+    ['L07 たどれない形（関数の引数）は、守れない範囲として通る', 'utils/ok2.ts', "export const f = (part: string) => 'fx_' + part + '_v1';"],
+  ];
+  for (const [name, file, code] of oks) deepEqual(storageKeyLeaks(new Map([[file, code]])), [], `誤検出しない：${name}`);
 });
 
 /* ───────────── INV-01・T-FX-1・T-FX-2 ───────────── */

@@ -18,7 +18,7 @@ const ACT = await import('./fx-actions-core.ts');
 const DAY = 24 * HOUR;
 const storageOf = (kv, now = () => NOW) => ST.createFxStorage(kv.io, { isKnownCurrency: CUR.isCurrencyCode, now });
 
-function makeActions({ kv, tier = 'pro_plus', available = true, setTripAutoRate, pendingRef = { value: null }, parseValue = (v) => v } = {}) {
+function makeActions({ kv, tier = 'pro_plus', available = true, setTripAutoRate, readTrip, pendingRef = { value: null }, parseValue = (v) => v } = {}) {
   const cleared = { count: 0 };
   const deps = {
     storage: storageOf(kv),
@@ -26,6 +26,7 @@ function makeActions({ kv, tier = 'pro_plus', available = true, setTripAutoRate,
     now: () => NOW,
     available: () => available,
     parseValue,
+    readTrip: readTrip ?? (async () => ({ rate_mode: 'auto', base_currency: 'USD', target_currency: 'JPY', archived_at: null, auto_rate_fetched_at: null })),
     setTripAutoRate: setTripAutoRate ?? (async () => true),
     pending: { get: () => pendingRef.value, clear: () => { cleared.count += 1; pendingRef.value = null; } },
   };
@@ -142,7 +143,7 @@ test('readView：端末の状態（同意の状態・定期更新・状態・ス
   kv.failGet = true;
   const broken = await actions.readView();
   equal(broken.consent, 'unreadable');
-  equal(broken.periodicUpdate, false);
+  equal(broken.periodicUpdate, null, '読めない時は保存してある値が無い＝null（false と分ける）');
   equal(broken.snapshot, null);
 });
 
@@ -167,7 +168,7 @@ test('「新しい値を使う」は W-08 の setTripAutoRate で書く：使用
   const calls = [];
   const w08 = async (tid, v) => { calls.push([tid, v]); return A.setTripAutoRate(db, tid, v); };
   const pendingRef = { value: confirmFor(id) };
-  const { actions, cleared } = makeActions({ kv, setTripAutoRate: w08, pendingRef, parseValue: ACC.createDbFxTripAccess(db).parseValue });
+  const { actions, cleared } = makeActions({ kv, setTripAutoRate: w08, readTrip: (tid) => ACC.createDbFxTripAccess(db).getTrip(tid), pendingRef, parseValue: ACC.createDbFxTripAccess(db).parseValue });
   deepEqual(await actions.decideConfirm('use'), { ok: true, applied: true });
   equal(calls.length, 1);
   equal(calls[0][0], id);
@@ -189,7 +190,7 @@ test('false の扱い：旅行の組・方式が変わっていた（0 件）→
   const w08 = (tid, v) => A.setTripAutoRate(db, tid, v);
   {
     const pendingRef = { value: confirmFor(id) };
-    const { actions, cleared } = makeActions({ kv, setTripAutoRate: w08, pendingRef });
+    const { actions, cleared } = makeActions({ kv, setTripAutoRate: w08, readTrip: (tid) => ACC.createDbFxTripAccess(db).getTrip(tid), pendingRef });
     deepEqual(await actions.decideConfirm('use'), { ok: false, reason: 'changed' });
     equal(cleared.count, 1);
     equal(pendingRef.value, null);
@@ -204,7 +205,7 @@ test('false の扱い：旅行の組・方式が変わっていた（0 件）→
   }
   // 画面の文：どちらも確認は閉じる。changed は失敗として見せない
   const S = await import('./fx-screen-core.ts');
-  deepEqual(S.describeConfirmOutcome({ ok: false, reason: 'changed' }), { noticeKey: 'fx.confirm.changed', failure: false, closeConfirm: true });
+  deepEqual(S.describeConfirmOutcome({ ok: false, reason: 'changed' }), { noticeKey: 'fx.confirm.changed', failure: false, closeConfirm: true, refreshStored: true });
   equal(S.describeConfirmOutcome({ ok: false, reason: 'write_error' }).failure, true);
 });
 

@@ -12,7 +12,7 @@
  * - 状態 `fx_state_v1` は設計書の5項目に、`tripUpdateFailure`（旅行への反映の失敗の記録）を**足した**形。無い・壊れていれば null として読む
  *   （旧い保存・設計書どおりの5項目だけの値も読める）
  */
-import { FX_CONSENT_VERSION, FX_VALIDATION } from '../../config/fx';
+import { FX_CONSENT_VERSION, FX_STORAGE, FX_VALIDATION } from '../../config/fx';
 import {
   INITIAL_FX_STATE,
   type FxFetchError,
@@ -141,6 +141,8 @@ export function consentStatusOf(raw: unknown, now: Date): FxConsentStatus {
 export type FxSettingsRead = { ok: true; settings: FxSettings | null } | { ok: false };
 
 export type FxStorage = {
+  /** 保存先の同一性（`createFxStorage` に渡した `KvIo`）。列・取り消しの印・読めなかった試みのメモを、保存先ごとに持つための鍵（同じ保存先から作った別の `FxStorage` と共有する） */
+  identity?: object;
   /** 設定。無い・壊れている・保存先が読めない時は null（同意なし）。取得の**前**の門が使う（読めない時は通信しない） */
   readSettings(): Promise<FxSettings | null>;
   /**
@@ -150,6 +152,8 @@ export type FxStorage = {
   readSettingsChecked(): Promise<FxSettingsRead>;
   /** 同意の状態（`present`・`outdated`・`none`・`unreadable`）。画面の同意の出し分け用。置き場が投げた時だけ `unreadable` */
   readConsentStatus(): Promise<FxConsentStatus>;
+  /** 保存してある定期更新の値（生の値。メモリの印の影響を受けない）。**設定が無い・読めない・値が無い時は null**（`false` と分ける。同意の画面の既定は設計 §4-10 の on） */
+  readPeriodicUpdate(): Promise<boolean | null>;
   /** 状態。無い・壊れている・保存先が読めない時は初期値 */
   readState(): Promise<FxStoredState>;
   /** 最後の成功のスナップショット。無い・壊れている・保存先が読めない時は null */
@@ -172,25 +176,63 @@ export type FxStorage = {
 };
 
 /**
- * 設定（`fx_settings_v1`）の書き込みの列（置き場＝`io` ごと）。同意の欄・定期更新の欄の書き込みは「読んで → 足して → 書く」なので、
- * 待たずに続けて呼ぶと片方の書き込みがもう片方を上書きして消す（取り消しが消えて同意ありに戻る・同意が消える）。
- * 書き込みを1本の列に並べ、**前の書き込みが終わってから読む**。前の書き込みが失敗しても列は止まらない
+ * 設定（`fx_settings_v1`）の書き込みの列と、取り消しのメモリの印（置き場＝`io` ごと。同じ `io` から作った `createFxStorage` は同じ物を使う）。
+ *
+ * - **列**：同意の欄・定期更新の欄の書き込みは「読んで → 足して → 書く」なので、待たずに続けて呼ぶと片方がもう片方を上書きして消す
+ *   （取り消しが消えて同意ありに戻る・同意が消える）。書き込みを1本の列に並べ、前の書き込みが終わってから読む
+ * - **打ち切り（W-10a2・新中-D）**：返らない書き込みが1件あると、後の書き込み（特に取り消し）が永久に実行されない。1件に打ち切り
+ *   （`FX_STORAGE.settingsWriteTimeoutMs`）を置き、過ぎたら「書けていない」（false）を返して列を進める
+ * - **順の逆転**：打ち切った書き込みが後から返って置き場へ届くと、その後に書けた新しい内容を古い内容で上書きし得る。後から返った時に、
+ *   それより新しい書き込みが書けていれば、その内容を書き直す
+ * - **取り消しの印**：取り消し（`writeConsent(null)`）は、**列に並ぶ前に**印を立てる（印がある間は設定を「同意なし」として返す＝通信しない・旅行へ書かない）。
+ *   置き場へ書けたと確かめられた時（それ以降の取り消しが残っていない時）に消え、置き場の「同意なし」が効く。書けない・返らない間は印が効く
+ *   （通信を止める側＝安全な側。再起動で消えるので、置き場が読めるようになれば元の同意が戻り得る）。
+ *   同意を書けた時も（取り消しが残っていなければ）消える
  */
-const settingsWriteQueues = new WeakMap<object, Promise<void>>();
+type SettingsLane = {
+  queue: Promise<void>;
+  /** 発行した書き込みの番号 */
+  gen: number;
+  /** 置き場へ書けたと確かめられた最後の書き込みの番号と、その中身 */
+  confirmedGen: number;
+  confirmed: Record<string, unknown> | null;
+  /** 列に並んでいて、まだ結果が出ていない取り消しの数 */
+  pendingRevokes: number;
+  /** 最後の取り消しを置き場へ書けたと確かめられていない */
+  revokeUnconfirmed: boolean;
+  /** 打ち切ったが、まだ返っていない書き込みの番号（後から置き場へ届き得る） */
+  outstanding: Set<number>;
+};
+
+const settingsLanes = new WeakMap<object, SettingsLane>();
+
+function laneOf(io: object): SettingsLane {
+  let lane = settingsLanes.get(io);
+  if (lane === undefined) {
+    lane = { queue: Promise.resolve(), gen: 0, confirmedGen: 0, confirmed: null, pendingRevokes: 0, revokeUnconfirmed: false, outstanding: new Set() };
+    settingsLanes.set(io, lane);
+  }
+  return lane;
+}
 
 /**
- * 置き場が読めず、同意の**取り消し**を書けなかった時の、アプリが動いている間だけの印（置き場＝`io` ごと）。
- * 立っている間は、設定を「同意なし」として返す（通信しない側＝安全な側。再起動で消えるので、置き場が読めるようになれば元の同意が戻る）。
- * 次に同意の欄の書き込みが成功したら（同意し直す・取り消しを書けた）消す
+ * 設定を「同意なし」として扱う間。取り消しが並んでいる・書けたと確かめられていない間に加え、
+ * **新しく書けた中身が「同意なし」で、それより古い打ち切った書き込みがまだ返っていない間**（古い同意が後から届き得る）
  */
-const revokedInMemory = new WeakSet<object>();
+function isRevoked(lane: SettingsLane): boolean {
+  if (lane.pendingRevokes > 0 || lane.revokeUnconfirmed) return true;
+  if (lane.confirmed === null || (lane.confirmed.consent ?? null) !== null) return false;
+  for (const gen of lane.outstanding) if (gen < lane.confirmedGen) return true;
+  return false;
+}
 
 const settled = (): void => undefined;
 
 export function createFxStorage(
   io: KvIo,
-  options: { isKnownCurrency?: (code: string) => boolean; now?: () => Date } = {},
+  options: { isKnownCurrency?: (code: string) => boolean; now?: () => Date; writeTimeoutMs?: number } = {},
 ): FxStorage {
+  const writeTimeoutMs = options.writeTimeoutMs ?? FX_STORAGE.settingsWriteTimeoutMs;
   async function read(key: string): Promise<string | null> {
     try {
       const raw = await io.get(key);
@@ -218,16 +260,72 @@ export function createFxStorage(
     const parsed = parseJson(raw);
     return isRecord(parsed) ? { ...parsed } : {};
   }
-  function serialized<T>(task: () => Promise<T>): Promise<T> {
-    const previous = settingsWriteQueues.get(io) ?? Promise.resolve();
-    const run = previous.then(task);
-    settingsWriteQueues.set(io, run.then(settled, settled));
+  /**
+   * 設定の書き込みを列に並べる。`build` は読んだ生の設定から、書く中身を作る。打ち切りを過ぎたら false（書けていない）。
+   * 投げない
+   */
+  function enqueueSettingsWrite(build: (current: Record<string, unknown>) => Record<string, unknown>): Promise<boolean> {
+    const lane = laneOf(io);
+    lane.gen += 1;
+    const gen = lane.gen;
+    const execute = async (): Promise<boolean> => {
+      const current = await readRawSettings();
+      if (current === null) return false;
+      const next = build(current);
+      const written = await write(FX_KV_KEYS.settings, next);
+      if (written && gen > lane.confirmedGen) {
+        lane.confirmedGen = gen;
+        lane.confirmed = next;
+      }
+      return written;
+    };
+    const guarded = (): Promise<boolean> =>
+      new Promise<boolean>((resolve) => {
+        let timedOut = false;
+        const timer = setTimeout(() => {
+          timedOut = true;
+          lane.outstanding.add(gen);
+          resolve(false);
+        }, writeTimeoutMs);
+        execute().then(
+          (written) => {
+            clearTimeout(timer);
+            if (!timedOut) {
+              resolve(written);
+              return;
+            }
+            if (written && lane.confirmedGen > gen && lane.confirmed !== null) {
+              // 打ち切った書き込みが後から置き場へ届いた：それより新しく書けた内容を、古い内容で上書きしたままにしない（書き直す）。
+              // 書き直している間も、確かめた中身が「同意なし」なら印を立てておく（古い同意が一瞬でも効かないように）
+              const holdMark = (lane.confirmed.consent ?? null) === null;
+              if (holdMark) lane.pendingRevokes += 1;
+              lane.outstanding.delete(gen);
+              void enqueueSettingsWrite(() => ({ ...lane.confirmed })).then((repaired) => {
+                if (!holdMark) return;
+                lane.pendingRevokes -= 1;
+                if (!repaired) lane.revokeUnconfirmed = true;
+                else if (lane.pendingRevokes === 0) lane.revokeUnconfirmed = false;
+              });
+            } else {
+              lane.outstanding.delete(gen);
+            }
+          },
+          () => {
+            clearTimeout(timer);
+            if (timedOut) lane.outstanding.delete(gen);
+            else resolve(false);
+          },
+        );
+      });
+    const run = lane.queue.then(guarded);
+    lane.queue = run.then(settled, settled);
     return run;
   }
   return {
+    identity: io,
     async readSettings() {
       const raw = await read(FX_KV_KEYS.settings);
-      if (revokedInMemory.has(io)) return null;
+      if (isRevoked(laneOf(io))) return null;
       return parseStoredSettings(raw, options.now?.() ?? new Date());
     },
     async readSettingsChecked() {
@@ -237,7 +335,7 @@ export function createFxStorage(
       } catch {
         return { ok: false };
       }
-      if (revokedInMemory.has(io)) return { ok: true, settings: null };
+      if (isRevoked(laneOf(io))) return { ok: true, settings: null };
       return { ok: true, settings: parseStoredSettings(typeof raw === 'string' ? raw : null, options.now?.() ?? new Date()) };
     },
     async readConsentStatus() {
@@ -247,8 +345,20 @@ export function createFxStorage(
       } catch {
         return 'unreadable';
       }
-      if (revokedInMemory.has(io)) return 'none';
+      if (isRevoked(laneOf(io))) return 'none';
       return consentStatusOf(typeof raw === 'string' ? raw : null, options.now?.() ?? new Date());
+    },
+    async readPeriodicUpdate() {
+      // 保存してある定期更新の値（印の影響を受けない生の値）。無い・読めない・形が違う時は null（保存してある値が無い）
+      let raw: unknown;
+      try {
+        raw = await io.get(FX_KV_KEYS.settings);
+      } catch {
+        return null;
+      }
+      const parsed = parseJson(raw);
+      if (!isRecord(parsed)) return null;
+      return typeof parsed.periodicUpdate === 'boolean' ? parsed.periodicUpdate : null;
     },
     async readState() {
       return parseStoredState(await read(FX_KV_KEYS.state));
@@ -256,20 +366,21 @@ export function createFxStorage(
     async readSnapshot() {
       return parseStoredSnapshot(parseJson(await read(FX_KV_KEYS.snapshot)), { isKnownCurrency: options.isKnownCurrency });
     },
-    writeConsent: (consent) =>
-      serialized(async () => {
-        const current = await readRawSettings();
-        const written = current === null ? false : await write(FX_KV_KEYS.settings, { ...current, consent });
-        if (written) revokedInMemory.delete(io);
-        else if (consent === null) revokedInMemory.add(io); // 取り消しを書けなかった：このアプリが動いている間は同意なしにする（通信しない側）
-        return written;
-      }),
-    writePeriodicUpdate: (periodicUpdate) =>
-      serialized(async () => {
-        const current = await readRawSettings();
-        if (current === null) return false;
-        return write(FX_KV_KEYS.settings, { ...current, periodicUpdate });
-      }),
+    async writeConsent(consent) {
+      const lane = laneOf(io);
+      // 取り消しは、列に並ぶ前に印を立てる（返らない書き込みの後ろで、取り消しが永久に実行されないことがあっても、通信は止まる）
+      if (consent === null) lane.pendingRevokes += 1;
+      let written = false;
+      try {
+        written = await enqueueSettingsWrite((current) => ({ ...current, consent }));
+      } finally {
+        if (consent === null) lane.pendingRevokes -= 1;
+      }
+      if (consent === null) lane.revokeUnconfirmed = !written || (lane.pendingRevokes > 0 && lane.revokeUnconfirmed);
+      else if (written && lane.pendingRevokes === 0) lane.revokeUnconfirmed = false;
+      return written;
+    },
+    writePeriodicUpdate: (periodicUpdate) => enqueueSettingsWrite((current) => ({ ...current, periodicUpdate })),
     writeState: (state) => write(FX_KV_KEYS.state, state),
     writeSnapshot: (snapshot) => write(FX_KV_KEYS.snapshot, snapshot),
   };

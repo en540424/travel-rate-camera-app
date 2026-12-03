@@ -14,7 +14,8 @@
  *   **取得の経路の `setActiveTripAutoRate` では書かない**（確認の待ちの間に旅行が使用中でなくなっても、利用者が確かめた値を書けるように）。
  *   結果が false（旅行の組・方式が変わっていた）・投げた時も、確認待ちは**必ず消す**（古い値の確認を残さない）
  */
-import { fxStaleness } from './fx-staleness-core';
+import { fxStaleness, isoInstantToMs } from './fx-staleness-core';
+import { rateModeOf } from './trip-rate-core';
 import type { FxTripUpdate } from './fx-run-types';
 import type { PlanTier } from '../plan-tier-core';
 import { isTierAtLeast } from '../plan-tier-core';
@@ -24,6 +25,15 @@ import { FX_CONSENT_VERSION } from '../../config/fx';
 
 /** 確認待ち（`fx-store` の `pendingSurge` と同じ形） */
 export type FxPendingConfirm = Extract<FxTripUpdate, { kind: 'confirm' }>;
+
+/** 書く直前の読み直しで見る旅行の行（`TripRow` の一部） */
+export type FxConfirmTripRow = {
+  rate_mode?: string | null;
+  base_currency: string;
+  target_currency: string;
+  archived_at?: string | null;
+  auto_rate_fetched_at?: string | null;
+};
 
 export type FxConfirmDecision = 'use' | 'keep' | 'manual';
 
@@ -48,19 +58,25 @@ export type FxWriteOutcome = { ok: true } | { ok: false; reason: 'not_allowed' |
 /** 設定の画面・作成の画面が読む、端末の状態（kv の読みをまとめた物） */
 export type FxStoredView = {
   consent: FxConsentStatus;
-  periodicUpdate: boolean;
+  /** 保存してある定期更新の値。**保存してある値が無い時（設定が無い・読めない）は null**（`false` と分ける。同意の画面の既定は設計 §4-10 の on） */
+  periodicUpdate: boolean | null;
   state: FxStoredState;
   snapshot: FxSnapshot | null;
 };
 
 export type FxActionsDeps = {
-  storage: Pick<FxStorage, 'readConsentStatus' | 'readSettings' | 'readState' | 'readSnapshot' | 'writeConsent' | 'writePeriodicUpdate'>;
+  storage: Pick<FxStorage, 'readConsentStatus' | 'readPeriodicUpdate' | 'readState' | 'readSnapshot' | 'writeConsent' | 'writePeriodicUpdate'>;
   tier: PlanTier;
   now: () => Date;
   /** この環境で取得を使うか（Web の本番では偽） */
   available: () => boolean;
   /** 書く直前の検査（`FxTripAccess.parseValue` と同じ）。通らなければ null */
   parseValue: (value: unknown) => AutoRateValue | null;
+  /**
+   * 書く直前に旅行を読み直す（`FxTripAccess.getTrip`）。確認待ちの後に旅行がアーカイブ・削除・手動へ切り替え・L の変更・より新しい値の書き込みを受けていたら、書かない。
+   * 投げた時は `write_error`
+   */
+  readTrip: (id: number) => Promise<FxConfirmTripRow | null>;
   /** W-08 の `setTripAutoRate`（`use-trips` の物。条件つきの1文・使用中でなくても書ける）。書けた＝true・条件に合わず0件＝false・DB の失敗は投げる */
   setTripAutoRate: (id: number, value: AutoRateValue) => Promise<boolean>;
   pending: { get: () => FxPendingConfirm | null; clear: () => void };
@@ -102,13 +118,13 @@ export function createFxActions(deps: FxActionsDeps): FxActions {
 
   return {
     async readView() {
-      const [consent, settings, state, snapshot] = await Promise.all([
+      const [consent, periodicUpdate, state, snapshot] = await Promise.all([
         storage.readConsentStatus().catch((): FxConsentStatus => 'unreadable'),
-        storage.readSettings().catch(() => null),
+        storage.readPeriodicUpdate().catch((): boolean | null => null),
         storage.readState().catch(() => EMPTY_STATE),
         storage.readSnapshot().catch(() => null),
       ]);
-      return { consent, periodicUpdate: settings?.periodicUpdate === true, state, snapshot };
+      return { consent, periodicUpdate, state, snapshot };
     },
 
     async saveConsent(options) {
@@ -137,30 +153,43 @@ export function createFxActions(deps: FxActionsDeps): FxActions {
     async decideConfirm(decision) {
       const pending = deps.pending.get();
       if (pending === null) return { ok: false, reason: 'no_pending' };
-      // どの結果でも、確認待ちは消す（古い値の確認を残さない。次の取得・反映が必要なら組み直す）
-      const finish = <T extends FxConfirmOutcome>(outcome: T): T => {
-        deps.pending.clear();
-        return outcome;
-      };
-      if (decision !== 'use') return finish({ ok: true, applied: false });
+      // 確認待ちは、受け取った直後に消す（二重に押した時の 2 回目は `no_pending`＝書かない。どの結果でも確認待ちは残らない）
+      deps.pending.clear();
+      if (decision !== 'use') return { ok: true, applied: false };
       // 取得と同じ門（Web の本番・Pro 未満・同意なし）。通らなければ旅行へ書かない
-      if (!allowedToFetch()) return finish({ ok: false, reason: 'not_allowed' });
+      if (!allowedToFetch()) return { ok: false, reason: 'not_allowed' };
       let consent: FxConsentStatus;
       try {
         consent = await storage.readConsentStatus();
       } catch {
         consent = 'unreadable';
       }
-      if (consent !== 'present') return finish({ ok: false, reason: 'not_allowed' });
+      if (consent !== 'present') return { ok: false, reason: 'not_allowed' };
       const value = deps.parseValue(pending.value);
-      if (value === null) return finish({ ok: false, reason: 'invalid_value' });
-      if (fxStaleness(value.fetchedAt, value.date, deps.now()) === 'unavailable') return finish({ ok: false, reason: 'unusable' });
+      if (value === null) return { ok: false, reason: 'invalid_value' };
+      if (fxStaleness(value.fetchedAt, value.date, deps.now()) === 'unavailable') return { ok: false, reason: 'unusable' };
       try {
+        // 書く直前に旅行を読み直す：アーカイブ済み・削除済み・手動へ切り替え済み・L か H が変わった・確認待ちの値より新しい値が既に入っている旅行へは書かない
+        // （使用中でない・アーカイブしていない旅行へ書けるのは設計どおり）
+        const row = await deps.readTrip(pending.tripId);
+        if (!isWritableTarget(row, value)) return { ok: false, reason: 'changed' };
         const changed = await deps.setTripAutoRate(pending.tripId, value);
-        return finish(changed ? { ok: true, applied: true } : { ok: false, reason: 'changed' });
+        return changed ? { ok: true, applied: true } : { ok: false, reason: 'changed' };
       } catch {
-        return finish({ ok: false, reason: 'write_error' });
+        return { ok: false, reason: 'write_error' };
       }
     },
   };
+}
+
+/** 確認の「使う」を書いてよい旅行か（W-10a2・新中-E。設計書 §4-9「アーカイブした旅行は更新しない」・小-11） */
+function isWritableTarget(row: FxConfirmTripRow | null, value: AutoRateValue): boolean {
+  if (row === null) return false;
+  if ((row.archived_at ?? null) !== null) return false;
+  if (rateModeOf(row.rate_mode) !== 'auto') return false;
+  if (row.base_currency !== value.local || row.target_currency !== value.home) return false;
+  const existing = isoInstantToMs(row.auto_rate_fetched_at ?? null);
+  const incoming = isoInstantToMs(value.fetchedAt);
+  if (existing !== null && incoming !== null && existing > incoming) return false; // 確認待ちの値より新しい値が既に入っている
+  return true;
 }

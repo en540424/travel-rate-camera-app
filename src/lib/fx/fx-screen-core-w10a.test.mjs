@@ -95,9 +95,9 @@ test('全組（状態）：プラン3 × 同意3 × 環境3 × 旅行9 × 確か
         const refetch = S.describeRefetch({ plan, consent, device, fetching, snapshot: SNAPSHOT_INFO, state: storedState(), now: NOW });
         const settings = S.describeSettings({ plan, consent, device, periodicUpdate: true, state: storedState(), snapshot: SNAPSHOT_INFO, fetching, now: NOW });
         const banner = S.describeMixedBanner(resolved, { plan, consent, device });
-        const confirm = pending === null ? null : S.describeConfirm(pending, { plan, consent, device, now: NOW });
+        const confirm = pending === null ? null : S.describeConfirm(pending, { plan, consent, device, now: NOW, activeTripId: 1 });
         const failureView = S.describeTripUpdateFailure(failure, row);
-        const switchAuto = S.describeSwitchToAuto(row, { plan, consent, device, manualRate: row.manual_rate });
+        const switchAuto = S.describeSwitchToAuto(row, { plan, consent, device, manualRate: row.manual_rate, local: row.base_currency, home: row.target_currency });
         const views = { provenance, consentPrompt, refetch, settings, banner, confirm, failureView, switchAuto };
         assertKeysInTable(views, label);
 
@@ -433,7 +433,7 @@ test('§4-10「設定の書き方」：定期更新の欄だけ書く時は同�
 });
 
 test('§4-10「急変」：確認の文は理由ごと（急変＝前の値と新しい値・目安＝新しい値と目安）。「新しい値を使う」「今の値のまま」「手動で入れる」。「新しい値を使っている」と見せない', () => {
-  const ctx = { plan: 'pro', consent: 'present', device: 'native', now: NOW };
+  const ctx = { plan: 'pro', consent: 'present', device: 'native', now: NOW, activeTripId: 1 };
   const surge = S.describeConfirm(PENDINGS[1], ctx);
   equal(surge.sentenceKey, 'fx.confirm.surge');
   deepEqual([surge.values.previous, surge.values.next, surge.values.guide], [100, 5000, null]);
@@ -448,13 +448,13 @@ test('§4-10「急変」：確認の文は理由ごと（急変＝前の値と�
   const old = { ...PENDINGS[1], value: { ...AUTO_VALUE, fetchedAt: iso(NOW.getTime() - 20 * DAY), date: ymd(NOW.getTime() - 20 * DAY) } };
   equal(S.describeConfirm(old, ctx).buttons.useNew.enabled, false);
   // 結果の文：書けた＝確認を終えた・false（組・方式が変わった）＝失敗でなく「閉じた」
-  deepEqual(S.describeConfirmOutcome({ ok: true, applied: true }), { noticeKey: 'fx.confirm.done', failure: false, closeConfirm: true });
-  deepEqual(S.describeConfirmOutcome({ ok: true, applied: false }), { noticeKey: null, failure: false, closeConfirm: true });
+  deepEqual(S.describeConfirmOutcome({ ok: true, applied: true }), { noticeKey: 'fx.confirm.done', failure: false, closeConfirm: true, refreshStored: false });
+  deepEqual(S.describeConfirmOutcome({ ok: true, applied: false }), { noticeKey: null, failure: false, closeConfirm: true, refreshStored: false });
   for (const reason of ['no_pending', 'not_allowed', 'invalid_value', 'unusable', 'changed', 'write_error']) equal(S.describeConfirmOutcome({ ok: false, reason }).closeConfirm, true, reason);
 });
 
 test('§4-10「手動→自動の確認」：「前に入力したレート（◯◯）は使わなくなります」（fx.switch.toAutoConfirm・前に入力したレートの生の値）。無料版・Web の本番には出さない', () => {
-  const ctx = (over = {}) => ({ plan: 'pro', consent: 'present', device: 'native', manualRate: 150, ...over });
+  const ctx = (over = {}) => ({ plan: 'pro', consent: 'present', device: 'native', manualRate: 150, local: 'USD', home: 'JPY', ...over });
   const v = S.describeSwitchToAuto(trip('manual'), ctx());
   deepEqual([v.shown, v.enabled, v.needsConsent, v.confirmKey, v.previousManualRate], [true, true, false, 'fx.switch.toAutoConfirm', 150]);
   equal(S.describeSwitchToAuto(trip('manual'), ctx({ consent: 'none' })).needsConsent, true);

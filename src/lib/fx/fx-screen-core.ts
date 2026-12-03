@@ -16,7 +16,7 @@ import type { FxConfirmOutcome } from './fx-actions-core';
 import type { FxRunResult, FxRefreshTrigger, FxTripUpdate } from './fx-run-types';
 import { shouldFetch, type FxFetchError } from './fx-schedule-core';
 import { isoInstantToMs, fxStaleness, type FxStaleness } from './fx-staleness-core';
-import { pairFromSnapshot, type AutoRateValue, type FxProvider, type FxSnapshot } from './fx-snapshot-core';
+import { decideTripAutoUpdate, isAllowedSnapshot, pairFromSnapshot, type AutoRateValue, type FxProvider, type FxSnapshot } from './fx-snapshot-core';
 import type { FxConsentStatus, FxStoredState, TripUpdateFailure } from './fx-storage-core';
 import { rateModeOf, resolveTripRate, type ResolvedTripRate, type TripRateInput } from './trip-rate-core';
 
@@ -46,6 +46,8 @@ export const FX_KEYS = {
   noticeStale: 'fx.staleNotice.stale',
   noticeNeedsConfirmation: 'fx.staleNotice.needsConfirmation',
   noticeUnavailable: 'fx.staleNotice.unavailable',
+  /** 取得日時が端末の今より先（時計のずれ）。「0日前」と見せない（W-10a2・小-8。辞書の文は未追加＝設計書 §4-14 (4) の提案） */
+  noticeFutureFetched: 'fx.staleNotice.futureFetched',
   staleUse: 'fx.staleNotice.use',
   // 同意
   consentTitle: 'fx.consent.title',
@@ -231,6 +233,8 @@ export type FxProvenanceView = {
   providerKey: string | null;
   stateKey: string | null;
   daysAgo: number | null;
+  /** 取得日時が端末の今より先（`daysAgo` は null。「0日前」と見せず、別の文 `noticeFutureFetched` を出す） */
+  fetchedInFuture: boolean;
   staleness: FxStaleness | null;
   /** 古さの注意の文のキー（最新・手動・国内は null） */
   noticeKey: string | null;
@@ -271,6 +275,7 @@ export function describeProvenance(
     providerKey: null,
     stateKey: null,
     daysAgo: null,
+    fetchedInFuture: false,
     staleness: null,
     noticeKey: null,
     usable: false,
@@ -293,8 +298,10 @@ export function describeProvenance(
   const usable = hasValue && (staleness === 'fresh' || staleness === 'stale' || confirmed);
   const needsConfirmation = hasValue && staleness === 'needs_confirmation' && !confirmed;
   const unavailable = !hasValue || staleness === 'unavailable';
-  const days = hasValue ? daysAgo(p.fetchedAt, ctx.now) : null;
-  const noticeKey = !hasValue
+  const fetchedMs = hasValue ? msOf(p.fetchedAt) : null;
+  const fetchedInFuture = fetchedMs !== null && Number.isFinite(ctx.now.getTime()) && fetchedMs > ctx.now.getTime();
+  const days = hasValue && !fetchedInFuture ? daysAgo(p.fetchedAt, ctx.now) : null;
+  const ageNoticeKey = !hasValue
     ? null
     : staleness === 'stale'
       ? FX_KEYS.noticeStale
@@ -305,6 +312,7 @@ export function describeProvenance(
         : staleness === 'unavailable'
           ? FX_KEYS.noticeUnavailable
           : null;
+  const noticeKey = ageNoticeKey ?? (fetchedInFuture ? FX_KEYS.noticeFutureFetched : null);
   return {
     ...base,
     kind: 'auto',
@@ -314,6 +322,7 @@ export function describeProvenance(
     providerKey: hasValue ? providerKeyOf(p.provider) : null,
     stateKey: hasValue ? STATE_KEY[staleness] : null,
     daysAgo: days,
+    fetchedInFuture,
     staleness: hasValue ? staleness : 'unavailable',
     noticeKey,
     usable,
@@ -569,6 +578,11 @@ export function readRefreshResult(trigger: FxRefreshTrigger, result: FxRunResult
 export type FxConfirmPending = Extract<FxTripUpdate, { kind: 'confirm' }>;
 
 export type FxConfirmView = {
+  /**
+   * 確認を見せるか。**確認待ちの旅行 `tripId` が、今の使用中の旅行（`activeTripId`）と違う時は見せない**（別の旅行の確認を、今の旅行の画面に出さない：W-10a2・新中-E）。
+   * 見せない時も値は返す（キーは表にある）が、画面は出さない
+   */
+  shown: boolean;
   /** 文のキー（`surge`＝急変・`implausible`＝目安から大きく外れる） */
   sentenceKey: string;
   reason: 'surge' | 'implausible';
@@ -594,13 +608,17 @@ export type FxConfirmView = {
   writesVia: 'setTripAutoRate';
 };
 
-export function describeConfirm(pending: FxConfirmPending, ctx: { plan: PlanTier; consent: FxConsentState; device: FxDevice; now: Date }): FxConfirmView {
+export function describeConfirm(
+  pending: FxConfirmPending,
+  ctx: { plan: PlanTier; consent: FxConsentState; device: FxDevice; now: Date; activeTripId: number | null },
+): FxConfirmView {
   const access = fxAccess(ctx.plan, ctx.consent, ctx.device);
   const unusable = fxStaleness(pending.value.fetchedAt, pending.value.date, ctx.now) === 'unavailable';
   // 値が14日を超えて古いなら、使うボタンは押せない（確認してもその値は使えない）
   const useEnabled = access.canFetch && !unusable;
   const hasPrevious = pending.previousRate !== null;
   return {
+    shown: ctx.activeTripId !== null && pending.tripId === ctx.activeTripId,
     sentenceKey: pending.reason === 'surge' ? FX_KEYS.confirmSurge : FX_KEYS.confirmImplausible,
     reason: pending.reason,
     values: {
@@ -624,25 +642,34 @@ export function describeConfirm(pending: FxConfirmPending, ctx: { plan: PlanTier
   };
 }
 
-export type FxConfirmOutcomeView = { noticeKey: string | null; failure: boolean; closeConfirm: true };
+export type FxConfirmOutcomeView = {
+  noticeKey: string | null;
+  failure: boolean;
+  closeConfirm: true;
+  /**
+   * 保存済みのスナップショットで組み直す（`useFx().refresh('stored')`）。**`write_error`・`changed` の時は true**：確認を閉じた後、旅行が値の無い・古い値のままなら、
+   * 保存済みの値から判断し直す（確認待ちは `stored` が、必要ならまた立てる）
+   */
+  refreshStored: boolean;
+};
 
 /** 確認の決めの結果の文。**どの結果でも確認は閉じる**（false・投げたでも確認待ちは消えている） */
 export function describeConfirmOutcome(outcome: FxConfirmOutcome): FxConfirmOutcomeView {
-  if (outcome.ok) return { noticeKey: outcome.applied ? FX_KEYS.confirmDone : null, failure: false, closeConfirm: true };
+  if (outcome.ok) return { noticeKey: outcome.applied ? FX_KEYS.confirmDone : null, failure: false, closeConfirm: true, refreshStored: false };
   switch (outcome.reason) {
     case 'no_pending':
-      return { noticeKey: null, failure: false, closeConfirm: true };
+      return { noticeKey: null, failure: false, closeConfirm: true, refreshStored: false };
     case 'changed':
-      // 旅行の組・方式が変わっていた：失敗ではなく「確認を閉じた」
-      return { noticeKey: FX_KEYS.confirmChanged, failure: false, closeConfirm: true };
+      // 旅行の組・方式・アーカイブ・値が変わっていた：失敗ではなく「確認を閉じた」。保存済みの値で組み直す
+      return { noticeKey: FX_KEYS.confirmChanged, failure: false, closeConfirm: true, refreshStored: true };
     case 'not_allowed':
-      return { noticeKey: FX_KEYS.confirmNotAllowed, failure: false, closeConfirm: true };
+      return { noticeKey: FX_KEYS.confirmNotAllowed, failure: false, closeConfirm: true, refreshStored: false };
     case 'unusable':
-      return { noticeKey: FX_KEYS.confirmUnusable, failure: false, closeConfirm: true };
+      return { noticeKey: FX_KEYS.confirmUnusable, failure: false, closeConfirm: true, refreshStored: false };
     case 'invalid_value':
-      return { noticeKey: FX_KEYS.confirmInvalid, failure: true, closeConfirm: true };
+      return { noticeKey: FX_KEYS.confirmInvalid, failure: true, closeConfirm: true, refreshStored: false };
     case 'write_error':
-      return { noticeKey: FX_KEYS.confirmWriteError, failure: true, closeConfirm: true };
+      return { noticeKey: FX_KEYS.confirmWriteError, failure: true, closeConfirm: true, refreshStored: true };
   }
 }
 
@@ -710,10 +737,12 @@ export type FxSwitchToAutoView = {
  */
 export function describeSwitchToAuto(
   trip: Pick<TripRateInput, 'rate_mode'>,
-  ctx: { plan: PlanTier; consent: FxConsentState; device: FxDevice; manualRate: number | null | undefined },
+  ctx: { plan: PlanTier; consent: FxConsentState; device: FxDevice; manualRate: number | null | undefined; local: string; home: string },
 ): FxSwitchToAutoView {
   const hidden: FxSwitchToAutoView = { shown: false, enabled: false, needsConsent: false, confirmKey: null, previousManualRate: null };
   if (isAutoTrip(trip)) return hidden;
+  // 国内の旅行（L = H）は為替の値が要らない（レートは常に 1）。自動へ切り替える入口を出さない（W-10a2・小-6）
+  if (ctx.local === ctx.home) return hidden;
   const access = fxAccess(ctx.plan, ctx.consent, ctx.device);
   if (!access.canFetch && !access.mustAskConsent) return hidden;
   const manual = ctx.manualRate;
@@ -953,13 +982,17 @@ export type FxCreateValue =
  * 作成の画面が取得の後に、保存してあるスナップショットから新しい旅行の値を作る。組は `pairFromSnapshot`（INV-11）。値の古さが `unavailable` なら使わない。
  * 目安から大きく外れる値は `confirm`（`isImplausible`＝取得の経路と同じ規則）。画面は `ok` でも値を見せてから「この値で作成」を押させる
  */
-export function pairValueForCreate(snapshot: FxSnapshot | null, local: string, home: string, now: Date): FxCreateValue {
+export function pairValueForCreate(snapshot: FxSnapshot | null, local: string, home: string, now: Date, options: { allowMock?: boolean } = {}): FxCreateValue {
   if (snapshot === null) return { status: 'no_pair' };
+  // 取得の経路の `allowMock` と同じ門：模擬の値は、模擬を許す Build だけが使える（W-10a2・小-4。省略時は許さない）
+  if (!isAllowedSnapshot(snapshot, options.allowMock === true)) return { status: 'no_pair' };
   const value = pairFromSnapshot(snapshot, local, home);
   if (value === null) return { status: 'no_pair' };
   const staleness = fxStaleness(value.fetchedAt, value.date, now);
   if (staleness === 'unavailable') return { status: 'unusable' };
   const guide = guideRateFor(local, home);
+  // 急変の印（`suspect`）が付いた通貨は、旅行の値なしの判断（`planTripAutoApply`）と同じく確認へ回す（W-10a2・小-5）
+  if (decideTripAutoUpdate(null, value, snapshot.suspect) === 'confirm') return { status: 'confirm', value, guideRate: guide, staleness };
   if (isImplausible(value.rate, guide)) return { status: 'confirm', value, guideRate: guide, staleness };
   return { status: 'ok', value, staleness };
 }
