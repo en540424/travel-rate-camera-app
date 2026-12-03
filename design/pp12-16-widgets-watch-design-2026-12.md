@@ -1,0 +1,849 @@
+# PP-12〜PP-16 設計：iPhone ウィジェット・データ共有と権限・Apple Watch アプリ・文字盤・同期（2026-12-03）
+
+正本の関係：機能の仕様は Vault `AI-Workflow-System/07_project-kits/tabirate-camera/旅レートカメラ_ProPlus総合旅行アプリ化_機能正本・実装追跡表_2026-11-26.md`（以下「PP 正本」）§4。Human 決定と状態は同フォルダ `旅レートカメラ_全正式仕様完成_Human決定の反映・全要求追跡索引_2026-12-03.md`（以下「索引」）。アプリ側のデータの形と権限は `design/world-data-architecture-2026-12.md`（以下「world-data」）§5-5・§6。画面の地図は `design/ux01-information-architecture-2026-12.md`（以下「ux01」）。
+
+**この文書は設計だけで、コード・設定・依存・他の文書は変えていない。** `npm install`・`npx expo prebuild`・`eas` のコマンドは実行していない。
+
+| 項目 | 値 |
+|---|---|
+| 読んだ版 | アプリ `C:\Users\envie\trc-tier-foundation`・`feat/i18n-multicurrency` の作業ツリー（2026-12-03）。`design/world-data-architecture-2026-12.md` と `src/i18n/` には別の担当の未 commit の変更がある。world-data は**作業ツリーの版（第2版）**を読んだ。§番号は変わらない前提で §番号で引く |
+| 範囲 | PP-12（A〜C）・PP-13・PP-14（A〜D）・PP-15・PP-16 と、それに関わる PP-19・PP-20・PX-05・PX-06・UX-03 の部分 |
+| 範囲外 | 各機能の iPhone 側の画面とデータ（PP-02〜PP-06・world-data の W-12〜W-18）・通知（W-16b）・ナビゲーションの統合（UX-02） |
+| 確認日 | 公式文書は 2026-12-03 に読んだ（§10） |
+
+---
+
+## 0. 結論（先に読む部分）
+
+### 0-1. 採る方式
+
+1. **3つのネイティブの target を、config plugin `@bacons/apple-targets` で足す**（Continuous Native Generation のまま。`ios/` フォルダは持たない）
+   - `TabirateWidgets`：iPhone のウィジェットの拡張（WidgetKit・SwiftUI）。3種類（A クイック起動／B マイリスト／C 今日の確認）を1つの拡張に入れる
+   - `TabirateWatch`：Apple Watch アプリ（SwiftUI・iPhone のアプリと組になる Watch アプリ）
+   - `TabirateWatchWidgets`：Watch の文字盤のコンプリケーションと Smart Stack（watchOS の WidgetKit）
+   - Swift のコードは repo の `targets/` に置く（`ios/` の外。prebuild のたびに作り直されない）
+2. **iPhone 側の橋渡しは、自作のローカル Expo Module `modules/apple-companion`**（既存の `modules/storekit-proof` と同じ作り方）。役目は ①ウィジェットの再読み込み（`WidgetCenter`）②WatchConnectivity のセッション（起動の時に有効化・Watch から届いた操作をネイティブ側で保存）の2つだけ
+3. **データは「iPhone が正本」。** アプリ（JS）が純粋関数で**射影**（ウィジェット用・Watch 用）を作り、ウィジェットへは App Group の共有の場所のファイルで、Watch へは WatchConnectivity の `updateApplicationContext` で渡す。ウィジェットと Watch からの変更は**操作の記録**（world-data §5-5 の形）だけを送り、iPhone のアプリが `applyWatchOps` で反映する（world-data §5-5 と同じ規則）
+4. **13言語の文字は JS が作って渡す**（射影の中に、その時のアプリの言語で作った文字列を入れる）。JS が動く前に出る固定の文字（ウィジェットのギャラリーの名前・空の状態など）だけはネイティブ側に要るので、`src/i18n/dict` から**生成**する（Swift 側に辞書を手で持たない）
+5. **金額は、ウィジェット・Watch・文字盤のどこにも出さない**（射影に金額を入れない）。だから多通貨の書式はこの範囲では要らない
+
+推奨の理由（§2 の要約）：Watch アプリと文字盤（PP-14・PP-15）を作れる道具は、公式の Expo には無い（`expo-widgets` は iPhone のウィジェットだけ）。ウィジェットと Watch を1つの仕組みで作ると、App Group・署名・EAS の申告が1か所に集まる。ウィジェットの行ごとの行き先・チェックの操作を元のデータへ反映する道（PP-13）は、Swift の App Intent なら作れるが、`expo-widgets` では文書で確かめられなかった。
+
+**危うい点と代わりの案（延期にはしない）**：`@bacons/apple-targets` は Expo 社の公式の道具ではなく、作者自身が「全部の種類は試していない」「署名は理論上 EAS で扱える」と書いている（§2-2）。最初の EAS Build で署名と Watch の target が通らない時は、①同じ `targets/` の Swift をそのまま使い、target を足す部分だけを自作の config plugin に置き換える ②ウィジェットだけが通らない時は `expo-widgets` に替える（その時は PP-12 の行ごとの行き先とチェックの操作を Human に確認）。
+
+### 0-2. 作る順（build の回数を最小にする順）
+
+| 段 | 中身 | build |
+|---|---|---|
+| 1 | 画面の案（ウィジェット3種類・Watch の画面・文字盤）を Web の試作で作り、H-PP06 の承認を受ける（AW-00） | 不要 |
+| 2 | JS の射影・操作の反映・行き先の表・文字の生成（AW-01〜AW-04）。world-data の W-12・W-19 の上に足す | 不要 |
+| 3 | 設定（plugin・App Group・target の設定ファイル）と Swift のコード（AW-05〜AW-10）。Swift の共通の論理は JSON の見本で TS と同じ結果になるように作る | 不要（書くだけ） |
+| 4 | Mac の CI（公開 repo の無料のランナー）で Swift をコンパイル・XCTest（AW-11。**Human の承認が要る**） | EAS の枠を使わない |
+| 5 | EAS Build 1回目：全部の target と、world-data §9-2 HX-5 の依存（通知・ファイル選択・画像の縮小）をまとめて入れる。署名・App Group・インストールを確かめる（AW-12） | EAS 1回 |
+| 6 | 直した後の EAS Build 2回目 → Human の実機確認（AW-13） | EAS 1回 |
+
+見込み：**EAS Build は 2回、最悪 4回**（4 の Mac の CI が無い時は、1回目を「空の target だけ」の署名の確認にするので 1回増える）。
+
+### 0-3. Human が決めること（§8 の要約）
+
+H-AW01 方式と依存の追加／H-AW02 target と bundle ID／H-AW03 App Group の ID／H-AW04 Apple Developer での登録（Human-only）／H-AW05 EAS の枠と profile／H-AW06 Watch の実機・iOS と watchOS の下限／H-AW07 Mac の CI の追加／H-AW08 ウィジェット上のチェック（PP-12 の未決定）／H-AW09 ロック画面と文字盤の表示の範囲／H-AW10 失効後の形（PP-13 §6-3）／H-AW11 射影の有効期限の上限／H-AW12 公開の Build に入れる条件／H-AW13 H-PP06（Watch の UX と文字盤の表示の種類）／H-AW14 プライバシーの記載。
+
+### 0-4. build なしで確かめられる範囲・確かめられない範囲
+
+| 確かめられる（Windows・node） | 確かめられない（build・実機が要る） |
+|---|---|
+| 射影の中身・権限（`full` 以外で中身が空）・大きさの上限・有効期限・時刻の計算（node のテスト） | Swift がコンパイルできるか（Windows には SwiftUI・WidgetKit・WatchConnectivity が無い。Mac の CI があれば確かめられる） |
+| 操作の反映の規則（後勝ち・重複・失効の時に捨てる）・Watch の未反映の操作の扱い（TS と Swift で共有する JSON の見本） | 署名・provisioning・App Group の entitlement が EAS で通るか |
+| 行き先の表（外の道 → アプリの中のルート）と、今の DEV の Build での deep link の動作（既存の Build で Safari から開ける） | ウィジェットがホーム画面・ロック画面に出るか・再読み込みの予算・時刻での切り替え |
+| 13言語の文字の生成（キーが全言語にある・生成物が最新） | WatchConnectivity の配達（applicationContext・transferUserInfo）・iPhone が背景で起こされるか |
+| `app.config.js` の出力（variant ごとの ID・plugin の設定。関数を node で呼ぶ） | Watch の画面の操作性・Digital Crown・文字盤と Smart Stack・ロック中の伏せ字 |
+| Web の試作で画面の案と導線（PP-19：画面の案まで） | 失効・再契約の時の実際の表示（Sandbox の購読が要る） |
+
+---
+
+## 1. 要求の整理
+
+### 1-1. 正本の写し（言い換えない）
+
+出所：PP 正本 = `旅レートカメラ_ProPlus総合旅行アプリ化_機能正本・実装追跡表_2026-11-26.md`（Vault）。行番号は 2026-12-03 に開いた版。
+
+**共通（PP 正本 §4 冒頭：139 行・141 行）**
+
+> 共通の約束：Pro+ 専用の機能は**ウィジェット・Watch・通知・検索の経路でも Pro+ の権限を守る**。データは端末内を基本候補とし、PP-20 の要件をすべての機能の完了条件に含める。
+
+> **完了の条件（全機能共通・2026-11-26 独立照合の指摘で明記）**：各機能の「検証条件」は代表的な確認であって、それだけで完了にしない。**完了＝その機能の「採用」欄の全項目が実装され、検証条件を満たし、PP-20 を満たすこと。** Pro+ 専用の機能は Free と Pro（中間プラン）の両方で開けないことも確かめる。Web UI の確認は実機の確認の代わりにならない（PP-19）。
+
+**言語（PP 正本 46 行・2026-12-03 の注記）**
+
+> **言語**：新しい画面はキー前提（GX-13）で、**13言語**が対象（ウィジェット・Watch・通知を含む）
+
+**Human 決定5（PP 正本 §2：109 行）**
+
+> iPhone ウィジェットと Apple Watch に対応する。**Apple Watch は iPhone 画面の縮小版ではなく、独立した Watch 専用アプリとして設計する**
+
+**PP-12 iPhone ホーム画面ウィジェット（3系統）（PP 正本 §4：261〜271 行）**
+
+> - **採用**：種類を無制限に増やさない。基本の3系統
+>   - **PP-12-A クイック起動**：価格カメラ・翻訳画面・既存の買い物記録を開く・必要ならカレンダーへ。**既存機能へのショートカットで、Free・Pro・Pro+ それぞれの権限に従う**（Pro+ 専用ではない）
+>   - **PP-12-B マイリスト（Pro+）**：買い物リスト・持ち物リスト・未完了の項目・チェック状態。表示する対象を利用者が選ぶ
+>   - **PP-12-C 今日の確認（Pro+）**：リマインダー・旅行の準備・直近の重要な予定・今日の確認事項
+> - 小・中・大のサイズへの対応を検討し、サイズごとに表示を調整する。リマインダーや買い物リストを Free へ自動で開放しない。**WidgetKit でできる操作と、ネイティブの実機検証が要る操作を区別する**
+> - **未決定**：対応するサイズの範囲（詳細設計）。ウィジェット上でチェックを変えられるようにするか（WidgetKit の操作の可否による）
+> - **既存実装**：未着手（検索：`WidgetKit`・`widget`。痕跡は `package-lock.json` だけ）。ウィジェットは iOS のネイティブの拡張で、Expo の managed の構成だけでは作れない（追加の target が要る。方式は設計時に確認する）
+> - **依存**：PP-05・PP-06・PP-03・PP-13・アプリとウィジェットのデータ共有の方式
+> - **検証条件**：iPhone 実機で3系統が表示され、タップで該当画面が開く
+
+**PP-13 ウィジェットの権限制御（PP 正本 §4：273〜279 行）**
+
+> - **採用**：Pro+ 専用の機能はウィジェットでも Pro+ の権限を守る。契約中は使える／契約終了後は表示・操作を制限する／**保存データは勝手に削除しない**／再契約の後に適切に戻る／チェックの変更はアプリの元データへ反映する／**古いキャッシュから情報が漏れない**／オフライン時の扱いを設計する。ウィジェットの更新がリアルタイムとは限らないことを考える。**表示だけでなく、実際の操作の経路でも権限を守る**
+> - **既存実装**：未着手。アプリ側の権限の判定は既存（`useProPlusAccess`：失効後でデータがあれば閲覧のみ・11-25 資料 §2-2）で、ウィジェットへ広げる候補
+> - **依存**：PP-12・本人認証と権利の判定
+> - **未決定**：契約終了後の制限の形（アプリ本体の既存の判定は失効後で「閲覧のみ」〈`proplus-access-core.ts` の `read_only`〉。ウィジェットで閲覧のみにするか表示しないかは §6-3 で設計）
+> - **検証条件**：Sandbox で Pro+ を失効させた後、ウィジェットの表示と操作が決めた制限どおりになり、操作の経路からも変更できない。古いキャッシュの内容が出ない。チェックの変更が元データへ反映される。オフラインでも決めた扱いになる。再契約で戻る。データは消えていない
+
+**PP-14 Apple Watch 専用アプリ（PP 正本 §4：281〜296 行）**
+
+> - **採用（重要な Human 決定）**：**iPhone アプリの小さい画面版として作らない。Watch 専用の独立した UI・画面構成を設計する。** iPhone アプリとデータ連携する Watch アプリを作る。**「Watch 対応＝iPhone の通知の転送だけ」と解釈しない。** 原文は 14-A（スケジュール）の中で「iPhone で詳細な予定の登録・編集、Watch で閲覧・確認を中心」とする。14-B〜D はチェックの操作も採用している
+> - **主要4機能（採用決定済み）**
+>
+> | 子 ID | 機能 | 採用した内容 |
+> |---|---|---|
+> | PP-14-A | 旅行スケジュール・カレンダー | 日付切り替え・時刻順・上下のスクロール・Digital Crown でのスクロール・予定の詳細・場所・メモ・次の予定・関連するリマインダー。Watch アプリの主要画面の候補 |
+> | PP-14-B | リマインダー | 今日の確認・直近の予定・通知の内容・完了の状況・必要なチェックの操作 |
+> | PP-14-C | 持ち物チェックリスト | 持ち物の一覧・未チェックの持ち物・チェックの変更・出発前と帰国前の確認 |
+> | PP-14-D | 買い物リスト | 買い物リストの表示・未購入品・購入済みのチェック・日常の買い物にも対応 |
+>
+> - **未決定**：Watch 専用 UI の詳細（画面サイズと操作性を踏まえて設計・H-PP06）
+> - **既存実装**：未着手（検索：`watchOS`・`WatchConnectivity`・`apple-watch`・`targets/watch`。痕跡はアイコンの設定ファイルの `watchOS` の語とストア素材のテストだけ）。Watch アプリはネイティブの target が要る（React Native の画面は Watch では動かない。方式は設計時に確認する）
+> - **依存**：PP-02・PP-03・PP-05・PP-06・PP-16・PP-19（画面案）
+> - **検証条件**：Watch 実機で4機能が動く。Watch だけで閲覧と必要なチェックができる
+
+**PP-15 Apple Watch の文字盤（コンプリケーション）・Smart Stack（PP 正本 §4：298〜304 行）**
+
+> - **採用（方針）**：Watch アプリ本体に加えて、文字盤のコンプリケーションと Smart Stack と連携する。表示の候補：次の旅行の予定・集合までの残り時間・リマインダー・未チェックの持ち物・買い物リストの未購入数。**細かな情報を文字盤へ詰め込まず、詳細は Watch アプリ本体で見る**
+> - **未決定**：正式な表示の種類・配置・サイズ（Watch 専用 UX の設計で確定・H-PP06）
+> - **既存実装**：未着手（PP-14 と同じ検索）
+> - **依存**：PP-14・PP-16
+> - **検証条件**：Watch 実機で文字盤と Smart Stack に表示され、タップで Watch アプリの該当画面が開く
+
+**PP-16 iPhone と Apple Watch の同期（PP 正本 §4：306〜313 行）**
+
+> - **採用**：iPhone の予定とリマインダーを Watch に反映・持ち物と買い物リストのチェック状態を同期・Watch 側の変更を iPhone へ反映・オフラインで同期済みの情報を見る・通信が戻った時に同期・**競合した時に安全に整合する**・Pro+ の権利を反映・データ保護
+> - **未決定**：Watch 側の保存構造と同期方式（技術設計で確定）
+> - **禁止**：既存データを壊す移行
+> - **既存実装**：未着手（PP-14 と同じ検索）
+> - **依存**：PP-20・PP-05・PP-06・PP-02・PP-03
+> - **検証条件**：iPhone と Watch で同じ項目を同時に変えた時に、決めた規則どおりに整合し、データが消えない。契約が切れた時に Watch の表示も制限される
+
+**関わる共通要件の写し**
+
+- PP-19（PP 正本 336・337・339 行）：「対象：…・ウィジェットの案・Apple Watch 専用画面の案。」「iOS の通知・GPS・StoreKit・ウィジェットのネイティブの動作・Watch 実機の動作は、**Web プレビューで検証完了にしない。** UI の確認と実機の機能検証を分ける」「Watch・ウィジェットの案は Web では「画面の案」までしか確かめられない」
+- PP-20（PP 正本 344 行）：「…iPhone と Watch の同期の競合を防ぐ・**Pro+ の契約終了でデータを勝手に削除しない**・機種変更・復元・バックアップを考える…」
+- PP 正本 §6-3（430 行）：「…ウィジェットのサイズ・契約終了後のウィジェットの制限の形（閲覧のみか非表示か・PP-13）…Watch の保存構造と同期方式…」
+- H-PP06（PP 正本 §6-1：415 行）：「Watch 専用 UX と文字盤・Smart Stack の表示の種類の承認（AI が設計案を作った後）」
+- 索引 §1 D5（63 行）：「**初回13言語**：ja・en・ko・zh-Hans・zh-Hant（台湾）・th・es・fr・de・pt・id・vi・it。対象は画面・権限の説明・ネイティブの表示・課金画面・ヘルプ・エラー・通知・ウィジェット・Watch・ストアの文章と素材・LP。…」
+- 索引 §3（132〜143 行）：PP-12・12-A・12-B・12-C・PP-13・PP-14・14-A・14-B・14-C・14-D・PP-15・PP-16 の13行。区分はすべて「初回」・状態はすべて「未着手」・PP-13 以外の HR は「待ち:H-X04」
+- 索引 §4 H-X04（248 行）：「ウィジェットと Watch はネイティブの target と実機が要る。今の PC（Windows）では build・実機確認ができない。EAS の枠（12月は残り13）も使う」・推奨「EAS Build＋Human の実機。コードと設定は AI が先に作る」・止まらないもの「設計・Swift のコード・config plugin・データ共有の層・iPhone 側の機能」
+
+> 発注文は PP-13 を「データ共有と関連の要求」、PP-15 を「Watch の表示の種類」と呼んでいる。正本の名前は PP-13＝「ウィジェットの権限制御」、PP-15＝「文字盤（コンプリケーション）・Smart Stack」。本書は正本の名前を使い、データ共有の方式は PP-12 の依存「アプリとウィジェットのデータ共有の方式」と PP-16 として §3 で扱う（§9 #10）。
+
+### 1-2. 要求ごとの表（表示・操作・プラン・失効後・13言語・多通貨）
+
+記号：**正本**＝正本に書いてある／**設計**＝正本に無く本書で決めた／**H**＝正本に無く Human に確認（§8）。
+
+| ID | 表示するもの | 操作 | プランの条件 | 失効後 | 13言語 | 多通貨 |
+|---|---|---|---|---|---|---|
+| PP-12-A | 価格カメラ・翻訳・買い物記録・カレンダーへの入口（**正本**） | タップで該当画面（**正本**）。小さいサイズは行き先1つ（**設計**：§4-2） | 全プラン。行き先の画面が各プランの権限に従う（**正本**） | 変わらない（Pro+ 専用ではない）（**設計**：world-data §6-2 の行と同じ） | ボタンの名前は射影の文字（JS）、ギャラリーの名前は生成した文字（**設計**：§3-6） | 金額を出さない（**設計**） |
+| PP-12-B | 買い物リスト・持ち物リスト・未完了の項目・チェック状態。表示する対象を利用者が選ぶ（**正本**）。対象の選び方はウィジェットの設定（**設計**：§4-3） | タップで該当のリスト（**正本**：検証条件）。ウィジェット上のチェックは**正本で未決定** → 推奨は iOS 17 以上で App Intent による操作の記録（**H**：H-AW08） | Pro+（`full`）だけ中身（**正本**）。無料版・Pro は案内1行（**設計**：world-data §6-2「案内だけ」） | 中身を出さない（world-data §6-2・INV-19）。ux01 では未決（**H**：H-AW10） | 項目名は利用者の入力のまま。見出し・件数の文は JS（**設計**） | 金額を出さない。買い物リストは価格を持たない（PP 正本 PP-06・world-data §5-2 `ListItem` に金額の欄なし） |
+| PP-12-C | リマインダー・旅行の準備・直近の重要な予定・今日の確認事項（**正本**） | タップで今日の予定・リマインダー（**正本**：検証条件）。リマインダーの完了をウィジェットで押すか（**H**：H-AW08） | Pro+ だけ中身（**正本**） | 中身を出さない（同上） | 予定の時刻は JS が旅行先の時刻帯で文字にする・残り時間は Swift の標準の書式に言語を渡す（**設計**：§3-6） | 金額なし（**設計**） |
+| PP-13 | ―（PP-12 の権限の規則） | 操作の経路でも権限を守る（**正本**）：ウィジェットの操作は射影が `full` で有効期限の中の時だけ受け、アプリが反映の時にもう一度検査（**設計**：§3-5） | Pro+ | 表示・操作を制限・データを消さない・古いキャッシュを出さない・再契約で戻る（**正本**）。古いキャッシュ対策は有効期限 `validUntil`（**設計**：§3-4・**H**：H-AW11） | ― | ― |
+| PP-14（全体） | Watch 専用の画面構成（**正本**）。構成案は §5-1（**H**：H-PP06） | 閲覧・確認が中心。14-B〜D はチェック（**正本**）。作る・消す・文を変えるは Watch に置かない（**設計**：world-data §5-5 と同じ） | Pro+ だけ中身（world-data §6-2） | 中身を出さない・Watch の中の控えを消す・Watch からの操作は捨てる（**設計**：world-data §6-2 に足す） | 中身は JS が作った文字・Watch の固定の文字は生成（**設計**） | 金額なし（**設計**） |
+| PP-14-A | 日付切り替え・時刻順・スクロール・Digital Crown・予定の詳細・場所・メモ・次の予定・関連するリマインダー（**正本**） | 閲覧だけ（**正本**：「Watch で閲覧・確認を中心」） | Pro+ | 同上 | 日付・時刻は JS で文字にした値と ISO の両方を渡す（**設計**） | なし |
+| PP-14-B | 今日の確認・直近の予定・通知の内容・完了の状況（**正本**） | 必要なチェックの操作＝完了（**正本**）。取り消し（完了を戻す）は world-data の操作の種類に無い（**H**/§9 #4） | Pro+ | 同上 | 同上 | なし |
+| PP-14-C | 持ち物の一覧・未チェックの持ち物・出発前と帰国前の確認（**正本**） | チェックの変更（**正本**） | Pro+ | 同上 | 分類の名前（固定のキー）は JS（**設計**） | なし |
+| PP-14-D | 買い物リストの表示・未購入品・日常の買い物にも対応（**正本**） | 購入済みのチェック（**正本**）。「記録として保存」は Watch に出さない（**設計**：保存の画面は iPhone だけ・H-PP05 の導線） | Pro+ | 同上 | 同上 | 価格を持たない（PP-06） |
+| PP-15 | 次の旅行の予定・集合までの残り時間・リマインダー・未チェックの持ち物・買い物リストの未購入数（**正本**：候補）。種類・配置・サイズは H-PP06（**正本**）。案は §5-4 | タップで Watch アプリの該当画面（**正本**） | Pro+ だけ中身（**設計**：world-data §6-2「Watch のアプリ・文字盤」） | 中身を出さない（同上） | 残り時間は Swift の標準の書式に言語を渡す（**設計**） | なし |
+| PP-16 | ― | iPhone → Watch の反映・Watch → iPhone の反映・オフラインで見る・戻った時に同期・競合で安全に整合（**正本**）。規則は §3-7（後勝ちは world-data §5-5） | Pro+ の権利を反映（**正本**） | Watch の表示も制限（**正本**） | ― | ― |
+
+---
+
+## 2. 方式の比較
+
+### 2-1. 候補
+
+| 記号 | 候補 | 中身 |
+|---|---|---|
+| A | `expo-widgets`（Expo の公式の package） | ウィジェットを JS（`'widget'` の印・`@expo/ui/swift-ui` の部品）で書く。config plugin が拡張の target と App Group を作る |
+| B | `@bacons/apple-targets`（Expo の外の config plugin） | `targets/<名前>/expo-target.config.js` と Swift のファイルで、ウィジェット・Watch アプリ・Watch の文字盤などの target を作る |
+| C | 自作の config plugin | `withXcodeProject` などで target を足す処理を自分で書く |
+| D | prebuild をやめて `ios/` を持つ（bare） | Xcode のプロジェクトを repo に置き、target を直接足す |
+| A+B | ウィジェットは A、Watch と文字盤は B | 2つの plugin を併用 |
+
+### 2-2. 比較（各主張の出典は右端。番号は §10）
+
+| 観点 | A expo-widgets | B apple-targets | C 自作の plugin | D ios を持つ | 出典 |
+|---|---|---|---|---|---|
+| 公式か | 公式。SDK 56 で stable（「SDK 56 promotes expo-widgets to stable.」） | 外部（作者は個人の repo。Expo の公式の文書に載っていない＝**未確認**：公式の扱いの記載を見つけられなかった） | 自分 | 公式の仕組みの外 | [S3][S4][S6] |
+| Watch アプリ（PP-14）・文字盤（PP-15） | **作れない**（Watch アプリ・文字盤を作る記載が無い。文書の watchOS の語は、Live Activity の小さい表示が「CarPlay and WatchOS」に出るという説明だけ） | 種類 `watch`（Watch App with companion iOS App）・`watch-widget`（Watch Face Complication）がある。ただし「I haven't tested all of these and they may not work.」 | 作れる（全部を自分で書く） | 作れる（Xcode が要る） | [S1][S3][S6] |
+| ウィジェットの書き方 | JS（hooks・async・import を使えない。別の JS の実行環境で動く） | Swift・SwiftUI | Swift | Swift | [S1][S6] |
+| 行ごとの行き先（PP-12 の検証条件「タップで該当画面」） | `widgetURL` は1つのウィジェットに1つ（`@expo/ui` の modifier）。行ごとの `Link` は**未確認** | SwiftUI の `widgetURL`・`Link` をそのまま使える | 同 B | 同 B | [S2][S12] |
+| ウィジェットの操作を元のデータへ反映（PP-13） | Button の `onPress` は新しい props を返す。アプリへ伝える `addUserInteractionListener` は「only fires while the app process is alive」＝アプリが動いていない時の操作は元のデータへ届かない | App Intent（iOS 17）の `perform()` を Swift で書き、App Group へ操作の記録を書ける | 同 B | 同 B | [S1][S13] |
+| Continuous Native Generation | 対応（plugin が prebuild で target を作る） | 対応（「all the benefits of Continuous Native Generation」・Swift は `ios/` の外の `targets/`） | 対応（書き方次第） | **不可**：`ios/` があると「Expo Build will not run Prebuild」。`app.config.js` の variant（`dev-isolated` の bundle ID）と QA の検査が native に反映されなくなる | [S1][S6][S8] |
+| EAS Build の署名 | 文書に記載なし（**未確認**） | 「The codesigning is theoretically handled entirely by EAS Build.」plugin が `extra.eas.build.experimental.ios.appExtensions` を書く（5.0.0 の `build/with-eas-credentials.js` で確認） | 自分で `appExtensions` を書く | EAS CLI が Xcode のプロジェクトから「automatically detect」 | [S6][S7][S9] |
+| `appExtensions` の扱い | ― | ― | ― | ― | EAS は CNG の申告を「(experimental support)」と書く [S7] |
+| App Group | plugin の `groupIdentifier`（既定 `group.<bundle ID>`） | アプリの `ios.entitlements['com.apple.security.application-groups']` を target へ写す | 自分で | 自分で | [S1][S6] |
+| New Architecture（RN 0.85） | 拡張の中は別の JS の実行環境。アプリ本体の New Architecture とは別 | target は RN を使わない（Swift だけ）。影響なし | 同 B | 同 B | [S1][S6] |
+| 版の相性 | SDK 56 の版（文書の推奨 `~56.0.27`） | 5.0.0（2026-07-17）。依存に `@expo/prebuild-config ~55.0.6`（SDK 55 系）。**SDK 56 との相性は未確認** | ― | ― | [S1][S10] |
+| Windows での開発 | JS だけで書ける。ただし拡張の中の動作は build と実機でしか確かめられない | Swift は Windows で型の検査ができない（§6-2）。設定は node で確かめられる | 同 B。Xcode のプロジェクトの変更を確かめる道がさらに少ない | pbxproj を Windows で直すのは危うい（Xcode が無い） | [S11] |
+| 保守 | Expo の版と一緒に更新される | 作者1人に依存。リリースは 2026-07-17 から無い | 全部自分 | 全部自分・Expo の更新のたびに native の差分を手で合わせる | [S10] |
+| リスク | Watch を作れない。操作の反映ができない | 署名・Watch が未検証。SDK 56 との相性 | 工数が最大。Xcode のプロジェクトの形の誤り | variant の仕組みが崩れる | |
+| A+B 併用のリスク | 2つの plugin が同じ pbxproj を書き、`appExtensions` に両方が書き、App Group の既定の ID が違い得る（A：`group.<bundle ID>`・B：アプリの entitlements の写し）。衝突は**未確認** | | | | [S1][S6] |
+
+### 2-3. 推奨：B（`@bacons/apple-targets` で3つの target を作る）
+
+理由：
+1. Watch アプリと文字盤は A では作れないので、B か C は必ず要る。B ならウィジェットも同じ仕組みで作れ、App Group・署名の申告・target の作り方が1つにまとまる（A+B の衝突を避ける）
+2. PP-12 の「タップで該当画面」（行ごとの行き先）と PP-13 の「チェックの変更はアプリの元データへ反映」「操作の経路でも権限を守る」を、Swift の `Link`・App Intent で満たせる。A ではこの2点を文書で確かめられなかった
+3. CNG を保てる（`app.config.js` の variant と QA の検査を変えずに済む）。D はこれを壊す
+4. C より工数が小さい。B が動かない時に C へ移っても、`targets/` の Swift はそのまま使える（target の作り方だけを差し替える）
+
+退けた案：A（Watch を作れない・操作の反映の道が無い）／D（CNG の仕組みが崩れる）／C を最初から（工数が大きい。B の失敗の時の代わりの案として残す）／A+B（衝突の恐れ）。
+
+最初の EAS Build で確かめること（§6-4）：apple-targets 5.0.0 が SDK 56 で prebuild できるか・3つの target の署名・App Group・Watch アプリが iPhone のアプリと一緒に入るか。
+
+---
+
+## 3. データの共有
+
+### 3-1. 全体の流れ
+
+```
+iPhone アプリ（JS・正本：proplus-v2.json）
+  ├─ buildWidgetSnapshot(...)  → App Group: widget-snapshot-v1.json ──→ ウィジェット（読むだけ）
+  │      └─ modules/apple-companion.reloadWidgets()（WidgetCenter）
+  ├─ buildWatchContext(...)    → WCSession.updateApplicationContext ──→ Watch アプリ（Watch の中に控えを保存）
+  │                                                                     └─ Watch の App Group → 文字盤（読むだけ）
+  └─ drainOps() ← App Group: ops/*.json ←┬─ ウィジェットの App Intent（iOS 17+）が書く
+                                          └─ modules/apple-companion（WCSession の受け手）が書く ← Watch の transferUserInfo
+        └─ applyWatchOps(state, ops, access) → 保存 → 射影を書き直す
+```
+
+- **iPhone が正本**（world-data §5-5・D-17）。ウィジェットと Watch は射影を読むだけで、変更は操作の記録として iPhone へ送る
+- **iPhone の App Group は Watch の端末には届かない**（別の端末）。Watch アプリと Watch の文字盤の拡張は、**Watch の中で別の共有の場所**（同じ ID の App Group を Watch 側の bundle にも付ける：§8 H-AW03）を使う。Apple の見本も「受け取ったデータを共有の UserDefaults に置いて文字盤の timeline を再読み込み」の形（[S15]）
+
+### 3-2. 射影の型（TypeScript の型の案）
+
+置き場：`src/lib/proplus/apple-projection-core.ts`（新規・純粋関数・import は型と純粋な core だけ）。world-data §5-5 の `buildWidgetSnapshot` の**形を広げる**（版 1 のまま。world-data の第2版は中身の形を細かく決めていないので、ここで決める。食い違いは §9 #1・#2）。
+
+```ts
+// 共通の外枠（ウィジェット・Watch の両方）
+export const PROJECTION_VERSION = 1;
+export type ProjectionLocked = 'none' | 'not_proplus' | 'expired_view_only' | 'hidden' | 'blocked';
+export type ProjectionEnvelope = {
+  version: 1;
+  generatedAt: string;            // UTC ISO 8601
+  validUntil: string | null;      // UTC ISO。この時刻を過ぎたら受け手は locked として扱う（§3-4）。locked の時は null
+  access: ProPlusAccess;          // 'hidden' | 'upsell' | 'read_only' | 'full'（proplus-access-core.ts:12）
+  locked: boolean;                // access !== 'full' || 読み込みが ok でない（INV-19・INV-23）
+  lockedReason: ProjectionLocked; // 案内の文を選ぶため（中身は出さない）
+  lang: AppLanguage;              // 文字を作った言語（13言語のどれか）
+  variant: 'prod' | 'dev-isolated';
+  links: DeepLinks;               // scheme まで含めた URL（§4-5。Swift 側で組み立てない）
+  labels: Record<LabelKey, string>; // その時の言語で作った見出し・件数の文（§3-6）
+};
+
+export type DeepLinks = {
+  camera: string; translate: string; history: string; calendar: string; plans: string;
+  schedule: string; reminders: string; packing: string; shopping: string;
+};
+
+// 予定の1行（ウィジェット・Watch 共通）
+export type ProjEvent = {
+  id: string;
+  title: string;                  // ≤80（EVENT_TITLE_MAX）。利用者の入力のまま
+  startsAt: string;               // UTC ISO（localToDate で絶対時刻にした値。終日は旅行先のその日の 00:00）
+  endsAt: string | null;
+  allDay: boolean;
+  timeText: string;               // 旅行先の時刻帯での表示（formatEventTime の結果。例 "09:30–11:00"）
+  dateLocal: string;              // YYYY-MM-DD（旅行先）
+  tz: string;                     // IANA
+  link: string;                   // 予定（その日）を開く URL
+};
+
+export type ProjReminder = {
+  id: string; title: string;       // ≤80
+  fireAt: string | null;           // UTC ISO（鳴る時刻。無効なら null）
+  timeText: string | null;
+  done: boolean;
+  eventId: string | null;
+};
+
+export type ProjListItem = {
+  id: string; title: string;       // ≤80
+  listKind: 'packing' | 'shopping';
+  checked: boolean;
+  category: string | null;         // 持ち物は固定のキーを JS が訳した文字。買い物は自由な文字（≤30）
+  phase: 'before_departure' | 'before_return' | null;
+  tripId: number | null;           // 買い物の日常のリストは null
+};
+
+// ウィジェット用（App Group のファイル widget-snapshot-v1.json）
+export type WidgetSnapshotV1 = ProjectionEnvelope & {
+  kind: 'widget';
+  quickLaunch: true;               // A は全プラン
+  trip: { id: number; name: string } | null;   // locked の時は null
+  today: { dateLocal: string; tz: string } | null;
+  events: ProjEvent[];             // 今日と次の予定。最大 WIDGET_MAX_EVENTS（10）
+  reminders: ProjReminder[];       // 今日の未完了。最大 10
+  packing: { items: ProjListItem[]; total: number; unchecked: number };   // 未チェックを先に最大 10
+  shopping: { items: ProjListItem[]; total: number; unchecked: number };  // 同上（旅行の分＋日常の分）
+  timelineHints: string[];         // UTC ISO。ウィジェットが entry を置く時刻（予定の開始・日付の変わり目・validUntil）最大 24
+};
+
+// Watch 用（WCSession の applicationContext に JSON の文字列1つで入れる）
+export type WatchContextV1 = ProjectionEnvelope & {
+  kind: 'watch';
+  trip: { id: number; name: string; startDate: string | null; endDate: string | null } | null;
+  days: { dateLocal: string; label: string }[];         // 日付切り替えの一覧（旅行の期間。最大 60 日）
+  events: (ProjEvent & { placeName: string | null; memo: string; reminderIds: string[] })[]; // 旅行の期間の生きている予定。memo は先頭 300 文字
+  reminders: ProjReminder[];       // 有効なもの（今日以降と今日完了したもの）最大 100
+  packing: ProjListItem[];         // 旅行の持ち物の全部（最大 300）
+  shopping: ProjListItem[];        // 旅行の買い物＋日常の買い物（最大 300）
+  ack: { opId: string; result: 'applied' | 'stale' | 'rejected_locked' | 'missing' }[]; // 直近 100 件
+};
+```
+
+- **入れないもの**（最小限）：金額・レート・記録（`conversion_history`）・写真・添付・位置の座標・メモ（旅行メモ PP-04）・AI の内容・利用者 ID。予定のメモ（`memo`）は Watch にだけ 300 文字まで（PP-14-A「メモ」）。場所は名前だけ（座標を送らない）
+- `locked` の時は `trip`・`events`・`reminders`・`packing`・`shopping`・`days` を**空**にする（INV-19。題名を1つも残さない）。`labels` は案内の文だけ・`links` は残す（プランの画面へ行ける）
+
+### 3-3. 例（JSON）
+
+ウィジェット（Pro+・契約中）：
+
+```json
+{
+  "version": 1, "kind": "widget",
+  "generatedAt": "2026-12-20T00:10:00.000Z", "validUntil": "2026-12-27T00:10:00.000Z",
+  "access": "full", "locked": false, "lockedReason": "none",
+  "lang": "ja", "variant": "prod",
+  "links": {
+    "camera": "travelratecameraapp://x/camera", "translate": "travelratecameraapp://x/translate",
+    "history": "travelratecameraapp://x/history", "calendar": "travelratecameraapp://x/calendar",
+    "plans": "travelratecameraapp://x/plans", "schedule": "travelratecameraapp://x/trip/schedule",
+    "reminders": "travelratecameraapp://x/trip/reminders", "packing": "travelratecameraapp://x/trip/packing",
+    "shopping": "travelratecameraapp://x/trip/shopping"
+  },
+  "labels": { "quick.camera": "カメラ", "quick.translate": "翻訳", "quick.history": "記録", "quick.calendar": "カレンダー",
+              "list.packing": "持ち物", "list.shopping": "買い物リスト", "list.uncheckedCount": "未チェック 3",
+              "today.title": "今日の確認", "today.next": "次の予定", "empty.events": "今日の予定はありません" },
+  "quickLaunch": true,
+  "trip": { "id": 12, "name": "パリ 2026冬" },
+  "today": { "dateLocal": "2026-12-20", "tz": "Europe/Paris" },
+  "events": [
+    { "id": "e1", "title": "ルーブル美術館", "startsAt": "2026-12-20T08:30:00.000Z", "endsAt": "2026-12-20T11:00:00.000Z",
+      "allDay": false, "timeText": "09:30–12:00", "dateLocal": "2026-12-20", "tz": "Europe/Paris",
+      "link": "travelratecameraapp://x/trip/schedule?date=2026-12-20&event=e1" }
+  ],
+  "reminders": [ { "id": "r1", "title": "集合 ホテルのロビー", "fireAt": "2026-12-20T07:45:00.000Z", "timeText": "08:45", "done": false, "eventId": "e1" } ],
+  "packing": { "items": [ { "id": "p1", "title": "充電器", "listKind": "packing", "checked": false, "category": "電子機器", "phase": "before_return", "tripId": 12 } ], "total": 18, "unchecked": 3 },
+  "shopping": { "items": [], "total": 0, "unchecked": 0 },
+  "timelineHints": [ "2026-12-20T08:30:00.000Z", "2026-12-20T23:00:00.000Z", "2026-12-27T00:10:00.000Z" ]
+}
+```
+
+ウィジェット（Pro+ の失効の後・データあり）：
+
+```json
+{
+  "version": 1, "kind": "widget", "generatedAt": "2027-01-05T03:00:00.000Z", "validUntil": null,
+  "access": "read_only", "locked": true, "lockedReason": "expired_view_only",
+  "lang": "en", "variant": "prod",
+  "links": { "camera": "travelratecameraapp://x/camera", "translate": "travelratecameraapp://x/translate",
+             "history": "travelratecameraapp://x/history", "calendar": "travelratecameraapp://x/calendar",
+             "plans": "travelratecameraapp://x/plans", "schedule": "travelratecameraapp://x/trip/schedule",
+             "reminders": "travelratecameraapp://x/trip/reminders", "packing": "travelratecameraapp://x/trip/packing",
+             "shopping": "travelratecameraapp://x/trip/shopping" },
+  "labels": { "quick.camera": "Camera", "quick.translate": "Translate", "quick.history": "Records", "quick.calendar": "Calendar",
+              "locked.expired": "Open the app to view your Pro+ data" },
+  "quickLaunch": true, "trip": null, "today": null, "events": [], "reminders": [],
+  "packing": { "items": [], "total": 0, "unchecked": 0 }, "shopping": { "items": [], "total": 0, "unchecked": 0 },
+  "timelineHints": []
+}
+```
+
+Watch からの操作（world-data §5-5 の形のまま。`transferUserInfo` の辞書に JSON の文字列で入れる）：
+
+```json
+{ "opId": "8f1c…", "kind": "check_list_item", "targetId": "p1", "at": "2026-12-20T09:02:11.000Z", "deviceId": "watch-3b2e…" }
+```
+
+### 3-4. 版・有効期限・大きさ・書く契機
+
+**版**：`version: 1`。受け手（Swift）は `version > 1` を読まず「iPhone のアプリを更新してください」の固定の文を出す（world-data の `newer_version` と同じ考え）。版を上げるのは欄の意味を変える時だけ。欄を足すだけなら版 1 のまま（受け手は知らない欄を無視する）。
+
+**有効期限 `validUntil`（PP-13「古いキャッシュから情報が漏れない」）**：失効の後に iPhone のアプリが開かれないと、射影は `full` のまま残る。そこで
+- `validUntil` は、権利の期限 `E`（RevenueCat の `expirationDate`：`useProPlanDetails()`・`src/hooks/use-purchases.ts:374`）が**今より後の時だけ** `min(E, generatedAt + PROJECTION_MAX_AGE_DAYS)`、それ以外（期限が無い・DEV の切り替え・取れない・**権利が有効なのに期限が過去**）は `generatedAt + PROJECTION_MAX_AGE_DAYS`。`access` が `full` かどうかは権利の有無（`getProPlusAccess`）だけで決め、期限の時刻では決めない（PP-13「契約中は使える」）
+  - 理由：請求の再試行・猶予期間の間は権利が有効のまま期限の値が動く。RevenueCat の文書は「Grace periods will extend expiration dates」と書き、一方で「Until then, RevenueCat reflects the store's last known expiration」（店から猶予の報告が届くまでは前の期限のまま）とも書く（[S21]）。期限が過去の値で届いても、契約中の人のウィジェットと Watch を locked にしない。猶予中の `expirationDate` の実際の値は Sandbox で**未確認**
+- `PROJECTION_MAX_AGE_DAYS` は **7**（案。値は `src/config/` の1か所。H-AW11）
+- ウィジェットは `validUntil` の時刻に timeline の entry を置き、そこから先は locked の表示にする（再読み込みの予算を使わない：timeline の先の entry）。Watch と文字盤も同じ時刻で locked にし、Watch は控えの中身を消す（§5-6）
+- 代償：契約中でも、7日アプリを開かないとウィジェット・Watch が案内の表示になる（開けば戻る）。自動更新の購読は期限の後に更新されても、アプリを開くまで分からないため
+- 権利の取り消し（返金など）が7日の間に起きても、最長7日は前の内容が出る（限界。§9-4）
+
+**大きさの上限**：ウィジェットの射影 32KB・Watch の context 128KB（UTF-8 の JSON の長さ）。Apple の文書で applicationContext の上限を確かめられなかった（**未確認**）ので、自前の上限を置き、node のテストで検査する。超える時は次の順で削る：Watch の `memo` を 100 文字へ → 今日より前の予定 → 完了したリマインダー → チェック済みの項目。削った時は `labels` に「一部だけ表示」の文を入れる。
+
+**書く契機**（どれも iPhone のアプリが前面にある時に起きる）：
+1. Pro+ のデータの保存の後（store の `apply` が成功した後。1秒の debounce）
+2. アクセスの変化（購入・復元・失効の検出・DEV の切り替え・PX-06 の削除）
+3. 起動・前面への復帰（日付が変わっていれば作り直す）
+4. アプリの言語の変更・使用中の旅行の切り替え
+5. `drainOps` で操作を反映した後
+- **中身が前と同じなら書かない・再読み込みを頼まない**（射影の JSON の内容から作った値で比べる。`generatedAt` は比べない）
+- Apple の文書：アプリが前面にある時のウィジェットの再読み込みは予算に数えない（[S14]）。だから前面の時だけ頼めば予算を減らさない
+
+**書き方**：`expo-file-system`（`package.json:14`）の `Paths.appleSharedContainers['<App Group ID>']` へ、`.tmp` に書いてから置き換える。App Group の entitlement が前提（[S5]）。Watch へは `modules/apple-companion` の `updateWatchContext(json)`。
+
+**失効した時（閲覧のみ・消す）**：
+- アクセスが `full` でなくなったら、locked の射影を**すぐ**書き、ウィジェットを再読み込み・Watch へ locked の context を送る。**データ（`proplus-v2.json`）は消さない・書き換えない**（INV-14）
+- PX-06（Pro+ のデータを全部消す）：world-data §5-3 の手順の「App Group の射影を消す」を、①`widget-snapshot-v1.json` を消して locked の射影を書く ②`ops/` の中を消す ③Watch へ `lockedReason: 'hidden'` ではなく空の context（`trip: null`）を送り、Watch の控えを消させる、に具体化する
+- 再契約：次の書く契機（購入・復元の後）で `full` の射影に戻る。データは消していないので元に戻る
+
+**オフライン時の扱い（PP-13「オフライン時の扱いを設計する」）**：
+- ウィジェットも Watch も**自分では通信しない**。表示は最後に受けた射影だけで決まる。アクセスは「アプリが最後に判定した `access`」と `validUntil` で決まり、通信が無くても `validUntil` を過ぎれば locked になる（通信の有無で権限が緩まない）
+- iPhone のアプリの権利の判定（RevenueCat の `customerInfo`）がオフラインで最後の値のままの時は、射影もその値のまま（アプリの画面と同じ判定。ウィジェットだけ別の判定をしない）
+- ウィジェットの App Intent（チェック）はオフラインでも App Group の `ops/` に書ける（端末の中だけの処理）。反映はアプリが次に前面に来た時
+- Watch はオフライン（iPhone が近くに無い）でも、控えの閲覧とチェックができる（§3-7）
+
+### 3-5. 操作の記録（ウィジェット・Watch → iPhone）と権限
+
+- 型は world-data §5-5 のまま：`{ opId, kind: 'check_list_item' | 'uncheck_list_item' | 'complete_reminder', targetId, at, deviceId }`。反映は world-data の `applyWatchOps(state, ops, access)`（W-12）
+- **受け手（ウィジェット・Watch）の検査**：射影が `locked` でなく、今が `validUntil` より前で、対象の id が射影にある時だけ操作を受ける。それ以外は操作を作らず「iPhone で開く」の行き先へ
+- **iPhone の検査（必ずもう一度）**：`applyWatchOps` が `access !== 'full'` の時は全部捨てる（world-data §5-5）。受け手の検査だけを信じない（PP-13「操作の経路でも権限を守る」）
+- **置き場**：App Group の `ops/` に1操作1ファイル（`<at>-<opId>.json`）。書くのはウィジェットの App Intent（iPhone の中）と `modules/apple-companion`（Watch から届いた時）。読むのは JS の `drainOps`（起動・前面復帰・ネイティブからの知らせ）。**反映して保存できた後で**ファイルを消す（保存に失敗したら残し、次に流す。`opId` の重複は world-data の kv `proplus_watch_ops_v1` で捨てる）
+- `deviceId`：iPhone のウィジェットは App Group に1回作る `widget-<UUID>`、Watch は Watch の中に1回作る `watch-<UUID>`
+- `ack`：反映の結果（`applied`・`stale`＝後勝ちで負けた・`rejected_locked`・`missing`＝対象が無い/論理削除）を Watch の context に直近100件入れる。Watch は届いた ack で未反映の操作の一覧から外す（§3-7）
+
+### 3-6. 言語と時刻の表記（13言語の辞書を Swift に二重に持たない）
+
+| 文字の種類 | 作る所 | 方法 |
+|---|---|---|
+| 射影の中の見出し・件数・案内・日付の名前・時刻の文 | JS | 既存の `translate(dicts, language, key, params)`（`src/i18n/i18n-core.ts:177`）と `formatEventTime`（`trip-events-core.ts:238`）で、その時のアプリの言語の文字にして `labels`・`timeText` に入れる。キーの名前空間は world-data §8-1 の `proplus.widget.*`・`proplus.watch.*` |
+| 利用者が入れた題名・メモ | ― | そのまま（訳さない） |
+| ウィジェットのギャラリーの名前と説明・設定の項目名・射影がまだ無い時の文・Watch の同期の前の文・文字盤の placeholder・App Intent の名前 | ネイティブ（JS が動く前に出る） | **生成**：`scripts/apple/gen-strings.mjs` が `src/i18n/dict/*.ts` の `apple.*` の名前空間だけを読み、各 target の `Localizable.xcstrings` を作る。生成物は commit し、`npm test` が「全13言語にキーがある」「生成物が最新」を検査する。辞書の正本は `src/i18n/dict` だけ |
+| 残り時間（「あと 25 分」） | Swift | `Text(timerInterval:)`・`Text(date, style: .relative)`（再読み込みなしで進む：[S14] の考え）。言語は `.environment(\.locale, Locale(identifier: lang))` で射影の `lang` に合わせる |
+
+- ギャラリーの文は iOS の言語（端末・アプリ別の言語の設定）で選ばれ、射影の文はアプリの言語で作られる。アプリの中で言語を変えられる Build（今は開発用だけ：`canSwitchLanguageInApp`・`i18n-core.ts:216`）では、2つが違って見えることがある（§9 #12）
+- `xcstrings` の言語の名前：`ja en ko zh-Hans zh-Hant th es fr de pt id vi it`（`app.config.js:16` の `IOS_APP_LANGUAGES` と同じ並び）。`pt` はブラジルの語彙（索引 H-X11 (1) の推奨と同じ）
+- 13言語の文字切れ（UX-03）は Web の試作の格子（`#lang=`・ux01 §9 と同じ方式）で先に見て、実機で確かめる
+
+### 3-7. Watch への送り方・iPhone が近くに無い時・競合の規則（PP-16）
+
+| API | 向き | 使う物 | 理由（Apple の文書 [S16]） |
+|---|---|---|---|
+| `updateApplicationContext` | iPhone → Watch | `WatchContextV1`（全部） | 「現在の状態」を送る。前の未配達の分は上書きされる＝いつも最新の1つだけが届く |
+| `transferUserInfo` | Watch → iPhone | 操作の記録（1件ずつ） | 配達が保証され、順に届く。iPhone のアプリが動いていない時も後で届く |
+| `sendMessage` | 使わない（初回） | ― | 相手が「reachable」の時だけ。Watch から送ると iPhone のアプリを背景で起こす。即時性が要るのは iPhone の画面を開いている時だけで、その時は context の更新で足りる |
+| `transferCurrentComplicationUserInfo` | 使わない | ― | 文字盤は Watch アプリが context を受けた時に timeline を再読み込みする（[S15] の見本の形） |
+
+- **iPhone が近くに無い時**：Watch は最後に受けた context（Watch の中の控え）を見せ、「最終同期 12:34」を出す。チェック・完了は Watch の中ですぐ表示に反映し（楽観的）、操作を未送信の一覧（outbox）に入れて `transferUserInfo` に渡す。つながったら OS が届ける
+- **iPhone の受け取り**：`modules/apple-companion` が `ExpoAppDelegateSubscriber`（[S18]）で起動の時に `WCSession` を有効化し、`didReceiveUserInfo` で操作を App Group の `ops/` に書く（JS が動いていなくても失われない）。JS が動いていれば知らせ、`drainOps` が反映する。iOS が Watch からの `transferUserInfo` で iPhone のアプリを背景で起こすか・その時に JS が動くかは**未確認**（動かなくても、次に前面に来た時に反映する）
+- **競合の規則**：world-data §5-5 のとおり、**iPhone が正本・後勝ち**（`op.at` が対象の行の `updatedAt` より新しい時だけ反映。同じ時刻は `deviceId` の文字列の大きい方。論理削除されていれば捨てる）。Watch は context を受けたら、その中の状態を正とし、outbox の操作のうち `ack` に出たものを外す。`ack` が `stale`・`missing`・`rejected_locked` の時は、表示を context の値に戻す（短い通知の文：「iPhone 側の変更を使いました」）
+  - **データが消えない**：操作は状態を上書きするだけで、項目を作る・消す操作は Watch に無い。負けた操作は捨てても元のデータは残る
+  - 規則の細部の懸念（行の `updatedAt` と比べると、iPhone で題名だけを直した後に届いた Watch のチェックが負ける）は §9 #3
+- **時刻のずれ**：`at` は送り手の端末の時刻。Watch と iPhone の時刻は通常そろうが、ずれは検査できない（§9-4）
+
+### 3-8. ウィジェットの更新を JS から頼む道
+
+`modules/apple-companion`（Swift・iOS）の関数 `reloadWidgets(kinds?: string[])` が `WidgetCenter.shared.reloadTimelines(ofKind:)`（[S14]）を呼ぶ。kind は `TabirateQuickLaunch`・`TabirateMyList`・`TabirateToday`。A（クイック起動）は言語・プランが変わった時だけ、B・C は中身が変わった時。
+
+```ts
+// modules/apple-companion/index.ts（案。iOS でだけ動的に読み込む＝storekit-proof と同じ規律）
+export type AppleCompanion = {
+  reloadWidgets(kinds?: string[]): void;
+  updateWatchContext(json: string): Promise<'sent' | 'no_watch' | 'not_installed' | 'inactive'>;
+  pendingOpCount(): Promise<number>;            // ops/ の件数（JS の drain の契機）
+  addOpsListener(cb: () => void): { remove(): void }; // Watch から届いた時の知らせ（JS が動いている時だけ）
+  watchState(): Promise<{ paired: boolean; installed: boolean; reachable: boolean }>;
+};
+```
+
+---
+
+## 4. ウィジェット（PP-12）
+
+### 4-1. 3種類の大きさと中身
+
+| 種類（kind） | 大きさ | 表示 | タップ先（外の道：§4-5） |
+|---|---|---|---|
+| A クイック起動 `TabirateQuickLaunch` | systemSmall | 1つの行き先（既定：カメラ。設定で翻訳・記録・カレンダーへ変えられる・iOS 17+） | 選んだ行き先 |
+| | systemMedium | 4つのボタン（カメラ・翻訳・記録・カレンダー） | 各ボタンの行き先（`Link`） |
+| | accessoryCircular（ロック画面） | カメラのアイコン | `/x/camera` |
+| B マイリスト `TabirateMyList` | systemSmall | 選んだリストの名前・未チェックの件数・上から3件の題名 | そのリスト |
+| | systemMedium | 未チェックの上から5件（チェックの印つき） | 行ごとにそのリスト（`Link`）。iOS 17+ はチェックの印が App Intent（H-AW08） |
+| | systemLarge | 未チェックの上から10件＋「ほか n 件」 | 同上 |
+| | accessoryCircular | 未チェックの件数だけ（題名なし） | そのリスト |
+| C 今日の確認 `TabirateToday` | systemSmall | 次の予定の時刻と題名・残り時間 | 予定（今日） |
+| | systemMedium | 次の予定1件＋今日の未完了のリマインダー3件 | 予定・リマインダー |
+| | systemLarge | 今日の予定（最大6）＋未完了のリマインダー（最大4）＋持ち物の未チェック件数（「旅行の準備」） | 各行 |
+| | accessoryRectangular | 次の予定の時刻と残り時間・未完了の件数（**題名なし**） | 予定（今日） |
+| | accessoryInline | 次の予定の時刻だけ | 予定（今日） |
+
+- systemExtraLarge は iPad だけ（[S1]）。アプリは iPhone の縦向きなので作らない（設計）
+- B の「表示する対象を利用者が選ぶ」（PP-12-B）：ウィジェットの設定（`AppIntentConfiguration`・iOS 17+）で「持ち物／買い物リスト／両方」と「今の旅行／日常の買い物リスト」を選ぶ。iOS 16.4〜16.x は「両方」で固定（設定の画面は iOS 17 の仕組み。iOS 16 の `IntentConfiguration` は SiriKit の定義ファイルが要るので作らない＝設計）
+- systemSmall は行ごとのタップ先を持てず、ウィジェット全体で1つの行き先になる前提で設計した（Apple の文書の該当の文は**未確認**。実機で確かめる）
+
+### 4-2. タップ先と行き先
+
+- 行き先はすべて射影の `links`（JS が作った URL）を使い、Swift で URL を組み立てない
+- 小さいサイズは `widgetURL`（[S12]。1つのウィジェットに1つ）、中・大は行ごとの `Link`
+
+### 4-3. timeline の方針と予算
+
+- Apple の文書：よく見られるウィジェットの1日の予算は「in der Regel 40 bis 70」回、entry は「mindestens etwa 5 Minuten」離す、アプリが前面にある時の再読み込み・App Intent の実行は予算に数えない（[S14]）
+- 方針：
+  1. 再読み込みは**アプリが前面の時に中身が変わった時だけ**頼む（§3-4）。前面の時は予算に数えない
+  2. 時刻で変わる表示（次の予定・今日の日付・有効期限）は、射影の `timelineHints` の時刻に entry を並べて1回の timeline で済ませる（最大24個）。`policy` は `.after(最後の hint か、次の日付の変わり目)`
+  3. 残り時間は `Text(timerInterval:)` で、entry を増やさない
+  4. App Intent（チェック）の後は、拡張の中で射影の写し（楽観的な overlay `widget-overlay-v1.json`）を書いて timeline を再読み込み（予算に数えない）。アプリが反映した後の射影で overlay を消す
+- 更新はリアルタイムではない（PP-13 の注記）：iPhone で変えた後、アプリが前面の間に反映される。背景での更新はしない（world-data D-12 と同じ考え）
+
+### 4-4. プランごとの表示・空の状態
+
+| 状態（射影） | A | B・C |
+|---|---|---|
+| `full`・データあり | 行き先 | 中身 |
+| `full`・旅行・項目が無い | 行き先 | 空の文（「持ち物はまだありません」・「今日の予定はありません」）と「追加する」の行き先 |
+| `upsell`（無料版・Pro・Pro+ のデータなし） | 行き先（各画面が今のプランの権限に従う） | 案内1行「Pro+ で使えます」と `/x/plans`。中身なし |
+| `read_only`（失効・データあり） | 同上 | 「アプリで Pro+ のデータを見られます」と `/x/trip/...`（アプリの中で閲覧のみ）。**中身はウィジェットに出さない**（world-data §6-2・INV-19。H-AW10） |
+| `hidden`（公開フラグ off） | 同上 | B・C は Build に入れない（§8 H-AW12）。入っている開発の Build では「準備中」の1行 |
+| 射影がまだ無い（入れた直後） | 生成した固定の文で行き先を出す（`travelratecameraapp://` は Info.plist の変数から） | 「アプリを開いて同期してください」（生成した文） |
+| `validUntil` を過ぎた | 同上 | 「アプリを開いて最新にしてください」。中身なし |
+| `version` が新しい | 同上 | 「アプリを更新してください」 |
+
+### 4-5. deep link の形（外の道）
+
+- scheme は**実際の値**：正式 `travelratecameraapp`（`app.json:8`）・DEV `travelratecameraappdev`（`app.config.js:26`）。ux01 §6-5 の例の `tabirate://` は使わない（§9 #8）
+- 外の道は `/x/` で始める固定の一覧（アプリの今のルートと重ならない）：`/x/camera`・`/x/translate`・`/x/history`・`/x/calendar`・`/x/plans`・`/x/trip/schedule?date=YYYY-MM-DD&event=<id>`・`/x/trip/reminders`・`/x/trip/packing`・`/x/trip/shopping?list=trip|daily`
+- アプリの中では `src/app/+native-intent.tsx` の `redirectSystemPath`（Expo Router の仕組み：[S17]）が、純粋関数の表 `resolveExternalPath(path, ctx)`（`src/lib/deep-link-core.ts`・新規）で今のルートへつなぐ（当面 `/proplus/...`。UX-02 の後は旅行タブの下）。ux01 §7-1 の「外の道を固定し、中のルートは表でつなぐ」と同じ。例外は投げず、知らない道は `null`（今の画面のまま）
+- Pro+ の行き先でも、開いた画面が今のアクセスで判定する（ウィジェットの表示を信じない）
+
+### 4-6. プライバシー（ロック画面）
+
+- 金額はどこにも出さない（射影に入れない）
+- ロック画面（accessory）は**件数・時刻だけ**で、題名を出さない（設計。H-AW09）。ホーム画面の B・C は題名を出す（端末の持ち主の画面）
+- 中身の行には `.privacySensitive()` を付け、端末がロック中の時に伏せ字になるかを実機で確かめる（効き方は**未確認**）
+- App Group のファイルは iOS の既定の保護（最初のロック解除の後に読める）のまま。ロック中にウィジェットが読めないと空になるため（保護の種類の既定値は**未確認**。実機で確かめる）
+
+---
+
+## 5. Watch（PP-14〜PP-16）
+
+### 5-1. 画面の構成（案。H-PP06 で承認を受ける）
+
+iPhone の縮小版にしない（決定5）。Watch で「今すぐ見る・押す」ことだけに絞る。
+
+```
+起動 → 「今日」（縦のページ：Digital Crown で次のページへ）
+  ページ1 今日：次の予定（時刻・残り時間・場所の名前）／未完了のリマインダーの件数／持ち物・買い物の未チェックの件数
+  ページ2 予定（PP-14-A）：上に日付（◀ 12/20 ▶・タップで日付の一覧）→ 時刻順の行 → 行を押すと詳細
+            詳細：題名・時刻（旅行先の時刻帯の名前つき）・場所の名前・メモ（300 文字）・関連するリマインダー
+  ページ3 リマインダー（PP-14-B）：今日・これから。行の右の丸で完了（完了の印・振動）
+  ページ4 持ち物（PP-14-C）：上部の切り替え「出発前／帰国前／全部」→ 未チェックを上に。行を押すとチェックの切り替え
+  ページ5 買い物（PP-14-D）：「この旅行／日常」→ 未購入を上に。行を押すと購入済みの切り替え
+共通：上に「最終同期 12:34」（iPhone から離れている時）。locked の時は全ページの代わりに案内1枚
+```
+
+- 区画の名前は ux01 §6-5 の1組のキー（予定・リマインダー・持ち物・買い物リスト）を使う
+- Watch で作る・消す・題名を変える・「記録として保存」は置かない（world-data §5-5・PP-14 の採用範囲）。iPhone で開く道は Watch に無い（Watch から iPhone の画面は開けない）ので、「iPhone のアプリで編集」の1行の案内だけ
+- 画面の案は Web の試作（AW-00・PP-19）で 41mm・45mm・49mm の3つの幅と13言語で見る
+
+### 5-2. 操作
+
+| 画面 | 操作 | 送るもの |
+|---|---|---|
+| 予定 | 日付の切り替え・スクロール・詳細を開く | 送らない（閲覧だけ） |
+| リマインダー | 完了 | `complete_reminder` |
+| 持ち物 | チェック・チェックを外す | `check_list_item`・`uncheck_list_item` |
+| 買い物 | 購入済み・戻す | 同上 |
+
+- リマインダーの完了を戻す操作は world-data の種類に無い（§9 #4）。それまでは完了は Watch で戻せない（押す前の確認は入れない。押し間違いの戻しは iPhone）
+
+### 5-3. iPhone との役割の分担（Watch 単体でできること）
+
+| できる（Watch だけ・iPhone が近くに無くても） | できない |
+|---|---|
+| 最後に同期した予定・リマインダー・持ち物・買い物を見る | 新しい予定・項目を作る・消す・文を変える |
+| チェック・完了（後で iPhone へ届く） | Pro+ の購入・復元・権利の確認（Watch は iPhone の context の `access` だけを信じる） |
+| 文字盤・Smart Stack を見る | iPhone のアプリが無い状態で入れる（Watch アプリは iPhone のアプリと組。単独のインストールは作らない＝設計） |
+| リマインダーの通知を見る（iPhone のローカル通知の転送：world-data §5-4） | AI・検索・地図・カメラ |
+
+### 5-4. コンプリケーション・Smart Stack（PP-15。H-PP06）
+
+watchOS の WidgetKit（`TabirateWatchWidgets`）で作る。
+
+| 種類（案） | 表示 | タップ先（Watch アプリの中） |
+|---|---|---|
+| accessoryCircular | 次の予定までの残り時間（輪のゲージ）／未チェックの持ち物の件数／未完了のリマインダーの件数（設定で選ぶ） | 今日／持ち物／リマインダー |
+| accessoryRectangular | 次の予定の時刻と残り時間＋題名（**題名を出すかは H-AW09**）／次のリマインダーの時刻と題名（設定で選ぶ） | 予定／リマインダー |
+| accessoryInline | 次の予定の時刻／次のリマインダーの時刻（設定で選ぶ） | 予定／リマインダー |
+| accessoryCorner | 買い物リストの未購入数 | 買い物 |
+| Smart Stack | accessoryRectangular と同じ。次の予定の前に上へ出るよう、entry に関連度を付ける（watchOS の関連度の API の版ごとの差は**未確認**） | 予定 |
+
+- 「細かな情報を文字盤へ詰め込まず」（PP-15）：題名は1件だけ・件数と時刻を主にする
+- Watch の行き先：`widgetURL` に Watch アプリ用の URL（`travelratecameraapp-watch://today` など・Watch の中だけで使う）を入れ、Watch アプリの `onOpenURL` でページを選ぶ
+
+### 5-5. 同期と競合
+
+§3-7 のとおり。Watch 側の流れ：
+1. `didReceiveApplicationContext` → `version` を確かめる → 控え `context-v1.json` に保存（`.tmp` から置き換え）→ outbox から `ack` に出た操作を外す → 画面を更新 → Watch の App Group へ文字盤用の要約を書き、文字盤の timeline を再読み込み
+2. チェック → 表示へすぐ反映（overlay）→ outbox `outbox-v1.json` に足す → `transferUserInfo`
+3. 起動の時：outbox に残っていて `transferUserInfo` の未配達の一覧（`outstandingUserInfoTransfers`）に無い操作を送り直す（重複は iPhone が `opId` で捨てる）
+
+### 5-6. Watch 側の保存
+
+| ファイル（Watch の中） | 中身 | 消す時 |
+|---|---|---|
+| `context-v1.json` | 最後に受けた `WatchContextV1` | locked の context を受けた時・`validUntil` を過ぎた時は**中身の配列を消し**、外枠（locked・案内の文）だけを残す |
+| `outbox-v1.json` | 未反映の操作（最大 500） | `ack` を受けた時。locked の時は捨てる（反映されないので） |
+| Watch の App Group の `complication-v1.json` | 文字盤用の要約（次の予定・件数） | context と同じ |
+
+- **失効の後に Watch に古い中身を残さない**（PP-13 の考えを Watch にも当てる）：locked・期限切れで中身を消す。iPhone のデータは残るので、再契約の後の context で戻る
+- 機種変更・Watch の再ペアリング：Watch の控えは捨ててよい（iPhone が正本。次の context で戻る）。outbox に未送信の操作が残ったまま Watch を初期化すると、その操作は失われる（元のデータは iPhone に残る）
+- **データ保護（PP-16「データ保護」）**：Watch の中の3つのファイルは、Watch のアプリの保存領域と Watch の App Group にだけ置き、iCloud・外部へ送らない。ファイルの保護の種類は iOS と同じ「最初のロック解除の後に読める」を指定する（文字盤がロック中にも読むため。watchOS での効き方は**未確認**）。中身は §3-2 の最小限（金額・記録・座標・添付なし）
+
+### 5-7. 課金の状態の伝え方（Watch で Pro+ をどう判定するか）
+
+- Watch は**自分で購読を確かめない**。iPhone のアプリが判定した `access`（`getProPlusAccess`：`proplus-access-core.ts:14-18`）と `validUntil` を context で受け、それだけで判定する
+- 判定：`access === 'full'` かつ `locked === false` かつ 今 < `validUntil` → 中身・操作／それ以外 → locked
+- iPhone の側の最終の守り：Watch の操作は `applyWatchOps` が `full` でなければ捨てる（§3-5）
+- 代わりの案（採らない・記録）：Watch や拡張の中で StoreKit の `Transaction.currentEntitlements` を読む。RevenueCat の判定（`plan-tier-core.ts`）と2つの判定ができ、DEV のプランの切り替え・暫定の商品 ID（H-R4）と食い違うため
+
+---
+
+## 6. build なしで確かめる方法
+
+### 6-1. (a) JS の射影の層（純粋関数・node のテスト）
+
+`npm test`（`node --test "src/**/*.test.mjs"`）に入れる。
+
+| テスト | 判定 |
+|---|---|
+| アクセスの4状態 × 読み込みの状態（ok・empty・blocked） × データの有無 | `full` かつ `ok` 以外で `trip === null` かつ全配列が空・題名の文字列が JSON に1つも無い（INV-19・INV-23） |
+| `validUntil` | 期限あり・なし・期限が7日より先・過去の全組で式どおり。**権利が有効で期限が過去の時も `locked === false` で `validUntil = generatedAt + 7日`**。locked の時は null |
+| 大きさ | 最大の量の見本（予定 200・項目 300×2・メモ 1000 文字）で、ウィジェット ≤32KB・Watch ≤128KB。削る順のとおりに削れる |
+| 時刻 | 夏時間の境目・日付変更線をまたぐ旅行で `startsAt` と `dateLocal` が `localToDate` の結果と一致・`timelineHints` が昇順・24個以下 |
+| 行き先 | `resolveExternalPath` の全道 × アクセス × variant。知らない道は `null`・例外を投げない |
+| 操作 | `applyWatchOps` の全組（world-data W-12 のテスト）に、ウィジェットの `deviceId` と `ack` の結果を足す |
+| 金額が無い | 射影の型と JSON に `amount`・`rate`・`currency` の欄が無い（静的） |
+| 文字 | `apple.*` のキーが13言語にある・`Localizable.xcstrings` が `gen-strings.mjs` の出力と一致 |
+| 見本の共有 | `targets/_shared/fixtures/*.json`（射影・操作・ack の見本）を TS の関数で作り直すと一致する（Swift の XCTest が同じ見本を読む：§6-2） |
+
+### 6-2. (b) Swift のコードを Windows でどこまで検査できるか
+
+- **この PC には Swift の toolchain が無い**（2026-12-03 に `swift`・`swiftc` が無いことを確認）
+- Swift の公式の Windows 版（6.4.3・winget・Visual Studio 2022 が前提）はある（[S11]）。ただしその文書は SwiftUI・WidgetKit・WatchConnectivity に触れておらず、これらは Apple の SDK の部品なので、**Windows ではウィジェット・Watch の画面のコードの構文・型の検査はできない**（Foundation と XCTest が Windows 版に入っているかも、その文書では**未確認**）
+- できる工夫：
+  1. Swift の論理（JSON の読み書き・locked の判定・outbox・ack の処理）を `targets/_shared/Logic/*.swift` に分け、SwiftUI・WidgetKit を import しない。Windows に toolchain を入れれば（Human の判断）その部分だけは型の検査ができる見込み（**未確認**）
+  2. 同じ論理を TS にも持ち（§6-1 の見本の共有）、結果が同じことを見本の JSON で揃える
+  3. 型・構文の検査の本命は **Mac の CI**（次項）
+
+**Mac の CI（EAS の枠を使わない）**：この repo は公開で、`.github/workflows/store-assets-ios.yml` が既に無料の `macos-26` のランナーで `npx expo prebuild --platform ios --no-install`（:78）→ `pod install` → `xcodebuild … -sdk iphonesimulator … CODE_SIGNING_ALLOWED=NO`（:94-96）を実行している。同じ形の別のワークフロー `apple-companion-compile.yml` で
+1. `xcodebuild` で iPhone のアプリとウィジェットの拡張を simulator 向けにコンパイル（署名なし）
+2. Watch アプリと文字盤の scheme を `-sdk watchsimulator` でコンパイル
+3. `targets/_shared` の XCTest（見本の JSON）を simulator で実行
+を行えば、Swift のコンパイルの誤りを EAS の前に全部見つけられる。**署名・provisioning はこれでは確かめられない**。追加は Human の承認（H-AW07：Swift のコードとログが公開になる・secrets を使わない・起動は専用の branch への push だけ）
+
+### 6-3. (c) config plugin の出力を Windows で確かめる方法
+
+- `npx expo prebuild --platform ios --no-install` が Windows で動くかは、Expo の文書に記載が無い（CNG の文書は `--no-install` を「useful for testing generation quickly」とだけ書く：[S8]）。**本書では実行していない**（作業ツリーを書き換えるため）
+- `npx expo config --type introspect` は prebuild の結果を**メモリの上で**評価し書き出さない。ただし対象は `ios.infoPlist`・`ios.entitlements`・`ios.expoPlist`・`ios.podfileProperties` などの一部だけで（[S19]）、**target の追加（Xcode のプロジェクトの変更）は見えない**。App Group の entitlement の確認には使える（本書では実行していない）
+- `app.config.js` は関数（`module.exports = ({ config }) => …`）なので、node のテストで env の組（本番・`dev-isolated`・companion の on/off）ごとに呼び、bundle ID・App Group・plugin の設定・`apple-targets` の `targets/` の設定ファイルの値が正しいことを判定できる（既存の `assertQaEnvOnlyInQaProfile` と同じ形）
+- prebuild の本物の出力（Xcode のプロジェクト・`appExtensions`）は Mac の CI で確かめ、ログに `appExtensions` と target の一覧を出す
+
+### 6-4. (d) EAS Build 1回で確かめること・Human が実機で確かめること
+
+**EAS Build 1回目（AW-12）で確かめる**：
+1. prebuild が SDK 56 と apple-targets 5.0.0 で通る
+2. 4つの bundle（アプリ・ウィジェット・Watch アプリ・Watch の文字盤）の署名と provisioning が作られる（EAS の画面の credentials に4つ並ぶ）
+3. App Group の entitlement が4つに付く（Apple の側の登録は Human：H-AW04）
+4. Build がインストールでき、ホーム画面のウィジェットのギャラリーに3種類が出る・Watch に Watch アプリが入る
+5. 同じ Build に world-data §9-2 HX-5 の依存（`expo-notifications`・`expo-document-picker`・`expo-image-manipulator`）が入り、既存の機能（カメラ・OCR・保存・課金）が壊れていない
+
+**TEST_CHECKLIST に足す項目の案**（番号は足す時に続きの番号を振る。今の最後は #132）：
+
+| 案 | 内容 | 合格 |
+|---|---|---|
+| W-1 | ウィジェット A：小・中・ロック画面を置き、各ボタンで該当の画面が開く（無料版・Pro・Pro+ で） | 4つの行き先が開く。無料版でも Pro+ の画面に入らない |
+| W-2 | ウィジェット B：持ち物／買い物／両方を設定で選び、小・中・大で件数・題名・チェックの印が合う | アプリの一覧と同じ |
+| W-3 | ウィジェット B：iOS 17 以上でチェックを押す → アプリを開くと元のデータに反映 | 反映される。アプリが閉じていても次に開いた時に反映 |
+| W-4 | ウィジェット C：次の予定の時刻・残り時間・予定の開始の後に次の予定へ切り替わる・日付の変わり目 | アプリを開かずに切り替わる |
+| W-5 | 失効（Sandbox）：Pro+ を失効させアプリを開く → B・C が案内だけ・題名が残らない・チェックが押せない・データはアプリで閲覧のみで残る・再契約で戻る | PP-13 の検証条件の全部 |
+| W-6 | 有効期限：アプリを開かずに `validUntil` を過ぎる（検証用の Build で期限を短くする設定） | B・C・Watch・文字盤が案内だけになる |
+| W-7 | 機内モード・ロック中：ウィジェットの表示（前の内容・伏せ字） | 決めた扱いどおり |
+| W-8 | 13言語：アプリの言語・端末の言語を変えてウィジェットの文字・ギャラリーの名前・文字切れ | 切れない・言語が合う |
+| A-1 | Watch：4つのページ（今日・予定・リマインダー・持ち物・買い物）を Digital Crown で見る・予定の日付の切り替え・詳細 | PP-14-A〜D の表示の全項目 |
+| A-2 | Watch：チェック・完了 → iPhone のアプリに反映 | 反映される |
+| A-3 | Watch：iPhone の Bluetooth と Wi-Fi を切ってチェック → 戻すと反映。その間 iPhone でも同じ項目を変える | 後勝ちの規則どおり・データが消えない（PP-16 の検証条件） |
+| A-4 | Watch：失効・再契約・PX-06 の削除で Watch の中身が消える・戻る | PP-16「契約が切れた時に Watch の表示も制限」 |
+| A-5 | 文字盤：4種類を置き、タップで該当のページが開く・Smart Stack に出る | PP-15 の検証条件 |
+| A-6 | Watch：13言語・最小の画面幅で文字切れ | 切れない |
+
+---
+
+## 7. 実装の分け方
+
+既存の単位を重ねない：射影の基本（`buildWidgetSnapshot`）・`applyWatchOps`・権限の表は world-data の **W-12**、JS の橋渡しの入口は **W-19**。本書の単位（AW）はその上に足すものだけ。ネイティブの依存の追加は world-data §9-2 **HX-5** と同じ1回の Build にまとめる。
+
+### 7-1. 単位
+
+| 単位 | 中身 | 主に触るファイル | 合格の線（機械で判定） | 審査 | build |
+|---|---|---|---|---|---|
+| **AW-00** | 画面の案：ウィジェット3種類×大きさ・Watch の5ページ・文字盤4種類を Web の試作で（13言語・プラン・失効の切り替え） | `design/pp12-16-preview/index.html`（新規） | 試作の全状態が URL の `#` で開ける（ux01 の試作と同じ形）・Playwright で全状態を開いてエラー0 | H-PP06（Human） | 不要 |
+| **AW-01**（W-12 の後） | 射影の広げ：`WidgetSnapshotV1`・`WatchContextV1`・`validUntil`・大きさの上限と削り方・`timelineHints`・`labels` | `src/lib/proplus/apple-projection-core.ts`（新規）・`src/config/apple-companion.ts`（新規：上限・日数） | §6-1 の射影・時刻・大きさ・金額のテストが通る／INV-19 | 独立検品（データ保護・権限） | 不要 |
+| **AW-02** | 行き先の表と `+native-intent` | `src/lib/deep-link-core.ts`（新規）・`src/app/+native-intent.tsx`（新規） | `resolveExternalPath` の全組のテスト／既存のルートの道（`/proplus/...` など）を変えない（入力がそのまま返る）テスト | 独立検品 | 不要（今の DEV の Build で Safari から `travelratecameraappdev://x/...` を開いて確かめられる） |
+| **AW-03** | 文字の生成 | `scripts/apple/gen-strings.mjs`（新規）・辞書13ファイルの `apple.*` の区切り・`targets/*/Localizable.xcstrings`（生成物） | 全13言語にキー／生成物が最新（テストで生成し直して一致）／`ja-literals` を増やさない | 独立検品（訳は H-X08） | 不要 |
+| **AW-04**（W-19 を広げる・AW-01 の後） | JS の橋渡し：射影を書く（App Group・`.tmp` から置き換え・同じなら書かない）・`drainOps`・契機（保存・アクセス・前面）・PX-06 の拡張 | `src/lib/proplus/widget-bridge.ts`（W-19）・`src/hooks/use-apple-companion.ts`（新規）・`src/app/_layout.tsx`（1行） | 模擬の `expo-file-system` と模擬の native で：同じ内容なら書かない・反映の保存の失敗で `ops/` が残る・locked への変化で即書く・iOS 以外では何もしない | 独立検品（データ保護） | 不要（native が無い時は何もしない形で動く） |
+| **AW-05** | ネイティブの橋渡しの module | `modules/apple-companion/`（新規：`expo-module.config.json`・podspec・`AppleCompanionModule.swift`・`AppleCompanionAppDelegate.swift`・`index.ts`・`.web.ts`） | TS の側：型と web の空の実装のテスト。Swift：Mac の CI でコンパイル | 独立検品 | **Mac の CI／EAS** |
+| **AW-06** | 設定：plugin・App Group・target の設定・variant と公開の条件 | `package.json`（`@bacons/apple-targets`）・`app.json`（plugin・`ios.entitlements`）・`app.config.js`（variant の App Group と target の ID・companion の on/off）・`eas.json`（env）・`targets/*/expo-target.config.js` | `app.config.js` のテスト：env の組ごとに bundle ID 4つ・App Group・plugin の有無が表どおり（§8 H-AW02・H-AW12）／既存の QA の検査のテストが通る | 独立検品・**Human の承認（H-AW01〜H-AW03）** | 確かめるのは Mac の CI／EAS |
+| **AW-07** | iPhone のウィジェット（3種類・timeline・App Intent・設定） | `targets/widgets/*.swift`・`Info.plist` | Mac の CI でコンパイル／XCTest：見本の射影で各状態の表示の分岐（locked・期限切れ・新しい版） | 独立検品 | Mac の CI／EAS・実機 |
+| **AW-08** | Watch アプリ（5ページ・控え・outbox・ack） | `targets/watch/*.swift` | Mac の CI でコンパイル／XCTest：outbox と ack・locked で控えを消す | 独立検品 | Mac の CI／EAS・実機 |
+| **AW-09** | Watch の文字盤・Smart Stack | `targets/watch-widgets/*.swift` | Mac の CI でコンパイル | 独立検品 | Mac の CI／EAS・実機 |
+| **AW-10** | Swift の共通の論理と見本 | `targets/_shared/Logic/*.swift`・`targets/_shared/fixtures/*.json`・`scripts/apple/sync-shared.mjs`（各 target へ写す） | 写しが元と一致（node のテスト）／TS で作り直した見本が一致（§6-1） | 独立検品 | 不要（Swift の実行は Mac の CI） |
+| **AW-11** | Mac の CI | `.github/workflows/apple-companion-compile.yml`（新規） | 専用の branch への push で、3つの scheme のコンパイルと XCTest が通る | **Human の承認（H-AW07）** | EAS の枠を使わない |
+| **AW-12** | EAS Build 1回目 | `scripts/apple/check-ipa.mjs`（新規：成果物の検査。Build は Human が `eas build`） | 成果物の `.ipa` を検査するスクリプトが合格：①`Payload/*.app/PlugIns/TabirateWidgets.appex` がある ②`Payload/*.app/Watch/` の下に Watch アプリがあり、その中に文字盤の `.appex` がある ③4つの bundle の `embedded.mobileprovision`（署名付きの plist。`openssl cms -verify -noverify` か `openssl smime` で中を読む）の entitlements に App Group の ID がある ④4つの bundle ID が H-AW02 の表どおり。展開は Git Bash の `unzip`（Windows で動く）。EAS のログの prebuild の成功と既存の機能の確認（§6-4 の 5）は Human | Human・スクリプト | **EAS** |
+| **AW-13** | 実機確認 | `TEST_CHECKLIST.md`（W-1〜W-8・A-1〜A-6 を足す。文書だけなので AW-00 の後いつでも） | TEST_CHECKLIST の W-1〜A-6 の全項目に Human が合格を記録 | Human | **EAS・実機** |
+
+### 7-2. 順と並行
+
+| 単位 | 前提 |
+|---|---|
+| AW-00 | なし（いつでも） |
+| AW-01 | world-data W-12 |
+| AW-02・AW-03・AW-10 | なし（AW-10 の見本は AW-01 の後で埋める） |
+| AW-04 | AW-01・AW-02・world-data W-13（保存） |
+| AW-05・AW-07・AW-08・AW-09 | AW-03・AW-10（画面の分岐は AW-00 の承認の後に確定） |
+| AW-06 | H-AW01〜H-AW03 |
+| AW-11 | H-AW07・AW-05〜AW-09 |
+| AW-12 | AW-04〜AW-09（AW-11 が通っていること。無い時は AW-12 を「空の target の署名の確認」にして1回増やす）・H-AW04・H-AW05・HX-5 の依存 |
+| AW-13 | AW-12 |
+
+- **build なしで進められる単位**：AW-00・AW-01・AW-02・AW-03・AW-04・AW-10（と AW-05〜AW-09 の「書く」所まで・AW-13 の文書）
+- **Mac の CI が要る単位**（EAS の枠は使わない）：AW-05・AW-07・AW-08・AW-09 のコンパイルの確認・AW-11
+- **EAS Build・実機が要る単位**：AW-06 の最終確認・AW-12・AW-13
+- build の回数を最小にする要点：①Swift のコンパイルを Mac の CI で済ませる ②HX-5 の依存と target を同じ Build に入れる ③実機の項目（W-1〜A-6）を1回の Build でまとめて確かめる
+
+---
+
+## 8. Human の項目
+
+| # | 何を決めるか | 選択肢 | 推奨 | 理由 | 止まるもの |
+|---|---|---|---|---|---|
+| **H-AW01** | 方式とネイティブの依存の追加（H-X04） | A `expo-widgets`＋Watch は別／**B `@bacons/apple-targets`**／C 自作の plugin／D `ios/` を持つ | **B**（失敗の時は C、ウィジェットだけ失敗なら A） | §2-3 | AW-06 以降 |
+| **H-AW02** | target と bundle ID | 正式：`com.estep.travelratecamera.widgets`・`.watchkitapp`・`.watchkitapp.widgets`／DEV：同じ名前を `com.estep.travelratecamera.dev` の下に | **左のとおり**。Watch アプリは「`[Bundle ID].watchkitapp`」の形（Apple の文書：[S20]） | 正式と DEV で別のアプリの保存領域を保つ（`app.config.js:8-10` の方針） | AW-06 |
+| **H-AW03** | App Group の ID | 正式 `group.com.estep.travelratecamera`・DEV `group.com.estep.travelratecamera.dev`。Watch 側の2つの bundle にも同じ ID を付けるか、Watch 用に別の ID か | **variant ごとに1つ・4つの bundle で同じ ID**（iPhone と Watch は別の端末なので中身は共有されない） | 登録の数が少ない。DEV と正式の共有の場所が混ざらない | AW-04 の本物の書き込み・AW-06 |
+| **H-AW04** | Apple Developer での登録（**Human-only**） | EAS の自動の登録（App Group の割り当ては「Apple cookies authentication (running locally)」が要る＝Human の PC で対話の `eas build`：[S9]）／Apple Developer の画面で手で登録 | **1回目は Human の PC で対話の `eas build`**（App ID 4つ×2 variant・App Group 2つ・capability）。あわせて `ios.appleTeamId`（apple-targets の README の手順3が設定を求める。`app.json` には今この値が無い）を Human が入れる。秘密の値ではないがアカウントの情報なので AI は入れない。EAS の署名に必須かは**未確認** | EAS の自動の登録の範囲が文書で示されている | AW-12 |
+| **H-AW05** | EAS の枠と profile | `development-isolated`（ad hoc）／`testflight-proplus-qa`（TestFlight） | **`development-isolated` で 1回目、Watch の実機の確認に ad hoc で Watch の登録が要る時は `testflight-proplus-qa`**（ad hoc で Watch の端末の登録が要るかは**未確認**） | 12月の残り13回（索引 H-X04）のうち 2〜4 回を使う見込み | AW-12・AW-13 |
+| **H-AW06** | Watch の実機・下限の版 | Watch の機種と watchOS の版の有無／iOS の下限（今の ExpoModulesCore は 16.4：`node_modules/expo-modules-core/ExpoModulesCore.podspec:54`）／watchOS の下限 10 か 11 | **watchOS 10 以上**（縦のページ・Smart Stack）・iOS は今のまま（ウィジェットのチェックと設定は iOS 17 以上だけ） | 実機が無いと PP-14〜PP-16 の検証条件を満たせない | AW-13 |
+| **H-AW07** | Mac の CI の追加 | 追加する（`macos-26`・公開 repo で無料・secrets なし・起動は専用 branch への push）／追加しない（EAS の回数が増える） | **追加する** | 既存の `store-assets-ios.yml` と同じ形・EAS の枠を使わない | AW-11（無い時は AW-12 が1回増える） |
+| **H-AW08** | ウィジェット上でチェックを変えるか（PP-12 の未決定） | ①押すとアプリを開くだけ ②iOS 17 以上で App Intent が操作の記録を残す（アプリが次に開いた時に反映） | **②** | WidgetKit で操作でき、PP-13 の「元データへ反映」「操作の経路でも権限」を §3-5 で守れる。代償：反映はアプリを開いた時 | AW-07 の App Intent |
+| **H-AW09** | ロック画面・文字盤に出す範囲（正本に無い） | 題名を出す／件数と時刻だけ | **ロック画面は件数と時刻だけ。文字盤の accessoryRectangular だけ次の予定の題名1件** | 他人に見える画面に予定の中身を出さない。文字盤は PP-15 が「次の旅行の予定」を候補にしている | AW-07・AW-09 |
+| **H-AW10** | 失効後の形（PP-13・PP 正本 §6-3・ux01 Q7） | 閲覧のみ（中身を出し操作だけ止める）／中身を出さない | **中身を出さない**（world-data §6-2・INV-19 と同じ） | 失効の後に射影を更新できない場面（アプリを開かない）で、閲覧のみにすると古い中身が残り続ける | AW-01 の確定 |
+| **H-AW11** | 射影の有効期限の上限 | 3日／**7日**／14日 | **7日** | 返金・取り消しの後に中身が出る期間と、アプリを開かない旅行中の不便の釣り合い | AW-01（値は1か所なので後で変えられる） |
+| **H-AW12** | 公開の Build に入れる条件 | ①ウィジェット A は Pro+ の公開と関係なく入れ、B・C・Watch は Pro+ の公開（`SHOW_PRO_PLUS`：`src/config/feature-flags.ts:27`）と同じ Build で入れる ②全部を Pro+ の公開と同じ Build で | **②**（target の有無を env で切り替え、開発の Build では先に入れる） | B・C と Watch アプリは入れた時点で利用者に見える（Watch アプリはインストールされ、ギャラリーに出る）。未公開の機能を見せない（索引 H-R2 の読み替え） | 本番の Build |
+| **H-AW13** | H-PP06：Watch の UX と文字盤・Smart Stack の表示の種類の承認 | §5-1・§5-4 の案（AW-00 の試作）を承認／修正 | 案のとおり | 正本が Human の承認を求めている | AW-08・AW-09 の画面の確定 |
+| **H-AW14** | プライバシーの記載 | ウィジェット・Watch へ端末の中で旅行のデータの一部を渡すこと（外部への送信なし）を、プライバシーポリシーに書くか | world-data §9-2 **HX-4** に含めて更新 | 外部へは送らないが、Watch へ渡る範囲を説明できるように | 公開 |
+
+**Human ではないと判断したもの**（本書の推奨で進め、報告で確認）：ウィジェットの kind の名前・大きさの割り当て（§4-1）・timeline の方針・射影の上限の数（32KB・128KB・各件数）・外の道の名前（§4-5）・Watch の保存の形。
+
+---
+
+## 9. 既存の設計・コードとの矛盾、未確認の事項
+
+### 9-1. 矛盾・食い違い（見つけたもの）
+
+| # | どこ | 内容 | 本書の扱い |
+|---|---|---|---|
+| 1 | world-data §5-5（`watch-context` は「上の射影と同じ形」） | ウィジェットの射影（予定 3件・各 5件）と同じ形では PP-14-A（日付の切り替え・予定の詳細・場所・メモ・関連するリマインダー）と PP-14-C・D（一覧）を満たせない | 外枠は同じ・中身は上位の集合の `WatchContextV1`（§3-2）。**PP-14 を縮めない**。world-data の改訂の時に §5-5 を本書に合わせる提案 |
+| 2 | world-data §5-5（予定 3件・リマインダー 5件・各 5件） | systemLarge（10行）と PP-12-B の「表示する対象を利用者が選ぶ」に足りない | ウィジェットの上限を各 10 件・予定 10 件へ（§3-2）。対象の選択はウィジェットの設定（§4-1） |
+| 3 | world-data §5-5（後勝ちは「対象の行の `updatedAt`」と比べる） | iPhone で題名だけを直した後に、それより前に Watch で押したチェックが届くと、チェックが負けて捨てられる（データは消えないが、押した操作が失われる） | 本書は world-data の規則のまま設計した。改善案：`ListItem` にチェックの欄だけの時刻（`checkChangedAt`）を足し、それと比べる（world-data §5-2 の型の変更なので、その担当へ提案） |
+| 4 | world-data §5-5（操作の種類は3つ） | リマインダーの完了を戻す操作が無い。Watch で押し間違えた時に戻せない | 提案：`uncomplete_reminder` を足す（world-data の担当へ）。足すまでは §5-2 の扱い |
+| 5 | world-data §5-3 PX-06「App Group の射影を消す」 | `ops/` の中・Watch の控えの扱いが書かれていない | §3-4 で具体化（`ops/` を消す・Watch へ空の context） |
+| 6 | world-data §5-5「書いた後に WidgetKit の再読み込みを頼むのはネイティブの部分」 | 一致（`modules/apple-companion`）。射影のファイル名 `widget-snapshot-v1.json` も同じ | 変更なし |
+| 7 | ux01 §6-4・§8-2 Q7（失効後のウィジェット・Watch は「未決」） | world-data §6-2・INV-19 は「中身を出さない」と決めている | world-data に従う。H-AW10 で確認 |
+| 8 | ux01 §6-5（例 `tabirate://trip/schedule?date=today`） | 実際の scheme は `travelratecameraapp`（`app.json:8`）・DEV は `travelratecameraappdev`（`app.config.js:26`）。`tabirate://` は無い | 実際の scheme と `/x/` の外の道（§4-5）。射影の `links` に variant ごとの URL を JS が入れる |
+| 9 | ux01 §7-1 の「行き先の表」は `PRO_PLUS_FEATURE_ROUTES`（`src/components/proplus/plan-compare.tsx:19`）を広げる案 | 外の道の表は deep link の入口で、画面の入口の登録表とは役割が違う | `deep-link-core.ts` を別に置き、登録表の道を参照する（二重に道を書かない） |
+| 10 | 発注文の名前（PP-13＝データ共有、PP-15＝表示の種類） | 正本は PP-13＝ウィジェットの権限制御、PP-15＝文字盤・Smart Stack | 正本の名前を使う（§1-1 の注記） |
+| 11 | world-data の改訂の記録は「§6-3（新）」を挙げるが、作業ツリーの版に `### 6-3` の見出しが見つからない（INV-14・INV-24 が §6-3 を参照） | 改訂の途中と見られる | 本書は §6-1・§6-2 だけを引いた |
+| 12 | ギャラリーの文（iOS の言語）と射影の文（アプリの言語） | アプリの中で言語を変えられる Build では2つが違って見え得る | 本番では iOS の言語＝アプリの言語（`canSwitchLanguageInApp` の条件）。開発の Build の見え方として記録 |
+| 13 | 公式の道具を優先する考え（`expo-widgets` は SDK 56 で stable） | 本書は外部の `@bacons/apple-targets` を推す | 理由は §2-3（Watch・PP-13）。代わりの案を残した |
+| 14 | アプリの iOS の下限（ExpoModulesCore 16.4） | ウィジェットのチェック（App Intent）と設定（`AppIntentConfiguration`）は iOS 17 以上 | iOS 16.4〜16.x は「押すとアプリを開く」と「両方を表示」に落とす（§4-1）。H-AW06 |
+| 15 | `useProPlanDetails` の注記「pro Entitlement の有効期限」（`use-purchases.ts:344`） | Pro+ の時は Pro+ の権利を読む実装（`:362-365`） | `validUntil` はこの値を使う。注記の文は実装より古い（直すのは別の作業） |
+| 16 | PP 正本 PP-14「Watch 対応＝通知の転送だけと解釈しない」と world-data §5-4「Watch への通知は iPhone の通知の転送に任せる」 | 矛盾ではない（通知は転送・Watch アプリは別に作る） | 変更なし |
+
+### 9-2. 未確認の事項
+
+- `@bacons/apple-targets` 5.0.0（依存 `@expo/prebuild-config ~55.0.6`）が SDK 56 の prebuild で動くか・Watch の target と文字盤の署名が EAS で通るか（作者は「theoretically」「I haven't tested all of these」）
+- `expo-widgets` の行ごとの `Link`（`@expo/ui` に `widgetURL` はある）・EAS の署名・アプリが動いていない時の操作の反映
+- iOS が Watch からの `transferUserInfo` で iPhone のアプリを背景で起こすか・その時に Expo の AppDelegate の subscriber と JS が動くか
+- applicationContext の大きさの上限（Apple の文書で見つけられなかった）
+- systemSmall で行ごとのタップ先を持てないこと・ロック中の `.privacySensitive()` の伏せ字・App Group のファイルの既定の保護の種類（Apple の文書の該当の文を確かめていない）
+- watchOS の Smart Stack の関連度の API の版ごとの差
+- ad hoc の配布で Watch の端末の登録が要るか
+- `npx expo prebuild --platform ios --no-install` が Windows で動くか（文書に記載なし・実行していない）
+- Swift の Windows 版に Foundation と XCTest が入っているか（文書で確かめられなかった）
+- `.xcstrings` を apple-targets が target の resource として取り込むか
+- Watch と iPhone の時刻のずれ（後勝ちは送り手の時刻を使う）
+- 返金・取り消しの後、`validUntil` までの最長7日は前の内容が出る（設計上の限界）
+- 猶予期間・請求の再試行の間の RevenueCat の `expirationDate` の実際の値（文書は「期限が延びる」と「店の報告までは前の期限」の両方を書く。§3-4 の式は過去の期限でも locked にしない形にした）
+- `ios.appleTeamId` が apple-targets の target の署名に必須か
+
+---
+
+## 10. 出典
+
+### 10-1. 読んだファイル（2026-12-03）
+
+| ファイル | 読んだ所 |
+|---|---|
+| Vault `…/tabirate-camera/旅レートカメラ_ProPlus総合旅行アプリ化_機能正本・実装追跡表_2026-11-26.md` | 24〜143 行（決定・状態の語・§4 冒頭）・143〜351 行（§4 全機能）・400〜464 行（§6・§7・§8） |
+| Vault `…/tabirate-camera/旅レートカメラ_全正式仕様完成_Human決定の反映・全要求追跡索引_2026-12-03.md` | 27〜126 行（§0〜§3 冒頭）・132〜143 行・221・225 行・239〜262 行（§4）・317 行 |
+| `AGENTS.md`・`AI_CONTEXT.md` | 全文（触ってはいけない領域・検収のコマンド・Human-only） |
+| `app.json`・`app.config.js`・`package.json`・`eas.json` | 全文 |
+| `design/world-data-architecture-2026-12.md`（作業ツリーの第2版） | 1〜118 行（用語・不変条件）・607〜772 行（§5・§6）・866〜995 行（§8・§9） |
+| `design/ux01-information-architecture-2026-12.md` | 見出し一覧・107・171・288〜291・324〜325・440〜519 行 |
+| `src/lib/proplus/proplus-access-core.ts`・`src/lib/plan-tier-core.ts`・`src/lib/proplus/proplus-nav-core.ts` | 全文（それぞれ 41・93・39 行） |
+| `src/lib/proplus/trip-events-core.ts`・`proplus-store-core.ts` | `TripEvent`（32〜48 行）・`formatEventTime`（238 行）・export の一覧 |
+| `src/hooks/use-purchases.ts` | 335〜380 行（`useProPlanDetails`） |
+| `src/i18n/i18n-core.ts` | export の一覧（29・177・216 行） |
+| `src/components/proplus/plan-compare.tsx` | 19 行 |
+| `src/config/feature-flags.ts` | 23・27 行 |
+| `modules/storekit-proof/`（`expo-module.config.json`・podspec・Swift・TS） | 全文（手本） |
+| `.github/workflows/store-assets-ios.yml` | 1〜45 行・78・86・94〜96 行 |
+| `TEST_CHECKLIST.md` | 見出しの一覧（最後は #132） |
+| `node_modules/expo-modules-core/ExpoModulesCore.podspec` | 54 行 |
+| `@bacons/apple-targets` 5.0.0 の npm の tarball（scratchpad に展開・`build/with-eas-credentials.js`・`build/target.js`・`build/with-widget.js`）と `packages/apple-targets/README.md` | appExtensions の書き込み・watch の種類・bundle ID の相対指定 |
+
+### 10-2. 公式ページ（確認日はすべて 2026-12-03）
+
+| 記号 | ページ | 使った所 |
+|---|---|---|
+| S1 | https://docs.expo.dev/versions/v56.0.0/sdk/widgets/ （Context7 `/websites/expo_dev` でも確認） | expo-widgets の設定・`groupIdentifier`・families・Button の `onPress`・`addUserInteractionListener` の制限・開発 Build が要る |
+| S2 | https://docs.expo.dev/versions/latest/sdk/ui/swift-ui/modifiers/ （Context7） | `@expo/ui` の `widgetURL` |
+| S3 | https://expo.dev/blog/ios-widgets-and-live-activities-in-expo （2026-06-18） | 「SDK 56 promotes expo-widgets to stable.」・watchOS の記載なし |
+| S4 | https://expo.dev/blog/home-screen-widgets-and-live-activities-in-expo （2026-03-04） | SDK 55 の時点の alpha・制限 |
+| S5 | https://docs.expo.dev/versions/latest/sdk/sqlite/ ・ https://docs.expo.dev/versions/latest/sdk/filesystem/ （Context7） | `Paths.appleSharedContainers` と App Group の entitlement |
+| S6 | https://github.com/EvanBacon/expo-apple-targets （README：`packages/apple-targets/README.md`） | 種類の一覧・「I haven't tested all of these」・Code Signing の文・App Group の写し・要件（Xcode 16・SDK 53+） |
+| S7 | https://docs.expo.dev/build-reference/app-extensions/ | `extra.eas.build.experimental.ios.appExtensions`・「(experimental support)」・bare は自動で検出 |
+| S8 | https://docs.expo.dev/workflow/continuous-native-generation/ | `--no-install`・「Expo Build will not run Prebuild」 |
+| S9 | https://docs.expo.dev/build-reference/ios-capabilities/ | App Groups の自動の登録と「Apple cookies authentication (running locally)」・`EXPO_NO_CAPABILITY_SYNC` |
+| S10 | https://registry.npmjs.org/@bacons/apple-targets | 版の履歴（5.0.0：2026-07-17）・依存 |
+| S11 | https://www.swift.org/install/windows/ | Swift 6.4.3 の Windows 版・winget・Visual Studio 2022 |
+| S12 | https://developer.apple.com/documentation/swiftui/view/widgeturl(_:) （Context7 `/websites/developer_apple_de` で読んだ版） | `widgetURL` |
+| S13 | https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities （同上） | `Button(intent:)`・iOS 17・`perform()` |
+| S14 | https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date （同上。読んだのはドイツ語の版 `/de/`） | 1日 40〜70 回・5分・予算に数えない場合（前面・App Intent ほか） |
+| S15 | https://developer.apple.com/documentation/watchconnectivity/transferring-data-with-watch-connectivity （同上） | Watch で受けたデータを共有の場所に置き、文字盤の timeline を再読み込みする見本 |
+| S16 | https://developer.apple.com/documentation/watchconnectivity/wcsession （同上）と sendMessage のページ | `updateApplicationContext`・`transferUserInfo`・`sendMessage`・`isReachable` |
+| S17 | https://docs.expo.dev/router/advanced/native-intent/ （Context7） | `+native-intent.tsx` の `redirectSystemPath` |
+| S18 | https://docs.expo.dev/modules/appdelegate-subscribers/ ・ https://docs.expo.dev/modules/module-config/ （Context7） | `ExpoAppDelegateSubscriber`・`appDelegateSubscribers` |
+| S19 | https://docs.expo.dev/config-plugins/development-and-debugging/ （Context7） | introspection の対象の一覧（メモリの上・書き出さない） |
+| S20 | https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleidentifier ・ …/wkcompanionappbundleidentifier （Context7） | Watch アプリの bundle ID の形・`WKCompanionAppBundleIdentifier` |
+| S21 | https://www.revenuecat.com/docs/dashboard-and-metrics/customer-profile ・ https://www.revenuecat.com/docs/subscription-guidance/how-grace-periods-work （Context7 `/websites/revenuecat`） | 猶予期間で期限が延びる・店の報告までは前の期限のまま |
