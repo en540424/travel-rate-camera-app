@@ -256,7 +256,8 @@ const GLOSSARY_LANGS = ['zh-Hans', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it
  * 用語表がまだ無い言語の一覧。**用語表（src/i18n/glossary/<言語>.mjs）を足したら、ここからその言語を外す**。
  * 実際に無い言語と一致しなければテストが失敗する（足したのに残っている・無いのに外してある、のどちらも止まる）。
  */
-const GLOSSARY_PENDING = ['zh-Hans', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it'];
+// 2026-12-03：9言語すべての用語表を置いたので空（言語を足して用語表が間に合わない時だけ、ここへ入れる）
+const GLOSSARY_PENDING = [];
 
 const existingGlossaries = () => fs.readdirSync(GLOSSARY_DIR).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4)).sort();
 

@@ -791,7 +791,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplusPlans.head.free': 'Miễn phí',
   'proplusPlans.section.features': 'Tính năng của Pro+',
   'proplusPlans.badge.preparing': 'Đang chuẩn bị',
-  'proplusPlans.features.note': 'Các tính năng “Đang chuẩn bị” chưa dùng được cho đến khi bắt đầu cung cấp. Hạn mức dịch AI hằng tháng sẽ hiển thị trên màn hình dịch AI khi bắt đầu cung cấp.',
+  'proplusPlans.features.note': 'Các tính năng “Đang chuẩn bị” chưa dùng được cho đến khi bắt đầu cung cấp. Hạn mức dịch bằng AI hằng tháng sẽ hiển thị trên màn hình dịch bằng AI khi bắt đầu cung cấp.',
   'proplusPlans.badge.devMock': 'Mô phỏng để phát triển',
   'proplusCallout.title': 'Khác biệt giữa Free, Pro và Pro+',
   'proplusCallout.body': 'Pro+ là gói bổ sung các tính năng chỉ có ở Pro+ vào toàn bộ tính năng của Pro. Các tính năng “Đang chuẩn bị” chưa dùng được.',
