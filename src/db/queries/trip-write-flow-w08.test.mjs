@@ -361,16 +361,17 @@ function fakeIo(rows, { history = null, onLoad } = {}) {
   return io;
 }
 
+/** [名前, 旅行 id の行（書く前の状態）, 呼び方（旅行 1 を書く）, 書ける, L を変えるか]。どの行も（USD → JPY）の組＝同じ値で別の id の行も書けてしまう形にして、別の旅行へ書く誤りを見つける */
 const WEB_AUTO_OPS = [
-  ['setTripAutoRate', () => [webAuto(1)], (ops) => ops.setTripAutoRate(1, val('USD', 'JPY', 160)), true, false],
-  ['switchTripToAuto', () => [webRow({ id: 1 })], (ops) => ops.switchTripToAuto(1, val('USD', 'JPY', 160)), true, false],
-  ['switchTripToManual', () => [webAuto(1)], (ops) => ops.switchTripToManual(1, 149), true, false],
-  ['changeAutoTripLocalCurrency', () => [webAuto(1)], (ops) => ops.changeAutoTripLocalCurrency(1, 'KRW', val('KRW', 'JPY', 0.11)), true, true],
+  ['setTripAutoRate', (id) => webAuto(id), (ops) => ops.setTripAutoRate(1, val('USD', 'JPY', 160)), true, false],
+  ['switchTripToAuto', (id) => webRow({ id }), (ops) => ops.switchTripToAuto(1, val('USD', 'JPY', 160)), true, false],
+  ['switchTripToManual', (id) => webAuto(id), (ops) => ops.switchTripToManual(1, 149), true, false],
+  ['changeAutoTripLocalCurrency', (id) => webAuto(id), (ops) => ops.changeAutoTripLocalCurrency(1, 'KRW', val('KRW', 'JPY', 0.11)), true, true],
 ];
 
 test('Web：書いた時は1回だけ保存し、保存した行を読み直して（使用中なら）store へ入れる。選択中の通貨は L を変える操作だけが揃える', async () => {
   for (const [name, make, call, , changesL] of WEB_AUTO_OPS) {
-    const io = fakeIo([...make(), webRow({ id: 2, name: 'other' })]);
+    const io = fakeIo([make(1), webRow({ id: 2, name: 'other' })]);
     const store = fakeStore(1);
     const before = io.rows.map((r) => ({ ...r }));
     equal(await call(F.createWebTripOps(io, store)), true, name);
@@ -409,12 +410,13 @@ test('Web：条件に合わず 0 件（手動の行・組の違う値・行が�
 });
 
 test('Web：別の旅行の行には書かない（使用中の旅行・id の違う旅行は変わらない）。書いた旅行が使用中でなければ store へ入れない', async () => {
-  for (const [name, , call] of WEB_AUTO_OPS) {
-    const rows = [webAuto(1), webAuto(2, 'EUR', 'JPY')];
-    // 旅行 2 を使用中にして、旅行 1 に書く
+  for (const [name, make, call] of WEB_AUTO_OPS) {
+    // 旅行 2（使用中）にも、旅行 1 に書く値がそのまま書ける行を置く（別の旅行へ書く誤りがあれば、旅行 2 の行が変わる）
+    const rows = [make(1), make(2)];
     const io = fakeIo(rows.map((r) => ({ ...r })));
     const store = fakeStore(2);
-    await call(F.createWebTripOps(io, store));
+    equal(await call(F.createWebTripOps(io, store)), true, name);
+    notDeepEqual(io.rows[0], rows[0], `${name}: 書いた旅行（1）は変わる`);
     deepEqual(io.rows[1], rows[1], `${name}: 使用中の旅行（別の旅行）の行は変わらない`);
     deepEqual([store.applied, store.currencies, store.active], [[], [], 2], name);
   }
@@ -431,7 +433,7 @@ test('Web：保存してから store へ入れる間に別の旅行へ切り替�
   for (const [name, make, call] of WEB_AUTO_OPS) {
     const store = fakeStore(1);
     // 2回目の load（書いた後の読み直し）の前に、利用者が旅行 2 へ切り替える
-    const io = fakeIo([...make(), webRow({ id: 2 })], { onLoad: (n) => { if (n === 2) store.active = 2; } });
+    const io = fakeIo([make(1), webRow({ id: 2 })], { onLoad: (n) => { if (n === 2) store.active = 2; } });
     equal(await call(F.createWebTripOps(io, store)), true, name);
     equal(io.persists.length, 1, `${name}: 書いた（保存した）`);
     deepEqual([store.applied, store.currencies, store.active], [[], [], 2], name);
@@ -514,6 +516,9 @@ test('Web C2：書いたら1回保存して store へ。書けなかった理由
   deepEqual(res.trips, trips);
   const res2 = A.changeTripHomeInRowsV8(trips, [{ trip_id: 3 }], 3, { target_currency: 'EUR', manual_rate: 0, budget_jpy: 1 }, val('KRW', 'EUR', 0.001), NOW);
   deepEqual([res2.changed, res2.reason], [false, 'has_records'], '記録があれば has_records が先');
+  const res3 = A.changeTripHomeInRowsV8(trips, null, 3, { target_currency: 'EUR', manual_rate: 0, budget_jpy: 1 }, val('KRW', 'EUR', 0.001), NOW);
+  deepEqual([res3.changed, res3.reason], [false, 'has_records'], '記録を読めなかった時（null）は、記録があるかもしれないので has_records が先');
+  deepEqual(res3.trips, trips);
   equal(A.changeTripHomeInRowsV8(trips, [], 9, { target_currency: 'EUR', manual_rate: 0, budget_jpy: 1 }, null, NOW).reason, 'not_found');
 });
 

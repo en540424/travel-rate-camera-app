@@ -329,7 +329,10 @@ UPDATE trips
        updated_at = datetime('now')
  WHERE id = ?
    AND NOT EXISTS (SELECT 1 FROM conversion_history WHERE conversion_history.trip_id = trips.id)
+   AND (? IS NULL OR base_currency = ?)   -- 自動で続ける時だけ ? は値の L（SET の auto_rate_local と同じ1つの値を bind する）。手動・国内は NULL で、この行は常に真
 ```
+
+  **W-08 の検品の反映**：自動で続ける時は、WHERE の最後の行（旅行の今の L が値の組の L と同じ）が要る（組と行の食い違いを書かない）。実装は名前つきの引数（`$local`・`$autoHome` など）で、SET の `auto_rate_local = $local` と WHERE の `base_currency = $local` に**同じ1つの値**を bind する。0件だった時の理由（`not_found`・`has_records`・自動の値の L が旅行の今の L と違う＝`invalid_auto_rate`）は、**0件の後で**行・記録の有無・L を読んで決める（理由を分けるためだけの読み取り。書く条件は SQL の中のまま：`diagnoseHomeChangeFailure`）。Web も同じ理由を返す。
 
   自動で続ける時は `rate_mode='auto'`・`manual_rate=0`（INV-21）・自動の値の6列に新しい組（`auto_rate_local`＝L・`auto_rate_home`＝新しい H。画面が持つスナップショットから作る）。手動にする・新しい組の値が作れない時は `rate_mode='manual'`・`manual_rate`＝利用者の入力・6列は NULL。国内になる時は `rate_mode` と6列を NULL。旧い基準通貨の単位の自動の値を残さない（`manual_rate`・`budget_jpy` を同じ文で SET する S6 と同じ理由）
 - 「購入記録」の数え方は H-GX13 の推奨②（候補を含む全記録）のまま（§9-2 の「報告で確認する項目」）
@@ -560,6 +563,12 @@ export function resolveTripRate(
 | `updateTrip`（`trips.ts:61-75`） | W-05：列名の許可リスト（§3-3）。W-08：`base_currency`・`manual_rate` を含む時は `AND (rate_mode IS NULL OR rate_mode <> 'auto')` を足して `changes` を返す | 旅行の編集（`editTrip`）・レートの設定（手動の旅行） |
 
 - **書いた後の store の更新（指摘4）**：上の関数を呼ぶのは hooks（ネイティブ `use-trips.native.ts`・Web `use-trips.ts`・`use-fx*.ts`）だけで、**同じ処理の中で `getTripById` で読み直し、使用中の旅行なら `setActiveTrip`、旅行の一覧も読み直す**（今の `editTrip`〈`use-trips.native.ts:67-79`〉と同じ形）。画面（`index.tsx:285,913` ほか）は store の行から `resolved` を作るので、読み直さないと手動へ切り替えた直後の保存が古い自動の値と `rate_source='auto'` で入る。`fx-service` は DB を書いた旅行の id の一覧（`updatedTripIds`）を返すだけで store を import しない。読み直しと store への反映は `use-fx-auto-refresh.ts`・`use-fx.ts` がする
+- **書いた後の store の更新の細部（W-08 の検品の反映。流れは `src/db/queries/trip-write-flow.ts`・hooks はそれを返すだけ）**：
+  - **store へ入れる直前に、store の今の使用中の旅行を読む**（`useTripStore.getState().activeTrip?.id`）。呼んだ時の描画の値（closure）では比べない：書き込みの await の間に利用者が別の旅行へ切り替えると、古い値で書いた旅行を store へ戻し、画面と DB の使用中の旅行が食い違う（保存の記録が別の旅行に付く）
+  - **選択中の通貨（`setSelectedCurrency`）を揃えるのは L を変える操作だけ**：`changeAutoTripLocalCurrency`（書けた時）と、`base_currency` を書いて成功した `editTrip`。`setTripAutoRate`・`switchTripToAuto`・`switchTripToManual`・C2 は L を変えないので呼ばない
+  - **拒否・0件でも store は読み直した行へ揃える**（古い store を残さない）。拒否の時に store へ入れるのは**読み直した行**で、書こうとした値ではない。選択中の通貨も変えない
+  - `editTrip` の結果は `not_found`（列が空でも。DB と Web で同じ）・`auto_trip_rate_locked`・`not_applied`（行はあるが書かれていない＝件数 0 で自動の行の拒否でもない。成功にしない）。画面（W-10）は `not_applied` を「保存できなかった。もう一度」に割り当てる
+  - 自動の値の検査（`assertAutoRateValue`）は各項目を1回だけ読んで写しを作る。取得日時は `YYYY-MM-DDTHH:MM:SS(.sss)?Z` だけ（`Date.parse` を使わず自分で数える。読む側の `isoInstantToMs`〈時刻帯・秒なし・小数の桁を通す〉の**部分集合**＝書いた値は必ず `readAutoRate` が読める。中継の `fetched_at`〈`toISOString()`〉はこの形）。レート日付は実在の `YYYY-MM-DD`・通貨は通貨の表にあるもの。読む側が通す `+09:00` などは書く側が通さない（書き込みは SQL の前に投げて行を変えない。**W-09 の呼び手は例外を受ける**。揃えるなら `validateSnapshot` の取得日時の検査を同じ形にする：W-06）
 - **新 Build の書き手が守ること**（INV-21）：①自動の行の `manual_rate` は 0 ②6列は全部値か全部 NULL ③`rate_mode` が 'auto' でない行の6列は NULL（`switchTripToManual`・C2 の手動・国内への変更が同じ文で消す）。①〜③の SQL の実行のテストは §4-13 T-FX-8
 - どの関数も `conversion_history` を書かない。`exchange_rates` を書かない。`manual_rate` を書くのは利用者の確定（`switchTripToManual`・既存の編集）と、手動→自動・L の変更の時の 0 だけ
 - `updateTrip` の許可リストに `target_currency`・`rate_mode`・6列を入れない（自動の値と方式はこの表の関数だけが書く）
@@ -1359,6 +1368,8 @@ v8 の列を使わない単位（今の branch）：W-01・W-02・W-03・W-05・
     3. 開発専用の Build を、変数なしの `expo start` につなぐ：警告が出て（食い違い）、版は変わらない（守り = 閉）
     4. **正式の Bundle ID の開発用クライアントは、実データのある端末につながない**。確かめるなら、実データの無い端末か simulator で `start:dev-isolated` につなぐ：警告が出て、ログに「版 = 7・守り = 閉」
   - **HX-1 の後、`feat/i18n-multicurrency` へ入れる時の検品の項目：`src` を `HX-1-GUARD` で grep して 0 件にする**（`schema.ts` の条件と `options`・`v8-guard-core.ts`・`db-provider.native.tsx` の呼び出し・`schema-migration-v8-guard.test.mjs` を外す。`schema-migration-v8.test.mjs` の `allowV8: true` の包みも外す。守りが半分だけ残ると `schema-migration-v8.test.mjs` の「守りは全部あるか全部無いか」が落ちる）。**ただし、版 8 でも11列を確かめる処理（`migrateToV8` の `fromVersion >= 8` の確認・`currentVersion <= 8` の条件・`schema-migration-v8-interleave.test.mjs`）は外さない**（§7-4：守りとは別の理由〈同じ接続の同時の移行で欠けた版 8 を直す〉で要る。外す時は `&& options?.allowV8 === true` と `options` だけ）。
+  - **W-08 の版の見分け（`HX-1-GUARD` の印つき。守りが開いたら要らない）も同時に外す**：`src/db/queries/trip-auto-rate.ts` の `hasTripV8Columns`・`assertTripV8Columns`、`src/db/queries/trips.ts` の ①`updateTrip` の `touchesTripRate(fields) && (await hasTripV8Columns(db)) ? NOT_AUTO_ROW_CLAUSE : ''`（版 7 の分岐を消して、**`base_currency`・`manual_rate` を含む時に条件を常に足す**）②`changeTripHomeCurrency` の `if (!(await hasTripV8Columns(db)))` の中（版 7 の SQL と `autoRate` の拒否を消して、`CHANGE_HOME_V8_SQL` だけにする）、`src/hooks/use-trips.native.ts` の `await assertTripV8Columns(db)` の2か所（作成の経路）。残すと、`grep HX-1-GUARD` が 0 件にならないか、守りが開いた後も版 7 の分岐が生きる。**試験の書き換え**：①`trips-w05.test.mjs` など `migrateDatabase(db)` で DB を作る試験（`newDb()`）は、守りが無くなると**版 8** の DB になる。版 7 の SQL の文字列を比べる試験（W-05 の「流れた SQL に v8 の列が無い」・`trip-auto-rate-w08.test.mjs` の「版 7 の DB：updateTrip・C2 が流す SQL は W-08 より前と文字まで同じ」）は、版 8 の条件つきの SQL に書き換えるか、版 7 の DB を `migrateDatabase` の途中の版から作る形に直す ②`allowV8: true` の包みと `trip-auto-rate-w08*.test.mjs` の `newV7()`（版 7 の DB を作る関数）を直す ③`trip-auto-rate-w08-fix.test.mjs` の「HX-1-GUARD の印」の試験は、印が 0 件になった後は「印が無いこと」に反転する。
+  - **実機の確認項目（Human の立ち会い・HX-1 の一部）に1つ足す**：名前つきの引数（`{ $local: 'USD', ... }` のオブジェクトを `runAsync`・`getFirstAsync` に渡す書き方。`trip-auto-rate.ts`・C2 の1文）が**実機の expo-sqlite で動くこと**を確かめる。コードの中で初めて使う形で、node:sqlite の互換層でしか実行していない。確かめた根拠（`node_modules/expo-sqlite` 56.0.4 の読み）：JS 側は `normalizeParams` で配列でなければオブジェクトのキーをそのまま渡し、iOS（`SQLiteModule.swift` の `getBindParamIndex`）・Android（`SQLiteModule.kt`）とも `sqlite3_bind_parameter_index(キー)` に**キーをそのまま**渡す（SQLite は名前を `$` を含めて照合するので、SQL の `$local` にはキー `$local`）。**食い違いは黙って無視される**：SQL に無いキーは index 0 で飛ばし、SQL にあるのに渡さなかった名前は NULL のまま実行する（node:sqlite は余分なキーで投げるので、互換層の試験だけでは足りない。`trip-auto-rate-w08-fix.test.mjs` が「SQL の `$名前` の集合と渡すキーの集合が一致」を見ている）。実機では、自動の値を1件書いて6列が全部入ること・C2 の自動で続ける旅行で `auto_rate_local` と WHERE の L が同じ値になることを見る
 
 ## 9. 決定・代わりの案・Human の項目
 
