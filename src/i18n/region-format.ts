@@ -18,11 +18,21 @@ import { DEFAULT_REGION_FORMAT, type RegionFormat, resolveRegionFormat } from '@
 
 import { readDeviceCalendars, readDeviceLocales } from './region-format-device';
 
-const REGIONAL_FORMATS = SHOW_REGIONAL_FORMATS || DEV_MULTILINGUAL_PREVIEW;
+/** 地域の書式の公開フラグ（`SHOW_REGIONAL_FORMATS` か開発の Build）。CSV の形式の選び（G7）も同じ条件で出す */
+export const REGIONAL_FORMATS = SHOW_REGIONAL_FORMATS || DEV_MULTILINGUAL_PREVIEW;
 
-export const REGION_FORMAT: RegionFormat = REGIONAL_FORMATS
-  ? resolveRegionFormat({ enabled: true, locales: readDeviceLocales(), calendars: readDeviceCalendars() })
-  : DEFAULT_REGION_FORMAT;
+/** 起動の1回で決まる定数なので、凍らせる（動いている間に値を書き換える道を作らない。入れ子の `separators` も） */
+function freezeRegionFormat(format: RegionFormat): RegionFormat {
+  // その場で凍らせる（フラグが偽の時は既定の定数そのもの＝同一の物を返す）
+  Object.freeze(format.separators);
+  return Object.freeze(format);
+}
+
+export const REGION_FORMAT: RegionFormat = freezeRegionFormat(
+  REGIONAL_FORMATS
+    ? resolveRegionFormat({ enabled: true, locales: readDeviceLocales(), calendars: readDeviceCalendars() })
+    : DEFAULT_REGION_FORMAT,
+);
 
 if (REGIONAL_FORMATS) {
   setDisplaySeparators(REGION_FORMAT.separators);

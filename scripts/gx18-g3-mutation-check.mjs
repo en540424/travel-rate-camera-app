@@ -43,7 +43,7 @@ const MUTANTS = [
   { id: 'G3-05 formatMoney の既定の区切りがドイツ式', file: MONEY, find: 'export function formatMoney(amount: number, code: CurrencyCode, separators: NumberSeparators = DEFAULT_SEPARATORS)', replace: "export function formatMoney(amount: number, code: CurrencyCode, separators: NumberSeparators = { decimal: ',', grouping: '.' })" },
   // 端末の値を毎回読む・動いている間に読む
   { id: 'G3-06 getRegionFormat が呼ばれるたびに端末の値を読む', file: REGION, find: '  return REGION_FORMAT;\n}', replace: '  return resolveRegionFormat({ enabled: true, locales: readDeviceLocales(), calendars: readDeviceCalendars() });\n}' },
-  { id: 'G3-07 フラグが偽でも端末の値を読む（読み取りの条件を外す）', file: REGION, find: 'export const REGION_FORMAT: RegionFormat = REGIONAL_FORMATS\n  ?', replace: 'export const REGION_FORMAT: RegionFormat = true\n  ?' },
+  { id: 'G3-07 フラグが偽でも端末の値を読む（読み取りの条件を外す）', file: REGION, find: 'freezeRegionFormat(\n  REGIONAL_FORMATS\n    ?', replace: 'freezeRegionFormat(\n  true\n    ?' },
   { id: 'G3-08 起動の1回の他に setDisplaySeparators を呼ぶ（getRegionFormat の中）', file: REGION, find: '  return REGION_FORMAT;\n}', replace: '  setDisplaySeparators(REGION_FORMAT.separators);\n  return REGION_FORMAT;\n}' },
   { id: 'G3-09 _layout の region-format の import を外す', file: LAYOUT, find: "import '@/i18n/region-format';\n", replace: '' },
   // 区切りの取り違え・負の符号・桁

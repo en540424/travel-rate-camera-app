@@ -70,7 +70,7 @@ test('(A) フラグが偽：formatPlainAmount(n) は n.toLocaleString()（引数
       p.restore();
     }
   }
-  t.diagnostic(`ℹ formatPlainAmount（フラグ偽）：${n} 通り（既定のロケール${DEFAULT_LOCALES.length}×値${NUMS.length}）で今の式と違い 0`);
+  t.diagnostic(`formatPlainAmount（フラグ偽）：${n} 通り（既定のロケール${DEFAULT_LOCALES.length}×値${NUMS.length}）で今の式と違い 0`);
 });
 
 test('(A) フラグが偽：formatPlainAmount は引数なしの toLocaleString() を1回だけ呼ぶ（今の式のまま。ロケール指定の式へ置き換えていない）', () => {

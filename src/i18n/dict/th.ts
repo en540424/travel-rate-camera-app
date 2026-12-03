@@ -1574,4 +1574,10 @@ export const th: Record<MessageKey, DictValue> = {
   'time.h12': '{hour}:{minute} {period}',
   'time.period.am': 'AM',
   'time.period.pm': 'PM',
+
+  // --- dataManagement.csvFormat (GX18-G7) ---
+  'dataManagement.csvFormat.title': 'รูปแบบ CSV',
+  'dataManagement.csvFormat.comma': 'คั่นด้วยจุลภาค (จุดทศนิยม “.”)',
+  'dataManagement.csvFormat.semicolon': 'คั่นด้วยอัฒภาค (จุลภาคทศนิยม “,”)',
+  'dataManagement.csvFormat.hint': 'หากแอปสเปรดชีต (เช่น Excel) ใช้จุลภาค “,” เป็นจุดทศนิยม ให้เลือกคั่นด้วยอัฒภาค',
 };

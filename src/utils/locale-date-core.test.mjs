@@ -64,10 +64,70 @@ test('weekdayColumns：[fw, fw+1, …] を7で割った余り。日曜 0・月�
 
 // ─── (A) 日曜始まりは変更前と同じ ────────────────────────────────────────
 
-test('(A) 日曜始まり：buildMonthGrid が変更前の buildCalendar と 2000〜2040 年の全月（492か月）で同じ（day・dateKey・inMonth）', (t) => {
+/**
+ * 正しい暦（UTC の日付だけで作る。端末のタイムゾーンに依らない）。独立検品の指摘（R1）：旧い式（真夜中の `new Date(y, m, d)`）は、
+ * 真夜中に夏時間が切り替わる地域（Asia/Gaza の 2040-10・America/Recife の 2000-10 など）で同じ日を2回出して1日抜かすので、比べる相手にしない
+ */
+function utcCalendar(year, month0, firstWeekday) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const first = new Date(Date.UTC(year, month0, 1)).getUTCDay();
+  const lead = (first - firstWeekday + 7) % 7;
+  const daysInMonth = new Date(Date.UTC(year, month0 + 1, 0)).getUTCDate();
+  const total = Math.ceil((lead + daysInMonth) / 7) * 7;
+  const cells = [];
+  for (let i = 0; i < total; i++) {
+    const t = new Date(Date.UTC(year, month0, 1 - lead + i));
+    cells.push({
+      day: t.getUTCDate(),
+      dateKey: `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`,
+      inMonth: t.getUTCMonth() === month0,
+      weekday: t.getUTCDay(),
+    });
+  }
+  return cells;
+}
+
+/**
+ * 暦の日が丸ごと無い月（日付変更線の移動）。ここでは新しい式でも正しい暦にならない（正午の `Date` でも、存在しない日は翌日になるため）。
+ * 設計書 §6-3 の例外の表。**この表に無い月が崩れたら不合格**（表が増えたら気づく）
+ */
+const MISSING_DAY_MONTHS = {
+  // 2012-1 は格子の先頭に 2011-12 の日（12-30 が無い）が入る
+  'Pacific/Apia': ['2011-12', '2012-1'],
+  'Pacific/Fakaofo': ['2011-12', '2012-1'],
+};
+
+/** この試験を流しているタイムゾーン（TZ を変えて流した時の例外の表を引く） */
+const THIS_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+test('(A) 正しい暦（UTC で作る）と同じ：2000〜2040 年の全月（492か月）× 7通りの週の始まりで、day・dateKey・inMonth・weekday が同じ（この試験の実行のタイムゾーンで）', () => {
   let months = 0;
   let cells = 0;
+  const bad = new Set();
   for (let year = 2000; year <= 2040; year++) {
+    for (let month0 = 0; month0 < 12; month0++) {
+      for (const fw of FIRST_WEEKDAYS) {
+        const ref = utcCalendar(year, month0, fw);
+        const now = L.buildMonthGrid(year, month0 + 1, fw);
+        if (JSON.stringify(now) !== JSON.stringify(ref)) bad.add(`${year}-${month0 + 1}`);
+        if (fw === 0) {
+          months++;
+          cells += now.length;
+        }
+      }
+    }
+  }
+  // 崩れてよいのは、暦の日が丸ごと無い月（例外の表）だけ。表に無い月が崩れても、表の月が崩れなくても落ちる（完全一致）
+  deepEqual([...bad], MISSING_DAY_MONTHS[THIS_ZONE] ?? [], `タイムゾーン ${THIS_ZONE} で暦が崩れる月（例外の表と完全に同じでなければならない）`);
+  equal(months, 492);
+  ok(cells > 17000);
+});
+
+test('(A) 日曜始まり：変更前の buildCalendar と、差の出ない範囲（2012〜2039 年の全月・336か月）で同じ（day・dateKey・inMonth）', (t) => {
+  // 旧い式は真夜中から日付を作るので、真夜中に夏時間が切り替わる月（2000〜2011・2040 年の一部）では旧い式の側が崩れる。比べるのは差の出ない範囲だけ
+  let months = 0;
+  let cells = 0;
+  for (let year = 2012; year <= 2039; year++) {
     for (let month0 = 0; month0 < 12; month0++) {
       const old = legacyBuildCalendar(year, month0);
       const now = L.buildMonthGrid(year, month0 + 1, 0);
@@ -76,33 +136,52 @@ test('(A) 日曜始まり：buildMonthGrid が変更前の buildCalendar と 200
       cells += now.length;
     }
   }
-  equal(months, 492);
-  t.diagnostic(`ℹ 日曜始まり：${months}か月・${cells}マスで変更前の buildCalendar と違い 0`);
+  equal(months, 336);
+  t.diagnostic(`日曜始まり：${months}か月・${cells}マスで変更前の buildCalendar と違い 0（2012〜2039年）`);
 });
 
-test('(A) 日曜始まりの比べは、端末のタイムゾーンを変えても同じ（子プロセスの TZ：東京・ロサンゼルス・ベルリン・キリティマティ・パゴパゴ・サンパウロ・ホノルル）', () => {
+test('(A) 正しい暦と同じ（週の始まり7通り・マスの曜日を含む）は、端末のタイムゾーンを変えても同じ（子プロセスの TZ：夏時間が真夜中に切り替わる地域・UTC+14・日付変更線の移動を含む）', () => {
   const script = `
     import { register } from 'node:module';
     register(${JSON.stringify(new URL('../lib/proplus/ts-resolve-hook.mjs', import.meta.url).href)});
     const L = await import(${JSON.stringify(new URL('./locale-date-core.ts', import.meta.url).href)});
     const H = await import(${JSON.stringify(new URL('./history-date-core.ts', import.meta.url).href)});
     ${legacyBuildCalendar.toString().replace('function legacyBuildCalendar', 'function legacy')}
-    let diff = 0, months = 0;
+    ${utcCalendar.toString()}
+    const bad = [];
+    let months = 0, legacyDiff = 0, legacyMonths = 0, weekdayChecked = 0;
     for (let y = 2000; y <= 2040; y++) for (let m = 0; m < 12; m++) {
-      const a = JSON.stringify(legacy(y, m));
-      const b = JSON.stringify(L.buildMonthGrid(y, m + 1, 0).map((c) => ({ day: c.day, dateKey: c.dateKey, isCurrentMonth: c.inMonth })));
-      if (a !== b) diff++;
+      let broken = false;
+      for (let fw = 0; fw < 7; fw++) {
+        const now = L.buildMonthGrid(y, m + 1, fw);
+        if (JSON.stringify(now) !== JSON.stringify(utcCalendar(y, m, fw))) broken = true;
+        if (now.every((c) => Number.isInteger(c.weekday))) weekdayChecked++;
+      }
+      if (broken) bad.push(y + '-' + (m + 1));
       months++;
+      if (y >= 2012 && y <= 2039) {
+        legacyMonths++;
+        const a = JSON.stringify(legacy(y, m));
+        const b = JSON.stringify(L.buildMonthGrid(y, m + 1, 0).map((c) => ({ day: c.day, dateKey: c.dateKey, isCurrentMonth: c.inMonth })));
+        if (a !== b) legacyDiff++;
+      }
     }
-    console.log(JSON.stringify({ tz: process.env.TZ, diff, months }));
+    console.log(JSON.stringify({ tz: process.env.TZ, bad, months, legacyDiff, legacyMonths, weekdayChecked }));
   `;
-  for (const tz of ['Asia/Tokyo', 'America/Los_Angeles', 'Europe/Berlin', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'America/Sao_Paulo', 'Pacific/Honolulu']) {
+  const zones = [
+    'Asia/Tokyo', 'America/Los_Angeles', 'Europe/Berlin', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'America/Sao_Paulo', 'Pacific/Honolulu',
+    'Asia/Gaza', 'America/Recife', 'Pacific/Apia', 'Pacific/Fakaofo',
+  ];
+  for (const tz of zones) {
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, TZ: tz }, encoding: 'utf8' });
     const last = r.stdout.trim().split('\n').pop();
     const out = JSON.parse(last);
     equal(out.tz, tz);
     equal(out.months, 492);
-    equal(out.diff, 0, `${tz}: ${r.stderr.slice(0, 300)}`);
+    equal(out.legacyMonths, 336);
+    equal(out.weekdayChecked, 492 * 7, 'すべてのマスに曜日（整数）が付く');
+    deepEqual(out.bad, MISSING_DAY_MONTHS[tz] ?? [], `${tz}: 正しい暦と違う月（暦の日が丸ごと無い月だけが例外）${r.stderr.slice(0, 300)}`);
+    equal(out.legacyDiff, 0, `${tz}: 旧い式との違い（2012〜2039年）`);
   }
 });
 
@@ -127,9 +206,11 @@ test('(B) §4-6 の表：2026-02・2026-06・2026-08・2027-02 × 日曜・月�
 
 test('(B) 全週の始まり × 2000〜2040 年の全月：先頭のマスの曜日＝firstWeekday・その月の日が全部ある・マスの数は7の倍数・前の月の空き／次の月の埋めは6以下・日が連続・曜日が順に巡る', (t) => {
   let checked = 0;
+  const broken = new Set();
   for (const fw of FIRST_WEEKDAYS) {
     for (let year = 2000; year <= 2040; year++) {
       for (let month1 = 1; month1 <= 12; month1++) {
+        try {
         const g = L.buildMonthGrid(year, month1, fw);
         const tag = `fw=${fw} ${year}-${month1}`;
         equal(g.length % 7, 0, `${tag}: 7の倍数`);
@@ -155,10 +236,15 @@ test('(B) 全週の始まり × 2000〜2040 年の全月：先頭のマスの曜
           if (i > 0) ok(g[i].dateKey > g[i - 1].dateKey, `${tag}[${i}]: 日が進む`);
         }
         checked++;
+        } catch {
+          broken.add(`${year}-${month1}`);
+        }
       }
     }
   }
-  t.diagnostic(`ℹ 週の始まり7通り × 492か月 = ${checked} 通りの格子の性質を確認`);
+  // 性質が崩れてよいのは、暦の日が丸ごと無い月（例外の表）だけ。表に無い月が崩れても落ちる（完全一致）
+  deepEqual([...broken].sort(), [...(MISSING_DAY_MONTHS[THIS_ZONE] ?? [])].sort(), `タイムゾーン ${THIS_ZONE} で性質が崩れる月`);
+  t.diagnostic(`週の始まり7通り × 492か月 = ${checked} 通りの格子の性質を確認`);
 });
 
 test('(B) 各マスの weekday は日付そのものの曜日（日曜・土曜の色を曜日で付ける根拠）。前後の月のマスも同じ', () => {

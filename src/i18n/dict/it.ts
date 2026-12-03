@@ -1577,4 +1577,10 @@ export const it: Record<MessageKey, DictValue> = {
   'time.h12': '{hour}:{minute} {period}',
   'time.period.am': 'AM',
   'time.period.pm': 'PM',
+
+  // --- dataManagement.csvFormat (GX18-G7) ---
+  'dataManagement.csvFormat.title': 'Formato CSV',
+  'dataManagement.csvFormat.comma': 'Separato da virgole (separatore decimale “.”)',
+  'dataManagement.csvFormat.semicolon': 'Separato da punti e virgola (separatore decimale “,”)',
+  'dataManagement.csvFormat.hint': 'Se la tua app per fogli di calcolo (come Excel) usa la virgola “,” come separatore decimale, scegli punto e virgola',
 };

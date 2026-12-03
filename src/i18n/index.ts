@@ -88,20 +88,20 @@ export function applyDeviceLanguage(): void {
 
 export type TypedTranslator = (key: MessageKey, params?: Params) => string;
 
-const translators = new Map<string, TypedTranslator>();
+const translators = new Map<AppLanguage, TypedTranslator>();
 
 /**
- * 言語×日付の並びごとに1つの関数を使い回す（`useT()` の戻り値を依存配列に入れても描き直しが続かない）。
- * 日付の並び（GX-18 G6・設計書 §4-6）：**英語だけ**、起動の時に決まる地域（`REGION_FORMAT.regionCode`）で 月/日 ↔ 日/月 を切り替える
+ * 言語ごとに1つの関数を使い回す（`useT()` の戻り値を依存配列に入れても描き直しが続かない）。
+ * 日付の並びは起動の時に決まる定数（`REGION_FORMAT.regionCode`）だけで決まる＝言語ごとに1つに決まるので、キャッシュのキーは言語だけ
+ * （呼ばれるたびに並びの判定をしない。無い時だけ `dateOrderOf` を呼ぶ）。日付の並び（GX-18 G6・設計書 §4-6）：**英語だけ**、起動の時に決まる地域（`REGION_FORMAT.regionCode`）で 月/日 ↔ 日/月 を切り替える
  * （7つの辞書キーを `date.dmy.*` に置き換える）。公開フラグが偽の間は `regionCode` が `null` なので、どの言語も `default`＝置き換えの表なし＝変更前と同じ
  */
 function translatorFor(language: AppLanguage): TypedTranslator {
-  const order = dateOrderOf(language, REGION_FORMAT.regionCode);
-  const cacheKey = `${language}|${order}`;
-  let t = translators.get(cacheKey);
+  let t = translators.get(language);
   if (!t) {
+    const order = dateOrderOf(language, REGION_FORMAT.regionCode);
     t = createTranslator(DICTIONARIES, language, order === 'dmy' ? DATE_ORDER_KEY_ALIASES : undefined) as TypedTranslator;
-    translators.set(cacheKey, t);
+    translators.set(language, t);
   }
   return t;
 }

@@ -1574,4 +1574,10 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'time.h12': '{period}{hour}:{minute}',
   'time.period.am': '上午',
   'time.period.pm': '下午',
+
+  // --- dataManagement.csvFormat (GX18-G7) ---
+  'dataManagement.csvFormat.title': 'CSV 格式',
+  'dataManagement.csvFormat.comma': '逗號分隔（小數點「.」）',
+  'dataManagement.csvFormat.semicolon': '分號分隔（小數點「,」）',
+  'dataManagement.csvFormat.hint': '如果試算表 App（如 Excel）的小數點是「,」，請選擇分號分隔',
 };
