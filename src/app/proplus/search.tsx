@@ -22,7 +22,7 @@ import { useHistoryMemoSearch } from '@/hooks/use-history-memo-search';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useSearchView } from '@/hooks/use-search-view';
 import { useT } from '@/i18n';
-import { createTapGate } from '@/lib/proplus/screen-flow-core';
+import { createTapGate, internalHref } from '@/lib/proplus/screen-flow-core';
 import {
   groupHeadingCountKey, pickSearchTerm, resolveSearchScreen, scopeText, SEARCH_DEBOUNCE_MS, SEARCH_GROUP_HEADINGS, SEARCH_NOTICE_KEYS, SEARCH_QUERY_MAX_LENGTH,
   type SearchRow,
@@ -59,7 +59,7 @@ export default function SearchScreen() {
   }
 
   const open = (row: SearchRow) => {
-    if (row.target.kind === 'route' && tapGate.current.tap()) router.push({ pathname: row.target.pathname, params: row.target.params });
+    if (row.target.kind === 'route' && tapGate.current.tap()) router.push(internalHref({ pathname: row.target.pathname, params: row.target.params }));
   };
 
   return (

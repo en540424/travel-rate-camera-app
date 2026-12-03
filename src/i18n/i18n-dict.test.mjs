@@ -134,7 +134,7 @@ test('アプリ名：正式な多言語名称（Human 判断 T49）が決まる�
 });
 
 test('ko・zh-Hans・zh-Hant の訳に英語の訳がそのまま残っていない・仮名が混ざっていない', () => {
-  const allowSame = new Set(['purchaseConfirm.legal.separator', 'date.monthDayShort', 'common.ok', 'converter.tripSub', 'converter.direction', 'converter.result.foreignWithRate', 'home.hero.foreignWithRate', 'history.cardSub.foreign', 'tripSwitch.rowSub', 'tripRecords.placePeriod', 'photoTranslation.price.jpyWrap', 'proplus.place.record.label', 'proplus.event.rowTitle', 'aiTranslate.result.pair']); // 'OK' は英字2文字なので下の判定にかからないが、意図して同じにする値はここへ書く
+  const allowSame = new Set(['proplus.attachments.kind.pdf', 'proplus.attachments.field.url.placeholder', 'purchaseConfirm.legal.separator', 'date.monthDayShort', 'common.ok', 'converter.tripSub', 'converter.direction', 'converter.result.foreignWithRate', 'home.hero.foreignWithRate', 'history.cardSub.foreign', 'tripSwitch.rowSub', 'tripRecords.placePeriod', 'photoTranslation.price.jpyWrap', 'proplus.place.record.label', 'proplus.event.rowTitle', 'aiTranslate.result.pair']); // 'OK' は英字2文字なので下の判定にかからないが、意図して同じにする値はここへ書く
   for (const lang of ['ko', 'zh-Hans', 'zh-Hant']) {
     for (const key of jaKeys) {
       const v = DICTIONARIES[lang][key];

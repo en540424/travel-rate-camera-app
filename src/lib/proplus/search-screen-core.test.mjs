@@ -217,12 +217,13 @@ test('画面の状態：full と read_only で検索できる（ready）・upsel
 
 // ─── 行き先・押せない行 ────────────────────────────────────────────────────────────────
 
-test('行き先：メモ → notes-edit・リスト → lists-edit・リマインダー → reminders-edit・記録のメモ → 記録の詳細。予定・場所・添付は押せない行（none）。取り違えない', () => {
+test('行き先：メモ → notes-edit・リスト → lists-edit・リマインダー → reminders-edit・添付 → attachments-detail（W-17）・記録のメモ → 記録の詳細。予定・場所は押せない行（none）。取り違えない', () => {
   assert.deepEqual(S.searchTargetFor('notes', 'abc'), { kind: 'route', pathname: '/proplus/notes-edit', params: { id: 'abc' } });
   assert.deepEqual(S.searchTargetFor('listItems', 'abc'), { kind: 'route', pathname: '/proplus/lists-edit', params: { id: 'abc' } });
   assert.deepEqual(S.searchTargetFor('reminders', 'abc'), { kind: 'route', pathname: '/proplus/reminders-edit', params: { id: 'abc' } });
   assert.deepEqual(S.searchTargetFor('history', 42), { kind: 'route', pathname: '/proplus/item-detail', params: { id: '42' } }, '記録の id は文字列で渡す（`map.tsx` と同じ）');
-  for (const k of ['events', 'places', 'attachments']) assert.deepEqual(S.searchTargetFor(k, 'abc'), { kind: 'none' }, k);
+  assert.deepEqual(S.searchTargetFor('attachments', 'abc'), { kind: 'route', pathname: '/proplus/attachments-detail', params: { id: 'abc' } });
+  for (const k of ['events', 'places']) assert.deepEqual(S.searchTargetFor(k, 'abc'), { kind: 'none' }, k);
   // 画面の結果の行が、その行の id・その種類の行き先を持つ
   const s = stateOf({
     notes: [note('N', 'needle')], listItems: [item('L', 'needle', '', null, 'shopping')], reminders: [reminder('R', 'needle')],
@@ -235,7 +236,7 @@ test('行き先：メモ → notes-edit・リスト → lists-edit・リマイ�
     notes: { kind: 'route', pathname: '/proplus/notes-edit', params: { id: 'N' } },
     listItems: { kind: 'route', pathname: '/proplus/lists-edit', params: { id: 'L' } },
     reminders: { kind: 'route', pathname: '/proplus/reminders-edit', params: { id: 'R' } },
-    attachments: { kind: 'none' },
+    attachments: { kind: 'route', pathname: '/proplus/attachments-detail', params: { id: 'A' } },
     history: { kind: 'route', pathname: '/proplus/item-detail', params: { id: '7' } },
   });
   // 種類の並び：予定・場所・メモ・持ち物と買い物・リマインダー・添付・記録のメモ
@@ -419,4 +420,23 @@ test('文：所属・見出しの件数・「ほか n 件」が ja で期待ど�
   assert.equal(tEn('proplus.search.group.count', { label: 'Notes', count: 1 }), 'Notes (1 result)');
   assert.equal(tEn('proplus.search.group.count', { label: 'Notes', count: 5 }), 'Notes (5 results)');
   assert.equal(S.scopeText({ kind: 'trip', name: 'Paris' }, tEn), 'Trip: Paris');
+});
+
+test('W-17：添付の見出しの件数は「以上」にしない（記録のメモだけが「以上」を使う）。「ほか」が記録のメモにあっても、添付の見出しは一致した全部の件数・「ほか n 件」は添付自身の数', () => {
+  const hist = { status: 'ready', rows: Array.from({ length: 50 }, (_, i) => ({ id: i + 1, memo: `needle${i}`, trip_id: null, created_at: '2026-01-01 00:00:00', entry_date: null })), hasMore: true, scanCapped: true };
+  const many = Array.from({ length: Limits.searchPerKindMax + 7 }, (_, i) => attach(`a${i}`, `needle ${i}`, `https://example.com/${i}`));
+  const v = viewOf(stateOf({ attachments: many, notes: [note('n1', 'needle')] }), 'needle', { history: hist });
+  const att = groupOf(v, 'attachments');
+  assert.equal(att.countIsLowerBound, false, '添付は「以上」にしない');
+  assert.equal(att.count, Limits.searchPerKindMax + 7, '添付の見出しの件数は、切る前の全部の件数');
+  assert.equal(S.groupHeadingCountKey(att), 'proplus.search.group.count');
+  assert.deepEqual(att.more, { kind: 'count', count: 7 }, '「ほか n 件」は添付自身の数');
+  assert.equal(att.rows.length, Limits.searchPerKindMax);
+  assert.equal(groupOf(v, 'notes').countIsLowerBound, false);
+  const h = groupOf(v, 'history');
+  assert.equal(h.countIsLowerBound, true, '記録のメモだけが「以上」');
+  assert.equal(S.groupHeadingCountKey(h), 'proplus.search.group.countMore');
+  assert.deepEqual(v.groups.filter((g) => g.countIsLowerBound).map((g) => g.kind), ['history']);
+  // 添付の行は、添付の詳細へ行く（id を渡す）。押せない行（予定・場所）とは違う
+  assert.deepEqual(att.rows[0].target, { kind: 'route', pathname: '/proplus/attachments-detail', params: { id: att.rows[0].key.slice('attachments:'.length) } });
 });

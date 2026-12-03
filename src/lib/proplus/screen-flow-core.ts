@@ -62,7 +62,12 @@ export function createTapGate(now: () => number, windowMs = 700): TapGate {
 // ─── apply の結果 → 画面の動き ────────────────────────────────────────────────────
 
 /** `OpResultV2`・`AttachmentResult` など、`ok` と（失敗の時の）`errors` を持つ結果の最小の形 */
-export type ApplyResultLike = { ok: boolean; errors?: readonly string[] };
+export type ApplyResultLike = {
+  ok: boolean;
+  errors?: readonly string[];
+  /** 成功だが画面に残る（画像を選ぶのを取り消した時など。`leaveOnSuccess` でも離れない・理由も出さない）。`true` のときだけ効く */
+  stay?: boolean;
+};
 
 export type FlowAction =
   /** 成功して戻る（前面にある時だけ） */
@@ -85,7 +90,7 @@ export function settleApply(
   ctx: { focused: boolean; leaveOnSuccess: boolean; fallbackError: string },
 ): { action: FlowAction; errors: string[] } {
   if (result.ok !== true) return { action: 'failed', errors: failureLines(result.errors, ctx.fallbackError) };
-  if (!ctx.leaveOnSuccess) return { action: 'done', errors: [] };
+  if (!ctx.leaveOnSuccess || result.stay === true) return { action: 'done', errors: [] };
   return { action: ctx.focused ? 'leave' : 'none', errors: [] };
 }
 
@@ -130,7 +135,28 @@ export function normalizeApplyResult(r: unknown): ApplyResultLike {
   const o = r as { ok?: unknown; errors?: unknown };
   if (typeof o.ok !== 'boolean') return { ok: false };
   const errors = Array.isArray(o.errors) ? (o.errors as unknown[]).filter((e): e is string => typeof e === 'string') : undefined;
-  return errors === undefined ? { ok: o.ok } : { ok: o.ok, errors };
+  const base: ApplyResultLike = errors === undefined ? { ok: o.ok } : { ok: o.ok, errors };
+  return (o as { stay?: unknown }).stay === true ? { ...base, stay: true } : base;
+}
+
+// ─── 画面の中の行き先（`router.push`・`replace`・`navigate` へ渡す値の検査） ───────────────────────────────
+
+/** 画面の外へ出ない行き先の安全な戻り先（検査に通らない値の代わり） */
+export const INTERNAL_HREF_FALLBACK = '/proplus';
+
+/** アプリの中のパスか：`/` で始まり、2つ目が `/` でなく、英数字・`-`・`_`・`/`・`[`・`]`・`(`・`)` だけ（`mailto:`・`https:`・`//host`・空・`?`・`#` を通さない） */
+export function isInternalPath(p: unknown): p is string {
+  return typeof p === 'string' && /^\/(?!\/)[A-Za-z0-9_\-/\[\]()]*$/.test(p);
+}
+
+/**
+ * `router.push`・`replace`・`navigate` へ渡す前に通す。文字列ならアプリの中のパス、オブジェクトなら `pathname` がアプリの中のパスであるものだけ通し、
+ * 通らなければ `INTERNAL_HREF_FALLBACK`。**検索語・入力を外のアプリへ渡す経路（`mailto:`・`https:`・他のスキーム）を作らない**
+ * （静的な規則 `routerCallViolations` が、画面の `router` の呼び出しの引数を、リテラルのパスかこの関数の呼び出しだけに限る）
+ */
+export function internalHref<T extends string | { pathname: string }>(href: T): T | typeof INTERNAL_HREF_FALLBACK {
+  if (typeof href === 'string') return isInternalPath(href) ? href : INTERNAL_HREF_FALLBACK;
+  return typeof href === 'object' && href !== null && isInternalPath(href.pathname) ? href : INTERNAL_HREF_FALLBACK;
 }
 
 export type ApplyFlowDeps = {

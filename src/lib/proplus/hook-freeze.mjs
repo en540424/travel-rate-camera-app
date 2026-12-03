@@ -46,6 +46,10 @@ export const FROZEN_HOOK_PATHS = [
   'src/hooks/use-active-trip-reader.native.ts',
   'src/hooks/use-active-trip-reader.ts',
   'src/components/proplus/proplus-trip-gate.tsx',
+  // 添付（W-17）：画像の追加の流れ・URL を外のアプリで開く・画像の場所の組み直し
+  'src/hooks/use-attachment-image-add.ts',
+  'src/hooks/use-open-attachment-url.ts',
+  'src/hooks/attachment-file-uri.ts',
 ];
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -4,10 +4,12 @@
  * そこで「使ってよいもの」を列挙し、それ以外を全部止める（許可リスト）：
  *   - import：モジュールごとに、取り出してよい名前を列挙する（`react-native` から `ScrollView`・`View` だけ、など）。列挙に無いモジュール・名前・
  *     名前空間 import（`* as X`）・既定 import・副作用だけの import・`export ... from`・`require(`・動的 `import(` は全部違反
- *   - 識別子：`globalThis`・`fetch`・`XMLHttpRequest`・`WebSocket`（プロパティ名・別名・どの位置でも）を持たない
+ *   - 識別子：`globalThis`・`fetch`・`XMLHttpRequest`・`WebSocket`・`eval`・`Function`・`global`・`window`・`self`（プロパティ名・別名・どの位置でも）を持たない
  *   - `db`（記録のメモの hook）：`useSQLiteContext()` の宣言・`searchHistoryMemo(` の第1引数・effect の依存配列の要素、の3か所だけ。
  *     `db.` の参照・他の関数へ渡す・別名・分割代入は違反（`withTransactionAsync`・`prepareAsync`・`runSync` も、`db.` を経由するので止まる）
- * 守れない範囲：許可した名前の**中身**（例：`router.push` で何を開くか）は見ない。許可した関数が別のファイルの中で何をするかも見ない
+ * 守れない範囲：許可した名前の**中身**は見ない。許可した関数が別のファイルの中で何をするかも見ない（`router.push` で何を開くかは、`routerCallViolations`
+ * が **Pro+ の画面（`src/app/proplus/*.tsx`）** の引数の形だけを見る：`src/components/proplus/*` の `router` の呼び出しは対象外で、そこは別に直す必要がある）。
+ * `this` 経由のグローバル（`(function () { return this; })()`）は見ない
  * （`search-screen-core`・`history-search` は、それぞれの試験が実行して確かめる）。
  */
 import ts from 'typescript';
@@ -71,7 +73,11 @@ export function importAllowViolations(source, allow, fileName = 'x.tsx') {
 }
 
 /** 外へ出る入口になる識別子（通信・グローバルの経由）。どの位置の出現も違反（プロパティ名・別名を含む） */
-export const BANNED_IDENTIFIERS = ['globalThis', 'fetch', 'XMLHttpRequest', 'WebSocket'];
+export const BANNED_IDENTIFIERS = [
+  'globalThis', 'fetch', 'XMLHttpRequest', 'WebSocket',
+  // グローバルの別の取り方（独立検品 P2b）：`(0, eval)('this')`・`new Function('return this')()`・`global['fe' + 'tch']`・`window`・`self`
+  'eval', 'Function', 'global', 'window', 'self',
+];
 
 /** @returns {{ rule: 'ident', text: string }[]} */
 export function bannedIdentifierViolations(source, fileName = 'x.tsx') {
@@ -186,5 +192,59 @@ export function bootCurrencyViolations(source, fileName = 'x.ts') {
   });
   if (calls !== 1) add(`setSelectedCurrency call count (${calls})`);
   if (settingsUses !== 1) add(`useSettingsStore use count (${settingsUses})`);
+  return out;
+}
+
+const INTERNAL_PATH = /^\/(?!\/)[A-Za-z0-9_\-/\[\]()]*$/;
+const ROUTER_NAV = ['push', 'replace', 'navigate'];
+const ROUTER_FREE = ['back', 'canGoBack'];
+
+/**
+ * Pro+ の画面の `router` の使い方（独立検品 P4b：`router.push(('mailto:?body=' + query) as never)` で検索語が外へ出る経路を止める）。許すのは：
+ *   - `router.back()`・`router.canGoBack()`（引数なし）
+ *   - `router.push|replace|navigate(X)`（引数は1つ）。`X` は次のどれかだけ：
+ *     ① アプリの中のパスの文字列リテラル（`/` で始まり、2つ目が `/` でない。`:`・`?`・`#`・空白を含まない）
+ *     ② `{ pathname: '<①の文字列リテラル>', params: … }`（キーは `pathname`・`params` だけ。展開 `...` なし）
+ *     ③ `internalHref(…)` の呼び出し（`screen-flow-core.ts` が検べて、外へ出る値を `/proplus` に替える。ファイルが `screen-flow-core` から import していること）
+ * それ以外（式の連結・`as` による型の誤魔化し・変数・三項・別名）は違反。`router` は `router.<名前>` の形でしか使えない（別名・分割代入・`router[...]`・引数に渡す、は違反）
+ * @returns {{ rule: 'router', text: string }[]}
+ */
+export function routerCallViolations(source, fileName = 'x.tsx') {
+  const sf = parse(source, fileName);
+  const out = [];
+  const add = (text) => out.push({ rule: 'router', text: String(text).replace(/\s+/g, ' ').slice(0, 90) });
+  const internalHrefImported = importedBindings(source, fileName).some((b) => b.kind === 'import' && b.module === '@/lib/proplus/screen-flow-core' && b.names.includes('internalHref'));
+  const isInternalLiteral = (n) => (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) && INTERNAL_PATH.test(n.text);
+  const okArg = (a) => {
+    if (isInternalLiteral(a)) return true;
+    if (ts.isObjectLiteralExpression(a)) {
+      let pathnameOk = false;
+      for (const p of a.properties) {
+        if (!ts.isPropertyAssignment(p) || !(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) return false;
+        const key = p.name.text;
+        if (key === 'pathname') pathnameOk = isInternalLiteral(p.initializer);
+        else if (key !== 'params') return false;
+      }
+      return pathnameOk;
+    }
+    return internalHrefImported && ts.isCallExpression(a) && ts.isIdentifier(a.expression) && a.expression.text === 'internalHref' && a.arguments.length === 1;
+  };
+  walk(sf, (n) => {
+    if (!ts.isIdentifier(n) || n.text !== 'router') return;
+    const p = n.parent;
+    if (ts.isImportSpecifier(p)) {
+      if (p.propertyName) add(`import alias: ${p.getText(sf)}`);
+      return;
+    }
+    if (ts.isPropertyAccessExpression(p) && p.expression === n) {
+      const name = p.name.text;
+      const call = ts.isCallExpression(p.parent) && p.parent.expression === p ? p.parent : null;
+      if (call && ROUTER_FREE.includes(name) && call.arguments.length === 0) return;
+      if (call && ROUTER_NAV.includes(name) && call.arguments.length === 1 && okArg(call.arguments[0])) return;
+      add(call ? call.getText(sf) : p.getText(sf));
+      return;
+    }
+    add(`router used as: ${p.getText(sf)}`);
+  });
   return out;
 }

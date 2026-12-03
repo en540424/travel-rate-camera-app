@@ -984,7 +984,7 @@ test('静的：入口（_layout・index）と型：2画面の Stack.Screen・ま
   }
   // 共有の4ファイルは「リマインダーの登録」以外を変えていない（規則の本体は同じ）
   const sources = read('src/lib/proplus/proplus-static-sources.mjs');
-  assert.match(sources, /export const FLOW_SCREEN_PREFIXES = \['notes', 'lists', 'reminders'\];/);
+  assert.match(sources, /export const FLOW_SCREEN_PREFIXES = \['notes', 'lists', 'reminders', 'attachments'\];/);
   assert.equal(read('src/hooks/use-now.ts').includes('use-apply-flow'), false);
 });
 
@@ -1081,5 +1081,22 @@ test('量の上限の文「{days}日（{max}分）以内」：画面でも、保
     const msg = O.reminderIssueMessage({ code: 'reminder.offsetInvalid', params: { max: LIM.reminderOffsetMaxMinutes } }, t);
     assert.equal(/\{days\}|\{max\}/.test(msg), false, `${lang}: ${msg}`);
     assert.ok(msg.includes('7') && msg.includes(String(LIM.reminderOffsetMaxMinutes)), `${lang}: 7日と分の両方`);
+  }
+});
+
+test('完了のボタン：13 言語で、一覧が返す「完了の前」と「完了の後」のボタンの文が同じ文字にならない（押す前と後で見た目が変わる）', () => {
+  const textOf = (v) => (typeof v === 'string' ? v : v.other);
+  assert.equal(APP_LANGUAGES.length, 13);
+  // 一覧の作り方（本物）が、完了の前後で返すキーを引く
+  const { s, ids, c } = build({ events: [EV('e1', 1, '2026-12-20T10:00')], reminders: [relInput(1, 'e1', 30, { title: 'A' }), relInput(1, 'e1', 60, { title: 'B' })] });
+  const done = Reminders.setReminderDone(s, ids[0], true, c).state;
+  const dv = S.buildRemindersView({ state: done, tripId: 1, actions: FULL_ACTIONS, now: NOW });
+  const label = Object.fromEntries(dv.items.map((i) => [i.row.reminder.title, i.done.label]));
+  assert.notEqual(label.A, label.B, '完了の前後で別のキーを返す');
+  for (const lang of APP_LANGUAGES) {
+    const before = textOf(DICTIONARIES[lang][label.B]);
+    const after = textOf(DICTIONARIES[lang][label.A]);
+    assert.ok(before.trim() !== '' && after.trim() !== '', lang);
+    assert.notEqual(before.trim().toLowerCase(), after.trim().toLowerCase(), `${lang}: 完了の前後で同じ文字`);
   }
 });

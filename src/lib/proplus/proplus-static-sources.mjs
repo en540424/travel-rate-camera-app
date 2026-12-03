@@ -83,7 +83,7 @@ export function readsResultOk(code) {
  * （足し忘れても、`use-apply-flow` を import している `src/app/proplus/*.tsx` は `flowScreenPaths()` が自動で拾う）。
  * 同じ関数（`proplusScreenViolations`）を全部へ当てる。
  */
-export const FLOW_SCREEN_PREFIXES = ['notes', 'lists', 'reminders'];
+export const FLOW_SCREEN_PREFIXES = ['notes', 'lists', 'reminders', 'attachments'];
 
 /** @returns {string[]} 規則を当てる画面の repo 相対のパス（`src/app/proplus/<prefix>*.tsx` と、`use-apply-flow` を import している画面） */
 export function flowScreenPaths() {
@@ -391,14 +391,38 @@ export function readOnlyScreenViolations(code, path = 'src/app/proplus/search.ts
   const add = (rule, m) => out.push({ rule, text: code.slice(Math.max(0, m.index - 20), m.index + 40).replace(/\s+/g, ' ') });
   for (const m of code.matchAll(/\buseApplyFlow\b|use-apply-flow|\bflow\.run\b|\bflow\b\s*=/g)) add('flow', m);
   for (const m of code.matchAll(/\bsetDraft\b|\bbuild\w*Op\b|\.runAsync\b|\bexecAsync\b|\bINSERT\b|\bUPDATE\s|\bDELETE\s|\bDROP\b|\bCREATE\s+TABLE\b|localStorage\.setItem/g)) add('write', m);
-  out.push(...importAllowViolations(code, SEARCH_IMPORT_ALLOW[path] ?? {}, path), ...bannedIdentifierViolations(code, path));
+  out.push(...allowListViolations(code, path));
   return out;
 }
+
+/**
+ * import の許可リスト（`SEARCH_IMPORT_ALLOW`）と、外へ出る入口の識別子（`BANNED_IDENTIFIERS`）の検査。**許可リストに無いパスは import を1つも許さない**。
+ * 読むだけの画面（`readOnlyScreenViolations`）・添付の画面と hook（`ATTACHMENT_ALLOW_PATHS`）に当てる
+ * @returns {{ rule: string, text: string }[]}
+ */
+export function allowListViolations(code, path) {
+  return [...importAllowViolations(code, SEARCH_IMPORT_ALLOW[path] ?? {}, path), ...bannedIdentifierViolations(code, path)];
+}
+
+/** 添付（W-17）の画面・hook・部品のうち、許可リストと識別子の規則を当てるファイル（`SEARCH_IMPORT_ALLOW` に1つずつ載せる） */
+export const ATTACHMENT_ALLOW_PATHS = [
+  'src/app/proplus/attachments.tsx',
+  'src/app/proplus/attachments-add.tsx',
+  'src/app/proplus/attachments-detail.tsx',
+  'src/hooks/use-attachment-image-add.ts',
+  'src/hooks/use-open-attachment-url.ts',
+  'src/hooks/attachment-file-uri.ts',
+];
 
 /**
  * 横断検索の画面と、記録のメモの hook の **import の許可リスト**（repo 相対のパス → モジュール → 取り出してよい名前）。
  * 足す時は、足す理由（外へ出ない・書かない）を確かめてからここへ足す（足さないと静的テストが落ちる）。`react-native` からは `ScrollView`・`View` だけ
  * （`Linking` は取り出せない）、`expo-router` からは `router` だけ。`expo-web-browser`・`expo-clipboard`・`expo-sharing` などはモジュールごと許可していない
+ *
+ * 添付（W-17）の画面・hook（`ATTACHMENT_ALLOW_PATHS`）も同じ表に載せる。`Linking` を取り出せるのは `use-open-attachment-url.ts` だけ、`expo-image-picker` を取り出せるのは
+ * `use-attachment-image-add.ts` だけ（画面は取り出せない）。`expo-file-system` は誰も取り出さない（画像の場所は `attachment-file-uri.ts` が `proPlusPlatform` から組む）。
+ * 検索の画面の `screen-flow-core` からは `createTapGate`・`internalHref` だけ
+ * （`internalHref` は、検索語を外のアプリへ渡す経路を作らないための検査の関数。検索の許可リストへ足したのはこれだけ）
  */
 export const SEARCH_IMPORT_ALLOW = {
   'src/app/proplus/search.tsx': {
@@ -417,11 +441,94 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
     '@/hooks/use-search-view': ['useSearchView'],
     '@/i18n': ['useT'],
-    '@/lib/proplus/screen-flow-core': ['createTapGate'],
+    '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],
     '@/lib/proplus/search-screen-core': [
       'groupHeadingCountKey', 'pickSearchTerm', 'resolveSearchScreen', 'scopeText', 'SEARCH_DEBOUNCE_MS', 'SEARCH_GROUP_HEADINGS',
       'SEARCH_NOTICE_KEYS', 'SEARCH_QUERY_MAX_LENGTH', 'SearchRow',
     ],
+  },
+  'src/app/proplus/attachments.tsx': {
+    'expo-router': ['router'],
+    react: ['useRef'],
+    'react-native': ['ScrollView', 'View'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'joinSubParts', 'Notice', 'pp', 'Row'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/EmptyState': ['EmptyState'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    '@/components/ui/SectionCard': ['SectionCard'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachments-screen-core': [
+      'ATTACHMENT_BLOCK_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentBlockParams', 'attachmentsNoTripMessageKey', 'buildAttachmentsListView', 'resolveAttachmentsScreen',
+    ],
+    '@/lib/proplus/screen-flow-core': ['createTapGate'],
+    '@/stores/trip-store': ['useTripStore'],
+  },
+  'src/app/proplus/attachments-add.tsx': {
+    'expo-router': ['router', 'useLocalSearchParams'],
+    react: ['useState'],
+    'react-native': ['ScrollView', 'View'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Notice', 'pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/FormInput': ['FormInput'],
+    '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-attachment-image-add': ['useAttachmentImageAdd'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachments-ops-core': ['buildSaveUrlOp'],
+    '@/lib/proplus/attachments-screen-core': [
+      'applyAttachmentPatch', 'ATTACHMENT_BLOCK_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentAddControls', 'attachmentBlockParams', 'attachmentLimitView',
+      'checkAttachmentDraft', 'EMPTY_ATTACHMENT_DRAFT', 'parseAddMode', 'pinOpenedTripId', 'resolveAttachmentEdit', 'AttachmentAddMode', 'AttachmentDraft',
+    ],
+    '@/stores/trip-store': ['useTripStore'],
+  },
+  'src/app/proplus/attachments-detail.tsx': {
+    'expo-image': ['Image'],
+    'expo-router': ['router', 'useLocalSearchParams'],
+    react: ['useState'],
+    'react-native': ['Alert', 'ScrollView', 'View'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Notice', 'pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/GhostButton': ['GhostButton'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    '@/hooks/attachment-file-uri': ['attachmentFileUri'],
+    '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-open-attachment-url': ['useOpenAttachmentUrl'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachments-ops-core': ['buildRemoveAttachmentOp'],
+    '@/lib/proplus/attachments-screen-core': [
+      'ATTACHMENT_DELETE_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentOtherTripNotice', 'buildAttachmentDetail', 'pinOpenedTripId', 'resolveAttachmentEdit',
+      'AttachmentActions', 'AttachmentsWriteNotice',
+    ],
+    '@/lib/proplus/proplus-v2-core': ['Attachment'],
+    '@/stores/trip-store': ['useTripStore'],
+  },
+  'src/hooks/use-attachment-image-add.ts': {
+    'expo-image-picker': ['launchImageLibraryAsync', 'ImagePickerOptions'],
+    'expo-router': ['router', 'useFocusEffect', 'useNavigation', 'Href'],
+    react: ['useCallback', 'useEffect', 'useRef', 'useState'],
+    '@/hooks/use-trip-reader': ['useTripReader'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachments-screen-core': ['runImageAdd'],
+    '@/lib/proplus/screen-flow-core': ['buildApplyFlowDeps', 'createBusyGate', 'createLeaveDeferral', 'resumeDeferredLeave', 'runApplyFlow', 'FlowTools'],
+    '@/stores/proplus-store': ['useProPlusStore'],
+  },
+  'src/hooks/use-open-attachment-url.ts': {
+    react: ['useCallback', 'useState'],
+    'react-native': ['Linking'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachments-screen-core': ['openHttpsUrl', 'openOutcomeMessage'],
+  },
+  'src/hooks/attachment-file-uri.ts': {
+    '@/lib/proplus/attachment-files': ['resolveAttachmentAbsPath'],
+    '@/lib/proplus/proplus-storage': ['proPlusPlatform'],
   },
   'src/hooks/use-history-memo-search.ts': {
     'expo-sqlite': ['useSQLiteContext'],

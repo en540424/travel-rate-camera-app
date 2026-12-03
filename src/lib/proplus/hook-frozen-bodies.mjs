@@ -58,4 +58,28 @@ export const FROZEN_HOOK_BODIES = {
     "import { tripGateView } from '@/lib/proplus/active-trip-boot-core';",
     "export function ProPlusTripGate({ children }: { children: ReactNode; }) { const t = useT(); const { status, retry } = useTripBoot(); const view = tripGateView(status); if (view === 'content') return <>{children}</>; if (view === 'loading') { return <SafeAreaView style={pp.screen}><View style={pp.content}><ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText></View></SafeAreaView>; } return (<SafeAreaView style={pp.screen}> <View style={pp.content}> <Notice tone=\"danger\">{t('proplus.ui.tripLoadFailed')}</Notice> <PrimaryButton title={t('proplus.ui.tripLoadRetry')} onPress={retry}/> <SecondaryButton title={t('common.back')} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}/> </View> </SafeAreaView>); }",
   ],
+  "src/hooks/use-attachment-image-add.ts": [
+    "import { launchImageLibraryAsync, type ImagePickerOptions } from 'expo-image-picker';",
+    "import { router, useFocusEffect, useNavigation, type Href } from 'expo-router';",
+    "import { useCallback, useEffect, useRef, useState } from 'react';",
+    "import { useTripReader } from '@/hooks/use-trip-reader';",
+    "import { useT } from '@/i18n';",
+    "import { runImageAdd } from '@/lib/proplus/attachments-screen-core';",
+    "import { buildApplyFlowDeps, createBusyGate, createLeaveDeferral, resumeDeferredLeave, runApplyFlow, type FlowTools } from '@/lib/proplus/screen-flow-core';",
+    "import { useProPlusStore } from '@/stores/proplus-store';",
+    "const PICKER_OPTIONS: ImagePickerOptions = { mediaTypes: ['images'], allowsMultipleSelection: false, allowsEditing: false, quality: 1 };",
+    "export function useAttachmentImageAdd(args: { fallback?: Href; } = {}) { const t = useT(); const navigation = useNavigation(); const addAttachmentFile = useProPlusStore((s) => s.addAttachmentFile); const { readAllTrips } = useTripReader(); const gate = useRef(createBusyGate()); const deferral = useRef(createLeaveDeferral()); const fallback = useRef<Href>('/proplus/attachments'); useEffect(() => { fallback.current = args.fallback ?? '/proplus/attachments'; }); const [busy, setBusy] = useState(false); const [errors, setErrors] = useState<string[]>([]); const [, setDeleting] = useState(false); const fallbackError = t('proplus.error.saveFailed'); const unavailableError = t('proplus.error.tripGone'); const tools = useCallback((): FlowTools<Href> => ({ gate: gate.current, deferral: deferral.current, readTrips: readAllTrips, isFocused: () => navigation.isFocused(), getStackIndex: () => navigation.getState()?.index, getFallback: () => fallback.current, back: () => router.back(), replace: (href) => router.replace(href), fallbackError, unavailableError, setBusy, setErrors, setDeleting, }), [readAllTrips, navigation, fallbackError, unavailableError]); useFocusEffect(useCallback(() => { resumeDeferredLeave(tools()); }, [tools])); const add = useCallback((req: { tripId: number; title: string; }): void => { void runApplyFlow(buildApplyFlowDeps(tools(), () => runImageAdd({ pick: () => launchImageLibraryAsync(PICKER_OPTIONS), add: addAttachmentFile }, req, t), { leaveOnSuccess: true, requireTripId: req.tripId })); }, [addAttachmentFile, tools, t]); return { busy, errors, add }; }",
+  ],
+  "src/hooks/use-open-attachment-url.ts": [
+    "import { useCallback, useState } from 'react';",
+    "import { Linking } from 'react-native';",
+    "import { useT } from '@/i18n';",
+    "import { openHttpsUrl, openOutcomeMessage } from '@/lib/proplus/attachments-screen-core';",
+    "export function useOpenAttachmentUrl() { const t = useT(); const [error, setError] = useState<string | null>(null); const open = useCallback((url: string): void => { void openHttpsUrl({ canOpen: (u) => Linking.canOpenURL(u), open: (u) => Linking.openURL(u) }, url).then((outcome) => { setError(openOutcomeMessage(outcome, t)); }); }, [t]); return { error, open }; }",
+  ],
+  "src/hooks/attachment-file-uri.ts": [
+    "import { resolveAttachmentAbsPath } from '@/lib/proplus/attachment-files';",
+    "import { proPlusPlatform } from '@/lib/proplus/proplus-storage';",
+    "export function attachmentFileUri(relPath: string | null): string | null { return proPlusPlatform.attachmentsEnabled ? resolveAttachmentAbsPath(proPlusPlatform.layout, relPath) : null; }",
+  ],
 };

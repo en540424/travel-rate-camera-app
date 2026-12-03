@@ -407,9 +407,9 @@ test('記録として保存は、記録・DB・為替・換算のコードに触
     assert.equal(/\b(amount|rate|price|currency)\b/i.test(code.replace(/proplus\.lists\.[\w.]+/g, '')), false, `${f}: 金額・レートの名前`);
   }
   const lists = stripComments(fs.readFileSync('src/app/proplus/lists.tsx', 'utf8'));
-  // 保存の画面を開くのは router.navigate(h) の1か所だけ。渡すのは core が作った値
+  // 保存の画面を開くのは router.navigate(internalHref(h)) の1か所だけ。渡すのは core が作った値（行き先は internalHref を通す：独立検品 P4b）
   assert.equal((lists.match(/router\.navigate\(/g) ?? []).length, 1);
-  assert.match(lists, /router\.navigate\(h\)/);
+  assert.match(lists, /router\.navigate\(internalHref\(h\)\)/);
   assert.match(lists, /openSave = \(h: RecordSaveHandoff\) =>/);
   // 旅行の名前を読む hook は、旅行の表だけを読む（記録を作らない）
   const names = stripComments(fs.readFileSync('src/hooks/use-all-trip-names.ts', 'utf8'));

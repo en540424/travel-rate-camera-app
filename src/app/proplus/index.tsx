@@ -12,6 +12,7 @@ import { PRO_PLUS_QA } from '@/config/feature-flags';
 import { useProPlusAccess, useProPlusData, useProPlusFeatures, useProPlusSimulated } from '@/hooks/use-proplus';
 import { usePlanTier } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
+import { countLiveAttachments } from '@/lib/proplus/attachments-screen-core';
 import { countLiveListItems } from '@/lib/proplus/lists-screen-core';
 import { countLiveNotes } from '@/lib/proplus/notes-screen-core';
 import { countLiveReminders } from '@/lib/proplus/reminders-screen-core';
@@ -45,6 +46,7 @@ export default function ProPlusHome() {
         <SettingRow label={t('proplus.lists.packing.title')} value={t('proplus.lists.home.count', { count: countLiveListItems(data, 'packing') })} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'packing' } })} />
         <SettingRow label={t('proplus.lists.shopping.title')} value={t('proplus.lists.home.count', { count: countLiveListItems(data, 'shopping') })} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'shopping' } })} />
         <SettingRow label={t('proplus.reminders.title')} value={t('proplus.reminders.home.count', { count: countLiveReminders(data) })} onPress={() => router.push('/proplus/reminders')} />
+        <SettingRow label={t('proplus.attachments.title')} value={t('proplus.attachments.home.count', { count: countLiveAttachments(data) })} onPress={() => router.push('/proplus/attachments')} />
         <SettingRow label={t('proplus.search.title')} value={t('proplus.search.home.value')} onPress={() => router.push('/proplus/search')} />
       </SectionCard>
       {/* 3プランの比較・購入・アップグレード・復元・現在の契約。既存のProの利用者のアップグレードもここから */}

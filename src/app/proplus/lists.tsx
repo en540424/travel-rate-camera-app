@@ -27,7 +27,7 @@ import {
   noTripMessageKey, parseListKind, parseListScope, resolveListsScreen, rowPartTexts,
   listsEmptyBodyKey, type ListItemView, type ListMovePlan, type ListScope, type RecordSaveHandoff,
 } from '@/lib/proplus/lists-screen-core';
-import { createTapGate } from '@/lib/proplus/screen-flow-core';
+import { createTapGate, internalHref } from '@/lib/proplus/screen-flow-core';
 import type { ListKind } from '@/lib/proplus/proplus-v2-core';
 import { useTripStore } from '@/stores/trip-store';
 import { spacing } from '@/theme/tokens';
@@ -104,7 +104,7 @@ export default function ListsScreen() {
   };
   // 保存の画面を開くだけ（記録は作らない・DB へ書かない）。渡す値は core が作った名前（メモ）だけ
   const openSave = (h: RecordSaveHandoff) => {
-    if (tapGate.current.tap()) router.navigate(h);
+    if (tapGate.current.tap()) router.navigate(internalHref(h));
   };
   const move = (plan: ListMovePlan) => flow.run(buildMoveListOp(plan));
 

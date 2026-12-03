@@ -16,7 +16,8 @@
  *   hook の**判断そのもの**（opts → 流れ・戻る動き・旅行の確かめ・後始末）は、ここではなく `screen-flow-core.test.mjs` が純粋関数を**実行して**確かめる。
  *   使用中の旅行の読み込み（Pro+ の layout の門）の判断は `active-trip-boot-core.test.mjs`。ここでは「layout の中だけ・書かない・通貨は旅行を入れる所と組で1回だけ（単位 G）」を静的に固定する。
  * ── 守れない範囲（文字の形の検査の限界。ここへ規則を足し続けない）──
- *   意味は見ない。次は止まらない：①別の関数・useEffect の中へ移した**`router.push`・`router.navigate`**（`back`・`replace`・`dismiss` は、画面ごとの `useNavigation|router.back|router.replace|router.dismiss` の検査が
+ *   意味は見ない。次は止まらない：①別の関数・useEffect の中へ移した**`router.push`・`router.navigate`**（呼ぶこと自体は止まらない。ただし**引数**は `routerCallViolations`（`static-ast-rules.mjs`）が `src/app/proplus/*.tsx` の全部で、
+ *   アプリの中のパスのリテラル・`{ pathname: そのリテラル, params }`・`internalHref(…)` だけに限る〔`src/components/proplus/*` の `router` は対象外：別に見る〕。`this` 経由のグローバルは見ない）（`back`・`replace`・`dismiss` は、画面ごとの `useNavigation|router.back|router.replace|router.dismiss` の検査が
  *   どこに書いても止める。`push`・`navigate` は画面を開く入口に要るので禁じない）②`flow.run` を呼ばない経路での、`push`・`navigate` による遷移（状態の変化で別の画面へ行く）
  *   ③`useState` の別の名前の setter：下書き（`setDraft`）は3つの編集画面で宣言の形を固定した。**下書き以外の**状態を別の名前の setter で持つことは止まらない
  *   ④`buildXxxOp` の中身（操作の入力の正しさ）⑤辞書・見た目・文言 ⑥`tripId={state.tripId}` の `state` の中身が正しいか
@@ -32,8 +33,8 @@ import test from 'node:test';
 
 import { FROZEN_HOOK_BODIES } from './hook-frozen-bodies.mjs';
 import { frozenBodyViolations, FROZEN_HOOK_PATHS, normalizedStatements } from './hook-freeze.mjs';
-import { bannedIdentifierViolations, bootCurrencyViolations, dbUseViolations, effectDependencyNames, importAllowViolations, importedBindings } from './static-ast-rules.mjs';
-import { applyFlowHookViolations, flowRunCount, flowScreenPaths, listSources, proplusScreenViolations, READ_ONLY_SCREEN_PATHS, readOnlyScreenViolations, readSource, SEARCH_IMPORT_ALLOW, stripComments } from './proplus-static-sources.mjs';
+import { bannedIdentifierViolations, bootCurrencyViolations, dbUseViolations, effectDependencyNames, importAllowViolations, importedBindings, routerCallViolations } from './static-ast-rules.mjs';
+import { allowListViolations, applyFlowHookViolations, ATTACHMENT_ALLOW_PATHS, flowRunCount, flowScreenPaths, listSources, proplusScreenViolations, READ_ONLY_SCREEN_PATHS, readOnlyScreenViolations, readSource, SEARCH_IMPORT_ALLOW, stripComments } from './proplus-static-sources.mjs';
 
 const EXPECTED_RUNS = {
   'src/app/proplus/notes.tsx': 2,
@@ -43,6 +44,10 @@ const EXPECTED_RUNS = {
   'src/app/proplus/lists-copy.tsx': 1,
   'src/app/proplus/reminders.tsx': 1,
   'src/app/proplus/reminders-edit.tsx': 2,
+  // W-17：一覧は書かない（追加・詳細の画面を開くだけ）・追加は URL の保存1つ（画像は専用の hook）・詳細は削除1つ
+  'src/app/proplus/attachments.tsx': 0,
+  'src/app/proplus/attachments-add.tsx': 1,
+  'src/app/proplus/attachments-detail.tsx': 1,
 };
 
 const codeOf = (p) => stripComments(readSource(p));
@@ -71,7 +76,8 @@ test('`flow.run(` を呼ぶ所の数を画面ごとに固定する（入口を�
 test('画面は flow を `useApplyFlow` からだけ得る。`apply` の結果を読む道具（旅行の読み込み・遷移）は hook の中', () => {
   for (const p of flowScreenPaths()) {
     const code = codeOf(p);
-    assert.ok(/useApplyFlow\(/.test(code) || /flow: ApplyFlow/.test(code), `${p}: flow の出どころ`);
+    assert.ok(EXPECTED_RUNS[p] === 0 || /useApplyFlow\(/.test(code) || /flow: ApplyFlow/.test(code), `${p}: flow の出どころ（書かない画面は flow を持たない）`);
+    if (EXPECTED_RUNS[p] === 0) assert.equal(/\bflow\.|\buseApplyFlow\b|\bApplyFlow\b/.test(code), false, `${p}: 書かない画面は flow を持たない`);
     assert.ok(!/useNavigation|router\.back|router\.replace|router\.dismiss/.test(code), `${p}: 離れる動きは flow が持つ（画面は戻る動きを書かない）`);
     assert.ok(!/\buseTrips\b|use-all-history|use-trip-reader/.test(code), `${p}: 旅行の読み込みは hook（use-all-trip-names）の中`);
   }
@@ -588,7 +594,7 @@ test('読むだけの画面：結果を描くだけ（状態・結果のまと�
   assert.equal(/[぀-ヿ㐀-鿿＀-￯]/.test(code), false, '日本語の文字を画面に直書きしない');
   // 行き先は core が決めた値をそのまま渡す（画面が pathname を書かない）
   assert.equal(/['"]\/proplus\/(?:notes|lists|reminders)-edit['"]|item-detail/.test(code), false, '行き先を画面に書かない');
-  assert.match(code, /router\.push\(\{ pathname: row\.target\.pathname, params: row\.target\.params \}\)/);
+  assert.match(code, /router\.push\(internalHref\(\{ pathname: row\.target\.pathname, params: row\.target\.params \}\)\)/, '行き先は internalHref を通す（外へ出る値を通さない）');
   assert.match(code, /onPress=\{row\.target\.kind === 'route' \? \(\) => open\(row\) : undefined\}/, '行き先が無い種類は押せない行');
   // core・hook も日本語を直書きしない（辞書のキーだけ）
   for (const p of ['src/lib/proplus/search-screen-core.ts', 'src/db/queries/history-search.ts', 'src/hooks/use-history-memo-search.ts', 'src/hooks/use-history-memo-search.web.ts', 'src/hooks/use-search-view.ts', 'src/hooks/use-debounced-value.ts']) {
@@ -776,4 +782,142 @@ test('F5：hook の effect の依存配列に語（term）がある（無いと�
   assert.ok(readSource(HOOK_NATIVE).includes('const active = shouldSearchHistory({ enabled, term });'));
   // F8：見出しの鍵は core の関数で決める（記録のメモの「以上」の見出しを画面が取り違えない）
   assert.ok(codeOf(SEARCH).includes('t(groupHeadingCountKey(g), { label: t(SEARCH_GROUP_HEADINGS[g.kind]), count: g.count })'));
+});
+
+// ─── W-17：添付の画面・hook と、外への出入りの規則（独立検品 P2b・P4b） ──────────────────────────────────────
+
+const ATT_ADD = 'src/app/proplus/attachments-add.tsx';
+const ATT_DETAIL = 'src/app/proplus/attachments-detail.tsx';
+const ATT_LIST = 'src/app/proplus/attachments.tsx';
+const ATT_IMAGE_HOOK = 'src/hooks/use-attachment-image-add.ts';
+const ATT_OPEN_HOOK = 'src/hooks/use-open-attachment-url.ts';
+
+test('P4b：Pro+ の画面の router の呼び出しは、back・canGoBack か、アプリの中のパスのリテラル・{ pathname: リテラル, params }・internalHref(…) だけ（全画面）', () => {
+  const dir = 'src/app/proplus';
+  const files = fs.readdirSync(dir).filter((n) => n.endsWith('.tsx'));
+  assert.ok(files.length >= 18, '画面を全部読む');
+  for (const n of files) assert.deepEqual(routerCallViolations(codeOf(`${dir}/${n}`), n), [], n);
+  const ok = (src, withImport = false) => routerCallViolations(`${withImport ? "import { internalHref } from '@/lib/proplus/screen-flow-core';\n" : ''}import { router } from 'expo-router';\n${src}`);
+  const bad = (src, withImport = false) => assert.ok(ok(src, withImport).length > 0, src);
+  // 通る
+  assert.deepEqual(ok("router.push('/proplus/notes');"), []);
+  assert.deepEqual(ok("router.replace('/proplus');"), []);
+  assert.deepEqual(ok("router.push({ pathname: '/proplus/notes-edit', params: { id } });"), []);
+  assert.deepEqual(ok('router.back(); router.canGoBack();'), []);
+  assert.deepEqual(ok('router.push(internalHref(h));', true), []);
+  assert.deepEqual(ok('router.navigate(internalHref({ pathname: p, params: q }));', true), []);
+  // 止まる：検品者の P4b（検索語が mailto: で外へ出る）と、その言い換え
+  bad("router.push(('mailto:?body=' + query) as never);");
+  bad("router.push('mailto:a@example.com');");
+  bad("router.push('https://example.com/');");
+  bad("router.push('//example.com/');");
+  bad("router.push('//evil');");
+  bad("router.push({ pathname: '//localhost/x' });");
+  bad("router.push('/proplus?x=1');");
+  bad('router.push(`/proplus/${id}`);');
+  bad("router.push('/proplus/' + id);");
+  bad('router.push(href);');
+  bad('router.push(cond ? "/a" : "/b");');
+  bad('router.push({ pathname: path });');
+  bad("router.push({ pathname: '/proplus', ...rest });");
+  bad("router.push({ pathname: '/proplus', href: x });");
+  bad("router.push({ params: { id } });");
+  bad("router.push({ pathname: 'mailto:x' });");
+  bad("router.push('/proplus' as never);");
+  bad("router.push('/a', '/b');");
+  bad('router.push();');
+  bad("router.dismissTo('/proplus');");
+  bad("router.setParams({ q });");
+  bad("router.back(1);");
+  bad("router['push']('mailto:x');");
+  bad("const r = router; r.push('/proplus');");
+  bad("const { push } = router; push('mailto:x');");
+  bad("const go = router.push; go('mailto:x');");
+  bad('fn(router);');
+  bad('router.push(internalHref(h));'); // import が無い internalHref は通さない（手元で作った関数かもしれない）
+  bad('router.push(internalHref(a, b));', true);
+  bad('router.push(other(h));', true);
+  assert.ok(routerCallViolations("import { router as r } from 'expo-router';\nr.push('mailto:x');").length > 0, '別名の import');
+});
+
+test('P2b：外へ出る識別子の表に、eval・Function・global・window・self を足した（グローバルの別の取り方）', () => {
+  const real = codeOf(SEARCH);
+  assert.deepEqual(bannedIdentifierViolations(real, SEARCH), []);
+  for (const line of [
+    "const g = (0, eval)('this');",
+    "const g = new Function('return this')();",
+    "const f = Function('return fetch')();",
+    "const g = global['fe' + 'tch'];",
+    "const g = window;",
+    "const g = self;",
+    "const g = typeof globalThis;",
+  ]) assert.ok(bannedIdentifierViolations(`${real}\n${line}`, SEARCH).length > 0, line);
+  // 画面の全部ではなく、許可リストを持つファイル（検索・添付・記録のメモの hook）に当てる
+  for (const p of [...Object.keys(SEARCH_IMPORT_ALLOW)]) assert.deepEqual(bannedIdentifierViolations(readSource(p), p), [], p);
+});
+
+test('W-17：添付の画面・hook は import の許可リストと外へ出る識別子の規則に載り、ログを出さない・日本語を直書きしない', () => {
+  const dir = 'src/app/proplus';
+  const attScreens = fs.readdirSync(dir).filter((n) => /^attachments.*\.tsx$/.test(n)).map((n) => `${dir}/${n}`).sort();
+  assert.deepEqual(attScreens, [ATT_ADD, ATT_DETAIL, ATT_LIST].sort(), '添付の画面を足したら、許可リスト・EXPECTED_RUNS・この一覧へ足す');
+  for (const p of attScreens) assert.ok(ATTACHMENT_ALLOW_PATHS.includes(p), `${p}: 許可リストの対象`);
+  assert.deepEqual([...ATTACHMENT_ALLOW_PATHS].sort(), [...attScreens, ATT_IMAGE_HOOK, ATT_OPEN_HOOK, 'src/hooks/attachment-file-uri.ts'].sort());
+  for (const p of ATTACHMENT_ALLOW_PATHS) {
+    assert.ok(Object.hasOwn(SEARCH_IMPORT_ALLOW, p), `${p}: 許可リストにある`);
+    assert.deepEqual(allowListViolations(codeOf(p), p), [], p);
+    const code = codeOf(p);
+    assert.equal(/\bconsole\b/.test(code), false, `${p}: 添付の中身・URL・名前をログへ出さない`);
+    assert.equal(/[぀-ヿ㐀-鿿＀-￯]/.test(code), false, `${p}: 日本語を直書きしない`);
+  }
+  for (const p of ['src/lib/proplus/attachments-screen-core.ts', 'src/lib/proplus/attachments-ops-core.ts']) {
+    assert.equal(/\bconsole\b/.test(codeOf(p)), false, `${p}: ログを出さない`);
+  }
+  // 添付の画面・hook は、DB・通信・共有・クリップボードに触れない（許可リストに無い）
+  for (const line of [
+    "import { useSQLiteContext } from 'expo-sqlite';\n",
+    "import * as Sharing from 'expo-sharing';\n",
+    "import * as WebBrowser from 'expo-web-browser';\n",
+    "import { setStringAsync } from 'expo-clipboard';\n",
+    "import { useTrips } from '@/hooks/use-trips';\n",
+    "import * as FS from 'expo-file-system';\n",
+    "import * as DP from 'expo-document-picker';\n",
+  ]) {
+    for (const p of ATTACHMENT_ALLOW_PATHS) assert.ok(allowListViolations(line + codeOf(p), p).some((v) => v.rule === 'import'), `${p}: ${line.trim()}`);
+  }
+  // 画面に Linking を書かない（URL は hook が開く）・画像の場所は hook が組む
+  for (const p of attScreens) assert.equal(/\bLinking\b|expo-image-picker|expo-file-system/.test(codeOf(p)), false, `${p}: 画面は外のアプリ・ファイルに触れない`);
+  assert.ok(codeOf(ATT_OPEN_HOOK).includes('Linking.canOpenURL(u)') && codeOf(ATT_OPEN_HOOK).includes('Linking.openURL(u)'), '既存の URL を開く所と同じ canOpenURL → openURL');
+});
+
+test('W-17：画像は縮めない（quality: 1・編集なし・1枚・画像だけ）。写真の許可を求めない（requestMediaLibraryPermissionsAsync を呼ばない）', () => {
+  const code = codeOf(ATT_IMAGE_HOOK);
+  assert.match(code, /mediaTypes: \['images'\], allowsMultipleSelection: false, allowsEditing: false, quality: 1/);
+  assert.equal(/requestMediaLibraryPermissionsAsync|requestCameraPermissionsAsync|launchCameraAsync|expo-image-manipulator|expo-document-picker/.test(code), false);
+  assert.ok(FROZEN_HOOK_PATHS.includes(ATT_IMAGE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_OPEN_HOOK) && FROZEN_HOOK_PATHS.includes('src/hooks/attachment-file-uri.ts'), '新しい hook は本文を固定する');
+  assert.deepEqual(Object.keys(FROZEN_HOOK_BODIES).sort(), [...FROZEN_HOOK_PATHS].sort());
+});
+
+/** [名前, 画面, 入れ替え元, 入れ替え先, 止まる規則] */
+const ATT_MUTATIONS = [
+  ['A1 追加の保存の入口の確かめを外す', ATT_ADD, 'function save() {\n    if (!controls.saveEnabled) return;', 'function save() {', ['saveGuard']],
+  ['A2 追加の旅行に使用中の旅行を渡す', ATT_ADD, 'tripId: openedTripId, attachmentId: null', 'tripId: activeTripId, attachmentId: null', ['tripPin']],
+  ['A3 追加を保存した後に画面を離れる動きを足す', ATT_ADD, 'flow.run(buildSaveUrlOp({ tripId, draft }), { leaveOnSuccess: true, requireTripId: tripId });', 'flow.run(buildSaveUrlOp({ tripId, draft }), { leaveOnSuccess: true, requireTripId: tripId });\n    router.back();', ['handlerRouter']],
+  ['A4 削除の結果を読む', ATT_DETAIL, "{ text: t('common.delete'), style: 'destructive', onPress: () => flow.run(", "{ text: t('common.delete'), style: 'destructive', onPress: () => flow.run(", []],
+  ['A5 詳細で access を比べる', ATT_DETAIL, 'const detail = buildAttachmentDetail(', "const ok = access === 'full';\n  const detail = buildAttachmentDetail(", ['access']],
+  ['A6 削除に離れる動きを渡す', ATT_DETAIL, '{ leaveOnSuccess: true, intent: \'delete\' }', '{ leaveOnSuccess: true, intent: \'delete\', onLeave: () => undefined }', ['runArg', 'handlers']],
+  ['A7 詳細で store の apply を取り出す', ATT_DETAIL, 'const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();', 'const { data, apply, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();', ['dataHook', 'apply']],
+  ['A8 一覧が下書きを持つ', ATT_LIST, "const tapGate = useRef(createTapGate(Date.now));", "const tapGate = useRef(createTapGate(Date.now));\n  const [d, setDraft] = useRef('');", ['draft']],
+  ['A9 追加の画面で await する', ATT_ADD, 'function pick() {', 'async function pick() {\n    await Promise.resolve();', ['result']],
+  ['A10 追加の画面で展開する', ATT_ADD, 'imageAdd.add({ tripId, title: draft.title });', 'imageAdd.add({ ...{ tripId }, title: draft.title });', ['spread']],
+];
+
+test('W-17：添付の画面の規則は空振りしていない：誤った書き方を実際の画面へ入れると止まる（A1〜A10）', () => {
+  for (const [name, p, from, to, rules] of ATT_MUTATIONS) {
+    const real = codeOf(p);
+    assert.deepEqual(proplusScreenViolations(real), [], `${p}: 今の画面は通る`);
+    if (rules.length === 0) continue; // A4 は「今の書き方が通る」確認だけ（結果を読まない）
+    assert.ok(real.includes(from), `${name}: 入れ替え元がある: ${from.slice(0, 50)}`);
+    const got = [...new Set(proplusScreenViolations(real.replace(from, () => to)).map((v) => v.rule))];
+    assert.ok(rules.every((r) => got.includes(r)), `${name}: 止まるはず ${rules.join(',')} / ${got.join(',')}`);
+  }
 });
