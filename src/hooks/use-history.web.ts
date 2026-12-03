@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { canSaveEntry } from '@/config/limits';
 import type { CurrencyCode } from '@/constants/currencies';
 import type { HistoryRow, StoredHistoryRow } from '@/db/queries/history';
+import { checkHomeUnchanged, TripHomeCurrencyChangedError } from '@/db/queries/trips-core';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTripStore } from '@/stores/trip-store';
 import { EMPTY_BUDGET_TOTALS, sumBudgetTotals, type BudgetTotals } from '@/utils/budget-core';
@@ -109,6 +110,7 @@ export function useHistory() {
     imageUri?: string,
     isPurchased?: boolean,
     category?: string | null,
+    expectedHome?: string,
   ): Promise<{ blocked: boolean; busy?: boolean }> {
     if (!activeTrip) return { blocked: false };
     if (savingRef.current) return { blocked: false, busy: true };
@@ -117,6 +119,12 @@ export function useHistory() {
       // 上限判定はstateではなく保存直前の実件数で行う（native版と同じ）
       const currentCount = loadAll().filter((r) => r.trip_id === activeTrip.id).length;
       if (!canSaveEntry(isPro, currentCount)) return { blocked: true };
+      // SF4（native版と同じ契約）：保存の直前に localStorage の旅行の基準通貨を読み直し、画面が使った基準通貨と違えば保存しない。
+      // 旅行の行が localStorage に無い時（保存先が使えない環境）は比べられないので止めない
+      const storedTrip = loadTripHomes().find((t) => t.id === activeTrip.id);
+      if (storedTrip != null && checkHomeUnchanged(expectedHome ?? activeTrip.target_currency, storedTrip.target_currency) !== 'ok') {
+        throw new TripHomeCurrencyChangedError('changed');
+      }
       const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
       const entry: StoredHistoryRow = {
         id: idCounter++,

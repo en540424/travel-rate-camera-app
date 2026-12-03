@@ -1211,6 +1211,13 @@ export const pt: Record<MessageKey, DictValue> = {
   'currency.section.all': 'Todas as moedas',
 
   // --- homeCurrency (W-05) ---
+  'homeCurrency.label': 'Moeda base',
+  'homeCurrency.picker.title': 'Escolher moeda base',
+  'homeCurrency.picker.hint': 'Será a moeda base (a moeda para a qual os valores são convertidos) das viagens que você criar daqui em diante. As viagens existentes mantêm a moeda base.',
+  'homeCurrency.choose': 'Escolher',
+  'homeCurrency.change': 'Alterar',
+  'homeCurrency.create.hint.choose': 'Escolha uma moeda base',
+  'homeCurrency.create.note': 'Depois de salvar um registro, a moeda base desta viagem não pode mais ser alterada.',
 
   // --- record.rateSource (W-07) ---
 

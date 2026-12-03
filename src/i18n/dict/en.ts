@@ -1214,6 +1214,13 @@ export const en: Record<MessageKey, DictValue> = {
   'currency.section.all': 'All currencies',
 
   // --- homeCurrency (W-05) ---
+  'homeCurrency.label': 'Home currency',
+  'homeCurrency.picker.title': 'Choose home currency',
+  'homeCurrency.picker.hint': 'This becomes the home currency (the currency amounts are converted into) for trips you create from now on. Existing trips keep their home currency.',
+  'homeCurrency.choose': 'Choose',
+  'homeCurrency.change': 'Change',
+  'homeCurrency.create.hint.choose': 'Choose a home currency',
+  'homeCurrency.create.note': 'Once a record is saved, the home currency of this trip can no longer be changed.',
 
   // --- record.rateSource (W-07) ---
 

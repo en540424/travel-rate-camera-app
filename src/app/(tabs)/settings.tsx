@@ -25,6 +25,10 @@ import { useProPlusAccess, useProPlusFeatures } from '@/hooks/use-proplus';
 import type { TripRow } from '@/db/queries/trips';
 import { useHistory } from '@/hooks/use-history';
 import { useTrips } from '@/hooks/use-trips';
+import { requestCurrencyPick } from '@/lib/currency-picker-core';
+import { loadDefaultHome } from '@/lib/home-currency-default-load';
+import { saveHomeCurrency } from '@/lib/home-currency-default';
+import type { DefaultHome } from '@/lib/home-currency-default-core';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
@@ -49,7 +53,7 @@ export default function SettingsScreen() {
   }, []);
 
   const { selectedCurrency } = useSettingsStore();
-  const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip } = useTrips();
+  const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip, hasAnyTripData } = useTrips();
   const t = useT();
   const rateLabels = useRateLabels();
   const { totalCount, budgetTotals } = useHistory();
@@ -72,6 +76,38 @@ export default function SettingsScreen() {
       loadTrips().then(setTrips).catch(() => {});
     }, [loadTrips]),
   );
+
+  // 新しい旅行の既定の基準通貨（W-05・設計書 §3-1）。変えても今ある旅行の基準通貨は変わらない（次に作る旅行だけ）
+  const [defaultHome, setDefaultHome] = useState<DefaultHome | null>(null);
+  const cancelHomePickRef = useRef<(() => void) | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      loadDefaultHome(hasAnyTripData)
+        .then((h) => {
+          if (alive) setDefaultHome(h);
+        })
+        .catch(() => {});
+      return () => {
+        alive = false;
+      };
+    }, [hasAnyTripData]),
+  );
+  useEffect(() => () => cancelHomePickRef.current?.(), []);
+  /** 基準通貨を選ぶ画面（N10）を開く。選んだ通貨は既定として保存する（利用者が選んだ時だけ書く） */
+  function openHomePicker() {
+    cancelHomePickRef.current?.();
+    cancelHomePickRef.current = requestCurrencyPick((code) => {
+      void saveHomeCurrency(code).then((saved) => {
+        if (saved) setDefaultHome({ home: code, source: 'stored' });
+      });
+    });
+    const current = defaultHome?.home;
+    router.push({
+      pathname: '/currency-select',
+      params: current != null ? { mode: 'pick', purpose: 'home', current, home: current } : { mode: 'pick', purpose: 'home' },
+    });
+  }
 
   const tripBudgetJpy = activeTrip?.budget_jpy ?? FALLBACK_BUDGET_JPY;
   // 表示の基準通貨（円の旅行は今と同じ円の表示）
@@ -244,6 +280,11 @@ export default function SettingsScreen() {
                 label={t('settings.row.rateSetup')}
                 value={activeTrip && !isDomesticTrip(activeTrip) && activeTrip.manual_rate > 0 ? formatShortRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency, rateLabels) : undefined}
                 onPress={() => router.push('/rate-setup')}
+              />
+              <SettingRow
+                label={t('homeCurrency.label')}
+                value={defaultHome == null ? undefined : (defaultHome.home ?? t('tripCreated.unset'))}
+                onPress={openHomePicker}
               />
               <SettingRow
                 label={t('settings.row.currencySelect')}

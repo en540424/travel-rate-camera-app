@@ -22,6 +22,8 @@ import {
   updateMemo as updateMemoQuery,
 } from '@/db/queries/history';
 import type { HistoryRow } from '@/db/queries/history';
+import { checkTripHomeBeforeSave, getTripById } from '@/db/queries/trips';
+import { TripHomeCurrencyChangedError } from '@/db/queries/trips-core';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTripStore } from '@/stores/trip-store';
 import { EMPTY_BUDGET_TOTALS, sumBudgetTotals, type BudgetTotals } from '@/utils/budget-core';
@@ -82,6 +84,12 @@ export function useHistory() {
    *   （呼び出し側は保存成功として扱わない）。上限判定はReact stateの`totalCount`ではなく、
    *   INSERT直前にDBから読み直した件数で行う（stateの反映遅れによる上限突破を防ぐ）。
    *   数える対象（現在の旅行の件数＝`getHistoryCountForTrip`）はこれまでと同じで変更しない。
+   *
+   * ■ 基準通貨の読み直し（SF4・設計書 §3-4）
+   *   INSERT の直前に旅行の `target_currency` を DB から読み直し、画面が換算に使った基準通貨（`expectedHome`。省略時は
+   *   使用中の旅行〈ストア〉の基準通貨）と違えば（旅行の行が読めない時も）保存せずに `TripHomeCurrencyChangedError` を投げる
+   *   （記録は1件も増えない。保存する4つの値は変えない）。投げる前に使用中の旅行のストアを DB の行へ読み直し、
+   *   画面が新しい基準通貨で計算し直せるようにする。レート（自動の値）の更新では拒否しない（設計書 §3-4）。
    */
   async function addEntry(
     currency: CurrencyCode,
@@ -92,6 +100,7 @@ export function useHistory() {
     imageUri?: string,
     isPurchased?: boolean,
     category?: string | null,
+    expectedHome?: string,
   ): Promise<{ blocked: boolean; busy?: boolean }> {
     if (!activeTrip) return { blocked: false };
     if (savingRef.current) return { blocked: false, busy: true };
@@ -99,6 +108,19 @@ export function useHistory() {
     try {
       const currentCount = await getHistoryCountForTrip(db, activeTrip.id);
       if (!canSaveEntry(isPro, currentCount)) return { blocked: true };
+      // SF4：INSERT の直前に旅行の基準通貨を読み直す
+      const verdict = await checkTripHomeBeforeSave(db, activeTrip.id, expectedHome ?? activeTrip.target_currency);
+      if (verdict !== 'ok') {
+        if (verdict === 'changed') {
+          try {
+            const fresh = await getTripById(db, activeTrip.id);
+            if (fresh) useTripStore.getState().setActiveTrip(fresh);
+          } catch (e) {
+            console.warn('[addEntry home recheck: store refresh failed]', e);
+          }
+        }
+        throw new TripHomeCurrencyChangedError(verdict);
+      }
       await insertHistory(
         db,
         {

@@ -6,12 +6,22 @@ import { useCallback, useEffect } from 'react';
 import { canCreateTrip, canRestoreTrip, canSwitchTrip, isTripReadOnly } from '@/config/limits';
 import type { CurrencyCode } from '@/constants/currencies';
 import type { TripRow } from '@/db/queries/trips';
+import {
+  applyTripFieldsToRows,
+  assertNewTripHome,
+  changeTripHomeInRows,
+  planTripHomeChange,
+  readHistoryRowsForCount,
+  type TripHomeChangeInput,
+} from '@/db/queries/trips-core';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useTripStore } from '@/stores/trip-store';
 import { resolveRecordingTripId, sortLiveTrips } from '@/utils/trip-recording-core';
 
 const STORAGE_KEY = 'travelrate:trips';
+/** 記録の保存先（`use-history.web.ts` の `STORAGE_KEY` と同じ）。基準通貨を変える前に旅行の記録を数えるためだけに読む */
+const HISTORY_STORAGE_KEY = 'travelrate:history';
 let idCounter = Date.now();
 
 function loadAll(): TripRow[] {
@@ -72,7 +82,9 @@ export function useTrips() {
     budgetJpy: number,
     currency: CurrencyCode,
     rate: number = 0,
+    home: CurrencyCode,
   ): Promise<TripRow | null> {
+    const targetCurrency = assertNewTripHome(home); // 基準通貨（C4）。表に無い値は投げる
     const activeCount = loadAll().filter((t) => t.archived_at === null).length;
     if (!canCreateTrip(isPro, activeCount)) return null;
     const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
@@ -82,7 +94,7 @@ export function useTrips() {
       id: idCounter++,
       name,
       base_currency: currency,
-      target_currency: 'JPY',
+      target_currency: targetCurrency,
       manual_rate: rate,
       budget_jpy: budgetJpy,
       started_at: null,
@@ -103,9 +115,8 @@ export function useTrips() {
     fields: Partial<Pick<TripRow, 'name' | 'budget_jpy' | 'base_currency' | 'manual_rate' | 'started_at' | 'ended_at'>>,
   ): Promise<void> {
     const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
-    const all = loadAll().map((t) =>
-      t.id === id ? { ...t, ...fields, updated_at: now } : t,
-    );
+    // 更新できる列は許可リストだけ（`target_currency` などが来たら何も書かずに投げる）
+    const all = applyTripFieldsToRows(loadAll(), id, fields, now);
     persistAll(all);
     const updated = all.find((t) => t.id === id) ?? null;
     if (updated && activeTrip?.id === id) {
@@ -115,6 +126,46 @@ export function useTrips() {
       }
     }
   }
+
+  /**
+   * 旅行の基準通貨を変える（C2・決定C。ネイティブ版と同じ契約）。その旅行の記録が0件の時だけ変わる。
+   * 旅行と記録を読んで書くまでの間に await を挟まない（件数の確認と書き込みの間に隙間を作らない）。
+   * 記録の読み込みに失敗した時は変えない。画面は Human の承認の後に出す（今はこの関数を呼ぶ画面は無い）。
+   */
+  async function changeTripHomeCurrency(
+    id: number,
+    input: TripHomeChangeInput,
+  ): Promise<{ changed: true } | { changed: false; reason: 'not_found' | 'has_records' | 'invalid_currency' | 'invalid_rate' | 'invalid_budget' }> {
+    const trips = loadAll();
+    const trip = trips.find((t) => t.id === id);
+    if (!trip) return { changed: false, reason: 'not_found' };
+    const plan = planTripHomeChange(trip, input);
+    if (!plan.ok) return { changed: false, reason: plan.reason };
+    let historyRows: { trip_id: number | null }[] | null = null;
+    try {
+      historyRows = readHistoryRowsForCount(localStorage.getItem(HISTORY_STORAGE_KEY));
+    } catch {
+      historyRows = null;
+    }
+    const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    const result = changeTripHomeInRows(trips, historyRows, id, plan.values, now);
+    if (!result.changed) return { changed: false, reason: 'has_records' };
+    persistAll(result.trips);
+    const updated = result.trips.find((t) => t.id === id) ?? null;
+    if (updated && activeTrip?.id === id) setActiveTrip(updated);
+    return { changed: true };
+  }
+
+  /** 既存の利用者か（旅行〈アーカイブ済みを含む〉か記録が1件でもある）。既定の基準通貨の判定用 */
+  const hasAnyTripData = useCallback(async (): Promise<boolean> => {
+    if (loadAll().length > 0) return true;
+    try {
+      const rows = readHistoryRowsForCount(localStorage.getItem(HISTORY_STORAGE_KEY));
+      return rows == null || rows.length > 0; // 読めない時は既存の利用者とみなす（'JPY' の既定のまま）
+    } catch {
+      return false;
+    }
+  }, []);
 
   async function removeTrip(id: number): Promise<void> {
     const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
@@ -168,7 +219,9 @@ export function useTrips() {
     budgetJpy: number,
     currency: CurrencyCode,
     rate: number = 0,
+    home: CurrencyCode,
   ): Promise<TripRow> {
+    const targetCurrency = assertNewTripHome(home); // 基準通貨（C4）
     const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
     const recordingTripId = resolveRecordingTripId(loadAll());
     const all = loadAll().map((t) => ({
@@ -181,7 +234,7 @@ export function useTrips() {
       id: idCounter++,
       name,
       base_currency: currency,
-      target_currency: 'JPY',
+      target_currency: targetCurrency,
       manual_rate: rate,
       budget_jpy: budgetJpy,
       started_at: null,
@@ -243,6 +296,8 @@ export function useTrips() {
     createTrip,
     endCurrentAndCreateTrip,
     editTrip,
+    changeTripHomeCurrency,
+    hasAnyTripData,
     removeTrip,
     switchTrip,
     endCurrentAndSwitchTrip,

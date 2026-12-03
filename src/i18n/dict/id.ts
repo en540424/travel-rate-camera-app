@@ -1211,6 +1211,13 @@ export const id: Record<MessageKey, DictValue> = {
   'currency.section.all': 'Semua mata uang',
 
   // --- homeCurrency (W-05) ---
+  'homeCurrency.label': 'Mata uang dasar',
+  'homeCurrency.picker.title': 'Pilih mata uang dasar',
+  'homeCurrency.picker.hint': 'Ini menjadi mata uang dasar (mata uang tujuan konversi jumlah) untuk perjalanan yang kamu buat mulai sekarang. Perjalanan yang sudah ada tetap memakai mata uang dasarnya.',
+  'homeCurrency.choose': 'Pilih',
+  'homeCurrency.change': 'Ubah',
+  'homeCurrency.create.hint.choose': 'Pilih mata uang dasar',
+  'homeCurrency.create.note': 'Setelah catatan disimpan, mata uang dasar perjalanan ini tidak dapat diubah lagi.',
 
   // --- record.rateSource (W-07) ---
 

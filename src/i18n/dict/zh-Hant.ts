@@ -1211,6 +1211,13 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'currency.section.all': '所有幣別',
 
   // --- homeCurrency (W-05) ---
+  'homeCurrency.label': '基準幣別',
+  'homeCurrency.picker.title': '選擇基準幣別',
+  'homeCurrency.picker.hint': '會成為之後新建旅行的基準幣別（金額的換算目標）。現有旅行的基準幣別不會改變。',
+  'homeCurrency.choose': '請選擇',
+  'homeCurrency.change': '變更',
+  'homeCurrency.create.hint.choose': '請選擇基準幣別',
+  'homeCurrency.create.note': '儲存記錄後，就無法變更此旅行的基準幣別。',
 
   // --- record.rateSource (W-07) ---
 

@@ -1211,6 +1211,13 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'currency.section.all': '所有货币',
 
   // --- homeCurrency (W-05) ---
+  'homeCurrency.label': '本国货币',
+  'homeCurrency.picker.title': '选择本国货币',
+  'homeCurrency.picker.hint': '将作为今后新建旅行的本国货币（金额换算成的货币）。已有旅行的本国货币不会改变。',
+  'homeCurrency.choose': '请选择',
+  'homeCurrency.change': '更改',
+  'homeCurrency.create.hint.choose': '请选择本国货币',
+  'homeCurrency.create.note': '保存记录后，将无法更改此旅行的本国货币。',
 
   // --- record.rateSource (W-07) ---
 

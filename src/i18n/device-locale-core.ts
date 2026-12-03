@@ -10,6 +10,8 @@ import type { DecimalSeparator } from '@/utils/decimal-input';
 export type DeviceLocale = {
   languageTag?: string | null;
   decimalSeparator?: string | null;
+  /** 端末の地域の通貨（ISO 4217。`USD` など）。Web・取れない時は null（W-05・既定の基準通貨の候補） */
+  currencyCode?: string | null;
 };
 
 /** 表示言語を決めるための言語タグの一覧（好みの順・空や文字列以外は除く）。`resolveAppLanguage` に渡す */
@@ -31,4 +33,17 @@ export function decimalSeparatorFromLocales(locales: readonly (DeviceLocale | nu
   if (!Array.isArray(locales) || locales.length === 0) return null;
   const sep = locales[0]?.decimalSeparator;
   return sep === '.' || sep === ',' ? sep : null;
+}
+
+/**
+ * 端末の地域の通貨（既定の基準通貨の候補・設計書 §3-1）。先頭の地域の `currencyCode` が空でない文字列の時だけ、前後の空白を除いて
+ * 大文字にそろえて返す。それ以外（null・空・文字列以外・一覧が空）は null。通貨の表にあるかの判定は呼び手
+ * （`resolveDefaultHome`）が行う（このファイルは通貨の表を import しない）。
+ */
+export function currencyCodeFromLocales(locales: readonly (DeviceLocale | null | undefined)[] | null | undefined): string | null {
+  if (!Array.isArray(locales) || locales.length === 0) return null;
+  const code = locales[0]?.currencyCode;
+  if (typeof code !== 'string') return null;
+  const trimmed = code.trim();
+  return trimmed === '' ? null : trimmed.toUpperCase();
 }

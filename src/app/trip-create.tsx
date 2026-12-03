@@ -6,14 +6,17 @@ import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import type { CurrencyCode } from '@/constants/currencies';
-import { CURRENCIES, getRateInputExample } from '@/constants/currencies';
+import { CURRENCIES, getRateInputExampleForHome } from '@/constants/currencies';
 import { popularCurrencyCodes, pushRecentCurrency, requestCurrencyPick } from '@/lib/currency-picker-core';
 import { getRecentCurrencies } from '@/lib/currency-recent';
+import { saveHomeCurrency } from '@/lib/home-currency-default';
+import { shouldPersistHome, shouldShowHomeChooser, type DefaultHomeSource } from '@/lib/home-currency-default-core';
+import { loadDefaultHome } from '@/lib/home-currency-default-load';
 import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
-import { formatJpy } from '@/utils/format';
-import { joinSymbolAndAmount } from '@/utils/money-core';
+import { formatHomeAmount, homeSymbol } from '@/utils/format';
+import { joinSymbolAndAmount, roundMoney } from '@/utils/money-core';
 import { deviceDecimalSeparator, parseBudgetInput, parseNumberInput } from '@/utils/decimal-input';
 import { rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
 import { hasNumberInputError, NumberInputError } from '@/components/number-input-error';
@@ -28,7 +31,7 @@ function todayStr(): string {
 }
 
 export default function TripCreateScreen() {
-  const { activeTrip, createTrip, endCurrentAndCreateTrip, editTrip } = useTrips();
+  const { activeTrip, createTrip, endCurrentAndCreateTrip, editTrip, hasAnyTripData } = useTrips();
   const t = useT();
   const selectedCurrency = useSettingsStore((s) => s.selectedCurrency);
 
@@ -58,13 +61,40 @@ export default function TripCreateScreen() {
       cancelPickRef.current?.();
     };
   }, []);
+  // 新しい旅行の基準通貨 H（W-05・設計書 §3-1）。読み込みが終わるまでは今と同じ形（'JPY'）で出し、作成ボタンは押せない。
+  // 既存の利用者（旅行か記録がある）で何も選んでいない時は 'JPY'（今の作成画面と同じ。基準通貨の行も出さない）。
+  // 新しい利用者は端末の地域の通貨を候補にして選んだ状態で出す（無ければ選ぶまで作成できない）。
+  const [homeState, setHomeState] = useState<{ home: CurrencyCode | null; source: DefaultHomeSource; loaded: boolean }>({
+    home: 'JPY',
+    source: 'legacy',
+    loaded: false,
+  });
+  // この画面で利用者が選んだ基準通貨（undefined＝選んでいない）
+  const [homeChoice, setHomeChoice] = useState<CurrencyCode | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    loadDefaultHome(hasAnyTripData)
+      .then((r) => {
+        if (alive) setHomeState({ home: r.home, source: r.source, loaded: true });
+      })
+      .catch(() => {
+        if (alive) setHomeState({ home: null, source: 'none', loaded: true });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [hasAnyTripData]);
+  const home: CurrencyCode | null = homeChoice ?? homeState.home;
+  const showHomeChooser = homeState.loaded && shouldShowHomeChooser(homeState.source);
+
   const popularCodes = popularCurrencyCodes({
     selected: currency,
-    pinned: [activeTrip?.base_currency, activeTrip?.target_currency],
+    pinned: [activeTrip?.base_currency, activeTrip?.target_currency, home],
     recent: recentCurrencies,
   });
 
-  const isJpy = currency === 'JPY';
+  // 国内（現地通貨＝基準通貨）。基準通貨が円の旅行では今の `currency === 'JPY'` と同じ値（設計書 §3-5）
+  const isDomesticNew = home != null && currency === home;
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は保存しない。欄の下に理由を出す）
   const decimalSeparator = deviceDecimalSeparator();
   const rateParse = parseNumberInput(rate, { kind: 'rate', decimalSeparator });
@@ -73,9 +103,13 @@ export default function TripCreateScreen() {
   const budgetParse = budgetInput.parsed;
   // 予算は空欄なら 0（今までどおり）。読めない入力の時は作成・保存できない（黙って 0 や途中の値にしない）
   const budgetOk = budgetInput.ok;
-  const canCreate = name.trim() !== '' && (isJpy || rateNum > 0) && budgetOk;
+  const canCreate = homeState.loaded && home != null && name.trim() !== '' && (isDomesticNew || rateNum > 0) && budgetOk;
 
-  const previewJpy = !isJpy && rateNum > 0 ? Math.round(10 * rateNum) : null;
+  // 換算プレビュー（10 単位あたり）。基準通貨が円なら今の `Math.round`、それ以外は基準通貨の桁で丸める
+  const previewHome =
+    home != null && !isDomesticNew && rateNum > 0
+      ? home === 'JPY' ? Math.round(10 * rateNum) : roundMoney(10 * rateNum, home)
+      : null;
 
   /** 通貨の切り替え：前の通貨の入力を覚え、切り替え先の通貨の入力（無ければ空欄＝入力例）を出す */
   function handleCurrencyChange(code: CurrencyCode) {
@@ -92,7 +126,28 @@ export default function TripCreateScreen() {
       setRecentCurrencies((prev) => pushRecentCurrency(prev, code));
       handleCurrencyChange(code);
     });
-    router.push({ pathname: '/currency-select', params: { mode: 'pick', current: currency } });
+    router.push({ pathname: '/currency-select', params: { mode: 'pick', current: currency, ...(home != null ? { home } : {}) } });
+  }
+
+  /** 基準通貨の切り替え：レートは「1 現地通貨 = x 基準通貨」なので、基準通貨が変わったら入力欄と覚えた入力を空にする */
+  function handleHomeChange(code: CurrencyCode) {
+    if (code === home) return;
+    rateDraftsRef.current = {};
+    setRate('');
+    setHomeChoice(code);
+  }
+
+  /** 基準通貨を選ぶ画面（N10）を開き、選んだ通貨をこの旅行の基準通貨にする（既定の保存は作成の後・全体の設定の通貨は変えない） */
+  function openHomePicker() {
+    cancelPickRef.current?.();
+    cancelPickRef.current = requestCurrencyPick((code) => {
+      setRecentCurrencies((prev) => pushRecentCurrency(prev, code));
+      handleHomeChange(code);
+    });
+    router.push({
+      pathname: '/currency-select',
+      params: home != null ? { mode: 'pick', purpose: 'home', current: home, home } : { mode: 'pick', purpose: 'home' },
+    });
   }
 
   /** 期間の入力チェック。問題があればAlertを出してnullを返す（保存はしない） */
@@ -127,8 +182,10 @@ export default function TripCreateScreen() {
     const nm = name.trim();
     if (!nm) return;
     const cur = currency;
-    const r = cur === 'JPY' ? 0 : rateParse.ok ? rateParse.value : 0;
-    if (cur !== 'JPY' && r <= 0) return;
+    if (!homeState.loaded || home == null) return;
+    const domestic = cur === home;
+    const r = domestic ? 0 : rateParse.ok ? rateParse.value : 0;
+    if (!domestic && r <= 0) return;
     if (!budgetOk) return;
     const bud = budgetInput.value;
 
@@ -141,11 +198,16 @@ export default function TripCreateScreen() {
     // 保存ロジック本体（createTrip/editTrip）は変更しない。
     try {
       const trip = endCurrent
-        ? await endCurrentAndCreateTrip(nm, bud, cur, r)
-        : await createTrip(nm, bud, cur, r);
+        ? await endCurrentAndCreateTrip(nm, bud, cur, r, home)
+        : await createTrip(nm, bud, cur, r, home);
       if (trip == null) {
         setShowTripLimitSheet(true);
         return;
+      }
+
+      // 利用者が選んだ基準通貨だけを、次の旅行の既定として保存する（既存の利用者の 'JPY' は保存しない）。保存の失敗は作成を止めない
+      if (shouldPersistHome({ source: homeState.source, resolved: homeState.home, chosen: home })) {
+        await saveHomeCurrency(home);
       }
 
       // 開始日 / 終了日 は既存 editTrip で設定（任意・スキーマ変更なし）
@@ -207,8 +269,29 @@ export default function TripCreateScreen() {
           </View>
         </View>
 
+        {/* 基準通貨（新しい利用者・保存した既定のある利用者だけ。既存の利用者で何も選んでいない時は出さない） */}
+        {showHomeChooser && (
+          <View style={styles.field}>
+            <ThemedText style={styles.label}>{t('homeCurrency.label')}</ThemedText>
+            <View style={styles.chips}>
+              {home != null && (
+                <View style={[styles.chip, styles.chipRow, styles.chipSelected]}>
+                  <CurrencyFlagImage currency={home} size={14} outlined />
+                  <ThemedText style={[styles.chipText, styles.chipTextSelected]}>{home}</ThemedText>
+                </View>
+              )}
+              <Pressable style={[styles.chip, styles.chipRow]} onPress={openHomePicker} accessibilityRole="button">
+                <ThemedText style={styles.chipText}>
+                  {home != null ? t('homeCurrency.change') : t('homeCurrency.choose')}
+                </ThemedText>
+              </Pressable>
+            </View>
+            <ThemedText style={styles.hint}>{t('homeCurrency.create.note')}</ThemedText>
+          </View>
+        )}
+
         {/* 為替レート＋換算プレビュー */}
-        {!isJpy && (
+        {home != null && !isDomesticNew && (
           <View style={styles.field}>
             <ThemedText style={styles.label}>{t('trip.form.rate.label')}</ThemedText>
             <View style={styles.rateRow}>
@@ -218,18 +301,18 @@ export default function TripCreateScreen() {
                 value={rate}
                 onChangeText={setRate}
                 // 通貨ごとの桁感に合わせた入力例。実勢レートではないため「例」と明示する
-                placeholder={t('trip.form.rate.example', { example: getRateInputExample(currency) })}
+                placeholder={t('trip.form.rate.example', { example: getRateInputExampleForHome(currency, home) })}
                 placeholderTextColor={color.faint2}
                 keyboardType="decimal-pad"
               />
-              <ThemedText style={styles.rateSuffix}>{t('trip.form.rate.suffix.jpy')}</ThemedText>
+              <ThemedText style={styles.rateSuffix}>{home === 'JPY' ? t('trip.form.rate.suffix.jpy') : home}</ThemedText>
             </View>
             <NumberInputError result={rateParse} text={rate} />
             <View style={styles.preview}>
               <ThemedText style={styles.previewLabel}>{t('trip.form.preview.title')}</ThemedText>
               <ThemedText style={styles.previewValue}>
-                {previewJpy != null
-                  ? `${joinSymbolAndAmount(CURRENCIES[currency], '10')} = ${formatJpy(previewJpy)}`
+                {previewHome != null
+                  ? `${joinSymbolAndAmount(CURRENCIES[currency], '10')} = ${formatHomeAmount(previewHome, home)}`
                   : t('tripCreate.preview.empty')}
               </ThemedText>
             </View>
@@ -240,7 +323,7 @@ export default function TripCreateScreen() {
         <View style={styles.field}>
           <ThemedText style={styles.label}>{t('trip.form.budget.label')}</ThemedText>
           <View style={styles.budgetRow}>
-            <ThemedText style={styles.budgetPrefix}>¥</ThemedText>
+            <ThemedText style={styles.budgetPrefix}>{homeSymbol(home ?? 'JPY')}</ThemedText>
             <TextInput
               style={styles.budgetInput}
               value={budget}
@@ -298,12 +381,14 @@ export default function TripCreateScreen() {
             {isCreating ? t('tripCreate.button.creating') : t('tripCreate.button.create')}
           </ThemedText>
         </Pressable>
-        {!canCreate && (
+        {homeState.loaded && !canCreate && (
           <ThemedText style={styles.footerHint}>
             {/* 読めない入力がある時は「未入力」と言わない（ui 審査 S2） */}
-            {(!isJpy && hasNumberInputError(rateParse)) || hasNumberInputError(budgetParse)
-              ? t('form.checkInput')
-              : t('tripCreate.footer.missing')}
+            {homeState.loaded && home == null
+              ? t('homeCurrency.create.hint.choose')
+              : (!isDomesticNew && hasNumberInputError(rateParse)) || hasNumberInputError(budgetParse)
+                ? t('form.checkInput')
+                : t('tripCreate.footer.missing')}
           </ThemedText>
         )}
       </View>

@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
@@ -8,15 +8,10 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES, CURRENCY_CODES, getCurrencyLabel, isCurrencyCode } from '@/constants/currencies';
 import { deliverCurrencyPick, pickerSections, pushRecentCurrency, searchCurrencyCodes } from '@/lib/currency-picker-core';
 import { getRecentCurrencies, recordRecentCurrency } from '@/lib/currency-recent';
+import { getStoredHomeCurrency } from '@/lib/home-currency-default';
 import { getSourceT, useAppLanguage, useT } from '@/i18n';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius } from '@/theme/tokens';
-
-/**
- * 通貨名が「国内」になる基準通貨。今はすべての旅行の基準通貨が円（'JPY'）なので固定（設計書 §2-6）。
- * 既定の基準通貨を選べるようになる単位（W-05）で、その値に置き換える。
- */
-const HOME_FOR_LABEL: CurrencyCode = 'JPY';
 
 /** 地域の名前（表示言語）を返す関数。端末が `Intl.DisplayNames` を持たない・知らない地域は undefined（地域のコードでの検索は効く） */
 function regionNameFor(language: string): ((region: string) => string | undefined) | undefined {
@@ -38,8 +33,16 @@ export default function CurrencySelectScreen() {
   const t = useT();
   const language = useAppLanguage();
   // mode=pick：旅行の作成・編集の画面から開かれた時。選んだ通貨をその画面へ返し、全体の設定の通貨は書き換えない
-  const params = useLocalSearchParams<{ mode?: string; current?: string }>();
+  // home：「（国内）」を付ける基準通貨（旅行の作成画面が選んでいる基準通貨など）。
+  // 旅行の編集などから開かれた pick で home が無い時は今までどおり 'JPY'（保存した既定の基準通貨は使わない：既存の旅行の基準通貨ではない）。
+  // 通常のモード（設定の「通貨選択」）で home が無い時は、保存した既定の基準通貨、それも無ければ 'JPY'
+  // purpose=home：基準通貨を選ぶ画面（N10・設定の「基準通貨」から）。見出しと説明を出す
+  const params = useLocalSearchParams<{ mode?: string; current?: string; home?: string; purpose?: string }>();
   const pickMode = params.mode === 'pick';
+  const homePurpose = pickMode && params.purpose === 'home';
+  const homeParam: CurrencyCode | null = isCurrencyCode(params.home) ? params.home : null;
+  const [storedHome, setStoredHome] = useState<CurrencyCode | null>(null);
+  const labelHome: CurrencyCode = homeParam ?? (pickMode ? null : storedHome) ?? 'JPY';
   const globalSelected = useSettingsStore((s) => s.selectedCurrency);
   const setSelected = useSettingsStore((s) => s.setSelectedCurrency);
   const selected: string = pickMode && isCurrencyCode(params.current) ? params.current : globalSelected;
@@ -51,10 +54,15 @@ export default function CurrencySelectScreen() {
     void getRecentCurrencies().then((list) => {
       if (alive) setRecent(list);
     });
+    if (homeParam == null && !pickMode) {
+      void getStoredHomeCurrency().then((code) => {
+        if (alive) setStoredHome(code);
+      });
+    }
     return () => {
       alive = false;
     };
-  }, []);
+  }, [homeParam, pickMode]);
 
   const searching = query.trim() !== '';
   const sections = useMemo(() => pickerSections(recent), [recent]);
@@ -87,7 +95,7 @@ export default function CurrencySelectScreen() {
             </View>
             <View style={styles.rowText}>
               <ThemedText style={styles.code}>{code}</ThemedText>
-              <ThemedText style={styles.nameJa}>{getCurrencyLabel(code, HOME_FOR_LABEL, t)}</ThemedText>
+              <ThemedText style={styles.nameJa}>{getCurrencyLabel(code, labelHome, t)}</ThemedText>
             </View>
             <ThemedText style={styles.symbol}>{c.symbol}</ThemedText>
             {isSel && <ThemedText style={styles.check}>✓</ThemedText>}
@@ -99,6 +107,8 @@ export default function CurrencySelectScreen() {
 
   return (
     <View style={styles.screen}>
+      {homePurpose && <Stack.Screen options={{ title: t('homeCurrency.picker.title') }} />}
+      {homePurpose && <ThemedText style={styles.homeHint}>{t('homeCurrency.picker.hint')}</ThemedText>}
       <View style={styles.searchWrap}>
         <TextInput
           style={styles.search}
@@ -140,6 +150,7 @@ export default function CurrencySelectScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bgScreen },
+  homeHint: { fontSize: 12.5, fontWeight: '500', color: color.muted, lineHeight: 19, paddingHorizontal: 22, paddingTop: 14, maxWidth: 480, width: '100%', alignSelf: 'center' },
   searchWrap: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 8 },
   search: {
     backgroundColor: color.card,

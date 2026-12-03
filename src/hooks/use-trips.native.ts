@@ -5,14 +5,17 @@ import { canCreateTrip, canRestoreTrip, canSwitchTrip, isTripReadOnly } from '@/
 import type { CurrencyCode } from '@/constants/currencies';
 import {
   archiveTrip,
+  changeTripHomeCurrency as changeTripHomeCurrencyInDb,
   getActiveTrips,
   getTripById,
+  hasAnyTripData as hasAnyTripDataInDb,
   insertTrip,
   restoreTrip as restoreTripInDb,
   setActiveTrip as setActiveTripInDb,
   updateTrip,
 } from '@/db/queries/trips';
 import type { TripRow } from '@/db/queries/trips';
+import { planTripHomeChange, type TripHomeChangeInput } from '@/db/queries/trips-core';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useTripStore } from '@/stores/trip-store';
@@ -45,6 +48,7 @@ export function useTrips() {
     budgetJpy: number,
     currency: CurrencyCode,
     rate: number = 0,
+    home: CurrencyCode,
   ): Promise<TripRow | null> {
     const active = await getActiveTrips(db);
     if (!canCreateTrip(isPro, active.length)) return null;
@@ -54,6 +58,7 @@ export function useTrips() {
       name,
       budget_jpy: budgetJpy,
       base_currency: currency,
+      target_currency: home, // 基準通貨（C4）。表に無い値は insertTrip が投げる
       manual_rate: rate,
     });
     await db.runAsync("UPDATE trips SET is_active = 1, updated_at = datetime('now') WHERE id = ?", id);
@@ -77,6 +82,30 @@ export function useTrips() {
       }
     }
   }
+
+  /**
+   * 旅行の基準通貨を変える（C2・決定C）。**その旅行の記録が0件の時だけ**変わる（判定と更新は DB の1文）。
+   * 記録が1件でもあれば何も書かずに `{ changed: false, reason: 'has_records' }`。レートと予算は新しい基準通貨の単位の値を
+   * 同じ1文で書く。成功の後は `getTripById` で読み直し、使用中の旅行ならストアも更新する（旧い基準通貨の `activeTrip` を残さない）。
+   * 画面（基準通貨を変える操作）は Human の承認の後に出す。今はこの関数を呼ぶ画面は無い。
+   */
+  async function changeTripHomeCurrency(
+    id: number,
+    input: TripHomeChangeInput,
+  ): Promise<{ changed: true } | { changed: false; reason: 'not_found' | 'has_records' | 'invalid_currency' | 'invalid_rate' | 'invalid_budget' }> {
+    const trip = await getTripById(db, id);
+    if (!trip) return { changed: false, reason: 'not_found' };
+    const plan = planTripHomeChange(trip, input);
+    if (!plan.ok) return { changed: false, reason: plan.reason };
+    const changed = await changeTripHomeCurrencyInDb(db, id, plan.values);
+    if (!changed) return { changed: false, reason: 'has_records' };
+    const updated = await getTripById(db, id);
+    if (updated && activeTrip?.id === id) setActiveTrip(updated);
+    return { changed: true };
+  }
+
+  /** 既存の利用者か（旅行〈アーカイブ済みを含む〉か記録が1件でもある）。既定の基準通貨の判定用（読み取りだけ） */
+  const hasAnyTripData = useCallback((): Promise<boolean> => hasAnyTripDataInDb(db), [db]);
 
   async function removeTrip(id: number): Promise<void> {
     await archiveTrip(db, id);
@@ -129,6 +158,7 @@ export function useTrips() {
     budgetJpy: number,
     currency: CurrencyCode,
     rate: number = 0,
+    home: CurrencyCode,
   ): Promise<TripRow> {
     let id = 0;
     await db.withTransactionAsync(async () => {
@@ -139,6 +169,7 @@ export function useTrips() {
         name,
         budget_jpy: budgetJpy,
         base_currency: currency,
+        target_currency: home, // 基準通貨（C4）
         manual_rate: rate,
       });
       await db.runAsync("UPDATE trips SET is_active = 1, updated_at = datetime('now') WHERE id = ?", id);
@@ -196,6 +227,8 @@ export function useTrips() {
     createTrip,
     endCurrentAndCreateTrip,
     editTrip,
+    changeTripHomeCurrency,
+    hasAnyTripData,
     removeTrip,
     switchTrip,
     endCurrentAndSwitchTrip,

@@ -144,7 +144,8 @@ test('配線：旅行の作成・編集は「他の通貨」から選択の画�
   for (const rel of ['../app/trip-create.tsx', '../app/trip-edit.tsx']) {
     const src = read(rel);
     ok(src.includes('popularCurrencyCodes({'), rel);
-    ok(src.includes("params: { mode: 'pick', current: currency }"), rel);
+    // W-05：作成画面は「（国内）」を付ける基準通貨 home も渡す（編集画面は渡さない＝今までどおり JPY）
+    ok(/params: \{ mode: 'pick', current: currency[ ,}]/.test(src), rel);
     ok(src.includes("t('currency.picker.more')"), rel);
     ok(!/CURRENCY_CODES\.map/.test(src), `${rel} に全通貨のボタンの並びが残っている`);
     ok(!/setSelectedCurrency/.test(src), `${rel} が全体の設定を書く`);

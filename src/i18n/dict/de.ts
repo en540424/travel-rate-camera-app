@@ -1211,6 +1211,13 @@ export const de: Record<MessageKey, DictValue> = {
   'currency.section.all': 'Alle Währungen',
 
   // --- homeCurrency (W-05) ---
+  'homeCurrency.label': 'Heimatwährung',
+  'homeCurrency.picker.title': 'Heimatwährung wählen',
+  'homeCurrency.picker.hint': 'Das ist die Heimatwährung (die Währung, in die Beträge umgerechnet werden) für Reisen, die du ab jetzt anlegst. Bestehende Reisen behalten ihre Heimatwährung.',
+  'homeCurrency.choose': 'Auswählen',
+  'homeCurrency.change': 'Ändern',
+  'homeCurrency.create.hint.choose': 'Wähle eine Heimatwährung',
+  'homeCurrency.create.note': 'Sobald ein Eintrag gespeichert ist, lässt sich die Heimatwährung dieser Reise nicht mehr ändern.',
 
   // --- record.rateSource (W-07) ---
 

@@ -1214,6 +1214,13 @@ export const ja = {
   'currency.section.all': 'すべての通貨',
 
   // --- homeCurrency (W-05) ---
+  'homeCurrency.label': '基準通貨',
+  'homeCurrency.picker.title': '基準通貨を選ぶ',
+  'homeCurrency.picker.hint': '新しく作る旅行の基準通貨（金額の換算先）になります。今ある旅行の基準通貨は変わりません。',
+  'homeCurrency.choose': '選んでください',
+  'homeCurrency.change': '変更',
+  'homeCurrency.create.hint.choose': '基準通貨を選んでください',
+  'homeCurrency.create.note': '記録を保存した後は、この旅行の基準通貨は変えられません。',
 
   // --- record.rateSource (W-07) ---
 

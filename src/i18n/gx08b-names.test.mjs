@@ -297,7 +297,8 @@ test('並べ替えは渡した locale で並べる（端末の既定のロケー
 test('表示言語への追随の配線：通貨名の表示は useT の t・getSourceT は ja に固定・言語の一覧は言語で並べ直す（Opus 5.5 の監査 should-fix 2）', () => {
   const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
   // W-03：「国内」つきの名前（getCurrencyLabel）に変えた。素の名前の組み立ては getCurrencyName のまま（getCurrencyLabel の中）
-  ok(read('../app/currency-select.tsx').includes('{getCurrencyLabel(code, HOME_FOR_LABEL, t)}'));
+  // W-05：「国内」にする通貨は固定の JPY ではなく実際の基準通貨（labelHome＝画面が渡した基準通貨・保存した既定・無ければ JPY）
+  ok(read('../app/currency-select.tsx').includes('{getCurrencyLabel(code, labelHome, t)}'));
   ok(read('../constants/currencies.ts').includes('const name = getCurrencyName(code, t);'));
   const index = read('./index.ts');
   ok(/export function getSourceT\(\): TypedTranslator \{\s*return translatorFor\(SOURCE_LANGUAGE\);/.test(index));

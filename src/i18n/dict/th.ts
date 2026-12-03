@@ -1211,6 +1211,13 @@ export const th: Record<MessageKey, DictValue> = {
   'currency.section.all': 'สกุลเงินทั้งหมด',
 
   // --- homeCurrency (W-05) ---
+  'homeCurrency.label': 'สกุลเงินหลัก',
+  'homeCurrency.picker.title': 'เลือกสกุลเงินหลัก',
+  'homeCurrency.picker.hint': 'จะเป็นสกุลเงินหลัก (สกุลเงินปลายทางที่ใช้แปลงยอด) ของทริปที่สร้างใหม่ต่อจากนี้ ทริปที่มีอยู่เดิมจะคงสกุลเงินหลักเดิม',
+  'homeCurrency.choose': 'เลือก',
+  'homeCurrency.change': 'เปลี่ยน',
+  'homeCurrency.create.hint.choose': 'เลือกสกุลเงินหลัก',
+  'homeCurrency.create.note': 'หลังจากบันทึกรายการแล้ว จะเปลี่ยนสกุลเงินหลักของทริปนี้ไม่ได้อีก',
 
   // --- record.rateSource (W-07) ---
 

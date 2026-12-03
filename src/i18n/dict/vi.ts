@@ -1213,6 +1213,13 @@ export const vi: Record<MessageKey, DictValue> = {
   'currency.section.all': 'Tất cả tiền tệ',
 
   // --- homeCurrency (W-05) ---
+  'homeCurrency.label': 'Tiền tệ cơ sở',
+  'homeCurrency.picker.title': 'Chọn tiền tệ cơ sở',
+  'homeCurrency.picker.hint': 'Đây sẽ là tiền tệ cơ sở (tiền tệ mà số tiền được quy đổi sang) của các chuyến đi bạn tạo từ bây giờ. Các chuyến đi hiện có giữ nguyên tiền tệ cơ sở.',
+  'homeCurrency.choose': 'Chọn',
+  'homeCurrency.change': 'Đổi',
+  'homeCurrency.create.hint.choose': 'Chọn tiền tệ cơ sở',
+  'homeCurrency.create.note': 'Sau khi lưu bản ghi, bạn không thể đổi tiền tệ cơ sở của chuyến đi này nữa.',
 
   // --- record.rateSource (W-07) ---
 

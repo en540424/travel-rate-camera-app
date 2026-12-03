@@ -1211,6 +1211,13 @@ export const fr: Record<MessageKey, DictValue> = {
   'currency.section.all': 'Toutes les devises',
 
   // --- homeCurrency (W-05) ---
+  'homeCurrency.label': 'Devise de référence',
+  'homeCurrency.picker.title': 'Choisir la devise de référence',
+  'homeCurrency.picker.hint': 'Ce sera la devise de référence (la devise vers laquelle les montants sont convertis) des voyages créés à partir de maintenant. Les voyages existants conservent leur devise de référence.',
+  'homeCurrency.choose': 'Choisir',
+  'homeCurrency.change': 'Modifier',
+  'homeCurrency.create.hint.choose': 'Choisissez une devise de référence',
+  'homeCurrency.create.note': 'Une fois un enregistrement sauvegardé, la devise de référence de ce voyage ne peut plus être modifiée.',
 
   // --- record.rateSource (W-07) ---
 

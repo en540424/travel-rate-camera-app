@@ -1211,6 +1211,13 @@ export const ko: Record<MessageKey, DictValue> = {
   'currency.section.all': '모든 통화',
 
   // --- homeCurrency (W-05) ---
+  'homeCurrency.label': '기준 통화',
+  'homeCurrency.picker.title': '기준 통화 선택',
+  'homeCurrency.picker.hint': '앞으로 새로 만드는 여행의 기준 통화(금액을 환산하는 통화)가 됩니다. 이미 있는 여행의 기준 통화는 바뀌지 않습니다.',
+  'homeCurrency.choose': '선택하세요',
+  'homeCurrency.change': '변경',
+  'homeCurrency.create.hint.choose': '기준 통화를 선택하세요',
+  'homeCurrency.create.note': '기록을 저장한 뒤에는 이 여행의 기준 통화를 바꿀 수 없습니다.',
 
   // --- record.rateSource (W-07) ---
 
