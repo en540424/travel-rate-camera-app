@@ -1376,4 +1376,10 @@ export const id: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': 'Jika maksud Anda {integer}, masukkan tanpa pemisah ribuan',
+
+  // --- rateCheck (GX18-G1b) ---
+  'rateCheck.title': 'Periksa kurs',
+  'rateCheck.body': 'Kurs yang Anda masukkan, {value}, sangat berbeda dari contoh {example}. Periksa apakah pemisah ribuan dan pemisah desimal sudah benar.',
+  'rateCheck.fix': 'Perbaiki',
+  'rateCheck.saveAnyway': 'Tetap simpan',
 };

@@ -1379,6 +1379,12 @@ export const ja = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': '{integer} のつもりなら、桁区切りを入れずに入力してください',
+
+  // --- rateCheck (GX18-G1b) ---
+  'rateCheck.title': 'レートを確かめてください',
+  'rateCheck.body': '入力したレート {value} は、目安の {example} と大きく違います。桁区切りや小数点の位置が合っているか確かめてください',
+  'rateCheck.fix': '直す',
+  'rateCheck.saveAnyway': 'このまま保存',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;

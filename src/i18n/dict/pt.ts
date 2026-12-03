@@ -1376,4 +1376,10 @@ export const pt: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': 'Se você quis digitar {integer}, digite sem separador de milhar.',
+
+  // --- rateCheck (GX18-G1b) ---
+  'rateCheck.title': 'Confira a taxa',
+  'rateCheck.body': 'A taxa informada, {value}, é muito diferente do exemplo, {example}. Confira se os separadores de milhar e o separador decimal estão no lugar certo.',
+  'rateCheck.fix': 'Corrigir',
+  'rateCheck.saveAnyway': 'Salvar mesmo assim',
 };

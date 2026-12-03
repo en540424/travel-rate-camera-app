@@ -1376,4 +1376,10 @@ export const zhHans: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': '如果想输入的是 {integer}，请不要输入千位分隔符',
+
+  // --- rateCheck (GX18-G1b) ---
+  'rateCheck.title': '请确认汇率',
+  'rateCheck.body': '您输入的汇率 {value} 与参考值 {example} 相差很大。请确认千位分隔符和小数点的位置是否正确。',
+  'rateCheck.fix': '返回修改',
+  'rateCheck.saveAnyway': '仍然保存',
 };

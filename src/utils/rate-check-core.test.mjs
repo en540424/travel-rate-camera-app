@@ -1,0 +1,295 @@
+/**
+ * GX-18 G1b「レートの入力が、入力例と桁違いの時の確認」の検証（設計書 §2-3-3・§4-9。発注者の決め：多言語の公開フラグの後ろ）。
+ *
+ * 守る物：
+ *   (1) 判定の表（§4-9 の表を全部）と、通貨の表の全組（33×33）・倍率の全組での判定
+ *   (2) 公開フラグが偽（今の本番）では確認が1つも出ない（全組）。画面の保存の流れは確認の分だけが足されていて、
+ *       フラグが偽なら今までと同じ（静的）
+ *   (3) 確認を出すだけ：レートの値・保存する値・保存済みの記録・旅行の manual_rate を書き換える処理が無い。保存を止めない（「このまま保存」で保存する）
+ *   (4) 文言は辞書のキー（13言語）・為替の取得（src/lib/fx/）・外部への通信を足さない（目安は端末の中の表だけ）
+ */
+import { deepEqual, equal, ok } from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { register } from 'node:module';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
+const R = await import('./rate-check-core.ts');
+const C = await import('../constants/currencies.ts');
+const { DICTIONARIES } = await import('../i18n/dict/index.ts');
+
+const { checkRateAgainstExample: check, rateCheckPromptFor: promptFor, RATE_CHECK_FACTOR } = R;
+
+// ─── (1) §4-9 の表 ─────────────────────────────────────────────────────
+
+test('§4-9 の表：checkRateAgainstExample（全行）', () => {
+  equal(RATE_CHECK_FACTOR, 100);
+  const rows = [
+    [152.5, '150', null],
+    [15, '150', null],
+    [1.5, '150', 'farBelow'], // 比 0.01・境目
+    [11, '0.11', 'farAbove'], // 比 100・境目（Node で 11 / 0.11 === 100）
+    [0.0011, '0.11', 'farBelow'],
+    [17.25, '18000', 'farBelow'],
+    [17250, '18000', null],
+    [1.45, '1400', 'farBelow'],
+  ];
+  equal(11 / 0.11, 100, '設計書の前提：境目の割り算');
+  for (const [v, e, want] of rows) equal(check(v, e), want, `${v} / ${e}`);
+  for (const v of [0, -1, NaN, Infinity, -Infinity]) equal(check(v, '150'), null, `value=${v}`);
+  for (const e of [null, undefined, '', 'abc', '0', '-1', ' ', 'NaN', 'Infinity']) equal(check(5, e), null, `example=${JSON.stringify(e)}`);
+  equal(check(5, '150', 10), 'farBelow', '比 0.033 ≤ 0.1');
+  // 値の型が違う呼び出しでも落ちない
+  for (const v of ['5', null, undefined, {}, []]) equal(check(v, '150'), null);
+  // 閾値が不正（1 以下・非数）なら確認を出さない（全部に確認が出る事故を避ける）
+  for (const f of [1, 0, -5, NaN, Infinity]) equal(check(1000, '150', f), null, `factor=${f}`);
+});
+
+test('境目：ちょうど 100 倍・1/100（含む）と、その内側・外側', () => {
+  equal(check(100, '1'), 'farAbove');
+  equal(check(99.99, '1'), null);
+  equal(check(0.01, '1'), 'farBelow');
+  equal(check(0.0101, '1'), null);
+  equal(check(1, '1'), null);
+  equal(check(1, '0.01'), 'farAbove');
+  equal(check(1, '100'), 'farBelow');
+});
+
+// ─── 通貨の表の全組 ──────────────────────────────────────────────────────
+
+const CODES = Object.keys(C.CURRENCIES);
+const HOMES = (local) => CODES.filter((h) => h !== local);
+
+test('全組：33 通貨 × 33 通貨（国内を除く）× 倍率。入力例は通貨の表から。判定は倍率どおり（境目を避けた倍率）', () => {
+  ok(CODES.length >= 33);
+  // 境目（ちょうど 100 倍）を避けた倍率。期待値は倍率から直接決める（判定の式とは別に）
+  const FACTORS = [
+    [1000, 'farAbove'], [101, 'farAbove'], [300, 'farAbove'],
+    [99, null], [50, null], [10, null], [2, null], [1, null], [0.5, null], [0.1, null], [1 / 50, null], [1 / 99, null],
+    [1 / 101, 'farBelow'], [1 / 300, 'farBelow'], [1 / 1000, 'farBelow'], [1 / 1e6, 'farBelow'],
+  ];
+  let n = 0;
+  for (const local of CODES) {
+    for (const home of HOMES(local)) {
+      const example = C.getRateInputExampleForHome(local, home);
+      const e = Number(example);
+      ok(Number.isFinite(e) && e > 0, `${local}→${home} の入力例 ${example}`);
+      for (const [k, want] of FACTORS) {
+        const p = promptFor({
+          enabled: true, value: e * k, local, home, isKnownCurrency: C.isCurrencyCode, exampleFor: C.getRateInputExampleForHome,
+        });
+        equal(p === null ? null : p.check, want, `${local}→${home} 入力例 ${example} × ${k}`);
+        if (p) equal(p.example, example);
+        n++;
+      }
+    }
+  }
+  equal(n, CODES.length * (CODES.length - 1) * FACTORS.length);
+  console.log(`ℹ 全組：${n} 件`);
+});
+
+test('§2-3-3 の例（通貨の表の今の値）：USD→JPY・KRW→JPY・EUR→IDR・USD→KRW', () => {
+  const run = (local, home, value) =>
+    promptFor({ enabled: true, value, local, home, isKnownCurrency: C.isCurrencyCode, exampleFor: C.getRateInputExampleForHome });
+  equal(run('USD', 'JPY', 152.5), null);
+  equal(run('USD', 'JPY', 1.5).check, 'farBelow');
+  equal(run('USD', 'JPY', 1.5).example, '150');
+  equal(run('KRW', 'JPY', 11).check, 'farAbove');
+  equal(run('KRW', 'JPY', 11).example, '0.11');
+  equal(C.getRateInputExampleForHome('EUR', 'IDR'), '18000', '設計書：175 ÷ 0.0095 を有効数字2桁');
+  equal(run('EUR', 'IDR', 17.25).check, 'farBelow');
+  equal(run('EUR', 'IDR', 17250), null);
+  equal(C.getRateInputExampleForHome('USD', 'KRW'), '1400', '設計書：150 ÷ 0.11');
+  equal(run('USD', 'KRW', 1.45).check, 'farBelow');
+});
+
+test('目安を使わない時は null：同じ通貨（国内）・表に無い通貨・どちらかが無い', () => {
+  const base = { enabled: true, value: 1e9, isKnownCurrency: C.isCurrencyCode, exampleFor: C.getRateInputExampleForHome };
+  equal(promptFor({ ...base, local: 'USD', home: 'USD' }), null);
+  equal(promptFor({ ...base, local: 'JPY', home: 'JPY' }), null);
+  equal(promptFor({ ...base, local: 'XXX', home: 'JPY' }), null);
+  equal(promptFor({ ...base, local: 'USD', home: 'XXX' }), null);
+  equal(promptFor({ ...base, local: null, home: 'JPY' }), null);
+  equal(promptFor({ ...base, local: 'USD', home: undefined }), null);
+  equal(promptFor({ ...base, local: 'USD', home: 'JPY' })?.check, 'farAbove', '対照：通貨が揃えば出る');
+  // 入力例を作る関数が例外・不正な文字列を返す時は出さない
+  equal(promptFor({ ...base, local: 'USD', home: 'JPY', exampleFor: () => { throw new Error('x'); } }), null);
+  equal(promptFor({ ...base, local: 'USD', home: 'JPY', exampleFor: () => 'abc' }), null);
+  equal(promptFor({ ...base, local: 'USD', home: 'JPY', exampleFor: () => '0' }), null);
+});
+
+// ─── (2) 公開フラグが偽なら確認は1つも出ない ─────────────────────────────
+
+test('公開フラグが偽（enabled が true でない）：全組で確認が出ない（桁違いの値でも）', () => {
+  let n = 0;
+  for (const enabled of [false, undefined, null, 0, 1, 'true', {}]) {
+    for (const local of CODES) {
+      for (const home of HOMES(local)) {
+        const e = Number(C.getRateInputExampleForHome(local, home));
+        for (const k of [1000, 1 / 1000, 1e9, 1e-9]) {
+          equal(
+            promptFor({ enabled, value: e * k, local, home, isKnownCurrency: C.isCurrencyCode, exampleFor: C.getRateInputExampleForHome }),
+            null,
+            `enabled=${String(enabled)} ${local}→${home}`,
+          );
+          n++;
+        }
+      }
+    }
+  }
+  console.log(`ℹ フラグが偽の全組：${n} 件で確認 0`);
+  equal(n, 7 * CODES.length * (CODES.length - 1) * 4);
+});
+
+// ─── 静的：画面 ─────────────────────────────────────────────────────────
+
+const SRC = join(import.meta.dirname, '..');
+const lf = (s) => s.replace(/\r\n/g, '\n');
+const code = (s) => lf(s).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+const readCode = (...p) => code(readFileSync(join(SRC, ...p), 'utf8'));
+function listFiles(dir) {
+  const out = [];
+  for (const d of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, d.name);
+    if (d.isDirectory()) out.push(...listFiles(p));
+    else if (/\.(ts|tsx)$/.test(d.name) && !/\.d\.ts$/.test(d.name)) out.push(p);
+  }
+  return out;
+}
+const rel = (f) => f.replace(/\\/g, '/').split('/src/')[1];
+
+const SCREENS = ['rate-setup.tsx', 'trip-create.tsx', 'trip-edit.tsx'];
+
+test('静的：3画面の確認は多言語の公開フラグの後ろ（enabled は SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW）', () => {
+  for (const f of SCREENS) {
+    const src = readCode('app', f);
+    ok(src.includes("import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature-flags';"), f);
+    ok(src.includes('const RATE_CHECK_ENABLED = SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW;'), `${f}: src/i18n/index.ts の MULTILINGUAL と同じ式`);
+    equal(src.match(/rateCheckPromptFor</g).length, 1, `${f}: 確認を決める呼び出しは1か所`);
+    ok(/enabled: RATE_CHECK_ENABLED,/.test(src), `${f}: enabled はフラグ`);
+    ok(!/enabled:\s*true/.test(src), `${f}: enabled を真に固定しない`);
+  }
+  // フラグ自体は読むだけ（値を変えない）
+  const flags = readCode('config', 'feature-flags.ts');
+  ok(/export const SHOW_MULTILINGUAL_UI = false;/.test(flags));
+  ok(/export const DEV_MULTILINGUAL_PREVIEW = __DEV__;/.test(flags));
+});
+
+test('静的：確認は保存の前（保存の DB の関数より前）にあり、確認の中で値・保存を書き換えない。「このまま保存」は今の保存の処理を呼ぶ', () => {
+  const body = (src, from, to) => {
+    const i = src.indexOf(from);
+    ok(i >= 0, from);
+    const j = src.indexOf(to, i);
+    ok(j > i, to);
+    return src.slice(i, j);
+  };
+  const setup = readCode('app', 'rate-setup.tsx');
+  const create = readCode('app', 'trip-create.tsx');
+  const edit = readCode('app', 'trip-edit.tsx');
+  // 確認の前の本文（保存の DB の関数の呼び出しが無い）
+  const before = [
+    body(setup, 'function handleSavePress()', 'async function handleSave()'),
+    body(create, 'async function handleCreate(', 'creatingRef.current = true;'),
+    body(edit, 'async function doSave(', 'try {'),
+  ];
+  for (const b of before) {
+    ok(/rateCheckPromptFor</.test(b), '確認を決める呼び出しが保存より前にある');
+    ok(!/\b(saveRate|editTrip|createTrip|endCurrentAndCreateTrip|switchTrip)\(/.test(b.replace(/void handle(Save|Create)\([^)]*\)|void doSave\([^)]*\)/g, '')), '保存の DB の関数をここで呼ばない');
+  }
+  // 確認の Alert の中身（prompt の判定から return まで）：値・保存を書き換える処理が無い
+  const alerts = [
+    body(setup, 'if (prompt) {', 'return;'),
+    body(create, 'if (prompt) {', 'return;'),
+    body(edit, 'if (prompt) {', 'return;'),
+  ];
+  for (const a of alerts) {
+    ok(/t\('rateCheck\.title'\)/.test(a) && /t\('rateCheck\.fix'\)/.test(a) && /t\('rateCheck\.saveAnyway'\)/.test(a));
+    ok(/style: 'cancel'/.test(a), '「直す」は何もしないで閉じる');
+    ok(!/setRate\(|setBudget\(|setCurrency\(|saveRate\(|editTrip\(|createTrip\(|manual_rate|router\./.test(a), '値・保存済みの値を書き換えない');
+  }
+  ok(/onPress: \(\) => \{ void handleSave\(\); \}/.test(alerts[0]), 'rate-setup：このまま保存＝今の handleSave');
+  ok(/onPress: \(\) => \{ void handleCreate\(endCurrent, true\); \}/.test(alerts[1]), 'trip-create：このまま保存＝確認済みで handleCreate（無料版の終了の経路 endCurrent も引き継ぐ）');
+  ok(/onPress: \(\) => \{ void doSave\(true\); \}/.test(alerts[2]), 'trip-edit：このまま保存＝確認済みで doSave');
+  // 判定には画面が持つ値（入力したレート r・rateNum）をそのまま渡す（直した値ではない）
+  ok(/value: rateNum,/.test(setup));
+  ok(/value: r,/.test(create) && /value: r,/.test(edit));
+  // 確認済みの再入では確認を出さない・国内（レートが無い）では出さない
+  ok(/if \(!rateConfirmed && !domestic\) \{/.test(create));
+  ok(/if \(!rateConfirmed && cur !== homeCurrency && /.test(edit));
+  // ボタンから呼ばれるのは確認を通る関数（rate-setup）。trip-create・trip-edit は呼び出しの形が今まで通り
+  ok(/onPress=\{handleSavePress\}/.test(setup));
+  ok(/onPress=\{\(\) => \{ void handleCreate\(\); \}\}/.test(create));
+  ok(/onPress=\{handleSave\}/.test(edit));
+  ok(/function handleSave\(\) \{\s*if \(!canSave\) return;/.test(edit), 'trip-edit の handleSave は今のまま');
+  // フラグが偽の時：確認の分岐は rateCheckPromptFor が null を返すだけで、保存の関数は今と同じ引数なしで呼ばれる
+  ok(/return handleSave\(\);/.test(setup));
+});
+
+test('静的：trip-edit は保存済みのレートを触っていない時（開いた時の文字列・通貨のまま）は確認を出さない', () => {
+  const edit = readCode('app', 'trip-edit.tsx');
+  ok(/const initialRateTextRef = useRef\(''\);/.test(edit));
+  ok(/initialRateTextRef\.current = savedRateText;/.test(edit));
+  ok(/\(rate !== initialRateTextRef\.current \|\| cur !== origCurrencyRef\.current\)/.test(edit));
+});
+
+test('静的：確認の値・目安は端末の小数点で書く（入力欄と同じ形）。文言は辞書のキー（日本語の直書きが無い）', () => {
+  for (const f of SCREENS) {
+    const src = readCode('app', f);
+    ok(/value: localizeNumberText\(String\((rateNum|r)\), deviceDecimalSeparator\(\)\),/.test(src), f);
+    ok(/example: localizeNumberText\(prompt\.example, deviceDecimalSeparator\(\)\),/.test(src), f);
+    // 追加した確認のブロックに日本語の文字が無い
+    const i = src.indexOf('rateCheckPromptFor<');
+    const block = src.slice(i, i + 1200);
+    ok(!/[぀-ヿ一-鿿]/.test(block), `${f}: 確認の所に日本語の直書きが無い`);
+  }
+});
+
+test('静的：為替の取得（src/lib/fx/）・外部への通信を足していない。純粋のファイルは import を持たない', () => {
+  const core = readCode('utils', 'rate-check-core.ts');
+  ok(!/^import\s/m.test(core), 'rate-check-core.ts は import を持たない');
+  ok(!/\bfetch\s*\(|XMLHttpRequest|WebSocket|@\/lib\/fx|https?:\/\//.test(core));
+  for (const f of SCREENS) {
+    const src = readCode('app', f);
+    ok(!/@\/lib\/fx|lib\/fx\//.test(src), `${f}: 為替の取得を使わない`);
+    ok(!/\bfetch\s*\(/.test(src), `${f}: 通信しない`);
+  }
+  // rate-check-core を使うのは3画面だけ（他の保存の経路・ストア・DB に入れていない）
+  const users = listFiles(SRC)
+    .filter((f) => !/\.test\./.test(f) && /rate-check-core/.test(lf(readFileSync(f, 'utf8'))))
+    .map(rel)
+    .sort();
+  deepEqual(users, ['app/rate-setup.tsx', 'app/trip-create.tsx', 'app/trip-edit.tsx']);
+});
+
+// ─── 文言：13言語 ───────────────────────────────────────────────────────
+
+test('辞書：rateCheck の4キーが13言語にあり、body は {value}・{example} を持つ（全言語で同じ引数）', () => {
+  const langs = Object.keys(DICTIONARIES);
+  equal(langs.length, 13);
+  for (const lang of langs) {
+    const d = DICTIONARIES[lang];
+    for (const k of ['title', 'body', 'fix', 'saveAnyway']) {
+      ok(typeof d[`rateCheck.${k}`] === 'string' && d[`rateCheck.${k}`].trim() !== '', `${lang} rateCheck.${k}`);
+    }
+    const body = d['rateCheck.body'];
+    equal((body.match(/\{value\}/g) ?? []).length, 1, `${lang} {value}`);
+    equal((body.match(/\{example\}/g) ?? []).length, 1, `${lang} {example}`);
+    equal(body.replace(/\{value\}|\{example\}/g, '').match(/\{[^}]*\}/g), null, `${lang}: 他の引数が無い`);
+  }
+  // 確認は「直す」「このまま保存」の2択：ja の文
+  equal(DICTIONARIES.ja['rateCheck.fix'], '直す');
+  equal(DICTIONARIES.ja['rateCheck.saveAnyway'], 'このまま保存');
+});
+
+test('辞書：rateCheck のキーは各言語の辞書の末尾の区切り「// --- rateCheck (GX18-G1b) ---」の下にだけある', () => {
+  const dir = join(SRC, 'i18n', 'dict');
+  for (const lang of Object.keys(DICTIONARIES)) {
+    const src = lf(readFileSync(join(dir, `${lang}.ts`), 'utf8'));
+    const i = src.indexOf('// --- rateCheck (GX18-G1b) ---');
+    ok(i > 0, lang);
+    const after = src.slice(i);
+    equal((after.match(/'rateCheck\./g) ?? []).length, 4, lang);
+    equal((src.match(/'rateCheck\./g) ?? []).length, 4, `${lang}: 区切りの外にキーが無い`);
+  }
+});

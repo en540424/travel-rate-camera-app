@@ -6,7 +6,8 @@ import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import type { CurrencyCode } from '@/constants/currencies';
-import { getRateInputExampleForHome } from '@/constants/currencies';
+import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature-flags';
+import { getRateInputExampleForHome, isCurrencyCode } from '@/constants/currencies';
 import { popularCurrencyCodes, pushRecentCurrency, requestCurrencyPick, tryBeginPick } from '@/lib/currency-picker-core';
 import { getRecentCurrencies } from '@/lib/currency-recent';
 import { useAllHistory } from '@/hooks/use-all-history';
@@ -17,12 +18,19 @@ import { color, radius, shadow } from '@/theme/tokens';
 import { homeSymbol } from '@/utils/format';
 import { tripHomeCurrency } from '@/utils/home-currency-core';
 import { deviceDecimalSeparator } from '@/i18n/device-number-format';
-import { formatNumberForInput, localizeForInputField, parseEditBudgetText, parseNumberInput } from '@/utils/decimal-input';
+import { formatNumberForInput, localizeForInputField, localizeNumberText, parseEditBudgetText, parseNumberInput } from '@/utils/decimal-input';
+import { rateCheckPromptFor } from '@/utils/rate-check-core';
 import { NumberInputError } from '@/components/number-input-error';
 import { initialRateDrafts, rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
 import { useT } from '@/i18n';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * 保存の前の「このレートで合っていますか」の確認（GX-18 G1b）は、多言語の公開フラグの後ろ。偽（今の本番）の間は確認を出さず、
+ * 保存の流れは今までと同じ。確認は値を直さない・保存を止めない（「このまま保存」で今までどおり保存する）
+ */
+const RATE_CHECK_ENABLED = SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW;
 
 export default function TripEditScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
@@ -50,6 +58,8 @@ export default function TripEditScreen() {
   const [isLeaving, setIsLeaving] = useState(false);
   const initedRef = useRef<number | null>(null);
   const origCurrencyRef = useRef<CurrencyCode>('USD');
+  // 開いた時に欄へ入れたレートの文字列。同じ間（と通貨が同じ間）は保存済みのレートなので、桁違いの確認（G1b）は出さない
+  const initialRateTextRef = useRef('');
   // 通貨ごとのレートの入力欄（通貨を切り替えても前の通貨の数値を新しい通貨のレートとして残さない・2026-12-02）
   const rateDraftsRef = useRef<RateDrafts>({});
   // 最近使った通貨（kv の `currency_recent_v1`）と「他の通貨」の受け取り口
@@ -82,6 +92,7 @@ export default function TripEditScreen() {
       // 初期値は端末の小数点で書く（読み戻すと同じ値。小数点が分からない間は今の String と同じ文字列）
       const savedRateText = formatNumberForInput(trip.manual_rate, deviceDecimalSeparator());
       setRate(savedRateText);
+      initialRateTextRef.current = savedRateText;
       rateDraftsRef.current = initialRateDrafts(trip.base_currency, savedRateText);
       const savedBudgetText = formatNumberForInput(trip.budget_jpy, deviceDecimalSeparator());
       setBudget(savedBudgetText);
@@ -182,7 +193,7 @@ export default function TripEditScreen() {
     return { started_at: s === '' ? null : s, ended_at: e === '' ? null : e };
   }
 
-  async function doSave() {
+  async function doSave(rateConfirmed = false) {
     const nm = name.trim();
     if (!nm) return;
     const cur = currency;
@@ -192,6 +203,33 @@ export default function TripEditScreen() {
     const bud = budgetInput.value;
     const dates = validateDates();
     if (dates == null) return;
+
+    // レートを触った時（開いた時の文字列・通貨から変えた時）だけ、入力例と桁違いなら保存の前に確認（G1b。公開フラグの後ろ。値は直さない・保存は止めない）
+    if (!rateConfirmed && cur !== homeCurrency && (rate !== initialRateTextRef.current || cur !== origCurrencyRef.current)) {
+      const prompt = rateCheckPromptFor<CurrencyCode>({
+        enabled: RATE_CHECK_ENABLED,
+        value: r,
+        local: cur,
+        home: homeCurrency,
+        isKnownCurrency: isCurrencyCode,
+        exampleFor: getRateInputExampleForHome,
+      });
+      if (prompt) {
+        Alert.alert(
+          t('rateCheck.title'),
+          t('rateCheck.body', {
+            value: localizeNumberText(String(r), deviceDecimalSeparator()),
+            example: localizeNumberText(prompt.example, deviceDecimalSeparator()),
+          }),
+          [
+            { text: t('rateCheck.fix'), style: 'cancel' },
+            { text: t('rateCheck.saveAnyway'), onPress: () => { void doSave(true); } },
+          ],
+        );
+        return;
+      }
+    }
+
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（P0-08）。
     // 保存ロジック本体（editTrip/saveRate/switchTrip）は変更しない（saveRate を呼ぶ条件だけ GX-06 で基準通貨が円の時に限った）。
     try {

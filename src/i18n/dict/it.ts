@@ -1379,4 +1379,10 @@ export const it: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': 'Se intendevi {integer}, inseriscilo senza separatori delle migliaia.',
+
+  // --- rateCheck (GX18-G1b) ---
+  'rateCheck.title': 'Controlla il tasso',
+  'rateCheck.body': 'Il tasso inserito, {value}, è molto diverso dall’esempio, {example}. Controlla che i separatori delle migliaia e il separatore decimale siano al posto giusto.',
+  'rateCheck.fix': 'Correggi',
+  'rateCheck.saveAnyway': 'Salva comunque',
 };

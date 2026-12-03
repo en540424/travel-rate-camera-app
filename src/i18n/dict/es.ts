@@ -1379,4 +1379,10 @@ export const es: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': 'Si querías escribir {integer}, hazlo sin separadores de miles.',
+
+  // --- rateCheck (GX18-G1b) ---
+  'rateCheck.title': 'Revisa el tipo de cambio',
+  'rateCheck.body': 'El tipo de cambio que introdujiste, {value}, es muy distinto del ejemplo, {example}. Comprueba que los separadores de miles y el separador decimal estén bien colocados.',
+  'rateCheck.fix': 'Corregir',
+  'rateCheck.saveAnyway': 'Guardar de todos modos',
 };

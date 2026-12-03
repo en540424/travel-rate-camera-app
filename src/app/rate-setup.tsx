@@ -5,7 +5,8 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
-import { CURRENCIES, getRateInputExampleForHome, rateSetupExampleAmounts } from '@/constants/currencies';
+import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature-flags';
+import { CURRENCIES, type CurrencyCode, getRateInputExampleForHome, isCurrencyCode, rateSetupExampleAmounts } from '@/constants/currencies';
 import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
@@ -15,8 +16,15 @@ import { joinSymbolAndAmount } from '@/utils/money-core';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { useT } from '@/i18n';
 import { deviceDecimalSeparator } from '@/i18n/device-number-format';
-import { formatNumberForInput, localizeForInputField, parseNumberInput } from '@/utils/decimal-input';
+import { formatNumberForInput, localizeForInputField, localizeNumberText, parseNumberInput } from '@/utils/decimal-input';
+import { rateCheckPromptFor } from '@/utils/rate-check-core';
 import { NumberInputError } from '@/components/number-input-error';
+
+/**
+ * 保存の前の「このレートで合っていますか」の確認（GX-18 G1b）は、多言語の公開フラグの後ろ。偽（今の本番）の間は確認を出さず、
+ * 保存の流れは今までと同じ。確認は値を直さない・保存を止めない（「このまま保存」で今までどおり保存する）
+ */
+const RATE_CHECK_ENABLED = SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW;
 
 export default function RateSetupScreen() {
   const { saveRate } = useRates();
@@ -41,6 +49,35 @@ export default function RateSetupScreen() {
   const validRate = isFinite(rateNum) && rateNum > 0;
   // 換算の例の額：JPY・KRW・TWD（0桁の今の3通貨）は今までどおり [1000, 5000]。レートの小さい 0桁の追加の通貨は大きい額（表の関数）
   const examples = rateSetupExampleAmounts(currency);
+
+  /** 保存のボタン。公開フラグが真の時だけ、レートが入力例と桁違いなら確認を出す（保存は止めない）。偽の間は handleSave をそのまま呼ぶ */
+  function handleSavePress() {
+    if (activeTrip && !isJpy && validRate) {
+      const prompt = rateCheckPromptFor<CurrencyCode>({
+        enabled: RATE_CHECK_ENABLED,
+        value: rateNum,
+        local: currency,
+        home: homeCurrency,
+        isKnownCurrency: isCurrencyCode,
+        exampleFor: getRateInputExampleForHome,
+      });
+      if (prompt) {
+        Alert.alert(
+          t('rateCheck.title'),
+          t('rateCheck.body', {
+            value: localizeNumberText(String(rateNum), deviceDecimalSeparator()),
+            example: localizeNumberText(prompt.example, deviceDecimalSeparator()),
+          }),
+          [
+            { text: t('rateCheck.fix'), style: 'cancel' },
+            { text: t('rateCheck.saveAnyway'), onPress: () => { void handleSave(); } },
+          ],
+        );
+        return;
+      }
+    }
+    return handleSave();
+  }
 
   async function handleSave() {
     if (!activeTrip || isJpy || !validRate) {
@@ -172,7 +209,7 @@ export default function RateSetupScreen() {
 
         <View style={styles.footer}>
           <Pressable
-            onPress={handleSave}
+            onPress={handleSavePress}
             disabled={!isJpy && !validRate}
             style={({ pressed }) => [
               styles.saveBtn,
