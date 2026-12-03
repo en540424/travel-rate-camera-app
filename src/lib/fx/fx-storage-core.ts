@@ -156,7 +156,10 @@ export type FxStorage = {
   readSnapshot(): Promise<FxSnapshot | null>;
   /**
    * 同意の欄だけを書く（同意を書く・消す専用の入口。定期更新の欄は置き場の**生の値**のまま残す）。
-   * 置き場が読めない時は、何も書かず false（読めないまま上書きして定期更新の欄を壊さない）
+   * 置き場が読めない時は、何も書かず false（読めないまま上書きして定期更新の欄を壊さない）。
+   * **設定の書き込み（`writeConsent`・`writePeriodicUpdate`）は1本の列に並ぶ**（待たずに続けて呼んでも、順に待った時と同じ結果になる）。
+   * **取り消し（`null`）が false になった時**（置き場が読めない・書けない）は、false を返すが、**このアプリが動いている間だけ設定を「同意なし」として返す**
+   * （メモリの印。通信を止める側）。置き場に取り消しは書かれていない＝再起動すると元の同意が戻り得る
    */
   writeConsent(consent: FxSettings['consent']): Promise<boolean>;
   /**
@@ -167,6 +170,22 @@ export type FxStorage = {
   writeState(state: FxStoredState): Promise<boolean>;
   writeSnapshot(snapshot: FxSnapshot): Promise<boolean>;
 };
+
+/**
+ * 設定（`fx_settings_v1`）の書き込みの列（置き場＝`io` ごと）。同意の欄・定期更新の欄の書き込みは「読んで → 足して → 書く」なので、
+ * 待たずに続けて呼ぶと片方の書き込みがもう片方を上書きして消す（取り消しが消えて同意ありに戻る・同意が消える）。
+ * 書き込みを1本の列に並べ、**前の書き込みが終わってから読む**。前の書き込みが失敗しても列は止まらない
+ */
+const settingsWriteQueues = new WeakMap<object, Promise<void>>();
+
+/**
+ * 置き場が読めず、同意の**取り消し**を書けなかった時の、アプリが動いている間だけの印（置き場＝`io` ごと）。
+ * 立っている間は、設定を「同意なし」として返す（通信しない側＝安全な側。再起動で消えるので、置き場が読めるようになれば元の同意が戻る）。
+ * 次に同意の欄の書き込みが成功したら（同意し直す・取り消しを書けた）消す
+ */
+const revokedInMemory = new WeakSet<object>();
+
+const settled = (): void => undefined;
 
 export function createFxStorage(
   io: KvIo,
@@ -199,9 +218,17 @@ export function createFxStorage(
     const parsed = parseJson(raw);
     return isRecord(parsed) ? { ...parsed } : {};
   }
+  function serialized<T>(task: () => Promise<T>): Promise<T> {
+    const previous = settingsWriteQueues.get(io) ?? Promise.resolve();
+    const run = previous.then(task);
+    settingsWriteQueues.set(io, run.then(settled, settled));
+    return run;
+  }
   return {
     async readSettings() {
-      return parseStoredSettings(await read(FX_KV_KEYS.settings), options.now?.() ?? new Date());
+      const raw = await read(FX_KV_KEYS.settings);
+      if (revokedInMemory.has(io)) return null;
+      return parseStoredSettings(raw, options.now?.() ?? new Date());
     },
     async readSettingsChecked() {
       let raw: unknown;
@@ -210,6 +237,7 @@ export function createFxStorage(
       } catch {
         return { ok: false };
       }
+      if (revokedInMemory.has(io)) return { ok: true, settings: null };
       return { ok: true, settings: parseStoredSettings(typeof raw === 'string' ? raw : null, options.now?.() ?? new Date()) };
     },
     async readConsentStatus() {
@@ -219,6 +247,7 @@ export function createFxStorage(
       } catch {
         return 'unreadable';
       }
+      if (revokedInMemory.has(io)) return 'none';
       return consentStatusOf(typeof raw === 'string' ? raw : null, options.now?.() ?? new Date());
     },
     async readState() {
@@ -227,16 +256,20 @@ export function createFxStorage(
     async readSnapshot() {
       return parseStoredSnapshot(parseJson(await read(FX_KV_KEYS.snapshot)), { isKnownCurrency: options.isKnownCurrency });
     },
-    async writeConsent(consent) {
-      const current = await readRawSettings();
-      if (current === null) return false;
-      return write(FX_KV_KEYS.settings, { ...current, consent });
-    },
-    async writePeriodicUpdate(periodicUpdate) {
-      const current = await readRawSettings();
-      if (current === null) return false;
-      return write(FX_KV_KEYS.settings, { ...current, periodicUpdate });
-    },
+    writeConsent: (consent) =>
+      serialized(async () => {
+        const current = await readRawSettings();
+        const written = current === null ? false : await write(FX_KV_KEYS.settings, { ...current, consent });
+        if (written) revokedInMemory.delete(io);
+        else if (consent === null) revokedInMemory.add(io); // 取り消しを書けなかった：このアプリが動いている間は同意なしにする（通信しない側）
+        return written;
+      }),
+    writePeriodicUpdate: (periodicUpdate) =>
+      serialized(async () => {
+        const current = await readRawSettings();
+        if (current === null) return false;
+        return write(FX_KV_KEYS.settings, { ...current, periodicUpdate });
+      }),
     writeState: (state) => write(FX_KV_KEYS.state, state),
     writeSnapshot: (snapshot) => write(FX_KV_KEYS.snapshot, snapshot),
   };

@@ -26,6 +26,11 @@ const TESTS = [
   'src/lib/fx/fx-static-w09.test.mjs',
   'src/lib/fx/manual-rate-readers-w07.test.mjs',
   'src/hooks/use-fx-w09.test.mjs',
+  'src/lib/fx/fx-storage-w10a.test.mjs',
+  'src/lib/fx/fx-classify-memo-w10a.test.mjs',
+  'src/lib/fx/fx-storage-w09.test.mjs',
+  'src/lib/fx/fx-review-w09.test.mjs',
+  'src/lib/fx/fx-service-w09.test.mjs',
 ];
 const TIMEOUT_MS = 120_000;
 
@@ -39,7 +44,13 @@ const ACT = 'src/lib/fx/fx-actions-core.ts';
 const SCREEN = 'src/lib/fx/fx-screen-core.ts';
 const KIT = 'src/lib/fx/fx-static-kit.test.mjs';
 
-/** [番号の見出し, ファイル, [[from, to], …]] */
+/**
+ * [番号の見出し, ファイル, [[from, to], …]]
+ * 等しい変異（振る舞いが変わらない）と判断して入れなかった物：
+ *  - Q10（メモの `lastError` を別の種類にする）：メモを使う箇所は `stateAfterFailure`（`lastError` を上書き）か `stateAfterSuccess`（`null` に戻す）だけで、メモの `lastError` は外へ見えない
+ *  - Q08（メモが無い時に `attemptMs(undefined)` で比べる）：`attemptMs(undefined)` は -Infinity で、`-Infinity > x` はいつも偽＝置き場の状態が選ばれる（元と同じ）
+ *  - 新中-C「前の書き込みが失敗すると列が止まる」：列に載る処理（`readRawSettings`・`write`）は内側で例外を握りつぶして boolean を返す＝列に載る Promise は拒否されない
+ */
 const M = [
   /* ── 通信しない反映（fx-service・fx-apply-core）：新中-A ── */
   ['契機 stored：同意を見ない', SVC, [["if (!hasFxConsent(read.settings)) return { status: 'skipped', reason: 'consent' };", "if (false) return { status: 'skipped', reason: 'consent' };"]]],
@@ -70,7 +81,7 @@ const M = [
   /* ── 端末の同意の状態（fx-storage-core） ── */
   ['同意の状態：版が違う同意を outdated と分けない', SCORE, [["    return 'outdated';\n", "    return 'none';\n"]]],
   ['同意の状態：版の比べを逆にする', SCORE, [["consentRaw.version !== FX_CONSENT_VERSION) {\n    return 'outdated';", "consentRaw.version === FX_CONSENT_VERSION) {\n    return 'outdated';"]]],
-  ['同意の状態：置き場が読めない時を none にする', SCORE, [["      } catch {\n        return 'unreadable';\n      }\n      return consentStatusOf(", "      } catch {\n        return 'none';\n      }\n      return consentStatusOf("]]],
+  ['同意の状態：置き場が読めない時を none にする', SCORE, [["      } catch {\n        return 'unreadable';\n      }\n      if (revokedInMemory.has(io)) return 'none';\n      return consentStatusOf(", "      } catch {\n        return 'none';\n      }\n      if (revokedInMemory.has(io)) return 'none';\n      return consentStatusOf("]]],
 
   /* ── 画面の操作（fx-actions-core・use-fx-actions） ── */
   ['同意：版を書かない（0）', ACT, [["storage.writeConsent({ version: FX_CONSENT_VERSION, acceptedAt })", "storage.writeConsent({ version: 0, acceptedAt })"]]],
@@ -129,6 +140,34 @@ const M = [
   ['静的：use-fx-actions から取り込める名前を限らない', KIT, [["export const USE_FX_ACTIONS_NAMES = ['useFxActions'];", "export const USE_FX_ACTIONS_NAMES = ['useFxActions', 'createFxActions'];"]]],
   ['静的：画面が fx-actions-core を取り込める', KIT, [["'db/queries/fx-trip-access', 'lib/fx/fx-actions-core'];", "'db/queries/fx-trip-access'];"]]],
   ['静的：use-fx-deps を取り込める所に別の hook を足す', KIT, [["  'hooks/use-fx-deps': ['hooks/use-fx', 'hooks/use-fx-actions'],", "  'hooks/use-fx-deps': ['hooks/use-fx', 'hooks/use-fx-actions', 'hooks/use-evil'],"]]],
+  /* ── 確認の検品（W-09 d523764）の生き残り（Q06〜Q39）と新中-C・新小-9・新小-12 の規則 ── */
+  ['Q32 読み直しで確認待ちになる行を「書ける」と数える', SVC, [["again.action === 'write' && again.value.local", "again.action !== 'skip' && again.value.local"]]],
+  ['Q35 読み直しの計画を別の時刻で立てる', SVC, [['const again = planTripAutoApply([row], snapshot, now);', 'const again = planTripAutoApply([row], snapshot, new Date(now.getTime() + 20 * 86_400_000));']]],
+  ['Q36 読み直した行でなく使用中の一覧で判定する', SVC, [['const again = planTripAutoApply([row], snapshot, now);', 'const again = planTripAutoApply(await deps.trips.listTrips(), snapshot, now);']]],
+  ['Q39 skipped/storage を store へ写す', STORE, [["      if (result.stored === undefined) return data;", "      if (result.stored === undefined) return result.reason === 'storage' ? { ...data, lastFailure: { error: 'network', at: '' } } : data;"]]],
+  ['Q06 設定が無い時を「読めなかった」にする', SCORE, [["      if (revokedInMemory.has(io)) return { ok: true, settings: null };\n      return { ok: true, settings: parseStoredSettings(", "      if (revokedInMemory.has(io)) return { ok: true, settings: null };\n      if (raw === null || raw === undefined) return { ok: false };\n      return { ok: true, settings: parseStoredSettings("]]],
+  ['Q09 設定が壊れている時を「読めなかった」にする', SCORE, [["      if (revokedInMemory.has(io)) return { ok: true, settings: null };\n      return { ok: true, settings: parseStoredSettings(", "      if (revokedInMemory.has(io)) return { ok: true, settings: null };\n      if (typeof raw === 'string' && parseStoredSettings(raw, options.now?.() ?? new Date()) === null) return { ok: false };\n      return { ok: true, settings: parseStoredSettings("]]],
+  ['Q07 読み直しに渡された時計を使わない', SCORE, [["return { ok: true, settings: parseStoredSettings(typeof raw === 'string' ? raw : null, options.now?.() ?? new Date()) };", "return { ok: true, settings: parseStoredSettings(typeof raw === 'string' ? raw : null, new Date()) };"]]],
+  ['Q11 メモが旅行への反映の失敗の記録を引き継がない', SVC, [["stateAfterFailure(prevState, 'network', after), tripUpdateFailure: prevState.tripUpdateFailure });\n      return { status: 'skipped', reason: 'storage' };", "stateAfterFailure(prevState, 'network', after), tripUpdateFailure: null });\n      return { status: 'skipped', reason: 'storage' };"]]],
+  ['Q14 メモの時刻を取得の後の時刻にしない', SVC, [["stateAfterFailure(prevState, 'network', after), tripUpdateFailure: prevState.tripUpdateFailure });\n      return { status: 'skipped', reason: 'storage' };", "stateAfterFailure(prevState, 'network', new Date(after.getTime() - 3 * 3_600_000)), tripUpdateFailure: prevState.tripUpdateFailure });\n      return { status: 'skipped', reason: 'storage' };"]]],
+  ['Q17 状態を書けた後もメモを消さない', SVC, [['if (saved) unsavedStates.delete(storage);', 'if (saved) void saved;']]],
+  ['Q16 メモと保存済みが同じ時刻の時にメモを使う（> を >= にする）', SVC, [['memo !== undefined && attemptMs(memo) > attemptMs(stored) ? memo : stored', 'memo !== undefined && attemptMs(memo) >= attemptMs(stored) ? memo : stored']]],
+  ['新中-C 設定の書き込みを列に並べない（同意）', SCORE, [["    writeConsent: (consent) =>\n      serialized(async () => {", "    writeConsent: (consent) =>\n      (async () => {"], ["        return written;\n      }),\n    writePeriodicUpdate", "        return written;\n      })(),\n    writePeriodicUpdate"]]],
+  ['新中-C 設定の書き込みを列に並べない（定期更新）', SCORE, [["    writePeriodicUpdate: (periodicUpdate) =>\n      serialized(async () => {", "    writePeriodicUpdate: (periodicUpdate) =>\n      (async () => {"], ["        return write(FX_KV_KEYS.settings, { ...current, periodicUpdate });\n      }),", "        return write(FX_KV_KEYS.settings, { ...current, periodicUpdate });\n      })(),"]]],
+  ['新中-C 列を置き場（io）でなく storage ごとにする', SCORE, [['const previous = settingsWriteQueues.get(io) ?? Promise.resolve();\n    const run = previous.then(task);\n    settingsWriteQueues.set(io, run.then(settled, settled));', 'const previous = ownQueue;\n    const run = previous.then(task);\n    ownQueue = run.then(settled, settled);'], ['  function serialized<T>', '  let ownQueue: Promise<void> = Promise.resolve();\n  function serialized<T>']]],
+  ['新中-C 列が前の書き込みを待たない（待たずに読む）', SCORE, [['const run = previous.then(task);', 'const run = task();']]],
+  ['新小-9 取り消しを書けなかった時のメモリの印を立てない', SCORE, [['else if (consent === null) revokedInMemory.add(io);', 'else if (consent === null) void 0;']]],
+  ['新小-9 同意の欄の書き込みが成功しても印を消さない', SCORE, [['if (written) revokedInMemory.delete(io);', 'if (written) void 0;']]],
+  ['新小-9 印の間も readSettings が置き場の同意を返す', SCORE, [['      if (revokedInMemory.has(io)) return null;\n', '']]],
+  ['新小-9 印の間も readSettingsChecked が置き場の同意を返す', SCORE, [['      if (revokedInMemory.has(io)) return { ok: true, settings: null };\n', '']]],
+  ['新小-9 印の間も readConsentStatus が置き場の同意を返す', SCORE, [["      if (revokedInMemory.has(io)) return 'none';\n", '']]],
+  ['新小-9 定期更新の書き込みが印を消す', SCORE, [['        if (current === null) return false;\n        return write(FX_KV_KEYS.settings, { ...current, periodicUpdate });', '        if (current === null) return false;\n        revokedInMemory.delete(io);\n        return write(FX_KV_KEYS.settings, { ...current, periodicUpdate });']]],
+  ['新小-9 画面：取り消しの書き込みの失敗で「同意なし」と見せる', SCREEN, [["  return { noticeKey, failure: true, consentAfter: 'unchanged' };", "  return { noticeKey, failure: true, consentAfter: kind === 'revoke' ? 'none' : 'unchanged' };"]]],
+  ['新小-9 画面：同意の書き込みの失敗で「同意済み」と見せる', SCREEN, [["  return { noticeKey, failure: true, consentAfter: 'unchanged' };", "  return { noticeKey, failure: true, consentAfter: kind === 'consent' ? 'given' : 'unchanged' };"]]],
+  ['新小-9 画面：書けた同意を「同意済み」と見せない', SCREEN, [["consentAfter: kind === 'consent' ? 'given' : kind === 'revoke' ? 'none' : 'unchanged' };", "consentAfter: kind === 'revoke' ? 'none' : 'unchanged' };"]]],
+  ['新小-9 画面：同意は書けたが定期更新だけ書けない時を「同意なし」と見せる', SCREEN, [["failure: true, consentAfter: 'given' };\n  if (outcome.reason === 'not_allowed')", "failure: true, consentAfter: 'unchanged' };\n  if (outcome.reason === 'not_allowed')"]]],
+  ['新小-9 actions：定期更新だけの失敗を同意の失敗と同じ理由にする', ACT, [["if (!periodic) return { ok: false, reason: 'periodic_write_failed' };", "if (!periodic) return { ok: false, reason: 'write_failed' };"]]],
+  ['W-10の線5 画面：同意の画面が保存してある定期更新の値を見せない', SCREEN, [['defaultOn: periodic && currentPeriodicUpdate !== false', 'defaultOn: periodic']]],
 ];
 
 function applyEdits(text, edits, label) {

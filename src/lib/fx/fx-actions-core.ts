@@ -7,7 +7,9 @@
  *
  * - **同意を書く**：`consent = { version: FX_CONSENT_VERSION, acceptedAt: 端末の今の ISO }`。**同意の欄だけ**（`writeConsent`＝定期更新の欄は置き場の生の値のまま残す）。
  *   Web の本番・Pro 未満では書かない（入口が無い）。取り消し（`consent = null`）は、プランに依らずいつでもできる（利用者が止められること）
- * - **定期更新**：`writePeriodicUpdate` だけ（同意の欄は生の値のまま残す）。Pro+ だけが切り替えられる
+ * - **定期更新**：`writePeriodicUpdate` だけ（同意の欄は生の値のまま残す）。Pro+ だけが切り替えられる。**取り消しても `periodicUpdate` は残る**
+ *   （同意し直した直後に、起動の契機で通信し得る）ので、同意の画面は `readView().periodicUpdate`（今の値）を見せる
+ * - **設定の書き込みは1つずつ `await` する**（置き場の側でも1本の列に並ぶが、画面は待たずに続けて呼ばない）。結果が `ok: false` の書き込みは「書けていない」として扱う
  * - **確認の決め**（`decideConfirm`）：「新しい値を使う」は **W-08 の `setTripAutoRate`（使用中でなくても書ける・利用者の確認の操作）** で書く。
  *   **取得の経路の `setActiveTripAutoRate` では書かない**（確認の待ちの間に旅行が使用中でなくなっても、利用者が確かめた値を書けるように）。
  *   結果が false（旅行の組・方式が変わっていた）・投げた時も、確認待ちは**必ず消す**（古い値の確認を残さない）
@@ -36,7 +38,12 @@ export type FxConfirmOutcome =
   | { ok: true; applied: boolean }
   | { ok: false; reason: 'no_pending' | 'not_allowed' | 'invalid_value' | 'unusable' | 'changed' | 'write_error' };
 
-export type FxWriteOutcome = { ok: true } | { ok: false; reason: 'not_allowed' | 'write_failed' };
+/**
+ * 設定の書き込みの結果。`write_failed`＝**書けていない**（置き場が読めない・書けない。画面は、同意を書けなかったなら「同意済み」と、取り消しを書けなかったなら
+ * 「同意なし」と見せない）。`periodic_write_failed`＝同意は書けた（定期更新の欄だけ書けていない）。
+ * 取り消しが `write_failed` でも、置き場が読めない・書けない時は、このアプリが動いている間だけ通信を止める（`fx-storage-core` のメモリの印）
+ */
+export type FxWriteOutcome = { ok: true } | { ok: false; reason: 'not_allowed' | 'write_failed' | 'periodic_write_failed' };
 
 /** 設定の画面・作成の画面が読む、端末の状態（kv の読みをまとめた物） */
 export type FxStoredView = {
@@ -111,7 +118,7 @@ export function createFxActions(deps: FxActionsDeps): FxActions {
       if (!saved) return { ok: false, reason: 'write_failed' };
       if (options?.periodicUpdate !== undefined && isTierAtLeast(deps.tier, 'pro_plus')) {
         const periodic = await writeSafe(() => storage.writePeriodicUpdate(options.periodicUpdate === true));
-        if (!periodic) return { ok: false, reason: 'write_failed' };
+        if (!periodic) return { ok: false, reason: 'periodic_write_failed' };
       }
       return { ok: true };
     },

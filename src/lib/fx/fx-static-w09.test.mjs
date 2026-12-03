@@ -363,6 +363,36 @@ test('INV-10 感度：誤検出しない（コメント・型だけの import・
 });
 
 
+/* ───────────── 置き場のキーの文字列は src/lib/fx の外に出ない（W-10a・画面が kv-store で設定を直接書けない） ───────────── */
+
+const STORAGE_KEY_WORD = /fx_(settings|snapshot|state)/;
+
+/** `lib/fx/` の外の（テストでない）ソースで、置き場のキー（`fx_settings_v1`・`fx_snapshot_v1`・`fx_state_v1`）の文字列がコードにあるファイル */
+function storageKeyLeaks(sources) {
+  const out = [];
+  for (const [file, code] of sources) {
+    if (!isSource(file) || /^lib\/fx\//.test(file)) continue;
+    if (STORAGE_KEY_WORD.test(stripComments(code))) out.push(file);
+  }
+  return out;
+}
+
+test('置き場のキー（fx_settings_v1・fx_snapshot_v1・fx_state_v1）の文字列は、lib/fx の外のコードに無い（画面・hooks・store が kv を直接読み書きしない）', () => {
+  deepEqual(storageKeyLeaks(SOURCES), []);
+  ok(SOURCES.size > 100, '全ソースを見た');
+});
+
+test('置き場のキーの検査の感度：画面・hook・store が文字列で持つと見つかる／コメントは誤検出しない', () => {
+  const m = new Map(SOURCES);
+  m.set('app/(tabs)/evil.tsx', "import kv from 'expo-sqlite/kv-store';\nkv.setItem('fx_settings_v1', '{}');");
+  m.set('hooks/use-evil.ts', 'export const K = `fx_snapshot_v1`;');
+  m.set('stores/evil.ts', "const k = 'fx_state' + '_v1';");
+  deepEqual(storageKeyLeaks(m).sort(), ['app/(tabs)/evil.tsx', 'hooks/use-evil.ts', 'stores/evil.ts']);
+  const c = new Map(SOURCES);
+  c.set('app/(tabs)/ok.tsx', "// fx_settings_v1 はここでは触れない\n/* fx_snapshot_v1 */\nexport const ok = 1;");
+  deepEqual(storageKeyLeaks(c), []);
+});
+
 /* ───────────── INV-01・T-FX-1・T-FX-2 ───────────── */
 
 const WRITE_SQL = /(UPDATE|INSERT\s+(?:OR\s+\w+\s+)?INTO|DELETE\s+FROM)\s+conversion_history/i;

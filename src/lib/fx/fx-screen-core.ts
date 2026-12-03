@@ -54,6 +54,9 @@ export const FX_KEYS = {
   consentAccept: 'fx.consent.accept',
   consentDecline: 'fx.consent.decline',
   consentPeriodic: 'fx.consent.periodic',
+  consentSaveFailed: 'fx.consent.saveFailed',
+  consentRevokeFailed: 'fx.consent.revokeFailed',
+  consentPeriodicSaveFailed: 'fx.consent.periodicSaveFailed',
   // 設定（N09）
   settingsTitle: 'fx.settings.title',
   settingsFreeGuide: 'fx.settings.freeGuide',
@@ -140,6 +143,9 @@ export const FX_FAILURE_KEYS: readonly string[] = [
   FX_KEYS.resultApplyFailed,
   FX_KEYS.resultFetchFailed,
   FX_KEYS.settingsStatusFailed,
+  FX_KEYS.consentSaveFailed,
+  FX_KEYS.consentRevokeFailed,
+  FX_KEYS.consentPeriodicSaveFailed,
   FX_KEYS.tripUpdateFailed,
   FX_KEYS.createFailed,
   FX_KEYS.editNotApplied,
@@ -336,7 +342,10 @@ export type FxConsentPrompt = {
   show: boolean;
   /** 説明の版が上がっての再同意か */
   reconsent: boolean;
-  /** Pro+ だけが「旅行中は自動で更新する」を選べる（既定 on） */
+  /**
+   * Pro+ だけが「旅行中は自動で更新する」を選べる。`defaultOn`＝今保存してある値（取り消しても `periodicUpdate` は残る＝同意し直すと
+   * 起動の契機で通信し得るので、**今の値を見せる**）。保存してある値が無い時（`currentPeriodicUpdate` が null・省略）は on
+   */
   periodicChoice: { shown: boolean; defaultOn: boolean };
   /** 出す文のキー（`show` が偽なら空） */
   keys: readonly string[];
@@ -344,7 +353,7 @@ export type FxConsentPrompt = {
   hiddenReason: 'web_production' | 'free' | 'already' | null;
 };
 
-export function describeConsentPrompt(plan: PlanTier, consent: FxConsentState, device: FxDevice): FxConsentPrompt {
+export function describeConsentPrompt(plan: PlanTier, consent: FxConsentState, device: FxDevice, currentPeriodicUpdate: boolean | null = null): FxConsentPrompt {
   const none = (hiddenReason: FxConsentPrompt['hiddenReason']): FxConsentPrompt => ({
     show: false,
     reconsent: false,
@@ -362,10 +371,34 @@ export function describeConsentPrompt(plan: PlanTier, consent: FxConsentState, d
   return {
     show: true,
     reconsent,
-    periodicChoice: { shown: periodic, defaultOn: periodic },
+    periodicChoice: { shown: periodic, defaultOn: periodic && currentPeriodicUpdate !== false },
     keys: periodic ? [...keys, FX_KEYS.consentPeriodic] : keys,
     hiddenReason: null,
   };
+}
+
+export type FxWriteKind = 'consent' | 'revoke' | 'periodic';
+
+export type FxWriteView = {
+  /** 出す文のキー（成功した時は null＝出さなくてよい）。失敗の文は `FX_FAILURE_KEYS` に入っている */
+  noticeKey: string | null;
+  failure: boolean;
+  /**
+   * 書いた後に、画面が見せてよい同意の状態。`given`＝同意済み（書けた時だけ）・`none`＝同意なし（取り消しが書けた時だけ）・
+   * `unchanged`＝**書けていない**ので、前の表示のまま（`readView` で読み直す）。
+   * **同意を書けなかった時に「同意済み」とは、取り消しを書けなかった時に「同意なし」とは見せない**
+   */
+  consentAfter: 'given' | 'none' | 'unchanged';
+};
+
+/** 設定の書き込みの結果（`FxWriteOutcome`）を画面の状態にする。`ok: false` は「書けていない」として扱う */
+export function describeWriteOutcome(kind: FxWriteKind, outcome: { ok: true } | { ok: false; reason: string }): FxWriteView {
+  if (outcome.ok) return { noticeKey: null, failure: false, consentAfter: kind === 'consent' ? 'given' : kind === 'revoke' ? 'none' : 'unchanged' };
+  // 同意は書けたが定期更新の欄だけ書けていない（同意の状態は「同意済み」）
+  if (kind === 'consent' && outcome.reason === 'periodic_write_failed') return { noticeKey: FX_KEYS.consentPeriodicSaveFailed, failure: true, consentAfter: 'given' };
+  if (outcome.reason === 'not_allowed') return { noticeKey: FX_KEYS.resultNeedsPlan, failure: false, consentAfter: 'unchanged' };
+  const noticeKey = kind === 'revoke' ? FX_KEYS.consentRevokeFailed : kind === 'periodic' ? FX_KEYS.consentPeriodicSaveFailed : FX_KEYS.consentSaveFailed;
+  return { noticeKey, failure: true, consentAfter: 'unchanged' };
 }
 
 /** 同意を書く時の値の形（`fx_settings_v1.consent`）。版は今の説明の版・時刻は端末の今 */

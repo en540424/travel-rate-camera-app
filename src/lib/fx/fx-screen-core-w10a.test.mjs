@@ -667,3 +667,44 @@ test('device・キーの表：Web の判定・キーは重複せず fx. で始�
   ok(!/db\/queries|stores\/|i18n/.test(code));
   throws(() => S.describeTripProvenance(null, { now: NOW, staleConfirmed: false }), undefined, '旅行が無い入力は呼び手の責任（画面は旅行がある時だけ呼ぶ）');
 });
+
+/* ───────────── 設定の書き込みの結果（W-10a の追加：新小-9・W-10 の線 4・5） ───────────── */
+
+test('書き込みの結果：false は「書けていない」。同意を書けなかったら「同意済み」と、取り消しを書けなかったら「同意なし」と見せない', () => {
+  const good = { ok: true };
+  const fail = { ok: false, reason: 'write_failed' };
+  // 書けた
+  deepEqual(S.describeWriteOutcome('consent', good), { noticeKey: null, failure: false, consentAfter: 'given' });
+  deepEqual(S.describeWriteOutcome('revoke', good), { noticeKey: null, failure: false, consentAfter: 'none' });
+  deepEqual(S.describeWriteOutcome('periodic', good), { noticeKey: null, failure: false, consentAfter: 'unchanged' });
+  // 書けていない（write_failed）
+  const c = S.describeWriteOutcome('consent', fail);
+  const r = S.describeWriteOutcome('revoke', fail);
+  const p = S.describeWriteOutcome('periodic', fail);
+  for (const v of [c, r, p]) {
+    equal(v.failure, true);
+    equal(v.consentAfter, 'unchanged');
+    ok(S.FX_FAILURE_KEYS.includes(v.noticeKey), `失敗の文のキーは失敗のキーの表にある：${v.noticeKey}`);
+    ok(S.FX_KEY_LIST.includes(v.noticeKey));
+  }
+  equal(new Set([c.noticeKey, r.noticeKey]).size, 2, '同意と取り消しは別の文');
+  // 同意は書けたが定期更新の欄だけ書けていない：同意済み＋定期更新の失敗の文
+  const pf = S.describeWriteOutcome('consent', { ok: false, reason: 'periodic_write_failed' });
+  deepEqual(pf, { noticeKey: 'fx.consent.periodicSaveFailed', failure: true, consentAfter: 'given' });
+  // 使えない（プラン・Web の本番）：失敗ではない（失敗の文は出さない）・状態は変えない
+  for (const kind of ['consent', 'revoke', 'periodic']) {
+    const na = S.describeWriteOutcome(kind, { ok: false, reason: 'not_allowed' });
+    equal(na.failure, false, kind);
+    equal(na.consentAfter, 'unchanged', kind);
+    ok(!S.FX_FAILURE_KEYS.includes(na.noticeKey), kind);
+  }
+});
+
+test('同意の画面は、保存してある定期更新の今の値を見せる（取り消しても残るので、同意し直すと起動の契機で通信し得る）。Pro は選べない', () => {
+  equal(S.describeConsentPrompt('pro_plus', 'none', 'native').periodicChoice.defaultOn, true, '値が無い時は on');
+  equal(S.describeConsentPrompt('pro_plus', 'none', 'native', null).periodicChoice.defaultOn, true);
+  equal(S.describeConsentPrompt('pro_plus', 'none', 'native', true).periodicChoice.defaultOn, true);
+  equal(S.describeConsentPrompt('pro_plus', 'none', 'native', false).periodicChoice.defaultOn, false, '保存してある値が off なら off');
+  equal(S.describeConsentPrompt('pro_plus', 'old_version', 'native', false).periodicChoice.defaultOn, false);
+  for (const cur of [true, false, null]) deepEqual(S.describeConsentPrompt('pro', 'none', 'native', cur).periodicChoice, { shown: false, defaultOn: false });
+});

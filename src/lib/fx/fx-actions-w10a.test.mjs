@@ -274,3 +274,53 @@ test('hook は use-trips の setTripAutoRate を渡す（setActiveTripAutoRate �
   const core = readFileSync(new URL('./fx-actions-core.ts', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   ok(!/trips\.setTripAutoRate/.test(core));
 });
+
+/* ───────────── 書き込みの結果（false を「書けていない」として返す）・列・取り消しの書けなかった時（W-10a の追加） ───────────── */
+
+test('定期更新だけが書けない（同意は書けた）：reason は periodic_write_failed（同意の失敗と別）。同意が書けない時は write_failed', async () => {
+  // 定期更新の書き込み（2 回目の set）だけ失敗する置き場
+  const kv = memoryKv();
+  let sets = 0;
+  const io = { get: kv.io.get, set: async (k, v) => { sets += 1; if (sets === 2) throw new Error('set'); return kv.io.set(k, v); } };
+  const deps = { storage: ST.createFxStorage(io, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW }), tier: 'pro_plus', now: () => NOW, available: () => true, parseValue: (v) => v, setTripAutoRate: async () => true, pending: { get: () => null, clear: () => undefined } };
+  deepEqual(await ACT.createFxActions(deps).saveConsent({ periodicUpdate: true }), { ok: false, reason: 'periodic_write_failed' });
+  equal(JSON.parse(kv.data.get('fx_settings_v1')).consent.version, 1, '同意は書けている');
+  // 同意が書けない
+  const kv2 = memoryKv();
+  kv2.failSet = true;
+  const { actions } = makeActions({ kv: kv2 });
+  deepEqual(await actions.saveConsent({ periodicUpdate: true }), { ok: false, reason: 'write_failed' });
+});
+
+test('取り消しを置き場が読めない時に頼んでも、false（write_failed）を返し、このアプリが動いている間は同意なしになる（置き場の同意は書き換えない）', async () => {
+  const kv = memoryKv({ fx_settings_v1: settingsJson() });
+  const { actions } = makeActions({ kv });
+  kv.failGet = true;
+  deepEqual(await actions.revokeConsent(), { ok: false, reason: 'write_failed' });
+  kv.failGet = false;
+  equal(JSON.parse(kv.data.get('fx_settings_v1')).consent.version, 1, '置き場には取り消しは書かれていない');
+  equal((await actions.readView()).consent, 'none', 'アプリが動いている間は同意なし');
+});
+
+test('設定の書き込みを待たずに続けて呼んでも（取り消し・定期更新・同意）、順に待った時と同じ置き場になる（hook の入口の呼び方に依らない）', async () => {
+  const mk = () => memoryKv({ fx_settings_v1: settingsJson() });
+  const seq = mk();
+  const a = makeActions({ kv: seq }).actions;
+  await a.revokeConsent();
+  await a.setPeriodicUpdate(false);
+  await a.saveConsent({ periodicUpdate: true });
+  const par = mk();
+  const b = makeActions({ kv: par }).actions;
+  const all = await Promise.all([b.revokeConsent(), b.setPeriodicUpdate(false), b.saveConsent({ periodicUpdate: true })]);
+  deepEqual(all, [{ ok: true }, { ok: true }, { ok: true }]);
+  deepEqual(JSON.parse(par.data.get('fx_settings_v1')), JSON.parse(seq.data.get('fx_settings_v1')));
+});
+
+test('取り消しても periodicUpdate は残る（readView が今の値を返す。同意の画面が見せる）', async () => {
+  const kv = memoryKv({ fx_settings_v1: settingsJson({ periodicUpdate: true }) });
+  const { actions } = makeActions({ kv });
+  deepEqual(await actions.revokeConsent(), { ok: true });
+  const v = await actions.readView();
+  equal(v.consent, 'none');
+  equal(v.periodicUpdate, true);
+});
