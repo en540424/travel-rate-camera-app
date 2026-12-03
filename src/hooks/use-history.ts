@@ -95,7 +95,9 @@ export function useHistory() {
    *   （ここで `resolveTripRate` を呼び直さない・時刻を取り直さない：INV-12）。`expectedHome` には画面が換算に使った基準通貨
    *   （`resolved.basis.home`）を渡す。渡さない呼び出しは出所なし（4列は NULL）。
    */
-  async function addEntry(
+  // async にしない：`return saveHistoryEntry(...)` を async 関数の中で返すと、結果が呼び手に届くまでの段数が増える
+  // （旅行なし・busy は 1 段 → 3 段、保存の後は 4 段 → 5 段）。Promise をそのまま返せば `4f64935` と同じ段数になる（use-history-hook-w07.test.mjs）
+  function addEntry(
     currency: CurrencyCode,
     foreignAmount: number,
     jpyAmount: number,

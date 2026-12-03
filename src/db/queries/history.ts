@@ -261,13 +261,14 @@ export function getHistoryV8CheckFailureCount(): number {
 
 /**
  * この DB の `conversion_history` に v8 の4列が全部あるか（`PRAGMA table_info`。列名は大文字小文字を区別しない）。
- * `insertHistory` が、出所を渡された時だけ呼ぶ。理由：守りが閉じた端末（本番）の DB は版 7 のまま（HX-1-GUARD）で、v8 の列を INSERT に
+ * 呼ぶのは `history-save-flow.ts` の `saveHistoryEntry`（`addEntry` の本体。出所を渡された時だけ呼び、結果を `insertHistory` の `v8Columns` に渡す）と、
+ * `insertHistory` 自身（`v8Columns` を渡されなかった時にここで確かめる）の2か所だけ（静的に固定）。理由：守りが閉じた端末（本番）の DB は版 7 のまま（HX-1-GUARD）で、v8 の列を INSERT に
  * 書くと「no such column」で記録の保存が落ちる。版 7 の DB には出所を書く列が無いので、今までの INSERT（HEAD と同じ文）を流す。
  * これは**スキーマの確認**（起動の移行の後は変わらない）で、データの条件ではない。見つかった時だけ覚える（見つからない時は毎回見る。
  * 移行より前に呼んだ接続を後で取り違えない。`trip-auto-rate.ts` の `hasTripV8Columns` と同じ作り）。
  * 確認が失敗した時は false（列なし）。保存を止めない向き。
  *
- * **呼ぶ位置**：`addEntry`（`hooks/use-history.ts`）は、件数・基準通貨（SF4）の確認の**前**に呼んで結果を `insertHistory` へ渡す。
+ * **呼ぶ位置**：`saveHistoryEntry`（`db/queries/history-save-flow.ts`）が、件数・基準通貨（SF4）の確認の**前**に呼んで結果を `insertHistory` へ渡す。
  * 確認と INSERT の間（SF4 の読み直しの後）に await を増やさない（版 7 の保存の await の数と順を `4f64935` と同じに保つ）。
  */
 export async function hasHistoryV8Columns(db: SQLiteDatabase): Promise<boolean> {

@@ -355,19 +355,82 @@ test('③ 列の確認（PRAGMA）が失敗しても保存できる（版 7・�
   }
 });
 
-test('③ 失敗の数は読み取りだけ（内容を出さない）：失敗の時に console へ出さない（__DEV__ が偽）。版 7 の PRAGMA の成功（列なし）は失敗に数えない', async () => {
+test('③ 版 7 の PRAGMA の成功（列なし）は失敗に数えない。数を書き換える関数は公開しない', async () => {
   const { db, tripId } = await newDb(false);
   const before = H.getHistoryV8CheckFailureCount();
+  await FLOW.saveHistoryEntry(makeDeps(db).deps, trip(tripId), input());
+  equal(H.getHistoryV8CheckFailureCount(), before, '列が無い（版 7）のは失敗ではない');
+  const src = readFileSync(new URL('./history.ts', import.meta.url), 'utf8');
+  ok(!/export function (reset|set)\w*HistoryV8CheckFailure/.test(src), '数を書き換える関数を公開しない');
+});
+
+/** 列の確認を失敗させた DB（reject と同期 throw の2通り） */
+function pragmaFailingDb(db, mode) {
+  const orig = db.getAllAsync.bind(db);
+  db.getAllAsync = (sql, ...r) => {
+    if (String(sql).startsWith('PRAGMA table_info(conversion_history)')) {
+      if (mode === 'sync') throw new Error('disk I/O error');
+      return Promise.reject(new Error('disk I/O error'));
+    }
+    return orig(sql, ...r);
+  };
+  return db;
+}
+let freshSeq = 0;
+/** 失敗の数が0の新しい history.ts（モジュールの数は「プロセスで最初の失敗」を見るため、試験ごとに作り直す） */
+const freshHistory = () => import(`./history.ts?fresh=${(freshSeq += 1)}`);
+
+test('③ 警告（新小-B）：失敗を実際に起こして、__DEV__ が偽なら0回・未定義でも0回・真なら最初の1回だけ。文は固定の文字列だけ（引数1つ・DB や内容を足さない）', async () => {
+  const warns = async (devValue, failures, mode = 'reject') => {
+    const mod = await freshHistory();
+    const { db } = await newDb(true);
+    pragmaFailingDb(db, mode);
+    const lines = [];
+    const w = console.warn;
+    const d = globalThis.__DEV__;
+    console.warn = (...a) => lines.push(a);
+    if (devValue === 'undef') delete globalThis.__DEV__; else globalThis.__DEV__ = devValue;
+    try {
+      for (let i = 0; i < failures; i++) equal(await mod.hasHistoryV8Columns(db), false);
+    } finally { console.warn = w; globalThis.__DEV__ = d; }
+    equal(mod.getHistoryV8CheckFailureCount(), failures, '失敗は __DEV__ に関係なく数える');
+    return lines;
+  };
+  deepEqual(await warns(false, 3), [], '本番（__DEV__ が偽）では出さない');
+  deepEqual(await warns('undef', 3), [], '__DEV__ が無い環境でも出さない');
+  for (const mode of ['reject', 'sync']) {
+    const lines = await warns(true, 3, mode);
+    equal(lines.length, 1, '開発では最初の1回だけ');
+    equal(lines[0].length, 1, '引数は1つ（db・例外・内容を足さない）');
+    equal(lines[0][0], '[history] v8 column check failed (saving without the rate source)');
+  }
+  // 成功は警告しない・数えない
+  const mod = await freshHistory();
+  const { db } = await newDb(true);
+  globalThis.__DEV__ = true;
   const lines = [];
   const w = console.warn;
   console.warn = (...a) => lines.push(a);
-  try {
-    await FLOW.saveHistoryEntry(makeDeps(db).deps, trip(tripId), input());
-  } finally { console.warn = w; }
-  equal(H.getHistoryV8CheckFailureCount(), before, '列が無い（版 7）のは失敗ではない');
+  try { equal(await mod.hasHistoryV8Columns(db), true); } finally { console.warn = w; globalThis.__DEV__ = false; }
   deepEqual(lines, []);
-  const src = readFileSync(new URL('./history.ts', import.meta.url), 'utf8');
-  ok(!/export function (reset|set)\w*HistoryV8CheckFailure/.test(src), '数を書き換える関数を公開しない');
+  equal(mod.getHistoryV8CheckFailureCount(), 0);
+});
+
+test('③ 印を戻してから再読み込みする（新小-A）：再読み込みが呼ばれる時点で直列化の印は偽（再読み込みが終わるまで印を持つ変更を止める）。上限で止めた時・例外の時も印は偽で再読み込みしない', async () => {
+  const { db, tripId } = await newDb(true);
+  const { deps } = makeDeps(db);
+  const seen = [];
+  deps.reloadAfterWrite = async () => { seen.push(deps.saving.current); };
+  await FLOW.saveHistoryEntry(deps, trip(tripId), input());
+  deepEqual(seen, [false]);
+  // 再読み込みの最中に来た次の保存は busy にならない
+  deps.reloadAfterWrite = async () => {
+    seen.push(deps.saving.current);
+    if (seen.length === 2) deepEqual(await FLOW.saveHistoryEntry(deps, trip(tripId), input()), { blocked: false });
+  };
+  await FLOW.saveHistoryEntry(deps, trip(tripId), input());
+  equal((await rows(db)).length, 3);
+  deepEqual(seen.slice(0, 2), [false, false]);
 });
 
 test('③ 例外の時：insert が投げる・出所が不正・上位の SQL が失敗。例外は呼び手へ伝わり、記録は増えず、直列化の印は戻り、再読み込みしない。次の保存はできる', async () => {
@@ -436,25 +499,68 @@ function calls(sf, name) {
   return out;
 }
 
-test('④（静的）insertHistory( の呼び手は history-save-flow.ts の1か所だけ（v8Columns を渡すのはここだけ）。hasHistoryV8Columns の呼び手も同じ', () => {
-  const callers = [];
-  const checkers = [];
+const isHistoryModule = (spec) => spec === './history' || /(^|\/)queries\/history$/.test(spec);
+/** insertHistory・hasHistoryV8Columns の名前が出てくる所を種類つきで集める（import・別名の import・名前空間の import・再 export・動的 import・呼び出し・プロパティ・文字列・宣言） */
+function historyMentions(sf, rel) {
+  const NAMES = new Set(['insertHistory', 'hasHistoryV8Columns']);
+  const out = [];
+  const visit = (n) => {
+    if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier) && isHistoryModule(n.moduleSpecifier.text)) {
+      const nb = n.importClause?.namedBindings;
+      if (nb && ts.isNamespaceImport(nb)) out.push(`${rel}:namespace-import`);
+      if (n.importClause?.name) out.push(`${rel}:default-import`);
+    }
+    if (ts.isExportDeclaration(n) && n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier) && isHistoryModule(n.moduleSpecifier.text)) {
+      out.push(`${rel}:re-export${n.exportClause ? '' : '-all'}`);
+    }
+    if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && ts.isStringLiteralLike(n.arguments[0] ?? n) && isHistoryModule(n.arguments[0]?.text ?? '')) out.push(`${rel}:dynamic-import`);
+    if (ts.isIdentifier(n) && NAMES.has(n.text)) {
+      const p = n.parent;
+      let kind = 'other';
+      if (ts.isImportSpecifier(p)) kind = p.propertyName ? 'import-alias' : 'import';
+      else if (ts.isExportSpecifier(p)) kind = 'export';
+      else if (ts.isCallExpression(p) && p.expression === n) kind = 'call';
+      else if (ts.isFunctionDeclaration(p) && p.name === n) kind = 'declaration';
+      else if (ts.isPropertyAccessExpression(p) && p.name === n) kind = 'property';
+      out.push(`${rel}:${n.text}:${kind}`);
+    }
+    if (ts.isStringLiteralLike(n) && NAMES.has(n.text) && !ts.isImportSpecifier(n.parent)) out.push(`${rel}:${n.text}:string`);
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+test('④（静的）insertHistory・hasHistoryV8Columns の呼び手は history-save-flow.ts の1か所だけ。名前空間の import・別名の import・再 export・動的 import・プロパティ参照・文字列の参照も無い（v8Columns を渡すのはここだけ）', () => {
+  const found = [];
   for (const file of srcFiles(SRC_ROOT)) {
     const rel = relative(SRC_ROOT, file).split(sep).join('/');
-    const sf = parse(readFileSync(file, 'utf8'), file);
-    const n = calls(sf, 'insertHistory').length;
-    if (n > 0) callers.push(`${rel}:${n}`);
-    const m = calls(sf, 'hasHistoryV8Columns').length;
-    if (m > 0) checkers.push(`${rel}:${m}`);
+    found.push(...historyMentions(parse(readFileSync(file, 'utf8'), file), rel));
   }
-  // history.ts の中の呼び出しは hasHistoryV8Columns（insertHistory の省略時）。insertHistory の呼び手は流れの1か所
-  deepEqual(callers, ['db/queries/history-save-flow.ts:1']);
-  deepEqual(checkers.sort(), ['db/queries/history-save-flow.ts:1', 'db/queries/history.ts:1']);
+  deepEqual(found.sort(), [
+    'db/queries/history-save-flow.ts:hasHistoryV8Columns:call',
+    'db/queries/history-save-flow.ts:hasHistoryV8Columns:import',
+    'db/queries/history-save-flow.ts:insertHistory:call',
+    'db/queries/history-save-flow.ts:insertHistory:import',
+    'db/queries/history.ts:hasHistoryV8Columns:call',
+    'db/queries/history.ts:hasHistoryV8Columns:declaration',
+    'db/queries/history.ts:insertHistory:declaration',
+  ]);
   const flow = parse(read('./history-save-flow.ts'));
   const [args] = calls(flow, 'insertHistory');
   equal(args.length, 8);
   deepEqual(args.slice(2), ['input.memo', 'input.imageUri', 'input.isPurchased', 'input.category', 'input.provenance', 'v8Columns']);
   deepEqual(calls(flow, 'hasHistoryV8Columns'), [['db']]);
+});
+
+test('④（静的）呼び手の探し方の確認：名前空間・別名・再 export・動的 import・プロパティ・文字列の参照を、この探し方は見つける', () => {
+  const probe = (code) => historyMentions(parse(code, 'x.ts'), 'x.ts');
+  deepEqual(probe("import * as H from '@/db/queries/history'; H.insertHistory(db, e);"), ['x.ts:namespace-import', 'x.ts:insertHistory:property']);
+  deepEqual(probe("import { insertHistory as ins } from './history'; ins(db, e);"), ['x.ts:insertHistory:import-alias']);
+  deepEqual(probe("export { insertHistory } from '../queries/history';"), ['x.ts:re-export', 'x.ts:insertHistory:export']);
+  deepEqual(probe("export * from '@/db/queries/history';"), ['x.ts:re-export-all']);
+  deepEqual(probe("const m = await import('@/db/queries/history'); m['hasHistoryV8Columns'](db);"), ['x.ts:dynamic-import', 'x.ts:hasHistoryV8Columns:string']);
+  deepEqual(probe("import { insertHistory } from '@/db/queries/history'; insertHistory(db, e);"), ['x.ts:insertHistory:import', 'x.ts:insertHistory:call']);
 });
 
 test('④（静的）hook の addEntry は saveHistoryEntry に依存と値を渡すだけ（引数を固定）。流れの組み立て・SQL・検査を hook の中に持たない', () => {
