@@ -1243,8 +1243,11 @@ export const en: Record<MessageKey, DictValue> = {
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': 'Trip notes',
   'proplus.notes.edit.title': 'Note',
+  'proplus.notes.edit.otherTrip': 'This note belongs to the trip “{name}”.',
+  'proplus.notes.edit.otherTripUnknown': 'This note belongs to a different trip than the one in use.',
   'proplus.notes.subtitle': 'Notes for {name}',
   'proplus.notes.pickTrip': 'Choose a trip to write notes for it.',
+  'proplus.notes.pickTrip.readOnly': 'Choose a trip to see its notes.',
   'proplus.notes.add': 'Add note',
   'proplus.notes.empty.title': 'No notes yet',
   'proplus.notes.empty.body': 'Jot down things you want to remember on your trip. You can also link a note to an event.',
@@ -1253,12 +1256,17 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.notes.filter.linked': 'Event notes',
   'proplus.notes.filter.unlinked': 'Other notes',
   'proplus.notes.filter.empty': 'There are no notes in this group.',
+  'proplus.notes.filter.chip': '{label} ({count})',
   'proplus.notes.row.event': 'Event: {title}',
   'proplus.notes.row.pinned': 'Pinned',
   'proplus.notes.action.pin': 'Pin',
   'proplus.notes.action.unpin': 'Unpin',
   'proplus.notes.action.up': 'Move up',
   'proplus.notes.action.down': 'Move down',
+  'proplus.notes.a11y.pin': 'Pin {title}',
+  'proplus.notes.a11y.unpin': 'Unpin {title}',
+  'proplus.notes.a11y.up': 'Move {title} up',
+  'proplus.notes.a11y.down': 'Move {title} down',
   'proplus.notes.field.title': 'Title',
   'proplus.notes.field.title.placeholder': 'e.g. Hotel booking number',
   'proplus.notes.field.body': 'Note text',
@@ -1280,6 +1288,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.notes.error.notFound': 'Note not found. It may have been deleted',
   'proplus.notes.error.idDuplicate': 'Couldn’t save. Please try again',
   'proplus.notes.error.sortTargetNotFound': 'Couldn’t reorder. Please reopen the list',
+  'proplus.notes.saveUnknown': 'We couldn’t confirm whether the last save went through. Your data hasn’t been deleted. Saving is paused; please reopen the app.',
 
   // --- proplus.lists (W-15) ---
 

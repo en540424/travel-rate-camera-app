@@ -1243,8 +1243,11 @@ export const es: Record<MessageKey, DictValue> = {
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': 'Notas del viaje',
   'proplus.notes.edit.title': 'Nota',
+  'proplus.notes.edit.otherTrip': 'Esta nota es del viaje «{name}».',
+  'proplus.notes.edit.otherTripUnknown': 'Esta nota es de un viaje distinto al que estás usando.',
   'proplus.notes.subtitle': 'Notas de {name}',
   'proplus.notes.pickTrip': 'Elige un viaje para poder escribir notas en él.',
+  'proplus.notes.pickTrip.readOnly': 'Elige un viaje para ver sus notas.',
   'proplus.notes.add': 'Agregar nota',
   'proplus.notes.empty.title': 'Aún no hay notas',
   'proplus.notes.empty.body': 'Anota lo que quieras recordar durante el viaje. También puedes vincular una nota a un evento.',
@@ -1253,12 +1256,17 @@ export const es: Record<MessageKey, DictValue> = {
   'proplus.notes.filter.linked': 'Notas de eventos',
   'proplus.notes.filter.unlinked': 'Otras notas',
   'proplus.notes.filter.empty': 'No hay notas en este grupo.',
+  'proplus.notes.filter.chip': '{label} ({count})',
   'proplus.notes.row.event': 'Evento: {title}',
   'proplus.notes.row.pinned': 'Fijada',
   'proplus.notes.action.pin': 'Fijar',
   'proplus.notes.action.unpin': 'Dejar de fijar',
   'proplus.notes.action.up': 'Subir',
   'proplus.notes.action.down': 'Bajar',
+  'proplus.notes.a11y.pin': 'Fijar {title}',
+  'proplus.notes.a11y.unpin': 'Dejar de fijar {title}',
+  'proplus.notes.a11y.up': 'Subir {title}',
+  'proplus.notes.a11y.down': 'Bajar {title}',
   'proplus.notes.field.title': 'Título',
   'proplus.notes.field.title.placeholder': 'p. ej., número de reserva del hotel',
   'proplus.notes.field.body': 'Texto de la nota',
@@ -1280,6 +1288,7 @@ export const es: Record<MessageKey, DictValue> = {
   'proplus.notes.error.notFound': 'Nota no encontrada. Puede que se haya eliminado',
   'proplus.notes.error.idDuplicate': 'No se pudo guardar. Inténtalo de nuevo',
   'proplus.notes.error.sortTargetNotFound': 'No se pudo reordenar. Vuelve a abrir la lista',
+  'proplus.notes.saveUnknown': 'No se pudo confirmar si el último guardado se completó. Tus datos no se han borrado. El guardado está en pausa; vuelve a abrir la app.',
 
   // --- proplus.lists (W-15) ---
 

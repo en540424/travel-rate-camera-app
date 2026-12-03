@@ -1240,8 +1240,11 @@ export const th: Record<MessageKey, DictValue> = {
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': 'โน้ตทริป',
   'proplus.notes.edit.title': 'โน้ต',
+  'proplus.notes.edit.otherTrip': 'โน้ตนี้เป็นของทริป “{name}”',
+  'proplus.notes.edit.otherTripUnknown': 'โน้ตนี้เป็นของทริปอื่นที่ไม่ใช่ทริปที่ใช้อยู่',
   'proplus.notes.subtitle': 'โน้ตของ {name}',
   'proplus.notes.pickTrip': 'เมื่อเลือกทริป จะเขียนโน้ตของทริปนั้นได้',
+  'proplus.notes.pickTrip.readOnly': 'เมื่อเลือกทริป จะแสดงโน้ตของทริปนั้น',
   'proplus.notes.add': 'เพิ่มโน้ต',
   'proplus.notes.empty.title': 'ยังไม่มีโน้ต',
   'proplus.notes.empty.body': 'จดสิ่งที่อยากจำระหว่างทริปไว้ได้ และเชื่อมโน้ตกับกำหนดการได้ด้วย',
@@ -1250,12 +1253,17 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.notes.filter.linked': 'โน้ตของกำหนดการ',
   'proplus.notes.filter.unlinked': 'โน้ตอื่น ๆ',
   'proplus.notes.filter.empty': 'ไม่มีโน้ตในกลุ่มนี้',
+  'proplus.notes.filter.chip': '{label} ({count})',
   'proplus.notes.row.event': 'กำหนดการ: {title}',
   'proplus.notes.row.pinned': 'ปักหมุดอยู่',
   'proplus.notes.action.pin': 'ปักหมุด',
   'proplus.notes.action.unpin': 'เลิกปักหมุด',
   'proplus.notes.action.up': 'เลื่อนขึ้น',
   'proplus.notes.action.down': 'เลื่อนลง',
+  'proplus.notes.a11y.pin': 'ปักหมุด {title}',
+  'proplus.notes.a11y.unpin': 'เลิกปักหมุด {title}',
+  'proplus.notes.a11y.up': 'เลื่อน {title} ขึ้น',
+  'proplus.notes.a11y.down': 'เลื่อน {title} ลง',
   'proplus.notes.field.title': 'ชื่อ',
   'proplus.notes.field.title.placeholder': 'เช่น หมายเลขการจองโรงแรม',
   'proplus.notes.field.body': 'เนื้อหาโน้ต',
@@ -1277,6 +1285,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.notes.error.notFound': 'ไม่พบโน้ต อาจถูกลบไปแล้ว',
   'proplus.notes.error.idDuplicate': 'บันทึกไม่สำเร็จ โปรดลองอีกครั้ง',
   'proplus.notes.error.sortTargetNotFound': 'จัดลำดับใหม่ไม่สำเร็จ กรุณาเปิดรายการอีกครั้ง',
+  'proplus.notes.saveUnknown': 'ยืนยันไม่ได้ว่าการบันทึกครั้งล่าสุดสำเร็จหรือไม่ ข้อมูลของคุณไม่ได้ถูกลบ การบันทึกถูกหยุดไว้ โปรดเปิดแอปใหม่',
 
   // --- proplus.lists (W-15) ---
 

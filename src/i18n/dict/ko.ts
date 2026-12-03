@@ -1240,8 +1240,11 @@ export const ko: Record<MessageKey, DictValue> = {
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': '여행 메모',
   'proplus.notes.edit.title': '메모',
+  'proplus.notes.edit.otherTrip': '여행 “{name}”의 메모입니다.',
+  'proplus.notes.edit.otherTripUnknown': '사용 중인 여행과 다른 여행의 메모입니다.',
   'proplus.notes.subtitle': '{name}의 메모',
   'proplus.notes.pickTrip': '여행을 선택하면 그 여행의 메모를 쓸 수 있습니다.',
+  'proplus.notes.pickTrip.readOnly': '여행을 선택하면 그 여행의 메모가 표시됩니다.',
   'proplus.notes.add': '메모 추가',
   'proplus.notes.empty.title': '아직 메모가 없습니다',
   'proplus.notes.empty.body': '여행 중 기억해 두고 싶은 것을 적어 둘 수 있습니다. 일정에 연결해 둘 수도 있습니다.',
@@ -1250,12 +1253,17 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.notes.filter.linked': '일정 메모',
   'proplus.notes.filter.unlinked': '기타 메모',
   'proplus.notes.filter.empty': '이 분류에는 메모가 없습니다',
+  'proplus.notes.filter.chip': '{label}({count})',
   'proplus.notes.row.event': '일정: {title}',
   'proplus.notes.row.pinned': '고정됨',
   'proplus.notes.action.pin': '고정',
   'proplus.notes.action.unpin': '고정 해제',
   'proplus.notes.action.up': '위로',
   'proplus.notes.action.down': '아래로',
+  'proplus.notes.a11y.pin': '{title} 고정',
+  'proplus.notes.a11y.unpin': '{title} 고정 해제',
+  'proplus.notes.a11y.up': '{title} 위로 이동',
+  'proplus.notes.a11y.down': '{title} 아래로 이동',
   'proplus.notes.field.title': '제목',
   'proplus.notes.field.title.placeholder': '예: 호텔 예약 번호',
   'proplus.notes.field.body': '본문',
@@ -1277,6 +1285,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.notes.error.notFound': '메모를 찾을 수 없습니다. 삭제되었을 수 있습니다',
   'proplus.notes.error.idDuplicate': '저장할 수 없었습니다. 다시 시도해 주세요',
   'proplus.notes.error.sortTargetNotFound': '순서를 바꿀 수 없었습니다. 목록을 다시 열어 주세요',
+  'proplus.notes.saveUnknown': '직전 저장이 완료되었는지 확인하지 못했습니다. 데이터는 삭제되지 않았습니다. 저장을 멈췄으니 앱을 다시 열어 주세요.',
 
   // --- proplus.lists (W-15) ---
 

@@ -1240,8 +1240,11 @@ export const id: Record<MessageKey, DictValue> = {
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': 'Memo perjalanan',
   'proplus.notes.edit.title': 'Memo',
+  'proplus.notes.edit.otherTrip': 'Memo ini milik perjalanan “{name}”.',
+  'proplus.notes.edit.otherTripUnknown': 'Memo ini milik perjalanan lain, bukan yang sedang dipakai.',
   'proplus.notes.subtitle': 'Memo untuk {name}',
   'proplus.notes.pickTrip': 'Pilih perjalanan untuk menulis memo di dalamnya.',
+  'proplus.notes.pickTrip.readOnly': 'Pilih perjalanan untuk melihat memonya.',
   'proplus.notes.add': 'Tambah memo',
   'proplus.notes.empty.title': 'Belum ada memo',
   'proplus.notes.empty.body': 'Catat hal yang ingin Anda ingat selama perjalanan. Memo juga bisa dikaitkan dengan acara.',
@@ -1250,12 +1253,17 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.notes.filter.linked': 'Memo acara',
   'proplus.notes.filter.unlinked': 'Memo lainnya',
   'proplus.notes.filter.empty': 'Tidak ada memo di kelompok ini.',
+  'proplus.notes.filter.chip': '{label} ({count})',
   'proplus.notes.row.event': 'Acara: {title}',
   'proplus.notes.row.pinned': 'Disematkan',
   'proplus.notes.action.pin': 'Sematkan',
   'proplus.notes.action.unpin': 'Lepas sematan',
   'proplus.notes.action.up': 'Naik',
   'proplus.notes.action.down': 'Turun',
+  'proplus.notes.a11y.pin': 'Sematkan {title}',
+  'proplus.notes.a11y.unpin': 'Lepas sematan {title}',
+  'proplus.notes.a11y.up': 'Naikkan {title}',
+  'proplus.notes.a11y.down': 'Turunkan {title}',
   'proplus.notes.field.title': 'Judul',
   'proplus.notes.field.title.placeholder': 'mis. nomor reservasi hotel',
   'proplus.notes.field.body': 'Isi memo',
@@ -1277,6 +1285,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.notes.error.notFound': 'Memo tidak ditemukan. Mungkin sudah dihapus',
   'proplus.notes.error.idDuplicate': 'Tidak dapat menyimpan. Coba lagi',
   'proplus.notes.error.sortTargetNotFound': 'Tidak dapat mengurutkan ulang. Silakan buka kembali daftar',
+  'proplus.notes.saveUnknown': 'Tidak dapat memastikan apakah penyimpanan terakhir berhasil. Data Anda tidak dihapus. Penyimpanan dihentikan; buka kembali aplikasi.',
 
   // --- proplus.lists (W-15) ---
 

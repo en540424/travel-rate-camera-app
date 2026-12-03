@@ -1240,8 +1240,11 @@ export const de: Record<MessageKey, DictValue> = {
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': 'Reisenotizen',
   'proplus.notes.edit.title': 'Notiz',
+  'proplus.notes.edit.otherTrip': 'Diese Notiz gehört zur Reise „{name}“.',
+  'proplus.notes.edit.otherTripUnknown': 'Diese Notiz gehört zu einer anderen als der aktuell verwendeten Reise.',
   'proplus.notes.subtitle': 'Notizen für {name}',
   'proplus.notes.pickTrip': 'Wähle eine Reise, um Notizen dafür zu schreiben.',
+  'proplus.notes.pickTrip.readOnly': 'Wähle eine Reise, um ihre Notizen anzuzeigen.',
   'proplus.notes.add': 'Notiz hinzufügen',
   'proplus.notes.empty.title': 'Noch keine Notizen',
   'proplus.notes.empty.body': 'Halte fest, was du dir auf der Reise merken möchtest. Du kannst eine Notiz auch mit einem Termin verknüpfen.',
@@ -1250,12 +1253,17 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.notes.filter.linked': 'Notizen zu Terminen',
   'proplus.notes.filter.unlinked': 'Weitere Notizen',
   'proplus.notes.filter.empty': 'In dieser Gruppe gibt es keine Notizen.',
+  'proplus.notes.filter.chip': '{label} ({count})',
   'proplus.notes.row.event': 'Termin: {title}',
   'proplus.notes.row.pinned': 'Angeheftet',
   'proplus.notes.action.pin': 'Anheften',
-  'proplus.notes.action.unpin': 'Lösen',
+  'proplus.notes.action.unpin': 'Nicht mehr anheften',
   'proplus.notes.action.up': 'Nach oben',
   'proplus.notes.action.down': 'Nach unten',
+  'proplus.notes.a11y.pin': '{title} anheften',
+  'proplus.notes.a11y.unpin': '{title} nicht mehr anheften',
+  'proplus.notes.a11y.up': '{title} nach oben',
+  'proplus.notes.a11y.down': '{title} nach unten',
   'proplus.notes.field.title': 'Titel',
   'proplus.notes.field.title.placeholder': 'z. B. Buchungsnummer des Hotels',
   'proplus.notes.field.body': 'Text der Notiz',
@@ -1277,6 +1285,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.notes.error.notFound': 'Notiz nicht gefunden. Sie wurde möglicherweise gelöscht',
   'proplus.notes.error.idDuplicate': 'Speichern nicht möglich. Bitte versuche es erneut',
   'proplus.notes.error.sortTargetNotFound': 'Sortieren nicht möglich. Bitte öffne die Liste erneut',
+  'proplus.notes.saveUnknown': 'Es konnte nicht bestätigt werden, ob das letzte Speichern abgeschlossen wurde. Deine Daten wurden nicht gelöscht. Das Speichern ist angehalten; bitte öffne die App neu.',
 
   // --- proplus.lists (W-15) ---
 

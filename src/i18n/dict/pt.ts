@@ -1240,8 +1240,11 @@ export const pt: Record<MessageKey, DictValue> = {
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': 'Notas da viagem',
   'proplus.notes.edit.title': 'Nota',
+  'proplus.notes.edit.otherTrip': 'Esta nota é da viagem “{name}”.',
+  'proplus.notes.edit.otherTripUnknown': 'Esta nota é de uma viagem diferente da que está em uso.',
   'proplus.notes.subtitle': 'Notas de {name}',
   'proplus.notes.pickTrip': 'Escolha uma viagem para escrever notas nela.',
+  'proplus.notes.pickTrip.readOnly': 'Escolha uma viagem para ver as notas dela.',
   'proplus.notes.add': 'Adicionar nota',
   'proplus.notes.empty.title': 'Nenhuma nota ainda',
   'proplus.notes.empty.body': 'Anote o que você quer lembrar durante a viagem. Você também pode vincular uma nota a um evento.',
@@ -1250,12 +1253,17 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.notes.filter.linked': 'Notas de eventos',
   'proplus.notes.filter.unlinked': 'Outras notas',
   'proplus.notes.filter.empty': 'Não há notas neste grupo.',
+  'proplus.notes.filter.chip': '{label} ({count})',
   'proplus.notes.row.event': 'Evento: {title}',
   'proplus.notes.row.pinned': 'Fixada',
   'proplus.notes.action.pin': 'Fixar',
   'proplus.notes.action.unpin': 'Desafixar',
   'proplus.notes.action.up': 'Subir',
   'proplus.notes.action.down': 'Descer',
+  'proplus.notes.a11y.pin': 'Fixar {title}',
+  'proplus.notes.a11y.unpin': 'Desafixar {title}',
+  'proplus.notes.a11y.up': 'Subir {title}',
+  'proplus.notes.a11y.down': 'Descer {title}',
   'proplus.notes.field.title': 'Título',
   'proplus.notes.field.title.placeholder': 'ex.: número da reserva do hotel',
   'proplus.notes.field.body': 'Texto da nota',
@@ -1277,6 +1285,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.notes.error.notFound': 'Nota não encontrada. Ela pode ter sido apagada',
   'proplus.notes.error.idDuplicate': 'Não foi possível salvar. Tente novamente',
   'proplus.notes.error.sortTargetNotFound': 'Não foi possível reordenar. Abra a lista novamente',
+  'proplus.notes.saveUnknown': 'Não foi possível confirmar se o último salvamento foi concluído. Seus dados não foram apagados. O salvamento está pausado; abra o app novamente.',
 
   // --- proplus.lists (W-15) ---
 

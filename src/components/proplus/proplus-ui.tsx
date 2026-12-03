@@ -1,7 +1,7 @@
 /** Pro+の画面で共通に使う小さな部品（注意書き・チップ・行）。既存の `theme/tokens.ts` の値だけを使う。 */
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, type PressableProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { useT, type TypedTranslator } from '@/i18n';
@@ -41,9 +41,21 @@ export function Notice({ children, tone = 'info' }: { children: ReactNode; tone?
   );
 }
 
-export function Chip({ label, selected, onPress }: { label: string; selected?: boolean; onPress: () => void }) {
+/**
+ * `accessibilityLabel`・`hitSlop` は省略できる（省略した画面の見た目・動きは変わらない）。同じ文字の小さなボタンが並ぶ一覧（メモの固定・上へ・下へ）で、
+ * 読み上げに対象の名前を足し、押せる範囲を広げる時に使う
+ */
+export function Chip({ label, selected, onPress, accessibilityLabel, hitSlop }: {
+  label: string; selected?: boolean; onPress: () => void; accessibilityLabel?: string; hitSlop?: PressableProps['hitSlop'];
+}) {
   return (
-    <Pressable onPress={onPress} style={[styles.chip, selected && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected }}>
+    <Pressable
+      onPress={onPress}
+      style={[styles.chip, selected && styles.chipOn]}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ selected }}
+      hitSlop={hitSlop}>
       <ThemedText style={[styles.chipText, selected && styles.chipTextOn]}>{label}</ThemedText>
     </Pressable>
   );

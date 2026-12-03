@@ -1243,8 +1243,11 @@ export const it: Record<MessageKey, DictValue> = {
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': 'Note di viaggio',
   'proplus.notes.edit.title': 'Nota',
+  'proplus.notes.edit.otherTrip': 'Questa nota appartiene al viaggio «{name}».',
+  'proplus.notes.edit.otherTripUnknown': 'Questa nota appartiene a un viaggio diverso da quello in uso.',
   'proplus.notes.subtitle': 'Note per {name}',
   'proplus.notes.pickTrip': 'Scegli un viaggio per scriverci delle note.',
+  'proplus.notes.pickTrip.readOnly': 'Scegli un viaggio per vedere le sue note.',
   'proplus.notes.add': 'Aggiungi nota',
   'proplus.notes.empty.title': 'Nessuna nota',
   'proplus.notes.empty.body': 'Annota ciò che vuoi ricordare durante il viaggio. Puoi anche collegare una nota a un evento.',
@@ -1253,12 +1256,17 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.notes.filter.linked': 'Note degli eventi',
   'proplus.notes.filter.unlinked': 'Altre note',
   'proplus.notes.filter.empty': 'Non ci sono note in questo gruppo.',
+  'proplus.notes.filter.chip': '{label} ({count})',
   'proplus.notes.row.event': 'Evento: {title}',
   'proplus.notes.row.pinned': 'Fissata',
   'proplus.notes.action.pin': 'Fissa',
   'proplus.notes.action.unpin': 'Non fissare più',
   'proplus.notes.action.up': 'Sposta su',
   'proplus.notes.action.down': 'Sposta giù',
+  'proplus.notes.a11y.pin': 'Fissa {title}',
+  'proplus.notes.a11y.unpin': 'Non fissare più {title}',
+  'proplus.notes.a11y.up': 'Sposta su {title}',
+  'proplus.notes.a11y.down': 'Sposta giù {title}',
   'proplus.notes.field.title': 'Titolo',
   'proplus.notes.field.title.placeholder': 'es. numero di prenotazione dell’hotel',
   'proplus.notes.field.body': 'Testo della nota',
@@ -1280,6 +1288,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.notes.error.notFound': 'Nota non trovata. Potrebbe essere stata eliminata',
   'proplus.notes.error.idDuplicate': 'Impossibile salvare. Riprova',
   'proplus.notes.error.sortTargetNotFound': 'Impossibile riordinare. Riapri l’elenco',
+  'proplus.notes.saveUnknown': 'Non è stato possibile confermare se l’ultimo salvataggio è andato a buon fine. I tuoi dati non sono stati eliminati. Il salvataggio è sospeso; riapri l’app.',
 
   // --- proplus.lists (W-15) ---
 

@@ -29,30 +29,31 @@ const LOADS = [
 
 test('一覧の状態：アクセス4 × 読み込み6 × deleteIncomplete × 旅行の有無の全組が、独立に書いた表と同じ', () => {
   let n = 0;
-  for (const access of ACCESS) for (const loadStatus of LOADS) for (const deleteIncomplete of [false, true]) for (const tripId of [null, 1]) {
+  for (const access of ACCESS) for (const loadStatus of LOADS) for (const deleteIncomplete of [false, true]) for (const saveUnknown of [false, true]) for (const tripId of [null, 1]) {
     n++;
-    const got = S.resolveNotesScreen({ access, loadStatus, deleteIncomplete, tripId });
-    const label = `${access}/${loadStatus.status}${loadStatus.reason ?? ''}/${deleteIncomplete}/${tripId}`;
+    const got = S.resolveNotesScreen({ access, loadStatus, deleteIncomplete, saveUnknown, tripId });
+    const label = `${access}/${loadStatus.status}${loadStatus.reason ?? ''}/${deleteIncomplete}/${saveUnknown}/${tripId}`;
     let want;
     if (access === 'hidden') want = { kind: 'hidden' };
     else if (loadStatus.status === 'loading') want = { kind: 'loading' }; // アクセスより先：読み込み中は失効した利用者が一時的に upsell に見える
     else if (loadStatus.status === 'blocked') want = { kind: 'blocked', reason: loadStatus.reason };
     else if (deleteIncomplete) want = { kind: 'blocked', reason: 'read_error' };
     else if (access === 'upsell') want = { kind: 'upsell' };
-    else if (tripId === null) want = { kind: 'noTrip' };
+    else if (tripId === null) want = { kind: 'noTrip', editable: access === 'full' && (loadStatus.status === 'ok' || loadStatus.status === 'empty') }; // 権限の上で書けるか（saveUnknown に依らない）
     else {
-      const editable = access === 'full' && (loadStatus.status === 'ok' || loadStatus.status === 'empty');
+      // 保存の結果が分からない間（saveUnknown）は、権限が full でも書き込みを止め、理由の案内を出す
+      const editable = access === 'full' && (loadStatus.status === 'ok' || loadStatus.status === 'empty') && !saveUnknown;
       const a = (v) => ({ add: v, save: v, delete: v, pin: v, move: v });
-      want = { kind: 'ready', editable, actions: a(editable) };
+      want = { kind: 'ready', tripId: 1, editable, actions: a(editable), notice: saveUnknown ? 'saveUnknown' : null };
     }
     assert.deepEqual(got, want, label);
   }
-  assert.equal(n, 4 * 6 * 2 * 2);
+  assert.equal(n, 4 * 6 * 2 * 2 * 2);
 });
 
 test('見るだけ（read_only）では追加・保存・削除・固定・並べ替えの操作が1つも出ない。操作が出るのは full × (ok・empty) だけ', () => {
   for (const access of ACCESS) for (const loadStatus of LOADS) {
-    const s = S.resolveNotesScreen({ access, loadStatus, deleteIncomplete: false, tripId: 1 });
+    const s = S.resolveNotesScreen({ access, loadStatus, deleteIncomplete: false, saveUnknown: false, tripId: 1 });
     const anyAction = s.kind === 'ready' && Object.values(s.actions).some(Boolean);
     const gate = Perm.canApplyProPlusOp(access, loadStatus); // store の入口と同じ組
     assert.equal(anyAction, gate, `${access}/${loadStatus.status}`);
@@ -60,18 +61,13 @@ test('見るだけ（read_only）では追加・保存・削除・固定・並�
   }
 });
 
-test('空の時の見せ方：書ける時は追加を促し、見るだけの時は「ありません」だけ', () => {
-  assert.equal(S.emptyKind(true), 'invite');
-  assert.equal(S.emptyKind(false), 'plain');
-});
-
 test('編集の状態：メモ id の有無 × 権限。見るだけは開けるが編集不可・追加の直接のリンクは denied・消えたメモは空のフォームにしない', () => {
   const { s, c } = seeded();
   const a = Notes.addNote(s, { tripId: 1, title: 'A' }, c).state;
   const id = a.notes[0].id;
   const dead = Notes.deleteNote(a, id, c).state;
-  const base = { deleteIncomplete: false, tripId: 1, notes: a.notes };
-  const form = (mode, editable) => ({ kind: 'form', mode, tripId: 1, editable, actions: editable ? S.NOTE_ACTIONS_ALL : S.NOTE_ACTIONS_NONE });
+  const base = { deleteIncomplete: false, saveUnknown: false, deleting: false, tripId: 1, notes: a.notes };
+  const form = (mode, editable) => ({ kind: 'form', mode, tripId: 1, editable, actions: editable ? S.NOTE_ACTIONS_ALL : S.NOTE_ACTIONS_NONE, notice: null });
   assert.deepEqual(S.resolveNoteEdit({ ...base, access: 'full', loadStatus: { status: 'ok' }, noteId: null }), form('create', true));
   assert.deepEqual(S.resolveNoteEdit({ ...base, access: 'full', loadStatus: { status: 'empty' }, noteId: null }), form('create', true));
   assert.deepEqual(S.resolveNoteEdit({ ...base, access: 'full', loadStatus: { status: 'ok' }, noteId: id }), form('edit', true));
@@ -223,14 +219,17 @@ test('並べ替え：固定の組の中・固定でない組の中で1つ上・�
   assert.equal(moveVisible(s, c, display(s), 'f', 'down'), null, '固定の最後は、固定でない組へ下がれない');
   assert.equal(moveVisible(s, c, display(s), 'a', 'up'), null, '固定でない先頭は、固定の組へ上がれない');
   assert.equal(moveVisible(s, c, display(s), 'e', 'down'), null);
-  // 各行で上下を出せるか（moveAvailability）と、動かせるか（planNoteMove）が同じ
+  // 一覧の見せ方（buildNotesListView）の「上へ」「下へ」の有無と、動かせるか（planNoteMove）が同じ。計画（afterId）も同じ
   const vis = Notes.listNotes(s, 1);
-  for (const n of vis) {
-    const av = S.moveAvailability(vis, n.id);
-    assert.equal(S.planNoteMove(vis, vis, n.id, 'up') !== null, av.up, `${n.title} up`);
-    assert.equal(S.planNoteMove(vis, vis, n.id, 'down') !== null, av.down, `${n.title} down`);
+  const view = S.buildNotesListView({ state: s, tripId: 1, filter: 'all', actions: S.NOTE_ACTIONS_ALL });
+  assert.deepEqual(view.items.map((i) => i.row.note.id), vis.map((n) => n.id));
+  for (const item of view.items) {
+    const n = item.row.note;
+    const up = S.planNoteMove(vis, vis, n.id, 'up');
+    const down = S.planNoteMove(vis, vis, n.id, 'down');
+    assert.deepEqual(item.up, up ? { id: n.id, afterId: up.afterId } : null, `${n.title} up`);
+    assert.deepEqual(item.down, down ? { id: n.id, afterId: down.afterId } : null, `${n.title} down`);
   }
-  assert.deepEqual(S.moveAvailability(vis, 'nope'), { up: false, down: false });
   assert.equal(S.planNoteMove(vis, vis, 'nope', 'up'), null);
 });
 
@@ -550,26 +549,23 @@ const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 const SCREENS = { notes: read('../../app/proplus/notes.tsx'), edit: read('../../app/proplus/notes-edit.tsx') };
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
 
-test('静的：画面は access を直接比べず・DB・課金・添付・リマインダー・検索・リストを持たず、maxLength を使わない', () => {
+test('静的：画面は DB・課金・添付・リマインダー・検索・リストを持たず、maxLength を使わない（access の使い方・結果の読み方は notes-screen-view.test.mjs）', () => {
   for (const [name, raw] of Object.entries(SCREENS)) {
     const src = stripComments(raw);
-    assert.equal(/access\s*[!=]==?\s*['"]/.test(src), false, `${name}: access === … を書かない（§6-1）`);
     assert.equal(/@\/db\b|purchases|revenuecat|feature-flags|@\/lib\/fx|\/currencies/i.test(src), false, `${name}: 触れない領域`);
     // 添付は「削除の確認に件数を出す」読み取り（設計書 D-28）だけ。足す・消す・開く機能は持たない
     const bare = src.replace(/liveAttachmentCount|data\.attachments|bodyAttachments|useLocalSearchParams/g, '');
-    assert.equal(/attachment|reminder|search|listItem|packing|shopping/i.test(bare), false, `${name}: 他の単位の機能を作らない`);
+    assert.equal(/attachment|reminder|search|\blistItems?\b|packing|shopping/i.test(bare), false, `${name}: 他の単位の機能を作らない`);
     assert.equal(/maxLength/.test(src), false, `${name}: maxLength は UTF-16 で数える。コードポイントの検査を使う`);
-    assert.equal(/\bawait\b[^;]*\bproPlusOps\b/.test(src), false);
   }
   assert.match(SCREENS.notes, /resolveNotesScreen/);
   assert.match(SCREENS.edit, /resolveNoteEdit/);
-  assert.match(SCREENS.edit, /canSubmitDraft/);
 });
 
 test('静的：画面で使う proplus.notes.* のキーが、全13言語の辞書にある（辞書の外に文言を書かない）', () => {
   const files = [SCREENS.notes, SCREENS.edit, read('./notes-screen-core.ts'), read('./notes-ops-core.ts'), read('../../app/proplus/index.tsx'), read('../../app/proplus/_layout.tsx')];
   const used = new Set();
-  for (const f of files) for (const m of stripComments(f).matchAll(/'(proplus\.notes\.[A-Za-z.]+)'/g)) used.add(m[1]);
+  for (const f of files) for (const m of stripComments(f).matchAll(/'(proplus\.notes\.[A-Za-z0-9.]+)'/g)) used.add(m[1]);
   assert.ok(used.size >= 25, `使うキーが少なすぎる: ${used.size}`);
   for (const key of used) for (const lang of APP_LANGUAGES) assert.ok(Object.hasOwn(DICTIONARIES[lang], key), `${lang} に ${key} が無い`);
   // 辞書の W-14 の区切りの下の proplus.notes.* が、使われている（未使用の文言を残さない）か、issue の対応表にある

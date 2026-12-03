@@ -1242,8 +1242,11 @@ export const vi: Record<MessageKey, DictValue> = {
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': 'Ghi chú chuyến đi',
   'proplus.notes.edit.title': 'Ghi chú',
+  'proplus.notes.edit.otherTrip': 'Ghi chú này thuộc chuyến đi “{name}”.',
+  'proplus.notes.edit.otherTripUnknown': 'Ghi chú này thuộc một chuyến đi khác với chuyến đi đang dùng.',
   'proplus.notes.subtitle': 'Ghi chú của {name}',
   'proplus.notes.pickTrip': 'Chọn một chuyến đi để viết ghi chú cho chuyến đi đó.',
+  'proplus.notes.pickTrip.readOnly': 'Chọn một chuyến đi để xem ghi chú của chuyến đi đó.',
   'proplus.notes.add': 'Thêm ghi chú',
   'proplus.notes.empty.title': 'Chưa có ghi chú nào',
   'proplus.notes.empty.body': 'Ghi lại những điều bạn muốn nhớ trong chuyến đi. Bạn cũng có thể gắn ghi chú với một sự kiện.',
@@ -1252,12 +1255,17 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.notes.filter.linked': 'Ghi chú của sự kiện',
   'proplus.notes.filter.unlinked': 'Ghi chú khác',
   'proplus.notes.filter.empty': 'Không có ghi chú nào trong nhóm này.',
+  'proplus.notes.filter.chip': '{label} ({count})',
   'proplus.notes.row.event': 'Sự kiện: {title}',
   'proplus.notes.row.pinned': 'Đã ghim',
   'proplus.notes.action.pin': 'Ghim',
   'proplus.notes.action.unpin': 'Bỏ ghim',
   'proplus.notes.action.up': 'Lên',
   'proplus.notes.action.down': 'Xuống',
+  'proplus.notes.a11y.pin': 'Ghim {title}',
+  'proplus.notes.a11y.unpin': 'Bỏ ghim {title}',
+  'proplus.notes.a11y.up': 'Chuyển {title} lên',
+  'proplus.notes.a11y.down': 'Chuyển {title} xuống',
   'proplus.notes.field.title': 'Tiêu đề',
   'proplus.notes.field.title.placeholder': 'Ví dụ: mã đặt phòng khách sạn',
   'proplus.notes.field.body': 'Nội dung ghi chú',
@@ -1279,6 +1287,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.notes.error.notFound': 'Không tìm thấy ghi chú. Có thể ghi chú đã bị xóa',
   'proplus.notes.error.idDuplicate': 'Không thể lưu. Vui lòng thử lại',
   'proplus.notes.error.sortTargetNotFound': 'Không thể sắp xếp lại. Vui lòng mở lại danh sách',
+  'proplus.notes.saveUnknown': 'Không thể xác nhận lần lưu gần nhất đã hoàn tất hay chưa. Dữ liệu của bạn không bị xóa. Việc lưu đã tạm dừng; hãy mở lại ứng dụng.',
 
   // --- proplus.lists (W-15) ---
 

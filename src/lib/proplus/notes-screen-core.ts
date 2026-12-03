@@ -11,10 +11,17 @@
  * 2. `loading`：読み込み中。**アクセスより先に見る**（読み込み中の失効した利用者は一時的に `upsell` に見える：§6-3 の 4）
  * 3. `blocked`：読み込めない（理由つき）。PX-06 の途中（`deleteIncomplete`）も同じ扱い。メモの中身は出さない
  * 4. `upsell`：Pro+ でなくデータも無い。メモの中身を出さず、案内だけ
- * 5. `noTrip`：使用中の旅行が無い（旅行を選ぶ案内）
- * 6. `ready`：一覧。`editable`（`full` かつ書ける読み込みの状態）の時だけ追加・編集・削除・固定・並べ替えの操作を出す
+ * 5. `noTrip`：使用中の旅行が無い（旅行を選ぶ案内。書ける人にだけ「書けます」と言う：`noTripMessageKey`）
+ * 6. `ready`：一覧。`editable`（`full` かつ書ける読み込みの状態）の時だけ追加・編集・削除・固定・並べ替えの操作を出す。
+ *    **保存の結果が分からない間（`saveUnknown`）は書き込みを止める**（store の入口が止めるので、操作を出すと全部「保存できません」になる）ので、
+ *    操作を出さず、理由の案内（`notice`）を出す。メモの中身は読める（メモリはひとつ前の状態に戻してある）
+ *
+ * 画面から分岐を出す（W-14 の独立検品 中②）：一覧の行・操作の出し分け（`buildNotesListView`）、編集の部品の出し分け（`noteFormControls`）、
+ * 保存・固定・並べ替えの入力は `notes-ops-core.ts` の `buildSaveOp`・`buildPinOp`・`buildMoveOp`。`apply` の結果から「戻る・残る」を決めるのは
+ * `screen-flow-core.ts`（メモ以外の画面と共通）。
  */
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
+import type { MessageKey } from '@/i18n';
 
 import type { ProPlusAccess } from './proplus-access-core';
 import { listNotes } from './proplus-notes-core';
@@ -37,21 +44,31 @@ export type NotesScreenInput = {
   loadStatus: ProPlusLoadStatus;
   /** store の `deleteIncomplete`（PX-06 の途中。データを使わず・書かない） */
   deleteIncomplete: boolean;
+  /** store の `saveUnknown`（直前の保存の結果が分からない。次の `load` が成功するまで書き込みを止めている。メモリは前の状態） */
+  saveUnknown: boolean;
   /** 使用中の旅行（無ければ null） */
   tripId: number | null;
 };
+
+/** 書き込みを止めている理由の案内（見るだけの案内〈AccessNotice〉とは別。権限は `full` のままで、一時的に止まっている） */
+export type NotesWriteNotice = 'saveUnknown';
 
 export type NotesScreenState =
   | { kind: 'hidden' }
   | { kind: 'loading' }
   | { kind: 'blocked'; reason: ProPlusBlockedReason }
   | { kind: 'upsell' }
-  | { kind: 'noTrip' }
-  | { kind: 'ready'; editable: boolean; actions: NoteActions };
+  /** `editable`：権限の上で書ける人か（旅行を選べば書ける人にだけ「書けます」と案内する：`noTripMessageKey`） */
+  | { kind: 'noTrip'; editable: boolean }
+  /** `tripId`：使用中の旅行（一覧に出す旅行） */
+  | { kind: 'ready'; tripId: number; editable: boolean; actions: NoteActions; notice: NotesWriteNotice | null };
 
-/** 書き込める組か：権限の表（§6-2 の `note` の行）と store の入口の組（`canApplyProPlusOp`）の両方を満たす時だけ */
-export function canEditNotes(access: ProPlusAccess, loadStatus: ProPlusLoadStatus, deleteIncomplete: boolean): boolean {
-  return !deleteIncomplete && proPlusCapability(access, 'note').edit && canApplyProPlusOp(access, loadStatus);
+/**
+ * 書き込める組か：権限の表（§6-2 の `note` の行）と store の入口の組（`canApplyProPlusOp`）の両方を満たし、
+ * PX-06 の途中でなく、保存の結果が分からない状態でもない時だけ
+ */
+export function canEditNotes(access: ProPlusAccess, loadStatus: ProPlusLoadStatus, deleteIncomplete: boolean, saveUnknown: boolean): boolean {
+  return !deleteIncomplete && !saveUnknown && proPlusCapability(access, 'note').edit && canApplyProPlusOp(access, loadStatus);
 }
 
 export function resolveNotesScreen(i: NotesScreenInput): NotesScreenState {
@@ -60,44 +77,62 @@ export function resolveNotesScreen(i: NotesScreenInput): NotesScreenState {
   if (i.loadStatus.status === 'blocked') return { kind: 'blocked', reason: i.loadStatus.reason };
   if (i.deleteIncomplete) return { kind: 'blocked', reason: 'read_error' };
   if (i.access === 'upsell') return { kind: 'upsell' };
-  if (i.tripId === null) return { kind: 'noTrip' };
-  const editable = canEditNotes(i.access, i.loadStatus, i.deleteIncomplete);
-  return { kind: 'ready', editable, actions: editable ? NOTE_ACTIONS_ALL : NOTE_ACTIONS_NONE };
+  if (i.tripId === null) return { kind: 'noTrip', editable: canEditNotes(i.access, i.loadStatus, i.deleteIncomplete, false) };
+  const editable = canEditNotes(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);
+  return { kind: 'ready', tripId: i.tripId, editable, actions: editable ? NOTE_ACTIONS_ALL : NOTE_ACTIONS_NONE, notice: i.saveUnknown ? 'saveUnknown' : null };
 }
 
-/** 一覧の空の時の見せ方：書ける時は追加を促す文、見るだけの時は「ありません」だけ */
-export function emptyKind(editable: boolean): 'invite' | 'plain' {
-  return editable ? 'invite' : 'plain';
+/** 旅行を選ぶ案内の文：書ける人には「書けます」、見るだけの人には「表示されます」（書けない人に書けると言わない） */
+export function noTripMessageKey(editable: boolean): MessageKey {
+  return editable ? 'proplus.notes.pickTrip' : 'proplus.notes.pickTrip.readOnly';
 }
+
+/** 書き込みを止めている理由の案内の文（辞書のキー） */
+export const WRITE_NOTICE_KEYS: Record<NotesWriteNotice, MessageKey> = { saveUnknown: 'proplus.notes.saveUnknown' };
 
 /** 編集の画面の状態。`id` を渡した時にメモが無い（削除された・別の端末で消えた）なら、空の追加フォームにせず `notFound` */
 export type NoteEditState =
   | { kind: 'hidden' } | { kind: 'loading' } | { kind: 'blocked'; reason: ProPlusBlockedReason } | { kind: 'upsell' } | { kind: 'noTrip' }
   | { kind: 'notFound' }
-  /** 見るだけの利用者が追加の画面を直接開いた（ディープリンク）。フォームを出さず、閲覧のみの案内だけ */
+  /** 見るだけの利用者が追加の画面を直接開いた（ディープリンク）。**旅行の有無より先に判定する**。フォームを出さず、閲覧のみの案内だけ */
   | { kind: 'denied' }
-  | { kind: 'form'; mode: 'create' | 'edit'; tripId: number; editable: boolean; actions: NoteActions };
+  | { kind: 'form'; mode: 'create' | 'edit'; tripId: number; editable: boolean; actions: NoteActions; notice: NotesWriteNotice | null };
 
-export function resolveNoteEdit(i: NotesScreenInput & { noteId: string | null; notes: readonly TripNote[] }): NoteEditState {
+/**
+ * 編集の画面の状態。
+ * - `deleting`：このメモの削除を保存している最中。**保存の途中でメモは一度「無い」状態になり、失敗すると戻る**（engine は書いてから、失敗したら戻す）。
+ *   その間にフォームを畳むと、戻った時に作り直されて失敗の理由が消えるので、削除済みの行も同じメモとして扱い、フォームを保つ（権限・読み込みの状態は今のまま計算する）
+ */
+export function resolveNoteEdit(i: NotesScreenInput & { noteId: string | null; notes: readonly TripNote[]; deleting: boolean }): NoteEditState {
   const base = resolveNotesScreen(i);
-  if (base.kind !== 'ready') {
-    // 編集の画面は、追加の時だけ旅行が要る。メモを開く時は、メモの旅行を使う（`noTrip` にしない）
-    if (!(base.kind === 'noTrip' && i.noteId !== null)) return base;
+  if (base.kind === 'noTrip') {
+    // 追加（メモの id なし）は、旅行が要る。**見るだけの人は、旅行が無くても先に denied**（「書けます」と案内しない）。メモを開く時は、メモの旅行を使う
+    if (i.noteId === null) return base.editable ? { kind: 'noTrip' } : { kind: 'denied' };
+  } else if (base.kind !== 'ready') {
+    return base;
   }
-  const editable = canEditNotes(i.access, i.loadStatus, i.deleteIncomplete);
+  const editable = canEditNotes(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);
+  const actions = editable ? NOTE_ACTIONS_ALL : NOTE_ACTIONS_NONE;
+  const notice: NotesWriteNotice | null = i.saveUnknown ? 'saveUnknown' : null;
   if (i.noteId === null) {
-    if (!editable || i.tripId === null) return { kind: 'denied' };
-    return { kind: 'form', mode: 'create', tripId: i.tripId, editable, actions: NOTE_ACTIONS_ALL };
+    if ((!editable && notice === null) || i.tripId === null) return { kind: 'denied' };
+    return { kind: 'form', mode: 'create', tripId: i.tripId, editable, actions, notice };
   }
-  const cur = i.notes.find((n) => n.id === i.noteId && isLive(n));
+  const cur = i.notes.find((n) => n.id === i.noteId && (isLive(n) || i.deleting));
   if (!cur) return { kind: 'notFound' };
-  return { kind: 'form', mode: 'edit', tripId: cur.tripId, editable, actions: editable ? NOTE_ACTIONS_ALL : NOTE_ACTIONS_NONE };
+  return { kind: 'form', mode: 'edit', tripId: cur.tripId, editable, actions, notice };
 }
 
 // ─── 一覧 ──────────────────────────────────────────────────────────────────────────
 
 export type NoteFilter = 'all' | 'linked' | 'unlinked';
 export const NOTE_FILTERS: readonly NoteFilter[] = ['all', 'linked', 'unlinked'];
+/** 絞り込みの名前の辞書のキー。チップの文は `proplus.notes.filter.chip`（`{label}` `{count}`）で組む（辞書の外で連ねない） */
+export const NOTE_FILTER_LABELS: Record<NoteFilter, MessageKey> = {
+  all: 'proplus.notes.filter.all',
+  linked: 'proplus.notes.filter.linked',
+  unlinked: 'proplus.notes.filter.unlinked',
+};
 
 export type NoteRow = {
   note: TripNote;
@@ -177,14 +212,76 @@ export function planNoteMove(
   return { afterId: at === 0 ? null : ordered[at - 1].id };
 }
 
-/** 行ごとの「上へ」「下へ」を出せるか（組の端では出さない） */
-export function moveAvailability(visible: readonly TripNote[], id: string): { up: boolean; down: boolean } {
-  const cur = visible.find((n) => n.id === id);
-  if (!cur) return { up: false, down: false };
-  const group = visible.filter((n) => n.pinned === cur.pinned);
-  const idx = group.findIndex((n) => n.id === id);
-  return { up: idx > 0, down: idx >= 0 && idx < group.length - 1 };
+// ─── 一覧の見せ方（行ごとの操作の出し分け。画面はこの結果を描くだけ） ──────────────────────────
+
+/** 1つの並べ替え（`moveNote(id, afterId)` へそのまま渡す。`afterId` が null なら先頭へ） */
+export type NoteMovePlan = { id: string; afterId: string | null };
+
+export type NoteListItem = {
+  row: NoteRow;
+  /** 固定のボタン。権限が無ければ null。`pinned`：今は固定中（押すと外れる） */
+  pin: { pinned: boolean; label: MessageKey; a11y: MessageKey } | null;
+  /** 「上へ」「下へ」。権限が無い・組の端なら null。あれば計画（`afterId` つき）をそのまま持つ */
+  up: NoteMovePlan | null;
+  down: NoteMovePlan | null;
+};
+
+export type NotesListView = {
+  /** 使用中の旅行のメモ全部（絞り込みの前） */
+  rows: NoteRow[];
+  counts: Record<NoteFilter, number>;
+  /** 絞り込みのチップ（名前の辞書のキーと件数）。`selected` は今の絞り込み */
+  filters: { filter: NoteFilter; label: MessageKey; count: number; selected: boolean }[];
+  /** 絞り込みの後の行。操作は権限（`actions`）で出し分けてある */
+  items: NoteListItem[];
+  /** メモが1件も無い時の見せ方（書ける時は追加を促す文・見るだけの時は「ありません」だけ）。1件でもあれば null */
+  empty: 'invite' | 'plain' | null;
+  /** メモはあるが、この絞り込みでは0件 */
+  filterEmpty: boolean;
+  showAdd: boolean;
+};
+
+/**
+ * 一覧の全部の決め：**使用中の旅行のメモだけ**を、固定が先・並びの順に、絞り込んで、行ごとの操作（固定・上へ・下へ）を権限で出し分ける。
+ * 並べ替えの計画（`afterId`）はここで作る（画面が `planNoteMove` の引数を並べ替えない）。権限が無ければ操作は1つも出ない
+ */
+export function buildNotesListView(args: {
+  state: Pick<ProPlusStateV2, 'notes' | 'events'>; tripId: number; filter: NoteFilter; actions: NoteActions;
+}): NotesListView {
+  const rows = buildNoteRows(args.state, args.tripId);
+  const shown = filterNoteRows(rows, args.filter);
+  const shownNotes = shown.map((r) => r.note);
+  const allNotes = rows.map((r) => r.note);
+  const counts = noteFilterCounts(rows);
+  const items = shown.map((row): NoteListItem => ({
+    row,
+    pin: args.actions.pin
+      ? {
+        pinned: row.note.pinned,
+        label: row.note.pinned ? 'proplus.notes.action.unpin' : 'proplus.notes.action.pin',
+        a11y: row.note.pinned ? 'proplus.notes.a11y.unpin' : 'proplus.notes.a11y.pin',
+      }
+      : null,
+    up: args.actions.move ? withId(row.note.id, planNoteMove(shownNotes, allNotes, row.note.id, 'up')) : null,
+    down: args.actions.move ? withId(row.note.id, planNoteMove(shownNotes, allNotes, row.note.id, 'down')) : null,
+  }));
+  return {
+    rows,
+    counts,
+    filters: NOTE_FILTERS.map((f) => ({ filter: f, label: NOTE_FILTER_LABELS[f], count: counts[f], selected: f === args.filter })),
+    items,
+    empty: rows.length === 0 ? (args.actions.add ? 'invite' : 'plain') : null,
+    filterEmpty: rows.length > 0 && items.length === 0,
+    showAdd: args.actions.add,
+  };
 }
+
+function withId(id: string, plan: { afterId: string | null } | null): NoteMovePlan | null {
+  return plan ? { id, afterId: plan.afterId } : null;
+}
+
+/** 小さな操作（固定・上へ・下へ）の押せる範囲を広げる量。見た目は約31pt（文字13pt＋上下の余白7pt）なので、上下に8ptずつで約47pt（≥44pt） */
+export const NOTE_ACTION_HIT_SLOP = { top: 8, bottom: 8, left: 6, right: 6 } as const;
 
 // ─── 入力（下書き）の検査・文字数の残り ─────────────────────────────────────────────────
 
@@ -236,6 +333,82 @@ export function canSubmitDraft(args: { editable: boolean; saving: boolean; draft
 
 export function sameDraft(a: NoteDraft, b: NoteDraft): boolean {
   return a.title === b.title && a.body === b.body && a.pinned === b.pinned && a.eventId === b.eventId;
+}
+
+// ─── 編集の部品の出し分け（画面はこの結果を描くだけ） ─────────────────────────────────────
+
+export type NoteFormControls = {
+  /** 題名・本文・固定のスイッチ・予定のチップを触れるか（見るだけ・保存の結果が分からない間は触れない） */
+  fieldsEditable: boolean;
+  /** 題名・本文を入力欄でなく、選んでコピーできる文字として出す（見るだけ：予約番号などを写せるように） */
+  asText: boolean;
+  /** 本文のブロックを出すか（文字として出す時、本文が空なら見出しだけを残さない） */
+  showBody: boolean;
+  /** 文字数の残りを出すか（触れる時だけ） */
+  showCounters: boolean;
+  showSave: boolean;
+  /** 保存の押せる・押せない（`canSubmitDraft`） */
+  saveEnabled: boolean;
+  /** 保存ボタンの名前：編集は「保存」、追加は「追加」 */
+  saveLabel: MessageKey;
+  showDelete: boolean;
+  deleteEnabled: boolean;
+};
+
+export function noteFormControls(a: {
+  mode: 'create' | 'edit'; editable: boolean; actions: NoteActions; busy: boolean; draft: NoteDraft; original: NoteDraft | null;
+}): NoteFormControls {
+  return {
+    fieldsEditable: a.editable,
+    asText: !a.editable,
+    showBody: a.editable || a.draft.body !== '',
+    showCounters: a.editable,
+    showSave: a.actions.save,
+    saveEnabled: canSubmitDraft({ editable: a.editable, saving: a.busy, draft: a.draft, original: a.original }),
+    saveLabel: a.mode === 'edit' ? 'common.save' : 'proplus.ui.add',
+    showDelete: a.mode === 'edit' && a.actions.delete,
+    deleteEnabled: !a.busy,
+  };
+}
+
+/** 下書きを変える（入力・スイッチ・予定のチップは全部これを通る）。**触れない時は変えない**（見るだけで、どこかの部品から値が変わらないように） */
+export function applyDraftPatch(draft: NoteDraft, patch: Partial<NoteDraft>, fieldsEditable: boolean): NoteDraft {
+  return fieldsEditable ? { ...draft, ...patch } : draft;
+}
+
+/** フォームを開いた時の下書き（編集：そのメモ。予定が消えて古い `eventId` が残っていれば結びつけなしとして読む）。追加なら、またはメモが無ければ null */
+export function openNoteDraft(noteId: string | null, notes: readonly TripNote[], events: readonly TripEvent[]): NoteDraft | null {
+  if (noteId === null) return null;
+  const cur = notes.find((n) => n.id === noteId && isLive(n));
+  return cur ? draftFromNote(cur, events) : null;
+}
+
+/**
+ * 追加の画面が使う旅行：**開いた時の旅行に固定する**（最初に分かった使用中の旅行。途中で使用中の旅行が変わっても、別の旅行へ保存しない）。
+ * 開いた時にまだ旅行が決まっていなければ（起動の直後）、最初に決まった旅行
+ */
+export function pinOpenedTripId(pinned: number | null, activeTripId: number | null): number | null {
+  return pinned ?? activeTripId;
+}
+
+/**
+ * 選ばれている予定のチップ。**下書きの `eventId` が今の予定の候補に無ければ（編集中に結びつけた予定が消えた）、「予定に結びつけない」を選ばれたものとして出す**
+ * （どれも選ばれていない見た目にしない。保存の `eventId` も `normalizeEventId` で null になる）。null＝「結びつけない」
+ */
+export function selectedEventChoice(eventId: string | null, choices: readonly EventChoice[]): string | null {
+  return eventId !== null && choices.some((c) => c.id === eventId) ? eventId : null;
+}
+
+/**
+ * このフォームのメモの旅行が、使用中の旅行と違う時の案内（他の旅行のメモを id で直接開いた時。保存は、そのメモ自身の旅行に書く）。
+ * 同じ旅行なら null。違えば案内（使用中の旅行が無い時も）。`trips` に無ければ名前は null（アーカイブ済み・消えた旅行）
+ */
+export function otherTripNotice(args: {
+  formTripId: number; activeTripId: number | null; trips: readonly { id: number; name: string }[];
+}): { name: string | null } | null {
+  if (args.activeTripId === args.formTripId) return null;
+  const name = args.trips.find((t) => t.id === args.formTripId)?.name ?? null;
+  return { name: name !== null && name.trim() !== '' ? name : null };
 }
 
 // ─── 予定との結びつき ────────────────────────────────────────────────────────────────
