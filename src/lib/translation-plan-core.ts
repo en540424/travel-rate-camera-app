@@ -428,3 +428,35 @@ export function memoSourceGroups(lines: readonly string[], plan: TranslationPlan
   });
   return groups;
 }
+
+// MARK: - 訳先の読み込み（U3 の hook が結ぶ判断。純粋な関数だけ。読み込みの入れ物は supported-languages-store.ts）
+
+/** 端末の翻訳環境（`getTranslationEnvironment()` の戻り値の形） */
+export type TranslationEnvironmentLike = { osSupported: boolean; supportedLanguages: readonly string[] };
+
+/**
+ * 端末の翻訳環境 → 対応言語の一覧（`resolveTranslationTarget` の supported）。
+ * OS が非対応（iOS 18 未満・native が読めない・iOS 以外）・環境が無い・一覧が空（取得の失敗）は **null**
+ * （空の配列を「対応言語が無い」と読まない。null も空もコアでは同じ「まだ読めていない」扱い）
+ */
+export function supportedFromEnvironment(env: TranslationEnvironmentLike | null | undefined): readonly string[] | null {
+  if (env == null || env.osSupported !== true) return null;
+  const list = env.supportedLanguages;
+  if (!Array.isArray(list)) return null;
+  const strings = list.filter((id): id is string => typeof id === 'string' && id.length > 0);
+  return strings.length > 0 ? strings : null;
+}
+
+/** 読み込みの状態。ready が偽（読み込み中）の間の supported は null */
+export type SupportedLanguagesSnapshot = { readonly ready: false; readonly supported: null } | { readonly ready: true; readonly supported: readonly string[] | null };
+
+/** hook が返す物：訳先（null＝翻訳しない）・読み込みが済んだか・端末の一覧 */
+export type TranslationTargetState = { target: TranslationTarget; ready: boolean; supported: readonly string[] | null };
+
+/**
+ * 表示言語と読み込みの状態から訳先を決める。読み込み中（ready が偽）は supported＝null で決める
+ * （表示 ja は常に ja。ja 以外は表示言語そのもの。読み込みが済んで英語への切り替え・null になることがある → 呼ぶ側は ready を見る）
+ */
+export function translationTargetState(display: AppLanguage, snapshot: SupportedLanguagesSnapshot): TranslationTargetState {
+  return { target: resolveTranslationTarget(display, snapshot.supported), ready: snapshot.ready, supported: snapshot.supported };
+}

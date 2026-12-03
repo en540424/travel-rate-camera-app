@@ -689,13 +689,211 @@ test('構造：translation-plan-core.ts は画面・hook・サービスを impor
   equal((code.match(/resolveSourceLanguageForText\(/g) ?? []).length, 1);
 });
 
-test('U2 は画面につながない：translation-plan-core を呼ぶのはテストだけ（U4 で配線する）', () => {
+test('U2 は画面につながない：translation-plan-core を呼ぶのはテストと U3 の入れ物・hook だけ（U4 で配線する）', () => {
   const users = [];
   for (const file of walk(SRC)) {
     if (/\.test\.mjs$/.test(file) || file.endsWith('translation-plan-core.ts')) continue;
-    if (readFileSync(file, 'utf8').includes('translation-plan-core')) users.push(file);
+    if (readFileSync(file, 'utf8').includes('translation-plan-core')) users.push(file.slice(SRC.length).replace(/\\/g, '/'));
   }
-  deepEqual(users, []);
+  deepEqual(users.sort(), ['hooks/use-translation-target.ts', 'lib/supported-languages-store.ts']);
+});
+
+// ─── U3：訳先の読み込み（判断を実行する試験 ＋ hook の構造） ─────────────────────────
+
+const { supportedFromEnvironment, translationTargetState } = core;
+const { createSupportedLanguagesStore } = await import('./supported-languages-store.ts');
+
+const shownTarget = (state) => (state.target == null ? null : [state.target.language, state.target.deviceId, state.target.fallbackFrom]);
+const envOf = (osSupported, supportedLanguages) => async () => ({ osSupported, supportedLanguages });
+
+test('supportedFromEnvironment：OS 非対応・環境なし・空の一覧（取得の失敗）は null。空の配列を「対応言語が無い」と読まない', () => {
+  deepEqual(supportedFromEnvironment({ osSupported: true, supportedLanguages: ['en', 'ko'] }), ['en', 'ko']);
+  equal(supportedFromEnvironment({ osSupported: false, supportedLanguages: [] }), null);
+  equal(supportedFromEnvironment({ osSupported: false, supportedLanguages: ['en', 'ko'] }), null);
+  equal(supportedFromEnvironment({ osSupported: true, supportedLanguages: [] }), null);
+  equal(supportedFromEnvironment(null), null);
+  equal(supportedFromEnvironment(undefined), null);
+  equal(supportedFromEnvironment({ osSupported: true, supportedLanguages: null }), null);
+  equal(supportedFromEnvironment({ osSupported: true, supportedLanguages: 'en' }), null);
+  deepEqual(supportedFromEnvironment({ osSupported: true, supportedLanguages: ['en', '', 7, null, 'ko'] }), ['en', 'ko']);
+  equal(supportedFromEnvironment({ osSupported: true, supportedLanguages: ['', 7] }), null);
+});
+
+test('訳先の決定（実行）：表示言語が対応言語にある／無い／どちらも無い・読み取りが失敗・OS 非対応・読み込み中', async () => {
+  const run = async (display, read) => {
+    const store = createSupportedLanguagesStore(read);
+    const before = translationTargetState(display, store.getSnapshot());
+    await store.load();
+    return { before, after: translationTargetState(display, store.getSnapshot()) };
+  };
+  // 表示言語が対応言語にある
+  let r = await run('ko', envOf(true, ['en', 'ko', 'ja']));
+  deepEqual(shownTarget(r.after), ['ko', 'ko', null]);
+  equal(r.after.ready, true);
+  deepEqual(r.after.supported, ['en', 'ko', 'ja']);
+  // 地域つき識別子
+  r = await run('zh-Hant', envOf(true, ['zh', 'zh-TW', 'en']));
+  deepEqual(shownTarget(r.after), ['zh-Hant', 'zh-TW', null]);
+  // 表示言語が無い → 英語へ
+  r = await run('th', envOf(true, ['zh-TW', 'en', 'ja']));
+  deepEqual(shownTarget(r.after), ['en', 'en', 'th']);
+  // どちらも無い → 翻訳しない
+  r = await run('id', envOf(true, ['ja', 'ko']));
+  equal(r.after.target, null);
+  equal(r.after.ready, true);
+  // 読み取りが失敗（reject・同期の例外）→ 一覧 null・表示言語のまま
+  r = await run('th', async () => {
+    throw new Error('native');
+  });
+  deepEqual(shownTarget(r.after), ['th', 'th', null]);
+  equal(r.after.ready, true);
+  equal(r.after.supported, null);
+  r = await run('en', () => {
+    throw new Error('sync');
+  });
+  deepEqual(shownTarget(r.after), ['en', 'en', null]);
+  equal(r.after.ready, true);
+  // OS 非対応（iOS 18 未満）・取得の失敗（空）→ null
+  r = await run('th', envOf(false, []));
+  deepEqual(shownTarget(r.after), ['th', 'th', null]);
+  equal(r.after.supported, null);
+  r = await run('th', envOf(true, []));
+  equal(r.after.supported, null);
+  // 読み込み中：ready は偽・一覧は null・表示言語のまま
+  r = await run('th', envOf(true, ['en', 'ja']));
+  equal(r.before.ready, false);
+  equal(r.before.supported, null);
+  deepEqual(shownTarget(r.before), ['th', 'th', null]);
+  // 表示 ja はどの状態でも ja（今の動きを変えない）
+  for (const read of [envOf(true, ['en', 'ko']), envOf(true, ['de']), envOf(false, []), envOf(true, []), async () => { throw new Error('x'); }]) {
+    r = await run('ja', read);
+    deepEqual(shownTarget(r.before), ['ja', 'ja', null]);
+    deepEqual(shownTarget(r.after), ['ja', 'ja', null]);
+  }
+});
+
+test('訳先の決定（実行）：表示言語が変わったら、覚えた一覧で決め直す（読み直さない）', async () => {
+  let reads = 0;
+  const store = createSupportedLanguagesStore(async () => {
+    reads += 1;
+    return { osSupported: true, supportedLanguages: ['en', 'ko', 'ja'] };
+  });
+  await store.load();
+  const snapshot = store.getSnapshot();
+  const sequence = ['ko', 'th', 'ja', 'id', 'en', 'zh-Hans', 'ko'].map((display) => shownTarget(translationTargetState(display, snapshot)));
+  deepEqual(sequence, [['ko', 'ko', null], ['en', 'en', 'th'], ['ja', 'ja', null], ['en', 'en', 'id'], ['en', 'en', null], ['en', 'en', 'zh-Hans'], ['ko', 'ko', null]]);
+  equal(reads, 1);
+  // 同じ入力は同じ結果（読み込み前後でも、一覧が同じなら同じ）
+  deepEqual(translationTargetState('ko', snapshot), translationTargetState('ko', snapshot));
+});
+
+test('入れ物：読みは1回だけ・何度 load しても同じ Promise・失敗も1回で覚える（再試行しない）・状態は変わるまで同じ参照', async () => {
+  let reads = 0;
+  const store = createSupportedLanguagesStore(async () => {
+    reads += 1;
+    return { osSupported: true, supportedLanguages: ['en'] };
+  });
+  const first = store.getSnapshot();
+  equal(store.getSnapshot(), first, '読み込み中は同じ参照');
+  deepEqual(first, { ready: false, supported: null });
+  const p1 = store.load();
+  const p2 = store.load();
+  equal(p1, p2);
+  await p1;
+  await store.load();
+  equal(reads, 1);
+  const done = store.getSnapshot();
+  equal(store.getSnapshot(), done, '読み込み後も同じ参照');
+  notEqual(done, first);
+  deepEqual(done, { ready: true, supported: ['en'] });
+  // 失敗
+  let failReads = 0;
+  const failing = createSupportedLanguagesStore(async () => {
+    failReads += 1;
+    throw new Error('x');
+  });
+  await failing.load();
+  await failing.load();
+  equal(failReads, 1);
+  deepEqual(failing.getSnapshot(), { ready: true, supported: null });
+});
+
+test('入れ物：読み込みが済んだ時に購読者へ1回だけ知らせる・購読を外した者には知らせない', async () => {
+  const store = createSupportedLanguagesStore(envOf(true, ['en', 'ko']));
+  let a = 0;
+  let b = 0;
+  const offA = store.subscribe(() => {
+    a += 1;
+  });
+  store.subscribe(() => {
+    b += 1;
+  });
+  offA();
+  equal(a + b, 0);
+  await store.load();
+  await store.load();
+  equal(a, 0);
+  equal(b, 1);
+});
+
+const HOOK_FILE = 'hooks/use-translation-target.ts';
+const hookCode = () => strip(read(`../${HOOK_FILE}`));
+const countOf = (text, re) => (text.match(re) ?? []).length;
+
+test('hook の構造を数えて固定する：結ぶだけ（分岐・例外処理・状態・判断の関数を持たない）。読みの入れ物は1つ・useEffect で load を1回', () => {
+  const code = hookCode();
+  const imports = [...code.matchAll(/^import (?:type )?[^;]*? from '([^']+)';/gm)].map((m) => m[1]).sort();
+  deepEqual(imports, ['@/i18n', '@/lib/supported-languages-store', '@/lib/text-translation-service', '@/lib/translation-plan-core', 'react']);
+  equal(countOf(code, /\bexport\b/g), 1);
+  equal(countOf(code, /\bexport function useTranslationTarget\(\): TranslationTargetState\b/g), 1);
+  equal(countOf(code, /\buseAppLanguage\(\)/g), 1);
+  equal(countOf(code, /\buseSyncExternalStore\(/g), 1);
+  equal(countOf(code, /\buseEffect\(/g), 1);
+  equal(countOf(code, /\buseMemo\(/g), 1);
+  equal(countOf(code, /\bcreateSupportedLanguagesStore\(/g), 1);
+  equal(countOf(code, /\bgetTranslationEnvironment\b/g), 2, 'import と、入れ物に渡す1か所だけ');
+  equal(countOf(code, /\btranslationTargetState\(/g), 1);
+  equal(countOf(code, /\.load\(\)/g), 1);
+  // 入れ物は関数の外（アプリの中で1つ）。関数の本体に入れ物を作らない
+  const body = code.slice(code.indexOf('export function useTranslationTarget'));
+  equal(countOf(body, /createSupportedLanguagesStore/g), 0);
+  ok(code.indexOf('createSupportedLanguagesStore(') < code.indexOf('export function'));
+  // 依存配列
+  ok(/useEffect\(\(\) => \{\s*void supportedLanguagesStore\.load\(\);\s*\}, \[\]\);/.test(code), 'useEffect は空の依存で load だけ');
+  ok(/useMemo\(\(\) => translationTargetState\(display, snapshot\), \[display, snapshot\]\)/.test(code), 'useMemo は表示言語と状態');
+  ok(/useSyncExternalStore\(supportedLanguagesStore\.subscribe, supportedLanguagesStore\.getSnapshot, supportedLanguagesStore\.getSnapshot\)/.test(code));
+  // 判断を持たない
+  equal(countOf(code, /\bif\b|\belse\b|\bswitch\b|\btry\b|\bcatch\b|\?\?|&&|\|\||\?[^:]*:/g), 0, '分岐・例外処理');
+  equal(countOf(code, /\buseState\b|\buseRef\b|\buseCallback\b/g), 0);
+  equal(countOf(code, /\bresolveTranslationTarget\b|\bsupportedFromEnvironment\b|\bresolveTranslationPlan\b/g), 0, '判断は core');
+  equal(countOf(code, /\bawait\b|\basync\b/g), 0);
+  const quoted = [...code.matchAll(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g)].map((m) => m[0]);
+  deepEqual(quoted.filter((text) => /[　-ヿ一-鿿＀-￯]/.test(text)), []);
+});
+
+test('入れ物のファイルの構造：import は core だけ（react・画面・native を持たない）・読み取りは引数・1回だけの Promise を持つ', () => {
+  const code = strip(read('./supported-languages-store.ts'));
+  const imports = [...code.matchAll(/^import (?:type )?[^;]*? from '([^']+)';/gm)].map((m) => m[1]);
+  deepEqual(imports, ['@/lib/translation-plan-core']);
+  equal(countOf(code, /\bpending\b == null|pending == null/g), 1);
+  equal(countOf(code, /\bread\(\)/g), 1, '読みは1か所');
+  equal(countOf(code, /\bcatch\b/g), 1);
+  equal(countOf(code, /\bsettle\(/g), 2, '成功・失敗');
+  equal(/\bsetTimeout\b|\bsetInterval\b|\bfetch\b/.test(code), false);
+});
+
+test('U3 は画面につながない：hook を呼ぶのはテストだけ。core を呼ぶのは入れ物と hook だけ（U4 で配線する）', () => {
+  const rel = (file) => file.slice(SRC.length).replace(/\\/g, '/');
+  const hookUsers = [];
+  const storeUsers = [];
+  for (const file of walk(SRC)) {
+    if (/\.test\.mjs$/.test(file)) continue;
+    const text = readFileSync(file, 'utf8');
+    if (!file.endsWith('use-translation-target.ts') && text.includes('use-translation-target')) hookUsers.push(rel(file));
+    if (!file.endsWith('supported-languages-store.ts') && !file.endsWith('use-translation-target.ts') && !file.endsWith('translation-plan-core.ts') && text.includes('supported-languages-store')) storeUsers.push(rel(file));
+  }
+  deepEqual(hookUsers, []);
+  deepEqual(storeUsers, []);
 });
 
 void cp;
