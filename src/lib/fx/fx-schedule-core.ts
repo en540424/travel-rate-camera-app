@@ -1,0 +1,144 @@
+/**
+ * 為替の取得の契機の判定と、失敗の間隔（W-06・設計書 §4-9・§4-10）。純粋関数。react-native・expo・辞書を import しない。
+ *
+ * **更新はアプリを開いている時だけ**（背景の取得は使わない）。通信してよいのは次の契機だけ（INV-09・INV-10）：
+ *   create             Pro 以上・同意あり・キャッシュの `receivedAt` から1時間以上
+ *   manual             Pro 以上・同意あり・キャッシュから1時間以上・最後の試みから60秒以上
+ *   launch/foreground  Pro+・同意あり・`periodicUpdate`・使用中の旅行が自動（R4・R5）・最後の成功から12時間以上・
+ *                      `nextAutoAttemptAt` を過ぎた
+ *   換算・保存・OCR・表示・カメラ：契機が無い（`shouldFetch` に渡せる値の型に入れない。入れても偽）
+ * **無料版・同意なし・設定が読めない時は、どの契機でも偽**（INV-09）。数値は `config/fx.ts`。
+ *
+ * `activeTripAuto` は呼び手が使用中の旅行の `resolveTripRate(...).mode === 'auto'` で作る（`shouldFetch` は旅行の行を読まない。
+ * R3 の手入力・R2 の手動・R1 の国内は `mode: 'auto'` にならない）。
+ */
+import { FX_CONSENT_VERSION, FX_SCHEDULE, FX_TIME } from '../../config/fx';
+import { isTierAtLeast, type PlanTier } from '../plan-tier-core';
+import { isoInstantToMs } from './fx-staleness-core';
+
+export type FxTrigger = 'create' | 'manual' | 'launch' | 'foreground';
+
+/** kv `fx_settings_v1` */
+export type FxSettings = {
+  consent: { version: number; acceptedAt: string } | null;
+  periodicUpdate: boolean;
+};
+
+export type FxFetchError = 'network' | 'timeout' | 'http' | 'invalid' | 'unconfigured';
+
+/** kv `fx_state_v1` */
+export type FxState = {
+  lastAttemptAt: string | null;
+  lastSuccessAt: string | null;
+  lastError: FxFetchError | null;
+  consecutiveFailures: number;
+  nextAutoAttemptAt: string | null;
+};
+
+export const INITIAL_FX_STATE: FxState = {
+  lastAttemptAt: null,
+  lastSuccessAt: null,
+  lastError: null,
+  consecutiveFailures: 0,
+  nextAutoAttemptAt: null,
+};
+
+export type ShouldFetchContext = {
+  tier: PlanTier;
+  settings: FxSettings | null | undefined;
+  state: FxState | null | undefined;
+  /** 端末の最後の成功のスナップショット（`receivedAt` だけを見る）。無ければ null */
+  snapshot: { receivedAt: string } | null | undefined;
+  /** 使用中の旅行の `resolveTripRate(...).mode === 'auto'` */
+  activeTripAuto: boolean;
+  now: Date;
+};
+
+/** 同意が今の説明の版で取れているか。`consent` が無い（未選択・取り消し）・版が古い時は偽 */
+export function hasFxConsent(settings: FxSettings | null | undefined): boolean {
+  const consent = settings?.consent;
+  if (consent == null || typeof consent !== 'object') return false;
+  return typeof consent.version === 'number' && Number.isFinite(consent.version) && consent.version >= FX_CONSENT_VERSION;
+}
+
+/**
+ * `since`（ISO）から `minMs` 以上経っているか。`since` が無い・読めない時は経っている（＝制限の根拠が無い）。
+ * `since` が `now` より未来（端末の時計のずれ）の時も、制限の根拠にならないので経っている。
+ */
+function elapsedAtLeast(since: string | null | undefined, minMs: number, nowMs: number): boolean {
+  const sinceMs = isoInstantToMs(since);
+  if (sinceMs === null) return true;
+  const age = nowMs - sinceMs;
+  if (age < 0) return true;
+  return age >= minMs;
+}
+
+/**
+ * いま通信してよいか（§4-9 の表）。偽なら通信しない。
+ * 通信の呼び出し側（`fx-service`）はこの関数が真の時だけ `FxSource.fetchLatest` を呼ぶ。
+ */
+export function shouldFetch(trigger: FxTrigger, ctx: ShouldFetchContext): boolean {
+  const nowMs = ctx.now?.getTime();
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false;
+  // 共通：Pro 以上・同意あり（無料版・未同意・設定なしはどの契機でも偽。INV-09）
+  if (!isTierAtLeast(ctx.tier, 'pro')) return false;
+  if (!hasFxConsent(ctx.settings)) return false;
+
+  const state = ctx.state ?? INITIAL_FX_STATE;
+  const cacheOld = elapsedAtLeast(ctx.snapshot?.receivedAt, FX_SCHEDULE.cacheMinAgeMs, nowMs);
+
+  switch (trigger) {
+    case 'create':
+      return cacheOld;
+    case 'manual':
+      return cacheOld && elapsedAtLeast(state.lastAttemptAt, FX_SCHEDULE.manualMinGapMs, nowMs);
+    case 'launch':
+    case 'foreground': {
+      if (!isTierAtLeast(ctx.tier, 'pro_plus')) return false;
+      if (ctx.settings?.periodicUpdate !== true) return false;
+      if (ctx.activeTripAuto !== true) return false;
+      if (!elapsedAtLeast(state.lastSuccessAt, FX_SCHEDULE.periodicMinAgeMs, nowMs)) return false;
+      // `nextAutoAttemptAt` を過ぎた（その時刻ちょうども過ぎたものとして通す）
+      const nextMs = isoInstantToMs(state.nextAutoAttemptAt);
+      if (nextMs === null || nowMs >= nextMs) return true;
+      // 失敗の間隔の最大より先の時刻は、端末の時計が戻った跡（間隔として書いた値ではない）。止め続けない
+      const longestBackoffMs = Math.max(...FX_SCHEDULE.failureBackoffHours) * FX_TIME.HOUR_MS;
+      return nextMs - nowMs > longestBackoffMs;
+    }
+    default:
+      return false; // 契機の一覧に無いもの（換算・保存・OCR・表示・カメラなど）は常に通信しない
+  }
+}
+
+/** `n` 回連続で失敗した後の自動の契機の間隔（時間）。`[1, 3, 6, 24][min(n−1, 3)]`（`n < 1` は 1 回目と同じ） */
+export function failureBackoffHours(consecutiveFailures: number): number {
+  const hours = FX_SCHEDULE.failureBackoffHours;
+  const n = Number.isFinite(consecutiveFailures) ? Math.max(1, Math.floor(consecutiveFailures)) : 1;
+  return hours[Math.min(n - 1, hours.length - 1)];
+}
+
+/** 失敗の後の状態：`consecutiveFailures` を足し、`nextAutoAttemptAt = now + 間隔`（自動の契機だけに効く） */
+export function stateAfterFailure(state: FxState, error: FxFetchError, now: Date): FxState {
+  const consecutiveFailures = Math.max(0, Math.floor(state.consecutiveFailures) || 0) + 1;
+  const nextMs = now.getTime() + failureBackoffHours(consecutiveFailures) * FX_TIME.HOUR_MS;
+  return {
+    ...state,
+    lastAttemptAt: now.toISOString(),
+    lastError: error,
+    consecutiveFailures,
+    nextAutoAttemptAt: new Date(nextMs).toISOString(),
+  };
+}
+
+/** 成功の後の状態：失敗の数を 0 に戻し、次の自動の試みの制限を外す */
+export function stateAfterSuccess(state: FxState, now: Date): FxState {
+  const iso = now.toISOString();
+  return {
+    ...state,
+    lastAttemptAt: iso,
+    lastSuccessAt: iso,
+    lastError: null,
+    consecutiveFailures: 0,
+    nextAutoAttemptAt: null,
+  };
+}
