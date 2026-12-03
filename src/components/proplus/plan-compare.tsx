@@ -13,6 +13,7 @@ import { SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { useProPlusEntryVisible, useProPlusFeatures } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import type { ComparisonRow, FeatureStatus, ProPlusFeature } from '@/lib/proplus/proplus-purchase-core';
+import { internalHref } from '@/lib/proplus/screen-flow-core';
 import { color, radius, shadow } from '@/theme/tokens';
 
 /** 機能一覧の各行から開く画面（Pro+ のホーム用）。並びは `proPlusFeatures` と同じ */
@@ -70,7 +71,7 @@ export function ProPlusFeatureList({ features, routes }: { features: ProPlusFeat
             {i > 0 && <View style={styles.sep} />}
             {route != null ? (
               <Pressable
-                onPress={() => router.push(route)}
+                onPress={() => router.push(internalHref(route))}
                 accessibilityRole="button"
                 accessibilityLabel={t('proplus.ui.listJoin', { a: f.label, b: statusLabel(f.status) })}
                 style={({ pressed }) => pressed && { opacity: 0.6 }}>

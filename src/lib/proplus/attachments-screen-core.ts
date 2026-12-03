@@ -18,7 +18,7 @@ import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey, Params } from '@/i18n';
 
 import type { ProPlusAccess } from './proplus-access-core';
-import { checkAttachmentLimits, isHttpsUrl, isValidAttachmentRelPath } from './proplus-attachments-core';
+import { checkAttachmentLimits, httpsUrlHost, isHttpsUrl, isValidAttachmentRelPath, normalizeHttpsUrl } from './proplus-attachments-core';
 import type { AddAttachmentRequest, AttachmentResult } from './proplus-engine-core';
 import { canApplyProPlusOp, proPlusCapability } from './proplus-permissions-core';
 import {
@@ -169,14 +169,12 @@ export function formatMegabytes(bytes: number): string {
   return (Math.ceil((bytes / BYTES_PER_MIB) * 10) / 10).toFixed(1);
 }
 
-/** URL のホスト名。https の URL だけ（それ以外は null） */
+/**
+ * 一覧・詳細に出す URL のホスト名（ポートがあれば `host:port`）。**開く先（`normalizeHttpsUrl` の `href`）の権限部**から取る（出すホスト名＝開く先のホスト名）。
+ * 文字列の切り出し（`split('/')` など）や `new URL` の別の解釈では取らない。今の規則に通らない URL（古い保存の値）は null
+ */
 export function urlHost(url: string | null): string | null {
-  if (!isHttpsUrl(url)) return null;
-  try {
-    return new URL(url).host;
-  } catch {
-    return null;
-  }
+  return httpsUrlHost(url);
 }
 
 /** 使用中の旅行の生きている添付（持ち主を問わない）を、作った順に */
@@ -360,8 +358,12 @@ export function applyAttachmentPatch(draft: AttachmentDraft, patch: Partial<Atta
 export type AttachmentDetailView = {
   attachment: Attachment;
   kindKey: MessageKey;
-  /** 外のアプリで開く URL（種類が URL で、https の URL として通る時だけ）。それ以外は null */
+  /** 外のアプリで開く URL＝`href`（種類が URL で、今の規則に通る時だけ）。それ以外は null */
   openUrl: string | null;
+  /** 種類が URL の時に画面へ出す文字（通る時は `openUrl`＝開く値そのもの・通らない古い値は保存してある文字のまま）。URL でない時は null */
+  urlText: string | null;
+  /** 種類が URL なのに、今の規則に通らず開けない（古い保存の値）。画面は理由を出し、開くボタンを出さない */
+  openRefused: boolean;
   /** アプリの中で見せる画像（種類が画像で、相対パスの検査を通る時だけ）の相対パス */
   imageRelPath: string | null;
   sizeMb: string | null;
@@ -370,10 +372,13 @@ export type AttachmentDetailView = {
 };
 
 export function buildAttachmentDetail(attachment: Attachment, actions: AttachmentActions): AttachmentDetailView {
+  const openUrl = attachment.kind === 'url' ? normalizeHttpsUrl(attachment.url) : null;
   return {
     attachment,
     kindKey: ATTACHMENT_KIND_KEYS[attachment.kind],
-    openUrl: attachment.kind === 'url' && isHttpsUrl(attachment.url) ? attachment.url : null,
+    openUrl,
+    urlText: attachment.kind !== 'url' ? null : openUrl ?? (typeof attachment.url === 'string' ? attachment.url : null),
+    openRefused: attachment.kind === 'url' && openUrl === null,
     imageRelPath: attachment.kind === 'image' && isValidAttachmentRelPath(attachment.relPath) ? attachment.relPath : null,
     sizeMb: attachment.kind !== 'url' && typeof attachment.byteSize === 'number' ? formatMegabytes(attachment.byteSize) : null,
     ownerKey: attachment.owner.type === 'trip' ? null : ATTACHMENT_OWNER_KEYS[attachment.owner.type],
@@ -394,14 +399,15 @@ export type OpenUrlDeps = { canOpen: (url: string) => Promise<boolean>; open: (u
 export type OpenUrlOutcome = 'opened' | 'invalid' | 'unavailable' | 'failed';
 
 /**
- * https の URL を外のアプリ（ブラウザー）で開く。**https の URL として通らないものは開かない**（`javascript:`・`mailto:`・`file:`・`http:` など。
- * 保存してある値でも、開く直前にもう一度検べる）。開けない・失敗は結果で返し、投げない。URL・結果をログへ出さない
+ * https の URL を外のアプリ（ブラウザー）で開く。**今の規則（`normalizeHttpsUrl`）に通らないものは開かない**（`javascript:`・`mailto:`・`file:`・`http:`・userinfo・ASCII でないホストなど。
+ * 保存してある値でも、開く直前にもう一度検べる）。**開くのは検べた後の `href`**（保存した値と同じ）。開けない・失敗は結果で返し、投げない。URL・結果をログへ出さない
  */
 export async function openHttpsUrl(deps: OpenUrlDeps, url: unknown): Promise<OpenUrlOutcome> {
-  if (!isHttpsUrl(url)) return 'invalid';
+  const href = normalizeHttpsUrl(url);
+  if (href === null) return 'invalid';
   try {
-    if (!(await deps.canOpen(url))) return 'unavailable';
-    await deps.open(url);
+    if (!(await deps.canOpen(href))) return 'unavailable';
+    await deps.open(href);
     return 'opened';
   } catch {
     return 'failed';

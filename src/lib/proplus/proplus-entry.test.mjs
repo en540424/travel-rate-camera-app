@@ -134,7 +134,7 @@ test('戻る：入れ子の Stack の最初の画面だけ独自の戻るボタ�
   // 画面群の layout は最初の画面にだけ headerLeft を足す（2つ目以降は標準の戻るボタン）・戻るは router.back を先に試す
   const layout = read('src/app/proplus/_layout.tsx');
   ok(/isFirstInStack\(navigation\.getState\(\), route\.key\)\s*\?\s*\{ headerLeft:/.test(layout));
-  ok(/if \(router\.canGoBack\(\)\) router\.back\(\);\s*else router\.replace\(proPlusExitFallback\(routeName\)\);/.test(read('src/components/proplus/proplus-back-button.tsx')));
+  ok(/if \(router\.canGoBack\(\)\) router\.back\(\);\s*else router\.replace\(internalHref\(proPlusExitFallback\(routeName\)\)\);/.test(read('src/components/proplus/proplus-back-button.tsx')));
 });
 
 test('地図で選んだ地点の受け渡し：範囲外・数でない値は使わない', async () => {

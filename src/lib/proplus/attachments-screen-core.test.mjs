@@ -272,16 +272,18 @@ test('題名：空・空白だけは不可・上限ちょうどは可・1文字�
 test('URL：https だけ。http・javascript・mailto・file・data・tel・ftp・相対・空・空白入りは不可。長さの上限ちょうどは可・1つ超えは不可（コードポイント）', () => {
   const max = Limits.attachmentUrlMax;
   const ok = (u) => S.checkAttachmentDraft({ title: 't', url: u }, 'url').canSave;
-  for (const u of ['https://example.com', 'https://example.com/a?b=c#d', 'HTTPS://EXAMPLE.COM/', 'https://例え.jp/', 'https://1.2.3.4:8443/x', '  https://example.com/  ']) assert.equal(ok(u), true, u);
+  for (const u of ['https://example.com', 'https://example.com/a?b=c#d', 'HTTPS://EXAMPLE.COM/', 'https://1.2.3.4:8443/x', '  https://example.com/  ']) assert.equal(ok(u), true, u);
   for (const u of [
     '', '   ', 'http://example.com/', 'javascript:alert(1)', 'mailto:a@example.com', 'file:///etc/passwd', 'data:text/html,x', 'tel:123', 'ftp://example.com/',
     'example.com', '//example.com/', '/proplus', 'https://', 'https://exa mple.com/', 'ｈttps://example.com/', 'x-https://example.com', 'ws://example.com/', 'about:blank',
+    'https://例え.jp/',
   ]) assert.equal(ok(u), false, JSON.stringify(u));
   const head = 'https://example.com/';
   assert.equal(ok(head + 'a'.repeat(max - head.length)), true, '長さ：ちょうど');
   assert.equal(ok(head + 'a'.repeat(max - head.length + 1)), false, '長さ：1つ超え');
-  assert.equal(ok(head + '😀'.repeat(max - head.length)), true, '絵文字は1文字（UTF-16 の長さでは超える）');
-  assert.equal(ok(head + '😀'.repeat(max - head.length + 1)), false);
+  // 長さは直した後の href で見る（絵文字は %F0%9F%98%80 の 12 文字になる。表は attachments-url-strict.test.mjs）
+  assert.equal(ok(head + '😀'.repeat(Math.floor((max - head.length) / 12))), true, '絵文字は href で 12 文字');
+  assert.equal(ok(head + '😀'.repeat(Math.floor((max - head.length) / 12) + 1)), false);
   // 入力欄の見せ方：空は「不正」と出さない（まだ入力していない）・入力したのに通らなければ出す
   assert.equal(S.checkAttachmentDraft({ title: 't', url: '' }, 'url').urlInvalid, false);
   assert.equal(S.checkAttachmentDraft({ title: 't', url: 'http://x.com' }, 'url').urlInvalid, true);

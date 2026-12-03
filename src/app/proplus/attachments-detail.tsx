@@ -118,7 +118,8 @@ function AttachmentDetail({ attachment, activeTripId, actions, notice, flow }: D
       <ThemedText style={pp.muted}>{t(detail.kindKey)}</ThemedText>
       {detail.ownerKey !== null && <ThemedText style={pp.muted}>{t(detail.ownerKey)}</ThemedText>}
       {detail.sizeMb !== null && <ThemedText style={pp.muted}>{t('proplus.attachments.row.size', { mb: formatDisplayNumberText(detail.sizeMb) })}</ThemedText>}
-      {openUrl !== null && <ThemedText selectable>{openUrl}</ThemedText>}
+      {detail.urlText !== null && <ThemedText selectable>{detail.urlText}</ThemedText>}
+      {detail.openRefused && <Notice tone="danger">{t('proplus.attachments.error.openRefused')}</Notice>}
       {detail.imageRelPath !== null && (imageUri !== null
         ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: 320 }} contentFit="contain" accessibilityLabel={attachment.title} />
         : <Notice>{t('proplus.attachments.detail.imageUnavailable')}</Notice>)}

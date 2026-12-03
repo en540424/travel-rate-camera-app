@@ -27,13 +27,58 @@ export function attachmentRelPath(id: string, ext: string): string {
   return `${ATTACHMENT_DIR}${id}.${e || 'bin'}`;
 }
 
-/** `https:` の URL だけ（`url` の種類）。長さの上限はコードポイントで数える */
-export function isHttpsUrl(u: unknown): u is string {
-  if (typeof u !== 'string' || u.length === 0 || exceedsMaxChars(u, PROPLUS_LIMITS.attachmentUrlMax)) return false;
+/**
+ * URL の検査の「形」：元の文字列そのものを見る（`new URL` の解釈に任せない。ブラウザーと端末の URL の部品で解釈が違い得る・一覧に出すホスト名と開く先が食い違い得るため）。
+ * - `https://` で始まる（大文字小文字は問わない）。`https:example.com`・`https:/x`・`https:///x`・`https:\host` は断る
+ * - 空白（タブ・改行・全角の空白を含む）・制御文字・幅の無い文字・方向の制御文字・`\` を含まない
+ * - 権限部（`https://` の後ろから最初の `/`・`?`・`#` の前まで）は `ホスト名` か `ホスト名:ポート` だけ。ホスト名は `.` で区切った名前の並びで、各名前は ASCII の英数字と `-` だけ
+ *   （先頭と末尾は英数字）。**ユーザー情報（`@`）・IPv6（`[`）・`%`・ASCII でない文字は、この形に入らないので断る**（国際化ドメインは punycode にしてから入れる）。末尾の `.` は許す
+ * - ポートは数字1〜5桁（65535 を超える値は `new URL` が断る）
+ * 権限部が `new URL` の見る権限部（`/`・`?`・`#` と `\` で終わる）と同じになるので、出すホスト名と開く先のホスト名は同じになる。
+ */
+const URL_FORBIDDEN_CHARS = /[\s\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202F\u2060-\u206F\\]/;
+const URL_AUTHORITY = /^([^:]+)(?::([0-9]{1,5}))?$/;
+const URL_HOST_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/;
+
+function hasSafeHttpsShape(s: string): boolean {
+  if (!/^https:\/\//i.test(s) || URL_FORBIDDEN_CHARS.test(s)) return false;
+  const rest = s.slice('https://'.length);
+  const end = rest.search(/[/?#]/);
+  const m = URL_AUTHORITY.exec(end === -1 ? rest : rest.slice(0, end));
+  if (m === null) return false;
+  const labels = m[1].split('.');
+  if (labels[labels.length - 1] === '') labels.pop();
+  return labels.every((label) => URL_HOST_LABEL.test(label));
+}
+
+/**
+ * 保存する値＝開く値の `href`。形の検査（上）を通った物だけ `new URL(u).href` を返す（通らなければ null）。
+ * **長さの上限（`attachmentUrlMax`・コードポイント）は直した後の `href` で見る**。
+ * 保存の時（`addAttachment`）・開く直前・一覧と詳細の表示は、全部この1つの関数を通す
+ */
+export function normalizeHttpsUrl(u: unknown): string | null {
+  if (typeof u !== 'string' || !hasSafeHttpsShape(u)) return null;
   try {
-    return new URL(u).protocol === 'https:';
+    const href = new URL(u).href;
+    return exceedsMaxChars(href, PROPLUS_LIMITS.attachmentUrlMax) ? null : href;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+/** `https:` の URL として通るか（`normalizeHttpsUrl` が値を返す時） */
+export function isHttpsUrl(u: unknown): u is string {
+  return normalizeHttpsUrl(u) !== null;
+}
+
+/** 一覧・詳細に出すホスト名（ポートがあれば `host:port`）。**開く先の `href` のホスト名**（出すホスト名＝開く先のホスト名）。通らない URL は null */
+export function httpsUrlHost(u: unknown): string | null {
+  const href = normalizeHttpsUrl(u);
+  if (href === null) return null;
+  try {
+    return new URL(href).host;
+  } catch {
+    return null;
   }
 }
 
@@ -119,8 +164,9 @@ export function addAttachment(s: ProPlusStateV2, input: AttachmentInput, clock: 
   let url: string | null = null;
   let byteSize: number | null = null;
   if (input.kind === 'url') {
-    if (!isHttpsUrl(input.url)) issues.push({ code: 'attachment.urlInvalid' });
-    else url = input.url;
+    const href = normalizeHttpsUrl(input.url); // 前後の空白は断る（画面側の下書きの検査・保存の入力が先に trim する）
+    if (href === null) issues.push({ code: 'attachment.urlInvalid' });
+    else url = href; // 保存する値＝開く値（href）
     if (input.relPath) issues.push({ code: 'attachment.pathInvalid' });
   } else {
     const p = input.relPath;

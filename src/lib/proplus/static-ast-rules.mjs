@@ -8,7 +8,7 @@
  *   - `db`（記録のメモの hook）：`useSQLiteContext()` の宣言・`searchHistoryMemo(` の第1引数・effect の依存配列の要素、の3か所だけ。
  *     `db.` の参照・他の関数へ渡す・別名・分割代入は違反（`withTransactionAsync`・`prepareAsync`・`runSync` も、`db.` を経由するので止まる）
  * 守れない範囲：許可した名前の**中身**は見ない。許可した関数が別のファイルの中で何をするかも見ない（`router.push` で何を開くかは、`routerCallViolations`
- * が **Pro+ の画面（`src/app/proplus/*.tsx`）** の引数の形だけを見る：`src/components/proplus/*` の `router` の呼び出しは対象外で、そこは別に直す必要がある）。
+ * が **Pro+ の画面（`src/app/proplus/*.tsx`）と Pro+ の部品（`src/components/proplus/*.tsx`）** の引数の形だけを見る。この2か所の外（`src/app/(tabs)`・`src/components` の他の部品・`src/hooks`）は見ない）。
  * `this` 経由のグローバル（`(function () { return this; })()`）は見ない
  * （`search-screen-core`・`history-search` は、それぞれの試験が実行して確かめる）。
  */

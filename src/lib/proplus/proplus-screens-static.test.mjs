@@ -16,8 +16,8 @@
  *   hook の**判断そのもの**（opts → 流れ・戻る動き・旅行の確かめ・後始末）は、ここではなく `screen-flow-core.test.mjs` が純粋関数を**実行して**確かめる。
  *   使用中の旅行の読み込み（Pro+ の layout の門）の判断は `active-trip-boot-core.test.mjs`。ここでは「layout の中だけ・書かない・通貨は旅行を入れる所と組で1回だけ（単位 G）」を静的に固定する。
  * ── 守れない範囲（文字の形の検査の限界。ここへ規則を足し続けない）──
- *   意味は見ない。次は止まらない：①別の関数・useEffect の中へ移した**`router.push`・`router.navigate`**（呼ぶこと自体は止まらない。ただし**引数**は `routerCallViolations`（`static-ast-rules.mjs`）が `src/app/proplus/*.tsx` の全部で、
- *   アプリの中のパスのリテラル・`{ pathname: そのリテラル, params }`・`internalHref(…)` だけに限る〔`src/components/proplus/*` の `router` は対象外：別に見る〕。`this` 経由のグローバルは見ない）（`back`・`replace`・`dismiss` は、画面ごとの `useNavigation|router.back|router.replace|router.dismiss` の検査が
+ *   意味は見ない。次は止まらない：①別の関数・useEffect の中へ移した**`router.push`・`router.navigate`**（呼ぶこと自体は止まらない。ただし**引数**は `routerCallViolations`（`static-ast-rules.mjs`）が `src/app/proplus/*.tsx` と `src/components/proplus/*.tsx` の全部で、
+ *   アプリの中のパスのリテラル・`{ pathname: そのリテラル, params }`・`internalHref(…)` だけに限る〔この2か所の外は見ない〕。`this` 経由のグローバルは見ない）（`back`・`replace`・`dismiss` は、画面ごとの `useNavigation|router.back|router.replace|router.dismiss` の検査が
  *   どこに書いても止める。`push`・`navigate` は画面を開く入口に要るので禁じない）②`flow.run` を呼ばない経路での、`push`・`navigate` による遷移（状態の変化で別の画面へ行く）
  *   ③`useState` の別の名前の setter：下書き（`setDraft`）は3つの編集画面で宣言の形を固定した。**下書き以外の**状態を別の名前の setter で持つことは止まらない
  *   ④`buildXxxOp` の中身（操作の入力の正しさ）⑤辞書・見た目・文言 ⑥`tripId={state.tripId}` の `state` の中身が正しいか
@@ -792,11 +792,19 @@ const ATT_LIST = 'src/app/proplus/attachments.tsx';
 const ATT_IMAGE_HOOK = 'src/hooks/use-attachment-image-add.ts';
 const ATT_OPEN_HOOK = 'src/hooks/use-open-attachment-url.ts';
 
-test('P4b：Pro+ の画面の router の呼び出しは、back・canGoBack か、アプリの中のパスのリテラル・{ pathname: リテラル, params }・internalHref(…) だけ（全画面）', () => {
+test('P4b：Pro+ の画面の router の呼び出しは、back・canGoBack か、アプリの中のパスのリテラル・{ pathname: リテラル, params }・internalHref(…) だけ（全画面と Pro+ の部品）', () => {
   const dir = 'src/app/proplus';
   const files = fs.readdirSync(dir).filter((n) => n.endsWith('.tsx'));
   assert.ok(files.length >= 18, '画面を全部読む');
   for (const n of files) assert.deepEqual(routerCallViolations(codeOf(`${dir}/${n}`), n), [], n);
+  // Pro+ の部品（`src/components/proplus/*.tsx`）の router も同じ規則で見る（検品の続き・単位 1-6）
+  const cdir = 'src/components/proplus';
+  const cfiles = fs.readdirSync(cdir).filter((n) => n.endsWith('.tsx'));
+  assert.ok(cfiles.length >= 8, '部品を全部読む');
+  for (const n of cfiles) assert.deepEqual(routerCallViolations(codeOf(`${cdir}/${n}`), n), [], `components/${n}`);
+  // 行き先が変数の部品は internalHref を通す（外れていれば上の規則が止める）
+  assert.match(codeOf(`${cdir}/plan-compare.tsx`), /router\.push\(internalHref\(route\)\)/);
+  assert.match(codeOf(`${cdir}/proplus-back-button.tsx`), /router\.replace\(internalHref\(proPlusExitFallback\(routeName\)\)\)/);
   const ok = (src, withImport = false) => routerCallViolations(`${withImport ? "import { internalHref } from '@/lib/proplus/screen-flow-core';\n" : ''}import { router } from 'expo-router';\n${src}`);
   const bad = (src, withImport = false) => assert.ok(ok(src, withImport).length > 0, src);
   // 通る
