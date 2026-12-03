@@ -23,6 +23,7 @@ import { test } from 'node:test';
 
 import {
   deviceOffsetMinutesAt,
+  isoToLocalDateKey,
   isSameDateKey,
   localPartsOf,
   monthDayOfKey,
@@ -428,4 +429,155 @@ test('静的：分析の「今日」は画面に戻った時（useFocusEffect �
 test('静的：history-date-core.ts は値の import を持たない（自己完結のまま）', () => {
   const src = read('utils', 'history-date-core.ts');
   ok(!/^\s*import\s/m.test(src));
+});
+
+// ─── G4b：Pro・Pro+ の期限の日付（設計書 §4-10）──────────────────────────
+
+
+/**
+ * 期待値の側の独立な計算：`Intl.DateTimeFormat`（`timeZone` 指定）で、その瞬間のその場所の日付を作る。
+ * 被検査の `isoToLocalDateKey`（時差を足して UTC の日付を読む）とは別の経路。
+ */
+function intlDateKey(ms, timeZone) {
+  const p = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(new Date(ms))
+    .reduce((a, x) => ({ ...a, [x.type]: x.value }), {});
+  return `${p.year}-${p.month}-${p.day}`;
+}
+/** 時差の関数も Intl から作る（その場所のその瞬間の壁時計を UTC として読んだ差）。夏時間の境目も動く */
+function intlOffsetAt(timeZone) {
+  return (ms) => {
+    const p = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(new Date(Math.floor(ms / 1000) * 1000)).reduce((a, x) => ({ ...a, [x.type]: x.value }), {});
+    const wall = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+    return (wall - Math.floor(ms / 1000) * 1000) / 60_000;
+  };
+}
+
+test('G4b §4-10 の表（時差の関数は固定の表）', () => {
+  const LA = fixed(-480);
+  const rows = [
+    ['2027-01-03T14:59:59Z', TOKYO, '2027-01-03', '2027-01-03'],
+    ['2027-01-03T15:30:00Z', TOKYO, '2027-01-04', '2027-01-03'],
+    ['2027-01-03T05:00:00Z', LA, '2027-01-02', '2027-01-03'],
+    ['2027-01-03T15:30:00.000+09:00', TOKYO, '2027-01-03', '2027-01-03'],
+    ['abc', TOKYO, 'abc', 'abc'],
+    ['abc', LA, 'abc', 'abc'],
+  ];
+  for (const [iso, off, want, today] of rows) {
+    equal(isoToLocalDateKey(iso, off), want, iso);
+    // 「今（split）」の列は §4-10 の表のとおりであること（変わる行だけが変わる）
+    equal(iso.split('T')[0], today, iso);
+  }
+});
+
+test('G4b 境目：日本の 8:59/9:00（UTC の 23:59/0:00）・月末・年末・うるう日', () => {
+  equal(isoToLocalDateKey('2027-01-03T23:59:59Z', TOKYO), '2027-01-04');
+  equal(isoToLocalDateKey('2027-01-04T00:00:00Z', TOKYO), '2027-01-04');
+  equal(isoToLocalDateKey('2027-01-03T14:59:59Z', TOKYO), '2027-01-03');
+  equal(isoToLocalDateKey('2026-12-31T15:00:00Z', TOKYO), '2027-01-01');
+  equal(isoToLocalDateKey('2028-02-28T15:00:00Z', TOKYO), '2028-02-29');
+  equal(isoToLocalDateKey('2027-02-28T15:00:00Z', TOKYO), '2027-03-01');
+  equal(isoToLocalDateKey('2027-01-03T10:00:00Z', KIRITIMATI), '2027-01-04');
+  equal(isoToLocalDateKey('2027-01-03T10:00:00Z', PAGO_PAGO), '2027-01-02');
+  equal(isoToLocalDateKey('2027-01-03T10:00:00Z', HONOLULU), '2027-01-03');
+});
+
+test('G4b 全組：期限の時刻 × タイムゾーン（東京・UTC・LA・Kiritimati・Pago_Pago・Kolkata・ベルリン〈夏時間の境目〉）＝ Intl で独立に作った日付', () => {
+  const ZONES = ['Asia/Tokyo', 'UTC', 'America/Los_Angeles', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'Asia/Kolkata', 'Europe/Berlin', 'America/New_York', 'Australia/Lord_Howe'];
+  const isoForms = [
+    (ms) => new Date(ms).toISOString(), // 2027-01-03T15:30:00.000Z
+    (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z'), // 秒まで・Z
+  ];
+  let n = 0;
+  for (const tz of ZONES) {
+    const off = intlOffsetAt(tz);
+    const starts = [
+      Date.parse('2027-01-01T00:00:00Z'),
+      Date.parse('2027-03-13T00:00:00Z'), // 米国の夏時間の始まりの前後
+      Date.parse('2027-03-28T00:00:00Z'), // 欧州の夏時間の始まり
+      Date.parse('2027-10-31T00:00:00Z'), // 欧州の夏時間の終わり
+      Date.parse('2027-11-07T00:00:00Z'), // 米国の夏時間の終わり
+      Date.parse('2028-02-28T00:00:00Z'), // うるう日
+      Date.parse('2027-12-31T00:00:00Z'), // 年末
+    ];
+    for (const start of starts) {
+      for (let min = 0; min < 72 * 60; min += 15) {
+        const ms = start + min * 60_000;
+        for (const f of isoForms) {
+          const iso = f(ms);
+          equal(isoToLocalDateKey(iso, off), intlDateKey(ms, tz), `${tz} ${iso}`);
+          n++;
+        }
+      }
+    }
+    // 時差つきの形（`+09:00`）も同じ瞬間なら同じ日付
+    const iso2 = '2027-01-03T15:30:00.000+09:00';
+    equal(isoToLocalDateKey(iso2, off), intlDateKey(Date.parse(iso2), tz), `${tz} ${iso2}`);
+  }
+  ok(n > 10000);
+});
+
+test('G4b 実際の端末の時差（deviceOffsetMinutesAt）でも、TZ を変えた子プロセスで Intl と同じ日付になる', () => {
+  const script = `
+    import { isoToLocalDateKey, deviceOffsetMinutesAt } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, 'history-date-core.ts')).href)};
+    const isos = ['2027-01-03T14:59:59Z','2027-01-03T15:30:00Z','2027-01-03T05:00:00Z','2027-03-28T00:30:00Z','2027-03-28T01:30:00Z','2027-10-31T00:30:00Z','2027-10-31T01:30:00Z'];
+    console.log(JSON.stringify(isos.map((s) => isoToLocalDateKey(s, deviceOffsetMinutesAt))));
+  `;
+  const isos = ['2027-01-03T14:59:59Z', '2027-01-03T15:30:00Z', '2027-01-03T05:00:00Z', '2027-03-28T00:30:00Z', '2027-03-28T01:30:00Z', '2027-10-31T00:30:00Z', '2027-10-31T01:30:00Z'];
+  for (const TZ of ['Asia/Tokyo', 'America/Los_Angeles', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'Asia/Kolkata', 'Europe/Berlin', 'UTC']) {
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, TZ }, encoding: 'utf8' });
+    equal(r.status, 0, r.stderr);
+    deepEqual(JSON.parse(r.stdout.trim().split('\n').pop()), isos.map((s) => intlDateKey(Date.parse(s), TZ)), TZ);
+  }
+});
+
+test('G4b 壊れた値・空・時刻の無い日付で落ちない（今の式の結果のまま）', () => {
+  for (const bad of ['', 'abc', 'T', 'Tnope', '2027-13-45T99:99:99Z', 'not-a-dateTxyz']) {
+    equal(isoToLocalDateKey(bad, TOKYO), bad.split('T')[0], JSON.stringify(bad));
+  }
+  // 時刻の部分が無い日付は瞬間ではないので動かさない（LA でも前の日にしない）
+  equal(isoToLocalDateKey('2027-01-03', fixed(-480)), '2027-01-03');
+  // 日付に直せない遠い値は今の式のまま
+  equal(isoToLocalDateKey('+275760-09-13T00:00:00.000Z', fixed(840)), '+275760-09-13T00:00:00.000Z'.split('T')[0]);
+  // 文字列でない値（型に反する呼び出し）でも例外にしない
+  equal(isoToLocalDateKey(null, TOKYO), '');
+  equal(isoToLocalDateKey(undefined, TOKYO), '');
+  equal(isoToLocalDateKey(12345, TOKYO), '');
+});
+
+test('G4b 静的：Pro の画面は isoToLocalDateKey を通る。src/app に `expirationDate.split(\'T\')` が残るのは Pro+ の plans.tsx だけ（発注書の触らない領域。1行の置き換えを報告に書いた）', () => {
+  const pro = read('app', 'pro.tsx').replace(/\r\n/g, '\n');
+  ok(/isoToLocalDateKey\(expirationDate, deviceOffsetMinutesAt\)/.test(pro));
+  ok(!/expirationDate\.split\(\s*'T'\s*\)/.test(pro));
+  const remaining = listFiles(SRC_APP)
+    .filter((f) => /expirationDate\.split\(\s*'T'\s*\)/.test(readFileSync(f, 'utf8')))
+    .map((f) => f.replace(/\\/g, '/').split('/src/app/')[1]);
+  deepEqual(remaining, ['proplus/plans.tsx']);
+});
+
+test('G4b 静的：課金・権利の判定は UTC の瞬間のまま。isoToLocalDateKey は表示の画面だけが使う（判定の側に入れていない）', () => {
+  const SRC = join(import.meta.dirname, '..');
+  const all = [];
+  (function walk(d) {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.(ts|tsx)$/.test(name) && !/\.d\.ts$/.test(name)) all.push(p);
+    }
+  })(SRC);
+  const users = all
+    .filter((f) => /isoToLocalDateKey/.test(readFileSync(f, 'utf8')))
+    .map((f) => f.replace(/\\/g, '/').split('/src/')[1])
+    .sort();
+  deepEqual(users, ['app/pro.tsx', 'utils/history-date-core.ts']);
+  // 判定の側（購入のフック・RevenueCat・Pro+ の射影・設定）は期限を Date.parse した瞬間で比べる・日付の文字を使わない
+  for (const rel of ['hooks/use-purchases.ts', 'lib/proplus/proplus-projection-core.ts', 'lib/proplus/proplus-engine-core.ts', 'stores/proplus-store.ts', 'lib/ai/ai-auth-core.ts']) {
+    const src = readFileSync(join(SRC, rel), 'utf8');
+    ok(!/history-date-core/.test(src), `${rel} が history-date-core を import していない`);
+    ok(!/expirationDate\.split\(/.test(src), `${rel}: 期限を文字で切って日付にしていない`);
+  }
+  const proj = readFileSync(join(SRC, 'lib', 'proplus', 'proplus-projection-core.ts'), 'utf8');
+  ok(/entitlementExpiresAt/.test(proj));
 });

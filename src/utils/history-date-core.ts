@@ -142,6 +142,27 @@ export function isSameDateKey(a: string, b: string): boolean {
   return pa.every((v, i) => v === pb[i]);
 }
 
+/**
+ * Pro・Pro+ の購入の期限（RevenueCat の `expirationDate`＝ISO 8601）→ その場所の日付 `YYYY-MM-DD`（GX-18 G4b。設計書 §4-10）。
+ *
+ * 今まで画面は `iso.split('T')[0]`（＝UTC の日付）を出していたため、日本では期限が日本時間の 0:00〜8:59
+ * （UTC の 15:00〜23:59）の時に1日前の日付に見えた。端末の日付にそろえる。**表示の文字列を作るだけ**で、
+ * 期限が切れたかの判定（`expirationDate` を瞬間として比べる所）には使わない。
+ *
+ * 読めない値は今の式（`split('T')[0]`）の結果のまま（画面の動きを壊さない）：
+ *   - `Date.parse` が読めない（`abc`・空）／時刻の部分が無い（`2027-01-03`。瞬間でなく日付なので動かさない）
+ *   - 日付に直せない遠い値（`Date` の範囲の外）
+ */
+export function isoToLocalDateKey(iso: string, offsetAt: OffsetMinutesAt): string {
+  if (typeof iso !== 'string') return '';
+  const fallback = iso.split('T')[0];
+  if (!iso.includes('T')) return fallback;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return fallback;
+  const key = localPartsOf(ms, offsetAt).dateKey;
+  return key.includes('NaN') ? fallback : key;
+}
+
 /** 履歴行の表示日付キー。`entry_date`優先、無ければ`created_at`（UTC）を端末ローカル日付へ */
 export function rowToDateKey(row: DateKeySource): string {
   return recordDateKey(row, deviceOffsetMinutesAt);
