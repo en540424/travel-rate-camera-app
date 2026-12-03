@@ -110,9 +110,19 @@ export type SmartCameraLabels = {
 /**
  * 形に合った切り替え・案内の文言のキー。翻訳と換算の形で基準通貨が円なら今のキー（円の文言を変えない）、
  * 円以外なら `{currency}`（通貨コード）入りのキー。翻訳だけの形は通貨を入れない。
- * 換算だけの形（`convert`）のキーは U4 で足す（今は翻訳を出す形しか作らない）
+ * 換算だけの形（`convert`）は専用のキー（`*.convertOnly`）で、基準通貨が円でも `{currency}`（通貨コード）を入れる
+ * （「翻訳と換算」の形だけが今の円のキーを使う・設計書 §2-5 の 1）
  */
-export function smartCameraLabels(mode: 'both' | 'translate', home: CurrencyCode): SmartCameraLabels {
+export function smartCameraLabels(mode: 'both' | 'translate' | 'convert', home: CurrencyCode): SmartCameraLabels {
+  if (mode === 'convert') {
+    return {
+      a11y: 'smartCamera.toggle.a11y.convertOnly',
+      on: 'smartCamera.toggle.on.convertOnly',
+      off: 'smartCamera.toggle.off.convertOnly',
+      hint: 'smartCamera.hint.convertOnly',
+      params: { currency: home },
+    };
+  }
   if (mode === 'translate') {
     return {
       a11y: 'smartCamera.toggle.a11y.translateOnly',
@@ -141,14 +151,13 @@ export function smartCameraLabels(mode: 'both' | 'translate', home: CurrencyCode
 }
 
 /**
- * スマートカメラの層が使う切り替え・案内の文言。この層は翻訳を出す形でだけ作られる（換算だけの形は U4）。
- * 換算あり（show・no_rate）なら翻訳と換算の形、無し（null）なら翻訳だけの形。基準通貨が無い時の既定は円の文言
- * （画面側に通貨コードを書かない）
+ * スマートカメラの層が使う切り替え・案内の文言。形（`smartCameraMode`）で選ぶ：
+ * 翻訳と換算（both）・換算だけ（convert・専用のキー）・翻訳だけ（translate。換算なしの時と、層を出さない off の時の既定）。
+ * 基準通貨が無い時の既定は円（画面側に通貨コードを書かない）
  */
 export function smartCameraToggleLabels(conversion: ShownConversion | null, translate = true): SmartCameraLabels {
   const mode = smartCameraMode({ translate, conversion: conversion?.kind ?? null });
-  // 換算だけの形（translate が偽）の専用の文言のキーは次の単位で足す。それまでは翻訳と換算の形の文言を使う
-  return smartCameraLabels(mode === 'both' || mode === 'convert' ? 'both' : 'translate', conversion?.home ?? 'JPY');
+  return smartCameraLabels(mode === 'both' ? 'both' : mode === 'convert' ? 'convert' : 'translate', conversion?.home ?? 'JPY');
 }
 
 // MARK: - 表示の文字列（画面は組み立てず、ここで作った文字列を出すだけ・GX-09 U1 の検品の指摘 U1-1）

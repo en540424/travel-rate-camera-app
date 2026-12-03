@@ -13,8 +13,8 @@ import { createSupportedLanguagesStore } from '@/lib/supported-languages-store';
 import { getTranslationEnvironment } from '@/lib/text-translation-service';
 import { shouldReloadSupportedLanguages, translationTargetState, type TranslationTargetState } from '@/lib/translation-plan-core';
 
-/** アプリの中で1つ。端末の対応言語を覚える（複数の画面が使っても最初の読みは1回） */
-const supportedLanguagesStore = createSupportedLanguagesStore(getTranslationEnvironment);
+/** アプリの中で1つ。端末の対応言語を覚える（複数の画面が使っても最初の読みは1回。言語選択の画面の hook も同じ入れ物を使う） */
+export const supportedLanguagesStore = createSupportedLanguagesStore(getTranslationEnvironment);
 
 export function useTranslationTarget(): TranslationTargetState {
   const display = useAppLanguage();

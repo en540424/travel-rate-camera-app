@@ -306,3 +306,51 @@ test('表示言語への追随の配線：通貨名の表示は useT の t・get
   ok(sel.includes('sortLanguageCodesByName(list, t, language)'));
   ok(sel.includes('}, [languages, query, t, language]);'));
 });
+
+// ─── GX-09 U5：世界の通貨の現地の言語に出る言語の名前（名前の無かった9コード）────────────────────────
+
+const NEW_NAME_CODES_JA = {
+  cs: 'チェコ語',
+  da: 'デンマーク語',
+  he: 'ヘブライ語',
+  hu: 'ハンガリー語',
+  ms: 'マレー語',
+  nb: 'ノルウェー語',
+  sv: 'スウェーデン語',
+  fil: 'フィリピノ語',
+  af: 'アフリカーンス語',
+};
+
+test('言語名（U5）：現地の言語として表に出る全言語（CURRENCY_LOCAL_LANGUAGES）に language.name.* が13言語すべてにある。名前の無かった9コードの ja の名前は設計書のとおり', async () => {
+  const { CURRENCY_LOCAL_LANGUAGES } = await import('../lib/translation-plan-core.ts');
+  const shown = new Set();
+  for (const code of CURRENCY_CODES) for (const language of CURRENCY_LOCAL_LANGUAGES[code]) shown.add(language);
+  ok(shown.size >= 27, '表に出る言語は27以上');
+  for (const language of shown) {
+    for (const lang of APP_LANGUAGES) {
+      const name = DICTIONARIES[lang][`language.name.${language}`];
+      ok(typeof name === 'string' && name.trim().length > 0, `${lang} language.name.${language}`);
+    }
+  }
+  for (const [code, ja] of Object.entries(NEW_NAME_CODES_JA)) {
+    ok(shown.has(code), code);
+    equal(DICTIONARIES.ja[`language.name.${code}`], ja, code);
+    for (const lang of NON_JA) {
+      const name = DICTIONARIES[lang][`language.name.${code}`];
+      ok(name !== code || code === 'fil', `${lang} ${code}: コードのまま`);
+      ok(!KANA.test(name), `${lang} ${code}: 仮名が混ざっている（${name}）`);
+      if (NO_CJK_LANGS.includes(lang)) ok(!CJK.test(name), `${lang} ${code}: 日本語が混ざっている（${name}）`);
+    }
+  }
+  // 前の22コードの ja の名前は1文字も変えない（上の「ja の名前は全てのコードで前の値と1文字も違わない」が見る）
+  for (const code of OLD_CODES) equal(getLanguageDisplayName(code, T.ja), OLD_LANGUAGE_NAMES_JA[code], code);
+});
+
+// 登録（`src/config/translation-language-names.ts` の LANGUAGE_NAME_KEYS への9行）は、`src/config` を触らない指示のため未実施
+// （設計書 §5 の U5 は登録を含む。実施する時は、この試験の todo を外し、上の「知っているコードは前の一覧と同じ」の期待に9コードを足す）
+test('言語名（U5）：名前の無かった9コードが KNOWN_LANGUAGE_CODES に登録され、getLanguageDisplayName で表示言語の名前になる', { todo: 'src/config/translation-language-names.ts への登録は Human の許可待ち' }, () => {
+  for (const code of Object.keys(NEW_NAME_CODES_JA)) {
+    ok(KNOWN_LANGUAGE_CODES.includes(code), code);
+    for (const lang of APP_LANGUAGES) equal(getLanguageDisplayName(code, T[lang]), DICTIONARIES[lang][`language.name.${code}`], `${lang} ${code}`);
+  }
+});

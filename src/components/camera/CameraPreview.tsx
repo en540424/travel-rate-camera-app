@@ -24,6 +24,7 @@ export interface CameraPreviewProps {
     supported: readonly string[] | null;
     targetLanguage: string | null;
     unsupportedTarget: string | null;
+    fallbackFrom: string | null;
     enabled: boolean;
     onToggle: () => void;
     conversion: ShownConversion | null;

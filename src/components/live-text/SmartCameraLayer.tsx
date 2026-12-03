@@ -24,6 +24,7 @@ import {
   type SmartCameraEntry,
 } from '@/lib/live-text-core';
 import { useT } from '@/i18n';
+import { fallbackNotice, noTargetNotice, noticeText, unsupportedNotice } from '@/lib/translation-notice-core';
 import { type TranslationPlan, lineSourceForNative } from '@/lib/translation-plan-core';
 import { color } from '@/theme/tokens';
 import { type ConversionText, type ShownConversion, conversionText, smartCameraToggleLabels } from '@/utils/conversion-display-core';
@@ -48,6 +49,8 @@ export type SmartCameraLayerProps = {
   targetLanguage: string | null;
   /** 端末が表示言語も英語も持たない時の表示言語（翻訳できない案内を出す）。それ以外は null */
   unsupportedTarget: string | null;
+  /** 英語へ切り替えた時の元の表示言語（翻訳する形で端末が表示言語へ訳せない時だけ）。それ以外は null */
+  fallbackFrom: string | null;
   /** 利用者のON/OFF（OFFで映像フレーム出力をsessionから外す） */
   enabled: boolean;
   onToggle: () => void;
@@ -73,6 +76,7 @@ export function SmartCameraLayer({
   supported,
   targetLanguage,
   unsupportedTarget,
+  fallbackFrom,
   enabled,
   onToggle,
   cameraReady,
@@ -151,6 +155,7 @@ export function SmartCameraLayer({
 
   // 切り替え・案内の文言は形で選ぶ（翻訳を出す形・換算だけの形）
   const labels = smartCameraToggleLabels(conversion, plan != null);
+  const fallbackNote = fallbackNotice(plan, fallbackFrom);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={handleLayout}>
@@ -188,7 +193,14 @@ export function SmartCameraLayer({
           {unsupportedTarget != null && (
             <View style={styles.notice} pointerEvents="none">
               <ThemedText style={styles.noticeText} numberOfLines={2}>
-                {t('liveTranslation.notice.unsupported', { language: getLanguageDisplayName(unsupportedTarget, t) })}
+                {noticeText(noTargetNotice(unsupportedTarget), t)}
+              </ThemedText>
+            </View>
+          )}
+          {fallbackNote != null && (
+            <View style={styles.notice} pointerEvents="none">
+              <ThemedText style={styles.noticeText} numberOfLines={2}>
+                {noticeText(fallbackNote, t)}
               </ThemedText>
             </View>
           )}
@@ -202,7 +214,7 @@ export function SmartCameraLayer({
               accessibilityRole="button">
               <ThemedText style={styles.noticeText} numberOfLines={2}>
                 {notice.status === 'unsupported'
-                  ? t('liveTranslation.notice.unsupported', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
+                  ? noticeText(unsupportedNotice(plan, notice.sourceLanguage, supported), t)
                   : notice.status === 'needs_download'
                     ? t('liveTranslation.notice.needsDownload', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
                     : t('liveTranslation.notice.failed', { language: getLanguageDisplayName(notice.sourceLanguage, t) })}

@@ -46,16 +46,16 @@ test('CameraPreview（native）：SmartCameraLayer へ、smartCamera の同じ�
   equal(layers.length, 1);
   const { attrs, spreads } = layers[0];
   deepEqual(spreads, []);
-  for (const name of ['plan', 'supported', 'targetLanguage', 'unsupportedTarget', 'enabled', 'onToggle', 'conversion']) {
+  for (const name of ['plan', 'supported', 'targetLanguage', 'unsupportedTarget', 'fallbackFrom', 'enabled', 'onToggle', 'conversion']) {
     equal(attrs.get(name), `smartCamera.${name}`, name);
   }
   equal(attrs.get('currency'), 'currency');
   // 属性は決めた物だけ（足し引きを検知）
-  deepEqual([...attrs.keys()].sort(), ['cameraReady', 'conversion', 'currency', 'enabled', 'onToggle', 'paused', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget']);
+  deepEqual([...attrs.keys()].sort(), ['cameraReady', 'conversion', 'currency', 'enabled', 'fallbackFrom', 'onToggle', 'paused', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget']);
   // smartCamera の型の実体は SmartCameraOptions（plan・supported・targetLanguage・unsupportedTarget・enabled・onToggle・conversion）
   const decl = findAll(NATIVE, (node) => ts.isTypeAliasDeclaration(node) && node.name.text === 'SmartCameraOptions');
   equal(decl.length, 1);
-  deepEqual(typeMembers(decl[0].type).sort(), ['conversion', 'enabled', 'onToggle', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget']);
+  deepEqual(typeMembers(decl[0].type).sort(), ['conversion', 'enabled', 'fallbackFrom', 'onToggle', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget']);
 });
 
 test('CameraPreview（共通・web）：smartCamera の型が、画面（index）が渡す7つのプロパティを持つ', () => {
@@ -65,7 +65,7 @@ test('CameraPreview（共通・web）：smartCamera の型が、画面（index�
     const union = props[0].type;
     const literal = ts.isUnionTypeNode(union) ? union.types.find(ts.isTypeLiteralNode) : union;
     ok(literal, name);
-    deepEqual(typeMembers(literal).sort(), ['conversion', 'enabled', 'onToggle', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget'], name);
+    deepEqual(typeMembers(literal).sort(), ['conversion', 'enabled', 'fallbackFrom', 'onToggle', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget'], name);
   }
 });
 
@@ -84,6 +84,7 @@ test('index.tsx：iOS の判定・smartCamera に渡す物（plan・supported・
     supported: 'supportedLanguages',
     targetLanguage: 'smartCameraWiring.targetLanguage',
     unsupportedTarget: 'smartCameraWiring.unsupportedTarget',
+    fallbackFrom: 'smartCameraWiring.fallbackFrom',
     enabled: 'smartCameraEnabled',
     onToggle: 'handleToggleSmartCamera',
     conversion: 'smartCameraWiring.showConversion ? smartCameraConversion : null',
@@ -214,6 +215,37 @@ test('SmartCameraLayer：翻訳しない形（plan が null）では何も送ら
   equal(callsOf(LAYER, 'resolveSourceLanguageForText').length, 0);
 });
 
+test('案内の文（U4 の残り）：SmartCameraLayer と翻訳タブは core の関数に正しい物を渡して出す（キーを画面に書かない）', () => {
+  // 「対応していません」：計画・訳元の識別子・端末の一覧を渡す。訳先が無い案内は表示言語だけ
+  const unsupported = callsOf(LAYER, 'unsupportedNotice');
+  equal(unsupported.length, 1);
+  deepEqual(unsupported[0].arguments.map(norm), ['plan', 'notice.sourceLanguage', 'supported']);
+  const noTarget = callsOf(LAYER, 'noTargetNotice');
+  equal(noTarget.length, 1);
+  deepEqual(noTarget[0].arguments.map(norm), ['unsupportedTarget']);
+  // 英語への切り替えの案内：計画と元の表示言語
+  equal(norm(variableInitializer(LAYER, 'fallbackNote')), 'fallbackNotice(plan, fallbackFrom)');
+  // 切り替え・案内の文言は形（計画があるか）で選ぶ
+  equal(norm(variableInitializer(LAYER, 'labels')), 'smartCameraToggleLabels(conversion, plan != null)');
+  // 文は noticeText を通す（t を渡す）。画面に unsupported・fallback のキーの文字列を書かない
+  const texts = callsOf(LAYER, 'noticeText');
+  equal(texts.length, 3);
+  for (const call of texts) equal(norm(call.arguments[1]), 't');
+  const keys = findAll(LAYER, (node) => ts.isStringLiteral(node) && /^(liveTranslation.notice.unsupported|translation.target.fallback)/.test(node.text));
+  equal(keys.length, 0);
+  // 案内は条件つきで描く（条件を外す・常に偽にする差し替えを許さない）
+  const shows = (root, text) => findAll(root, (node) => ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && norm(node.left) === text);
+  equal(shows(LAYER, 'fallbackNote != null').length, 1);
+  equal(shows(LAYER, 'unsupportedTarget != null').length, 1);
+  equal(shows(TAB, 'fallbackNote != null').length, 1);
+  // 翻訳タブ：いま選ばれている訳先が切り替えた訳先のままの時だけ
+  equal(norm(variableInitializer(TAB, 'fallbackNote')), 'tabFallbackNotice(translationScreen.target, target)');
+  const tabTexts = callsOf(TAB, 'noticeText');
+  equal(tabTexts.length, 1);
+  deepEqual(tabTexts[0].arguments.map(norm), ['fallbackNote', 't']);
+  equal(findAll(TAB, (node) => ts.isStringLiteral(node) && node.text === 'translation.target.fallback').length, 0);
+});
+
 test('memo-translation-flow：例外の後は残りの組を送らず戻る（F03）・古い結果は捨てて戻る。組は for の中で1つずつ await する', () => {
   const fns = findAll(FLOW, (node) => ts.isFunctionDeclaration(node) && node.name?.text === 'runMemoTranslation');
   equal(fns.length, 1);
@@ -238,6 +270,10 @@ test('GX-09 の試験ファイルは標準出力へ直接書かない（console.
     './translation-wiring-ast.test.mjs',
     './translation-plan-core.test.mjs',
     './supported-languages-reload.test.mjs',
+    './translation-notice.test.mjs',
+    './translation-language-select.test.mjs',
+    '../utils/conversion-display.test.mjs',
+    './price-currency-marker.test.mjs',
   ]) {
     const sf = parseSource(new URL(rel, import.meta.url));
     const direct = findAll(sf, (node) => {

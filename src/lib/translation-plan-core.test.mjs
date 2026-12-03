@@ -2,13 +2,14 @@
  * 訳先・訳元・翻訳の要否の純粋関数（`translation-plan-core.ts`・GX-09 U2・設計書 §4-1〜§4-3・§6-1・§6-5・§6-8）。
  *
  * 守ること：
- * - 表示 ja × 今の7通貨（legacy）は、今の動き（`translation-languages.ts` の表・`resolveSourceLanguageForText`）と1つも違わない
+ * - 表示 ja × 今の7通貨（legacy）は、変更前の動き（旧い表 `translation-languages.ts`〈U5 で削除。値は前後比較のフィクスチャへ写した〉・`resolveSourceLanguageForText`）と1つも違わない
  * - 訳元と訳先が同じ言語の要求を作らない（INV-GX09-07）。端末の識別子の形でも
  * - 自分の言語の看板を別の言語として訳さない（0組）。訳すべき別の現地の言語を落とす組は14組で、すべて「現地の言語を選ぶ」の案内が出る。
  *   推定で訳す組は76組。現地の言語を選べば（U8）どちらも0
  * - 表は期待値をテストの中に文字どおり書く（コードの表を写して比べるだけにしない）
  */
 import { deepEqual, equal, ok, notEqual } from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +21,9 @@ register('./proplus/ts-resolve-hook.mjs', import.meta.url);
 const core = await import('./translation-plan-core.ts');
 const { CURRENCY_CODES, LEGACY_CURRENCY_CODES } = await import('../constants/currencies.ts');
 const { APP_LANGUAGES } = await import('../i18n/i18n-core.ts');
-const { getTranslationSourceLanguage } = await import('../config/translation-languages.ts');
+// 旧い表（`src/config/translation-languages.ts`・U5 で削除）の値の写し。前後比較のフィクスチャが持つ
+const oldTable = await import('./translation-wiring-before.fixture.mjs');
+const { getTranslationSourceLanguage } = oldTable;
 const { getOcrLanguagesForCurrency } = await import('../config/ocr-languages.ts');
 const { detectDominantScript, resolveSourceLanguageForText } = await import('./live-text-core.ts');
 
@@ -97,18 +100,39 @@ test('表 CURRENCY_LOCAL_LANGUAGES：33通貨すべて・§4-1 の表と同じ�
   deepEqual(Object.keys(EXPECTED).sort(), [...CURRENCY_CODES].sort());
 });
 
-test('LEGACY_JA_SOURCE：今の translation-languages.ts の値と同じ（凍結した写しと、今の関数の両方と比べる）', () => {
+test('LEGACY_JA_SOURCE：旧い表（translation-languages.ts・変更前 7dc844c）の値と同じ（凍結した値と、写した旧い関数の両方と比べる）', () => {
   const FROZEN = { USD: 'en', GBP: 'en', EUR: 'en', KRW: 'ko', TWD: 'zh-Hant', THB: 'th', JPY: null };
   deepEqual({ ...LEGACY_JA_SOURCE }, FROZEN);
+  deepEqual({ ...oldTable.OLD_CURRENCY_TRANSLATION_SOURCE }, FROZEN);
   equal(SEVEN.length, 7);
   for (const code of SEVEN) equal(LEGACY_JA_SOURCE[code], getTranslationSourceLanguage(code), code);
-  // 今のソースの表にも同じ値（写しが今の動きとずれたら、ここで分かる）
-  const src = read('../config/translation-languages.ts');
-  for (const [code, value] of Object.entries(FROZEN)) {
-    ok(new RegExp(`\\b${code}: ${value == null ? 'null' : `'${value}'`},`).test(src), `translation-languages.ts の ${code}`);
-  }
-  // 26通貨は今は null（旧い表に無い）。新しい表では訳元を持つ
+  // 26通貨は旧い表に無い（null）。新しい表では訳元を持つ
   for (const code of CURRENCY_CODES.filter((c) => !SEVEN.includes(c))) equal(getTranslationSourceLanguage(code), null, code);
+  // 表に無い名前・継承の名前でも落ちず null（旧い関数の hasOwnProperty の動き）
+  for (const name of ['XXX', 'toString', '__proto__', 'constructor', 'hasOwnProperty', '']) equal(getTranslationSourceLanguage(name), null, name);
+});
+
+test('旧い表の写し（U5）：変更前の履歴（git show 7dc844c:src/config/translation-languages.ts）の表と関数の本体と同じ。履歴が無い環境では飛ばす', (t) => {
+  let old;
+  try {
+    old = execFileSync('git', ['show', '7dc844c:src/config/translation-languages.ts'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      cwd: fileURLToPath(new URL('../..', import.meta.url)),
+    }).replace(/\r\n/g, '\n');
+  } catch {
+    t.skip('履歴に 7dc844c が無い（値の固定は上の試験が見る）');
+    return;
+  }
+  const start = old.indexOf('CURRENCY_TRANSLATION_SOURCE: Partial');
+  const body = old.slice(start, old.indexOf('};', start));
+  const parsed = {};
+  for (const m of body.matchAll(/^\s+([A-Z]{3}): ('([^']*)'|null),/gm)) parsed[m[1]] = m[3] ?? null;
+  deepEqual(parsed, { ...oldTable.OLD_CURRENCY_TRANSLATION_SOURCE });
+  equal(Object.keys(parsed).length, 7);
+  // 関数の本体：hasOwnProperty で引き、無ければ null
+  ok(old.includes('Object.prototype.hasOwnProperty.call(CURRENCY_TRANSLATION_SOURCE, currency)'));
+  ok(old.includes('(CURRENCY_TRANSLATION_SOURCE[currency] ?? null)'));
 });
 
 // ─── 文字種 ───────────────────────────────────────────────────────────────────────
@@ -705,7 +729,7 @@ test('構造：translation-plan-core.ts は画面・hook・サービスを impor
 test('translation-plan-core を呼ぶのは、つないだファイルだけ（U3 の入れ物・hook と U4 の配線。許可リストを広げない）', () => {
   const users = [];
   for (const file of walk(SRC)) {
-    if (/\.test\.mjs$/.test(file) || file.endsWith('translation-plan-core.ts')) continue;
+    if (/\.(test|fixture)\.mjs$/.test(file) || file.endsWith('translation-plan-core.ts')) continue;
     if (readFileSync(file, 'utf8').includes('translation-plan-core')) users.push(file.slice(SRC.length).replace(/\\/g, '/'));
   }
   deepEqual(users.sort(), [
@@ -716,10 +740,23 @@ test('translation-plan-core を呼ぶのは、つないだファイルだけ（U
     'components/camera/CameraPreview.web.tsx',
     'components/live-text/SmartCameraLayer.tsx',
     'hooks/use-screen-translation.ts',
+    'hooks/use-supported-language-list.ts',
     'hooks/use-translation-target.ts',
     'lib/memo-translation-flow.ts',
     'lib/supported-languages-store.ts',
+    'lib/translation-notice-core.ts',
   ]);
+});
+
+test('旧い表（translation-languages.ts）は消えた：旧い関数 getTranslationSourceLanguage を持つのは前後比較の試験とフィクスチャだけ（src の実行コードに無い）', () => {
+  const holders = [];
+  for (const file of walk(SRC)) {
+    if (!/\.(ts|tsx|mjs)$/.test(file)) continue;
+    const text = readFileSync(file, 'utf8');
+    if (text.includes('getTranslationSourceLanguage') || text.includes('config/translation-languages')) holders.push(file.slice(SRC.length).replace(/\\/g, '/'));
+  }
+  for (const rel of holders) ok(/\.test\.mjs$|\.fixture\.mjs$/.test(rel), `旧い表を持つのは試験・フィクスチャだけ：${rel}`);
+  ok(!readdirSync(fileURLToPath(new URL('../config', import.meta.url))).includes('translation-languages.ts'));
 });
 
 // ─── U3：訳先の読み込み（判断を実行する試験 ＋ hook の構造） ─────────────────────────
@@ -868,7 +905,8 @@ test('hook の構造を数えて固定する：結ぶだけ（分岐・例外処
   const code = hookCode();
   const imports = [...code.matchAll(/^import (?:type )?[^;]*? from '([^']+)';/gm)].map((m) => m[1]).sort();
   deepEqual(imports, ['@/config/feature-flags', '@/i18n', '@/lib/supported-languages-store', '@/lib/text-translation-service', '@/lib/translation-plan-core', 'react']);
-  equal(countOf(code, /\bexport\b/g), 2, '訳先の hook と、翻訳タブを開いた時の読み直しの hook');
+  equal(countOf(code, /\bexport\b/g), 3, '入れ物（言語選択の画面の hook も同じ物を使う）・訳先の hook・翻訳タブを開いた時の読み直しの hook');
+  equal(countOf(code, /\bexport const supportedLanguagesStore = createSupportedLanguagesStore\(getTranslationEnvironment\);/g), 1, '入れ物は1つ');
   equal(countOf(code, /\bexport function useTranslationTarget\(\): TranslationTargetState\b/g), 1);
   equal(countOf(code, /\bexport function useReloadSupportedLanguages\(\): \(\) => void\b/g), 1);
   equal(countOf(code, /\buseAppLanguage\(\)/g), 2);
@@ -924,7 +962,8 @@ test('U3 の hook と入れ物を呼ぶのは、つないだファイルだけ�
     if (!file.endsWith('use-translation-target.ts') && text.includes('use-translation-target')) hookUsers.push(rel(file));
     if (!file.endsWith('supported-languages-store.ts') && !file.endsWith('translation-plan-core.ts') && text.includes('supported-languages-store')) storeUsers.push(rel(file));
   }
-  deepEqual(hookUsers, ['hooks/use-screen-translation.ts']);
+  // 言語選択の画面の hook（use-supported-language-list）は、同じ入れ物を使うため入れ物だけを取り出す
+  deepEqual(hookUsers.sort(), ['hooks/use-screen-translation.ts', 'hooks/use-supported-language-list.ts']);
   deepEqual(storeUsers, ['hooks/use-translation-target.ts']);
 });
 
