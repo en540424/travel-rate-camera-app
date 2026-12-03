@@ -26,12 +26,13 @@ import { DT } from '@/constants/designTokens';
 import type { CategoryId } from '@/config/categories';
 import { FREE_LIMITS, canSaveEntry } from '@/config/limits';
 import { SHOW_PRO } from '@/config/feature-flags';
-import { getTranslationSourceLanguage } from '@/config/translation-languages';
-import { createPendingCandidates, translateMemoLines } from '@/lib/translation-service';
+import { translateMemoLines } from '@/lib/translation-service';
+import { runMemoTranslation } from '@/lib/memo-translation-flow';
+import { memoTranslationRequests, resolveSmartCameraWiring } from '@/lib/translation-plan-core';
 import { getSmartCameraEnabled, SMART_CAMERA_DEFAULT_ENABLED, setSmartCameraEnabled } from '@/lib/smart-camera-preferences';
-import { DEFAULT_TARGET_LANGUAGE } from '@/lib/text-translation-core';
 import type { MemoCandidate } from '@/lib/translation-types';
 import { useHistory } from '@/hooks/use-history';
+import { useScreenTranslation } from '@/hooks/use-screen-translation';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
@@ -293,6 +294,8 @@ export default function CameraScreen() {
   const isDomestic = isDomesticTrip(activeTrip);
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
   const currencyForDisplay = entryLocalCurrency(activeTrip, selectedCurrency);
+  // 翻訳の訳先・計画（訳先は表示言語・端末の対応言語から。決め方は `translation-plan-core.ts`。表示 ja × 今の7通貨は今までと同じ）
+  const { screen: translationScreen, supported: supportedLanguages } = useScreenTranslation(currencyForDisplay);
   const tripRate = activeTrip?.manual_rate ?? 0;
   // 旅行が無い時だけ予備のレート（canSave が旅行を必須にするので保存には届かない）
   const globalRate = rates[currencyForDisplay] ?? 0;
@@ -559,32 +562,40 @@ export default function CameraScreen() {
     translationGenerationRef.current = generation;
     if (!isTranslationPlatformSupported) return;
 
-    const sourceLanguage = getTranslationSourceLanguage(currencyForDisplay);
-    if (sourceLanguage == null || memoLines.length === 0) {
+    // 訳元の組ごとの要求（翻訳しない・訳先が決まっていない時は空）。訳元の無い行は原文1段のまま。
+    // 組は1つずつ順に送り（`Promise.all` を使わない）、組ごとに世代を確かめる（`runMemoTranslation`）
+    const requests = memoTranslationRequests(
+      memoLines,
+      translationScreen.translate ? translationScreen.plan : null,
+      translationScreen.targetLanguage,
+      supportedLanguages,
+    );
+    if (requests.length === 0) {
       setMemoCandidates(null);
       return;
     }
-
-    // 翻訳を待たずに原文候補を即表示する（OCR完了が翻訳待ちにならないようにする）
-    setMemoCandidates(createPendingCandidates(memoLines, sourceLanguage));
     if (__DEV__) {
-      console.log('[Translation] start', `gen=${generation} lines=${memoLines.length} src=${sourceLanguage}`);
+      console.log('[Translation] start', `gen=${generation} lines=${memoLines.length} groups=${requests.length}`);
     }
 
-    void (async () => {
-      try {
-        // ここで cancelTranslation()（= native cancelAll()）を呼んではいけない。
-        // cancelAllはcoordinatorの`configuration`をnilにするが、`applyConfiguration`の
-        // 「同じ言語ペアならinvalidate()で再実行」という再トリガ経路は
-        // `if var current = configuration`に守られており、nilのときは到達できない。
-        // その結果、直後のsubmitはinvalidate()を経ずに等価なConfigurationを作るだけになり、
-        // jobがnative側のpendingに積まれたままdrainされず、Promiseが永久にsettleしない
-        // （＝候補が「翻訳中…」で固定される）。
-        // 古い結果は世代不一致で捨てれば足りるため、新翻訳の前段でのcancelは行わない。
-        const result = await translateMemoLines({ lines: memoLines, sourceLanguage, generation });
-        const isStale = result.generation !== translationGenerationRef.current;
-        // [診断ログ] 破棄する結果もここまでは見えるようにする（race・cancelの実機確認に必要）。
-        // 開発ビルドのみ出力する（Release正式接続後は毎回のOCRで走るため）。
+    // ここで cancelTranslation()（= native cancelAll()）を呼んではいけない。
+    // cancelAllはcoordinatorの`configuration`をnilにするが、`applyConfiguration`の
+    // 「同じ言語ペアならinvalidate()で再実行」という再トリガ経路は
+    // `if var current = configuration`に守られており、nilのときは到達できない。
+    // その結果、直後のsubmitはinvalidate()を経ずに等価なConfigurationを作るだけになり、
+    // jobがnative側のpendingに積まれたままdrainされず、Promiseが永久にsettleしない
+    // （＝候補が「翻訳中…」で固定される）。
+    // 古い結果は世代不一致で捨てれば足りるため、新翻訳の前段でのcancelは行わない。
+    void runMemoTranslation({
+      memoLines,
+      requests,
+      generation,
+      currentGeneration: () => translationGenerationRef.current,
+      translate: translateMemoLines,
+      publish: setMemoCandidates,
+      // [診断ログ] 破棄する結果もここまでは見えるようにする（race・cancelの実機確認に必要）。
+      // 開発ビルドのみ出力する（Release正式接続後は毎回のOCRで走るため）。
+      onResult: (result, isStale) => {
         if (__DEV__) {
           console.log(
             '[Translation] result',
@@ -594,23 +605,11 @@ export default function CameraScreen() {
               .join(','),
           );
         }
-        if (isStale) return; // 古い世代の結果はstateへ反映しない
-        setMemoCandidates(result.candidates);
-      } catch (error) {
-        // TranslationServiceはrejectしない設計だが、想定外の例外でも現世代の候補を
-        // 「翻訳中…」のまま放置しない。stateではなくmemoLinesから組み直すため、
-        // 新しい世代の候補を上書きすることはない。
+      },
+      onError: (error) => {
         if (__DEV__) console.warn('[Translation] error', error);
-        if (generation !== translationGenerationRef.current) return;
-        setMemoCandidates(
-          createPendingCandidates(memoLines, sourceLanguage).map((candidate) =>
-            candidate.translationStatus === 'pending'
-              ? { ...candidate, translationStatus: 'failed' as const, errorCode: 'translation_failed' as const }
-              : candidate,
-          ),
-        );
-      }
-    })();
+      },
+    });
   }
 
   function handleOcrResult(raw: string) {
@@ -986,8 +985,8 @@ export default function CameraScreen() {
     void setSmartCameraEnabled(next);
   }
 
-  // スマートカメラ（iOSのみ）。翻訳元は通貨hint（既存のメモ候補翻訳と同じ`getTranslationSourceLanguage`）。
-  // JPY（国内）旅行では翻訳も円換算も不要なので出さない。翻訳先はアプリ既定のja。
+  // スマートカメラ（iOSのみ）。翻訳の訳先・訳元・要否は `translationScreen`（`translation-plan-core.ts`）で決める（メモ候補の翻訳と同じ計画）。
+  // 出す形は `resolveSmartCameraWiring`：翻訳と換算・翻訳だけ・換算だけ。訳先が決まるまで（ja 以外で読み込み中）は出さない。
   // 換算の行は `planConversionDisplay` の1か所で決める（旅行の基準通貨で出す。国内・基準通貨が読めない旅行は出さない）。
   // 渡すレートは保存と同じ `rate`、基準通貨は生の `target_currency`（正規化した `homeCurrency` ではない。読めない値を出さないため）
   const smartCameraConversion = shownConversion(
@@ -1001,15 +1000,21 @@ export default function CameraScreen() {
       currencyForDisplay,
     ),
   );
-  const smartCameraSourceLanguage = getTranslationSourceLanguage(currencyForDisplay);
+  const smartCameraWiring = resolveSmartCameraWiring(
+    translationScreen,
+    smartCameraConversion?.kind ?? null,
+    currencyForDisplay,
+  );
   const smartCamera =
-    Platform.OS === 'ios' && smartCameraSourceLanguage != null
+    Platform.OS === 'ios' && smartCameraWiring.mode !== 'off'
       ? {
-          sourceLanguage: smartCameraSourceLanguage,
-          targetLanguage: DEFAULT_TARGET_LANGUAGE,
+          plan: smartCameraWiring.plan,
+          supported: supportedLanguages,
+          targetLanguage: smartCameraWiring.targetLanguage,
+          unsupportedTarget: smartCameraWiring.unsupportedTarget,
           enabled: smartCameraEnabled,
           onToggle: handleToggleSmartCamera,
-          conversion: smartCameraConversion,
+          conversion: smartCameraWiring.showConversion ? smartCameraConversion : null,
         }
       : null;
 

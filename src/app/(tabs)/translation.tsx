@@ -53,8 +53,9 @@ import {
   type VoiceLike,
 } from '@/config/speech-locales';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
-import { getTranslationSourceLanguage } from '@/config/translation-languages';
 import { usePhotoTranslation } from '@/hooks/use-photo-translation';
+import { useScreenTranslation } from '@/hooks/use-screen-translation';
+import { resolveTabInitialLanguages, tabEnvironmentView } from '@/lib/translation-plan-core';
 import { planConversionDisplay, shownConversion } from '@/utils/conversion-display-core';
 import { openPhotoViewerUri, shouldReopenPhotoViewer } from '@/lib/photo-zoom-core';
 import { useTrips } from '@/hooks/use-trips';
@@ -78,10 +79,9 @@ import {
   clampInputLength,
   hasTranslatableInput,
   isSameLanguage,
-  resolveInitialLanguages,
   swapLanguages,
 } from '@/lib/text-translation-core';
-import { getTranslationEnvironment, translateFreeText } from '@/lib/text-translation-service';
+import { translateFreeText } from '@/lib/text-translation-service';
 import type { MemoTranslationErrorCode } from '@/lib/translation-types';
 import { getVoicePreferences, setVoicePreference, type VoicePreferences } from '@/lib/tts-voice-preferences';
 import { type MessageKey, useT } from '@/i18n';
@@ -177,9 +177,15 @@ export default function TranslationScreen() {
   const [errorCode, setErrorCode] = useState<MemoTranslationErrorCode | null>(null);
   const [showSlowHint, setShowSlowHint] = useState(false);
 
-  // 環境
-  const [osSupported, setOsSupported] = useState<boolean | null>(null);
-  const [supportedLanguages, setSupportedLanguages] = useState<string[] | null>(null);
+  // 環境（OS可否 → 対応言語）。端末の対応言語はアプリで覚える（メインカメラと同じ入れ物）。読み込み前・読み取りの失敗は null（見え方は core の `tabEnvironmentView`）
+  const { screen: translationScreen, environment, reloadSupportedLanguages } = useScreenTranslation(activeTrip?.base_currency ?? null);
+  const { osSupported, supportedLanguages } = tabEnvironmentView(environment);
+  // 最初の読みが失敗・一覧が空だった時は、翻訳タブを開いた時に読み直す（成功して一覧がある時は読み直さない）
+  useFocusEffect(
+    useCallback(() => {
+      reloadSupportedLanguages();
+    }, [reloadSupportedLanguages]),
+  );
   const [isScreenFocused, setIsScreenFocused] = useState(false);
 
   // UI
@@ -254,21 +260,6 @@ export default function TranslationScreen() {
     }, []),
   );
 
-  // MARK: - 環境の取得（OS可否 → 対応言語）
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const env = await getTranslationEnvironment();
-      if (cancelled) return;
-      setOsSupported(env.osSupported);
-      setSupportedLanguages(env.supportedLanguages);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   // MARK: - 音声環境の取得（STT可否・認識locale一覧 / TTS voice一覧）
 
   /*
@@ -302,11 +293,12 @@ export default function TranslationScreen() {
    * 旅行設定由来の初期言語。通貨hintは実機のsupportedに存在する場合だけ採用される
    * （存在しない値を初期値にすると、言語ピッカーのリストに無い値が選択済みとして表示されてしまう）。
    */
-  const initialLanguages = useMemo(() => {
-    if (supportedLanguages === null) return null;
-    const hint = activeTrip ? getTranslationSourceLanguage(activeTrip.base_currency) : null;
-    return resolveInitialLanguages(hint, supportedLanguages);
-  }, [supportedLanguages, activeTrip]);
+  // 訳元の hint は計画の主な訳元（旅行なしは null）。訳先は表示言語から決めた物（表示 ja は常に ja）で、端末の一覧の先頭へ降りた言語では決めない
+  const planTargetLanguage = translationScreen.target?.language ?? null;
+  const initialLanguages = useMemo(
+    () => resolveTabInitialLanguages({ supported: supportedLanguages, plan: translationScreen.plan, targetLanguage: planTargetLanguage }),
+    [supportedLanguages, translationScreen.plan, planTargetLanguage],
+  );
 
   const source = languageOverride?.source ?? initialLanguages?.source ?? null;
   const target = languageOverride?.target ?? initialLanguages?.target ?? null;

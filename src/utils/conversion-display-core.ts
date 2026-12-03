@@ -145,9 +145,10 @@ export function smartCameraLabels(mode: 'both' | 'translate', home: CurrencyCode
  * 換算あり（show・no_rate）なら翻訳と換算の形、無し（null）なら翻訳だけの形。基準通貨が無い時の既定は円の文言
  * （画面側に通貨コードを書かない）
  */
-export function smartCameraToggleLabels(conversion: ShownConversion | null): SmartCameraLabels {
-  const mode = smartCameraMode({ translate: true, conversion: conversion?.kind ?? null });
-  return smartCameraLabels(mode === 'both' ? 'both' : 'translate', conversion?.home ?? 'JPY');
+export function smartCameraToggleLabels(conversion: ShownConversion | null, translate = true): SmartCameraLabels {
+  const mode = smartCameraMode({ translate, conversion: conversion?.kind ?? null });
+  // 換算だけの形（translate が偽）の専用の文言のキーは次の単位で足す。それまでは翻訳と換算の形の文言を使う
+  return smartCameraLabels(mode === 'both' || mode === 'convert' ? 'both' : 'translate', conversion?.home ?? 'JPY');
 }
 
 // MARK: - 表示の文字列（画面は組み立てず、ここで作った文字列を出すだけ・GX-09 U1 の検品の指摘 U1-1）
