@@ -1173,4 +1173,32 @@ export const vi: Record<MessageKey, DictValue> = {
   'aiTranslation.closed.quotaExceeded': 'Bạn đã dùng hết hạn mức giọng nói AI của tháng này. Bạn vẫn có thể dùng dịch thông thường (trên thiết bị, miễn phí).',
   'aiTranslation.closed.sessionLimit': 'Đã kết thúc vì đạt giới hạn độ dài của một lượt phiên dịch. Để tiếp tục, hãy bắt đầu lại.',
   'aiTranslation.closed.default': 'Phiên dịch đã kết thúc.',
+  // ===== 名前空間ごとの区切り（設計書 world-data-architecture §8-1）=====
+  // 各単位は自分の区切りの下にだけキーを足す。他の単位の区切りには足さない。
+
+  // --- camera.ocrUnsupported (W-02) ---
+
+  // --- currency (通貨名・currency.label.domestic) (W-03) ---
+
+  // --- homeCurrency (W-05) ---
+
+  // --- record.rateSource (W-07) ---
+
+  // --- fx (W-10) ---
+
+  // --- proplus.dataDelete / proplus.error (W-13) ---
+
+  // --- proplus.notes (W-14) ---
+
+  // --- proplus.lists (W-15) ---
+
+  // --- proplus.reminders (W-16a) ---
+
+  // --- proplus.attachments (W-17) ---
+
+  // --- proplus.search (W-18) ---
+
+  // --- proplus.widget / proplus.watch (W-19) ---
+
+  // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
 };

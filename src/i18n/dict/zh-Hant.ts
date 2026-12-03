@@ -1171,4 +1171,32 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'aiTranslation.closed.quotaExceeded': '本月的 AI 語音使用額度已用完。一般翻譯（裝置內，免費）仍可繼續使用。',
   'aiTranslation.closed.sessionLimit': '因已達單次口譯的時間上限而結束。若要繼續，請重新開始。',
   'aiTranslation.closed.default': '口譯已結束。',
+  // ===== 名前空間ごとの区切り（設計書 world-data-architecture §8-1）=====
+  // 各単位は自分の区切りの下にだけキーを足す。他の単位の区切りには足さない。
+
+  // --- camera.ocrUnsupported (W-02) ---
+
+  // --- currency (通貨名・currency.label.domestic) (W-03) ---
+
+  // --- homeCurrency (W-05) ---
+
+  // --- record.rateSource (W-07) ---
+
+  // --- fx (W-10) ---
+
+  // --- proplus.dataDelete / proplus.error (W-13) ---
+
+  // --- proplus.notes (W-14) ---
+
+  // --- proplus.lists (W-15) ---
+
+  // --- proplus.reminders (W-16a) ---
+
+  // --- proplus.attachments (W-17) ---
+
+  // --- proplus.search (W-18) ---
+
+  // --- proplus.widget / proplus.watch (W-19) ---
+
+  // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
 };

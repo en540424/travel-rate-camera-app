@@ -1171,4 +1171,32 @@ export const ko: Record<MessageKey, DictValue> = {
   'aiTranslation.closed.quotaExceeded': '이번 달 AI 음성 이용 한도를 모두 사용했습니다. 일반 번역(기기 내·무료)은 계속 사용할 수 있습니다.',
   'aiTranslation.closed.sessionLimit': '1회 통역 길이 한도에 도달하여 종료되었습니다. 계속하려면 다시 시작해 주세요.',
   'aiTranslation.closed.default': '통역이 종료되었습니다.',
+  // ===== 名前空間ごとの区切り（設計書 world-data-architecture §8-1）=====
+  // 各単位は自分の区切りの下にだけキーを足す。他の単位の区切りには足さない。
+
+  // --- camera.ocrUnsupported (W-02) ---
+
+  // --- currency (通貨名・currency.label.domestic) (W-03) ---
+
+  // --- homeCurrency (W-05) ---
+
+  // --- record.rateSource (W-07) ---
+
+  // --- fx (W-10) ---
+
+  // --- proplus.dataDelete / proplus.error (W-13) ---
+
+  // --- proplus.notes (W-14) ---
+
+  // --- proplus.lists (W-15) ---
+
+  // --- proplus.reminders (W-16a) ---
+
+  // --- proplus.attachments (W-17) ---
+
+  // --- proplus.search (W-18) ---
+
+  // --- proplus.widget / proplus.watch (W-19) ---
+
+  // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
 };

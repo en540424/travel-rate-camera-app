@@ -13,8 +13,11 @@
  */
 import type { CurrencyCode } from '@/constants/currencies';
 
-/** nullは「翻訳しない」。CurrencyCodeに存在しない通貨（CNY等）は推測で追加しない */
-const CURRENCY_TRANSLATION_SOURCE: Record<CurrencyCode, string | null> = {
+/**
+ * nullは「翻訳しない」。`Partial`：値を決めていない通貨（今の7通貨以外）は `getTranslationSourceLanguage` が null を返す（翻訳しない）。
+ * 通貨ごとの言語の値は推測で追加しない（決めるのは GX-09・GX-19。設計書 `design/world-data-architecture-2026-12.md` §2-4）
+ */
+const CURRENCY_TRANSLATION_SOURCE: Partial<Record<CurrencyCode, string | null>> = {
   USD: 'en',
   GBP: 'en',
   EUR: 'en',
@@ -33,5 +36,7 @@ const CURRENCY_TRANSLATION_SOURCE: Record<CurrencyCode, string | null> = {
  * （ここだけ別の推測を持ち込まない）。
  */
 export function getTranslationSourceLanguage(currency: CurrencyCode): string | null {
-  return CURRENCY_TRANSLATION_SOURCE[currency];
+  return Object.prototype.hasOwnProperty.call(CURRENCY_TRANSLATION_SOURCE, currency)
+    ? (CURRENCY_TRANSLATION_SOURCE[currency] ?? null)
+    : null;
 }

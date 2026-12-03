@@ -242,3 +242,105 @@ test('桁は通貨の定義から（JPY・KRW・TWD は0、他は2）', () => {
     { USD: 2, KRW: 0, TWD: 0, THB: 2, EUR: 2, GBP: 2, JPY: 0 },
   );
 });
+
+/* ───── 3桁の通貨（KWD・BHD・JOD・OMR・TND）の性質テスト（設計書 §2-2・W-01）─────
+ * 初回の通貨に3桁は入れない。`money-core` は桁を表の定義から引くので、将来足す時に丸め・最小単位の足し算・書式が正しいことを
+ * 先に確かめておく。ここでは**テストの間だけ** `CURRENCIES` にKWD（桁3）を差し込み、終わったら必ず消す
+ * （`CURRENCY_CODES` は読み込み時に作られるので変わらない。他のテストへ漏らさない）。
+ */
+function withKwd(fn) {
+  const had = Object.prototype.hasOwnProperty.call(CURRENCIES, 'KWD');
+  if (had) throw new Error('KWD が表にある。この性質テストの差し込みを見直す（W-03 の後でも 3桁は初回に入れない）');
+  CURRENCIES.KWD = { code: 'KWD', name: 'Kuwaiti Dinar', symbol: 'KD', decimals: 3, isoMinorUnits: 3, placement: 'prefix', rateExampleJpy: '490', region: 'KW', flag: '' };
+  try {
+    return fn();
+  } finally {
+    delete CURRENCIES.KWD;
+  }
+}
+
+test('d=3：丸めは最短の10進表記の四捨五入（0.5 は 0 から遠い向き・浮動小数の誤差に左右されない）', () => {
+  withKwd(() => {
+    equal(M.decimalsOf('KWD'), 3);
+    // 4桁目が 5 以上で上へ、4 以下で下へ（String(x) の表記で判定）
+    equal(M.toMinorUnits(1.2345, 'KWD'), 1235);
+    equal(M.toMinorUnits(1.2344, 'KWD'), 1234);
+    equal(M.toMinorUnits(1.0005, 'KWD'), 1001); // 2進では 1.000499999… だが最短表記は 1.0005
+    equal(M.toMinorUnits(0.0005, 'KWD'), 1);
+    equal(M.toMinorUnits(0.0004, 'KWD'), 0);
+    equal(M.toMinorUnits(0.0004999999999999999, 'KWD'), 0);
+    equal(M.toMinorUnits(2.0005, 'KWD'), 2001);
+    equal(M.toMinorUnits(1234.5675, 'KWD'), 1234568);
+    equal(M.toMinorUnits(0, 'KWD'), 0);
+    equal(M.toMinorUnits(Number.NaN, 'KWD'), 0);
+    equal(M.toMinorUnits(Number.POSITIVE_INFINITY, 'KWD'), 0);
+    // 負は符号を外して丸める（-0.5 → -1 の規則と同じ）
+    equal(M.toMinorUnits(-1.2345, 'KWD'), -1235);
+    equal(M.roundMoney(1.2345, 'KWD'), 1.235);
+    equal(M.roundMoney(1.2344, 'KWD'), 1.234);
+    equal(M.fromMinorUnits(1235, 'KWD'), 1.235);
+    // 整数はそのまま
+    for (const n of [0, 1, 7, 100, 12345, 99999999]) equal(M.roundMoney(n, 'KWD'), n);
+  });
+});
+
+test('d=3：丸めは V8 の toLocaleString（maximumFractionDigits:3）と格子で同じ', () => {
+  withKwd(() => {
+    let n = 0;
+    for (let i = 0; i <= 4000; i++) {
+      for (const x of [i / 1000, i / 1000 + 0.0005, i / 10000, i / 7, i * 0.37]) {
+        const viaMoney = M.formatMoney(x, 'KWD');
+        const viaIntl = `KD${x.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}`;
+        // 0.5 の境目で V8 は ICU の丸め（halfExpand）。最短表記の四捨五入と同じはず。違えば入力を出して止める
+        if (viaMoney !== viaIntl) throw new Error(`d=3 不一致 ${x}: money=${viaMoney} intl=${viaIntl}`);
+        n++;
+      }
+    }
+    equal(n, 20005);
+  });
+});
+
+test('d=3：最小単位の整数での足し算は誤差が出ない・丸めてから足す', () => {
+  withKwd(() => {
+    equal(M.sumMoney([0.1, 0.2, 0.3], 'KWD'), 0.6);
+    equal(M.sumMoney(Array(1000).fill(0.001), 'KWD'), 1);
+    equal(M.sumMoney(Array(3).fill(0.0005), 'KWD'), 0.003); // 1件ずつ 0.001 に丸めてから足す
+    equal(M.sumMoney([], 'KWD'), 0);
+    equal(M.sumMoney([1.2345, 2.3456], 'KWD'), 3.581); // 1.235 + 2.346
+    // 通貨ごとの合計
+    deepEqual(
+      M.sumByCurrency([
+        { amount: 1.2345, currency: 'KWD' },
+        { amount: 1.2345, currency: 'USD' },
+        { amount: 0.0005, currency: 'KWD' },
+      ]),
+      [
+        { currency: 'KWD', total: 1.236 },
+        { currency: 'USD', total: 1.23 },
+      ],
+    );
+    // 最小単位 ↔ 小数の往復が崩れない
+    for (let m = 0; m <= 200000; m += 7) {
+      const back = M.toMinorUnits(M.fromMinorUnits(m, 'KWD'), 'KWD');
+      if (back !== m) throw new Error(`往復 ${m} → ${back}`);
+    }
+  });
+});
+
+test('d=3：書式は小数3桁固定・3桁区切り・符号・記号', () => {
+  withKwd(() => {
+    equal(M.formatMoney(1234.5, 'KWD'), 'KD1,234.500');
+    equal(M.formatMoney(0, 'KWD'), 'KD0.000');
+    equal(M.formatMoney(0.0005, 'KWD'), 'KD0.001');
+    equal(M.formatMoney(-1.2345, 'KWD'), '-KD1.235');
+    equal(M.formatMoney(1234567.8915, 'KWD'), 'KD1,234,567.892');
+    // 入力欄の桁・キーボード：3桁の通貨は小数点付き
+    equal(F.amountInputDecimals(true, 'KWD'), 3);
+    deepEqual(F.amountKeyboard(true, 'KWD'), { keyboardType: 'decimal-pad', inputMode: 'decimal' });
+    equal(F.amountTextForInput(1.2345, 'KWD'), '1.235');
+    equal(F.formatHomeAmount(1.2345, 'KWD'), 'KD1.235');
+  });
+  // 差し込みが残らない
+  equal(Object.prototype.hasOwnProperty.call(CURRENCIES, 'KWD'), false);
+  equal(CURRENCY_CODES.includes('KWD'), false);
+});

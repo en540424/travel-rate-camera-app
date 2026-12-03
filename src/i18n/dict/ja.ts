@@ -1174,6 +1174,34 @@ export const ja = {
   'aiTranslation.closed.quotaExceeded': '今月のAI音声の利用枠を使い切りました。通常の翻訳（端末内・無料）は引き続き使えます。',
   'aiTranslation.closed.sessionLimit': '1回の通訳の長さの上限に達したため終了しました。続ける場合はもう一度始めてください。',
   'aiTranslation.closed.default': '通訳が終了しました。',
+  // ===== 名前空間ごとの区切り（設計書 world-data-architecture §8-1）=====
+  // 各単位は自分の区切りの下にだけキーを足す。他の単位の区切りには足さない。
+
+  // --- camera.ocrUnsupported (W-02) ---
+
+  // --- currency (通貨名・currency.label.domestic) (W-03) ---
+
+  // --- homeCurrency (W-05) ---
+
+  // --- record.rateSource (W-07) ---
+
+  // --- fx (W-10) ---
+
+  // --- proplus.dataDelete / proplus.error (W-13) ---
+
+  // --- proplus.notes (W-14) ---
+
+  // --- proplus.lists (W-15) ---
+
+  // --- proplus.reminders (W-16a) ---
+
+  // --- proplus.attachments (W-17) ---
+
+  // --- proplus.search (W-18) ---
+
+  // --- proplus.widget / proplus.watch (W-19) ---
+
+  // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;

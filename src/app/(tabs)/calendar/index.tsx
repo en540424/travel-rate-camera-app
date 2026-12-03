@@ -9,7 +9,8 @@ import { ResilientPhoto } from '@/components/resilient-photo';
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage, OtherHomeTotals } from '@/components/domain';
 import type { CurrencyCode } from '@/constants/currencies';
-import { CURRENCIES } from '@/constants/currencies';
+import { currencyOf } from '@/constants/currencies';
+import { FLAG_IMAGES } from '@/constants/flags';
 import type { HistoryRow } from '@/db/queries/history';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { ProPlusShortcut } from '@/components/proplus/proplus-shortcut';
@@ -39,17 +40,9 @@ function formatDateLabel(dateKey: string, t: TypedTranslator): string {
   return t('history.date.monthDay', { month: parseInt(m, 10), day: parseInt(d, 10) });
 }
 
-// ─── 国旗PNG画像マップ ────────────────────────────────────────────
-
-const FLAG_IMAGES: Partial<Record<CurrencyCode, number>> = {
-  USD: require('@/assets/flags/us.png') as number,
-  KRW: require('@/assets/flags/kr.png') as number,
-  TWD: require('@/assets/flags/tw.png') as number,
-  THB: require('@/assets/flags/th.png') as number,
-  EUR: require('@/assets/flags/eu.png') as number,
-  GBP: require('@/assets/flags/gb.png') as number,
-  JPY: require('@/assets/flags/jp.png') as number,
-};
+// ─── 国旗PNG ────────────────────────────────────────────────────
+// 画像は `@/constants/flags` の `FLAG_IMAGES`（アプリ共通。ここに写しは持たない）。
+// 画像の無い通貨は `CurrencyFlagImage` のコードの文字の札で出す（外枠と同じ 32×21。絵文字の旗は端末で揃わないので使わない）。
 
 // 表示styleだけの微調整（PNGは一切編集しない）。
 // 日本・韓国は標準サイズのまま一切触らない（白背景のため余白を作っても見た目上意味がない）。
@@ -394,7 +387,7 @@ export default function CalendarScreen() {
                               />
                             </View>
                           ) : (
-                            <ThemedText style={styles.dayFlags}>{CURRENCIES[flagCurrency].flag}</ThemedText>
+                            <CurrencyFlagImage currency={flagCurrency} size={21} outlined />
                           )}
                           {flagCount > 1 && (
                             <ThemedText style={styles.flagExtra}>+{flagCount - 1}</ThemedText>
@@ -523,7 +516,7 @@ export default function CalendarScreen() {
                         <View style={styles.cardList}>
                           {rows.map((item) => {
                             const isPurchased = item.is_purchased === 1;
-                            const c = CURRENCIES[item.currency as CurrencyCode];
+                            const c = currencyOf(item.currency);
                             return (
                               <Pressable
                                 key={item.id}
@@ -862,7 +855,6 @@ const styles = StyleSheet.create({
   dayNumToday:    { color: CALENDAR_REFINED.todayText, fontWeight: '700' },
   dayNumSelected: { color: CALENDAR_REFINED.primaryStrong, fontWeight: '700' },
 
-  dayFlags: { fontSize: 30, lineHeight: 34 },
   flagWrapper: {
     // 外枠は全通貨共通の固定サイズ（通貨によって枠自体が大きくなったり小さくなったりしない）
     width: 32,

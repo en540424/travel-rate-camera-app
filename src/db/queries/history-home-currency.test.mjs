@@ -199,7 +199,7 @@ test('読み出しは DB を書き換えない（記録・旅行の全列が読�
 
 test('normalizeHomeCurrency：7通貨だけを通し、他は JPY（Object の組み込みの名前も通さない）', () => {
   for (const c of ['JPY', 'USD', 'EUR', 'GBP', 'KRW', 'TWD', 'THB']) equal(C.normalizeHomeCurrency(c), c);
-  for (const v of [null, undefined, '', ' ', 'jpy', 'Usd', 'USD ', ' USD', 'JPY\n', 'XYZ', 'CNY', 'toString', 'constructor', '__proto__', 'hasOwnProperty', 0, 1, true, {}, []]) {
+  for (const v of [null, undefined, '', ' ', 'jpy', 'Usd', 'USD ', ' USD', 'JPY\n', 'XYZ', 'XXX', 'XTS', 'toString', 'constructor', '__proto__', 'hasOwnProperty', 0, 1, true, {}, []]) {
     equal(C.normalizeHomeCurrency(v), 'JPY', String(v));
   }
 });
