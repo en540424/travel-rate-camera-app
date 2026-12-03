@@ -151,7 +151,7 @@ const M = [
   ['小-8 同意の版：一致でなく「今の版以上」でよい', SCORE, [['    consentRaw.version === FX_CONSENT_VERSION &&\n    isAcceptedAtOk', '    consentRaw.version >= FX_CONSENT_VERSION &&\n    isAcceptedAtOk']]],
   ['小-8 同意の acceptedAt：未来を通す', SCORE, [['return ms !== null && ms <= now.getTime() + FX_VALIDATION.futureToleranceMs;', 'return ms !== null;']]],
   ['小-8 同意の acceptedAt：許容ちょうどを通さない', SCORE, [['ms <= now.getTime() + FX_VALIDATION.futureToleranceMs;', 'ms < now.getTime() + FX_VALIDATION.futureToleranceMs;']]],
-  ['小-8 同意の acceptedAt：保存先の時計を渡さない', 'src/lib/fx/fx-storage-core.ts', [['parseStoredSettings(await read(FX_KV_KEYS.settings), options.now?.() ?? new Date())', 'parseStoredSettings(await read(FX_KV_KEYS.settings))']]],
+  ['小-8 同意の acceptedAt：保存先の時計を渡さない', 'src/lib/fx/fx-storage-core.ts', [['return parseStoredSettings(raw, options.now?.() ?? new Date());', 'return parseStoredSettings(raw);']]],
   ['小-9 通信を出す関数で Web の本番を見ない', SVC, [['// 0. この環境で使わない（Web の本番）なら、何もしない\n  if (deps.available !== undefined && !deps.available()) return', '// 0. この環境で使わない（Web の本番）なら、何もしない\n  if (false) return']]],
   ['小-9 ネイティブの依存が available を渡さない', DEPS, [['        available: () => fxAvailableOnPlatform(Platform.OS, __DEV__),\n', '']]],
   ['小-9 Web の依存が常に available', DEPSWEB, [['available: () => fxAvailableOnPlatform(Platform.OS, __DEV__),', 'available: () => true,']]],
@@ -181,8 +181,8 @@ const M = [
   ['新中-B 失敗の記録の前の読めなかったを取り消しにする', SVC, [["    if (consent !== 'given') return abortRun(consent);\n    // 最後の成功", "    if (consent !== 'given') return abortRun('revoked');\n    // 最後の成功"]]],
   // ───── 新小-2：設定の書き方 ─────
   ['新小-2 定期更新を書く時に同意の欄を検査後の値で上書きする', SCORE, [['return write(FX_KV_KEYS.settings, { ...current, periodicUpdate });', 'return write(FX_KV_KEYS.settings, { consent: null, periodicUpdate });']]],
-  ['新小-2 同意を書く時に定期更新の欄を上書きする', SCORE, [['return write(FX_KV_KEYS.settings, { ...current, consent });', 'return write(FX_KV_KEYS.settings, { consent, periodicUpdate: false });']]],
-  ['新小-2 読めない時も空から書く', SCORE, [["    async writePeriodicUpdate(periodicUpdate) {\n      const current = await readRawSettings();\n      if (current === null) return false;", "    async writePeriodicUpdate(periodicUpdate) {\n      const current = (await readRawSettings()) ?? {};"]]],
+  ['新小-2 同意を書く時に定期更新の欄を上書きする', SCORE, [['await write(FX_KV_KEYS.settings, { ...current, consent });', 'await write(FX_KV_KEYS.settings, { consent, periodicUpdate: false });']]],
+  ['新小-2 読めない時も空から書く', SCORE, [["        const current = await readRawSettings();\n        if (current === null) return false;\n        return write(FX_KV_KEYS.settings, { ...current, periodicUpdate });", "        const current = (await readRawSettings()) ?? {};\n        return write(FX_KV_KEYS.settings, { ...current, periodicUpdate });"]]],
   ['新小-2 知らない欄を捨てる', SCORE, [['return isRecord(parsed) ? { ...parsed } : {};', 'return isRecord(parsed) ? { consent: parsed.consent, periodicUpdate: parsed.periodicUpdate } : {};']]],
   // ───── 新小-5：割り込みと失敗の区別 ─────
   ['新小-5 0件を常に割り込み（trip_changed）にする', SVC, [["return stillWritable ? failed : { kind: 'skipped', reason: 'trip_changed', tripId: plan.tripId };", "void stillWritable;\n    return { kind: 'skipped', reason: 'trip_changed', tripId: plan.tripId };"]]],
