@@ -18,9 +18,9 @@ import { GhostButton } from '@/components/ui/GhostButton';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
+import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
-import { useTripNames } from '@/hooks/use-trip-names';
 import { useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { buildRemoveOp, buildSaveOp } from '@/lib/proplus/notes-ops-core';
@@ -126,8 +126,8 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
   const controls = noteFormControls({ mode, editable, actions, busy: flow.busy, draft, original });
   const set = (patch: Partial<NoteDraft>) => setDraft((d) => applyDraftPatch(d, patch, controls.fieldsEditable));
 
-  // 他の旅行のメモを開いた時（id で直接）は、その旅行の名前を出す（名前を引けない〈アーカイブ済み〉時は名前なしの案内）
-  const otherTrip = otherTripNotice({ formTripId: tripId, activeTripId, trips: useTripNames(tripId !== activeTripId) });
+  // 他の旅行のメモを開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
+  const otherTrip = otherTripNotice({ formTripId: tripId, activeTripId, trips: useAllTripNames(tripId !== activeTripId).trips });
 
   function save() {
     if (!controls.saveEnabled) return;

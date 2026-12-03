@@ -1352,6 +1352,8 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.title': 'Salin bawaan?',
   'proplus.lists.copy.confirm.body': { other: '{count} item dari “{name}” akan ditambahkan ke perjalanan saat ini.' },
   'proplus.lists.copy.confirm.button': 'Salin',
+  'proplus.lists.copy.confirm.bodyAlready': { other: '{count} item dari “{name}” akan ditambahkan ke perjalanan saat ini. Sudah disalin: {already} (ditambahkan lagi).' },
+  'proplus.lists.copy.loadFailed': 'Tidak dapat memuat perjalanan. Buka layar ini lagi',
   'proplus.lists.home.count': { other: '{count} item' },
   'proplus.lists.error.itemNotFound': 'Item tidak ditemukan. Mungkin sudah dihapus',
   'proplus.lists.error.tripInvalid': 'Pilih perjalanan sebelum menulis',

@@ -1352,6 +1352,8 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.title': '짐을 복사하시겠습니까?',
   'proplus.lists.copy.confirm.body': { other: '“{name}”의 짐 {count}개를 지금 여행에 추가합니다.' },
   'proplus.lists.copy.confirm.button': '복사',
+  'proplus.lists.copy.confirm.bodyAlready': { other: '“{name}”의 짐 {count}개를 지금 여행에 추가합니다. 이미 복사됨: {already}개 (다시 추가됩니다).' },
+  'proplus.lists.copy.loadFailed': '여행 목록을 불러올 수 없었습니다. 화면을 다시 열어 주세요',
   'proplus.lists.home.count': { other: '{count}개' },
   'proplus.lists.error.itemNotFound': '항목을 찾을 수 없습니다. 삭제되었을 수 있습니다',
   'proplus.lists.error.tripInvalid': '여행을 선택한 뒤에 작성해 주세요',

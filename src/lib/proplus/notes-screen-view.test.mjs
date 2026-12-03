@@ -608,12 +608,15 @@ test('静的：画面の結線（削除は deleting を保つ・保存は戻る�
   assert.match(edit, /resolveNoteEdit\(\{[^}]*\bnotes: data\.notes, deleting: flow\.deleting,\s*\}\)/, 'deleting は flow の値をそのまま渡す（定数にしない）');
   assert.match(edit, /flow=\{flow\}/, '流れ（門・理由・deleting）は、フォームを畳む親が持つ');
   assert.match(edit, /flow\.run\(buildSaveOp\(\{ noteId, tripId, draft, events: data\.events \}\), \{ leaveOnSuccess: true, requireTripId: mode === 'create' \? tripId : null \}\)/);
-  assert.match(hook, /onStart: opts\.intent === 'delete' \? \(\) => setDeleting\(true\) : undefined/);
-  assert.match(hook, /onStay: opts\.intent === 'delete' \? \(\) => setDeleting\(false\) : undefined/);
+  // （判断は `screen-flow-core.ts` の純粋関数 `buildApplyFlowDeps` にあり、`screen-flow-core.test.mjs` が実行して確かめる。hook は道具を渡すだけ）
+  const flowCore = stripComments(read('../../lib/proplus/screen-flow-core.ts'));
+  assert.match(flowCore, /onStart: deleting \? \(\) => tools\.setDeleting\(true\) : undefined/);
+  assert.match(flowCore, /onStay: deleting \? \(\) => tools\.setDeleting\(false\) : undefined/);
   // 小1：前面の確かめは hook が navigation.isFocused() を渡す
   assert.match(hook, /isFocused: \(\) => navigation\.isFocused\(\)/);
   assert.match(hook, /createBusyGate\(\)/);
   assert.match(hook, /gate: gate\.current/);
+  assert.match(hook, /buildApplyFlowDeps\(tools\(\), \(\) => apply\(op\), opts\)/);
   // 小2：一覧の追加・行を開くは連打の門を通す
   assert.match(list, /createTapGate\(Date\.now\)/);
   assert.equal((list.match(/tapGate\.current\.tap\(\)/g) ?? []).length, 2, '追加と行');

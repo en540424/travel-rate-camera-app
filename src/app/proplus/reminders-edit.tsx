@@ -21,10 +21,10 @@ import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
+import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useNow } from '@/hooks/use-now';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
-import { useTripNames } from '@/hooks/use-trip-names';
 import { useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
@@ -142,7 +142,7 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
   const previousTz = lastEventTz(data.events, tripId);
 
   // 別の旅行のものを開いた時（id で直接）は、その旅行の名前を出す（名前を引けない〈消えた〉時は名前なしの案内）
-  const otherTrip = reminderOtherTripNotice({ formTripId: tripId, activeTripId: activeTrip?.id ?? null, trips: useTripNames(tripId !== activeTrip?.id) });
+  const otherTrip = reminderOtherTripNotice({ formTripId: tripId, activeTripId: activeTrip?.id ?? null, trips: useAllTripNames(tripId !== activeTrip?.id).trips });
 
   function save() {
     if (!controls.saveEnabled) return;

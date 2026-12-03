@@ -1352,6 +1352,8 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.title': 'Copiar a bagagem?',
   'proplus.lists.copy.confirm.body': { one: '{count} item de “{name}” será adicionado à viagem atual.', other: '{count} itens de “{name}” serão adicionados à viagem atual.' },
   'proplus.lists.copy.confirm.button': 'Copiar',
+  'proplus.lists.copy.confirm.bodyAlready': { one: '{count} item de “{name}” será adicionado à viagem atual. Itens já copiados: {already} (adicionados de novo).', other: '{count} itens de “{name}” serão adicionados à viagem atual. Itens já copiados: {already} (adicionados de novo).' },
+  'proplus.lists.copy.loadFailed': 'Não foi possível carregar as viagens. Abra esta tela novamente',
   'proplus.lists.home.count': { one: '{count} item', other: '{count} itens' },
   'proplus.lists.error.itemNotFound': 'Item não encontrado. Ele pode ter sido apagado',
   'proplus.lists.error.tripInvalid': 'Escolha uma viagem antes de escrever',

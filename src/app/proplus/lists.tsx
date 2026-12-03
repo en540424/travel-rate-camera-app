@@ -25,7 +25,7 @@ import { buildCheckOp, buildMoveListOp } from '@/lib/proplus/lists-ops-core';
 import {
   buildListsView, LIST_ACTION_HIT_SLOP, LIST_KIND_LABELS, LIST_KINDS, LIST_SCOPE_LABELS, LIST_SCOPES, LISTS_WRITE_NOTICE_KEYS, listsSubtitleKey,
   noTripMessageKey, parseListKind, parseListScope, resolveListsScreen, rowPartTexts,
-  listsEmptyBodyKey, type ListItemView, type ListMovePlan, type RecordSaveHandoff,
+  listsEmptyBodyKey, type ListItemView, type ListMovePlan, type ListScope, type RecordSaveHandoff,
 } from '@/lib/proplus/lists-screen-core';
 import { createTapGate } from '@/lib/proplus/screen-flow-core';
 import type { ListKind } from '@/lib/proplus/proplus-v2-core';
@@ -57,14 +57,24 @@ export default function ListsScreen() {
     return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
   }
 
+  // 種類・範囲を切り替えたら、前のリストの失敗の理由の行を消す（別のリストに残さない）
+  const pickList = (k: ListKind) => {
+    setList(k);
+    flow.clearErrors();
+  };
+  const pickScope = (s: ListScope) => {
+    setScope(s);
+    flow.clearErrors();
+  };
+
   const chooser = (
     <>
       <View style={pp.chips}>
-        {LIST_KINDS.map((k) => <Chip key={k} label={t(LIST_KIND_LABELS[k])} selected={k === list} onPress={() => setList(k)} />)}
+        {LIST_KINDS.map((k) => <Chip key={k} label={t(LIST_KIND_LABELS[k])} selected={k === list} onPress={() => pickList(k)} />)}
       </View>
       {list === 'shopping' && (
         <View style={pp.chips}>
-          {LIST_SCOPES.map((s) => <Chip key={s} label={t(LIST_SCOPE_LABELS[s])} selected={s === scope} onPress={() => setScope(s)} />)}
+          {LIST_SCOPES.map((s) => <Chip key={s} label={t(LIST_SCOPE_LABELS[s])} selected={s === scope} onPress={() => pickScope(s)} />)}
         </View>
       )}
     </>

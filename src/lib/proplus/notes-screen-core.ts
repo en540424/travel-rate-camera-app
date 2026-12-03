@@ -403,7 +403,7 @@ export function selectedEventChoice(eventId: string | null, choices: readonly Ev
 
 /**
  * このフォームのメモの旅行が、使用中の旅行と違う時の案内（他の旅行のメモを id で直接開いた時。保存は、そのメモ自身の旅行に書く）。
- * 同じ旅行なら null。違えば案内（使用中の旅行が無い時も）。`trips` に無ければ名前は null（アーカイブ済み・消えた旅行）
+ * 同じ旅行なら null。違えば案内（使用中の旅行が無い時も）。`trips`（終了した〈アーカイブ済み〉旅行も含む）に無ければ名前は null（消えた旅行）
  */
 export function otherTripNotice(args: {
   formTripId: number; activeTripId: number | null; trips: readonly { id: number; name: string }[];

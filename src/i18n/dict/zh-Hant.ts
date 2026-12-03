@@ -1352,6 +1352,8 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.title': '要複製行李嗎？',
   'proplus.lists.copy.confirm.body': { other: '將把「{name}」的 {count} 項行李新增到目前的旅行。' },
   'proplus.lists.copy.confirm.button': '複製',
+  'proplus.lists.copy.confirm.bodyAlready': { other: '將把「{name}」的 {count} 項行李新增到目前的旅行。其中已複製過 {already} 項（會再次新增）。' },
+  'proplus.lists.copy.loadFailed': '無法載入旅行清單。請重新開啟此畫面',
   'proplus.lists.home.count': { other: '{count}項' },
   'proplus.lists.error.itemNotFound': '找不到該項目，可能已被刪除',
   'proplus.lists.error.tripInvalid': '請先選擇旅行再填寫',

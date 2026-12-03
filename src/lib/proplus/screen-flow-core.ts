@@ -234,3 +234,98 @@ export async function runApplyFlow(d: ApplyFlowDeps): Promise<FlowAction | 'busy
   }
   return action;
 }
+
+// ─── hook の判断（opts → 流れへ渡す値・戻る動き・旅行の確かめ・前面に来た時の後始末）──────────────────────────────
+//
+// `hooks/use-apply-flow.ts` は React の状態・store の `apply`・画面遷移の道具（`FlowTools`）を**渡すだけ**で、判断は下の関数が持つ
+// （W-14 の独立検品 M24〜M27：判断が hook にあると、`node --test` で実行できず、書き換えが試験・型の検査を通り抜けた）。
+// 依存（router の動き・旅行の読み取り・前面かの確かめ）は引数で受け、React・expo に依らない。
+
+/** `flow.run(op, opts)` の `opts`。データだけ（戻る動き・結果の読み取りは渡せない） */
+export type ApplyFlowOptions = {
+  /** 成功したら画面を離れる（保存・削除・写す）。しない（一覧のチェック・固定・並べ替え）なら省く */
+  leaveOnSuccess?: boolean;
+  /** 削除の保存の間、`deleting` を立てる */
+  intent?: 'delete';
+  /** この旅行へ書く操作（追加・写す）。保存の前に、その旅行がまだあるかを確かめる */
+  requireTripId?: number | null;
+};
+
+/** hook が渡す道具。`H` は遷移先の型（expo-router の `Href`）。この関数群は遷移先の中身を見ない */
+export type FlowTools<H> = {
+  gate: BusyGate;
+  deferral: LeaveDeferral;
+  /** 旅行の一覧を読む（**アーカイブ済みを含む**。読むだけで、使用中の旅行を選ばない・変えない） */
+  readTrips: () => Promise<readonly { id: number }[]>;
+  isFocused: () => boolean;
+  /** この画面の Stack での位置（`navigation.getState()?.index`）。0 は「最初の画面＝戻り先が無い」 */
+  getStackIndex: () => number | undefined;
+  /** 戻り先が無い時に置き換える先（描画のたびに作り直されても、呼ぶ時点の値を使う） */
+  getFallback: () => H;
+  back: () => void;
+  replace: (href: H) => void;
+  fallbackError: string;
+  unavailableError: string;
+  setBusy: (busy: boolean) => void;
+  setErrors: (errors: string[]) => void;
+  setDeleting: (deleting: boolean) => void;
+};
+
+/**
+ * 画面を離れる動きの選び方：戻れる時（Stack の最初の画面でない・位置が分からない）は `back`、戻れない時（一覧を経ずに直接開かれた＝位置 0）は
+ * 戻り先（`fallback`）へ `replace`
+ */
+export function leaveFlow<H>(t: Pick<FlowTools<H>, 'getStackIndex' | 'getFallback' | 'back' | 'replace'>): void {
+  if (t.getStackIndex() === 0) t.replace(t.getFallback());
+  else t.back();
+}
+
+/**
+ * 保存の前の旅行の確かめ：その旅行が**まだあるか**。読んだ一覧（アーカイブ済みを含む）に `tripId` があれば真。
+ * アーカイブ済み（終了した）旅行は「ある」と扱う：Pro+ のデータの核は旅行の状態を見ず（`tripId` が有限の数かだけ）、終了した旅行のメモ・持ち物・
+ * リマインダーを書ける。「見つかりません」と出すのは、旅行が一覧から消えた時だけ。読み取りが投げたら、そのまま投げる（`runApplyFlow` が通す）
+ */
+export async function tripStillExists(tripId: number, readTrips: FlowTools<unknown>['readTrips']): Promise<boolean> {
+  return (await readTrips()).some((trip) => trip.id === tripId);
+}
+
+/**
+ * `opts` と道具から、`runApplyFlow` へ渡す値を作る。hook の `run` はこれを呼んで `runApplyFlow` へ渡すだけ。
+ * - 成功で離れるのは `leaveOnSuccess === true` の時だけ
+ * - 旅行の確かめ（`precheck`）は `requireTripId` が数の時だけ（`null`・省略なら確かめない）
+ * - 削除（`intent: 'delete'`）の時だけ、始める時に `deleting` を立て、残る時に外す
+ */
+export function buildApplyFlowDeps<H>(tools: FlowTools<H>, apply: () => Promise<unknown>, opts: ApplyFlowOptions): ApplyFlowDeps {
+  const tripId = opts.requireTripId ?? null;
+  const deleting = opts.intent === 'delete';
+  return {
+    gate: tools.gate,
+    deferral: tools.deferral,
+    apply,
+    precheck: tripId === null ? undefined : () => tripStillExists(tripId, tools.readTrips),
+    isFocused: tools.isFocused,
+    fallbackError: tools.fallbackError,
+    unavailableError: tools.unavailableError,
+    leaveOnSuccess: opts.leaveOnSuccess === true,
+    onBusy: tools.setBusy,
+    onErrors: tools.setErrors,
+    onLeave: () => leaveFlow(tools),
+    onStart: deleting ? () => tools.setDeleting(true) : undefined,
+    onStay: deleting ? () => tools.setDeleting(false) : undefined,
+  };
+}
+
+/**
+ * 画面が前面に来た時の後始末：前面でない間に成功した操作があれば、戻る（`leaveFlow`）。戻る動きが投げたら、押せる状態へ戻す
+ * （門・忙しい印・削除中の印。**戻せないまま門を閉じておくと、画面が押せなくなる**）
+ */
+export function resumeDeferredLeave<H>(tools: FlowTools<H>): ReturnType<LeaveDeferral['resume']> {
+  return tools.deferral.resume({
+    leave: () => leaveFlow(tools),
+    release: () => {
+      tools.gate.exit();
+      tools.setBusy(false);
+      tools.setDeleting(false);
+    },
+  });
+}

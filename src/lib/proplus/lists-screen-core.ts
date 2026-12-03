@@ -629,11 +629,25 @@ export function liveListAttachmentCount(attachments: readonly Attachment[], item
   return attachments.filter((a) => isLive(a) && a.owner.type === 'listItem' && a.owner.id === itemId).length;
 }
 
-export type CopySource = { tripId: number; name: string; count: number };
+export type CopySource = {
+  tripId: number; name: string; count: number;
+  /** 写される `count` 件のうち、**すでに今の旅行へ写してある**件数（今の旅行の生きている持ち物の `sourceItemId` が、元の項目を指しているもの）。知らせるだけで、防がない */
+  alreadyCopied: number;
+};
+
+/**
+ * 元の旅行の生きている持ち物のうち、今の旅行にすでに写してある（今の旅行の生きている持ち物の `sourceItemId` が指している）件数。
+ * 同じ旅行を2回写すと、同じ項目が重なって増える（設計に「写し済みを除く」の決めが無いので、除かず、確認の文で知らせる）
+ */
+export function alreadyCopiedCount(state: Pick<ProPlusStateV2, 'listItems'>, fromTripId: number, toTripId: number): number {
+  const copied = new Set<string>();
+  for (const i of listItemsOf(state, 'packing', toTripId)) if (typeof i.sourceItemId === 'string') copied.add(i.sourceItemId);
+  return listItemsOf(state, 'packing', fromTripId).filter((i) => copied.has(i.id)).length;
+}
 
 /**
  * 持ち物を写せる元の旅行：**今の旅行以外**で、生きている持ち物が1件以上ある旅行（終了した旅行も含む）。新しい旅行（id の大きい方）から並べる。
- * 名前の無い旅行は出さない（選べない）。`count` は写される件数（生きている持ち物）
+ * 名前の無い旅行は出さない（選べない）。`count` は写される件数（生きている持ち物）・`alreadyCopied` は、そのうち写し済みの件数
  */
 export function copySources(args: {
   state: Pick<ProPlusStateV2, 'listItems'>; toTripId: number; trips: readonly { id: number; name: string }[];
@@ -642,25 +656,42 @@ export function copySources(args: {
   for (const t of args.trips) {
     if (t.id === args.toTripId || t.name.trim() === '') continue;
     const count = listItemsOf(args.state, 'packing', t.id).length;
-    if (count > 0) out.push({ tripId: t.id, name: t.name, count });
+    if (count > 0) out.push({ tripId: t.id, name: t.name, count, alreadyCopied: alreadyCopiedCount(args.state, t.id, args.toTripId) });
   }
   return out.sort((a, b) => b.tripId - a.tripId);
 }
 
+/** 旅行の名前の読み取りの状態（`useAllTripNames` の `status`） */
+export type TripNamesReadStatus = 'idle' | 'loading' | 'ready' | 'failed';
+
 export type CopyView = {
-  /** 旅行の一覧を読み終えたか（今の旅行は必ずあるので、1件も無ければまだ読めていない。読めていない間に「写せる旅行がありません」と言わない） */
+  /** 旅行の一覧を読み終えたか。読めていない間に「写せる旅行がありません」と言わない */
   loaded: boolean;
+  /** 旅行の一覧の読み取りに失敗した（「読めなかった」を出す。「読み込み中」のまま止めない） */
+  failed: boolean;
   sources: CopySource[];
   /** 読み終えて、写せる旅行が1つも無い */
   empty: boolean;
 };
 
+/**
+ * 写す画面の見え方。`status` は旅行の名前の読み取りの状態。省けば、1件でも読めたら読み終えたとみなす
+ * （今の旅行は必ずあるので、1件も無ければまだ読めていない）
+ */
 export function buildCopyView(args: {
-  state: Pick<ProPlusStateV2, 'listItems'>; toTripId: number; trips: readonly { id: number; name: string }[];
+  state: Pick<ProPlusStateV2, 'listItems'>; toTripId: number; trips: readonly { id: number; name: string }[]; status?: TripNamesReadStatus;
 }): CopyView {
-  const loaded = args.trips.length > 0;
+  const loaded = args.status === undefined ? args.trips.length > 0 : args.status === 'ready';
   const sources = loaded ? copySources(args) : [];
-  return { loaded, sources, empty: loaded && sources.length === 0 };
+  return { loaded, failed: args.status === 'failed', sources, empty: loaded && sources.length === 0 };
+}
+
+/**
+ * 写す前の確認の文（キーと補間）。**写し済みがあれば、その件数を出す**（防がない・知らせるだけ：同じ旅行を2回写すと同じ項目が重なって増える）
+ */
+export function copyConfirmMessage(source: CopySource): { key: MessageKey; params: Record<string, string | number> } {
+  if (source.alreadyCopied > 0) return { key: 'proplus.lists.copy.confirm.bodyAlready', params: { name: source.name, count: source.count, already: source.alreadyCopied } };
+  return { key: 'proplus.lists.copy.confirm.body', params: { name: source.name, count: source.count } };
 }
 
 /** 写す元を選べるか：書ける・保存中でない */

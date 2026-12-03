@@ -6,7 +6,7 @@
  * store の `apply` は持たない（`flow.run(buildXxxOp(...))` だけ）・結果は読まない（静的テストで固定）。写す先は、**開いた時の旅行に固定する**（途中で使用中の旅行が変わっても、別の旅行へ写さない）。
  * 見るだけの人・保存の結果が分からない間は、写す操作を押せない。
  */
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
@@ -19,9 +19,12 @@ import { useApplyFlow } from '@/hooks/use-apply-flow';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { buildCopyPackingOp } from '@/lib/proplus/lists-ops-core';
-import { buildCopyView, canPickCopySource, LISTS_WRITE_NOTICE_KEYS, noTripMessageKey, resolveListCopy, type CopySource, type ListsWriteNotice } from '@/lib/proplus/lists-screen-core';
+import { buildCopyView, canPickCopySource, copyConfirmMessage, LISTS_WRITE_NOTICE_KEYS, noTripMessageKey, resolveListCopy, type CopySource, type ListsWriteNotice } from '@/lib/proplus/lists-screen-core';
 import { pinOpenedTripId } from '@/lib/proplus/notes-screen-core';
 import { useTripStore } from '@/stores/trip-store';
+
+/** 写した後・直接開かれた時の戻り先（描画のたびに作り直さない） */
+const LISTS_AFTER_COPY: Href = { pathname: '/proplus/lists', params: { kind: 'packing', scope: 'trip' } };
 
 export default function ListCopyScreen() {
   const t = useT();
@@ -67,15 +70,18 @@ function ListCopyForm({ tripId, editable, notice }: { tripId: number; editable: 
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
-  const flow = useApplyFlow({ fallback: { pathname: '/proplus/lists', params: { kind: 'packing', scope: 'trip' } } });
-  // 終了した旅行も含む（前の旅行は、たいてい終了している）
-  const view = buildCopyView({ state: data, toTripId: tripId, trips: useAllTripNames() });
+  const flow = useApplyFlow({ fallback: LISTS_AFTER_COPY });
+  // 終了した旅行も含む（前の旅行は、たいてい終了している）。読めなかった時は「読めなかった」を出す（「読み込み中」のまま止めない）
+  const names = useAllTripNames();
+  const view = buildCopyView({ state: data, toTripId: tripId, trips: names.trips, status: names.status });
 
   function copyFrom(source: CopySource) {
     if (!canPickCopySource(editable, flow.busy)) return;
+    // 写し済みの件数があれば、確認の文に出す（防がない・知らせるだけ）
+    const message = copyConfirmMessage(source);
     Alert.alert(
       t('proplus.lists.copy.confirm.title'),
-      t('proplus.lists.copy.confirm.body', { name: source.name, count: source.count }),
+      t(message.key, message.params),
       [
         { text: t('common.cancel'), style: 'cancel' },
         {
@@ -93,7 +99,8 @@ function ListCopyForm({ tripId, editable, notice }: { tripId: number; editable: 
       {notice !== null && <Notice tone="danger">{t(LISTS_WRITE_NOTICE_KEYS[notice])}</Notice>}
       <ThemedText style={pp.muted}>{t('proplus.lists.copy.intro')}</ThemedText>
       {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
-      {!view.loaded && <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>}
+      {!view.loaded && !view.failed && <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>}
+      {view.failed && <Notice tone="danger">{t('proplus.lists.copy.loadFailed')}</Notice>}
       {view.empty && <Notice>{t('proplus.lists.copy.none')}</Notice>}
       {view.sources.length > 0 && (
         <SectionCard>

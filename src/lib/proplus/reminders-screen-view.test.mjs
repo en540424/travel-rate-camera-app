@@ -881,8 +881,8 @@ test('静的：2画面は対象に入り、一般の規則を守る。通知の�
   }
   assert.equal(/\bnotification\b/i.test(code('src/lib/proplus/reminders-ops-core.ts')), false);
   assert.equal(/loadTrips|useSQLite|getAllAsync|\bdb\b/.test(code('src/hooks/use-now.ts')), false, 'use-now は DB を読まない');
-  // use-trip-names は旅行の読み込みの失敗を握って落ちない（読めない時は名前なしの案内）
-  assert.match(code('src/hooks/use-trip-names.ts'), /\.catch\(/);
+  // use-all-trip-names は旅行の読み込みの失敗を握って落ちない（読めなかった時は status が failed・名前なしの案内）
+  assert.match(code('src/hooks/use-all-trip-names.ts'), /\.catch\(/);
 });
 
 test('静的：日本語の直書きが無い・上限の数値を書かない（辞書と PROPLUS_LIMITS だけ）・翻訳の内容を保存しない', () => {
@@ -964,8 +964,8 @@ test('静的：発注者の追加の規則 1〜7 を、このリマインダー�
   assert.equal(/tripId: activeTripId|tripId=\{activeTripId\}|tripId: activeTrip/.test(edit), false);
   // 規則6：この検査のソースの読み込みは \r\n を \n にそろえる（read）
   assert.equal(/\r/.test(edit), false);
-  // 規則7：DB を読む hook（use-trip-names）は失敗を握る。新しい hook は DB を読まない（上の test）
-  assert.match(code('src/hooks/use-trip-names.ts'), /\.catch\(\(\) => undefined\)/);
+  // 規則7：DB を読む hook（use-all-trip-names）は失敗を握る。新しい hook は DB を読まない（上の test）
+  assert.match(code('src/hooks/use-all-trip-names.ts'), /\.catch\(\(\) => alive && setState\(\{ status: 'failed', trips: \[\] \}\)\)/);
 });
 
 test('静的：入口（_layout・index）と型：2画面の Stack.Screen・まとめの行。既存の場所・予定の画面は変えていない', () => {

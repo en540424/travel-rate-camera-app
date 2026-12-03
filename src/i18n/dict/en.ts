@@ -1355,6 +1355,8 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.title': 'Copy packing items?',
   'proplus.lists.copy.confirm.body': { one: '{count} item from “{name}” will be added to the current trip.', other: '{count} items from “{name}” will be added to the current trip.' },
   'proplus.lists.copy.confirm.button': 'Copy',
+  'proplus.lists.copy.confirm.bodyAlready': { one: '{count} item from “{name}” will be added to the current trip. Already copied: {already} (added again).', other: '{count} items from “{name}” will be added to the current trip. Already copied: {already} (added again).' },
+  'proplus.lists.copy.loadFailed': 'Couldn’t load the trips. Please reopen this screen',
   'proplus.lists.home.count': { one: '{count} item', other: '{count} items' },
   'proplus.lists.error.itemNotFound': 'Item not found. It may have been deleted',
   'proplus.lists.error.tripInvalid': 'Choose a trip before writing',

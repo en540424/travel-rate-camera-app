@@ -1354,6 +1354,8 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.title': 'Sao chép đồ mang theo?',
   'proplus.lists.copy.confirm.body': { other: 'Sẽ thêm {count} mục từ “{name}” vào chuyến đi hiện tại.' },
   'proplus.lists.copy.confirm.button': 'Sao chép',
+  'proplus.lists.copy.confirm.bodyAlready': { other: 'Sẽ thêm {count} mục từ “{name}” vào chuyến đi hiện tại. Đã sao chép trước đó: {already} mục (thêm lại).' },
+  'proplus.lists.copy.loadFailed': 'Không thể tải các chuyến đi. Hãy mở lại màn hình này',
   'proplus.lists.home.count': { other: '{count} mục' },
   'proplus.lists.error.itemNotFound': 'Không tìm thấy mục. Có thể mục đã bị xóa',
   'proplus.lists.error.tripInvalid': 'Hãy chọn một chuyến đi trước khi viết',

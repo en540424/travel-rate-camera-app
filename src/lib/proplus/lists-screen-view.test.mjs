@@ -425,13 +425,71 @@ test('写せる旅行：今の旅行以外で、生きている持ち物が1件�
   ]);
   const st = Lists.deleteListItem(s, ids[6], c).state;
   const trips = [{ id: 1, name: '今' }, { id: 2, name: '京都' }, { id: 3, name: '大阪（終了）' }, { id: 4, name: '買い物だけ' }, { id: 5, name: ' ' }, { id: 6, name: '消えた' }, { id: 7, name: '空' }];
-  assert.deepEqual(S.copySources({ state: st, toTripId: 1, trips }), [{ tripId: 3, name: '大阪（終了）', count: 1 }, { tripId: 2, name: '京都', count: 2 }]);
-  assert.deepEqual(S.buildCopyView({ state: st, toTripId: 1, trips: [] }), { loaded: false, sources: [], empty: false }, '読み込み前は「ありません」と言わない');
-  assert.deepEqual(S.buildCopyView({ state: st, toTripId: 1, trips: [{ id: 1, name: '今' }] }), { loaded: true, sources: [], empty: true });
+  assert.deepEqual(S.copySources({ state: st, toTripId: 1, trips }), [{ tripId: 3, name: '大阪（終了）', count: 1, alreadyCopied: 0 }, { tripId: 2, name: '京都', count: 2, alreadyCopied: 0 }]);
+  assert.deepEqual(S.buildCopyView({ state: st, toTripId: 1, trips: [] }), { loaded: false, failed: false, sources: [], empty: false }, '読み込み前は「ありません」と言わない');
+  assert.deepEqual(S.buildCopyView({ state: st, toTripId: 1, trips: [{ id: 1, name: '今' }] }), { loaded: true, failed: false, sources: [], empty: true });
   assert.equal(S.buildCopyView({ state: st, toTripId: 1, trips }).empty, false);
   assert.equal(S.canPickCopySource(true, false), true);
   assert.equal(S.canPickCopySource(false, false), false);
   assert.equal(S.canPickCopySource(true, true), false);
+});
+
+test('写す画面の読み取りの状態：読み込み中は「ありません」と言わない・読めなかった時は failed（読み込み中のまま止めない）・読めたら写せる旅行を出す', () => {
+  const { s } = addAll([{ listKind: 'packing', tripId: 2, title: 'a' }]);
+  const trips = [{ id: 1, name: '今' }, { id: 2, name: '京都' }];
+  assert.deepEqual(S.buildCopyView({ state: s, toTripId: 1, trips: [], status: 'loading' }), { loaded: false, failed: false, sources: [], empty: false });
+  assert.deepEqual(S.buildCopyView({ state: s, toTripId: 1, trips: [], status: 'failed' }), { loaded: false, failed: true, sources: [], empty: false }, '読めなかった：「ありません」とも「読み込み中」とも言わない');
+  assert.deepEqual(S.buildCopyView({ state: s, toTripId: 1, trips: [], status: 'idle' }), { loaded: false, failed: false, sources: [], empty: false });
+  const ready = S.buildCopyView({ state: s, toTripId: 1, trips, status: 'ready' });
+  assert.equal(ready.loaded, true);
+  assert.equal(ready.failed, false);
+  assert.deepEqual(ready.sources.map((x) => x.tripId), [2]);
+  // 読み込めたが（今の旅行しか無く）写せる旅行が無い
+  assert.deepEqual(S.buildCopyView({ state: s, toTripId: 1, trips: [{ id: 1, name: '今' }], status: 'ready' }), { loaded: true, failed: false, sources: [], empty: true });
+});
+
+test('写し済みの件数：元の旅行の持ち物のうち、今の旅行にすでに写してあるもの（sourceItemId が元を指す生きている項目）。知らせるだけで、防がない（写す操作は変わらない）', () => {
+  const { s, ids, c } = addAll([
+    { listKind: 'packing', tripId: 2, title: 'a' }, { listKind: 'packing', tripId: 2, title: 'b' }, { listKind: 'packing', tripId: 2, title: 'c' }, { listKind: 'packing', tripId: 3, title: 'other' },
+  ]);
+  const names = [{ id: 1, name: '今' }, { id: 2, name: '京都' }, { id: 3, name: '大阪' }];
+  const view0 = S.buildCopyView({ state: s, toTripId: 1, trips: names, status: 'ready' });
+  assert.deepEqual(view0.sources.map((x) => [x.tripId, x.count, x.alreadyCopied]), [[3, 1, 0], [2, 3, 0]], '初めてなら 0');
+  // 1回写す → 3件とも写し済み
+  const once = O.buildCopyPackingOp({ fromTripId: 2, toTripId: 1 })(s, ctxOf(c));
+  assert.equal(once.ok, true);
+  assert.deepEqual(S.copySources({ state: once.state, toTripId: 1, trips: names }).map((x) => [x.tripId, x.count, x.alreadyCopied]), [[3, 1, 0], [2, 3, 3]], '別の旅行は 0・写した旅行は 3');
+  assert.equal(S.alreadyCopiedCount(once.state, 2, 1), 3);
+  assert.equal(S.alreadyCopiedCount(once.state, 3, 1), 0);
+  // 防がない：2回目も写せる（同じ項目が重なる）
+  const twice = O.buildCopyPackingOp({ fromTripId: 2, toTripId: 1 })(once.state, ctxOf(c));
+  assert.equal(twice.ok, true);
+  assert.equal(twice.state.listItems.filter((i) => i.tripId === 1 && i.deletedAt === null).length, 6);
+  assert.equal(S.alreadyCopiedCount(twice.state, 2, 1), 3, '重なっても元の件数を超えない（元の項目ごとに数える）');
+  // 写した項目を1つ削除（論理削除）すると、その分は写し済みに数えない
+  const copied = once.state.listItems.filter((i) => i.tripId === 1 && i.sourceItemId === ids[0]);
+  const afterDelete = Lists.deleteListItem(once.state, copied[0].id, c).state;
+  assert.equal(S.alreadyCopiedCount(afterDelete, 2, 1), 2);
+  // 元の項目を削除すると、元の旅行の件数からも外れる
+  const srcGone = Lists.deleteListItem(once.state, ids[1], c).state;
+  assert.equal(S.alreadyCopiedCount(srcGone, 2, 1), 2);
+  assert.equal(S.copySources({ state: srcGone, toTripId: 1, trips: names }).find((x) => x.tripId === 2).count, 2);
+  // 逆向き（今の旅行から元の旅行へ写し済みを数えない）
+  assert.equal(S.alreadyCopiedCount(once.state, 1, 2), 0);
+  // 確認の文：写し済みが無ければ今までの文・あれば件数つきの文（補間の値も同じ）
+  const plain = S.copyConfirmMessage({ tripId: 2, name: '京都', count: 3, alreadyCopied: 0 });
+  assert.deepEqual(plain, { key: 'proplus.lists.copy.confirm.body', params: { name: '京都', count: 3 } });
+  const known = S.copyConfirmMessage({ tripId: 2, name: '京都', count: 3, alreadyCopied: 2 });
+  assert.deepEqual(known, { key: 'proplus.lists.copy.confirm.bodyAlready', params: { name: '京都', count: 3, already: 2 } });
+  assert.equal(tJa(known.key, known.params), '「京都」の持ち物3件を、今の旅行へ追加します。写し済み：2件（もう一度追加されます）。');
+  // 13言語に文がある（写し済み件数の補間を持つ）
+  for (const lang of APP_LANGUAGES) {
+    const v = DICTIONARIES[lang]['proplus.lists.copy.confirm.bodyAlready'];
+    assert.ok(v !== undefined, lang);
+    const text = typeof v === 'string' ? v : Object.values(v).join('\n');
+    for (const name of ['name', 'count', 'already']) assert.ok(text.includes(`{${name}}`), `${lang}: {${name}}`);
+    assert.ok(DICTIONARIES[lang]['proplus.lists.copy.loadFailed'], `${lang}: 読めなかった時の文`);
+  }
 });
 
 test('写す操作：元は変わらず、今の旅行へ新しい項目（チェックは外れ・場所は写さない）が増える。元の旅行が無ければ理由つきで失敗', () => {

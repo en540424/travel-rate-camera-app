@@ -1355,6 +1355,8 @@ export const ja = {
   'proplus.lists.copy.confirm.title': '持ち物を写しますか？',
   'proplus.lists.copy.confirm.body': { other: '「{name}」の持ち物{count}件を、今の旅行へ追加します。' },
   'proplus.lists.copy.confirm.button': '写す',
+  'proplus.lists.copy.confirm.bodyAlready': { other: '「{name}」の持ち物{count}件を、今の旅行へ追加します。写し済み：{already}件（もう一度追加されます）。' },
+  'proplus.lists.copy.loadFailed': '旅行の一覧を読み込めませんでした。画面を開き直してください',
   'proplus.lists.home.count': { other: '{count}件' },
   'proplus.lists.error.itemNotFound': '項目が見つかりません。削除された可能性があります',
   'proplus.lists.error.tripInvalid': '旅行を選んでから書いてください',

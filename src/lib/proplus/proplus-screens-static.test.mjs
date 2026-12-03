@@ -1,16 +1,31 @@
 /**
- * Pro+ の画面（操作の流れ `useApplyFlow` を使う画面の全部）への、静的な一般の規則（W-14 の再確認の指摘 B1〜B13・W-15）。
+ * Pro+ の画面（操作の流れ `useApplyFlow` を使う画面の全部）への、静的な一般の規則（W-14 の再確認の指摘 B1〜B13・W-15・W-16a の検品 M01〜M16）。
  * `proplusScreenViolations`（`proplus-static-sources.mjs`）を **対象の全部へ同じに当てる**。画面ごとの文字列の固定ではなく、
- * 「余計な書き方が無い」を見る。規則が空振りしていないことを、誤った書き方を実際のソースへ**メモリ上で**入れて確かめる（B1〜B13）。
+ * 「余計な書き方が無い」を見る。規則が空振りしていないことを、誤った書き方を実際のソースへ**メモリ上で**入れて確かめる（B1〜B13・M01〜M16・Z01〜）。
  *
- * 限界（過信しない）：文字の形を見る検査で、意味は見ない。ここで止めるのは「結果を読む・離れる動きを渡す・門を通らない・権限を比べる・データを作り直す・
- * 下書きを直接変える・操作の入力を作り直す・保存の入口を足す」という**書き方**。型で止まるもの（`run` が `void`・`ApplyFlowOptions` の欄）は `tsc` が止める。
+ * ── この検査が守る範囲 ──
+ * 画面（`src/app/proplus/{notes,lists,reminders}*.tsx` と、`use-apply-flow` を使う画面）の**書き方**：
+ *   結果を読まない（`.ok`・`.then`・`await`）・離れる動きを渡さない／書かない（`flow.run(` を囲む処理に `router` が無い）・store の `apply`・`access` を直接使わない・
+ *   `@/hooks/use-proplus*`・`@/stores/*`・`@/hooks/use-apply-flow` を別名（`as`）で import しない・`access`・`loadStatus`・`deleteIncomplete`・`saveUnknown` は省略形でだけ渡す・
+ *   `data` を作り直さない・`setDraft` は宣言と `applyXxxPatch` 経由だけ（別名・受け渡しも数える）・操作は `flow.run(buildXxxOp(...))` の直後だけ・
+ *   保存の入口の確かめ・追加／写す画面の旅行は `pinOpenedTripId` の結果だけ（`activeTripId` を直接渡さない・`toTripId` は `tripId`）。
+ *   hook（`use-apply-flow.ts`）は「純粋関数の呼び出しが1つずつ・分岐が無い・`opts` をそのまま渡す・結線が決まった形」を数えて固定する。
+ *   hook の**判断そのもの**（opts → 流れ・戻る動き・旅行の確かめ・後始末）は、ここではなく `screen-flow-core.test.mjs` が純粋関数を**実行して**確かめる。
+ * ── 守れない範囲（文字の形の検査の限界。ここへ規則を足し続けない）──
+ *   意味は見ない。次は止まらない：①別の関数・別のファイルへ `router` の呼び出しを移して、それを `flow.run` の処理から呼ぶ（間接の呼び出し：
+ *   部品の中に `const close = () => router.dismiss();` を置き、`save()` が `close()` を呼ぶ）
+ *   ②`flow.run` を呼ばない経路での遷移（`useEffect` の中・状態の変化で離れる）③`useState` の別の名前の setter で下書きを持つ（`setDraft` 以外の名前）
+ *   ④`buildXxxOp` の中身（操作の入力の正しさ）⑤辞書・見た目・文言 ⑥`tripId={state.tripId}` の `state` の中身が正しいか
+ *   ⑦別のファイルでの再 export による別名（`export { useProPlusData as useAll } from '@/hooks/use-proplus';` を作り、画面は `useAll` を import する。
+ *   画面の import 文に `as` は無く、`use-proplus` の名前も画面に出ない）⑧`flow.run` の第2引数の**値**（`leaveOnSuccess: false` など）：
+ *   各入口の行は `*-screen-view.test.mjs` が固定している（ここでは名前〈欄〉だけを見る）。
+ *   これらは、型（`tsc`）・core の試験（`*-screen-core.test.mjs`・`*-screen-view.test.mjs`）・独立検品・実機で見る。
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-import { flowRunCount, flowScreenPaths, proplusScreenViolations, readSource, stripComments } from './proplus-static-sources.mjs';
+import { applyFlowHookViolations, flowRunCount, flowScreenPaths, proplusScreenViolations, readSource, stripComments } from './proplus-static-sources.mjs';
 
 const EXPECTED_RUNS = {
   'src/app/proplus/notes.tsx': 2,
@@ -49,26 +64,71 @@ test('画面は flow を `useApplyFlow` からだけ得る。`apply` の結果�
   for (const p of flowScreenPaths()) {
     const code = codeOf(p);
     assert.ok(/useApplyFlow\(/.test(code) || /flow: ApplyFlow/.test(code), `${p}: flow の出どころ`);
-    assert.ok(!/useNavigation|router\.back|router\.replace/.test(code), `${p}: 離れる動きは flow が持つ（画面は戻る動きを書かない）`);
-    assert.ok(!/\buseTrips\b|use-all-history/.test(code), `${p}: 旅行の読み込みは hook（use-trip-names・use-all-trip-names）の中`);
+    assert.ok(!/useNavigation|router\.back|router\.replace|router\.dismiss/.test(code), `${p}: 離れる動きは flow が持つ（画面は戻る動きを書かない）`);
+    assert.ok(!/\buseTrips\b|use-all-history|use-trip-reader/.test(code), `${p}: 旅行の読み込みは hook（use-all-trip-names）の中`);
   }
 });
 
-test('hook：`run` は何も返さない（void）・オプションはデータだけ・戻る動きは hook が持つ', () => {
-  const src = stripComments(readSource('src/hooks/use-apply-flow.ts'));
+const HOOK = 'src/hooks/use-apply-flow.ts';
+
+test('hook：React の状態と結ぶだけ（純粋関数の呼び出しが1つずつ・分岐が無い・opts はそのまま渡す・結線が決まった形）。判断は screen-flow-core の純粋関数', () => {
+  const src = codeOf(HOOK);
+  assert.deepEqual(applyFlowHookViolations(src), [], 'hook に判断・余計な分岐・結線の書き換えが無い');
   assert.match(src, /\(op: ProPlusOp, opts: ApplyFlowOptions = \{\}\): void =>/, 'run の返りは void');
-  const opts = /export type ApplyFlowOptions = \{([\s\S]*?)\n\};/.exec(src);
+  assert.match(src, /apply = useProPlusStore\(\(s\) => s\.apply\)/, 'store の apply は hook の中だけ');
+  assert.match(src, /useFocusEffect/, '前面に来た時の後始末は hook が useFocusEffect で呼ぶ');
+  // オプションの型は core にあり、データだけ（関数を渡す欄が無い）
+  const core = stripComments(readSource('src/lib/proplus/screen-flow-core.ts'));
+  const opts = /export type ApplyFlowOptions = \{([\s\S]*?)\n\};/.exec(core);
   assert.ok(opts, 'ApplyFlowOptions がある');
   assert.deepEqual([...opts[1].matchAll(/^\s*(\w+)\??:/gm)].map((m) => m[1]).sort(), ['intent', 'leaveOnSuccess', 'requireTripId'], '渡せるのはデータだけ（関数を渡す欄が無い）');
   assert.ok(!/=>\s*void|\(\)\s*=>/.test(opts[1]), 'オプションに関数の型が無い');
-  assert.match(src, /apply = useProPlusStore\(\(s\) => s\.apply\)/, 'store の apply は hook の中だけ');
-  assert.match(src, /useFocusEffect/, '前面に来た時の後始末は hook が useFocusEffect で呼ぶ');
-  assert.match(src, /deferral\.current\.resume\(\{/, '前面でない間に成功した操作は、前面に来た時に戻る');
-  assert.match(src, /precheck: tripId === null \? undefined : async \(\) => \(await loadTrips\(\)\)\.some\(\(trip\) => trip\.id === tripId\)/, '保存の前に、書く旅行がまだあるかを今ある読み方（loadTrips）で確かめる');
-  assert.match(src, /gate: gate\.current,\s*deferral: deferral\.current,/);
-  assert.match(src, /isFocused: \(\) => navigation\.isFocused\(\)/);
-  assert.match(src, /unavailableError/);
   assert.equal(/\.runAsync|execAsync|INSERT|UPDATE |DELETE /.test(src), false, '旅行の確かめは読むだけ（DB へ書かない）');
+});
+
+test('旅行を読むだけの入口：useTrips を使わない（開いただけで使用中の旅行を選ばない・通貨の設定を変えない）。DB は旅行の表を読むだけ・新しい SQL を足さない', () => {
+  for (const p of [HOOK, 'src/hooks/use-all-trip-names.ts', 'src/hooks/use-trip-reader.ts', 'src/hooks/use-trip-reader.native.ts']) {
+    const src = codeOf(p);
+    assert.equal(/\buseTrips\b|hooks\/use-trips|setActiveTrip|useTripStore|settings-store|setSelectedCurrency/.test(src), false, `${p}: 旅行を選ぶ・通貨を変える副作用が無い`);
+    assert.equal(/\.runAsync|execAsync|INSERT|UPDATE |DELETE |localStorage\.setItem/.test(src), false, `${p}: 書かない`);
+    assert.equal(/\bSELECT\b/.test(src), false, `${p}: SQL を書かない（src/db の既存の関数を使う）`);
+  }
+  const native = codeOf('src/hooks/use-trip-reader.native.ts');
+  assert.match(native, /getAllTrips\(db\)/, '終了した旅行も含めて読む（既存の getAllTrips）');
+  assert.equal(/getActiveTrips/.test(native), false, 'アーカイブ済みを除く読み方（getActiveTrips）にしない');
+  assert.match(codeOf('src/hooks/use-all-trip-names.ts'), /\.catch\(/, '読み取りの失敗を握って failed にする');
+  assert.equal(/useAllHistory|use-all-history|getBudgetTotalsByTrip/.test(codeOf('src/hooks/use-all-trip-names.ts')), false, '旅行の名前のためだけに記録の合計を読まない');
+});
+
+// hook の書き換え（W-16a の検品の M24〜M27 と同じ意味のもの）：hook に判断を戻す・結線を変える書き換えは、構造の検査が止める
+// （判断そのものの書き換えは、純粋関数の試験と `scripts/proplus-mutation-check.mjs` が止める）
+const HOOK_MUTATIONS = [
+  ['M24 leaveOnSuccess を true に固定する', 'buildApplyFlowDeps(tools(), () => apply(op), opts)', 'buildApplyFlowDeps(tools(), () => apply(op), { ...opts, leaveOnSuccess: true })'],
+  ['M24b opts を作り直す', 'buildApplyFlowDeps(tools(), () => apply(op), opts)', "buildApplyFlowDeps(tools(), () => apply(op), { leaveOnSuccess: opts.leaveOnSuccess })"],
+  ['M25 戻る動きを常に router.back() にする', 'replace: (href) => router.replace(href),', 'replace: () => router.back(),'],
+  ['M25b 戻れるかの位置を固定する', 'getStackIndex: () => navigation.getState()?.index,', 'getStackIndex: () => 1,'],
+  ['M25c 戻り先の更新を外す', "fallback.current = args.fallback ?? '/proplus';", ''],
+  ['M26 後始末を hook で書き、門を戻さない', 'resumeDeferredLeave(tools());', 'deferral.current.resume({ leave: () => router.back(), release: () => undefined });'],
+  ['M27 旅行の読み取りを偽物にする', 'readTrips: readAllTrips,', 'readTrips: async () => [{ id: 1 }],'],
+  ['M27b 前面の確かめを常に真にする', 'isFocused: () => navigation.isFocused(),', 'isFocused: () => navigation.isFocused() || true,'],
+  ['M27c 旅行の確かめを hook に書く（分岐を戻す）', 'void runApplyFlow(', "if (opts.requireTripId === 1) return;\n    void runApplyFlow("],
+  ['M28 useTrips を持ち込む', 'const { readAllTrips } = useTripReader();', 'const { readAllTrips } = useTripReader();\n  const trips = useTrips();'],
+  ['M29 run が結果を返す', 'void runApplyFlow(', 'return runApplyFlow('],
+  ['M30 道具の gate を作り直す', 'gate: gate.current,', 'gate: createBusyGate(),'],
+  ['M31 一般の失敗の文に || を足す（結線の外の分岐）', "const fallbackError = t('proplus.error.saveFailed');", "const fallbackError = t('proplus.error.saveFailed') || '';"],
+  ['M32 「見つかりません」の文を条件で選ぶ（&&）', "const unavailableError = t('proplus.error.tripGone');", "const unavailableError = errors.length > 0 && t('proplus.error.tripGone');"],
+];
+
+test('hook の書き換え：判断を hook へ戻す・結線を変える・分岐を足す書き換えは、構造の検査が止める', () => {
+  const src = codeOf(HOOK);
+  assert.deepEqual(applyFlowHookViolations(src), []);
+  for (const [name, from, to] of HOOK_MUTATIONS) {
+    assert.ok(src.includes(from), `${name}: 入れ替え元がある`);
+    const bad = applyFlowHookViolations(src.replace(from, () => to));
+    // M28 は構造では止まらない（import の検査が止める）：上の test が useTrips を禁じる
+    if (name.startsWith('M28')) assert.ok(/\buseTrips\b/.test(src.replace(from, () => to)), name);
+    else assert.ok(bad.length > 0, `${name}: 止まるはず`);
+  }
 });
 
 // ─── 規則が空振りしていない：誤った書き方を実際の画面へ入れて、止まることを確かめる（B1〜B13） ─────────────
@@ -82,10 +142,18 @@ const REMINDERS = 'src/app/proplus/reminders.tsx';
 const REMINDERS_EDIT = 'src/app/proplus/reminders-edit.tsx';
 const KIND = { [NOTES]: 'メモ', [NOTES_EDIT]: 'メモ', [LISTS]: 'リスト', [LISTS_EDIT]: 'リスト', [REMINDERS]: 'リマインダー', [REMINDERS_EDIT]: 'リマインダー' };
 
+/** 改行に依存しない：読む側（`readSource`）が CRLF を LF に揃えるので、入れ替え元・先も LF にする（書き換えの表に複数行の文字列を使ってよい） */
+const lf = (text) => text.replace(/\r\n/g, '\n');
+
 function mutate(p, from, to) {
-  const code = codeOf(p);
-  assert.ok(code.includes(from), `${p}: 入れ替え元がある: ${from.slice(0, 50)}`);
-  return code.replace(from, () => to);
+  // `from` が [[元, 先], …] なら、順に入れ替える（import の別名と、その使い方を一緒に入れる書き換え）
+  const pairs = Array.isArray(from) ? from : [[from, to]];
+  let code = codeOf(p);
+  for (const [f, t] of pairs) {
+    assert.ok(code.includes(lf(f)), `${p}: 入れ替え元がある: ${f.slice(0, 50)}`);
+    code = code.replace(lf(f), () => lf(t));
+  }
+  return code;
 }
 
 const SAVE = {
@@ -155,6 +223,72 @@ function table() {
       {data.reminders.filter((r) => r.tripId === 1)}`, ['data']]);
   rows.push([`B6'' 完了の操作を組み立ててから流す（flow.run の直後でない）［${KIND[REMINDERS]}］`, REMINDERS, PIN[REMINDERS], 'onPress={() => { const op = buildDoneReminderOp(row.reminder); flow.run(op); }}', ['runArg']]);
   rows.push(['B11 コピーの操作を門を通さず組み立てる［リスト］', LISTS_COPY, "buildCopyPackingOp({ fromTripId: source.tripId, toTripId: tripId })", 'buildCopyPackingOp({ fromTripId: 1, toTripId: tripId })', ['runArg']]);
+
+  // ─── W-16a の独立検品の書き換え M01〜M16（tsc 0・テスト全通過で抜けたもの）。メモ・リスト・リマインダーの画面へ当てる ───
+  const EDITS = [NOTES_EDIT, LISTS_EDIT, REMINDERS_EDIT];
+  const LISTS_SCREENS = [NOTES, LISTS, REMINDERS];
+  const ROUTER_IN_REMOVE = (p) => `onPress: () => { ${REMOVE[p]}; router.dismiss(); }`;
+  for (const p of EDITS) {
+    const kind = KIND[p];
+    // M01・M02：保存の後に router.dismiss()（失敗しても離れる）。M03・M04：削除の後
+    rows.push([`M01/M02 保存の flow.run の後に router.dismiss() を足す［${kind}］`, p, SAVE[p], `${SAVE[p]}\n    router.dismiss();`, ['handlerRouter']]);
+    rows.push([`M03/M04 削除の flow.run の後に router.dismiss() を足す［${kind}］`, p, `onPress: () => ${REMOVE[p]}`, ROUTER_IN_REMOVE(p), ['handlerRouter']]);
+    rows.push([`M03b 削除の確認の前に router.navigate() を足す（flow.run の外側の処理の中）［${kind}］`, p, 'Alert.alert(', "router.navigate('/proplus');\n    Alert.alert(", ['handlerRouter']]);
+    // M15：setter の別名で、core を通さず下書きを変える
+    rows.push([`M15 const reset = setDraft; で別名を作る［${kind}］`, p, SET[p], `${SET[p]}\n  const reset = setDraft;`, ['draft']]);
+    // M09・M10b：フォームへ渡す旅行を activeTripId に（追加の旅行の固定が外れる）
+    rows.push([`M09 フォームへ渡す旅行を activeTripId にする［${kind}］`, p, 'tripId={state.tripId}', 'tripId={activeTripId}', ['tripPin']]);
+    rows.push([`M10b 状態の決めへ渡す旅行を activeTripId にする［${kind}］`, p, 'tripId: openedTripId', 'tripId: activeTripId', ['tripPin']]);
+    rows.push([`M10c 状態の決めへ渡す旅行を固定した値（openedTripId）以外にする［${kind}］`, p, 'tripId: openedTripId', 'tripId: 1', ['tripPin']]);
+    // M13・M14・M16：状態の決めへ値を直接渡す
+    rows.push([`M13/M14 状態の決めへ saveUnknown: false を渡す［${kind}］`, p, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete, saveUnknown: false,', ['stateArg']]);
+    rows.push([`M16 状態の決めへ deleteIncomplete: false を渡す［${kind}］`, p, 'loadStatus, deleteIncomplete,', 'loadStatus, deleteIncomplete: false,', ['stateArg']]);
+  }
+  for (const p of [NOTES, LISTS, REMINDERS]) {
+    const kind = KIND[p];
+    rows.push([`M13/M14 一覧の状態の決めへ saveUnknown: false を渡す［${kind}］`, p, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete, saveUnknown: false,', ['stateArg']]);
+    rows.push([`M16 一覧の状態の決めへ deleteIncomplete: false を渡す［${kind}］`, p, 'loadStatus, deleteIncomplete,', 'loadStatus, deleteIncomplete: false,', ['stateArg']]);
+  }
+  rows.push(['M13/M14 写す画面の状態の決めへ saveUnknown: false を渡す［リスト］', LISTS_COPY, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete, saveUnknown: false,', ['stateArg']]);
+  rows.push(['M16 写す画面の状態の決めへ deleteIncomplete: false を渡す［リスト］', LISTS_COPY, 'loadStatus, deleteIncomplete,', 'loadStatus, deleteIncomplete: false,', ['stateArg']]);
+  // M05・M06：useProPlusAccess を別名で import して、権限を比べて操作を出す。M07b・M08c：useProPlusData を別名で import して、全部の旅行・削除済みを並べる
+  //（検品者の書き換えは「別名の import」と「その使い方」の2か所。2か所を一緒に入れる）
+  const IMPORT_PROPLUS = "import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';";
+  for (const p of LISTS_SCREENS) {
+    const kind = KIND[p];
+    rows.push([`M05/M06 useProPlusAccess を別名で import し、比べて追加ボタンを出す［${kind}］`, p, [
+      [IMPORT_PROPLUS, "import { useProPlusAccess as usePlan, useProPlusData } from '@/hooks/use-proplus';"],
+      [ACCESS, `${ACCESS}\n  const plan = usePlan();\n  const showAdd = plan === 'read_only';`],
+    ], null, ['importAlias']]);
+    rows.push([`M05/M06b 別名を const で作って使う（plan === 'read_only' && …）［${kind}］`, p, ACCESS, `${ACCESS}\n  const usePlan = useProPlusAccess;\n  const plan = usePlan();\n  const showAdd = plan === 'read_only' && true;`, ['access']]);
+    rows.push([`M07b/M08c useProPlusData を別名で import し、everything.data.~.map で全部を並べる［${kind}］`, p, [
+      [IMPORT_PROPLUS, "import { useProPlusAccess, useProPlusData as useAll } from '@/hooks/use-proplus';"],
+      [DATA_HOOK, `${DATA_HOOK}\n  const everything = useAll();\n  const all = everything.data.listItems.map((x) => x.id);`],
+    ], null, ['importAlias']]);
+  }
+  // M11・M12：写す画面
+  rows.push(['M11 写す画面へ渡す旅行を activeTripId にする［リスト］', LISTS_COPY, 'tripId={state.tripId}', 'tripId={activeTripId}', ['tripPin']]);
+  rows.push(['M12 写す元の候補の計算で toTripId: 0［リスト］', LISTS_COPY, 'toTripId: tripId, trips: names.trips', 'toTripId: 0, trips: names.trips', ['tripPin']]);
+
+  // ─── 自分で考えた言い換え（Z）：同じ穴を別の書き方で通そうとするもの ───
+  rows.push(['Z01 メモの固定の onPress で、成功を待たず router.replace する', NOTES, PIN[NOTES], "onPress={() => { flow.run(buildPinOp(row.note, data.events)); router.replace('/proplus'); }}", ['handlerRouter']]);
+  rows.push(['Z02 リストの並べ替えの処理の中で router.push する', LISTS, MOVE[LISTS][0], "const move = (plan: ListMovePlan) => { flow.run(buildMoveListOp(plan)); router.push('/proplus'); };", ['handlerRouter']]);
+  rows.push(['Z03 リマインダーの完了の onPress で router.navigate する', REMINDERS, PIN[REMINDERS], "onPress={() => { flow.run(buildDoneReminderOp(row.reminder)); router.navigate('/proplus'); }}", ['handlerRouter']]);
+  rows.push(['Z04 store を名前空間 import（import * as）で取る', LISTS, "import { useApplyFlow } from '@/hooks/use-apply-flow';", "import { useApplyFlow } from '@/hooks/use-apply-flow';\nimport * as proplusStore from '@/stores/proplus-store';", ['importAlias', 'store']]);
+  rows.push(['Z05 useApplyFlow を別名で import する', LISTS_EDIT, "import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';", "import { useApplyFlow as useFlow, type ApplyFlow } from '@/hooks/use-apply-flow';", ['importAlias']]);
+  rows.push(['Z06 useTripStore を別名で import する', NOTES, "import { useTripStore } from '@/stores/trip-store';", "import { useTripStore as useTS } from '@/stores/trip-store';", ['importAlias']]);
+  rows.push(['Z07 複数行の import の中で別名を付ける', REMINDERS, "import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';", "import {\n  useProPlusAccess as useRights,\n  useProPlusData,\n} from '@/hooks/use-proplus';", ['importAlias']]);
+  rows.push(['Z08 setDraft を別の関数へ渡す（受け渡し）', NOTES_EDIT, SET[NOTES_EDIT], `${SET[NOTES_EDIT]}\n  const pass = { onChange: setDraft };`, ['draft']]);
+  rows.push(['Z09 setDraft へ元の値を直接入れる', REMINDERS_EDIT, SET[REMINDERS_EDIT], `${SET[REMINDERS_EDIT]}\n  const back = () => setDraft(original ?? newReminderDraft({ state: data, tripId, defaults }));`, ['draft']]);
+  rows.push(['Z10 loadStatus へ値を直接書く（{ status: ok }）', LISTS, 'access, loadStatus, deleteIncomplete,', "access, loadStatus: { status: 'ok' as const }, deleteIncomplete,", ['stateArg']]);
+  rows.push(['Z11 loadStatus を別の変数へ移して渡す', REMINDERS, DATA_HOOK, `${DATA_HOOK}\n  const ls = loadStatus;`, ['stateArg']]);
+  rows.push(['Z12 状態の決めへ使用中の旅行（activeTrip）をそのまま渡す', NOTES_EDIT, 'tripId: openedTripId', 'tripId: activeTrip?.id ?? null', ['tripPin']]);
+  rows.push(['Z13 開いた時の旅行の固定（pinOpenedTripId）を外す', LISTS_EDIT, 'setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));', 'setOpenedTripId(activeTripId);', ['tripPin']]);
+  rows.push(['Z14 写す先を activeTripId にする（操作の入力）', LISTS_COPY, 'toTripId: tripId })', 'toTripId: activeTripId })', ['tripPin']]);
+  rows.push(['Z15 deleteIncomplete を否定の式で渡す', NOTES, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete: !deleteIncomplete, saveUnknown,', ['stateArg']]);
+  rows.push(['Z16 保存の処理の先頭（flow.run の前）で router.back() する', NOTES_EDIT, '    if (!controls.saveEnabled) return;\n', '    if (!controls.saveEnabled) return;\n    router.back();\n', ['handlerRouter', 'saveGuard']]);
+  rows.push(['Z17 キャンセルのボタンに router.back() を付ける（削除の処理の中）', REMINDERS_EDIT, "{ text: t('common.cancel'), style: 'cancel' },", "{ text: t('common.cancel'), style: 'cancel', onPress: () => router.back() },", ['handlerRouter']]);
+  rows.push(['Z18 access を直接の値で渡す', LISTS_COPY, 'resolveListCopy({ access,', "resolveListCopy({ access: 'full',", ['stateArg', 'access']]);
   return rows;
 }
 
@@ -165,7 +299,7 @@ test('誤った書き方を実際の画面（メモ・リスト・リマイン�
     n++;
     for (const w of want) assert.ok(got.includes(w), `${name}: 規則 ${w} が止めるはず（実際：${got.join(',') || 'なし'}）`);
   }
-  assert.ok(n >= 54, `入れた書き換えの数：${n}`);
+  assert.ok(n >= 110, `入れた書き換えの数：${n}`);
 });
 
 test('入口を足す書き換え（B10・B13）は、`flow.run(` の数が変わって止まる', () => {
@@ -178,6 +312,25 @@ test('入口を足す書き換え（B10・B13）は、`flow.run(` の数が変�
 test('正しい書き方は止めない（規則が厳しすぎない）：実際の画面は全部通る・同じ意味の正しい書き換えも通る', () => {
   assert.deepEqual(rulesOf(mutate(NOTES, MOVE[NOTES][0], 'const move = (plan: NoteMovePlan) => flow.run(buildMoveOp(plan));')), []);
   assert.deepEqual(rulesOf(mutate(NOTES_EDIT, REMOVE[NOTES_EDIT], "flow.run(buildRemoveOp(noteId), { leaveOnSuccess: true, intent: 'delete' }) /* ok */")), []);
+  // 規則が厳しすぎない：保護していない import の別名・`flow.run` を呼ばない処理の中の router・フォームの旅行を固定した値で渡す書き方は通る
+  assert.deepEqual(rulesOf(mutate(NOTES, "import { router } from 'expo-router';", "import { router as nav } from 'expo-router';")), [], '保護していない import の別名');
+  assert.deepEqual(rulesOf(mutate(LISTS, "import { useRef, useState } from 'react';", "import { useRef as useR, useState } from 'react';")), [], 'react の別名');
+  assert.deepEqual(rulesOf(mutate(NOTES_EDIT, 'tripId={state.tripId}', 'tripId={openedTripId}')), [], 'フォームの旅行は固定した値でもよい');
+  assert.deepEqual(rulesOf(mutate(NOTES, "onPress={() => router.push('/trip-list')}", "onPress={() => router.navigate('/trip-list')}")), [], 'flow.run を呼ばない処理の router は止めない');
+  assert.deepEqual(rulesOf(mutate(LISTS_COPY, 'toTripId: tripId })', 'toTripId: tripId, fromTripId: source.tripId })')), [], 'toTripId は tripId のまま');
+});
+
+test('改行に依存しない：書き換え元・先が CRLF でも、画面のソースが CRLF で取り出されても同じ結果になる', () => {
+  // 書き換え元・先に CRLF の複数行の文字列を渡しても入れ替えられる（`lf` で揃える）
+  const crlfFrom = '    if (!controls.saveEnabled) return;\r\n';
+  assert.deepEqual(rulesOf(mutate(NOTES_EDIT, crlfFrom, '')), ['saveGuard']);
+  assert.deepEqual(rulesOf(mutate(NOTES_EDIT, crlfFrom, `${crlfFrom}    router.back();\r\n`)).includes('handlerRouter'), true);
+  // 画面のソースを CRLF にしても、読む側が LF に揃える（`readSource`・`listSources`）。CRLF のソースを直接渡した時も、規則の結果は同じ
+  for (const p of flowScreenPaths()) {
+    const lfCode = codeOf(p);
+    const crlfCode = stripComments(lfCode.replace(/\n/g, '\r\n'));
+    assert.deepEqual(rulesOf(crlfCode), rulesOf(lfCode), p);
+  }
 });
 
 test('規則の個別の例：access の許す形・data の許す形・flow.run の引数の形', () => {
@@ -203,4 +356,38 @@ test('規則の個別の例：access の許す形・data の許す形・flow.run
   bad("const r = await flow.run(buildAOp(x));", 'result');
   bad("setDraft(next);", 'draft');
   ok("setDraft((d) => applyDraftPatch(d, patch, ok));");
+  ok("const [draft, setDraft] = useState(x);\nconst set = (p) => setDraft((d) => applyDraftPatch(d, p, ok));");
+  bad("const [draft, setDraft] = useState(x);\nconst r = setDraft;", 'draft');
+  bad("const [draft, setDraft] = useState(x);\n<FormInput onChangeText={setDraft} />", 'draft');
+  // import の別名
+  bad("import { useProPlusAccess as usePlan } from '@/hooks/use-proplus';", 'importAlias');
+  bad("import { useProPlusData as useAll, useProPlusAccess } from '@/hooks/use-proplus';", 'importAlias');
+  bad("import { useProPlusStore as s } from '@/stores/proplus-store';", 'importAlias');
+  bad("import { useApplyFlow as f } from '@/hooks/use-apply-flow';", 'importAlias');
+  bad("import * as p from '@/hooks/use-proplus';", 'importAlias');
+  bad("import {\n  useProPlusData as d,\n} from '@/hooks/use-proplus';", 'importAlias');
+  ok("import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';\nimport { router as r } from 'expo-router';");
+  // flow.run の処理の中の router
+  bad("function save() {\n  flow.run(buildAOp(x));\n  router.dismiss();\n}", 'handlerRouter');
+  bad("const move = (p) => { flow.run(buildAOp(p)); router.push('/x'); };", 'handlerRouter');
+  bad("function Form() {\n  function remove() {\n    router.navigate('/x');\n    Alert.alert('t', 'b', [{ onPress: () => flow.run(buildAOp(x)) }]);\n  }\n  return null;\n}", 'handlerRouter');
+  bad("function Form() {\n  function remove() {\n    Alert.alert('t', 'b', [{ onPress: () => { flow.run(buildAOp(x)); router.dismiss(); } }]);\n  }\n  return null;\n}", 'handlerRouter');
+  bad("function C() {\n  const go = () => { router.back(); flow.run(buildAOp(x)); };\n  return null;\n}", 'handlerRouter');
+  ok("function C() {\n  const a = () => router.push('/x');\n  const b = () => flow.run(buildAOp(x));\n  return null;\n}");
+  bad("export default function C() {\n  router.push('/x');\n  flow.run(buildAOp(x));\n}", 'handlerRouter'); // 部品の本体が直接 flow.run を呼ぶ形は、その本体の中を見る
+  // 状態を決める関数へ渡す値は省略形だけ
+  ok("const { loadStatus, saveUnknown, deleteIncomplete } = useProPlusData();\nconst s = resolveXScreen({ access, loadStatus, deleteIncomplete, saveUnknown, tripId });");
+  bad("const { loadStatus, saveUnknown } = useProPlusData();\nconst s = resolveXScreen({ saveUnknown: false });", 'stateArg');
+  bad("const { loadStatus } = useProPlusData();\nconst s = resolveXScreen({ loadStatus: 'ok' });", 'stateArg');
+  bad("const { deleteIncomplete } = useProPlusData();\nconst s = resolveXScreen({ deleteIncomplete: !deleteIncomplete });", 'stateArg');
+  bad("const { loadStatus } = useProPlusData();\nconst x = loadStatus;", 'stateArg');
+  bad("const { saveUnknown } = useProPlusData();\nconst s = foo(saveUnknown);", 'stateArg');
+  // 追加・写す画面の旅行
+  ok("const s = resolveXEdit({ access, tripId: openedTripId });\nsetOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));\n<F tripId={state.tripId} />");
+  bad("const s = resolveXEdit({ tripId: openedTripId });\n<F tripId={activeTripId} />", 'tripPin');
+  bad("const s = resolveXEdit({ tripId: activeTripId });\nsetOpenedTripId(pinOpenedTripId(a, b));", 'tripPin');
+  bad("const s = resolveXCopy({ activeTripId });\nsetOpenedTripId(pinOpenedTripId(a, b));", 'tripPin');
+  bad("const s = resolveXEdit({ tripId: openedTripId });", 'tripPin');
+  bad("const v = buildCopyView({ state: data, toTripId: 0, trips });", 'tripPin');
+  ok("const v = buildCopyView({ state: data, toTripId: tripId, trips });");
 });

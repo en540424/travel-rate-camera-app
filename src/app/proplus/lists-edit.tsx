@@ -19,9 +19,9 @@ import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { PACKING_CATEGORIES, PROPLUS_LIMITS } from '@/config/proplus-limits';
+import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
-import { useTripNames } from '@/hooks/use-trip-names';
 import { useT } from '@/i18n';
 import { buildRemoveListOp, buildSaveListOp } from '@/lib/proplus/lists-ops-core';
 import {
@@ -135,8 +135,8 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
   const controls = listFormControls({ mode, kind: list, editable, actions, busy: flow.busy, draft, original });
   const set = (patch: Partial<ListDraft>) => setDraft((d) => applyListDraftPatch(d, patch, controls.fieldsEditable));
 
-  // 別の旅行の項目を開いた時（id で直接）は、その旅行の名前を出す（名前を引けない〈アーカイブ済み〉時は名前なしの案内）
-  const otherTrip = listOtherTripNotice({ formTripId: tripId, activeTripId, trips: useTripNames(tripId !== null && tripId !== activeTripId) });
+  // 別の旅行の項目を開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
+  const otherTrip = listOtherTripNotice({ formTripId: tripId, activeTripId, trips: useAllTripNames(tripId !== null && tripId !== activeTripId).trips });
 
   function save() {
     if (!controls.saveEnabled) return;

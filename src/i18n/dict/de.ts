@@ -1352,6 +1352,8 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.title': 'Packliste kopieren?',
   'proplus.lists.copy.confirm.body': { one: '{count} Eintrag aus „{name}“ wird zur aktuellen Reise hinzugefügt.', other: '{count} Einträge aus „{name}“ werden zur aktuellen Reise hinzugefügt.' },
   'proplus.lists.copy.confirm.button': 'Kopieren',
+  'proplus.lists.copy.confirm.bodyAlready': { one: '{count} Eintrag aus „{name}“ wird zur aktuellen Reise hinzugefügt. Bereits kopiert: {already} (erneut enthalten).', other: '{count} Einträge aus „{name}“ werden zur aktuellen Reise hinzugefügt. Bereits kopiert: {already} (erneut enthalten).' },
+  'proplus.lists.copy.loadFailed': 'Die Reisen konnten nicht geladen werden. Öffne diesen Bildschirm bitte erneut',
   'proplus.lists.home.count': { one: '{count} Eintrag', other: '{count} Einträge' },
   'proplus.lists.error.itemNotFound': 'Eintrag nicht gefunden. Er wurde vielleicht gelöscht',
   'proplus.lists.error.tripInvalid': 'Wähle eine Reise, bevor du schreibst',

@@ -257,3 +257,172 @@ test('保存の前の確かめ：旅行がもう無い（false）なら保存せ
   assert.equal(await F.runApplyFlow(present.deps), 'leave');
   assert.equal(applied, 2);
 });
+
+// ─── hook の判断（opts → 流れへ渡す値・戻る動き・旅行の確かめ・前面に来た時の後始末）─────────────────────────────
+// W-16a の検品の書き換え M24〜M27 は、判断が hook にあったので `node --test` を通り抜けた。判断は純粋関数へ出し、ここで**実行して**確かめる。
+
+/** 道具（`FlowTools`）の偽物。`log` に呼ばれた動きを積む。`trips` は旅行の一覧の読み取り（アーカイブ済みを含むもの） */
+function tools(over = {}) {
+  const log = [];
+  const t = {
+    gate: F.createBusyGate(),
+    deferral: F.createLeaveDeferral(),
+    readTrips: async () => { log.push('readTrips'); return over.trips ?? [{ id: 1 }, { id: 2 }]; },
+    isFocused: () => over.focused ?? true,
+    getStackIndex: () => (over.index === 'unknown' ? undefined : over.index ?? 1),
+    getFallback: () => over.fallback ?? '/fallback',
+    back: () => { log.push('back'); if (over.backThrows) throw new Error('nav'); },
+    replace: (href) => { log.push(`replace:${typeof href === 'string' ? href : JSON.stringify(href)}`); if (over.replaceThrows) throw new Error('nav'); },
+    fallbackError: FB,
+    unavailableError: UN,
+    setBusy: (b) => log.push(`busy:${b}`),
+    setErrors: (e) => log.push(`errors:${JSON.stringify(e)}`),
+    setDeleting: (d) => log.push(`deleting:${d}`),
+  };
+  return { tools: t, log };
+}
+const ok = async () => ({ ok: true });
+const ng = async () => ({ ok: false, errors: ['x'] });
+
+test('戻る動きの選び方（M25）：戻り先が無い（位置 0）なら fallback へ replace・戻れるなら back・位置が分からなければ back', () => {
+  const a = tools({ index: 0, fallback: { pathname: '/p', params: { k: 1 } } });
+  F.leaveFlow(a.tools);
+  assert.deepEqual(a.log, ['replace:{"pathname":"/p","params":{"k":1}}'], '直接開かれた画面は戻り先へ置き換える（back しない）');
+  const b = tools({ index: 1 });
+  F.leaveFlow(b.tools);
+  assert.deepEqual(b.log, ['back']);
+  const c = tools({ index: 'unknown' });
+  F.leaveFlow(c.tools);
+  assert.deepEqual(c.log, ['back'], '位置が分からない時は back（今までと同じ）');
+  const d = tools({ index: 3 });
+  F.leaveFlow(d.tools);
+  assert.deepEqual(d.log, ['back']);
+});
+
+test('戻り先は呼ぶ時点の値を使う（描画のたびに作り直した値でも、最後の値へ置き換える）', () => {
+  let fb = '/old';
+  const a = tools({ index: 0 });
+  a.tools.getFallback = () => fb;
+  fb = '/new';
+  F.leaveFlow(a.tools);
+  assert.deepEqual(a.log, ['replace:/new']);
+});
+
+test('旅行の確かめ（M27）：読んだ一覧に無ければ偽・あれば真。アーカイブ済み（一覧に含まれるもの）は「ある」。読み取りが投げたら投げる', async () => {
+  assert.equal(await F.tripStillExists(5, async () => [{ id: 1 }, { id: 5 }]), true);
+  assert.equal(await F.tripStillExists(5, async () => [{ id: 1 }, { id: 2 }]), false, '一覧に無い旅行は「無い」（`|| true` で常に通さない）');
+  assert.equal(await F.tripStillExists(5, async () => []), false);
+  assert.equal(await F.tripStillExists(5, async () => [{ id: 5, archived_at: '2026-01-01 00:00:00' }]), true, 'アーカイブ済みの旅行は「ある」');
+  await assert.rejects(F.tripStillExists(5, async () => { throw new Error('db'); }));
+});
+
+test('opts → 流れ（M24）：leaveOnSuccess は true の時だけ離れる。省く・false・真偽でない値では、成功しても残る（一覧のチェックで画面を離れない）', async () => {
+  for (const opts of [{}, { leaveOnSuccess: false }, { leaveOnSuccess: 1 }, { leaveOnSuccess: 'true' }, { intent: 'delete' }, { requireTripId: 1 }]) {
+    const { tools: t, log } = tools();
+    const action = await F.runApplyFlow(F.buildApplyFlowDeps(t, ok, opts));
+    assert.equal(action, 'done', JSON.stringify(opts));
+    assert.ok(!log.includes('back') && !log.some((l) => l.startsWith('replace:')), `${JSON.stringify(opts)}: 離れない`);
+    assert.equal(t.gate.enter(), true, '残る時は門を戻す');
+  }
+  const { tools: t, log } = tools();
+  assert.equal(await F.runApplyFlow(F.buildApplyFlowDeps(t, ok, { leaveOnSuccess: true })), 'leave');
+  assert.deepEqual(log, ['busy:true', 'errors:[]', 'back']);
+  assert.equal(t.gate.enter(), false, '離れる時は門を閉じたまま');
+});
+
+test('opts → 流れ：離れる動きは位置で選ぶ（直接開かれた画面は fallback へ置き換え。戻る動きが投げたら残って理由・門を戻す）', async () => {
+  const a = tools({ index: 0, fallback: '/proplus/lists' });
+  assert.equal(await F.runApplyFlow(F.buildApplyFlowDeps(a.tools, ok, { leaveOnSuccess: true })), 'leave');
+  assert.deepEqual(a.log, ['busy:true', 'errors:[]', 'replace:/proplus/lists']);
+  const b = tools({ index: 0, replaceThrows: true });
+  assert.equal(await F.runApplyFlow(F.buildApplyFlowDeps(b.tools, ok, { leaveOnSuccess: true })), 'failed');
+  assert.equal(b.tools.gate.enter(), true, '戻れなかった時は門を戻す');
+  assert.ok(b.log.includes(`errors:${JSON.stringify([FB])}`));
+});
+
+test('opts → 流れ：失敗した時は離れない（leaveOnSuccess でも）・理由を出す', async () => {
+  const { tools: t, log } = tools();
+  assert.equal(await F.runApplyFlow(F.buildApplyFlowDeps(t, ng, { leaveOnSuccess: true })), 'failed');
+  assert.ok(!log.includes('back'));
+  assert.ok(log.includes('errors:["x"]'));
+});
+
+test('opts → 流れ：requireTripId が数の時だけ旅行を確かめる。無ければ保存せず「見つかりません」・省く／null なら読まない', async () => {
+  for (const opts of [{}, { requireTripId: null }, { requireTripId: undefined }]) {
+    let applied = 0;
+    const { tools: t, log } = tools();
+    await F.runApplyFlow(F.buildApplyFlowDeps(t, async () => { applied++; return { ok: true }; }, opts));
+    assert.equal(applied, 1, JSON.stringify(opts));
+    assert.ok(!log.includes('readTrips'), `${JSON.stringify(opts)}: 旅行を読まない`);
+  }
+  // 旅行がある：保存する
+  let applied = 0;
+  const present = tools({ trips: [{ id: 1 }, { id: 7 }] });
+  assert.equal(await F.runApplyFlow(F.buildApplyFlowDeps(present.tools, async () => { applied++; return { ok: true }; }, { leaveOnSuccess: true, requireTripId: 7 })), 'leave');
+  assert.equal(applied, 1);
+  assert.deepEqual(present.log.filter((l) => l === 'readTrips'), ['readTrips']);
+  // 旅行が無い（消えた）：保存しない・理由は「旅行が見つかりません」・離れない・門を戻す
+  const gone = tools({ trips: [{ id: 1 }, { id: 2 }] });
+  assert.equal(await F.runApplyFlow(F.buildApplyFlowDeps(gone.tools, async () => { applied++; return { ok: true }; }, { leaveOnSuccess: true, requireTripId: 7 })), 'failed');
+  assert.equal(applied, 1, '旅行が無ければ保存しない（M27：確かめが常に通らない）');
+  assert.ok(gone.log.includes(`errors:${JSON.stringify([UN])}`));
+  assert.ok(!gone.log.includes('back'));
+  assert.equal(gone.tools.gate.enter(), true);
+  // アーカイブ済み（終了した）旅行：一覧にあれば「ある」。保存する
+  const archived = tools({ trips: [{ id: 7, archived_at: '2026-05-01 00:00:00' }] });
+  assert.equal(await F.runApplyFlow(F.buildApplyFlowDeps(archived.tools, async () => { applied++; return { ok: true }; }, { leaveOnSuccess: true, requireTripId: 7 })), 'leave');
+  assert.equal(applied, 2, '終了しただけの旅行には保存できる');
+  // 旅行の読み取りが投げた：確かめられないので通す
+  const bad = tools();
+  bad.tools.readTrips = async () => { throw new Error('db'); };
+  assert.equal(await F.runApplyFlow(F.buildApplyFlowDeps(bad.tools, async () => { applied++; return { ok: true }; }, { requireTripId: 7 })), 'done');
+  assert.equal(applied, 3);
+});
+
+test('opts → 流れ：intent: delete の時だけ、始める時に deleting を立て、残る時（失敗）に外す。離れる時は外さない。intent が無ければ触らない', async () => {
+  const fail = tools();
+  await F.runApplyFlow(F.buildApplyFlowDeps(fail.tools, ng, { leaveOnSuccess: true, intent: 'delete' }));
+  assert.deepEqual(fail.log.filter((l) => l.startsWith('deleting:')), ['deleting:true', 'deleting:false']);
+  const left = tools();
+  assert.equal(await F.runApplyFlow(F.buildApplyFlowDeps(left.tools, ok, { leaveOnSuccess: true, intent: 'delete' })), 'leave');
+  assert.deepEqual(left.log.filter((l) => l.startsWith('deleting:')), ['deleting:true'], '離れる画面の印は戻さない（消えかけの表示を出さない）');
+  for (const opts of [{}, { leaveOnSuccess: true }, { intent: undefined }]) {
+    const t = tools();
+    await F.runApplyFlow(F.buildApplyFlowDeps(t.tools, ng, opts));
+    assert.deepEqual(t.log.filter((l) => l.startsWith('deleting:')), [], JSON.stringify(opts));
+  }
+  // 削除でも、確かめで止まった時は印を外す（残る）
+  const gone = tools({ trips: [] });
+  await F.runApplyFlow(F.buildApplyFlowDeps(gone.tools, ok, { leaveOnSuccess: true, intent: 'delete', requireTripId: 3 }));
+  assert.deepEqual(gone.log.filter((l) => l.startsWith('deleting:')), ['deleting:true', 'deleting:false']);
+});
+
+test('opts → 流れ：前面でない間の成功は離れず預かり、前面に来た時に戻る（位置で back／replace）', async () => {
+  const a = tools({ focused: false, index: 1 });
+  assert.equal(await F.runApplyFlow(F.buildApplyFlowDeps(a.tools, ok, { leaveOnSuccess: true })), 'none');
+  assert.ok(!a.log.includes('back'));
+  assert.equal(F.resumeDeferredLeave(a.tools), 'left');
+  assert.deepEqual(a.log.filter((l) => l === 'back'), ['back']);
+  assert.equal(F.resumeDeferredLeave(a.tools), 'idle', '預かりは1回だけ');
+  const b = tools({ focused: false, index: 0, fallback: '/home' });
+  await F.runApplyFlow(F.buildApplyFlowDeps(b.tools, ok, { leaveOnSuccess: true }));
+  assert.equal(F.resumeDeferredLeave(b.tools), 'left');
+  assert.ok(b.log.includes('replace:/home'));
+});
+
+test('前面に来た時の後始末（M26）：戻れなければ門・忙しい印・削除中の印を戻す（門が閉じたままにならない）', async () => {
+  const a = tools({ focused: false, index: 1, backThrows: true });
+  await F.runApplyFlow(F.buildApplyFlowDeps(a.tools, ok, { leaveOnSuccess: true, intent: 'delete' }));
+  assert.equal(a.tools.gate.enter(), false, '預かっている間は閉じたまま');
+  assert.equal(F.resumeDeferredLeave(a.tools), 'released');
+  assert.equal(a.tools.gate.enter(), true, '戻れなかった時は門を戻す（押せる）');
+  assert.ok(a.log.includes('busy:false') && a.log.includes('deleting:false'), '忙しい印・削除中の印も戻す');
+  const b = tools({ focused: false, index: 0, replaceThrows: true });
+  await F.runApplyFlow(F.buildApplyFlowDeps(b.tools, ok, { leaveOnSuccess: true }));
+  assert.equal(F.resumeDeferredLeave(b.tools), 'released');
+  assert.equal(b.tools.gate.enter(), true);
+  // 預かりが無ければ何も呼ばない
+  const c = tools();
+  assert.equal(F.resumeDeferredLeave(c.tools), 'idle');
+  assert.deepEqual(c.log, []);
+});
