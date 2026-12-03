@@ -17,6 +17,7 @@ const CORE = 'src/utils/region-format-core.ts';
 const REGION = 'src/i18n/region-format.ts';
 const FLAGS = 'src/config/feature-flags.ts';
 const LAYOUT = 'src/app/_layout.tsx';
+const RATE_CHECK = 'src/utils/rate-check-core.ts';
 
 /** 変異ごとに回すテスト（新しい3つと、表示・入力・呼び出しの表に関わる既存のテスト） */
 const TESTS = [
@@ -29,6 +30,7 @@ const TESTS = [
   'src/utils/money-core.test.mjs',
   'src/utils/analytics-core.test.mjs',
   'src/i18n/device-number-format.test.mjs',
+  'src/utils/rate-check-core.test.mjs',
 ];
 
 /** @type {{ id: string, file: string, find: string, replace: string }[]} */
@@ -63,6 +65,12 @@ const MUTANTS = [
   { id: 'G3-23 週の始まりを 1つずらさない（1〜7 をそのまま）', file: CORE, find: '((v - 1) as Weekday0)', replace: '(v as Weekday0)' },
   { id: 'G3-24 引数なしの toLocaleString を使う（端末の既定のロケールに任せる）', file: FORMAT, find: "const formatted = amount.toLocaleString('en-US', {", replace: 'const formatted = amount.toLocaleString(undefined, {' },
   { id: 'G3-25 表示の区切りの設定が不正な値を正規化しない', file: FORMAT, find: 'displaySeparators = normalizeSeparators(separators?.decimal, separators?.grouping);', replace: 'displaySeparators = separators;' },
+  // 独立検品（commit ae38fef）で生き残った2件
+  { id: 'G3-26 formatRateNumber の 1 未満の枝に区切りを当てない', file: MONEY, find: String.raw`    return applySeparators(
+      rounded >= 1 ? '1' : rounded.toFixed(Math.max(0, 3 - Math.floor(Math.log10(rounded)))).replace(/\.?0+$/, ''),
+      separators,
+    );`, replace: String.raw`    return rounded >= 1 ? '1' : rounded.toFixed(Math.max(0, 3 - Math.floor(Math.log10(rounded)))).replace(/\.?0+$/, '');` },
+  { id: 'G3-27 shouldCheckRate が空白を除いて比べる', file: RATE_CHECK, find: 'return args.rateText !== args.openedRateText || args.currency !== args.openedCurrency;', replace: 'return args.rateText.trim() !== args.openedRateText.trim() || args.currency !== args.openedCurrency;' },
 ];
 
 function runTests() {
