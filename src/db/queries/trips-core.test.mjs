@@ -156,8 +156,12 @@ test('配線（許可リスト）：ネイティブは updateTrip の許可リ�
   ok(q.includes('assertUpdatableTripFields(trip)'));
   ok(!/Object\.keys\(trip\)/.test(q), '許可リストを通さずに列名を作っている');
   const web = strip(read('../../hooks/use-trips.ts'));
-  ok(web.includes('applyTripFieldsToRows(loadAll(), id, fields, now)'));
+  // W-08：Web の editTrip は自動の行の拒否つきの editTripInRows を通り、その中で（拒否しなかった時に）許可リストの applyTripFieldsToRows を通る
+  ok(web.includes('editTripInRows(loadAll(), id, fields, now)'));
   ok(!/\.\.\.fields/.test(web), 'Web の editTrip が列を検査せずに写している');
+  const auto = strip(read('./trip-auto-rate.ts'));
+  ok(auto.includes('assertUpdatableTripFields(fields)') && auto.includes('applyTripFieldsToRows(rows, id, fields, now)'));
+  ok(!/\.\.\.fields/.test(auto), 'editTripInRows が列を検査せずに写している');
 });
 
 test('配線（SF4）：addEntry は INSERT の直前に基準通貨を読み直す（ネイティブ・Web とも、保存の関数より前）。画面の既存の呼び出しは引数を変えずに通る', () => {

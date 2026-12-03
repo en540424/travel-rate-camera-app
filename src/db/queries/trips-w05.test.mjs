@@ -391,23 +391,39 @@ test('INV-01・INV-04：W-05 の SQL は conversion_history を書き換えな�
   }
 });
 
-test('INV-01・INV-04：ソースにも、記録の書き換え・v8 の列の SQL が無い（trips.ts の W-05 の関数・trips-core.ts・use-trips*.ts）', () => {
+test('INV-01・INV-04：ソースにも、記録の書き換え・v8 の列の SQL が無い（trips.ts の W-05 の関数・trips-core.ts・use-trips*.ts。W-08 で、v8 の名前が出てよい所を限って絞り直した）', () => {
   const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\/\/.*$/gm, '');
   const V8_NAME = /\b(rate_mode|auto_rate\w*|auto_)\b/;
+  // W-08（v8 の branch）：v8 の列の名前が出てよい所は、次の3つだけ（trip-auto-rate.ts は v8 専用でこの検査の対象外）。
+  //  ①trips.ts の `TripRow` の型 ②trips.ts の `// W-08 SQL:begin 〜 end` の区間（v8 の SQL の定数）
+  //  ③use-trips.ts（Web）の `loadAll`（v8 の7欄を `?? null` で写す）
+  // それ以外（W-05 の関数・許可リスト・hooks の書く処理）には出ない。版 7 の DB で流れる SQL に v8 の名前が無いことは、上の実行の試験が見る。
+  const cutMarked = (raw) => {
+    const begin = raw.indexOf('// W-08 SQL:begin');
+    const end = raw.indexOf('// W-08 SQL:end');
+    ok(begin >= 0 && end > begin, 'W-08 SQL の区間の印が無い');
+    return raw.slice(0, begin) + raw.slice(end);
+  };
+  const cutLoadAll = (raw) => {
+    const m = raw.match(/\nfunction loadAll\(\)[\s\S]*?\n\}\n/);
+    ok(m, 'loadAll が見つからない');
+    ok(V8_NAME.test(strip(m[0])), 'loadAll が v8 の欄を写していない');
+    return raw.replace(m[0], '\n');
+  };
   for (const rel of ['./trips.ts', './trips-core.ts', '../../hooks/use-trips.ts', '../../hooks/use-trips.native.ts']) {
-    const code = strip(readNorm(rel));
+    let raw = readNorm(rel);
+    if (rel === './trips.ts') raw = cutMarked(raw);
+    if (rel === '../../hooks/use-trips.ts') raw = cutLoadAll(raw);
+    const code = strip(raw);
     ok(!/(UPDATE|INSERT INTO|DELETE FROM)\s+conversion_history/i.test(code), `${rel}: 記録の書き換え`);
-    if (rel === './trips.ts') continue; // trips.ts は下で「W-05 の関数」だけに絞って調べる（v8 の W-04 が TripRow の型に7欄を足したため）
+    if (rel === './trips.ts') continue; // trips.ts は下で「TripRow の型の外」と「W-05 の関数」を調べる
     ok(!V8_NAME.test(code), `${rel}: v8 の列`);
   }
-  // W-04（v8 の branch）：v8 の列の名前が trips.ts に出てよいのは `TripRow` の型の中だけ。
-  // W-05 の関数（insertTrip・updateTrip・changeTripHomeCurrency と読み取りの2つ getTripHomeCurrency・checkTripHomeBeforeSave）の SQL・
-  // 許可リストの参照には出ない。`schema.ts` の移行の文は対象外（別のファイル）。
-  const tripsSrc = strip(readNorm('./trips.ts'));
+  const tripsSrc = strip(cutMarked(readNorm('./trips.ts')));
   const typeBlock = tripsSrc.match(/export interface TripRow \{[\s\S]*?\n\}\n/);
   ok(typeBlock, 'TripRow の型が見つからない');
   const withoutType = tripsSrc.replace(typeBlock[0], '');
-  ok(!V8_NAME.test(withoutType), 'trips.ts の TripRow の型の外（関数・SQL）に v8 の列がある');
+  ok(!V8_NAME.test(withoutType), 'trips.ts の TripRow の型・W-08 SQL の区間の外（関数・SQL）に v8 の列がある');
   for (const name of ['insertTrip', 'updateTrip', 'changeTripHomeCurrency', 'getTripHomeCurrency', 'checkTripHomeBeforeSave']) {
     const m = withoutType.match(new RegExp(`export async function ${name}\\b[\\s\\S]*?(?=\\nexport |$)`));
     ok(m, `${name} が見つからない`);

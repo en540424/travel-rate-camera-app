@@ -15,7 +15,21 @@ import {
   updateTrip,
 } from '@/db/queries/trips';
 import type { TripRow } from '@/db/queries/trips';
-import { assertNewTripHome, planTripHomeChange, type TripHomeChangeInput } from '@/db/queries/trips-core';
+import {
+  assertAutoRateForNewTrip,
+  assertTripV8Columns,
+  changeAutoTripLocalCurrency as changeAutoTripLocalCurrencyInDb,
+  classifyTripEdit,
+  planTripHomeChangeV8,
+  reloadTripAfterWrite,
+  setTripAutoRate as setTripAutoRateInDb,
+  switchTripToAuto as switchTripToAutoInDb,
+  switchTripToManual as switchTripToManualInDb,
+  type AutoRateValue,
+  type EditTripOutcome,
+  type TripHomeChangeInputV8,
+} from '@/db/queries/trip-auto-rate';
+import { assertNewTripHome } from '@/db/queries/trips-core';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useTripStore } from '@/stores/trip-store';
@@ -49,10 +63,14 @@ export function useTrips() {
     currency: CurrencyCode,
     rate: number = 0,
     home: CurrencyCode,
+    autoRate?: AutoRateValue | null,
   ): Promise<TripRow | null> {
     // 基準通貨（C4）の検査は関数の先頭。後ろに置くと、下の「全旅行を非アクティブ化」の後で投げて、使用中の旅行が無い状態が残る。
     // undefined も投げる（insertTrip の「省略は JPY」へ黙って落ちない。Web と同じ）
     const targetCurrency = assertNewTripHome(home);
+    // 自動のレートで作る時（W-08）：値の組・版 8 の列の検査も同じ理由で関数の先頭（全旅行の非アクティブ化の前）
+    const auto = autoRate == null ? null : assertAutoRateForNewTrip(autoRate, currency, targetCurrency);
+    if (auto !== null) await assertTripV8Columns(db);
     const active = await getActiveTrips(db);
     if (!canCreateTrip(isPro, active.length)) return null;
     // 既存を全て非アクティブ化してから新規作成
@@ -63,6 +81,7 @@ export function useTrips() {
       base_currency: currency,
       target_currency: targetCurrency, // 基準通貨（C4）。関数の先頭で検査した値
       manual_rate: rate,
+      autoRate: auto, // 自動のレートで作る時だけ（W-08）。insertTrip が manual_rate=0 と6列を同じ INSERT で書く
     });
     await db.runAsync("UPDATE trips SET is_active = 1, updated_at = datetime('now') WHERE id = ?", id);
     const trip = await getTripById(db, id);
@@ -72,18 +91,25 @@ export function useTrips() {
     return trip;
   }
 
+  /**
+   * 旅行を更新する。**自動の旅行へ `base_currency`・`manual_rate` を書く要求は何も書かずに拒む**（W-08・設計書 §3-3。
+   * 戻り値が `{ ok: false, reason: 'auto_trip_rate_locked' }`。画面は「自動の旅行では、通貨とレートは専用の操作で変えます」を出す）。
+   * 成功した時だけ store を更新する。
+   */
   async function editTrip(
     id: number,
     fields: Partial<Pick<TripRow, 'name' | 'budget_jpy' | 'base_currency' | 'manual_rate' | 'started_at' | 'ended_at'>>,
-  ): Promise<void> {
-    await updateTrip(db, id, fields);
+  ): Promise<EditTripOutcome> {
+    const changes = await updateTrip(db, id, fields);
     const updated = await getTripById(db, id);
-    if (updated && activeTrip?.id === id) {
+    const outcome = classifyTripEdit(updated, fields, changes);
+    if (outcome.ok && updated && activeTrip?.id === id) {
       setActiveTrip(updated);
       if (fields.base_currency) {
         useSettingsStore.getState().setSelectedCurrency(fields.base_currency);
       }
     }
+    return outcome;
   }
 
   /**
@@ -94,17 +120,58 @@ export function useTrips() {
    */
   async function changeTripHomeCurrency(
     id: number,
-    input: TripHomeChangeInput,
-  ): Promise<{ changed: true } | { changed: false; reason: 'not_found' | 'has_records' | 'invalid_currency' | 'invalid_rate' | 'invalid_budget' }> {
+    input: TripHomeChangeInputV8,
+  ): Promise<{ changed: true } | { changed: false; reason: 'not_found' | 'has_records' | 'invalid_currency' | 'invalid_rate' | 'invalid_budget' | 'invalid_auto_rate' }> {
     const trip = await getTripById(db, id);
     if (!trip) return { changed: false, reason: 'not_found' };
-    const plan = planTripHomeChange(trip, input);
+    const plan = planTripHomeChangeV8(trip, input);
     if (!plan.ok) return { changed: false, reason: plan.reason };
-    const changed = await changeTripHomeCurrencyInDb(db, id, plan.values);
+    const changed = await changeTripHomeCurrencyInDb(db, id, plan.values, plan.autoRate);
     if (!changed) return { changed: false, reason: 'has_records' };
     const updated = await getTripById(db, id);
     if (updated && activeTrip?.id === id) setActiveTrip(updated);
     return { changed: true };
+  }
+
+  /** 書いた後の読み直し（設計書 §4-3）：旅行を読み直し、使用中の旅行なら store へ反映する（L の変更の時は選択中の通貨も） */
+  function reloadAfterWrite(id: number): Promise<TripRow | null> {
+    return reloadTripAfterWrite(
+      () => getTripById(db, id),
+      activeTrip?.id,
+      id,
+      (trip) => {
+        setActiveTrip(trip);
+        useSettingsStore.getState().setSelectedCurrency(trip.base_currency);
+      },
+    );
+  }
+
+  /** 自動の値の更新（再取得・定期の更新・急変の確認）。組と方式の条件に合わなければ false（行は変わらない）。書いた後に読み直す */
+  async function setTripAutoRate(id: number, value: AutoRateValue): Promise<boolean> {
+    const changed = await setTripAutoRateInDb(db, id, value);
+    await reloadAfterWrite(id);
+    return changed;
+  }
+
+  /** 手動→自動・R3 の「自動に戻す」（前に入れた手入力のレートは消える）。書いた後に読み直す */
+  async function switchTripToAuto(id: number, value: AutoRateValue): Promise<boolean> {
+    const changed = await switchTripToAutoInDb(db, id, value);
+    await reloadAfterWrite(id);
+    return changed;
+  }
+
+  /** 自動→手動・R3 の「手動のまま使う」。`manualRate` は有限で >0。書いた後に読み直す */
+  async function switchTripToManual(id: number, manualRate: number): Promise<boolean> {
+    const changed = await switchTripToManualInDb(db, id, manualRate);
+    await reloadAfterWrite(id);
+    return changed;
+  }
+
+  /** 自動の旅行の L の変更（`value` が null なら取得不可＝6列 NULL。新しい L が H と同じなら国内）。書いた後に読み直す */
+  async function changeAutoTripLocalCurrency(id: number, newLocal: CurrencyCode, value: AutoRateValue | null): Promise<boolean> {
+    const changed = await changeAutoTripLocalCurrencyInDb(db, id, newLocal, value);
+    await reloadAfterWrite(id);
+    return changed;
   }
 
   /** 既存の利用者か（旅行〈アーカイブ済みを含む〉か記録が1件でもある）。既定の基準通貨の判定用（読み取りだけ） */
@@ -162,8 +229,11 @@ export function useTrips() {
     currency: CurrencyCode,
     rate: number = 0,
     home: CurrencyCode,
+    autoRate?: AutoRateValue | null,
   ): Promise<TripRow> {
     const targetCurrency = assertNewTripHome(home); // 基準通貨（C4）。transaction を始める前に検査する
+    const auto = autoRate == null ? null : assertAutoRateForNewTrip(autoRate, currency, targetCurrency); // 自動のレートで作る時（W-08）も同じ
+    if (auto !== null) await assertTripV8Columns(db);
     let id = 0;
     await db.withTransactionAsync(async () => {
       const recordingTripId = resolveRecordingTripId(await getActiveTrips(db));
@@ -175,6 +245,7 @@ export function useTrips() {
         base_currency: currency,
         target_currency: targetCurrency, // 基準通貨（C4）
         manual_rate: rate,
+        autoRate: auto, // W-08
       });
       await db.runAsync("UPDATE trips SET is_active = 1, updated_at = datetime('now') WHERE id = ?", id);
     });
@@ -232,6 +303,10 @@ export function useTrips() {
     endCurrentAndCreateTrip,
     editTrip,
     changeTripHomeCurrency,
+    setTripAutoRate,
+    switchTripToAuto,
+    switchTripToManual,
+    changeAutoTripLocalCurrency,
     hasAnyTripData,
     removeTrip,
     switchTrip,

@@ -58,6 +58,14 @@ function loadAllTrips(): TripRow[] {
       created_at: t.created_at ?? '',
       updated_at: t.updated_at ?? t.created_at ?? '',
       archived_at: t.archived_at ?? null,
+      // v8 の7欄（W-08・T-FX-7）：写さないと、この旅行の行を渡された先の書き戻しで自動の値が消える
+      rate_mode: t.rate_mode ?? null,
+      auto_rate: t.auto_rate ?? null,
+      auto_rate_local: t.auto_rate_local ?? null,
+      auto_rate_home: t.auto_rate_home ?? null,
+      auto_rate_date: t.auto_rate_date ?? null,
+      auto_rate_provider: t.auto_rate_provider ?? null,
+      auto_rate_fetched_at: t.auto_rate_fetched_at ?? null,
     }));
   } catch {
     return [];
