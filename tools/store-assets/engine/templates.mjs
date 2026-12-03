@@ -37,6 +37,10 @@ function langAttr(lang) {
 // 2026-11-23 の初の実画面の下書きで「…購入済み／を／…」「あとから見／返せる」のように折れていた
 const TEXT_WRAP = 'word-break:auto-phrase;line-break:strict;text-wrap:balance';
 
+/** 言語ごとの書体・改行の既定（設定の i18n.fonts／i18n.wrap が無い時は、今までの日本語向けの値のまま）。 */
+export const DEFAULT_FONT_STACK = FONT_STACK;
+export const DEFAULT_TEXT_WRAP = TEXT_WRAP;
+
 /**
  * 色調ごとの色。ブランドの値（profile.brand）から作る。未指定の色は主色か中立の灰色・白・黒にする
  * （エンジンにアプリの色を持たない。独立検収 N1）。
@@ -81,7 +85,7 @@ export function fitPhoneW(phoneW, imageWidth, unit, frameScale = 1) {
 function noteHtml(note, unit, corner = 'tr') {
   if (!note) return '';
   const [v, h] = corner === 'bl' ? ['bottom', 'left'] : ['top', 'right'];
-  return `<div class="sa-note" style="position:absolute;${v}:${unit * 2}px;${h}:${unit * 2}px;z-index:8;font-size:${Math.max(unit * 2.2, 18)}px;padding:${unit * 0.5}px ${unit * 1.4}px;border-radius:${unit}px;background:rgba(255,255,255,.9);color:#333;font-weight:500">${escapeHtml(note)}</div>`;
+  return `<div class="sa-note" data-sa="note" style="position:absolute;${v}:${unit * 2}px;${h}:${unit * 2}px;z-index:8;font-size:${Math.max(unit * 2.2, 18)}px;padding:${unit * 0.5}px ${unit * 1.4}px;border-radius:${unit}px;background:rgba(255,255,255,.9);color:#333;font-weight:500">${escapeHtml(note)}</div>`;
 }
 
 function watermarkHtml(text) {
@@ -99,19 +103,21 @@ function decoHtml(w, h, pal, variant = 'a') {
   </div>`;
 }
 
-function baseCss(w, h, pal) {
+function baseCss(w, h, pal, typo = {}) {
+  const font = typo.fontFamily ?? FONT_STACK;
+  const wrap = typo.textWrap ?? TEXT_WRAP;
   const unit = Math.min(w, h) / 100;
   return `
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{width:${w}px;height:${h}px;overflow:hidden}
-  body{position:relative;font-family:${FONT_STACK};color:${pal.text};background:${pal.bg};-webkit-font-smoothing:antialiased}
+  body{position:relative;font-family:${font};color:${pal.text};background:${pal.bg};-webkit-font-smoothing:antialiased}
   .deco{position:absolute;inset:0;pointer-events:none;z-index:0}
   .deco i{position:absolute;border-radius:50%;background:${pal.deco}}
   .deco svg{position:absolute;inset:0}
   .wrap{position:relative;z-index:1;width:100%;height:100%}
-  h1{font-weight:800;letter-spacing:.01em;${TEXT_WRAP}}
+  h1{font-weight:800;letter-spacing:.01em;${wrap}}
   h1 em{font-style:normal;color:${pal.em}}
-  p.sub{color:${pal.sub};font-weight:500;${TEXT_WRAP}}
+  p.sub{color:${pal.sub};font-weight:500;${wrap}}
   .chip{display:inline-block;border-radius:999px;background:${pal.chipBg};color:${pal.chipText};font-weight:700;letter-spacing:.04em}
   .brand{display:inline-flex;align-items:center;font-weight:700;color:${pal.brandText}}
   .brand img,.brand i{display:inline-block;flex:none;background:${pal.em}}
@@ -134,7 +140,7 @@ function brandHtml(appName, iconDataUrl, size) {
   const mark = iconDataUrl
     ? `<img src="${iconDataUrl}" style="width:${size * 1.5}px;height:${size * 1.5}px;border-radius:${size * 0.36}px">`
     : `<i style="width:${size * 0.8}px;height:${size * 0.8}px;border-radius:${size * 0.24}px"></i>`;
-  return `<div class="brand" style="font-size:${size}px;gap:${size * 0.45}px">${mark}<span>${escapeHtml(appName)}</span></div>`;
+  return `<div class="brand" style="font-size:${size}px;gap:${size * 0.45}px">${mark}<span data-sa="brand">${escapeHtml(appName)}</span></div>`;
 }
 
 /**
@@ -180,13 +186,13 @@ function phoneHtml({ src, phoneW: wanted, imageWidth, imageAspect, unit, style =
  * opts: { width, height, brand, title, sub, imageDataUrl, imageWidth, imageAspect, lang, tone, label, callout, watermark }
  * title は renderEmphasis 済みのHTML。sub は文字列（ここでエスケープし、［］の強調と改行を反映する）。
  */
-export function storeShotHtml({ width, height, brand, title, sub, imageDataUrl, imageWidth = null, imageAspect = 2.17, lang, tone = 'light', label = '', callout = null, watermark, layout = 'showcase', note = '', cropTop = 0 }) {
+export function storeShotHtml({ width, height, brand, title, sub, imageDataUrl, imageWidth = null, imageAspect = 2.17, lang, tone = 'light', label = '', callout = null, watermark, layout = 'showcase', note = '', cropTop = 0, typo = {} }) {
   if (!STORE_LAYOUTS.includes(layout)) throw new Error(`未知のストアの配置: ${layout}`);
   const unit = Math.min(width, height) / 100;
   const pal = tonePalette(brand, tone);
   const phoneW = fitPhoneW(width * 0.84, imageWidth, unit);
-  const subHtml = sub ? `<p class="sub">${renderEmphasis(sub)}</p>` : '';
-  return `<!doctype html><html${langAttr(lang)}><head><meta charset="utf-8"><style>${baseCss(width, height, pal)}
+  const subHtml = sub ? `<p class="sub" data-sa="sub">${renderEmphasis(sub)}</p>` : '';
+  return `<!doctype html><html${langAttr(lang)}><head><meta charset="utf-8"><style>${baseCss(width, height, pal, typo)}
   .wrap{display:flex;flex-direction:column;align-items:center;padding-top:${height * 0.048}px}
   .chip{font-size:${unit * 3.6}px;padding:${unit * 0.9}px ${unit * 3}px;margin-bottom:${unit * 2.6}px}
   h1{font-size:${unit * 8.8}px;line-height:1.24;text-align:center;padding:0 ${unit * 5}px}
@@ -194,8 +200,8 @@ export function storeShotHtml({ width, height, brand, title, sub, imageDataUrl, 
   .stage{position:relative;flex:1;width:100%;margin-top:${unit * 5.5}px}
   .stage .phone{position:absolute;left:${(width - phoneW) / 2}px;top:0}
   </style></head><body>${decoHtml(width, height, pal, 'a')}<div class="wrap">
-    ${label ? `<span class="chip">${escapeHtml(label)}</span>` : ''}
-    <h1>${title}</h1>${subHtml}
+    ${label ? `<span class="chip" data-sa="label">${escapeHtml(label)}</span>` : ''}
+    <h1 data-sa="title">${title}</h1>${subHtml}
     <div class="stage">${phoneHtml({ src: imageDataUrl, phoneW, imageWidth, imageAspect, unit, callout, cropTop })}</div>
   </div>${noteHtml(note, unit)}${watermarkHtml(watermark)}</body></html>`;
 }
@@ -203,26 +209,26 @@ export function storeShotHtml({ width, height, brand, title, sub, imageDataUrl, 
 function pointsHtml(points, size) {
   if (!points?.length) return '';
   return `<ul class="points" style="margin-top:${size * 1.6}px">${points.map((p) => `<li style="font-size:${size}px;gap:${size * 0.6}px;margin-top:${size * 0.7}px;line-height:1.4">
-    <b style="width:${size * 1.35}px;height:${size * 1.35}px;font-size:${size * 0.8}px;margin-top:${size * 0.02}px">✓</b><span>${escapeHtml(p)}</span></li>`).join('')}</ul>`;
+    <b style="width:${size * 1.35}px;height:${size * 1.35}px;font-size:${size * 0.8}px;margin-top:${size * 0.02}px">✓</b><span data-sa="point">${escapeHtml(p)}</span></li>`).join('')}</ul>`;
 }
 
 /**
  * 広告・SNS・LP用。layout（'split'|'banner'|'square'|'story'）ごとに配置を変える。
  * opts: { width, height, brand, headline, sub, images[], imageWidth, imageAspect, appName, iconDataUrl, badge, points[], lang, tone, layout, watermark }
  */
-export function adHtml({ width, height, brand, headline, sub, images, imageWidth = null, imageAspect = 2.17, watermark, appName, iconDataUrl = null, badge, points = [], lang, tone = 'light', layout, note = '', cropTop = 0, steps = [], imageSizes = [] }) {
+export function adHtml({ width, height, brand, headline, sub, images, imageWidth = null, imageAspect = 2.17, watermark, appName, iconDataUrl = null, badge, points = [], lang, tone = 'light', layout, note = '', cropTop = 0, steps = [], imageSizes = [], typo = {} }) {
   const use = layout ?? defaultAdLayout(width, height);
   if (!AD_LAYOUTS.includes(use)) throw new Error(`未知の広告の配置: ${use}`);
   const unit = Math.min(width, height) / 100;
   const pal = tonePalette(brand, tone);
   const subText = sub ? renderEmphasis(sub) : '';
-  const badgeHtml = badge ? `<span class="chip badge">${escapeHtml(badge)}</span>` : '';
+  const badgeHtml = badge ? `<span class="chip badge" data-sa="badge">${escapeHtml(badge)}</span>` : '';
   const phone = (i, phoneW, style, frameScale = 1) => phoneHtml({ src: images[i], phoneW, imageWidth, imageAspect, unit, style, frameScale, cropTop });
   let css = '';
   let body = '';
 
   if (use === 'flow') {
-    return flowHtml({ width, height, pal, unit, headline, subText, badgeHtml, appName, iconDataUrl, images, imageSizes, steps, lang, note, watermark });
+    return flowHtml({ width, height, pal, unit, headline, subText, badgeHtml, appName, iconDataUrl, images, imageSizes, steps, lang, note, watermark, typo });
   }
   if (use === 'split') {
     // LP：左に「何のアプリか・なぜ便利か」（見出し・補足・要点3つ）、右に端末2台（重ねて傾ける）
@@ -239,7 +245,7 @@ export function adHtml({ width, height, brand, headline, sub, images, imageWidth
     .stage .phone{position:absolute}`;
     const p0 = images.length > 1 ? phone(1, phoneW * 0.92, `left:${width * 0.235}px;top:${height * 0.11}px;transform:rotate(5deg);z-index:1`) : '';
     const p1 = phone(0, phoneW, `left:${images.length > 1 ? width * 0.04 : width * 0.12}px;top:${height * 0.045}px;transform:rotate(-3deg);z-index:2`);
-    body = `<div class="text">${brandHtml(appName, iconDataUrl, unit * 4.2)}${badgeHtml}<h1>${headline}</h1>${subText ? `<p class="sub">${subText}</p>` : ''}${pointsHtml(points, unit * 3.3)}</div>
+    body = `<div class="text">${brandHtml(appName, iconDataUrl, unit * 4.2)}${badgeHtml}<h1 data-sa="headline">${headline}</h1>${subText ? `<p class="sub" data-sa="sub">${subText}</p>` : ''}${pointsHtml(points, unit * 3.3)}</div>
       <div class="stage"><div class="disc"></div>${p0}${p1}</div>`;
   } else if (use === 'banner') {
     // 横長広告：短い見出しを大きく、端末1台を大きく（画面の上半分を見せて下は切る）
@@ -251,7 +257,7 @@ export function adHtml({ width, height, brand, headline, sub, images, imageWidth
     p.sub{margin-top:${unit * 3}px;font-size:${unit * 4.8}px;line-height:1.45}
     .foot{margin-top:${unit * 6}px}
     .stage .phone{position:absolute;right:${width * 0.07}px;top:${height * 0.1}px;transform:rotate(4deg)}`;
-    body = `<div class="text">${badgeHtml}<h1>${headline}</h1>${subText ? `<p class="sub">${subText}</p>` : ''}<div class="foot">${brandHtml(appName, iconDataUrl, unit * 5)}</div></div>
+    body = `<div class="text">${badgeHtml}<h1 data-sa="headline">${headline}</h1>${subText ? `<p class="sub" data-sa="sub">${subText}</p>` : ''}<div class="foot">${brandHtml(appName, iconDataUrl, unit * 5)}</div></div>
       <div class="stage">${phone(0, phoneW, '')}</div>`;
   } else if (use === 'square') {
     // SNS正方形：アプリ名は1回だけ。見出しを大きく、端末1台を中央に大きく（下は切る）
@@ -263,7 +269,7 @@ export function adHtml({ width, height, brand, headline, sub, images, imageWidth
     p.sub{margin-top:${unit * 1.8}px;font-size:${unit * 3.6}px;line-height:1.45;padding:0 ${unit * 8}px}
     .stage{position:relative;flex:1;width:100%;margin-top:${unit * 4}px}
     .stage .phone{position:absolute;left:${(width - phoneW) / 2}px;top:0}`;
-    body = `${brandHtml(appName, iconDataUrl, unit * 3.8)}${badgeHtml}<h1>${headline}</h1>${subText ? `<p class="sub">${subText}</p>` : ''}
+    body = `${brandHtml(appName, iconDataUrl, unit * 3.8)}${badgeHtml}<h1 data-sa="headline">${headline}</h1>${subText ? `<p class="sub" data-sa="sub">${subText}</p>` : ''}
       <div class="stage">${phone(0, phoneW, '')}</div>`;
   } else {
     // 縦長（ストーリーズ等）：見出し→端末（大きく）→下帯のアプリ名、の順に上から下へ視線を流す。余白を作らない
@@ -285,14 +291,14 @@ export function adHtml({ width, height, brand, headline, sub, images, imageWidth
       ? phone(1, phoneW * 0.9, `left:${width * 0.38}px;top:${unit * 9}px;transform:rotate(4deg);z-index:1`)
         + phone(0, phoneW, `left:${width * 0.06}px;top:0;transform:rotate(-3deg);z-index:2`)
       : phone(0, phoneW, `left:${(width - phoneW) / 2}px;top:0`);
-    const pts = points?.length ? `<div class="pts">${points.map((p) => `<span class="chip">${escapeHtml(p)}</span>`).join('')}</div>` : '';
-    body = `${badgeHtml}<h1>${headline}</h1>${subText ? `<p class="sub">${subText}</p>` : ''}${pts}
+    const pts = points?.length ? `<div class="pts">${points.map((p) => `<span class="chip" data-sa="chipPoint">${escapeHtml(p)}</span>`).join('')}</div>` : '';
+    body = `${badgeHtml}<h1 data-sa="headline">${headline}</h1>${subText ? `<p class="sub" data-sa="sub">${subText}</p>` : ''}${pts}
       <div class="stage">${phones}</div>`;
-    return `<!doctype html><html${langAttr(lang)}><head><meta charset="utf-8"><style>${baseCss(width, height, pal)}${css}</style></head><body>
+    return `<!doctype html><html${langAttr(lang)}><head><meta charset="utf-8"><style>${baseCss(width, height, pal, typo)}${css}</style></head><body>
       ${decoHtml(width, height, pal, 'b')}<div class="wrap">${body}</div>
       <div class="band">${brandHtml(appName, iconDataUrl, unit * 5)}</div>${noteHtml(note, unit, 'tr')}${watermarkHtml(watermark)}</body></html>`;
   }
-  return `<!doctype html><html${langAttr(lang)}><head><meta charset="utf-8"><style>${baseCss(width, height, pal)}${css}</style></head><body>
+  return `<!doctype html><html${langAttr(lang)}><head><meta charset="utf-8"><style>${baseCss(width, height, pal, typo)}${css}</style></head><body>
     ${decoHtml(width, height, pal, use === 'square' ? 'b' : 'a')}<div class="wrap">${body}</div>${noteHtml(note, unit, use === 'square' ? 'tr' : 'bl')}${watermarkHtml(watermark)}</body></html>`;
 }
 
@@ -301,7 +307,7 @@ export function adHtml({ width, height, brand, headline, sub, images, imageWidth
  * 等倍を超えない大きさで切り出して並べる。画素は変えず、撮影に無い表示を描き足さない（番号・手順の文言・矢印は画面の外の説明）。
  * 横長は左から右、縦長は上から下。steps: [{ image:撮影の番号, rect:[x,y,w,h]|null, text }]、imageSizes: [{width,height}]
  */
-function flowHtml({ width, height, pal, unit, headline, subText, badgeHtml, appName, iconDataUrl, images, imageSizes, steps, lang, note, watermark }) {
+function flowHtml({ width, height, pal, unit, headline, subText, badgeHtml, appName, iconDataUrl, images, imageSizes, steps, lang, note, watermark, typo = {} }) {
   const vertical = height > width;
   const n = steps.length;
   const gap = unit * (vertical ? 5 : 7); // 矢印の幅（縦長では高さ）
@@ -329,7 +335,7 @@ function flowHtml({ width, height, pal, unit, headline, subText, badgeHtml, appN
   };
   const arrow = vertical ? '↓' : '→';
   const cells = steps.map((st, i) => `<div class="step" style="${vertical ? `height:${dims(st).chh * scale + labelH}px` : `width:${boxW}px`}">
-      <div class="lbl"><b>${i + 1}</b><span>${escapeHtml(st.text)}</span></div><div class="vis">${card(st)}</div></div>`);
+      <div class="lbl"><b>${i + 1}</b><span data-sa="step">${escapeHtml(st.text)}</span></div><div class="vis">${card(st)}</div></div>`);
   const css = `
   .head{height:${headH}px;padding:${unit * (vertical ? 6 : 4.4)}px ${padX}px 0;${vertical ? 'text-align:center' : ''}}
   .chip.badge{font-size:${unit * 2.4}px;padding:${unit * .5}px ${unit * 1.8}px;margin-left:${unit * 1.4}px;vertical-align:middle}
@@ -342,8 +348,8 @@ function flowHtml({ width, height, pal, unit, headline, subText, badgeHtml, appN
   .vis{flex:1;display:flex;align-items:center;justify-content:center;width:100%}
   .crop{background-repeat:no-repeat;border-radius:${unit * 2}px;border:${unit * 0.35}px solid #FFFFFF;box-shadow:0 ${unit * 1.4}px ${unit * 4}px ${pal.shadow}}
   .arrow{flex:none;${vertical ? `height:${gap}px` : `width:${gap}px`};display:flex;align-items:center;justify-content:center;font-size:${unit * 5}px;font-weight:800;color:${pal.em}}`;
-  const head = `<div class="head">${brandHtml(appName, iconDataUrl, unit * (vertical ? 3.8 : 3.6))}${badgeHtml}<h1>${headline}</h1>${subText ? `<p class="sub">${subText}</p>` : ''}</div>`;
-  return `<!doctype html><html${langAttr(lang)}><head><meta charset="utf-8"><style>${baseCss(width, height, pal)}${css}</style></head><body>
+  const head = `<div class="head">${brandHtml(appName, iconDataUrl, unit * (vertical ? 3.8 : 3.6))}${badgeHtml}<h1 data-sa="headline">${headline}</h1>${subText ? `<p class="sub" data-sa="sub">${subText}</p>` : ''}</div>`;
+  return `<!doctype html><html${langAttr(lang)}><head><meta charset="utf-8"><style>${baseCss(width, height, pal, typo)}${css}</style></head><body>
     ${decoHtml(width, height, pal, 'a')}<div class="wrap">${head}<div class="flow">${cells.join(`<div class="arrow">${arrow}</div>`)}</div></div>${noteHtml(note, unit, 'tr')}${watermarkHtml(watermark)}</body></html>`;
 }
 

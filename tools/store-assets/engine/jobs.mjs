@@ -7,6 +7,8 @@
 // - 結果にホスト名・IPアドレス・利用者のホームのパスを入れない（devlog relay と同じ規則）
 // - 実行先 mac-mini は常駐の他の用途と同居する実行機のため、人が保守窓であることを確かめて開始する（自動では始めない）
 import { checkImageAgainstTarget, getTarget } from './specs.mjs';
+import { allowedLocales } from './i18n.mjs';
+import { nativeScreens } from './profile.mjs';
 
 export const JOB_SCHEMA = 'store-assets/job-v1';
 export const RESULT_SCHEMA = 'store-assets/result-v1';
@@ -46,7 +48,7 @@ export function createJob(profile, git, opts) {
   const ios = profile.capture?.ios ?? {};
   const devices = opts.devices?.length ? opts.devices : (ios.devices ?? []);
   const locales = opts.locales?.length ? opts.locales : profile.locales;
-  const screens = opts.screens?.length ? opts.screens : profile.capture.screens.filter((s) => s.deepLink).map((s) => s.id);
+  const screens = opts.screens?.length ? opts.screens : nativeScreens(profile).map((s) => s.id);
   const job = {
     schema: JOB_SCHEMA,
     id: `${profile.app.id}-${stamp(now)}-${String(git.full ?? git.commit).slice(0, 7)}`,
@@ -80,9 +82,9 @@ export function validateJob(job, profile) {
   if (!['draft', 'final-candidate'].includes(job?.purpose)) p.push('purpose は draft / final-candidate');
   if (profile) {
     if (job.app?.id !== profile.app.id || job.app?.bundleId !== profile.app.bundleId) p.push('アプリの設定とジョブのアプリが違う');
-    const known = new Set(profile.capture.screens.filter((s) => s.deepLink).map((s) => s.id));
+    const known = new Set(nativeScreens(profile).map((s) => s.id));
     for (const s of job.screens ?? []) if (!known.has(s)) p.push(`画面 ${s} は設定に無いかディープリンクが無い`);
-    for (const l of job.locales ?? []) if (!profile.locales.includes(l)) p.push(`言語 ${l} は設定に無い`);
+    for (const l of job.locales ?? []) if (!allowedLocales(profile).includes(l)) p.push(`言語 ${l} は設定に無い`);
     const devs = new Set(profile.capture?.ios?.devices ?? []);
     for (const d of job.devices ?? []) if (!devs.has(d)) p.push(`デバイス ${d} は capture.ios.devices に無い`);
   }

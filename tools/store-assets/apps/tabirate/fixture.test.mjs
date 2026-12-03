@@ -194,3 +194,159 @@ test('resolveExtends: 最上位の項目だけ置き換え・1段だけ・同じ
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---- 多言語（13言語）の登録・文の辞書・書体。アプリの言語の一覧・辞書は読むだけ（アプリの src/ は変えない） ----
+
+const REPO = path.join(HERE, '..', '..', '..', '..');
+const readApp = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8');
+const APP_LANGS = (() => {
+  const m = readApp('src/i18n/i18n-core.ts').match(/export const APP_LANGUAGES = \[([^\]]+)\]/);
+  assert.ok(m, 'APP_LANGUAGES が見つからない（アプリの言語の一覧の書き方が変わった）');
+  return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
+})();
+const PROFILES = ['profile.json', 'profile-hawaii.json'];
+
+test('i18n: 登録した言語は、アプリの APP_LANGUAGES と同じコード・同じ並び（13言語）', () => {
+  assert.equal(APP_LANGS.length, 13);
+  for (const f of PROFILES) {
+    const p = loadProfile(path.join(HERE, f));
+    assert.deepEqual(p.i18n.supported, APP_LANGS, f);
+    assert.deepEqual(Object.keys(p.localeTags).sort(), [...APP_LANGS].sort(), `${f}: localeTags`);
+    assert.deepEqual(p.locales, ['ja'], `${f}: 既定で作る言語は今までどおり ja だけ（--locale で増やす）`);
+  }
+});
+
+test('i18n: App Store Connect の言語コードの対応表（Apple の一覧で確認できていない点は status に残す）', () => {
+  const p = loadProfile(path.join(HERE, 'profile.json'));
+  const codes = Object.fromEntries(Object.entries(p.i18n.asc.map).map(([k, v]) => [k, v.codes]));
+  assert.deepEqual(codes, {
+    ja: ['ja'], en: ['en-US'], ko: ['ko'], 'zh-Hans': ['zh-Hans'], 'zh-Hant': ['zh-Hant'], th: ['th'],
+    es: ['es-ES', 'es-MX'], fr: ['fr-FR'], de: ['de-DE'], pt: ['pt-BR'], id: ['id'], vi: ['vi'], it: ['it'],
+  });
+  assert.ok(p.i18n.asc.status.includes('未確認'), '確認できていない点（コード）を「未確認」と書く');
+  for (const f of PROFILES) {
+    const q = loadProfile(path.join(HERE, f));
+    assert.deepEqual(q.i18n.asc, p.i18n.asc, `${f}: ASC の対応表は2つの設定で同じ`);
+  }
+});
+
+test('i18n: 13言語の文が全てそろっている（1つでも欠ければ読み込みが失敗する）', async () => {
+  const { loadCopies, mergeCopy, validateI18n } = await import('../../engine/i18n.mjs');
+  const raw = JSON.parse(fs.readFileSync(path.join(HERE, 'profile.json'), 'utf8'));
+  const copies = loadCopies(raw, HERE);
+  assert.deepEqual(Object.keys(copies).sort(), APP_LANGS.filter((l) => l !== 'ja').sort());
+  const ok = mergeCopy(raw, copies);
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual(validateI18n(ok.profile), []);
+  // 辞書ファイルが1つ無い
+  for (const lang of Object.keys(copies)) assert.ok(mergeCopy(raw, { ...copies, [lang]: null }).errors.some((e) => e.startsWith(`${lang}.json`)), `${lang} の辞書が無いのに通った`);
+  // 全ての言語で、正本（ja）の shot・広告の文が全て訳されている
+  for (const [lang, c] of Object.entries(copies)) {
+    assert.deepEqual(Object.keys(c.shots).sort(), raw.shots.map((s) => s.id).sort(), `${lang}: shots`);
+    assert.deepEqual(Object.keys(c.ads).sort(), raw.ads.map((a) => a.id).sort(), `${lang}: ads`);
+    const broken = structuredClone(ok.profile);
+    delete broken.shots[3].caption[lang].title;
+    assert.ok(validateI18n(broken).some((e) => e.includes(`(${lang})`)), `${lang} の title が欠けたのに通った`);
+  }
+});
+
+test('i18n: 訳は AI の翻訳で母語話者の確認は未（辞書に記録）。確認が済んだら review を更新する', () => {
+  for (const lang of APP_LANGS.filter((l) => l !== 'ja')) {
+    const c = JSON.parse(fs.readFileSync(path.join(HERE, 'copy', `${lang}.json`), 'utf8'));
+    assert.equal(c.locale, lang);
+    assert.equal(c.review.translation, 'ai', lang);
+    assert.ok(['pending', 'done'].includes(c.review.nativeReview), lang);
+    if (c.review.nativeReview === 'done') assert.ok(c.review.reviewer, `${lang}: 確認した人を残す`);
+  }
+});
+
+test('i18n: disclaimer の文字数の上限（既定 40）と、手順の文字数の上限（既定 20）を全言語が守る', () => {
+  const p = loadProfile(path.join(HERE, 'profile.json'));
+  const max = p.i18n.charLimits.disclaimer.default;
+  assert.equal(max, 40);
+  for (const lang of APP_LANGS) {
+    const d = p.disclaimer[lang];
+    const limit = p.i18n.charLimits.disclaimer.perLocale[lang] ?? max;
+    assert.ok(typeof d === 'string' && [...d].length > 0 && [...d].length <= limit, `${lang}: ${d}（${[...d].length}文字）`);
+  }
+  const flow = p.ads.find((a) => a.id === 'flow-ocr');
+  for (const lang of APP_LANGS) for (const st of flow.steps) {
+    const limit = p.i18n.charLimits.stepText.perLocale[lang] ?? p.i18n.charLimits.stepText.default;
+    assert.ok([...st.text[lang]].length <= limit, `${lang}: ${st.text[lang]}`);
+  }
+  // 超えれば失敗する（上限の判定が効いている）
+  const bad = structuredClone(p);
+  bad.disclaimer.de = 'x'.repeat(max + 1);
+  return import('../../engine/i18n.mjs').then(({ validateI18n }) => assert.ok(validateI18n(bad).some((e) => e.includes('disclaimer'))));
+});
+
+test('i18n: アプリ名は辞書（src/i18n/dict/<言語>.ts）の app.name と同じ', () => {
+  const p = loadProfile(path.join(HERE, 'profile.json'));
+  for (const lang of APP_LANGS) {
+    const m = readApp(`src/i18n/dict/${lang}.ts`).match(/'app\.name':\s*'([^']*)'/);
+    assert.ok(m, `${lang}: 辞書に app.name が無い`);
+    assert.equal(p.app.name[lang], m[1], lang);
+  }
+});
+
+test('i18n: Web 版の撮影で待つ文字は、アプリの辞書に実在する（その言語の画面の文字）', () => {
+  const p = loadProfile(path.join(HERE, 'profile.json'));
+  const dicts = Object.fromEntries(APP_LANGS.map((l) => [l, readApp(`src/i18n/dict/${l}.ts`)]));
+  let n = 0;
+  for (const s of p.capture.screens) {
+    if (s.waitForText === undefined) continue;
+    assert.equal(typeof s.waitForText, 'object', s.id);
+    for (const lang of APP_LANGS) {
+      const t = s.waitForText[lang];
+      assert.ok(t, `${s.id}.${lang}`);
+      assert.ok(dicts[lang].includes(t), `${s.id}.${lang}「${t}」はアプリの ${lang} 辞書に無い`);
+      n++;
+    }
+  }
+  assert.ok(n >= 10 * 13, `waitForText の数 ${n}`);
+});
+
+test('i18n: 書体は言語ごとの OS フォントの並び（CJK・タイ語は専用）で、言語タグは字形（簡体・繁体・日本語）を分ける', async () => {
+  const { typographyFor } = await import('../../engine/i18n.mjs');
+  const p = loadProfile(path.join(HERE, 'profile.json'));
+  assert.ok(typographyFor(p, 'ja').fontFamily.includes('Noto Sans JP'));
+  assert.ok(typographyFor(p, 'ko').fontFamily.includes('Malgun Gothic'));
+  assert.ok(typographyFor(p, 'zh-Hans').fontFamily.includes('Microsoft YaHei'));
+  assert.ok(typographyFor(p, 'zh-Hant').fontFamily.includes('Microsoft JhengHei'));
+  assert.ok(typographyFor(p, 'th').fontFamily.includes('Leelawadee UI'));
+  assert.notEqual(typographyFor(p, 'zh-Hans').fontFamily, typographyFor(p, 'zh-Hant').fontFamily);
+  for (const lang of APP_LANGS) assert.ok(/sans-serif\s*$/.test(typographyFor(p, lang).fontFamily), `${lang}: 最後の逃げ道が sans-serif`);
+  assert.ok(!/https?:|url\(|@font-face|@import/.test(JSON.stringify(p.i18n.fonts)), '外部のフォントを取りに行かない');
+  assert.match(p.localeTags.ja, /^ja/);
+  assert.match(p.localeTags['zh-Hans'], /^zh-Hans/);
+  assert.match(p.localeTags['zh-Hant'], /^zh-Hant/);
+  for (const lang of ['en', 'ko', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it']) assert.ok(p.localeTags[lang].startsWith(lang), lang);
+});
+
+test('i18n: Pro+（地図・予定・AI翻訳）は公開前：実機の手順には入らず、status を released にすると入る。draft は透かし付きで作れる', async () => {
+  const { nativeScreens } = await import('../../engine/profile.mjs');
+  const { planOutputs } = await import('../../engine/pipeline.mjs');
+  for (const f of PROFILES) {
+    const p = loadProfile(path.join(HERE, f));
+    const ids = ['proplus-map', 'proplus-schedule', 'proplus-ai-translate'];
+    const featureOf = { 'proplus-map': 'proplus-map', 'proplus-schedule': 'proplus-schedule', 'proplus-ai-translate': 'proplus-ai-translation' };
+    for (const id of ids) {
+      assert.ok(p.capture.screens.some((s) => s.id === id), `${f}: ${id}`);
+      assert.notEqual(p.features[featureOf[id]].status, 'released', `${id} は公開前（公開したら Human が released にする）`);
+    }
+    assert.ok(!nativeScreens(p).some((s) => ids.includes(s.id)), `${f}: 公開前は実機の手順に入らない`);
+    for (const id of ids) p.features[featureOf[id]].status = 'released';
+    assert.deepEqual(nativeScreens(p).filter((s) => ids.includes(s.id)).map((s) => s.id), ids, `${f}: released にすれば入る`);
+    // shot は pendingRelease で、公開前の機能だけを根拠にする
+    const shots = p.shots.filter((s) => s.screen.startsWith('proplus-'));
+    assert.equal(shots.length, 3);
+    for (const s of shots) assert.equal(s.pendingRelease, true);
+  }
+  const p = loadProfile(path.join(HERE, 'profile.json'));
+  const caps = ['proplus-schedule', 'proplus-ai-translate'].map((screen) => ({ screen, locale: 'ja', source: 'web-preview', file: `${screen}.png` }));
+  const draft = planOutputs(p, caps, { mode: 'draft' });
+  assert.deepEqual([...new Set(draft.jobs.map((j) => j.shot))].sort(), ['11-proplus-schedule', '12-proplus-ai-translate']);
+  assert.ok(draft.jobs.every((j) => j.watermark && j.pendingFeatures.length === 1));
+  const final = planOutputs(p, caps, { mode: 'final' });
+  assert.equal(final.jobs.length, 0, 'final は公開前の機能の画像を作らない');
+});

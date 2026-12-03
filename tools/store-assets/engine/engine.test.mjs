@@ -88,11 +88,16 @@ test('provenance: 文言は公開済みの機能だけを根拠にできる', ()
   assert.equal(checkClaims([], features).length, 1, '根拠の無い文言は不可');
 });
 
-test('profile: 旅レートカメラの設定は検証を通り、Pro+（未公開）を文言に使っていない', () => {
+test('profile: 旅レートカメラの設定は検証を通り、Pro+（未公開）を文言に使うのは pendingRelease の shot だけ', () => {
   const p = loadProfile(TABIRATE);
   const planned = Object.entries(p.features).filter(([, f]) => f.status !== 'released').map(([id]) => id);
   assert.ok(planned.includes('proplus-map'));
-  for (const s of [...p.shots, ...p.ads]) for (const f of s.features) assert.ok(!planned.includes(f), `${s.id} が ${f} を使用`);
+  for (const s of [...p.shots, ...p.ads]) {
+    if (s.pendingRelease === true) continue; // 公開前の機能の下書き用（draft だけで作る・final では作らない）
+    for (const f of s.features) assert.ok(!planned.includes(f), `${s.id} が ${f} を使用`);
+  }
+  const pending = p.shots.filter((s) => s.pendingRelease === true);
+  assert.ok(pending.length >= 3 && pending.every((s) => s.features.every((f) => planned.includes(f))), 'pendingRelease の shot は未公開の機能だけを根拠にする');
 });
 
 test('profile: 未公開機能を根拠にした文言・未定義の画面・出力先の取り違えを拒否する', () => {
@@ -241,7 +246,7 @@ test('templates: callout は実画面の一部を等倍を超えて拡大しな�
 
 test('templates: 補足文も［］の強調と改行を使え、エスケープされる', () => {
   const html = storeShotHtml({ width: 100, height: 200, brand: { primary: '#000' }, title: 't', sub: '前<b>\n［後］', imageDataUrl: 'data:,' });
-  assert.ok(html.includes('<p class="sub">前&lt;b&gt;<br><em>後</em></p>'));
+  assert.ok(html.includes('<p class="sub" data-sa="sub">前&lt;b&gt;<br><em>後</em></p>'));
 });
 
 test('pipeline: 広告の画面は優先順の候補から、撮影のあるものを使う（無い候補は飛ばし、1台も無ければ作らない）', () => {

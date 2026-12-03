@@ -1,0 +1,139 @@
+{
+  "$comment": "AI による翻訳（正本は profile.json の ja）。母語話者の確認は未。用語はアプリの辞書（src/i18n/dict）・用語表（src/i18n/glossary）に合わせた。文を直したら npm run test:store-assets と compose の文字の収まりの検査（--locale vi）をやり直す。",
+  "locale": "vi",
+  "review": {
+    "translation": "ai",
+    "nativeReview": "pending",
+    "reviewer": null
+  },
+  "appName": "Travel Rate Camera",
+  "disclaimer": "*Số tiền, tỷ giá trên màn hình là ví dụ",
+  "capture": {
+    "waitForText": {
+      "camera": "Travel Rate Camera",
+      "converter": "Chưa có chuyến đi",
+      "history": "Lịch sử",
+      "trip-list": "Chuyến đi",
+      "calendar": "Lịch mua sắm",
+      "pro-features": "Bản miễn phí và Pro",
+      "help": "Cách dùng",
+      "proplus-map": "Bản đồ mua sắm",
+      "proplus-schedule": "Lịch trình chuyến đi",
+      "proplus-ai-translate": "Dịch bằng AI"
+    }
+  },
+  "shots": {
+    "01-camera": {
+      "label": "Quét bằng camera",
+      "title": "Nhãn giá nước ngoài,\n［tính ra yên］ ngay.",
+      "sub": "Quét giá trên nhãn bằng camera\nvà quy đổi sang yên Nhật"
+    },
+    "01a-live-translation": {
+      "label": "Dịch trực tiếp",
+      "title": "Chỉ cần hướng camera,\n［dịch ngay tại chỗ］.",
+      "sub": "Không cần chụp ảnh, bản dịch hiện\nbên cạnh chữ nhận được.\n(iOS 18 trở lên, dùng tính năng dịch trên thiết bị)"
+    },
+    "01b-smart-camera": {
+      "label": "Dịch & quy đổi yên",
+      "title": "Chỉ cần hướng camera để có\nbản dịch tên sản phẩm và\n［giá yên ước tính］",
+      "sub": "Dịch trên thiết bị, cần iOS 18 trở lên"
+    },
+    "02-converter": {
+      "label": "Quy đổi sang yên",
+      "title": "Nhập số tiền,\n［quy đổi sang yên ngay］.",
+      "sub": "Tính theo tỷ giá của chuyến đi\nvà lưu luôn thành bản ghi"
+    },
+    "03-records": {
+      "label": "Ghi chú mua sắm",
+      "title": "Còn phân vân thì để cân nhắc,\nmua rồi thì ［đã mua］.",
+      "sub": "Ghi lại bằng yên, xem\nngân sách còn lại ngay"
+    },
+    "04-trips": {
+      "label": "Bản ghi theo chuyến đi",
+      "title": "Món đã mua trong chuyến đi,\n［xem lại sau］.",
+      "sub": "Mỗi chuyến đi giữ lại bản ghi và tổng"
+    },
+    "05-calendar": {
+      "label": "Lịch",
+      "title": "Mua gì, khi nào,\n［nhìn là biết］.",
+      "sub": "Hiển thị các món cân nhắc và đã mua theo ngày\ncùng tổng của tháng"
+    },
+    "06-translation": {
+      "label": "Dịch từ ảnh",
+      "title": "Chữ trong ảnh,\n［dịch một lượt］.",
+      "sub": "Đọc chữ trong ảnh và xem\nkết quả dịch dưới dạng danh sách.\n(iOS 18 trở lên, dùng tính năng dịch trên thiết bị)"
+    },
+    "08-rate-setup": {
+      "label": "Cài đặt tỷ giá",
+      "title": "Tỷ giá sử dụng,\n［tự đặt］.",
+      "sub": "Nhập tỷ giá cho từng chuyến đi để quy đổi.\nSố tiền của bản ghi đã lưu không thay đổi"
+    },
+    "09-analytics": {
+      "label": "Phân tích",
+      "title": "Số tiền đã chi trong chuyến đi,\n［xem lại bằng biểu đồ］.",
+      "sub": "Hiển thị tổng số đã mua\nvà số tiền theo tháng"
+    },
+    "07-pro": {
+      "label": "Pro",
+      "title": "Bản ghi chuyến đi,\n［tiện hơn nữa］.",
+      "sub": "Với Pro, số bản ghi đã lưu và chuyến đi đang ghi không giới hạn.\nCó cả phân tích theo danh mục và xuất CSV"
+    },
+    "10-proplus-map": {
+      "label": "Pro+｜Bản đồ mua sắm",
+      "title": "Nơi đã mua,\n［lưu trên bản đồ］.",
+      "sub": "Lưu các cửa hàng bạn quan tâm và nơi bạn đã mua\ntrên bản đồ, rồi xem theo thứ tự gần nhất"
+    },
+    "11-proplus-schedule": {
+      "label": "Pro+｜Lịch trình chuyến đi",
+      "title": "Lịch trình chuyến đi,\n［quản lý theo ngày］.",
+      "sub": "Quản lý các sự kiện trong chuyến đi theo từng ngày\nvà thêm vào Lịch trên thiết bị"
+    },
+    "12-proplus-ai-translate": {
+      "label": "Pro+｜Dịch bằng AI",
+      "title": "Cả văn bản dài,\n［dịch tự nhiên bằng AI］.",
+      "sub": "Dịch văn bản dài và hội thoại bằng AI\n(có hạn mức hằng tháng)"
+    }
+  },
+  "ads": {
+    "lp-hero": {
+      "headline": "Kiểm tra nhãn giá nước ngoài\n［bằng yên］.",
+      "sub": "Mua sắm khi đi du lịch, từ quy đổi đến ghi lại\nvà xem lại, trong một ứng dụng.",
+      "points": [
+        "Quét nhãn giá bằng camera và quy đổi sang yên",
+        "Ghi các món cân nhắc và đã mua theo chuyến đi",
+        "Xem lại trên lịch đã mua gì, khi nào"
+      ]
+    },
+    "flow-ocr": {
+      "headline": "Chụp nhãn giá nước ngoài,\nkiểm tra ［bằng yên］.",
+      "sub": "Quét giá trên nhãn bằng camera và quy đổi sang yên",
+      "steps": [
+        "Chụp nhãn giá",
+        "Quét giá sản phẩm",
+        "Kiểm tra bằng yên"
+      ]
+    },
+    "banner": {
+      "headline": "Giá ở nước ngoài,\n［bao nhiêu yên］?",
+      "sub": "Chụp nhãn giá, quy đổi sang yên"
+    },
+    "records-square": {
+      "headline": "Mua sắm khi đi du lịch,\nghi gộp ［bằng yên］",
+      "sub": "Món cân nhắc, đã mua và ngân sách còn lại ngay"
+    },
+    "story": {
+      "headline": "Cả món còn phân vân\ncũng lưu ［theo chuyến đi］",
+      "sub": "Tách món cân nhắc và đã mua, ghi bằng yên",
+      "points": [
+        "Ghi bằng yên",
+        "Sắp xếp theo chuyến đi",
+        "Xem lại trên lịch"
+      ]
+    },
+    "plan-pro": {
+      "headline": "Với Pro, số bản ghi và chuyến đi\nđang ghi ［không giới hạn］",
+      "sub": "Có cả phân tích theo danh mục và xuất CSV",
+      "badge": "Pro"
+    }
+  }
+}

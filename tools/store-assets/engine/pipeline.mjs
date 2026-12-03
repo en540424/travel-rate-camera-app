@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { flattenPng, hasTransparencyChunk, readPngInfo } from './png.mjs';
-import { canUseSource, SOURCES } from './provenance.mjs';
+import { typographyFor } from './i18n.mjs';
+import { canUseSource, SOURCES, unreleasedFeatures } from './provenance.mjs';
 import { checkCount, checkImageAgainstTarget, getTarget } from './specs.mjs';
 import { adHtml, defaultAdLayout, escapeHtml, renderEmphasis, storeShotHtml } from './templates.mjs';
 import { interactHash } from './drivers/interact.mjs';
+import { fitAndCheckText, resolveLimits, textProblemLines } from './textfit.mjs';
 
 // 同じ画面に複数の撮影元がある場合、実機に近いものを優先する
 const SOURCE_PRIORITY = ['device', 'ios-simulator', 'android-emulator', 'web-preview'];
@@ -37,11 +39,30 @@ export function verifyCaptures(captures, readFile = fs.readFileSync) {
  */
 export function completenessProblems(mode, storeTargets, skipped, outputs) {
   if (mode !== 'final') return [];
-  const problems = skipped.filter((s) => s.shot).map((s) => `final: ${s.target} ${s.locale} ${s.shot} を作れない（${s.reason}）`);
+  const problems = skipped.filter((s) => s.shot && !s.pending).map((s) => `final: ${s.target} ${s.locale} ${s.shot} を作れない（${s.reason}）`);
   for (const t of storeTargets) {
     if (!outputs.some((o) => o.kind === 'store' && o.target === t)) problems.push(`final: ${t} の出力が1枚も無い`);
   }
   return problems;
+}
+
+/**
+ * 文字の収まりの検査（renderPlan が出力ごとに測った結果）を、言語・出力先・文ごとの問題の一覧にまとめる（純粋関数）。
+ * adjusted：長い言語で文字を小さくして収めたもの（倍率つき）。problems：収まらない・豆腐など（どの文が・どれだけ）。
+ */
+export function summarizeTextChecks(textChecks) {
+  const ctx = (c) => ({ locale: c.locale, target: c.target, file: c.file, id: c.id, layout: c.layout });
+  return {
+    checked: textChecks.length,
+    adjusted: textChecks.flatMap((c) => c.items.filter((i) => i.scale < 1).map((i) => ({ ...ctx(c), kind: i.kind, text: i.text, scale: i.scale }))),
+    problems: textChecks.flatMap((c) => c.problems.map((p) => ({ ...ctx(c), ...p }))),
+  };
+}
+
+/** final では、文字の収まりの問題を失敗にする（draft では警告として出すだけ）。 */
+export function textCheckProblems(mode, summary) {
+  if (mode !== 'final') return [];
+  return textProblemLines(summary?.problems ?? []).map((l) => `final: 文字の収まり ${l}`);
 }
 
 /**
@@ -55,7 +76,7 @@ export function storeSetsFor(profile, outputs, locales = profile.locales) {
     lists: locales.flatMap((locale) => (profile.outputs?.store ?? []).map((target) => {
       const items = set.shots.map((e, i) => {
         const o = outputs.find((x) => x.kind === 'store' && x.target === target && x.locale === locale && x.shot === e.shot);
-        return { order: i + 1, shot: e.shot, file: o?.file ?? null, sha256: o?.sha256 ?? null, reason: e.reason?.[locale] ?? '', sources: o?.sources ?? [] };
+        return { order: i + 1, shot: e.shot, file: o?.file ?? null, sha256: o?.sha256 ?? null, reason: e.reason?.[locale] ?? e.reason?.[profile.i18n?.sourceLocale ?? 'ja'] ?? '', sources: o?.sources ?? [] };
       });
       return { target, locale, items, missing: items.filter((x) => !x.file).map((x) => x.shot) };
     })),
@@ -124,6 +145,8 @@ export function planOutputs(profile, captures, { mode = 'draft', locales, cropTo
   // 撮った後の内容の確認が無い撮影（道具が無い・前の版の撮影）は使うが、人が目で確かめるよう注記する
   const unverifiedNotes = (caps) => caps.filter((c) => c.verified !== true).map((c) => `画面 ${c.screen} の内容は機械で未確認（目視で確かめる）`);
   const pick = (shot, locale) => pickCapture(captures, shot.screen, locale, screenDef(shot.screen), shot.sources ?? null);
+  // 公開前の機能（flagged）を根拠にした下書きの文言（pendingRelease）：draft では透かし付きで作り、final では機能が released になるまで作らない
+  const pendingOf = (shot) => (shot.pendingRelease ? unreleasedFeatures(shot.features, profile.features) : []);
   // callout は rect を測った端末の撮影にだけ重ねる（別の端末では位置がずれる。独立検収 S9）
   const calloutFor = (shot, cap) => (shot.callout && (!shot.callout.device || shot.callout.device === cap.device) ? shot.callout : null);
 
@@ -131,14 +154,18 @@ export function planOutputs(profile, captures, { mode = 'draft', locales, cropTo
     for (const targetId of profile.outputs?.store ?? []) {
       const target = getTarget(targetId);
       for (const shot of profile.shots ?? []) {
+        const pending = pendingOf(shot);
+        // 公開前の機能の文言は final に使わない。skipped に理由を残すが、「final で作れない」の問題にはしない（公開前なのが正しい状態）
+        if (pending.length && mode === 'final') { skipped.push({ target: targetId, locale, shot: shot.id, pending: true, reason: `公開前の機能を根拠にした下書き（${pending.join('・')}。features の status が released になるまで final に使わない）` }); continue; }
         const cap = pick(shot, locale);
-        if (!cap) { skipped.push({ target: targetId, locale, shot: shot.id, reason: noCaptureReason(shot) }); continue; }
+        if (!cap) { skipped.push({ target: targetId, locale, shot: shot.id, reason: noCaptureReason(shot), ...(pending.length ? { pending: true } : {}) }); continue; }
         const use = canUseSource(cap.source, 'store', mode);
         if (!use.ok) { skipped.push({ target: targetId, locale, shot: shot.id, reason: use.reason }); continue; }
         const callout = calloutFor(shot, cap);
         jobs.push({
           kind: 'store', target, locale, shot: shot.id, captures: [cap], mode, cropTop,
-          watermark: use.watermark ? watermarkText : null,
+          watermark: pending.length ? `${watermarkText.split(' · ')[0]} · 公開前の機能 · 提出不可` : (use.watermark ? watermarkText : null),
+          ...(pending.length ? { pendingFeatures: pending } : {}),
           title: shot.caption[locale].title, sub: shot.caption[locale].sub ?? '',
           label: shot.caption[locale].label ?? '', tone: shot.tone ?? 'light', layout: shot.layout ?? 'showcase', callout,
           notes: [...(shot.callout && !callout ? [`callout を省いた（${shot.callout.device} で測った位置。撮影は ${cap.device ?? '不明な端末'}）`] : []), ...unverifiedNotes([cap])],
@@ -221,17 +248,18 @@ function dataUrl(file) {
 export function jobHtml(profile, job, images, imageAspect, { imageWidth = null, iconDataUrl = null, imageSizes = [] } = {}) {
   const { width, height } = job.target;
   const lang = profile.localeTags?.[job.locale] ?? job.locale;
+  const typo = typographyFor(profile, job.locale);
   return job.kind === 'store'
     ? storeShotHtml({
       width, height, brand: profile.brand, title: renderEmphasis(job.title), sub: job.sub,
       imageDataUrl: images[0], watermark: job.watermark, imageAspect, imageWidth, lang,
-      tone: job.tone, label: job.label, callout: job.callout, layout: job.layout, note: profile.disclaimer?.[job.locale] ?? '', cropTop: job.cropTop ?? 0,
+      tone: job.tone, label: job.label, callout: job.callout, layout: job.layout, note: profile.disclaimer?.[job.locale] ?? '', cropTop: job.cropTop ?? 0, typo,
     })
     : adHtml({
       width, height, brand: profile.brand, headline: renderEmphasis(job.headline), sub: job.sub,
       images, watermark: job.watermark, appName: profile.app.name?.[job.locale] ?? profile.app.name?.ja, badge: job.badge, lang,
       imageAspect, imageWidth, iconDataUrl, points: job.points, tone: job.tone, layout: job.layout, note: profile.disclaimer?.[job.locale] ?? '',
-      cropTop: job.cropTop ?? 0, steps: job.steps ?? [], imageSizes,
+      cropTop: job.cropTop ?? 0, steps: job.steps ?? [], imageSizes, typo,
     });
 }
 
@@ -263,7 +291,7 @@ export function brandIconDataUrl(profile) {
 }
 
 /** 計画どおりにHTMLを描き、アルファを除いたPNGで保存する。 */
-export async function renderPlan(profile, plan, runDir, playwright, log = console.log) {
+export async function renderPlan(profile, plan, runDir, playwright, log = console.log, { textChecks = [] } = {}) {
   const browser = await playwright.chromium.launch();
   const outputs = [];
   const icon = brandIconDataUrl(profile);
@@ -278,6 +306,9 @@ export async function renderPlan(profile, plan, runDir, playwright, log = consol
       const html = jobHtml(profile, job, images, firstInfo.height / firstInfo.width, { imageWidth: firstInfo.width, iconDataUrl: icon, imageSizes: sizes });
       await page.setContent(html, { waitUntil: 'load' });
       await page.evaluate(() => document.fonts?.ready);
+      // 文字の収まりの検査（はみ出し・行数・省略・豆腐）。長い言語は設定の下限まで文字を小さくして収め、収まらなければ「訳を短くする」問題にする
+      const fit = await fitAndCheckText(page, { width, height, limits: resolveLimits(profile.i18n?.layoutCheck, job.locale, job.layout) });
+      textChecks.push({ file: job.file, locale: job.locale, target: job.target.id, kind: job.kind, id: job.shot ?? job.ad, layout: job.layout, items: fit.items.map(({ kind, text, scale, fontPx, lines }) => ({ kind, text, scale, fontPx, lines })), problems: fit.problems });
       const fonts = await platformFonts(page);
       const raw = await page.screenshot({ type: 'png', fullPage: false });
       const png = flattenPng(raw, [255, 255, 255]);
@@ -289,6 +320,7 @@ export async function renderPlan(profile, plan, runDir, playwright, log = consol
         file: job.file, kind: job.kind, target: job.target.id, locale: job.locale, shot: job.shot ?? null, ad: job.ad ?? null,
         mode: job.mode, watermarked: Boolean(job.watermark), layout: job.layout, tone: job.tone, fonts, notes: job.notes ?? [],
         ...(job.cropTop ? { cropTop: job.cropTop } : {}),
+        ...(job.pendingFeatures?.length ? { pendingFeatures: job.pendingFeatures } : {}),
         ...(job.steps ? { steps: job.steps.map((st) => ({ shot: st.shot, screen: job.captures[st.image].screen, rect: st.rect, text: st.text })) } : {}),
         sources: job.captures.map((c) => ({ screen: c.screen, source: c.source, sha256: c.sha256 })),
         width: info.width, height: info.height, sha256: sha256(png),
@@ -320,9 +352,11 @@ export function validateOutputs(runDir, outputs) {
     }
     if (o.mode === 'final') {
       if (o.watermarked) problems.push(`${o.file}: finalなのに透かし付き`);
+      if (o.pendingFeatures?.length) problems.push(`${o.file}: finalに公開前の機能（${o.pendingFeatures.join('・')}）を根拠にした文言が入っている`);
       for (const s of o.sources) if (!SOURCES[s.source]?.nativeUi) problems.push(`${o.file}: finalにネイティブでない撮影（${s.source}）`);
     }
-    if (o.kind === 'store') {
+    // 公開前の機能の下書き（pendingFeatures）は提出する画像ではないので、枚数の上限・下限に数えない
+    if (o.kind === 'store' && !o.pendingFeatures?.length) {
       const key = `${o.target}|${o.locale}`;
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
@@ -332,6 +366,18 @@ export function validateOutputs(runDir, outputs) {
     for (const p of checkCount(getTarget(targetId), n)) problems.push(`${key}: ${p}`);
   }
   return { ok: problems.length === 0, problems };
+}
+
+function textCheckSection(tc) {
+  if (!tc) return '';
+  const nl = '\n';
+  const probs = tc.problems.length
+    ? `<p class="ng">文字の収まり：問題 ${tc.problems.length}件（言語 / 出力先 / 文）</p><pre>${escapeHtml(textProblemLines(tc.problems).join(nl))}</pre>`
+    : `<p class="ok">文字の収まり：問題なし（${tc.checked}枚を測定）</p>`;
+  const adj = tc.adjusted.length
+    ? `<details><summary>文字を小さくして収めたもの（${tc.adjusted.length}）</summary><pre>${escapeHtml(tc.adjusted.map((a) => `${a.locale} / ${a.target} / ${a.id}：${a.kind} 倍率 ${a.scale}「${String(a.text).replace(/\s+/g, ' ').slice(0, 30)}」`).join(nl))}</pre></details>`
+    : '';
+  return probs + adj;
 }
 
 /** 最終確認用の一覧（index.html）。撮影元・draft/final・問題を併記する。 */
@@ -373,6 +419,7 @@ export function galleryHtml(manifest) {
   <p class="${v.ok ? 'ok' : 'ng'}">検証：${v.ok ? '問題なし' : `問題 ${v.problems.length}件`}</p>
   ${v.problems.length ? `<pre>${escapeHtml(v.problems.join('\n'))}</pre>` : ''}
   ${manifest.skipped.length ? `<h2>作らなかったもの（${manifest.skipped.length}）</h2><pre>${escapeHtml(manifest.skipped.map((s) => `${s.target} ${s.locale} ${s.shot ?? s.ad}: ${s.reason}`).join('\n'))}</pre>` : ''}
+  ${textCheckSection(manifest.textCheck)}
   ${setSections}
   <h2>ストア用（全候補）</h2><div class="grid">${manifest.outputs.filter((o) => o.kind === 'store').map(card).join('')}</div>
   <h2>広告・SNS・LP用</h2><div class="grid">${manifest.outputs.filter((o) => o.kind === 'ad').map(card).join('')}</div>

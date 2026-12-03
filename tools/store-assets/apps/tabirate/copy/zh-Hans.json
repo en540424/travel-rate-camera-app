@@ -1,0 +1,139 @@
+{
+  "$comment": "AI による翻訳（正本は profile.json の ja）。母語話者の確認は未。用語はアプリの辞書（src/i18n/dict）・用語表（src/i18n/glossary）に合わせた。文を直したら npm run test:store-assets と compose の文字の収まりの検査（--locale zh-Hans）をやり直す。",
+  "locale": "zh-Hans",
+  "review": {
+    "translation": "ai",
+    "nativeReview": "pending",
+    "reviewer": null
+  },
+  "appName": "旅行汇率相机",
+  "disclaimer": "※画面中的金额和汇率仅为显示示例",
+  "capture": {
+    "waitForText": {
+      "camera": "旅行汇率相机",
+      "converter": "没有旅行文件夹",
+      "history": "历史记录",
+      "trip-list": "旅行",
+      "calendar": "购物日历",
+      "pro-features": "免费版与 Pro 的区别",
+      "help": "使用方法",
+      "proplus-map": "购物地图",
+      "proplus-schedule": "旅行行程",
+      "proplus-ai-translate": "AI 翻译"
+    }
+  },
+  "shots": {
+    "01-camera": {
+      "label": "相机识别",
+      "title": "海外价签，\n［日元］一目了然。",
+      "sub": "用相机识别价签上的价格，\n换算成日元"
+    },
+    "01a-live-translation": {
+      "label": "实时翻译",
+      "title": "只需将相机对准，\n［当场翻译］。",
+      "sub": "无需拍照，在识别到的文字\n旁边显示译文。\n（iOS 18 或更高版本·使用设备上的翻译功能）"
+    },
+    "01b-smart-camera": {
+      "label": "翻译·日元换算",
+      "title": "只需对准，\n即可翻译商品名并\n［估算日元金额］",
+      "sub": "翻译需要 iOS 18 或更高版本，使用设备上的翻译功能"
+    },
+    "02-converter": {
+      "label": "换算成日元",
+      "title": "输入金额，\n［立即换算日元］。",
+      "sub": "按旅行汇率计算，\n还能直接保存为记录"
+    },
+    "03-records": {
+      "label": "购物备忘",
+      "title": "犹豫就记候选，\n买了就记［已购买］。",
+      "sub": "以日元记录，\n剩余预算也一目了然"
+    },
+    "04-trips": {
+      "label": "按旅行记录",
+      "title": "旅途中买的东西，\n［事后也能查看］。",
+      "sub": "每次旅行都会保留记录和合计"
+    },
+    "05-calendar": {
+      "label": "日历",
+      "title": "什么时候买了什么，\n［一目了然］。",
+      "sub": "按日显示候选和已购买，\n以及当月合计"
+    },
+    "06-translation": {
+      "label": "照片翻译",
+      "title": "照片里的文字，\n［一次全部翻译］。",
+      "sub": "识别照片中的文字，\n在列表中查看翻译结果。\n（iOS 18 或更高版本·使用设备上的翻译功能）"
+    },
+    "08-rate-setup": {
+      "label": "汇率设置",
+      "title": "使用的汇率，\n［自己设置］。",
+      "sub": "按旅行输入汇率进行换算。\n已保存记录的金额不会改变"
+    },
+    "09-analytics": {
+      "label": "分析",
+      "title": "旅途中花的钱，\n［用图表回顾］。",
+      "sub": "显示已购买的合计\n和每月金额"
+    },
+    "07-pro": {
+      "label": "Pro",
+      "title": "旅行记录，\n［更加方便］。",
+      "sub": "Pro 版保存条数和记录中的旅行均无限制。\n还有类别分析和 CSV 导出"
+    },
+    "10-proplus-map": {
+      "label": "Pro+｜购物地图",
+      "title": "买东西的地方，\n［留在地图上］。",
+      "sub": "把感兴趣的店铺和买过东西的地点\n保存在地图上，并按距离由近到远查看"
+    },
+    "11-proplus-schedule": {
+      "label": "Pro+｜旅行行程",
+      "title": "旅行行程，\n［按天］管理。",
+      "sub": "按天管理旅行中的日程，\n并可添加到设备的日历"
+    },
+    "12-proplus-ai-translate": {
+      "label": "Pro+｜AI 翻译",
+      "title": "较长的文章，\n也能［AI 译得自然］。",
+      "sub": "用 AI 翻译较长的文章和对话\n（每月有使用额度）"
+    }
+  },
+  "ads": {
+    "lp-hero": {
+      "headline": "海外价签，\n用［日元］来核对。",
+      "sub": "旅行中的购物，从换算到记录、回顾，\n一个应用搞定。",
+      "points": [
+        "用相机识别价签并换算成日元",
+        "按旅行记录购物候选和已购买",
+        "用日历回顾什么时候买了什么"
+      ]
+    },
+    "flow-ocr": {
+      "headline": "拍下海外价签，\n用［日元］确认。",
+      "sub": "用相机识别价签上的价格，换算成日元",
+      "steps": [
+        "拍摄价签",
+        "识别商品价格",
+        "用日元确认"
+      ]
+    },
+    "banner": {
+      "headline": "旅行地的价格，\n［日元］是多少？",
+      "sub": "拍下价签，换算成日元"
+    },
+    "records-square": {
+      "headline": "旅行购物，\n用［日元］集中记录",
+      "sub": "候选、已购买和剩余预算一目了然"
+    },
+    "story": {
+      "headline": "犹豫的购物，\n也能［按旅行］保留",
+      "sub": "区分候选和已购买，用日元记录",
+      "points": [
+        "以日元记录",
+        "按旅行整理",
+        "用日历回顾"
+      ]
+    },
+    "plan-pro": {
+      "headline": "Pro 版保存条数和记录中的\n旅行［无限制］",
+      "sub": "还可使用类别分析和 CSV 导出",
+      "badge": "Pro"
+    }
+  }
+}

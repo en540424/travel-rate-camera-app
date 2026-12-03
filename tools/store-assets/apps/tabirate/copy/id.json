@@ -1,0 +1,139 @@
+{
+  "$comment": "AI による翻訳（正本は profile.json の ja）。母語話者の確認は未。用語はアプリの辞書（src/i18n/dict）・用語表（src/i18n/glossary）に合わせた。文を直したら npm run test:store-assets と compose の文字の収まりの検査（--locale id）をやり直す。",
+  "locale": "id",
+  "review": {
+    "translation": "ai",
+    "nativeReview": "pending",
+    "reviewer": null
+  },
+  "appName": "Travel Rate Camera",
+  "disclaimer": "*Jumlah dan kurs di layar hanya contoh",
+  "capture": {
+    "waitForText": {
+      "camera": "Travel Rate Camera",
+      "converter": "Belum ada perjalanan",
+      "history": "Riwayat",
+      "trip-list": "Perjalanan",
+      "calendar": "Kalender belanja",
+      "pro-features": "Gratis vs. Pro",
+      "help": "Cara penggunaan",
+      "proplus-map": "Peta belanja",
+      "proplus-schedule": "Jadwal perjalanan",
+      "proplus-ai-translate": "Terjemahan AI"
+    }
+  },
+  "shots": {
+    "01-camera": {
+      "label": "Pindai dengan kamera",
+      "title": "Label harga di luar negeri,\n［dalam yen］ sekilas.",
+      "sub": "Pindai harga pada label dengan kamera\nlalu konversi ke yen Jepang"
+    },
+    "01a-live-translation": {
+      "label": "Terjemahan langsung",
+      "title": "Cukup arahkan kamera,\n［terjemahkan seketika］.",
+      "sub": "Tanpa memotret, terjemahan tampil\ndi samping teks yang terbaca.\n(iOS 18 atau lebih baru, terjemahan di perangkat)"
+    },
+    "01b-smart-camera": {
+      "label": "Terjemah & yen",
+      "title": "Cukup arahkan untuk melihat\nterjemahan nama produk dan\n［perkiraan harga dalam yen］",
+      "sub": "Terjemahan di perangkat, memerlukan iOS 18 atau lebih baru"
+    },
+    "02-converter": {
+      "label": "Konversi ke yen",
+      "title": "Masukkan jumlah,\n［langsung konversi ke yen］.",
+      "sub": "Dihitung dengan kurs perjalanan,\nlalu bisa langsung disimpan sebagai catatan"
+    },
+    "03-records": {
+      "label": "Catatan belanja",
+      "title": "Masih ragu? Kandidat.\nSudah beli? ［Sudah dibeli］.",
+      "sub": "Catat dalam yen dan lihat\nsisa anggaran sekilas"
+    },
+    "04-trips": {
+      "label": "Catatan per perjalanan",
+      "title": "Barang yang dibeli saat bepergian,\n［bisa dicek lagi nanti］.",
+      "sub": "Setiap perjalanan menyimpan catatan dan totalnya"
+    },
+    "05-calendar": {
+      "label": "Kalender",
+      "title": "Beli apa dan kapan,\n［terlihat sekilas］.",
+      "sub": "Menampilkan kandidat dan yang sudah dibeli per hari\nserta total bulanan"
+    },
+    "06-translation": {
+      "label": "Terjemahan foto",
+      "title": "Teks di foto,\n［diterjemahkan sekaligus］.",
+      "sub": "Baca teks di foto dan lihat\nhasil terjemahan dalam daftar.\n(iOS 18 atau lebih baru, terjemahan di perangkat)"
+    },
+    "08-rate-setup": {
+      "label": "Pengaturan kurs",
+      "title": "Kurs yang dipakai,\n［atur sendiri］.",
+      "sub": "Masukkan kurs tiap perjalanan untuk konversi.\nJumlah pada catatan tersimpan tidak berubah"
+    },
+    "09-analytics": {
+      "label": "Analisis",
+      "title": "Uang yang dipakai saat bepergian,\n［lihat kembali lewat grafik］.",
+      "sub": "Menampilkan total yang sudah dibeli\ndan jumlah per bulan"
+    },
+    "07-pro": {
+      "label": "Pro",
+      "title": "Catatan perjalanan,\n［makin praktis］.",
+      "sub": "Dengan Pro, catatan tersimpan dan perjalanan aktif tanpa batas.\nAda juga analisis kategori dan ekspor CSV"
+    },
+    "10-proplus-map": {
+      "label": "Pro+｜Peta belanja",
+      "title": "Tempat membeli,\n［tersimpan di peta］.",
+      "sub": "Simpan toko yang menarik dan tempat membeli di peta,\nlalu lihat dari yang terdekat"
+    },
+    "11-proplus-schedule": {
+      "label": "Pro+｜Jadwal perjalanan",
+      "title": "Jadwal perjalanan,\n［kelola per hari］.",
+      "sub": "Kelola acara selama perjalanan per hari\ndan tambahkan ke kalender perangkat"
+    },
+    "12-proplus-ai-translate": {
+      "label": "Pro+｜Terjemahan AI",
+      "title": "Teks panjang pun,\n［terjemahan AI yang alami］.",
+      "sub": "Terjemahkan teks panjang dan percakapan dengan AI\n(ada kuota bulanan)"
+    }
+  },
+  "ads": {
+    "lp-hero": {
+      "headline": "Cek label harga luar negeri\n［dalam yen］.",
+      "sub": "Belanja selama perjalanan, dari konversi hingga\ncatatan dan tinjauan, dalam satu aplikasi.",
+      "points": [
+        "Pindai label harga dengan kamera, konversi ke yen",
+        "Catat kandidat dan yang sudah dibeli per perjalanan",
+        "Lihat di kalender beli apa dan kapan"
+      ]
+    },
+    "flow-ocr": {
+      "headline": "Foto label harga,\ncek ［dalam yen］.",
+      "sub": "Pindai harga pada label dan konversi ke yen",
+      "steps": [
+        "Foto label harga",
+        "Pindai harga produk",
+        "Cek dalam yen"
+      ]
+    },
+    "banner": {
+      "headline": "Harga di sana,\n［berapa yen］?",
+      "sub": "Foto label harga, konversi ke yen"
+    },
+    "records-square": {
+      "headline": "Belanja perjalanan,\ncatat ［dalam yen］ sekaligus",
+      "sub": "Kandidat, sudah dibeli, dan sisa anggaran sekilas"
+    },
+    "story": {
+      "headline": "Belanjaan yang masih ragu\ntersimpan ［per perjalanan］",
+      "sub": "Pisahkan kandidat dan yang sudah dibeli, catat dalam yen",
+      "points": [
+        "Catat dalam yen",
+        "Atur per perjalanan",
+        "Tinjau lewat kalender"
+      ]
+    },
+    "plan-pro": {
+      "headline": "Dengan Pro, catatan dan perjalanan\naktif ［tanpa batas］",
+      "sub": "Analisis kategori dan ekspor CSV juga tersedia",
+      "badge": "Pro"
+    }
+  }
+}

@@ -1,0 +1,139 @@
+{
+  "$comment": "AI による翻訳（正本は profile.json の ja）。母語話者の確認は未。用語はアプリの辞書（src/i18n/dict）・用語表（src/i18n/glossary）に合わせた。文を直したら npm run test:store-assets と compose の文字の収まりの検査（--locale zh-Hant）をやり直す。",
+  "locale": "zh-Hant",
+  "review": {
+    "translation": "ai",
+    "nativeReview": "pending",
+    "reviewer": null
+  },
+  "appName": "旅遊匯率相機",
+  "disclaimer": "※畫面中的金額與匯率僅為顯示範例",
+  "capture": {
+    "waitForText": {
+      "camera": "旅遊匯率相機",
+      "converter": "沒有旅行資料夾",
+      "history": "記錄",
+      "trip-list": "旅行",
+      "calendar": "購物日曆",
+      "pro-features": "免費版與 Pro 的差異",
+      "help": "使用方式",
+      "proplus-map": "購物地圖",
+      "proplus-schedule": "旅行行程",
+      "proplus-ai-translate": "AI 翻譯"
+    }
+  },
+  "shots": {
+    "01-camera": {
+      "label": "相機讀取",
+      "title": "海外價格標籤，\n［日圓］一目了然。",
+      "sub": "用相機讀取價格標籤上的價格，\n換算成日圓"
+    },
+    "01a-live-translation": {
+      "label": "即時翻譯",
+      "title": "只要將相機對準，\n［當場翻譯］。",
+      "sub": "不必拍照，就在畫面中的文字\n旁邊顯示譯文。\n（iOS 18 以上・使用裝置內的翻譯功能）"
+    },
+    "01b-smart-camera": {
+      "label": "翻譯與換算日圓",
+      "title": "只要對準，\n就能翻譯商品名稱並\n［估算日圓金額］",
+      "sub": "翻譯需要 iOS 18 以上，使用裝置內的翻譯功能"
+    },
+    "02-converter": {
+      "label": "換算成日圓",
+      "title": "輸入金額，\n［立即換算日圓］。",
+      "sub": "以旅行的匯率計算，\n還能直接存成記錄"
+    },
+    "03-records": {
+      "label": "購物備忘",
+      "title": "猶豫就記候選，\n買了就記［已購買］。",
+      "sub": "以日圓記錄，\n剩餘預算也一目了然"
+    },
+    "04-trips": {
+      "label": "依旅行記錄",
+      "title": "旅途中買的東西，\n［事後也能查看］。",
+      "sub": "每趟旅行都會保留記錄與合計"
+    },
+    "05-calendar": {
+      "label": "日曆",
+      "title": "何時買了什麼，\n［一目了然］。",
+      "sub": "依日期顯示候選與已購買，\n以及當月合計"
+    },
+    "06-translation": {
+      "label": "照片翻譯",
+      "title": "照片裡的文字，\n［一次翻譯］。",
+      "sub": "讀取照片中的文字，\n在清單中查看翻譯結果。\n（iOS 18 以上・使用裝置內的翻譯功能）"
+    },
+    "08-rate-setup": {
+      "label": "匯率設定",
+      "title": "使用的匯率，\n［自己設定］。",
+      "sub": "依旅行輸入匯率來換算。\n已儲存記錄的金額不會改變"
+    },
+    "09-analytics": {
+      "label": "分析",
+      "title": "旅途中花的金額，\n［用圖表回顧］。",
+      "sub": "顯示已購買的合計\n與每月金額"
+    },
+    "07-pro": {
+      "label": "Pro",
+      "title": "旅行記錄，\n［更加方便］。",
+      "sub": "Pro 的儲存筆數與記錄中的旅行皆無限制。\n另有類別分析與 CSV 匯出"
+    },
+    "10-proplus-map": {
+      "label": "Pro+｜購物地圖",
+      "title": "買東西的地點，\n［留在地圖上］。",
+      "sub": "將感興趣的店家與購物地點\n記錄在地圖上，依距離由近到遠查看"
+    },
+    "11-proplus-schedule": {
+      "label": "Pro+｜旅行行程",
+      "title": "旅行行程，\n［依日期］管理。",
+      "sub": "依日期管理旅行期間的行程，\n並可新增到裝置的日曆"
+    },
+    "12-proplus-ai-translate": {
+      "label": "Pro+｜AI 翻譯",
+      "title": "較長的文章，\n也能［AI 譯得自然］。",
+      "sub": "以 AI 翻譯較長的文章與對話\n（每月有使用額度）"
+    }
+  },
+  "ads": {
+    "lp-hero": {
+      "headline": "海外價格標籤，\n用［日圓］確認。",
+      "sub": "旅行中的購物，從換算到記錄、回顧，\n一個應用程式搞定。",
+      "points": [
+        "用相機讀取價格標籤並換算成日圓",
+        "依旅行記錄購物候選與已購買",
+        "用日曆回顧何時買了什麼"
+      ]
+    },
+    "flow-ocr": {
+      "headline": "拍下海外價格標籤，\n用［日圓］確認。",
+      "sub": "用相機讀取價格標籤上的價格，換算成日圓",
+      "steps": [
+        "拍攝價格標籤",
+        "讀取商品價格",
+        "用日圓確認"
+      ]
+    },
+    "banner": {
+      "headline": "旅遊地的價格，\n［日圓］是多少？",
+      "sub": "拍下價格標籤，換算成日圓"
+    },
+    "records-square": {
+      "headline": "旅行購物，\n用［日圓］集中記錄",
+      "sub": "候選、已購買與剩餘預算一目了然"
+    },
+    "story": {
+      "headline": "猶豫的購物，\n也能［依旅行］保留",
+      "sub": "區分候選與已購買，以日圓記錄",
+      "points": [
+        "以日圓記錄",
+        "依旅行整理",
+        "用日曆回顧"
+      ]
+    },
+    "plan-pro": {
+      "headline": "Pro 的儲存筆數與記錄中的\n旅行［無限制］",
+      "sub": "另可使用類別分析與 CSV 匯出",
+      "badge": "Pro"
+    }
+  }
+}

@@ -1,0 +1,139 @@
+{
+  "$comment": "AI による翻訳（正本は profile.json の ja）。母語話者の確認は未。用語はアプリの辞書（src/i18n/dict）・用語表（src/i18n/glossary）に合わせた。文を直したら npm run test:store-assets と compose の文字の収まりの検査（--locale de）をやり直す。",
+  "locale": "de",
+  "review": {
+    "translation": "ai",
+    "nativeReview": "pending",
+    "reviewer": null
+  },
+  "appName": "Travel Rate Camera",
+  "disclaimer": "*Beträge und Kurse sind Beispiele",
+  "capture": {
+    "waitForText": {
+      "camera": "Travel Rate Camera",
+      "converter": "Kein Reiseordner",
+      "history": "Verlauf",
+      "trip-list": "Reisen",
+      "calendar": "Einkaufskalender",
+      "pro-features": "Gratis vs. Pro",
+      "help": "Anleitung",
+      "proplus-map": "Einkaufskarte",
+      "proplus-schedule": "Reiseplan",
+      "proplus-ai-translate": "KI-Übersetzung"
+    }
+  },
+  "shots": {
+    "01-camera": {
+      "label": "Per Kamera scannen",
+      "title": "Preisschilder im Ausland,\n［in Yen］ auf einen Blick.",
+      "sub": "Scanne den Preis auf dem Schild mit der\nKamera und rechne ihn in Yen um"
+    },
+    "01a-live-translation": {
+      "label": "Live-Übersetzung",
+      "title": "Kamera draufhalten,\n［sofort übersetzen］.",
+      "sub": "Ohne Foto erscheint die Übersetzung\nneben dem erkannten Text.\n(iOS 18 oder neuer, Übersetzung auf dem Gerät)"
+    },
+    "01b-smart-camera": {
+      "label": "Übersetzen & Yen",
+      "title": "Einfach draufhalten:\nProdukt übersetzt und\n［ungefährer Yen-Preis］",
+      "sub": "Übersetzung auf dem Gerät, erfordert iOS 18 oder neuer"
+    },
+    "02-converter": {
+      "label": "In Yen umrechnen",
+      "title": "Betrag eingeben,\n［sofort in Yen umrechnen］.",
+      "sub": "Rechnet mit dem Kurs der Reise,\nund du kannst ihn gleich als Eintrag speichern"
+    },
+    "03-records": {
+      "label": "Einkaufsnotizen",
+      "title": "Unsicher? Kandidat.\nGekauft? ［Gekauft］.",
+      "sub": "In Yen erfassen und das\nRestbudget auf einen Blick sehen"
+    },
+    "04-trips": {
+      "label": "Einträge pro Reise",
+      "title": "Was du unterwegs gekauft hast,\n［später nachsehen］.",
+      "sub": "Jede Reise behält ihre Einträge und die Summe"
+    },
+    "05-calendar": {
+      "label": "Kalender",
+      "title": "Was du wann gekauft hast,\n［auf einen Blick］.",
+      "sub": "Zeigt Kandidaten und Gekauftes pro Tag\nsowie die Monatssumme"
+    },
+    "06-translation": {
+      "label": "Fotoübersetzung",
+      "title": "Text im Foto,\n［auf einmal übersetzt］.",
+      "sub": "Lies Text aus einem Foto und sieh\ndie Übersetzungen in einer Liste.\n(iOS 18 oder neuer, Übersetzung auf dem Gerät)"
+    },
+    "08-rate-setup": {
+      "label": "Kurseinstellungen",
+      "title": "Den Kurs legst du\n［selbst fest］.",
+      "sub": "Gib den Kurs pro Reise ein, um umzurechnen.\nBeträge gespeicherter Einträge ändern sich nicht"
+    },
+    "09-analytics": {
+      "label": "Analyse",
+      "title": "Deine Reiseausgaben,\n［als Diagramm］.",
+      "sub": "Zeigt die Summe des Gekauften\nund die Beträge pro Monat"
+    },
+    "07-pro": {
+      "label": "Pro",
+      "title": "Deine Reiseeinträge,\n［noch praktischer］.",
+      "sub": "Mit Pro: unbegrenzt Einträge und aktive Reisen.\nKategorieanalyse und CSV-Export auch"
+    },
+    "10-proplus-map": {
+      "label": "Pro+｜Einkaufskarte",
+      "title": "Orte, an denen du gekauft hast,\n［auf der Karte］.",
+      "sub": "Speichere Läden, die dich interessieren, und Orte,\nan denen du gekauft hast, auf einer Karte"
+    },
+    "11-proplus-schedule": {
+      "label": "Pro+｜Reiseplan",
+      "title": "Der Reiseplan,\n［Tag für Tag］.",
+      "sub": "Verwalte Termine während der Reise Tag für Tag\nund füge sie dem Kalender deines Geräts hinzu"
+    },
+    "12-proplus-ai-translate": {
+      "label": "Pro+｜KI-Übersetzung",
+      "title": "Auch lange Texte,\n［natürlich per KI übersetzt］.",
+      "sub": "Übersetze lange Texte und Gespräche per KI\n(mit monatlichem Kontingent)"
+    }
+  },
+  "ads": {
+    "lp-hero": {
+      "headline": "Preisschilder im Ausland\n［in Yen］ prüfen.",
+      "sub": "Dein Einkauf auf Reisen: von der Umrechnung über\nEinträge bis zum Rückblick in einer App.",
+      "points": [
+        "Preisschild scannen und in Yen umrechnen",
+        "Kandidaten und Gekauftes pro Reise erfassen",
+        "Im Kalender sehen, was du wann gekauft hast"
+      ]
+    },
+    "flow-ocr": {
+      "headline": "Preisschild fotografieren,\n［in Yen］ prüfen.",
+      "sub": "Preis auf dem Schild scannen und in Yen umrechnen",
+      "steps": [
+        "Schild fotografieren",
+        "Preis scannen",
+        "In Yen prüfen"
+      ]
+    },
+    "banner": {
+      "headline": "Preise unterwegs,\n［wie viel in Yen］?",
+      "sub": "Preisschild fotografieren, in Yen umrechnen"
+    },
+    "records-square": {
+      "headline": "Deine Reiseeinkäufe,\n［in Yen］ gesammelt erfassen",
+      "sub": "Kandidaten, Gekauftes und Restbudget auf einen Blick"
+    },
+    "story": {
+      "headline": "Auch unsichere Käufe\nbleiben ［pro Reise］ erhalten",
+      "sub": "Kandidaten und Gekauftes trennen, in Yen erfassen",
+      "points": [
+        "In Yen erfassen",
+        "Nach Reisen ordnen",
+        "Im Kalender zurückblicken"
+      ]
+    },
+    "plan-pro": {
+      "headline": "Mit Pro sind Einträge und\naktive Reisen ［unbegrenzt］",
+      "sub": "Kategorieanalyse und CSV-Export auch",
+      "badge": "Pro"
+    }
+  }
+}

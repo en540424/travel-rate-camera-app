@@ -1,0 +1,139 @@
+{
+  "$comment": "AI による翻訳（正本は profile.json の ja）。母語話者の確認は未。用語はアプリの辞書（src/i18n/dict）・用語表（src/i18n/glossary）に合わせた。文を直したら npm run test:store-assets と compose の文字の収まりの検査（--locale pt）をやり直す。",
+  "locale": "pt",
+  "review": {
+    "translation": "ai",
+    "nativeReview": "pending",
+    "reviewer": null
+  },
+  "appName": "Travel Rate Camera",
+  "disclaimer": "*Valores e taxas são apenas exemplos",
+  "capture": {
+    "waitForText": {
+      "camera": "Travel Rate Camera",
+      "converter": "Sem pasta de viagem",
+      "history": "Histórico",
+      "trip-list": "Viagens",
+      "calendar": "Calendário de compras",
+      "pro-features": "Gratuito x Pro",
+      "help": "Como usar",
+      "proplus-map": "Mapa de compras",
+      "proplus-schedule": "Agenda da viagem",
+      "proplus-ai-translate": "Tradução por IA"
+    }
+  },
+  "shots": {
+    "01-camera": {
+      "label": "Leitura pela câmera",
+      "title": "Etiquetas de preço do exterior,\n［em ienes］ num instante.",
+      "sub": "Leia o preço da etiqueta com a câmera\ne converta para ienes japoneses"
+    },
+    "01a-live-translation": {
+      "label": "Tradução ao vivo",
+      "title": "Basta apontar a câmera\ne ［traduzir na hora］.",
+      "sub": "Sem tirar foto, a tradução aparece\nao lado do texto reconhecido.\n(iOS 18 ou superior, tradução no aparelho)"
+    },
+    "01b-smart-camera": {
+      "label": "Traduzir e ienes",
+      "title": "Basta apontar para ver\no produto traduzido e\n［o valor aproximado em ienes］",
+      "sub": "Tradução no aparelho, exige iOS 18 ou superior"
+    },
+    "02-converter": {
+      "label": "Converter em ienes",
+      "title": "Digite o valor e\n［converta em ienes na hora］.",
+      "sub": "Calcula com a taxa da viagem\ne ainda dá para salvar como registro"
+    },
+    "03-records": {
+      "label": "Notas de compras",
+      "title": "Em dúvida? Candidato.\nComprou? ［Comprado］.",
+      "sub": "Registre em ienes e veja o\norçamento restante de relance"
+    },
+    "04-trips": {
+      "label": "Registros por viagem",
+      "title": "O que você comprou na viagem,\n［confira depois］.",
+      "sub": "Cada viagem guarda seus registros e o total"
+    },
+    "05-calendar": {
+      "label": "Calendário",
+      "title": "O que você comprou e quando,\n［de relance］.",
+      "sub": "Mostra candidatos e comprados por dia\ne o total do mês"
+    },
+    "06-translation": {
+      "label": "Tradução de fotos",
+      "title": "O texto de uma foto,\n［traduzido de uma vez］.",
+      "sub": "Leia o texto de uma foto e veja\nas traduções em uma lista.\n(iOS 18 ou superior, tradução no aparelho)"
+    },
+    "08-rate-setup": {
+      "label": "Ajustes de taxa",
+      "title": "A taxa usada,\n［você define］.",
+      "sub": "Informe a taxa de cada viagem para converter.\nOs valores dos registros salvos não mudam"
+    },
+    "09-analytics": {
+      "label": "Análise",
+      "title": "O que você gastou na viagem,\n［em gráficos］.",
+      "sub": "Mostra o total dos comprados\ne os valores por mês"
+    },
+    "07-pro": {
+      "label": "Pro",
+      "title": "Seus registros de viagem,\n［ainda mais práticos］.",
+      "sub": "Com o Pro, registros salvos e viagens em andamento ilimitados.\nAnálise por categoria e exportar CSV também"
+    },
+    "10-proplus-map": {
+      "label": "Pro+｜Mapa de compras",
+      "title": "Onde você comprou,\n［guardado no mapa］.",
+      "sub": "Guarde no mapa as lojas que chamaram sua atenção e\nos locais onde comprou, do mais próximo ao mais distante"
+    },
+    "11-proplus-schedule": {
+      "label": "Pro+｜Agenda da viagem",
+      "title": "A agenda da viagem,\n［dia a dia］.",
+      "sub": "Gerencie os eventos da viagem dia a dia\ne adicione-os ao calendário do aparelho"
+    },
+    "12-proplus-ai-translate": {
+      "label": "Pro+｜Tradução por IA",
+      "title": "Até textos longos,\n［com tradução natural por IA］.",
+      "sub": "Traduza textos longos e conversas com IA\n(com cota mensal)"
+    }
+  },
+  "ads": {
+    "lp-hero": {
+      "headline": "Etiquetas de preço do exterior\n［em ienes］.",
+      "sub": "Suas compras de viagem, da conversão ao registro\ne à revisão, em um só app.",
+      "points": [
+        "Leia a etiqueta com a câmera e converta em ienes",
+        "Registre candidatos e comprados por viagem",
+        "Veja no calendário o que comprou e quando"
+      ]
+    },
+    "flow-ocr": {
+      "headline": "Fotografe a etiqueta e\nconfira ［em ienes］.",
+      "sub": "Leia o preço da etiqueta e converta em ienes",
+      "steps": [
+        "Foto da etiqueta",
+        "Ler o preço",
+        "Conferir em ienes"
+      ]
+    },
+    "banner": {
+      "headline": "Preços lá fora,\n［quanto em ienes］?",
+      "sub": "Fotografe a etiqueta e converta em ienes"
+    },
+    "records-square": {
+      "headline": "Compras da viagem,\nregistradas ［em ienes］",
+      "sub": "Candidatos, comprados e orçamento restante de relance"
+    },
+    "story": {
+      "headline": "Até as compras em dúvida\nficam ［por viagem］",
+      "sub": "Separe candidatos e comprados, registre em ienes",
+      "points": [
+        "Registro em ienes",
+        "Organizado por viagem",
+        "Revisão no calendário"
+      ]
+    },
+    "plan-pro": {
+      "headline": "Com o Pro, registros e viagens\nem andamento são ［ilimitados］",
+      "sub": "Análise por categoria e exportar CSV também",
+      "badge": "Pro"
+    }
+  }
+}

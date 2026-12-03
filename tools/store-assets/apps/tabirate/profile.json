@@ -12,7 +12,201 @@
     "ja"
   ],
   "localeTags": {
-    "ja": "ja-JP"
+    "ja": "ja-JP",
+    "en": "en-US",
+    "ko": "ko-KR",
+    "zh-Hans": "zh-Hans-CN",
+    "zh-Hant": "zh-Hant-TW",
+    "th": "th-TH",
+    "es": "es-ES",
+    "fr": "fr-FR",
+    "de": "de-DE",
+    "pt": "pt-BR",
+    "id": "id-ID",
+    "vi": "vi-VN",
+    "it": "it-IT"
+  },
+  "i18n": {
+    "$comment": "掲載素材の多言語化（T31）。profile.json の locales は「既定で作る言語」（ja）で、i18n.supported の言語は --locale all または --locale ja,de のように指定して作る。正本の文は profile.json の ja（shots[].caption.ja など）。他の12言語の文は copy/<言語>.json（AI の訳・母語話者の確認は未）を読み込み時に統合する。言語コードはアプリの APP_LANGUAGES（src/i18n/i18n-core.ts）と同じ（fixture.test.mjs が一致を確かめる）",
+    "sourceLocale": "ja",
+    "supported": [
+      "ja",
+      "en",
+      "ko",
+      "zh-Hans",
+      "zh-Hant",
+      "th",
+      "es",
+      "fr",
+      "de",
+      "pt",
+      "id",
+      "vi",
+      "it"
+    ],
+    "copyDir": "copy",
+    "asc": {
+      "status": "【一部未確認】Apple の公式ページ（App Store Connect ヘルプ「App Store localizations」）で、掲載できる言語の名前の一覧を 2026-12-03 に確認した（50言語：Japanese・English (U.S.)・Korean・Chinese (Simplified)・Chinese (Traditional)・Thai・Spanish (Spain)・Spanish (Mexico)・French・German・Portuguese (Brazil)・Indonesian・Vietnamese・Italian を含む）。言語名とアプリの13言語の対応はこの一覧で確かめた。ただし、その一覧には言語のコード（ja・en-US・es-ES など）が載っていない＝**コードは未確認**（発注の指定と一般の知識による。ASC のコードの一覧は Apple の「locale shortcodes」の文書にあり、未確認）。fr-FR・de-DE が Apple の「French」「German」に当たるコードかも未確認。es はアプリの1言語が ASC の2つの掲載言語（Spanish (Spain)・Spanish (Mexico)）に当たる：同じ素材を両方へ入れるか、es-MX 用に訳を分けるかは Human が決める（今は同じ訳）。提出前に App Store Connect の言語の選択肢で確かめる",
+      "map": {
+        "ja": {
+          "codes": [
+            "ja"
+          ],
+          "appleName": "Japanese"
+        },
+        "en": {
+          "codes": [
+            "en-US"
+          ],
+          "appleName": "English (U.S.)"
+        },
+        "ko": {
+          "codes": [
+            "ko"
+          ],
+          "appleName": "Korean"
+        },
+        "zh-Hans": {
+          "codes": [
+            "zh-Hans"
+          ],
+          "appleName": "Chinese (Simplified)"
+        },
+        "zh-Hant": {
+          "codes": [
+            "zh-Hant"
+          ],
+          "appleName": "Chinese (Traditional)"
+        },
+        "th": {
+          "codes": [
+            "th"
+          ],
+          "appleName": "Thai"
+        },
+        "es": {
+          "codes": [
+            "es-ES",
+            "es-MX"
+          ],
+          "appleName": "Spanish (Spain) / Spanish (Mexico)"
+        },
+        "fr": {
+          "codes": [
+            "fr-FR"
+          ],
+          "appleName": "French"
+        },
+        "de": {
+          "codes": [
+            "de-DE"
+          ],
+          "appleName": "German"
+        },
+        "pt": {
+          "codes": [
+            "pt-BR"
+          ],
+          "appleName": "Portuguese (Brazil)"
+        },
+        "id": {
+          "codes": [
+            "id"
+          ],
+          "appleName": "Indonesian"
+        },
+        "vi": {
+          "codes": [
+            "vi"
+          ],
+          "appleName": "Vietnamese"
+        },
+        "it": {
+          "codes": [
+            "it"
+          ],
+          "appleName": "Italian"
+        }
+      }
+    },
+    "fonts": {
+      "$comment": "OS に入っているフォントだけ（外部のフォントを取りに行かない・有料のフォントを足さない）。Windows で確かめたのは Noto Sans JP・Segoe UI・Malgun Gothic・Microsoft YaHei・Microsoft JhengHei・Leelawadee UI・Tahoma。Mac のフォント（Hiragino・Apple SD Gothic Neo・PingFang・Thonburi・Helvetica Neue）は並びに入れてあるが、この PC では確かめていない（Mac で合成した時の manifest の fonts と目視で確かめる）。言語に <html lang> を付けるのは簡体字・繁体字・日本語の字形を分けるため",
+      "default": "\"Helvetica Neue\",\"Segoe UI\",\"Noto Sans\",\"Roboto\",system-ui,\"Hiragino Sans\",\"Yu Gothic UI\",sans-serif",
+      "ja": "\"Hiragino Sans\",\"Hiragino Kaku Gothic ProN\",\"Noto Sans JP\",\"Yu Gothic UI\",\"Yu Gothic\",\"Meiryo\",system-ui,sans-serif",
+      "ko": "\"Apple SD Gothic Neo\",\"Malgun Gothic\",\"Noto Sans CJK KR\",\"Noto Sans KR\",system-ui,sans-serif",
+      "zh-Hans": "\"PingFang SC\",\"Microsoft YaHei\",\"Noto Sans CJK SC\",\"Noto Sans SC\",\"Source Han Sans SC\",system-ui,sans-serif",
+      "zh-Hant": "\"PingFang TC\",\"Microsoft JhengHei\",\"Noto Sans CJK TC\",\"Noto Sans TC\",\"Source Han Sans TC\",system-ui,sans-serif",
+      "th": "\"Thonburi\",\"Leelawadee UI\",\"Tahoma\",\"Noto Sans Thai\",\"Sukhumvit Set\",system-ui,sans-serif"
+    },
+    "wrap": {
+      "$comment": "改行の規則（CSS）。語の途中では折らない（overflow-wrap は使わない＝収まらない時は文字を小さくし、下限でも収まらなければ「訳を短くする」。勝手に切らない）。日本語は文節で、韓国語は語（スペース）で、タイ語は <html lang=\"th\"> の辞書で折る",
+      "default": "word-break:normal;overflow-wrap:normal;hyphens:manual;text-wrap:balance",
+      "ja": "word-break:auto-phrase;line-break:strict;text-wrap:balance",
+      "ko": "word-break:keep-all;overflow-wrap:normal;text-wrap:balance",
+      "zh-Hans": "line-break:strict;text-wrap:balance",
+      "zh-Hant": "line-break:strict;text-wrap:balance",
+      "th": "word-break:normal;overflow-wrap:normal;text-wrap:balance"
+    },
+    "charLimits": {
+      "disclaimer": {
+        "default": 40,
+        "perLocale": {}
+      },
+      "stepText": {
+        "default": 20,
+        "perLocale": {}
+      }
+    },
+    "layoutCheck": {
+      "$comment": "文字の収まりの検査（engine/textfit.mjs）。maxLines は要素の種類ごとの行数の上限。shrink は収まらない時に文字を step ずつ minScale まで小さくする下限（下限でも収まらなければ「訳を短くする」問題・final では失敗）。locales.<言語> と layouts.<配置> で上書きできる",
+      "maxLines": {
+        "label": 1,
+        "title": 4,
+        "headline": 4,
+        "sub": 4,
+        "note": 1,
+        "brand": 1,
+        "badge": 1,
+        "point": 2,
+        "chipPoint": 1,
+        "step": 2
+      },
+      "shrink": {
+        "title": {
+          "minScale": 0.8,
+          "step": 0.05
+        },
+        "headline": {
+          "minScale": 0.8,
+          "step": 0.05
+        },
+        "sub": {
+          "minScale": 0.85,
+          "step": 0.05
+        }
+      },
+      "overflowTolerancePx": 1.5,
+      "tofu": true
+    },
+    "forbiddenClaims": [
+      "\\bno\\.?\\s*1\\b",
+      "#\\s*1\\b",
+      "number\\s*(one|1)\\b",
+      "ranking|ranked|top[- ]rated|best[- ]selling|award",
+      "guarantee",
+      "\\b100\\s?%",
+      "1位|第1位|ナンバーワン|ランキング|受賞|保証|最高|絶対|必ず",
+      "numéro\\s*1|classement|garanti|meilleur",
+      "nummer\\s*1|garantie|garantiert|testsieger|ausgezeichnet|\\bbeste[rn]?\\b",
+      "número\\s*1|garantiz|garantía|\\bmejor\\b|clasificación",
+      "garantia|garantid|\\bmelhor\\b|\\bpremiad",
+      "numero\\s*1|garanzia|garantit|migliore|classifica",
+      "nomor\\s*1|garansi|terbaik|peringkat",
+      "số\\s*1|bảo hành|đảm bảo|tốt nhất|xếp hạng",
+      "อันดับ\\s*1|อันดับหนึ่ง|รับประกัน|ดีที่สุด",
+      "1위|보장|최고|랭킹|수상",
+      "第一|榜首|保证|保證|最好|最佳|排名|获奖|獲獎"
+    ]
   },
   "brand": {
     "primary": "#0E9488",
@@ -92,15 +286,15 @@
       "label": "Pro：CSV書き出し"
     },
     "proplus-map": {
-      "status": "planned",
+      "status": "flagged",
       "label": "Pro+：買い物マップ（未公開）"
     },
     "proplus-schedule": {
-      "status": "planned",
+      "status": "flagged",
       "label": "Pro+：旅行スケジュール（未公開）"
     },
     "proplus-ai-translation": {
-      "status": "planned",
+      "status": "flagged",
       "label": "Pro+：AI翻訳・音声翻訳（未公開）"
     }
   },
@@ -113,7 +307,36 @@
         "width": 440,
         "height": 956,
         "scale": 3
-      }
+      },
+      "bundles": {
+          "multilingual": {
+            "$note": "アプリの多言語の画面は公開フラグ（src/config/feature-flags.ts の SHOW_MULTILINGUAL_UI=false）で止まっている。そのファイルは変えず、撮影用の bundle の中だけ、複製の1行を true にして端末（ブラウザ）の言語に従わせる（engine/drivers/metro-override.cjs）。Web 版は draft 専用",
+            "replace": [
+              {
+                "file": "src/config/feature-flags.ts",
+                "from": "export const SHOW_MULTILINGUAL_UI = false;",
+                "to": "export const SHOW_MULTILINGUAL_UI = true;"
+              }
+            ]
+          },
+          "proplus-preview": {
+            "$note": "Pro+（SHOW_PRO_PLUS=false・未公開）の画面の下書き用。複製の中だけ、入口を出して契約中の扱いにする（開発用ビルドと同じ表示。画面に「開発用ビルド」の注記が入る）。draft の透かし付きの素材専用",
+            "replace": [
+              {
+                "file": "src/config/feature-flags.ts",
+                "from": "export const SHOW_PRO_PLUS = false;",
+                "to": "export const SHOW_PRO_PLUS = true;"
+              },
+              {
+                "file": "src/config/feature-flags.ts",
+                "from": "export const DEV_PRO_PLUS_PREVIEW = __DEV__;",
+                "to": "export const DEV_PRO_PLUS_PREVIEW = true;"
+              }
+            ]
+          }
+        },
+        "languageBundle": "multilingual"
+     
     },
     "ios": {
       "devices": [
@@ -158,7 +381,7 @@
         "id": "converter",
         "route": "/converter",
         "deepLink": "travelratecameraapp:///converter",
-        "waitForText": "手入力で換算",
+        "waitForText": "旅行フォルダがありません",
         "interact": {
           "$note": "金額を実際の画面操作で入力して撮る（アプリの値を外から書き換えない）。89 EUR × 見本の固定レート165 = ¥14,685（見本の記録「ストール €89」と同じ金額）。入力の後、見出しを押してキーボードを閉じる（ScrollView の keyboardShouldPersistTaps=handled）",
           "driver": "maestro",
@@ -245,6 +468,41 @@
         "route": "/help",
         "deepLink": "travelratecameraapp:///help",
         "waitForText": "使い方"
+      },
+      {
+        "id": "proplus-map",
+        "route": "/proplus/map",
+        "deepLinkWhenReleased": "travelratecameraapp:///proplus/map",
+        "requiresFeatures": ["proplus-map"],
+        "waitForText": "買い物マップ",
+        "web": {
+          "enabled": false,
+          "reason": "Web 版では地図の画面が開かない（アプリ側の画面が SQLite の読み込みを要し、Web 版の bundle には無い：useSQLiteContext must be used within a SQLiteProvider）。draft の素材は iOS シミュレーター（開発用ビルド）で撮る＝README「Pro+ の画面」",
+          "bundle": "proplus-preview"
+        },
+        "$note": "Pro+（未公開）の画面。公開前は実機・シミュレーターの撮影（ジョブ・plan-ios）に入らない（本番の bundle にこの画面は無く、開くと最初の画面へ戻る）。features の proplus-map を released にすると deepLinkWhenReleased が deepLink として使われる。Web 版の下書きは capture.web.bundles.proplus-preview の bundle で撮る。画面の中身（場所・予定・翻訳の結果）はテストデータが要る＝README「Pro+ の画面」"
+      },
+      {
+        "id": "proplus-schedule",
+        "route": "/proplus/schedule",
+        "deepLinkWhenReleased": "travelratecameraapp:///proplus/schedule",
+        "requiresFeatures": ["proplus-schedule"],
+        "waitForText": "旅行の予定",
+        "web": {
+          "bundle": "proplus-preview"
+        },
+        "$note": "Pro+（未公開）の画面。公開前は実機・シミュレーターの撮影（ジョブ・plan-ios）に入らない（本番の bundle にこの画面は無く、開くと最初の画面へ戻る）。features の proplus-schedule を released にすると deepLinkWhenReleased が deepLink として使われる。Web 版の下書きは capture.web.bundles.proplus-preview の bundle で撮る。画面の中身（場所・予定・翻訳の結果）はテストデータが要る＝README「Pro+ の画面」"
+      },
+      {
+        "id": "proplus-ai-translate",
+        "route": "/proplus/ai-translate",
+        "deepLinkWhenReleased": "travelratecameraapp:///proplus/ai-translate",
+        "requiresFeatures": ["proplus-ai-translation"],
+        "waitForText": "AI翻訳",
+        "web": {
+          "bundle": "proplus-preview"
+        },
+        "$note": "Pro+（未公開）の画面。公開前は実機・シミュレーターの撮影（ジョブ・plan-ios）に入らない（本番の bundle にこの画面は無く、開くと最初の画面へ戻る）。features の proplus-ai-translation を released にすると deepLinkWhenReleased が deepLink として使われる。Web 版の下書きは capture.web.bundles.proplus-preview の bundle で撮る。画面の中身（場所・予定・翻訳の結果）はテストデータが要る＝README「Pro+ の画面」"
       },
       {
         "id": "translation",
@@ -506,6 +764,51 @@
           "label": "Pro",
           "title": "旅の記録を、\n［もっと便利に］。",
           "sub": "Proなら保存件数・記録中の旅行が無制限。\nカテゴリー分析・CSV書き出しも"
+        }
+      }
+    },
+    {
+      "id": "10-proplus-map",
+      "screen": "proplus-map",
+      "features": ["proplus-map"],
+      "pendingRelease": true,
+      "tone": "light",
+      "$note": "Pro+（未公開）の下書き。pendingRelease：根拠の機能（flagged）が released になるまで final には使わない（draft では「公開前の機能」の透かし付きで作る）。公開したら features の status を released に変える（pendingRelease の印は残っていても害は無い）。文は画面の説明文（辞書 proplus.feature.*.sub）に沿わせ、画面に無い機能・価格・順位は書かない",
+      "caption": {
+        "ja": {
+          "label": "Pro+｜買い物マップ",
+          "title": "買った場所を、\n［地図に残す］。",
+          "sub": "気になったお店や買った場所を\n地図に残し、近い順に見られる"
+        }
+      }
+    },
+    {
+      "id": "11-proplus-schedule",
+      "screen": "proplus-schedule",
+      "features": ["proplus-schedule"],
+      "pendingRelease": true,
+      "tone": "warm",
+      "$note": "Pro+（未公開）の下書き。pendingRelease：根拠の機能（flagged）が released になるまで final には使わない（draft では「公開前の機能」の透かし付きで作る）。公開したら features の status を released に変える（pendingRelease の印は残っていても害は無い）。文は画面の説明文（辞書 proplus.feature.*.sub）に沿わせ、画面に無い機能・価格・順位は書かない",
+      "caption": {
+        "ja": {
+          "label": "Pro+｜旅行の予定",
+          "title": "旅行の予定を、\n［日ごと］に管理。",
+          "sub": "旅行中の予定を日ごとに管理し、\n端末のカレンダーへ追加もできる"
+        }
+      }
+    },
+    {
+      "id": "12-proplus-ai-translate",
+      "screen": "proplus-ai-translate",
+      "features": ["proplus-ai-translation"],
+      "pendingRelease": true,
+      "tone": "deep",
+      "$note": "Pro+（未公開）の下書き。pendingRelease：根拠の機能（flagged）が released になるまで final には使わない（draft では「公開前の機能」の透かし付きで作る）。公開したら features の status を released に変える（pendingRelease の印は残っていても害は無い）。文は画面の説明文（辞書 proplus.feature.*.sub）に沿わせ、画面に無い機能・価格・順位は書かない。AI 翻訳は中継サーバー経由で、地域によって使えない（T48 region_unavailable）。文には書いていないが、公開前に Human が提供地域との整合を確かめる",
+      "caption": {
+        "ja": {
+          "label": "Pro+｜AI翻訳",
+          "title": "長めの文章も、\n［AIで自然な訳］に。",
+          "sub": "長めの文章や会話文をAIで翻訳\n（毎月の利用枠あり）"
         }
       }
     }

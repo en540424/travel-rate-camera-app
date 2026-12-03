@@ -1,0 +1,139 @@
+{
+  "$comment": "AI による翻訳（正本は profile.json の ja）。母語話者の確認は未。用語はアプリの辞書（src/i18n/dict）・用語表（src/i18n/glossary）に合わせた。文を直したら npm run test:store-assets と compose の文字の収まりの検査（--locale en）をやり直す。",
+  "locale": "en",
+  "review": {
+    "translation": "ai",
+    "nativeReview": "pending",
+    "reviewer": null
+  },
+  "appName": "Travel Rate Camera",
+  "disclaimer": "*Amounts and rates shown are examples",
+  "capture": {
+    "waitForText": {
+      "camera": "Travel Rate Camera",
+      "converter": "No trip folder",
+      "history": "History",
+      "trip-list": "Trips",
+      "calendar": "Shopping calendar",
+      "pro-features": "Free vs. Pro",
+      "help": "How to use",
+      "proplus-map": "Shopping map",
+      "proplus-schedule": "Trip schedule",
+      "proplus-ai-translate": "AI translation"
+    }
+  },
+  "shots": {
+    "01-camera": {
+      "label": "Scan with the camera",
+      "title": "Price tags abroad,\n［in yen］ at a glance.",
+      "sub": "Scan the price on a tag with the camera\nand convert it to Japanese yen"
+    },
+    "01a-live-translation": {
+      "label": "Live translation",
+      "title": "Just point the camera,\n［translate on the spot］.",
+      "sub": "No photo needed: the translation appears\nnext to the text on screen.\n(Requires iOS 18 or later; uses on-device translation)"
+    },
+    "01b-smart-camera": {
+      "label": "Translate & yen",
+      "title": "Just hold it up for\nthe product name translated and\n［a rough yen price］",
+      "sub": "Translation requires iOS 18 or later and uses on-device translation"
+    },
+    "02-converter": {
+      "label": "Convert to yen",
+      "title": "Enter an amount,\n［convert to yen right away］.",
+      "sub": "Calculates with your trip’s rate,\nand you can save it as a record"
+    },
+    "03-records": {
+      "label": "Shopping notes",
+      "title": "Not sure? Candidate.\nBought it? ［Purchased］.",
+      "sub": "Record in yen and see your\nbudget left at a glance"
+    },
+    "04-trips": {
+      "label": "Records by trip",
+      "title": "Check what you bought\non each trip, ［afterwards］.",
+      "sub": "Records and totals are kept for each trip"
+    },
+    "05-calendar": {
+      "label": "Calendar",
+      "title": "See what you bought\nand when, ［at a glance］.",
+      "sub": "Shows candidates and purchased items\nby day, plus the monthly total"
+    },
+    "06-translation": {
+      "label": "Photo translation",
+      "title": "Translate the text\nin a photo, ［all at once］.",
+      "sub": "Read the text in a photo and check\nthe translations in a list.\n(Requires iOS 18 or later; uses on-device translation)"
+    },
+    "08-rate-setup": {
+      "label": "Rate settings",
+      "title": "Set the rate\n［yourself］.",
+      "sub": "Enter a rate for each trip to convert.\nAmounts in saved records don’t change"
+    },
+    "09-analytics": {
+      "label": "Analytics",
+      "title": "Look back on your trip\nspending ［in charts］.",
+      "sub": "Shows the total purchased\nand monthly amounts"
+    },
+    "07-pro": {
+      "label": "Pro",
+      "title": "Make your trip records\n［even handier］.",
+      "sub": "With Pro: unlimited saved records and active trips.\nCategory analysis and CSV export too"
+    },
+    "10-proplus-map": {
+      "label": "Pro+ | Shopping map",
+      "title": "Keep the places you bought\n［on a map］.",
+      "sub": "Save shops you’re interested in and places you’ve\nbought from on a map, and see them nearest first"
+    },
+    "11-proplus-schedule": {
+      "label": "Pro+ | Trip schedule",
+      "title": "Manage your trip schedule\n［day by day］.",
+      "sub": "Manage events during the trip day by day,\nand add them to your device’s calendar"
+    },
+    "12-proplus-ai-translate": {
+      "label": "Pro+ | AI translation",
+      "title": "Longer text, too,\nbecomes ［natural AI translation］.",
+      "sub": "Translate longer text and conversation with AI\n(monthly allowance applies)"
+    }
+  },
+  "ads": {
+    "lp-hero": {
+      "headline": "Check overseas price tags\n［in yen］.",
+      "sub": "Shopping on your trip, from conversion to records\nand looking back, in one app.",
+      "points": [
+        "Scan price tags with the camera and convert to yen",
+        "Record shopping candidates and purchases by trip",
+        "Look back on what you bought and when in the calendar"
+      ]
+    },
+    "flow-ocr": {
+      "headline": "Photograph a price tag\nand check ［in yen］.",
+      "sub": "Scan the price on a tag and convert it to Japanese yen",
+      "steps": [
+        "Photograph the tag",
+        "Scan the price",
+        "Check in yen"
+      ]
+    },
+    "banner": {
+      "headline": "Prices abroad,\n［how much in yen］?",
+      "sub": "Scan a price tag, convert to yen"
+    },
+    "records-square": {
+      "headline": "Record your trip shopping\n［in yen］, all together",
+      "sub": "Candidates, purchased and budget left, at a glance"
+    },
+    "story": {
+      "headline": "Even items you’re unsure of\ncan be kept ［by trip］",
+      "sub": "Separate candidates from purchased, record in yen",
+      "points": [
+        "Record in yen",
+        "Organize by trip",
+        "Look back in the calendar"
+      ]
+    },
+    "plan-pro": {
+      "headline": "With Pro, saved records and\nactive trips are ［unlimited］",
+      "sub": "Category analysis and CSV export too",
+      "badge": "Pro"
+    }
+  }
+}

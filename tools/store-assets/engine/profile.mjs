@@ -7,6 +7,7 @@ import { checkClaims, SOURCES } from './provenance.mjs';
 import { TARGETS } from './specs.mjs';
 import { AD_LAYOUTS, STORE_LAYOUTS, TONES } from './templates.mjs';
 import { checkExpectText, checkStepValue, INTERACT_COMMANDS } from './drivers/interact.mjs';
+import { charLimit, loadCopies, mergeCopy, validateI18n } from './i18n.mjs';
 
 const FEATURE_STATUSES = ['released', 'flagged', 'planned'];
 // ブランドの色は <style> へそのまま入るので、色の書き方だけを受ける（独立検収 S4）
@@ -54,7 +55,7 @@ export function validateProfile(p) {
   need(Array.isArray(p.locales) && p.locales.length > 0, 'locales が空');
   need(p.brand && typeof p.brand.primary === 'string', 'brand.primary が無い');
   if (p.disclaimer !== undefined) {
-    for (const loc of p.locales ?? []) need(typeof p.disclaimer?.[loc] === 'string' && p.disclaimer[loc].length > 0 && p.disclaimer[loc].length <= 40, `disclaimer.${loc} は40文字以内の文字`);
+    for (const loc of p.locales ?? []) need(typeof p.disclaimer?.[loc] === 'string' && p.disclaimer[loc].length > 0 && p.disclaimer[loc].length <= charLimit(p, 'disclaimer', loc, 40), `disclaimer.${loc} は${charLimit(p, 'disclaimer', loc, 40)}文字以内の文字`);
   }
   for (const [k, v] of Object.entries(p.brand ?? {})) {
     if (k === 'icon') need(typeof v === 'string' && /\.png$/i.test(v), 'brand.icon は PNG のパス');
@@ -69,7 +70,14 @@ export function validateProfile(p) {
   const screens = new Map((p.capture?.screens ?? []).map((s) => [s.id, s]));
   need(screens.size > 0, 'capture.screens が空');
   for (const s of screens.values()) {
-    need(typeof s.route === 'string' || typeof s.deepLink === 'string', `screen ${s.id}: route か deepLink が必要`);
+    need(typeof s.route === 'string' || typeof s.deepLink === 'string' || typeof s.deepLinkWhenReleased === 'string', `screen ${s.id}: route か deepLink が必要`);
+    // 公開前の機能の画面：機能がすべて released になるまで、実機・シミュレーターの撮影（ディープリンク）に入れない（本番の bundle にはその画面が無い）
+    if (s.deepLinkWhenReleased !== undefined) {
+      need(typeof s.deepLinkWhenReleased === 'string' && s.deepLink === undefined, `screen ${s.id}: deepLinkWhenReleased は deepLink と同時に書かない文字`);
+      need(Array.isArray(s.requiresFeatures) && s.requiresFeatures.length > 0, `screen ${s.id}: deepLinkWhenReleased には requiresFeatures（公開を待つ機能）が要る`);
+    }
+    if (s.requiresFeatures !== undefined) need(Array.isArray(s.requiresFeatures) && s.requiresFeatures.every((f) => features[f]), `screen ${s.id}: requiresFeatures は登録済みの機能の配列`);
+    if (s.web?.bundle !== undefined) need(typeof s.web.bundle === 'string' && p.capture?.web?.bundles?.[s.web.bundle], `screen ${s.id}: web.bundle ${s.web.bundle} は capture.web.bundles に無い`);
     if (s.interact !== undefined) for (const e of validateInteract(s.interact)) errors.push(`screen ${s.id}: ${e}`);
     // 撮った後の内容の確認（含むで照合）。操作の画面は interact の中で確かめるので、ここには書かない
     for (const k of ['expectVisible', 'expectNotVisible']) {
@@ -79,12 +87,19 @@ export function validateProfile(p) {
     }
   }
 
+  for (const [name, b] of Object.entries(p.capture?.web?.bundles ?? {})) {
+    need(/^[a-z0-9-]+$/.test(name), `capture.web.bundles.${name}: 名前は英小文字・数字・ハイフン`);
+    need(Array.isArray(b?.replace) && b.replace.length > 0 && b.replace.every((r) => typeof r?.file === 'string' && !path.isAbsolute(r.file) && !r.file.includes('..') && typeof r.from === 'string' && r.from.length > 0 && typeof r.to === 'string'), `capture.web.bundles.${name}.replace は { file（アプリの repo 内の相対パス）, from, to } の配列`);
+  }
+  if (p.capture?.web?.languageBundle !== undefined) need(p.capture.web.bundles?.[p.capture.web.languageBundle], 'capture.web.languageBundle は capture.web.bundles のどれか');
+
   const shotIds = new Set();
   for (const shot of p.shots ?? []) {
     need(!shotIds.has(shot.id), `shot ${shot.id} が重複`);
     shotIds.add(shot.id);
     need(screens.has(shot.screen), `shot ${shot.id}: 未定義の screen ${shot.screen}`);
-    for (const e of checkClaims(shot.features, features)) errors.push(`shot ${shot.id}: ${e}`);
+    if (shot.pendingRelease !== undefined) need(typeof shot.pendingRelease === 'boolean', `shot ${shot.id}: pendingRelease は true／false`);
+    for (const e of checkClaims(shot.features, features, { pending: shot.pendingRelease === true })) errors.push(`shot ${shot.id}: ${e}`);
     for (const loc of p.locales) {
       need(typeof shot.caption?.[loc]?.title === 'string', `shot ${shot.id}: caption.${loc}.title が無い`);
     }
@@ -125,7 +140,7 @@ export function validateProfile(p) {
       for (const [i, st] of (Array.isArray(ad.steps) ? ad.steps : []).entries()) {
         need(shotIds.has(st?.shot), `ad ${ad.id}: steps[${i}] の shot ${st?.shot} が未定義`);
         if (st?.rect !== undefined) need(validRect(st.rect), `ad ${ad.id}: steps[${i}].rect は [x,y,w,h]（0〜1・画面の内側）`);
-        for (const loc of p.locales) need(typeof st?.text?.[loc] === 'string' && st.text[loc].length > 0 && st.text[loc].length <= 20, `ad ${ad.id}: steps[${i}].text.${loc} は20文字以内`);
+        for (const loc of p.locales) need(typeof st?.text?.[loc] === 'string' && st.text[loc].length > 0 && st.text[loc].length <= charLimit(p, 'stepText', loc, 20), `ad ${ad.id}: steps[${i}].text.${loc} は${charLimit(p, 'stepText', loc, 20)}文字以内`);
         for (const e of checkClaims(st?.features, features)) errors.push(`ad ${ad.id}: steps[${i}]: ${e}`);
         for (const f of st?.features ?? []) need((ad.features ?? []).includes(f), `ad ${ad.id}: steps[${i}] の根拠 ${f} が広告の features に無い`);
       }
@@ -151,7 +166,8 @@ export function validateProfile(p) {
       need(shotIds.has(e?.shot), `storeSet ${set?.id}: 未定義の shot ${e?.shot}`);
       need(!seen.has(e?.shot), `storeSet ${set?.id}: shot ${e?.shot} が重複`);
       seen.add(e?.shot);
-      for (const loc of p.locales) need(typeof e?.reason?.[loc] === 'string' && e.reason[loc].length > 0, `storeSet ${set?.id}: ${e?.shot} の reason.${loc}（並びの理由）が無い`);
+      // 並びの理由は人が読む内部のメモ。多言語の設定では正本の言語（ja）だけを必須にし、他の言語は ja の理由を使う（pipeline.storeSetsFor）
+      for (const loc of p.i18n ? [p.i18n.sourceLocale ?? 'ja'] : p.locales) need(typeof e?.reason?.[loc] === 'string' && e.reason[loc].length > 0, `storeSet ${set?.id}: ${e?.shot} の reason.${loc}（並びの理由）が無い`);
     }
   }
   return errors;
@@ -172,11 +188,26 @@ export function resolveExtends(raw, dir) {
   return { ...base, ...own, $extendsFile: rel };
 }
 
-/** profile.json を読み、検証して返す。不備があれば例外。相対パスは設定ファイルの場所から解決する。 */
+/** 実機・シミュレーターで開ける画面（ディープリンクを持つ画面。公開前の機能の画面は、機能が released になってから入る）。 */
+export function nativeScreens(profile) {
+  const features = profile.features ?? {};
+  return (profile.capture?.screens ?? []).flatMap((s) => {
+    if (s.deepLink) return [s];
+    if (s.deepLinkWhenReleased && (s.requiresFeatures ?? []).every((f) => features[f]?.status === 'released')) return [{ ...s, deepLink: s.deepLinkWhenReleased }];
+    return [];
+  });
+}
+
+/**
+ * profile.json を読み、文の辞書を統合して検証し、返す。不備があれば例外。相対パスは設定ファイルの場所から解決する。
+ * 設定の locales は既定で作る言語（正本の ja）。i18n.supported の言語の文は辞書（i18n.copyDir）から統合し、全ての言語がそろっていなければ止める。
+ */
 export function loadProfile(file) {
   const abs = path.resolve(file);
-  const p = resolveExtends(JSON.parse(fs.readFileSync(abs, 'utf8')), path.dirname(abs));
-  const errors = validateProfile(p);
+  const dir = path.dirname(abs);
+  const raw = resolveExtends(JSON.parse(fs.readFileSync(abs, 'utf8')), dir);
+  const { profile: p, errors: copyErrors } = mergeCopy(raw, loadCopies(raw, dir));
+  const errors = [...validateProfile(p), ...copyErrors, ...(copyErrors.length ? [] : validateI18n(p))];
   if (errors.length) throw new Error(`設定の不備（${abs}）:\n- ${errors.join('\n- ')}`);
-  return { ...p, _dir: path.dirname(abs), _file: abs };
+  return { ...p, _dir: dir, _file: abs };
 }

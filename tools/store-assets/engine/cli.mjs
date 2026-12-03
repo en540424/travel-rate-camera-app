@@ -18,12 +18,14 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { captureWeb, exportWeb } from './drivers/web-preview.mjs';
+import { bundleId, captureWeb, exportWeb } from './drivers/web-preview.mjs';
 import { planIosCapture, planToShellScript } from './drivers/ios-simulator.mjs';
-import { compareHtml, completenessProblems, excludeDraftJobCaptures, galleryHtml, planOutputs, renderPlan, sha256, storeSetProblems, storeSetsFor, validateOutputs, verifyCaptures } from './pipeline.mjs';
+import { compareHtml, completenessProblems, excludeDraftJobCaptures, galleryHtml, planOutputs, renderPlan, sha256, storeSetProblems, storeSetsFor, summarizeTextChecks, textCheckProblems, validateOutputs, verifyCaptures } from './pipeline.mjs';
 import { defaultRunDir, gitInfo, projectRootOf, readCaptures, writeCaptures } from './runs.mjs';
 import { cmdJobCiResolve, cmdJobCleanup, cmdJobCreate, cmdJobDispatch, cmdJobFetch, cmdJobIngest, cmdJobList, cmdJobRun, cmdJobStatus, cmdJobValidate } from './job-commands.mjs';
-import { loadProfile } from './profile.mjs';
+import { ascCodesFor, loadCopies, reviewStatus, selectLocales } from './i18n.mjs';
+import { loadProfile, nativeScreens } from './profile.mjs';
+import { textProblemLines } from './textfit.mjs';
 import { SOURCES } from './provenance.mjs';
 
 const ENGINE_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -49,25 +51,59 @@ function loadPlaywright(projectRoot) {
   throw new Error('playwright が見つかりません（アプリのdevDependenciesに入れるか、エンジンと同じ場所へ入れてください）');
 }
 
+/**
+ * Web版の撮影。言語・画面ごとに必要な bundle が違う：
+ *   - 正本の言語（ja）の画面は、アプリのそのままの bundle（多言語の公開フラグが false のまま＝日本語）
+ *   - それ以外の言語は、設定の capture.web.languageBundle（多言語の公開フラグだけを撮影用の複製で true にした bundle）。アプリの src/ は変えない
+ *   - 画面ごとに capture.web.bundle を指定できる（公開前の機能の画面の下書き。例 proplus-preview）
+ * bundle は組み合わせごとに別の書き出し先（_web-export[-名前]）へ作る。Web 版は draft 専用（final の素材には使えない）。
+ */
 async function cmdCaptureWeb(profile, args, runDir) {
   const root = projectRootOf(profile);
   const web = profile.capture.web ?? {};
-  let exportDir = args.export ? path.resolve(args.export) : path.join(runDir, '_web-export');
-  if (args.build || !fs.existsSync(path.join(exportDir, 'index.html'))) exportWeb(root, exportDir);
-  const records = await captureWeb({
-    playwright: loadPlaywright(root),
-    exportDir,
-    viewport: web.viewport ?? { width: 440, height: 956, scale: 3 },
-    clock: profile.capture.clock,
-    timezone: profile.capture.timezone ?? 'Asia/Tokyo',
-    locales: args.locale ? [args.locale] : profile.locales,
-    localeTags: profile.localeTags,
-    screens: profile.capture.screens.filter((s) => s.route && (s.web?.enabled ?? true)),
-    outDir: path.join(runDir, 'captures', 'web-preview'),
-  });
-  for (const r of records) if (r.pageErrors.length) console.warn(`[web-preview] ${r.screen}: ページのエラー ${r.pageErrors.join(' / ')}`);
+  const source = profile.i18n?.sourceLocale ?? 'ja';
+  const locales = selectLocales(profile, args.locale);
+  const screens = profile.capture.screens.filter((s) => s.route && (s.web?.enabled ?? true));
+  const groups = new Map();
+  for (const locale of locales) {
+    for (const screen of screens) {
+      const names = [];
+      if (locale !== source) {
+        if (!web.languageBundle) throw new Error(`言語 ${locale} の Web 版の撮影には capture.web.languageBundle（言語を切り替える撮影用の bundle）が要る`);
+        names.push(web.languageBundle);
+      }
+      if (screen.web?.bundle) names.push(screen.web.bundle);
+      const id = bundleId(names);
+      if (!groups.has(id)) groups.set(id, { names: [...new Set(names)], items: new Map() });
+      const g = groups.get(id);
+      g.items.set(locale, [...(g.items.get(locale) ?? []), screen]);
+    }
+  }
+  const records = [];
+  const playwright = loadPlaywright(root);
+  for (const [id, g] of groups) {
+    const exportRoot = args['export-root'] ? path.resolve(args['export-root']) : runDir;
+    const exportDir = !id && args.export ? path.resolve(args.export) : path.join(exportRoot, `_web-export${id ? `-${id}` : ''}`);
+    if (args.build || !fs.existsSync(path.join(exportDir, 'index.html'))) {
+      const replaces = g.names.flatMap((n) => web.bundles[n].replace);
+      exportWeb(root, exportDir, console.log, { replaces: replaces.length ? replaces : null, shimDir: path.join(runDir, '_web-shim', id || 'plain') });
+    }
+    for (const [locale, list] of g.items) {
+      const got = await captureWeb({
+        playwright, exportDir,
+        viewport: web.viewport ?? { width: 440, height: 956, scale: 3 },
+        clock: profile.capture.clock,
+        timezone: profile.capture.timezone ?? 'Asia/Tokyo',
+        locales: [locale], localeTags: profile.localeTags,
+        screens: list,
+        outDir: path.join(runDir, 'captures', 'web-preview'),
+      });
+      for (const r of got) records.push(id ? { ...r, webBundle: id } : r);
+    }
+  }
+  for (const r of records) if (r.pageErrors.length) console.warn(`[web-preview] ${r.screen} ${r.locale}: ページのエラー ${r.pageErrors.join(' / ')}`);
   writeCaptures(runDir, records);
-  console.log(`[capture-web] ${records.length}枚 → ${path.join(runDir, 'captures', 'web-preview')}`);
+  console.log(`[capture-web] ${records.length}枚（言語 ${locales.join(',')}）→ ${path.join(runDir, 'captures', 'web-preview')}`);
 }
 
 function cmdPlanIos(profile, args, runDir) {
@@ -85,11 +121,11 @@ function cmdPlanIos(profile, args, runDir) {
     fixtureRel = `./fixture/${dbName}`;
   }
   for (const device of devices) {
-    for (const locale of args.locale ? [args.locale] : profile.locales) {
+    for (const locale of selectLocales(profile, args.locale)) {
       const outDir = `./captures/ios-simulator/${device.replace(/[^a-z0-9]+/gi, '-')}/${locale}`;
       const steps = planIosCapture({
         device, bundleId: profile.app.bundleId, scheme: profile.app.scheme, locale: profile.localeTags?.[locale] ?? locale, outDir,
-        screens: profile.capture.screens.filter((s) => s.deepLink),
+        screens: nativeScreens(profile),
         statusBar: ios.statusBar, appearance: ios.appearance,
         fixtureDb: fixtureRel, dbRelPath: ios.dbRelPath,
       });
@@ -105,7 +141,7 @@ function cmdImport(profile, args, runDir) {
   const source = args.source;
   if (!SOURCES[source] || source === 'web-preview') throw new Error('--source は device / ios-simulator / android-emulator');
   const from = path.resolve(args.from);
-  const locale = args.locale ?? profile.locales[0];
+  const [locale] = args.locale ? selectLocales(profile, args.locale) : [profile.locales[0]];
   const screenIds = new Set(profile.capture.screens.map((s) => s.id));
   const dest = path.join(runDir, 'captures', source, locale);
   fs.mkdirSync(dest, { recursive: true });
@@ -132,9 +168,11 @@ async function cmdCompose(profile, args, runDir, extra = {}) {
   const verified = excludeDraftJobCaptures(mode, verifyCaptures(readCaptures(runDir).map((c) => ({ ...c, file: path.join(runDir, c.file) }))));
   for (const r of verified.rejected) console.warn(`[compose] 使わない撮影：${r.screen} ${r.locale} ${r.source}（${r.reason}）`);
   const cropTop = args['crop-top'] === undefined ? 0 : Number(args['crop-top']);
-  const plan = planOutputs(profile, verified.ok, { mode, locales: args.locale ? [args.locale] : undefined, cropTop });
+  const locales = selectLocales(profile, args.locale);
+  const plan = planOutputs(profile, verified.ok, { mode, locales, cropTop });
   const root = projectRootOf(profile);
-  const outputs = await renderPlan(profile, plan, runDir, loadPlaywright(root));
+  const textChecks = [];
+  const outputs = await renderPlan(profile, plan, runDir, loadPlaywright(root), console.log, { textChecks });
   const manifest = {
     app: { id: profile.app.id, profile: path.relative(root, profile._file) },
     generatedAt: new Date().toISOString(), mode, git: gitInfo(root), storeTargets: profile.outputs?.store ?? [],
@@ -142,13 +180,26 @@ async function cmdCompose(profile, args, runDir, extra = {}) {
     ...(cropTop ? { presentation: { cropTop, note: '全ての撮影の上端から同じ割合を表示の枠で隠した（ステータスバーを揃える比較用。撮影の画素は変えていない）' } } : {}),
   };
   manifest.rejectedCaptures = verified.rejected;
-  manifest.storeSets = storeSetsFor(profile, outputs, args.locale ? [args.locale] : profile.locales);
+  manifest.storeSets = storeSetsFor(profile, outputs, locales);
+  manifest.textCheck = summarizeTextChecks(textChecks);
+  if (profile.i18n) {
+    manifest.i18n = {
+      sourceLocale: profile.i18n.sourceLocale ?? 'ja', composedLocales: locales,
+      asc: Object.fromEntries(locales.map((l) => [l, ascCodesFor(profile, l)])), ascStatus: profile.i18n.asc?.status ?? null,
+      translation: reviewStatus(loadCopies(profile, profile._dir)).filter((r) => locales.includes(r.locale)),
+    };
+  }
+  fs.writeFileSync(path.join(runDir, 'text-check.json'), JSON.stringify({ summary: manifest.textCheck, files: textChecks }, null, 2));
   manifest.validation = validateOutputs(runDir, outputs);
-  const incomplete = [...completenessProblems(mode, manifest.storeTargets, plan.skipped, outputs), ...storeSetProblems(mode, manifest.storeSets)];
+  const incomplete = [...completenessProblems(mode, manifest.storeTargets, plan.skipped, outputs), ...storeSetProblems(mode, manifest.storeSets), ...textCheckProblems(mode, manifest.textCheck)];
   if (incomplete.length) manifest.validation = { ok: false, problems: [...manifest.validation.problems, ...incomplete] };
   fs.writeFileSync(path.join(runDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
   fs.writeFileSync(path.join(runDir, 'index.html'), galleryHtml(manifest));
   console.log(`[compose] 出力 ${outputs.length}枚・作らなかったもの ${plan.skipped.length}件・検証 ${manifest.validation.ok ? 'OK' : `問題${manifest.validation.problems.length}件`}`);
+  const lines = textProblemLines(manifest.textCheck.problems);
+  console.log(`[compose] 文字の収まりの検査：${manifest.textCheck.checked}枚を測定・問題 ${lines.length}件・文字を小さくして収めたもの ${manifest.textCheck.adjusted.length}件（${mode === 'final' ? 'final：問題は失敗' : 'draft：問題は警告'}）`);
+  for (const l of lines) console[mode === 'final' ? 'error' : 'warn'](`[text-check] ${l}`);
+  if (manifest.i18n?.translation.some((t) => t.nativeReview !== 'done')) console.warn(`[compose] 注意：母語話者の確認が済んでいない言語の訳を含む（${manifest.i18n.translation.filter((t) => t.nativeReview !== 'done').map((t) => t.locale).join(',')}）。提出前に Human が確認する`);
   console.log(`[compose] 一覧：${path.join(runDir, 'index.html')}`);
   if (mode === 'final' && !manifest.validation.ok) process.exitCode = 1;
   return manifest;
@@ -191,7 +242,7 @@ async function cmdDerive(profile, args, runDir) {
 function cmdValidate(runDir) {
   const manifest = JSON.parse(fs.readFileSync(path.join(runDir, 'manifest.json'), 'utf8'));
   const base = validateOutputs(runDir, manifest.outputs);
-  const incomplete = [...completenessProblems(manifest.mode, manifest.storeTargets ?? [], manifest.skipped ?? [], manifest.outputs), ...storeSetProblems(manifest.mode, manifest.storeSets)];
+  const incomplete = [...completenessProblems(manifest.mode, manifest.storeTargets ?? [], manifest.skipped ?? [], manifest.outputs), ...storeSetProblems(manifest.mode, manifest.storeSets), ...textCheckProblems(manifest.mode, manifest.textCheck)];
   const v ={ ok: base.ok && incomplete.length === 0, problems: [...base.problems, ...incomplete] };
   for (const p of v.problems) console.log(`NG ${p}`);
   console.log(v.ok ? 'OK' : `問題 ${v.problems.length}件`);

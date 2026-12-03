@@ -8,6 +8,8 @@
 // 2. 存在しない機能・未公開の機能・誤解を招く説明を載せない
 //    → 文言が参照する機能は、アプリ設定の features で status: 'released' のものに限る。
 //      'flagged'（実装済みだが公開フラグで隠している）・'planned'（未実装）は、どの出力にも載せない。
+//      例外：公開待ちの印（shot の pendingRelease）を付けた文言は、'flagged' の機能を根拠にできる。ただし draft の下書きだけ
+//      （透かし付き・pendingFeatures を記録）で、final には作らない・混ざれば検証が失敗する。'planned'・未登録は印があっても不可。
 
 export const SOURCES = {
   device: { real: true, nativeUi: true, label: '実機' },
@@ -34,7 +36,7 @@ export function canUseSource(source, kind, mode = 'final') {
  * 文言が参照する機能が、すべて公開済み（released）か。
  * captionFeatures: 文言が根拠にする機能IDの配列。features: アプリ設定の機能表。
  */
-export function checkClaims(captionFeatures, features) {
+export function checkClaims(captionFeatures, features, { pending = false } = {}) {
   const problems = [];
   if (!Array.isArray(captionFeatures) || captionFeatures.length === 0) {
     problems.push('文言の根拠になる機能（features）が指定されていない');
@@ -43,7 +45,14 @@ export function checkClaims(captionFeatures, features) {
   for (const id of captionFeatures) {
     const f = features[id];
     if (!f) problems.push(`未登録の機能: ${id}`);
-    else if (f.status !== 'released') problems.push(`公開されていない機能（${f.status}）: ${id}`);
+    // 公開前の機能（flagged＝実装済みで公開フラグで隠している）は、公開待ちの印（pendingRelease）を付けた文言だけが draft の下書きに使える。
+    // planned（未実装）は印があっても使えない。final では、印のある文言は公開済みの機能に変わるまで必ず外れる（pipeline.mjs の planOutputs）
+    else if (f.status !== 'released' && !(pending && f.status === 'flagged')) problems.push(`公開されていない機能（${f.status}）: ${id}`);
   }
   return problems;
+}
+
+/** 文言の根拠のうち、まだ公開していない機能（公開待ちの文言を final から外す判断に使う）。 */
+export function unreleasedFeatures(captionFeatures, features) {
+  return (captionFeatures ?? []).filter((id) => features?.[id]?.status !== 'released');
 }

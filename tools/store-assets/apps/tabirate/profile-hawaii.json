@@ -10,7 +10,36 @@
         "width": 440,
         "height": 956,
         "scale": 3
-      }
+      },
+      "bundles": {
+          "multilingual": {
+            "$note": "アプリの多言語の画面は公開フラグ（src/config/feature-flags.ts の SHOW_MULTILINGUAL_UI=false）で止まっている。そのファイルは変えず、撮影用の bundle の中だけ、複製の1行を true にして端末（ブラウザ）の言語に従わせる（engine/drivers/metro-override.cjs）。Web 版は draft 専用",
+            "replace": [
+              {
+                "file": "src/config/feature-flags.ts",
+                "from": "export const SHOW_MULTILINGUAL_UI = false;",
+                "to": "export const SHOW_MULTILINGUAL_UI = true;"
+              }
+            ]
+          },
+          "proplus-preview": {
+            "$note": "Pro+（SHOW_PRO_PLUS=false・未公開）の画面の下書き用。複製の中だけ、入口を出して契約中の扱いにする（開発用ビルドと同じ表示。画面に「開発用ビルド」の注記が入る）。draft の透かし付きの素材専用",
+            "replace": [
+              {
+                "file": "src/config/feature-flags.ts",
+                "from": "export const SHOW_PRO_PLUS = false;",
+                "to": "export const SHOW_PRO_PLUS = true;"
+              },
+              {
+                "file": "src/config/feature-flags.ts",
+                "from": "export const DEV_PRO_PLUS_PREVIEW = __DEV__;",
+                "to": "export const DEV_PRO_PLUS_PREVIEW = true;"
+              }
+            ]
+          }
+        },
+        "languageBundle": "multilingual"
+     
     },
     "ios": {
       "devices": [
@@ -55,7 +84,7 @@
         "id": "converter",
         "route": "/converter",
         "deepLink": "travelratecameraapp:///converter",
-        "waitForText": "手入力で換算",
+        "waitForText": "旅行フォルダがありません",
         "interact": {
           "$note": "金額を実際の画面操作で入力して撮る（アプリの値を外から書き換えない）。18 USD × 見本の固定レート163 = ¥2,934（価格表の Beach Sandals $18.00）。第9回の1回目は 29.9（小数）の入力の後に ¥4,874 の表示が確かめられず飛ばした（Maestro のデバッグの記録は成果物に無く、原因は未確認。小数点の入力が通らなかった可能性）。整数の金額にする。入力の後、見出しを押してキーボードを閉じる",
           "driver": "maestro",
@@ -147,6 +176,41 @@
         "route": "/help",
         "deepLink": "travelratecameraapp:///help",
         "waitForText": "使い方"
+      },
+      {
+        "id": "proplus-map",
+        "route": "/proplus/map",
+        "deepLinkWhenReleased": "travelratecameraapp:///proplus/map",
+        "requiresFeatures": ["proplus-map"],
+        "waitForText": "買い物マップ",
+        "web": {
+          "enabled": false,
+          "reason": "Web 版では地図の画面が開かない（アプリ側の画面が SQLite の読み込みを要し、Web 版の bundle には無い：useSQLiteContext must be used within a SQLiteProvider）。draft の素材は iOS シミュレーター（開発用ビルド）で撮る＝README「Pro+ の画面」",
+          "bundle": "proplus-preview"
+        },
+        "$note": "Pro+（未公開）の画面。公開前は実機・シミュレーターの撮影（ジョブ・plan-ios）に入らない（本番の bundle にこの画面は無く、開くと最初の画面へ戻る）。features の proplus-map を released にすると deepLinkWhenReleased が deepLink として使われる。Web 版の下書きは capture.web.bundles.proplus-preview の bundle で撮る。画面の中身（場所・予定・翻訳の結果）はテストデータが要る＝README「Pro+ の画面」"
+      },
+      {
+        "id": "proplus-schedule",
+        "route": "/proplus/schedule",
+        "deepLinkWhenReleased": "travelratecameraapp:///proplus/schedule",
+        "requiresFeatures": ["proplus-schedule"],
+        "waitForText": "旅行の予定",
+        "web": {
+          "bundle": "proplus-preview"
+        },
+        "$note": "Pro+（未公開）の画面。公開前は実機・シミュレーターの撮影（ジョブ・plan-ios）に入らない（本番の bundle にこの画面は無く、開くと最初の画面へ戻る）。features の proplus-schedule を released にすると deepLinkWhenReleased が deepLink として使われる。Web 版の下書きは capture.web.bundles.proplus-preview の bundle で撮る。画面の中身（場所・予定・翻訳の結果）はテストデータが要る＝README「Pro+ の画面」"
+      },
+      {
+        "id": "proplus-ai-translate",
+        "route": "/proplus/ai-translate",
+        "deepLinkWhenReleased": "travelratecameraapp:///proplus/ai-translate",
+        "requiresFeatures": ["proplus-ai-translation"],
+        "waitForText": "AI翻訳",
+        "web": {
+          "bundle": "proplus-preview"
+        },
+        "$note": "Pro+（未公開）の画面。公開前は実機・シミュレーターの撮影（ジョブ・plan-ios）に入らない（本番の bundle にこの画面は無く、開くと最初の画面へ戻る）。features の proplus-ai-translation を released にすると deepLinkWhenReleased が deepLink として使われる。Web 版の下書きは capture.web.bundles.proplus-preview の bundle で撮る。画面の中身（場所・予定・翻訳の結果）はテストデータが要る＝README「Pro+ の画面」"
       },
       {
         "id": "translation",
