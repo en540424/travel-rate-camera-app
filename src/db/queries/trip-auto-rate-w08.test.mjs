@@ -1096,6 +1096,7 @@ test('hooks の配線（静的）：4つの書く関数が書いた後の読み�
   ok(web.includes('editTripInRows(loadAll(), id, fields, now)'));
   ok(web.includes('changeTripHomeInRowsV8(trips, historyRows, id, plan.values, plan.autoRate, now)'));
   equal((web.match(/\.\.\.\(auto === null \? \{\} : autoTripColumns\(auto\)\),/g) ?? []).length, 2, 'Web の作成の2経路');
+  equal((web.match(/manual_rate: auto === null \? rate : 0,/g) ?? []).length, 2, 'Web の作成の2経路：自動のレートで作る時は manual_rate を 0 にする（INV-21 ①）');
 });
 
 /* ───────────── 静的：T-FX-1・T-FX-2 ───────────── */
