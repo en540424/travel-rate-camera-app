@@ -1504,5 +1504,5 @@ export const th: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.title': 'รูปแบบ CSV',
   'dataManagement.csvFormat.comma': 'คั่นด้วยจุลภาค (จุดทศนิยม “.”)',
   'dataManagement.csvFormat.semicolon': 'คั่นด้วยอัฒภาค (จุลภาคทศนิยม “,”)',
-  'dataManagement.csvFormat.hint': 'เมื่อเปิดใน Excel ของยุโรป ให้เลือกคั่นด้วยอัฒภาค',
+  'dataManagement.csvFormat.hint': 'หากแอปสเปรดชีต (เช่น Excel) ใช้จุลภาค “,” เป็นจุดทศนิยม ให้เลือกคั่นด้วยอัฒภาค',
 };

@@ -433,35 +433,165 @@ test('(H) 静的：csv-export-core.ts は import を持たない・csv-export-se
   deepEqual(sImports, ['react-native']);
 });
 
-test('(H) 静的：data-management.tsx の配線（フラグが真の時だけ選びを出す・読む・保存する。書き出しの形式は resolveCsvFormat の結果。全削除の処理に触れない）', () => {
+/** 画面の構文木：関数（関数宣言）の本文を返す */
+function functionBody(sf, name) {
+  let body = null;
+  const visit = (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === name) body = node.body.getText(sf);
+    if (body == null) ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return body;
+}
+/** 画面の構文木：<SettingRow label={t('…csvFormat.<key>')} …> の属性（label・value・onPress の式の文字列） */
+function settingRowAttrs(sf, labelKey) {
+  const found = [];
+  const visit = (node) => {
+    if ((ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && node.tagName.getText(sf) === 'SettingRow') {
+      const attrs = Object.fromEntries(node.attributes.properties.filter(ts.isJsxAttribute).map((x) => [x.name.text, x.initializer?.getText(sf) ?? '']));
+      if ((attrs.label ?? '').includes(labelKey)) found.push(attrs);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+}
+
+test('(H) 静的：data-management.tsx の配線（フラグが真の時だけ選びを出す・読む。書き出しの形式は選びの object から。全削除の処理に触れない）', () => {
   const raw = read('app', 'data-management.tsx');
   const src = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   ok(/import \{ REGION_FORMAT, REGIONAL_FORMATS \} from '@\/i18n\/region-format';/.test(src));
-  ok(/loadCsvFormat, saveCsvFormat \} from '@\/lib\/csv-format-preference'/.test(src));
-  ok(src.includes('enabled: REGIONAL_FORMATS,'), 'enabled は公開フラグ');
-  ok(src.includes('decimalSeparator: REGION_FORMAT.separators.decimal,'), '端末の小数点は起動の時に決まる定数から');
-  ok(src.includes('format: csvFormat,'), 'buildHistoryCsv の format は resolveCsvFormat の結果');
-  ok(src.includes('if (REGIONAL_FORMATS) void loadCsvFormat(REGIONAL_FORMATS).then(setSavedCsvFormat);'), '読むのはフラグが真の時だけ');
-  ok(src.includes('void saveCsvFormat(REGIONAL_FORMATS, format);'));
-  ok(src.includes('{REGIONAL_FORMATS && SHOW_PRO && Platform.OS !== \'web\' && ('), '選びの表示はフラグが真の時だけ');
+  ok(/import \{ createCsvFormatChoice \} from '@\/lib\/csv-format-preference';/.test(src));
+  ok(src.includes('createCsvFormatChoice(REGIONAL_FORMATS, REGION_FORMAT.separators.decimal)'), 'enabled は公開フラグ・端末の小数点は起動の時に決まる定数から');
+  ok(src.includes('if (REGIONAL_FORMATS) void csvChoice.load()'), '読むのはフラグが真の時だけ');
+  ok(src.includes('const format = REGIONAL_FORMATS ? await csvChoice.formatForExport() : csvChoice.current();'), '書き出しの形式：フラグが真なら読みの終わりを待つ・偽なら待たない');
+  ok(/^\s+format,$/m.test(src), 'buildHistoryCsv の format は上の値');
+  ok(src.includes("{REGIONAL_FORMATS && SHOW_PRO && Platform.OS !== 'web' && ("), '選びの表示はフラグが真の時だけ');
   for (const k of ['title', 'comma', 'semicolon', 'hint']) equal((src.match(new RegExp(`dataManagement\\.csvFormat\\.${k}`, 'g')) ?? []).length, 1, k);
-  ok(!/Storage|expo-sqlite/.test(src), '画面は kv を直に触らない');
-  // 選びの行は2つだけ・どちらも chooseCsvFormat を呼ぶ
-  equal((src.match(/chooseCsvFormat\(/g) ?? []).length, 3, '定義1・呼び出し2');
-  // 全削除の処理（handleClearAll）の本文は変えていない
+  ok(!/Storage|expo-sqlite|loadCsvFormat|saveCsvFormat|resolveCsvFormat/.test(src), '画面は kv・保存・既定の決め方を直に触らない（選びの object を通す）');
   ok(raw.includes('function handleClearAll'));
+});
+
+test('(H) 静的（構文木）：chooseCsvFormat は選びを記録して画面の状態を変える（S07）。2つの行の ✓ は自分の形式にだけ付く（S08）', () => {
+  const sf = ts.createSourceFile('d.tsx', read('app', 'data-management.tsx'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const body = functionBody(sf, 'chooseCsvFormat').replace(/\/\/.*$/gm, '');
+  deepEqual(
+    body.split('\n').map((l) => l.trim()).filter((l) => l !== '' && l !== '{' && l !== '}'),
+    ['csvChoice.choose(format);', 'setCsvFormat(csvChoice.current());'],
+    'chooseCsvFormat：選びを記録（保存を呼ぶ）→ 画面の状態を更新',
+  );
+  for (const [key, mine, other] of [['comma', 'comma', 'semicolon'], ['semicolon', 'semicolon', 'comma']]) {
+    const rows = settingRowAttrs(sf, `dataManagement.csvFormat.${key}`);
+    equal(rows.length, 1, `${key} の行は1つ`);
+    equal(rows[0].value.replace(/\s+/g, ' '), `{csvFormat === '${mine}' ? '✓' : undefined}`, `${key}: ✓ は自分の形式の時だけ`);
+    equal(rows[0].onPress.replace(/\s+/g, ' '), `{() => chooseCsvFormat('${mine}')}`, `${key}: 押すと自分の形式を選ぶ`);
+    ok(!rows[0].value.includes(other) && !rows[0].onPress.includes(other));
+  }
+});
+
+test('(H) 静的（構文木）：構文木の検査自体の試験（選びの行・本文を取り違えた物を見つける）', () => {
+  const src = read('app', 'data-management.tsx')
+    .replace("value={csvFormat === 'comma' ? '✓' : undefined}", "value={csvFormat === 'semicolon' ? '✓' : undefined}");
+  const sf = ts.createSourceFile('d.tsx', src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  notEqual(settingRowAttrs(sf, 'dataManagement.csvFormat.comma')[0].value.replace(/\s+/g, ' '), "{csvFormat === 'comma' ? '✓' : undefined}");
+  ok(functionBody(sf, 'chooseCsvFormat').includes('csvChoice.choose(format);'));
+  equal(functionBody(sf, 'noSuchFunction'), null);
+});
+
+// ─── (G2) 選びの object：読み込みを待つ・フラグが偽なら何もしない ───────────────
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test('(G) createCsvFormatChoice：フラグが偽は kv に触れない・待たない・いつも comma（load の前も後も・選んでも）', async () => {
+  stored = 'semicolon';
+  for (const decimal of ['.', ',', null]) {
+    const c = PREF.createCsvFormatChoice(false, decimal);
+    equal(c.current(), 'comma');
+    await c.load();
+    c.choose('semicolon');
+    equal(c.current(), 'comma');
+    equal(await c.formatForExport(), 'comma');
+  }
+  equal(calls.get, 0);
+  equal(calls.set, 0);
+  equal(stored, 'semicolon');
+});
+
+test('(G) createCsvFormatChoice：書き出しの時に読みが終わっていなければ、終わりを待ってから形式を決める（読み終わる前に書き出しを押した窓を作らない）', async () => {
+  let release;
+  globalThis.__kv.get = async () => {
+    calls.get++;
+    await new Promise((resolve) => { release = resolve; });
+    return 'comma';
+  };
+  try {
+    // 端末の小数点が「,」の地域：既定は semicolon。保存済みは comma
+    const c = PREF.createCsvFormatChoice(true, ',');
+    equal(c.current(), 'semicolon', '読む前の既定');
+    void c.load();
+    let settled = null;
+    const exporting = c.formatForExport().then((f) => { settled = f; });
+    await tick();
+    equal(settled, null, '読みが終わるまで書き出しの形式は決まらない（待っている）');
+    equal(c.current(), 'semicolon', '読み込み中の同期の値は既定のまま');
+    release();
+    await exporting;
+    equal(settled, 'comma', '読み終わった後の保存済みの値で決まる（既定の semicolon にならない）');
+    equal(c.current(), 'comma');
+  } finally {
+    globalThis.__kv.get = async () => { calls.get++; if (failMode) throw new Error('kv failed'); return stored; };
+  }
+});
+
+test('(G) createCsvFormatChoice：読み込みの途中で選んだ値が、遅れて届いた保存済みの値より優先される。読み込み前の書き出しは待たない', async () => {
+  let release;
+  globalThis.__kv.get = async () => { calls.get++; await new Promise((resolve) => { release = resolve; }); return 'comma'; };
+  try {
+    const c = PREF.createCsvFormatChoice(true, '.');
+    equal(await c.formatForExport(), 'comma', 'load していなければ待つ物が無い（既定）');
+    void c.load();
+    c.choose('semicolon');
+    release();
+    equal(await c.formatForExport(), 'semicolon');
+    equal(c.current(), 'semicolon');
+    deepEqual(calls.setArgs, [[PREF.CSV_FORMAT_STORAGE_KEY, 'semicolon']]);
+  } finally {
+    globalThis.__kv.get = async () => { calls.get++; if (failMode) throw new Error('kv failed'); return stored; };
+  }
+});
+
+test('(G) createCsvFormatChoice：保存済みの値を読む・壊れた値は既定（端末の小数点）・選ぶと保存して次の読みで戻る', async () => {
+  for (const [raw, decimal, want] of [['semicolon', '.', 'semicolon'], ['comma', ',', 'comma'], ['x', ',', 'semicolon'], [null, '.', 'comma'], [undefined, ',', 'semicolon']]) {
+    stored = raw;
+    const c = PREF.createCsvFormatChoice(true, decimal);
+    await c.load();
+    equal(c.current(), want, `${String(raw)} ${decimal}`);
+    equal(await c.formatForExport(), want);
+  }
+  stored = null;
+  const c1 = PREF.createCsvFormatChoice(true, ',');
+  c1.choose('comma');
+  await tick();
+  equal(stored, 'comma');
+  const c2 = PREF.createCsvFormatChoice(true, ',');
+  await c2.load();
+  equal(c2.current(), 'comma');
 });
 
 test('(H) 辞書：dataManagement.csvFormat の4キーが13言語にある（ja は設計書の文）・値は空でなく補間名を持たない', () => {
   equal(ja['dataManagement.csvFormat.title'], 'CSV の形式');
   equal(ja['dataManagement.csvFormat.comma'], 'カンマ区切り（小数点「.」）');
   equal(ja['dataManagement.csvFormat.semicolon'], 'セミコロン区切り（小数点「,」）');
-  equal(ja['dataManagement.csvFormat.hint'], 'ヨーロッパの Excel で開く時はセミコロン区切りを選びます');
+  equal(ja['dataManagement.csvFormat.hint'], '表計算アプリ（Excel など）の小数点が「,」の時は、セミコロン区切りを選びます');
   for (const [lang, dict] of Object.entries(DICTIONARIES)) {
     for (const k of ['title', 'comma', 'semicolon', 'hint']) {
       const v = dict[`dataManagement.csvFormat.${k}`];
       ok(typeof v === 'string' && v.trim() !== '' && !/\{/.test(v), `${lang} ${k}`);
     }
+    // ヒントは地域の名前（ヨーロッパなど）でなく、表計算の小数点の設定で言う（小数点が「,」の他の地域の利用者が自分に関係ないと読まないように）
+    const hint = dict['dataManagement.csvFormat.hint'];
+    ok(!/ヨーロッパ|Europe|Europa|Europ|欧洲|歐洲|유럽|ยุโรป|châu Âu|Eropa|Euro/i.test(hint), `${lang}: ヒントに地域の名前を入れない`);
+    ok(/[,，]/.test(hint.replace(/[（）()]/g, '')) && /Excel/.test(hint), `${lang}: ヒントは Excel の小数点の「,」で言う`);
     notEqual(dict['dataManagement.csvFormat.comma'], dict['dataManagement.csvFormat.semicolon'], `${lang}: 2つの選択が同じ文でない`);
   }
   equal(Object.keys(DICTIONARIES).length, 13);

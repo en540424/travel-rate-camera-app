@@ -1504,5 +1504,5 @@ export const ko: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.title': 'CSV 형식',
   'dataManagement.csvFormat.comma': '쉼표 구분(소수점 “.”)',
   'dataManagement.csvFormat.semicolon': '세미콜론 구분(소수점 “,”)',
-  'dataManagement.csvFormat.hint': '유럽의 Excel에서 열 때는 세미콜론 구분을 선택하세요',
+  'dataManagement.csvFormat.hint': '스프레드시트 앱(Excel 등)의 소수점이 “,”이면 세미콜론 구분을 선택하세요',
 };

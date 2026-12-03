@@ -1504,5 +1504,5 @@ export const id: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.title': 'Format CSV',
   'dataManagement.csvFormat.comma': 'Dipisahkan koma (titik desimal “.”)',
   'dataManagement.csvFormat.semicolon': 'Dipisahkan titik koma (koma desimal “,”)',
-  'dataManagement.csvFormat.hint': 'Pilih pemisah titik koma saat membuka di Excel di Eropa',
+  'dataManagement.csvFormat.hint': 'Jika aplikasi spreadsheet Anda (misalnya Excel) memakai koma “,” sebagai pemisah desimal, pilih pemisah titik koma',
 };

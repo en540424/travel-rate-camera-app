@@ -1504,5 +1504,5 @@ export const fr: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.title': 'Format CSV',
   'dataManagement.csvFormat.comma': 'Séparé par des virgules (séparateur décimal «.»)',
   'dataManagement.csvFormat.semicolon': 'Séparé par des points-virgules (séparateur décimal «,»)',
-  'dataManagement.csvFormat.hint': 'Pour ouvrir le fichier dans Excel en Europe, choisissez les points-virgules',
+  'dataManagement.csvFormat.hint': 'Si votre tableur (comme Excel) utilise la virgule «,» comme séparateur décimal, choisissez les points-virgules',
 };

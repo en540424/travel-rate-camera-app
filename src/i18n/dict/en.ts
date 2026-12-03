@@ -1507,5 +1507,5 @@ export const en: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.title': 'CSV format',
   'dataManagement.csvFormat.comma': 'Comma-separated (decimal point “.”)',
   'dataManagement.csvFormat.semicolon': 'Semicolon-separated (decimal comma “,”)',
-  'dataManagement.csvFormat.hint': 'Choose semicolon-separated when opening in Excel in Europe',
+  'dataManagement.csvFormat.hint': 'If your spreadsheet app (such as Excel) uses a decimal comma “,”, choose semicolon-separated',
 };

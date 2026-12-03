@@ -9,7 +9,7 @@
  * `region-format.ts` は `@/config/feature-flags`（`__DEV__`）・`expo-localization`（native の読み取りファイルが import）を使うので、
  * 解決フックでその2つだけを差し替え、`./region-format-device` は読み込みごとに Node 用（空）か native 用かを選んで、**実際にモジュールを読み込んで**確かめる。
  */
-import { deepEqual, equal, ok } from 'node:assert/strict';
+import { deepEqual, equal, ok, throws } from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { register } from 'node:module';
 import { join } from 'node:path';
@@ -121,6 +121,27 @@ test('フラグが偽：読み取りが例外でも（module が無い Build）�
 });
 
 // ─── (2) フラグが真：起動の時に1回だけ読む ────────────────────────────────────
+
+test('REGION_FORMAT は凍らせてある（入れ子の separators も）。書き換えられない・読み直し（?case=N）で地域を差し替える仕組みは壊れない', async () => {
+  for (const regional of [false, true]) {
+    for (const tag of ['ja-JP', 'de-DE', 'en-US']) {
+      const mod = await load({ regional, locales: [deviceLocale(tag)], calendars: CAL });
+      ok(Object.isFrozen(mod.REGION_FORMAT), `${regional} ${tag}: REGION_FORMAT`);
+      ok(Object.isFrozen(mod.REGION_FORMAT.separators), `${regional} ${tag}: separators`);
+      throws(() => { mod.REGION_FORMAT.clock = '12h'; }, TypeError);
+      throws(() => { mod.REGION_FORMAT.separators.decimal = ','; }, TypeError);
+      throws(() => { mod.REGION_FORMAT.firstWeekday = 3; }, TypeError);
+      equal(mod.getRegionFormat(), mod.REGION_FORMAT);
+    }
+  }
+  // 凍らせても、読み直した別の読み込みは地域ごとの別の値（差し替えの仕組みが壊れない）
+  const de = await load({ regional: true, locales: [deviceLocale('de-DE')], calendars: CAL });
+  const jp = await load({ regional: true, locales: [deviceLocale('ja-JP')], calendars: CAL });
+  equal(de.REGION_FORMAT.separators.decimal, ',');
+  equal(jp.REGION_FORMAT.separators.decimal, '.');
+  // 既定の定数も凍る（フラグが偽の REGION_FORMAT は既定の定数そのもの）
+  ok(Object.isFrozen(R.DEFAULT_REGION_FORMAT) && Object.isFrozen(R.DEFAULT_REGION_FORMAT.separators));
+});
 
 test('フラグが真（地域の書式の公開フラグ・開発の Build のどちらでも）：起動の時に1回だけ読み、ドイツの区切りが表示に出る', async () => {
   for (const flags of [{ regional: true }, { dev: true }, { regional: true, dev: true }]) {

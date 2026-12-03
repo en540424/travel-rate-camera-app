@@ -1504,5 +1504,5 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.title': 'CSV 格式',
   'dataManagement.csvFormat.comma': '逗號分隔（小數點「.」）',
   'dataManagement.csvFormat.semicolon': '分號分隔（小數點「,」）',
-  'dataManagement.csvFormat.hint': '在歐洲的 Excel 開啟時，請選擇分號分隔',
+  'dataManagement.csvFormat.hint': '如果試算表 App（如 Excel）的小數點是「,」，請選擇分號分隔',
 };

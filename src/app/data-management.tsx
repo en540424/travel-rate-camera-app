@@ -16,10 +16,9 @@ import {
   buildHistoryCsv,
   type CsvFormat,
   csvLabelsFromTranslator,
-  resolveCsvFormat,
   withUtf8Bom,
 } from '@/lib/csv-export-core';
-import { loadCsvFormat, saveCsvFormat } from '@/lib/csv-format-preference';
+import { createCsvFormatChoice } from '@/lib/csv-format-preference';
 import { shareCsv, type CsvShareResult } from '@/lib/csv-export-service';
 import { color, radius, shadow } from '@/theme/tokens';
 import { roundInHomeCurrency } from '@/utils/home-currency-core';
@@ -48,20 +47,16 @@ export default function DataManagementScreen() {
   const isPro = useIsPro();
   const [tripCount, setTripCount] = useState(0);
   const [isExporting, setIsExporting] = useState(false);
-  // CSV の形式（G7）。公開フラグが偽の間は選びを出さず・kv を読まず、いつも comma（今のバイト）
-  const [savedCsvFormat, setSavedCsvFormat] = useState<CsvFormat | null>(null);
-  const csvFormat = resolveCsvFormat({
-    enabled: REGIONAL_FORMATS,
-    saved: savedCsvFormat,
-    decimalSeparator: REGION_FORMAT.separators.decimal,
-  });
+  // CSV の形式（G7）。公開フラグが偽の間は選びを出さず・kv を読まず・待たず、いつも comma（今のバイト）
+  const [csvChoice] = useState(() => createCsvFormatChoice(REGIONAL_FORMATS, REGION_FORMAT.separators.decimal));
+  const [csvFormat, setCsvFormat] = useState<CsvFormat>(() => csvChoice.current());
 
   useFocusEffect(
     useCallback(() => {
       reload();
       loadTrips().then((list) => setTripCount(list.length)).catch(() => {});
-      if (REGIONAL_FORMATS) void loadCsvFormat(REGIONAL_FORMATS).then(setSavedCsvFormat);
-    }, [loadTrips, reload]),
+      if (REGIONAL_FORMATS) void csvChoice.load().then(() => setCsvFormat(csvChoice.current()));
+    }, [csvChoice, loadTrips, reload]),
   );
 
   // 件数は表示用の最新500件（`history`）ではなく、DB集計の全件（`budgetTotals`）から出す。
@@ -133,8 +128,8 @@ export default function DataManagementScreen() {
 
   /** CSV の形式を選ぶ（公開フラグが真の時だけ呼ばれる。保存は端末の kv に1つ） */
   function chooseCsvFormat(format: CsvFormat) {
-    setSavedCsvFormat(format);
-    void saveCsvFormat(REGIONAL_FORMATS, format);
+    csvChoice.choose(format);
+    setCsvFormat(csvChoice.current());
   }
 
   /** 実際の書き出し・共有。件数の確認は`handleExportCsv`側で済ませてから呼ぶ */
@@ -146,6 +141,8 @@ export default function DataManagementScreen() {
       // CSV の組み立て・共有の失敗（基準通貨の配線漏れの throw を含む）は「書き出せませんでした」へ流す
       // （未処理の Promise にして、利用者に何も出ないまま終わらせない。GX-06 段階 c-3）
       let result: CsvShareResult;
+      // 形式：フラグが偽なら待たずに comma。真なら、選びの読み込みが終わっていなければ終わりを待ってから決める（読みは失敗しても例外にならない）
+      const format = REGIONAL_FORMATS ? await csvChoice.formatForExport() : csvChoice.current();
       try {
         const csv = withUtf8Bom(
           buildHistoryCsv(
@@ -170,7 +167,7 @@ export default function DataManagementScreen() {
               categoryLabelOf: (slug) => t(categoryLabelKey(slug)),
               ...csvLabelsFromTranslator(t),
               roundInHome: roundInHomeCurrency,
-              format: csvFormat,
+              format,
             },
           ),
         );

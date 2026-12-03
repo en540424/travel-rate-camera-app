@@ -1504,5 +1504,5 @@ export const de: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.title': 'CSV-Format',
   'dataManagement.csvFormat.comma': 'Durch Kommas getrennt (Dezimalpunkt „.“)',
   'dataManagement.csvFormat.semicolon': 'Durch Semikolons getrennt (Dezimalkomma „,“)',
-  'dataManagement.csvFormat.hint': 'Wähle „Durch Semikolons getrennt“, wenn du die Datei in Excel in Europa öffnest',
+  'dataManagement.csvFormat.hint': 'Wenn deine Tabellenkalkulation (z. B. Excel) das Komma „,“ als Dezimaltrennzeichen verwendet, wähle „Durch Semikolons getrennt“',
 };

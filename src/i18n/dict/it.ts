@@ -1507,5 +1507,5 @@ export const it: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.title': 'Formato CSV',
   'dataManagement.csvFormat.comma': 'Separato da virgole (separatore decimale “.”)',
   'dataManagement.csvFormat.semicolon': 'Separato da punti e virgola (separatore decimale “,”)',
-  'dataManagement.csvFormat.hint': 'Per aprirlo in Excel in Europa, scegli punto e virgola',
+  'dataManagement.csvFormat.hint': 'Se la tua app per fogli di calcolo (come Excel) usa la virgola “,” come separatore decimale, scegli punto e virgola',
 };

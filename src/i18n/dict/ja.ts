@@ -1507,7 +1507,7 @@ export const ja = {
   'dataManagement.csvFormat.title': 'CSV の形式',
   'dataManagement.csvFormat.comma': 'カンマ区切り（小数点「.」）',
   'dataManagement.csvFormat.semicolon': 'セミコロン区切り（小数点「,」）',
-  'dataManagement.csvFormat.hint': 'ヨーロッパの Excel で開く時はセミコロン区切りを選びます',
+  'dataManagement.csvFormat.hint': '表計算アプリ（Excel など）の小数点が「,」の時は、セミコロン区切りを選びます',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;
