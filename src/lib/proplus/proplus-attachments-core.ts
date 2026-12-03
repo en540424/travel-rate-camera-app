@@ -1,0 +1,178 @@
+/**
+ * PP-07 添付の操作と上限の判定（純粋関数）。設計書 §5-2 の `Attachment`・§5-3（添付の追加・削除の順）・§5-7（上限）・INV-17。
+ *
+ * - ここは JSON の中の行だけを扱う。**ファイルの操作は保存の層（W-13）**：
+ *   追加 = ①`checkAttachmentLimits` ②ファイルを `.part` へ写して置く ③`addAttachment` で JSON を保存 ④③が失敗したら②のファイルを消す。
+ *   削除 = `deleteAttachment` で JSON を保存 → **保存できた後で**返された `relPath` のファイルを消す（データを先に、ファイルを後に）
+ * - 添付のパスは `attachments/<id>.<ext>` の**相対パス**だけ（絶対パス・`..`・別の場所を指す形は拒む）
+ * - 数値の上限は `src/config/proplus-limits.ts` の1か所
+ * - 文言を作らない（失敗は `ProPlusIssue`）
+ */
+import { PROPLUS_LIMITS } from '@/config/proplus-limits';
+
+import {
+  fail, isLive, trimmed,
+  type Attachment, type AttachmentKind, type AttachmentOwner, type ProPlusIssue, type ProPlusLoadStatus, type ProPlusStateV2, type V2Result,
+} from './proplus-v2-core';
+import type { Clock } from './proplus-store-core';
+
+export const ATTACHMENT_DIR = 'attachments/';
+
+const KINDS: readonly AttachmentKind[] = ['image', 'pdf', 'file', 'url'];
+
+/** `attachments/<id>.<ext>` を作る。拡張子は英数字だけ（小文字）にして残す。無ければ `bin` */
+export function attachmentRelPath(id: string, ext: string): string {
+  const e = ext.replace(/^\./, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+  return `${ATTACHMENT_DIR}${id}.${e || 'bin'}`;
+}
+
+/**
+ * 添付の相対パスの検査（INV-17）：`attachments/` で始まり、その下にフォルダを作らず、`..`・`\`・`:`・絶対パス・
+ * 制御文字・先頭が `.` のファイル名を含まない
+ */
+export function isValidAttachmentRelPath(p: unknown): p is string {
+  if (typeof p !== 'string' || !p.startsWith(ATTACHMENT_DIR)) return false;
+  const name = p.slice(ATTACHMENT_DIR.length);
+  if (name === '' || name.startsWith('.') || name.includes('..')) return false;
+  return /^[A-Za-z0-9._-]+$/.test(name);
+}
+
+/** `https:` の URL だけ（`url` の種類） */
+export function isHttpsUrl(u: unknown): u is string {
+  if (typeof u !== 'string' || u.length === 0 || u.length > PROPLUS_LIMITS.attachmentUrlMax) return false;
+  try {
+    return new URL(u).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/** 生きている添付の、旅行ごとの合計バイト数 */
+export function tripAttachmentBytes(attachments: readonly Attachment[], tripId: number): number {
+  let sum = 0;
+  for (const a of attachments) if (isLive(a) && a.tripId === tripId && typeof a.byteSize === 'number') sum += a.byteSize;
+  return sum;
+}
+
+/** 上限の判定（追加の前にファイルを写すか決めるために単独でも呼べる）。問題の一覧を返す（空なら追加できる） */
+export function checkAttachmentLimits(
+  s: Pick<ProPlusStateV2, 'attachments'>,
+  q: { tripId: number; owner: AttachmentOwner; kind: AttachmentKind; byteSize: number | null },
+): ProPlusIssue[] {
+  const issues: ProPlusIssue[] = [];
+  const q0 = q.owner;
+  const sameOwnerRow = (a: Attachment): boolean => {
+    if (q0.type === 'trip') return a.owner.type === 'trip' && a.tripId === q.tripId;
+    return a.owner.type !== 'trip' && a.owner.type === q0.type && a.owner.id === q0.id;
+  };
+  const count = s.attachments.filter((a) => isLive(a) && sameOwnerRow(a)).length;
+  if (count >= PROPLUS_LIMITS.attachmentsPerOwner) issues.push({ code: 'attachment.tooManyForOwner', params: { max: PROPLUS_LIMITS.attachmentsPerOwner } });
+  if (q.kind !== 'url' && typeof q.byteSize === 'number') {
+    const max = q.kind === 'image' ? PROPLUS_LIMITS.imageMaxBytes : PROPLUS_LIMITS.fileMaxBytes;
+    if (q.byteSize > max) issues.push({ code: 'attachment.fileTooLarge', params: { maxBytes: max } });
+    if (tripAttachmentBytes(s.attachments, q.tripId) + q.byteSize > PROPLUS_LIMITS.attachmentsPerTripMaxBytes) {
+      issues.push({ code: 'attachment.tripTotalTooLarge', params: { maxBytes: PROPLUS_LIMITS.attachmentsPerTripMaxBytes } });
+    }
+  }
+  return issues;
+}
+
+export type AttachmentInput = {
+  /** 先にファイルを `attachments/<id>.<ext>` へ置く時は、その id を渡す（`relPath` が `attachments/<id>.` で始まる必要がある） */
+  id?: string;
+  tripId: number;
+  owner: AttachmentOwner;
+  kind: AttachmentKind;
+  title: string;
+  relPath?: string | null;
+  url?: string | null;
+  mime?: string | null;
+  byteSize?: number | null;
+};
+
+export function addAttachment(s: ProPlusStateV2, input: AttachmentInput, clock: Clock): V2Result<Attachment> {
+  if (typeof input.tripId !== 'number' || !Number.isFinite(input.tripId)) return fail('attachment.tripInvalid');
+  if (!KINDS.includes(input.kind)) return fail('attachment.kindInvalid');
+  const issues: ProPlusIssue[] = [];
+
+  const o = input.owner;
+  if (o?.type === 'event') {
+    const ev = s.events.find((e) => e.id === o.id && isLive(e));
+    if (!ev) issues.push({ code: 'attachment.ownerNotFound' });
+    else if (ev.tripId !== input.tripId) issues.push({ code: 'attachment.ownerTripMismatch' });
+  } else if (o?.type === 'note') {
+    const n = s.notes.find((x) => x.id === o.id && isLive(x));
+    if (!n) issues.push({ code: 'attachment.ownerNotFound' });
+    else if (n.tripId !== input.tripId) issues.push({ code: 'attachment.ownerTripMismatch' });
+  } else if (o?.type === 'listItem') {
+    const i = s.listItems.find((x) => x.id === o.id && isLive(x));
+    if (!i) issues.push({ code: 'attachment.ownerNotFound' });
+    else if (i.tripId !== null && i.tripId !== input.tripId) issues.push({ code: 'attachment.ownerTripMismatch' });
+  } else if (o?.type !== 'trip') {
+    issues.push({ code: 'attachment.ownerNotFound' });
+  }
+
+  const title = trimmed(input.title);
+  if (title === '') issues.push({ code: 'attachment.titleRequired' });
+  else if (title.length > PROPLUS_LIMITS.attachmentTitleMax) issues.push({ code: 'attachment.titleTooLong', params: { max: PROPLUS_LIMITS.attachmentTitleMax } });
+
+  const id = input.id ?? clock.newId();
+  let relPath: string | null = null;
+  let url: string | null = null;
+  let byteSize: number | null = null;
+  if (input.kind === 'url') {
+    if (!isHttpsUrl(input.url)) issues.push({ code: 'attachment.urlInvalid' });
+    else url = input.url;
+    if (input.relPath) issues.push({ code: 'attachment.pathInvalid' });
+  } else {
+    const p = input.relPath;
+    const live = s.attachments.some((a) => isLive(a) && a.relPath === p);
+    if (!isValidAttachmentRelPath(p) || live || (input.id !== undefined && !p.startsWith(`${ATTACHMENT_DIR}${id}.`))) issues.push({ code: 'attachment.pathInvalid' });
+    else relPath = p;
+    if (input.url) issues.push({ code: 'attachment.urlInvalid' });
+    if (typeof input.byteSize !== 'number' || !Number.isInteger(input.byteSize) || input.byteSize <= 0) issues.push({ code: 'attachment.sizeInvalid' });
+    else byteSize = input.byteSize;
+  }
+  issues.push(...checkAttachmentLimits(s, { tripId: input.tripId, owner: input.owner, kind: input.kind, byteSize }));
+  if (issues.length) return fail(...issues);
+
+  const now = clock.now();
+  const a: Attachment = {
+    id, createdAt: now, updatedAt: now, deletedAt: null,
+    tripId: input.tripId, owner: input.owner, kind: input.kind, title, relPath, url, mime: input.mime ?? null, byteSize,
+  };
+  return { ok: true, state: { ...s, attachments: [...s.attachments, a] }, value: a };
+}
+
+/** 論理削除。値は消すファイルの相対パス（`url` なら null）。**JSON を保存できた後で**ファイルを消す（INV-17） */
+export function deleteAttachment(s: ProPlusStateV2, id: string, clock: Clock): V2Result<{ relPath: string | null }> {
+  const cur = s.attachments.find((a) => a.id === id && isLive(a));
+  if (!cur) return fail('attachment.notFound');
+  const now = clock.now();
+  return {
+    ok: true,
+    state: { ...s, attachments: s.attachments.map((a) => (a.id === id ? { ...a, deletedAt: now, updatedAt: now } : a)) },
+    value: { relPath: cur.relPath },
+  };
+}
+
+/** 掃除で、消さずに待つ時間（追加の途中のファイルを消さないため）。ミリ秒 */
+export const ATTACHMENT_CLEANUP_GRACE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 掃除の対象：`attachments/` の中で、生きている添付の `relPath` に無く、更新日時が24時間より前のファイル（設計書 §5-3）。
+ * **読み込みが `ok` の時だけ**動かす（`empty`・`blocked`・読み込み中は空を返す。空の状態を正として全部のファイルを消さないため：INV-23）。
+ * 更新日時を読めないファイル（null）は消さない。ファイルの列挙と削除は保存の層（W-13）。
+ */
+export function planAttachmentCleanup(
+  s: Pick<ProPlusStateV2, 'attachments'>,
+  loadStatus: ProPlusLoadStatus,
+  files: readonly { relPath: string; modifiedAtMs: number | null }[],
+  nowMs: number,
+): string[] {
+  if (loadStatus.status !== 'ok') return [];
+  const used = new Set(s.attachments.filter(isLive).map((a) => a.relPath).filter((p): p is string => p !== null));
+  return files
+    .filter((f) => !used.has(f.relPath) && f.modifiedAtMs !== null && nowMs - f.modifiedAtMs > ATTACHMENT_CLEANUP_GRACE_MS)
+    .map((f) => f.relPath);
+}

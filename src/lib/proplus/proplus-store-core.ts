@@ -38,22 +38,44 @@ export type OpContext = Clock & { t: TypedTranslator };
 
 export type OpResult<T> = { ok: true; state: ProPlusState; value: T; warnings?: string[] } | { ok: false; errors: string[] };
 
+/**
+ * v1 から来た3配列（場所・紐付け・予定）の形の検査。**v1 の検査と版 2 の検査が同じものを呼ぶ**（版 2 で厳しくすると、
+ * v1 の検査を通って移行したデータが版 2 の読み込みで `invalid` になり `blocked` で固定されるため。設計書 §5-2・INV-15）。
+ * 検査の強さを変えない（今は場所が `id`・`name`、紐付けが `historyId`・`placeId`、予定が `id`・`tripId`・`startsLocal` を見るだけ）。
+ */
+export function hasValidV1Arrays(r: { places?: unknown; links?: unknown; events?: unknown }): boolean {
+  if (!Array.isArray(r.places) || !Array.isArray(r.links) || !Array.isArray(r.events)) return false;
+  const placeOk = r.places.every((p) => p && typeof p.id === 'string' && typeof p.name === 'string');
+  const linkOk = r.links.every((l) => l && typeof l.historyId === 'number' && typeof l.placeId === 'string');
+  const eventOk = r.events.every((e) => e && typeof e.id === 'string' && typeof e.tripId === 'number' && typeof e.startsLocal === 'string');
+  return placeOk && linkOk && eventOk;
+}
+
 /** 保存ファイルの中身を検査する。版が新しい・形が違う時は理由を返し、呼び出し側は上書きしない。 */
 export function parseProPlusState(raw: unknown): { ok: true; state: ProPlusState } | { ok: false; reason: 'newer_version' | 'invalid' } {
   if (!raw || typeof raw !== 'object') return { ok: false, reason: 'invalid' };
   const r = raw as Partial<ProPlusState> & { version?: unknown };
   if (typeof r.version !== 'number') return { ok: false, reason: 'invalid' };
   if (r.version > PROPLUS_STATE_VERSION) return { ok: false, reason: 'newer_version' };
-  if (!Array.isArray(r.places) || !Array.isArray(r.links) || !Array.isArray(r.events)) return { ok: false, reason: 'invalid' };
-  const placeOk = r.places.every((p) => p && typeof p.id === 'string' && typeof p.name === 'string');
-  const linkOk = r.links.every((l) => l && typeof l.historyId === 'number' && typeof l.placeId === 'string');
-  const eventOk = r.events.every((e) => e && typeof e.id === 'string' && typeof e.tripId === 'number' && typeof e.startsLocal === 'string');
-  if (!placeOk || !linkOk || !eventOk) return { ok: false, reason: 'invalid' };
-  return { ok: true, state: { version: PROPLUS_STATE_VERSION, places: r.places, links: r.links, events: r.events } };
+  if (!hasValidV1Arrays(r)) return { ok: false, reason: 'invalid' };
+  return { ok: true, state: { version: PROPLUS_STATE_VERSION, places: r.places as Place[], links: r.links as RecordPlaceLink[], events: r.events as TripEvent[] } };
 }
 
-export function hasAnyProPlusData(s: ProPlusState): boolean {
-  return s.places.some((p) => p.deletedAt === null) || s.events.some((e) => e.deletedAt === null);
+/** 「生きている行を数える」ための最小の形（版 2 の新しい4種類もこれを満たす） */
+type MaybeLiveRow = { deletedAt: string | null };
+
+/**
+ * 失効の時に「閲覧のみ」にするかの判定に使う、Pro+ のデータの有無（INV-14）。
+ * 版 1 の状態（場所・予定だけ）では今までと同じ結果。版 2 の状態では、メモ・持ち物と買い物・リマインダー・添付の生きている行も数える
+ * （広げないと、持ち物だけを持つ人が失効すると 'upsell' になりデータが見えなくなる）。`links` は場所が要るので数えない。
+ */
+export function hasAnyProPlusData(
+  s: Pick<ProPlusState, 'places' | 'events'> & {
+    notes?: readonly MaybeLiveRow[]; listItems?: readonly MaybeLiveRow[]; reminders?: readonly MaybeLiveRow[]; attachments?: readonly MaybeLiveRow[];
+  },
+): boolean {
+  const live = (rows: readonly MaybeLiveRow[] | undefined) => (rows ?? []).some((x) => x.deletedAt === null);
+  return live(s.places) || live(s.events) || live(s.notes) || live(s.listItems) || live(s.reminders) || live(s.attachments);
 }
 
 export function addPlace(s: ProPlusState, input: PlaceInput, clock: OpContext): OpResult<Place> {
