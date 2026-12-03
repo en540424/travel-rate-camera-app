@@ -10,7 +10,6 @@
  * `getTripHomeCurrency`・`insertHistory` を `addEntry` と同じ順に組み合わせて実行し、`addEntry` の本文の構文木（await の順と引数）を固定して見る。
  */
 import { deepEqual, equal, notEqual, ok, rejects } from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
@@ -21,8 +20,7 @@ const { migrateDatabase } = await import('../schema.ts');
 const T = await import('./trips.ts');
 const H = await import('./history.ts');
 const HP = await import('./history-provenance-core.ts');
-const FLOW = await import('../../hooks/use-history-core.ts');
-const ts = (await import('typescript')).default;
+const SAVE = await import('./history-save-flow.ts');
 
 const FETCHED = '2026-12-03T06:10:00.000Z';
 const MANUAL = { source: 'manual', date: null, provider: null, fetchedAt: null };
@@ -51,18 +49,12 @@ function record(db) {
 }
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 
-/** `addEntry`（hooks/use-history.ts）と同じ順の組み合わせ：列の確認 → 件数 → 基準通貨の読み直し → INSERT（出所を渡した時） */
-async function saveLikeAddEntry(db, provenance, tripId = 1) {
-  const v8Columns = provenance === undefined ? undefined : await H.hasHistoryV8Columns(db);
-  return FLOW.runSaveEntryFlow(
-    {
-      countForTrip: () => H.getHistoryCountForTrip(db, tripId),
-      canSave: () => true,
-      readTripHome: () => T.getTripHomeCurrency(db, tripId),
-      insert: () => H.insertHistory(db, entry({ trip_id: tripId }), 'm', undefined, false, null, provenance, v8Columns),
-      onHomeChanged: async () => {},
-    },
-    { expectedHome: 'JPY', activeTripHome: 'JPY', whenTripMissing: 'reject' },
+/** 本物の保存の流れ（`history-save-flow.ts` の `saveHistoryEntry`＝`addEntry` の本体）を、依存を渡して動かす（試験の中に写しを持たない） */
+function saveLikeAddEntry(db, provenance, tripId = 1) {
+  return SAVE.saveHistoryEntry(
+    { db, canSave: () => true, saving: { current: false }, setActiveTrip: () => {}, reloadAfterWrite: async () => {} },
+    { id: tripId, target_currency: 'JPY' },
+    { currency: 'USD', foreignAmount: 10, jpyAmount: 1500, rateUsed: 150, memo: 'm', isPurchased: false, category: null, expectedHome: 'JPY', provenance },
   );
 }
 
@@ -117,36 +109,6 @@ test('小-3：insertHistory に v8Columns を渡せば列の確認をしない�
   equal(log.length, 2);
   // 不正な出所は v8Columns に関係なく書く前に投げる
   await rejects(H.insertHistory(db, entry(), undefined, undefined, undefined, undefined, { ...AUTO, date: null }, true), /rate date/);
-});
-
-test('小-3（静的）：addEntry（use-history.ts）の await の順は 列の確認 → 保存の流れ → 再読み込み。insertHistory は provenance と v8Columns を受ける。出所なしの時は列の確認を呼ばない', () => {
-  const src = readFileSync(new URL('../../hooks/use-history.ts', import.meta.url), 'utf8');
-  const sf = ts.createSourceFile('use-history.ts', src, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
-  const printer = ts.createPrinter({ removeComments: true });
-  let fn = null;
-  const find = (n) => {
-    if (ts.isFunctionDeclaration(n) && n.name?.text === 'addEntry') fn = n;
-    ts.forEachChild(n, find);
-  };
-  find(sf);
-  ok(fn, 'addEntry が見つからない');
-  const awaits = [];
-  const visit = (n) => {
-    if (ts.isAwaitExpression(n)) {
-      const call = n.expression;
-      awaits.push(ts.isCallExpression(call) ? call.expression.getText(sf) : call.getText(sf));
-      if (ts.isCallExpression(call) && call.expression.getText(sf) === 'runSaveEntryFlow') return; // 流れの中の await は別（上の組み合わせの試験）
-    }
-    ts.forEachChild(n, visit);
-  };
-  visit(fn.body);
-  deepEqual(awaits, ['hasHistoryV8Columns', 'runSaveEntryFlow', 'reloadAfterWrite']);
-  const text = printer.printNode(ts.EmitHint.Unspecified, fn.body, sf).replace(/\s+/g, ' ');
-  ok(text.includes('const v8Columns = provenance === undefined ? undefined : await hasHistoryV8Columns(db);'));
-  ok(text.indexOf('hasHistoryV8Columns(db)') < text.indexOf('runSaveEntryFlow('));
-  ok(/insertHistory\(db, \{[^}]*\}, memo, imageUri, isPurchased, category, provenance, v8Columns\)/.test(text), 'insertHistory の引数');
-  // 流れの中の insert は、基準通貨の読み直しの後・INSERT だけ（insertHistory の1回の呼び出し）
-  equal((src.match(/insertHistory\(/g) ?? []).length, 1);
 });
 
 /* ───────────── 小-4 ───────────── */

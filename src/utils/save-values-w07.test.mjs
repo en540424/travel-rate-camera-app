@@ -357,13 +357,15 @@ test('T-FX-6 ③（静的）：3画面の保存の関数は、描画で作った
 });
 
 test('addEntry（native・Web）は provenance を受け取って insertHistory／保存先に渡すだけ。resolveTripRate を呼ばず、SF4 の期待値は expectedHome', () => {
-  const nat = strip(readNorm('../hooks/use-history.ts'));
+  const hook = strip(readNorm('../hooks/use-history.ts'));
+  // 保存の組み立ては history-save-flow.ts（hook は結ぶだけ）。native は2つのファイルを合わせて見る
+  const nat = hook + strip(readNorm('../db/queries/history-save-flow.ts'));
   const web = strip(readNorm('../hooks/use-history.web.ts'));
   for (const [name, src] of [['native', nat], ['web', web]]) {
     ok(/expectedHome\?: string,\s*provenance\?: RateProvenance,/.test(src), `${name}: addEntry の引数`);
-    ok(/expectedHome, activeTripHome: activeTrip\.target_currency/.test(src), `${name}: SF4`);
+    ok(/expectedHome(: input\.expectedHome)?, activeTripHome: activeTrip\.target_currency/.test(src), `${name}: SF4`);
   }
-  ok(/category,\s*provenance,\s*v8Columns,\s*\),/.test(nat), 'native: insertHistory に provenance と列の確認の結果を渡す');
+  ok(/input\.category,\s*input\.provenance,\s*v8Columns,\s*\),/.test(nat), 'native: insertHistory に provenance と列の確認の結果を渡す');
   ok(/provenance === undefined \? null : provenanceColumns\(provenance, rateUsed\)/.test(web));
   for (const k of ['rate_source', 'rate_date', 'rate_provider', 'rate_fetched_at']) ok(web.includes(`${k}: cols?.${k} ?? null,`), `web: ${k}`);
 });

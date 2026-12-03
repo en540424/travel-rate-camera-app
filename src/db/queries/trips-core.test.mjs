@@ -166,12 +166,12 @@ test('配線（許可リスト）：ネイティブは updateTrip の許可リ�
 });
 
 test('配線（SF4）：addEntry は INSERT の直前に基準通貨を読み直す（ネイティブ・Web とも、保存の関数より前）。画面の既存の呼び出しは引数を変えずに通る', () => {
-  const native = strip(read('../../hooks/use-history.ts'));
+  const native = strip(read('../../hooks/use-history.ts')) + strip(read('./history-save-flow.ts')); // 組み立ては history-save-flow.ts（hook は結ぶだけ）
   // 流れ（件数 → 読み直し → INSERT）と拒否の規則は use-history-core.ts の runSaveEntryFlow（use-history-core.test.mjs が本物の DB で確かめる）。
   // ここではフックがそれを通ることと、core の中の順序だけを見る
   ok(native.includes('runSaveEntryFlow('));
   ok(native.includes('expectedHome?: string'));
-  ok(native.includes('{ expectedHome, activeTripHome: activeTrip.target_currency'), '省略時は使用中の旅行（画面が換算に使った行）の基準通貨');
+  ok(native.includes('{ expectedHome: input.expectedHome, activeTripHome: activeTrip.target_currency'), '省略時は使用中の旅行（画面が換算に使った行）の基準通貨');
   const core = strip(read('../../hooks/use-history-core.ts'));
   const iCheck = core.indexOf('checkHomeUnchanged(input.expectedHome ?? input.activeTripHome');
   const iInsert = core.indexOf('await deps.insert()');

@@ -178,12 +178,13 @@ const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '');
 
 test('配線：Native・Web の addEntry は runSaveEntryFlow を呼び、比較・拒否・件数の判定を自前で持たない', () => {
-  const native = strip(read('./use-history.ts'));
+  // native の組み立ては db/queries/history-save-flow.ts（hook は依存を結ぶだけ）。2つのファイルを合わせて見る
+  const native = strip(read('./use-history.ts')) + strip(read('../db/queries/history-save-flow.ts'));
   const web = strip(read('./use-history.web.ts'));
   for (const [name, src] of [['native', native], ['web', web]]) {
     equal((src.match(/runSaveEntryFlow\(/g) ?? []).length, 1, name);
     ok(!/checkHomeUnchanged|checkTripHomeBeforeSave|TripHomeCurrencyChangedError/.test(src), `${name}：比較・拒否をフックの中に書いている`);
-    ok(/expectedHome, activeTripHome: activeTrip\.target_currency/.test(src), `${name}：expectedHome を渡さない呼び方の既定が使用中の旅行`);
+    ok(/expectedHome(: input\.expectedHome)?, activeTripHome: activeTrip\.target_currency/.test(src), `${name}：expectedHome を渡さない呼び方の既定が使用中の旅行`);
   }
   ok(/whenTripMissing: 'reject'/.test(native) && /readTripHome: \(\) => getTripHomeCurrency\(db, tripId\)/.test(native));
   ok(/countForTrip: \(\) => getHistoryCountForTrip\(db, tripId\)/.test(native));
@@ -205,7 +206,7 @@ test('配線（SF4・Web）：Web のフックは旅行の基準通貨を localS
   const fn = web.slice(web.indexOf('function loadTripHomes('));
   ok(fn.includes('tripHomesFromJson(') && fn.includes('localStorage.getItem('), 'loadTripHomes が localStorage の旅行を読んでいない');
   // 旅行の行がある時に違う基準通貨なら、Web でも保存しない（行が無い時だけ止めない）
-  const nativeHasReject = /whenTripMissing: 'reject'/.test(strip(read('./use-history.ts')));
+  const nativeHasReject = /whenTripMissing: 'reject'/.test(strip(read('../db/queries/history-save-flow.ts')));
   ok(nativeHasReject && /whenTripMissing: 'allow'/.test(web));
 });
 

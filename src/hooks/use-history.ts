@@ -13,8 +13,6 @@ import {
   getHistoryCountForTrip,
   getHistoryForTrip,
   getImageUris,
-  hasHistoryV8Columns,
-  insertHistory,
   markPurchased as markPurchasedQuery,
   updateAmount as updateAmountQuery,
   updateCategory as updateCategoryQuery,
@@ -23,9 +21,8 @@ import {
   updateMemo as updateMemoQuery,
 } from '@/db/queries/history';
 import type { HistoryRow } from '@/db/queries/history';
-import { getTripById, getTripHomeCurrency } from '@/db/queries/trips';
+import { saveHistoryEntry } from '@/db/queries/history-save-flow';
 import { useIsPro } from '@/hooks/use-purchases';
-import { runSaveEntryFlow } from '@/hooks/use-history-core';
 import type { RateProvenance } from '@/lib/fx/trip-rate-core';
 import { useTripStore } from '@/stores/trip-store';
 import { EMPTY_BUDGET_TOTALS, sumBudgetTotals, type BudgetTotals } from '@/utils/budget-core';
@@ -110,51 +107,19 @@ export function useHistory() {
     expectedHome?: string,
     provenance?: RateProvenance,
   ): Promise<{ blocked: boolean; busy?: boolean }> {
-    if (!activeTrip) return { blocked: false };
-    if (savingRef.current) return { blocked: false, busy: true };
-    savingRef.current = true;
-    try {
-      // 件数の確認 → 旅行の基準通貨の読み直し（SF4）→ INSERT の順序と拒否の規則は `runSaveEntryFlow`（use-history-core.ts）。
-      // ここは依存（数える・読む・書く）を渡すだけ
-      const tripId = activeTrip.id;
-      // 出所を書く列があるか（版 7 の DB〈本番〉にはまだ無い）は、件数・SF4 の確認の**前**に確かめて `insertHistory` へ渡す。
-      // SF4 の読み直しと INSERT の間に await を増やさない（W-07 検品の小-3。出所なしの保存は何も増えない）。失敗は「列なし」
-      const v8Columns = provenance === undefined ? undefined : await hasHistoryV8Columns(db);
-      const result = await runSaveEntryFlow(
-        {
-          countForTrip: () => getHistoryCountForTrip(db, tripId),
-          canSave: (count) => canSaveEntry(isPro, count),
-          readTripHome: () => getTripHomeCurrency(db, tripId),
-          insert: () =>
-            insertHistory(
-              db,
-              {
-                currency,
-                foreign_amount: foreignAmount,
-                jpy_amount: jpyAmount,
-                rate_used: rateUsed,
-                trip_id: tripId,
-              },
-              memo,
-              imageUri,
-              isPurchased,
-              category,
-              provenance,
-              v8Columns,
-            ),
-          onHomeChanged: async () => {
-            const fresh = await getTripById(db, tripId);
-            if (fresh) useTripStore.getState().setActiveTrip(fresh);
-          },
-        },
-        { expectedHome, activeTripHome: activeTrip.target_currency, whenTripMissing: 'reject' },
-      );
-      if (result.blocked) return { blocked: true };
-    } finally {
-      savingRef.current = false;
-    }
-    await reloadAfterWrite();
-    return { blocked: false };
+    // 保存の組み立て（列の確認 → 件数 → 基準通貨の読み直し → INSERT → 再読み込み）は `saveHistoryEntry`（db/queries/history-save-flow.ts）。
+    // ここは依存（DB・上限・直列化の印・store・再読み込み）を渡して結ぶだけ。本物の DB で動かす試験は history-save-flow-w07.test.mjs
+    return saveHistoryEntry(
+      {
+        db,
+        canSave: (count) => canSaveEntry(isPro, count),
+        saving: savingRef,
+        setActiveTrip: (trip) => useTripStore.getState().setActiveTrip(trip),
+        reloadAfterWrite,
+      },
+      activeTrip,
+      { currency, foreignAmount, jpyAmount, rateUsed, memo, imageUri, isPurchased, category, expectedHome, provenance },
+    );
   }
 
   async function removeEntry(id: number) {

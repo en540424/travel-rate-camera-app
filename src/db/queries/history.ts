@@ -248,6 +248,18 @@ export async function clearHistoryForTrip(
 const HISTORY_V8_READY = new WeakSet<object>();
 
 /**
+ * 列の確認（`PRAGMA table_info`）が失敗した回数（このプロセスの中だけの数。保存・通信・ログへの出力はしない）。
+ * 失敗しても記録は「列なし」で今までの INSERT に落ちて保存される（出所は書かれない）ので、版 8 で失敗が続いて全部の記録が出所なしに
+ * なっても気付けない。試験・開発の確認のために数だけ持つ。**版 8 でも出所が NULL の新しい記録があり得る**（列の確認が失敗した時）
+ */
+let historyV8CheckFailures = 0;
+
+/** 列の確認の失敗の回数（読み取り用。0 に戻す関数は持たない：試験は前後の差を見る） */
+export function getHistoryV8CheckFailureCount(): number {
+  return historyV8CheckFailures;
+}
+
+/**
  * この DB の `conversion_history` に v8 の4列が全部あるか（`PRAGMA table_info`。列名は大文字小文字を区別しない）。
  * `insertHistory` が、出所を渡された時だけ呼ぶ。理由：守りが閉じた端末（本番）の DB は版 7 のまま（HX-1-GUARD）で、v8 の列を INSERT に
  * 書くと「no such column」で記録の保存が落ちる。版 7 の DB には出所を書く列が無いので、今までの INSERT（HEAD と同じ文）を流す。
@@ -267,7 +279,9 @@ export async function hasHistoryV8Columns(db: SQLiteDatabase): Promise<boolean> 
     ready = HISTORY_V8_COLUMNS.every((c) => names.has(c));
   } catch {
     // 列の確認が失敗しても記録の保存は止めない（前は PRAGMA を流さずに保存できた）：「列なし」として今までの INSERT へ落とす。
-    // 出所は書かれない。失敗は覚えない（次の保存でまた確かめる）
+    // 出所は書かれない。失敗は覚えない（次の保存でまた確かめる）。失敗の回数だけ数える（内容は出さない）。開発の時だけ最初の1回を警告する
+    historyV8CheckFailures += 1;
+    if (historyV8CheckFailures === 1 && typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[history] v8 column check failed (saving without the rate source)');
     return false;
   }
   if (ready) HISTORY_V8_READY.add(db);
@@ -290,7 +304,11 @@ export async function insertHistory(
   isPurchased?: boolean,
   category?: string | null,
   provenance?: RateProvenance,
-  /** 4列があるか（`hasHistoryV8Columns` の結果）。渡されれば列の確認をここでしない（呼び手が SF4 の前に確かめておく）。省略時はここで確かめる */
+  /**
+   * 4列があるか。**同じ `db` の `hasHistoryV8Columns` の結果だけを渡す。分からなければ渡さない**（省略すればここで確かめる）。
+   * `true` を渡すと確かめ直さないので、版 7 の DB に誤って `true` を渡すと「no such column」で保存が落ちる。
+   * 呼び手は `history-save-flow.ts` の1か所だけ（静的に固定：`history-save-flow-w07.test.mjs`）
+   */
   v8Columns?: boolean,
 ): Promise<void> {
   const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
