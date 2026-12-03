@@ -12,6 +12,7 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { getOcrLanguagesForCurrency } from '@/config/ocr-languages';
 import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
+import type { LocalLanguageChoice } from '@/lib/trip-local-language-core';
 import type { TranslationPlan } from '@/lib/translation-plan-core';
 import type { ShownConversion } from '@/utils/conversion-display-core';
 
@@ -49,6 +50,9 @@ export type SmartCameraOptions = {
   unsupportedTarget: string | null;
   /** 英語へ切り替えた時の元の表示言語（翻訳する形で端末が表示言語へ訳せない時だけ）。それ以外は null */
   fallbackFrom: string | null;
+  /** 「現地の言語」の選択の行（多言語の通貨の旅行だけ）。null＝出さない */
+  localLanguage: LocalLanguageChoice | null;
+  onChooseLocalLanguage: (code: string) => void;
   enabled: boolean;
   onToggle: () => void;
   /**
@@ -264,6 +268,8 @@ export function CameraPreview({
             targetLanguage={smartCamera.targetLanguage}
             unsupportedTarget={smartCamera.unsupportedTarget}
             fallbackFrom={smartCamera.fallbackFrom}
+            localLanguage={smartCamera.localLanguage}
+            onChooseLocalLanguage={smartCamera.onChooseLocalLanguage}
             enabled={smartCamera.enabled}
             onToggle={smartCamera.onToggle}
             cameraReady={cameraReady}

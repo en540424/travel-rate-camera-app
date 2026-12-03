@@ -40,6 +40,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ThemedText } from '@/components/themed-text';
 import { isLiveTextPlatformSupported } from '@/components/live-text/LiveTextScanner';
 import { LiveTranslationCamera } from '@/components/live-text/LiveTranslationCamera';
+import { LocalLanguageRow } from '@/components/live-text/LocalLanguageRow';
 import { PhotoTranslationPanel } from '@/components/live-text/PhotoTranslationPanel';
 import { PhotoZoomViewer } from '@/components/live-text/PhotoZoomViewer';
 import { TranslationHost, isTranslationPlatformSupported } from '@/components/translation-host';
@@ -179,7 +180,10 @@ export default function TranslationScreen() {
   const [showSlowHint, setShowSlowHint] = useState(false);
 
   // 環境（OS可否 → 対応言語）。端末の対応言語はアプリで覚える（メインカメラと同じ入れ物）。読み込み前・読み取りの失敗は null（見え方は core の `tabEnvironmentView`）
-  const { screen: translationScreen, environment, reloadSupportedLanguages } = useScreenTranslation(activeTrip?.base_currency ?? null);
+  const { screen: translationScreen, environment, reloadSupportedLanguages, localLanguage, chooseLocalLanguage } = useScreenTranslation(
+    activeTrip?.base_currency ?? null,
+    activeTrip?.id ?? null,
+  );
   const { osSupported, supportedLanguages } = tabEnvironmentView(environment);
   // 最初の読みが失敗・一覧が空だった時は、翻訳タブを開いた時に読み直す（成功して一覧がある時は読み直さない）
   useFocusEffect(
@@ -798,6 +802,8 @@ export default function TranslationScreen() {
               </ThemedText>
             </View>
           )}
+          {/* 「現地の言語」の選択（多言語の通貨の旅行だけ。表示 ja × 今の7通貨では出さない） */}
+          {localLanguage != null && <LocalLanguageRow choice={localLanguage} onChoose={chooseLocalLanguage} variant="tab" />}
 
           {/* 言語選択バー（国旗は使わない） */}
           <View style={styles.langBar}>

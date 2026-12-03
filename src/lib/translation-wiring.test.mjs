@@ -114,9 +114,9 @@ function oldSmartCamera({ local, smartCameraConversion }) {
 
 function newSmartCamera({ local, ns, smartCameraConversion, os = 'ios' }) {
   return run(
-    ['Platform', 'resolveSmartCameraWiring', 'translationScreen', 'smartCameraConversion', 'currencyForDisplay', 'supportedLanguages', 'smartCameraEnabled', 'handleToggleSmartCamera'],
+    ['Platform', 'resolveSmartCameraWiring', 'translationScreen', 'smartCameraConversion', 'currencyForDisplay', 'supportedLanguages', 'smartCameraEnabled', 'handleToggleSmartCamera', 'localLanguage', 'chooseLocalLanguage'],
     `${NEW_SMART_CAMERA}\nreturn { smartCamera, smartCameraWiring };`,
-    { Platform: { OS: os }, resolveSmartCameraWiring, translationScreen: ns.screen, smartCameraConversion, currencyForDisplay: local, supportedLanguages: ns.supported, smartCameraEnabled: true, handleToggleSmartCamera: () => {} },
+    { Platform: { OS: os }, resolveSmartCameraWiring, translationScreen: ns.screen, smartCameraConversion, currencyForDisplay: local, supportedLanguages: ns.supported, smartCameraEnabled: true, handleToggleSmartCamera: () => {}, localLanguage: null, chooseLocalLanguage: () => {} },
   );
 }
 
@@ -626,8 +626,10 @@ test('配線の構造：memo-translation-flow は組を順に送る（for の中
   equal(count(flowCode, /\bfetch\b|\blocalStorage\b|\bkv\b|\bsqlite\b|\bAsyncStorage\b/gi), 0, '翻訳の内容を保存しない');
   // hook
   const hook = strip(read('../hooks/use-screen-translation.ts'));
-  ok(/\[local, display, decided, language, deviceId, fallbackFrom\],/.test(hook), 'screen の依存は文字列・真偽だけ');
-  ok(/\[screen, supported, environment, reloadSupportedLanguages\]/.test(hook));
+  ok(/\[local, display, decided, language, deviceId, fallbackFrom, chosen, pending\],/.test(hook), 'screen の依存は文字列・真偽だけ（U8：選んだ言語の文字列と、読み込み中の真偽を足した）');
+  ok(/\[screen, supported, environment, reloadSupportedLanguages, localLanguage, chooseLocalLanguage\]/.test(hook));
+  ok(/\[screen\.plan, tripId\]/.test(hook), '選択の行の依存は計画と旅行の id');
+  ok(/\[tripId\]\);/.test(hook), '選ぶ関数の依存は旅行の id だけ');
   equal(count(hook, /\buseTranslationTarget\(\)/g), 1);
   equal(count(hook, /\bresolveScreenTranslation\(/g), 1);
   equal(count(hook, /\bif\b|\belse\b|\bswitch\b|\btry\b|\bcatch\b|&&|\|\|/g), 0, '分岐なし（?? と ?. だけ）');
