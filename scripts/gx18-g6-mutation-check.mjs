@@ -49,7 +49,7 @@ const MUTANTS = [
   { id: 'G6-19 createTranslator：置き換えの表のキーを置き換えない', file: CORE, find: 'Object.hasOwn(keyAlias, key) ? keyAlias[key] : key', replace: 'key' },
   { id: 'G6-20 createTranslator：表が無い時も表を引く（既定の関数が変わる）', file: CORE, find: 'if (!keyAlias) return (key, params) => translate(dicts, language, key, params);', replace: 'if (!keyAlias) return (key, params) => translate(dicts, language, key, { ...params });' },
   { id: 'G6-21 translatorFor：並びを固定の地域（GB）で決める', file: INDEX, find: 'dateOrderOf(language, REGION_FORMAT.regionCode)', replace: "dateOrderOf(language, 'GB')" },
-  { id: 'G6-22 translatorFor：キャッシュのキーに並びを入れない', file: INDEX, find: 'const cacheKey = `${language}|${order}`;', replace: 'const cacheKey = `${language}`;' },
+  { id: 'G6-22 translatorFor：キャッシュを引かず毎回作る（キャッシュのキーは言語だけ。単位 R の R2 で並びをキーから外した）', file: INDEX, find: '  let t = translators.get(language);', replace: '  let t: TypedTranslator | undefined = undefined;' },
   { id: 'G6-23 translatorFor：default の時も置き換えの表を渡す', file: INDEX, find: "order === 'dmy' ? DATE_ORDER_KEY_ALIASES : undefined", replace: 'DATE_ORDER_KEY_ALIASES' },
   { id: 'G6-24 辞書 en：date.dmy.monthDayShort が月/日のまま', file: EN, find: "'date.dmy.monthDayShort': '{day}/{month}',", replace: "'date.dmy.monthDayShort': '{month}/{day}'," },
   { id: 'G6-25 辞書 ja：午前と午後を取り違える', file: JA, find: "'time.period.am': '午前',", replace: "'time.period.am': '午後'," },

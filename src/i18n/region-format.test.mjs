@@ -220,8 +220,21 @@ test('静的：setDisplaySeparators( を呼ぶのは region-format.ts のモジ�
     const refs = (src.match(/\bsetDisplaySeparators\b/g) ?? []).length;
     if (rel(f) === 'utils/format.ts') equal(refs, 1, 'format.ts は定義の1つだけ');
     else if (rel(f) === 'i18n/region-format.ts') equal(refs, 2, 'import と呼び出し');
-    // setRegionalFormatsEnabled も同じ（format.ts は定義、region-format.ts は import と1回の呼び出し。他は触れない）
     else equal(refs, 0, `${rel(f)} が setDisplaySeparators に触れていない`);
+  }
+  // setRegionalFormatsEnabled も同じ（format.ts は定義の1つ、region-format.ts は import と1回の呼び出し。他は触れない・値としても渡さない）
+  const enabledUsers = listFiles(SRC)
+    .filter((f) => !/\.test\./.test(f) && /setRegionalFormatsEnabled\(/.test(code(readFileSync(f, 'utf8'))))
+    .map(rel)
+    .sort();
+  deepEqual(enabledUsers, ['i18n/region-format.ts', 'utils/format.ts']);
+  ok(/export function setRegionalFormatsEnabled\(/.test(fmt));
+  equal((fmt.match(/setRegionalFormatsEnabled\(/g) ?? []).length, 1, 'format.ts は定義だけ');
+  for (const f of listFiles(SRC).filter((x) => !/\.test\./.test(x))) {
+    const refs = (code(readFileSync(f, 'utf8')).match(/\bsetRegionalFormatsEnabled\b/g) ?? []).length;
+    if (rel(f) === 'utils/format.ts') equal(refs, 1, 'format.ts は定義の1つだけ');
+    else if (rel(f) === 'i18n/region-format.ts') equal(refs, 2, 'import と呼び出し');
+    else equal(refs, 0, `${rel(f)} が setRegionalFormatsEnabled に触れていない`);
   }
 });
 

@@ -125,11 +125,13 @@ test('静的：translatorFor が並びを決める（キャッシュのキーは
   const src = code(read('i18n', 'index.ts'));
   ok(/import \{ REGION_FORMAT \} from '\.\/region-format';/.test(src));
   ok(/import \{ DATE_ORDER_KEY_ALIASES, dateOrderOf \} from '@\/utils\/locale-date-core';/.test(src));
-  ok(src.includes('const translators = new Map<string, TypedTranslator>();'));
+  ok(src.includes('const translators = new Map<AppLanguage, TypedTranslator>();'));
   ok(src.includes('dateOrderOf(language, REGION_FORMAT.regionCode)'));
-  ok(src.includes('`${language}|${order}`'));
+  ok(src.includes('translators.get(language)') && src.includes('translators.set(language, t)'), 'キャッシュのキーは言語だけ（並びは起動の時に決まる定数＝言語ごとに1つに決まる）');
+  ok(!/dateOrderOf[\s\S]*?translators\.get/.test(src.slice(src.indexOf('function translatorFor'))), 'キャッシュを引く前に並びの判定をしない（無い時だけ dateOrderOf を呼ぶ）');
   ok(src.includes("createTranslator(DICTIONARIES, language, order === 'dmy' ? DATE_ORDER_KEY_ALIASES : undefined)"));
   equal((src.match(/createTranslator\(/g) ?? []).length, 1, '翻訳関数を作るのは translatorFor の1か所だけ');
+  equal((src.match(/dateOrderOf\(/g) ?? []).length, 1, '並びの判定は translatorFor の中の1か所だけ');
   for (const fn of ['useT', 'getT', 'getTranslatorFor', 'getSourceT']) {
     const m = new RegExp(`export function ${fn}\\([^)]*\\)[^{]*\\{([\\s\\S]*?)\\n\\}`).exec(src);
     ok(m && m[1].includes('translatorFor('), `${fn} は translatorFor を通る`);

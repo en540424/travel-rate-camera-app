@@ -55,7 +55,7 @@ const DEFAULT_LOCALES = ['en-US', 'ja-JP', 'de-DE', 'fr-FR', 'de-CH', 'ar-EG', '
 
 // ─── (A) フラグが偽：今の式と同じ ──────────────────────────────────────────
 
-test('(A) フラグが偽：formatPlainAmount(n) は n.toLocaleString()（引数なし）と同じ。端末の既定のロケールを16通りに差し替えても', () => {
+test('(A) フラグが偽：formatPlainAmount(n) は n.toLocaleString()（引数なし）と同じ。端末の既定のロケールを16通りに差し替えても', (t) => {
   let n = 0;
   for (const loc of DEFAULT_LOCALES) {
     const p = patchDefaultLocale(loc);
@@ -70,7 +70,7 @@ test('(A) フラグが偽：formatPlainAmount(n) は n.toLocaleString()（引数
       p.restore();
     }
   }
-  console.log(`ℹ formatPlainAmount（フラグ偽）：${n} 通り（既定のロケール${DEFAULT_LOCALES.length}×値${NUMS.length}）で今の式と違い 0`);
+  t.diagnostic(`formatPlainAmount（フラグ偽）：${n} 通り（既定のロケール${DEFAULT_LOCALES.length}×値${NUMS.length}）で今の式と違い 0`);
 });
 
 test('(A) フラグが偽：formatPlainAmount は引数なしの toLocaleString() を1回だけ呼ぶ（今の式のまま。ロケール指定の式へ置き換えていない）', () => {
