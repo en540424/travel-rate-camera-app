@@ -1234,6 +1234,8 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.dataDelete.done': '已刪除 Pro+ 資料',
   'proplus.dataDelete.failed': '未能完成刪除。請再試一次。重新開啟 App 後，將繼續刪除。',
   'proplus.dataDelete.newerVersion': '這些資料由較新版本的 App 建立，因此無法刪除。請將 App 更新到最新版本後再試一次。',
+  'proplus.dataDelete.notStarted': '未能開始刪除。Pro+ 資料維持原樣。請再試一次。',
+  'proplus.dataDelete.unavailable': '目前無法刪除。請等 Pro+ 資料載入完成後再試一次。',
 
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': '旅行備註',

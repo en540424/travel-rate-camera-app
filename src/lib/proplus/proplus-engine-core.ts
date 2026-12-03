@@ -10,8 +10,11 @@
  * - **`blocked`・読み込み中は何も書かない・消さない**（掃除・Watch の取り込み・全部の書き込み。INV-23）。PX-06 は明示の操作だけ（`canDeleteAllProPlusData`）
  * - **保存の直前に `assertSerializableV2`**：通らない状態は保存せず（`.tmp` も書かず）、状態を戻して失敗を返す。成功した保存の後に `empty` を `ok` へ進める
  * - 保存に失敗したら状態を戻す（画面は保存されたと誤認しない）。版 1 の削除は使わず、版 2 の削除（`deletePlaceV2`・`deleteEventV2`）だけ
+ * - **保存の返り値・メモリ・ファイルを一致させる（M-1）**：保存が投げた時は、**失敗を返す前に**読み取りだけで「次の起動が読む状態」を確かめる
+ *   （`settleProPlusSave`）。新しい状態なら**成功**（メモリを新しい状態に・添付のファイルは消さない）・前の状態なら失敗（メモリを戻す）・
+ *   確かめられないなら失敗として扱い、**`saveUnknown`**（以後の書き込みを止める。次の `load` が成功するまで。データ・添付のファイルは消さない）
  * - 添付：追加は「id を決める → ファイルを置く → 行を足して保存」で、保存に失敗したら置いたファイルを消す。削除は「行を論理削除して保存 → **保存できた後で**ファイルを消す」。
- *   消す前に絶対パスが `proplus/attachments/` の下かを確かめる（`attachment-files.ts`）。掃除は読み込みが `ok` の時だけ・一覧は `attachments/` の下だけ
+ *   消す前に絶対パスが `proplus/attachments/` の下かを確かめる（`attachment-files.ts`）。掃除は**読み込みの出所が版 2 の本体（`source === 'v2'`）の時だけ**（M-2：移行・復旧した状態は古いかもしれないので、それを正にして消さない）・一覧は `attachments/` の下だけ
  * - PX-06 は利用者が確認した操作（`deleteAll({ confirmed: true })`）からだけ動く。自動で動くのは、印（途中で落ちた削除）の続きだけ（`load` の先頭）
  * - 印が残ったまま削除が終わっていない間は、データを使わず・書かない（`deleteIncomplete`）
  */
@@ -24,7 +27,7 @@ import { planNotifications, type NotificationPlan, type ScheduledMap } from './p
 import { canApplyProPlusOp, canDeleteAllProPlusData, canDrainWatchOps } from './proplus-permissions-core';
 import { buildWidgetSnapshot, type ProjectionTrip, type WidgetSnapshotResult } from './proplus-projection-core';
 import {
-  anyProPlusDataFileExists, loadProPlusStateV2, PROPLUS_KV_KEYS, resumeProPlusDelete, runProPlusDeleteSteps, saveProPlusStateV2,
+  anyProPlusDataFileExists, loadProPlusStateV2, resumeProPlusDelete, runProPlusDeleteSteps, saveProPlusStateV2, settleProPlusSave, writeDeleteMarker,
   type ProPlusDeleteDeps, type ProPlusDeleteHooks, type ProPlusIoPort, type ProPlusKvPort, type ProPlusLayout,
 } from './proplus-storage-core';
 import {
@@ -60,6 +63,10 @@ export type ProPlusEngineState = {
   access: ProPlusAccess;
   /** PX-06 の印が残ったまま削除が終わっていない（データを使わず・書かない） */
   deleteIncomplete: boolean;
+  /** 保存が投げて、次の起動が何を読むかを確かめられなかった（M-1。書き込みを止める。次の `load` が成功するまで）。データのファイルは消していない */
+  saveUnknown: boolean;
+  /** Pro+ のファイル（6つ）か添付のフォルダーの中身が残っているか（設定の削除の行を出す条件：S-1）。読めない時は true。最初の読み込みまでは false */
+  filesPresent: boolean;
   /** 読み込みで、本体が無く `.tmp`・`.bak` から読んだ時・v1 から移行した時の元 */
   source: 'v2' | 'v2_tmp' | 'v2_bak' | 'v1' | null;
 };
@@ -103,6 +110,10 @@ export type AttachmentResult =
 
 export type DeleteAllResult =
   | { ok: true }
+  /**
+   * `marker_failed`：始められなかった（印が無いと確かめた＝データはそのまま）。`failed`：途中まで進んだ・印の結果が確かめられない
+   * （印が残る＝開き直すと続きから削除する）。`newer_version`・`not_allowed`（読み込み中など）：今は削除できない
+   */
   | { ok: false; reason: 'not_confirmed' | 'newer_version' | 'not_allowed' | 'marker_failed' | 'failed' };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -146,10 +157,12 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
   const { io, kv, layout } = deps;
   const attachmentsEnabled = deps.attachmentsEnabled && attachmentsAvailable(layout);
   let state: ProPlusEngineState = {
-    status: 'idle', loadStatus: LOAD_LOADING, blockedReason: null, data: EMPTY_PROPLUS_STATE_V2, access: 'hidden', deleteIncomplete: false, source: null,
+    status: 'idle', loadStatus: LOAD_LOADING, blockedReason: null, data: EMPTY_PROPLUS_STATE_V2, access: 'hidden', deleteIncomplete: false,
+    saveUnknown: false, filesPresent: false, source: null,
   };
   const listeners = new Set<() => void>();
   let lastCleanupMs: number | null = null;
+  let reloading = false;
 
   function set(patch: Partial<ProPlusEngineState>): void {
     state = { ...state, ...patch };
@@ -170,28 +183,47 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
   /** 入口の検査（INV-24）。通らなければ利用者に見せる理由、通れば null */
   function gate(t: TypedTranslator): string | null {
     const ls = state.loadStatus;
-    if (state.deleteIncomplete || ls.status === 'loading' || ls.status === 'blocked') return t('proplus.error.notLoaded');
+    if (state.deleteIncomplete || state.saveUnknown || ls.status === 'loading' || ls.status === 'blocked') return t('proplus.error.notLoaded');
     if (!canApplyProPlusOp(state.access, ls)) return t('proplus.error.readOnly');
     return null;
   }
 
   /**
-   * 状態を保存する（列の中だけで呼ぶ）。先に `assertSerializableV2`、通ったら状態を入れて保存し、失敗したら戻す。
-   * 保存できたら `empty` を `ok` に進める
+   * 状態を保存する（列の中だけで呼ぶ）。先に `assertSerializableV2`、通ったら状態を入れて保存し、失敗したら戻す。保存できたら `empty` を `ok` に進める。
+   * **保存が投げた時は、返す前に `settleProPlusSave` でファイルの今の状態を確かめる**（M-1）：`new`（次の起動が新しい状態を読む）なら成功として扱う・
+   * `prev` なら失敗（メモリを戻す）・`unknown` なら失敗で `saveUnknown`（以後の書き込みを止める）
    */
-  async function commit(next: ProPlusStateV2): Promise<'ok' | 'not_serializable' | 'save_failed'> {
+  async function commit(next: ProPlusStateV2): Promise<'ok' | 'not_serializable' | 'save_failed' | 'unknown'> {
     if (!assertSerializableV2(next).ok) return 'not_serializable';
     const prev = state.data;
     set({ data: next });
+    let outcome: 'ok' | 'save_failed' | 'unknown' = 'ok';
     try {
       await saveProPlusStateV2(io, layout, next);
     } catch (e) {
-      set({ data: prev });
       if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[proplus] save failed', e);
-      return 'save_failed';
+      const settled = await settleProPlusSave(io, layout, prev, next);
+      if (settled === 'prev') outcome = 'save_failed';
+      else if (settled === 'unknown') outcome = 'unknown';
     }
-    if (state.loadStatus.status === 'empty') set({ loadStatus: LOAD_OK });
-    return 'ok';
+    if (outcome === 'ok') {
+      if (state.loadStatus.status === 'empty') set({ loadStatus: LOAD_OK });
+      set({ filesPresent: true });
+      return 'ok';
+    }
+    set(outcome === 'unknown' ? { data: prev, saveUnknown: true } : { data: prev });
+    return outcome;
+  }
+
+  /** Pro+ のファイルか添付のフォルダーの中身が残っているか（読み取りだけ。読めなければ true） */
+  async function measureFilesPresent(): Promise<boolean> {
+    if (await anyProPlusDataFileExists(io, layout)) return true;
+    if (!attachmentsEnabled) return false;
+    try {
+      return (await io.listDir(layout.attachmentsDir)).length > 0;
+    } catch {
+      return true;
+    }
   }
 
   async function removeFiles(paths: readonly string[] | undefined): Promise<void> {
@@ -214,34 +246,53 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
     },
 
     /**
-     * 1回だけ読み込む（`idle` の時だけ）。順：PX-06 の印があれば続きを流す → v2 の読み込み（§5-3 の表）。投げない。
-     * 印の続きが失敗した時はデータを使わない（データのファイルが残っていれば `blocked: read_error`）
+     * 読み込む。順：PX-06 の印があれば続きを流す → v2 の読み込み（§5-3 の表）。投げない。`idle` の時（最初の1回）に加えて、
+     * **`blocked(read_error)` の時と `saveUnknown` の時は、呼び直して読み直せる**（S-5：読み取りだけ。`blocked` の間は何も書かない・消さない）。読み込み中の重ね掛けは捨てる。
+     * - 印の読み取りが例外：「分からない」＝データを使わせない（`blocked(read_error)`。何も書かない・消さない：M-3 の b）
+     * - 印があり、新しい版のファイルがある：続きを流さず `blocked(newer_version)`（印は残す：S-4）
+     * - 印の続きが失敗した時はデータを使わない（データのファイルが残っていれば `blocked: read_error`）
      */
     async load(): Promise<void> {
-      if (state.status !== 'idle') return;
-      set({ status: 'loading' });
-      await enqueue(async () => {
-        try {
-          const resumed = await resumeProPlusDelete(deleteDeps());
-          if (resumed === 'failed') {
-            set({ deleteIncomplete: true });
-            if (await anyProPlusDataFileExists(io, layout)) {
-              set({ status: 'blocked', loadStatus: LOAD_BLOCKED.read_error, blockedReason: 'read_error', data: EMPTY_PROPLUS_STATE_V2 });
+      const reload = state.status === 'blocked' && state.blockedReason === 'read_error';
+      if (state.status === 'idle') set({ status: 'loading' });
+      else if ((!reload && !state.saveUnknown) || reloading) return;
+      reloading = true;
+      try {
+        await enqueue(async () => {
+          try {
+            const resumed = await resumeProPlusDelete(deleteDeps());
+            if (resumed === 'unreadable') {
+              set({ status: 'blocked', loadStatus: LOAD_BLOCKED.read_error, blockedReason: 'read_error', data: EMPTY_PROPLUS_STATE_V2, source: null });
               return;
             }
+            if (resumed === 'newer_version') {
+              set({ status: 'blocked', loadStatus: LOAD_BLOCKED.newer_version, blockedReason: 'newer_version', data: EMPTY_PROPLUS_STATE_V2, source: null });
+              return;
+            }
+            set({ deleteIncomplete: false });
+            if (resumed === 'failed') {
+              set({ deleteIncomplete: true });
+              if (await anyProPlusDataFileExists(io, layout)) {
+                set({ status: 'blocked', loadStatus: LOAD_BLOCKED.read_error, blockedReason: 'read_error', data: EMPTY_PROPLUS_STATE_V2, source: null });
+                return;
+              }
+            }
+            const r = await loadProPlusStateV2(io, layout);
+            if (r.status === 'blocked') {
+              set({ status: 'blocked', loadStatus: LOAD_BLOCKED[r.reason], blockedReason: r.reason, data: r.state, source: null, saveUnknown: r.reason === 'read_error' ? state.saveUnknown : false });
+            } else if (r.status === 'empty') {
+              set({ status: 'ready', loadStatus: LOAD_EMPTY, blockedReason: null, data: r.state, source: null, saveUnknown: false });
+            } else {
+              set({ status: 'ready', loadStatus: LOAD_OK, blockedReason: null, data: r.state, source: r.source, saveUnknown: false });
+            }
+          } catch {
+            set({ status: 'blocked', loadStatus: LOAD_BLOCKED.read_error, blockedReason: 'read_error', data: EMPTY_PROPLUS_STATE_V2, source: null });
           }
-          const r = await loadProPlusStateV2(io, layout);
-          if (r.status === 'blocked') {
-            set({ status: 'blocked', loadStatus: LOAD_BLOCKED[r.reason], blockedReason: r.reason, data: r.state, source: null });
-          } else if (r.status === 'empty') {
-            set({ status: 'ready', loadStatus: LOAD_EMPTY, blockedReason: null, data: r.state, source: null });
-          } else {
-            set({ status: 'ready', loadStatus: LOAD_OK, blockedReason: null, data: r.state, source: r.source });
-          }
-        } catch {
-          set({ status: 'blocked', loadStatus: LOAD_BLOCKED.read_error, blockedReason: 'read_error', data: EMPTY_PROPLUS_STATE_V2, source: null });
-        }
-      });
+          set({ filesPresent: await measureFilesPresent() });
+        });
+      } finally {
+        reloading = false;
+      }
     },
 
     /** 操作を当てて保存する。保存に失敗したら元に戻してエラーを返す。`op` は入口の検査を通った時だけ呼ぶ */
@@ -310,8 +361,10 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
           await removeAttachmentFile(io, layout, relPath);
           return { ok: false, reason: 'issues', issues: r.issues, errors: [t('proplus.error.saveFailed')] };
         }
-        if ((await commit(r.state)) !== 'ok') {
-          await removeAttachmentFile(io, layout, relPath); // データが無いのにファイルだけ残さない（INV-17）
+        const saved = await commit(r.state);
+        if (saved !== 'ok') {
+          // 前の状態と確かめた時だけ消す（データが無いのにファイルだけ残さない：INV-17）。結果が分からない時は消さない（孤児になっても後の掃除が拾う）
+          if (saved !== 'unknown') await removeAttachmentFile(io, layout, relPath);
           return { ok: false, reason: 'save', errors: [t('proplus.error.saveFailed')] };
         }
         return { ok: true, value: r.value };
@@ -333,13 +386,14 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
     },
 
     /**
-     * 添付の掃除（起動の時。24時間に1回まで・同じ起動の中）。**読み込みが `ok` の時だけ**。一覧は `attachments/` の下だけ、
+     * 添付の掃除（起動の時。24時間に1回まで・同じ起動の中）。**読み込みが `ok` で、出所が版 2 の本体（`source === 'v2'`）の時だけ**
+     * （版 1 からの移行・一時・控えからの復旧は、古いかもしれない状態を正として消さない。その起動の中で保存に成功しても動かさない：M-2）。一覧は `attachments/` の下だけ、
      * 消すのは「生きている添付の `relPath` に無く、更新日時が24時間より前」のファイル（`planAttachmentCleanup`）
      */
     runCleanup(opts: { force?: boolean } = {}): Promise<{ ran: boolean; removed: string[] }> {
       return enqueue(async () => {
         const nowMs = deps.now().getTime();
-        if (!attachmentsEnabled || state.deleteIncomplete || state.loadStatus.status !== 'ok') return { ran: false, removed: [] };
+        if (!attachmentsEnabled || state.deleteIncomplete || state.saveUnknown || state.loadStatus.status !== 'ok' || state.source !== 'v2') return { ran: false, removed: [] };
         if (!opts.force && lastCleanupMs !== null && nowMs - lastCleanupMs < DAY_MS) return { ran: false, removed: [] };
         try {
           const files = await listAttachmentFiles(io, layout);
@@ -382,10 +436,11 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
         const ls = state.loadStatus;
         if (ls.status === 'blocked' && ls.reason === 'newer_version') return { ok: false, reason: 'newer_version' };
         if (!canDeleteAllProPlusData(state.access, ls)) return { ok: false, reason: 'not_allowed' };
-        try {
-          await kv.set(PROPLUS_KV_KEYS.deletePending, JSON.stringify({ startedAt: deps.now().toISOString() }));
-        } catch {
-          return { ok: false, reason: 'marker_failed' }; // 何も消していない
+        const marker = await writeDeleteMarker(deleteDeps());
+        if (marker === 'not_written') return { ok: false, reason: 'marker_failed' }; // 印が無いと確かめた＝何も消していない。通常に戻す
+        if (marker === 'unsettled') {
+          set({ deleteIncomplete: true }); // 印が残っているか読めない：削除の途中として書き込みを止める（開き直すと続きから削除する）
+          return { ok: false, reason: 'failed' };
         }
         try {
           await runProPlusDeleteSteps(deleteDeps());
@@ -393,7 +448,8 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
           set({ deleteIncomplete: true });
           return { ok: false, reason: 'failed' };
         }
-        set({ status: 'ready', loadStatus: LOAD_EMPTY, blockedReason: null, data: EMPTY_PROPLUS_STATE_V2, deleteIncomplete: false, source: null });
+        set({ status: 'ready', loadStatus: LOAD_EMPTY, blockedReason: null, data: EMPTY_PROPLUS_STATE_V2, deleteIncomplete: false, saveUnknown: false, source: null });
+        set({ filesPresent: await measureFilesPresent() });
         return { ok: true };
       });
     },

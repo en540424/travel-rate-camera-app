@@ -1234,6 +1234,8 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.dataDelete.done': 'ลบข้อมูล Pro+ แล้ว',
   'proplus.dataDelete.failed': 'ลบไม่เสร็จสมบูรณ์ โปรดลองอีกครั้ง หากเปิดแอปใหม่ ระบบจะลบต่อให้',
   'proplus.dataDelete.newerVersion': 'ข้อมูลนี้สร้างโดยแอปเวอร์ชันที่ใหม่กว่า จึงลบไม่ได้ โปรดอัปเดตแอปเป็นเวอร์ชันล่าสุดแล้วลองอีกครั้ง',
+  'proplus.dataDelete.notStarted': 'เริ่มลบไม่ได้ ข้อมูล Pro+ ยังอยู่เหมือนเดิม โปรดลองอีกครั้ง',
+  'proplus.dataDelete.unavailable': 'ตอนนี้ยังลบไม่ได้ โปรดรอให้โหลดข้อมูล Pro+ เสร็จแล้วลองอีกครั้ง',
 
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': 'โน้ตทริป',

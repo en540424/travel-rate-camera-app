@@ -1234,6 +1234,8 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.dataDelete.done': 'Dados do Pro+ apagados',
   'proplus.dataDelete.failed': 'Não foi possível terminar de apagar os dados. Tente novamente. Ao reabrir o app, ele continuará apagando.',
   'proplus.dataDelete.newerVersion': 'Estes dados foram criados por uma versão mais recente do app e não podem ser apagados. Atualize o app para a versão mais recente e tente novamente.',
+  'proplus.dataDelete.notStarted': 'Não foi possível começar a apagar os dados. Os dados do Pro+ continuam como estavam. Tente novamente.',
+  'proplus.dataDelete.unavailable': 'No momento não é possível apagar os dados. Aguarde o carregamento dos dados do Pro+ terminar e tente novamente.',
 
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': 'Notas da viagem',

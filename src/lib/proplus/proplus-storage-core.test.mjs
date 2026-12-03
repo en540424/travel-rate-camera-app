@@ -513,9 +513,10 @@ test('PX-06 の続き：印が読めない値（JSON でない・形が違う）
     assert.deepEqual(e.snapshot(), before);
     assert.equal(e.ctl.mut, 0);
   }
+  // 第2.3版（M-3 の b）：kv の読み取りの**例外**は「印なし」ではなく「分からない」（`unreadable`。呼び手はデータを使わせない）。何も書かない・消さない
   const e = deleteSetup();
   e.ctl.failKvGet = true;
-  assert.equal(await C.resumeProPlusDelete(deleteDeps(e, newCalls())), 'none');
+  assert.equal(await C.resumeProPlusDelete(deleteDeps(e, newCalls())), 'unreadable');
   assert.equal(e.ctl.mut, 0);
 });
 

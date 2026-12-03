@@ -1234,6 +1234,8 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.dataDelete.done': 'Pro+ 데이터를 삭제했습니다',
   'proplus.dataDelete.failed': '삭제를 끝까지 완료하지 못했습니다. 다시 시도해 주세요. 앱을 다시 열면 이어서 삭제합니다.',
   'proplus.dataDelete.newerVersion': '이 데이터는 더 새로운 버전의 앱에서 만들어져 삭제할 수 없습니다. 앱을 최신 버전으로 업데이트한 뒤 다시 시도해 주세요.',
+  'proplus.dataDelete.notStarted': '삭제를 시작하지 못했습니다. Pro+ 데이터는 그대로 남아 있습니다. 다시 시도해 주세요.',
+  'proplus.dataDelete.unavailable': '지금은 삭제할 수 없습니다. Pro+ 데이터를 모두 불러온 뒤에 다시 시도해 주세요.',
 
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': '여행 메모',

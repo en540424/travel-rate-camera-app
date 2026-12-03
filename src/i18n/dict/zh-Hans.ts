@@ -1234,6 +1234,8 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.dataDelete.done': '已删除 Pro+ 数据',
   'proplus.dataDelete.failed': '未能完成删除。请重试。重新打开 App 后，将继续删除。',
   'proplus.dataDelete.newerVersion': '这些数据由更新版本的 App 创建，因此无法删除。请将 App 更新到最新版本后重试。',
+  'proplus.dataDelete.notStarted': '未能开始删除。Pro+ 数据保持原样。请重试。',
+  'proplus.dataDelete.unavailable': '目前无法删除。请等 Pro+ 数据加载完成后重试。',
 
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': '旅行备注',

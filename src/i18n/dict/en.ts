@@ -1237,6 +1237,8 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.dataDelete.done': 'Pro+ data deleted',
   'proplus.dataDelete.failed': 'Deletion couldn’t be completed. Please try again. If you reopen the app, it will continue deleting.',
   'proplus.dataDelete.newerVersion': 'This data was created by a newer version of the app, so it can’t be deleted. Update the app to the latest version and try again.',
+  'proplus.dataDelete.notStarted': 'Deletion couldn’t be started. Your Pro+ data is still there. Please try again.',
+  'proplus.dataDelete.unavailable': 'Deletion isn’t available right now. Please try again after the Pro+ data has finished loading.',
 
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': 'Trip notes',

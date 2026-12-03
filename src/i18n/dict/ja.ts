@@ -1237,6 +1237,8 @@ export const ja = {
   'proplus.dataDelete.done': 'Pro+のデータを削除しました',
   'proplus.dataDelete.failed': '削除を最後まで完了できませんでした。もう一度お試しください。アプリを開き直すと、続きから削除します。',
   'proplus.dataDelete.newerVersion': 'このデータは新しい版のアプリで作られているため、削除できません。アプリを最新にしてからお試しください。',
+  'proplus.dataDelete.notStarted': '削除を始められませんでした。Pro+のデータはそのまま残っています。もう一度お試しください。',
+  'proplus.dataDelete.unavailable': '今は削除できません。Pro+のデータの読み込みが終わってから、もう一度お試しください。',
 
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': '旅行メモ',

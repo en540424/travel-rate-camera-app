@@ -1236,6 +1236,8 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.dataDelete.done': 'Đã xóa dữ liệu Pro+',
   'proplus.dataDelete.failed': 'Chưa xóa xong. Vui lòng thử lại. Nếu mở lại ứng dụng, việc xóa sẽ được tiếp tục.',
   'proplus.dataDelete.newerVersion': 'Dữ liệu này được tạo bởi phiên bản ứng dụng mới hơn nên chưa thể xóa. Hãy cập nhật ứng dụng lên phiên bản mới nhất rồi thử lại.',
+  'proplus.dataDelete.notStarted': 'Chưa thể bắt đầu xóa. Dữ liệu Pro+ vẫn được giữ nguyên. Vui lòng thử lại.',
+  'proplus.dataDelete.unavailable': 'Hiện chưa thể xóa. Vui lòng thử lại sau khi dữ liệu Pro+ tải xong.',
 
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': 'Ghi chú chuyến đi',

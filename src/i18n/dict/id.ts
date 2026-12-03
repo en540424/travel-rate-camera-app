@@ -1234,6 +1234,8 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.dataDelete.done': 'Data Pro+ dihapus',
   'proplus.dataDelete.failed': 'Penghapusan belum selesai. Coba lagi. Jika aplikasi dibuka ulang, penghapusan akan dilanjutkan.',
   'proplus.dataDelete.newerVersion': 'Data ini dibuat oleh aplikasi versi yang lebih baru sehingga tidak dapat dihapus. Perbarui aplikasi ke versi terbaru, lalu coba lagi.',
+  'proplus.dataDelete.notStarted': 'Penghapusan tidak dapat dimulai. Data Pro+ masih utuh. Coba lagi.',
+  'proplus.dataDelete.unavailable': 'Saat ini penghapusan belum dapat dilakukan. Tunggu hingga data Pro+ selesai dimuat, lalu coba lagi.',
 
   // --- proplus.notes (W-14) ---
   'proplus.notes.title': 'Memo perjalanan',

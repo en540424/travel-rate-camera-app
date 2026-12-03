@@ -424,22 +424,30 @@ test('添付の追加：id を決める → ファイルを置く → 行を足�
   assert.ok(iPlaced >= 0 && iSaved > iPlaced);
 });
 
-test('添付の追加：保存の途中のどこで（落ちずに）失敗しても、置いたファイルは残らず・行も増えない', async () => {
+test('添付の追加：保存の途中のどこで（落ちずに）失敗しても、返り値・行・ファイルが一致する（失敗＝ファイルも行も無い／成功＝ファイルも行もある）', async () => {
+  // 第2.3版（M-1）：最後の移動の失敗などで、次の起動が新しい状態を読む位置は、成功として扱う（行もファイルも残す）。以前は全位置を失敗としていた
   const dry = await withSource();
   await dry.engine.addAttachmentFile(imageReq);
   const total = dry.e.ctl.mut;
   let failedSaves = 0;
+  let settledAsSaved = 0;
   for (let n = 1; n <= total; n++) {
     const { e, engine } = await withSource();
     e.ctl.crashAt = { n, mode: 'throw' };
     const r = await engine.addAttachmentFile(imageReq);
-    if (r.ok) continue; // 最後の書き込みの失敗などで成功扱いになる位置は無い。念のため
-    assert.equal(r.ok, false);
-    assert.deepEqual([...e.files.keys()].filter((k) => k.startsWith(ATT)), [], `n=${n}: ${e.ctl.log.join(' | ')}`);
+    const files = [...e.files.keys()].filter((k) => k.startsWith(ATT));
+    if (r.ok) {
+      settledAsSaved++;
+      assert.equal(files.length, 1, `n=${n}: ${e.ctl.log.join(' | ')}`);
+      assert.equal(engine.getState().data.attachments.length, 1, `n=${n}`);
+      continue;
+    }
+    assert.deepEqual(files, [], `n=${n}: ${e.ctl.log.join(' | ')}`);
     assert.equal(engine.getState().data.attachments.length, 0, `n=${n}`);
     failedSaves++;
   }
-  assert.equal(failedSaves, total);
+  assert.equal(failedSaves + settledAsSaved, total);
+  assert.ok(settledAsSaved >= 1 && failedSaves >= 1);
 });
 
 test('添付の追加：行を足せない（題名が空）なら置いたファイルを消す／写す前に分かる上限は写さない', async () => {
@@ -750,7 +758,7 @@ test('store：今までの名前（status・blockedReason・data・load・apply�
 
 test('実体の層：iOS の更新日時は秒を1000倍してミリ秒にする（掃除の24時間の判定）。入出力の層は同じ型を満たす', () => {
   const native = fs.readFileSync(new URL('proplus-storage.ts', import.meta.url), 'utf8');
-  assert.ok(native.includes('info.modificationTime * 1000'));
+  assert.ok(native.includes('modificationTimeToMs(info.modificationTime)')); // 秒→ミリ秒・0 以下は null は `modificationTimeToMs`（`proplus-storage-core.test.mjs`）
   assert.ok(native.includes('satisfies ProPlusPlatform'));
   const web = fs.readFileSync(new URL('proplus-storage.web.ts', import.meta.url), 'utf8');
   assert.ok(web.includes('satisfies ProPlusPlatform'));
