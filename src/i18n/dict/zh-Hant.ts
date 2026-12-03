@@ -1226,6 +1226,14 @@ export const zhHant: Record<MessageKey, DictValue> = {
   // --- fx (W-10) ---
 
   // --- proplus.dataDelete / proplus.error (W-13) ---
+  'proplus.error.readOnly': 'Pro+ 訂閱未生效，因此無法變更。僅供檢視',
+  'proplus.dataDelete.row': '刪除 Pro+ 資料',
+  'proplus.dataDelete.confirm.title': '刪除所有 Pro+ 資料？',
+  'proplus.dataDelete.confirm.body': '所有 Pro+ 資料（地點、行程、備註、行李清單、購物清單、提醒、附件）將從此裝置刪除，且無法復原。旅行、記錄和照片不會被刪除。',
+  'proplus.dataDelete.confirm.action': '刪除',
+  'proplus.dataDelete.done': '已刪除 Pro+ 資料',
+  'proplus.dataDelete.failed': '未能完成刪除。請再試一次。重新開啟 App 後，將繼續刪除。',
+  'proplus.dataDelete.newerVersion': '這些資料由較新版本的 App 建立，因此無法刪除。請將 App 更新到最新版本後再試一次。',
 
   // --- proplus.notes (W-14) ---
 

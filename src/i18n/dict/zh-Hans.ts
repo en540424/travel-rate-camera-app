@@ -1226,6 +1226,14 @@ export const zhHans: Record<MessageKey, DictValue> = {
   // --- fx (W-10) ---
 
   // --- proplus.dataDelete / proplus.error (W-13) ---
+  'proplus.error.readOnly': 'Pro+ 订阅未生效，因此无法更改。仅可查看',
+  'proplus.dataDelete.row': '删除 Pro+ 数据',
+  'proplus.dataDelete.confirm.title': '删除所有 Pro+ 数据？',
+  'proplus.dataDelete.confirm.body': '所有 Pro+ 数据（地点、日程、备注、行李清单、购物清单、提醒、附件）将从此设备中删除，且无法撤销。旅行、记录和照片不会被删除。',
+  'proplus.dataDelete.confirm.action': '删除',
+  'proplus.dataDelete.done': '已删除 Pro+ 数据',
+  'proplus.dataDelete.failed': '未能完成删除。请重试。重新打开 App 后，将继续删除。',
+  'proplus.dataDelete.newerVersion': '这些数据由更新版本的 App 创建，因此无法删除。请将 App 更新到最新版本后重试。',
 
   // --- proplus.notes (W-14) ---
 

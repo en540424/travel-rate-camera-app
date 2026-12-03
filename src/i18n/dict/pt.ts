@@ -1226,6 +1226,14 @@ export const pt: Record<MessageKey, DictValue> = {
   // --- fx (W-10) ---
 
   // --- proplus.dataDelete / proplus.error (W-13) ---
+  'proplus.error.readOnly': 'Não é possível fazer alterações porque a assinatura do Pro+ não está ativa. Somente visualização',
+  'proplus.dataDelete.row': 'Apagar dados do Pro+',
+  'proplus.dataDelete.confirm.title': 'Apagar todos os dados do Pro+?',
+  'proplus.dataDelete.confirm.body': 'Todos os dados do Pro+ (locais, eventos, notas, listas de bagagem e de compras, lembretes, anexos) serão apagados deste aparelho. Não é possível desfazer. Viagens, registros e fotos não serão apagados.',
+  'proplus.dataDelete.confirm.action': 'Apagar',
+  'proplus.dataDelete.done': 'Dados do Pro+ apagados',
+  'proplus.dataDelete.failed': 'Não foi possível terminar de apagar os dados. Tente novamente. Ao reabrir o app, ele continuará apagando.',
+  'proplus.dataDelete.newerVersion': 'Estes dados foram criados por uma versão mais recente do app e não podem ser apagados. Atualize o app para a versão mais recente e tente novamente.',
 
   // --- proplus.notes (W-14) ---
 

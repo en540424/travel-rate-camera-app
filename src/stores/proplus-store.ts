@@ -1,88 +1,87 @@
 /**
- * Pro+のデータの状態（場所・記録との紐付け・予定）。操作の中身は `lib/proplus/proplus-store-core.ts`（純粋関数・テスト済み）。
- * ここは読み込み・保存とReactへの受け渡しだけを持つ。
+ * Pro+のデータの状態（版 2：場所・記録との紐付け・予定・メモ・持ち物と買い物・リマインダー・添付）。
+ * 操作・読み込み・保存・入口の権限の検査・添付・掃除・PX-06 の中身は `lib/proplus/proplus-engine-core.ts`（React・expo に依らない・偽の入出力でテスト済み）。
+ * ここは、その状態を React（zustand）へ渡すだけ。実体の入出力は `lib/proplus/proplus-storage.ts`（Web は `.web.ts`）。設計書 §5-3・§6-3。
  *
- * - 操作と保存は1本の列（キュー）で順番に流す。連打しても保存が重ならず、一時ファイルを取り合わない
+ * - 操作と保存は1本の列で順番に流す。連打しても保存が重ならず、一時ファイルを取り合わない
  * - 保存に失敗したら状態を戻し、呼び出し側へエラーを返す（画面は保存されたと誤認しない）
- * - 読み込めないファイルがある時（blocked）は書き込みをすべて止める（上書きして利用者のデータを失わないため）
+ * - **読み込めないファイルがある時（`blocked`）・読み込み中は、書き込み・削除をしない**（掃除・Watch の取り込みも）。`status` は今までの `idle`・`loading`・
+ *   `ready`（`ok`・`empty`）・`blocked`。詳しい状態は `loadStatus`（`loading`・`ok`・`empty`・`blocked`）
+ * - **書き込みの入口で権利（`access`）を検査する**（INV-24）：`full` でなければ `apply` は操作を呼ばず `proplus.error.readOnly` を返す。
+ *   `access` は ルートの `ProPlusBoot`（`hooks/use-proplus.ts`）が入れる。入れるまでは `hidden`（閉じる側）
  */
 import { create } from 'zustand';
 
 import { getT } from '@/i18n';
 import {
-  addEvent, addPlace, deleteEvent, deletePlace, EMPTY_PROPLUS_STATE, newLocalId, reconcileWithRecords,
-  setRecordPlace, updateEvent, updatePlace, type Clock, type OpContext, type OpResult, type ProPlusState,
-} from '@/lib/proplus/proplus-store-core';
-import { loadProPlusState, saveProPlusState } from '@/lib/proplus/proplus-storage';
+  createProPlusEngine, proPlusOps as proPlusOpsV2, type AddAttachmentRequest, type AttachmentResult, type DeleteAllResult,
+  type OpResultV2, type ProPlusEngineState, type ProPlusStatus,
+} from '@/lib/proplus/proplus-engine-core';
+import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
+import type { NotificationPlan, ScheduledMap } from '@/lib/proplus/proplus-notifications-core';
+import type { ProjectionTrip, WidgetSnapshotResult } from '@/lib/proplus/proplus-projection-core';
+import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
+import { newLocalId, type OpContext } from '@/lib/proplus/proplus-store-core';
+import type { ProPlusStateV2 } from '@/lib/proplus/proplus-v2-core';
+import type { WatchOp, WatchOpAck } from '@/lib/proplus/proplus-watch-ops-core';
 
-const clock: Clock = { now: () => new Date().toISOString(), newId: newLocalId };
+const engine = createProPlusEngine({
+  ...proPlusPlatform,
+  now: () => new Date(),
+  newId: newLocalId,
+  getT,
+});
 
-type Status = 'idle' | 'loading' | 'ready' | 'blocked';
-
-type ProPlusStore = {
-  status: Status;
+type ProPlusStore = Pick<ProPlusEngineState, 'loadStatus' | 'access' | 'deleteIncomplete' | 'source'> & {
+  status: ProPlusStatus;
   blockedReason: string | null;
-  data: ProPlusState;
+  data: ProPlusStateV2;
+  /** 1回だけ読み込む（PX-06 の印があれば続きを流してから）。投げない */
   load: () => Promise<void>;
-  /** 純粋な操作を適用して保存する。保存に失敗したら元に戻してエラーを返す */
-  apply: <T>(op: (s: ProPlusState, c: OpContext) => OpResult<T>) => Promise<OpResult<T>>;
+  /** 純粋な操作を適用して保存する。保存に失敗したら元に戻してエラーを返す。入口の検査を通らない時は操作を呼ばない */
+  apply: <T>(op: (s: ProPlusStateV2, c: OpContext) => OpResultV2<T>) => Promise<OpResultV2<T>>;
   /**
    * 記録の削除後に、消えた記録への紐付けを整理する。**全旅行の記録IDを渡すこと**
-   * （一部だけを渡すと、渡さなかった記録の場所が消える）。現時点で呼び出し元は無い（DB v8の承認後に削除処理と合わせて接続する）
+   * （一部だけを渡すと、渡さなかった記録の場所が消える）。現時点で呼び出し元は無い（記録の削除の処理と合わせて接続する）
    */
   reconcileAllRecords: (allHistoryIds: ReadonlySet<number>) => Promise<void>;
+  setAccess: (access: ProPlusAccess) => void;
+  /** PX-06。**確認の画面の後の利用者の操作からだけ**呼ぶ（自動で呼ばない） */
+  deleteAllData: (confirm: { confirmed: true }) => Promise<DeleteAllResult>;
+  addAttachmentFile: (req: AddAttachmentRequest) => Promise<AttachmentResult>;
+  deleteAttachmentFile: (id: string) => ReturnType<typeof engine.deleteAttachmentFile>;
+  /** 添付の掃除（読み込みが `ok` の時だけ・同じ起動で24時間に1回まで） */
+  runCleanup: () => Promise<{ ran: boolean; removed: string[] }>;
+  /** Watch・ウィジェットの操作の取り込み（`full` × `ok` の時だけ。W-19 が呼ぶ） */
+  drainWatchOps: (ops: readonly WatchOp[]) => Promise<{ drained: false } | { drained: true; results: WatchOpAck[] }>;
+  /** 通知の予約の計画（W-16b が呼ぶ）・射影の計画（W-19 が呼ぶ） */
+  planNotifications: (scheduled: ScheduledMap) => NotificationPlan;
+  planProjection: (input: { trip: ProjectionTrip | null; tz: string | null; entitlementExpiresAt?: string | null }) => WidgetSnapshotResult;
 };
 
-// 操作と保存を1本ずつ流す列
-let queue: Promise<unknown> = Promise.resolve();
-function enqueue<T>(job: () => Promise<T>): Promise<T> {
-  const run = queue.then(job, job);
-  queue = run.catch(() => undefined);
-  return run;
+function view(s: ProPlusEngineState) {
+  return {
+    status: s.status, loadStatus: s.loadStatus, blockedReason: s.blockedReason, data: s.data, access: s.access,
+    deleteIncomplete: s.deleteIncomplete, source: s.source,
+  };
 }
 
-export const useProPlusStore = create<ProPlusStore>((set, get) => ({
-  status: 'idle',
-  blockedReason: null,
-  data: EMPTY_PROPLUS_STATE,
-  load: async () => {
-    if (get().status !== 'idle') return;
-    set({ status: 'loading' });
-    const r = await loadProPlusState();
-    if (r.status === 'blocked') set({ status: 'blocked', blockedReason: r.reason, data: r.state });
-    else set({ status: 'ready', blockedReason: null, data: r.state });
-  },
-  apply: (op) =>
-    enqueue(async () => {
-      const t = getT(); // 操作を始めた時点の表示言語
-      if (get().status !== 'ready') return { ok: false as const, errors: [t('proplus.error.notLoaded')] };
-      const prev = get().data;
-      const r = op(prev, { ...clock, t });
-      if (!r.ok) return r;
-      set({ data: r.state });
-      try {
-        await saveProPlusState(r.state);
-        return r;
-      } catch (e) {
-        // 列で1本ずつ流しているので、ここで戻す先（prev）は直前に保存できた状態
-        set({ data: prev });
-        if (__DEV__) console.warn('[proplus] save failed', e);
-        return { ok: false as const, errors: [t('proplus.error.saveFailed')] };
-      }
-    }),
-  reconcileAllRecords: (ids) =>
-    enqueue(async () => {
-      if (get().status !== 'ready') return;
-      const prev = get().data;
-      const next = reconcileWithRecords(prev, ids, clock);
-      if (next === prev) return;
-      set({ data: next });
-      try {
-        await saveProPlusState(next);
-      } catch {
-        set({ data: prev });
-      }
-    }),
-}));
+export const useProPlusStore = create<ProPlusStore>((set) => {
+  engine.subscribe(() => set(view(engine.getState())));
+  return {
+    ...view(engine.getState()),
+    load: () => engine.load(),
+    apply: (op) => engine.apply(op),
+    reconcileAllRecords: (ids) => engine.reconcileAllRecords(ids),
+    setAccess: (access) => engine.setAccess(access),
+    deleteAllData: (confirm) => engine.deleteAll(confirm),
+    addAttachmentFile: (req) => engine.addAttachmentFile(req),
+    deleteAttachmentFile: (id) => engine.deleteAttachmentFile(id),
+    runCleanup: () => engine.runCleanup(),
+    drainWatchOps: (ops) => engine.drainWatchOps(ops),
+    planNotifications: (scheduled) => engine.planNotifications(scheduled),
+    planProjection: (input) => engine.planProjection(input),
+  };
+});
 
-export const proPlusOps = { addPlace, updatePlace, deletePlace, setRecordPlace, addEvent, updateEvent, deleteEvent };
+export const proPlusOps = proPlusOpsV2;

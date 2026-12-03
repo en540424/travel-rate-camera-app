@@ -3,6 +3,7 @@
  * 判定は `lib/proplus/proplus-access-core.ts`。公開フラグが無効なら、どのプランでも 'hidden'。
  */
 import { useEffect } from 'react';
+import { Alert } from 'react-native';
 
 import { AI_VOICE_CAPTURE_READY } from '@/config/ai-gateway';
 import { RESOLVED_AI_GATEWAY_URL } from '@/config/ai-gateway-resolved';
@@ -11,7 +12,8 @@ import { FREE_LIMITS } from '@/config/limits';
 import { useT } from '@/i18n';
 import { useHasTier } from '@/hooks/use-purchases';
 import { useDevPlanOverride } from '@/lib/dev-plan-override';
-import { getProPlusAccess, resolveProPlusFlags, type ProPlusAccess } from '@/lib/proplus/proplus-access-core';
+import { resolveProPlusFlags, type ProPlusAccess } from '@/lib/proplus/proplus-access-core';
+import { canDeleteAllProPlusData, resolveProPlusAccess } from '@/lib/proplus/proplus-permissions-core';
 import { planComparison, proPlusFeatures, weakerStatus, type ComparisonRow, type ProPlusFeature } from '@/lib/proplus/proplus-purchase-core';
 import { hasAnyProPlusData } from '@/lib/proplus/proplus-store-core';
 import { useProPlusStore } from '@/stores/proplus-store';
@@ -27,15 +29,85 @@ export function useProPlusSimulated(): boolean {
   return FLAGS.simulateEntitlement && devOverride == null;
 }
 
+/**
+ * Pro+ の権利の状態。データの有無は `hasAnyProPlusData`（版 2 の全種類）。**読み込みが `blocked` の時は「データあり」とみなす**
+ * （中身が読めないだけでデータはある。そうしないと失効した利用者が 'upsell' になり、PX-06 の削除に届かない：設計書 §6-3 の 4）
+ */
 export function useProPlusAccess(): ProPlusAccess {
   const hasProPlus = useHasTier('pro_plus');
   const simulated = useProPlusSimulated();
   const data = useProPlusStore((s) => s.data);
-  return getProPlusAccess({
+  const loadStatus = useProPlusStore((s) => s.loadStatus);
+  return resolveProPlusAccess({
     flagEnabled: FLAGS.flagEnabled,
     hasProPlus: hasProPlus || simulated,
-    hasExistingData: hasAnyProPlusData(data),
+    hasData: hasAnyProPlusData(data),
+    loadStatus,
   });
+}
+
+/**
+ * ルートの layout に1つだけ置く（`<ProPlusBoot />`・何も描かない）。
+ * ① `useProPlusAccess()` の値を store の `access` に入れる（書き込みの入口の検査が使う。入れるまでは `hidden`：設計書 §6-3 の 1）
+ * ② 公開フラグが有効な Build だけ、起動の時に Pro+ のデータを読み込む（PX-06 の途中の印があれば、読み込みの前に続きを流す）。読み込みが `ok` になったら
+ *    添付の掃除を1回流す（`ok` 以外では流れない）。**どれも失敗しても、アプリの起動・ほかの機能は止めない**。公開フラグが無効の本番では何もしない（ファイルに触れない）
+ */
+export function ProPlusBoot(): null {
+  const access = useProPlusAccess();
+  const setAccess = useProPlusStore((s) => s.setAccess);
+  const load = useProPlusStore((s) => s.load);
+  const runCleanup = useProPlusStore((s) => s.runCleanup);
+  const loadState = useProPlusStore((s) => s.loadStatus.status);
+  useEffect(() => {
+    setAccess(access);
+  }, [access, setAccess]);
+  useEffect(() => {
+    if (FLAGS.flagEnabled) void load().catch(() => undefined);
+  }, [load]);
+  useEffect(() => {
+    if (loadState === 'ok') void runCleanup().catch(() => undefined);
+  }, [loadState, runCleanup]);
+  return null;
+}
+
+/**
+ * 設定の「Pro+ のデータを削除」（PX-06）。`visible`：Pro+ のデータがある（または読み込めない）時で、`canDeleteAllProPlusData` の組か、
+ * `newer_version`（「アプリを最新にしてください」を出す）。`run`：確認の画面を出し、利用者が「削除する」を押した時だけ削除する（自動では動かない）。
+ */
+export function useProPlusDataDelete(): { visible: boolean; run: () => void } {
+  const t = useT();
+  const access = useProPlusAccess();
+  const data = useProPlusStore((s) => s.data);
+  const loadStatus = useProPlusStore((s) => s.loadStatus);
+  const deleteAllData = useProPlusStore((s) => s.deleteAllData);
+  const newer = loadStatus.status === 'blocked' && loadStatus.reason === 'newer_version';
+  const allowed = canDeleteAllProPlusData(access, loadStatus);
+  const hasData = hasAnyProPlusData(data) || loadStatus.status === 'blocked';
+  const visible = (access === 'full' || access === 'read_only') && hasData && (allowed || newer);
+  const run = () => {
+    if (newer) {
+      Alert.alert(t('proplus.dataDelete.row'), t('proplus.dataDelete.newerVersion'));
+      return;
+    }
+    Alert.alert(t('proplus.dataDelete.confirm.title'), t('proplus.dataDelete.confirm.body'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('proplus.dataDelete.confirm.action'),
+        style: 'destructive',
+        onPress: () => {
+          void deleteAllData({ confirmed: true }).then(
+            (r) => {
+              if (r.ok) Alert.alert(t('proplus.dataDelete.done'));
+              else if (r.reason === 'newer_version') Alert.alert(t('proplus.dataDelete.newerVersion'));
+              else Alert.alert(t('proplus.dataDelete.failed'));
+            },
+            () => Alert.alert(t('proplus.dataDelete.failed')),
+          );
+        },
+      },
+    ]);
+  };
+  return { visible, run };
 }
 
 /**

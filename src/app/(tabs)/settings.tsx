@@ -21,7 +21,7 @@ import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import { FALLBACK_BUDGET_JPY } from '@/constants/camera-screen';
 import { PRO_PLUS_QA, SHOW_PRO } from '@/config/feature-flags';
 import { useFeatureStatusLabel } from '@/components/proplus/plan-compare';
-import { useProPlusAccess, useProPlusFeatures } from '@/hooks/use-proplus';
+import { useProPlusAccess, useProPlusDataDelete, useProPlusFeatures } from '@/hooks/use-proplus';
 import type { TripRow } from '@/db/queries/trips';
 import { useHistory } from '@/hooks/use-history';
 import { useTrips } from '@/hooks/use-trips';
@@ -44,6 +44,7 @@ export default function SettingsScreen() {
   // (tabs)/_layout.tsxのtabPressからtriggerTabScrollResetで呼ばれる。
   const scrollRef = useRef<ScrollView>(null);
   const proPlusAccess = useProPlusAccess();
+  const proPlusDelete = useProPlusDataDelete();
   const { features: proPlusFeatureList } = useProPlusFeatures();
   const featureStatusLabel = useFeatureStatusLabel();
   useEffect(() => {
@@ -323,6 +324,7 @@ export default function SettingsScreen() {
                 value={PRO_PLUS_QA ? t('settings.row.proPlusQa') : undefined}
                 onPress={() => router.push('/proplus')}
               />
+              {proPlusDelete.visible && <SettingRow label={t('proplus.dataDelete.row')} onPress={proPlusDelete.run} />}
             </SettingSection>
           )}
 

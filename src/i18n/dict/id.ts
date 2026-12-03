@@ -1226,6 +1226,14 @@ export const id: Record<MessageKey, DictValue> = {
   // --- fx (W-10) ---
 
   // --- proplus.dataDelete / proplus.error (W-13) ---
+  'proplus.error.readOnly': 'Data tidak dapat diubah karena langganan Pro+ tidak aktif. Hanya dapat dilihat',
+  'proplus.dataDelete.row': 'Hapus data Pro+',
+  'proplus.dataDelete.confirm.title': 'Hapus semua data Pro+?',
+  'proplus.dataDelete.confirm.body': 'Semua data Pro+ (tempat, acara, memo, daftar barang bawaan dan belanja, pengingat, lampiran) akan dihapus dari perangkat ini. Tindakan ini tidak dapat dibatalkan. Perjalanan, catatan, dan foto tidak akan dihapus.',
+  'proplus.dataDelete.confirm.action': 'Hapus',
+  'proplus.dataDelete.done': 'Data Pro+ dihapus',
+  'proplus.dataDelete.failed': 'Penghapusan belum selesai. Coba lagi. Jika aplikasi dibuka ulang, penghapusan akan dilanjutkan.',
+  'proplus.dataDelete.newerVersion': 'Data ini dibuat oleh aplikasi versi yang lebih baru sehingga tidak dapat dihapus. Perbarui aplikasi ke versi terbaru, lalu coba lagi.',
 
   // --- proplus.notes (W-14) ---
 

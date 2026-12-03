@@ -1229,6 +1229,14 @@ export const es: Record<MessageKey, DictValue> = {
   // --- fx (W-10) ---
 
   // --- proplus.dataDelete / proplus.error (W-13) ---
+  'proplus.error.readOnly': 'No se pueden hacer cambios porque tu suscripción a Pro+ no está activa. Solo es posible ver los datos',
+  'proplus.dataDelete.row': 'Eliminar datos de Pro+',
+  'proplus.dataDelete.confirm.title': '¿Eliminar todos los datos de Pro+?',
+  'proplus.dataDelete.confirm.body': 'Se eliminarán de este dispositivo todos los datos de Pro+ (lugares, eventos, notas, listas de equipaje y de compras, recordatorios y archivos adjuntos). Esta acción no se puede deshacer. Los viajes, los registros y las fotos no se eliminarán.',
+  'proplus.dataDelete.confirm.action': 'Eliminar',
+  'proplus.dataDelete.done': 'Datos de Pro+ eliminados',
+  'proplus.dataDelete.failed': 'No se pudo completar la eliminación. Inténtalo de nuevo. Si vuelves a abrir la app, se continuará con la eliminación.',
+  'proplus.dataDelete.newerVersion': 'Estos datos se crearon con una versión más reciente de la app, así que no se pueden eliminar. Actualiza la app a la última versión e inténtalo de nuevo.',
 
   // --- proplus.notes (W-14) ---
 

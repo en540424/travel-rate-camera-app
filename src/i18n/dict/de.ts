@@ -1226,6 +1226,14 @@ export const de: Record<MessageKey, DictValue> = {
   // --- fx (W-10) ---
 
   // --- proplus.dataDelete / proplus.error (W-13) ---
+  'proplus.error.readOnly': 'Ohne aktives Pro+-Abo können keine Änderungen vorgenommen werden. Nur Ansehen ist möglich',
+  'proplus.dataDelete.row': 'Pro+-Daten löschen',
+  'proplus.dataDelete.confirm.title': 'Alle Pro+-Daten löschen?',
+  'proplus.dataDelete.confirm.body': 'Alle Pro+-Daten werden von diesem Gerät gelöscht: Orte, Termine, Notizen, Packlisten, Einkaufslisten, Erinnerungen und Anhänge. Das lässt sich nicht rückgängig machen. Reisen, Einträge und Fotos werden nicht gelöscht.',
+  'proplus.dataDelete.confirm.action': 'Löschen',
+  'proplus.dataDelete.done': 'Pro+-Daten gelöscht',
+  'proplus.dataDelete.failed': 'Das Löschen konnte nicht abgeschlossen werden. Bitte versuche es erneut. Wenn du die App neu öffnest, wird das Löschen fortgesetzt.',
+  'proplus.dataDelete.newerVersion': 'Diese Daten stammen aus einer neueren App-Version und können daher nicht gelöscht werden. Aktualisiere die App auf die neueste Version und versuche es erneut.',
 
   // --- proplus.notes (W-14) ---
 

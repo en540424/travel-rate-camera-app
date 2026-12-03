@@ -5,6 +5,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { DbProvider } from '@/components/db-provider';
+import { ProPlusBoot } from '@/hooks/use-proplus';
 import { usePurchasesInit } from '@/hooks/use-purchases';
 import { applyDeviceLanguage, useT } from '@/i18n';
 
@@ -26,6 +27,7 @@ export default function RootLayout() {
         iOS/Android → db-provider.native.tsx (SQLiteProvider)
         Web        → db-provider.tsx         (透過ラッパー) */}
     <DbProvider>
+      <ProPlusBoot />
       <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
         <AnimatedSplashOverlay />
         <Stack screenOptions={{ headerShown: false, headerBackButtonDisplayMode: 'minimal' }}>

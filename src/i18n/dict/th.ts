@@ -1226,6 +1226,14 @@ export const th: Record<MessageKey, DictValue> = {
   // --- fx (W-10) ---
 
   // --- proplus.dataDelete / proplus.error (W-13) ---
+  'proplus.error.readOnly': 'แก้ไขไม่ได้เพราะการสมัครสมาชิก Pro+ ไม่มีผล ดูได้อย่างเดียว',
+  'proplus.dataDelete.row': 'ลบข้อมูล Pro+',
+  'proplus.dataDelete.confirm.title': 'ลบข้อมูล Pro+ ทั้งหมดไหม',
+  'proplus.dataDelete.confirm.body': 'ข้อมูล Pro+ ทั้งหมด (สถานที่ กำหนดการ โน้ต ของที่ต้องเตรียม รายการซื้อของ การแจ้งเตือน ไฟล์แนบ) จะถูกลบออกจากอุปกรณ์เครื่องนี้ และย้อนกลับไม่ได้ ทริป รายการ และรูปภาพจะไม่ถูกลบ',
+  'proplus.dataDelete.confirm.action': 'ลบ',
+  'proplus.dataDelete.done': 'ลบข้อมูล Pro+ แล้ว',
+  'proplus.dataDelete.failed': 'ลบไม่เสร็จสมบูรณ์ โปรดลองอีกครั้ง หากเปิดแอปใหม่ ระบบจะลบต่อให้',
+  'proplus.dataDelete.newerVersion': 'ข้อมูลนี้สร้างโดยแอปเวอร์ชันที่ใหม่กว่า จึงลบไม่ได้ โปรดอัปเดตแอปเป็นเวอร์ชันล่าสุดแล้วลองอีกครั้ง',
 
   // --- proplus.notes (W-14) ---
 

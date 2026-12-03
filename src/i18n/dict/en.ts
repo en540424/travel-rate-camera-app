@@ -1229,6 +1229,14 @@ export const en: Record<MessageKey, DictValue> = {
   // --- fx (W-10) ---
 
   // --- proplus.dataDelete / proplus.error (W-13) ---
+  'proplus.error.readOnly': 'Changes can’t be made because your Pro+ subscription isn’t active. This is view-only',
+  'proplus.dataDelete.row': 'Delete Pro+ data',
+  'proplus.dataDelete.confirm.title': 'Delete all Pro+ data?',
+  'proplus.dataDelete.confirm.body': 'All Pro+ data (places, events, notes, packing and shopping lists, reminders, attachments) will be deleted from this device. This can’t be undone. Trips, records and photos won’t be deleted.',
+  'proplus.dataDelete.confirm.action': 'Delete',
+  'proplus.dataDelete.done': 'Pro+ data deleted',
+  'proplus.dataDelete.failed': 'Deletion couldn’t be completed. Please try again. If you reopen the app, it will continue deleting.',
+  'proplus.dataDelete.newerVersion': 'This data was created by a newer version of the app, so it can’t be deleted. Update the app to the latest version and try again.',
 
   // --- proplus.notes (W-14) ---
 

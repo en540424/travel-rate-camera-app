@@ -1,0 +1,415 @@
+/**
+ * Pro+ のデータの「操作の列」（読み込み・入口の権限の検査・保存・添付・掃除・PX-06）。Zustand・React・expo に依らない（`stores/proplus-store.ts` が包む）。
+ * 設計書 §5-3（読み込みの表・保存・添付・掃除・PX-06・W-13 が守ること）・§6-3・INV-14・INV-17・INV-23・INV-24・§7-6（J-6・J-7）。
+ *
+ * ■ 守ること
+ * - **全部の書き込みを1本の列（`queue`）で順番に流す**（連打しても保存が重ならない・PX-06 の途中に保存が割り込まない）。権限・読み込みの状態の検査は
+ *   **列で順番が来た時に**行う（要求を出した時の値で通さない）
+ * - **入口の検査（INV-24）**：`apply`・`reconcileAllRecords`・添付の追加と削除は、`canApplyProPlusOp(access, loadStatus)`（`full` × `ok`・`empty`）の時だけ。
+ *   それ以外は操作（`op`）を呼ばず、保存のファイルに触れず、理由を返す（`blocked`・読み込み中は `proplus.error.notLoaded`・権限は `proplus.error.readOnly`）
+ * - **`blocked`・読み込み中は何も書かない・消さない**（掃除・Watch の取り込み・全部の書き込み。INV-23）。PX-06 は明示の操作だけ（`canDeleteAllProPlusData`）
+ * - **保存の直前に `assertSerializableV2`**：通らない状態は保存せず（`.tmp` も書かず）、状態を戻して失敗を返す。成功した保存の後に `empty` を `ok` へ進める
+ * - 保存に失敗したら状態を戻す（画面は保存されたと誤認しない）。版 1 の削除は使わず、版 2 の削除（`deletePlaceV2`・`deleteEventV2`）だけ
+ * - 添付：追加は「id を決める → ファイルを置く → 行を足して保存」で、保存に失敗したら置いたファイルを消す。削除は「行を論理削除して保存 → **保存できた後で**ファイルを消す」。
+ *   消す前に絶対パスが `proplus/attachments/` の下かを確かめる（`attachment-files.ts`）。掃除は読み込みが `ok` の時だけ・一覧は `attachments/` の下だけ
+ * - PX-06 は利用者が確認した操作（`deleteAll({ confirmed: true })`）からだけ動く。自動で動くのは、印（途中で落ちた削除）の続きだけ（`load` の先頭）
+ * - 印が残ったまま削除が終わっていない間は、データを使わず・書かない（`deleteIncomplete`）
+ */
+import type { TypedTranslator } from '@/i18n';
+
+import type { ProPlusAccess } from './proplus-access-core';
+import { checkAttachmentLimits, addAttachment, attachmentRelPath, deleteAttachment, planAttachmentCleanup, type AttachmentInput } from './proplus-attachments-core';
+import { listAttachmentFiles, placeAttachmentFile, removeAttachmentFile, attachmentsAvailable } from './attachment-files';
+import { planNotifications, type NotificationPlan, type ScheduledMap } from './proplus-notifications-core';
+import { canApplyProPlusOp, canDeleteAllProPlusData, canDrainWatchOps } from './proplus-permissions-core';
+import { buildWidgetSnapshot, type ProjectionTrip, type WidgetSnapshotResult } from './proplus-projection-core';
+import {
+  anyProPlusDataFileExists, loadProPlusStateV2, PROPLUS_KV_KEYS, resumeProPlusDelete, runProPlusDeleteSteps, saveProPlusStateV2,
+  type ProPlusDeleteDeps, type ProPlusDeleteHooks, type ProPlusIoPort, type ProPlusKvPort, type ProPlusLayout,
+} from './proplus-storage-core';
+import {
+  addEvent, addPlace, setRecordPlace, updateEvent, updatePlace, type Clock, type OpContext,
+} from './proplus-store-core';
+import { applyWatchOps, type WatchOp, type WatchOpAck } from './proplus-watch-ops-core';
+import {
+  assertSerializableV2, deleteEventV2, deletePlaceV2, EMPTY_PROPLUS_STATE_V2, liftV1Op, reconcileWithRecordsV2,
+  type Attachment, type AttachmentKind, type AttachmentOwner, type ProPlusBlockedReason, type ProPlusIssue, type ProPlusLoadStatus, type ProPlusStateV2,
+} from './proplus-v2-core';
+
+// ─── 型 ──────────────────────────────────────────────────────────────────────────────
+
+/** 画面の側の読み込みの状態（今までの名前のまま）。`ready` は `ok`・`empty` */
+export type ProPlusStatus = 'idle' | 'loading' | 'ready' | 'blocked';
+
+export const LOAD_LOADING: ProPlusLoadStatus = { status: 'loading' };
+export const LOAD_OK: ProPlusLoadStatus = { status: 'ok' };
+export const LOAD_EMPTY: ProPlusLoadStatus = { status: 'empty' };
+const LOAD_BLOCKED: Record<ProPlusBlockedReason, ProPlusLoadStatus> = {
+  newer_version: { status: 'blocked', reason: 'newer_version' },
+  invalid: { status: 'blocked', reason: 'invalid' },
+  read_error: { status: 'blocked', reason: 'read_error' },
+};
+
+export type ProPlusEngineState = {
+  status: ProPlusStatus;
+  loadStatus: ProPlusLoadStatus;
+  /** `blocked` の理由（`invalid`・`newer_version`・`read_error`）。画面の注意書きの `{reason}` に入る。`blocked` でなければ null */
+  blockedReason: ProPlusBlockedReason | null;
+  data: ProPlusStateV2;
+  /** store が持つ権利の状態。入れるまでは `hidden`（閉じる側に倒す：§6-3 の 1） */
+  access: ProPlusAccess;
+  /** PX-06 の印が残ったまま削除が終わっていない（データを使わず・書かない） */
+  deleteIncomplete: boolean;
+  /** 読み込みで、本体が無く `.tmp`・`.bak` から読んだ時・v1 から移行した時の元 */
+  source: 'v2' | 'v2_tmp' | 'v2_bak' | 'v1' | null;
+};
+
+/** 操作の結果（版 1 の `OpResult` の版 2 版）。`removedAttachmentPaths` は、保存できた後で消す添付のファイル（相対パス。store が消す） */
+export type OpResultV2<T> =
+  | { ok: true; state: ProPlusStateV2; value: T; warnings?: string[]; removedAttachmentPaths?: string[] }
+  | { ok: false; errors: string[] };
+
+export type ProPlusEngineHooks = ProPlusDeleteHooks & {
+  /** Watch の操作を反映して保存できた後で、App Group の `ops/` のファイルを消す（W-19） */
+  removeProcessedOps?: (opIds: string[]) => Promise<void>;
+};
+
+export type ProPlusEngineDeps = {
+  io: ProPlusIoPort;
+  kv: ProPlusKvPort;
+  layout: ProPlusLayout;
+  /** 添付のファイルを置ける環境か（Web は false） */
+  attachmentsEnabled: boolean;
+  now: () => Date;
+  newId: () => string;
+  /** 操作を始めた時点の表示言語の翻訳関数 */
+  getT: () => TypedTranslator;
+  hooks?: ProPlusEngineHooks;
+};
+
+export type AddAttachmentRequest =
+  | { kind: 'url'; tripId: number; owner: AttachmentOwner; title: string; url: string }
+  | {
+    kind: Exclude<AttachmentKind, 'url'>; tripId: number; owner: AttachmentOwner; title: string;
+    /** 選んだファイルの場所（端末の一時の場所）。`attachments/<id>.<ext>` へ写す */
+    sourceUri: string; ext: string; mime?: string | null;
+    /** 分かっている時だけ（写す前に上限を確かめる）。置いたファイルの実際の大きさが優先される */
+    byteSize?: number | null;
+  };
+
+export type AttachmentResult =
+  | { ok: true; value: Attachment }
+  | { ok: false; reason: 'gate' | 'unavailable' | 'issues' | 'file' | 'save'; errors: string[]; issues?: ProPlusIssue[] };
+
+export type DeleteAllResult =
+  | { ok: true }
+  | { ok: false; reason: 'not_confirmed' | 'newer_version' | 'not_allowed' | 'marker_failed' | 'failed' };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function issueMessage(i: ProPlusIssue, t: TypedTranslator): string {
+  if (i.code === 'place.notFound') return t('proplus.error.placeNotFound');
+  if (i.code === 'event.notFound') return t('proplus.error.eventNotFound');
+  return t('proplus.error.saveFailed');
+}
+
+// ─── 画面が今までの名前で呼ぶ操作（版 1 の操作を版 2 の状態へ持ち上げ、削除は版 2 の関数） ──────────────
+
+/**
+ * `apply((s, c) => proPlusOps.xxx(s, …, c))` の `proPlusOps`。追加・更新・紐付けは版 1 の関数を `liftV1Op` で版 2 の状態へ掛ける。
+ * **削除は版 1 の `deletePlace`・`deleteEvent` を使わず**、版 2 の `deletePlaceV2`・`deleteEventV2`（メモの `eventId`・持ち物の `placeId` を外し、
+ * 添付を論理削除する）。論理削除した添付のファイルは `removedAttachmentPaths` で返し、store が保存できた後で消す
+ */
+export const proPlusOps = {
+  addPlace: (s: ProPlusStateV2, input: Parameters<typeof addPlace>[1], c: OpContext) => liftV1Op(s, (v1) => addPlace(v1, input, c)),
+  updatePlace: (s: ProPlusStateV2, id: string, input: Parameters<typeof updatePlace>[2], c: OpContext) => liftV1Op(s, (v1) => updatePlace(v1, id, input, c)),
+  setRecordPlace: (s: ProPlusStateV2, historyId: number, placeId: string | null, c: OpContext) => liftV1Op(s, (v1) => setRecordPlace(v1, historyId, placeId, c)),
+  addEvent: (s: ProPlusStateV2, input: Parameters<typeof addEvent>[1], c: OpContext, trip?: Parameters<typeof addEvent>[3]) => liftV1Op(s, (v1) => addEvent(v1, input, c, trip)),
+  updateEvent: (s: ProPlusStateV2, id: string, input: Parameters<typeof updateEvent>[2], c: OpContext, trip?: Parameters<typeof updateEvent>[4]) => liftV1Op(s, (v1) => updateEvent(v1, id, input, c, trip)),
+  deletePlace: (s: ProPlusStateV2, id: string, c: OpContext): OpResultV2<null> => {
+    const r = deletePlaceV2(s, id, c);
+    return r.ok
+      ? { ok: true, state: r.state, value: null, removedAttachmentPaths: r.value.removedAttachmentPaths }
+      : { ok: false, errors: r.issues.map((i) => issueMessage(i, c.t)) };
+  },
+  deleteEvent: (s: ProPlusStateV2, id: string, c: OpContext): OpResultV2<null> => {
+    const r = deleteEventV2(s, id, c);
+    return r.ok
+      ? { ok: true, state: r.state, value: null, removedAttachmentPaths: r.value.removedAttachmentPaths }
+      : { ok: false, errors: r.issues.map((i) => issueMessage(i, c.t)) };
+  },
+};
+
+// ─── 操作の列 ────────────────────────────────────────────────────────────────────────
+
+export function createProPlusEngine(deps: ProPlusEngineDeps) {
+  const { io, kv, layout } = deps;
+  const attachmentsEnabled = deps.attachmentsEnabled && attachmentsAvailable(layout);
+  let state: ProPlusEngineState = {
+    status: 'idle', loadStatus: LOAD_LOADING, blockedReason: null, data: EMPTY_PROPLUS_STATE_V2, access: 'hidden', deleteIncomplete: false, source: null,
+  };
+  const listeners = new Set<() => void>();
+  let lastCleanupMs: number | null = null;
+
+  function set(patch: Partial<ProPlusEngineState>): void {
+    state = { ...state, ...patch };
+    for (const l of [...listeners]) l();
+  }
+
+  // 操作と保存を1本ずつ流す列
+  let queue: Promise<unknown> = Promise.resolve();
+  function enqueue<T>(job: () => Promise<T>): Promise<T> {
+    const run = queue.then(job, job);
+    queue = run.catch(() => undefined);
+    return run;
+  }
+
+  const clock = (): Clock => ({ now: () => deps.now().toISOString(), newId: deps.newId });
+  const deleteDeps = (): ProPlusDeleteDeps => ({ io, kv, layout, access: state.access, now: deps.now, hooks: deps.hooks });
+
+  /** 入口の検査（INV-24）。通らなければ利用者に見せる理由、通れば null */
+  function gate(t: TypedTranslator): string | null {
+    const ls = state.loadStatus;
+    if (state.deleteIncomplete || ls.status === 'loading' || ls.status === 'blocked') return t('proplus.error.notLoaded');
+    if (!canApplyProPlusOp(state.access, ls)) return t('proplus.error.readOnly');
+    return null;
+  }
+
+  /**
+   * 状態を保存する（列の中だけで呼ぶ）。先に `assertSerializableV2`、通ったら状態を入れて保存し、失敗したら戻す。
+   * 保存できたら `empty` を `ok` に進める
+   */
+  async function commit(next: ProPlusStateV2): Promise<'ok' | 'not_serializable' | 'save_failed'> {
+    if (!assertSerializableV2(next).ok) return 'not_serializable';
+    const prev = state.data;
+    set({ data: next });
+    try {
+      await saveProPlusStateV2(io, layout, next);
+    } catch (e) {
+      set({ data: prev });
+      if (typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[proplus] save failed', e);
+      return 'save_failed';
+    }
+    if (state.loadStatus.status === 'empty') set({ loadStatus: LOAD_OK });
+    return 'ok';
+  }
+
+  async function removeFiles(paths: readonly string[] | undefined): Promise<void> {
+    if (!paths || !attachmentsEnabled) return;
+    for (const p of paths) await removeAttachmentFile(io, layout, p); // 失敗しても戻さない（次の掃除で消える）
+  }
+
+  return {
+    getState: (): ProPlusEngineState => state,
+    subscribe(l: () => void): () => void {
+      listeners.add(l);
+      return () => {
+        listeners.delete(l);
+      };
+    },
+
+    /** store が持つ権利の状態を入れる（ルートの `ProPlusBoot` が `useProPlusAccess()` の値を入れる） */
+    setAccess(access: ProPlusAccess): void {
+      if (state.access !== access) set({ access });
+    },
+
+    /**
+     * 1回だけ読み込む（`idle` の時だけ）。順：PX-06 の印があれば続きを流す → v2 の読み込み（§5-3 の表）。投げない。
+     * 印の続きが失敗した時はデータを使わない（データのファイルが残っていれば `blocked: read_error`）
+     */
+    async load(): Promise<void> {
+      if (state.status !== 'idle') return;
+      set({ status: 'loading' });
+      await enqueue(async () => {
+        try {
+          const resumed = await resumeProPlusDelete(deleteDeps());
+          if (resumed === 'failed') {
+            set({ deleteIncomplete: true });
+            if (await anyProPlusDataFileExists(io, layout)) {
+              set({ status: 'blocked', loadStatus: LOAD_BLOCKED.read_error, blockedReason: 'read_error', data: EMPTY_PROPLUS_STATE_V2 });
+              return;
+            }
+          }
+          const r = await loadProPlusStateV2(io, layout);
+          if (r.status === 'blocked') {
+            set({ status: 'blocked', loadStatus: LOAD_BLOCKED[r.reason], blockedReason: r.reason, data: r.state, source: null });
+          } else if (r.status === 'empty') {
+            set({ status: 'ready', loadStatus: LOAD_EMPTY, blockedReason: null, data: r.state, source: null });
+          } else {
+            set({ status: 'ready', loadStatus: LOAD_OK, blockedReason: null, data: r.state, source: r.source });
+          }
+        } catch {
+          set({ status: 'blocked', loadStatus: LOAD_BLOCKED.read_error, blockedReason: 'read_error', data: EMPTY_PROPLUS_STATE_V2, source: null });
+        }
+      });
+    },
+
+    /** 操作を当てて保存する。保存に失敗したら元に戻してエラーを返す。`op` は入口の検査を通った時だけ呼ぶ */
+    apply<T>(op: (s: ProPlusStateV2, c: OpContext) => OpResultV2<T>): Promise<OpResultV2<T>> {
+      return enqueue(async (): Promise<OpResultV2<T>> => {
+        const t = deps.getT(); // 操作を始めた時点の表示言語
+        const denied = gate(t);
+        if (denied) return { ok: false, errors: [denied] };
+        const r = op(state.data, { ...clock(), t });
+        if (!r.ok) return r;
+        const c = await commit(r.state);
+        if (c !== 'ok') return { ok: false, errors: [t('proplus.error.saveFailed')] };
+        await removeFiles(r.removedAttachmentPaths);
+        return r;
+      });
+    },
+
+    /**
+     * 記録の削除後に、消えた記録への紐付けを整理する（版 2 の `reconcileWithRecordsV2`）。**全旅行の記録IDを渡すこと**
+     * （一部だけを渡すと、渡さなかった記録の場所が消える）。入口の検査を通らない時は何もしない
+     */
+    reconcileAllRecords(allHistoryIds: ReadonlySet<number>): Promise<void> {
+      return enqueue(async () => {
+        if (gate(deps.getT()) !== null) return;
+        const prev = state.data;
+        const next = reconcileWithRecordsV2(prev, allHistoryIds, clock());
+        if (next === prev) return;
+        await commit(next);
+      });
+    },
+
+    /**
+     * 添付を足す（§5-3）。ファイルは「id を決める → `attachments/<id>.<ext>` へ置く → 行を足して保存」。行を足せない・保存に失敗したら置いたファイルを消す。
+     * `url` の添付はファイルを置かない（Web でも使える）
+     */
+    addAttachmentFile(req: AddAttachmentRequest): Promise<AttachmentResult> {
+      return enqueue(async (): Promise<AttachmentResult> => {
+        const t = deps.getT();
+        const denied = gate(t);
+        if (denied) return { ok: false, reason: 'gate', errors: [denied] };
+        const c = clock();
+        if (req.kind === 'url') {
+          const r = addAttachment(state.data, { tripId: req.tripId, owner: req.owner, kind: 'url', title: req.title, url: req.url }, c);
+          if (!r.ok) return { ok: false, reason: 'issues', issues: r.issues, errors: [t('proplus.error.saveFailed')] };
+          if ((await commit(r.state)) !== 'ok') return { ok: false, reason: 'save', errors: [t('proplus.error.saveFailed')] };
+          return { ok: true, value: r.value };
+        }
+        if (!attachmentsEnabled) return { ok: false, reason: 'unavailable', errors: [t('proplus.error.saveFailed')] };
+        const id = c.newId();
+        const relPath = attachmentRelPath(id, req.ext);
+        if (typeof req.byteSize === 'number') {
+          const issues = checkAttachmentLimits(state.data, { tripId: req.tripId, owner: req.owner, kind: req.kind, byteSize: req.byteSize });
+          if (issues.length > 0) return { ok: false, reason: 'issues', issues, errors: [t('proplus.error.saveFailed')] };
+        }
+        let byteSize: number;
+        try {
+          byteSize = (await placeAttachmentFile(io, layout, req.sourceUri, relPath)).byteSize;
+        } catch {
+          return { ok: false, reason: 'file', errors: [t('proplus.error.saveFailed')] };
+        }
+        const input: AttachmentInput = {
+          id, tripId: req.tripId, owner: req.owner, kind: req.kind, title: req.title, relPath, mime: req.mime ?? null, byteSize,
+        };
+        const r = addAttachment(state.data, input, c);
+        if (!r.ok) {
+          await removeAttachmentFile(io, layout, relPath);
+          return { ok: false, reason: 'issues', issues: r.issues, errors: [t('proplus.error.saveFailed')] };
+        }
+        if ((await commit(r.state)) !== 'ok') {
+          await removeAttachmentFile(io, layout, relPath); // データが無いのにファイルだけ残さない（INV-17）
+          return { ok: false, reason: 'save', errors: [t('proplus.error.saveFailed')] };
+        }
+        return { ok: true, value: r.value };
+      });
+    },
+
+    /** 添付を論理削除して保存し、**保存できた後で**ファイルを消す（ファイルの削除に失敗しても行は戻さない） */
+    deleteAttachmentFile(id: string): Promise<{ ok: true } | { ok: false; reason: 'gate' | 'issues' | 'save'; errors: string[]; issues?: ProPlusIssue[] }> {
+      return enqueue(async () => {
+        const t = deps.getT();
+        const denied = gate(t);
+        if (denied) return { ok: false as const, reason: 'gate' as const, errors: [denied] };
+        const r = deleteAttachment(state.data, id, clock());
+        if (!r.ok) return { ok: false as const, reason: 'issues' as const, issues: r.issues, errors: [t('proplus.error.saveFailed')] };
+        if ((await commit(r.state)) !== 'ok') return { ok: false as const, reason: 'save' as const, errors: [t('proplus.error.saveFailed')] };
+        await removeFiles(r.value.relPath ? [r.value.relPath] : []);
+        return { ok: true as const };
+      });
+    },
+
+    /**
+     * 添付の掃除（起動の時。24時間に1回まで・同じ起動の中）。**読み込みが `ok` の時だけ**。一覧は `attachments/` の下だけ、
+     * 消すのは「生きている添付の `relPath` に無く、更新日時が24時間より前」のファイル（`planAttachmentCleanup`）
+     */
+    runCleanup(opts: { force?: boolean } = {}): Promise<{ ran: boolean; removed: string[] }> {
+      return enqueue(async () => {
+        const nowMs = deps.now().getTime();
+        if (!attachmentsEnabled || state.deleteIncomplete || state.loadStatus.status !== 'ok') return { ran: false, removed: [] };
+        if (!opts.force && lastCleanupMs !== null && nowMs - lastCleanupMs < DAY_MS) return { ran: false, removed: [] };
+        try {
+          const files = await listAttachmentFiles(io, layout);
+          const targets = planAttachmentCleanup(state.data, state.loadStatus, files, nowMs);
+          const removed: string[] = [];
+          for (const p of targets) if ((await removeAttachmentFile(io, layout, p)) === 'removed') removed.push(p);
+          lastCleanupMs = nowMs;
+          return { ran: true, removed };
+        } catch {
+          return { ran: false, removed: [] };
+        }
+      });
+    },
+
+    /**
+     * Watch・ウィジェットの操作の取り込み。**`canDrainWatchOps`（`full` × `ok`）の時だけ**。反映して保存できた後で、`removeProcessedOps` の差し込み口を呼ぶ
+     * （App Group の `ops/` のファイルを消す＝W-19）。`empty`・`blocked`・読み込み中は何もしない（操作を捨てない・ファイルを消さない）
+     */
+    drainWatchOps(ops: readonly WatchOp[]): Promise<{ drained: false } | { drained: true; results: WatchOpAck[] }> {
+      return enqueue(async () => {
+        if (state.deleteIncomplete || !canDrainWatchOps(state.access, state.loadStatus)) return { drained: false as const };
+        const res = applyWatchOps(state.data, ops, state.access, deps.now().toISOString());
+        if (res.state !== state.data && (await commit(res.state)) !== 'ok') return { drained: false as const };
+        try {
+          await deps.hooks?.removeProcessedOps?.(ops.map((o) => o.opId));
+        } catch {
+          // ファイルを消せなくても、次の取り込みで重複除けが捨てる
+        }
+        return { drained: true as const, results: res.results };
+      });
+    },
+
+    /**
+     * PX-06：Pro+ のデータを全部消す（§5-3）。**利用者が確認した操作からだけ**（`confirmed: true`）。`canDeleteAllProPlusData` の組だけ
+     * （`newer_version`・読み込み中は不可）。印を書けなければ何も消さない。手順 2〜7 で失敗したら印が残り、次の起動か、もう一度のこの操作で続きを流す
+     */
+    deleteAll(confirm: { confirmed: true }): Promise<DeleteAllResult> {
+      return enqueue(async (): Promise<DeleteAllResult> => {
+        if (confirm?.confirmed !== true) return { ok: false, reason: 'not_confirmed' };
+        const ls = state.loadStatus;
+        if (ls.status === 'blocked' && ls.reason === 'newer_version') return { ok: false, reason: 'newer_version' };
+        if (!canDeleteAllProPlusData(state.access, ls)) return { ok: false, reason: 'not_allowed' };
+        try {
+          await kv.set(PROPLUS_KV_KEYS.deletePending, JSON.stringify({ startedAt: deps.now().toISOString() }));
+        } catch {
+          return { ok: false, reason: 'marker_failed' }; // 何も消していない
+        }
+        try {
+          await runProPlusDeleteSteps(deleteDeps());
+        } catch {
+          set({ deleteIncomplete: true });
+          return { ok: false, reason: 'failed' };
+        }
+        set({ status: 'ready', loadStatus: LOAD_EMPTY, blockedReason: null, data: EMPTY_PROPLUS_STATE_V2, deleteIncomplete: false, source: null });
+        return { ok: true };
+      });
+    },
+
+    // ─── 派生の書き出しの計画（実際の予約・App Group への書き込みは W-16b・W-19） ───
+
+    /** 通知の予約の計画（`planNotifications`）。`access` と読み込みの状態は store の今の値 */
+    planNotifications(scheduled: ScheduledMap): NotificationPlan {
+      return planNotifications({ state: state.data, access: state.access, loadStatus: state.loadStatus, now: deps.now(), scheduled });
+    },
+
+    /** ウィジェットの射影の計画（`buildWidgetSnapshot`。`projectionWriteMode` に従う） */
+    planProjection(input: { trip: ProjectionTrip | null; tz: string | null; entitlementExpiresAt?: string | null }): WidgetSnapshotResult {
+      return buildWidgetSnapshot({ state: state.data, access: state.access, loadStatus: state.loadStatus, now: deps.now(), ...input });
+    },
+  };
+}
+
+export type ProPlusEngine = ReturnType<typeof createProPlusEngine>;

@@ -1228,6 +1228,14 @@ export const vi: Record<MessageKey, DictValue> = {
   // --- fx (W-10) ---
 
   // --- proplus.dataDelete / proplus.error (W-13) ---
+  'proplus.error.readOnly': 'Không thể thay đổi vì gói đăng ký Pro+ không còn hiệu lực. Chỉ có thể xem',
+  'proplus.dataDelete.row': 'Xóa dữ liệu Pro+',
+  'proplus.dataDelete.confirm.title': 'Xóa toàn bộ dữ liệu Pro+?',
+  'proplus.dataDelete.confirm.body': 'Toàn bộ dữ liệu Pro+ (địa điểm, sự kiện, ghi chú, đồ cần mang, danh sách mua sắm, lời nhắc, tệp đính kèm) sẽ bị xóa khỏi thiết bị này. Không thể hoàn tác. Chuyến đi, bản ghi và ảnh sẽ không bị xóa.',
+  'proplus.dataDelete.confirm.action': 'Xóa',
+  'proplus.dataDelete.done': 'Đã xóa dữ liệu Pro+',
+  'proplus.dataDelete.failed': 'Chưa xóa xong. Vui lòng thử lại. Nếu mở lại ứng dụng, việc xóa sẽ được tiếp tục.',
+  'proplus.dataDelete.newerVersion': 'Dữ liệu này được tạo bởi phiên bản ứng dụng mới hơn nên chưa thể xóa. Hãy cập nhật ứng dụng lên phiên bản mới nhất rồi thử lại.',
 
   // --- proplus.notes (W-14) ---
 

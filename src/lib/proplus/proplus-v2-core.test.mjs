@@ -298,6 +298,8 @@ test('INV-16・規約：版 2 の core は記録（db）・react-native・expo�
       assert.ok(spec.startsWith('./') || spec.startsWith('@/config/'), `${f} が値を import している：${spec}`);
       assert.ok(!/db|history|react|expo|i18n/.test(spec.replace('@/config/', '')), `${f}：${spec}`);
     }
+    // 保存・読み込み・PX-06 の手順（W-13）は入出力の口（ProPlusIoPort）を await で呼ぶ非同期の手順。import の検査は同じに受ける（expo・react-native を import しない）
+    if (['proplus-storage-core.ts', 'proplus-engine-core.ts'].includes(f)) continue;
     assert.ok(!/\basync\b|\bawait\b|\bfetch\(/.test(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')), `${f} は同期の純粋関数だけ`);
   }
 });

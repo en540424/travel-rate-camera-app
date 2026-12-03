@@ -1229,6 +1229,14 @@ export const ja = {
   // --- fx (W-10) ---
 
   // --- proplus.dataDelete / proplus.error (W-13) ---
+  'proplus.error.readOnly': 'Pro+の契約が有効でないため、変更できません。閲覧のみ可能です',
+  'proplus.dataDelete.row': 'Pro+のデータを削除',
+  'proplus.dataDelete.confirm.title': 'Pro+のデータを削除しますか？',
+  'proplus.dataDelete.confirm.body': 'Pro+のデータ（場所・予定・メモ・持ち物・買い物リスト・リマインダー・添付）を、この端末からすべて削除します。取り消せません。旅行・記録・写真は削除されません。',
+  'proplus.dataDelete.confirm.action': '削除する',
+  'proplus.dataDelete.done': 'Pro+のデータを削除しました',
+  'proplus.dataDelete.failed': '削除を最後まで完了できませんでした。もう一度お試しください。アプリを開き直すと、続きから削除します。',
+  'proplus.dataDelete.newerVersion': 'このデータは新しい版のアプリで作られているため、削除できません。アプリを最新にしてからお試しください。',
 
   // --- proplus.notes (W-14) ---
 

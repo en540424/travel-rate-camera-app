@@ -1226,6 +1226,14 @@ export const ko: Record<MessageKey, DictValue> = {
   // --- fx (W-10) ---
 
   // --- proplus.dataDelete / proplus.error (W-13) ---
+  'proplus.error.readOnly': 'Pro+ 구독이 유효하지 않아 변경할 수 없습니다. 보기만 가능합니다',
+  'proplus.dataDelete.row': 'Pro+ 데이터 삭제',
+  'proplus.dataDelete.confirm.title': 'Pro+ 데이터를 모두 삭제할까요?',
+  'proplus.dataDelete.confirm.body': 'Pro+ 데이터(장소, 일정, 메모, 준비물, 쇼핑 목록, 알림, 첨부 파일)가 이 기기에서 모두 삭제됩니다. 되돌릴 수 없습니다. 여행, 기록, 사진은 삭제되지 않습니다.',
+  'proplus.dataDelete.confirm.action': '삭제',
+  'proplus.dataDelete.done': 'Pro+ 데이터를 삭제했습니다',
+  'proplus.dataDelete.failed': '삭제를 끝까지 완료하지 못했습니다. 다시 시도해 주세요. 앱을 다시 열면 이어서 삭제합니다.',
+  'proplus.dataDelete.newerVersion': '이 데이터는 더 새로운 버전의 앱에서 만들어져 삭제할 수 없습니다. 앱을 최신 버전으로 업데이트한 뒤 다시 시도해 주세요.',
 
   // --- proplus.notes (W-14) ---
 
