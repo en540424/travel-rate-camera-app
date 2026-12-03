@@ -42,7 +42,7 @@ const MUTANTS = [
   { id: 'G5-17 カレンダー：格子の月を1つずらす（表示月の翌月）', file: CAL, find: 'buildMonthGrid(displayYear, displayMonth + 1, REGION_FORMAT.firstWeekday)', replace: 'buildMonthGrid(displayYear, displayMonth + 2, REGION_FORMAT.firstWeekday)' },
   { id: 'G5-18 既定の地域書式の週の始まりが月曜（フラグが偽でも日曜始まりでなくなる）', file: RFC, find: '  firstWeekday: 0,\n};', replace: '  firstWeekday: 1,\n};' },
   { id: 'G5-19 端末の週の始まりを読まない（常に日曜）', file: RFC, find: 'firstWeekday: normalizeFirstWeekday(prefs.firstWeekday),', replace: 'firstWeekday: 0,' },
-  { id: 'G5-20 フラグが偽でも端末の値を読む（読み取りの条件を外す）', file: REGION, find: 'export const REGION_FORMAT: RegionFormat = REGIONAL_FORMATS\n  ?', replace: 'export const REGION_FORMAT: RegionFormat = true\n  ?' },
+  { id: 'G5-20 フラグが偽でも端末の値を読む（読み取りの条件を外す）', file: REGION, find: 'freezeRegionFormat(\n  REGIONAL_FORMATS\n    ?', replace: 'freezeRegionFormat(\n  true\n    ?' },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });
