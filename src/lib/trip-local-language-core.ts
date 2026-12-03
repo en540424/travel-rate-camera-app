@@ -65,12 +65,13 @@ export function parseLocalLanguageMap(raw: unknown): LocalLanguageMap {
 
 /**
  * 上限（`MAX_STORED_TRIPS`）を超えた分を、旅行の id が小さい物（古い旅行）から捨てる。
- * 入れ物は JSON の数字のキーで書かれ、読み戻すと id の昇順に並ぶので、「書く時」と「読み戻す時」で同じ決めになるよう、順番ではなく id で決める
+ * 入れ物は JSON の数字のキーで書かれ、読み戻すと id の昇順に並ぶので、「書く時」と「読み戻す時」で同じ決めになるよう、順番ではなく id で決める。
+ * `keep`（今選んだ旅行のキー）は捨てない（ほかの旅行を id の小さい物から捨てる）。書く側で上限に収めるので、書いた500行を読み戻すと同じ500行になる
  */
-function trimToLimit(map: Map<string, string>): Map<string, string> {
+function trimToLimit(map: Map<string, string>, keep: string | null = null): Map<string, string> {
   const excess = map.size - MAX_STORED_TRIPS;
   if (excess <= 0) return map;
-  const oldest = [...map.keys()].sort((a, b) => Number(a) - Number(b));
+  const oldest = [...map.keys()].filter((key) => key !== keep).sort((a, b) => Number(a) - Number(b));
   for (const key of oldest.slice(0, excess)) map.delete(key);
   return map;
 }
@@ -93,14 +94,14 @@ export function chosenLocalLanguage(map: LocalLanguageMap, tripId: number | null
   return languages.includes(code as TranslationLanguage) ? (code as TranslationLanguage) : null;
 }
 
-/** 選択を足した新しい入れ物。旅行の id・言語コードの形が不正なら今のまま。上限を超えたら旅行の id が小さい物から捨てる（読み戻す時と同じ決め）。元は変えない */
+/** 選択を足した新しい入れ物。旅行の id・言語コードの形が不正なら今のまま。上限を超えたら、今選んだ旅行以外を id の小さい物から捨てる（読み戻す時と同じ決め）。元は変えない */
 export function withTripLanguage(map: LocalLanguageMap, tripId: number | null | undefined, code: string): LocalLanguageMap {
   const key = tripKey(tripId);
   if (key == null || typeof code !== 'string' || !LANGUAGE_CODE.test(code)) return map;
   if (map.get(key) === code) return map;
   const next = new Map(map);
   next.set(key, code);
-  return trimToLimit(next);
+  return trimToLimit(next, key);
 }
 
 // MARK: - 出すか・読むか
@@ -193,19 +194,37 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
   let snapshot: LocalLanguageSnapshot = { loaded: false, stalled: false, map: EMPTY_MAP };
   let loading: Promise<LocalLanguageSnapshot> | null = null;
   let writes: Promise<void> = Promise.resolve();
-  /** 読みが終わる前に選んだ物。読めた物に重ねる（選択を失わない） */
-  let edits: { tripId: number; code: string }[] = [];
+  /** この起動で選んだ物（旅行の id → 言語）。読めた物に重ねる（選択を失わない）。最後の選択が残る */
+  const session = new Map<number, string>();
+  /** 最初の読みが失敗した（kv に他の旅行の選択が残っているかもしれない）。書く前にもう一度読み、読めるまで書かない */
+  let readFailed = false;
   const listeners = new Set<() => void>();
   const publish = (next: LocalLanguageSnapshot) => {
     snapshot = next;
     for (const listener of [...listeners]) listener();
   };
-  /** 書きは読みの終わりの後、順に1つずつ。そのとき一番新しい入れ物を書く（古い選択で上書きしない・読めた他の旅行の行を消さない） */
+  /**
+   * 書きは読みの終わりの後、順に1つずつ。そのとき一番新しい入れ物を書く（古い選択で上書きしない・読めた他の旅行の行を消さない）。
+   * 最初の読みが失敗していた時は、書く前にもう一度読む：読めたら読めた物にこの起動の選択を重ねて書く／それでも読めない時は書かない
+   * （kv に残っている他の旅行の選択を消さない。選択は今の起動の間だけ効く）。次の選択の時に、また読み直す（たまった選択はその時にまとめて書く）
+   */
   const persist = (): Promise<void> => {
     if (kv == null) return Promise.resolve();
     writes = writes
       .then(async () => {
         await loading;
+        if (readFailed) {
+          let again: string | null | undefined;
+          try {
+            again = await kv.get();
+          } catch {
+            return;
+          }
+          let merged: LocalLanguageMap = parseLocalLanguageMap(again);
+          for (const [tripId, code] of session) merged = withTripLanguage(merged, tripId, code);
+          readFailed = false;
+          publish({ ...snapshot, map: merged });
+        }
         await kv.set(serializeLocalLanguageMap(snapshot.map));
       })
       .catch(() => undefined);
@@ -223,12 +242,12 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
             map = parseLocalLanguageMap(await kv.get());
           } catch {
             map = EMPTY_MAP;
+            readFailed = true;
           }
           cancel();
         }
         // 読みが返らない間に選んだ物は、読めた物に重ねる
-        for (const edit of edits) map = withTripLanguage(map, edit.tripId, edit.code);
-        edits = [];
+        for (const [tripId, code] of session) map = withTripLanguage(map, tripId, code);
         publish({ loaded: true, stalled: false, map });
         return snapshot;
       })();
@@ -249,7 +268,7 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
         void load();
         const next = withTripLanguage(snapshot.map, tripId, code);
         if (next === snapshot.map) return Promise.resolve();
-        if (!snapshot.loaded && tripId != null) edits.push({ tripId, code });
+        if (tripId != null) session.set(tripId, code);
         publish({ ...snapshot, map: next });
         return persist();
       } catch {

@@ -305,3 +305,25 @@ test('単調な時計（monotonic-clock）：performance.now を使う（無け�
   equal(hasStalled(1_000, 999, SUPPORTED_LANGUAGES_READ_STALL_MS), true, '時計が戻った');
   equal(hasStalled(1_000, 1_000, SUPPORTED_LANGUAGES_READ_STALL_MS), false, '同じ時刻は返らないとみなさない');
 });
+
+test('既定の時計（第2引数なし）：performance.now で時間を数える。10秒の手前では読み直さず、10秒で読み直す（時計の差し替えの穴を塞ぐ）', async () => {
+  const real = performance.now;
+  let t = 5_000;
+  performance.now = () => t;
+  try {
+    const fake = manualRead();
+    const store = createSupportedLanguagesStore(fake.read);
+    void store.load();
+    t += SUPPORTED_LANGUAGES_READ_STALL_MS - 1;
+    void store.reloadIfNeeded(jaShould);
+    equal(fake.calls.length, 1, '手前では読み直さない');
+    t += 1;
+    void store.reloadIfNeeded(jaShould);
+    equal(fake.calls.length, 2, '10秒で読み直す');
+    t -= 20_000;
+    void store.reloadIfNeeded(jaShould);
+    equal(fake.calls.length, 3, '時計が戻った時も読み直す');
+  } finally {
+    performance.now = real;
+  }
+});

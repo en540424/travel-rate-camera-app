@@ -164,31 +164,42 @@ test('入れ物の更新：新しい入れ物を返し、元を変えない。�
   equal(map.size, lc.MAX_STORED_TRIPS);
   equal(map.has('1'), false, '一番古い（id が小さい）物から捨てる');
   equal(map.has(String(lc.MAX_STORED_TRIPS + 5)), true);
-  // 上限を超えた時は、id が一番小さい行を捨てる（今選んだ行でも、id が一番小さければ残らない：読み戻した時と同じ決め）
+  // 上限を超えた時は、今選んだ旅行は捨てない。ほかの旅行を id の小さい物から捨てる（id が小さい旅行を選んでも効く）
   let full = new Map();
-  for (let i = 100; i < 100 + lc.MAX_STORED_TRIPS; i += 1) full = lc.withTripLanguage(full, i, 'fr');
-  const withSmall = lc.withTripLanguage(full, 3, 'de');
+  for (let i = 1001; i < 1001 + lc.MAX_STORED_TRIPS; i += 1) full = lc.withTripLanguage(full, i, 'fr');
+  const withSmall = lc.withTripLanguage(full, 5, 'de');
   equal(withSmall.size, lc.MAX_STORED_TRIPS);
-  equal(withSmall.has('3'), false);
+  equal(withSmall.get('5'), 'de', '今選んだ旅行（id が一番小さい）は残る');
+  equal(withSmall.has('1001'), false, '代わりに、ほかの旅行の一番小さい id を捨てる');
+  equal(withSmall.has('1002'), true);
+  equal(lc.chosenLocalLanguage(withSmall, 5, 'EUR'), 'de');
   const withLarge = lc.withTripLanguage(full, 9999, 'de');
   equal(withLarge.get('9999'), 'de');
-  equal(withLarge.has('100'), false, '一番小さい id を捨てる');
+  equal(withLarge.has('1001'), false, '一番小さい id を捨てる');
+  // 同じ旅行を選び直しても上限は増えない
+  equal(lc.withTripLanguage(withSmall, 5, 'fr').size, lc.MAX_STORED_TRIPS);
 });
 
-test('上限の捨て方は、書く時と読み戻す時で同じ（旅行の id が小さい物から）。順番（入れ物に入れた順）では決めない', () => {
-  // 逆順・ばらばらの順に 505 件選んで保存 → 読み戻しても、残る旅行の集合が同じ
+test('上限：書く側で500行に収める。書いた500行を読み戻すと同じ500行（今選んだ旅行は捨てない・ほかは id の小さい物から）', () => {
   const ids = Array.from({ length: lc.MAX_STORED_TRIPS + 5 }, (_, i) => i + 1);
   const shuffled = [...ids].sort((a, b) => ((a * 7919) % 1009) - ((b * 7919) % 1009));
   let written = new Map();
   for (const id of shuffled) written = lc.withTripLanguage(written, id, 'fr');
+  equal(written.size, lc.MAX_STORED_TRIPS);
   const reread = lc.parseLocalLanguageMap(lc.serializeLocalLanguageMap(written));
-  deepEqual([...reread.keys()].sort(), [...written.keys()].sort(), '書いた物と読み戻した物の旅行の集合が同じ');
-  // 順番で決めない：選ぶ順（大きい id から）が違っても、残る旅行の集合は同じ
-  let ascending = new Map();
-  for (const id of ids.slice().reverse()) ascending = lc.withTripLanguage(ascending, id, 'fr');
-  deepEqual([...ascending.keys()].sort(), [...written.keys()].sort());
-  equal(written.has('1'), false);
-  equal(written.has('505'), true);
+  deepEqual([...reread.entries()].sort(), [...written.entries()].sort(), '書いた物と読み戻した物が同じ（行も言語も）');
+  // id が小さい旅行を、上限いっぱいの状態で選ぶ：選んだ行は書いた物にも読み戻した物にも残る
+  const chosen = lc.withTripLanguage(reread, 2, 'de');
+  equal(chosen.size, lc.MAX_STORED_TRIPS);
+  const again = lc.parseLocalLanguageMap(lc.serializeLocalLanguageMap(chosen));
+  equal(again.get('2'), 'de', '書いて読み戻しても、選んだ行は残る');
+  deepEqual([...again.entries()].sort(), [...chosen.entries()].sort());
+  // 読み戻す時（上限を超えた入れ物）は、id の小さい物から捨てる
+  const rows = ids.map((id) => `"${id}":"fr"`).join(',');
+  const big = lc.parseLocalLanguageMap(`{${rows}}`);
+  equal(big.size, lc.MAX_STORED_TRIPS);
+  equal(big.has('5'), false);
+  equal(big.has('6'), true);
 });
 
 // ─── 3. 出すか・読むか：legacy・フラグが偽・旅行なしでは何も出さない ─────────────────────────────
@@ -860,8 +871,8 @@ test('読みが返らない間に、同じ旅行を続けて選ぶ：最後の�
   await Promise.all([loading, a, b]);
   deepEqual(stateFor(store, 7), { chosen: 'de', pending: false });
   for (const written of m.state.sets) deepEqual(JSON.parse(written), { 5: 'fr', 7: 'de' }, '書くのは、そのとき一番新しい入れ物');
-  // 読みが失敗する場合
-  const bad = manualKv(null);
+  // 読みが失敗する場合（書き直しの読みも失敗：選択は画面に効くが、kv へは書かない）
+  const bad = manualKv('{"5":"fr"}');
   const sched2 = fakeScheduler();
   const store2 = lc.createTripLocalLanguageStore(bad.kv, sched2.schedule);
   const loading2 = store2.load();
@@ -873,7 +884,114 @@ test('読みが返らない間に、同じ旅行を続けて選ぶ：最後の�
   equal(store2.getSnapshot().loaded, true);
   equal(store2.getSnapshot().stalled, false);
   deepEqual(stateFor(store2, 7), { chosen: 'it', pending: false }, '読みが失敗しても選んだ物は残る');
-  deepEqual(JSON.parse(bad.state.value), { 7: 'it' });
+  equal(bad.state.sets.length, 0, '書き直しの読みも失敗した：kv へ書かない（ほかの旅行の行を消さない）');
+  equal(bad.state.value, '{"5":"fr"}');
+});
+
+/** 読みの結果を順に決める偽の kv：'fail'＝投げる・文字列/null＝その値・'hang'＝返らない（手で終わらせる）。set は記録 */
+function scriptedKv(script, initial = null) {
+  const state = { value: initial, sets: [], gets: 0, hangs: [] };
+  const kv = {
+    async get() {
+      const step = script[Math.min(state.gets, script.length - 1)];
+      state.gets += 1;
+      if (step === 'fail') throw new Error('get failed');
+      if (step === 'hang') return new Promise((resolve, reject) => state.hangs.push({ resolve, reject }));
+      return step;
+    },
+    async set(value) {
+      state.sets.push(value);
+      state.value = value;
+    },
+  };
+  return { kv, state };
+}
+const SAVED = '{"1":"fr","2":"de","3":"nl"}';
+
+test('読みの失敗 → 選ぶ → 書き直しの読みが成功：ほかの旅行の行が残り、選んだ行が入る（画面も読めた物を採る）', async () => {
+  const s = scriptedKv(['fail', SAVED], SAVED);
+  const store = lc.createTripLocalLanguageStore(s.kv, fakeScheduler().schedule);
+  await store.load();
+  equal(store.getSnapshot().loaded, true);
+  equal(store.getSnapshot().map.size, 0, '最初の読みは失敗：空');
+  await store.choose(1, 'de');
+  equal(s.state.gets, 2, '書く前にもう一度読む');
+  equal(s.state.sets.length, 1);
+  deepEqual(JSON.parse(s.state.value), { 1: 'de', 2: 'de', 3: 'nl' }, 'ほかの旅行の行が残る（{"1":"de"} だけにならない）');
+  deepEqual(stateFor(store, 2), { chosen: 'de', pending: false }, '読めた他の旅行の選択を画面も採る');
+  deepEqual(stateFor(store, 1), { chosen: 'de', pending: false });
+  // 読めた後は、いつもの書き方（もう読み直さない）
+  await store.choose(3, 'fr');
+  equal(s.state.gets, 2);
+  deepEqual(JSON.parse(s.state.value), { 1: 'de', 2: 'de', 3: 'fr' });
+});
+
+test('読みの失敗 → 選ぶ → 書き直しの読みも失敗：kv への set は 0 回・選択は画面に効く。次の選択でまた読み直し、読めたらたまった選択をまとめて書く', async () => {
+  const s = scriptedKv(['fail', 'fail', SAVED], SAVED);
+  const store = lc.createTripLocalLanguageStore(s.kv, fakeScheduler().schedule);
+  await store.load();
+  await store.choose(1, 'de');
+  equal(s.state.sets.length, 0, 'set は 0 回');
+  equal(s.state.value, SAVED, 'kv は変わらない');
+  deepEqual(stateFor(store, 1), { chosen: 'de', pending: false }, '選択は画面に効く');
+  // 次の選択の時に読み直す：読めたので、たまった選択（旅行 1 と 4）を読めた物に重ねて書く
+  await store.choose(4, 'es');
+  equal(s.state.gets, 3);
+  equal(s.state.sets.length, 1);
+  deepEqual(JSON.parse(s.state.value), { 1: 'de', 2: 'de', 3: 'nl', 4: 'es' });
+});
+
+test('読みの失敗 → 続けて2回選ぶ：最後の選択が残る（同じ旅行・別の旅行）', async () => {
+  const s = scriptedKv(['fail', SAVED], SAVED);
+  const store = lc.createTripLocalLanguageStore(s.kv, fakeScheduler().schedule);
+  await store.load();
+  await Promise.all([store.choose(1, 'es'), store.choose(1, 'it'), store.choose(2, 'pt')]);
+  deepEqual(JSON.parse(s.state.value), { 1: 'it', 2: 'pt', 3: 'nl' });
+  deepEqual(stateFor(store, 1), { chosen: 'it', pending: false });
+  for (const written of s.state.sets) ok(JSON.parse(written)['3'] === 'nl', 'どの書き込みも、ほかの旅行の行を残す');
+});
+
+test('書き直しの読みが遅い・返らない時：選択の反映（画面）は待たされない。読みが返るまで書かない。返ったらまとめて書く', async () => {
+  const s = scriptedKv(['fail', 'hang'], SAVED);
+  const store = lc.createTripLocalLanguageStore(s.kv, fakeScheduler().schedule);
+  await store.load();
+  const choosing = store.choose(1, 'de');
+  let notified = 0;
+  store.subscribe(() => {
+    notified += 1;
+  });
+  await tick();
+  deepEqual(stateFor(store, 1), { chosen: 'de', pending: false }, '書き直しの読みを待たずに反映済み');
+  equal(s.state.sets.length, 0);
+  equal(s.state.gets, 2);
+  const second = store.choose(2, 'es');
+  deepEqual(stateFor(store, 2), { chosen: 'es', pending: false }, '2回目の選択も待たされない');
+  s.state.hangs[0].resolve(SAVED);
+  await Promise.all([choosing, second]);
+  deepEqual(JSON.parse(s.state.value), { 1: 'de', 2: 'es', 3: 'nl' });
+  ok(notified >= 1);
+});
+
+test('保存が失敗しても、例外は外へ出ず、次の選択は書かれる（1回目の set の失敗が、鎖を壊さない）', async () => {
+  const state = { sets: [], value: null, failFirst: true };
+  const kv = {
+    async get() {
+      return null;
+    },
+    async set(value) {
+      state.sets.push(value);
+      if (state.failFirst) {
+        state.failFirst = false;
+        throw new Error('set failed');
+      }
+      state.value = value;
+    },
+  };
+  const store = lc.createTripLocalLanguageStore(kv, fakeScheduler().schedule);
+  await store.choose(1, 'fr');
+  equal(state.value, null, '1回目は失敗');
+  await store.choose(2, 'de');
+  deepEqual(JSON.parse(state.value), { 1: 'fr', 2: 'de' }, '次の選択は書かれる（1回目の分も一緒に）');
 });
 
 test('選んだ時にまだ読み始めていなければ読み始める（読みは1回だけ・予約は1つ）', async () => {
@@ -953,4 +1071,68 @@ test('配線：読みの時間切れの予約は入れ物（core）の1か所。
   for (const rel of ['../hooks/use-trip-local-language.ts', '../hooks/use-screen-translation.ts']) {
     equal(/setTimeout|setInterval|Date\.now|performance\.now/.test(read(rel)), false, rel);
   }
+});
+
+// ─── 12. 本番の時間切れの配線（既定の予約・preferences の呼び方）─────────────────────────────────
+
+test('既定の予約：第2引数なしで作った store は、setTimeout で10秒の時間切れを予約し、時間切れで stalled になる。読みが終われば clearTimeout で取り消す', async () => {
+  const realSet = globalThis.setTimeout;
+  const realClear = globalThis.clearTimeout;
+  const timers = [];
+  const cleared = [];
+  globalThis.setTimeout = (callback, ms) => {
+    timers.push({ callback, ms });
+    return timers.length;
+  };
+  globalThis.clearTimeout = (id) => {
+    cleared.push(id);
+  };
+  try {
+    const stalledKv = manualKv(null);
+    const store = lc.createTripLocalLanguageStore(stalledKv.kv);
+    const loading = store.load();
+    await tick();
+    const mine = timers.filter((timer) => timer.ms === 10_000);
+    equal(mine.length, 1, '10秒の予約は1つ');
+    equal(mine[0].ms, lc.LOCAL_LANGUAGE_READ_STALL_MS);
+    equal(store.getSnapshot().stalled, false);
+    mine[0].callback();
+    equal(store.getSnapshot().stalled, true, '予約が呼ばれると stalled');
+    stalledKv.resolveGet(null);
+    await loading;
+    ok(cleared.includes(timers.indexOf(mine[0]) + 1), '読みが終われば予約を取り消す');
+    equal(store.getSnapshot().stalled, false);
+    // 時間の前に読めた store：予約は取り消され、呼ばれても何も起きない
+    const quick = manualKv(null);
+    const store2 = lc.createTripLocalLanguageStore(quick.kv);
+    const loading2 = store2.load();
+    await tick();
+    quick.resolveGet('{"5":"fr"}');
+    await loading2;
+    const before = store2.getSnapshot();
+    const second = timers.filter((timer) => timer.ms === 10_000)[1];
+    ok(second != null);
+    second.callback();
+    equal(store2.getSnapshot(), before);
+  } finally {
+    globalThis.setTimeout = realSet;
+    globalThis.clearTimeout = realClear;
+  }
+});
+
+test('配線：本番の store（preferences・Web）は予約の引数を渡さず、既定の予約（setTimeout）を使う。引数は kv だけ', () => {
+  const prefs = parseSource(new URL('./trip-local-language-preferences.ts', import.meta.url));
+  const calls = callsOf(prefs, 'createTripLocalLanguageStore');
+  equal(calls.length, 1);
+  deepEqual(calls[0].arguments.map(norm), ['kv']);
+  const web = parseSource(new URL('./trip-local-language-preferences.web.ts', import.meta.url));
+  const webCalls = callsOf(web, 'createTripLocalLanguageStore');
+  equal(webCalls.length, 1);
+  deepEqual(webCalls[0].arguments.map(norm), ['null']);
+  // 既定の引数は core の1か所：setTimeout の予約を返す
+  const core = parseSource(new URL('./trip-local-language-core.ts', import.meta.url));
+  const fn = findAll(core, (node) => ts.isFunctionDeclaration(node) && node.name?.text === 'createTripLocalLanguageStore')[0];
+  equal(norm(fn.parameters[1]), 'schedule: StallScheduler = timeoutScheduler');
+  equal(norm(variableInitializer(core, 'timeoutScheduler')).includes('setTimeout(callback, ms)'), true);
+  equal(norm(variableInitializer(core, 'timeoutScheduler')).includes('clearTimeout(id)'), true);
 });
