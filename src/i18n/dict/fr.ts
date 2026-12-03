@@ -147,8 +147,8 @@ export const fr: Record<MessageKey, DictValue> = {
   'rateSetup.reflectNote': 'ⓘ Une fois enregistré, l’écran principal et l’Historique l’utiliseront pour les conversions en {currency}',
   'tripCreated.body': 'Ce voyage est maintenant actif. Les prix scannés avec l’appareil photo sont enregistrés convertis en {currency}.',
   'tripCreated.rateHintWarn': 'Définissez le taux pour ce voyage. La conversion en {currency} ne s’affiche qu’après.',
-  'numberInput.error.ambiguous': 'Impossible de savoir s’il s’agit d’un séparateur de milliers ou d’une virgule décimale. Saisissez le nombre sans séparateur de milliers (pour un nombre décimal, vous pouvez saisir {example}).',
-  'numberInput.error.ambiguousInteger': 'Saisissez le nombre sans séparateur de milliers.',
+  'numberInput.error.ambiguous': 'Saisissez « {integer} » ou « {decimal} » (sans séparateur de milliers).',
+  'numberInput.error.ambiguousInteger': 'Saisissez le nombre sans séparateur de milliers, par exemple « {integer} ».',
   'form.checkInput': 'Vérifiez votre saisie.',
   'numberInput.error.invalid': 'Utilisez uniquement des chiffres (0–9) et une seule virgule décimale.',
   'numberInput.error.negative': 'Les valeurs négatives ne sont pas acceptées.',
@@ -1441,4 +1441,7 @@ export const fr: Record<MessageKey, DictValue> = {
   // --- proplus.widget / proplus.watch (W-19) ---
 
   // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
+
+  // --- numberInput (GX18-G1) ---
+  'numberInput.error.groupingHint': 'Si vous vouliez saisir {integer}, saisissez-le sans séparateur de milliers.',
 };

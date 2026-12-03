@@ -441,7 +441,6 @@ export default function ItemEditScreen() {
         // 読めない入力（曖昧・不正・負）はその理由。空欄・0 は今までの文
         numberInputErrorMessage(
           editAmount.parsed,
-          amount,
           t,
           amountKeyboard(isDomesticRecord(current), current.home_currency, current.currency).keyboardType === 'number-pad',
         ) ?? t('itemEdit.alert.amountCheck.body'),

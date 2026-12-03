@@ -147,8 +147,8 @@ export const th: Record<MessageKey, DictValue> = {
   'rateSetup.reflectNote': 'ⓘ เมื่อบันทึกแล้ว อัตรานี้จะถูกใช้แปลงเป็น {currency} ในหน้าหลักและประวัติ',
   'tripCreated.body': 'ทริปนี้เริ่มใช้งานแล้ว ราคาที่สแกนด้วยกล้องจะบันทึกโดยแปลงเป็น {currency}',
   'tripCreated.rateHintWarn': 'โปรดตั้งอัตราสำหรับทริปนี้ จะยังไม่แสดงการแปลงเป็น {currency} จนกว่าจะตั้งอัตรา',
-  'numberInput.error.ambiguous': 'ไม่สามารถระบุได้ว่าเป็นตัวคั่นหลักพันหรือจุดทศนิยม โปรดป้อนโดยไม่ใส่ตัวคั่นหลักพัน (ถ้าเป็นทศนิยม ป้อนได้ เช่น {example})',
-  'numberInput.error.ambiguousInteger': 'โปรดป้อนโดยไม่ใส่ตัวคั่นหลักพัน',
+  'numberInput.error.ambiguous': 'โปรดป้อนเป็น “{integer}” หรือ “{decimal}” (ไม่ใส่ตัวคั่นหลักพัน)',
+  'numberInput.error.ambiguousInteger': 'โปรดป้อนโดยไม่ใส่ตัวคั่นหลักพัน เช่น “{integer}”',
   'form.checkInput': 'โปรดตรวจสอบข้อมูลที่ป้อน',
   'numberInput.error.invalid': 'ป้อนได้เฉพาะตัวเลข 0-9 และจุดทศนิยม (1 จุด)',
   'numberInput.error.negative': 'ป้อนค่าติดลบไม่ได้',
@@ -1441,4 +1441,7 @@ export const th: Record<MessageKey, DictValue> = {
   // --- proplus.widget / proplus.watch (W-19) ---
 
   // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
+
+  // --- numberInput (GX18-G1) ---
+  'numberInput.error.groupingHint': 'ถ้าหมายถึง {integer} โปรดป้อนโดยไม่ใส่ตัวคั่นหลักพัน',
 };

@@ -147,8 +147,8 @@ export const vi: Record<MessageKey, DictValue> = {
   'rateSetup.reflectNote': 'ⓘ Sau khi lưu, màn hình chính và lịch sử sẽ dùng tỷ giá này để quy đổi sang {currency}',
   'tripCreated.body': 'Chuyến đi này hiện đang hoạt động. Giá quét bằng camera sẽ được ghi theo quy đổi sang {currency}.',
   'tripCreated.rateHintWarn': 'Hãy đặt tỷ giá cho chuyến đi này. Cho đến khi đặt, số tiền quy đổi sang {currency} sẽ không hiển thị.',
-  'numberInput.error.ambiguous': 'Không phân biệt được dấu phân cách hàng nghìn hay dấu thập phân. Hãy nhập số không có dấu phân cách hàng nghìn (với số thập phân, bạn có thể nhập như {example}).',
-  'numberInput.error.ambiguousInteger': 'Hãy nhập số không có dấu phân cách hàng nghìn',
+  'numberInput.error.ambiguous': 'Hãy nhập “{integer}” hoặc “{decimal}” (không dùng dấu phân cách hàng nghìn)',
+  'numberInput.error.ambiguousInteger': 'Hãy nhập số không có dấu phân cách hàng nghìn, ví dụ “{integer}”',
   'form.checkInput': 'Hãy kiểm tra nội dung đã nhập',
   'numberInput.error.invalid': 'Chỉ nhập chữ số (0–9) và một dấu thập phân',
   'numberInput.error.negative': 'Không thể nhập giá trị âm',
@@ -1443,4 +1443,7 @@ export const vi: Record<MessageKey, DictValue> = {
   // --- proplus.widget / proplus.watch (W-19) ---
 
   // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
+
+  // --- numberInput (GX18-G1) ---
+  'numberInput.error.groupingHint': 'Nếu ý bạn là {integer}, hãy nhập không có dấu phân cách hàng nghìn',
 };

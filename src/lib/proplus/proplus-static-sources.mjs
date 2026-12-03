@@ -20,7 +20,8 @@ export function listSources() {
       const p = path.join(dir, ent.name);
       if (ent.isDirectory()) walk(p);
       else if (/\.(ts|tsx)$/.test(ent.name) && !/\.d\.ts$/.test(ent.name)) {
-        const raw = fs.readFileSync(p, 'utf8');
+        // 改行を LF に揃える（core.autocrlf で CRLF に取り出された作業フォルダーでも、文字列の検査が同じ結果になるように）
+        const raw = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
         out.push({ path: path.relative(ROOT, p).split(path.sep).join('/'), code: stripComments(raw), raw });
       }
     }
@@ -30,7 +31,7 @@ export function listSources() {
 }
 
 export function readSource(relPath) {
-  return fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+  return fs.readFileSync(path.join(ROOT, relPath), 'utf8').replace(/\r\n/g, '\n');
 }
 
 // ─── Pro+ の画面（`src/app/proplus/*.tsx`）の静的な決まり（W-14 の独立検品 中②。後の画面〈リスト・リマインダー・添付・検索〉も同じ関数で検べる） ──────────

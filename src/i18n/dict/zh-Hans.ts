@@ -147,8 +147,8 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'rateSetup.reflectNote': 'ⓘ 保存后，将反映到主屏幕和历史记录中的{currency}换算',
   'tripCreated.body': '此旅行已启用。相机识别的价格将换算为{currency}后记录。',
   'tripCreated.rateHintWarn': '请设置此旅行使用的汇率。设置之前不会显示{currency}换算。',
-  'numberInput.error.ambiguous': '无法判断是千位分隔符还是小数点。请不要输入千位分隔符（小数可这样输入：{example}）',
-  'numberInput.error.ambiguousInteger': '请不要输入千位分隔符',
+  'numberInput.error.ambiguous': '请输入“{integer}”或“{decimal}”的形式（不要输入千位分隔符）',
+  'numberInput.error.ambiguousInteger': '请不要输入千位分隔符，例如“{integer}”',
   'form.checkInput': '请检查输入内容',
   'numberInput.error.invalid': '请只输入半角数字和一个小数点',
   'numberInput.error.negative': '不能输入负数',
@@ -1441,4 +1441,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   // --- proplus.widget / proplus.watch (W-19) ---
 
   // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
+
+  // --- numberInput (GX18-G1) ---
+  'numberInput.error.groupingHint': '如果想输入的是 {integer}，请不要输入千位分隔符',
 };

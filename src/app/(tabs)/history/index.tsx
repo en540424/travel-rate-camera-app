@@ -21,6 +21,7 @@ import { type MessageKey, type TypedTranslator, useT } from '@/i18n';
 import { color, radius, shadow, statusColor } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
+import { deviceOffsetMinutesAt, monthDayOfKey, recordClock, recordDateKey, relativeDay, toDateKey } from '@/utils/history-date-core';
 import { isDomesticRecord, normalizeHomeCurrency, tripHomeCurrency } from '@/utils/home-currency-core';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 import { getTripStatsForDisplay } from '@/utils/trip-stats';
@@ -39,19 +40,15 @@ const SEGMENTS: { mode: FilterMode; labelKey: MessageKey }[] = [
 /** カード副題用の日付。「今日 12:09」「昨日 15:08」「6月12日」 */
 // `t` は画面の useT() から渡す（item-detail の formatSavedAt と同じ形）
 function formatCardDate(row: HistoryRow, t: TypedTranslator): string {
-  const iso = row.created_at.includes('T') ? row.created_at : `${row.created_at.replace(' ', 'T')}Z`;
-  const created = new Date(iso);
-  const time = `${String(created.getHours()).padStart(2, '0')}:${String(created.getMinutes()).padStart(2, '0')}`;
-  let basis = created;
-  if (row.entry_date) {
-    const [y, m, d] = row.entry_date.split('-').map(Number);
-    basis = new Date(y, m - 1, d);
-  }
-  const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const diffDays = Math.round((startOfDay(new Date()) - startOfDay(basis)) / 86_400_000);
-  if (diffDays === 0) return t('history.date.today', { time });
-  if (diffDays === 1) return t('history.date.yesterday', { time });
-  return t('history.date.monthDay', { month: basis.getMonth() + 1, day: basis.getDate() });
+  // 記録の日時の読み方は `history-date-core.ts` の1か所（GX-18 G4）
+  const { hours, minutes } = recordClock(row, deviceOffsetMinutesAt);
+  const time = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+  const dateKey = recordDateKey(row, deviceOffsetMinutesAt);
+  const rel = relativeDay(toDateKey(new Date()), dateKey);
+  if (rel === 'today') return t('history.date.today', { time });
+  if (rel === 'yesterday') return t('history.date.yesterday', { time });
+  const { month, day } = monthDayOfKey(dateKey);
+  return t('history.date.monthDay', { month, day });
 }
 
 function openDetail(id: number) {

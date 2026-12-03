@@ -150,8 +150,8 @@ export const ja = {
   'rateSetup.reflectNote': 'ⓘ 保存するとメイン画面・履歴の{currency}換算に反映されます',
   'tripCreated.body': 'この旅行がアクティブになりました。カメラで読み取った価格は{currency}換算で記録されます。',
   'tripCreated.rateHintWarn': 'この旅行で使うレートを設定してください。設定するまで{currency}換算は表示されません。',
-  'numberInput.error.ambiguous': '桁区切りか小数点か判断できません。桁区切りを入れずに入力してください（小数なら {example} のように入力できます）',
-  'numberInput.error.ambiguousInteger': '桁区切りを入れずに入力してください',
+  'numberInput.error.ambiguous': '「{integer}」か「{decimal}」のどちらかの形で入力してください（桁区切りは入れません）',
+  'numberInput.error.ambiguousInteger': '桁区切りを入れずに「{integer}」のように入力してください',
   'form.checkInput': '入力内容を確認してください',
   'numberInput.error.invalid': '半角の数字と小数点（1つ）だけで入力してください',
   'numberInput.error.negative': 'マイナスの値は入力できません',
@@ -1444,6 +1444,9 @@ export const ja = {
   // --- proplus.widget / proplus.watch (W-19) ---
 
   // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
+
+  // --- numberInput (GX18-G1) ---
+  'numberInput.error.groupingHint': '{integer} のつもりなら、桁区切りを入れずに入力してください',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;
