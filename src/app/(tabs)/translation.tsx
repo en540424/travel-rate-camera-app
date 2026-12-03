@@ -55,7 +55,7 @@ import {
 import { getLanguageDisplayName } from '@/config/translation-language-names';
 import { usePhotoTranslation } from '@/hooks/use-photo-translation';
 import { useScreenTranslation } from '@/hooks/use-screen-translation';
-import { resolveTabInitialLanguages } from '@/lib/translation-plan-core';
+import { resolveTabInitialLanguages, tabEnvironmentView } from '@/lib/translation-plan-core';
 import { planConversionDisplay, shownConversion } from '@/utils/conversion-display-core';
 import { openPhotoViewerUri, shouldReopenPhotoViewer } from '@/lib/photo-zoom-core';
 import { useTrips } from '@/hooks/use-trips';
@@ -177,10 +177,15 @@ export default function TranslationScreen() {
   const [errorCode, setErrorCode] = useState<MemoTranslationErrorCode | null>(null);
   const [showSlowHint, setShowSlowHint] = useState(false);
 
-  // 環境（OS可否 → 対応言語）。端末の対応言語はアプリで1回だけ読む（メインカメラと同じ入れ物）。読み込み前・読み取りの失敗は null
-  const { screen: translationScreen, environment } = useScreenTranslation(activeTrip?.base_currency ?? null);
-  const osSupported = environment?.osSupported ?? null;
-  const supportedLanguages = environment?.supportedLanguages ?? null;
+  // 環境（OS可否 → 対応言語）。端末の対応言語はアプリで覚える（メインカメラと同じ入れ物）。読み込み前・読み取りの失敗は null（見え方は core の `tabEnvironmentView`）
+  const { screen: translationScreen, environment, reloadSupportedLanguages } = useScreenTranslation(activeTrip?.base_currency ?? null);
+  const { osSupported, supportedLanguages } = tabEnvironmentView(environment);
+  // 最初の読みが失敗・一覧が空だった時は、翻訳タブを開いた時に読み直す（成功して一覧がある時は読み直さない）
+  useFocusEffect(
+    useCallback(() => {
+      reloadSupportedLanguages();
+    }, [reloadSupportedLanguages]),
+  );
   const [isScreenFocused, setIsScreenFocused] = useState(false);
 
   // UI

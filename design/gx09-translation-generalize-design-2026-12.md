@@ -539,6 +539,8 @@ export function unsupportedCause(source: TranslationLanguage, target: Translatio
 
 U3 の hook は `getTranslationEnvironment()`（`text-translation-service.ts:65-70`：iOS 18 未満は `{ osSupported:false, supportedLanguages:[] }`）の結果を、`osSupported` が偽・例外の時は **null** として渡す（空の配列を「対応言語が無い」と読まない）。
 
+**端末の一覧の読み直し（U4 の検品の中-1）**：読みはカメラのタブを開いた時（起動時）に始まる。入れ物は最初の読みの結果を覚える（失敗・一覧が空もそのまま）。そのため起動の直後に失敗すると、翻訳タブがその起動の間ずっと「一覧が空」になる。→ **翻訳タブを開いた時**（フォーカス）に1回、`shouldReloadSupportedLanguages`（core）が真の時だけ入れ物の `reloadIfNeeded` で読み直す。真になるのは「読み取りの失敗」「OS は対応なのに一覧が空」だけ（一覧がある・OS 非対応・読み込み中は読み直さない。読みの最中は重ねず結果を待つ）。読み直しの間も `ready` は変えない（表示 ja の翻訳を止めない）。**訳先が途中で変わる経路**：表示 ja の訳先は常に ja で一覧に左右されないので変わらない（`supported` が null→一覧になるのは general の訳元の識別子の写しだけ）。ja 以外は読み直しで英語への切り替え・null が起きうるので、**開発の版（`DEV_MULTILINGUAL_PREVIEW`）だけ**読み直す。正式の版で ja 以外を出す時（`SHOW_MULTILINGUAL_UI` を true にする時）に、この線をどうするか（読み直しを許す・起動時に待つ 等）は **Human が決める事**（HX の判断に含める）。言語を選ぶ画面（`translation-language-select`）は今も自分で読む（同じ入れ物に寄せていない）ので、起動時の読みが失敗して翻訳タブが読み直しで成功する前後は、一覧が食い違いうる（逆も）。
+
 ### 4-3. 訳元と要否 `resolveTranslationPlan`・`resolveLineSource`・`primarySource`
 
 （第2版で改めた所：`general` に `local`・`chosen`・`readableScripts` を足した・`scriptSource` の規則〈自分の言語の文字種は訳さない〉・要否に OCR が読む文字種・`primarySource` の定義・`offersLocalLanguageChoice`・`memoSourceGroups` を足した）
@@ -923,6 +925,11 @@ U1b は辞書を触らない（候補が全部消えた時は今の `home.ocrFai
 | U9 | GX-10 の設計のとおり | − |
 
 （26通貨の旅行は今の公開の版に無いので上の表の外。表示 ja×26通貨では U4 の後にスマートカメラが出る組がある：§2-3 #4）
+
+**U4 の後に数えた値（表示 ja×今の7通貨以外の26通貨。`translation-wiring.test.mjs` で数を固定）と、言い方の区別**：
+- 翻訳が始まる通貨：**22**（AED AUD BRL CAD CHF CZK DKK HKD HUF IDR INR MXN MYR NOK NZD PHP PLN SEK SGD TRY VND ZAR）。始まらない4通貨（CNY・EGP・ILS・SAR）は、現地の言語の文字種を OCR が読まないため。
+- 「現地の言語が2つ以上ある」通貨：**9**（AED CAD CHF HKD INR MYR PHP SGD ZAR）。これは**推定で訳す通貨の数ではない**。
+- **推定で訳す**（OCR が読む文字種の中に、同じ文字種の現地の言語が2つ以上あり、文字からは区別できず表の先頭で訳す）通貨：**6**（CAD・CHF・MYR・PHP・SGD・ZAR）。AED（ar・en）・HKD（zh-Hant・en）・INR（en・hi）は、ラテン文字の現地の言語が `en` だけなので、推定ではない（文字種で一意に決まる）。
 
 ---
 

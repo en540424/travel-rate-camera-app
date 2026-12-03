@@ -35,6 +35,7 @@ const {
   resolveTabInitialLanguages,
   lineSourceForNative,
   fromDeviceIdentifier,
+  scriptOfLocalLanguage,
 } = core;
 const { runMemoTranslation } = flow;
 
@@ -108,11 +109,11 @@ function oldSmartCamera({ local, smartCameraConversion }) {
   );
 }
 
-function newSmartCamera({ local, ns, smartCameraConversion }) {
+function newSmartCamera({ local, ns, smartCameraConversion, os = 'ios' }) {
   return run(
     ['Platform', 'resolveSmartCameraWiring', 'translationScreen', 'smartCameraConversion', 'currencyForDisplay', 'supportedLanguages', 'smartCameraEnabled', 'handleToggleSmartCamera'],
     `${NEW_SMART_CAMERA}\nreturn { smartCamera, smartCameraWiring };`,
-    { Platform: { OS: 'ios' }, resolveSmartCameraWiring, translationScreen: ns.screen, smartCameraConversion, currencyForDisplay: local, supportedLanguages: ns.supported, smartCameraEnabled: true, handleToggleSmartCamera: () => {} },
+    { Platform: { OS: os }, resolveSmartCameraWiring, translationScreen: ns.screen, smartCameraConversion, currencyForDisplay: local, supportedLanguages: ns.supported, smartCameraEnabled: true, handleToggleSmartCamera: () => {} },
   );
 }
 
@@ -151,7 +152,7 @@ const makeConversion = (local, home, rate) => shownConversion(planConversionDisp
 
 // ─── 1. スマートカメラを出すか・形・訳先・訳元・行ごとの訳元・文言 ─────────────────────────
 
-test('表示 ja × 今の7通貨：スマートカメラを出すか・訳先・主な訳元・換算・行ごとの訳元・切り替えの文言が、変更前の画面の式と同じ（7通貨 × 換算4 × 端末の環境10 × 読み込み前後2 × 文の見本）', () => {
+test('表示 ja × 今の7通貨：スマートカメラを出すか・訳先・主な訳元・換算・行ごとの訳元・切り替えの文言が、変更前の画面の式と同じ（7通貨 × 換算4 × 端末の環境10 × 読み込み前後2 × 文の見本）', (t) => {
   let combos = 0;
   let lineCombos = 0;
   let shown = 0;
@@ -192,7 +193,7 @@ test('表示 ja × 今の7通貨：スマートカメラを出すか・訳先・
       }
     }
   }
-  console.log(`変更前の画面の式との比較（スマートカメラ）：${combos} 組・出す ${shown} 組・行ごとの訳元 ${lineCombos} 件・差 0`);
+  t.diagnostic(`変更前の画面の式との比較（スマートカメラ）：${combos} 組・出す ${shown} 組・行ごとの訳元 ${lineCombos} 件・差 0`);
   equal(combos, 7 * 4 * ENVS.length * 2);
   ok(shown > 0 && lineCombos > 5000);
 });
@@ -270,7 +271,7 @@ async function runNewMemo({ ns, memoLines, scenario, platform = true }) {
   return { calls: h.calls, published: h.published, gen: h.genRef.current };
 }
 
-test('表示 ja × 今の7通貨：メモ候補の翻訳の呼び方（組の数・順・引数）・原文の候補・結果の入れ方・失敗・世代のずれの時が、変更前の画面の式と同じ（7通貨 × メモ6 × 結果5 × 端末の環境10）', async () => {
+test('表示 ja × 今の7通貨：メモ候補の翻訳の呼び方（組の数・順・引数）・原文の候補・結果の入れ方・失敗・世代のずれの時が、変更前の画面の式と同じ（7通貨 × メモ6 × 結果5 × 端末の環境10）', async (t) => {
   let combos = 0;
   let totalCalls = 0;
   for (const local of SEVEN) {
@@ -290,7 +291,7 @@ test('表示 ja × 今の7通貨：メモ候補の翻訳の呼び方（組の数
       }
     }
   }
-  console.log(`変更前の画面の式との比較（メモ候補）：${combos} 組・翻訳の呼び出し ${totalCalls} 回・差 0`);
+  t.diagnostic(`変更前の画面の式との比較（メモ候補）：${combos} 組・翻訳の呼び出し ${totalCalls} 回・差 0`);
   ok(totalCalls > 500);
 });
 
@@ -333,7 +334,7 @@ function oldTabInitial({ tripCurrency, env, ready }) {
   );
 }
 
-test('翻訳タブ（表示 ja）：初期の訳元・訳先が、変更前の画面の式と同じ（旅行なし＋7通貨 × 端末の環境10 × 読み込み前後）。ja の無い一覧で降りた list[0] を訳先にして訳元を決めない', () => {
+test('翻訳タブ（表示 ja）：初期の訳元・訳先が、変更前の画面の式と同じ（旅行なし＋7通貨 × 端末の環境10 × 読み込み前後）。ja の無い一覧で降りた list[0] を訳先にして訳元を決めない', (t) => {
   let combos = 0;
   for (const tripCurrency of [null, ...SEVEN]) {
     for (const [envName, env] of ENVS) {
@@ -343,7 +344,7 @@ test('翻訳タブ（表示 ja）：初期の訳元・訳先が、変更前の�
       }
     }
   }
-  console.log(`変更前の画面の式との比較（翻訳タブの初期の言語）：${combos} 組・差 0`);
+  t.diagnostic(`変更前の画面の式との比較（翻訳タブの初期の言語）：${combos} 組・差 0`);
   equal(combos, 8 * ENVS.length * 2);
   // 再現：ja の無い一覧（['ko', 'en']）で、KRW の訳元は今のとおり ko のまま（訳先は一覧の先頭の ko に降りるが、計画は ja で作る）
   const kr = newTabInitial({ tripCurrency: 'KRW', display: 'ja', env: { osSupported: true, supportedLanguages: ['en', 'ko'] }, ready: true });
@@ -439,7 +440,7 @@ test('訳先が null（端末の一覧に表示言語も英語も無い）：翻
 
 // ─── 5. 訳元＝訳先の要求を送らない ────────────────────────────────────────────────
 
-test('訳元＝訳先の組を送らない：13表示言語 × 33通貨 × 端末の環境10 × 文の見本で、メモ候補の翻訳の要求・スマートカメラの行ごとの訳元に、訳先と同じ言語が 0', async () => {
+test('訳元＝訳先の組を送らない：13表示言語 × 33通貨 × 端末の環境10 × 文の見本で、メモ候補の翻訳の要求・スマートカメラの行ごとの訳元に、訳先と同じ言語が 0', async (t) => {
   const norm = (id) => fromDeviceIdentifier(id) ?? id;
   let requestsChecked = 0;
   let linesChecked = 0;
@@ -463,7 +464,7 @@ test('訳元＝訳先の組を送らない：13表示言語 × 33通貨 × 端�
       }
     }
   }
-  console.log(`訳元＝訳先の要求：メモの要求 ${requestsChecked} 件・行ごとの訳元 ${linesChecked} 件で 0`);
+  t.diagnostic(`訳元＝訳先の要求：メモの要求 ${requestsChecked} 件・行ごとの訳元 ${linesChecked} 件で 0`);
   ok(requestsChecked > 1000 && linesChecked > 10000);
 });
 
@@ -548,25 +549,33 @@ test('メモ候補（表示 ja 以外）：訳元の組を最初に出た順に1
   deepEqual(zhRequests.map((r) => r.params), [{ lines: ['會員價'], sourceLanguage: 'zh-TW', targetLanguage: 'zh' }]);
 });
 
-test('表示 ja の7通貨以外（26通貨）で、表示 ja の旅行が変わること：翻訳が始まる通貨と、推定の訳元になる組（報告用に数える）', () => {
+test('表示 ja の7通貨以外（26通貨）で、表示 ja の旅行が変わること：翻訳が始まる通貨と、同じ文字種の現地の言語が2つ以上あって推定で訳す通貨（数を固定する）', (t) => {
   const others = CURRENCY_CODES.filter((code) => !SEVEN.includes(code));
   equal(others.length, 26);
   const translates = [];
-  const guessed = [];
+  const multiLanguage = [];
+  const estimated = [];
   for (const local of others) {
     const ns = screenState(local, 'ja', null, false);
     equal(ns.screen.plan.kind, 'general');
     if (ns.screen.translate) {
       translates.push(local);
-      const languages = ns.screen.plan.languages;
-      if (languages.length >= 2) guessed.push(local);
+      const { languages, readableScripts } = ns.screen.plan;
+      // 現地の言語が2つ以上ある（AED・HKD・INR のように、文字種が別で、表示言語の訳先 ja が入らない物も含む）
+      if (languages.length >= 2) multiLanguage.push(local);
+      // OCR が読む文字種の中に、同じ文字種の現地の言語が2つ以上ある＝文字からは区別できず、表の先頭で推定して訳す
+      const perScript = new Map();
+      for (const language of languages) perScript.set(scriptOfLocalLanguage(language), (perScript.get(scriptOfLocalLanguage(language)) ?? 0) + 1);
+      if ([...perScript].some(([script, n]) => readableScripts.has(script) && n >= 2)) estimated.push(local);
     }
   }
-  console.log(`表示 ja × 26通貨：翻訳が始まる ${translates.length} 通貨（${translates.join(' ')}）・推定の訳元になる ${guessed.length} 通貨（${guessed.join(' ')}）`);
+  t.diagnostic(`表示 ja × 26通貨：翻訳が始まる ${translates.length} 通貨（${translates.join(' ')}）・現地の言語が2つ以上 ${multiLanguage.length} 通貨（${multiLanguage.join(' ')}）・うち推定で訳す ${estimated.length} 通貨（${estimated.join(' ')}）`);
   deepEqual(translates.sort(), ['AED', 'AUD', 'BRL', 'CAD', 'CHF', 'CZK', 'DKK', 'HKD', 'HUF', 'IDR', 'INR', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'SEK', 'SGD', 'TRY', 'VND', 'ZAR'].sort());
   // OCR が読めない文字（漢字・アラビア文字・ヘブライ文字）だけの現地の言語の通貨は、表示 ja でも要否が偽（翻訳しない）
   for (const local of ['CNY', 'EGP', 'ILS', 'SAR']) equal(screenState(local, 'ja', null, false).screen.translate, false, local);
-  deepEqual(guessed.sort(), ['AED', 'CAD', 'CHF', 'HKD', 'INR', 'MYR', 'PHP', 'SGD', 'ZAR']);
+  deepEqual(multiLanguage.sort(), ['AED', 'CAD', 'CHF', 'HKD', 'INR', 'MYR', 'PHP', 'SGD', 'ZAR']);
+  // 推定は同じ文字種の言語が2つ以上ある6通貨だけ。AED・HKD・INR はラテン文字の現地の言語が en だけなので推定ではない
+  deepEqual(estimated.sort(), ['CAD', 'CHF', 'MYR', 'PHP', 'SGD', 'ZAR']);
 });
 
 // ─── 6. 配線の構造（数えて固定する） ───────────────────────────────────────────────
@@ -614,7 +623,7 @@ test('配線の構造：memo-translation-flow は組を順に送る（for の中
   // hook
   const hook = strip(read('../hooks/use-screen-translation.ts'));
   ok(/\[local, display, decided, language, deviceId, fallbackFrom\],/.test(hook), 'screen の依存は文字列・真偽だけ');
-  ok(/\[screen, supported, environment\]/.test(hook));
+  ok(/\[screen, supported, environment, reloadSupportedLanguages\]/.test(hook));
   equal(count(hook, /\buseTranslationTarget\(\)/g), 1);
   equal(count(hook, /\bresolveScreenTranslation\(/g), 1);
   equal(count(hook, /\bif\b|\belse\b|\bswitch\b|\btry\b|\bcatch\b|&&|\|\|/g), 0, '分岐なし（?? と ?. だけ）');
@@ -663,6 +672,64 @@ test('層の構造：翻訳しない形（plan が null）では文字の行を�
   const layer = strip(LAYER);
   ok(/const shownEntries = plan == null \? entries\.filter\(\(entry\) => entry\.kind === 'price'\) : entries;/.test(layer));
   ok(/plan == null\s*\?\s*\[\]/.test(layer));
+});
+
+test('画面の式を実行：スマートカメラは iOS だけ（Android・web は出さない）。表示 ja（今の7通貨）でも ja 以外でも同じ（X04）', () => {
+  const conversion = makeConversion('USD', 'JPY', 150);
+  for (const [display, local] of [['ja', 'USD'], ['ja', 'KRW'], ['ja', 'AUD'], ['en', 'JPY'], ['en', 'USD'], ['ko', 'JPY']]) {
+    const ns = screenState(local, display, ENVS[3][1], true);
+    const withConversion = makeConversion(local, 'JPY', 150);
+    notEqual(newSmartCamera({ local, ns, smartCameraConversion: withConversion, os: 'ios' }).smartCamera, null, `${display}×${local} ios`);
+    for (const os of ['android', 'web', 'windows']) {
+      equal(newSmartCamera({ local, ns, smartCameraConversion: withConversion, os }).smartCamera, null, `${display}×${local} ${os}`);
+    }
+  }
+  ok(conversion != null);
+});
+
+test('画面の式を実行：メモ候補の訳先は画面の訳先（表示言語・端末の識別子）。ja に固定しない（X05）。訳元は訳先と違う', async () => {
+  const lines = ['チーズ', 'CHEESE'];
+  const env = { osSupported: true, supportedLanguages: ['zh-TW', 'zh', 'en', 'ja', 'ko', 'pt', 'es', 'fr'] };
+  let checked = 0;
+  for (const [display, local, expected] of [['en', 'JPY', 'en'], ['ko', 'JPY', 'ko'], ['zh-Hans', 'JPY', 'zh'], ['zh-Hant', 'JPY', 'zh-TW'], ['fr', 'JPY', 'fr'], ['es', 'KRW', 'es']]) {
+    const ns = screenState(local, display, env, true);
+    const result = await runNewMemo({ ns, memoLines: lines, scenario: 'ok' });
+    ok(result.calls.length >= 1, `${display}×${local} 呼び出し`);
+    for (const call of result.calls) {
+      equal(call.targetLanguage, expected, `${display}×${local} 訳先`);
+      notEqual(call.sourceLanguage, call.targetLanguage, `${display}×${local} 訳元`);
+      checked += 1;
+    }
+  }
+  ok(checked >= 6);
+});
+
+test('メモ候補の流れ：途中の組で例外が起きたら、残りの組を送らず、翻訳待ちを失敗にして終わる（F03）', async () => {
+  const env = { osSupported: true, supportedLanguages: ['en', 'ja', 'ko', 'th'] };
+  const lines = ['チーズ', '떡봶이', 'ราคา'];
+  const ns = screenState('JPY', 'en', env, true);
+  const requests = memoTranslationRequests(lines, ns.screen.plan, ns.screen.targetLanguage, ns.supported);
+  equal(requests.length, 3);
+  for (const failAt of [1, 2]) {
+    const calls = [];
+    const published = [];
+    await runMemoTranslation({
+      memoLines: lines,
+      requests,
+      generation: 1,
+      currentGeneration: () => 1,
+      translate: async (params) => {
+        calls.push(params.sourceLanguage);
+        if (calls.length === failAt) throw new Error('boom');
+        return { generation: 1, candidates: params.lines.map((line) => ({ originalText: line, translationStatus: 'translated', translatedText: 'x' })) };
+      },
+      publish: (value) => published.push(value),
+    });
+    equal(calls.length, failAt, `例外の組で止まる（failAt=${failAt}）`);
+    const last = published[published.length - 1].map((c) => c.translationStatus);
+    equal(last.filter((s) => s === 'pending').length, 0, '翻訳待ちを残さない');
+    equal(last.filter((s) => s === 'failed').length, 3 - (failAt - 1), '済んだ組の訳は残し、残りを失敗にする');
+  }
 });
 
 test('U4 で変えない物：換算・価格の候補・保存の値・extract-prices・保護パスは、この単位の差分に入らない（ファイルの存在と中身の基本の形だけ確かめる）', () => {

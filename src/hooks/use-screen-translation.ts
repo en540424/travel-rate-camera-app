@@ -6,7 +6,7 @@
 import { useMemo } from 'react';
 
 import type { CurrencyCode } from '@/constants/currencies';
-import { useTranslationTarget } from '@/hooks/use-translation-target';
+import { useReloadSupportedLanguages, useTranslationTarget } from '@/hooks/use-translation-target';
 import { resolveScreenTranslation, type ScreenTranslation, type TranslationEnvironmentLike } from '@/lib/translation-plan-core';
 
 export type ScreenTranslationState = {
@@ -15,6 +15,8 @@ export type ScreenTranslationState = {
   supported: readonly string[] | null;
   /** 端末の環境を読んだままの値（読み込み前・読み取りの失敗は null） */
   environment: TranslationEnvironmentLike | null;
+  /** 翻訳タブを開いた時に呼ぶ。端末の一覧が失敗・空だった時だけ読み直す（描くたびに呼ばない・重ねて読まない） */
+  reloadSupportedLanguages: () => void;
 };
 
 export function useScreenTranslation(local: CurrencyCode | null): ScreenTranslationState {
@@ -27,5 +29,6 @@ export function useScreenTranslation(local: CurrencyCode | null): ScreenTranslat
     () => resolveScreenTranslation({ local, display, decided, language, deviceId, fallbackFrom }),
     [local, display, decided, language, deviceId, fallbackFrom],
   );
-  return useMemo(() => ({ screen, supported, environment }), [screen, supported, environment]);
+  const reloadSupportedLanguages = useReloadSupportedLanguages();
+  return useMemo(() => ({ screen, supported, environment, reloadSupportedLanguages }), [screen, supported, environment, reloadSupportedLanguages]);
 }

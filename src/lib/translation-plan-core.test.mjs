@@ -195,7 +195,7 @@ test('resolveTranslationTarget：§4-2 の表の全行', () => {
   for (const list of LISTS) deepEqual(resolveTranslationTarget('ja', list), { language: 'ja', deviceId: 'ja', fallbackFrom: null });
 });
 
-test('resolveTranslationTarget：13表示言語 × 端末の一覧7つで、訳先は表示言語か英語か null。ja 以外で一覧に表示言語も英語も無ければ null', () => {
+test('resolveTranslationTarget：13表示言語 × 端末の一覧7つで、訳先は表示言語か英語か null。ja 以外で一覧に表示言語も英語も無ければ null', (t) => {
   let total = 0;
   let fallback = 0;
   let none = 0;
@@ -223,7 +223,7 @@ test('resolveTranslationTarget：13表示言語 × 端末の一覧7つで、訳�
     }
   }
   equal(total, 13 * 7);
-  console.log(`訳先 ${total} 組：英語へ切り替え ${fallback}・翻訳しない ${none}`);
+  t.diagnostic(`訳先 ${total} 組：英語へ切り替え ${fallback}・翻訳しない ${none}`);
   ok(fallback > 0 && none > 0);
 });
 
@@ -469,7 +469,7 @@ test('plan が legacy ⇔ 表示 ja かつ L が今の7通貨（13 × 33）。le
   equal(legacy, 7);
 });
 
-test('INV-GX09-07：訳元は訳先と同じ言語にならない（13表示言語 × 端末の一覧7つ × 33通貨 × 文字種11 × chosen（なし・表の各言語））', () => {
+test('INV-GX09-07：訳元は訳先と同じ言語にならない（13表示言語 × 端末の一覧7つ × 33通貨 × 文字種11 × chosen（なし・表の各言語））', (t) => {
   let combos = 0;
   for (const display of APP_LANGUAGES) {
     for (const list of LISTS) {
@@ -494,7 +494,7 @@ test('INV-GX09-07：訳元は訳先と同じ言語にならない（13表示言�
       }
     }
   }
-  console.log(`INV-GX09-07：${combos} 組で訳元＝訳先 0`);
+  t.diagnostic(`INV-GX09-07：${combos} 組で訳元＝訳先 0`);
   ok(combos > 50000);
 });
 
@@ -510,7 +510,7 @@ function generalPairs() {
   return out;
 }
 
-test('自分の言語の看板を別の言語として訳さない：訳先が現地の言語に入る時、その文字種の行（OCR が読む）は訳元 null（0組）。現地の言語を選んだ時も訳元は選んだ言語か null', () => {
+test('自分の言語の看板を別の言語として訳さない：訳先が現地の言語に入る時、その文字種の行（OCR が読む）は訳元 null（0組）。現地の言語を選んだ時も訳元は選んだ言語か null', (t) => {
   let checked = 0;
   const wrongNoChoice = [];
   const wrongWithChoice = [];
@@ -530,7 +530,7 @@ test('自分の言語の看板を別の言語として訳さない：訳先が�
   }
   deepEqual(wrongNoChoice, []);
   deepEqual(wrongWithChoice, []);
-  console.log(`自分の言語の看板を別の言語として訳す組：${checked} 組を確認・0`);
+  t.diagnostic(`自分の言語の看板を別の言語として訳す組：${checked} 組を確認・0`);
   ok(checked > 20);
 });
 
@@ -594,7 +594,7 @@ test('推定で訳す組（同じ文字種の現地の言語が2つ以上あり�
   deepEqual(byLocal, { EUR: 7, CHF: 10, CAD: 11, MYR: 12, PHP: 12, SGD: 12, ZAR: 12 });
 });
 
-test('要否の規則：真 ⇔ 現地の言語の文字種のうち OCR が読む文字種のどれかで訳元がある。要否が偽ならメモの組は []・真なら少なくとも1つの文字種で組ができる（13 × 33）', () => {
+test('要否の規則：真 ⇔ 現地の言語の文字種のうち OCR が読む文字種のどれかで訳元がある。要否が偽ならメモの組は []・真なら少なくとも1つの文字種で組ができる（13 × 33）', (t) => {
   let trueCount = 0;
   let falseCount = 0;
   for (const display of APP_LANGUAGES) {
@@ -614,7 +614,7 @@ test('要否の規則：真 ⇔ 現地の言語の文字種のうち OCR が読�
     }
   }
   equal(trueCount + falseCount, 13 * 33);
-  console.log(`翻訳が要る組 ${trueCount}・要らない組 ${falseCount}（13×33）`);
+  t.diagnostic(`翻訳が要る組 ${trueCount}・要らない組 ${falseCount}（13×33）`);
 });
 
 test('表示 ja × 今の7通貨（legacy）：訳先・要否・訳元・行ごとの訳元・メモの組が、今の式と同じ（7通貨 × 文の見本17 × 端末の一覧7つ）', () => {
@@ -867,10 +867,16 @@ const countOf = (text, re) => (text.match(re) ?? []).length;
 test('hook の構造を数えて固定する：結ぶだけ（分岐・例外処理・状態・判断の関数を持たない）。読みの入れ物は1つ・useEffect で load を1回', () => {
   const code = hookCode();
   const imports = [...code.matchAll(/^import (?:type )?[^;]*? from '([^']+)';/gm)].map((m) => m[1]).sort();
-  deepEqual(imports, ['@/i18n', '@/lib/supported-languages-store', '@/lib/text-translation-service', '@/lib/translation-plan-core', 'react']);
-  equal(countOf(code, /\bexport\b/g), 1);
+  deepEqual(imports, ['@/config/feature-flags', '@/i18n', '@/lib/supported-languages-store', '@/lib/text-translation-service', '@/lib/translation-plan-core', 'react']);
+  equal(countOf(code, /\bexport\b/g), 2, '訳先の hook と、翻訳タブを開いた時の読み直しの hook');
   equal(countOf(code, /\bexport function useTranslationTarget\(\): TranslationTargetState\b/g), 1);
-  equal(countOf(code, /\buseAppLanguage\(\)/g), 1);
+  equal(countOf(code, /\bexport function useReloadSupportedLanguages\(\): \(\) => void\b/g), 1);
+  equal(countOf(code, /\buseAppLanguage\(\)/g), 2);
+  equal(countOf(code, /\buseCallback\(/g), 1);
+  equal(countOf(code, /\breloadIfNeeded\(/g), 1);
+  equal(countOf(code, /\bshouldReloadSupportedLanguages\(/g), 1, '読み直すかの判断は core');
+  ok(/shouldReloadSupportedLanguages\(snapshot, display, DEV_MULTILINGUAL_PREVIEW\)/.test(code), 'ja 以外は開発の版だけ（フラグをそのまま渡す）');
+  ok(/\}, \[display\]\);/.test(code), '表示言語が変わったら作り直す');
   equal(countOf(code, /\buseSyncExternalStore\(/g), 1);
   equal(countOf(code, /\buseEffect\(/g), 1);
   equal(countOf(code, /\buseMemo\(/g), 1);
@@ -888,7 +894,7 @@ test('hook の構造を数えて固定する：結ぶだけ（分岐・例外処
   ok(/useSyncExternalStore\(supportedLanguagesStore\.subscribe, supportedLanguagesStore\.getSnapshot, supportedLanguagesStore\.getSnapshot\)/.test(code));
   // 判断を持たない
   equal(countOf(code, /\bif\b|\belse\b|\bswitch\b|\btry\b|\bcatch\b|\?\?|&&|\|\||\?[^:]*:/g), 0, '分岐・例外処理');
-  equal(countOf(code, /\buseState\b|\buseRef\b|\buseCallback\b/g), 0);
+  equal(countOf(code, /\buseState\b|\buseRef\b/g), 0);
   equal(countOf(code, /\bresolveTranslationTarget\b|\bsupportedFromEnvironment\b|\bresolveTranslationPlan\b/g), 0, '判断は core');
   equal(countOf(code, /\bawait\b|\basync\b/g), 0);
   const quoted = [...code.matchAll(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g)].map((m) => m[0]);
@@ -899,10 +905,12 @@ test('入れ物のファイルの構造：import は core だけ（react・画�
   const code = strip(read('./supported-languages-store.ts'));
   const imports = [...code.matchAll(/^import (?:type )?[^;]*? from '([^']+)';/gm)].map((m) => m[1]);
   deepEqual(imports, ['@/lib/translation-plan-core']);
-  equal(countOf(code, /\bpending\b == null|pending == null/g), 1);
-  equal(countOf(code, /\bread\(\)/g), 1, '読みは1か所');
+  equal(countOf(code, /\bpending\b == null|pending == null/g), 2, '最初の読み（load）と、読み直し（reloadIfNeeded）が、まだ読んでいない時の分かれ道');
+  equal(countOf(code, /\bread\(\)/g), 1, '読みは1か所（最初の読みも読み直しも run を通る）');
   equal(countOf(code, /\bcatch\b/g), 1);
-  equal(countOf(code, /\bsettle\(/g), 2, '成功・失敗');
+  equal(countOf(code, /\bsettle\(/g), 1, '読みの結果を入れるのは run の1か所');
+  equal(countOf(code, /\brun\(\)/g), 2, 'load と reloadIfNeeded の呼び出し（定義は含まない）');
+  ok(/if \(reading \|\| !should\(snapshot\)\) return pending;/.test(code), '読みの最中は重ねない・条件を満たさない時は読み直さない');
   equal(/\bsetTimeout\b|\bsetInterval\b|\bfetch\b/.test(code), false);
 });
 

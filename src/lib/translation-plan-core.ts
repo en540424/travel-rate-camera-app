@@ -457,6 +457,30 @@ export type SupportedLanguagesSnapshot =
   | { readonly ready: true; readonly supported: readonly string[] | null; readonly environment: TranslationEnvironmentLike | null };
 
 /**
+ * 端末の対応言語を**読み直すか**（翻訳タブを開いた時の判断。入れ物は覚えた結果を返すだけなので、失敗・空の時だけ読み直す）。
+ * 読み込み中（ready が偽）は読み直さない（重ねない・待つ）。読めた一覧がある時・OS が非対応の時（読み直しても変わらない）は読み直さない。
+ * 読み取りの失敗（環境が null）・OS は対応しているのに一覧が空の時だけ読み直す。
+ * **訳先が途中で変わる経路を作らない**：表示 ja の訳先は常に ja で一覧に左右されない（変わらない）。ja 以外は読み直しで英語への切り替え・null が起きうるので、
+ * 開発の版（devPreview）だけで読み直す（正式の版は表示 ja に固定されている間、起きない）
+ */
+export function shouldReloadSupportedLanguages(snapshot: SupportedLanguagesSnapshot, display: AppLanguage, devPreview: boolean): boolean {
+  if (!snapshot.ready) return false;
+  if (display !== 'ja' && !devPreview) return false;
+  const environment = snapshot.environment;
+  if (environment == null) return true;
+  if (environment.osSupported !== true) return false;
+  return snapshot.supported == null;
+}
+
+/** 翻訳タブが描くための、端末の環境の見え方。読み込み前・読み取りの失敗（null）は「まだ分からない」（どちらも null） */
+export function tabEnvironmentView(environment: TranslationEnvironmentLike | null): {
+  osSupported: boolean | null;
+  supportedLanguages: readonly string[] | null;
+} {
+  return { osSupported: environment?.osSupported ?? null, supportedLanguages: environment?.supportedLanguages ?? null };
+}
+
+/**
  * hook が返す物：訳先（null＝翻訳しない）・読み込みが済んだか・端末の一覧・**訳先が決まったか**（decided）・表示言語・端末の環境そのもの。
  * decided：表示 ja は読み込みを待たず常に決まっている（今の ja の動きを変えない）。ja 以外は読み込みが済んでから（途中で訳先が英語へ切り替わる事を無くす）。
  * environment：翻訳タブが OS 非対応・一覧が空を別々に描くための、読んだままの値（読み込み前・読み取りの失敗は null）
