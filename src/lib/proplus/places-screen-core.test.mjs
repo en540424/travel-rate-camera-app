@@ -274,7 +274,7 @@ test('部品の出し分け：保存は書ける時だけ・保存中は押せ�
   for (const mode of ['create', 'edit']) for (const editable of [false, true]) for (const busy of [false, true]) {
     assert.deepEqual(S.placeFormControls({ mode, editable, busy }), {
       fieldsEditable: editable, showSave: editable, saveEnabled: editable && !busy, saveLabel: mode === 'edit' ? 'common.save' : 'proplus.ui.add',
-      showDelete: mode === 'edit' && editable, deleteEnabled: !busy, showLocationTools: editable, showRecords: mode === 'edit',
+      showDelete: mode === 'edit' && editable, deleteEnabled: !busy, showLocationTools: editable, showRecords: mode === 'edit', toggleLinkEnabled: mode === 'edit' && editable,
     }, `${mode}/${editable}/${busy}`);
   }
 });
@@ -487,4 +487,37 @@ test('静的：場所の画面は流れの型に乗る（useApplyFlow・戻り�
   assert.ok(code.includes('tripId: openedTripId') && code.includes('linkTripId: entry.linkTripId'));
   assert.ok(/onLongPress=\{controls\.fieldsEditable \? pickOnMap : undefined\}/.test(code));
   assert.equal(/tripId: activeTrip/.test(code), false);
+});
+
+test('戻り先（検品 P9）：画面が useApplyFlow へ渡す fallback を読み取り、その値で流れを動かす。履歴の無い入口（記録の詳細）からの保存・削除は買い物マップへ置き換える（Pro+ のホームではない）', async () => {
+  const code = stripComments(read('../../app/proplus/place-edit.tsx'));
+  const found = [...code.matchAll(/useApplyFlow\(\{ fallback: '([^']*)' \}\)/g)].map((m) => m[1]);
+  assert.deepEqual(found, ['/proplus/map'], '画面が渡す戻り先は1つだけ・買い物マップ');
+  for (const [name, op, opts] of [['保存', saveOp(), { leaveOnSuccess: true }], ['削除', O.buildRemovePlaceOp('pl1'), { leaveOnSuccess: true, intent: 'delete' }]]) {
+    const { engine } = await ready('full');
+    const h = flowHarness(engine, { getStackIndex: () => 0, getFallback: () => found[0] });
+    assert.equal(await h.run(op, opts), 'leave', name);
+    assert.deepEqual(h.log.filter((x) => x.startsWith('replace:') || x === 'back'), ['replace:/proplus/map'], `${name}: 先頭の画面では買い物マップへ置き換え（戻らない）`);
+  }
+});
+
+test('記録の紐付けの付け外し（検品 P8）：閲覧のみ・保存の結果が分からない間・追加の画面では、付け外しの操作を呼ばない。権利4 × 読み込み × 保存の結果 の全組で、画面の状態 → 部品 → 呼ぶかどうかが書ける時だけ true', () => {
+  const s = withPlaces();
+  let trues = 0;
+  for (const access of ACCESS) for (const loadStatus of LOADS) for (const saveUnknown of [false, true]) for (const placeId of ['pl1', 'pl7', null]) {
+    const st = S.resolvePlaceEdit({ access, loadStatus, deleteIncomplete: false, saveUnknown, tripId: 1, linkTripId: null, placeId, places: s.places, deleting: false });
+    if (st.kind !== 'form') continue;
+    const controls = S.placeFormControls({ mode: st.mode, editable: st.editable, busy: false });
+    const canWrite = access === 'full' && (loadStatus.status === 'ok' || loadStatus.status === 'empty');
+    const want = placeId !== null && canWrite && !saveUnknown;
+    assert.equal(controls.toggleLinkEnabled, want, `${access}/${loadStatus.status}/${saveUnknown}/${placeId}`);
+    if (want) trues++;
+    else assert.equal(controls.fieldsEditable && placeId !== null, false, '入力欄が触れない時は付け外しも呼ばない');
+  }
+  assert.equal(trues, 4, "full × (ok・empty) × 保存の結果が分かる × 編集の2場所");
+  // 画面は、付け外しを呼ぶ前にこの部品の値を見る
+  const code = stripComments(read('../../app/proplus/place-edit.tsx'));
+  assert.ok(/function toggleLink\(historyId: number\) \{\s*if \(placeId === null \|\| !controls\.toggleLinkEnabled\) return;\s*flow\.run\(buildToggleLinkOp\(/.test(code));
+  // 保存中（busy）でも、書ける人の付け外しの部品は閉じない（二重の押下は流れの門が止める）
+  assert.equal(S.placeFormControls({ mode: 'edit', editable: true, busy: true }).toggleLinkEnabled, true);
 });

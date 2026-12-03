@@ -517,3 +517,15 @@ test('静的：予定の画面は流れの型に乗る（useApplyFlow・戻り�
   assert.ok(/key=\{id \?\? 'new'\}/.test(code), '別の予定へ開き直したら、フォームを作り直す');
   assert.equal(/tripId: activeTrip/.test(code), false);
 });
+
+test('戻り先（検品 E17）：画面が useApplyFlow へ渡す fallback を読み取り、その値で流れを動かす。履歴の無い入口からの保存・削除は予定の一覧へ置き換える（Pro+ のホームではない）', async () => {
+  const code = stripComments(read('../../app/proplus/event-edit.tsx'));
+  const found = [...code.matchAll(/useApplyFlow\(\{ fallback: '([^']*)' \}\)/g)].map((m) => m[1]);
+  assert.deepEqual(found, ['/proplus/schedule'], '画面が渡す戻り先は1つだけ・予定の一覧');
+  for (const [name, op, opts] of [['保存', saveOp(), { leaveOnSuccess: true }], ['削除', O.buildRemoveEventOp('ev1'), { leaveOnSuccess: true, intent: 'delete' }]]) {
+    const { engine } = await ready('full');
+    const h = flowHarness(engine, { getStackIndex: () => 0, getFallback: () => found[0] });
+    assert.equal(await h.run(op, opts), 'leave', name);
+    assert.deepEqual(h.log.filter((x) => x.startsWith('replace:') || x === 'back'), ['replace:/proplus/schedule'], `${name}: 先頭の画面では予定の一覧へ置き換え（戻らない）`);
+  }
+});

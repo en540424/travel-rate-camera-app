@@ -506,6 +506,15 @@ const MUTANTS = [
   { id: "U3-80 hook（カレンダー）：外へ出る関数を足す（hook の本文の固定）", file: "src/hooks/use-event-calendar.ts", find: "import { addToDeviceCalendar, openExternalUrl } from '@/lib/proplus/device-services';", replace: "import { addToDeviceCalendar, openExternalUrl, getCurrentLocation } from '@/lib/proplus/device-services';", tests: [STATICT] },
   { id: "U3-81 静的な規則：予定の画面を操作の流れの規則の対象から外す", file: STATIC, find: "'attachments', 'event-edit', 'place-edit']", replace: "'attachments', 'place-edit']", tests: [STATICT, REMV] },
   { id: "U3-82 静的な規則：場所の画面を操作の流れの規則の対象から外す", file: STATIC, find: "'attachments', 'event-edit', 'place-edit']", replace: "'attachments', 'event-edit']", tests: [STATICT, REMV] },
+  // 単位 4：独立検品の指摘（E17・P9・P8）
+  { id: "U4-01 画面（予定）：戻り先を Pro+ のホームにする（検品 E17）", file: U3EDIT, find: "const flow = useApplyFlow({ fallback: '/proplus/schedule' });", replace: "const flow = useApplyFlow({ fallback: '/proplus' });", tests: [U3ET] },
+  { id: "U4-02 画面（場所）：戻り先を Pro+ のホームにする（検品 P9）", file: U3PEDIT, find: "const flow = useApplyFlow({ fallback: '/proplus/map' });", replace: "const flow = useApplyFlow({ fallback: '/proplus' });", tests: [U3PT] },
+  { id: "U4-03 画面（場所）：記録の付け外しの確かめを外す（検品 P8）", file: U3PEDIT, find: "if (placeId === null || !controls.toggleLinkEnabled) return;", replace: "if (placeId === null) return;", tests: [U3PT] },
+  { id: "U4-04 部品（場所）：記録の付け外しを閲覧のみの人にも呼ぶ", file: U3P, find: "toggleLinkEnabled: a.mode === 'edit' && a.editable,", replace: "toggleLinkEnabled: a.mode === 'edit',", tests: [U3PT] },
+  { id: "U4-05 部品（場所）：記録の付け外しを追加の画面でも呼ぶ", file: U3P, find: "toggleLinkEnabled: a.mode === 'edit' && a.editable,", replace: "toggleLinkEnabled: a.editable,", tests: [U3PT] },
+  { id: "U4-06 標準出力の規則：process の別名を見ない", file: "src/lib/test-raw-stdout-ast.test.mjs", find: "if (!isName && !isMember) add(n, 'process を値として使う（別名）');", replace: "", tests: ["src/lib/test-raw-stdout-ast.test.mjs"] },
+  { id: "U4-07 標準出力の規則：process を値として使う形を process.<名前> と同じ扱いにする", file: "src/lib/test-raw-stdout-ast.test.mjs", find: "const isMember = isAccess(p) && p.expression === n;", replace: "const isMember = true;", tests: ["src/lib/test-raw-stdout-ast.test.mjs"] },
+  { id: "U4-08 標準出力の規則：console を値として使う形を見ない", file: "src/lib/test-raw-stdout-ast.test.mjs", find: "add(n, 'console を値として使う');", replace: "", tests: ["src/lib/test-raw-stdout-ast.test.mjs"] },
 ];
 
 const only = process.argv[2];

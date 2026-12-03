@@ -178,6 +178,8 @@ export type PlaceFormControls = {
   showLocationTools: boolean;
   /** 記録の紐付け（チップ）の欄は、編集の画面だけ */
   showRecords: boolean;
+  /** 記録のチップを押した時に付け外しの操作を呼んでよいか：編集の画面で、書ける時だけ（閲覧のみ・保存の結果が分からない間は呼ばない） */
+  toggleLinkEnabled: boolean;
 };
 
 export function placeFormControls(a: { mode: 'create' | 'edit'; editable: boolean; busy: boolean }): PlaceFormControls {
@@ -190,6 +192,7 @@ export function placeFormControls(a: { mode: 'create' | 'edit'; editable: boolea
     deleteEnabled: !a.busy,
     showLocationTools: a.editable,
     showRecords: a.mode === 'edit',
+    toggleLinkEnabled: a.mode === 'edit' && a.editable,
   };
 }
 

@@ -1908,6 +1908,11 @@
 - [ ] 確認⑮（多言語）：13言語のうち数言語で、「見つかりません」「別の旅行の予定／場所です」の案内の文が切れずに出る
 - 実機：必須（日本語入力の変換中の動き・キーボードを閉じる「完了」・戻る履歴のない入口からの戻り先・端末のカレンダーと Google カレンダーへ出る動き・GPS・外の地図アプリ・VoiceOver）。**自動テストで確認済みの範囲**（Node）：状態の全組（権利4×読み込み6×削除の途中×保存の結果×id×旅行）・保存した行が昔の画面の式と同じ・権利が足りない時の書き込み0回・二重の押下が1回・消えた id が見つかりません・添付の削除（ファイルは保存の後で消す）・静的な規則・変異82件
 
+### 144. 試験の標準出力の規則（単位 4・2026-12-04）：守れる範囲と守れない範囲
+- 規則：`src/lib/test-raw-stdout-ast.test.mjs`（構文木）。試験のプロセスから標準出力へ直接書かない（出力が要る時は `t.diagnostic`）。見る形：`console.log` など・`console` を値として使う別名（`const c = console`）・`process.stdout`・`process` を値として使う別名（`const p = process; p.stdout.write()`・`const { stdout } = process`）・`import { stdout } from 'node:process'`・`writeSync(1, …)`・`'/dev/stdout'`・`stdio: 'inherit'`
+- **守れない範囲**（静的には追えない。起きると、負荷が高い時に node が「Unable to deserialize cloned data」でファイルごと落ちることがある。その時に気づく）：計算したキー（`process['std' + 'out']`）・動的な読み込み（`await import('node:process')`・`require`）・`Reflect.get(globalThis, 'con' + 'sole')`・`globalThis['console']`・別の関数へ渡した先での書き込み。試験を足す時は、この形を使わない（レビューで見る）
+- [ ] 確認（Claude Code 側）：試験の追加・変更のたびに `node --test src/lib/test-raw-stdout-ast.test.mjs` が通る
+
 ## 問題発見時の優先順位
 
 - 🔴 **P0**：クラッシュ／データ消失（migration・全削除・写真）／保存不可／課金してもProにならない／失効でデータが消える

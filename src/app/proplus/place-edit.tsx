@@ -179,7 +179,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   }
 
   function toggleLink(historyId: number) {
-    if (placeId === null || !controls.fieldsEditable) return;
+    if (placeId === null || !controls.toggleLinkEnabled) return;
     flow.run(buildToggleLinkOp({ placeId, historyId, linkedIds: linked }));
   }
 
