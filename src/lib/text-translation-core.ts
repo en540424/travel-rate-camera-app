@@ -4,7 +4,7 @@
  * この制約は意図的で、`node --test`から`await import('./text-translation-core.ts')`で
  * 直接検証できる状態を保つためにある（既存の`src/utils/extract-prices.test.mjs`と同じ方式。
  * Nodeの型ストリップで動くため、追加のテスト基盤・トランスパイルを必要としない）。
- * 通貨→source言語の解決（`getTranslationSourceLanguage`）もここでは呼ばず、
+ * 通貨→source言語の解決（計画の主な訳元 `primarySource`）もここでは呼ばず、
  * 解決済みのhintを引数で受け取る。
  *
  * 既存のOCRメモ候補翻訳（`translation-service.ts` / `memo-candidate-display.ts`）とは
@@ -38,7 +38,7 @@ export const SLOW_TRANSLATION_HINT_MS = 5000;
 /**
  * 初期のsource/target言語を決める。
  *
- * `sourceHint`は通貨由来の推測（`getTranslationSourceLanguage()`の戻り値）。
+ * `sourceHint`は通貨由来の推測（計画の主な訳元 `primarySource` の戻り値）。
  * **実機の`supported`に存在しない場合は採用しない** — 採用すると「自分のリストに無い値」で
  * 言語ピッカーが開いてしまうため（例: 端末によって`zh-Hant`が解決されないケース）。
  *

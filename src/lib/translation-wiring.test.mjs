@@ -21,11 +21,12 @@ const flow = await import('./memo-translation-flow.ts');
 const { createPendingCandidates } = await import('./translation-service.ts');
 const { CURRENCY_CODES, LEGACY_CURRENCY_CODES } = await import('../constants/currencies.ts');
 const { APP_LANGUAGES } = await import('../i18n/i18n-core.ts');
-const { getTranslationSourceLanguage } = await import('../config/translation-languages.ts');
 const { DEFAULT_TARGET_LANGUAGE, resolveInitialLanguages } = await import('./text-translation-core.ts');
 const { resolveSourceLanguageForText } = await import('./live-text-core.ts');
 const { planConversionDisplay, shownConversion, smartCameraLabels, smartCameraToggleLabels } = await import('../utils/conversion-display-core.ts');
 const before = await import('./translation-wiring-before.fixture.mjs');
+// 変更前の旧い表（`src/config/translation-languages.ts`・U5 で削除）の値の写し。前後比較の「変更前」の側が使う
+const { getTranslationSourceLanguage } = before;
 
 const {
   translationTargetState,

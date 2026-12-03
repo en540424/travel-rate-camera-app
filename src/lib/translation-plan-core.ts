@@ -84,7 +84,7 @@ export const CURRENCY_LOCAL_LANGUAGES: Readonly<Record<CurrencyCode, readonly Tr
 };
 
 /**
- * 表示 ja × 今の7通貨の主な訳元（今の `translation-languages.ts` の値をそのまま写す。変えない）。
+ * 表示 ja × 今の7通貨の主な訳元（旧い表 `translation-languages.ts`〈U5 で削除〉の値をそのまま写す。変えない）。
  * 今の利用者の訳を1文字も変えないための固定のデータ（INV-GX09-01）。
  */
 export const LEGACY_JA_SOURCE: Readonly<Record<'USD' | 'KRW' | 'TWD' | 'THB' | 'EUR' | 'GBP' | 'JPY', string | null>> = {

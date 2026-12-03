@@ -21,3 +21,26 @@ export const OLD_TAB_INITIAL_LANGUAGES = "  const initialLanguages = useMemo(() 
 
 /** src/components/live-text/SmartCameraLayer.tsx の「対応していません」の案内の式（変更前。名前は識別子をそのまま引く） */
 export const OLD_LAYER_UNSUPPORTED_NOTICE = "t('liveTranslation.notice.unsupported', { language: getLanguageDisplayName(notice.sourceLanguage, t) })";
+
+/**
+ * 旧い表 `src/config/translation-languages.ts`（変更前 `7dc844c`・U5 で削除）の値の写し（値としてここに持つ。画面のコードは import しない）。
+ * 前後比較の試験が、旧い関数の動きを実行して今の動きと比べるために使う。**直さない**（直すと比較にならない）。
+ * 写しが `git show 7dc844c:src/config/translation-languages.ts` と同じことは、削除の前に試験で確かめた（U5 の commit の記録）。
+ * 削除の後は `translation-plan-core.test.mjs` の「旧い表の写し」の試験が値を固定する
+ */
+export const OLD_CURRENCY_TRANSLATION_SOURCE = Object.freeze({
+  USD: 'en',
+  GBP: 'en',
+  EUR: 'en',
+  KRW: 'ko',
+  TWD: 'zh-Hant',
+  THB: 'th',
+  JPY: null,
+});
+
+/** 旧い `getTranslationSourceLanguage` の本体の写し（`Object.prototype.hasOwnProperty` で引く・無い通貨は null） */
+export function getTranslationSourceLanguage(currency) {
+  return Object.prototype.hasOwnProperty.call(OLD_CURRENCY_TRANSLATION_SOURCE, currency)
+    ? (OLD_CURRENCY_TRANSLATION_SOURCE[currency] ?? null)
+    : null;
+}
