@@ -16,12 +16,14 @@ import { SHOW_PRO } from '@/config/feature-flags';
 import type { CurrencyCode } from '@/constants/currencies';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useIsPro } from '@/hooks/use-purchases';
-import { useT } from '@/i18n';
+import { useAppLanguage, useT } from '@/i18n';
+import { REGION_FORMAT } from '@/i18n/region-format';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { useTripStore } from '@/stores/trip-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { categoryTotalsFromMinor, rowsInPeriod, summarizePeriodSpending, type SpendEntry } from '@/utils/analytics-core';
 import { formatHomeAmount } from '@/utils/format';
+import { formatClockTime } from '@/utils/locale-date-core';
 import {
   dateKeyRangeForPeriod,
   deviceOffsetMinutesAt,
@@ -69,6 +71,7 @@ export default function AnalyticsScreen() {
   }, []);
 
   const t = useT();
+  const language = useAppLanguage();
   const isPro = useIsPro();
   const [period, setPeriod] = useState<Period>('year');
   const [anchorDate, setAnchorDate] = useState(() => new Date());
@@ -184,9 +187,8 @@ export default function AnalyticsScreen() {
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
     return rows.map((row) => {
       const { hours, minutes } = recordClock(row, deviceOffsetMinutesAt);
-      const time = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
       const tripName = row.trip_id !== null ? (tripMap.get(row.trip_id)?.name ?? null) : null;
-      return { id: row.id, time, amount: row.jpy_amount, home: row.home_currency, tripName };
+      return { id: row.id, hours, minutes, amount: row.jpy_amount, home: row.home_currency, tripName };
     });
   }, [history, tripMap, todayKey]);
 
@@ -317,7 +319,7 @@ export default function AnalyticsScreen() {
                   {todayPurchases.map((p, i) => (
                     <View key={p.id} style={[styles.listRow, i > 0 && styles.listRowBorder]}>
                       <View style={styles.todayRowLeft}>
-                        <ThemedText style={styles.todayTime}>{p.time}</ThemedText>
+                        <ThemedText style={styles.todayTime}>{formatClockTime(p.hours, p.minutes, REGION_FORMAT.clock, language, t)}</ThemedText>
                         {p.tripName && (
                           <ThemedText style={styles.todayTrip} numberOfLines={1}>{p.tripName}</ThemedText>
                         )}

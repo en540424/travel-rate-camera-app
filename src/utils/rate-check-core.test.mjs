@@ -253,6 +253,11 @@ test('shouldCheckRate の表：開いた時のまま／1文字でも変えた／
     ['11', '11', 'KRW', 'USD', true, '文字列は同じでも通貨が変わった（trip-edit）'],
     ['', '', 'USD', 'EUR', true, '空のままでも通貨が変わった'],
     ['4,825', '4,825', 'EUR', 'EUR', false, '端末の小数点で書いた初期値のまま'],
+    ['11', '11 ', 'KRW', 'KRW', true, '末尾に空白を足した（空白を除いて比べない。文字列が違えば触った扱い）'],
+    ['11', ' 11', 'KRW', 'KRW', true, '先頭に空白を足した'],
+    ['11 ', '11', 'KRW', 'KRW', true, '空白を消した'],
+    ['', ' ', 'USD', 'USD', true, '空 → 空白だけ'],
+    ['11', '11 ', 'KRW', 'KRW', true, '末尾に改行しない空白を足した'],
   ];
   for (const [o, r, oc, c, want, why] of rows) {
     equal(should({ rateText: r, openedRateText: o, currency: c, openedCurrency: oc }), want, why);

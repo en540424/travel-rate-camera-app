@@ -1550,4 +1550,18 @@ export const th: Record<MessageKey, DictValue> = {
   'rateCheck.body': 'อัตรา {value} ที่คุณป้อนต่างจากตัวอย่าง {example} มาก โปรดตรวจสอบว่าตัวคั่นหลักพันและตำแหน่งจุดทศนิยมถูกต้อง',
   'rateCheck.fix': 'แก้ไข',
   'rateCheck.saveAnyway': 'บันทึกเลย',
+
+  // --- date.dmy (GX18-G6) ---
+  'date.dmy.monthDayShort': '{day}/{month}',
+  'date.dmy.monthDayWeekday': '{weekday} {day}/{month}',
+  'date.dmy.yearMonthDayWeekday': '{weekday} {day}/{month}/{year}',
+  'date.dmy.yearMonth': '{month}/{year}',
+  'date.dmy.historyMonthDay': '{day}/{month}',
+  'date.dmy.savedAtMonthDay': '{day}/{month} {time}',
+  'date.dmy.quotaMonthRenews': 'คงเหลือเดือนนี้: {parts} (ต่ออายุวันที่ {day}/{month})',
+
+  // --- time (GX18-G6) ---
+  'time.h12': '{hour}:{minute} {period}',
+  'time.period.am': 'AM',
+  'time.period.pm': 'PM',
 };

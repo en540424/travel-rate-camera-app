@@ -158,6 +158,39 @@ test('(B) §4-5 の表：既定・ドイツ・スイス独語・フランス', (
   });
 });
 
+test('(B) formatRateNumber の表：1 未満・1 以上 100 未満・100 以上のどの枝にも区切りが当たる（検品：1 未満の枝の当て忘れ）', () => {
+  const rows = [
+    // [レート, 既定, ドイツ, スイス独語, フランス]
+    [0.0068, '0.0068', '0,0068', '0.0068', '0,0068'],
+    [0.5, '0.5', '0,5', '0.5', '0,5'],
+    [0.006667, '0.006667', '0,006667', '0.006667', '0,006667'],
+    [0.99996, '1', '1', '1', '1'],
+    [4.8, '4.8', '4,8', '4.8', '4,8'],
+    [152.5, '152.5', '152,5', '152.5', '152,5'],
+    [1370.25, '1,370.25', '1.370,25', '1’370.25', `1${NNBSP}370,25`],
+    [1234567, '1,234,567', '1.234.567', '1’234’567', `1${NNBSP}234${NNBSP}567`],
+  ];
+  for (const [rate, def, de, ch, fr] of rows) {
+    equal(M.formatRateNumber(rate), def, `既定 ${rate}`);
+    equal(M.formatRateNumber(rate, R.DEFAULT_SEPARATORS), def, `既定（明示）${rate}`);
+    equal(M.formatRateNumber(rate, DE), de, `ドイツ ${rate}`);
+    equal(M.formatRateNumber(rate, CH), ch, `スイス ${rate}`);
+    equal(M.formatRateNumber(rate, FR), fr, `フランス ${rate}`);
+  }
+  // 小数点が `,` の組で、1 未満の数に `.` が残らない（当て忘れの検出）
+  for (const rate of [0.0068, 0.5, 0.0007299, 0.1, 0.00001]) {
+    ok(!M.formatRateNumber(rate, DE).includes('.'), `ドイツ ${rate}`);
+    ok(M.formatRateNumber(rate, DE).includes(','), `ドイツ ${rate}`);
+  }
+  // describeRate・formatRate・formatTripRate も 1 未満の数に区切りを当てる
+  equal(M.describeRate('KRW', 'JPY', 0.0068, 'local_first', DE).text, '1 KRW = 0,0068 JPY');
+  F.setDisplaySeparators(DE);
+  const deText = F.formatRate(0.0034, 'KRW');
+  F.setDisplaySeparators(R.DEFAULT_SEPARATORS);
+  equal(deText, F.formatRate(0.0034, 'KRW').replace('.', ','));
+  ok(deText.includes(','), deText);
+});
+
 test('(B) 基準通貨が円以外の関数も、表示の区切りに従う（formatHomeAmount・formatTripRate・formatShortRate・formatManualRate・縦軸）', () => {
   F.setDisplaySeparators(DE);
   equal(F.formatHomeAmount(1234.5, 'USD'), '$1.234,50');
@@ -303,7 +336,10 @@ const code = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, 
 test('(C) 静的：format.ts・money-core.ts・analytics-core.ts に引数なしの toLocaleString() が無い（端末の既定のロケールに左右されない）', () => {
   for (const f of ['format.ts', 'money-core.ts', 'analytics-core.ts']) {
     const src = code(read('utils', f));
-    ok(!/toLocaleString\(\s*\)/.test(src), `${f}: 引数なしの toLocaleString()`);
+    // 引数なしは、format.ts の formatPlainAmount の「フラグが偽」の分岐（今の式のまま。G3b）の1つだけ
+    const argless = src.match(/toLocaleString\(\s*\)/g) ?? [];
+    equal(argless.length, f === 'format.ts' ? 1 : 0, `${f}: 引数なしの toLocaleString()`);
+    if (f === 'format.ts') ok(src.includes('if (!regionalFormatsEnabled) return n.toLocaleString();'), 'format.ts の引数なしは formatPlainAmount のフラグが偽の分岐');
     ok(!/\bIntl\b/.test(src), `${f}: Intl を使わない（決め D13）`);
     // 他のロケール指定は 'ja-JP'・'en-US'（GROUPING_LOCALE）だけ
     for (const m of src.matchAll(/toLocaleString\(\s*([^,)\s]+)/g)) ok(["'ja-JP'", "'en-US'", 'GROUPING_LOCALE'].includes(m[1]), `${f}: ${m[1]}`);

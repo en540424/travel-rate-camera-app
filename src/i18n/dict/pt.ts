@@ -1550,4 +1550,18 @@ export const pt: Record<MessageKey, DictValue> = {
   'rateCheck.body': 'A taxa informada, {value}, é muito diferente do exemplo, {example}. Confira se os separadores de milhar e o separador decimal estão no lugar certo.',
   'rateCheck.fix': 'Corrigir',
   'rateCheck.saveAnyway': 'Salvar mesmo assim',
+
+  // --- date.dmy (GX18-G6) ---
+  'date.dmy.monthDayShort': '{day}/{month}',
+  'date.dmy.monthDayWeekday': '{weekday}, {day}/{month}',
+  'date.dmy.yearMonthDayWeekday': '{weekday}, {day}/{month}/{year}',
+  'date.dmy.yearMonth': '{month}/{year}',
+  'date.dmy.historyMonthDay': '{day}/{month}',
+  'date.dmy.savedAtMonthDay': '{day}/{month} {time}',
+  'date.dmy.quotaMonthRenews': 'Restante neste mês: {parts} (renova em {day}/{month})',
+
+  // --- time (GX18-G6) ---
+  'time.h12': '{hour}:{minute} {period}',
+  'time.period.am': 'AM',
+  'time.period.pm': 'PM',
 };

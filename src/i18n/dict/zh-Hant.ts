@@ -1550,4 +1550,18 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'rateCheck.body': '您輸入的匯率 {value} 與參考值 {example} 差距很大。請確認千位分隔符號和小數點的位置是否正確。',
   'rateCheck.fix': '返回修改',
   'rateCheck.saveAnyway': '仍然儲存',
+
+  // --- date.dmy (GX18-G6) ---
+  'date.dmy.monthDayShort': '{month}/{day}',
+  'date.dmy.monthDayWeekday': '{month}月{day}日（{weekday}）',
+  'date.dmy.yearMonthDayWeekday': '{year}年{month}月{day}日（{weekday}）',
+  'date.dmy.yearMonth': '{year}年{month}月',
+  'date.dmy.historyMonthDay': '{month}月{day}日',
+  'date.dmy.savedAtMonthDay': '{month}月{day}日 {time}',
+  'date.dmy.quotaMonthRenews': '本月剩餘：{parts}（{month}月{day}日更新）',
+
+  // --- time (GX18-G6) ---
+  'time.h12': '{period}{hour}:{minute}',
+  'time.period.am': '上午',
+  'time.period.pm': '下午',
 };

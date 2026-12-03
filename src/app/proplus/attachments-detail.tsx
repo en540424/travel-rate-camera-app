@@ -31,6 +31,7 @@ import {
 } from '@/lib/proplus/attachments-screen-core';
 import type { Attachment } from '@/lib/proplus/proplus-v2-core';
 import { useTripStore } from '@/stores/trip-store';
+import { formatDisplayNumberText } from '@/utils/format';
 
 export default function AttachmentDetailScreen() {
   const t = useT();
@@ -116,7 +117,7 @@ function AttachmentDetail({ attachment, activeTripId, actions, notice, flow }: D
       <ThemedText selectable style={{ fontWeight: '700' }}>{attachment.title}</ThemedText>
       <ThemedText style={pp.muted}>{t(detail.kindKey)}</ThemedText>
       {detail.ownerKey !== null && <ThemedText style={pp.muted}>{t(detail.ownerKey)}</ThemedText>}
-      {detail.sizeMb !== null && <ThemedText style={pp.muted}>{t('proplus.attachments.row.size', { mb: detail.sizeMb })}</ThemedText>}
+      {detail.sizeMb !== null && <ThemedText style={pp.muted}>{t('proplus.attachments.row.size', { mb: formatDisplayNumberText(detail.sizeMb) })}</ThemedText>}
       {openUrl !== null && <ThemedText selectable>{openUrl}</ThemedText>}
       {detail.imageRelPath !== null && (imageUri !== null
         ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: 320 }} contentFit="contain" accessibilityLabel={attachment.title} />

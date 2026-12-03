@@ -10,10 +10,10 @@
  * - `addLocaleListener`・`useLocales()` は使わない（D15。`expo-localization` の公開の入口ではない／画面の外の関数は hook を使えない）。動いている間に端末の
  *   地域の設定が変わっても、次の起動まで前の値のまま
  * - Web・Node は `region-format-device.ts`（空）なので、いつも既定
- * - `setDisplaySeparators(` を呼ぶのはここの最上位の1か所だけ（静的テストで固定）
+ * - `setDisplaySeparators(`・`setRegionalFormatsEnabled(` を呼ぶのはここの最上位の1か所ずつだけ（静的テストで固定）
  */
 import { DEV_MULTILINGUAL_PREVIEW, SHOW_REGIONAL_FORMATS } from '@/config/feature-flags';
-import { setDisplaySeparators } from '@/utils/format';
+import { setDisplaySeparators, setRegionalFormatsEnabled } from '@/utils/format';
 import { DEFAULT_REGION_FORMAT, type RegionFormat, resolveRegionFormat } from '@/utils/region-format-core';
 
 import { readDeviceCalendars, readDeviceLocales } from './region-format-device';
@@ -24,7 +24,11 @@ export const REGION_FORMAT: RegionFormat = REGIONAL_FORMATS
   ? resolveRegionFormat({ enabled: true, locales: readDeviceLocales(), calendars: readDeviceCalendars() })
   : DEFAULT_REGION_FORMAT;
 
-if (REGIONAL_FORMATS) setDisplaySeparators(REGION_FORMAT.separators);
+if (REGIONAL_FORMATS) {
+  setDisplaySeparators(REGION_FORMAT.separators);
+  // 書式の関数を通らない数字（`formatPlainAmount`。G3b）が、フラグが偽の間は今の式のまま・真の時だけ新しい式を使うための印（起動の1回だけ）
+  setRegionalFormatsEnabled(true);
+}
 
 /** 今の地域の書式（定数の `REGION_FORMAT` と同じ。画面は hook でなくこれか `REGION_FORMAT` を読む） */
 export function getRegionFormat(): RegionFormat {

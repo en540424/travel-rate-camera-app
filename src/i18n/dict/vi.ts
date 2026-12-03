@@ -1552,4 +1552,18 @@ export const vi: Record<MessageKey, DictValue> = {
   'rateCheck.body': 'Tỷ giá bạn nhập, {value}, khác rất nhiều so với ví dụ {example}. Hãy kiểm tra dấu phân cách hàng nghìn và dấu thập phân đã đúng vị trí chưa.',
   'rateCheck.fix': 'Sửa',
   'rateCheck.saveAnyway': 'Vẫn lưu',
+
+  // --- date.dmy (GX18-G6) ---
+  'date.dmy.monthDayShort': '{day}/{month}',
+  'date.dmy.monthDayWeekday': '{weekday}, {day}/{month}',
+  'date.dmy.yearMonthDayWeekday': '{weekday}, {day}/{month}/{year}',
+  'date.dmy.yearMonth': 'Tháng {month}/{year}',
+  'date.dmy.historyMonthDay': '{day}/{month}',
+  'date.dmy.savedAtMonthDay': '{day}/{month} {time}',
+  'date.dmy.quotaMonthRenews': 'Còn lại trong tháng này: {parts} (làm mới vào {day}/{month})',
+
+  // --- time (GX18-G6) ---
+  'time.h12': '{hour}:{minute} {period}',
+  'time.period.am': 'SA',
+  'time.period.pm': 'CH',
 };

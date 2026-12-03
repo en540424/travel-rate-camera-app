@@ -21,6 +21,7 @@ import {
 } from '@/lib/proplus/attachments-screen-core';
 import { createTapGate } from '@/lib/proplus/screen-flow-core';
 import { useTripStore } from '@/stores/trip-store';
+import { formatDisplayNumberText } from '@/utils/format';
 
 export default function AttachmentsScreen() {
   const t = useT();
@@ -87,7 +88,7 @@ export default function AttachmentsScreen() {
               sub={joinSubParts([
                 t(row.kindKey),
                 row.host,
-                row.sizeMb !== null ? t('proplus.attachments.row.size', { mb: row.sizeMb }) : null,
+                row.sizeMb !== null ? t('proplus.attachments.row.size', { mb: formatDisplayNumberText(row.sizeMb) }) : null,
                 row.ownerKey !== null ? t(row.ownerKey) : null,
               ], t)}
               onPress={() => openDetail(row.attachment.id)}

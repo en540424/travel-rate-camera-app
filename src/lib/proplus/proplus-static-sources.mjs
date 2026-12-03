@@ -464,6 +464,7 @@ export const SEARCH_IMPORT_ALLOW = {
     ],
     '@/lib/proplus/screen-flow-core': ['createTapGate'],
     '@/stores/trip-store': ['useTripStore'],
+    '@/utils/format': ['formatDisplayNumberText'],
   },
   'src/app/proplus/attachments-add.tsx': {
     'expo-router': ['router', 'useLocalSearchParams'],
@@ -509,6 +510,7 @@ export const SEARCH_IMPORT_ALLOW = {
     ],
     '@/lib/proplus/proplus-v2-core': ['Attachment'],
     '@/stores/trip-store': ['useTripStore'],
+    '@/utils/format': ['formatDisplayNumberText'],
   },
   'src/hooks/use-attachment-image-add.ts': {
     'expo-image-picker': ['launchImageLibraryAsync', 'ImagePickerOptions'],

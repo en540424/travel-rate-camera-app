@@ -1550,4 +1550,18 @@ export const fr: Record<MessageKey, DictValue> = {
   'rateCheck.body': 'Le taux saisi, {value}, est très différent de l’exemple, {example}. Vérifiez la position des séparateurs de milliers et du séparateur décimal.',
   'rateCheck.fix': 'Corriger',
   'rateCheck.saveAnyway': 'Enregistrer quand même',
+
+  // --- date.dmy (GX18-G6) ---
+  'date.dmy.monthDayShort': '{day}/{month}',
+  'date.dmy.monthDayWeekday': '{weekday} {day}/{month}',
+  'date.dmy.yearMonthDayWeekday': '{weekday} {day}/{month}/{year}',
+  'date.dmy.yearMonth': '{month}/{year}',
+  'date.dmy.historyMonthDay': '{day}/{month}',
+  'date.dmy.savedAtMonthDay': '{day}/{month} {time}',
+  'date.dmy.quotaMonthRenews': 'Restant ce mois-ci : {parts} (renouvellement le {day}/{month})',
+
+  // --- time (GX18-G6) ---
+  'time.h12': '{hour}:{minute} {period}',
+  'time.period.am': 'AM',
+  'time.period.pm': 'PM',
 };
