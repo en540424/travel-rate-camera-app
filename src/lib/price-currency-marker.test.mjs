@@ -327,6 +327,8 @@ const oldSmartCameraPriceAmounts = (text, currency) =>
 const mainCameraCandidates = (raw, currency) => extractPriceCandidates(blankForeignCurrencyLines(raw, currency), currency);
 /** 翻訳タブ（カメラ翻訳・写真翻訳）：画面が実際に使う extractConfidentPriceCandidates で */
 const translationTabAmounts = (text, currency) => extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency));
+/** 写真翻訳の段落の分け方（use-photo-translation.ts の hasPrice）は extractPriceCandidates を使う。同じ検査を両方の抽出で確かめる */
+const translationTabAmountsPlain = (text, currency) => extractTranslationPrices(text, currency, (value) => extractPriceCandidates(value, currency));
 
 test('§1-5b の表の行（取り違えの実例17行）：メインカメラの価格の候補・スマートカメラの価格の行（額と換算）・翻訳タブの額が出ない（今は出ていた。スマートカメラでは文字の行に変わる場合がある）', () => {
   let wasShown = 0;
@@ -334,6 +336,7 @@ test('§1-5b の表の行（取り違えの実例17行）：メインカメラ�
     deepEqual(mainCameraCandidates(text, local), [], `候補 ${local}:${text}`);
     deepEqual(smartCameraPriceAmounts(text, local), [], `スマートカメラ ${local}:${text}`);
     deepEqual(translationTabAmounts(text, local), [], `翻訳タブ ${local}:${text}`);
+    deepEqual(translationTabAmountsPlain(text, local), [], `翻訳タブ（extractPriceCandidates）${local}:${text}`);
     if (extractPriceCandidates(text, local).length > 0) wasShown += 1;
   }
   // 今のコードでは候補に出ていた（＝この試験が意味を持つ）
@@ -349,6 +352,7 @@ test('2つの通貨の行（見本8行）：行ごと価格として出さない
     deepEqual(mainCameraCandidates(text, local), [], `候補 ${local}:${text}`);
     deepEqual(smartCameraPriceAmounts(text, local), [], `スマートカメラ ${local}:${text}`);
     deepEqual(translationTabAmounts(text, local), [], `翻訳タブ ${local}:${text}`);
+    deepEqual(translationTabAmountsPlain(text, local), [], `翻訳タブ（extractPriceCandidates）${local}:${text}`);
   }
 });
 
@@ -523,6 +527,7 @@ test('検品 U1b-2：隠さない行は、メインカメラの候補・スマ�
       deepEqual(mainCameraCandidates(text, local), [], `候補 ${local}:${text}`);
       deepEqual(smartCameraPriceAmounts(text, local), [], `スマートカメラ ${local}:${text}`);
       deepEqual(translationTabAmounts(text, local), [], `翻訳タブ ${local}:${text}`);
+    deepEqual(translationTabAmountsPlain(text, local), [], `翻訳タブ（extractPriceCandidates）${local}:${text}`);
       continue;
     }
     deepEqual(mainCameraCandidates(text, local), extractPriceCandidates(text, local), `候補 ${local}:${text}`);
@@ -589,6 +594,7 @@ test('検品 U1b-2：コードが数字に付いた形（USD12.50・12.50USD・E
     deepEqual(mainCameraCandidates(text, local), [], `候補 ${local}:${text}`);
     deepEqual(smartCameraPriceAmounts(text, local), [], `スマートカメラ ${local}:${text}`);
     deepEqual(translationTabAmounts(text, local), [], `翻訳タブ ${local}:${text}`);
+    deepEqual(translationTabAmountsPlain(text, local), [], `翻訳タブ（extractPriceCandidates）${local}:${text}`);
   }
 });
 

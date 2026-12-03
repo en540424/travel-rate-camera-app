@@ -140,7 +140,9 @@ test('否定1：換算を出す画面・部品は、額・レートの書式の�
 });
 
 test('否定2：換算を出す画面・部品に通貨コードの直書き（\'JPY\'・"USD" など）が無い。基準通貨は conversion.home・現地通貨は conversion.local から読む', () => {
-  const codes = ['JPY', 'USD', 'EUR', 'GBP', 'KRW', 'TWD', 'THB', 'CNY', 'HKD', 'AUD', 'CAD', 'SGD'];
+  // 対応する33通貨のコードすべて（この試験は hook を登録しないので表を import せず、数を equal で固定する）
+  const codes = ['AED', 'AUD', 'BRL', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'EGP', 'EUR', 'GBP', 'HKD', 'HUF', 'IDR', 'ILS', 'INR', 'JPY', 'KRW', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'SAR', 'SEK', 'SGD', 'THB', 'TRY', 'TWD', 'USD', 'VND', 'ZAR'];
+  equal(codes.length, 33);
   const re = new RegExp(`['"\`](?:${codes.join('|')})['"\`]`);
   const hits = [];
   for (const rel of SURFACE_FILES) if (re.test(strip(read(rel)))) hits.push(rel);
