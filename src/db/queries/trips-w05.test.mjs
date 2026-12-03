@@ -2,7 +2,7 @@
  * W-05：旅行の作成（C4）・基準通貨の変更（C2）・保存の直前の読み直し（SF4）・列名の許可リスト・既存の利用者の不変。
  * 本物の `migrateDatabase` と `trips.ts`・`history.ts` を node:sqlite の上で実行する（`history-currencies-w03.test.mjs` と同じ方式）。
  * 設計書 `design/world-data-architecture-2026-12.md` §3-1〜§3-4・§1-3（INV-01〜INV-04・INV-13）・gx05 §14-3。
- * v8 の列（`rate_mode`・`auto_*`）：v7 の DB では SQL に書くと「no such column」で落ちたが、v8 の branch の DB（`migrateDatabase` が版 8）では落ちずに通ってしまう。
+ * v8 の列（`rate_mode`・`auto_*`）：v7 の DB では SQL に書くと「no such column」で落ちる。v8 の branch でも `migrateDatabase` はv8 へ進める守りで版 7 のままだが、守りを外した後の v8 の DB では落ちずに通ってしまう。
  * そこで、実行した SQL を記録して書いていないことと、W-05 の関数のソースに v8 の列が無いことを確かめる（W-04 で対象を絞った）。
  */
 import { deepEqual, equal, ok, rejects } from 'node:assert/strict';

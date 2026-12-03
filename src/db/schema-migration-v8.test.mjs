@@ -28,7 +28,9 @@ const T = await import('./queries/trips.ts');
 const H = await import('./queries/history.ts');
 const R = await import('./queries/rates.ts');
 
-const { migrateDatabase, migrateToV8, V8_COLUMNS } = S;
+const { migrateToV8, V8_COLUMNS } = S;
+// HX-1-GUARD: このファイルは v8 の移行そのものを確かめる＝守りを開けて流す（守りが閉じている時の挙動は schema-migration-v8-guard.test.mjs）
+const migrateDatabase = (db) => S.migrateDatabase(db, { allowV8: true });
 
 /* ───────────── 設計書 §7-1 の表（列の正本。ここへ手で写した） ───────────── */
 
@@ -632,7 +634,7 @@ test('M-6：schema.ts の v8 の部分（V8_COLUMNS・migrateToV8・`currentVers
   const code = stripComments(readFileSync(new URL('./schema.ts', import.meta.url), 'utf8'));
   const cols = code.match(/export const V8_COLUMNS = \[[\s\S]*?\] as const;/);
   const fn = code.match(/export async function migrateToV8[\s\S]*?\n\}\n/);
-  const branch = code.match(/if \(currentVersion < 8\) \{[\s\S]*?\n  \}/);
+  const branch = code.match(/if \(currentVersion < 8 && options\?\.allowV8 === true\) \{[\s\S]*?\n  \}/);
   ok(cols && fn && branch, 'v8 の部分が見つからない');
   const v8 = [cols[0], fn[0], branch[0]].join('\n');
   ok(!FORBIDDEN.test(v8), `禁止の語: ${v8.match(FORBIDDEN)?.[0]}`);
@@ -645,7 +647,7 @@ test('M-6：schema.ts の v8 の部分（V8_COLUMNS・migrateToV8・`currentVers
   // 全部をトランザクションの中に（途中の状態を残さない）
   ok(/withTransactionAsync\(async \(\) => \{[\s\S]*addColumnIfMissing[\s\S]*PRAGMA user_version = 8[\s\S]*\}\);/.test(fn[0]));
   // v8 の段が migrateDatabase の最後の段
-  equal(code.lastIndexOf('currentVersion <'), code.indexOf('if (currentVersion < 8)') + 'if ('.length);
+  equal(code.lastIndexOf('currentVersion <'), code.indexOf('if (currentVersion < 8 &&') + 'if ('.length);
   // 表の作り直しの定義（v3）は変えていない：v8 の列を書いていない
   const v3 = code.match(/const TRIPS_V3_CREATE_SQL = `[\s\S]*?`;/);
   ok(v3 && !/rate_mode|auto_rate/.test(v3[0]));

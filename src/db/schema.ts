@@ -154,8 +154,17 @@ export async function migrateToV8(db: SQLiteDatabase): Promise<void> {
  * transactionで保護するのはテーブル再作成を伴うv3（`migrateToV3`）と、11列を足すv8（`migrateToV8`）。
  * v4〜v7は列追加1つ＋version更新で、列追加の失敗（重複列以外）はversionを進めずに投げる。
  * 版が8より大きいDB（新しいBuildが作ったDB）は何も実行しない（`currentVersion < N` がどれも偽）。
+ *
+ * HX-1-GUARD: merge の時に外す。v8（戻せない）へ進むのは、呼び出し元が `options.allowV8 === true` を渡した時だけ
+ * （アプリでは `db-provider.native.tsx` が開発専用アプリ `dev-isolated` の時だけ渡す）。渡されない・false の時は v8 の段を走らせず、
+ * 版は 7 のまま・何も書かない。`schema.ts` は expo の物を import しない。
  */
-export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
+export interface MigrateOptions {
+  /** HX-1-GUARD: merge の時に外す。true の時だけ v8 の段を走らせる */
+  allowV8?: boolean;
+}
+
+export async function migrateDatabase(db: SQLiteDatabase, options?: MigrateOptions): Promise<void> {
   const result = await db.getFirstAsync<{ user_version: number }>(
     'PRAGMA user_version',
   );
@@ -230,7 +239,8 @@ export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
   }
 
   // v8：為替の自動取得の列（11列）。足すのは列だけ（§7-1）。
-  if (currentVersion < 8) {
+  // HX-1-GUARD: merge の時に外す（`&& options?.allowV8 === true` と `options` の引数を外す）。守りが閉じている時は版 7 のまま何も書かない
+  if (currentVersion < 8 && options?.allowV8 === true) {
     await migrateToV8(db);
   }
 }
