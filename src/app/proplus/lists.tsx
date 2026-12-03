@@ -29,6 +29,7 @@ import {
 } from '@/lib/proplus/lists-screen-core';
 import { createTapGate, internalHref } from '@/lib/proplus/screen-flow-core';
 import type { ListKind } from '@/lib/proplus/proplus-v2-core';
+import { putRecordName } from '@/stores/record-name-handoff';
 import { useTripStore } from '@/stores/trip-store';
 import { spacing } from '@/theme/tokens';
 
@@ -104,7 +105,9 @@ export default function ListsScreen() {
   };
   // 保存の画面を開くだけ（記録は作らない・DB へ書かない）。渡す値は core が作った名前（メモ）だけ
   const openSave = (h: RecordSaveHandoff) => {
-    if (tapGate.current.tap()) router.navigate(internalHref(h));
+    if (!tapGate.current.tap()) return;
+    putRecordName(h.params.memo); // 名前だけをメモリへ置く（1回で読み捨て。カメラのタブが取り出す）
+    router.navigate(internalHref(h));
   };
   const move = (plan: ListMovePlan) => flow.run(buildMoveListOp(plan));
 

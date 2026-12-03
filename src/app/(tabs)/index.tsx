@@ -36,6 +36,7 @@ import { useScreenTranslation } from '@/hooks/use-screen-translation';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
+import { takeRecordName } from '@/stores/record-name-handoff';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow, spacing, statusColor, typography } from '@/theme/tokens';
 import { convert } from '@/utils/currency';
@@ -58,6 +59,7 @@ import { useT } from '@/i18n';
 import { mergeMemoCandidates, resolveMemoCandidateDisplay } from '@/utils/memo-candidate-display';
 import { resolveMemoInsertText } from '@/utils/memo-candidate-insert';
 import { appendMemoText, MEMO_MAX_LENGTH, removeMemoText, replaceMemoText } from '@/utils/memo-text';
+import { applyHandoffToMemo } from '@/utils/record-name-handoff-core';
 import { currencyChipAction } from '@/utils/currency-chip-core';
 import { deviceOffsetMinutesAt, isSameDateKey, recordDateKey, toDateKey } from '@/utils/history-date-core';
 import { deriveEntryAmounts, entryLocalCurrency, nativeHomeSaveValues } from '@/utils/save-values-core';
@@ -247,6 +249,9 @@ export default function CameraScreen() {
         setPendingCameraAmount(null);
         setInputMode('TO_JPY');
       }
+      // 「記録として保存」（Pro+ の買い物リスト）から名前が渡されていれば、メモの欄へ入れる（1回で読み捨て・入力済みなら上書きしない）
+      const handoffName = takeRecordName();
+      if (handoffName !== null) setMemo((cur) => applyHandoffToMemo(cur, handoffName));
     }, [reload]),
   );
 

@@ -831,6 +831,8 @@ export type ProPlusStateV2 = {
 - **削除の操作が返す添付のファイルの相対パスは `isValidAttachmentRelPath`（`attachments/<名前>` の1段だけ）を通ったものだけ**。読み込みは、パスが外れた行を `invalid` にしない（全データが止まるため）。外れた行は論理削除はするが、そのパスは「消すファイル」に入れない（`../../SQLite/travelrate.db` のような値で、アプリの外のファイルを消さない）。`planAttachmentCleanup` も同じ
 - **名前の対応（実装）**：`proplus-v2-core.ts` の `parseProPlusStateV2`（読み込み）・`EMPTY_PROPLUS_STATE_V2`・`migrateV1toV2`・`liftV1Op`（版 1 の追加・更新の操作を版 2 の状態へ持ち上げる。**版 1 の削除は渡さない**）・`deletePlaceV2`・`deleteEventV2`・`reconcileWithRecordsV2`・`assertSerializableV2`・`removedPaths`。版 1 の `parseProPlusState`・`deletePlace`・`reconcileWithRecords` は W-13 まで今のまま残る。`reconcileWithRecordsV2` は、記録が消えて誰からも使われない場所を論理削除する時に、**生きている持ち物・買い物の `placeId` が指す場所も「使われている」とみなす**（版 1 の `reconcileWithRecords` と、生きている項目が無い状態では同じ結果）
 
+（単位 5・PP-06）**「記録として保存」で渡す名前の受け口**：買い物リストの項目の「記録として保存」は、カメラのタブ（保存の画面）を**名前（品名）を入れた状態**で開く。渡すのは名前だけ（リストの項目に価格の欄は無い）。受け口は**メモリだけ**（`stores/record-name-handoff.ts`。kv・DB・ファイルへ書かない）で、**1回で読み捨てる**（カメラのタブが前面に来た時に1回取り出して空にする。離れて戻っても古い名前は入らない）・**30秒を過ぎた値は入れない**・**利用者が入力済みならメモを上書きしない**。名前の形はメモの欄（1行・UTF-16 で100）に合わせて整える（改行・制御文字は空白・方向の制御文字は除く・対の文字の途中で切らない。`=` 始まりはそのまま：CSV の式の無害化は書き出しの側）。判断は `utils/record-name-handoff-core.ts`（純粋関数）・カメラのタブの変更は前面に来た時の既存の処理の末尾に2文だけ。**値を置けるのは Pro+ のリストの画面だけ**（静的な試験が import を固定）なので、Pro+ の公開フラグが偽の間は何も起きない。
+
 ### 5-3. 版の移行・保存・削除の手順
 
 **ファイル**：`documentDirectory/proplus/proplus-v2.json`（＋`.tmp`・`.bak`。置き換えの手順は今の `saveProPlusState` と同じ3段：`proplus-storage.ts:61-70`＝①`.tmp` に書く ②本体を `.bak` へ移す ③`.tmp` を本体へ移す。`.bak` は残る）。添付は `documentDirectory/proplus/attachments/`。Web は localStorage の `travelrate:proplus_v2`（添付は `url` だけ。ファイルの添付は Web では出さない）。
