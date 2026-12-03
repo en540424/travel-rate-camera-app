@@ -247,3 +247,61 @@ test('返らない読み直しの最中でも、読み直しが要らない画�
   void store.reloadIfNeeded(jaShould);
   equal(n, 3);
 });
+
+test('古い世代の読みが返っても、新しい読みの最中の印（reading）を戻さない：失敗 → 読み2が返らない → 時間で読み3 → 読み2が返る → 開く、で読みは3回のまま（重ねて読まない）', async () => {
+  const clk = clock();
+  const hang = [];
+  let n = 0;
+  const store = createSupportedLanguagesStore(() => {
+    n += 1;
+    if (n === 1) return Promise.reject(new Error('read 1 failed'));
+    return new Promise((resolve, reject) => hang.push({ resolve, reject, n }));
+  }, clk.now);
+  await store.load();
+  equal(store.getSnapshot().ready, true, '読み1の失敗');
+  void store.reloadIfNeeded(jaShould);
+  equal(n, 2, '開く → 読み2（返らない）');
+  clk.advance(SUPPORTED_LANGUAGES_READ_STALL_MS);
+  void store.reloadIfNeeded(jaShould);
+  equal(n, 3, '時間が過ぎた → 読み3');
+  // 古い読み2が返る（失敗でも空でも）
+  hang[0].resolve(EMPTY_ENV);
+  await tick();
+  void store.reloadIfNeeded(jaShould);
+  equal(n, 3, '読み3の最中は重ねて読まない（古い読みの終わりで「読み中」を戻さない）');
+  hang[1].resolve(OK_ENV);
+  await tick();
+  deepEqual(store.getSnapshot().supported, OK_ENV.supportedLanguages);
+  void store.reloadIfNeeded(jaShould);
+  equal(n, 3, '読めた後は読み直さない');
+});
+
+test('時計が戻った（今 < 読みの開始）時は、返らないとみなして読み直す（待ち続けない）。単調な時計 monotonicNow が既定', async () => {
+  const fake = manualRead();
+  const clk = clock(100_000);
+  const store = createSupportedLanguagesStore(fake.read, clk.now);
+  void store.load();
+  clk.advance(-50_000);
+  void store.reloadIfNeeded(jaShould);
+  equal(fake.calls.length, 2, '時計が戻った時は読み直す');
+  clk.advance(SUPPORTED_LANGUAGES_READ_STALL_MS - 1);
+  void store.reloadIfNeeded(jaShould);
+  equal(fake.calls.length, 2, '戻った後の新しい開始から数える');
+  const source = readFileSync(new URL('./supported-languages-store.ts', import.meta.url), 'utf8');
+  ok(/now: \(\) => number = monotonicNow,/.test(source), '既定の時計は単調な時計');
+  equal(/Date\.now/.test(source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')), false, '端末の時計を直接使わない');
+});
+
+test('単調な時計（monotonic-clock）：performance.now を使う（無ければ Date.now）。hasStalled は境界ちょうどと時計の戻りを「返らない」とみなす', async () => {
+  const { monotonicNow, hasStalled } = await import('./monotonic-clock.ts');
+  const a = monotonicNow();
+  const b = monotonicNow();
+  ok(Number.isFinite(a) && b >= a, '単調に進む');
+  ok(Math.abs(a - performance.now()) < 5_000, 'performance.now の値（Date.now の値ではない）');
+  const source = readFileSync(new URL('./monotonic-clock.ts', import.meta.url), 'utf8');
+  ok(/performance\.now\(\)/.test(source));
+  equal(hasStalled(1_000, 1_000 + SUPPORTED_LANGUAGES_READ_STALL_MS - 1, SUPPORTED_LANGUAGES_READ_STALL_MS), false);
+  equal(hasStalled(1_000, 1_000 + SUPPORTED_LANGUAGES_READ_STALL_MS, SUPPORTED_LANGUAGES_READ_STALL_MS), true);
+  equal(hasStalled(1_000, 999, SUPPORTED_LANGUAGES_READ_STALL_MS), true, '時計が戻った');
+  equal(hasStalled(1_000, 1_000, SUPPORTED_LANGUAGES_READ_STALL_MS), false, '同じ時刻は返らないとみなさない');
+});

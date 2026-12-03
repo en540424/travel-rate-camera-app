@@ -10,8 +10,8 @@ import { useCallback, useMemo } from 'react';
 import type { CurrencyCode } from '@/constants/currencies';
 import { useTripLocalLanguages } from '@/hooks/use-trip-local-language';
 import { useReloadSupportedLanguages, useTranslationTarget } from '@/hooks/use-translation-target';
-import { LOCAL_LANGUAGE_ACTIVE } from '@/lib/trip-local-language-forget';
 import { localLanguageChoice, localLanguageNeeded, localLanguageState, type LocalLanguageChoice } from '@/lib/trip-local-language-core';
+import { LOCAL_LANGUAGE_ACTIVE } from '@/lib/trip-local-language-flag';
 import { tripLocalLanguageStore } from '@/lib/trip-local-language-preferences';
 import { resolveScreenTranslation, type ScreenTranslation, type TranslationEnvironmentLike } from '@/lib/translation-plan-core';
 
@@ -37,7 +37,7 @@ export function useScreenTranslation(local: CurrencyCode | null, tripId: number 
   const fallbackFrom = state.target?.fallbackFrom ?? null;
   const wanted = localLanguageNeeded({ local, language, decided, tripId, active: LOCAL_LANGUAGE_ACTIVE });
   const stored = useTripLocalLanguages(wanted);
-  const { chosen, pending } = localLanguageState({ wanted, loaded: stored.loaded, map: stored.map, tripId, local });
+  const { chosen, pending } = localLanguageState({ wanted, loaded: stored.loaded, stalled: stored.stalled, map: stored.map, tripId, local });
   const screen = useMemo(
     () => resolveScreenTranslation({ local, display, decided, language, deviceId, fallbackFrom, localLanguage: { chosen, pending } }),
     [local, display, decided, language, deviceId, fallbackFrom, chosen, pending],

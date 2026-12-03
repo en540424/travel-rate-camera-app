@@ -22,8 +22,7 @@ import { formatNumberForInput, localizeForInputField, localizeNumberText, parseE
 import { rateCheckPromptFor } from '@/utils/rate-check-core';
 import { NumberInputError } from '@/components/number-input-error';
 import { initialRateDrafts, rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
-import { useAppLanguage, useT } from '@/i18n';
-import { forgetTripLocalLanguage } from '@/lib/trip-local-language-forget';
+import { useT } from '@/i18n';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -41,7 +40,6 @@ export default function TripEditScreen() {
   const isPro = useIsPro();
   const { saveRate } = useRates();
   const t = useT();
-  const display = useAppLanguage();
 
   const trip = tripMap.get(id);
 
@@ -295,8 +293,6 @@ export default function TripEditScreen() {
             try {
               setIsLeaving(true);
               await removeTrip(id);
-              // 「現地の言語」の選択の行を消す（今の処理が成功した後に足すだけ。待たない・失敗しても今の処理は変わらない）
-              forgetTripLocalLanguage(id, trip!.base_currency, display);
               router.back();
             } catch (err) {
               setIsLeaving(false);

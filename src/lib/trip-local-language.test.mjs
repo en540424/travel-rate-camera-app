@@ -10,17 +10,30 @@
  * 試験の出力は t.diagnostic だけ（標準出力へ直接書かない）。
  */
 import { deepEqual, equal, notEqual, ok } from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 
-import { callsOf, declarationCount, findAll, norm, parseSource } from './ts-source-helpers.mjs';
+import { callsOf, declarationCount, findAll, norm, parseSource, variableInitializer } from './ts-source-helpers.mjs';
 
 globalThis.__DEV__ = false;
 register('./proplus/ts-resolve-hook.mjs', import.meta.url);
+// 試験の中だけ、feature-flags の値を差し替える（本物のフラグの値は変えない）。`?flags=off|show|dev` 付きで読んだ flag モジュールだけが対象
+const FLAG_HOOK = [
+  'export async function resolve(specifier, context, nextResolve) {',
+  "  const parent = context.parentURL ?? '';",
+  "  if (specifier === '@/config/feature-flags' && parent.includes('?flags=')) {",
+  "    const mode = new URL(parent).searchParams.get('flags');",
+  "    const source = 'export const SHOW_MULTILINGUAL_UI = ' + mode.startsWith('show') + '; export const DEV_MULTILINGUAL_PREVIEW = ' + mode.startsWith('dev') + ';';",
+  "    return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };",
+  '  }',
+  '  return nextResolve(specifier, context);',
+  '}',
+].join(String.fromCharCode(10));
+register('data:text/javascript,' + encodeURIComponent(FLAG_HOOK), import.meta.url);
 
 const lc = await import('./trip-local-language-core.ts');
 const core = await import('./translation-plan-core.ts');
@@ -33,9 +46,9 @@ const tick = async () => {
   for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setImmediate(resolve));
 };
 
-/** 偽の kv。呼ばれた回数を数える。fail に 'get'/'set'/'remove' を入れるとその操作が投げる */
+/** 偽の kv。呼ばれた回数を数える。fail に 'get'/'set' を入れるとその操作が投げる（消す操作は無い：選択は消さない） */
 function fakeKv(initial = null, fail = new Set()) {
-  const calls = { get: 0, set: 0, remove: 0 };
+  const calls = { get: 0, set: 0 };
   const state = { value: initial };
   const kv = {
     async get() {
@@ -47,11 +60,6 @@ function fakeKv(initial = null, fail = new Set()) {
       calls.set += 1;
       if (fail.has('set')) throw new Error('set failed');
       state.value = value;
-    },
-    async remove() {
-      calls.remove += 1;
-      if (fail.has('remove')) throw new Error('remove failed');
-      state.value = null;
     },
   };
   return { kv, calls, state };
@@ -91,7 +99,7 @@ test('読み込み：正しい行だけ採る（壊れた行は捨てる・他�
   deepEqual(lc.parseLocalLanguageMap(lc.serializeLocalLanguageMap(map)), map);
 });
 
-test('読み込み：非常に大きい入れ物は読まずに空へ戻す（文字数の上限）。行数の上限を超える分は捨てる', () => {
+test('読み込み：非常に大きい入れ物は読まずに空へ戻す（文字数の上限）。行数の上限を超える分は、旅行の id が小さい物から捨てる', () => {
   const big = `{"1":"fr","pad":"${'x'.repeat(lc.MAX_STORED_LENGTH)}"}`;
   ok(big.length > lc.MAX_STORED_LENGTH);
   equal(lc.parseLocalLanguageMap(big).size, 0);
@@ -99,6 +107,7 @@ test('読み込み：非常に大きい入れ物は読まずに空へ戻す（�
   ok(rows.length < lc.MAX_STORED_LENGTH);
   const parsed = lc.parseLocalLanguageMap(`{${rows}}`);
   equal(parsed.size, lc.MAX_STORED_TRIPS);
+  deepEqual([...parsed.keys()].map(Number).sort((a, b) => a - b), Array.from({ length: lc.MAX_STORED_TRIPS }, (_, i) => i + 301), '残るのは id が大きい（新しい）500件');
   // 上限ちょうどの長さは読む
   const edge = `{"1":"fr"${' '.repeat(lc.MAX_STORED_LENGTH - 10)}}`;
   ok(edge.length <= lc.MAX_STORED_LENGTH);
@@ -114,7 +123,6 @@ test('旅行の id：整数（0 以上）だけ。それ以外は null（保存�
   equal(lc.chosenLocalLanguage(map, null, 'EUR'), null);
   equal(lc.withTripLanguage(map, null, 'fr'), map);
   equal(lc.withTripLanguage(map, 7.5, 'fr'), map);
-  equal(lc.withoutTrip(map, null), map);
 });
 
 // ─── 2. 選んだ言語：その旅行の表にある時だけ ──────────────────────────────────────────────
@@ -154,12 +162,33 @@ test('入れ物の更新：新しい入れ物を返し、元を変えない。�
   let map = empty;
   for (let i = 1; i <= lc.MAX_STORED_TRIPS + 5; i += 1) map = lc.withTripLanguage(map, i, 'fr');
   equal(map.size, lc.MAX_STORED_TRIPS);
-  equal(map.has('1'), false, '一番古い物から捨てる');
+  equal(map.has('1'), false, '一番古い（id が小さい）物から捨てる');
   equal(map.has(String(lc.MAX_STORED_TRIPS + 5)), true);
-  const removed = lc.withoutTrip(two, 1);
-  equal(removed.size, 0);
-  equal(two.size, 1);
-  equal(lc.withoutTrip(two, 999), two);
+  // 上限を超えた時は、id が一番小さい行を捨てる（今選んだ行でも、id が一番小さければ残らない：読み戻した時と同じ決め）
+  let full = new Map();
+  for (let i = 100; i < 100 + lc.MAX_STORED_TRIPS; i += 1) full = lc.withTripLanguage(full, i, 'fr');
+  const withSmall = lc.withTripLanguage(full, 3, 'de');
+  equal(withSmall.size, lc.MAX_STORED_TRIPS);
+  equal(withSmall.has('3'), false);
+  const withLarge = lc.withTripLanguage(full, 9999, 'de');
+  equal(withLarge.get('9999'), 'de');
+  equal(withLarge.has('100'), false, '一番小さい id を捨てる');
+});
+
+test('上限の捨て方は、書く時と読み戻す時で同じ（旅行の id が小さい物から）。順番（入れ物に入れた順）では決めない', () => {
+  // 逆順・ばらばらの順に 505 件選んで保存 → 読み戻しても、残る旅行の集合が同じ
+  const ids = Array.from({ length: lc.MAX_STORED_TRIPS + 5 }, (_, i) => i + 1);
+  const shuffled = [...ids].sort((a, b) => ((a * 7919) % 1009) - ((b * 7919) % 1009));
+  let written = new Map();
+  for (const id of shuffled) written = lc.withTripLanguage(written, id, 'fr');
+  const reread = lc.parseLocalLanguageMap(lc.serializeLocalLanguageMap(written));
+  deepEqual([...reread.keys()].sort(), [...written.keys()].sort(), '書いた物と読み戻した物の旅行の集合が同じ');
+  // 順番で決めない：選ぶ順（大きい id から）が違っても、残る旅行の集合は同じ
+  let ascending = new Map();
+  for (const id of ids.slice().reverse()) ascending = lc.withTripLanguage(ascending, id, 'fr');
+  deepEqual([...ascending.keys()].sort(), [...written.keys()].sort());
+  equal(written.has('1'), false);
+  equal(written.has('505'), true);
 });
 
 // ─── 3. 出すか・読むか：legacy・フラグが偽・旅行なしでは何も出さない ─────────────────────────────
@@ -228,198 +257,22 @@ test('出す組の数：多言語の通貨（表の言語が2つ以上）の旅�
 
 test('画面が使う状態：読む必要が無い時は未選択・読み込み中でない。読む時は、読み込み中は pending・読めたら検証した選択', () => {
   const map = new Map([['3', 'fr']]);
-  deepEqual(lc.localLanguageState({ wanted: false, loaded: false, map, tripId: 3, local: 'EUR' }), { chosen: null, pending: false });
-  deepEqual(lc.localLanguageState({ wanted: false, loaded: true, map, tripId: 3, local: 'EUR' }), { chosen: null, pending: false });
-  deepEqual(lc.localLanguageState({ wanted: true, loaded: false, map, tripId: 3, local: 'EUR' }), { chosen: null, pending: true });
-  deepEqual(lc.localLanguageState({ wanted: true, loaded: true, map, tripId: 3, local: 'EUR' }), { chosen: 'fr', pending: false });
-  deepEqual(lc.localLanguageState({ wanted: true, loaded: true, map, tripId: 3, local: 'CAD' }), { chosen: 'fr', pending: false }, 'fr は CAD の表にもある');
-  deepEqual(lc.localLanguageState({ wanted: true, loaded: true, map, tripId: 3, local: 'USD' }), { chosen: null, pending: false }, 'USD は現地の言語が1つ');
-  deepEqual(lc.localLanguageState({ wanted: true, loaded: true, map: new Map([['3', 'ja']]), tripId: 3, local: 'EUR' }), { chosen: null, pending: false });
-  deepEqual(lc.localLanguageState({ wanted: true, loaded: true, map, tripId: 4, local: 'EUR' }), { chosen: null, pending: false });
-  deepEqual(lc.localLanguageState({ wanted: true, loaded: true, map, tripId: 3, local: null }), { chosen: null, pending: false });
-});
-
-test('削除の時に入れ物へ触れてよいか：フラグが偽・legacy は触れない（今の利用者は一切触れない）。全削除（通貨なし）はフラグが真の時だけ', () => {
-  for (const local of CURRENCY_CODES) {
-    for (const display of APP_LANGUAGES) {
-      equal(lc.localLanguageForgetAllowed({ active: false, display, local }), false);
-      const legacy = planOf(local, display).kind === 'legacy';
-      equal(lc.localLanguageForgetAllowed({ active: true, display, local }), !legacy, `${display}×${local}`);
-    }
-  }
-  for (const display of APP_LANGUAGES) {
-    equal(lc.localLanguageForgetAllowed({ active: false, display, local: null }), false);
-    equal(lc.localLanguageForgetAllowed({ active: true, display, local: null }), true);
-  }
-  equal(lc.localLanguageFeatureActive({ showMultilingualUi: false, devPreview: false }), false);
-  equal(lc.localLanguageFeatureActive({ showMultilingualUi: true, devPreview: false }), true);
-  equal(lc.localLanguageFeatureActive({ showMultilingualUi: false, devPreview: true }), true);
-});
-
-test('今の利用者（フラグが偽・表示 ja・今の7通貨）の流れを画面の手順どおりに回す：kv の新しいキーの読み書きが 0 回（数える）', async () => {
-  let screens = 0;
-  for (const local of [null, ...SEVEN]) {
-    for (const tripId of [null, 1, 99]) {
-      const fake = fakeKv('{"1":"fr"}');
-      const store = lc.createTripLocalLanguageStore(fake.kv);
-      // hook の手順：入れ物を読む必要があるか → あれば load
-      const wanted = lc.localLanguageNeeded({ local, language: 'ja', decided: true, tripId, active: false });
-      if (wanted) await store.load();
-      const state = lc.localLanguageState({ wanted, loaded: store.getSnapshot().loaded, map: store.getSnapshot().map, tripId, local });
-      deepEqual(state, { chosen: null, pending: false });
-      equal(lc.localLanguageChoice(planOf(local ?? 'JPY', 'ja'), tripId, false), null);
-      // 削除の手順：触れてよいか → あれば忘れる
-      if (lc.localLanguageForgetAllowed({ active: false, display: 'ja', local })) await store.forget(tripId);
-      if (lc.localLanguageForgetAllowed({ active: false, display: 'ja', local: null })) await store.forgetAll();
-      deepEqual(fake.calls, { get: 0, set: 0, remove: 0 }, `${local} trip=${tripId}`);
-      equal(fake.state.value, '{"1":"fr"}');
-      screens += 1;
-    }
-  }
-  // フラグが真でも、表示 ja × 今の7通貨は読まない・書かない・消さない
-  for (const local of SEVEN) {
-    const fake = fakeKv('{"1":"fr"}');
-    const store = lc.createTripLocalLanguageStore(fake.kv);
-    const wanted = lc.localLanguageNeeded({ local, language: 'ja', decided: true, tripId: 1, active: true });
-    equal(wanted, false);
-    if (lc.localLanguageForgetAllowed({ active: true, display: 'ja', local })) await store.forget(1);
-    deepEqual(fake.calls, { get: 0, set: 0, remove: 0 }, local);
-    screens += 1;
-  }
-  equal(screens, 8 * 3 + 7);
+  deepEqual(lc.localLanguageState({ wanted: false, loaded: false, stalled: false, map, tripId: 3, local: 'EUR' }), { chosen: null, pending: false });
+  deepEqual(lc.localLanguageState({ wanted: false, loaded: true, stalled: false, map, tripId: 3, local: 'EUR' }), { chosen: null, pending: false });
+  deepEqual(lc.localLanguageState({ wanted: true, loaded: false, stalled: false, map, tripId: 3, local: 'EUR' }), { chosen: null, pending: true });
+  deepEqual(lc.localLanguageState({ wanted: true, loaded: true, stalled: false, map, tripId: 3, local: 'EUR' }), { chosen: 'fr', pending: false });
+  deepEqual(lc.localLanguageState({ wanted: true, loaded: true, stalled: false, map, tripId: 3, local: 'CAD' }), { chosen: 'fr', pending: false }, 'fr は CAD の表にもある');
+  deepEqual(lc.localLanguageState({ wanted: true, loaded: true, stalled: false, map, tripId: 3, local: 'USD' }), { chosen: null, pending: false }, 'USD は現地の言語が1つ');
+  deepEqual(lc.localLanguageState({ wanted: true, loaded: true, stalled: false, map: new Map([['3', 'ja']]), tripId: 3, local: 'EUR' }), { chosen: null, pending: false });
+  deepEqual(lc.localLanguageState({ wanted: true, loaded: true, stalled: false, map, tripId: 4, local: 'EUR' }), { chosen: null, pending: false });
+  deepEqual(lc.localLanguageState({ wanted: true, loaded: true, stalled: false, map, tripId: 3, local: null }), { chosen: null, pending: false });
+  // 読みが返らない（stalled）：選んだ物（map にある物）だけで進める。待たない（pending でない）
+  deepEqual(lc.localLanguageState({ wanted: true, loaded: false, stalled: true, map: new Map(), tripId: 3, local: 'EUR' }), { chosen: null, pending: false });
+  deepEqual(lc.localLanguageState({ wanted: true, loaded: false, stalled: true, map, tripId: 3, local: 'EUR' }), { chosen: 'fr', pending: false });
+  deepEqual(lc.localLanguageState({ wanted: false, loaded: false, stalled: true, map, tripId: 3, local: 'EUR' }), { chosen: null, pending: false }, '読まない画面は stalled でも未選択');
 });
 
 // ─── 4. 入れ物（偽の kv）：保存・読み込み・削除・失敗 ────────────────────────────────────────────
-
-test('保存：選ぶと言語のコードだけが書かれる（翻訳の内容・原文は入らない）。読み直しても同じ。1つのキーだけに書く', async () => {
-  const fake = fakeKv(null);
-  const store = lc.createTripLocalLanguageStore(fake.kv);
-  equal(store.getSnapshot().loaded, false);
-  await store.choose(7, 'fr');
-  await store.choose(8, 'zh-Hant');
-  equal(fake.state.value, '{"7":"fr","8":"zh-Hant"}');
-  ok(/^\{("[0-9]+":"[A-Za-z-]+",?)+\}$/.test(fake.state.value), '数字のキーと言語コードだけ');
-  const again = lc.createTripLocalLanguageStore(fakeKv(fake.state.value).kv);
-  const snap = await again.load();
-  equal(snap.loaded, true);
-  equal(lc.chosenLocalLanguage(snap.map, 7, 'EUR'), 'fr');
-  equal(lc.chosenLocalLanguage(snap.map, 8, 'EUR'), null, 'zh-Hant は EUR の表に無い');
-  equal(lc.chosenLocalLanguage(snap.map, 8, 'CNY'), null, 'CNY は現地の言語が1つ');
-  // 通知（画面が更新される）
-  let notified = 0;
-  store.subscribe(() => {
-    notified += 1;
-  });
-  await store.choose(9, 'de');
-  equal(notified, 1);
-  await store.choose(9, 'de');
-  equal(notified, 1, '同じ選択は通知しない');
-  equal(fake.calls.get, 1, '読みは最初の1回だけ');
-});
-
-test('保存：選ぶ操作が続いても、最後の選択が残る（書きは順に1つずつ・古い選択で上書きしない）', async () => {
-  const fake = fakeKv('{}');
-  const store = lc.createTripLocalLanguageStore(fake.kv);
-  await Promise.all([store.choose(1, 'fr'), store.choose(1, 'de'), store.choose(1, 'es'), store.choose(2, 'it')]);
-  deepEqual(JSON.parse(fake.state.value), { 1: 'es', 2: 'it' });
-});
-
-test('削除：その旅行の行だけ消える。最後の行を消すとキーごと消える。全削除はキーごと消す（読まない）', async () => {
-  const fake = fakeKv('{"5":"fr","6":"de"}');
-  const store = lc.createTripLocalLanguageStore(fake.kv);
-  await store.forget(5);
-  deepEqual(JSON.parse(fake.state.value), { 6: 'de' });
-  await store.forget(5);
-  deepEqual(JSON.parse(fake.state.value), { 6: 'de' });
-  await store.forget(6);
-  equal(fake.state.value, null, '最後の行を消すとキーごと消える');
-  equal(fake.calls.remove, 1);
-  const fake2 = fakeKv('{"5":"fr","6":"de"}');
-  const store2 = lc.createTripLocalLanguageStore(fake2.kv);
-  await store2.forgetAll();
-  equal(fake2.state.value, null);
-  equal(fake2.calls.get, 0, '全削除は読まない');
-  equal(store2.getSnapshot().map.size, 0);
-  // 全削除の後に最初の読みが後から返っても、消した行を戻さない
-  const slow = fakeKv('{"5":"fr"}');
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
-  // 読み始めた時点の中身（'{"5":"fr"}'）を、全削除の後に返す（kv 側の削除を見た結果ではなく、古い読みの結果）
-  const gated = { ...slow.kv, get: async () => { const before = slow.state.value; await gate; return before; } };
-  const store3 = lc.createTripLocalLanguageStore(gated);
-  const loading = store3.load();
-  await store3.forgetAll();
-  release();
-  await loading;
-  equal(store3.getSnapshot().map.size, 0, '消した行を古い読みで戻さない');
-  equal(store3.getSnapshot().loaded, true);
-  equal(slow.state.value, null, 'kv も空のまま');
-});
-
-test('保存の順：遅い保存の最中に削除しても、後から終わる古い保存が削除を打ち消さない（書きは1つずつ順に）', async () => {
-  const state = { value: null, log: [] };
-  let releaseSet;
-  const gate = new Promise((resolve) => {
-    releaseSet = resolve;
-  });
-  const kv = {
-    async get() {
-      return state.value;
-    },
-    async set(value) {
-      state.log.push('set-start');
-      await gate;
-      state.value = value;
-      state.log.push('set-end');
-    },
-    async remove() {
-      state.log.push('remove');
-      state.value = null;
-    },
-  };
-  const store = lc.createTripLocalLanguageStore(kv);
-  const choosing = store.choose(5, 'fr');
-  await tick();
-  const forgetting = store.forget(5);
-  await tick();
-  deepEqual(state.log, ['set-start'], '前の保存が終わるまで、削除は始まらない');
-  releaseSet();
-  await Promise.all([choosing, forgetting]);
-  equal(state.value, null, '最後の状態（削除）が残る');
-  deepEqual(state.log, ['set-start', 'set-end', 'remove']);
-});
-
-test('kv が投げても、読み・選択・削除は例外を出さない（今の削除の結果は同じ・選択は今の起動の間は効く）', async () => {
-  for (const failing of [['get'], ['set'], ['remove'], ['get', 'set', 'remove']]) {
-    const fake = fakeKv('{"5":"fr"}', new Set(failing));
-    const store = lc.createTripLocalLanguageStore(fake.kv);
-    await store.choose(7, 'de');
-    await store.forget(5);
-    await store.forgetAll();
-    equal(store.getSnapshot().loaded, true, failing.join());
-    // 例外を出さずに済んだ（ここまで来た）。選択は今の起動の間は効く
-    await store.choose(8, 'es');
-    equal(store.getSnapshot().map.get('8'), 'es', failing.join());
-  }
-  // 読みが失敗した時は空で loaded（無限に待たない）
-  const store = lc.createTripLocalLanguageStore(fakeKv(null, new Set(['get'])).kv);
-  const snap = await store.load();
-  equal(snap.loaded, true);
-  equal(snap.map.size, 0);
-});
-
-test('Web（kv なし）：読まず書かず、いつも空で loaded。選んでも例外を出さない', async () => {
-  const store = lc.createTripLocalLanguageStore(null);
-  const snap = await store.load();
-  equal(snap.loaded, true);
-  equal(snap.map.size, 0);
-  await store.choose(1, 'fr');
-  await store.forget(1);
-  await store.forgetAll();
-  equal(store.getSnapshot().map.size, 0 === 0 ? store.getSnapshot().map.size : 0);
-});
 
 // ─── 5. U8 で選んだ時の全組（設計書 §2-3）：kv の保存・読み込みを通す ───────────────────────────────
 
@@ -445,7 +298,7 @@ async function screenWithChoice(local, display, chosen) {
   const wanted = lc.localLanguageNeeded({ local, language: display, decided: true, tripId: 11, active: true });
   if (wanted) await reader.load();
   const snap = reader.getSnapshot();
-  const localLanguage = lc.localLanguageState({ wanted, loaded: snap.loaded, map: snap.map, tripId: 11, local });
+  const localLanguage = lc.localLanguageState({ wanted, loaded: snap.loaded, stalled: snap.stalled, map: snap.map, tripId: 11, local });
   return core.resolveScreenTranslation({ local, display, decided: true, language: display, deviceId: display, fallbackFrom: null, localLanguage });
 }
 
@@ -500,7 +353,7 @@ test('選んでいない時（kv が空）は今のまま：画面の状態が c
         const wanted = lc.localLanguageNeeded({ local, language: display, decided: true, tripId: 11, active: true });
         if (wanted) await reader.load();
         const snap = reader.getSnapshot();
-        const localLanguage = lc.localLanguageState({ wanted, loaded: snap.loaded, map: snap.map, tripId: 11, local });
+        const localLanguage = lc.localLanguageState({ wanted, loaded: snap.loaded, stalled: snap.stalled, map: snap.map, tripId: 11, local });
         const screen = core.resolveScreenTranslation({ local, display, decided: true, language: display, deviceId: display, fallbackFrom: null, localLanguage });
         const strip = (s) => JSON.stringify(s, (key, value) => (value instanceof Set ? [...value] : value));
         if (raw === '{"11":"ja"}' && wanted && local === 'JPY') continue;
@@ -529,8 +382,6 @@ test('読み込み中（pending）は何も出さない・送らない（訳先�
 // ─── 6. 配線（構文木）──────────────────────────────────────────────────────────────
 
 const HOOK = parseSource(new URL('../hooks/use-screen-translation.ts', import.meta.url));
-const TRIP_EDIT = parseSource(new URL('../app/trip-edit.tsx', import.meta.url));
-const DATA = parseSource(new URL('../app/data-management.tsx', import.meta.url));
 
 test('配線：useScreenTranslation は core の関数で選択を決める（分岐を持たない）。kv は入れ物の hook だけが読む', () => {
   const needed = callsOf(HOOK, 'localLanguageNeeded');
@@ -541,7 +392,7 @@ test('配線：useScreenTranslation は core の関数で選択を決める（�
   deepEqual(loaded[0].arguments.map(norm), ['wanted']);
   const state = callsOf(HOOK, 'localLanguageState');
   equal(state.length, 1);
-  deepEqual(state[0].arguments.map(norm), ['{ wanted, loaded: stored.loaded, map: stored.map, tripId, local }']);
+  deepEqual(state[0].arguments.map(norm), ['{ wanted, loaded: stored.loaded, stalled: stored.stalled, map: stored.map, tripId, local }']);
   equal(callsOf(HOOK, 'localLanguageChoice').length, 1);
   equal(declarationCount(HOOK, 'chooseLocalLanguage'), 1);
   const code = read('../hooks/use-screen-translation.ts')
@@ -551,7 +402,8 @@ test('配線：useScreenTranslation は core の関数で選択を決める（�
   const importsOfHook = findAll(HOOK, ts.isImportDeclaration).map((node) => norm(node.moduleSpecifier));
   ok(importsOfHook.includes("'@/lib/trip-local-language-core'"));
   ok(importsOfHook.includes("'@/hooks/use-trip-local-language'"));
-  ok(importsOfHook.includes("'@/lib/trip-local-language-forget'") || importsOfHook.includes("'@/lib/trip-local-language-preferences'"));
+  ok(importsOfHook.includes("'@/lib/trip-local-language-preferences'"));
+  ok(importsOfHook.includes("'@/lib/trip-local-language-flag'"));
 });
 
 test('配線：kv に触れるのは入れ物のファイル（preferences）だけ。Web の入れ物は kv を持たない', () => {
@@ -579,36 +431,6 @@ test('配線：kv に触れるのは入れ物のファイル（preferences）だ
   const core = read('./trip-local-language-core.ts');
   equal([...core.matchAll(/\bawait\b/g)].length > 0, true);
   equal([...core.matchAll(/console\./g)].length, 0, '内容をログに出さない');
-});
-
-test('削除の経路（旅行の削除）：今の処理の順を変えない。成功した後に1行足すだけ（待たない・投げない）', () => {
-  const calls = callsOf(TRIP_EDIT, 'forgetTripLocalLanguage');
-  equal(calls.length, 1);
-  const statement = calls[0].parent;
-  ok(ts.isExpressionStatement(statement) || ts.isVoidExpression(calls[0].parent));
-  const block = findAll(TRIP_EDIT, (node) => ts.isBlock(node) && node.statements.some((s) => norm(s) === 'await removeTrip(id);'));
-  equal(block.length, 1);
-  deepEqual(
-    block[0].statements.map(norm),
-    ['setIsLeaving(true);', 'await removeTrip(id);', norm(calls[0].parent), 'router.back();'],
-    '今の順（setIsLeaving → await removeTrip → router.back）に、削除の後の1行だけが入る',
-  );
-  equal(norm(calls[0]), 'forgetTripLocalLanguage(id, trip!.base_currency, display)');
-  equal(findAll(block[0], ts.isAwaitExpression).length, 1, 'await は今のまま1つ');
-});
-
-test('削除の経路（データの全削除）：今の処理の順を変えない。clearAll が成功した後に1行足すだけ（待たない・投げない）', () => {
-  const forgets = callsOf(DATA, 'forgetLocalLanguageAfterClear');
-  equal(forgets.length, 1);
-  deepEqual(forgets[0].arguments.map(norm), ['clearedTripId', 'clearedLocal', 'display']);
-  const block = findAll(DATA, (node) => ts.isBlock(node) && node.statements.some((s) => norm(s) === 'const { imageUris } = await clearAll();'));
-  equal(block.length, 1);
-  const statements = block[0].statements.map(norm);
-  equal(statements[0], 'const { imageUris } = await clearAll();');
-  equal(statements.at(-1), 'await deleteHistoryPhotos(imageUris);');
-  equal(statements.length, 3, '今の2文の間に、削除の後の1文だけが入る');
-  equal(statements[1], 'forgetLocalLanguageAfterClear(clearedTripId, clearedLocal, display);');
-  equal(findAll(block[0], ts.isAwaitExpression).length, 2, 'await は今のまま2つ');
 });
 
 // ─── 7. 画面の置き場所・文言（構文木）──────────────────────────────────────────────────────
@@ -702,20 +524,433 @@ test('hook（use-trip-local-language）：入れ物を読むのは wanted が真
   deepEqual(users.sort(), ['use-screen-translation.ts']);
 });
 
-test('削除の経路：入れ物へ触れるのは、旅行の削除（trip-edit）とデータの全削除（data-management）の forget だけ。待たない・今の処理の戻り値を使わない', () => {
-  const forget = read('./trip-local-language-forget.ts');
-  const callers = [];
+// ─── 8. フラグ（フラグを見る場所は1か所）：偽の間は読まない・書かない・出さない ─────────────────────────────
+
+/** フラグの値を差し替えた flag モジュール（`feature-flags` の値だけを、試験の中で差し替える。本物のフラグの値は変えない） */
+const flagWith = async (mode) => (await import(`./trip-local-language-flag.ts?flags=${mode}`)).LOCAL_LANGUAGE_ACTIVE;
+const FLAG_OFF = await flagWith('off');
+const FLAG_SHOW = await flagWith('show');
+const FLAG_DEV = await flagWith('dev');
+
+/** 画面の hook の手順を node で回す：読む必要があるか → あれば load → 計画 → 選択の行。kv の操作と、読みの時間切れの予約を数える */
+async function runScreen({ active, local, display, tripId, decided = true, language = display, stored = '{"1":"fr","99":"de"}' }) {
+  const fake = fakeKv(stored);
+  const sched = fakeScheduler();
+  const store = lc.createTripLocalLanguageStore(fake.kv, sched.schedule);
+  const wanted = lc.localLanguageNeeded({ local, language, decided, tripId, active });
+  if (wanted) await store.load();
+  const snap = store.getSnapshot();
+  const localLanguage = lc.localLanguageState({ wanted, loaded: snap.loaded, stalled: snap.stalled, map: snap.map, tripId, local });
+  const screen = core.resolveScreenTranslation({ local, display, decided, language, deviceId: display, fallbackFrom: null, localLanguage });
+  const choice = lc.localLanguageChoice(screen.plan, tripId, active);
+  return { fake, sched, wanted, localLanguage, screen, choice, store };
+}
+
+test('フラグ（LOCAL_LANGUAGE_ACTIVE）：両方のフラグが偽なら偽・どちらかが真なら真。偽の読み込みはフラグの値そのものを見る（本物の値と一致）', async () => {
+  equal(FLAG_OFF, false, '両方が偽');
+  equal(FLAG_SHOW, true, 'SHOW_MULTILINGUAL_UI だけが真');
+  equal(FLAG_DEV, true, 'DEV_MULTILINGUAL_PREVIEW だけが真');
+  const real = (await import('./trip-local-language-flag.ts')).LOCAL_LANGUAGE_ACTIVE;
+  const flags = await import('../config/feature-flags.ts');
+  equal(real, flags.SHOW_MULTILINGUAL_UI || flags.DEV_MULTILINGUAL_PREVIEW, '本物のフラグの値のまま（この試験は値を変えない）');
+});
+
+test('両方のフラグが偽：13表示言語 × 33通貨 × 旅行3通り × 端末の状態3通り（訳先が決まった・決まっていない・言語なし）で、読む必要 0・選択の行 0・kv の操作 0・読みの予約 0', async (t) => {
+  let screens = 0;
+  let wantedCount = 0;
+  let rows = 0;
+  let ops = 0;
+  let timers = 0;
+  for (const display of APP_LANGUAGES) {
+    for (const local of [null, ...CURRENCY_CODES]) {
+      for (const tripId of [null, 1, 99]) {
+        for (const device of [{ decided: true }, { decided: false }, { decided: true, language: null }]) {
+          const run = await runScreen({ active: FLAG_OFF, local, display, tripId, ...device });
+          if (run.wanted) wantedCount += 1;
+          if (run.choice != null) rows += 1;
+          ops += run.fake.calls.get + run.fake.calls.set;
+          timers += run.sched.timers.length;
+          deepEqual(run.localLanguage, { chosen: null, pending: false });
+          equal(run.fake.state.value, '{"1":"fr","99":"de"}', '入れ物は変わらない');
+          screens += 1;
+        }
+      }
+    }
+  }
+  equal(wantedCount, 0, '読む必要 0');
+  equal(rows, 0, '選択の行 0');
+  equal(ops, 0, 'kv の get・set 0');
+  equal(timers, 0, '読みの予約 0');
+  equal(screens, APP_LANGUAGES.length * 34 * 3 * 3);
+  t.diagnostic(`フラグが偽の格子：${screens} 画面・読む ${wantedCount}・行 ${rows}・kv の操作 ${ops}・予約 ${timers}`);
+});
+
+test('フラグが真でも、表示 ja × 今の7通貨は、読む必要 0・選択の行 0・kv の操作 0・読みの予約 0。ほかの多言語の旅行は読む（対照）', async () => {
+  for (const active of [FLAG_SHOW, FLAG_DEV]) {
+    equal(active, true);
+    for (const local of SEVEN) {
+      for (const tripId of [null, 1, 99]) {
+        const run = await runScreen({ active, local, display: 'ja', tripId });
+        equal(run.wanted, false, local);
+        equal(run.choice, null);
+        equal(run.fake.calls.get + run.fake.calls.set, 0);
+        equal(run.sched.timers.length, 0);
+        equal(run.screen.plan.kind, 'legacy');
+      }
+    }
+    // 対照：表示 en × EUR・旅行あり → 読む（読みは1回・予約は1つ）・行が出る
+    const run = await runScreen({ active, local: 'EUR', display: 'en', tripId: 1 });
+    equal(run.wanted, true);
+    equal(run.fake.calls.get, 1);
+    equal(run.sched.timers.length, 1);
+    notEqual(run.choice, null);
+    equal(run.localLanguage.chosen, 'fr');
+  }
+});
+
+// ─── 9. 入れ物：保存・読み込み・失敗・Web ─────────────────────────────────────────────────────
+
+/** 読みを手で終わらせられる偽の kv（読みが返らない・後から返る・失敗する） */
+function manualKv(initial = null) {
+  const state = { value: initial, sets: [], gets: 0 };
+  let resolveGet;
+  let rejectGet;
+  const gate = new Promise((resolve, reject) => {
+    resolveGet = resolve;
+    rejectGet = reject;
+  });
+  const kv = {
+    async get() {
+      state.gets += 1;
+      return gate;
+    },
+    async set(value) {
+      state.sets.push(value);
+      state.value = value;
+    },
+  };
+  return { kv, state, resolveGet: (value) => resolveGet(value), rejectGet: (error) => rejectGet(error) };
+}
+
+function fakeScheduler() {
+  const timers = [];
+  const schedule = (callback, ms) => {
+    const timer = { callback, ms, cancelled: false };
+    timers.push(timer);
+    return () => {
+      timer.cancelled = true;
+    };
+  };
+  return { schedule, timers, fire: (index = 0) => timers[index].callback() };
+}
+
+const stateFor = (store, tripId, local = 'EUR') => {
+  const snap = store.getSnapshot();
+  return lc.localLanguageState({ wanted: true, loaded: snap.loaded, stalled: snap.stalled, map: snap.map, tripId, local });
+};
+const screenFor = (store, tripId, local = 'EUR', display = 'en') =>
+  core.resolveScreenTranslation({ local, display, decided: true, language: display, deviceId: display, fallbackFrom: null, localLanguage: stateFor(store, tripId, local) });
+
+test('保存：選ぶと言語のコードだけが書かれる（翻訳の内容・原文は入らない）。読み直しても同じ。1つのキーだけに書く', async () => {
+  const fake = fakeKv(null);
+  const store = lc.createTripLocalLanguageStore(fake.kv);
+  equal(store.getSnapshot().loaded, false);
+  await store.choose(7, 'fr');
+  await store.choose(8, 'zh-Hant');
+  equal(fake.state.value, '{"7":"fr","8":"zh-Hant"}');
+  ok(/^\{("[0-9]+":"[A-Za-z-]+",?)+\}$/.test(fake.state.value), '数字のキーと言語コードだけ');
+  const again = lc.createTripLocalLanguageStore(fakeKv(fake.state.value).kv);
+  const snap = await again.load();
+  equal(snap.loaded, true);
+  equal(snap.stalled, false);
+  equal(lc.chosenLocalLanguage(snap.map, 7, 'EUR'), 'fr');
+  equal(lc.chosenLocalLanguage(snap.map, 8, 'EUR'), null, 'zh-Hant は EUR の表に無い');
+  equal(lc.chosenLocalLanguage(snap.map, 8, 'CNY'), null, 'CNY は現地の言語が1つ');
+  let notified = 0;
+  store.subscribe(() => {
+    notified += 1;
+  });
+  await store.choose(9, 'de');
+  equal(notified, 1);
+  await store.choose(9, 'de');
+  equal(notified, 1, '同じ選択は通知しない');
+  equal(fake.calls.get, 1, '読みは最初の1回だけ');
+  // 他の旅行の行を残して書く
+  const keep = fakeKv('{"5":"fr","6":"de"}');
+  const store2 = lc.createTripLocalLanguageStore(keep.kv);
+  await store2.choose(7, 'it');
+  deepEqual(JSON.parse(keep.state.value), { 5: 'fr', 6: 'de', 7: 'it' });
+});
+
+test('保存：選ぶ操作が続いても、最後の選択が残る（書きは順に1つずつ・古い選択で上書きしない）', async () => {
+  const fake = fakeKv('{}');
+  const store = lc.createTripLocalLanguageStore(fake.kv);
+  await Promise.all([store.choose(1, 'fr'), store.choose(1, 'de'), store.choose(1, 'es'), store.choose(2, 'it')]);
+  deepEqual(JSON.parse(fake.state.value), { 1: 'es', 2: 'it' });
+});
+
+test('保存の順：遅い保存の最中にもう1つ選んでも、後から終わる古い保存が新しい保存を打ち消さない（書きは1つずつ順に）', async () => {
+  const state = { value: null, log: [] };
+  let releaseSet;
+  const gate = new Promise((resolve) => {
+    releaseSet = resolve;
+  });
+  let first = true;
+  const kv = {
+    async get() {
+      return state.value;
+    },
+    async set(value) {
+      state.log.push('start:' + value);
+      if (first) {
+        first = false;
+        await gate;
+      }
+      state.value = value;
+      state.log.push('end:' + value);
+    },
+  };
+  const store = lc.createTripLocalLanguageStore(kv);
+  const one = store.choose(5, 'fr');
+  await tick();
+  const two = store.choose(5, 'de');
+  await tick();
+  deepEqual(state.log, ['start:{"5":"fr"}'], '前の保存が終わるまで、次は始まらない');
+  releaseSet();
+  await Promise.all([one, two]);
+  equal(state.value, '{"5":"de"}', '最後の選択が残る');
+});
+
+test('kv が投げても、読み・選択は例外を出さない（選択は今の起動の間は効く）。選択を消す操作は無い', async () => {
+  for (const failing of [['get'], ['set'], ['get', 'set']]) {
+    const fake = fakeKv('{"5":"fr"}', new Set(failing));
+    const store = lc.createTripLocalLanguageStore(fake.kv);
+    await store.choose(7, 'de');
+    equal(store.getSnapshot().loaded, true, failing.join());
+    equal(store.getSnapshot().stalled, false);
+    await store.choose(8, 'es');
+    equal(store.getSnapshot().map.get('8'), 'es', failing.join());
+    equal(store.getSnapshot().map.get('7'), 'de', failing.join());
+  }
+  const store = lc.createTripLocalLanguageStore(fakeKv(null, new Set(['get'])).kv);
+  const snap = await store.load();
+  equal(snap.loaded, true, '読みが失敗した時は空で loaded（無限に待たない）');
+  equal(snap.map.size, 0);
+  deepEqual(Object.keys(store).sort(), ['choose', 'getSnapshot', 'load', 'subscribe'], '消す操作（forget）を持たない');
+});
+
+test('Web（kv なし）：読まず書かず、いつも空で loaded。選んでも例外を出さない（今の起動の間は効く）。読みの予約もしない', async () => {
+  const sched = fakeScheduler();
+  const store = lc.createTripLocalLanguageStore(null, sched.schedule);
+  const snap = await store.load();
+  equal(snap.loaded, true);
+  equal(snap.map.size, 0);
+  await store.choose(1, 'fr');
+  equal(store.getSnapshot().map.get('1'), 'fr');
+  equal(sched.timers.length, 0);
+});
+
+// ─── 10. 入れ物の読みが返らない時（時間切れ）──────────────────────────────────────────────────
+
+test('読みが返らない：時間の前は pending（翻訳しない）・時間が来たら「選択なし」として翻訳する。後から返った読みは採る', async () => {
+  const m = manualKv('{"5":"fr","6":"de"}');
+  const sched = fakeScheduler();
+  const store = lc.createTripLocalLanguageStore(m.kv, sched.schedule);
+  const loading = store.load();
+  await tick();
+  equal(lc.LOCAL_LANGUAGE_READ_STALL_MS, 10_000);
+  equal(sched.timers.length, 1, '読みの時間切れの予約は1つ');
+  equal(sched.timers[0].ms, lc.LOCAL_LANGUAGE_READ_STALL_MS);
+  // 時間の前
+  deepEqual(stateFor(store, 5), { chosen: null, pending: true });
+  equal(screenFor(store, 5).decided, false, '時間の前は何も出さない・送らない');
+  equal(screenFor(store, 5).translate, false);
+  // 時間が来た
+  sched.fire();
+  equal(store.getSnapshot().stalled, true);
+  equal(store.getSnapshot().loaded, false);
+  deepEqual(stateFor(store, 5), { chosen: null, pending: false });
+  const stalled = screenFor(store, 5);
+  equal(stalled.decided, true, '時間が来たら翻訳の判断をする');
+  equal(stalled.plan.kind, 'general');
+  equal(stalled.plan.chosen, null, '選ぶ前と同じ計画');
+  deepEqual(stalled.plan, core.resolveScreenTranslation({ local: 'EUR', display: 'en', decided: true, language: 'en', deviceId: 'en', fallbackFrom: null }).plan);
+  // 後から読みが返る
+  m.resolveGet('{"5":"fr","6":"de"}');
+  await loading;
+  equal(store.getSnapshot().loaded, true);
+  equal(store.getSnapshot().stalled, false);
+  deepEqual(stateFor(store, 5), { chosen: 'fr', pending: false }, '後から返った読みを採る');
+  deepEqual(stateFor(store, 6), { chosen: 'de', pending: false });
+  equal(screenFor(store, 5).plan.chosen, 'fr');
+});
+
+test('読みが時間の前に返った時：時間切れの予約を取り消す。取り消しの後に予約が呼ばれても何も変わらない', async () => {
+  const m = manualKv(null);
+  const sched = fakeScheduler();
+  const store = lc.createTripLocalLanguageStore(m.kv, sched.schedule);
+  const loading = store.load();
+  await tick();
+  m.resolveGet('{"5":"fr"}');
+  await loading;
+  equal(sched.timers[0].cancelled, true, '予約を取り消す');
+  const before = store.getSnapshot();
+  sched.fire();
+  equal(store.getSnapshot(), before, '読みが終わった後の時間切れは何もしない（参照も同じ）');
+  equal(store.getSnapshot().stalled, false);
+});
+
+test('旅行を切り替えた後に返った古い読み：別の旅行の選択を採らない（旅行ごとに決まる）。読んでいる間に見ていた旅行の行は採る', async () => {
+  const m = manualKv('{"5":"fr"}');
+  const sched = fakeScheduler();
+  const store = lc.createTripLocalLanguageStore(m.kv, sched.schedule);
+  const loading = store.load();
+  await tick();
+  sched.fire();
+  // 旅行 A（5）から旅行 B（6）へ切り替え：どちらも選択なしで進む
+  deepEqual(stateFor(store, 5), { chosen: null, pending: false });
+  deepEqual(stateFor(store, 6), { chosen: null, pending: false });
+  m.resolveGet('{"5":"fr"}');
+  await loading;
+  deepEqual(stateFor(store, 6), { chosen: null, pending: false }, '旅行 B に、旅行 A の選択が移らない');
+  deepEqual(stateFor(store, 5), { chosen: 'fr', pending: false }, '旅行 A の行は採る');
+  // 通貨が違う旅行（CNY）は現地の言語が1つ：選択を使わない
+  deepEqual(stateFor(store, 5, 'CNY'), { chosen: null, pending: false });
+});
+
+test('読みが返らない間に選ぶ：選択がすぐ画面に反映され、読みが返っても消えない。書き込みは読みの終わりを待ち、読めた他の旅行の行に重ねて書く', async () => {
+  for (const stallFirst of [false, true]) {
+    const m = manualKv('{"5":"fr","6":"de"}');
+    const sched = fakeScheduler();
+    const store = lc.createTripLocalLanguageStore(m.kv, sched.schedule);
+    const loading = store.load();
+    await tick();
+    if (stallFirst) sched.fire();
+    const choosing = store.choose(7, 'it');
+    await tick();
+    if (stallFirst) {
+      deepEqual(stateFor(store, 7), { chosen: 'it', pending: false }, 'すぐ反映される');
+      equal(screenFor(store, 7).plan.chosen, 'it');
+    } else {
+      // 時間の前は行が出ていない（pending）ので、利用者は選べない。それでも入れ物の中の選択は消えない
+      deepEqual(stateFor(store, 7), { chosen: null, pending: true });
+    }
+    equal(m.state.sets.length, 0, '読みの終わりまで書かない（他の旅行の行を消さない）');
+    m.resolveGet('{"5":"fr","6":"de"}');
+    await loading;
+    await choosing;
+    deepEqual(stateFor(store, 7), { chosen: 'it', pending: false }, '読みが返っても選択は消えない');
+    deepEqual(stateFor(store, 5), { chosen: 'fr', pending: false });
+    equal(m.state.sets.length, 1);
+    deepEqual(JSON.parse(m.state.value), { 5: 'fr', 6: 'de', 7: 'it' }, '読めた物に重ねて書く');
+  }
+});
+
+test('読みが返らない間に、同じ旅行を続けて選ぶ：最後の選択が残る。読みが失敗しても選択は消えず、読めなかった分は空として書く', async () => {
+  const m = manualKv('{"5":"fr"}');
+  const sched = fakeScheduler();
+  const store = lc.createTripLocalLanguageStore(m.kv, sched.schedule);
+  const loading = store.load();
+  await tick();
+  sched.fire();
+  const a = store.choose(7, 'it');
+  const b = store.choose(7, 'de');
+  deepEqual(stateFor(store, 7), { chosen: 'de', pending: false });
+  m.resolveGet('{"5":"fr"}');
+  await Promise.all([loading, a, b]);
+  deepEqual(stateFor(store, 7), { chosen: 'de', pending: false });
+  for (const written of m.state.sets) deepEqual(JSON.parse(written), { 5: 'fr', 7: 'de' }, '書くのは、そのとき一番新しい入れ物');
+  // 読みが失敗する場合
+  const bad = manualKv(null);
+  const sched2 = fakeScheduler();
+  const store2 = lc.createTripLocalLanguageStore(bad.kv, sched2.schedule);
+  const loading2 = store2.load();
+  await tick();
+  sched2.fire();
+  const chosen = store2.choose(7, 'it');
+  bad.rejectGet(new Error('read failed'));
+  await Promise.all([loading2, chosen]);
+  equal(store2.getSnapshot().loaded, true);
+  equal(store2.getSnapshot().stalled, false);
+  deepEqual(stateFor(store2, 7), { chosen: 'it', pending: false }, '読みが失敗しても選んだ物は残る');
+  deepEqual(JSON.parse(bad.state.value), { 7: 'it' });
+});
+
+test('選んだ時にまだ読み始めていなければ読み始める（読みは1回だけ・予約は1つ）', async () => {
+  const m = manualKv(null);
+  const sched = fakeScheduler();
+  const store = lc.createTripLocalLanguageStore(m.kv, sched.schedule);
+  const a = store.choose(7, 'it');
+  const b = store.choose(8, 'de');
+  await tick();
+  equal(m.state.gets, 1);
+  equal(sched.timers.length, 1);
+  m.resolveGet(null);
+  await Promise.all([a, b]);
+  deepEqual(JSON.parse(m.state.value), { 7: 'it', 8: 'de' });
+});
+
+// ─── 11. 配線（構文木）：フラグを見る所・削除の経路に触れない ───────────────────────────────────
+
+const FLAG_FILE = parseSource(new URL('./trip-local-language-flag.ts', import.meta.url));
+
+test('配線：フラグを見る所は1か所（trip-local-language-flag.ts）。LOCAL_LANGUAGE_ACTIVE の定義の式は SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW だけ', () => {
+  equal(declarationCount(FLAG_FILE, 'LOCAL_LANGUAGE_ACTIVE'), 1);
+  equal(norm(variableInitializer(FLAG_FILE, 'LOCAL_LANGUAGE_ACTIVE')), 'SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW');
+  const imports = findAll(FLAG_FILE, ts.isImportDeclaration);
+  equal(imports.length, 1);
+  equal(norm(imports[0].moduleSpecifier), "'@/config/feature-flags'");
+  deepEqual(imports[0].importClause.namedBindings.elements.map((element) => element.name.text).sort(), ['DEV_MULTILINGUAL_PREVIEW', 'SHOW_MULTILINGUAL_UI']);
+  // 画面の hook がこの定義を使う唯一の所。ほかのファイルは LOCAL_LANGUAGE_ACTIVE を持たない・フラグを直接見て選択を決めない
+  const users = [];
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = `${dir}/${entry.name}`.replace(/\/+/g, '/');
       if (entry.isDirectory()) walk(path);
-      else if (/\.(ts|tsx)$/.test(entry.name) && /trip-local-language-forget/.test(readFileSync(path, 'utf8'))) callers.push(entry.name);
+      else if (/\.(ts|tsx)$/.test(entry.name) && readFileSync(path, 'utf8').includes('LOCAL_LANGUAGE_ACTIVE')) users.push(entry.name);
     }
   };
   walk(fileURLToPath(new URL('..', import.meta.url)));
-  deepEqual(callers.sort(), ['data-management.tsx', 'trip-edit.tsx', 'use-screen-translation.ts']);
-  equal([...forget.matchAll(/\bawait\b/g)].length, 0, '今の処理を待たせない');
-  equal([...forget.matchAll(/\breturn [^;]*forget\(/g)].length, 0, '結果を返さない');
-  // 触れてよいかは core の1か所
-  equal(callsOf(parseSource(new URL('./trip-local-language-forget.ts', import.meta.url)), 'localLanguageForgetAllowed').length, 2);
+  deepEqual(users.sort(), ['trip-local-language-flag.ts', 'use-screen-translation.ts']);
+});
+
+test('配線：画面の hook は、選択を読むか・行を出すかをフラグ（LOCAL_LANGUAGE_ACTIVE という名前の識別子）で決める。リテラルの true・false を渡さない', () => {
+  const importsOfHook = findAll(HOOK, ts.isImportDeclaration).map((node) => norm(node));
+  ok(importsOfHook.some((text) => text.includes('LOCAL_LANGUAGE_ACTIVE') && text.includes("'@/lib/trip-local-language-flag'")));
+  const choice = callsOf(HOOK, 'localLanguageChoice');
+  equal(choice.length, 1);
+  equal(choice[0].arguments.length, 3);
+  ok(ts.isIdentifier(choice[0].arguments[2]), '第3引数は識別子');
+  equal(choice[0].arguments[2].text, 'LOCAL_LANGUAGE_ACTIVE');
+  const needed = callsOf(HOOK, 'localLanguageNeeded');
+  equal(needed.length, 1);
+  const active = needed[0].arguments[0].properties.find((property) => property.name.getText() === 'active');
+  ok(ts.isPropertyAssignment(active));
+  ok(ts.isIdentifier(active.initializer));
+  equal(active.initializer.text, 'LOCAL_LANGUAGE_ACTIVE');
+  // 真偽のリテラルを、選択の判断へ渡さない
+  const literals = findAll(HOOK, (node) => node.kind === ts.SyntaxKind.TrueKeyword || node.kind === ts.SyntaxKind.FalseKeyword);
+  equal(literals.length, 0);
+});
+
+test('旅行のアーカイブ・記録の全削除は、選択（translation_local_language_v1）に触れない（今の削除の処理のまま）。削除用のファイル・関数は無い', () => {
+  for (const rel of ['../app/trip-edit.tsx', '../app/data-management.tsx']) {
+    const code = read(rel);
+    equal(/trip-local-language|tripLocalLanguage|forget|LocalLanguage|translation_local_language/.test(code), false, rel);
+  }
+  equal(existsSync(new URL('./trip-local-language-forget.ts', import.meta.url)), false, '削除用のファイルは無い');
+  const core = read('./trip-local-language-core.ts');
+  equal(/forget|withoutTrip|localLanguageForgetAllowed|localLanguageFeatureActive|removeItem|\.remove\(/.test(core), false);
+  const prefs = read('./trip-local-language-preferences.ts');
+  equal(/removeItemAsync|remove:/.test(prefs), false);
+});
+
+test('配線：読みの時間切れの予約は入れ物（core）の1か所。画面の hook・入れ物の hook は時計を持たない', () => {
+  const core = read('./trip-local-language-core.ts');
+  equal(core.split('LOCAL_LANGUAGE_READ_STALL_MS').length - 1 >= 3, true);
+  equal([...core.matchAll(/10_000|10000/g)].length, 1, '定数は1か所');
+  equal([...core.matchAll(/\bsetTimeout\(/g)].length, 1, '既定の予約は setTimeout の1か所');
+  for (const rel of ['../hooks/use-trip-local-language.ts', '../hooks/use-screen-translation.ts']) {
+    equal(/setTimeout|setInterval|Date\.now|performance\.now/.test(read(rel)), false, rel);
+  }
 });

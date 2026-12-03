@@ -9,8 +9,7 @@ import { SHOW_PRO } from '@/config/feature-flags';
 import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
-import { useAppLanguage, useT } from '@/i18n';
-import { forgetLocalLanguageAfterClear } from '@/lib/trip-local-language-forget';
+import { useT } from '@/i18n';
 import { buildCsvFilename, buildHistoryCsv, csvLabelsFromTranslator, withUtf8Bom } from '@/lib/csv-export-core';
 import { shareCsv, type CsvShareResult } from '@/lib/csv-export-service';
 import { color, radius, shadow } from '@/theme/tokens';
@@ -37,7 +36,6 @@ export default function DataManagementScreen() {
   const { history, totalCount, budgetTotals, clearAll, reload } = useHistory();
   const { activeTrip, loadTrips } = useTrips();
   const t = useT();
-  const display = useAppLanguage();
   const isPro = useIsPro();
   const [tripCount, setTripCount] = useState(0);
   const [isExporting, setIsExporting] = useState(false);
@@ -173,9 +171,6 @@ export default function DataManagementScreen() {
 
   function handleClearAll() {
     const scoped = activeTrip != null;
-    // 削除の後に「現地の言語」の選択の行を消すための値（削除の前の旅行）
-    const clearedTripId = activeTrip?.id ?? null;
-    const clearedLocal = activeTrip?.base_currency ?? null;
     Alert.alert(
       scoped ? t('dataManagement.alert.clear.title.trip') : t('dataManagement.alert.clear.title.all'),
       t('dataManagement.alert.clear.body'),
@@ -187,7 +182,6 @@ export default function DataManagementScreen() {
           onPress: async () => {
             try {
               const { imageUris } = await clearAll();
-              forgetLocalLanguageAfterClear(clearedTripId, clearedLocal, display);
               await deleteHistoryPhotos(imageUris);
             } catch (err) {
               console.warn('[data-management clear error]', err);

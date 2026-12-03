@@ -2,8 +2,9 @@
  * 端末の翻訳の対応言語を覚える入れ物（GX-09 U3・設計書 §4-2）。最初の読みは1回だけ。
  * 判断（一覧の読み替え・訳先の決定・**読み直すか**）は `translation-plan-core.ts` にある。ここは「読む・覚える・知らせる」だけ。
  * 読み取りの関数は引数で受け取る（画面・native を import しないので node:test で実行できる）。
- * 時刻も引数で受け取る（返らない読みの試験のため）。
+ * 時刻も引数で受け取る（返らない読みの試験のため。既定は単調に進む時計 `monotonicNow`）。
  */
+import { hasStalled, monotonicNow } from '@/lib/monotonic-clock';
 import { supportedFromEnvironment, type SupportedLanguagesSnapshot, type TranslationEnvironmentLike } from '@/lib/translation-plan-core';
 
 /**
@@ -47,7 +48,7 @@ function hasUsableList(snapshot: SupportedLanguagesSnapshot): boolean {
 
 export function createSupportedLanguagesStore(
   read: () => Promise<TranslationEnvironmentLike | null | undefined>,
-  now: () => number = Date.now,
+  now: () => number = monotonicNow,
 ): SupportedLanguagesStore {
   let snapshot: SupportedLanguagesSnapshot = LOADING_SNAPSHOT;
   let pending: Promise<SupportedLanguagesSnapshot> | null = null;
@@ -101,7 +102,7 @@ export function createSupportedLanguagesStore(
     reloadIfNeeded(should) {
       if (pending == null) return load();
       if (reading) {
-        if (now() - readStartedAt < SUPPORTED_LANGUAGES_READ_STALL_MS) return pending;
+        if (!hasStalled(readStartedAt, now(), SUPPORTED_LANGUAGES_READ_STALL_MS)) return pending;
         // 返らない読み：読めた一覧がある時は、読み直しが要る時だけ新しい読みを始める（読めた一覧をそのまま見せる）
         if (snapshot.ready && !should(snapshot)) return Promise.resolve(snapshot);
         pending = run();
