@@ -17,7 +17,7 @@
  */
 import { PACKING_CATEGORIES, PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey } from '@/i18n';
-import { MEMO_MAX_LENGTH } from '@/utils/memo-text';
+import { sanitizeHandoffName } from '@/utils/record-name-handoff-core';
 
 import type { ProPlusAccess } from './proplus-access-core';
 import type { Place } from './places-core';
@@ -386,15 +386,15 @@ export const RECORD_SAVE_PATHNAME = '/' as const;
 export type RecordSaveHandoff = { pathname: typeof RECORD_SAVE_PATHNAME; params: { memo: string } };
 
 /**
- * 買い物の項目から、保存の画面を開く値を作る。**渡すのは名前（メモ）だけ**：項目の題名を、保存のメモの上限（`MEMO_MAX_LENGTH`）で切って渡す
- * （金額・数量・レート・場所・チェックの時刻・項目の id は渡さない）。買い物以外・題名が空の項目は null（導線を出さない）。
+ * 買い物の項目から、保存の画面を開く値を作る。**渡すのは名前（メモ）だけ**：項目の題名を、受け口と同じ整え方（`sanitizeHandoffName`：メモの欄の上限＝UTF-16 で100・改行は空白・方向の制御文字・幅の無い文字だけ・対になっていないサロゲートを除く）にして渡す
+ * （金額・数量・レート・場所・チェックの時刻・項目の id は渡さない）。買い物以外・整えた結果に見える文字が無い題名は null（導線を出さない）。
  * この関数は記録も DB も触らない。保存は、保存の画面が今の規則（基準通貨の確かめ・無料版の上限）どおり利用者の操作で行う
  */
 export function buildRecordSaveHandoff(item: Pick<ListItem, 'listKind' | 'title'>): RecordSaveHandoff | null {
   if (item.listKind !== 'shopping') return null;
-  const title = trimmed(item.title);
-  if (title === '') return null;
-  const memo = Array.from(title).slice(0, MEMO_MAX_LENGTH).join('');
+  // 整え方は受け口と同じ1つの関数（`utils/record-name-handoff-core.ts`）：結果に見える文字が無い題名（方向の制御文字だけ・幅の無い文字だけ・NUL だけ）は導線を出さない
+  const memo = sanitizeHandoffName(item.title);
+  if (memo === null) return null;
   return { pathname: RECORD_SAVE_PATHNAME, params: { memo } };
 }
 

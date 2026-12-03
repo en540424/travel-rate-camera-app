@@ -388,8 +388,12 @@ test('記録として保存：渡すのは名前（メモ）だけ。金額・�
   assert.equal(S.buildRecordSaveHandoff({ listKind: 'packing', title: 'x' }), null);
   assert.equal(S.buildRecordSaveHandoff({ listKind: 'shopping', title: '   ' }), null);
   const long = S.buildRecordSaveHandoff({ listKind: 'shopping', title: '😀'.repeat(MEMO_MAX_LENGTH + 20) });
-  assert.equal(Array.from(long.params.memo).length, MEMO_MAX_LENGTH, 'コードポイントで切る（絵文字を割らない）');
-  assert.equal(long.params.memo, '😀'.repeat(MEMO_MAX_LENGTH));
+  assert.equal(long.params.memo.length, MEMO_MAX_LENGTH, 'UTF-16 の長さで切る（メモの欄の maxLength と同じ。絵文字を割らない）');
+  assert.equal(long.params.memo, '😀'.repeat(MEMO_MAX_LENGTH / 2));
+  // 整えた結果に見える文字が無い題名は導線を出さない（方向の制御文字だけ・NUL だけ・幅の無い文字だけ）
+  for (const title of [String.fromCharCode(0x202e), String.fromCharCode(0), String.fromCharCode(0x200b), ` ${String.fromCharCode(0x2060, 0xfeff)} `, String.fromCharCode(0xd800)]) {
+    assert.equal(S.buildRecordSaveHandoff({ listKind: 'shopping', title }), null, JSON.stringify(title));
+  }
   // 呼び出しは状態も入力も変えない
   const frozen = deepFreeze({ listKind: 'shopping', title: 't' });
   assert.deepEqual(S.buildRecordSaveHandoff(frozen), { pathname: '/', params: { memo: 't' } });

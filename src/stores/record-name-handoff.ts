@@ -9,10 +9,10 @@ import { freshRecordName, makePendingRecordName, type PendingRecordName } from '
 
 let pending: PendingRecordName | null = null;
 
-/** 名前を置く（前に置いた物があれば置き換える）。名前が空になる値は何も置かない（前に置いた物も消さない） */
+/** 名前を置く（前に置いた物は必ず置き換える）。整えた結果が空になる値（見える文字が無い・文字列でない）を置くと、置き場は空になる（前の名前が残らない） */
 export function putRecordName(raw: unknown, now: number = Date.now()): void {
   const next = makePendingRecordName(raw, now);
-  if (next !== null) pending = next;
+  pending = next;
 }
 
 /** 取り出して、置き場を空にする。入れてよい名前（置いていない・古い時は null） */

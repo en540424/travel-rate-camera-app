@@ -29,7 +29,33 @@ function isControl(c: number): boolean {
   return c <= 0x1f || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029;
 }
 
-/** UTF-16 の長さで `max` までに切る。対の文字（サロゲートペア）の途中では切らない */
+/** 幅の無い文字（U+200B・U+200C・U+200D・U+2060・U+FEFF）。名前の中にある分（絵文字の ZWJ の並びなど）は残し、見える文字が1つも無い名前の判定と、先頭・末尾の整理にだけ使う */
+function isZeroWidth(c: number): boolean {
+  return c === 0x200b || c === 0x200c || c === 0x200d || c === 0x2060 || c === 0xfeff;
+}
+
+function isSpaceChar(ch: string): boolean {
+  return /\s/.test(ch);
+}
+
+/** 先頭と末尾の、空白・幅の無い文字を落とす（途中は触らない） */
+function trimEdges(s: string): string {
+  let a = 0;
+  let b = s.length;
+  while (a < b && (isZeroWidth(s.charCodeAt(a)) || isSpaceChar(s[a]))) a += 1;
+  while (b > a && (isZeroWidth(s.charCodeAt(b - 1)) || isSpaceChar(s[b - 1]))) b -= 1;
+  return s.slice(a, b);
+}
+
+/** 見える文字が1つでもあるか（空白・幅の無い文字だけなら false） */
+export function hasVisibleChar(s: string): boolean {
+  for (let i = 0; i < s.length; i += 1) {
+    if (!isZeroWidth(s.charCodeAt(i)) && !isSpaceChar(s[i])) return true;
+  }
+  return false;
+}
+
+/** UTF-16 の長さで `max` までに切る。対の文字（サロゲートペア）の途中では切らない（入力は対になっていない物を含まない前提） */
 function cutUtf16(s: string, max: number): string {
   if (s.length <= max) return s;
   let end = max;
@@ -38,18 +64,31 @@ function cutUtf16(s: string, max: number): string {
   return s.slice(0, end);
 }
 
-/** 受け取った値を、メモの欄へ入れてよい名前にする。文字列でない・空になる時は null */
+/**
+ * 受け取った値を、メモの欄へ入れてよい名前にする。**送る側（リストの「記録として保存」）と受け口が同じこの関数を使う**（整え方を二重に持たない）。
+ * 文字列でない・整えた結果に見える文字が1つも無い時は null。順：方向の制御文字を除く・制御文字は空白・対になっていないサロゲートは落とす →
+ * 空白を畳む → 前後の空白と幅の無い文字を落とす → UTF-16 で上限まで切る（対の途中では切らない）→ 前後を落とす → 見える文字があるか
+ */
 export function sanitizeHandoffName(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   let mapped = '';
   for (let i = 0; i < raw.length; i += 1) {
     const c = raw.charCodeAt(i);
     if (isBidiControl(c)) continue;
+    if (c >= 0xd800 && c <= 0xdbff) {
+      const next = raw.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        mapped += raw[i] + raw[i + 1];
+        i += 1;
+      }
+      continue; // 対になっていない上位は落とす
+    }
+    if (c >= 0xdc00 && c <= 0xdfff) continue; // 対になっていない下位は落とす
     mapped += isControl(c) ? ' ' : raw[i];
   }
-  const flat = mapped.replace(/\s+/g, ' ').trim();
-  const cut = cutUtf16(flat, MEMO_MAX_LENGTH).trim();
-  return cut === '' ? null : cut;
+  const flat = trimEdges(mapped.replace(/\s+/g, ' '));
+  const cut = trimEdges(cutUtf16(flat, MEMO_MAX_LENGTH));
+  return hasVisibleChar(cut) ? cut : null;
 }
 
 /** 置き場へ入れる値を作る（名前が空になるなら null＝何も置かない）。`now`：置いた時刻（ms） */
@@ -65,7 +104,7 @@ export function freshRecordName(pending: PendingRecordName | null, now: number):
   return age >= 0 && age <= HANDOFF_TTL_MS ? pending.name : null;
 }
 
-/** メモの欄の今の値へ名前を入れた結果。利用者が入力している時（空白だけでない時）は今の値のまま（上書きしない） */
+/** メモの欄の今の値へ名前を入れた結果。利用者が入力している時（見える文字がある時）は今の値のまま（上書きしない）。空白・幅の無い文字だけのメモは「空」とみなす（手入力のメモの保存の規則は変えない） */
 export function applyHandoffToMemo(currentMemo: string, name: string): string {
-  return currentMemo.trim() !== '' ? currentMemo : name;
+  return hasVisibleChar(currentMemo) ? currentMemo : name;
 }

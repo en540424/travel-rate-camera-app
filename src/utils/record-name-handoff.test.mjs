@@ -20,6 +20,8 @@ const Store = await import('../stores/record-name-handoff.ts');
 const { MEMO_MAX_LENGTH } = await import('./memo-text.ts');
 
 const ch = (n) => String.fromCharCode(n);
+/** 👨‍👩‍👧：男・ZWJ・女・ZWJ・女の子（ソースに見えない文字を書かないため、コード番号で組む） */
+const familyEmoji = ['👨', ch(0x200d), '👩', ch(0x200d), '👧'].join('');
 const NOW = 1_000_000;
 
 // ─── 名前の形 ──────────────────────────────────────────────────────────────────────
@@ -54,6 +56,32 @@ test('名前の形：独立に書いた表（普通・前後と途中の空白�
     ['\n\t', null],
     [`${ch(0x202e)}`, null],
     [`  ${ch(0x200e)}  `, null],
+    // 幅の無い文字（U+200B・200C・200D・2060・FEFF）だけの名前は、見える文字が無いので渡さない
+    [ch(0x200b), null],
+    [ch(0x200c), null],
+    [ch(0x200d), null],
+    [ch(0x2060), null],
+    [ch(0xfeff), null],
+    [` ${ch(0x200b)}${ch(0x200d)}${ch(0x2060)}${ch(0xfeff)} `, null],
+    [`${ch(0x200b)}${ch(0x202e)}${ch(0)}`, null],
+    // 先頭と末尾の幅の無い文字は落とす。名前の中は消さない（絵文字の ZWJ の並び・単語の途中）
+    [`${ch(0x200b)}りんご${ch(0xfeff)}`, 'りんご'],
+    [` ${ch(0x200d)} りんご ${ch(0x2060)} `, 'りんご'],
+    [`a${ch(0x200b)}b`, `a${ch(0x200b)}b`],
+    [`a${ch(0x200c)}b${ch(0x200d)}c${ch(0x2060)}d`, `a${ch(0x200c)}b${ch(0x200d)}c${ch(0x2060)}d`],
+    [`d${ch(0xfeff)}e`, 'd e'], // U+FEFF は JS の空白（s）なので、途中にあれば今までどおり空白1つになる
+    [familyEmoji, familyEmoji], // 👨‍👩‍👧（ZWJ でつないだ並び）が壊れない
+    [`${ch(0x200d)}${familyEmoji}${ch(0x200d)}`, familyEmoji],
+    [`パン ${familyEmoji} 2個`, `パン ${familyEmoji} 2個`],
+    // 対になっていないサロゲートは落とす（対のものは残る）
+    [`a${ch(0xd800)}b`, 'ab'],
+    [`a${ch(0xdc00)}b`, 'ab'],
+    [`a${ch(0xdbff)}`, 'a'],
+    [`${ch(0xdfff)}a`, 'a'],
+    [`a${ch(0xdc00)}${ch(0xd800)}b`, 'ab'], // 下位・上位の順は対ではない
+    [`a${ch(0xd800)}${ch(0xd800)}${ch(0xdc00)}b`, `a${ch(0xd800)}${ch(0xdc00)}b`], // 先の上位だけを落とし、後の対は残す
+    [`${ch(0xd800)}`, null],
+    [`${ch(0xd83d)}${ch(0xde00)}`, '😀'],
   ];
   for (const [raw, want] of rows) assert.equal(C.sanitizeHandoffName(raw), want, JSON.stringify(raw));
   for (const raw of [null, undefined, 5, true, {}, ['a'], Symbol.iterator]) assert.equal(C.sanitizeHandoffName(raw), null, String(typeof raw));
@@ -76,7 +104,7 @@ test('名前の長さ：上限はメモの欄と同じ（UTF-16 で100）。ち�
 
 test('名前の形（ランダム 2000 件）：結果は null か「制御文字・方向の制御文字・改行を含まず・前後が空白でなく・100 以下・対の文字が壊れていない」', () => {
   const r = rng(20261204);
-  const pool = ['a', 'Z', '0', ' ', '\n', '\t', '=', '😀', 'あ', ch(0), ch(0x7f), ch(0x85), ch(0x2028), ch(0x202e), ch(0x200f), ch(0x2066), ch(0xd83d), ch(0xde00), 'é', '\r'];
+  const pool = ['a', 'Z', '0', ' ', '\n', '\t', '=', '😀', 'あ', ch(0), ch(0x7f), ch(0x85), ch(0x2028), ch(0x202e), ch(0x200f), ch(0x2066), ch(0xd83d), ch(0xde00), 'é', '\r', ch(0x200b), ch(0x200d), ch(0xfeff), ch(0x2060), ch(0xd800), ch(0xdc00)];
   let nonNull = 0;
   for (let i = 0; i < 2000; i++) {
     let s = '';
@@ -87,6 +115,9 @@ test('名前の形（ランダム 2000 件）：結果は null か「制御文�
     nonNull++;
     assert.ok(out.length >= 1 && out.length <= 100, `長さ ${out.length}`);
     assert.equal(out, out.trim());
+    assert.equal(C.hasVisibleChar(out), true, '見える文字がある');
+    assert.equal(/^[\u200b-\u200d\u2060\ufeff]|[\u200b-\u200d\u2060\ufeff]$/.test(out), false, '前後に幅の無い文字が無い');
+    assert.equal(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(out), false, '対になっていないサロゲートが無い');
     assert.equal(/\s\s/.test(out), false, '連続した空白が無い');
     for (let k = 0; k < out.length; k++) {
       const c = out.charCodeAt(k);
@@ -121,6 +152,10 @@ test('メモの欄への入れ方：空・空白だけなら名前・入力が�
   assert.equal(C.applyHandoffToMemo('', 'りんご'), 'りんご');
   assert.equal(C.applyHandoffToMemo('   ', 'りんご'), 'りんご');
   assert.equal(C.applyHandoffToMemo('\n', 'りんご'), 'りんご');
+  // 幅の無い文字だけのメモも「空」（名前を入れる）。見える文字が1つでもあれば今の値のまま
+  assert.equal(C.applyHandoffToMemo(ch(0x200b), 'りんご'), 'りんご');
+  assert.equal(C.applyHandoffToMemo(` ${ch(0x200d)}${ch(0x2060)}${ch(0xfeff)}${ch(0x200c)} `, 'りんご'), 'りんご');
+  assert.equal(C.applyHandoffToMemo(`${ch(0x200b)}パン`, 'りんご'), `${ch(0x200b)}パン`);
   assert.equal(C.applyHandoffToMemo('パン', 'りんご'), 'パン');
   assert.equal(C.applyHandoffToMemo(' パン ', 'りんご'), ' パン ');
   assert.equal(C.applyHandoffToMemo('a', 'a'), 'a');
@@ -155,7 +190,7 @@ test('全組：値あり・なし × 利用者の入力（なし・空白だけ�
   assert.equal(n, 6);
 });
 
-test('置き場：1回取り出すと空・入力済みで捨てた名前も次には入らない・2回置いたら後の方・空の名前は何も置かない（前の物を消さない）・30秒を過ぎたら入らない・メモリの中だけ', () => {
+test('置き場：1回取り出すと空・入力済みで捨てた名前も次には入らない・2回置いたら後の方・空の名前を置くと置き場は空になる（前の名前を残さない）・30秒を過ぎたら入らない・メモリの中だけ', () => {
   Store.takeRecordName(NOW);
   // 入力済みで捨てられた名前は、後で入力を消しても入らない
   Store.putRecordName('りんご', NOW);
@@ -166,12 +201,12 @@ test('置き場：1回取り出すと空・入力済みで捨てた名前も次�
   Store.putRecordName('みかん', NOW + 10);
   assert.equal(Store.takeRecordName(NOW + 20), 'みかん');
   assert.equal(Store.takeRecordName(NOW + 30), null);
-  // 空の名前・文字列でない値は置かない（前に置いた物は残る）
-  Store.putRecordName('りんご', NOW);
-  Store.putRecordName('   ', NOW + 5);
-  Store.putRecordName(undefined, NOW + 5);
-  Store.putRecordName(123, NOW + 5);
-  assert.equal(Store.takeRecordName(NOW + 10), 'りんご');
+  // 整えて空になる値・文字列でない値を置くと、前に置いた物は消える（残らない）
+  for (const bad of ['   ', undefined, 123, null, ch(0x202e), ch(0), ch(0x200b), ch(0xd800), `${ch(0x2060)}${ch(0xfeff)}`]) {
+    Store.putRecordName('りんご', NOW);
+    Store.putRecordName(bad, NOW + 5);
+    assert.equal(Store.takeRecordName(NOW + 6), null, `前の名前が残らない ${JSON.stringify(bad)}`);
+  }
   // 古い値は入らない・取り出した時に置き場は空になる（古くても）
   Store.putRecordName('りんご', NOW);
   assert.equal(Store.takeRecordName(NOW + 30_001), null);
@@ -294,7 +329,10 @@ test('静的：受け口へ値を入れる入口（putRecordName）を import �
   }
   assert.deepEqual(putters, ['../app/proplus/lists.tsx'], '入れられるのは Pro+ の画面だけ（公開フラグが偽の間は、その画面に入れない）');
   assert.deepEqual(takers, ['../app/(tabs)/index.tsx']);
-  assert.deepEqual(mentions.sort(), ['../app/(tabs)/index.tsx', '../app/proplus/lists.tsx', '../stores/record-name-handoff.ts', '../utils/record-name-handoff-core.ts'].sort());
+  // 送り側の核（lists-screen-core）は、受け口と同じ整え方（sanitizeHandoffName）を使う：置く・取り出す入口は import しない
+  assert.deepEqual(mentions.sort(), ['../app/(tabs)/index.tsx', '../app/proplus/lists.tsx', '../lib/proplus/lists-screen-core.ts', '../stores/record-name-handoff.ts', '../utils/record-name-handoff-core.ts'].sort());
+  const sender = importedBindings(read('../lib/proplus/lists-screen-core.ts'), 'lists-screen-core.ts').filter((b) => /record-name-handoff/.test(b.module));
+  assert.deepEqual(sender.map((b) => [b.module, b.names]), [['@/utils/record-name-handoff-core', ['sanitizeHandoffName']]]);
   // Pro+ の画面は src/app/proplus の下だけ（レイアウトが公開フラグで入口を閉じる）
   assert.ok(read('../app/proplus/_layout.tsx').includes('SHOW_PRO_PLUS') || read('../app/proplus/_layout.tsx').includes('useProPlusAccess'), 'Pro+ の画面の入口は、公開フラグ・権利で閉じる');
   // 送る側：タップの門の後・移動の前に、核が作った名前だけを置く
@@ -306,7 +344,7 @@ test('静的：受け口へ値を入れる入口（putRecordName）を import �
 test('静的：核と置き場はメモリだけ（kv・DB・ファイル・通信・非同期・ログ・乱数・時計の自前の読みが無い）。核が import するのはメモの上限だけ', () => {
   for (const f of ['../utils/record-name-handoff-core.ts', '../stores/record-name-handoff.ts']) {
     const code = read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    assert.equal(/\basync\b|\bawait\b|\bconsole\b|\bfetch\b|Math\.random|new Date|localStorage|AsyncStorage|SecureStore|expo-file-system|expo-sqlite|kv|@\/db|@\/lib\/proplus\/proplus-storage/.test(code), false, f);
+    assert.equal(/\basync\b|\bawait\b|\bconsole\b|\bfetch\b|Math\.random|\bsetTimeout\b|\bsetInterval\b|\bsetImmediate\b|\brequestAnimationFrame\b|\bqueueMicrotask\b|new Date|localStorage|AsyncStorage|SecureStore|expo-file-system|expo-sqlite|kv|@\/db|@\/lib\/proplus\/proplus-storage/.test(code), false, f);
   }
   const core = importedBindings(read('../utils/record-name-handoff-core.ts'), 'core.ts').map((b) => [b.module, b.names]);
   assert.deepEqual(core, [['./memo-text', ['MEMO_MAX_LENGTH']]]);
@@ -334,5 +372,60 @@ test('送る側の核（lists-screen-core）は今のまま：名前だけを作
     Store.putRecordName(sent.params.memo, NOW);
     const got = Store.takeRecordName(NOW + 1);
     assert.ok(got !== null && got.length <= MEMO_MAX_LENGTH && !/[\n\r]/.test(got), title.slice(0, 8));
+  }
+});
+
+// ─── 単位 6：独立検品の小さい指摘（小-A・小-B・小-C・N30） ─────────────────────────────────────
+
+test('小-A（検品の再現）：A を置く → 整えて空になる名前（RLO だけ）を置く → 取り出すと null（前の A が残らない）', () => {
+  Store.takeRecordName(NOW);
+  Store.putRecordName('A', NOW);
+  Store.putRecordName(ch(0x202e), NOW + 5);
+  assert.equal(Store.takeRecordName(NOW + 6), null);
+  // 空にした後で、有効な名前をもう一度置けば入る
+  Store.putRecordName('A', NOW);
+  Store.putRecordName(ch(0x202e), NOW + 5);
+  Store.putRecordName('B', NOW + 7);
+  assert.equal(Store.takeRecordName(NOW + 8), 'B');
+});
+
+test('N30：古い値・時計が戻った値は、取り出した時に必ず置き場を空にする（新しい時だけ空にするのではない）', () => {
+  Store.takeRecordName(NOW);
+  // 時計が戻った：置いた時刻より前に取り出す → 捨てる。その後、時計が進んでも（置いた時刻から30秒以内でも）入らない
+  Store.putRecordName('りんご', NOW);
+  assert.equal(Store.takeRecordName(NOW - 1), null);
+  assert.equal(Store.takeRecordName(NOW + 1), null, '捨てた値は戻らない');
+  // 古い（30秒超）：捨てる → 時計が戻っても入らない
+  Store.putRecordName('みかん', NOW);
+  assert.equal(Store.takeRecordName(NOW + 30_001), null);
+  assert.equal(Store.takeRecordName(NOW + 1), null);
+  assert.equal(Store.takeRecordName(NOW), null);
+});
+
+test('小-B・小-C：送り側（lists-screen-core）と受け口は同じ整え方。結果に見える文字が無い題名は導線を出さない・幅の無い文字・対になっていないサロゲートを扱う', async () => {
+  const L = await import('../lib/proplus/lists-screen-core.ts');
+  const h = (title) => L.buildRecordSaveHandoff({ listKind: 'shopping', title });
+  for (const title of [ch(0x202e), ch(0), ch(0x200b), ch(0x200d), ch(0x2060), ch(0xfeff), ch(0xd800), ch(0xdc00), ` ${ch(0x200b)}${ch(0x202e)}${ch(0)} `]) {
+    assert.equal(h(title), null, JSON.stringify(title));
+  }
+  assert.deepEqual(h(`${ch(0x200b)}りんご${ch(0xfeff)}`), { pathname: '/', params: { memo: 'りんご' } });
+  assert.deepEqual(h(familyEmoji), { pathname: '/', params: { memo: familyEmoji } });
+  assert.deepEqual(h(`a${ch(0xd800)}b`), { pathname: '/', params: { memo: 'ab' } });
+  // 同じ入力で、送り側の名前 = 受け口の名前（整え方が二重にならない）。長さは UTF-16 で100（メモの欄の maxLength）
+  const r = rng(20261205);
+  const pool = ['a', 'あ', '😀', ' ', '\n', ch(0), ch(0x202e), ch(0x200b), ch(0x200d), ch(0xd800), ch(0xdc00), familyEmoji, '=', 'é'];
+  for (let i = 0; i < 1500; i++) {
+    let s = '';
+    const n = Math.floor(r() * 130);
+    for (let k = 0; k < n; k++) s += pool[Math.floor(r() * pool.length)];
+    const want = C.sanitizeHandoffName(s);
+    const sent = h(s);
+    if (want === null) assert.equal(sent, null);
+    else {
+      assert.equal(sent.params.memo, want);
+      assert.ok(sent.params.memo.length <= MEMO_MAX_LENGTH);
+      // 受け口は、送り側が作った名前をもう一度整えても変えない（冪等）
+      assert.equal(C.sanitizeHandoffName(sent.params.memo), want);
+    }
   }
 });

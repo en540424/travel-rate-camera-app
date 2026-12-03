@@ -9,13 +9,13 @@
  *   - `console.log|info|debug|table|dir|dirxml|group|groupCollapsed|groupEnd|count|time|timeEnd|timeLog`（呼ぶ・参照する・`console['log']` の形）
  *   - `console` を値として渡す・変数へ入れる・分割代入する（`const { log } = console`。`console.warn|error|assert|trace` は標準エラー出力なので許す）
  *   - `process` を値として渡す・変数へ入れる（別名：`const p = process; p.stdout.write()`・`f(process)`・`x = process`）。`process.argv` などの普通の使い方は見ない
- *   - `process.stdout`・`process['stdout']`・`import { stdout } from 'node:process'`・`const { stdout } = process`
+ *   - `process.stdout`・`process['stdout']`・`process[<文字列の直書きでないキー>]`（`process[k]`）・`import { stdout } from 'node:process'`・`const { stdout } = process`
  *   - `writeSync(1, …)`・`'/dev/stdout'`
  *   - 子プロセスの `stdio` に `'inherit'`（子の出力が親の標準出力へ出る）
  * **守れない範囲**（静的な構文木では追えない。ここでは止めず、起きたら試験の落ち方〔Unable to deserialize〕で気づく。TEST_CHECKLIST.md の「機械的確認」にも書いた）：
- *   - 計算したキー（`process['std' + 'out']`・`console[name]` は後者だけ「式のキー」として見つかるが、文字列を組み立てる前者は見つからない）
- *   - 動的な読み込み（`await import('node:process')` から取り出した `stdout`）・`require('node:process')`
- *   - `Reflect.get(globalThis, 'con' + 'sole')`・`globalThis['console']`・`globalThis.process` を経由する形
+ *   - 計算したキーを経由した先（`process[k]`・`console[k]` の形そのものは「式のキー」として見つかるが、`const k = ['std', 'out'].join(''); const w = process[k];` の `w` を後で使う所までは追わない）
+ *   - 動的な読み込み（`await import('node:process')` から取り出した `stdout`・`import('node:console')`）・`require('node:process')`
+ *   - `Reflect.get(globalThis, 'con' + 'sole')`・`globalThis['console']`・`globalThis.process` を経由する形（例：`globalThis.process.stdout`）
  *   - 別の関数へ渡された先での書き込み（呼ぶ側の引数の `process.stdout` までは見える）
  * 見ない所（例外）：文字列・テンプレートの**中身**（`spawnSync` の子プロセスで走らせる script の文。子の出力は親が pipe で受け取って判定に使う〔親の標準出力へは出ない〕）。
  *   例外の表 `EXCEPTIONS` は、直接実行した時だけ出力するコマンド（`if (process.argv[1] === このファイル)` の中）。表の行が古くなったら（呼び出しが無くなったら）この試験が落ちる。
@@ -71,13 +71,15 @@ export function rawStdoutSites(source, fileName = 'x.mjs') {
     // process を値として使う（`const p = process; p.stdout.write()`・`f(process)`・`x = process`）。名前の位置（`x.process`・`{ process: 1 }`・`const process = …`・import の名前）と、`process.<名前>`・typeof は見ない
     if (isId(n, 'process')) {
       const p = n.parent;
-      const isName = (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isPropertyAssignment(p) && p.name === n) || ts.isImportSpecifier(p) || ts.isBindingElement(p) && p.name === n
+      const isName = (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isPropertyAssignment(p) && p.name === n) || ts.isImportSpecifier(p) || ts.isBindingElement(p) && (p.name === n || p.propertyName === n)
         || (ts.isVariableDeclaration(p) && p.name === n) || ts.isParameter(p) || ts.isFunctionLike(p) || ts.isTypeOfExpression(p) || ts.isPropertySignature(p) || ts.isQualifiedName(p);
       const isMember = isAccess(p) && p.expression === n;
       if (!isName && !isMember) add(n, 'process を値として使う（別名）');
     }
     // process.stdout / process['stdout']
     if (isAccess(n) && isId(n.expression, 'process') && nameOf(n) === 'stdout') add(n, 'process.stdout');
+    // process[式]（キーが文字列の直書きでない：`process[k]`。`console[k]` と同じく、何が取り出されるか分からないので見つける）
+    if (ts.isElementAccessExpression(n) && isId(n.expression, 'process') && nameOf(n) === null) add(n, 'process[式]');
     // const { stdout } = process
     if (ts.isVariableDeclaration(n) && ts.isObjectBindingPattern(n.name) && n.initializer && isId(n.initializer, 'process')) {
       for (const e of n.name.elements) if ((e.propertyName ?? e.name).getText(sf) === 'stdout') add(e, '分割代入 { stdout } = process');
@@ -180,7 +182,7 @@ test('検出の規則：標準出力へ書く形は全部見つかり、標準�
     "spawnSync(cmd, args, { stdio: 'inherit' });", "spawn(cmd, args, { stdio: ['ignore', 'inherit', 'pipe'] });",
     // 別名（単位 4・検品）：process・console を値として渡す・変数へ入れる
     'const p = process; p.stdout.write("x");', 'const c = console; c.log("x");', 'const { stdout } = process; stdout.write("x");', 'const { log } = console; log("x");',
-    'let p; p = process; p.stdout.write("x");', 'f(process);', 'const o = { p: process };', 'const w = (process).stdout;', 'const { stdout: out } = process;',
+    'let p; p = process; p.stdout.write("x");', 'f(process);', 'const o = { p: process };', 'const w = (process).stdout;', 'const { stdout: out } = process;', 'process[k].write("x");', 'const k = "stdout"; process[k].write("x");', 'process[`std${s}`].write("x");', 'process["std" + "out"].write("x");',
     'async () => { console.log(1); };', "test('x', () => { process.stdout.write('y'); });", 'console.foo(1);',
   ]) assert_hit(src, hit(src) > 0);
   // 見つからない（誤検出しない）
@@ -189,7 +191,7 @@ test('検出の規則：標準出力へ書く形は全部見つかり、標準�
     "test('x', (t) => { t.diagnostic('y'); });", "const script = `console.log(JSON.stringify({ a: 1 }));`;", "const s = 'process.stdout.write(1)';",
     "spawnSync(cmd, args, { encoding: 'utf8' });", "spawnSync(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });", "const consoleLike = { log() {} }; consoleLike.log(1);",
     "const x = { console: 1 };", 'const a = process.argv[1];', 'process.exit(1);', 'process.env.X = "1";', 'const t = typeof process;', 'const o = { process: 1 };', 'x.process = 1;',
-    'const process = fake; process.argv;', 'function f(process) { return 1; }', "import { argv } from 'node:process';", 'if (process.argv[1] === fileURLToPath(import.meta.url)) { run(); }', "fs.writeSync(2, 'x');", "writeFileSync('out.txt', 'x');",
+    'const process = fake; process.argv;', 'const { process } = obj; process.argv;', 'const { process: p } = obj;', "process['argv'];", 'process[`argv`];', 'process.argv[0];', 'function f(process) { return 1; }', "import { argv } from 'node:process';", 'if (process.argv[1] === fileURLToPath(import.meta.url)) { run(); }', "fs.writeSync(2, 'x');", "writeFileSync('out.txt', 'x');",
   ]) assert_hit(src, hit(src) === 0, false);
   function assert_hit(src, cond, expectFound = true) {
     ok(cond, `${expectFound ? '見つかるはず' : '見つからないはず'}：${src}`);
