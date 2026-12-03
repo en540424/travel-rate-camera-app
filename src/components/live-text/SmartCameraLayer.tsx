@@ -18,6 +18,7 @@ import { useLiveTextFrames, useSceneTranslationQueue } from '@/hooks/use-live-te
 import {
   DEFAULT_SMART_CAMERA_OPTIONS,
   buildSmartCameraEntries,
+  lineHasForeignCurrencyMarker,
   resolveSourceLanguageForText,
   visibleRegionInImage,
   type Size,
@@ -80,7 +81,8 @@ export function SmartCameraLayer({
 
   const entries = useMemo<SmartCameraEntry[]>(() => {
     if (!active || frameSize == null || viewSize == null) return [];
-    return buildSmartCameraEntries(tracked, (text) => extractConfidentPriceCandidates(text, currency), {
+    // 旅行の現地通貨ではありえない通貨の印（€・US$・CHF など）のある行は、価格にも換算にも使わない
+    return buildSmartCameraEntries(tracked, (text) => (lineHasForeignCurrencyMarker(text, currency) ? [] : extractConfidentPriceCandidates(text, currency)), {
       ...DEFAULT_SMART_CAMERA_OPTIONS,
       visibleRegion: visibleRegionInImage(frameSize, viewSize),
       imageSize: frameSize,
@@ -90,13 +92,15 @@ export function SmartCameraLayer({
   const translationItems = useMemo(
     () =>
       entries
+        // 他の通貨の印のある行は、価格の行から文字の行に変わるだけで、翻訳に出す文は増やさない（外へ送る文を増やさない）
+        .filter((entry) => entry.kind === 'price' || !lineHasForeignCurrencyMarker(entry.text, currency))
         .map((entry) => (entry.kind === 'price' ? entry.label : entry.text))
         .filter((text): text is string => text != null)
         .map((text) => ({
           text,
           sourceLanguage: resolveSourceLanguageForText(text, sourceLanguage, targetLanguage),
         })),
-    [entries, sourceLanguage, targetLanguage],
+    [entries, sourceLanguage, targetLanguage, currency],
   );
 
   const { lookup, notice, activate } = useSceneTranslationQueue({

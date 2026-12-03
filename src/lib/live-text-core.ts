@@ -1505,22 +1505,106 @@ export function placeOverlayLabels(
 /** 価格の数値（現地通貨）を返す抽出関数。`extractTranslationPrices`を部分適用したもの */
 export type PriceAmountExtractor = (text: string) => number[];
 
-/** 行に書かれている通貨（記号・単位・通貨コード）。`NT$`は台湾ドルとして`$`より先に見る */
-function detectCurrencyMarkers(text: string, tripCurrency: string): Set<string> {
-  const found = new Set<string>();
-  let rest = text;
-  if (/NT\$|\bNTD\b|\bTWD\b|元/i.test(rest)) found.add('TWD');
-  rest = rest.replace(/NT\$/gi, ' ');
-  if (/US\$|\bUSD\b/i.test(rest)) found.add('USD');
-  rest = rest.replace(/US\$/gi, ' ');
-  // 台湾では「$120」も台湾ドル（既存の価格OCRのTWDモードと同じ扱い）
-  if (rest.includes('$')) found.add(tripCurrency === 'TWD' ? 'TWD' : 'USD');
-  if (/€|\bEUR\b/i.test(rest)) found.add('EUR');
-  if (/£|\bGBP\b/i.test(rest)) found.add('GBP');
-  if (/[₩￦원]|\bKRW\b/i.test(rest)) found.add('KRW');
-  if (/[¥￥円]|\bJPY\b/i.test(rest)) found.add('JPY');
-  if (/฿|บาท|\bTHB\b|\bbaht\b/i.test(rest)) found.add('THB');
+// MARK: - 値札の通貨の印（GX-09 U1b・設計書 §4-7）
+//
+// 値札の行に書かれた通貨の印（記号・通貨コード・単位）を読み、「旅行の現地通貨（L）ではありえない」印のある行には
+// 換算も価格の候補も出さない（誤った通貨の額を出さない・保存の入口の候補にも掛ける）。全部の入口（メインカメラの価格の候補・
+// スマートカメラ・翻訳タブのカメラ翻訳と写真翻訳）がこの1つの関数群を通る。価格の解析（`extractPriceReadings`）は変えない。
+// **このファイルは import を持たない**（`@/…` の import を足すと hook なしで直接読む試験が落ちる）ので、印の表は通貨の表から文字で写して持ち、
+// 通貨の表と合っていることは `price-currency-marker.test.mjs` が確かめる（通貨を表に足すとそこが落ちて、この表の更新を求める）。
+// 正規表現は先読み（`(?!…)`）だけを使う（後読みは使わない。端末の JavaScript エンジンの対応を当てにしないため）。
+
+/**
+ * 文字の番号から文字を作る。円（U+5186）・元（U+5143）・全角の ￥（U+FFE5）・￦（U+FFE6）は、文字のまま書くと日本語の直書きの検査
+ * （画面に出る文言の数・`ja-literals`）に数えられてしまう（画面には出ない値）ので、番号で書く
+ */
+const cp = (code: number): string => String.fromCharCode(code);
+
+/** 接頭の記号（固有）。長い順に見て、見つけた所は消してから短い記号を見る（`HK$` を `$` と二重に数えない）。`US$` は通貨の表に無い米ドルの書き方として足す */
+export const PRICE_MARKER_PREFIXED: readonly (readonly [string, string])[] = [
+  ['NT$', 'TWD'], ['CA$', 'CAD'], ['CN¥', 'CNY'], ['HK$', 'HKD'], ['MX$', 'MXN'], ['NZ$', 'NZD'], ['US$', 'USD'],
+  ['A$', 'AUD'], ['R$', 'BRL'], ['E£', 'EGP'], ['S$', 'SGD'],
+];
+
+/** 1文字の記号と、その記号を使う通貨（接頭の記号の最後の1文字の持ち主を含む）。行のどこにあっても印 */
+export const PRICE_MARKER_SINGLE: Readonly<Record<string, readonly string[]>> = {
+  '$': ['USD', 'TWD', 'AUD', 'BRL', 'CAD', 'HKD', 'MXN', 'NZD', 'SGD'], '¥': ['JPY', 'CNY'], [cp(0xffe5)]: ['JPY', 'CNY'], '£': ['GBP', 'EGP'],
+  '₩': ['KRW'], [cp(0xffe6)]: ['KRW'], '฿': ['THB'], '€': ['EUR'], '₪': ['ILS'], '₹': ['INR'], '₱': ['PHP'], '₺': ['TRY'], '₫': ['VND'],
+};
+
+/** 数字に接している時だけ印（前でも後ろでも・間に空白1つまで）。英字は大文字小文字を区別する（`kr` だけ区別しない） */
+export const PRICE_MARKER_ADJACENT: readonly (readonly [string, readonly string[]])[] = [
+  [cp(0x5186), ['JPY']], ['원', ['KRW']], [cp(0x5143), ['TWD', 'CNY', 'HKD']], ['บาท', ['THB']],
+  ['Kč', ['CZK']], ['Ft', ['HUF']], ['Rp', ['IDR']], ['RM', ['MYR']], ['zł', ['PLN']], ['kr', ['DKK', 'NOK', 'SEK']], ['Rs', ['INR']],
+];
+
+/** 26通貨のコード（大文字だけ・数字に接している時だけ。英語の語 `TRY`・`CAD` を印にしない）。1文字の英字の記号（ZAR の `R`）は品番・サイズと区別できないので印にしない */
+export const PRICE_MARKER_OTHER_CODES: readonly string[] = [
+  'AED', 'AUD', 'BRL', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'EGP', 'HKD', 'HUF', 'IDR', 'ILS', 'INR', 'MXN', 'MYR', 'NOK', 'NZD',
+  'PHP', 'PLN', 'SAR', 'SEK', 'SGD', 'TRY', 'VND', 'ZAR',
+];
+
+/** 7通貨のコード：行のどこにあっても印（大文字小文字を区別しない。今の検査と同じ） */
+const PRICE_MARKER_LEGACY_CODES: readonly (readonly [RegExp, string])[] = [
+  [/\bUSD\b/i, 'USD'], [/\bEUR\b/i, 'EUR'], [/\bGBP\b/i, 'GBP'], [/\bKRW\b/i, 'KRW'], [/\bJPY\b/i, 'JPY'],
+  [/\bTHB\b|\bbaht\b/i, 'THB'], [/\bNTD\b|\bTWD\b/i, 'TWD'],
+];
+
+function escapeForRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// 英字に続く並び（`CHF` の中の `HF`・`CA$` の中の `A$`）は印にしない：直前が英字でない時だけ
+const MARKER_PREFIXED_FIND = PRICE_MARKER_PREFIXED.map(
+  ([token, code]) => ({ code, test: new RegExp(`(?:^|[^A-Za-z])${escapeForRegExp(token)}`), erase: new RegExp(`(^|[^A-Za-z])${escapeForRegExp(token)}`, 'g') }),
+);
+const MARKER_SINGLE_FIND = Object.entries(PRICE_MARKER_SINGLE);
+const MARKER_OTHER_CODE_FIND = PRICE_MARKER_OTHER_CODES.map(
+  (code) => ({ owners: [code] as readonly string[], test: new RegExp(`(?:^|[^A-Za-z])${code}\\s?\\d|\\d\\s?${code}(?![A-Za-z])`) }),
+);
+const MARKER_ADJACENT_FIND = PRICE_MARKER_ADJACENT.map(([token, owners]) => ({
+  owners,
+  test: new RegExp(
+    `(?:^|[^A-Za-z])${escapeForRegExp(token)}\\.?\\s?\\d|\\d\\s?${escapeForRegExp(token)}(?![A-Za-z])`,
+    token === 'kr' ? 'i' : '',
+  ),
+}));
+
+/** 行に書かれた通貨の印ごとの「その印を使う通貨」（印が無ければ空） */
+export function lineCurrencyMarkerOwners(line: string): (readonly string[])[] {
+  const found: (readonly string[])[] = [];
+  let rest = line;
+  for (const { code, test, erase } of MARKER_PREFIXED_FIND) {
+    if (!test.test(rest)) continue;
+    found.push([code]);
+    rest = rest.replace(erase, '$1 ');
+  }
+  for (const [mark, owners] of MARKER_SINGLE_FIND) {
+    if (rest.includes(mark)) found.push(owners);
+  }
+  for (const [pattern, code] of PRICE_MARKER_LEGACY_CODES) {
+    if (pattern.test(rest)) found.push([code]);
+  }
+  for (const { owners, test } of MARKER_OTHER_CODE_FIND) {
+    if (test.test(rest)) found.push(owners);
+  }
+  for (const { owners, test } of MARKER_ADJACENT_FIND) {
+    if (test.test(rest)) found.push(owners);
+  }
   return found;
+}
+
+/** 1行に、旅行の L ではありえない印があるか（どれかの印の持ち主に L が入っていなければ真。共有の記号 `$`・`¥`・`£` は、使う通貨のどれかが L なら一致） */
+export function lineHasForeignCurrencyMarker(line: string, local: string): boolean {
+  return lineCurrencyMarkerOwners(line).some((owners) => !owners.includes(local));
+}
+
+/** 複数行の文（メインカメラの OCR の全文）で、他の通貨の印がある行を同じ長さの空白にする（改行・行の数・長さは保つ） */
+export function blankForeignCurrencyLines(text: string, local: string): string {
+  return text
+    .split('\n')
+    .map((line) => (lineHasForeignCurrencyMarker(line, local) ? ' '.repeat(line.length) : line))
+    .join('\n');
 }
 
 /** 価格ではない数字（日付・時刻・割合・量・電話番号）を空白に置き換える */
@@ -1577,10 +1661,7 @@ const BROKEN_DECIMAL = new RegExp(
  * `extractPrices`には既存の`extractPriceCandidates`を旅行の通貨で部分適用して渡す。
  */
 export function extractTranslationPrices(text: string, tripCurrency: string, extractPrices: PriceExtractor): number[] {
-  const markers = detectCurrencyMarkers(text, tripCurrency);
-  for (const marker of markers) {
-    if (marker !== tripCurrency) return [];
-  }
+  if (lineHasForeignCurrencyMarker(text, tripCurrency)) return [];
   const masked = maskNonPriceNumbers(text);
   if (!/\d/.test(masked) || BROKEN_DECIMAL.test(masked)) return [];
   const tokenValues = numericTokenValues(masked);

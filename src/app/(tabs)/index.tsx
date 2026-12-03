@@ -39,6 +39,7 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow, spacing, statusColor, typography } from '@/theme/tokens';
 import { convert } from '@/utils/currency';
 import { extractMemoLines, extractPriceCandidates } from '@/utils/extract-prices';
+import { blankForeignCurrencyLines } from '@/lib/live-text-core';
 import { ocrFailView } from '@/utils/ocr-fail-view';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import {
@@ -639,7 +640,8 @@ export default function CameraScreen() {
     const readCurrency = currencyForDisplay; // 読み取りに使う通貨。結果に持たせ、案内の文の出し分けでも同じ値を使う
     const newResult = {
       raw,
-      prices: extractPriceCandidates(raw, readCurrency),
+      // 旅行の現地通貨ではありえない通貨の印（€・US$・CHF など）のある行は価格の候補にしない（押して保存する誤りを防ぐ）。メモの候補は変えない
+      prices: extractPriceCandidates(blankForeignCurrencyLines(raw, readCurrency), readCurrency),
       memoLines: extractMemoLines(raw),
       currency: readCurrency,
     };
