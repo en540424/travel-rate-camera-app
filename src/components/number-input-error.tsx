@@ -12,14 +12,19 @@ import type { NumberInputResult } from '@/utils/decimal-input';
  * GX-18 G1 commit A（決め D16・設計書 §2-3-2）：桁区切りの形の入力は、読める2通り（`result.readings`）を出して
  * 直し方が分かる文にする。2通りの目に見える形は `readings.decimal` の有無で分かれる（整数だけの欄の判定は要らない）
  */
-export function numberInputErrorMessage(result: NumberInputResult, t: TypedTranslator): string | null {
+export function numberInputErrorMessage(
+  result: NumberInputResult,
+  t: TypedTranslator,
+  /** 整数だけの欄（円・ウォン等の金額・予算）。小数の読み（`{decimal}`）を勧めない（予算欄の `1,980` に「1.98」を勧めない） */
+  integerOnly = false,
+): string | null {
   if (result.ok) return null;
   const readings = result.readings;
   switch (result.error) {
     case 'ambiguous':
       // 曖昧は桁区切りの形の時だけ起きる（`readings` は必ず付く）。付いていない時は読めない入力と同じ文にする
       if (readings == null) return t('numberInput.error.invalid');
-      return readings.decimal == null
+      return readings.decimal == null || integerOnly
         ? t('numberInput.error.ambiguousInteger', { integer: readings.integer })
         : t('numberInput.error.ambiguous', { integer: readings.integer, decimal: readings.decimal });
     case 'invalid':
@@ -51,17 +56,18 @@ export function hasNumberInputError(result: NumberInputResult): boolean {
 /** 入力欄の下の1行（読めない入力の時だけ出る） */
 export function NumberInputError({
   result,
+  integerOnly = false,
   style,
 }: {
   result: NumberInputResult;
-  /** 使わない（G1 commit A で、文は `result.readings` で決まるようになった）。呼び手の書き換えを避けるため型に残す */
+  /** 使わない（文は `result.readings` で決まる）。呼び手の書き換えを避けるため型に残す */
   text?: string;
-  /** 同上（整数だけの欄の判定は `readings.decimal` の有無になった） */
+  /** 整数だけの欄。小数の読みを勧めない */
   integerOnly?: boolean;
   style?: StyleProp<TextStyle>;
 }) {
   const t = useT();
-  const message = numberInputErrorMessage(result, t);
+  const message = numberInputErrorMessage(result, t, integerOnly);
   if (message == null) return null;
   return <ThemedText style={[styles.error, style]}>{message}</ThemedText>;
 }

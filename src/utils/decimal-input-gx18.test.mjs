@@ -22,8 +22,10 @@ import { test } from 'node:test';
 import {
   acceptAmountTextChange,
   amountInputMaxLength,
+  formatNumberForInput,
   parseBudgetInput,
   parseEditAmountText,
+  parseEditBudgetText,
   parseNumberInput,
 } from './decimal-input.ts';
 
@@ -130,13 +132,14 @@ function isGroupingShapeSingle(s) {
   return m != null && m[3].length === 3 && /^[1-9]\d{0,2}$/.test(m[1].replace(/^0+/, ''));
 }
 
-function modelReadings(text, D, m) {
+/** 勧める小数の読みは、同じ欄で値になる時だけ（桁を超える読み・D16 で弾かれる桁区切りの形の読み〈小数が末尾の0を除いて3桁〉は null） */
+function modelReadings(text, D, m, rejectsGrouping) {
   const mt = /^(\d*)([.,])(\d*)$/.exec(text.trim());
   const head = mt[1].replace(/^0+/, '');
   const integer = (head + mt[3]).replace(/^0+/, '') || '0';
   const frac = mt[3].replace(/0+$/, '');
-  const decimal = m != null && frac.length > m ? null : `${head}${frac ? D + frac : ''}`;
-  return { integer, decimal };
+  const valid = !(m != null && frac.length > m) && !(rejectsGrouping && frac.length === 3);
+  return { integer, decimal: valid ? `${head}${frac ? D + frac : ''}` : null };
 }
 
 function modelParse(field, text, d) {
@@ -159,7 +162,7 @@ function modelParse(field, text, d) {
     fracPart = s.slice(i + 1);
     if (intPart === '' && fracPart === '') return { ok: false, error: 'invalid' };
     if (isGroupingShapeSingle(s)) {
-      const readings = modelReadings(s, D, m);
+      const readings = modelReadings(s, D, m, rejectsGrouping);
       // 規則1：区切り ≠ 端末の小数点 → 曖昧（どの欄でも）
       if (seps !== D) return { ok: false, error: 'ambiguous', readings };
       // 規則2：金額欄・予算欄（D16）
@@ -401,14 +404,14 @@ test('readings：桁区切りの形の曖昧・tooManyDecimals だけに付く�
 // ─── エラーの文（§2-3-2）──────────────────────────────────────────────────
 
 /** `components/number-input-error.tsx` の `numberInputErrorMessage` と同じ組み立て（下の静的テストが同じ形であることを確かめる） */
-function messageFor(result, lang) {
+function messageFor(result, lang, integerOnly = false) {
   const t = (key, params) => translate(DICTIONARIES, lang, key, params);
   if (result.ok) return null;
   const readings = result.readings;
   switch (result.error) {
     case 'ambiguous':
       if (readings == null) return t('numberInput.error.invalid');
-      return readings.decimal == null
+      return readings.decimal == null || integerOnly
         ? t('numberInput.error.ambiguousInteger', { integer: readings.integer })
         : t('numberInput.error.ambiguous', { integer: readings.integer, decimal: readings.decimal });
     case 'tooManyDecimals': {
@@ -454,16 +457,17 @@ test('エラーの文（ja・設計書 §2-3-2 の例）：読める2通りを�
   }
 });
 
-test('静的：number-input-error.tsx は readings で文を選ぶ（integerOnly を `numberInputErrorMessage` に渡さない・ambiguousExample を使わない）', () => {
+test('静的：number-input-error.tsx は readings で文を選び、整数だけの欄（integerOnly）では小数の読みを勧めない（ambiguousExample を使わない）', () => {
   const src = readFileSync(join(import.meta.dirname, '..', 'components', 'number-input-error.tsx'), 'utf8');
   ok(!/ambiguousExample/.test(src));
-  ok(/export function numberInputErrorMessage\(result: NumberInputResult, t: TypedTranslator\)/.test(src));
+  ok(/export function numberInputErrorMessage\(\s*result: NumberInputResult,\s*t: TypedTranslator,\s*[^)]*integerOnly = false,\s*\): string \| null/.test(src));
+  ok(/readings\.decimal == null \|\| integerOnly/.test(src));
+  ok(/numberInputErrorMessage\(result, t, integerOnly\)/.test(src));
   ok(/numberInput\.error\.ambiguous', \{ integer: readings\.integer, decimal: readings\.decimal \}/.test(src));
   ok(/numberInput\.error\.ambiguousInteger', \{ integer: readings\.integer \}/.test(src));
   ok(/numberInput\.error\.groupingHint', \{ integer: readings\.integer \}/.test(src));
-  ok(/readings\.decimal == null/.test(src));
   const edit = readFileSync(join(import.meta.dirname, '..', 'app', '(tabs)', 'history', 'item-edit.tsx'), 'utf8');
-  ok(/numberInputErrorMessage\(editAmount\.parsed, t\)/.test(edit));
+  ok(/numberInputErrorMessage\(\s*editAmount\.parsed,\s*t,\s*amountKeyboard\([\s\S]*?\)\.keyboardType === 'number-pad',?\s*\)/.test(edit));
   const dec = readFileSync(join(import.meta.dirname, 'decimal-input.ts'), 'utf8');
   ok(!/ambiguousExample/.test(dec));
   ok(!/^\s*import\s/m.test(dec), 'decimal-input.ts は値の import を持たない');
@@ -638,4 +642,217 @@ test('1文字ずつ打つ流れ：USD の金額欄で `12.34` の後の「5」�
   // 貼り付け（2文字以上の変化）は入れて、欄の下に理由を出す
   equal(acceptAmountTextChange('', '15.000', o0), true);
   equal(parseNumberInput('15.000', { kind: 'amount', decimalSeparator: null, maxFractionDigits: 0 }).error, 'ambiguous');
+});
+
+// ─── 検品の指摘 中1：文が勧める文字列は、同じ欄・同じ端末の小数点で必ず値になる ───────────────────
+
+/** 欄ごとの入口（記録の編集で金額を触った時＝桁を渡す）。レート欄は対象外の指定だが、規則の確認として一緒に流す */
+const READING_FIELDS = {
+  budget: (s, d) => parseBudgetInput(s, d).parsed,
+  amt0: (s, d) => parseNumberInput(s, { kind: 'amount', decimalSeparator: d, maxFractionDigits: 0 }),
+  amt2: (s, d) => parseNumberInput(s, { kind: 'amount', decimalSeparator: d, maxFractionDigits: 2 }),
+  amt3: (s, d) => parseNumberInput(s, { kind: 'amount', decimalSeparator: d, maxFractionDigits: 3 }),
+  editTouched: (s, d) => parseEditAmountText(s, d, 2).parsed,
+  rate: (s, d) => parseNumberInput(s, { kind: 'rate', decimalSeparator: d }),
+};
+
+/** 桁区切りの形の全部（前：先頭の0つきを含む・後：000〜999）× 区切り `.` `,` */
+function* groupingShapes(heads) {
+  for (const head of heads) for (let k = 0; k < 1000; k++) for (const sep of ['.', ',']) yield `${head}${sep}${String(k).padStart(3, '0')}`;
+}
+const SAMPLE_HEADS = [
+  ...Array.from({ length: 9 }, (_, i) => String(i + 1)),
+  '10', '11', '19', '20', '50', '99',
+  ...Array.from({ length: 25 }, (_, i) => String(100 + i * 37)), // 100〜988（3桁）
+  '999', '01', '001', '0999', '012',
+];
+
+test('中1：桁区切りの形のエラーが文に出す {integer}・{decimal} を同じ欄へ入れると値になる（欄 6種 × 端末の小数点 3種）', (t) => {
+  let strs = 0;
+  let checked = 0;
+  let violations = 0;
+  let noReadings = 0;
+  let decimalNull = 0;
+  const examples = [];
+  for (const s of groupingShapes(SAMPLE_HEADS)) {
+    strs += 1;
+    const digits = s.replace(/\D/g, '').replace(/^0+/, '');
+    for (const [field, run] of Object.entries(READING_FIELDS)) {
+      for (const d of DS) {
+        const r = run(s, d);
+        if (r.ok) continue; // レート欄の値になる組
+        if (r.readings == null) {
+          noReadings += 1;
+          continue;
+        }
+        checked += 1;
+        // 整数の読み：同じ欄で値になり、区切りを除いた数
+        const ri = run(r.readings.integer, d);
+        if (!ri.ok || ri.value !== Number(digits)) {
+          violations += 1;
+          examples.push(`${s} ${field} D=${d} integer=${r.readings.integer}`);
+        }
+        // 小数の読み：null でなければ同じ欄で値になり、端末の小数点で書かれていて、元の文字列を小数として読んだ値と同じ
+        if (r.readings.decimal == null) {
+          decimalNull += 1;
+          continue;
+        }
+        const rd = run(r.readings.decimal, d);
+        const expected = Number(s.replace(',', '.'));
+        if (!rd.ok || !Object.is(rd.value, expected) || r.readings.decimal.includes(d === ',' ? '.' : ',')) {
+          violations += 1;
+          examples.push(`${s} ${field} D=${d} decimal=${r.readings.decimal}`);
+        }
+      }
+    }
+  }
+  t.diagnostic(`桁区切りの形 ${strs} 文字列 × 欄 6 × 端末の小数点 3：検査 ${checked} 組・違反 ${violations}・readings 無し ${noReadings}・小数の読みが null ${decimalNull}`);
+  deepEqual(examples.slice(0, 5), []);
+  equal(violations, 0);
+  // 金額欄・予算欄の桁区切りの形のエラーには、必ず readings が付く（付かないと文が invalid の側になる）
+  equal(noReadings, 0);
+  ok(checked > 200000 && decimalNull > 1000, `${checked} ${decimalNull}`);
+});
+
+test('中1：全組（文字の組の総当たり）でも、readings の文字列は同じ欄で値になる', () => {
+  let checked = 0;
+  const bad = [];
+  for (const s of strings(['0', '1', '5', '.', ','], 7)) {
+    for (const [field, run] of Object.entries(READING_FIELDS)) {
+      for (const d of DS) {
+        const r = run(s, d);
+        if (r.ok || r.readings == null) continue;
+        checked += 1;
+        for (const text of [r.readings.integer, r.readings.decimal]) {
+          if (text != null && !run(text, d).ok) bad.push(`${JSON.stringify(s)} ${field} D=${d} ${text}`);
+        }
+      }
+    }
+  }
+  deepEqual(bad.slice(0, 5), []);
+  ok(checked > 10000, String(checked));
+});
+
+test('中1：検品の再現（予算 `1.234`・`1,980`、3桁の通貨の欄）：行き止まりの文を出さない', () => {
+  const b = (s, d = null) => parseBudgetInput(s, d).parsed;
+  // 予算 `1.234`（端末の小数点 null）：小数の読み `1.234` は同じ欄で弾かれるので勧めない
+  deepEqual(b('1.234').readings, { integer: '1234', decimal: null });
+  equal(messageFor(b('1.234'), 'ja'), '桁区切りを入れずに「1234」のように入力してください');
+  equal(messageFor(b('1.234'), 'ja', true), '桁区切りを入れずに「1234」のように入力してください');
+  // 予算 `1,980`：小数の読み `1.98` は値になるが、整数だけの欄（integerOnly）では勧めない
+  deepEqual(b('1,980').readings, { integer: '1980', decimal: '1.98' });
+  equal(messageFor(b('1,980'), 'ja'), '「1980」か「1.98」のどちらかの形で入力してください（桁区切りは入れません）');
+  equal(messageFor(b('1,980'), 'ja', true), '桁区切りを入れずに「1980」のように入力してください');
+  // 3桁の通貨の欄：`1.234` の小数の読みは同じ欄で弾かれる・`1.500` は `1.5`
+  const a3 = (s, d = null) => parseNumberInput(s, { kind: 'amount', decimalSeparator: d, maxFractionDigits: 3 });
+  deepEqual(a3('1.234').readings, { integer: '1234', decimal: null });
+  deepEqual(a3('1.500').readings, { integer: '1500', decimal: '1.5' });
+  deepEqual(a3('1,500', ',').readings, { integer: '1500', decimal: '1,5' });
+  // 2桁の通貨：`1.234` は今までの tooManyDecimals（decimal は null）・`12.340` は `12.34`
+  deepEqual(parseNumberInput('1.234', { kind: 'amount', decimalSeparator: null, maxFractionDigits: 2 }).readings, { integer: '1234', decimal: null });
+  deepEqual(parseNumberInput('12.340', { kind: 'amount', decimalSeparator: null, maxFractionDigits: 2 }).readings, { integer: '12340', decimal: '12.34' });
+});
+
+test('中1：整数だけの欄（integerOnly）の文に小数の読み {decimal} は出ない（予算欄の桁区切りの形の全部 × 全言語）', () => {
+  for (const s of groupingShapes(SAMPLE_HEADS)) {
+    for (const d of DS) {
+      const r = READING_FIELDS.budget(s, d);
+      equal(r.ok, false);
+      for (const lang of ['ja', 'en', 'fr']) {
+        const expected = translate(DICTIONARIES, lang, 'numberInput.error.ambiguousInteger', { integer: r.readings.integer });
+        if (messageFor(r, lang, true) !== expected) throw new Error(`${s} D=${d} ${lang}`);
+      }
+    }
+  }
+});
+
+// ─── 検品の指摘 中2：保存済みの予算の編集（初期値と同じ文字列の間は D16 を掛けない）───────────────────
+
+test('中2：1〜999 に小数3桁を付けた予算（999,000 個）は、初期値にして触らずに解析すると全部が元の値で ok（端末の小数点 3種）', (t) => {
+  let checked = 0;
+  let violations = 0;
+  const examples = [];
+  for (let i = 1; i <= 999; i++) {
+    for (let k = 0; k < 1000; k++) {
+      const value = Number(`${i}.${String(k).padStart(3, '0')}`);
+      for (const d of DS) {
+        const initial = formatNumberForInput(value, d);
+        const r = parseEditBudgetText(initial, initial, d);
+        checked += 1;
+        if (!r.ok || !r.parsed.ok || !Object.is(r.value, value) || !Object.is(r.parsed.value, value)) {
+          violations += 1;
+          if (examples.length < 5) examples.push(`${value} D=${d} initial=${initial}`);
+        }
+      }
+    }
+  }
+  t.diagnostic(`予算 999,000 個 × 端末の小数点 3種 = ${checked} 組・違反 ${violations}`);
+  deepEqual(examples, []);
+  equal(checked, 2997000);
+});
+
+test('中2：触って文字列が変わったら D16 を掛ける。初期値と同じ文字列へ戻したら ok', () => {
+  for (const d of DS) {
+    const initial = formatNumberForInput(1.234, d); // 桁区切りの形
+    const typed = (s) => parseEditBudgetText(s, initial, d);
+    equal(typed(initial).ok, true);
+    // 触って同じ形を打ち直した（別の桁区切りの形・末尾の空白・同じ形の別の数）→ D16 のエラー
+    for (const s of [formatNumberForInput(2.345, d), `${initial} `, formatNumberForInput(1.5, d) + '0', formatNumberForInput(60.0001, d).replace(/\d$/, '') ]) {
+      const r = typed(s);
+      const gshape = isGroupingShapeSingle(s);
+      equal(r.ok, !gshape ? r.ok : false, `${JSON.stringify(s)} D=${d}`);
+    }
+    equal(typed(formatNumberForInput(2.345, d)).parsed.error, 'ambiguous');
+    equal(typed(`${initial} `).parsed.error, 'ambiguous');
+    // 消して打ち直して、初期値と同じ文字列へ戻した → ok（保存済みの値のまま）
+    equal(typed('').ok, true); // 空欄は予算 0（今までどおり）
+    deepEqual([typed(initial).ok, typed(initial).value], [true, 1.234]);
+    // 触って桁区切りの形でない形にした → ok
+    deepEqual(typed(formatNumberForInput(1.23, d)).parsed, { ok: true, value: 1.23 });
+  }
+  // 初期値が空（作成の画面と同じ・予算 0 の旅行）：触ると D16 を掛ける
+  equal(parseEditBudgetText('1.234', '', null).ok, false);
+  equal(parseEditBudgetText('', '', null).ok, true);
+  deepEqual([parseEditBudgetText('', '', null).ok, parseEditBudgetText('', '', null).value], [true, 0]);
+});
+
+test('中2：触って文字列が変わった時は parseBudgetInput と全組で同じ（文字の組の総当たり）', () => {
+  let checked = 0;
+  for (const s of strings(['0', '1', '5', '.', ','], 6)) {
+    for (const d of DS) {
+      for (const initial of ['', '1.234', '60']) {
+        if (s === initial) continue;
+        const a = parseEditBudgetText(s, initial, d);
+        const b = parseBudgetInput(s, d);
+        checked += 1;
+        if (!identical(a.parsed, b.parsed) || a.ok !== b.ok || a.value !== b.value) throw new Error(`${JSON.stringify(s)} ${initial} D=${d}`);
+      }
+    }
+  }
+  ok(checked > 50000, String(checked));
+});
+
+test('中2：初期値と同じ文字列の間は、今までの予算欄（D16 なし）と全組で同じ', () => {
+  // 初期値＝入力が同じ文字列の間は HEAD の parseBudgetInput（groupingShape なし）と結果が同じ
+  let checked = 0;
+  for (const s of strings(['0', '1', '5', '.', ','], 7)) {
+    for (const d of DS) {
+      const a = parseEditBudgetText(s, s, d);
+      const h = headParse(s, { kind: 'amount', decimalSeparator: d });
+      checked += 1;
+      if (!sameAsHead(a.parsed, h)) throw new Error(`${JSON.stringify(s)} D=${d}`);
+    }
+  }
+  ok(checked > 290000, String(checked));
+});
+
+test('静的：trip-edit は parseEditBudgetText を呼ぶだけ（予算の解析の呼び方だけ）・trip-create は parseBudgetInput のまま', () => {
+  const edit = readFileSync(join(import.meta.dirname, '..', 'app', 'trip-edit.tsx'), 'utf8');
+  ok(/parseEditBudgetText\(budget, initialBudget, decimalSeparator\)/.test(edit));
+  ok(!/parseBudgetInput/.test(edit));
+  ok(/setInitialBudget\(savedBudgetText\)/.test(edit));
+  ok(/setBudget\(savedBudgetText\)/.test(edit));
+  const create = readFileSync(join(import.meta.dirname, '..', 'app', 'trip-create.tsx'), 'utf8');
+  ok(/parseBudgetInput\(/.test(create));
+  ok(!/parseEditBudgetText/.test(create));
 });

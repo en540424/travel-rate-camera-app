@@ -16,7 +16,7 @@ import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { homeSymbol } from '@/utils/format';
 import { tripHomeCurrency } from '@/utils/home-currency-core';
-import { deviceDecimalSeparator, formatNumberForInput, parseBudgetInput, parseNumberInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator, formatNumberForInput, parseEditBudgetText, parseNumberInput } from '@/utils/decimal-input';
 import { NumberInputError } from '@/components/number-input-error';
 import { initialRateDrafts, rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
 import { useT } from '@/i18n';
@@ -38,6 +38,8 @@ export default function TripEditScreen() {
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const [rate, setRate] = useState('');
   const [budget, setBudget] = useState('');
+  // 開いた時に欄へ入れた予算の文字列。同じ間は D16 を掛けず、保存済みの値をそのまま保存し直せる
+  const [initialBudget, setInitialBudget] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [makeActive, setMakeActive] = useState(false);
@@ -80,7 +82,9 @@ export default function TripEditScreen() {
       const savedRateText = formatNumberForInput(trip.manual_rate, deviceDecimalSeparator());
       setRate(savedRateText);
       rateDraftsRef.current = initialRateDrafts(trip.base_currency, savedRateText);
-      setBudget(formatNumberForInput(trip.budget_jpy, deviceDecimalSeparator()));
+      const savedBudgetText = formatNumberForInput(trip.budget_jpy, deviceDecimalSeparator());
+      setBudget(savedBudgetText);
+      setInitialBudget(savedBudgetText);
       setStartDate(trip.started_at ?? '');
       setEndDate(trip.ended_at ?? '');
       setMakeActive(trip.is_active === 1);
@@ -121,7 +125,7 @@ export default function TripEditScreen() {
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は保存しない。欄の下に理由を出す）
   const decimalSeparator = deviceDecimalSeparator();
   const rateParse = parseNumberInput(rate, { kind: 'rate', decimalSeparator });
-  const budgetInput = parseBudgetInput(budget, decimalSeparator);
+  const budgetInput = parseEditBudgetText(budget, initialBudget, decimalSeparator);
   const budgetParse = budgetInput.parsed;
   // 予算は空欄なら 0（今までどおり）。読めない入力の時は作成・保存できない（黙って 0 や途中の値にしない）
   const budgetOk = budgetInput.ok;

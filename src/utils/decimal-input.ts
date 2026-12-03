@@ -78,25 +78,29 @@ export const MAX_SIGNIFICANT_DIGITS = 17;
 
 const GROUP_HEAD = /^[1-9]\d{0,2}$/;
 
+type ParseOptions = {
+  kind: NumberInputKind;
+  decimalSeparator: DecimalSeparator | null;
+  /**
+   * 金額の小数の桁の上限（入れる通貨の桁＝`CURRENCIES[code].decimals`。2026-12-02 の実機の不整合の修正）。
+   * 末尾の0は数えない（`12.340` は 2桁）。超える入力は丸めも切り捨てもせず `tooManyDecimals`（保存・換算へ流さない）。
+   * 省略時は制限しない（レート・予算は今のまま）
+   */
+  maxFractionDigits?: number;
+  /**
+   * D16：桁区切りの形の扱い。省略時は `maxFractionDigits` を渡した時 `reject`・渡さない時 `byDevice`
+   * （予算欄だけ `maxFractionDigits` を持たないので `reject` を明示する）
+   */
+  groupingShape?: GroupingShapeMode;
+};
+
 /** 数値入力の文字列を読む。前後の空白は無視する（`parseFloat` も先頭の空白を読み飛ばす） */
-export function parseNumberInput(
-  text: string,
-  options: {
-    kind: NumberInputKind;
-    decimalSeparator: DecimalSeparator | null;
-    /**
-     * 金額の小数の桁の上限（入れる通貨の桁＝`CURRENCIES[code].decimals`。2026-12-02 の実機の不整合の修正）。
-     * 末尾の0は数えない（`12.340` は 2桁）。超える入力は丸めも切り捨てもせず `tooManyDecimals`（保存・換算へ流さない）。
-     * 省略時は制限しない（レート・予算は今のまま）
-     */
-    maxFractionDigits?: number;
-    /**
-     * D16：桁区切りの形の扱い。省略時は `maxFractionDigits` を渡した時 `reject`・渡さない時 `byDevice`
-     * （予算欄だけ `maxFractionDigits` を持たないので `reject` を明示する）
-     */
-    groupingShape?: GroupingShapeMode;
-  },
-): NumberInputResult {
+export function parseNumberInput(text: string, options: ParseOptions): NumberInputResult {
+  return parseCore(text, options, true);
+}
+
+/** `withReadings` が偽の時は `readings` を作らない（`readings` の「勧める文字列が値になるか」の検査が、自分を呼び直さないため） */
+function parseCore(text: string, options: ParseOptions, withReadings: boolean): NumberInputResult {
   if (typeof text !== 'string') return { ok: false, error: 'invalid' };
   const s = text.trim();
   if (s === '') return { ok: false, error: 'empty' };
@@ -118,17 +122,17 @@ export function parseNumberInput(
     const groupingShape = fracPart.length === 3 && GROUP_HEAD.test(intPart.replace(/^0+/, ''));
     if (groupingShape) {
       const device = options.decimalSeparator ?? '.';
-      const readings = groupingReadings(intPart, fracPart, device, options.maxFractionDigits);
-      if (sep !== device) return { ok: false, error: 'ambiguous', readings };
+      const readings = withReadings ? groupingReadings(intPart, fracPart, device, options) : undefined;
+      if (sep !== device) return { ok: false, error: 'ambiguous', ...(readings && { readings }) };
       // D16：金額欄・予算欄では、端末の小数点と同じ記号でも値にしない
       const mode = options.groupingShape ?? (options.maxFractionDigits != null ? 'reject' : 'byDevice');
       if (mode === 'reject') {
         const m = options.maxFractionDigits;
         // 小数として読むと通貨の桁を超える物は、今までどおり `tooManyDecimals`（打つ時の守りが今と同じに動く）
         if (m != null && fracPart.replace(/0+$/, '').length > m) {
-          return { ok: false, error: 'tooManyDecimals', maxFractionDigits: m, readings };
+          return { ok: false, error: 'tooManyDecimals', maxFractionDigits: m, ...(readings && { readings }) };
         }
-        return { ok: false, error: 'ambiguous', readings };
+        return { ok: false, error: 'ambiguous', ...(readings && { readings }) };
       }
     }
   }
@@ -146,19 +150,24 @@ export function parseNumberInput(
   return { ok: true, value };
 }
 
-/** 桁区切りの形の文字列の、読める2通り（`GroupingReadings`）。`intPart`・`fracPart` は桁区切りの形（前が1〜999・後が3桁） */
+/**
+ * 桁区切りの形の文字列の、読める2通り（`GroupingReadings`）。`intPart`・`fracPart` は桁区切りの形（前が1〜999・後が3桁）。
+ * 規則（GX-18 G1 commit A の検品の指摘）：**エラーの文が勧める文字列は、同じ欄・同じ端末の小数点で必ず値になる**。
+ * 小数の読みは、同じ欄の解析（`options`）に通して値にならない時は `null`（予算欄の `1.234`・3桁の通貨の欄の `1.234`・
+ * 桁を超える読み）。整数の読みも同じ検査を通し、通らない時は `readings` 自体を付けない（文は `invalid` の側になる。起きない想定）
+ */
 function groupingReadings(
   intPart: string,
   fracPart: string,
   device: DecimalSeparator,
-  maxFractionDigits: number | undefined,
-): GroupingReadings {
+  options: ParseOptions,
+): GroupingReadings | undefined {
   const head = intPart.replace(/^0+/, '');
   const integer = `${head}${fracPart}`.replace(/^0+/, '') || '0';
+  if (!parseCore(integer, options, false).ok) return undefined;
   const frac = fracPart.replace(/0+$/, '');
-  const decimal =
-    maxFractionDigits != null && frac.length > maxFractionDigits ? null : `${head}${frac === '' ? '' : `${device}${frac}`}`;
-  return { integer, decimal };
+  const candidate = `${head}${frac === '' ? '' : `${device}${frac}`}`;
+  return { integer, decimal: parseCore(candidate, options, false).ok ? candidate : null };
 }
 
 /**
@@ -196,6 +205,23 @@ export function parseBudgetInput(
 ): { parsed: NumberInputResult; ok: boolean; value: number } {
   // 予算欄は通貨の桁を持たないまま、桁区切りの形を端末に関わらず値にしない（D16）
   const parsed = parseNumberInput(budget, { kind: 'amount', decimalSeparator, groupingShape: 'reject' });
+  if (parsed.ok) return { parsed, ok: true, value: parsed.value };
+  return { parsed, ok: parsed.error === 'empty', value: 0 };
+}
+
+/**
+ * 旅行の編集の予算欄を読む（GX-18 G1 commit A の検品の指摘）。欄の文字列が、開いた時に入れた初期値の文字列
+ * （保存済みの予算を `formatNumberForInput` で書いた物）と同じ間は、D16 を掛けずに今までどおり読む
+ * （保存済みの 1.234 を入れ直さずに名前だけ直して保存できる。記録の編集の `parseEditAmountText` と同じ考え）。
+ * 利用者が欄を触って文字列が変わったら D16（`parseBudgetInput`）を掛ける。作成の画面は初期値が空なので `parseBudgetInput` のまま
+ */
+export function parseEditBudgetText(
+  budget: string,
+  initialText: string,
+  decimalSeparator: DecimalSeparator | null,
+): { parsed: NumberInputResult; ok: boolean; value: number } {
+  if (budget !== initialText) return parseBudgetInput(budget, decimalSeparator);
+  const parsed = parseNumberInput(budget, { kind: 'amount', decimalSeparator });
   if (parsed.ok) return { parsed, ok: true, value: parsed.value };
   return { parsed, ok: parsed.error === 'empty', value: 0 };
 }
