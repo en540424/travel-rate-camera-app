@@ -10,8 +10,8 @@
 import { equal, deepEqual, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { deviceDecimalSeparator } from '../i18n/device-number-format.ts';
 import {
-  deviceDecimalSeparator,
   formatNumberForInput,
   MAX_SIGNIFICANT_DIGITS,
   parseNumberInput,
@@ -44,7 +44,9 @@ const DOT_FORM = /^\s*(\d*)\.?(\d*)\s*$/;
 // 先頭の0は除いて見る（`01,980` も桁区切りの形。Fable 5.2 の監査 S1）
 const groupingShape = (intPart, fracPart) => fracPart.length === 3 && /^[1-9]\d{0,2}$/.test(intPart.replace(/^0+/, ''));
 
-test('端末の小数点は GX-02 までは分からない（null）', () => {
+// GX-18 G1 commit B で書き換え：端末の小数点の読み取りは `src/i18n/device-number-format(.native).ts` へ移った。
+// Web・Node は常に null。iOS・Android は多言語の公開フラグが偽の間 null（`src/i18n/device-number-format.test.mjs` が実行して確かめる）
+test('端末の小数点：Web・Node は null（公開フラグが偽の本番の iOS・Android も null。device-number-format.test.mjs）', () => {
   equal(deviceDecimalSeparator(), null);
 });
 

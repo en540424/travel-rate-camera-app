@@ -1446,4 +1446,10 @@ export const th: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': 'ถ้าหมายถึง {integer} โปรดป้อนโดยไม่ใส่ตัวคั่นหลักพัน',
+
+  // --- rateCheck (GX18-G1b) ---
+  'rateCheck.title': 'โปรดตรวจสอบอัตราแลกเปลี่ยน',
+  'rateCheck.body': 'อัตรา {value} ที่คุณป้อนต่างจากตัวอย่าง {example} มาก โปรดตรวจสอบว่าตัวคั่นหลักพันและตำแหน่งจุดทศนิยมถูกต้อง',
+  'rateCheck.fix': 'แก้ไข',
+  'rateCheck.saveAnyway': 'บันทึกเลย',
 };

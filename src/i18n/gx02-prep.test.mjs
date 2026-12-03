@@ -102,7 +102,14 @@ test('GX-02 のネイティブ（2026-12-01）：iOS の言語のメニューは
     else process.env.TABIRATE_IOS_LANGUAGE_MENU = saved;
   }
   // 端末の小数点は #114 の着手条件（0桁の通貨の `1,980`）を決めるまで null のまま
-  ok(/export function deviceDecimalSeparator\(\): DecimalSeparator \| null \{\s*return null;\s*\}/.test(readFileSync('src/utils/decimal-input.ts', 'utf8')));
+  // （GX-18 G1 commit B で書き換え）#114 の着手条件は D16 で決めた（commit A）。端末の小数点は公開フラグの後ろに置く：
+  // フラグが偽（今の本番）なら `getLocales()` を呼ばずに null・真の時だけ端末の値。Web・Node は常に null（`device-number-format.test.mjs` が実行して確かめる）
+  const nativeFormat = readFileSync('src/i18n/device-number-format.native.ts', 'utf8').replace(/\r\n/g, '\n');
+  ok(nativeFormat.includes('inputDecimalSeparatorOf(MULTILINGUAL, MULTILINGUAL ? readLocalesSafely() : [])'), 'フラグが偽なら getLocales() を呼ばない');
+  ok(/export function deviceDecimalSeparator\(\): DecimalSeparator \| null \{\s*return null;\s*\}/.test(readFileSync('src/i18n/device-number-format.ts', 'utf8')), 'Web・Node は null');
+  ok(!/deviceDecimalSeparator/.test(readFileSync('src/utils/decimal-input.ts', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')), '純粋の decimal-input.ts は端末の値を読まない');
+  equal(L.inputDecimalSeparatorOf(false, [{ decimalSeparator: ',' }]), null);
+  equal(L.inputDecimalSeparatorOf(true, [{ decimalSeparator: ',' }]), ',');
   // 端末の言語は多言語が有効な時（今は開発の Build だけ）しか読まない。Web・Node は空を返す方の実装
   const index = readFileSync('src/i18n/index.ts', 'utf8');
   ok(index.includes('const native = MULTILINGUAL ? nativePreferredTags() : [];'), '多言語が無効なら getLocales() を呼ばない');

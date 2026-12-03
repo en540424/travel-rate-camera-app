@@ -1446,4 +1446,10 @@ export const de: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': 'Wenn du {integer} meinst, gib die Zahl ohne Tausendertrennzeichen ein.',
+
+  // --- rateCheck (GX18-G1b) ---
+  'rateCheck.title': 'Kurs prüfen',
+  'rateCheck.body': 'Der eingegebene Kurs {value} weicht stark vom Beispiel {example} ab. Prüfe, ob Tausendertrennzeichen und Dezimaltrennzeichen richtig gesetzt sind.',
+  'rateCheck.fix': 'Korrigieren',
+  'rateCheck.saveAnyway': 'Trotzdem speichern',
 };
