@@ -1,0 +1,334 @@
+/**
+ * PP-08 横断検索の画面の純粋関数（W-18。React・expo・DB・辞書の値に依らない。`node --test` で検証）。
+ * 設計書 §5-6（横断検索）・§6-2（権限の表の「横断検索」の行）・D-19（端末の中・AI なし・Pro+ の機能）。
+ *
+ * 画面（`app/proplus/search.tsx`）は結果を描くだけ。画面の判断（状態の決め・結果のまとめ・抜粋の切り出し・行き先・旅行の名前・古い結果を捨てる門）は、ここへ置く。
+ * **書き込みは1つも無い**（検索は読むだけ）：store の `apply`・`flow.run` を使わない。通信なし・AI なし。
+ *
+ * 画面の状態（`resolveSearchScreen`・上から順に最初に当たったもの。メモ・リスト・リマインダーの `resolveXxxScreen` と同じ考え）：
+ * 1. `hidden`：公開フラグ off。何も出さない（layout が戻す）
+ * 2. `loading`：読み込み中。**アクセスより先に見る**（読み込み中の失効した利用者は一時的に `upsell` に見える：§6-3 の 4）
+ * 3. `blocked`：読み込めない（理由つき）。PX-06 の途中（`deleteIncomplete`）も同じ扱い。中身は検索しない
+ * 4. `upsell`：Pro+ でなくデータも無い。画面を出さず、案内だけ（**検索の読み取りもしない**）
+ * 5. `ready`：検索できる。`full` と `read_only` の両方（検索は見るだけの機能：§6-2）。**保存の結果が分からない間（`saveUnknown`）も検索は止めない**
+ *    （メモリはひとつ前の状態に戻してあるので読める）。ただし最新の変更が反映されていない場合があるので、理由の案内（`notice`）を出す
+ *
+ * 範囲：**全部の旅行を横断する**（`searchProPlus` を `tripId` なしで呼ぶ）。結果の行に旅行の名前を出す（アーカイブ済みの旅行も `useAllTripNames` が引く）。
+ * 旅行に属さない日常の買い物は「日常」と出す。場所は旅行に固定されない（`Place.tripId` は最初に登録した旅行）ので、あれば名前を出し、無ければ出さない。
+ */
+import type { MessageKey, TypedTranslator } from '@/i18n';
+
+import type { ProPlusAccess } from './proplus-access-core';
+import { proPlusCapability } from './proplus-permissions-core';
+import { normalizeForSearch, searchNeedle, searchProPlus, type SearchGroup } from './proplus-search-core';
+import type { ProPlusBlockedReason, ProPlusLoadStatus, ProPlusStateV2 } from './proplus-v2-core';
+
+// ─── 画面の状態 ────────────────────────────────────────────────────────────────────
+
+export type SearchScreenInput = {
+  access: ProPlusAccess;
+  loadStatus: ProPlusLoadStatus;
+  /** store の `deleteIncomplete`（PX-06 の途中。データを使わない） */
+  deleteIncomplete: boolean;
+  /** store の `saveUnknown`（直前の保存の結果が分からない。メモリは前の状態） */
+  saveUnknown: boolean;
+};
+
+export type SearchNotice = 'saveUnknown';
+export const SEARCH_NOTICE_KEYS: Record<SearchNotice, MessageKey> = { saveUnknown: 'proplus.search.saveUnknown' };
+
+export type SearchScreenState =
+  | { kind: 'hidden' }
+  | { kind: 'loading' }
+  | { kind: 'blocked'; reason: ProPlusBlockedReason }
+  | { kind: 'upsell' }
+  | { kind: 'ready'; notice: SearchNotice | null };
+
+export function resolveSearchScreen(i: SearchScreenInput): SearchScreenState {
+  if (i.access === 'hidden') return { kind: 'hidden' };
+  if (i.loadStatus.status === 'loading') return { kind: 'loading' };
+  if (i.loadStatus.status === 'blocked') return { kind: 'blocked', reason: i.loadStatus.reason };
+  if (i.deleteIncomplete) return { kind: 'blocked', reason: 'read_error' };
+  if (!proPlusCapability(i.access, 'search').view) return { kind: 'upsell' };
+  return { kind: 'ready', notice: i.saveUnknown ? 'saveUnknown' : null };
+}
+
+// ─── 入力の間引きと、古い結果を捨てる門 ────────────────────────────────────────────────
+
+/** 入力の間引き（ミリ秒）。打つたびに全件を走査して固まらないよう、最後の入力からこの時間だけ待ってから検索する */
+export const SEARCH_DEBOUNCE_MS = 250;
+/** 検索欄の最大の文字数（コードポイントではなく UTF-16 の長さ。巨大な語で走査が重くならないための上限） */
+export const SEARCH_QUERY_MAX_LENGTH = 100;
+
+/**
+ * 画面が検索に使う語。**空・空白だけの語は、間引きを待たずに今すぐ空（検索しない）**にする（消した直後に前の結果が残らない）。
+ * それ以外は、間引きが終わった語（`settled`）
+ */
+export function pickSearchTerm(typed: string, settled: string): string {
+  return searchNeedle(typed) === '' ? '' : settled;
+}
+
+/** 記録のメモの読み取りをするか：画面が `ready`（`enabled`）で、語が空でない時だけ。`upsell` などでは DB を読まない */
+export function shouldSearchHistory(i: { enabled: boolean; term: string }): boolean {
+  return i.enabled && searchNeedle(i.term) !== '';
+}
+
+/**
+ * 最新の読み取りだけを受け取る門。`begin()` で券を受け取り、読み取りが終わった時に `isLatest(券)` が真の時だけ結果を使う
+ * （語が変わった後に、前の語の結果が遅れて届いても捨てる：A → B → A の入れ替わりでも、古い A の結果は B・新しい A の後に使わない）。
+ * `cancel()` は、語が空になった・画面を離れた時に、飛んでいる読み取りを全部無効にする
+ */
+export type LatestGate = { begin: () => number; isLatest: (ticket: number) => boolean; cancel: () => void };
+
+export function createLatestGate(): LatestGate {
+  let current = 0;
+  return {
+    begin: () => ++current,
+    isLatest: (ticket) => ticket === current,
+    cancel: () => { current++; },
+  };
+}
+
+/** 記録のメモの検索の結果（hook が持つ。画面へは `resolveHistorySearch` の形で渡す） */
+export type HistoryHit = { id: number; memo: string; trip_id: number | null; created_at: string; entry_date: string | null };
+export type HistoryDone =
+  | { term: string; ok: true; rows: HistoryHit[]; hasMore: boolean; scanCapped: boolean }
+  | { term: string; ok: false };
+
+export type HistorySearchState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'failed' }
+  | { status: 'ready'; rows: HistoryHit[]; hasMore: boolean; scanCapped: boolean };
+
+export const HISTORY_IDLE: HistorySearchState = { status: 'idle' };
+
+/**
+ * hook が覚えている「最後に使った結果」（`done`）と、今の語から、画面に渡す状態を決める。
+ * 読み取りをしない（`enabled` が偽・語が空）なら `idle`（前の結果を残さない）。今の語と同じ語の結果があれば `ready`／`failed`、無ければ `loading`
+ */
+export function resolveHistorySearch(i: { enabled: boolean; term: string; done: HistoryDone | null }): HistorySearchState {
+  if (!shouldSearchHistory(i)) return HISTORY_IDLE;
+  if (i.done === null || i.done.term !== i.term) return { status: 'loading' };
+  if (!i.done.ok) return { status: 'failed' };
+  return { status: 'ready', rows: i.done.rows, hasMore: i.done.hasMore, scanCapped: i.done.scanCapped };
+}
+
+// ─── 一致した所の前後の抜粋 ───────────────────────────────────────────────────────────
+
+/** 一致した所の前（コードポイント）・後ろ（一致の終わりから） */
+export const EXCERPT_BEFORE = 12;
+export const EXCERPT_AFTER = 28;
+
+/**
+ * `text` の、語（`needle`＝`searchNeedle` の結果）に一致した所の前後の短い抜粋。一致しなければ `null`。
+ * 一致の位置は**正規化した文字列**で見つかるが、正規化で長さが変わる（`㌔` は2文字・半角の `ｶﾞ` は1文字・`İ` の小文字は2文字）ので、
+ * そのまま元の文字列の位置にはできない。元の文字列の「先頭から k 文字」を正規化した長さは k に対して減らない（足した文字が前の文字に合わさっても減らない）ので、
+ * それを二分探索して、一致の始まり・終わりに当たる元のコードポイントの位置を求める。切り出しはコードポイント単位（絵文字を割らない）。
+ * 改行・連続する空白は1つの空白にし、切り出した端に `…` を付ける
+ */
+export function buildExcerpt(text: string, needle: string): string | null {
+  if (needle === '' || typeof text !== 'string') return null;
+  const normalized = normalizeForSearch(text);
+  const at = normalized.indexOf(needle);
+  if (at < 0) return null;
+  const cps = Array.from(text);
+  const lengthAt = (k: number): number => normalizeForSearch(cps.slice(0, k).join('')).length;
+  const smallest = (reached: (len: number) => boolean): number => {
+    let lo = 0;
+    let hi = cps.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (reached(lengthAt(mid))) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
+  };
+  const startCp = Math.max(0, smallest((len) => len > at) - 1);
+  const endCp = Math.max(startCp + 1, smallest((len) => len >= at + needle.length));
+  const from = Math.max(0, startCp - EXCERPT_BEFORE);
+  const to = Math.min(cps.length, endCp + EXCERPT_AFTER);
+  const body = cps.slice(from, to).join('').replace(/\s+/g, ' ').trim();
+  return `${from > 0 ? '…' : ''}${body}${to < cps.length ? '…' : ''}`;
+}
+
+// ─── 結果の行 ──────────────────────────────────────────────────────────────────────
+
+export type SearchGroupKind = 'events' | 'places' | 'notes' | 'listItems' | 'reminders' | 'attachments' | 'history';
+/** 結果の並び：設計書 §5-6 の対象の並び（予定・場所・メモ・持ち物と買い物・リマインダー・添付）の後に、記録のメモ */
+export const SEARCH_GROUP_ORDER: readonly SearchGroupKind[] = ['events', 'places', 'notes', 'listItems', 'reminders', 'attachments', 'history'];
+
+export const SEARCH_GROUP_HEADINGS: Record<SearchGroupKind, MessageKey> = {
+  events: 'proplus.search.group.events',
+  places: 'proplus.search.group.places',
+  notes: 'proplus.search.group.notes',
+  listItems: 'proplus.search.group.listItems',
+  reminders: 'proplus.search.group.reminders',
+  attachments: 'proplus.search.group.attachments',
+  history: 'proplus.search.group.history',
+};
+
+/** 行を押した時の行き先。**画面がまだ無い種類（予定・場所・添付）は `none`**（押せない行） */
+export type SearchTarget =
+  | { kind: 'none' }
+  | { kind: 'route'; pathname: SearchRoutePath; params: { id: string } };
+export type SearchRoutePath = '/proplus/notes-edit' | '/proplus/lists-edit' | '/proplus/reminders-edit' | '/proplus/item-detail';
+
+/**
+ * 行き先の表。メモ → `notes-edit`・リスト（持ち物・買い物）→ `lists-edit`・リマインダー → `reminders-edit`。
+ * 記録のメモ → 記録の詳細（`map.tsx` と同じ `/proplus/item-detail`：Pro+ の Stack の中で開き、戻ると検索）。
+ * 予定・場所・添付は、検索から開く画面がまだ無いので `none`（画面ができたらここへ足す）
+ */
+export function searchTargetFor(kind: SearchGroupKind, id: string | number): SearchTarget {
+  const key = String(id);
+  switch (kind) {
+    case 'notes': return { kind: 'route', pathname: '/proplus/notes-edit', params: { id: key } };
+    case 'listItems': return { kind: 'route', pathname: '/proplus/lists-edit', params: { id: key } };
+    case 'reminders': return { kind: 'route', pathname: '/proplus/reminders-edit', params: { id: key } };
+    case 'history': return { kind: 'route', pathname: '/proplus/item-detail', params: { id: key } };
+    case 'events':
+    case 'places':
+    case 'attachments': return { kind: 'none' };
+  }
+}
+
+/** 旅行の名前の引き当て（`useAllTripNames` の形。`ready` の時だけ名前を引く） */
+export type TripNamesInput = { status: 'idle' | 'loading' | 'ready' | 'failed'; trips: readonly { id: number; name: string }[] };
+
+/** 行に出す所属。`none`＝出さない（旅行を持たない場所・旅行の名前がまだ読めていない） */
+export type SearchScope =
+  | { kind: 'trip'; name: string }
+  | { kind: 'daily' }
+  | { kind: 'unknownTrip' }
+  | { kind: 'none' };
+
+/**
+ * 行の所属。**その行の `tripId` だけ**で旅行の名前を引く（使用中の旅行・別の行の旅行は使わない）。
+ * - `tripId` が null：日常の買い物（`listItems`）は「日常」。それ以外（旅行を持たない場所・記録）は出さない
+ * - 旅行の名前が読めていない（`loading`・`failed`・`idle`）間は出さない（名前を推測しない）
+ * - 読めていて一覧に無い（旅行が削除された）ときは「旅行が見つかりません」
+ */
+export function scopeOf(kind: SearchGroupKind, tripId: number | null, names: TripNamesInput): SearchScope {
+  if (tripId === null) return kind === 'listItems' ? { kind: 'daily' } : { kind: 'none' };
+  if (names.status !== 'ready') return { kind: 'none' };
+  const trip = names.trips.find((x) => x.id === tripId);
+  return trip ? { kind: 'trip', name: trip.name } : { kind: 'unknownTrip' };
+}
+
+/** 所属の文（行の補足の1つ）。出さない時は null */
+export function scopeText(scope: SearchScope, t: TypedTranslator): string | null {
+  switch (scope.kind) {
+    case 'trip': return t('proplus.search.scope.trip', { name: scope.name });
+    case 'daily': return t('proplus.lists.scope.daily');
+    case 'unknownTrip': return t('proplus.search.scope.unknownTrip');
+    case 'none': return null;
+  }
+}
+
+export type SearchRow = {
+  /** 一覧の key（種類＋id） */
+  key: string;
+  kind: SearchGroupKind;
+  /** 題名（記録のメモは、メモの一致した所の前後） */
+  title: string;
+  /** 題名以外の欄で一致した所の前後。無ければ null */
+  excerpt: string | null;
+  scope: SearchScope;
+  target: SearchTarget;
+};
+
+export type SearchMore = { kind: 'none' } | { kind: 'count'; count: number } | { kind: 'unknown' };
+
+export type SearchGroupView = {
+  kind: SearchGroupKind;
+  /** 見出しの件数（一致した件数。上限で切る前。記録のメモは、見えている件数） */
+  count: number;
+  rows: SearchRow[];
+  /** 「ほか n 件」（上限を超えた分。記録のメモは件数を数えないので `unknown`） */
+  more: SearchMore;
+};
+
+export type SearchView =
+  /** 語が空・空白だけ：検索しない。「結果なし」ではなく「語を入れてください」 */
+  | { kind: 'prompt' }
+  | {
+    kind: 'results';
+    groups: SearchGroupView[];
+    /** 記録のメモの読み取りの状態（読み込み中・失敗は、メモリの結果とは別に出す） */
+    history: { status: HistorySearchState['status']; scanCapped: boolean };
+    /** メモリの結果も記録のメモも0件で、記録のメモの読み取りも終わっている（「見つかりません」を出す） */
+    empty: boolean;
+  };
+
+type Field = string | null | undefined;
+
+/** 題名以外の欄のうち、最初に語へ当たるものの前後の抜粋 */
+function excerptFrom(fields: Field[], needle: string): string | null {
+  for (const f of fields) {
+    if (typeof f !== 'string') continue;
+    const x = buildExcerpt(f, needle);
+    if (x !== null) return x;
+  }
+  return null;
+}
+
+function rowOf(
+  kind: SearchGroupKind, id: string | number, title: string, others: Field[], tripId: number | null, names: TripNamesInput, needle: string,
+): SearchRow {
+  return {
+    key: `${kind}:${id}`,
+    kind,
+    title,
+    excerpt: excerptFrom(others, needle),
+    scope: scopeOf(kind, tripId, names),
+    target: searchTargetFor(kind, id),
+  };
+}
+
+function groupOf(kind: SearchGroupKind, g: SearchGroup<unknown>, rows: SearchRow[]): SearchGroupView {
+  const rest = g.total - rows.length;
+  return { kind, count: g.total, rows, more: rest > 0 ? { kind: 'count', count: rest } : { kind: 'none' } };
+}
+
+/**
+ * 検索の結果の見せ方。Pro+ のデータは `searchProPlus(state, term)`（**`tripId` を渡さない＝全部の旅行を横断**。削除済みは出ない）、
+ * 記録のメモは `history`（hook が読んだ結果。`HistorySearchState`）。語は `searchNeedle` で作る（検索の本体と同じ1つの関数）。
+ * 語が空・空白だけなら `prompt`（検索も読み取りもしない）
+ */
+export function buildSearchView(i: { state: ProPlusStateV2; term: string; names: TripNamesInput; history: HistorySearchState }): SearchView {
+  const needle = searchNeedle(i.term);
+  if (needle === '') return { kind: 'prompt' };
+  const r = searchProPlus(i.state, i.term);
+  const names = i.names;
+  const byKind: Record<Exclude<SearchGroupKind, 'history'>, SearchGroupView> = {
+    events: groupOf('events', r.events, r.events.items.map((e) => rowOf('events', e.id, e.title, [e.memo], e.tripId, names, needle))),
+    places: groupOf('places', r.places, r.places.items.map((p) => rowOf('places', p.id, p.name, [p.memo], p.tripId, names, needle))),
+    notes: groupOf('notes', r.notes, r.notes.items.map((n) => rowOf('notes', n.id, n.title, [n.body], n.tripId, names, needle))),
+    listItems: groupOf('listItems', r.listItems, r.listItems.items.map((x) => rowOf('listItems', x.id, x.title, [x.memo], x.tripId, names, needle))),
+    reminders: groupOf('reminders', r.reminders, r.reminders.items.map((x) => rowOf('reminders', x.id, x.title, [], x.tripId, names, needle))),
+    attachments: groupOf('attachments', r.attachments, r.attachments.items.map((a) => rowOf('attachments', a.id, a.title, [a.url], a.tripId, names, needle))),
+  };
+  const groups: SearchGroupView[] = [];
+  for (const kind of SEARCH_GROUP_ORDER) {
+    if (kind === 'history') {
+      if (i.history.status !== 'ready' || i.history.rows.length === 0) continue;
+      const rows = i.history.rows.map((h): SearchRow => ({
+        key: `history:${h.id}`,
+        kind: 'history',
+        title: buildExcerpt(h.memo, needle) ?? h.memo,
+        excerpt: null,
+        scope: scopeOf('history', h.trip_id, names),
+        target: searchTargetFor('history', h.id),
+      }));
+      groups.push({ kind, count: rows.length, rows, more: i.history.hasMore ? { kind: 'unknown' } : { kind: 'none' } });
+    } else if (byKind[kind].rows.length > 0) {
+      groups.push(byKind[kind]);
+    }
+  }
+  return {
+    kind: 'results',
+    groups,
+    history: { status: i.history.status, scanCapped: i.history.status === 'ready' && i.history.scanCapped },
+    empty: groups.length === 0 && i.history.status === 'ready',
+  };
+}

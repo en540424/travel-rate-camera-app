@@ -39,6 +39,7 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow, spacing, statusColor, typography } from '@/theme/tokens';
 import { convert } from '@/utils/currency';
 import { extractMemoLines, extractPriceCandidates } from '@/utils/extract-prices';
+import { blankForeignCurrencyLines } from '@/lib/live-text-core';
 import { ocrFailView } from '@/utils/ocr-fail-view';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import {
@@ -68,7 +69,8 @@ import type { VisionOcrBenchmarkArmDefinition, VisionOcrBenchmarkArmId, VisionOc
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 import { remainingAfterSaving, remainingSaveSlots, shouldShowNearSaveLimit } from '@/utils/budget-core';
 import { pickSaveFailureMessage } from '@/utils/save-failure-core';
-import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency, yenOnlyConversionEnabled } from '@/utils/home-currency-core';
+import { planConversionDisplay, shownConversion } from '@/utils/conversion-display-core';
+import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import {
   adoptChosenPhoto,
   adoptNewReadingPhoto,
@@ -629,7 +631,8 @@ export default function CameraScreen() {
     const readCurrency = currencyForDisplay; // 読み取りに使う通貨。結果に持たせ、案内の文の出し分けでも同じ値を使う
     const newResult = {
       raw,
-      prices: extractPriceCandidates(raw, readCurrency),
+      // 旅行の現地通貨ではありえない通貨の印（€・US$・CHF など）のある行は価格の候補にしない（押して保存する誤りを防ぐ）。メモの候補は変えない
+      prices: extractPriceCandidates(blankForeignCurrencyLines(raw, readCurrency), readCurrency),
       memoLines: extractMemoLines(raw),
       currency: readCurrency,
     };
@@ -985,6 +988,19 @@ export default function CameraScreen() {
 
   // スマートカメラ（iOSのみ）。翻訳元は通貨hint（既存のメモ候補翻訳と同じ`getTranslationSourceLanguage`）。
   // JPY（国内）旅行では翻訳も円換算も不要なので出さない。翻訳先はアプリ既定のja。
+  // 換算の行は `planConversionDisplay` の1か所で決める（旅行の基準通貨で出す。国内・基準通貨が読めない旅行は出さない）。
+  // 渡すレートは保存と同じ `rate`、基準通貨は生の `target_currency`（正規化した `homeCurrency` ではない。読めない値を出さないため）
+  const smartCameraConversion = shownConversion(
+    planConversionDisplay(
+      {
+        local: currencyForDisplay,
+        homeRaw: activeTrip ? activeTrip.target_currency : undefined,
+        rate,
+        rateAxis: activeTrip ? 'trip' : 'jpy_table',
+      },
+      currencyForDisplay,
+    ),
+  );
   const smartCameraSourceLanguage = getTranslationSourceLanguage(currencyForDisplay);
   const smartCamera =
     Platform.OS === 'ios' && smartCameraSourceLanguage != null
@@ -993,8 +1009,7 @@ export default function CameraScreen() {
           targetLanguage: DEFAULT_TARGET_LANGUAGE,
           enabled: smartCameraEnabled,
           onToggle: handleToggleSmartCamera,
-          // 換算の行は基準通貨が円の時だけ（円の記号で基準通貨の単位の額を出さない。それ以外は翻訳だけ出す）
-          conversionRate: yenOnlyConversionEnabled(homeCurrency) ? rate : null,
+          conversion: smartCameraConversion,
         }
       : null;
 

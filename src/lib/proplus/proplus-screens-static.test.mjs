@@ -25,7 +25,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-import { applyFlowHookViolations, flowRunCount, flowScreenPaths, proplusScreenViolations, readSource, stripComments } from './proplus-static-sources.mjs';
+import { applyFlowHookViolations, flowRunCount, flowScreenPaths, proplusScreenViolations, READ_ONLY_SCREEN_PATHS, readOnlyScreenViolations, readSource, stripComments } from './proplus-static-sources.mjs';
 
 const EXPECTED_RUNS = {
   'src/app/proplus/notes.tsx': 2,
@@ -390,4 +390,115 @@ test('規則の個別の例：access の許す形・data の許す形・flow.run
   bad("const s = resolveXEdit({ tripId: openedTripId });", 'tripPin');
   bad("const v = buildCopyView({ state: data, toTripId: 0, trips });", 'tripPin');
   ok("const v = buildCopyView({ state: data, toTripId: tripId, trips });");
+});
+
+// ─── 読むだけの画面（書き込みが1つも無い画面。W-18 の横断検索 `search.tsx`）──────────────────────────────
+
+const SEARCH = 'src/app/proplus/search.tsx';
+const READ_ONLY_RULES = (code) => [...new Set([...proplusScreenViolations(code), ...readOnlyScreenViolations(code)].map((v) => v.rule))].sort();
+
+test('読むだけの画面：登録した画面の全部に一般の規則（proplusScreenViolations）と読むだけの規則（readOnlyScreenViolations）を当てる。`flow.run` は 0 件', () => {
+  assert.deepEqual(READ_ONLY_SCREEN_PATHS, [SEARCH]);
+  for (const p of READ_ONLY_SCREEN_PATHS) {
+    const code = codeOf(p);
+    assert.deepEqual(proplusScreenViolations(code), [], p);
+    assert.deepEqual(readOnlyScreenViolations(code), [], p);
+    assert.equal(flowRunCount(code), 0, `${p}: 書き込みの流れを持たない`);
+    assert.equal(flowScreenPaths().includes(p), false, `${p}: 操作の流れの画面ではない（EXPECTED_RUNS に入れない）`);
+  }
+  // 操作の流れを使う画面は、読むだけの画面ではない（二重に登録しない）
+  for (const p of flowScreenPaths()) assert.equal(READ_ONLY_SCREEN_PATHS.includes(p), false, p);
+  // 画面を足した時にここへ足し忘れない：flow を使わない proplus の画面のうち、検索の画面は登録済み
+  assert.ok(fs.existsSync(SEARCH));
+});
+
+test('読むだけの画面：結果を描くだけ（状態・結果のまとめ・抜粋・行き先・旅行の名前は core の関数）・日本語を直書きしない・通信なし', () => {
+  const code = codeOf(SEARCH);
+  for (const fn of ['resolveSearchScreen', 'scopeText', 'pickSearchTerm']) assert.ok(code.includes(`${fn}(`), `${fn} を使う`);
+  assert.match(code, /useSearchView\(\{ ready, state: data, term, names, history \}\)/, '検索の本体は hook（buildSearchView）。画面は searchProPlus を呼ばない');
+  assert.equal(/searchProPlus|buildSearchView|buildExcerpt|searchHistoryMemo|normalizeForSearch/.test(code), false, '検索・抜粋・正規化を画面に書かない');
+  assert.equal(/[぀-ヿ㐀-鿿＀-￯]/.test(code), false, '日本語の文字を画面に直書きしない');
+  // 行き先は core が決めた値をそのまま渡す（画面が pathname を書かない）
+  assert.equal(/['"]\/proplus\/(?:notes|lists|reminders)-edit['"]|item-detail/.test(code), false, '行き先を画面に書かない');
+  assert.match(code, /router\.push\(\{ pathname: row\.target\.pathname, params: row\.target\.params \}\)/);
+  assert.match(code, /onPress=\{row\.target\.kind === 'route' \? \(\) => open\(row\) : undefined\}/, '行き先が無い種類は押せない行');
+  // core・hook も日本語を直書きしない（辞書のキーだけ）
+  for (const p of ['src/lib/proplus/search-screen-core.ts', 'src/db/queries/history-search.ts', 'src/hooks/use-history-memo-search.ts', 'src/hooks/use-history-memo-search.web.ts', 'src/hooks/use-search-view.ts', 'src/hooks/use-debounced-value.ts']) {
+    assert.equal(/[぀-ヿ㐀-鿿＀-￯]/.test(codeOf(p)), false, p);
+  }
+});
+
+test('読むだけの画面：画面が ready でない間（upsell など）は、旅行の名前も記録のメモも読まず、検索もしない（ready を hook へ渡す）', () => {
+  const code = codeOf(SEARCH);
+  assert.ok(code.includes("const ready = screen.kind === 'ready';"));
+  assert.ok(code.includes('const names = useAllTripNames(ready);'));
+  assert.ok(code.includes('const history = useHistoryMemoSearch(term, ready);'));
+  assert.ok(code.includes('useSearchView({ ready,'));
+  const view = codeOf('src/hooks/use-search-view.ts');
+  assert.ok(view.includes('(ready ? buildSearchView({ state, term, names, history }) : null)'), 'ready の時だけ検索する');
+  assert.ok(/\[ready, state, term, names, history\]/.test(view), '入力が変わった時だけ作り直す');
+  // upsell・読み込み中・読めない：検索欄を出さず、案内だけ
+  const upsellAt = code.indexOf("screen.kind === 'upsell'");
+  const inputAt = code.indexOf('<FormInput');
+  assert.ok(upsellAt > 0 && upsellAt < inputAt, '検索欄は upsell の案内より後');
+  assert.match(code, /if \(screen\.kind === 'upsell' \|\| view === null\) \{\s*return <ScrollView[^>]*><AccessNotice access=\{access\} \/><\/ScrollView>;\s*\}/);
+});
+
+test('hook：記録のメモの読み取りは最新の券だけを使う（古い結果を捨てる）・失敗は握って failed・書かない・Web は同じ選び方', () => {
+  const native = codeOf('src/hooks/use-history-memo-search.ts');
+  assert.equal([...native.matchAll(/if \(g\.isLatest\(ticket\)\) setDone\(/g)].length, 2, '成功・失敗のどちらも、最新の券の時だけ結果を使う');
+  assert.ok(native.includes('const ticket = g.begin();'));
+  assert.ok(native.includes('return () => g.cancel();'), '語が変わった・離れた時に飛んでいる読み取りを無効にする');
+  assert.ok(native.includes('searchHistoryMemo(db, term, HISTORY_MEMO_LIMIT_DEFAULT)'));
+  assert.match(native, /\.catch\(\(\) => \{ if \(g\.isLatest\(ticket\)\) setDone\(\{ term, ok: false \}\); \}\)/);
+  assert.equal(/\bINSERT\b|\bUPDATE\s|\bDELETE\s|\.runAsync|execAsync|getAllAsync|getFirstAsync|useTrips|use-trips/.test(native), false, 'hook は SQL を書かず、書かない');
+  assert.ok(native.includes('resolveHistorySearch({ enabled, term, done })'));
+  assert.ok(native.includes("shouldSearchHistory({ enabled, term })"), '読むかの判断は core');
+  const web = codeOf('src/hooks/use-history-memo-search.web.ts');
+  assert.equal(/expo-sqlite/.test(web), false, 'Web は expo-sqlite を使わない');
+  assert.equal([...web.matchAll(/if \(g\.isLatest\(ticket\)\) setDone\(/g)].length, 2);
+  assert.ok(web.includes('selectHistoryMemoHits(loadMemoRows(), searchNeedle(term), HISTORY_MEMO_LIMIT_DEFAULT, false)'), 'Web も同じ正規化の関数で選ぶ');
+  assert.equal(/setItem|removeItem|localStorage\.clear/.test(web), false, 'Web も読むだけ');
+  // 検索欄に打つたびの再描画で、記録のメモの状態の「値の同一性」が変わらない（変わると `useSearchView` が毎回全件を走査し直す）
+  for (const src of [native, web]) assert.ok(src.includes('return useMemo(() => resolveHistorySearch({ enabled, term, done }), [enabled, term, done]);'), 'resolveHistorySearch の結果を memo する');
+  const deb = codeOf('src/hooks/use-debounced-value.ts');
+  assert.ok(deb.includes('return () => clearTimeout(id);'));
+});
+
+test('入口：Pro+ の layout に search の画面・Pro+ のホームに入口の行（既存の入口の行と同じ作り）', () => {
+  const layout = codeOf('src/app/proplus/_layout.tsx');
+  assert.ok(layout.includes(`<Stack.Screen name="search" options={{ title: t('proplus.search.title') }} />`));
+  const home = codeOf('src/app/proplus/index.tsx');
+  assert.ok(home.includes(`<SettingRow label={t('proplus.search.title')} value={t('proplus.search.home.value')} onPress={() => router.push('/proplus/search')} />`));
+  // 同じ SectionCard の中（メモ・リスト・リマインダーの行と並ぶ）
+  const card = /<SectionCard padding=\{0\}>([\s\S]*?)<\/SectionCard>/.exec(home.slice(home.indexOf("t('proplus.feature.map.title')") - 200));
+  assert.ok(card && card[1].includes("'/proplus/search'") && card[1].includes("'/proplus/reminders'"));
+});
+
+/** [名前, 入れ替え元, 入れ替え先, 止まる規則] */
+const SEARCH_MUTATIONS = [
+  ['S1 flow.run を足す', 'const view = useSearchView(', "flow.run(buildSaveOp(x));\n  const view = useSearchView(", ['flow', 'write']],
+  ['S2 useApplyFlow を使う', "const t = useT();", "const t = useT();\n  const flow = useApplyFlow({ fallback: '/proplus/search' });", ['flow']],
+  ['S3 下書き（setDraft）を持つ', "const [query, setQuery] = useState('');", "const [query, setQuery] = useState('');\n  const [d, setDraft] = useState('');", ['write']],
+  ['S4 DB を直接読む', "import { router } from 'expo-router';", "import { router } from 'expo-router';\nimport { useSQLiteContext } from 'expo-sqlite';", ['direct']],
+  ['S5 useTrips を使う（使用中の旅行を選ぶ副作用）', "import { router } from 'expo-router';", "import { router } from 'expo-router';\nimport { useTrips } from '@/hooks/use-trips';", ['direct']],
+  ['S6 store の apply を取り出す', 'const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();', 'const { data, apply, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();', ['dataHook', 'apply']],
+  ['S7 通信する', "const [query, setQuery] = useState('');", "const [query, setQuery] = useState('');\n  const p = fetch('https://example.com');", ['network']],
+  ['S8 access を比べて出し分ける', 'const ready = screen.kind', "const ok = access === 'full';\n  const ready = screen.kind", ['access']],
+  ['S9 data を画面で加工する', 'const view = useSearchView({ ready, state: data,', 'const view = useSearchView({ ready, state: data.places.filter((p) => p.deletedAt === null) ? data : data,', ['data']],
+  ['S10 await・async を使う', 'const open = (row: SearchRow) => {', 'const open = async (row: SearchRow) => {\n    await Promise.resolve();', ['result']],
+  ['S11 状態を決める関数へ値を直接渡す', 'resolveSearchScreen({ access, loadStatus, deleteIncomplete, saveUnknown })', 'resolveSearchScreen({ access, loadStatus, deleteIncomplete, saveUnknown: false })', ['stateArg']],
+  ['S12 別名で hook を import する', "import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';", "import { useProPlusAccess, useProPlusData as useAll } from '@/hooks/use-proplus';", ['importAlias']],
+  ['S13 store を直接使う', "import { router } from 'expo-router';", "import { router } from 'expo-router';\nimport { useProPlusStore } from '@/stores/proplus-store';", ['direct', 'store']],
+  ['S14 展開で入力を作り直す', 'const view = useSearchView({ ready, state: data,', 'const view = useSearchView({ ...{}, ready, state: data,', ['spread']],
+];
+
+test('読むだけの画面の規則は空振りしていない：誤った書き方を実際の画面へ入れると止まる（S1〜S14）', () => {
+  const real = codeOf(SEARCH);
+  assert.deepEqual(READ_ONLY_RULES(real), []);
+  for (const [name, from, to, rules] of SEARCH_MUTATIONS) {
+    assert.ok(real.includes(from), `${name}: 入れ替え元がある: ${from.slice(0, 50)}`);
+    const got = READ_ONLY_RULES(real.replace(from, () => to));
+    assert.ok(rules.every((r) => got.includes(r)), `${name}: 止まるはず ${rules.join(',')} / ${got.join(',')}`);
+  }
 });

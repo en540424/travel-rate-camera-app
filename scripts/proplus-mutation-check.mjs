@@ -30,6 +30,17 @@ const FHOOK = 'src/hooks/use-apply-flow.ts';
 const STATIC = `${T}/proplus-static-sources.mjs`;
 const STATICT = `${T}/proplus-screens-static.test.mjs`;
 
+// W-18 横断検索（PP-08）の変異
+const SEARCHC = `${T}/proplus-search-core.ts`;
+const SCOREC = `${T}/search-screen-core.ts`;
+const SEARCHT = `${T}/proplus-search-core.test.mjs`;
+const SCORET = `${T}/search-screen-core.test.mjs`;
+const HISTC = 'src/db/queries/history-search.ts';
+const HISTT = 'src/db/queries/history-search.test.mjs';
+const SEARCHS = 'src/app/proplus/search.tsx';
+const HISTH = 'src/hooks/use-history-memo-search.ts';
+const SEARCHV = 'src/hooks/use-search-view.ts';
+
 /** @type {{ id: string, file: string, find: string, replace: string, tests: string[] }[]} */
 const MUTANTS = [
   // M-1
@@ -130,6 +141,47 @@ const MUTANTS = [
   { id: 'S-pin pinOpenedTripId を使う規則を外す', file: STATIC, find: "if (!/\\bpinOpenedTripId\\s*\\(/.test(body)) add(", replace: "if (false) add(", tests: [STATICT] },
   { id: 'S-hook hook の構造の検査から結線を外す', file: STATIC, find: "for (const [name, expected] of WIRING) if (!text.includes(expected)) add(", replace: "for (const [name, expected] of WIRING) if (false) add(", tests: [STATICT] },
   { id: 'S-hook2 hook の構造の検査から分岐を外す', file: STATIC, find: "else if (k !== ts.SyntaxKind.EqualsToken) add('branch', n.getText(sf));", replace: "", tests: [STATICT] },
+  // ── W-18 横断検索（PP-08）：検索の本体・記録のメモの検索・画面の判断・読むだけの画面の規則 ──
+  { id: 'W18-01 NFKC の正規化を外す（小文字だけ）', file: SEARCHC, find: "return s.normalize('NFKC').toLowerCase();", replace: 'return s.toLowerCase();', tests: [SEARCHT, SCORET, HISTT] },
+  { id: 'W18-02 小文字にしない（NFKC だけ）', file: SEARCHC, find: "return s.normalize('NFKC').toLowerCase();", replace: "return s.normalize('NFKC');", tests: [SEARCHT, SCORET, HISTT] },
+  { id: 'W18-03 片方だけ正規化する（対象の文字は正規化せず、語だけ）', file: SEARCHC, find: "normalizeForSearch(f).includes(needle))", replace: 'f.includes(needle))', tests: [SEARCHT, SCORET] },
+  { id: 'W18-04 片方だけ正規化する（語は正規化せず、対象の文字だけ）', file: SEARCHC, find: "return normalizeForSearch(typeof query === 'string' ? query : '').trim();", replace: "return (typeof query === 'string' ? query : '').trim();", tests: [SEARCHT, SCORET, HISTT] },
+  { id: 'W18-05 上限（各 50 件）を外す', file: SEARCHC, find: 'const items = hits.slice(0, PROPLUS_LIMITS.searchPerKindMax);', replace: 'const items = hits;', tests: [SEARCHT, SCORET] },
+  { id: 'W18-06 削除済みを出す', file: SEARCHC, find: '.filter((r) => r.deletedAt === null)', replace: '.filter(() => true)', tests: [SEARCHT, SCORET] },
+  { id: 'W18-07 LIKE の逃がしを外す（escapeLike が何もしない）', file: HISTC, find: 'return s.replace(/[\\\\%_]/g, (c) => `\\\\${c}`);', replace: 'return s;', tests: [HISTT] },
+  { id: 'W18-08 ESCAPE 句を外す', file: HISTC, find: "memo LIKE ? ESCAPE '\\\\' AND", replace: 'memo LIKE ? AND', tests: [HISTT] },
+  { id: 'W18-09 ASCII の外のメモを読まない（日本語のメモが探せない）', file: HISTC, find: 'const otherRows = await db.getAllAsync<HistoryMemoHit>(HISTORY_MEMO_SCAN_SQL, HISTORY_MEMO_SCAN_MAX);', replace: 'const otherRows: HistoryMemoHit[] = [];', tests: [HISTT] },
+  { id: 'W18-10 JS の側の絞りを外す（読んだ行を全部返す）', file: HISTC, find: 'if (!normalizeForSearch(r.memo).includes(needle)) continue;', replace: '', tests: [HISTT] },
+  { id: 'W18-11 記録のメモを正規化せずに比べる', file: HISTC, find: 'normalizeForSearch(r.memo).includes(needle)', replace: 'r.memo.toLowerCase().includes(needle)', tests: [HISTT] },
+  { id: 'W18-12 「ほか」の有無を ちょうど上限でも真にする', file: HISTC, find: 'hasMore: hits.length > limit', replace: 'hasMore: hits.length >= limit', tests: [HISTT] },
+  { id: 'W18-13 記録のメモの上限（limit 件）を外す', file: HISTC, find: 'rows: hits.slice(0, limit)', replace: 'rows: hits', tests: [HISTT] },
+  { id: 'W18-14 読む件数の上限に達しても scanCapped を立てない', file: HISTC, find: 'otherRows.length >= HISTORY_MEMO_SCAN_MAX', replace: 'false', tests: [HISTT] },
+  { id: 'W18-15 空の語でも DB を読む', file: HISTC, find: "  const needle = searchNeedle(query);\n  if (needle === '') return { rows: [], hasMore: false, scanCapped: false };\n  const max", replace: '  const needle = searchNeedle(query);\n  const max', tests: [HISTT] },
+  { id: 'W18-16 SQL の読む件数を limit + 1 から limit へ（「ほか」が分からない）', file: HISTC, find: '`%${escapeLike(needle)}%`, max + 1)', replace: '`%${escapeLike(needle)}%`, max)', tests: [HISTT] },
+  { id: 'W18-17 新しい順を古い順にする', file: HISTC, find: "const ORDER = 'ORDER BY created_at DESC, id DESC';", replace: "const ORDER = 'ORDER BY created_at ASC, id ASC';", tests: [HISTT] },
+  { id: 'W18-18 upsell でも画面を出す（権限の確かめを外す）', file: SCOREC, find: "if (!proPlusCapability(i.access, 'search').view) return { kind: 'upsell' };", replace: '', tests: [SCORET] },
+  { id: 'W18-19 read_only では検索できなくする（編集の権限を見る）', file: SCOREC, find: "proPlusCapability(i.access, 'search').view", replace: "proPlusCapability(i.access, 'search').edit", tests: [SCORET] },
+  { id: 'W18-20 別の旅行の名前を出す（先頭の旅行の名前）', file: SCOREC, find: 'const trip = names.trips.find((x) => x.id === tripId);', replace: 'const trip = names.trips[0];', tests: [SCORET] },
+  { id: 'W18-21 メモの行き先をリストの編集にする', file: SCOREC, find: "case 'notes': return { kind: 'route', pathname: '/proplus/notes-edit', params: { id: key } };", replace: "case 'notes': return { kind: 'route', pathname: '/proplus/lists-edit', params: { id: key } };", tests: [SCORET] },
+  { id: 'W18-22 リマインダーの行き先をメモの編集にする', file: SCOREC, find: "case 'reminders': return { kind: 'route', pathname: '/proplus/reminders-edit', params: { id: key } };", replace: "case 'reminders': return { kind: 'route', pathname: '/proplus/notes-edit', params: { id: key } };", tests: [SCORET] },
+  { id: 'W18-23 記録のメモの行き先に、記録でなく旅行の id を渡す', file: SCOREC, find: "target: searchTargetFor('history', h.id),", replace: "target: searchTargetFor('history', h.trip_id ?? 0),", tests: [SCORET] },
+  { id: 'W18-24 遅れて届いた古い結果を捨てない（門が常に最新）', file: SCOREC, find: 'isLatest: (ticket) => ticket === current,', replace: 'isLatest: () => true,', tests: [SCORET] },
+  { id: 'W18-25 今の語と違う語の結果を出す', file: SCOREC, find: "if (i.done === null || i.done.term !== i.term) return { status: 'loading' };", replace: "if (i.done === null) return { status: 'loading' };", tests: [SCORET] },
+  { id: 'W18-26 空の語を消しても前の結果が残る（間引きの語をそのまま使う）', file: SCOREC, find: "return searchNeedle(typed) === '' ? '' : settled;", replace: 'return settled;', tests: [SCORET] },
+  { id: 'W18-27 画面が ready でなくても記録のメモを読む', file: SCOREC, find: "return i.enabled && searchNeedle(i.term) !== '';", replace: "return searchNeedle(i.term) !== '';", tests: [SCORET] },
+  { id: 'W18-28 抜粋の位置を、正規化した文字列の位置のまま使う', file: SCOREC, find: 'const startCp = Math.max(0, smallest((len) => len > at) - 1);', replace: 'const startCp = at;', tests: [SCORET] },
+  { id: 'W18-29 1つの旅行だけを検索する（全部の旅行を横断しない）', file: SCOREC, find: 'const r = searchProPlus(i.state, i.term);', replace: 'const r = searchProPlus(i.state, i.term, { tripId: 1 });', tests: [SCORET] },
+  { id: 'W18-30 日常の買い物の所属を出さない', file: SCOREC, find: "if (tripId === null) return kind === 'listItems' ? { kind: 'daily' } : { kind: 'none' };", replace: "if (tripId === null) return { kind: 'none' };", tests: [SCORET] },
+  { id: 'W18-31 「ほか n 件」の数を返さない', file: SCOREC, find: "more: rest > 0 ? { kind: 'count', count: rest } : { kind: 'none' }", replace: "more: { kind: 'none' }", tests: [SCORET] },
+  { id: 'W18-32 空の語を「語を入れてください」にせず検索する', file: SCOREC, find: "if (needle === '') return { kind: 'prompt' };", replace: '', tests: [SCORET] },
+  { id: 'W18-33 画面：upsell でも旅行の名前を読む（ready を渡さない）', file: SEARCHS, find: 'const names = useAllTripNames(ready);', replace: 'const names = useAllTripNames(true);', tests: [STATICT] },
+  { id: 'W18-34 画面：upsell でも記録のメモを読む（ready を渡さない）', file: SEARCHS, find: 'const history = useHistoryMemoSearch(term, ready);', replace: 'const history = useHistoryMemoSearch(term, true);', tests: [STATICT] },
+  { id: 'W18-35 画面：行き先が無い種類（予定・場所・添付）も押せる行にする', file: SEARCHS, find: "onPress={row.target.kind === 'route' ? () => open(row) : undefined}", replace: 'onPress={() => open(row)}', tests: [STATICT] },
+  { id: 'W18-36 hook：古い結果を捨てる確かめを外す', file: HISTH, find: 'if (g.isLatest(ticket)) setDone({ term, ok: true,', replace: 'if (true) setDone({ term, ok: true,', tests: [STATICT] },
+  { id: 'W18-37 hook：ready でなくても検索の本体を走らせる', file: SEARCHV, find: '(ready ? buildSearchView({ state, term, names, history }) : null)', replace: '(buildSearchView({ state, term, names, history }))', tests: [STATICT] },
+  { id: 'W18-38 静的な規則：読むだけの規則の flow を外す', file: STATIC, find: "for (const m of code.matchAll(/\\buseApplyFlow\\b|use-apply-flow|\\bflow\\.run\\b|\\bflow\\b\\s*=/g)) add('flow', m);", replace: '', tests: [STATICT] },
+  { id: 'W18-39 静的な規則：読むだけの規則の DB の直接 import を外す', file: STATIC, find: "for (const m of code.matchAll(/from\\s+'(?:@\\/db\\/|@\\/db'|expo-sqlite|", replace: "for (const m of code.matchAll(/from\\s+'(?:@\\/dbZ\\/|@\\/dbZ'|expo-sqliteZ|", tests: [STATICT] },
+  { id: 'W18-40 hook：記録のメモの状態を memo しない（打つたびに検索の本体が全件を走査し直す）', file: HISTH, find: 'return useMemo(() => resolveHistorySearch({ enabled, term, done }), [enabled, term, done]);', replace: 'return resolveHistorySearch({ enabled, term, done });', tests: [STATICT] },
 ];
 
 const only = process.argv[2];

@@ -230,6 +230,9 @@ const SAME_JA_EXCLUDED_KEYS = {
     keys: ['currency.name.JPY'],
     why: 'currency.name.JPY は通貨の名前（Yen／엔・文頭が大文字。W-03 で「国内」を currency.label.domestic へ分けた素の名前）。他の3キー（converter.yen など）は金額の後ろに付く単位の語（yen・小文字）',
   },
+  '場所': { keys: ['proplus.search.group.places'], why: 'proplus.search.group.places は横断検索の結果の種類の見出し（Places：複数の場所）で、項目名（Place）とは単数・複数が違う' },
+  'メモ': { keys: ['proplus.search.group.notes'], why: 'proplus.search.group.notes は横断検索の結果の種類の見出し（Notes：複数のメモ）で、項目名（Note）とは単数・複数が違う' },
+  '予定': { keys: ['proplus.search.group.events'], why: 'proplus.search.group.events は横断検索の結果の種類の見出し（Events：複数の予定）で、nav.proplus.event の項目名（Event）とは単数・複数が違う' },
 };
 
 test('ja の値が同じキーの組は、各言語の値も同じ（意味が違う組は理由つきで例外）', () => {
