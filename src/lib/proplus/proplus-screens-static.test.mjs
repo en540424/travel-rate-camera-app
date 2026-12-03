@@ -18,6 +18,8 @@ const EXPECTED_RUNS = {
   'src/app/proplus/lists.tsx': 2,
   'src/app/proplus/lists-edit.tsx': 2,
   'src/app/proplus/lists-copy.tsx': 1,
+  'src/app/proplus/reminders.tsx': 1,
+  'src/app/proplus/reminders-edit.tsx': 2,
 };
 
 const codeOf = (p) => stripComments(readSource(p));
@@ -76,6 +78,9 @@ const NOTES_EDIT = 'src/app/proplus/notes-edit.tsx';
 const LISTS = 'src/app/proplus/lists.tsx';
 const LISTS_EDIT = 'src/app/proplus/lists-edit.tsx';
 const LISTS_COPY = 'src/app/proplus/lists-copy.tsx';
+const REMINDERS = 'src/app/proplus/reminders.tsx';
+const REMINDERS_EDIT = 'src/app/proplus/reminders-edit.tsx';
+const KIND = { [NOTES]: 'メモ', [NOTES_EDIT]: 'メモ', [LISTS]: 'リスト', [LISTS_EDIT]: 'リスト', [REMINDERS]: 'リマインダー', [REMINDERS_EDIT]: 'リマインダー' };
 
 function mutate(p, from, to) {
   const code = codeOf(p);
@@ -86,10 +91,12 @@ function mutate(p, from, to) {
 const SAVE = {
   [NOTES_EDIT]: "flow.run(buildSaveOp({ noteId, tripId, draft, events: data.events }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null });",
   [LISTS_EDIT]: "flow.run(buildSaveListOp({ itemId, kind: list, tripId, draft, places: data.places }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null });",
+  [REMINDERS_EDIT]: "flow.run(buildSaveReminderOp({ reminderId, tripId, draft }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null });",
 };
 const REMOVE = {
   [NOTES_EDIT]: "flow.run(buildRemoveOp(noteId), { leaveOnSuccess: true, intent: 'delete' })",
   [LISTS_EDIT]: "flow.run(buildRemoveListOp(itemId), { leaveOnSuccess: true, intent: 'delete' })",
+  [REMINDERS_EDIT]: "flow.run(buildRemoveReminderOp(reminderId), { leaveOnSuccess: true, intent: 'delete' })",
 };
 const MOVE = {
   [NOTES]: ['const move = (plan: NoteMovePlan) => flow.run(buildMoveOp(plan));', 'buildMoveOp'],
@@ -98,10 +105,12 @@ const MOVE = {
 const PIN = {
   [NOTES]: 'onPress={() => flow.run(buildPinOp(row.note, data.events))}',
   [LISTS]: 'onPress={() => flow.run(buildCheckOp(row.item))}',
+  [REMINDERS]: 'onPress={() => flow.run(buildDoneReminderOp(row.reminder))}',
 };
 const SET = {
   [NOTES_EDIT]: 'const set = (patch: Partial<NoteDraft>) => setDraft((d) => applyDraftPatch(d, patch, controls.fieldsEditable));',
   [LISTS_EDIT]: 'const set = (patch: Partial<ListDraft>) => setDraft((d) => applyListDraftPatch(d, patch, controls.fieldsEditable));',
+  [REMINDERS_EDIT]: 'const set = (patch: Partial<ReminderDraft>) => setDraft((d) => applyReminderDraftPatch(d, patch, controls.fieldsEditable));',
 };
 const DATA_HOOK = 'const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();';
 const ACCESS = 'const access = useProPlusAccess();';
@@ -109,8 +118,8 @@ const ACCESS = 'const access = useProPlusAccess();';
 /** [名前, 入れる画面, 入れ替え元, 入れ替え先, 止まる規則] */
 function table() {
   const rows = [];
-  for (const p of [NOTES_EDIT, LISTS_EDIT]) {
-    const kind = p === NOTES_EDIT ? 'メモ' : 'リスト';
+  for (const p of [NOTES_EDIT, LISTS_EDIT, REMINDERS_EDIT]) {
+    const kind = KIND[p];
     rows.push([`B1b 削除の後、結果に関係なく戻る（.then）［${kind}］`, p, REMOVE[p], `${REMOVE[p]}.then(() => router.back())`, ['result']]);
     rows.push([`B12 保存の結果（run の返り）で戻る（.then）［${kind}］`, p, SAVE[p], `${SAVE[p].replace(/;$/, '')}.then((a) => { if (a === 'failed') router.back(); });`, ['result']]);
     rows.push([`B2 保存の options に onStay: 戻る を足す［${kind}］`, p, SAVE[p], SAVE[p].replace('{ leaveOnSuccess: true,', '{ leaveOnSuccess: true, onStay: router.back,'), ['handlers', 'runArg']]);
@@ -135,22 +144,32 @@ function table() {
     rows.push([`B7' data を加工して使う（メソッドを続ける）［${kind}］`, p, PIN[p], `${PIN[p]}\n      {data.notes.filter((n) => n.tripId === 1)}`, ['data']]);
     rows.push([`B5 結果を読む（.ok）［${kind}］`, p, PIN[p], `${PIN[p]}\n      {flow.errors.ok}`, ['result']]);
   }
+  // リマインダーの一覧（W-16a）：並べ替えは無い。誤った書き方は、完了の操作・access・data・結果の読み取りへ入れる
+  rows.push([`B3 access を別名で取り、比べて操作を出す［${KIND[REMINDERS]}］`, REMINDERS, ACCESS, `${ACCESS}
+  const plus = useProPlusAccess();
+  const showAdd = plus === 'read_only';`, ['access']]);
+  rows.push([`B4 門を通さず apply を直接呼ぶ（結果を捨てる）［${KIND[REMINDERS]}］`, REMINDERS, DATA_HOOK, DATA_HOOK.replace('{ data,', '{ data, apply,'), ['dataHook', 'apply']]);
+  rows.push([`B5 結果を読む（.ok）［${KIND[REMINDERS]}］`, REMINDERS, PIN[REMINDERS], `${PIN[REMINDERS]}
+      {flow.errors.ok}`, ['result']]);
+  rows.push([`B7 data を加工して使う（メソッドを続ける）［${KIND[REMINDERS]}］`, REMINDERS, PIN[REMINDERS], `${PIN[REMINDERS]}
+      {data.reminders.filter((r) => r.tripId === 1)}`, ['data']]);
+  rows.push([`B6'' 完了の操作を組み立ててから流す（flow.run の直後でない）［${KIND[REMINDERS]}］`, REMINDERS, PIN[REMINDERS], 'onPress={() => { const op = buildDoneReminderOp(row.reminder); flow.run(op); }}', ['runArg']]);
   rows.push(['B11 コピーの操作を門を通さず組み立てる［リスト］', LISTS_COPY, "buildCopyPackingOp({ fromTripId: source.tripId, toTripId: tripId })", 'buildCopyPackingOp({ fromTripId: 1, toTripId: tripId })', ['runArg']]);
   return rows;
 }
 
-test('誤った書き方を実際の画面（メモ・リスト）へ入れる：規則が必ず止める（B1〜B13）', () => {
+test('誤った書き方を実際の画面（メモ・リスト・リマインダー）へ入れる：規則が必ず止める（B1〜B13）', () => {
   let n = 0;
   for (const [name, p, from, to, want] of table()) {
     const got = rulesOf(mutate(p, from, to));
     n++;
     for (const w of want) assert.ok(got.includes(w), `${name}: 規則 ${w} が止めるはず（実際：${got.join(',') || 'なし'}）`);
   }
-  assert.ok(n >= 39, `入れた書き換えの数：${n}`);
+  assert.ok(n >= 54, `入れた書き換えの数：${n}`);
 });
 
 test('入口を足す書き換え（B10・B13）は、`flow.run(` の数が変わって止まる', () => {
-  for (const p of [NOTES, LISTS]) {
+  for (const p of [NOTES, LISTS, REMINDERS]) {
     const code = mutate(p, PIN[p], PIN[p].replace('flow.run(', 'flow.run(buildCheckOp(row.item)) && flow.run('));
     assert.notEqual(flowRunCount(code), EXPECTED_RUNS[p], p);
   }

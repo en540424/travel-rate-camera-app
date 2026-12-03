@@ -78,7 +78,7 @@ export function readsResultOk(code) {
  * （足し忘れても、`use-apply-flow` を import している `src/app/proplus/*.tsx` は `flowScreenPaths()` が自動で拾う）。
  * 同じ関数（`proplusScreenViolations`）を全部へ当てる。
  */
-export const FLOW_SCREEN_PREFIXES = ['notes', 'lists'];
+export const FLOW_SCREEN_PREFIXES = ['notes', 'lists', 'reminders'];
 
 /** @returns {string[]} 規則を当てる画面の repo 相対のパス（`src/app/proplus/<prefix>*.tsx` と、`use-apply-flow` を import している画面） */
 export function flowScreenPaths() {
