@@ -18,13 +18,14 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
-  ACC, CUR, NOW, SVC, ST, autoTrip, autoVal, countWrites, fakeFetch, iso, jsonRes, manualTrip, memoryKv, newV7, newV8, readyKv, relayBody, tripRow, HOUR,
+  ACC, CUR, NOW, RELAY_URL, SRC, SVC, ST, autoTrip, autoVal, countWrites, fakeFetch, iso, jsonRes, manualTrip, memoryKv, newV7, newV8, readyKv, relayBody, tripRow, HOUR,
 } from '../lib/fx/fx-w09-kit.test.mjs';
 
 const ts = (await import('typescript')).default;
 const FXSTORE = await import('../stores/fx-store.ts');
 const TRIPSTORE = await import('../stores/trip-store.ts');
 const SETTINGS = await import('../stores/settings-store.ts');
+const APPLY = await import('../lib/fx/fx-apply-core.ts');
 
 /* ───────────── 偽の実行系 ───────────── */
 
@@ -110,8 +111,10 @@ const settle = async (n = 6) => { for (let i = 0; i < n; i += 1) await new Promi
 /**
  * 本物の hooks を載せたアプリの起動の代役。`deps`（サービスの依存）・プランの変数・AppState を渡して `FxAutoRefresh` を置く
  */
-async function boot({ deps, tier = 'free', appState = fakeAppState(), os = 'ios', dev = false }) {
+async function boot({ deps: rawDeps, tier = 'free', appState = fakeAppState(), os = 'ios', dev = false }) {
   globalThis.__DEV__ = dev;
+  // 端末の種類の判定は `use-fx-deps*` が `available` として渡す（本物の `use-fx-deps*` は fx-deps-w09 の試験）。ここでは同じ関数を os・dev で作る
+  const deps = { ...rawDeps, available: rawDeps.available ?? (() => APPLY.fxAvailableOnPlatform(os, dev)) };
   const rt = makeRuntime();
   const cur = { tier };
   const useFx = await loadTs('./use-fx.ts', {
@@ -434,6 +437,10 @@ test('5. fx-store：skipped・error は何も変えない。fetched は要約を
   equal(withSurge.pendingSurge, confirm);
   equal(S.reduceRunResult(withSurge, { status: 'fetched', snapshot, snapshotSaved: true, state: stateOk, stateSaved: true, tripUpdate: { kind: 'applied', tripId: 3 }, updatedTripIds: [3] }).pendingSurge, null);
   equal(S.reduceRunResult(withSurge, { status: 'fetched', snapshot, snapshotSaved: true, state: stateOk, stateSaved: true, tripUpdate: { kind: 'applied', tripId: 4 }, updatedTripIds: [4] }).pendingSurge, confirm);
+  // 応答が古くて書かなかった（not_newer）時は、確認待ちを外さない。確認の理由（implausible）も受け取れる
+  equal(S.reduceRunResult(withSurge, { status: 'fetched', snapshot, snapshotSaved: false, snapshotOutdated: true, state: stateOk, stateSaved: true, tripUpdate: { kind: 'skipped', reason: 'not_newer', tripId: 3 }, updatedTripIds: [] }).pendingSurge, confirm);
+  const implausible = { kind: 'confirm', tripId: 3, value: confirm.value, previousRate: null, reason: 'implausible', guideRate: 150 };
+  equal(S.reduceRunResult(done, { status: 'fetched', snapshot, snapshotSaved: true, snapshotOutdated: false, state: stateOk, stateSaved: true, tripUpdate: implausible, updatedTripIds: [] }).pendingSurge, implausible);
   // staleConfirmed
   const sc = { 7: '2026-12-01T00:00:00.000Z' };
   equal(S.isStaleConfirmed(sc, 7, '2026-12-01T00:00:00.000Z'), true);
@@ -458,4 +465,208 @@ test('5. 条件①：staleConfirmed は呼び手が読んで useResolvedTripRate
   ok(/export function useStaleConfirmed/.test(store));
   notEqual(typeof FXSTORE.useStaleConfirmed, 'undefined');
   void countWrites;
+});
+
+/* ───────────── 検品の指摘：中-3・中-4・小-9・Y26・Y28 ───────────── */
+
+test('中-3：契機の種類を固定する。マウント（起動）は launch を1回、AppState が active になった時は foreground を1回、background・inactive では何も呼ばない', async () => {
+  const calls = [];
+  const rt = makeRuntime();
+  const appState = fakeAppState();
+  const auto = await loadTs('./use-fx-auto-refresh.ts', {
+    react: { useEffect: rt.R.useEffect },
+    'react-native': { AppState: appState },
+    '@/hooks/use-fx': { useFx: () => ({ tier: 'pro', refresh: async (trigger) => { calls.push(trigger); return { status: 'skipped', reason: 'not_due' }; } }) },
+  });
+  rt.set(() => auto.FxAutoRefresh());
+  rt.render({});
+  await settle();
+  deepEqual(calls, ['launch']);
+  appState.send('background');
+  appState.send('inactive');
+  await settle();
+  deepEqual(calls, ['launch'], '前面でない状態では呼ばない');
+  appState.send('active');
+  await settle();
+  deepEqual(calls, ['launch', 'foreground']);
+  appState.send('active');
+  await settle();
+  deepEqual(calls, ['launch', 'foreground', 'foreground']);
+  ok(!calls.includes('manual') && !calls.includes('create'), '手動・作成の契機は使わない');
+  rt.unmount();
+});
+
+test('中-3（実行）：Pro・定期更新 off・手動の旅行では、起動も前面復帰も通信しない（手動の再取得の契機なら通信する場合でも）', async () => {
+  const states = [
+    ['Pro・定期更新 off・自動の旅行', 'pro', { periodicUpdate: false }, 'auto'],
+    ['Pro+・定期更新 off・自動の旅行', 'pro_plus', { periodicUpdate: false }, 'auto'],
+    ['Pro+・定期更新 on・手動の旅行', 'pro_plus', {}, 'manual'],
+    ['Pro・定期更新 on・自動の旅行（launch は Pro+ だけ・前面復帰は Pro+ だけ）', 'pro', {}, 'auto'],
+  ];
+  for (const [label, tier, over, kind] of states) {
+    const db = await newV8();
+    if (kind === 'auto') await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 149, { date: '2026-12-02', fetchedAt: '2026-12-02T10:00:00.000Z' }));
+    else await manualTrip(db, 'USD', 'JPY', 150);
+    const kv = readyKv();
+    kv.data.set('fx_settings_v1', JSON.stringify({ consent: { version: 1, acceptedAt: '2026-12-01T00:00:00.000Z' }, periodicUpdate: true, ...over }));
+    const f = fakeFetch();
+    const deps = SVC.createFxServiceDeps({
+      storage: ST.createFxStorage(kv.io, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW }),
+      trips: ACC.createDbFxTripAccess(db),
+      now: () => NOW,
+      source: (await import('../lib/fx/fx-source.ts')).createFxSource('relay', { fetch: f, relayUrl: 'https://relay.example.invalid/v1/fx/latest', now: () => NOW }),
+    });
+    const app = await boot({ deps, tier });
+    await settle();
+    app.foreground();
+    await settle();
+    app.foreground();
+    await settle();
+    equal(f.calls.length, 0, `${label}: 通信しない`);
+    equal(kv.sets, 0, `${label}: kv へ書かない`);
+    // 対照：同じ世界で手動の再取得の契機（利用者の操作）なら通信できる（契機の種類で結果が変わる）
+    if (tier === 'pro_plus' || tier === 'pro') {
+      const r = await app.useFx.runFxAndApply(deps, { trigger: 'manual', tier }, { setFetching() {}, applyRunResult() {}, async reloadTrip() {} });
+      equal(r.status, 'fetched', `${label}: 手動の再取得なら通信する`);
+      equal(f.calls.length, 1, label);
+    }
+    app.rt.unmount();
+  }
+});
+
+test('小-9：runFxAndApply（export）も、available が偽（Web の本番）なら通信・kv・DB に触れない。結果は skipped(platform) で store も変えない', async () => {
+  const db = await newV8();
+  await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 149, { date: '2026-12-02', fetchedAt: '2026-12-02T10:00:00.000Z' }));
+  const kv = readyKv();
+  const f = fakeFetch();
+  const log = countWrites(db);
+  const deps = SVC.createFxServiceDeps({
+    storage: ST.createFxStorage(kv.io, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW }),
+    trips: ACC.createDbFxTripAccess(db),
+    now: () => NOW,
+    source: (await import('../lib/fx/fx-source.ts')).createFxSource('relay', { fetch: f, relayUrl: 'https://relay.example.invalid/v1/fx/latest', now: () => NOW }),
+    available: () => APPLY.fxAvailableOnPlatform('web', false),
+  });
+  const app = await boot({ deps, tier: 'pro_plus', os: 'web' });
+  const sinkCalls = [];
+  const r = await app.useFx.runFxAndApply(deps, { trigger: 'manual', tier: 'pro_plus' }, {
+    setFetching: () => sinkCalls.push('fetching'),
+    applyRunResult: () => sinkCalls.push('apply'),
+    reloadTrip: async () => { sinkCalls.push('reload'); },
+  });
+  deepEqual(r, { status: 'skipped', reason: 'platform' });
+  deepEqual(sinkCalls, []);
+  equal(f.calls.length + kv.gets + kv.sets + log.reads + log.writes.length, 0);
+  app.rt.unmount();
+});
+
+test('Y26：内部の例外（error）の結果は store へ写さない（取得中の印も付けない）', async () => {
+  const explosive = {
+    source: { id: 'relay', fetchLatest: async () => { throw new Error('x'); } },
+    storage: { readSettings: async () => { throw new Error('x'); } },
+    trips: {},
+    now: () => NOW,
+    isKnownCurrency: () => true,
+  };
+  const app = await boot({ deps: explosive, tier: 'pro_plus' });
+  const calls = [];
+  const r = await app.useFx.runFxAndApply(explosive, { trigger: 'manual', tier: 'pro_plus' }, {
+    setFetching: () => calls.push('fetching'),
+    applyRunResult: (x) => calls.push(`apply:${x.status}`),
+    reloadTrip: async () => { calls.push('reload'); },
+  });
+  equal(r.status, 'error');
+  deepEqual(calls, []);
+  app.rt.unmount();
+});
+
+test('Y28：定期の更新で旅行の値を書いても、選択中の通貨（利用者が今見ている通貨）は動かさない', async () => {
+  const w = await consentWorld();
+  SETTINGS.useSettingsStore.getState().setSelectedCurrency('EUR');
+  const app = await boot({ deps: w.deps, tier: 'pro_plus' });
+  await settle(12);
+  equal(w.f.calls.length, 1);
+  equal(TRIPSTORE.useTripStore.getState().activeTrip.auto_rate, 150, '旅行は更新された');
+  equal(SETTINGS.useSettingsStore.getState().selectedCurrency, 'EUR', '選択中の通貨は動かない');
+  SETTINGS.useSettingsStore.getState().setSelectedCurrency('USD');
+  app.rt.unmount();
+});
+
+test('中-4：本物の use-fx-deps.native.ts を実行する。送る見出しは Accept と User-Agent: TravelRateCamera/<アプリの版> だけ。端末・利用者を識別する値（sessionId・installationId・deviceName・DB の名前）は、見出し・URL・本文のどこにも入らない', async () => {
+  const db = await newV8();
+  const f = fakeFetch(() => jsonRes(relayBody()));
+  const captured = [];
+  const constants = {
+    default: {
+      expoConfig: { version: '9.8.7', name: 'Travel Rate Camera' },
+      sessionId: 'SESSION-ID-XYZ',
+      installationId: 'INSTALLATION-ID-123',
+      deviceName: 'iPhone of Someone',
+      deviceId: 'DEVICE-ID-456',
+      expoVersion: '56.0.0',
+      systemFonts: ['Helvetica'],
+    },
+  };
+  const real = await import('../lib/fx/fx-service.ts');
+  const fakeService = {
+    createFxServiceDeps: (args) => {
+      captured.push(args);
+      return real.createFxServiceDeps({
+        ...args,
+        source: SRC.createFxSource('relay', {
+          fetch: f,
+          relayUrl: RELAY_URL,
+          now: () => NOW,
+          userAgent: args.userAgent,
+          quotes: CUR.CURRENCY_CODES.filter((c) => c !== 'USD'),
+        }),
+      });
+    },
+  };
+  const kv = readyKv();
+  const mod = await loadTs('./use-fx-deps.native.ts', {
+    'expo-constants': constants,
+    'expo-sqlite': { useSQLiteContext: () => db },
+    react: { useMemo: (fn) => fn() },
+    'react-native': { Platform: { OS: 'ios' } },
+    '@/lib/fx/fx-service': fakeService,
+    '@/lib/fx/fx-storage': { createDeviceFxStorage: () => ST.createFxStorage(kv.io, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW }) },
+  });
+  globalThis.__DEV__ = false;
+  const deps = mod.useFxDeps();
+  equal(captured.length, 1);
+  equal(captured[0].userAgent, 'TravelRateCamera/9.8.7');
+  deepEqual(Object.keys(captured[0]).sort(), ['available', 'storage', 'trips', 'userAgent'], 'フックが渡すのは4つだけ（端末・利用者の値を足す余地を作らない）');
+  const res = await deps.source.fetchLatest(new AbortController().signal);
+  equal(res.ok, true);
+  equal(f.calls.length, 1);
+  const headers = Object.fromEntries([...new Headers(f.calls[0].init.headers)].map(([k, v]) => [k.toLowerCase(), v]));
+  deepEqual(headers, { accept: 'application/json', 'user-agent': 'TravelRateCamera/9.8.7' });
+  equal(f.calls[0].init.credentials, 'omit');
+  equal(f.calls[0].init.method, 'GET');
+  ok(f.calls[0].init.body === undefined, '本文を送らない');
+  const sent = JSON.stringify({ url: f.calls[0].url, init: { ...f.calls[0].init, signal: undefined } });
+  for (const secret of ['SESSION-ID-XYZ', 'INSTALLATION-ID-123', 'iPhone of Someone', 'DEVICE-ID-456', 'Travel Rate Camera']) ok(!sent.includes(secret), `${secret} を送らない`);
+  equal(deps.available(), true, 'ネイティブは使える');
+  globalThis.__DEV__ = false;
+});
+
+test('中-4・小-9：本物の use-fx-deps.ts（Web）は User-Agent に版を付けず、Web の本番では available が偽・開発では真', async () => {
+  const captured = [];
+  const kv = readyKv();
+  for (const [dev, expected] of [[false, false], [true, true]]) {
+    captured.length = 0;
+    const real = await import('../lib/fx/fx-service.ts');
+    const mod = await loadTs('./use-fx-deps.ts', {
+      react: { useMemo: (fn) => fn() },
+      'react-native': { Platform: { OS: 'web' } },
+      '@/lib/fx/fx-service': { createFxServiceDeps: (args) => { captured.push(args); return real.createFxServiceDeps({ ...args, source: { id: 'mock', fetchLatest: async () => ({ ok: false, error: 'network' }) } }); } },
+      '@/lib/fx/fx-storage': { createDeviceFxStorage: () => ST.createFxStorage(kv.io, { isKnownCurrency: CUR.isCurrencyCode }) },
+    });
+    globalThis.__DEV__ = dev;
+    const deps = mod.useFxDeps();
+    equal(captured[0].userAgent, 'TravelRateCamera');
+    equal(deps.available(), expected, `dev=${dev}`);
+  }
+  globalThis.__DEV__ = false;
 });

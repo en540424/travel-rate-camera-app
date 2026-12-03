@@ -18,7 +18,7 @@
  * - 例外を外へ出さない（保存先・旅行の読み書き・出所のどれが投げても `status: 'error'` か各項目の失敗として返す）
  * - 「確認と書き込みの間に別の処理が挟まらない」は `trip-auto-rate.ts` の1文（方式・手入力なし・組の照合が SQL の中）に任せる。ここで同じ確認をやり直さない
  */
-import { FX_SOURCE } from '../../config/fx';
+import { FX_SOURCE, FX_VALIDATION } from '../../config/fx';
 import { CURRENCY_CODES, isCurrencyCode } from '../../constants/currencies';
 import { isTierAtLeast } from '../plan-tier-core';
 import { isActiveTripAuto, planTripAutoApply, type ApplyTrip } from './fx-apply-core';
@@ -29,6 +29,7 @@ import {
   stateAfterSuccess,
   type FxFetchError,
 } from './fx-schedule-core';
+import { isoInstantToMs } from './fx-staleness-core';
 import { validateSnapshot, type FxSnapshot } from './fx-snapshot-core';
 import { createFxSource, type FxFetchLike, type FxSource } from './fx-source';
 import type { FxRunHooks, FxRunRequest, FxRunResult, FxTripAccess, FxTripUpdate } from './fx-run-types';
@@ -41,13 +42,52 @@ export type FxServiceDeps<Row extends ApplyTrip = ApplyTrip> = {
   now: () => Date;
   /** 表にある通貨か（検査で表に無い通貨を捨てる） */
   isKnownCurrency: (code: string) => boolean;
+  /**
+   * この環境で取得を使うか（Web の本番では偽＝通信の入口を隠す・設計書 §4-12）。省略時は使う。
+   * **通信を出す関数（`runFxRefresh`）の一番内側で見る**ので、`use-fx` を通らない呼び方でも効く
+   */
+  available?: () => boolean;
 };
 
 export type { FxRunHooks, FxRunRequest, FxRunResult, FxTripAccess, FxTripUpdate } from './fx-run-types';
 
+/**
+ * 状態を kv へ書けなかった時の、アプリが動いている間だけのメモ（保存先ごと）。次の契機が「最後に試した時刻」・失敗の回数・次の自動の試みを
+ * 守れるように、読んだ状態より新しければ、こちらを使う（kv が書けない端末で、前面復帰のたびに通信しない）。書けたら消す
+ */
+const unsavedStates = new WeakMap<object, FxStoredState>();
+
+function attemptMs(state: FxStoredState | undefined): number {
+  const ms = state ? isoInstantToMs(state.lastAttemptAt) : null;
+  return ms === null ? -Infinity : ms;
+}
+
+function withUnsaved(storage: FxStorage, stored: FxStoredState): FxStoredState {
+  const memo = unsavedStates.get(storage);
+  return memo !== undefined && attemptMs(memo) > attemptMs(stored) ? memo : stored;
+}
+
+async function saveState(storage: FxStorage, state: FxStoredState): Promise<boolean> {
+  const saved = await storage.writeState(state);
+  if (saved) unsavedStates.delete(storage);
+  else unsavedStates.set(storage, state);
+  return saved;
+}
+
+/** 応答の取得日時が、保存済みのスナップショットより古いか（同じは偽。保存済みが端末の今より許容を超えて先なら比べない） */
+function isOlderThanStored(incoming: FxSnapshot, stored: FxSnapshot | null, now: Date): boolean {
+  if (stored === null) return false;
+  const inMs = isoInstantToMs(incoming.fetchedAt);
+  const storedMs = isoInstantToMs(stored.fetchedAt);
+  if (inMs === null || storedMs === null) return false;
+  if (storedMs > now.getTime() + FX_VALIDATION.futureToleranceMs) return false;
+  return inMs < storedMs;
+}
+
 const UPDATE_FAILURE_AT = (now: Date): string => now.toISOString();
 
-async function applyToTrips(deps: FxServiceDeps, snapshot: FxSnapshot, now: Date): Promise<FxTripUpdate> {
+/** `null`＝旅行へ書く直前に同意が取り消されていた（何も書かない） */
+async function applyToTrips(deps: FxServiceDeps, snapshot: FxSnapshot, now: Date, consentStillGiven: () => Promise<boolean>): Promise<FxTripUpdate | null> {
   let trips: ApplyTrip[];
   try {
     trips = await deps.trips.listTrips();
@@ -56,10 +96,19 @@ async function applyToTrips(deps: FxServiceDeps, snapshot: FxSnapshot, now: Date
   }
   const plan = planTripAutoApply(trips, snapshot, now);
   if (plan.action === 'skip') return { kind: 'skipped', reason: plan.reason, tripId: plan.tripId };
-  if (plan.action === 'confirm') return { kind: 'confirm', tripId: plan.tripId, value: plan.value, previousRate: plan.previousRate };
+  if (plan.action === 'confirm') return {
+      kind: 'confirm',
+      tripId: plan.tripId,
+      value: plan.value,
+      previousRate: plan.previousRate,
+      reason: plan.reason,
+      guideRate: plan.guideRate,
+    };
   // 書く直前の最後の検査（`trip-auto-rate.ts` と同じ規則）。通らない値は書かない
   const value = deps.trips.parseValue(plan.value);
   if (value === null) return { kind: 'failed', tripId: plan.tripId, reason: 'invalid_auto_rate' };
+  // 旅行を読んだ後も同意を取り消せるので、書く直前にもう一度見る（取り消されていたら書かない）
+  if (!(await consentStillGiven())) return null;
   try {
     const changed = await deps.trips.setTripAutoRate(plan.tripId, value);
     return changed ? { kind: 'applied', tripId: plan.tripId } : { kind: 'failed', tripId: plan.tripId, reason: 'not_applied' };
@@ -70,6 +119,8 @@ async function applyToTrips(deps: FxServiceDeps, snapshot: FxSnapshot, now: Date
 
 async function execute(deps: FxServiceDeps, req: FxRunRequest, hooks: FxRunHooks): Promise<FxRunResult> {
   const { trigger, tier } = req;
+  // 0. この環境で使わない（Web の本番）なら、何もしない
+  if (deps.available !== undefined && !deps.available()) return { status: 'skipped', reason: 'platform' };
   // 1. Pro 未満は何も読まない
   if (!isTierAtLeast(tier, 'pro')) return { status: 'skipped', reason: 'tier' };
   const now = deps.now();
@@ -81,7 +132,7 @@ async function execute(deps: FxServiceDeps, req: FxRunRequest, hooks: FxRunHooks
   if (!shouldFetch(trigger, { ...base, state: null, snapshot: null, activeTripAuto: true })) {
     return { status: 'skipped', reason: 'not_due' };
   }
-  const prevState = await deps.storage.readState();
+  const prevState = withUnsaved(deps.storage, await deps.storage.readState());
   const prevSnapshot = await deps.storage.readSnapshot();
   let activeTripAuto = false;
   if (trigger === 'launch' || trigger === 'foreground') {
@@ -105,10 +156,14 @@ async function execute(deps: FxServiceDeps, req: FxRunRequest, hooks: FxRunHooks
   }
   const after = deps.now();
 
+  // 通信している間に同意が取り消されたら、何も書かない（スナップショット・状態・旅行）
+  const consentStillGiven = async (): Promise<boolean> => hasFxConsent(await deps.storage.readSettings());
+
   const fail = async (error: FxFetchError): Promise<FxRunResult> => {
+    if (!(await consentStillGiven())) return { status: 'skipped', reason: 'consent' };
     // 最後の成功のスナップショットには触れない。状態だけ書く（旅行への反映の失敗の記録は引き継ぐ）
     const state: FxStoredState = { ...stateAfterFailure(prevState, error, after), tripUpdateFailure: prevState.tripUpdateFailure };
-    const stateSaved = await deps.storage.writeState(state);
+    const stateSaved = await saveState(deps.storage, state);
     return { status: 'failed', error, state, stateSaved };
   };
   if (!fetched.ok) return fail(fetched.error);
@@ -121,21 +176,25 @@ async function execute(deps: FxServiceDeps, req: FxRunRequest, hooks: FxRunHooks
     allowMock: deps.source.id === 'mock',
   });
   if (!validated.ok) return fail('invalid');
-  const snapshot = validated.snapshot;
+  if (!(await consentStillGiven())) return { status: 'skipped', reason: 'consent' };
 
-  // 6. 保存 → 旅行へ反映 → 状態
-  const snapshotSaved = await deps.storage.writeSnapshot(snapshot);
-  const tripUpdate = await applyToTrips(deps, snapshot, after);
+  // 6. 保存 → 旅行へ反映 → 状態。応答の取得日時が保存済みより古ければ、保存せず（上書きせず）、保存済みのものを旅行へ反映する（INV-11）
+  const snapshotOutdated = isOlderThanStored(validated.snapshot, prevSnapshot, after);
+  const snapshot = snapshotOutdated && prevSnapshot !== null ? prevSnapshot : validated.snapshot;
+  const snapshotSaved = snapshotOutdated ? false : await deps.storage.writeSnapshot(snapshot);
+  const tripUpdate = await applyToTrips(deps, snapshot, after, consentStillGiven);
+  if (tripUpdate === null) return { status: 'skipped', reason: 'consent' };
   let tripUpdateFailure: TripUpdateFailure | null = null;
   if (tripUpdate.kind === 'failed') {
     tripUpdateFailure = { at: UPDATE_FAILURE_AT(after), tripId: tripUpdate.tripId, reason: tripUpdate.reason };
   }
   const state: FxStoredState = { ...stateAfterSuccess(prevState, after), tripUpdateFailure };
-  const stateSaved = await deps.storage.writeState(state);
+  const stateSaved = await saveState(deps.storage, state);
   return {
     status: 'fetched',
     snapshot,
     snapshotSaved,
+    snapshotOutdated,
     state,
     stateSaved,
     tripUpdate,
@@ -169,6 +228,7 @@ export function createFxServiceDeps<Row extends ApplyTrip = ApplyTrip>(args: {
   fetch?: FxFetchLike;
   now?: () => Date;
   source?: FxSource;
+  available?: () => boolean;
 }): FxServiceDeps<Row> {
   const now = args.now ?? (() => new Date());
   const source =
@@ -179,5 +239,5 @@ export function createFxServiceDeps<Row extends ApplyTrip = ApplyTrip>(args: {
       userAgent: args.userAgent,
       quotes: CURRENCY_CODES.filter((code) => code !== 'USD'),
     });
-  return { source, storage: args.storage, trips: args.trips, now, isKnownCurrency: isCurrencyCode };
+  return { source, storage: args.storage, trips: args.trips, now, isKnownCurrency: isCurrencyCode, available: args.available };
 }

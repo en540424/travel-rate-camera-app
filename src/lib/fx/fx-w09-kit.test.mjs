@@ -145,7 +145,7 @@ export const allHistory = (db) => db.getAllAsync('SELECT * FROM conversion_histo
 export const allRates = (db) => db.getAllAsync('SELECT * FROM exchange_rates ORDER BY id');
 
 /** この Build の中継で動くサービスの依存（偽の fetch・偽の kv・本物の DB） */
-export function makeDeps({ db, kv, fetch, now = NOW, relayUrl = RELAY_URL, sourceKind = 'relay', userAgent = 'TravelRateCamera/1.0.0', trips, nowFn }) {
+export function makeDeps({ db, kv, fetch, now = NOW, relayUrl = RELAY_URL, sourceKind = 'relay', userAgent = 'TravelRateCamera/1.0.0', trips, nowFn, available }) {
   const clock = nowFn ?? (() => now);
   const source = SRC.createFxSource(sourceKind, {
     fetch,
@@ -155,10 +155,11 @@ export function makeDeps({ db, kv, fetch, now = NOW, relayUrl = RELAY_URL, sourc
     quotes: CUR.CURRENCY_CODES.filter((c) => c !== 'USD'),
   });
   return SVC.createFxServiceDeps({
-    storage: ST.createFxStorage(kv.io, { isKnownCurrency: CUR.isCurrencyCode }),
+    storage: ST.createFxStorage(kv.io, { isKnownCurrency: CUR.isCurrencyCode, now: clock }),
     trips: trips ?? ACC.createDbFxTripAccess(db),
     now: clock,
     source,
+    available,
   });
 }
 

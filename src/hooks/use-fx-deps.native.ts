@@ -5,9 +5,11 @@
 import Constants from 'expo-constants';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useMemo } from 'react';
+import { Platform } from 'react-native';
 
 import { createDbFxTripAccess } from '@/db/queries/fx-trip-access';
 import type { TripRow } from '@/db/queries/trips';
+import { fxAvailableOnPlatform } from '@/lib/fx/fx-apply-core';
 import { buildUserAgent, FX_USER_AGENT_NAME } from '@/lib/fx/fx-response-core';
 import { createFxServiceDeps, type FxServiceDeps } from '@/lib/fx/fx-service';
 import { createDeviceFxStorage } from '@/lib/fx/fx-storage';
@@ -20,6 +22,7 @@ export function useFxDeps(): FxServiceDeps<TripRow> {
         storage: createDeviceFxStorage(),
         trips: createDbFxTripAccess(db),
         userAgent: buildUserAgent(FX_USER_AGENT_NAME, Constants.expoConfig?.version),
+        available: () => fxAvailableOnPlatform(Platform.OS, __DEV__),
       }),
     [db],
   );

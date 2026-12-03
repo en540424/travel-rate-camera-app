@@ -3,9 +3,11 @@
  * 本番の Web は為替の取得を使わない（`fxAvailableOnPlatform`・設計書 §4-12）。開発の Web は模擬の出所だけ。ネイティブは `use-fx-deps.native.ts`。
  */
 import { useMemo } from 'react';
+import { Platform } from 'react-native';
 
 import { createWebFxTripAccess } from '@/db/queries/fx-trip-access';
 import type { TripRow } from '@/db/queries/trips';
+import { fxAvailableOnPlatform } from '@/lib/fx/fx-apply-core';
 import { buildUserAgent, FX_USER_AGENT_NAME } from '@/lib/fx/fx-response-core';
 import { createFxServiceDeps, type FxServiceDeps } from '@/lib/fx/fx-service';
 import { createDeviceFxStorage } from '@/lib/fx/fx-storage';
@@ -36,6 +38,7 @@ export function useFxDeps(): FxServiceDeps<TripRow> {
         storage: createDeviceFxStorage(),
         trips: createWebFxTripAccess({ load: loadTrips, persist: persistTrips }),
         userAgent: buildUserAgent(FX_USER_AGENT_NAME),
+        available: () => fxAvailableOnPlatform(Platform.OS, __DEV__),
       }),
     [],
   );

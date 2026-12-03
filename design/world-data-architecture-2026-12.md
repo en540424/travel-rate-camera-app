@@ -22,6 +22,8 @@
 | 第2.3版 | 2026-12-03 | 第2.3版（2026-12-03）：W-13 の独立検品〈commit `83cb492`〉の「条件つき合格」（重大0・中5）の反映と、W-11（為替の中継）の独立検品で出た設計書の点（コードは変えない）。**§番号は変えていない**（足した小節は章の末尾：§9-5）。直した節：§4-6（中継の応答 → `FxSnapshot` の対応づけ・`rates` の欠け・503・CDN の保存は未確認）・§4-7（初めての取得は急変の検査が効かない）・§5-3（読み込みの表の 7 と `empty` の意味・保存の3段の実装と「返り値・メモリ・ファイルの一致」・掃除は出所が版 2 の本体の起動だけ・全データの削除の印まわりと削除の行の条件）・§6-3（データの無い無料の人の `read_only`）・§7-3（削除の印だけは「読めない時は無いとして扱う」を当てはめない）・§9-4・§9-5（新：後の単位へ） |
 | 第2.4版 | 2026-12-03 | 第2.4版（2026-12-03）：W-13 の再検品〈commit `9fbd68f`：合格・重大0〉の指摘 N-1〜N-5 と、全部が論理削除の `upsell` の削除の反映。**§番号は変えていない**。直した節：§5-3（①「保存が確かめられない間」に Watch の取り込み・通知と射影の計画を含める＝N-1 ②「返り値・メモリ・ファイルが必ず一致」を「確かめられた時に一致。確かめられない間（`saveUnknown`）はメモリ＝前・ファイル＝新があり得るので、書き込みを止めて読み直す」へ ③`load` を呼ぶ所と、読み直しは起動の手順と同じ（印の続き・v1 の移行の保存を含み、読めないままの間だけ何も書かない）＝N-2 ④確認つきの削除も6つのファイルの新しい版を調べる＝N-3 ⑤削除の行と全データの削除を、ファイルが残る `upsell` に広げる）・§6-3 の 5・§9-4（`upsell` の項を解消）・§9-5（末尾に W-16b・W-19・W-17 の注） |
 
+| 第2.5版 | 2026-12-04 | 第2.5版（2026-12-04）：W-09（為替の取得）の独立検品〈commit `014bb67`：条件つき合格・重大0〉の反映。**§番号は変えていない**。直した節：§4-3（為替の自動取得用の書き込み `setActiveTripAutoRate` ＝使用中・アーカイブなしの条件を足した。既にある `setTripAutoRate` は変えない）・§4-7-3・§4-7-6（実装した妥当性の確認の規則・境目・目安が無い時）・§4-7-7（新：古い取得日時は上書きしない。境目）・§4-10（同意の読み方を厳密に：版は一致・`acceptedAt` は未来を通さない）。応答の `status`・`next_update_after` を読まない理由は §4-6 |
+
 第2.1版（W-06 の独立検品の反映）→ 直した節：
 
 | 点 | 要点 | 直した節 |
@@ -558,6 +560,7 @@ export function resolveTripRate(
 |---|---|---|
 | `insertTrip`（拡張） | W-05：今の INSERT（`trips.ts:46-58`）に `target_currency`（C4）を足す。W-08：自動で作る時だけ `rate_mode='auto'`・`manual_rate=0`・6列を足す（手動・国内は v8 の列を書かない＝NULL） | 作成の4経路（§3-2） |
 | `setTripAutoRate(db, id, v)` | `UPDATE trips SET auto_rate=$rate, auto_rate_local=$local, auto_rate_home=$home, auto_rate_date=$date, auto_rate_provider=$provider, auto_rate_fetched_at=$fetchedAt WHERE id=$id AND rate_mode='auto' AND manual_rate=0 AND base_currency=$local AND target_currency=$home` | 再取得・定期の更新・急変の確認。**`updated_at` を変えない**（利用者の編集ではない。旅行の並びは `is_active`・`created_at` で `updated_at` を使わない：`trips.ts:24-35`）。`changes` が 0 なら「旅行の組・方式が変わった」として何もしない。`manual_rate=0` の条件で R3 の行（旧 Build の手入力）を黙って上書きしない |
+| `setActiveTripAutoRate(db, id, v)`（第2.5版で追加） | `setTripAutoRate` と同じ SET・同じ WHERE に **`AND is_active = 1 AND archived_at IS NULL`** を足した1文。`updated_at` を変えない | **為替の自動取得（起動・前面復帰・手動の再取得＝`fx-trip-access.ts`）だけ**が呼ぶ。取得（ネットワーク）の間・旅行の一覧の読みと書きの間に、利用者が別の旅行へ切り替える・アーカイブすると、その旅行へは書かない（0 件）。**読みと書きの隙は SQL の条件でしか閉じない**ので、為替の側の読み直しではなく SQL に入れた。既にある `setTripAutoRate`（利用者の確認の操作など。W-10 が `use-trips` 経由で呼ぶ）の WHERE は**変えない**＝使用中でない旅行・アーカイブした旅行にも書ける今までの意味のまま（試験 `fx-review-w09.test.mjs` が両方の関数を同じ旅行に当てて固定）。Web は `setActiveTripAutoRateInRows`（同じ条件を JS で）。影響を数えた結果：`setTripAutoRate` の呼び手は `trip-write-flow.ts`（W-10 が使う）だけで、変えていない |
 | `switchTripToAuto(db, id, v)` | `UPDATE trips SET rate_mode='auto', manual_rate=0, auto_rate=$rate, auto_rate_local=$local, auto_rate_home=$home, auto_rate_date=$date, auto_rate_provider=$provider, auto_rate_fetched_at=$fetchedAt, updated_at=datetime('now') WHERE id=$id AND base_currency=$local AND target_currency=$home AND base_currency <> target_currency` | 手動→自動・R3 の「自動に戻す」（利用者の操作。確認の画面で手入力の値が消えることを伝える） |
 | `switchTripToManual(db, id, manualRate)` | `UPDATE trips SET rate_mode='manual', manual_rate=?, auto_rate=NULL, auto_rate_local=NULL, auto_rate_home=NULL, auto_rate_date=NULL, auto_rate_provider=NULL, auto_rate_fetched_at=NULL, updated_at=datetime('now') WHERE id=?`（`manualRate` が有限で >0 でなければ SQL を流さず投げる） | 自動→手動（利用者がレートを確定した時）・R3 の「手動のまま使う」（`manualRate` は今の `manual_rate`） |
 | `changeAutoTripLocalCurrency(db, id, newLocal, v \| null)` | 新しい L ≠ H で `v` あり：`UPDATE trips SET base_currency=$local, manual_rate=0, auto_rate=$rate, auto_rate_local=$local, auto_rate_home=$home, …(6列), updated_at=datetime('now') WHERE id=$id AND rate_mode='auto' AND target_currency=$home`。`v` なし（スナップショットに無い）：同じ文で6列を NULL（R4＝取得不可）。新しい L ＝ H：`SET base_currency=?, rate_mode=NULL, manual_rate=0, 6列=NULL …`（国内になる） | 自動の旅行で L を変えた時（`trip-edit.tsx` の通貨の操作） |
@@ -660,6 +663,12 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
    - 初めての取得の値は、旅行の作成・編集の画面で**必ず利用者に見せてから使う**（黙って保存しない）
    - 加えて、アプリが持つ通貨ごとの目安のレート（`CURRENCY_TABLE` の `rateExampleJpy`）から**大きく外れる**時（例：10倍を超える・1/10 を下回る）は「確認が必要」にする。目安との比べ方は、2つの通貨の `rateExampleJpy` の比（1 L あたりの H）と新しい値の比
    - 数値（10倍・1/10）は `src/config/fx.ts` の**候補の値**（確定ではない。Human の確認の前に確定した値として書かない）
+   - **実装した規則（第2.5版・W-09 の検品の反映）**：起動・前面復帰の契機は画面を通らないので、`fx-apply-core` の `planTripAutoApply` が止める。①旅行に**同じ組の前の値が無い時**（値なし・別の組の値）だけ検査する（同じ組の前の値がある時は 4-7-3 の急変の規則が効く）②目安＝`rateExampleJpy[L] / rateExampleJpy[H]`。新しい値が `目安 × guideFactor` を**超える**か `目安 / guideFactor` に**満たない**時は書かず確認（**ちょうど 10 倍・1/10 は通す**）③**目安が読めない時（表に無い通貨・0 以下）は、書かずに確認へ回す**。理由：書いて桁違いの値が入る害（旅行の換算が全部ずれる）は、確認を1回挟む手間より大きく、確認は利用者が「新しい値を使う」で進められる（安全側）④結果は `confirm`（`reason: 'implausible'`・`guideRate`・`previousRate: null`）。急変の確認と同じ `confirm` の種類で、`reason` で区別する（W-10 は `pendingSurge` と同じ入れ物で受ける）⑤急変（`reason: 'surge'`）が先。`guideFactor` は `FX_PLAUSIBILITY.guideFactor`＝**10（候補・Human 未確定）**
+
+7. **古い取得日時の応答は新しい値を上書きしない**（第2.5版・W-09 の検品の反映）。中継は出所から取れない間、最後の成功の `fetched_at` のまま `status: "stale"` で配り続ける。端末が持つ値より古い `fetched_at` の応答で上書きすると、fresh な値が古い値に戻り、古さの判定（§4-8）が悪くなる（20 時間前に取った値に 8 日前の応答が来て、確認待ちへ落ちる）。規則：
+   - **旅行**：同じ組の今の値の `auto_rate_fetched_at` より**新しい**取得日時の時だけ書く（**同じ・古いは書かない**＝結果 `skipped`／`not_newer`）。別の組の値とは比べない。旅行の値の取得日時が端末の今より `futureToleranceMs` を**超えて**先（時計が戻った跡）なら、比べずに書く（先の日付の値を根拠にして、旅行が更新されなくならない）
+   - **スナップショット**：保存済みより**古い**取得日時の応答は保存しない（`snapshotOutdated`）。**同じ取得日時は保存する**（受け取り日時が新しくなり、1 時間のキャッシュの判定が意味を持つ）。保存済みの取得日時が端末の今より `futureToleranceMs` を超えて先なら比べずに保存する。保存しない時、旅行へ反映するのは**保存済みのスナップショット**（INV-11：旅行の値は端末が持つ1つのスナップショットから作る）
+   - 古い応答でも**取得は成功**として記録する（中継へ届いた＝失敗の間隔を進めない）。応答の `status`・`next_update_after` は**読まない**：①古さは `fetched_at` だけで決まる（`stale` の時の `fetched_at` は最後の成功のまま）②`next_update_after` は中継の取得の間隔（候補値 6 時間）で、端末の間隔（成功の後 12 時間・失敗の後 1/3/6/24 時間・キャッシュ 1 時間）とは独立。読むと端末が中継の候補値に結びつき、保存する状態が1項目増える（§4-6 は `FxSnapshot` に入れないと決めた）③読まなくても `not_newer` が上書きを防ぐ。**読む価値があるとすれば**「中継が次に更新する時刻の前は取りに行かない」ことで通信を減らす最適化だが、効果は小さく、W-10 以降・Human の判断
 
 ### 4-8. 古さの4状態（調査 §7）
 
@@ -708,7 +717,8 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 | 出所の行 | 自動：「レート日付 2026-12-02 ／ 取得 12/03 15:10 ／ 出典 Frankfurter ／ 状態：最新」（調査 §6-3）。手動：「手動」。キー `fx.provenance.*`・`fx.provider.frankfurter`・`fx.provider.ecb`・`fx.state.fresh|stale|needsConfirmation|unavailable`。出典の名前は中継の文字列ではなく辞書から出す（13言語） |
 | 出典の表示（帰属） | 設定の「為替レートについて」に調査 §3 案1 の出典の文（予備が ECB の時の「加工した旨」「無料で入手できる旨」を含む）。キー `fx.attribution.frankfurter`・`fx.attribution.ecb` |
 | 失敗・オフライン | 自動の契機の失敗は黙って記録（`fx_state_v1`）し、出所の行に「前回 12/03 15:10 の値」を出すだけ（何度も知らせない）。手動の再取得の失敗は1回知らせる（「取得できませんでした。前回の値を使っています」）。**使える状態の値があれば保存を止めない** |
-| 急変 | §4-7-3 の確認 |
+| 同意の読み方（第2.5版） | `fx_settings_v1` の `consent` は**厳密に**読む：`version` が今の説明の版（`FX_CONSENT_VERSION`）と**一致**する時だけ有効（整数でない値・文字列・今より新しい版・古い版は同意なし。**版を上げると、古い版の同意は全部無効になり、次の取得の前にまた同意を取る**＝Human が版を上げる時に決める。アプリを古い版へ戻した時も、新しい版の同意は無効）。`acceptedAt` は ISO の日時で、**端末の今より `futureToleranceMs`（6 時間・§4-7-1 と同じ許容）を超えて先でない**こと（ちょうど許容は通す。時計が大きく進んだ端末で取った同意・壊れた値を同意と読まない）。実行中の取得も、保存・旅行への書き込みの直前に同意を読み直し、取り消されていれば何も書かない |
+| 急変 | §4-7-3 の確認（目安から大きく外れる値の確認は §4-7-6） |
 | 手動→自動の確認 | 「自動にする」の確認の画面に「前に入力したレート（1 USD = ◯◯）は使わなくなります」を出す（`switchTripToAuto` が `manual_rate` を 0 にする：INV-21）。キー `fx.switch.toAutoConfirm` |
 | R3（自動の旅行に手入力の値） | 旅行のレートの近くに「このレートは手動で入力されています（前の版のアプリで入力された可能性があります）」と「自動に戻す」「手動のまま使う」（§4-2-3）。キー `fx.mixed.*`。押すまで毎回出す（保存は止めない） |
 

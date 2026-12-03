@@ -34,7 +34,10 @@ export type FxStoreData = {
   lastFailure: { error: FxFetchError; at: string } | null;
   /** 取得は成功したが、旅行へ反映できなかった（成功で書けた時に消える。`fx_state_v1.tripUpdateFailure` と同じ） */
   tripUpdateFailure: TripUpdateFailure | null;
-  /** 急変で書かなかった自動の値（利用者が「新しい値を使う」を押すまで）。W-10 の画面が読む */
+  /**
+   * 確認が要るので書かなかった自動の値（利用者が「新しい値を使う」を押すまで）。W-10 の画面が読む。
+   * `reason`：`surge`＝急変／`implausible`＝目安から大きく外れる（`guideRate` が目安。設計書 §4-7-6）
+   */
   pendingSurge: FxPendingSurge | null;
   /** 旅行の id → 確かめた時の `auto_rate_fetched_at` */
   staleConfirmed: Readonly<Record<number, string>>;
@@ -70,9 +73,13 @@ export function isStaleConfirmed(
   return Object.prototype.hasOwnProperty.call(staleConfirmed, tripId) && staleConfirmed[tripId] === fetchedAt;
 }
 
-/** 急変の確認待ち：今回が急変なら差し替え、同じ旅行が別の結果（書けた・書けなかった・自動でない）になったら外す。別の旅行の確認待ちは残す */
+/**
+ * 確認待ち：今回が確認なら差し替え、同じ旅行が別の結果（書けた・書けなかった・自動でない）になったら外す。別の旅行の確認待ちは残す。
+ * 応答が今の値より古くて書かなかった（`not_newer`）時は、確認待ちを外さない（待っている値は、その古い応答より新しい）
+ */
 function nextPendingSurge(current: FxPendingSurge | null, update: FxTripUpdate): FxPendingSurge | null {
   if (update.kind === 'confirm') return update;
+  if (update.kind === 'skipped' && update.reason === 'not_newer') return current;
   return current !== null && current.tripId === update.tripId ? null : current;
 }
 

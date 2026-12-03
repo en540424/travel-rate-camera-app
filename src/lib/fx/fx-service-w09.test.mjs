@@ -25,11 +25,11 @@ const sixOf = (row) => Object.fromEntries(SIX.map((k) => [k, row[k]]));
 const OLD = { date: '2026-12-02', fetchedAt: '2026-12-02T10:00:00.000Z' };
 
 /** 使用中の自動の旅行（USD→JPY・昨日の値 149）が1つある世界 */
-async function world({ fetch = fakeFetch(), kvInit, trip = 'auto', now = NOW } = {}) {
+async function world({ fetch = fakeFetch(), kvInit, trip = 'auto', now = NOW, tripValue = autoVal('USD', 'JPY', 149, OLD) } = {}) {
   const db = await newV8();
   const kv = kvInit ?? readyKv();
   let id;
-  if (trip === 'auto') id = await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 149, OLD));
+  if (trip === 'auto') id = await autoTrip(db, 'USD', 'JPY', tripValue);
   else if (trip === 'manual') id = await manualTrip(db, 'USD', 'JPY', 150);
   const deps = makeDeps({ db, kv, fetch, now });
   return { db, kv, fetch, deps, id };
@@ -67,7 +67,7 @@ test('200 正常：スナップショットを保存し、使用中の自動の�
 });
 
 test('200 stale（出所から取れず最後の成功を配っている・古い fetched_at）：使える。古さは fetchedAt で決まる（receivedAt ではない）', async () => {
-  const w = await world({ fetch: fakeFetch(() => jsonRes(relayBody({ status: 'stale', fetched_at: iso(NOW.getTime() - 3 * DAY) }))) });
+  const w = await world({ fetch: fakeFetch(() => jsonRes(relayBody({ status: 'stale', fetched_at: iso(NOW.getTime() - 3 * DAY) }))), tripValue: autoVal('USD', 'JPY', 149, { date: '2026-11-20', fetchedAt: '2026-11-20T10:00:00.000Z' }) });
   const r = await run(w.deps);
   equal(r.status, 'fetched');
   equal(r.snapshot.receivedAt, NOW.toISOString(), '端末の今');
@@ -75,7 +75,7 @@ test('200 stale（出所から取れず最後の成功を配っている・古�
   const row = await tripRow(w.db, w.id);
   equal(row.auto_rate_fetched_at, iso(NOW.getTime() - 3 * DAY));
   equal(RC.resolveTripRate(row, NOW, false).staleness, 'stale', '3日前の取得は stale（receivedAt で測ると fresh に見えてしまう）');
-  const w2 = await world({ fetch: fakeFetch(() => jsonRes(relayBody({ status: 'stale', fetched_at: iso(NOW.getTime() - 8 * DAY) }))) });
+  const w2 = await world({ fetch: fakeFetch(() => jsonRes(relayBody({ status: 'stale', fetched_at: iso(NOW.getTime() - 8 * DAY) }))), tripValue: autoVal('USD', 'JPY', 149, { date: '2026-11-10', fetchedAt: '2026-11-10T10:00:00.000Z' }) });
   equal((await run(w2.deps)).status, 'fetched');
   equal(RC.resolveTripRate(await tripRow(w2.db, w2.id), NOW, false).staleness, 'needs_confirmation');
 });
@@ -436,14 +436,11 @@ test('⑤ 書かなかった結果（not_applied：条件に合わず0件）は�
     const r2 = await run(makeDeps({ db, kv: readyKv(), fetch: fakeFetch() }));
     deepEqual(r2.tripUpdate, { kind: 'failed', tripId: id, reason: 'not_applied' });
   }
-  // invalid_auto_rate：表に無い通貨（XXX）を検査が通した時、書く直前の検査で止まる（SQL を流さない）
+  // invalid_auto_rate：書く直前の検査（parseValue）が値を通さない時は、SQL を流さない
   const db3 = await newV8();
-  const id3 = await autoTrip(db3);
-  await db3.runAsync("UPDATE trips SET base_currency = 'XXX', auto_rate_local = 'XXX', auto_rate = 75 WHERE id = ?", id3);
-  const rates = { ...MOCK.mockPerUsdRates(NOW), XXX: { rate: 2, date: '2026-12-03' } };
-  const deps3 = makeDeps({ db: db3, kv: readyKv(), fetch: fakeFetch(() => jsonRes(relayBody({ rates }))) });
+  const id3 = await autoTrip(db3, 'USD', 'JPY', autoVal('USD', 'JPY', 149, OLD));
   const log = countWrites(db3);
-  const r3 = await run({ ...deps3, isKnownCurrency: () => true });
+  const r3 = await run(makeDeps({ db: db3, kv: readyKv(), fetch: fakeFetch(), trips: { ...ACC.createDbFxTripAccess(db3), parseValue: () => null } }));
   deepEqual(r3.tripUpdate, { kind: 'failed', tripId: id3, reason: 'invalid_auto_rate' });
   equal(log.writes.length, 0, '書く前に止まる');
 });

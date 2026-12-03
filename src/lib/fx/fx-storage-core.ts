@@ -5,12 +5,14 @@
  * - キー：`fx_snapshot_v1`・`fx_state_v1`・`fx_settings_v1`（Web は `travelrate:` を前に付ける＝`fx-storage.web.ts`）
  * - **読みは例外を外へ出さない**：保存先が投げる・JSON でない・形が違う・版が違う時は「無い」（スナップショット・設定は null、状態は初期値）。
  *   スナップショットは `parseStoredSnapshot` を通す（USD の規則・値の範囲。取得日時の未来・日付の古さでは捨てない）
- * - 設定は**厳密に**読む：同意は `{ version: 有限の数, acceptedAt: ISO 日時 }` の形だけ（それ以外は同意なし）・`periodicUpdate` は `true` だけが true
- *   （`hasFxConsent` は版しか見ないので、形の検査はここでする）
+ * - 設定は**厳密に**読む：同意は `{ version: 整数で今の説明の版（FX_CONSENT_VERSION）と一致, acceptedAt: ISO 日時で、端末の今より許容（futureToleranceMs）を
+ *   超えて先でない }` の形だけ（それ以外は同意なし。版を上げた時は一致しない古い同意が無効になりまた同意を取る・未来の版も無効）・
+ *   `periodicUpdate` は `true` だけが true（`hasFxConsent` は版の大小しか見ないので、形の検査はここでする）
  * - 書きも例外を外へ出さず、成功したかを boolean で返す（失敗は握りつぶして成功にしない）
  * - 状態 `fx_state_v1` は設計書の5項目に、`tripUpdateFailure`（旅行への反映の失敗の記録）を**足した**形。無い・壊れていれば null として読む
  *   （旧い保存・設計書どおりの5項目だけの値も読める）
  */
+import { FX_CONSENT_VERSION, FX_VALIDATION } from '../../config/fx';
 import {
   INITIAL_FX_STATE,
   type FxFetchError,
@@ -66,17 +68,23 @@ function parseJson(raw: unknown): unknown {
   }
 }
 
+/** 同意の日時が読め、端末の今より許容を超えて先でない（時計が大きく進んだ端末で取った同意・壊れた値を同意と読まない） */
+function isAcceptedAtOk(value: unknown, now: Date): boolean {
+  const ms = isoInstantToMs(value);
+  return ms !== null && ms <= now.getTime() + FX_VALIDATION.futureToleranceMs;
+}
+
 /** `fx_settings_v1` を読む。保存が無い・壊れた値は null（＝同意なし・設定なし） */
-export function parseStoredSettings(raw: unknown): FxSettings | null {
+export function parseStoredSettings(raw: unknown, now: Date = new Date()): FxSettings | null {
   const value = parseJson(raw);
   if (!isRecord(value)) return null;
   const consentRaw = value.consent;
   let consent: FxSettings['consent'] = null;
   if (
     isRecord(consentRaw) &&
-    typeof consentRaw.version === 'number' &&
-    Number.isFinite(consentRaw.version) &&
-    isoInstantToMs(consentRaw.acceptedAt) !== null
+    // 版は今の版（整数の定数）と**一致**する時だけ（一致なので、整数でない値・文字列・今より新しい版・古い版はすべて同意なし）
+    consentRaw.version === FX_CONSENT_VERSION &&
+    isAcceptedAtOk(consentRaw.acceptedAt, now)
   ) {
     consent = { version: consentRaw.version, acceptedAt: consentRaw.acceptedAt as string };
   }
@@ -123,7 +131,10 @@ export type FxStorage = {
   writeSnapshot(snapshot: FxSnapshot): Promise<boolean>;
 };
 
-export function createFxStorage(io: KvIo, options: { isKnownCurrency?: (code: string) => boolean } = {}): FxStorage {
+export function createFxStorage(
+  io: KvIo,
+  options: { isKnownCurrency?: (code: string) => boolean; now?: () => Date } = {},
+): FxStorage {
   async function read(key: string): Promise<string | null> {
     try {
       const raw = await io.get(key);
@@ -142,7 +153,7 @@ export function createFxStorage(io: KvIo, options: { isKnownCurrency?: (code: st
   }
   return {
     async readSettings() {
-      return parseStoredSettings(await read(FX_KV_KEYS.settings));
+      return parseStoredSettings(await read(FX_KV_KEYS.settings), options.now?.() ?? new Date());
     },
     async readState() {
       return parseStoredState(await read(FX_KV_KEYS.state));

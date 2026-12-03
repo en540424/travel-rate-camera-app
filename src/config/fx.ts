@@ -111,5 +111,15 @@ export const FX_SCHEDULE = {
   fetchTimeoutMs: 10 * 1000,
 } as const;
 
+/**
+ * 目安のレート（通貨表の `rateExampleJpy`＝桁感だけの例で実勢ではない）との比べ方（設計書 §4-7-6）。
+ * **候補の値で、Human 未確定**（確定した値として扱わない）。同じ組の前の値が旅行に無い時（初めての取得・別の組の値しか無い時）、
+ * 新しい値が目安の `factor` 倍より大きい・`1/factor` 倍より小さい（ちょうどは通す）なら、確認なしに書かず利用者の確認へ回す。
+ */
+export const FX_PLAUSIBILITY = {
+  /** 目安の何倍までを許すか（候補：10。Human 未確定） */
+  guideFactor: 10,
+} as const;
+
 /** 同意の説明の版（§4-10）。上げたら次の取得の前にまた同意を取る */
 export const FX_CONSENT_VERSION = 1;

@@ -9,21 +9,40 @@
  * - `pairFromSnapshot(snapshot, L, H)` が値を返す（どちらかの通貨が無ければ取得不可で何も書かない）
  * - 急変（`decideTripAutoUpdate`＝§4-7-3）は**確認なしに書かない**（`confirm`＝呼び手が利用者に新旧を見せる）
  * - 取得日時は決まった形に揃えてから書く（`normalizeFetchedAt`。揃えられなければ書かない）
+ * - **旅行が今持っている同じ組の値より新しい取得日時の時だけ書く**（同じ・古いは書かない＝`not_newer`。別の組の値とは比べない）。古い `fetched_at` の応答
+ *   （中継が最後の成功を配った時など）が、新しい値を古い値で上書きして、古さの判定を悪くするのを防ぐ。
+ *   旅行の値の取得日時が端末の今より `futureToleranceMs` を超えて先なら（時計が戻った跡）比べず、書く
+ * - 同じ組の前の値が無い時（初めて・別の組の値しか無い）は、通貨表の目安（`rateExampleJpy`）から大きく外れる値を確認なしに書かない
+ *   （設計書 §4-7-6。起動・前面復帰の契機は画面を通らないので、ここで止める）。目安が読めない時も、書かずに確認へ回す（安全側）
  */
-import { decideTripAutoUpdate, pairFromSnapshot, type AutoRateValue, type FxSnapshot } from './fx-snapshot-core';
+import { FX_PLAUSIBILITY, FX_VALIDATION } from '../../config/fx';
+import { currencyOf, isCurrencyCode } from '../../constants/currencies';
 import { normalizeFetchedAt } from './fx-response-core';
+import { isoInstantToMs } from './fx-staleness-core';
+import { decideTripAutoUpdate, pairFromSnapshot, type AutoRateValue, type FxSnapshot } from './fx-snapshot-core';
 import { readAutoRate, resolveTripRate, type TripRateInput } from './trip-rate-core';
 
 /** 旅行の行のうち使うもの（`TripRow` はそのまま渡せる） */
 export type ApplyTrip = TripRateInput & { is_active?: number | null; archived_at?: string | null };
 
-export type SkipReason = 'no_active_trip' | 'not_auto' | 'no_pair' | 'invalid_value';
+export type SkipReason = 'no_active_trip' | 'not_auto' | 'no_pair' | 'invalid_value' | 'not_newer';
+
+/** 確認の理由：`surge`＝急変（同じ組の前の値から30%超・初めての組で急変の印）／`implausible`＝目安から大きく外れる（§4-7-6） */
+export type ConfirmReason = 'surge' | 'implausible';
 
 export type TripApplyPlan =
   | { action: 'skip'; reason: SkipReason; tripId: number | null }
   | { action: 'write'; tripId: number; value: AutoRateValue }
   /** 急変：書かない。`previousRate` は旅行の今の自動の値（同じ組で有効な時だけ。無ければ null） */
-  | { action: 'confirm'; tripId: number; value: AutoRateValue; previousRate: number | null };
+  | {
+      action: 'confirm';
+      tripId: number;
+      value: AutoRateValue;
+      previousRate: number | null;
+      reason: ConfirmReason;
+      /** 目安のレート（1 L あたりの H）。`implausible` の時の比べ先（読めなければ null） */
+      guideRate: number | null;
+    };
 
 /** 使用中の旅行（`is_active === 1` で、アーカイブされていない。最初の1件）。無ければ null */
 export function findActiveTrip<T extends ApplyTrip>(trips: readonly T[]): T | null {
@@ -41,9 +60,39 @@ export function isActiveTripAuto(trips: readonly ApplyTrip[], now: Date): boolea
 }
 
 /** 旅行の今の自動の値（同じ組かは `decideTripAutoUpdate` が見る）。読めなければ null */
-function currentAutoRate(trip: ApplyTrip): { rate: number; local: string; home: string } | null {
+function currentAutoRate(trip: ApplyTrip): { rate: number; local: string; home: string; fetchedAt: string } | null {
   const stored = readAutoRate(trip);
-  return stored === null ? null : { rate: stored.rate, local: stored.local, home: stored.home };
+  return stored === null ? null : { rate: stored.rate, local: stored.local, home: stored.home, fetchedAt: stored.fetchedAt };
+}
+
+/**
+ * 目安のレート：1 L あたりの H＝`rateExampleJpy[L] / rateExampleJpy[H]`（どちらも「1単位あたりの円」の例）。
+ * 読めない・0 以下なら null
+ */
+export function guideRateFor(local: string, home: string): number | null {
+  if (!isCurrencyCode(local) || !isCurrencyCode(home)) return null;
+  const l = Number(currencyOf(local).rateExampleJpy);
+  const h = Number(currencyOf(home).rateExampleJpy);
+  if (!Number.isFinite(l) || !Number.isFinite(h) || l <= 0 || h <= 0) return null;
+  const guide = l / h;
+  return Number.isFinite(guide) && guide > 0 ? guide : null;
+}
+
+/** 新しい値が目安から大きく外れるか（ちょうど `factor` 倍・`1/factor` 倍は通す）。目安が読めない時は外れる扱い（書かず確認へ） */
+export function isImplausible(rate: number, guide: number | null): boolean {
+  if (guide === null) return true;
+  const factor = FX_PLAUSIBILITY.guideFactor;
+  return rate > guide * factor || rate * factor < guide;
+}
+
+/** 旅行が今持つ値より新しい取得日時か（同じ・古いは偽）。持つ値が無い・読めない・端末の今より許容を超えて先なら真（比べない） */
+function isNewerThanStored(stored: { fetchedAt: string } | null, newFetchedAt: string, now: Date): boolean {
+  if (stored === null) return true;
+  const storedMs = isoInstantToMs(stored.fetchedAt);
+  const newMs = isoInstantToMs(newFetchedAt);
+  if (storedMs === null || newMs === null) return true;
+  if (storedMs > now.getTime() + FX_VALIDATION.futureToleranceMs) return true;
+  return newMs > storedMs;
 }
 
 export function planTripAutoApply(trips: readonly ApplyTrip[], snapshot: FxSnapshot, now: Date): TripApplyPlan {
@@ -57,10 +106,18 @@ export function planTripAutoApply(trips: readonly ApplyTrip[], snapshot: FxSnaps
   if (fetchedAt === null) return { action: 'skip', reason: 'invalid_value', tripId: active.id };
   const value: AutoRateValue = { ...pair, fetchedAt };
   const current = currentAutoRate(active);
+  const same = current !== null && current.local === value.local && current.home === value.home;
+  // 古さの比べは同じ組の値とだけ行う（別の組の値の取得日時は、この組の新しさの根拠にならない）
+  if (same && !isNewerThanStored(current, fetchedAt, now)) return { action: 'skip', reason: 'not_newer', tripId: active.id };
   const decision = decideTripAutoUpdate(current, value, snapshot.suspect);
   if (decision === 'confirm') {
-    const same = current !== null && current.local === value.local && current.home === value.home;
-    return { action: 'confirm', tripId: active.id, value, previousRate: same ? current.rate : null };
+    return { action: 'confirm', tripId: active.id, value, previousRate: same ? current.rate : null, reason: 'surge', guideRate: null };
+  }
+  if (!same) {
+    const guideRate = guideRateFor(value.local, value.home);
+    if (isImplausible(value.rate, guideRate)) {
+      return { action: 'confirm', tripId: active.id, value, previousRate: null, reason: 'implausible', guideRate };
+    }
   }
   return { action: 'write', tripId: active.id, value };
 }

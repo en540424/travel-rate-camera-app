@@ -230,6 +230,29 @@ export async function setTripAutoRate(db: SQLiteDatabase, id: number, value: Aut
 }
 
 /**
+ * 為替の自動取得（起動・前面復帰・手動の再取得）用の `setTripAutoRate`：上の条件に加えて、**使用中（`is_active = 1`）でアーカイブされていない旅行**
+ * だけに書く。取得（ネットワーク）の間・読みと書きの間に、利用者が別の旅行へ切り替える・アーカイブすると、その旅行へは書かない（0 件・false）。
+ * 上の `setTripAutoRate`（利用者の確認の操作など。W-10 が `use-trips` 経由で呼ぶ）は変えない。
+ */
+export async function setActiveTripAutoRate(db: SQLiteDatabase, id: number, value: AutoRateValue): Promise<boolean> {
+  const a = assertAutoRateValue(value);
+  const result = await db.runAsync(
+    `UPDATE trips
+        SET auto_rate = $rate, auto_rate_local = $local, auto_rate_home = $home,
+            auto_rate_date = $date, auto_rate_provider = $provider, auto_rate_fetched_at = $fetchedAt
+      WHERE id = $id
+        AND rate_mode = 'auto'
+        AND manual_rate = 0
+        AND base_currency = $local
+        AND target_currency = $home
+        AND is_active = 1
+        AND archived_at IS NULL`,
+    { ...autoParams(a), $id: id },
+  );
+  return result.changes === 1;
+}
+
+/**
  * 手動→自動・R3 の「自動に戻す」（利用者の操作）。`rate_mode='auto'`・`manual_rate=0`（INV-21。前に入れた値は消える）・6列を1文で書く。
  * 旅行の今の（L・H）が値の組と同じで、L≠H の時だけ書く（国内の旅行は自動にしない）。条件に合わなければ false。
  */
@@ -418,6 +441,19 @@ export function setTripAutoRateInRows(rows: readonly TripRow[], id: number, valu
   let changed = false;
   const next = rows.map((r) => {
     if (r.id !== id || !isAutoModeRow(r) || r.manual_rate !== 0 || r.base_currency !== a.local || r.target_currency !== a.home) return r;
+    changed = true;
+    return { ...r, ...autoValueColumns(a) };
+  });
+  return { changed, rows: next };
+}
+
+/** `setActiveTripAutoRate` の Web 版（使用中でアーカイブされていない旅行だけ） */
+export function setActiveTripAutoRateInRows(rows: readonly TripRow[], id: number, value: AutoRateValue): TripRowsResult {
+  const a = assertAutoRateValue(value);
+  let changed = false;
+  const next = rows.map((r) => {
+    if (r.id !== id || r.is_active !== 1 || (r.archived_at ?? null) !== null) return r;
+    if (!isAutoModeRow(r) || r.manual_rate !== 0 || r.base_currency !== a.local || r.target_currency !== a.home) return r;
     changed = true;
     return { ...r, ...autoValueColumns(a) };
   });

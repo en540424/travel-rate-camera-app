@@ -33,9 +33,20 @@ export type FxRunHooks = {
 /** 旅行への反映の結果 */
 export type FxTripUpdate =
   | { kind: 'applied'; tripId: number }
-  | { kind: 'skipped'; reason: 'no_active_trip' | 'not_auto' | 'no_pair' | 'invalid_value'; tripId: number | null }
-  /** 急変：書いていない。呼び手が新旧を見せ、利用者が「新しい値を使う」を押した時だけ書く */
-  | { kind: 'confirm'; tripId: number; value: AutoRateValue; previousRate: number | null }
+  | { kind: 'skipped'; reason: 'no_active_trip' | 'not_auto' | 'no_pair' | 'invalid_value' | 'not_newer'; tripId: number | null }
+  /**
+   * 確認が要る：書いていない。呼び手が値を見せ、利用者が「新しい値を使う」を押した時だけ書く。
+   * `reason`：`surge`＝急変（`previousRate` が同じ組の前の値。初めての組で急変の印の時は null）／`implausible`＝目安から大きく外れる
+   * （`guideRate` が目安。`previousRate` は null。設計書 §4-7-6）
+   */
+  | {
+      kind: 'confirm';
+      tripId: number;
+      value: AutoRateValue;
+      previousRate: number | null;
+      reason: 'surge' | 'implausible';
+      guideRate: number | null;
+    }
   | { kind: 'failed'; tripId: number | null; reason: TripUpdateFailureReason };
 
 export type FxRunResult =
@@ -46,8 +57,11 @@ export type FxRunResult =
   /** 通信して成功。`snapshot` は保存した（検査を通った）スナップショット */
   | {
       status: 'fetched';
+      /** 端末が持つスナップショット（保存した新しいもの。応答の取得日時が今のものより古ければ、今のもの＝上書きしない） */
       snapshot: FxSnapshot;
       snapshotSaved: boolean;
+      /** 応答の取得日時が、保存済みのスナップショットより古かったので保存しなかった（同じ日時は保存する＝受け取り日時を更新する） */
+      snapshotOutdated: boolean;
       state: FxStoredState;
       stateSaved: boolean;
       tripUpdate: FxTripUpdate;

@@ -1,19 +1,23 @@
 /**
  * W-09：静的な検査（INV-10・INV-01・T-FX-1・T-FX-2・合格の線 2・6）。設計書 §4-11（指摘14で狭めた）・§4-13。
  *
- *   1. `lib/fx/fx-source*` を import してよいのは `lib/fx/fx-service.ts`（と `fx-source*` 同士・テスト）だけ
- *   2. `lib/fx/fx-service` を import してよいのは `hooks/use-fx*.ts`（と `fx-service` の型を再び出す `lib/fx` の中・テスト）だけ
- *   3. `src/app/(tabs)/*`・`src/components/camera/*`・`src/components/live-text/*`・`src/utils/*` は
- *      `lib/fx/` の通信の側（`fx-source*`・`fx-service`・`fx-storage`）を import しない（純粋な core は可）
- *
- * 判定はコメントを除いた本文の `import … from`・`export … from`・`import()`・`require()` の名前を取り出し、`@/`・相対を実際のファイルに解く。
- * 検査の関数は、わざと違反を入れた合成のファイル群にも当てて、違反を見つけられることを確かめる（感度）。
+ * INV-10 は **TypeScript の構文木**で読む（部品は `fx-static-kit.test.mjs`。正規表現ではない）。規則は一覧で固定する：
+ *   1. 通信の側（`fx-source*`）を値で取り込めるのは `fx-service` と `fx-source*` 同士だけ
+ *   2. `fx-service` を値で取り込めるのは `hooks/use-fx`・`hooks/use-fx-deps` だけ。`use-fx-deps` を取り込めるのは `hooks/use-fx` だけ。
+ *      `fx-storage`・`fx-trip-access` は `use-fx-deps` だけ（再 export も同じ。型だけの import は別に許す）
+ *   3. `src/app`・`src/components` が `hooks/use-fx` から値で取れるのは `useFx` だけ（`runFxAndApply`・`createFxSinks` は取れない）。
+ *      camera・live-text・utils は何も取らない
+ *   4. `fetch`・`XMLHttpRequest`・`sendBeacon` を呼ぶのは固定した一覧のファイルだけ（為替は `fx-source-http`）
+ *   5. 為替の部品・画面に、名前が文字列そのものでない動的 `import()`・`require()` が無い。`FX_RELAY_URL` を取るのは `fx-source-relay` だけ
+ * 検査は、わざと違反を入れた合成のファイル群（検品の言い換え15件＋自分で足した形）にも当てて、見つけられることを確かめる（感度）。
+ * 守れない範囲は `fx-static-kit.test.mjs` の頭に書いた。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import * as CORE from './fx-static-kit.test.mjs';
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ROOT = resolve(SRC, '..');
@@ -132,27 +136,13 @@ const isFxService = (f) => f === 'lib/fx/fx-service.ts';
 const isFxStorage = (f) => /^lib\/fx\/fx-storage(\.web)?\.ts$/.test(f); // core（fx-storage-core）は純粋で可
 const isScreenSide = (f) => /^app\/\(tabs\)\//.test(f) || /^components\/(camera|live-text)\//.test(f) || /^utils\//.test(f);
 
-export function violations(graph) {
-  const v = [];
-  for (const { file, targets } of graph) {
-    if (isTest(file)) continue;
-    for (const t of targets) {
-      if (isFxSource(t) && !isFxService(file) && !isFxSource(file)) v.push(`規則1：${file} が ${t} を import`);
-      if (isFxService(t) && !/^hooks\/use-fx[^/]*\.(native\.)?ts$/.test(file) && !/^lib\/fx\//.test(file)) v.push(`規則2：${file} が ${t} を import`);
-      if (isScreenSide(file) && (isFxSource(t) || isFxService(t) || isFxStorage(t))) v.push(`規則3：${file} が ${t} を import`);
-      if (t.startsWith('?unresolved:') && /fx-(source|service|storage)/.test(t)) v.push(`解けない：${file} が ${t}`);
-    }
-  }
-  return v;
-}
-
 const SOURCES = loadSources();
 const GRAPH = importGraph(SOURCES);
 
-/* ───────────── INV-10：静的試験 1〜3 ───────────── */
+/* ───────────── INV-10：静的試験 1〜3（構文木・一覧で固定。部品は fx-static-kit.test.mjs） ───────────── */
 
-test('INV-10 静的 1・2・3：実際のソースに違反が無い（解けない import も無い）', () => {
-  deepEqual(violations(GRAPH), []);
+test('INV-10 静的 1・2・3：実際のソースに違反が無い（取り込みの規則・動的 import・fetch の呼び手）', () => {
+  deepEqual(CORE.analyze(SOURCES), []);
   // 対象のファイルが実在して、検査が空振りでない
   ok(GRAPH.some((g) => isFxSource(g.file)), 'fx-source* がある');
   ok(GRAPH.some((g) => isFxService(g.file)));
@@ -160,61 +150,167 @@ test('INV-10 静的 1・2・3：実際のソースに違反が無い（解けな
   ok(GRAPH.filter((g) => isScreenSide(g.file) && !isTest(g.file)).length > 20, '画面側のファイルを実際に走査した');
 });
 
-test('INV-10 静的 1：fx-source* を import しているのは fx-service.ts と fx-source* だけ（実際の一覧）', () => {
-  const importers = GRAPH.filter((g) => !isTest(g.file) && g.targets.some(isFxSource)).map((g) => g.file).sort();
-  deepEqual(importers.filter((f) => !isFxSource(f)), ['lib/fx/fx-service.ts']);
+/** 実際のソース全体で、守られた物を値で取り込んでいるファイル（モジュールの鍵）の一覧を取る */
+function actualImporters(target) {
+  const files = new Set(SOURCES.keys());
+  const out = new Set();
+  for (const [file, code] of SOURCES) {
+    if (!CORE.isSourceFile(file)) continue;
+    for (const r of CORE.scanSource(file, code).refs) {
+      if (r.typeOnly) continue;
+      if (CORE.resolveSpec(r.spec, file, files) === target) out.add(CORE.moduleKey(file));
+    }
+  }
+  return [...out].sort();
+}
+
+test('INV-10 静的 1：fx-source*（通信の側）を値で取り込むのは fx-service と fx-source* 同士だけ（実際の一覧）', () => {
+  for (const target of ['lib/fx/fx-source', 'lib/fx/fx-source-http', 'lib/fx/fx-source-relay', 'lib/fx/fx-source-direct', 'lib/fx/fx-source-mock']) {
+    for (const f of actualImporters(target)) ok(f === 'lib/fx/fx-service' || /^lib\/fx\/fx-source/.test(f), `${f} → ${target}`);
+  }
+  ok(actualImporters('lib/fx/fx-source').includes('lib/fx/fx-service'), 'fx-service は fx-source を取り込む（空振りでない）');
 });
 
-test('INV-10 静的 2：fx-service を import しているのは hooks/use-fx*.ts だけ（lib/fx の中の型の再利用は除く）', () => {
-  const importers = GRAPH.filter((g) => !isTest(g.file) && g.targets.some(isFxService)).map((g) => g.file).sort();
-  ok(importers.length >= 3);
-  for (const f of importers) ok(/^hooks\/use-fx[^/]*\.ts$/.test(f) || /^hooks\/use-fx[^/]*\.native\.ts$/.test(f), f);
+test('INV-10 静的 2：fx-service を値で取り込むのは hooks/use-fx と hooks/use-fx-deps だけ（実際の一覧。固定）', () => {
+  deepEqual(actualImporters('lib/fx/fx-service'), ['hooks/use-fx', 'hooks/use-fx-deps']);
 });
 
-test('INV-10 静的 3：画面側（(tabs)・camera・live-text・utils）は fx-source*・fx-service・fx-storage を import しない（core は可）', () => {
-  const bad = GRAPH.filter((g) => isScreenSide(g.file) && !isTest(g.file)).flatMap((g) => g.targets.filter((t) => isFxSource(t) || isFxService(t) || isFxStorage(t)).map((t) => `${g.file} → ${t}`));
-  deepEqual(bad, []);
+test('INV-10 静的 2b：hooks/use-fx-deps を取り込むのは hooks/use-fx だけ。fx-storage・fx-trip-access は use-fx-deps だけ（実際の一覧。固定）', () => {
+  deepEqual(actualImporters('hooks/use-fx-deps'), ['hooks/use-fx']);
+  deepEqual(actualImporters('lib/fx/fx-storage'), ['hooks/use-fx-deps']);
+  deepEqual(actualImporters('db/queries/fx-trip-access'), ['hooks/use-fx-deps']);
 });
 
-test('INV-10 感度：違反を入れた合成のファイル群で、規則 1・2・3 とすり抜けの書き方をすべて見つける', () => {
-  const base = new Map([
+test('INV-10 静的 3：画面（src/app・src/components）が hooks/use-fx から値で取るのは useFx だけ。camera・live-text・utils は何も取らない', () => {
+  const files = new Set(SOURCES.keys());
+  let importers = 0;
+  for (const [file, code] of SOURCES) {
+    if (!CORE.isSourceFile(file)) continue;
+    for (const r of CORE.scanSource(file, code).refs) {
+      if (r.typeOnly || CORE.resolveSpec(r.spec, file, files) !== 'hooks/use-fx') continue;
+      importers += 1;
+      ok(CORE.USE_FX_IMPORTERS(file), `${file} が use-fx を取り込む`);
+      deepEqual(r.names.filter((n) => !CORE.USE_FX_NAMES.includes(n)), [], `${file}`);
+    }
+  }
+  ok(importers >= 1,`use-fx の取り込みを実際に見つけた（${importers}）`);
+});
+
+test('INV-10 静的 4：fetch・XMLHttpRequest・sendBeacon を呼ぶのは、固定した一覧のファイルだけ（為替は fx-source-http のみ）。一覧は実際の呼び手と一致する', () => {
+  const actual = new Set();
+  for (const [file, code] of SOURCES) {
+    if (!CORE.isSourceFile(file)) continue;
+    if (CORE.scanSource(file, code).comm.length > 0) actual.add(CORE.moduleKey(file));
+  }
+  deepEqual([...actual].sort(), [...CORE.FETCH_FILES].sort());
+  deepEqual([...CORE.FETCH_FILES].filter((f) => /^(lib\/fx|hooks|stores|db|config)\//.test(f)), ['lib/fx/fx-source-http']);
+});
+
+test('INV-10 静的 5：為替の部品・画面に、名前を文字列で書かない動的 import・require が無い。config/fx の URL を取り込むのは持ち主だけ', () => {
+  for (const [file, code] of SOURCES) {
+    if (!CORE.isSourceFile(file)) continue;
+    const s = CORE.scanSource(file, code);
+    deepEqual(s.nonLiteral, [], `${file}`);
+    if (CORE.isFxFile(file)) {
+      ok(!s.refs.some((r) => r.kind === 'dynamic' || r.kind === 'require'), `${file} が動的 import・require を使う`);
+    }
+  }
+  deepEqual(actualConfigImporters('FX_RELAY_URL'), ['lib/fx/fx-source-relay']);
+  deepEqual(actualConfigImporters('FRANKFURTER_RATES_URL'), ['lib/fx/fx-source-direct']);
+});
+
+function actualConfigImporters(name) {
+  const files = new Set(SOURCES.keys());
+  const out = new Set();
+  for (const [file, code] of SOURCES) {
+    if (!CORE.isSourceFile(file)) continue;
+    for (const r of CORE.scanSource(file, code).refs) {
+      if (r.typeOnly || CORE.resolveSpec(r.spec, file, files) !== 'config/fx') continue;
+      if (r.names.includes(name) || r.names.includes('*')) out.add(CORE.moduleKey(file));
+    }
+  }
+  return [...out].sort();
+}
+
+/** 感度の試験の土台：許される形の最小のファイル群 */
+function evadeBase() {
+  return new Map([
     ['lib/fx/fx-source.ts', 'export const a = 1;'],
-    ['lib/fx/fx-source-relay.ts', "import { a } from './fx-source';"],
-    ['lib/fx/fx-service.ts', "import { a } from './fx-source';"],
+    ['lib/fx/fx-source-http.ts', 'export async function fetchJson(f: typeof fetch) { return f("x"); }'],
+    ['lib/fx/fx-source-relay.ts', "import { a } from './fx-source';\nimport { fetchJson } from './fx-source-http';\nimport { FX_RELAY_URL } from '../../config/fx';"],
+    ['lib/fx/fx-service.ts', "import { a } from './fx-source';\nexport const runFxRefresh = 1;"],
     ['lib/fx/fx-storage.ts', 'export const s = 1;'],
     ['lib/fx/fx-storage-core.ts', 'export const c = 1;'],
-    ['hooks/use-fx.ts', "import { x } from '@/lib/fx/fx-service';"],
-    ['app/(tabs)/index.tsx', "import { c } from '@/lib/fx/fx-storage-core';"],
+    ['db/queries/fx-trip-access.ts', 'export const t = 1;'],
+    ['config/fx.ts', "export const FX_RELAY_URL = '';"],
+    ['hooks/use-fx.ts', "import { createFxServiceDeps } from '@/lib/fx/fx-service';\nimport { useFxDeps } from '@/hooks/use-fx-deps';\nexport const useFx = 1;"],
+    ['hooks/use-fx-deps.ts', "import { createFxServiceDeps } from '@/lib/fx/fx-service';\nimport { s } from '@/lib/fx/fx-storage';\nimport { t } from '@/db/queries/fx-trip-access';\nexport function useFxDeps() { return createFxServiceDeps(); }"],
+    ['hooks/use-fx-auto-refresh.ts', "import { useFx } from '@/hooks/use-fx';\nexport function FxAutoRefresh() { return useFx; }"],
+    ['app/_layout.tsx', "import { FxAutoRefresh } from '@/hooks/use-fx-auto-refresh';"],
+    ['app/(tabs)/index.tsx', "import { c } from '@/lib/fx/fx-storage-core';\nimport { useFx } from '@/hooks/use-fx';"],
     ['utils/format.ts', 'export const f = 1;'],
   ]);
-  deepEqual(violations(importGraph(base)), [], '許される形は通る');
-  const cases = [
-    ['hooks/use-fx-extra.ts', "import { a } from '@/lib/fx/fx-source';", '規則1'],
-    ['stores/fx-store.ts', "import('@/lib/fx/fx-source-relay');", '規則1'],
-    ['components/x.tsx', "export * from '../lib/fx/fx-source';", '規則1'],
-    ['utils/y.ts', "const m = require('../lib/fx/fx-source');", '規則1'],
-    ['app/trip-create.tsx', "import { runFxRefresh } from '@/lib/fx/fx-service';", '規則2'],
-    ['hooks/use-trips.ts', "import type { T } from '@/lib/fx/fx-service';", '規則2'],
-    ['app/(tabs)/converter.tsx', "import { s } from '@/lib/fx/fx-storage';", '規則3'],
-    ['components/camera/cam.tsx', "import { s } from '../../lib/fx/fx-storage';", '規則3'],
-    ['components/live-text/lt.tsx', "import '@/lib/fx/fx-service';", '規則3'],
-    ['utils/money.ts', "export { s } from '@/lib/fx/fx-storage';", '規則3'],
-  ];
-  for (const [file, code, rule] of cases) {
-    const map = new Map(base);
-    map.set(file, code);
-    const v = violations(importGraph(map));
-    ok(v.some((x) => x.startsWith(rule) && x.includes(file)), `${file}（${code}）が ${rule} で見つかる：${JSON.stringify(v)}`);
-  }
-  // コメントの中の import は拾わない（誤検出しない）
-  const c = new Map(base);
-  c.set('utils/z.ts', "// import { a } from '@/lib/fx/fx-source';\n/* import '@/lib/fx/fx-service' */\nexport const z = 1;");
-  deepEqual(violations(importGraph(c)), []);
-  // 解けない名前（綴りの違い）で素通りしない
-  const u = new Map(base);
-  u.set('app/(tabs)/x.tsx', "import { a } from '@/lib/fx/fx-service-typo';");
-  equal(violations(importGraph(u)).length, 1, '綴りの違いで解けない fx の名前は、見逃さず違反にする');
+}
+
+test('INV-10 感度：許される形は通る', () => {
+  deepEqual(CORE.analyze(evadeBase(), { fetchFiles: new Set(['lib/fx/fx-source-http']) }), []);
 });
+
+/** 検品で見つかった言い換え15件（x-evade.mjs）＋ 自分で足した形。どれも違反として見つかること */
+const BT = '`';
+const EVASIONS = [
+  ['対照：画面が fx-service を直接 import', { 'app/(tabs)/evil.tsx': "import { runFxRefresh } from '@/lib/fx/fx-service';" }],
+  ['対照：改行つきの import', { 'app/(tabs)/evil.tsx': "import\n{ a }\nfrom\n'@/lib/fx/fx-source';" }],
+  ['対照：拡張子つき', { 'app/(tabs)/evil.tsx': "import { a } from '@/lib/fx/fx-service.ts';" }],
+  ['対照：余分な ../', { 'app/(tabs)/evil.tsx': "import { a } from '@/lib/../lib/fx/fx-source-http';" }],
+  ['対照：import x = require()', { 'utils/evil.ts': "import m = require('../lib/fx/fx-source-http');" }],
+  ['①画面が use-fx-deps から deps を取り、deps.source.fetchLatest() を直接呼ぶ', { 'app/(tabs)/evil.tsx': "import { useFxDeps } from '@/hooks/use-fx-deps';\nexport function E() { const d = useFxDeps(); void d.source.fetchLatest(new AbortController().signal); return null; }" }],
+  ['②動的 import を逆引用符の文字列で書く', { 'app/(tabs)/evil.tsx': `const m = await import(${BT}@/lib/fx/fx-service${BT});` }],
+  ['③require を逆引用符の文字列で書く', { 'utils/evil.ts': `const m = require(${BT}../lib/fx/fx-source-http${BT});` }],
+  ['④動的 import の名前を連結で作る', { 'app/(tabs)/evil.tsx': "const m = await import('@/lib/fx/' + 'fx-source-http');" }],
+  ['④b 置換つきの逆引用符', { 'app/(tabs)/evil.tsx': 'const n = "service"; const m = await import(`@/lib/fx/fx-${n}`);' }],
+  ['⑤lib/fx の別名のファイルが fx-service を再 export し、画面がそれを import', { 'lib/fx/fx-anything.ts': "export * from './fx-service';", 'app/(tabs)/evil.tsx': "import { runFxRefresh } from '@/lib/fx/fx-anything';" }],
+  ['⑥fx-service が fx-source-http を再 export → 別名 → 画面', { 'lib/fx/fx-service.ts': "export * from './fx-source-http';", 'lib/fx/fx-anything.ts': "export * from './fx-service';", 'app/(tabs)/evil.tsx': "import { fetchJson } from '@/lib/fx/fx-anything';" }],
+  ['⑦hooks/use-fx-bridge.ts が runFxRefresh・createFxServiceDeps を再 export し、画面がそれを import', { 'hooks/use-fx-bridge.ts': "export { runFxRefresh, createFxServiceDeps } from '@/lib/fx/fx-service';", 'app/(tabs)/evil.tsx': "import { runFxRefresh } from '@/hooks/use-fx-bridge';" }],
+  ['⑧a components/ui が fx-storage を import', { 'components/ui/evil.tsx': "import { s } from '@/lib/fx/fx-storage';" }],
+  ['⑧b (tabs) の外の画面が fx-storage を import', { 'app/trip-create.tsx': "import { s } from '@/lib/fx/fx-storage';" }],
+  ['⑧c stores が fx-trip-access を import', { 'stores/evil.ts': "import { t } from '@/db/queries/fx-trip-access';" }],
+  ['⑨画面が config の URL で fetch を直接呼ぶ', { 'app/(tabs)/evil.tsx': "import { FX_RELAY_URL } from '@/config/fx';\nexport const go = () => fetch(FX_RELAY_URL);" }],
+  ['⑨b 画面が globalThis.fetch を値として取る', { 'app/(tabs)/evil.tsx': 'export const f = globalThis.fetch;' }],
+  ['⑨c 画面が XMLHttpRequest を使う', { 'app/(tabs)/evil.tsx': 'export const x = new XMLHttpRequest();' }],
+  ['⑩fx-source-open を足して fetchJson を出し、hooks/use-fx-x が取り込む', { 'lib/fx/fx-source-open.ts': "export * from './fx-source-http';", 'hooks/use-fx-x.ts': "import { fetchJson } from '@/lib/fx/fx-source-open';" }],
+  ['⑪画面が use-fx から runFxAndApply・createFxSinks を取る', { 'app/(tabs)/evil.tsx': "import { runFxAndApply } from '@/hooks/use-fx';" }],
+  ['⑫camera が use-fx を取り込む', { 'components/camera/evil.tsx': "import { useFx } from '@/hooks/use-fx';" }],
+  ['⑬config/fx を名前空間で取り込み FX_RELAY_URL を読む', { 'components/ui/evil.tsx': "import * as C from '@/config/fx';\nexport const u = C.FX_RELAY_URL;" }],
+  ['⑭config/fx の URL を別ファイルが再 export', { 'utils/evil.ts': "export { FX_RELAY_URL } from '@/config/fx';" }],
+  ['⑮import equals で fx-storage を取る', { 'components/ui/evil.tsx': "import s = require('../../lib/fx/fx-storage');" }],
+  ['⑯export type でない再 export（型つきの指定の混ぜ物）', { 'utils/evil.ts': "export { type A, s } from '@/lib/fx/fx-storage';" }],
+];
+
+test(`INV-10 感度：検品の言い換え15件＋自分で足した形（${EVASIONS.length}件）はすべて違反として見つかる`, () => {
+  for (const [name, files] of EVASIONS) {
+    const map = evadeBase();
+    for (const [f, code] of Object.entries(files)) map.set(f, code);
+    const v = CORE.analyze(map, { fetchFiles: new Set(['lib/fx/fx-source-http']) });
+    ok(v.length > 0, `抜ける：${name}`);
+    // 違反は、足したファイルのどれかに結びついている（土台の違反ではない）
+    ok(v.some((x) => Object.keys(files).some((f) => x.includes(f))), `${name}：${JSON.stringify(v)}`);
+  }
+});
+
+test('INV-10 感度：誤検出しない（コメント・型だけの import・fetch を引数で受けるだけ・fx-source-http の fetch）', () => {
+  const ok1 = evadeBase();
+  ok1.set('utils/z.ts', "// import { a } from '@/lib/fx/fx-source';\n/* import '@/lib/fx/fx-service' */\nexport const z = 1;");
+  ok1.set('hooks/use-trips.ts', "import type { T } from '@/lib/fx/fx-service';\nimport { type U } from '@/lib/fx/fx-storage';\nexport type { T };");
+  ok1.set('app/(tabs)/types.tsx', "import type { FxSnapshot } from '@/lib/fx/fx-storage-core';");
+  ok1.set('utils/inj.ts', 'export function f(deps: { fetch: typeof fetch }) { return deps; }');
+  deepEqual(CORE.analyze(ok1, { fetchFiles: new Set(['lib/fx/fx-source-http']) }), []);
+  // 解けない名前（綴りの違い）で素通りしない
+  const u = evadeBase();
+  u.set('app/(tabs)/x.tsx', "import { a } from '@/lib/fx/fx-service-typo';");
+  equal(CORE.analyze(u, { fetchFiles: new Set(['lib/fx/fx-source-http']) }).length, 1);
+});
+
 
 /* ───────────── INV-01・T-FX-1・T-FX-2 ───────────── */
 
@@ -296,14 +392,8 @@ test('fx-store・fx-run-types は通信の側を import しない。use-fx・use
   }
 });
 
-test('fx-source* だけが fetch を呼ぶ：lib/fx の中で fetch( を書くのは fx-source-http だけ。fx-source* は fx-storage・db を import しない', () => {
-  for (const [file, code] of SOURCES) {
-    if (!isSource(file)) continue;
-    const body = stripComments(code);
-    const calls = /(^|[^.\w])fetch\s*\(/.test(body) || /globalThis\.fetch|\bfetchImpl\s*\(/.test(body);
-    if (/^lib\/fx\//.test(file) && calls) ok(file === 'lib/fx/fx-source-http.ts', `${file} が fetch を呼ぶ`);
-  }
-  for (const g of GRAPH.filter((x) => isFxSource(x.file))) {
+test('fx-source* は fx-storage・db・stores・fx-service を取り込まない', () => {
+  for (const g of GRAPH.filter((x) => isFxSource(x.file) && !isTest(x.file))) {
     for (const t of g.targets) ok(!/fx-storage|db\/|stores\//.test(t) && !/^lib\/fx\/fx-service/.test(t), `${g.file} → ${t}`);
   }
 });

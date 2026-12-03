@@ -9,6 +9,7 @@
  * - 規則を変えたら、この一覧と `test/` の不変条件を見直す（CLAUDE.md の「正本連動」と同じ考え方）。
  */
 import { spawnSync } from 'node:child_process';
+import { Buffer } from 'node:buffer';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,7 @@ const TESTS = [
   'src/lib/fx/fx-storage-w09.test.mjs',
   'src/lib/fx/fx-apply-w09.test.mjs',
   'src/lib/fx/fx-static-w09.test.mjs',
+  'src/lib/fx/fx-review-w09.test.mjs',
   'src/hooks/use-fx-w09.test.mjs',
   'src/hooks/use-resolved-trip-rate-w07.test.mjs',
 ];
@@ -36,6 +38,10 @@ const AUTO = 'src/hooks/use-fx-auto-refresh.ts';
 const CLOCK = 'src/lib/fx/trip-rate-clock-core.ts';
 const HOOK = 'src/hooks/use-resolved-trip-rate.ts';
 const SCORE = 'src/lib/fx/fx-storage-core.ts';
+const ACC = 'src/db/queries/fx-trip-access.ts';
+const AUTORATE = 'src/db/queries/trip-auto-rate.ts';
+const DEPS = 'src/hooks/use-fx-deps.native.ts';
+const DEPSWEB = 'src/hooks/use-fx-deps.ts';
 
 /** [番号の見出し, ファイル, [[from, to], …]] */
 const M = [
@@ -45,7 +51,7 @@ const M = [
   ['間隔を見ない（先の判定。旅行を読む前）', SVC, [['if (!shouldFetch(trigger, { ...base, state: null, snapshot: null, activeTripAuto: true })) {', 'if (false) {']]],
   ['使用中の旅行が自動かを見ない（自動の契機）', SVC, [['activeTripAuto = isActiveTripAuto(await deps.trips.listTrips(), now);', 'activeTripAuto = true;']]],
   ['URL が空でも fetch を呼ぶ（https の判定を外す）', 'src/lib/fx/fx-source-relay.ts', [["if (!isConfiguredHttpsUrl(url)) return { ok: false, error: 'unconfigured' };", "if (typeof url !== 'string') return { ok: false, error: 'unconfigured' };"]]],
-  ['失敗で最後のスナップショットを上書きする', SVC, [['const stateSaved = await deps.storage.writeState(state);\n    return { status: \'failed\'', "await deps.storage.writeSnapshot({} as never);\n    const stateSaved = await deps.storage.writeState(state);\n    return { status: 'failed'"]]],
+  ['失敗で最後のスナップショットを上書きする', SVC, [['const stateSaved = await saveState(deps.storage, state);\n    return { status: \'failed\'', "await deps.storage.writeSnapshot({} as never);\n    const stateSaved = await saveState(deps.storage, state);\n    return { status: 'failed'"]]],
   ['失敗で最後の成功の時刻を消す', SVC, [['{ ...stateAfterFailure(prevState, error, after), tripUpdateFailure: prevState.tripUpdateFailure }', '{ ...stateAfterFailure(prevState, error, after), lastSuccessAt: null, tripUpdateFailure: prevState.tripUpdateFailure }']]],
   ['失敗の間隔（バックオフ）を進めない', SVC, [['{ ...stateAfterFailure(prevState, error, after), tripUpdateFailure: prevState.tripUpdateFailure }', '{ ...prevState, lastError: error, lastAttemptAt: after.toISOString(), tripUpdateFailure: prevState.tripUpdateFailure }']]],
   ['成功で失敗の回数・間隔を戻さない', SVC, [['{ ...stateAfterSuccess(prevState, after), tripUpdateFailure }', '{ ...prevState, lastSuccessAt: after.toISOString(), tripUpdateFailure }']]],
@@ -74,7 +80,7 @@ const M = [
   ['見出しに利用者を識別する値を足す', HTTP, [["{ Accept: 'application/json' };", "{ Accept: 'application/json', Cookie: 'id=1' };"]]],
   ['認証情報を送る（credentials: include）', HTTP, [["headers, credentials: 'omit'", "headers, credentials: 'include'"]]],
   ['本文の大きさの上限を外す', HTTP, [['text.length > MAX_BODY_CHARS', 'false']]],
-  ['同意の形を緩める（版が文字列でもよい）', SCORE, [["typeof consentRaw.version === 'number' &&\n    Number.isFinite(consentRaw.version) &&", 'true &&']]],
+  ['同意の形を緩める（版を見ない）', SCORE, [["    consentRaw.version === FX_CONSENT_VERSION &&\n    isAcceptedAtOk", '    isAcceptedAtOk']]],
   ['定期更新を真偽以外でも通す', SCORE, [['periodicUpdate: value.periodicUpdate === true', 'periodicUpdate: Boolean(value.periodicUpdate)']]],
   ['前面復帰で now を進めない（判定の状態）', CLOCK, [["export const FOREGROUND_APP_STATE = 'active';", "export const FOREGROUND_APP_STATE = 'never';"]]],
   ['前面復帰の購読を外す（旅行のレート）', HOOK, [["    const id = setInterval(() => setTick((n) => n + 1), RATE_CLOCK_MS);\n    const unsubscribe = subscribeForeground(AppState, () => setTick((n) => n + 1));\n    return () => {\n      clearInterval(id);\n      unsubscribe();\n    };\n  }, [auto]);", "    const id = setInterval(() => setTick((n) => n + 1), RATE_CLOCK_MS);\n    return () => {\n      clearInterval(id);\n    };\n  }, [auto]);"]]],
@@ -92,6 +98,66 @@ const M = [
   ['hook：書いた旅行を store へ読み直さない', USEFX, [['await sinks.reloadTrip(id);', 'void id;']]],
   ['hook：前面復帰の購読を外す（取得）', AUTO, [['subscribeForeground(AppState, () => {', 'subscribeForeground(null, () => {']]],
   ['hook：起動の契機を外す', AUTO, [["void refresh('launch').catch(() => undefined);", 'void 0;']]],
+
+  // ───── 検品の指摘（中-1〜中-6・小-1〜小-12）の変異 ─────
+  ['Y28 書いた後に選択中の通貨も動かす（syncCurrency: true）', USEFX, [['{ syncCurrency: false }', '{ syncCurrency: true }']]],
+  ['Y04 旅行が読めない時に「自動の旅行がある」側へ倒す', SVC, [['activeTripAuto = false; // 旅行が読めなければ通信しない側に倒す', 'activeTripAuto = true;']]],
+  ['Y26 error の結果を store へ写す', USEFX, [["if (result.status === 'skipped' || result.status === 'error') return result;", "if (result.status === 'skipped') return result;"]]],
+  ['Y36 Web：書けなくても保存して成功を返す', ACC, [['      if (result.changed) io.persist(result.rows);\n      return result.changed;', '      io.persist(result.rows);\n      return true;']]],
+  ['Y05 取得の例外を timeout と記録する', SVC, [["fetched = { ok: false, error: 'network' };", "fetched = { ok: false, error: 'timeout' };"]]],
+  ['Y16 取得の失敗の時刻に、取得の前の時刻を使う', SVC, [['stateAfterFailure(prevState, error, after)', 'stateAfterFailure(prevState, error, now)']]],
+  ['Y17 検査の「今」に、取得の前の時刻を使う', SVC, [['    now: after,\n    previous', '    now,\n    previous']]],
+  ['Y18 保存の前に旅行へ書く', SVC, [['const snapshotSaved = snapshotOutdated ? false : await deps.storage.writeSnapshot(snapshot);\n  const tripUpdate = await applyToTrips(deps, snapshot, after, consentStillGiven);', 'const tripUpdate = await applyToTrips(deps, snapshot, after, consentStillGiven);\n  if (tripUpdate === null) return { status: \'skipped\', reason: \'consent\' };\n  const snapshotSaved = snapshotOutdated ? false : await deps.storage.writeSnapshot(snapshot);'], ['  if (tripUpdate === null) return { status: \'skipped\', reason: \'consent\' };\n  let tripUpdateFailure', '  let tripUpdateFailure']]],
+  ['Y08 表に無い通貨も残す', SVC, [['isKnownCurrency: isCurrencyCode, available: args.available }', 'isKnownCurrency: () => true, available: args.available }']]],
+  ['Y46 中継の応答の via を本文から読む', RESP, [["    via: 'relay',", "    via: (body.via as 'relay') ?? 'relay',"]]],
+  ['Y29 前面復帰を「手動の再取得」の契機で呼ぶ', AUTO, [["void refresh('foreground').catch(() => undefined);", "void refresh('manual').catch(() => undefined);"]]],
+  ['Y31 User-Agent に端末ごとの値（sessionId）を入れる', DEPS, [['buildUserAgent(FX_USER_AGENT_NAME, Constants.expoConfig?.version)', 'buildUserAgent(FX_USER_AGENT_NAME, String((Constants as { sessionId?: string }).sessionId))']]],
+  ['Y33 旅行への書き込みに switchTripToAuto を使う', ACC, [["import { parseAutoRateValue, setActiveTripAutoRate, setActiveTripAutoRateInRows } from './trip-auto-rate';", "import { parseAutoRateValue, switchTripToAuto as setActiveTripAutoRate, setActiveTripAutoRateInRows } from './trip-auto-rate';"]]],
+  ['Y34 旅行の一覧にアーカイブ済みも入れる（getAllTrips）', ACC, [["import { getActiveTrips, getTripById, type TripRow } from './trips';", "import { getAllTrips as getActiveTrips, getTripById, type TripRow } from './trips';"]]],
+  ['Y35 Web：アーカイブ済みの旅行も一覧に入れる', ACC, [['    listTrips: async () => io.load().filter((t) => (t.archived_at ?? null) === null),', '    listTrips: async () => io.load(),']]],
+  ['中-2 書き込みの SQL から rate_mode の条件を外す', AUTORATE, [["        AND rate_mode = 'auto'\n        AND manual_rate = 0\n        AND base_currency = $local\n        AND target_currency = $home\n        AND is_active = 1", "        AND manual_rate = 0\n        AND base_currency = $local\n        AND target_currency = $home\n        AND is_active = 1"]]],
+  ['中-2 書き込みの SQL から manual_rate = 0 の条件を外す', AUTORATE, [["        AND manual_rate = 0\n        AND base_currency = $local\n        AND target_currency = $home\n        AND is_active = 1", "        AND base_currency = $local\n        AND target_currency = $home\n        AND is_active = 1"]]],
+  ['中-2 書き込みの SQL から L の条件を外す', AUTORATE, [["        AND base_currency = $local\n        AND target_currency = $home\n        AND is_active = 1", "        AND target_currency = $home\n        AND is_active = 1"]]],
+  ['中-2 書き込みの SQL から H の条件を外す', AUTORATE, [["        AND target_currency = $home\n        AND is_active = 1", "        AND is_active = 1"]]],
+  ['小-1 書き込みの SQL から is_active の条件を外す', AUTORATE, [["        AND is_active = 1\n        AND archived_at IS NULL", "        AND archived_at IS NULL"]]],
+  ['小-1 書き込みの SQL から archived_at の条件を外す', AUTORATE, [["        AND is_active = 1\n        AND archived_at IS NULL", "        AND is_active = 1"]]],
+  ['小-1 Web の書き込みから使用中の条件を外す', AUTORATE, [["if (r.id !== id || r.is_active !== 1 || (r.archived_at ?? null) !== null) return r;", "if (r.id !== id || (r.archived_at ?? null) !== null) return r;"]]],
+  ['小-1 Web の書き込みからアーカイブの条件を外す', AUTORATE, [["if (r.id !== id || r.is_active !== 1 || (r.archived_at ?? null) !== null) return r;", "if (r.id !== id || r.is_active !== 1) return r;"]]],
+  ['中-5 妥当性の確認を外す', APPLY, [['if (isImplausible(value.rate, guideRate)) {', 'if (false) {']]],
+  ['中-5 別の組・値なしの判定を外す（同じ組の時だけ検査）', APPLY, [['  if (!same) {\n    const guideRate', '  if (same) {\n    const guideRate']]],
+  ['中-5 上の境目（ちょうど 10 倍）を確認へ回す', APPLY, [['return rate > guide * factor || rate * factor < guide;', 'return rate >= guide * factor || rate * factor < guide;']]],
+  ['中-5 下の境目（ちょうど 1/10）を確認へ回す', APPLY, [['return rate > guide * factor || rate * factor < guide;', 'return rate > guide * factor || rate * factor <= guide;']]],
+  ['中-5 上の側を見ない', APPLY, [['return rate > guide * factor || rate * factor < guide;', 'return rate * factor < guide;']]],
+  ['中-5 下の側を見ない', APPLY, [['return rate > guide * factor || rate * factor < guide;', 'return rate > guide * factor;']]],
+  ['中-5 目安が無い時は通す（安全でない側）', APPLY, [['if (guide === null) return true;', 'if (guide === null) return false;']]],
+  ['中-5 急変より妥当性を先に見る（理由が入れ替わる）', APPLY, [["reason: 'surge', guideRate: null }", "reason: 'implausible', guideRate: null }"]]],
+  ['中-6 旅行：古い応答でも書く', APPLY, [["if (same && !isNewerThanStored(current, fetchedAt, now)) return { action: 'skip', reason: 'not_newer', tripId: active.id };", 'void 0;']]],
+  ['中-6 旅行：同じ取得日時でも書く', APPLY, [['  return newMs > storedMs;', '  return newMs >= storedMs;']]],
+  ['中-6 旅行：先の日付の値を根拠にする（時計が戻った跡で止まる）', APPLY, [['  if (storedMs > now.getTime() + FX_VALIDATION.futureToleranceMs) return true;\n  return newMs', '  return newMs']]],
+  ['中-6 旅行：別の組の値とも比べる', APPLY, [["if (same && !isNewerThanStored(current, fetchedAt, now))", "if (!isNewerThanStored(current, fetchedAt, now))"]]],
+  ['中-6 スナップショット：古い応答も保存する', SVC, [['const snapshotSaved = snapshotOutdated ? false : await deps.storage.writeSnapshot(snapshot);', 'const snapshotSaved = await deps.storage.writeSnapshot(snapshot);']]],
+  ['中-6 スナップショット：古さを見ない', SVC, [['const snapshotOutdated = isOlderThanStored(validated.snapshot, prevSnapshot, after);', 'const snapshotOutdated = false;']]],
+  ['中-6 スナップショット：同じ取得日時も古いとする', SVC, [['  return inMs < storedMs;', '  return inMs <= storedMs;']]],
+  ['中-6 スナップショット：先の日付の保存を根拠にする', SVC, [['  if (storedMs > now.getTime() + FX_VALIDATION.futureToleranceMs) return false;\n  return inMs', '  return inMs']]],
+  ['中-6 旅行へ新しい応答の値を使う（保存済みのスナップショットを使わない・INV-11）', SVC, [['const snapshot = snapshotOutdated && prevSnapshot !== null ? prevSnapshot : validated.snapshot;', 'const snapshot = validated.snapshot;']]],
+  ['小-5 成功の保存の前に同意を読み直さない', SVC, [["if (!validated.ok) return fail('invalid');\n  if (!(await consentStillGiven())) return { status: 'skipped', reason: 'consent' };", "if (!validated.ok) return fail('invalid');"]]],
+  ['小-5 失敗の記録の前に同意を読み直さない', SVC, [["    if (!(await consentStillGiven())) return { status: 'skipped', reason: 'consent' };\n    // 最後の成功", "    // 最後の成功"]]],
+  ['小-5 旅行へ書く直前に同意を読み直さない', SVC, [['  if (!(await consentStillGiven())) return null;\n', '']]],
+  ['小-6 状態が書けなかった時のメモを持たない', SVC, [['  else unsavedStates.set(storage, state);', '  else void 0;']]],
+  ['小-6 メモを使わない', SVC, [['return memo !== undefined && attemptMs(memo) > attemptMs(stored) ? memo : stored;', 'return stored;']]],
+  ['小-8 同意の版：今より新しい版も通す', SCORE, [['consentRaw.version === FX_CONSENT_VERSION', 'consentRaw.version >= FX_CONSENT_VERSION']]],
+  ['小-8 同意の版：一致でなく「今の版以上」でよい', SCORE, [['    consentRaw.version === FX_CONSENT_VERSION &&\n    isAcceptedAtOk', '    consentRaw.version >= FX_CONSENT_VERSION &&\n    isAcceptedAtOk']]],
+  ['小-8 同意の acceptedAt：未来を通す', SCORE, [['return ms !== null && ms <= now.getTime() + FX_VALIDATION.futureToleranceMs;', 'return ms !== null;']]],
+  ['小-8 同意の acceptedAt：許容ちょうどを通さない', SCORE, [['ms <= now.getTime() + FX_VALIDATION.futureToleranceMs;', 'ms < now.getTime() + FX_VALIDATION.futureToleranceMs;']]],
+  ['小-8 同意の acceptedAt：保存先の時計を渡さない', 'src/lib/fx/fx-storage-core.ts', [['parseStoredSettings(await read(FX_KV_KEYS.settings), options.now?.() ?? new Date())', 'parseStoredSettings(await read(FX_KV_KEYS.settings))']]],
+  ['小-9 通信を出す関数で Web の本番を見ない', SVC, [['if (deps.available !== undefined && !deps.available()) return', 'if (false) return']]],
+  ['小-9 ネイティブの依存が available を渡さない', DEPS, [['        available: () => fxAvailableOnPlatform(Platform.OS, __DEV__),\n', '']]],
+  ['小-9 Web の依存が常に available', DEPSWEB, [['available: () => fxAvailableOnPlatform(Platform.OS, __DEV__),', 'available: () => true,']]],
+  ['store：古くて書かなかった応答が確認待ちを外す', STORE, [["  if (update.kind === 'skipped' && update.reason === 'not_newer') return current;\n", '']]],
+  ['静的（中-1）画面が use-fx-deps を import する', 'src/utils/analytics-core.ts', [['/**\n * 分析画面（`analytics.tsx`）の集計・グラフ表示用の純粋関数。', "import '@/hooks/use-fx-deps';\n/**\n * 分析画面（`analytics.tsx`）の集計・グラフ表示用の純粋関数。"]]],
+  ['静的（中-1）為替の部品が動的 import を使う', USEFX, [["import { useCallback } from 'react';", "import { useCallback } from 'react';\nvoid import('@/lib/fx/fx-' + 'source');"]]],
+  ['静的（中-1）fetch の呼び手を増やす', USEFX, [["import { useCallback } from 'react';", "import { useCallback } from 'react';\nvoid fetch('x');"]]],
+  ['静的（中-1）use-fx が runFxAndApply 以外の入口を画面へ出す（camera が use-fx を import）', 'src/components/camera/CameraPreview.native.tsx', [["import { CameraView, useCameraPermissions } from 'expo-camera';", "import { CameraView, useCameraPermissions } from 'expo-camera';\nimport { useFx } from '@/hooks/use-fx';\nvoid useFx;"]]],
 ];
 
 function applyEdits(text, edits, label) {

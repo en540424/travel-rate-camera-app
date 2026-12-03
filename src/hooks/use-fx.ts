@@ -10,14 +10,12 @@
  * - 例外を外へ出さない（`runFxAndApply` は投げない）。結果が `skipped`（無料版・同意なし・間隔の内側）の時は、store も触らない
  */
 import { useCallback } from 'react';
-import { Platform } from 'react-native';
 
 import type { CurrencyCode } from '@/constants/currencies';
 import { reloadTripAfterWrite, type TripStoreDeps } from '@/db/queries/trip-write-flow';
 import type { TripRow } from '@/db/queries/trips';
 import { useFxDeps } from '@/hooks/use-fx-deps';
 import { useHasTier } from '@/hooks/use-purchases';
-import { fxAvailableOnPlatform } from '@/lib/fx/fx-apply-core';
 import type { FxRunRequest, FxRunResult } from '@/lib/fx/fx-run-types';
 import type { FxTrigger } from '@/lib/fx/fx-schedule-core';
 import { runFxRefresh, type FxServiceDeps } from '@/lib/fx/fx-service';
@@ -110,7 +108,6 @@ export function useFx(): FxHandle {
   const tier = tierOf(hasPro, hasProPlus);
   const refresh = useCallback(
     (trigger: FxTrigger): Promise<FxRunResult> => {
-      if (!fxAvailableOnPlatform(Platform.OS, __DEV__)) return Promise.resolve({ status: 'skipped', reason: 'platform' });
       return runFxAndApply(deps, { trigger, tier }, createFxSinks(deps));
     },
     [deps, tier],
