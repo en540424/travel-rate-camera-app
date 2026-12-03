@@ -55,7 +55,7 @@ test('H1（静的）：ProPlusBoot と useProPlusData の load は shouldLoadPro
   assert.equal((boot.match(/\bload\(\)/g) ?? []).length, 1);
   assert.ok(/if \(shouldRunCleanupOnBoot\(\{ loadStatus: loadState, source \}\)\) void runCleanup\(\)/.test(boot));
   const data = hook.slice(hook.indexOf('export function useProPlusData'));
-  assert.ok(/if \(shouldLoadOnScreenOpen\(\{ flagEnabled: FLAGS\.flagEnabled, status, blockedReason \}\)\) void load\(\)/.test(data));
+  assert.ok(/if \(shouldLoadOnScreenOpen\(\{ flagEnabled: FLAGS\.flagEnabled, status, blockedReason, saveUnknown \}\)\) void load\(\)/.test(data));
   assert.equal((data.match(/\bload\(\)/g) ?? []).length, 1);
   // 判定関数はフラグだけで決まる
   assert.ok(/return input\.flagEnabled === true;/.test(readSource('src/lib/proplus/proplus-boot-core.ts')));
@@ -92,7 +92,7 @@ const LOADS = [
   { status: 'blocked', reason: 'invalid' }, { status: 'blocked', reason: 'read_error' }, { status: 'blocked', reason: 'newer_version' },
 ];
 
-test('H6・S-1：削除の行は、アクセスが full・read_only で、(canDeleteAll の組か newer_version) で、(生きた行・blocked・残っているファイル・削除の途中) のどれかがある時だけ。全組', () => {
+test('H6・S-1：削除の行は、アクセスが full・read_only（または upsell でファイルが残っている）で、(canDeleteAll の組か newer_version) で、(生きた行・blocked・残っているファイル・削除の途中) のどれかがある時だけ。全組', () => {
   let n = 0;
   for (const access of ['hidden', 'upsell', 'read_only', 'full']) {
     for (const loadStatus of LOADS) {
@@ -106,13 +106,16 @@ test('H6・S-1：削除の行は、アクセスが full・read_only で、(canDe
             const newer = loadStatus.status === 'blocked' && loadStatus.reason === 'newer_version';
             const deletable = loadStatus.status === 'ok' || loadStatus.status === 'empty' || (loadStatus.status === 'blocked' && loadStatus.reason !== 'newer_version');
             const something = hasLiveData || loadStatus.status === 'blocked' || filesPresent || deleteIncomplete;
-            const visible = openAccess && (deletable || newer) && something;
+            // 第2.4版：`upsell`（Pro+ でなく生きたデータが無い）でも、Pro+ のファイルか添付が残っている（または削除の途中）なら、削除できる読み込みの状態で出す。`hidden` は出さない
+            const visible = (openAccess && (deletable || newer) && something) || (access === 'upsell' && (filesPresent || deleteIncomplete) && deletable);
             assert.equal(row.visible, visible, tag);
             assert.equal(row.press, !visible ? 'none' : newer ? 'newer_version' : 'confirm', tag);
-            // canDeleteAllProPlusData と食い違わない：押して確認の画面を出す組は、権限の表で削除できる組
-            if (row.press === 'confirm') assert.equal(Perm.canDeleteAllProPlusData(access, loadStatus), true, tag);
-            // 読み込み中・upsell・hidden は今までどおり出さない
-            if (loadStatus.status === 'loading' || access === 'upsell' || access === 'hidden') assert.equal(row.visible, false, tag);
+            // canDeleteAllProPlusData と食い違わない：押して確認の画面を出す組は、権限の表で削除できる組（`upsell` はファイルが残っている時の追加だけ）
+            if (row.press === 'confirm' && access !== 'upsell') assert.equal(Perm.canDeleteAllProPlusData(access, loadStatus), true, tag);
+            if (row.press === 'confirm' && access === 'upsell') assert.equal(Perm.canDeleteAllProPlusData('read_only', loadStatus) && (filesPresent || deleteIncomplete), true, tag);
+            // 読み込み中・hidden・新しい版の upsell は出さない／押せない
+            if (loadStatus.status === 'loading' || access === 'hidden') assert.equal(row.visible, false, tag);
+            if (access === 'upsell' && newer) assert.equal(row.visible, false, tag);
             n++;
           }
         }
@@ -123,6 +126,10 @@ test('H6・S-1：削除の行は、アクセスが full・read_only で、(canDe
   // S-1：生きた行が無くても、ファイルがあれば出す（全部が論理削除の人）。読めない人・削除の途中の人も
   assert.equal(B.proPlusDataDeleteRow({ access: 'full', loadStatus: { status: 'ok' }, hasLiveData: false, filesPresent: true, deleteIncomplete: false }).visible, true);
   assert.equal(B.proPlusDataDeleteRow({ access: 'full', loadStatus: { status: 'ok' }, hasLiveData: false, filesPresent: false, deleteIncomplete: false }).visible, false);
+  // 全部が論理削除で Pro+ でない人（upsell）：ファイルが残っていれば出す。無ければ出さない。hidden（公開フラグ off）は残っていても出さない
+  assert.equal(B.proPlusDataDeleteRow({ access: 'upsell', loadStatus: { status: 'ok' }, hasLiveData: false, filesPresent: true, deleteIncomplete: false }).visible, true);
+  assert.equal(B.proPlusDataDeleteRow({ access: 'upsell', loadStatus: { status: 'ok' }, hasLiveData: false, filesPresent: false, deleteIncomplete: false }).visible, false);
+  assert.equal(B.proPlusDataDeleteRow({ access: 'hidden', loadStatus: { status: 'ok' }, hasLiveData: false, filesPresent: true, deleteIncomplete: false }).visible, false);
   assert.equal(B.proPlusDataDeleteRow({ access: 'read_only', loadStatus: { status: 'blocked', reason: 'read_error' }, hasLiveData: false, filesPresent: false, deleteIncomplete: false }).visible, true);
 });
 
@@ -207,7 +214,7 @@ test('S-2：engine の削除の結果の理由が文に結び付く。始めら�
   assert.deepEqual(await engine.deleteAll({ confirmed: true }), { ok: false, reason: 'not_allowed' });
   await engine.load();
   e.resetCount();
-  e.st.fault = { at: 2, mode: 'throw-before' };
+  e.st.fault = { op: 'kv.set', mode: 'throw-before' };
   const r = await engine.deleteAll({ confirmed: true });
   assert.deepEqual(r, { ok: false, reason: 'marker_failed' });
   assert.equal(tJa(B.deleteFailureMessageKey(r.reason)), tJa('proplus.dataDelete.notStarted'));
@@ -229,12 +236,16 @@ test('S-5：blocked(read_error) は load の呼び直しで読み直せる。読
   assert.equal(engine.getState().blockedReason, 'read_error');
   const before = e.snap();
   e.resetCount();
+  const seen = [];
+  const unsub = engine.subscribe(() => seen.push(engine.getState().status)); // 読み直しの途中の状態も見る（終わった後だけでなく）
   for (let i = 0; i < 3; i++) {
     await engine.load(); // 失敗が続く間
     assert.equal(engine.getState().blockedReason, 'read_error');
     assert.equal(engine.getState().loadStatus.status, 'blocked');
     assert.equal(engine.getState().status, 'blocked'); // 読み直しの間に「読み込み中」へ変えない（入口の判定が揺れない）
   }
+  unsub();
+  assert.equal(seen.includes('loading'), false, `途中の状態：${seen.join(',')}`);
   assert.equal(e.st.muts.length, 0);
   assert.deepEqual(e.snap(), before);
   // 直ったら読み込める

@@ -9,6 +9,7 @@
  *   - `crash-before`／`crash-after`／`crash-torn`：落ちる（以後の呼び出しは全部投げる＝プロセスが死んだ状態。`revive()` で次の起動）。`torn` は write・copy が途中まで、move が移動先を消した所まで
  *   - `throw-before`：効果が出る前に普通の失敗（投げる）。`throw-after`：**効果が出たのに投げる**。`throw-torn`：write・copy が途中まで書いて投げる／move が移動先を消して投げる
  *   - `lie`：読み取りが嘘をつく（`exists` は逆・`readText` は違う内容・`stat` は null）。書き込みには効かない
+ * - 故障の指定は `{ at, mode }`（通し番号）か `{ op, nth?, mode }`（その種類の呼び出しの nth 番目）
  * - `st.faults = [{ at, mode }, …]`：複数の故障（保存の失敗と、その後の読み取りの失敗の組を試す）。`st.fault` は1つ
  * - `st.sticky = [{ op, path? }]`：その呼び出しは毎回失敗する（落ちない。「存在確認だけが失敗する」など）
  */
@@ -35,7 +36,14 @@ export function makeFaultEnv() {
     for (const s of st.sticky) {
       if (s.op === op && (s.path === undefined || s.path === args[0])) throw new Error(`EIO(sticky) ${op} ${args.join(' ')}`);
     }
-    const f = st.fault && st.fault.at === idx ? st.fault : (st.faults ?? []).find((x) => x.at === idx);
+    // 故障の指定：`at`（通し番号）か、`op`（その種類の呼び出しの `nth` 番目＝既定は1番目。通し番号が前の手順の増減でずれないように）
+    const matches = (x) => {
+      if (x.at !== undefined) return x.at === idx;
+      if (x.op !== op) return false;
+      x.seen = (x.seen ?? 0) + 1;
+      return x.seen === (x.nth ?? 1);
+    };
+    const f = [st.fault, ...(st.faults ?? [])].find((x) => x && matches(x));
     if (f) {
       st.faultHit = { idx, op, args, mode: f.mode };
       switch (f.mode) {

@@ -75,7 +75,7 @@ export function ProPlusBoot(): null {
 
 /**
  * 設定の「Pro+ のデータを削除」（PX-06）。`visible`・押した時の動きは `proPlusDataDeleteRow`（生きた行・Pro+ のファイル・添付のフォルダーの中身・読めない・
- * 削除の途中のどれかがあり、`canDeleteAllProPlusData` の組か `newer_version`）。`run`：確認の画面を出し、利用者が「削除する」を押した時だけ削除する
+ * 削除の途中のどれかがあり、`canDeleteProPlusDataNow` の組か `newer_version`。`upsell` でもファイルが残っていれば出す）。`run`：確認の画面を出し、利用者が「削除する」を押した時だけ削除する
  * （自動では動かない）。失敗の文は状況別（`deleteFailureMessageKey`：途中まで進んだ／始められなかった／今は削除できない）。
  */
 export function useProPlusDataDelete(): { visible: boolean; run: () => void } {
@@ -136,18 +136,19 @@ export function useProPlusFeatures(): { features: ProPlusFeature[]; comparison: 
 }
 
 /**
- * Pro+の画面で、データを読み込む。最初の1回（`idle`）に加えて、**画面を開いた時に `blocked(read_error)` なら読み直す**（S-5：読み取りだけ。
+ * Pro+の画面で、データを読み込む。最初の1回（`idle`）に加えて、**画面を開いた時に `blocked(read_error)`・保存の結果が分からない（`saveUnknown`）なら読み直す**（S-5・N-2。
  * 開いている間に失敗を繰り返しても読み直しの連打にならないよう、開いた時の1回だけ）。公開フラグが無効の Build では読まない（`shouldLoadOnScreenOpen`）
  */
 export function useProPlusData() {
   const status = useProPlusStore((s) => s.status);
   const blockedReason = useProPlusStore((s) => s.blockedReason);
+  const saveUnknown = useProPlusStore((s) => s.saveUnknown);
   const load = useProPlusStore((s) => s.load);
   const retried = useRef(false);
   useEffect(() => {
     if (retried.current) return; // 開いた時の1回だけ（読み込みが失敗しても、続けて読み直さない）
     retried.current = true;
-    if (shouldLoadOnScreenOpen({ flagEnabled: FLAGS.flagEnabled, status, blockedReason })) void load();
-  }, [status, blockedReason, load]);
+    if (shouldLoadOnScreenOpen({ flagEnabled: FLAGS.flagEnabled, status, blockedReason, saveUnknown })) void load();
+  }, [status, blockedReason, saveUnknown, load]);
   return useProPlusStore();
 }

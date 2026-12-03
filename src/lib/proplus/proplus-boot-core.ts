@@ -21,14 +21,16 @@ export function shouldRunCleanupOnBoot(input: { loadStatus: ProPlusLoadStatus['s
 }
 
 /**
- * Pro+ の画面を開いた時に読み直すか（S-5）。最初の読み込み（`idle`）と、`blocked(read_error)`（読み取りの失敗：読み直せば読めるかもしれない）の時。
- * `invalid`・`newer_version` は読み直しても変わらないので読み直さない。読み直しは読み取りだけ（`blocked` の間は何も書かない・消さない）
+ * Pro+ の画面を開いた時に読み直すか（S-5・N-2）。最初の読み込み（`idle`）と、`blocked(read_error)`（読み取りの失敗：読み直せば読めるかもしれない）と、保存の結果が分からない時（`saveUnknown`）。
+ * `invalid`・`newer_version` は読み直しても変わらないので読み直さない。読み直しは起動の手順と同じ（`load`）：正しい印があれば削除の続きを流し、v1 だけなら移行の保存を書き、読めないままの間は何も書かない・消さない
  */
 export function shouldLoadOnScreenOpen(input: {
   flagEnabled: boolean; status: 'idle' | 'loading' | 'ready' | 'blocked'; blockedReason: string | null;
+  /** 保存の結果が分からない（メモリ＝前・ファイル＝新があり得る）。読み直せば、メモリ＝ファイルになって書けるようになる（N-2） */
+  saveUnknown?: boolean;
 }): boolean {
   if (!shouldLoadProPlusOnBoot(input)) return false;
-  return input.status === 'idle' || (input.status === 'blocked' && input.blockedReason === 'read_error');
+  return input.status === 'idle' || (input.status === 'blocked' && input.blockedReason === 'read_error') || (input.saveUnknown === true && input.status === 'ready');
 }
 
 export type ProPlusDeleteRow = {
@@ -39,9 +41,20 @@ export type ProPlusDeleteRow = {
 };
 
 /**
- * 設定の「Pro+ のデータを削除」の行（設計書 §6-3 の 5・S-1）。アクセスが `full`・`read_only` で、`canDeleteAllProPlusData` の組（または `newer_version`：
- * 押すと案内だけ）の時だけ。`upsell`・`hidden`・読み込み中は出さない。出す条件：**生きた行がある・読み込めない（`blocked`）・削除の途中・
- * Pro+ のファイル（6つのどれか）か添付のフォルダーの中身が残っている**のどれか（全部が論理削除の人・読めない人・削除の途中の人も消せる）
+ * 全データの削除ができる組（設計書 §6-3 の 5）：`canDeleteAllProPlusData`（`full`・`read_only` × `ok`・`empty`・`blocked` の `invalid`・`read_error`）に加えて、
+ * **`upsell`（Pro+ でなく、生きたデータが無い）でも、Pro+ のファイルか添付が残っていれば**（`residual`）同じ読み込みの状態で通す。個別に消した行は同期と復元のために
+ * 論理削除で残り、本文もファイルに残るので、失効した人が消す手段を持つため。`hidden`（公開フラグ off）は常に不可。確認は呼び手が必須にする
+ */
+export function canDeleteProPlusDataNow(access: ProPlusAccess, loadStatus: ProPlusLoadStatus, residual: boolean): boolean {
+  if (canDeleteAllProPlusData(access, loadStatus)) return true;
+  return access === 'upsell' && residual && canDeleteAllProPlusData('read_only', loadStatus);
+}
+
+/**
+ * 設定の「Pro+ のデータを削除」の行（設計書 §6-3 の 5・S-1）。アクセスが `full`・`read_only` で、削除できる組（または `newer_version`：
+ * 押すと案内だけ）の時と、`upsell` でも Pro+ のファイルか添付が残っている時（`canDeleteProPlusDataNow`）。`hidden`・読み込み中は出さない。出す条件：
+ * **生きた行がある・読み込めない（`blocked`）・削除の途中・Pro+ のファイル（6つのどれか）か添付のフォルダーの中身が残っている**のどれか
+ * （全部が論理削除の人・読めない人・削除の途中の人も消せる）。削除の後は、ファイルが無いので行が消える
  */
 export function proPlusDataDeleteRow(input: {
   access: ProPlusAccess;
@@ -52,9 +65,9 @@ export function proPlusDataDeleteRow(input: {
 }): ProPlusDeleteRow {
   const { access, loadStatus } = input;
   const newer = loadStatus.status === 'blocked' && loadStatus.reason === 'newer_version';
-  const allowed = canDeleteAllProPlusData(access, loadStatus);
   const hasSomething = input.hasLiveData || loadStatus.status === 'blocked' || input.filesPresent || input.deleteIncomplete;
-  const visible = (access === 'full' || access === 'read_only') && hasSomething && (allowed || newer);
+  const deletable = canDeleteProPlusDataNow(access, loadStatus, input.filesPresent || input.deleteIncomplete);
+  const visible = hasSomething && (((access === 'full' || access === 'read_only') && (deletable || newer)) || (access === 'upsell' && deletable));
   return { visible, press: !visible ? 'none' : newer ? 'newer_version' : 'confirm' };
 }
 

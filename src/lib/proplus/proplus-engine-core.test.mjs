@@ -11,6 +11,7 @@ import { Attachments, clock as fixtureClock, seeded, V2 } from './proplus-v2-fix
 const E = await import('./proplus-engine-core.ts');
 const C = await import('./proplus-storage-core.ts');
 const Perm = await import('./proplus-permissions-core.ts');
+const Boot = await import('./proplus-boot-core.ts');
 const { createFakeEnv } = await import('./proplus-fake-io.mjs');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
@@ -639,7 +640,8 @@ test('PX-06 が通る組は canDeleteAllProPlusData と同じ（4 × 6）。通�
       fillAll(e);
       e.resetCount();
       const before = e.snapshot();
-      const allowedBy = Perm.canDeleteAllProPlusData(access, engine.getState().loadStatus);
+      // 第2.4版：`upsell` でも Pro+ のファイル・添付が残っていれば通す（`fillAll` で残っている）。`newer_version` は新しい版の検査で拒む
+      const allowedBy = Boot.canDeleteProPlusDataNow(access, engine.getState().loadStatus, true);
       const r = await engine.deleteAll({ confirmed: true });
       const label = `${access} × ${kind}`;
       assert.equal(r.ok, allowedBy, label);
@@ -659,7 +661,7 @@ test('PX-06 が通る組は canDeleteAllProPlusData と同じ（4 × 6）。通�
       }
     }
   }
-  assert.equal(allowedCount, 8, 'full・read_only × (ok・empty・invalid・read_error)。newer_version・読み込み中・hidden・upsell は不可');
+  assert.equal(allowedCount, 12, 'full・read_only・upsell（ファイルが残っている時）× (ok・empty・invalid・read_error)。newer_version・読み込み中・hidden は不可');
 });
 
 test('PX-06：確認（confirmed: true）が無い呼び出しは動かない。自動で動く経路は印の続き（読み込みの先頭）だけ', async () => {

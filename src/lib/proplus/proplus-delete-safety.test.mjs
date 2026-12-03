@@ -170,8 +170,7 @@ test('M-3(a)：印の書き込みが「書けなかった」→ 印を消し直�
     const engine = mkEngine(e);
     await engine.load();
     e.resetCount();
-    // 呼び出し：kv.get（前の印）→ kv.set
-    e.st.fault = { at: 2, mode };
+    e.st.fault = { op: 'kv.set', mode };
     assert.deepEqual(await engine.deleteAll({ confirmed: true }), { ok: false, reason: 'marker_failed' }, mode);
     assert.equal(e.st.faultHit.op, 'kv.set');
     assert.equal(e.kvStore.has(MARKER), false, mode); // 書けていても消し直した
@@ -194,9 +193,9 @@ test('M-3(a)：印が残っている・読めない → 削除の途中（delete
   const files = { [L.v2.main]: J(stateB), [`${ATT}a.jpg`]: 'JPG' };
   const scenarios = {
     // 呼び出しの順：kv.get（前の印）→ kv.set → kv.remove（消し直し）→ kv.get（読み直し）
-    '書けたのに例外・消し直しも失敗（印が残る）': (e) => { e.st.fault = { at: 2, mode: 'throw-after' }; e.st.sticky = [{ op: 'kv.remove' }]; },
-    '書けたのに例外・読み直しが失敗': (e) => { e.st.faults = [{ at: 2, mode: 'throw-after' }, { at: 4, mode: 'throw-before' }]; },
-    '消し直しも読み直しも失敗': (e) => { e.st.faults = [{ at: 2, mode: 'throw-before' }, { at: 3, mode: 'throw-before' }, { at: 4, mode: 'throw-before' }]; },
+    '書けたのに例外・消し直しも失敗（印が残る）': (e) => { e.st.fault = { op: 'kv.set', mode: 'throw-after' }; e.st.sticky = [{ op: 'kv.remove' }]; },
+    '書けたのに例外・読み直しが失敗': (e) => { e.st.faults = [{ op: 'kv.set', mode: 'throw-after' }, { op: 'kv.get', nth: 2, mode: 'throw-before' }]; },
+    '消し直しも読み直しも失敗': (e) => { e.st.faults = [{ op: 'kv.set', mode: 'throw-before' }, { op: 'kv.remove', mode: 'throw-before' }, { op: 'kv.get', nth: 2, mode: 'throw-before' }]; },
   };
   for (const [name, arm] of Object.entries(scenarios)) {
     const e = mkEnv(files);
@@ -231,7 +230,7 @@ test('M-3(a)：前の（途中で止まった）削除の印が残っている�
   const e = mkEnv({ [L.v2.main]: J(stateB) }, { [MARKER]: J({ startedAt: ISO }) });
   const deps = { kv: e.kv, now: () => new Date(e.st.nowMs) };
   e.resetCount();
-  e.st.fault = { at: 2, mode: 'throw-before' }; // 1: kv.get（前の印）・2: kv.set
+  e.st.fault = { op: 'kv.set', mode: 'throw-before' };
   assert.equal(await C.writeDeleteMarker(deps), 'unsettled');
   assert.equal(e.kvStore.has(MARKER), true);
   assert.equal(e.st.muts.filter((m) => m.op === 'kv.remove').length, 0);

@@ -12,7 +12,8 @@
  * - 保存に失敗したら状態を戻す（画面は保存されたと誤認しない）。版 1 の削除は使わず、版 2 の削除（`deletePlaceV2`・`deleteEventV2`）だけ
  * - **保存の返り値・メモリ・ファイルを一致させる（M-1）**：保存が投げた時は、**失敗を返す前に**読み取りだけで「次の起動が読む状態」を確かめる
  *   （`settleProPlusSave`）。新しい状態なら**成功**（メモリを新しい状態に・添付のファイルは消さない）・前の状態なら失敗（メモリを戻す）・
- *   確かめられないなら失敗として扱い、**`saveUnknown`**（以後の書き込みを止める。次の `load` が成功するまで。データ・添付のファイルは消さない）
+ *   確かめられないなら失敗として扱い、**`saveUnknown`**（以後の書き込み・添付・掃除・**Watch の取り込み**を止め、通知・射影の計画は `keep`・書かない。次の `load` が成功するまで。
+ *   データ・添付・操作のファイルは消さない。この間は「メモリ＝前・ファイル＝新」があり得るので、一致は『確かめられた時』の性質）
  * - 添付：追加は「id を決める → ファイルを置く → 行を足して保存」で、保存に失敗したら置いたファイルを消す。削除は「行を論理削除して保存 → **保存できた後で**ファイルを消す」。
  *   消す前に絶対パスが `proplus/attachments/` の下かを確かめる（`attachment-files.ts`）。掃除は**読み込みの出所が版 2 の本体（`source === 'v2'`）の時だけ**（M-2：移行・復旧した状態は古いかもしれないので、それを正にして消さない）・一覧は `attachments/` の下だけ
  * - PX-06 は利用者が確認した操作（`deleteAll({ confirmed: true })`）からだけ動く。自動で動くのは、印（途中で落ちた削除）の続きだけ（`load` の先頭）
@@ -24,10 +25,11 @@ import type { ProPlusAccess } from './proplus-access-core';
 import { checkAttachmentLimits, addAttachment, attachmentRelPath, deleteAttachment, planAttachmentCleanup, type AttachmentInput } from './proplus-attachments-core';
 import { listAttachmentFiles, placeAttachmentFile, removeAttachmentFile, attachmentsAvailable } from './attachment-files';
 import { planNotifications, type NotificationPlan, type ScheduledMap } from './proplus-notifications-core';
-import { canApplyProPlusOp, canDeleteAllProPlusData, canDrainWatchOps } from './proplus-permissions-core';
+import { canApplyProPlusOp, canDrainWatchOps } from './proplus-permissions-core';
+import { canDeleteProPlusDataNow } from './proplus-boot-core';
 import { buildWidgetSnapshot, type ProjectionTrip, type WidgetSnapshotResult } from './proplus-projection-core';
 import {
-  anyProPlusDataFileExists, loadProPlusStateV2, resumeProPlusDelete, runProPlusDeleteSteps, saveProPlusStateV2, settleProPlusSave, writeDeleteMarker,
+  anyProPlusDataFileExists, loadProPlusStateV2, resumeProPlusDelete, runProPlusDeleteSteps, saveProPlusStateV2, scanForNewerVersionFile, settleProPlusSave, writeDeleteMarker,
   type ProPlusDeleteDeps, type ProPlusDeleteHooks, type ProPlusIoPort, type ProPlusKvPort, type ProPlusLayout,
 } from './proplus-storage-core';
 import {
@@ -215,6 +217,11 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
     return outcome;
   }
 
+  /** 派生の書き出しの計画に渡す読み込みの状態。データを信用できない間（削除の途中・保存の結果が分からない）は `blocked`（`read_error`）として渡す */
+  function effectiveLoadStatus(): ProPlusLoadStatus {
+    return state.deleteIncomplete || state.saveUnknown ? LOAD_BLOCKED.read_error : state.loadStatus;
+  }
+
   /** Pro+ のファイルか添付のフォルダーの中身が残っているか（読み取りだけ。読めなければ true） */
   async function measureFilesPresent(): Promise<boolean> {
     if (await anyProPlusDataFileExists(io, layout)) return true;
@@ -247,7 +254,8 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
 
     /**
      * 読み込む。順：PX-06 の印があれば続きを流す → v2 の読み込み（§5-3 の表）。投げない。`idle` の時（最初の1回）に加えて、
-     * **`blocked(read_error)` の時と `saveUnknown` の時は、呼び直して読み直せる**（S-5：読み取りだけ。`blocked` の間は何も書かない・消さない）。読み込み中の重ね掛けは捨てる。
+     * **`blocked(read_error)` の時と `saveUnknown` の時は、呼び直して読み直せる**（S-5：読み直しは**起動の手順と同じ**：正しい印があれば削除の続きを流し、v1 だけなら移行の保存を書く。読めないままの間は何も書かない・消さない）。読み込み中の重ね掛けは捨てる。
+     * 呼ぶ所：ルートの `ProPlusBoot`（起動）・Pro+ の画面を開いた時（`useProPlusData`：`idle`・`blocked(read_error)`・`saveUnknown` の時の1回。`shouldLoadOnScreenOpen`）
      * - 印の読み取りが例外：「分からない」＝データを使わせない（`blocked(read_error)`。何も書かない・消さない：M-3 の b）
      * - 印があり、新しい版のファイルがある：続きを流さず `blocked(newer_version)`（印は残す：S-4）
      * - 印の続きが失敗した時はデータを使わない（データのファイルが残っていれば `blocked: read_error`）
@@ -410,11 +418,13 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
 
     /**
      * Watch・ウィジェットの操作の取り込み。**`canDrainWatchOps`（`full` × `ok`）の時だけ**。反映して保存できた後で、`removeProcessedOps` の差し込み口を呼ぶ
-     * （App Group の `ops/` のファイルを消す＝W-19）。`empty`・`blocked`・読み込み中は何もしない（操作を捨てない・ファイルを消さない）
+     * （App Group の `ops/` のファイルを消す＝W-19）。`empty`・`blocked`・読み込み中は何もしない（操作を捨てない・ファイルを消さない）。
+     * **削除の途中（`deleteIncomplete`）・保存の結果が分からない間（`saveUnknown`）も何もしない**（前の状態へ操作を当てて本体を書き直すと、ファイルにある新しい状態が消える。
+     * 操作のファイルも消さない：次の読み込みが成功した後で取り込む）
      */
     drainWatchOps(ops: readonly WatchOp[]): Promise<{ drained: false } | { drained: true; results: WatchOpAck[] }> {
       return enqueue(async () => {
-        if (state.deleteIncomplete || !canDrainWatchOps(state.access, state.loadStatus)) return { drained: false as const };
+        if (state.deleteIncomplete || state.saveUnknown || !canDrainWatchOps(state.access, state.loadStatus)) return { drained: false as const };
         const res = applyWatchOps(state.data, ops, state.access, deps.now().toISOString());
         if (res.state !== state.data && (await commit(res.state)) !== 'ok') return { drained: false as const };
         try {
@@ -428,14 +438,19 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
 
     /**
      * PX-06：Pro+ のデータを全部消す（§5-3）。**利用者が確認した操作からだけ**（`confirmed: true`）。`canDeleteAllProPlusData` の組だけ
-     * （`newer_version`・読み込み中は不可）。印を書けなければ何も消さない。手順 2〜7 で失敗したら印が残り、次の起動か、もう一度のこの操作で続きを流す
+     * （`newer_version`・読み込み中は不可）に加えて、**`upsell`（Pro+ でなくデータが無い）でも Pro+ のファイルか添付が残っていれば通す**（全部が論理削除の失効者が消す手段：
+     * `canDeleteProPlusDataNow`）。**印を書く前に、起動の時の続きと同じ調べ方（6つのファイル）で新しい版を確かめ、あれば拒否する**（`newer_version`。さもないと、印を書いた直後に
+     * 落ちた次の起動が `blocked(newer_version)` で続きを拒み、印だけが残る出口の無い状態になる）。印を書けなければ何も消さない。
+     * 手順 2〜7 で失敗したら印が残り、次の起動か、もう一度のこの操作で続きを流す
      */
     deleteAll(confirm: { confirmed: true }): Promise<DeleteAllResult> {
       return enqueue(async (): Promise<DeleteAllResult> => {
         if (confirm?.confirmed !== true) return { ok: false, reason: 'not_confirmed' };
         const ls = state.loadStatus;
         if (ls.status === 'blocked' && ls.reason === 'newer_version') return { ok: false, reason: 'newer_version' };
-        if (!canDeleteAllProPlusData(state.access, ls)) return { ok: false, reason: 'not_allowed' };
+        const residual = state.access === 'upsell' ? (await measureFilesPresent()) || state.deleteIncomplete : false;
+        if (!canDeleteProPlusDataNow(state.access, ls, residual)) return { ok: false, reason: 'not_allowed' };
+        if ((await scanForNewerVersionFile(io, layout)) === 'newer') return { ok: false, reason: 'newer_version' }; // 何も書かない・消さない
         const marker = await writeDeleteMarker(deleteDeps());
         if (marker === 'not_written') return { ok: false, reason: 'marker_failed' }; // 印が無いと確かめた＝何も消していない。通常に戻す
         if (marker === 'unsettled') {
@@ -456,14 +471,18 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
 
     // ─── 派生の書き出しの計画（実際の予約・App Group への書き込みは W-16b・W-19） ───
 
-    /** 通知の予約の計画（`planNotifications`）。`access` と読み込みの状態は store の今の値 */
+    /**
+     * 通知の予約の計画（`planNotifications`）。`access` と読み込みの状態は store の今の値。**削除の途中・保存の結果が分からない間は、データを信用できない状態
+     * （`blocked` と同じ）として渡す**：`full` では `keep`（予約をそのままにする。前の状態で予約を同期し直して、ファイルにある新しいリマインダーの通知を取り消さない）。
+     * アクセスが `full` でなければ全部の取り消し（データに依らない：INV-18）
+     */
     planNotifications(scheduled: ScheduledMap): NotificationPlan {
-      return planNotifications({ state: state.data, access: state.access, loadStatus: state.loadStatus, now: deps.now(), scheduled });
+      return planNotifications({ state: state.data, access: state.access, loadStatus: effectiveLoadStatus(), now: deps.now(), scheduled });
     },
 
-    /** ウィジェットの射影の計画（`buildWidgetSnapshot`。`projectionWriteMode` に従う） */
+    /** ウィジェットの射影の計画（`buildWidgetSnapshot`。`projectionWriteMode` に従う）。削除の途中・保存の結果が分からない間は `blocked` と同じ（`full` では書かない） */
     planProjection(input: { trip: ProjectionTrip | null; tz: string | null; entitlementExpiresAt?: string | null }): WidgetSnapshotResult {
-      return buildWidgetSnapshot({ state: state.data, access: state.access, loadStatus: state.loadStatus, now: deps.now(), ...input });
+      return buildWidgetSnapshot({ state: state.data, access: state.access, loadStatus: effectiveLoadStatus(), now: deps.now(), ...input });
     },
   };
 }
