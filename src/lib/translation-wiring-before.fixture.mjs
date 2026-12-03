@@ -18,3 +18,6 @@ export const OLD_LAYER_LOOKUP_SOURCE = "        ? lookup(resolveSourceLanguageFo
 
 /** src/app/(tabs)/translation.tsx の初期の言語 */
 export const OLD_TAB_INITIAL_LANGUAGES = "  const initialLanguages = useMemo(() => {\n    if (supportedLanguages === null) return null;\n    const hint = activeTrip ? getTranslationSourceLanguage(activeTrip.base_currency) : null;\n    return resolveInitialLanguages(hint, supportedLanguages);\n  }, [supportedLanguages, activeTrip]);";
+
+/** src/components/live-text/SmartCameraLayer.tsx の「対応していません」の案内の式（変更前。名前は識別子をそのまま引く） */
+export const OLD_LAYER_UNSUPPORTED_NOTICE = "t('liveTranslation.notice.unsupported', { language: getLanguageDisplayName(notice.sourceLanguage, t) })";

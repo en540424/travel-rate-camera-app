@@ -47,6 +47,8 @@ export type SmartCameraOptions = {
   targetLanguage: string | null;
   /** 端末が表示言語も英語も持たない時の表示言語（翻訳できない案内）。それ以外は null */
   unsupportedTarget: string | null;
+  /** 英語へ切り替えた時の元の表示言語（翻訳する形で端末が表示言語へ訳せない時だけ）。それ以外は null */
+  fallbackFrom: string | null;
   enabled: boolean;
   onToggle: () => void;
   /**
@@ -261,6 +263,7 @@ export function CameraPreview({
             supported={smartCamera.supported}
             targetLanguage={smartCamera.targetLanguage}
             unsupportedTarget={smartCamera.unsupportedTarget}
+            fallbackFrom={smartCamera.fallbackFrom}
             enabled={smartCamera.enabled}
             onToggle={smartCamera.onToggle}
             cameraReady={cameraReady}

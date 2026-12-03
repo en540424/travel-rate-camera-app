@@ -719,6 +719,7 @@ test('translation-plan-core を呼ぶのは、つないだファイルだけ（U
     'hooks/use-translation-target.ts',
     'lib/memo-translation-flow.ts',
     'lib/supported-languages-store.ts',
+    'lib/translation-notice-core.ts',
   ]);
 });
 

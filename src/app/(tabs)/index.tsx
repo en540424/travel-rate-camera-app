@@ -1012,6 +1012,7 @@ export default function CameraScreen() {
           supported: supportedLanguages,
           targetLanguage: smartCameraWiring.targetLanguage,
           unsupportedTarget: smartCameraWiring.unsupportedTarget,
+          fallbackFrom: smartCameraWiring.fallbackFrom,
           enabled: smartCameraEnabled,
           onToggle: handleToggleSmartCamera,
           conversion: smartCameraWiring.showConversion ? smartCameraConversion : null,

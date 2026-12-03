@@ -576,6 +576,8 @@ export type SmartCameraWiring = {
   plan: TranslationPlan | null;
   targetLanguage: string | null;
   unsupportedTarget: TranslationLanguage | null;
+  /** 英語へ切り替えた時の元の表示言語（翻訳する形で端末が表示言語へ訳せない時だけ。それ以外は null・表示 ja は常に null） */
+  fallbackFrom: TranslationLanguage | null;
   /** 換算の行を出すか（値札を読めない通貨では出さない・INV-GX09-08b） */
   showConversion: boolean;
 };
@@ -591,7 +593,7 @@ export function resolveSmartCameraWiring(
   local: CurrencyCode,
 ): SmartCameraWiring {
   const priceReadable = ocrPriceReadingEnabled(local);
-  const off: SmartCameraWiring = { mode: 'off', plan: null, targetLanguage: null, unsupportedTarget: null, showConversion: false };
+  const off: SmartCameraWiring = { mode: 'off', plan: null, targetLanguage: null, unsupportedTarget: null, fallbackFrom: null, showConversion: false };
   if (!screen.decided) return off;
   const mode = smartCameraMode({ translate: screen.translate, conversion: priceReadable ? conversionKind : null });
   if (screen.plan?.kind === 'legacy' && !screen.translate) return off;
@@ -601,6 +603,7 @@ export function resolveSmartCameraWiring(
     plan: screen.translate ? screen.plan : null,
     targetLanguage: screen.targetLanguage,
     unsupportedTarget: screen.unsupportedTarget,
+    fallbackFrom: screen.translate ? (screen.target?.fallbackFrom ?? null) : null,
     showConversion: priceReadable,
   };
 }

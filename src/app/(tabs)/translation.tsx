@@ -55,6 +55,7 @@ import {
 import { getLanguageDisplayName } from '@/config/translation-language-names';
 import { usePhotoTranslation } from '@/hooks/use-photo-translation';
 import { useScreenTranslation } from '@/hooks/use-screen-translation';
+import { noticeText, tabFallbackNotice } from '@/lib/translation-notice-core';
 import { resolveTabInitialLanguages, tabEnvironmentView } from '@/lib/translation-plan-core';
 import { planConversionDisplay, shownConversion } from '@/utils/conversion-display-core';
 import { openPhotoViewerUri, shouldReopenPhotoViewer } from '@/lib/photo-zoom-core';
@@ -302,6 +303,8 @@ export default function TranslationScreen() {
 
   const source = languageOverride?.source ?? initialLanguages?.source ?? null;
   const target = languageOverride?.target ?? initialLanguages?.target ?? null;
+  // 端末が表示言語へ訳せず訳先を英語にした時の1行（別の訳先を選んだら出さない）
+  const fallbackNote = tabFallbackNotice(translationScreen.target, target);
 
   // 写真翻訳（写真を撮る／選ぶ → 静止画OCR → 段落ごとに翻訳）。翻訳元・翻訳先を変えると同じ写真で訳し直す。
   // やり直し時は翻訳ホストを作り直す（応答が返らない要求の後ろに並び続けないように）
@@ -836,6 +839,8 @@ export default function TranslationScreen() {
               {t('translation.lang.same')}
             </ThemedText>
           )}
+
+          {fallbackNote != null && <ThemedText style={styles.sameLangNote}>{noticeText(fallbackNote, t)}</ThemedText>}
 
           {/* OSは対応しているが対応言語一覧を取得できなかった場合。CTAが無効な理由を示す */}
           {osSupported === true && supportedLanguages != null && supportedLanguages.length === 0 && (

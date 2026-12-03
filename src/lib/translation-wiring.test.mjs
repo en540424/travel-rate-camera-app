@@ -24,7 +24,7 @@ const { APP_LANGUAGES } = await import('../i18n/i18n-core.ts');
 const { getTranslationSourceLanguage } = await import('../config/translation-languages.ts');
 const { DEFAULT_TARGET_LANGUAGE, resolveInitialLanguages } = await import('./text-translation-core.ts');
 const { resolveSourceLanguageForText } = await import('./live-text-core.ts');
-const { planConversionDisplay, shownConversion, smartCameraToggleLabels } = await import('../utils/conversion-display-core.ts');
+const { planConversionDisplay, shownConversion, smartCameraLabels, smartCameraToggleLabels } = await import('../utils/conversion-display-core.ts');
 const before = await import('./translation-wiring-before.fixture.mjs');
 
 const {
@@ -175,6 +175,7 @@ test('表示 ja × 今の7通貨：スマートカメラを出すか・訳先・
           deepEqual(smartCamera.conversion, oldCamera.conversion, `換算 ${label}`);
           equal(smartCamera.enabled, oldCamera.enabled);
           equal(smartCamera.unsupportedTarget, null);
+          equal(smartCamera.fallbackFrom, null, `英語への切り替えの案内は出ない ${label}`);
           equal(smartCamera.plan != null, true);
           // 主な訳元（今の旅行の訳元）
           equal(smartCamera.plan.kind, 'legacy', label);
@@ -655,10 +656,11 @@ test('値札を読めない通貨（今の7通貨以外）：換算の行は出�
   const usd = makeConversion('USD', 'JPY', 150);
   const noTarget = screenState('USD', 'id', { osSupported: true, supportedLanguages: ['ja', 'ko'] }, true);
   equal(newSmartCamera({ local: 'USD', ns: noTarget, smartCameraConversion: usd }).smartCamera.conversion, usd);
-  // 換算だけの形の文言：翻訳と換算の形（both）のキーと同じ。翻訳だけのキーにしない
-  for (const home of ['JPY', 'USD']) {
+  // 換算だけの形の文言：専用のキー（`*.convertOnly`）。翻訳と換算の形・翻訳だけのキーにしない（基準通貨が円でも {currency} 入り）
+  for (const home of ['JPY', 'EUR']) {
     const conversion = makeConversion('USD', home, 150);
-    deepEqual(smartCameraToggleLabels(conversion, false), smartCameraToggleLabels(conversion, true), home);
+    deepEqual(smartCameraToggleLabels(conversion, false), smartCameraLabels('convert', home), home);
+    notEqual(smartCameraToggleLabels(conversion, false).on, smartCameraToggleLabels(conversion, true).on);
   }
   notEqual(smartCameraToggleLabels(makeConversion('USD', 'JPY', 150), false).on, smartCameraToggleLabels(null, true).on);
 });

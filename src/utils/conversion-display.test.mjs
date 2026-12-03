@@ -466,6 +466,25 @@ test('§4-5 smartCameraLabels：基準通貨が円の「翻訳＋換算」は今
   }
 });
 
+test('§4-5 smartCameraLabels：換算だけの形（convert）は専用の convertOnly キー。基準通貨が円でも {currency}（通貨コード）入りで、翻訳と換算の形の円のキーを使わない', () => {
+  for (const home of CURRENCY_CODES) {
+    deepEqual(smartCameraLabels('convert', home), {
+      a11y: 'smartCamera.toggle.a11y.convertOnly',
+      on: 'smartCamera.toggle.on.convertOnly',
+      off: 'smartCamera.toggle.off.convertOnly',
+      hint: 'smartCamera.hint.convertOnly',
+      params: { currency: home },
+    });
+  }
+  const usd = smartCameraLabels('convert', 'USD');
+  equal(ja(usd.a11y, usd.params), 'かざしてUSD換算');
+  equal(ja(usd.on, usd.params), 'USD換算 ON');
+  equal(ja(usd.off, usd.params), 'USD換算 OFF');
+  equal(ja(usd.hint, usd.params), '値札にかざすと、USD換算を表示します');
+  const jpy = smartCameraLabels('convert', 'JPY');
+  equal(ja(jpy.on, jpy.params), 'JPY換算 ON');
+});
+
 test('§4-5 日本語の文言：円は今のまま（1文字も変えない）、円以外は {currency} 換算、翻訳だけは換算を言わない', () => {
   const both = smartCameraLabels('both', 'JPY');
   equal(ja(both.a11y), 'かざして翻訳・円換算');
@@ -487,7 +506,8 @@ test('§4-5 日本語の文言：円は今のまま（1文字も変えない）�
 });
 
 test('新しいキー：13言語すべてにあり、{currency} を受けるキーは {currency} を含み、翻訳だけのキーは含まない', () => {
-  const withCurrency = ['liveTranslation.list.pricesHome', 'smartCamera.toggle.a11y.home', 'smartCamera.toggle.on.home', 'smartCamera.toggle.off.home', 'smartCamera.hint.home'];
+  const withCurrency = ['liveTranslation.list.pricesHome', 'smartCamera.toggle.a11y.home', 'smartCamera.toggle.on.home', 'smartCamera.toggle.off.home', 'smartCamera.hint.home',
+    'smartCamera.toggle.a11y.convertOnly', 'smartCamera.toggle.on.convertOnly', 'smartCamera.toggle.off.convertOnly', 'smartCamera.hint.convertOnly'];
   const without = ['smartCamera.toggle.a11y.translateOnly', 'smartCamera.toggle.on.translateOnly', 'smartCamera.toggle.off.translateOnly', 'smartCamera.hint.translateOnly'];
   equal(APP_LANGUAGES.length, 13);
   for (const lang of APP_LANGUAGES) {
@@ -584,4 +604,9 @@ test('smartCameraToggleLabels：換算なし（null）は翻訳だけ、円は�
   deepEqual(smartCameraToggleLabels(shownConversion(plan('USD', 'JPY', 0))), smartCameraLabels('both', 'JPY'));
   deepEqual(smartCameraToggleLabels(shownConversion(plan('JPY', 'USD', 0.0065))), smartCameraLabels('both', 'USD'));
   deepEqual(smartCameraToggleLabels(shownConversion(plan('JPY', 'USD', 0.0065))).params, { currency: 'USD' });
+  // 翻訳しない形（translate が偽）で換算がある時は専用の文言（convertOnly）。換算が無ければ層を出さない形なので翻訳だけの既定
+  deepEqual(smartCameraToggleLabels(shownConversion(plan('USD', 'JPY', 150)), false), smartCameraLabels('convert', 'JPY'));
+  deepEqual(smartCameraToggleLabels(shownConversion(plan('USD', 'JPY', 0)), false), smartCameraLabels('convert', 'JPY'));
+  deepEqual(smartCameraToggleLabels(shownConversion(plan('JPY', 'USD', 0.0065)), false), smartCameraLabels('convert', 'USD'));
+  deepEqual(smartCameraToggleLabels(null, false), smartCameraLabels('translate', 'JPY'));
 });
