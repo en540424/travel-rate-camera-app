@@ -132,25 +132,36 @@ export const V8_COLUMNS = [
 ] as const;
 
 /**
- * v8 の11列が全部あるか（`PRAGMA table_info`）。欠けていれば投げる。
- * `PRAGMA user_version = 8` を書く直前に呼ぶ：版 8 は「11列が全部ある」ことの印で、列が欠けたまま版 8 になった DB は
- * 戻せない（次の起動で移行が走らない）。`withTransactionAsync` は排他でなく、同じ接続の別の処理の BEGIN／ROLLBACK で
- * 自分の transaction が途中で消え得る（expo-sqlite の注意）ため、transaction に頼らずここで確かめる。
- * 投げた時は版 7 のまま（重複列は `addColumnIfMissing` が無視するので、次の起動で完成する）。
+ * v8 の11列のうち、まだ無い物の名前（`PRAGMA table_info`）。列の名前は**大文字小文字を区別せず**比べる
+ * （SQLite の列の名前は大文字小文字を区別しない。`RATE_MODE` が先にある DB でも「ある」と読む）。
  */
-async function assertV8ColumnsPresent(db: SQLiteDatabase): Promise<void> {
+async function missingV8Columns(db: SQLiteDatabase): Promise<string[]> {
   const present = new Map<string, Set<string>>();
+  const missing: string[] = [];
   for (const sql of V8_COLUMNS) {
     const m = /^ALTER TABLE (\w+) ADD COLUMN (\w+) /.exec(sql);
     if (!m) throw new Error(`v8 migration: unexpected statement: ${sql}`);
     const [, table, column] = m;
     if (!present.has(table)) {
       const rows = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`);
-      present.set(table, new Set(rows.map((r) => r.name)));
+      present.set(table, new Set(rows.map((r) => String(r.name).toLowerCase())));
     }
-    if (!present.get(table)!.has(column)) {
-      throw new Error(`v8 migration: column is missing before setting the version: ${table}.${column}`);
-    }
+    if (!present.get(table)!.has(column.toLowerCase())) missing.push(`${table}.${column}`);
+  }
+  return missing;
+}
+
+/**
+ * v8 の11列が全部あるか。欠けていれば投げる。
+ * `PRAGMA user_version = 8` を書く直前と直後に呼ぶ：版 8 は「11列が全部ある」ことの印のはずだが、列が欠けたまま版 8 になった DB は
+ * 戻せない（次の起動で移行が走らない）。`withTransactionAsync` は排他でなく、同じ接続の別の処理の BEGIN／ROLLBACK で
+ * 自分の transaction が途中で消え得る（expo-sqlite の注意）ため、transaction に頼らずここで確かめる。
+ * 投げた時は版 7 のまま（重複列は `addColumnIfMissing` が無視するので、次の起動で完成する）。
+ */
+async function assertV8ColumnsPresent(db: SQLiteDatabase): Promise<void> {
+  const missing = await missingV8Columns(db);
+  if (missing.length > 0) {
+    throw new Error(`v8 migration: column is missing before setting the version: ${missing.join(', ')}`);
   }
 }
 
@@ -161,9 +172,14 @@ async function assertV8ColumnsPresent(db: SQLiteDatabase): Promise<void> {
  * 重複列だけを無視するので、再実行で同じ結果になる（冪等）。
  * 版を書く直前に、①自分がまだ transaction の中にいること（`isInTransactionAsync`。同じ接続の別の処理の ROLLBACK で
  * transaction が消えていないこと）②11列が全部あること、を確かめ、違えば投げる（版 7 のまま）。書いた直後にも②をもう一度確かめる。
+ *
+ * **版 8 でも11列を確かめる**（`fromVersion >= 8`）：3者以上が同じ接続で重なると、上の確認でも「版 8 なのに列が欠けた」DB が
+ * 残り得る（他人の transaction の中に入って ROLLBACK で消える順。版を 7 へ戻す前に落ちる場合も）。版 8 を「列が揃っている証拠」と
+ * 信じず、揃っていれば何も書かず（`table_info` の読み取りだけ）、欠けていれば同じ手順で足し直す。**守りを外した後（merge の後）もこの確かめは残す**。
  * export しない：呼ぶのは `migrateDatabase` の守りの中だけ（守りの抜け道を作らない）。
  */
-async function migrateToV8(db: SQLiteDatabase): Promise<void> {
+async function migrateToV8(db: SQLiteDatabase, fromVersion: number): Promise<void> {
+  if (fromVersion >= 8 && (await missingV8Columns(db)).length === 0) return;
   await db.withTransactionAsync(async () => {
     for (const sql of V8_COLUMNS) {
       await addColumnIfMissing(db, sql);
@@ -176,6 +192,7 @@ async function migrateToV8(db: SQLiteDatabase): Promise<void> {
     // 確認と版の書き込みの間にも await があり、同じ接続の別の処理の ROLLBACK で transaction（＝列）が消え得る。
     // 版だけが自動 commit されて残ると「版 8 なのに列が無い」DB になる（戻せない）ので、書いた後にもう一度確かめ、
     // 欠けていれば版を 7 へ戻して投げる（版と列は、transaction が生きていれば同時に戻るので、この戻しが要るのは transaction が消えた時だけ）。
+    // それでも戻す前に落ちた場合は、次の起動の「版 8 でも列を確かめる」が直す。
     try {
       await assertV8ColumnsPresent(db);
     } catch (error) {
@@ -298,8 +315,9 @@ async function runMigrations(db: SQLiteDatabase, options?: MigrateOptions): Prom
   }
 
   // v8：為替の自動取得の列（11列）。足すのは列だけ（§7-1）。
-  // HX-1-GUARD: merge の時に外す（`&& options?.allowV8 === true` と `options` の引数を外す）。守りが閉じている時は版 7 のまま何も書かない
-  if (currentVersion < 8 && options?.allowV8 === true) {
-    await migrateToV8(db);
+  // HX-1-GUARD: merge の時に外す（`&& options?.allowV8 === true` と `options` の引数を外す。`currentVersion <= 8` と、版 8 でも列を確かめる処理は残す）。
+  // 守りが閉じている時は版 7 のまま何も書かない（版 8 でも何もしない）。版 8 の時は11列が揃っているかを読むだけで、揃っていれば何も書かない
+  if (currentVersion <= 8 && options?.allowV8 === true) {
+    await migrateToV8(db, currentVersion);
   }
 }

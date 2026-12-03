@@ -283,6 +283,9 @@ function failing(db, failOn) {
   };
 }
 
+/** 版 8 の DB で守りが開いている時に流れる SQL：版を読み、11列が揃っているかを `table_info`（読み取り）で確かめるだけ（書く文は無い） */
+const VERIFY_ONLY_LOG = ['PRAGMA user_version', 'PRAGMA table_info(trips)', 'PRAGMA table_info(conversion_history)'];
+
 let V7_INFO; // 手書きの v7 の PRAGMA table_info
 async function v7Info() {
   if (!V7_INFO) {
@@ -494,7 +497,7 @@ test('M-3：v8 の DB でもう一度（何度でも）走らせても、何も�
   for (let i = 0; i < 3; i++) {
     const { db: w, log } = logged(db);
     await migrateDatabase(w);
-    deepEqual(log, ['PRAGMA user_version'], '版を読むだけ');
+    deepEqual(log, VERIFY_ONLY_LOG, '版を読み、11列が揃っているかを table_info で読むだけ（書く文が無い）');
   }
   deepEqual(await snapshot(db), after1);
   deepEqual(await infos(db), info1);
@@ -617,7 +620,7 @@ test('M-5：先頭から k 個（k = 0〜11）だけ足された v7（版は 7 �
     // さらにもう一度
     const { db: w, log } = logged(db);
     await migrateDatabase(w);
-    deepEqual(log, ['PRAGMA user_version'], `k=${k}: 二度目は何もしない`);
+    deepEqual(log, VERIFY_ONLY_LOG, `k=${k}: 二度目は読むだけ（書く文が無い）`);
   }
 });
 
@@ -675,28 +678,33 @@ test('M-6：`V8_COLUMNS` の11文は「ALTER TABLE <表> ADD COLUMN <列> TEXT|R
 test('M-6：schema.ts の v8 の部分（V8_COLUMNS・列の確認・migrateToV8・`currentVersion < 8` の枝）のソースに禁止の語が無く、書くのは列の追加と版の更新だけ・v8 の段は最後・migrateToV8 は export しない', () => {
   const code = stripComments(readSrc('./schema.ts'));
   const cols = code.match(/export const V8_COLUMNS = \[[\s\S]*?\] as const;/);
-  const check = code.match(/async function assertV8ColumnsPresent[\s\S]*?\n\}\n/);
+  const check = code.match(/async function missingV8Columns[\s\S]*?\n\}\n/);
+  const assertFn = code.match(/async function assertV8ColumnsPresent[\s\S]*?\n\}\n/);
   const fn = code.match(/async function migrateToV8[\s\S]*?\n\}\n/);
-  const branch = code.match(/if \(currentVersion < 8 && options\?\.allowV8 === true\) \{[\s\S]*?\n  \}/);
-  ok(cols && check && fn && branch, 'v8 の部分が見つからない');
-  const v8 = [cols[0], check[0], fn[0], branch[0]].join('\n');
+  const branch = code.match(/if \(currentVersion <= 8 && options\?\.allowV8 === true\) \{[\s\S]*?\n  \}/);
+  ok(cols && check && assertFn && fn && branch, 'v8 の部分が見つからない');
+  const v8 = [cols[0], check[0], assertFn[0], fn[0], branch[0]].join('\n');
   ok(!FORBIDDEN.test(v8), `禁止の語: ${v8.match(FORBIDDEN)?.[0]}`);
   // 守りの抜け道を作らない：migrateToV8 は export せず、呼ぶのは守りの枝の1か所だけ
   ok(!/export[^\n]*migrateToV8/.test(code), 'migrateToV8 を export している');
   equal(S.migrateToV8, undefined);
-  equal((code.match(/migrateToV8\(db\)/g) ?? []).length, 1, 'migrateToV8 を呼ぶ所は1か所');
-  ok(branch[0].includes('migrateToV8(db)'));
+  equal((code.match(/migrateToV8\(db, currentVersion\)/g) ?? []).length, 1, 'migrateToV8 を呼ぶ所は1か所');
+  equal((code.match(/migrateToV8\(/g) ?? []).length, 2, 'migrateToV8 は定義と守りの中の1か所だけ');
+  ok(branch[0].includes('migrateToV8(db, currentVersion)'));
   // 実行する文は addColumnIfMissing（重複列だけを無視）・列の確認（読み取りだけ）・`PRAGMA user_version = 8` だけ
   ok(/addColumnIfMissing\(db, sql\)/.test(fn[0]));
   // 書く文は2つだけ：`PRAGMA user_version = 8` と、書いた後の確認が欠けていた時の戻し `PRAGMA user_version = 7`（行を書く文は無い）
   deepEqual(fn[0].match(/db\.runAsync\([^)]*\)/g), ["db.runAsync('PRAGMA user_version = 8')", "db.runAsync('PRAGMA user_version = 7')"]);
   equal((check[0].match(/db\.\w+/g) ?? []).join(','), 'db.getAllAsync', '列の確認は読み取り（getAllAsync）だけ');
+  equal((assertFn[0].match(/db\.\w+/g) ?? []).length, 0, 'assertV8ColumnsPresent は自分では db に触れない（missingV8Columns を呼ぶだけ）');
   ok(/PRAGMA table_info\(\$\{table\}\)/.test(check[0]));
   equal((code.match(/user_version = 8/g) ?? []).length, 1, '`user_version = 8` は1か所だけ');
+  // 版 8 でも列を確かめる（N-2）：揃っていれば何も書かずに戻る・欠けていれば同じ手順で足し直す。守りを外した後も残す
+  ok(/if \(fromVersion >= 8 && \(await missingV8Columns\(db\)\)\.length === 0\) return;/.test(fn[0]), '版 8 で11列が揃っていれば何も書かずに戻る');
   // 全部をトランザクションの中に・版を書く直前に「transaction の中にいること」「11列が全部あること」を確かめる
   ok(/withTransactionAsync\(async \(\) => \{[\s\S]*addColumnIfMissing[\s\S]*isInTransactionAsync[\s\S]*await assertV8ColumnsPresent\(db\);[\s\S]*PRAGMA user_version = 8[\s\S]*await assertV8ColumnsPresent\(db\);[\s\S]*PRAGMA user_version = 7[\s\S]*\}\);/.test(fn[0]));
   // v8 の段が migrateDatabase の最後の段
-  equal(code.lastIndexOf('currentVersion <'), code.indexOf('if (currentVersion < 8 &&') + 'if ('.length);
+  equal(code.lastIndexOf('currentVersion <'), code.indexOf('if (currentVersion <= 8 &&') + 'if ('.length);
   // 表の作り直しの定義（v3）は変えていない：v8 の列を書いていない
   const v3 = code.match(/const TRIPS_V3_CREATE_SQL = `[\s\S]*?`;/);
   ok(v3 && !/rate_mode|auto_rate/.test(v3[0]));
@@ -963,7 +971,7 @@ test('同時の呼び出し（同じ db の物）：1本にまとめる（流れ
   // 終われば外れる：もう一度呼ぶと走る（版を読むだけ）
   log.length = 0;
   await migrateDatabase(db);
-  deepEqual(log, ['PRAGMA user_version']);
+  deepEqual(log, VERIFY_ONLY_LOG);
 
   // 失敗：同じ Promise が両方に返り、失敗の後は外れて走り直せる
   const bad = newDb();
@@ -1024,6 +1032,86 @@ test('同時の呼び出し（別の db の物が同じ接続を共有）：割�
   ok(reproduced > 0, '割り込みが1つも効いていない');
 });
 
+/* ───────────── N-4 列の名前は大文字小文字を区別せずに比べる／N-5 取りこぼしやすい所 ───────────── */
+
+test('N-4：列の名前の大文字小文字が違っても「ある」と読む（RATE_MODE が先にある v7 → 成功・版 8・11列が揃う・既存の値が同じ）。全部が大文字の列の v8 も、足し直さず書く文が0', async () => {
+  const db = newDb();
+  await buildV7(db);
+  await seedV7(db);
+  const before = await snapshot(db);
+  await db.execAsync('ALTER TABLE trips ADD COLUMN RATE_MODE TEXT'); // SQLite の列の名前は大文字小文字を区別しない（`rate_mode` を足すと duplicate）
+  await db.runAsync("UPDATE trips SET RATE_MODE = 'auto' WHERE id = 1");
+  equal(await versionOf(db), 7);
+  await migrateDatabase(db); // 以前は「column is missing」で毎回の起動が落ちた
+  equal(await versionOf(db), 8);
+  const names = (await db.getAllAsync('PRAGMA table_info(trips)')).map((c) => c.name);
+  equal(names.filter((n) => n.toLowerCase() === 'rate_mode').length, 1, '同じ列を2つ足さない');
+  ok(names.includes('RATE_MODE'), '先にあった列の名前のまま');
+  equal((await db.getFirstAsync('SELECT RATE_MODE FROM trips WHERE id = 1')).RATE_MODE, 'auto');
+  const after = await snapshot(db);
+  deepEqual(after.exchange_rates, before.exchange_rates);
+
+  // 全部が大文字の列で作られた v8：版 8・列は揃っている → 守りが開いていても書く文は0（読み取りだけ）
+  const up = newDb();
+  await buildV7(up);
+  for (const sql of V8_COLUMNS) await up.execAsync(sql.replace(/ADD COLUMN (\w+)/, (_, c) => `ADD COLUMN ${c.toUpperCase()}`));
+  await up.execAsync('PRAGMA user_version = 8');
+  const { db: w, log } = logged(up);
+  await migrateDatabase(w);
+  deepEqual(log, VERIFY_ONLY_LOG);
+  equal(await versionOf(up), 8);
+});
+
+test('N-5：別の DB の移行は、別の db の移行が走っている間も走る（同じ db の物だけを1本にまとめる。全部の db で共有しない）', async () => {
+  const a = newDb();
+  const b = newDb();
+  await buildV7(a);
+  await buildV7(b);
+  await seedV7(a);
+  const [ra, rb] = await Promise.all([migrateDatabase(a), migrateDatabase(b)]);
+  equal(ra, undefined);
+  equal(rb, undefined);
+  equal(await versionOf(a), 8);
+  equal(await versionOf(b), 8, '別の db の移行が、先に始まった db の移行に吸われて走らなかった');
+  // 3つの db・同じ db の2本ずつ：db ごとに1本・合わせて3回の移行
+  const dbs = [newDb(), newDb(), newDb()];
+  for (const d of dbs) await buildV7(d);
+  await Promise.all(dbs.flatMap((d) => [migrateDatabase(d), migrateDatabase(d)]));
+  for (const d of dbs) equal(await versionOf(d), 8);
+});
+
+test('N-5：版を書いた後の確認で11列が欠けていたら、版を 7 へ戻して**投げる**（成功を返さない）。戻す文は「版を書いた後」にだけ流れる', async () => {
+  const raw = newDb();
+  await buildV7(raw);
+  await seedV7(raw);
+  const log = [];
+  let wrote = false;
+  const lying = {
+    ...raw,
+    async runAsync(sql, ...rest) {
+      log.push(String(sql).trim());
+      if (String(sql).trim() === 'PRAGMA user_version = 8') wrote = true;
+      return raw.runAsync(sql, ...rest);
+    },
+    // 版を書いた後の `table_info` だけが、v8 の列が見えない（同じ接続の別の処理の ROLLBACK で transaction が消えた状況の代わり）
+    async getAllAsync(sql, ...rest) {
+      const rows = await raw.getAllAsync(sql, ...rest);
+      if (wrote && /^PRAGMA table_info\(/.test(String(sql).trim())) return rows.filter((r) => !V8_COLUMNS.some((c) => c.endsWith(` ${r.name} TEXT`) || c.endsWith(` ${r.name} REAL`)));
+      return rows;
+    },
+  };
+  await rejects(() => migrateDatabase(lying), /column is missing/);
+  const iWrite = log.indexOf('PRAGMA user_version = 8');
+  const iBack = log.indexOf('PRAGMA user_version = 7');
+  ok(iWrite >= 0 && iBack > iWrite, `版を書いた後に 7 へ戻す: ${JSON.stringify(log.slice(-4))}`);
+  equal(log.filter((l) => l === 'PRAGMA user_version = 7').length, 1);
+  equal(await versionOf(raw), 7, '成功を返さず、版は 7');
+  // 次の起動（正しい接続）で完成する
+  await migrateDatabase(raw);
+  equal(await versionOf(raw), 8);
+  await assertV8Shape(raw, await v7Info());
+});
+
 /* ───────────── 守りは全部あるか全部無いか（HX-1-GUARD を半分だけ外した状態を通さない。このテストは守りを外した後も残る） ───────────── */
 
 const TEST_FILE = /\.test\.mjs$/;
@@ -1056,12 +1144,12 @@ test('守りは全部あるか全部無いか：schema.ts が options?.allowV8 �
   if (guardReads) {
     equal(version, 7, '守りの条件があるのに、options なしで v8 へ進んだ');
     ok(core, 'schema.ts の守りだけが残り、判定の core（v8-guard-core.ts）が無い：アプリは永久に v8 へ進めない');
-    ok(/isV8Allowed\(SERVER_VARIANT, EMBEDDED_VARIANT\)/.test(provider) && /allowV8: ALLOW_V8/.test(provider), 'アプリの呼び出し元が守りの値を渡していない：アプリは永久に v8 へ進めない');
+    ok(/isV8Allowed\(SERVER_VARIANT, EMBEDDED_BUNDLE_ID\)/.test(provider) && /allowV8: ALLOW_V8/.test(provider), 'アプリの呼び出し元が守りの値を渡していない：アプリは永久に v8 へ進めない');
     ok(withMarker.length > 0, `守りの印（${marker}）が src に無い：外す時の検品で見つからない`);
   } else {
     equal(version, 8, '守りの条件が無いのに、options なしで v8 へ進まない');
     ok(!core, 'schema.ts の守りが無いのに v8-guard-core.ts が残っている');
-    ok(!/allowV8|isV8Allowed|v8-guard-core|isV8VariantMismatch/.test(provider), 'schema.ts の守りが無いのに、アプリの呼び出し元に守りが残っている');
+    ok(!/allowV8|isV8Allowed|v8-guard-core|isV8VariantMismatch|readEmbeddedBundleId|HX-1 guard/.test(provider), 'schema.ts の守りが無いのに、アプリの呼び出し元に守りが残っている');
     deepEqual(withMarker, [], `守りを外したのに印（${marker}）が src に残っている`);
     const leftovers = [...srcFiles, ...['tools', 'scripts', 'modules'].flatMap((d) => listSources(join(REPO_ROOT, d)))]
       .filter((f) => /\ballowV8\b/.test(stripComments(readAbs(f))))

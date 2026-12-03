@@ -6,7 +6,7 @@
  * HX-1-GUARD: merge の時に外す。このファイルは、守りといっしょに `feat/i18n-multicurrency` へ入れる時に消す。
  * （v8 の移行そのものは `schema-migration-v8.test.mjs`。そちらは `allowV8: true` を渡して確かめている）
  */
-import { deepEqual, equal, ok } from 'node:assert/strict';
+import { deepEqual, equal, notEqual, ok } from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { register } from 'node:module';
 import { join, relative } from 'node:path';
@@ -101,58 +101,92 @@ const CLOSED = [
   ['allowV8: null', { allowV8: null }],
 ];
 
-/* ───────────── 判定の純粋関数（鍵は2つ：開発サーバーの値と、Build に埋め込まれた値） ───────────── */
+/* ───────────── 判定の純粋関数（鍵は2つ：開発サーバーの appVariant と、Build に埋め込まれた Bundle ID） ───────────── */
 
-const ODD_VALUES = [undefined, null, '', 'production', 'development', 'testflight-proplus-qa', 'preview', 'Dev-Isolated', 'DEV-ISOLATED', ' dev-isolated', 'dev-isolated ', '\tdev-isolated\n', 'dev_isolated', 'dev-isolated2', 'dev', 0, 1, true, false, NaN, {}, [], ['dev-isolated'], { appVariant: 'dev-isolated' }, () => 'dev-isolated'];
+const DEV_ID = 'com.estep.travelratecamera.dev';
+const PROD_ID = 'com.estep.travelratecamera';
+const ODD_VALUES = [undefined, null, '', 'production', 'development', 'Dev-Isolated', 'DEV-ISOLATED', ' dev-isolated', 'dev-isolated ', '\tdev-isolated\n', 'dev_isolated', 'dev-isolated2', 'dev', 0, 1, true, false, NaN, {}, [], ['dev-isolated'], { appVariant: 'dev-isolated' }, () => 'dev-isolated'];
+const ODD_IDS = [undefined, null, '', PROD_ID, DEV_ID.toUpperCase(), 'COM.ESTEP.TRAVELRATECAMERA.DEV', ` ${DEV_ID}`, `${DEV_ID} `, `${DEV_ID}\n`, `${DEV_ID}.x`, 'com.estep.travelratecamera.dev2', 'com.estep.travelratecamera.', 'dev-isolated', 0, 1, true, false, NaN, {}, [], [DEV_ID], { bundleIdentifier: DEV_ID }, () => DEV_ID];
 
-test("isV8Allowed：両方が 'dev-isolated' の時だけ true。片方だけ・どちらも違う・読めない（undefined）・別の型・空文字・大文字違い・前後の空白は全部 false", () => {
-  equal(G.isV8Allowed('dev-isolated', 'dev-isolated'), true);
-  for (const v of ODD_VALUES) {
-    equal(G.isV8Allowed('dev-isolated', v), false, `埋め込みが ${String(v)} なら false（開発サーバーの値だけでは開かない）`);
-    equal(G.isV8Allowed(v, 'dev-isolated'), false, `開発サーバーが ${String(v)} なら false`);
-    for (const w of ODD_VALUES) equal(G.isV8Allowed(v, w), false, `${String(v)} / ${String(w)}`);
+test("isV8Allowed：開発サーバーの値が 'dev-isolated'、かつ埋め込みの Bundle ID が .dev の時だけ true。片方だけ・どちらも違う・読めない・別の型・大文字違い・前後の空白・正式の Bundle ID は全部 false", () => {
+  equal(G.isV8Allowed('dev-isolated', DEV_ID), true);
+  for (const v of ODD_VALUES) equal(G.isV8Allowed(v, DEV_ID), false, `開発サーバーが ${String(v)} なら false`);
+  for (const id of ODD_IDS) {
+    equal(G.isV8Allowed('dev-isolated', id), false, `埋め込みが ${String(id)} なら false（開発サーバーの値だけでは開かない）`);
+    for (const v of ODD_VALUES) equal(G.isV8Allowed(v, id), false, `${String(v)} / ${String(id)}`);
   }
+  // 取り違え：appVariant の位置に Bundle ID・Bundle ID の位置に appVariant
+  equal(G.isV8Allowed(DEV_ID, 'dev-isolated'), false);
   equal(G.isV8Allowed('dev-isolated'), false, '引数が1つだけ（埋め込みの値が渡されない）でも false');
   equal(G.isV8Allowed(), false);
   equal(G.V8_ALLOWED_APP_VARIANT, 'dev-isolated');
 });
 
-test('isV8VariantMismatch：2つの値が違う時だけ true（開発の警告用。開閉には使わない）', () => {
-  equal(G.isV8VariantMismatch('dev-isolated', undefined), true);
-  equal(G.isV8VariantMismatch(undefined, 'dev-isolated'), true);
-  equal(G.isV8VariantMismatch('dev-isolated', 'production'), true);
-  equal(G.isV8VariantMismatch('dev-isolated', 'dev-isolated'), false);
-  equal(G.isV8VariantMismatch(undefined, undefined), false, '正式の Bundle ID のアプリ・開発サーバーも同じ（どちらも印なし）なら警告しない');
-  equal(G.isV8VariantMismatch(null, undefined), true);
+test('Bundle ID の定数は1か所（v8-guard-core.ts）で、app.config.js の VARIANTS と dev-plan-override-core の DEV_PLAN_BUNDLE_ID と同じ値・正式の Bundle ID（app.json）とは違う', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const dynamic = require('../../app.config.js');
+  const appJson = JSON.parse(readRel('../../app.json')).expo;
+  const saved = process.env.TABIRATE_APP_VARIANT;
+  process.env.TABIRATE_APP_VARIANT = 'dev-isolated';
+  let devConfig;
+  try {
+    devConfig = dynamic({ config: appJson });
+  } finally {
+    if (saved === undefined) delete process.env.TABIRATE_APP_VARIANT;
+    else process.env.TABIRATE_APP_VARIANT = saved;
+  }
+  equal(devConfig.ios.bundleIdentifier, G.V8_ALLOWED_BUNDLE_ID);
+  equal(devConfig.extra.appVariant, G.V8_ALLOWED_APP_VARIANT);
+  const plan = await import('../lib/dev-plan-override-core.ts');
+  equal(plan.DEV_PLAN_BUNDLE_ID, G.V8_ALLOWED_BUNDLE_ID);
+  equal(appJson.ios.bundleIdentifier, PROD_ID);
+  notEqual(G.V8_ALLOWED_BUNDLE_ID, appJson.ios.bundleIdentifier);
+  // 文字列の定義は v8-guard-core.ts の1か所だけ（db-provider・schema.ts に直書きしない）
+  equal(readRel('./v8-guard-core.ts').split(DEV_ID).length - 1 >= 1, true);
+  for (const rel of ['../components/db-provider.native.tsx', './schema.ts']) ok(!stripCode(readRel(rel)).includes(DEV_ID), `${rel} に Bundle ID を直書きしている`);
 });
 
-test('readEmbeddedAppVariant：ネイティブの module の manifest（オブジェクト・JSON の文字列）から extra.appVariant を取り出す。読めない・形が違う・例外は全部 undefined（閉じる）', () => {
-  const R = G.readEmbeddedAppVariant;
-  // iOS：オブジェクト
-  equal(R({ manifest: { extra: { appVariant: 'dev-isolated' } } }), 'dev-isolated');
-  equal(R({ manifest: { name: 'x', extra: { appVariant: 'production', other: 1 } } }), 'production');
-  // Android：JSON の文字列
-  equal(R({ manifest: JSON.stringify({ extra: { appVariant: 'dev-isolated' } }) }), 'dev-isolated');
-  // 値は検査せずそのまま返す（開閉の判定は isV8Allowed）
-  equal(R({ manifest: { extra: { appVariant: 1 } } }), 1);
-  // 読めない・形が違う
-  for (const mod of [undefined, null, 0, 1, 'string', true, [], () => 1]) equal(R(mod), undefined, `module=${String(mod)}`);
-  for (const manifest of [undefined, null, 0, 1, true, [], '', 'not json', '{', 'null', '1', '[]', '"str"', '{"extra":', '{"extra":null}', '{"extra":[]}', '{"extra":"x"}', '{}', { }, { extra: null }, { extra: [] }, { extra: 'x' }, { extra: 1 }, []]) {
-    equal(R({ manifest }), undefined, `manifest=${JSON.stringify(manifest)}`);
+test('isV8VariantMismatch：2つの鍵の判定が食い違う時だけ true（開発の警告用。開閉には使わない）', () => {
+  equal(G.isV8VariantMismatch('dev-isolated', DEV_ID), false, '両方合う');
+  equal(G.isV8VariantMismatch(undefined, null), false, '両方合わない（読めない）');
+  equal(G.isV8VariantMismatch(undefined, PROD_ID), false, '正式のアプリ・普通の開発サーバー');
+  equal(G.isV8VariantMismatch('dev-isolated', PROD_ID), true, '正式の Bundle ID のアプリを start:dev-isolated につないだ');
+  equal(G.isV8VariantMismatch('dev-isolated', null), true);
+  equal(G.isV8VariantMismatch(undefined, DEV_ID), true, '開発専用のアプリを、変数なしの開発サーバーにつないだ');
+  equal(G.isV8VariantMismatch('production', DEV_ID), true);
+});
+
+test('readEmbeddedBundleId：ネイティブの module の manifest（オブジェクト・JSON の文字列）の ios.bundleIdentifier を取り出す。読めない・形が違う・iOS 以外・例外は全部 null（閉じる）', () => {
+  const R = G.readEmbeddedBundleId;
+  const manifest = { ios: { bundleIdentifier: DEV_ID } };
+  // iOS：オブジェクト／JSON の文字列
+  equal(R({ manifest }, 'ios'), DEV_ID);
+  equal(R({ manifest: JSON.stringify(manifest) }, 'ios'), DEV_ID);
+  equal(R({ manifest: { name: 'x', ios: { bundleIdentifier: PROD_ID, other: 1 } } }, 'ios'), PROD_ID);
+  // iOS 以外・platform が文字列でない
+  for (const platform of ['android', 'web', 'IOS', 'ios ', '', undefined, null, 1, {}]) equal(R({ manifest }, platform), null, `platform=${String(platform)}`);
+  // module が読めない
+  for (const mod of [undefined, null, 0, 1, 'string', true, [], () => 1]) equal(R(mod, 'ios'), null, `module=${String(mod)}`);
+  // manifest の形が違う
+  for (const m of [undefined, null, 0, 1, true, [], '', 'not json', '{', 'null', '1', '[]', '"str"', '{"ios":', '{"ios":null}', '{"ios":[]}', '{"ios":"x"}', '{"ios":{}}', '{"ios":{"bundleIdentifier":1}}', '{}', {}, { ios: null }, { ios: [] }, { ios: 'x' }, { ios: 1 }, { ios: {} }, { ios: { bundleIdentifier: 1 } }, { ios: { bundleIdentifier: null } }]) {
+    equal(R({ manifest: m }, 'ios'), null, `manifest=${JSON.stringify(m)}`);
   }
-  equal(R({}), undefined);
-  equal(R({ manifest: { extra: {} } }), undefined);
-  // 例外：getter が投げる・JSON.parse が投げる
+  equal(R({}, 'ios'), null);
+  // 値そのものは検査しない（大文字違い・前後の空白もそのまま返す。開閉の判定は isV8Allowed が完全一致で行う）
+  equal(R({ manifest: { ios: { bundleIdentifier: ` ${DEV_ID}` } } }, 'ios'), ` ${DEV_ID}`);
+  // 例外：getter が投げる・Proxy が投げる
   const throwing = {};
   Object.defineProperty(throwing, 'manifest', { get() { throw new Error('boom'); } });
-  equal(R(throwing), undefined);
-  equal(R(new Proxy({}, { get() { throw new Error('boom'); } })), undefined);
-  const extraThrows = { manifest: { get extra() { throw new Error('boom'); } } };
-  equal(R(extraThrows), undefined);
+  equal(R(throwing, 'ios'), null);
+  equal(R(new Proxy({}, { get() { throw new Error('boom'); } }), 'ios'), null);
+  equal(R({ manifest: { get ios() { throw new Error('boom'); } } }, 'ios'), null);
   // 全部を通した判定：片方だけでは開かない
-  equal(G.isV8Allowed('dev-isolated', R({ manifest: { extra: { appVariant: 'dev-isolated' } } })), true);
-  equal(G.isV8Allowed('dev-isolated', R({ manifest: { extra: {} } })), false, '正式の Bundle ID の開発用クライアントを start:dev-isolated につないだ時（サーバーは dev-isolated・埋め込みは印なし）');
-  equal(G.isV8Allowed('dev-isolated', R(null)), false, 'module が読めない時');
+  equal(G.isV8Allowed('dev-isolated', R({ manifest }, 'ios')), true);
+  equal(G.isV8Allowed('dev-isolated', R({ manifest: { ios: { bundleIdentifier: PROD_ID } } }, 'ios')), false, '正式の Bundle ID の開発用クライアントを start:dev-isolated につないだ時（サーバーは dev-isolated・埋め込みは正式）');
+  equal(G.isV8Allowed('dev-isolated', R({ manifest: { extra: { appVariant: 'dev-isolated' } } }, 'ios')), false, 'extra.appVariant だけでは開かない（Bundle ID を見る）');
+  equal(G.isV8Allowed('dev-isolated', R(null, 'ios')), false, 'module が読めない時');
+  equal(G.isV8Allowed(undefined, R({ manifest }, 'ios')), false, '開発サーバーの値が無い時');
 });
 
 /* ───────────── 守りが閉じている時 ───────────── */
@@ -260,8 +294,8 @@ const stripCode = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$
 test('HX-1-GUARD（feat/i18n-multicurrency へ入れる時に、守りとこのテストを外す）：守りがあること（schema.ts の条件・アプリの呼び出し元の守りの行を完全一致で・expo を import しない・印）', () => {
   const schema = stripCode(readRel('./schema.ts'));
   // v8 の段は allowV8 === true の時だけ
-  ok(schema.includes('if (currentVersion < 8 && options?.allowV8 === true) {'), 'schema.ts の v8 の段に守りが無い');
-  equal((schema.match(/migrateToV8\(db\)/g) ?? []).length, 1, 'migrateToV8 を呼ぶ所は守りの中の1か所だけ');
+  ok(schema.includes('if (currentVersion <= 8 && options?.allowV8 === true) {'), 'schema.ts の v8 の段に守りが無い');
+  equal((schema.match(/migrateToV8\(db, currentVersion\)/g) ?? []).length, 1, 'migrateToV8 を呼ぶ所は守りの中の1か所だけ');
   ok(/export function migrateDatabase\(db: SQLiteDatabase, options\?: MigrateOptions\)/.test(schema));
   // schema.ts・判定の core は expo の物を import しない
   for (const [name, code] of [['schema.ts', schema], ['v8-guard-core.ts', stripCode(readRel('./v8-guard-core.ts'))]]) {
@@ -273,19 +307,42 @@ test('HX-1-GUARD（feat/i18n-multicurrency へ入れる時に、守りとこの�
   const mustHave = [
     "import Constants from 'expo-constants';",
     "import { requireOptionalNativeModule } from 'expo';",
-    "import { isV8Allowed, isV8VariantMismatch, readEmbeddedAppVariant } from '@/db/v8-guard-core';",
-    "return readEmbeddedAppVariant(requireOptionalNativeModule('ExponentConstants'));",
+    "import { Platform } from 'react-native';",
+    "import { isV8Allowed, isV8VariantMismatch, readEmbeddedBundleId } from '@/db/v8-guard-core';",
+    'function loadEmbeddedBundleId(): string | null {',
+    "return readEmbeddedBundleId(requireOptionalNativeModule('ExponentConstants'), Platform.OS);",
     'const SERVER_VARIANT: unknown = Constants.expoConfig?.extra?.appVariant;',
-    'const EMBEDDED_VARIANT: unknown = loadEmbeddedVariant();',
-    'const ALLOW_V8: boolean = isV8Allowed(SERVER_VARIANT, EMBEDDED_VARIANT);',
-    'if (__DEV__ && isV8VariantMismatch(SERVER_VARIANT, EMBEDDED_VARIANT)) {',
-    'const onInit = (db: SQLiteDatabase) => migrateDatabase(db, { allowV8: ALLOW_V8 });',
+    'const EMBEDDED_BUNDLE_ID: string | null = loadEmbeddedBundleId();',
+    'const ALLOW_V8: boolean = isV8Allowed(SERVER_VARIANT, EMBEDDED_BUNDLE_ID);',
+    'if (__DEV__ && isV8VariantMismatch(SERVER_VARIANT, EMBEDDED_BUNDLE_ID)) {',
+    'await migrateDatabase(db, { allowV8: ALLOW_V8 });',
     '<SQLiteProvider databaseName="travelrate.db" onInit={onInit}>',
   ];
   for (const l of mustHave) ok(lines.includes(l), `db-provider.native.tsx に守りの行が無い: ${l}`);
   const code = lines.join('\n');
-  equal((code.match(/ALLOW_V8/g) ?? []).length, 2, 'ALLOW_V8 は「定義」と「渡す所」の2か所だけ');
+  // ALLOW_V8 の出てよい所：定義・渡す所・開発のログの2か所だけ（別の使い方・上書きを通さない）
+  const rest = code
+    .replace('const ALLOW_V8: boolean = isV8Allowed(SERVER_VARIANT, EMBEDDED_BUNDLE_ID);', '')
+    .replace('await migrateDatabase(db, { allowV8: ALLOW_V8 });', '')
+    .split("${ALLOW_V8 ? '開' : '閉'}").join('');
+  ok(!rest.includes('ALLOW_V8'), 'ALLOW_V8 が想定の所以外にある');
   equal((code.match(/allowV8/g) ?? []).length, 1);
+  // 埋め込みの Bundle ID を読む関数は、失敗したら null（開く値を返さない）
+  const fnBlock = code.match(/function loadEmbeddedBundleId[\s\S]*?\n\}\n\}\n/);
+  ok(fnBlock, 'loadEmbeddedBundleId が見つからない');
+  equal(
+    fnBlock[0],
+    "function loadEmbeddedBundleId(): string | null {\ntry {\nreturn readEmbeddedBundleId(requireOptionalNativeModule('ExponentConstants'), Platform.OS);\n} catch {\nreturn null;\n}\n}\n",
+  );
+  // 開発専用の版のログ：onInit の中で、移行の後に、`__DEV__` の時だけ（本番の Build では出ない）
+  const onInitBlock = code.match(/const onInit = async \(db: SQLiteDatabase\) => \{[\s\S]*?\n\};\n/);
+  ok(onInitBlock, 'onInit が見つからない');
+  const infoAt = onInitBlock[0].indexOf('console.info');
+  ok(onInitBlock[0].indexOf('await migrateDatabase(db, { allowV8: ALLOW_V8 });') >= 0 && onInitBlock[0].indexOf('await migrateDatabase') < onInitBlock[0].indexOf('if (__DEV__) {'), '移行の後に出す');
+  ok(onInitBlock[0].indexOf('if (__DEV__) {') < infoAt, 'console.info は if (__DEV__) の中');
+  equal((code.match(/console\.info/g) ?? []).length, 2, 'console.info は try と catch の2か所だけ');
+  equal((code.match(/\[HX-1 guard\] DB の版 = /g) ?? []).length, 2);
+  ok(onInitBlock[0].endsWith('}\n};\n'), '__DEV__ の if は onInit の最後で閉じる（その後に本番でも走る処理が無い）');
   equal((code.match(/isV8Allowed\(/g) ?? []).length, 1);
   equal((code.match(/console\.warn/g) ?? []).length, 1, '警告は1か所');
   ok(!/migrateToV8|__unsafeNoWarnManifest|__rawManifest_TEST|\bConstants\.manifest/.test(code), '直に移行を呼ぶ／開発サーバーの値で上書きされる読み方');
