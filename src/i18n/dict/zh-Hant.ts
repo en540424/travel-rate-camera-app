@@ -1439,6 +1439,30 @@ export const zhHant: Record<MessageKey, DictValue> = {
   // --- proplus.attachments (W-17) ---
 
   // --- proplus.search (W-18) ---
+  'proplus.search.title': '搜尋',
+  'proplus.search.home.value': '在所有旅行中尋找',
+  'proplus.search.field.label': '搜尋',
+  'proplus.search.field.placeholder': '搜尋行程、備註、地點、清單等',
+  'proplus.search.prompt.title': '請輸入搜尋詞',
+  'proplus.search.prompt.body': '可在所有旅行的行程、地點、備註、行李與購物清單、提醒和附件，以及記錄備註中尋找。全形與半形、大寫與小寫不作區分；平假名與片假名會區分。',
+  'proplus.search.searching': '搜尋中…',
+  'proplus.search.empty.title': '找不到結果',
+  'proplus.search.empty.body': '沒有相符的項目。請換個詞試試。',
+  'proplus.search.group.events': '行程',
+  'proplus.search.group.places': '地點',
+  'proplus.search.group.notes': '備註',
+  'proplus.search.group.listItems': '行李與購物',
+  'proplus.search.group.reminders': '提醒',
+  'proplus.search.group.attachments': '附件',
+  'proplus.search.group.history': '記錄備註',
+  'proplus.search.group.count': { other: '{label}（{count} 項）' },
+  'proplus.search.more': { other: '另有 {count} 項' },
+  'proplus.search.more.unknown': '還有其他相符的記錄。請縮小搜尋範圍。',
+  'proplus.search.history.scanCapped': '由於記錄較多，較早記錄的備註可能不在搜尋範圍內。',
+  'proplus.search.history.failed': '無法載入記錄備註。',
+  'proplus.search.scope.trip': '旅行：{name}',
+  'proplus.search.scope.unknownTrip': '找不到此旅行',
+  'proplus.search.saveUnknown': '無法確認上一次儲存的結果。搜尋結果中可能不包含該變更。',
 
   // --- proplus.widget / proplus.watch (W-19) ---
 

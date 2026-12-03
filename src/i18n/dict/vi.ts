@@ -1441,6 +1441,30 @@ export const vi: Record<MessageKey, DictValue> = {
   // --- proplus.attachments (W-17) ---
 
   // --- proplus.search (W-18) ---
+  'proplus.search.title': 'Tìm kiếm',
+  'proplus.search.home.value': 'Trong mọi chuyến đi',
+  'proplus.search.field.label': 'Tìm kiếm',
+  'proplus.search.field.placeholder': 'Tìm sự kiện, ghi chú, địa điểm, danh sách…',
+  'proplus.search.prompt.title': 'Hãy nhập từ khóa',
+  'proplus.search.prompt.body': 'Tìm trong sự kiện, địa điểm, ghi chú, danh sách đồ mang theo và mua sắm, lời nhắc và tệp đính kèm của mọi chuyến đi, cùng ghi chú của các bản ghi. Chữ toàn chiều rộng và nửa chiều rộng, chữ hoa và chữ thường được xem là giống nhau. Hiragana và katakana được xem là khác nhau.',
+  'proplus.search.searching': 'Đang tìm kiếm…',
+  'proplus.search.empty.title': 'Không tìm thấy',
+  'proplus.search.empty.body': 'Không có kết quả phù hợp. Hãy thử từ khóa khác.',
+  'proplus.search.group.events': 'Sự kiện',
+  'proplus.search.group.places': 'Địa điểm',
+  'proplus.search.group.notes': 'Ghi chú',
+  'proplus.search.group.listItems': 'Đồ mang theo và mua sắm',
+  'proplus.search.group.reminders': 'Lời nhắc',
+  'proplus.search.group.attachments': 'Tệp đính kèm',
+  'proplus.search.group.history': 'Ghi chú của bản ghi',
+  'proplus.search.group.count': { other: '{label} ({count} mục)' },
+  'proplus.search.more': { other: 'Và {count} mục khác' },
+  'proplus.search.more.unknown': 'Còn có bản ghi khác phù hợp. Hãy thu hẹp từ khóa.',
+  'proplus.search.history.scanCapped': 'Vì có nhiều bản ghi, ghi chú của các bản ghi cũ có thể không được tìm.',
+  'proplus.search.history.failed': 'Không thể tải ghi chú của bản ghi.',
+  'proplus.search.scope.trip': 'Chuyến đi: {name}',
+  'proplus.search.scope.unknownTrip': 'Không tìm thấy chuyến đi',
+  'proplus.search.saveUnknown': 'Không thể xác nhận kết quả của lần lưu gần nhất. Kết quả tìm kiếm có thể chưa gồm thay đổi đó.',
 
   // --- proplus.widget / proplus.watch (W-19) ---
 

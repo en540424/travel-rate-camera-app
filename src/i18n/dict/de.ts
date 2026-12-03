@@ -1439,6 +1439,30 @@ export const de: Record<MessageKey, DictValue> = {
   // --- proplus.attachments (W-17) ---
 
   // --- proplus.search (W-18) ---
+  'proplus.search.title': 'Suche',
+  'proplus.search.home.value': 'In allen Reisen',
+  'proplus.search.field.label': 'Suchen',
+  'proplus.search.field.placeholder': 'Termine, Notizen, Orte, Listen suchen …',
+  'proplus.search.prompt.title': 'Suchbegriff eingeben',
+  'proplus.search.prompt.body': 'Durchsucht Termine, Orte, Notizen, Pack- und Einkaufslisten, Erinnerungen und Anhänge aller Reisen sowie die Notizen der Einträge. Vollbreite und halbbreite Buchstaben sowie Groß- und Kleinschreibung gelten als gleich. Hiragana und Katakana gelten als verschieden.',
+  'proplus.search.searching': 'Suche läuft …',
+  'proplus.search.empty.title': 'Nichts gefunden',
+  'proplus.search.empty.body': 'Keine Treffer. Versuche es mit einem anderen Begriff.',
+  'proplus.search.group.events': 'Termine',
+  'proplus.search.group.places': 'Orte',
+  'proplus.search.group.notes': 'Notizen',
+  'proplus.search.group.listItems': 'Packen und Einkaufen',
+  'proplus.search.group.reminders': 'Erinnerungen',
+  'proplus.search.group.attachments': 'Anhänge',
+  'proplus.search.group.history': 'Notizen der Einträge',
+  'proplus.search.group.count': { one: '{label} ({count} Treffer)', other: '{label} ({count} Treffer)' },
+  'proplus.search.more': { one: 'und {count} weitere', other: 'und {count} weitere' },
+  'proplus.search.more.unknown': 'Es gibt weitere passende Einträge. Grenze die Suche weiter ein.',
+  'proplus.search.history.scanCapped': 'Weil es viele Einträge gibt, werden die Notizen älterer Einträge möglicherweise nicht durchsucht.',
+  'proplus.search.history.failed': 'Die Notizen der Einträge konnten nicht geladen werden.',
+  'proplus.search.scope.trip': 'Reise: {name}',
+  'proplus.search.scope.unknownTrip': 'Reise nicht gefunden',
+  'proplus.search.saveUnknown': 'Das Ergebnis des letzten Speicherns konnte nicht bestätigt werden. Die Suchergebnisse enthalten diese Änderung möglicherweise nicht.',
 
   // --- proplus.widget / proplus.watch (W-19) ---
 

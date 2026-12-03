@@ -1439,6 +1439,30 @@ export const th: Record<MessageKey, DictValue> = {
   // --- proplus.attachments (W-17) ---
 
   // --- proplus.search (W-18) ---
+  'proplus.search.title': 'ค้นหา',
+  'proplus.search.home.value': 'ค้นหาจากทุกทริป',
+  'proplus.search.field.label': 'ค้นหา',
+  'proplus.search.field.placeholder': 'ค้นหากำหนดการ โน้ต สถานที่ รายการ ฯลฯ',
+  'proplus.search.prompt.title': 'กรุณาใส่คำค้นหา',
+  'proplus.search.prompt.body': 'ค้นหาได้จากกำหนดการ สถานที่ โน้ต รายการจัดกระเป๋าและรายการซื้อของ การแจ้งเตือน และไฟล์แนบของทุกทริป รวมถึงโน้ตของรายการบันทึก ตัวอักษรเต็มความกว้างกับครึ่งความกว้าง และตัวพิมพ์ใหญ่กับตัวพิมพ์เล็กถือว่าเหมือนกัน ฮิรางานะกับคาตากานะถือว่าต่างกัน',
+  'proplus.search.searching': 'กำลังค้นหา…',
+  'proplus.search.empty.title': 'ไม่พบผลลัพธ์',
+  'proplus.search.empty.body': 'ไม่มีรายการที่ตรงกัน ลองใช้คำอื่น',
+  'proplus.search.group.events': 'กำหนดการ',
+  'proplus.search.group.places': 'สถานที่',
+  'proplus.search.group.notes': 'โน้ต',
+  'proplus.search.group.listItems': 'จัดกระเป๋าและซื้อของ',
+  'proplus.search.group.reminders': 'การแจ้งเตือน',
+  'proplus.search.group.attachments': 'ไฟล์แนบ',
+  'proplus.search.group.history': 'โน้ตของรายการบันทึก',
+  'proplus.search.group.count': { other: '{label} ({count} รายการ)' },
+  'proplus.search.more': { other: 'และอีก {count} รายการ' },
+  'proplus.search.more.unknown': 'ยังมีรายการบันทึกที่ตรงกันอีก ลองระบุคำให้แคบลง',
+  'proplus.search.history.scanCapped': 'เนื่องจากมีรายการบันทึกจำนวนมาก โน้ตของรายการบันทึกเก่า ๆ อาจไม่ถูกค้นหา',
+  'proplus.search.history.failed': 'โหลดโน้ตของรายการบันทึกไม่สำเร็จ',
+  'proplus.search.scope.trip': 'ทริป: {name}',
+  'proplus.search.scope.unknownTrip': 'ไม่พบทริป',
+  'proplus.search.saveUnknown': 'ไม่สามารถยืนยันผลการบันทึกครั้งล่าสุดได้ ผลการค้นหาอาจไม่รวมการเปลี่ยนแปลงนั้น',
 
   // --- proplus.widget / proplus.watch (W-19) ---
 

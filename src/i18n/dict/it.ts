@@ -1442,6 +1442,30 @@ export const it: Record<MessageKey, DictValue> = {
   // --- proplus.attachments (W-17) ---
 
   // --- proplus.search (W-18) ---
+  'proplus.search.title': 'Ricerca',
+  'proplus.search.home.value': 'In tutti i viaggi',
+  'proplus.search.field.label': 'Cerca',
+  'proplus.search.field.placeholder': 'Cerca eventi, note, luoghi, liste…',
+  'proplus.search.prompt.title': 'Inserisci un termine di ricerca',
+  'proplus.search.prompt.body': 'Cerca negli eventi, nei luoghi, nelle note, nelle liste bagagli e della spesa, nei promemoria e negli allegati di tutti i viaggi, oltre che nelle note dei registri. Le lettere a larghezza intera e a mezza larghezza e le maiuscole e minuscole sono considerate uguali. Hiragana e katakana sono considerati diversi.',
+  'proplus.search.searching': 'Ricerca in corso…',
+  'proplus.search.empty.title': 'Nessun risultato',
+  'proplus.search.empty.body': 'Nessuna corrispondenza. Prova con un’altra parola.',
+  'proplus.search.group.events': 'Eventi',
+  'proplus.search.group.places': 'Luoghi',
+  'proplus.search.group.notes': 'Note',
+  'proplus.search.group.listItems': 'Bagagli e spesa',
+  'proplus.search.group.reminders': 'Promemoria',
+  'proplus.search.group.attachments': 'Allegati',
+  'proplus.search.group.history': 'Note dei registri',
+  'proplus.search.group.count': { one: '{label} ({count} risultato)', other: '{label} ({count} risultati)' },
+  'proplus.search.more': { one: 'E altri {count}', other: 'E altri {count}' },
+  'proplus.search.more.unknown': 'Ci sono altri registri corrispondenti. Restringi la ricerca.',
+  'proplus.search.history.scanCapped': 'Poiché i registri sono molti, le note dei registri meno recenti potrebbero non essere incluse nella ricerca.',
+  'proplus.search.history.failed': 'Impossibile caricare le note dei registri.',
+  'proplus.search.scope.trip': 'Viaggio: {name}',
+  'proplus.search.scope.unknownTrip': 'Viaggio non trovato',
+  'proplus.search.saveUnknown': 'Non è stato possibile confermare l’esito dell’ultimo salvataggio. I risultati potrebbero non includere quella modifica.',
 
   // --- proplus.widget / proplus.watch (W-19) ---
 

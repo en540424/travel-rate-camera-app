@@ -38,6 +38,7 @@ export default function ProPlusLayout() {
       <Stack.Screen name="lists-copy" options={{ title: t('proplus.lists.copy.title') }} />
       <Stack.Screen name="reminders" options={{ title: t('proplus.reminders.title') }} />
       <Stack.Screen name="reminders-edit" options={{ title: t('proplus.reminders.edit.title') }} />
+      <Stack.Screen name="search" options={{ title: t('proplus.search.title') }} />
       <Stack.Screen name="ai-translate" options={{ title: t('proplus.compare.aiTranslate') }} />
       <Stack.Screen name="plans" options={{ title: t('nav.proplus.plans') }} />
       {/* 買い物マップの場所の一覧から開く記録の詳細・編集（履歴タブと同じ画面の再export。戻ると買い物マップ・2026-12-02） */}

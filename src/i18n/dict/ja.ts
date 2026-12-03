@@ -1442,6 +1442,30 @@ export const ja = {
   // --- proplus.attachments (W-17) ---
 
   // --- proplus.search (W-18) ---
+  'proplus.search.title': '横断検索',
+  'proplus.search.home.value': 'すべての旅行から探す',
+  'proplus.search.field.label': '検索',
+  'proplus.search.field.placeholder': '予定・メモ・場所・リストなどを探す',
+  'proplus.search.prompt.title': '語を入れてください',
+  'proplus.search.prompt.body': 'すべての旅行にある予定・場所・メモ・持ち物・買い物・リマインダー・添付と、記録のメモから探せます。全角と半角、大文字と小文字は区別しません。ひらがなとカタカナは区別します。',
+  'proplus.search.searching': '検索中…',
+  'proplus.search.empty.title': '見つかりません',
+  'proplus.search.empty.body': '一致するものはありません。別の語で試してください。',
+  'proplus.search.group.events': '予定',
+  'proplus.search.group.places': '場所',
+  'proplus.search.group.notes': 'メモ',
+  'proplus.search.group.listItems': '持ち物・買い物',
+  'proplus.search.group.reminders': 'リマインダー',
+  'proplus.search.group.attachments': '添付',
+  'proplus.search.group.history': '記録のメモ',
+  'proplus.search.group.count': { other: '{label}（{count}件）' },
+  'proplus.search.more': { other: 'ほか{count}件' },
+  'proplus.search.more.unknown': 'ほかにも一致する記録があります。語を絞り込んでください。',
+  'proplus.search.history.scanCapped': '記録が多いため、古い記録のメモは検索の対象に入っていない場合があります。',
+  'proplus.search.history.failed': '記録のメモを読み込めませんでした。',
+  'proplus.search.scope.trip': '旅行：{name}',
+  'proplus.search.scope.unknownTrip': '旅行が見つかりません',
+  'proplus.search.saveUnknown': '直前の保存の結果を確認できていません。検索の結果に、その変更が反映されていない場合があります。',
 
   // --- proplus.widget / proplus.watch (W-19) ---
 

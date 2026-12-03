@@ -1439,6 +1439,30 @@ export const pt: Record<MessageKey, DictValue> = {
   // --- proplus.attachments (W-17) ---
 
   // --- proplus.search (W-18) ---
+  'proplus.search.title': 'Pesquisa',
+  'proplus.search.home.value': 'Em todas as viagens',
+  'proplus.search.field.label': 'Pesquisar',
+  'proplus.search.field.placeholder': 'Pesquisar eventos, notas, locais, listas…',
+  'proplus.search.prompt.title': 'Digite um termo de pesquisa',
+  'proplus.search.prompt.body': 'Pesquise eventos, locais, notas, listas de bagagem e de compras, lembretes e anexos de todas as viagens, além das notas dos registros. Letras de largura total e de meia largura, maiúsculas e minúsculas, são tratadas como iguais. Hiragana e katakana são tratados como diferentes.',
+  'proplus.search.searching': 'Pesquisando…',
+  'proplus.search.empty.title': 'Nada encontrado',
+  'proplus.search.empty.body': 'Nenhum resultado. Tente outra palavra.',
+  'proplus.search.group.events': 'Eventos',
+  'proplus.search.group.places': 'Locais',
+  'proplus.search.group.notes': 'Notas',
+  'proplus.search.group.listItems': 'Bagagem e compras',
+  'proplus.search.group.reminders': 'Lembretes',
+  'proplus.search.group.attachments': 'Anexos',
+  'proplus.search.group.history': 'Notas dos registros',
+  'proplus.search.group.count': { one: '{label} ({count} resultado)', other: '{label} ({count} resultados)' },
+  'proplus.search.more': { one: 'E mais {count}', other: 'E mais {count}' },
+  'proplus.search.more.unknown': 'Há mais registros correspondentes. Refine a pesquisa.',
+  'proplus.search.history.scanCapped': 'Como há muitos registros, as notas dos registros mais antigos podem não ser pesquisadas.',
+  'proplus.search.history.failed': 'Não foi possível carregar as notas dos registros.',
+  'proplus.search.scope.trip': 'Viagem: {name}',
+  'proplus.search.scope.unknownTrip': 'Viagem não encontrada',
+  'proplus.search.saveUnknown': 'Não foi possível confirmar o resultado do último salvamento. Os resultados podem não incluir essa alteração.',
 
   // --- proplus.widget / proplus.watch (W-19) ---
 

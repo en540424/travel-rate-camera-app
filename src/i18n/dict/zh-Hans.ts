@@ -1439,6 +1439,30 @@ export const zhHans: Record<MessageKey, DictValue> = {
   // --- proplus.attachments (W-17) ---
 
   // --- proplus.search (W-18) ---
+  'proplus.search.title': '搜索',
+  'proplus.search.home.value': '在所有旅行中查找',
+  'proplus.search.field.label': '搜索',
+  'proplus.search.field.placeholder': '搜索日程、备注、地点、清单等',
+  'proplus.search.prompt.title': '请输入搜索词',
+  'proplus.search.prompt.body': '可在所有旅行的日程、地点、备注、行李与购物清单、提醒和附件，以及记录备注中查找。全角与半角、大写与小写不作区分；平假名与片假名会区分。',
+  'proplus.search.searching': '正在搜索…',
+  'proplus.search.empty.title': '未找到',
+  'proplus.search.empty.body': '没有匹配的内容。请换个词试试。',
+  'proplus.search.group.events': '日程',
+  'proplus.search.group.places': '地点',
+  'proplus.search.group.notes': '备注',
+  'proplus.search.group.listItems': '行李与购物',
+  'proplus.search.group.reminders': '提醒',
+  'proplus.search.group.attachments': '附件',
+  'proplus.search.group.history': '记录备注',
+  'proplus.search.group.count': { other: '{label}（{count} 项）' },
+  'proplus.search.more': { other: '另有 {count} 项' },
+  'proplus.search.more.unknown': '还有其他匹配的记录。请缩小搜索范围。',
+  'proplus.search.history.scanCapped': '由于记录较多，较早记录的备注可能不在搜索范围内。',
+  'proplus.search.history.failed': '无法加载记录备注。',
+  'proplus.search.scope.trip': '旅行：{name}',
+  'proplus.search.scope.unknownTrip': '找不到该旅行',
+  'proplus.search.saveUnknown': '无法确认上一次保存的结果。搜索结果中可能不包含该更改。',
 
   // --- proplus.widget / proplus.watch (W-19) ---
 

@@ -1439,6 +1439,30 @@ export const id: Record<MessageKey, DictValue> = {
   // --- proplus.attachments (W-17) ---
 
   // --- proplus.search (W-18) ---
+  'proplus.search.title': 'Pencarian',
+  'proplus.search.home.value': 'Di semua perjalanan',
+  'proplus.search.field.label': 'Cari',
+  'proplus.search.field.placeholder': 'Cari acara, memo, tempat, daftar…',
+  'proplus.search.prompt.title': 'Masukkan kata pencarian',
+  'proplus.search.prompt.body': 'Cari di acara, tempat, memo, daftar bawaan dan belanja, pengingat, dan lampiran dari semua perjalanan, serta memo pada catatan. Huruf lebar penuh dan lebar setengah, serta huruf besar dan kecil, dianggap sama. Hiragana dan katakana dianggap berbeda.',
+  'proplus.search.searching': 'Mencari…',
+  'proplus.search.empty.title': 'Tidak ditemukan',
+  'proplus.search.empty.body': 'Tidak ada yang cocok. Coba kata lain.',
+  'proplus.search.group.events': 'Acara',
+  'proplus.search.group.places': 'Tempat',
+  'proplus.search.group.notes': 'Memo',
+  'proplus.search.group.listItems': 'Bawaan dan belanja',
+  'proplus.search.group.reminders': 'Pengingat',
+  'proplus.search.group.attachments': 'Lampiran',
+  'proplus.search.group.history': 'Memo pada catatan',
+  'proplus.search.group.count': { other: '{label} ({count} hasil)' },
+  'proplus.search.more': { other: 'Dan {count} lainnya' },
+  'proplus.search.more.unknown': 'Masih ada catatan lain yang cocok. Persempit pencarian.',
+  'proplus.search.history.scanCapped': 'Karena catatan sangat banyak, memo pada catatan lama mungkin tidak ikut dicari.',
+  'proplus.search.history.failed': 'Memo pada catatan tidak dapat dimuat.',
+  'proplus.search.scope.trip': 'Perjalanan: {name}',
+  'proplus.search.scope.unknownTrip': 'Perjalanan tidak ditemukan',
+  'proplus.search.saveUnknown': 'Hasil penyimpanan terakhir tidak dapat dikonfirmasi. Hasil pencarian mungkin tidak menyertakan perubahan itu.',
 
   // --- proplus.widget / proplus.watch (W-19) ---
 

@@ -21,6 +21,14 @@ export function normalizeForSearch(s: string): string {
   return s.normalize('NFKC').toLowerCase();
 }
 
+/**
+ * 検索語から「比べる語」を作る（正規化 → 前後の空白を除く）。**メモリの検索・記録のメモの検索・空かどうかの判定は、すべてこの1つを使う**
+ * （片方だけ正規化する・別々に作ると、全角の空白だけの語・全角の英数の語の扱いが画面ごとにずれる）。文字列でなければ空。空なら「検索しない」
+ */
+export function searchNeedle(query: unknown): string {
+  return normalizeForSearch(typeof query === 'string' ? query : '').trim();
+}
+
 export type SearchGroup<T> = { items: T[]; total: number };
 export type SearchResult = {
   places: SearchGroup<Place>;
@@ -51,7 +59,7 @@ function empty<T>(): SearchGroup<T> {
 
 /** 検索語の前後の空白を除いて空なら、全部空。`opts.tripId` を渡すとその旅行のものだけ（場所は登録した旅行） */
 export function searchProPlus(s: ProPlusStateV2, query: string, opts: { tripId?: number } = {}): SearchResult {
-  const needle = normalizeForSearch(typeof query === 'string' ? query : '').trim();
+  const needle = searchNeedle(query);
   if (needle === '') {
     return { places: empty(), events: empty(), notes: empty(), listItems: empty(), reminders: empty(), attachments: empty() };
   }

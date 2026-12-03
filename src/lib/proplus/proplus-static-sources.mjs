@@ -362,3 +362,31 @@ export function applyFlowHookViolations(code) {
 export function flowRunCount(code) {
   return [...code.matchAll(/\bflow\.run\s*\(/g)].length;
 }
+
+// ─── 読むだけの Pro+ の画面（書き込みが1つも無い画面。W-18 の横断検索） ──────────────────────────────
+
+/**
+ * 読むだけの Pro+ の画面（repo 相対のパス）。操作の流れ（`useApplyFlow`・`flow.run`）を使わない画面は `FLOW_SCREEN_PREFIXES` ではなく、ここへ足す。
+ * 同じ一般の規則（`proplusScreenViolations`）に加えて、`readOnlyScreenViolations`（書き込み・通信・DB の直接の読み取りが無い）を全部へ当てる
+ */
+export const READ_ONLY_SCREEN_PATHS = ['src/app/proplus/search.tsx'];
+
+/**
+ * 読むだけの画面（コメントを除いたソース）の、**書き込み・外への出入りに当たる書き方**を返す（空なら守れている）。`proplusScreenViolations` と一緒に使う：
+ * - `flow`：操作の流れ（`useApplyFlow`・`@/hooks/use-apply-flow`・`flow.run(`）を使わない（書き込みの道具を持たない）
+ * - `write`：下書き（`setDraft`）・操作の組み立て（`buildXxxOp`）・保存の呼び出し（`save`・`remove`・`delete` で始まる store の関数）・SQL の書き込みの文字を持たない
+ * - `direct`：DB（`@/db`・`expo-sqlite`）・旅行の hook（`use-trips`・`use-trip-reader`・`use-all-history`）・store（`@/stores/`）・`use-apply-flow` を直接 import しない
+ *   （記録のメモは `useHistoryMemoSearch`、旅行の名前は `useAllTripNames` が読む。旅行を選ぶ・通貨を変える副作用を画面が持たない）
+ * - `network`：通信（`fetch`・`XMLHttpRequest`・`@/lib/ai`・`@/lib/fx`）を使わない（端末の中だけ・AI なし：D-19）
+ * @param {string} code コメントを除いた画面のソース
+ * @returns {{ rule: string, text: string }[]}
+ */
+export function readOnlyScreenViolations(code) {
+  const out = [];
+  const add = (rule, m) => out.push({ rule, text: code.slice(Math.max(0, m.index - 20), m.index + 40).replace(/\s+/g, ' ') });
+  for (const m of code.matchAll(/\buseApplyFlow\b|use-apply-flow|\bflow\.run\b|\bflow\b\s*=/g)) add('flow', m);
+  for (const m of code.matchAll(/\bsetDraft\b|\bbuild\w*Op\b|\.runAsync\b|\bexecAsync\b|\bINSERT\b|\bUPDATE\s|\bDELETE\s|\bDROP\b|\bCREATE\s+TABLE\b|localStorage\.setItem/g)) add('write', m);
+  for (const m of code.matchAll(/from\s+'(?:@\/db\/|@\/db'|expo-sqlite|@\/hooks\/use-trips|@\/hooks\/use-trip-reader|@\/hooks\/use-all-history|@\/stores\/)[^']*'/g)) add('direct', m);
+  for (const m of code.matchAll(/\bfetch\s*\(|\bXMLHttpRequest\b|from\s+'@\/lib\/(?:ai|fx)[^']*'/g)) add('network', m);
+  return out;
+}
