@@ -12,8 +12,10 @@
  *
  * 守れない範囲（これ以上は足さない）：ここは文字列の検査なので、**型も tsc も通る意味の同じ書き換え**のすべては止められない。
  * 止める物：直接呼び・コードの直書き・式の数・「約」のキー・`t` を包み直す／別名にする形・props の受け直し（`conversion: x`）・
- * 部品の中で `conversion` を作り直す形（`const conversion`・`conversion =`・分割代入）。
- * 止められない物：別のファイルに作った包みを import して通す形・props 全体を展開して作り直す形（`{ ...props }`）・高階の部品。
+ * 部品の中で `conversion` を作り直す形（`const conversion`・`conversion =`・分割代入）・`Object.assign(`・`conversion.x = …` の代入・`conversion as` の型の言い換え・
+ * `useT` の import の別名と同じ名前の再定義。
+ * 止められない物：別のファイルに作った包みを import して通す形・props 全体を展開して作り直す形（`{ ...props }`）・高階の部品・
+ * 換算の面（`row`・`price`）の値を描く直前で書き換える形・`structuredClone`・スプレッドでの複製後の書き換え・動的な代入（`conversion[key] = …`は止めるが、`Reflect.set(` などは止めない）。
  * その範囲は、出力の試験（`conversion-display.test.mjs`）と、画面の検品・実機確認で見る。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
@@ -242,6 +244,12 @@ function rewriteFindings(code, expectedTCount) {
   if (/(?<![\w.$])t\s*=(?![=>])/.test(withoutDecl)) found.push('t の再代入');
   // (b) `conversion` を別の名前で受けない（分割代入の `conversion: x`。型の `conversion: ShownConversion` は大文字で始まるので除く）
   if (/\bconversion\s*:\s*[a-z_$][\w$]*\s*[,}=]/.test(code)) found.push('conversion の受け直し');
+  // (d) `conversion` の中身を書き換えない・型を言い換えない・`useT` を別名で入れて包み直さない
+  if (/\bObject\.assign\(/.test(code)) found.push('Object.assign');
+  if (/(?<![\w$])conversion(?:\.[\w$]+|\[[^\]]*\])\s*(?:\?\?|\|\||&&|\*\*|[-+*/%|&^])?=(?!=)/.test(code)) found.push('conversion への代入');
+  if (/\bconversion\s+as\b/.test(code)) found.push('conversion as');
+  if (/\buseT\s+as\b|\bas\s+useT\b/.test(code)) found.push('useT の別名');
+  if (/\b(?:const|let|var|function)\s+useT\b/.test(code)) found.push('useT の再定義');
   // (c) 部品の中で `conversion` を作り直さない
   if (/\b(?:const|let|var)\s+conversion\b/.test(code)) found.push('const conversion');
   if (/\b(?:const|let|var)\s*\{[^}]*\bconversion\b[^}]*\}\s*=/.test(code)) found.push('conversion の分割代入');
@@ -271,6 +279,12 @@ test('N-2：検品者の書き換え6件（P5・P15・P14・P16・N1・N2）の�
     N1: inProps('let conversion = conversionIn;\n  conversion = { ...conversion, local: conversion.home, home: conversion.local };'),
     N2: clean.replace('{ conversion, amounts }', '{ conversion = swap(), amounts }'),
     N3: clean.replace('return', 'const { conversion } = swapped(props);\n  return'),
+    // S-2：同じファイルの中で、型も tsc も通る形
+    S2a: clean.replace('return', "Object.assign(conversion, { home: 'JPY' });\n  return"),
+    S2b: clean.replace('return', 'Object.assign(conversion, { rate: 1 });\n  return'),
+    S2c: "import { useT as useT0 } from '@/i18n';\nconst useT = () => useT0();\n" + clean,
+    S2d: clean.replace('return', 'conversion.rate = 1;\n  return'),
+    S2e: clean.replace('conversionText(1, conversion,', 'conversionText(1, conversion as never,'),
   };
   for (const [name, code] of Object.entries(REWRITES)) {
     ok(code !== clean, `${name}：書き換えが当たっている`);
