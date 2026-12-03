@@ -389,3 +389,26 @@ test('画面：「対応していません」「英語への切り替え」の�
   ok(!tab.includes("'translation.target.fallback'"));
   ok(tab.includes('tabFallbackNotice(translationScreen.target, target)'));
 });
+
+// ─── 6. U6 の確認：訳先が表示言語になった時の読み上げ（resolveTtsVoiceLanguage）─────────────────────
+
+test('U6 の確認：13の表示言語の訳先（端末の一覧の識別子）で、その言語の読み上げの声が見つかる（pt→pt-BR・zh-Hans→zh-CN・zh-Hant→zh-TW を含む）', async () => {
+  const { resolveTtsVoiceLanguage } = await import('../config/speech-locales.ts');
+  const VOICE = { ja: 'ja-JP', en: 'en-US', ko: 'ko-KR', 'zh-Hans': 'zh-CN', 'zh-Hant': 'zh-TW', th: 'th-TH', vi: 'vi-VN', id: 'id-ID', fr: 'fr-FR', de: 'de-DE', es: 'es-ES', it: 'it-IT', pt: 'pt-BR' };
+  const voices = Object.values(VOICE).map((language) => ({ identifier: `v-${language}`, language }));
+  const LISTS = [
+    FULL,
+    ['zh-Hans', 'zh-Hant', 'en-US', 'ja', 'pt-BR', 'fr-CA', 'es-MX', 'ko', 'de', 'it', 'th', 'vi', 'id'],
+  ];
+  equal(Object.keys(VOICE).length, APP_LANGUAGES.length);
+  for (const supported of LISTS) {
+    for (const display of APP_LANGUAGES) {
+      const target = core.resolveTranslationTarget(display, supported);
+      ok(target != null && target.fallbackFrom == null, `${display}：端末の一覧に表示言語がある`);
+      const initial = core.resolveTabInitialLanguages({ supported, plan: null, targetLanguage: target.language });
+      const resolved = resolveTtsVoiceLanguage(initial.target, voices);
+      notEqual(resolved.status, 'unsupported', `${display} → ${initial.target}`);
+      equal(resolved.language, VOICE[display], `${display} → ${initial.target}`);
+    }
+  }
+});

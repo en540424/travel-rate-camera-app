@@ -44,3 +44,12 @@ export function getTranslationSourceLanguage(currency) {
     ? (OLD_CURRENCY_TRANSLATION_SOURCE[currency] ?? null)
     : null;
 }
+
+/** src/app/translation-language-select.tsx（変更前 7dc844c）：一覧の読み込み（画面が自分で端末へ読みに行く）。型の注釈 `<string[] | null>` とコメント行だけ除く（それ以外は逐語） */
+export const OLD_SELECT_LOAD = "  const [languages, setLanguages] = useState(null);\n  const [query, setQuery] = useState('');\n\n  useEffect(() => {\n    let cancelled = false;\n    void (async () => {\n      const env = await getTranslationEnvironment();\n      if (cancelled) return;\n      setLanguages(env.supportedLanguages);\n    })();\n    return () => {\n      cancelled = true;\n    };\n  }, []);\n";
+
+/** 同：表示する言語の絞り込みと並び（`results`）。コメント行だけ除く */
+export const OLD_SELECT_RESULTS = "  const results = useMemo(() => {\n    const list = languages ?? [];\n    const sorted = sortLanguageCodesByName(list, t, language);\n    return sorted.filter((code) => matchesLanguageQuery(code, query, t, getSourceT()));\n  }, [languages, query, t, language]);\n";
+
+/** 同：読み込み中・行・「取得できません」「見つかりません」の描き（JSX） */
+export const OLD_SELECT_RENDER = "        {languages === null ? (\n          <View style={styles.loadingWrap}>\n            <ActivityIndicator color={color.primary} />\n            <ThemedText style={styles.loadingText}>{t('translationLanguageSelect.loading')}</ThemedText>\n          </View>\n        ) : (\n          <View style={styles.card}>\n            {results.map((code, i) => {\n              const isSel = current === code;\n              return (\n                <View key={code}>\n                  {i > 0 && <View style={styles.sep} />}\n                  <Pressable\n                    onPress={() => pick(code)}\n                    style={({ pressed }) => [styles.row, pressed && styles.pressed]}>\n                    <View style={styles.rowText}>\n                      <ThemedText style={styles.name}>{getLanguageDisplayName(code, t)}</ThemedText>\n                      <ThemedText style={styles.code}>{code}</ThemedText>\n                    </View>\n                    {isSel && <ThemedText style={styles.check}>✓</ThemedText>}\n                  </Pressable>\n                </View>\n              );\n            })}\n            {results.length === 0 && (\n              <ThemedText style={styles.noResult}>\n                {languages.length === 0\n                  ? t('translationLanguageSelect.loadFailed')\n                  : t('translationLanguageSelect.noResult')}\n              </ThemedText>\n            )}\n";

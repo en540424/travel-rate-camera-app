@@ -481,6 +481,25 @@ export function tabEnvironmentView(environment: TranslationEnvironmentLike | nul
 }
 
 /**
+ * 言語選択の画面（`translation-language-select.tsx`）の一覧。**翻訳タブと同じ入れ物の読み**を使い、画面が自分で端末へ読みに行かない
+ * （一覧が翻訳タブと食い違わない）。null＝読み込み中（画面は読み込み中の表示）。
+ * 読み込みが済んだら、端末が答えた一覧そのまま（OS が非対応・取得の失敗・読み取りの失敗は空の配列＝画面が「取得できません」を出す）。
+ * `reloading`＝開いた時の読み直しの最中（失敗・空の時に読み直している間に、古い失敗を「取得できません」として見せない）
+ */
+export function languageListForSelect(snapshot: SupportedLanguagesSnapshot, reloading: boolean): readonly string[] | null {
+  if (!snapshot.ready || reloading) return null;
+  return snapshot.environment?.supportedLanguages ?? [];
+}
+
+/**
+ * 言語選択の画面を開いた時、覚えた結果が「読み直す条件」を満たすか（＝読み直しの間は読み込み中を出すか）。
+ * 条件は翻訳タブと同じ（`shouldReloadSupportedLanguages`）：失敗・一覧が空の時だけ。読み込みがまだ（ready が偽）なら最初の読みを待つ（読み込み中）
+ */
+export function selectScreenReloading(snapshot: SupportedLanguagesSnapshot, display: AppLanguage, devPreview: boolean): boolean {
+  return snapshot.ready && shouldReloadSupportedLanguages(snapshot, display, devPreview);
+}
+
+/**
  * hook が返す物：訳先（null＝翻訳しない）・読み込みが済んだか・端末の一覧・**訳先が決まったか**（decided）・表示言語・端末の環境そのもの。
  * decided：表示 ja は読み込みを待たず常に決まっている（今の ja の動きを変えない）。ja 以外は読み込みが済んでから（途中で訳先が英語へ切り替わる事を無くす）。
  * environment：翻訳タブが OS 非対応・一覧が空を別々に描くための、読んだままの値（読み込み前・読み取りの失敗は null）

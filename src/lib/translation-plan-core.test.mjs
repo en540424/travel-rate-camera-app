@@ -740,6 +740,7 @@ test('translation-plan-core を呼ぶのは、つないだファイルだけ（U
     'components/camera/CameraPreview.web.tsx',
     'components/live-text/SmartCameraLayer.tsx',
     'hooks/use-screen-translation.ts',
+    'hooks/use-supported-language-list.ts',
     'hooks/use-translation-target.ts',
     'lib/memo-translation-flow.ts',
     'lib/supported-languages-store.ts',
@@ -904,7 +905,8 @@ test('hook の構造を数えて固定する：結ぶだけ（分岐・例外処
   const code = hookCode();
   const imports = [...code.matchAll(/^import (?:type )?[^;]*? from '([^']+)';/gm)].map((m) => m[1]).sort();
   deepEqual(imports, ['@/config/feature-flags', '@/i18n', '@/lib/supported-languages-store', '@/lib/text-translation-service', '@/lib/translation-plan-core', 'react']);
-  equal(countOf(code, /\bexport\b/g), 2, '訳先の hook と、翻訳タブを開いた時の読み直しの hook');
+  equal(countOf(code, /\bexport\b/g), 3, '入れ物（言語選択の画面の hook も同じ物を使う）・訳先の hook・翻訳タブを開いた時の読み直しの hook');
+  equal(countOf(code, /\bexport const supportedLanguagesStore = createSupportedLanguagesStore\(getTranslationEnvironment\);/g), 1, '入れ物は1つ');
   equal(countOf(code, /\bexport function useTranslationTarget\(\): TranslationTargetState\b/g), 1);
   equal(countOf(code, /\bexport function useReloadSupportedLanguages\(\): \(\) => void\b/g), 1);
   equal(countOf(code, /\buseAppLanguage\(\)/g), 2);
@@ -960,7 +962,8 @@ test('U3 の hook と入れ物を呼ぶのは、つないだファイルだけ�
     if (!file.endsWith('use-translation-target.ts') && text.includes('use-translation-target')) hookUsers.push(rel(file));
     if (!file.endsWith('supported-languages-store.ts') && !file.endsWith('translation-plan-core.ts') && text.includes('supported-languages-store')) storeUsers.push(rel(file));
   }
-  deepEqual(hookUsers, ['hooks/use-screen-translation.ts']);
+  // 言語選択の画面の hook（use-supported-language-list）は、同じ入れ物を使うため入れ物だけを取り出す
+  deepEqual(hookUsers.sort(), ['hooks/use-screen-translation.ts', 'hooks/use-supported-language-list.ts']);
   deepEqual(storeUsers, ['hooks/use-translation-target.ts']);
 });
 
