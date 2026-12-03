@@ -1141,6 +1141,7 @@ export const de: Record<MessageKey, DictValue> = {
   'aiTranslate.text.translating': 'Wird mit KI übersetzt …',
   'aiTranslate.text.serviceUnavailable': 'Die KI-Textübersetzung ist derzeit nicht verfügbar. Nutze die normale Übersetzung (auf dem Gerät, gratis).',
   'aiTranslate.text.regionUnavailable': 'Die KI-Übersetzung kann in dem Land oder der Region, in der du dich gerade befindest, nicht genutzt werden (der KI-Anbieter unterstützt diese Region nicht). Nutze die normale Übersetzung (auf dem Gerät, gratis).',
+  'aiTranslate.selfUnsupported': 'Die KI-Übersetzung unterstützt diese Anzeigesprache noch nicht. Nutze die normale Übersetzung (auf dem Gerät, gratis).',
   'aiTranslate.voice.heading': 'Echtzeit-Sprache',
   'aiTranslate.voice.status': 'Status: {phase}',
   'aiTranslate.voice.statusRemaining': 'Status: {phase} · noch {remaining} in dieser Sitzung',

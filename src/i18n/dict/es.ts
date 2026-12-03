@@ -1144,6 +1144,7 @@ export const es: Record<MessageKey, DictValue> = {
   'aiTranslate.text.translating': 'Traduciendo con IA…',
   'aiTranslate.text.serviceUnavailable': 'La traducción de texto con IA no está disponible ahora. Usa la traducción normal (en el dispositivo, gratis).',
   'aiTranslate.text.regionUnavailable': 'La traducción con IA no se puede usar en el país o la región donde estás ahora (el proveedor de la IA no admite esa zona). Usa la traducción normal (en el dispositivo, gratis).',
+  'aiTranslate.selfUnsupported': 'La traducción con IA aún no admite este idioma de visualización. Usa la traducción normal (en el dispositivo, gratis).',
   'aiTranslate.voice.heading': 'Voz en tiempo real',
   'aiTranslate.voice.status': 'Estado: {phase}',
   'aiTranslate.voice.statusRemaining': 'Estado: {phase} · quedan {remaining} en esta sesión',

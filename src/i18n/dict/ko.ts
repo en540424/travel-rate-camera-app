@@ -1141,6 +1141,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'aiTranslate.text.translating': 'AI로 번역하는 중…',
   'aiTranslate.text.serviceUnavailable': '지금은 AI 텍스트 번역을 사용할 수 없습니다. 일반 번역(기기 내·무료)을 이용해 주세요.',
   'aiTranslate.text.regionUnavailable': '지금 계신 국가·지역에서는 AI 번역을 사용할 수 없습니다(AI 제공사가 지원하지 않는 지역이기 때문입니다). 일반 번역(기기 내·무료)을 이용해 주세요.',
+  'aiTranslate.selfUnsupported': '이 표시 언어는 아직 AI 번역을 지원하지 않습니다. 일반 번역(기기 내·무료)을 이용해 주세요.',
   'aiTranslate.voice.heading': '실시간 음성',
   'aiTranslate.voice.status': '상태: {phase}',
   'aiTranslate.voice.statusRemaining': '상태: {phase} · 이번 회 남은 시간 {remaining}',

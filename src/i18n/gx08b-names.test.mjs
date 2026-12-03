@@ -273,7 +273,7 @@ test('配線：言語名・通貨名は、翻訳 API・読み上げ・保存へ�
   }
   const ai = src('../app/proplus/ai-translate.tsx');
   ok(/<Chip key=\{l\} label=\{getLanguageDisplayName\(l, t\)\}/.test(ai), 'ai-translate：名前はチップの label だけ');
-  ok(/setPartner\(l\)/.test(ai), 'ai-translate：選択値は言語コード l のまま');
+  ok(/setUiPartner\(l\)/.test(ai), 'ai-translate：選択値は言語コード l のまま');
 });
 
 test('配線：通貨選択は、ja の名前でも探せる（getSourceT）・名前は表示だけで選択値はコード', () => {

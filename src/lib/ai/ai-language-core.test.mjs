@@ -1,0 +1,471 @@
+/**
+ * GX-09 U7：AI 翻訳の「自分の言語」（設計 §2-6・§4-6）。
+ * ①core の2つの表（13の表示言語 × 向き × 相手）を、core とは別の書き方の答え（手書きの表・languagePair の性質）で確かめる
+ * ②画面（`ai-translate.tsx`）の構文木：送信の関数と音声の開始の関数の先頭が `aiBlocked` の早い return・送る形の行は不変
+ * ③**実行**：画面の関数の本体（送信・音声の開始）と描く時の式を構文木から取り出して動かし、偽の中継の入口が呼ばれた回数を数える
+ *   （wire が null の組は 0 回。null でない組は 1 回＝この試験の仕組みが本当に呼んでいる事の対照）
+ * 通信はしない（偽の中継の入口だけ）。標準出力へ直接書かない（`t.diagnostic`）。
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
+import { test } from 'node:test';
+
+import ts from 'typescript';
+
+import { callsOf, declarationCount, findAll, jsxElements, norm, parseSource, variableInitializer } from '../ts-source-helpers.mjs';
+
+register('../proplus/ts-resolve-hook.mjs', import.meta.url);
+const L = await import('./ai-language-core.ts');
+const C = await import('./ai-translation-core.ts');
+const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+const { APP_LANGUAGES } = await import('../../i18n/i18n-core.ts');
+
+const SCREEN_URL = new URL('../../app/proplus/ai-translate.tsx', import.meta.url);
+const SCREEN = parseSource(SCREEN_URL);
+const TEN = ['en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'vi', 'fr', 'de', 'es', 'it'];
+const ELEVEN = ['ja', ...TEN];
+const DISPLAY = [...APP_LANGUAGES];
+const PARTNER_PROBES = [...DISPLAY, 'xx', 'zh', ''];
+
+// ─── ①core の表 ────────────────────────────────────────────────────────────────────────
+
+test('表示言語は13で、中継の11言語と pt・id の関係が設計どおり', () => {
+  assert.equal(DISPLAY.length, 13);
+  assert.deepEqual([...L.AI_RELAY_LANGS_JA_PAIRS], ELEVEN);
+  assert.deepEqual([...C.AI_PARTNER_LANGS], TEN);
+  assert.deepEqual(DISPLAY.filter((d) => !ELEVEN.includes(d)).sort(), ['id', 'pt']);
+  assert.equal(L.AI_RELAY_CAPS_NOW, 'ja_pairs', 'GX-10 の前は固定値');
+});
+
+test('aiSelfLanguage：表示言語のコードそのもの（13とも）', () => {
+  for (const d of DISPLAY) assert.equal(L.aiSelfLanguage(d), d);
+});
+
+test('第1の表 aiPartnerChoices（ja_pairs）：ja は今の10（今の並び）・ja 以外の中継の10言語は [ja]・pt・id は空', () => {
+  assert.deepEqual([...L.aiPartnerChoices('ja', 'ja_pairs')], TEN);
+  for (const d of TEN) assert.deepEqual([...L.aiPartnerChoices(d, 'ja_pairs')], ['ja'], d);
+  for (const d of ['pt', 'id']) assert.deepEqual([...L.aiPartnerChoices(d, 'ja_pairs')], [], d);
+  // 13の表示言語を全部通す（上の3行の言い換えでなく、全体の件数）
+  const sizes = DISPLAY.map((d) => L.aiPartnerChoices(d, 'ja_pairs').length);
+  assert.equal(sizes.reduce((a, b) => a + b, 0), 10 + 10 * 1 + 0);
+});
+
+test('第1の表 aiPartnerChoices（any_pair・U9 の後）：11言語のどれかなら自分を除いた10・pt・id は空', () => {
+  for (const d of ELEVEN) {
+    const got = L.aiPartnerChoices(d, 'any_pair');
+    assert.equal(got.length, 10, d);
+    assert.ok(!got.includes(d), `${d}：自分を含まない`);
+    assert.deepEqual([...got].sort(), ELEVEN.filter((x) => x !== d).sort(), d);
+  }
+  for (const d of ['pt', 'id']) assert.deepEqual([...L.aiPartnerChoices(d, 'any_pair')], [], d);
+});
+
+test('第2の表 toAiWire：設計の7行', () => {
+  assert.deepEqual(L.toAiWire('ja', 'en', 'self_to_partner'), { direction: 'from_ja', partnerLang: 'en' });
+  assert.deepEqual(L.toAiWire('ja', 'en', 'partner_to_self'), { direction: 'to_ja', partnerLang: 'en' });
+  assert.deepEqual(L.toAiWire('en', 'ja', 'self_to_partner'), { direction: 'to_ja', partnerLang: 'en' });
+  assert.deepEqual(L.toAiWire('en', 'ja', 'partner_to_self'), { direction: 'from_ja', partnerLang: 'en' });
+  for (const way of L.AI_WAYS) {
+    assert.equal(L.toAiWire('en', 'fr', way), null, 'GX-10 の前は日本語を含まない組は送れない');
+    assert.equal(L.toAiWire('ja', 'ja', way), null);
+    assert.equal(L.toAiWire('pt', 'ja', way), null);
+  }
+});
+
+/** 手書きの答え（core の式を写さない）：self・partner・way の全部の組 */
+function expectedWire(self, partner, way) {
+  if (self === 'ja' && TEN.includes(partner)) return way === 'self_to_partner' ? { direction: 'from_ja', partnerLang: partner } : { direction: 'to_ja', partnerLang: partner };
+  if (TEN.includes(self) && partner === 'ja') return way === 'self_to_partner' ? { direction: 'to_ja', partnerLang: self } : { direction: 'from_ja', partnerLang: self };
+  return null;
+}
+
+test('第2の表 toAiWire：13の表示言語 × 相手の候補（13＋範囲外）× 向き2 の全部が手書きの答えと一致する', (t) => {
+  let n = 0;
+  let sent = 0;
+  for (const self of DISPLAY) {
+    for (const partner of PARTNER_PROBES) {
+      for (const way of L.AI_WAYS) {
+        assert.deepEqual(L.toAiWire(self, partner, way), expectedWire(self, partner, way), `${self}/${partner}/${way}`);
+        n += 1;
+        if (L.toAiWire(self, partner, way) != null) sent += 1;
+      }
+    }
+  }
+  // 送れる組：ja×10相手×2向き＋10言語×(ja)×2向き
+  assert.equal(sent, 10 * 2 + 10 * 2);
+  t.diagnostic(`toAiWire：${n} 通り（送れる ${sent}）`);
+});
+
+test('toAiWire の性質：送れる組は languagePair の「訳す元・訳す先」が aiWayPair と一致し、片方が必ず ja（中継の条件）', () => {
+  for (const self of DISPLAY) {
+    for (const partner of L.aiPartnerChoices(self, 'ja_pairs')) {
+      for (const way of L.AI_WAYS) {
+        const wire = L.toAiWire(self, partner, way);
+        assert.ok(wire, `${self}/${partner}/${way}`);
+        const pair = C.languagePair(wire);
+        assert.deepEqual(pair, L.aiWayPair(self, partner, way), `${self}/${partner}/${way}`);
+        assert.ok(pair.source === 'ja' || pair.target === 'ja');
+        assert.ok(C.isSupportedPartnerLang(wire.partnerLang), '中継が受ける相手の言語');
+        // 「自分 → 相手」の時、訳す元は自分
+        assert.equal(way === 'self_to_partner' ? pair.source : pair.target, self);
+      }
+    }
+  }
+});
+
+test('toAiWire：不明な向き・同じ言語どうしは null（選択肢に入っていても）', () => {
+  assert.equal(L.toAiWire('ja', 'en', 'sideways'), null);
+  assert.equal(L.toAiWire('ja', 'en', undefined), null);
+  for (const d of ELEVEN) for (const way of L.AI_WAYS) assert.equal(L.toAiWire(d, d, way), null, d);
+});
+
+test('表示 ja：今の画面の状態（direction 2 × 相手 10）と一対一で、今と同じ値を送る', () => {
+  const old = [];
+  for (const direction of ['from_ja', 'to_ja']) for (const partner of TEN) old.push(`${direction}|${partner}`);
+  const now = [];
+  for (const partner of L.aiPartnerChoices('ja', 'ja_pairs')) {
+    for (const way of L.AI_WAYS) {
+      const wire = L.toAiWire('ja', partner, way);
+      now.push(`${wire.direction}|${wire.partnerLang}`);
+      // 今の画面：「日本語 → 相手」は from_ja・「相手 → 日本語」は to_ja
+      assert.equal(wire.direction, way === 'self_to_partner' ? 'from_ja' : 'to_ja');
+    }
+  }
+  assert.deepEqual(now.sort(), old.sort());
+  assert.equal(L.initialAiPartner('ja'), 'en', '初期の相手は今と同じ（en）');
+  assert.deepEqual(L.toAiWire('ja', L.initialAiPartner('ja'), 'self_to_partner'), { direction: 'from_ja', partnerLang: 'en' }, '初期の向き・相手は今と同じ（from_ja・en）');
+});
+
+test('initialAiPartner・effectiveAiPartner：自分が ja なら en・それ以外は ja。選択が今の選択肢に無ければ初期値に戻す', () => {
+  for (const d of DISPLAY) assert.equal(L.initialAiPartner(d), d === 'ja' ? 'en' : 'ja', d);
+  // ja：選択肢（10）に入っていればそのまま
+  for (const p of TEN) assert.equal(L.effectiveAiPartner('ja', p), p);
+  // ja：入っていない（日本語自身・範囲外・pt）は en
+  for (const p of ['ja', 'xx', 'pt', '']) assert.equal(L.effectiveAiPartner('ja', p), 'en', p);
+  // ja 以外：いつでも ja（表示言語を ja から切り替えた後に前の選択が残らない）
+  for (const d of DISPLAY.filter((x) => x !== 'ja')) for (const p of ['fr', 'ja', 'xx']) assert.equal(L.effectiveAiPartner(d, p), 'ja', `${d}/${p}`);
+  // any_pair では選択が残る
+  assert.equal(L.effectiveAiPartner('en', 'fr', 'any_pair'), 'fr');
+  assert.equal(L.effectiveAiPartner('en', 'en', 'any_pair'), 'ja');
+});
+
+test('aiWayPair：自分 → 相手は（自分・相手）・相手 → 自分は（相手・自分）', () => {
+  assert.deepEqual(L.aiWayPair('en', 'ja', 'self_to_partner'), { source: 'en', target: 'ja' });
+  assert.deepEqual(L.aiWayPair('en', 'ja', 'partner_to_self'), { source: 'ja', target: 'en' });
+  assert.deepEqual(L.aiWayPair('ja', 'ko', 'self_to_partner'), { source: 'ja', target: 'ko' });
+});
+
+test('core は純粋：react-native・expo・通信・async・await・Promise を使わない', () => {
+  const sf = parseSource(new URL('./ai-language-core.ts', import.meta.url));
+  const imports = findAll(sf, ts.isImportDeclaration).map((n) => n.moduleSpecifier.getText().slice(1, -1));
+  assert.deepEqual(imports.sort(), ['./ai-translation-core', '@/i18n']);
+  assert.ok(findAll(sf, ts.isImportDeclaration).filter((n) => n.moduleSpecifier.getText().includes('@/i18n')).every((n) => n.importClause.isTypeOnly), '@/i18n は型だけ');
+  assert.equal(findAll(sf, (n) => n.kind === ts.SyntaxKind.AwaitExpression || n.kind === ts.SyntaxKind.AsyncKeyword).length, 0);
+  assert.equal(findAll(sf, (n) => ts.isIdentifier(n) && ['fetch', 'Promise', 'setTimeout', 'WebSocket'].includes(n.text)).length, 0);
+});
+
+// ─── ②画面の構文木 ───────────────────────────────────────────────────────────────────────
+
+const fnDecl = (root, name) => {
+  const found = findAll(root, (n) => ts.isFunctionDeclaration(n) && n.name?.text === name);
+  assert.equal(found.length, 1, `${name}：宣言は1つ`);
+  return found[0];
+};
+
+test('画面：送信の関数と音声の開始の関数の先頭の文が `if (aiBlocked) return;`', () => {
+  for (const name of ['translate', 'startVoice']) {
+    const first = fnDecl(SCREEN, name).body.statements[0];
+    assert.ok(ts.isIfStatement(first), `${name}：先頭は if`);
+    assert.equal(norm(first.expression), 'aiBlocked', name);
+    assert.ok(ts.isReturnStatement(first.thenStatement) && first.thenStatement.expression == null, `${name}：値なしの return`);
+    assert.equal(first.elseStatement, undefined, name);
+  }
+});
+
+test('画面：aiBlocked・wire・direction・partner の式は設計どおり（宣言は1つずつ）', () => {
+  for (const name of ['wire', 'direction', 'partner', 'aiBlocked', 'self', 'uiPartner', 'partnerChoices']) assert.equal(declarationCount(SCREEN, name), 1, name);
+  assert.equal(norm(variableInitializer(SCREEN, 'wire')), 'toAiWire(self, uiPartner, way)');
+  assert.equal(norm(variableInitializer(SCREEN, 'direction')), "wire?.direction ?? 'from_ja'");
+  assert.equal(norm(variableInitializer(SCREEN, 'partner')), "wire?.partnerLang ?? 'en'");
+  assert.equal(norm(variableInitializer(SCREEN, 'aiBlocked')), 'wire == null');
+  assert.equal(norm(variableInitializer(SCREEN, 'self')), 'aiSelfLanguage(useAppLanguage())');
+  assert.equal(norm(variableInitializer(SCREEN, 'uiPartner')), 'effectiveAiPartner(self, chosenPartner)');
+  assert.equal(norm(variableInitializer(SCREEN, 'partnerChoices')), 'aiPartnerChoices(self, AI_RELAY_CAPS_NOW)');
+});
+
+test('画面：送る形（要求・冪等キーの元・音声の引数）は今のまま。direction・partner は state でなく導いた値', () => {
+  const translate = fnDecl(SCREEN, 'translate');
+  const req = findAll(translate, (n) => ts.isVariableDeclaration(n) && n.name.getText() === 'req');
+  assert.equal(req.length, 1);
+  assert.equal(norm(req[0].initializer), '{ text, direction, partnerLang: partner }');
+  assert.equal(norm(variableInitializer(translate, 'body')), '`${direction}|${partner}|${text}`');
+  const sessionCall = callsOf(SCREEN, 'useVoiceSession');
+  assert.equal(sessionCall.length, 1);
+  const props = sessionCall[0].arguments[0].properties.map((p) => p.name?.getText() ?? p.getText());
+  assert.deepEqual(props.slice(0, 4), ['gateway', 'direction', 'partnerLang', 'voiceRegion']);
+  // direction・partner を useState の戻りとして宣言していない
+  assert.equal(findAll(SCREEN, (n) => ts.isArrayBindingPattern(n) && n.elements.some((e) => ['direction', 'partner'].includes(e.name?.getText()))).length, 0);
+  assert.equal(findAll(SCREEN, (n) => ts.isIdentifier(n) && ['setDirection', 'setPartner', 'AI_PARTNER_LANGS'].includes(n.text)).length, 0, '古い state・固定の一覧を使わない');
+});
+
+test('画面：送信のボタンと音声の開始のボタンを aiBlocked で押せなくし、案内を出す', () => {
+  const buttons = jsxElements(SCREEN, 'PrimaryButton');
+  const send = buttons.filter((b) => b.attrs.get('title') === "t('aiTranslate.text.translate')");
+  const start = buttons.filter((b) => b.attrs.get('title') === "t('aiTranslate.voice.start')");
+  assert.equal(send.length, 1);
+  assert.equal(start.length, 1);
+  assert.equal(send[0].attrs.get('disabled'), '!usable || !textOffered || busy || n === 0 || aiBlocked');
+  assert.equal(start[0].attrs.get('disabled'), '!usable || !offered || !voiceReady || aiBlocked');
+  const notices = findAll(SCREEN, (n) => ts.isJsxExpression(n) && norm(n).startsWith('{aiBlocked &&') && norm(n).includes("t('aiTranslate.selfUnsupported')"));
+  assert.equal(notices.length, 1);
+  assert.match(norm(notices[0]), /^\{aiBlocked && <Notice>\{t\('aiTranslate\.selfUnsupported'\)\}<\/Notice>\}$/);
+});
+
+test('画面：向きのチップ。自分が ja の時は今のキー（fromJa・toJa）、それ以外は aiTranslate.result.pair に言語の名前', () => {
+  const text = SCREEN.text;
+  assert.equal(findAll(SCREEN, (n) => ts.isStringLiteral(n) && n.text === 'aiTranslate.direction.fromJa').length, 1);
+  assert.equal(findAll(SCREEN, (n) => ts.isStringLiteral(n) && n.text === 'aiTranslate.direction.toJa').length, 1);
+  assert.match(text, /\{self === 'ja' \? \(\s*<>\s*<Chip label=\{t\('aiTranslate\.direction\.fromJa'\)\} selected=\{way === 'self_to_partner'\}/);
+  assert.match(text, /<Chip label=\{t\('aiTranslate\.direction\.toJa'\)\} selected=\{way === 'partner_to_self'\}/);
+  assert.match(text, /t\('aiTranslate\.result\.pair', \{ source: getLanguageDisplayName\(pair\.source, t\), target: getLanguageDisplayName\(pair\.target, t\) \}\)/);
+  assert.match(text, /partnerChoices\.map\(\(l\) => <Chip key=\{l\} label=\{getLanguageDisplayName\(l, t\)\} selected=\{uiPartner === l\}/);
+  // 表示言語を切り替えても選択が残らないよう、描く値は effectiveAiPartner で決める
+  assert.equal(callsOf(SCREEN, 'effectiveAiPartner').length, 1);
+});
+
+test('画面：自分の言語は表示言語（useAppLanguage）から。中継の入口の呼び方（gateway.translateText・session.start）は2か所だけ', () => {
+  assert.equal(callsOf(SCREEN, 'useAppLanguage').length, 1);
+  const relayCalls = findAll(SCREEN, (n) => ts.isCallExpression(n) && /^(gateway\.(translateText|openVoice)|session\.start)$/.test(n.expression.getText()));
+  assert.deepEqual(relayCalls.map((n) => n.expression.getText()).sort(), ['gateway.translateText', 'session.start']);
+  const inside = (call, fn) => call.pos >= fn.pos && call.end <= fn.end;
+  const t1 = relayCalls.find((c) => c.expression.getText() === 'gateway.translateText');
+  const t2 = relayCalls.find((c) => c.expression.getText() === 'session.start');
+  assert.ok(inside(t1, fnDecl(SCREEN, 'translate')), 'translateText は translate の中だけ');
+  assert.ok(inside(t2, fnDecl(SCREEN, 'startVoice')), 'session.start は startVoice の中だけ');
+});
+
+// ─── ③実行：画面の関数の本体と描く時の式を取り出して動かす ───────────────────────────────
+
+/** 構文木の断片を JS にして、名前の解決を `scope` の表だけにして評価する（知らない名前・グローバルは例外にする＝依存が増えたら気づく） */
+function compile(source, scope) {
+  const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, alwaysStrict: false, noImplicitUseStrict: true } }).outputText;
+  const proxy = new Proxy(scope, {
+    has: (_o, key) => typeof key === 'string',
+    get: (o, key) => {
+      if (key === Symbol.unscopables) return undefined;
+      if (key in o) return o[key];
+      if (key in globalThis) return globalThis[key];
+      throw new ReferenceError(`画面の関数が、この試験の表に無い名前を使っている: ${String(key)}`);
+    },
+  });
+  return new Function('scope', `with (scope) { return (${js.trim().replace(/;$/, '')}); }`)(proxy);
+}
+
+const statementOf = (name) => {
+  const decl = findAll(SCREEN, (n) => ts.isVariableDeclaration(n) && n.name.getText() === name);
+  assert.equal(decl.length, 1, name);
+  return decl[0].parent.parent; // VariableDeclarationList → VariableStatement
+};
+
+/** 描く時の式（画面と同じ文）を実行して、その表示言語・選択での値を得る */
+function derive(display, chosenPartner, way) {
+  const names = ['self', 'uiPartner', 'partnerChoices', 'wire', 'direction', 'partner', 'aiBlocked'];
+  const body = names.map((n) => statementOf(n).getText()).join('\n');
+  const run = compile(`function derive() { ${body}\n return { ${names.join(', ')} }; }`, {
+    useAppLanguage: () => display,
+    aiSelfLanguage: L.aiSelfLanguage,
+    effectiveAiPartner: L.effectiveAiPartner,
+    aiPartnerChoices: L.aiPartnerChoices,
+    toAiWire: L.toAiWire,
+    AI_RELAY_CAPS_NOW: L.AI_RELAY_CAPS_NOW,
+    chosenPartner,
+    way,
+  });
+  return run();
+}
+
+/** 送信の関数（画面の本体そのもの）を、偽の中継の入口で実行する */
+async function runTranslate(state, { transform = (s) => s } = {}) {
+  const fn = fnDecl(SCREEN, 'translate');
+  const relay = { translateText: 0, requests: [] };
+  const alerts = [];
+  const errors = [];
+  const compiled = compile(transform(fn.getText()), {
+    ...state,
+    text: 'hello',
+    consent: true,
+    t: (k) => k,
+    validateTextRequest: () => [],
+    Alert: { alert: (...a) => alerts.push(a) },
+    setError: (e) => errors.push(e),
+    inFlightRef: { current: false },
+    keyRef: { current: null },
+    newLocalId: () => 'key-1',
+    stopSpeech: () => {},
+    setBusy: () => {},
+    setResult: () => {},
+    setQuota: () => {},
+    mergeQuota: (q) => q,
+    keepIdempotencyKey: () => true,
+    shouldRetryText: () => false,
+    shouldRecheckService: () => false,
+    refreshQuota: () => {},
+    textRetryDelayMs: () => 0,
+    gateway: {
+      kind: 'real',
+      translateText: async (req, key) => {
+        relay.translateText += 1;
+        relay.requests.push({ req, key });
+        return { ok: true, translation: 'x' };
+      },
+    },
+  });
+  await compiled();
+  return { relay, alerts, errors };
+}
+
+/** 音声の開始の関数（画面の本体そのもの）を、偽の音声の入口で実行する */
+function runStartVoice(state, { transform = (s) => s } = {}) {
+  const fn = fnDecl(SCREEN, 'startVoice');
+  const relay = { start: 0 };
+  const errors = [];
+  const compiled = compile(transform(fn.getText()), {
+    ...state,
+    consent: true,
+    setError: (e) => errors.push(e),
+    stopSpeech: () => {},
+    session: { start: () => { relay.start += 1; return Promise.resolve(); } },
+  });
+  compiled();
+  return { relay, errors };
+}
+
+/** 手書きの答え：その表示言語・選択での「使う相手」 */
+function expectedPartner(display, chosen) {
+  if (display === 'ja') return TEN.includes(chosen) ? chosen : 'en';
+  return 'ja';
+}
+
+test('実行：13の表示言語 × 相手の候補 × 向き2 の全部で、描く式の値が手書きの答えと一致し、blocked は pt・id の時だけ', (t) => {
+  let blocked = 0;
+  let open = 0;
+  for (const display of DISPLAY) {
+    for (const chosen of PARTNER_PROBES) {
+      for (const way of L.AI_WAYS) {
+        const s = derive(display, chosen, way);
+        const label = `${display}/${chosen}/${way}`;
+        assert.equal(s.self, display, label);
+        assert.equal(s.uiPartner, expectedPartner(display, chosen), label);
+        const wire = expectedWire(display, s.uiPartner, way);
+        assert.deepEqual(s.wire, wire, label);
+        assert.equal(s.aiBlocked, wire == null, label);
+        assert.equal(s.aiBlocked, display === 'pt' || display === 'id', `${label}：止まるのは pt・id だけ（GX-10 の前）`);
+        // wire が null の時は既定の値で描く（落とさない）
+        assert.equal(s.direction, wire?.direction ?? 'from_ja', label);
+        assert.equal(s.partner, wire?.partnerLang ?? 'en', label);
+        if (s.aiBlocked) blocked += 1;
+        else open += 1;
+      }
+    }
+  }
+  t.diagnostic(`描く式：止まる ${blocked} 通り・止まらない ${open} 通り`);
+  assert.equal(blocked, 2 * PARTNER_PROBES.length * 2);
+  assert.equal(open, 11 * PARTNER_PROBES.length * 2);
+});
+
+test('実行：wire が null の組（13 × 相手 × 向き）で、送信の関数も音声の開始の関数も中継の入口を 0 回しか呼ばない。null でない組は 1 回呼ぶ', async (t) => {
+  let zero = 0;
+  let one = 0;
+  for (const display of DISPLAY) {
+    for (const chosen of PARTNER_PROBES) {
+      for (const way of L.AI_WAYS) {
+        const s = derive(display, chosen, way);
+        const label = `${display}/${chosen}/${way}`;
+        const state = { aiBlocked: s.aiBlocked, direction: s.direction, partner: s.partner };
+        const sent = await runTranslate(state);
+        const started = runStartVoice(state);
+        if (s.aiBlocked) {
+          assert.equal(sent.relay.translateText, 0, `${label}：送信の関数は中継を呼ばない`);
+          assert.equal(started.relay.start, 0, `${label}：音声の開始の関数は音声の入口を呼ばない`);
+          assert.deepEqual(sent.errors, [], label);
+          assert.deepEqual(sent.alerts, [], label);
+          zero += 1;
+        } else {
+          assert.equal(sent.relay.translateText, 1, `${label}：対照＝止まらない組は1回送る`);
+          assert.deepEqual(sent.relay.requests[0].req, { text: 'hello', direction: s.wire.direction, partnerLang: s.wire.partnerLang }, label);
+          assert.equal(started.relay.start, 1, `${label}：対照＝止まらない組は音声を始める`);
+          one += 1;
+        }
+      }
+    }
+  }
+  t.diagnostic(`中継の入口の呼び出し：止まる ${zero} 通りは 0 回・止まらない ${one} 通りは 1 回`);
+  assert.ok(zero > 0 && one > 0);
+});
+
+test('実行：表示 ja の初期状態（自分 → 相手・en）は今と同じ要求と冪等キーの元を送る', async () => {
+  const s = derive('ja', L.initialAiPartner('ja'), 'self_to_partner');
+  assert.equal(s.aiBlocked, false);
+  const sent = await runTranslate({ aiBlocked: s.aiBlocked, direction: s.direction, partner: s.partner });
+  assert.deepEqual(sent.relay.requests[0].req, { text: 'hello', direction: 'from_ja', partnerLang: 'en' });
+  assert.equal(sent.relay.requests[0].key, 'key-1');
+});
+
+test('実行（この試験の仕組みの対照）：早い return を取り除いた関数は、止まる組でも中継を呼ぶ＝上の 0 回は本当に return が止めている', async () => {
+  const state = { aiBlocked: true, direction: 'from_ja', partner: 'en' };
+  const strip = (s) => s.replace('if (aiBlocked) return;', '');
+  assert.notEqual(strip(fnDecl(SCREEN, 'translate').getText()), fnDecl(SCREEN, 'translate').getText(), '取り除く文が本体にある');
+  assert.notEqual(strip(fnDecl(SCREEN, 'startVoice').getText()), fnDecl(SCREEN, 'startVoice').getText());
+  assert.equal((await runTranslate(state, { transform: strip })).relay.translateText, 1);
+  assert.equal(runStartVoice(state, { transform: strip }).relay.start, 1);
+});
+
+// ─── ④辞書 ──────────────────────────────────────────────────────────────────────────────
+
+test('辞書：aiTranslate.selfUnsupported が13言語にあり、ja は設計の文・他は ja のままでなく・補間なし・事業者の名前なし', () => {
+  const KEY = 'aiTranslate.selfUnsupported';
+  const langs = Object.keys(DICTIONARIES);
+  assert.equal(langs.length, 13);
+  const ja = DICTIONARIES.ja[KEY];
+  assert.equal(ja, 'この表示の言語には、AI翻訳がまだ対応していません。通常の翻訳（端末内・無料）をお使いください。');
+  for (const lang of langs) {
+    const v = DICTIONARIES[lang][KEY];
+    assert.equal(typeof v, 'string', lang);
+    assert.ok(v.length > 20, lang);
+    assert.ok(!/\{\w+\}/.test(v), `${lang}：補間なし`);
+    assert.ok(!/Anthropic|Claude/i.test(v), lang);
+    if (lang !== 'ja') assert.notEqual(v, ja, `${lang}：ja のまま残さない`);
+  }
+  assert.equal(new Set(langs.map((l) => DICTIONARIES[l][KEY])).size, 13, '13言語とも別の文');
+  // 画面が使う他のキーも13言語にある（向きのチップ・結果の見出し）
+  for (const key of ['aiTranslate.result.pair', 'aiTranslate.direction.fromJa', 'aiTranslate.direction.toJa']) {
+    for (const lang of langs) assert.equal(typeof DICTIONARIES[lang][key], 'string', `${lang} ${key}`);
+  }
+});
+
+test('辞書：自分が ja 以外の向きのチップ（aiTranslate.result.pair に言語の名前）が、13言語の表示で「自分 → 相手」の形になる', async () => {
+  const { createTranslator } = await import('../../i18n/i18n-core.ts');
+  const { getLanguageDisplayName } = await import('../../config/translation-language-names.ts');
+  for (const display of DISPLAY.filter((d) => ELEVEN.includes(d) && d !== 'ja')) {
+    const t = createTranslator(DICTIONARIES, display);
+    for (const way of L.AI_WAYS) {
+      const pair = L.aiWayPair(display, 'ja', way);
+      const label = t('aiTranslate.result.pair', { source: getLanguageDisplayName(pair.source, t), target: getLanguageDisplayName(pair.target, t) });
+      assert.ok(label.includes(getLanguageDisplayName(display, t)), `${display}：自分の言語の名前が入る`);
+      assert.ok(label.includes(getLanguageDisplayName('ja', t)), `${display}：日本語の名前が入る`);
+      assert.ok(!/\{\w+\}/.test(label), `${display}：差し込み忘れなし`);
+    }
+  }
+});
+
+// ─── ⑤今の利用者・他の画面 ─────────────────────────────────────────────────────────────────
+
+test('今の利用者：画面は Pro+ の入口（SHOW_PRO_PLUS）の後ろ。翻訳タブ・カメラ・写真翻訳は ai-language-core を使わない', () => {
+  const importers = ['../../app/(tabs)/translation.tsx', '../../app/(tabs)/index.tsx', '../../hooks/use-photo-translation.ts', '../../components/live-text/LiveTranslationCamera.tsx', '../../components/live-text/SmartCameraLayer.tsx']
+    .map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8'))
+    .filter((s) => s.includes('ai-language-core'));
+  assert.equal(importers.length, 0);
+  const users = findAll(SCREEN, (n) => ts.isImportDeclaration(n) && n.moduleSpecifier.getText().includes('ai-language-core'));
+  assert.equal(users.length, 1);
+});

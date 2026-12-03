@@ -1141,6 +1141,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'aiTranslate.text.translating': '正在用 AI 翻譯…',
   'aiTranslate.text.serviceUnavailable': '目前無法使用 AI 文字翻譯。請使用一般翻譯（裝置內，免費）。',
   'aiTranslate.text.regionUnavailable': '目前所在的國家或地區無法使用 AI 翻譯（AI 提供方不支援該地區）。請使用一般翻譯（裝置內，免費）。',
+  'aiTranslate.selfUnsupported': '此顯示語言暫不支援 AI 翻譯。請使用一般翻譯（裝置內，免費）。',
   'aiTranslate.voice.heading': '即時語音',
   'aiTranslate.voice.status': '狀態：{phase}',
   'aiTranslate.voice.statusRemaining': '狀態：{phase} · 本次剩餘 {remaining}',
