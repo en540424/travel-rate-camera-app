@@ -159,6 +159,22 @@ const MUTANTS = [
   { id: "AW02-58 入口：core を通さず入力をそのまま返す", file: NI, find: "return resolveExternalPath(path, { proPlusEnabled: SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA });", replace: "return path;", tests: [DEEPT] },
   { id: "AW02-59 入口：core に渡す入力を小文字にする", file: NI, find: "return resolveExternalPath(path, {", replace: "return resolveExternalPath(path.toLowerCase(), {", tests: [DEEPT] },
   { id: "AW02-60 入口：try の外で core を呼ぶ（例外が外へ出る）", file: NI, find: "  try {\n    return resolveExternalPath(path, { proPlusEnabled: SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA });\n  } catch {\n    return path;\n  }", replace: "  return resolveExternalPath(path, { proPlusEnabled: SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA });", tests: [DEEPT] },
+  // ─── AW-02b：検品の生き残り（R02-14・21・26・27・29・36）と、年の範囲 ───
+  { id: "AW02-61 道の `//` を畳んでから照合する（検品 R02-14）", file: DEEP, find: "ROUTE_BY_PATH.get(q >= 0 ? noHash.slice(0, q) : noHash)", replace: "ROUTE_BY_PATH.get((q >= 0 ? noHash.slice(0, q) : noHash).replace(/\\/{2,}/g, '/'))", tests: [DEEPT] },
+  { id: "AW02-62 date の検査を複数行（m）にする（検品 R02-21）", file: DEEP, find: "/^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(v)", replace: "/^(\\d{4})-(\\d{2})-(\\d{2})$/m.exec(v)", tests: [DEEPT] },
+  { id: "AW02-63 クエリのキーの空白を取る（検品 R02-26）", file: DEEP, find: "const key = pair.slice(0, eq);", replace: "const key = pair.slice(0, eq).trim();", tests: [DEEPT] },
+  { id: "AW02-64 ハッシュを最後の # で切る（検品 R02-27）", file: DEEP, find: "const hash = rest.indexOf('#');", replace: "const hash = rest.lastIndexOf('#');", tests: [DEEPT] },
+  { id: "AW02-65 キーと値を最後の = で切る（検品 R02-29）", file: DEEP, find: "const eq = pair.indexOf('=');", replace: "const eq = pair.lastIndexOf('=');", tests: [DEEPT] },
+  { id: "AW02-66 入口：起動の時（initial）はフラグに依らず Pro+ を許す（検品 R02-36）", file: NI, find: "export function redirectSystemPath({ path }: { path: string; initial: boolean }): string | null {\n  try {\n    return resolveExternalPath(path, { proPlusEnabled: SHOW_PRO_PLUS", replace: "export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }): string | null {\n  try {\n    return resolveExternalPath(path, { proPlusEnabled: initial || SHOW_PRO_PLUS", tests: [DEEPT] },
+  { id: "AW02-67 入口：initial が偽の時だけフラグを見る（起動の時はホーム固定でなく素通し）", file: NI, find: "export function redirectSystemPath({ path }: { path: string; initial: boolean }): string | null {\n  try {\n    return resolveExternalPath(path, { proPlusEnabled: SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA });", replace: "export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }): string | null {\n  try {\n    return initial ? path : resolveExternalPath(path, { proPlusEnabled: SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA });", tests: [DEEPT] },
+  { id: "AW02-68 date の年の下限を1年下げる", file: DEEP, find: "if (y < APPLE_EXTERNAL_LINK.dateYearMin || y > APPLE_EXTERNAL_LINK.dateYearMax) return false;", replace: "if (y < APPLE_EXTERNAL_LINK.dateYearMin - 1 || y > APPLE_EXTERNAL_LINK.dateYearMax) return false;", tests: [DEEPT] },
+  { id: "AW02-69 date の年の上限を1年上げる", file: DEEP, find: "if (y < APPLE_EXTERNAL_LINK.dateYearMin || y > APPLE_EXTERNAL_LINK.dateYearMax) return false;", replace: "if (y < APPLE_EXTERNAL_LINK.dateYearMin || y > APPLE_EXTERNAL_LINK.dateYearMax + 1) return false;", tests: [DEEPT] },
+  { id: "AW02-70 date の年の範囲を見ない", file: DEEP, find: "if (y < APPLE_EXTERNAL_LINK.dateYearMin || y > APPLE_EXTERNAL_LINK.dateYearMax) return false;", replace: "if (false) return false;", tests: [DEEPT] },
+  { id: "AW02-71 設定：年の下限の値を変える", file: CONFIG, find: "dateYearMin: 1970,", replace: "dateYearMin: 1900,", tests: [DEEPT] },
+  { id: "AW02-72 設定：年の上限の値を変える", file: CONFIG, find: "dateYearMax: 2100,", replace: "dateYearMax: 9999,", tests: [DEEPT] },
+  { id: "AW02-73 射影の予定の link：年の範囲を見ない（入口が落とす date を入れる）", file: PROJ, find: "return y >= APPLE_EXTERNAL_LINK.dateYearMin && y <= APPLE_EXTERNAL_LINK.dateYearMax;", replace: "return true;", tests: [DEEPT] },
+  { id: "AW02-74 list：先頭が合えば通す（trip・daily で始まる値）", file: DEEP, find: "return v === 'trip' || v === 'daily';", replace: "return v.startsWith('trip') || v.startsWith('daily');", tests: [DEEPT] },
+  { id: "AW02-75 event の検査を複数行（m）にする（落ちる試験が date・list にもあること）", file: DEEP, find: "const EVENT_ID_RE = new RegExp(APPLE_EXTERNAL_LINK.eventIdPattern);", replace: "const EVENT_ID_RE = new RegExp(APPLE_EXTERNAL_LINK.eventIdPattern, 'm');", tests: [DEEPT] },
 ];
 
 const args = process.argv.slice(2);

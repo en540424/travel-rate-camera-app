@@ -9,6 +9,9 @@
  * - Pro+ の行き先は、Pro+ の画面を出してよい時だけ。出してよいかは `proplus/_layout`・`use-proplus` と同じ3つのフラグの OR
  *   （公開フラグ `SHOW_PRO_PLUS`・開発の Build `DEV_PRO_PLUS_PREVIEW`・検証用の Build `PRO_PLUS_QA`）。公開の Build（3つとも偽）では Pro+ の外の道は全部ホームへ行く
  * - import は core とフラグの定義だけ（DB・保存・課金・hook を読まない。静的な試験 `deep-link-core.test.mjs` が固定する）
+ * - `initial`（起動の時か開いている時か）は使わない。起動の時も同じ規則（フラグが全部偽なら Pro+ の外の道はホーム）。試験が構文木で固定する
+ * - 検査はこの入口を通る外の道 `/x/...` にだけ効く。直接の道 `scheme://proplus/schedule?date=…&event=…` には効かない。
+ *   予定の画面が `date`・`event` を読むようにする時は、画面の側でも同じ検査（`deep-link-core.ts` の `validDate`・`eventIdPattern`）を通すこと
  */
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { resolveExternalPath } from '@/lib/deep-link-core';

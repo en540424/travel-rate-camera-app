@@ -212,8 +212,13 @@ test('外の道の結果は、固定の許可リストの形の行き先か null
 // ─── 4. クエリの値の形の検査 ─────────────────────────────────────────────────────────────────────────────────
 
 test('クエリ：date は暦にある YYYY-MM-DD だけ。合わない値は落とす（行き先は残る）', () => {
-  const ok = ['2026-12-20', '2028-02-29', '2000-02-29', '1999-12-31', '0001-01-01', '9999-12-31', '2026-01-31', '2026-04-30'];
+  const ok = ['2026-12-20', '2028-02-29', '2000-02-29', '1999-12-31', '1970-01-01', '2100-12-31', '2100-01-01', '2026-01-31', '2026-04-30'];
   for (const d of ok) assert.equal(D.resolveExternalPath(`/x/trip/schedule?date=${d}`, ON), `/proplus/schedule?date=${d}`, d);
+  // 年の範囲は 1970〜2100（両端を含む）。外の年は暦にあっても落とす（0000-02-29・0001-01-01・9999-12-31 も）
+  assert.deepEqual([APPLE_EXTERNAL_LINK.dateYearMin, APPLE_EXTERNAL_LINK.dateYearMax], [1970, 2100]);
+  for (const d of ['1969-12-31', '1900-01-01', '1904-02-29', '0000-01-01', '0000-02-29', '0001-01-01', '9999-12-31', '2101-01-01', '2101-12-31']) {
+    assert.equal(D.resolveExternalPath(`/x/trip/schedule?date=${d}`, ON), '/proplus/schedule', `年の範囲の外 ${d}`);
+  }
   const bad = ['2027-02-29', '2100-02-29', '2026-02-30', '2026-04-31', '2026-13-01', '2026-00-10', '2026-12-00', '2026-12-32', '2026-1-5', '26-12-20', '2026/12/20', '20261220', '2026-12-20T00:00', '2026-12-20 ', ' 2026-12-20',
     '2026-12-2', '02026-12-20', '２０２６-12-20', '2026-12-20%20', '2026-12-20Z', '', 'today', 'null', 'undefined', '-1', '2026-12-20-', '2026–12–20', '+2026-12-20'];
   for (const d of bad) assert.equal(D.resolveExternalPath(`/x/trip/schedule?date=${d}`, ON), '/proplus/schedule', JSON.stringify(d));
@@ -224,6 +229,57 @@ test('クエリ：event は [A-Za-z0-9_-]{1,64}。65文字・空・記号・符�
   for (const e of ok) assert.equal(D.resolveExternalPath(`/x/trip/schedule?event=${e}`, ON), `/proplus/schedule?event=${e}`, e);
   const bad = ['a'.repeat(65), '', 'a b', 'a/b', 'a.b', 'a%2Fb', 'a%20b', '%41', 'a+b', 'a:b', 'a;b', 'ä', 'あ', '😀', 'a\u0000', 'a\n', '..', '.', 'a,b', "a'b", 'a"b', 'a<b', 'a\\b', 'a=b', 'a?b'];
   for (const e of bad) assert.equal(D.resolveExternalPath(`/x/trip/schedule?event=${e}`, ON), '/proplus/schedule', JSON.stringify(e));
+});
+
+test('クエリ：date・event・list の値に改行・復帰・タブ・NUL・他の制御文字が混ざったら、その値は落とす（複数行の一致で後ろが流れない）', () => {
+  const CTRL = ['\n', '\r', '\r\n', '\t', '\u0000', '\u000b', '\u000c', '\u0085', '\u2028', '\u2029'];
+  const GOOD = { date: '2026-12-20', event: 'ev_1', list: 'daily' };
+  const PATH = { date: '/x/trip/schedule', event: '/x/trip/schedule', list: '/x/trip/shopping' };
+  const BASE = { date: '/proplus/schedule', event: '/proplus/schedule', list: '/proplus/lists?kind=shopping' };
+  const TAIL = ['/../../data-management', '/../..', 'x', 'javascript:alert(1)', '\n2026-12-20', '2026-12-20'];
+  let n = 0;
+  for (const key of ['date', 'event', 'list']) {
+    for (const c of CTRL) {
+      for (const tail of TAIL) {
+        // 値の後ろ・前・間に制御文字。前後に別の行（正しい値の行）があっても、全体が1つの値として検査される
+        for (const v of [`${GOOD[key]}${c}${tail}`, `${c}${GOOD[key]}`, `${GOOD[key]}${c}`, `${tail}${c}${GOOD[key]}`]) {
+          const r = D.resolveExternalPath(`${PATH[key]}?${key}=${v}`, ON);
+          assert.equal(r, BASE[key], `${key}=${JSON.stringify(v)} → ${r}`);
+          assert.ok(!/[\n\r\t\u0000\u000b\u000c\u0085\u2028\u2029]/.test(r), '行き先に制御文字が出た');
+          n++;
+        }
+      }
+    }
+  }
+  // 制御文字の無い正しい値は通る（上の落とす側が、正しい値まで落としていない）
+  for (const key of ['date', 'event', 'list']) assert.notEqual(D.resolveExternalPath(`${PATH[key]}?${key}=${GOOD[key]}`, ON), BASE[key], key);
+  // 設計の例：`date` に改行と `/../../data-management`（複数行の一致で後ろごと流れた）
+  assert.equal(D.resolveExternalPath('/x/trip/schedule?date=2026-12-20\n/../../data-management', ON), '/proplus/schedule');
+  assert.equal(D.resolveExternalPath('/x/trip/schedule?date=2026-12-20\r\n/../../data-management&event=ev_1', ON), '/proplus/schedule?event=ev_1');
+  assert.equal(D.resolveExternalPath('/x/trip/shopping?list=daily\n/../../x', ON), '/proplus/lists?kind=shopping');
+  assert.ok(n > 400, `件数 ${n}`);
+});
+
+test('道・キー・ハッシュ・`=` の読み方の表：道の `//` を畳まない・キーの空白を取らない・最初の `#` と最初の `=` で切る（一覧に一致しない物は null・値は落とす）', () => {
+  const S = '/proplus/schedule';
+  const rows = [
+    // 道：`//` を畳まない（`/x/trip//schedule` は一覧に無い）・`/` の数を変えない
+    ['/x/trip//schedule', null], ['/x//trip/schedule', null], ['/x/trip/schedule//', null], ['/x/trip///schedule', null], ['/x/trip//shopping?list=daily', null], ['/x/trip//schedule?date=2026-12-20', null],
+    [`${PROD}://x/trip//schedule`, null], [`${PROD}:///x/trip//schedule`, null], ['/x/camera//', null], ['/x//camera', null],
+    // キーの空白を取らない（`? date=…`・`date =…`・`&date=…` の前後）。取らない時は知らないキー＝落ちる
+    ['/x/trip/schedule? date=2026-12-20', S], ['/x/trip/schedule?date =2026-12-20', S], ['/x/trip/schedule?\tdate=2026-12-20', S], ['/x/trip/schedule?date=2026-12-20& event=ev_1', S + '?date=2026-12-20'],
+    ['/x/trip/schedule?date=2026-12-20&event =ev_1', S + '?date=2026-12-20'], ['/x/trip/schedule?\ndate=2026-12-20', S], ['/x/trip/schedule?date\u0000=2026-12-20', S],
+    // ハッシュは最初の `#` で切る（後ろの `#` は捨てた側の中）
+    ['/x/camera#a#b', '/'], ['/x/camera##', '/'], ['/x/camera#', '/'], ['/x/trip/schedule?date=2026-12-20#a#b', S + '?date=2026-12-20'], ['/x/trip/schedule?date=2026-12-20##event=ev_1', S + '?date=2026-12-20'],
+    ['/x/trip/schedule?date=2026-12-20#a?event=ev_1', S + '?date=2026-12-20'], ['/x/trip/schedule#a#?date=2026-12-20', S], ['/x/trip/shopping?list=daily#x#y', '/proplus/lists?kind=shopping&scope=daily'],
+    // `=` は最初の `=` で切る（値に `=` が入れば、その値は形に合わず落ちる）。最後の `=` で切ると 2つ目の `event=c` が生きてしまう
+    ['/x/trip/schedule?event=a=b&event=c', S], ['/x/trip/schedule?event=a=b', S], ['/x/trip/schedule?event==a', S], ['/x/trip/schedule?event=a==', S],
+    ['/x/trip/schedule?date=2026-12-20=x&date=2026-12-21', S], ['/x/trip/schedule?a=event=ev_1', S], ['/x/trip/shopping?list=daily=x&list=trip', '/proplus/lists?kind=shopping'],
+    ['/x/trip/schedule?date=2026-12-20&event=a=b&event=c', S + '?date=2026-12-20'],
+  ];
+  for (const [input, want] of rows) for (const ctx of [ON]) assert.equal(D.resolveExternalPath(input, ctx), want, JSON.stringify(input));
+  // Pro+ 不可なら、どの形でもホーム（null の物は null のまま：知らない道）
+  for (const [input, want] of rows) assert.equal(D.resolveExternalPath(input, OFF), want === null ? null : '/', JSON.stringify(input));
 });
 
 test('クエリ：date と event の組み合わせ・順序・重複・知らないキー・値の無いキー。同じキーが2つなら先の方だけ（先が不正なら落とす）', () => {
@@ -297,6 +353,20 @@ test('射影の links・予定の link（両 variant）が全部、非 null の�
     assert.equal(D.resolveExternalPath(ev, ON), '/proplus/schedule?date=2026-12-20&event=ev_1');
     assert.equal(D.resolveExternalPath(ev, OFF), '/');
     assert.equal(D.resolveExternalPath(P.buildEventLink(variant, '2026-12-20', 'a'.repeat(64)), ON), `/proplus/schedule?date=2026-12-20&event=${'a'.repeat(64)}`);
+  }
+});
+
+test('射影の予定の link：date の年の範囲も入口と同じ（範囲の外の年は date を入れない＝入口が落とす物を作らない）', () => {
+  for (const variant of ['prod', 'dev-isolated']) {
+    for (const d of ['1970-01-01', '2100-12-31', '2026-12-20']) {
+      assert.ok(P.buildEventLink(variant, d, 'ev_1').includes(`date=${d}`), d);
+      assert.equal(D.resolveExternalPath(P.buildEventLink(variant, d, 'ev_1'), ON), `/proplus/schedule?date=${d}&event=ev_1`);
+    }
+    for (const d of ['1969-12-31', '2101-01-01', '0001-01-01', '9999-12-31', '0000-02-29']) {
+      const link = P.buildEventLink(variant, d, 'ev_1');
+      assert.ok(!link.includes('date='), `${d}：範囲の外の年は入れない`);
+      assert.equal(D.resolveExternalPath(link, ON), '/proplus/schedule?event=ev_1');
+    }
   }
 });
 
@@ -406,9 +476,19 @@ test('+native-intent.tsx：Pro+ を出してよいかは3つのフラグの OR�
   for (let mask = 0; mask < 8; mask++) {
     const [a, b, c] = [Boolean(mask & 1), Boolean(mask & 2), Boolean(mask & 4)];
     const ni = loadNativeIntent({ '@/config/feature-flags': FLAGS(a, b, c), '@/lib/deep-link-core': real });
-    const r = ni.redirectSystemPath({ path: '/x/plans', initial: false });
-    assert.equal(r, a || b || c ? '/proplus/plans' : '/', `${a} ${b} ${c}`);
-    assert.equal(ni.redirectSystemPath({ path: '/x/camera', initial: false }), '/');
+    // `initial`（起動の時）でも開いている時でも同じ：フラグが全部偽なら、起動の時も Pro+ の道へ行かない（R02-36：起動の時だけ許す変異を止める）
+    for (const initial of [false, true]) {
+      for (const p of ['/x/plans', '/x/trip/schedule?date=2026-12-20&event=e1', '/x/trip/reminders', '/x/trip/packing', '/x/trip/shopping?list=daily', `${PROD}://x/plans`, `${DEV}:///x/trip/reminders`]) {
+        const r = ni.redirectSystemPath({ path: p, initial });
+        const open = D.resolveExternalPath(p, ON);
+        assert.equal(r, a || b || c ? open : '/', `${a} ${b} ${c} initial=${initial} ${p}`);
+        if (!(a || b || c)) assert.ok(!/^\/proplus\//.test(r), `フラグ全部偽・initial=${initial} で Pro+ の画面へ：${p} → ${r}`);
+      }
+      assert.equal(ni.redirectSystemPath({ path: '/x/camera', initial }), '/');
+      assert.equal(ni.redirectSystemPath({ path: '/x/unknown', initial }), null);
+    }
+    // `initial` が真・偽以外（undefined・文字・1・null）でも、フラグが全部偽なら Pro+ の道へ行かない
+    if (!(a || b || c)) for (const initial of [undefined, null, 1, 'true', {}, [], 'yes']) assert.equal(ni.redirectSystemPath({ path: '/x/plans', initial }), '/', String(initial));
   }
   // 渡す ctx は { proPlusEnabled: boolean } だけ
   const seen = [];
@@ -457,6 +537,16 @@ test('静的：+native-intent.tsx の取り込みは core とフラグの定義�
   // 関数の本体は try/catch だけ（core の外で何かをしない）
   assert.equal(fn.body.statements.length, 1);
   assert.ok(ts.isTryStatement(fn.body.statements[0]));
+  // 起動の時（`initial`）は規則に使わない：本体に `initial` の名前が1つも出ない。引数の分割で取り出すのも `path` だけ（R02-36）
+  const idents = [];
+  const walkIdent = (n) => { if (ts.isIdentifier(n)) idents.push(n.text); ts.forEachChild(n, walkIdent); };
+  walkIdent(fn.body);
+  assert.ok(!idents.includes('initial'), '本体が initial を読んでいる');
+  const param = fn.parameters[0];
+  assert.ok(ts.isObjectBindingPattern(param.name));
+  assert.deepEqual(param.name.elements.map((e) => e.name.text), ['path'], '引数から取り出すのは path だけ');
+  // flag の式は3つの OR だけ（呼び出しの第2引数は { proPlusEnabled: SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA }）
+  assert.deepEqual([...new Set(idents.filter((x) => /PRO_PLUS/.test(x)))].sort(), ['DEV_PRO_PLUS_PREVIEW', 'PRO_PLUS_QA', 'SHOW_PRO_PLUS']);
 });
 
 test('静的：deep-link-core.ts は純粋（async・await・通信・時計の直読み・乱数・react-native・expo を使わない）。取り込みは設定の定数だけ', () => {

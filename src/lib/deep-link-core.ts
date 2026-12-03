@@ -22,6 +22,13 @@
  *   値は符号化しない・復号しない・そのまま流さない（検査を通った文字だけから、行き先の URL を固定の形で組み立てる）。同じキーが2つあれば先の方だけ
  * - 行き先は、固定の表にある行き先の URL だけ（利用者の入力から道を組み立てない）
  * - 例外を投げない（どんな入力でも）。万一の例外は入力をそのまま返す
+ *
+ * ■ 変えないと決めた所・この入口が守らない所（注釈）
+ * - `/x`（末尾の `/` 無し）と `scheme://x` は「外の道でない」＝入力をそのまま返す（Expo Router の Unmatched Route になる）。
+ *   外の道の一覧は `/x/` から始まる物だけにして、今の利用者の道（今あるルートの解釈）を1つも変えない線を優先した。変えるなら外の道の一覧と一緒に決める
+ * - 検査は**この入口を通る道（`/x/...`）にだけ**効く。直接の道 `scheme://proplus/schedule?date=…&event=…`（今のルートへ直接）には効かない。
+ *   予定の画面が `date`・`event` を読むようにする時は、**画面の側でも同じ検査（`validDate`・`eventIdPattern`・年の範囲）を通す**こと
+ * - `date` の年は `APPLE_EXTERNAL_LINK.dateYearMin`〜`dateYearMax`（1970〜2100）。画面が今は読まないので害は無いが、読むようにする時の守り
  */
 import { APPLE_EXTERNAL_LINK } from '@/config/apple-companion';
 
@@ -72,6 +79,7 @@ function validDate(v: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
   if (!m) return false;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (y < APPLE_EXTERNAL_LINK.dateYearMin || y > APPLE_EXTERNAL_LINK.dateYearMax) return false;
   return mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(Date.UTC(y, mo, 0)).getUTCDate();
 }
 

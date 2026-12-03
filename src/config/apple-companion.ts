@@ -54,4 +54,7 @@ export const APPLE_EXTERNAL_LINK = {
   schemes: { prod: 'travelratecameraapp', 'dev-isolated': 'travelratecameraappdev' },
   /** 外の道の `?event=` の id の形。形が合わない id は URL に入れず、入口でも捨てる */
   eventIdPattern: '^[A-Za-z0-9_-]{1,64}$',
+  /** 外の道の `?date=` の年の範囲（両端を含む）。この外の年は入口で落とし、射影の予定の link にも入れない（画面が `date` を読むようにする時の守り） */
+  dateYearMin: 1970,
+  dateYearMax: 2100,
 } as const;

@@ -240,6 +240,13 @@ function validDate(s: unknown): s is string {
   return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && parseLocal(s, true) !== null;
 }
 
+/** 予定の link の `date=` に入れてよいか：暦にあり、入口 `deep-link-core.ts` が通す年の範囲（`APPLE_EXTERNAL_LINK.dateYearMin`〜`dateYearMax`）の中 */
+function linkDateOk(s: unknown): s is string {
+  if (!validDate(s)) return false;
+  const y = Number(s.slice(0, 4));
+  return y >= APPLE_EXTERNAL_LINK.dateYearMin && y <= APPLE_EXTERNAL_LINK.dateYearMax;
+}
+
 function nextDate(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
@@ -285,7 +292,7 @@ export function buildDeepLinks(variant: ProjectionVariant): DeepLinks {
 /** 予定（その日）を開く URL。形の合わない日付・id は URL に入れない（入口 `deep-link-core.ts` が同じ形で検査する） */
 export function buildEventLink(variant: ProjectionVariant, dateLocal: string, eventId: string): string {
   const query: string[] = [];
-  if (validDate(dateLocal)) query.push(`date=${dateLocal}`);
+  if (linkDateOk(dateLocal)) query.push(`date=${dateLocal}`);
   if (EVENT_ID_RE.test(eventId)) query.push(`event=${eventId}`);
   return `${schemeOf(variant)}://x/${LINK_PATHS.schedule}${query.length > 0 ? `?${query.join('&')}` : ''}`;
 }
