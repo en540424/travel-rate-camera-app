@@ -1499,4 +1499,10 @@ export const de: Record<MessageKey, DictValue> = {
   'time.h12': '{hour}:{minute} {period}',
   'time.period.am': 'AM',
   'time.period.pm': 'PM',
+
+  // --- dataManagement.csvFormat (GX18-G7) ---
+  'dataManagement.csvFormat.title': 'CSV-Format',
+  'dataManagement.csvFormat.comma': 'Durch Kommas getrennt (Dezimalpunkt „.“)',
+  'dataManagement.csvFormat.semicolon': 'Durch Semikolons getrennt (Dezimalkomma „,“)',
+  'dataManagement.csvFormat.hint': 'Wähle „Durch Semikolons getrennt“, wenn du die Datei in Excel in Europa öffnest',
 };

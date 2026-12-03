@@ -30,6 +30,28 @@ const DELIMITER = ',';
 const NEWLINE = '\r\n';
 
 /**
+ * CSV の形式（GX-18 G7・設計書 §4-8）。`comma`＝区切り「,」・小数点「.」（今のバイト。**既定・`format` を省略した時**）、
+ * `semicolon`＝区切り「;」・小数点「,」（「,」を小数点にする地域の Excel で列に分かれる形）。
+ * **CSV の中身は表示用の書式を使わない**：日付は保存のまま（ISO）・時刻は保存のまま（24時間）・数の小数点は形式だけで決まる
+ * （画面の地域の書式 `formatPlainAmount`・`formatClockTime`・`date.*` の辞書キーなどは使わない。静的な試験で固定）
+ */
+export type CsvFormat = 'comma' | 'semicolon';
+
+/**
+ * 書き出しの形式を決める（設計書 §4-8 の表）。フラグが無効なら `comma`（今のバイト）。有効なら、選んだ値（`comma`・`semicolon`）を優先し、
+ * 無い・壊れた・知らない値は端末の小数点で決める（「,」の地域は `semicolon`・「.」・読めない時は `comma`）
+ */
+export function resolveCsvFormat(input: {
+  enabled: boolean;
+  saved: unknown;
+  decimalSeparator: '.' | ',' | null;
+}): CsvFormat {
+  if (input.enabled !== true) return 'comma';
+  if (input.saved === 'comma' || input.saved === 'semicolon') return input.saved;
+  return input.decimalSeparator === ',' ? 'semicolon' : 'comma';
+}
+
+/**
  * UTF-8 BOM。
  *
  * Windows版Excelは BOM 無しUTF-8 CSVをShift_JISとして開くため日本語が文字化けする。
@@ -53,21 +75,23 @@ const FORMULA_TRIGGERS = ['=', '+', '-', '@', '\t', '\r'];
  *
  * 1. 数式として解釈されうる先頭文字を持つ場合、`'`を前置する
  *    （Excel/Google Sheetsの「以降はテキスト」マーカー。セル表示上は`'`が出ない）
- * 2. `"`・`,`・改行のいずれかを含む場合、全体を`"`で囲み内部の`"`を`""`へエスケープ
+ * 2. `"`・区切り（`delimiter`。既定は`,`・`semicolon`の形式では`;`）・改行のいずれかを含む場合、全体を`"`で囲み内部の`"`を`""`へエスケープ。
+ *    区切りでない方の文字（`semicolon`の時の`,`）では囲まない
  *
  * **数式ガードは文字列セル専用。** 数値セルは`formatNumberCell`を通すため、
  * 負数（`-500`）が`'-500`になって数値として読めなくなる事故は起きない。
  * `null`・`undefined`は空セルにする（`"null"`という文字列を書き出さない）。
  */
-export function escapeCsvField(value: string | null | undefined): string {
+export function escapeCsvField(value: string | null | undefined, delimiter: ',' | ';' = DELIMITER): string {
   if (value == null) return '';
+  const separator = delimiter === ';' ? ';' : DELIMITER;
 
   let text = value;
   if (text.length > 0 && FORMULA_TRIGGERS.includes(text[0])) {
     text = `'${text}`;
   }
 
-  if (text.includes('"') || text.includes(DELIMITER) || text.includes('\n') || text.includes('\r')) {
+  if (text.includes('"') || text.includes(separator) || text.includes('\n') || text.includes('\r')) {
     return `"${text.replace(/"/g, '""')}"`;
   }
   return text;
@@ -77,9 +101,32 @@ export function escapeCsvField(value: string | null | undefined): string {
  * 数値セルを整える。数式ガードは通さない（負数をそのまま数値として書き出すため）。
  * 有限でない値（NaN・Infinity）は空セルにする（`NaN`という文字列を残さない）。
  */
-export function formatNumberCell(value: number | null | undefined): string {
+export function formatNumberCell(value: number | null | undefined, decimal: '.' | ',' = '.'): string {
   if (value == null || !Number.isFinite(value)) return '';
-  return String(value);
+  const text = String(value);
+  // `.`（既定）は今の `String(value)`（指数表記もそのまま＝今のバイト）
+  if (decimal !== ',') return text;
+  // `,`（semicolon の形式）：指数表記（`1e-7`）は Excel が数として読めないことがあるので小数に展開してから、小数点を「,」にする。
+  // `expandExponent` の正規表現は符号を受けないので、先頭の `-` を外して展開し、付け直す
+  const negative = text.startsWith('-');
+  const body = expandExponent(negative ? text.slice(1) : text);
+  return `${negative ? '-' : ''}${body.replace('.', ',')}`;
+}
+
+/**
+ * `String(x)` の指数表記（`2.97e-7`・`1e+21`）を、同じ桁の並びの小数の文字列にする（桁を丸めない）。
+ * `utils/decimal-input.ts` の `expandExponent` と同じ処理の写し（このファイルは import を持たない規律なので写す。同じ結果になることは
+ * `csv-export-core.test.mjs` に並ぶ新しい試験が、指数の値の一覧で比べる）
+ */
+function expandExponent(s: string): string {
+  const m = /^(\d+)(?:\.(\d+))?e([+-]\d+)$/i.exec(s);
+  if (!m) return s;
+  const digits = `${m[1]}${m[2] ?? ''}`;
+  // 小数点の位置（digits の先頭から）
+  const point = m[1].length + Number(m[3]);
+  if (point <= 0) return `0.${'0'.repeat(-point)}${digits}`;
+  if (point >= digits.length) return `${digits}${'0'.repeat(point - digits.length)}`;
+  return `${digits.slice(0, point)}.${digits.slice(point)}`;
 }
 
 /**
@@ -92,8 +139,8 @@ function roundJpy(value: number): number {
 }
 
 /** 1行分のセル配列をCSVの1行にする（各セルは整形済みであること） */
-export function toCsvLine(cells: readonly string[]): string {
-  return cells.join(DELIMITER);
+export function toCsvLine(cells: readonly string[], delimiter: ',' | ';' = DELIMITER): string {
+  return cells.join(delimiter === ';' ? ';' : DELIMITER);
 }
 
 /** CSV書き出し1件分。`HistoryRow`から必要な列だけを写した形 */
@@ -142,6 +189,11 @@ export type CsvHeaderLabels = Record<CsvHeaderKey, string>;
 export type CsvStatusLabels = { purchased: string; candidate: string };
 
 export type BuildHistoryCsvOptions = {
+  /**
+   * CSV の形式（G7）。**省略した時と `'comma'` の時のバイトは今と完全に同じ**。`'semicolon'` は区切り「;」・数の小数点「,」
+   * （日時・通貨コード・旅行名・分類名・メモの中身は変えない）
+   */
+  format?: CsvFormat;
   /** 全行に入る旅行名（書き出し対象は1旅行なので行ごとには持たない） */
   tripName: string;
   /**
@@ -255,6 +307,9 @@ export function buildHistoryCsv(
   options: BuildHistoryCsvOptions,
 ): string {
   assertCsvLabels(options);
+  // 形式は `'semicolon'` の時だけ変わる（省略・`'comma'`・知らない値は今のバイト）
+  const delimiter: ',' | ';' = options.format === 'semicolon' ? ';' : ',';
+  const decimal: '.' | ',' = options.format === 'semicolon' ? ',' : '.';
   const multiCurrency = hasNonJpyHome(rows);
   const { roundInHome, multiCurrencyHeaders, headerLabels, statusLabels } = options;
   if (multiCurrency && (!roundInHome || !multiCurrencyHeaders)) {
@@ -265,7 +320,7 @@ export function buildHistoryCsv(
     multiCurrency && multiCurrencyHeaders
       ? multiCurrencyHeaderRow(headerLabels, multiCurrencyHeaders)
       : CSV_HEADER_KEYS.map((key) => headerLabels[key]);
-  const lines: string[] = [toCsvLine(headers.map((header) => escapeCsvField(header)))];
+  const lines: string[] = [toCsvLine(headers.map((header) => escapeCsvField(header, delimiter)), delimiter)];
 
   for (const row of rows ?? []) {
     // JPY建て記録は整数円が正本（`formatJpy`・`normalizeJpyInput`・SQL `ROUND(jpy_amount)`と同じ`Math.round`）。
@@ -281,19 +336,19 @@ export function buildHistoryCsv(
     const foreignAmount = isDomesticRecord ? roundHome(row.foreignAmount) : row.foreignAmount;
     const homeAmount = isDomesticRecord ? roundHome(row.jpyAmount) : row.jpyAmount;
     const cells = [
-      escapeCsvField(row.createdAt),
-      escapeCsvField(row.entryDate),
-      escapeCsvField(options.tripName),
-      escapeCsvField(options.categoryLabelOf(row.category)),
-      escapeCsvField(row.memo),
-      escapeCsvField(row.isPurchased ? statusLabels.purchased : statusLabels.candidate),
-      escapeCsvField(row.currency),
-      formatNumberCell(foreignAmount),
-      formatNumberCell(homeAmount),
+      escapeCsvField(row.createdAt, delimiter),
+      escapeCsvField(row.entryDate, delimiter),
+      escapeCsvField(options.tripName, delimiter),
+      escapeCsvField(options.categoryLabelOf(row.category), delimiter),
+      escapeCsvField(row.memo, delimiter),
+      escapeCsvField(row.isPurchased ? statusLabels.purchased : statusLabels.candidate, delimiter),
+      escapeCsvField(row.currency, delimiter),
+      formatNumberCell(foreignAmount, decimal),
+      formatNumberCell(homeAmount, decimal),
     ];
-    if (multiCurrency) cells.push(escapeCsvField(home));
-    cells.push(formatNumberCell(row.rateUsed));
-    lines.push(toCsvLine(cells));
+    if (multiCurrency) cells.push(escapeCsvField(home, delimiter));
+    cells.push(formatNumberCell(row.rateUsed, decimal));
+    lines.push(toCsvLine(cells, delimiter));
   }
 
   // 末尾にも改行を置く（POSIXのテキストファイル慣習。Excel/Sheetsとも空行として読まない）

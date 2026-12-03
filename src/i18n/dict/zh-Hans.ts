@@ -1499,4 +1499,10 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'time.h12': '{period}{hour}:{minute}',
   'time.period.am': '上午',
   'time.period.pm': '下午',
+
+  // --- dataManagement.csvFormat (GX18-G7) ---
+  'dataManagement.csvFormat.title': 'CSV 格式',
+  'dataManagement.csvFormat.comma': '逗号分隔（小数点“.”）',
+  'dataManagement.csvFormat.semicolon': '分号分隔（小数点“,”）',
+  'dataManagement.csvFormat.hint': '在欧洲的 Excel 中打开时，请选择分号分隔',
 };

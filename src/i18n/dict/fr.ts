@@ -1499,4 +1499,10 @@ export const fr: Record<MessageKey, DictValue> = {
   'time.h12': '{hour}:{minute} {period}',
   'time.period.am': 'AM',
   'time.period.pm': 'PM',
+
+  // --- dataManagement.csvFormat (GX18-G7) ---
+  'dataManagement.csvFormat.title': 'Format CSV',
+  'dataManagement.csvFormat.comma': 'Séparé par des virgules (séparateur décimal «.»)',
+  'dataManagement.csvFormat.semicolon': 'Séparé par des points-virgules (séparateur décimal «,»)',
+  'dataManagement.csvFormat.hint': 'Pour ouvrir le fichier dans Excel en Europe, choisissez les points-virgules',
 };

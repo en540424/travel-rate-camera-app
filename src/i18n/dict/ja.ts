@@ -1502,6 +1502,12 @@ export const ja = {
   'time.h12': '{period}{hour}:{minute}',
   'time.period.am': '午前',
   'time.period.pm': '午後',
+
+  // --- dataManagement.csvFormat (GX18-G7) ---
+  'dataManagement.csvFormat.title': 'CSV の形式',
+  'dataManagement.csvFormat.comma': 'カンマ区切り（小数点「.」）',
+  'dataManagement.csvFormat.semicolon': 'セミコロン区切り（小数点「,」）',
+  'dataManagement.csvFormat.hint': 'ヨーロッパの Excel で開く時はセミコロン区切りを選びます',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;

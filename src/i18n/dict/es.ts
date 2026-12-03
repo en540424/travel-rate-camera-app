@@ -1502,4 +1502,10 @@ export const es: Record<MessageKey, DictValue> = {
   'time.h12': '{hour}:{minute} {period}',
   'time.period.am': 'a. m.',
   'time.period.pm': 'p. m.',
+
+  // --- dataManagement.csvFormat (GX18-G7) ---
+  'dataManagement.csvFormat.title': 'Formato CSV',
+  'dataManagement.csvFormat.comma': 'Separado por comas (separador decimal «.»)',
+  'dataManagement.csvFormat.semicolon': 'Separado por punto y coma (separador decimal «,»)',
+  'dataManagement.csvFormat.hint': 'Para abrirlo en Excel en Europa, elige punto y coma',
 };

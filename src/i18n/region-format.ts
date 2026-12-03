@@ -18,7 +18,8 @@ import { DEFAULT_REGION_FORMAT, type RegionFormat, resolveRegionFormat } from '@
 
 import { readDeviceCalendars, readDeviceLocales } from './region-format-device';
 
-const REGIONAL_FORMATS = SHOW_REGIONAL_FORMATS || DEV_MULTILINGUAL_PREVIEW;
+/** 地域の書式の公開フラグ（`SHOW_REGIONAL_FORMATS` か開発の Build）。CSV の形式の選び（G7）も同じ条件で出す */
+export const REGIONAL_FORMATS = SHOW_REGIONAL_FORMATS || DEV_MULTILINGUAL_PREVIEW;
 
 export const REGION_FORMAT: RegionFormat = REGIONAL_FORMATS
   ? resolveRegionFormat({ enabled: true, locales: readDeviceLocales(), calendars: readDeviceCalendars() })

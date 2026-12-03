@@ -1501,4 +1501,10 @@ export const vi: Record<MessageKey, DictValue> = {
   'time.h12': '{hour}:{minute} {period}',
   'time.period.am': 'SA',
   'time.period.pm': 'CH',
+
+  // --- dataManagement.csvFormat (GX18-G7) ---
+  'dataManagement.csvFormat.title': 'Định dạng CSV',
+  'dataManagement.csvFormat.comma': 'Phân tách bằng dấu phẩy (dấu thập phân “.”)',
+  'dataManagement.csvFormat.semicolon': 'Phân tách bằng dấu chấm phẩy (dấu thập phân “,”)',
+  'dataManagement.csvFormat.hint': 'Khi mở bằng Excel ở châu Âu, hãy chọn phân tách bằng dấu chấm phẩy',
 };

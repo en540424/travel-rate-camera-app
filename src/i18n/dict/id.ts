@@ -1499,4 +1499,10 @@ export const id: Record<MessageKey, DictValue> = {
   'time.h12': '{hour}:{minute} {period}',
   'time.period.am': 'AM',
   'time.period.pm': 'PM',
+
+  // --- dataManagement.csvFormat (GX18-G7) ---
+  'dataManagement.csvFormat.title': 'Format CSV',
+  'dataManagement.csvFormat.comma': 'Dipisahkan koma (titik desimal “.”)',
+  'dataManagement.csvFormat.semicolon': 'Dipisahkan titik koma (koma desimal “,”)',
+  'dataManagement.csvFormat.hint': 'Pilih pemisah titik koma saat membuka di Excel di Eropa',
 };

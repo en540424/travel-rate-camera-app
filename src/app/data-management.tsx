@@ -10,7 +10,16 @@ import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
 import { useT } from '@/i18n';
-import { buildCsvFilename, buildHistoryCsv, csvLabelsFromTranslator, withUtf8Bom } from '@/lib/csv-export-core';
+import { REGION_FORMAT, REGIONAL_FORMATS } from '@/i18n/region-format';
+import {
+  buildCsvFilename,
+  buildHistoryCsv,
+  type CsvFormat,
+  csvLabelsFromTranslator,
+  resolveCsvFormat,
+  withUtf8Bom,
+} from '@/lib/csv-export-core';
+import { loadCsvFormat, saveCsvFormat } from '@/lib/csv-format-preference';
 import { shareCsv, type CsvShareResult } from '@/lib/csv-export-service';
 import { color, radius, shadow } from '@/theme/tokens';
 import { roundInHomeCurrency } from '@/utils/home-currency-core';
@@ -39,11 +48,19 @@ export default function DataManagementScreen() {
   const isPro = useIsPro();
   const [tripCount, setTripCount] = useState(0);
   const [isExporting, setIsExporting] = useState(false);
+  // CSV の形式（G7）。公開フラグが偽の間は選びを出さず・kv を読まず、いつも comma（今のバイト）
+  const [savedCsvFormat, setSavedCsvFormat] = useState<CsvFormat | null>(null);
+  const csvFormat = resolveCsvFormat({
+    enabled: REGIONAL_FORMATS,
+    saved: savedCsvFormat,
+    decimalSeparator: REGION_FORMAT.separators.decimal,
+  });
 
   useFocusEffect(
     useCallback(() => {
       reload();
       loadTrips().then((list) => setTripCount(list.length)).catch(() => {});
+      if (REGIONAL_FORMATS) void loadCsvFormat(REGIONAL_FORMATS).then(setSavedCsvFormat);
     }, [loadTrips, reload]),
   );
 
@@ -114,6 +131,12 @@ export default function DataManagementScreen() {
     void runCsvExport();
   }
 
+  /** CSV の形式を選ぶ（公開フラグが真の時だけ呼ばれる。保存は端末の kv に1つ） */
+  function chooseCsvFormat(format: CsvFormat) {
+    setSavedCsvFormat(format);
+    void saveCsvFormat(REGIONAL_FORMATS, format);
+  }
+
   /** 実際の書き出し・共有。件数の確認は`handleExportCsv`側で済ませてから呼ぶ */
   async function runCsvExport() {
     if (activeTrip == null) return;
@@ -147,6 +170,7 @@ export default function DataManagementScreen() {
               categoryLabelOf: (slug) => t(categoryLabelKey(slug)),
               ...csvLabelsFromTranslator(t),
               roundInHome: roundInHomeCurrency,
+              format: csvFormat,
             },
           ),
         );
@@ -232,6 +256,25 @@ export default function DataManagementScreen() {
           </SettingSection>
         )}
 
+        {/* CSV の形式（G7）。公開フラグが真の時だけ出す（偽の時は選びも kv の読み書きも無い＝今と同じ） */}
+        {REGIONAL_FORMATS && SHOW_PRO && Platform.OS !== 'web' && (
+          <View>
+            <SettingSection title={t('dataManagement.csvFormat.title')}>
+              <SettingRow
+                label={t('dataManagement.csvFormat.comma')}
+                value={csvFormat === 'comma' ? '✓' : undefined}
+                onPress={() => chooseCsvFormat('comma')}
+              />
+              <SettingRow
+                label={t('dataManagement.csvFormat.semicolon')}
+                value={csvFormat === 'semicolon' ? '✓' : undefined}
+                onPress={() => chooseCsvFormat('semicolon')}
+              />
+            </SettingSection>
+            <ThemedText style={styles.csvHint}>{t('dataManagement.csvFormat.hint')}</ThemedText>
+          </View>
+        )}
+
         {/* 危険な操作 */}
         <SettingSection title={t('dataManagement.section.danger')}>
           <SettingRow
@@ -307,6 +350,14 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: color.body,
     lineHeight: 20,
+  },
+  csvHint: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: color.muted,
+    lineHeight: 18,
+    paddingHorizontal: 4,
+    paddingTop: 6,
   },
   footerHint: {
     fontSize: 14,
