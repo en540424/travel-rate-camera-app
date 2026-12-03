@@ -56,6 +56,7 @@ import { mergeMemoCandidates, resolveMemoCandidateDisplay } from '@/utils/memo-c
 import { resolveMemoInsertText } from '@/utils/memo-candidate-insert';
 import { appendMemoText, MEMO_MAX_LENGTH, removeMemoText, replaceMemoText } from '@/utils/memo-text';
 import { currencyChipAction } from '@/utils/currency-chip-core';
+import { deviceOffsetMinutesAt, isSameDateKey, recordDateKey, toDateKey } from '@/utils/history-date-core';
 import { deriveEntryAmounts, entryLocalCurrency, nativeHomeSaveValues } from '@/utils/save-values-core';
 import {
   DEFAULT_BENCHMARK_ARMS,
@@ -374,21 +375,9 @@ export default function CameraScreen() {
 
   // 下部サマリー「今日」用。既存の history を読むだけ（新規クエリなし）
   const todayCount = useMemo(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = now.getMonth();
-    const d = now.getDate();
-    return history.filter((row) => {
-      if (row.entry_date) {
-        const [ry, rm, rd] = row.entry_date.split('-').map((v) => parseInt(v, 10));
-        return ry === y && rm === m + 1 && rd === d;
-      }
-      const iso = row.created_at.includes('T')
-        ? row.created_at
-        : `${row.created_at.replace(' ', 'T')}Z`;
-      const dt = new Date(iso);
-      return dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d;
-    }).length;
+    const todayKey = toDateKey(new Date());
+    // 記録の日付キーは `history-date-core.ts` の1か所（GX-18 G4）
+    return history.filter((row) => isSameDateKey(recordDateKey(row, deviceOffsetMinutesAt), todayKey)).length;
   }, [history]);
 
   // 入力カードは「OCR後」または「手入力で記録を開いたとき」だけ前面に出す（撮影前は主役＝カメラ）
