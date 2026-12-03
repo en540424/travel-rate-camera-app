@@ -253,12 +253,23 @@ const HISTORY_V8_READY = new WeakSet<object>();
  * 書くと「no such column」で記録の保存が落ちる。版 7 の DB には出所を書く列が無いので、今までの INSERT（HEAD と同じ文）を流す。
  * これは**スキーマの確認**（起動の移行の後は変わらない）で、データの条件ではない。見つかった時だけ覚える（見つからない時は毎回見る。
  * 移行より前に呼んだ接続を後で取り違えない。`trip-auto-rate.ts` の `hasTripV8Columns` と同じ作り）。
+ * 確認が失敗した時は false（列なし）。保存を止めない向き。
+ *
+ * **呼ぶ位置**：`addEntry`（`hooks/use-history.ts`）は、件数・基準通貨（SF4）の確認の**前**に呼んで結果を `insertHistory` へ渡す。
+ * 確認と INSERT の間（SF4 の読み直しの後）に await を増やさない（版 7 の保存の await の数と順を `4f64935` と同じに保つ）。
  */
 export async function hasHistoryV8Columns(db: SQLiteDatabase): Promise<boolean> {
   if (HISTORY_V8_READY.has(db)) return true;
-  const rows = await db.getAllAsync<{ name: string }>('PRAGMA table_info(conversion_history)');
-  const names = new Set(rows.map((r) => String(r.name).toLowerCase()));
-  const ready = HISTORY_V8_COLUMNS.every((c) => names.has(c));
+  let ready: boolean;
+  try {
+    const rows = await db.getAllAsync<{ name: string }>('PRAGMA table_info(conversion_history)');
+    const names = new Set(rows.map((r) => String(r.name).toLowerCase()));
+    ready = HISTORY_V8_COLUMNS.every((c) => names.has(c));
+  } catch {
+    // 列の確認が失敗しても記録の保存は止めない（前は PRAGMA を流さずに保存できた）：「列なし」として今までの INSERT へ落とす。
+    // 出所は書かれない。失敗は覚えない（次の保存でまた確かめる）
+    return false;
+  }
   if (ready) HISTORY_V8_READY.add(db);
   return ready;
 }
@@ -279,11 +290,13 @@ export async function insertHistory(
   isPurchased?: boolean,
   category?: string | null,
   provenance?: RateProvenance,
+  /** 4列があるか（`hasHistoryV8Columns` の結果）。渡されれば列の確認をここでしない（呼び手が SF4 の前に確かめておく）。省略時はここで確かめる */
+  v8Columns?: boolean,
 ): Promise<void> {
   const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
   // 先に検査する（書く前に投げる）。出所を渡さない呼び出しは何も増えない
   const cols = provenance === undefined ? null : provenanceColumns(provenance, entry.rate_used);
-  if (cols !== null && (await hasHistoryV8Columns(db))) {
+  if (cols !== null && (v8Columns ?? (await hasHistoryV8Columns(db)))) {
     await db.runAsync(
       `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category, rate_source, rate_date, rate_provider, rate_fetched_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

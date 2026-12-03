@@ -316,7 +316,7 @@ test('T-FX-6 ③（静的）：保存の経路は resolveTripRate を呼ばな�
   }
   // 画面は描画で作る hook 経由（useResolvedTripRate）。hook が resolveTripRate を呼ぶ
   const hook = strip(readNorm('../hooks/use-resolved-trip-rate.ts'));
-  ok(/resolveTripRate\(trip, currentTime\(\), staleConfirmed\)/.test(hook));
+  ok(/resolveForRender\(trip, currentTime\(\), staleConfirmed\)/.test(hook));
   for (const f of ['../app/(tabs)/index.tsx', '../app/(tabs)/converter.tsx', '../app/(tabs)/index.web.tsx']) {
     const code = strip(readNorm(f));
     equal((code.match(/useResolvedTripRate\(/g) ?? []).length, 1, `${f}: 描画で1回だけ resolved を作る`);
@@ -363,7 +363,7 @@ test('addEntry（native・Web）は provenance を受け取って insertHistory�
     ok(/expectedHome\?: string,\s*provenance\?: RateProvenance,/.test(src), `${name}: addEntry の引数`);
     ok(/expectedHome, activeTripHome: activeTrip\.target_currency/.test(src), `${name}: SF4`);
   }
-  ok(/category,\s*provenance,\s*\),/.test(nat), 'native: insertHistory に provenance を渡す');
+  ok(/category,\s*provenance,\s*v8Columns,\s*\),/.test(nat), 'native: insertHistory に provenance と列の確認の結果を渡す');
   ok(/provenance === undefined \? null : provenanceColumns\(provenance, rateUsed\)/.test(web));
   for (const k of ['rate_source', 'rate_date', 'rate_provider', 'rate_fetched_at']) ok(web.includes(`${k}: cols?.${k} ?? null,`), `web: ${k}`);
 });

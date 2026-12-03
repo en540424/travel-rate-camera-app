@@ -76,3 +76,15 @@ export function recordRateSourceText(view: RecordRateSourceView, labels: RecordR
   if (view.date === null || view.fetched === null) return labels.auto;
   return labels.autoDetail({ date: view.date, provider: view.providerName ?? labels.noProvider, fetched: view.fetched });
 }
+
+/**
+ * 記録の詳細の「レートの出所」の行の値。**行を出さない時は null**（出所が NULL＝v8 より前・版 7 の DB・出所なしで保存した記録／国内の `none`／知らない値）。
+ * 画面は `!= null` の時だけ行を描く（今の利用者の全記録に空の行を出さない）。保存された4列だけから作る（INV-02）
+ */
+export function recordRateSourceRowText(
+  row: { rate_source?: unknown; rate_date?: unknown; rate_provider?: unknown; rate_fetched_at?: unknown },
+  labels: RecordRateSourceLabels,
+): string | null {
+  const view = recordRateSourceView(row);
+  return view === null ? null : recordRateSourceText(view, labels);
+}

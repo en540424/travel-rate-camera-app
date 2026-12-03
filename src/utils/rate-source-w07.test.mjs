@@ -125,7 +125,7 @@ test('③ recordRateSourceText：manual は manual の文・auto は日付と取
 
 test('③（静的）：記録の詳細は、保存された4列だけから出所の行を作る（旅行・今の為替・resolveTripRate を見ない）。rate_used の表示は変わらない', () => {
   const src = readFileSync(new URL('../app/(tabs)/history/item-detail.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  ok(/recordRateSourceView\(item\)/.test(src));
+  ok(/recordRateSourceRowText\(item, \{/.test(src));
   ok(!/resolveTripRate|useResolvedTripRate|useRates|manual_rate/.test(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')));
   ok(/formatTripRate\(item\.rate_used/.test(src), 'rate_used の表示（formatTripRate）が残っている');
   for (const k of ['label', 'manual', 'auto', 'autoDetail', 'noProvider']) ok(src.includes(`record.rateSource.${k}`), k);

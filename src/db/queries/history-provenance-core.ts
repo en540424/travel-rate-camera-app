@@ -38,20 +38,21 @@ export interface ProvenanceColumns {
  */
 export function provenanceColumns(provenance: unknown, rateUsed: unknown): ProvenanceColumns {
   if (typeof provenance !== 'object' || provenance === null) throw new Error('rate provenance is invalid');
+  // 各項目は1回だけ読み、検査した値の写しを書く（検査と書き込みで読み直さない。getter・Proxy が2回目に別の値を返しても、検査した値だけが書かれる。
+  // `trip-auto-rate.ts` の `parseAutoRateValue` と同じ考え）
   const p = provenance as Record<string, unknown>;
-  if (!isRateSource(p.source)) throw new Error('rate provenance source is unknown');
-  if (p.source !== 'auto') {
-    if (p.date !== null || p.provider !== null || p.fetchedAt !== null) throw new Error('rate provenance has details for a non-auto source');
-    return { rate_source: p.source, rate_date: null, rate_provider: null, rate_fetched_at: null };
+  const source = p.source;
+  const date = p.date;
+  const provider = p.provider;
+  const fetchedAt = p.fetchedAt;
+  if (!isRateSource(source)) throw new Error('rate provenance source is unknown');
+  if (source !== 'auto') {
+    if (date !== null || provider !== null || fetchedAt !== null) throw new Error('rate provenance has details for a non-auto source');
+    return { rate_source: source, rate_date: null, rate_provider: null, rate_fetched_at: null };
   }
   if (typeof rateUsed !== 'number' || !Number.isFinite(rateUsed) || rateUsed <= 0) throw new Error('auto rate provenance needs a positive rate');
-  if (ymdToUtcMs(p.date) === null) throw new Error('rate date is invalid');
-  if (isoInstantToMs(p.fetchedAt) === null) throw new Error('rate fetchedAt is invalid');
-  if (p.provider !== null && !isFxProvider(p.provider)) throw new Error('rate provider is unknown');
-  return {
-    rate_source: 'auto',
-    rate_date: p.date as string,
-    rate_provider: p.provider as string | null,
-    rate_fetched_at: p.fetchedAt as string,
-  };
+  if (typeof date !== 'string' || ymdToUtcMs(date) === null) throw new Error('rate date is invalid');
+  if (typeof fetchedAt !== 'string' || isoInstantToMs(fetchedAt) === null) throw new Error('rate fetchedAt is invalid');
+  if (provider !== null && !isFxProvider(provider)) throw new Error('rate provider is unknown');
+  return { rate_source: 'auto', rate_date: date, rate_provider: provider, rate_fetched_at: fetchedAt };
 }
