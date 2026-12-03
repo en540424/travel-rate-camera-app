@@ -2,7 +2,8 @@
  * 旅行メモの一覧（PP-04・W-14）。使用中の旅行のメモを、固定が先・その中は並びの順に出す。
  * 状態・並び・行ごとの操作の出し分け（権限）・並べ替えの計画は `lib/proplus/notes-screen-core.ts`、保存の入力は `notes-ops-core.ts`、
  * 結果から「残る・理由を出す」と二重の押下は `lib/proplus/screen-flow-core.ts`（`hooks/use-apply-flow.ts`）の純粋関数。この画面は描くだけで、
- * `access` は案内の部品（`AccessNotice`）へ渡すだけ・`apply` の結果（`.ok`）は読まない（静的テストで固定）。
+ * `access` は案内の部品（`AccessNotice`）へ渡すだけ・store の `apply` は持たない（`flow.run(buildXxxOp(...))` だけ）・結果は読まない（静的テストで固定：
+ * `proplus-static-sources.mjs` の `proplusScreenViolations`）。
  * 見るだけ（`read_only`）では追加・固定・並べ替えの操作が出ない。`upsell` では中身を出さず案内だけ。
  */
 import { router } from 'expo-router';
@@ -30,10 +31,10 @@ import { spacing } from '@/theme/tokens';
 export default function NotesScreen() {
   const t = useT();
   const access = useProPlusAccess();
-  const { data, apply, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
+  const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const [filter, setFilter] = useState<NoteFilter>('all');
-  const flow = useApplyFlow();
+  const flow = useApplyFlow({ fallback: '/proplus/notes' });
   // 画面を開く操作の連打を止める（同じ画面が2枚重ならない）。押された時の処理の中でだけ触る
   const tapGate = useRef(createTapGate(Date.now));
 
@@ -67,7 +68,7 @@ export default function NotesScreen() {
   const openNote = (id: string) => {
     if (tapGate.current.tap()) router.push({ pathname: '/proplus/notes-edit', params: { id } });
   };
-  const move = (plan: NoteMovePlan) => void flow.run(() => apply(buildMoveOp(plan)));
+  const move = (plan: NoteMovePlan) => flow.run(buildMoveOp(plan));
 
   const renderItem = ({ row, pin, up, down }: NoteListItem) => (
     <View key={row.note.id}>
@@ -87,7 +88,7 @@ export default function NotesScreen() {
               label={t(pin.label)}
               accessibilityLabel={t(pin.a11y, { title: row.note.title })}
               hitSlop={NOTE_ACTION_HIT_SLOP}
-              onPress={() => void flow.run(() => apply(buildPinOp(row.note, data.events)))}
+              onPress={() => flow.run(buildPinOp(row.note, data.events))}
             />
           )}
           {up !== null && (

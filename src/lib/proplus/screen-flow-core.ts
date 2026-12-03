@@ -3,18 +3,18 @@
  * **メモ以外の画面（リスト・リマインダー・添付・検索）もそのまま使う**。
  *
  * 画面（`.tsx`）に分岐を残さない：`apply` の結果を読んで「戻る・残って理由を出す・何もしない」を決める所、二重の押下を止める所、
- * 「いま前面にある画面か」の確かめは、すべてここにある。画面は `runApplyFlow` に**道具（画面の状態を変える関数・戻る関数）を渡すだけ**で、
- * `result.ok` を読まない（静的テストで固定：`proplus-static-sources.mjs` の `readsResultOk`）。
+ * 「いま前面にある画面か」の確かめ、「旅行がまだあるか」の確かめ、前面に来た時の後始末は、すべてここにある。
  *
- * 使い方（画面側。`hooks/use-apply-flow.ts` が下の道具を React の状態に結ぶ）：
+ * 使い方（画面側。`hooks/use-apply-flow.ts` が下の道具を React の状態・store の `apply`・画面遷移に結ぶ）：
  * ```ts
- * const flow = useApplyFlow();
- * // 一覧の固定・並べ替え（成功しても残る）
- * void flow.run(() => apply(buildPinOp(row.note, data.events)));
- * // 保存・削除（成功したら戻る。失敗したら入力を残して理由を出す）
- * void flow.run(() => apply(buildSaveOp(...)), { leaveOnSuccess: true, onLeave: leave });
- * // 画面は flow.busy（押せない見た目）と flow.errors（理由）を描くだけ
+ * const flow = useApplyFlow({ fallback: '/proplus/notes' });   // store の apply は hook の中。画面は apply を持たない・結果を読まない
+ * flow.run(buildPinOp(row.note, data.events));                  // 一覧の固定・並べ替え（成功しても残る）
+ * flow.run(buildSaveOp({ ... }), { leaveOnSuccess: true });     // 保存（成功したら戻る。失敗したら入力を残して理由を出す）
+ * flow.run(buildRemoveOp(id), { leaveOnSuccess: true, intent: 'delete' });  // 削除（削除の保存の間は flow.deleting が立つ）
+ * // 画面は flow.busy（押せない見た目）・flow.errors（理由）・flow.deleting を描くだけ。run は何も返さない
  * ```
+ * 画面が渡せるのは「操作（`buildXxxOp(...)` の返り）」と、データだけの設定（`leaveOnSuccess`・`intent`・`requireTripId`）。
+ * 戻る動き・削除中の印・結果の読み取りを関数で渡すことは、型でも静的な規則（`proplus-static-sources.mjs`）でもできない
  */
 
 // ─── 二重の押下 ───────────────────────────────────────────────────────────────────
@@ -50,7 +50,9 @@ export function createTapGate(now: () => number, windowMs = 700): TapGate {
   return {
     tap: () => {
       const t = now();
-      if (t - last < windowMs) return false;
+      const elapsed = t - last;
+      // 端末の時刻が戻った（差が負）時は通す。通さないと、時刻が追いつくまで押せなくなる
+      if (elapsed >= 0 && elapsed < windowMs) return false;
       last = t;
       return true;
     },
@@ -87,37 +89,96 @@ export function settleApply(
   return { action: ctx.focused ? 'leave' : 'none', errors: [] };
 }
 
+/**
+ * 「成功したが、いま前面にない」時の、後始末の預かり。`runApplyFlow` が `none` で終わる時に `defer()` し、画面が次に前面に来た時（hook の `useFocusEffect`）に
+ * `resume` を呼ぶ。**成功した操作の画面は役目を終えているので、戻る（`leave`）**（門と忙しい印を戻して同じ画面を押し直させると、保存が二重になる）。
+ * 戻る動きが投げた時は、押せる状態へ戻す（`release`：門・忙しい印・削除中の印）。判定はここ（純粋関数）で、hook は呼ぶだけ
+ */
+export type LeaveDeferral = {
+  defer: () => void;
+  /** 前面に来た時に呼ぶ。預かりが無ければ何もしない（`idle`）。あれば1回だけ `leave` を呼ぶ（`left`）。`leave` が投げたら `release` を呼ぶ（`released`） */
+  resume: (deps: { leave: () => void; release: () => void }) => 'idle' | 'left' | 'released';
+};
+
+export function createLeaveDeferral(): LeaveDeferral {
+  let pending = false;
+  return {
+    defer: () => {
+      pending = true;
+    },
+    resume: ({ leave, release }) => {
+      if (!pending) return 'idle';
+      pending = false;
+      try {
+        leave();
+        return 'left';
+      } catch {
+        try {
+          release();
+        } catch {
+          // 戻せない時は、もう打つ手が無い（画面は次の操作で作り直される）
+        }
+        return 'released';
+      }
+    },
+  };
+}
+
+/** 結果の形が違う（`undefined`・`ok` が真偽でない・オブジェクトでない）時は失敗として扱う（成功と取り違えない） */
+export function normalizeApplyResult(r: unknown): ApplyResultLike {
+  if (typeof r !== 'object' || r === null) return { ok: false };
+  const o = r as { ok?: unknown; errors?: unknown };
+  if (typeof o.ok !== 'boolean') return { ok: false };
+  const errors = Array.isArray(o.errors) ? (o.errors as unknown[]).filter((e): e is string => typeof e === 'string') : undefined;
+  return errors === undefined ? { ok: o.ok } : { ok: o.ok, errors };
+}
+
 export type ApplyFlowDeps = {
   gate: BusyGate;
-  /** 実際の保存（`() => apply(op)`）。投げた時は失敗として扱う */
-  apply: () => Promise<ApplyResultLike>;
+  deferral: LeaveDeferral;
+  /** 実際の保存（`() => apply(op)`）。投げた時・結果の形が違う時は失敗として扱う */
+  apply: () => Promise<unknown>;
+  /**
+   * 保存の前の確かめ（この操作が旅行へ書く時：その旅行がまだあるか）。`false` なら保存せず、`unavailableError` を理由に残って失敗。
+   * 確かめが投げた時は確かめられないので通す（旅行の読み取りの失敗で保存を止めない）
+   */
+  precheck?: () => Promise<boolean>;
   /** いま前面にある画面か（`navigation.isFocused()`）。戻る直前に確かめる */
   isFocused: () => boolean;
   fallbackError: string;
+  unavailableError: string;
   leaveOnSuccess: boolean;
   onBusy: (busy: boolean) => void;
   /** 理由の行を画面へ。始める時は `[]`（前の失敗を消す）、失敗した時は理由 */
   onErrors: (errors: string[]) => void;
   onLeave: () => void;
-  /** 門を取って始める時（前の失敗を消した後）。削除中の印を立てる時などに使う。門が閉じていて何もしない時は呼ばない */
+  /** 門を取って始める時（前の失敗を消した後）。削除中の印を立てる時に使う。門が閉じていて何もしない時は呼ばない */
   onStart?: () => void;
-  /** 終わって**この画面に残る**時（`done`・`failed`）。削除中の印を外す時などに使う。`leave`・`none` では呼ばない（離れる画面の状態を戻して、消えかけの表示を出さない） */
+  /** 終わって**この画面に残る**時（`done`・`failed`）。削除中の印を外す時に使う。`leave`・`none` では呼ばない（離れる画面の状態を戻して、消えかけの表示を出さない） */
   onStay?: () => void;
 };
 
-/**
- * 1回の操作を流す：門を取る（取れなければ何もしない）→ 忙しい印 → 保存 → 結果で分岐。
- * **離れる時（`leave`・`none`）は門も忙しい印も戻さない**（画面が畳まれるまで押せないまま。戻る動きの間に、もう一度押されて二重に保存しないため）。
- * 残る時（`done`・`failed`）は戻して、また押せるようにする。返り値は、動いたなら最後の動き、門が閉じていて何もしなかったなら `'busy'`
- */
-export async function runApplyFlow(d: ApplyFlowDeps): Promise<FlowAction | 'busy'> {
-  if (!d.gate.enter()) return 'busy';
-  d.onBusy(true);
-  d.onErrors([]);
-  d.onStart?.();
+async function computeOutcome(d: ApplyFlowDeps): Promise<{ action: FlowAction; errors: string[] }> {
+  const failed = (errors?: readonly string[]) => ({ action: 'failed' as const, errors: failureLines(errors, d.fallbackError) });
+  try {
+    d.onBusy(true);
+    d.onErrors([]);
+    d.onStart?.();
+  } catch {
+    return failed(); // 始める道具が投げた：保存しない
+  }
+  if (d.precheck) {
+    let ok = true;
+    try {
+      ok = (await d.precheck()) !== false;
+    } catch {
+      ok = true;
+    }
+    if (!ok) return failed([d.unavailableError]);
+  }
   let result: ApplyResultLike;
   try {
-    result = await d.apply();
+    result = normalizeApplyResult(await d.apply());
   } catch {
     result = { ok: false };
   }
@@ -127,13 +188,49 @@ export async function runApplyFlow(d: ApplyFlowDeps): Promise<FlowAction | 'busy
   } catch {
     // 確かめられない時は前面として扱う（成功を失敗と見せない）
   }
-  const outcome = settleApply(result, { focused, leaveOnSuccess: d.leaveOnSuccess, fallbackError: d.fallbackError });
-  if (outcome.action === 'done' || outcome.action === 'failed') {
-    d.gate.exit();
-    d.onBusy(false);
+  return settleApply(result, { focused, leaveOnSuccess: d.leaveOnSuccess, fallbackError: d.fallbackError });
+}
+
+/**
+ * 1回の操作を流す：門を取る（取れなければ何もしない）→ 忙しい印 → 保存の前の確かめ → 保存 → 結果で分岐。
+ * **離れる時（`leave`）は門も忙しい印も戻さない**（画面が畳まれるまで押せないまま。戻る動きの間に、もう一度押されて二重に保存しないため）。
+ * 前面にない時の成功（`none`）は、戻る動きを預かり（`deferral`）、前面に来た時に戻る。残る時（`done`・`failed`）は戻して、また押せるようにする。
+ * **道具（`onBusy`・`onErrors`・`onStart`・`onLeave`・`onStay`）が投げても、門は必ず開ける**（開けるのは道具を呼ぶ前）。
+ * 返り値は、動いたなら最後の動き、門が閉じていて何もしなかったなら `'busy'`
+ */
+export async function runApplyFlow(d: ApplyFlowDeps): Promise<FlowAction | 'busy'> {
+  if (!d.gate.enter()) return 'busy';
+  let outcome: { action: FlowAction; errors: string[] };
+  try {
+    outcome = await computeOutcome(d);
+  } catch {
+    outcome = { action: 'failed', errors: failureLines(undefined, d.fallbackError) };
   }
-  if (outcome.action === 'failed') d.onErrors(outcome.errors);
-  if (outcome.action === 'leave') d.onLeave();
-  if (outcome.action === 'done' || outcome.action === 'failed') d.onStay?.();
-  return outcome.action;
+  const stays = (a: FlowAction) => a === 'done' || a === 'failed';
+  if (stays(outcome.action)) d.gate.exit(); // 道具を呼ぶ前に開ける（道具が投げても閉じたままにならない）
+  const guarded = (f: (() => void) | undefined) => {
+    try {
+      f?.();
+    } catch {
+      // 画面の道具の失敗は握りつぶす（残りの後始末を止めない）
+    }
+  };
+  let action = outcome.action;
+  if (action === 'leave') {
+    try {
+      d.onLeave();
+    } catch {
+      // 戻る動きが投げた：画面に残る。押せる状態へ戻して、理由を出す
+      action = 'failed';
+      d.gate.exit();
+      outcome = { action, errors: failureLines(undefined, d.fallbackError) };
+    }
+  }
+  if (action === 'none') d.deferral.defer();
+  if (stays(action)) {
+    guarded(() => d.onBusy(false));
+    if (action === 'failed') guarded(() => d.onErrors(outcome.errors));
+    guarded(d.onStay);
+  }
+  return action;
 }

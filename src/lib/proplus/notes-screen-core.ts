@@ -96,6 +96,8 @@ export type NoteEditState =
   | { kind: 'notFound' }
   /** 見るだけの利用者が追加の画面を直接開いた（ディープリンク）。**旅行の有無より先に判定する**。フォームを出さず、閲覧のみの案内だけ */
   | { kind: 'denied' }
+  /** 書ける人が追加の画面を開いたが、保存の結果が分からない間（`saveUnknown`）は書き込みが止まっている。入力欄の無い空のフォームを出さず、理由の案内だけ */
+  | { kind: 'writeBlocked'; notice: NotesWriteNotice }
   | { kind: 'form'; mode: 'create' | 'edit'; tripId: number; editable: boolean; actions: NoteActions; notice: NotesWriteNotice | null };
 
 /**
@@ -105,19 +107,19 @@ export type NoteEditState =
  */
 export function resolveNoteEdit(i: NotesScreenInput & { noteId: string | null; notes: readonly TripNote[]; deleting: boolean }): NoteEditState {
   const base = resolveNotesScreen(i);
-  if (base.kind === 'noTrip') {
-    // 追加（メモの id なし）は、旅行が要る。**見るだけの人は、旅行が無くても先に denied**（「書けます」と案内しない）。メモを開く時は、メモの旅行を使う
-    if (i.noteId === null) return base.editable ? { kind: 'noTrip' } : { kind: 'denied' };
-  } else if (base.kind !== 'ready') {
-    return base;
-  }
-  const editable = canEditNotes(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);
-  const actions = editable ? NOTE_ACTIONS_ALL : NOTE_ACTIONS_NONE;
+  if (base.kind !== 'noTrip' && base.kind !== 'ready') return base;
   const notice: NotesWriteNotice | null = i.saveUnknown ? 'saveUnknown' : null;
   if (i.noteId === null) {
-    if ((!editable && notice === null) || i.tripId === null) return { kind: 'denied' };
-    return { kind: 'form', mode: 'create', tripId: i.tripId, editable, actions, notice };
+    // 追加：**見るだけの人は、旅行の有無・保存の結果が分からない間に依らず denied**（書けない人に「書けます」「保存を止めています」と案内しない）。
+    // 書ける人が保存の結果が分からない間に開いたら、空のフォームでなく理由の案内だけ。旅行が要る（旅行が無ければ旅行を選ぶ案内）
+    if (!canEditNotes(i.access, i.loadStatus, i.deleteIncomplete, false)) return { kind: 'denied' };
+    if (notice !== null) return { kind: 'writeBlocked', notice };
+    if (i.tripId === null) return { kind: 'noTrip' };
+    return { kind: 'form', mode: 'create', tripId: i.tripId, editable: true, actions: NOTE_ACTIONS_ALL, notice: null };
   }
+  // 編集：メモを開く時は、メモ自身の旅行を使う（旅行が未選択でも開ける）。保存の結果が分からない間は、フォームを残して書けない・理由を出す
+  const editable = canEditNotes(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);
+  const actions = editable ? NOTE_ACTIONS_ALL : NOTE_ACTIONS_NONE;
   const cur = i.notes.find((n) => n.id === i.noteId && (isLive(n) || i.deleting));
   if (!cur) return { kind: 'notFound' };
   return { kind: 'form', mode: 'edit', tripId: cur.tripId, editable, actions, notice };

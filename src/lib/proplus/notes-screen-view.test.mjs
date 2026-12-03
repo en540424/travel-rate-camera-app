@@ -282,8 +282,16 @@ test('保存の結果が分からない間（saveUnknown）は、書けない・
   assert.deepEqual(list, { kind: 'ready', tripId: 1, editable: false, actions: NONE, notice: 'saveUnknown' });
   const edit = S.resolveNoteEdit({ ...editBase, saveUnknown: true, access: 'full', loadStatus: { status: 'ok' }, tripId: 1, noteId: id, notes: s.notes });
   assert.deepEqual(edit, { kind: 'form', mode: 'edit', tripId: 1, editable: false, actions: NONE, notice: 'saveUnknown' });
+  // 追加：書ける人には入力欄の無い空のフォームでなく、理由の案内だけ（writeBlocked）。見るだけの人は saveUnknown でも denied（書けない人に「保存を止めています」と案内しない）
   const create = S.resolveNoteEdit({ ...editBase, saveUnknown: true, access: 'full', loadStatus: { status: 'ok' }, tripId: 1, noteId: null, notes: s.notes });
-  assert.deepEqual(create, { kind: 'form', mode: 'create', tripId: 1, editable: false, actions: NONE, notice: 'saveUnknown' }, '追加の途中の入力を畳まない');
+  assert.deepEqual(create, { kind: 'writeBlocked', notice: 'saveUnknown' });
+  const createNoTrip = S.resolveNoteEdit({ ...editBase, saveUnknown: true, access: 'full', loadStatus: { status: 'ok' }, tripId: null, noteId: null, notes: s.notes });
+  assert.deepEqual(createNoTrip, { kind: 'writeBlocked', notice: 'saveUnknown' }, '旅行が無くても理由が先');
+  for (const saveUnknown of [false, true]) {
+    for (const tripId of [null, 1]) {
+      assert.deepEqual(S.resolveNoteEdit({ ...editBase, saveUnknown, access: 'read_only', loadStatus: { status: 'ok' }, tripId, noteId: null, notes: s.notes }), { kind: 'denied' }, 'read_only の追加は denied');
+    }
+  }
   assert.equal(S.canEditNotes('full', { status: 'ok' }, false, true), false);
   assert.equal(S.canEditNotes('full', { status: 'ok' }, false, false), true);
   assert.equal(S.WRITE_NOTICE_KEYS.saveUnknown, 'proplus.notes.saveUnknown');
@@ -401,8 +409,10 @@ function flowDeps(over = {}) {
   const seen = { errors: [], log: [], busy: [] };
   const deps = {
     gate: F.createBusyGate(),
+    deferral: F.createLeaveDeferral(),
     isFocused: () => true,
     fallbackError: tJa('proplus.error.saveFailed'),
+    unavailableError: tJa('proplus.error.tripGone'),
     leaveOnSuccess: true,
     onBusy: (b) => seen.busy.push(b),
     onErrors: (e) => { seen.errors = e; },
@@ -578,7 +588,7 @@ test('静的：メモの画面は access を案内の部品へ渡すだけ・app
     // 保存の入力・結果の分岐は純粋関数。画面は ops を直接組まず、並べ替えの計画・eventId の正規化もしない
     assert.equal(/noteOps\b/.test(src), false, `${name}: noteOps を直接使わず build*Op を通す`);
     assert.equal(/\b(planNoteMove|normalizeEventId|moveNote|updateNote|addNote)\b/.test(src), false, `${name}: 計画・正規化は core`);
-    assert.equal(/\bapply\(\s*(?!build(Save|Pin|Move|Remove)Op\()/.test(src), false, `${name}: apply へ渡すのは build*Op の結果だけ`);
+    assert.equal(/\bflow\.run\(\s*(?!build(Save|Pin|Move|Remove)Op\()/.test(src), false, `${name}: flow.run へ渡すのは build*Op の結果だけ`);
     assert.equal(/useState\(\s*false\s*\)\s*;[^\n]*\bbusy\b|\[busy, setBusy\]/.test(src), false, `${name}: 二重の押下は useApplyFlow の門`);
   }
   assert.match(SCREENS['notes.tsx'], /resolveNotesScreen/);
@@ -594,12 +604,12 @@ test('静的：画面の結線（削除は deleting を保つ・保存は戻る�
   const list = stripComments(SCREENS['notes.tsx']);
   const hook = stripComments(HOOK);
   // 中①：削除の保存の間は deleting を立て、残る時に戻す。resolveNoteEdit へ渡す
-  assert.match(edit, /onStart: \(\) => onDeleting\(true\)/);
-  assert.match(edit, /onStay: \(\) => onDeleting\(false\)/);
-  assert.match(edit, /resolveNoteEdit\(\{[^}]*\bnotes: data\.notes, deleting,\s*\}\)/, 'deleting は状態をそのまま渡す（定数にしない）');
-  assert.match(edit, /const \[deleting, setDeleting\] = useState\(false\)/);
-  assert.match(edit, /onDeleting=\{setDeleting\}/);
-  assert.match(edit, /leaveOnSuccess: true, onLeave: leave/);
+  assert.match(edit, /flow\.run\(buildRemoveOp\(noteId\), \{ leaveOnSuccess: true, intent: 'delete' \}\)/, '削除の保存の間は flow が deleting を立てる');
+  assert.match(edit, /resolveNoteEdit\(\{[^}]*\bnotes: data\.notes, deleting: flow\.deleting,\s*\}\)/, 'deleting は flow の値をそのまま渡す（定数にしない）');
+  assert.match(edit, /flow=\{flow\}/, '流れ（門・理由・deleting）は、フォームを畳む親が持つ');
+  assert.match(edit, /flow\.run\(buildSaveOp\(\{ noteId, tripId, draft, events: data\.events \}\), \{ leaveOnSuccess: true, requireTripId: mode === 'create' \? tripId : null \}\)/);
+  assert.match(hook, /onStart: opts\.intent === 'delete' \? \(\) => setDeleting\(true\) : undefined/);
+  assert.match(hook, /onStay: opts\.intent === 'delete' \? \(\) => setDeleting\(false\) : undefined/);
   // 小1：前面の確かめは hook が navigation.isFocused() を渡す
   assert.match(hook, /isFocused: \(\) => navigation\.isFocused\(\)/);
   assert.match(hook, /createBusyGate\(\)/);
@@ -636,7 +646,6 @@ test('静的：画面の結線（削除は deleting を保つ・保存は戻る�
   assert.match(edit, /if \(!controls\.saveEnabled\) return;/);
   assert.match(edit, /noteFormControls\(\{ mode, editable, actions, busy: flow\.busy, draft, original \}\)/);
   assert.match(edit, /buildSaveOp\(\{ noteId, tripId, draft, events: data\.events \}\)/);
-  assert.match(edit, /apply\(buildRemoveOp\(noteId\)\)/);
   assert.match(edit, /\{controls\.showBody && \(controls\.asText \?/);
   assert.match(edit, /\{controls\.asText \? \(/);
   // 一覧：行の操作は view の結果（null なら出さない）をそのまま結ぶ。上へ・下へは、それぞれの計画を渡す
@@ -645,8 +654,8 @@ test('静的：画面の結線（削除は deleting を保つ・保存は戻る�
   assert.match(list, /\{up !== null && \([\s\S]*?action\.up'[\s\S]*?onPress=\{\(\) => move\(up\)\}/);
   assert.match(list, /\{down !== null && \([\s\S]*?action\.down'[\s\S]*?onPress=\{\(\) => move\(down\)\}/);
   assert.match(list, /\{view\.showAdd && <PrimaryButton/);
-  assert.match(list, /apply\(buildPinOp\(row\.note, data\.events\)\)/);
-  assert.match(list, /apply\(buildMoveOp\(plan\)\)/);
+  assert.match(list, /flow\.run\(buildPinOp\(row\.note, data\.events\)\)/);
+  assert.match(list, /flow\.run\(buildMoveOp\(plan\)\)/);
   assert.match(list, /\{view\.items\.map\(renderItem\)\}/);
   // 削除は確認（取り消しと、削除の2択）を経る。確認の文は、添付があれば件数つき
   assert.match(edit, /Alert\.alert\(/);
