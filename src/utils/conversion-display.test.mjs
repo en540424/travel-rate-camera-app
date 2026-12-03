@@ -20,7 +20,7 @@ const { formatTranslationPrice } = await import('../components/live-text/transla
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
 const { APP_LANGUAGES, translate } = await import('../i18n/i18n-core.ts');
 
-const { planConversionDisplay, readDisplayHome, formatConversionAmount, formatConversionRateLine, shownConversion, smartCameraMode, smartCameraLabels } = core;
+const { conversionText, conversionListTitle, smartCameraToggleLabels, planConversionDisplay, readDisplayHome, formatConversionAmount, formatConversionRateLine, shownConversion, smartCameraMode, smartCameraLabels } = core;
 
 const ja = (key, params) => translate(DICTIONARIES, 'ja', key, params);
 const JA_LABELS = { noConversion: ja('home.noConversion'), rateUnset: ja('converter.rateUnset') };
@@ -355,17 +355,16 @@ test('§6-2 前後比較：翻訳タブ（換算の出る・出ない／額／�
       for (const amount of AMOUNTS) {
         const label = `${local} ${String(rate)} × ${amount}`;
         const before = OLD.formatTranslationPrice(amount, oldConv);
-        const after = formatTranslationPrice(amount, conv);
+        const after = formatTranslationPrice(amount, conv, 'liveTranslation', ja);
         equal(after.foreign, before.foreign, label);
-        // 「約」は部品が辞書のキーで付ける
-        const afterJpy = after.home != null ? ja('smartCamera.approxJpy', { amount: after.home }) : null;
+        // 「約」は辞書のキーで付く（純粋関数 conversionText が作る。部品は出すだけ）
+        const afterJpy = after.home.resolved ? after.home.text : null;
         equal(afterJpy, before.jpy, label);
+        equal(after.home.text, before.jpy ?? ja('converter.rateUnset'), label);
         // 写真翻訳の組み立て
-        const afterPhoto =
-          after.home != null
-            ? ja('photoTranslation.price.jpyWrap', { jpy: ja('smartCamera.approxJpy', { amount: after.home }) })
-            : ja('photoTranslation.price.noRate');
-        equal(afterPhoto, OLD.photoText(before), label);
+        const afterPhoto = formatTranslationPrice(amount, conv, 'photo', ja);
+        equal(afterPhoto.foreign, before.foreign, label);
+        equal(afterPhoto.home.text, OLD.photoText(before), label);
       }
     }
   }
@@ -374,21 +373,24 @@ test('§6-2 前後比較：翻訳タブ（換算の出る・出ない／額／�
 
 test('§6-2 前後比較：写真翻訳の見本の文字列（「$12.50（約¥2,038）」・レート未設定の時の「（レート未設定）」）', () => {
   const conv = shownConversion(plan('USD', 'JPY', 163));
-  const price = formatTranslationPrice(12.5, conv);
+  const price = formatTranslationPrice(12.5, conv, 'photo', ja);
   equal(price.foreign, '$12.50');
-  equal(price.home, '¥2,038');
-  equal(ja('photoTranslation.price.jpyWrap', { jpy: ja('smartCamera.approxJpy', { amount: price.home }) }), '（約¥2,038）');
+  deepEqual(price.home, { text: '（約¥2,038）', resolved: true });
+  deepEqual(formatTranslationPrice(12.5, conv, 'liveTranslation', ja).home, { text: '約¥2,038', resolved: true });
   const noRate = shownConversion(plan('USD', 'JPY', 0));
-  equal(formatTranslationPrice(12.5, noRate).home, null);
-  equal(ja('photoTranslation.price.noRate'), '（レート未設定）');
+  deepEqual(formatTranslationPrice(12.5, noRate, 'photo', ja).home, { text: '（レート未設定）', resolved: false });
+  deepEqual(formatTranslationPrice(12.5, noRate, 'liveTranslation', ja).home, { text: 'レート未設定', resolved: false });
 });
 
 test('§6-2 前後比較：翻訳タブは額が 0 以下になる時 null（スマートカメラは出す）という今の違いを残す', () => {
   const conv = shownConversion(plan('USD', 'JPY', 150));
-  equal(formatTranslationPrice(0, conv).home, null);
-  equal(formatTranslationPrice(-1, conv).home, null);
+  deepEqual(formatTranslationPrice(0, conv, 'liveTranslation', ja).home, { text: 'レート未設定', resolved: false });
+  deepEqual(formatTranslationPrice(-1, conv, 'photo', ja).home, { text: '（レート未設定）', resolved: false });
   equal(formatConversionAmount(0, conv, { requirePositive: false }), '¥0');
   equal(formatConversionAmount(-1, conv, { requirePositive: false }), '¥-150');
+  // スマートカメラの面は、0 も負も「有限なら出す」（今と同じ）
+  deepEqual(conversionText(0, conv, 'smartCamera', ja), { text: '約¥0', resolved: true });
+  deepEqual(conversionText(-1, conv, 'smartCamera', ja), { text: '約¥-150', resolved: true });
 });
 
 test('意図した変更（R-GX09-4）：レート＝Infinity は、今は「約¥0」・新は「レート未設定」。レートの行も落ちない', () => {
@@ -500,4 +502,86 @@ test('新しいキー：13言語すべてにあり、{currency} を受けるキ�
     }
     equal(translate(DICTIONARIES, lang, 'smartCamera.toggle.on.home', { currency: 'USD' }).includes('USD'), true, lang);
   }
+});
+
+// ─── 表示の文字列（画面は組み立てず、conversionText の出力を出すだけ・検品 U1-1） ──────────────────
+
+const SURFACES = ['smartCamera', 'liveTranslation', 'photo'];
+
+test('conversionText：換算の表示を出さない（conversion が null）時は、どの面でも null（行ごと出さない）', () => {
+  for (const surface of SURFACES) {
+    equal(conversionText(12.5, null, surface, ja), null, surface);
+    equal(conversionText(0, null, surface, ja), null, surface);
+  }
+});
+
+test('conversionText 全組：33通貨の基準通貨 × 現地通貨(7) × レート × 額 × 面 × 13言語で、文は「辞書の包み」＋基準通貨の書式の額だけ（円の書式・「約」の直書きが混ざらない）', () => {
+  let n = 0;
+  for (const language of APP_LANGUAGES) {
+    const tr = (key, params) => translate(DICTIONARIES, language, key, params);
+    for (const home of CURRENCY_CODES) {
+      for (const local of SEVEN) {
+        if (local === home) continue;
+        for (const rate of [0.0073, 150]) {
+          const conv = shownConversion(plan(local, home, rate));
+          ok(conv != null && conv.kind === 'show');
+          for (const amount of AMOUNTS) {
+            for (const surface of SURFACES) {
+              n += 1;
+              const value = amount * rate;
+              const finite = Number.isFinite(value);
+              const positive = surface === 'smartCamera' ? finite : finite && value > 0;
+              const got = conversionText(amount, conv, surface, tr);
+              let expected;
+              if (positive) {
+                const approx = tr('smartCamera.approxJpy', { amount: formatHomeAmount(value, home) });
+                expected = { text: surface === 'photo' ? tr('photoTranslation.price.jpyWrap', { jpy: approx }) : approx, resolved: true };
+              } else {
+                expected = { text: tr(surface === 'photo' ? 'photoTranslation.price.noRate' : 'converter.rateUnset'), resolved: false };
+              }
+              deepEqual(got, expected, `${language} ${home}←${local} ${rate} × ${amount} ${surface}`);
+            }
+          }
+        }
+      }
+    }
+  }
+  ok(n > 100_000, String(n));
+  console.log(`conversionText 全組 ${n} 件`);
+});
+
+test('conversionText：no_rate（レート未設定）の面ごとの文。額は出さず、「¥NaN」にならない', () => {
+  const none = shownConversion(plan('USD', 'JPY', 0));
+  equal(none.kind, 'no_rate');
+  deepEqual(conversionText(12.5, none, 'smartCamera', ja), { text: 'レート未設定', resolved: false });
+  deepEqual(conversionText(12.5, none, 'liveTranslation', ja), { text: 'レート未設定', resolved: false });
+  deepEqual(conversionText(12.5, none, 'photo', ja), { text: '（レート未設定）', resolved: false });
+  for (const surface of SURFACES) for (const language of APP_LANGUAGES) {
+    const text = conversionText(12.5, none, surface, (k, p) => translate(DICTIONARIES, language, k, p)).text;
+    ok(!/NaN|Infinity|undefined/.test(text), `${language} ${surface}`);
+  }
+});
+
+test('conversionText：日本語×円の見本（約¥2,038・（約¥2,038）・円以外の基準通貨は「約$…」で円の記号が出ない）', () => {
+  const yen = shownConversion(plan('USD', 'JPY', 163));
+  deepEqual(conversionText(12.5, yen, 'smartCamera', ja), { text: '約¥2,038', resolved: true });
+  deepEqual(conversionText(12.5, yen, 'photo', ja), { text: '（約¥2,038）', resolved: true });
+  const usd = shownConversion(plan('JPY', 'USD', 0.0065));
+  const got = conversionText(1000, usd, 'smartCamera', ja);
+  equal(got.text, `約${formatHomeAmount(6.5, 'USD')}`);
+  ok(!got.text.includes('¥'));
+});
+
+test('conversionListTitle：基準通貨が円は今の見出し、円以外は {currency} 入り（通貨コードは部品に書かない）', () => {
+  equal(conversionListTitle(shownConversion(plan('USD', 'JPY', 150)), ja), '見えている価格（円換算）');
+  equal(conversionListTitle(shownConversion(plan('JPY', 'USD', 0.0065)), ja), '見えている価格（USD換算）');
+  equal(conversionListTitle(shownConversion(plan('JPY', 'EUR', 0)), ja), '見えている価格（EUR換算）');
+});
+
+test('smartCameraToggleLabels：換算なし（null）は翻訳だけ、円は今のキー、円以外は {currency} 入り', () => {
+  deepEqual(smartCameraToggleLabels(null), smartCameraLabels('translate', 'JPY'));
+  deepEqual(smartCameraToggleLabels(shownConversion(plan('USD', 'JPY', 150))), smartCameraLabels('both', 'JPY'));
+  deepEqual(smartCameraToggleLabels(shownConversion(plan('USD', 'JPY', 0))), smartCameraLabels('both', 'JPY'));
+  deepEqual(smartCameraToggleLabels(shownConversion(plan('JPY', 'USD', 0.0065))), smartCameraLabels('both', 'USD'));
+  deepEqual(smartCameraToggleLabels(shownConversion(plan('JPY', 'USD', 0.0065))).params, { currency: 'USD' });
 });

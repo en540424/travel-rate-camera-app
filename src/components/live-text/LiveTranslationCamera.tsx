@@ -76,7 +76,7 @@ import { useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
 import { useRateLabels } from '@/hooks/use-rate-labels';
-import { type ShownConversion, formatConversionRateLine } from '@/utils/conversion-display-core';
+import { type ConversionText, type ShownConversion, conversionListTitle, formatConversionRateLine } from '@/utils/conversion-display-core';
 
 /** 認識の間隔(ms) */
 const LIVE_TRANSLATION_INTERVAL_MS = 800;
@@ -127,8 +127,8 @@ type PriceRow = {
   /** 訳した時の商品名の原文 */
   original: string | null;
   foreign: string;
-  /** 基準通貨での換算（「約」付き）。レート未設定ならnull */
-  jpy: string | null;
+  /** 基準通貨での換算の文（「約」付き・レート未設定は「レート未設定」の文） */
+  home: ConversionText;
 };
 
 export function LiveTranslationCamera({
@@ -304,14 +304,14 @@ export function LiveTranslationCamera({
           const hasTranslation = translatedName != null && translatedName !== entry.label;
           const description = entry.description != null ? (translate(entry.description) ?? entry.description) : null;
           return entry.amounts.map((amount, index) => {
-            const price = formatTranslationPrice(amount, conversion);
+            const price = formatTranslationPrice(amount, conversion, 'liveTranslation', t);
             return {
               id: `${entry.id}#${index}`,
               name: hasTranslation ? translatedName : entry.label,
               description,
               original: hasTranslation ? entry.label : null,
               foreign: price.foreign,
-              jpy: price.home != null ? t('smartCamera.approxJpy', { amount: price.home }) : null,
+              home: price.home,
             };
           });
         });
@@ -524,8 +524,8 @@ export function LiveTranslationCamera({
                     <ThemedText style={styles.priceStripForeign} numberOfLines={1}>
                       {row.foreign}
                     </ThemedText>
-                    <ThemedText style={row.jpy != null ? styles.priceStripJpy : styles.priceStripNoRate} numberOfLines={1}>
-                      {row.jpy ?? t('converter.rateUnset')}
+                    <ThemedText style={row.home.resolved ? styles.priceStripJpy : styles.priceStripNoRate} numberOfLines={1}>
+                      {row.home.text}
                     </ThemedText>
                   </View>
                 ))}
@@ -559,7 +559,7 @@ export function LiveTranslationCamera({
         <View style={styles.listCard}>
           <View style={styles.listTitleRow}>
             <ThemedText style={styles.listTitle}>
-              {conversion.home === 'JPY' ? t('liveTranslation.list.prices') : t('liveTranslation.list.pricesHome', { currency: conversion.home })}
+              {conversionListTitle(conversion, t)}
             </ThemedText>
             <ThemedText style={styles.listRate}>{formatConversionRateLine(conversion, rateLabels)}</ThemedText>
           </View>
@@ -582,8 +582,8 @@ export function LiveTranslationCamera({
               </View>
               <View style={styles.priceListAmount}>
                 <ThemedText style={styles.priceListForeign}>{row.foreign}</ThemedText>
-                <ThemedText style={row.jpy != null ? styles.priceListJpy : styles.priceListNoRate}>
-                  {row.jpy ?? t('converter.rateUnset')}
+                <ThemedText style={row.home.resolved ? styles.priceListJpy : styles.priceListNoRate}>
+                  {row.home.text}
                 </ThemedText>
               </View>
             </View>

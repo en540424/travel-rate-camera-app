@@ -26,7 +26,7 @@ import {
 } from '@/lib/live-text-core';
 import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
-import { type ShownConversion, formatConversionAmount, smartCameraLabels, smartCameraMode } from '@/utils/conversion-display-core';
+import { type ConversionText, type ShownConversion, conversionText, smartCameraToggleLabels } from '@/utils/conversion-display-core';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
 import { formatForeign } from '@/utils/format';
 
@@ -57,7 +57,8 @@ type DisplayRow = {
   primary: string;
   secondary: string | null;
   price: string | null;
-  jpy: string | null;
+  /** 換算の文。換算の表示を出さない旅行・文字の行は null（行ごと出さない） */
+  home: ConversionText | null;
 };
 
 export function SmartCameraLayer({
@@ -117,13 +118,12 @@ export function SmartCameraLayer({
         : undefined;
     const hasTranslation = translated != null && translated !== '' && translated !== original;
     if (entry.kind === 'price') {
-      const home = conversion == null ? null : formatConversionAmount(entry.amount, conversion, { requirePositive: false });
       return {
         id: entry.id,
         primary: hasTranslation ? translated : (original ?? t('liveTranslation.price.unnamed')),
         secondary: hasTranslation ? original : null,
         price: formatForeign(entry.amount, currency),
-        jpy: home != null ? t('smartCamera.approxJpy', { amount: home }) : null,
+        home: conversionText(entry.amount, conversion, 'smartCamera', t),
       };
     }
     return {
@@ -131,7 +131,7 @@ export function SmartCameraLayer({
       primary: hasTranslation ? translated : entry.text,
       secondary: hasTranslation ? entry.text : null,
       price: null,
-      jpy: null,
+      home: null,
     };
   });
 
@@ -143,10 +143,7 @@ export function SmartCameraLayer({
   const showHint = active && rows.length === 0 && scannerStatus === 'scanning';
 
   // 切り替え・案内の文言は形で選ぶ（この層は翻訳を出す形でだけ作られる。換算だけの形は U4）
-  const labels = smartCameraLabels(
-    smartCameraMode({ translate: true, conversion: conversion?.kind ?? null }) === 'both' ? 'both' : 'translate',
-    conversion?.home ?? 'JPY',
-  );
+  const labels = smartCameraToggleLabels(conversion);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={handleLayout}>
@@ -218,10 +215,10 @@ export function SmartCameraLayer({
                       <ThemedText style={styles.foreign} numberOfLines={1}>
                         {row.price}
                       </ThemedText>
-                      {/* 換算の行：換算の表示を出さない旅行（conversion が null）では出さない */}
-                      {conversion != null && (
-                        <ThemedText style={row.jpy != null ? styles.jpy : styles.noRate} numberOfLines={1}>
-                          {row.jpy ?? t('converter.rateUnset')}
+                      {/* 換算の行：換算の表示を出さない旅行（home が null）では出さない */}
+                      {row.home != null && (
+                        <ThemedText style={row.home.resolved ? styles.jpy : styles.noRate} numberOfLines={1}>
+                          {row.home.text}
                         </ThemedText>
                       )}
                     </View>

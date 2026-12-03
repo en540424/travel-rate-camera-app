@@ -139,3 +139,55 @@ export function smartCameraLabels(mode: 'both' | 'translate', home: CurrencyCode
     params: { currency: home },
   };
 }
+
+/**
+ * スマートカメラの層が使う切り替え・案内の文言。この層は翻訳を出す形でだけ作られる（換算だけの形は U4）。
+ * 換算あり（show・no_rate）なら翻訳と換算の形、無し（null）なら翻訳だけの形。基準通貨が無い時の既定は円の文言
+ * （画面側に通貨コードを書かない）
+ */
+export function smartCameraToggleLabels(conversion: ShownConversion | null): SmartCameraLabels {
+  const mode = smartCameraMode({ translate: true, conversion: conversion?.kind ?? null });
+  return smartCameraLabels(mode === 'both' ? 'both' : 'translate', conversion?.home ?? 'JPY');
+}
+
+// MARK: - 表示の文字列（画面は組み立てず、ここで作った文字列を出すだけ・GX-09 U1 の検品の指摘 U1-1）
+
+/** 辞書を引く関数（アプリの `t` と同じ形。画面の部品が渡す） */
+export type ConversionTranslate = (key: MessageKey, params?: Readonly<Record<string, string | number>>) => string;
+
+/**
+ * 換算の表示の面。額が 0 以下の時の扱いと、文の包み方が違う：
+ * - `smartCamera`：有限なら出す（0 も出す）・「約¥2,038」／「レート未設定」
+ * - `liveTranslation`：額が正の時だけ出す・「約¥2,038」／「レート未設定」
+ * - `photo`：額が正の時だけ出す・「（約¥2,038）」／「（レート未設定）」
+ */
+export type ConversionSurface = 'smartCamera' | 'liveTranslation' | 'photo';
+
+export type ConversionText = {
+  /** 画面に出す文（「約」・括弧・「レート未設定」を含む） */
+  text: string;
+  /** 額を書けたか（false は「レート未設定」の文。見た目を変える） */
+  resolved: boolean;
+};
+
+/**
+ * 1つの価格に付ける換算の文。換算の表示を出さない（conversion が null）時は null（行ごと出さない）。
+ * 額を書けない時（レート未設定・額が不正）は「レート未設定」の文。「約」は辞書のキー（`smartCamera.approxJpy`）で付ける
+ */
+export function conversionText(
+  amount: number,
+  conversion: ShownConversion | null,
+  surface: ConversionSurface,
+  tr: ConversionTranslate,
+): ConversionText | null {
+  if (conversion == null) return null;
+  const home = formatConversionAmount(amount, conversion, { requirePositive: surface !== 'smartCamera' });
+  if (home == null) return { text: tr(surface === 'photo' ? 'photoTranslation.price.noRate' : 'converter.rateUnset'), resolved: false };
+  const approx = tr('smartCamera.approxJpy', { amount: home });
+  return { text: surface === 'photo' ? tr('photoTranslation.price.jpyWrap', { jpy: approx }) : approx, resolved: true };
+}
+
+/** カメラ翻訳の「見えている価格」の一覧の見出し。基準通貨が円なら今の文、円以外は `{currency}` 入りの文 */
+export function conversionListTitle(conversion: ShownConversion, tr: ConversionTranslate): string {
+  return conversion.home === 'JPY' ? tr('liveTranslation.list.prices') : tr('liveTranslation.list.pricesHome', { currency: conversion.home });
+}

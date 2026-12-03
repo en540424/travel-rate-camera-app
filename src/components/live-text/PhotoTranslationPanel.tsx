@@ -58,15 +58,11 @@ function PriceLine({ amounts, conversion }: { amounts: readonly number[]; conver
   return (
     <View style={styles.priceLine}>
       {amounts.map((amount, index) => {
-        const price = formatTranslationPrice(amount, conversion);
+        const price = formatTranslationPrice(amount, conversion, 'photo', t);
         return (
           <View key={`${index}:${amount}`} style={styles.priceChip}>
             <ThemedText style={styles.priceForeign}>{price.foreign}</ThemedText>
-            <ThemedText style={price.home != null ? styles.priceJpy : styles.priceNoRate}>
-              {price.home != null
-                ? t('photoTranslation.price.jpyWrap', { jpy: t('smartCamera.approxJpy', { amount: price.home }) })
-                : t('photoTranslation.price.noRate')}
-            </ThemedText>
+            <ThemedText style={price.home.resolved ? styles.priceJpy : styles.priceNoRate}>{price.home.text}</ThemedText>
           </View>
         );
       })}
