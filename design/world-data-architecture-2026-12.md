@@ -24,6 +24,7 @@
 
 | 第2.5版 | 2026-12-04 | 第2.5版（2026-12-04）：W-09（為替の取得）の独立検品〈commit `014bb67`：条件つき合格・重大0〉の反映。**§番号は変えていない**。直した節：§4-3（為替の自動取得用の書き込み `setActiveTripAutoRate` ＝使用中・アーカイブなしの条件を足した。既にある `setTripAutoRate` は変えない）・§4-7-3・§4-7-6（実装した妥当性の確認の規則・境目・目安が無い時）・§4-7-7（新：古い取得日時は上書きしない。境目）・§4-10（同意の読み方を厳密に：版は一致・`acceptedAt` は未来を通さない）。応答の `status`・`next_update_after` を読まない理由は §4-6 |
 | 第2.6版 | 2026-12-04 | 第2.6版（2026-12-04）：W-09 の確認の検品〈commit `b243dc5`：新中 2・新小 8〉の反映。**§番号は変えていない**。足した節：§4-7-7（保存済みのスナップショットは古さを見ずに旅行へ書く・保存済みに無い通貨は `no_pair`＝**今の動きを書いた**。決めていない）・§4-9（通信の最中の同意の読み直しで、置き場が読めなかった時の扱い：取り消しと区別し、試みを残す）・§4-10（設定の書き方：同意の欄と定期更新の欄を別々に書く。生の値を壊さない）・§4-3（旅行へ書く直前に相手が変わった時は失敗にしない `trip_changed`） |
+| 第2.7版 | 2026-12-04 | 第2.7版（2026-12-04）：W-10a（画面の状態の純粋関数・通信しない反映・画面の操作）の追記。**§番号は変えていない**。足した節：§4-14（画面の状態の関数 `fx-screen-core`・契機 `stored` の通信しない反映・画面の操作 `useFxActions`・辞書のキーと日本語の案・本単位で決めたこと・決めていない点）。既存の文は消していない |
 
 第2.1版（W-06 の独立検品の反映）→ 直した節：
 
@@ -791,6 +792,167 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 - **T-FX-7（Web の往復・指摘7）**：localStorage に v8 の欄（記録の4欄・旅行の7欄）を持つ行を置き、`use-history.web.ts` の `loadAll` → `persistAll`、`use-all-history.web.ts` の `loadAllHistory` → `persistHistory`、`use-trips.ts` の `loadAll` → `persistAll` を流した後、全欄が同じ（`deepEqual`）。`loadAllTrips`（読み取りだけ）も7欄を返す
 - **T-FX-8（新 Build の書き手の不変条件・INV-21）**：SQL の実行：旅行（手動・自動・国内・R3 の状態）を作り、§4-3 の全関数と `updateTrip`・C2 の関数を、引数（組の一致・不一致・国内への変更・`v` なし）を変えて任意の順で流す（乱数の種を固定した列を複数）。各段の後で ①`rate_mode='auto' AND manual_rate <> 0` の行が、流す前から R3 だった行（旧 Build の状態）以外に無い ②6列が「全部 NULL」か「全部 NOT NULL」 ③`rate_mode` が 'auto' でない行の6列が NULL ④`updateTrip({ base_currency })`・`updateTrip({ manual_rate })` を自動の行に流すと `changes = 0` で行が同じ。Web の同じ名前の関数にも同じ列を流す
 - **T-FX-9（組が違う値を使わない・INV-22）**：§7-7 の全行（旧 Build が書き得る L・H・`manual_rate` の組）を `resolveTripRate` に渡し、表の「新 Build の読み方」と一致する。加えて性質テスト：L・H・6列・`manual_rate`・`rate_mode` を乱数で作った全部の行で、`auto_rate_local ≠ base_currency` または `auto_rate_home ≠ normalizeHomeCurrency(target_currency)`（生の `target_currency` ではなく正規化した H）の時に `provenance.source === 'auto' && rate > 0` にならない
+
+### 4-14. 画面の状態の関数・通信しない反映・画面の操作（第2.7版・W-10a）
+
+画面（W-10b：`trip-edit.tsx`・`rate-setup.tsx`／W-10c：為替の画面・辞書）が使う**土台**。画面・辞書は本単位では触らない。値（日付・出所・レート・日数）は**生のまま**返し、文は辞書のキー（`fx.*`）で返す。
+
+**(1) 画面の状態の関数 `src/lib/fx/fx-screen-core.ts`（純粋。import は `lib/fx` の core・`lib/plan-tier-core`・`utils/home-currency-core`・`constants/currencies` の型だけ）**
+
+| 小単位 | 関数 | 決めたこと |
+|---|---|---|
+| a 出所の行 | `describeProvenance`・`describeTripProvenance` | 手動・自国（L=H）・自動（出所と取得日）・自動で値なし・「前の値」。**14日超の値は「使える」にしない**（`usable=false`）。7日超は確認済みの時だけ使える。手動へ切り替える道・手入力の道は常に出す |
+| b 同意 | `describeConsentPrompt`・`consentRecordFor` | 版が古い同意は「更新」の文で取り直す。定期更新の選択肢は Pro+ だけ。同意の記録は版＝`FX_CONSENT_VERSION`・`acceptedAt`＝今（ISO） |
+| c 設定 | `describeSettings` | 無料版・Web の本番では節を出さない（無料版は案内だけ）。定期更新は Pro+ かつ同意ありの時だけ操作できる。プランが下がった時・定期更新が止まった時の文 |
+| d 再取得と結果 | `describeRefetch`・`readRefreshResult`・`isNotifyingTrigger` | ボタンは `shouldFetch('manual', …)` と同じ判断で、**無料版・同意なしには出さない**。押せる最短の時刻は max(最後の成功＋1時間, 最後の試み＋60秒)。**知らせるのは画面が要求した契機が `manual`・`create` の時だけ**（`launch`・`foreground`・`stored` は失敗も更新も出さない）。`not_newer`・`trip_changed` は失敗の文にしない。手動の押下が、動いていた自動の取得に合流して `skipped/not_due` を受けた時は `fx.result.notRunRetry`（もう一度押す案内） |
+| e 確認 | `describeConfirm`・`describeConfirmOutcome`・`describeTripUpdateFailure` | 確認の間は**「新しい値を使っている」と見せない**（`newValueInUse=false`）。「使う」は取得できる環境・14日以内の時だけ押せる。「今のまま」「手動で入れる」は常に押せる。反映の失敗の記録は、**使用中の自動の旅行の id と一致する時だけ**出す |
+| f R3 | `describeMixedBanner` | 自動の旅行に手入力の値がある（`manualEnteredWhileAuto`）時、「自動に戻す」「手動のまま使う」を出す。「自動に戻す」は取得できない環境では押せない |
+| g 自動の旅行の編集（土台） | `isAutoTrip`・`describeTripEditRate`・`canSaveTripEdit`・`buildTripEditFields`・`describeLocalChange`・`describeEditOutcome`・`suggestedManualRate` | 「自動の旅行」＝`rateModeOf(rate_mode)==='auto'`（R3 を含む）。自動の旅行の保存は手動の列（`manual_rate`・`base_currency`）を送らず、レートの条件を canSave に入れない。**L を変える時は値を必ず消し**（`changeAutoTripLocalCurrency(id, 新L, null)`）、そのあと契機 `stored` で保存済みのスナップショットから入れ直す（INV-11）。保存の関数が null を返したら `fx.edit.brokenValue` |
+| h 作成の流れ | `pairValueForCreate`・`describeCreateFlow` | 自動の旅行の作成の値は、保存済みのスナップショットから `pairFromSnapshot`＋古さ＋目安との差で作る（14日超は使わない・目安から外れる値は確認を先に）。取得に失敗しても**手動で入力する道は常に残る** |
+
+- `FX_KEYS`（定数のキー表。型は文字列）・`FX_KEY_LIST`・`FX_FAILURE_KEYS`（失敗として見せてよい文のキー）。全組み合わせの試験（設定・作成＝27×(48+20)＝1,836 通りほか）で、例外 0・返したキーが表にあること・上の規則を確かめる。
+- 手動→自動の確認（`describeSwitchToAuto`）は**旅行の `manual_rate` を読まない**（`.manual_rate` を読んでよいファイルは W-07 の許可リストで固定）。「前に入力したレート」は、許可された画面が `manualRate` として渡す。
+
+**(2) 通信しない反映（契機 `stored`・`runFxStored`）**
+
+- 目的：端末に保存してあるスナップショットを、**通信せずに**、`planTripAutoApply` と同じ判断で使用中の自動の旅行へ入れる（L を変えた後・値のない自動の旅行・作成の直後・再起動の後）。
+- 入口は2つ：①`runFxRefresh` の**間隔の内側で `not_due` になる所**（設定・プランが契機に合い、同意もある時）→ 結果は `{status:'skipped', reason:'not_due', stored?}`。`stored`（`{snapshot, tripUpdate, updatedTripIds}`）は**何かを判断した時だけ**付く（付かない時は従来と同じ結果）。②`runFxStored(deps, {tier})`（契機 `stored`。`FxRefreshTrigger = FxTrigger | 'stored'`。`FxTrigger` と 19,008 通りの表は変えない）。`use-fx` の `useFx()` は今までどおり `tier` と `refresh` だけを返し、`refresh('stored')` が②を呼ぶ。
+- **門は取得と同じ**：Web の本番（`available`）・プランが Pro 以上・設定が読める・同意が現行の版で有効。**無料版・同意なし・Web の本番では 0 回書く**。書く直前に同意をもう一度読み、取り消されていたら書かない。
+- **動かさないもの**：通信・kv の最後の試み・失敗の回数・次に試す時刻（`fx_state_v1`）・`fx_snapshot_v1`・`onFetchStart`・`conversion_history`・`exchange_rates`。`stored` の失敗は kv にも store の `tripUpdateFailure` にも残さない。
+- 古さ（`planStoredApply`）：**14日超（`unavailable`）は書かない**（`skipped/snapshot_unusable`）。7日超〜14日は書く（旅行のレートの解決が確認を求める）。取得経路（`planTripAutoApply`）は変えていない。
+- 同時実行：`stored` の実行は取得とは別の単一飛行。互いに、呼ばれた時点で動いているほうの完了を待ってから動く（待ち合いの輪を作らない）。
+- **最初の `not_due`（Pro の起動・前面復帰・定期更新 off など）では反映しない**（§4-4：Pro の自動の旅行の値が変わるのは、作成・手動の再取得・（Pro+ の）定期更新の時だけ）。
+
+**(3) 画面の操作 `src/lib/fx/fx-actions-core.ts`・`src/hooks/use-fx-actions.ts`（`useFxActions()`。`.native`・`.web` の別ファイルは作らない）**
+
+| 操作 | 内容 |
+|---|---|
+| `readView()` | 保存してある設定・状態・スナップショットの要約を返す（同意の状態は `present`／`outdated`／`none`／`unreadable`） |
+| `saveConsent({periodicUpdate?})` | 版＝`FX_CONSENT_VERSION`・`acceptedAt`＝今（ISO）で書く。Web の本番・無料版では書かない。`periodicUpdate` は Pro+ の時だけ書く。定期更新だけ書く操作は同意の欄を壊さない |
+| `revokeConsent()` | 同意を消す（どのプラン・端末でも可）。旅行・記録・スナップショットは消さない |
+| `setPeriodicUpdate(on)` | Pro+ かつ取得できる環境の時だけ |
+| `decideConfirm('use'｜'keep'｜'manual')` | 「使う」は **W-08 `setTripAutoRate`**（非使用中の旅行にも書ける）で書く。取得の経路の `setActiveTripAutoRate` は使わない。取得できる環境・同意あり・値の形・14日以内を書く前に確かめ、0件（false）は `changed`。**確認待ちは成功・失敗・例外のどれでも必ず消す** |
+
+画面は `fx-storage-core`・`fx-service`・`use-fx-deps*`・`fx-actions-core` を import しない（静的試験で固定：`use-fx-actions` から取り込める名前は `useFxActions` だけ）。
+
+**(4) 辞書のキー（W-10c が 13 言語へ入れる。下の日本語は案。`{…}` は値の差し込み）**
+
+| キー | 日本語の案 |
+|---|---|
+| `fx.notice.reference` | 為替レートは参考値です。実際の両替・支払いのレートとは異なります。 |
+| `fx.notice.usage` | 自動で取得したレートは、旅行の支出の換算にだけ使います。 |
+| `fx.attribution.frankfurter` | 為替データ：Frankfurter（欧州中央銀行などの公表値） |
+| `fx.attribution.ecb` | 為替データ：欧州中央銀行（ECB）の参照レート |
+| `fx.provenance.manual` | 手動で入力したレート |
+| `fx.provenance.domestic` | 自国の通貨なのでレートは不要です |
+| `fx.provenance.auto` | 自動取得（{provider}・{date}） |
+| `fx.provenance.autoMissing` | 自動取得のレートがまだありません |
+| `fx.provenance.previousValue` | 前に入力したレート（1 {local} = {rate} {home}） |
+| `fx.provider.frankfurter` | Frankfurter |
+| `fx.provider.ecb` | 欧州中央銀行 |
+| `fx.provider.mock` | 開発用のダミー |
+| `fx.provider.unknown` | 出所不明 |
+| `fx.state.fresh` | 最新です |
+| `fx.state.stale` | 少し古いレートです |
+| `fx.state.needsConfirmation` | 古いレートです。確認が必要です |
+| `fx.state.unavailable` | 古すぎるため使えません |
+| `fx.staleNotice.stale` | このレートは {days} 日前のものです。 |
+| `fx.staleNotice.needsConfirmation` | このレートは {days} 日前のものです。使う前に確認してください。 |
+| `fx.staleNotice.unavailable` | このレートは {days} 日以上前のもので、使えません。再取得するか、手動で入力してください。 |
+| `fx.staleNotice.use` | 古いことを承知で使う |
+| `fx.consent.title` | 為替レートの自動取得 |
+| `fx.consent.body` | 為替レートを取得するため、通貨の組み合わせなどの情報を取得元のサーバーへ送ります。撮影した画像や支出の内容は送りません。いつでも取り消せます。 |
+| `fx.consent.updated` | 説明の内容が更新されました。もう一度ご確認のうえ、同意してください。 |
+| `fx.consent.accept` | 同意する |
+| `fx.consent.decline` | 同意しない |
+| `fx.consent.periodic` | 自動で定期的に更新する（Pro+） |
+| `fx.settings.title` | 為替レートの自動取得 |
+| `fx.settings.freeGuide` | 為替レートの自動取得は Pro 以上で使えます。 |
+| `fx.settings.autoFetch` | 為替レートを自動で取得する |
+| `fx.settings.periodic` | 定期的に自動更新する |
+| `fx.settings.periodicProPlusOnly` | 定期的な自動更新は Pro+ で使えます。 |
+| `fx.settings.lastFetch` | 最後の取得：{time} |
+| `fx.settings.nextAuto` | 次の自動更新：{time}以降 |
+| `fx.settings.provider` | 取得元：{provider} |
+| `fx.settings.status.ok` | 取得できています |
+| `fx.settings.status.failed` | 前回の取得に失敗しました |
+| `fx.settings.status.none` | まだ取得していません |
+| `fx.settings.planDropped` | プランが変わったため、自動取得は使えません。保存済みのレートはそのまま残ります。 |
+| `fx.settings.periodicStopped` | プランが変わったため、定期的な自動更新を止めました。 |
+| `fx.settings.revoke` | 同意を取り消す |
+| `fx.refetch.button` | 最新のレートを取得 |
+| `fx.refetch.fetching` | 取得中… |
+| `fx.refetch.wait` | {time}以降に再取得できます |
+| `fx.refetch.askConsent` | 取得するには、同意が必要です |
+| `fx.refetch.freeGuide` | 自動取得は Pro 以上で使えます |
+| `fx.result.updated` | レートを更新しました |
+| `fx.result.storedApplied` | 保存してあるレートを使いました |
+| `fx.result.noUpdate` | 新しいレートはありませんでした |
+| `fx.result.interrupted` | 旅行が切り替わったため、更新を見送りました |
+| `fx.result.notApplied` | レートを旅行に反映しませんでした |
+| `fx.result.needsConfirm` | 前回と大きく違うレートです。確認してください |
+| `fx.result.applyFailed` | レートを旅行に反映できませんでした |
+| `fx.result.fetchFailed` | レートを取得できませんでした。しばらくしてからお試しください |
+| `fx.result.notRunRetry` | 別の更新が動いていました。もう一度押してください |
+| `fx.result.withinInterval` | 少し前に更新したばかりです。{time}以降にお試しください |
+| `fx.result.needsConsent` | 取得するには、同意が必要です |
+| `fx.result.needsPlan` | 自動取得は Pro 以上で使えます |
+| `fx.confirm.surge` | 新しいレートは前回から大きく変わっています（1 {local} = {rate} {home}）。 |
+| `fx.confirm.implausible` | 新しいレートは、目安から大きく外れています（1 {local} = {rate} {home}）。 |
+| `fx.confirm.useNew` | 新しいレートを使う |
+| `fx.confirm.keep` | 今のまま使う |
+| `fx.confirm.dismiss` | 閉じる |
+| `fx.confirm.manual` | 手動で入力する |
+| `fx.confirm.done` | 新しいレートを使います |
+| `fx.confirm.changed` | 旅行の状態が変わったため、反映しませんでした |
+| `fx.confirm.notAllowed` | 今は使えません（プランまたは同意をご確認ください） |
+| `fx.confirm.invalid` | このレートは使えません |
+| `fx.confirm.unusable` | 古すぎるレートのため使えません |
+| `fx.confirm.writeError` | 保存できませんでした。もう一度お試しください |
+| `fx.failure.tripUpdate` | 前回、レートを旅行へ反映できませんでした |
+| `fx.switch.toAutoConfirm` | 自動に切り替えます。前に入力したレート（1 {local} = {rate} {home}）は使わなくなります。 |
+| `fx.switch.toManual` | 手動で入力する |
+| `fx.mixed.title` | このレートは手動で入力されています（前の版のアプリで入力された可能性があります） |
+| `fx.mixed.backToAuto` | 自動に戻す |
+| `fx.mixed.keepManual` | 手動のまま使う |
+| `fx.edit.autoSummary` | レートは自動で取得します（{local} → {home}） |
+| `fx.edit.toRateSetup` | レートの設定へ |
+| `fx.edit.localChangeConfirm` | 現地通貨を変えると、今のレートは消えます。よろしいですか？ |
+| `fx.edit.localChangeRefetch` | 現地通貨を変えました。保存してあるレートから入れ直します |
+| `fx.edit.toDomestic` | 自国の通貨のため、レートは不要です |
+| `fx.edit.notFound` | 旅行が見つかりませんでした |
+| `fx.edit.rateLocked` | この旅行のレートは、ここでは変えられません |
+| `fx.edit.notApplied` | 保存できませんでした |
+| `fx.edit.invalidAutoRate` | 自動の旅行のレートの値が正しくありません |
+| `fx.edit.brokenValue` | 保存してあるレートの値が壊れています。再取得するか、手動で入力してください |
+| `fx.create.freeGuide` | 自動取得は Pro 以上で使えます。レートを手動で入力してください |
+| `fx.create.fetch` | レートを自動で取得 |
+| `fx.create.fetching` | 取得中… |
+| `fx.create.useValue` | このレートを使う（1 {local} = {rate} {home}・{date}） |
+| `fx.create.confirmFirst` | 目安から外れているため、先に確認してください |
+| `fx.create.failed` | レートを取得できませんでした |
+| `fx.create.noPair` | この通貨の組み合わせは、保存してあるレートにありません |
+| `fx.create.unusable` | 保存してあるレートが古すぎて使えません |
+| `fx.create.enterManually` | レートを手動で入力する |
+
+**(5) 本単位で決めたこと（設計が黙っていた点）**
+
+1. 通信しない反映の古さ：**14日超だけ書かない**（7日超〜14日は書く）。設計の §4-7-7（保存済みは古さを見ずに書く）は取得経路の話で、変えていない。
+2. 通信しない反映は**間隔の内側の `not_due` と契機 `stored` だけ**。Pro の起動・前面復帰・定期更新 off の最初の `not_due` では書かない（§4-4）。
+3. L を変えた後の入れ直しは、**値を必ず消してから**保存済みから作る（古い L の値を新しい L に残さない：INV-11）。
+4. 確認の「使う」の書き込みは `setTripAutoRate`（W-08）。取得経路の `setActiveTripAutoRate`（使用中の旅行だけ）は使わない。確認待ちは失敗・例外でも必ず消す。
+5. `FxStorage.readConsentStatus()` を足した（同意の状態を `present`／`outdated`／`none`／`unreadable` に分ける。版の違う同意＝「更新」の文のため）。
+6. 画面が知らせるかは**画面が要求した契機**で決める（`manual`・`create` だけ）。結果の `trigger` ではない。
+
+**(6) 設計が決めていなかった・本単位でも決めていない点（Human または後の単位）**
+
+- **取得に失敗した後に、保存済みのスナップショットで値のない自動の旅行を埋めるか**。今は埋めない（失敗の後は `stored` を呼ばない）。作成の画面（W-10b）が `refresh('stored')` を呼ぶかで変わる。
+- 7日超〜14日の保存済みの値を、確認なしに旅行へ書いてよいか（今は書き、レートの解決が確認を求める）。
+- `stored` の失敗（書けなかった）をユーザーに知らせるか（今は kv にも store にも残さない＝知らせない）。
+- 辞書の文言（上の日本語は案。法務・表示の確認は W-10c）。
+- 「手動→自動」の切り替えで、旅行へ値を入れる契機（`switchTripToAuto` に値を渡す作り方は `pairValueForCreate` と同じ）。
+
+**(7) 今の利用者への影響**：なし。`src` の画面・辞書・DB の定義・マイグレーションは変えていない。新しい関数・hook を呼ぶ画面はまだ無い。`runFxRefresh` の `not_due`（間隔の内側）で、Pro 以上・同意あり・使用中が自動の旅行の時に限り、**保存済みのスナップショットが旅行へ入ることがある**（通信は増えない。同意を取る画面がまだ無いので、今の利用者の端末では同意が無く、実際には起きない）。`conversion_history`・`exchange_rates` は書かない。
 
 ## 5. Pro+ の旅行データ（PP-02 の拡張・PP-03〜PP-07・PP-08・PP-12〜PP-16 のデータ）
 
