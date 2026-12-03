@@ -12,6 +12,7 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { getOcrLanguagesForCurrency } from '@/config/ocr-languages';
 import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
+import type { ShownConversion } from '@/utils/conversion-display-core';
 
 export interface CameraPreviewProps {
   currency: CurrencyCode;
@@ -31,7 +32,7 @@ export interface CameraPreviewProps {
    */
   active?: boolean;
   /**
-   * スマートカメラ（かざすだけで翻訳・円換算を表示）。iOSのみ。nullなら出さない（JPY旅行など）。
+   * スマートカメラ（かざすだけで翻訳・換算を表示）。iOSのみ。nullなら出さない（翻訳の無い旅行など）。
    * 価格OCR・保存フロー（読み取るボタン）は置き換えない。
    */
   smartCamera?: SmartCameraOptions | null;
@@ -43,10 +44,10 @@ export type SmartCameraOptions = {
   enabled: boolean;
   onToggle: () => void;
   /**
-   * 換算に使うレート（1外貨あたりの円）。**null＝換算の行を出さない**（基準通貨が円でない旅行。`yenOnlyConversionEnabled`）。
-   * `rate`（保存・残額の計算に使う基準通貨の単位の値）とは別に渡す：円の記号で出す層には円の時だけ渡す
+   * 換算の表示（`planConversionDisplay` が出すと決めた物。レート・基準通貨を含む）。**null＝換算の行を出さない**。
+   * `rate`（保存・残額の計算に使う値）とは別に渡す：層は保存用の `rate` を直接使わない
    */
-  conversionRate: number | null;
+  conversion: ShownConversion | null;
 };
 
 // zoom（expo-cameraのzoomプロップ、0〜1）と表示倍率（1.0x〜3.0x）の対応。
@@ -249,7 +250,7 @@ export function CameraPreview({
         {smartCamera != null && isLiveTextPlatformSupported && (
           <SmartCameraLayer
             currency={currency}
-            rate={smartCamera.conversionRate}
+            conversion={smartCamera.conversion}
             sourceLanguage={smartCamera.sourceLanguage}
             targetLanguage={smartCamera.targetLanguage}
             enabled={smartCamera.enabled}

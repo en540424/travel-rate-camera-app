@@ -25,7 +25,6 @@ const {
   buildTranslationPriceEntries,
   extractTranslationPrices,
   groupLinesIntoBlocks,
-  resolveTripPriceConversion,
   updateTrackedLines,
 } = core;
 
@@ -52,24 +51,8 @@ function trackTwice(lines, start = 1000) {
 const FULL = { x: 0, y: 0, width: 1, height: 1 };
 const LIVE_OPTIONS = { maxEntries: 6, maxTextLength: 80, minHits: 2, visibleRegion: FULL };
 
-test('旅行の通貨・レート', async (t) => {
-  await t.test('外貨の旅行は通貨とレートを使う', () => {
-    assert.deepEqual(resolveTripPriceConversion({ base_currency: 'USD', manual_rate: 163 }), {
-      currency: 'USD',
-      rate: 163,
-    });
-  });
-  await t.test('レート未設定（0・null・NaN）は0（円換算を出さず「レート未設定」）', () => {
-    for (const manual_rate of [0, null, undefined, Number.NaN, -1]) {
-      assert.equal(resolveTripPriceConversion({ base_currency: 'EUR', manual_rate })?.rate, 0, String(manual_rate));
-    }
-  });
-  await t.test('国内（JPY）の旅行・旅行なしは円換算しない', () => {
-    assert.equal(resolveTripPriceConversion({ base_currency: 'JPY', manual_rate: 1 }), null);
-    assert.equal(resolveTripPriceConversion(null), null);
-    assert.equal(resolveTripPriceConversion(undefined), null);
-  });
-});
+// 旅行の通貨・レートの3つの試験は GX-09 U1 で、試験の対象の関数ごと消えた。
+// 同じ意味の試験が `src/utils/conversion-display.test.mjs` の「§4-4 の表」の試験にある。
 
 test('円換算の金額（1 USD = ¥163.00の例）', () => {
   assert.equal(jpy(prices('Classic Burger $12.50', 'USD')[0], 163), 2038);
