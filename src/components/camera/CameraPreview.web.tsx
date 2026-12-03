@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import type { CurrencyCode } from '@/constants/currencies';
 import { useT } from '@/i18n';
+import type { ShownConversion } from '@/utils/conversion-display-core';
 
 export interface CameraPreviewProps {
   currency: CurrencyCode;
@@ -22,7 +23,7 @@ export interface CameraPreviewProps {
     targetLanguage: string;
     enabled: boolean;
     onToggle: () => void;
-    conversionRate: number | null;
+    conversion: ShownConversion | null;
   } | null;
 }
 

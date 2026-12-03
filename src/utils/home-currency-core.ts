@@ -86,17 +86,6 @@ export function isDomesticTrip(
 }
 
 /**
- * 円だけを前提にした換算の表示（スマートカメラの「約¥」・翻訳タブの「約¥」とレートの行）を出してよいか。
- * 基準通貨が円の時だけ真。**旅行なしは基準通貨が円なので真**（呼ぶ側が `activeTrip ? tripHomeCurrency(activeTrip) : 'JPY'` を渡す）。
- * 円以外の基準通貨の旅行では、この表示は円の記号で基準通貨の単位の額を出してしまう（USD の $7.30 が「About ¥7」になる）ので、
- * 換算の行・額・レートの行を出さない（設計書 gx05 §12-2 S9「対応するまで出さない」）。スマートカメラ・翻訳そのものは出す。
- * 3つの入口（index.tsx のスマートカメラ・translation.tsx の換算・LiveTranslationCamera のレートの行）がこの1つを通る。
- */
-export function yenOnlyConversionEnabled(home: unknown): boolean {
-  return home === 'JPY';
-}
-
-/**
  * 記録が国内か（記録の通貨＝記録の基準通貨）。記録の基準通貨は読み出し時に付いた `home_currency`（§11 C1）。
  * 基準通貨が円の記録（既存の記録はすべて）では、今の `record.currency === 'JPY'` と同じ値
  */

@@ -1505,24 +1505,6 @@ export function placeOverlayLabels(
 /** 価格の数値（現地通貨）を返す抽出関数。`extractTranslationPrices`を部分適用したもの */
 export type PriceAmountExtractor = (text: string) => number[];
 
-/** 旅行の通貨・レート（1現地通貨あたりの円）。レート未設定は0 */
-export type TripPriceConversion<C extends string = string> = { currency: C; rate: number };
-
-/**
- * 翻訳ページで円換算に使う旅行の通貨・レート。保存と同じ`trips.manual_rate`を使い、為替の取得はしない。
- * 旅行が無い・国内（JPY）の旅行ではnull（円換算を出さない）。
- */
-export function resolveTripPriceConversion<C extends string>(
-  trip: { base_currency: C; manual_rate: number | null | undefined } | null | undefined,
-): TripPriceConversion<C> | null {
-  if (trip == null || trip.base_currency === 'JPY') return null;
-  const rate = trip.manual_rate;
-  return {
-    currency: trip.base_currency,
-    rate: typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? rate : 0,
-  };
-}
-
 /** 行に書かれている通貨（記号・単位・通貨コード）。`NT$`は台湾ドルとして`$`より先に見る */
 function detectCurrencyMarkers(text: string, tripCurrency: string): Set<string> {
   const found = new Set<string>();

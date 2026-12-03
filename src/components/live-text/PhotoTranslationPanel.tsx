@@ -3,16 +3,13 @@
 //
 // 写真は写真そのものの縦横比の枠（`FitPhoto`）で大きく出し、タップで全画面の拡大表示を開く
 // （拡大表示`PhotoZoomViewer`は翻訳画面のいちばん外側に置く。ここはタップを`onOpenPhoto`で伝えるだけ）。
-// 写真に写った価格には、旅行の通貨・レートでの円換算を添える（原文・翻訳・コピーする文章には混ぜない）。
+// 写真に写った価格には、旅行の通貨・レートでの基準通貨への換算を添える（原文・翻訳・コピーする文章には混ぜない）。
 import { SymbolView } from 'expo-symbols';
 import { useMemo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { FitPhoto } from '@/components/fit-photo';
-import {
-  formatTranslationPrice,
-  type TranslationPriceConversion,
-} from '@/components/live-text/translation-price-format';
+import { formatTranslationPrice } from '@/components/live-text/translation-price-format';
 import { ThemedText } from '@/components/themed-text';
 import { ErrorMessage, GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
 import type { PhotoBlockTranslation, PhotoTranslationState } from '@/hooks/use-photo-translation';
@@ -21,6 +18,7 @@ import { canRetryPhotoTranslation, countPhotoTranslationProgress } from '@/lib/p
 import type { MemoTranslationErrorCode } from '@/lib/translation-types';
 import { type MessageKey, useT } from '@/i18n';
 import { color, radius, shadow, spacing } from '@/theme/tokens';
+import type { ShownConversion } from '@/utils/conversion-display-core';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
 
 const TRANSLATION_ERROR_MESSAGE_KEYS: Partial<Record<MemoTranslationErrorCode, MessageKey>> = {
@@ -43,8 +41,8 @@ export type PhotoTranslationPanelProps = {
   onSpeak?: (text: string) => void;
   isSpeaking: boolean;
   speakFailed: boolean;
-  /** 円換算に使う旅行の通貨・レート（国内・旅行なしはnull＝円換算を出さない） */
-  priceConversion: TranslationPriceConversion | null;
+  /** 換算の表示（`planConversionDisplay` が出すと決めた物。国内・旅行なしなどはnull＝換算を出さない） */
+  conversion: ShownConversion | null;
   /**
    * 写真のタップ（全画面の拡大表示を開く）。拡大表示は呼び出し側が画面のいちばん外側に置く
    * （ScrollViewの中でModalを開くと、TestFlight 1.0.0 (4) の実機で開かなかったため。`PhotoZoomViewer`参照）
@@ -55,7 +53,7 @@ export type PhotoTranslationPanelProps = {
 const EMPTY_BLOCKS: PhotoBlockTranslation[] = [];
 
 /** 「$12.50（約¥2,038）」の並び。レート未設定なら「（レート未設定）」 */
-function PriceLine({ amounts, conversion }: { amounts: readonly number[]; conversion: TranslationPriceConversion }) {
+function PriceLine({ amounts, conversion }: { amounts: readonly number[]; conversion: ShownConversion }) {
   const t = useT();
   return (
     <View style={styles.priceLine}>
@@ -64,8 +62,10 @@ function PriceLine({ amounts, conversion }: { amounts: readonly number[]; conver
         return (
           <View key={`${index}:${amount}`} style={styles.priceChip}>
             <ThemedText style={styles.priceForeign}>{price.foreign}</ThemedText>
-            <ThemedText style={price.jpy != null ? styles.priceJpy : styles.priceNoRate}>
-              {price.jpy != null ? t('photoTranslation.price.jpyWrap', { jpy: price.jpy }) : t('photoTranslation.price.noRate')}
+            <ThemedText style={price.home != null ? styles.priceJpy : styles.priceNoRate}>
+              {price.home != null
+                ? t('photoTranslation.price.jpyWrap', { jpy: t('smartCamera.approxJpy', { amount: price.home }) })
+                : t('photoTranslation.price.noRate')}
             </ThemedText>
           </View>
         );
@@ -85,7 +85,7 @@ export function PhotoTranslationPanel({
   onSpeak,
   isSpeaking,
   speakFailed,
-  priceConversion,
+  conversion,
   onOpenPhoto,
 }: PhotoTranslationPanelProps) {
   const t = useT();
@@ -93,12 +93,12 @@ export function PhotoTranslationPanel({
 
   // 段落ごとの価格（原文から読む。翻訳の進み具合とは関係なく、読み取った時点から出す）
   const blockPrices = useMemo(() => {
-    if (priceConversion == null) return null;
-    const { currency } = priceConversion;
+    if (conversion == null) return null;
+    const currency = conversion.local;
     return annotatePhotoBlockPrices(blocks, (text) =>
       extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency)),
     );
-  }, [blocks, priceConversion]);
+  }, [blocks, conversion]);
 
   if (state.phase === 'idle') {
     return (
@@ -238,8 +238,8 @@ export function PhotoTranslationPanel({
                     {block.original}
                   </ThemedText>
                 )}
-                {priceConversion != null && amounts.length > 0 && (
-                  <PriceLine amounts={amounts} conversion={priceConversion} />
+                {conversion != null && amounts.length > 0 && (
+                  <PriceLine amounts={amounts} conversion={conversion} />
                 )}
               </View>
             );

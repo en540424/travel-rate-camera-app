@@ -18,8 +18,6 @@ const SRC = fileURLToPath(new URL('..', import.meta.url));
 /** まだ `formatJpy(` を直接呼んでよいファイル（src からの相対パス）と、置き換える工程 */
 const PENDING = {
   'utils/format.ts': '定義（formatHomeAmount の円の分岐）',
-  'components/live-text/SmartCameraLayer.tsx': 'GX-09（S9：訪日客の換算はそれまで出さない）',
-  'components/live-text/translation-price-format.ts': 'GX-09（S9）',
 };
 
 function walk(dir, out = []) {
@@ -42,7 +40,6 @@ test('formatJpy( を直接呼ぶファイルは、置き換え待ちの表のフ
 /** まだ `formatRate(` を直接呼んでよいファイル */
 const PENDING_RATE = {
   'utils/format.ts': '定義（formatTripRate の円の分岐）',
-  'components/live-text/LiveTranslationCamera.tsx': 'GX-09（S9：翻訳の価格の換算）',
 };
 
 /** 画面・部品（src/app・src/components）で、まだ `¥` を直書きしてよいファイル（コメントは数えない） */
