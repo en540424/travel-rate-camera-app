@@ -1144,6 +1144,7 @@ export const ja = {
   'aiTranslate.text.translating': 'AIで翻訳しています…',
   'aiTranslate.text.serviceUnavailable': 'AIテキスト翻訳は現在使えません。通常の翻訳（端末内・無料）をお使いください。',
   'aiTranslate.text.regionUnavailable': '今いる国・地域では、AI翻訳を使えません（AIの提供元が対応していない地域のため）。通常の翻訳（端末内・無料）をお使いください。',
+  'aiTranslate.selfUnsupported': 'この表示の言語には、AI翻訳がまだ対応していません。通常の翻訳（端末内・無料）をお使いください。',
   'aiTranslate.voice.heading': 'リアルタイム音声',
   'aiTranslate.voice.status': '状態：{phase}',
   'aiTranslate.voice.statusRemaining': '状態：{phase}・この回の残り {remaining}',

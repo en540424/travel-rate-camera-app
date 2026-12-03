@@ -25,11 +25,15 @@ import { getLanguageDisplayName } from '@/config/translation-language-names';
 import { useProPlusAccess } from '@/hooks/use-proplus';
 import { useVoiceSession } from '@/hooks/use-voice-session';
 import { useT, type MessageKey } from '@/i18n';
+import { useAppLanguage } from '@/i18n';
 import { hasAiConsent, saveAiConsent } from '@/lib/ai/ai-consent';
 import { getAiGateway } from '@/lib/ai/ai-gateway-client';
+import {
+  AI_RELAY_CAPS_NOW, aiPartnerChoices, aiSelfLanguage, aiWayPair, effectiveAiPartner, initialAiPartner, shouldStopVoiceOnLanguageChange, toAiWire, type AiWay,
+} from '@/lib/ai/ai-language-core';
 import { AI_SPEECH_IDLE, aiSpeechPressAction, aiSpeechReducer, isAiSpeechActive, type AiSpeechEvent } from '@/lib/ai/ai-speech-core';
 import {
-  AI_PARTNER_LANGS, countChars, DEFAULT_TEXT_MAX_CHARS, describeAiError, describeClosedReason, describeVoiceIssue, formatDurationMs, formatQuota, languagePair, mergeQuota,
+  countChars, DEFAULT_TEXT_MAX_CHARS, describeAiError, describeClosedReason, describeVoiceIssue, formatDurationMs, formatQuota, languagePair, mergeQuota,
   keepIdempotencyKey, shouldRecheckService, shouldRetryText, speechForResult, textAvailability, textRetryDelayMs, speechVoiceCode, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type AiRegionStatus, type VoicePhase,
 } from '@/lib/ai/ai-translation-core';
 import { openExternalUrl } from '@/lib/proplus/device-services';
@@ -60,8 +64,18 @@ export default function AiTranslateScreen() {
   // 以前は押すと「準備中」のエラーが出るだけで、存在しない送信先への同意も求めていた）。模擬（開発の Build）と本物の中継では今までどおり
   const offered = gateway.kind !== 'unconfigured';
   const [consent, setConsent] = useState<boolean | null>(null);
-  const [direction, setDirection] = useState<AiDirection>('from_ja');
-  const [partner, setPartner] = useState('en');
+  // 自分の言語＝表示言語。向きは「自分 → 相手」「相手 → 自分」の選択（way）と、相手の言語の選択（uiPartner）。
+  // 中継へ送る direction・partner は、毎回 toAiWire で決める（GX-10 の前は、片方が日本語の組だけ。§4-6）
+  const self = aiSelfLanguage(useAppLanguage());
+  const [way, setWay] = useState<AiWay>('self_to_partner');
+  const [chosenPartner, setUiPartner] = useState(() => initialAiPartner(self));
+  const uiPartner = effectiveAiPartner(self, chosenPartner);
+  const partnerChoices = aiPartnerChoices(self, AI_RELAY_CAPS_NOW);
+  const wire = toAiWire(self, uiPartner, way);
+  // wire が null（pt・id・GX-10 の前の組）の時も落とさず、既定の値で描く（送らないので値は使われない。型と既存の行を保つため）
+  const direction: AiDirection = wire?.direction ?? 'from_ja';
+  const partner: string = wire?.partnerLang ?? 'en';
+  const aiBlocked = wire == null;
   const [text, setText] = useState('');
   // 結果は、訳した時の向き・言語・原文と一緒に持つ（訳した後に向きや欄を変えても、表示と読み上げが結果と食い違わない）
   const [result, setResult] = useState<{ text: string; source: string; direction: AiDirection; partner: string } | null>(null);
@@ -81,6 +95,13 @@ export default function AiTranslateScreen() {
     onQuota: (m) => setQuota((q) => mergeQuota(q, { voiceRemainingMs: m.remaining_user_ms, periodEnd: m.period_end })),
   });
   const voice = session.voice;
+  // 音声の会話を始めた時の自分の言語。会話の最中に表示言語が変わった時（再接続は最新の direction・partner で open するため、
+  // 向きが黙って逆になる／使えない組で続く）・使えない組（aiBlocked）になった時は、会話を止める。チップを変えただけでは止めない（会話中はチップが押せない）
+  const startedSelfRef = useRef<string | null>(null);
+  const stopVoice = session.stop;
+  useEffect(() => {
+    if (shouldStopVoiceOnLanguageChange({ phase: voice.phase, startedSelf: startedSelfRef.current, self, blocked: aiBlocked })) stopVoice();
+  }, [voice.phase, self, aiBlocked, stopVoice]);
   // release では実機で確かめるまで音声を出さない（開発の build と模擬の中継では状態を確かめられる）
   const voiceReady = AI_VOICE_CAPTURE_READY || __DEV__;
   // 同じ本文の再送は同じキー（サーバーで二重に消費されない）。本文が変わったら新しいキー
@@ -129,6 +150,7 @@ export default function AiTranslateScreen() {
   }
 
   async function translate() {
+    if (aiBlocked) return;
     const req = { text, direction, partnerLang: partner };
     const errs = validateTextRequest(req, t);
     if (errs.length) { Alert.alert(t('aiTranslate.alert.invalid.title'), errs.join('\n')); return; }
@@ -204,8 +226,10 @@ export default function AiTranslateScreen() {
   }
 
   function startVoice() {
+    if (aiBlocked) return;
     if (!consent) { setError('consent_required'); return; }
     stopSpeech();
+    startedSelfRef.current = self;
     void session.start();
   }
 
@@ -240,13 +264,26 @@ export default function AiTranslateScreen() {
         </SectionCard>
       )}
 
+      {/* 向き：自分が ja の時は今のキー（日本語 → 相手／相手 → 日本語）。それ以外は「自分 → 相手」を言語の名前で出す */}
       <View style={pp.chips}>
-        <Chip label={t('aiTranslate.direction.fromJa')} selected={direction === 'from_ja'} onPress={() => { if (!voiceActive) { stopSpeech(); setDirection('from_ja'); } }} />
-        <Chip label={t('aiTranslate.direction.toJa')} selected={direction === 'to_ja'} onPress={() => { if (!voiceActive) { stopSpeech(); setDirection('to_ja'); } }} />
+        {self === 'ja' ? (
+          <>
+            <Chip label={t('aiTranslate.direction.fromJa')} selected={way === 'self_to_partner'} onPress={() => { if (!voiceActive) { stopSpeech(); setWay('self_to_partner'); } }} />
+            <Chip label={t('aiTranslate.direction.toJa')} selected={way === 'partner_to_self'} onPress={() => { if (!voiceActive) { stopSpeech(); setWay('partner_to_self'); } }} />
+          </>
+        ) : (
+          (['self_to_partner', 'partner_to_self'] as const).map((w) => {
+            const pair = aiWayPair(self, uiPartner, w);
+            return (
+              <Chip key={w} label={t('aiTranslate.result.pair', { source: getLanguageDisplayName(pair.source, t), target: getLanguageDisplayName(pair.target, t) })} selected={way === w} onPress={() => { if (!voiceActive) { stopSpeech(); setWay(w); } }} />
+            );
+          })
+        )}
       </View>
       <View style={pp.chips}>
-        {AI_PARTNER_LANGS.map((l) => <Chip key={l} label={getLanguageDisplayName(l, t)} selected={partner === l} onPress={() => { if (!voiceActive) { stopSpeech(); setPartner(l); } }} />)}
+        {partnerChoices.map((l) => <Chip key={l} label={getLanguageDisplayName(l, t)} selected={uiPartner === l} onPress={() => { if (!voiceActive) { stopSpeech(); setUiPartner(l); } }} />)}
       </View>
+      {aiBlocked && <Notice>{t('aiTranslate.selfUnsupported')}</Notice>}
 
       <ThemedText style={pp.h2}>{t('aiTranslate.text.heading')}</ThemedText>
       <FormInput
@@ -262,7 +299,7 @@ export default function AiTranslateScreen() {
       />
       {textGate.notice === 'region' && <Notice>{t('aiTranslate.text.regionUnavailable')}</Notice>}
       {textGate.notice === 'service' && <Notice>{t('aiTranslate.text.serviceUnavailable')}</Notice>}
-      <PrimaryButton title={t('aiTranslate.text.translate')} onPress={() => { Keyboard.dismiss(); void translate(); }} loading={busy} disabled={!usable || !textOffered || busy || n === 0} />
+      <PrimaryButton title={t('aiTranslate.text.translate')} onPress={() => { Keyboard.dismiss(); void translate(); }} loading={busy} disabled={!usable || !textOffered || busy || n === 0 || aiBlocked} />
       {busy && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('aiTranslate.text.translating')}</ThemedText>}
       {result && (
         <SectionCard>
@@ -319,7 +356,7 @@ export default function AiTranslateScreen() {
       {voiceActive ? (
         <SecondaryButton title={t('aiTranslate.voice.stop')} onPress={session.stop} disabled={voice.phase === 'draining'} />
       ) : (
-        <PrimaryButton title={t('aiTranslate.voice.start')} onPress={startVoice} disabled={!usable || !offered || !voiceReady} />
+        <PrimaryButton title={t('aiTranslate.voice.start')} onPress={startVoice} disabled={!usable || !offered || !voiceReady || aiBlocked} />
       )}
       {voice.playing && <GhostButton title={t('aiTranslate.voice.stopPlayback')} tone="primary" onPress={session.stopPlayback} />}
 

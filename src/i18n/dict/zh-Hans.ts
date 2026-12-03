@@ -1141,6 +1141,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'aiTranslate.text.translating': '正在用 AI 翻译…',
   'aiTranslate.text.serviceUnavailable': 'AI 文字翻译目前无法使用。请使用普通翻译（在设备上运行，免费）。',
   'aiTranslate.text.regionUnavailable': '当前所在的国家或地区无法使用 AI 翻译（AI 提供方不支持该地区）。请使用普通翻译（在设备上运行，免费）。',
+  'aiTranslate.selfUnsupported': '此显示语言暂不支持 AI 翻译。请使用普通翻译（在设备上运行，免费）。',
   'aiTranslate.voice.heading': '实时语音',
   'aiTranslate.voice.status': '状态：{phase}',
   'aiTranslate.voice.statusRemaining': '状态：{phase} · 本次剩余 {remaining}',

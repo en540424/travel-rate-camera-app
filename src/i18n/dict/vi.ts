@@ -1143,6 +1143,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'aiTranslate.text.translating': 'Đang dịch bằng AI…',
   'aiTranslate.text.serviceUnavailable': 'Dịch văn bản bằng AI hiện không dùng được. Hãy dùng dịch thông thường (trên thiết bị, miễn phí).',
   'aiTranslate.text.regionUnavailable': 'Không thể dùng dịch bằng AI ở quốc gia hoặc khu vực bạn đang ở hiện tại (do nhà cung cấp AI không hỗ trợ khu vực này). Hãy dùng dịch thông thường (trên thiết bị, miễn phí).',
+  'aiTranslate.selfUnsupported': 'Dịch bằng AI chưa hỗ trợ ngôn ngữ hiển thị này. Hãy dùng dịch thông thường (trên thiết bị, miễn phí).',
   'aiTranslate.voice.heading': 'Giọng nói thời gian thực',
   'aiTranslate.voice.status': 'Trạng thái: {phase}',
   'aiTranslate.voice.statusRemaining': 'Trạng thái: {phase} · còn lại {remaining} cho lượt này',

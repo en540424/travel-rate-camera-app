@@ -18,6 +18,7 @@
 | 第1版 | 2026-12-03 | 初版（HEAD `9fbd68f` を読んで作成。commit `d9d761f`） |
 | 第2版 | 2026-12-03 | 独立検品（条件つき合格）の指摘を直した。下の表 |
 | 第2版・実装の検品の指摘の反映 | 2026-12-03 | U1・U1b の実装（commit `5f366cb`・`5aea6c9`）への独立検品「条件つき合格」の指摘を直した。U1-1（画面の配線の検査が言い換えで抜ける）・U1b-1（他の通貨の行が隣の価格の品名・翻訳の対象になる）・U1b-2（普通の語と衝突する印で今の利用者の正しい値札が隠れる）。決めは §4-7 の「弱い印・強い印」「行を外す」、§5-2、§6-7、§7 の R-GX09-6・R-GX09-7、§8 の「残る点」。§6-7 の「今は隠して新が出す行」の数を 15 から **14** に直した（39行の見本での実測。15 は別の26行の見本の数） |
+| U6・U7 の実装 | 2026-12-04 | U6：訳先が表示言語になった時の読み上げ・言語の名前・案内・pt→pt-BR の識別子は U4・U5・U8 の実装と試験で済んでいる事を確かめ、試験の端末の一覧を2つ足した（実装の変更なし。`translation-notice.test.mjs` の「U6 の確認」）。U7：§4-6 の core（`ai-language-core.ts`）・画面（state は `way`・選択の相手・導いた `wire`/`direction`/`partner`/`aiBlocked`。`translate`・`startVoice` の先頭が `if (aiBlocked) return;`）・辞書 `aiTranslate.selfUnsupported`。**設計との違い**：①選択の相手の state（`chosenPartner`）を、表示言語の切り替えの後に前の選択が残らないよう `effectiveAiPartner` で選択肢に合わせてから `toAiWire` へ渡す（設計の `uiPartner` は、この合わせた値）②`AI_RELAY_CAPS_NOW`（`ja_pairs` の固定値）と `aiWayPair`（向きのチップの表示用）を足した③`useAppLanguage` は `useT` と別の import 文（`gx07g-screens.test.mjs` が `import { useT, type MessageKey } from '@/i18n';` の行を固定しているため） |
 
 **第2版で直した所（指摘 → 決め → 書いた所）**
 

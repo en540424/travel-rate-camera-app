@@ -1141,6 +1141,7 @@ export const th: Record<MessageKey, DictValue> = {
   'aiTranslate.text.translating': 'กำลังแปลด้วย AI…',
   'aiTranslate.text.serviceUnavailable': 'ตอนนี้ใช้การแปลข้อความด้วย AI ไม่ได้ โปรดใช้การแปลปกติ (บนอุปกรณ์ ฟรี)',
   'aiTranslate.text.regionUnavailable': 'ไม่สามารถใช้การแปลด้วย AI ในประเทศหรือภูมิภาคที่คุณอยู่ตอนนี้ได้ (เพราะผู้ให้บริการ AI ไม่รองรับภูมิภาคนี้) โปรดใช้การแปลปกติ (บนอุปกรณ์ ฟรี)',
+  'aiTranslate.selfUnsupported': 'การแปลด้วย AI ยังไม่รองรับภาษาที่แสดงนี้ โปรดใช้การแปลปกติ (บนอุปกรณ์ ฟรี)',
   'aiTranslate.voice.heading': 'เสียงแบบเรียลไทม์',
   'aiTranslate.voice.status': 'สถานะ: {phase}',
   'aiTranslate.voice.statusRemaining': 'สถานะ: {phase} · เหลือในรอบนี้ {remaining}',

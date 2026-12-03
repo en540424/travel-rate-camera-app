@@ -1141,6 +1141,7 @@ export const id: Record<MessageKey, DictValue> = {
   'aiTranslate.text.translating': 'Menerjemahkan dengan AI…',
   'aiTranslate.text.serviceUnavailable': 'Terjemahan teks AI saat ini tidak tersedia. Gunakan terjemahan biasa (di perangkat, gratis).',
   'aiTranslate.text.regionUnavailable': 'Terjemahan AI tidak dapat dipakai di negara atau wilayah tempat Anda berada sekarang (penyedia AI tidak mendukung wilayah tersebut). Gunakan terjemahan biasa (di perangkat, gratis).',
+  'aiTranslate.selfUnsupported': 'Terjemahan AI belum mendukung bahasa tampilan ini. Gunakan terjemahan biasa (di perangkat, gratis).',
   'aiTranslate.voice.heading': 'Suara real-time',
   'aiTranslate.voice.status': 'Status: {phase}',
   'aiTranslate.voice.statusRemaining': 'Status: {phase} · sisa sesi ini {remaining}',
