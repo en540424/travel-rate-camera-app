@@ -22,6 +22,9 @@ const T = 'src/lib/proplus';
 const PROJ = `${T}/apple-projection-core.ts`;
 const PROJT = `${T}/apple-projection-core.test.mjs`;
 const CONFIG = 'src/config/apple-companion.ts';
+const DEEP = 'src/lib/deep-link-core.ts';
+const NI = 'src/app/+native-intent.tsx';
+const DEEPT = 'src/lib/deep-link-core.test.mjs';
 
 /** @type {{ id: string, file: string, find: string, replace: string, tests: string[] }[]} */
 const MUTANTS = [
@@ -95,6 +98,67 @@ const MUTANTS = [
   { id: 'AW01-61 時計の直読み（Date.now）を入れる', file: PROJ, find: "const nowMs = now.getTime();\n  const untilMs", replace: "const nowMs = Date.now() * 0 + now.getTime();\n  const untilMs", tests: [PROJT] },
   { id: 'AW01-62 react-native を取り込む', file: PROJ, find: "import type { AppLanguage } from '@/i18n/i18n-core';", replace: "import type { AppLanguage } from '@/i18n/i18n-core';\nimport type { PlatformOSType } from 'react-native';\ntype UnusedPlatform = PlatformOSType;", tests: [PROJT] },
   { id: 'AW01-63 実行環境の時刻帯に頼る読み方（getHours）を入れる', file: PROJ, find: "const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00';", replace: "const get = (t: string) => (t === 'x' ? String(new Date(ms).getHours()) : parts.find((p) => p.type === t)?.value ?? '00');", tests: [PROJT] },
+  // ─── AW-02：外からの入口の表（deep-link-core.ts）と +native-intent.tsx ───
+  { id: "AW02-01 文字列でない入力を null にする（同じ値で返さない）", file: DEEP, find: "if (typeof path !== 'string') return path;", replace: "if (typeof path !== 'string') return null;", tests: [DEEPT] },
+  { id: "AW02-02 `/x/` の後ろの始まりを1つ手前にする", file: DEEP, find: "if (path.startsWith('/x/')) {\n      start = 3;", replace: "if (path.startsWith('/x/')) {\n      start = 2;", tests: [DEEPT] },
+  { id: "AW02-03 外の道でない入力を null にする", file: DEEP, find: "if (start < 0) return path;", replace: "if (start < 0) return null;", tests: [DEEPT] },
+  { id: "AW02-04 長さの上限を「以上」にする（2048文字ちょうどを捨てる）", file: DEEP, find: "if (path.length > MAX_EXTERNAL_PATH_LENGTH) return null;", replace: "if (path.length >= MAX_EXTERNAL_PATH_LENGTH) return null;", tests: [DEEPT] },
+  { id: "AW02-05 長さの上限を見ない", file: DEEP, find: "if (path.length > MAX_EXTERNAL_PATH_LENGTH) return null;", replace: "if (false) return null;", tests: [DEEPT] },
+  { id: "AW02-06 長さの上限の値を変える", file: DEEP, find: "export const MAX_EXTERNAL_PATH_LENGTH = 2048;", replace: "export const MAX_EXTERNAL_PATH_LENGTH = 4096;", tests: [DEEPT] },
+  { id: "AW02-07 scheme の大文字を許さない", file: DEEP, find: "OWN_SCHEMES.includes(m[1].toLowerCase())", replace: "OWN_SCHEMES.includes(m[1])", tests: [DEEPT] },
+  { id: "AW02-08 どの scheme でも外の道として扱う", file: DEEP, find: "OWN_SCHEMES.includes(m[1].toLowerCase())", replace: "true", tests: [DEEPT] },
+  { id: "AW02-09 scheme:///x/ の後ろの始まりをずらす", file: DEEP, find: "if (path.startsWith('/x/', k)) start = k + 3;", replace: "if (path.startsWith('/x/', k)) start = k + 2;", tests: [DEEPT] },
+  { id: "AW02-10 scheme://x/ の後ろの始まりをずらす", file: DEEP, find: "else if (path.startsWith('x/', k)) start = k + 2;", replace: "else if (path.startsWith('x/', k)) start = k + 1;", tests: [DEEPT] },
+  { id: "AW02-11 dev の scheme を認めない", file: DEEP, find: "[APPLE_EXTERNAL_LINK.schemes.prod, APPLE_EXTERNAL_LINK.schemes['dev-isolated']]", replace: "[APPLE_EXTERNAL_LINK.schemes.prod]", tests: [DEEPT] },
+  { id: "AW02-12 ctx が無い時に Pro+ の画面へ行く（偽の時だけ止める）", file: DEEP, find: "if (route.proPlus && ctx?.proPlusEnabled !== true) return HOME_ROUTE;", replace: "if (route.proPlus && ctx?.proPlusEnabled === false) return HOME_ROUTE;", tests: [DEEPT] },
+  { id: "AW02-13 Pro+ 不可の行き先をホームでなく null にする", file: DEEP, find: "if (route.proPlus && ctx?.proPlusEnabled !== true) return HOME_ROUTE;", replace: "if (route.proPlus && ctx?.proPlusEnabled !== true) return null;", tests: [DEEPT] },
+  { id: "AW02-14 フラグを見ない", file: DEEP, find: "if (route.proPlus && ctx?.proPlusEnabled !== true) return HOME_ROUTE;", replace: "if (false && ctx?.proPlusEnabled !== true) return HOME_ROUTE;", tests: [DEEPT] },
+  { id: "AW02-15 知らない外の道をホームへ送る", file: DEEP, find: "if (!route) return null;", replace: "if (!route) return HOME_ROUTE;", tests: [DEEPT] },
+  { id: "AW02-16 ハッシュを捨てない", file: DEEP, find: "const noHash = hash >= 0 ? rest.slice(0, hash) : rest;", replace: "const noHash = rest;", tests: [DEEPT] },
+  { id: "AW02-17 道の照合にクエリを含める", file: DEEP, find: "ROUTE_BY_PATH.get(q >= 0 ? noHash.slice(0, q) : noHash)", replace: "ROUTE_BY_PATH.get(noHash)", tests: [DEEPT] },
+  { id: "AW02-18 クエリの組の数を制限しない", file: DEEP, find: ".split('&', MAX_QUERY_PAIRS)", replace: ".split('&')", tests: [DEEPT] },
+  { id: "AW02-19 クエリの組の上限を33にする", file: DEEP, find: "const MAX_QUERY_PAIRS = 32;", replace: "const MAX_QUERY_PAIRS = 33;", tests: [DEEPT] },
+  { id: "AW02-20 同じキーを後の値で上書きする", file: DEEP, find: "if (known === undefined || wanted.has(known)) continue;", replace: "if (known === undefined) continue;", tests: [DEEPT] },
+  { id: "AW02-21 不正な値の後ろの同じキーを使う", file: DEEP, find: "else wanted.set(known, ''); // 形が合わない値は落とす（後ろの同じキーに入れ替えさせない）", replace: "else { /* 落とすだけ */ }", tests: [DEEPT] },
+  { id: "AW02-22 値の形を検査しない", file: DEEP, find: "if (validValue(known, value)) wanted.set(known, value);", replace: "if (true) wanted.set(known, value);", tests: [DEEPT] },
+  { id: "AW02-23 date：日が0を通す", file: DEEP, find: "d >= 1 && d <=", replace: "d >= 0 && d <=", tests: [DEEPT] },
+  { id: "AW02-24 date：月が0を通す", file: DEEP, find: "return mo >= 1 && mo <= 12", replace: "return mo >= 0 && mo <= 12", tests: [DEEPT] },
+  { id: "AW02-25 date：月が13を通す", file: DEEP, find: "return mo >= 1 && mo <= 12", replace: "return mo >= 1 && mo <= 13", tests: [DEEPT] },
+  { id: "AW02-26 date：月の日数を1日多く見る", file: DEEP, find: "new Date(Date.UTC(y, mo, 0)).getUTCDate()", replace: "new Date(Date.UTC(y, mo + 1, 0)).getUTCDate()", tests: [DEEPT] },
+  { id: "AW02-27 date：月末の日を通さない", file: DEEP, find: "d <= new Date(Date.UTC(y, mo, 0)).getUTCDate()", replace: "d < new Date(Date.UTC(y, mo, 0)).getUTCDate()", tests: [DEEPT] },
+  { id: "AW02-28 date：後ろに余計な文字がある値を通す", file: DEEP, find: "/^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(v)", replace: "/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(v)", tests: [DEEPT] },
+  { id: "AW02-29 list：daily を通さない", file: DEEP, find: "return v === 'trip' || v === 'daily';", replace: "return v === 'trip';", tests: [DEEPT] },
+  { id: "AW02-30 list：何でも通す", file: DEEP, find: "return v === 'trip' || v === 'daily';", replace: "return v.length > 0;", tests: [DEEPT] },
+  { id: "AW02-31 event：形を検査しない", file: DEEP, find: "if (key === 'event') return EVENT_ID_RE.test(v);", replace: "if (key === 'event') return v.length > 0;", tests: [DEEPT] },
+  { id: "AW02-32 list を scope でなく list のまま渡す", file: DEEP, find: "query.push(key === 'list' ? `scope=${value}` : `${key}=${value}`)", replace: "query.push(`${key}=${value}`)", tests: [DEEPT] },
+  { id: "AW02-33 固定のクエリ（kind）を落とす", file: DEEP, find: "const query: string[] = route.fixedQuery ? [route.fixedQuery] : [];", replace: "const query: string[] = [];", tests: [DEEPT] },
+  { id: "AW02-34 値の無いキーも URL に入れる", file: DEEP, find: "if (value) query.push(", replace: "if (true) query.push(", tests: [DEEPT] },
+  { id: "AW02-35 クエリの区切りを変える", file: DEEP, find: "`${route.to}?${query.join('&')}`", replace: "`${route.to}?${query.join(',')}`", tests: [DEEPT] },
+  { id: "AW02-36 表：plans を Pro+ でなくする", file: DEEP, find: "{ path: 'plans', to: '/proplus/plans', fixedQuery: '', proPlus: true,", replace: "{ path: 'plans', to: '/proplus/plans', fixedQuery: '', proPlus: false,", tests: [DEEPT] },
+  { id: "AW02-37 表：reminders を Pro+ でなくする", file: DEEP, find: "{ path: 'trip/reminders', to: '/proplus/reminders', fixedQuery: '', proPlus: true,", replace: "{ path: 'trip/reminders', to: '/proplus/reminders', fixedQuery: '', proPlus: false,", tests: [DEEPT] },
+  { id: "AW02-38 表：translate の行き先を変える", file: DEEP, find: "{ path: 'translate', to: '/translation',", replace: "{ path: 'translate', to: '/',", tests: [DEEPT] },
+  { id: "AW02-39 表：schedule の読めるキーから event を外す", file: DEEP, find: "query: ['date', 'event'] },", replace: "query: ['date'] },", tests: [DEEPT] },
+  { id: "AW02-40 表：schedule のキーの並びを入れ替える（出力の順）", file: DEEP, find: "query: ['date', 'event'] },", replace: "query: ['event', 'date'] },", tests: [DEEPT] },
+  { id: "AW02-41 表：packing でも list を読む", file: DEEP, find: "{ path: 'trip/packing', to: '/proplus/lists', fixedQuery: 'kind=packing', proPlus: true, query: [] },", replace: "{ path: 'trip/packing', to: '/proplus/lists', fixedQuery: 'kind=packing', proPlus: true, query: ['list'] },", tests: [DEEPT] },
+  { id: "AW02-42 表：camera に未知の外の道を足す", file: DEEP, find: "  { path: 'camera', to: '/', fixedQuery: '', proPlus: false, query: [] },", replace: "  { path: 'camera', to: '/', fixedQuery: '', proPlus: false, query: [] },\n  { path: 'debug', to: '/proplus/index', fixedQuery: '', proPlus: false, query: [] },", tests: [DEEPT] },
+  { id: "AW02-43 例外の時に入力でなく null を返す", file: DEEP, find: "  } catch {\n    return path;\n  }", replace: "  } catch {\n    return null;\n  }", tests: [DEEPT] },
+  { id: "AW02-44 event の id の長さの上限を65にする", file: CONFIG, find: "eventIdPattern: '^[A-Za-z0-9_-]{1,64}$',", replace: "eventIdPattern: '^[A-Za-z0-9_-]{1,65}$',", tests: [DEEPT] },
+  { id: "AW02-45 event の id に `.` を許す", file: CONFIG, find: "eventIdPattern: '^[A-Za-z0-9_-]{1,64}$',", replace: "eventIdPattern: '^[A-Za-z0-9_.-]{1,64}$',", tests: [DEEPT] },
+  { id: "AW02-46 core が react-native を取り込む", file: DEEP, find: "import { APPLE_EXTERNAL_LINK } from '@/config/apple-companion';", replace: "import { APPLE_EXTERNAL_LINK } from '@/config/apple-companion';\nimport type { PlatformOSType } from 'react-native';\ntype UnusedPlatform = PlatformOSType;", tests: [DEEPT] },
+  { id: "AW02-47 core が時計を直読みする", file: DEEP, find: "const MAX_QUERY_PAIRS = 32;", replace: "const MAX_QUERY_PAIRS = 32 + Math.floor(Date.now() * 0);", tests: [DEEPT] },
+  { id: "AW02-48 入口：フラグの OR を AND にする（公開フラグと開発フラグ）", file: NI, find: "SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA", replace: "SHOW_PRO_PLUS && DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA", tests: [DEEPT] },
+  { id: "AW02-49 入口：検証用の Build のフラグを見ない", file: NI, find: "SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA", replace: "SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW", tests: [DEEPT] },
+  { id: "AW02-50 入口：開発の Build のフラグを見ない", file: NI, find: "SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA", replace: "SHOW_PRO_PLUS || PRO_PLUS_QA", tests: [DEEPT] },
+  { id: "AW02-51 入口：Pro+ を常に許す", file: NI, find: "SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA", replace: "true", tests: [DEEPT] },
+  { id: "AW02-52 入口：例外の時に null を返す", file: NI, find: "  } catch {\n    return path;\n  }", replace: "  } catch {\n    return null;\n  }", tests: [DEEPT] },
+  { id: "AW02-53 入口：例外の時にホームへ送る", file: NI, find: "  } catch {\n    return path;\n  }", replace: "  } catch {\n    return '/';\n  }", tests: [DEEPT] },
+  { id: "AW02-54 入口：null（知らない外の道）を入力に戻す", file: NI, find: "return resolveExternalPath(path, {", replace: "return resolveExternalPath(path, {} ) ?? path ?? resolveExternalPath(path, {", tests: [DEEPT] },
+  { id: "AW02-55 入口：react-native を取り込む", file: NI, find: "import { resolveExternalPath } from '@/lib/deep-link-core';", replace: "import { resolveExternalPath } from '@/lib/deep-link-core';\nimport { Platform } from 'react-native';\nvoid Platform;", tests: [DEEPT] },
+  { id: "AW02-56 入口：async にする", file: NI, find: "export function redirectSystemPath(", replace: "export async function redirectSystemPath(", tests: [DEEPT] },
+  { id: "AW02-57 入口：余計な export を足す", file: NI, find: "export function redirectSystemPath(", replace: "export const DEBUG_NATIVE_INTENT = true;\nexport function redirectSystemPath(", tests: [DEEPT] },
+  { id: "AW02-58 入口：core を通さず入力をそのまま返す", file: NI, find: "return resolveExternalPath(path, { proPlusEnabled: SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA });", replace: "return path;", tests: [DEEPT] },
+  { id: "AW02-59 入口：core に渡す入力を小文字にする", file: NI, find: "return resolveExternalPath(path, {", replace: "return resolveExternalPath(path.toLowerCase(), {", tests: [DEEPT] },
+  { id: "AW02-60 入口：try の外で core を呼ぶ（例外が外へ出る）", file: NI, find: "  try {\n    return resolveExternalPath(path, { proPlusEnabled: SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA });\n  } catch {\n    return path;\n  }", replace: "  return resolveExternalPath(path, { proPlusEnabled: SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA });", tests: [DEEPT] },
 ];
 
 const args = process.argv.slice(2);
