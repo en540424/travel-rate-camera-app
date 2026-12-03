@@ -49,3 +49,11 @@ export const PRO_PLUS_QA = process.env.EXPO_PUBLIC_PRO_PLUS_QA === '1';
  */
 export const SHOW_MULTILINGUAL_UI = false;
 export const DEV_MULTILINGUAL_PREVIEW = __DEV__;
+
+/**
+ * SHOW_REGIONAL_FORMATS: 地域の書式（金額・レートの桁区切りと小数点・週の始まり・日付の並び・12/24時間・CSV の形式）を端末の地域の設定に合わせるか
+ * （GX-18・設計書 `design/gx18-locale-formats-design-2026-12.md` §2-14）。**公開まで false**（`true` にする時期は H-GX18-5・`SHOW_MULTILINGUAL_UI` と同じ時）。
+ * 効くのは `SHOW_REGIONAL_FORMATS || DEV_MULTILINGUAL_PREVIEW`（開発の Build では地域の書式を見られる）。
+ * false の間は、どの地域の端末でも、数値・日付・時刻・週の書式は変更前と1文字も変わらない（INV-GX18-03）。端末の値も読まない。
+ */
+export const SHOW_REGIONAL_FORMATS = false;

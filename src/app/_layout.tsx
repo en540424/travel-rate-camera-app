@@ -1,3 +1,5 @@
+// 地域の書式（GX-18 G3）：最初の描画の前に1回だけ決める（モジュールの読み込みの時。`SHOW_REGIONAL_FORMATS || DEV_MULTILINGUAL_PREVIEW` が偽の間は端末の値を読まない）。
+import '@/i18n/region-format';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { useEffect } from 'react';
 import { Platform, useColorScheme } from 'react-native';

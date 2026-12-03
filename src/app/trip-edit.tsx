@@ -19,7 +19,7 @@ import { homeSymbol } from '@/utils/format';
 import { tripHomeCurrency } from '@/utils/home-currency-core';
 import { deviceDecimalSeparator } from '@/i18n/device-number-format';
 import { formatNumberForInput, localizeForInputField, localizeNumberText, parseEditBudgetText, parseNumberInput } from '@/utils/decimal-input';
-import { rateCheckPromptFor } from '@/utils/rate-check-core';
+import { rateCheckPromptFor, shouldCheckRate } from '@/utils/rate-check-core';
 import { NumberInputError } from '@/components/number-input-error';
 import { initialRateDrafts, rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
 import { useT } from '@/i18n';
@@ -205,7 +205,7 @@ export default function TripEditScreen() {
     if (dates == null) return;
 
     // レートを触った時（開いた時の文字列・通貨から変えた時）だけ、入力例と桁違いなら保存の前に確認（G1b。公開フラグの後ろ。値は直さない・保存は止めない）
-    if (!rateConfirmed && cur !== homeCurrency && (rate !== initialRateTextRef.current || cur !== origCurrencyRef.current)) {
+    if (!rateConfirmed && cur !== homeCurrency && shouldCheckRate({ rateText: rate, openedRateText: initialRateTextRef.current, currency: cur, openedCurrency: origCurrencyRef.current })) {
       const prompt = rateCheckPromptFor<CurrencyCode>({
         enabled: RATE_CHECK_ENABLED,
         value: r,

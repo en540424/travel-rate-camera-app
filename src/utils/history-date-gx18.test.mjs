@@ -547,14 +547,18 @@ test('G4b 壊れた値・空・時刻の無い日付で落ちない（今の式�
   equal(isoToLocalDateKey(12345, TOKYO), '');
 });
 
-test('G4b 静的：Pro の画面は isoToLocalDateKey を通る。src/app に `expirationDate.split(\'T\')` が残るのは Pro+ の plans.tsx だけ（発注書の触らない領域。1行の置き換えを報告に書いた）', () => {
+test('G4b 静的：Pro・Pro+ のプランの画面は isoToLocalDateKey を通る。src/app に `expirationDate.split(\'T\')` が1つも残らない', () => {
   const pro = read('app', 'pro.tsx').replace(/\r\n/g, '\n');
   ok(/isoToLocalDateKey\(expirationDate, deviceOffsetMinutesAt\)/.test(pro));
   ok(!/expirationDate\.split\(\s*'T'\s*\)/.test(pro));
+  const plans = read('app', 'proplus', 'plans.tsx').replace(/\r\n/g, '\n');
+  ok(/import \{ deviceOffsetMinutesAt, isoToLocalDateKey \} from '@\/utils\/history-date-core';/.test(plans));
+  ok(/details\.expirationDate \? isoToLocalDateKey\(details\.expirationDate, deviceOffsetMinutesAt\) : null/.test(plans));
+  ok(!/expirationDate\.split\(\s*'T'\s*\)/.test(plans));
   const remaining = listFiles(SRC_APP)
     .filter((f) => /expirationDate\.split\(\s*'T'\s*\)/.test(readFileSync(f, 'utf8')))
     .map((f) => f.replace(/\\/g, '/').split('/src/app/')[1]);
-  deepEqual(remaining, ['proplus/plans.tsx']);
+  deepEqual(remaining, []);
 });
 
 test('G4b 静的：課金・権利の判定は UTC の瞬間のまま。isoToLocalDateKey は表示の画面だけが使う（判定の側に入れていない）', () => {
@@ -571,7 +575,7 @@ test('G4b 静的：課金・権利の判定は UTC の瞬間のまま。isoToLoc
     .filter((f) => /isoToLocalDateKey/.test(readFileSync(f, 'utf8')))
     .map((f) => f.replace(/\\/g, '/').split('/src/')[1])
     .sort();
-  deepEqual(users, ['app/pro.tsx', 'utils/history-date-core.ts']);
+  deepEqual(users, ['app/pro.tsx', 'app/proplus/plans.tsx', 'utils/history-date-core.ts']);
   // 判定の側（購入のフック・RevenueCat・Pro+ の射影・設定）は期限を Date.parse した瞬間で比べる・日付の文字を使わない
   for (const rel of ['hooks/use-purchases.ts', 'lib/proplus/proplus-projection-core.ts', 'lib/proplus/proplus-engine-core.ts', 'stores/proplus-store.ts', 'lib/ai/ai-auth-core.ts']) {
     const src = readFileSync(join(SRC, rel), 'utf8');

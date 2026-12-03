@@ -3,6 +3,13 @@ import { CURRENCIES, isLegacyCurrency } from '@/constants/currencies';
 import { type AxisUnits, formatAxisLabels } from '@/utils/analytics-core';
 import { normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { decimalsOf, describeRate, formatMoney, joinSymbolAndAmount, roundMoney } from '@/utils/money-core';
+import {
+  applySeparators,
+  DEFAULT_SEPARATORS,
+  GROUPING_CHARS,
+  type NumberSeparators,
+  normalizeSeparators,
+} from '@/utils/region-format-core';
 
 const NO_CONVERSION = '変換なし';
 const RATE_UNSET = 'レート未設定';
@@ -14,13 +21,32 @@ const RATE_UNSET = 'レート未設定';
 export type RateLabels = { noConversion: string; rateUnset: string };
 const JA_RATE_LABELS: RateLabels = { noConversion: NO_CONVERSION, rateUnset: RATE_UNSET };
 
+/* ───────────── 表示の桁区切り・小数点（GX-18 G3・2026-12-03） ─────────────
+ * 設計書 `design/gx18-locale-formats-design-2026-12.md` §4-5・D15。金額・レートの表示は、今の `en-US`・`ja-JP` の出力（`,` が桁区切り・
+ * `.` が小数点）の数の部分だけを `applySeparators` で地域の区切りへ置き換える（記号・単位・`NaN` には触れない）。
+ * **区切りを決めるのは `src/i18n/region-format.ts` がモジュールの読み込みの時に1回だけ呼ぶ `setDisplaySeparators`**（`SHOW_REGIONAL_FORMATS ||
+ * DEV_MULTILINGUAL_PREVIEW` が真の時だけ端末の値。偽の間は呼ばれない＝既定の `.`・`,` のまま＝変更前と1文字も変わらない：INV-GX18-03）。
+ * 動いている間には呼ばない（React Compiler が `formatJpy(amount)` を引数だけでメモ化するので、後から変えても画面が古いまま残る）。
+ */
+let displaySeparators: NumberSeparators = DEFAULT_SEPARATORS;
+
+/** 表示の区切りを決める（`region-format.ts` のモジュールの最上位から1回だけ。他から呼ばない）。不正な値は既定へ */
+export function setDisplaySeparators(separators: NumberSeparators): void {
+  displaySeparators = normalizeSeparators(separators?.decimal, separators?.grouping);
+}
+
+/** 今の表示の区切り（既定は `.`・`,`） */
+export function getDisplaySeparators(): NumberSeparators {
+  return displaySeparators;
+}
+
 /**
  * JPY金額を日本円表示にフォーマット
  * 例: 1980 → "¥1,980"
  */
 export function formatJpy(amount: number): string {
   const rounded = Math.round(amount);
-  return `¥${rounded.toLocaleString('ja-JP')}`;
+  return `¥${applySeparators(rounded.toLocaleString('ja-JP'), displaySeparators)}`;
 }
 
 /**
@@ -33,7 +59,7 @@ export function formatForeign(amount: number, code: CurrencyCode): string {
     minimumFractionDigits: currency.decimals,
     maximumFractionDigits: currency.decimals,
   });
-  return joinSymbolAndAmount(currency, formatted);
+  return joinSymbolAndAmount(currency, applySeparators(formatted, displaySeparators));
 }
 
 /**
@@ -54,9 +80,9 @@ export function formatRate(ratePerUnit: number, code: CurrencyCode, labels: Rate
   // 0.005 以上は今の表示のまま。ただし追加の通貨（VND・IDR など）は 0.1 未満を有効数字3桁で出す
   // （2桁だと 0.0062 が「¥0.01」と粗くなる。W-03 独立検品の指摘 C1）。今の7通貨は 0.005 以上は今のまま
   if (ratePerUnit < 0.005 || (!isLegacyCurrency(code) && ratePerUnit < EXTRA_CURRENCY_SMALL_RATE_BELOW)) {
-    return `1 ${code} = ¥${ratePerUnit.toLocaleString('ja-JP', { maximumSignificantDigits: 3 })}`;
+    return `1 ${code} = ¥${applySeparators(ratePerUnit.toLocaleString('ja-JP', { maximumSignificantDigits: 3 }), displaySeparators)}`;
   }
-  return `1 ${code} = ¥${ratePerUnit.toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `1 ${code} = ¥${applySeparators(ratePerUnit.toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), displaySeparators)}`;
 }
 
 /**
@@ -77,7 +103,7 @@ export function parseInputAmount(input: string): number {
 /** 基準通貨の額。円は `formatJpy`（`¥1,980`）、それ以外は `formatMoney`（`$12.99`・`₩15,000`・`NT$120`） */
 export function formatHomeAmount(amount: number, homeCurrency: unknown): string {
   const home = normalizeHomeCurrency(homeCurrency);
-  return home === 'JPY' ? formatJpy(amount) : formatMoney(amount, home);
+  return home === 'JPY' ? formatJpy(amount) : formatMoney(amount, home, displaySeparators);
 }
 
 /**
@@ -106,7 +132,7 @@ export function formatTripRate(rate: number, local: CurrencyCode, homeCurrency: 
   const home = normalizeHomeCurrency(homeCurrency);
   if (home === 'JPY') return formatRate(rate, local, labels);
   if (local === home) return labels.noConversion;
-  return describeRate(local, home, rate)?.text ?? labels.rateUnset;
+  return describeRate(local, home, rate, 'readable', displaySeparators)?.text ?? labels.rateUnset;
 }
 
 /**
@@ -115,8 +141,8 @@ export function formatTripRate(rate: number, local: CurrencyCode, homeCurrency: 
  */
 export function formatShortRate(rate: number, local: CurrencyCode, homeCurrency: unknown, labels: RateLabels = JA_RATE_LABELS): string {
   const home = normalizeHomeCurrency(homeCurrency);
-  if (home === 'JPY') return `¥${rate}`;
-  return describeRate(local, home, rate)?.text ?? labels.rateUnset;
+  if (home === 'JPY') return `¥${applySeparators(String(rate), displaySeparators)}`;
+  return describeRate(local, home, rate, 'readable', displaySeparators)?.text ?? labels.rateUnset;
 }
 
 /**
@@ -125,7 +151,7 @@ export function formatShortRate(rate: number, local: CurrencyCode, homeCurrency:
  */
 export function formatManualRate(rate: number, local: CurrencyCode, homeCurrency: unknown, labels: RateLabels = JA_RATE_LABELS): string {
   const home = normalizeHomeCurrency(homeCurrency);
-  if (home === 'JPY') return `1 ${local} = ¥${rate}`;
+  if (home === 'JPY') return `1 ${local} = ¥${applySeparators(String(rate), displaySeparators)}`;
   return formatTripRate(rate, local, home, labels);
 }
 
@@ -185,15 +211,18 @@ export function formatAxisLabelsForHome(
   units?: AxisUnits,
 ): { top: string; half: string; zero: string } {
   const home = normalizeHomeCurrency(homeCurrency);
-  if (home === 'JPY') return formatAxisLabels(axisMax, units);
+  if (home === 'JPY') return formatAxisLabels(axisMax, units, (numberText) => applySeparators(numberText, displaySeparators));
   const currency = CURRENCIES[home];
   const label = (value: number) =>
     joinSymbolAndAmount(
       currency,
-      (Number.isFinite(value) && value > 0 ? value : 0).toLocaleString('en-US', {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: currency.decimals,
-      }),
+      applySeparators(
+        (Number.isFinite(value) && value > 0 ? value : 0).toLocaleString('en-US', {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: currency.decimals,
+        }),
+        displaySeparators,
+      ),
     );
   const top = Number.isFinite(axisMax) && axisMax > 0 ? axisMax : 0;
   return { top: label(top), half: label(top / 2), zero: label(0) };
@@ -206,10 +235,23 @@ const AXIS_MAX_WIDTH = 96;
 /** 目盛りの文字の左の余白（`yLabel.left`）と右の余裕 */
 const AXIS_LABEL_PADDING = 6 + 4;
 
-/** 10pt・太さ600・等幅数字の目盛りの文字の幅の見積もり（数字 6.2・「,」「.」 3・記号などその他 7。やや多めに見る） */
+const isDigit = (ch: string | undefined): boolean => ch != null && ch >= '0' && ch <= '9';
+
+/**
+ * 10pt・太さ600・等幅数字の目盛りの文字の幅の見積もり（数字 6.2・「,」「.」 3・記号などその他 7。やや多めに見る）。
+ * （GX-18 G3・M6）桁区切りに使う他の文字（細い空白・改行しない空白・アポストロフィなど。`GROUPING_CHARS`）も、**数字と数字の間にある時は**
+ * 「,」「.」と同じ幅 3 と数える。区切りを変えても幅の見積もりが変わらないようにするため（空白の `₩1 500 000` が `₩1,500,000` より広く見積もられない）。
+ * 数字の間でない改行しない空白（`CHF 12.50` の記号と数の間・`1,234 zł` の数と記号の間）は今のまま 7（既定の書式の幅を変えない）。
+ */
 function estimateAxisLabelWidth(label: string): number {
+  const chars = [...label];
   let width = 0;
-  for (const ch of label) width += ch >= '0' && ch <= '9' ? 6.2 : ch === ',' || ch === '.' ? 3 : 7;
+  chars.forEach((ch, i) => {
+    if (isDigit(ch)) width += 6.2;
+    else if (ch === ',' || ch === '.') width += 3;
+    else if (GROUPING_CHARS.includes(ch) && isDigit(chars[i - 1]) && isDigit(chars[i + 1])) width += 3;
+    else width += 7;
+  });
   return width;
 }
 

@@ -30,6 +30,21 @@ export function checkRateAgainstExample(value: number, exampleText: string | nul
   return null;
 }
 
+/**
+ * 保存のボタンで、確認の判定そのものを行うか（レートを触ったか）。保存済みのレートを触らずに保存する時（欄の文字列と通貨が、
+ * 画面を開いた時のまま）は、桁違いに見えても利用者が入れた値ではないので確認しない（rate-setup・trip-edit で同じ扱い）。
+ * 文字列で比べる（`11` と `11.0` は別。1文字でも変えたら触った扱い）。変えて元に戻した時は「触っていない」。
+ * 通貨は trip-edit では利用者が切り替えられ、rate-setup では旅行の通貨のまま（変わるのは旅行が差し替わった時だけ）。
+ */
+export function shouldCheckRate(args: {
+  rateText: string;
+  openedRateText: string;
+  currency: string;
+  openedCurrency: string;
+}): boolean {
+  return args.rateText !== args.openedRateText || args.currency !== args.openedCurrency;
+}
+
 export type RateCheckPrompt = {
   check: 'farAbove' | 'farBelow';
   /** 比べた入力例（`getRateInputExampleForHome` の文字列。確認の文に出す） */
