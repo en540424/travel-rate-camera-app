@@ -14,6 +14,9 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { getOcrLanguagesForCurrency } from '@/config/ocr-languages';
 import type { AppLanguage } from '@/i18n/i18n-core';
 import { resolveSourceLanguageForText } from '@/lib/live-text-core';
+import { resolveInitialLanguages } from '@/lib/text-translation-core';
+import { type ConversionDisplayPlan, type SmartCameraMode, smartCameraMode } from '@/utils/conversion-display-core';
+import { ocrPriceReadingEnabled } from '@/utils/extract-prices';
 
 // MARK: - 型
 
@@ -449,15 +452,198 @@ export function supportedFromEnvironment(env: TranslationEnvironmentLike | null 
 }
 
 /** 読み込みの状態。ready が偽（読み込み中）の間の supported は null */
-export type SupportedLanguagesSnapshot = { readonly ready: false; readonly supported: null } | { readonly ready: true; readonly supported: readonly string[] | null };
+export type SupportedLanguagesSnapshot =
+  | { readonly ready: false; readonly supported: null; readonly environment: null }
+  | { readonly ready: true; readonly supported: readonly string[] | null; readonly environment: TranslationEnvironmentLike | null };
 
-/** hook が返す物：訳先（null＝翻訳しない）・読み込みが済んだか・端末の一覧 */
-export type TranslationTargetState = { target: TranslationTarget; ready: boolean; supported: readonly string[] | null };
+/**
+ * hook が返す物：訳先（null＝翻訳しない）・読み込みが済んだか・端末の一覧・**訳先が決まったか**（decided）・表示言語・端末の環境そのもの。
+ * decided：表示 ja は読み込みを待たず常に決まっている（今の ja の動きを変えない）。ja 以外は読み込みが済んでから（途中で訳先が英語へ切り替わる事を無くす）。
+ * environment：翻訳タブが OS 非対応・一覧が空を別々に描くための、読んだままの値（読み込み前・読み取りの失敗は null）
+ */
+export type TranslationTargetState = {
+  target: TranslationTarget;
+  ready: boolean;
+  supported: readonly string[] | null;
+  decided: boolean;
+  display: AppLanguage;
+  environment: TranslationEnvironmentLike | null;
+};
 
 /**
  * 表示言語と読み込みの状態から訳先を決める。読み込み中（ready が偽）は supported＝null で決める
  * （表示 ja は常に ja。ja 以外は表示言語そのもの。読み込みが済んで英語への切り替え・null になることがある → 呼ぶ側は ready を見る）
  */
 export function translationTargetState(display: AppLanguage, snapshot: SupportedLanguagesSnapshot): TranslationTargetState {
-  return { target: resolveTranslationTarget(display, snapshot.supported), ready: snapshot.ready, supported: snapshot.supported };
+  return {
+    target: resolveTranslationTarget(display, snapshot.supported),
+    ready: snapshot.ready,
+    supported: snapshot.supported,
+    decided: display === 'ja' || snapshot.ready,
+    display,
+    environment: snapshot.environment,
+  };
+}
+
+// MARK: - 画面の配線（U4。画面は下の関数を呼んで結ぶだけ。言語の比較・'ja' の判定は画面に書かない）
+
+/** 画面ごとの翻訳の状態（旅行の L と訳先の状態から決める） */
+export type ScreenTranslation = {
+  /** 訳先が決まったか。偽の間（ja 以外で読み込み中）は何も出さない・送らない */
+  decided: boolean;
+  /** 訳先（決まっていない・翻訳しない時は null） */
+  target: NonNullable<TranslationTarget> | null;
+  /** L と訳先が決まっている時の計画（L が無い・訳先が無い時は null） */
+  plan: TranslationPlan | null;
+  /** 翻訳を出すか（plan があり needsTranslation が真） */
+  translate: boolean;
+  /** 翻訳の呼び出しに渡す訳先の識別子（legacy は常に 'ja'）。訳先が無い時は null */
+  targetLanguage: string | null;
+  /** 訳先が決まったが、端末が表示言語も英語も持たない時の表示言語（今ある「対応していません」の案内に使う）。それ以外は null */
+  unsupportedTarget: TranslationLanguage | null;
+};
+
+/** 引数は文字列と真偽だけ（描くたびに作り直さないため、画面は値そのものでなく文字列を依存に使う） */
+export function resolveScreenTranslation(input: {
+  local: CurrencyCode | null;
+  display: AppLanguage;
+  decided: boolean;
+  language: string | null;
+  deviceId: string | null;
+  fallbackFrom: string | null;
+}): ScreenTranslation {
+  if (!input.decided) return { decided: false, target: null, plan: null, translate: false, targetLanguage: null, unsupportedTarget: null };
+  if (input.language == null || input.deviceId == null) {
+    return { decided: true, target: null, plan: null, translate: false, targetLanguage: null, unsupportedTarget: lang(input.display) };
+  }
+  const target = {
+    language: lang(input.language),
+    deviceId: input.deviceId,
+    fallbackFrom: input.fallbackFrom == null ? null : lang(input.fallbackFrom),
+  };
+  if (input.local == null) {
+    return { decided: true, target, plan: null, translate: false, targetLanguage: target.deviceId, unsupportedTarget: null };
+  }
+  const plan = resolveTranslationPlan(input.local, target.language);
+  return {
+    decided: true,
+    target,
+    plan,
+    translate: needsTranslation(plan),
+    targetLanguage: plan.kind === 'legacy' ? plan.target : target.deviceId,
+    unsupportedTarget: null,
+  };
+}
+
+/** 翻訳の呼び出しに渡す訳元の識別子。legacy は今の値のまま（今の呼び出しと同じ）・general は端末の一覧の識別子 */
+export function nativeSourceLanguage(plan: TranslationPlan, source: string, supported: readonly string[] | null): string {
+  return plan.kind === 'legacy' ? source : nativeLanguageId(lang(source), supported);
+}
+
+/** 1行の訳元（翻訳の呼び出しに渡す識別子。訳さない行は null） */
+export function lineSourceForNative(text: string, plan: TranslationPlan, supported: readonly string[] | null): string | null {
+  const source = resolveLineSource(text, plan);
+  return source == null ? null : nativeSourceLanguage(plan, source, supported);
+}
+
+export type SmartCameraWiring = {
+  mode: SmartCameraMode;
+  /** 翻訳する計画（翻訳しない形は null） */
+  plan: TranslationPlan | null;
+  targetLanguage: string | null;
+  unsupportedTarget: TranslationLanguage | null;
+  /** 換算の行を出すか（値札を読めない通貨では出さない・INV-GX09-08b） */
+  showConversion: boolean;
+};
+
+/**
+ * スマートカメラの形。訳先が決まるまで（ja 以外で読み込み中）は出さない。
+ * **legacy（表示 ja × 今の7通貨）は今の規則のまま**：翻訳する通貨（訳元がある）だけ出し、翻訳しない通貨（円）では換算だけの形にもしない
+ * （換算だけの形の文言のキーが無いため。今の利用者の見え方を変えない）
+ */
+export function resolveSmartCameraWiring(
+  screen: ScreenTranslation,
+  conversionKind: ConversionDisplayPlan['kind'] | null,
+  local: CurrencyCode,
+): SmartCameraWiring {
+  const priceReadable = ocrPriceReadingEnabled(local);
+  const off: SmartCameraWiring = { mode: 'off', plan: null, targetLanguage: null, unsupportedTarget: null, showConversion: false };
+  if (!screen.decided) return off;
+  const mode = smartCameraMode({ translate: screen.translate, conversion: priceReadable ? conversionKind : null });
+  if (screen.plan?.kind === 'legacy' && !screen.translate) return off;
+  if (mode === 'off') return off;
+  return {
+    mode,
+    plan: screen.translate ? screen.plan : null,
+    targetLanguage: screen.targetLanguage,
+    unsupportedTarget: screen.unsupportedTarget,
+    showConversion: priceReadable,
+  };
+}
+
+/** メモ候補の翻訳の1組の要求（`translateMemoLines` へ渡す物から generation を除いた形） */
+export type MemoTranslationRequest = {
+  source: string;
+  lineIndexes: readonly number[];
+  params: { lines: string[]; sourceLanguage: string; targetLanguage?: string };
+};
+
+/**
+ * メモ候補の翻訳の要求を、訳元の組ごとに（最初に出た訳元の順に）作る。翻訳しない（計画が無い・要否が偽・組が無い）時は [] 。
+ * legacy は今の呼び出しと同じ形（`{ lines: メモの全行, sourceLanguage }`・`targetLanguage` を持たない＝既定の ja）の1組
+ */
+export function memoTranslationRequests(
+  memoLines: string[],
+  plan: TranslationPlan | null,
+  targetLanguage: string | null,
+  supported: readonly string[] | null,
+): MemoTranslationRequest[] {
+  if (plan == null) return [];
+  return memoSourceGroups(memoLines, plan).map((group) => {
+    if (plan.kind === 'legacy') {
+      return { source: group.source, lineIndexes: group.lineIndexes, params: { lines: memoLines, sourceLanguage: group.source } };
+    }
+    return {
+      source: group.source,
+      lineIndexes: group.lineIndexes,
+      params: {
+        lines: group.lineIndexes.map((index) => memoLines[index]),
+        sourceLanguage: nativeSourceLanguage(plan, group.source, supported),
+        targetLanguage: targetLanguage ?? plan.target,
+      },
+    };
+  });
+}
+
+function sameDeviceLanguage(a: string, b: string): boolean {
+  return (fromDeviceIdentifier(a) ?? a) === (fromDeviceIdentifier(b) ?? b);
+}
+
+/**
+ * 翻訳タブの初期の訳元・訳先。`targetLanguage` は `resolveTranslationTarget` の language（表示 ja なら常に ja）。
+ * **`ja`・訳先なしの時は今の `resolveInitialLanguages` の式そのもの**（今の動きを変えない）。ja 以外は訳先を端末の一覧の識別子に写し、
+ * 訳元は hint（計画の主な訳元）→ en → 一覧のうち訳先と違う最初の物（正規化して比べる）の順（§4-3）。
+ * 端末の一覧が読めていない（null）なら null。`plan` が無い（旅行なし）時は hint を null のまま
+ */
+export function resolveTabInitialLanguages(input: {
+  supported: readonly string[] | null;
+  plan: TranslationPlan | null;
+  targetLanguage: string | null;
+}): { source: string; target: string } | null {
+  const { supported, plan, targetLanguage } = input;
+  if (supported == null) return null;
+  const hint = plan == null ? null : primarySource(plan);
+  if (targetLanguage == null || targetLanguage === 'ja') return resolveInitialLanguages(hint, supported);
+  const preferred = lang(targetLanguage);
+  const target = toDeviceIdentifier(preferred, supported) ?? toDeviceIdentifier(lang('en'), supported) ?? supported[0] ?? targetLanguage;
+  const mappedHint = hint == null ? null : toDeviceIdentifier(lang(hint), supported);
+  let source: string;
+  if (mappedHint != null && !sameDeviceLanguage(mappedHint, target)) {
+    source = mappedHint;
+  } else {
+    const english = toDeviceIdentifier(lang('en'), supported);
+    if (english != null && !sameDeviceLanguage(english, target)) source = english;
+    else source = supported.find((id) => !sameDeviceLanguage(id, target)) ?? 'en';
+  }
+  return { source, target };
 }

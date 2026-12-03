@@ -65,7 +65,7 @@ test('入口1（スマートカメラ・index.tsx）：換算は planConversionD
   const screen = strip(read('../app/(tabs)/index.tsx'));
   ok(/import \{ planConversionDisplay, shownConversion \} from '@\/utils\/conversion-display-core'/.test(screen));
   ok(/const smartCameraConversion = shownConversion\(\s*planConversionDisplay\(\s*\{\s*local: currencyForDisplay,\s*homeRaw: activeTrip \? activeTrip\.target_currency : undefined,\s*rate,\s*rateAxis: activeTrip \? 'trip' : 'jpy_table',\s*\},\s*currencyForDisplay,\s*\),\s*\);/.test(screen), 'smartCameraConversion の組み立て');
-  ok(/conversion: smartCameraConversion,/.test(screen), 'smartCamera の conversion');
+  ok(/conversion: smartCameraWiring\.showConversion \? smartCameraConversion : null,/.test(screen), 'smartCamera の conversion（値札を読めない通貨は null・INV-GX09-08b）');
   ok(!/conversionRate/.test(screen), '旧い conversionRate が残っている');
   // 正規化済みの homeCurrency を homeRaw に渡さない（読めない値を円と読んで出さないため）
   ok(!/homeRaw: homeCurrency/.test(screen));
@@ -87,7 +87,7 @@ test('入口1（層）：換算の行は home が null なら出さない・文�
   ok(/conversion: ShownConversion \| null;/.test(layer));
   ok(/home: conversionText\(entry\.amount, conversion, 'smartCamera', t\),/.test(layer), 'スマートカメラの面');
   ok(/\{row\.home != null && \(\s*<ThemedText style=\{row\.home\.resolved \? styles\.jpy : styles\.noRate\} numberOfLines=\{1\}>\s*\{row\.home\.text\}\s*<\/ThemedText>\s*\)\}/.test(layer), '換算の行が home != null の中に無い');
-  ok(/const labels = smartCameraToggleLabels\(conversion\);/.test(layer));
+  ok(/const labels = smartCameraToggleLabels\(conversion, plan != null\);/.test(layer));
   ok(/accessibilityLabel=\{t\(labels\.a11y, labels\.params\)\}/.test(layer));
   ok(/\{enabled \? t\(labels\.on, labels\.params\) : t\(labels\.off, labels\.params\)\}/.test(layer));
   ok(/\{t\(labels\.hint, labels\.params\)\}/.test(layer));

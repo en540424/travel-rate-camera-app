@@ -1,0 +1,20 @@
+/**
+ * 変更前（GX-09 U3 の commit `7dc844c`）の画面のコードの式を、**逐語で**写した物（型の注釈とコメント行だけ除く）。
+ * U4 の前後比較の試験（`translation-wiring.test.mjs`）が、配線の後の画面のコードが使う式と突き合わせる。
+ * 画面のコードそのものを変えた後でも、変更前の動きを実行して比べられるように持つ。直さない（直すと比較にならない）。
+ * 取り出し方：`git show 7dc844c:<path>` の該当の範囲
+ */
+export const BEFORE_COMMIT = '7dc844c';
+
+/** src/app/(tabs)/index.tsx の startMemoTranslation（関数ごと。型の注釈 `: string[]`・`as const` だけ除く） */
+export const OLD_START_MEMO_TRANSLATION = "  function startMemoTranslation(memoLines) {\n    const generation = translationGenerationRef.current + 1;\n    translationGenerationRef.current = generation;\n    if (!isTranslationPlatformSupported) return;\n\n    const sourceLanguage = getTranslationSourceLanguage(currencyForDisplay);\n    if (sourceLanguage == null || memoLines.length === 0) {\n      setMemoCandidates(null);\n      return;\n    }\n\n    setMemoCandidates(createPendingCandidates(memoLines, sourceLanguage));\n    if (__DEV__) {\n      console.log('[Translation] start', `gen=${generation} lines=${memoLines.length} src=${sourceLanguage}`);\n    }\n\n    void (async () => {\n      try {\n        const result = await translateMemoLines({ lines: memoLines, sourceLanguage, generation });\n        const isStale = result.generation !== translationGenerationRef.current;\n        if (__DEV__) {\n          console.log(\n            '[Translation] result',\n            `gen=${result.generation} current=${translationGenerationRef.current}${isStale ? ' stale-discard' : ''}`,\n            result.candidates\n              .map((c) => c.translationStatus + (c.errorCode ? `:${c.errorCode}` : ''))\n              .join(','),\n          );\n        }\n        if (isStale) return;\n        setMemoCandidates(result.candidates);\n      } catch (error) {\n        if (__DEV__) console.warn('[Translation] error', error);\n        if (generation !== translationGenerationRef.current) return;\n        setMemoCandidates(\n          createPendingCandidates(memoLines, sourceLanguage).map((candidate) =>\n            candidate.translationStatus === 'pending'\n              ? { ...candidate, translationStatus: 'failed', errorCode: 'translation_failed' }\n              : candidate,\n          ),\n        );\n      }\n    })();\n  }\n";
+
+/** src/app/(tabs)/index.tsx のスマートカメラを出す式（`Platform.OS === 'ios'` の判定を含む） */
+export const OLD_SMART_CAMERA_EXPRESSION = "  const smartCameraSourceLanguage = getTranslationSourceLanguage(currencyForDisplay);\n  const smartCamera =\n    Platform.OS === 'ios' && smartCameraSourceLanguage != null\n      ? {\n          sourceLanguage: smartCameraSourceLanguage,\n          targetLanguage: DEFAULT_TARGET_LANGUAGE,\n          enabled: smartCameraEnabled,\n          onToggle: handleToggleSmartCamera,\n          conversion: smartCameraConversion,\n        }\n      : null;\n";
+
+/** src/components/live-text/SmartCameraLayer.tsx の行ごとの訳元（翻訳の対象の組み立てと、訳文の引き当て） */
+export const OLD_LAYER_ITEM_SOURCE = "          sourceLanguage: resolveSourceLanguageForText(text, sourceLanguage, targetLanguage),\n";
+export const OLD_LAYER_LOOKUP_SOURCE = "        ? lookup(resolveSourceLanguageForText(original, sourceLanguage, targetLanguage), original)\n";
+
+/** src/app/(tabs)/translation.tsx の初期の言語 */
+export const OLD_TAB_INITIAL_LANGUAGES = "  const initialLanguages = useMemo(() => {\n    if (supportedLanguages === null) return null;\n    const hint = activeTrip ? getTranslationSourceLanguage(activeTrip.base_currency) : null;\n    return resolveInitialLanguages(hint, supportedLanguages);\n  }, [supportedLanguages, activeTrip]);";

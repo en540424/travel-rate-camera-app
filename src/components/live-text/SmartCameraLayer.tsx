@@ -19,12 +19,12 @@ import {
   DEFAULT_SMART_CAMERA_OPTIONS,
   buildSmartCameraEntries,
   excludeForeignCurrencyLines,
-  resolveSourceLanguageForText,
   visibleRegionInImage,
   type Size,
   type SmartCameraEntry,
 } from '@/lib/live-text-core';
 import { useT } from '@/i18n';
+import { type TranslationPlan, lineSourceForNative } from '@/lib/translation-plan-core';
 import { color } from '@/theme/tokens';
 import { type ConversionText, type ShownConversion, conversionText, smartCameraToggleLabels } from '@/utils/conversion-display-core';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
@@ -40,9 +40,14 @@ export type SmartCameraLayerProps = {
    * `no_rate`＝額を出さず「レート未設定」。**null＝換算の行を出さない**（国内・基準通貨が読めない旅行など）
    */
   conversion: ShownConversion | null;
-  /** 通貨から決まる翻訳元（`getTranslationSourceLanguage`）。nullの通貨ではこの層自体を出さない */
-  sourceLanguage: string;
-  targetLanguage: string;
+  /** 翻訳の計画（`resolveTranslationPlan`）。**null＝翻訳しない形（換算だけ）**：価格の行だけを出し、何も送らない */
+  plan: TranslationPlan | null;
+  /** 翻訳の呼び出しに渡す端末の対応言語の一覧（general の訳元・訳先を端末の識別子に写す）。読めていない時は null */
+  supported: readonly string[] | null;
+  /** 翻訳の訳先の識別子（`plan` が null の時は使わない） */
+  targetLanguage: string | null;
+  /** 端末が表示言語も英語も持たない時の表示言語（翻訳できない案内を出す）。それ以外は null */
+  unsupportedTarget: string | null;
   /** 利用者のON/OFF（OFFで映像フレーム出力をsessionから外す） */
   enabled: boolean;
   onToggle: () => void;
@@ -64,8 +69,10 @@ type DisplayRow = {
 export function SmartCameraLayer({
   currency,
   conversion,
-  sourceLanguage,
+  plan,
+  supported,
   targetLanguage,
+  unsupportedTarget,
   enabled,
   onToggle,
   cameraReady,
@@ -91,30 +98,31 @@ export function SmartCameraLayer({
     });
   }, [active, tracked, frameSize, viewSize, currency]);
 
+  // 翻訳しない形（plan が null）では何も送らない・文字の行は並べない（価格の行だけ）
   const translationItems = useMemo(
     () =>
-      entries
-        .map((entry) => (entry.kind === 'price' ? entry.label : entry.text))
-        .filter((text): text is string => text != null)
-        .map((text) => ({
-          text,
-          sourceLanguage: resolveSourceLanguageForText(text, sourceLanguage, targetLanguage),
-        })),
-    [entries, sourceLanguage, targetLanguage],
+      plan == null
+        ? []
+        : entries
+            .map((entry) => (entry.kind === 'price' ? entry.label : entry.text))
+            .filter((text): text is string => text != null)
+            .map((text) => ({
+              text,
+              sourceLanguage: lineSourceForNative(text, plan, supported),
+            })),
+    [entries, plan, supported],
   );
 
   const { lookup, notice, activate } = useSceneTranslationQueue({
-    enabled: active,
-    targetLanguage,
+    enabled: active && plan != null,
+    targetLanguage: targetLanguage ?? '',
     items: translationItems,
   });
 
-  const rows: DisplayRow[] = entries.map((entry) => {
+  const shownEntries = plan == null ? entries.filter((entry) => entry.kind === 'price') : entries;
+  const rows: DisplayRow[] = shownEntries.map((entry) => {
     const original = entry.kind === 'price' ? entry.label : entry.text;
-    const translated =
-      original != null
-        ? lookup(resolveSourceLanguageForText(original, sourceLanguage, targetLanguage), original)
-        : undefined;
+    const translated = original != null && plan != null ? lookup(lineSourceForNative(original, plan, supported), original) : undefined;
     const hasTranslation = translated != null && translated !== '' && translated !== original;
     if (entry.kind === 'price') {
       return {
@@ -141,8 +149,8 @@ export function SmartCameraLayer({
 
   const showHint = active && rows.length === 0 && scannerStatus === 'scanning';
 
-  // 切り替え・案内の文言は形で選ぶ（この層は翻訳を出す形でだけ作られる。換算だけの形は U4）
-  const labels = smartCameraToggleLabels(conversion);
+  // 切り替え・案内の文言は形で選ぶ（翻訳を出す形・換算だけの形）
+  const labels = smartCameraToggleLabels(conversion, plan != null);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={handleLayout}>
@@ -177,6 +185,13 @@ export function SmartCameraLayer({
 
       {active && (
         <View style={styles.bottomArea} pointerEvents="box-none">
+          {unsupportedTarget != null && (
+            <View style={styles.notice} pointerEvents="none">
+              <ThemedText style={styles.noticeText} numberOfLines={2}>
+                {t('liveTranslation.notice.unsupported', { language: getLanguageDisplayName(unsupportedTarget, t) })}
+              </ThemedText>
+            </View>
+          )}
           {notice != null && (
             <Pressable
               style={({ pressed }) => [styles.notice, pressed && notice.status !== 'unsupported' && styles.pressed]}

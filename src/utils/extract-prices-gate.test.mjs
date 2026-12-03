@@ -282,7 +282,7 @@ test('静的：呼び手は extract-prices から門を通る入口（と extrac
     // 再 export で門の外へ抜けない
     equal(/export\s*(?:\*|\{[^}]*\})\s*from\s*['"][^'"]*extract-prices['"]/.test(code), false, `${rel(f)} の再 export`);
   }
-  equal(importers, 7, '価格の解析を import しているのは7ファイル（6つの呼び手 + ocr-fail-view.ts が ocrPriceReadingEnabled だけを import する）');
+  equal(importers, 8, '価格の解析を import しているのは8ファイル（6つの呼び手 + ocr-fail-view.ts・translation-plan-core.ts が ocrPriceReadingEnabled だけを import する）');
 });
 
 // ── 4. メインカメラの案内 ───────────────────────────────────────────────

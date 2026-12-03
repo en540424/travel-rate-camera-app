@@ -12,6 +12,7 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { getOcrLanguagesForCurrency } from '@/config/ocr-languages';
 import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
+import type { TranslationPlan } from '@/lib/translation-plan-core';
 import type { ShownConversion } from '@/utils/conversion-display-core';
 
 export interface CameraPreviewProps {
@@ -39,8 +40,13 @@ export interface CameraPreviewProps {
 }
 
 export type SmartCameraOptions = {
-  sourceLanguage: string;
-  targetLanguage: string;
+  /** 翻訳の計画。null＝翻訳しない形（換算だけ） */
+  plan: TranslationPlan | null;
+  supported: readonly string[] | null;
+  /** 翻訳の訳先の識別子（plan が null の時は使わない） */
+  targetLanguage: string | null;
+  /** 端末が表示言語も英語も持たない時の表示言語（翻訳できない案内）。それ以外は null */
+  unsupportedTarget: string | null;
   enabled: boolean;
   onToggle: () => void;
   /**
@@ -251,8 +257,10 @@ export function CameraPreview({
           <SmartCameraLayer
             currency={currency}
             conversion={smartCamera.conversion}
-            sourceLanguage={smartCamera.sourceLanguage}
+            plan={smartCamera.plan}
+            supported={smartCamera.supported}
             targetLanguage={smartCamera.targetLanguage}
+            unsupportedTarget={smartCamera.unsupportedTarget}
             enabled={smartCamera.enabled}
             onToggle={smartCamera.onToggle}
             cameraReady={cameraReady}

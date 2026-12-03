@@ -677,7 +677,20 @@ function walk(dir, out = []) {
 test('構造：translation-plan-core.ts は画面・hook・サービスを import しない（型と純粋な値だけ）・日本語の文字列を持たない・後読みの正規表現を使わない・非同期を持たない', () => {
   const code = strip(read('./translation-plan-core.ts'));
   const imports = [...code.matchAll(/^import (?:type )?[^;]*? from '([^']+)';/gm)].map((m) => m[1]);
-  deepEqual(imports.sort(), ['@/config/ocr-languages', '@/constants/currencies', '@/i18n/i18n-core', '@/lib/live-text-core']);
+  deepEqual(imports.sort(), [
+    '@/config/ocr-languages',
+    '@/constants/currencies',
+    '@/i18n/i18n-core',
+    '@/lib/live-text-core',
+    '@/lib/text-translation-core',
+    '@/utils/conversion-display-core',
+    '@/utils/extract-prices',
+  ]);
+  // 足した3つの import 先（U4）も、画面・native・react を import しない
+  for (const rel of ['./text-translation-core.ts', '../utils/conversion-display-core.ts', '../utils/extract-prices.ts']) {
+    const deps = [...strip(read(rel)).matchAll(/^(?:import|export) [^;]*? from '([^']+)';/gm)].map((m) => m[1]);
+    deepEqual(deps.filter((dep) => /react|expo|native|@\/components|@\/hooks|\.tsx$/.test(dep)), [], rel);
+  }
   // 画面に出る文字列（引用符の中）に日本語を持たない。文字種の判定の正規表現の範囲は文字そのものでよい
   const quoted = [...code.matchAll(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g)].map((m) => m[0]);
   deepEqual(quoted.filter((text) => /[　-ヿ一-鿿＀-￯]/.test(text)), [], '引用符の中の日本語');
@@ -689,13 +702,24 @@ test('構造：translation-plan-core.ts は画面・hook・サービスを impor
   equal((code.match(/resolveSourceLanguageForText\(/g) ?? []).length, 1);
 });
 
-test('U2 は画面につながない：translation-plan-core を呼ぶのはテストと U3 の入れ物・hook だけ（U4 で配線する）', () => {
+test('translation-plan-core を呼ぶのは、つないだファイルだけ（U3 の入れ物・hook と U4 の配線。許可リストを広げない）', () => {
   const users = [];
   for (const file of walk(SRC)) {
     if (/\.test\.mjs$/.test(file) || file.endsWith('translation-plan-core.ts')) continue;
     if (readFileSync(file, 'utf8').includes('translation-plan-core')) users.push(file.slice(SRC.length).replace(/\\/g, '/'));
   }
-  deepEqual(users.sort(), ['hooks/use-translation-target.ts', 'lib/supported-languages-store.ts']);
+  deepEqual(users.sort(), [
+    'app/(tabs)/index.tsx',
+    'app/(tabs)/translation.tsx',
+    'components/camera/CameraPreview.native.tsx',
+    'components/camera/CameraPreview.tsx',
+    'components/camera/CameraPreview.web.tsx',
+    'components/live-text/SmartCameraLayer.tsx',
+    'hooks/use-screen-translation.ts',
+    'hooks/use-translation-target.ts',
+    'lib/memo-translation-flow.ts',
+    'lib/supported-languages-store.ts',
+  ]);
 });
 
 // ─── U3：訳先の読み込み（判断を実行する試験 ＋ hook の構造） ─────────────────────────
@@ -795,7 +819,7 @@ test('入れ物：読みは1回だけ・何度 load しても同じ Promise・�
   });
   const first = store.getSnapshot();
   equal(store.getSnapshot(), first, '読み込み中は同じ参照');
-  deepEqual(first, { ready: false, supported: null });
+  deepEqual(first, { ready: false, supported: null, environment: null });
   const p1 = store.load();
   const p2 = store.load();
   equal(p1, p2);
@@ -805,7 +829,7 @@ test('入れ物：読みは1回だけ・何度 load しても同じ Promise・�
   const done = store.getSnapshot();
   equal(store.getSnapshot(), done, '読み込み後も同じ参照');
   notEqual(done, first);
-  deepEqual(done, { ready: true, supported: ['en'] });
+  deepEqual(done, { ready: true, supported: ['en'], environment: { osSupported: true, supportedLanguages: ['en'] } });
   // 失敗
   let failReads = 0;
   const failing = createSupportedLanguagesStore(async () => {
@@ -815,7 +839,7 @@ test('入れ物：読みは1回だけ・何度 load しても同じ Promise・�
   await failing.load();
   await failing.load();
   equal(failReads, 1);
-  deepEqual(failing.getSnapshot(), { ready: true, supported: null });
+  deepEqual(failing.getSnapshot(), { ready: true, supported: null, environment: null });
 });
 
 test('入れ物：読み込みが済んだ時に購読者へ1回だけ知らせる・購読を外した者には知らせない', async () => {
@@ -882,7 +906,7 @@ test('入れ物のファイルの構造：import は core だけ（react・画�
   equal(/\bsetTimeout\b|\bsetInterval\b|\bfetch\b/.test(code), false);
 });
 
-test('U3 は画面につながない：hook を呼ぶのはテストだけ。core を呼ぶのは入れ物と hook だけ（U4 で配線する）', () => {
+test('U3 の hook と入れ物を呼ぶのは、つないだファイルだけ（hook は use-screen-translation だけ・入れ物は hook だけ）', () => {
   const rel = (file) => file.slice(SRC.length).replace(/\\/g, '/');
   const hookUsers = [];
   const storeUsers = [];
@@ -890,10 +914,10 @@ test('U3 は画面につながない：hook を呼ぶのはテストだけ。cor
     if (/\.test\.mjs$/.test(file)) continue;
     const text = readFileSync(file, 'utf8');
     if (!file.endsWith('use-translation-target.ts') && text.includes('use-translation-target')) hookUsers.push(rel(file));
-    if (!file.endsWith('supported-languages-store.ts') && !file.endsWith('use-translation-target.ts') && !file.endsWith('translation-plan-core.ts') && text.includes('supported-languages-store')) storeUsers.push(rel(file));
+    if (!file.endsWith('supported-languages-store.ts') && !file.endsWith('translation-plan-core.ts') && text.includes('supported-languages-store')) storeUsers.push(rel(file));
   }
-  deepEqual(hookUsers, []);
-  deepEqual(storeUsers, []);
+  deepEqual(hookUsers, ['hooks/use-screen-translation.ts']);
+  deepEqual(storeUsers, ['hooks/use-translation-target.ts']);
 });
 
 // ─── 単位 A：U2 の検品の指摘の直し ───────────────────────────────────────────────

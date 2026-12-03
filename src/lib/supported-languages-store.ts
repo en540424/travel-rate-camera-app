@@ -13,14 +13,15 @@ export type SupportedLanguagesStore = {
   load(): Promise<SupportedLanguagesSnapshot>;
 };
 
-const LOADING_SNAPSHOT: SupportedLanguagesSnapshot = { ready: false, supported: null };
+const LOADING_SNAPSHOT: SupportedLanguagesSnapshot = { ready: false, supported: null, environment: null };
 
 export function createSupportedLanguagesStore(read: () => Promise<TranslationEnvironmentLike | null | undefined>): SupportedLanguagesStore {
   let snapshot: SupportedLanguagesSnapshot = LOADING_SNAPSHOT;
   let pending: Promise<SupportedLanguagesSnapshot> | null = null;
   const listeners = new Set<() => void>();
-  const settle = (supported: readonly string[] | null): SupportedLanguagesSnapshot => {
-    snapshot = { ready: true, supported };
+  // environment：読んだままの値（翻訳タブが OS 非対応・一覧が空を別々に描くため）。読み取りの失敗は null
+  const settle = (environment: TranslationEnvironmentLike | null): SupportedLanguagesSnapshot => {
+    snapshot = { ready: true, supported: supportedFromEnvironment(environment), environment };
     for (const listener of [...listeners]) listener();
     return snapshot;
   };
@@ -36,7 +37,7 @@ export function createSupportedLanguagesStore(read: () => Promise<TranslationEnv
       if (pending == null) {
         pending = (async () => {
           try {
-            return settle(supportedFromEnvironment(await read()));
+            return settle((await read()) ?? null);
           } catch {
             return settle(null);
           }
