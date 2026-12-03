@@ -2,7 +2,8 @@
  * W-05：旅行の作成（C4）・基準通貨の変更（C2）・保存の直前の読み直し（SF4）・列名の許可リスト・既存の利用者の不変。
  * 本物の `migrateDatabase` と `trips.ts`・`history.ts` を node:sqlite の上で実行する（`history-currencies-w03.test.mjs` と同じ方式）。
  * 設計書 `design/world-data-architecture-2026-12.md` §3-1〜§3-4・§1-3（INV-01〜INV-04・INV-13）・gx05 §14-3。
- * v8 の列（`rate_mode`・`auto_*`）は DB が v7 のままなので、SQL に書くと「no such column」で落ちる。実行した SQL を記録して書いていないことを確かめる。
+ * v8 の列（`rate_mode`・`auto_*`）：v7 の DB では SQL に書くと「no such column」で落ちたが、v8 の branch の DB（`migrateDatabase` が版 8）では落ちずに通ってしまう。
+ * そこで、実行した SQL を記録して書いていないことと、W-05 の関数のソースに v8 の列が無いことを確かめる（W-04 で対象を絞った）。
  */
 import { deepEqual, equal, ok, rejects } from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -387,13 +388,33 @@ test('INV-01・INV-04：W-05 の SQL は conversion_history を書き換えな�
   }
 });
 
-test('INV-01・INV-04：ソースにも、記録の書き換え・v8 の列の SQL が無い（trips.ts・trips-core.ts・use-trips*.ts）', () => {
+test('INV-01・INV-04：ソースにも、記録の書き換え・v8 の列の SQL が無い（trips.ts の W-05 の関数・trips-core.ts・use-trips*.ts）', () => {
+  const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\/\/.*$/gm, '');
+  const V8_NAME = /\b(rate_mode|auto_rate\w*|auto_)\b/;
   for (const rel of ['./trips.ts', './trips-core.ts', '../../hooks/use-trips.ts', '../../hooks/use-trips.native.ts']) {
-    const src = readFileSync(new URL(rel, import.meta.url), 'utf8');
-    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const code = strip(readFileSync(new URL(rel, import.meta.url), 'utf8'));
     ok(!/(UPDATE|INSERT INTO|DELETE FROM)\s+conversion_history/i.test(code), `${rel}: 記録の書き換え`);
-    ok(!/\b(rate_mode|auto_rate\w*|auto_)\b/.test(code.replace(/\/\/.*$/gm, '')), `${rel}: v8 の列`);
+    if (rel === './trips.ts') continue; // trips.ts は下で「W-05 の関数」だけに絞って調べる（v8 の W-04 が TripRow の型に7欄を足したため）
+    ok(!V8_NAME.test(code), `${rel}: v8 の列`);
   }
+  // W-04（v8 の branch）：v8 の列の名前が trips.ts に出てよいのは `TripRow` の型の中だけ。
+  // W-05 の関数（insertTrip・updateTrip・changeTripHomeCurrency と読み取りの2つ getTripHomeCurrency・checkTripHomeBeforeSave）の SQL・
+  // 許可リストの参照には出ない。`schema.ts` の移行の文は対象外（別のファイル）。
+  const tripsSrc = strip(readFileSync(new URL('./trips.ts', import.meta.url), 'utf8'));
+  const typeBlock = tripsSrc.match(/export interface TripRow \{[\s\S]*?\n\}\n/);
+  ok(typeBlock, 'TripRow の型が見つからない');
+  const withoutType = tripsSrc.replace(typeBlock[0], '');
+  ok(!V8_NAME.test(withoutType), 'trips.ts の TripRow の型の外（関数・SQL）に v8 の列がある');
+  for (const name of ['insertTrip', 'updateTrip', 'changeTripHomeCurrency', 'getTripHomeCurrency', 'checkTripHomeBeforeSave']) {
+    const m = withoutType.match(new RegExp(`export async function ${name}\\b[\\s\\S]*?(?=\\nexport |$)`));
+    ok(m, `${name} が見つからない`);
+    ok(!V8_NAME.test(m[0]), `${name}: v8 の列`);
+  }
+  // 許可リストにも v8 の列は入っていない
+  const core = strip(readFileSync(new URL('./trips-core.ts', import.meta.url), 'utf8'));
+  const list = core.match(/UPDATABLE_TRIP_COLUMNS[^=]*=\s*\[([\s\S]*?)\]/);
+  ok(list, 'UPDATABLE_TRIP_COLUMNS が見つからない');
+  ok(!V8_NAME.test(list[1]), 'UPDATABLE_TRIP_COLUMNS に v8 の列');
 });
 
 test('Web の旅行の読み込み・書き戻しが target_currency を保つ（use-trips.ts の loadAll は target_currency を写す）', () => {

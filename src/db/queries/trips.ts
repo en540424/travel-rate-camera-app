@@ -24,6 +24,18 @@ export interface TripRow {
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+  /**
+   * v8 の列（設計書 §4-2-2・§7-1 の表の #1〜#7）。**型だけ**で、この単位では読む・書く関数を足さない（書くのは W-08、読むのは W-06・W-07）。
+   * v7 以前の行・旧 Build が書いた行・Web の保存では NULL か欠け（`?:`）。`SELECT *` の結果に載るだけで、`insertTrip`・
+   * `updateTrip`・`UPDATABLE_TRIP_COLUMNS` はこの列を扱わない。
+   */
+  rate_mode?: string | null;
+  auto_rate?: number | null;
+  auto_rate_local?: string | null;
+  auto_rate_home?: string | null;
+  auto_rate_date?: string | null;
+  auto_rate_provider?: string | null;
+  auto_rate_fetched_at?: string | null;
 }
 
 /**

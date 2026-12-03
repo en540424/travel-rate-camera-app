@@ -110,12 +110,50 @@ async function migrateToV3(db: SQLiteDatabase): Promise<void> {
 }
 
 /**
+ * v8：為替の自動取得（GX-14・GX-15）の列。設計書 `design/world-data-architecture-2026-12.md` §7-1 の表の11列が正本
+ * （`trips` に7列・`conversion_history` に4列）。**足すのは列だけ**：NULL を許す・既定値なし・CHECK なし・表と索引は作らない・
+ * 既存の行を書き換えない（UPDATE・INSERT・DELETE を含めない。INV-04）。
+ *
+ * **一度 v8 になった DB には、後から v8 の列を足せない**（`currentVersion < 8` が偽になる）。列を足すなら v9 の別の移行と
+ * 別の Human の確認になる（HX-1）。順序と名前と型は §7-1 の表と1対1（テスト M-8 が固定する）。
+ */
+export const V8_COLUMNS = [
+  'ALTER TABLE trips ADD COLUMN rate_mode TEXT',
+  'ALTER TABLE trips ADD COLUMN auto_rate REAL',
+  'ALTER TABLE trips ADD COLUMN auto_rate_local TEXT',
+  'ALTER TABLE trips ADD COLUMN auto_rate_home TEXT',
+  'ALTER TABLE trips ADD COLUMN auto_rate_date TEXT',
+  'ALTER TABLE trips ADD COLUMN auto_rate_provider TEXT',
+  'ALTER TABLE trips ADD COLUMN auto_rate_fetched_at TEXT',
+  'ALTER TABLE conversion_history ADD COLUMN rate_source TEXT',
+  'ALTER TABLE conversion_history ADD COLUMN rate_date TEXT',
+  'ALTER TABLE conversion_history ADD COLUMN rate_provider TEXT',
+  'ALTER TABLE conversion_history ADD COLUMN rate_fetched_at TEXT',
+] as const;
+
+/**
+ * v8：11列の追加と版の更新を**1つのtransaction**にする（v3と同じ流儀）。
+ * 全部が成功した時だけ版を 8 にし、途中で落ちれば列も版も元のまま（「一部の列だけある v7」を残さない）。
+ * それでも別の経路で一部の列だけが先にある状態（版は 7 のまま）になっていた場合は、`addColumnIfMissing` が
+ * 重複列だけを無視するので、再実行で同じ結果になる（冪等）。
+ */
+export async function migrateToV8(db: SQLiteDatabase): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    for (const sql of V8_COLUMNS) {
+      await addColumnIfMissing(db, sql);
+    }
+    await db.runAsync('PRAGMA user_version = 8');
+  });
+}
+
+/**
  * DBマイグレーション
  * SQLiteProvider の onInit に渡す
  *
  * v1の`PRAGMA journal_mode = WAL`はtransaction内で実行できないため、全体は1つのtransactionで包まない。
- * transactionで保護するのはテーブル再作成を伴うv3のみ（`migrateToV3`）。
+ * transactionで保護するのはテーブル再作成を伴うv3（`migrateToV3`）と、11列を足すv8（`migrateToV8`）。
  * v4〜v7は列追加1つ＋version更新で、列追加の失敗（重複列以外）はversionを進めずに投げる。
+ * 版が8より大きいDB（新しいBuildが作ったDB）は何も実行しない（`currentVersion < N` がどれも偽）。
  */
 export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
   const result = await db.getFirstAsync<{ user_version: number }>(
@@ -189,5 +227,10 @@ export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
   if (currentVersion < 7) {
     await addColumnIfMissing(db, 'ALTER TABLE conversion_history ADD COLUMN category TEXT');
     await db.runAsync('PRAGMA user_version = 7');
+  }
+
+  // v8：為替の自動取得の列（11列）。足すのは列だけ（§7-1）。
+  if (currentVersion < 8) {
+    await migrateToV8(db);
   }
 }
