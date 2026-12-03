@@ -7,8 +7,10 @@ import {
   assertAutoRateForHomeChange,
   assertAutoRateForNewTrip,
   hasTripV8Columns,
+  homeChangeFailureReason,
   homeChangeRateMode,
   touchesTripRate,
+  type HomeChangeFailureReason,
   type AutoRateValue,
 } from '@/db/queries/trip-auto-rate';
 import {
@@ -157,6 +159,7 @@ export async function updateTrip(
   if (fields.length === 0) return 0;
   const setClauses = [...fields.map((f) => `${f} = ?`), "updated_at = datetime('now')"].join(', ');
   const values = fields.map((f) => trip[f] as string | number | null);
+  // HX-1-GUARD: merge の時に外す。版 7 の分岐（`hasTripV8Columns` が偽なら条件を足さない）を消して、`touchesTripRate(fields) ? NOT_AUTO_ROW_CLAUSE : ''` にする（常に足す）
   const guard = touchesTripRate(fields) && (await hasTripV8Columns(db)) ? NOT_AUTO_ROW_CLAUSE : '';
   const result = await db.runAsync(
     `UPDATE trips SET ${setClauses} WHERE id = ?${guard}`,
@@ -186,6 +189,7 @@ export async function changeTripHomeCurrency(
 ): Promise<boolean> {
   assertTripHomeChangeValues(values);
   const auto = autoRate === null ? null : assertAutoRateForHomeChange(autoRate, values);
+  // HX-1-GUARD: merge の時に外す。この版 7 の分岐（下の `if` の中の今の SQL と `autoRate` の拒否）を丸ごと消し、`CHANGE_HOME_V8_SQL` だけにする
   if (!(await hasTripV8Columns(db))) {
     if (auto !== null) throw new Error('changeTripHomeCurrency: trips v8 columns are not available (database version is below 8)');
     const result = await db.runAsync(
@@ -214,6 +218,25 @@ export async function changeTripHomeCurrency(
     $id: id,
   });
   return result.changes === 1;
+}
+
+/**
+ * C2 が 0件だった（書かなかった）後の理由の読み取り（**理由を分けるためだけ**の SELECT。書く条件は `changeTripHomeCurrency` の SQL の中）。
+ * 旅行の今の L と、その旅行の記録の有無を1回で読み、`homeChangeFailureReason` で `not_found`・`has_records`・`invalid_auto_rate`
+ * （自動の値の L が旅行の今の L と違う）を決める。`autoLocal` は自動で続ける時の値の L（手動・国内は null）。
+ */
+export async function diagnoseHomeChangeFailure(
+  db: SQLiteDatabase,
+  id: number,
+  autoLocal: string | null,
+): Promise<HomeChangeFailureReason> {
+  const row = await db.getFirstAsync<{ base_currency: unknown; has_records: number }>(
+    `SELECT base_currency,
+            EXISTS (SELECT 1 FROM conversion_history WHERE conversion_history.trip_id = trips.id) AS has_records
+       FROM trips WHERE id = ?`,
+    id,
+  );
+  return homeChangeFailureReason(row ?? null, row?.has_records === 1, autoLocal);
 }
 
 /**

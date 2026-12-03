@@ -156,8 +156,9 @@ test('配線（許可リスト）：ネイティブは updateTrip の許可リ�
   ok(q.includes('assertUpdatableTripFields(trip)'));
   ok(!/Object\.keys\(trip\)/.test(q), '許可リストを通さずに列名を作っている');
   const web = strip(read('../../hooks/use-trips.ts'));
-  // W-08：Web の editTrip は自動の行の拒否つきの editTripInRows を通り、その中で（拒否しなかった時に）許可リストの applyTripFieldsToRows を通る
-  ok(web.includes('editTripInRows(loadAll(), id, fields, now)'));
+  // W-08：Web の editTrip は（`trip-write-flow.ts` の流れの中で）自動の行の拒否つきの editTripInRows を通り、その中で（拒否しなかった時に）許可リストの applyTripFieldsToRows を通る
+  ok(strip(read('./trip-write-flow.ts')).includes('editTripInRows(io.load(), id, fields, io.now())'));
+  ok(web.includes('editTrip: tripOps.editTrip,'));
   ok(!/\.\.\.fields/.test(web), 'Web の editTrip が列を検査せずに写している');
   const auto = strip(read('./trip-auto-rate.ts'));
   ok(auto.includes('assertUpdatableTripFields(fields)') && auto.includes('applyTripFieldsToRows(rows, id, fields, now)'));
@@ -183,8 +184,10 @@ test('配線（SF4）：addEntry は INSERT の直前に基準通貨を読み直
 });
 
 test('配線（C2）：基準通貨を変える関数は両方のフックが持つが、今はどの画面も呼ばない（Human の承認の後に出す）', () => {
-  ok(strip(read('../../hooks/use-trips.native.ts')).includes('async function changeTripHomeCurrency('));
-  ok(strip(read('../../hooks/use-trips.ts')).includes('async function changeTripHomeCurrency('));
+  // 本体は trip-write-flow.ts（DB 版・Web 版）にあり、両方のフックがそれを返す
+  equal((strip(read('./trip-write-flow.ts')).match(/async function changeTripHomeCurrency\(/g) ?? []).length, 2);
+  ok(strip(read('../../hooks/use-trips.native.ts')).includes('changeTripHomeCurrency: tripOps.changeTripHomeCurrency,'));
+  ok(strip(read('../../hooks/use-trips.ts')).includes('changeTripHomeCurrency: tripOps.changeTripHomeCurrency,'));
   for (const rel of ['../../app/trip-edit.tsx', '../../app/trip-create.tsx', '../../app/rate-setup.tsx', '../../app/(tabs)/settings.tsx', '../../app/trip-list.tsx']) {
     ok(!/changeTripHomeCurrency/.test(read(rel)), `${rel} が基準通貨の変更を呼んでいる`);
   }

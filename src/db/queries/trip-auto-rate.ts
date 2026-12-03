@@ -28,8 +28,7 @@ import {
   type TripHomeChangeInput,
   type TripHomeChangeValues,
 } from '@/db/queries/trips-core';
-import { isCrossRateInRange, isFxCurrencyCode, isFxProvider, type AutoRateValue } from '@/lib/fx/fx-snapshot-core';
-import { isoInstantToMs, ymdToUtcMs } from '@/lib/fx/fx-staleness-core';
+import { isCrossRateInRange, isFxProvider, type AutoRateValue } from '@/lib/fx/fx-snapshot-core';
 import { rateModeOf } from '@/lib/fx/trip-rate-core';
 
 export type { AutoRateValue };
@@ -47,28 +46,81 @@ export const TRIP_V8_COLUMNS = [
 
 /* ───────────── 検査 ───────────── */
 
-/**
- * 自動の値として書いてよい形か。レートは有限で >0 かつクロスレートの範囲の中・L と H は英大文字3字で別・出所は知っている値・
- * 日付は実在の `YYYY-MM-DD`・取得日時は時刻帯つきの ISO 8601（読めない値を6列に書かない：全部が有効な時だけ `readAutoRate` が値を返す）。
- */
-export function isAutoRateValue(value: unknown): value is AutoRateValue {
-  if (typeof value !== 'object' || value === null) return false;
-  const v = value as Record<string, unknown>;
-  return (
-    isCrossRateInRange(v.rate) &&
-    isFxCurrencyCode(v.local) &&
-    isFxCurrencyCode(v.home) &&
-    v.local !== v.home &&
-    isFxProvider(v.provider) &&
-    ymdToUtcMs(v.date) !== null &&
-    isoInstantToMs(v.fetchedAt) !== null
-  );
+/** `YYYY-MM-DDTHH:MM:SS` に、小数は `.sss`（3桁ちょうど）だけ、時刻帯は `Z` だけ。`+09:00`・秒なし・9桁の小数は受け付けない */
+const FETCHED_AT_SHAPE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{3})?Z$/;
+const RATE_DATE_SHAPE = /^(\d{4})-(\d{2})-(\d{2})$/;
+/** 年の下限（この年より前は実在の取得日時・レート日付として扱わない）。上限は4桁 */
+const MIN_YEAR = 1970;
+
+function daysInMonth(year: number, month: number): number {
+  if (month === 2) return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28;
+  return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
 }
 
-/** 形が正しくなければ投げる（何も書かない）。呼び手が渡したオブジェクトの余分なキーは使わない（6つだけを取り出す） */
+/** 年・月・日が実在の日付か（自分で数える。`Date.parse` は使わない：Hermes と V8 で読みが違う形があるため） */
+function isRealYmd(year: number, month: number, day: number): boolean {
+  return year >= MIN_YEAR && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
+}
+
+/**
+ * 自動の値の取得日時として書いてよい形か：`YYYY-MM-DDTHH:MM:SS(.sss)?Z` だけ（UTC・実在の日時。秒は 00〜59・`24:00:00` は不可）。
+ * 読む側（`isoInstantToMs`）は時刻帯つき・秒なし・何桁の小数も通す緩い読みで、**ここの形は読む側が通す形の部分集合**
+ * （書いた値は必ず `readAutoRate` が読める）。中継（`new Date(ms).toISOString()`）が出す形は、この形と同じ。
+ */
+export function isStrictFetchedAt(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const m = FETCHED_AT_SHAPE.exec(value);
+  if (m === null) return false;
+  const [year, month, day, hour, minute, second] = [m[1], m[2], m[3], m[4], m[5], m[6]].map(Number);
+  return isRealYmd(year, month, day) && hour <= 23 && minute <= 59 && second <= 59;
+}
+
+/** 自動の値のレート日付として書いてよい形か：実在の `YYYY-MM-DD` だけ（`2026-02-30` は不可） */
+export function isStrictRateDate(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const m = RATE_DATE_SHAPE.exec(value);
+  return m !== null && isRealYmd(Number(m[1]), Number(m[2]), Number(m[3]));
+}
+
+/**
+ * 自動の値として書いてよい形なら、**検査した値だけで作った写し**を返す（そうでなければ null）。
+ * 呼び手が渡したオブジェクトは**各項目を1回だけ読む**（読むたびに値が変わるオブジェクト・余分なキーで、検査した値と書く値が食い違わない）。
+ * レートは有限で >0 かつクロスレートの範囲の中・L と H は通貨の表にある通貨で別・出所は知っている値・
+ * 日付は実在の `YYYY-MM-DD`・取得日時は `isStrictFetchedAt` の形（読めない値を6列に書かない：全部が有効な時だけ `readAutoRate` が値を返す）。
+ */
+export function parseAutoRateValue(value: unknown): AutoRateValue | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const v = value as Record<string, unknown>;
+  const rate = v.rate;
+  const local = v.local;
+  const home = v.home;
+  const date = v.date;
+  const provider = v.provider;
+  const fetchedAt = v.fetchedAt;
+  if (
+    !isCrossRateInRange(rate) ||
+    !isCurrencyCode(local) ||
+    !isCurrencyCode(home) ||
+    local === home ||
+    !isFxProvider(provider) ||
+    !isStrictRateDate(date) ||
+    !isStrictFetchedAt(fetchedAt)
+  ) {
+    return null;
+  }
+  return { rate, local, home, date, provider, fetchedAt };
+}
+
+/** 自動の値として書いてよい形か（`parseAutoRateValue` が値を返すか。値を使う時は `parseAutoRateValue` の戻り値を使う：もう一度読まない） */
+export function isAutoRateValue(value: unknown): value is AutoRateValue {
+  return parseAutoRateValue(value) !== null;
+}
+
+/** 形が正しくなければ投げる（何も書かない）。戻り値は検査した値だけの写し（各項目を1回だけ読む） */
 export function assertAutoRateValue(value: unknown): AutoRateValue {
-  if (!isAutoRateValue(value)) throw new Error('auto rate value is invalid');
-  return { rate: value.rate, local: value.local, home: value.home, date: value.date, provider: value.provider, fetchedAt: value.fetchedAt };
+  const a = parseAutoRateValue(value);
+  if (a === null) throw new Error('auto rate value is invalid');
+  return a;
 }
 
 /** 新しい旅行（`insertTrip`・作成の経路）の自動の値：組が作る旅行の（L・H）と同じでなければ投げる。関数の先頭（他の書き込みの前）で呼ぶ */
@@ -99,6 +151,10 @@ const V8_READY = new WeakSet<object>();
  * 「no such column」で落ちる。版 7 の DB には自動の行が無いので、拒否の条件を足さない今の SQL と結果が同じ。
  * これは**スキーマの確認**（起動の移行の後は変わらない）で、データの条件ではない（件数・方式・組の条件は SQL の中）。
  * 見つかった時だけ覚える（見つからない時は毎回見る。移行より前に呼んだ接続を後で取り違えない）。
+ *
+ * HX-1-GUARD: merge の時に外す。この関数と、呼び手の版 7 の分岐（`trips.ts` の `updateTrip` の条件・`changeTripHomeCurrency` の版 7 の SQL・
+ * `assertTripV8Columns` の呼び出し）を消し、`updateTrip` は `base_currency`・`manual_rate` を含む時に条件を**常に**足し、C2 は版 8 の1文だけにする
+ * （残すと、守りが開いた後も版 7 の分岐が生きる。外し方は設計書 §8-3）。
  */
 export async function hasTripV8Columns(db: SQLiteDatabase): Promise<boolean> {
   if (V8_READY.has(db)) return true;
@@ -109,7 +165,10 @@ export async function hasTripV8Columns(db: SQLiteDatabase): Promise<boolean> {
   return ready;
 }
 
-/** 版 8 の DB でなければ投げる（自動の旅行を作る経路が、他の書き込みの前に呼ぶ） */
+/**
+ * 版 8 の DB でなければ投げる（自動の旅行を作る経路が、他の書き込みの前に呼ぶ）。
+ * HX-1-GUARD: merge の時に外す（守りが無くなれば、どの DB も版 8。この関数と呼び出しを消す）
+ */
 export async function assertTripV8Columns(db: SQLiteDatabase): Promise<void> {
   if (!(await hasTripV8Columns(db))) throw new Error('trips v8 columns are not available (database version is below 8)');
 }
@@ -286,14 +345,9 @@ export function planTripHomeChangeV8(trip: { base_currency: unknown }, input: Tr
   if (typeof input.budget_jpy !== 'number' || !Number.isFinite(input.budget_jpy) || input.budget_jpy < 0) {
     return { ok: false, reason: 'invalid_budget' };
   }
-  if (!isAutoRateValue(autoRate) || autoRate.local !== trip.base_currency || autoRate.home !== home) {
-    return { ok: false, reason: 'invalid_auto_rate' };
-  }
-  return {
-    ok: true,
-    values: { target_currency: home, manual_rate: 0, budget_jpy: input.budget_jpy },
-    autoRate: assertAutoRateValue(autoRate),
-  };
+  const a = parseAutoRateValue(autoRate); // 1回だけ読む（比べる値と書く値が同じ写し）
+  if (a === null || a.local !== trip.base_currency || a.home !== home) return { ok: false, reason: 'invalid_auto_rate' };
+  return { ok: true, values: { target_currency: home, manual_rate: 0, budget_jpy: input.budget_jpy }, autoRate: a };
 }
 
 /** C2 の v8 の SET に入れる `rate_mode`：自動＝'auto'・手動（レート>0）＝'manual'・国内（レート 0）＝NULL */
@@ -315,19 +369,26 @@ export function assertAutoRateForHomeChange(value: unknown, values: TripHomeChan
 
 export type TripRowsResult = { changed: boolean; rows: TripRow[] };
 
-/** `updateTrip`・Web の `editTrip` の結果。`auto_trip_rate_locked`＝自動の旅行では通貨とレートを専用の操作でしか変えられない（§3-3） */
-export type EditTripOutcome = { ok: true } | { ok: false; reason: 'not_found' | 'auto_trip_rate_locked' };
+/**
+ * `updateTrip`・Web の `editTrip` の結果。
+ * - `not_found`：旅行の行が無い（渡す列が空でも同じ。DB と Web で同じ）
+ * - `auto_trip_rate_locked`：自動の旅行では通貨とレートを専用の操作でしか変えられない（§3-3）
+ * - `not_applied`：行はあるが書かれていない（`changes=0` で、自動の行の拒否でもない。書く直前と読み直しの間に方式が変わった時など。成功にしない）
+ */
+export type EditTripOutcome = { ok: true } | { ok: false; reason: 'not_found' | 'auto_trip_rate_locked' | 'not_applied' };
 
 /**
- * 旅行の更新の結果を分類する（`updateTrip` の件数と、読み直した行から）。件数が 0 で、渡した列に `base_currency`・`manual_rate` があり、
- * 行が自動の行なら、自動の行の拒否（`auto_trip_rate_locked`）。行が無ければ `not_found`。
+ * 旅行の更新の結果を分類する（`updateTrip` の件数と、読み直した行から）。
+ * 行が無ければ `not_found`（渡す列が空でも）・列が空なら成功（何も書かない）・件数があれば成功。
+ * 件数が 0 なら成功にしない：渡した列に `base_currency`・`manual_rate` があって行が自動の行なら `auto_trip_rate_locked`、それ以外は `not_applied`。
  */
 export function classifyTripEdit(row: { rate_mode?: unknown } | null, fields: object, changes: number): EditTripOutcome {
   const keys = Object.keys(fields);
-  if (keys.length === 0) return { ok: true };
   if (row === null) return { ok: false, reason: 'not_found' };
-  if (changes === 0 && touchesTripRate(keys) && isAutoModeRow(row)) return { ok: false, reason: 'auto_trip_rate_locked' };
-  return { ok: true };
+  if (keys.length === 0) return { ok: true };
+  if (changes > 0) return { ok: true };
+  if (touchesTripRate(keys) && isAutoModeRow(row)) return { ok: false, reason: 'auto_trip_rate_locked' };
+  return { ok: false, reason: 'not_applied' };
 }
 
 /**
@@ -339,14 +400,16 @@ export function editTripInRows(
   id: number,
   fields: object,
   now: string,
-): { outcome: EditTripOutcome; rows: TripRow[] } {
+): { outcome: EditTripOutcome; changed: boolean; rows: TripRow[] } {
   const keys = assertUpdatableTripFields(fields);
   const row = rows.find((r) => r.id === id);
-  if (!row) return { outcome: { ok: false, reason: 'not_found' }, rows: [...rows] };
+  if (!row) return { outcome: { ok: false, reason: 'not_found' }, changed: false, rows: [...rows] };
+  // 列が空なら何も書かない（DB の `updateTrip` と同じ：`updated_at` も変えない。行が無ければ上の not_found で DB と同じ）
+  if (keys.length === 0) return { outcome: { ok: true }, changed: false, rows: [...rows] };
   if (touchesTripRate(keys) && isAutoModeRow(row)) {
-    return { outcome: { ok: false, reason: 'auto_trip_rate_locked' }, rows: [...rows] };
+    return { outcome: { ok: false, reason: 'auto_trip_rate_locked' }, changed: false, rows: [...rows] };
   }
-  return { outcome: { ok: true }, rows: applyTripFieldsToRows(rows, id, fields, now) };
+  return { outcome: { ok: true }, changed: true, rows: applyTripFieldsToRows(rows, id, fields, now) };
 }
 
 /** `setTripAutoRate` の Web 版（条件は同じ。`updated_at` を変えない） */
@@ -416,6 +479,27 @@ export function changeAutoTripLocalCurrencyInRows(
   return { changed, rows: next };
 }
 
+/* ───────────── C2 が書かなかった時の理由（DB・Web 共通） ───────────── */
+
+/** C2 が書かなかった理由。`invalid_auto_rate`＝自動の値の L が旅行の今の L と違う（書く条件の `base_currency = $local` に合わない） */
+export type HomeChangeFailureReason = 'not_found' | 'has_records' | 'invalid_auto_rate';
+
+/**
+ * 書かなかった（0件）時の理由を決める（**理由を分けるためだけ**の判定。書く条件は SQL の中・`changeTripHomeInRows` の中にある）。
+ * 行が無い→`not_found`・記録がある→`has_records`・自動の値の L が行の今の L と違う→`invalid_auto_rate`。
+ * どれでもなければ（読む間に変わった）`has_records`（記録が消えた直後など。書かなかったことは同じ）。
+ */
+export function homeChangeFailureReason(
+  row: { base_currency: unknown } | null,
+  hasRecords: boolean,
+  autoLocal: string | null,
+): HomeChangeFailureReason {
+  if (row === null) return 'not_found';
+  if (hasRecords) return 'has_records';
+  if (autoLocal !== null && row.base_currency !== autoLocal) return 'invalid_auto_rate';
+  return 'has_records';
+}
+
 /**
  * Web の C2（基準通貨の変更）。`changeTripHomeInRows`（記録0件の時だけ・`target_currency`・`manual_rate`・`budget_jpy`・`updated_at`）の
  * 結果の行に、同じ同期の処理の中で `rate_mode` と6列を書く（自動の旅行の旧い組・方式を残さない。DB の1文と同じ）。
@@ -428,13 +512,17 @@ export function changeTripHomeInRowsV8(
   values: TripHomeChangeValues,
   autoRate: AutoRateValue | null,
   now: string,
-): { changed: boolean; trips: TripRow[] } {
+): { changed: true; trips: TripRow[] } | { changed: false; trips: TripRow[]; reason: HomeChangeFailureReason } {
   const auto = autoRate === null ? null : assertAutoRateForHomeChange(autoRate, values);
-  if (auto !== null && trips.find((t) => t.id === id)?.base_currency !== auto.local) {
-    return { changed: false, trips: [...trips] };
+  const row = trips.find((t) => t.id === id) ?? null;
+  // 記録を読めなかった時（`historyRows` が null）は「記録があるかもしれない」（`changeTripHomeInRows` も書かない）
+  const hasRecords = historyRows == null || historyRows.some((r) => r.trip_id === id);
+  const reason = homeChangeFailureReason(row, hasRecords, auto?.local ?? null);
+  if (auto !== null && row !== null && row.base_currency !== auto.local) {
+    return { changed: false, trips: [...trips], reason };
   }
   const result = changeTripHomeInRows(trips, historyRows, id, values, now);
-  if (!result.changed) return result;
+  if (!result.changed) return { changed: false, trips: result.trips, reason };
   return {
     changed: true,
     trips: result.trips.map((t) =>
@@ -447,23 +535,4 @@ export function changeTripHomeInRowsV8(
         : t,
     ),
   };
-}
-
-/* ───────────── 書いた後の読み直し（hooks 共通・設計書 §4-3 の指摘4） ───────────── */
-
-/**
- * 書いた後の store の更新：同じ処理の中で旅行を読み直し、使用中の旅行なら `apply`（`setActiveTrip` ほか）で store へ反映する。
- * 読み直さないと、手動へ切り替えた直後の保存が古い自動の値と `rate_source='auto'` で入る（画面は store の行から `resolved` を作る）。
- * hooks には旅行の一覧の状態が無い（一覧は呼ぶたびに `loadTrips` で読む）ので、読み直す対象は使用中の旅行1件。
- * 書く関数が 0 件（条件に合わなかった）でも読み直す（store が古いために条件に合わなかった時も、最新の行に揃う）。
- */
-export async function reloadTripAfterWrite(
-  reload: () => Promise<TripRow | null>,
-  activeTripId: number | null | undefined,
-  id: number,
-  apply: (trip: TripRow) => void,
-): Promise<TripRow | null> {
-  const trip = await reload();
-  if (trip !== null && activeTripId === id) apply(trip);
-  return trip;
 }

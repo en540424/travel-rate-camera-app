@@ -183,13 +183,13 @@ test('T-FX-4：setTripAutoRate は、組・方式・manual_rate・基準通貨�
   equal(await A.setTripAutoRate(db, id, v), false);
   deepEqual(await row(db, id), r3);
   await db.runAsync('UPDATE trips SET manual_rate = 0 WHERE id = ?', id);
-  // 基準通貨が NULL 相当・表に無い値の行：生の一致だけ（正規化しない）
+  // 基準通貨が表に無い値の行：書く条件は生の一致だけ（正規化した H では書かない）。表に無い通貨（`XYZ`）の値は、書く値として検査で投げる
   await db.runAsync("UPDATE trips SET target_currency = 'XYZ' WHERE id = ?", id);
   const weird = await row(db, id);
-  equal(await A.setTripAutoRate(db, id, val('USD', 'XYZ', 160)), true, '生の値が組と同じなら書く（書く側は生の値の一致）');
+  await rejects(() => A.setTripAutoRate(db, id, val('USD', 'XYZ', 160)), /invalid/, '値の H が通貨の表に無ければ書かない');
   equal(await A.setTripAutoRate(db, id, val('USD', 'JPY', 161)), false, '正規化した H（JPY）では書かない');
-  await db.runAsync("UPDATE trips SET target_currency = 'JPY', auto_rate = ?, auto_rate_home = 'JPY' WHERE id = ?", base.auto_rate, id);
-  equal(weird.id, id);
+  deepEqual(await row(db, id), weird, '拒否した後も行は変わらない');
+  await db.runAsync("UPDATE trips SET target_currency = 'JPY' WHERE id = ?", id);
   // 条件を満たせば書ける（上の拒否が行の状態のせいだったこと）
   equal(await A.setTripAutoRate(db, id, v), true);
   equal((await row(db, id)).auto_rate, 160);
@@ -940,16 +940,22 @@ test('Web editTrip（editTripInRows）：自動の行への base_currency・manu
   for (const key of ['target_currency', ...V8_KEYS, 'id', 'created_at']) throws(() => A.editTripInRows(rows, 1, { [key]: 'x' }, NOW), /not updatable/, key);
 });
 
-test('classifyTripEdit：件数 0 ＋ base_currency・manual_rate ＋ 自動の行＝拒否。行が無ければ not_found。件数があれば ok', () => {
+test('classifyTripEdit：件数 0 ＋ base_currency・manual_rate ＋ 自動の行＝拒否。行が無ければ（列が空でも）not_found。件数があれば ok。件数 0 は成功にしない', () => {
   const auto = { rate_mode: 'auto' };
   deepEqual(A.classifyTripEdit(auto, { manual_rate: 1 }, 0), { ok: false, reason: 'auto_trip_rate_locked' });
   deepEqual(A.classifyTripEdit(auto, { base_currency: 'KRW' }, 0), { ok: false, reason: 'auto_trip_rate_locked' });
   deepEqual(A.classifyTripEdit(auto, { name: 'x' }, 1), { ok: true });
   deepEqual(A.classifyTripEdit(auto, { manual_rate: 1 }, 1), { ok: true });
-  deepEqual(A.classifyTripEdit({ rate_mode: null }, { manual_rate: 1 }, 0), { ok: true });
-  deepEqual(A.classifyTripEdit({}, { manual_rate: 1 }, 0), { ok: true }, '版 7 の行（rate_mode の欄が無い）は手動');
   deepEqual(A.classifyTripEdit(null, { name: 'x' }, 0), { ok: false, reason: 'not_found' });
-  deepEqual(A.classifyTripEdit(auto, {}, 0), { ok: true });
+  deepEqual(A.classifyTripEdit(null, {}, 0), { ok: false, reason: 'not_found' }, '列が空でも、行が無ければ not_found（Web と同じ）');
+  deepEqual(A.classifyTripEdit(auto, {}, 0), { ok: true }, '列が空なら何も書かない成功');
+  deepEqual(A.classifyTripEdit({ rate_mode: null }, {}, 0), { ok: true });
+  // 件数 0 は成功にしない：行は手動なのに書かれていない（拒否の後で方式が変わった・読む前に行が変わった）→ not_applied
+  deepEqual(A.classifyTripEdit({ rate_mode: null }, { manual_rate: 1 }, 0), { ok: false, reason: 'not_applied' });
+  deepEqual(A.classifyTripEdit({ rate_mode: 'manual' }, { base_currency: 'KRW' }, 0), { ok: false, reason: 'not_applied' });
+  deepEqual(A.classifyTripEdit({}, { manual_rate: 1 }, 0), { ok: false, reason: 'not_applied' }, '版 7 の行（rate_mode の欄が無い）は手動');
+  deepEqual(A.classifyTripEdit({ rate_mode: 'manual' }, { name: 'x' }, 0), { ok: false, reason: 'not_applied' }, '名前だけでも、件数 0 なら成功にしない');
+  deepEqual(A.classifyTripEdit({ rate_mode: 'AUTO' }, { manual_rate: 1 }, 0), { ok: false, reason: 'not_applied' }, '大文字違いは手動（読む側と同じ）');
 });
 
 test('Web の書き込み関数：手動の行・組の違う行を書かず、書く時は条件どおり。updated_at は setTripAutoRate だけ変えない', () => {
@@ -1040,46 +1046,36 @@ test('T-FX-7（静的）：2つの読み込みは v8 の7欄を `?? null` で名
   }
 });
 
-/* ───────────── 書いた後の読み直し ───────────── */
+/* ───────────── hooks の配線（静的）。書く → 読み直す → store へ の流れそのものは trip-write-flow-w08.test.mjs が実行する ───────────── */
 
-test('書いた後の読み直し：reloadTripAfterWrite は旅行を読み直し、使用中の旅行なら apply へ最新の行を渡す（使用中でなければ渡さない・行が無ければ渡さない）', async () => {
-  const db = await newV8();
-  const id = await manualTrip(db, 'USD', 'JPY', 150);
-  const applied = [];
-  const reload = () => T.getTripById(db, id);
-  await A.switchTripToAuto(db, id, val('USD', 'JPY'));
-  let t = await A.reloadTripAfterWrite(reload, id, id, (x) => applied.push(x));
-  equal(applied.length, 1);
-  deepEqual([applied[0].rate_mode, applied[0].manual_rate, applied[0].auto_rate], ['auto', 0, RATE]);
-  equal(t.rate_mode, 'auto');
-  await A.switchTripToManual(db, id, 149);
-  await A.reloadTripAfterWrite(reload, id, id, (x) => applied.push(x));
-  deepEqual([applied[1].rate_mode, applied[1].manual_rate, applied[1].auto_rate], ['manual', 149, null], '手動へ切り替えた直後の読み直しで、古い自動の値が残らない');
-  await A.reloadTripAfterWrite(reload, 12345, id, (x) => applied.push(x));
-  await A.reloadTripAfterWrite(reload, null, id, (x) => applied.push(x));
-  await A.reloadTripAfterWrite(async () => null, id, id, (x) => applied.push(x));
-  equal(applied.length, 2);
-});
-
-test('hooks の配線（静的）：4つの書く関数が書いた後の読み直しを通る。editTrip は拒否を分類する。C2・作成は自動の値を受ける', () => {
+test('hooks の配線（静的）：書く6つの関数は trip-write-flow.ts の流れを通る。store は getState() から作る（描画の closure の activeTrip を渡さない）。C2・作成は自動の値を受ける', () => {
   const native = strip(readNorm('../../hooks/use-trips.native.ts'));
   const web = strip(readNorm('../../hooks/use-trips.ts'));
+  const flow = strip(readNorm('./trip-write-flow.ts'));
   const body = (src, header) => {
     const i = src.indexOf(header);
     ok(i >= 0, header);
     return src.slice(i, src.indexOf('\n  }\n', i) + 5);
   };
-  // ネイティブ：4つとも書く関数の後に reloadAfterWrite（＝reloadTripAfterWrite）
-  for (const name of ['setTripAutoRate', 'switchTripToAuto', 'switchTripToManual', 'changeAutoTripLocalCurrency']) {
-    const b = body(native, `async function ${name}(`);
-    ok(b.includes(`${name}InDb(db, id,`), `${name}: DB の関数を呼ぶ`);
-    ok(b.includes('await reloadAfterWrite(id)'), `${name}: 書いた後の読み直し`);
-    ok(b.indexOf('InDb(db') < b.indexOf('reloadAfterWrite'), `${name}: 書いた後に読み直す`);
-    ok(new RegExp(`\\n    ${name},\\n`).test(native), `${name}: 返す`);
+  const six = ['editTrip', 'changeTripHomeCurrency', 'setTripAutoRate', 'switchTripToAuto', 'switchTripToManual', 'changeAutoTripLocalCurrency'];
+  ok(native.includes('createDbTripOps(db, tripStore)'));
+  ok(web.includes('createWebTripOps('));
+  for (const src of [native, web]) {
+    // 使用中の旅行は、入れる直前に store から読む
+    ok(src.includes('activeTripId: () => useTripStore.getState().activeTrip?.id ?? null'));
+    ok(src.includes('setActiveTrip: (trip) => useTripStore.getState().setActiveTrip(trip)'));
+    ok(src.includes('setSelectedCurrency: (code) => useSettingsStore.getState().setSelectedCurrency(code)'));
+    for (const name of six) {
+      ok(src.includes(`${name}: tripOps.${name},`), `${name}: 流れの関数を返す`);
+      ok(!src.includes(`function ${name}(`) && !src.includes(`const ${name} =`), `${name}: hook に書く処理の本体が残っていない`);
+    }
   }
-  ok(body(native, 'function reloadAfterWrite(').includes('reloadTripAfterWrite('));
-  ok(native.includes('classifyTripEdit(updated, fields, changes)'));
-  ok(native.includes('planTripHomeChangeV8(trip, input)') && native.includes('changeTripHomeCurrencyInDb(db, id, plan.values, plan.autoRate)'));
+  // 流れの中：書いた後の読み直しを通り、store へ入れる直前に今の使用中の旅行を読む
+  ok(flow.includes('if (store.activeTripId() !== id) return false;'));
+  ok(flow.includes('const trip = await readTrip();'));
+  for (const name of six) ok(flow.includes(`async function ${name}(`) || flow.includes(`const ${name} =`), `流れに ${name}`);
+  ok(native.includes('createDbTripOps(db, tripStore)') && !/useTripStore\(\)\.activeTrip[^;]*tripOps/.test(native));
+  // 作成の2経路（native）
   equal((native.match(/autoRate: auto,/g) ?? []).length, 2, '作成の2経路が自動の値を insertTrip へ渡す');
   equal((native.match(/assertAutoRateForNewTrip\(autoRate, currency, targetCurrency\)/g) ?? []).length, 2);
   equal((native.match(/await assertTripV8Columns\(db\)/g) ?? []).length, 2);
@@ -1087,16 +1083,14 @@ test('hooks の配線（静的）：4つの書く関数が書いた後の読み�
   const create = body(native, 'async function createTrip(');
   ok(create.indexOf('assertAutoRateForNewTrip') < create.indexOf('UPDATE trips SET is_active = 0'));
   ok(create.indexOf('assertTripV8Columns') < create.indexOf('UPDATE trips SET is_active = 0'));
-  // Web：4つとも writeAutoRows（その中で reloadTripAfterWrite）
-  for (const name of ['setTripAutoRate', 'switchTripToAuto', 'switchTripToManual', 'changeAutoTripLocalCurrency']) {
-    ok(new RegExp(`const ${name} = [^\\n]*\\n    writeAutoRows\\(id, `).test(web), `Web ${name}: writeAutoRows を通る`);
-    ok(new RegExp(`\\n    ${name},\\n`).test(web), `Web ${name}: 返す`);
-  }
-  ok(body(web, 'async function writeAutoRows(').includes('reloadTripAfterWrite('));
-  ok(web.includes('editTripInRows(loadAll(), id, fields, now)'));
-  ok(web.includes('changeTripHomeInRowsV8(trips, historyRows, id, plan.values, plan.autoRate, now)'));
+  // Web の作成の2経路
   equal((web.match(/\.\.\.\(auto === null \? \{\} : autoTripColumns\(auto\)\),/g) ?? []).length, 2, 'Web の作成の2経路');
   equal((web.match(/manual_rate: auto === null \? rate : 0,/g) ?? []).length, 2, 'Web の作成の2経路：自動のレートで作る時は manual_rate を 0 にする（INV-21 ①）');
+  // Web の流れ：配列の書き換えの関数・C2 の v8 の関数を通る
+  for (const call of ['editTripInRows(io.load(), id, fields, io.now())', 'changeTripHomeInRowsV8(trips, historyRows, id, plan.values, plan.autoRate, io.now())', 'planTripHomeChangeV8(trip, input)']) {
+    ok(flow.includes(call), call);
+  }
+  ok(flow.includes('changeTripHomeCurrencyInDb(db, id, plan.values, plan.autoRate)'));
 });
 
 /* ───────────── 静的：T-FX-1・T-FX-2 ───────────── */

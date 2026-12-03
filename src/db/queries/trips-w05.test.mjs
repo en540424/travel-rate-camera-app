@@ -4,6 +4,11 @@
  * 設計書 `design/world-data-architecture-2026-12.md` §3-1〜§3-4・§1-3（INV-01〜INV-04・INV-13）・gx05 §14-3。
  * v8 の列（`rate_mode`・`auto_*`）：v7 の DB では SQL に書くと「no such column」で落ちる。v8 の branch でも `migrateDatabase` はv8 へ進める守りで版 7 のままだが、守りを外した後の v8 の DB では落ちずに通ってしまう。
  * そこで、実行した SQL を記録して書いていないことと、W-05 の関数のソースに v8 の列が無いことを確かめる（W-04 で対象を絞った）。
+ *
+ * **HX-1-GUARD（守りを外す merge の時に直す）**：この試験の `newDb()` は `migrateDatabase(db)`（options なし）で DB を作るので、守りの下では**版 7** になる。
+ * W-08 の版の見分け（`hasTripV8Columns`。`updateTrip`・C2 が版 7 では今の SQL を流す）はこの前提で「W-05 の SQL は W-08 の前と同じ」を確かめている。
+ * 守りを外すと `newDb()` は版 8 の DB になり、`updateTrip`（`base_currency`・`manual_rate` を含む時）と C2 は v8 の SQL を流すので、
+ * SQL の文字列・流れた文の一覧を比べる試験はそのまま通らない。手順は設計書 §8-3（「W-08 の版の見分けも同時に外す」）。
  */
 import { deepEqual, equal, ok, rejects } from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
