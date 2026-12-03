@@ -17,7 +17,7 @@ import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { useT } from '@/i18n';
 import { deviceDecimalSeparator } from '@/i18n/device-number-format';
 import { formatNumberForInput, localizeForInputField, localizeNumberText, parseNumberInput } from '@/utils/decimal-input';
-import { rateCheckPromptFor } from '@/utils/rate-check-core';
+import { rateCheckPromptFor, shouldCheckRate } from '@/utils/rate-check-core';
 import { NumberInputError } from '@/components/number-input-error';
 
 /**
@@ -39,9 +39,13 @@ export default function RateSetupScreen() {
   const c = CURRENCIES[currency];
 
   // 初期値は端末の小数点で書く（読み戻すと同じ値。小数点が分からない間は今の String と同じ文字列）
-  const [rate, setRate] = useState(
+  const [openedRateText] = useState(
     activeTrip && activeTrip.manual_rate > 0 ? formatNumberForInput(activeTrip.manual_rate, deviceDecimalSeparator()) : '',
   );
+  const [rate, setRate] = useState(openedRateText);
+  // 開いた時の通貨（この画面は通貨を切り替えない。旅行が差し替わった時だけ変わる）。レート欄と通貨が開いた時のままの間は、
+  // 保存済みのレートなので桁違いの確認（G1b）は出さない（trip-edit と同じ扱い）
+  const [openedCurrency] = useState<string>(currency);
 
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は保存しない。欄の下に理由を出す）
   const rateParse = parseNumberInput(rate, { kind: 'rate', decimalSeparator: deviceDecimalSeparator() });
@@ -52,7 +56,7 @@ export default function RateSetupScreen() {
 
   /** 保存のボタン。公開フラグが真の時だけ、レートが入力例と桁違いなら確認を出す（保存は止めない）。偽の間は handleSave をそのまま呼ぶ */
   function handleSavePress() {
-    if (activeTrip && !isJpy && validRate) {
+    if (activeTrip && !isJpy && validRate && shouldCheckRate({ rateText: rate, openedRateText, currency, openedCurrency })) {
       const prompt = rateCheckPromptFor<CurrencyCode>({
         enabled: RATE_CHECK_ENABLED,
         value: rateNum,

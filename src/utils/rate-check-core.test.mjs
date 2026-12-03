@@ -232,7 +232,183 @@ test('静的：trip-edit は保存済みのレートを触っていない時（�
   const edit = readCode('app', 'trip-edit.tsx');
   ok(/const initialRateTextRef = useRef\(''\);/.test(edit));
   ok(/initialRateTextRef\.current = savedRateText;/.test(edit));
-  ok(/\(rate !== initialRateTextRef\.current \|\| cur !== origCurrencyRef\.current\)/.test(edit));
+  ok(/shouldCheckRate\(\{ rateText: rate, openedRateText: initialRateTextRef\.current, currency: cur, openedCurrency: origCurrencyRef\.current \}\)/.test(edit));
+});
+
+// ─── 触っていないレートは確認しない（rate-setup も trip-edit と同じ扱い） ──────────────
+
+test('shouldCheckRate の表：開いた時のまま／1文字でも変えた／空→入力／変えて戻した／通貨が変わった', () => {
+  const { shouldCheckRate: should } = R;
+  const rows = [
+    // [開いた時の欄, 今の欄, 開いた時の通貨, 今の通貨, 期待, 説明]
+    ['11', '11', 'KRW', 'KRW', false, '開いた時のまま（保存済みのレート 11 を触らずに保存）'],
+    ['11', '110', 'KRW', 'KRW', true, '1文字足した'],
+    ['11', '1', 'KRW', 'KRW', true, '1文字消した'],
+    ['11', '12', 'KRW', 'KRW', true, '1文字変えた'],
+    ['11', '11.0', 'KRW', 'KRW', true, '値は同じでも文字列が違えば触った扱い'],
+    ['', '', 'USD', 'USD', false, '空のまま（保存できない欄。確認の判定の対象外）'],
+    ['', '1.5', 'USD', 'USD', true, '空→入力'],
+    ['11', '', 'KRW', 'KRW', true, '入力→空'],
+    ['11', '110', 'KRW', 'KRW', true, '変えた'],
+    ['11', '11', 'KRW', 'USD', true, '文字列は同じでも通貨が変わった（trip-edit）'],
+    ['', '', 'USD', 'EUR', true, '空のままでも通貨が変わった'],
+    ['4,825', '4,825', 'EUR', 'EUR', false, '端末の小数点で書いた初期値のまま'],
+  ];
+  for (const [o, r, oc, c, want, why] of rows) {
+    equal(should({ rateText: r, openedRateText: o, currency: c, openedCurrency: oc }), want, why);
+  }
+  // 変えて元に戻したら触っていない
+  let text = '11';
+  const opened = text;
+  text = '110';
+  equal(should({ rateText: text, openedRateText: opened, currency: 'KRW', openedCurrency: 'KRW' }), true);
+  text = '11';
+  equal(should({ rateText: text, openedRateText: opened, currency: 'KRW', openedCurrency: 'KRW' }), false);
+});
+
+test('保存済みのレートを触らずに保存：フラグが真でも確認なし。触って桁違いにした時は確認あり／フラグが偽は常に確認なし（rate-setup の流れを純粋関数で再現）', () => {
+  // rate-setup の handleSavePress の判定：shouldCheckRate && rateCheckPromptFor。KRW の旅行（基準 JPY）の保存済みのレート 11（100ウォンあたり。目安 0.11 の 100 倍）
+  const flow = (enabled, openedText, text, local = 'KRW', home = 'JPY') => {
+    const value = Number(text);
+    if (!R.shouldCheckRate({ rateText: text, openedRateText: openedText, currency: local, openedCurrency: local })) return null;
+    return promptFor({ enabled, value, local, home, isKnownCurrency: C.isCurrencyCode, exampleFor: C.getRateInputExampleForHome });
+  };
+  ok(promptFor({ enabled: true, value: 11, local: 'KRW', home: 'JPY', isKnownCurrency: C.isCurrencyCode, exampleFor: C.getRateInputExampleForHome }), '前提：11 は桁違いの値（触れば確認が出る）');
+  equal(flow(true, '11', '11'), null, '触らずに保存：確認なし');
+  ok(flow(true, '11', '110'), '触って（110）桁違い：確認あり');
+  ok(flow(true, '', '11'), '空→11：確認あり');
+  equal(flow(true, '0.11', '0.11'), null);
+  for (const [o, t] of [['11', '11'], ['11', '110'], ['', '11'], ['11', '0.0011']]) equal(flow(false, o, t), null, `フラグが偽：${o}→${t} は常に確認なし`);
+});
+
+test('静的：rate-setup は開いた時の文字列・通貨と比べる（通貨はこの画面では変わらない）。フラグが偽の時の流れは今のまま', () => {
+  const setup = readCode('app', 'rate-setup.tsx');
+  ok(/import \{ rateCheckPromptFor, shouldCheckRate \} from '@\/utils\/rate-check-core';/.test(setup));
+  ok(/const \[openedRateText\] = useState\(\s*activeTrip && activeTrip\.manual_rate > 0 \? formatNumberForInput\(activeTrip\.manual_rate, deviceDecimalSeparator\(\)\) : '',?\s*\);/.test(setup), '開いた時の文字列は、欄の初期値と同じ式');
+  ok(/const \[rate, setRate\] = useState\(openedRateText\);/.test(setup));
+  ok(/const \[openedCurrency\] = useState<string>\(currency\);/.test(setup));
+  ok(/if \(activeTrip && !isJpy && validRate && shouldCheckRate\(\{ rateText: rate, openedRateText, currency, openedCurrency \}\)\) \{/.test(setup));
+  // 通貨はこの画面では切り替えない：旅行の通貨から決まる値だけ
+  ok(/const currency = activeTrip\?\.base_currency \?\? 'USD';/.test(setup));
+  ok(!/setCurrency|requestCurrencyPick|currency-select|handleCurrencyChange/.test(setup), '通貨を変える手段が無い');
+  // 欄を書き換える所は setRate だけ（開いた時の文字列は state のまま変えない）
+  equal((setup.match(/\bsetRate\(/g) ?? []).length, 0, 'setRate は onChangeText={setRate} の参照だけ（呼び出しは無い）');
+  ok(/onChangeText=\{setRate\}/.test(setup));
+  equal((setup.match(/\bsetOpenedRateText\b|\bsetOpenedCurrency\b/g) ?? []).length, 0, '開いた時の値を後から書き換えない');
+  // フラグが偽の流れ：確認が無ければ今の保存の関数をそのまま呼ぶ
+  ok(/return handleSave\(\);/.test(setup));
+});
+
+// ─── 保存のボタンの処理の形（確認の前に保存しない・保存の関数を呼ぶ所の数を固定） ───────────────
+
+/**
+ * 画面の保存の流れの形の違反を数える（違反の説明の配列。空なら合格）。
+ *  - `fn`：確認を通る保存の関数の名前（rate-setup＝handleSave・trip-create＝handleCreate・trip-edit＝doSave）
+ *  - `head`：確認を決める関数の先頭の印（この印から最初の `rateCheckPromptFor<` までが「確認の前」）
+ *  - `calls`：`fn(` の呼び出し（定義を除く）の数。内訳は `shapes`（呼び出しの文字列と数）で固定する
+ */
+function saveFlowViolations(src, { fn, head, shapes }) {
+  const out = [];
+  const callRe = new RegExp(`(?<!function )\\b${fn}\\(`, 'g');
+  const total = (src.match(callRe) ?? []).length;
+  const want = shapes.reduce((a, [, n]) => a + n, 0);
+  if (total !== want) out.push(`${fn}( の呼び出しが ${total} か所（期待 ${want}）`);
+  for (const [text, n] of shapes) {
+    const got = src.split(text).length - 1;
+    if (got !== n) out.push(`「${text}」が ${got} か所（期待 ${n}）`);
+  }
+  // 確認の前（関数の先頭から最初の rateCheckPromptFor< まで）に保存の関数を呼ばない
+  const h = src.indexOf(head);
+  const p = src.indexOf('rateCheckPromptFor<', h);
+  if (h < 0 || p < 0) out.push(`${head} または rateCheckPromptFor< が無い`);
+  else if (new RegExp(callRe.source).test(src.slice(h + head.length, p))) out.push(`確認の前（${head} から rateCheckPromptFor< の間）で ${fn}( を呼んでいる`);
+  // 確認が出る時は、Alert を出したら return する（保存に落ちない）
+  if (!/if \(prompt\) \{[\s\S]*?\],\s*\);\s*return;\s*\}/.test(src)) out.push('if (prompt) { … Alert.alert(…); return; } の形が無い');
+  return out;
+}
+
+const FLOWS = {
+  'rate-setup.tsx': {
+    fn: 'handleSave',
+    head: 'function handleSavePress() {',
+    // 確認なしの道（return handleSave();）1・「このまま保存」の道 1
+    shapes: [['return handleSave();', 1], ['{ void handleSave(); }', 1]],
+  },
+  'trip-create.tsx': {
+    fn: 'handleCreate',
+    head: 'async function handleCreate(',
+    // ボタン 1・「このまま保存」（endCurrent を引き継ぐ）1・無料版の上限の「終了して作成」（確認は済み）1
+    shapes: [['onPress={() => { void handleCreate(); }}', 1], ['{ void handleCreate(endCurrent, true); }', 1], ['void handleCreate(true, true);', 1]],
+  },
+  'trip-edit.tsx': {
+    fn: 'doSave',
+    head: 'async function doSave(',
+    // 「このまま保存」1・通貨の変更の確認の「はい」1・通貨が同じ時 1
+    shapes: [['{ void doSave(true); }', 1], ['{ void doSave(); }', 1], ['      void doSave();', 1]],
+  },
+};
+
+test('静的：保存のボタンの処理は、確認の前に保存の関数を呼ばない。保存の関数を呼ぶ所の数（確認なしの道・「このまま保存」の道）を固定', () => {
+  for (const f of SCREENS) {
+    const v = saveFlowViolations(readCode('app', f), FLOWS[f]);
+    deepEqual(v, [], `${f}: ${v.join(' / ')}`);
+  }
+});
+
+test('変異：確認の前に保存する・保存を二重にする・確認で止めない書き換えは、3画面とも検査が落ちる', () => {
+  const rows = [];
+  const mutations = {
+    'rate-setup.tsx': [
+      ['handleSavePress の先頭に void handleSave();', (s) => s.replace('function handleSavePress() {', 'function handleSavePress() {\n    void handleSave();')],
+      ['確認なしの道を二重に', (s) => s.replace('return handleSave();', 'void handleSave();\n    return handleSave();')],
+      ['「このまま保存」で二重に', (s) => s.replace('{ void handleSave(); }', '{ void handleSave(); void handleSave(); }')],
+      ['確認を出した後に return しない', (s) => s.replace(/(\],\s*\);)\s*return;(\s*\})/, '$1$2')],
+      ['確認の判定の前に確認なしの保存', (s) => s.replace('if (activeTrip && !isJpy && validRate &&', 'if (!validRate) void handleSave();\n    if (activeTrip && !isJpy && validRate &&')],
+    ],
+    'trip-create.tsx': [
+      ['handleCreate の先頭に void handleCreate(endCurrent, true);（確認済みで再入＝確認を飛ばして作成）', (s) => s.replace('const nm = name.trim();\n    if (!nm) return;\n    const cur = currency;\n    if (!homeLoad', 'void handleCreate(endCurrent, true);\n    const nm = name.trim();\n    if (!nm) return;\n    const cur = currency;\n    if (!homeLoad')],
+      ['ボタンから二重に', (s) => s.replace('onPress={() => { void handleCreate(); }}', 'onPress={() => { void handleCreate(); void handleCreate(true, true); }}')],
+      ['確認を出した後に return しない', (s) => s.replace(/(\],\s*\);)\s*return;(\s*\})/, '$1$2')],
+      ['「このまま保存」で確認済みを引き継がない', (s) => s.replace('{ void handleCreate(endCurrent, true); }', '{ void handleCreate(endCurrent); }')],
+    ],
+    'trip-edit.tsx': [
+      ['doSave の先頭に void doSave(true);', (s) => s.replace('async function doSave(rateConfirmed = false) {', 'async function doSave(rateConfirmed = false) {\n    void doSave(true);')],
+      ['handleSave の通貨が同じ道を二重に', (s) => s.replace('      void doSave();', '      void doSave();\n      void doSave(true);')],
+      ['確認を出した後に return しない', (s) => s.replace(/(\],\s*\);)\s*return;(\s*\})/, '$1$2')],
+    ],
+  };
+  for (const f of SCREENS) {
+    const src = readCode('app', f);
+    deepEqual(saveFlowViolations(src, FLOWS[f]), [], `${f}: 元の形は合格`);
+    for (const [name, mutate] of mutations[f]) {
+      const mutated = mutate(src);
+      ok(mutated !== src, `${f}: 変異「${name}」が当たっていない（置換の元の文字列が無い）`);
+      const v = saveFlowViolations(mutated, FLOWS[f]);
+      rows.push(`${f} | ${name} | ${v.length > 0 ? '止まった' : '抜けた'}`);
+      ok(v.length > 0, `${f}: 変異「${name}」で検査が落ちない`);
+    }
+  }
+  console.log(`ℹ 保存の流れの変異 ${rows.length} 件\n${rows.map((r) => `  ${r}`).join('\n')}`);
+});
+
+test('変異：trip-edit・rate-setup で、触っていない時の確認の抜けを戻す書き換えは静的検査が落ちる', () => {
+  const edit = readCode('app', 'trip-edit.tsx');
+  const setup = readCode('app', 'rate-setup.tsx');
+  const mutants = [
+    ['rate-setup：shouldCheckRate を外して毎回確認の判定に入る', setup.replace(' && shouldCheckRate({ rateText: rate, openedRateText, currency, openedCurrency })', '')],
+    ['rate-setup：開いた時の文字列を欄の今の値にする', setup.replace('shouldCheckRate({ rateText: rate, openedRateText, currency, openedCurrency })', 'shouldCheckRate({ rateText: rate, openedRateText: rate, currency, openedCurrency })')],
+    ['trip-edit：通貨の比べを落とす', edit.replace('currency: cur, openedCurrency: origCurrencyRef.current', 'currency: cur, openedCurrency: cur')],
+  ];
+  const patterns = [
+    /if \(activeTrip && !isJpy && validRate && shouldCheckRate\(\{ rateText: rate, openedRateText, currency, openedCurrency \}\)\) \{/,
+    /if \(activeTrip && !isJpy && validRate && shouldCheckRate\(\{ rateText: rate, openedRateText, currency, openedCurrency \}\)\) \{/,
+    /shouldCheckRate\(\{ rateText: rate, openedRateText: initialRateTextRef\.current, currency: cur, openedCurrency: origCurrencyRef\.current \}\)/,
+  ];
+  mutants.forEach(([name, src], i) => {
+    const orig = i < 2 ? setup : edit;
+    ok(src !== orig, `${name}: 当たっている`);
+    ok(!patterns[i].test(src), `${name}: 静的検査が落ちる`);
+  });
 });
 
 test('静的：確認の値・目安は端末の小数点で書く（入力欄と同じ形）。文言は辞書のキー（日本語の直書きが無い）', () => {
