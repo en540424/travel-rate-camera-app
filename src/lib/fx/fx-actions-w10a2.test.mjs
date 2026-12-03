@@ -283,3 +283,13 @@ test('C15：同意の画面は無料版に出さない（show = false・hiddenRe
   equal(S.describeConsentPrompt('pro', 'old_version', 'native').reconsent, true);
   equal(S.describeConsentPrompt('pro', 'present', 'native').hiddenReason, 'already');
 });
+
+test('読み直しの後・書く前に旅行が変わった（読み直しでは書ける旅行・書く入口が 0 件＝false）：changed（成功にしない）・確認待ちは消える', async () => {
+  const db = await newV8();
+  const id = await valuelessAuto(db);
+  const t = setup(db, { pending: pendingFor(id), extra: { setTripAutoRate: async (tid, v) => { t.setCalls.push([tid, v]); return false; } } });
+  deepEqual(await t.actions.decideConfirm('use'), { ok: false, reason: 'changed' });
+  equal(t.setCalls.length, 1, '書く入口は呼んだ（読み直しは通った）');
+  equal(t.cleared.count, 1);
+  equal((await tripRow(db, id)).auto_rate, null);
+});

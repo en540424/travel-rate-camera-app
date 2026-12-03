@@ -8,7 +8,7 @@
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ACC, HOUR, NOW, SVC, autoTrip, autoVal, fakeFetch, iso, makeDeps, manualTrip, memoryKv, newV8, relayBody, settingsJson, tripRow } from './fx-w09-kit.test.mjs';
+import { ACC, HOUR, NOW, SVC, ST, autoTrip, autoVal, fakeFetch, iso, makeDeps, manualTrip, memoryKv, newV8, relayBody, settingsJson, tripRow } from './fx-w09-kit.test.mjs';
 
 const APPLY = await import('./fx-apply-core.ts');
 const SNAPC = await import('./fx-snapshot-core.ts');
@@ -175,7 +175,7 @@ test('P02（サービス）：14 日を超えた保存済みの値は、確認�
 test('R13：取得（手動の再取得）は、動いている通信しない反映が終わるまで始まらない（反映の書き込みと取得の書き込みを重ねない）', async () => {
   const db = await newV8();
   await valueless(db);
-  const kv = memoryKv({ fx_settings_v1: settingsJson(), fx_snapshot_v1: JSON.stringify(snapshotObj(T - 5 * MIN)) });
+  const kv = memoryKv({ fx_settings_v1: settingsJson(), fx_snapshot_v1: JSON.stringify(snapshotObj(T - 2 * HOUR)) }); // キャッシュが 1 時間より古い＝手動の再取得は通信する
   const f = fakeFetch();
   const base = makeDeps({ db, kv, fetch: f });
   let release;
@@ -188,12 +188,15 @@ test('R13：取得（手動の再取得）は、動いている通信しない�
   equal(reached.snapshotReads, 1, '通信しない反映が動いている（待っている）');
   const manual = run({ ...base }, 'manual');
   await new Promise((r) => setTimeout(r, 40));
-  equal(f.calls.length, 0, '取得は、動いている通信しない反映が終わるまで通信しない');
-  release();
+  try {
+    equal(f.calls.length, 0, '取得は、動いている通信しない反映が終わるまで通信しない');
+  } finally {
+    release();
+  }
   await stored;
   const mr = await manual;
-  ok(mr.status === 'fetched' || mr.status === 'skipped', mr.status);
-  ok(f.calls.length <= 1);
+  equal(mr.status, 'fetched', '反映が終わった後に取得する');
+  equal(f.calls.length, 1);
 });
 
 /* ───────────── 小-9：メモは保存先ごと ───────────── */
@@ -322,4 +325,71 @@ test('Q35：0 件の後の読み直しの計画は、取得の後の時刻で立
   const r = await run(makeDeps({ db, kv: memoryKv({ fx_settings_v1: settingsJson() }), fetch: fakeFetch(), trips }), 'manual');
   deepEqual(r.tripUpdate, { kind: 'skipped', reason: 'trip_changed', tripId: id });
   equal((await tripRow(db, id)).auto_rate, 151);
+});
+
+/* ───────────── 新中-D（サービスの入口）：取り消しが列の後ろで待っている間は、どの契機でも通信も旅行への書き込みもしない ───────────── */
+
+test('新中-D（サービス）：返らない書き込みの後ろで取り消しが待っている間、起動・前面復帰・手動・作成・stored のどれも、通信 0・旅行への書き込み 0・kv の書き込み 0（印が効く）。取り消しは打ち切りの後に書けて、以後も同じ', async () => {
+  const db = await newV8();
+  const id = await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 149, OLD));
+  const kv = memoryKv({
+    fx_settings_v1: settingsJson(),
+    fx_snapshot_v1: JSON.stringify(snapshotObj(T - 5 * MIN, 152)),
+    fx_state_v1: JSON.stringify({ lastAttemptAt: iso(T - 30 * HOUR), lastSuccessAt: iso(T - 30 * HOUR), lastError: null, consecutiveFailures: 0, nextAutoAttemptAt: null, tripUpdateFailure: null }),
+  });
+  // 1 回目の set だけ返らない（再現：レビューの s5.mjs）
+  const realSet = kv.io.set;
+  let n = 0;
+  kv.io.set = (key, value) => { n += 1; return n === 1 ? new Promise(() => {}) : realSet(key, value); };
+  const f = fakeFetch();
+  const base = makeDeps({ db, kv, fetch: f });
+  const deps = { ...base, storage: ST.createFxStorage(kv.io, { isKnownCurrency: (c) => c.length === 3, now: () => NOW, writeTimeoutMs: 1500 }) };
+  const hung = deps.storage.writePeriodicUpdate(false); // 返らない
+  const revoke = deps.storage.writeConsent(null); // 列の後ろで待つ
+  await new Promise((r) => setTimeout(r, 30));
+  const setsBefore = kv.sets;
+  const log = countTripWrites(db);
+  const outcomes = [];
+  for (const trigger of ['launch', 'foreground', 'manual', 'create']) outcomes.push([trigger, await SVC.runFxRefresh(deps, { trigger, tier: 'pro_plus' })]);
+  outcomes.push(['stored', await SVC.runFxStored(deps, { tier: 'pro_plus' })]);
+  for (const [trigger, r] of outcomes) {
+    equal(r.status, 'skipped', trigger);
+    equal(r.reason, 'consent', `${trigger}: 印が効いて同意なし`);
+    equal(r.stored, undefined, trigger);
+  }
+  equal(f.calls.length, 0, '通信 0');
+  equal(log.tripWrites(), 0, '旅行への書き込み 0');
+  equal(kv.sets, setsBefore, 'kv の書き込み 0（取り消しも、まだ置き場へ書いていない）');
+  equal((await tripRow(db, id)).auto_rate, 149);
+  // 打ち切りの後、取り消しが書ける。以後も同じ
+  equal(await hung, false);
+  equal(await revoke, true);
+  equal(JSON.parse(kv.data.get('fx_settings_v1')).consent, null);
+  deepEqual(await SVC.runFxRefresh(deps, { trigger: 'manual', tier: 'pro_plus' }), { status: 'skipped', reason: 'consent' });
+  equal(f.calls.length, 0);
+});
+
+/** 旅行の表への書き込みの SQL を数える（`countWrites` は書き込みの全部。旅行の行を変える UPDATE だけを見る） */
+function countTripWrites(db) {
+  const log = { sqls: [] };
+  for (const name of ['runAsync', 'execAsync']) {
+    const orig = db[name].bind(db);
+    db[name] = (sql, ...rest) => { log.sqls.push(String(sql)); return orig(sql, ...rest); };
+  }
+  return { tripWrites: () => log.sqls.filter((q) => /^\s*(UPDATE|INSERT|DELETE)\b[\s\S]*\btrips\b/i.test(q)).length };
+}
+
+test('開示（今の動きを固定）：打ち切った同意の書き込みが、後から（それより新しい書き込みが無いまま）届くと、同意が効く。画面には「書けなかった」と出した後である。Human が決める', async () => {
+  const data = new Map([['fx_settings_v1', JSON.stringify({ consent: null })]]);
+  const held = [];
+  const io = {
+    get: async (k) => data.get(k) ?? null,
+    set: (k, v) => new Promise((resolve) => held.push(() => { data.set(k, v); resolve(); })),
+  };
+  const st = ST.createFxStorage(io, { isKnownCurrency: (c) => c.length === 3, now: () => NOW, writeTimeoutMs: 30 });
+  equal(await st.writeConsent({ version: 1, acceptedAt: NOW.toISOString() }), false, '打ち切り：書けていない（画面は失敗の文）');
+  equal(await st.readConsentStatus(), 'none');
+  held.splice(0).forEach((f) => f()); // 後から届く
+  await new Promise((r) => setTimeout(r, 30));
+  equal(await st.readConsentStatus(), 'present', '届いた同意は効く（今の動き。新しい書き込みが無いので書き直さない）');
 });

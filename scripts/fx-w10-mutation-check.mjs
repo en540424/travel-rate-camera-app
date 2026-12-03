@@ -21,6 +21,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TESTS = [
   'src/lib/fx/fx-stored-w10a.test.mjs',
   'src/lib/fx/fx-actions-w10a.test.mjs',
+  'src/lib/fx/fx-actions-w10a2.test.mjs',
   'src/lib/fx/fx-screen-core-w10a.test.mjs',
   'src/lib/fx/fx-service-gates-w09.test.mjs',
   'src/lib/fx/fx-static-w09.test.mjs',

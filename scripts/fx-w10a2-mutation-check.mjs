@@ -50,16 +50,17 @@ const SNAPC = 'src/lib/fx/fx-snapshot-core.ts';
  *  - 「同意の書き込みが成功した時、取り消しが並んでいても印を消す」（`lane.pendingRevokes === 0` の条件を外す）：取り消しが並んでいる間は `pendingRevokes > 0` が印を保つので、
  *    消えるのは `revokeUnconfirmed` だけで、並んでいる取り消しの結果がその後に `revokeUnconfirmed` を決め直す＝外から見える振る舞いが同じ
  *  - 「describeConfirm の shown から `activeTripId !== null` を外す」：確認待ちの `tripId` は数で null にならない＝`null` との比べは必ず偽で同じ
+ *  - 「検査が toLowerCase をたどらない」：キーの形の検査は大文字小文字を区別しない（`/i`）ので、`'FX_SETTINGS_V1'.toLowerCase()` は `toLowerCase` をたどらなくても、中の文字列そのもので見つかる＝振る舞いが同じ
  *  - レビューの Q08（読み直しの `raw as string | null`）・Q10（メモの `lastError`）・Q39（hook が `storage` の skipped も写す）：W-10a の一覧に理由つきで書いた等しい変異（`parseJson` は文字列以外を弾く・
  *    メモの `lastError` は `stateAfterFailure`/`stateAfterSuccess` が必ず上書きする・`reduceRunResult` は `stored` の無い skipped を変えない）
  */
 const M = [
   /* ── 新中-D：設定の書き込みの列・打ち切り・取り消しの印（fx-storage-core・config/fx） ── */
-  ['D01 打ち切りを置かない（返らない書き込みで列が止まる）', SCORE, [['        }, writeTimeoutMs);', '        }, 2_000_000_000);']]],
+  ['D01 打ち切りを置かない（返らない書き込みで列が止まる）', SCORE, [['        }, writeTimeoutMs);', '        }, 3_000);']]],
   ['D02 打ち切った書き込みを「書けた（true）」にする', SCORE, [['          lane.outstanding.add(gen);\n          resolve(false);', '          lane.outstanding.add(gen);\n          resolve(true);']]],
   ['D03 打ち切りの値を渡された値でなく 0 にする（options.writeTimeoutMs を無視）', SCORE, [['const writeTimeoutMs = options.writeTimeoutMs ?? FX_STORAGE.settingsWriteTimeoutMs;', 'const writeTimeoutMs = options.writeTimeoutMs ?? 0;']]],
   ['D04 打ち切りの既定を config の値でなく別の値にする', SCORE, [['const writeTimeoutMs = options.writeTimeoutMs ?? FX_STORAGE.settingsWriteTimeoutMs;', 'const writeTimeoutMs = options.writeTimeoutMs ?? 100;']]],
-  ['D05 config：打ち切りを長すぎる値にする（画面の待ちを固める）', CONFIG, [['settingsWriteTimeoutMs: 5 * 1000,', 'settingsWriteTimeoutMs: 600 * 1000,']]],
+  ['D05 config：打ち切りを長すぎる値にする（画面の待ちを固める）', CONFIG, [['settingsWriteTimeoutMs: 5 * 1000,', 'settingsWriteTimeoutMs: 31 * 1000,']]],
   ['D06 取り消しの印を列に並ぶ前に立てない', SCORE, [['      if (consent === null) lane.pendingRevokes += 1;\n', '']]],
   ['D07 取り消しの印を、結果が出た後も下ろさない（pendingRevokes を戻さない）', SCORE, [['        if (consent === null) lane.pendingRevokes -= 1;\n', '']]],
   ['D08 取り消しが書けなかった後の印（unconfirmed）を立てない', SCORE, [['      if (consent === null) lane.revokeUnconfirmed = !written || (lane.pendingRevokes > 0 && lane.revokeUnconfirmed);', '      if (consent === null) lane.revokeUnconfirmed = false;']]],
@@ -148,7 +149,6 @@ const M = [
   ['K-C 検査が join をたどらない', STATIC, [["        if (method === 'join') {", "        if (method === 'joinX') {"]]],
   ['K-D 検査が + の連結をたどらない', STATIC, [["    if (tsMod.isBinaryExpression(node) && node.operatorToken.kind === tsMod.SyntaxKind.PlusToken) {\n      const l = evalNode(node.left, depth + 1);", "    if (false) {\n      const l = evalNode(node.left, depth + 1);"]]],
   ['K-E 検査が const の名前をたどらない', STATIC, [["    if (tsMod.isIdentifier(node)) {\n      const init = consts.get(node.text);\n      return init === undefined || init === null ? null : evalNode(init, depth + 1);\n    }\n    if (tsMod.isCallExpression(node)) {", "    if (tsMod.isCallExpression(node)) {"]]],
-  ['K-F 検査が toLowerCase をたどらない', STATIC, [["if (method === 'toLowerCase' || method === 'toUpperCase' || method === 'trim') {", "if (method === 'toUpperCase' || method === 'trim') {"]]],
   ['K-G 検査が 3 つのキーのうち state を見ない', STATIC, [['const STORAGE_KEY_PATTERN = /fx_(settings|snapshot|state)_v\\d/i;', 'const STORAGE_KEY_PATTERN = /fx_(settings|snapshot)_v\\d/i;']]],
   ['K-H 検査がキーの形でなく fx_settings の語だけで見つける（誤検出）', STATIC, [['const STORAGE_KEY_PATTERN = /fx_(settings|snapshot|state)_v\\d/i;', 'const STORAGE_KEY_PATTERN = /fx_(settings|snapshot|state)/i;']]],
 ];

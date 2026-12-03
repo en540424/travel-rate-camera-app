@@ -252,3 +252,35 @@ test('T05：同意を書けなかっただけでは、同意なしの印を立�
   deepEqual(await done(st.writeConsent(null)), { v: false });
   equal(await st.readConsentStatus(), 'none');
 });
+
+test('取り消しが書けた後は印が下り、置き場の「同意なし」が効く（設定は同意なし・定期更新の欄は読める）', async () => {
+  const k = scriptedIo({ [SET]: settingsJson({ periodicUpdate: true }) });
+  const st = storageOf(k.io);
+  deepEqual(await done(st.writeConsent(null)), { v: true });
+  const settings = await st.readSettings();
+  ok(settings !== null, '印は下りている（置き場の中身が返る）');
+  equal(settings.consent, null);
+  equal(settings.periodicUpdate, true, '取り消しても定期更新の欄は残る');
+  const checked = await st.readSettingsChecked();
+  ok(checked.ok && checked.settings !== null);
+});
+
+test('書き直しの間も印を保つ：古い同意が届いて書き直しの書き込みが終わるまで、読みは同意なし（書き直しが遅い時）', async () => {
+  const k = scriptedIo({ [SET]: JSON.stringify({ consent: null }) }, ['late', 'ok', 'late']);
+  const st = storageOf(k.io);
+  const grant = st.writeConsent({ version: 1, acceptedAt: NOW.toISOString() }); // 返らない（後で届く）
+  const revoke = st.writeConsent(null);
+  deepEqual(await done(grant), { v: false });
+  deepEqual(await done(revoke), { v: true });
+  // 古い同意が届く。書き直しの書き込み（3 つ目）は返らない
+  k.held[0]();
+  k.held.shift();
+  await sleep(TIMEOUT);
+  equal(consentOf(k.data).version, 1, '古い同意が置き場に載っている（書き直しはまだ届かない）');
+  equal(await st.readConsentStatus(), 'none', '書き直しの間も印が同意なしを返す');
+  equal((await st.readSettings())?.consent ?? null, null);
+  k.release();
+  await sleep(TIMEOUT * 4);
+  equal(consentOf(k.data), null);
+  equal(await st.readConsentStatus(), 'none');
+});
