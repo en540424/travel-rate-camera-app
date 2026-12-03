@@ -18,17 +18,20 @@ import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
-import { type TypedTranslator, useT } from '@/i18n';
+import { type AppLanguage, type TypedTranslator, useAppLanguage, useT } from '@/i18n';
+import { REGION_FORMAT } from '@/i18n/region-format';
 import { deviceOffsetMinutesAt, monthDayOfKey, recordClock, recordDateKey, relativeDay, toDateKey } from '@/utils/history-date-core';
+import { formatClockTime } from '@/utils/locale-date-core';
 import { isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { itemEditPathnameFor, itemExitPathFor } from '@/utils/item-route-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 
 // `t` は画面の useT() から渡す（React Compiler のメモ化が言語の変化を見られるように。Fable 5.2 の監査 SF）
-function formatSavedAt(row: HistoryRow, t: TypedTranslator): string {
+function formatSavedAt(row: HistoryRow, t: TypedTranslator, language: AppLanguage): string {
   // 記録の日時の読み方は `history-date-core.ts` の1か所（GX-18 G4）
   const { hours, minutes } = recordClock(row, deviceOffsetMinutesAt);
-  const time = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+  // 時刻の文字は `locale-date-core.ts` の `formatClockTime`（24時間は今の `HH:MM`・12時間は端末の設定のとき。G6）
+  const time = formatClockTime(hours, minutes, REGION_FORMAT.clock, language, t);
   const dateKey = recordDateKey(row, deviceOffsetMinutesAt);
   const rel = relativeDay(toDateKey(new Date()), dateKey);
   if (rel === 'today') return t('itemDetail.savedAt.today', { time });
@@ -39,6 +42,7 @@ function formatSavedAt(row: HistoryRow, t: TypedTranslator): string {
 
 export default function ItemDetailScreen() {
   const t = useT();
+  const language = useAppLanguage();
   const rateLabels = useRateLabels();
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
@@ -238,7 +242,7 @@ export default function ItemDetailScreen() {
           <View style={styles.infoSep} />
           <View style={styles.infoRow}>
             <ThemedText style={styles.infoLabel}>{t('itemDetail.info.savedAt')}</ThemedText>
-            <ThemedText style={styles.infoValue}>{formatSavedAt(item, t)}</ThemedText>
+            <ThemedText style={styles.infoValue}>{formatSavedAt(item, t, language)}</ThemedText>
           </View>
         </View>
         {/* Pro+ の場所（この記録を買った・見た場所）。表示と画面の移動だけで、記録の保存・DB には触れない。本番は出ない（2026-12-02） */}

@@ -1488,6 +1488,20 @@ export const ja = {
   'rateCheck.body': '入力したレート {value} は、目安の {example} と大きく違います。桁区切りや小数点の位置が合っているか確かめてください',
   'rateCheck.fix': '直す',
   'rateCheck.saveAnyway': 'このまま保存',
+
+  // --- date.dmy (GX18-G6) ---
+  'date.dmy.monthDayShort': '{month}/{day}',
+  'date.dmy.monthDayWeekday': '{month}月{day}日（{weekday}）',
+  'date.dmy.yearMonthDayWeekday': '{year}年{month}月{day}日（{weekday}）',
+  'date.dmy.yearMonth': '{year}年{month}月',
+  'date.dmy.historyMonthDay': '{month}月{day}日',
+  'date.dmy.savedAtMonthDay': '{month}月{day}日 {time}',
+  'date.dmy.quotaMonthRenews': '今月の残り：{parts}（{month}月{day}日に更新）',
+
+  // --- time (GX18-G6) ---
+  'time.h12': '{period}{hour}:{minute}',
+  'time.period.am': '午前',
+  'time.period.pm': '午後',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;

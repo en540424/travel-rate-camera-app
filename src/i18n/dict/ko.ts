@@ -1485,4 +1485,18 @@ export const ko: Record<MessageKey, DictValue> = {
   'rateCheck.body': '입력한 환율 {value}은(는) 예시 {example}와(과) 크게 다릅니다. 천 단위 구분 기호와 소수점 위치가 맞는지 확인하세요.',
   'rateCheck.fix': '수정하기',
   'rateCheck.saveAnyway': '그대로 저장',
+
+  // --- date.dmy (GX18-G6) ---
+  'date.dmy.monthDayShort': '{month}/{day}',
+  'date.dmy.monthDayWeekday': '{month}월 {day}일 ({weekday})',
+  'date.dmy.yearMonthDayWeekday': '{year}년 {month}월 {day}일 ({weekday})',
+  'date.dmy.yearMonth': '{year}년 {month}월',
+  'date.dmy.historyMonthDay': '{month}월 {day}일',
+  'date.dmy.savedAtMonthDay': '{month}월 {day}일 {time}',
+  'date.dmy.quotaMonthRenews': '이번 달 남은 양: {parts}({month}월 {day}일에 갱신)',
+
+  // --- time (GX18-G6) ---
+  'time.h12': '{period} {hour}:{minute}',
+  'time.period.am': '오전',
+  'time.period.pm': '오후',
 };

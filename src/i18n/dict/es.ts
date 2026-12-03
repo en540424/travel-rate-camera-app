@@ -1488,4 +1488,18 @@ export const es: Record<MessageKey, DictValue> = {
   'rateCheck.body': 'El tipo de cambio que introdujiste, {value}, es muy distinto del ejemplo, {example}. Comprueba que los separadores de miles y el separador decimal estén bien colocados.',
   'rateCheck.fix': 'Corregir',
   'rateCheck.saveAnyway': 'Guardar de todos modos',
+
+  // --- date.dmy (GX18-G6) ---
+  'date.dmy.monthDayShort': '{day}/{month}',
+  'date.dmy.monthDayWeekday': '{weekday}, {day}/{month}',
+  'date.dmy.yearMonthDayWeekday': '{weekday}, {day}/{month}/{year}',
+  'date.dmy.yearMonth': '{month}/{year}',
+  'date.dmy.historyMonthDay': '{day}/{month}',
+  'date.dmy.savedAtMonthDay': '{day}/{month} {time}',
+  'date.dmy.quotaMonthRenews': 'Restante este mes: {parts} (se renueva el {day}/{month})',
+
+  // --- time (GX18-G6) ---
+  'time.h12': '{hour}:{minute} {period}',
+  'time.period.am': 'a. m.',
+  'time.period.pm': 'p. m.',
 };

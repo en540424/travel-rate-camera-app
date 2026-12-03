@@ -1485,4 +1485,18 @@ export const de: Record<MessageKey, DictValue> = {
   'rateCheck.body': 'Der eingegebene Kurs {value} weicht stark vom Beispiel {example} ab. Prüfe, ob Tausendertrennzeichen und Dezimaltrennzeichen richtig gesetzt sind.',
   'rateCheck.fix': 'Korrigieren',
   'rateCheck.saveAnyway': 'Trotzdem speichern',
+
+  // --- date.dmy (GX18-G6) ---
+  'date.dmy.monthDayShort': '{day}.{month}.',
+  'date.dmy.monthDayWeekday': '{weekday}, {day}.{month}.',
+  'date.dmy.yearMonthDayWeekday': '{weekday}, {day}.{month}.{year}',
+  'date.dmy.yearMonth': '{month}/{year}',
+  'date.dmy.historyMonthDay': '{day}.{month}.',
+  'date.dmy.savedAtMonthDay': '{day}.{month}., {time}',
+  'date.dmy.quotaMonthRenews': 'Rest in diesem Monat: {parts} (erneuert am {day}.{month}.)',
+
+  // --- time (GX18-G6) ---
+  'time.h12': '{hour}:{minute} {period}',
+  'time.period.am': 'AM',
+  'time.period.pm': 'PM',
 };

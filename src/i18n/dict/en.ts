@@ -1488,4 +1488,18 @@ export const en: Record<MessageKey, DictValue> = {
   'rateCheck.body': 'The rate you entered, {value}, is very different from the typical example, {example}. Check that the thousands separators and the decimal point are in the right place.',
   'rateCheck.fix': 'Fix it',
   'rateCheck.saveAnyway': 'Save anyway',
+
+  // --- date.dmy (GX18-G6) ---
+  'date.dmy.monthDayShort': '{day}/{month}',
+  'date.dmy.monthDayWeekday': '{weekday}, {day}/{month}',
+  'date.dmy.yearMonthDayWeekday': '{weekday}, {day}/{month}/{year}',
+  'date.dmy.yearMonth': '{month}/{year}',
+  'date.dmy.historyMonthDay': '{day}/{month}',
+  'date.dmy.savedAtMonthDay': '{day}/{month} {time}',
+  'date.dmy.quotaMonthRenews': 'Remaining this month: {parts} (renews {day}/{month})',
+
+  // --- time (GX18-G6) ---
+  'time.h12': '{hour}:{minute} {period}',
+  'time.period.am': 'AM',
+  'time.period.pm': 'PM',
 };

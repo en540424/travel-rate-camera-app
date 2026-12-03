@@ -1485,4 +1485,18 @@ export const id: Record<MessageKey, DictValue> = {
   'rateCheck.body': 'Kurs yang Anda masukkan, {value}, sangat berbeda dari contoh {example}. Periksa apakah pemisah ribuan dan pemisah desimal sudah benar.',
   'rateCheck.fix': 'Perbaiki',
   'rateCheck.saveAnyway': 'Tetap simpan',
+
+  // --- date.dmy (GX18-G6) ---
+  'date.dmy.monthDayShort': '{day}/{month}',
+  'date.dmy.monthDayWeekday': '{weekday}, {day}/{month}',
+  'date.dmy.yearMonthDayWeekday': '{weekday}, {day}/{month}/{year}',
+  'date.dmy.yearMonth': '{month}/{year}',
+  'date.dmy.historyMonthDay': '{day}/{month}',
+  'date.dmy.savedAtMonthDay': '{day}/{month} {time}',
+  'date.dmy.quotaMonthRenews': 'Sisa bulan ini: {parts} (diperbarui {day}/{month})',
+
+  // --- time (GX18-G6) ---
+  'time.h12': '{hour}:{minute} {period}',
+  'time.period.am': 'AM',
+  'time.period.pm': 'PM',
 };

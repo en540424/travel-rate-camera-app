@@ -1485,4 +1485,18 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'rateCheck.body': '您输入的汇率 {value} 与参考值 {example} 相差很大。请确认千位分隔符和小数点的位置是否正确。',
   'rateCheck.fix': '返回修改',
   'rateCheck.saveAnyway': '仍然保存',
+
+  // --- date.dmy (GX18-G6) ---
+  'date.dmy.monthDayShort': '{month}/{day}',
+  'date.dmy.monthDayWeekday': '{month}月{day}日（{weekday}）',
+  'date.dmy.yearMonthDayWeekday': '{year}年{month}月{day}日（{weekday}）',
+  'date.dmy.yearMonth': '{year}年{month}月',
+  'date.dmy.historyMonthDay': '{month}月{day}日',
+  'date.dmy.savedAtMonthDay': '{month}月{day}日 {time}',
+  'date.dmy.quotaMonthRenews': '本月剩余：{parts}（{month}月{day}日更新）',
+
+  // --- time (GX18-G6) ---
+  'time.h12': '{period}{hour}:{minute}',
+  'time.period.am': '上午',
+  'time.period.pm': '下午',
 };
