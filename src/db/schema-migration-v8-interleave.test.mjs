@@ -25,6 +25,28 @@ const V8_PAIRS = V8_COLUMNS.map((sql) => {
   const m = /^ALTER TABLE (\w+) ADD COLUMN (\w+) /.exec(sql);
   return [m[1], m[2]];
 });
+/**
+ * 終わらない promise を待たない（N-9）。このファイルの「落ちる」回は、移行 A を最初の文の手前で止めたまま捨てる（A の promise は永遠に終わらない）。
+ * 使い回しの鍵が db ごとでなく全部の db で共通だと、「次の起動」の移行が、捨てられた A の promise を受け取って永遠に待つ。
+ * `node:test` は終わらない promise を待つテストがあるとプロセスを終わらせず、別のファイルの失敗も出力されないので、待ちには必ず上限を付ける。
+ * タイマーは必ず消す（消さないと、成功した時に残ったタイマーがプロセスを止める）。
+ */
+const NEXT_START_LIMIT_MS = 5_000; // 変異なしでは1回が数 ms 未満（重い PC でも十分に余裕のある長さ）
+async function within(promise, ms, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+const STUCK = '次の起動の移行が終わらない：落ちた移行の promise を待っている（使い回しの鍵が db ごとでない）';
+/** 各テストの上限（変異なしの実測は最長 約 11 秒。その 10 倍以上・最低 60 秒） */
+const TEST_TIMEOUT_MS = 120_000;
+
 const flat = (p) => (p.length === 1 && Array.isArray(p[0]) ? p[0] : p);
 const tick = () => new Promise((r) => setImmediate(r));
 const versionOf = (raw) => raw.prepare('PRAGMA user_version').get().user_version;
@@ -80,7 +102,7 @@ const free = async () => {};
 /** v7 の DB（本物の移行を、守りを閉じたまま流して作る）と、値の入った行 */
 async function buildV7() {
   const compat = openExpoSqliteCompat(':memory:');
-  await S.migrateDatabase(compat);
+  await within(S.migrateDatabase(compat), NEXT_START_LIMIT_MS, STUCK);
   const raw = compat._raw;
   equal(versionOf(raw), 7);
   raw.exec("INSERT INTO trips (id, name, base_currency, target_currency, manual_rate, budget_jpy) VALUES (1, 'a', 'USD', 'JPY', 150.123456789, 1000.5), (2, 'b', 'EUR', 'USD', 0.1, 0)");
@@ -137,10 +159,16 @@ async function runOnce(scn, { raw, parties, choose, inject }) {
   }
   let transient = false;
   let step = 0;
+  let idle = 0;
   while (done.size < parties.length) {
     await tick();
     const names = [...waiting.keys()];
-    if (names.length === 0) continue;
+    if (names.length === 0) {
+      // 誰も門で待っていないのに終わっていない＝終わらない promise を待っている（門を通らない待ち）。無限に回らない
+      if (++idle > 5000) throw new Error(`進められる相手がいない（${[...done].join(',')} だけが終わった）：使い回しの鍵が db ごとでない可能性`);
+      continue;
+    }
+    idle = 0;
     const pick = choose(names, step++);
     if (pick === undefined) break; // 落ちた：残りは二度と進まない
     const w = waiting.get(pick);
@@ -173,7 +201,8 @@ async function runOnce(scn, { raw, parties, choose, inject }) {
   }
   // 次の起動（新しい接続の物。守りは開いている）
   let again = 'ok';
-  await S.migrateDatabase(gated(raw, 'next', free), { allowV8: true }).catch((e) => {
+  await within(S.migrateDatabase(gated(raw, 'next', free), { allowV8: true }), NEXT_START_LIMIT_MS, STUCK).catch((e) => {
+    if (e.message === STUCK) throw e; // 1回目で止める（全部の回で上限まで待つと、全体が何分もかかる）
     again = `ERR ${e.message}`;
   });
   if (!(again === 'ok' && versionOf(raw) === 8 && missingOf(raw).length === 0)) {
@@ -202,7 +231,7 @@ const adversary = (stmts) => ({
 
 const RUNS = Number(process.env.V8_INTERLEAVE_RUNS ?? 1000);
 
-test('N-2：3者以上の移行（別の db の物が同じ接続を共有）・他の処理の BEGIN→ROLLBACK／COMMIT を、乱数の順（種つき）で重ねる：最後に版 8 で列が欠けても、次の起動で必ず直る（直らない0件・既存の値の変化0件）', async () => {
+test('N-2：3者以上の移行（別の db の物が同じ接続を共有）・他の処理の BEGIN→ROLLBACK／COMMIT を、乱数の順（種つき）で重ねる：最後に版 8 で列が欠けても、次の起動で必ず直る（直らない0件・既存の値の変化0件）', { timeout: TEST_TIMEOUT_MS }, async () => {
   const scenarios = [
     ['A+B+B2', () => [{ name: 'A', ...mig() }, { name: 'B', ...mig() }, { name: 'B2', ...mig() }]],
     ['A+C（C＝別の処理の BEGIN→ROLLBACK を2回）', () => [{ name: 'A', ...mig() }, { name: 'C', ...adversary(['BEGIN', 'ROLLBACK', 'BEGIN', 'ROLLBACK']) }]],
@@ -233,7 +262,7 @@ test('N-2：3者以上の移行（別の db の物が同じ接続を共有）・
   }
 });
 
-test('N-2：1本の移行の、どの文の直前にも、生の ROLLBACK／BEGIN／COMMIT を1つ・2つ（全部の組）流し、その後に落ちる点も全部試す：最後に版 8 で列が欠けた DB（「版 8 を書いた直後の落ち」を含む）は、次の起動で必ず直る', async () => {
+test('N-2：1本の移行の、どの文の直前にも、生の ROLLBACK／BEGIN／COMMIT を1つ・2つ（全部の組）流し、その後に落ちる点も全部試す：最後に版 8 で列が欠けた DB（「版 8 を書いた直後の落ち」を含む）は、次の起動で必ず直る', { timeout: TEST_TIMEOUT_MS }, async () => {
   const scn = '注入＋落ちる（A 1本）';
   // A の文の数
   let total = 0;
@@ -272,7 +301,7 @@ test('N-2：1本の移行の、どの文の直前にも、生の ROLLBACK／BEGI
   ok(stats[scn].最後に版8で列が欠けた > 0, '「版 8 なのに列が欠けた」状態が1つも作れていない');
 });
 
-test('N-2：版 8 で11列の全部の部分集合（2048通り）が欠けた DB → 次の起動で11列が揃う・版 8・既存の値と、既にあった v8 の列の値が同じ', async () => {
+test('N-2：版 8 で11列の全部の部分集合（2048通り）が欠けた DB → 次の起動で11列が揃う・版 8・既存の値と、既にあった v8 の列の値が同じ', { timeout: TEST_TIMEOUT_MS }, async () => {
   for (let mask = 0; mask < 2048; mask++) {
     const raw = await buildV7();
     const present = V8_PAIRS.filter((_, i) => (mask >> i) & 1);
@@ -283,7 +312,7 @@ test('N-2：版 8 で11列の全部の部分集合（2048通り）が欠けた D
     raw.exec('PRAGMA user_version = 8');
     const before = dump(raw);
     const beforeCols = Object.fromEntries(['trips', 'conversion_history'].map((t) => [t, colsOf(raw, t)]));
-    await S.migrateDatabase(gated(raw, 'next', free), { allowV8: true });
+    await within(S.migrateDatabase(gated(raw, 'next', free), { allowV8: true }), NEXT_START_LIMIT_MS, STUCK);
     equal(versionOf(raw), 8, `mask=${mask}`);
     deepEqual(missingOf(raw), [], `mask=${mask}`);
     // 既にあった列の値は同じ（比べるのは以前からある列だけ）
@@ -297,13 +326,13 @@ test('N-2：版 8 で11列の全部の部分集合（2048通り）が欠けた D
   }
 });
 
-test('N-2：版 8 で11列が揃っている DB に守りが開いた状態で走らせても、書く文は0（版と table_info の読み取りだけ）・守りが閉じていれば版を読むだけで、欠けた版 8 にも触れない', async () => {
+test('N-2：版 8 で11列が揃っている DB に守りが開いた状態で走らせても、書く文は0（版と table_info の読み取りだけ）・守りが閉じていれば版を読むだけで、欠けた版 8 にも触れない', { timeout: TEST_TIMEOUT_MS }, async () => {
   const raw = await buildV7();
   for (const sql of V8_COLUMNS) raw.exec(sql);
   raw.exec('PRAGMA user_version = 8');
   const log = [];
   const rec = gated(raw, 'x', async (_n, sql) => log.push(sql));
-  await S.migrateDatabase(rec, { allowV8: true });
+  await within(S.migrateDatabase(rec, { allowV8: true }), NEXT_START_LIMIT_MS, STUCK);
   deepEqual(log, ['PRAGMA user_version', 'PRAGMA table_info(trips)', 'PRAGMA table_info(conversion_history)']);
   // 守りが閉じている時：版 8 でも版を読むだけ（欠けた版 8 にも触れない）
   const broken = await buildV7();
@@ -311,7 +340,7 @@ test('N-2：版 8 で11列が揃っている DB に守りが開いた状態で�
   broken.exec('PRAGMA user_version = 8');
   const log2 = [];
   const before = dump(broken);
-  await S.migrateDatabase(gated(broken, 'x', async (_n, sql) => log2.push(sql)), { allowV8: false });
+  await within(S.migrateDatabase(gated(broken, 'x', async (_n, sql) => log2.push(sql)), { allowV8: false }), NEXT_START_LIMIT_MS, STUCK);
   deepEqual(log2, ['PRAGMA user_version']);
   equal(missingOf(broken).length, 10);
   deepEqual(dump(broken), before);

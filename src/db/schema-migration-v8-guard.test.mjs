@@ -173,6 +173,12 @@ test('readEmbeddedBundleId：ネイティブの module の manifest（オブジ�
     equal(R({ manifest: m }, 'ios'), null, `manifest=${JSON.stringify(m)}`);
   }
   equal(R({}, 'ios'), null);
+  // 最上位の bundleIdentifier は読まない（読むのは ios.bundleIdentifier だけ）：最上位にだけ dev の ID がある → null（閉じる）／最上位に dev・ios に正式 → 正式の値（閉じる）
+  equal(R({ manifest: { bundleIdentifier: DEV_ID } }, 'ios'), null);
+  equal(R({ manifest: JSON.stringify({ bundleIdentifier: DEV_ID }) }, 'ios'), null);
+  equal(R({ manifest: { bundleIdentifier: DEV_ID, ios: { bundleIdentifier: PROD_ID } } }, 'ios'), PROD_ID);
+  equal(G.isV8Allowed('dev-isolated', R({ manifest: { bundleIdentifier: DEV_ID, ios: { bundleIdentifier: PROD_ID } } }, 'ios')), false);
+  equal(G.isV8Allowed('dev-isolated', R({ manifest: { bundleIdentifier: DEV_ID } }, 'ios')), false);
   // 値そのものは検査しない（大文字違い・前後の空白もそのまま返す。開閉の判定は isV8Allowed が完全一致で行う）
   equal(R({ manifest: { ios: { bundleIdentifier: ` ${DEV_ID}` } } }, 'ios'), ` ${DEV_ID}`);
   // 例外：getter が投げる・Proxy が投げる

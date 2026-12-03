@@ -65,6 +65,9 @@ test('埋め込まれた設定から iOS の Bundle ID を読む（物・JSON �
   equal(C.embeddedIosBundleId(JSON.stringify(manifest), 'ios'), DEV_ID);
   equal(C.embeddedIosBundleId(manifest, 'android'), null);
   equal(C.embeddedIosBundleId(manifest, 'web'), null);
+  // 最上位の bundleIdentifier は読まない（読むのは ios.bundleIdentifier だけ。設定の最上位に同じ名前の値が足されても判定が変わらない）
+  equal(C.embeddedIosBundleId({ bundleIdentifier: DEV_ID }, 'ios'), null, '最上位にだけ dev の ID がある');
+  equal(C.embeddedIosBundleId({ bundleIdentifier: DEV_ID, ios: { bundleIdentifier: 'com.estep.travelratecamera' } }, 'ios'), 'com.estep.travelratecamera', '最上位に dev・ios に正式');
   for (const bad of [null, undefined, '', '{', 'null', 1, [], {}, { ios: null }, { ios: {} }, { ios: { bundleIdentifier: 1 } }]) {
     equal(C.embeddedIosBundleId(bad, 'ios'), null, JSON.stringify(bad));
   }

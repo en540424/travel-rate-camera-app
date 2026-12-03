@@ -114,8 +114,11 @@ async function migrateToV3(db: SQLiteDatabase): Promise<void> {
  * （`trips` に7列・`conversion_history` に4列）。**足すのは列だけ**：NULL を許す・既定値なし・CHECK なし・表と索引は作らない・
  * 既存の行を書き換えない（UPDATE・INSERT・DELETE を含めない。INV-04）。
  *
- * **一度 v8 になった DB には、後から v8 の列を足せない**（`currentVersion < 8` が偽になる）。列を足すなら v9 の別の移行と
- * 別の Human の確認になる（HX-1）。順序と名前と型は §7-1 の表と1対1（テスト M-8 が固定する）。
+ * **版 8 の DB でも、起動のたびにこの列が揃っているかを確かめ、欠けていれば足す**（`migrateToV8` の `fromVersion >= 8` の確認。守りが開いている時だけ。
+ * 閉じていれば足されない）。したがって `V8_COLUMNS` に列を足すと、既に v8 の端末にも次の起動で足される（版は 8 のまま）。
+ * **この性質を使ってよいのは、v8 を含む Build を公開する前だけ**（v8 の DB が開発専用アプリにしか無い間）。公開の後は `V8_COLUMNS` を変えず、
+ * 列を足すなら v9 の別の移行と別の Human の確認にする（HX-1）。公開の前でも、列の名前や型を変えると DEV の DB に古い列が残る（消せない）ので、
+ * その時は DEV のアプリを入れ直す。順序と名前と型は §7-1 の表と1対1（テスト M-8 が固定する）。
  */
 export const V8_COLUMNS = [
   'ALTER TABLE trips ADD COLUMN rate_mode TEXT',
@@ -153,8 +156,8 @@ async function missingV8Columns(db: SQLiteDatabase): Promise<string[]> {
 
 /**
  * v8 の11列が全部あるか。欠けていれば投げる。
- * `PRAGMA user_version = 8` を書く直前と直後に呼ぶ：版 8 は「11列が全部ある」ことの印のはずだが、列が欠けたまま版 8 になった DB は
- * 戻せない（次の起動で移行が走らない）。`withTransactionAsync` は排他でなく、同じ接続の別の処理の BEGIN／ROLLBACK で
+ * `PRAGMA user_version = 8` を書く直前と直後に呼ぶ：版 8 は「11列が全部ある」ことの印のはずだが、列が欠けたまま版 8 になる DB が
+ * 残り得る（次の起動の「版 8 でも11列を確かめる」が足し直す。確かめる前に使うコードは列の欠けに当たる）。`withTransactionAsync` は排他でなく、同じ接続の別の処理の BEGIN／ROLLBACK で
  * 自分の transaction が途中で消え得る（expo-sqlite の注意）ため、transaction に頼らずここで確かめる。
  * 投げた時は版 7 のまま（重複列は `addColumnIfMissing` が無視するので、次の起動で完成する）。
  */
@@ -216,7 +219,7 @@ async function migrateToV8(db: SQLiteDatabase, fromVersion: number): Promise<voi
  * 次の呼び出しはもう一度走る。2本目に渡された `options` は無視される（1本目のものが使われる）。
  *
  * HX-1-GUARD: merge の時に外す。v8（戻せない）へ進むのは、呼び出し元が `options.allowV8 === true` を渡した時だけ
- * （アプリでは `db-provider.native.tsx` が、開発専用アプリ `dev-isolated` で、かつ Build に埋め込まれた値も `dev-isolated` の時だけ渡す）。
+ * （アプリでは `db-provider.native.tsx` が、開発サーバーの値が `dev-isolated` で、かつ Build に埋め込まれた `ios.bundleIdentifier` が開発専用アプリのもの〈`com.estep.travelratecamera.dev`〉の時だけ渡す）。
  * 渡されない・false の時は v8 の段を走らせず、版は 7 のまま・何も書かない。`schema.ts` は expo の物を import しない。
  */
 export interface MigrateOptions {
