@@ -133,3 +133,13 @@ test('INV-14：持ち物だけを持つ人が失効しても read_only（版 2 �
   assert.equal(hasData, true);
   assert.equal(P.resolveProPlusAccess({ flagEnabled: true, hasProPlus: false, hasData, loadStatus: { status: 'ok' } }), 'read_only');
 });
+
+test('B-11：canDrainWatchOps（Watch の操作を取り込んで ops/ を消してよいか）は full × ok だけ true（4 × 6 の全組）。empty でも false（canApplyProPlusOp とは別）', () => {
+  for (const a of ACCESS) {
+    for (const l of LOADS) {
+      assert.equal(P.canDrainWatchOps(a, l), a === 'full' && l.status === 'ok', `${a} × ${label(l)}`);
+    }
+  }
+  assert.equal(P.canApplyProPlusOp('full', { status: 'empty' }), true, 'canApplyProPlusOp は変えない（empty でも書ける）');
+  assert.equal(P.canDrainWatchOps('full', { status: 'empty' }), false);
+});

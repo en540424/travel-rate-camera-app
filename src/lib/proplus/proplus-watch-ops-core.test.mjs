@@ -102,6 +102,8 @@ test('④complete_reminder → uncomplete_reminder で doneAt が null に戻り
   const now = new Date('2026-12-20T12:00:00.000Z'); // 鳴る時刻は 2026-12-20T17:30Z
   const plan = (st) => N.planNotifications({ state: st, access: 'full', loadStatus: { status: 'ok' }, now, scheduled: {} });
   assert.deepEqual(plan(s).desired.map((d) => d.reminderId), [remId]);
+  // 反映した時刻 NOW は op.at の頭を押さえる（min(op.at, now)）ので、ここでは op.at より後の時刻で反映する
+  const NOW = '2026-12-20T13:00:00.000Z';
   const done = W.applyWatchOps(s, [op('complete_reminder', remId, '2026-12-20T12:01:00.000Z')], 'full', NOW);
   assert.equal(done.results[0].result, 'applied');
   assert.equal(done.state.reminders[0].doneAt, '2026-12-20T12:01:00.000Z');
@@ -184,4 +186,87 @@ test('操作が変えるのは対象の行の2つの欄だけ（題名・並び�
   assert.equal(r.state.attachments, s.attachments);
   assert.equal(r.state.links, s.links);
   assert.equal(V2.parseProPlusStateV2(JSON.parse(JSON.stringify(r.state))).ok, true, '反映後の状態も読み直せる');
+});
+
+// ─── W-12 の検品 B-7：at の形・未来の at の扱い・全順列の決定性 ─────────────────────────────────────────
+
+test('B-7：at は「Z か ±hh:mm 付きの ISO 8601」だけ受ける。時刻帯の無い文字列・日付だけ・暦に無い日付・数・null は stale（状態は同じ参照）', () => {
+  const { s, itemId } = fixture();
+  const bad = [
+    '2026-12-20T11:00:00', '2026-12-20T11:00', '2026-12-20', '2026-12-20 11:00:00Z', '2026-12-20T11:00:00+0900', '2026-12-20T11:00:00+09',
+    '2026-02-30T11:00:00Z', '2026-13-01T11:00:00Z', '2026-12-20T24:00:00Z', '2026-12-20T11:60:00Z', '2026-12-20T11:00:60Z', '2026-12-20T11:00:00+24:00',
+    '0999-12-20T11:00:00Z', 'Dec 20 2026 11:00 GMT', '', 'not-a-time', ' 2026-12-20T11:00:00Z', '2026-12-20T11:00:00Z ',
+    1766228400000, null, undefined, {}, NaN,
+  ];
+  for (const at of bad) {
+    const r = W.applyWatchOps(s, [op('check_list_item', itemId, at, { opId: 'x' })], 'full', NOW);
+    assert.equal(r.results[0].result, 'stale', `at=${String(at)}`);
+    assert.equal(r.state, s, `at=${String(at)}：状態は同じ参照`);
+  }
+  const good = ['2026-12-20T11:00:00Z', '2026-12-20T11:00:00.000Z', '2026-12-20T11:00Z', '2026-12-20T11:00:00.5Z', '2026-12-20T20:00:00+09:00', '2026-12-20T06:00:00-05:00', '2026-12-20T20:00+09:00', '2028-02-29T00:00:00Z'];
+  for (const at of good) assert.notEqual(W.parseOpAt(at), null, at);
+  assert.equal(W.parseOpAt('2026-12-20T20:00:00+09:00'), Date.parse('2026-12-20T11:00:00.000Z'));
+  assert.equal(W.parseOpAt('2026-12-20T06:00:00-05:00'), Date.parse('2026-12-20T11:00:00.000Z'));
+  assert.equal(W.parseOpAt('2026-12-20T11:00:00.5Z'), Date.parse('2026-12-20T11:00:00.500Z'));
+  assert.equal(W.parseOpAt('2027-02-29T00:00:00Z'), null, '2027 は閏年でない');
+  // ±hh:mm の at は UTC に直して比べ、書く
+  const r = W.applyWatchOps(s, [op('check_list_item', itemId, '2026-12-20T20:30:00+09:00', { opId: 'x' })], 'full', NOW);
+  assert.equal(r.results[0].result, 'applied');
+  assert.equal(r.state.listItems[0].checkChangedAt, '2026-12-20T11:30:00.000Z');
+  assert.equal(r.state.listItems[0].checkedAt, '2026-12-20T11:30:00.000Z');
+});
+
+test('B-7：比べる時刻も欄に書く時刻も min(op.at, now)。未来の at は now に切る（その後の正しい時計の操作が負け続けない）', () => {
+  const { s, itemId, remId } = fixture();
+  const NOW1 = '2026-12-20T12:00:00.000Z';
+  const NOW2 = '2026-12-20T12:05:00.000Z';
+  // Watch の時計が1年進んでいる：反映はするが、欄の時刻は now
+  const first = W.applyWatchOps(s, [op('check_list_item', itemId, '2027-12-20T12:00:00.000Z', { opId: 'future' }), op('complete_reminder', remId, '2099-01-01T00:00:00Z', { opId: 'future2' })], 'full', NOW1);
+  assert.deepEqual(first.results.map((x) => x.result), ['applied', 'applied']);
+  assert.equal(first.state.listItems[0].checkChangedAt, NOW1);
+  assert.equal(first.state.listItems[0].checkedAt, NOW1);
+  assert.equal(first.state.reminders[0].doneChangedAt, NOW1);
+  assert.equal(first.state.listItems[0].updatedAt, NOW1);
+  // その後の、時計の正しい端末の操作（12:03 の uncheck）は勝つ（直す前は、欄の時刻が 2027 年になり、以後の操作が全部 stale になった）
+  const second = W.applyWatchOps(first.state, [op('uncheck_list_item', itemId, '2026-12-20T12:03:00.000Z', { opId: 'real' })], 'full', NOW2);
+  assert.equal(second.results[0].result, 'applied');
+  assert.equal(second.state.listItems[0].checked, false);
+  assert.equal(second.state.listItems[0].checkChangedAt, '2026-12-20T12:03:00.000Z');
+  // 欄の時刻が now より未来にならない
+  assert.ok(Date.parse(first.state.listItems[0].checkChangedAt) <= Date.parse(NOW1));
+  // now ちょうどの at は applied（同じ時刻は欄より新しければ）・now より後の at は now と同じ扱い
+  const edge = W.applyWatchOps(s, [op('check_list_item', itemId, NOW1)], 'full', NOW1);
+  assert.equal(edge.results[0].result, 'applied');
+  // 限界：同じ回に未来の at が複数あると、どれも now に切られるので2件目以降は stale
+  const two = W.applyWatchOps(s, [op('check_list_item', itemId, '2030-01-01T00:00:00Z', { opId: 'a' }), op('uncheck_list_item', itemId, '2031-01-01T00:00:00Z', { opId: 'b' })], 'full', NOW1);
+  assert.deepEqual(two.results.map((x) => `${x.opId}:${x.result}`), ['a:applied', 'b:stale']);
+  assert.equal(two.state.listItems[0].checked, true);
+});
+
+test('B-7：同じ (at, deviceId, opId) で中身が違う操作は、種類 → 対象の id の順で決まり、全順列で結果が同じ', () => {
+  const { s, itemId, remId } = fixture();
+  const T = '2026-12-20T11:00:00.000Z';
+  const same = { opId: 'same', deviceId: 'watch-1' };
+  const ops = [
+    op('uncheck_list_item', itemId, T, same), op('check_list_item', itemId, T, same), op('complete_reminder', remId, T, same),
+    op('uncomplete_reminder', remId, T, same), op('check_list_item', 'zzz', T, same), op('check_list_item', 'aaa', T, same),
+  ];
+  const permutations = (arr) => (arr.length <= 1 ? [arr] : arr.flatMap((x, i) => permutations([...arr.slice(0, i), ...arr.slice(i + 1)]).map((p) => [x, ...p])));
+  const key = (r) => JSON.stringify({ s: r.state, res: r.results.map((x) => `${x.opId}:${x.result}`) });
+  const expected = key(W.applyWatchOps(s, ops, 'full', NOW));
+  let n = 0;
+  for (const p of permutations(ops)) { n++; assert.equal(key(W.applyWatchOps(s, p, 'full', NOW)), expected); } // 6! = 720
+  assert.equal(n, 720);
+  // 並びは 種類（文字列順）→ 対象の id：check(aaa) check(itemId) check(zzz) complete uncheck uncomplete
+  const sorted = W.sortWatchOps(ops).map((o) => `${o.kind}:${o.targetId}`);
+  assert.equal(sorted[0], 'check_list_item:aaa');
+  assert.deepEqual(sorted.slice(3), ['complete_reminder:' + remId, 'uncheck_list_item:' + itemId, 'uncomplete_reminder:' + remId]);
+  // 同じ at の check と uncheck（同じ対象・同じ opId・同じ device）：種類の順で check が先 → uncheck は同じ時刻で stale、チェックが残る
+  const r = W.applyWatchOps(s, [op('uncheck_list_item', itemId, T, same), op('check_list_item', itemId, T, same)], 'full', NOW);
+  assert.deepEqual(r.results.map((x) => x.result), ['applied', 'stale']);
+  assert.equal(r.state.listItems[0].checked, true);
+  // 読めない at が混ざっても全順列で同じ
+  const withBad = [op('check_list_item', itemId, 'bad', { opId: 'b1' }), op('check_list_item', itemId, T, { opId: 'b2' }), op('check_list_item', itemId, '2026-12-20T20:00:00+09:00', { opId: 'b3' })];
+  const e2 = key(W.applyWatchOps(s, withBad, 'full', NOW));
+  for (const p of permutations(withBad)) assert.equal(key(W.applyWatchOps(s, p, 'full', NOW)), e2);
 });

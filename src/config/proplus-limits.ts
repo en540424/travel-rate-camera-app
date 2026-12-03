@@ -41,6 +41,10 @@ export const PROPLUS_LIMITS = {
   searchPerKindMax: 50,
   /** `sortKey` の間隔がこれ未満になったら、そのリストだけ 1, 2, 3… に振り直す */
   sortKeyMinGap: 1e-9,
+  /** 添付の掃除：更新日時がこれ（ミリ秒＝24時間）より前のファイルだけ消す（追加の途中のファイルを消さないため。設計書 §5-3） */
+  attachmentCleanupGraceMs: 24 * 60 * 60 * 1000,
+  /** 添付のファイル名の拡張子の長さの上限（`attachmentRelPath` が英数字だけにした後に切る） */
+  attachmentExtMaxLength: 8,
 } as const;
 
 /** 持ち物の分類の固定のキー（表示名は画面が辞書で引く） */

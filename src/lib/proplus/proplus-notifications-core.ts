@@ -10,14 +10,15 @@
  *    空の状態との差分を取ると、利用者が作ったリマインダーの予約を全部取り消してしまう
  * 3. `ok` → あるべき集合を作り、差分（取り消し・予約）を返す（`sync`）
  *
- * あるべき集合：これから `notificationWindowDays` 日以内に鳴る、`enabled` で `doneAt` が無い生きているリマインダーのうち、
- * 早い順に `notificationMaxScheduled` 件まで。相対の時刻は対象の予定が生きている時だけ（`reminderFireAt`）。
+ * あるべき集合：これから `notificationWindowDays` 日以内に鳴る、`isReminderActive` が真のリマインダー（生きている・`enabled`・`doneAt` が無い・
+ * 対象の予定/項目が生きている・対象の項目がチェック済みでない。**相対・絶対のどちらも**）のうち、早い順に `notificationMaxScheduled` 件まで。
+ * 行は残るので、対象が生き返る・チェックを外すと次の予約し直しで戻る。
  * 通知の文：リマインダーの `title` と、対象の予定の名前（利用者の入力のまま。翻訳の内容は入れない）。
  */
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { ProPlusAccess } from './proplus-access-core';
 
-import { reminderFireAt } from './proplus-reminders-core';
+import { isReminderActive, reminderFireAt } from './proplus-reminders-core';
 import { isLive, type ProPlusLoadStatus, type ProPlusStateV2 } from './proplus-v2-core';
 
 /** 端末に予約済みの控え（kv `proplus_notifications_v1` の値の1件）。`sig` は通知の文の指紋（無ければ時刻だけで比べる） */
@@ -47,7 +48,7 @@ export function desiredNotifications(state: ProPlusStateV2, now: Date): DesiredN
   const endMs = nowMs + PROPLUS_LIMITS.notificationWindowDays * 86_400_000;
   const out: (DesiredNotification & { ms: number })[] = [];
   for (const r of state.reminders) {
-    if (!isLive(r) || !r.enabled || r.doneAt !== null) continue;
+    if (!isReminderActive(state, r)) continue; // 鳴るかの判定は1つ（生きている・有効・未完了・対象が生きている・対象の項目がチェック済みでない）
     const fire = reminderFireAt(state, r);
     if (!fire) continue;
     const ms = fire.getTime();

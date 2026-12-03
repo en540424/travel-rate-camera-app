@@ -1,4 +1,4 @@
-# 世界対応のデータ設計：基準通貨・対応通貨・為替の自動取得・Pro+ の旅行データ（2026-12-03・第2.1版）
+# 世界対応のデータ設計：基準通貨・対応通貨・為替の自動取得・Pro+ の旅行データ（2026-12-03・第2.2版）
 
 正本の関係：Human 決定は Vault `AI-Workflow-System/07_project-kits/tabirate-camera/旅レートカメラ_全正式仕様完成_Human決定の反映・全要求追跡索引_2026-12-03.md` §1（D3・D5・D6・D7・D10）。機能の採用範囲は PP 正本 §4・GX 正本 §4。為替の出所の調査は `旅レートカメラ_GX14_為替レート自動取得_出所の比較・推奨_2026-12-03.md`（以下「調査」）。基準通貨の既存の設計は `design/gx05-home-currency-design.md`（以下「gx05」。**§11〜§14 は本書より優先**。本書は gx05 を覆さず、足す所だけを書く）。
 
@@ -18,6 +18,7 @@
 | 第1版 | 2026-12-03 | 初版（commit `48a3afc`） |
 | 第2版 | 2026-12-03 | 2026-12-03 第2版：独立検品の指摘 20 件の反映（DB の番人の観点の指摘と、HX-1 の区分の見立て・発注元の進め方の判断を含む）。**§番号は変えていない**（足した小節は章の末尾の新しい番号：§6-3・§7-7・§8-3） |
 | 第2.1版 | 2026-12-03 | 第2.1版（2026-12-03）：W-06 の独立検品の反映（為替の純粋な部品〈commit `8828eef`〉の「条件つき合格」の指摘）。**§番号は変えていない**。直した節は下の表 |
+| 第2.2版 | 2026-12-03 | 第2.2版（2026-12-03）：W-12 の独立検品の反映（Pro+ 版 2 の純粋な core〈commit `a5d8367`〉の「条件つき合格」・中4件と小7件）。**§番号は変えていない**。直した節：INV-23・§5-2（知らない欄・コードポイントの数え方・id の重複・名前の対応）・§5-3（`full` × `empty` の射影・`empty` の意味・W-13 が守ること）・§5-4（対象が消えた・チェック済みのリマインダー）・§5-5（射影の書き出し・Watch の取り込みの条件・`at` の形と `min(op.at, now)`）・§8-1（W-13）・§9-1（D-28〜D-31） |
 
 第2.1版（W-06 の独立検品の反映）→ 直した節：
 
@@ -142,7 +143,7 @@
 | INV-20 | 新しい画面の文言は辞書のキーで書く（GX-13） | 既存の `ja-literals.test.mjs`（基準値を増やさない） |
 | INV-21 | **新 Build の書き手は、①`rate_mode='auto'` の行の `manual_rate` を常に 0 に保つ**（自動にする関数は同じ1文で 0 を書き、`updateTrip` は自動の行への `manual_rate`・`base_currency` を拒む）。②自動の値の6列は同じ1文で全部書く（全部に値か全部 NULL）③`rate_mode` が 'auto' でない行の6列は NULL。したがって自動の行で `manual_rate > 0` なのは v8 を知らない書き手（旧 Build）が入れた値で、§4-2-3 の R3 で「手動」と読む | SQL の実行：新 Build の全部の書き手（`insertTrip`・`switchTripToAuto`・`switchTripToManual`・`setTripAutoRate`・`changeAutoTripLocalCurrency`・C2 の関数・`updateTrip`。Web の同じ経路も）を、新 Build が作った行だけから始めて任意の順で流した後、`SELECT COUNT(*) FROM trips WHERE rate_mode = 'auto' AND manual_rate <> 0` が 0、②③を破る行が 0（旧 Build の状態から始める場合は §4-13 T-FX-8） |
 | INV-22 | **自動の値は、その組（`auto_rate_local`・`auto_rate_home`）が旅行の今の `base_currency`・`target_currency` と同じ時だけ使う**。別の組の値は、どの経路で行が変わっても換算・保存に使われない | `resolveTripRate` の性質テスト：§7-7 の全行（旧 Build が書き得る L・H・`manual_rate` の全組）で、組が違う時に `rate === auto_rate` かつ `provenance.source === 'auto'` にならない。M-7（SQL の実行） |
-| INV-23 | Pro+ の添付の掃除・通知の予約（足す側）・射影の中身の書き出しは、**読み込みが `ok` の時だけ**動かす（`blocked`・`empty`・読み込み中は動かさない）。全部の取り消しと `locked` の射影だけは読み込みに依らない | J-6：`blocked` の各理由と `empty` で、掃除の後に `attachments/` のファイルが1つも減らない・予約が増えない |
+| INV-23 | Pro+ の添付の掃除・通知の予約（足す側・差分の取り消し）・射影の**中身**の書き出し・Watch の操作の取り込み（`ops/` のファイルを消すこと）は、**読み込みが `ok` の時だけ**動かす（`blocked`・読み込み中は動かさない。`empty` は動かさないが、**アクセスが `full` の `empty` では、中身が空で `locked: false` の射影だけは書く**：§5-5）。全部の取り消しと `locked` の射影は読み込みに依らない。**`empty` は「v1・v2 の本体と `.tmp`・`.bak` が全部無い時」か「PX-06 の直後」だけ**で、読み込みの失敗は必ず `blocked`（`empty` に丸めない） | J-6：`blocked` の各理由で、掃除の後に `attachments/` のファイルが1つも減らない・予約が増えない・射影を書かない・`ops/` を消さない。`empty` で掃除・予約・`ops/` の削除をしない（`canDrainWatchOps` は `full` × `ok` だけ真）。`full` × `empty` の射影は配列が空で `locked: false` |
 | INV-24 | Pro+ のデータの書き込みは、store の入口（`apply`）でアクセスを検査する（`full` だけ）。例外は PX-06 の全削除（§6-3） | store のテスト：`read_only`・`upsell`・`hidden` で全操作が拒まれ、データとファイルが変わらない |
 
 ## 2. 対応通貨の拡張（GX-16）
@@ -768,8 +769,8 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 全種類に共通：`id: string`（`newLocalId`・`proplus-store-core.ts:170`＝UUID）・`createdAt`・`updatedAt`（ISO 8601・UTC）・`deletedAt: string | null`（論理削除。行は消さない＝同期の墓標）。旅行との結び付きは `tripId: number`（`trips.id`。旅行は物理削除されないので切れない）。文字の上限は種類ごとに `*_MAX` の定数（今の `EVENT_TITLE_MAX = 80`・`EVENT_MEMO_MAX = 1000` に揃える）。
 
 ```ts
-// src/lib/proplus/proplus-store-core.ts（版 2）
-export const PROPLUS_STATE_VERSION = 2;
+// src/lib/proplus/proplus-v2-core.ts（版 2。実装の名前。版 1 の `proplus-store-core.ts` の関数は W-13 まで今のまま残す）
+export const PROPLUS_STATE_VERSION_V2 = 2;
 export type ProPlusStateV2 = {
   version: 2;
   places: Place[];              // v1 のまま（places-core.ts）
@@ -798,6 +799,16 @@ export type ProPlusStateV2 = {
   - 新しい4配列（`notes`・`listItems`・`reminders`・`attachments`）は必須の欄（`id`・`tripId`〈買い物は除く〉・種類ごとの必須）が欠けた行を**捨てずに**読み込みを `invalid` にする（黙って消さない）。`checkChangedAt`・`doneChangedAt`（§5-5 の競合の規則の欄）は必須にしない（無い時は `createdAt` で比べる）
   - 往復テスト（§7-6 J-5）：v1 の検査を通る状態は、`migrateV1toV2` → 保存の文字列 → v2 の検査で必ず `ok` になり、3配列が `deepEqual`
 
+**第2.2版で決めたこと（W-12 の独立検品の反映。実装は `proplus-v2-core.ts` ほか）**：
+
+- **知らない欄は残す**：新しい4種類の行・`target`・`trigger`・`owner`・状態の最上位は、読む時に**知らない欄をそのまま持ち回り**、操作の後も書き戻す（新しい Build が足した欄を、古い Build が保存し直しても消さない。INV-15 と同じ向き）。`__proto__`・`constructor`・`prototype` のキーは持ち回らない。持ち回った欄は**射影・検索・通知に出さない**（INV-19 は許可リストのまま：知っている欄だけを写す）。操作の入力（`target`・`trigger`・`owner`）は知っている欄だけから作り直す
+- **文字数はコードポイントで数える**（新しい4種類の題名・本文・メモ・分類・URL の上限。`Array.from(s).length`。絵文字1つ＝1文字。結合した絵文字は構成要素ごとに数える）。**版 1 の数え方（予定・場所の上限）は変えない**（UTF-16 の長さ）。字形（グラフェム）単位では数えない（Hermes の対応が未確認）。巨大な文字列は数える前に長さで拒む
+- **`add*` は同じ `id` の行（生きている・削除済みの両方）があれば拒む**（`note.idDuplicate`・`list.idDuplicate`・`reminder.idDuplicate`・`attachment.idDuplicate`。前の行を上書きしない）。**更新・チェック・並べ替え・削除は生きている行だけ**が対象で、同じ `id` の削除済みの行を生き返らせず、書き換えない。`deletePlaceV2`・`deleteEventV2` も削除済みの行を書き換えない（版 1 の `deletePlace` は今のまま）
+- **リマインダーの有効判定は1つの関数 `isReminderActive(state, reminder)`**（通知の予約と射影が同じものを使う：§5-4）
+- **保存の前の検査 `assertSerializableV2(state)`**：JSON にして `parseProPlusStateV2` に通し、`ok` で、読んだ値が元と同じ（`-0` は `0` と同じ）であること。`NaN`・`Infinity` は JSON で `null` になり、次の読み込みを `invalid`（＝`blocked`）にするので、**保存の直前に必ず通す**（W-13）。公開している操作の成功した状態は、乱数の入力（`NaN`・`Infinity`・`-0`・`2^60`・巨大な文字列・型違い）でこの検査を通ることを性質テストで確かめる。旅行の id は `copyPackingFromTrip` で「正の有限の整数」でなければ `list.tripInvalid`
+- **削除の操作が返す添付のファイルの相対パスは `isValidAttachmentRelPath`（`attachments/<名前>` の1段だけ）を通ったものだけ**。読み込みは、パスが外れた行を `invalid` にしない（全データが止まるため）。外れた行は論理削除はするが、そのパスは「消すファイル」に入れない（`../../SQLite/travelrate.db` のような値で、アプリの外のファイルを消さない）。`planAttachmentCleanup` も同じ
+- **名前の対応（実装）**：`proplus-v2-core.ts` の `parseProPlusStateV2`（読み込み）・`EMPTY_PROPLUS_STATE_V2`・`migrateV1toV2`・`liftV1Op`（版 1 の追加・更新の操作を版 2 の状態へ持ち上げる。**版 1 の削除は渡さない**）・`deletePlaceV2`・`deleteEventV2`・`reconcileWithRecordsV2`・`assertSerializableV2`・`removedPaths`。版 1 の `parseProPlusState`・`deletePlace`・`reconcileWithRecords` は W-13 まで今のまま残る。`reconcileWithRecordsV2` は、記録が消えて誰からも使われない場所を論理削除する時に、**生きている持ち物・買い物の `placeId` が指す場所も「使われている」とみなす**（版 1 の `reconcileWithRecords` と、生きている項目が無い状態では同じ結果）
+
 ### 5-3. 版の移行・保存・削除の手順
 
 **ファイル**：`documentDirectory/proplus/proplus-v2.json`（＋`.tmp`・`.bak`。置き換えの手順は今の `saveProPlusState` と同じ3段：`proplus-storage.ts:61-70`＝①`.tmp` に書く ②本体を `.bak` へ移す ③`.tmp` を本体へ移す。`.bak` は残る）。添付は `documentDirectory/proplus/attachments/`。Web は localStorage の `travelrate:proplus_v2`（添付は `url` だけ。ファイルの添付は Web では出さない）。
@@ -817,7 +828,7 @@ export type ProPlusStateV2 = {
 7 の v1 の結果：
 - `ok` → `migrateV1toV2`（純粋関数：v1 の3配列をそのまま写し、新しい4配列を空で足す。値は変えない）→ v2 として保存（3段の手順）→ 使う。**v1 のファイルは読むだけで、書き換え・改名・削除をしない**
 - v2 の保存に失敗 → 移行した状態をメモリで使い、次の保存の時に v2 へ書く。次の起動では 7 に当たり、v1 からもう一度移行する（同じ v1 から同じ v2 ができる）
-- `empty` → 空の v2（`empty`。最初の保存まで書かない）
+- `empty` → 空の v2（`empty`。最初の保存まで書かない）。**`empty` になるのは「v1 の本体・`.tmp`・`.bak` と v2 の本体・`.tmp`・`.bak` が全部無い時」と「PX-06 の直後」だけ**。ファイルが読めない（`read_error`）・壊れている・版が新しい時は、どの組み合わせでも `blocked`（`empty` に丸めると、読めないデータを「無い」と見て消してしまう：INV-23）
 - `blocked` → `blocked`（v2 を作らない。v1 を上書きしない）
 
 第1版の条件は「v2 のファイルが1つも無い時だけ v1」で、v2 の最初の保存が①の途中で落ちる（`.tmp` だけが壊れて残る）と、どの行にも当たらず `empty` になり、次の保存で空の v2 本体ができて v1 のデータが見えなくなった（指摘9）。7 で「壊れた `.tmp` だけ」を「v2 はまだ無い」と読む。
@@ -830,11 +841,12 @@ export type ProPlusStateV2 = {
 | 添付の掃除（下） | 動かす | **動かさない** | **動かさない** |
 | 通知の予約（足す側）・差分の取り消し（§5-4） | 動かす | 動かさない（予約をそのままにする） | 動かさない（予約をそのままにする） |
 | 通知の全部の取り消し（アクセスが `full` でない時：INV-18） | 動かす | 動かす | 動かす |
-| 射影の中身の書き出し（§5-5） | 動かす | 動かさない（前の射影を残す） | 動かさない（前の射影を残す） |
+| Watch・ウィジェットの操作の取り込み（`applyWatchOps` と `ops/` のファイルの削除。§5-5） | 動かす（アクセスが `full` の時） | **動かさない**（空の状態へ当てて「対象が無い」と捨て、ファイルを消すと、操作が失われる） | 動かさない |
+| 射影の中身の書き出し（§5-5。アクセスが `full` の時） | 動かす（中身つき・`locked: false`） | **空の射影を書く**（配列が全部空・`locked: false`・`validUntil` は `ok` の時と同じ決め方。利用者がデータを消した後・まだ作っていない時に、前の射影の古い中身を残さない） | 動かさない（前の射影を残す） |
 | `locked` の射影の書き出し（アクセスが `full` でない時：INV-19） | 動かす | 動かす | 動かす |
 | PX-06（下） | できる | できる | `invalid`・`read_error` の時はできる。**`newer_version` の時はできない**（「アプリを最新にしてください」を出す。新しい版のデータを古い版で消さない） |
 
-これらの処理は `loadStatus` を引数に取り、`ok` でなければ何もしない純粋関数の形にする（テスト J-6）。
+これらの処理は `loadStatus` を引数に取り、`ok` でなければ（射影は `empty` の空の射影を除いて）何もしない純粋関数の形にする（テスト J-6）。実装の名前：`projectionWriteMode(access, loadStatus)`（`'locked'`・`'content'`・`'empty'`・`'skip'`）・`canDrainWatchOps(access, loadStatus)`（`full` × `ok` だけ真）・`canApplyProPlusOp`（`full` × `ok`・`empty`。**変えない**）。
 
 **v1 のファイルの扱い**：移行の後も残す（読み取り専用の控え）。消すのは PX-06（利用者がデータを消す時）だけ。古い Build（v1 しか読まない）に戻すと移行の時点の v1 が見え、そこでの変更は新しい Build に反映されない（Build は前へ進めるだけ・§7-5）。
 
@@ -855,17 +867,25 @@ export type ProPlusStateV2 = {
 3. v2：`proplus-v2.json.tmp` → `.bak` → `proplus-v2.json`（本体を最後に消す。本体を先に消して落ちると、読み込みの 3・5 で `.tmp`・`.bak` から戻るため）
 4. `attachments/` を消す
 5. 予約済みの通知を全部取り消す（§5-4）・kv の `proplus_notifications_v1` を消す
-6. App Group の射影を消して `locked` の射影を書く・App Group の `ops/` の中を消す・Watch へ中身の無い context を送り Watch の控えを消させる（pp12-16 §3-4 の具体化）・kv の `proplus_watch_ops_v1` を消す
+6. App Group の射影を消して、`projectionWriteMode`（§5-5）に従う射影を書く（PX-06 の後はデータが無いので、アクセスが `full`〈Pro+ の権利が有効〉なら**空で `locked: false`**、それ以外は `locked: true`。「いつも `locked`」ではない）・App Group の `ops/` の中を消す・Watch へ中身の無い context を送り Watch の控えを消させる（pp12-16 §3-4 の具体化）・kv の `proplus_watch_ops_v1` を消す
 7. kv の `proplus_delete_pending_v1` を消す
 
 - 起動の時に `proplus_delete_pending_v1` があれば、**読み込みの前に** 2〜7 をもう一度流す（各手順は「無ければ何もしない」ので繰り返してよい）。途中で落ちても、v2 の本体（最後のデータ）が残っている間は 1 の印で削除を続け、データを使わない
 - **旅行・記録・写真（`documentDirectory/photos/`）は消さない**。アクセスが `full`・`read_only` のどちらでもできる（失効の後も自分のデータを消せる。`blocked` の時は上の表）。消した後は `hasAnyProPlusData` が偽になり、アクセスは 'upsell'。全データ削除（`use-history.ts:133-143` の `clearAll`）は今どおり Pro+ のデータに触れない
+
+**W-13 が守ること（第2.2版・W-12 の独立検品の反映）**：
+- **保存の直前に `assertSerializableV2(state)` を通す**。`ok: false` なら保存しない（`.tmp` も書かない）。版 1 の操作を `liftV1Op` で持ち上げた状態は、`NaN` の旅行の id などの型違いを通し得るので（版 1 は変えない）、store の入口の型付きの入力と、この検査の両方で守る
+- **返ってきたファイルのパスを消す前に、絶対パスにして `proplus/attachments/` の下に収まるかを確かめる**（`isValidAttachmentRelPath` を通ったパスだけが返るが、組み立てた絶対パスの正規化の後でも確かめる。シンボリックリンク・`..`・別の場所を指すものを消さない）
+- **版 1 の削除（`deletePlace` など）を `liftV1Op` に渡さない**。store は版 2 の削除（`deletePlaceV2`・`deleteEventV2`・各 `delete*`）だけを使う（版 1 の削除は、持ち物・メモの `placeId`・`eventId` を外さず、添付を論理削除しない）
+- **掃除に渡すファイルの一覧は `attachments/` の下だけ**（`proplus/` の他のファイル〈`proplus-v2.json`・`.tmp`・`.bak`・v1 の控え〉を一覧に入れない。`planAttachmentCleanup` も `attachments/<名前>` の1段以外を返さない）
+- Watch の操作の取り込みは `canDrainWatchOps(access, loadStatus)` が真の時だけ（§5-5）
 
 ### 5-4. リマインダーの通知（PP-03）
 
 - 依存：`expo-notifications`（`package.json` に無い＝Build が要る・Human。§9-2 HX-5）。予約は `scheduleNotificationAsync`（日付の trigger）・取り消しは `cancelScheduledNotificationAsync`・一覧は `getAllScheduledNotificationsAsync`（Expo の文書で確認。2026-12-03）
 - **予約の窓**：これから14日以内に鳴る、`enabled` で `doneAt` が無いリマインダーのうち、早い順に50件まで。理由：iOS のアプリごとの予約の上限（64件と広く言われる。Apple の文書では未確認）に余裕を残し、失効の後に鳴り続ける期間を短くする
 - **予約し直す時**：起動・前面復帰・リマインダーと予定の変更の保存の後・アクセスの変化。純粋関数 `planNotifications(state, access, now)` が「あるべき予約の集合」（キー＝`reminderId` と鳴る時刻）を返し、kv `proplus_notifications_v1`（`{ [reminderId]: { osId, fireAt } }`）との差だけを取り消し・予約する
+- **対象が消えた・チェック済みのリマインダーは予約しない（射影にも出さない）**：`isReminderActive(state, reminder)`（1つの関数。通知の予約と射影が同じものを使う）が偽なら対象外。偽になるのは、無効（`enabled: false`）・完了（`doneAt`）・論理削除のほか、**対象（`target`）の予定・持ち物が論理削除されている時**と**対象の持ち物がチェック済みの時**（相対の時刻でも絶対の時刻でも）。**行は消さず**、対象が生き返る・チェックを外すと、また予約・表示される。`target.type === 'none'` は今までどおり。予定を消した時にリマインダーの行を残すのは、予定を戻した時（同期の墓標）に戻すため（D-28）
 - **アクセスが `full` でない時は、あるべき集合は空**（INV-18）＝全部取り消す。データは消さない。全部の取り消しは読み込みの状態に依らない
 - **読み込みが `ok` でない時（`blocked`・`empty`・読み込み中）は差分を取らない**（予約をそのままにし、kv の `proplus_notifications_v1` も書かない。INV-23）。空の状態との差分で、利用者が作ったリマインダーの予約を全部取り消してしまうため。`ok` に戻った時に差分を取り直す
 - 限界：失効の後にアプリを一度も開かないと、既に予約した分（最長14日）は鳴る。端末の通知の許可が無い時は予約しない（画面に案内）。Watch への通知は iPhone の通知の転送に任せる
@@ -888,9 +908,11 @@ PP-12〜PP-16 の設計書との食い違い4点の決め（理由に引いた P
 
 **射影（ウィジェット：App Group の `widget-snapshot-v1.json`）**：App Group の共有の場所（`expo-file-system` の `Paths.appleSharedContainers`。App Group の entitlement が前提）に書く。作るのは純粋関数（`buildWidgetSnapshot`。pp12-16 の `apple-projection-core.ts` が型を広げる）：
 - 全プラン：外枠（版・`generatedAt`・`validUntil`・`access`・`locked`・`lockedReason`・`lang`・`variant`・`links`・`labels`）と `quickLaunch: true`（PP-12-A クイック起動は全プランで使える。画面の行き先だけ）
-- `access === 'full'` で読み込みが `ok` の時だけ：上の表の 2 の件数で中身（使用中の旅行の名前・予定・リマインダー・持ち物・買い物）
-- それ以外：中身の配列を空にし、`locked: true`（INV-19）。`locked` の射影は読み込みの状態に依らず書く
-- **アクセスが `full` で読み込みが `ok` でない時（`blocked`・`empty`）は書き出さない**（前の射影を残す。空の状態で上書きしない：INV-23）
+- `access === 'full'` で読み込みが `ok` の時：上の表の 2 の件数で中身（使用中の旅行の名前・予定・リマインダー・持ち物・買い物）。`locked: false`
+- `access !== 'full'`：中身の配列を空にし、`locked: true`（INV-19）。`locked` の射影は読み込みの状態に依らず書く
+- **`access === 'full'` で読み込みが `empty` の時は、中身の配列が全部空で `locked: false` の射影を書く**（`validUntil`・旅行の名前・今日の日付は `ok` の時と同じ決め方。第2.2版：利用者がデータを全部消した後・まだ作っていない時に、前の射影の古い中身〈消したはずの持ち物〉をウィジェットに残さない。`empty` の状態は「v1・v2 の本体と `.tmp`・`.bak` が全部無い」か「PX-06 の直後」だけで、**読めない時は必ず `blocked`**：§5-3）
+- **`access === 'full'` で読み込みが `blocked`・読み込み中の時は書き出さない**（前の射影を残す。読めないデータを空で上書きしない：INV-23）。実装：`projectionWriteMode(access, loadStatus)` が `'locked'`・`'content'`・`'empty'`・`'skip'` を返す
+- **リマインダーは `isReminderActive`（§5-4）が真のものだけ**を射影に入れる（対象が消えた・チェック済みのものは出さない）
 - **有効期限 `validUntil`**（pp12-16 §3-4）：受け手はこの時刻を過ぎたら `locked` として扱う。アプリが開かれない間にも INV-19 を効かせるため（PP-13「古いキャッシュから情報が漏れない」）
 - **入れないもの**：金額・レート・記録（`conversion_history`）・写真・添付・位置の座標・旅行メモ（PP-04）・AI の内容・利用者 ID（pp12-16 §3-2 と同じ）
 - 行き先の URL は射影の `links` に JS が入れる（Swift で組み立てない）。scheme は**実際の値**：正式 `travelratecameraapp`（`app.json:8`）・DEV `travelratecameraappdev`（`app.config.js:26`）。例：`travelratecameraapp://x/trip/packing`・`travelratecameraappdev://x/trip/packing`（道の一覧は pp12-16 §4-5）
@@ -912,25 +934,28 @@ type WatchOp = {
 ```
 
 - 置き場：App Group の `ops/`（1操作1ファイル。pp12-16 §3-5）。**反映して保存できた後で**ファイルを消す。`opId` の重複は kv `proplus_watch_ops_v1`（直近500件）で捨てる
-- iPhone は `applyWatchOps(state, ops, access)`（純粋関数・W-12）で反映する。`access !== 'full'` の時は全部捨てる（`rejected_locked`。閲覧のみ）
+- iPhone は `applyWatchOps(state, ops, access, now)`（純粋関数・W-12）で反映する。`access !== 'full'` の時は全部捨てる（`rejected_locked`。閲覧のみ）
+- **取り込み（反映と `ops/` のファイルの削除）は、`canDrainWatchOps(access, loadStatus)`＝アクセスが `full` で読み込みが `ok` の時だけ**（第2.2版）。`empty`・`blocked`・読み込み中は動かさず、ファイルも消さない（空の状態へ当てると全部 `missing` になり、操作が失われる）。**Watch が未送信の操作の一覧を捨てる条件は、context の `ack` に載った操作だけ**で、中身が空の context（`empty`・`locked`）を送っても、Watch は未送信の一覧を捨てない（pp12-16 §3-5）
+- **`at` の形は「`Z` か `±hh:mm` 付きの ISO 8601」だけ**（`2026-12-03T10:00:00Z`・`2026-12-03T19:00:00.000+09:00`。秒・小数は省いてよい）。それ以外（時刻帯の無い文字列・日付だけ・暦に無い日付・文字列でない値）は `stale`（iPhone の値を残す側へ倒す）。端末の時刻帯・実行環境の `Date.parse` の読み方に依らないよう、自分で計算して UTC のミリ秒にする
+- **未来の `at` は `now` で頭を押さえる**：比べる時刻も、欄に書く時刻（`checkChangedAt`・`checkedAt`・`doneChangedAt`・`doneAt`）も **`min(op.at, now)`**（`now` は反映した時刻・UTC の ISO 文字列で書く）。Watch の時計が進んでいても、欄の時刻が未来にならず、その後の正しい時計の操作が負け続けない。限界：未来の `at` の操作が同じ回に複数あると、どれも `now` に切られ、2件目以降は欄の時刻と同じで `stale`
 - Watch とウィジェットで項目を作る・消す・文を変える操作は作らない（PP-14 の採用範囲は「閲覧・確認・チェック・完了」）
 
 **競合の規則（第2版で変えた・上の表の 3・4）**：
 
-| 操作 | 比べる欄の時刻（無い時は `createdAt`） | `op.at` がその時刻より新しい時に書くもの |
+| 操作 | 比べる欄の時刻（無い時は `createdAt`） | `min(op.at, now)` がその時刻より新しい時に書くもの |
 |---|---|---|
-| `check_list_item` | `ListItem.checkChangedAt` | `checked = true`・`checkedAt = op.at`・`checkChangedAt = op.at`・`updatedAt = 反映した時刻` |
-| `uncheck_list_item` | `ListItem.checkChangedAt` | `checked = false`・`checkedAt = null`・`checkChangedAt = op.at`・`updatedAt` |
-| `complete_reminder` | `Reminder.doneChangedAt` | `doneAt = op.at`・`doneChangedAt = op.at`・`updatedAt` |
-| `uncomplete_reminder` | `Reminder.doneChangedAt` | `doneAt = null`・`doneChangedAt = op.at`・`updatedAt`（通知は次の予約し直し〈§5-4〉で戻る） |
+| `check_list_item` | `ListItem.checkChangedAt` | `checked = true`・`checkedAt = min(op.at, now)`・`checkChangedAt = min(op.at, now)`・`updatedAt = 反映した時刻` |
+| `uncheck_list_item` | `ListItem.checkChangedAt` | `checked = false`・`checkedAt = null`・`checkChangedAt = min(op.at, now)`・`updatedAt` |
+| `complete_reminder` | `Reminder.doneChangedAt` | `doneAt = min(op.at, now)`・`doneChangedAt = min(op.at, now)`・`updatedAt` |
+| `uncomplete_reminder` | `Reminder.doneChangedAt` | `doneAt = null`・`doneChangedAt = min(op.at, now)`・`updatedAt`（通知は次の予約し直し〈§5-4〉で戻る） |
 
-- `op.at` が欄の時刻と**同じか古い**時は `stale`（捨てる。iPhone の値が残る＝iPhone が正本）。対象が無い・論理削除されている時は `missing`（捨てる）
-- 同じ回に届いた複数の操作は `(at, deviceId, opId)` の順に並べてから1件ずつ当てる（届いた順に結果が依らない）
+- `min(op.at, now)` が欄の時刻と**同じか古い**時は `stale`（捨てる。iPhone の値が残る＝iPhone が正本）。対象が無い・論理削除されている時は `missing`（捨てる）
+- 同じ回に届いた複数の操作は `(at, deviceId, opId)` の順に並べてから1件ずつ当てる（届いた順に結果が依らない）。**この3つが同じで中身が違う操作は、種類 → 対象の id の順で並べる**（全順列で結果が1つに決まる。`at` は UTC のミリ秒に直して比べ、読めない `at` は先頭へ寄せる）
 - **iPhone の画面での変更**：チェック・完了の切り替えは欄の時刻（`checkChangedAt`・`doneChangedAt`）も今の時刻にする。**題名・メモ・並び・分類など他の欄の変更は欄の時刻を変えない**（`updatedAt` だけ）。したがって iPhone で題名を直した後に届いた Watch のチェックは負けない
 - 結果（`applied`・`stale`・`missing`・`rejected_locked`）は Watch の context の `ack` に返す（pp12-16 §3-5）。Watch は `ack` で未送信の一覧から外し、`stale` などの時は表示を context の値に戻す
 - 限界：`at` は送り手の端末の時刻で、iPhone と Watch の時計のずれは検査できない（pp12-16 §9-2 と同じ）
 - データが消えない：操作は2つの欄（チェック・完了）を変えるだけ。負けた操作を捨てても元のデータは残る
-- テスト（W-12。機械で判定）：①iPhone で題名を直した（`updatedAt` が新しく `checkChangedAt` は古い）後に、その間の時刻の `check_list_item` が `applied` ②同じ欄の時刻と同じ `at` は `stale` ③操作の列の並べ替えの全部で結果が同じ ④`complete_reminder` → `uncomplete_reminder` で `doneAt` が null・通知の計画（`planNotifications`）に戻る ⑤`full` 以外で全部 `rejected_locked`・状態が同じ ⑥欄の時刻が無い行（`createdAt` で比べる）
+- テスト（W-12。機械で判定）：①iPhone で題名を直した（`updatedAt` が新しく `checkChangedAt` は古い）後に、その間の時刻の `check_list_item` が `applied` ②同じ欄の時刻と同じ `at` は `stale` ③操作の列の並べ替えの全部で結果が同じ ④`complete_reminder` → `uncomplete_reminder` で `doneAt` が null・通知の計画（`planNotifications`）に戻る ⑤`full` 以外で全部 `rejected_locked`・状態が同じ ⑥欄の時刻が無い行（`createdAt` で比べる） ⑦`at` の形（`Z`・`±hh:mm` 以外は `stale`）・未来の `at` は `min(op.at, now)`・同じ `(at, deviceId, opId)` で中身が違う操作を含めて全順列で結果が同じ ⑧`canDrainWatchOps` は `full` × `ok` だけ真（4 × 6 の全組）
 
 ### 5-6. 横断検索（PP-08）
 
@@ -1208,7 +1233,7 @@ JSON のテストは `proplus-storage` のファイルの操作を差し替え�
 | **W-10**（W-07・W-09 の後） | **v8** | 為替の画面（N09・作成時の取得・再取得・出所の行・同意・設定・7日超の確認・急変の確認・手動↔自動の切り替え・R3 のバナー）と、**自動の旅行の編集の画面**（§4-2-3：`trip-edit.tsx` のレートの欄・`canSave`・送る列・L の変更、`rate-setup.tsx` の自動の表示と手動への切り替え） | `app/trip-create.tsx`・**`app/trip-edit.tsx`**・**`app/rate-setup.tsx`**・設定の画面・`components/fx/*`（新規） | `fx.*` | 画面の状態の純粋関数（状態 → 表示する文と押せるボタン）の全組／自動の旅行で名前だけの変更が保存でき、送る列に `manual_rate`・`base_currency` が無い／`ja-literals` が増えない | **db-guardian**（切り替えの関数を呼ぶ配線）・独立検品。実機（UA の見出し・前面復帰）は Human |
 | **W-11**（中継の repo。W-06 の契約が決まれば並行可） | 中継の repo | `GET /v1/fx/latest`（§4-6）。本番の deploy は H-P12（Human） | 中継 `src/api/gateway.mjs` の経路・`src/fx/*`（新規）・テスト | なし | 模擬の出所で：正常・出所の失敗で最後の成功を `stale` で返す・一度も取れていない時の 503・`next_update_after` の前は出所を呼ばない・`providers` を返さない・地域の 451 を掛けない | 独立検品 |
 | **W-12**（いつでも・並行可） | 今 | Pro+ 版 2 の core（§5-2）：型・版 2 の検査（v1 の3配列は v1 と同じ強さ）・`migrateV1toV2`・`hasAnyProPlusData` の拡張・メモ・リスト・リマインダー・添付の操作（論理削除）・`sortKey`・`planNotifications`（`loadStatus` を受け取る）・`buildWidgetSnapshot`・`applyWatchOps`（操作4種類・欄ごとの時刻の規則：§5-5）・`searchProPlus`・`proplus-permissions-core`（§6）。**v1 の読み書きの関数は W-13 まで今のまま残す**（途中の状態で今の保存を壊さない） | `lib/proplus/proplus-store-core.ts`・`lib/proplus/*-core.ts`（新規）・`config/proplus-limits.ts`（新規） | `proplus.notes.*`・`proplus.lists.*`・`proplus.reminders.*`・`proplus.attachments.*`（検証の文だけ） | INV-14・INV-16・INV-18・INV-19・INV-23（純粋関数の側）のテスト／§6-2 の全セル／§5-5 の競合の規則のテスト①〜⑥／移行で v1 の値が変わらない／J-5 | 独立検品 |
-| **W-13**（W-12 の後） | 今 | Pro+ 版 2 の保存（§5-3）：読み込みの順（表の1〜7）・v2 の3段の保存・Web の localStorage・添付のファイルの手順・掃除（`ok` の時だけ）・PX-06（順と途中の印）・store の `access`・`loadStatus`・入口の検査（§6-3） | `lib/proplus/proplus-storage.ts`（＋`.web.ts` 新規）・`stores/proplus-store.ts`・`hooks/use-proplus.ts`・`app/_layout.tsx`（1行）・`lib/proplus/attachment-files.ts`（新規）・設定の「Pro+ のデータを削除」 | `proplus.dataDelete.*`・`proplus.error.readOnly` | J-1〜J-4・J-6・J-7／§6-3 の store のテスト（INV-24）／添付の追加の途中の失敗でファイルが残らない・削除で JSON の保存が失敗したらファイルが残る（INV-17）／PX-06 で旅行・記録・写真が残る | 独立検品（データ保護・PP-20） |
+| **W-13**（W-12 の後） | 今 | Pro+ 版 2 の保存（§5-3）：読み込みの順（表の1〜7）・v2 の3段の保存・Web の localStorage・添付のファイルの手順・掃除（`ok` の時だけ）・PX-06（順と途中の印）・store の `access`・`loadStatus`・入口の検査（§6-3） | `lib/proplus/proplus-storage.ts`（＋`.web.ts` 新規）・`stores/proplus-store.ts`・`hooks/use-proplus.ts`・`app/_layout.tsx`（1行）・`lib/proplus/attachment-files.ts`（新規）・設定の「Pro+ のデータを削除」 | `proplus.dataDelete.*`・`proplus.error.readOnly` | J-1〜J-4・J-6・J-7／§6-3 の store のテスト（INV-24）／添付の追加の途中の失敗でファイルが残らない・削除で JSON の保存が失敗したらファイルが残る（INV-17）／PX-06 で旅行・記録・写真が残る／**保存の直前に `assertSerializableV2` を通す・返されたパスを消す前に `proplus/attachments/` の下に収まるか確かめる・版 1 の削除を `liftV1Op` に渡さない（版 2 の削除だけ）・掃除の一覧は `attachments/` の下だけ**（§5-3「W-13 が守ること」）／`canDrainWatchOps` が真の時だけ Watch の操作を取り込む | 独立検品（データ保護・PP-20） |
 | **W-14**（W-13 の後） | 今 | PP-04 メモの画面 | `app/proplus/notes*.tsx`（新規） | `proplus.notes.*` | 画面の状態の純粋関数のテスト／`read_only` で編集の操作が出ない | 独立検品 |
 | **W-15**（W-13 の後・W-14 と並行可） | 今 | PP-05・PP-06 のリストの画面・前の旅行から写す・「記録として保存」の導線 | `app/proplus/lists*.tsx`（新規） | `proplus.lists.*` | INV-16／導線が保存の画面を開くだけで記録を作らない | 独立検品 |
 | **W-16a**（W-13 の後） | 今 | PP-03 リマインダーのデータと画面（通知なし） | `app/proplus/reminders*.tsx`（新規） | `proplus.reminders.*` | 相対・絶対の鳴る時刻（夏時間の境目を含む） | 独立検品 |
@@ -1301,6 +1326,10 @@ v8 の列を使わない単位（今の branch）：W-01・W-02・W-03・W-05・
 | D-25 | `CURRENCY_CODES` は既存7通貨を今の順で先頭、追加の26通貨をコードの順で後ろ | 既存の画面の並びとテストの先頭が変わらない | §2-1 の表の順（JPY が先頭になり、既存の画面の並びが変わる） |
 | D-27 | 射影の型の細部（欄・件数・大きさ・`validUntil`・`ack`）は pp12-16 §3 を正本にし、本書は権限・入れないもの・止める条件・操作と競合の規則の正本にする。Watch の形は `WatchContextV1`（上位の集合）、ウィジェットの件数は各10件 | PP 正本（PP-12・PP-14-A・C・D）を満たす形を pp12-16 が決めた。2つの文書が同じ型を別々に決めない | 本書の第1版の「射影と同じ形・予定3件・各5件」（PP-14-A・systemLarge を満たせない） |
 | D-26 | v8 の列を使う単位は別の branch で作り、HX-1 の後で merge する | 戻せなくなる点（正式の Bundle ID の実データの上で v8 が動く）の前に Human が列の一覧を確かめられる。他の単位は止めない | 今の branch で作る（merge の後の Build が正式の Bundle ID で v8 を走らせ得る）／HX-1 まで v8 の単位を作らない（列の一覧を実装とテストで確かめられない） |
+| D-28 | 予定を消すと、その予定の**メモは残して `eventId` を外し**、その予定の**添付は論理削除**し、**リマインダーの行は残す**（対象が消えたリマインダーは鳴らさず・出さない：§5-4）。**画面は、削除の確認に「添付 n 件も削除されます」と件数を出す** | メモは利用者の文章で、予定が無くても読める（`deletePlace` が予定の場所を外すのと同じ形）。添付の持ち主が消えるので墓標にする。リマインダーの行を残すと、予定を戻した時に戻せる（同期の墓標） | メモも消す（文章が消える）／添付を残す（持ち主が無い添付が残る）／リマインダーも消す（戻せない） |
+| D-29 | 場所を消すと、生きている持ち物・買い物・予定の `placeId` を外す。記録を消した時の整理（`reconcileWithRecordsV2`）では、**生きている持ち物・買い物・予定が使う場所は残す** | 買い物の「買う場所」が、記録を消しただけで消えるのを防ぐ。手で登録しただけで誰にも使われない場所は、今までどおり整理の対象外（紐付けが元から無い） | 記録の紐付けだけで判断（買い物が使う場所が論理削除され、項目の `placeId` が宙に浮く）／場所を消した時に項目も消す（利用者の項目が消える） |
+| D-30 | リマインダーが有効かの判定は `isReminderActive` の1つ。対象（予定・持ち物）が消えた・対象の持ち物がチェック済みなら、絶対の時刻でも予約せず・射影に出さない | 通知と射影で判定が割れると、画面に出ないものが鳴る・鳴らないものが出る。持ち物を揃えた後に「持ち物を確認」が鳴るのは邪魔 | 相対の時刻だけ対象を見る（絶対の時刻で消えた予定の通知が鳴る）／行を消す（戻せない） |
+| D-31 | Watch の操作の `at` は `Z`・`±hh:mm` 付きの ISO 8601 だけ（他は `stale`）。比べる時刻・書く時刻は `min(op.at, now)`。取り込みは `canDrainWatchOps`（`full` × `ok`）だけ。`full` × `empty` の射影は空で `locked: false` | 時刻帯の無い文字列は端末の時刻帯で読まれ、実行環境で結果が変わる。進んだ時計の操作が欄の時刻を未来にすると、以後の正しい操作が負け続ける。空の状態へ当てると操作が失われる。消したデータの古い中身を射影に残さない | `Date.parse` に任せる（環境で変わる）／未来の `at` を捨てる（押した操作が失われる）／`empty` でも取り込む（`missing` で捨てる） |
 
 ### 9-2. Human の項目（費用・戻せない・法務だけ）
 

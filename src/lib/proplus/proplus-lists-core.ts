@@ -11,7 +11,7 @@ import { PACKING_CATEGORIES, PROPLUS_LIMITS } from '@/config/proplus-limits';
 
 import { appendSortKey, planMove } from './proplus-sortkey-core';
 import {
-  detachDeadRefs, fail, isLive, removedPaths, trimmed,
+  detachDeadRefs, exceedsMaxChars, fail, hasRowId, isLive, noNegZero, removedPaths, trimmed,
   type DeleteValue, type ListItem, type ListKind, type PackingPhase, type ProPlusIssue, type ProPlusStateV2, type V2Result,
 } from './proplus-v2-core';
 import type { Clock } from './proplus-store-core';
@@ -35,9 +35,9 @@ function validateFields(s: ProPlusStateV2, kind: ListKind, f: Fields): { issues:
   const issues: ProPlusIssue[] = [];
   const title = trimmed(f.title);
   if (title === '') issues.push({ code: 'list.titleRequired' });
-  else if (title.length > PROPLUS_LIMITS.listItemTitleMax) issues.push({ code: 'list.titleTooLong', params: { max: PROPLUS_LIMITS.listItemTitleMax } });
+  else if (exceedsMaxChars(title, PROPLUS_LIMITS.listItemTitleMax)) issues.push({ code: 'list.titleTooLong', params: { max: PROPLUS_LIMITS.listItemTitleMax } });
   const memo = trimmed(f.memo);
-  if (memo.length > PROPLUS_LIMITS.listItemMemoMax) issues.push({ code: 'list.memoTooLong', params: { max: PROPLUS_LIMITS.listItemMemoMax } });
+  if (exceedsMaxChars(memo, PROPLUS_LIMITS.listItemMemoMax)) issues.push({ code: 'list.memoTooLong', params: { max: PROPLUS_LIMITS.listItemMemoMax } });
 
   let quantity: number | null = null;
   if (f.quantity !== null && f.quantity !== undefined) {
@@ -52,7 +52,7 @@ function validateFields(s: ProPlusStateV2, kind: ListKind, f: Fields): { issues:
     if (kind === 'packing') {
       if (!(PACKING_CATEGORIES as readonly string[]).includes(rawCategory)) issues.push({ code: 'list.categoryInvalid' });
       else category = rawCategory;
-    } else if (rawCategory.length > PROPLUS_LIMITS.shoppingCategoryMax) {
+    } else if (exceedsMaxChars(rawCategory, PROPLUS_LIMITS.shoppingCategoryMax)) {
       issues.push({ code: 'list.categoryTooLong', params: { max: PROPLUS_LIMITS.shoppingCategoryMax } });
     } else category = rawCategory;
   }
@@ -71,21 +71,25 @@ function validateFields(s: ProPlusStateV2, kind: ListKind, f: Fields): { issues:
 
 export function addListItem(s: ProPlusStateV2, input: ListItemInput, clock: Clock): V2Result<ListItem> {
   if (input.listKind !== 'packing' && input.listKind !== 'shopping') return fail('list.kindInvalid');
-  const tripId = input.tripId ?? null;
-  if (tripId === null && input.listKind === 'packing') return fail('list.tripRequired');
-  if (tripId !== null && (typeof tripId !== 'number' || !Number.isFinite(tripId))) return fail('list.tripInvalid');
+  const rawTripId = input.tripId ?? null;
+  if (rawTripId === null && input.listKind === 'packing') return fail('list.tripRequired');
+  if (rawTripId !== null && (typeof rawTripId !== 'number' || !Number.isFinite(rawTripId))) return fail('list.tripInvalid');
+  const tripId = rawTripId === null ? null : noNegZero(rawTripId);
   const v = validateFields(s, input.listKind, {
     title: input.title, quantity: input.quantity ?? null, category: input.category ?? null, phase: input.phase ?? null,
     placeId: input.placeId ?? null, memo: input.memo ?? '',
   });
   if (v.issues.length) return fail(...v.issues);
+  const id = clock.newId();
+  if (typeof id !== 'string' || hasRowId(s.listItems, id)) return fail('list.idDuplicate');
   const now = clock.now();
   const item: ListItem = {
-    id: clock.newId(), createdAt: now, updatedAt: now, deletedAt: null,
+    id, createdAt: now, updatedAt: now, deletedAt: null,
     listKind: input.listKind, tripId, ...v.value,
     checked: false, checkedAt: null, checkChangedAt: null,
     sortKey: appendSortKey(s.listItems.filter((i) => isLive(i) && i.listKind === input.listKind && i.tripId === tripId)),
-    sourceItemId: input.sourceItemId ?? null,
+    // 再利用の元の id（文字列の時だけ。文字列でない値を入れると、保存した後に読み直せない）
+    sourceItemId: typeof input.sourceItemId === 'string' ? input.sourceItemId : null,
   };
   return { ok: true, state: { ...s, listItems: [...s.listItems, item] }, value: item };
 }
@@ -110,7 +114,7 @@ export function updateListItem(
   const v = validateFields(s, cur.listKind, merged);
   if (v.issues.length) return fail(...v.issues);
   const next: ListItem = { ...cur, ...v.value, updatedAt: clock.now() };
-  return { ok: true, state: { ...s, listItems: s.listItems.map((i) => (i.id === id ? next : i)) }, value: next };
+  return { ok: true, state: { ...s, listItems: s.listItems.map((i) => (i === cur ? next : i)) }, value: next };
 }
 
 /**
@@ -121,15 +125,17 @@ export function setListItemChecked(s: ProPlusStateV2, id: string, checked: boole
   const cur = s.listItems.find((i) => i.id === id && isLive(i));
   if (!cur) return fail('list.itemNotFound');
   const now = clock.now();
-  const next: ListItem = { ...cur, checked, checkedAt: checked ? now : null, checkChangedAt: now, updatedAt: now };
-  return { ok: true, state: { ...s, listItems: s.listItems.map((i) => (i.id === id ? next : i)) }, value: next };
+  const on = checked === true;
+  const next: ListItem = { ...cur, checked: on, checkedAt: on ? now : null, checkChangedAt: now, updatedAt: now };
+  return { ok: true, state: { ...s, listItems: s.listItems.map((i) => (i === cur ? next : i)) }, value: next };
 }
 
-/** 論理削除。付いていた添付も論理削除する（返す相対パスのファイルは、保存できた後で消す）。リマインダーは残す */
+/** 論理削除。付いていた添付も論理削除する（返す相対パスのファイルは、保存できた後で消す）。リマインダーは残す（対象が消えたので鳴らさない：`isReminderActive`） */
 export function deleteListItem(s: ProPlusStateV2, id: string, clock: Clock): V2Result<DeleteValue> {
-  if (!s.listItems.some((i) => i.id === id && isLive(i))) return fail('list.itemNotFound');
+  const cur = s.listItems.find((i) => i.id === id && isLive(i));
+  if (!cur) return fail('list.itemNotFound');
   const now = clock.now();
-  const base: ProPlusStateV2 = { ...s, listItems: s.listItems.map((i) => (i.id === id ? { ...i, deletedAt: now, updatedAt: now } : i)) };
+  const base: ProPlusStateV2 = { ...s, listItems: s.listItems.map((i) => (i === cur ? { ...i, deletedAt: now, updatedAt: now } : i)) };
   const d = detachDeadRefs(base, now);
   return { ok: true, state: d.state, value: { removedAttachmentPaths: removedPaths(d.removedAttachments) } };
 }
@@ -142,12 +148,13 @@ export function moveListItem(s: ProPlusStateV2, id: string, afterId: string | nu
   const plan = planMove(s.listItems.filter(sameList), id, afterId);
   if (!plan) return fail('sort.targetNotFound');
   const now = clock.now();
+  let moved: ListItem = cur;
   const listItems = s.listItems.map((i) => {
-    if (i.id === id) return { ...i, sortKey: plan.key, updatedAt: now };
+    if (i === cur) { moved = { ...i, sortKey: plan.key, updatedAt: now }; return moved; }
     const re = plan.rebalanced.get(i.id);
     return re !== undefined && sameList(i) ? { ...i, sortKey: re, updatedAt: now } : i;
   });
-  return { ok: true, state: { ...s, listItems }, value: listItems.find((i) => i.id === id) as ListItem };
+  return { ok: true, state: { ...s, listItems }, value: moved };
 }
 
 /**
@@ -155,17 +162,27 @@ export function moveListItem(s: ProPlusStateV2, id: string, afterId: string | nu
  * 今の旅行へ写す。元は変えない。場所（買い物のもの）は写さない。
  */
 export function copyPackingFromTrip(s: ProPlusStateV2, fromTripId: number, toTripId: number, clock: Clock): V2Result<ListItem[]> {
+  // 旅行の id は正の有限の整数だけ（`NaN`・`Infinity` を持ち物の `tripId` に入れると、保存した後に読み直せず、次の起動から全データが読めなくなる）
+  const validTrip = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0;
+  if (!validTrip(fromTripId) || !validTrip(toTripId)) return fail('list.tripInvalid');
   if (fromTripId === toTripId) return fail('list.sourceTripInvalid');
   const src = s.listItems
     .filter((i) => isLive(i) && i.listKind === 'packing' && i.tripId === fromTripId)
     .sort((a, b) => a.sortKey - b.sortKey || a.id.localeCompare(b.id));
   const now = clock.now();
   let key = appendSortKey(s.listItems.filter((i) => isLive(i) && i.listKind === 'packing' && i.tripId === toTripId));
-  const copies: ListItem[] = src.map((o) => ({
-    id: clock.newId(), createdAt: now, updatedAt: now, deletedAt: null,
-    listKind: 'packing', tripId: toTripId, title: o.title, quantity: o.quantity, category: o.category, phase: o.phase,
-    checked: false, checkedAt: null, checkChangedAt: null, placeId: null, memo: o.memo, sortKey: key++, sourceItemId: o.id,
-  }));
+  const taken = new Set(s.listItems.map((i) => i.id));
+  const copies: ListItem[] = [];
+  for (const o of src) {
+    const id = clock.newId();
+    if (typeof id !== 'string' || taken.has(id)) return fail('list.idDuplicate');
+    taken.add(id);
+    copies.push({
+      id, createdAt: now, updatedAt: now, deletedAt: null,
+      listKind: 'packing', tripId: toTripId, title: o.title, quantity: o.quantity, category: o.category, phase: o.phase,
+      checked: false, checkedAt: null, checkChangedAt: null, placeId: null, memo: o.memo, sortKey: key++, sourceItemId: o.id,
+    });
+  }
   return { ok: true, state: { ...s, listItems: [...s.listItems, ...copies] }, value: copies };
 }
 

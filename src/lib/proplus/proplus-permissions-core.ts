@@ -8,6 +8,7 @@
  *   （中身が読めないだけでデータはある。そうしないと失効した利用者が 'upsell' になり、PX-06 の削除に届かない：§6-3 の 4）
  * - `proPlusCapability`：アクセス × データの種類 → 見る／作る・編集／通知／ウィジェット・Watch へ中身を出す
  * - `canApplyProPlusOp`：store の `apply` が通る組（`full` × `ok`・`empty`）
+ * - `canDrainWatchOps`：Watch・ウィジェットの操作を取り込み、`ops/` のファイルを消してよい組（`full` × `ok` だけ。`empty` は通さない）
  * - `canDeleteAllProPlusData`：PX-06（`apply` を通らない別の操作）が通る組
  *
  * 公開フラグ off（`hidden`）の間は Pro+ の行はすべて入口なし。無料版・Pro でデータが無い（`upsell`）は入口に購入の案内だけ。
@@ -90,6 +91,15 @@ export function resolveProPlusAccess(input: {
 /** store の入口（`apply`）：データの書き込みが通る組。`full` かつ読み込みが `ok`・`empty` の時だけ（INV-24・§5-3 の表） */
 export function canApplyProPlusOp(access: ProPlusAccess, loadStatus: ProPlusLoadStatus): boolean {
   return access === 'full' && (loadStatus.status === 'ok' || loadStatus.status === 'empty');
+}
+
+/**
+ * Watch・ウィジェットの操作（`applyWatchOps`）を取り込んでよい組：`full` かつ読み込みが **`ok` の時だけ**。
+ * `empty` では取り込まない（データが無いので当てる対象が無い。**取り込まない＝App Group の `ops/` のファイルを消さない**。
+ * 反映して保存できた後でだけファイルを消す：§5-5）。`canApplyProPlusOp`（`empty` も通る）とは別の判定。
+ */
+export function canDrainWatchOps(access: ProPlusAccess, loadStatus: ProPlusLoadStatus): boolean {
+  return access === 'full' && loadStatus.status === 'ok';
 }
 
 /**

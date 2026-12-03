@@ -10,7 +10,10 @@
  * ■ 書く・書かないの規則（世界設計 §5-3 の表・pp12-16 §3-2）
  * - アクセスが `full` でない：**読み込みの状態に依らず** locked の射影を書く（中身の配列は空・`trip`・`today` は null・題名は1つも入れない）
  * - `full` で読み込みが `ok`：中身を書く
- * - `full` で読み込みが `ok` でない（`empty`・`blocked`・読み込み中）：**書かない**（前の射影を残す。空の状態で上書きしない：INV-23）
+ * - `full` で読み込みが `empty`：**中身の配列が空で `locked: false` の射影を書く**（`validUntil` は `ok` の時と同じ決め方）。
+ *   `empty` は「v1・v2 の本体・`.tmp`・`.bak` が全部無いことを確かめた時、または PX-06 の直後」だけで、データが無いと分かっている状態なので、
+ *   前の射影（消したはずの題名）を残さない。読み取りの失敗は必ず `blocked`（下）。`state` に何が入っていても使わない
+ * - `full` で読み込みが `blocked`・読み込み中：**書かない**（前の射影を残す。読めないデータを空で上書きしない：INV-23）
  * `locked` は権限（`access !== 'full'`）だけで決める。
  *
  * ■ 入れないもの（INV-19）
@@ -19,9 +22,9 @@
 import { APPLE_COMPANION } from '@/config/apple-companion';
 
 import type { ProPlusAccess } from './proplus-access-core';
-import { reminderFireAt } from './proplus-reminders-core';
+import { isReminderActive, reminderFireAt } from './proplus-reminders-core';
 import { eventRange, localToDate } from './trip-events-core';
-import { isLive, type ListItem, type ProPlusLoadStatus, type ProPlusStateV2 } from './proplus-v2-core';
+import { EMPTY_PROPLUS_STATE_V2, isLive, type ListItem, type ProPlusLoadStatus, type ProPlusStateV2 } from './proplus-v2-core';
 
 export const PROJECTION_VERSION = 1 as const;
 export type ProjectionLocked = 'none' | 'not_proplus' | 'expired_view_only' | 'hidden';
@@ -72,12 +75,16 @@ export type WidgetSnapshotV1 = {
   shopping: ProjList;
 };
 
-export type ProjectionWriteMode = 'locked' | 'content' | 'skip';
+export type ProjectionWriteMode = 'locked' | 'content' | 'empty' | 'skip';
 
-/** 射影を書くか：`locked`（権限なし・読み込みに依らず）／`content`（`full` で `ok`）／`skip`（`full` で `ok` でない：前の射影を残す） */
+/**
+ * 射影を書くか：`locked`（権限なし・読み込みに依らず）／`content`（`full` で `ok`）／`empty`（`full` で `empty`：中身が空で `locked: false` の射影）／
+ * `skip`（`full` で `blocked`・読み込み中：前の射影を残す）。PX-06 の手順の射影の書き方も、いつも `locked` ではなくこの関数に従う
+ */
 export function projectionWriteMode(access: ProPlusAccess, loadStatus: ProPlusLoadStatus): ProjectionWriteMode {
   if (access !== 'full') return 'locked';
-  return loadStatus.status === 'ok' ? 'content' : 'skip';
+  if (loadStatus.status === 'ok') return 'content';
+  return loadStatus.status === 'empty' ? 'empty' : 'skip';
 }
 
 export function lockedReasonOf(access: ProPlusAccess): ProjectionLocked {
@@ -137,8 +144,10 @@ export function projectionValidUntil(now: Date, entitlementExpiresAt?: string | 
 }
 
 export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshotResult {
-  const { state, access, loadStatus, now } = input;
+  const { access, loadStatus, now } = input;
   const mode = projectionWriteMode(access, loadStatus);
+  // `empty`：データが無いと分かっている。渡された `state` は使わず、空の状態の `ok` の射影と同じものを作る（配列は空・`trip`・`today`・`validUntil` は `ok` と同じ決め方）
+  const state = mode === 'empty' ? EMPTY_PROPLUS_STATE_V2 : input.state;
   if (mode === 'skip') return { write: false, reason: 'load_not_ok' };
 
   const envelope = {
@@ -176,7 +185,7 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshotR
       });
     }
     const due = state.reminders
-      .filter((r) => isLive(r) && r.tripId === trip.id && r.enabled && r.doneAt === null)
+      .filter((r) => r.tripId === trip.id && isReminderActive(state, r)) // 鳴るかの判定は通知の予約と同じ1つ（対象が消えた・チェック済みは出さない）
       .map((r) => ({ r, fire: reminderFireAt(state, r) }))
       .filter((x): x is { r: typeof x.r; fire: Date } => x.fire !== null && x.fire.getTime() >= dayStart && x.fire.getTime() < dayEnd)
       .sort((a, b) => a.fire.getTime() - b.fire.getTime() || a.r.id.localeCompare(b.r.id))

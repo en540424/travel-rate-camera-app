@@ -265,17 +265,24 @@ test('deletePlaceV2：記録の紐付け・予定の場所・持ち物/買い物
   assert.equal(r.state.listItems[0].checkChangedAt, null, '欄の時刻は変えない');
 });
 
-test('reconcileWithRecordsV2：変わらない時は同じ参照・記録が消えて場所が消えたら参照を外す', () => {
+test('reconcileWithRecordsV2：変わらない時は同じ参照・記録が消えて誰からも使われない場所は論理削除（買い物リストが使う場所は残す：W-12 の検品の直し）', () => {
   const { s, c } = seeded();
   assert.equal(V2.reconcileWithRecordsV2(s, new Set([1]), c), s);
-  const st = {
-    ...s,
-    links: [{ historyId: 1, placeId: 'pl1' }],
-    listItems: [{ id: 'i', listKind: 'shopping', tripId: null, title: 'm', quantity: null, category: null, phase: null, checked: false, checkedAt: null, placeId: 'pl1', memo: '', sortKey: 1, sourceItemId: null, createdAt: T0, updatedAt: T0, deletedAt: null }],
-  };
-  const r = V2.reconcileWithRecordsV2(st, new Set(), c);
-  assert.ok(r.places[0].deletedAt, '誰からも使われない場所は論理削除');
-  assert.equal(r.listItems[0].placeId, null);
+  const item = { id: 'i', listKind: 'shopping', tripId: null, title: 'm', quantity: null, category: null, phase: null, checked: false, checkedAt: null, placeId: 'pl1', memo: '', sortKey: 1, sourceItemId: null, createdAt: T0, updatedAt: T0, deletedAt: null };
+  // 誰からも使われない場所（生きている買い物の項目が無い）：論理削除
+  const unused = V2.reconcileWithRecordsV2({ ...s, links: [{ historyId: 1, placeId: 'pl1' }] }, new Set(), c);
+  assert.ok(unused.places[0].deletedAt, '誰からも使われない場所は論理削除');
+  assert.deepEqual(unused.links, []);
+  // 生きている買い物の項目が使う場所：残す（項目の placeId も外さない）。紐付けだけ外す
+  const used = V2.reconcileWithRecordsV2({ ...s, links: [{ historyId: 1, placeId: 'pl1' }], listItems: [item] }, new Set(), c);
+  assert.equal(used.places[0].deletedAt, null, '買い物リストが使う場所は残る');
+  assert.equal(used.listItems[0].placeId, 'pl1');
+  assert.deepEqual(used.links, []);
+  assert.equal(used.listItems[0].updatedAt, T0, '項目は書き換えない');
+  // 削除済みの項目は使っていない扱い
+  const usedByDeleted = V2.reconcileWithRecordsV2({ ...s, links: [{ historyId: 1, placeId: 'pl1' }], listItems: [{ ...item, deletedAt: T0 }] }, new Set(), c);
+  assert.ok(usedByDeleted.places[0].deletedAt);
+  assert.equal(usedByDeleted.listItems[0].placeId, 'pl1', '削除済みの項目の placeId は書き換えない');
 });
 
 // ─── INV-16：記録と混ぜない（静的） ─────────────────────────────────────────────────────

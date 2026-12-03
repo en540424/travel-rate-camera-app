@@ -35,7 +35,7 @@ function rich() {
 }
 const build = (o) => J.buildWidgetSnapshot({ state: rich(), access: 'full', loadStatus: { status: 'ok' }, now: NOW, trip: TRIP, tz: 'Europe/Paris', ...o });
 
-test('書く・書かないの規則：full 以外は読み込みに依らず locked を書く／full で ok だけ中身／full で ok でない時は書かない（4 × 6 の全組）', () => {
+test('書く・書かないの規則：full 以外は読み込みに依らず locked を書く／full で ok だけ中身／full で empty は空の unlocked／full で blocked・読み込み中は書かない（4 × 6 の全組）', () => {
   for (const access of ACCESS) {
     for (const loadStatus of LOADS) {
       const r = build({ access, loadStatus });
@@ -48,12 +48,37 @@ test('書く・書かないの規則：full 以外は読み込みに依らず lo
         assert.equal(r.write, true, label);
         assert.equal(r.snapshot.locked, false, label);
         assert.equal(J.projectionWriteMode(access, loadStatus), 'content');
+      } else if (loadStatus.status === 'empty') {
+        assert.equal(r.write, true, label);
+        assert.equal(r.snapshot.locked, false, label);
+        assert.equal(J.projectionWriteMode(access, loadStatus), 'empty');
       } else {
         assert.deepEqual(r, { write: false, reason: 'load_not_ok' }, label);
         assert.equal(J.projectionWriteMode(access, loadStatus), 'skip');
       }
     }
   }
+});
+
+test('full × empty：中身の配列が空で locked: false の射影を書く。validUntil は ok の時と同じ決め方・渡された state は使わない（W-12 の検品の直し）', () => {
+  const ok = build({}).snapshot;
+  const r = build({ loadStatus: { status: 'empty' } });
+  assert.equal(r.write, true);
+  const sn = r.snapshot;
+  assert.equal(sn.locked, false);
+  assert.equal(sn.lockedReason, 'none');
+  assert.equal(sn.access, 'full');
+  assert.deepEqual([sn.events, sn.reminders, sn.packing.items, sn.shopping.items], [[], [], [], []], 'rich() の状態を渡しても中身は出ない');
+  assert.deepEqual([sn.packing.total, sn.packing.unchecked, sn.shopping.total, sn.shopping.unchecked], [0, 0, 0, 0]);
+  assert.equal(sn.validUntil, ok.validUntil);
+  assert.equal(sn.validUntil, '2026-12-27T12:00:00.000Z');
+  assert.equal(build({ loadStatus: { status: 'empty' }, entitlementExpiresAt: '2026-12-22T00:00:00.000Z' }).snapshot.validUntil, '2026-12-22T00:00:00.000Z');
+  assert.deepEqual([sn.trip, sn.today, sn.quickLaunch, sn.version, sn.kind], [ok.trip, ok.today, true, 1, 'widget']);
+  assert.deepEqual(Object.keys(sn).sort(), Object.keys(ok).sort(), '欄は ok の射影と同じ');
+  const text = JSON.stringify(sn);
+  for (const word of ['Dinner', 'Charger', 'Milk', 'Go', 'ev1', SECRET]) assert.ok(!text.includes(word), `empty の射影に ${word} が入っている`);
+  // loading・blocked は今どおり書かない
+  for (const loadStatus of LOADS.filter((l) => l.status === 'loading' || l.status === 'blocked')) assert.deepEqual(build({ loadStatus }), { write: false, reason: 'load_not_ok' });
 });
 
 test('INV-19：full 以外は項目の配列が空・trip と today が null・題名が1つも無い・validUntil は null・quickLaunch は true', () => {
@@ -193,10 +218,33 @@ test('今日の判定：旅行先の時刻帯で日付が決まる（過去の�
   assert.deepEqual(build({ state: r }).snapshot.reminders.map((x) => x.title), ['today-1']);
 });
 
-test('full で ok でない時は書かない関数の形：結果は「書かない」であって、空の unlocked の射影ではない', () => {
-  for (const loadStatus of LOADS.filter((l) => l.status !== 'ok')) {
+test('full で blocked・読み込み中の時は書かない関数の形：結果は「書かない」であって、空の unlocked の射影ではない', () => {
+  for (const loadStatus of LOADS.filter((l) => l.status !== 'ok' && l.status !== 'empty')) {
     const r = build({ loadStatus });
     assert.equal(r.write, false);
     assert.equal('snapshot' in r, false);
   }
+});
+
+test('リマインダー：対象の予定・持ち物が消えた時・対象の項目がチェック済みの時は、絶対の時刻でも出さない（行は残り、戻ると出る）', () => {
+  const c = clock('2026-12-01T00:00:00.000Z');
+  let { s } = seeded(c);
+  const item = Lists.addListItem(s, { listKind: 'packing', tripId: 1, title: 'Passport' }, c);
+  s = item.state;
+  const abs = { kind: 'absolute', atLocal: '2026-12-20T15:00', tz: 'Europe/Paris' }; // 14:00Z・NOW(12:00Z) より後・今日
+  const add = (target) => { const r = Reminders.addReminder(s, { tripId: 1, target, title: `R-${target.type}`, trigger: abs }, c); s = r.state; return r.value.id; };
+  add({ type: 'none' });
+  add({ type: 'event', eventId: 'ev1' });
+  add({ type: 'listItem', listItemId: item.value.id });
+  const titles = (st) => build({ state: st }).snapshot.reminders.map((r) => r.title).sort();
+  assert.deepEqual(titles(s), ['R-event', 'R-listItem', 'R-none']);
+  const evGone = { ...s, events: s.events.map((e) => ({ ...e, deletedAt: 'x' })) };
+  assert.deepEqual(titles(evGone), ['R-listItem', 'R-none'], '予定が消えた：絶対の時刻でも出さない');
+  const itemGone = Lists.deleteListItem(s, item.value.id, c).state;
+  assert.deepEqual(titles(itemGone), ['R-event', 'R-none'], '持ち物が消えた');
+  const checked = Lists.setListItemChecked(s, item.value.id, true, c).state;
+  assert.deepEqual(titles(checked), ['R-event', 'R-none'], '対象の項目がチェック済み');
+  assert.equal(checked.reminders.length, 3, '行は残る');
+  assert.deepEqual(titles(Lists.setListItemChecked(checked, item.value.id, false, c).state), ['R-event', 'R-listItem', 'R-none'], 'チェックを外すと戻る');
+  assert.deepEqual(titles({ ...evGone, events: s.events }), ['R-event', 'R-listItem', 'R-none'], '予定が生き返ると戻る');
 });

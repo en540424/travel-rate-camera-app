@@ -9,7 +9,10 @@
  */
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 
-import type { Attachment, ListItem, ProPlusStateV2, Reminder, TripNote } from './proplus-v2-core';
+import {
+  knownAttachment, knownListItem, knownNote, knownReminder,
+  type Attachment, type ListItem, type ProPlusStateV2, type Reminder, type TripNote,
+} from './proplus-v2-core';
 import type { Place } from './places-core';
 import type { TripEvent } from './trip-events-core';
 
@@ -30,13 +33,16 @@ export type SearchResult = {
 
 function pick<T extends { id: string; updatedAt: string; deletedAt: string | null }>(
   rows: readonly T[], needle: string, fields: (r: T) => (string | null | undefined)[], tripId: number | null | undefined, tripOf: (r: T) => number | null,
+  /** 渡すと、結果の行をこの関数で「今の Build が知っている欄だけ」にする（知らない欄を外へ出さない。版 2 の新しい4種類） */
+  toKnown?: (r: T) => T,
 ): SearchGroup<T> {
   const hits = rows
     .filter((r) => r.deletedAt === null)
     .filter((r) => tripId === undefined || tripOf(r) === tripId)
     .filter((r) => fields(r).some((f) => typeof f === 'string' && normalizeForSearch(f).includes(needle)))
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : a.id.localeCompare(b.id)));
-  return { items: hits.slice(0, PROPLUS_LIMITS.searchPerKindMax), total: hits.length };
+  const items = hits.slice(0, PROPLUS_LIMITS.searchPerKindMax);
+  return { items: toKnown ? items.map(toKnown) : items, total: hits.length };
 }
 
 function empty<T>(): SearchGroup<T> {
@@ -53,9 +59,9 @@ export function searchProPlus(s: ProPlusStateV2, query: string, opts: { tripId?:
   return {
     places: pick(s.places, needle, (p) => [p.name, p.memo], trip, (p) => p.tripId),
     events: pick(s.events, needle, (e) => [e.title, e.memo], trip, (e) => e.tripId),
-    notes: pick(s.notes, needle, (n) => [n.title, n.body], trip, (n) => n.tripId),
-    listItems: pick(s.listItems, needle, (i) => [i.title, i.memo], trip, (i) => i.tripId),
-    reminders: pick(s.reminders, needle, (r) => [r.title], trip, (r) => r.tripId),
-    attachments: pick(s.attachments, needle, (a) => [a.title, a.url], trip, (a) => a.tripId),
+    notes: pick(s.notes, needle, (n) => [n.title, n.body], trip, (n) => n.tripId, knownNote),
+    listItems: pick(s.listItems, needle, (i) => [i.title, i.memo], trip, (i) => i.tripId, knownListItem),
+    reminders: pick(s.reminders, needle, (r) => [r.title], trip, (r) => r.tripId, knownReminder),
+    attachments: pick(s.attachments, needle, (a) => [a.title, a.url], trip, (a) => a.tripId, knownAttachment),
   };
 }
