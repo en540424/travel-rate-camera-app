@@ -2,7 +2,7 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES, isLegacyCurrency } from '@/constants/currencies';
 import { type AxisUnits, formatAxisLabels } from '@/utils/analytics-core';
 import { normalizeHomeCurrency } from '@/utils/home-currency-core';
-import { decimalsOf, describeRate, formatMoney, joinSymbolAndAmount, roundMoney } from '@/utils/money-core';
+import { decimalsOf, describeRate, formatMoney, formatRateNumber, joinSymbolAndAmount, roundMoney } from '@/utils/money-core';
 
 const NO_CONVERSION = '変換なし';
 const RATE_UNSET = 'レート未設定';
@@ -112,20 +112,36 @@ export function formatTripRate(rate: number, local: CurrencyCode, homeCurrency: 
 /**
  * 旅行一覧・切り替えの短いレート表示（今の `¥${manual_rate}` の直書き）。基準通貨が円なら今の形のまま（`¥152.5`・
  * レート0は `¥0`）。円以外は `describeRate` の文（説明できないレートは「レート未設定」）。国内の判定は呼ぶ側（「国内」の表示）
+ *
+ * `source`（W-07・設計書 §4-2-3「自動の値の表示」）：`'auto'`（`resolved.provenance.source === 'auto'`）かつ基準通貨が円の時だけ、
+ * 数を `formatRateNumber` で丸める（自動の値＝クロスレートは `152.37894736842105` のように長いため）。**省略（`'manual'`）の出力は今までと1文字も変わらない**
  */
-export function formatShortRate(rate: number, local: CurrencyCode, homeCurrency: unknown, labels: RateLabels = JA_RATE_LABELS): string {
+export function formatShortRate(
+  rate: number,
+  local: CurrencyCode,
+  homeCurrency: unknown,
+  labels: RateLabels = JA_RATE_LABELS,
+  source: 'manual' | 'auto' = 'manual',
+): string {
   const home = normalizeHomeCurrency(homeCurrency);
-  if (home === 'JPY') return `¥${rate}`;
+  if (home === 'JPY') return `¥${source === 'auto' ? formatRateNumber(rate) : rate}`;
   return describeRate(local, home, rate)?.text ?? labels.rateUnset;
 }
 
 /**
  * 旅行の作成完了・設定のレートの行（今の `` `1 ${local} = ¥${manual_rate}` ``）。基準通貨が円なら今の形のまま
- * （`manual_rate` を丸めずに出す）。円以外は `formatTripRate`（設計書 §6：`¥${manual_rate}` の直書きを1つの関数へ）
+ * （`manual_rate` を丸めずに出す）。円以外は `formatTripRate`（設計書 §6：`¥${manual_rate}` の直書きを1つの関数へ）。
+ * `source: 'auto'` の扱いは `formatShortRate` と同じ（円の時だけ `formatRateNumber` で丸める。省略の出力は今までと同じ）
  */
-export function formatManualRate(rate: number, local: CurrencyCode, homeCurrency: unknown, labels: RateLabels = JA_RATE_LABELS): string {
+export function formatManualRate(
+  rate: number,
+  local: CurrencyCode,
+  homeCurrency: unknown,
+  labels: RateLabels = JA_RATE_LABELS,
+  source: 'manual' | 'auto' = 'manual',
+): string {
   const home = normalizeHomeCurrency(homeCurrency);
-  if (home === 'JPY') return `1 ${local} = ¥${rate}`;
+  if (home === 'JPY') return `1 ${local} = ¥${source === 'auto' ? formatRateNumber(rate) : rate}`;
   return formatTripRate(rate, local, home, labels);
 }
 

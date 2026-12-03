@@ -12,7 +12,9 @@
  * 経路ごとの違い（換算タブは旅行のレートが0なら予備のレートで保存する）は今のまま残す。Web が全体の設定の通貨で保存して
  * いた違いは S11（2026-11-30）で直した（`entryLocalCurrency`）。
  */
-import type { ConversionDirection, CurrencyCode } from '@/constants/currencies';
+import { isCurrencyCode, type ConversionDirection, type CurrencyCode } from '@/constants/currencies';
+import { isoInstantToMs, ymdToUtcMs } from '@/lib/fx/fx-staleness-core';
+import type { RateProvenance, ResolvedTripRate } from '@/lib/fx/trip-rate-core';
 import { normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { roundMoney } from '@/utils/money-core';
 
@@ -181,4 +183,132 @@ export function webHomeSaveValues(input: {
   const home = homeOf(input.homeCurrency);
   const currencyToSave: CurrencyCode = isJpyMode ? home : selectedCurrency;
   return { currency: currencyToSave, foreignAmount, jpyAmount, rate };
+}
+
+/*
+ * ■ 出所つきの保存（W-07・設計書 §4-2-4・§4-2-3・INV-12・T-FX-6）
+ *   上の4つの関数は、切り出す前の式と同じ値を返すまま残す（`save-values-core.test.mjs` が `Object.is` で固定している）。
+ *   画面の保存は、下の `…Resolved` を使う：**画面が描画で作った1つの `resolved`**（`resolveTripRate` の結果）を受け取り、
+ *   4つの値と `provenance`（記録の出所の4列の元）を1つの戻り値で返す。
+ *   - **この中で `resolveTripRate` を呼ばない・`now` を取らない**（型で固定：`now` を受け取る引数が無い。静的テストがこのファイルの import を見る）
+ *   - **保存してよくなければ `null`**（呼び手は保存しない）：国内でなく、レートが `typeof rate === 'number' && Number.isFinite(rate) && rate > 0`
+ *     でない時（`NaN`・`Infinity`・0・負・文字列。`rate <= 0` の比べ方では `NaN`・文字列が通る）、
+ *     `resolved` の中が矛盾している時（`mode` と `provenance.source` が合わない・自動で日付か取得日時が無い）、
+ *     記録の現地通貨が `resolved.basis.local` と違う時・`basis.local` が通貨の表に無い時（§4-2-1：`isCurrencyCode(basis.local)`）
+ *   - 国内（`mode: 'domestic'`）の `provenance` は `{ source: 'none', … null }`・レートは 1（今の式と同じ）。
+ *     手動は `resolved.provenance`（`manual`）。自動は `resolved.provenance`（`auto`・日付・出所・取得日時）。
+ *     **別の組（L・H）の自動の値は `resolveTripRate` の R4 が 0・日付なしにする**ので、ここへ届いても `rate` が 0＝`null`（O-14・O-15）
+ */
+
+/** 4つの値と、記録の出所（`insertHistory` の `provenance`）。`addEntry` の最初の4つの引数と同じ並び＋出所 */
+export interface SaveValuesWithProvenance extends SaveValues {
+  provenance: RateProvenance;
+}
+
+/** レートとして保存してよい値か。**`rate <= 0` の比べ方では `NaN`・文字列が通ってしまう**ので、この形で書く（INV-12） */
+export function isSavableRate(rate: unknown): rate is number {
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0;
+}
+
+const NONE_PROVENANCE: RateProvenance = { source: 'none', date: null, provider: null, fetchedAt: null };
+const MANUAL_PROVENANCE: RateProvenance = { source: 'manual', date: null, provider: null, fetchedAt: null };
+
+/**
+ * 保存する出所。`resolved` の中が矛盾していれば null。
+ * 手動：`provenance.source === 'manual'` で細部が無い／自動：`source === 'auto'` で日付が実在・取得日時が時刻帯つき（出所は知らない値なら null）
+ */
+function provenanceFromResolved(resolved: ResolvedTripRate): RateProvenance | null {
+  const p = resolved.provenance;
+  if (resolved.mode === 'manual') {
+    return p.source === 'manual' && p.date === null && p.provider === null && p.fetchedAt === null ? { ...MANUAL_PROVENANCE } : null;
+  }
+  if (resolved.mode === 'auto') {
+    if (p.source !== 'auto' || ymdToUtcMs(p.date) === null || isoInstantToMs(p.fetchedAt) === null) return null;
+    return { source: 'auto', date: p.date, provider: p.provider ?? null, fetchedAt: p.fetchedAt };
+  }
+  return null;
+}
+
+/**
+ * 保存する出所を決める。`rate` は保存する（予備のレートを含む）レート。
+ * - 国内：`rate` は見ない（保存の関数が 1 を使う）。出所は `none`
+ * - それ以外：`rate` が保存してよい値でなければ null。`resolved.rate` が有効なら `rate` はそれと同じ値でなければ null（別の値を渡させない）。
+ *   `resolved.rate` が無効（0）で `rate` が有効な時は、予備のレート（`exchange_rates`）を使った保存＝手動の旅行だけ（`fallbackRateForResolved`）。出所は `manual`
+ */
+function provenanceForSave(resolved: ResolvedTripRate, rate: unknown): RateProvenance | null {
+  if (resolved.mode === 'domestic') return { ...NONE_PROVENANCE };
+  if (!isSavableRate(rate)) return null;
+  if (isSavableRate(resolved.rate)) return Object.is(rate, resolved.rate) ? provenanceFromResolved(resolved) : null;
+  return resolved.mode === 'manual' && provenanceFromResolved(resolved) !== null ? { ...MANUAL_PROVENANCE } : null;
+}
+
+/** `resolved` の組（L・H）が、画面が保存しようとしている通貨と合うか。合わなければ null。国内かどうかも `basis` と `mode` で突き合わせる */
+function basisFor(resolved: ResolvedTripRate | null | undefined, localToSave: unknown): { local: CurrencyCode; home: CurrencyCode } | null {
+  if (resolved == null || typeof resolved !== 'object' || resolved.basis == null) return null;
+  const local = resolved.basis.local;
+  if (!isCurrencyCode(local) || localToSave !== local) return null;
+  const home = homeOf(resolved.basis.home);
+  if ((resolved.mode === 'domestic') !== (local === home)) return null;
+  return { local, home };
+}
+
+/**
+ * ホーム（ネイティブ）の保存（出所つき）。`resolved` は画面が描画で作った値。記録の現地通貨は `resolved.basis.local`（＝使用中の旅行の `base_currency`）。
+ * 4つの値は `nativeHomeSaveValues` と同じ（レートには `resolved.rate` を入れる）。
+ */
+export function nativeHomeSaveValuesResolved(input: {
+  resolved: ResolvedTripRate | null | undefined;
+  foreignAmount: number;
+  jpyAmount: number;
+}): SaveValuesWithProvenance | null {
+  const { resolved, foreignAmount, jpyAmount } = input;
+  const local = resolved?.basis?.local;
+  const b = basisFor(resolved, local);
+  if (resolved == null || b === null) return null;
+  const provenance = provenanceForSave(resolved, resolved.rate);
+  if (provenance === null) return null;
+  const values = nativeHomeSaveValues({ baseCurrency: b.local, manualRate: resolved.rate, foreignAmount, jpyAmount, homeCurrency: b.home });
+  return { ...values, provenance };
+}
+
+/**
+ * 換算タブの保存（出所つき）。`effectiveRate` は `converterAmounts` の結果（旅行のレートが 0 の手動の旅行は予備のレート）。
+ * 国内の保存のレートは 1（`effectiveRate` が違っても 1）。
+ */
+export function converterSaveValuesResolved(input: {
+  resolved: ResolvedTripRate | null | undefined;
+  tripCurrency: CurrencyCode;
+  amount: number;
+  result: number;
+  effectiveRate: number;
+}): SaveValuesWithProvenance | null {
+  const { resolved, tripCurrency, amount, result, effectiveRate } = input;
+  const b = basisFor(resolved, tripCurrency);
+  if (resolved == null || b === null) return null;
+  const isDomestic = resolved.mode === 'domestic';
+  const provenance = provenanceForSave(resolved, effectiveRate);
+  if (provenance === null) return null;
+  const values = converterSaveValues({ tripCurrency, isJpyMode: isDomestic, amount, result, effectiveRate: isDomestic ? 1 : effectiveRate });
+  return { ...values, provenance };
+}
+
+/**
+ * ホーム（Web）の保存（出所つき）。`rate` は `webEntryRate` の結果（旅行のレートが 0 の手動の旅行は予備のレート）。
+ * `selectedCurrency` は `entryLocalCurrency`（旅行があれば旅行の現地通貨）で、`resolved.basis.local` と同じでなければ null。
+ */
+export function webHomeSaveValuesResolved(input: {
+  resolved: ResolvedTripRate | null | undefined;
+  selectedCurrency: CurrencyCode;
+  foreignAmount: number;
+  jpyAmount: number;
+  rate: number;
+}): SaveValuesWithProvenance | null {
+  const { resolved, selectedCurrency, foreignAmount, jpyAmount, rate } = input;
+  const b = basisFor(resolved, selectedCurrency);
+  if (resolved == null || b === null) return null;
+  const isDomestic = resolved.mode === 'domestic';
+  const provenance = provenanceForSave(resolved, rate);
+  if (provenance === null) return null;
+  const values = webHomeSaveValues({ isJpyMode: isDomestic, selectedCurrency, foreignAmount, jpyAmount, rate: isDomestic ? 1 : rate, homeCurrency: b.home });
+  return { ...values, provenance };
 }

@@ -54,18 +54,18 @@ const LIVE_OPTIONS = { maxEntries: 6, maxTextLength: 80, minHits: 2, visibleRegi
 
 test('旅行の通貨・レート', async (t) => {
   await t.test('外貨の旅行は通貨とレートを使う', () => {
-    assert.deepEqual(resolveTripPriceConversion({ base_currency: 'USD', manual_rate: 163 }), {
+    assert.deepEqual(resolveTripPriceConversion({ base_currency: 'USD', rate: 163 }), {
       currency: 'USD',
       rate: 163,
     });
   });
   await t.test('レート未設定（0・null・NaN）は0（円換算を出さず「レート未設定」）', () => {
-    for (const manual_rate of [0, null, undefined, Number.NaN, -1]) {
-      assert.equal(resolveTripPriceConversion({ base_currency: 'EUR', manual_rate })?.rate, 0, String(manual_rate));
+    for (const rate of [0, null, undefined, Number.NaN, -1]) {
+      assert.equal(resolveTripPriceConversion({ base_currency: 'EUR', rate })?.rate, 0, String(rate));
     }
   });
   await t.test('国内（JPY）の旅行・旅行なしは円換算しない', () => {
-    assert.equal(resolveTripPriceConversion({ base_currency: 'JPY', manual_rate: 1 }), null);
+    assert.equal(resolveTripPriceConversion({ base_currency: 'JPY', rate: 1 }), null);
     assert.equal(resolveTripPriceConversion(null), null);
     assert.equal(resolveTripPriceConversion(undefined), null);
   });

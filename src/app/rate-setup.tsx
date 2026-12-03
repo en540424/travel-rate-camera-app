@@ -7,12 +7,14 @@ import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { CURRENCIES, getRateInputExampleForHome, rateSetupExampleAmounts } from '@/constants/currencies';
 import { useRates } from '@/hooks/use-rates';
+import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatManualRate } from '@/utils/format';
 import { joinSymbolAndAmount } from '@/utils/money-core';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { rateFormatSource } from '@/utils/rate-source-core';
 import { useT } from '@/i18n';
 import { deviceDecimalSeparator, formatNumberForInput, parseNumberInput } from '@/utils/decimal-input';
 import { NumberInputError } from '@/components/number-input-error';
@@ -20,6 +22,8 @@ import { NumberInputError } from '@/components/number-input-error';
 export default function RateSetupScreen() {
   const { saveRate } = useRates();
   const { activeTrip, editTrip } = useTrips();
+  // ヒーローに出す「今使うレート」。入力欄の初期値（利用者が入れた値）とは別（自動の旅行の編集は W-10）
+  const resolvedRate = useResolvedTripRate(activeTrip);
 
   const currency = activeTrip?.base_currency ?? 'USD';
   const t = useT();
@@ -100,8 +104,8 @@ export default function RateSetupScreen() {
                 ? homeCurrency === 'JPY'
                   ? t('rateSetup.homeOnlyNoConversion.jpy')
                   : t('rateSetup.homeOnlyNoConversion', { currency: homeCurrency })
-                : activeTrip.manual_rate > 0
-                  ? formatManualRate(activeTrip.manual_rate, currency, homeCurrency, rateLabels)
+                : resolvedRate != null && resolvedRate.rate > 0
+                  ? formatManualRate(resolvedRate.rate, currency, homeCurrency, rateLabels, rateFormatSource(resolvedRate))
                   : t('converter.rateUnset')}
             </ThemedText>
           </View>

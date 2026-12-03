@@ -56,7 +56,8 @@ import { mergeMemoCandidates, resolveMemoCandidateDisplay } from '@/utils/memo-c
 import { resolveMemoInsertText } from '@/utils/memo-candidate-insert';
 import { appendMemoText, MEMO_MAX_LENGTH, removeMemoText, replaceMemoText } from '@/utils/memo-text';
 import { currencyChipAction } from '@/utils/currency-chip-core';
-import { deriveEntryAmounts, entryLocalCurrency, nativeHomeSaveValues } from '@/utils/save-values-core';
+import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
+import { deriveEntryAmounts, entryLocalCurrency, nativeHomeSaveValuesResolved } from '@/utils/save-values-core';
 import {
   DEFAULT_BENCHMARK_ARMS,
   EXTRA_BENCHMARK_ARMS,
@@ -288,7 +289,10 @@ export default function CameraScreen() {
   const isDomestic = isDomesticTrip(activeTrip);
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
   const currencyForDisplay = entryLocalCurrency(activeTrip, selectedCurrency);
-  const tripRate = activeTrip?.manual_rate ?? 0;
+  // 使うレートは描画ごとに1回だけ決める（`resolveTripRate`・W-07・設計書 §4-2-3）。換算の表示・保存できるかの判定・保存の4つの値と出所が、
+  // この同じ `resolved` から出る（保存の時に呼び直さない・時刻を取り直さない：INV-12）。手動・国内の旅行では今の `manual_rate ?? 0` と同じ値
+  const resolved = useResolvedTripRate(activeTrip);
+  const tripRate = resolved?.rate ?? 0;
   // 旅行が無い時だけ予備のレート（canSave が旅行を必須にするので保存には届かない）
   const globalRate = rates[currencyForDisplay] ?? 0;
   const rate = activeTrip ? (isDomestic ? 1 : tripRate) : globalRate;
@@ -626,7 +630,7 @@ export default function CameraScreen() {
     if (__DEV__) {
       console.log('[OCR Raw Text]', raw);
       console.log('[OCR Lines]', raw.split('\n').map((l, i) => `${i + 1}: ${l.trim()}`).filter((l) => l.length > 3));
-      console.log('[EUR Debug Active Trip] name:', activeTrip?.name ?? '(none)', '/ base_currency:', activeTrip?.base_currency ?? '(none)', '/ rate:', activeTrip?.manual_rate ?? 0);
+      console.log('[EUR Debug Active Trip] name:', activeTrip?.name ?? '(none)', '/ base_currency:', activeTrip?.base_currency ?? '(none)', '/ rate:', tripRate);
       console.log('[EUR Debug Extract Call] currencyForDisplay:', currencyForDisplay, '/ raw.length:', raw.length);
     }
     // 撮影・読み取りの途中で保存（入力のリセット）が済んでいたら、この読み取り結果は前の記録のものなので使わない
@@ -887,6 +891,13 @@ export default function CameraScreen() {
 
   async function doSaveCandidate() {
     if (!activeTrip) return;
+    // 保存する4つの値と出所は、描画で作った `resolved` から `utils/save-values-core.ts` の `nativeHomeSaveValuesResolved` が作る
+    // （切り出す前と同じ値を回帰テストで固定。レートが保存してよい値でなければ null＝保存しない）。写真を書く前に決める（保存しないなら写真も作らない）
+    const values = nativeHomeSaveValuesResolved({ resolved, foreignAmount, jpyAmount });
+    if (values === null || resolved === null) {
+      Alert.alert(t('home.alert.saveFailed.title'), t('home.alert.saveFailed.body'), [{ text: t('common.ok') }]);
+      return;
+    }
     let savedPhotoUri: string | undefined;
     // 写真のcopyに失敗した場合、記録自体は写真なしで保存する（従来どおり）が、
     // 「写真付きで保存できた」と誤認させないようトーストで明示する。
@@ -912,28 +923,18 @@ export default function CameraScreen() {
         photoSaveFailed = true;
       }
     }
-    // 保存する4つの値は `utils/save-values-core.ts` の `nativeHomeSaveValues`（GX-06・切り出す前と同じ値を回帰テストで固定）
-    const {
-      currency: currencyToSave,
-      foreignAmount: foreignAmountToSave,
-      rate: rateToSave,
-    } = nativeHomeSaveValues({
-      baseCurrency: activeTrip.base_currency,
-      manualRate: activeTrip.manual_rate,
-      foreignAmount,
-      jpyAmount,
-      homeCurrency,
-    });
     try {
       const result = await addEntry(
-        currencyToSave,
-        foreignAmountToSave,
-        jpyAmount,
-        rateToSave,
+        values.currency,
+        values.foreignAmount,
+        values.jpyAmount,
+        values.rate,
         memo.trim() || undefined,
         savedPhotoUri,
         saveAsPurchased,
         saveCategory,
+        resolved.basis.home, // 保存の直前の読み直し（SF4）に渡す「画面が換算に使った基準通貨」
+        values.provenance,
       );
       if (result.blocked) {
         setShowSaveLimitSheet(true);

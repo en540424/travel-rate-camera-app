@@ -1224,6 +1224,11 @@ export const vi: Record<MessageKey, DictValue> = {
   'homeCurrency.saveBlocked': 'Không thể lưu vì tiền tệ cơ sở của chuyến đi này đã thay đổi. Hãy kiểm tra số tiền rồi lưu lại.',
 
   // --- record.rateSource (W-07) ---
+  'record.rateSource.label': 'Nguồn tỷ giá',
+  'record.rateSource.manual': 'Thủ công',
+  'record.rateSource.auto': 'Tự động',
+  'record.rateSource.autoDetail': 'Tự động · {date} · {provider} · lấy lúc {fetched}',
+  'record.rateSource.noProvider': 'Không có nguồn',
 
   // --- fx (W-10) ---
 

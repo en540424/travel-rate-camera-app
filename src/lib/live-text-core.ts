@@ -1509,14 +1509,15 @@ export type PriceAmountExtractor = (text: string) => number[];
 export type TripPriceConversion<C extends string = string> = { currency: C; rate: number };
 
 /**
- * 翻訳ページで円換算に使う旅行の通貨・レート。保存と同じ`trips.manual_rate`を使い、為替の取得はしない。
+ * 翻訳ページで円換算に使う旅行の通貨・レート。`rate`には画面が描画で作った`resolved.rate`（保存と同じ値。為替の取得はしない）を渡す。
+ * 旅行行の`manual_rate`を直接渡さない（自動の旅行が「未設定」に見える。設計書 §4-2-3）。
  * 旅行が無い・国内（JPY）の旅行ではnull（円換算を出さない）。
  */
 export function resolveTripPriceConversion<C extends string>(
-  trip: { base_currency: C; manual_rate: number | null | undefined } | null | undefined,
+  trip: { base_currency: C; rate: number | null | undefined } | null | undefined,
 ): TripPriceConversion<C> | null {
   if (trip == null || trip.base_currency === 'JPY') return null;
-  const rate = trip.manual_rate;
+  const rate = trip.rate;
   return {
     currency: trip.base_currency,
     rate: typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? rate : 0,

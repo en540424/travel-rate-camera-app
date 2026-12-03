@@ -25,6 +25,7 @@ import type { HistoryRow } from '@/db/queries/history';
 import { getTripById, getTripHomeCurrency } from '@/db/queries/trips';
 import { useIsPro } from '@/hooks/use-purchases';
 import { runSaveEntryFlow } from '@/hooks/use-history-core';
+import type { RateProvenance } from '@/lib/fx/trip-rate-core';
 import { useTripStore } from '@/stores/trip-store';
 import { EMPTY_BUDGET_TOTALS, sumBudgetTotals, type BudgetTotals } from '@/utils/budget-core';
 
@@ -90,6 +91,11 @@ export function useHistory() {
    *   使用中の旅行〈ストア〉の基準通貨）と違えば（旅行の行が読めない時も）保存せずに `TripHomeCurrencyChangedError` を投げる
    *   （記録は1件も増えない。保存する4つの値は変えない）。投げる前に使用中の旅行のストアを DB の行へ読み直し、
    *   画面が新しい基準通貨で計算し直せるようにする。レート（自動の値）の更新では拒否しない（設計書 §3-4）。
+   *
+   * ■ レートの出所（W-07・設計書 §4-2-4）
+   *   `provenance` は画面が描画で作った `resolved` から保存の関数（`utils/save-values-core.ts`）が作った値。**受け取って `insertHistory` に渡すだけ**
+   *   （ここで `resolveTripRate` を呼び直さない・時刻を取り直さない：INV-12）。`expectedHome` には画面が換算に使った基準通貨
+   *   （`resolved.basis.home`）を渡す。渡さない呼び出しは出所なし（4列は NULL）。
    */
   async function addEntry(
     currency: CurrencyCode,
@@ -101,6 +107,7 @@ export function useHistory() {
     isPurchased?: boolean,
     category?: string | null,
     expectedHome?: string,
+    provenance?: RateProvenance,
   ): Promise<{ blocked: boolean; busy?: boolean }> {
     if (!activeTrip) return { blocked: false };
     if (savingRef.current) return { blocked: false, busy: true };
@@ -128,6 +135,7 @@ export function useHistory() {
               imageUri,
               isPurchased,
               category,
+              provenance,
             ),
           onHomeChanged: async () => {
             const fresh = await getTripById(db, tripId);

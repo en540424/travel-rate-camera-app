@@ -35,6 +35,11 @@ function loadAllHistory(): StoredHistoryRow[] {
       image_uri: r.image_uri ?? null,
       entry_date: r.entry_date ?? null,
       category: r.category ?? null,
+      // v8 の4欄（レートの出所・W-07・T-FX-7）：写さないと、次の書き戻し（`persistHistory`）で全記録の出所が消える。知らない値もそのまま写す
+      rate_source: r.rate_source ?? null,
+      rate_date: r.rate_date ?? null,
+      rate_provider: r.rate_provider ?? null,
+      rate_fetched_at: r.rate_fetched_at ?? null,
     }));
   } catch {
     return [];

@@ -2,6 +2,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { FREE_LIMITS } from '@/config/limits';
 import type { CurrencyCode } from '@/constants/currencies';
+import { HISTORY_V8_COLUMNS, provenanceColumns } from '@/db/queries/history-provenance-core';
+import type { RateProvenance } from '@/lib/fx/trip-rate-core';
 import {
   budgetTotalsByTripFromGroupRows,
   EMPTY_BUDGET_TOTALS,
@@ -34,6 +36,15 @@ export interface StoredHistoryRow {
   entry_date: string | null;
   /** 買い物カテゴリーid（`config/categories.ts`の`CategoryId`）。未分類はnull */
   category: string | null;
+  /**
+   * v8 の列（設計書 §4-2-4・§7-1 の表の #8〜#11：レートの出所の4列）。v7 以前の行・版 7 の DB・出所なしで保存した行・旧 Build が書いた行では
+   * NULL か欠け（`?:`）。書くのは `insertHistory` の INSERT だけ（保存済みの行を書き換える UPDATE は無い）。
+   * 知らない `rate_source` は NULL と同じ＝出所は不明、知らない `rate_provider` は「出典なし」と読む（`utils/rate-source-core.ts`）
+   */
+  rate_source?: string | null;
+  rate_date?: string | null;
+  rate_provider?: string | null;
+  rate_fetched_at?: string | null;
 }
 
 /**
@@ -234,16 +245,65 @@ export async function clearHistoryForTrip(
   );
 }
 
-/** 履歴を1件追加 */
+const HISTORY_V8_READY = new WeakSet<object>();
+
+/**
+ * この DB の `conversion_history` に v8 の4列が全部あるか（`PRAGMA table_info`。列名は大文字小文字を区別しない）。
+ * `insertHistory` が、出所を渡された時だけ呼ぶ。理由：守りが閉じた端末（本番）の DB は版 7 のまま（HX-1-GUARD）で、v8 の列を INSERT に
+ * 書くと「no such column」で記録の保存が落ちる。版 7 の DB には出所を書く列が無いので、今までの INSERT（HEAD と同じ文）を流す。
+ * これは**スキーマの確認**（起動の移行の後は変わらない）で、データの条件ではない。見つかった時だけ覚える（見つからない時は毎回見る。
+ * 移行より前に呼んだ接続を後で取り違えない。`trip-auto-rate.ts` の `hasTripV8Columns` と同じ作り）。
+ */
+export async function hasHistoryV8Columns(db: SQLiteDatabase): Promise<boolean> {
+  if (HISTORY_V8_READY.has(db)) return true;
+  const rows = await db.getAllAsync<{ name: string }>('PRAGMA table_info(conversion_history)');
+  const names = new Set(rows.map((r) => String(r.name).toLowerCase()));
+  const ready = HISTORY_V8_COLUMNS.every((c) => names.has(c));
+  if (ready) HISTORY_V8_READY.add(db);
+  return ready;
+}
+
+/**
+ * 履歴を1件追加。**記録の出所の4列を書くのはここの INSERT だけ**（設計書 §4-2-4）。
+ * `provenance` は画面が描画で作った `resolved` から保存の関数が作った値（`utils/save-values-core.ts`）をそのまま受ける。
+ * - 渡さない呼び出しは今までと同じ INSERT（4列とも NULL のまま）
+ * - 渡した時：形が正しくなければ（知らない出所・自動で日付か取得日時が無い・`rate_used` が有限で >0 でない）**何も書かずに投げる**。
+ *   版 8 の DB（4列がある）だけ4列を INSERT に足す。**版 7 の DB（本番）では今までの INSERT の文をそのまま流す**（出所は書けない・記録は今までどおり保存できる）
+ * - 保存済みの記録を書き換える UPDATE・DELETE はここに無い（INV-01）
+ */
 export async function insertHistory(
   db: SQLiteDatabase,
-  entry: Omit<StoredHistoryRow, 'id' | 'created_at' | 'is_purchased' | 'purchased_at' | 'updated_at' | 'memo' | 'image_uri' | 'entry_date' | 'category'>,
+  entry: Omit<StoredHistoryRow, 'id' | 'created_at' | 'is_purchased' | 'purchased_at' | 'updated_at' | 'memo' | 'image_uri' | 'entry_date' | 'category' | 'rate_source' | 'rate_date' | 'rate_provider' | 'rate_fetched_at'>,
   memo?: string,
   imageUri?: string,
   isPurchased?: boolean,
   category?: string | null,
+  provenance?: RateProvenance,
 ): Promise<void> {
   const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  // 先に検査する（書く前に投げる）。出所を渡さない呼び出しは何も増えない
+  const cols = provenance === undefined ? null : provenanceColumns(provenance, entry.rate_used);
+  if (cols !== null && (await hasHistoryV8Columns(db))) {
+    await db.runAsync(
+      `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category, rate_source, rate_date, rate_provider, rate_fetched_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      entry.currency,
+      entry.foreign_amount,
+      entry.jpy_amount,
+      entry.rate_used,
+      entry.trip_id ?? null,
+      memo ?? null,
+      imageUri ?? null,
+      isPurchased ? 1 : 0,
+      isPurchased ? now : null,
+      category ?? null,
+      cols.rate_source,
+      cols.rate_date,
+      cols.rate_provider,
+      cols.rate_fetched_at,
+    );
+    return;
+  }
   await db.runAsync(
     `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

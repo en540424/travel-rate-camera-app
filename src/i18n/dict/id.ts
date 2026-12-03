@@ -1222,6 +1222,11 @@ export const id: Record<MessageKey, DictValue> = {
   'homeCurrency.saveBlocked': 'Tidak dapat menyimpan karena mata uang dasar perjalanan ini berubah. Periksa jumlahnya, lalu simpan lagi.',
 
   // --- record.rateSource (W-07) ---
+  'record.rateSource.label': 'Sumber kurs',
+  'record.rateSource.manual': 'Manual',
+  'record.rateSource.auto': 'Otomatis',
+  'record.rateSource.autoDetail': 'Otomatis · {date} · {provider} · diambil {fetched}',
+  'record.rateSource.noProvider': 'Tanpa sumber',
 
   // --- fx (W-10) ---
 

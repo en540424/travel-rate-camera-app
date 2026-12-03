@@ -1222,6 +1222,11 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'homeCurrency.saveBlocked': '由於此旅行的基準幣別已變更，無法儲存。請檢查金額後重新儲存。',
 
   // --- record.rateSource (W-07) ---
+  'record.rateSource.label': '匯率來源',
+  'record.rateSource.manual': '手動',
+  'record.rateSource.auto': '自動',
+  'record.rateSource.autoDetail': '自動 · {date} · {provider} · 取得於 {fetched}',
+  'record.rateSource.noProvider': '無來源',
 
   // --- fx (W-10) ---
 

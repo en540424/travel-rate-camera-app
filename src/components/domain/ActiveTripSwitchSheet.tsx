@@ -5,11 +5,13 @@ import { ActionSheet } from '@/components/ui';
 import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import type { TripRow } from '@/db/queries/trips';
 import { useAllHistory } from '@/hooks/use-all-history';
+import { useRateNow } from '@/hooks/use-resolved-trip-rate';
 import { color, radius } from '@/theme/tokens';
 import { computeBudgetStatsFromTotals, EMPTY_BUDGET_TOTALS } from '@/utils/budget-core';
 import { useRateLabels } from '@/hooks/use-rate-labels';
-import { formatHomeAmount, formatShortRate } from '@/utils/format';
+import { formatHomeAmount } from '@/utils/format';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { tripShortRateText } from '@/utils/trip-rate-text';
 import { useT } from '@/i18n';
 
 export interface ActiveTripSwitchSheetProps {
@@ -34,6 +36,8 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
   // このファイルでは旅行の行を `t` と呼ぶ（TripRow）ため、翻訳関数は `tr`
   const tr = useT();
   const rateLabels = useRateLabels();
+  // 旅行ごとの使うレートは `resolveTripRate` で決める（`manual_rate` を直接読まない：設計書 §4-2-3）。`now` は自動の旅行がある間だけ1分ごとに進む
+  const rateNow = useRateNow(trips.some((trip) => trip.rate_mode === 'auto'));
 
   return (
     <ActionSheet visible={visible} onClose={onClose} onDismiss={onDismiss}>
@@ -50,7 +54,7 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
           const totals = totalsByTrip.get(t.id) ?? EMPTY_BUDGET_TOTALS;
           const used = totals.purchasedTotalJpy;
           const remaining = computeBudgetStatsFromTotals(totals, t.budget_jpy, budgetUnitsForHome(t.target_currency)).remainingBudget;
-          const ratePart = isDomesticTrip(t) ? tr('rateSetup.hero.domestic') : formatShortRate(t.manual_rate, t.base_currency, tripHomeCurrency(t), rateLabels);
+          const ratePart = isDomesticTrip(t) ? tr('rateSetup.hero.domestic') : tripShortRateText(t, rateNow, rateLabels);
           const moneyPart = archived
             ? tr('trip.used', { amount: formatHomeAmount(used, tripHomeCurrency(t)) })
             : t.budget_jpy > 0

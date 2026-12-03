@@ -1225,6 +1225,11 @@ export const es: Record<MessageKey, DictValue> = {
   'homeCurrency.saveBlocked': 'No se pudo guardar porque cambió la moneda base de este viaje. Revisa los importes y vuelve a guardar.',
 
   // --- record.rateSource (W-07) ---
+  'record.rateSource.label': 'Origen del cambio',
+  'record.rateSource.manual': 'Manual',
+  'record.rateSource.auto': 'Automático',
+  'record.rateSource.autoDetail': 'Automático · {date} · {provider} · obtenido {fetched}',
+  'record.rateSource.noProvider': 'Sin fuente',
 
   // --- fx (W-10) ---
 

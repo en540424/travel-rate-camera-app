@@ -6,7 +6,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { canSaveEntry } from '@/config/limits';
 import type { CurrencyCode } from '@/constants/currencies';
 import type { HistoryRow, StoredHistoryRow } from '@/db/queries/history';
+import { provenanceColumns } from '@/db/queries/history-provenance-core';
 import { runSaveEntryFlow } from '@/hooks/use-history-core';
+import type { RateProvenance } from '@/lib/fx/trip-rate-core';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTripStore } from '@/stores/trip-store';
 import { EMPTY_BUDGET_TOTALS, sumBudgetTotals, type BudgetTotals } from '@/utils/budget-core';
@@ -44,6 +46,11 @@ function loadAll(): StoredHistoryRow[] {
       image_uri: r.image_uri ?? null,
       entry_date: r.entry_date ?? null,
       category: r.category ?? null,
+      // v8 の4欄（レートの出所・W-07・T-FX-7）：写さないと、次の書き戻し（`persistAll`）で全記録の出所が消える。知らない値もそのまま写す
+      rate_source: r.rate_source ?? null,
+      rate_date: r.rate_date ?? null,
+      rate_provider: r.rate_provider ?? null,
+      rate_fetched_at: r.rate_fetched_at ?? null,
     }));
   } catch {
     return [];
@@ -111,6 +118,7 @@ export function useHistory() {
     isPurchased?: boolean,
     category?: string | null,
     expectedHome?: string,
+    provenance?: RateProvenance,
   ): Promise<{ blocked: boolean; busy?: boolean }> {
     if (!activeTrip) return { blocked: false };
     if (savingRef.current) return { blocked: false, busy: true };
@@ -127,6 +135,8 @@ export function useHistory() {
           readTripHome: () => loadTripHomes().find((t) => t.id === tripId)?.target_currency,
           insert: () => {
             const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+            // 出所は `insertHistory` と同じ検査（形が正しくなければ何も書かずに投げる）。渡さなければ4欄とも null
+            const cols = provenance === undefined ? null : provenanceColumns(provenance, rateUsed);
             const entry: StoredHistoryRow = {
               id: idCounter++,
               currency,
@@ -142,6 +152,10 @@ export function useHistory() {
               image_uri: imageUri ?? null,
               entry_date: null,
               category: category ?? null,
+              rate_source: cols?.rate_source ?? null,
+              rate_date: cols?.rate_date ?? null,
+              rate_provider: cols?.rate_provider ?? null,
+              rate_fetched_at: cols?.rate_fetched_at ?? null,
             };
             persistAll([entry, ...loadAll()]);
           },

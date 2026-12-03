@@ -1225,6 +1225,11 @@ export const ja = {
   'homeCurrency.saveBlocked': '旅行の基準通貨が変わったため保存できませんでした。金額を確認して、もう一度保存してください。',
 
   // --- record.rateSource (W-07) ---
+  'record.rateSource.label': 'レートの出所',
+  'record.rateSource.manual': '手動',
+  'record.rateSource.auto': '自動',
+  'record.rateSource.autoDetail': '自動・{date}・{provider}・取得 {fetched}',
+  'record.rateSource.noProvider': '出典なし',
 
   // --- fx (W-10) ---
 

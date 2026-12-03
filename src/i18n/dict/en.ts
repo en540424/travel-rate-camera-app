@@ -1225,6 +1225,11 @@ export const en: Record<MessageKey, DictValue> = {
   'homeCurrency.saveBlocked': 'Couldn’t save because the home currency of this trip changed. Check the amounts and save again.',
 
   // --- record.rateSource (W-07) ---
+  'record.rateSource.label': 'Rate source',
+  'record.rateSource.manual': 'Manual',
+  'record.rateSource.auto': 'Auto',
+  'record.rateSource.autoDetail': 'Automatic · {date} · {provider} · fetched {fetched}',
+  'record.rateSource.noProvider': 'No source',
 
   // --- fx (W-10) ---
 

@@ -1222,6 +1222,11 @@ export const th: Record<MessageKey, DictValue> = {
   'homeCurrency.saveBlocked': 'บันทึกไม่ได้เพราะสกุลเงินหลักของทริปนี้เปลี่ยนไป ตรวจสอบจำนวนเงินแล้วบันทึกอีกครั้ง',
 
   // --- record.rateSource (W-07) ---
+  'record.rateSource.label': 'ที่มาของอัตรา',
+  'record.rateSource.manual': 'ด้วยตนเอง',
+  'record.rateSource.auto': 'อัตโนมัติ',
+  'record.rateSource.autoDetail': 'อัตโนมัติ · {date} · {provider} · ดึงข้อมูลเมื่อ {fetched}',
+  'record.rateSource.noProvider': 'ไม่มีแหล่งที่มา',
 
   // --- fx (W-10) ---
 

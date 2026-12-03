@@ -21,6 +21,7 @@ import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format'
 import { type TypedTranslator, useT } from '@/i18n';
 import { isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { itemEditPathnameFor, itemExitPathFor } from '@/utils/item-route-core';
+import { recordRateSourceText, recordRateSourceView } from '@/utils/rate-source-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 
 // `t` は画面の useT() から渡す（React Compiler のメモ化が言語の変化を見られるように。Fable 5.2 の監査 SF）
@@ -126,6 +127,17 @@ export default function ItemDetailScreen() {
   // 無料版で記録対象以外の旅行（終了済み等）の記録も、保存済みの記録は通常どおり編集できる。
   // 新しい記録を追加できないことだけを案内する（2026-10-20 Human確定）
   const readOnly = isReadOnlyTrip(item.trip_id);
+  // レートの出所の行（設計書 §4-2-4）。保存された4列だけから作る（今の為替・旅行の今の値は見ない：INV-02）。
+  // 出所が NULL（v8 より前・版 7 の DB で保存した記録）・国内（none）・知らない値の時は null＝行を出さない（今の表示のまま）
+  const rateSourceView = recordRateSourceView(item);
+  const rateSourceText = rateSourceView == null
+    ? null
+    : recordRateSourceText(rateSourceView, {
+        manual: t('record.rateSource.manual'),
+        auto: t('record.rateSource.auto'),
+        noProvider: t('record.rateSource.noProvider'),
+        autoDetail: ({ date, provider, fetched }) => t('record.rateSource.autoDetail', { date, provider, fetched }),
+      });
 
   function handleDelete() {
     if (!item) return;
@@ -238,6 +250,15 @@ export default function ItemDetailScreen() {
             {/* 未設定・未知の値はどちらも「未分類」と表示する（categoryLabelKeyが正規化する） */}
             <ThemedText style={styles.infoValue}>{t(categoryLabelKey(item.category))}</ThemedText>
           </View>
+          {rateSourceText != null && (
+            <>
+              <View style={styles.infoSep} />
+              <View style={styles.infoRow}>
+                <ThemedText style={styles.infoLabel}>{t('record.rateSource.label')}</ThemedText>
+                <ThemedText style={styles.infoValue}>{rateSourceText}</ThemedText>
+              </View>
+            </>
+          )}
           <View style={styles.infoSep} />
           <View style={styles.infoRow}>
             <ThemedText style={styles.infoLabel}>{t('itemDetail.info.savedAt')}</ThemedText>

@@ -26,7 +26,9 @@ import { amountInputDecimals, amountKeyboard, formatForeign, formatHomeAmount, f
 import { useT } from '@/i18n';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { currencyChipAction } from '@/utils/currency-chip-core';
-import { deriveEntryAmounts, entryLocalCurrency, webEntryRate, webHomeSaveValues } from '@/utils/save-values-core';
+import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
+import { fallbackRateForResolved } from '@/lib/fx/trip-rate-core';
+import { deriveEntryAmounts, entryLocalCurrency, webEntryRate, webHomeSaveValuesResolved } from '@/utils/save-values-core';
 import { getTripStatsForDisplay, tripStatsHomeCurrency } from '@/utils/trip-stats';
 import { acceptAmountTextChange, deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
 import { NumberInputError } from '@/components/number-input-error';
@@ -69,11 +71,20 @@ export default function CameraScreen() {
   // 基準通貨が円の旅行では今の `base_currency === 'JPY'` と同じ値）
   const isDomestic = isDomesticTrip(activeTrip);
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
-  const tripRate = activeTrip?.manual_rate ?? 0;
+  // 使うレートは描画ごとに1回だけ決める（`resolveTripRate`・W-07・設計書 §4-2-3）。換算・保存できるかの判定・保存の4つの値と出所が
+  // この同じ `resolved` から出る（保存の時に呼び直さない・時刻を取り直さない：INV-12）。手動・国内の旅行では今の `manual_rate ?? 0` と同じ値
+  const resolved = useResolvedTripRate(activeTrip);
+  const tripRate = resolved?.rate ?? 0;
   // 記録の現地通貨：旅行があれば旅行の現地通貨（ネイティブと同じ・GX-06 S11）。全体の設定の通貨は旅行が無い時だけ
   const localCurrency = entryLocalCurrency(activeTrip, selectedCurrency);
   // 旅行のレートが0なら予備のレート（rates[localCurrency]＝1単位あたりの円）。基準通貨が円の時だけ使う（§6・S1）
-  const rate = webEntryRate({ isJpyMode: isDomestic, tripRate, fallbackRate: rates[localCurrency], homeCurrency });
+  // 予備のレートに落ちるのは手動の旅行だけ（自動の旅行は落ちない：設計書 §4-2-4）
+  const rate = webEntryRate({
+    isJpyMode: isDomestic,
+    tripRate,
+    fallbackRate: resolved == null ? undefined : fallbackRateForResolved(resolved, rates[localCurrency]),
+    homeCurrency,
+  });
   const isReverse = !isDomestic && inputMode === 'FROM_JPY';
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は 0 として扱い保存できない。欄の下に理由を出す）
   // 小数は入れる通貨の桁まで（ネイティブと同じ。超える入力は丸めずに保存させない・2026-12-02）
@@ -136,12 +147,18 @@ export default function CameraScreen() {
       setShowSaveLimitSheet(true);
       return;
     }
-    // 保存する4つの値は `utils/save-values-core.ts` の `webHomeSaveValues`。外貨の記録は旅行の現地通貨で保存する
-    // （GX-06 S11：以前は全体の設定の通貨で保存し、旅行のレートを別の通貨の記録に使っていた）
-    const v = webHomeSaveValues({ isJpyMode: isDomestic, selectedCurrency: localCurrency, foreignAmount, jpyAmount, rate, homeCurrency });
+    // 保存する4つの値と出所は、描画で作った `resolved` から `utils/save-values-core.ts` の `webHomeSaveValuesResolved` が作る。
+    // 外貨の記録は旅行の現地通貨で保存する（GX-06 S11：以前は全体の設定の通貨で保存し、旅行のレートを別の通貨の記録に使っていた）。
+    // レートが保存してよい値でなければ null＝保存しない
+    const v = webHomeSaveValuesResolved({ resolved, selectedCurrency: localCurrency, foreignAmount, jpyAmount, rate });
+    if (v === null || resolved === null) {
+      setSaveFailedMessage(t('home.alert.saveFailed.body'));
+      return;
+    }
     setSaveFailedMessage(null);
     try {
-      const result = await addEntry(v.currency, v.foreignAmount, v.jpyAmount, v.rate, memo.trim() || undefined);
+      // 保存の直前の読み直し（SF4）には、画面が換算に使った基準通貨（`resolved.basis.home`）を渡す
+      const result = await addEntry(v.currency, v.foreignAmount, v.jpyAmount, v.rate, memo.trim() || undefined, undefined, undefined, undefined, resolved.basis.home, v.provenance);
       if (result.busy) return; // 別の保存が進行中。成功扱いにしない
       if (result.blocked) {
         setShowSaveLimitSheet(true);

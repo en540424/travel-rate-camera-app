@@ -32,8 +32,10 @@ import { defaultHomeAfterSave, type DefaultHome } from '@/lib/home-currency-defa
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
+import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
 import { formatHomeAmount, formatManualRate, formatShortRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { rateFormatSource } from '@/utils/rate-source-core';
 import { useT } from '@/i18n';
 import { formatTripPeriod } from '@/utils/trip-period-core';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
@@ -58,6 +60,9 @@ export default function SettingsScreen() {
   const t = useT();
   const rateLabels = useRateLabels();
   const { totalCount, budgetTotals } = useHistory();
+  // 使うレート（自動の旅行は自動の値。手動・国内の旅行は今の `manual_rate` と同じ値。設計書 §4-2-3）。自動の値は丸めて出す（`source: 'auto'`）
+  const resolvedRate = useResolvedTripRate(activeTrip);
+  const rateSource = rateFormatSource(resolvedRate);
 
   const [trips, setTrips] = useState<TripRow[]>([]);
   const [showSwitch, setShowSwitch] = useState(false);
@@ -226,8 +231,8 @@ export default function SettingsScreen() {
                         ? homeCurrency === 'JPY'
                           ? t('trip.homeOnly.jpy')
                           : t('trip.homeOnly', { currency: homeCurrency })
-                        : activeTrip.manual_rate > 0
-                          ? formatManualRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency, rateLabels)
+                        : resolvedRate != null && resolvedRate.rate > 0
+                          ? formatManualRate(resolvedRate.rate, activeTrip.base_currency, homeCurrency, rateLabels, rateSource)
                           : t('converter.rateUnset')}
                     </ThemedText>
                     {dateRange != null && <ThemedText style={styles.heroDate}>{dateRange}</ThemedText>}
@@ -280,7 +285,7 @@ export default function SettingsScreen() {
               />
               <SettingRow
                 label={t('settings.row.rateSetup')}
-                value={activeTrip && !isDomesticTrip(activeTrip) && activeTrip.manual_rate > 0 ? formatShortRate(activeTrip.manual_rate, activeTrip.base_currency, homeCurrency, rateLabels) : undefined}
+                value={activeTrip && !isDomesticTrip(activeTrip) && resolvedRate != null && resolvedRate.rate > 0 ? formatShortRate(resolvedRate.rate, activeTrip.base_currency, homeCurrency, rateLabels, rateSource) : undefined}
                 onPress={() => router.push('/rate-setup')}
               />
               <SettingRow

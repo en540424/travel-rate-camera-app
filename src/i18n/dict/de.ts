@@ -1222,6 +1222,11 @@ export const de: Record<MessageKey, DictValue> = {
   'homeCurrency.saveBlocked': 'Speichern nicht möglich, weil sich die Heimatwährung dieser Reise geändert hat. Prüfe die Beträge und speichere erneut.',
 
   // --- record.rateSource (W-07) ---
+  'record.rateSource.label': 'Kursquelle',
+  'record.rateSource.manual': 'Manuell',
+  'record.rateSource.auto': 'Automatisch',
+  'record.rateSource.autoDetail': 'Automatisch · {date} · {provider} · abgerufen {fetched}',
+  'record.rateSource.noProvider': 'Keine Quelle',
 
   // --- fx (W-10) ---
 

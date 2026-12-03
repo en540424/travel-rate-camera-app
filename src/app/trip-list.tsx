@@ -7,12 +7,14 @@ import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import type { TripRow } from '@/db/queries/trips';
 import { useAllHistory } from '@/hooks/use-all-history';
+import { useRateNow } from '@/hooks/use-resolved-trip-rate';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { computeBudgetStatsFromTotals, EMPTY_BUDGET_TOTALS } from '@/utils/budget-core';
 import { useRateLabels } from '@/hooks/use-rate-labels';
-import { formatHomeAmount, formatShortRate } from '@/utils/format';
+import { formatHomeAmount } from '@/utils/format';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { tripShortRateText } from '@/utils/trip-rate-text';
 import { type TypedTranslator, useT } from '@/i18n';
 
 function monthLabel(t: TripRow, tr: TypedTranslator): string {
@@ -88,6 +90,9 @@ export default function TripListScreen() {
 
   const active = trips.find((t) => t.id === activeTrip?.id) ?? null;
   const others = trips.filter((t) => t.id !== active?.id);
+  // 旅行ごとの使うレートは `resolveTripRate` で決める（`manual_rate` を直接読まない。自動の旅行を「未設定」に見せない：設計書 §4-2-3）。
+  // `now` は自動の旅行がある間だけ1分ごとに進む
+  const rateNow = useRateNow(trips.some((trip) => trip.rate_mode === 'auto'));
 
   return (
     <View style={styles.screen}>
@@ -116,7 +121,7 @@ export default function TripListScreen() {
                 <View style={styles.rateFlagRow}>
                   <CurrencyFlagImage currency={cur} size={14} outlined />
                   <ThemedText style={styles.activeRate}>
-                    {isDomesticTrip(active) ? tr('rateSetup.hero.domestic') : formatShortRate(active.manual_rate, active.base_currency, tripHomeCurrency(active), rateLabels)}
+                    {isDomesticTrip(active) ? tr('rateSetup.hero.domestic') : tripShortRateText(active, rateNow, rateLabels)}
                   </ThemedText>
                 </View>
               </View>
@@ -186,7 +191,7 @@ export default function TripListScreen() {
                     <View style={styles.rateFlagRow}>
                       <CurrencyFlagImage currency={cur} size={13} outlined />
                       {!isDomesticTrip(t) && (
-                        <ThemedText style={styles.otherRate}>{formatShortRate(t.manual_rate, t.base_currency, tripHomeCurrency(t), rateLabels)}</ThemedText>
+                        <ThemedText style={styles.otherRate}>{tripShortRateText(t, rateNow, rateLabels)}</ThemedText>
                       )}
                     </View>
                   </View>

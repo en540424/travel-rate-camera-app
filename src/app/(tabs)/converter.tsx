@@ -35,7 +35,9 @@ import {
 import { useT } from '@/i18n';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { pickSaveFailureMessage } from '@/utils/save-failure-core';
-import { converterAmounts, converterSaveValues } from '@/utils/save-values-core';
+import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
+import { fallbackRateForResolved } from '@/lib/fx/trip-rate-core';
+import { converterAmounts, converterSaveValuesResolved } from '@/utils/save-values-core';
 import { acceptAmountTextChange, deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
 import { useAmountInputGuard } from '@/hooks/use-amount-input-guard';
 import { NumberInputError } from '@/components/number-input-error';
@@ -79,7 +81,10 @@ export default function ConverterScreen() {
   // 基準通貨が円の旅行では今の `tripCurrency === 'JPY'` と同じ値）
   const isDomestic = isDomesticTrip(activeTrip);
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
-  const tripRate = activeTrip?.manual_rate ?? 0;
+  // 使うレートは描画ごとに1回だけ決める（`resolveTripRate`・W-07・設計書 §4-2-3）。換算・保存できるかの判定・保存の4つの値と出所が
+  // この同じ `resolved` から出る（保存の時に呼び直さない・時刻を取り直さない：INV-12）。手動・国内の旅行では今の `manual_rate ?? 0` と同じ値
+  const resolved = useResolvedTripRate(activeTrip);
+  const tripRate = resolved?.rate ?? 0;
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は 0 として扱い保存できない。欄の下に理由を出す）
   // 小数は入れる通貨の桁まで（ホームと同じ。超える入力は丸めずに保存させない・2026-12-02）
   const isReverse = !!activeTrip && !isDomestic && direction === 'FROM_JPY';
@@ -100,7 +105,8 @@ export default function ConverterScreen() {
     hasTrip: !!activeTrip,
     isJpyMode: isDomestic,
     tripRate,
-    fallbackRate: rates[tripCurrency as CurrencyCode],
+    // 予備のレート（exchange_rates）に落ちるのは手動の旅行だけ（自動の旅行は落ちない：設計書 §4-2-4）
+    fallbackRate: resolved == null ? undefined : fallbackRateForResolved(resolved, rates[tripCurrency as CurrencyCode]),
     amount,
     direction,
     homeCurrency,
@@ -145,6 +151,14 @@ export default function ConverterScreen() {
 
   async function doSave() {
     if (!tripCurrency) return;
+    // 保存する4つの値と出所は、描画で作った `resolved` から `utils/save-values-core.ts` の `converterSaveValuesResolved` が作る
+    // （JPY旅行は foreign_amount にも正規化後の整数円（result）を入れる・切り出す前と同じ値を回帰テストで固定。レートが保存してよい値でなければ null＝保存しない）。
+    // 写真をコピーする前に決める（保存しないなら写真も作らない）
+    const v = converterSaveValuesResolved({ resolved, tripCurrency, amount, result, effectiveRate });
+    if (v === null || resolved === null) {
+      Alert.alert(t('converter.alert.saveFailed.title'), t('converter.alert.saveFailed.body'), [{ text: t('common.ok') }]);
+      return;
+    }
     let savedUri: string | undefined;
     if (selectedImageUri && Platform.OS !== 'web') {
       savedUri = await copySelectedImageToPhotos(selectedImageUri);
@@ -152,10 +166,8 @@ export default function ConverterScreen() {
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（P0-08）。
     // 保存ロジック本体（addEntry）は変更しない。
     try {
-      // JPY旅行は foreign_amount にも正規化後の整数円（result）を入れる（旧実装は parseFloat の生値だった）
-      // 保存する4つの値は `utils/save-values-core.ts` の `converterSaveValues`（GX-06・切り出す前と同じ値を回帰テストで固定）
-      const v = converterSaveValues({ tripCurrency, isJpyMode: isDomestic, amount, result, effectiveRate });
-      const saveOutcome = await addEntry(v.currency, v.foreignAmount, v.jpyAmount, v.rate, undefined, savedUri, saveAsPurchased);
+      // 保存の直前の読み直し（SF4）には、画面が換算に使った基準通貨（`resolved.basis.home`）を渡す
+      const saveOutcome = await addEntry(v.currency, v.foreignAmount, v.jpyAmount, v.rate, undefined, savedUri, saveAsPurchased, undefined, resolved.basis.home, v.provenance);
       if (saveOutcome.blocked) {
         setShowSaveLimitSheet(true);
         return; // 入力値を保持したまま終了

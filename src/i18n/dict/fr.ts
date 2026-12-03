@@ -1222,6 +1222,11 @@ export const fr: Record<MessageKey, DictValue> = {
   'homeCurrency.saveBlocked': 'Enregistrement impossible : la devise de référence de ce voyage a changé. Vérifiez les montants, puis réessayez.',
 
   // --- record.rateSource (W-07) ---
+  'record.rateSource.label': 'Source du taux',
+  'record.rateSource.manual': 'Manuel',
+  'record.rateSource.auto': 'Automatique',
+  'record.rateSource.autoDetail': 'Automatique · {date} · {provider} · récupéré {fetched}',
+  'record.rateSource.noProvider': 'Sans source',
 
   // --- fx (W-10) ---
 

@@ -202,10 +202,17 @@ test('レート：画面・部品の呼び出しはすべて表示言語の文�
         i++;
       }
       const args = src.slice(m.index + m[0].length, i - 1);
-      ok(/,\s*rateLabels\s*$/.test(args), `${f}: ${m[0]}${args})`);
       // 引数の個数も見る（`homeCurrency` は unknown 型なので、落としても tsc が止めない。Fable 監査 should-fix 2）
-      const count = splitTopLevelArgs(args).length;
-      equal(count, m[1] === undefined ? 3 : 4, `${f}: 引数の個数 ${m[0]}${args})`);
+      const list = splitTopLevelArgs(args);
+      const count = list.length;
+      // formatShortRate・formatManualRate は、W-07 で省略できる最後の引数 `source`（'manual' | 'auto'）が付く。rateLabels は4番目のまま
+      const isSourceTaker = m[1] === 'Short' || m[1] === 'Manual';
+      if (isSourceTaker && count === 5) {
+        ok(/^rateLabels$/.test(list[3].trim()), `${f}: ${m[0]}${args})`);
+      } else {
+        ok(/,\s*rateLabels\s*$/.test(args), `${f}: ${m[0]}${args})`);
+        equal(count, m[1] === undefined ? 3 : 4, `${f}: 引数の個数 ${m[0]}${args})`);
+      }
       checked++;
     }
   }

@@ -16,6 +16,7 @@ import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { ProPlusShortcut } from '@/components/proplus/proplus-shortcut';
 import { useProPlusEntryVisible } from '@/hooks/use-proplus';
+import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
 import { useTrips } from '@/hooks/use-trips';
 import { type MessageKey, type TypedTranslator, useT } from '@/i18n';
 import { color, radius, shadow, statusColor } from '@/theme/tokens';
@@ -172,7 +173,8 @@ export default function HistoryScreen() {
     );
   }
 
-  const tripRate = activeTrip?.manual_rate ?? 0;
+  // 使うレート（自動の旅行は自動の値。手動・国内の旅行は今の `manual_rate ?? 0` と同じ値。設計書 §4-2-3）
+  const tripRate = useResolvedTripRate(activeTrip)?.rate ?? 0;
 
   const listHeader = activeTrip && (
     <View style={styles.headerBlock}>

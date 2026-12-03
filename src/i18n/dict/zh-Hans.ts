@@ -1222,6 +1222,11 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'homeCurrency.saveBlocked': '由于此旅行的本国货币已更改，无法保存。请检查金额后重新保存。',
 
   // --- record.rateSource (W-07) ---
+  'record.rateSource.label': '汇率来源',
+  'record.rateSource.manual': '手动',
+  'record.rateSource.auto': '自动',
+  'record.rateSource.autoDetail': '自动 · {date} · {provider} · 获取于 {fetched}',
+  'record.rateSource.noProvider': '无来源',
 
   // --- fx (W-10) ---
 

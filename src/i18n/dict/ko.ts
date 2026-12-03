@@ -1222,6 +1222,11 @@ export const ko: Record<MessageKey, DictValue> = {
   'homeCurrency.saveBlocked': '이 여행의 기준 통화가 바뀌어 저장하지 못했습니다. 금액을 확인한 뒤 다시 저장해 주세요.',
 
   // --- record.rateSource (W-07) ---
+  'record.rateSource.label': '환율 출처',
+  'record.rateSource.manual': '수동',
+  'record.rateSource.auto': '자동',
+  'record.rateSource.autoDetail': '자동 · {date} · {provider} · 가져온 시각 {fetched}',
+  'record.rateSource.noProvider': '출처 없음',
 
   // --- fx (W-10) ---
 
