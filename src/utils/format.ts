@@ -40,6 +40,55 @@ export function getDisplaySeparators(): NumberSeparators {
   return displaySeparators;
 }
 
+/* ───────────── 書式の関数を通らない数字（GX-18 G3b・2026-12-04） ─────────────
+ * 設計書 §5 G3b・INV-GX18-03 (a)。カレンダーの外貨・レートの設定の換算の例・OCR の価格の候補・Pro+ の地図の距離は、書式の関数を通らず
+ * 数を直に文字へしていた。**公開フラグ（`SHOW_REGIONAL_FORMATS || DEV_MULTILINGUAL_PREVIEW`）が偽の間は、今の式をそのまま使う**
+ * （引数なしの `toLocaleString()` を含む＝端末の既定のロケールに任せる今の動きのまま。日本以外の地域の今の利用者の表示を変えない）。
+ * 真の時だけ、`en-US` の出力（小数3桁まで）の数の部分を表示の区切りへ置き換える（ロケールを渡さない `toLocaleString()` を残さない）。
+ * 真かどうかは `region-format.ts` がモジュールの読み込みの時に1回だけ `setRegionalFormatsEnabled(true)` で伝える（偽の間は呼ばれない）。
+ * `format.ts` が `@/config/feature-flags`（`__DEV__` を使う）を import すると、node のテストから直接読めなくなるため、フラグは引数でなくここで受ける。
+ */
+let regionalFormatsEnabled = false;
+
+/** 地域の書式が有効か（`region-format.ts` のモジュールの最上位から、有効の時に1回だけ。他から呼ばない） */
+export function setRegionalFormatsEnabled(enabled: boolean): void {
+  regionalFormatsEnabled = enabled === true;
+}
+
+/** 地域の書式が有効か */
+export function getRegionalFormatsEnabled(): boolean {
+  return regionalFormatsEnabled;
+}
+
+/**
+ * 通貨の桁にそろえない、数だけの表示（カレンダーの記録の外貨）。例：`12.5`・`15,000`・`1234.568`
+ * - フラグが偽：`n.toLocaleString()`（**引数なし**＝今の式のまま）
+ * - フラグが真：`n.toLocaleString('en-US', { maximumFractionDigits: 3 })` の数の部分を表示の区切りへ
+ * 記号は呼ぶ側が `joinSymbolAndAmount` でつなぐ。
+ */
+export function formatPlainAmount(n: number): string {
+  if (!regionalFormatsEnabled) return n.toLocaleString();
+  return applySeparators(n.toLocaleString('en-US', { maximumFractionDigits: 3 }), displaySeparators);
+}
+
+/**
+ * 小数2桁の例の表示（レートの設定の換算の例の外貨）。例：`12.50`。フラグが偽の間は表示の区切りが既定（恒等）なので `n.toFixed(2)` と同じ。
+ */
+export function formatFixed2Amount(n: number): string {
+  return applySeparators(n.toFixed(2), displaySeparators);
+}
+
+/**
+ * すでに文字になった数（OCR の価格の候補 `12.50`・Pro+ の地図の距離 `1.2 km`）の数の部分だけを表示の区切りへ置き換える。
+ * 形が「記号など ＋ 数字（と小数点）の連なり ＋ 単位など」でなければ何もしない（`1,234` のように桁区切りを含む文字は触らない）。
+ * 既定の区切りの間（フラグが偽の間を含む）は恒等写像で、文字列は変わらない。
+ */
+export function formatDisplayNumberText(text: string): string {
+  const m = /^([^\d.,]*)(\d+(?:\.\d+)?)([^\d.,]*)$/.exec(text);
+  if (!m) return text;
+  return `${m[1]}${applySeparators(m[2], displaySeparators)}${m[3]}`;
+}
+
 /**
  * JPY金額を日本円表示にフォーマット
  * 例: 1980 → "¥1,980"

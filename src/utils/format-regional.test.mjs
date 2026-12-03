@@ -336,7 +336,10 @@ const code = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, 
 test('(C) 静的：format.ts・money-core.ts・analytics-core.ts に引数なしの toLocaleString() が無い（端末の既定のロケールに左右されない）', () => {
   for (const f of ['format.ts', 'money-core.ts', 'analytics-core.ts']) {
     const src = code(read('utils', f));
-    ok(!/toLocaleString\(\s*\)/.test(src), `${f}: 引数なしの toLocaleString()`);
+    // 引数なしは、format.ts の formatPlainAmount の「フラグが偽」の分岐（今の式のまま。G3b）の1つだけ
+    const argless = src.match(/toLocaleString\(\s*\)/g) ?? [];
+    equal(argless.length, f === 'format.ts' ? 1 : 0, `${f}: 引数なしの toLocaleString()`);
+    if (f === 'format.ts') ok(src.includes('if (!regionalFormatsEnabled) return n.toLocaleString();'), 'format.ts の引数なしは formatPlainAmount のフラグが偽の分岐');
     ok(!/\bIntl\b/.test(src), `${f}: Intl を使わない（決め D13）`);
     // 他のロケール指定は 'ja-JP'・'en-US'（GROUPING_LOCALE）だけ
     for (const m of src.matchAll(/toLocaleString\(\s*([^,)\s]+)/g)) ok(["'ja-JP'", "'en-US'", 'GROUPING_LOCALE'].includes(m[1]), `${f}: ${m[1]}`);

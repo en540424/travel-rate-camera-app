@@ -45,6 +45,7 @@ import { useRateLabels } from '@/hooks/use-rate-labels';
 import {
   amountInputCurrency,
   amountKeyboard,
+  formatDisplayNumberText,
   formatForeign,
   formatHomeAmount,
   formatTripRate,
@@ -1374,7 +1375,7 @@ export default function CameraScreen() {
                     <View style={styles.priceSelectedBox}>
                       <ThemedText style={styles.priceSelectedBoxLabel}>{t('home.prices.selected')}</ThemedText>
                       <ThemedText style={styles.priceSelectedBoxValue} numberOfLines={1}>
-                        {joinSymbolAndAmount(c, selectedPrice)}
+                        {joinSymbolAndAmount(c, formatDisplayNumberText(selectedPrice))}
                         {!isDomestic && selectedPriceJpy > 0 ? ` → ${formatHomeAmount(selectedPriceJpy, homeCurrency)}` : ''}
                       </ThemedText>
                     </View>
@@ -1425,7 +1426,7 @@ export default function CameraScreen() {
                             activeOpacity={0.8}>
                             <ThemedText
                               style={[styles.priceCardForeign, isSelected && styles.priceCardForeignSelected]}>
-                              {isSelected ? '✓ ' : ''}{joinSymbolAndAmount(c, p)}
+                              {isSelected ? '✓ ' : ''}{joinSymbolAndAmount(c, formatDisplayNumberText(p))}
                             </ThemedText>
                             {!isDomestic && jpyForP > 0 && (
                               <ThemedText

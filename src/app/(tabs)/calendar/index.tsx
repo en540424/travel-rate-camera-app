@@ -20,7 +20,7 @@ import { type TypedTranslator, useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
-import { formatHomeAmount, formatTripRate } from '@/utils/format';
+import { formatHomeAmount, formatPlainAmount, formatTripRate } from '@/utils/format';
 import { joinSymbolAndAmount } from '@/utils/money-core';
 import { monthDateKeyRange, rowToDateKey, toDateKey } from '@/utils/history-date-core';
 import {
@@ -559,7 +559,7 @@ export default function CalendarScreen() {
                                         <View style={styles.cardAmounts}>
                                           {!isDomesticRecord(item) && (
                                             <ThemedText style={styles.cardForeign}>
-                                              {joinSymbolAndAmount(c, item.foreign_amount.toLocaleString())}
+                                              {joinSymbolAndAmount(c, formatPlainAmount(item.foreign_amount))}
                                             </ThemedText>
                                           )}
                                           <ThemedText

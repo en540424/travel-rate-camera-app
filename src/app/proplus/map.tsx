@@ -36,7 +36,7 @@ import {
 import { coordText } from '@/lib/proplus/proplus-nav-core';
 import { useTripStore } from '@/stores/trip-store';
 import { color, radius, spacing } from '@/theme/tokens';
-import { formatHomeAmount } from '@/utils/format';
+import { formatDisplayNumberText, formatHomeAmount } from '@/utils/format';
 
 /** カードに並べる記録の数（それより多い時は「ほか n件」） */
 const RECORDS_PER_CARD = 2;
@@ -209,7 +209,7 @@ function PlaceCard({
   const t = useT();
   const kind = summary ? pinKindForSummary(summary) : 'place';
   const total = summary?.total ?? 0;
-  const sub = joinSubParts([place.distanceM != null ? formatDistance(place.distanceM) : null, hasCoordinate(place) ? null : t('proplus.map.noCoord')], t);
+  const sub = joinSubParts([place.distanceM != null ? formatDisplayNumberText(formatDistance(place.distanceM)) : null, hasCoordinate(place) ? null : t('proplus.map.noCoord')], t);
   // 保存ファイルの読み込み（`parseProPlusState`）は memo の型までは確かめないので、文字列でない時も落ちないように
   const memo = typeof place.memo === 'string' ? place.memo.trim() : '';
   const shown = summary ? summary.items.slice(0, RECORDS_PER_CARD) : [];

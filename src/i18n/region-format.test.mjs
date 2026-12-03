@@ -43,6 +43,7 @@ async function load({ regional = false, dev = false, multilingual = false, local
   calls.locales = 0;
   calls.calendars = 0;
   F.setDisplaySeparators(R.DEFAULT_SEPARATORS);
+  F.setRegionalFormatsEnabled(false);
   globalThis.__flags = { regional, dev, multilingual };
   globalThis.__getLocales = () => {
     calls.locales++;
@@ -57,7 +58,10 @@ async function load({ regional = false, dev = false, multilingual = false, local
   return import(`./region-format.ts?case=${caseNo++}${native ? '&native=1' : ''}`);
 }
 
-afterEach(() => F.setDisplaySeparators(R.DEFAULT_SEPARATORS));
+afterEach(() => {
+  F.setDisplaySeparators(R.DEFAULT_SEPARATORS);
+  F.setRegionalFormatsEnabled(false);
+});
 
 /** Node の Intl から端末の地域の値を作る（getLocales の1要素と同じ形） */
 function deviceLocale(tag) {
@@ -101,6 +105,7 @@ test('フラグが偽（今の本番）：どの地域の端末でも getLocales
         deepEqual(mod.getRegionFormat(), R.DEFAULT_REGION_FORMAT, tag);
         equal(mod.REGION_FORMAT, R.DEFAULT_REGION_FORMAT, 'フラグが偽は既定の定数そのもの');
         deepEqual(F.getDisplaySeparators(), R.DEFAULT_SEPARATORS, tag);
+        equal(F.getRegionalFormatsEnabled(), false, `${tag}: 書式の関数を通らない数字は今の式のまま（G3b）`);
         deepEqual(SAMPLES(), BASE, `${tag}: 金額・レートの表示が変更前と同じ`);
         n++;
       }
@@ -127,6 +132,8 @@ test('フラグが真（地域の書式の公開フラグ・開発の Build の�
     equal(REGION_FORMAT.firstWeekday, 1);
     equal(REGION_FORMAT.clock, '12h');
     deepEqual(F.getDisplaySeparators(), { decimal: ',', grouping: '.' });
+    equal(F.getRegionalFormatsEnabled(), true, '地域の書式が有効の印が1回立つ（G3b）');
+    equal(F.formatPlainAmount(1234.5), '1.234,5');
     equal(F.formatForeign(1234.5, 'USD'), '$1.234,50');
     equal(F.formatJpy(1234567), '¥1.234.567');
     // 何回表示しても読み取りは増えず、後から端末の値が変わっても前の値のまま（次の起動から効く）
@@ -203,14 +210,17 @@ test('静的：setDisplaySeparators( を呼ぶのは region-format.ts のモジ�
   const rf = code(read('i18n', 'region-format.ts'));
   equal((rf.match(/setDisplaySeparators\(/g) ?? []).length, 1);
   // 関数の本体の外（行頭＝インデントなし）にある・フラグの条件の後ろ
-  ok(/^if \(REGIONAL_FORMATS\) setDisplaySeparators\(REGION_FORMAT\.separators\);$/m.test(rf), 'モジュールの最上位で、フラグが真の時だけ1回');
-  ok(!/^\s+setDisplaySeparators\(/m.test(rf), '関数やブロックの中で呼ばない');
+  // 最上位の `if (REGIONAL_FORMATS) { … }` の中だけ（G3b で setRegionalFormatsEnabled(true) を同じ条件の中に足した）
+  ok(/^if \(REGIONAL_FORMATS\) \{\n {2}setDisplaySeparators\(REGION_FORMAT\.separators\);\n(?: *\n)* {2}setRegionalFormatsEnabled\(true\);\n\}$/m.test(rf), 'モジュールの最上位で、フラグが真の時だけ1回');
+  equal((rf.match(/setRegionalFormatsEnabled\(/g) ?? []).length, 1, 'setRegionalFormatsEnabled も1回だけ');
+  equal((rf.match(/^\s+setDisplaySeparators\(/gm) ?? []).length, 1, '関数の中では呼ばない（最上位の if の中の1か所だけ）');
   // setDisplaySeparators を値として渡す・別名で呼ぶ使い方もしない（動いている間に呼ぶ道を作らない）
   for (const f of listFiles(SRC).filter((x) => !/\.test\./.test(x))) {
     const src = code(readFileSync(f, 'utf8'));
     const refs = (src.match(/\bsetDisplaySeparators\b/g) ?? []).length;
     if (rel(f) === 'utils/format.ts') equal(refs, 1, 'format.ts は定義の1つだけ');
     else if (rel(f) === 'i18n/region-format.ts') equal(refs, 2, 'import と呼び出し');
+    // setRegionalFormatsEnabled も同じ（format.ts は定義、region-format.ts は import と1回の呼び出し。他は触れない）
     else equal(refs, 0, `${rel(f)} が setDisplaySeparators に触れていない`);
   }
 });
