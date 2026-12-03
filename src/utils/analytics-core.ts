@@ -284,20 +284,27 @@ export function axisUnitSystemOf(language: string): AxisUnits['system'] {
 }
 
 /**
+ * 縦軸の数の部分（`¥`・単位を除いた `en-US` 形式の `1,234.5`）を地域の桁区切り・小数点へ写す関数（GX-18 G3・設計書 §4-5）。
+ * このファイルは値の import を持たない規律なので、写す関数は呼ぶ側（`format.ts`）が渡す。省略時は恒等（今の出力と1文字も変わらない）
+ */
+export type AxisNumberMapper = (numberText: string) => string;
+const identityNumber: AxisNumberMapper = (numberText) => numberText;
+
+/**
  * 縦軸の目盛り1つ分の表記。`formatYenIn`と違い、短縮した数字にも桁区切りを付け（「¥8,000万」）、
  * 1円未満の端数は有効数字3桁まで出す（`niceAxisMax`の刻みの半分は有効数字2桁以内なので丸めにならない）。
  */
-function formatAxisValue(amount: number, unit: YenUnit, units: AxisUnits): string {
+function formatAxisValue(amount: number, unit: YenUnit, units: AxisUnits, mapNumber: AxisNumberMapper): string {
   if (!Number.isFinite(amount) || amount <= 0) return '¥0';
   if (unit === 'oku' || unit === 'man') {
     const step = units.system === 'myriad' ? 10_000 : 1_000;
     const scaled = amount / (unit === 'oku' ? step * step : step);
     const rounded = Math.round(scaled * 10) / 10;
     const [int, frac] = String(rounded).split('.');
-    return `¥${withThousandsSeparator(Number(int))}${frac ? `.${frac}` : ''}${unit === 'oku' ? units.medium : units.small}`;
+    return `¥${mapNumber(`${withThousandsSeparator(Number(int))}${frac ? `.${frac}` : ''}`)}${unit === 'oku' ? units.medium : units.small}`;
   }
-  if (amount < 10 && !Number.isInteger(amount)) return `¥${Number(amount.toPrecision(3))}`;
-  return `¥${withThousandsSeparator(Math.round(amount))}`;
+  if (amount < 10 && !Number.isInteger(amount)) return `¥${mapNumber(String(Number(amount.toPrecision(3))))}`;
+  return `¥${mapNumber(withThousandsSeparator(Math.round(amount)))}`;
 }
 
 /**
@@ -312,12 +319,16 @@ function formatAxisValue(amount: number, unit: YenUnit, units: AxisUnits): strin
  * 上端が10万円未満は桁区切りの円、以上は「K」、半分が100万円以上は「M」。例：150,000→"¥150K"/"¥75K"/"¥0"、
  * 2,000,000→"¥2M"/"¥1M"/"¥0"（半分が1以上なので小数は1桁で足りる）
  */
-export function formatAxisLabels(axisMax: number, units: AxisUnits = JA_AXIS_UNITS): { top: string; half: string; zero: string } {
+export function formatAxisLabels(
+  axisMax: number,
+  units: AxisUnits = JA_AXIS_UNITS,
+  mapNumber: AxisNumberMapper = identityNumber,
+): { top: string; half: string; zero: string } {
   const top = Number.isFinite(axisMax) && axisMax > 0 ? axisMax : 0;
   const half = top / 2;
   const step = units.system === 'myriad' ? 10_000 : 1_000;
   const unit: YenUnit = half >= step * step ? 'oku' : top >= AXIS_FULL_YEN_LIMIT ? 'man' : 'yen';
-  return { top: formatAxisValue(top, unit, units), half: formatAxisValue(half, unit, units), zero: '¥0' };
+  return { top: formatAxisValue(top, unit, units, mapNumber), half: formatAxisValue(half, unit, units, mapNumber), zero: '¥0' };
 }
 
 /**

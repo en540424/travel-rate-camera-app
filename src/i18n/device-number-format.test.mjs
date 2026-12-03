@@ -244,8 +244,9 @@ test('静的：端末の小数点を expo-localization から読む所は device
     .filter((f) => /from 'expo-localization'|require\('expo-localization'\)/.test(lf(readFileSync(f, 'utf8'))))
     .map(rel)
     .sort();
-  // 他の2つは既にある（端末の言語・端末の通貨）。小数点の読み取りは device-number-format.native.ts だけ
-  deepEqual(users, ['i18n/device-currency.native.ts', 'i18n/device-locales.native.ts', 'i18n/device-number-format.native.ts']);
+  // 他の2つは既にある（端末の言語・端末の通貨）。小数点（入力の読み方）の読み取りは device-number-format.native.ts だけ。
+  // region-format-device.native.ts は GX-18 G3 で足した表示の区切り・週・時計の読み取り（小数点の入力には使わない）
+  deepEqual(users, ['i18n/device-currency.native.ts', 'i18n/device-locales.native.ts', 'i18n/device-number-format.native.ts', 'i18n/region-format-device.native.ts']);
   const decimalReaders = listFiles(SRC)
     .filter((f) => !/\.test\./.test(f) && /decimalSeparator\b[^\n]*getLocales|getLocales\([^\n]*decimalSeparator|inputDecimalSeparatorOf\(/.test(code(readFileSync(f, 'utf8'))))
     .map(rel)
@@ -305,5 +306,6 @@ test('静的：src/config/feature-flags.ts の値を変えていない（読む�
   const src = read('config', 'feature-flags.ts');
   ok(/export const SHOW_MULTILINGUAL_UI = false;/.test(src));
   ok(/export const DEV_MULTILINGUAL_PREVIEW = __DEV__;/.test(src));
-  ok(!/SHOW_REGIONAL_FORMATS/.test(src), '地域の書式のフラグは G3 の単位（この単位では足さない）');
+  // 地域の書式のフラグは GX-18 G3 で足した（公開まで false。既存の2つの値は変えない）
+  ok(/export const SHOW_REGIONAL_FORMATS = false;/.test(src));
 });

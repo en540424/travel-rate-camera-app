@@ -16,8 +16,11 @@
  * ■ 書式
  *   既存の表示と同じ形：記号＋3桁区切り（`formatJpy` は `¥` と 'ja-JP'、`formatForeign` は記号と 'en-US'）。
  *   ja・en・ko・zh-TW の3桁区切りはどれも `,` なので、表示言語で記号の位置や形を変えない（`US$` 等に揺れない）。
+ *   地域の桁区切り・小数点（GX-18 G3・`SHOW_REGIONAL_FORMATS` の後）は、`en-US` の出力の数の部分だけを `applySeparators` で置き換える。
+ *   `separators` を渡さない（既定）時は今の出力と1文字も変わらない（INV-GX18-03）。
  */
 import { CURRENCIES, type CurrencyCode } from '@/constants/currencies';
+import { applySeparators, DEFAULT_SEPARATORS, type NumberSeparators } from '@/utils/region-format-core';
 
 export function decimalsOf(code: CurrencyCode): number {
   return CURRENCIES[code].decimals;
@@ -168,14 +171,14 @@ export function joinSymbolAndAmount(
  * - 他は既存の `formatForeign` と同じ（`$12.99`・`₩15,000`・`NT$120`）。記号の位置・空白は `joinSymbolAndAmount`
  * - 負の値は `-¥100`
  */
-export function formatMoney(amount: number, code: CurrencyCode): string {
+export function formatMoney(amount: number, code: CurrencyCode, separators: NumberSeparators = DEFAULT_SEPARATORS): string {
   const c = CURRENCIES[code];
   const value = roundMoney(Number.isFinite(amount) ? amount : 0, code);
   const abs = Math.abs(value).toLocaleString(GROUPING_LOCALE, {
     minimumFractionDigits: c.decimals,
     maximumFractionDigits: c.decimals,
   });
-  return `${value < 0 ? '-' : ''}${joinSymbolAndAmount(c, abs)}`;
+  return `${value < 0 ? '-' : ''}${joinSymbolAndAmount(c, applySeparators(abs, separators))}`;
 }
 
 /**
@@ -187,17 +190,20 @@ export function formatMoney(amount: number, code: CurrencyCode): string {
  * 3桁区切りだけを `toLocaleString` に任せる（実行環境の丸めの違いに左右されない）。
  * 1e-6 未満・1e12 以上のレートは '0'（人が入れる値ではない）。
  */
-export function formatRateNumber(rate: number): string {
+export function formatRateNumber(rate: number, separators: NumberSeparators = DEFAULT_SEPARATORS): string {
   if (!isValidRate(rate) || rate < 1e-6 || rate >= 1e12) return '0';
   if (rate < 1) {
     const rounded = Number(rate.toPrecision(4));
-    return rounded >= 1 ? '1' : rounded.toFixed(Math.max(0, 3 - Math.floor(Math.log10(rounded)))).replace(/\.?0+$/, '');
+    return applySeparators(
+      rounded >= 1 ? '1' : rounded.toFixed(Math.max(0, 3 - Math.floor(Math.log10(rounded)))).replace(/\.?0+$/, ''),
+      separators,
+    );
   }
   const d = rate >= 100 ? 2 : 4;
   const rounded = decimalRoundToMinor(rate, d) / 10 ** d;
   const frac = rounded.toFixed(d).split('.')[1].replace(/0+$/, '');
   const int = Math.trunc(rounded).toLocaleString(GROUPING_LOCALE);
-  return frac ? `${int}.${frac}` : int;
+  return applySeparators(frac ? `${int}.${frac}` : int, separators);
 }
 
 /**
@@ -212,6 +218,7 @@ export function describeRate(
   home: CurrencyCode,
   rate: number,
   direction: 'readable' | 'local_first' = 'readable',
+  separators: NumberSeparators = DEFAULT_SEPARATORS,
 ): { from: CurrencyCode; to: CurrencyCode; value: number; text: string } | null {
   if (!isValidRate(rate) || local === home) return null;
   const forward = direction === 'local_first' || rate >= 1;
@@ -219,7 +226,7 @@ export function describeRate(
   const to = forward ? home : local;
   const value = forward ? rate : invertRate(rate);
   if (!isValidRate(value)) return null;
-  const shown = formatRateNumber(value);
+  const shown = formatRateNumber(value, separators);
   if (shown === '0') return null; // 極端なレート（local_first で極小になる時を含む）は説明しない
   return { from, to, value, text: `1 ${from} = ${shown} ${to}` };
 }
