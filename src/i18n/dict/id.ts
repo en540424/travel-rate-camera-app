@@ -147,8 +147,8 @@ export const id: Record<MessageKey, DictValue> = {
   'rateSetup.reflectNote': 'ⓘ Setelah disimpan, kurs ini dipakai untuk konversi {currency} di layar utama dan Riwayat',
   'tripCreated.body': 'Perjalanan ini sekarang aktif. Harga yang dipindai kamera dicatat dalam konversi {currency}.',
   'tripCreated.rateHintWarn': 'Atur kurs untuk perjalanan ini. Konversi ke {currency} tidak ditampilkan sampai kurs diatur.',
-  'numberInput.error.ambiguous': 'Tidak dapat memastikan apakah ini pemisah ribuan atau tanda desimal. Masukkan tanpa pemisah ribuan (untuk desimal, masukkan seperti {example}).',
-  'numberInput.error.ambiguousInteger': 'Masukkan tanpa pemisah ribuan',
+  'numberInput.error.ambiguous': 'Masukkan “{integer}” atau “{decimal}” (tanpa pemisah ribuan)',
+  'numberInput.error.ambiguousInteger': 'Masukkan tanpa pemisah ribuan, misalnya “{integer}”',
   'form.checkInput': 'Periksa kembali isian',
   'numberInput.error.invalid': 'Gunakan hanya angka 0–9 dan satu tanda desimal',
   'numberInput.error.negative': 'Nilai negatif tidak dapat dimasukkan',
@@ -1298,4 +1298,7 @@ export const id: Record<MessageKey, DictValue> = {
   // --- proplus.widget / proplus.watch (W-19) ---
 
   // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
+
+  // --- numberInput (GX18-G1) ---
+  'numberInput.error.groupingHint': 'Jika maksud Anda {integer}, masukkan tanpa pemisah ribuan',
 };

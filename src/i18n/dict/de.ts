@@ -147,8 +147,8 @@ export const de: Record<MessageKey, DictValue> = {
   'rateSetup.reflectNote': 'ⓘ Nach dem Speichern gilt er auf dem Hauptbildschirm und im Verlauf für Umrechnungen in {currency}',
   'tripCreated.body': 'Diese Reise ist jetzt aktiv. Mit der Kamera gescannte Preise werden in {currency} umgerechnet erfasst.',
   'tripCreated.rateHintWarn': 'Lege den Kurs für diese Reise fest. Die Umrechnung in {currency} wird erst danach angezeigt.',
-  'numberInput.error.ambiguous': 'Es lässt sich nicht erkennen, ob es ein Tausendertrennzeichen oder ein Dezimalzeichen ist. Gib die Zahl ohne Tausendertrennzeichen ein (für Dezimalzahlen z. B. {example}).',
-  'numberInput.error.ambiguousInteger': 'Gib die Zahl ohne Tausendertrennzeichen ein.',
+  'numberInput.error.ambiguous': 'Gib „{integer}“ oder „{decimal}“ ein (ohne Tausendertrennzeichen).',
+  'numberInput.error.ambiguousInteger': 'Gib die Zahl ohne Tausendertrennzeichen ein, z. B. „{integer}“.',
   'form.checkInput': 'Prüfe deine Eingabe.',
   'numberInput.error.invalid': 'Verwende nur Ziffern (0–9) und einen Dezimalpunkt.',
   'numberInput.error.negative': 'Negative Werte können nicht eingegeben werden.',
@@ -1298,4 +1298,7 @@ export const de: Record<MessageKey, DictValue> = {
   // --- proplus.widget / proplus.watch (W-19) ---
 
   // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
+
+  // --- numberInput (GX18-G1) ---
+  'numberInput.error.groupingHint': 'Wenn du {integer} meinst, gib die Zahl ohne Tausendertrennzeichen ein.',
 };

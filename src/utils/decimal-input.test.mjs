@@ -11,7 +11,6 @@ import { equal, deepEqual, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  ambiguousExample,
   deviceDecimalSeparator,
   formatNumberForInput,
   MAX_SIGNIFICANT_DIGITS,
@@ -20,7 +19,15 @@ import {
 
 const SEPS = [null, '.', ','];
 const KINDS = ['amount', 'rate'];
-const P = (text, decimalSeparator = null, kind = 'amount') => parseNumberInput(text, { kind, decimalSeparator });
+// GX-18 G1 commit A：桁区切りの形のエラーに `readings`（直し方の文に使う）が増えた。このファイルの期待値は
+// 結果の種類と値だけを見る（`readings` の中身は `decimal-input-gx18.test.mjs` が確かめる）
+const noReadings = (r) => {
+  if (r.ok) return r;
+  const { readings: _readings, ...rest } = r;
+  return rest;
+};
+const P = (text, decimalSeparator = null, kind = 'amount') =>
+  noReadings(parseNumberInput(text, { kind, decimalSeparator }));
 
 function* strings(chars, maxLen) {
   yield '';
@@ -161,14 +168,6 @@ test('formatNumberForInput：読み戻すと同じ値・小数点が分からな
   }
   for (const v of [0, -1, NaN, Infinity, -0]) for (const sep of SEPS) equal(formatNumberForInput(v, sep), '');
   equal(formatNumberForInput(4.825, ','), '4,825');
-});
-
-test('ambiguousExample：末尾に 0 を足すと桁区切りの形でなくなり、小数として読める', () => {
-  for (const s of ['4,825', '1,980', '152,500', '4.825']) {
-    const sep = s.includes(',') ? ',' : '.';
-    const r = P(ambiguousExample(s), sep === ',' ? null : ',');
-    ok(r.ok && Object.is(r.value, parseFloat(s.replace(',', '.'))), s);
-  }
 });
 
 test('localizeNumberText：小数点が分からない間は指数表記でない文字列をそのまま返し、どの端末でも読み戻すと同じ値（db-guardian S1）', async () => {

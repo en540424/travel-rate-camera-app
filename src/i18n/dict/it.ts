@@ -147,8 +147,8 @@ export const it: Record<MessageKey, DictValue> = {
   'rateSetup.reflectNote': 'ⓘ Dopo il salvataggio, la schermata principale e la cronologia lo usano per le conversioni in {currency}',
   'tripCreated.body': 'Questo viaggio ora è attivo. I prezzi letti con la fotocamera vengono registrati convertiti in {currency}.',
   'tripCreated.rateHintWarn': 'Imposta il tasso per questo viaggio. La conversione in {currency} non viene mostrata finché non lo imposti.',
-  'numberInput.error.ambiguous': 'Non si capisce se è un separatore delle migliaia o una virgola decimale. Inserisci il numero senza separatori delle migliaia (per un decimale puoi scrivere {example}).',
-  'numberInput.error.ambiguousInteger': 'Inserisci il numero senza separatori delle migliaia.',
+  'numberInput.error.ambiguous': 'Inserisci “{integer}” oppure “{decimal}” (senza separatori delle migliaia).',
+  'numberInput.error.ambiguousInteger': 'Inserisci il numero senza separatori delle migliaia, ad esempio “{integer}”.',
   'form.checkInput': 'Controlla quanto hai inserito.',
   'numberInput.error.invalid': 'Usa solo cifre (0–9) e un solo separatore decimale.',
   'numberInput.error.negative': 'Non puoi inserire valori negativi.',
@@ -1301,4 +1301,7 @@ export const it: Record<MessageKey, DictValue> = {
   // --- proplus.widget / proplus.watch (W-19) ---
 
   // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
+
+  // --- numberInput (GX18-G1) ---
+  'numberInput.error.groupingHint': 'Se intendevi {integer}, inseriscilo senza separatori delle migliaia.',
 };

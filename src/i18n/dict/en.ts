@@ -147,8 +147,8 @@ export const en: Record<MessageKey, DictValue> = {
   'rateSetup.reflectNote': 'ⓘ Once saved, the main screen and history use it for {currency} conversions',
   'tripCreated.body': 'This trip is now active. Prices scanned by the camera are recorded converted to {currency}.',
   'tripCreated.rateHintWarn': 'Set the rate for this trip. Amounts in {currency} are not shown until you set it.',
-  'numberInput.error.ambiguous': 'Can’t tell whether this is a thousands separator or a decimal point. Enter the number without thousands separators (for a decimal, you can enter {example}).',
-  'numberInput.error.ambiguousInteger': 'Enter the number without thousands separators.',
+  'numberInput.error.ambiguous': 'Enter “{integer}” or “{decimal}” (without thousands separators).',
+  'numberInput.error.ambiguousInteger': 'Enter the number without thousands separators, like “{integer}”.',
   'form.checkInput': 'Check what you entered.',
   'numberInput.error.invalid': 'Use only digits (0–9) and one decimal point.',
   'numberInput.error.negative': 'Negative values can’t be entered.',
@@ -1301,4 +1301,7 @@ export const en: Record<MessageKey, DictValue> = {
   // --- proplus.widget / proplus.watch (W-19) ---
 
   // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
+
+  // --- numberInput (GX18-G1) ---
+  'numberInput.error.groupingHint': 'If you meant {integer}, enter it without thousands separators.',
 };

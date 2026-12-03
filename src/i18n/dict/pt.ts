@@ -147,8 +147,8 @@ export const pt: Record<MessageKey, DictValue> = {
   'rateSetup.reflectNote': 'ⓘ Ao salvar, a tela principal e o histórico passam a usar a taxa nas conversões para {currency}',
   'tripCreated.body': 'Esta viagem agora está ativa. Os preços lidos pela câmera serão registrados convertidos em {currency}.',
   'tripCreated.rateHintWarn': 'Defina a taxa desta viagem. A conversão para {currency} não é exibida até que você a defina.',
-  'numberInput.error.ambiguous': 'Não dá para saber se é separador de milhar ou ponto decimal. Digite o número sem separador de milhar (para decimais, você pode digitar como {example}).',
-  'numberInput.error.ambiguousInteger': 'Digite o número sem separador de milhar.',
+  'numberInput.error.ambiguous': 'Digite “{integer}” ou “{decimal}” (sem separador de milhar).',
+  'numberInput.error.ambiguousInteger': 'Digite o número sem separador de milhar, como “{integer}”.',
   'form.checkInput': 'Confira o que você digitou.',
   'numberInput.error.invalid': 'Use apenas dígitos (0–9) e um ponto decimal.',
   'numberInput.error.negative': 'Não é possível digitar valores negativos.',
@@ -1298,4 +1298,7 @@ export const pt: Record<MessageKey, DictValue> = {
   // --- proplus.widget / proplus.watch (W-19) ---
 
   // --- camera (通貨ごとの値札の解析で必要な時だけ) (W-20) ---
+
+  // --- numberInput (GX18-G1) ---
+  'numberInput.error.groupingHint': 'Se você quis digitar {integer}, digite sem separador de milhar.',
 };

@@ -439,12 +439,7 @@ export default function ItemEditScreen() {
       Alert.alert(
         t('itemEdit.alert.amountCheck.title'),
         // 読めない入力（曖昧・不正・負）はその理由。空欄・0 は今までの文
-        numberInputErrorMessage(
-          editAmount.parsed,
-          amount,
-          t,
-          amountKeyboard(isDomesticRecord(current), current.home_currency, current.currency).keyboardType === 'number-pad',
-        ) ?? t('itemEdit.alert.amountCheck.body'),
+        numberInputErrorMessage(editAmount.parsed, t) ?? t('itemEdit.alert.amountCheck.body'),
         [{ text: t('common.ok') }],
       );
       return;
