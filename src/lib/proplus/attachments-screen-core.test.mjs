@@ -550,17 +550,17 @@ test('行き先の検査（internalHref）：アプリの中のパス・{ pathna
   assert.equal(F.internalHref(null), FB);
   assert.equal(F.internalHref(undefined), FB);
   assert.equal(F.internalHref(5), FB);
-  for (const kind of ['notes', 'listItems', 'reminders', 'attachments']) {
+  for (const kind of ['notes', 'listItems', 'reminders', 'attachments', 'events', 'places']) {
     const t = SS.searchTargetFor(kind, 'x');
     assert.equal(t.kind, 'route', kind);
     assert.equal(F.internalHref({ pathname: t.pathname, params: t.params }).pathname, t.pathname, `検索の行き先 ${kind} は全部アプリの中`);
   }
 });
 
-test('横断検索：添付の行は添付の詳細（attachments-detail?id）へ行く。予定・場所は押せない行のまま。行き先の画面は消えた id を notFound・別の旅行の添付を案内で扱う', () => {
+test('横断検索：添付の行は添付の詳細（attachments-detail?id）へ行く。予定・場所も、単位3で予定・場所の画面（共通の型）へ行く。行き先の画面は消えた id を notFound・別の旅行の添付を案内で扱う', () => {
   assert.deepEqual(SS.searchTargetFor('attachments', 'abc'), { kind: 'route', pathname: '/proplus/attachments-detail', params: { id: 'abc' } });
-  assert.deepEqual(SS.searchTargetFor('events', 'abc'), { kind: 'none' });
-  assert.deepEqual(SS.searchTargetFor('places', 'abc'), { kind: 'none' });
+  assert.deepEqual(SS.searchTargetFor('events', 'abc'), { kind: 'route', pathname: '/proplus/event-edit', params: { id: 'abc' } });
+  assert.deepEqual(SS.searchTargetFor('places', 'abc'), { kind: 'route', pathname: '/proplus/place-edit', params: { id: 'abc' } });
   const base = { access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, tripId: 1, deleting: false };
   assert.equal(S.resolveAttachmentEdit({ ...base, attachmentId: 'gone', attachments: [] }).kind, 'notFound');
   const found = S.resolveAttachmentEdit({ ...base, attachmentId: 'a', attachments: [att('a', { tripId: 7 })] });

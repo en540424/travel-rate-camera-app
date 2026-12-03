@@ -34,7 +34,7 @@ import test from 'node:test';
 import { FROZEN_HOOK_BODIES } from './hook-frozen-bodies.mjs';
 import { frozenBodyViolations, FROZEN_HOOK_PATHS, normalizedStatements } from './hook-freeze.mjs';
 import { bannedIdentifierViolations, bootCurrencyViolations, dbUseViolations, effectDependencyNames, importAllowViolations, importedBindings, routerCallViolations } from './static-ast-rules.mjs';
-import { allowListViolations, applyFlowHookViolations, ATTACHMENT_ALLOW_PATHS, flowRunCount, flowScreenPaths, listSources, proplusScreenViolations, READ_ONLY_SCREEN_PATHS, readOnlyScreenViolations, readSource, SEARCH_IMPORT_ALLOW, stripComments } from './proplus-static-sources.mjs';
+import { allowListViolations, applyFlowHookViolations, ATTACHMENT_ALLOW_PATHS, EDIT_ALLOW_PATHS, flowRunCount, flowScreenPaths, listSources, proplusScreenViolations, READ_ONLY_SCREEN_PATHS, readOnlyScreenViolations, readSource, SEARCH_IMPORT_ALLOW, stripComments } from './proplus-static-sources.mjs';
 
 const EXPECTED_RUNS = {
   'src/app/proplus/notes.tsx': 2,
@@ -48,6 +48,9 @@ const EXPECTED_RUNS = {
   'src/app/proplus/attachments.tsx': 0,
   'src/app/proplus/attachments-add.tsx': 1,
   'src/app/proplus/attachments-detail.tsx': 1,
+  // 単位3：予定は保存と削除（2）・場所は保存と削除と記録の紐付け（3）
+  'src/app/proplus/event-edit.tsx': 2,
+  'src/app/proplus/place-edit.tsx': 3,
 };
 
 const codeOf = (p) => stripComments(readSource(p));
@@ -895,6 +898,35 @@ test('W-17：添付の画面・hook は import の許可リストと外へ出る
   // 画面に Linking を書かない（URL は hook が開く）・画像の場所は hook が組む
   for (const p of attScreens) assert.equal(/\bLinking\b|expo-image-picker|expo-file-system/.test(codeOf(p)), false, `${p}: 画面は外のアプリ・ファイルに触れない`);
   assert.ok(codeOf(ATT_OPEN_HOOK).includes('Linking.canOpenURL(u)') && codeOf(ATT_OPEN_HOOK).includes('Linking.openURL(u)'), '既存の URL を開く所と同じ canOpenURL → openURL');
+});
+
+test('単位3：予定・場所の編集の画面・hook は import の許可リストと外へ出る識別子の規則に載り、ログを出さない・日本語を直書きしない・外のアプリへ直接出ない', () => {
+  assert.deepEqual([...EDIT_ALLOW_PATHS].sort(), ['src/app/proplus/event-edit.tsx', 'src/app/proplus/place-edit.tsx', 'src/hooks/use-event-calendar.ts', 'src/hooks/use-place-location.ts']);
+  for (const p of EDIT_ALLOW_PATHS) {
+    assert.ok(Object.hasOwn(SEARCH_IMPORT_ALLOW, p), `${p}: 許可リストにある`);
+    assert.deepEqual(allowListViolations(codeOf(p), p), [], p);
+    const code = codeOf(p);
+    assert.equal(/\bconsole\b/.test(code), false, `${p}: 予定・場所の中身（名前・座標・メモ）をログへ出さない`);
+    assert.equal(/[぀-ヿ㐀-鿿＀-￯]/.test(code), false, `${p}: 日本語を直書きしない`);
+  }
+  for (const p of ['src/lib/proplus/events-screen-core.ts', 'src/lib/proplus/events-ops-core.ts', 'src/lib/proplus/places-screen-core.ts', 'src/lib/proplus/places-ops-core.ts', 'src/lib/proplus/edit-screen-common-core.ts']) {
+    assert.equal(/\bconsole\b/.test(codeOf(p)), false, `${p}: ログを出さない`);
+    assert.equal(/\basync\b|\bawait\b/.test(codeOf(p)), false, `${p}: 判断の関数は同期（非同期は hook に閉じる）`);
+  }
+  // 画面は、DB・通信・共有・クリップボード・端末のファイルに触れない（許可リストに無い）
+  for (const line of [
+    "import { useSQLiteContext } from 'expo-sqlite';\n",
+    "import * as Sharing from 'expo-sharing';\n",
+    "import * as WebBrowser from 'expo-web-browser';\n",
+    "import { setStringAsync } from 'expo-clipboard';\n",
+    "import { useTrips } from '@/hooks/use-trips';\n",
+    "import * as FS from 'expo-file-system';\n",
+  ]) {
+    for (const p of EDIT_ALLOW_PATHS) assert.ok(allowListViolations(line + codeOf(p), p).some((v) => v.rule === 'import'), `${p}: ${line.trim()}`);
+  }
+  // 画面は外のアプリ・端末の機能へ直接出ない（2つの hook が出る）。画面が `device-services` から取り出すのは時間帯を読む関数だけ
+  for (const p of ['src/app/proplus/event-edit.tsx', 'src/app/proplus/place-edit.tsx']) assert.equal(/\bLinking\b|expo-location|expo-calendar|getCurrentLocation|addToDeviceCalendar|openExternalUrl/.test(codeOf(p)), false, `${p}: 画面は外のアプリ・端末の機能に触れない`);
+  assert.deepEqual(importedBindings(codeOf('src/app/proplus/event-edit.tsx')).filter((b) => b.module === '@/lib/proplus/device-services').flatMap((b) => b.names), ['deviceTimeZone']);
 });
 
 test('W-17：画像は縮めない（quality: 1・編集なし・1枚・画像だけ）。写真の許可を求めない（requestMediaLibraryPermissionsAsync を呼ばない）', () => {

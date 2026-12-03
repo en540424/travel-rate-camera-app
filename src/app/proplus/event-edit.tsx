@@ -1,150 +1,195 @@
 /**
  * 予定の追加・編集・削除と、端末カレンダー／Googleカレンダーへの追加（片方向のコピー）。
  * 時刻は現地の壁時計＋タイムゾーンで持つ（端末の時刻設定に依存しない）。
+ *
+ * 状態の決め・下書き・保存の入力は `lib/proplus/events-screen-core.ts`・`events-ops-core.ts`、結果から「戻る・残って理由を出す」と二重の押下・
+ * 「前面にある時だけ戻る」は `lib/proplus/screen-flow-core.ts`（`hooks/use-apply-flow.ts`）の純粋関数（メモ・リマインダー・添付と同じ型）。
+ * この画面は描くだけで、`access` は案内の部品へ渡すだけ・`apply` の結果（`.ok`）は読まない（静的テストで固定）。
+ * - 消えた予定の id を開くと「見つかりません」（追加フォームにしない）。他の旅行の予定を開いた時は、その旅行の名前を出す
+ * - 追加は、**開いた時の旅行**へ保存する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）
+ * - カレンダーから直接「予定を追加」した時（この Stack の最初の画面）は、保存した予定が見える一覧へ置き換える（一覧から戻るとカレンダー）。
+ *   一覧から開いた時は一覧へ戻る（`useApplyFlow({ fallback: '/proplus/schedule' })`）
+ * - 旅行の期間の外の警告は、保存と同じ検査で保存の前に求め、保存を始めた時に出す（`eventSaveWarnings`）
  */
-import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import { useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useRef, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
 import { AccessNotice, Chip, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
-import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { GhostButton } from '@/components/ui/GhostButton';
+import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
+import { useAllTripNames } from '@/hooks/use-all-trip-names';
+import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
+import { useEventCalendar } from '@/hooks/use-event-calendar';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
-import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
-import { addToDeviceCalendar, deviceTimeZone, openExternalUrl } from '@/lib/proplus/device-services';
+import { deviceTimeZone } from '@/lib/proplus/device-services';
+import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, pinOpenedTripId, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
+import { buildRemoveEventOp, buildSaveEventOp } from '@/lib/proplus/events-ops-core';
 import {
-  EVENT_KIND_KEYS, EVENT_KINDS, findDuplicate, googleCalendarUrl, toCalendarPayload, type EventKind, type TripEvent,
-} from '@/lib/proplus/trip-events-core';
-import { proPlusOps } from '@/stores/proplus-store';
+  applyEventDraftPatch, calendarAlertFor, duplicateParams, eventCalendarRequest, eventDuplicate, eventFormControls, eventLastTz, eventPlaceChoices,
+  eventSaveWarnings, eventTripRange, GOOGLE_CALENDAR_FAILED_KEY, liveEventById, openEventDraft, resolveEventEdit, todayLocalDate,
+  type EventDraft,
+} from '@/lib/proplus/events-screen-core';
+import { createTapGate } from '@/lib/proplus/screen-flow-core';
+import { EVENT_KIND_KEYS, EVENT_KINDS } from '@/lib/proplus/trip-events-core';
 import { useTripStore } from '@/stores/trip-store';
 
-function todayLocal(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+const KEYBOARD_BAR_ID = 'proplus-event-edit';
 
 /** データの読み込みが終わってからフォームを作る（読み込み前の空の値で初期化して、保存で上書きしないため） */
 export default function EventEditScreen() {
   const t = useT();
-  const { status } = useProPlusData();
-  if (status === 'idle' || status === 'loading') return <View style={pp.content}><ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText></View>;
-  return <EventEditForm />;
-}
-
-const KEYBOARD_BAR_ID = 'proplus-event-edit';
-
-function EventEditForm() {
-  const t = useT();
+  const access = useProPlusAccess();
   // date：カレンダーで選んだ日から「予定を追加」した時の日付（新しい予定だけ・YYYY-MM-DD の形の時だけ使う）
   const { id, date: dateParam } = useLocalSearchParams<{ id?: string; date?: string }>();
-  const navigation = useNavigation();
-  const initialDate = !id && dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : null;
-  const access = useProPlusAccess();
-  const { data, apply, blockedReason } = useProPlusData();
+  const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
-  const current = id ? data.events.find((e) => e.id === id && e.deletedAt === null) ?? null : null;
-  const editable = canEditProPlusData(access) && !blockedReason;
-  const tripId = current?.tripId ?? activeTrip?.id ?? null;
-  const lastTz = data.events.filter((e) => e.tripId === tripId && e.deletedAt === null).at(-1)?.tz;
+  const activeTripId = activeTrip?.id ?? null;
+  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行
+  const [openedTripId, setOpenedTripId] = useState<number | null>(activeTripId);
+  if (openedTripId === null && activeTripId !== null) setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));
+  // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間は予定が一度「無い」状態になるが、
+  // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す
+  const flow = useApplyFlow({ fallback: '/proplus/schedule' });
+  const state = resolveEventEdit({
+    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, eventId: id ?? null, events: data.events, deleting: flow.deleting,
+  });
 
-  const [title, setTitle] = useState(current?.title ?? '');
-  const [kind, setKind] = useState<EventKind>(current?.kind ?? 'sightseeing');
-  const [allDay, setAllDay] = useState(current?.allDay ?? false);
-  const [date, setDate] = useState(current?.startsLocal.slice(0, 10) ?? initialDate ?? activeTrip?.started_at?.slice(0, 10) ?? todayLocal());
-  const [time, setTime] = useState(current && !current.allDay ? current.startsLocal.slice(11, 16) : '10:00');
-  const [endTime, setEndTime] = useState(current?.endsLocal && !current.allDay ? current.endsLocal.slice(11, 16) : '');
-  const [tz, setTz] = useState(current?.tz ?? lastTz ?? deviceTimeZone());
-  const [placeId, setPlaceId] = useState<string | null>(current?.placeId ?? null);
-  const [memo, setMemo] = useState(current?.memo ?? '');
-  const [errors, setErrors] = useState<string[]>([]);
-  const [saving, setSaving] = useState(false);
-  const places = data.places.filter((p) => p.deletedAt === null && (p.tripId === tripId || p.id === placeId));
+  switch (state.kind) {
+    case 'hidden':
+      return null;
+    case 'loading':
+      return <View style={pp.content}><ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText></View>;
+    case 'blocked':
+      return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} blocked={state.reason} /></ScrollView>;
+    case 'upsell':
+    case 'denied':
+      return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
+    case 'writeBlocked':
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          <Notice tone="danger">{t(EDIT_WRITE_NOTICE_KEYS[state.notice])}</Notice>
+        </ScrollView>
+      );
+    case 'noTrip':
+      return (
+        <View style={pp.content}>
+          <Notice>{t('proplus.event.needTrip')}</Notice>
+          <SecondaryButton title={t('proplus.schedule.pickTrip.action')} onPress={() => router.push('/trip-list')} />
+        </View>
+      );
+    case 'notFound':
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          <Notice tone="danger">{t('proplus.event.error.notFound')}</Notice>
+        </ScrollView>
+      );
+    case 'form':
+      return (
+        <EventEditForm
+          key={id ?? 'new'}
+          eventId={id ?? null}
+          mode={state.mode}
+          tripId={state.tripId}
+          activeTripId={activeTripId}
+          dateParam={dateParam}
+          editable={state.editable}
+          notice={state.notice}
+          flow={flow}
+        />
+      );
+  }
+}
 
+type FormProps = {
+  eventId: string | null;
+  mode: 'create' | 'edit';
+  /** このフォームの予定の旅行（追加は開いた時の旅行・編集はその予定自身の旅行） */
+  tripId: number;
+  activeTripId: number | null;
+  dateParam: string | undefined;
+  editable: boolean;
+  notice: EditWriteNotice | null;
+  flow: ApplyFlow;
+};
+
+function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editable, notice, flow }: FormProps) {
+  const t = useT();
+  const access = useProPlusAccess();
+  const { data } = useProPlusData();
+  const activeTrip = useTripStore((s) => s.activeTrip);
+  const calendar = useEventCalendar();
+  // 警告の案内は、押しが続けて来ても（再描画の前の2回目）1回だけ出す（保存そのものの二重の押下は flow の門が止める）
+  const warnGate = useRef(createTapGate(Date.now));
+
+  // 開いた時の値。以後、予定の有無には依らない（削除の保存の間に一度「無い」になる）
+  const [draft, setDraft] = useState<EventDraft>(() => openEventDraft({
+    event: liveEventById(data.events, eventId), dateParam, activeTrip, lastTz: eventLastTz(data.events, tripId), deviceTz: deviceTimeZone(), today: todayLocalDate(new Date()),
+  }));
+  const controls = eventFormControls({ mode, editable, busy: flow.busy, draft });
+  const set = (patch: Partial<EventDraft>) => setDraft((d) => applyEventDraftPatch(d, patch, controls.fieldsEditable));
+  const places = eventPlaceChoices(data.places, tripId, draft.placeId);
+  const deviceTz = deviceTimeZone();
+  const lastTz = eventLastTz(data.events, tripId);
   // 旅行の期間の警告は、予定の旅行が使用中の旅行と同じ時だけ出す（別の旅行の期間で判定しない）
-  const tripRange = activeTrip && activeTrip.id === tripId ? { startDate: activeTrip.started_at?.slice(0, 10) ?? null, endDate: activeTrip.ended_at?.slice(0, 10) ?? null } : undefined;
+  const tripRange = eventTripRange({ formTripId: tripId, activeTrip });
+  // 他の旅行の予定を開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
+  const otherTrip = editOtherTripNotice({ formTripId: tripId, activeTripId, trips: useAllTripNames(tripId !== activeTripId).trips });
 
-  function buildInput() {
-    const startsLocal = allDay ? date.trim() : `${date.trim()}T${time.trim()}`;
-    const endsLocal = allDay || !endTime.trim() ? null : `${date.trim()}T${endTime.trim()}`;
-    return { tripId: tripId ?? -1, kind, title, startsLocal, endsLocal, tz: tz.trim(), allDay, placeId, memo };
+  function commit() {
+    if (!controls.saveEnabled) return;
+    // 追加は、開いた時の旅行が保存の時にまだあるかを確かめる（無ければ別の旅行へ保存せず、理由を出して残る）
+    flow.run(buildSaveEventOp({ eventId, tripId, draft, tripRange }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null });
+    const warnings = eventSaveWarnings({ draft, tripId, tripRange, t });
+    if (warnings.length > 0 && warnGate.current.tap()) Alert.alert(t('proplus.event.warning.title'), warnings.join('\n'));
   }
 
-  async function persist(): Promise<TripEvent | null> {
-    const input = buildInput();
-    const r = current
-      ? await apply((s, c) => proPlusOps.updateEvent(s, current.id, input, c, tripRange))
-      : await apply((s, c) => proPlusOps.addEvent(s, input, c, tripRange));
-    if (!r.ok) { setErrors(r.errors); return null; }
-    if (r.warnings?.length) Alert.alert(t('proplus.event.warning.title'), r.warnings.join('\n'));
-    return r.value;
-  }
-
-  async function save() {
-    if (saving || tripId == null) return;
-    const input = buildInput();
-    const dup = findDuplicate(data.events, input, current?.id);
-    const go = async () => {
-      setSaving(true);
-      const saved = await persist();
-      setSaving(false);
-      if (!saved) return;
-      // カレンダーから直接「予定を追加」した時（この Stack の最初の画面）は、保存した予定が見える一覧へ置き換える
-      // （一覧から戻るとカレンダー）。一覧から開いた時は今までどおり一覧へ戻る
-      if (navigation.getState()?.index === 0) router.replace('/proplus/schedule');
-      else router.back();
-    };
-    if (dup) {
-      Alert.alert(t('proplus.event.duplicate.title'), t('proplus.event.duplicate.body', { title: dup.title, start: dup.startsLocal.replace('T', ' ') }), [
-        { text: t('proplus.event.duplicate.cancel'), style: 'cancel' },
-        { text: t('proplus.event.duplicate.confirm'), onPress: go },
-      ]);
-    } else {
-      await go();
+  function confirmSave() {
+    if (!controls.saveEnabled) return;
+    const dup = eventDuplicate({ draft, tripId, events: data.events, eventId });
+    if (dup === null) {
+      commit();
+      return;
     }
-  }
-
-  function placeName(pid: string | null) {
-    return pid ? data.places.find((p) => p.id === pid)?.name ?? null : null;
-  }
-
-  async function addToCalendar() {
-    if (!current) return;
-    const payload = toCalendarPayload(current, placeName(current.placeId), t);
-    if (!payload) return;
-    const r = await addToDeviceCalendar(payload);
-    if (r.status === 'denied') Alert.alert(t('proplus.event.calendar.denied.title'), t('proplus.event.calendar.denied.body'));
-    else if (r.status === 'unavailable' || r.status === 'error') Alert.alert(t('proplus.event.calendar.failed.title'), t('proplus.event.calendar.failed.body'));
-  }
-
-  async function addToGoogle() {
-    if (!current) return;
-    const url = googleCalendarUrl(current, placeName(current.placeId));
-    if (!url || !(await openExternalUrl(url))) Alert.alert(t('proplus.event.google.failed'));
-  }
-
-  function remove() {
-    if (!current) return;
-    Alert.alert(t('proplus.event.delete.title'), t('proplus.event.delete.body'), [
-      { text: t('common.cancel'), style: 'cancel' },
-      { text: t('common.delete'), style: 'destructive', onPress: async () => {
-        const r = await apply((s, c) => proPlusOps.deleteEvent(s, current.id, c));
-        if (r.ok) router.back(); else setErrors(r.errors);
-      } },
+    Alert.alert(t('proplus.event.duplicate.title'), t('proplus.event.duplicate.body', duplicateParams(dup)), [
+      { text: t('proplus.event.duplicate.cancel'), style: 'cancel' },
+      { text: t('proplus.event.duplicate.confirm'), onPress: commit },
     ]);
   }
 
-  if (tripId == null) {
-    return (
-      <View style={pp.content}>
-        <Notice>{t('proplus.event.needTrip')}</Notice>
-        <SecondaryButton title={t('proplus.schedule.pickTrip.action')} onPress={() => router.push('/trip-list')} />
-      </View>
-    );
+  function addToCalendar() {
+    const request = eventCalendarRequest({ eventId, events: data.events, places: data.places, t });
+    if (request.payload === null) return;
+    calendar.addToDevice(request.payload, (status) => {
+      const message = calendarAlertFor(status);
+      if (message !== null) Alert.alert(t(message.title), t(message.body));
+    });
+  }
+
+  function addToGoogle() {
+    const request = eventCalendarRequest({ eventId, events: data.events, places: data.places, t });
+    if (request.googleUrl === null) {
+      Alert.alert(t(GOOGLE_CALENDAR_FAILED_KEY));
+      return;
+    }
+    calendar.addToGoogle(request.googleUrl, (opened) => {
+      if (!opened) Alert.alert(t(GOOGLE_CALENDAR_FAILED_KEY));
+    });
+  }
+
+  function remove() {
+    if (eventId === null) return;
+    Alert.alert(t('proplus.event.delete.title'), t('proplus.event.delete.body'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('common.delete'), style: 'destructive', onPress: () => flow.run(buildRemoveEventOp(eventId), { leaveOnSuccess: true, intent: 'delete' }) },
+    ]);
   }
 
   return (
@@ -156,45 +201,50 @@ function EventEditForm() {
       // キーボードで入力中の欄・保存のボタンが隠れないように（iOS）。下へ引くとキーボードが閉じる（2026-12-02 実機）
       automaticallyAdjustKeyboardInsets
       keyboardDismissMode="interactive">
-      <AccessNotice access={access} blocked={blockedReason} />
-      <FormInput label={t('proplus.event.title.label')} value={title} onChangeText={setTitle} editable={editable} placeholder={t('proplus.event.title.placeholder')} maxLength={80} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      <AccessNotice access={access} />
+      {notice !== null && <Notice tone="danger">{t(EDIT_WRITE_NOTICE_KEYS[notice])}</Notice>}
+      {otherTrip !== null && (
+        <Notice>{otherTrip.name !== null ? t('proplus.event.edit.otherTrip', { name: otherTrip.name }) : t('proplus.event.edit.otherTripUnknown')}</Notice>
+      )}
+      <FormInput label={t('proplus.event.title.label')} value={draft.title} onChangeText={(v) => set({ title: v })} editable={controls.fieldsEditable} placeholder={t('proplus.event.title.placeholder')} maxLength={80} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <View style={pp.chips}>
-        {EVENT_KINDS.map((k) => <Chip key={k} label={t(EVENT_KIND_KEYS[k])} selected={kind === k} onPress={() => editable && setKind(k)} />)}
+        {EVENT_KINDS.map((k) => <Chip key={k} label={t(EVENT_KIND_KEYS[k])} selected={draft.kind === k} onPress={() => set({ kind: k })} />)}
       </View>
       <View style={[pp.rowButtons, { alignItems: 'center' }]}>
         <ThemedText style={{ flex: 1 }}>{t('proplus.event.allDay')}</ThemedText>
-        <Switch value={allDay} onValueChange={setAllDay} disabled={!editable} />
+        <Switch value={draft.allDay} onValueChange={(v) => set({ allDay: v })} disabled={!controls.fieldsEditable} />
       </View>
-      <FormInput label={t('proplus.event.date.label')} value={date} onChangeText={setDate} editable={editable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
-      {!allDay && (
+      <FormInput label={t('proplus.event.date.label')} value={draft.date} onChangeText={(v) => set({ date: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      {controls.showTimes && (
         <View style={pp.rowButtons}>
-          <FormInput label={t('proplus.event.start.label')} value={time} onChangeText={setTime} editable={editable} keyboardType="numbers-and-punctuation" placeholder="HH:MM" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
-          <FormInput label={t('proplus.event.end.label')} value={endTime} onChangeText={setEndTime} editable={editable} keyboardType="numbers-and-punctuation" placeholder="HH:MM" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+          <FormInput label={t('proplus.event.start.label')} value={draft.time} onChangeText={(v) => set({ time: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="HH:MM" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+          <FormInput label={t('proplus.event.end.label')} value={draft.endTime} onChangeText={(v) => set({ endTime: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="HH:MM" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
         </View>
       )}
-      <FormInput label={t('proplus.event.tz.label')} value={tz} onChangeText={setTz} editable={editable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      <FormInput label={t('proplus.event.tz.label')} value={draft.tz} onChangeText={(v) => set({ tz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <View style={pp.chips}>
-        <Chip label={t('proplus.event.tz.device', { tz: deviceTimeZone() })} selected={tz === deviceTimeZone()} onPress={() => editable && setTz(deviceTimeZone())} />
-        {lastTz && lastTz !== deviceTimeZone() && <Chip label={t('proplus.event.tz.previous', { tz: lastTz })} selected={tz === lastTz} onPress={() => editable && setTz(lastTz)} />}
+        <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} selected={draft.tz === deviceTz} onPress={() => set({ tz: deviceTz })} />
+        {lastTz && lastTz !== deviceTz && <Chip label={t('proplus.event.tz.previous', { tz: lastTz })} selected={draft.tz === lastTz} onPress={() => set({ tz: lastTz })} />}
       </View>
       {places.length > 0 && (
         <>
           <ThemedText style={pp.h2}>{t('proplus.event.place.heading')}</ThemedText>
           <View style={pp.chips}>
-            <Chip label={t('proplus.event.place.none')} selected={placeId === null} onPress={() => editable && setPlaceId(null)} />
-            {places.map((p) => <Chip key={p.id} label={p.name} selected={placeId === p.id} onPress={() => editable && setPlaceId(p.id)} />)}
+            <Chip label={t('proplus.event.place.none')} selected={draft.placeId === null} onPress={() => set({ placeId: null })} />
+            {places.map((p) => <Chip key={p.id} label={p.name} selected={draft.placeId === p.id} onPress={() => set({ placeId: p.id })} />)}
           </View>
         </>
       )}
-      <FormInput label={t('proplus.place.memo.label')} value={memo} onChangeText={setMemo} editable={editable} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />
-      {errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
-      {editable && <PrimaryButton title={current ? t('common.save') : t('proplus.ui.add')} onPress={save} loading={saving} />}
-      {current && (
+      <FormInput label={t('proplus.place.memo.label')} value={draft.memo} onChangeText={(v) => set({ memo: v })} editable={controls.fieldsEditable} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      {/* 保存・削除に失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
+      {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+      {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={confirmSave} loading={flow.busy} disabled={!controls.saveEnabled} />}
+      {controls.showCalendar && (
         <>
           <SecondaryButton title={t('proplus.event.calendar.addDevice')} onPress={addToCalendar} />
           <GhostButton title={t('proplus.event.calendar.addGoogle')} tone="primary" onPress={addToGoogle} />
           <ThemedText style={pp.muted}>{t('proplus.event.calendar.copyNote')}</ThemedText>
-          {editable && <GhostButton title={t('proplus.event.delete.button')} tone="danger" onPress={remove} />}
+          {controls.showDelete && <GhostButton title={t('proplus.event.delete.button')} tone="danger" disabled={!controls.deleteEnabled} onPress={remove} />}
         </>
       )}
     </ScrollView>

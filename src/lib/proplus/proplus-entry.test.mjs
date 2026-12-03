@@ -165,9 +165,11 @@ test('地図の長押し：Pro+ の時だけ受け付け、長押しだけでは
   ok(/function registerDraft\(\)[\s\S]*?router\.push\(\{ pathname: '\/proplus\/place-edit', params: \{ lat: coordText\(d\.lat\), lng: coordText\(d\.lng\) \} \}\)/.test(map));
   ok(!/apply\(/.test(map), '地図の画面は保存しない');
   const edit = read('src/app/proplus/place-edit.tsx');
-  ok(/onLongPress=\{editable \? pickOnMap : undefined\}/.test(edit));
-  // 地図で選んだ座標の種類は増やさない（'manual'）
-  ok(/function pickOnMap[\s\S]*?setCoordSource\('manual'\)/.test(edit));
+  // 単位3：書けるかは core の `controls.fieldsEditable`（`placeFormControls`）・下書きは core の `applyPlaceDraftPatch` を通す
+  ok(/onLongPress=\{controls\.fieldsEditable \? pickOnMap : undefined\}/.test(edit));
+  // 地図で選んだ座標の種類は増やさない（'manual'）。座標と種類は core の `pickedCoordPatch` が組む
+  ok(/function pickOnMap[\s\S]*?set\(pickedCoordPatch\(c\)\)/.test(edit));
+  ok(/export function pickedCoordPatch[\s\S]*?coordSource: 'manual'/.test(read('src/lib/proplus/places-screen-core.ts')));
   ok(/export type CoordSource = 'device_gps' \| 'manual';/.test(read('src/lib/proplus/places-core.ts')));
 });
 

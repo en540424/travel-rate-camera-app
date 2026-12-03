@@ -50,6 +50,9 @@ export const FROZEN_HOOK_PATHS = [
   'src/hooks/use-attachment-image-add.ts',
   'src/hooks/use-open-attachment-url.ts',
   'src/hooks/attachment-file-uri.ts',
+  // 予定・場所の編集（単位3）：端末のカレンダー・Google への追加・現在地を取る流れ（判断は events-screen-core・places-screen-core の純粋関数）
+  'src/hooks/use-event-calendar.ts',
+  'src/hooks/use-place-location.ts',
 ];
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

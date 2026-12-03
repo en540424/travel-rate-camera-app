@@ -984,7 +984,7 @@ test('静的：入口（_layout・index）と型：2画面の Stack.Screen・ま
   }
   // 共有の4ファイルは「リマインダーの登録」以外を変えていない（規則の本体は同じ）
   const sources = read('src/lib/proplus/proplus-static-sources.mjs');
-  assert.match(sources, /export const FLOW_SCREEN_PREFIXES = \['notes', 'lists', 'reminders', 'attachments'\];/);
+  assert.match(sources, /export const FLOW_SCREEN_PREFIXES = \['notes', 'lists', 'reminders', 'attachments', 'event-edit', 'place-edit'\];/);
   assert.equal(read('src/hooks/use-now.ts').includes('use-apply-flow'), false);
 });
 

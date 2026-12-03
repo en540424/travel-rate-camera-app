@@ -29,6 +29,19 @@ const FLOWT = `${T}/screen-flow-core.test.mjs`;
 const FHOOK = 'src/hooks/use-apply-flow.ts';
 const STATIC = `${T}/proplus-static-sources.mjs`;
 const STATICT = `${T}/proplus-screens-static.test.mjs`;
+// 単位3：予定・場所の編集の画面（流れの型へ）の変異
+const U3C = `${T}/edit-screen-common-core.ts`;
+const U3E = `${T}/events-screen-core.ts`;
+const U3EO = `${T}/events-ops-core.ts`;
+const U3P = `${T}/places-screen-core.ts`;
+const U3PO = `${T}/places-ops-core.ts`;
+const U3EDIT = 'src/app/proplus/event-edit.tsx';
+const U3PEDIT = 'src/app/proplus/place-edit.tsx';
+const U3ET = `${T}/events-screen-core.test.mjs`;
+const U3PT = `${T}/places-screen-core.test.mjs`;
+const U3AT = `${T}/attachments-screen-core.test.mjs`;
+const ENTRYT = `${T}/proplus-entry.test.mjs`;
+const GX18G3B = 'src/utils/format-g3b.test.mjs';
 
 // W-18 横断検索（PP-08）の変異
 const SEARCHC = `${T}/proplus-search-core.ts`;
@@ -410,6 +423,89 @@ const MUTANTS = [
   { id: "U1-44 大きさ（検品の 1-5 a）：一覧が sizeMb を formatDisplayNumberText を通さずに出す", file: "src/app/proplus/attachments.tsx", find: "{ mb: formatDisplayNumberText(row.sizeMb) }", replace: "{ mb: row.sizeMb }", tests: ["src/utils/format-g3b.test.mjs"] },
   { id: "U1-45 大きさ（検品の 1-5 b）：詳細が sizeMb を formatDisplayNumberText を通さずに出す", file: "src/app/proplus/attachments-detail.tsx", find: "{ mb: formatDisplayNumberText(detail.sizeMb) }", replace: "{ mb: detail.sizeMb }", tests: ["src/utils/format-g3b.test.mjs"] },
   { id: "U1-46 大きさ（検品の 1-5 c）：画面が formatMegabytes を直に呼ぶ", file: "src/app/proplus/attachments.tsx", find: "{ mb: formatDisplayNumberText(row.sizeMb) }", replace: "{ mb: formatMegabytes(row.attachment.byteSize ?? 0) }", tests: ["src/utils/format-g3b.test.mjs"] },
+  // 単位3：予定・場所の編集の画面を「操作の流れ」の型へ（共通の状態・予定・場所・検索の行き先・画面の配線・静的な規則）
+  { id: "U3-01 共通の状態：hidden を返さない（公開しない時も画面を出す）", file: U3C, find: "if (i.access === 'hidden') return { kind: 'hidden' };", replace: "", tests: [U3ET, U3PT] },
+  { id: "U3-02 共通の状態：読み込み中を見ない（失効した利用者が一時的に upsell に見える）", file: U3C, find: "if (i.loadStatus.status === 'loading') return { kind: 'loading' };", replace: "", tests: [U3ET, U3PT] },
+  { id: "U3-03 共通の状態：読み込めない理由を固定の値にする", file: U3C, find: "return { kind: 'blocked', reason: i.loadStatus.reason };", replace: "return { kind: 'blocked', reason: 'invalid' };", tests: [U3ET, U3PT] },
+  { id: "U3-04 共通の状態：削除の途中（PX-06）で止めない", file: U3C, find: "if (i.deleteIncomplete) return { kind: 'blocked', reason: 'read_error' };", replace: "", tests: [U3ET, U3PT] },
+  { id: "U3-05 共通の状態：削除の途中の理由を別の値にする", file: U3C, find: "if (i.deleteIncomplete) return { kind: 'blocked', reason: 'read_error' };", replace: "if (i.deleteIncomplete) return { kind: 'blocked', reason: 'invalid' };", tests: [U3ET, U3PT] },
+  { id: "U3-06 共通の状態：upsell を見ない（Pro+ でない人にフォームの入口を渡す）", file: U3C, find: "if (i.access === 'upsell') return { kind: 'upsell' };", replace: "", tests: [U3ET, U3PT] },
+  { id: "U3-07 共通の状態：見るだけの人も書けることにする", file: U3C, find: "proPlusCapability(i.access, kind).edit && canApplyProPlusOp(i.access, i.loadStatus)", replace: "true", tests: [U3ET, U3PT] },
+  { id: "U3-08 共通の状態：保存の結果が分からない間も編集できる", file: U3C, find: "editable: canWrite && !i.saveUnknown,", replace: "editable: canWrite,", tests: [U3ET, U3PT] },
+  { id: "U3-09 共通の状態：見るだけの人にも「保存の結果が分からない」の案内を出す", file: U3C, find: "notice: canWrite && i.saveUnknown ? 'saveUnknown' : null", replace: "notice: i.saveUnknown ? 'saveUnknown' : null", tests: [U3ET, U3PT] },
+  { id: "U3-10 共通の状態：理由の案内の文を別のキーにする", file: U3C, find: "{ saveUnknown: 'proplus.notes.saveUnknown' }", replace: "{ saveUnknown: 'proplus.notes.saveUnknownGone' as MessageKey }", tests: [U3ET] },
+  { id: "U3-11 共通：開いた時の旅行でなく、今の使用中の旅行を使う", file: U3C, find: "return pinned ?? activeTripId;", replace: "return activeTripId ?? pinned;", tests: [U3ET] },
+  { id: "U3-12 共通：旅行を持たない項目にも他の旅行の案内を出す", file: U3C, find: "if (args.formTripId === null || args.activeTripId === args.formTripId) return null;", replace: "if (args.activeTripId === args.formTripId) return null;", tests: [U3ET, U3PT] },
+  { id: "U3-13 共通：使用中の旅行と同じでも他の旅行の案内を出す", file: U3C, find: "args.formTripId === null || args.activeTripId === args.formTripId", replace: "args.formTripId === null", tests: [U3ET, U3PT] },
+  { id: "U3-14 共通：名前が空白だけでも名前を出す", file: U3C, find: "name !== null && name.trim() !== '' ? name : null", replace: "name", tests: [U3ET] },
+  { id: "U3-15 予定の状態：削除の保存の間に予定が消えたらフォームを外す（失敗の理由が消える）", file: U3E, find: "(isLive(e) || i.deleting)", replace: "isLive(e)", tests: [U3ET] },
+  { id: "U3-16 予定の状態：消えた id を空の追加フォームにする（元の不具合）", file: U3E, find: "if (!cur) return { kind: 'notFound' };", replace: "if (!cur) return { kind: 'form', mode: 'create', tripId: i.tripId ?? 0, editable: true, notice: null };", tests: [U3ET] },
+  { id: "U3-17 予定の状態：他の旅行の予定を使用中の旅行で開く", file: U3E, find: "tripId: cur.tripId, editable: gate.editable", replace: "tripId: i.tripId ?? cur.tripId, editable: gate.editable", tests: [U3ET] },
+  { id: "U3-18 予定の状態：見るだけの人の追加の入口を denied にしない", file: U3E, find: "if (!gate.canWrite) return { kind: 'denied' };", replace: "", tests: [U3ET] },
+  { id: "U3-19 予定の状態：保存の結果が分からない間の追加の入口を止めない", file: U3E, find: "if (gate.notice !== null) return { kind: 'writeBlocked', notice: gate.notice };", replace: "", tests: [U3ET] },
+  { id: "U3-20 予定の状態：旅行が無い時の追加を noTrip で止めない（旅行 null で保存へ進む）", file: U3E, find: "if (i.tripId === null) return { kind: 'noTrip' };", replace: "", tests: [U3ET] },
+  { id: "U3-21 予定の入力：終日でも終了の時刻を入れる", file: U3E, find: "draft.allDay || !draft.endTime.trim() ? null", replace: "!draft.endTime.trim() ? null", tests: [U3ET] },
+  { id: "U3-22 予定の入力：時間帯の前後の空白を除かない", file: U3E, find: "tz: draft.tz.trim(),", replace: "tz: draft.tz,", tests: [U3ET] },
+  { id: "U3-23 予定の入力：日付の前後の空白を除かない", file: U3E, find: "`${draft.date.trim()}T${draft.time.trim()}`", replace: "`${draft.date}T${draft.time.trim()}`", tests: [U3ET] },
+  { id: "U3-24 旅行の期間：使用中でない旅行の予定にも使用中の旅行の期間を当てる", file: U3E, find: "trip && trip.id === args.formTripId", replace: "trip", tests: [U3ET] },
+  { id: "U3-25 旅行の期間：開始の日付を時刻つきのまま渡す", file: U3E, find: "startDate: trip.started_at?.slice(0, 10) ?? null", replace: "startDate: trip.started_at ?? null", tests: [U3ET] },
+  { id: "U3-26 重複の確認：編集中の予定自身を除かない", file: U3E, find: "eventFormInput(args.draft, args.tripId), args.eventId ?? undefined)", replace: "eventFormInput(args.draft, args.tripId), undefined)", tests: [U3ET] },
+  { id: "U3-27 警告：保存の core の警告を返さない", file: U3E, find: "return v.ok ? v.warnings : [];", replace: "return [];", tests: [U3ET] },
+  { id: "U3-28 部品：保存中でも保存を押せる", file: U3E, find: "saveEnabled: a.editable && !a.busy,", replace: "saveEnabled: a.editable,", tests: [U3ET] },
+  { id: "U3-29 部品：追加の画面にも削除を出す", file: U3E, find: "showDelete: a.mode === 'edit' && a.editable,", replace: "showDelete: a.mode === 'edit',", tests: [U3ET] },
+  { id: "U3-30 部品：追加の画面にもカレンダーへの追加を出す", file: U3E, find: "showCalendar: a.mode === 'edit',", replace: "showCalendar: true,", tests: [U3ET] },
+  { id: "U3-31 場所のチップ：選んでいる別の旅行の場所を出さない", file: U3E, find: "(p.tripId === tripId || p.id === selectedPlaceId)", replace: "(p.tripId === tripId)", tests: [U3ET] },
+  { id: "U3-32 カレンダー：使えない・失敗の案内を出さない（error だけ）", file: U3E, find: "if (status === 'unavailable' || status === 'error') return", replace: "if (status === 'error') return", tests: [U3ET] },
+  { id: "U3-33 下書き：日付の引数を既存の予定にも使う", file: U3E, find: "return eventId === null && dateParam && DATE_PARAM.test(dateParam) ? dateParam : null;", replace: "return dateParam && DATE_PARAM.test(dateParam) ? dateParam : null;", tests: [U3ET] },
+  { id: "U3-34 下書き：見るだけの時も入力で値が変わる", file: U3E, find: "return fieldsEditable ? { ...draft, ...patch } : draft;", replace: "return { ...draft, ...patch };", tests: [U3ET] },
+  { id: "U3-35 操作：予定の更新を追加として保存する", file: U3EO, find: "eventId === null ? proPlusOps.addEvent(s, input, c, tripRange) : proPlusOps.updateEvent(s, eventId, input, c, tripRange)", replace: "proPlusOps.addEvent(s, input, c, tripRange)", tests: [U3ET] },
+  { id: "U3-36 操作：旅行の期間（警告）を core へ渡さない", file: U3EO, find: "proPlusOps.addEvent(s, input, c, tripRange) :", replace: "proPlusOps.addEvent(s, input, c) :", tests: [U3ET] },
+  { id: "U3-37 操作：削除が添付のファイルの一覧を落とす", file: U3EO, find: "return (s: ProPlusStateV2, c: OpContext) => proPlusOps.deleteEvent(s, eventId, c);", replace: "return (s: ProPlusStateV2, c: OpContext) => { const r = proPlusOps.deleteEvent(s, eventId, c); return r.ok ? { ...r, removedAttachmentPaths: [] } : r; };", tests: [U3ET] },
+  { id: "U3-38 場所の状態：記録の旅行でなく開いた時の旅行を優先する", file: U3P, find: "tripId: i.linkTripId ?? i.tripId, editable: true", replace: "tripId: i.tripId ?? i.linkTripId, editable: true", tests: [U3PT] },
+  { id: "U3-39 場所の状態：削除の保存の間に場所が消えたらフォームを外す", file: U3P, find: "(isLive(p) || i.deleting)", replace: "isLive(p)", tests: [U3PT] },
+  { id: "U3-40 場所の状態：消えた id を空の追加フォームにする（元の不具合）", file: U3P, find: "if (!cur) return { kind: 'notFound' };", replace: "if (!cur) return { kind: 'form', mode: 'create', tripId: i.tripId, editable: true, notice: null };", tests: [U3PT] },
+  { id: "U3-41 場所の状態：他の旅行の場所を使用中の旅行で開く（旅行の無い場所も付け替える）", file: U3P, find: "tripId: cur.tripId, editable: gate.editable", replace: "tripId: cur.tripId ?? i.tripId, editable: gate.editable", tests: [U3PT] },
+  { id: "U3-42 場所の状態：見るだけの人の追加の入口を denied にしない", file: U3P, find: "if (!gate.canWrite) return { kind: 'denied' };", replace: "", tests: [U3PT] },
+  { id: "U3-43 場所の入口：既存の場所の入口でも座標・記録・旅行の引数を読む", file: U3P, find: "linkTripId: isNew && params.tripId != null", replace: "linkTripId: params.tripId != null", tests: [U3PT] },
+  { id: "U3-44 場所の座標：地図で選んだ座標の種類を device_gps にする", file: U3P, find: "return { lat: coordText(c.lat), lng: coordText(c.lng), coordSource: 'manual' };", replace: "return { lat: coordText(c.lat), lng: coordText(c.lng), coordSource: 'device_gps' };", tests: [U3PT] },
+  { id: "U3-45 場所の入力：座標の種類が無ければ null のまま保存する", file: U3P, find: "coordSource: draft.coordSource ?? 'manual', tripId", replace: "coordSource: draft.coordSource, tripId", tests: [U3PT] },
+  { id: "U3-46 場所の下書き：地図で選んだ地点を既存の場所の座標へ上書きする", file: U3P, find: "lat: place?.lat != null ? String(place.lat) : picked ? coordText(picked.lat) : '',", replace: "lat: picked ? coordText(picked.lat) : place?.lat != null ? String(place.lat) : '',", tests: [U3PT] },
+  { id: "U3-47 場所の地図：ほかの旅行の場所のピンも出す", file: U3P, find: "p.id !== excludeId && p.tripId === tripId && hasCoordinate(p)", replace: "p.id !== excludeId && hasCoordinate(p)", tests: [U3PT] },
+  { id: "U3-48 場所の下書き：触れない時も入力で値が変わる", file: U3P, find: "return fieldsEditable ? { ...draft, ...patch } : draft;", replace: "return { ...draft, ...patch };", tests: [U3PT] },
+  { id: "U3-49 現在地：許可されなかった時の題を取れなかった時と同じにする", file: U3P, find: "title: r.status === 'denied' ? 'proplus.ui.location.denied.title' : 'proplus.ui.location.failed.title',", replace: "title: 'proplus.ui.location.failed.title',", tests: [U3PT] },
+  { id: "U3-50 部品：追加の画面にも記録の紐付けの欄を出す", file: U3P, find: "showRecords: a.mode === 'edit',", replace: "showRecords: true,", tests: [U3PT] },
+  { id: "U3-51 場所の操作：記録の紐付けの成功の値を紐付けの結果にする（追加した場所の id を失う）", file: U3PO, find: "{ ok: true as const, state: link.state, value: added.value }", replace: "{ ok: true as const, state: link.state, value: link.value as never }", tests: [U3PT] },
+  { id: "U3-52 場所の操作：追加の保存に記録の紐付けを含めない", file: U3PO, find: "{ ok: true as const, state: link.state, value: added.value }", replace: "{ ok: true as const, state: added.state, value: added.value }", tests: [U3PT] },
+  { id: "U3-53 場所の操作：記録を紐付けない追加でも紐付けを呼ぶ", file: U3PO, find: "if (!added.ok || linkHistoryId === null) return added;", replace: "if (!added.ok) return added;", tests: [U3PT] },
+  { id: "U3-54 場所の操作：紐付けの付け外しを逆にする", file: U3PO, find: "linkedIds.has(historyId) ? null : placeId", replace: "linkedIds.has(historyId) ? placeId : null", tests: [U3PT] },
+  { id: "U3-55 場所の操作：場所の削除が予定の削除を呼ぶ", file: U3PO, find: "proPlusOps.deletePlace(s, placeId, c)", replace: "proPlusOps.deleteEvent(s, placeId, c)", tests: [U3PT] },
+  { id: "U3-56 検索：予定の行を押せない行に戻す", file: SCOREC, find: "case 'events': return { kind: 'route', pathname: '/proplus/event-edit', params: { id: key } };", replace: "case 'events': return { kind: 'none' };", tests: [SCORET, U3AT] },
+  { id: "U3-57 検索：場所の行を押せない行に戻す", file: SCOREC, find: "case 'places': return { kind: 'route', pathname: '/proplus/place-edit', params: { id: key } };", replace: "case 'places': return { kind: 'none' };", tests: [SCORET, U3AT] },
+  { id: "U3-58 検索：予定の行き先を予定の一覧にする", file: SCOREC, find: "pathname: '/proplus/event-edit', params: { id: key }", replace: "pathname: '/proplus/schedule', params: { id: key }", tests: [SCORET, U3AT] },
+  { id: "U3-59 検索：場所の行き先に id を渡さない", file: SCOREC, find: "pathname: '/proplus/place-edit', params: { id: key }", replace: "pathname: '/proplus/place-edit', params: {}", tests: [SCORET, U3AT] },
+  { id: "U3-60 画面（予定）：保存の入口の確かめ（saveEnabled）を外す", file: U3EDIT, find: "function commit() {\n    if (!controls.saveEnabled) return;\n", replace: "function commit() {\n", tests: [STATICT, U3ET] },
+  { id: "U3-61 画面（予定）：追加の旅行の確かめ（requireTripId）を外す", file: U3EDIT, find: "{ leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null }", replace: "{ leaveOnSuccess: true, requireTripId: null }", tests: [U3ET] },
+  { id: "U3-62 画面（予定）：削除を intent: 'delete' で流さない", file: U3EDIT, find: "{ leaveOnSuccess: true, intent: 'delete' }", replace: "{ leaveOnSuccess: true }", tests: [U3ET, STATICT] },
+  { id: "U3-63 画面（予定）：戻り先を地図にする", file: U3EDIT, find: "const flow = useApplyFlow({ fallback: '/proplus/schedule' });", replace: "const flow = useApplyFlow({ fallback: '/proplus/map' });", tests: [U3ET] },
+  { id: "U3-64 画面（予定）：見つかりませんの案内を出さない", file: U3EDIT, find: "<Notice tone=\"danger\">{t('proplus.event.error.notFound')}</Notice>", replace: "", tests: [U3ET] },
+  { id: "U3-65 画面（予定）：開いた時の旅行に固定しない（使用中の旅行が変わると別の旅行へ保存する）", file: U3EDIT, find: "if (openedTripId === null && activeTripId !== null) setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));", replace: "", tests: [STATICT, U3ET] },
+  { id: "U3-66 画面（予定）：警告の案内を押すたびに出す", file: U3EDIT, find: "warnings.length > 0 && warnGate.current.tap()", replace: "warnings.length > 0", tests: [U3ET] },
+  { id: "U3-67 画面（予定）：他の旅行の予定の名前の案内を出さない", file: U3EDIT, find: "otherTrip.name !== null ? t('proplus.event.edit.otherTrip', { name: otherTrip.name }) : t('proplus.event.edit.otherTripUnknown')", replace: "t('proplus.event.edit.otherTripUnknown')", tests: [U3ET] },
+  { id: "U3-68 画面（予定）：予定を開き直してもフォームを作り直さない", file: U3EDIT, find: "key={id ?? 'new'}", replace: "", tests: [U3ET] },
+  { id: "U3-69 画面（場所）：保存の入口の確かめ（saveEnabled）を外す", file: U3PEDIT, find: "function save() {\n    if (!controls.saveEnabled) return;\n", replace: "function save() {\n", tests: [STATICT, U3PT] },
+  { id: "U3-70 画面（場所）：追加の旅行の確かめ（requireTripId）を外す", file: U3PEDIT, find: "{ leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null }", replace: "{ leaveOnSuccess: true, requireTripId: null }", tests: [U3PT] },
+  { id: "U3-71 画面（場所）：削除を intent: 'delete' で流さない", file: U3PEDIT, find: "{ leaveOnSuccess: true, intent: 'delete' }", replace: "{ leaveOnSuccess: true }", tests: [U3PT, STATICT] },
+  { id: "U3-72 画面（場所）：戻り先を予定の一覧にする", file: U3PEDIT, find: "const flow = useApplyFlow({ fallback: '/proplus/map' });", replace: "const flow = useApplyFlow({ fallback: '/proplus/schedule' });", tests: [U3PT] },
+  { id: "U3-73 画面（場所）：見つかりませんの案内を出さない", file: U3PEDIT, find: "<Notice tone=\"danger\">{t('proplus.place.error.notFound')}</Notice>", replace: "", tests: [U3PT] },
+  { id: "U3-74 画面（場所）：地図の長押しを見るだけの人にも受け付ける", file: U3PEDIT, find: "onLongPress={controls.fieldsEditable ? pickOnMap : undefined}", replace: "onLongPress={pickOnMap}", tests: [U3PT, ENTRYT] },
+  { id: "U3-75 画面（場所）：現在地の座標の桁を変える（GX-18 の許可の1行）", file: U3PEDIT, find: "lat: outcome.lat.toFixed(6), lng: outcome.lng.toFixed(6)", replace: "lat: outcome.lat.toFixed(5), lng: outcome.lng.toFixed(6)", tests: [U3PT, GX18G3B] },
+  { id: "U3-76 画面（場所）：現在地の座標の種類を manual にする", file: U3PEDIT, find: "coordSource: 'device_gps' });", replace: "coordSource: 'manual' });", tests: [U3PT] },
+  { id: "U3-77 画面（場所）：開いた時の旅行に固定しない", file: U3PEDIT, find: "if (openedTripId === null && activeTripId !== null) setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));", replace: "", tests: [STATICT, U3PT] },
+  { id: "U3-78 画面（場所）：追加の画面にも他の旅行の案内を出す", file: U3PEDIT, find: "formTripId: mode === 'edit' ? tripId : null", replace: "formTripId: tripId", tests: [U3PT] },
+  { id: "U3-79 hook（現在地）：結果を core の判断（locationOutcome）を通さず渡す", file: "src/hooks/use-place-location.ts", find: "void getCurrentLocation().then((r) => done(locationOutcome(r)));", replace: "void getCurrentLocation().then((r) => done(r as never));", tests: [STATICT] },
+  { id: "U3-80 hook（カレンダー）：外へ出る関数を足す（hook の本文の固定）", file: "src/hooks/use-event-calendar.ts", find: "import { addToDeviceCalendar, openExternalUrl } from '@/lib/proplus/device-services';", replace: "import { addToDeviceCalendar, openExternalUrl, getCurrentLocation } from '@/lib/proplus/device-services';", tests: [STATICT] },
+  { id: "U3-81 静的な規則：予定の画面を操作の流れの規則の対象から外す", file: STATIC, find: "'attachments', 'event-edit', 'place-edit']", replace: "'attachments', 'place-edit']", tests: [STATICT, REMV] },
+  { id: "U3-82 静的な規則：場所の画面を操作の流れの規則の対象から外す", file: STATIC, find: "'attachments', 'event-edit', 'place-edit']", replace: "'attachments', 'event-edit']", tests: [STATICT, REMV] },
 ];
 
 const only = process.argv[2];

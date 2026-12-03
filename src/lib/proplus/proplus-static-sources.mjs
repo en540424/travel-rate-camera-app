@@ -83,7 +83,7 @@ export function readsResultOk(code) {
  * （足し忘れても、`use-apply-flow` を import している `src/app/proplus/*.tsx` は `flowScreenPaths()` が自動で拾う）。
  * 同じ関数（`proplusScreenViolations`）を全部へ当てる。
  */
-export const FLOW_SCREEN_PREFIXES = ['notes', 'lists', 'reminders', 'attachments'];
+export const FLOW_SCREEN_PREFIXES = ['notes', 'lists', 'reminders', 'attachments', 'event-edit', 'place-edit'];
 
 /** @returns {string[]} 規則を当てる画面の repo 相対のパス（`src/app/proplus/<prefix>*.tsx` と、`use-apply-flow` を import している画面） */
 export function flowScreenPaths() {
@@ -415,6 +415,18 @@ export const ATTACHMENT_ALLOW_PATHS = [
 ];
 
 /**
+ * 予定・場所の編集（単位3）の画面・hook のうち、許可リストと識別子の規則を当てるファイル（`SEARCH_IMPORT_ALLOW` に1つずつ載せる）。
+ * この2画面は端末のカレンダー・Google・現在地を使うが、外のアプリ・端末の機能へ出る入口は2つの hook（`use-event-calendar.ts`・`use-place-location.ts`）だけ
+ * （画面は `device-services` から `deviceTimeZone`〈端末の時間帯を読むだけ〉しか取り出せない。`Linking`・`expo-location`・`expo-calendar` は誰も取り出さない）
+ */
+export const EDIT_ALLOW_PATHS = [
+  'src/app/proplus/event-edit.tsx',
+  'src/app/proplus/place-edit.tsx',
+  'src/hooks/use-event-calendar.ts',
+  'src/hooks/use-place-location.ts',
+];
+
+/**
  * 横断検索の画面と、記録のメモの hook の **import の許可リスト**（repo 相対のパス → モジュール → 取り出してよい名前）。
  * 足す時は、足す理由（外へ出ない・書かない）を確かめてからここへ足す（足さないと静的テストが落ちる）。`react-native` からは `ScrollView`・`View` だけ
  * （`Linking` は取り出せない）、`expo-router` からは `router` だけ。`expo-web-browser`・`expo-clipboard`・`expo-sharing` などはモジュールごと許可していない
@@ -543,5 +555,65 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/db/queries/history-search': ['HISTORY_MEMO_LIMIT_DEFAULT', 'selectHistoryMemoHits', 'HistoryMemoHit'],
     '@/lib/proplus/proplus-search-core': ['searchNeedle'],
     '@/lib/proplus/search-screen-core': ['createLatestGate', 'resolveHistorySearch', 'shouldSearchHistory', 'HistoryDone', 'HistorySearchState'],
+  },
+  // 予定・場所の編集（単位3）：画面と、端末の機能へ出る2つの hook（`EDIT_ALLOW_PATHS`）
+  'src/app/proplus/event-edit.tsx': {
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'Notice', 'pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/FormInput': ['FormInput'],
+    '@/components/ui/GhostButton': ['GhostButton'],
+    '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-event-calendar': ['useEventCalendar'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/device-services': ['deviceTimeZone'],
+    '@/lib/proplus/edit-screen-common-core': ['editOtherTripNotice', 'EDIT_WRITE_NOTICE_KEYS', 'pinOpenedTripId', 'EditWriteNotice'],
+    '@/lib/proplus/events-ops-core': ['buildRemoveEventOp', 'buildSaveEventOp'],
+    '@/lib/proplus/events-screen-core': ['applyEventDraftPatch', 'calendarAlertFor', 'duplicateParams', 'eventCalendarRequest', 'eventDuplicate', 'eventFormControls', 'eventLastTz', 'eventPlaceChoices', 'eventSaveWarnings', 'eventTripRange', 'GOOGLE_CALENDAR_FAILED_KEY', 'liveEventById', 'openEventDraft', 'resolveEventEdit', 'todayLocalDate', 'EventDraft'],
+    '@/lib/proplus/screen-flow-core': ['createTapGate'],
+    '@/lib/proplus/trip-events-core': ['EVENT_KIND_KEYS', 'EVENT_KINDS'],
+    '@/stores/trip-store': ['useTripStore'],
+    'expo-router': ['router', 'useLocalSearchParams'],
+    react: ['useRef', 'useState'],
+    'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
+  },
+  'src/app/proplus/place-edit.tsx': {
+    '@/components/proplus/map-canvas': ['MapCanvas'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'Notice', 'pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/FormInput': ['FormInput'],
+    '@/components/ui/GhostButton': ['GhostButton'],
+    '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-place-location': ['usePlaceLocation'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/hooks/use-trip-records': ['useTripRecords'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/edit-screen-common-core': ['editOtherTripNotice', 'EDIT_WRITE_NOTICE_KEYS', 'pinOpenedTripId', 'EditWriteNotice'],
+    '@/lib/proplus/places-ops-core': ['buildRemovePlaceOp', 'buildSavePlaceOp', 'buildToggleLinkOp'],
+    '@/lib/proplus/places-screen-core': ['applyPlaceDraftPatch', 'chosenCoord', 'coordNoteKey', 'linkRecordOf', 'livePlaceById', 'manualCoordPatch', 'openPlaceDraft', 'parsePlaceEntryParams', 'pickedCoordPatch', 'placeDraftPin', 'placeFormControls', 'placeLinkedHistoryIds', 'placeOtherPins', 'PLACE_RECORD_CHIPS_MAX', 'resolvePlaceEdit', 'PlaceDraft'],
+    '@/stores/trip-store': ['useTripStore'],
+    '@/utils/format': ['formatHomeAmount'],
+    'expo-router': ['useLocalSearchParams'],
+    react: ['useState'],
+    'react-native': ['Alert', 'ScrollView', 'View'],
+  },
+  'src/hooks/use-event-calendar.ts': {
+    '@/lib/proplus/device-services': ['addToDeviceCalendar', 'openExternalUrl'],
+    '@/lib/proplus/events-screen-core': ['CalendarOutcomeStatus'],
+    '@/lib/proplus/trip-events-core': ['CalendarPayload'],
+    react: ['useCallback'],
+  },
+  'src/hooks/use-place-location.ts': {
+    '@/lib/proplus/device-services': ['getCurrentLocation'],
+    '@/lib/proplus/places-screen-core': ['locationOutcome', 'LocationOutcome'],
+    react: ['useCallback'],
   },
 };

@@ -82,4 +82,17 @@ export const FROZEN_HOOK_BODIES = {
     "import { proPlusPlatform } from '@/lib/proplus/proplus-storage';",
     "export function attachmentFileUri(relPath: string | null): string | null { return proPlusPlatform.attachmentsEnabled ? resolveAttachmentAbsPath(proPlusPlatform.layout, relPath) : null; }",
   ],
+  "src/hooks/use-event-calendar.ts": [
+    "import { useCallback } from 'react';",
+    "import { addToDeviceCalendar, openExternalUrl } from '@/lib/proplus/device-services';",
+    "import type { CalendarOutcomeStatus } from '@/lib/proplus/events-screen-core';",
+    "import type { CalendarPayload } from '@/lib/proplus/trip-events-core';",
+    "export function useEventCalendar() { const addToDevice = useCallback((payload: CalendarPayload, done: (status: CalendarOutcomeStatus) => void): void => { void addToDeviceCalendar(payload).then((r) => done(r.status)); }, []); const addToGoogle = useCallback((url: string, done: (opened: boolean) => void): void => { void openExternalUrl(url).then((opened) => done(opened)); }, []); return { addToDevice, addToGoogle }; }",
+  ],
+  "src/hooks/use-place-location.ts": [
+    "import { useCallback } from 'react';",
+    "import { getCurrentLocation } from '@/lib/proplus/device-services';",
+    "import { locationOutcome, type LocationOutcome } from '@/lib/proplus/places-screen-core';",
+    "export function usePlaceLocation() { const locate = useCallback((done: (outcome: LocationOutcome) => void): void => { void getCurrentLocation().then((r) => done(locationOutcome(r))); }, []); return { locate }; }",
+  ],
 };

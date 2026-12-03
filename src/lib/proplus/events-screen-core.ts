@@ -1,0 +1,228 @@
+/**
+ * PP-02 予定の編集の画面（`app/proplus/event-edit.tsx`）の純粋関数（React・expo・辞書の値に依らない。`node --test` で検証）。
+ * メモ・リマインダー・添付の編集の画面（`notes-screen-core.ts` など）と同じ「操作の流れ」の型（`useApplyFlow`）に乗せるための、状態の決め・下書き・入力の組み立て。
+ *
+ * 今までの画面（`apply` を直接呼ぶ）からの変更点は2つだけ：
+ * - **消えた id（削除済み・古い検索結果）を開くと `notFound`**（今までは「使用中の旅行への追加フォーム」になっていた）
+ * - 追加は**開いた時の旅行**へ保存する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。他の旅行の予定を id で直接開いた時は、その旅行の名前を出す
+ * 予定の保存・削除・値（`trip-events-core`・engine・保存の形）は今までと同じ。入力の組み立て（`eventFormInput`）は今までの画面の式のまま
+ * （`events-screen-core.test.mjs` が、昔の式を写して同じ結果になることを確かめる）。
+ */
+import type { MessageKey, TypedTranslator } from '@/i18n';
+
+import { resolveEditGate, type EditWriteNotice } from './edit-screen-common-core';
+import type { ProPlusAccess } from './proplus-access-core';
+import { isLive, type ProPlusBlockedReason, type ProPlusLoadStatus } from './proplus-v2-core';
+import type { Place } from './places-core';
+import {
+  findDuplicate, googleCalendarUrl, toCalendarPayload, validateEventInput,
+  type CalendarPayload, type EventInput, type EventKind, type TripEvent,
+} from './trip-events-core';
+
+// ─── 画面の状態 ────────────────────────────────────────────────────────────────────
+
+export type EventEditState =
+  | { kind: 'hidden' } | { kind: 'loading' } | { kind: 'blocked'; reason: ProPlusBlockedReason } | { kind: 'upsell' }
+  /** 追加は旅行が要る（使用中の旅行が無い）。旅行を選ぶ案内を出す */
+  | { kind: 'noTrip' }
+  /** `id` を渡した時に予定が無い（削除された・別の端末で消えた）。空の追加フォームにしない */
+  | { kind: 'notFound' }
+  /** 見るだけの利用者が追加の画面を直接開いた（ディープリンク）。**旅行の有無より先に判定する**。フォームを出さず、閲覧のみの案内だけ */
+  | { kind: 'denied' }
+  /** 書ける人が追加の画面を開いたが、保存の結果が分からない間は書き込みが止まっている。入力欄の無い空のフォームを出さず、理由の案内だけ */
+  | { kind: 'writeBlocked'; notice: EditWriteNotice }
+  /** `tripId`：追加は開いた時の旅行・編集はその予定自身の旅行 */
+  | { kind: 'form'; mode: 'create' | 'edit'; tripId: number; editable: boolean; notice: EditWriteNotice | null };
+
+export type EventEditInput = {
+  access: ProPlusAccess;
+  loadStatus: ProPlusLoadStatus;
+  deleteIncomplete: boolean;
+  saveUnknown: boolean;
+  /** 開いた時に固定した旅行（`pinOpenedTripId` の結果。使用中の旅行を直接渡さない） */
+  tripId: number | null;
+  eventId: string | null;
+  events: readonly TripEvent[];
+  /** この予定の削除を保存している最中。保存の途中で予定は一度「無い」状態になるので、削除済みの行も同じ予定として扱い、フォームを保つ（失敗した時の理由が消えない） */
+  deleting: boolean;
+};
+
+export function resolveEventEdit(i: EventEditInput): EventEditState {
+  const gate = resolveEditGate('event', i);
+  if (gate.kind !== 'open') return gate;
+  if (i.eventId === null) {
+    if (!gate.canWrite) return { kind: 'denied' };
+    if (gate.notice !== null) return { kind: 'writeBlocked', notice: gate.notice };
+    if (i.tripId === null) return { kind: 'noTrip' };
+    return { kind: 'form', mode: 'create', tripId: i.tripId, editable: true, notice: null };
+  }
+  // 編集：その予定自身の旅行を使う（使用中の旅行が未選択でも開ける）。保存の結果が分からない間は、フォームを残して書けない・理由を出す
+  const cur = i.events.find((e) => e.id === i.eventId && (isLive(e) || i.deleting));
+  if (!cur) return { kind: 'notFound' };
+  return { kind: 'form', mode: 'edit', tripId: cur.tripId, editable: gate.editable, notice: gate.notice };
+}
+
+// ─── 下書き ───────────────────────────────────────────────────────────────────────
+
+export type EventDraft = {
+  title: string; kind: EventKind; allDay: boolean; date: string; time: string; endTime: string; tz: string; placeId: string | null; memo: string;
+};
+
+/** 使用中の旅行（日付の初期値だけに使う。旅行の選び直し・通貨には触れない） */
+export type TripDates = { started_at?: string | null; ended_at?: string | null };
+
+const DATE_PARAM = /^\d{4}-\d{2}-\d{2}$/;
+
+/** カレンダーで選んだ日から「予定を追加」した時の日付（`date`）。新しい予定だけ・`YYYY-MM-DD` の形の時だけ使う */
+export function parseEventDateParam(dateParam: string | undefined, eventId: string | null): string | null {
+  return eventId === null && dateParam && DATE_PARAM.test(dateParam) ? dateParam : null;
+}
+
+/** 端末の今日（現地の日付 `YYYY-MM-DD`）。時計は渡す */
+export function todayLocalDate(now: Date): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+/** この旅行の生きている予定のうち、最後に登録したもののタイムゾーン（無ければ undefined）。新しい予定のタイムゾーンの初期値 */
+export function eventLastTz(events: readonly TripEvent[], tripId: number | null): string | undefined {
+  return events.filter((e) => e.tripId === tripId && isLive(e)).at(-1)?.tz;
+}
+
+/** 生きている予定（無ければ null） */
+export function liveEventById(events: readonly TripEvent[], eventId: string | null): TripEvent | null {
+  return eventId === null ? null : events.find((e) => e.id === eventId && isLive(e)) ?? null;
+}
+
+/**
+ * フォームを開いた時の下書き。編集はその予定の値、追加は初期値（日付：カレンダーで選んだ日 → 使用中の旅行の開始日 → 今日。
+ * タイムゾーン：この旅行の最後の予定 → 端末）。**開いた後は、予定の有無に依らず下書きを保つ**（削除の保存の間に一度「無い」状態になる）
+ */
+export function openEventDraft(args: {
+  event: TripEvent | null; dateParam: string | undefined; activeTrip: TripDates | null; lastTz: string | undefined; deviceTz: string; today: string;
+}): EventDraft {
+  const cur = args.event;
+  const initialDate = parseEventDateParam(args.dateParam, cur === null ? null : cur.id);
+  return {
+    title: cur?.title ?? '',
+    kind: cur?.kind ?? 'sightseeing',
+    allDay: cur?.allDay ?? false,
+    date: cur?.startsLocal.slice(0, 10) ?? initialDate ?? args.activeTrip?.started_at?.slice(0, 10) ?? args.today,
+    time: cur && !cur.allDay ? cur.startsLocal.slice(11, 16) : '10:00',
+    endTime: cur?.endsLocal && !cur.allDay ? cur.endsLocal.slice(11, 16) : '',
+    tz: cur?.tz ?? args.lastTz ?? args.deviceTz,
+    placeId: cur?.placeId ?? null,
+    memo: cur?.memo ?? '',
+  };
+}
+
+/** 下書きを変える（入力・スイッチ・チップは全部これを通る）。**触れない時は変えない**（見るだけで、どこかの部品から値が変わらないように） */
+export function applyEventDraftPatch(draft: EventDraft, patch: Partial<EventDraft>, fieldsEditable: boolean): EventDraft {
+  return fieldsEditable ? { ...draft, ...patch } : draft;
+}
+
+// ─── 入力の組み立て（今までの画面の式のまま） ──────────────────────────────────────────
+
+/** 保存する入力。今までの画面の `buildInput` の式：終日は日付だけ・終了は終日でない時だけ・日付と時刻と tz の前後の空白は除く */
+export function eventFormInput(draft: EventDraft, tripId: number): EventInput {
+  const startsLocal = draft.allDay ? draft.date.trim() : `${draft.date.trim()}T${draft.time.trim()}`;
+  const endsLocal = draft.allDay || !draft.endTime.trim() ? null : `${draft.date.trim()}T${draft.endTime.trim()}`;
+  return {
+    tripId, kind: draft.kind, title: draft.title, startsLocal, endsLocal, tz: draft.tz.trim(), allDay: draft.allDay, placeId: draft.placeId, memo: draft.memo,
+  };
+}
+
+/** 旅行の期間（`YYYY-MM-DD`）。**予定の旅行が使用中の旅行と同じ時だけ**（別の旅行の期間で警告を出さない） */
+export function eventTripRange(args: {
+  formTripId: number; activeTrip: (TripDates & { id: number }) | null;
+}): { startDate: string | null; endDate: string | null } | undefined {
+  const trip = args.activeTrip;
+  return trip && trip.id === args.formTripId
+    ? { startDate: trip.started_at?.slice(0, 10) ?? null, endDate: trip.ended_at?.slice(0, 10) ?? null }
+    : undefined;
+}
+
+/** 同じ旅行・同じ開始・同じタイトル（表記ゆれを除く）の別の予定。保存の前の確認に使う（編集中の予定自身は除く） */
+export function eventDuplicate(args: { draft: EventDraft; tripId: number; events: readonly TripEvent[]; eventId: string | null }): TripEvent | null {
+  return findDuplicate([...args.events], eventFormInput(args.draft, args.tripId), args.eventId ?? undefined);
+}
+
+/** 重複の確認の文の値（開始は `T` を空白にして出す） */
+export function duplicateParams(dup: Pick<TripEvent, 'title' | 'startsLocal'>): { title: string; start: string } {
+  return { title: dup.title, start: dup.startsLocal.replace('T', ' ') };
+}
+
+/**
+ * 保存した後に出す警告（旅行の期間の外）。`flow.run` は結果を返さないので、保存の前に、保存と同じ検査（`validateEventInput`）で求める
+ * （保存の core が返す `warnings` と同じ）。入力に誤りがあれば空（誤りがあれば保存は失敗し、警告は出ない）
+ */
+export function eventSaveWarnings(args: {
+  draft: EventDraft; tripId: number; tripRange: { startDate: string | null; endDate: string | null } | undefined; t: TypedTranslator;
+}): string[] {
+  const v = validateEventInput(eventFormInput(args.draft, args.tripId), args.t, args.tripRange);
+  return v.ok ? v.warnings : [];
+}
+
+// ─── 部品の出し分け ───────────────────────────────────────────────────────────────────
+
+export type EventFormControls = {
+  /** 入力欄・スイッチ・チップを触れるか（見るだけ・保存の結果が分からない間は触れない） */
+  fieldsEditable: boolean;
+  /** 時刻の欄を出すか（終日でない時） */
+  showTimes: boolean;
+  showSave: boolean;
+  /** 保存の押せる・押せない：書ける・保存中でない（入力の誤りは、押した後に理由を出す＝今までと同じ） */
+  saveEnabled: boolean;
+  /** 保存ボタンの名前：編集は「保存」、追加は「追加」 */
+  saveLabel: MessageKey;
+  showDelete: boolean;
+  deleteEnabled: boolean;
+  /** 端末カレンダー・Google への追加は、編集の画面で出す（書けない人にも出す：今までと同じ。片方向のコピーで、このアプリのデータは変えない） */
+  showCalendar: boolean;
+};
+
+export function eventFormControls(a: { mode: 'create' | 'edit'; editable: boolean; busy: boolean; draft: Pick<EventDraft, 'allDay'> }): EventFormControls {
+  return {
+    fieldsEditable: a.editable,
+    showTimes: !a.draft.allDay,
+    showSave: a.editable,
+    saveEnabled: a.editable && !a.busy,
+    saveLabel: a.mode === 'edit' ? 'common.save' : 'proplus.ui.add',
+    showDelete: a.mode === 'edit' && a.editable,
+    deleteEnabled: !a.busy,
+    showCalendar: a.mode === 'edit',
+  };
+}
+
+/** 場所のチップ：この旅行の生きている場所と、今選んでいる場所（別の旅行の場所を選んでいても、選びを見せる） */
+export function eventPlaceChoices(places: readonly Place[], tripId: number, selectedPlaceId: string | null): Place[] {
+  return places.filter((p) => isLive(p) && (p.tripId === tripId || p.id === selectedPlaceId));
+}
+
+/** 場所の名前（無ければ null。カレンダーの場所の欄に使う） */
+export function eventPlaceName(places: readonly Place[], placeId: string | null): string | null {
+  return placeId ? places.find((p) => p.id === placeId)?.name ?? null : null;
+}
+
+// ─── 端末カレンダー・Google カレンダーへの追加（片方向のコピー。このアプリのデータは変えない） ──────────────────────
+
+/** 追加する内容（予定が無い・日時を読めない時は null）。`payload`：端末のカレンダー・`googleUrl`：Google カレンダーの作成画面 */
+export function eventCalendarRequest(args: {
+  eventId: string | null; events: readonly TripEvent[]; places: readonly Place[]; t: TypedTranslator;
+}): { payload: CalendarPayload | null; googleUrl: string | null } {
+  const cur = liveEventById(args.events, args.eventId);
+  if (!cur) return { payload: null, googleUrl: null };
+  const placeName = eventPlaceName(args.places, cur.placeId);
+  return { payload: toCalendarPayload(cur, placeName, args.t), googleUrl: googleCalendarUrl(cur, placeName) };
+}
+
+export type CalendarOutcomeStatus = 'saved' | 'canceled' | 'done' | 'denied' | 'unavailable' | 'error';
+
+/** 端末のカレンダーへ追加した結果で出す案内（追加できた・取りやめた時は何も出さない＝null） */
+export function calendarAlertFor(status: CalendarOutcomeStatus): { title: MessageKey; body: MessageKey } | null {
+  if (status === 'denied') return { title: 'proplus.event.calendar.denied.title', body: 'proplus.event.calendar.denied.body' };
+  if (status === 'unavailable' || status === 'error') return { title: 'proplus.event.calendar.failed.title', body: 'proplus.event.calendar.failed.body' };
+  return null;
+}
+
+/** Google カレンダーを開けなかった時の案内の文（URL を作れなかった時も同じ） */
+export const GOOGLE_CALENDAR_FAILED_KEY: MessageKey = 'proplus.event.google.failed';

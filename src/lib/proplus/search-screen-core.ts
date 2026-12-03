@@ -172,15 +172,16 @@ export const SEARCH_GROUP_HEADINGS: Record<SearchGroupKind, MessageKey> = {
 export type SearchTarget =
   | { kind: 'none' }
   | { kind: 'route'; pathname: SearchRoutePath; params: { id: string } };
-export type SearchRoutePath = '/proplus/notes-edit' | '/proplus/lists-edit' | '/proplus/reminders-edit' | '/proplus/attachments-detail' | '/proplus/item-detail';
+export type SearchRoutePath =
+  | '/proplus/notes-edit' | '/proplus/lists-edit' | '/proplus/reminders-edit' | '/proplus/attachments-detail' | '/proplus/item-detail'
+  | '/proplus/event-edit' | '/proplus/place-edit';
 
 /**
  * 行き先の表。メモ → `notes-edit`・リスト（持ち物・買い物）→ `lists-edit`・リマインダー → `reminders-edit`。
  * 記録のメモ → 記録の詳細（`map.tsx` と同じ `/proplus/item-detail`：Pro+ の Stack の中で開き、戻ると検索）。
  * 添付 → 添付の詳細（`attachments-detail`。W-17。画面は共通の型（`useApplyFlow`）に乗り、消えた id は `notFound`・別の旅行のものは案内を出す）。
- * 予定・場所は `none`（押せない行）。予定（`event-edit.tsx`）・場所（`place-edit.tsx`）の画面は既にあるが、**検索から id で開くのは安全でない**ので、つながない：
- * 共通の型（`useApplyFlow`）に乗っておらず `apply` を直接呼ぶ・`deleteIncomplete`／`saveUnknown` で止めない・別の旅行のものを開いた時の案内が無い・
- * **消えた id（削除済み・古い検索結果）を開くと「追加」の画面になり、使用中の旅行へ新しく作ってしまう**。画面の作り直し（共通の型へ乗せる）の後にここへ足す。
+ * 予定 → `event-edit`・場所 → `place-edit`（単位3：画面は共通の型〈`useApplyFlow`〉に乗り、消えた id は `notFound`〈空の追加フォームにしない〉・別の旅行のものは案内を出す・
+ * 見るだけ・案内の利用者は書き込みの操作が出ない）。以前は、消えた id を開くと「追加」の画面になり使用中の旅行へ新しく作ってしまうので、押せない行（`none`）にしていた。
  */
 export function searchTargetFor(kind: SearchGroupKind, id: string | number): SearchTarget {
   const key = String(id);
@@ -190,8 +191,8 @@ export function searchTargetFor(kind: SearchGroupKind, id: string | number): Sea
     case 'reminders': return { kind: 'route', pathname: '/proplus/reminders-edit', params: { id: key } };
     case 'attachments': return { kind: 'route', pathname: '/proplus/attachments-detail', params: { id: key } };
     case 'history': return { kind: 'route', pathname: '/proplus/item-detail', params: { id: key } };
-    case 'events':
-    case 'places': return { kind: 'none' };
+    case 'events': return { kind: 'route', pathname: '/proplus/event-edit', params: { id: key } };
+    case 'places': return { kind: 'route', pathname: '/proplus/place-edit', params: { id: key } };
   }
 }
 

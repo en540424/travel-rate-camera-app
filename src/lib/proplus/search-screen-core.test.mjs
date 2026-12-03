@@ -217,13 +217,16 @@ test('画面の状態：full と read_only で検索できる（ready）・upsel
 
 // ─── 行き先・押せない行 ────────────────────────────────────────────────────────────────
 
-test('行き先：メモ → notes-edit・リスト → lists-edit・リマインダー → reminders-edit・添付 → attachments-detail（W-17）・記録のメモ → 記録の詳細。予定・場所は押せない行（none）。取り違えない', () => {
+test('行き先：メモ → notes-edit・リスト → lists-edit・リマインダー → reminders-edit・添付 → attachments-detail（W-17）・記録のメモ → 記録の詳細・予定 → event-edit・場所 → place-edit（単位3。押せない行は無い）。取り違えない', () => {
   assert.deepEqual(S.searchTargetFor('notes', 'abc'), { kind: 'route', pathname: '/proplus/notes-edit', params: { id: 'abc' } });
   assert.deepEqual(S.searchTargetFor('listItems', 'abc'), { kind: 'route', pathname: '/proplus/lists-edit', params: { id: 'abc' } });
   assert.deepEqual(S.searchTargetFor('reminders', 'abc'), { kind: 'route', pathname: '/proplus/reminders-edit', params: { id: 'abc' } });
   assert.deepEqual(S.searchTargetFor('history', 42), { kind: 'route', pathname: '/proplus/item-detail', params: { id: '42' } }, '記録の id は文字列で渡す（`map.tsx` と同じ）');
   assert.deepEqual(S.searchTargetFor('attachments', 'abc'), { kind: 'route', pathname: '/proplus/attachments-detail', params: { id: 'abc' } });
-  for (const k of ['events', 'places']) assert.deepEqual(S.searchTargetFor(k, 'abc'), { kind: 'none' }, k);
+  assert.deepEqual(S.searchTargetFor('events', 'abc'), { kind: 'route', pathname: '/proplus/event-edit', params: { id: 'abc' } });
+  assert.deepEqual(S.searchTargetFor('places', 'abc'), { kind: 'route', pathname: '/proplus/place-edit', params: { id: 'abc' } });
+  // 全部の種類が押せる行（`none` を返す種類は無い）
+  for (const k of S.SEARCH_GROUP_ORDER) assert.equal(S.searchTargetFor(k, 'abc').kind, 'route', k);
   // 画面の結果の行が、その行の id・その種類の行き先を持つ
   const s = stateOf({
     notes: [note('N', 'needle')], listItems: [item('L', 'needle', '', null, 'shopping')], reminders: [reminder('R', 'needle')],
@@ -232,7 +235,8 @@ test('行き先：メモ → notes-edit・リスト → lists-edit・リマイ�
   const v = viewOf(s, 'needle', { history: { status: 'ready', rows: [{ id: 7, memo: 'needle memo', trip_id: 2, created_at: '2026-01-01 00:00:00', entry_date: null }], hasMore: false, scanCapped: false } });
   const targets = Object.fromEntries(v.groups.map((g) => [g.kind, g.rows[0].target]));
   assert.deepEqual(targets, {
-    events: { kind: 'none' }, places: { kind: 'none' },
+    events: { kind: 'route', pathname: '/proplus/event-edit', params: { id: 'E' } },
+    places: { kind: 'route', pathname: '/proplus/place-edit', params: { id: 'P' } },
     notes: { kind: 'route', pathname: '/proplus/notes-edit', params: { id: 'N' } },
     listItems: { kind: 'route', pathname: '/proplus/lists-edit', params: { id: 'L' } },
     reminders: { kind: 'route', pathname: '/proplus/reminders-edit', params: { id: 'R' } },
