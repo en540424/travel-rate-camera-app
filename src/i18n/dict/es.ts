@@ -1290,6 +1290,9 @@ export const es: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': 'No se pudo reordenar. Vuelve a abrir la lista',
   'proplus.notes.saveUnknown': 'No se pudo confirmar si el último guardado se completó. Tus datos no se han borrado. El guardado está en pausa; vuelve a abrir la app.',
 
+  // --- proplus.flow (W-14 再確認の直し) ---
+  'proplus.error.tripGone': 'No se encontró este viaje, así que no se guardó nada. Elige un viaje de nuevo',
+
   // --- proplus.lists (W-15) ---
 
   // --- proplus.reminders (W-16a) ---

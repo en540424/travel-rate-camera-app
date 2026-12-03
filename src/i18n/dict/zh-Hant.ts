@@ -1287,6 +1287,9 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': '無法調整順序。請重新開啟清單',
   'proplus.notes.saveUnknown': '無法確認上一次儲存是否完成。資料沒有被刪除。已暫停儲存，請重新開啟 App。',
 
+  // --- proplus.flow (W-14 再確認の直し) ---
+  'proplus.error.tripGone': '找不到這個旅行，因此沒有儲存。請重新選擇旅行',
+
   // --- proplus.lists (W-15) ---
 
   // --- proplus.reminders (W-16a) ---

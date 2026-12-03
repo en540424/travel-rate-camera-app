@@ -36,9 +36,22 @@ test('連打の門：窓の間は通さない。窓を過ぎたら通す（時�
   assert.equal(F.createTapGate(() => 0).tap(), true);
 });
 
+test('連打の門：端末の時刻が戻った（差が負）時は通す（時刻が追いつくまで押せなくならない）', () => {
+  let t = 10_000;
+  const g = F.createTapGate(() => t, 700);
+  assert.equal(g.tap(), true);
+  t = 5_000; // 時刻が5秒戻った
+  assert.equal(g.tap(), true, '差が負なら通す');
+  t = 5_100;
+  assert.equal(g.tap(), false, '通した時刻（5000）から数え直す');
+  t = 5_700;
+  assert.equal(g.tap(), true);
+});
+
 // ─── 結果 → 動き ──────────────────────────────────────────────────────────────────
 
 const FB = '保存できませんでした';
+const UN = '旅行が見つかりません';
 
 test('失敗の理由の行：空・空白だけを捨て、同じ文は1つ。1行も残らなければ一般の失敗の文（失敗なのに何も出さない画面を作らない）', () => {
   assert.deepEqual(F.failureLines(['a', 'b'], FB), ['a', 'b']);
@@ -69,9 +82,11 @@ function harness(over = {}) {
   const log = [];
   const deps = {
     gate: F.createBusyGate(),
+    deferral: F.createLeaveDeferral(),
     apply: async () => ({ ok: true }),
     isFocused: () => true,
     fallbackError: FB,
+    unavailableError: UN,
     leaveOnSuccess: true,
     onBusy: (b) => log.push(`busy:${b}`),
     onErrors: (e) => log.push(`errors:${JSON.stringify(e)}`),
@@ -158,4 +173,87 @@ test('流れ：始める時に前の失敗の理由を消す（失敗が積み�
   const { deps, log } = harness({ leaveOnSuccess: false });
   await F.runApplyFlow(deps);
   assert.equal(log[1], 'errors:[]');
+});
+
+// ─── 道具が投げても門は開く・結果の形が違う時は失敗・前面でない成功の預かり・保存の前の確かめ ───────────────────────
+
+test('門が閉じたままにならない：onStart・onBusy・onErrors が投げても、保存せず失敗として門を開ける', async () => {
+  for (const which of ['onStart', 'onBusy', 'onErrors']) {
+    let applied = 0;
+    const { deps } = harness({
+      leaveOnSuccess: false,
+      apply: async () => { applied++; return { ok: true }; },
+      [which]: (...a) => { if (which === 'onBusy' && a[0] === false) return; if (which === 'onErrors' && a[0].length > 0) return; throw new Error('tool'); },
+    });
+    assert.equal(await F.runApplyFlow(deps), 'failed', which);
+    assert.equal(applied, 0, `${which}: 始められなかった操作は保存しない`);
+    assert.equal(deps.gate.enter(), true, `${which}: 門は開いている`);
+  }
+});
+
+test('門が閉じたままにならない：onLeave が投げたら、画面に残って門を開け、理由を出す。onStay・onBusy(false) が投げても門は開く', async () => {
+  const a = harness({ onLeave: () => { throw new Error('nav'); } });
+  assert.equal(await F.runApplyFlow(a.deps), 'failed');
+  assert.ok(a.log.includes('busy:false'));
+  assert.ok(a.log.includes(`errors:${JSON.stringify([FB])}`));
+  assert.equal(a.deps.gate.enter(), true);
+  const b = harness({ leaveOnSuccess: false, onStay: () => { throw new Error('x'); }, onBusy: (v) => { if (!v) throw new Error('y'); } });
+  assert.equal(await F.runApplyFlow(b.deps), 'done');
+  assert.equal(b.deps.gate.enter(), true, '後始末の道具が投げても、門は先に開けてある');
+});
+
+test('結果の形が違う（undefined・ok が真偽でない・オブジェクトでない）時は失敗として扱う（成功と取り違えて戻らない）', async () => {
+  for (const bad of [undefined, null, 'ok', 1, {}, { ok: 'true' }, { ok: 1 }, []]) {
+    const { deps, log } = harness({ apply: async () => bad });
+    assert.equal(await F.runApplyFlow(deps), 'failed', JSON.stringify(bad));
+    assert.ok(!log.includes('leave'));
+    assert.equal(deps.gate.enter(), true);
+  }
+  assert.deepEqual(F.normalizeApplyResult({ ok: true, errors: ['a', 3, 'b'] }), { ok: true, errors: ['a', 'b'] });
+  assert.deepEqual(F.normalizeApplyResult({ ok: false }), { ok: false });
+});
+
+test('前面にない時の成功（none）：戻る動きを預かり、前面に来た時に戻る（門と忙しい印は離れるまで閉じたまま）', async () => {
+  const { deps, log } = harness({ isFocused: () => false });
+  assert.equal(await F.runApplyFlow(deps), 'none');
+  assert.ok(!log.includes('leave'), 'その時は戻らない');
+  assert.equal(deps.gate.enter(), false, '成功した操作を押し直せない（二重に保存しない）');
+  // 前面に来た時
+  const calls = [];
+  assert.equal(deps.deferral.resume({ leave: () => calls.push('leave'), release: () => calls.push('release') }), 'left');
+  assert.deepEqual(calls, ['leave']);
+  assert.equal(deps.deferral.resume({ leave: () => calls.push('leave2'), release: () => calls.push('release2') }), 'idle', '預かりは1回だけ');
+  // 預かりが無い時の前面は何もしない
+  const fresh = F.createLeaveDeferral();
+  assert.equal(fresh.resume({ leave: () => { throw new Error('no'); }, release: () => { throw new Error('no'); } }), 'idle');
+  // 戻る動きが投げたら、押せる状態へ戻す
+  const d2 = F.createLeaveDeferral();
+  d2.defer();
+  const c2 = [];
+  assert.equal(d2.resume({ leave: () => { throw new Error('nav'); }, release: () => c2.push('release') }), 'released');
+  assert.deepEqual(c2, ['release']);
+  // 前面にある成功・失敗は預からない
+  const ok = harness();
+  await F.runApplyFlow(ok.deps);
+  assert.equal(ok.deps.deferral.resume({ leave: () => { throw new Error('no'); }, release: () => {} }), 'idle');
+  const ng = harness({ isFocused: () => false, apply: async () => ({ ok: false }) });
+  await F.runApplyFlow(ng.deps);
+  assert.equal(ng.deps.deferral.resume({ leave: () => { throw new Error('no'); }, release: () => {} }), 'idle', '失敗は預からない');
+});
+
+test('保存の前の確かめ：旅行がもう無い（false）なら保存せず、理由を出して残る。確かめが投げたら通す。確かめが無ければ保存する', async () => {
+  let applied = 0;
+  const apply = async () => { applied++; return { ok: true }; };
+  const gone = harness({ apply, precheck: async () => false });
+  assert.equal(await F.runApplyFlow(gone.deps), 'failed');
+  assert.equal(applied, 0, '旅行が無いなら保存しない');
+  assert.ok(gone.log.includes(`errors:${JSON.stringify([UN])}`), '理由は「旅行が見つかりません」');
+  assert.ok(!gone.log.includes('leave'));
+  assert.equal(gone.deps.gate.enter(), true);
+  const thrown = harness({ apply, precheck: async () => { throw new Error('db'); } });
+  assert.equal(await F.runApplyFlow(thrown.deps), 'leave');
+  assert.equal(applied, 1);
+  const present = harness({ apply, precheck: async () => true });
+  assert.equal(await F.runApplyFlow(present.deps), 'leave');
+  assert.equal(applied, 2);
 });

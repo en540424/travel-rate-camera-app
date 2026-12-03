@@ -1290,6 +1290,9 @@ export const ja = {
   'proplus.notes.error.sortTargetNotFound': '並べ替えられませんでした。一覧を開き直してください',
   'proplus.notes.saveUnknown': '直前の保存の結果を確かめられませんでした。データは消していません。保存を止めているので、アプリを開き直してください。',
 
+  // --- proplus.flow (W-14 再確認の直し) ---
+  'proplus.error.tripGone': 'この旅行が見つかりません。保存していません。旅行を選び直してください',
+
   // --- proplus.lists (W-15) ---
 
   // --- proplus.reminders (W-16a) ---

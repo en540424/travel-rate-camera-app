@@ -1290,6 +1290,9 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': 'Couldn’t reorder. Please reopen the list',
   'proplus.notes.saveUnknown': 'We couldn’t confirm whether the last save went through. Your data hasn’t been deleted. Saving is paused; please reopen the app.',
 
+  // --- proplus.flow (W-14 再確認の直し) ---
+  'proplus.error.tripGone': 'This trip wasn’t found, so nothing was saved. Please choose a trip again',
+
   // --- proplus.lists (W-15) ---
 
   // --- proplus.reminders (W-16a) ---

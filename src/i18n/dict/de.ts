@@ -1287,6 +1287,9 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': 'Sortieren nicht möglich. Bitte öffne die Liste erneut',
   'proplus.notes.saveUnknown': 'Es konnte nicht bestätigt werden, ob das letzte Speichern abgeschlossen wurde. Deine Daten wurden nicht gelöscht. Das Speichern ist angehalten; bitte öffne die App neu.',
 
+  // --- proplus.flow (W-14 再確認の直し) ---
+  'proplus.error.tripGone': 'Diese Reise wurde nicht gefunden, daher wurde nichts gespeichert. Bitte wähle erneut eine Reise',
+
   // --- proplus.lists (W-15) ---
 
   // --- proplus.reminders (W-16a) ---

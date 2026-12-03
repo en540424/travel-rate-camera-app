@@ -1287,6 +1287,9 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': 'Réorganisation impossible. Veuillez rouvrir la liste',
   'proplus.notes.saveUnknown': 'Impossible de confirmer que le dernier enregistrement a abouti. Vos données n’ont pas été supprimées. L’enregistrement est suspendu ; rouvrez l’app.',
 
+  // --- proplus.flow (W-14 再確認の直し) ---
+  'proplus.error.tripGone': 'Ce voyage est introuvable, rien n’a donc été enregistré. Choisissez de nouveau un voyage',
+
   // --- proplus.lists (W-15) ---
 
   // --- proplus.reminders (W-16a) ---

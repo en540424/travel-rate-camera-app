@@ -1287,6 +1287,9 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': 'Não foi possível reordenar. Abra a lista novamente',
   'proplus.notes.saveUnknown': 'Não foi possível confirmar se o último salvamento foi concluído. Seus dados não foram apagados. O salvamento está pausado; abra o app novamente.',
 
+  // --- proplus.flow (W-14 再確認の直し) ---
+  'proplus.error.tripGone': 'Esta viagem não foi encontrada, então nada foi salvo. Escolha uma viagem novamente',
+
   // --- proplus.lists (W-15) ---
 
   // --- proplus.reminders (W-16a) ---

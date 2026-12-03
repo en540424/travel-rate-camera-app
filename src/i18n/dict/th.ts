@@ -1287,6 +1287,9 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': 'จัดลำดับใหม่ไม่สำเร็จ กรุณาเปิดรายการอีกครั้ง',
   'proplus.notes.saveUnknown': 'ยืนยันไม่ได้ว่าการบันทึกครั้งล่าสุดสำเร็จหรือไม่ ข้อมูลของคุณไม่ได้ถูกลบ การบันทึกถูกหยุดไว้ โปรดเปิดแอปใหม่',
 
+  // --- proplus.flow (W-14 再確認の直し) ---
+  'proplus.error.tripGone': 'ไม่พบทริปนี้ จึงไม่ได้บันทึก กรุณาเลือกทริปใหม่',
+
   // --- proplus.lists (W-15) ---
 
   // --- proplus.reminders (W-16a) ---

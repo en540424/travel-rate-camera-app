@@ -1290,6 +1290,9 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': 'Impossibile riordinare. Riapri l’elenco',
   'proplus.notes.saveUnknown': 'Non è stato possibile confermare se l’ultimo salvataggio è andato a buon fine. I tuoi dati non sono stati eliminati. Il salvataggio è sospeso; riapri l’app.',
 
+  // --- proplus.flow (W-14 再確認の直し) ---
+  'proplus.error.tripGone': 'Questo viaggio non è stato trovato, quindi non è stato salvato nulla. Scegli di nuovo un viaggio',
+
   // --- proplus.lists (W-15) ---
 
   // --- proplus.reminders (W-16a) ---

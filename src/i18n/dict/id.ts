@@ -1287,6 +1287,9 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': 'Tidak dapat mengurutkan ulang. Silakan buka kembali daftar',
   'proplus.notes.saveUnknown': 'Tidak dapat memastikan apakah penyimpanan terakhir berhasil. Data Anda tidak dihapus. Penyimpanan dihentikan; buka kembali aplikasi.',
 
+  // --- proplus.flow (W-14 再確認の直し) ---
+  'proplus.error.tripGone': 'Perjalanan ini tidak ditemukan, jadi tidak ada yang disimpan. Silakan pilih perjalanan lagi',
+
   // --- proplus.lists (W-15) ---
 
   // --- proplus.reminders (W-16a) ---
