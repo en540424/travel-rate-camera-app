@@ -2,6 +2,7 @@
  * W-09 の変異検査：実装の規則を1か所ずつ壊し、W-09 の試験が落ちる（＝その規則を見張っている）ことを確かめる。
  *   node scripts/fx-w09-mutation-check.mjs            全部
  *   node scripts/fx-w09-mutation-check.mjs 3 12       番号を指定
+ *   node scripts/fx-w09-mutation-check.mjs --check    from が各ちょうど1回あるかだけ確かめる（試験は走らせない・ファイルは書かない）
  *
  * - 元のバイト列（改行も）を保存し、1か所ずつ書き換えて、対象の試験だけを走らせ、必ず元に戻す（異常終了でも戻す）。
  * - `from` は、その文字列がファイルに**ちょうど1回**ある時だけ使う（0回・2回以上なら検査の失敗）。
@@ -42,6 +43,7 @@ const ACC = 'src/db/queries/fx-trip-access.ts';
 const AUTORATE = 'src/db/queries/trip-auto-rate.ts';
 const DEPS = 'src/hooks/use-fx-deps.native.ts';
 const DEPSWEB = 'src/hooks/use-fx-deps.ts';
+const KIT = 'src/lib/fx/fx-static-kit.test.mjs';
 
 /** [番号の見出し, ファイル, [[from, to], …]] */
 const M = [
@@ -56,13 +58,13 @@ const M = [
   ['失敗の間隔（バックオフ）を進めない', SVC, [['{ ...stateAfterFailure(prevState, error, after), tripUpdateFailure: prevState.tripUpdateFailure }', '{ ...prevState, lastError: error, lastAttemptAt: after.toISOString(), tripUpdateFailure: prevState.tripUpdateFailure }']]],
   ['成功で失敗の回数・間隔を戻さない', SVC, [['{ ...stateAfterSuccess(prevState, after), tripUpdateFailure }', '{ ...prevState, lastSuccessAt: after.toISOString(), tripUpdateFailure }']]],
   ['旅行への反映の失敗で、取得の失敗の間隔を始める', SVC, [['{ ...stateAfterSuccess(prevState, after), tripUpdateFailure }', "{ ...(tripUpdate.kind === 'failed' ? stateAfterFailure(prevState, 'network', after) : stateAfterSuccess(prevState, after)), tripUpdateFailure }"]]],
-  ['取得の失敗で、旅行への反映の失敗の記録を捨てる', SVC, [['tripUpdateFailure: prevState.tripUpdateFailure }', 'tripUpdateFailure: null }']]],
+  ['取得の失敗で、旅行への反映の失敗の記録を捨てる', SVC, [['{ ...stateAfterFailure(prevState, error, after), tripUpdateFailure: prevState.tripUpdateFailure }', '{ ...stateAfterFailure(prevState, error, after), tripUpdateFailure: null }']]],
   ['旅行への反映の失敗を状態に残さない', SVC, [["if (tripUpdate.kind === 'failed') {", 'if (false) {']]],
   ['同時の契機を1本にしない（実行中でも新しく始める）', SVC, [['if (inflight !== null) return inflight;', '']]],
   ['実行が終わっても実行中の印を外さない', SVC, [['.finally(() => {\n      inflight = null;\n    });', '.finally(() => {\n      void 0;\n    });']]],
   ['検査を通さず保存する', SVC, [["if (!validated.ok) return fail('invalid');", "if (false) return fail('invalid');"]]],
   ['模擬の値を本番の出所から通す（allowMock 常に真）', SVC, [["allowMock: deps.source.id === 'mock',", 'allowMock: true,']]],
-  ['書けなかった（0件）を成功にする', SVC, [["return changed ? { kind: 'applied', tripId: plan.tripId } : { kind: 'failed', tripId: plan.tripId, reason: 'not_applied' };", "void changed;\n    return { kind: 'applied', tripId: plan.tripId };"]]],
+  ['書けなかった（0件）を成功にする', SVC, [["return changed ? { kind: 'applied', tripId: plan.tripId } : await classifyNoWrite(deps, plan, snapshot, now);", "void changed;\n    return { kind: 'applied', tripId: plan.tripId };"]]],
   ['書き込みの例外を成功にする', SVC, [["return { kind: 'failed', tripId: plan.tripId, reason: 'write_error' };\n  }\n}", "return { kind: 'applied', tripId: plan.tripId };\n  }\n}"]]],
   ['書く直前の検査（parseValue）を外す', SVC, [['const value = deps.trips.parseValue(plan.value);', 'const value = plan.value;']]],
   ['書いた旅行の id を返さない', SVC, [["updatedTripIds: tripUpdate.kind === 'applied' ? [tripUpdate.tripId] : [],", 'updatedTripIds: [],']]],
@@ -107,7 +109,7 @@ const M = [
   ['Y05 取得の例外を timeout と記録する', SVC, [["fetched = { ok: false, error: 'network' };", "fetched = { ok: false, error: 'timeout' };"]]],
   ['Y16 取得の失敗の時刻に、取得の前の時刻を使う', SVC, [['stateAfterFailure(prevState, error, after)', 'stateAfterFailure(prevState, error, now)']]],
   ['Y17 検査の「今」に、取得の前の時刻を使う', SVC, [['    now: after,\n    previous', '    now,\n    previous']]],
-  ['Y18 保存の前に旅行へ書く', SVC, [['const snapshotSaved = snapshotOutdated ? false : await deps.storage.writeSnapshot(snapshot);\n  const tripUpdate = await applyToTrips(deps, snapshot, after, consentStillGiven);', 'const tripUpdate = await applyToTrips(deps, snapshot, after, consentStillGiven);\n  if (tripUpdate === null) return { status: \'skipped\', reason: \'consent\' };\n  const snapshotSaved = snapshotOutdated ? false : await deps.storage.writeSnapshot(snapshot);'], ['  if (tripUpdate === null) return { status: \'skipped\', reason: \'consent\' };\n  let tripUpdateFailure', '  let tripUpdateFailure']]],
+  ['Y18 保存の前に旅行へ書く', SVC, [["const snapshotSaved = snapshotOutdated ? false : await deps.storage.writeSnapshot(snapshot);\n  const applied = await applyToTrips(deps, snapshot, after, checkConsent);\n  if ('abort' in applied) return abortRun(applied.abort);", "const applied = await applyToTrips(deps, snapshot, after, checkConsent);\n  if ('abort' in applied) return abortRun(applied.abort);\n  const snapshotSaved = snapshotOutdated ? false : await deps.storage.writeSnapshot(snapshot);"]]],
   ['Y08 表に無い通貨も残す', SVC, [['isKnownCurrency: isCurrencyCode, available: args.available }', 'isKnownCurrency: () => true, available: args.available }']]],
   ['Y46 中継の応答の via を本文から読む', RESP, [["    via: 'relay',", "    via: (body.via as 'relay') ?? 'relay',"]]],
   ['Y29 前面復帰を「手動の再取得」の契機で呼ぶ', AUTO, [["void refresh('foreground').catch(() => undefined);", "void refresh('manual').catch(() => undefined);"]]],
@@ -140,9 +142,9 @@ const M = [
   ['中-6 スナップショット：同じ取得日時も古いとする', SVC, [['  return inMs < storedMs;', '  return inMs <= storedMs;']]],
   ['中-6 スナップショット：先の日付の保存を根拠にする', SVC, [['  if (storedMs > now.getTime() + FX_VALIDATION.futureToleranceMs) return false;\n  return inMs', '  return inMs']]],
   ['中-6 旅行へ新しい応答の値を使う（保存済みのスナップショットを使わない・INV-11）', SVC, [['const snapshot = snapshotOutdated && prevSnapshot !== null ? prevSnapshot : validated.snapshot;', 'const snapshot = validated.snapshot;']]],
-  ['小-5 成功の保存の前に同意を読み直さない', SVC, [["if (!validated.ok) return fail('invalid');\n  if (!(await consentStillGiven())) return { status: 'skipped', reason: 'consent' };", "if (!validated.ok) return fail('invalid');"]]],
-  ['小-5 失敗の記録の前に同意を読み直さない', SVC, [["    if (!(await consentStillGiven())) return { status: 'skipped', reason: 'consent' };\n    // 最後の成功", "    // 最後の成功"]]],
-  ['小-5 旅行へ書く直前に同意を読み直さない', SVC, [['  if (!(await consentStillGiven())) return null;\n', '']]],
+  ['小-5 成功の保存の前に同意を読み直さない', SVC, [["if (!validated.ok) return fail('invalid');\n  const consentAfter = await checkConsent();\n  if (consentAfter !== 'given') return abortRun(consentAfter);", "if (!validated.ok) return fail('invalid');"]]],
+  ['小-5 失敗の記録の前に同意を読み直さない', SVC, [["    const consent = await checkConsent();\n    if (consent !== 'given') return abortRun(consent);\n    // 最後の成功", "    // 最後の成功"]]],
+  ['小-5 旅行へ書く直前に同意を読み直さない', SVC, [["  const consent = await checkConsent();\n  if (consent !== 'given') return { abort: consent };\n", '']]],
   ['小-6 状態が書けなかった時のメモを持たない', SVC, [['  else unsavedStates.set(storage, state);', '  else void 0;']]],
   ['小-6 メモを使わない', SVC, [['return memo !== undefined && attemptMs(memo) > attemptMs(stored) ? memo : stored;', 'return stored;']]],
   ['小-8 同意の版：今より新しい版も通す', SCORE, [['consentRaw.version === FX_CONSENT_VERSION', 'consentRaw.version >= FX_CONSENT_VERSION']]],
@@ -158,6 +160,51 @@ const M = [
   ['静的（中-1）為替の部品が動的 import を使う', USEFX, [["import { useCallback } from 'react';", "import { useCallback } from 'react';\nvoid import('@/lib/fx/fx-' + 'source');"]]],
   ['静的（中-1）fetch の呼び手を増やす', USEFX, [["import { useCallback } from 'react';", "import { useCallback } from 'react';\nvoid fetch('x');"]]],
   ['静的（中-1）use-fx が runFxAndApply 以外の入口を画面へ出す（camera が use-fx を import）', 'src/components/camera/CameraPreview.native.tsx', [["import { CameraView, useCameraPermissions } from 'expo-camera';", "import { CameraView, useCameraPermissions } from 'expo-camera';\nimport { useFx } from '@/hooks/use-fx';\nvoid useFx;"]]],
+  // ───── 確認の検品（b243dc5）：検品者の生き残り8件（G15・S04・S01・G17・A03・A05・A06・U01）─────
+  ['G15 急変の判定を古さの判定より先にする', APPLY, [["  if (same && !isNewerThanStored(current, fetchedAt, now)) return { action: 'skip', reason: 'not_newer', tripId: active.id };\n  const decision = decideTripAutoUpdate(current, value, snapshot.suspect);", "  const decision = decideTripAutoUpdate(current, value, snapshot.suspect);\n  if (decision !== 'confirm' && same && !isNewerThanStored(current, fetchedAt, now)) return { action: 'skip', reason: 'not_newer', tripId: active.id };"]]],
+  ['S04 古い応答を取得の失敗として記録する', SVC, [["const snapshotOutdated = isOlderThanStored(validated.snapshot, prevSnapshot, after);", "if (isOlderThanStored(validated.snapshot, prevSnapshot, after)) return fail('invalid');\n  const snapshotOutdated = isOlderThanStored(validated.snapshot, prevSnapshot, after);"]]],
+  ['S01 保存済みの取得日時が許すちょうどの時は比べない（>= にする）', SVC, [['if (storedMs > now.getTime() + FX_VALIDATION.futureToleranceMs) return false;', 'if (storedMs >= now.getTime() + FX_VALIDATION.futureToleranceMs) return false;']]],
+  ['G17 同じ組の判定が H を見ない', APPLY, [['const same = current !== null && current.local === value.local && current.home === value.home;', 'const same = current !== null && current.local === value.local;']]],
+  ['A03 setActiveTripAutoRate が値の検査をしない', AUTORATE, [["export async function setActiveTripAutoRate(db: SQLiteDatabase, id: number, value: AutoRateValue): Promise<boolean> {\n  const a = assertAutoRateValue(value);", "export async function setActiveTripAutoRate(db: SQLiteDatabase, id: number, value: AutoRateValue): Promise<boolean> {\n  const a = value;"]]],
+  ['A05 Web の setActiveTripAutoRateInRows が H の一致を見ない', AUTORATE, [["(r.archived_at ?? null) !== null) return r;\n    if (!isAutoModeRow(r) || r.manual_rate !== 0 || r.base_currency !== a.local || r.target_currency !== a.home) return r;", "(r.archived_at ?? null) !== null) return r;\n    if (!isAutoModeRow(r) || r.manual_rate !== 0 || r.base_currency !== a.local) return r;"]]],
+  ['A06 Web の setActiveTripAutoRateInRows が手入力の値を見ない', AUTORATE, [["(r.archived_at ?? null) !== null) return r;\n    if (!isAutoModeRow(r) || r.manual_rate !== 0 || r.base_currency !== a.local || r.target_currency !== a.home) return r;", "(r.archived_at ?? null) !== null) return r;\n    if (!isAutoModeRow(r) || r.base_currency !== a.local || r.target_currency !== a.home) return r;"]]],
+  ['U01 useFx() が deps を返す', USEFX, [['return { tier, refresh };', 'return { tier, refresh, deps } as FxHandle;']]],
+  ['U01b FxHandle の型の固定を外す', USEFX, [['export type FxHandleChecked = FxHandleOnlyTierAndRefresh<FxHandle>;', '']]],
+  // ───── 新中-B：置き場が読めなかった時 ─────
+  ['新中-B 読めなかった試みをメモへ残さない', SVC, [["unsavedStates.set(deps.storage, { ...stateAfterFailure(prevState, 'network', after), tripUpdateFailure: prevState.tripUpdateFailure });", 'void 0;']]],
+  ['新中-B 読めなかった結果を「同意なし」と同じ名前で返す', SVC, [["return { status: 'skipped', reason: 'storage' };", "return { status: 'skipped', reason: 'consent' };"]]],
+  ['新中-B 読めなかったら同意は今もあるとして書き進める', SVC, [["if (!read.ok) return 'unreadable';", "if (!read.ok) return 'given';"]]],
+  ['新中-B 取り消し（読めて同意なし）も読めなかった扱いにして試みを残す', SVC, [["return hasFxConsent(read.settings) ? 'given' : 'revoked';", "return hasFxConsent(read.settings) ? 'given' : 'unreadable';"]]],
+  ['新中-B 読めなかった試みを成功の間隔で数える', SVC, [["unsavedStates.set(deps.storage, { ...stateAfterFailure(prevState, 'network', after), tripUpdateFailure: prevState.tripUpdateFailure });", "unsavedStates.set(deps.storage, { ...stateAfterSuccess(prevState, after), tripUpdateFailure: prevState.tripUpdateFailure });"]]],
+  ['新中-B 設定の読みが投げても「読めた・同意なし」にする', SCORE, [['        return { ok: false };', '        return { ok: true, settings: null };']]],
+  ['新中-B 旅行へ書く直前の読めなかったを取り消しにする', SVC, [["if ('abort' in applied) return abortRun(applied.abort);", "if ('abort' in applied) return abortRun('revoked');"]]],
+  ['新中-B 失敗の記録の前の読めなかったを取り消しにする', SVC, [["    if (consent !== 'given') return abortRun(consent);\n    // 最後の成功", "    if (consent !== 'given') return abortRun('revoked');\n    // 最後の成功"]]],
+  // ───── 新小-2：設定の書き方 ─────
+  ['新小-2 定期更新を書く時に同意の欄を検査後の値で上書きする', SCORE, [['return write(FX_KV_KEYS.settings, { ...current, periodicUpdate });', 'return write(FX_KV_KEYS.settings, { consent: null, periodicUpdate });']]],
+  ['新小-2 同意を書く時に定期更新の欄を上書きする', SCORE, [['return write(FX_KV_KEYS.settings, { ...current, consent });', 'return write(FX_KV_KEYS.settings, { consent, periodicUpdate: false });']]],
+  ['新小-2 読めない時も空から書く', SCORE, [["    async writePeriodicUpdate(periodicUpdate) {\n      const current = await readRawSettings();\n      if (current === null) return false;", "    async writePeriodicUpdate(periodicUpdate) {\n      const current = (await readRawSettings()) ?? {};"]]],
+  ['新小-2 知らない欄を捨てる', SCORE, [['return isRecord(parsed) ? { ...parsed } : {};', 'return isRecord(parsed) ? { consent: parsed.consent, periodicUpdate: parsed.periodicUpdate } : {};']]],
+  // ───── 新小-5：割り込みと失敗の区別 ─────
+  ['新小-5 0件を常に割り込み（trip_changed）にする', SVC, [["return stillWritable ? failed : { kind: 'skipped', reason: 'trip_changed', tripId: plan.tripId };", "void stillWritable;\n    return { kind: 'skipped', reason: 'trip_changed', tripId: plan.tripId };"]]],
+  ['新小-5 0件を常に失敗（not_applied）にする', SVC, [["return stillWritable ? failed : { kind: 'skipped', reason: 'trip_changed', tripId: plan.tripId };", 'void stillWritable;\n    return failed;']]],
+  ['新小-5 旅行が消えていたら失敗にする', SVC, [["if (row === null) return { kind: 'skipped', reason: 'trip_changed', tripId: plan.tripId };", 'if (row === null) return failed;']]],
+  ['新小-5 割り込みを失敗の記録（tripUpdateFailure）に残す', SVC, [["if (tripUpdate.kind === 'failed') {", "if (tripUpdate.kind === 'failed' || (tripUpdate.kind === 'skipped' && tripUpdate.reason === 'trip_changed')) {"]]],
+  ['新小-5 割り込みで失敗の間隔を始める', SVC, [['{ ...stateAfterSuccess(prevState, after), tripUpdateFailure }', "{ ...(tripUpdate.kind === 'skipped' && tripUpdate.reason === 'trip_changed' ? stateAfterFailure(prevState, 'network', after) : stateAfterSuccess(prevState, after)), tripUpdateFailure }"]]],
+  // ───── 新小-3・新小-4：今の動きの固定 ─────
+  ['新小-3 古い応答でも応答の方を旅行へ書く（保存済みを使わない）', SVC, [['const snapshot = snapshotOutdated && prevSnapshot !== null ? prevSnapshot : validated.snapshot;', 'const snapshot = validated.snapshot;']]],
+  ['新小-4 保存済みに通貨が無い時の理由を変える（no_pair → not_auto）', APPLY, [["if (pair === null) return { action: 'skip', reason: 'no_pair', tripId: active.id };", "if (pair === null) return { action: 'skip', reason: 'not_auto', tripId: active.id };"]]],
+  // ───── 静的な検査（INV-10）の強化 ─────
+  ['静的 new WebSocket を見ない', KIT, [["const NEW_COMM_NAMES = new Set(['XMLHttpRequest', 'WebSocket', 'EventSource']);", "const NEW_COMM_NAMES = new Set(['XMLHttpRequest', 'EventSource']);"]]],
+  ['静的 globalThis の別名を追わない', KIT, [['  collectGlobalAliases(sf);\n  const refs = [];', '  const refs = [];']]],
+  ['静的 Reflect.get(globalThis) を見ない', KIT, [['node.arguments[0] && isGlobalObject(node.arguments[0])) {', 'false) {']]],
+  ['静的 globalThis[計算した名前] を見ない', KIT, [['else if (!isStringLike(arg)) comm.push(', 'else if (false) comm.push(']]],
+  ['静的 require を呼ぶ以外の形を見ない', KIT, [['if (!isCallee && !isName) nonLiteral.push({ kind: KIND.require, line: lineOf(node) });', 'if (false) nonLiteral.push({ kind: KIND.require, line: lineOf(node) });']]],
+  ['静的 src の外へ出て戻るパスを同じに解かない', KIT, [["if (escaped && norm[0] === 'src') norm.shift();", '']]],
+  ['静的 大文字小文字だけ違うパスを解かない', KIT, [['const find = (name) => (files.has(name) ? name : lower.get(name.toLowerCase()) ?? null);', 'const find = (name) => (files.has(name) ? name : null);']]],
+  ['静的 画面が守られた物を型で取り込むのを許す', KIT, [['if (isScreenFile(file) && SCREEN_FORBIDDEN.includes(target)) out.push(', 'if (false) out.push(']]],
+  ['静的 use-fx のプラットフォーム別ファイルを許す', KIT, [['if (isPlatformFxHook(file) && !PLATFORM_FX_HOOK_ALLOWED.has(file)) out.push(', 'if (false) out.push(']]],
+  ['静的 fx-storage-core を守りの一覧から外す', KIT, [["  'lib/fx/fx-storage-core': ['lib/fx/fx-storage'],", '  // 外した:']]],
+  ['静的 .js・.jsx・.cjs を読まない', KIT, [['(ts|tsx|js|jsx|cjs|mjs)', '(ts|tsx|mjs)']]],
 ];
 
 function applyEdits(text, edits, label) {
@@ -178,6 +225,20 @@ function runTests() {
   const fail = Number((/^ℹ fail (\d+)/m.exec(out) ?? [])[1] ?? NaN);
   if (Number.isNaN(fail)) return { stopped: true, why: '試験が走らなかった', failed };
   return { stopped: fail > 0 || r.status !== 0, why: fail > 0 ? `${fail}件が落ちた` : '', failed };
+}
+
+if (process.argv.includes('--check')) {
+  let bad = 0;
+  M.forEach(([label, file, edits], i) => {
+    try {
+      applyEdits(readFileSync(join(ROOT, file), 'utf8').replace(/\r\n/g, '\n'), edits, label);
+    } catch (e) {
+      bad += 1;
+      console.log(`BROKEN ${i + 1} ${e.message}`);
+    }
+  });
+  console.log(`変異 ${M.length} 件の from を確認：壊れている ${bad} 件`);
+  process.exit(bad === 0 ? 0 : 1);
 }
 
 const picks = process.argv.slice(2).map(Number).filter((n) => Number.isInteger(n));

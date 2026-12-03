@@ -119,14 +119,31 @@ export function parseStoredState(raw: unknown): FxStoredState {
   };
 }
 
+/** 設定の読みの結果：保存先が読めなかった（`ok: false`）と、読めて同意が無かった（`settings` が null か同意なし）を分ける */
+export type FxSettingsRead = { ok: true; settings: FxSettings | null } | { ok: false };
+
 export type FxStorage = {
-  /** 設定。無い・壊れている・保存先が読めない時は null（同意なし） */
+  /** 設定。無い・壊れている・保存先が読めない時は null（同意なし）。取得の**前**の門が使う（読めない時は通信しない） */
   readSettings(): Promise<FxSettings | null>;
+  /**
+   * 設定を、読みの失敗が分かる形で読む（取得の**後**の同意の読み直しが使う）。保存先が投げた時だけ `{ ok: false }`。
+   * 読めて無い・壊れている時は `{ ok: true, settings: null }`（＝同意なし。取り消しと同じ）
+   */
+  readSettingsChecked(): Promise<FxSettingsRead>;
   /** 状態。無い・壊れている・保存先が読めない時は初期値 */
   readState(): Promise<FxStoredState>;
   /** 最後の成功のスナップショット。無い・壊れている・保存先が読めない時は null */
   readSnapshot(): Promise<FxSnapshot | null>;
-  writeSettings(settings: FxSettings): Promise<boolean>;
+  /**
+   * 同意の欄だけを書く（同意を書く・消す専用の入口。定期更新の欄は置き場の**生の値**のまま残す）。
+   * 置き場が読めない時は、何も書かず false（読めないまま上書きして定期更新の欄を壊さない）
+   */
+  writeConsent(consent: FxSettings['consent']): Promise<boolean>;
+  /**
+   * 定期更新の欄だけを書く。**同意の欄は置き場にある生の値をそのまま残す**（読みの検査で「無効」と判定した値——時計が戻っている・版が違う・
+   * 形が崩れている——で上書きしない。上書きすると、検査が直った後も同意が消えたままになる）。置き場が読めない時は何も書かず false
+   */
+  writePeriodicUpdate(periodicUpdate: boolean): Promise<boolean>;
   writeState(state: FxStoredState): Promise<boolean>;
   writeSnapshot(snapshot: FxSnapshot): Promise<boolean>;
 };
@@ -151,9 +168,29 @@ export function createFxStorage(
       return false;
     }
   }
+  /** 設定の生のオブジェクト。読めなければ null。無い・壊れている時は空のオブジェクト（上書きしても失う物が無い） */
+  async function readRawSettings(): Promise<Record<string, unknown> | null> {
+    let raw: unknown;
+    try {
+      raw = await io.get(FX_KV_KEYS.settings);
+    } catch {
+      return null;
+    }
+    const parsed = parseJson(raw);
+    return isRecord(parsed) ? { ...parsed } : {};
+  }
   return {
     async readSettings() {
       return parseStoredSettings(await read(FX_KV_KEYS.settings), options.now?.() ?? new Date());
+    },
+    async readSettingsChecked() {
+      let raw: unknown;
+      try {
+        raw = await io.get(FX_KV_KEYS.settings);
+      } catch {
+        return { ok: false };
+      }
+      return { ok: true, settings: parseStoredSettings(typeof raw === 'string' ? raw : null, options.now?.() ?? new Date()) };
     },
     async readState() {
       return parseStoredState(await read(FX_KV_KEYS.state));
@@ -161,7 +198,16 @@ export function createFxStorage(
     async readSnapshot() {
       return parseStoredSnapshot(parseJson(await read(FX_KV_KEYS.snapshot)), { isKnownCurrency: options.isKnownCurrency });
     },
-    writeSettings: (settings) => write(FX_KV_KEYS.settings, settings),
+    async writeConsent(consent) {
+      const current = await readRawSettings();
+      if (current === null) return false;
+      return write(FX_KV_KEYS.settings, { ...current, consent });
+    },
+    async writePeriodicUpdate(periodicUpdate) {
+      const current = await readRawSettings();
+      if (current === null) return false;
+      return write(FX_KV_KEYS.settings, { ...current, periodicUpdate });
+    },
     writeState: (state) => write(FX_KV_KEYS.state, state),
     writeSnapshot: (snapshot) => write(FX_KV_KEYS.snapshot, snapshot),
   };

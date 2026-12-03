@@ -439,6 +439,12 @@ test('5. fx-store：skipped・error は何も変えない。fetched は要約を
   equal(S.reduceRunResult(withSurge, { status: 'fetched', snapshot, snapshotSaved: true, state: stateOk, stateSaved: true, tripUpdate: { kind: 'applied', tripId: 4 }, updatedTripIds: [4] }).pendingSurge, confirm);
   // 応答が古くて書かなかった（not_newer）時は、確認待ちを外さない。確認の理由（implausible）も受け取れる
   equal(S.reduceRunResult(withSurge, { status: 'fetched', snapshot, snapshotSaved: false, snapshotOutdated: true, state: stateOk, stateSaved: true, tripUpdate: { kind: 'skipped', reason: 'not_newer', tripId: 3 }, updatedTripIds: [] }).pendingSurge, confirm);
+  // 割り込み（trip_changed）は失敗ではない：tripUpdateFailure を立てず、同じ旅行の確認待ちは外す。読めなかった（storage）・取り消し（consent）は store を変えない
+  const interrupted = S.reduceRunResult(withSurge, { status: 'fetched', snapshot, snapshotSaved: true, state: stateOk, stateSaved: true, tripUpdate: { kind: 'skipped', reason: 'trip_changed', tripId: 3 }, updatedTripIds: [] });
+  equal(interrupted.tripUpdateFailure, null);
+  equal(interrupted.pendingSurge, null);
+  equal(S.reduceRunResult(withSurge, { status: 'fetched', snapshot, snapshotSaved: true, state: stateOk, stateSaved: true, tripUpdate: { kind: 'skipped', reason: 'trip_changed', tripId: 4 }, updatedTripIds: [] }).pendingSurge, confirm);
+  for (const reason of ['storage', 'consent']) equal(S.reduceRunResult(withSurge, { status: 'skipped', reason }), withSurge);
   const implausible = { kind: 'confirm', tripId: 3, value: confirm.value, previousRate: null, reason: 'implausible', guideRate: 150 };
   equal(S.reduceRunResult(done, { status: 'fetched', snapshot, snapshotSaved: true, snapshotOutdated: false, state: stateOk, stateSaved: true, tripUpdate: implausible, updatedTripIds: [] }).pendingSurge, implausible);
   // staleConfirmed
@@ -669,4 +675,31 @@ test('中-4・小-9：本物の use-fx-deps.ts（Web）は User-Agent に版を�
     equal(deps.available(), expected, `dev=${dev}`);
   }
   globalThis.__DEV__ = false;
+});
+
+/* ───────────── U01：useFx() の返す形は tier と refresh だけ（deps を出さない） ───────────── */
+
+test('U01：useFx() の返す形は tier と refresh だけ（deps・source・storage を出さない）。型でも FxHandle に足すと tsc が落ちる', async () => {
+  for (const tier of ['free', 'pro', 'pro_plus']) {
+    const rt = makeRuntime();
+    const secret = { source: { fetchLatest: () => { throw new Error('画面が呼んではいけない'); } }, storage: {}, trips: {} };
+    const m = await loadTs('./use-fx.ts', {
+      react: { useCallback: rt.R.useCallback },
+      'react-native': { Platform: { OS: 'ios' } },
+      '@/hooks/use-fx-deps': { useFxDeps: () => secret },
+      '@/hooks/use-purchases': { useHasTier: (required) => RANK[tier] >= RANK[required] },
+    });
+    let handle = null;
+    rt.set(() => { handle = m.useFx(); });
+    rt.render({});
+    deepEqual(Object.keys(handle).sort(), ['refresh', 'tier'], tier);
+    equal(handle.tier, tier);
+    equal(typeof handle.refresh, 'function');
+    ok(!('deps' in handle) && !('source' in handle) && !('storage' in handle));
+    ok(Object.values(handle).every((v) => v !== secret && v !== secret.source));
+  }
+  // 型の固定が消えていない（FxHandle に足した欄を tsc が止める）
+  const src = readFileSync(new URL('./use-fx.ts', import.meta.url), 'utf8');
+  ok(/FxHandleOnlyTierAndRefresh<T extends \{ tier: PlanTier; refresh: unknown \} & Record<Exclude<keyof T, 'tier' \| 'refresh'>, never>>/.test(src));
+  ok(/export type FxHandleChecked = FxHandleOnlyTierAndRefresh<FxHandle>;/.test(src));
 });

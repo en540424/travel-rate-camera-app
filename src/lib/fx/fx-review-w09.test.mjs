@@ -83,7 +83,10 @@ test('中-2：読みと書きの間に旅行が手動へ切り替わる／削除
     const log = countWrites(db);
     const r = await run(deps);
     equal(r.status, 'fetched', label);
-    deepEqual(r.tripUpdate, { kind: 'failed', tripId: id, reason: 'not_applied' }, `${label}：書けなかった（0 件）ことを、成功にせず失敗として残す`);
+    deepEqual(r.tripUpdate, { kind: 'skipped', reason: 'trip_changed', tripId: id }, `${label}：割り込みで書く相手が変わった。失敗ではなく trip_changed`);
+    equal(r.state.tripUpdateFailure, null, `${label}：失敗として状態に残さない`);
+    equal(r.state.consecutiveFailures, 0, label);
+    equal(r.state.nextAutoAttemptAt, null, label);
     deepEqual(r.updatedTripIds, [], label);
     check(await tripRow(db, id));
     // 為替の側が流した SQL は、旅行の UPDATE が1回（条件に合わず 0 件）だけ。ほかの書き込みは、試験が流した切り替えの1本
@@ -616,4 +619,333 @@ test('中-6：保存済みのスナップショットの取得日時が端末の
   equal(JSON.parse(kv.data.get('fx_snapshot_v1')).fetchedAt, iso(NOW.getTime() - 5 * 60_000));
   deepEqual(r2.tripUpdate, { kind: 'applied', tripId: id }, '旅行の値も、先の日付なら比べず書く（止まらない）');
   equal((await tripRow(db, id)).auto_rate_fetched_at, iso(NOW.getTime() - 5 * 60_000));
+});
+
+/* ───────────── 確認の検品（b243dc5）の指摘：新中-B・新小-2・新小-5・試験の不足・新小-3・新小-4 ───────────── */
+
+const RC2 = await import('./trip-rate-core.ts');
+const settingsRaw = (kv) => JSON.parse(kv.data.get('fx_settings_v1'));
+
+/** 取得の間に `during(kv)` を実行して、その後 3 回の前面復帰（1 分おき）を流す。fetch の合計と最初の結果を返す */
+async function foregroundsAfter(during, { failFetch = false } = {}) {
+  const db = await newV8();
+  const id = await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 149, OLD));
+  const kv = readyKv();
+  let clock = NOW.getTime();
+  let fetches = 0;
+  const f = fakeFetch(() => {
+    fetches += 1;
+    if (fetches === 1) during(kv); // 最初の通信の間だけ
+    return failFetch ? new Response('x', { status: 503 }) : jsonRes(relayBody({}, new Date(clock)));
+  });
+  const deps = makeDeps({ db, kv, fetch: f, nowFn: () => new Date(clock) });
+  const before = await tripRow(db, id);
+  const log = countWrites(db);
+  const first = await run(deps, 'foreground');
+  const setsAfterFirst = kv.sets;
+  kv.failGet = false;
+  const later = [];
+  for (let i = 0; i < 3; i += 1) {
+    clock += 60_000;
+    later.push(await run(deps, 'foreground'));
+  }
+  return { db, id, kv, f, deps, first, later, before, log, setsAfterFirst, advance: (ms) => { clock += ms; }, run: (t) => run(deps, t) };
+}
+
+test('新中-B：取得の間だけ置き場の読みが失敗すると、結果は捨てる（旅行にも置き場にも書かない）が、試みはメモリに残り、1 分おきの前面復帰 3 回で追加の通信は 0。取り消した時は今のまま', async () => {
+  // 読みの失敗（成功の応答）
+  const w = await foregroundsAfter((kv) => { kv.failGet = true; });
+  deepEqual(w.first, { status: 'skipped', reason: 'storage' }, '読めなかった＝取り消しと区別する');
+  equal(w.setsAfterFirst, 0, '置き場へ書かない');
+  equal(w.log.writes.length, 0, '旅行へ書かない');
+  deepEqual(await tripRow(w.db, w.id), w.before);
+  for (const r of w.later) deepEqual(r, { status: 'skipped', reason: 'not_due' }, '失敗の間隔の内側');
+  equal(w.f.calls.length, 1, '追加の通信は 0');
+  equal(w.kv.sets, 0);
+  // 失敗の間隔（1 時間）が明ければ、また試す
+  w.advance(HOUR);
+  equal((await w.run('foreground')).status, 'fetched');
+  equal(w.f.calls.length, 2);
+  // 読みの失敗（失敗の応答）：同じ
+  const w2 = await foregroundsAfter((kv) => { kv.failGet = true; }, { failFetch: true });
+  deepEqual(w2.first, { status: 'skipped', reason: 'storage' });
+  equal(w2.f.calls.length, 1);
+  equal(w2.setsAfterFirst, 0);
+  // 取り消し（読めて同意が無い）：今のまま。以後は同意が無いので通信しない
+  const w3 = await foregroundsAfter((kv) => { kv.data.set('fx_settings_v1', JSON.stringify({ consent: null, periodicUpdate: true })); });
+  deepEqual(w3.first, { status: 'skipped', reason: 'consent' });
+  equal(w3.setsAfterFirst, 0);
+  equal(w3.log.writes.length, 0);
+  for (const r of w3.later) deepEqual(r, { status: 'skipped', reason: 'consent' });
+  equal(w3.f.calls.length, 1);
+  w3.advance(2 * HOUR);
+  equal((await w3.run('foreground')).reason, 'consent');
+  equal(w3.f.calls.length, 1, '間隔が明けても同意が無いので通信しない');
+});
+
+test('新中-B：旅行を読んだ後・書く直前に置き場が読めなくなっても、旅行へ書かず、試みを残して間隔を守る。取得の前の門は変えない（読めない時は通信しない）', async () => {
+  const db = await newV8();
+  const id = await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 149, OLD));
+  const kv = readyKv();
+  let clock = NOW.getTime();
+  const f = fakeFetch(() => jsonRes(relayBody({}, new Date(clock))));
+  const trips = racingTrips(db, async () => { kv.failGet = true; });
+  const deps = makeDeps({ db, kv, fetch: f, trips, nowFn: () => new Date(clock) });
+  const before = await tripRow(db, id);
+  deepEqual(await run(deps, 'manual'), { status: 'skipped', reason: 'storage' });
+  deepEqual(await tripRow(db, id), before, '旅行へは書かない');
+  kv.failGet = false;
+  clock += 60_000;
+  equal((await run(deps, 'foreground')).reason, 'not_due');
+  equal(f.calls.length, 1);
+  // 門：取得の前に読めない時は、通信しない（今までどおり）
+  const db2 = await newV8();
+  await autoTrip(db2, 'USD', 'JPY', autoVal('USD', 'JPY', 149, OLD));
+  const kv2 = readyKv();
+  kv2.failGet = true;
+  const f2 = fakeFetch();
+  deepEqual(await run(makeDeps({ db: db2, kv: kv2, fetch: f2 })), { status: 'skipped', reason: 'consent' });
+  equal(f2.calls.length, 0);
+});
+
+test('新小-2：定期更新だけを書いても、置き場の同意の欄は生の値のまま（時計が戻っている・版が違う・形が崩れている）。同意を書く・消すのは専用の入口だけで、定期更新の欄は生のまま', async () => {
+  const cases = [
+    ['時計が 1 日戻っている（acceptedAt が未来）', { version: 1, acceptedAt: iso(NOW.getTime() + DAY) }],
+    ['版が違う（2）', { version: 2, acceptedAt: iso(NOW.getTime() - HOUR) }],
+    ['形が崩れている', { vers: 'x', acceptedAt: 12345, extra: [1, 2, 3] }],
+    ['文字列', 'yes'],
+  ];
+  for (const [label, rawConsent] of cases) {
+    const kv = memoryKv({ fx_settings_v1: JSON.stringify({ consent: rawConsent, periodicUpdate: true, future_field: { a: 1 } }) });
+    const s = ST.createFxStorage(kv.io, { now: () => NOW });
+    equal((await s.readSettings()).consent, null, `${label}：検査では無効`);
+    equal(await s.writePeriodicUpdate(false), true, label);
+    const after = settingsRaw(kv);
+    deepEqual(after.consent, rawConsent, `${label}：同意の欄は生の値のまま`);
+    equal(after.periodicUpdate, false);
+    deepEqual(after.future_field, { a: 1 }, `${label}：知らない欄も残す`);
+  }
+  // 時計が直れば（有効になる値なら）同意が戻る
+  const kv = memoryKv({ fx_settings_v1: JSON.stringify({ consent: { version: 1, acceptedAt: iso(NOW.getTime() + DAY) }, periodicUpdate: true }) });
+  await ST.createFxStorage(kv.io, { now: () => NOW }).writePeriodicUpdate(false);
+  const fixed = await ST.createFxStorage(kv.io, { now: () => new Date(NOW.getTime() + 2 * DAY) }).readSettings();
+  deepEqual(fixed.consent, { version: 1, acceptedAt: iso(NOW.getTime() + DAY) });
+  equal(fixed.periodicUpdate, false);
+  // 同意を書く・消す：定期更新の欄は生の値のまま
+  const kv2 = memoryKv({ fx_settings_v1: JSON.stringify({ consent: null, periodicUpdate: 'odd' }) });
+  const s2 = ST.createFxStorage(kv2.io, { now: () => NOW });
+  equal(await s2.writeConsent({ version: 1, acceptedAt: iso(NOW.getTime() - HOUR) }), true);
+  equal(settingsRaw(kv2).periodicUpdate, 'odd');
+  equal((await s2.readSettings()).consent.version, 1);
+  equal(await s2.writeConsent(null), true);
+  equal(settingsRaw(kv2).consent, null);
+  equal(settingsRaw(kv2).periodicUpdate, 'odd');
+  // 置き場が無い・壊れている：空の物から書く（失う物が無い）
+  const kv3 = memoryKv({});
+  equal(await ST.createFxStorage(kv3.io).writePeriodicUpdate(true), true);
+  deepEqual(settingsRaw(kv3), { periodicUpdate: true });
+  const kv4 = memoryKv({ fx_settings_v1: '{{{' });
+  equal(await ST.createFxStorage(kv4.io).writePeriodicUpdate(true), true);
+  // 読めない時は書かない（読めないまま上書きして同意の欄を壊さない）
+  const kv5 = memoryKv({ fx_settings_v1: JSON.stringify({ consent: CONSENT, periodicUpdate: true }) });
+  kv5.failGet = true;
+  const s5 = ST.createFxStorage(kv5.io);
+  equal(await s5.writePeriodicUpdate(false), false);
+  equal(await s5.writeConsent(null), false);
+  equal(kv5.sets, 0);
+});
+
+test('新小-5：割り込みで書く相手が変わった時（trip_changed）は、失敗の記録・失敗の回数・失敗の間隔を動かさない。条件が合っているのに 0 件の本当の失敗は failed/not_applied のまま', async () => {
+  const mk = async (mutate) => {
+    const db = await newV8();
+    const id = await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 149, OLD));
+    const kv = readyKv();
+    const trips = mutate ? racingTrips(db, () => mutate(db, id)) : ACC.createDbFxTripAccess(db);
+    const r = await run(makeDeps({ db, kv, fetch: fakeFetch(), trips }));
+    return { r, kv, id, db };
+  };
+  const plain = await mk(null);
+  const cut = await mk((db, id) => A.switchTripToManual(db, id, 120));
+  equal(plain.r.tripUpdate.kind, 'applied');
+  deepEqual(cut.r.tripUpdate, { kind: 'skipped', reason: 'trip_changed', tripId: cut.id });
+  deepEqual(cut.r.state, plain.r.state, '失敗の回数・次に試す時刻・失敗の記録は、割り込みが無い成功と同じ');
+  equal(cut.r.state.consecutiveFailures, 0);
+  equal(cut.r.state.nextAutoAttemptAt, null);
+  equal(cut.r.state.tripUpdateFailure, null);
+  deepEqual(cut.r.updatedTripIds, []);
+  // 本当の失敗（条件が合っているのに 0 件）
+  const db = await newV8();
+  const id = await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 149, OLD));
+  const zero = { ...ACC.createDbFxTripAccess(db), setTripAutoRate: async () => false };
+  const bad = await run(makeDeps({ db, kv: readyKv(), fetch: fakeFetch(), trips: zero }));
+  deepEqual(bad.tripUpdate, { kind: 'failed', tripId: id, reason: 'not_applied' });
+  equal(bad.state.tripUpdateFailure.reason, 'not_applied');
+  // 書く相手が消えた（getTrip が null）・読み直しが投げる
+  const gone = { ...zero, getTrip: async () => null };
+  deepEqual((await run(makeDeps({ db, kv: readyKv(), fetch: fakeFetch(), trips: gone }))).tripUpdate, { kind: 'skipped', reason: 'trip_changed', tripId: id });
+  const throwing = { ...zero, getTrip: async () => { throw new Error('x'); } };
+  equal((await run(makeDeps({ db, kv: readyKv(), fetch: fakeFetch(), trips: throwing }))).tripUpdate.kind, 'failed');
+});
+
+/* ───── 試験の不足（検品者の生き残り）───── */
+
+const snapOf2 = (fetchedAt, jpy = 150) => ({ schema: 1, base: 'USD', provider: 'frankfurter', via: 'relay', fetchedAt, receivedAt: NOW.toISOString(), rates: { USD: { rate: 1, date: '2026-12-03' }, JPY: { rate: jpy, date: '2026-12-03' }, EUR: { rate: 0.85, date: '2026-12-03' } }, suspect: [] });
+const tripOf2 = (over = {}) => ({ id: 1, name: 't', base_currency: 'USD', target_currency: 'JPY', manual_rate: 0, is_active: 1, archived_at: null, rate_mode: 'auto', auto_rate: 149, auto_rate_local: 'USD', auto_rate_home: 'JPY', auto_rate_date: '2026-12-03', auto_rate_provider: 'frankfurter', auto_rate_fetched_at: '2026-12-03T10:00:00.000Z', ...over });
+
+test('G15：古さを先に見る。同じ組で、古い応答が急変の大きさでも、確認ではなく not_newer（急変の判定は古さの後）', () => {
+  const plan = AP.planTripAutoApply([tripOf2()], snapOf2('2026-12-03T09:00:00.000Z', 1000), NOW);
+  deepEqual(plan, { action: 'skip', reason: 'not_newer', tripId: 1 });
+  // 新しい応答なら急変の確認
+  equal(AP.planTripAutoApply([tripOf2()], snapOf2('2026-12-03T11:00:00.000Z', 1000), NOW).reason, 'surge');
+});
+
+test('G17：同じ組の判定は L と H の両方を見る。H だけ違う値は別の組として扱う（古さで止めない・妥当性を検査する）', () => {
+  const otherHome = tripOf2({ auto_rate: 0.85, auto_rate_home: 'EUR', auto_rate_fetched_at: '2026-12-03T11:58:00.000Z' });
+  // 別の組の値の取得日時が新しくても、この組の古さの根拠にならない
+  equal(AP.planTripAutoApply([otherHome], snapOf2('2026-12-03T11:55:00.000Z'), NOW).action, 'write');
+  // 別の組なので、目安から外れる値は確認（同じ組なら検査しない）
+  const bad = AP.planTripAutoApply([otherHome], snapOf2('2026-12-03T11:59:00.000Z', 1500.5), NOW);
+  equal(bad.action, 'confirm');
+  equal(bad.reason, 'implausible');
+});
+
+test('S04：古い応答は取得の成功として記録する（失敗にしない）。状態は失敗の回数 0・失敗の記録なし・最後の成功の時刻が今', async () => {
+  const w = await agedWorld(NOW.getTime() - 8 * DAY, { status: 'stale' });
+  const r = await run(w.deps);
+  equal(r.status, 'fetched');
+  equal(r.state.lastError, null);
+  equal(r.state.consecutiveFailures, 0);
+  equal(r.state.nextAutoAttemptAt, null);
+  equal(r.state.lastSuccessAt, NOW.toISOString());
+  equal(r.state.lastAttemptAt, NOW.toISOString());
+  equal(r.state.tripUpdateFailure, null);
+  deepEqual(stateOf(w.kv), r.state, '置き場の状態も同じ');
+});
+
+test('S01：スナップショットの側の許容ちょうど（保存済みの取得日時＝今＋6 時間）は比べる（超えて先なら比べない）', async () => {
+  const tol = FXCFG.FX_VALIDATION.futureToleranceMs;
+  const setup = async (storedFetchedAtMs) => {
+    const db = await newV8();
+    await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 149, OLD));
+    const kv = readyKv();
+    const first = await run(makeDeps({ db, kv, fetch: fakeFetch(() => jsonRes(relayBody({ fetched_at: iso(NOW.getTime() + tol) }, NOW))), now: NOW }));
+    equal(first.status, 'fetched');
+    const stored = JSON.parse(kv.data.get('fx_snapshot_v1'));
+    stored.fetchedAt = iso(storedFetchedAtMs);
+    stored.receivedAt = iso(NOW.getTime() - 2 * HOUR);
+    kv.data.set('fx_snapshot_v1', JSON.stringify(stored));
+    kv.data.delete('fx_state_v1');
+    return run(makeDeps({ db, kv, fetch: fakeFetch(() => jsonRes(relayBody({}, NOW))), now: NOW }));
+  };
+  const exact = await setup(NOW.getTime() + tol);
+  equal(exact.status, 'fetched');
+  equal(exact.snapshotOutdated, true, 'ちょうど許容は比べる（応答が古い）');
+  const over = await setup(NOW.getTime() + tol + 1);
+  equal(over.snapshotOutdated, false, '許容を超えて先は比べない');
+  equal(over.snapshotSaved, true);
+});
+
+test('A03：setActiveTripAutoRate は値の検査をする（SQL を流さず投げる・行は変わらない）。Web 版も同じ', async () => {
+  const db = await newV8();
+  const id = await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 149, OLD));
+  const before = await tripRow(db, id);
+  const bad = [
+    autoVal('USD', 'JPY', -1),
+    autoVal('USD', 'JPY', Number.NaN),
+    autoVal('USD', 'JPY', 150, { date: '2026-02-31' }),
+    autoVal('USD', 'JPY', 150, { fetchedAt: 'yesterday' }),
+    autoVal('USD', 'XXX', 150),
+    { rate: 150 },
+    null,
+  ];
+  const rows = await allTrips(db);
+  for (const v of bad) {
+    await assert_rejects(() => A.setActiveTripAutoRate(db, id, v));
+    let threw = false;
+    try { A.setActiveTripAutoRateInRows(rows, id, v); } catch { threw = true; }
+    ok(threw, `Web も投げる：${JSON.stringify(v)}`);
+  }
+  deepEqual(await tripRow(db, id), before);
+});
+
+async function assert_rejects(fn) {
+  let threw = false;
+  try { await fn(); } catch { threw = true; }
+  ok(threw, '投げる');
+}
+
+test('A05・A06：SQL の書き込みと Web の書き込みを、行の形の表で突き合わせる（使用中・アーカイブ・方式・手入力・L・H・組の違い）。同じ行は同じ結果になる', async () => {
+  const value = autoVal('USD', 'JPY', 150, { date: '2026-12-03', fetchedAt: '2026-12-03T11:55:00.000Z' });
+  const bases = [
+    ['全部合う', {}],
+    ['使用中でない', { is_active: 0 }],
+    ['アーカイブ', { archived_at: '2026-12-03 00:00:00' }],
+    ['手動', { rate_mode: 'manual', manual_rate: 120 }],
+    ['方式なし（国内）', { rate_mode: null }],
+    ['手入力あり（R3）', { manual_rate: 140 }],
+    ['L が違う', { base_currency: 'EUR' }],
+    ['H が違う', { target_currency: 'EUR' }],
+    ['H が NULL', { target_currency: null }],
+    ['値の組が違う', { auto_rate_local: 'KRW' }],
+  ];
+  let diffs = 0;
+  for (const [label, over] of bases) {
+    const db = await newV8();
+    const id = await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 149, OLD));
+    for (const [col, val] of Object.entries(over)) await db.runAsync(`UPDATE trips SET ${col} = ? WHERE id = ?`, val, id).catch(() => { diffs += 0; });
+    const row = await tripRow(db, id);
+    const web = A.setActiveTripAutoRateInRows([row], id, value);
+    const sqlChanged = await A.setActiveTripAutoRate(db, id, value);
+    equal(web.changed, sqlChanged, `${label}：Web と SQL の結果が同じ`);
+    const after = await tripRow(db, id);
+    if (sqlChanged) {
+      for (const k of ['auto_rate', 'auto_rate_local', 'auto_rate_home', 'auto_rate_date', 'auto_rate_provider', 'auto_rate_fetched_at', 'manual_rate', 'rate_mode', 'is_active', 'base_currency', 'target_currency']) {
+        equal(web.rows[0][k], after[k], `${label}：${k}`);
+      }
+    } else deepEqual(web.rows[0], row, `${label}：Web も行を変えない`);
+  }
+  equal(diffs, 0);
+});
+
+/* ───── 新小-3・新小-4：今の動きを固定する（挙動は変えない） ───── */
+
+test('新小-3：古い応答で、保存済みのスナップショットを旅行へ反映する時は、保存済みの古さを見ない。古さが unavailable（14 日超）の値も書く。使うレートは 0（resolveTripRate が unavailable で 0 を返す）', async () => {
+  const db = await newV8();
+  const kv = readyKv();
+  // 保存済み：15 日前の取得（旅行が無い時に保存された）
+  const day15 = NOW.getTime() - 15 * DAY;
+  const first = await run(makeDeps({ db, kv, fetch: fakeFetch(() => jsonRes(relayBody({ fetched_at: iso(day15) }, NOW))), now: NOW }));
+  equal(first.status, 'fetched');
+  const id = await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 149, { date: '2026-11-10', fetchedAt: iso(NOW.getTime() - 20 * DAY) }));
+  kv.data.delete('fx_state_v1');
+  const stored = JSON.parse(kv.data.get('fx_snapshot_v1'));
+  stored.receivedAt = iso(NOW.getTime() - 2 * HOUR);
+  kv.data.set('fx_snapshot_v1', JSON.stringify(stored));
+  // 応答は保存済みより古い（17 日前）
+  const r = await run(makeDeps({ db, kv, fetch: fakeFetch(() => jsonRes(relayBody({ fetched_at: iso(NOW.getTime() - 17 * DAY) }, NOW))), now: NOW }));
+  equal(r.snapshotOutdated, true);
+  deepEqual(r.tripUpdate, { kind: 'applied', tripId: id }, '保存済みの古さ（15 日）を見ずに旅行へ書く');
+  const row = await tripRow(db, id);
+  equal(row.auto_rate_fetched_at, iso(day15));
+  const resolved = RC2.resolveTripRate(row, NOW, false);
+  equal(resolved.staleness, 'unavailable');
+  equal(resolved.rate, 0, '使うレートは 0');
+});
+
+test('新小-4：古い応答で保存済みのスナップショットを使う時、旅行の通貨が保存済みに無ければ no_pair で書かない（旅行の今の値を消さない）', async () => {
+  const db = await newV8();
+  const kv = readyKv();
+  const first = await run(makeDeps({ db, kv, fetch: fakeFetch(() => jsonRes(relayBody({}, NOW))), now: NOW }));
+  equal(first.status, 'fetched');
+  const stored = JSON.parse(kv.data.get('fx_snapshot_v1'));
+  delete stored.rates.THB; // 古い Build が保存した、通貨の少ないスナップショット
+  stored.receivedAt = iso(NOW.getTime() - 2 * HOUR);
+  kv.data.set('fx_snapshot_v1', JSON.stringify(stored));
+  kv.data.delete('fx_state_v1');
+  const id = await autoTrip(db, 'THB', 'JPY', autoVal('THB', 'JPY', 4.2, { date: '2026-11-30', fetchedAt: '2026-11-30T10:00:00.000Z' }));
+  const before = await tripRow(db, id);
+  const r = await run(makeDeps({ db, kv, fetch: fakeFetch(() => jsonRes(relayBody({ fetched_at: iso(NOW.getTime() - 3 * HOUR) }, NOW))), now: NOW }));
+  equal(r.snapshotOutdated, true);
+  deepEqual(r.tripUpdate, { kind: 'skipped', reason: 'no_pair', tripId: id });
+  deepEqual(await tripRow(db, id), before);
 });

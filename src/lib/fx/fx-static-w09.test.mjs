@@ -125,7 +125,7 @@ function loadSources() {
   const map = new Map();
   for (const full of walk(SRC)) {
     const rel = posix(relative(SRC, full));
-    if (/\.(ts|tsx|mjs)$/.test(rel)) map.set(rel, readFileSync(full, 'utf8'));
+    if (/\.(ts|tsx|mjs|js|jsx|cjs)$/.test(rel)) map.set(rel, readFileSync(full, 'utf8'));
   }
   return map;
 }
@@ -196,12 +196,18 @@ test('INV-10 静的 3：画面（src/app・src/components）が hooks/use-fx か
   ok(importers >= 1,`use-fx の取り込みを実際に見つけた（${importers}）`);
 });
 
-test('INV-10 静的 4：fetch・XMLHttpRequest・sendBeacon を呼ぶのは、固定した一覧のファイルだけ（為替は fx-source-http のみ）。一覧は実際の呼び手と一致する', () => {
+test('INV-10 静的 4：fetch を呼ぶのは、固定した一覧のファイルだけ（為替は fx-source-http のみ）。一覧は実際の呼び手と一致する。XMLHttpRequest・WebSocket・EventSource・sendBeacon・グローバルの反射は src に 0 件（許す一覧は空）', () => {
   const actual = new Set();
+  const other = [];
   for (const [file, code] of SOURCES) {
     if (!CORE.isSourceFile(file)) continue;
-    if (CORE.scanSource(file, code).comm.length > 0) actual.add(CORE.moduleKey(file));
+    for (const c of CORE.scanSource(file, code).comm) {
+      if (c.group === 'other') other.push(`${file}:${c.line} ${c.what}`);
+      else actual.add(CORE.moduleKey(file));
+    }
   }
+  deepEqual(other, []);
+  equal(CORE.OTHER_COMM_FILES.size, 0, '許す一覧は空のまま');
   deepEqual([...actual].sort(), [...CORE.FETCH_FILES].sort());
   deepEqual([...CORE.FETCH_FILES].filter((f) => /^(lib\/fx|hooks|stores|db|config)\//.test(f)), ['lib/fx/fx-source-http']);
 });
@@ -247,7 +253,7 @@ function evadeBase() {
     ['hooks/use-fx-deps.ts', "import { createFxServiceDeps } from '@/lib/fx/fx-service';\nimport { s } from '@/lib/fx/fx-storage';\nimport { t } from '@/db/queries/fx-trip-access';\nexport function useFxDeps() { return createFxServiceDeps(); }"],
     ['hooks/use-fx-auto-refresh.ts', "import { useFx } from '@/hooks/use-fx';\nexport function FxAutoRefresh() { return useFx; }"],
     ['app/_layout.tsx', "import { FxAutoRefresh } from '@/hooks/use-fx-auto-refresh';"],
-    ['app/(tabs)/index.tsx', "import { c } from '@/lib/fx/fx-storage-core';\nimport { useFx } from '@/hooks/use-fx';"],
+    ['app/(tabs)/index.tsx', "import { useFx } from '@/hooks/use-fx';"],
     ['utils/format.ts', 'export const f = 1;'],
   ]);
 }
@@ -285,6 +291,40 @@ const EVASIONS = [
   ['⑭config/fx の URL を別ファイルが再 export', { 'utils/evil.ts': "export { FX_RELAY_URL } from '@/config/fx';" }],
   ['⑮import equals で fx-storage を取る', { 'components/ui/evil.tsx': "import s = require('../../lib/fx/fx-storage');" }],
   ['⑯export type でない再 export（型つきの指定の混ぜ物）', { 'utils/evil.ts': "export { type A, s } from '@/lib/fx/fx-storage';" }],
+  /* 確認の検品（b243dc5）：言い換え・追加の形 */
+  ['⑰const g = globalThis; const f = g.fetch', { 'utils/evil.ts': 'const g = globalThis;\nexport const f = g.fetch;' }],
+  ['⑰b 別名の別名（const h = g）で fetch', { 'utils/evil.ts': 'const g = globalThis;\nconst h = g;\nexport const f = h.fetch;' }],
+  ['⑰c 別名を as で包む', { 'utils/evil.ts': 'const g = globalThis as unknown as { fetch: typeof fetch };\nexport const f = g.fetch;' }],
+  ['⑱Reflect.get(globalThis, "fetch")', { 'utils/evil.ts': "export const f = Reflect.get(globalThis, 'fetch');" }],
+  ['⑱b Reflect.get(window, name)', { 'utils/evil.ts': 'export const f = (name: string) => Reflect.get(window, name);' }],
+  ['⑲globalThis["fetch"]', { 'utils/evil.ts': "export const f = globalThis['fetch'];" }],
+  ['⑲b globalThis[計算した名前]', { 'utils/evil.ts': "export const f = globalThis['fe' + 'tch'];" }],
+  ['⑲c window[変数]', { 'utils/evil.ts': 'export const f = (k: string) => window[k];' }],
+  ['⑳const r = require; r(…)', { 'utils/evil.ts': "const r = require;\nexport const m = r('../lib/fx/fx-source-http');" }],
+  ['⑳b require を引数で渡す', { 'utils/evil.ts': 'export const f = (load: unknown) => load;\nexport const m = f(require);' }],
+  ['㉑パス：@/assets/../../src/config/fx（src の外へ出て src/ で戻る）', { 'components/ui/evil.tsx': "import { FX_RELAY_URL } from '@/assets/../../src/config/fx';\nexport const u = FX_RELAY_URL;" }],
+  ['㉑b パス：@/../src/lib/fx/fx-service', { 'app/(tabs)/evil.tsx': "import { runFxRefresh } from '@/../src/lib/fx/fx-service';" }],
+  ['㉑c 相対：../../../src/lib/fx/fx-service', { 'app/(tabs)/evil.tsx': "import { runFxRefresh } from '../../../src/lib/fx/fx-service';" }],
+  ['㉒大文字小文字だけ違うパス（@/lib/FX/Fx-Service）', { 'app/(tabs)/evil.tsx': "import { runFxRefresh } from '@/lib/FX/Fx-Service';" }],
+  ['㉒b 大文字小文字だけ違う config（@/Config/FX）', { 'components/ui/evil.tsx': "import { FX_RELAY_URL } from '@/Config/FX';\nexport const u = FX_RELAY_URL;" }],
+  ['㉓new WebSocket', { 'utils/evil.ts': "export const w = new WebSocket('wss://example.invalid');" }],
+  ['㉓b new globalThis.WebSocket', { 'utils/evil.ts': "export const w = new globalThis.WebSocket('wss://example.invalid');" }],
+  ['㉓c new EventSource', { 'utils/evil.ts': "export const w = new EventSource('https://example.invalid');" }],
+  ['㉓d 別名経由の new g.EventSource', { 'utils/evil.ts': "const g = window;\nexport const w = new g.EventSource('https://example.invalid');" }],
+  ['㉔navigator.sendBeacon（為替の部品の中でも）', { 'lib/fx/fx-beacon.ts': "export const b = () => navigator.sendBeacon('https://example.invalid', 'x');" }],
+  ['㉔b new XMLHttpRequest（fetch の一覧にあるファイルでも、一覧が別）', { 'lib/fx/fx-source-http.ts': 'export const x = new XMLHttpRequest();' }],
+  ['㉕hooks/use-fx.native.ts（プラットフォーム別の use-fx）', { 'hooks/use-fx.native.ts': 'export const useFx = 1;' }],
+  ['㉕b hooks/use-fx.web.tsx', { 'hooks/use-fx.web.tsx': 'export const useFx = 1;' }],
+  ['㉕c hooks/use-fx-auto-refresh.native.ts', { 'hooks/use-fx-auto-refresh.native.ts': 'export const a = 1;' }],
+  ['㉕d hooks/use-fx-deps.web.ts（許すのは .native.ts だけ）', { 'hooks/use-fx-deps.web.ts': 'export const a = 1;' }],
+  ['㉖画面が fx-storage-core を値で取り込む', { 'app/(tabs)/evil.tsx': "import { createFxStorage } from '@/lib/fx/fx-storage-core';" }],
+  ['㉖b components が fx-storage-core を型で取り込む（画面は型でも取り込まない）', { 'components/ui/evil.tsx': "import type { FxStorage } from '@/lib/fx/fx-storage-core';" }],
+  ['㉖c 画面が fx-service を型で取り込む', { 'app/(tabs)/evil.tsx': "import type { FxServiceDeps } from '@/lib/fx/fx-service';" }],
+  ['㉖d 画面が use-fx-deps を型で取り込む', { 'app/(tabs)/evil.tsx': "import type { FxDeps } from '@/hooks/use-fx-deps';" }],
+  ['㉖e hooks が fx-storage-core を値で取り込む', { 'hooks/use-other.ts': "import { createFxStorage } from '@/lib/fx/fx-storage-core';" }],
+  ['㉗.js のファイルが fx-service を取り込む', { 'utils/evil.js': "import { runFxRefresh } from '../lib/fx/fx-service';" }],
+  ['㉗b .jsx のファイルが fetch を使う', { 'utils/evil.jsx': "export const go = () => fetch('https://example.invalid');" }],
+  ['㉗c .cjs のファイルが require で fx-service を読む', { 'utils/evil.cjs': "module.exports = require('../lib/fx/fx-service');" }],
 ];
 
 test(`INV-10 感度：検品の言い換え15件＋自分で足した形（${EVASIONS.length}件）はすべて違反として見つかる`, () => {
@@ -302,7 +342,10 @@ test('INV-10 感度：誤検出しない（コメント・型だけの import・
   const ok1 = evadeBase();
   ok1.set('utils/z.ts', "// import { a } from '@/lib/fx/fx-source';\n/* import '@/lib/fx/fx-service' */\nexport const z = 1;");
   ok1.set('hooks/use-trips.ts', "import type { T } from '@/lib/fx/fx-service';\nimport { type U } from '@/lib/fx/fx-storage';\nexport type { T };");
-  ok1.set('app/(tabs)/types.tsx', "import type { FxSnapshot } from '@/lib/fx/fx-storage-core';");
+  ok1.set('app/(tabs)/types.tsx', "import type { FxRunResult } from '@/lib/fx/fx-run-types';\nimport type { FxSnapshot } from '@/lib/fx/fx-snapshot-core';");
+  ok1.set('utils/alias.ts', 'const g = globalThis as { navigator?: unknown };\nexport const n = g.navigator;');
+  ok1.set('hooks/use-fx-deps.native.ts', 'export const nativeDeps = 1;');
+  ok1.set('lib/fx/fx-STORAGE-core-note.ts', 'export const note = 1;');
   ok1.set('utils/inj.ts', 'export function f(deps: { fetch: typeof fetch }) { return deps; }');
   deepEqual(CORE.analyze(ok1, { fetchFiles: new Set(['lib/fx/fx-source-http']) }), []);
   // 解けない名前（綴りの違い）で素通りしない

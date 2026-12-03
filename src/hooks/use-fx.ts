@@ -96,6 +96,13 @@ export type FxHandle = {
   refresh: (trigger: FxTrigger) => Promise<FxRunResult>;
 };
 
+/**
+ * 型の固定：`FxHandle` に tier と refresh 以外の欄（`deps` など）を足すと、型の検査（tsc）が通らない。
+ * 画面へ `deps`（`deps.source.fetchLatest` を直接呼べる）を渡さない（INV-10。実行時の形は use-fx-w09.test.mjs の U01 が固定する）
+ */
+type FxHandleOnlyTierAndRefresh<T extends { tier: PlanTier; refresh: unknown } & Record<Exclude<keyof T, 'tier' | 'refresh'>, never>> = T;
+export type FxHandleChecked = FxHandleOnlyTierAndRefresh<FxHandle>;
+
 /** 実効のプランから `PlanTier` を作る（DEV のプランの切り替えを反映する `useHasTier` と同じ判定） */
 function tierOf(hasPro: boolean, hasProPlus: boolean): PlanTier {
   return hasProPlus ? 'pro_plus' : hasPro ? 'pro' : 'free';

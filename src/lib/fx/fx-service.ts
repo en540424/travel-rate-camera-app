@@ -30,7 +30,7 @@ import {
   type FxFetchError,
 } from './fx-schedule-core';
 import { isoInstantToMs } from './fx-staleness-core';
-import { validateSnapshot, type FxSnapshot } from './fx-snapshot-core';
+import { validateSnapshot, type AutoRateValue, type FxSnapshot } from './fx-snapshot-core';
 import { createFxSource, type FxFetchLike, type FxSource } from './fx-source';
 import type { FxRunHooks, FxRunRequest, FxRunResult, FxTripAccess, FxTripUpdate } from './fx-run-types';
 import type { FxStorage, FxStoredState, TripUpdateFailure } from './fx-storage-core';
@@ -86,8 +86,35 @@ function isOlderThanStored(incoming: FxSnapshot, stored: FxSnapshot | null, now:
 
 const UPDATE_FAILURE_AT = (now: Date): string => now.toISOString();
 
-/** `null`＝旅行へ書く直前に同意が取り消されていた（何も書かない） */
-async function applyToTrips(deps: FxServiceDeps, snapshot: FxSnapshot, now: Date, consentStillGiven: () => Promise<boolean>): Promise<FxTripUpdate | null> {
+/** 取得の後の同意の読み直しの結果：`given`＝同意が今もある／`revoked`＝読めて同意が無い（取り消し）／`unreadable`＝置き場が読めなかった */
+type ConsentCheck = 'given' | 'revoked' | 'unreadable';
+
+/** 旅行へ書く直前の同意の読み直しで書かずに終えた時の印（`FxTripUpdate` ではない） */
+type ApplyAbort = { abort: 'revoked' | 'unreadable' };
+
+/**
+ * 書こうとした旅行が、書く前に変わっていた（別の旅行へ切り替え・アーカイブ・手動へ切り替え・削除・L や H の変更）かを、読み直して見分ける。
+ * 読み直した旅行に同じ組の値をまだ書く計画が立つなら、本当の失敗（条件が合っているのに 0 件）。そうでなければ割り込み
+ */
+async function classifyNoWrite(deps: FxServiceDeps, plan: { tripId: number; value: AutoRateValue }, snapshot: FxSnapshot, now: Date): Promise<FxTripUpdate> {
+  const failed: FxTripUpdate = { kind: 'failed', tripId: plan.tripId, reason: 'not_applied' };
+  try {
+    const row = await deps.trips.getTrip(plan.tripId);
+    if (row === null) return { kind: 'skipped', reason: 'trip_changed', tripId: plan.tripId };
+    const again = planTripAutoApply([row], snapshot, now);
+    const stillWritable = again.action === 'write' && again.value.local === plan.value.local && again.value.home === plan.value.home;
+    return stillWritable ? failed : { kind: 'skipped', reason: 'trip_changed', tripId: plan.tripId };
+  } catch {
+    return failed;
+  }
+}
+
+async function applyToTrips(
+  deps: FxServiceDeps,
+  snapshot: FxSnapshot,
+  now: Date,
+  checkConsent: () => Promise<ConsentCheck>,
+): Promise<FxTripUpdate | ApplyAbort> {
   let trips: ApplyTrip[];
   try {
     trips = await deps.trips.listTrips();
@@ -108,10 +135,12 @@ async function applyToTrips(deps: FxServiceDeps, snapshot: FxSnapshot, now: Date
   const value = deps.trips.parseValue(plan.value);
   if (value === null) return { kind: 'failed', tripId: plan.tripId, reason: 'invalid_auto_rate' };
   // 旅行を読んだ後も同意を取り消せるので、書く直前にもう一度見る（取り消されていたら書かない）
-  if (!(await consentStillGiven())) return null;
+  const consent = await checkConsent();
+  if (consent !== 'given') return { abort: consent };
   try {
     const changed = await deps.trips.setTripAutoRate(plan.tripId, value);
-    return changed ? { kind: 'applied', tripId: plan.tripId } : { kind: 'failed', tripId: plan.tripId, reason: 'not_applied' };
+    // 0 件：割り込み（書く相手が変わった）か、条件が合っているのに書けない本当の失敗かを見分ける（画面が「失敗」と見せない）
+    return changed ? { kind: 'applied', tripId: plan.tripId } : await classifyNoWrite(deps, plan, snapshot, now);
   } catch {
     return { kind: 'failed', tripId: plan.tripId, reason: 'write_error' };
   }
@@ -156,11 +185,24 @@ async function execute(deps: FxServiceDeps, req: FxRunRequest, hooks: FxRunHooks
   }
   const after = deps.now();
 
-  // 通信している間に同意が取り消されたら、何も書かない（スナップショット・状態・旅行）
-  const consentStillGiven = async (): Promise<boolean> => hasFxConsent(await deps.storage.readSettings());
+  // 通信している間に同意が取り消されたら、何も書かない（スナップショット・状態・旅行）。
+  // 置き場が**読めなかった**時も結果は捨てる（書かない側）が、取り消しではないので、**試みはメモリのメモへ残し**、次の契機は失敗の間隔に従わせる
+  const checkConsent = async (): Promise<ConsentCheck> => {
+    const read = await deps.storage.readSettingsChecked();
+    if (!read.ok) return 'unreadable';
+    return hasFxConsent(read.settings) ? 'given' : 'revoked';
+  };
+  const abortRun = (why: 'revoked' | 'unreadable'): FxRunResult => {
+    if (why === 'unreadable') {
+      unsavedStates.set(deps.storage, { ...stateAfterFailure(prevState, 'network', after), tripUpdateFailure: prevState.tripUpdateFailure });
+      return { status: 'skipped', reason: 'storage' };
+    }
+    return { status: 'skipped', reason: 'consent' };
+  };
 
   const fail = async (error: FxFetchError): Promise<FxRunResult> => {
-    if (!(await consentStillGiven())) return { status: 'skipped', reason: 'consent' };
+    const consent = await checkConsent();
+    if (consent !== 'given') return abortRun(consent);
     // 最後の成功のスナップショットには触れない。状態だけ書く（旅行への反映の失敗の記録は引き継ぐ）
     const state: FxStoredState = { ...stateAfterFailure(prevState, error, after), tripUpdateFailure: prevState.tripUpdateFailure };
     const stateSaved = await saveState(deps.storage, state);
@@ -176,14 +218,16 @@ async function execute(deps: FxServiceDeps, req: FxRunRequest, hooks: FxRunHooks
     allowMock: deps.source.id === 'mock',
   });
   if (!validated.ok) return fail('invalid');
-  if (!(await consentStillGiven())) return { status: 'skipped', reason: 'consent' };
+  const consentAfter = await checkConsent();
+  if (consentAfter !== 'given') return abortRun(consentAfter);
 
   // 6. 保存 → 旅行へ反映 → 状態。応答の取得日時が保存済みより古ければ、保存せず（上書きせず）、保存済みのものを旅行へ反映する（INV-11）
   const snapshotOutdated = isOlderThanStored(validated.snapshot, prevSnapshot, after);
   const snapshot = snapshotOutdated && prevSnapshot !== null ? prevSnapshot : validated.snapshot;
   const snapshotSaved = snapshotOutdated ? false : await deps.storage.writeSnapshot(snapshot);
-  const tripUpdate = await applyToTrips(deps, snapshot, after, consentStillGiven);
-  if (tripUpdate === null) return { status: 'skipped', reason: 'consent' };
+  const applied = await applyToTrips(deps, snapshot, after, checkConsent);
+  if ('abort' in applied) return abortRun(applied.abort);
+  const tripUpdate = applied;
   let tripUpdateFailure: TripUpdateFailure | null = null;
   if (tripUpdate.kind === 'failed') {
     tripUpdateFailure = { at: UPDATE_FAILURE_AT(after), tripId: tripUpdate.tripId, reason: tripUpdate.reason };

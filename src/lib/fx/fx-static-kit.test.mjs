@@ -7,9 +7,15 @@
  *
  * 規則（`GUARDS`・`NAME_GUARDS`・`FETCH_FILES`・`DYNAMIC_FREE_FILES`）は**一覧で固定**する：許すファイルを名前で書き、一覧に無いファイルが
  * 守られた物を値として import・再 export したら違反。型だけの import（`import type`・`export type`・全部が `type` つきの指定）は許す。
- * 守れない範囲：文字列を `eval`・`Function` で組み立てて実行する・ビルドの設定の別名・`node_modules` の中の物が通信する・画面が
- * 守られていない `stores/fx-store` の関数を呼ぶ（通信しない）・`globalThis['fe' + 'tch']` のような計算した名前（`fetch` の参照の検査は識別子と
- * `.fetch` の形だけ）。これらは本検査の範囲外（レビューで見る）。
+ * **塞いでいる言い換え**（検品者が見つけた物を含む）：`const g = globalThis; g.fetch`（グローバルの別名は同じ物として数える）・`globalThis['fetch']`・
+ * `globalThis[計算した名前]`・`Reflect.get(globalThis, …)`・`const r = require`（`require` を呼ぶ以外の形）・パスの畳み込み
+ * （`@/assets/../src/config/fx`・`@/../src/config/fx`）・大文字小文字だけ違うパス・`new WebSocket`・`new EventSource`・`XMLHttpRequest`・`sendBeacon`
+ * （`OTHER_COMM_FILES`＝許す一覧は空）・`src/hooks/use-fx*` のプラットフォーム別ファイルの追加（`use-fx-deps.native.ts` だけ許す）・
+ * 画面（`app/**`・`components/**`）が `fx-storage-core`・`fx-service`・`fx-storage`・`use-fx-deps*` を取り込むこと。
+ * **守れない範囲**（本検査の範囲外。レビューで見る）：文字列を `eval`・`new Function` で組み立てて実行する・`(() => globalThis)()` のように
+ * 関数を通してグローバルを取り出す・`Object.getOwnPropertyDescriptor(globalThis, …)` など Reflect 以外の反射・ビルドの設定の別名（`tsconfig` の paths・
+ * `babel` の alias）・`node_modules` の中の物が通信する・画面が守られていない `stores/fx-store` の関数を呼ぶ（通信しない）・
+ * `.json` や画像の `require` が指す先・`src` の外のファイルから `src` を取り込む物・`import.meta` を通した読み込み。
  */
 import ts from 'typescript';
 
@@ -20,30 +26,57 @@ export const KIND = { import: 'import', export: 'export', dynamic: 'dynamic', re
 
 /** プラットフォームの接尾辞と拡張子を外した「モジュールの鍵」（例 `hooks/use-fx-deps.native.ts` → `hooks/use-fx-deps`） */
 export function moduleKey(path) {
-  return posix(path).replace(/\.(ts|tsx|mjs|js)$/, '').replace(/\.(native|web|ios|android)$/, '');
+  return posix(path).replace(/\.(ts|tsx|mjs|js|jsx|cjs)$/, '').replace(/\.(native|web|ios|android)$/, '');
 }
 
 const GLOBAL_OBJECTS = new Set(['globalThis', 'window', 'self', 'global']);
 
-/** `(globalThis as X)`・`globalThis!`・`(window)` の包みを外して、グローバルの入れ物か */
+/** 通信の入口になる名前。グローバルから `[名前]` で取る形・`new 名前` を見つける */
+const COMM_NAMES = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon']);
+/** 通信の入口を `new` で作る名前（`fetch` の許す一覧とは別の、空の一覧で守る） */
+const NEW_COMM_NAMES = new Set(['XMLHttpRequest', 'WebSocket', 'EventSource']);
+
+/** 今読んでいるファイルの、グローバルの別名（`const g = globalThis` の `g`）。`scanSource` が最初に集める（同期の関数なので、ここに置いて差し支えない） */
+let globalAliases = new Set();
+
+/** `(globalThis as X)`・`globalThis!`・`(window)` の包みを外して、グローバルの入れ物（別名を含む）か */
 function isGlobalObject(expr) {
   let e = expr;
   while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isTypeAssertionExpression?.(e)) e = e.expression;
-  return ts.isIdentifier(e) && GLOBAL_OBJECTS.has(e.text);
+  return ts.isIdentifier(e) && (GLOBAL_OBJECTS.has(e.text) || globalAliases.has(e.text));
+}
+
+/** `const g = globalThis`・`g = window`・`const h = g` で作った別名の名前を集める（別名の別名まで。スコープは見ず、ファイル全体で数える） */
+function collectGlobalAliases(sf) {
+  globalAliases = new Set();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    const walk = (n) => {
+      let name = null;
+      let init = null;
+      if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) { name = n.name.text; init = n.initializer; }
+      else if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left)) { name = n.left.text; init = n.right; }
+      if (name !== null && init !== null && !globalAliases.has(name) && isGlobalObject(init)) { globalAliases.add(name); grew = true; }
+      ts.forEachChild(n, walk);
+    };
+    walk(sf);
+  }
 }
 
 const isStringLike = (n) => ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n);
 
 function scriptKind(file) {
-  return /\.tsx$/.test(file) ? ts.ScriptKind.TSX : /\.(mjs|js)$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+  return /\.(tsx)$/.test(file) ? ts.ScriptKind.TSX : /\.jsx$/.test(file) ? ts.ScriptKind.JSX : /\.(mjs|js|cjs)$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
 }
 
 /**
  * 1ファイルの取り込みと通信の参照を読む。
- * @returns {{ refs: Array<{spec:string, kind:string, typeOnly:boolean, names:string[]}>, nonLiteral: Array<{kind:string, line:number}>, comm: Array<{what:string, line:number}> }}
+ * @returns {{ refs: Array<{spec:string, kind:string, typeOnly:boolean, names:string[]}>, nonLiteral: Array<{kind:string, line:number}>, comm: Array<{what:string, line:number, group:'fetch'|'other'}> }}
  */
 export function scanSource(file, code) {
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKind(file));
+  collectGlobalAliases(sf);
   const refs = [];
   const nonLiteral = [];
   const comm = [];
@@ -87,12 +120,43 @@ export function scanSource(file, code) {
         else nonLiteral.push({ kind: isDyn ? KIND.dynamic : KIND.require, line: lineOf(node) });
       }
       if ((ts.isIdentifier(callee) && callee.text === 'fetch') || (ts.isPropertyAccessExpression(callee) && callee.name.text === 'fetch')) {
-        comm.push({ what: 'fetch(', line: lineOf(node) });
+        comm.push({ what: 'fetch(', line: lineOf(node), group: 'fetch' });
       }
-      if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'sendBeacon') comm.push({ what: 'sendBeacon', line: lineOf(node) });
+      if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'sendBeacon') comm.push({ what: 'sendBeacon', line: lineOf(node), group: 'other' });
+      // `Reflect.get(globalThis, …)`・`Reflect.apply(globalThis.…)`：グローバルを反射で読む
+      if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === 'Reflect' && node.arguments[0] && isGlobalObject(node.arguments[0])) {
+        comm.push({ what: `Reflect.${callee.name.text}(グローバル)`, line: lineOf(node), group: 'other' });
+      }
     }
-    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'XMLHttpRequest') {
-      comm.push({ what: 'XMLHttpRequest', line: lineOf(node) });
+    // `new XMLHttpRequest`・`new WebSocket`・`new EventSource`（`new globalThis.WebSocket` も）
+    if (ts.isNewExpression(node)) {
+      const c = node.expression;
+      const name = ts.isIdentifier(c) ? c.text : ts.isPropertyAccessExpression(c) && isGlobalObject(c.expression) ? c.name.text : null;
+      if (name !== null && NEW_COMM_NAMES.has(name)) comm.push({ what: name, line: lineOf(node), group: 'other' });
+    }
+    // `const g = globalThis` の別名 `g` は、グローバルと同じに扱う（`g.fetch`・`g['fetch']`・`new g.WebSocket` を数える）
+    // `globalThis['fetch']`・`globalThis[name]`
+    if (ts.isElementAccessExpression(node) && isGlobalObject(node.expression)) {
+      const arg = node.argumentExpression;
+      if (isStringLike(arg) && arg.text === 'fetch') comm.push({ what: "fetch(参照)", line: lineOf(node), group: 'fetch' });
+      else if (isStringLike(arg) && COMM_NAMES.has(arg.text)) comm.push({ what: `${arg.text}(参照)`, line: lineOf(node), group: 'other' });
+      else if (!isStringLike(arg)) comm.push({ what: 'グローバル[計算した名前]', line: lineOf(node), group: 'other' });
+    }
+    // `const r = require; r('…')`：`require` を呼ぶ以外の形（読み込み先が分からない）
+    if (ts.isIdentifier(node) && node.text === 'require') {
+      const p = node.parent;
+      const isCallee = ts.isCallExpression(p) && p.expression === node;
+      const isName =
+        (ts.isPropertyAccessExpression(p) && p.name === node) ||
+        (ts.isPropertyAssignment(p) && p.name === node) ||
+        (ts.isPropertySignature(p) && p.name === node) ||
+        (ts.isMethodDeclaration(p) && p.name === node) ||
+        (ts.isMethodSignature(p) && p.name === node) ||
+        (ts.isPropertyDeclaration(p) && p.name === node) ||
+        (ts.isBindingElement(p) && p.propertyName === node) ||
+        ts.isTypeQueryNode(p) ||
+        ts.isTypeOfExpression(p);
+      if (!isCallee && !isName) nonLiteral.push({ kind: KIND.require, line: lineOf(node) });
     }
     // `fetch` を値として参照する（`const f = fetch`・`globalThis.fetch`・`env.fetch`）。宣言・型・プロパティ名の位置は除く
     if (ts.isIdentifier(node) && node.text === 'fetch') {
@@ -111,7 +175,7 @@ export function scanSource(file, code) {
       const isCallee = ts.isCallExpression(p) && p.expression === node;
       // `x.fetch`（x が globalThis・window・self・global 以外）は、渡された関数の参照なので数えない（呼べば上の `.fetch(` で数える）
       const isInjected = ts.isPropertyAccessExpression(p) && p.name === node && !isGlobalObject(p.expression);
-      if (!isDeclName && !isCallee && !isInjected) comm.push({ what: 'fetch(参照)', line: lineOf(node) });
+      if (!isDeclName && !isCallee && !isInjected) comm.push({ what: 'fetch(参照)', line: lineOf(node), group: 'fetch' });
     }
     ts.forEachChild(node, visit);
   }
@@ -119,7 +183,19 @@ export function scanSource(file, code) {
   return { refs, nonLiteral, comm };
 }
 
-const EXT = ['.ts', '.tsx', '.native.ts', '.native.tsx', '.web.ts', '.web.tsx', '.mjs', '.js'];
+const EXT = ['.ts', '.tsx', '.native.ts', '.native.tsx', '.web.ts', '.web.tsx', '.mjs', '.js', '.jsx', '.cjs'];
+
+/** 小文字の名前 → 実際の名前（大文字小文字だけ違うパスを同じファイルとして解く。Windows・macOS の既定のファイルシステムはそう解く） */
+const lowerCache = new WeakMap();
+function lowerIndex(files) {
+  let m = lowerCache.get(files);
+  if (!m) {
+    m = new Map();
+    for (const f of files) if (!m.has(f.toLowerCase())) m.set(f.toLowerCase(), f);
+    lowerCache.set(files, m);
+  }
+  return m;
+}
 
 /** 名前 → モジュールの鍵（src からの相対）。`files` は src からの相対のファイル名の集合。外部のパッケージ・解けない物は null */
 export function resolveSpec(spec, fromFile, files) {
@@ -134,16 +210,29 @@ export function resolveSpec(spec, fromFile, files) {
     }
     base = parts.join('/');
   } else return null;
-  // `a/../b` の畳み込み（`@/lib/../lib/fx/x`）
+  // a/../b の畳み込み（@/lib/../lib/fx/x）。src の外へ出てから src/ で戻る形（@/../src/config/fx・@/assets/../../src/config/fx）も同じファイル
   const norm = [];
+  let escaped = false;
   for (const seg of base.split('/')) {
-    if (seg === '..') norm.pop();
-    else if (seg !== '.' && seg !== '') norm.push(seg);
+    if (seg === '..') {
+      if (norm.length === 0) escaped = true;
+      else norm.pop();
+    } else if (seg !== '.' && seg !== '') norm.push(seg);
   }
+  if (escaped && norm[0] === 'src') norm.shift();
   base = norm.join('/');
-  if (files.has(base)) return moduleKey(base);
-  for (const e of EXT) if (files.has(base + e)) return moduleKey(base + e);
-  for (const e of EXT) if (files.has(`${base}/index${e}`)) return moduleKey(`${base}/index${e}`);
+  const lower = lowerIndex(files);
+  const find = (name) => (files.has(name) ? name : lower.get(name.toLowerCase()) ?? null);
+  const direct = find(base);
+  if (direct !== null) return moduleKey(direct);
+  for (const e of EXT) {
+    const f = find(base + e);
+    if (f !== null) return moduleKey(f);
+  }
+  for (const e of EXT) {
+    const f = find(`${base}/index${e}`);
+    if (f !== null) return moduleKey(f);
+  }
   return null;
 }
 
@@ -158,6 +247,7 @@ export const GUARDS = {
   'lib/fx/fx-source-direct': ['lib/fx/fx-source'],
   'lib/fx/fx-source-mock': ['lib/fx/fx-source'],
   'lib/fx/fx-storage': ['hooks/use-fx-deps'],
+  'lib/fx/fx-storage-core': ['lib/fx/fx-storage'], // 画面・hooks から値で取り込まない（型だけの import は fx-service・fx-run-types・stores/fx-store が持つ）
   'db/queries/fx-trip-access': ['hooks/use-fx-deps'],
   'hooks/use-fx-deps': ['hooks/use-fx'],
   'hooks/use-fx-auto-refresh': ['app/_layout'],
@@ -189,21 +279,39 @@ export const isFxFile = (file) =>
 /** `fetch`・`XMLHttpRequest`・`sendBeacon` を呼んでよいファイル（モジュールの鍵）。為替は `fx-source-http` だけ。ほかは今ある呼び手（実測して固定） */
 export const FETCH_FILES = new Set(['lib/fx/fx-source-http', 'lib/ai/ai-auth-client', 'lib/ai/ai-gateway-client']);
 
+/**
+ * new XMLHttpRequest・new WebSocket・new EventSource・sendBeacon・Reflect.get(globalThis)・globalThis[計算] を使ってよいファイル（モジュールの鍵）。
+ * **今は 0 件**（実測）。為替の出所は fetch だけで足りるので、増やす時は設計の変更として扱う
+ */
+export const OTHER_COMM_FILES = new Set([]);
+
+/**
+ * 画面（app/**・components/**）が、型だけでも取り込んではならない物（モジュールの鍵）。lib/fx/fx-run-types と stores/fx-store の型は読んでよい。
+ * use-fx-deps は .native つきの別ファイルも同じ鍵
+ */
+export const SCREEN_FORBIDDEN = ['lib/fx/fx-storage-core', 'lib/fx/fx-service', 'lib/fx/fx-storage', 'hooks/use-fx-deps', 'db/queries/fx-trip-access'];
+export const isScreenFile = (f) => /^(app|components)\//.test(f);
+
+/** hooks/use-fx* のプラットフォーム別ファイル（.native・.web・.ios・.android）。許すのは use-fx-deps.native.ts だけ（既にある組） */
+export const PLATFORM_FX_HOOK_ALLOWED = new Set(['hooks/use-fx-deps.native.ts']);
+export const isPlatformFxHook = (f) => /^hooks\/use-fx[^/]*\.(native|web|ios|android)\.(ts|tsx|js|jsx)$/.test(f);
+
 /** 名前が文字列そのものでない動的な `import()`・`require()` を持ってよいファイル（実測して固定。為替の物は入れない） */
 export const DYNAMIC_FREE_FILES = new Set([]);
 
 /** テスト・道具のファイルは検査の対象から外す */
-export const isTestFile = (f) => /\.test\.(mjs|ts|tsx)$/.test(f);
-export const isSourceFile = (f) => /\.(ts|tsx|js|mjs)$/.test(f) && !isTestFile(f) && !/\.d\.ts$/.test(f);
+export const isTestFile = (f) => /\.test\.(mjs|js|cjs|ts|tsx)$/.test(f);
+export const isSourceFile = (f) => /\.(ts|tsx|js|jsx|cjs|mjs)$/.test(f) && !isTestFile(f) && !/\.d\.ts$/.test(f);
 
 /**
  * `sources`（src からの相対 → 本文）を検査して、違反の一覧（文字列）を返す。
  * @param {Map<string,string>} sources
- * @param {{ fetchFiles?: Set<string>, dynamicFree?: Set<string> }} [opts] 一覧を差し替える（感度の試験）
+ * @param {{ fetchFiles?: Set<string>, dynamicFree?: Set<string>, otherComm?: Set<string> }} [opts] 一覧を差し替える（感度の試験）
  */
 export function analyze(sources, opts = {}) {
   const fetchFiles = opts.fetchFiles ?? FETCH_FILES;
   const dynamicFree = opts.dynamicFree ?? DYNAMIC_FREE_FILES;
+  const otherComm = opts.otherComm ?? OTHER_COMM_FILES;
   const files = new Set(sources.keys());
   const out = [];
   for (const [file, code] of sources) {
@@ -211,7 +319,11 @@ export function analyze(sources, opts = {}) {
     const key = moduleKey(file);
     const { refs, nonLiteral, comm } = scanSource(file, code);
 
-    for (const c of comm) if (!fetchFiles.has(key)) out.push(`通信：${file}:${c.line} が ${c.what} を使う（一覧に無い）`);
+    if (isPlatformFxHook(file) && !PLATFORM_FX_HOOK_ALLOWED.has(file)) out.push(`別ファイル：${file} は hooks/use-fx* のプラットフォーム別ファイル（use-fx-deps.native.ts だけ許す）`);
+    for (const c of comm) {
+      const allowed = c.group === 'other' ? otherComm : fetchFiles;
+      if (!allowed.has(key)) out.push(`通信：${file}:${c.line} が ${c.what} を使う（一覧に無い）`);
+    }
     for (const d of nonLiteral) {
       if (isFxFile(file) || !dynamicFree.has(key)) out.push(`動的：${file}:${d.line} が名前を文字列で書かない ${d.kind} を使う`);
     }
@@ -224,6 +336,7 @@ export function analyze(sources, opts = {}) {
         }
         continue;
       }
+      if (isScreenFile(file) && SCREEN_FORBIDDEN.includes(target)) out.push(`画面：${file} が ${target} を取り込む（画面は型でも取り込まない）`);
       if (r.typeOnly) continue;
       if (Object.prototype.hasOwnProperty.call(GUARDS, target) && !GUARDS[target].includes(key)) {
         out.push(`守り：${file} が ${target} を値で${r.kind === KIND.export ? '再 export' : '取り込む'}（許すのは ${GUARDS[target].join('・')}）`);

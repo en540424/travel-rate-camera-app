@@ -119,11 +119,13 @@ test('保存先が投げても読みは例外を出さない（無い扱い）�
   kv.failSet = true;
   equal(await s.writeSnapshot(goodSnapshot()), false);
   equal(await s.writeState(ST.INITIAL_FX_STORED_STATE), false);
-  equal(await s.writeSettings({ consent: null, periodicUpdate: false }), false);
+  equal(await s.writeConsent(null), false);
+  equal(await s.writePeriodicUpdate(false), false);
   kv.failSet = false;
   equal(await s.writeSnapshot(goodSnapshot()), true);
   equal(await s.writeState({ ...ST.INITIAL_FX_STORED_STATE, consecutiveFailures: 3 }), true);
-  equal(await s.writeSettings({ consent: { version: 1, acceptedAt: NOW.toISOString() }, periodicUpdate: true }), true);
+  equal(await s.writeConsent({ version: 1, acceptedAt: NOW.toISOString() }), true);
+  equal(await s.writePeriodicUpdate(true), true);
   deepEqual(JSON.parse(kv.data.get('fx_snapshot_v1')), goodSnapshot());
   equal(JSON.parse(kv.data.get('fx_state_v1')).consecutiveFailures, 3);
   equal(JSON.parse(kv.data.get('fx_settings_v1')).periodicUpdate, true);

@@ -33,7 +33,12 @@ export type FxRunHooks = {
 /** 旅行への反映の結果 */
 export type FxTripUpdate =
   | { kind: 'applied'; tripId: number }
-  | { kind: 'skipped'; reason: 'no_active_trip' | 'not_auto' | 'no_pair' | 'invalid_value' | 'not_newer'; tripId: number | null }
+  /**
+   * 書かなかった。`not_newer`＝応答が旅行の今の値より新しくない（§4-7-7）／**`trip_changed`＝書く直前に旅行が変わっていた**（別の旅行へ切り替え・
+   * アーカイブ・手動へ切り替え・削除・L や H の変更）。**失敗ではない**（`failed` の `not_applied`〈条件が合っているのに 0 件〉と区別する。
+   * 状態の `tripUpdateFailure`・失敗の回数・失敗の間隔は動かさない）
+   */
+  | { kind: 'skipped'; reason: 'no_active_trip' | 'not_auto' | 'no_pair' | 'invalid_value' | 'not_newer' | 'trip_changed'; tripId: number | null }
   /**
    * 確認が要る：書いていない。呼び手が値を見せ、利用者が「新しい値を使う」を押した時だけ書く。
    * `reason`：`surge`＝急変（`previousRate` が同じ組の前の値。初めての組で急変の印の時は null）／`implausible`＝目安から大きく外れる
@@ -50,8 +55,12 @@ export type FxTripUpdate =
   | { kind: 'failed'; tripId: number | null; reason: TripUpdateFailureReason };
 
 export type FxRunResult =
-  /** 通信しなかった（`tier`＝Pro 未満・`consent`＝同意なし・`not_due`＝間隔の内側／定期更新 off／使用中の旅行が自動でない・`platform`＝Web の本番） */
-  | { status: 'skipped'; reason: 'tier' | 'consent' | 'not_due' | 'platform' }
+  /**
+   * 通信しなかった、または通信した結果を捨てた（`tier`＝Pro 未満・`consent`＝同意なし〈通信の最中に取り消された時を含む〉・`not_due`＝間隔の内側／定期更新 off／
+   * 使用中の旅行が自動でない・`platform`＝Web の本番・**`storage`＝通信の最中に端末の置き場が読めなくなり、結果を捨てた**。取り消しではない：
+   * 試みはメモリに残り、次の契機は失敗の間隔〈1 時間〉に従う。画面は失敗として出さなくてよい）
+   */
+  | { status: 'skipped'; reason: 'tier' | 'consent' | 'not_due' | 'platform' | 'storage' }
   /** 通信して失敗（最後の成功のスナップショットは残っている）。`state` は書いた状態 */
   | { status: 'failed'; error: FxFetchError; state: FxStoredState; stateSaved: boolean }
   /** 通信して成功。`snapshot` は保存した（検査を通った）スナップショット */
