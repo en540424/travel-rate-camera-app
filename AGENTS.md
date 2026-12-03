@@ -19,6 +19,7 @@ Expo（v56系）／React Native／TypeScript／expo-router。
 ## 正本・現在地
 
 - Vault側Project Kit入口：`旅レートカメラ_Kit概要_2026-07-14`（Vault: `AI-Workflow-System/07_project-kits/tabirate-camera/`）
+- **全要求の状態の正本（2026-12-03〜）**：Vault `AI-Workflow-System/07_project-kits/tabirate-camera/旅レートカメラ_全正式仕様完成_Human決定の反映・全要求追跡索引_2026-12-03.md`（PP・GX・T・PX・UX・MG の全要求の状態・テスト・実機・Git の根拠・Human Required）。**作業の開始時と各完了単位の後に、下の「正本連動ループ」を回す**
 - repo内索引：`AI_CONTEXT.md`（既存記載のとおり最優先）
 - プロダクト最上位仕様：`design/旅レートカメラ_実装引き継ぎ資料.md`
 - UIビジュアル正本：`design/*-v4.png`（v4が最新・唯一の完全網羅セット）
@@ -27,6 +28,18 @@ Expo（v56系）／React Native／TypeScript／expo-router。
 - 無料/Pro上限値：`src/config/limits.ts`（`FREE_LIMITS`の単一ソース）
 - 実装タスク管理：`.claude/mvp-tasks.md`
 - Vaultから読めない環境（Vault未接続でCodex単独稼働時等）でも、少なくとも本ファイルと`AI_CONTEXT.md`・`.claude/mvp-tasks.md`の3点だけで安全に停止・報告できる状態を保つ
+
+## 正本連動ループ（2026-12-03 Human 正式承認・毎セッション）
+
+直前に話した機能だけを見て再開しない。全要求に対する位置を先に確かめる。
+
+1. **開始時**：この repo と中継 repo（`tabirate-ai-gateway`）の Git の実体（branch・HEAD・未 commit・未 push）→ `node "C:/Obsidian/EN-Knowledge-Vault/AI-Workflow-System/07_project-kits/tabirate-camera/tools/trace-check.mjs"`（正本の ID・索引・Product Hub の照合と、次の実装対象の一覧）→ 索引の §0（現在地）・§4（Human Required）と最新の作業ログの「次回」→ Product Hub の `sync-pull`
+2. **選ぶ**：`trace-check` の「次の実装対象」から、依存と Human Required を見て選ぶ。Human の判断待ちの行は止めず、準備（コード・設定案・手順・検証方法）を進め、関係しない行を続ける
+3. **作る**：仕様は各正本（PP 正本 §4・GX 正本 §4・総合監査 §6）。正本に無い機能を足さない。正式な要求を AI の判断だけで縮小・削除・公開後へ延期しない
+4. **確かめる**：自動テスト・型・lint。保護領域と課金・金額・権限は独立した検品を通す。していない確認を合格にしない
+5. **残す**：索引 §3 の行（状態・テスト・実機・根拠＝commit や文書・次の作業）を書き換える → commit・push（明示パス）→ Product Hub（`sync-add` → `sync-out` → `sync-push`）→ 作業ログ → もう一度 `trace-check`（合格で終わる）
+6. **状態の語**：未着手／設計完了／実装中／実装済み／自動テスト済み／独立検品済み／Human実機確認待ち／外部設定・契約待ち／完成／承認済み延期。**コードがあるだけで「完成」にしない**（実機・外部設定・Human の確認が要るものは、その待ちの状態に置く）
+7. **包括承認に含まれない行為**（索引 §1 D10）：新規の有料サービスの契約・従量課金 API の無断利用・予算や課金上限の本番変更・本番 Secret の取得や変更・承認の範囲を越えた本番 deploy・破壊的なデータ変更・ASC と RevenueCat の設定変更・販売価格と販売地域の正式変更・審査提出と一般公開・外部公開する法務文書の最終承認
 
 ## 触ってはいけない領域
 
