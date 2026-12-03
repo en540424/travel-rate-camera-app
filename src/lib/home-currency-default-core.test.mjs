@@ -133,13 +133,151 @@ test('B7：保存先の読み込み（Native・Web）は失敗を投げる版を
   }
 });
 
-test('B7：読み込みに期限を付ける（loadDefaultHomeWithDeadline）。返らない読み込みは期限で候補なし（選んでください）・期限の後の結果は使わない・失敗も候補なし', async () => {
-  const hang = () => new Promise(() => {});
-  deepEqual(await D.loadDefaultHomeWithDeadline(hang, 20), { home: null, source: 'none' });
-  deepEqual(await D.loadDefaultHomeWithDeadline(async () => ({ home: 'EUR', source: 'stored' }), 1000), { home: 'EUR', source: 'stored' });
-  deepEqual(await D.loadDefaultHomeWithDeadline(async () => { throw new Error('x'); }, 1000), { home: null, source: 'none' });
-  deepEqual(await D.loadDefaultHomeWithDeadline(() => { throw new Error('sync'); }, 1000), { home: null, source: 'none' });
-  // 期限の後に届いた結果は使わない
-  deepEqual(await D.loadDefaultHomeWithDeadline(() => new Promise((r) => setTimeout(() => r({ home: 'JPY', source: 'legacy' }), 80)), 20), { home: null, source: 'none' });
+test('shouldPersistHome：読み込みが期限までに返らなかった・失敗した（undetermined）時は、選んでも既定として保存しない。選ぶ行は出す', () => {
+  for (const chosen of ['JPY', 'USD', 'EUR', 'KRW']) {
+    equal(D.shouldPersistHome({ source: 'undetermined', resolved: null, chosen }), false, chosen);
+  }
+  equal(D.shouldShowHomeChooser('undetermined'), true);
+  // 読み込みが正常に終わった時の保存は変わらない（新しい利用者が選んだら保存・保存した値と同じなら書かない・legacy の JPY は書かない）
+  equal(D.shouldPersistHome({ source: 'none', resolved: null, chosen: 'USD' }), true);
+  equal(D.shouldPersistHome({ source: 'device', resolved: 'USD', chosen: 'USD' }), true);
+  equal(D.shouldPersistHome({ source: 'legacy', resolved: 'JPY', chosen: 'JPY' }), false);
+  equal(D.shouldPersistHome({ source: 'stored', resolved: 'EUR', chosen: 'EUR' }), false);
+});
+
+test('defaultHomeAfterSave（設定の基準通貨の行）：保存できた時だけ選んだ通貨を出す。失敗した時は今の表示のまま（成功に見せない）', () => {
+  const cur = { home: 'JPY', source: 'stored' };
+  deepEqual(D.defaultHomeAfterSave(true, 'USD', cur), { home: 'USD', source: 'stored' });
+  deepEqual(D.defaultHomeAfterSave(true, 'USD', null), { home: 'USD', source: 'stored' });
+  equal(D.defaultHomeAfterSave(false, 'USD', cur), cur, '失敗：今の表示のまま');
+  equal(D.defaultHomeAfterSave(false, 'USD', null), null, '失敗：未読み込みのまま');
+});
+
+/* ───────── 読み込みの期限と、遅れて届いた結果（reduceHomeLoad・watchDefaultHomeLoad） ───────── */
+const R = (state, ...events) => events.reduce(D.reduceHomeLoad, state);
+const INIT = D.INITIAL_HOME_LOAD_STATE;
+const LEGACY = { type: 'loaded', value: { home: 'JPY', source: 'legacy' } };
+const STORED_EUR = { type: 'loaded', value: { home: 'EUR', source: 'stored' } };
+const DEVICE_USD = { type: 'loaded', value: { home: 'USD', source: 'device' } };
+const UNDETERMINED = { home: null, source: 'undetermined', loaded: true, chosen: undefined };
+
+test('初期の状態：今と同じ形（JPY・legacy）で、読み込み前（loaded: false）・何も選んでいない', () => {
+  deepEqual(INIT, { home: 'JPY', source: 'legacy', loaded: false, chosen: undefined });
+});
+
+test('reduceHomeLoad：期限の前に届く → その結果（既存の円の利用者は legacy の JPY＝選ぶ行を出さない）', () => {
+  deepEqual(R(INIT, LEGACY), { home: 'JPY', source: 'legacy', loaded: true, chosen: undefined });
+  deepEqual(R(INIT, STORED_EUR), { home: 'EUR', source: 'stored', loaded: true, chosen: undefined });
+  deepEqual(R(INIT, DEVICE_USD), { home: 'USD', source: 'device', loaded: true, chosen: undefined });
+  // 届いた後に期限の合図が来ても何も変わらない（同じ state のまま）
+  const loaded = R(INIT, LEGACY);
+  equal(D.reduceHomeLoad(loaded, { type: 'deadline' }), loaded);
+  equal(D.reduceHomeLoad(loaded, { type: 'failed' }), loaded);
+});
+
+test('reduceHomeLoad：期限が来た → 選んでください（候補なし・undetermined）。作成は押せない状態（home null）', () => {
+  deepEqual(R(INIT, { type: 'deadline' }), UNDETERMINED);
+});
+
+test('reduceHomeLoad：期限の後に届く・まだ選んでいない → 届いた結果を使う（既存の円の利用者は数秒で今までどおり：行が出ない・JPY）', () => {
+  const afterDeadline = R(INIT, { type: 'deadline' });
+  deepEqual(R(afterDeadline, LEGACY), { home: 'JPY', source: 'legacy', loaded: true, chosen: undefined });
+  deepEqual(R(afterDeadline, STORED_EUR), { home: 'EUR', source: 'stored', loaded: true, chosen: undefined });
+  deepEqual(R(afterDeadline, DEVICE_USD), { home: 'USD', source: 'device', loaded: true, chosen: undefined });
+  equal(D.shouldShowHomeChooser(R(afterDeadline, LEGACY).source), false);
+});
+
+test('reduceHomeLoad：期限の後に届く・もう選んでいる → 使わない（選択を覆さない・保存もしない：undetermined のまま）', () => {
+  const chosen = R(INIT, { type: 'deadline' }, { type: 'chose', code: 'USD' });
+  deepEqual(chosen, { home: null, source: 'undetermined', loaded: true, chosen: 'USD' });
+  for (const late of [LEGACY, STORED_EUR, DEVICE_USD]) {
+    equal(D.reduceHomeLoad(chosen, late), chosen, '選んだ後に届いた結果は使わない（同じ state のまま）');
+  }
+  // 選んだ円は既定として保存しない（既存の円の利用者の画面を変えない）
+  equal(D.shouldPersistHome({ source: chosen.source, resolved: chosen.home, chosen: 'JPY' }), false);
+  equal(D.shouldPersistHome({ source: chosen.source, resolved: chosen.home, chosen: 'USD' }), false);
+});
+
+test('reduceHomeLoad：届かない（期限だけ）→ 選んでください・選んでも保存しない。選んだ通貨はその旅行の基準通貨に使える（chosen）', () => {
+  const s = R(INIT, { type: 'deadline' }, { type: 'chose', code: 'JPY' });
+  equal(s.chosen, 'JPY');
+  equal(D.shouldPersistHome({ source: s.source, resolved: s.home, chosen: s.chosen }), false);
+});
+
+test('reduceHomeLoad：読み込みが失敗（期限の前）→ 選んでください（undetermined）。選んでも保存しない。失敗の後に届く結果は無い', () => {
+  const failed = R(INIT, { type: 'failed' });
+  deepEqual(failed, UNDETERMINED);
+  const chosen = R(failed, { type: 'chose', code: 'EUR' });
+  equal(D.shouldPersistHome({ source: chosen.source, resolved: chosen.home, chosen: chosen.chosen }), false);
+});
+
+test('reduceHomeLoad：期限の後の失敗は何も変えない（選んだ後でも消さない）', () => {
+  const afterDeadline = R(INIT, { type: 'deadline' });
+  equal(D.reduceHomeLoad(afterDeadline, { type: 'failed' }), afterDeadline);
+  const chosen = R(afterDeadline, { type: 'chose', code: 'USD' });
+  equal(D.reduceHomeLoad(chosen, { type: 'failed' }), chosen);
+  equal(D.reduceHomeLoad(chosen, { type: 'deadline' }), chosen);
+});
+
+test('reduceHomeLoad：読み込みが正常に終わっていた時の今の挙動は変えない（新しい利用者が選んだら既定として保存・legacy の JPY は保存しない）', () => {
+  const dev = R(INIT, DEVICE_USD, { type: 'chose', code: 'EUR' });
+  equal(D.shouldPersistHome({ source: dev.source, resolved: dev.home, chosen: dev.chosen }), true);
+  const none = R(INIT, { type: 'loaded', value: { home: null, source: 'none' } }, { type: 'chose', code: 'EUR' });
+  equal(D.shouldPersistHome({ source: none.source, resolved: none.home, chosen: none.chosen }), true);
+  const legacy = R(INIT, LEGACY);
+  equal(D.shouldPersistHome({ source: legacy.source, resolved: legacy.home, chosen: legacy.home }), false);
+});
+
+test('reduceHomeLoad：同じ通貨を選び直しても state は変わらない', () => {
+  const s = R(INIT, DEVICE_USD, { type: 'chose', code: 'EUR' });
+  equal(D.reduceHomeLoad(s, { type: 'chose', code: 'EUR' }), s);
+});
+
+test('watchDefaultHomeLoad：全組。期限の前に届く／期限の後に届く／届かない／失敗／途中で止める', async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const run = async (load, deadlineMs, waitMs, stopAt) => {
+    const events = [];
+    const stop = D.watchDefaultHomeLoad(load, (e) => events.push(e.type + (e.value ? ':' + e.value.source : '')), deadlineMs);
+    if (stopAt != null) {
+      await wait(stopAt);
+      stop();
+    }
+    await wait(waitMs);
+    stop();
+    return events;
+  };
+  // 期限の前に届く：loaded だけ（deadline は出ない）
+  deepEqual(await run(async () => ({ home: 'JPY', source: 'legacy' }), 1000, 30), ['loaded:legacy']);
+  // 期限の後に届く：先に deadline・後で loaded
+  deepEqual(
+    await run(() => new Promise((r) => setTimeout(() => r({ home: 'JPY', source: 'legacy' }), 80)), 20, 160),
+    ['deadline', 'loaded:legacy'],
+  );
+  // 届かない：deadline だけ
+  deepEqual(await run(() => new Promise(() => {}), 20, 80), ['deadline']);
+  // 失敗（期限の前）：failed だけ
+  deepEqual(await run(async () => { throw new Error('x'); }, 1000, 30), ['failed']);
+  deepEqual(await run(() => { throw new Error('sync'); }, 1000, 30), ['failed']);
+  // 失敗（期限の後）：deadline・failed
+  deepEqual(await run(() => new Promise((_, rej) => setTimeout(() => rej(new Error('x')), 80)), 20, 160), ['deadline', 'failed']);
+  // 画面を閉じた後は何も渡さない
+  deepEqual(await run(() => new Promise((r) => setTimeout(() => r({ home: 'JPY', source: 'legacy' }), 40)), 20, 120, 5), []);
   ok(D.DEFAULT_HOME_LOAD_DEADLINE_MS >= 1000 && D.DEFAULT_HOME_LOAD_DEADLINE_MS <= 10000, '数秒');
+});
+
+test('通し：期限の後に届く結果を reduceHomeLoad に流すと、既存の円の利用者は「選んでください」から今までどおり（JPY・行なし）に戻る', async () => {
+  let state = D.INITIAL_HOME_LOAD_STATE;
+  const seen = [];
+  const stop = D.watchDefaultHomeLoad(
+    () => new Promise((r) => setTimeout(() => r({ home: 'JPY', source: 'legacy' }), 60)),
+    (e) => {
+      state = D.reduceHomeLoad(state, e);
+      seen.push({ ...state });
+    },
+    15,
+  );
+  await new Promise((r) => setTimeout(r, 150));
+  stop();
+  deepEqual(seen.map((x) => [x.home, x.source]), [[null, 'undetermined'], ['JPY', 'legacy']]);
+  equal(D.shouldShowHomeChooser(state.source), false);
 });

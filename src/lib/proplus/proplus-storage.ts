@@ -14,7 +14,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { Storage } from 'expo-sqlite/kv-store';
 
 import {
-  makeNativeLayout, type ProPlusFileStat, type ProPlusIoPort, type ProPlusKvPort, type ProPlusPlatform,
+  makeNativeLayout, modificationTimeToMs, type ProPlusFileStat, type ProPlusIoPort, type ProPlusKvPort, type ProPlusPlatform,
 } from './proplus-storage-core';
 
 const DOC = FileSystem.documentDirectory;
@@ -66,7 +66,7 @@ const io: ProPlusIoPort = {
     return {
       isDirectory: info.isDirectory,
       size: typeof info.size === 'number' ? info.size : null,
-      modifiedAtMs: typeof info.modificationTime === 'number' ? info.modificationTime * 1000 : null,
+      modifiedAtMs: modificationTimeToMs(info.modificationTime),
     };
   },
 };

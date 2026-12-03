@@ -2,7 +2,7 @@
  * Pro+の入口・権利の判定と、Pro+のデータ（場所・予定）の読み込み。
  * 判定は `lib/proplus/proplus-access-core.ts`。公開フラグが無効なら、どのプランでも 'hidden'。
  */
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 
 import { AI_VOICE_CAPTURE_READY } from '@/config/ai-gateway';
@@ -13,7 +13,8 @@ import { useT } from '@/i18n';
 import { useHasTier } from '@/hooks/use-purchases';
 import { useDevPlanOverride } from '@/lib/dev-plan-override';
 import { resolveProPlusFlags, type ProPlusAccess } from '@/lib/proplus/proplus-access-core';
-import { canDeleteAllProPlusData, resolveProPlusAccess } from '@/lib/proplus/proplus-permissions-core';
+import { deleteFailureMessageKey, proPlusDataDeleteRow, shouldLoadOnScreenOpen, shouldLoadProPlusOnBoot, shouldRunCleanupOnBoot } from '@/lib/proplus/proplus-boot-core';
+import { resolveProPlusAccess } from '@/lib/proplus/proplus-permissions-core';
 import { planComparison, proPlusFeatures, weakerStatus, type ComparisonRow, type ProPlusFeature } from '@/lib/proplus/proplus-purchase-core';
 import { hasAnyProPlusData } from '@/lib/proplus/proplus-store-core';
 import { useProPlusStore } from '@/stores/proplus-store';
@@ -49,8 +50,9 @@ export function useProPlusAccess(): ProPlusAccess {
 /**
  * ルートの layout に1つだけ置く（`<ProPlusBoot />`・何も描かない）。
  * ① `useProPlusAccess()` の値を store の `access` に入れる（書き込みの入口の検査が使う。入れるまでは `hidden`：設計書 §6-3 の 1）
- * ② 公開フラグが有効な Build だけ、起動の時に Pro+ のデータを読み込む（PX-06 の途中の印があれば、読み込みの前に続きを流す）。読み込みが `ok` になったら
- *    添付の掃除を1回流す（`ok` 以外では流れない）。**どれも失敗しても、アプリの起動・ほかの機能は止めない**。公開フラグが無効の本番では何もしない（ファイルに触れない）
+ * ② 公開フラグが有効な Build だけ（`shouldLoadProPlusOnBoot`）、起動の時に Pro+ のデータを読み込む（PX-06 の途中の印があれば、読み込みの前に続きを流す）。
+ *    読み込みが `ok` で出所が版 2 の本体の時だけ、添付の掃除を1回流す（`shouldRunCleanupOnBoot`。移行・復旧した起動では流れない：M-2）。
+ *    **どれも失敗しても、アプリの起動・ほかの機能は止めない**。公開フラグが無効の本番では何もしない（ファイルを読まない・作らない・フォルダーを作らない）
  */
 export function ProPlusBoot(): null {
   const access = useProPlusAccess();
@@ -58,34 +60,35 @@ export function ProPlusBoot(): null {
   const load = useProPlusStore((s) => s.load);
   const runCleanup = useProPlusStore((s) => s.runCleanup);
   const loadState = useProPlusStore((s) => s.loadStatus.status);
+  const source = useProPlusStore((s) => s.source);
   useEffect(() => {
     setAccess(access);
   }, [access, setAccess]);
   useEffect(() => {
-    if (FLAGS.flagEnabled) void load().catch(() => undefined);
+    if (shouldLoadProPlusOnBoot({ flagEnabled: FLAGS.flagEnabled })) void load().catch(() => undefined);
   }, [load]);
   useEffect(() => {
-    if (loadState === 'ok') void runCleanup().catch(() => undefined);
-  }, [loadState, runCleanup]);
+    if (shouldRunCleanupOnBoot({ loadStatus: loadState, source })) void runCleanup().catch(() => undefined);
+  }, [loadState, source, runCleanup]);
   return null;
 }
 
 /**
- * 設定の「Pro+ のデータを削除」（PX-06）。`visible`：Pro+ のデータがある（または読み込めない）時で、`canDeleteAllProPlusData` の組か、
- * `newer_version`（「アプリを最新にしてください」を出す）。`run`：確認の画面を出し、利用者が「削除する」を押した時だけ削除する（自動では動かない）。
+ * 設定の「Pro+ のデータを削除」（PX-06）。`visible`・押した時の動きは `proPlusDataDeleteRow`（生きた行・Pro+ のファイル・添付のフォルダーの中身・読めない・
+ * 削除の途中のどれかがあり、`canDeleteProPlusDataNow` の組か `newer_version`。`upsell` でもファイルが残っていれば出す）。`run`：確認の画面を出し、利用者が「削除する」を押した時だけ削除する
+ * （自動では動かない）。失敗の文は状況別（`deleteFailureMessageKey`：途中まで進んだ／始められなかった／今は削除できない）。
  */
 export function useProPlusDataDelete(): { visible: boolean; run: () => void } {
   const t = useT();
   const access = useProPlusAccess();
   const data = useProPlusStore((s) => s.data);
   const loadStatus = useProPlusStore((s) => s.loadStatus);
+  const filesPresent = useProPlusStore((s) => s.filesPresent);
+  const deleteIncomplete = useProPlusStore((s) => s.deleteIncomplete);
   const deleteAllData = useProPlusStore((s) => s.deleteAllData);
-  const newer = loadStatus.status === 'blocked' && loadStatus.reason === 'newer_version';
-  const allowed = canDeleteAllProPlusData(access, loadStatus);
-  const hasData = hasAnyProPlusData(data) || loadStatus.status === 'blocked';
-  const visible = (access === 'full' || access === 'read_only') && hasData && (allowed || newer);
+  const row = proPlusDataDeleteRow({ access, loadStatus, hasLiveData: hasAnyProPlusData(data), filesPresent, deleteIncomplete });
   const run = () => {
-    if (newer) {
+    if (row.press === 'newer_version') {
       Alert.alert(t('proplus.dataDelete.row'), t('proplus.dataDelete.newerVersion'));
       return;
     }
@@ -98,8 +101,7 @@ export function useProPlusDataDelete(): { visible: boolean; run: () => void } {
           void deleteAllData({ confirmed: true }).then(
             (r) => {
               if (r.ok) Alert.alert(t('proplus.dataDelete.done'));
-              else if (r.reason === 'newer_version') Alert.alert(t('proplus.dataDelete.newerVersion'));
-              else Alert.alert(t('proplus.dataDelete.failed'));
+              else Alert.alert(t(deleteFailureMessageKey(r.reason)));
             },
             () => Alert.alert(t('proplus.dataDelete.failed')),
           );
@@ -107,7 +109,7 @@ export function useProPlusDataDelete(): { visible: boolean; run: () => void } {
       },
     ]);
   };
-  return { visible, run };
+  return { visible: row.visible, run };
 }
 
 /**
@@ -133,12 +135,20 @@ export function useProPlusFeatures(): { features: ProPlusFeature[]; comparison: 
   return { features, comparison: planComparison(FREE_LIMITS, t, weakerStatus(features[2].status, features[3].status)) };
 }
 
-/** Pro+の画面で、データを1回だけ読み込む。 */
+/**
+ * Pro+の画面で、データを読み込む。最初の1回（`idle`）に加えて、**画面を開いた時に `blocked(read_error)`・保存の結果が分からない（`saveUnknown`）なら読み直す**（S-5・N-2。
+ * 開いている間に失敗を繰り返しても読み直しの連打にならないよう、開いた時の1回だけ）。公開フラグが無効の Build では読まない（`shouldLoadOnScreenOpen`）
+ */
 export function useProPlusData() {
   const status = useProPlusStore((s) => s.status);
+  const blockedReason = useProPlusStore((s) => s.blockedReason);
+  const saveUnknown = useProPlusStore((s) => s.saveUnknown);
   const load = useProPlusStore((s) => s.load);
+  const retried = useRef(false);
   useEffect(() => {
-    if (status === 'idle') void load();
-  }, [status, load]);
+    if (retried.current) return; // 開いた時の1回だけ（読み込みが失敗しても、続けて読み直さない）
+    retried.current = true;
+    if (shouldLoadOnScreenOpen({ flagEnabled: FLAGS.flagEnabled, status, blockedReason, saveUnknown })) void load();
+  }, [status, blockedReason, saveUnknown, load]);
   return useProPlusStore();
 }

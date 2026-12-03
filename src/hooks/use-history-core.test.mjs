@@ -193,6 +193,42 @@ test('配線：Native・Web の addEntry は runSaveEntryFlow を呼び、比較
   equal((web.match(/persistAll\(\[entry/g) ?? []).length, 1);
 });
 
+test('配線（SF4・Web）：Web のフックは旅行の基準通貨を localStorage の旅行から実際に読んで渡す（読まない依存に替えると落ちる）', () => {
+  const web = strip(read('./use-history.web.ts'));
+  // `readTripHome: () => undefined`（常に「旅行の行が読めない」）にすると、whenTripMissing: 'allow' で確認が黙って無効になる
+  ok(
+    /readTripHome: \(\) => loadTripHomes\(\)\.find\(\(t\) => t\.id === tripId\)\?\.target_currency,/.test(web),
+    'Web：readTripHome が旅行の基準通貨（loadTripHomes() の target_currency）を読んでいない',
+  );
+  ok(!/readTripHome: \(\) => (undefined|null)[,\s]/.test(web), 'Web：readTripHome が常に「読めない」になっている');
+  // 読む先（loadTripHomes）は localStorage の旅行から id と target_currency を引く（壊れた JSON は空）
+  const fn = web.slice(web.indexOf('function loadTripHomes('));
+  ok(fn.includes('tripHomesFromJson(') && fn.includes('localStorage.getItem('), 'loadTripHomes が localStorage の旅行を読んでいない');
+  // 旅行の行がある時に違う基準通貨なら、Web でも保存しない（行が無い時だけ止めない）
+  const nativeHasReject = /whenTripMissing: 'reject'/.test(strip(read('./use-history.ts')));
+  ok(nativeHasReject && /whenTripMissing: 'allow'/.test(web));
+});
+
+test('Web の依存の組み方（旅行の行がある時）：違う基準通貨は保存しない・同じなら保存する・行が無い時だけ止めない', async () => {
+  const log = [];
+  const trips = [{ id: 1, target_currency: 'EUR' }];
+  // Web のフックと同じ式の読み方（use-history.web.ts の readTripHome）
+  const webDeps = (tripId) => ({
+    countForTrip: () => 0,
+    canSave: () => true,
+    readTripHome: () => trips.find((t) => t.id === tripId)?.target_currency,
+    insert: () => { log.push('insert'); },
+  });
+  await rejects(
+    () => runSaveEntryFlow(webDeps(1), { expectedHome: 'USD', activeTripHome: 'USD', whenTripMissing: 'allow' }),
+    (e) => e instanceof TripHomeCurrencyChangedError && e.reason === 'changed',
+  );
+  deepEqual(log, []);
+  await runSaveEntryFlow(webDeps(1), { expectedHome: 'EUR', activeTripHome: 'EUR', whenTripMissing: 'allow' });
+  await runSaveEntryFlow(webDeps(2), { expectedHome: 'USD', activeTripHome: 'USD', whenTripMissing: 'allow' });
+  deepEqual(log, ['insert', 'insert']);
+});
+
 test('配線：core は DB・React・ストアを import しない', () => {
   const core = read('./use-history-core.ts');
   const imports = [...core.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]);

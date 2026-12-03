@@ -20,6 +20,7 @@ import {
 import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
 import type { NotificationPlan, ScheduledMap } from '@/lib/proplus/proplus-notifications-core';
 import type { ProjectionTrip, WidgetSnapshotResult } from '@/lib/proplus/proplus-projection-core';
+import { makeProPlusActions } from '@/lib/proplus/proplus-store-actions-core';
 import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
 import { newLocalId, type OpContext } from '@/lib/proplus/proplus-store-core';
 import type { ProPlusStateV2 } from '@/lib/proplus/proplus-v2-core';
@@ -32,11 +33,11 @@ const engine = createProPlusEngine({
   getT,
 });
 
-type ProPlusStore = Pick<ProPlusEngineState, 'loadStatus' | 'access' | 'deleteIncomplete' | 'source'> & {
+type ProPlusStore = Pick<ProPlusEngineState, 'loadStatus' | 'access' | 'deleteIncomplete' | 'saveUnknown' | 'filesPresent' | 'source'> & {
   status: ProPlusStatus;
   blockedReason: string | null;
   data: ProPlusStateV2;
-  /** 1回だけ読み込む（PX-06 の印があれば続きを流してから）。投げない */
+  /** 読み込む（PX-06 の印があれば続きを流してから）。最初の1回と、`blocked(read_error)`・保存の結果が分からない時の呼び直し。投げない */
   load: () => Promise<void>;
   /** 純粋な操作を適用して保存する。保存に失敗したら元に戻してエラーを返す。入口の検査を通らない時は操作を呼ばない */
   apply: <T>(op: (s: ProPlusStateV2, c: OpContext) => OpResultV2<T>) => Promise<OpResultV2<T>>;
@@ -62,7 +63,7 @@ type ProPlusStore = Pick<ProPlusEngineState, 'loadStatus' | 'access' | 'deleteIn
 function view(s: ProPlusEngineState) {
   return {
     status: s.status, loadStatus: s.loadStatus, blockedReason: s.blockedReason, data: s.data, access: s.access,
-    deleteIncomplete: s.deleteIncomplete, source: s.source,
+    deleteIncomplete: s.deleteIncomplete, saveUnknown: s.saveUnknown, filesPresent: s.filesPresent, source: s.source,
   };
 }
 
@@ -70,17 +71,7 @@ export const useProPlusStore = create<ProPlusStore>((set) => {
   engine.subscribe(() => set(view(engine.getState())));
   return {
     ...view(engine.getState()),
-    load: () => engine.load(),
-    apply: (op) => engine.apply(op),
-    reconcileAllRecords: (ids) => engine.reconcileAllRecords(ids),
-    setAccess: (access) => engine.setAccess(access),
-    deleteAllData: (confirm) => engine.deleteAll(confirm),
-    addAttachmentFile: (req) => engine.addAttachmentFile(req),
-    deleteAttachmentFile: (id) => engine.deleteAttachmentFile(id),
-    runCleanup: () => engine.runCleanup(),
-    drainWatchOps: (ops) => engine.drainWatchOps(ops),
-    planNotifications: (scheduled) => engine.planNotifications(scheduled),
-    planProjection: (input) => engine.planProjection(input),
+    ...makeProPlusActions(engine),
   };
 });
 

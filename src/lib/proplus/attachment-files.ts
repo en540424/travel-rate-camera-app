@@ -68,20 +68,44 @@ export async function placeAttachmentFile(
   if (abs === null || part === null) throw new Error('attachment path rejected');
   await io.makeDir(layout.attachmentsDir);
   if (await io.exists(abs)) throw new Error('attachment file already exists');
+  let byteSize: number;
   try {
     await io.copy(sourceUri, part);
     const st = await io.stat(part);
-    const byteSize = st && typeof st.size === 'number' ? st.size : NaN;
+    byteSize = st && typeof st.size === 'number' ? st.size : NaN;
     if (!Number.isInteger(byteSize) || byteSize <= 0) throw new Error('attachment file empty or unreadable');
-    await io.move(part, abs);
-    return { byteSize };
   } catch (e) {
-    try {
-      await io.remove(part);
-    } catch {
-      // 何もしない（掃除が24時間後に消す）
-    }
+    await removeQuietly(io, part);
     throw e;
+  }
+  try {
+    await io.move(part, abs);
+  } catch (e) {
+    // 移動が「成功したのに例外」のことがある：本体の名前のファイルが同じ大きさであれば成功として続ける（S-9）。確かめられなければ失敗
+    if (!(await placedFileMatches(io, abs, byteSize))) {
+      await removeQuietly(io, part);
+      throw e;
+    }
+    await removeQuietly(io, part); // 残っていれば消す（無ければ何もしない）
+  }
+  return { byteSize };
+}
+
+async function removeQuietly(io: ProPlusIoPort, path: string): Promise<void> {
+  try {
+    await io.remove(path);
+  } catch {
+    // 何もしない（掃除が24時間後に消す）
+  }
+}
+
+/** 本体の名前のファイルがあり、写した時の大きさと同じか（確かめられなければ false） */
+async function placedFileMatches(io: ProPlusIoPort, abs: string, byteSize: number): Promise<boolean> {
+  try {
+    const st = await io.stat(abs);
+    return st !== null && !st.isDirectory && st.size === byteSize;
+  } catch {
+    return false;
   }
 }
 

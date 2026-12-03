@@ -12,6 +12,7 @@ import { PRO_PLUS_QA } from '@/config/feature-flags';
 import { useProPlusAccess, useProPlusData, useProPlusFeatures, useProPlusSimulated } from '@/hooks/use-proplus';
 import { usePlanTier } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
+import { countLiveNotes } from '@/lib/proplus/notes-screen-core';
 import { tierLabel } from '@/lib/proplus/proplus-purchase-core';
 
 export default function ProPlusHome() {
@@ -38,6 +39,7 @@ export default function ProPlusHome() {
       <SectionCard padding={0}>
         <SettingRow label={t('proplus.feature.map.title')} value={t('proplus.home.placeCount', { count: places })} onPress={() => router.push('/proplus/map')} />
         <SettingRow label={t('proplus.feature.schedule.title')} value={t('proplus.home.eventCount', { count: events })} onPress={() => router.push('/proplus/schedule')} />
+        <SettingRow label={t('proplus.notes.title')} value={t('proplus.notes.home.count', { count: countLiveNotes(data) })} onPress={() => router.push('/proplus/notes')} />
       </SectionCard>
       {/* 3プランの比較・購入・アップグレード・復元・現在の契約。既存のProの利用者のアップグレードもここから */}
       <SectionCard padding={0}>

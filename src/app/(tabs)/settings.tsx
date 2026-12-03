@@ -28,7 +28,7 @@ import { useTrips } from '@/hooks/use-trips';
 import { requestCurrencyPick } from '@/lib/currency-picker-core';
 import { loadDefaultHome } from '@/lib/home-currency-default-load';
 import { saveHomeCurrency } from '@/lib/home-currency-default';
-import type { DefaultHome } from '@/lib/home-currency-default-core';
+import { defaultHomeAfterSave, type DefaultHome } from '@/lib/home-currency-default-core';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
@@ -100,7 +100,8 @@ export default function SettingsScreen() {
     cancelHomePickRef.current?.();
     cancelHomePickRef.current = requestCurrencyPick((code) => {
       void saveHomeCurrency(code).then((saved) => {
-        if (saved) setDefaultHome({ home: code, source: 'stored' });
+        // 保存できた時だけ選んだ通貨を出す（失敗した時は今の表示のまま・成功に見せない）
+        setDefaultHome((cur) => defaultHomeAfterSave(saved, code, cur));
       });
     });
     const current = defaultHome?.home;

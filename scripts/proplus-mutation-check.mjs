@@ -1,0 +1,118 @@
+/**
+ * Pro+ の保存・削除・起動の守り（W-13 の検品の指摘 M-1〜M-4）の「変異テスト」。守りを1つずつ壊した版を作り、対応するテストが**落ちる**ことを確かめる
+ * （落ちなければ、そのテストは守りを止めていない）。実行：`node scripts/proplus-mutation-check.mjs`（終了コード 0＝全部の変異が落ちた）。
+ * 変異を入れたファイルは、成功・失敗・中断のどれでも元の中身へ戻す（戻した後に中身が同じかも確かめる）。git は使わない。
+ */
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const T = 'src/lib/proplus';
+const ENGINE = `${T}/proplus-engine-core.ts`;
+const STORAGE = `${T}/proplus-storage-core.ts`;
+const HOOK = 'src/hooks/use-proplus.ts';
+const STORE = 'src/stores/proplus-store.ts';
+const ACTIONS = `${T}/proplus-store-actions-core.ts`;
+const BOOT = `${T}/proplus-boot-core.ts`;
+const ATTF = `${T}/attachment-files.ts`;
+const NATIVE = `${T}/proplus-storage.ts`;
+const SETTLE = `${T}/proplus-save-settle.test.mjs`;
+const DELETE = `${T}/proplus-delete-safety.test.mjs`;
+const BOOTT = `${T}/proplus-boot-core.test.mjs`;
+const GATE = `${T}/proplus-state-gate.test.mjs`;
+
+/** @type {{ id: string, file: string, find: string, replace: string, tests: string[] }[]} */
+const MUTANTS = [
+  // M-1
+  { id: 'M1-a 保存が投げたら必ず失敗として戻す（確かめない）', file: ENGINE, find: "const settled = await settleProPlusSave(io, layout, prev, next);", replace: "const settled: 'prev' | 'new' | 'unknown' = 'prev';", tests: [SETTLE] },
+  { id: 'M1-b 保存が投げたら必ず成功として扱う', file: ENGINE, find: "const settled = await settleProPlusSave(io, layout, prev, next);", replace: "const settled: 'prev' | 'new' | 'unknown' = 'new';", tests: [SETTLE] },
+  { id: 'M1-c 確かめられない時も前の状態として戻す（書き込みを止めない）', file: ENGINE, find: "else if (settled === 'unknown') outcome = 'unknown';", replace: "else if (settled === 'unknown') outcome = 'save_failed';", tests: [SETTLE] },
+  { id: 'M1-d 結果が分からない時も添付のファイルを消す', file: ENGINE, find: "if (saved !== 'unknown') await removeAttachmentFile(io, layout, relPath);", replace: "await removeAttachmentFile(io, layout, relPath);", tests: [SETTLE] },
+  { id: 'M1-e 結果が分からない間も書き込みを通す', file: ENGINE, find: "state.deleteIncomplete || state.saveUnknown || ls.status === 'loading'", replace: "state.deleteIncomplete || ls.status === 'loading'", tests: [SETTLE] },
+  { id: 'M1-f 確かめが前の状態と新しい状態を取り違える', file: STORAGE, find: "if (disk === stateFingerprint(next)) return 'new';", replace: "if (disk === stateFingerprint(prev)) return 'new';", tests: [SETTLE] },
+  { id: 'M1-g 本体が壊れていても一時を消す', file: STORAGE, find: "if (r.status === 'ok' && r.source === 'v2') {", replace: "if (true) {", tests: [SETTLE] },
+  // M-2
+  { id: 'M2 掃除が出所を見ない', file: ENGINE, find: " || state.source !== 'v2') return { ran: false, removed: [] };", replace: ") return { ran: false, removed: [] };", tests: [SETTLE] },
+  { id: 'M2-h フックの掃除の判定が出所を見ない', file: BOOT, find: "return input.loadStatus === 'ok' && input.source === 'v2';", replace: "return input.loadStatus === 'ok';", tests: [BOOTT] },
+  // M-3
+  { id: 'M3a 印の書き込みが失敗しても確かめない（通常に戻す）', file: STORAGE, find: "return parseDeleteMarker(await kv.get(PROPLUS_KV_KEYS.deletePending)) === null ? 'not_written' : 'unsettled';", replace: "return 'not_written';", tests: [DELETE] },
+  { id: 'M3a 印を消し直さない', file: STORAGE, find: "    await kv.remove(PROPLUS_KV_KEYS.deletePending);\n  } catch {\n    // 消せなくても、読み直して確かめる", replace: "    // (mutant) 消し直さない\n  } catch {\n    // 消せなくても、読み直して確かめる", tests: [DELETE] },
+  { id: 'M3a 前の印があっても消す', file: STORAGE, find: "if (hadMarker) return 'unsettled';", replace: "", tests: [DELETE] },
+  { id: 'M3b 印の読み取りの例外を「印なし」にする', file: STORAGE, find: "  } catch {\n    return 'unreadable';\n  }\n}\n\n/** v1・v2 の6つ", replace: "  } catch {\n    return 'none';\n  }\n}\n\n/** v1・v2 の6つ", tests: [DELETE] },
+  { id: 'S4 新しい版のファイルがあっても続きを流す', file: STORAGE, find: "if (scan === 'newer') return 'newer_version';", replace: "", tests: [DELETE] },
+  { id: 'S11 空文字の startedAt も印とみなす', file: STORAGE, find: "if (typeof at === 'string' && at.trim() !== '' && Number.isFinite(Date.parse(at))) return { startedAt: at };", replace: "if (typeof at === 'string') return { startedAt: at };", tests: [DELETE] },
+  // M-4
+  { id: 'H1 ProPlusBoot の読み込みからフラグの条件を外す', file: HOOK, find: "if (shouldLoadProPlusOnBoot({ flagEnabled: FLAGS.flagEnabled })) void load().catch(() => undefined);", replace: "void load().catch(() => undefined);", tests: [BOOTT] },
+  { id: 'H1-b フラグの判定関数が常に真', file: BOOT, find: "return input.flagEnabled === true;", replace: "return true;", tests: [BOOTT] },
+  { id: 'H5 store が確認の引数を渡さず常に { confirmed: true }（store の直書き）', file: STORE, find: "...makeProPlusActions(engine),", replace: "...makeProPlusActions(engine),\n    deleteAllData: () => engine.deleteAll({ confirmed: true }),", tests: [DELETE] },
+  { id: 'H5-b 配線が常に { confirmed: true }', file: ACTIONS, find: "deleteAllData: (confirm: { confirmed: true }) => engine.deleteAll(confirm),", replace: "deleteAllData: (_confirm: { confirmed: true }) => engine.deleteAll({ confirmed: true }),", tests: [DELETE] },
+  { id: 'H6 削除の行を常に出す', file: HOOK, find: "return { visible: row.visible, run };", replace: "return { visible: true, run };", tests: [BOOTT] },
+  { id: 'H6-b 行の判定が生きた行しか見ない（S-1）', file: BOOT, find: "const hasSomething = input.hasLiveData || loadStatus.status === 'blocked' || input.filesPresent || input.deleteIncomplete;", replace: "const hasSomething = input.hasLiveData || loadStatus.status === 'blocked';", tests: [BOOTT] },
+  { id: 'D6 isSafeAttachmentsDir を外す', file: STORAGE, find: "if (isSafeAttachmentsDir(layout)) await io.remove(layout.attachmentsDir);", replace: "await io.remove(layout.attachmentsDir);", tests: [DELETE] },
+  // S
+  { id: 'S2 失敗の文を1つにまとめる', file: BOOT, find: "      return 'proplus.dataDelete.notStarted';", replace: "      return 'proplus.dataDelete.failed';", tests: [BOOTT] },
+  { id: 'S3 deleteAll を画面から呼べる（hook が engine の削除を直接 import）', file: HOOK, find: "import { resolveProPlusAccess }", replace: "import { runProPlusDeleteSteps } from '@/lib/proplus/proplus-storage-core';\nvoid runProPlusDeleteSteps;\nimport { resolveProPlusAccess }", tests: [DELETE] },
+  { id: 'S5 read_error の呼び直しを許さない', file: ENGINE, find: "const reload = state.status === 'blocked' && state.blockedReason === 'read_error';", replace: "const reload = false;", tests: [BOOTT] },
+  { id: 'S5-b 読み直しの間に status を loading にする（書き込みは止まるが入口が揺れる）', file: ENGINE, find: "      if (state.status === 'idle') set({ status: 'loading' });\n      else if ((!reload && !state.saveUnknown) || reloading) return;", replace: "      const wasIdle = state.status === 'idle';\n      if (!wasIdle && ((!reload && !state.saveUnknown) || reloading)) return;\n      set({ status: 'loading' });", tests: [BOOTT] },
+  { id: 'S6 更新日時 0 を有効とみなす', file: STORAGE, find: "Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null", replace: "Number.isFinite(seconds) ? seconds * 1000 : null", tests: [SETTLE] },
+  { id: 'S6-b 実体が modificationTimeToMs を通さない', file: NATIVE, find: "modifiedAtMs: modificationTimeToMs(info.modificationTime),", replace: "modifiedAtMs: typeof info.modificationTime === 'number' ? info.modificationTime * 1000 : null,", tests: [`${T}/proplus-engine-core.test.mjs`] },
+  { id: 'S9 移動が成功したのに例外でも失敗にする', file: ATTF, find: "if (!(await placedFileMatches(io, abs, byteSize))) {", replace: "if (true) {", tests: [SETTLE] },
+  // 第2.4版（再検品の N-1〜N-4・upsell）
+  { id: 'N1 Watch の取り込みが saveUnknown を見ない', file: ENGINE, find: "if (state.deleteIncomplete || state.saveUnknown || !canDrainWatchOps(state.access, state.loadStatus)) return { drained: false as const };", replace: "if (state.deleteIncomplete || !canDrainWatchOps(state.access, state.loadStatus)) return { drained: false as const };", tests: [GATE] },
+  { id: 'N1-b Watch の取り込みが deleteIncomplete を見ない', file: ENGINE, find: "if (state.deleteIncomplete || state.saveUnknown || !canDrainWatchOps(state.access, state.loadStatus)) return { drained: false as const };", replace: "if (state.saveUnknown || !canDrainWatchOps(state.access, state.loadStatus)) return { drained: false as const };", tests: [GATE] },
+  { id: 'N1-c 通知の計画に生の読み込みの状態を渡す（saveUnknown でも同期し直す）', file: ENGINE, find: "return planNotifications({ state: state.data, access: state.access, loadStatus: effectiveLoadStatus(),", replace: "return planNotifications({ state: state.data, access: state.access, loadStatus: state.loadStatus,", tests: [GATE] },
+  { id: 'N1-d 射影の計画に生の読み込みの状態を渡す', file: ENGINE, find: "return buildWidgetSnapshot({ state: state.data, access: state.access, loadStatus: effectiveLoadStatus(),", replace: "return buildWidgetSnapshot({ state: state.data, access: state.access, loadStatus: state.loadStatus,", tests: [GATE] },
+  { id: 'N1-e saveUnknown だけを信用できない状態にする（削除の途中を含めない）', file: ENGINE, find: "return state.deleteIncomplete || state.saveUnknown ? LOAD_BLOCKED.read_error : state.loadStatus;", replace: "return state.saveUnknown ? LOAD_BLOCKED.read_error : state.loadStatus;", tests: [GATE] },
+  { id: 'N2 画面を開いた時に saveUnknown を読み直さない', file: BOOT, find: "|| (input.saveUnknown === true && input.status === 'ready');", replace: ";", tests: [GATE] },
+  { id: 'N2-b hook が saveUnknown を判定に渡さない', file: HOOK, find: "shouldLoadOnScreenOpen({ flagEnabled: FLAGS.flagEnabled, status, blockedReason, saveUnknown })", replace: "shouldLoadOnScreenOpen({ flagEnabled: FLAGS.flagEnabled, status, blockedReason })", tests: [BOOTT] },
+  { id: 'N3 確認つきの削除が新しい版の検査をしない', file: ENGINE, find: "if ((await scanForNewerVersionFile(io, layout)) === 'newer') return { ok: false, reason: 'newer_version' }; // 何も書かない・消さない", replace: "", tests: [GATE] },
+  { id: 'N3-b 新しい版の検査が印を書いた後（先の検査は外す）', file: ENGINE, find: "        if ((await scanForNewerVersionFile(io, layout)) === 'newer') return { ok: false, reason: 'newer_version' }; // 何も書かない・消さない\n        const marker = await writeDeleteMarker(deleteDeps());", replace: "        const marker = await writeDeleteMarker(deleteDeps());\n        if ((await scanForNewerVersionFile(io, layout)) === 'newer') return { ok: false, reason: 'newer_version' };", tests: [GATE] },
+  { id: 'U1 upsell の削除を通さない（engine）', file: BOOT, find: "return access === 'upsell' && residual && canDeleteAllProPlusData('read_only', loadStatus);", replace: "return false;", tests: [GATE, BOOTT] },
+  { id: 'U2 upsell を残っているファイルが無くても通す', file: BOOT, find: "return access === 'upsell' && residual && canDeleteAllProPlusData('read_only', loadStatus);", replace: "return access === 'upsell' && canDeleteAllProPlusData('read_only', loadStatus);", tests: [GATE, BOOTT] },
+  { id: 'U3 hidden でもファイルが残っていれば通す', file: BOOT, find: "return access === 'upsell' && residual && canDeleteAllProPlusData('read_only', loadStatus);", replace: "return (access === 'upsell' || access === 'hidden') && residual && canDeleteAllProPlusData('read_only', loadStatus);", tests: [GATE, BOOTT] },
+  { id: 'U4 削除の行：upsell を出さない', file: BOOT, find: "|| (access === 'upsell' && deletable));", replace: ");", tests: [GATE, BOOTT] },
+  { id: 'U5 削除の行：upsell は読み込みの状態を見ずファイルが残っていれば出す（新しい版でも出す）', file: BOOT, find: "|| (access === 'upsell' && deletable));", replace: "|| (access === 'upsell' && input.filesPresent));", tests: [GATE, BOOTT] },
+  { id: 'X7 確かめ：6つとも無い（empty）を「前の状態」と決めつける', file: STORAGE, find: "    const disk = stateFingerprint(r.state);", replace: "    if (r.status === 'empty') return 'prev';\n    const disk = stateFingerprint(r.state);", tests: [GATE] },
+  { id: 'X19 印の書き込み：前の印の読み取りの例外を「前の印なし」にする', file: STORAGE, find: "  } catch {\n    hadMarker = true;\n  }", replace: "  } catch {\n    hadMarker = false;\n  }", tests: [GATE] },
+];
+
+const only = process.argv[2];
+let survived = 0;
+for (const m of MUTANTS) {
+  if (only && !m.id.startsWith(only)) continue;
+  const p = path.join(ROOT, m.file);
+  const orig = fs.readFileSync(p, 'utf8');
+  const eol = orig.includes('\r\n') ? '\r\n' : '\n'; // 改行の形をファイルに合わせる
+  const find = m.find.replace(/\n/g, eol);
+  const replace = m.replace.replace(/\n/g, eol);
+  if (orig.split(find).length !== 2) {
+    console.log(`ERROR  ${m.id}: 変異の元の文字列が1か所に決まらない（${orig.split(find).length - 1}）`);
+    survived++;
+    continue;
+  }
+  let failed = false;
+  let invalid = false;
+  try {
+    fs.writeFileSync(p, orig.replace(find, () => replace));
+    // 変異を入れた後も、構文として正しいこと（構文エラーで「落ちた」ことにしない＝見逃しを防ぐ）。型の検査は tsc の仕事
+    if (/\.tsx?$/.test(m.file)) {
+      const out = ts.transpileModule(fs.readFileSync(p, 'utf8'), { fileName: m.file, reportDiagnostics: true, compilerOptions: { jsx: ts.JsxEmit.Preserve, target: ts.ScriptTarget.ES2022 } });
+      if ((out.diagnostics ?? []).length > 0) invalid = true;
+    }
+    if (!invalid) {
+      const r = spawnSync(process.execPath, ['--test', ...m.tests], { cwd: ROOT, encoding: 'utf8' });
+      failed = r.status !== 0 && !/SyntaxError/.test(`${r.stderr}${r.stdout}`);
+    }
+  } finally {
+    fs.writeFileSync(p, orig);
+  }
+  if (fs.readFileSync(p, 'utf8') !== orig) throw new Error(`restore failed: ${m.file}`);
+  if (invalid) { survived++; console.log(`INVALID  ${m.id}（変異を入れると構文エラー：変異の書き方を直す）`); continue; }
+  if (!failed) survived++;
+  console.log(`${failed ? 'killed ' : 'SURVIVED'} ${m.id}`);
+}
+console.log(`\n変異 ${MUTANTS.length} 件・生き残り ${survived} 件`);
+process.exit(survived === 0 ? 0 : 1);

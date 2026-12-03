@@ -16,6 +16,9 @@
  *   ⓪ `assertSerializableV2` が `ok` でなければ**何も書かずに**投げる ①`.tmp` に書く ②読み直して検査（書いた文字列と同じ・`parseProPlusStateV2` が `ok`）
  *   ③本体があれば `.bak` へ移す ④`.tmp` を本体へ移す。本体が無く `.tmp` が読める時（`.tmp` から復旧した後）は、①の前に `.tmp` を本体へ移す
  *   （①が `.tmp` を書き潰すと、唯一の写しが壊れるため）。①②が投げた時は、書いた `.tmp` を消す（消せなくても本体は無傷）
+ *   **保存が投げた時の確かめ（`settleProPlusSave`・M-1）**：③④は try の外で、失敗しても一時ファイルを残す（唯一の写しを消さない）。そのため、投げた後に
+ *   「次の起動が読む状態」を**読み取りだけ**で確かめる（読み込みと同じ規則：`readProPlusStateV2`）。新しい状態なら成功・前の状態なら失敗・確かめられないなら
+ *   「保存の結果が分からない」（呼び手は以後の書き込みを止める）。返り値・メモリ・ファイルを一致させるための部品で、呼び手は `proplus-engine-core.ts` だけ
  *
  * ■ PX-06（`runProPlusDeleteSteps`・`deleteAllProPlusFiles`・`resumeProPlusDelete`）
  *   手順 1（kv の印）→ 2（v1：`.tmp`・`.bak`・本体）→ 3（v2：`.tmp`・`.bak`・本体）→ 4（`attachments/`）→ 5（通知の取り消しの計画・kv）→ 6（射影・Watch の控え・kv）→
@@ -172,8 +175,11 @@ async function readV1(io: ProPlusIoPort, f: ProPlusFileSet): Promise<ReadV1> {
 
 const blocked = (reason: ProPlusBlockedReason): ProPlusLoadResult => ({ status: 'blocked', reason, state: EMPTY_PROPLUS_STATE_V2 });
 
-/** §5-3 の表の順に読む。**書くのは、v1 から移行した時の v2 の保存だけ**（`blocked`・`empty` では何も書かない）。投げない */
-export async function loadProPlusStateV2(io: ProPlusIoPort, layout: ProPlusLayout): Promise<ProPlusLoadResult> {
+/**
+ * §5-3 の表の順に**読むだけ**（書かない）。版 1 から移行する時は、移行した状態を `source: 'v1'`・`migrationSaved: false` で返す（保存は呼び手）。
+ * `loadProPlusStateV2`・`settleProPlusSave`（保存が投げた後の確かめ）が使う。投げない
+ */
+export async function readProPlusStateV2(io: ProPlusIoPort, layout: ProPlusLayout): Promise<ProPlusLoadResult> {
   try {
     const main = await readV2(io, layout.v2.main);
     if (main.kind === 'ok') return { status: 'ok', state: main.state, source: 'v2' };
@@ -197,18 +203,24 @@ export async function loadProPlusStateV2(io: ProPlusIoPort, layout: ProPlusLayou
       // v1・v2 の本体・`.bak` は全部無い。壊れた `.tmp` が残っている時は「無い」と言い切れない（INV-23）
       return tmpBroken ? blocked('invalid') : { status: 'empty', state: EMPTY_PROPLUS_STATE_V2 };
     }
-    const migrated = migrateV1toV2(v1.state);
-    let migrationSaved = false;
-    try {
-      await saveProPlusStateV2(io, layout, migrated);
-      migrationSaved = true;
-    } catch {
-      // 保存に失敗：移行した状態をメモリで使い、次の保存の時に v2 へ書く。次の起動では同じ v1 から同じ v2 ができる
-    }
-    return { status: 'ok', state: migrated, source: 'v1', migrationSaved };
+    return { status: 'ok', state: migrateV1toV2(v1.state), source: 'v1', migrationSaved: false };
   } catch {
     return blocked('read_error');
   }
+}
+
+/** §5-3 の表の順に読む。**書くのは、v1 から移行した時の v2 の保存だけ**（`blocked`・`empty` では何も書かない）。投げない */
+export async function loadProPlusStateV2(io: ProPlusIoPort, layout: ProPlusLayout): Promise<ProPlusLoadResult> {
+  const r = await readProPlusStateV2(io, layout);
+  if (r.status !== 'ok' || r.source !== 'v1') return r;
+  let migrationSaved = false;
+  try {
+    await saveProPlusStateV2(io, layout, r.state);
+    migrationSaved = true;
+  } catch {
+    // 保存に失敗：移行した状態をメモリで使い、次の保存の時に v2 へ書く。次の起動では同じ v1 から同じ v2 ができる
+  }
+  return { status: 'ok', state: r.state, source: 'v1', migrationSaved };
 }
 
 // ─── 保存（3段） ───────────────────────────────────────────────────────────────────
@@ -260,6 +272,57 @@ export async function saveProPlusStateV2(io: ProPlusIoPort, layout: ProPlusLayou
   await io.move(f.tmp, f.main); // ④
 }
 
+/** 順序に依らない文字列（キーを並べ替えて JSON にする）。状態の同じ・違うを比べるため */
+function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v) ?? 'null';
+}
+
+/** 状態を「ファイルに書いて読み直した形」にして比べる印にする。読み直せない状態は null */
+function stateFingerprint(state: ProPlusStateV2): string | null {
+  try {
+    const parsed = parseProPlusStateV2(JSON.parse(JSON.stringify(state)));
+    return parsed.ok ? stableJson(parsed.state) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 保存が投げた後の確かめ（M-1）。**読み取りだけ**で、次の起動が読む状態（読み込みと同じ規則）が `next`（新しい状態）か `prev`（前の状態）かを返す。
+ * どちらでもない・読めない・`blocked` なら `unknown`（呼び手は失敗として扱い、以後の書き込みを止める。データは消さない）。
+ * 例外：次の起動が本体から `prev` を読む時に限り、残った一時ファイルを消してよい（本体が読めて前の状態と同じと確かめた後だけ。消せなくても結果は変わらない）。
+ * 投げない。呼び出しは `proplus-engine-core.ts` の `commit` だけ（静的テストで固定）
+ */
+export async function settleProPlusSave(
+  io: ProPlusIoPort, layout: ProPlusLayout, prev: ProPlusStateV2, next: ProPlusStateV2,
+): Promise<'new' | 'prev' | 'unknown'> {
+  try {
+    const r = await readProPlusStateV2(io, layout);
+    if (r.status === 'blocked') return 'unknown';
+    const disk = stateFingerprint(r.state);
+    if (disk === null) return 'unknown';
+    if (disk === stateFingerprint(next)) return 'new';
+    if (disk === stateFingerprint(prev)) {
+      if (r.status === 'ok' && r.source === 'v2') {
+        try {
+          await io.remove(layout.v2.tmp);
+        } catch {
+          // 消せなくても、次の起動は本体を読む
+        }
+      }
+      return 'prev';
+    }
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 // ─── PX-06（Pro+ のデータを全部消す） ──────────────────────────────────────────────
 
 /** 通知・射影・Watch の差し込み口（実際の予約・App Group・WatchConnectivity の呼び出しは W-16b・W-19）。付けない時は何もしない */
@@ -282,13 +345,17 @@ export type ProPlusDeleteDeps = {
   hooks?: ProPlusDeleteHooks;
 };
 
-/** 印の中身。`startedAt` が文字列の `{ startedAt }` だけを印とみなす（それ以外・読めない値は「無い」＝何も消さない：§7-3） */
+/**
+ * 印の中身。`startedAt` が**日付として読める空でない文字列**の `{ startedAt }` だけを印とみなす（空文字・日付でない文字列・それ以外・読めない値は
+ * 「印ではない」＝削除を走らせない：S-11）。注意：**kv の読み取りの例外は、ここの「印ではない」とは別**（`readDeleteMarker` が「分からない」にする：§7-3）
+ */
 export function parseDeleteMarker(raw: string | null): { startedAt: string } | null {
   if (raw === null) return null;
   try {
     const v: unknown = JSON.parse(raw);
-    if (v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { startedAt?: unknown }).startedAt === 'string') {
-      return { startedAt: (v as { startedAt: string }).startedAt };
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const at = (v as { startedAt?: unknown }).startedAt;
+      if (typeof at === 'string' && at.trim() !== '' && Number.isFinite(Date.parse(at))) return { startedAt: at };
     }
   } catch {
     // 読めない
@@ -354,26 +421,91 @@ export async function runProPlusDeleteSteps(deps: ProPlusDeleteDeps): Promise<vo
 }
 
 /**
- * PX-06 の全体（手順 1〜7）。**利用者が確認した後の操作からだけ呼ぶ**（`proplus-engine-core.ts` の `deleteAll`）。
- * 手順 1（印）を書けなければ何も消さずに投げる。2〜7 で投げたら、印が残るので次の起動の `resumeProPlusDelete` が続きを流す
+ * 手順 1：印を書く。**書けなかった**（`not_written`）：印は無いと確かめた＝何も消していない。
+ * **書けたのに例外かもしれない**ので、失敗したら印を消し直し、読み直して確かめる（M-3 の a）。印が**残っている・読めない**なら `unsettled`
+ * （削除の途中として扱う：呼び手は書き込みを止め、次の起動の `resumeProPlusDelete` が続きを流す）。印の値が印の形でなければ「印は無い」
  */
-export async function deleteAllProPlusFiles(deps: ProPlusDeleteDeps): Promise<void> {
-  await deps.kv.set(PROPLUS_KV_KEYS.deletePending, JSON.stringify({ startedAt: deps.now().toISOString() }));
-  await runProPlusDeleteSteps(deps);
+export async function writeDeleteMarker(deps: Pick<ProPlusDeleteDeps, 'kv' | 'now'>): Promise<'written' | 'not_written' | 'unsettled'> {
+  const { kv } = deps;
+  // 前の（途中で止まった）削除の印があるか。あれば、書き直しに失敗しても**消さない**（前の印が続きを流す）。読めなければ「あるかもしれない」
+  let hadMarker = false;
+  try {
+    hadMarker = parseDeleteMarker(await kv.get(PROPLUS_KV_KEYS.deletePending)) !== null;
+  } catch {
+    hadMarker = true;
+  }
+  try {
+    await kv.set(PROPLUS_KV_KEYS.deletePending, JSON.stringify({ startedAt: deps.now().toISOString() }));
+    return 'written';
+  } catch {
+    // 書けたかもしれない：消し直して、無いと確かめる
+  }
+  if (hadMarker) return 'unsettled';
+  try {
+    await kv.remove(PROPLUS_KV_KEYS.deletePending);
+  } catch {
+    // 消せなくても、読み直して確かめる
+  }
+  try {
+    return parseDeleteMarker(await kv.get(PROPLUS_KV_KEYS.deletePending)) === null ? 'not_written' : 'unsettled';
+  } catch {
+    return 'unsettled';
+  }
 }
 
 /**
- * 起動の時、読み込みの**前に**呼ぶ。印があれば 2〜7 をもう一度流す（`resumed`）。無い・読めない値は何もしない（`none`。書かない）。投げない：
- * 流している途中で失敗したら `failed`（印は残る。呼び手はデータを使わない）
+ * PX-06 の全体（手順 1〜7）。**利用者が確認した後の操作からだけ呼ぶ**（`proplus-engine-core.ts` の `deleteAll`。静的テストで固定）。
+ * 手順 1（印）を書けなければ何も消さずに投げる。2〜7 で投げたら、印が残るので次の起動の `resumeProPlusDelete` が続きを流す
  */
-export async function resumeProPlusDelete(deps: ProPlusDeleteDeps): Promise<'none' | 'resumed' | 'failed'> {
-  let marker: { startedAt: string } | null;
+export async function deleteAllProPlusFiles(deps: ProPlusDeleteDeps): Promise<void> {
+  const marker = await writeDeleteMarker(deps);
+  if (marker !== 'written') throw new Error(`delete marker ${marker}`);
+  await runProPlusDeleteSteps(deps);
+}
+
+/** 起動の時の印の読み取り。`marker`：印がある。`none`：無い・値が印の形でない（削除を走らせない）。`unreadable`：kv の読み取りが例外（**分からない**：データを使わせない） */
+export async function readDeleteMarker(kv: ProPlusKvPort): Promise<'marker' | 'none' | 'unreadable'> {
   try {
-    marker = parseDeleteMarker(await deps.kv.get(PROPLUS_KV_KEYS.deletePending));
+    return parseDeleteMarker(await kv.get(PROPLUS_KV_KEYS.deletePending)) ? 'marker' : 'none';
   } catch {
-    return 'none';
+    return 'unreadable';
   }
-  if (!marker) return 'none';
+}
+
+/** v1・v2 の6つのファイルに、この Build が知らない版（新しい版）のものがあるか。読めないファイルがあれば `unreadable`（新しい版でないと言い切れない） */
+export async function scanForNewerVersionFile(io: ProPlusIoPort, layout: ProPlusLayout): Promise<'newer' | 'clear' | 'unreadable'> {
+  try {
+    let newer = false;
+    for (const p of [layout.v2.main, layout.v2.tmp, layout.v2.bak]) {
+      const r = await readV2(io, p);
+      if (r.kind === 'bad' && r.reason === 'newer_version') newer = true;
+    }
+    for (const p of [layout.v1.main, layout.v1.tmp, layout.v1.bak]) {
+      const r = await readOneV1(io, p);
+      if (r.kind === 'bad' && r.reason === 'newer_version') newer = true;
+    }
+    return newer ? 'newer' : 'clear';
+  } catch {
+    return 'unreadable';
+  }
+}
+
+export type ResumeResult = 'none' | 'resumed' | 'failed' | 'unreadable' | 'newer_version';
+
+/**
+ * 起動の時、読み込みの**前に**呼ぶ。印があれば 2〜7 をもう一度流す（`resumed`）。投げない：
+ * - 印が無い・値が印の形でない → `none`（何も書かない・消さない）
+ * - **印の読み取りが例外** → `unreadable`（M-3 の b：「分からない」。何も書かない・消さない。呼び手はデータを使わせない）
+ * - 印があるが **新しい版のファイルがある**（S-4）→ `newer_version`（流さない・印は残す。この Build が知らない版のデータを消さない）。ファイルを読めない時は `unreadable`
+ * - 流している途中で失敗 → `failed`（印は残る。呼び手はデータを使わない）
+ */
+export async function resumeProPlusDelete(deps: ProPlusDeleteDeps): Promise<ResumeResult> {
+  const m = await readDeleteMarker(deps.kv);
+  if (m === 'none') return 'none';
+  if (m === 'unreadable') return 'unreadable';
+  const scan = await scanForNewerVersionFile(deps.io, deps.layout);
+  if (scan === 'newer') return 'newer_version';
+  if (scan === 'unreadable') return 'unreadable';
   try {
     await runProPlusDeleteSteps(deps);
     return 'resumed';
@@ -392,4 +524,12 @@ export async function anyProPlusDataFileExists(io: ProPlusIoPort, layout: ProPlu
   } catch {
     return true;
   }
+}
+
+/**
+ * `getInfoAsync().modificationTime`（エポックからの**秒**）→ ミリ秒。0 以下・数でない・有限でない時は null（更新日時が「分からない」＝掃除の対象にしない：S-6）。
+ * `proplus-storage.ts`（iOS の実体）が使う
+ */
+export function modificationTimeToMs(seconds: unknown): number | null {
+  return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
 }
