@@ -16,8 +16,10 @@
  *  COMPAT（§7-5 の1・§7-7 の前提）：v8 の DB を、今の branch の（v7 の）コードの SQL が読み書きしても壊れず、v8 の列を変えない
  */
 import { deepEqual, equal, ok, rejects } from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { register } from 'node:module';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 globalThis.__DEV__ = false;
@@ -28,7 +30,12 @@ const T = await import('./queries/trips.ts');
 const H = await import('./queries/history.ts');
 const R = await import('./queries/rates.ts');
 
-const { migrateToV8, V8_COLUMNS } = S;
+const { V8_COLUMNS } = S;
+// `migrateToV8` は export しない（守りの抜け道を作らない）。参照用の v8 の DB は、`V8_COLUMNS` を手で流して作る
+async function referenceV8(db) {
+  for (const sql of V8_COLUMNS) await db.execAsync(sql);
+  await db.execAsync('PRAGMA user_version = 8');
+}
 // HX-1-GUARD: このファイルは v8 の移行そのものを確かめる＝守りを開けて流す（守りが閉じている時の挙動は schema-migration-v8-guard.test.mjs）
 const migrateDatabase = (db) => S.migrateDatabase(db, { allowV8: true });
 
@@ -180,6 +187,7 @@ async function snapshot(db) {
   }
   out.seq = await db.getAllAsync('SELECT name, seq FROM sqlite_sequence ORDER BY name');
   out.master = await db.getAllAsync('SELECT type, name, tbl_name FROM sqlite_master ORDER BY type, name');
+  out.sqls = Object.fromEntries((await db.getAllAsync('SELECT name, sql FROM sqlite_master ORDER BY name')).map((r) => [r.name, r.sql]));
   return out;
 }
 async function infos(db) {
@@ -199,7 +207,30 @@ function assertPreserved(before, after, label = '') {
     });
   }
   deepEqual(after.seq, before.seq, `${label}sqlite_sequence`);
+  assertSqlsAppendOnly(before, after, label);
+}
+
+/** 追加してよい列の名前（v8 の11列と、v3 から進む時の v4〜v7 の列） */
+const APPENDABLE = new Set([...V8_KEYS, 'memo', 'image_uri', 'entry_date', 'category']);
+/**
+ * 表・索引の名前が同じで、`sqlite_master.sql`（表・索引の定義）は、trips・conversion_history の「末尾に列の定義が足されただけ」を除いて1文字も同じ。
+ * 足された定義は `, <列> TEXT|REAL` だけ（NOT NULL・DEFAULT・REFERENCES などが付いていない）。他の表（exchange_rates）・索引は完全に同じ。
+ */
+function assertSqlsAppendOnly(before, after, label = '') {
   deepEqual(after.master, before.master, `${label}表・索引の名前`);
+  deepEqual(Object.keys(after.sqls), Object.keys(before.sqls), `${label}定義の名前`);
+  for (const [name, sql] of Object.entries(before.sqls)) {
+    const now = after.sqls[name];
+    if (now === sql) continue;
+    ok(name === 'trips' || name === 'conversion_history', `${label}${name} の定義が変わった`);
+    ok(sql.endsWith(')') && now.startsWith(sql.slice(0, -1)), `${label}${name}: 元の定義が先頭に残っていない`);
+    const tail = now.slice(sql.length - 1);
+    const m = /^((?:, \w+ (?:TEXT|REAL))+)\)$/.exec(tail);
+    ok(m, `${label}${name}: 足された定義が「, 列 TEXT|REAL」だけではない: ${tail}`);
+    const names = [...m[1].matchAll(/, (\w+) (?:TEXT|REAL)/g)].map((x) => x[1]);
+    equal(new Set(names).size, names.length, `${label}${name}: 同じ列を2回足している`);
+    for (const n of names) ok(APPENDABLE.has(n), `${label}${name}: 想定外の列 ${n}`);
+  }
 }
 
 /** M-8：増えた列が §7-1 の表の列と名前・型で一致し、notnull = 0・dflt_value = NULL・pk = 0。先頭の v7 までの列は1つも変わらない */
@@ -292,12 +323,12 @@ test('M-1：v7 → v8：既存の全部の列の値が全行で同じ（保存�
   deepEqual(nullCounts, new Array(11).fill(0));
 });
 
-test('M-1：`migrateToV8` だけを v7 に流しても、`migrateDatabase` と同じ結果（v8 の関数だけの確認）', async () => {
+test('M-1：`migrateDatabase` の結果は、`V8_COLUMNS` を手で流して版を 8 にした参照の DB と同じ（値・列の定義・表と索引）', async () => {
   const a = newDb();
   await buildV7(a);
   await seedV7(a);
   const before = await snapshot(a);
-  await migrateToV8(a);
+  await referenceV8(a);
   const afterA = await snapshot(a);
   assertPreserved(before, afterA);
   await assertV8Shape(a, await v7Info());
@@ -310,13 +341,22 @@ test('M-1：`migrateToV8` だけを v7 に流しても、`migrateDatabase` と�
   deepEqual(await infos(b), await infos(a));
 });
 
-test('M-1：v7 → v8 が流す SQL は「版の読み取り・11個の ALTER（V8_COLUMNS の順）・PRAGMA user_version = 8」だけ（行を書き換える文が無い）', async () => {
+test('M-1：v7 → v8 が流す SQL は「版の読み取り・11個の ALTER（V8_COLUMNS の順）・列の確認（table_info。版の前後）・PRAGMA user_version = 8」だけ（行を書き換える文が無い）', async () => {
   const raw = newDb();
   await buildV7(raw);
   await seedV7(raw);
   const { db, log } = logged(raw);
   await migrateDatabase(db);
-  deepEqual(log, ['PRAGMA user_version', ...V8_COLUMNS, 'PRAGMA user_version = 8']);
+  // 版を書く直前と直後に、11列が全部あることを `PRAGMA table_info` で確かめる（同時に走った別の処理の ROLLBACK で列が欠けたまま版 8 にしない）
+  deepEqual(log, [
+    'PRAGMA user_version',
+    ...V8_COLUMNS,
+    'PRAGMA table_info(trips)',
+    'PRAGMA table_info(conversion_history)',
+    'PRAGMA user_version = 8',
+    'PRAGMA table_info(trips)', // 書いた後にもう一度
+    'PRAGMA table_info(conversion_history)',
+  ]);
 });
 
 test('手書きの v7 の定義が、本物の移行（版 0 → 7）が作る v7 と同じ形（このファイルの前提の確認）', async () => {
@@ -391,7 +431,7 @@ test('M-2：v2 → v8：旅行は v3 の作り直しの規則どおり（基準�
   // 列の形は、手書きの v7 ＋ v8 と同じ（v7 までの列の順も同じ）
   const ref = newDb();
   await buildV7(ref);
-  await migrateToV8(ref);
+  await referenceV8(ref);
   deepEqual(await infos(db), await infos(ref));
 });
 
@@ -431,7 +471,7 @@ test('M-2：何も無い DB（版 0）→ v8：手書きの v7 ＋ v8 と同じ�
   await migrateDatabase(fresh);
   const ref = newDb();
   await buildV7(ref);
-  await migrateToV8(ref);
+  await referenceV8(ref);
   equal(await versionOf(fresh), 8);
   for (const t of TABLES) deepEqual(await infoOf(fresh, t), await infoOf(ref, t), t);
   deepEqual(
@@ -481,7 +521,7 @@ test('M-3：新しい版（9 以上）の DB を開いても、今までどお�
     const newer = newDb();
     await buildV7(newer);
     await seedV7(newer);
-    await migrateToV8(newer);
+    await referenceV8(newer);
     await newer.execAsync('ALTER TABLE trips ADD COLUMN future_col TEXT');
     await newer.execAsync(`PRAGMA user_version = ${v}`);
     const before2 = await snapshot(newer);
@@ -612,12 +652,14 @@ test('M-5：11列の全部の部分集合（2048通り）が既にある v7 → 
         });
       });
     }
-    deepEqual(after.master, before.master, `${label}表・索引`);
+    assertSqlsAppendOnly(before, after, label);
   }
 });
 
 /* ───────────── M-6 静的 ───────────── */
 
+/** ソースを CRLF の checkout（この PC は core.autocrlf=true）でも同じに読む */
+const readSrc = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\/\/.*$/gm, '');
 const FORBIDDEN = /\b(UPDATE|DELETE|DROP|RENAME|NOT\s+NULL|DEFAULT|CHECK|REFERENCES|INSERT|CREATE|INDEX|UNIQUE|PRIMARY)\b/i;
 
@@ -630,22 +672,29 @@ test('M-6：`V8_COLUMNS` の11文は「ALTER TABLE <表> ADD COLUMN <列> TEXT|R
   equal(new Set(V8_COLUMNS).size, 11);
 });
 
-test('M-6：schema.ts の v8 の部分（V8_COLUMNS・migrateToV8・`currentVersion < 8` の枝）のソースに禁止の語が無く、書くのは列の追加と版の更新だけ・v8 の段は最後', () => {
-  const code = stripComments(readFileSync(new URL('./schema.ts', import.meta.url), 'utf8'));
+test('M-6：schema.ts の v8 の部分（V8_COLUMNS・列の確認・migrateToV8・`currentVersion < 8` の枝）のソースに禁止の語が無く、書くのは列の追加と版の更新だけ・v8 の段は最後・migrateToV8 は export しない', () => {
+  const code = stripComments(readSrc('./schema.ts'));
   const cols = code.match(/export const V8_COLUMNS = \[[\s\S]*?\] as const;/);
-  const fn = code.match(/export async function migrateToV8[\s\S]*?\n\}\n/);
+  const check = code.match(/async function assertV8ColumnsPresent[\s\S]*?\n\}\n/);
+  const fn = code.match(/async function migrateToV8[\s\S]*?\n\}\n/);
   const branch = code.match(/if \(currentVersion < 8 && options\?\.allowV8 === true\) \{[\s\S]*?\n  \}/);
-  ok(cols && fn && branch, 'v8 の部分が見つからない');
-  const v8 = [cols[0], fn[0], branch[0]].join('\n');
+  ok(cols && check && fn && branch, 'v8 の部分が見つからない');
+  const v8 = [cols[0], check[0], fn[0], branch[0]].join('\n');
   ok(!FORBIDDEN.test(v8), `禁止の語: ${v8.match(FORBIDDEN)?.[0]}`);
-  ok(!FORBIDDEN.test(String(migrateToV8)), 'migrateToV8 の実体に禁止の語');
-  // 実行する文は addColumnIfMissing（重複列だけを無視）と `PRAGMA user_version = 8` だけ
+  // 守りの抜け道を作らない：migrateToV8 は export せず、呼ぶのは守りの枝の1か所だけ
+  ok(!/export[^\n]*migrateToV8/.test(code), 'migrateToV8 を export している');
+  equal(S.migrateToV8, undefined);
+  equal((code.match(/migrateToV8\(db\)/g) ?? []).length, 1, 'migrateToV8 を呼ぶ所は1か所');
+  ok(branch[0].includes('migrateToV8(db)'));
+  // 実行する文は addColumnIfMissing（重複列だけを無視）・列の確認（読み取りだけ）・`PRAGMA user_version = 8` だけ
   ok(/addColumnIfMissing\(db, sql\)/.test(fn[0]));
-  equal((fn[0].match(/db\.runAsync\(/g) ?? []).length, 1);
-  ok(/db\.runAsync\('PRAGMA user_version = 8'\)/.test(fn[0]));
+  // 書く文は2つだけ：`PRAGMA user_version = 8` と、書いた後の確認が欠けていた時の戻し `PRAGMA user_version = 7`（行を書く文は無い）
+  deepEqual(fn[0].match(/db\.runAsync\([^)]*\)/g), ["db.runAsync('PRAGMA user_version = 8')", "db.runAsync('PRAGMA user_version = 7')"]);
+  equal((check[0].match(/db\.\w+/g) ?? []).join(','), 'db.getAllAsync', '列の確認は読み取り（getAllAsync）だけ');
+  ok(/PRAGMA table_info\(\$\{table\}\)/.test(check[0]));
   equal((code.match(/user_version = 8/g) ?? []).length, 1, '`user_version = 8` は1か所だけ');
-  // 全部をトランザクションの中に（途中の状態を残さない）
-  ok(/withTransactionAsync\(async \(\) => \{[\s\S]*addColumnIfMissing[\s\S]*PRAGMA user_version = 8[\s\S]*\}\);/.test(fn[0]));
+  // 全部をトランザクションの中に・版を書く直前に「transaction の中にいること」「11列が全部あること」を確かめる
+  ok(/withTransactionAsync\(async \(\) => \{[\s\S]*addColumnIfMissing[\s\S]*isInTransactionAsync[\s\S]*await assertV8ColumnsPresent\(db\);[\s\S]*PRAGMA user_version = 8[\s\S]*await assertV8ColumnsPresent\(db\);[\s\S]*PRAGMA user_version = 7[\s\S]*\}\);/.test(fn[0]));
   // v8 の段が migrateDatabase の最後の段
   equal(code.lastIndexOf('currentVersion <'), code.indexOf('if (currentVersion < 8 &&') + 'if ('.length);
   // 表の作り直しの定義（v3）は変えていない：v8 の列を書いていない
@@ -685,7 +734,8 @@ test('M-8：§7-1 の表の11列・`V8_COLUMNS` の11文・v8 の DB の `PRAGMA
 
 /* ───────────── 前の Build へ戻した時：v8 の DB を v7 のコードが読み書きする（§7-5 の1・§7-7 の前提） ───────────── */
 
-const TIME_KEYS = new Set(['created_at', 'updated_at', 'purchased_at']);
+// `now` から作られる時刻の列（旅行の archiveTrip・updateTrip・記録の insert・markPurchased ほか）。秒をまたぐと食い違うので型だけ比べる
+const TIME_KEYS = new Set(['created_at', 'updated_at', 'purchased_at', 'archived_at']);
 /** v8 の列を除き、`now` から作られる時刻の列の中身を型だけにして比べる（結果の形は同じでも秒が違うため） */
 function project(x) {
   if (Array.isArray(x)) return x.map(project);
@@ -846,4 +896,176 @@ test('COMPAT：全記録の削除（clearHistory）・旅行の記録の削除�
     'id', 'currency', 'foreign_amount', 'jpy_amount', 'rate_used', 'trip_id', 'created_at', 'is_purchased', 'purchased_at', 'updated_at',
     'memo', 'image_uri', 'entry_date', 'category', ...V8_HISTORY_KEYS, 'home_currency',
   ]);
+});
+
+/* ───────────── 同時に2本走る（同じ接続）：版 8 なのに列が欠けた DB を作らない ───────────── */
+
+const flatParams = (params) => (params.length === 1 && Array.isArray(params[0]) ? params[0] : params);
+/**
+ * 同じ接続（DatabaseSync）の上の、**本物の expo-sqlite と同じ形**の包み（`SQLiteDatabase.ts:140-149`：BEGIN も try の中・失敗で ROLLBACK。
+ * `isInTransactionAsync` もある）。repo の互換層（`openExpoSqliteCompat`）は BEGIN が try の外で、本物とは違う。
+ * `before(sql)` は各文の直前に呼ばれる（別の移行を割り込ませる点）。
+ */
+function sharedConnection(raw, before) {
+  const db = {
+    async execAsync(sql) {
+      before?.(String(sql).trim());
+      raw.exec(sql);
+    },
+    async runAsync(sql, ...params) {
+      before?.(String(sql).trim());
+      const r = raw.prepare(sql).run(...flatParams(params));
+      return { lastInsertRowId: Number(r.lastInsertRowid), changes: Number(r.changes) };
+    },
+    async getFirstAsync(sql, ...params) {
+      before?.(String(sql).trim());
+      return raw.prepare(sql).get(...flatParams(params)) ?? null;
+    },
+    async getAllAsync(sql, ...params) {
+      before?.(String(sql).trim());
+      return raw.prepare(sql).all(...flatParams(params));
+    },
+    async isInTransactionAsync() {
+      return raw.isTransaction;
+    },
+    async withTransactionAsync(task) {
+      try {
+        await db.execAsync('BEGIN');
+        await task();
+        await db.execAsync('COMMIT');
+      } catch (e) {
+        await db.execAsync('ROLLBACK');
+        throw e;
+      }
+    },
+  };
+  return db;
+}
+const missingV8Columns = (raw) =>
+  EXPECTED_V8.filter(([t, c]) => !raw.prepare(`PRAGMA table_info(${t})`).all().some((r) => r.name === c)).map((e) => e[1]);
+
+test('同時の呼び出し（同じ db の物）：1本にまとめる（流れる SQL は1本の時と同じ）・終われば外す（次はもう一度走る）・失敗も同じ Promise で、その後は走り直せる', async () => {
+  const raw = newDb();
+  await buildV7(raw);
+  await seedV7(raw);
+  const single = newDb();
+  await buildV7(single);
+  await seedV7(single);
+  const one = logged(single);
+  await migrateDatabase(one.db);
+
+  const { db, log } = logged(raw);
+  const [r1, r2] = await Promise.all([migrateDatabase(db), migrateDatabase(db)]);
+  equal(r1, undefined);
+  equal(r2, undefined);
+  deepEqual(log, one.log, '同時に2本呼んでも、流れる SQL は1本の時と同じ');
+  equal(await versionOf(raw), 8);
+  // 終われば外れる：もう一度呼ぶと走る（版を読むだけ）
+  log.length = 0;
+  await migrateDatabase(db);
+  deepEqual(log, ['PRAGMA user_version']);
+
+  // 失敗：同じ Promise が両方に返り、失敗の後は外れて走り直せる
+  const bad = newDb();
+  await buildV7(bad);
+  let failOnce = true;
+  const flaky = {
+    ...bad,
+    async runAsync(sql, ...rest) {
+      if (failOnce && String(sql).trim() === V8_COLUMNS[3]) {
+        failOnce = false;
+        throw new Error('disk I/O error');
+      }
+      return bad.runAsync(sql, ...rest);
+    },
+  };
+  const results = await Promise.allSettled([migrateDatabase(flaky), migrateDatabase(flaky)]);
+  deepEqual(results.map((r) => r.status), ['rejected', 'rejected']);
+  equal(await versionOf(bad), 7);
+  await migrateDatabase(flaky);
+  equal(await versionOf(bad), 8);
+});
+
+test('同時の呼び出し（別の db の物が同じ接続を共有）：割り込み点を全部試しても、「版 8 なのに列が欠けた DB」は0件・列が欠けたなら版は 7・次の起動で完成する', async () => {
+  const kinds = new Map();
+  let reproduced = 0;
+  for (let k = 0; k <= 24; k++) {
+    const raw = newDb();
+    await buildV7(raw);
+    await seedV7(raw);
+    const before = await snapshot(raw);
+    const rawDb = raw._raw;
+    let n = 0;
+    let started = false;
+    let bPromise = null;
+    const b = sharedConnection(rawDb);
+    const a = sharedConnection(rawDb, () => {
+      if (n++ === k && !started) {
+        started = true;
+        bPromise = migrateDatabase(b).catch((e) => e);
+      }
+    });
+    const ra = await migrateDatabase(a).catch((e) => e);
+    const rb = await bPromise;
+    const v = rawDb.prepare('PRAGMA user_version').get().user_version;
+    const missing = missingV8Columns(rawDb);
+    equal(v === 8 && missing.length > 0, false, `k=${k}: 版 8 なのに列が欠けている ${JSON.stringify(missing)}（A: ${ra instanceof Error ? ra.message : '成功'} / B: ${rb instanceof Error ? rb.message : '成功'}）`);
+    if (missing.length > 0) equal(v, 7, `k=${k}: 列が欠けているなら版は 7`);
+    if (ra instanceof Error || rb instanceof Error) reproduced++;
+    kinds.set(`版${v}・欠け${missing.length}`, (kinds.get(`版${v}・欠け${missing.length}`) ?? 0) + 1);
+    // 次の起動（新しい接続の物）：重複を無視して完成する。既存の値は同じ
+    await migrateDatabase(sharedConnection(rawDb));
+    const after = await snapshot(raw);
+    equal(await versionOf(raw), 8, `k=${k}: 次の起動で版 8`);
+    deepEqual(missingV8Columns(rawDb), [], `k=${k}: 次の起動で11列が揃う`);
+    assertPreserved(before, after, `k=${k}・次の起動: `);
+  }
+  // 割り込みで実際に失敗する点がある（本物の形の包みで、割り込みが効いている証拠。効いていなければこのテストは何も確かめていない）
+  ok(reproduced > 0, '割り込みが1つも効いていない');
+});
+
+/* ───────────── 守りは全部あるか全部無いか（HX-1-GUARD を半分だけ外した状態を通さない。このテストは守りを外した後も残る） ───────────── */
+
+const TEST_FILE = /\.test\.mjs$/;
+const SOURCE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
+function listSources(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    if (name === 'node_modules' || name === '.git') continue;
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) listSources(full, out);
+    else if (SOURCE_FILE.test(name) && !TEST_FILE.test(name)) out.push(full);
+  }
+  return out;
+}
+const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const readAbs = (full) => readFileSync(full, 'utf8').replace(/\r\n/g, '\n');
+
+test('守りは全部あるか全部無いか：schema.ts が options?.allowV8 を読むなら、判定の core・アプリの呼び出し・印が揃っている／読まないなら、どれも残っていない（半分だけ外すと落ちる）', async () => {
+  const schema = stripComments(readSrc('./schema.ts'));
+  const guardReads = /options\?\.allowV8/.test(schema);
+  const core = existsSync(new URL('./v8-guard-core.ts', import.meta.url));
+  const provider = stripComments(readSrc('../components/db-provider.native.tsx'));
+  const srcFiles = listSources(join(REPO_ROOT, 'src'));
+  const marker = 'HX-1-' + 'GUARD';
+  const withMarker = srcFiles.filter((f) => readAbs(f).includes(marker)).map((f) => relative(REPO_ROOT, f));
+  // 振る舞い：options を渡さずに v7 の DB へ流した時の版（守りがあれば 7・無ければ 8）
+  const db = newDb();
+  await buildV7(db);
+  await S.migrateDatabase(db);
+  const version = await versionOf(db);
+  if (guardReads) {
+    equal(version, 7, '守りの条件があるのに、options なしで v8 へ進んだ');
+    ok(core, 'schema.ts の守りだけが残り、判定の core（v8-guard-core.ts）が無い：アプリは永久に v8 へ進めない');
+    ok(/isV8Allowed\(SERVER_VARIANT, EMBEDDED_VARIANT\)/.test(provider) && /allowV8: ALLOW_V8/.test(provider), 'アプリの呼び出し元が守りの値を渡していない：アプリは永久に v8 へ進めない');
+    ok(withMarker.length > 0, `守りの印（${marker}）が src に無い：外す時の検品で見つからない`);
+  } else {
+    equal(version, 8, '守りの条件が無いのに、options なしで v8 へ進まない');
+    ok(!core, 'schema.ts の守りが無いのに v8-guard-core.ts が残っている');
+    ok(!/allowV8|isV8Allowed|v8-guard-core|isV8VariantMismatch/.test(provider), 'schema.ts の守りが無いのに、アプリの呼び出し元に守りが残っている');
+    deepEqual(withMarker, [], `守りを外したのに印（${marker}）が src に残っている`);
+    const leftovers = [...srcFiles, ...['tools', 'scripts', 'modules'].flatMap((d) => listSources(join(REPO_ROOT, d)))]
+      .filter((f) => /\ballowV8\b/.test(stripComments(readAbs(f))))
+      .map((f) => relative(REPO_ROOT, f));
+    deepEqual(leftovers, [], 'allowV8 が残っている');
+  }
 });

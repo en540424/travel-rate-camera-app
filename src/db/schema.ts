@@ -132,17 +132,56 @@ export const V8_COLUMNS = [
 ] as const;
 
 /**
+ * v8 の11列が全部あるか（`PRAGMA table_info`）。欠けていれば投げる。
+ * `PRAGMA user_version = 8` を書く直前に呼ぶ：版 8 は「11列が全部ある」ことの印で、列が欠けたまま版 8 になった DB は
+ * 戻せない（次の起動で移行が走らない）。`withTransactionAsync` は排他でなく、同じ接続の別の処理の BEGIN／ROLLBACK で
+ * 自分の transaction が途中で消え得る（expo-sqlite の注意）ため、transaction に頼らずここで確かめる。
+ * 投げた時は版 7 のまま（重複列は `addColumnIfMissing` が無視するので、次の起動で完成する）。
+ */
+async function assertV8ColumnsPresent(db: SQLiteDatabase): Promise<void> {
+  const present = new Map<string, Set<string>>();
+  for (const sql of V8_COLUMNS) {
+    const m = /^ALTER TABLE (\w+) ADD COLUMN (\w+) /.exec(sql);
+    if (!m) throw new Error(`v8 migration: unexpected statement: ${sql}`);
+    const [, table, column] = m;
+    if (!present.has(table)) {
+      const rows = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`);
+      present.set(table, new Set(rows.map((r) => r.name)));
+    }
+    if (!present.get(table)!.has(column)) {
+      throw new Error(`v8 migration: column is missing before setting the version: ${table}.${column}`);
+    }
+  }
+}
+
+/**
  * v8：11列の追加と版の更新を**1つのtransaction**にする（v3と同じ流儀）。
  * 全部が成功した時だけ版を 8 にし、途中で落ちれば列も版も元のまま（「一部の列だけある v7」を残さない）。
  * それでも別の経路で一部の列だけが先にある状態（版は 7 のまま）になっていた場合は、`addColumnIfMissing` が
  * 重複列だけを無視するので、再実行で同じ結果になる（冪等）。
+ * 版を書く直前に、①自分がまだ transaction の中にいること（`isInTransactionAsync`。同じ接続の別の処理の ROLLBACK で
+ * transaction が消えていないこと）②11列が全部あること、を確かめ、違えば投げる（版 7 のまま）。書いた直後にも②をもう一度確かめる。
+ * export しない：呼ぶのは `migrateDatabase` の守りの中だけ（守りの抜け道を作らない）。
  */
-export async function migrateToV8(db: SQLiteDatabase): Promise<void> {
+async function migrateToV8(db: SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
     for (const sql of V8_COLUMNS) {
       await addColumnIfMissing(db, sql);
     }
+    if (typeof db.isInTransactionAsync === 'function' && !(await db.isInTransactionAsync())) {
+      throw new Error('v8 migration: the transaction was lost');
+    }
+    await assertV8ColumnsPresent(db);
     await db.runAsync('PRAGMA user_version = 8');
+    // 確認と版の書き込みの間にも await があり、同じ接続の別の処理の ROLLBACK で transaction（＝列）が消え得る。
+    // 版だけが自動 commit されて残ると「版 8 なのに列が無い」DB になる（戻せない）ので、書いた後にもう一度確かめ、
+    // 欠けていれば版を 7 へ戻して投げる（版と列は、transaction が生きていれば同時に戻るので、この戻しが要るのは transaction が消えた時だけ）。
+    try {
+      await assertV8ColumnsPresent(db);
+    } catch (error) {
+      await db.runAsync('PRAGMA user_version = 7');
+      throw error;
+    }
   });
 }
 
@@ -155,16 +194,36 @@ export async function migrateToV8(db: SQLiteDatabase): Promise<void> {
  * v4〜v7は列追加1つ＋version更新で、列追加の失敗（重複列以外）はversionを進めずに投げる。
  * 版が8より大きいDB（新しいBuildが作ったDB）は何も実行しない（`currentVersion < N` がどれも偽）。
  *
+ * **同じ接続（同じ `db`）への同時の呼び出しは1本にまとめる**（進行中の Promise を使い回す）。`withTransactionAsync` は排他でなく、
+ * 2本が同時に走ると片方の BEGIN の失敗の ROLLBACK がもう片方の transaction を消し得るため。終われば（成功でも失敗でも）外すので、
+ * 次の呼び出しはもう一度走る。2本目に渡された `options` は無視される（1本目のものが使われる）。
+ *
  * HX-1-GUARD: merge の時に外す。v8（戻せない）へ進むのは、呼び出し元が `options.allowV8 === true` を渡した時だけ
- * （アプリでは `db-provider.native.tsx` が開発専用アプリ `dev-isolated` の時だけ渡す）。渡されない・false の時は v8 の段を走らせず、
- * 版は 7 のまま・何も書かない。`schema.ts` は expo の物を import しない。
+ * （アプリでは `db-provider.native.tsx` が、開発専用アプリ `dev-isolated` で、かつ Build に埋め込まれた値も `dev-isolated` の時だけ渡す）。
+ * 渡されない・false の時は v8 の段を走らせず、版は 7 のまま・何も書かない。`schema.ts` は expo の物を import しない。
  */
 export interface MigrateOptions {
   /** HX-1-GUARD: merge の時に外す。true の時だけ v8 の段を走らせる */
   allowV8?: boolean;
 }
 
-export async function migrateDatabase(db: SQLiteDatabase, options?: MigrateOptions): Promise<void> {
+const migrationsInFlight = new WeakMap<object, Promise<void>>();
+
+export function migrateDatabase(db: SQLiteDatabase, options?: MigrateOptions): Promise<void> {
+  const running = migrationsInFlight.get(db);
+  if (running) return running;
+  const started = (async () => {
+    try {
+      await runMigrations(db, options);
+    } finally {
+      migrationsInFlight.delete(db);
+    }
+  })();
+  migrationsInFlight.set(db, started);
+  return started;
+}
+
+async function runMigrations(db: SQLiteDatabase, options?: MigrateOptions): Promise<void> {
   const result = await db.getFirstAsync<{ user_version: number }>(
     'PRAGMA user_version',
   );

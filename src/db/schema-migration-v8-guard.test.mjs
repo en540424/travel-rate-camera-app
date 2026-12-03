@@ -7,8 +7,10 @@
  * （v8 の移行そのものは `schema-migration-v8.test.mjs`。そちらは `allowV8: true` を渡して確かめている）
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { register } from 'node:module';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 globalThis.__DEV__ = false;
@@ -99,14 +101,58 @@ const CLOSED = [
   ['allowV8: null', { allowV8: null }],
 ];
 
-/* ───────────── 判定の純粋関数 ───────────── */
+/* ───────────── 判定の純粋関数（鍵は2つ：開発サーバーの値と、Build に埋め込まれた値） ───────────── */
 
-test("isV8Allowed：'dev-isolated' だけ true。未設定・undefined・null・空文字・'production'・大文字違い・前後の空白・他の型は全部 false", () => {
-  equal(G.isV8Allowed('dev-isolated'), true);
-  for (const v of [undefined, null, '', 'production', 'development', 'testflight-proplus-qa', 'preview', 'Dev-Isolated', 'DEV-ISOLATED', ' dev-isolated', 'dev-isolated ', '\tdev-isolated\n', 'dev_isolated', 'dev-isolated2', 'dev', 0, 1, true, false, NaN, {}, [], ['dev-isolated'], { appVariant: 'dev-isolated' }, () => 'dev-isolated']) {
-    equal(G.isV8Allowed(v), false, `false のはず: ${String(v)}`);
+const ODD_VALUES = [undefined, null, '', 'production', 'development', 'testflight-proplus-qa', 'preview', 'Dev-Isolated', 'DEV-ISOLATED', ' dev-isolated', 'dev-isolated ', '\tdev-isolated\n', 'dev_isolated', 'dev-isolated2', 'dev', 0, 1, true, false, NaN, {}, [], ['dev-isolated'], { appVariant: 'dev-isolated' }, () => 'dev-isolated'];
+
+test("isV8Allowed：両方が 'dev-isolated' の時だけ true。片方だけ・どちらも違う・読めない（undefined）・別の型・空文字・大文字違い・前後の空白は全部 false", () => {
+  equal(G.isV8Allowed('dev-isolated', 'dev-isolated'), true);
+  for (const v of ODD_VALUES) {
+    equal(G.isV8Allowed('dev-isolated', v), false, `埋め込みが ${String(v)} なら false（開発サーバーの値だけでは開かない）`);
+    equal(G.isV8Allowed(v, 'dev-isolated'), false, `開発サーバーが ${String(v)} なら false`);
+    for (const w of ODD_VALUES) equal(G.isV8Allowed(v, w), false, `${String(v)} / ${String(w)}`);
   }
+  equal(G.isV8Allowed('dev-isolated'), false, '引数が1つだけ（埋め込みの値が渡されない）でも false');
+  equal(G.isV8Allowed(), false);
   equal(G.V8_ALLOWED_APP_VARIANT, 'dev-isolated');
+});
+
+test('isV8VariantMismatch：2つの値が違う時だけ true（開発の警告用。開閉には使わない）', () => {
+  equal(G.isV8VariantMismatch('dev-isolated', undefined), true);
+  equal(G.isV8VariantMismatch(undefined, 'dev-isolated'), true);
+  equal(G.isV8VariantMismatch('dev-isolated', 'production'), true);
+  equal(G.isV8VariantMismatch('dev-isolated', 'dev-isolated'), false);
+  equal(G.isV8VariantMismatch(undefined, undefined), false, '正式の Bundle ID のアプリ・開発サーバーも同じ（どちらも印なし）なら警告しない');
+  equal(G.isV8VariantMismatch(null, undefined), true);
+});
+
+test('readEmbeddedAppVariant：ネイティブの module の manifest（オブジェクト・JSON の文字列）から extra.appVariant を取り出す。読めない・形が違う・例外は全部 undefined（閉じる）', () => {
+  const R = G.readEmbeddedAppVariant;
+  // iOS：オブジェクト
+  equal(R({ manifest: { extra: { appVariant: 'dev-isolated' } } }), 'dev-isolated');
+  equal(R({ manifest: { name: 'x', extra: { appVariant: 'production', other: 1 } } }), 'production');
+  // Android：JSON の文字列
+  equal(R({ manifest: JSON.stringify({ extra: { appVariant: 'dev-isolated' } }) }), 'dev-isolated');
+  // 値は検査せずそのまま返す（開閉の判定は isV8Allowed）
+  equal(R({ manifest: { extra: { appVariant: 1 } } }), 1);
+  // 読めない・形が違う
+  for (const mod of [undefined, null, 0, 1, 'string', true, [], () => 1]) equal(R(mod), undefined, `module=${String(mod)}`);
+  for (const manifest of [undefined, null, 0, 1, true, [], '', 'not json', '{', 'null', '1', '[]', '"str"', '{"extra":', '{"extra":null}', '{"extra":[]}', '{"extra":"x"}', '{}', { }, { extra: null }, { extra: [] }, { extra: 'x' }, { extra: 1 }, []]) {
+    equal(R({ manifest }), undefined, `manifest=${JSON.stringify(manifest)}`);
+  }
+  equal(R({}), undefined);
+  equal(R({ manifest: { extra: {} } }), undefined);
+  // 例外：getter が投げる・JSON.parse が投げる
+  const throwing = {};
+  Object.defineProperty(throwing, 'manifest', { get() { throw new Error('boom'); } });
+  equal(R(throwing), undefined);
+  equal(R(new Proxy({}, { get() { throw new Error('boom'); } })), undefined);
+  const extraThrows = { manifest: { get extra() { throw new Error('boom'); } } };
+  equal(R(extraThrows), undefined);
+  // 全部を通した判定：片方だけでは開かない
+  equal(G.isV8Allowed('dev-isolated', R({ manifest: { extra: { appVariant: 'dev-isolated' } } })), true);
+  equal(G.isV8Allowed('dev-isolated', R({ manifest: { extra: {} } })), false, '正式の Bundle ID の開発用クライアントを start:dev-isolated につないだ時（サーバーは dev-isolated・埋め込みは印なし）');
+  equal(G.isV8Allowed('dev-isolated', R(null)), false, 'module が読めない時');
 });
 
 /* ───────────── 守りが閉じている時 ───────────── */
@@ -208,28 +254,72 @@ test('守りが閉じた v7 の DB でも、この branch のコード（v8 の�
 
 /* ───────────── 守りがあること ───────────── */
 
-test('HX-1-GUARD（feat/i18n-multicurrency へ入れる時に、守りとこのテストを外す）：守りがあること（schema.ts の条件・アプリの呼び出し元・expo を import しない）', () => {
-  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-  const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-  const schema = strip(read('./schema.ts'));
+const readRel = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // CRLF の checkout でも同じに読む
+const stripCode = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+
+test('HX-1-GUARD（feat/i18n-multicurrency へ入れる時に、守りとこのテストを外す）：守りがあること（schema.ts の条件・アプリの呼び出し元の守りの行を完全一致で・expo を import しない・印）', () => {
+  const schema = stripCode(readRel('./schema.ts'));
   // v8 の段は allowV8 === true の時だけ
   ok(schema.includes('if (currentVersion < 8 && options?.allowV8 === true) {'), 'schema.ts の v8 の段に守りが無い');
   equal((schema.match(/migrateToV8\(db\)/g) ?? []).length, 1, 'migrateToV8 を呼ぶ所は守りの中の1か所だけ');
-  ok(/export async function migrateDatabase\(db: SQLiteDatabase, options\?: MigrateOptions\)/.test(schema));
+  ok(/export function migrateDatabase\(db: SQLiteDatabase, options\?: MigrateOptions\)/.test(schema));
   // schema.ts・判定の core は expo の物を import しない
-  for (const [name, code] of [['schema.ts', schema], ['v8-guard-core.ts', strip(read('./v8-guard-core.ts'))]]) {
+  for (const [name, code] of [['schema.ts', schema], ['v8-guard-core.ts', stripCode(readRel('./v8-guard-core.ts'))]]) {
     ok(!/from ['"](expo-constants|react-native|expo)[^'"]*['"]/.test(code.replace(/from 'expo-sqlite'/g, '')), `${name} が expo の物を import している`);
     ok(!/expo-constants|Constants/.test(code), `${name} が Constants を参照している`);
   }
-  // アプリの呼び出し元：dev-isolated の時だけ true（判定は isV8Allowed）。migrateDatabase を直接 onInit に渡さない・true の固定を渡さない
-  const provider = strip(read('../components/db-provider.native.tsx'));
-  ok(/import Constants from 'expo-constants'/.test(provider));
-  ok(/isV8Allowed\(Constants\.expoConfig\?\.extra\?\.appVariant\)/.test(provider), '呼び出し元が appVariant から判定していない');
-  ok(/migrateDatabase\(db, \{ allowV8: ALLOW_V8 \}\)/.test(provider));
-  ok(!/onInit=\{migrateDatabase\}/.test(provider), 'migrateDatabase を直接 onInit に渡している');
-  ok(!/allowV8:\s*true/.test(provider), 'allowV8: true の固定');
+  // アプリの呼び出し元：守りの行を完全一致で（`|| true`・`|| __DEV__`・`!isV8Allowed`・直接の migrateToV8・allowV8: true の固定を通さない）
+  const lines = stripCode(readRel('../components/db-provider.native.tsx')).split('\n').map((l) => l.trim()).filter(Boolean);
+  const mustHave = [
+    "import Constants from 'expo-constants';",
+    "import { requireOptionalNativeModule } from 'expo';",
+    "import { isV8Allowed, isV8VariantMismatch, readEmbeddedAppVariant } from '@/db/v8-guard-core';",
+    "return readEmbeddedAppVariant(requireOptionalNativeModule('ExponentConstants'));",
+    'const SERVER_VARIANT: unknown = Constants.expoConfig?.extra?.appVariant;',
+    'const EMBEDDED_VARIANT: unknown = loadEmbeddedVariant();',
+    'const ALLOW_V8: boolean = isV8Allowed(SERVER_VARIANT, EMBEDDED_VARIANT);',
+    'if (__DEV__ && isV8VariantMismatch(SERVER_VARIANT, EMBEDDED_VARIANT)) {',
+    'const onInit = (db: SQLiteDatabase) => migrateDatabase(db, { allowV8: ALLOW_V8 });',
+    '<SQLiteProvider databaseName="travelrate.db" onInit={onInit}>',
+  ];
+  for (const l of mustHave) ok(lines.includes(l), `db-provider.native.tsx に守りの行が無い: ${l}`);
+  const code = lines.join('\n');
+  equal((code.match(/ALLOW_V8/g) ?? []).length, 2, 'ALLOW_V8 は「定義」と「渡す所」の2か所だけ');
+  equal((code.match(/allowV8/g) ?? []).length, 1);
+  equal((code.match(/isV8Allowed\(/g) ?? []).length, 1);
+  equal((code.match(/console\.warn/g) ?? []).length, 1, '警告は1か所');
+  ok(!/migrateToV8|__unsafeNoWarnManifest|__rawManifest_TEST|\bConstants\.manifest/.test(code), '直に移行を呼ぶ／開発サーバーの値で上書きされる読み方');
+  ok(!/\|\||&&\s*true|!\s*isV8Allowed/.test(code.replace('if (__DEV__ && isV8VariantMismatch', '')), '守りの行に || や否定');
   // 印：merge の時に外す箇所が grep で見つかる
   for (const rel of ['./schema.ts', './v8-guard-core.ts', '../components/db-provider.native.tsx']) {
-    ok(read(rel).includes('HX-1-GUARD: merge の時に外す'), `${rel} に HX-1-GUARD の印が無い`);
+    ok(readRel(rel).includes('HX-1-GUARD: merge の時に外す'), `${rel} に HX-1-GUARD の印が無い`);
   }
+});
+
+const SOURCE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
+function listNonTestSources(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    if (name === 'node_modules' || name === '.git') continue;
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) listNonTestSources(full, out);
+    else if (SOURCE_FILE.test(name) && !/\.test\.mjs$/.test(name)) out.push(full);
+  }
+  return out;
+}
+
+test('HX-1-GUARD（feat/i18n-multicurrency へ入れる時に、守りとこのテストを外す）：`allowV8`・`migrateToV8` を使うのは schema.ts と db-provider.native.tsx（allowV8 だけ）だけ（src・tools・scripts・modules の全体。テストは除く）', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const files = ['src', 'tools', 'scripts', 'modules'].flatMap((d) => listNonTestSources(join(root, d)));
+  ok(files.length > 100, `走査したファイルが少なすぎる: ${files.length}`);
+  const hits = (re) =>
+    files
+      .filter((f) => re.test(stripCode(readFileSync(f, 'utf8'))))
+      .map((f) => relative(root, f).replace(/\\/g, '/'))
+      .sort();
+  deepEqual(hits(/\bmigrateToV8\b/), ['src/db/schema.ts']);
+  deepEqual(hits(/\ballowV8\b/), ['src/components/db-provider.native.tsx', 'src/db/schema.ts']);
+  // v8 の段を通す呼び出し（migrateDatabase に options を渡す）はアプリの1か所だけ
+  deepEqual(hits(/migrateDatabase\(\w+, \{/), ['src/components/db-provider.native.tsx']);
+  // 判定の core を import するのも db-provider だけ
+  deepEqual(hits(/v8-guard-core/), ['src/components/db-provider.native.tsx']);
 });

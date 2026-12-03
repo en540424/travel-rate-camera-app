@@ -12,6 +12,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
+/** ソースを CRLF の checkout（この PC は core.autocrlf=true）でも同じに読む */
+const readNorm = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+
 globalThis.__DEV__ = false;
 register('../../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const { openExpoSqliteCompat } = await import('../../../tools/store-assets/engine/fixtures/expo-sqlite-node.mjs');
@@ -138,7 +141,7 @@ function callerFieldSets() {
   files.push(fileURLToPath(new URL('../../../tools/store-assets/apps/tabirate/build-fixture-db.mjs', import.meta.url)));
   const found = [];
   for (const file of files) {
-    const src = readFileSync(file, 'utf8');
+    const src = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
     for (const m of src.matchAll(/\b(editTrip|updateTrip)\(\s*(?:db,\s*)?([^,()]+),\s*\{([^{}]*)\}/g)) {
       const keys = [...m[3].matchAll(/(?:^|,)\s*([A-Za-z_]+)\s*(?::|,|$)/g)].map((k) => k[1]);
       found.push({ file: file.replace(root, ''), fn: m[1], keys });
@@ -330,7 +333,7 @@ test('既存の利用者：JPY の旅行の作成で呼ぶ画面の関数が、�
     equal(F.formatHomeAmount(amount, 'JPY'), F.formatJpy(amount), String(amount));
   }
   // プレビューの丸め：JPY は今の Math.round（画面は JPY のとき roundMoney を通さない）
-  const src = readFileSync(new URL('../../app/trip-create.tsx', import.meta.url), 'utf8');
+  const src = readNorm('../../app/trip-create.tsx');
   ok(src.includes("home === 'JPY' ? Math.round(10 * rateNum) : roundMoney(10 * rateNum, home)"));
 });
 
@@ -392,7 +395,7 @@ test('INV-01・INV-04：ソースにも、記録の書き換え・v8 の列の S
   const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\/\/.*$/gm, '');
   const V8_NAME = /\b(rate_mode|auto_rate\w*|auto_)\b/;
   for (const rel of ['./trips.ts', './trips-core.ts', '../../hooks/use-trips.ts', '../../hooks/use-trips.native.ts']) {
-    const code = strip(readFileSync(new URL(rel, import.meta.url), 'utf8'));
+    const code = strip(readNorm(rel));
     ok(!/(UPDATE|INSERT INTO|DELETE FROM)\s+conversion_history/i.test(code), `${rel}: 記録の書き換え`);
     if (rel === './trips.ts') continue; // trips.ts は下で「W-05 の関数」だけに絞って調べる（v8 の W-04 が TripRow の型に7欄を足したため）
     ok(!V8_NAME.test(code), `${rel}: v8 の列`);
@@ -400,7 +403,7 @@ test('INV-01・INV-04：ソースにも、記録の書き換え・v8 の列の S
   // W-04（v8 の branch）：v8 の列の名前が trips.ts に出てよいのは `TripRow` の型の中だけ。
   // W-05 の関数（insertTrip・updateTrip・changeTripHomeCurrency と読み取りの2つ getTripHomeCurrency・checkTripHomeBeforeSave）の SQL・
   // 許可リストの参照には出ない。`schema.ts` の移行の文は対象外（別のファイル）。
-  const tripsSrc = strip(readFileSync(new URL('./trips.ts', import.meta.url), 'utf8'));
+  const tripsSrc = strip(readNorm('./trips.ts'));
   const typeBlock = tripsSrc.match(/export interface TripRow \{[\s\S]*?\n\}\n/);
   ok(typeBlock, 'TripRow の型が見つからない');
   const withoutType = tripsSrc.replace(typeBlock[0], '');
@@ -411,13 +414,13 @@ test('INV-01・INV-04：ソースにも、記録の書き換え・v8 の列の S
     ok(!V8_NAME.test(m[0]), `${name}: v8 の列`);
   }
   // 許可リストにも v8 の列は入っていない
-  const core = strip(readFileSync(new URL('./trips-core.ts', import.meta.url), 'utf8'));
+  const core = strip(readNorm('./trips-core.ts'));
   const list = core.match(/UPDATABLE_TRIP_COLUMNS[^=]*=\s*\[([\s\S]*?)\]/);
   ok(list, 'UPDATABLE_TRIP_COLUMNS が見つからない');
   ok(!V8_NAME.test(list[1]), 'UPDATABLE_TRIP_COLUMNS に v8 の列');
 });
 
 test('Web の旅行の読み込み・書き戻しが target_currency を保つ（use-trips.ts の loadAll は target_currency を写す）', () => {
-  const src = readFileSync(new URL('../../hooks/use-trips.ts', import.meta.url), 'utf8');
+  const src = readNorm('../../hooks/use-trips.ts');
   ok(src.includes("target_currency: t.target_currency ?? 'JPY'"));
 });
