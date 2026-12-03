@@ -440,7 +440,7 @@ export default function TripCreateScreen() {
         onClose={() => setShowTripLimitSheet(false)}
         onUpgrade={() => { setShowTripLimitSheet(false); router.push('/pro'); }}
         currentTripName={activeTrip?.name}
-        onEndCurrent={() => { setShowTripLimitSheet(false); void handleCreate(true); }}
+        onEndCurrent={() => { setShowTripLimitSheet(false); void handleCreate(true, true); }}
         endCurrentLabel={t('tripCreate.limit.endCurrent')}
         confirmEndLabel={t('tripCreate.limit.confirmEnd')}
       />

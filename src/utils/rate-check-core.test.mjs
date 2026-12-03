@@ -220,6 +220,8 @@ test('静的：確認は保存の前（保存の DB の関数より前）にあ�
   // ボタンから呼ばれるのは確認を通る関数（rate-setup）。trip-create・trip-edit は呼び出しの形が今まで通り
   ok(/onPress=\{handleSavePress\}/.test(setup));
   ok(/onPress=\{\(\) => \{ void handleCreate\(\); \}\}/.test(create));
+  // 無料版の上限のシートに着いた時は、レートの確認は済んでいる（確認を通った・確認済みで進んだ）ので、同じ確認を二度出さない
+  ok(/onEndCurrent=\{\(\) => \{ setShowTripLimitSheet\(false\); void handleCreate\(true, true\); \}\}/.test(create));
   ok(/onPress=\{handleSave\}/.test(edit));
   ok(/function handleSave\(\) \{\s*if \(!canSave\) return;/.test(edit), 'trip-edit の handleSave は今のまま');
   // フラグが偽の時：確認の分岐は rateCheckPromptFor が null を返すだけで、保存の関数は今と同じ引数なしで呼ばれる

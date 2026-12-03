@@ -118,7 +118,9 @@ test('フラグが偽：全部の欄の解析・打つ時の守り・入力欄�
     deepEqual(D.parseBudgetInput(s, sep), D.parseBudgetInput(s, null));
     for (const m of [0, 2]) {
       deepEqual(D.acceptAmountTextChange('1', s, { decimalSeparator: sep, maxFractionDigits: m }), D.acceptAmountTextChange('1', s, { decimalSeparator: null, maxFractionDigits: m }));
-      equal(D.amountInputMaxLength(s, { decimalSeparator: sep, maxFractionDigits: m }), D.amountInputMaxLength(s, { decimalSeparator: null, maxFractionDigits: m }));
+      for (const sel of [null, { start: 0, end: 0 }, { start: s.length, end: s.length }]) {
+        equal(D.amountInputMaxLength(s, sel, { decimalSeparator: sep, maxFractionDigits: m }), D.amountInputMaxLength(s, sel, { decimalSeparator: null, maxFractionDigits: m }));
+      }
     }
     // 入力欄へ入れる文字列：アプリが書く数は、端末の小数点が null の時、指数表記も含めて文字列のまま（1ビットも変えない）
     equal(D.localizeForInputField(s, sep), s);
