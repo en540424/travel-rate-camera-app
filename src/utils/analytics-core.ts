@@ -270,7 +270,7 @@ const AXIS_FULL_YEN_LIMIT = 100_000;
 
 /**
  * 縦軸の円の短縮の単位（GX-08）。単位の文字は表示言語の辞書から注入する（このモジュールは辞書を import しない）。
- * - `myriad`：4桁ごとの単位（small＝1万・medium＝1億）。ja「万・億」・ko「만・억」・zh-Hant「萬・億」
+ * - `myriad`：4桁ごとの単位（small＝1万・medium＝1億）。ja「万・億」・ko「만・억」・zh-Hans「万・亿」・zh-Hant「萬・億」
  * - `thousands`：3桁ごとの単位（small＝1千・medium＝100万）。en「K・M」
  */
 export type AxisUnits = { system: 'myriad' | 'thousands'; small: string; medium: string };
@@ -278,9 +278,9 @@ export type AxisUnits = { system: 'myriad' | 'thousands'; small: string; medium:
 /** 省略時の単位（今の日本語の表示。ja の目盛りはこれと1文字も変わらない） */
 export const JA_AXIS_UNITS: AxisUnits = { system: 'myriad', small: '万', medium: '億' };
 
-/** 表示言語の単位の体系。漢字圏（ja・ko・zh-Hant）は4桁ごと、それ以外（en・今後の th など）は3桁ごと */
+/** 表示言語の単位の体系。漢字圏（ja・ko・zh-Hans・zh-Hant）は4桁ごと、それ以外（en・th・es・fr・de・pt・id・vi・it）は3桁ごと */
 export function axisUnitSystemOf(language: string): AxisUnits['system'] {
-  return language === 'ja' || language === 'ko' || language === 'zh-Hant' ? 'myriad' : 'thousands';
+  return language === 'ja' || language === 'ko' || language === 'zh-Hans' || language === 'zh-Hant' ? 'myriad' : 'thousands';
 }
 
 /**

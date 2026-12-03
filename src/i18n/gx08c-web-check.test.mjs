@@ -1,6 +1,6 @@
 /**
  * GX-08 の Web 4言語確認（2026-12-01）で見つけた表示の不具合の修正を固定する。
- *   1. 分析の縦軸の円の短縮（「¥20万」）：表示言語の単位へ（ja「万・億」は今と1文字も同じ・ko「만・억」・zh-Hant「萬・億」・en「K・M」）
+ *   1. 分析の縦軸の円の短縮（「¥20万」）：表示言語の単位へ（ja「万・億」は今と1文字も同じ・ko「만・억」・zh-Hans「万・亿」・zh-Hant「萬・億」・en ほか9言語は3桁ごと）
  *   2. レートの表示の「変換なし」「レート未設定」：表示言語の文言を渡す（省略時と ja は今と同じ）。画面の呼び出しが必ず渡す
  *   3. en の辞書に「trip(s)」のような複数形の手抜きを残さない（`{count}` 以外の数は複数形を選べない）
  */
@@ -61,17 +61,30 @@ test('縦軸：省略時・JA_AXIS_UNITS・ja の辞書の単位は、置き換�
   }
 });
 
-test('縦軸：ko・zh-Hant は ja と同じ4桁ごとの数で、単位の文字だけが違う（仮名を出さない）', () => {
-  const swap = { ko: { 万: '만', 億: '억' }, 'zh-Hant': { 万: '萬', 億: '億' } };
-  for (const lang of ['ko', 'zh-Hant']) {
+test('縦軸：ko・zh-Hans・zh-Hant は ja と同じ4桁ごとの数で、単位の文字だけが違う（仮名を出さない）', () => {
+  const swap = { ko: { 万: '만', 億: '억' }, 'zh-Hans': { 万: '万', 億: '亿' }, 'zh-Hant': { 万: '萬', 億: '億' } };
+  for (const lang of ['ko', 'zh-Hans', 'zh-Hant']) {
     equal(A.axisUnitSystemOf(lang), 'myriad');
     for (const m of AXIS_MAXES) {
       const ja = oldFormatAxisLabels(m);
       const expected = Object.fromEntries(Object.entries(ja).map(([k, v]) => [k, v.replace(/[万億]/g, (c) => swap[lang][c])]));
       const got = A.formatAxisLabels(m, unitsOf(lang));
       deepEqual(got, expected, `${lang} ${m}`);
-      for (const v of Object.values(got)) ok(!/[぀-ヿ万]/.test(v), `${lang} ${v}`);
+      for (const v of Object.values(got)) ok(lang === 'zh-Hans' ? !/[぀-ヿ億]/.test(v) : !/[぀-ヿ万]/.test(v), `${lang} ${v}`);
     }
+  }
+});
+
+test('縦軸：13言語の単位の体系（ja・ko・zh-Hans・zh-Hant は4桁ごと・ほかは3桁ごと）と、3桁ごとの言語の表記', () => {
+  const MYRIAD = ['ja', 'ko', 'zh-Hans', 'zh-Hant'];
+  for (const lang of APP_LANGUAGES) equal(A.axisUnitSystemOf(lang), MYRIAD.includes(lang) ? 'myriad' : 'thousands', lang);
+  for (const lang of APP_LANGUAGES.filter((l) => !MYRIAD.includes(l))) {
+    const u = unitsOf(lang);
+    ok(u.small.trim() !== '' && u.medium.trim() !== '' && u.small !== u.medium, `${lang}: 単位`);
+    ok(!/[぀-ヿ㐀-鿿]/.test(u.small + u.medium), `${lang}: 単位に日本語・漢字`);
+    // 3桁ごと：15万円（150,000）は「150 + 千の単位」・2,000,000 は「2 + 百万の単位」
+    deepEqual(A.formatAxisLabels(150_000, u), { top: `¥150${u.small}`, half: `¥75${u.small}`, zero: '¥0' }, lang);
+    deepEqual(A.formatAxisLabels(2_000_000, u), { top: `¥2${u.medium}`, half: `¥1${u.medium}`, zero: '¥0' }, lang);
   }
 });
 
@@ -135,14 +148,14 @@ test('レート：ja の辞書の文言は format.ts の省略時の文言と同
   }
 });
 
-test('レート：en・ko・zh-Hant の文言を渡すと、どの組でも日本語（仮名）を出さない', () => {
-  for (const lang of ['en', 'ko', 'zh-Hant']) {
+test('レート：ja 以外の12言語の文言を渡すと、どの組でも日本語（仮名）を出さない（漢字は zh-Hans・zh-Hant 以外で出さない）', () => {
+  for (const lang of APP_LANGUAGES.filter((l) => l !== 'ja')) {
     const L = labelsOf(lang);
     for (const c of CODES) {
       for (const r of RATES) {
         const outs = [F.formatRate(r, c, L)];
         for (const h of HOMES) outs.push(F.formatTripRate(r, c, h, L), F.formatShortRate(r, c, h, L), F.formatManualRate(r, c, h, L));
-        for (const s of outs) ok(!/[぀-ヿ]/.test(s) && (lang === 'zh-Hant' || !/[一-鿿]/.test(s)), `${lang} ${c} ${r} ${s}`);
+        for (const s of outs) ok(!/[぀-ヿ]/.test(s) && (lang === 'zh-Hans' || lang === 'zh-Hant' || !/[一-鿿]/.test(s)), `${lang} ${c} ${r} ${s}`);
       }
     }
   }
@@ -210,9 +223,11 @@ test('画面が通る経路：分析の棒グラフは表示言語の単位を�
   ok(hook.includes("noConversion: t('home.noConversion')") && hook.includes("rateUnset: t('converter.rateUnset')"), 'useRateLabels のキーが違う');
 });
 
-test('en の辞書：「(s)」のような複数形の手抜きを残さない', () => {
-  for (const [k, v] of Object.entries(DICTIONARIES.en)) {
-    const forms = typeof v === 'string' ? [v] : Object.values(v);
-    for (const s of forms) ok(!/\w\((s|es)\)/.test(s), `${k}: ${s}`);
+test('13言語の辞書：「(s)」のような複数形の手抜きを残さない', () => {
+  for (const lang of APP_LANGUAGES) {
+    for (const [k, v] of Object.entries(DICTIONARIES[lang])) {
+      const forms = typeof v === 'string' ? [v] : Object.values(v);
+      for (const s of forms) ok(!/\w\((s|es)\)/.test(s), `${lang} ${k}: ${s}`);
+    }
   }
 });

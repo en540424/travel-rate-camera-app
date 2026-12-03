@@ -49,12 +49,13 @@ test('拡張子：JavaScript の画面（.js・.jsx・.mjs・.cjs）も JSX と�
   equal(count("export const a: string = '候補';", '.mts'), 1);
 });
 
-test('対象外は辞書（dict 直下の ja・en・ko・zh-Hant と index.ts）と *.test.mjs だけ', () => {
-  for (const rel of ['i18n/dict/ja.ts', 'i18n/dict/en.ts', 'i18n/dict/ko.ts', 'i18n/dict/zh-Hant.ts', 'i18n/dict/index.ts', 'utils/a.test.mjs']) {
-    equal(isSkipped(rel), true, rel);
-  }
-  // 実在しない言語・言語に似た名前（ui・fmt）・地域つきは数える（言語を足す時はスクリプトの SKIP にも足す）
-  for (const rel of ['i18n/dict/th.ts', 'i18n/dict/ui.ts', 'i18n/dict/fmt.ts', 'i18n/dict/pt-BR.ts', 'i18n/dict/Screen.tsx', 'i18n/dict/sub/x.ts', 'i18n/dict/helper.ts', 'app/x.test.tsx', 'components/A.test.ts', 'app/proplus/new.tsx', '../modules/translation/src/Host.tsx']) {
+test('対象外は辞書（dict 直下の全部の言語の .ts と index.ts）・用語表（glossary 直下の .mjs）・*.test.mjs だけ', () => {
+  // 13言語の辞書と index.ts。言語を足してもスクリプトの SKIP は直さない（登録表 APP_LANGUAGES から読む）
+  const dicts = ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it', 'index'].map((n) => `i18n/dict/${n}.ts`);
+  const glossaries = ['zh-Hans', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it'].map((n) => `i18n/glossary/${n}.mjs`);
+  for (const rel of [...dicts, ...glossaries, 'utils/a.test.mjs']) equal(isSkipped(rel), true, rel);
+  // 登録されていない名前（言語に似た ui・fmt・helper・地域つき pt-BR・未対応の ru）・dict の中でも .tsx・下のフォルダー・別の拡張子は数える。*.test.ts・*.test.tsx は対象外ではない
+  for (const rel of ['i18n/dict/ui.ts', 'i18n/dict/fmt.ts', 'i18n/dict/helper.ts', 'i18n/dict/pt-BR.ts', 'i18n/dict/ru.ts', 'i18n/dict/Screen.tsx', 'i18n/dict/sub/x.ts', 'i18n/dict/x.mts', 'i18n/dict/th.js', 'i18n/dict.ts', 'i18n/glossary/th.ts', 'i18n/glossary/sub/th.mjs', 'i18n/glossary.mjs', 'lib/glossary/th.mjs', 'i18n/i18n-core.ts', 'app/x.test.tsx', 'components/A.test.ts', 'app/proplus/new.tsx', '../modules/translation/src/Host.tsx']) {
     equal(isSkipped(rel), false, rel);
   }
 });

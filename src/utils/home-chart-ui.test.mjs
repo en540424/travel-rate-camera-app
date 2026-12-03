@@ -153,7 +153,7 @@ test('totals.otherHome.row：購入済み・候補の件数が入る（全言語
     translate(DICTIONARIES, 'en', 'totals.otherHome.row', params('en', 1, 2)),
     'USD: purchased $12.50 (1 record) · candidates $3.00 (2 records)',
   );
-  for (const lang of ['ko', 'zh-Hant']) {
+  for (const lang of APP_LANGUAGES.filter((l) => l !== 'ja' && l !== 'en')) {
     const text = translate(DICTIONARIES, lang, 'totals.otherHome.row', params(lang, 3, 2));
     ok(text.includes('3') && text.includes('2') && !text.includes('{'), `${lang}: ${text}`);
   }

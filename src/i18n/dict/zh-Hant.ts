@@ -358,6 +358,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'date.yearMonth': '{year}年{month}月',
   'date.yearMonthDayWeekday': '{year}年{month}月{day}日（{weekday}）',
   'date.monthDayWeekday': '{month}月{day}日（{weekday}）',
+  'date.monthDayShort': '{month}/{day}',
   'weekday.short.sun': '日',
   'weekday.short.mon': '一',
   'weekday.short.tue': '二',

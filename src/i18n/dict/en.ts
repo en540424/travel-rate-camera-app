@@ -358,6 +358,7 @@ export const en: Record<MessageKey, DictValue> = {
   'date.yearMonth': '{year}/{month}',
   'date.yearMonthDayWeekday': '{weekday}, {year}/{month}/{day}',
   'date.monthDayWeekday': '{weekday}, {month}/{day}',
+  'date.monthDayShort': '{month}/{day}',
   'weekday.short.sun': 'Sun',
   'weekday.short.mon': 'Mon',
   'weekday.short.tue': 'Tue',

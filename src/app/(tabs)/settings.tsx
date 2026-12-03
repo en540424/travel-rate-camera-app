@@ -31,19 +31,9 @@ import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatManualRate, formatShortRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { useT } from '@/i18n';
+import { formatTripPeriod } from '@/utils/trip-period-core';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 import { getTripStatsForDisplay } from '@/utils/trip-stats';
-
-function formatDateRange(start: string | null, end: string | null): string | null {
-  const fmt = (s: string) => {
-    const [, m, d] = s.split('-');
-    if (!m || !d) return s;
-    return `${parseInt(m, 10)}/${parseInt(d, 10)}`;
-  };
-  if (start && end) return `${fmt(start)} – ${fmt(end)}`;
-  if (start) return `${fmt(start)} –`;
-  return null;
-}
 
 export default function SettingsScreen() {
   // 下タブでこのタブ（設定）を押した時（＝タブ切替で入ってきた時）だけ先頭へ戻す。
@@ -146,7 +136,8 @@ export default function SettingsScreen() {
     }
   }
 
-  const dateRange = activeTrip ? formatDateRange(activeTrip.started_at, activeTrip.ended_at) : null;
+  // 月日の並びは辞書（date.monthDayShort）が持つ（GX-17）
+  const dateRange = activeTrip ? formatTripPeriod(activeTrip.started_at, activeTrip.ended_at, t) : null;
 
   return (
     <View style={styles.screen}>

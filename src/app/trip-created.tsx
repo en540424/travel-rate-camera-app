@@ -9,15 +9,11 @@ import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatManualRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { type TypedTranslator, useT } from '@/i18n';
+import { formatTripPeriod } from '@/utils/trip-period-core';
 
 function dateRange(start: string | null, end: string | null, t: TypedTranslator): string {
-  const fmt = (s: string) => {
-    const [, m, d] = s.split('-');
-    return m && d ? `${parseInt(m, 10)}/${parseInt(d, 10)}` : s;
-  };
-  if (start && end) return `${fmt(start)} – ${fmt(end)}`;
-  if (start) return `${fmt(start)} –`;
-  return t('tripCreated.unset');
+  // 月日の並びは辞書（date.monthDayShort）が持つ（GX-17）
+  return formatTripPeriod(start, end, t) ?? t('tripCreated.unset');
 }
 
 export default function TripCreatedScreen() {

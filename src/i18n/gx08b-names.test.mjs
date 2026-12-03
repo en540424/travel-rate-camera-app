@@ -3,7 +3,7 @@
  * 置き換え前に直書きだった日本語の名前（`LANGUAGE_NAMES_JA`・`nameJa`）を、ここに「前の値」として写しておき、
  *   - ja の翻訳関数で引いた名前が前の値と1文字も違わない
  *   - ja での並び順・検索の結果が前の実装と同じ（前の実装をここへ写して突き合わせる）
- *   - en・ko・zh-Hant の名前に日本語（仮名）が混ざらない（en は漢字も）
+ *   - ja 以外の12言語（GX-17 で13言語化）の名前に日本語（仮名）が混ざらない（ラテン文字・タイ文字の言語は漢字も）
  *   - 日本語の名前でも表示言語の名前でも検索できる
  * ことを固定する。
  */
@@ -21,6 +21,10 @@ const { KNOWN_LANGUAGE_CODES, getLanguageDisplayName, matchesLanguageQuery, sort
 const { CURRENCIES, CURRENCY_CODES, getCurrencyName, matchesCurrencyQuery } = await import('../constants/currencies.ts');
 
 const T = Object.fromEntries(APP_LANGUAGES.map((l) => [l, createTranslator(DICTIONARIES, l)]));
+/** ja 以外の表示言語（12言語） */
+const NON_JA = APP_LANGUAGES.filter((l) => l !== 'ja');
+/** 漢字を使わない表示言語（ラテン文字・タイ文字）。ko は名前に漢字が混ざらないが、zh-Hans・zh-Hant は漢字が正しい */
+const NO_CJK_LANGS = ['en', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it'];
 
 // ─── 置き換え前の値（前の `LANGUAGE_NAMES_JA`・`nameJa`。1文字も変えない）────────────────
 const OLD_LANGUAGE_NAMES_JA = {
@@ -92,20 +96,20 @@ test('言語名：ja の名前は全てのコードで前の値と1文字も違�
   equal(getLanguageDisplayName('__proto__', T.en), '__proto__');
 });
 
-test('言語名：en・ko・zh-Hant の名前が全コードにあり、空でなく、日本語の名前のままではない', () => {
-  for (const lang of ['en', 'ko', 'zh-Hant']) {
+test('言語名：ja 以外の12言語の名前が全コードにあり、空でなく、日本語の名前のままではない', () => {
+  for (const lang of NON_JA) {
     for (const code of OLD_CODES) {
       const name = getLanguageDisplayName(code, T[lang]);
       ok(name.trim().length > 0 && name !== code, `${lang} ${code}: 名前が無い`);
       ok(!KANA.test(name), `${lang} ${code}: 仮名が混ざっている（${name}）`);
-      if (lang === 'en') ok(!CJK.test(name), `en ${code}: 日本語が混ざっている（${name}）`);
+      if (NO_CJK_LANGS.includes(lang)) ok(!CJK.test(name), `${lang} ${code}: 日本語が混ざっている（${name}）`);
     }
   }
 });
 
-test('言語名：表示言語の4つの名前（language.name.*）は ja・en・ko・zh-Hant の4コードで再利用している', () => {
+test('言語名：表示言語の名前（language.name.*）は13言語のコードで再利用している', () => {
   for (const lang of APP_LANGUAGES) {
-    for (const code of ['ja', 'en', 'ko', 'zh-Hant']) {
+    for (const code of APP_LANGUAGES) {
       equal(getLanguageDisplayName(code, T[lang]), DICTIONARIES[lang][`language.name.${code}`]);
     }
   }
@@ -144,8 +148,8 @@ test('言語名の検索：ja の名前だけで探す時は前の実装と全�
   }
 });
 
-test('言語名の検索：日本語の名前でも表示言語の名前でも探せる（en・ko・zh-Hant 表示）', () => {
-  for (const lang of ['en', 'ko', 'zh-Hant']) {
+test('言語名の検索：日本語の名前でも表示言語の名前でも探せる（ja 以外の12言語の表示）', () => {
+  for (const lang of NON_JA) {
     for (const code of OLD_CODES) {
       const own = getLanguageDisplayName(code, T[lang]);
       ok(matchesLanguageQuery(code, own, T[lang], T.ja), `${lang} ${code}: 表示言語の名前で探せない`);
@@ -188,13 +192,13 @@ test('通貨名：nameJa の項目は無くなり、英語の正式名・記号�
   );
 });
 
-test('通貨名：en・ko・zh-Hant の名前が全通貨にあり、日本語が混ざらない', () => {
-  for (const lang of ['en', 'ko', 'zh-Hant']) {
+test('通貨名：ja 以外の12言語の名前が全通貨にあり、日本語（仮名）が混ざらない・ラテン文字・タイ文字の言語は漢字も', () => {
+  for (const lang of NON_JA) {
     for (const code of CURRENCY_CODES) {
       const name = getCurrencyName(code, T[lang]);
       ok(name.trim().length > 0, `${lang} ${code}: 名前が無い`);
       ok(!KANA.test(name), `${lang} ${code}: 仮名が混ざっている（${name}）`);
-      if (lang === 'en') ok(!CJK.test(name), `en ${code}: 日本語が混ざっている（${name}）`);
+      if (NO_CJK_LANGS.includes(lang)) ok(!CJK.test(name), `${lang} ${code}: 日本語が混ざっている（${name}）`);
     }
   }
 });
@@ -206,8 +210,8 @@ test('通貨名の検索：ja の名前だけで探す時は前の実装と全�
   }
 });
 
-test('通貨名の検索：日本語の名前でも表示言語の名前でも英語の名前でもコードでも探せる', () => {
-  for (const lang of ['en', 'ko', 'zh-Hant']) {
+test('通貨名の検索：日本語の名前でも表示言語の名前でも英語の名前でもコードでも探せる（ja 以外の12言語の表示）', () => {
+  for (const lang of NON_JA) {
     for (const code of CURRENCY_CODES) {
       ok(matchesCurrencyQuery(code, getCurrencyName(code, T[lang]), T[lang], T.ja), `${lang} ${code}: 表示言語の名前`);
       ok(matchesCurrencyQuery(code, OLD_NAME_JA[code], T[lang], T.ja), `${lang} ${code}: 日本語の名前`);

@@ -123,10 +123,10 @@ test('GX-07：基準通貨が USD・KRW・JPY の混在 CSV（円以外あり）
 test('GX-07：「状態」の値は候補・購入済みの2つだけで、画面のキー（converter.status.*）とは別のキー', () => {
   equal(ja['csv.status.purchased'], '購入済み');
   equal(ja['csv.status.candidate'], '候補');
-  // 4言語のすべてに csv.* のキーがある（en・ko・zh-Hant の訳は未レビューだが、キーの欠けは無い）
+  // 13言語のすべてに csv.* のキーがある（ja 以外の訳は母語話者の確認が未だが、キーの欠けは無い）
   const keys = Object.keys(ja).filter((k) => k.startsWith('csv.'));
   equal(keys.length, 14);
-  for (const lang of ['en', 'ko', 'zh-Hant']) {
+  for (const lang of Object.keys(DICTIONARIES).filter((l) => l !== 'ja')) {
     for (const k of keys) ok(typeof DICTIONARIES[lang][k] === 'string' && DICTIONARIES[lang][k] !== '', `${lang} ${k}`);
   }
 });

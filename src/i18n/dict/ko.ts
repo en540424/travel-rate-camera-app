@@ -358,6 +358,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'date.yearMonth': '{year}년 {month}월',
   'date.yearMonthDayWeekday': '{year}년 {month}월 {day}일 ({weekday})',
   'date.monthDayWeekday': '{month}월 {day}일 ({weekday})',
+  'date.monthDayShort': '{month}/{day}',
   'weekday.short.sun': '일',
   'weekday.short.mon': '월',
   'weekday.short.tue': '화',

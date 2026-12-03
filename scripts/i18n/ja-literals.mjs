@@ -19,9 +19,21 @@ export const BASELINE_PATH = path.join(SRC, 'i18n', 'ja-literals-baseline.json')
 // CJK の記号と句読点 U+3000–303F・かな U+3040–30FF・漢字 U+4E00–9FFF・全角の記号 U+FF00–FFEF
 const JA_RANGES = [[0x3000, 0x303f], [0x3040, 0x30ff], [0x4e00, 0x9fff], [0xff00, 0xffef]];
 const JA = new RegExp(`[${JA_RANGES.map(([a, b]) => String.fromCharCode(a) + '-' + String.fromCharCode(b)).join('')}]`);
-// 辞書は dict 直下の言語ごとの .ts と index.ts だけ（dict の中の .tsx・下のフォルダー・他の名前は数える）。テストは *.test.mjs だけ
-// 言語を足したら（例：th）ここにも足す（足し忘れると辞書が数えられてテストが失敗する＝安全側）
-const SKIP = [/^i18n\/dict\/(ja|en|ko|zh-Hant|index)\.ts$/, /\.test\.mjs$/];
+// 辞書は dict 直下の「登録した言語」の .ts と index.ts だけ（dict の中の .tsx・下のフォルダー・登録されていない名前〈ui・fmt・helper・pt-BR など〉は数える）。テストは *.test.mjs だけ
+// 登録した言語は src/i18n/i18n-core.ts の APP_LANGUAGES から読む（言語を足してもここは直さない。読めなければ止まる＝安全側）
+const REGISTERED_LANGUAGES = (() => {
+  const src = fs.readFileSync(path.join(SRC, 'i18n', 'i18n-core.ts'), 'utf8');
+  const m = src.match(/export const APP_LANGUAGES = \[([^\]]*)\] as const;/);
+  const langs = m ? [...m[1].matchAll(/'([A-Za-z-]+)'/g)].map((x) => x[1]) : [];
+  if (langs.length === 0) throw new Error('src/i18n/i18n-core.ts の APP_LANGUAGES を読めない（ja-literals.mjs の SKIP）');
+  return langs;
+})();
+// 用語表（src/i18n/glossary/<言語>.mjs）も数えない：ja の語（正規表現）を持つ検査用のデータで、画面には出ない（GX-17）
+const SKIP = [
+  new RegExp(`^i18n/dict/(${[...REGISTERED_LANGUAGES, 'index'].join('|')})\\.ts$`),
+  /^i18n\/glossary\/[^/]+\.mjs$/,
+  /\.test\.mjs$/,
+];
 const CODE_FILE = /\.[cm]?[jt]sx?$/;
 
 /** 数えないファイルか（src/ からの相対パス） */

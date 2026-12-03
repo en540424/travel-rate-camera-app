@@ -242,7 +242,8 @@ export function formatEventTime(e: Pick<TripEvent, 'startsLocal' | 'endsLocal' |
   const sameDay = e.endsLocal.slice(0, 10) === e.startsLocal.slice(0, 10);
   return t('proplus.event.timeRange', {
     start: s,
-    end: sameDay ? e.endsLocal.slice(11, 16) : `${e.endsLocal.slice(5, 10).replace('-', '/')} ${e.endsLocal.slice(11, 16)}`,
+    // 日をまたぐ終了は「月日 時刻」。月日の並びは辞書（date.monthDayShort）が持つ。0 埋めの「06」「15」は文字列のまま渡して ja の出力（06/15 10:00）を変えない
+    end: sameDay ? e.endsLocal.slice(11, 16) : `${t('date.monthDayShort', { month: e.endsLocal.slice(5, 7), day: e.endsLocal.slice(8, 10) })} ${e.endsLocal.slice(11, 16)}`,
   });
 }
 

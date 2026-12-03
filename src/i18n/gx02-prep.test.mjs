@@ -20,8 +20,9 @@ test('言語の一覧：好みの順のまま・空や文字列以外は除く',
   deepEqual(L.preferredTagsFromLocales(null), []);
   deepEqual(L.preferredTagsFromLocales(undefined), []);
   deepEqual(L.preferredTagsFromLocales('ja-JP'), []);
-  // resolveAppLanguage へ渡すと今の規則で決まる（簡体字は飛ばして次の候補）
-  equal(C.resolveAppLanguage(L.preferredTagsFromLocales([{ languageTag: 'zh-Hans-CN' }, { languageTag: 'ko-KR' }])), 'ko');
+  // resolveAppLanguage へ渡すと今の規則で決まる（13言語化：簡体字は zh-Hans。未対応の言語は飛ばして次の候補）
+  equal(C.resolveAppLanguage(L.preferredTagsFromLocales([{ languageTag: 'zh-Hans-CN' }, { languageTag: 'ko-KR' }])), 'zh-Hans');
+  equal(C.resolveAppLanguage(L.preferredTagsFromLocales([{ languageTag: 'ru-RU' }, { languageTag: 'ko-KR' }])), 'ko');
   equal(C.resolveAppLanguage(L.preferredTagsFromLocales([])), C.resolveAppLanguage([])); // 何も無い時は今の既定の言語
 });
 
@@ -54,12 +55,16 @@ test('画面の配線：Web だけマウントの後に端末の言語へ・設�
   const section = readFileSync('src/components/domain/LanguagePreviewSection.tsx', 'utf8');
   ok(/if \(!canSwitchLanguageInApp\(\)\) return null;/.test(section), '条件を満たさなければ出さない');
   ok(readFileSync('src/app/(tabs)/settings.tsx', 'utf8').includes('<LanguagePreviewSection />'));
-  // 各言語の名前（その言語の辞書の自分の名前）が揃っていて、別の言語の文字で書かれていない
+  // 各言語の名前（その言語の辞書の自分の名前）が揃っていて、別の言語の文字で書かれていない（13言語）
   const endonyms = Object.fromEntries(C.APP_LANGUAGES.map((l) => [l, DICTIONARIES[l][`language.name.${l}`]]));
-  deepEqual(Object.keys(endonyms), ['ja', 'en', 'ko', 'zh-Hant']);
+  deepEqual(Object.keys(endonyms), [...C.APP_LANGUAGES]);
+  equal(Object.keys(endonyms).length, 13);
   ok(/^[A-Za-z ]+$/.test(endonyms.en), endonyms.en);
   ok(/[가-힣]/.test(endonyms.ko), endonyms.ko);
   ok(!/[぀-ヿ]/.test(endonyms['zh-Hant']), endonyms['zh-Hant']);
+  ok(!/[぀-ヿ]/.test(endonyms['zh-Hans']), endonyms['zh-Hans']);
+  ok(/[฀-๿]/.test(endonyms.th), endonyms.th);
+  for (const l of ['es', 'fr', 'de', 'pt', 'id', 'vi', 'it']) ok(/^[A-Za-zÀ-ỹ ]+$/.test(endonyms[l]), `${l}: ${endonyms[l]}`);
 });
 
 test('GX-02 のネイティブ（2026-12-01）：iOS の言語のメニューは development のプロファイルだけ・権限の説明文の他言語と小数点は入れない', async () => {
@@ -78,7 +83,7 @@ test('GX-02 のネイティブ（2026-12-01）：iOS の言語のメニューは
   // （QA の2つの変数は中立の値で固定してある。ai-gateway-qa-url.test.mjs）
   deepEqual(eas.development.env, { TABIRATE_IOS_LANGUAGE_MENU: '1', EXPO_PUBLIC_PRO_PLUS_QA: '0', EXPO_PUBLIC_AI_GATEWAY_QA_URL: 'off' });
   for (const name of ['production', 'preview', 'testflight-proplus-qa']) equal(eas[name].env?.TABIRATE_IOS_LANGUAGE_MENU, undefined, name);
-  // app.config.js：印がある時だけ expo-localization に4言語（アプリの表示言語と同じ並び）。無ければ設定をそのまま返す
+  // app.config.js：印がある時だけ expo-localization に13言語（アプリの表示言語と同じ並び）。無ければ設定をそのまま返す
   const dynamic = require('../../app.config.js');
   const saved = process.env.TABIRATE_IOS_LANGUAGE_MENU;
   try {
@@ -87,6 +92,7 @@ test('GX-02 のネイティブ（2026-12-01）：iOS の言語のメニューは
     equal(dynamic({ config: base }), base, '印が無ければ同じもの');
     process.env.TABIRATE_IOS_LANGUAGE_MENU = '1';
     deepEqual(dynamic({ config: base }).plugins, ['expo-router', ['expo-localization', { supportedLocales: { ios: [...C.APP_LANGUAGES] } }]]);
+    deepEqual(dynamic({ config: base }).plugins[1][1].supportedLocales.ios, ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it'], '13言語を Human の決定の順で');
     deepEqual(base.plugins, ['expo-router', 'expo-localization'], '元の設定を書き換えない');
     // plugin が無い・設定つきで置かれている時は黙って続けない（宣言の無い Build・設定の上書きを防ぐ）
     throws(() => dynamic({ config: { plugins: ['expo-router'] } }), /expo-localization が1つ要る/);

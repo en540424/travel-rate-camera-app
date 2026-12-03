@@ -10,10 +10,21 @@
  * 限界：訳語は部分一致（英語は大小文字を区別しない）なので、短い語（end・add など）は別の語の一部にも当たる。
  * 「訳語を含む」ことしか見ない（語順や文法は見ない）。多数派が割れていた語は、今の辞書の多数派に合わせた
  * （zh-Hant の通貨＝幣別 9件対 貨幣 8件、en の相手の言語＝Partner’s language 2件対 1件）。
+ *
+ * GX-17（2026-12-03）：新しい9言語（zh-Hans・th・es・fr・de・pt・id・vi・it）の用語表は、言語ごとの担当が `src/i18n/glossary/<言語>.mjs` に置く。
+ * 判定は `scripts/i18n/glossary-core.mjs`（純粋な関数）。en・ko・zh-Hant のこのファイルの検査もその関数に載せている（結果と厳しさは変えていない）。
+ * このファイルの後半は、その仕組み（判定の関数・置き場の用語表の全部の検査・用語表がまだ無い言語の一覧）の検査。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import { register } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { checkGlossary, failureCount, normalizeTerms, textOf, validateGlossary } from '../../scripts/i18n/glossary-core.mjs';
 
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const { DICTIONARIES } = await import('./dict/index.ts');
@@ -21,8 +32,6 @@ const { DICTIONARIES } = await import('./dict/index.ts');
 const LANGS = ['en', 'ko', 'zh-Hant'];
 const ja = DICTIONARIES.ja;
 const keys = Object.keys(ja);
-/** 値（文字列または複数形の形）を、検査用に1つの文字列へ */
-const textOf = (v) => (typeof v === 'string' ? v : [v.zero, v.one, v.two, v.few, v.many, v.other].filter((x) => x !== undefined).join('\n'));
 
 /**
  * 用語の対応表。
@@ -128,17 +137,16 @@ const GLOSSARY = [
   { ja: '無料', en: ['free'], ko: ['무료'], 'zh-Hant': ['免費'] },
 ];
 
+/** 1つの用語・1言語の違反のキー。判定は glossary-core の checkGlossary（en は大小文字を区別しない・ko・zh-Hant は区別する＝今までと同じ） */
 const failures = (entry, lang) => {
-  const out = [];
-  const re = new RegExp(entry.ja);
-  const exc = entry.except?.[lang] ?? {};
-  for (const key of keys) {
-    if (!re.test(textOf(ja[key]))) continue;
-    if (key in exc) continue;
-    const hay = lang === 'en' ? textOf(DICTIONARIES[lang][key]).toLowerCase() : textOf(DICTIONARIES[lang][key]);
-    if (!entry[lang].some((w) => hay.includes(lang === 'en' ? w.toLowerCase() : w))) out.push(key);
-  }
-  return out;
+  const result = checkGlossary({
+    ja,
+    dict: DICTIONARIES[lang],
+    glossary: { terms: [{ ja: entry.ja, allow: entry[lang] }], except: { [entry.ja]: entry.except?.[lang] ?? {} } },
+    ignoreCase: lang === 'en',
+  });
+  deepEqual(result.problems, [], `${lang} 「${entry.ja}」: 用語表の形`);
+  return result.violations.map((v) => v.key);
 };
 
 test('対応表：用語の数と、各言語の訳語の宣言', () => {
@@ -236,4 +244,198 @@ test('ja の値が同じキーの組は、各言語の値も同じ（意味が�
 
 test('例外の理由は空でない', () => {
   for (const [id, why] of Object.entries(SAME_JA_DIFFERENT_TRANSLATION)) equal(typeof why === 'string' && why.length > 10, true, id);
+});
+
+// ── GX-17：新しい9言語のための仕組み（判定の関数・用語表の置き場・用語表がまだ無い言語の一覧）─────────────
+
+const GLOSSARY_DIR = fileURLToPath(new URL('./glossary/', import.meta.url));
+const CHECK_CLI = fileURLToPath(new URL('../../scripts/i18n/check-glossary.mjs', import.meta.url));
+/** 用語表を言語ごとの担当が作る9言語（en・ko・zh-Hant はこのファイルの GLOSSARY が持つ） */
+const GLOSSARY_LANGS = ['zh-Hans', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it'];
+/**
+ * 用語表がまだ無い言語の一覧。**用語表（src/i18n/glossary/<言語>.mjs）を足したら、ここからその言語を外す**。
+ * 実際に無い言語と一致しなければテストが失敗する（足したのに残っている・無いのに外してある、のどちらも止まる）。
+ */
+const GLOSSARY_PENDING = ['zh-Hans', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it'];
+
+const existingGlossaries = () => fs.readdirSync(GLOSSARY_DIR).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4)).sort();
+
+test('用語表がまだ無い言語の一覧（GLOSSARY_PENDING）は、実際に置き場に無い言語と一致する', () => {
+  const existing = existingGlossaries();
+  // 置き場にあるのは9言語の用語表だけ（en・ko・zh-Hant・ja の表はここに置かない）
+  for (const l of existing) ok(GLOSSARY_LANGS.includes(l), `src/i18n/glossary/${l}.mjs: 用語表の言語コードが9言語のどれでもない`);
+  const actuallyMissing = GLOSSARY_LANGS.filter((l) => !existing.includes(l)).sort();
+  deepEqual([...GLOSSARY_PENDING].sort(), actuallyMissing, '用語表を足したら GLOSSARY_PENDING から外す（外し忘れ・足し忘れ）');
+  equal(new Set(GLOSSARY_PENDING).size, GLOSSARY_PENDING.length, 'GLOSSARY_PENDING に重複がある');
+  for (const l of GLOSSARY_PENDING) ok(GLOSSARY_LANGS.includes(l), `GLOSSARY_PENDING の ${l} は9言語のどれでもない`);
+});
+
+test('置き場（src/i18n/glossary/）にある用語表は全部、辞書と合っている（違反 0 件・古い例外 0 件・形の問題 0 件）', async () => {
+  for (const lang of existingGlossaries()) {
+    const glossary = (await import(pathToFileURL(path.join(GLOSSARY_DIR, `${lang}.mjs`)).href)).default;
+    const result = checkGlossary({ ja, dict: DICTIONARIES[lang], glossary });
+    deepEqual(result, { violations: [], staleExceptions: [], problems: [] }, `${lang} の用語表`);
+    ok(normalizeTerms(glossary.terms).length > 0, `${lang} の用語表が空`);
+  }
+});
+
+test('glossary-core：違反を返す（ja の語を含むキーで、訳が許す訳語を1つも含まない）・許す訳語はどれか1つでよい・大小文字は既定で区別しない', () => {
+  const jaD = { a: '履歴を見る', b: '履歴', c: '無関係', d: { other: '{count}件の履歴' } };
+  const dict = { a: 'See HISTORIAL', b: 'Registro', c: 'x', d: { one: '{count} elemento', other: '{count} historial' } };
+  const glossary = { terms: [{ ja: '履歴', allow: ['historial', 'histórico'] }] };
+  const r = checkGlossary({ ja: jaD, dict, glossary });
+  deepEqual(r.violations.map((v) => v.key), ['b']); // a は大小文字を問わず含む・d は other に含む・c は ja が語を含まない
+  deepEqual(r.staleExceptions, []);
+  deepEqual(r.problems, []);
+  equal(failureCount(r), 1);
+  // 大小文字を区別する指定（ko・zh-Hant 相当）：a は大文字なので違反になる
+  deepEqual(checkGlossary({ ja: jaD, dict, glossary, ignoreCase: false }).violations.map((v) => v.key), ['a', 'b']);
+  // 辞書にキーが無ければ違反
+  deepEqual(checkGlossary({ ja: { z: '履歴' }, dict: {}, glossary }).violations.map((v) => v.key), ['z']);
+});
+
+test('glossary-core：正規表現の語（先読み・後読み）・オブジェクトの形の terms', () => {
+  const jaD = { a: '記録を見る', b: '記録中の旅行' };
+  const dict = { a: 'registro', b: 'viaje activo' };
+  const g = { terms: [{ ja: '記録(?!中)', allow: ['registro'] }, { ja: '記録中', allow: ['activo'] }] };
+  deepEqual(checkGlossary({ ja: jaD, dict, glossary: g }).violations, []);
+  // 「記録中」のキーは「記録(?!中)」の対象外（registro を含まなくてよい）
+  deepEqual(checkGlossary({ ja: jaD, dict: { a: 'registro', b: 'viaje' }, glossary: g }).violations.map((v) => v.key), ['b']);
+  // オブジェクトの形 { ja の語: [訳語] }
+  deepEqual(checkGlossary({ ja: jaD, dict, glossary: { terms: { '記録(?!中)': ['registro'], 記録中: ['activo'] } } }).violations, []);
+  deepEqual(normalizeTerms({ 履歴: ['h'] }), [{ ja: '履歴', allow: ['h'] }]);
+  deepEqual(normalizeTerms(undefined), []);
+});
+
+test('glossary-core：例外（理由つき）は見ない・今は要らない例外は「古い例外」として返す', () => {
+  const jaD = { a: '履歴', b: '履歴', c: '履歴' };
+  const dict = { a: 'Registro', b: 'Registro', c: 'Historial' };
+  const glossary = { terms: [{ ja: '履歴', allow: ['historial'] }], except: { 履歴: { a: '理由A', c: '理由C（訳が語を含むようになった）' } } };
+  const r = checkGlossary({ ja: jaD, dict, glossary });
+  deepEqual(r.violations.map((v) => v.key), ['b']); // a は例外
+  deepEqual(r.staleExceptions.map((s) => s.key), ['c']); // c は訳が訳語を含むので例外は要らない
+  equal(failureCount(r), 2);
+});
+
+test('glossary-core：用語表の形の問題を返す（読めない正規表現・空の訳語・重複・例外の理由が空・例外のキーが辞書に無い・terms に無い用語）', () => {
+  const jaD = { a: '履歴' };
+  const bad = (glossary) => validateGlossary(glossary, jaD);
+  deepEqual(bad({ terms: [{ ja: '履歴', allow: ['h'] }] }), []);
+  equal(bad(null).length, 1);
+  equal(bad({}).length, 1);
+  equal(bad({ terms: 'x' }).length, 1);
+  equal(bad({ terms: [{ ja: '(', allow: ['h'] }] }).length, 1);
+  equal(bad({ terms: [{ ja: '履歴', allow: [] }] }).length, 1);
+  equal(bad({ terms: [{ ja: '履歴', allow: [''] }] }).length, 1);
+  equal(bad({ terms: [{ allow: ['h'] }] }).length, 1);
+  equal(bad({ terms: [{ ja: '履歴', allow: ['h'] }, { ja: '履歴', allow: ['i'] }] }).length, 1);
+  equal(bad({ terms: [{ ja: '履歴', allow: ['h'] }], except: { 履歴: { a: ' ' } } }).length, 1);
+  equal(bad({ terms: [{ ja: '履歴', allow: ['h'] }], except: { 履歴: { nope: '理由' } } }).length, 1);
+  equal(bad({ terms: [{ ja: '履歴', allow: ['h'] }], except: { 別の語: { a: '理由' } } }).length, 1);
+  // 形の問題があれば検査はせず、問題だけを返す
+  const r = checkGlossary({ ja: jaD, dict: { a: 'x' }, glossary: { terms: [{ ja: '履歴', allow: [] }] } });
+  equal(r.problems.length, 1);
+  deepEqual(r.violations, []);
+});
+
+test('glossary-core：複数形の値は one・other などを1つにして見る・文字列以外の値は空として扱う', () => {
+  equal(textOf({ one: 'a', other: 'b' }), 'a\nb');
+  equal(textOf({ other: 'b' }), 'b');
+  equal(textOf('s'), 's');
+  equal(textOf(undefined), '');
+  equal(textOf(null), '');
+});
+
+test('check-glossary.mjs：用語表が無ければ終了コード 2・引数が無くても 2・違反があれば 1・合格なら 0', () => {
+  const run = (...args) => spawnSync(process.execPath, [CHECK_CLI, ...args], { encoding: 'utf8' });
+  const usage = run();
+  equal(usage.status, 2);
+  ok(usage.stderr.includes('使い方'), usage.stderr);
+  // 置き場に無い言語（pending のもの）は、使い方の誤りではなく「用語表が無い」で 2（--glossary-dir を付けない呼び方）
+  for (const l of GLOSSARY_PENDING) {
+    const r = run(l);
+    equal(r.status, 2, l);
+    ok(r.stderr.includes('用語表が無い'), `${l}: ${r.stderr}`);
+    ok(!r.stderr.includes('使い方'), `${l}: 使い方の誤りになっている ${r.stderr}`);
+  }
+  // 値を取るオプションの値は言語コードにならない：--glossary-dir の値だけ・値の無い --glossary-dir は使い方の誤り
+  equal(run('--glossary-dir', os.tmpdir()).status, 2);
+  ok(run('--glossary-dir', os.tmpdir()).stderr.includes('使い方'));
+  equal(run('th', '--glossary-dir').status, 2);
+  // 辞書が無い言語コードは 2（用語表だけがあっても）
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glossary-cli-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'xx.mjs'), 'export default { terms: [{ ja: "履歴", allow: ["h"] }] };\n');
+    equal(run('xx', '--glossary-dir', dir).status, 2);
+    // 実在する言語（th）の辞書で：合格する表・違反する表・形が悪い表
+    const th = DICTIONARIES.th;
+    const okTerm = th['tabs.history'];
+    fs.writeFileSync(path.join(dir, 'th.mjs'), `export default { terms: [{ ja: "履歴", allow: [${JSON.stringify(okTerm)}] }] };\n`);
+    const passed = run('th', '--glossary-dir', dir);
+    equal(passed.status, 0, passed.stdout + passed.stderr);
+    fs.writeFileSync(path.join(dir, 'th.mjs'), 'export default { terms: [{ ja: "履歴", allow: ["ZZZ_NOT_IN_DICT"] }] };\n');
+    const failed = run('th', '--glossary-dir', dir);
+    equal(failed.status, 1);
+    ok(failed.stdout.includes('違反'), failed.stdout);
+    fs.writeFileSync(path.join(dir, 'th.mjs'), 'export default { terms: [{ ja: "履歴", allow: [] }] };\n');
+    equal(run('th', '--glossary-dir', dir).status, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('check-glossary.mjs：--glossary-dir を付けずに、置き場（src/i18n/glossary/）の用語表で合格（0）・違反（1）になる（置き場を汚さないよう、一時フォルダーに最小の写しを作って実行）', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'glossary-cli-root-'));
+  try {
+    const repo = fileURLToPath(new URL('../../', import.meta.url));
+    const copy = (rel) => {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.copyFileSync(path.join(repo, rel), path.join(root, rel));
+    };
+    for (const rel of ['scripts/i18n/check-glossary.mjs', 'scripts/i18n/glossary-core.mjs', 'src/lib/proplus/ts-resolve-hook.mjs', 'src/i18n/dict/ja.ts', 'src/i18n/dict/th.ts']) copy(rel);
+    const cli = path.join(root, 'scripts/i18n/check-glossary.mjs');
+    const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+    // 用語表が無い（置き場が空）→ 2・「用語表が無い」
+    fs.mkdirSync(path.join(root, 'src/i18n/glossary'), { recursive: true });
+    const none = run('th');
+    equal(none.status, 2);
+    ok(none.stderr.includes('用語表が無い'), none.stderr);
+    // 正しい用語表 → 合格（0）
+    const glossaryFile = path.join(root, 'src/i18n/glossary/th.mjs');
+    fs.writeFileSync(glossaryFile, `export default { terms: [{ ja: "履歴", allow: [${JSON.stringify(DICTIONARIES.th['tabs.history'])}] }] };\n`);
+    const passed = run('th');
+    equal(passed.status, 0, passed.stdout + passed.stderr);
+    ok(passed.stdout.includes('合格'), passed.stdout);
+    // 違反する用語表 → 1
+    fs.writeFileSync(glossaryFile, 'export default { terms: [{ ja: "履歴", allow: ["ZZZ_NOT_IN_DICT"] }] };\n');
+    equal(run('th').status, 1);
+    // 置き場に無い言語は、置き場に別の言語の表があっても 2
+    equal(run('es').status, 2);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+  // 本物の置き場には何も書いていない（この検査が増やしたファイルが無い）
+  ok(existingGlossaries().every((l) => GLOSSARY_LANGS.includes(l)));
+});
+
+test('check-dict.mjs：値を取るオプション（--long 2）の値を言語コードと取り違えない・--no-han の範囲は拡張A・互換漢字も含む', () => {
+  const CLI = fileURLToPath(new URL('../../scripts/i18n/check-dict.mjs', import.meta.url));
+  const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+  const a = run('--long', '2', 'th');
+  equal(a.status, 0, a.stdout + a.stderr);
+  ok(a.stdout.includes('[th]'), a.stdout);
+  const b = run('th', '--long', '2');
+  equal(b.status, 0, b.stdout + b.stderr);
+  equal(run('--long', '2').status, 2); // 言語コードが無い
+  equal(run('th', '--long').status, 2); // 値が無い
+  equal(run('th', '--long', 'x').status, 2); // 数でない
+  const src = fs.readFileSync(CLI, 'utf8');
+  const han = src.match(/const HAN = \/(\[[^\]]+\])\//)[1];
+  const re = new RegExp(han);
+  // 統合漢字・拡張A の端・互換漢字の端
+  for (const ch of ['漢', '㐀', '䶿', '一', '鿿', '豈', '﫿']) ok(re.test(ch), `漢字として数える: U+${ch.codePointAt(0).toString(16)}`);
+  for (const ch of ['a', 'ก', '📷', '💾', 'あ', 'ー', '㏿', 'ﬀ']) ok(!re.test(ch), `漢字ではない: U+${ch.codePointAt(0).toString(16)}`);
+  // 検査の側（i18n-dict.test.mjs の HAN）と同じ範囲
+  const dictTest = fs.readFileSync(fileURLToPath(new URL('./i18n-dict.test.mjs', import.meta.url)), 'utf8');
+  equal(dictTest.match(/const HAN = \/(\[[^\]]+\])\//)[1], han);
 });

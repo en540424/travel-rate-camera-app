@@ -1,7 +1,7 @@
 /**
- * H-GX12（2026-12-01 Human 決定A）：CSV の見出し・状態・分類名はアプリの表示言語（ja・en・ko・zh-Hant）。
+ * H-GX12（2026-12-01 Human 決定A）：CSV の見出し・状態・分類名はアプリの表示言語（13言語。GX-17 で ja・en・ko・zh-Hant から広げた）。
  * 訳すのは表示用の文言だけで、データ（日時・通貨コード・数値・レート・換算通貨・旅行名・メモ）は言語で変わらない。
- *   - 4言語の CSV を本番と同じ経路（`csvLabelsFromTranslator(t)`＋分類名も同じ `t`）で作り、ja の CSV とセル単位で比べる
+ *   - 13言語の CSV を本番と同じ経路（`csvLabelsFromTranslator(t)`＋分類名も同じ `t`）で作り、ja の CSV とセル単位で比べる
  *   - 見出し・状態・円以外の基準通貨の見出しが同じ言語（混在しない）
  *   - 実際の辞書の値でもエスケープ・数式ガードが効く（読み戻すと辞書の値そのもの）
  *   - 多言語が無効な本番では表示言語が常に ja（＝日本語の CSV は以前と同じ。バイト一致は `csv-export-ja-bytes.test.mjs`）
@@ -16,9 +16,9 @@ const CSV = await import('./csv-export-core.ts');
 const C = await import('../utils/home-currency-core.ts');
 const { categoryLabelKey } = await import('../config/categories.ts');
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
-const { createTranslator, decideInitialLanguage } = await import('../i18n/i18n-core.ts');
+const { APP_LANGUAGES, createTranslator, decideInitialLanguage } = await import('../i18n/i18n-core.ts');
 
-const LANGS = ['ja', 'en', 'ko', 'zh-Hant'];
+const LANGS = [...APP_LANGUAGES]; // 13言語（GX-17）。登録表に言語を足すと自動で検査が広がる
 const KANA = /[぀-ヿ]/;
 const COL = { category: 3, status: 5 };
 
@@ -80,7 +80,7 @@ const CASES = [
 ];
 
 for (const [name, homes] of CASES) {
-  test(`H-GX12：${name}の CSV は4言語とも列が同じで、見出し・分類名・状態の列のほかは ja と1文字も違わない`, () => {
+  test(`H-GX12：${name}の CSV は13言語とも列が同じで、見出し・分類名・状態の列のほかは ja と1文字も違わない`, () => {
     const jaRows = parseCsv(CSV.buildHistoryCsv(rows(homes), optsFor('ja').opts));
     for (const lang of LANGS) {
       const { t, opts } = optsFor(lang);
@@ -109,7 +109,7 @@ for (const [name, homes] of CASES) {
           equal(got[r][c], jaRows[r][c], `${lang} ${r}行目 ${c}列目はデータなので言語で変わらない`);
         }
       }
-      // en・ko・zh-Hant の文言（見出し・分類名・状態）に日本語のかなが混ざらない（メモ・旅行名は利用者のデータなので見ない）
+      // ja 以外の12言語の文言（見出し・分類名・状態）に日本語のかなが混ざらない（メモ・旅行名は利用者のデータなので見ない）
       if (lang !== 'ja') {
         for (const cell of got[0]) ok(!KANA.test(cell), `${lang} 見出し「${cell}」`);
         for (let r = 1; r < got.length; r++) {
@@ -130,7 +130,7 @@ test('H-GX12：数値のセルはロケールに依らない（小数点は「.�
   }
 });
 
-test('H-GX12：空のデータは4言語とも見出しの1行だけ（その言語の見出し・末尾は CRLF）', () => {
+test('H-GX12：空のデータは13言語とも見出しの1行だけ（その言語の見出し・末尾は CRLF）', () => {
   for (const lang of LANGS) {
     const { t, opts } = optsFor(lang);
     const csv = CSV.buildHistoryCsv([], opts);
@@ -159,7 +159,7 @@ test('H-GX12：辞書の値はエスケープ・数式ガードを通る（読�
   equal(header[9], "'=1+1");
 });
 
-test('H-GX12：csvLabelsFromTranslator は csv.* の14キーだけを引き、4言語の辞書のすべてに値がある', () => {
+test('H-GX12：csvLabelsFromTranslator は csv.* の14キーだけを引き、13言語の辞書のすべてに値がある', () => {
   const asked = new Set();
   CSV.csvLabelsFromTranslator((key) => { asked.add(key); return key; });
   const jaKeys = Object.keys(DICTIONARIES.ja).filter((k) => k.startsWith('csv.')).sort();
@@ -169,9 +169,9 @@ test('H-GX12：csvLabelsFromTranslator は csv.* の14キーだけを引き、4�
 });
 
 test('H-GX12：多言語が無効な本番では表示言語は常に ja（日本語の CSV の互換の前提）', () => {
-  // 起動時の言語：端末が en・ko・zh-Hant でも、iPhone・Web とも ja
+  // 起動時の言語：端末が en・ko・zh-Hant・簡体字・fr でも、iPhone・Web とも ja
   for (const isWeb of [false, true]) {
-    for (const tags of [['en-US'], ['ko-KR'], ['zh-Hant-TW'], [], ['fr-FR']]) {
+    for (const tags of [['en-US'], ['ko-KR'], ['zh-Hant-TW'], ['zh-Hans-CN'], ['th-TH'], ['de-DE'], [], ['fr-FR']]) {
       equal(decideInitialLanguage({ multilingual: false, isWeb, preferredTags: tags }), 'ja', `${isWeb} ${tags}`);
     }
   }

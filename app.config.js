@@ -1,7 +1,7 @@
 /**
  * app.json を土台にした動的な設定（GX-02・2026-12-01）。値は app.json が正で、ここは env がある時だけ一部を変える。
  *
- * 1. iOS の「設定 → 旅レートカメラ → 言語」（アプリ別の言語）に4言語を出すのは、eas.json の development 系のプロファイル
+ * 1. iOS の「設定 → 旅レートカメラ → 言語」（アプリ別の言語）に13言語（`APP_LANGUAGES` と同じ並び）を出すのは、eas.json の development 系のプロファイル
  *    （env の TABIRATE_IOS_LANGUAGE_MENU=1）の時だけ。本番・preview・Pro+ の検証用の Build は Build 9 と同じく宣言しない。
  *    多言語の画面（SHOW_MULTILINGUAL_UI）は false のままなので、本番で言語のメニューを出すと「英語を選んでも画面は日本語」になるため。
  *    本番にも入れるのは、多言語を有効にする時（GX-02 の残り・RELEASE_PREP.md）。
@@ -13,7 +13,7 @@
  *    それ以外の profile でこの env が入っていたら（expo.dev の環境変数の誤設定など）、Build を失敗させる（assertQaEnvOnlyInQaProfile）。
  *    eas.json の production・preview・development・development-isolated は、この2つを中立の値（"0"・"off"）で固定している（eas.json の env が expo.dev の値に勝つ）。
  */
-const IOS_APP_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hant'];
+const IOS_APP_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it']; // src/i18n/i18n-core.ts の APP_LANGUAGES と同じ並び（src/i18n/gx02-prep.test.mjs が一致を検査）
 
 const VARIANTS = {
   'dev-isolated': {

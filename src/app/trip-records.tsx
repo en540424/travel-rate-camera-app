@@ -25,6 +25,7 @@ import { formatForeign, formatHomeAmount } from '@/utils/format';
 import { isDomesticRecord, isDomesticTrip, normalizeHomeCurrency, tripHomeCurrency } from '@/utils/home-currency-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 import { type TypedTranslator, useT } from '@/i18n';
+import { formatTripPeriod } from '@/utils/trip-period-core';
 
 /** 表示する記録の上限（履歴タブと同じ500件。合計はSQL集計で全件から出す） */
 const RECORDS_LIMIT = 500;
@@ -40,14 +41,9 @@ function formatRecordDate(row: HistoryRow, t: TypedTranslator): string {
   return t('history.date.monthDay', { month: created.getMonth() + 1, day: created.getDate() });
 }
 
-function formatPeriod(trip: TripRow): string | null {
-  const fmt = (s: string) => {
-    const [, m, d] = s.split('-');
-    return m && d ? `${parseInt(m, 10)}/${parseInt(d, 10)}` : s;
-  };
-  if (trip.started_at && trip.ended_at) return `${fmt(trip.started_at)} – ${fmt(trip.ended_at)}`;
-  if (trip.started_at) return `${fmt(trip.started_at)} –`;
-  return null;
+/** 旅行の期間の月日の並びは辞書（`date.monthDayShort`）が持つ（日→月の言語で他の日付と並びが食い違わない・GX-17） */
+function formatPeriod(trip: TripRow, t: TypedTranslator): string | null {
+  return formatTripPeriod(trip.started_at, trip.ended_at, t);
 }
 
 /**
@@ -158,7 +154,7 @@ export default function TripRecordsScreen() {
 
   const archived = trip.archived_at != null;
   const readOnly = isReadOnlyTrip(trip.id);
-  const period = formatPeriod(trip);
+  const period = formatPeriod(trip, t);
   const place = isDomesticTrip(trip) ? t('rateSetup.hero.domestic') : trip.base_currency;
 
   function renderItem({ item }: { item: HistoryRow }) {

@@ -2,8 +2,11 @@
  * 多言語の共通コア（GX-01・2026-11-28）。React・RN・ライブラリに依存しない純粋関数だけを置く。
  *
  * ■ 言語の登録表（`APP_LANGUAGES`）
- *   アプリが画面を表示できる言語。**言語を足す時はここと辞書（`dict/`）だけを足す**（タイ語は次の候補）。
- *   表示言語は「通貨」「旅行先」と独立（言語と通貨を一対一で結び付けない）。
+ *   アプリが画面を表示できる言語。初回は13言語（2026-12-03 の Human 決定）：ja・en・ko・zh-Hans・zh-Hant・th・es・fr・de・pt・id・vi・it。
+ *   並びは Human の決定の順（言語の選択肢・iOS の言語のメニューの順）。
+ *   **言語を足す時は、ここ（登録表・`FORMAT_LOCALE`・`matchLanguage`・`pluralCategory`）と辞書（`dict/` と `dict/index.ts`）、
+ *   iOS の言語のメニュー（`app.config.js` の `IOS_APP_LANGUAGES`）、単位の体系（`utils/analytics-core.ts` の `axisUnitSystemOf`）を足す。**
+ *   表示言語は「通貨」「旅行先」と独立（言語と通貨を一対一で結び付けない）。翻訳・OCR・読み上げの言語は画面の言語とは別の範囲。
  *
  * ■ 辞書
  *   キーは平らな文字列（`'trip.create.title'`）。値は文字列か、複数形の `{ one, other }`。
@@ -16,10 +19,14 @@
  *
  * ■ 複数形
  *   Hermes の `Intl.PluralRules` の対応を確かめていないため使わない。
- *   ja・ko・zh-Hant は数で語形が変わらない（常に other）。en は 1 だけ one。
+ *   自前の規則で one か other だけを選ぶ（`pluralCategory`）。
+ *   ja・ko・zh-Hans・zh-Hant・th・id・vi は数で語形が変わらない（常に other）。
+ *   en・de・es・it・pt は 1 だけ one（pt は CLDR では 0 も one だが採らない。理由は `pluralCategory`）。
+ *   fr は 0 と 1 が one（CLDR の規則。one の文も数字を `{count}` で持つ）。
+ *   few・many を持つ言語（ロシア語・アラビア語など）は登録していない（足す時は `PluralForms` の拡張が要る）。
  */
 
-export const APP_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hant'] as const;
+export const APP_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it'] as const;
 export type AppLanguage = (typeof APP_LANGUAGES)[number];
 
 /** 端末の言語がどれにも当たらない時の言語（海外の利用者に日本語を出さない） */
@@ -32,12 +39,22 @@ export function isAppLanguage(value: unknown): value is AppLanguage {
   return typeof value === 'string' && (APP_LANGUAGES as readonly string[]).includes(value);
 }
 
-/** 日付・数値の書式に渡す BCP-47 の地域付きタグ（表示言語ごとに1つ） */
+/** 日付・数値の書式に渡す BCP-47 の地域付きタグ（表示言語ごとに1つ。地域ごとの書式の違い〈en-GB・es-MX・de-CH など〉は GX-18） */
 const FORMAT_LOCALE: Record<AppLanguage, string> = {
   ja: 'ja-JP',
   en: 'en-US',
   ko: 'ko-KR',
+  'zh-Hans': 'zh-CN',
   'zh-Hant': 'zh-TW',
+  // 年を西暦でそろえる（辞書の日付の文も西暦で書いてある）。`th-TH` だけだと仏暦（2569 年など）になる
+  th: 'th-TH-u-ca-gregory',
+  es: 'es-ES',
+  fr: 'fr-FR',
+  de: 'de-DE',
+  pt: 'pt-BR',
+  id: 'id-ID',
+  vi: 'vi-VN',
+  it: 'it-IT',
 };
 
 export function formatLocaleOf(language: AppLanguage): string {
@@ -46,9 +63,10 @@ export function formatLocaleOf(language: AppLanguage): string {
 
 /**
  * 端末の言語の一覧（好みの順。例 `['ko-KR', 'en-US']`）から表示言語を決める。
- * - 中国語は字体で分ける：`Hant` か地域 TW・HK・MO は繁体字。簡体字（`zh-Hans`・`zh-CN` 等）は対応外として次の候補へ進む
- *   （簡体字の利用者に繁体字を出さない）
- * - どれにも当たらなければ `DEFAULT_LANGUAGE`
+ * - 中国語（`zh`）と広東語（`yue`）は 字体 → 地域 → 既定 の順で決める：`Hans` を含む → 簡体字／`Hant` を含む・地域 TW・HK・MO → 繁体字／
+ *   `zh` でそれ以外（`zh`・`zh-CN`・`zh-SG`・`zh-MY` など）→ 簡体字／`yue` で字体も地域も決まらない → 繁体字（簡体字の利用者に繁体字を出さない）
+ * - インドネシア語は `id` と古いコード `in`（Android・Java の旧い表記）の両方を `id` に当てる
+ * - どれにも当たらなければ次の候補へ。最後まで当たらなければ `DEFAULT_LANGUAGE`
  */
 export function resolveAppLanguage(preferredTags: readonly (string | null | undefined)[]): AppLanguage {
   for (const raw of preferredTags) {
@@ -70,11 +88,28 @@ function matchLanguage(raw: string | null | undefined): AppLanguage | null {
       return 'en';
     case 'ko':
       return 'ko';
+    case 'th':
+      return 'th';
+    case 'es':
+      return 'es';
+    case 'fr':
+      return 'fr';
+    case 'de':
+      return 'de';
+    case 'pt':
+      return 'pt';
+    case 'id':
+    case 'in': // 古いコード（Android・Java の旧い表記）
+      return 'id';
+    case 'vi':
+      return 'vi';
+    case 'it':
+      return 'it';
     case 'zh':
     case 'yue': // 広東語（香港・マカオ）は繁体字で読む
-      if (rest.includes('hans')) return null;
+      if (rest.includes('hans')) return 'zh-Hans';
       if (rest.includes('hant') || rest.some((p) => p === 'tw' || p === 'hk' || p === 'mo')) return 'zh-Hant';
-      return null;
+      return base === 'yue' ? 'zh-Hant' : 'zh-Hans'; // 字体も地域も決まらない：中国語は簡体字・広東語は繁体字
     default:
       return null;
   }
@@ -85,10 +120,26 @@ export type DictValue = string | PluralForms;
 export type Dictionary = Readonly<Record<string, DictValue>>;
 export type Params = Readonly<Record<string, string | number>>;
 
-/** 複数形の区分（自前の規則。上のコメント参照） */
+/**
+ * 複数形の区分（自前の規則。上のコメント参照）
+ * - en・de・es・it・pt：`Math.abs(count) === 1` の時だけ one（0・2・1.5 は other）。
+ *   pt を 1 だけにする理由：ブラジルの実用では「0 itens」「0 dias」が普通。CLDR の pt は 0 も one（「0 item」）だが、採らない
+ * - fr：`Math.abs(count) < 2`（0・1・1.5 が one。CLDR の規則）。one の文も数字を `{count}` で持つ
+ * - ja・ko・zh-Hans・zh-Hant・th・id・vi：常に other
+ */
 export function pluralCategory(language: AppLanguage, count: number): 'one' | 'other' {
-  if (language === 'en' && Math.abs(count) === 1) return 'one';
-  return 'other';
+  switch (language) {
+    case 'en':
+    case 'de':
+    case 'es':
+    case 'it':
+    case 'pt':
+      return Math.abs(count) === 1 ? 'one' : 'other';
+    case 'fr':
+      return Math.abs(count) < 2 ? 'one' : 'other';
+    default:
+      return 'other';
+  }
 }
 
 /** `{name}` を値で置き換える。値が無い名前はそのまま残す（欠けに気づけるように） */
