@@ -1,0 +1,701 @@
+/**
+ * 訳先・訳元・翻訳の要否の純粋関数（`translation-plan-core.ts`・GX-09 U2・設計書 §4-1〜§4-3・§6-1・§6-5・§6-8）。
+ *
+ * 守ること：
+ * - 表示 ja × 今の7通貨（legacy）は、今の動き（`translation-languages.ts` の表・`resolveSourceLanguageForText`）と1つも違わない
+ * - 訳元と訳先が同じ言語の要求を作らない（INV-GX09-07）。端末の識別子の形でも
+ * - 自分の言語の看板を別の言語として訳さない（0組）。訳すべき別の現地の言語を落とす組は14組で、すべて「現地の言語を選ぶ」の案内が出る。
+ *   推定で訳す組は76組。現地の言語を選べば（U8）どちらも0
+ * - 表は期待値をテストの中に文字どおり書く（コードの表を写して比べるだけにしない）
+ */
+import { deepEqual, equal, ok, notEqual } from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { register } from 'node:module';
+import { test } from 'node:test';
+
+globalThis.__DEV__ = false;
+register('./proplus/ts-resolve-hook.mjs', import.meta.url);
+const core = await import('./translation-plan-core.ts');
+const { CURRENCY_CODES, LEGACY_CURRENCY_CODES } = await import('../constants/currencies.ts');
+const { APP_LANGUAGES } = await import('../i18n/i18n-core.ts');
+const { getTranslationSourceLanguage } = await import('../config/translation-languages.ts');
+const { getOcrLanguagesForCurrency } = await import('../config/ocr-languages.ts');
+const { detectDominantScript, resolveSourceLanguageForText } = await import('./live-text-core.ts');
+
+const {
+  CURRENCY_LOCAL_LANGUAGES,
+  LEGACY_JA_SOURCE,
+  OCR_LANGUAGE_SCRIPTS,
+  detectLineScript,
+  scriptOfLocalLanguage,
+  ocrReadableScripts,
+  fromDeviceIdentifier,
+  toDeviceIdentifier,
+  nativeLanguageId,
+  resolveTranslationTarget,
+  unsupportedCause,
+  resolveTranslationPlan,
+  scriptSource,
+  resolveLineSource,
+  scriptsOf,
+  needsTranslation,
+  primarySource,
+  offersLocalLanguageChoice,
+  memoSourceGroups,
+} = core;
+
+const SEVEN = [...LEGACY_CURRENCY_CODES];
+const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '');
+const cp = (code) => String.fromCharCode(code);
+
+/** 端末の一覧の見本5つ（§6-5）＋ null・空 */
+const DEVICE_LISTS = {
+  jpDefault: ['ar', 'zh', 'zh-TW', 'nl', 'en', 'en-GB', 'fr', 'de', 'hi', 'id', 'it', 'ja', 'ko', 'pl', 'pt', 'ru', 'es', 'th', 'tr', 'uk', 'vi'],
+  noThai: ['zh-TW', 'zh', 'en', 'ja', 'ko', 'pt', 'es'],
+  regional: ['zh-Hans', 'zh-Hant', 'en-US', 'en-GB', 'ja', 'pt-BR', 'fr-CA', 'es-MX'],
+  hkCn: ['zh-HK', 'zh-CN', 'en'],
+  sgMo: ['zh-SG', 'zh-MO', 'pt-PT', 'de'],
+};
+const LISTS = [null, [], ...Object.values(DEVICE_LISTS)];
+
+/** 文字種ごとの代表の文（none は数字だけ） */
+const SAMPLE_BY_SCRIPT = {
+  hangul: '떡볶이',
+  thai: 'ราคาปกติ',
+  kana: 'チーズ',
+  han: '會員價',
+  latin: 'CHEESE',
+  cyrillic: 'Сыр',
+  arabic: 'مرحبا',
+  hebrew: 'שלום',
+  devanagari: 'नमस्ते',
+  greek: 'Τυρί',
+  none: '12.50',
+};
+
+const planFor = (local, display, supported = null, chosen = null) => {
+  const target = resolveTranslationTarget(display, supported);
+  return target == null ? null : resolveTranslationPlan(local, target.language, chosen);
+};
+
+// ─── 表 ───────────────────────────────────────────────────────────────────────────
+
+test('表 CURRENCY_LOCAL_LANGUAGES：33通貨すべて・§4-1 の表と同じ値と並び（期待値をここに書く）', () => {
+  const EXPECTED = {
+    USD: ['en'], KRW: ['ko'], TWD: ['zh-Hant'], THB: ['th'], EUR: ['fr', 'es', 'it', 'de', 'nl', 'pt'], GBP: ['en'], JPY: ['ja'],
+    AED: ['ar', 'en'], AUD: ['en'], BRL: ['pt'], CAD: ['en', 'fr'], CHF: ['de', 'fr', 'it'], CNY: ['zh-Hans'], CZK: ['cs'], DKK: ['da'],
+    EGP: ['ar'], HKD: ['zh-Hant', 'en'], HUF: ['hu'], IDR: ['id'], ILS: ['he'], INR: ['en', 'hi'], MXN: ['es'], MYR: ['en', 'ms', 'zh-Hans'],
+    NOK: ['nb'], NZD: ['en'], PHP: ['en', 'fil'], PLN: ['pl'], SAR: ['ar'], SEK: ['sv'], SGD: ['en', 'zh-Hans', 'ms'], TRY: ['tr'],
+    VND: ['vi'], ZAR: ['en', 'af'],
+  };
+  equal(CURRENCY_CODES.length, 33);
+  deepEqual(Object.keys(CURRENCY_LOCAL_LANGUAGES).sort(), [...CURRENCY_CODES].sort());
+  for (const code of CURRENCY_CODES) deepEqual([...CURRENCY_LOCAL_LANGUAGES[code]], EXPECTED[code], code);
+  deepEqual(Object.keys(EXPECTED).sort(), [...CURRENCY_CODES].sort());
+});
+
+test('LEGACY_JA_SOURCE：今の translation-languages.ts の値と同じ（凍結した写しと、今の関数の両方と比べる）', () => {
+  const FROZEN = { USD: 'en', GBP: 'en', EUR: 'en', KRW: 'ko', TWD: 'zh-Hant', THB: 'th', JPY: null };
+  deepEqual({ ...LEGACY_JA_SOURCE }, FROZEN);
+  equal(SEVEN.length, 7);
+  for (const code of SEVEN) equal(LEGACY_JA_SOURCE[code], getTranslationSourceLanguage(code), code);
+  // 今のソースの表にも同じ値（写しが今の動きとずれたら、ここで分かる）
+  const src = read('../config/translation-languages.ts');
+  for (const [code, value] of Object.entries(FROZEN)) {
+    ok(new RegExp(`\\b${code}: ${value == null ? 'null' : `'${value}'`},`).test(src), `translation-languages.ts の ${code}`);
+  }
+  // 26通貨は今は null（旧い表に無い）。新しい表では訳元を持つ
+  for (const code of CURRENCY_CODES.filter((c) => !SEVEN.includes(c))) equal(getTranslationSourceLanguage(code), null, code);
+});
+
+// ─── 文字種 ───────────────────────────────────────────────────────────────────────
+
+test('detectLineScript：今の detectDominantScript と、新しい4つの文字種を持たない文で同じ。新しい文字種は拾う。none は数字・記号だけ', () => {
+  const OLD_SAMPLES = ['CHEESE', '떡볶이', 'ราคาปกติ', '會員價', '会员价', '本日特売', 'チーズ', '$12.50', '', 'Сыр', 'Fromage frais', 'SALE 특가', '牛肉麺 Beef', '12.50', '１２', 'ｱｲｳ', 'abc 漢字 漢字', 'Menü 12,50 €', 'Crème brûlée'];
+  for (const text of OLD_SAMPLES) equal(detectLineScript(text), detectDominantScript(text), JSON.stringify(text));
+  for (const [script, text] of Object.entries(SAMPLE_BY_SCRIPT)) equal(detectLineScript(text), script, script);
+  // 混ざった行は数の多い方（同数は並びの先。かなは1文字でも kana）
+  equal(detectLineScript('Salad مرحبا بك'), 'arabic');
+  equal(detectLineScript('SALAD نص'), 'latin');
+  equal(detectLineScript('שלום Menu'), 'latin');
+  equal(detectLineScript('ラーメン 拉麺'), 'kana');
+  equal(detectLineScript('  '), 'none');
+});
+
+test('scriptOfLocalLanguage：§4-3 の対応（ja は kana・zh-* は han・表に無い言語は latin）', () => {
+  const EXPECTED = { ko: 'hangul', th: 'thai', ja: 'kana', 'zh-Hans': 'han', 'zh-Hant': 'han', ru: 'cyrillic', uk: 'cyrillic', bg: 'cyrillic', ar: 'arabic', he: 'hebrew', hi: 'devanagari', el: 'greek', en: 'latin', fr: 'latin', ms: 'latin', fil: 'latin', af: 'latin', nb: 'latin', vi: 'latin', id: 'latin' };
+  for (const [code, script] of Object.entries(EXPECTED)) equal(scriptOfLocalLanguage(code), script, code);
+});
+
+test('OCR が読む文字種：7通貨は専用の言語＋en-US・26通貨は en-US（ラテン文字）だけ。表に無い OCR の言語は言語の部分から引く', () => {
+  const EXPECTED = { USD: ['latin'], GBP: ['latin'], EUR: ['latin'], JPY: ['han', 'kana', 'latin'], KRW: ['hangul', 'latin'], TWD: ['han', 'latin'], THB: ['latin', 'thai'] };
+  for (const [code, scripts] of Object.entries(EXPECTED)) deepEqual([...ocrReadableScripts(code)].sort(), scripts, code);
+  for (const code of CURRENCY_CODES.filter((c) => !SEVEN.includes(c))) deepEqual([...ocrReadableScripts(code)], ['latin'], code);
+  deepEqual(Object.keys(OCR_LANGUAGE_SCRIPTS).sort(), ['en-US', 'ja-JP', 'ko-KR', 'th-TH', 'zh-Hans', 'zh-Hant']);
+  // 今の OCR の表のすべての言語が、この表にある（表に無い言語を足したら、ここで気づく）
+  for (const code of CURRENCY_CODES) for (const language of getOcrLanguagesForCurrency(code)) ok(language in OCR_LANGUAGE_SCRIPTS, `${code}:${language}`);
+});
+
+// ─── 端末の識別子 ─────────────────────────────────────────────────────────────────
+
+test('fromDeviceIdentifier：§4-2 の写しの表の全行。zh は表だけ（前方一致しない）・表に無い zh-* は null・zh-TW は zh-Hans に写らない', () => {
+  for (const id of ['zh-Hant', 'zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant-TW', 'zh-Hant-HK']) equal(fromDeviceIdentifier(id), 'zh-Hant', id);
+  for (const id of ['zh-Hans', 'zh-CN', 'zh-SG', 'zh-Hans-CN', 'zh']) equal(fromDeviceIdentifier(id), 'zh-Hans', id);
+  for (const id of ['zh-XX', 'zh-Latn', 'zh-Hant-XX', 'zh-yue']) equal(fromDeviceIdentifier(id), null, id);
+  for (const id of ['pt', 'pt-BR', 'pt-PT']) equal(fromDeviceIdentifier(id), 'pt', id);
+  const REST = { 'en-GB': 'en', 'en-US': 'en', 'es-MX': 'es', 'fr-CA': 'fr', ja: 'ja', JA: 'ja', de: 'de', fil: 'fil', nb: 'nb', 'zh_TW': 'zh-Hant', ' en ': 'en' };
+  for (const [id, expected] of Object.entries(REST)) equal(fromDeviceIdentifier(id), expected, id);
+  for (const bad of ['', '  ', '-', undefined, null, 12]) equal(fromDeviceIdentifier(bad), null, String(bad));
+});
+
+test('toDeviceIdentifier・nativeLanguageId：一覧の順で最初に写る物・一覧が null か空ならコードそのもの・一覧に無ければ null（native は黙って落とさずコードそのもの）', () => {
+  equal(toDeviceIdentifier('zh-Hant', ['zh', 'zh-TW', 'en']), 'zh-TW');
+  equal(toDeviceIdentifier('zh-Hans', ['zh-TW', 'zh', 'en']), 'zh');
+  equal(toDeviceIdentifier('zh-Hans', ['zh-HK', 'zh-CN', 'en']), 'zh-CN');
+  equal(toDeviceIdentifier('pt', ['en', 'pt-BR']), 'pt-BR');
+  equal(toDeviceIdentifier('en', ['en-GB', 'en']), 'en-GB');
+  equal(toDeviceIdentifier('th', ['en', 'ja']), null);
+  equal(toDeviceIdentifier('zh-Hans', ['zh-TW']), null);
+  equal(toDeviceIdentifier('th', null), 'th');
+  equal(toDeviceIdentifier('th', []), 'th');
+  equal(nativeLanguageId('th', ['en']), 'th');
+  equal(nativeLanguageId('zh-Hant', ['zh', 'zh-TW']), 'zh-TW');
+  equal(nativeLanguageId('en', null), 'en');
+});
+
+test('resolveTranslationTarget：§4-2 の表の全行', () => {
+  const ROWS = [
+    // [表示, 端末の一覧, 戻り値]
+    ['ja', null, ['ja', 'ja', null]],
+    ['ja', [], ['ja', 'ja', null]],
+    ['ja', ['de'], ['ja', 'ja', null]],
+    ['ja', ['en', 'ko'], ['ja', 'ja', null]],
+    ['en', null, ['en', 'en', null]],
+    ['pt', [], ['pt', 'pt', null]],
+    ['ko', ['en', 'ko', 'ja'], ['ko', 'ko', null]],
+    ['zh-Hant', ['zh', 'zh-TW', 'en'], ['zh-Hant', 'zh-TW', null]],
+    ['zh-Hans', ['zh-TW', 'zh', 'en'], ['zh-Hans', 'zh', null]],
+    ['zh-Hans', ['zh-HK', 'zh-CN', 'en'], ['zh-Hans', 'zh-CN', null]],
+    ['zh-Hant', ['zh-SG', 'zh-MO', 'pt-PT'], ['zh-Hant', 'zh-MO', null]],
+    ['pt', ['en', 'pt-BR'], ['pt', 'pt-BR', null]],
+    ['es', ['zh-Hans', 'en-US', 'es-MX'], ['es', 'es-MX', null]],
+    ['th', ['zh-TW', 'zh', 'en', 'ja', 'ko', 'pt', 'es'], ['en', 'en', 'th']],
+    ['id', ['ja', 'ko'], null],
+    ['en', ['zh-SG', 'zh-MO', 'pt-PT', 'de'], null],
+  ];
+  for (const [display, supported, expected] of ROWS) {
+    const got = resolveTranslationTarget(display, supported);
+    const shown = got == null ? null : [got.language, got.deviceId, got.fallbackFrom];
+    deepEqual(shown, expected, `${display} ${JSON.stringify(supported)}`);
+  }
+  // ja は supported を見ない（iOS 18 未満・取得の失敗でも今の ja の動きを変えない）
+  for (const list of LISTS) deepEqual(resolveTranslationTarget('ja', list), { language: 'ja', deviceId: 'ja', fallbackFrom: null });
+});
+
+test('resolveTranslationTarget：13表示言語 × 端末の一覧7つで、訳先は表示言語か英語か null。ja 以外で一覧に表示言語も英語も無ければ null', () => {
+  let total = 0;
+  let fallback = 0;
+  let none = 0;
+  for (const display of APP_LANGUAGES) {
+    for (const list of LISTS) {
+      total += 1;
+      const got = resolveTranslationTarget(display, list);
+      if (got == null) {
+        none += 1;
+        ok(display !== 'ja' && list != null && list.length > 0, `${display} ${JSON.stringify(list)}`);
+        continue;
+      }
+      if (got.fallbackFrom != null) {
+        fallback += 1;
+        equal(got.language, 'en');
+        notEqual(display, 'en');
+        equal(got.fallbackFrom, display);
+      } else {
+        equal(got.language, display);
+      }
+      // deviceId は一覧の識別子そのもの（一覧が無い時は表示言語）
+      if (list != null && list.length > 0 && display !== 'ja') ok(list.includes(got.deviceId), got.deviceId);
+      // 訳先に写る識別子は、正規化して訳先と同じ
+      if (display !== 'ja') equal(fromDeviceIdentifier(got.deviceId) ?? got.deviceId, got.language);
+    }
+  }
+  equal(total, 13 * 7);
+  console.log(`訳先 ${total} 組：英語へ切り替え ${fallback}・翻訳しない ${none}`);
+  ok(fallback > 0 && none > 0);
+});
+
+test('unsupportedCause：一覧が null・空→unknown／訳元だけ無い→source／訳先だけ無い→target／両方ある→pair', () => {
+  equal(unsupportedCause('th', 'en', null), 'unknown');
+  equal(unsupportedCause('th', 'en', []), 'unknown');
+  equal(unsupportedCause('th', 'en', ['en', 'ja']), 'source');
+  equal(unsupportedCause('en', 'th', ['en', 'ja']), 'target');
+  equal(unsupportedCause('th', 'ko', ['en', 'ja']), 'source');
+  equal(unsupportedCause('th', 'en', ['th', 'en']), 'pair');
+  equal(unsupportedCause('zh-Hant', 'en', ['zh', 'en']), 'source');
+  equal(unsupportedCause('zh-Hant', 'en', ['zh-TW', 'en']), 'pair');
+});
+
+// ─── 訳元の規則 ───────────────────────────────────────────────────────────────────
+
+const EUR = ['fr', 'es', 'it', 'de', 'nl', 'pt'];
+
+test('scriptSource：§4-3 の入出力の表の全行', () => {
+  const ROWS = [
+    // [languages, target, script, chosen, 戻り値]
+    [EUR, 'en', 'latin', null, 'fr'],
+    [EUR, 'de', 'latin', null, null],
+    [EUR, 'fr', 'latin', null, null],
+    [EUR, 'de', 'latin', 'it', 'it'],
+    [EUR, 'de', 'latin', 'de', null],
+    [EUR, 'en', 'hangul', null, 'ko'],
+    [EUR, 'ko', 'hangul', null, null],
+    [['en', 'fr'], 'en', 'latin', null, null],
+    [['en', 'fr'], 'en', 'latin', 'fr', 'fr'],
+    [['en', 'fr'], 'fr', 'latin', null, null],
+    [['en', 'fr'], 'ja', 'latin', null, 'en'],
+    [['en', 'zh-Hans', 'ms'], 'en', 'han', null, 'zh-Hans'],
+    [['en', 'zh-Hans', 'ms'], 'en', 'latin', null, null],
+    [['en', 'zh-Hans', 'ms'], 'en', 'latin', 'ms', 'ms'],
+    [['en', 'zh-Hans', 'ms'], 'en', 'han', 'ms', 'zh-Hans'],
+    [['en', 'zh-Hans', 'ms'], 'zh-Hans', 'han', null, null],
+    [['ja'], 'en', 'kana', null, 'ja'],
+    [['ja'], 'en', 'han', null, 'ja'],
+    [['ja'], 'en', 'latin', null, null],
+    [['ja'], 'ko', 'latin', null, 'en'],
+    [['zh-Hant', 'en'], 'en', 'han', null, 'zh-Hant'],
+    [['zh-Hant', 'en'], 'en', 'latin', null, null],
+    [['de', 'fr', 'it'], 'de', 'latin', null, null],
+    [['de', 'fr', 'it'], 'ja', 'latin', null, 'de'],
+    [['de', 'fr', 'it'], 'fr', 'latin', 'de', 'de'],
+    [['ar', 'en'], 'en', 'arabic', null, 'ar'],
+    [['ar', 'en'], 'en', 'latin', null, null],
+    [['en', 'hi'], 'en', 'devanagari', null, 'hi'],
+  ];
+  for (const [languages, target, script, chosen, expected] of ROWS) {
+    equal(scriptSource(script, languages, target, chosen), expected, `${languages.join(',')} → ${target} ${script} chosen=${chosen}`);
+  }
+  // none は常に null（①）
+  for (const chosen of [null, 'en', 'ko']) for (const target of ['en', 'ja']) equal(scriptSource('none', EUR, target, chosen), null);
+  // 漢字の行で chosen が ja なら ja（②）。かなの行も
+  equal(scriptSource('han', ['zh-Hans'], 'en', 'ja'), 'ja');
+  equal(scriptSource('kana', ['zh-Hans'], 'en', 'ja'), 'ja');
+  equal(scriptSource('han', ['zh-Hans'], 'ja', 'ja'), null);
+  // 文字種の既定（⑥）
+  equal(scriptSource('thai', ['en'], 'en', null), 'th');
+  equal(scriptSource('thai', ['en'], 'th', null), null);
+  equal(scriptSource('kana', ['en'], 'en', null), 'ja');
+  equal(scriptSource('han', ['en'], 'ja', null), null);
+  equal(scriptSource('cyrillic', ['en'], 'ja', null), null);
+  equal(scriptSource('arabic', ['en'], 'ja', null), null);
+});
+
+test('resolveTranslationPlan・needsTranslation・primarySource・offersLocalLanguageChoice：§4-3 の入出力の表の全行', () => {
+  const ROWS = [
+    // [local, 訳先, kind, languages（general）, needs, primary, 案内]
+    ['JPY', 'ja', 'legacy', null, false, null, false],
+    ['USD', 'ja', 'legacy', null, true, 'en', false],
+    ['EUR', 'ja', 'legacy', null, true, 'en', false],
+    ['TWD', 'ja', 'legacy', null, true, 'zh-Hant', false],
+    ['CHF', 'ja', 'general', ['de', 'fr', 'it'], true, 'de', false],
+    ['CNY', 'ja', 'general', ['zh-Hans'], false, 'zh-Hans', false],
+    ['JPY', 'en', 'general', ['ja'], true, 'ja', false],
+    ['USD', 'en', 'general', ['en'], false, null, false],
+    ['GBP', 'en', 'general', ['en'], false, null, false],
+    ['EUR', 'en', 'general', EUR, true, 'fr', false],
+    ['CAD', 'en', 'general', ['en', 'fr'], false, null, true],
+    ['SGD', 'en', 'general', ['en', 'zh-Hans', 'ms'], false, 'zh-Hans', true],
+    ['HKD', 'en', 'general', ['zh-Hant', 'en'], false, 'zh-Hant', false],
+    ['INR', 'en', 'general', ['en', 'hi'], false, 'hi', false],
+    ['MYR', 'en', 'general', ['en', 'ms', 'zh-Hans'], false, 'zh-Hans', true],
+    ['KRW', 'ko', 'general', ['ko'], false, null, false],
+    ['EUR', 'de', 'general', EUR, false, null, true],
+    ['EUR', 'fr', 'general', EUR, false, null, true],
+    ['CHF', 'de', 'general', ['de', 'fr', 'it'], false, null, true],
+    ['TWD', 'zh-Hans', 'general', ['zh-Hant'], true, 'zh-Hant', false],
+    ['TWD', 'zh-Hant', 'general', ['zh-Hant'], false, null, false],
+  ];
+  for (const [local, target, kind, languages, needs, primary, offers] of ROWS) {
+    const plan = resolveTranslationPlan(local, target);
+    const label = `${local}/${target}`;
+    equal(plan.kind, kind, label);
+    if (kind === 'general') deepEqual([...plan.languages], languages, label);
+    equal(needsTranslation(plan), needs, `${label} needs`);
+    equal(primarySource(plan), primary, `${label} primary`);
+    equal(offersLocalLanguageChoice(plan), offers, `${label} offers`);
+  }
+});
+
+test('§2-3 の表（#1〜#29）の翻訳に関する列：表示言語 × L → 要否・主な訳元・案内', () => {
+  const ROWS = [
+    // [#, 表示, L, 要否, 主な訳元, 案内]
+    [1, 'ja', 'JPY', false, null, false],
+    [2, 'ja', 'USD', true, 'en', false],
+    [3, 'ja', 'EUR', true, 'en', false],
+    [4, 'ja', 'CHF', true, 'de', false],
+    [5, 'ja', 'JPY', false, null, false],
+    [6, 'ja', 'USD', true, 'en', false],
+    [7, 'en', 'EUR', true, 'fr', false],
+    [8, 'en', 'USD', false, null, false],
+    [9, 'en', 'USD', false, null, false],
+    [10, 'en', 'JPY', true, 'ja', false],
+    [11, 'en', 'CAD', false, null, true],
+    [12, 'en', 'SGD', false, 'zh-Hans', true],
+    [13, 'en', 'HKD', false, 'zh-Hant', false],
+    [14, 'ko', 'KRW', false, null, false],
+    [15, 'ko', 'JPY', true, 'ja', false],
+    [16, 'de', 'EUR', false, null, true],
+    [17, 'de', 'CHF', false, null, true],
+    [18, 'fr', 'EUR', false, null, true],
+    [19, 'zh-Hant', 'TWD', false, null, false],
+    [20, 'zh-Hans', 'TWD', true, 'zh-Hant', false],
+    [21, 'th', 'THB', false, null, false],
+    [22, 'id', 'SGD', true, 'en', false],
+    [23, 'pt', 'EUR', false, null, true],
+    [24, 'ja', 'USD', true, 'en', false],
+    [25, 'ja', 'JPY', false, null, false],
+    [26, 'ja', 'CNY', false, 'zh-Hans', false],
+    [27, 'en', 'INR', false, 'hi', false],
+    [28, 'es', 'EUR', false, null, true],
+    [29, 'fr', 'CAD', false, null, true],
+  ];
+  equal(ROWS.length, 29);
+  for (const [n, display, local, needs, primary, offers] of ROWS) {
+    const plan = planFor(local, display);
+    equal(needsTranslation(plan), needs, `#${n} needs`);
+    equal(primarySource(plan), primary, `#${n} primary`);
+    equal(offersLocalLanguageChoice(plan), offers, `#${n} offers`);
+  }
+});
+
+test('resolveLineSource：general は文字種の規則・legacy は今の resolveSourceLanguageForText をそのまま（primary が null なら null）', () => {
+  const eurEn = resolveTranslationPlan('EUR', 'en');
+  equal(resolveLineSource('CHEESE', eurEn), 'fr');
+  equal(resolveLineSource('떡볶이', eurEn), 'ko');
+  equal(resolveLineSource('12.50', eurEn), null);
+  const eurDe = resolveTranslationPlan('EUR', 'de');
+  equal(resolveLineSource('CHEESE', eurDe), null);
+  equal(resolveLineSource('떡볶이', eurDe), 'ko');
+  equal(resolveLineSource('CHEESE', resolveTranslationPlan('EUR', 'de', 'it')), 'it');
+  equal(resolveLineSource('Сыр', resolveTranslationPlan('EUR', 'en')), null);
+  const jpyEn = resolveTranslationPlan('JPY', 'en');
+  equal(resolveLineSource('チーズ', jpyEn), 'ja');
+  equal(resolveLineSource('牛肉麺', jpyEn), 'ja');
+  equal(resolveLineSource('CHEESE', jpyEn), null);
+  // legacy
+  const jaJpy = resolveTranslationPlan('JPY', 'ja');
+  equal(resolveLineSource('チーズ', jaJpy), null);
+  equal(resolveLineSource('CHEESE', jaJpy), null);
+  equal(resolveLineSource('떡볶이', jaJpy), null);
+  const jaUsd = resolveTranslationPlan('USD', 'ja');
+  equal(resolveLineSource('CHEESE', jaUsd), 'en');
+  equal(resolveLineSource('떡볶이', jaUsd), 'ko');
+  equal(resolveLineSource('チーズ', jaUsd), null);
+  // chosen は legacy では無視する
+  equal(resolveLineSource('CHEESE', resolveTranslationPlan('USD', 'ja', 'fr')), 'en');
+  deepEqual(resolveTranslationPlan('USD', 'ja', 'fr'), resolveTranslationPlan('USD', 'ja'));
+});
+
+test('scriptsOf：現地の言語（＋chosen）の文字種を languages の並びの順に重複なしで（ja はかなと漢字）', () => {
+  const g = (local, target, chosen = null) => resolveTranslationPlan(local, target, chosen);
+  deepEqual([...scriptsOf(g('EUR', 'en'))], ['latin']);
+  deepEqual([...scriptsOf(g('JPY', 'en'))], ['kana', 'han']);
+  deepEqual([...scriptsOf(g('SGD', 'en'))], ['latin', 'han']);
+  deepEqual([...scriptsOf(g('AED', 'en'))], ['arabic', 'latin']);
+  deepEqual([...scriptsOf(g('INR', 'en'))], ['latin', 'devanagari']);
+  deepEqual([...scriptsOf(g('USD', 'en', 'ko'))], ['latin', 'hangul']);
+  deepEqual([...scriptsOf(g('CNY', 'en'))], ['han']);
+});
+
+test('memoSourceGroups：§4-3 の例・legacy（全行1組・JPY は []）・要否が偽（[]）・訳元の無い行はどの組にも入らない・行の番号は元の並び', () => {
+  const LINES = ['チーズ', 'CHEESE', '牛肉', '떡볶이'];
+  deepEqual(memoSourceGroups(LINES, resolveTranslationPlan('JPY', 'en')), [{ source: 'ja', lineIndexes: [0, 2] }, { source: 'ko', lineIndexes: [3] }]);
+  deepEqual(memoSourceGroups(LINES, resolveTranslationPlan('JPY', 'ko')), [{ source: 'ja', lineIndexes: [0, 2] }, { source: 'en', lineIndexes: [1] }]);
+  deepEqual(memoSourceGroups(LINES, resolveTranslationPlan('SGD', 'en')), []);
+  // legacy：全行を primary の1組
+  deepEqual(memoSourceGroups(LINES, resolveTranslationPlan('USD', 'ja')), [{ source: 'en', lineIndexes: [0, 1, 2, 3] }]);
+  deepEqual(memoSourceGroups(LINES, resolveTranslationPlan('KRW', 'ja')), [{ source: 'ko', lineIndexes: [0, 1, 2, 3] }]);
+  deepEqual(memoSourceGroups(LINES, resolveTranslationPlan('JPY', 'ja')), []);
+  deepEqual(memoSourceGroups([], resolveTranslationPlan('USD', 'ja')), []);
+  deepEqual(memoSourceGroups([], resolveTranslationPlan('JPY', 'en')), []);
+  // 最初に出た訳元の順・訳元の無い行は入らない
+  deepEqual(memoSourceGroups(['12.50', '떡볶이', 'チーズ', '', '김밥'], resolveTranslationPlan('JPY', 'en')), [{ source: 'ko', lineIndexes: [1, 4] }, { source: 'ja', lineIndexes: [2] }]);
+  // 要否が真の組すべてで、組の行の番号は重ならず、各行の resolveLineSource と一致する
+  for (const local of CURRENCY_CODES) {
+    for (const display of APP_LANGUAGES) {
+      const plan = planFor(local, display);
+      const lines = Object.values(SAMPLE_BY_SCRIPT);
+      const groups = memoSourceGroups(lines, plan);
+      if (!needsTranslation(plan)) {
+        deepEqual(groups, [], `${display}×${local}`);
+        continue;
+      }
+      if (plan.kind === 'legacy') {
+        deepEqual(groups, [{ source: plan.primary, lineIndexes: lines.map((_, index) => index) }], `${display}×${local}`);
+        continue;
+      }
+      const seen = new Set();
+      for (const group of groups) {
+        for (const index of group.lineIndexes) {
+          ok(!seen.has(index));
+          seen.add(index);
+          equal(resolveLineSource(lines[index], plan), group.source);
+        }
+      }
+      const expectedCount = lines.filter((text) => resolveLineSource(text, plan) != null).length;
+      equal(seen.size, expectedCount, `${display}×${local}`);
+    }
+  }
+});
+
+// ─── 全組の性質 ───────────────────────────────────────────────────────────────────
+
+test('plan が legacy ⇔ 表示 ja かつ L が今の7通貨（13 × 33）。legacy の primary は LEGACY_JA_SOURCE', () => {
+  let legacy = 0;
+  for (const display of APP_LANGUAGES) {
+    for (const local of CURRENCY_CODES) {
+      const plan = planFor(local, display);
+      const expected = display === 'ja' && SEVEN.includes(local);
+      equal(plan.kind === 'legacy', expected, `${display}×${local}`);
+      if (expected) {
+        legacy += 1;
+        equal(plan.primary, LEGACY_JA_SOURCE[local]);
+        equal(plan.target, 'ja');
+      }
+    }
+  }
+  equal(legacy, 7);
+});
+
+test('INV-GX09-07：訳元は訳先と同じ言語にならない（13表示言語 × 端末の一覧7つ × 33通貨 × 文字種11 × chosen（なし・表の各言語））', () => {
+  let combos = 0;
+  for (const display of APP_LANGUAGES) {
+    for (const list of LISTS) {
+      const target = resolveTranslationTarget(display, list);
+      if (target == null) continue;
+      for (const local of CURRENCY_CODES) {
+        const languages = CURRENCY_LOCAL_LANGUAGES[local];
+        for (const chosen of [null, ...languages]) {
+          const plan = resolveTranslationPlan(local, target.language, chosen);
+          const sources = [primarySource(plan)];
+          for (const text of Object.values(SAMPLE_BY_SCRIPT)) sources.push(resolveLineSource(text, plan));
+          for (const source of sources) {
+            combos += 1;
+            if (source != null) {
+              notEqual(source, target.language, `${display} ${JSON.stringify(list)} ${local} chosen=${chosen}`);
+              // 端末の識別子の形でも同じにならない（正規化すると訳先と同じ言語になる識別子を訳元に渡さない）
+              const sourceDevice = nativeLanguageId(source, list);
+              notEqual(fromDeviceIdentifier(sourceDevice) ?? sourceDevice, target.language);
+            }
+          }
+        }
+      }
+    }
+  }
+  console.log(`INV-GX09-07：${combos} 組で訳元＝訳先 0`);
+  ok(combos > 50000);
+});
+
+/** 計画の全組（表示言語 × L。legacy を除く）と、その旅行の OCR が読む文字種・言語ごとの文字種 */
+function generalPairs() {
+  const out = [];
+  for (const display of APP_LANGUAGES) {
+    for (const local of CURRENCY_CODES) {
+      const plan = resolveTranslationPlan(local, display);
+      if (plan.kind === 'general') out.push({ display, local, plan });
+    }
+  }
+  return out;
+}
+
+test('自分の言語の看板を別の言語として訳さない：訳先が現地の言語に入る時、その文字種の行（OCR が読む）は訳元 null（0組）。現地の言語を選んだ時も訳元は選んだ言語か null', () => {
+  let checked = 0;
+  const wrongNoChoice = [];
+  const wrongWithChoice = [];
+  for (const { display, local, plan } of generalPairs()) {
+    if (!plan.languages.includes(plan.target)) continue;
+    const script = scriptOfLocalLanguage(plan.target);
+    if (!plan.readableScripts.has(script)) continue;
+    checked += 1;
+    const source = resolveLineSource(SAMPLE_BY_SCRIPT[script], plan);
+    if (source != null) wrongNoChoice.push(`${display}×${local}→${source}`);
+    for (const chosen of plan.languages) {
+      const chosenPlan = resolveTranslationPlan(local, plan.target, chosen);
+      const got = resolveLineSource(SAMPLE_BY_SCRIPT[script], chosenPlan);
+      // 同じ文字種の chosen を選んだ時は chosen（訳先と同じなら null）。違う文字種を選んだ時は表のまま
+      if (scriptOfLocalLanguage(chosen) === script && got !== (chosen === plan.target ? null : chosen)) wrongWithChoice.push(`${display}×${local} chosen=${chosen}→${got}`);
+    }
+  }
+  deepEqual(wrongNoChoice, []);
+  deepEqual(wrongWithChoice, []);
+  console.log(`自分の言語の看板を別の言語として訳す組：${checked} 組を確認・0`);
+  ok(checked > 20);
+});
+
+const PAIRS = generalPairs();
+
+test('訳すべき別の現地の言語の行を落とす組は14組（現地の言語を選んでいない時）。14組すべてで「現地の言語を選ぶ」の案内が出る。選べば0', () => {
+  const dropped = [];
+  for (const { display, local, plan } of PAIRS) {
+    let isDropped = false;
+    for (const language of plan.languages) {
+      if (language === plan.target) continue;
+      const script = scriptOfLocalLanguage(language);
+      if (!plan.readableScripts.has(script)) continue;
+      if (resolveLineSource(SAMPLE_BY_SCRIPT[script], plan) == null) isDropped = true;
+    }
+    if (isDropped) {
+      dropped.push(`${display}×${local}`);
+      ok(offersLocalLanguageChoice(plan), `${display}×${local} の案内`);
+    }
+  }
+  deepEqual(dropped.sort(), [
+    'de×CHF', 'de×EUR', 'en×CAD', 'en×MYR', 'en×PHP', 'en×SGD', 'en×ZAR', 'es×EUR', 'fr×CAD', 'fr×CHF', 'fr×EUR', 'it×CHF', 'it×EUR', 'pt×EUR',
+  ].sort());
+  // 案内が出る組は、この14組と同じ（13×33の全組。表示 ja では0）
+  const offers = [];
+  for (const display of APP_LANGUAGES) for (const local of CURRENCY_CODES) if (offersLocalLanguageChoice(planFor(local, display))) offers.push(`${display}×${local}`);
+  deepEqual(offers.sort(), dropped.sort());
+  ok(!offers.some((pair) => pair.startsWith('ja×')));
+  // U8 で実際の現地の言語を選べば、その言語の行は選んだ言語として訳す（落とす組0・誤った訳元0）
+  let withChoice = 0;
+  const bad = [];
+  for (const { display, local, plan } of PAIRS) {
+    for (const chosen of plan.languages) {
+      const script = scriptOfLocalLanguage(chosen);
+      if (!plan.readableScripts.has(script)) continue;
+      withChoice += 1;
+      const got = resolveLineSource(SAMPLE_BY_SCRIPT[script], resolveTranslationPlan(local, plan.target, chosen));
+      if (got !== (chosen === plan.target ? null : chosen)) bad.push(`${display}×${local} chosen=${chosen}→${got}`);
+    }
+  }
+  deepEqual(bad, []);
+  ok(withChoice > 100);
+});
+
+test('推定で訳す組（同じ文字種の現地の言語が2つ以上あり、表示言語は入らない）は76組。表の先頭の言語として訳す。選べば0', () => {
+  const guessed = [];
+  for (const { display, local, plan } of PAIRS) {
+    for (const script of plan.readableScripts) {
+      const same = plan.languages.filter((language) => scriptOfLocalLanguage(language) === script);
+      if (same.length >= 2 && !same.includes(plan.target)) {
+        const source = resolveLineSource(SAMPLE_BY_SCRIPT[script], plan);
+        equal(source, same[0], `${display}×${local}`);
+        guessed.push(`${display}×${local}`);
+        break;
+      }
+    }
+  }
+  equal(guessed.length, 76);
+  const byLocal = {};
+  for (const pair of guessed) byLocal[pair.split('×')[1]] = (byLocal[pair.split('×')[1]] ?? 0) + 1;
+  deepEqual(byLocal, { EUR: 7, CHF: 10, CAD: 11, MYR: 12, PHP: 12, SGD: 12, ZAR: 12 });
+});
+
+test('要否の規則：真 ⇔ 現地の言語の文字種のうち OCR が読む文字種のどれかで訳元がある。要否が偽ならメモの組は []・真なら少なくとも1つの文字種で組ができる（13 × 33）', () => {
+  let trueCount = 0;
+  let falseCount = 0;
+  for (const display of APP_LANGUAGES) {
+    for (const local of CURRENCY_CODES) {
+      const plan = planFor(local, display);
+      const needs = needsTranslation(plan);
+      if (needs) trueCount += 1;
+      else falseCount += 1;
+      if (plan.kind === 'legacy') {
+        equal(needs, plan.primary != null);
+        continue;
+      }
+      const independent = [...plan.readableScripts].some((script) => scriptsOf(plan).includes(script) && resolveLineSource(SAMPLE_BY_SCRIPT[script], plan) != null);
+      equal(needs, independent, `${display}×${local}`);
+      if (needs) ok(memoSourceGroups(Object.values(SAMPLE_BY_SCRIPT), plan).length > 0, `${display}×${local}`);
+      else deepEqual(memoSourceGroups(Object.values(SAMPLE_BY_SCRIPT), plan), []);
+    }
+  }
+  equal(trueCount + falseCount, 13 * 33);
+  console.log(`翻訳が要る組 ${trueCount}・要らない組 ${falseCount}（13×33）`);
+});
+
+test('表示 ja × 今の7通貨（legacy）：訳先・要否・訳元・行ごとの訳元・メモの組が、今の式と同じ（7通貨 × 文の見本17 × 端末の一覧7つ）', () => {
+  const OLD_PRIMARY = { USD: 'en', GBP: 'en', EUR: 'en', KRW: 'ko', TWD: 'zh-Hant', THB: 'th', JPY: null };
+  const SENTENCES = ['CHEESE', '떡볶이', 'ราคาปกติ', '會員價', '会员价', '本日特売', 'チーズ', '$12.50', '', 'Сыр', 'Fromage frais', 'مرحبا', 'שלום', 'नमस्ते', 'Τυρί', 'SALE 특가', '牛肉麺 Beef'];
+  equal(SENTENCES.length, 17);
+  let combos = 0;
+  for (const local of SEVEN) {
+    for (const list of LISTS) {
+      const target = resolveTranslationTarget('ja', list);
+      deepEqual(target, { language: 'ja', deviceId: 'ja', fallbackFrom: null });
+      const plan = resolveTranslationPlan(local, target.language);
+      equal(plan.kind, 'legacy');
+      equal(needsTranslation(plan), OLD_PRIMARY[local] != null);
+      equal(primarySource(plan), OLD_PRIMARY[local]);
+      equal(offersLocalLanguageChoice(plan), false);
+      const oldGroups = OLD_PRIMARY[local] == null ? [] : [{ source: OLD_PRIMARY[local], lineIndexes: SENTENCES.map((_, i) => i) }];
+      deepEqual(memoSourceGroups(SENTENCES, plan), oldGroups, local);
+      for (const text of SENTENCES) {
+        combos += 1;
+        const oldSource = OLD_PRIMARY[local] == null ? null : resolveSourceLanguageForText(text, OLD_PRIMARY[local], 'ja');
+        equal(resolveLineSource(text, plan), oldSource, `${local} ${text}`);
+      }
+    }
+  }
+  equal(combos, 7 * 7 * 17);
+});
+
+test('案内：現地の言語を選んだ後は出さない（chosen あり）。その旅行の OCR が読まない文字種だけの組では出さない（合成の計画で確かめる）', () => {
+  // 14組すべてで、表の各言語を選ぶと案内が消える
+  let withChoice = 0;
+  for (const { plan } of PAIRS) {
+    if (!offersLocalLanguageChoice(plan)) continue;
+    for (const chosen of plan.languages) {
+      withChoice += 1;
+      equal(offersLocalLanguageChoice({ ...plan, chosen }), false, `${plan.local}/${plan.target} chosen=${chosen}`);
+    }
+  }
+  ok(withChoice > 30);
+  // 表には「同じ文字種の別の現地の言語が OCR の読まない文字種にある」組が無いので、合成の計画で OCR の条件を確かめる
+  const synthetic = (readable) => ({ kind: 'general', local: 'USD', languages: ['zh-Hans', 'zh-Hant'], target: 'zh-Hans', chosen: null, readableScripts: new Set(readable) });
+  equal(offersLocalLanguageChoice(synthetic(['latin'])), false, 'OCR が漢字を読まない');
+  equal(offersLocalLanguageChoice(synthetic(['han'])), true, 'OCR が漢字を読む');
+  equal(offersLocalLanguageChoice({ ...synthetic(['han']), target: 'en' }), false, '訳先が現地の言語に入らない');
+  equal(offersLocalLanguageChoice({ ...synthetic(['han']), languages: ['zh-Hans'] }), false, '同じ文字種の別の現地の言語が無い');
+});
+
+// ─── 配線・構造 ───────────────────────────────────────────────────────────────────
+
+const SRC = fileURLToPath(new URL('..', import.meta.url));
+function walk(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) walk(path, out);
+    else if (/\.(ts|tsx|mjs)$/.test(name)) out.push(path);
+  }
+  return out;
+}
+
+test('構造：translation-plan-core.ts は画面・hook・サービスを import しない（型と純粋な値だけ）・日本語の文字列を持たない・後読みの正規表現を使わない・非同期を持たない', () => {
+  const code = strip(read('./translation-plan-core.ts'));
+  const imports = [...code.matchAll(/^import (?:type )?[^;]*? from '([^']+)';/gm)].map((m) => m[1]);
+  deepEqual(imports.sort(), ['@/config/ocr-languages', '@/constants/currencies', '@/i18n/i18n-core', '@/lib/live-text-core']);
+  // 画面に出る文字列（引用符の中）に日本語を持たない。文字種の判定の正規表現の範囲は文字そのものでよい
+  const quoted = [...code.matchAll(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g)].map((m) => m[0]);
+  deepEqual(quoted.filter((text) => /[　-ヿ一-鿿＀-￯]/.test(text)), [], '引用符の中の日本語');
+  equal(/\(\?<[=!]/.test(code), false, '後読み');
+  equal(/\bawait\b|\bPromise\b|\basync\b/.test(code), false, '非同期');
+  equal(/\b(?:Intl|localStorage|fetch)\b/.test(code), false);
+  // legacy の行ごとの訳元は、今の関数をそのまま呼ぶ（general の規則で置き換えない）
+  ok(code.includes("resolveSourceLanguageForText(text, plan.primary, 'ja')"), 'legacy は今の関数');
+  equal((code.match(/resolveSourceLanguageForText\(/g) ?? []).length, 1);
+});
+
+test('U2 は画面につながない：translation-plan-core を呼ぶのはテストだけ（U4 で配線する）', () => {
+  const users = [];
+  for (const file of walk(SRC)) {
+    if (/\.test\.mjs$/.test(file) || file.endsWith('translation-plan-core.ts')) continue;
+    if (readFileSync(file, 'utf8').includes('translation-plan-core')) users.push(file);
+  }
+  deepEqual(users, []);
+});
+
+void cp;

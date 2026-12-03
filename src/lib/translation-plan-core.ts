@@ -1,0 +1,430 @@
+/**
+ * 訳先・訳元・翻訳の要否の純粋関数（GX-09 U2・設計書 §4-1〜§4-3・§2-2・§2-3）。
+ * 画面・hook・サービスの呼び出しは変えない（まだどこからも呼ばれない。U4 で配線する）。
+ *
+ * 守ること：
+ * - 訳元と訳先が同じ言語の要求を作らない（INV-GX09-07）。比べるのはアプリの言語コード（正規化済み）どうしだけ
+ * - 表示 ja × 今の7通貨（legacy）は、今の動きを1文字も変えない（`LEGACY_JA_SOURCE`・今の `resolveSourceLanguageForText`）
+ * - 自分の言語の看板を別の言語として訳さない。訳すべき別の現地の言語を落とす組は「現地の言語を選ぶ」の案内で補う
+ *
+ * このファイルが import するのは、型と、副作用の無い純粋な値（文字種の判定・OCR の言語の表）だけ。
+ * 正規表現は後読みを使わない（端末の JavaScript エンジンの対応を当てにしない）。
+ */
+import type { CurrencyCode } from '@/constants/currencies';
+import { getOcrLanguagesForCurrency } from '@/config/ocr-languages';
+import type { AppLanguage } from '@/i18n/i18n-core';
+import { resolveSourceLanguageForText } from '@/lib/live-text-core';
+
+// MARK: - 型
+
+/** アプリの中の言語コード（正規化済み）：表示言語の13＋現地の言語（§4-1）。比べるのはこれどうしだけ */
+export type TranslationLanguage = string & { readonly __kind: 'app' };
+/** 端末の一覧（getSupportedLanguages）の識別子。翻訳の呼び出しに渡す時だけ使う */
+export type DeviceLanguageId = string & { readonly __kind: 'device' };
+
+/** 行の文字種。`none`＝文字が無い（数字・記号だけ） */
+export type LineScript =
+  | 'hangul'
+  | 'thai'
+  | 'kana'
+  | 'han'
+  | 'latin'
+  | 'cyrillic'
+  | 'arabic'
+  | 'hebrew'
+  | 'devanagari'
+  | 'greek'
+  | 'none';
+
+const lang = (code: string): TranslationLanguage => code as TranslationLanguage;
+
+// MARK: - 4-1 表
+
+/**
+ * 通貨 → 現地の言語（並び＝値札・メニューに多く書かれる順の推定。Human・実機で見直してよい＝H-GX09-5）。
+ * 33通貨すべて（`Record` で網羅を型が強制）。DB は変えない。
+ */
+export const CURRENCY_LOCAL_LANGUAGES: Readonly<Record<CurrencyCode, readonly TranslationLanguage[]>> = {
+  USD: [lang('en')],
+  KRW: [lang('ko')],
+  TWD: [lang('zh-Hant')],
+  THB: [lang('th')],
+  EUR: [lang('fr'), lang('es'), lang('it'), lang('de'), lang('nl'), lang('pt')],
+  GBP: [lang('en')],
+  JPY: [lang('ja')],
+  AED: [lang('ar'), lang('en')],
+  AUD: [lang('en')],
+  BRL: [lang('pt')],
+  CAD: [lang('en'), lang('fr')],
+  CHF: [lang('de'), lang('fr'), lang('it')],
+  CNY: [lang('zh-Hans')],
+  CZK: [lang('cs')],
+  DKK: [lang('da')],
+  EGP: [lang('ar')],
+  HKD: [lang('zh-Hant'), lang('en')],
+  HUF: [lang('hu')],
+  IDR: [lang('id')],
+  ILS: [lang('he')],
+  INR: [lang('en'), lang('hi')],
+  MXN: [lang('es')],
+  MYR: [lang('en'), lang('ms'), lang('zh-Hans')],
+  NOK: [lang('nb')],
+  NZD: [lang('en')],
+  PHP: [lang('en'), lang('fil')],
+  PLN: [lang('pl')],
+  SAR: [lang('ar')],
+  SEK: [lang('sv')],
+  SGD: [lang('en'), lang('zh-Hans'), lang('ms')],
+  TRY: [lang('tr')],
+  VND: [lang('vi')],
+  ZAR: [lang('en'), lang('af')],
+};
+
+/**
+ * 表示 ja × 今の7通貨の主な訳元（今の `translation-languages.ts` の値をそのまま写す。変えない）。
+ * 今の利用者の訳を1文字も変えないための固定のデータ（INV-GX09-01）。
+ */
+export const LEGACY_JA_SOURCE: Readonly<Record<'USD' | 'KRW' | 'TWD' | 'THB' | 'EUR' | 'GBP' | 'JPY', string | null>> = {
+  USD: 'en',
+  GBP: 'en',
+  EUR: 'en',
+  KRW: 'ko',
+  TWD: 'zh-Hant',
+  THB: 'th',
+  JPY: null,
+};
+
+function isLegacyLocal(local: CurrencyCode): local is keyof typeof LEGACY_JA_SOURCE {
+  return Object.prototype.hasOwnProperty.call(LEGACY_JA_SOURCE, local);
+}
+
+// MARK: - 文字種
+
+// 正規表現の範囲は \u の書き方で持つ（日本語の直書きの数に入れない・後読みを使わない）
+const KANA_PATTERN = /[぀-ヿㇰ-ㇿｦ-ﾟ]/;
+const SCRIPT_PATTERNS: readonly (readonly [Exclude<LineScript, 'kana' | 'none'>, RegExp])[] = [
+  ['hangul', /[ᄀ-ᇿ㄰-㆏가-힯]/g],
+  ['thai', /[฀-๿]/g],
+  ['han', /[㐀-䶿一-鿿豈-﫿]/g],
+  ['latin', /[A-Za-zÀ-ɏ]/g],
+  ['cyrillic', /[Ѐ-ӿ]/g],
+  ['arabic', /[؀-ۿ]/g],
+  ['hebrew', /[֐-׿]/g],
+  ['devanagari', /[ऀ-ॿ]/g],
+  ['greek', /[Ͱ-Ͽ]/g],
+];
+
+/**
+ * 行の主な文字種。`live-text-core.ts` の `detectDominantScript`（変えない）に、アラビア・ヘブライ・デーヴァナーガリー・ギリシャを足した物。
+ * かなが1文字でもあれば `kana`（漢字だけでは中国語と区別できないため）。数が同じ時は上の並びの先
+ */
+export function detectLineScript(text: string): LineScript {
+  if (KANA_PATTERN.test(text)) return 'kana';
+  let best: LineScript = 'none';
+  let bestCount = 0;
+  for (const [script, pattern] of SCRIPT_PATTERNS) {
+    const count = text.match(pattern)?.length ?? 0;
+    if (count > bestCount) {
+      best = script;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+function baseLanguage(code: string): string {
+  return code.split('-')[0].toLowerCase();
+}
+
+/**
+ * 現地の言語の文字種。`ja` は `kana`（漢字の行でも `ja` を使う言語として数える所は `languageUsesScript` が補う）。
+ * ko→hangul・th→thai・zh-*→han・ru/uk/bg→cyrillic・ar→arabic・he→hebrew・hi→devanagari・el→greek・それ以外→latin
+ */
+export function scriptOfLocalLanguage(code: string): LineScript {
+  switch (baseLanguage(code)) {
+    case 'ko':
+      return 'hangul';
+    case 'th':
+      return 'thai';
+    case 'ja':
+      return 'kana';
+    case 'zh':
+      return 'han';
+    case 'ru':
+    case 'uk':
+    case 'bg':
+      return 'cyrillic';
+    case 'ar':
+      return 'arabic';
+    case 'he':
+      return 'hebrew';
+    case 'hi':
+      return 'devanagari';
+    case 'el':
+      return 'greek';
+    default:
+      return 'latin';
+  }
+}
+
+/** その言語が、その文字種の行を書く言語か（`ja` は漢字の行も書く） */
+function languageUsesScript(code: string, script: LineScript): boolean {
+  const own = scriptOfLocalLanguage(code);
+  return own === script || (script === 'han' && baseLanguage(code) === 'ja');
+}
+
+/** 文字種ごとの既定の言語（現地の言語に無い文字種の行）。漢字・それ以外は null */
+function defaultLanguageOfScript(script: LineScript): TranslationLanguage | null {
+  switch (script) {
+    case 'hangul':
+      return lang('ko');
+    case 'thai':
+      return lang('th');
+    case 'kana':
+      return lang('ja');
+    case 'latin':
+      return lang('en');
+    default:
+      return null;
+  }
+}
+
+/** OCR の言語 → 読む文字種。表に無い言語は `scriptOfLocalLanguage(言語の部分)` */
+export const OCR_LANGUAGE_SCRIPTS: Readonly<Record<string, readonly LineScript[]>> = {
+  'ja-JP': ['kana', 'han', 'latin'],
+  'ko-KR': ['hangul'],
+  'zh-Hant': ['han'],
+  'zh-Hans': ['han'],
+  'th-TH': ['thai'],
+  'en-US': ['latin'],
+};
+
+/** `getOcrLanguagesForCurrency(local)` の言語の文字種の和 */
+export function ocrReadableScripts(local: CurrencyCode): ReadonlySet<LineScript> {
+  const scripts = new Set<LineScript>();
+  for (const ocrLanguage of getOcrLanguagesForCurrency(local)) {
+    const known = Object.prototype.hasOwnProperty.call(OCR_LANGUAGE_SCRIPTS, ocrLanguage) ? OCR_LANGUAGE_SCRIPTS[ocrLanguage] : null;
+    for (const script of known ?? [scriptOfLocalLanguage(baseLanguage(ocrLanguage))]) scripts.add(script);
+  }
+  return scripts;
+}
+
+// MARK: - 4-2 端末の識別子とアプリの言語コード・訳先
+
+const ZH_HANT_IDS = new Set(['zh-hant', 'zh-tw', 'zh-hk', 'zh-mo', 'zh-hant-tw', 'zh-hant-hk']);
+const ZH_HANS_IDS = new Set(['zh-hans', 'zh-cn', 'zh-sg', 'zh-hans-cn', 'zh']);
+
+/**
+ * 端末の識別子 → アプリの言語コード。`zh` は上の表だけ（前方一致しない・表に無い `zh-*` は null）。
+ * `pt`・`pt-BR`・`pt-PT`→`pt`。それ以外は言語の部分を小文字にした物（`en-GB`→`en`・`es-MX`→`es`）
+ */
+export function fromDeviceIdentifier(id: string): TranslationLanguage | null {
+  if (typeof id !== 'string') return null;
+  const normalized = id.trim().replace(/_/g, '-').toLowerCase();
+  if (normalized.length === 0) return null;
+  const base = normalized.split('-')[0];
+  if (base.length === 0) return null;
+  if (base === 'zh') {
+    if (ZH_HANT_IDS.has(normalized)) return lang('zh-Hant');
+    if (ZH_HANS_IDS.has(normalized)) return lang('zh-Hans');
+    return null;
+  }
+  return lang(base);
+}
+
+/**
+ * アプリの言語コード → 端末の一覧の中の識別子（一覧の順で最初に写る物）。
+ * 一覧が null・空ならコードそのもの。一覧に無ければ null
+ */
+export function toDeviceIdentifier(code: TranslationLanguage, supported: readonly string[] | null): DeviceLanguageId | null {
+  if (supported == null || supported.length === 0) return code as unknown as DeviceLanguageId;
+  for (const id of supported) {
+    if (fromDeviceIdentifier(id) === code) return id as DeviceLanguageId;
+  }
+  return null;
+}
+
+/** 翻訳の呼び出しに渡す識別子。一覧に無い時もコードそのものを渡す（黙って落とさない。可否の確認が unsupported を返し、案内が出る） */
+export function nativeLanguageId(code: TranslationLanguage, supported: readonly string[] | null): string {
+  return toDeviceIdentifier(code, supported) ?? code;
+}
+
+export type TranslationTarget = { language: TranslationLanguage; deviceId: string; fallbackFrom: TranslationLanguage | null } | null;
+
+/**
+ * 訳先。上から順：
+ * ①表示言語が `ja` → 常に ja（supported を見ない。今の ja の固定と同じ）②supported が null か空 → 表示言語そのもの
+ * ③supported の中で正規化して表示言語と同じ最初の識別子 ④同じく `en` に写る最初の識別子（fallbackFrom に表示言語）⑤それ以外 null（翻訳しない）
+ */
+export function resolveTranslationTarget(display: AppLanguage, supported: readonly string[] | null): TranslationTarget {
+  const displayLanguage = lang(display);
+  if (display === 'ja') return { language: displayLanguage, deviceId: 'ja', fallbackFrom: null };
+  if (supported == null || supported.length === 0) return { language: displayLanguage, deviceId: display, fallbackFrom: null };
+  for (const id of supported) {
+    if (fromDeviceIdentifier(id) === displayLanguage) return { language: displayLanguage, deviceId: id, fallbackFrom: null };
+  }
+  const english = lang('en');
+  for (const id of supported) {
+    if (fromDeviceIdentifier(id) === english) return { language: english, deviceId: id, fallbackFrom: displayLanguage };
+  }
+  return null;
+}
+
+export type UnsupportedCause = 'source' | 'target' | 'pair' | 'unknown';
+
+/** 可否の確認が `unsupported` を返した時の原因（supported が null・空→unknown・訳元が無い→source・訳先が無い→target・両方ある→pair） */
+export function unsupportedCause(source: TranslationLanguage, target: TranslationLanguage, supported: readonly string[] | null): UnsupportedCause {
+  if (supported == null || supported.length === 0) return 'unknown';
+  if (toDeviceIdentifier(source, supported) == null) return 'source';
+  if (toDeviceIdentifier(target, supported) == null) return 'target';
+  return 'pair';
+}
+
+// MARK: - 4-3 訳元と要否
+
+export type TranslationPlan =
+  | { kind: 'legacy'; local: CurrencyCode; primary: string | null; target: 'ja' }
+  | {
+      kind: 'general';
+      local: CurrencyCode;
+      /** `CURRENCY_LOCAL_LANGUAGES[local]` */
+      languages: readonly TranslationLanguage[];
+      target: TranslationLanguage;
+      /** U8 で選んだ現地の言語（U8 の前・未選択は null） */
+      chosen: TranslationLanguage | null;
+      /** その旅行の OCR が読む文字種 */
+      readableScripts: ReadonlySet<LineScript>;
+    };
+
+type GeneralPlan = Extract<TranslationPlan, { kind: 'general' }>;
+
+/**
+ * 計画。表示 ja（訳先 ja）かつ L が今の7通貨の時だけ legacy（今の動きの写し）。それ以外は general。
+ * local は旅行の L（旅行なしは画面で選んだ通貨）。chosen は legacy では無視する
+ */
+export function resolveTranslationPlan(local: CurrencyCode, target: TranslationLanguage, chosen?: TranslationLanguage | null): TranslationPlan {
+  if (target === 'ja' && isLegacyLocal(local)) {
+    return { kind: 'legacy', local, primary: LEGACY_JA_SOURCE[local], target: 'ja' };
+  }
+  return {
+    kind: 'general',
+    local,
+    languages: CURRENCY_LOCAL_LANGUAGES[local],
+    target,
+    chosen: chosen ?? null,
+    readableScripts: ocrReadableScripts(local),
+  };
+}
+
+/**
+ * general の文字種ごとの訳元（§2-2 の 2 の規則そのもの。上から順）：
+ * ①`none`→null ②chosen があり chosen の文字種が script（漢字の行は `ja` も）→ chosen が訳先なら null・違えば chosen
+ * ③`same`＝languages のうち文字種が script の言語（漢字の行は `ja` も）④`same` に訳先がある→null（自分の言語の看板を訳さない）
+ * ⑤`same` がある→先頭 ⑥`same` が空→文字種の既定（hangul→ko・thai→th・kana→ja・latin→en・他→null）。既定が訳先なら null
+ */
+export function scriptSource(
+  script: LineScript,
+  languages: readonly TranslationLanguage[],
+  target: TranslationLanguage,
+  chosen: TranslationLanguage | null,
+): TranslationLanguage | null {
+  if (script === 'none') return null;
+  if (chosen != null && languageUsesScript(chosen, script)) return chosen === target ? null : chosen;
+  const same = languages.filter((language) => languageUsesScript(language, script));
+  if (same.includes(target)) return null;
+  if (same.length > 0) return same[0];
+  const fallback = defaultLanguageOfScript(script);
+  return fallback != null && fallback !== target ? fallback : null;
+}
+
+/**
+ * 1行の訳元。null＝訳さない。legacy は今の `resolveSourceLanguageForText(text, primary, 'ja')` をそのまま返す（primary が null なら null）。
+ * general は `scriptSource(detectLineScript(text), …)`
+ */
+export function resolveLineSource(text: string, plan: TranslationPlan): string | null {
+  if (plan.kind === 'legacy') {
+    return plan.primary == null ? null : resolveSourceLanguageForText(text, plan.primary, 'ja');
+  }
+  return scriptSource(detectLineScript(text), plan.languages, plan.target, plan.chosen);
+}
+
+/** 現地の言語（＋chosen）の文字種を、languages の並びの順に重複なしで（`ja` は かな と 漢字） */
+export function scriptsOf(plan: GeneralPlan): readonly LineScript[] {
+  const scripts: LineScript[] = [];
+  const add = (script: LineScript) => {
+    if (!scripts.includes(script)) scripts.push(script);
+  };
+  const addLanguage = (code: string) => {
+    add(scriptOfLocalLanguage(code));
+    if (baseLanguage(code) === 'ja') add('han');
+  };
+  for (const language of plan.languages) addLanguage(language);
+  if (plan.chosen != null) addLanguage(plan.chosen);
+  return scripts;
+}
+
+/**
+ * 翻訳が要るか。legacy：primary != null。
+ * general：`scriptsOf` のうち `readableScripts`（その旅行の OCR が読む文字種）にある文字種のどれかで `scriptSource` が null でない（INV-GX09-08）
+ */
+export function needsTranslation(plan: TranslationPlan): boolean {
+  if (plan.kind === 'legacy') return plan.primary != null;
+  return scriptsOf(plan).some(
+    (script) => plan.readableScripts.has(script) && scriptSource(script, plan.languages, plan.target, plan.chosen) != null,
+  );
+}
+
+/**
+ * 主な訳元（翻訳タブの初期値）。legacy は primary。general は `scriptsOf` の順で、まず `readableScripts` にある文字種の `scriptSource` の最初の非 null、
+ * 無ければ OCR が読まない文字種も含めて最初の非 null、それも無ければ null。要否とは独立（翻訳タブは打ち込み・貼り付けもあるので OCR に縛らない）
+ */
+export function primarySource(plan: TranslationPlan): string | null {
+  if (plan.kind === 'legacy') return plan.primary;
+  const scripts = scriptsOf(plan);
+  for (const readableOnly of [true, false]) {
+    for (const script of scripts) {
+      if (readableOnly && !plan.readableScripts.has(script)) continue;
+      const source = scriptSource(script, plan.languages, plan.target, plan.chosen);
+      if (source != null) return source;
+    }
+  }
+  return null;
+}
+
+/**
+ * 「現地の言語を選ぶ」の案内を出すか：general・chosen が null・訳先が languages にある・訳先と同じ文字種の別の現地の言語がある・
+ * OCR がその文字種を読む（legacy は出さない）
+ */
+export function offersLocalLanguageChoice(plan: TranslationPlan): boolean {
+  if (plan.kind === 'legacy') return false;
+  if (plan.chosen != null) return false;
+  if (!plan.languages.includes(plan.target)) return false;
+  const targetScript = scriptOfLocalLanguage(plan.target);
+  if (!plan.readableScripts.has(targetScript)) return false;
+  return plan.languages.some((language) => language !== plan.target && scriptOfLocalLanguage(language) === targetScript);
+}
+
+export type MemoSourceGroup = { source: string; lineIndexes: readonly number[] };
+
+/**
+ * メモ候補の翻訳の組。legacy：primary が null か行が無ければ `[]`、それ以外は全行を primary の1組。
+ * general：`needsTranslation` が偽なら `[]`。真なら行ごとの `resolveLineSource` で組に分け（最初に出た訳元の順）、null の行はどの組にも入れない。
+ * 行の番号は元の並び
+ */
+export function memoSourceGroups(lines: readonly string[], plan: TranslationPlan): readonly MemoSourceGroup[] {
+  if (lines.length === 0) return [];
+  if (plan.kind === 'legacy') {
+    if (plan.primary == null) return [];
+    return [{ source: plan.primary, lineIndexes: lines.map((_, index) => index) }];
+  }
+  if (!needsTranslation(plan)) return [];
+  const groups: { source: string; lineIndexes: number[] }[] = [];
+  lines.forEach((text, index) => {
+    const source = resolveLineSource(text, plan);
+    if (source == null) return;
+    const existing = groups.find((group) => group.source === source);
+    if (existing != null) existing.lineIndexes.push(index);
+    else groups.push({ source, lineIndexes: [index] });
+  });
+  return groups;
+}
