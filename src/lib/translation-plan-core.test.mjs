@@ -947,8 +947,10 @@ test('入れ物のファイルの構造：import は core だけ（react・画�
   equal(countOf(code, /\bread\(\)/g), 1, '読みは1か所（最初の読みも読み直しも run を通る）');
   equal(countOf(code, /\bcatch\b/g), 1);
   equal(countOf(code, /\bsettle\(/g), 1, '読みの結果を入れるのは run の1か所');
-  equal(countOf(code, /\brun\(\)/g), 2, 'load と reloadIfNeeded の呼び出し（定義は含まない）');
-  ok(/if \(reading \|\| !should\(snapshot\)\) return pending;/.test(code), '読みの最中は重ねない・条件を満たさない時は読み直さない');
+  equal(countOf(code, /\brun\(\)/g), 3, 'load と reloadIfNeeded（返らない読みの読み直し・通常の読み直し）の呼び出し（定義は含まない）');
+  ok(/if \(now\(\) - readStartedAt < SUPPORTED_LANGUAGES_READ_STALL_MS\) return pending;/.test(code), '読みの最中は、返らないとみなす時間の前は重ねない（E2）');
+  ok(/if \(!should\(snapshot\)\) return pending;/.test(code), '読みの最中でない時、条件を満たさない時は読み直さない');
+  ok(/if \(mine !== generation\) return snapshot;/.test(code), '古い世代の読みの結果は採らない（E2）');
   equal(/\bsetTimeout\b|\bsetInterval\b|\bfetch\b/.test(code), false);
 });
 
