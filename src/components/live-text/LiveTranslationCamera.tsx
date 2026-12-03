@@ -60,6 +60,7 @@ import {
 } from '@/lib/live-camera-zoom-core';
 import {
   buildTranslationPriceEntries,
+  excludeForeignCurrencyLines,
   extractTranslationPrices,
   getVisionLanguagesForSource,
   orderLiveTranslationTexts,
@@ -212,8 +213,9 @@ export function LiveTranslationCamera({
   const priceEntries = useMemo(() => {
     if (conversion == null || frameSize == null || onScreenRegion == null) return [];
     const currency = conversion.local;
+    // 他の通貨の印のある行は、価格の行にも、近くの価格の品名の候補にもしない（組み立てる前に外す）
     return buildTranslationPriceEntries(
-      tracked,
+      excludeForeignCurrencyLines(tracked, currency),
       (text) => extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency)),
       {
         maxEntries: MAX_PRICE_ENTRIES,

@@ -6,6 +6,9 @@
  * - 複数の通貨が使う記号（`$`・`¥`・`£`）は、その記号を使う通貨のどれかが旅行の通貨なら隠さない（曖昧な印では隠さない）
  * - 数字に接していない「元」「円」「원」「บาท」・`R2`・`6 ft` などは印にしない（品書きの見本で候補の差 0）
  * - 全部の入口（メインカメラの候補・スマートカメラ・翻訳タブ）が同じ関数を通る
+ * - 強い印（記号・記号を含む形）は、自分の通貨の印が同じ行にあっても行ごと隠す。弱い印（英字だけ・漢字1字：コード・Ft・RM・Rs・kr・元・baht）は、
+ *   同じ行に自分の通貨の印が数字に接して付いている時は印とみなさない（「6 Ft HDMI Cable $12.99」「元 1,000円」を隠さない）。自分の印が無ければ隠す
+ * - スマートカメラ・カメラ翻訳では、他の通貨の印のある行を、組み立てる前に外す（価格の行にも、近くの価格の品名にも、翻訳の対象にもならない）
  * 印の表は `live-text-core.ts` の中に文字で持つ（import しない）ので、通貨の表と合っていることをここで確かめる。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
@@ -27,15 +30,18 @@ const {
   PRICE_MARKER_ADJACENT,
   PRICE_MARKER_OTHER_CODES,
   lineCurrencyMarkerOwners,
+  lineCurrencyMarkers,
   lineHasForeignCurrencyMarker,
   blankForeignCurrencyLines,
+  excludeForeignCurrencyLines,
+  normalizeRecognizedText,
   extractTranslationPrices,
   buildSmartCameraEntries,
   DEFAULT_SMART_CAMERA_OPTIONS,
 } = core;
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
-const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '');
 const SEVEN = [...LEGACY_CURRENCY_CODES];
 const isLetterSymbol = (symbol) => /^[A-Za-z]+$/.test(symbol);
@@ -307,8 +313,10 @@ const MIXED = [['KRW', '₩12,000 ($9)'], ['JPY', '¥1,100 (US$7.50)'], ['JPY', 
 const trackedLine = (text) => [{ id: 'a', text, box: { x: 0.3, y: 0.45, width: 0.4, height: 0.1 }, confidence: 1, hits: 5, firstSeenAt: 0, lastSeenAt: 0 }];
 const SMART_OPTIONS = { ...DEFAULT_SMART_CAMERA_OPTIONS, visibleRegion: { x: 0, y: 0, width: 1, height: 1 }, imageSize: { width: 1000, height: 1000 } };
 /** SmartCameraLayer.tsx と同じ組み立て */
+const smartCameraEntries = (lines, currency) =>
+  buildSmartCameraEntries(excludeForeignCurrencyLines(lines, currency), (value) => extractConfidentPriceCandidates(value, currency), SMART_OPTIONS);
 const smartCameraPriceAmounts = (text, currency) =>
-  buildSmartCameraEntries(trackedLine(text), (value) => (lineHasForeignCurrencyMarker(value, currency) ? [] : extractConfidentPriceCandidates(value, currency)), SMART_OPTIONS)
+  smartCameraEntries(trackedLine(text), currency)
     .filter((entry) => entry.kind === 'price')
     .map((entry) => entry.amount);
 /** 今のスマートカメラ（印を見ない） */
@@ -317,7 +325,8 @@ const oldSmartCameraPriceAmounts = (text, currency) =>
     .filter((entry) => entry.kind === 'price')
     .map((entry) => entry.amount);
 const mainCameraCandidates = (raw, currency) => extractPriceCandidates(blankForeignCurrencyLines(raw, currency), currency);
-const translationTabAmounts = (text, currency) => extractTranslationPrices(text, currency, (value) => extractPriceCandidates(value, currency));
+/** 翻訳タブ（カメラ翻訳・写真翻訳）：画面が実際に使う extractConfidentPriceCandidates で */
+const translationTabAmounts = (text, currency) => extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency));
 
 test('§1-5b の表の行（取り違えの実例17行）：メインカメラの価格の候補・スマートカメラの価格の行（額と換算）・翻訳タブの額が出ない（今は出ていた。スマートカメラでは文字の行に変わる場合がある）', () => {
   let wasShown = 0;
@@ -343,21 +352,104 @@ test('2つの通貨の行（見本8行）：行ごと価格として出さない
   }
 });
 
-const smartCameraKinds = (text, currency) =>
-  buildSmartCameraEntries(trackedLine(text), (value) => (lineHasForeignCurrencyMarker(value, currency) ? [] : extractConfidentPriceCandidates(value, currency)), SMART_OPTIONS).map((entry) => entry.kind);
+const smartCameraKinds = (text, currency) => smartCameraEntries(trackedLine(text), currency).map((entry) => entry.kind);
 
-test('スマートカメラ：他の通貨の印のある行は「価格の行」にならない。英字が残る行（HK$・CHF・RM）は文字の行に変わるが、層はその文を翻訳に出さない（外へ送る文を増やさない）', () => {
-  const asText = [];
+test('スマートカメラ：他の通貨の印のある行は価格の行にならない。英字が残る行（HK$・CHF・RM）は、組み立てる前に外すので文字の行にもならない', () => {
   for (const [local, text] of SECTION_1_5B.concat(MIXED)) {
-    const kinds = smartCameraKinds(text, local);
-    ok(!kinds.includes('price'), `${local}:${text}`);
-    if (kinds.includes('text')) asText.push(`${local}:${text}`);
+    deepEqual(smartCameraKinds(text, local), [], `${local}:${text}`);
   }
-  // 今は価格の行だった行のうち、文字の行に変わるのは、他の通貨の記号の英字（HK・CHF・RM）が残る5行だけ
-  deepEqual(asText.sort(), ['JPY:HK$ 1,280', 'TWD:HK$ 120', 'USD:CHF 12.50', 'USD:HK$ 12.50', 'USD:RM 12.50'].sort());
-  // 層は、他の通貨の印のある文字の行を翻訳の対象にしない（静的）
-  const layer = strip(read('../components/live-text/SmartCameraLayer.tsx'));
-  ok(/\.filter\(\(entry\) => entry\.kind === 'price' \|\| !lineHasForeignCurrencyMarker\(entry\.text, currency\)\)\s*\.map\(\(entry\) => \(entry\.kind === 'price' \? entry\.label : entry\.text\)\)/.test(layer), '翻訳の対象から外す');
+});
+
+/** 画面に見立てた行（y は縦の位置）。1行ごとに別の語を持たせ、どの行から来た文字か後で分かるようにする */
+const screenLine = (id, text, y) => ({ id, text, box: { x: 0.3, y, width: 0.4, height: 0.05 }, confidence: 1, hits: 5, firstSeenAt: 0, lastSeenAt: 0 });
+
+/** スマートカメラが画面へ出す・翻訳へ送る文（SmartCameraLayer.tsx と同じ：価格の行の品名と説明・文字の行の文） */
+function sentStrings(entries) {
+  const out = [];
+  for (const entry of entries) {
+    if (entry.kind === 'price') {
+      if (entry.label != null) out.push(entry.label);
+      if (entry.description != null) out.push(entry.description);
+    } else {
+      out.push(entry.text);
+    }
+  }
+  return out;
+}
+
+test('検品 U1b-1（再現）：USD の旅行の「Pasta €12.50」（y 0.45）と「$9.99」（y 0.51）。別の品の品名にならず、翻訳に送られない', () => {
+  const lines = [screenLine('a', 'Pasta €12.50', 0.45), screenLine('b', '$9.99', 0.51)];
+  // 組み立ての前に外さない場合（今の構造）では、隣の価格の品名になっていた
+  // 前提：行を外さず、抽出だけで他の通貨の行を価格にしない作り（5aea6c9 までの構造）では、隣の価格の品名になる
+  const without = buildSmartCameraEntries(lines, (value) => (lineHasForeignCurrencyMarker(value, 'USD') ? [] : extractConfidentPriceCandidates(value, 'USD')), SMART_OPTIONS);
+  ok(sentStrings(without).includes('Pasta €12.50'), '前提：外さないと品名になる');
+  const entries = smartCameraEntries(lines, 'USD');
+  deepEqual(entries.map((e) => [e.kind, e.kind === 'price' ? e.amount : e.text, e.kind === 'price' ? e.label : null]), [['price', 9.99, null]]);
+  deepEqual(sentStrings(entries), []);
+  // 「TRY 2 FOR $5」が品名として送られた例：自分の印（$5）があるので価格の行になり、他の通貨の行ではない
+  const tryLines = [screenLine('a', 'TRY 2 FOR $5', 0.45), screenLine('b', '€4.00', 0.51)];
+  ok(!sentStrings(smartCameraEntries(tryLines, 'USD')).some((s) => s.includes('€')));
+});
+
+test('検品 U1b-1（全体）：他の通貨の印のある行の文字が、品名・説明・翻訳の対象のどこにも現れない（7通貨 × 3,000 枚のランダムな画面）', () => {
+  const POOL = [
+    '€12.50', 'Pasta €12.50', 'US$ 8.50', 'HK$ 1,280', 'CHF 12.50', 'RM 12.50', '¥1,280', '1,280円', 'ラーメン 980円', '₩12,000', '김밥 3,000원',
+    '฿120', 'ข้าวผัด 60 บาท', 'NT$120', 'Fish £12.50', '£4.99', '₩12,000 ($9)', '$9.99 / €9.20', 'Price in USD',
+    '$9.99', 'Burger $9.99', 'Chicken Salad', 'Grilled Fish', 'Daily Special', 'Matcha Latte', 'Ask our staff', 'Tax included',
+    'TRY 2 FOR $5', '6 Ft Cable $12.99', 'Pasta 11,80 €', '牛肉麵 $150', '불고기 18,000원', 'Menu 250 บาท', 'Steak £12.50', 'Cola $2.50',
+  ];
+  let seed = 20261203;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  let frames = 0;
+  let sentCount = 0;
+  let foreignInScreens = 0;
+  for (const local of ['USD', 'TWD', 'KRW', 'THB', 'EUR', 'GBP', 'JPY']) {
+    for (let i = 0; i < 3000; i += 1) {
+      const n = 1 + Math.floor(rnd() * 7);
+      const lines = [];
+      for (let k = 0; k < n; k += 1) lines.push(screenLine(`l${k}`, POOL[Math.floor(rnd() * POOL.length)], 0.1 + rnd() * 0.8));
+      const foreign = lines.filter((line) => lineHasForeignCurrencyMarker(line.text, local));
+      const allowed = lines.filter((line) => !lineHasForeignCurrencyMarker(line.text, local));
+      foreignInScreens += foreign.length;
+      const entries = smartCameraEntries(lines, local);
+      frames += 1;
+      const strings = sentStrings(entries);
+      sentCount += strings.length;
+      for (const s of strings) {
+        // どの語も、他の通貨の印のない行のどれかに由来する（品名は価格の部分を除いた語になるので、語ごとに見る）
+        for (const word of s.split(/\s+/).filter(Boolean)) {
+          ok(allowed.some((line) => normalizeRecognizedText(line.text).includes(word)), `${local} ${JSON.stringify(lines.map((l) => l.text))} → ${JSON.stringify(s)} の ${word}`);
+        }
+        // 他の通貨の印のある行にしか無い語（Pasta・Fish・김밥 など）を含まない
+        for (const line of foreign) {
+          for (const word of normalizeRecognizedText(line.text).split(/\s+/).filter((w) => /[A-Za-z\u3040-\u9fff\uac00-\ud7af\u0e00-\u0e7f]{3,}/.test(w))) {
+            if (allowed.some((l) => normalizeRecognizedText(l.text).includes(word))) continue;
+            ok(!s.includes(word), `${local} ${s} に他の通貨の行の語 ${word}`);
+          }
+        }
+      }
+      // 価格の行の額も、他の通貨の印のない行のもの
+      for (const entry of entries) {
+        if (entry.kind !== 'price') continue;
+        ok(allowed.some((line) => extractConfidentPriceCandidates(line.text, local).map(Number).includes(entry.amount)), `${local} 額 ${entry.amount}`);
+      }
+    }
+  }
+  equal(frames, 21000);
+  ok(foreignInScreens > 5000 && sentCount > 5000, `${foreignInScreens} ${sentCount}`);
+  console.log(`スマートカメラ ランダムな画面 ${frames} 枚・他の通貨の行 ${foreignInScreens} 行・送る文 ${sentCount} 件・他の通貨の行に由来する文 0`);
+});
+
+test('検品 U1b-1：カメラ翻訳（翻訳タブ）の価格の組み立ても、他の通貨の印のある行を品名にしない', () => {
+  const live = strip(read('../components/live-text/LiveTranslationCamera.tsx'));
+  ok(/buildTranslationPriceEntries\(\s*excludeForeignCurrencyLines\(tracked, currency\),/.test(live));
+  const lines = [screenLine('a', 'Pasta €12.50', 0.45), screenLine('b', '$9.99', 0.51)];
+  const opts = { maxEntries: 8, maxTextLength: 80, minHits: 2, visibleRegion: { x: 0, y: 0, width: 1, height: 1 }, imageSize: { width: 1000, height: 1000 } };
+  const price = (value) => extractTranslationPrices(value, 'USD', (v) => extractConfidentPriceCandidates(v, 'USD'));
+  const without = core.buildTranslationPriceEntries(lines, price, opts);
+  equal(without[0].label, 'Pasta €12.50', '前提：外さないと品名になる');
+  const entries = core.buildTranslationPriceEntries(excludeForeignCurrencyLines(lines, 'USD'), price, opts);
+  deepEqual(entries.map((e) => [e.amounts, e.label]), [[[9.99], null]]);
 });
 
 test('自分の通貨の値札は、3つの入口とも今と同じ額を出す（7通貨）', () => {
@@ -367,6 +459,136 @@ test('自分の通貨の値札は、3つの入口とも今と同じ額を出す�
     ok(mainCameraCandidates(text, local).length > 0, `候補 ${local}:${text}`);
     deepEqual(smartCameraPriceAmounts(text, local), oldSmartCameraPriceAmounts(text, local), `スマートカメラ ${local}:${text}`);
     deepEqual(smartCameraPriceAmounts(text, local), [amount], `スマートカメラ ${local}:${text}`);
+  }
+});
+
+// ─── 強い印・弱い印（検品 U1b-2） ─────────────────────────────────────────────────
+
+test('強い印・弱い印の表：記号・記号を含む形・数字に接した 円・원・บาท は強い。コード（33通貨）・Ft・RM・Rs・kr・Rp・zł・Kč・単独の 元・baht の語は弱い', () => {
+  const weakOf = (text) => lineCurrencyMarkers(text).map((m) => m.weak);
+  // 強い：通貨の記号（1文字）・記号を含む形
+  for (const text of ['€12.50', '₩12,000', '฿120', '£4.99', '₹120', '₫50,000', '₱120', '₺120', '₪120', '$9.99', '¥1,280', 'US$ 8.50', 'HK$ 12.50', 'NT$120', 'S$12.50', 'A$12.50', 'CA$12.50', 'R$12.50', 'CN¥88', 'E£120']) {
+    ok(weakOf(text).length > 0 && weakOf(text).every((w) => w === false), `強い ${text}`);
+  }
+  for (const text of ['1,280円', '12,000원', '120 บาท']) deepEqual(weakOf(text), [false], `強い ${text}`);
+  // 弱い：コード（33通貨・数字に接した形）
+  for (const code of CURRENCY_CODES) deepEqual(weakOf(`${code} 12`), [true], `弱い ${code} 12`);
+  for (const text of ['120 baht', 'Ft 120', '1200 Ft', 'RM 12.50', '12 Rs', '25 kr', 'Rp 25.000', '12 zł', '120 Kč', '元 120', '120元']) deepEqual(weakOf(text), [true], `弱い ${text}`);
+  // 表の3つ目が強さ（円・원・บาท だけ強い）
+  const strengths = Object.fromEntries(PRICE_MARKER_ADJACENT.map(([token, , strength]) => [token, strength]));
+  deepEqual(Object.entries(strengths).filter(([, v]) => v === 'strong').map(([k]) => k).sort(), [String.fromCharCode(0x5186), '원', 'บาท'].sort());
+  equal(Object.keys(strengths).length, 11);
+});
+
+/** 検品者の例（すべて名前つき）：旅行の通貨・行・今の規則で隠れるか（true＝隠す）。「今公開中」＝ 4f42394 の翻訳タブ（メインカメラ・スマートカメラは印を見ない） */
+const WEAK_EXAMPLES = [
+  // [旅行の通貨, 行, 隠す(新), 4f42394 の翻訳タブが隠していたか]
+  ['USD', '6 Ft HDMI Cable $12.99', false, false],
+  ['USD', 'TRY 2 FOR $5', false, false],
+  ['USD', 'BUY 2 TRY 1 FREE $9.99', false, false],
+  ['GBP', '6 Ft cable £9.99', false, false],
+  ['GBP', 'TRY 2 £5', false, false],
+  ['JPY', '元 1,000円', false, true],
+  ['JPY', '元1,000円→800円', false, true],
+  ['JPY', '3元豚 1,480円', false, true],
+  ['JPY', '免税 ¥1,280 (USD 8.50)', false, true],
+  ['JPY', 'USD OK ¥1,200', false, true],
+  ['USD', 'RM 12 Deluxe $189', false, false],
+  ['USD', '12 Rs Burger $9', false, false],
+  ['USD', 'CAD 2 drawings $15', false, false],
+  ['USD', 'baht bowl $9', false, true],
+  ['KRW', 'KR 2 3,000원', false, false],
+  // 受け入れる残る危険：自分の印と弱い印が並ぶ2つの通貨の値札（弱い印の側の数字も候補に出る。今公開中と同じ）
+  ['USD', 'CAD 15 / $12', false, false],
+  ['USD', 'TRY 250 ($8)', false, false],
+  // 自分の印が無い行は、弱い印も隠す（今公開中のメインカメラ・スマートカメラは出していた）
+  ['USD', 'PHP 7 Hosting', true, false],
+  ['USD', 'CHF 12.50', true, false],
+  ['USD', 'SEK 120', true, false],
+  ['USD', '1200 Ft', true, false],
+  // 強い印は、自分の通貨の印が同じ行にあっても行ごと隠す（設計 §5-2 の④）
+  ['JPY', '¥1,100 (US$7.50)', true, true],
+];
+
+test('検品 U1b-2：語と衝突しやすい弱い印は、同じ行に自分の通貨の印が数字に接して付いていれば印とみなさず、無ければ隠す。強い印は自分の印があっても隠す（名前つきの22行）', () => {
+  equal(WEAK_EXAMPLES.length, 22);
+  for (const [local, text, hides] of WEAK_EXAMPLES) {
+    equal(lineHasForeignCurrencyMarker(text, local), hides, `${local}:${text}`);
+  }
+});
+
+test('検品 U1b-2：隠さない行は、メインカメラの候補・スマートカメラの価格の行・翻訳タブの額が、印の検査を入れない時（今公開中のメインカメラ・スマートカメラ）と同じ。隠す行は3つとも空', () => {
+  for (const [local, text, hides] of WEAK_EXAMPLES) {
+    if (hides) {
+      deepEqual(mainCameraCandidates(text, local), [], `候補 ${local}:${text}`);
+      deepEqual(smartCameraPriceAmounts(text, local), [], `スマートカメラ ${local}:${text}`);
+      deepEqual(translationTabAmounts(text, local), [], `翻訳タブ ${local}:${text}`);
+      continue;
+    }
+    deepEqual(mainCameraCandidates(text, local), extractPriceCandidates(text, local), `候補 ${local}:${text}`);
+    deepEqual(smartCameraPriceAmounts(text, local), oldSmartCameraPriceAmounts(text, local), `スマートカメラ ${local}:${text}`);
+    ok(extractPriceCandidates(text, local).length > 0, `候補が出る ${local}:${text}`);
+    ok(smartCameraPriceAmounts(text, local).length > 0, `スマートカメラが出る ${local}:${text}`);
+    ok(translationTabAmounts(text, local).length > 0, `翻訳タブが出る ${local}:${text}`);
+  }
+});
+
+test('検品 U1b-2：今公開中（4f42394）と比べて悪くならない。今公開中の翻訳タブが隠していた行（元・円・USD の語で）は新しく出る。今公開中のメインカメラ・スマートカメラは印を見ずに出していたので、出る行は変わらない', () => {
+  const newlyShownInTab = [];
+  for (const [local, text, hides, oldTabHid] of WEAK_EXAMPLES) {
+    equal(oldHides(text, local), oldTabHid, `4f42394 の翻訳タブ ${local}:${text}`);
+    if (oldTabHid && !hides) newlyShownInTab.push(`${local}:${text}`);
+  }
+  deepEqual(newlyShownInTab.sort(), [
+    'JPY:3元豚 1,480円', 'JPY:USD OK ¥1,200', 'JPY:免税 ¥1,280 (USD 8.50)', 'JPY:元 1,000円', 'JPY:元1,000円→800円', 'USD:baht bowl $9',
+  ].sort());
+});
+
+test('検品 U1b-2：2つの通貨の行の全組（自分の印 × 他の通貨の印・33×33）。強い印は行ごと隠し、弱い印は自分の印が数字に接して同じ行にあれば隠さない', () => {
+  let total = 0;
+  let hidStrong = 0;
+  let shownWeak = 0;
+  const wrong = [];
+  for (const own of CURRENCY_CODES) {
+    const ownSamples = [{ text: `${own} 12.50`, owners: [own] }, ...samplesOf(own).slice(0, 2).filter((s) => s.owners.includes(own))];
+    for (const foreignCode of CURRENCY_CODES) {
+      if (foreignCode === own) continue;
+      for (const sample of samplesOf(foreignCode)) {
+        if (sample.owners.length === 0 || sample.owners.includes(own)) continue; // 持ち主に自分が入る共有の記号・印でない物は他の通貨の印ではない
+        const isCode = sample.text.startsWith(foreignCode) || sample.text.endsWith(foreignCode);
+        const letterOnlySymbol = /^[A-Za-zÀ-ɏ]+$/.test(CURRENCY_TABLE[foreignCode].symbol);
+        const weak = isCode || letterOnlySymbol;
+        for (const mine of ownSamples) {
+          total += 1;
+          const line = `${sample.text} / ${mine.text}`;
+          const got = lineHasForeignCurrencyMarker(line, own);
+          const expected = !weak; // 自分の印（数字に接している）が同じ行にあるので、弱い印だけなら隠さない
+          if (got !== expected) wrong.push(`${own}:${line} got=${got}`);
+          if (weak && !got) shownWeak += 1;
+          if (!weak && got) hidStrong += 1;
+        }
+      }
+    }
+  }
+  deepEqual(wrong, []);
+  ok(total > 8000 && hidStrong > 1000 && shownWeak > 1000, `${total} ${hidStrong} ${shownWeak}`);
+  console.log(`2つの通貨の行 ${total} 件：強い印で隠す ${hidStrong}・弱い印で隠さない ${shownWeak}・食い違い 0`);
+});
+
+test('検品 U1b-2：自分の印が数字に接していない時は、弱い印も隠す（自分のコードが語として行にあるだけ・記号が数字から離れている）', () => {
+  equal(lineHasForeignCurrencyMarker('Price in USD: CHF 12.50', 'USD'), true, 'USD の語はあるが数字に接していない（自分の印として数えない）');
+  equal(lineHasForeignCurrencyMarker('CHF 12.50, USD OK', 'USD'), true, '自分のコードが数字に接していない');
+  equal(lineHasForeignCurrencyMarker('CHF 12.50 USD', 'USD'), false, '12.50 USD は数字に接した USD（自分の印）');
+  equal(lineHasForeignCurrencyMarker('SEK 120, $ off', 'USD'), true, '$ が数字に接していない');
+  equal(lineHasForeignCurrencyMarker('SEK 120 $5', 'USD'), false);
+});
+
+test('検品 U1b-2：コードが数字に付いた形（USD12.50・12.50USD・EUR12 など）は今は価格の解析が取らないので、3つの入口の出力が空であることを固定する（後で解析を変えた時に漏れが分かるように）', () => {
+  const CASES = [['JPY', 'USD1,200'], ['JPY', '1,200USD'], ['JPY', 'Tour USD1200'], ['USD', 'EUR12'], ['USD', 'EUR 12'], ['USD', '12EUR'], ['KRW', 'JPY1280'], ['JPY', 'KRW12000'], ['JPY', 'THB120'], ['GBP', 'USD12.50'], ['EUR', 'USD12.50'], ['USD', 'GBP12'], ['THB', 'USD12'], ['TWD', 'USD12'], ['TWD', 'USD 12'], ['JPY', 'USD 1,200'], ['JPY', 'USD12.50'], ['JPY', '12.50USD']];
+  for (const [local, text] of CASES) {
+    deepEqual(mainCameraCandidates(text, local), [], `候補 ${local}:${text}`);
+    deepEqual(smartCameraPriceAmounts(text, local), [], `スマートカメラ ${local}:${text}`);
+    deepEqual(translationTabAmounts(text, local), [], `翻訳タブ ${local}:${text}`);
   }
 });
 
@@ -405,7 +627,8 @@ test('静的：全部の入口が同じ関数を通る（メインカメラの�
   const calls = [...index.matchAll(/extractPriceCandidates\(([^,)]+)/g)].map((m) => m[1]);
   deepEqual(calls.filter((c) => !c.startsWith('blankForeignCurrencyLines(')), [], '印を通さない extractPriceCandidates( の呼び出し');
   const layer = strip(read('../components/live-text/SmartCameraLayer.tsx'));
-  ok(/\(text\) => \(lineHasForeignCurrencyMarker\(text, currency\) \? \[\] : extractConfidentPriceCandidates\(text, currency\)\)/.test(layer), 'スマートカメラ');
+  ok(/buildSmartCameraEntries\(excludeForeignCurrencyLines\(tracked, currency\), \(text\) => extractConfidentPriceCandidates\(text, currency\)/.test(layer), 'スマートカメラ');
+  equal(layer.includes('lineHasForeignCurrencyMarker'), false, '層は行を外す関数だけを使う');
   const coreSrc = strip(read('./live-text-core.ts'));
   ok(/export function extractTranslationPrices[\s\S]*?if \(lineHasForeignCurrencyMarker\(text, tripCurrency\)\) return \[\];/.test(coreSrc), '翻訳タブ（カメラ翻訳・写真翻訳）');
   // OCR 比較の道具（開発版）は価格の解析そのものを比べるので印の検査を挟まない・価格の解析は変えない

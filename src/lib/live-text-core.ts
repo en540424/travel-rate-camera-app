@@ -1532,71 +1532,124 @@ export const PRICE_MARKER_SINGLE: Readonly<Record<string, readonly string[]>> = 
   '₩': ['KRW'], [cp(0xffe6)]: ['KRW'], '฿': ['THB'], '€': ['EUR'], '₪': ['ILS'], '₹': ['INR'], '₱': ['PHP'], '₺': ['TRY'], '₫': ['VND'],
 };
 
-/** 数字に接している時だけ印（前でも後ろでも・間に空白1つまで）。英字は大文字小文字を区別する（`kr` だけ区別しない） */
-export const PRICE_MARKER_ADJACENT: readonly (readonly [string, readonly string[]])[] = [
-  [cp(0x5186), ['JPY']], ['원', ['KRW']], [cp(0x5143), ['TWD', 'CNY', 'HKD']], ['บาท', ['THB']],
-  ['Kč', ['CZK']], ['Ft', ['HUF']], ['Rp', ['IDR']], ['RM', ['MYR']], ['zł', ['PLN']], ['kr', ['DKK', 'NOK', 'SEK']], ['Rs', ['INR']],
+/**
+ * 印の強さ。
+ * - 強い印：通貨の記号（€・₩・฿・£・₹・₫・₱・₺・₪ など）と、記号を含む形（US$・HK$・NT$・S$・A$・CN¥ など）、数字に接した 円・원・บาท。
+ *   普通の語と衝突しない。同じ行に自分の通貨の印があっても、行ごと隠す（2つの通貨の値札だから）
+ * - 弱い印：英字だけ・漢字1字の印（通貨のコード・Ft・RM・Rs・kr・Rp・zł・Kč・単独の 元・baht の語）。普通の語と衝突しやすい
+ *   （6 Ft の長さ・TRY 2 FOR・CAD 2 drawings・元祖・RM 12 号室）。同じ行に、旅行の現地通貨が持ち主の印が数字に接して付いている時は、
+ *   印とみなさない（その行は今までどおり出す）。自分の印が同じ行に無い時は、弱い印も隠す（USD の旅行の「CHF 12.50」）
+ */
+export type PriceMarkerStrength = 'strong' | 'weak';
+
+/** 数字に接している時だけ印（前でも後ろでも・間に空白1つまで）。英字は大文字小文字を区別する（kr だけ区別しない）。3つ目が印の強さ */
+export const PRICE_MARKER_ADJACENT: readonly (readonly [string, readonly string[], PriceMarkerStrength])[] = [
+  [cp(0x5186), ['JPY'], 'strong'], ['원', ['KRW'], 'strong'], [cp(0x5143), ['TWD', 'CNY', 'HKD'], 'weak'], ['บาท', ['THB'], 'strong'],
+  ['Kč', ['CZK'], 'weak'], ['Ft', ['HUF'], 'weak'], ['Rp', ['IDR'], 'weak'], ['RM', ['MYR'], 'weak'], ['zł', ['PLN'], 'weak'],
+  ['kr', ['DKK', 'NOK', 'SEK'], 'weak'], ['Rs', ['INR'], 'weak'],
 ];
 
-/** 26通貨のコード（大文字だけ・数字に接している時だけ。英語の語 `TRY`・`CAD` を印にしない）。1文字の英字の記号（ZAR の `R`）は品番・サイズと区別できないので印にしない */
+/** 26通貨のコード（弱い印。大文字だけ・数字に接している時だけ。英語の語 TRY・CAD を印にしない）。1文字の英字の記号（ZAR の R）は品番・サイズと区別できないので印にしない */
 export const PRICE_MARKER_OTHER_CODES: readonly string[] = [
   'AED', 'AUD', 'BRL', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'EGP', 'HKD', 'HUF', 'IDR', 'ILS', 'INR', 'MXN', 'MYR', 'NOK', 'NZD',
   'PHP', 'PLN', 'SAR', 'SEK', 'SGD', 'TRY', 'VND', 'ZAR',
 ];
 
-/** 7通貨のコード：行のどこにあっても印（大文字小文字を区別しない。今の検査と同じ） */
-const PRICE_MARKER_LEGACY_CODES: readonly (readonly [RegExp, string])[] = [
-  [/\bUSD\b/i, 'USD'], [/\bEUR\b/i, 'EUR'], [/\bGBP\b/i, 'GBP'], [/\bKRW\b/i, 'KRW'], [/\bJPY\b/i, 'JPY'],
-  [/\bTHB\b|\bbaht\b/i, 'THB'], [/\bNTD\b|\bTWD\b/i, 'TWD'],
+/** 7通貨のコード（弱い印）：行のどこにあっても印（大文字小文字を区別しない。今の検査と同じ）。語は同じ通貨の別の書き方（baht・NTD）を含む */
+export const PRICE_MARKER_LEGACY_CODES: readonly (readonly [readonly string[], string])[] = [
+  [['USD'], 'USD'], [['EUR'], 'EUR'], [['GBP'], 'GBP'], [['KRW'], 'KRW'], [['JPY'], 'JPY'],
+  [['THB', 'baht'], 'THB'], [['NTD', 'TWD'], 'TWD'],
 ];
 
 function escapeForRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// 英字に続く並び（`CHF` の中の `HF`・`CA$` の中の `A$`）は印にしない：直前が英字でない時だけ
-const MARKER_PREFIXED_FIND = PRICE_MARKER_PREFIXED.map(
-  ([token, code]) => ({ code, test: new RegExp(`(?:^|[^A-Za-z])${escapeForRegExp(token)}`), erase: new RegExp(`(^|[^A-Za-z])${escapeForRegExp(token)}`, 'g') }),
-);
-const MARKER_SINGLE_FIND = Object.entries(PRICE_MARKER_SINGLE);
-const MARKER_OTHER_CODE_FIND = PRICE_MARKER_OTHER_CODES.map(
-  (code) => ({ owners: [code] as readonly string[], test: new RegExp(`(?:^|[^A-Za-z])${code}\\s?\\d|\\d\\s?${code}(?![A-Za-z])`) }),
-);
-const MARKER_ADJACENT_FIND = PRICE_MARKER_ADJACENT.map(([token, owners]) => ({
+/** 行に書かれた1つの通貨の印 */
+export type CurrencyMarker = {
+  /** その印を使う通貨（共有の記号は複数） */
+  owners: readonly string[];
+  weak: boolean;
+  /** 数字に接している（「自分の通貨の印が数字に接して付いている」の判定に使う） */
+  near: boolean;
+};
+
+// 英字に続く並び（CHF の中の HF・CA$ の中の A$）は印にしない：直前が英字でない時だけ
+const MARKER_PREFIXED_FIND = PRICE_MARKER_PREFIXED.map(([token, code]) => {
+  const t = escapeForRegExp(token);
+  return {
+    code,
+    test: new RegExp(`(?:^|[^A-Za-z])${t}`),
+    erase: new RegExp(`(^|[^A-Za-z])${t}`, 'g'),
+    near: new RegExp(`(?:^|[^A-Za-z])${t}\\s?\\d|\\d\\s?${t}`),
+  };
+});
+const MARKER_SINGLE_FIND = Object.entries(PRICE_MARKER_SINGLE).map(([mark, owners]) => {
+  const t = escapeForRegExp(mark);
+  return { mark, owners, near: new RegExp(`${t}\\s?\\d|\\d\\s?${t}`) };
+});
+const MARKER_LEGACY_FIND = PRICE_MARKER_LEGACY_CODES.map(([words, code]) => {
+  const w = words.map(escapeForRegExp).join('|');
+  return {
+    owners: [code] as readonly string[],
+    any: new RegExp(`\\b(?:${w})\\b`, 'i'),
+    near: new RegExp(`(?:^|[^A-Za-z])(?:${w})\\s?\\d|\\d\\s?(?:${w})(?![A-Za-z])`, 'i'),
+  };
+});
+const MARKER_OTHER_CODE_FIND = PRICE_MARKER_OTHER_CODES.map((code) => ({
+  owners: [code] as readonly string[],
+  test: new RegExp(`(?:^|[^A-Za-z])${code}\\s?\\d|\\d\\s?${code}(?![A-Za-z])`),
+}));
+const MARKER_ADJACENT_FIND = PRICE_MARKER_ADJACENT.map(([token, owners, strength]) => ({
   owners,
+  weak: strength === 'weak',
   test: new RegExp(
     `(?:^|[^A-Za-z])${escapeForRegExp(token)}\\.?\\s?\\d|\\d\\s?${escapeForRegExp(token)}(?![A-Za-z])`,
     token === 'kr' ? 'i' : '',
   ),
 }));
 
-/** 行に書かれた通貨の印ごとの「その印を使う通貨」（印が無ければ空） */
-export function lineCurrencyMarkerOwners(line: string): (readonly string[])[] {
-  const found: (readonly string[])[] = [];
+/** 行に書かれた通貨の印（強さと、数字に接しているかつき）。印が無ければ空 */
+export function lineCurrencyMarkers(line: string): CurrencyMarker[] {
+  const found: CurrencyMarker[] = [];
   let rest = line;
-  for (const { code, test, erase } of MARKER_PREFIXED_FIND) {
+  for (const { code, test, erase, near } of MARKER_PREFIXED_FIND) {
     if (!test.test(rest)) continue;
-    found.push([code]);
+    found.push({ owners: [code], weak: false, near: near.test(rest) });
     rest = rest.replace(erase, '$1 ');
   }
-  for (const [mark, owners] of MARKER_SINGLE_FIND) {
-    if (rest.includes(mark)) found.push(owners);
+  for (const { mark, owners, near } of MARKER_SINGLE_FIND) {
+    if (rest.includes(mark)) found.push({ owners, weak: false, near: near.test(rest) });
   }
-  for (const [pattern, code] of PRICE_MARKER_LEGACY_CODES) {
-    if (pattern.test(rest)) found.push([code]);
+  for (const { owners, any, near } of MARKER_LEGACY_FIND) {
+    if (any.test(rest)) found.push({ owners, weak: true, near: near.test(rest) });
   }
   for (const { owners, test } of MARKER_OTHER_CODE_FIND) {
-    if (test.test(rest)) found.push(owners);
+    if (test.test(rest)) found.push({ owners, weak: true, near: true });
   }
-  for (const { owners, test } of MARKER_ADJACENT_FIND) {
-    if (test.test(rest)) found.push(owners);
+  for (const { owners, weak, test } of MARKER_ADJACENT_FIND) {
+    if (test.test(rest)) found.push({ owners, weak, near: true });
   }
   return found;
 }
 
-/** 1行に、旅行の L ではありえない印があるか（どれかの印の持ち主に L が入っていなければ真。共有の記号 `$`・`¥`・`£` は、使う通貨のどれかが L なら一致） */
+/** 行に書かれた通貨の印ごとの「その印を使う通貨」（印が無ければ空） */
+export function lineCurrencyMarkerOwners(line: string): (readonly string[])[] {
+  return lineCurrencyMarkers(line).map((marker) => marker.owners);
+}
+
+/**
+ * 1行に、旅行の L ではありえない印があるか。
+ * - L ではありえない強い印（持ち主に L が入っていない）が1つでもあれば真（自分の通貨の印が同じ行にあっても）
+ * - 弱い印だけの時は、同じ行に L が持ち主の印が数字に接して付いていれば偽（印とみなさない）、無ければ真
+ * 共有の記号（$・¥・£・kr・元）は、使う通貨のどれかが L なら L の印
+ */
 export function lineHasForeignCurrencyMarker(line: string, local: string): boolean {
-  return lineCurrencyMarkerOwners(line).some((owners) => !owners.includes(local));
+  const markers = lineCurrencyMarkers(line);
+  const foreign = markers.filter((marker) => !marker.owners.includes(local));
+  if (foreign.length === 0) return false;
+  if (foreign.some((marker) => !marker.weak)) return true;
+  return !markers.some((marker) => marker.near && marker.owners.includes(local));
 }
 
 /** 複数行の文（メインカメラの OCR の全文）で、他の通貨の印がある行を同じ長さの空白にする（改行・行の数・長さは保つ） */
@@ -1605,6 +1658,14 @@ export function blankForeignCurrencyLines(text: string, local: string): string {
     .split('\n')
     .map((line) => (lineHasForeignCurrencyMarker(line, local) ? ' '.repeat(line.length) : line))
     .join('\n');
+}
+
+/**
+ * 他の通貨の印のある行を、対象の行の集まりから先に外す（スマートカメラ・カメラ翻訳の価格の組み立ての前に通す）。
+ * 外した行は、価格の行にも、近くの価格の品名（label）の候補にも、翻訳の対象にもならない
+ */
+export function excludeForeignCurrencyLines<T extends { text: string }>(lines: readonly T[], local: string): T[] {
+  return lines.filter((line) => !lineHasForeignCurrencyMarker(line.text, local));
 }
 
 /** 価格ではない数字（日付・時刻・割合・量・電話番号）を空白に置き換える */
