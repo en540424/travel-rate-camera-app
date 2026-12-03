@@ -638,6 +638,8 @@ export type CopySource = {
 /**
  * 元の旅行の生きている持ち物のうち、今の旅行にすでに写してある（今の旅行の生きている持ち物の `sourceItemId` が指している）件数。
  * 同じ旅行を2回写すと、同じ項目が重なって増える（設計に「写し済みを除く」の決めが無いので、除かず、確認の文で知らせる）
+ * **数え方の注記**：写し済みかは、今の旅行の持ち物の `sourceItemId` が「元の項目の id」を直接指しているかだけで見る（たどらない）。A → B → C と写した後に A → C と写すと、
+ * C の持ち物の `sourceItemId` は B の項目を指しているので、A の項目は「写し済み」に数えず 0 件と出る（設計に決めが無い。防がない・知らせるだけの機能なので直さない）
  */
 export function alreadyCopiedCount(state: Pick<ProPlusStateV2, 'listItems'>, fromTripId: number, toTripId: number): number {
   const copied = new Set<string>();

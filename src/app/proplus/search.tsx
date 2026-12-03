@@ -24,7 +24,7 @@ import { useSearchView } from '@/hooks/use-search-view';
 import { useT } from '@/i18n';
 import { createTapGate } from '@/lib/proplus/screen-flow-core';
 import {
-  pickSearchTerm, resolveSearchScreen, scopeText, SEARCH_DEBOUNCE_MS, SEARCH_GROUP_HEADINGS, SEARCH_NOTICE_KEYS, SEARCH_QUERY_MAX_LENGTH,
+  groupHeadingCountKey, pickSearchTerm, resolveSearchScreen, scopeText, SEARCH_DEBOUNCE_MS, SEARCH_GROUP_HEADINGS, SEARCH_NOTICE_KEYS, SEARCH_QUERY_MAX_LENGTH,
   type SearchRow,
 } from '@/lib/proplus/search-screen-core';
 
@@ -89,7 +89,7 @@ export default function SearchScreen() {
             {view.history.scanCapped && <Notice>{t('proplus.search.history.scanCapped')}</Notice>}
             {view.groups.map((g) => (
               <View key={g.kind}>
-                <ThemedText style={pp.h2}>{t('proplus.search.group.count', { label: t(SEARCH_GROUP_HEADINGS[g.kind]), count: g.count })}</ThemedText>
+                <ThemedText style={pp.h2}>{t(groupHeadingCountKey(g), { label: t(SEARCH_GROUP_HEADINGS[g.kind]), count: g.count })}</ThemedText>
                 <SectionCard>
                   {g.rows.map((row) => (
                     <Row

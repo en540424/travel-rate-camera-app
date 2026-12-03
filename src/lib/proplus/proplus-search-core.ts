@@ -16,9 +16,16 @@ import {
 import type { Place } from './places-core';
 import type { TripEvent } from './trip-events-core';
 
-/** 検索のための正規化（NFKC → 小文字） */
+/**
+ * 検索のための正規化（NFKC → 小文字 → 小文字化の癖を揃える）。**メモリの検索・記録のメモの検索（JS の側）・検索語は、すべてこの1つを使う**。
+ * 小文字化（`toLowerCase`）の癖を2つ揃える（独立検品 P の指摘）：
+ * - 語末のシグマ：`Σ` は語末で `ς`、それ以外で `σ` に小文字化される（`ΟΣ` → `ος`・`ΟΣΑ` → `οσα`）。`ς` → `σ` に揃え、`ΟΣ` が `ΟΣΑ` で見つかる
+ * - `İ`（ドット付きの大文字 I）は `i` + U+0307（結合ドット）に小文字化される。`i` の後の U+0307 を外し、`İSTANBUL` が `istanbul` で見つかる
+ * **設計に決めが無いので、変えない点**（今の動きを保つ。直すなら Human の決めが要る）：`ß` と `SS`（`straße` は `STRASSE` に当たらない）・アクセントの同一視
+ * （`cafe` は `Café` に当たらない。`é` の合成・分解の違いだけは NFKC で同じになる）・ひらがなとカタカナ
+ */
 export function normalizeForSearch(s: string): string {
-  return s.normalize('NFKC').toLowerCase();
+  return s.normalize('NFKC').toLowerCase().replace(/\u03C2/g, '\u03C3').replace(/i\u0307/g, 'i');
 }
 
 /**

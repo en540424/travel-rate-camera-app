@@ -69,3 +69,27 @@ test('種類ごとに各50件まで・total は切る前の件数・新しい順
   assert.equal(r.listItems.items[0].title, 'item 69');
   assert.deepEqual(ids(Q.searchProPlus(V2.EMPTY_PROPLUS_STATE_V2, 'x').events), []);
 });
+
+test('正規化の癖（独立検品 F・P4）：語末のシグマ ς は σ に揃え、i の後の結合ドット（İ の小文字化）は外す。設計に決めが無い点（ß と SS・アクセント）は変えない', () => {
+  const N = Q.normalizeForSearch;
+  assert.equal(N('ΟΣ'), 'οσ', '語末の Σ は ς に小文字化されるが σ に揃える');
+  assert.equal(N('ος'), 'οσ');
+  assert.equal(N('ΟΣΑ'), 'οσα');
+  assert.ok(N('ΟΣΑ').includes(Q.searchNeedle('ΟΣ')), 'ΟΣ は ΟΣΑ に当たる');
+  assert.ok(Q.searchNeedle('ος') === 'οσ');
+  assert.equal(N('İSTANBUL'), 'istanbul', 'İ は i + U+0307 に小文字化される。結合ドットを外す');
+  assert.ok(N('İstanbul trip').includes(Q.searchNeedle('istanbul')));
+  assert.ok(N('istanbul').includes(Q.searchNeedle('İSTANBUL')), '語が İ でも当たる');
+  assert.equal(N('i̇'), 'i');
+  assert.equal(N('q̇'), 'q̇', 'i 以外の後の結合ドットは外さない（i の後だけ）');
+  // 設計に決めが無いので変えない点（今の動きを保つ）
+  assert.equal(N('STRASSE'), 'strasse');
+  assert.equal(N('straße').includes('strasse'), false, 'ß と SS は同一視しない');
+  assert.equal(N('Café').includes('cafe'), false, 'アクセントは同一視しない');
+  assert.equal(N('café'), N('café'), 'é の合成・分解の違いは NFKC で同じ');
+  const { s } = fixture();
+  const s2 = { ...s, events: [{ ...s.events[0], title: 'İSTANBUL ΟΣΑ', memo: '' }] };
+  assert.equal(Q.searchProPlus(s2, 'istanbul').events.total, 1);
+  assert.equal(Q.searchProPlus(s2, 'ΟΣ').events.total, 1);
+  assert.equal(Q.searchProPlus(s2, 'ος').events.total, 1);
+});

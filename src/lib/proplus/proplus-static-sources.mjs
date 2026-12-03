@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 
+import { bannedIdentifierViolations, importAllowViolations } from './static-ast-rules.mjs';
+
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'); // .../src
 const ROOT = path.dirname(SRC);
 
@@ -375,18 +377,62 @@ export const READ_ONLY_SCREEN_PATHS = ['src/app/proplus/search.tsx'];
  * 読むだけの画面（コメントを除いたソース）の、**書き込み・外への出入りに当たる書き方**を返す（空なら守れている）。`proplusScreenViolations` と一緒に使う：
  * - `flow`：操作の流れ（`useApplyFlow`・`@/hooks/use-apply-flow`・`flow.run(`）を使わない（書き込みの道具を持たない）
  * - `write`：下書き（`setDraft`）・操作の組み立て（`buildXxxOp`）・保存の呼び出し（`save`・`remove`・`delete` で始まる store の関数）・SQL の書き込みの文字を持たない
- * - `direct`：DB（`@/db`・`expo-sqlite`）・旅行の hook（`use-trips`・`use-trip-reader`・`use-all-history`）・store（`@/stores/`）・`use-apply-flow` を直接 import しない
- *   （記録のメモは `useHistoryMemoSearch`、旅行の名前は `useAllTripNames` が読む。旅行を選ぶ・通貨を変える副作用を画面が持たない）
- * - `network`：通信（`fetch`・`XMLHttpRequest`・`@/lib/ai`・`@/lib/fx`）を使わない（端末の中だけ・AI なし：D-19）
+ * - `import`：**許可リスト**（`SEARCH_IMPORT_ALLOW`）に無い import（モジュールも取り出す名前も）・名前空間／既定／副作用だけの import・再 export・`require(`・動的 `import(`
+ *   （禁止語の表は、`Linking`・`expo-web-browser`・`expo-clipboard`・`expo-sharing`・別名の取り込みを見落とすので、許可リストに替えた。独立検品 F）。
+ *   DB・旅行の hook・store・通信の道具は、許可リストに無いので止まる（記録のメモは `useHistoryMemoSearch`、旅行の名前は `useAllTripNames` が読む。
+ *   旅行を選ぶ・通貨を変える副作用を画面が持たない。端末の中だけ・AI なし：D-19）
+ * - `ident`：`globalThis`・`fetch`・`XMLHttpRequest`・`WebSocket` の識別子を、どの位置にも持たない
  * @param {string} code コメントを除いた画面のソース
+ * @param {string} [path] 許可リストを引くための repo 相対パス（既定は検索の画面）。許可リストに無いパスは、import を1つも許さない
  * @returns {{ rule: string, text: string }[]}
  */
-export function readOnlyScreenViolations(code) {
+export function readOnlyScreenViolations(code, path = 'src/app/proplus/search.tsx') {
   const out = [];
   const add = (rule, m) => out.push({ rule, text: code.slice(Math.max(0, m.index - 20), m.index + 40).replace(/\s+/g, ' ') });
   for (const m of code.matchAll(/\buseApplyFlow\b|use-apply-flow|\bflow\.run\b|\bflow\b\s*=/g)) add('flow', m);
   for (const m of code.matchAll(/\bsetDraft\b|\bbuild\w*Op\b|\.runAsync\b|\bexecAsync\b|\bINSERT\b|\bUPDATE\s|\bDELETE\s|\bDROP\b|\bCREATE\s+TABLE\b|localStorage\.setItem/g)) add('write', m);
-  for (const m of code.matchAll(/from\s+'(?:@\/db\/|@\/db'|expo-sqlite|@\/hooks\/use-trips|@\/hooks\/use-trip-reader|@\/hooks\/use-all-history|@\/stores\/)[^']*'/g)) add('direct', m);
-  for (const m of code.matchAll(/\bfetch\s*\(|\bXMLHttpRequest\b|from\s+'@\/lib\/(?:ai|fx)[^']*'/g)) add('network', m);
+  out.push(...importAllowViolations(code, SEARCH_IMPORT_ALLOW[path] ?? {}, path), ...bannedIdentifierViolations(code, path));
   return out;
 }
+
+/**
+ * 横断検索の画面と、記録のメモの hook の **import の許可リスト**（repo 相対のパス → モジュール → 取り出してよい名前）。
+ * 足す時は、足す理由（外へ出ない・書かない）を確かめてからここへ足す（足さないと静的テストが落ちる）。`react-native` からは `ScrollView`・`View` だけ
+ * （`Linking` は取り出せない）、`expo-router` からは `router` だけ。`expo-web-browser`・`expo-clipboard`・`expo-sharing` などはモジュールごと許可していない
+ */
+export const SEARCH_IMPORT_ALLOW = {
+  'src/app/proplus/search.tsx': {
+    'expo-router': ['router'],
+    react: ['useRef', 'useState'],
+    'react-native': ['ScrollView', 'View'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'joinSubParts', 'Notice', 'pp', 'Row'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/EmptyState': ['EmptyState'],
+    '@/components/ui/FormInput': ['FormInput'],
+    '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
+    '@/components/ui/SectionCard': ['SectionCard'],
+    '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    '@/hooks/use-debounced-value': ['useDebouncedValue'],
+    '@/hooks/use-history-memo-search': ['useHistoryMemoSearch'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/hooks/use-search-view': ['useSearchView'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/screen-flow-core': ['createTapGate'],
+    '@/lib/proplus/search-screen-core': [
+      'groupHeadingCountKey', 'pickSearchTerm', 'resolveSearchScreen', 'scopeText', 'SEARCH_DEBOUNCE_MS', 'SEARCH_GROUP_HEADINGS',
+      'SEARCH_NOTICE_KEYS', 'SEARCH_QUERY_MAX_LENGTH', 'SearchRow',
+    ],
+  },
+  'src/hooks/use-history-memo-search.ts': {
+    'expo-sqlite': ['useSQLiteContext'],
+    react: ['useEffect', 'useMemo', 'useRef', 'useState'],
+    '@/db/queries/history-search': ['HISTORY_MEMO_LIMIT_DEFAULT', 'searchHistoryMemo'],
+    '@/lib/proplus/search-screen-core': ['createLatestGate', 'resolveHistorySearch', 'shouldSearchHistory', 'HistoryDone', 'HistorySearchState'],
+  },
+  'src/hooks/use-history-memo-search.web.ts': {
+    react: ['useEffect', 'useMemo', 'useRef', 'useState'],
+    '@/db/queries/history-search': ['HISTORY_MEMO_LIMIT_DEFAULT', 'selectHistoryMemoHits', 'HistoryMemoHit'],
+    '@/lib/proplus/proplus-search-core': ['searchNeedle'],
+    '@/lib/proplus/search-screen-core': ['createLatestGate', 'resolveHistorySearch', 'shouldSearchHistory', 'HistoryDone', 'HistorySearchState'],
+  },
+};

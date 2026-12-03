@@ -6,6 +6,8 @@
  * - `runApplyFlow`：1回の操作（門・忙しい印・確かめ・保存・結果での分岐）
  * hook に残るのは、React の状態（`busy`・`errors`・`deleting`・門の `ref`）・store の `apply`・`router`・`navigation` を「道具」にまとめて渡すこと。
  * 呼び出しは1つずつ・分岐は無い（`proplus-screens-static.test.mjs` が数えて固定する）。
+ * **この hook の本文は、構文木から作り直した文で期待値（`lib/proplus/hook-frozen-bodies.mjs`）と文ごとに比べて固定している（空白の違いは無視される）**（同じ名前を別に定義し直す書き換えを止めるため）。
+ * **hook を直す時は、その期待値も一緒に直す**（`node src/lib/proplus/hook-freeze.mjs` の出力を見て貼り替える。コメント・空白の違いでは落ちない）
  *
  * **画面は store の `apply` を持たない**（この hook が持つ。画面で `useProPlusData()` から `apply` を取り出すことも `useProPlusStore` も静的に禁じている）。
  * - `flow.run(op, opts)`：1回の操作。`op` は `buildXxxOp(...)` の返り。**何も返さない**（画面は結果を読めない）。

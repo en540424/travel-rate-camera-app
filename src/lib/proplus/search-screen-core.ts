@@ -177,7 +177,9 @@ export type SearchRoutePath = '/proplus/notes-edit' | '/proplus/lists-edit' | '/
 /**
  * 行き先の表。メモ → `notes-edit`・リスト（持ち物・買い物）→ `lists-edit`・リマインダー → `reminders-edit`。
  * 記録のメモ → 記録の詳細（`map.tsx` と同じ `/proplus/item-detail`：Pro+ の Stack の中で開き、戻ると検索）。
- * 予定・場所・添付は、検索から開く画面がまだ無いので `none`（画面ができたらここへ足す）
+ * 予定・場所・添付は `none`（押せない行）。予定（`event-edit.tsx`）・場所（`place-edit.tsx`）の画面は既にあるが、**検索から id で開くのは安全でない**ので、つながない：
+ * 共通の型（`useApplyFlow`）に乗っておらず `apply` を直接呼ぶ・`deleteIncomplete`／`saveUnknown` で止めない・別の旅行のものを開いた時の案内が無い・
+ * **消えた id（削除済み・古い検索結果）を開くと「追加」の画面になり、使用中の旅行へ新しく作ってしまう**。画面の作り直し（共通の型へ乗せる）の後にここへ足す。添付は画面が無い
  */
 export function searchTargetFor(kind: SearchGroupKind, id: string | number): SearchTarget {
   const key = String(id);
@@ -243,10 +245,20 @@ export type SearchGroupView = {
   kind: SearchGroupKind;
   /** 見出しの件数（一致した件数。上限で切る前。記録のメモは、見えている件数） */
   count: number;
+  /**
+   * `count` が「それ以上ある」の意味（記録のメモで「ほか」がある時だけ真。`count` は見えている件数＝上限の 50）。見出しは「50件以上」と出し、
+   * 他の種類の「一致した全部の件数」と意味を混ぜない（独立検品 P の指摘）。他の種類は常に偽（`total` は上限で切る前の本当の件数）
+   */
+  countIsLowerBound: boolean;
   rows: SearchRow[];
   /** 「ほか n 件」（上限を超えた分。記録のメモは件数を数えないので `unknown`） */
   more: SearchMore;
 };
+
+/** 見出しの文言のキー：件数が「以上」の意味の時は `countMore`、それ以外は `count` */
+export function groupHeadingCountKey(g: Pick<SearchGroupView, 'countIsLowerBound'>): MessageKey {
+  return g.countIsLowerBound ? 'proplus.search.group.countMore' : 'proplus.search.group.count';
+}
 
 export type SearchView =
   /** 語が空・空白だけ：検索しない。「結果なし」ではなく「語を入れてください」 */
@@ -287,7 +299,7 @@ function rowOf(
 
 function groupOf(kind: SearchGroupKind, g: SearchGroup<unknown>, rows: SearchRow[]): SearchGroupView {
   const rest = g.total - rows.length;
-  return { kind, count: g.total, rows, more: rest > 0 ? { kind: 'count', count: rest } : { kind: 'none' } };
+  return { kind, count: g.total, countIsLowerBound: false, rows, more: rest > 0 ? { kind: 'count', count: rest } : { kind: 'none' } };
 }
 
 /**
@@ -320,7 +332,7 @@ export function buildSearchView(i: { state: ProPlusStateV2; term: string; names:
         scope: scopeOf('history', h.trip_id, names),
         target: searchTargetFor('history', h.id),
       }));
-      groups.push({ kind, count: rows.length, rows, more: i.history.hasMore ? { kind: 'unknown' } : { kind: 'none' } });
+      groups.push({ kind, count: rows.length, countIsLowerBound: i.history.hasMore, rows, more: i.history.hasMore ? { kind: 'unknown' } : { kind: 'none' } });
     } else if (byKind[kind].rows.length > 0) {
       groups.push(byKind[kind]);
     }

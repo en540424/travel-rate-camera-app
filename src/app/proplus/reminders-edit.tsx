@@ -31,7 +31,7 @@ import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { pinOpenedTripId } from '@/lib/proplus/notes-screen-core';
 import { buildRemoveReminderOp, buildSaveReminderOp } from '@/lib/proplus/reminders-ops-core';
 import {
-  applyReminderDraftPatch, checkReminderDraft, lastEventTz, localYmd, noTripMessageKey, OFFSET_UNIT_KEYS, OFFSET_UNITS, openReminderDraft, openReminderRow,
+  allDayRelativeMessageKey, applyReminderDraftPatch, checkReminderDraft, lastEventTz, localYmd, noTripMessageKey, OFFSET_UNIT_KEYS, OFFSET_UNITS, openReminderDraft, openReminderRow,
   previewReminderFire, REMINDER_ITEM_KIND_KEYS, reminderEventChoices, reminderFormControls, reminderItemChoices, reminderOtherTripNotice, reminderPartTexts,
   REMINDERS_WRITE_NOTICE_KEYS, resolveReminderEdit, selectedTargetChoice, newReminderDraft, offsetUnitMax,
   type ReminderActions, type ReminderDefaults, type ReminderDraft, type RemindersWriteNotice,
@@ -133,6 +133,7 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
   const [summary] = useState(() => openReminderRow({ reminderId, state: data, now }));
 
   const check = checkReminderDraft(draft, { state: data, tripId });
+  const allDayKey = allDayRelativeMessageKey({ allDayRelative: check.allDayRelative, mode });
   const controls = reminderFormControls({ mode, editable, actions, busy: flow.busy, draft, original, state: data, tripId });
   const set = (patch: Partial<ReminderDraft>) => setDraft((d) => applyReminderDraftPatch(d, patch, controls.fieldsEditable));
   const preview = previewReminderFire({ draft, state: data, tripId, now });
@@ -222,7 +223,7 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
             {check.targetGone && <Notice tone="danger">{t('proplus.reminders.edit.targetGone')}</Notice>}
             {draft.trigger === 'relative' && events.length === 0 && <Notice>{t('proplus.reminders.edit.noEvents')}</Notice>}
             {draft.trigger === 'relative' && !check.targetGone && draft.targetId === null && events.length > 0 && <ThemedText style={pp.muted}>{t('proplus.reminders.edit.pickEvent')}</ThemedText>}
-            {check.allDayRelative && <ThemedText style={pp.error}>{t('proplus.reminders.error.allDayRelative')}</ThemedText>}
+            {allDayKey !== null && <ThemedText style={pp.error}>{t(allDayKey)}</ThemedText>}
             {controls.showRelative && (
               <>
                 <FormInput
@@ -232,7 +233,7 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
                   onChangeText={(v) => set({ amountText: v })}
                   keyboardType="number-pad"
                   inputAccessoryViewID={KEYBOARD_BAR_ID}
-                  error={check.offsetInvalid ? t('proplus.reminders.error.offsetInvalid', { max: PROPLUS_LIMITS.reminderOffsetMaxMinutes }) : undefined}
+                  error={check.offsetInvalid ? t('proplus.reminders.error.offsetInvalid', { max: PROPLUS_LIMITS.reminderOffsetMaxMinutes, days: offsetUnitMax('day') }) : undefined}
                 />
                 <View style={pp.chips}>
                   {OFFSET_UNITS.map((u) => <Chip key={u} label={t(OFFSET_UNIT_KEYS[u])} selected={draft.unit === u} onPress={() => set({ unit: u })} />)}

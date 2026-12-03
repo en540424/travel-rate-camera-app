@@ -12,7 +12,7 @@
  */
 import type { MessageKey, Params } from '@/i18n';
 
-import { draftToInput, type ReminderDraft } from './reminders-screen-core';
+import { draftToInput, offsetUnitMax, type ReminderDraft } from './reminders-screen-core';
 import type { OpResultV2 } from './proplus-engine-core';
 import { addReminder, deleteReminder, setReminderDone, updateReminder, type ReminderInput } from './proplus-reminders-core';
 import type { OpContext } from './proplus-store-core';
@@ -38,7 +38,8 @@ export function reminderIssueMessage(issue: ProPlusIssue, t: (key: MessageKey, p
   const key: MessageKey = Object.hasOwn(REMINDER_ISSUE_KEYS, issue.code)
     ? REMINDER_ISSUE_KEYS[issue.code as keyof typeof REMINDER_ISSUE_KEYS]
     : 'proplus.error.saveFailed';
-  return t(key, issue.params);
+  // 量の上限の文は「{days}日（{max}分）以内」：核の issue は `max`（分）だけを持つので、日数は画面の上限と同じ式（`offsetUnitMax`）で足す
+  return t(key, issue.code === 'reminder.offsetInvalid' ? { ...issue.params, days: offsetUnitMax('day') } : issue.params);
 }
 
 function toOp<T>(r: V2Result<T>, ctx: OpContext): OpResultV2<T> {

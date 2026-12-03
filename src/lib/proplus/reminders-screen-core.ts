@@ -605,6 +605,15 @@ export function checkReminderDraft(d: ReminderDraft, ctx: { state: Pick<ProPlusS
   };
 }
 
+/**
+ * 終日の予定の前（相対）のリマインダーの案内の文（辞書のキー）。画面は新しく作らせない（保存を止める）ので、**なぜ保存できないかと直し方**を出す：
+ * 編集（既にある終日の相対のリマインダー。題名だけを直しても保存できない）は「日時を指定」へ変える・予定を選び直す案内、追加は短い理由。該当しなければ null
+ */
+export function allDayRelativeMessageKey(args: { allDayRelative: boolean; mode: 'create' | 'edit' }): MessageKey | null {
+  if (!args.allDayRelative) return null;
+  return args.mode === 'edit' ? 'proplus.reminders.edit.allDayExisting' : 'proplus.reminders.error.allDayRelative';
+}
+
 export function sameReminderDraft(a: ReminderDraft, b: ReminderDraft): boolean {
   return a.title === b.title && a.targetType === b.targetType && a.targetId === b.targetId && a.trigger === b.trigger
     && a.amountText === b.amountText && a.unit === b.unit && a.date === b.date && a.time === b.time && a.tz === b.tz && a.enabled === b.enabled;

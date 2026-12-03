@@ -261,6 +261,27 @@ test('記録のメモの行：題名は一致した所の前後・旅行の名�
   assert.equal(groupOf(viewOf(stateOf(), 'チョコ', { history: { status: 'loading', rows } }), 'history'), undefined);
 });
 
+test('記録のメモの見出しの件数（F・8）：「ほか」がある時は「50件以上」の意味（見えている件数を全部の件数のように出さない）。他の種類は一致した全部の件数', () => {
+  const hist = (over) => ({ status: 'ready', rows: [], hasMore: false, scanCapped: false, ...over });
+  const mk = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, memo: `チョコ${i}`, trip_id: null, created_at: '2026-01-01 00:00:00', entry_date: null }));
+  const more = groupOf(viewOf(stateOf(), 'チョコ', { history: hist({ rows: mk(50), hasMore: true }) }), 'history');
+  assert.equal(more.countIsLowerBound, true);
+  assert.equal(more.count, 50);
+  assert.equal(S.groupHeadingCountKey(more), 'proplus.search.group.countMore');
+  assert.equal(tJa(S.groupHeadingCountKey(more), { label: tJa(S.SEARCH_GROUP_HEADINGS.history), count: more.count }), '記録のメモ（50件以上）');
+  const exact = groupOf(viewOf(stateOf(), 'チョコ', { history: hist({ rows: mk(50), hasMore: false }) }), 'history');
+  assert.equal(exact.countIsLowerBound, false, 'ちょうど 50 件で「ほか」なし：以上ではない');
+  assert.equal(S.groupHeadingCountKey(exact), 'proplus.search.group.count');
+  assert.equal(tJa(S.groupHeadingCountKey(exact), { label: tJa(S.SEARCH_GROUP_HEADINGS.history), count: exact.count }), '記録のメモ（50件）');
+  const w = viewOf(stateOf(), 'チョコ', { history: hist({ rows: mk(3) }) });
+  for (const g of w.groups) assert.equal(g.countIsLowerBound, false, g.kind);
+  // 全言語で、補間（{label}・{count}）が出る
+  for (const lang of APP_LANGUAGES) {
+    const out = createTranslator(DICTIONARIES, lang)('proplus.search.group.countMore', { label: 'LBL', count: 50 });
+    assert.ok(out.includes('LBL') && out.includes('50'), `${lang}: ${out}`);
+  }
+});
+
 test('抜粋：一致した所の前後・正規化で長さが変わる文字（㌔・半角カナ・İ）の後ろでも一致の所が出る・絵文字を割らない・改行は空白に', () => {
   const long = (ch, n) => ch.repeat(n);
   // 先頭の一致：後ろだけ省略
@@ -366,7 +387,7 @@ test('辞書：proplus.search.* の全キーが13言語にある・補間名が 
   assert.ok(SEARCH_KEYS.length >= 24, `${SEARCH_KEYS.length}`);
   const usedByCore = [
     ...Object.values(S.SEARCH_GROUP_HEADINGS), ...Object.values(S.SEARCH_NOTICE_KEYS),
-    'proplus.search.scope.trip', 'proplus.search.scope.unknownTrip', 'proplus.search.group.count', 'proplus.search.more', 'proplus.search.more.unknown',
+    'proplus.search.scope.trip', 'proplus.search.scope.unknownTrip', 'proplus.search.group.count', 'proplus.search.group.countMore', 'proplus.search.more', 'proplus.search.more.unknown',
     'proplus.search.history.scanCapped', 'proplus.search.history.failed', 'proplus.search.searching', 'proplus.search.empty.title', 'proplus.search.empty.body',
     'proplus.search.prompt.title', 'proplus.search.prompt.body', 'proplus.search.field.label', 'proplus.search.field.placeholder', 'proplus.search.title', 'proplus.search.home.value',
   ];

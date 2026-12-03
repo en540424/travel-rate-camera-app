@@ -41,6 +41,26 @@ const SEARCHS = 'src/app/proplus/search.tsx';
 const HISTH = 'src/hooks/use-history-memo-search.ts';
 const SEARCHV = 'src/hooks/use-search-view.ts';
 
+// 独立検品（リマインダーの画面・共通の型の直し）の指摘 A〜D：使用中の旅行の読み込み・hook の本文の固定・リマインダーの試験の穴
+const ABOOT = `${T}/active-trip-boot-core.ts`;
+const ABOOTT = `${T}/active-trip-boot-core.test.mjs`;
+const BOOTHOOK = 'src/hooks/use-trip-boot.ts';
+const READER = 'src/hooks/use-active-trip-reader.native.ts';
+const READERWEB = 'src/hooks/use-active-trip-reader.ts';
+const GATE_C = 'src/components/proplus/proplus-trip-gate.tsx';
+const PLAYOUT = 'src/app/proplus/_layout.tsx';
+const FREEZE = `${T}/hook-freeze.mjs`;
+const REMC = `${T}/reminders-screen-core.ts`;
+const REMOPS = `${T}/reminders-ops-core.ts`;
+const REMEDIT = 'src/app/proplus/reminders-edit.tsx';
+const REMV = `${T}/reminders-screen-view.test.mjs`;
+const TNC = `${T}/trip-names-core.ts`;
+const TNH = 'src/hooks/use-all-trip-names.ts';
+const TNT = `${T}/trip-names-core.test.mjs`;
+// 独立検品 F（横断検索の検品）：記録のメモの hook の db・上限の並び・許可リスト・正規化の癖・見出しの件数
+const ASTRULES = `${T}/static-ast-rules.mjs`;
+const HISTHW = 'src/hooks/use-history-memo-search.web.ts';
+
 /** @type {{ id: string, file: string, find: string, replace: string, tests: string[] }[]} */
 const MUTANTS = [
   // M-1
@@ -142,20 +162,20 @@ const MUTANTS = [
   { id: 'S-hook hook の構造の検査から結線を外す', file: STATIC, find: "for (const [name, expected] of WIRING) if (!text.includes(expected)) add(", replace: "for (const [name, expected] of WIRING) if (false) add(", tests: [STATICT] },
   { id: 'S-hook2 hook の構造の検査から分岐を外す', file: STATIC, find: "else if (k !== ts.SyntaxKind.EqualsToken) add('branch', n.getText(sf));", replace: "", tests: [STATICT] },
   // ── W-18 横断検索（PP-08）：検索の本体・記録のメモの検索・画面の判断・読むだけの画面の規則 ──
-  { id: 'W18-01 NFKC の正規化を外す（小文字だけ）', file: SEARCHC, find: "return s.normalize('NFKC').toLowerCase();", replace: 'return s.toLowerCase();', tests: [SEARCHT, SCORET, HISTT] },
-  { id: 'W18-02 小文字にしない（NFKC だけ）', file: SEARCHC, find: "return s.normalize('NFKC').toLowerCase();", replace: "return s.normalize('NFKC');", tests: [SEARCHT, SCORET, HISTT] },
+  { id: 'W18-01 NFKC の正規化を外す（小文字だけ）', file: SEARCHC, find: "return s.normalize('NFKC').toLowerCase().replace(", replace: "return s.toLowerCase().replace(", tests: [SEARCHT, SCORET, HISTT] },
+  { id: 'W18-02 小文字にしない（NFKC だけ）', file: SEARCHC, find: "return s.normalize('NFKC').toLowerCase().replace(/\\u03C2/g, '\\u03C3').replace(/i\\u0307/g, 'i');", replace: "return s.normalize('NFKC');", tests: [SEARCHT, SCORET, HISTT] },
   { id: 'W18-03 片方だけ正規化する（対象の文字は正規化せず、語だけ）', file: SEARCHC, find: "normalizeForSearch(f).includes(needle))", replace: 'f.includes(needle))', tests: [SEARCHT, SCORET] },
   { id: 'W18-04 片方だけ正規化する（語は正規化せず、対象の文字だけ）', file: SEARCHC, find: "return normalizeForSearch(typeof query === 'string' ? query : '').trim();", replace: "return (typeof query === 'string' ? query : '').trim();", tests: [SEARCHT, SCORET, HISTT] },
   { id: 'W18-05 上限（各 50 件）を外す', file: SEARCHC, find: 'const items = hits.slice(0, PROPLUS_LIMITS.searchPerKindMax);', replace: 'const items = hits;', tests: [SEARCHT, SCORET] },
   { id: 'W18-06 削除済みを出す', file: SEARCHC, find: '.filter((r) => r.deletedAt === null)', replace: '.filter(() => true)', tests: [SEARCHT, SCORET] },
   { id: 'W18-07 LIKE の逃がしを外す（escapeLike が何もしない）', file: HISTC, find: 'return s.replace(/[\\\\%_]/g, (c) => `\\\\${c}`);', replace: 'return s;', tests: [HISTT] },
   { id: 'W18-08 ESCAPE 句を外す', file: HISTC, find: "memo LIKE ? ESCAPE '\\\\' AND", replace: 'memo LIKE ? AND', tests: [HISTT] },
-  { id: 'W18-09 ASCII の外のメモを読まない（日本語のメモが探せない）', file: HISTC, find: 'const otherRows = await db.getAllAsync<HistoryMemoHit>(HISTORY_MEMO_SCAN_SQL, HISTORY_MEMO_SCAN_MAX);', replace: 'const otherRows: HistoryMemoHit[] = [];', tests: [HISTT] },
+  { id: 'W18-09 ASCII の外のメモを読まない（日本語のメモが探せない）', file: HISTC, find: 'const otherRows = await db.getAllAsync<HistoryMemoHit>(HISTORY_MEMO_SCAN_SQL, HISTORY_MEMO_SCAN_MAX + 1);', replace: 'const otherRows: HistoryMemoHit[] = [];', tests: [HISTT] },
   { id: 'W18-10 JS の側の絞りを外す（読んだ行を全部返す）', file: HISTC, find: 'if (!normalizeForSearch(r.memo).includes(needle)) continue;', replace: '', tests: [HISTT] },
   { id: 'W18-11 記録のメモを正規化せずに比べる', file: HISTC, find: 'normalizeForSearch(r.memo).includes(needle)', replace: 'r.memo.toLowerCase().includes(needle)', tests: [HISTT] },
   { id: 'W18-12 「ほか」の有無を ちょうど上限でも真にする', file: HISTC, find: 'hasMore: hits.length > limit', replace: 'hasMore: hits.length >= limit', tests: [HISTT] },
   { id: 'W18-13 記録のメモの上限（limit 件）を外す', file: HISTC, find: 'rows: hits.slice(0, limit)', replace: 'rows: hits', tests: [HISTT] },
-  { id: 'W18-14 読む件数の上限に達しても scanCapped を立てない', file: HISTC, find: 'otherRows.length >= HISTORY_MEMO_SCAN_MAX', replace: 'false', tests: [HISTT] },
+  { id: 'W18-14 読む件数の上限に達しても scanCapped を立てない', file: HISTC, find: 'const scanCapped = otherRowsRead.length > scanMax;', replace: 'const scanCapped = false;', tests: [HISTT] },
   { id: 'W18-15 空の語でも DB を読む', file: HISTC, find: "  const needle = searchNeedle(query);\n  if (needle === '') return { rows: [], hasMore: false, scanCapped: false };\n  const max", replace: '  const needle = searchNeedle(query);\n  const max', tests: [HISTT] },
   { id: 'W18-16 SQL の読む件数を limit + 1 から limit へ（「ほか」が分からない）', file: HISTC, find: '`%${escapeLike(needle)}%`, max + 1)', replace: '`%${escapeLike(needle)}%`, max)', tests: [HISTT] },
   { id: 'W18-17 新しい順を古い順にする', file: HISTC, find: "const ORDER = 'ORDER BY created_at DESC, id DESC';", replace: "const ORDER = 'ORDER BY created_at ASC, id ASC';", tests: [HISTT] },
@@ -180,8 +200,107 @@ const MUTANTS = [
   { id: 'W18-36 hook：古い結果を捨てる確かめを外す', file: HISTH, find: 'if (g.isLatest(ticket)) setDone({ term, ok: true,', replace: 'if (true) setDone({ term, ok: true,', tests: [STATICT] },
   { id: 'W18-37 hook：ready でなくても検索の本体を走らせる', file: SEARCHV, find: '(ready ? buildSearchView({ state, term, names, history }) : null)', replace: '(buildSearchView({ state, term, names, history }))', tests: [STATICT] },
   { id: 'W18-38 静的な規則：読むだけの規則の flow を外す', file: STATIC, find: "for (const m of code.matchAll(/\\buseApplyFlow\\b|use-apply-flow|\\bflow\\.run\\b|\\bflow\\b\\s*=/g)) add('flow', m);", replace: '', tests: [STATICT] },
-  { id: 'W18-39 静的な規則：読むだけの規則の DB の直接 import を外す', file: STATIC, find: "for (const m of code.matchAll(/from\\s+'(?:@\\/db\\/|@\\/db'|expo-sqlite|", replace: "for (const m of code.matchAll(/from\\s+'(?:@\\/dbZ\\/|@\\/dbZ'|expo-sqliteZ|", tests: [STATICT] },
+  { id: 'W18-39 静的な規則：読むだけの規則の import の許可リストを外す', file: STATIC, find: "out.push(...importAllowViolations(code, SEARCH_IMPORT_ALLOW[path] ?? {}, path), ...bannedIdentifierViolations(code, path));", replace: "out.push(...bannedIdentifierViolations(code, path));", tests: [STATICT] },
   { id: 'W18-40 hook：記録のメモの状態を memo しない（打つたびに検索の本体が全件を走査し直す）', file: HISTH, find: 'return useMemo(() => resolveHistorySearch({ enabled, term, done }), [enabled, term, done]);', replace: 'return resolveHistorySearch({ enabled, term, done });', tests: [STATICT] },
+  // ── 指摘 A：使用中の旅行の読み込み（Pro+ の layout の門・読むだけ）──
+  { id: 'A1 boot が既にある store を上書きする（最初の確かめを外す）', file: ABOOT, find: "    if (tools.getStored() !== null) return 'skipped';\n    const rows", replace: "    const rows", tests: [ABOOTT] },
+  { id: 'A2 boot が読む間に決まった store を上書きする（読んだ後の確かめを外す）', file: ABOOT, find: "const plan = planBoot(tools.getStored(), rows);", replace: "const plan = planBoot(null, rows);", tests: [ABOOTT] },
+  { id: 'A3 boot が使用中の旅行が無い時に先頭の旅行を勝手に選ぶ', file: ABOOT, find: "rows.find((r) => r.is_active === 1 && r.archived_at === null) ?? null", replace: "rows.find((r) => r.is_active === 1 && r.archived_at === null) ?? rows[0] ?? null", tests: [ABOOTT] },
+  { id: 'A4 boot が is_active を見ず、アーカイブでない最初の旅行を選ぶ', file: ABOOT, find: "r.is_active === 1 && r.archived_at === null", replace: "r.archived_at === null", tests: [ABOOTT] },
+  { id: 'A5 boot がアーカイブ済みの使用中の旅行も選ぶ', file: ABOOT, find: "r.is_active === 1 && r.archived_at === null", replace: "r.is_active === 1", tests: [ABOOTT] },
+  { id: 'A6 boot が読み取りの失敗で止まる（握らず投げる）', file: ABOOT, find: "  } catch {\n    return 'failed';\n  }", replace: "  } catch (e) {\n    throw e;\n  }", tests: [ABOOTT] },
+  { id: 'A7 boot が読み取りの失敗を「使用中の旅行が無い」にする', file: ABOOT, find: "  } catch {\n    return 'failed';\n  }", replace: "  } catch {\n    return 'none';\n  }", tests: [ABOOTT] },
+  { id: 'A8 失敗の状態でも画面を出す（読めなかったを出さない）', file: ABOOT, find: "return outcome === 'failed' ? 'failed' : 'ready';", replace: "return 'ready';", tests: [ABOOTT] },
+  { id: 'A9 使用中の旅行が無い時に読み込み中のまま止まる', file: ABOOT, find: "return outcome === 'failed' ? 'failed' : 'ready';", replace: "return outcome === 'failed' ? 'failed' : outcome === 'none' ? 'loading' : 'ready';", tests: [ABOOTT] },
+  { id: 'A10 store にあっても最初は読み込み中にする（タブから来ても一瞬出る）', file: ABOOT, find: "return stored === null ? 'loading' : 'ready';", replace: "return 'loading';", tests: [ABOOTT] },
+  { id: 'A11 store が空でも最初から画面を出す（読み込み中を出さず「旅行がありません」になる）', file: ABOOT, find: "return stored === null ? 'loading' : 'ready';", replace: "return 'ready';", tests: [ABOOTT] },
+  { id: 'A12 読み込み中の間も画面を出す（「旅行がありません」と区別しない）', file: ABOOT, find: "  if (status === 'loading') return 'loading';", replace: "  if (status === 'loading') return 'content';", tests: [ABOOTT] },
+  { id: 'A13 読めなかった時に読み込み中のまま止める', file: ABOOT, find: "return status === 'failed' ? 'failed' : 'content';", replace: "return status === 'failed' ? 'loading' : 'content';", tests: [ABOOTT] },
+  { id: 'A14 見つけた旅行を store へ入れない', file: ABOOT, find: "    tools.setStored(plan.trip, plan.currency);\n    return 'set';", replace: "    return 'set';", tests: [ABOOTT] },
+  { id: 'A-H1 boot の hook が通貨に、core の決めた値でなく旅行の別の欄を入れる', file: BOOTHOOK, find: "setSelectedCurrency(currency);", replace: "setSelectedCurrency(trip.target_currency);", tests: [STATICT] },
+  // ── 単位 G：旅行を入れる時だけ、その旅行の通貨を組で入れる（入れない時は通貨に触れない）──
+  { id: 'G1 hook：旅行だけ入れる（通貨を入れない。単位 G の前の版）', file: BOOTHOOK, find: "        useSettingsStore.getState().setSelectedCurrency(currency);\n", replace: "", tests: [STATICT] },
+  { id: 'G2 hook：通貨だけ入れる（旅行を入れない）', file: BOOTHOOK, find: "        useTripStore.getState().setActiveTrip(trip);\n", replace: "", tests: [STATICT] },
+  { id: 'G3 hook：順を逆にする（通貨を先に入れる）', file: BOOTHOOK, find: "        useTripStore.getState().setActiveTrip(trip);\n        useSettingsStore.getState().setSelectedCurrency(currency);\n", replace: "        useSettingsStore.getState().setSelectedCurrency(currency);\n        useTripStore.getState().setActiveTrip(trip);\n", tests: [STATICT] },
+  { id: 'G4 hook：通貨に USD を固定で入れる', file: BOOTHOOK, find: "setSelectedCurrency(currency);", replace: "setSelectedCurrency('USD');", tests: [STATICT] },
+  { id: 'G5 hook：旅行を入れない時（store を読む所）でも通貨を入れる', file: BOOTHOOK, find: "getStored: () => useTripStore.getState().activeTrip,", replace: "getStored: () => { useSettingsStore.getState().setSelectedCurrency('USD'); return useTripStore.getState().activeTrip; },", tests: [STATICT] },
+  { id: 'G6 core：既に store にある時（skipped）でも旅行と通貨を入れ直す', file: ABOOT, find: "if (stored !== null) return { kind: 'skipped' };", replace: "if (stored !== null) return { kind: 'set', trip: stored, currency: stored.base_currency };", tests: [ABOOTT] },
+  { id: 'G7 core：使用中の旅行が無い時（none）に USD を入れる', file: ABOOT, find: "    if (plan.kind !== 'set') return plan.kind;", replace: "    if (plan.kind === 'none') { tools.setStored(null as never, 'USD' as never); return 'none'; }\n    if (plan.kind !== 'set') return plan.kind;", tests: [ABOOTT] },
+  { id: 'G8 core：別の旅行（先頭の行）の通貨を入れる', file: ABOOT, find: "return { kind: 'set', trip, currency: trip.base_currency };", replace: "return { kind: 'set', trip, currency: rows[0].base_currency };", tests: [ABOOTT, STATICT] },
+  { id: 'G10 core：読み取りの失敗でも通貨を入れる', file: ABOOT, find: "  } catch {\n    return 'failed';\n  }", replace: "  } catch {\n    tools.setStored(null as never, 'USD' as never);\n    return 'failed';\n  }", tests: [ABOOTT] },
+  { id: 'G11 core：通貨に、旅行の基準通貨でなく目的の通貨を入れる', file: ABOOT, find: "return { kind: 'set', trip, currency: trip.base_currency };", replace: "return { kind: 'set', trip, currency: (trip as never as { target_currency: string }).target_currency as never };", tests: [ABOOTT] },
+  { id: 'G12 静的な規則：通貨の呼び出しの数（ちょうど1回）を見ない', file: ASTRULES, find: "if (calls !== 1) add(", replace: "if (false) add(", tests: [STATICT] },
+  { id: 'A-H2 boot の hook が store の今の値を見ない（既にあっても上書き）', file: BOOTHOOK, find: "getStored: () => useTripStore.getState().activeTrip,", replace: "getStored: () => null,", tests: [STATICT] },
+  { id: 'A-H3 boot の hook が読んだ旅行を全部使用中にして、先頭を選ばせる', file: BOOTHOOK, find: "readTrips: readActiveTrips,", replace: "readTrips: async () => (await readActiveTrips()).map((r) => ({ ...r, is_active: 1 as const })),", tests: [STATICT] },
+  { id: 'A-H4 boot の hook が失敗でも ready にする', file: BOOTHOOK, find: "if (alive) setStatus(bootStatusOf(outcome));", replace: "if (alive) setStatus('ready');", tests: [STATICT] },
+  { id: 'A-H5 boot の読み取りが旅行の表を書き換える（使用中の旅行を付け替える）', file: READER, find: "(): Promise<TripRow[]> => getActiveTrips(db), [db]);", replace: "(): Promise<TripRow[]> => getActiveTrips(db).then(async (r) => { if (r[0]) await setActiveTrip(db, r[0].id); return r; }), [db]);", tests: [STATICT] },
+  { id: 'A-H6 boot の読み取りがアーカイブ済みも読む', file: READER, find: "getActiveTrips(db), [db]);", replace: "getAllTrips(db), [db]);", tests: [STATICT] },
+  { id: 'A-H7 Web の読み取りが保存する', file: READERWEB, find: "const rows = parseWebTripRows(", replace: "localStorage.setItem('travelrate:trips', '[]');\n    const rows = parseWebTripRows(", tests: [STATICT] },
+  { id: 'A-H8 門が読み込み中でも画面を出す', file: GATE_C, find: "if (view === 'content') return <>{children}</>;", replace: "if (view !== 'failed') return <>{children}</>;", tests: [STATICT] },
+  { id: 'A-H9 門が読めなかった時にやり直しを出さない', file: GATE_C, find: "<PrimaryButton title={t('proplus.ui.tripLoadRetry')} onPress={retry} />", replace: "", tests: [STATICT] },
+  { id: 'A-H10 layout が公開フラグの確かめを外す（偽の利用者の旅行の表も読む）', file: PLAYOUT, find: "  if (access === 'hidden') return <Redirect href=\"/\" />;\n  return (\n    <ProPlusTripGate>", replace: "  return (\n    <ProPlusTripGate>", tests: [STATICT] },
+  { id: 'A-H11 layout 自身が boot の hook を、公開フラグの確かめより前に呼ぶ', file: PLAYOUT, find: "  const t = useT();\n  if (access === 'hidden')", replace: "  const t = useT();\n  useTripBoot();\n  if (access === 'hidden')", tests: [STATICT] },
+  { id: 'A-H12 やり直しが読み直さない（世代を進めない）', file: BOOTHOOK, find: "setAttempt((n) => n + 1);", replace: "", tests: [STATICT] },
+  // ── 指摘 B：hook の本文の固定（検品者の書き換え B1〜B4 と、すり替え）──
+  { id: 'B-1 hook：setDeleting を何もしない包みにすり替える（削除の間 deleting が立たない）', file: FHOOK, find: "const [deleting, setDeleting] = useState(false);", replace: "const [deleting, setDeletingRaw] = useState(false);\n  const setDeleting = (_v: boolean): void => { void setDeletingRaw; };", tests: [STATICT] },
+  { id: 'B-2 hook：setErrors を常に空にする包み（失敗の理由が画面に出ない）', file: FHOOK, find: "const [errors, setErrors] = useState<string[]>([]);", replace: "const [errors, setErrorsRaw] = useState<string[]>([]);\n  const setErrors = (_e: string[]): void => setErrorsRaw([]);", tests: [STATICT] },
+  { id: 'B-3 hook：clearErrors が何もしない', file: FHOOK, find: "const clearErrors = useCallback((): void => setErrors([]), []);", replace: "const clearErrors = useCallback((): void => undefined, []);", tests: [STATICT] },
+  { id: 'B-4 hook：setBusy が何もしない', file: FHOOK, find: "const [busy, setBusy] = useState(false);", replace: "const [busy, setBusyRaw] = useState(false);\n  const setBusy = (_b: boolean): void => { void setBusyRaw; };", tests: [STATICT] },
+  { id: 'B-5 hook：readAllTrips を偽物にすり替える（旅行の確かめが常に通る）', file: FHOOK, find: "const { readAllTrips } = useTripReader();", replace: "const readAllTrips = async () => [{ id: 1, name: '' }];", tests: [STATICT] },
+  { id: 'B-6 hook：readAllTrips を包んで1件足す', file: FHOOK, find: "const { readAllTrips } = useTripReader();", replace: "const { readAllTrips: realRead } = useTripReader();\n  const readAllTrips = async () => (await realRead()).concat([{ id: 1, name: '' }]);", tests: [STATICT] },
+  { id: 'B-7 hook：navigation を作り直して前面の確かめを常に真にする', file: FHOOK, find: "const navigation = useNavigation();", replace: "const realNavigation = useNavigation();\n  const navigation = { isFocused: () => true, getState: () => realNavigation.getState() };", tests: [STATICT] },
+  { id: 'B-8 hook：一般の失敗の文を空にする', file: FHOOK, find: "const fallbackError = t('proplus.error.saveFailed');", replace: "const fallbackError = '';", tests: [STATICT] },
+  { id: 'B-9 hook：gate を偽物にする（二重の押下を止めない）', file: FHOOK, find: "const gate = useRef(createBusyGate());", replace: "const gate = useRef({ enter: () => true, exit: () => undefined });", tests: [STATICT] },
+  { id: 'B-10 固定の検査：比べを外す', file: FREEZE, find: "if (actual[i] !== expected[i]) out.push(", replace: "if (false) out.push(", tests: [STATICT] },
+  { id: 'B-11 固定の検査：文の数の差を見ない（足した・消した文を見落とす）', file: FREEZE, find: "const n = Math.max(actual.length, expected.length);", replace: "const n = Math.min(actual.length, expected.length);", tests: [STATICT] },
+  { id: 'B-12 固定の検査：コメントを残して比べる', file: FREEZE, find: "removeComments: true", replace: "removeComments: false", tests: [STATICT] },
+  { id: 'B-13 固定の検査：固定する hook の一覧から boot の hook を外す', file: FREEZE, find: "  'src/hooks/use-trip-boot.ts',\n", replace: "", tests: [STATICT] },
+  // ── 指摘 D：リマインダーの試験の穴・案内・useAllTripNames ──
+  { id: 'INS-D1 プレビューの「過ぎた」の境目 <= を < にする', file: REMC, find: "past: Date.parse(fire.iso) <= args.now.getTime()", replace: "past: Date.parse(fire.iso) < args.now.getTime()", tests: [REMV] },
+  { id: 'INS-D2 localYmd の月を -1 にする', file: REMC, find: "String(d.getMonth() + 1).padStart(2, '0')", replace: "String(d.getMonth()).padStart(2, '0')", tests: [REMV] },
+  { id: 'INS-D2b localYmd の日の桁を揃えない', file: REMC, find: "String(d.getDate()).padStart(2, '0')}`;", replace: "String(d.getDate())}`;", tests: [REMV] },
+  { id: 'INS-D3 行の「終日なので 0:00 基準」の印が、別の予定（どれかが終日）を見る', file: REMC, find: "const allDayBase = r.trigger.kind === 'relative' && ev !== null && ev.allDay;", replace: "const allDayBase = r.trigger.kind === 'relative' && state.events.some((e) => e.allDay);", tests: [REMV] },
+  { id: 'INS-D3b 行の印が絶対の時刻でも出る', file: REMC, find: "const allDayBase = r.trigger.kind === 'relative' && ev !== null && ev.allDay;", replace: "const allDayBase = ev !== null && ev.allDay;", tests: [REMV] },
+  { id: 'INS-D4 終日の相対の案内が、編集でも短い理由だけ', file: REMC, find: "return args.mode === 'edit' ? 'proplus.reminders.edit.allDayExisting' : 'proplus.reminders.error.allDayRelative';", replace: "return 'proplus.reminders.error.allDayRelative';", tests: [REMV] },
+  { id: 'INS-D5 終日の相対の案内が、該当しなくても出る', file: REMC, find: "  if (!args.allDayRelative) return null;\n", replace: "", tests: [REMV] },
+  { id: 'INS-D6 画面が案内の関数を使わず、直書きの条件にする', file: REMEDIT, find: "const allDayKey = allDayRelativeMessageKey({ allDayRelative: check.allDayRelative, mode });", replace: "const allDayKey = check.allDayRelative ? 'proplus.reminders.error.allDayRelative' as const : null;", tests: [REMV] },
+  { id: 'INS-D7 量の上限の文へ日数を渡さない（保存の失敗に生の {days} が出る）', file: REMOPS, find: "{ ...issue.params, days: offsetUnitMax('day') }", replace: "issue.params", tests: [REMV] },
+  { id: 'INS-D8 useAllTripNames：切り替えても前の結果が残る（世代を見ない）', file: TNC, find: "if (args.result.epoch !== args.epoch || args.result.status === 'loading') return LOADING;", replace: "if (args.result.status === 'loading') return LOADING;", tests: [TNT] },
+  { id: 'INS-D9 useAllTripNames：世代を進めない', file: TNC, find: "return !args.prevEnabled && args.enabled ? args.epoch + 1 : args.epoch;", replace: "return args.epoch;", tests: [TNT] },
+  { id: 'INS-D10 useAllTripNames：無効の間も結果を出す', file: TNC, find: "  if (!args.enabled) return IDLE;\n", replace: "", tests: [TNT] },
+  { id: 'INS-D11 useAllTripNames：hook が今の世代を渡さず結果の世代を使う', file: TNH, find: "return resolveTripNames({ enabled, epoch, result });", replace: "return resolveTripNames({ enabled, epoch: result.epoch, result });", tests: [TNT] },
+  // ── 独立検品 F：横断検索（記録のメモの hook の db・上限の並び・許可リスト・正規化・見出しの件数）──
+  { id: 'F-1a hook：db.withTransactionAsync を呼ぶ', file: HISTH, find: 'searchHistoryMemo(db, term, HISTORY_MEMO_LIMIT_DEFAULT)', replace: 'db.withTransactionAsync(async () => {}).then(() => searchHistoryMemo(db, term, HISTORY_MEMO_LIMIT_DEFAULT))', tests: [STATICT] },
+  { id: 'F-1b hook：db.prepareAsync を呼ぶ', file: HISTH, find: 'const g = gate.current;', replace: "const g = gate.current;\n    void db.prepareAsync('DELETE FROM conversion_history');", tests: [STATICT] },
+  { id: 'F-1c hook：db.runSync を呼ぶ', file: HISTH, find: 'const g = gate.current;', replace: "const g = gate.current;\n    db.runSync('DELETE FROM conversion_history');", tests: [STATICT] },
+  { id: 'F-1d hook：db を別名に入れる', file: HISTH, find: 'const g = gate.current;', replace: 'const g = gate.current;\n    const d2 = db;', tests: [STATICT] },
+  { id: 'F-1e hook：db を別の関数へ渡す', file: HISTH, find: 'const g = gate.current;', replace: 'const g = gate.current;\n    void String(db);', tests: [STATICT] },
+  { id: 'F-1f hook：検索の関数へ db を包んで渡す', file: HISTH, find: 'searchHistoryMemo(db, term, HISTORY_MEMO_LIMIT_DEFAULT)', replace: 'searchHistoryMemo({ ...db }, term, HISTORY_MEMO_LIMIT_DEFAULT)', tests: [STATICT] },
+  { id: 'F-1g 静的な規則：db の使い方の検査（宣言・第1引数・依存配列の数え）を外す', file: ASTRULES, find: "add(`db use: ${p.getText(sf).replace(/\\s+/g, ' ').slice(0, 60)}`);", replace: '', tests: [STATICT] },
+  { id: 'F-2a 並び：②で読んだ一番古い行より古い ① を捨てない', file: HISTC, find: 'rows: [...asciiRows.filter((r) => !isOlderHistoryRow(r, oldest)), ...other], scanCapped', replace: 'rows: [...asciiRows, ...other], scanCapped', tests: [HISTT] },
+  { id: 'F-2b 並び：古さの比べで、同じ時刻の id の向きを逆にする', file: HISTC, find: 'a.created_at === b.created_at && a.id < b.id', replace: 'a.created_at === b.created_at && a.id > b.id', tests: [HISTT] },
+  { id: 'F-3a 上限：ちょうど上限でも注意を出す（>= にする）', file: HISTC, find: 'const scanCapped = otherRowsRead.length > scanMax;', replace: 'const scanCapped = otherRowsRead.length >= scanMax;', tests: [HISTT] },
+  { id: 'F-3b 上限：上限 + 1 件を読まない（上限ちょうどで判定する）', file: HISTC, find: 'HISTORY_MEMO_SCAN_SQL, HISTORY_MEMO_SCAN_MAX + 1)', replace: 'HISTORY_MEMO_SCAN_SQL, HISTORY_MEMO_SCAN_MAX)', tests: [HISTT] },
+  { id: 'F-3c 上限：上限を超えても切らない', file: HISTC, find: 'const other = scanCapped ? otherRowsRead.slice(0, scanMax) : [...otherRowsRead];', replace: 'const other = [...otherRowsRead];', tests: [HISTT] },
+  { id: 'F-4a 許可リスト：react-native から Linking も許す', file: STATIC, find: "'react-native': ['ScrollView', 'View'],", replace: "'react-native': ['ScrollView', 'View', 'Linking'],", tests: [STATICT] },
+  { id: 'F-4b 許可リスト：名前の確かめを外す（モジュールだけ見る）', file: ASTRULES, find: 'if (!ok.includes(name)) out.push({ rule:', replace: 'if (false) out.push({ rule:', tests: [STATICT] },
+  { id: 'F-4c 許可リスト：副作用だけの import を数えない（取り出す名前が無い扱い）', file: ASTRULES, find: "if (!c) names.push('(side-effect)');", replace: "if (!c) { /* 数えない */ }", tests: [STATICT] },
+  { id: 'F-4d 識別子の規則：globalThis を外す', file: ASTRULES, find: "export const BANNED_IDENTIFIERS = ['globalThis', 'fetch', 'XMLHttpRequest', 'WebSocket'];", replace: "export const BANNED_IDENTIFIERS = ['fetch', 'XMLHttpRequest', 'WebSocket'];", tests: [STATICT] },
+  { id: 'F-4e 識別子の規則：WebSocket を外す', file: ASTRULES, find: "export const BANNED_IDENTIFIERS = ['globalThis', 'fetch', 'XMLHttpRequest', 'WebSocket'];", replace: "export const BANNED_IDENTIFIERS = ['globalThis', 'fetch', 'XMLHttpRequest'];", tests: [STATICT] },
+  { id: 'F-4f 許可リスト：Web の hook の許可を外して expo-web-browser を許す', file: STATIC, find: "'@/lib/proplus/proplus-search-core': ['searchNeedle'],", replace: "'@/lib/proplus/proplus-search-core': ['searchNeedle'],\n    'expo-web-browser': ['openBrowserAsync'],", tests: [STATICT] },
+  { id: 'F-5a 順序：同じ秒の記録で id の小さい方を先にする', file: HISTC, find: ': b.id - a.id));', replace: ': a.id - b.id));', tests: [HISTT] },
+  { id: 'F-5b hook：依存配列から term を外す', file: HISTH, find: '[db, term, active]', replace: '[db, active]', tests: [STATICT] },
+  { id: 'F-5c Web の hook：依存配列から term を外す', file: HISTHW, find: '[term, active]', replace: '[active]', tests: [STATICT] },
+  { id: 'F-5d 分け方：②の条件を狭くする（ASCII の外の一部の文字だけ）', file: HISTC, find: "WHERE memo GLOB '*[^ -~]*' ${ORDER} LIMIT ?`", replace: "WHERE memo GLOB '*[^ -~À-ÿ]*' ${ORDER} LIMIT ?`", tests: [HISTT] },
+  { id: 'F-5e 分け方：①に ASCII の絞りが無い（分けない）', file: HISTC, find: " AND memo NOT GLOB '*[^ -~]*' ${ORDER} LIMIT ?`", replace: " ${ORDER} LIMIT ?`", tests: [HISTT] },
+  { id: 'F-5f 分け方：②が ASCII のメモも読む（分けない）', file: HISTC, find: "WHERE memo GLOB '*[^ -~]*' ${ORDER} LIMIT ?`", replace: "WHERE memo IS NOT NULL ${ORDER} LIMIT ?`", tests: [HISTT] },
+  { id: 'F-6a 正規化：語末のシグマを揃えない', file: SEARCHC, find: ".replace(/\\u03C2/g, '\\u03C3')", replace: '', tests: [SEARCHT, HISTT] },
+  { id: 'F-6b 正規化：İ の結合ドットを外さない', file: SEARCHC, find: ".replace(/i\\u0307/g, 'i')", replace: '', tests: [SEARCHT, HISTT] },
+  { id: 'F-6c 正規化：結合ドットを i の後だけでなく全部外す', file: SEARCHC, find: ".replace(/i\\u0307/g, 'i')", replace: ".replace(/\\u0307/g, '')", tests: [SEARCHT] },
+  { id: 'F-6d 正規化：ß を ss にそろえてしまう（設計に決めの無い点を変える）', file: SEARCHC, find: ".replace(/i\\u0307/g, 'i')", replace: ".replace(/i\\u0307/g, 'i').replace(/\\u00DF/g, 'ss')", tests: [SEARCHT, HISTT] },
+  { id: 'F-8a 見出し：「ほか」があっても「以上」にしない', file: SCOREC, find: 'countIsLowerBound: i.history.hasMore,', replace: 'countIsLowerBound: false,', tests: [SCORET] },
+  { id: 'F-8b 見出し：常に「以上」にする', file: SCOREC, find: "return g.countIsLowerBound ? 'proplus.search.group.countMore' : 'proplus.search.group.count';", replace: "return 'proplus.search.group.countMore';", tests: [SCORET] },
+  { id: 'F-8c 画面：見出しが「以上」の鍵を使わず常に同じ文', file: SEARCHS, find: "t(groupHeadingCountKey(g), { label:", replace: "t('proplus.search.group.count', { label:", tests: [STATICT] },
 ];
 
 const only = process.argv[2];

@@ -965,7 +965,7 @@ test('静的：発注者の追加の規則 1〜7 を、このリマインダー�
   // 規則6：この検査のソースの読み込みは \r\n を \n にそろえる（read）
   assert.equal(/\r/.test(edit), false);
   // 規則7：DB を読む hook（use-all-trip-names）は失敗を握る。新しい hook は DB を読まない（上の test）
-  assert.match(code('src/hooks/use-all-trip-names.ts'), /\.catch\(\(\) => alive && setState\(\{ status: 'failed', trips: \[\] \}\)\)/);
+  assert.match(code('src/hooks/use-all-trip-names.ts'), /\.catch\(\(\) => alive && setResult\(\{ epoch, status: 'failed', trips: \[\] \}\)\)/);
 });
 
 test('静的：入口（_layout・index）と型：2画面の Stack.Screen・まとめの行。既存の場所・予定の画面は変えていない', () => {
@@ -986,4 +986,100 @@ test('静的：入口（_layout・index）と型：2画面の Stack.Screen・ま
   const sources = read('src/lib/proplus/proplus-static-sources.mjs');
   assert.match(sources, /export const FLOW_SCREEN_PREFIXES = \['notes', 'lists', 'reminders'\];/);
   assert.equal(read('src/hooks/use-now.ts').includes('use-apply-flow'), false);
+});
+
+// ─── 独立検品の指摘 D：生き残った書き換えを止める試験・終日の相対の案内・上限の文 ───────────────────────────
+
+test('過ぎたかの境目：鳴る時刻ちょうどは「過ぎた」（<= ）。1ms 前は過ぎていない・1ms 後は過ぎた（プレビューと行の状態が一致）', () => {
+  const { s } = build({ events: [] });
+  const base = { ...S.newReminderDraft({ state: s, tripId: 1, defaults: DEFAULTS }), title: '境目', targetType: 'none', targetId: null, trigger: 'absolute', date: '2026-12-10', time: '09:00', tz: 'Asia/Tokyo' };
+  const fire = new Date('2026-12-10T00:00:00.000Z'); // 東京の 09:00
+  const at = (ms) => S.previewReminderFire({ draft: base, state: s, tripId: 1, now: new Date(fire.getTime() + ms) });
+  assert.equal(at(0).fire.iso, fire.toISOString());
+  assert.deepEqual([at(-1).past, at(0).past, at(1).past], [false, true, true]);
+  // 行の状態（核の `isReminderActive` と合わせた時刻の比べ）も、同じ境目
+  const added = Reminders.addReminder(s, { tripId: 1, ...S.draftToInput(base) }, clock());
+  const status = (ms) => S.buildReminderRow(added.state, added.value, new Date(fire.getTime() + ms)).status;
+  assert.deepEqual([status(-1), status(0), status(1)], ['upcoming', 'past', 'past']);
+});
+
+test('localYmd：端末の今日の日付（YYYY-MM-DD）。1月・12月・月末・うるう日・1桁の月日（端末の時刻帯に依らない：日付は年月日の欄から作る）', () => {
+  const cases = [
+    [[2026, 0, 1], '2026-01-01'], [[2026, 11, 31], '2026-12-31'], [[2026, 0, 31], '2026-01-31'], [[2026, 1, 28], '2026-02-28'],
+    [[2028, 1, 29], '2028-02-29'], [[2026, 5, 30], '2026-06-30'], [[2026, 8, 9], '2026-09-09'], [[2026, 9, 10], '2026-10-10'], [[2027, 2, 1], '2027-03-01'],
+  ];
+  for (const [[y, m, d], want] of cases) {
+    assert.equal(S.localYmd(new Date(y, m, d, 12)), want, `${y}-${m + 1}-${d}`);
+    assert.equal(S.localYmd(new Date(y, m, d, 0, 0, 0)), want, `${want} 0:00`);
+    assert.equal(S.localYmd(new Date(y, m, d, 23, 59, 59)), want, `${want} 23:59`);
+  }
+  assert.equal(S.localYmd(new Date(2026, 0, 31 + 1, 12)), '2026-02-01', '1月31日の翌日');
+});
+
+test('行の「終日なので当日 0:00 が基準」の印：そのリマインダー自身の対象の予定だけを見る（別の予定・絶対・時刻のある予定では出さない）', () => {
+  const allDay = EV('d', 1, '2026-12-20', 'Europe/Paris', { allDay: true });
+  const timed = EV('t', 1, '2026-12-20T10:00');
+  const { s, ids } = build({ events: [allDay, timed], reminders: [relInput(1, 't', 60), relInput(1, 'd', 60), { ...absInput(1, '2026-12-19T08:00', 'UTC'), target: { type: 'event', eventId: 'd' } }] });
+  const rows = s.reminders.map((r) => S.buildReminderRow(s, r, NOW));
+  const byId = (id) => rows.find((r) => r.reminder.id === id);
+  const MARK = 'proplus.reminders.row.allDayBase';
+  const hasMark = (row) => row.parts.some((p) => p.key === MARK);
+  // 時刻のある予定の相対：同じ状態に終日の予定があっても、印は出ない
+  assert.deepEqual([byId(ids[0]).allDayBase, hasMark(byId(ids[0]))], [false, false]);
+  // 終日の予定の相対：出る
+  assert.deepEqual([byId(ids[1]).allDayBase, hasMark(byId(ids[1]))], [true, true]);
+  // 終日の予定を対象にした絶対の時刻：基準は日時の指定なので、印は出ない
+  assert.deepEqual([byId(ids[2]).allDayBase, hasMark(byId(ids[2]))], [false, false]);
+  // 対象の予定が消えた相対：別の終日の予定があっても印は出ない
+  const gone = { ...s, events: [allDay] };
+  const goneRow = S.buildReminderRow(gone, s.reminders[0], NOW);
+  assert.deepEqual([goneRow.status, goneRow.allDayBase, hasMark(goneRow)], ['targetGone', false, false]);
+  // 終日の相対でも、対象の予定が削除済みなら印は出ない（生きている予定だけを見る）
+  const deleted = { ...s, events: [{ ...allDay, deletedAt: T0 }, timed] };
+  assert.equal(S.buildReminderRow(deleted, s.reminders[1], NOW).allDayBase, false);
+});
+
+test('終日の予定の前（相対）の案内：編集は「なぜ保存できないか・直し方（日時を指定へ）」の文、追加は短い理由、該当しなければ出さない', () => {
+  assert.equal(S.allDayRelativeMessageKey({ allDayRelative: false, mode: 'edit' }), null);
+  assert.equal(S.allDayRelativeMessageKey({ allDayRelative: false, mode: 'create' }), null);
+  assert.equal(S.allDayRelativeMessageKey({ allDayRelative: true, mode: 'edit' }), 'proplus.reminders.edit.allDayExisting');
+  assert.equal(S.allDayRelativeMessageKey({ allDayRelative: true, mode: 'create' }), 'proplus.reminders.error.allDayRelative');
+  // 既にある終日の相対のリマインダーは、題名だけ直しても保存できない（安全な側）→ 編集の画面はその案内の文を引く
+  const allDay = EV('d', 1, '2026-12-20', 'Europe/Paris', { allDay: true });
+  const { s, ids } = build({ events: [allDay], reminders: [relInput(1, 'd', 60)] });
+  const original = S.draftFromReminder(s.reminders[0], s, DEFAULTS);
+  const retitled = S.applyReminderDraftPatch(original, { title: '題名だけ直した' }, true);
+  const check = S.checkReminderDraft(retitled, { state: s, tripId: 1 });
+  assert.deepEqual([check.canSave, check.allDayRelative], [false, true]);
+  assert.equal(S.allDayRelativeMessageKey({ allDayRelative: check.allDayRelative, mode: 'edit' }), 'proplus.reminders.edit.allDayExisting');
+  // 直し方どおり「日時を指定」へ変えると、保存できる
+  const abs = S.applyReminderDraftPatch(retitled, { trigger: 'absolute', date: '2026-12-19', time: '08:00', tz: 'UTC' }, true);
+  assert.equal(S.checkReminderDraft(abs, { state: s, tripId: 1 }).canSave, true);
+  assert.equal(ids.length, 1);
+  // 文は 13 言語にあり、「日時を指定」の語（trigger.absolute）を含む
+  const textOf = (v) => (typeof v === 'string' ? v : v.other);
+  for (const lang of APP_LANGUAGES) {
+    const dict = DICTIONARIES[lang];
+    assert.ok(textOf(dict['proplus.reminders.edit.allDayExisting']).includes(textOf(dict['proplus.reminders.trigger.absolute'])), `${lang}: 直し方の語`);
+  }
+  const screen = fs.readFileSync('src/app/proplus/reminders-edit.tsx', 'utf8');
+  assert.match(screen, /allDayRelativeMessageKey\(\{ allDayRelative: check\.allDayRelative, mode \}\)/);
+});
+
+test('量の上限の文「{days}日（{max}分）以内」：画面でも、保存の失敗（核の issue は max だけ）でも {days} が入る（生の {days} を出さない）', () => {
+  const days = S.offsetUnitMax('day');
+  assert.equal(days, 7);
+  const ev = EV('e', 1, '2026-12-20T10:00');
+  const { s } = build({ events: [ev] });
+  const draft = { ...S.newReminderDraft({ state: s, tripId: 1, defaults: DEFAULTS }), title: 'x', trigger: 'relative', targetType: 'event', targetId: 'e', amountText: '8', unit: 'day' };
+  const r = O.buildSaveReminderOp({ reminderId: null, tripId: 1, draft })(s, ctxOf(clock()));
+  assert.equal(r.ok, false);
+  assert.equal(r.errors[0], `量は0以上の整数で、7日（${LIM.reminderOffsetMaxMinutes}分）以内にしてください`);
+  assert.equal(/\{days\}|\{max\}/.test(r.errors[0]), false);
+  for (const lang of APP_LANGUAGES) {
+    const t = createTranslator(DICTIONARIES, lang);
+    const msg = O.reminderIssueMessage({ code: 'reminder.offsetInvalid', params: { max: LIM.reminderOffsetMaxMinutes } }, t);
+    assert.equal(/\{days\}|\{max\}/.test(msg), false, `${lang}: ${msg}`);
+    assert.ok(msg.includes('7') && msg.includes(String(LIM.reminderOffsetMaxMinutes)), `${lang}: 7日と分の両方`);
+  }
 });

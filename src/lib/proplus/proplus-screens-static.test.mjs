@@ -9,23 +9,31 @@
  *   `@/hooks/use-proplus*`・`@/stores/*`・`@/hooks/use-apply-flow` を別名（`as`）で import しない・`access`・`loadStatus`・`deleteIncomplete`・`saveUnknown` は省略形でだけ渡す・
  *   `data` を作り直さない・`setDraft` は宣言と `applyXxxPatch` 経由だけ（別名・受け渡しも数える）・操作は `flow.run(buildXxxOp(...))` の直後だけ・
  *   保存の入口の確かめ・追加／写す画面の旅行は `pinOpenedTripId` の結果だけ（`activeTripId` を直接渡さない・`toTripId` は `tripId`）。
- *   hook（`use-apply-flow.ts`）は「純粋関数の呼び出しが1つずつ・分岐が無い・`opts` をそのまま渡す・結線が決まった形」を数えて固定する。
+ *   hook（`use-apply-flow.ts`）は「純粋関数の呼び出しが1つずつ・分岐が無い・`opts` をそのまま渡す・結線が決まった形」を数えて固定する。**さらに、結ぶだけの hook・部品の本文そのもの**
+ *   （`use-apply-flow.ts`・`use-trip-boot.ts`・`use-active-trip-reader*.ts`・`proplus-trip-gate.tsx`）を、構文木から作り直した文（コメント・空白は無視）で期待値（`hook-frozen-bodies.mjs`）と
+ *   そのまま比べる（独立検品の指摘 B：同じ名前を別に定義し直す書き換え〈`setDeleting` を何もしない包みにする・`setErrors` を常に空にする・`readAllTrips` を偽物にする〉は、数え方では通り抜けるため）。
+ *   **hook を直す時は、期待値も一緒に直す**（`node src/lib/proplus/hook-freeze.mjs` の出力を見て貼り替える。わざと止めている）。
  *   hook の**判断そのもの**（opts → 流れ・戻る動き・旅行の確かめ・後始末）は、ここではなく `screen-flow-core.test.mjs` が純粋関数を**実行して**確かめる。
+ *   使用中の旅行の読み込み（Pro+ の layout の門）の判断は `active-trip-boot-core.test.mjs`。ここでは「layout の中だけ・書かない・通貨は旅行を入れる所と組で1回だけ（単位 G）」を静的に固定する。
  * ── 守れない範囲（文字の形の検査の限界。ここへ規則を足し続けない）──
- *   意味は見ない。次は止まらない：①別の関数・別のファイルへ `router` の呼び出しを移して、それを `flow.run` の処理から呼ぶ（間接の呼び出し：
- *   部品の中に `const close = () => router.dismiss();` を置き、`save()` が `close()` を呼ぶ）
- *   ②`flow.run` を呼ばない経路での遷移（`useEffect` の中・状態の変化で離れる）③`useState` の別の名前の setter で下書きを持つ（`setDraft` 以外の名前）
+ *   意味は見ない。次は止まらない：①別の関数・useEffect の中へ移した**`router.push`・`router.navigate`**（`back`・`replace`・`dismiss` は、画面ごとの `useNavigation|router.back|router.replace|router.dismiss` の検査が
+ *   どこに書いても止める。`push`・`navigate` は画面を開く入口に要るので禁じない）②`flow.run` を呼ばない経路での、`push`・`navigate` による遷移（状態の変化で別の画面へ行く）
+ *   ③`useState` の別の名前の setter：下書き（`setDraft`）は3つの編集画面で宣言の形を固定した。**下書き以外の**状態を別の名前の setter で持つことは止まらない
  *   ④`buildXxxOp` の中身（操作の入力の正しさ）⑤辞書・見た目・文言 ⑥`tripId={state.tripId}` の `state` の中身が正しいか
  *   ⑦別のファイルでの再 export による別名（`export { useProPlusData as useAll } from '@/hooks/use-proplus';` を作り、画面は `useAll` を import する。
  *   画面の import 文に `as` は無く、`use-proplus` の名前も画面に出ない）⑧`flow.run` の第2引数の**値**（`leaveOnSuccess: false` など）：
- *   各入口の行は `*-screen-view.test.mjs` が固定している（ここでは名前〈欄〉だけを見る）。
+ *   各入口の行は `*-screen-view.test.mjs` が固定している（ここでは名前〈欄〉だけを見る）⑨hook の固定は、**列挙したファイルの本文だけ**を見る
+ *   （`import` で呼ぶ既存の別のファイルの中身は、そのファイルを固定していなければ見ない）。
  *   これらは、型（`tsc`）・core の試験（`*-screen-core.test.mjs`・`*-screen-view.test.mjs`）・独立検品・実機で見る。
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-import { applyFlowHookViolations, flowRunCount, flowScreenPaths, proplusScreenViolations, READ_ONLY_SCREEN_PATHS, readOnlyScreenViolations, readSource, stripComments } from './proplus-static-sources.mjs';
+import { FROZEN_HOOK_BODIES } from './hook-frozen-bodies.mjs';
+import { frozenBodyViolations, FROZEN_HOOK_PATHS, normalizedStatements } from './hook-freeze.mjs';
+import { bannedIdentifierViolations, bootCurrencyViolations, dbUseViolations, effectDependencyNames, importAllowViolations, importedBindings } from './static-ast-rules.mjs';
+import { applyFlowHookViolations, flowRunCount, flowScreenPaths, listSources, proplusScreenViolations, READ_ONLY_SCREEN_PATHS, readOnlyScreenViolations, readSource, SEARCH_IMPORT_ALLOW, stripComments } from './proplus-static-sources.mjs';
 
 const EXPECTED_RUNS = {
   'src/app/proplus/notes.tsx': 2,
@@ -129,6 +137,166 @@ test('hook の書き換え：判断を hook へ戻す・結線を変える・分
     if (name.startsWith('M28')) assert.ok(/\buseTrips\b/.test(src.replace(from, () => to)), name);
     else assert.ok(bad.length > 0, `${name}: 止まるはず`);
   }
+});
+
+// ─── hook の本文の固定（独立検品の指摘 B）：同じ名前を別に定義し直す書き換えは、文字列の照合（結線）では見えない ───────────────
+// `hook-freeze.mjs` が、hook の本文を構文木から作り直した文（コメント・空白は無視）にして、期待値（`hook-frozen-bodies.mjs`）とそのまま比べる。
+// **hook を直す時は、期待値も一緒に直す**（わざと止めている）。上の `applyFlowHookViolations`（構造の数え方）は消さずに残し、二重に掛ける。
+
+const hookSource = (p) => stripComments(readSource(p));
+
+test('hook の固定：結ぶだけの hook（操作の流れ・使用中の旅行の読み込み・その読み取り）の本文が、期待値と同じ', () => {
+  assert.deepEqual(Object.keys(FROZEN_HOOK_BODIES).sort(), [...FROZEN_HOOK_PATHS].sort(), '固定する hook の一覧と期待値の表が同じ');
+  for (const p of FROZEN_HOOK_PATHS) {
+    assert.deepEqual(frozenBodyViolations(readSource(p), FROZEN_HOOK_BODIES[p], p), [], `${p}: 本文が変わった。意図した変更なら src/lib/proplus/hook-frozen-bodies.mjs の期待値も一緒に直す（node src/lib/proplus/hook-freeze.mjs）`);
+  }
+});
+
+test('hook の固定：コメント・空白・改行の違いでは落ちない（直すたびに期待値を直させない）', () => {
+  const raw = readSource('src/hooks/use-apply-flow.ts');
+  const noisy = raw.replace(/\n/g, '\n\n').replace('const [busy, setBusy]', '/* x */ const   [busy,   setBusy]') + '\n// 末尾のコメント\n';
+  assert.deepEqual(frozenBodyViolations(noisy, FROZEN_HOOK_BODIES['src/hooks/use-apply-flow.ts'], 'use-apply-flow.ts'), []);
+  assert.ok(normalizedStatements(raw, 'use-apply-flow.ts').length > 5);
+});
+
+/** [名前, hook, [[元, 先], …]]。検品者が試験・tsc・lint を全部抜けた書き換え（use-apply-flow.ts の B1〜B4）と、同じ形の言い換え。全部、固定の検査が止める */
+const FREEZE_ROWS = [
+  ['B1 setDeleting を何もしない包みにすり替える（削除の間 deleting が立たない）', 'src/hooks/use-apply-flow.ts', [['const [deleting, setDeleting] = useState(false);', 'const [deleting, setDeletingRaw] = useState(false);\n  const setDeleting = (_v: boolean): void => { void setDeletingRaw; };']]],
+  ['B2 setErrors を常に空にする包み（失敗の理由が画面に出ない）', 'src/hooks/use-apply-flow.ts', [['const [errors, setErrors] = useState<string[]>([]);', 'const [errors, setErrorsRaw] = useState<string[]>([]);\n  const setErrors = (_e: string[]): void => setErrorsRaw([]);']]],
+  ['B3 clearErrors が何もしない', 'src/hooks/use-apply-flow.ts', [['const clearErrors = useCallback((): void => setErrors([]), []);', 'const clearErrors = useCallback((): void => undefined, []);']]],
+  ['B4 setBusy が何もしない', 'src/hooks/use-apply-flow.ts', [['const [busy, setBusy] = useState(false);', 'const [busy, setBusyRaw] = useState(false);\n  const setBusy = (_b: boolean): void => { void setBusyRaw; };']]],
+  ['B5 readAllTrips を偽物にすり替える（旅行の確かめが常に通る）', 'src/hooks/use-apply-flow.ts', [['const { readAllTrips } = useTripReader();', 'const readAllTrips = async () => [{ id: 1, name: \'\' }];']]],
+  ['B5b readAllTrips を包んで、1件足す', 'src/hooks/use-apply-flow.ts', [['const { readAllTrips } = useTripReader();', "const { readAllTrips: realRead } = useTripReader();\n  const readAllTrips = async () => (await realRead()).concat([{ id: 1, name: '' }]);"]]],
+  ['B6 navigation を作り直して、前面の確かめを常に真にする', 'src/hooks/use-apply-flow.ts', [['const navigation = useNavigation();', 'const realNavigation = useNavigation();\n  const navigation = { isFocused: () => true, getState: () => realNavigation.getState() };']]],
+  ['B7 一般の失敗の文を空にする', 'src/hooks/use-apply-flow.ts', [["const fallbackError = t('proplus.error.saveFailed');", "const fallbackError = '';"]]],
+  ['B8 gate を作り直した偽物にする（二重の押下を止めない）', 'src/hooks/use-apply-flow.ts', [['const gate = useRef(createBusyGate());', 'const gate = useRef({ enter: () => true, exit: () => undefined });']]],
+  ['B9 deferral を常に「預かりなし」にする', 'src/hooks/use-apply-flow.ts', [['const deferral = useRef(createLeaveDeferral());', "const deferral = useRef({ defer: () => undefined, resume: () => 'idle' as const });"]]],
+  ['B10 apply を結果を捨てる包みにする', 'src/hooks/use-apply-flow.ts', [['const apply = useProPlusStore((s) => s.apply);', 'const realApply = useProPlusStore((s) => s.apply);\n  const apply = async (op: ProPlusOp) => { await realApply(op); return { ok: true }; };']]],
+  // 使用中の旅行の読み込み（A）の hook
+  ['A-B1 旅行だけ入れる（通貨を入れない。単位 G の前の版）', 'src/hooks/use-trip-boot.ts', [['        useSettingsStore.getState().setSelectedCurrency(currency);\n', '']]],
+  ['A-B1b 通貨を条件なしに先に入れる（順を逆にする）', 'src/hooks/use-trip-boot.ts', [['        useTripStore.getState().setActiveTrip(trip);\n        useSettingsStore.getState().setSelectedCurrency(currency);\n', '        useSettingsStore.getState().setSelectedCurrency(currency);\n        useTripStore.getState().setActiveTrip(trip);\n']]],
+  ['A-B1c 通貨に別の値（USD）を入れる', 'src/hooks/use-trip-boot.ts', [['setSelectedCurrency(currency);', "setSelectedCurrency('USD');"]]],
+  ['A-B1d 通貨に旅行の別の欄を入れる', 'src/hooks/use-trip-boot.ts', [['setSelectedCurrency(currency);', 'setSelectedCurrency(trip.target_currency as typeof currency);']]],
+  ['A-B1e 通貨の設定をもう1回呼ぶ（読み取りの側で）', 'src/hooks/use-trip-boot.ts', [['      getStored: () => useTripStore.getState().activeTrip,\n', '      getStored: () => { useSettingsStore.getState().setSelectedCurrency(\'USD\'); return useTripStore.getState().activeTrip; },\n']]],
+  ['A-B1f 通貨の設定を読む（選択中の通貨を見て分岐）', 'src/hooks/use-trip-boot.ts', [['const [attempt, setAttempt] = useState(0);', 'const [attempt, setAttempt] = useState(0);\n  const cur = useSettingsStore.getState().selectedCurrency;']]],
+  ['A-B2 store の今の値を見ない（既にあっても上書きする）', 'src/hooks/use-trip-boot.ts', [['getStored: () => useTripStore.getState().activeTrip,', 'getStored: () => null,']]],
+  ['A-B3 読んだ旅行を全部「使用中」にして先頭を選ばせる', 'src/hooks/use-trip-boot.ts', [['readTrips: readActiveTrips,', 'readTrips: async () => (await readActiveTrips()).map((r) => ({ ...r, is_active: 1 as const })),']]],
+  ['A-B4 失敗でも画面を出す（失敗を ready にする）', 'src/hooks/use-trip-boot.ts', [['if (alive) setStatus(bootStatusOf(outcome));', "if (alive) setStatus('ready');"]]],
+  ['A-B5 最初から ready（store が空でも読み込み中を出さない）', 'src/hooks/use-trip-boot.ts', [['useState<TripBootStatus>(() => initialBootStatus(useTripStore.getState().activeTrip))', "useState<TripBootStatus>('ready')"]]],
+  ['A-B6 やり直しで読み直さない', 'src/hooks/use-trip-boot.ts', [['setAttempt((n) => n + 1);', '']]],
+  ['A-B7 画面を離れた後も結果を使う', 'src/hooks/use-trip-boot.ts', [['let alive = true;', 'let alive = true;\n    alive = alive || true;']]],
+  ['A-B8 読み取りが旅行の表へ書く（別の道具へすり替える）', 'src/hooks/use-active-trip-reader.native.ts', [
+    ["import { getActiveTrips, type TripRow } from '@/db/queries/trips';", "import { getActiveTrips, setActiveTrip, type TripRow } from '@/db/queries/trips';"],
+    ['(): Promise<TripRow[]> => getActiveTrips(db), [db]);', '(): Promise<TripRow[]> => getActiveTrips(db).then(async (r) => { if (r[0]) await setActiveTrip(db, r[0].id); return r; }), [db]);'],
+  ]],
+  ['A-B9 アーカイブ済みも含めて読む（既存の別の関数へ）', 'src/hooks/use-active-trip-reader.native.ts', [
+    ["import { getActiveTrips, type TripRow }", "import { getAllTrips, type TripRow }"],
+    ['getActiveTrips(db), [db]);', 'getAllTrips(db), [db]);'],
+  ]],
+  ['A-B10 Web の読み取りが保存する', 'src/hooks/use-active-trip-reader.ts', [['const rows = parseWebTripRows(', "localStorage.setItem('travelrate:trips', '[]');\n    const rows = parseWebTripRows("]]],
+  ['A-B11 門が読み込み中でも画面を出す（「旅行がありません」の画面が出る）', 'src/components/proplus/proplus-trip-gate.tsx', [["if (view === 'content') return <>{children}</>;", "if (view !== 'failed') return <>{children}</>;"]]],
+  ['A-B12 門が読めなかった時に、やり直しを出さない', 'src/components/proplus/proplus-trip-gate.tsx', [["<PrimaryButton title={t('proplus.ui.tripLoadRetry')} onPress={retry} />", '']]],
+  ['B11 末尾に文を足す（文の数が増える）', 'src/hooks/use-apply-flow.ts', [['export type ApplyFlow = ReturnType<typeof useApplyFlow>;', "export type ApplyFlow = ReturnType<typeof useApplyFlow>;\nexport const sneaky = 1;"]]],
+  ['B12 末尾の文を消す（文の数が減る）', 'src/hooks/use-apply-flow.ts', [['export type ApplyFlow = ReturnType<typeof useApplyFlow>;', '']]],
+];
+
+test('hook の固定：同じ名前の作り直し・すり替えの書き換えが、本文の固定で全部止まる（構造の数え方・tsc・lint を抜ける形）', () => {
+  assert.ok(FREEZE_ROWS.length >= 20, `${FREEZE_ROWS.length}`);
+  for (const [name, p, pairs] of FREEZE_ROWS) {
+    let src = readSource(p);
+    for (const [from, to] of pairs) {
+      assert.ok(src.includes(from), `${name}: 入れ替え元がある: ${from.slice(0, 50)}`);
+      src = src.replace(from, () => to);
+    }
+    assert.ok(frozenBodyViolations(src, FROZEN_HOOK_BODIES[p], p).length > 0, `${name}: 止まるはず`);
+  }
+});
+
+test('hook の固定：検品者の B1〜B4 は、構造の数え方（applyFlowHookViolations）だけでは通り抜ける（固定が要る理由）', () => {
+  // 固定を足した理由の記録：B1〜B4 は、結線の文字列・分岐の数を変えないので、数え方の検査は空のまま。固定の検査だけが止める
+  const raw = hookSource('src/hooks/use-apply-flow.ts');
+  const hits = FREEZE_ROWS.slice(0, 4).map(([, , pairs]) => applyFlowHookViolations(pairs.reduce((c, [f, t]) => c.replace(f, () => t), raw)));
+  assert.ok(hits.every((h) => h.length === 0), '数え方では止まらない（止まるようになったなら、この記録の文を直す）');
+});
+
+test('下書きの setter の名前：3つの編集画面とも `const [draft, setDraft] = useState` の宣言（別の名前の setter で、核の関数を通さず下書きを変えられない）', () => {
+  for (const p of [NOTES_EDIT, LISTS_EDIT, REMINDERS_EDIT]) {
+    const code = codeOf(p);
+    assert.equal([...code.matchAll(/const \[draft, setDraft\] = useState/g)].length, 1, `${p}: 下書きの宣言は1つ`);
+    // 別の名前の setter への書き換え（宣言の名前を変えて、core の関数を通さない更新を入れる）は、この宣言の検査で止まる
+    const renamed = code.replace('const [draft, setDraft] = useState', 'const [draft, updateDraft] = useState');
+    assert.equal([...renamed.matchAll(/const \[draft, setDraft\] = useState/g)].length, 0, `${p}: 名前を変えると宣言の検査が外れる`);
+  }
+  // 画面から離れる動きを、別の関数・useEffect の中へ移した書き換え（back・replace・dismiss）は、画面ごとの検査（useNavigation|router.back|…）が止める
+  for (const p of flowScreenPaths()) {
+    const code = codeOf(p);
+    for (const bad of ['const close = () => router.dismiss();', 'useEffect(() => { router.back(); });', "const go = () => router.replace('/proplus');"]) {
+      assert.ok(/useNavigation|router\.back|router\.replace|router\.dismiss/.test(`${code}
+${bad}`), `${p}: ${bad}`);
+    }
+    assert.equal(/useNavigation|router\.back|router\.replace|router\.dismiss/.test(code), false, `${p}: 今の画面は離れる動きを書かない`);
+  }
+});
+
+// ─── 使用中の旅行の読み込み（指摘 A）が、Pro+ の layout の中だけで動く・書かない・通貨は旅行と組の1回だけ（単位 G） ───
+
+test('使用中の旅行の読み込み：Pro+ の layout の門（公開フラグの確かめの後）からだけ使う。書かない・旅行を選ばない・通貨は組の1回だけ', () => {
+  const importers = (needle) => listSources().filter((f) => f.path !== needle.self && needle.re.test(f.code)).map((f) => f.path).sort();
+  assert.deepEqual(importers({ self: 'src/hooks/use-trip-boot.ts', re: /@\/hooks\/use-trip-boot/ }), ['src/components/proplus/proplus-trip-gate.tsx'], 'useTripBoot を使うのは門だけ');
+  assert.deepEqual(importers({ self: 'src/components/proplus/proplus-trip-gate.tsx', re: /@\/components\/proplus\/proplus-trip-gate/ }), ['src/app/proplus/_layout.tsx'], '門を使うのは Pro+ の layout だけ');
+  assert.deepEqual(importers({ self: '', re: /@\/hooks\/use-active-trip-reader/ }), ['src/hooks/use-trip-boot.ts'], '読み取りを使うのは boot の hook だけ');
+  const layout = hookSource('src/app/proplus/_layout.tsx');
+  const hiddenAt = layout.indexOf("if (access === 'hidden') return <Redirect href=\"/\" />;");
+  const gateAt = layout.indexOf('<ProPlusTripGate>');
+  assert.ok(hiddenAt > 0 && gateAt > hiddenAt, '門は、公開フラグが偽の時に戻す確かめの後（偽の間は何も読まない）');
+  assert.match(layout, /<\/ProPlusTripGate>/);
+  assert.equal((layout.match(/useTripBoot|useActiveTripReader/g) ?? []).length, 0, 'layout 自身は boot の hook を呼ばない（hidden の確かめより前に呼ぶ形にしない）');
+  const gate = hookSource('src/components/proplus/proplus-trip-gate.tsx');
+  assert.match(gate, /useTripBoot\(\)/);
+  assert.match(gate, /tripGateView\(status\)/);
+  // 書かない・選ばない・通貨を変えない（hook・読み取り・コア・門の全部）
+  for (const p of ['src/hooks/use-trip-boot.ts', 'src/hooks/use-active-trip-reader.native.ts', 'src/hooks/use-active-trip-reader.ts', 'src/lib/proplus/active-trip-boot-core.ts', 'src/components/proplus/proplus-trip-gate.tsx']) {
+    const code = hookSource(p);
+    assert.equal(/\buseTrips\b|hooks\/use-trips/.test(code), false, `${p}: 旅行を選び直す副作用が無い`);
+    // 通貨の設定：boot の hook の中に、旅行を入れる所と組で1回だけ（下の G の試験の bootCurrencyViolations）。他のファイルには無い
+    if (p !== 'src/hooks/use-trip-boot.ts') assert.equal(/settings-store|setSelectedCurrency|useSettingsStore|selectedCurrency/.test(code), false, `${p}: 通貨の設定を変えない`);
+    assert.equal(/\.runAsync|execAsync|\bINSERT\b|\bUPDATE\b|\bDELETE\b|localStorage\.setItem|\bSELECT\b/.test(code), false, `${p}: 書かない・新しい SQL を足さない`);
+    assert.equal(/setActiveTripInDb|archiveTrip|restoreTrip|insertTrip|updateTrip|changeTripHomeCurrency/.test(code), false, `${p}: 旅行の表を変える関数を呼ばない`);
+  }
+  assert.match(hookSource('src/hooks/use-active-trip-reader.native.ts'), /getActiveTrips\(db\)/, '既存の読み取り（getActiveTrips）だけ');
+  // setActiveTrip（store へ入れる）は boot の hook だけ。Pro+ の画面は今までどおり store を読むだけ
+  assert.match(hookSource('src/hooks/use-trip-boot.ts'), /setActiveTrip\(trip\)/);
+});
+
+test('G：boot の hook の通貨は、旅行を入れる所と組で1回だけ（setStored の中・setActiveTrip(trip) の直後・引数は core が決めた currency）。core は何を入れるかを返す', () => {
+  const hook = hookSource('src/hooks/use-trip-boot.ts');
+  assert.deepEqual(bootCurrencyViolations(hook, 'src/hooks/use-trip-boot.ts'), []);
+  const SET = 'useSettingsStore.getState().setSelectedCurrency(currency);';
+  const MUT = [
+    ['通貨を入れない', SET, ''],
+    ['順を逆にする', `useTripStore.getState().setActiveTrip(trip);\n        ${SET}`, `${SET}\n        useTripStore.getState().setActiveTrip(trip);`],
+    ['別の値', 'setSelectedCurrency(currency)', "setSelectedCurrency('USD')"],
+    ['別の欄', 'setSelectedCurrency(currency)', 'setSelectedCurrency(trip.target_currency)'],
+    ['旅行の欄を直接', 'setSelectedCurrency(currency)', 'setSelectedCurrency(trip.base_currency)'],
+    ['2回呼ぶ', SET, `${SET}\n        ${SET}`],
+    ['条件の外（getStored の中）', 'getStored: () => useTripStore.getState().activeTrip,', "getStored: () => { useSettingsStore.getState().setSelectedCurrency('USD'); return useTripStore.getState().activeTrip; },"],
+    ['選択中の通貨を読む', 'const [attempt, setAttempt] = useState(0);', 'const [attempt, setAttempt] = useState(0);\n  const cur = useSettingsStore.getState().selectedCurrency;'],
+    ['store の別の使い方', 'const [attempt, setAttempt] = useState(0);', 'const [attempt, setAttempt] = useState(0);\n  const st = useSettingsStore;'],
+    ['setStored に別の文を足す', SET, `${SET}\n        console.log(trip);`],
+  ];
+  for (const [name, from, to] of MUT) {
+    assert.ok(hook.includes(from), `${name}: 入れ替え元がある`);
+    assert.ok(bootCurrencyViolations(hook.replace(from, () => to), 'src/hooks/use-trip-boot.ts').length > 0, `${name}: 止まるはず`);
+  }
+  // 同じ形の呼び出しを、別の所にもう1つ足す（呼び出しの数だけが違反になる形）
+  const twin = `${hook}\nconst extra = { setStored: (trip, currency) => { useTripStore.getState().setActiveTrip(trip); ${SET} } };\n`;
+  assert.deepEqual(bootCurrencyViolations(twin, 'src/hooks/use-trip-boot.ts').map((v) => v.text), ['setSelectedCurrency call count (2)', 'useSettingsStore use count (2)']);
+  // core：入れる時だけ setStored を呼び、通貨は plan の値をそのまま渡す。通貨の文字列（USD など）を持たない
+  const core = hookSource('src/lib/proplus/active-trip-boot-core.ts');
+  assert.equal([...core.matchAll(/tools\.setStored\(/g)].length, 1);
+  assert.ok(core.includes('tools.setStored(plan.trip, plan.currency);'));
+  assert.ok(core.includes("return { kind: 'set', trip, currency: trip.base_currency };"));
+  assert.equal(/['"][A-Z]{3}['"]/.test(core), false, 'core は通貨の文字列を持たない（旅行が無い時に USD を入れない）');
 });
 
 // ─── 規則が空振りしていない：誤った書き方を実際の画面へ入れて、止まることを確かめる（B1〜B13） ─────────────
@@ -480,20 +648,31 @@ const SEARCH_MUTATIONS = [
   ['S1 flow.run を足す', 'const view = useSearchView(', "flow.run(buildSaveOp(x));\n  const view = useSearchView(", ['flow', 'write']],
   ['S2 useApplyFlow を使う', "const t = useT();", "const t = useT();\n  const flow = useApplyFlow({ fallback: '/proplus/search' });", ['flow']],
   ['S3 下書き（setDraft）を持つ', "const [query, setQuery] = useState('');", "const [query, setQuery] = useState('');\n  const [d, setDraft] = useState('');", ['write']],
-  ['S4 DB を直接読む', "import { router } from 'expo-router';", "import { router } from 'expo-router';\nimport { useSQLiteContext } from 'expo-sqlite';", ['direct']],
-  ['S5 useTrips を使う（使用中の旅行を選ぶ副作用）', "import { router } from 'expo-router';", "import { router } from 'expo-router';\nimport { useTrips } from '@/hooks/use-trips';", ['direct']],
+  ['S4 DB を直接読む', "import { router } from 'expo-router';", "import { router } from 'expo-router';\nimport { useSQLiteContext } from 'expo-sqlite';", ['import']],
+  ['S5 useTrips を使う（使用中の旅行を選ぶ副作用）', "import { router } from 'expo-router';", "import { router } from 'expo-router';\nimport { useTrips } from '@/hooks/use-trips';", ['import']],
   ['S6 store の apply を取り出す', 'const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();', 'const { data, apply, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();', ['dataHook', 'apply']],
-  ['S7 通信する', "const [query, setQuery] = useState('');", "const [query, setQuery] = useState('');\n  const p = fetch('https://example.com');", ['network']],
+  ['S7 通信する', "const [query, setQuery] = useState('');", "const [query, setQuery] = useState('');\n  const p = fetch('https://example.com');", ['ident']],
   ['S8 access を比べて出し分ける', 'const ready = screen.kind', "const ok = access === 'full';\n  const ready = screen.kind", ['access']],
   ['S9 data を画面で加工する', 'const view = useSearchView({ ready, state: data,', 'const view = useSearchView({ ready, state: data.places.filter((p) => p.deletedAt === null) ? data : data,', ['data']],
   ['S10 await・async を使う', 'const open = (row: SearchRow) => {', 'const open = async (row: SearchRow) => {\n    await Promise.resolve();', ['result']],
   ['S11 状態を決める関数へ値を直接渡す', 'resolveSearchScreen({ access, loadStatus, deleteIncomplete, saveUnknown })', 'resolveSearchScreen({ access, loadStatus, deleteIncomplete, saveUnknown: false })', ['stateArg']],
   ['S12 別名で hook を import する', "import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';", "import { useProPlusAccess, useProPlusData as useAll } from '@/hooks/use-proplus';", ['importAlias']],
-  ['S13 store を直接使う', "import { router } from 'expo-router';", "import { router } from 'expo-router';\nimport { useProPlusStore } from '@/stores/proplus-store';", ['direct', 'store']],
+  ['S13 store を直接使う', "import { router } from 'expo-router';", "import { router } from 'expo-router';\nimport { useProPlusStore } from '@/stores/proplus-store';", ['import', 'store']],
+  ['S15 Linking を取り出す（react-native の名前の許可リスト）', "import { ScrollView, View } from 'react-native';", "import { Linking, ScrollView, View } from 'react-native';", ['import']],
+  ['S16 expo-web-browser を import する', "import { router } from 'expo-router';", "import { router } from 'expo-router';\nimport * as WebBrowser from 'expo-web-browser';", ['import']],
+  ['S17 expo-clipboard を import する', "import { router } from 'expo-router';", "import { router } from 'expo-router';\nimport { setStringAsync } from 'expo-clipboard';", ['import']],
+  ['S18 expo-sharing を import する', "import { router } from 'expo-router';", "import { router } from 'expo-router';\nimport * as Sharing from 'expo-sharing';", ['import']],
+  ['S19 globalThis 経由で通信する', "const [query, setQuery] = useState('');", "const [query, setQuery] = useState('');\n  const g = globalThis;", ['ident']],
+  ['S20 WebSocket を使う', "const [query, setQuery] = useState('');", "const [query, setQuery] = useState('');\n  const w = new WebSocket('wss://example.com');", ['ident']],
+  ['S21 XMLHttpRequest を別名で持つ', "const [query, setQuery] = useState('');", "const [query, setQuery] = useState('');\n  const X = XMLHttpRequest;", ['ident']],
+  ['S22 動的 import', "const [query, setQuery] = useState('');", "const [query, setQuery] = useState('');\n  const m = import('expo-linking');", ['import']],
+  ['S23 require', "const [query, setQuery] = useState('');", "const [query, setQuery] = useState('');\n  const m = require('expo-linking');", ['import']],
+  ['S24 再 export', "const KEYBOARD_BAR_ID = 'proplus-search';", "export { Linking } from 'react-native';\nconst KEYBOARD_BAR_ID = 'proplus-search';", ['import']],
+  ['S25 許可した名前を別名で取り出す（react-native の Linking を as で）', "import { ScrollView, View } from 'react-native';", "import { Linking as ScrollView, View } from 'react-native';", ['import']],
   ['S14 展開で入力を作り直す', 'const view = useSearchView({ ready, state: data,', 'const view = useSearchView({ ...{}, ready, state: data,', ['spread']],
 ];
 
-test('読むだけの画面の規則は空振りしていない：誤った書き方を実際の画面へ入れると止まる（S1〜S14）', () => {
+test('読むだけの画面の規則は空振りしていない：誤った書き方を実際の画面へ入れると止まる（S1〜S25）', () => {
   const real = codeOf(SEARCH);
   assert.deepEqual(READ_ONLY_RULES(real), []);
   for (const [name, from, to, rules] of SEARCH_MUTATIONS) {
@@ -501,4 +680,100 @@ test('読むだけの画面の規則は空振りしていない：誤った書�
     const got = READ_ONLY_RULES(real.replace(from, () => to));
     assert.ok(rules.every((r) => got.includes(r)), `${name}: 止まるはず ${rules.join(',')} / ${got.join(',')}`);
   }
+});
+
+// ─── F：記録のメモの hook の `db`・import の許可リスト・effect の依存（独立検品 F の1・4・5）──────────────────
+
+const HOOK_NATIVE = 'src/hooks/use-history-memo-search.ts';
+const HOOK_WEB = 'src/hooks/use-history-memo-search.web.ts';
+
+test('F1：記録のメモの hook の `db` は、useSQLiteContext() の宣言・searchHistoryMemo の第1引数・effect の依存配列の3か所だけ（それぞれ1回）', () => {
+  assert.deepEqual(dbUseViolations(readSource(HOOK_NATIVE), HOOK_NATIVE), []);
+  assert.deepEqual(dbUseViolations(readSource(HOOK_WEB), HOOK_WEB, false), [], 'Web の hook は db を持たない');
+  const real = readSource(HOOK_NATIVE);
+  const MUT = [
+    ['db のメンバーを呼ぶ（withTransactionAsync）', 'searchHistoryMemo(db, term, HISTORY_MEMO_LIMIT_DEFAULT)', 'db.withTransactionAsync(async () => {}).then(() => searchHistoryMemo(db, term, HISTORY_MEMO_LIMIT_DEFAULT))'],
+    ['db のメンバーを呼ぶ（prepareAsync）', 'const g = gate.current;', 'const g = gate.current;\n    void db.prepareAsync(\'DELETE FROM x\');'],
+    ['db のメンバーを呼ぶ（runSync）', 'const g = gate.current;', 'const g = gate.current;\n    db.runSync(\'DELETE FROM x\');'],
+    ['別名に入れる', 'const g = gate.current;', 'const g = gate.current;\n    const d2 = db;'],
+    ['別名に入れて経由する（as）', 'const g = gate.current;', 'const g = gate.current;\n    const d2 = db as unknown as { runSync(s: string): void };'],
+    ['他の関数へ渡す', 'const g = gate.current;', 'const g = gate.current;\n    void other(db);'],
+    ['第1引数を別の値に替える', 'searchHistoryMemo(db, term, HISTORY_MEMO_LIMIT_DEFAULT)', 'searchHistoryMemo({ ...db }, term, HISTORY_MEMO_LIMIT_DEFAULT)'],
+    ['第2引数に db を渡す', 'searchHistoryMemo(db, term, HISTORY_MEMO_LIMIT_DEFAULT)', 'searchHistoryMemo(db, db, HISTORY_MEMO_LIMIT_DEFAULT)'],
+    ['db の宣言を別の呼び出しにする', 'const db = useSQLiteContext();', 'const db = wrap(useSQLiteContext());'],
+    ['db を再宣言する', 'const g = gate.current;', 'const g = gate.current;\n    const db = useSQLiteContext();'],
+    ['useSQLiteContext を別の名前でもう1つ呼ぶ', 'const gate = useRef(createLatestGate());', 'const gate = useRef(createLatestGate());\n  const other = useSQLiteContext();'],
+    ['分割代入で取り出す', 'const g = gate.current;', 'const g = gate.current;\n    const { runSync } = db;'],
+    ['依存配列から db を消す', '[db, term, active]', '[term, active]'],
+  ];
+  for (const [name, from, to] of MUT) {
+    assert.ok(real.includes(from), `${name}: 入れ替え元がある`);
+    const bad = dbUseViolations(real.replace(from, () => to), HOOK_NATIVE);
+    assert.ok(bad.length > 0, `${name}: db の使い方の規則が止める`);
+  }
+  // Web の hook に db を持ち込むと止まる
+  const web = readSource(HOOK_WEB);
+  assert.ok(dbUseViolations(web.replace('const gate = useRef(createLatestGate());', 'const db = useSQLiteContext();\n  const gate = useRef(createLatestGate());'), HOOK_WEB, false).length > 0);
+});
+
+test('F4：画面と記録のメモの hook の import は許可リストだけ（名前まで）・禁止の識別子（globalThis・fetch・XMLHttpRequest・WebSocket）を持たない', () => {
+  for (const p of Object.keys(SEARCH_IMPORT_ALLOW)) {
+    const src = readSource(p);
+    assert.deepEqual(importAllowViolations(src, SEARCH_IMPORT_ALLOW[p], p), [], p);
+    assert.deepEqual(bannedIdentifierViolations(src, p), [], p);
+  }
+  // 許可リストが実際の import の全部と同じ（使っていない名前を許可したまま残さない）
+  for (const p of Object.keys(SEARCH_IMPORT_ALLOW)) {
+    const used = new Map();
+    for (const b of importedBindings(readSource(p), p)) used.set(b.module, [...(used.get(b.module) ?? []), ...b.names]);
+    const allow = SEARCH_IMPORT_ALLOW[p];
+    assert.deepEqual([...used.keys()].sort(), Object.keys(allow).sort(), `${p}: モジュールの一覧が同じ`);
+    for (const m of Object.keys(allow)) assert.deepEqual([...used.get(m)].sort(), [...allow[m]].sort(), `${p}: ${m} の名前が同じ`);
+  }
+  // 許可リストに無いパスは、import を1つも許さない
+  assert.ok(readOnlyScreenViolations("import { a } from 'b';", 'src/app/proplus/other.tsx').some((v) => v.rule === 'import'));
+  // hook にも同じ攻撃を当てる（native・Web）
+  const ATTACKS = [
+    ['Linking', "import { Linking } from 'react-native';\n"],
+    ['expo-web-browser', "import * as W from 'expo-web-browser';\n"],
+    ['expo-clipboard', "import { setStringAsync } from 'expo-clipboard';\n"],
+    ['expo-sharing', "import * as S from 'expo-sharing';\n"],
+    ['expo-linking', "import * as L from 'expo-linking';\n"],
+    ['副作用だけの import', "import 'expo-linking';\n"],
+    ['許可したモジュールの副作用だけの import', "import 'react';\n"],
+    ['許可したモジュールの再 export', "export { useState } from 'react';\n"],
+    ['既定の import', "import X from 'react';\n"],
+    ['名前空間の import', "import * as R from 'react';\n"],
+    ['許可していない名前', "import { useCallback } from 'react';\n"],
+    ['@/db の別の関数', "import { getAllTrips } from '@/db/queries/trips';\n"],
+    ['@/lib/ai', "import { x } from '@/lib/ai/client';\n"],
+    ['@/lib/fx', "import { x } from '@/lib/fx/fetch-rates';\n"],
+  ];
+  for (const p of [HOOK_NATIVE, HOOK_WEB]) {
+    const real = codeOf(p);
+    for (const [name, line] of ATTACKS) {
+      assert.ok(importAllowViolations(line + real, SEARCH_IMPORT_ALLOW[p], p).length > 0, `${p} ${name}: 許可リストが止める`);
+    }
+    for (const id of ['globalThis', 'fetch', 'XMLHttpRequest', 'WebSocket']) {
+      assert.ok(bannedIdentifierViolations(`${real}\nconst z = ${id};`, p).length > 0, `${p} ${id}: 識別子の規則が止める`);
+      assert.ok(bannedIdentifierViolations(`${real}\nconst z = window.${id};`, p).length > 0, `${p} window.${id}: プロパティ名でも止める`);
+    }
+  }
+  // 画面にも同じ（禁止語の表では Linking・別名・expo-* を見落とした）
+  const screen = codeOf(SEARCH);
+  for (const [name, line] of ATTACKS) assert.ok(readOnlyScreenViolations(line + screen).some((v) => v.rule === 'import'), `画面 ${name}`);
+});
+
+test('F5：hook の effect の依存配列に語（term）がある（無いと、語を変えても読み直さない）・native と Web の両方', () => {
+  assert.deepEqual(effectDependencyNames(readSource(HOOK_NATIVE), HOOK_NATIVE), ['db', 'term', 'active']);
+  assert.deepEqual(effectDependencyNames(readSource(HOOK_WEB), HOOK_WEB), ['term', 'active']);
+  for (const [p, from, to] of [[HOOK_NATIVE, '[db, term, active]', '[db, active]'], [HOOK_WEB, '[term, active]', '[active]']]) {
+    const src = readSource(p);
+    assert.ok(src.includes(from));
+    assert.equal(effectDependencyNames(src.replace(from, to), p).includes('term'), false, '語を外した書き換えは、依存に term が無いと検出できる');
+  }
+  // `active` は enabled と term から作る（shouldSearchHistory）。enabled の変化も依存に入る
+  assert.ok(readSource(HOOK_NATIVE).includes('const active = shouldSearchHistory({ enabled, term });'));
+  // F8：見出しの鍵は core の関数で決める（記録のメモの「以上」の見出しを画面が取り違えない）
+  assert.ok(codeOf(SEARCH).includes('t(groupHeadingCountKey(g), { label: t(SEARCH_GROUP_HEADINGS[g.kind]), count: g.count })'));
 });
