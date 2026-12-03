@@ -249,13 +249,13 @@ function expandExponent(s: string): string {
 }
 
 /**
- * 端末の数字の地域の小数点。**GX-02（`expo-localization`・Build が要る）までは `null`（分からない）**。
- * 表示言語（`src/i18n` の `Intl` のロケール）からは推測しない（表示言語と数字の地域は別。Human 決定 H-GX10）。
- * Hermes の `Intl.NumberFormat()` の既定のロケールが地域を表すかは実機で確かめていないので使わない。
- * `null` の間は「.」とみなすので、「,」の地域の端末で `4,825` を入れると 4.825 ではなく検証エラー（誤保存はしない）
+ * アプリが入力欄へ書く数の文字列（OCR の価格・換算タブから渡す金額・レートの入力例）を、端末の小数点にそろえる（GX-18 G1 commit B）。
+ * **端末の小数点が「,」の時だけ変える**（「.」・null の時は文字列をそのまま返す。指数表記の展開もしない＝多言語の公開フラグが偽の間は
+ * 今の文字列と1ビットも変わらない）。端末の小数点そのものは `@/i18n/device-number-format` の `deviceDecimalSeparator`
+ * （このファイルは端末の値の読み取りを持たない純粋のまま。表示言語から推測しない：Human 決定 H-GX10）
  */
-export function deviceDecimalSeparator(): DecimalSeparator | null {
-  return null;
+export function localizeForInputField(text: string, decimalSeparator: DecimalSeparator | null): string {
+  return decimalSeparator === ',' ? localizeNumberText(text, decimalSeparator) : text;
 }
 
 /**

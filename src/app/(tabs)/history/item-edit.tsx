@@ -24,7 +24,8 @@ import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { amountInputDecimals, amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
 import { useT } from '@/i18n';
-import { acceptAmountTextChange, deviceDecimalSeparator, localizeNumberText, parseEditAmountText } from '@/utils/decimal-input';
+import { deviceDecimalSeparator } from '@/i18n/device-number-format';
+import { acceptAmountTextChange, localizeNumberText, parseEditAmountText } from '@/utils/decimal-input';
 import { useAmountInputGuard } from '@/hooks/use-amount-input-guard';
 import { NumberInputError, numberInputErrorMessage } from '@/components/number-input-error';
 

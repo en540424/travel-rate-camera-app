@@ -16,7 +16,8 @@ import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { homeSymbol } from '@/utils/format';
 import { tripHomeCurrency } from '@/utils/home-currency-core';
-import { deviceDecimalSeparator, formatNumberForInput, parseEditBudgetText, parseNumberInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator } from '@/i18n/device-number-format';
+import { formatNumberForInput, localizeForInputField, parseEditBudgetText, parseNumberInput } from '@/utils/decimal-input';
 import { NumberInputError } from '@/components/number-input-error';
 import { initialRateDrafts, rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
 import { useT } from '@/i18n';
@@ -325,7 +326,7 @@ export default function TripEditScreen() {
             <View style={styles.rateRow}>
               <ThemedText style={styles.ratePrefix}>1 {currency} =</ThemedText>
               {/* 通貨ごとの桁感に合わせた入力例。実勢レートではないため「例」と明示する */}
-              <TextInput style={styles.rateInput} value={rate} onChangeText={setRate} placeholder={t('trip.form.rate.example', { example: getRateInputExampleForHome(currency, homeCurrency) })} placeholderTextColor={color.faint2} keyboardType="decimal-pad" />
+              <TextInput style={styles.rateInput} value={rate} onChangeText={setRate} placeholder={t('trip.form.rate.example', { example: localizeForInputField(getRateInputExampleForHome(currency, homeCurrency), deviceDecimalSeparator()) })} placeholderTextColor={color.faint2} keyboardType="decimal-pad" />
               <ThemedText style={styles.rateSuffix}>{homeCurrency === 'JPY' ? t('trip.form.rate.suffix.jpy') : homeCurrency}</ThemedText>
             </View>
             <NumberInputError result={rateParse} text={rate} />

@@ -86,7 +86,8 @@ import {
   toggleExcludePhoto,
 } from '@/utils/save-photo-state';
 import { getTripStatsForDisplay } from '@/utils/trip-stats';
-import { acceptAmountTextChange, deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator } from '@/i18n/device-number-format';
+import { acceptAmountTextChange, localizeForInputField, parseNumberInput } from '@/utils/decimal-input';
 import { useAmountInputGuard } from '@/hooks/use-amount-input-guard';
 import { hasNumberInputError, NumberInputError } from '@/components/number-input-error';
 
@@ -237,7 +238,8 @@ export default function CameraScreen() {
       reload();
       const { pendingCameraAmount, setPendingCameraAmount } = useSettingsStore.getState();
       if (pendingCameraAmount) {
-        setNativeAmount(pendingCameraAmount);
+        // 換算タブから渡された値（「.」の形）を、入力欄には端末の小数点で入れる（「,」の端末だけ。フラグが偽なら今と同じ文字列）
+        setNativeAmount(localizeForInputField(pendingCameraAmount, deviceDecimalSeparator()));
         setPendingCameraAmount(null);
         setInputMode('TO_JPY');
       }
@@ -742,7 +744,8 @@ export default function CameraScreen() {
   }
 
   function handlePickPrice(price: string) {
-    setNativeAmount(price);
+    // 入力欄には端末の小数点で入れる。`selectedPrice` は OCR の候補の文字列との比較・Number() に使うので「.」の形のまま（包まない）
+    setNativeAmount(localizeForInputField(price, deviceDecimalSeparator()));
     setInputMode('TO_JPY');
     // OCRカードは閉じない（全文を見ながらメモを書けるようにする）
     setSelectedPrice(price);

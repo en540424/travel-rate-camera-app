@@ -24,7 +24,8 @@ import { color, radius, shadow } from '@/theme/tokens';
 import { formatHomeAmount, homeSymbol } from '@/utils/format';
 import { joinSymbolAndAmount, roundMoney } from '@/utils/money-core';
 import { canCreateTrip, isDomesticNewTrip } from '@/utils/trip-create-core';
-import { deviceDecimalSeparator, parseBudgetInput, parseNumberInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator } from '@/i18n/device-number-format';
+import { localizeForInputField, parseBudgetInput, parseNumberInput } from '@/utils/decimal-input';
 import { rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
 import { hasNumberInputError, NumberInputError } from '@/components/number-input-error';
 import { useT } from '@/i18n';
@@ -305,7 +306,7 @@ export default function TripCreateScreen() {
                 value={rate}
                 onChangeText={setRate}
                 // 通貨ごとの桁感に合わせた入力例。実勢レートではないため「例」と明示する
-                placeholder={t('trip.form.rate.example', { example: getRateInputExampleForHome(currency, home) })}
+                placeholder={t('trip.form.rate.example', { example: localizeForInputField(getRateInputExampleForHome(currency, home), deviceDecimalSeparator()) })}
                 placeholderTextColor={color.faint2}
                 keyboardType="decimal-pad"
               />

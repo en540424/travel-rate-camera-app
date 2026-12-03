@@ -28,7 +28,8 @@ import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/ho
 import { currencyChipAction } from '@/utils/currency-chip-core';
 import { deriveEntryAmounts, entryLocalCurrency, webEntryRate, webHomeSaveValues } from '@/utils/save-values-core';
 import { getTripStatsForDisplay, tripStatsHomeCurrency } from '@/utils/trip-stats';
-import { acceptAmountTextChange, deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator } from '@/i18n/device-number-format';
+import { acceptAmountTextChange, parseNumberInput } from '@/utils/decimal-input';
 import { NumberInputError } from '@/components/number-input-error';
 import { color } from '@/theme/tokens';
 import { pickSaveFailureMessage } from '@/utils/save-failure-core';

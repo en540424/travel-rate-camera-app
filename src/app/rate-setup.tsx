@@ -14,7 +14,8 @@ import { formatHomeAmount, formatManualRate } from '@/utils/format';
 import { joinSymbolAndAmount } from '@/utils/money-core';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { useT } from '@/i18n';
-import { deviceDecimalSeparator, formatNumberForInput, parseNumberInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator } from '@/i18n/device-number-format';
+import { formatNumberForInput, localizeForInputField, parseNumberInput } from '@/utils/decimal-input';
 import { NumberInputError } from '@/components/number-input-error';
 
 export default function RateSetupScreen() {
@@ -125,7 +126,7 @@ export default function RateSetupScreen() {
                     value={rate}
                     onChangeText={setRate}
                     keyboardType="decimal-pad"
-                    placeholder={t('trip.form.rate.example', { example: getRateInputExampleForHome(currency, homeCurrency) })}
+                    placeholder={t('trip.form.rate.example', { example: localizeForInputField(getRateInputExampleForHome(currency, homeCurrency), deviceDecimalSeparator()) })}
                     placeholderTextColor={color.faint2}
                     returnKeyType="done"
                   />
