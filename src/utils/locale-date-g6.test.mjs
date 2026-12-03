@@ -122,7 +122,7 @@ const PARAM_SETS = [
   { month: 6, day: 12, year: 2026, weekday: 'Fri', time: '15:05', parts: 'x', hour: 3, minute: '05', period: 'PM', amount: '¥1,000', start: 'a', end: 'b', example: '1', value: '2' },
 ];
 
-test('(B) 置き換えの表が無い時（フラグ無効）：全キー × 13言語 × 7通りの引数で、訳が変更前と1文字も変わらない（createTranslator の第3引数なし・空・undefined）', () => {
+test('(B) 置き換えの表が無い時（フラグ無効）：全キー × 13言語 × 7通りの引数で、訳が変更前と1文字も変わらない（createTranslator の第3引数なし・空・undefined）', (t) => {
   const keys = Object.keys(DICTIONARIES.ja);
   let n = 0;
   for (const lang of LANGS) {
@@ -138,7 +138,7 @@ test('(B) 置き換えの表が無い時（フラグ無効）：全キー × 13�
       }
     }
   }
-  console.log(`ℹ 置き換えの表が無い翻訳関数：${n} 通り（${keys.length + 4}キー×${LANGS.length}言語×引数${PARAM_SETS.length}×3形）で変更前と違い 0`);
+  t.diagnostic(`ℹ 置き換えの表が無い翻訳関数：${n} 通り（${keys.length + 4}キー×${LANGS.length}言語×引数${PARAM_SETS.length}×3形）で変更前と違い 0`);
 });
 
 test('(B) dmy の表を渡した時：7キーだけが日/月の並びになる（英語）。他のキー・他の言語の値は変わらない', () => {
@@ -180,7 +180,7 @@ test('(B) 静的：createTranslator は第3引数が無い時は translate を�
 const tOf = (lang) => I.createTranslator(DICTIONARIES, lang);
 const two = (n) => String(n).padStart(2, '0');
 
-test('(C) 24時間：今の `${HH}:${MM}` と 1440 通り（全13言語・どの言語でも）同じ', () => {
+test('(C) 24時間：今の `${HH}:${MM}` と 1440 通り（全13言語・どの言語でも）同じ', (tctx) => {
   let n = 0;
   for (const lang of LANGS) {
     const t = tOf(lang);
@@ -192,7 +192,7 @@ test('(C) 24時間：今の `${HH}:${MM}` と 1440 通り（全13言語・どの
       }
     }
   }
-  console.log(`ℹ 24時間：${n} 通り（1440×${LANGS.length}言語）で今の形と違い 0`);
+  tctx.diagnostic(`ℹ 24時間：${n} 通り（1440×${LANGS.length}言語）で今の形と違い 0`);
 });
 
 // §4-6 の辞書の値（AI の案。母語話者の確認 H-X08 の対象）

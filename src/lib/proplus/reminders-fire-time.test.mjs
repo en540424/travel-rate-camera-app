@@ -224,7 +224,7 @@ const ZONES = [
 ];
 const OFFSETS = [0, 1, 30, 59, 60, 90, 120, 1440, 2880, 10080];
 
-test('検算：全時刻帯 × 夏時間の切り替えの前後（15分刻み）× 日付の境目・月末・年末・うるう日 × 量 で、絶対・相対の瞬間が区間の表と一致する（組の数を数える）', () => {
+test('検算：全時刻帯 × 夏時間の切り替えの前後（15分刻み）× 日付の境目・月末・年末・うるう日 × 量 で、絶対・相対の瞬間が区間の表と一致する（組の数を数える）', (t) => {
   let absCount = 0;
   let relCount = 0;
   let gaps = 0;
@@ -260,7 +260,7 @@ test('検算：全時刻帯 × 夏時間の切り替えの前後（15分刻み�
   assert.ok(absCount >= 2000, `絶対の組：${absCount}`);
   assert.ok(relCount >= 20000, `相対の組：${relCount}`);
   assert.ok(gaps >= 80 && overlaps >= 80, `存在しない時刻 ${gaps} 組・重なる時刻 ${overlaps} 組（夏時間のある時刻帯で、境目を実際に踏んでいる）`);
-  process.stdout.write(`# 鳴る時刻の検査：絶対 ${absCount} 組・相対 ${relCount} 組（存在しない時刻 ${gaps}・重なる時刻 ${overlaps}）・手で導いた表 ${RELATIVE_TABLE.length + ABSOLUTE_TABLE.length} 組\n`);
+  t.diagnostic(`# 鳴る時刻の検査：絶対 ${absCount} 組・相対 ${relCount} 組（存在しない時刻 ${gaps}・重なる時刻 ${overlaps}）・手で導いた表 ${RELATIVE_TABLE.length + ABSOLUTE_TABLE.length} 組`);
 });
 
 test('検算：表示の壁時計（reminderFireView の date・time）は、区間の表で瞬間を壁時計に戻したものと一致する（相対・絶対）', () => {

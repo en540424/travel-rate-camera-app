@@ -92,7 +92,7 @@ const BASE = ['¥1,234,567', '$1,234.50', '1 USD = ¥152.50', '₩15,000', '1 US
 
 // ─── (1) フラグが偽：端末の値を読まない・表示が変わらない ─────────────────────────────
 
-test('フラグが偽（今の本番）：どの地域の端末でも getLocales()・getCalendars() を呼ばず、REGION_FORMAT は既定・表示の区切りは変わらない', async () => {
+test('フラグが偽（今の本番）：どの地域の端末でも getLocales()・getCalendars() を呼ばず、REGION_FORMAT は既定・表示の区切りは変わらない', async (t) => {
   let n = 0;
   for (const tag of TAGS) {
     for (const native of [true, false]) {
@@ -111,7 +111,7 @@ test('フラグが偽（今の本番）：どの地域の端末でも getLocales
       }
     }
   }
-  console.log(`ℹ フラグが偽：${n} 通り（ロケール${TAGS.length}×native 2×multilingual 2）で端末の値の読み取り 0 回・表示の違い 0`);
+  t.diagnostic(`ℹ フラグが偽：${n} 通り（ロケール${TAGS.length}×native 2×multilingual 2）で端末の値の読み取り 0 回・表示の違い 0`);
 });
 
 test('フラグが偽：読み取りが例外でも（module が無い Build）落ちず、何も読まない', async () => {

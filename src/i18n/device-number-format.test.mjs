@@ -101,7 +101,7 @@ test('フラグが偽：端末が「,」でも null を返し、getLocales() を
   }
 });
 
-test('フラグが偽：全部の欄の解析・打つ時の守り・入力欄の初期値の文字列は、端末の小数点 null の時と同じ（文字の組み合わせを全部。長さ5まで）', { timeout: 120000 }, async () => {
+test('フラグが偽：全部の欄の解析・打つ時の守り・入力欄の初期値の文字列は、端末の小数点 null の時と同じ（文字の組み合わせを全部。長さ5まで）', { timeout: 120000 }, async (t) => {
   const { mod } = await loadNative({ show: false, dev: false, locales: DE });
   const sep = mod.deviceDecimalSeparator();
   equal(sep, null);
@@ -133,7 +133,7 @@ test('フラグが偽：全部の欄の解析・打つ時の守り・入力欄�
   };
   gen(5, '');
   ok(n > 700000, `組の数 ${n}`);
-  console.log(`ℹ フラグが偽の全組：${n} 組で違い 0`);
+  t.diagnostic(`ℹ フラグが偽の全組：${n} 組で違い 0`);
   // 初期値の書き方（保存済みの値を欄に入れる）も、null なら今と同じ形
   for (const v of [4.825, 150, 0.0095, 1e-7, 1234567.891, 2.97e-7, 1e21, 12.5]) {
     equal(D.formatNumberForInput(v, sep), D.formatNumberForInput(v, null));

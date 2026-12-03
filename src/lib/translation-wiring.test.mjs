@@ -41,6 +41,8 @@ const {
 const { runMemoTranslation } = flow;
 
 const SEVEN = [...LEGACY_CURRENCY_CODES];
+// 評価する旧・新のコードへ渡す console（標準出力へ書かない・何も出さない）。__DEV__ を偽にしているので呼ばれない
+const SILENT_CONSOLE = Object.freeze({ log() {}, info() {}, debug() {}, warn() {}, error() {} });
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
 const count = (text, re) => (text.match(re) ?? []).length;
@@ -254,7 +256,7 @@ async function runOldMemo({ local, memoLines, scenario, platform = true }) {
   const fn = run(
     ['translationGenerationRef', 'isTranslationPlatformSupported', 'currencyForDisplay', 'getTranslationSourceLanguage', 'setMemoCandidates', 'createPendingCandidates', 'translateMemoLines', '__DEV__', 'console'],
     `${before.OLD_START_MEMO_TRANSLATION}\nreturn startMemoTranslation;`,
-    { translationGenerationRef: h.genRef, isTranslationPlatformSupported: platform, currencyForDisplay: local, getTranslationSourceLanguage, setMemoCandidates: (value) => h.published.push(JSON.parse(JSON.stringify(value))), createPendingCandidates, translateMemoLines: fakeTranslate(h, scenario), __DEV__: false, console },
+    { translationGenerationRef: h.genRef, isTranslationPlatformSupported: platform, currencyForDisplay: local, getTranslationSourceLanguage, setMemoCandidates: (value) => h.published.push(JSON.parse(JSON.stringify(value))), createPendingCandidates, translateMemoLines: fakeTranslate(h, scenario), __DEV__: false, console: SILENT_CONSOLE },
   );
   fn(memoLines);
   await tick();
@@ -266,7 +268,7 @@ async function runNewMemo({ ns, memoLines, scenario, platform = true }) {
   const fn = run(
     ['translationGenerationRef', 'isTranslationPlatformSupported', 'translationScreen', 'supportedLanguages', 'memoTranslationRequests', 'runMemoTranslation', 'translateMemoLines', 'setMemoCandidates', '__DEV__', 'console'],
     `${NEW_START_MEMO}\nreturn startMemoTranslation;`,
-    { translationGenerationRef: h.genRef, isTranslationPlatformSupported: platform, translationScreen: ns.screen, supportedLanguages: ns.supported, memoTranslationRequests, runMemoTranslation, translateMemoLines: fakeTranslate(h, scenario), setMemoCandidates: (value) => h.published.push(JSON.parse(JSON.stringify(value))), __DEV__: false, console },
+    { translationGenerationRef: h.genRef, isTranslationPlatformSupported: platform, translationScreen: ns.screen, supportedLanguages: ns.supported, memoTranslationRequests, runMemoTranslation, translateMemoLines: fakeTranslate(h, scenario), setMemoCandidates: (value) => h.published.push(JSON.parse(JSON.stringify(value))), __DEV__: false, console: SILENT_CONSOLE },
   );
   fn(memoLines);
   await tick();

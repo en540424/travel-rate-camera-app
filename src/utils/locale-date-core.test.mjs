@@ -64,7 +64,7 @@ test('weekdayColumns：[fw, fw+1, …] を7で割った余り。日曜 0・月�
 
 // ─── (A) 日曜始まりは変更前と同じ ────────────────────────────────────────
 
-test('(A) 日曜始まり：buildMonthGrid が変更前の buildCalendar と 2000〜2040 年の全月（492か月）で同じ（day・dateKey・inMonth）', () => {
+test('(A) 日曜始まり：buildMonthGrid が変更前の buildCalendar と 2000〜2040 年の全月（492か月）で同じ（day・dateKey・inMonth）', (t) => {
   let months = 0;
   let cells = 0;
   for (let year = 2000; year <= 2040; year++) {
@@ -77,7 +77,7 @@ test('(A) 日曜始まり：buildMonthGrid が変更前の buildCalendar と 200
     }
   }
   equal(months, 492);
-  console.log(`ℹ 日曜始まり：${months}か月・${cells}マスで変更前の buildCalendar と違い 0`);
+  t.diagnostic(`ℹ 日曜始まり：${months}か月・${cells}マスで変更前の buildCalendar と違い 0`);
 });
 
 test('(A) 日曜始まりの比べは、端末のタイムゾーンを変えても同じ（子プロセスの TZ：東京・ロサンゼルス・ベルリン・キリティマティ・パゴパゴ・サンパウロ・ホノルル）', () => {
@@ -125,7 +125,7 @@ test('(B) §4-6 の表：2026-02・2026-06・2026-08・2027-02 × 日曜・月�
   }
 });
 
-test('(B) 全週の始まり × 2000〜2040 年の全月：先頭のマスの曜日＝firstWeekday・その月の日が全部ある・マスの数は7の倍数・前の月の空き／次の月の埋めは6以下・日が連続・曜日が順に巡る', () => {
+test('(B) 全週の始まり × 2000〜2040 年の全月：先頭のマスの曜日＝firstWeekday・その月の日が全部ある・マスの数は7の倍数・前の月の空き／次の月の埋めは6以下・日が連続・曜日が順に巡る', (t) => {
   let checked = 0;
   for (const fw of FIRST_WEEKDAYS) {
     for (let year = 2000; year <= 2040; year++) {
@@ -158,7 +158,7 @@ test('(B) 全週の始まり × 2000〜2040 年の全月：先頭のマスの曜
       }
     }
   }
-  console.log(`ℹ 週の始まり7通り × 492か月 = ${checked} 通りの格子の性質を確認`);
+  t.diagnostic(`ℹ 週の始まり7通り × 492か月 = ${checked} 通りの格子の性質を確認`);
 });
 
 test('(B) 各マスの weekday は日付そのものの曜日（日曜・土曜の色を曜日で付ける根拠）。前後の月のマスも同じ', () => {

@@ -294,7 +294,7 @@ async function countMutations(setup, action) {
 let saveCases = 0;
 let saveBlockedFirstSaveTorn = 0;
 
-test('J-1・J-3・J-4（保存）：保存のどの書き込みで・どの落ち方で落としても、次の読み込みは前の状態か新しい状態の ok（失われたデータなし）。さらに続けて保存できる', async () => {
+test('J-1・J-3・J-4（保存）：保存のどの書き込みで・どの落ち方で落としても、次の読み込みは前の状態か新しい状態の ok（失われたデータなし）。さらに続けて保存できる', async (t) => {
   for (const sc of SAVE_SCENARIOS) {
     const total = await countMutations(sc.files, (e) => C.saveProPlusStateV2(e.io, L, sc.next));
     assert.ok(total >= 3, `${sc.name}: ${total}`);
@@ -333,10 +333,10 @@ test('J-1・J-3・J-4（保存）：保存のどの書き込みで・どの落�
     }
   }
   assert.ok(saveCases >= 100, `総当たりの件数 ${saveCases}`);
-  console.log(`[W-13 J-1/J-3/J-4 保存の総当たり] 場面 ${SAVE_SCENARIOS.length} × 書き込み位置 × 落とし方 ${CRASH_MODES.length} = ${saveCases} 件。うち blocked(invalid)（初回の .tmp が半端に残る）${saveBlockedFirstSaveTorn} 件`);
+  t.diagnostic(`[W-13 J-1/J-3/J-4 保存の総当たり] 場面 ${SAVE_SCENARIOS.length} × 書き込み位置 × 落とし方 ${CRASH_MODES.length} = ${saveCases} 件。うち blocked(invalid)（初回の .tmp が半端に残る）${saveBlockedFirstSaveTorn} 件`);
 });
 
-test('J-1・J-3・J-4（移行）：v1 → v2 の移行の保存のどこで落としても、次の読み込みは v1 と同じ内容の ok。v1 のファイルは1バイトも変わらない', async () => {
+test('J-1・J-3・J-4（移行）：v1 → v2 の移行の保存のどこで落としても、次の読み込みは v1 と同じ内容の ok。v1 のファイルは1バイトも変わらない', async (t) => {
   const setups = [
     { [P.v1.main]: v1Text },
     { [P.v1.tmp]: v1Text },
@@ -373,7 +373,7 @@ test('J-1・J-3・J-4（移行）：v1 → v2 の移行の保存のどこで落�
     }
   }
   assert.ok(cases >= 60, `移行の総当たりの件数 ${cases}`);
-  console.log(`[W-13 J-1/J-3/J-4 移行の総当たり] 場面 ${setups.length} × 書き込み位置 × 落とし方 ${CRASH_MODES.length} = ${cases} 件（全件 ok・内容一致・v1 不変）`);
+  t.diagnostic(`[W-13 J-1/J-3/J-4 移行の総当たり] 場面 ${setups.length} × 書き込み位置 × 落とし方 ${CRASH_MODES.length} = ${cases} 件（全件 ok・内容一致・v1 不変）`);
 });
 
 // ─── PX-06（J-7） ─────────────────────────────────────────────────────────────────
@@ -456,7 +456,7 @@ test('PX-06：印を書けなければ何も消さない', async () => {
   assert.deepEqual(e.snapshot(), before);
 });
 
-test('J-7：PX-06 のどの書き込み・削除でどう落としても、次の起動（印の続き → 読み込み）で empty。全ファイル・kv が無く、移行し直し・.tmp・.bak からデータが戻らない', async () => {
+test('J-7：PX-06 のどの書き込み・削除でどう落としても、次の起動（印の続き → 読み込み）で empty。全ファイル・kv が無く、移行し直し・.tmp・.bak からデータが戻らない', async (t) => {
   const dry = deleteSetup();
   await C.deleteAllProPlusFiles(deleteDeps(dry, newCalls()));
   const total = dry.ctl.mut;
@@ -501,7 +501,7 @@ test('J-7：PX-06 のどの書き込み・削除でどう落としても、次�
     }
   }
   assert.ok(cases >= 50, `PX-06 の総当たりの件数 ${cases}`);
-  console.log(`[W-13 J-7 PX-06 の総当たり] 書き込み・削除 ${total} か所 × 落とし方 5 = ${cases} 件（全件：印の続きの後 empty・全ファイルと kv が無い・写真と DB が残る。印の前に落ちて何も消えなかったもの ${notStarted} 件はデータが無傷）`);
+  t.diagnostic(`[W-13 J-7 PX-06 の総当たり] 書き込み・削除 ${total} か所 × 落とし方 5 = ${cases} 件（全件：印の続きの後 empty・全ファイルと kv が無い・写真と DB が残る。印の前に落ちて何も消えなかったもの ${notStarted} 件はデータが無傷）`);
 });
 
 test('PX-06 の続き：印が読めない値（JSON でない・形が違う）なら何も消さず・書かない', async () => {

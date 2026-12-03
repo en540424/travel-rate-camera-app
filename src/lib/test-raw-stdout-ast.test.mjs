@@ -1,0 +1,167 @@
+/**
+ * 試験のプロセスから標準出力へ直接書かないことを、全部の試験ファイル（と試験が読むヘルパー）で構文木で固定する（単位 2）。
+ *
+ * 背景：node 24 の test runner は、試験の結果のイベントの直後に続く生の標準出力（`console.log`・`process.stdout.write`）を読み違えて、
+ * 「Unable to deserialize cloned data」でファイルごと落ちることがある（負荷が高い時だけ起きる）。GX-09・GX-18 は自分の試験を `t.diagnostic` にした。
+ * ここは、リポジトリ全体の試験で同じ事故の元を無くす。出力が要る時は `t.diagnostic(...)`（`test('…', (t) => { … })`）を使う。
+ *
+ * 見る所：`src/**` の全 `.mjs`・`.cjs`（試験とヘルパー）と、`tools/**` の `*.test.mjs`。
+ *   - `console.log|info|debug|table|dir|dirxml|group|groupCollapsed|groupEnd|count|time|timeEnd|timeLog`（呼ぶ・参照する・`console['log']` の形）
+ *   - `console` を値として渡す・変数へ入れる・分割代入する（`const { log } = console`。`console.warn|error|assert|trace` は標準エラー出力なので許す）
+ *   - `process.stdout`・`process['stdout']`・`import { stdout } from 'node:process'`・`const { stdout } = process`
+ *   - `writeSync(1, …)`・`'/dev/stdout'`
+ *   - 子プロセスの `stdio` に `'inherit'`（子の出力が親の標準出力へ出る）
+ * 見ない所（例外）：文字列・テンプレートの**中身**（`spawnSync` の子プロセスで走らせる script の文。子の出力は親が pipe で受け取って判定に使う〔親の標準出力へは出ない〕）。
+ *   例外の表 `EXCEPTIONS` は、直接実行した時だけ出力するコマンド（`if (process.argv[1] === このファイル)` の中）。表の行が古くなったら（呼び出しが無くなったら）この試験が落ちる。
+ */
+import { deepEqual, equal, ok } from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+
+import ts from 'typescript';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** 標準出力へ書く console の関数（warn・error・assert・trace は標準エラー出力） */
+const CONSOLE_STDOUT = new Set(['log', 'info', 'debug', 'table', 'dir', 'dirxml', 'group', 'groupCollapsed', 'groupEnd', 'count', 'time', 'timeEnd', 'timeLog']);
+const CONSOLE_STDERR = new Set(['warn', 'error', 'assert', 'trace']);
+
+/** 直接実行した時だけ出力する、試験ではないコマンド（理由つき）。表にあるファイルは、呼び出しが主ガードの中にあることまで確かめる */
+const EXCEPTIONS = {
+  'src/lib/proplus/hook-freeze.mjs': '`node src/lib/proplus/hook-freeze.mjs` で固定の表を作り直す時だけ出力する（`if (process.argv[1] === このファイル)` の中。試験は FROZEN_HOOK_PATHS を import するだけ）',
+};
+
+const DEV_STDOUT = ['', 'dev', 'stdout'].join('/');
+const text = (n, sf) => n.getText(sf);
+const isId = (n, name) => ts.isIdentifier(n) && n.text === name;
+const nameOf = (n) => {
+  if (ts.isPropertyAccessExpression(n)) return n.name.text;
+  if (ts.isElementAccessExpression(n) && (ts.isStringLiteral(n.argumentExpression) || ts.isNoSubstitutionTemplateLiteral(n.argumentExpression))) return n.argumentExpression.text;
+  return null;
+};
+const isAccess = (n) => ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n);
+
+/** ソースの文字列から、標準出力へ書く箇所を探す（行番号と短い説明） */
+export function rawStdoutSites(source, fileName = 'x.mjs') {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const out = [];
+  const add = (n, why) => out.push({ line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, why, node: n });
+  const visit = (n) => {
+    // console.<stdout の関数>（呼ぶ・参照する・['log']）／ console を値として使う
+    if (isId(n, 'console')) {
+      const p = n.parent;
+      if (isAccess(p) && p.expression === n) {
+        const name = nameOf(p);
+        if (name === null) add(n, 'console[式]');
+        else if (CONSOLE_STDOUT.has(name)) add(p, `console.${name}`);
+        else if (!CONSOLE_STDERR.has(name)) add(p, `console.${name}（知らない関数）`);
+      } else if (!(ts.isPropertyAssignment(p) && p.name === n) && !(ts.isImportSpecifier(p)) && !ts.isTypeOfExpression(p)) {
+        add(n, 'console を値として使う');
+      }
+    }
+    // process.stdout / process['stdout']
+    if (isAccess(n) && isId(n.expression, 'process') && nameOf(n) === 'stdout') add(n, 'process.stdout');
+    // const { stdout } = process
+    if (ts.isVariableDeclaration(n) && ts.isObjectBindingPattern(n.name) && n.initializer && isId(n.initializer, 'process')) {
+      for (const e of n.name.elements) if ((e.propertyName ?? e.name).getText(sf) === 'stdout') add(e, '分割代入 { stdout } = process');
+    }
+    // import { stdout } from 'node:process'
+    if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier) && /^(node:)?process$/.test(n.moduleSpecifier.text)) {
+      const b = n.importClause?.namedBindings;
+      if (b && ts.isNamedImports(b)) for (const e of b.elements) if ((e.propertyName ?? e.name).text === 'stdout') add(e, "import { stdout } from 'node:process'");
+    }
+    // writeSync(1, …)・'/dev/stdout'
+    if (ts.isCallExpression(n)) {
+      const callee = n.expression;
+      const fn = ts.isIdentifier(callee) ? callee.text : nameOf(callee);
+      if ((fn === 'writeSync' || fn === 'writeFileSync' || fn === 'appendFileSync') && n.arguments[0] && ts.isNumericLiteral(n.arguments[0]) && n.arguments[0].text === '1') add(n, `${fn}(1, …)`);
+    }
+    if ((ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) && n.text === DEV_STDOUT) add(n, "'/dev/stdout'");
+    // stdio: 'inherit'（子プロセスの出力が親の標準出力へ出る）
+    if (ts.isPropertyAssignment(n) && (isId(n.name, 'stdio') || (ts.isStringLiteral(n.name) && n.name.text === 'stdio')) && /['"]inherit['"]/.test(text(n.initializer, sf))) add(n, "stdio: 'inherit'");
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return { sf, sites: out };
+}
+
+function walk(dir, accept, out = []) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) walk(full, accept, out);
+    else if (accept(e.name)) out.push(full);
+  }
+  return out;
+}
+
+const rel = (f) => path.relative(ROOT, f).split(path.sep).join('/');
+const SRC_FILES = walk(path.join(ROOT, 'src'), (n) => /\.(mjs|cjs)$/.test(n));
+const TOOL_TESTS = fs.existsSync(path.join(ROOT, 'tools')) ? walk(path.join(ROOT, 'tools'), (n) => /\.test\.mjs$/.test(n)) : [];
+const SCANNED = [...SRC_FILES, ...TOOL_TESTS].map(rel).sort();
+
+test('全部の試験ファイルとヘルパーが、標準出力へ直接書かない（出力は t.diagnostic）。例外は表の1行だけ', (t) => {
+  const testFiles = SCANNED.filter((f) => /\.test\.mjs$/.test(f));
+  ok(testFiles.length >= 150, `試験ファイルを全部読んでいる（${testFiles.length}）`);
+  ok(SCANNED.length > testFiles.length, 'ヘルパー（試験ではない .mjs）も読んでいる');
+  const found = {};
+  for (const f of SCANNED) {
+    const { sites } = rawStdoutSites(fs.readFileSync(path.join(ROOT, f), 'utf8'), f);
+    if (sites.length > 0) found[f] = sites;
+  }
+  const unexpected = Object.entries(found).filter(([f]) => !(f in EXCEPTIONS)).map(([f, s]) => `${f}:${s.map((x) => `${x.line} ${x.why}`).join(', ')}`);
+  deepEqual(unexpected, [], '標準出力へ直接書いている（t.diagnostic に変える）');
+  // 表の行は、まだ要る・主ガードの中だけ
+  for (const f of Object.keys(EXCEPTIONS)) {
+    ok(SCANNED.includes(f), `表のファイルが無い（古い行）：${f}`);
+    ok(found[f]?.length > 0, `表のファイルに呼び出しが無い（古い行）：${f}`);
+    for (const s of found[f]) {
+      let p = s.node.parent;
+      let guarded = false;
+      while (p) {
+        if (ts.isIfStatement(p)) {
+          const c = p.expression.getText(s.node.getSourceFile());
+          if (/process\.argv\[1\]/.test(c) && /import\.meta\.url/.test(c)) guarded = true;
+        }
+        p = p.parent;
+      }
+      ok(guarded, `${f}:${s.line} は「直接実行した時だけ」の if の中にある`);
+    }
+  }
+  t.diagnostic(`標準出力の直書きの検査：${SCANNED.length} ファイル（試験 ${testFiles.length}）・例外 ${Object.keys(EXCEPTIONS).length}`);
+});
+
+test('検出の規則：標準出力へ書く形は全部見つかり、標準エラー出力・文字列の中身・t.diagnostic は見逃さず誤検出もしない', () => {
+  const hit = (src) => rawStdoutSites(src).sites.length;
+  // 見つかる
+  for (const src of [
+    "console.log('x');", 'console.info(1);', 'console.debug(1);', 'console.table([]);', 'console.dir({});', 'console.group("g");', 'console.count();', 'console.time("a");', 'console.timeEnd("a");',
+    "console['log']('x');", 'console[name]("x");', 'const log = console.log;', 'const { log } = console;', 'const c = console; c.log(1);', 'f(console);',
+    "process.stdout.write('x');", "process['stdout'].write('x');", 'const out = process.stdout;', 'const { stdout } = process;', "import { stdout } from 'node:process';",
+    "import fs from 'node:fs'; fs.writeSync(1, 'x');", "writeSync(1, 'x');", "fs.writeFileSync('/dev/stdout', 'x');",
+    "spawnSync(cmd, args, { stdio: 'inherit' });", "spawn(cmd, args, { stdio: ['ignore', 'inherit', 'pipe'] });",
+    'async () => { console.log(1); };', "test('x', () => { process.stdout.write('y'); });", 'console.foo(1);',
+  ]) assert_hit(src, hit(src) > 0);
+  // 見つからない（誤検出しない）
+  for (const src of [
+    "console.warn('x');", "console.error('x');", 'console.assert(true);', 'console.trace();', 'console.warn = () => {};', 'const warn = console.warn; console.warn = warn;',
+    "test('x', (t) => { t.diagnostic('y'); });", "const script = `console.log(JSON.stringify({ a: 1 }));`;", "const s = 'process.stdout.write(1)';",
+    "spawnSync(cmd, args, { encoding: 'utf8' });", "spawnSync(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });", "const consoleLike = { log() {} }; consoleLike.log(1);",
+    "const x = { console: 1 };", "fs.writeSync(2, 'x');", "writeFileSync('out.txt', 'x');",
+  ]) assert_hit(src, hit(src) === 0, false);
+  function assert_hit(src, cond, expectFound = true) {
+    ok(cond, `${expectFound ? '見つかるはず' : '見つからないはず'}：${src}`);
+  }
+  // 行番号と説明
+  const r = rawStdoutSites("const a = 1;\nconsole.log('x');\n");
+  equal(r.sites.length, 1);
+  equal(r.sites[0].line, 2);
+  equal(r.sites[0].why, 'console.log');
+});
+
+test('子プロセスの script の文の中の console.log は、親の標準出力ではないので見ない（スクリプトの文字列は対象外）', () => {
+  const src = 'const CHILD = `\nconsole.log(JSON.stringify({ ok: true }));\n`;\nspawnSync(process.execPath, ["-e", CHILD], { encoding: "utf8" });\n';
+  equal(rawStdoutSites(src).sites.length, 0);
+});

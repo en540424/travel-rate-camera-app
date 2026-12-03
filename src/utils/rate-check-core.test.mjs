@@ -61,7 +61,7 @@ test('境目：ちょうど 100 倍・1/100（含む）と、その内側・外�
 const CODES = Object.keys(C.CURRENCIES);
 const HOMES = (local) => CODES.filter((h) => h !== local);
 
-test('全組：33 通貨 × 33 通貨（国内を除く）× 倍率。入力例は通貨の表から。判定は倍率どおり（境目を避けた倍率）', () => {
+test('全組：33 通貨 × 33 通貨（国内を除く）× 倍率。入力例は通貨の表から。判定は倍率どおり（境目を避けた倍率）', (t) => {
   ok(CODES.length >= 33);
   // 境目（ちょうど 100 倍）を避けた倍率。期待値は倍率から直接決める（判定の式とは別に）
   const FACTORS = [
@@ -86,7 +86,7 @@ test('全組：33 通貨 × 33 通貨（国内を除く）× 倍率。入力例�
     }
   }
   equal(n, CODES.length * (CODES.length - 1) * FACTORS.length);
-  console.log(`ℹ 全組：${n} 件`);
+  t.diagnostic(`ℹ 全組：${n} 件`);
 });
 
 test('§2-3-3 の例（通貨の表の今の値）：USD→JPY・KRW→JPY・EUR→IDR・USD→KRW', () => {
@@ -121,7 +121,7 @@ test('目安を使わない時は null：同じ通貨（国内）・表に無い
 
 // ─── (2) 公開フラグが偽なら確認は1つも出ない ─────────────────────────────
 
-test('公開フラグが偽（enabled が true でない）：全組で確認が出ない（桁違いの値でも）', () => {
+test('公開フラグが偽（enabled が true でない）：全組で確認が出ない（桁違いの値でも）', (t) => {
   let n = 0;
   for (const enabled of [false, undefined, null, 0, 1, 'true', {}]) {
     for (const local of CODES) {
@@ -138,7 +138,7 @@ test('公開フラグが偽（enabled が true でない）：全組で確認が
       }
     }
   }
-  console.log(`ℹ フラグが偽の全組：${n} 件で確認 0`);
+  t.diagnostic(`ℹ フラグが偽の全組：${n} 件で確認 0`);
   equal(n, 7 * CODES.length * (CODES.length - 1) * 4);
 });
 
@@ -360,7 +360,7 @@ test('静的：保存のボタンの処理は、確認の前に保存の関数�
   }
 });
 
-test('変異：確認の前に保存する・保存を二重にする・確認で止めない書き換えは、3画面とも検査が落ちる', () => {
+test('変異：確認の前に保存する・保存を二重にする・確認で止めない書き換えは、3画面とも検査が落ちる', (t) => {
   const rows = [];
   const mutations = {
     'rate-setup.tsx': [
@@ -393,7 +393,7 @@ test('変異：確認の前に保存する・保存を二重にする・確認�
       ok(v.length > 0, `${f}: 変異「${name}」で検査が落ちない`);
     }
   }
-  console.log(`ℹ 保存の流れの変異 ${rows.length} 件\n${rows.map((r) => `  ${r}`).join('\n')}`);
+  t.diagnostic(`ℹ 保存の流れの変異 ${rows.length} 件\n${rows.map((r) => `  ${r}`).join('\n')}`);
 });
 
 test('変異：trip-edit・rate-setup で、触っていない時の確認の抜けを戻す書き換えは静的検査が落ちる', () => {

@@ -96,7 +96,7 @@ function evalKey(key) {
   }
 }
 
-test('(A) 変更前（5a1a56b）の実出力の見本：全関数・1500件弱が1文字も変わらない（区切りを呼ばない時／既定を呼んだ時）', () => {
+test('(A) 変更前（5a1a56b）の実出力の見本：全関数・1500件弱が1文字も変わらない（区切りを呼ばない時／既定を呼んだ時）', (t) => {
   const keys = Object.keys(FIX);
   ok(keys.length > 1400, `${keys.length} 件`);
   const fns = new Set(keys.map((k) => k.split('|')[0]));
@@ -116,7 +116,7 @@ test('(A) 変更前（5a1a56b）の実出力の見本：全関数・1500件弱�
     }
     equal(bad, 0, pass);
   }
-  console.log(`ℹ フラグが偽の見本：${keys.length} 件・違い 0`);
+  t.diagnostic(`ℹ フラグが偽の見本：${keys.length} 件・違い 0`);
 });
 
 test('(A) 見本に -0・NaN・Infinity・極小・巨大・負・0桁/2桁の通貨・円・不正な通貨が入っている', () => {
@@ -219,7 +219,7 @@ test('(B) 基準通貨が円以外の関数も、表示の区切りに従う（f
   equal(M.formatMoney(NaN, 'USD', DE), '$0,00');
 });
 
-test('(B) 33通貨 × 額の格子 × 区切り4種：区切りを既定へ戻すと既定の出力に戻る（数の部分以外が変わっていない）・記号は同じ位置', () => {
+test('(B) 33通貨 × 額の格子 × 区切り4種：区切りを既定へ戻すと既定の出力に戻る（数の部分以外が変わっていない）・記号は同じ位置', (t) => {
   const amounts = [0, 0.004, 0.5, 1, 12.5, 12.99, 999.5, 1234.5, 15000, 152500, 1234567.891, 123456789.123, -1, -1234.5, 1e21, 1e-7, NaN, Infinity, -Infinity];
   const revert = revertBetweenDigits;
   let n = 0;
@@ -242,7 +242,7 @@ test('(B) 33通貨 × 額の格子 × 区切り4種：区切りを既定へ戻�
       }
     }
   }
-  console.log(`ℹ 格子：${n} 件（33通貨×${amounts.length}額×区切り3種×3関数）`);
+  t.diagnostic(`ℹ 格子：${n} 件（33通貨×${amounts.length}額×区切り3種×3関数）`);
 });
 
 test('(B) レートの格子：33通貨×33通貨×レート × 区切り：formatTripRate・formatShortRate・formatManualRate・describeRate も戻すと既定', () => {
