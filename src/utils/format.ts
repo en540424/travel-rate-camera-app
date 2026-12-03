@@ -2,7 +2,7 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES } from '@/constants/currencies';
 import { type AxisUnits, formatAxisLabels } from '@/utils/analytics-core';
 import { normalizeHomeCurrency } from '@/utils/home-currency-core';
-import { decimalsOf, describeRate, formatMoney, roundMoney } from '@/utils/money-core';
+import { decimalsOf, describeRate, formatMoney, joinSymbolAndAmount, roundMoney } from '@/utils/money-core';
 
 const NO_CONVERSION = '変換なし';
 const RATE_UNSET = 'レート未設定';
@@ -33,7 +33,7 @@ export function formatForeign(amount: number, code: CurrencyCode): string {
     minimumFractionDigits: currency.decimals,
     maximumFractionDigits: currency.decimals,
   });
-  return `${currency.symbol}${formatted}`;
+  return joinSymbolAndAmount(currency, formatted);
 }
 
 /**
@@ -178,12 +178,15 @@ export function formatAxisLabelsForHome(
 ): { top: string; half: string; zero: string } {
   const home = normalizeHomeCurrency(homeCurrency);
   if (home === 'JPY') return formatAxisLabels(axisMax, units);
-  const { symbol, decimals } = CURRENCIES[home];
+  const currency = CURRENCIES[home];
   const label = (value: number) =>
-    `${symbol}${(Number.isFinite(value) && value > 0 ? value : 0).toLocaleString('en-US', {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: decimals,
-    })}`;
+    joinSymbolAndAmount(
+      currency,
+      (Number.isFinite(value) && value > 0 ? value : 0).toLocaleString('en-US', {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: currency.decimals,
+      }),
+    );
   const top = Number.isFinite(axisMax) && axisMax > 0 ? axisMax : 0;
   return { top: label(top), half: label(top / 2), zero: label(0) };
 }

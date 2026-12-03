@@ -1,29 +1,100 @@
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import type { CurrencyCode } from '@/constants/currencies';
-import { CURRENCIES, CURRENCY_CODES, getCurrencyName, matchesCurrencyQuery } from '@/constants/currencies';
-import { getSourceT, useT } from '@/i18n';
+import { CURRENCIES, CURRENCY_CODES, getCurrencyLabel, isCurrencyCode } from '@/constants/currencies';
+import { deliverCurrencyPick, pickerSections, pushRecentCurrency, searchCurrencyCodes } from '@/lib/currency-picker-core';
+import { getRecentCurrencies, recordRecentCurrency } from '@/lib/currency-recent';
+import { getSourceT, useAppLanguage, useT } from '@/i18n';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius } from '@/theme/tokens';
 
+/**
+ * 通貨名が「国内」になる基準通貨。今はすべての旅行の基準通貨が円（'JPY'）なので固定（設計書 §2-6）。
+ * 既定の基準通貨を選べるようになる単位（W-05）で、その値に置き換える。
+ */
+const HOME_FOR_LABEL: CurrencyCode = 'JPY';
+
+/** 地域の名前（表示言語）を返す関数。端末が `Intl.DisplayNames` を持たない・知らない地域は undefined（地域のコードでの検索は効く） */
+function regionNameFor(language: string): ((region: string) => string | undefined) | undefined {
+  try {
+    const names = new Intl.DisplayNames([language], { type: 'region' });
+    return (region) => {
+      try {
+        return names.of(region);
+      } catch {
+        return undefined;
+      }
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export default function CurrencySelectScreen() {
   const t = useT();
-  const selected = useSettingsStore((s) => s.selectedCurrency);
+  const language = useAppLanguage();
+  // mode=pick：旅行の作成・編集の画面から開かれた時。選んだ通貨をその画面へ返し、全体の設定の通貨は書き換えない
+  const params = useLocalSearchParams<{ mode?: string; current?: string }>();
+  const pickMode = params.mode === 'pick';
+  const globalSelected = useSettingsStore((s) => s.selectedCurrency);
   const setSelected = useSettingsStore((s) => s.setSelectedCurrency);
+  const selected: string = pickMode && isCurrencyCode(params.current) ? params.current : globalSelected;
   const [query, setQuery] = useState('');
+  const [recent, setRecent] = useState<CurrencyCode[]>([]);
 
+  useEffect(() => {
+    let alive = true;
+    void getRecentCurrencies().then((list) => {
+      if (alive) setRecent(list);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const searching = query.trim() !== '';
+  const sections = useMemo(() => pickerSections(recent), [recent]);
   const results = useMemo(() => {
-    // コード・英語の正式名・表示言語の名前・日本語の名前のどれでも当たる
-    return CURRENCY_CODES.filter((code) => matchesCurrencyQuery(code, query, t, getSourceT()));
-  }, [query, t]);
+    // コード・英語の正式名・表示言語の名前・日本語の名前・地域のどれでも当たる
+    return searchCurrencyCodes(CURRENCY_CODES, query, { translators: [t, getSourceT()], regionName: regionNameFor(language) });
+  }, [query, t, language]);
 
   function pick(code: CurrencyCode) {
-    setSelected(code);
+    if (pickMode) {
+      deliverCurrencyPick(code);
+    } else {
+      setSelected(code);
+    }
+    setRecent((prev) => pushRecentCurrency(prev, code));
+    void recordRecentCurrency(code);
     router.back();
+  }
+
+  function renderRows(codes: readonly CurrencyCode[]) {
+    return codes.map((code, i) => {
+      const c = CURRENCIES[code];
+      const isSel = selected === code;
+      return (
+        <View key={code}>
+          {i > 0 && <View style={styles.sep} />}
+          <Pressable onPress={() => pick(code)} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+            <View style={styles.flagBox}>
+              <CurrencyFlagImage currency={code} size={22} outlined />
+            </View>
+            <View style={styles.rowText}>
+              <ThemedText style={styles.code}>{code}</ThemedText>
+              <ThemedText style={styles.nameJa}>{getCurrencyLabel(code, HOME_FOR_LABEL, t)}</ThemedText>
+            </View>
+            <ThemedText style={styles.symbol}>{c.symbol}</ThemedText>
+            {isSel && <ThemedText style={styles.check}>✓</ThemedText>}
+          </Pressable>
+        </View>
+      );
+    });
   }
 
   return (
@@ -40,32 +111,28 @@ export default function CurrencySelectScreen() {
         />
       </View>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <ThemedText style={styles.sectionLabel}>{query.trim() === '' ? t('currencySelect.section.popular') : t('currencySelect.section.results')}</ThemedText>
-        <View style={styles.card}>
-          {results.map((code, i) => {
-            const c = CURRENCIES[code];
-            const isSel = selected === code;
-            return (
-              <View key={code}>
-                {i > 0 && <View style={styles.sep} />}
-                <Pressable onPress={() => pick(code)} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-                  <View style={styles.flagBox}>
-                    <CurrencyFlagImage currency={code} size={22} outlined />
-                  </View>
-                  <View style={styles.rowText}>
-                    <ThemedText style={styles.code}>{code}</ThemedText>
-                    <ThemedText style={styles.nameJa}>{getCurrencyName(code, t)}</ThemedText>
-                  </View>
-                  <ThemedText style={styles.symbol}>{c.symbol}</ThemedText>
-                  {isSel && <ThemedText style={styles.check}>✓</ThemedText>}
-                </Pressable>
-              </View>
-            );
-          })}
-          {results.length === 0 && (
-            <ThemedText style={styles.noResult}>{t('currencySelect.noResult')}</ThemedText>
-          )}
-        </View>
+        {searching ? (
+          <>
+            <ThemedText style={styles.sectionLabel}>{t('currencySelect.section.results')}</ThemedText>
+            <View style={styles.card}>
+              {renderRows(results)}
+              {results.length === 0 && <ThemedText style={styles.noResult}>{t('currencySelect.noResult')}</ThemedText>}
+            </View>
+          </>
+        ) : (
+          <>
+            {sections.recent.length > 0 && (
+              <>
+                <ThemedText style={styles.sectionLabel}>{t('currency.section.recent')}</ThemedText>
+                <View style={styles.card}>{renderRows(sections.recent)}</View>
+              </>
+            )}
+            <ThemedText style={styles.sectionLabel}>{t('currencySelect.section.popular')}</ThemedText>
+            <View style={styles.card}>{renderRows(sections.popular)}</View>
+            <ThemedText style={styles.sectionLabel}>{t('currency.section.all')}</ThemedText>
+            <View style={styles.card}>{renderRows(sections.all)}</View>
+          </>
+        )}
       </ScrollView>
     </View>
   );

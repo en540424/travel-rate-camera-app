@@ -135,10 +135,37 @@ export function crossRateFromJpyTable(
 /** 3桁区切りのロケール（ja・en・ko・zh-TW のどれも `,` なので1つに固定する） */
 const GROUPING_LOCALE = 'en-US';
 
+/** 改行しない空白（U+00A0）。記号が文字で終わる時・後ろに付く記号と数の間に入れる（設計書 §2-5 規則2） */
+const NBSP = String.fromCharCode(0xa0);
+
+/** 記号の最後がラテン文字か（`CHF`・`Rp`・`RM`・`R`・`SEK` など。`$`・`¥`・`₩`・`NT$` のような記号で終わる記号は偽） */
+function endsWithLatinLetter(text: string): boolean {
+  const c = text.charCodeAt(text.length - 1);
+  return (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || (c >= 0xc0 && c <= 0x24f);
+}
+
+/**
+ * 記号と、**書式の済んだ数の文字列**をつなぐ（設計書 §2-5 の規則2。記号と数を直接つなぐ所はすべてここを通す）。
+ * 数の書式（桁・区切り）は呼ぶ側のまま変えない（この関数は、つなぐだけ）。
+ * - 前に付く記号（`placement: 'prefix'`）：記号＋数。記号が文字で終わる時（`CHF`・`Rp`・`RM`・`R`・`SEK`）だけ間に U+00A0
+ *   （`CHF 12.50`）。`$`・`¥`・`₩`・`NT$`・`฿`・`€`・`£`・`CN¥` など記号で終わる記号は間に何も入れない（既存の7通貨の表示は変わらない）
+ * - 後ろに付く記号（`placement: 'suffix'`：PLN・CZK・HUF）：数＋U+00A0＋記号（`1,234 zł`。数の区切りは `en-US` のまま）
+ * 負の符号は呼ぶ側が付ける（`formatMoney` は記号の前の `-`）。
+ */
+export function joinSymbolAndAmount(
+  currency: { readonly symbol: string; readonly placement: 'prefix' | 'suffix' },
+  amountText: string,
+): string {
+  if (currency.placement === 'suffix') return `${amountText}${NBSP}${currency.symbol}`;
+  return endsWithLatinLetter(currency.symbol)
+    ? `${currency.symbol}${NBSP}${amountText}`
+    : `${currency.symbol}${amountText}`;
+}
+
 /**
  * 金額の表示（記号＋3桁区切り・通貨の桁）。
  * - JPY は既存の `formatJpy` と同じ（`¥1,980`・四捨五入）
- * - 他は既存の `formatForeign` と同じ（`$12.99`・`₩15,000`・`NT$120`）
+ * - 他は既存の `formatForeign` と同じ（`$12.99`・`₩15,000`・`NT$120`）。記号の位置・空白は `joinSymbolAndAmount`
  * - 負の値は `-¥100`
  */
 export function formatMoney(amount: number, code: CurrencyCode): string {
@@ -148,7 +175,7 @@ export function formatMoney(amount: number, code: CurrencyCode): string {
     minimumFractionDigits: c.decimals,
     maximumFractionDigits: c.decimals,
   });
-  return `${value < 0 ? '-' : ''}${c.symbol}${abs}`;
+  return `${value < 0 ? '-' : ''}${joinSymbolAndAmount(c, abs)}`;
 }
 
 /**

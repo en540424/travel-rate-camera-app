@@ -1,7 +1,8 @@
 /**
  * `utils/money-core.ts` の検証（GX-04・2026-11-28）。
  * 1. 基準通貨が円の時、既存の表示・丸め（`formatJpy`・`formatForeign`・`toRecordJpy`＝Math.round）と同じ値
- * 2. 7通貨の方向付き42組すべてで、換算・逆換算・クロスレート・丸め・書式の性質が成り立つ
+ * 2. 全通貨（W-03 で 33通貨）の方向付きの組すべてで、換算・逆換算・クロスレート・丸め・書式の性質が成り立つ
+ *    （既存の7通貨の42組は先頭の7通貨だけの組として別に数える。7通貨の固定の期待値は変えていない）
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { register } from 'node:module';
@@ -20,13 +21,19 @@ function* gridJpy() {
   for (const r of GRID_RATES) for (let i = 1; i <= 10000; i++) yield (i / 100) * r;
 }
 
-// 桁感だけを合わせた例（実勢レートではない。`RATE_INPUT_EXAMPLE` と同じ考え方）
-const JPY_PER_UNIT = { USD: 150, KRW: 0.11, TWD: 4.8, THB: 4.5, EUR: 175, GBP: 200 };
+// 桁感だけを合わせた例（実勢レートではない）。表の `rateExampleJpy` から作る（W-03：33通貨へ広げた。既存の6外貨の値は前と同じ）
+const JPY_PER_UNIT = Object.fromEntries(CURRENCY_CODES.filter((c) => c !== 'JPY').map((c) => [c, Number(CURRENCIES[c].rateExampleJpy)]));
+const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
+const NBSP = String.fromCharCode(0xa0);
 const PAIRS = CURRENCY_CODES.flatMap((l) => CURRENCY_CODES.filter((h) => h !== l).map((h) => [l, h]));
 
-test('方向付きの組は42', () => {
-  equal(CURRENCY_CODES.length, 7);
-  equal(PAIRS.length, 42);
+test('方向付きの組：33通貨で 33×32＝1056（既存の7通貨だけなら 42）', () => {
+  equal(CURRENCY_CODES.length, 33);
+  equal(PAIRS.length, CURRENCY_CODES.length * (CURRENCY_CODES.length - 1));
+  equal(PAIRS.length, 1056);
+  equal(PAIRS.filter(([l, h]) => SEVEN.includes(l) && SEVEN.includes(h)).length, 42);
+  deepEqual(JPY_PER_UNIT.USD, 150);
+  deepEqual([JPY_PER_UNIT.KRW, JPY_PER_UNIT.TWD, JPY_PER_UNIT.THB, JPY_PER_UNIT.EUR, JPY_PER_UNIT.GBP], [0.11, 4.8, 4.5, 175, 200]);
 });
 
 test('基準通貨が円：formatMoney は既存の formatJpy と同じ表示', () => {
@@ -134,7 +141,7 @@ test('国内の判定は「現地通貨＝基準通貨」。円の旅行で基�
   for (const [l, h] of PAIRS) equal(M.isDomestic(l, h), false);
 });
 
-test('42組：クロスレート・換算・逆換算の性質', () => {
+test('全組（33通貨の1056組）：クロスレート・換算・逆換算の性質', () => {
   for (const [l, h] of PAIRS) {
     const r = M.crossRateFromJpyTable(l, h, JPY_PER_UNIT);
     const back = M.crossRateFromJpyTable(h, l, JPY_PER_UNIT);
@@ -153,8 +160,9 @@ test('42組：クロスレート・換算・逆換算の性質', () => {
     ok(Math.abs(M.localToHome(1, r) * hJpy - lJpy) < 1e-9 * Math.max(1, lJpy), `${l}->${h} 円の軸`);
     // 表示は基準通貨の桁で出る
     const shown = M.formatMoney(M.localToHome(100, r), h);
-    ok(shown.startsWith(CURRENCIES[h].symbol), `${l}->${h} 記号 ${shown}`);
-    const decimals = (shown.split('.')[1] ?? '').length;
+    ok(shown.includes(CURRENCIES[h].symbol), `${l}->${h} 記号 ${shown}`);
+    // 後ろに付く記号（PLN・CZK・HUF）・空白のある記号があるので、数の部分だけを取り出して桁を見る
+    const decimals = (shown.replace(/[^0-9.]/g, '').split('.')[1] ?? '').length;
     equal(decimals, CURRENCIES[h].decimals, `${l}->${h} 桁 ${shown}`);
     // 読みやすい向きのレートの数は1以上
     const d = M.describeRate(l, h, r);
@@ -236,10 +244,17 @@ test('入力の向きからレートを直す（1 H = x L の入力は逆数）'
   equal(M.normalizeRateInput(Number.NaN, 'home_per_local'), 0);
 });
 
-test('桁は通貨の定義から（JPY・KRW・TWD は0、他は2）', () => {
+test('桁は通貨の定義から（既存7通貨：JPY・KRW・TWD は0、他は2。追加の26通貨：HUF・IDR・VND は0、他は2）', () => {
+  const digits = Object.fromEntries(CURRENCY_CODES.map((c) => [c, M.decimalsOf(c)]));
+  // 既存の7通貨（前と同じ固定の値）
+  deepEqual(Object.fromEntries(SEVEN.map((c) => [c, digits[c]])), { USD: 2, KRW: 0, TWD: 0, THB: 2, EUR: 2, GBP: 2, JPY: 0 });
+  // 追加の26通貨（設計書 §2-1 の表の値）
   deepEqual(
-    Object.fromEntries(CURRENCY_CODES.map((c) => [c, M.decimalsOf(c)])),
-    { USD: 2, KRW: 0, TWD: 0, THB: 2, EUR: 2, GBP: 2, JPY: 0 },
+    Object.fromEntries(CURRENCY_CODES.slice(7).map((c) => [c, digits[c]])),
+    {
+      AED: 2, AUD: 2, BRL: 2, CAD: 2, CHF: 2, CNY: 2, CZK: 2, DKK: 2, EGP: 2, HKD: 2, HUF: 0, IDR: 0, ILS: 2,
+      INR: 2, MXN: 2, MYR: 2, NOK: 2, NZD: 2, PHP: 2, PLN: 2, SAR: 2, SEK: 2, SGD: 2, TRY: 2, VND: 0, ZAR: 2,
+    },
   );
 });
 
@@ -290,7 +305,7 @@ test('d=3：丸めは V8 の toLocaleString（maximumFractionDigits:3）と格�
     for (let i = 0; i <= 4000; i++) {
       for (const x of [i / 1000, i / 1000 + 0.0005, i / 10000, i / 7, i * 0.37]) {
         const viaMoney = M.formatMoney(x, 'KWD');
-        const viaIntl = `KD${x.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}`;
+        const viaIntl = `KD${NBSP}${x.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}`;
         // 0.5 の境目で V8 は ICU の丸め（halfExpand）。最短表記の四捨五入と同じはず。違えば入力を出して止める
         if (viaMoney !== viaIntl) throw new Error(`d=3 不一致 ${x}: money=${viaMoney} intl=${viaIntl}`);
         n++;
@@ -329,16 +344,16 @@ test('d=3：最小単位の整数での足し算は誤差が出ない・丸め�
 
 test('d=3：書式は小数3桁固定・3桁区切り・符号・記号', () => {
   withKwd(() => {
-    equal(M.formatMoney(1234.5, 'KWD'), 'KD1,234.500');
-    equal(M.formatMoney(0, 'KWD'), 'KD0.000');
-    equal(M.formatMoney(0.0005, 'KWD'), 'KD0.001');
-    equal(M.formatMoney(-1.2345, 'KWD'), '-KD1.235');
-    equal(M.formatMoney(1234567.8915, 'KWD'), 'KD1,234,567.892');
+    equal(M.formatMoney(1234.5, 'KWD'), `KD${NBSP}1,234.500`);
+    equal(M.formatMoney(0, 'KWD'), `KD${NBSP}0.000`);
+    equal(M.formatMoney(0.0005, 'KWD'), `KD${NBSP}0.001`);
+    equal(M.formatMoney(-1.2345, 'KWD'), `-KD${NBSP}1.235`);
+    equal(M.formatMoney(1234567.8915, 'KWD'), `KD${NBSP}1,234,567.892`);
     // 入力欄の桁・キーボード：3桁の通貨は小数点付き
     equal(F.amountInputDecimals(true, 'KWD'), 3);
     deepEqual(F.amountKeyboard(true, 'KWD'), { keyboardType: 'decimal-pad', inputMode: 'decimal' });
     equal(F.amountTextForInput(1.2345, 'KWD'), '1.235');
-    equal(F.formatHomeAmount(1.2345, 'KWD'), 'KD1.235');
+    equal(F.formatHomeAmount(1.2345, 'KWD'), `KD${NBSP}1.235`);
   });
   // 差し込みが残らない
   equal(Object.prototype.hasOwnProperty.call(CURRENCIES, 'KWD'), false);

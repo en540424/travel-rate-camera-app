@@ -1,16 +1,19 @@
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import type { CurrencyCode } from '@/constants/currencies';
-import { CURRENCIES, CURRENCY_CODES, getRateInputExample } from '@/constants/currencies';
+import { CURRENCIES, getRateInputExample } from '@/constants/currencies';
+import { popularCurrencyCodes, pushRecentCurrency, requestCurrencyPick } from '@/lib/currency-picker-core';
+import { getRecentCurrencies } from '@/lib/currency-recent';
 import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { formatJpy } from '@/utils/format';
+import { joinSymbolAndAmount } from '@/utils/money-core';
 import { deviceDecimalSeparator, parseBudgetInput, parseNumberInput } from '@/utils/decimal-input';
 import { rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
 import { hasNumberInputError, NumberInputError } from '@/components/number-input-error';
@@ -42,6 +45,25 @@ export default function TripCreateScreen() {
   const [isCreating, setIsCreating] = useState(false);
   const creatingRef = useRef(false);
 
+  // 最近使った通貨（kv の `currency_recent_v1`）。「よく使う通貨」の並びに使う（既存の7通貨は常に先頭に今の順で並ぶ）
+  const [recentCurrencies, setRecentCurrencies] = useState<CurrencyCode[]>([]);
+  const cancelPickRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void getRecentCurrencies().then((list) => {
+      if (alive) setRecentCurrencies((prev) => (prev.length > 0 ? prev : list));
+    });
+    return () => {
+      alive = false;
+      cancelPickRef.current?.();
+    };
+  }, []);
+  const popularCodes = popularCurrencyCodes({
+    selected: currency,
+    pinned: [activeTrip?.base_currency, activeTrip?.target_currency],
+    recent: recentCurrencies,
+  });
+
   const isJpy = currency === 'JPY';
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は保存しない。欄の下に理由を出す）
   const decimalSeparator = deviceDecimalSeparator();
@@ -61,6 +83,16 @@ export default function TripCreateScreen() {
     rateDraftsRef.current = next.drafts;
     setCurrency(code);
     setRate(next.text);
+  }
+
+  /** 「他の通貨」：検索つきの通貨の選択の画面を開き、選んだ通貨をこの画面の通貨にする（全体の設定の通貨は変えない） */
+  function openCurrencyPicker() {
+    cancelPickRef.current?.();
+    cancelPickRef.current = requestCurrencyPick((code) => {
+      setRecentCurrencies((prev) => pushRecentCurrency(prev, code));
+      handleCurrencyChange(code);
+    });
+    router.push({ pathname: '/currency-select', params: { mode: 'pick', current: currency } });
   }
 
   /** 期間の入力チェック。問題があればAlertを出してnullを返す（保存はしない） */
@@ -155,7 +187,7 @@ export default function TripCreateScreen() {
         <View style={styles.field}>
           <ThemedText style={styles.label}>{t('trip.form.currency.label')}</ThemedText>
           <View style={styles.chips}>
-            {CURRENCY_CODES.map((code) => {
+            {popularCodes.map((code) => {
               const selected = currency === code;
               return (
                 <Pressable
@@ -169,6 +201,9 @@ export default function TripCreateScreen() {
                 </Pressable>
               );
             })}
+            <Pressable style={[styles.chip, styles.chipRow]} onPress={openCurrencyPicker} accessibilityRole="button">
+              <ThemedText style={styles.chipText}>{t('currency.picker.more')}</ThemedText>
+            </Pressable>
           </View>
         </View>
 
@@ -194,7 +229,7 @@ export default function TripCreateScreen() {
               <ThemedText style={styles.previewLabel}>{t('trip.form.preview.title')}</ThemedText>
               <ThemedText style={styles.previewValue}>
                 {previewJpy != null
-                  ? `${CURRENCIES[currency].symbol}10 = ${formatJpy(previewJpy)}`
+                  ? `${joinSymbolAndAmount(CURRENCIES[currency], '10')} = ${formatJpy(previewJpy)}`
                   : t('tripCreate.preview.empty')}
               </ThemedText>
             </View>

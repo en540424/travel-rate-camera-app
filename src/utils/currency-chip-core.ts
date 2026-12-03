@@ -4,19 +4,15 @@
  * H-GX11（2026-12-01 Human 決定B＝A 案）：
  *   - 旅行中：旅行の設定（`trip-edit`）へ案内する。押しただけで旅行の通貨・全体の設定（`selectedCurrency`）・
  *     保存済みの記録を変えない（以前は全体の設定だけが回り、旅行の表示・保存の通貨は変わらなかった）
- *   - 旅行なし（Web のホームだけ。ネイティブのホームは旅行なしでチップを出さない）：全体の設定の外貨を順に回す（以前のまま）
+ *   - 旅行なし（Web のホームだけ。ネイティブのホームは旅行なしでチップを出さない）：通貨の選択の画面（検索つき）を開く
+ *     （W-03：通貨が33になり、全体の設定の外貨を順に回す形は使えない。設計書 §2-4。選んだ通貨は全体の設定へ書く）
  * 基準通貨（`target_currency`）の変更（C2）はここでも `trip-edit` でも出さない（実装承認は保留）。
  */
 export type CurrencyChipAction =
   | { kind: 'openTripSettings'; tripId: number }
-  | { kind: 'cycleGlobal'; next: string };
+  | { kind: 'openCurrencySelect' };
 
-export function currencyChipAction(
-  activeTripId: number | null | undefined,
-  selectedCurrency: string,
-  foreignCodes: readonly string[],
-): CurrencyChipAction {
+export function currencyChipAction(activeTripId: number | null | undefined): CurrencyChipAction {
   if (activeTripId != null) return { kind: 'openTripSettings', tripId: activeTripId };
-  const idx = foreignCodes.indexOf(selectedCurrency);
-  return { kind: 'cycleGlobal', next: foreignCodes[(idx + 1) % foreignCodes.length] };
+  return { kind: 'openCurrencySelect' };
 }

@@ -209,6 +209,7 @@ test('使わない言い方：zh-Hant の「紀錄」・ko の「계약」・en 
 const SAME_JA_DIFFERENT_TRANSLATION = {
   '保存': 'home.summary.saveLabel は「Free saves（無料枠の保存数）」の見出しで、common.save（ボタンの Save）とは別の文脈',
   [JSON.stringify({ other: '{count}件' })]: '「件」は数える物で訳し分ける（record／item／trip／event。ko は 건／개、zh-Hant は 筆／項／趟／個行程）',
+  '円': 'currency.name.JPY は通貨の名前（Yen／엔・文頭が大文字。W-03 で「国内」を currency.label.domestic へ分けた素の名前）、converter.yen などは金額の後ろに付く単位の語（yen・小文字）',
   '日本円': 'history.cardHome.jpy は狭い欄の短い表記（Yen／엔）、itemDetail.currencyName.jpy は通貨名の全称（Japanese yen／일본 엔）',
   '旅行': 'itemDetail.info.trip は項目名（Trip）、tripList.title は一覧の題（Trips）で単数・複数が違う',
   '月': 'weekday.short.mon は曜日（月曜）、analytics.tab.month は「月」の期間。別の語',

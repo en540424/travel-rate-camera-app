@@ -1,6 +1,7 @@
 /**
  * 通貨の表の土台（W-01・設計書 `design/world-data-architecture-2026-12.md` §2-3・§2-4・§2-8）。
- * 1. 表のテスト：既存7通貨の code・symbol・decimals・placement・並びが固定値と同じ（INV-06）
+ * 1. 表のテスト：既存7通貨の code・symbol・decimals・placement・並びが固定値と同じ（INV-06）。W-03 で足した26通貨の値は
+ *    `currencies-w03.test.mjs`（設計書 §2-1 の表の値で固定）
  * 2. 記号は表の中で重ならない（§2-5 規則1）
  * 3. `isCurrencyCode`・`currencyOf`（表に無いコードでも落ちない）
  * 4. 書式の格子比較：変更前の commit の関数の出力（`currencies-golden.json`）と文字列で同じ（§2-8-2・INV-07）
@@ -23,8 +24,9 @@ const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
 
 test('表：既存7通貨の定義と並びは固定（INV-06・一度公開した桁・記号は変えない）', () => {
-  deepEqual(C.CURRENCY_CODES, SEVEN);
-  deepEqual(C.FOREIGN_CURRENCY_CODES, ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP']);
+  // W-03：26通貨を後ろに足した。先頭の7つが今の順であること（INV-06）。全体の数・順は currencies-w03.test.mjs
+  deepEqual(C.CURRENCY_CODES.slice(0, 7), SEVEN);
+  deepEqual(C.FOREIGN_CURRENCY_CODES.slice(0, 6), ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP']);
   const expected = {
     USD: ['US Dollar', '$', 2, 2, 'prefix', '150', 'US'],
     KRW: ['Korean Won', '₩', 0, 0, 'prefix', '0.11', 'KR'],
@@ -60,9 +62,9 @@ test('表：行のキーと code が同じ・CURRENCIES は表そのもの・桁
   }
 });
 
-test('ISO 4217 の桁とアプリの桁：違ってよいのは「店頭は整数」と決めた通貨だけ（今は TWD）', () => {
+test('ISO 4217 の桁とアプリの桁：違ってよいのは「店頭は整数」と決めた通貨だけ（TWD・HUF・IDR。表の順）', () => {
   const differs = C.CURRENCY_CODES.filter((c) => C.CURRENCIES[c].decimals !== C.CURRENCIES[c].isoMinorUnits);
-  deepEqual(differs, ['TWD']);
+  deepEqual(differs, ['TWD', 'HUF', 'IDR']);
 });
 
 test('記号は表の中で重ならない（§2-5 規則1）', () => {
@@ -74,8 +76,8 @@ test('記号は表の中で重ならない（§2-5 規則1）', () => {
 });
 
 test('isCurrencyCode：表にあるコードだけ真（型・大文字小文字・組み込みの名前は偽）', () => {
-  for (const c of SEVEN) equal(C.isCurrencyCode(c), true, c);
-  for (const v of ['XXX', 'XTS', 'CNY', 'jpy', 'Usd', ' USD', 'USD ', '', 'toString', 'constructor', '__proto__', 'hasOwnProperty', 0, 1, true, null, undefined, {}, [], ['USD']]) {
+  for (const c of C.CURRENCY_CODES) equal(C.isCurrencyCode(c), true, c); // 7通貨＋W-03 の26通貨
+  for (const v of ['XXX', 'XTS', 'jpy', 'Usd', ' USD', 'USD ', '', 'toString', 'constructor', '__proto__', 'hasOwnProperty', 0, 1, true, null, undefined, {}, [], ['USD']]) {
     equal(C.isCurrencyCode(v), false, String(v));
   }
 });
@@ -95,9 +97,9 @@ test('currencyOf：表の通貨はその定義、表に無いコードは落と�
     equal(d.symbol, '?');
     equal(d.decimals, 2);
   }
-  // 仮の定義を返しても表は増えない
-  deepEqual(C.CURRENCY_CODES, SEVEN);
-  equal(Object.keys(C.CURRENCIES).length, 7);
+  // 仮の定義を返しても表は増えない（33通貨のまま）
+  deepEqual(C.CURRENCY_CODES.slice(0, 7), SEVEN);
+  equal(Object.keys(C.CURRENCIES).length, 33);
 });
 
 test('通貨名の辞書キー：全コード分あり、13言語の辞書に値がある', async () => {
@@ -108,7 +110,7 @@ test('通貨名の辞書キー：全コード分あり、13言語の辞書に値
       ok(typeof dict[`currency.name.${c}`] === 'string' && dict[`currency.name.${c}`] !== '', `${lang} ${c}`);
     }
   }
-  deepEqual(Object.keys(C.CURRENCY_NAME_KEYS), SEVEN);
+  deepEqual(Object.keys(C.CURRENCY_NAME_KEYS), C.CURRENCY_CODES);
 });
 
 test('入力例：表の rateExampleJpy。基準通貨が円・表に無い値なら円の例のまま、円以外は比', () => {

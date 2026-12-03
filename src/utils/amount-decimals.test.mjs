@@ -179,3 +179,25 @@ test('ちらつき防止の maxLength：桁が上限で小数の側にカーソ�
     }
   }
 });
+
+test('W-03：33通貨すべてで、入力欄の桁・キーボード・入力欄の文字列がその通貨の桁と一致する（0桁は数字だけ・小数点は2桁）', async () => {
+  const { CURRENCY_CODES, CURRENCIES } = await import('../constants/currencies.ts');
+  deepEqual(CURRENCY_CODES.slice(0, 7), CODES);
+  for (const code of CURRENCY_CODES) {
+    const d = CURRENCIES[code].decimals;
+    equal(decimalsOf(code), d, code);
+    equal(amountInputDecimals(true, code), d, `${code} 国内`);
+    equal(amountInputDecimals(false, 'JPY', code), d, `${code} 順方向`);
+    deepEqual(
+      amountKeyboard(false, 'JPY', code),
+      d === 0 ? { keyboardType: 'number-pad', inputMode: 'numeric' } : { keyboardType: 'decimal-pad', inputMode: 'decimal' },
+      code,
+    );
+    // 桁の中の入力は読め、桁を超えた入力は断る（丸めない）
+    deepEqual(P('12', d), { ok: true, value: 12 });
+    if (d === 0) deepEqual(P('12.5', d), { ok: false, error: 'tooManyDecimals', maxFractionDigits: 0 }, code);
+    else deepEqual(P('12.345', d), { ok: false, error: 'tooManyDecimals', maxFractionDigits: 2 }, code);
+    equal(amountTextForInput(1234.5678, code), roundMoney(1234.5678, code).toFixed(d), code);
+    equal(formatMoney(0, code).replace(/[^0-9.]/g, ''), d === 0 ? '0' : '0.00', code);
+  }
+});

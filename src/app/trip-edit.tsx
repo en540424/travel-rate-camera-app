@@ -6,7 +6,9 @@ import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import type { CurrencyCode } from '@/constants/currencies';
-import { CURRENCY_CODES, getRateInputExampleForHome } from '@/constants/currencies';
+import { getRateInputExampleForHome } from '@/constants/currencies';
+import { popularCurrencyCodes, pushRecentCurrency, requestCurrencyPick } from '@/lib/currency-picker-core';
+import { getRecentCurrencies } from '@/lib/currency-recent';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useRates } from '@/hooks/use-rates';
@@ -47,6 +49,19 @@ export default function TripEditScreen() {
   const origCurrencyRef = useRef<CurrencyCode>('USD');
   // 通貨ごとのレートの入力欄（通貨を切り替えても前の通貨の数値を新しい通貨のレートとして残さない・2026-12-02）
   const rateDraftsRef = useRef<RateDrafts>({});
+  // 最近使った通貨（kv の `currency_recent_v1`）と「他の通貨」の受け取り口
+  const [recentCurrencies, setRecentCurrencies] = useState<CurrencyCode[]>([]);
+  const cancelPickRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void getRecentCurrencies().then((list) => {
+      if (alive) setRecentCurrencies((prev) => (prev.length > 0 ? prev : list));
+    });
+    return () => {
+      alive = false;
+      cancelPickRef.current?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (trip && initedRef.current !== trip.id) {
@@ -105,6 +120,12 @@ export default function TripEditScreen() {
   const budgetOk = budgetInput.ok;
   const canSave = name.trim() !== '' && (isJpy || (rateParse.ok && rateParse.value > 0)) && budgetOk;
   const isAlreadyActive = activeTrip?.id === trip.id;
+  // 「よく使う通貨」：既存の7通貨が今の順で先頭、その後ろに選んでいる通貨・この旅行の通貨・最近使った通貨のうち7通貨に無いもの
+  const popularCodes = popularCurrencyCodes({
+    selected: currency,
+    pinned: [trip.base_currency, trip.target_currency, activeTrip?.base_currency],
+    recent: recentCurrencies,
+  });
 
   /** 通貨の切り替え：前の通貨の入力を覚え、切り替え先の通貨の入力（無ければ空欄＝入力例）を出す。DB へは書かない */
   function handleCurrencyChange(code: CurrencyCode) {
@@ -112,6 +133,16 @@ export default function TripEditScreen() {
     rateDraftsRef.current = next.drafts;
     setCurrency(code);
     setRate(next.text);
+  }
+
+  /** 「他の通貨」：検索つきの通貨の選択の画面を開き、選んだ通貨をこの画面の通貨にする（全体の設定の通貨は変えない・DB へは保存で書く） */
+  function openCurrencyPicker() {
+    cancelPickRef.current?.();
+    cancelPickRef.current = requestCurrencyPick((code) => {
+      setRecentCurrencies((prev) => pushRecentCurrency(prev, code));
+      handleCurrencyChange(code);
+    });
+    router.push({ pathname: '/currency-select', params: { mode: 'pick', current: currency } });
   }
 
   /** 期間の入力チェック。問題があればAlertを出してnullを返す（保存はしない） */
@@ -260,7 +291,7 @@ export default function TripEditScreen() {
         <View style={styles.field}>
           <ThemedText style={styles.label}>{t('trip.form.currency.label')}</ThemedText>
           <View style={styles.chips}>
-            {CURRENCY_CODES.map((code) => {
+            {popularCodes.map((code) => {
               const selected = currency === code;
               return (
                 <Pressable key={code} style={[styles.chip, styles.chipRow, selected && styles.chipSelected]} onPress={() => handleCurrencyChange(code)}>
@@ -269,6 +300,9 @@ export default function TripEditScreen() {
                 </Pressable>
               );
             })}
+            <Pressable style={[styles.chip, styles.chipRow]} onPress={openCurrencyPicker} accessibilityRole="button">
+              <ThemedText style={styles.chipText}>{t('currency.picker.more')}</ThemedText>
+            </Pressable>
           </View>
         </View>
 

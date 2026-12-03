@@ -26,8 +26,12 @@ export interface CurrencyDefinition {
  * 通貨の表（正本）。`CurrencyCode` はこの表のキーから導く（通貨を足す＝表に1行）。
  *
  * 並び＝`CURRENCY_CODES` の並び（INV-06）。既存の7通貨を今の順（USD・KRW・TWD・THB・EUR・GBP・JPY）のまま先頭に置き、
- * 追加の通貨はコードのアルファベット順で後ろに足す（W-03）。**一度公開した通貨の桁・記号は変えない**。
+ * 追加の26通貨（W-03・設計書 §2-1）はコードのアルファベット順で後ろに足してある。**一度公開した通貨の桁・記号は変えない**
+ * （追加の26通貨も、記録が付いた後は変えない。公開の前だけ直してよい）。
  * 行のキーと `code` は同じ値（`currencies.test.mjs` が確かめる）。
+ *
+ * 追加の通貨の `rateExampleJpy`・`flag` は桁感と表示のための値（実勢ではない）。`decimals` が ISO と違うのは TWD・IDR・HUF
+ * （店頭の価格が整数の通貨）。3桁の通貨（KWD など）は初回に入れない（設計書 §2-2）。
  *
  * `rateExampleJpy` は桁感だけの例であり、実勢レートではない。本アプリは為替APIの値を表に持たず、
  * レートはユーザーの手入力が正本（`exchange_rates` テーブルと `trips.manual_rate` はいずれも手入力値の保存先）。
@@ -42,6 +46,32 @@ export const CURRENCY_TABLE = {
   EUR: { code: 'EUR', name: 'Euro', symbol: '€',  decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '175',  region: 'EU', flag: '🇪🇺' },
   GBP: { code: 'GBP', name: 'British Pound', symbol: '£',  decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '200',  region: 'GB', flag: '🇬🇧' },
   JPY: { code: 'JPY', name: 'Japanese Yen', symbol: '¥',  decimals: 0, isoMinorUnits: 0, placement: 'prefix', rateExampleJpy: '1',    region: 'JP', flag: '🇯🇵' },
+  AED: { code: 'AED', name: 'UAE Dirham', symbol: 'AED', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '41', region: 'AE', flag: '🇦🇪' },
+  AUD: { code: 'AUD', name: 'Australian Dollar', symbol: 'A$', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '98', region: 'AU', flag: '🇦🇺' },
+  BRL: { code: 'BRL', name: 'Brazilian Real', symbol: 'R$', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '27', region: 'BR', flag: '🇧🇷' },
+  CAD: { code: 'CAD', name: 'Canadian Dollar', symbol: 'CA$', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '108', region: 'CA', flag: '🇨🇦' },
+  CHF: { code: 'CHF', name: 'Swiss Franc', symbol: 'CHF', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '175', region: 'CH', flag: '🇨🇭' },
+  CNY: { code: 'CNY', name: 'Chinese Yuan', symbol: 'CN¥', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '21', region: 'CN', flag: '🇨🇳' },
+  CZK: { code: 'CZK', name: 'Czech Koruna', symbol: 'Kč', decimals: 2, isoMinorUnits: 2, placement: 'suffix', rateExampleJpy: '6.5', region: 'CZ', flag: '🇨🇿' },
+  DKK: { code: 'DKK', name: 'Danish Krone', symbol: 'DKK', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '22', region: 'DK', flag: '🇩🇰' },
+  EGP: { code: 'EGP', name: 'Egyptian Pound', symbol: 'E£', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '3.1', region: 'EG', flag: '🇪🇬' },
+  HKD: { code: 'HKD', name: 'Hong Kong Dollar', symbol: 'HK$', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '19', region: 'HK', flag: '🇭🇰' },
+  HUF: { code: 'HUF', name: 'Hungarian Forint', symbol: 'Ft', decimals: 0, isoMinorUnits: 2, placement: 'suffix', rateExampleJpy: '0.42', region: 'HU', flag: '🇭🇺' },
+  IDR: { code: 'IDR', name: 'Indonesian Rupiah', symbol: 'Rp', decimals: 0, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '0.0095', region: 'ID', flag: '🇮🇩' },
+  ILS: { code: 'ILS', name: 'Israeli New Shekel', symbol: '₪', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '41', region: 'IL', flag: '🇮🇱' },
+  INR: { code: 'INR', name: 'Indian Rupee', symbol: '₹', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '1.8', region: 'IN', flag: '🇮🇳' },
+  MXN: { code: 'MXN', name: 'Mexican Peso', symbol: 'MX$', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '8', region: 'MX', flag: '🇲🇽' },
+  MYR: { code: 'MYR', name: 'Malaysian Ringgit', symbol: 'RM', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '34', region: 'MY', flag: '🇲🇾' },
+  NOK: { code: 'NOK', name: 'Norwegian Krone', symbol: 'NOK', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '14', region: 'NO', flag: '🇳🇴' },
+  NZD: { code: 'NZD', name: 'New Zealand Dollar', symbol: 'NZ$', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '88', region: 'NZ', flag: '🇳🇿' },
+  PHP: { code: 'PHP', name: 'Philippine Peso', symbol: '₱', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '2.6', region: 'PH', flag: '🇵🇭' },
+  PLN: { code: 'PLN', name: 'Polish Zloty', symbol: 'zł', decimals: 2, isoMinorUnits: 2, placement: 'suffix', rateExampleJpy: '38', region: 'PL', flag: '🇵🇱' },
+  SAR: { code: 'SAR', name: 'Saudi Riyal', symbol: 'SAR', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '40', region: 'SA', flag: '🇸🇦' },
+  SEK: { code: 'SEK', name: 'Swedish Krona', symbol: 'SEK', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '14', region: 'SE', flag: '🇸🇪' },
+  SGD: { code: 'SGD', name: 'Singapore Dollar', symbol: 'S$', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '115', region: 'SG', flag: '🇸🇬' },
+  TRY: { code: 'TRY', name: 'Turkish Lira', symbol: '₺', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '4', region: 'TR', flag: '🇹🇷' },
+  VND: { code: 'VND', name: 'Vietnamese Dong', symbol: '₫', decimals: 0, isoMinorUnits: 0, placement: 'prefix', rateExampleJpy: '0.006', region: 'VN', flag: '🇻🇳' },
+  ZAR: { code: 'ZAR', name: 'South African Rand', symbol: 'R', decimals: 2, isoMinorUnits: 2, placement: 'prefix', rateExampleJpy: '8.5', region: 'ZA', flag: '🇿🇦' },
 } as const satisfies Record<string, CurrencyDefinition>;
 
 export type CurrencyCode = keyof typeof CURRENCY_TABLE;
@@ -52,10 +82,10 @@ export interface Currency extends CurrencyDefinition {
 
 export const CURRENCIES: Record<CurrencyCode, Currency> = CURRENCY_TABLE;
 
-/** 全通貨コード（JPY 含む）。表のキーの順。旅行作成・編集の通貨選択に使用 */
+/** 全通貨コード（JPY 含む）。表のキーの順（先頭の7つは既存の7通貨の今の順）。通貨選択の「すべての通貨」・検索の対象 */
 export const CURRENCY_CODES = Object.keys(CURRENCIES) as CurrencyCode[];
 
-/** 外貨コードのみ（JPY 除く）。レート入力・グローバル通貨設定・cycleCurrency に使用 */
+/** 外貨コードのみ（JPY 除く）。表のキーの順。レートの表（`getAllRates`・`DEFAULT_RATES`）の元 */
 export const FOREIGN_CURRENCY_CODES: CurrencyCode[] = CURRENCY_CODES.filter((c) => c !== 'JPY');
 
 /**
@@ -99,6 +129,20 @@ export const CURRENCY_NAME_KEYS = Object.fromEntries(
 /** 通貨の表示名を引く。`t` は画面の `useT()` の `t`（ここでは `useT`/`getT` を呼ばない）。表示専用で、保存・計算には使わない */
 export function getCurrencyName(code: CurrencyCode, t: (key: MessageKey) => string): string {
   return t(CURRENCY_NAME_KEYS[code]);
+}
+
+/**
+ * 通貨の選択の画面に出す名前（設計書 §2-6）。基準通貨 `home` と同じなら「{name}（国内）」、違えば素の名前。
+ * `home` が 'JPY' の時の JPY は、W-03 より前の `currency.name.JPY`（「円（国内）」「Yen (domestic)」ほか）と13言語とも同じ文字列。
+ * `t` は画面の `useT()` の `t`。表示専用で、保存・計算には使わない。
+ */
+export function getCurrencyLabel(
+  code: CurrencyCode,
+  home: unknown,
+  t: (key: MessageKey, params?: Record<string, string | number>) => string,
+): string {
+  const name = getCurrencyName(code, t);
+  return code === home ? t('currency.label.domestic', { name }) : name;
 }
 
 /**

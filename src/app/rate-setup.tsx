@@ -11,6 +11,7 @@ import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatManualRate } from '@/utils/format';
+import { joinSymbolAndAmount } from '@/utils/money-core';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { useT } from '@/i18n';
 import { deviceDecimalSeparator, formatNumberForInput, parseNumberInput } from '@/utils/decimal-input';
@@ -147,7 +148,7 @@ export default function RateSetupScreen() {
                 {examples.map((amt) => (
                   <View key={amt} style={styles.previewRow}>
                     <ThemedText style={styles.previewFrom}>
-                      {c.symbol}{c.decimals > 0 ? amt.toFixed(2) : amt.toLocaleString()}
+                      {joinSymbolAndAmount(c, c.decimals > 0 ? amt.toFixed(2) : amt.toLocaleString())}
                     </ThemedText>
                     <ThemedText style={styles.previewArrow}>→</ThemedText>
                     <ThemedText style={styles.previewTo}>

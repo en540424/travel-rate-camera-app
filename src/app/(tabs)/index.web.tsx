@@ -9,7 +9,7 @@ import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { SaveLimitSheet } from '@/components/domain/SaveLimitSheet';
 import type { ConversionDirection, CurrencyCode } from '@/constants/currencies';
-import { CURRENCIES, FOREIGN_CURRENCY_CODES } from '@/constants/currencies';
+import { CURRENCIES } from '@/constants/currencies';
 import {
   CAMERA_UI as C,
   FALLBACK_BUDGET_JPY,
@@ -39,7 +39,7 @@ export default function CameraScreen() {
   const [showSaveLimitSheet, setShowSaveLimitSheet] = useState(false);
 
   const { rates } = useRates();
-  const { selectedCurrency, setSelectedCurrency } = useSettingsStore();
+  const { selectedCurrency } = useSettingsStore();
   const { totalCount, budgetTotals, addEntry, reload } = useHistory();
   const { activeTrip } = useTrips();
   const t = useT();
@@ -112,11 +112,11 @@ export default function CameraScreen() {
   // 通貨チップ（H-GX11・Human 決定B＝A 案）：旅行中は旅行の設定へ案内する（旅行の通貨・全体の設定・保存済みの記録を変えない）。
   // 旅行なしの時だけ、以前のまま全体の設定の外貨を回す（Web のホームは旅行なしでもチップを出す）
   function handleCurrencyChip() {
-    const action = currencyChipAction(activeTrip?.id, selectedCurrency, FOREIGN_CURRENCY_CODES);
+    const action = currencyChipAction(activeTrip?.id);
     if (action.kind === 'openTripSettings') {
       router.push({ pathname: '/trip-edit', params: { id: String(action.tripId) } });
     } else {
-      setSelectedCurrency(action.next as CurrencyCode);
+      router.push('/currency-select');
     }
   }
 

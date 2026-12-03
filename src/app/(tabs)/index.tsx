@@ -18,7 +18,7 @@ import { SaveLimitSheet } from '@/components/domain/SaveLimitSheet';
 import { isTranslationPlatformSupported, TranslationHost } from '@/components/translation-host';
 import { ActionSheet, SectionCard, SecondaryButton, PrimaryButton, Toast } from '@/components/ui';
 import type { ConversionDirection, CurrencyCode } from '@/constants/currencies';
-import { CURRENCIES, FOREIGN_CURRENCY_CODES } from '@/constants/currencies';
+import { CURRENCIES } from '@/constants/currencies';
 import {
   FALLBACK_BUDGET_JPY,
 } from '@/constants/camera-screen';
@@ -49,6 +49,7 @@ import {
   homeSymbol,
   isLargeHomeAmount,
 } from '@/utils/format';
+import { joinSymbolAndAmount } from '@/utils/money-core';
 import { useT } from '@/i18n';
 import { mergeMemoCandidates, resolveMemoCandidateDisplay } from '@/utils/memo-candidate-display';
 import { resolveMemoInsertText } from '@/utils/memo-candidate-insert';
@@ -215,7 +216,7 @@ export default function CameraScreen() {
   const translationGenerationRef = useRef(0);
 
   const { rates } = useRates();
-  const { selectedCurrency, setSelectedCurrency } = useSettingsStore();
+  const { selectedCurrency } = useSettingsStore();
   const isPro = useIsPro();
   const { history, totalCount, budgetTotals, addEntry, reload } = useHistory();
   const { activeTrip } = useTrips();
@@ -841,11 +842,11 @@ export default function CameraScreen() {
   // 通貨チップ（H-GX11・Human 決定B＝A 案）：旅行中は旅行の設定へ案内する（旅行の通貨・全体の設定・保存済みの記録を変えない）。
   // ネイティブのチップは旅行中だけ出る。旅行なしの分岐は Web と同じ関数の念のための経路（全体の設定の外貨を回す・以前のまま）
   function handleCurrencyChip() {
-    const action = currencyChipAction(activeTrip?.id, selectedCurrency, FOREIGN_CURRENCY_CODES);
+    const action = currencyChipAction(activeTrip?.id);
     if (action.kind === 'openTripSettings') {
       router.push({ pathname: '/trip-edit', params: { id: String(action.tripId) } });
     } else {
-      setSelectedCurrency(action.next as CurrencyCode);
+      router.push('/currency-select');
     }
   }
 
@@ -1355,7 +1356,7 @@ export default function CameraScreen() {
                     <View style={styles.priceSelectedBox}>
                       <ThemedText style={styles.priceSelectedBoxLabel}>{t('home.prices.selected')}</ThemedText>
                       <ThemedText style={styles.priceSelectedBoxValue} numberOfLines={1}>
-                        {c.symbol}{selectedPrice}
+                        {joinSymbolAndAmount(c, selectedPrice)}
                         {!isDomestic && selectedPriceJpy > 0 ? ` → ${formatHomeAmount(selectedPriceJpy, homeCurrency)}` : ''}
                       </ThemedText>
                     </View>
@@ -1403,7 +1404,7 @@ export default function CameraScreen() {
                             activeOpacity={0.8}>
                             <ThemedText
                               style={[styles.priceCardForeign, isSelected && styles.priceCardForeignSelected]}>
-                              {isSelected ? '✓ ' : ''}{c.symbol}{p}
+                              {isSelected ? '✓ ' : ''}{joinSymbolAndAmount(c, p)}
                             </ThemedText>
                             {!isDomestic && jpyForP > 0 && (
                               <ThemedText

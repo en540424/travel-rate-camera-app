@@ -197,8 +197,10 @@ test('読み出しは DB を書き換えない（記録・旅行の全列が読�
   ok(!cols.includes('home_currency'));
 });
 
-test('normalizeHomeCurrency：7通貨だけを通し、他は JPY（Object の組み込みの名前も通さない）', () => {
+test('normalizeHomeCurrency：表にある通貨（W-03 で33通貨）だけを通し、他は JPY（Object の組み込みの名前も通さない）', async () => {
   for (const c of ['JPY', 'USD', 'EUR', 'GBP', 'KRW', 'TWD', 'THB']) equal(C.normalizeHomeCurrency(c), c);
+  const { CURRENCY_CODES } = await import('../../constants/currencies.ts');
+  for (const c of CURRENCY_CODES) equal(C.normalizeHomeCurrency(c), c, c);
   for (const v of [null, undefined, '', ' ', 'jpy', 'Usd', 'USD ', ' USD', 'JPY\n', 'XYZ', 'XXX', 'XTS', 'toString', 'constructor', '__proto__', 'hasOwnProperty', 0, 1, true, {}, []]) {
     equal(C.normalizeHomeCurrency(v), 'JPY', String(v));
   }

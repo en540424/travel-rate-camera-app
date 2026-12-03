@@ -18,7 +18,9 @@ const { APP_LANGUAGES, createTranslator } = await import('./i18n-core.ts');
 const { KNOWN_LANGUAGE_CODES, getLanguageDisplayName, matchesLanguageQuery, sortLanguageCodesByName } = await import(
   '../config/translation-language-names.ts'
 );
-const { CURRENCIES, CURRENCY_CODES, getCurrencyName, matchesCurrencyQuery } = await import('../constants/currencies.ts');
+const { CURRENCIES, CURRENCY_CODES, getCurrencyName, getCurrencyLabel, matchesCurrencyQuery } = await import('../constants/currencies.ts');
+/** W-03 より前の7通貨（前の `nameJa`・検索の前の実装と比べる対象。追加の26通貨は前の値が無い） */
+const SEVEN_CODES = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
 
 const T = Object.fromEntries(APP_LANGUAGES.map((l) => [l, createTranslator(DICTIONARIES, l)]));
 /** ja 以外の表示言語（12言語） */
@@ -169,9 +171,15 @@ test('言語名の検索：日本語の名前でも表示言語の名前でも�
 
 // ─── 通貨名 ─────────────────────────────────────────────────────────────────────
 
-test('通貨名：ja の名前は全通貨で前の nameJa と1文字も違わない・通貨の一覧は7つのまま', () => {
-  deepEqual([...CURRENCY_CODES], ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY']);
-  for (const code of CURRENCY_CODES) equal(getCurrencyName(code, T.ja), OLD_NAME_JA[code], code);
+test('通貨名：ja の名前は既存の7通貨で前の nameJa と1文字も違わない（JPY は getCurrencyLabel で「円（国内）」）・通貨の先頭の7つは前の順', () => {
+  deepEqual([...CURRENCY_CODES].slice(0, 7), SEVEN_CODES);
+  equal(CURRENCY_CODES.length, 33);
+  for (const code of SEVEN_CODES) {
+    // 前の画面は JPY を「円（国内）」で出していた（基準通貨は円）。W-03 で素の名前（円）と「（国内）」を分けた（設計書 §2-6）
+    equal(getCurrencyLabel(code, 'JPY', T.ja), OLD_NAME_JA[code], code);
+    if (code !== 'JPY') equal(getCurrencyName(code, T.ja), OLD_NAME_JA[code], code);
+  }
+  equal(getCurrencyName('JPY', T.ja), '円');
 });
 
 test('通貨名：nameJa の項目は無くなり、英語の正式名・記号・桁数・旗は不変', () => {
@@ -179,7 +187,7 @@ test('通貨名：nameJa の項目は無くなり、英語の正式名・記号�
     ok(!('nameJa' in CURRENCIES[code]), `${code}: nameJa が残っている`);
   }
   deepEqual(
-    CURRENCY_CODES.map((c) => [CURRENCIES[c].name, CURRENCIES[c].symbol, CURRENCIES[c].decimals, CURRENCIES[c].flag]),
+    SEVEN_CODES.map((c) => [CURRENCIES[c].name, CURRENCIES[c].symbol, CURRENCIES[c].decimals, CURRENCIES[c].flag]),
     [
       ['US Dollar', '$', 2, '🇺🇸'],
       ['Korean Won', '₩', 0, '🇰🇷'],
@@ -203,18 +211,25 @@ test('通貨名：ja 以外の12言語の名前が全通貨にあり、日本語
   }
 });
 
-test('通貨名の検索：ja の名前だけで探す時は前の実装と全く同じ結果', () => {
-  const queries = ['', '  ', '米', 'ドル', 'ウォン', '台湾ドル', 'バーツ', 'ユーロ', 'ポンド', '円', '国内', 'usd', 'USD', 'won', 'Dollar', 'euro', 'jpy', 'yen', 'x', ' ド '];
-  for (const code of CURRENCY_CODES) {
+test('通貨名の検索：ja の名前だけで探す時は既存の7通貨で前の実装と同じ結果（「国内」だけは素の名前になったので引けない：§2-6）', () => {
+  const queries = ['', '  ', '米', 'ドル', 'ウォン', '台湾ドル', 'バーツ', 'ユーロ', 'ポンド', '円', 'usd', 'USD', 'won', 'Dollar', 'euro', 'jpy', 'yen', 'x', ' ド '];
+  for (const code of SEVEN_CODES) {
     for (const q of queries) equal(matchesCurrencyQuery(code, q, T.ja), oldMatchesCurrency(code, q), `${code} / "${q}"`);
   }
+  // 「国内」で引けたのは JPY の名前に含まれていたから。素の名前にしたので、どの通貨も「国内」では当たらない（影響は小さい：設計書 §2-6）
+  for (const code of CURRENCY_CODES) equal(matchesCurrencyQuery(code, '国内', T.ja), false, code);
+  // 追加の26通貨も、ja の名前・コード・英語名で引ける
+  equal(matchesCurrencyQuery('CNY', '人民', T.ja), true);
+  equal(matchesCurrencyQuery('CHF', 'フラン', T.ja), true);
+  equal(matchesCurrencyQuery('PLN', 'pln', T.ja), true);
+  equal(matchesCurrencyQuery('PLN', 'zloty', T.ja), true);
 });
 
 test('通貨名の検索：日本語の名前でも表示言語の名前でも英語の名前でもコードでも探せる（ja 以外の12言語の表示）', () => {
   for (const lang of NON_JA) {
     for (const code of CURRENCY_CODES) {
       ok(matchesCurrencyQuery(code, getCurrencyName(code, T[lang]), T[lang], T.ja), `${lang} ${code}: 表示言語の名前`);
-      ok(matchesCurrencyQuery(code, OLD_NAME_JA[code], T[lang], T.ja), `${lang} ${code}: 日本語の名前`);
+      ok(matchesCurrencyQuery(code, getCurrencyName(code, T.ja), T[lang], T.ja), `${lang} ${code}: 日本語の名前`);
       ok(matchesCurrencyQuery(code, CURRENCIES[code].name, T[lang], T.ja), `${lang} ${code}: 英語の正式名`);
       ok(matchesCurrencyQuery(code, code.toLowerCase(), T[lang], T.ja), `${lang} ${code}: コード`);
     }
@@ -263,8 +278,10 @@ test('配線：言語名・通貨名は、翻訳 API・読み上げ・保存へ�
 
 test('配線：通貨選択は、ja の名前でも探せる（getSourceT）・名前は表示だけで選択値はコード', () => {
   const sel = src('../app/currency-select.tsx');
-  ok(/matchesCurrencyQuery\(code, query, t, getSourceT\(\)\)/.test(sel));
+  // W-03：検索は searchCurrencyCodes（コード・英語名・表示言語の名前・日本語の名前・地域）。全体の設定の書き込みは通常のモードだけ
+  ok(/searchCurrencyCodes\(CURRENCY_CODES, query, \{ translators: \[t, getSourceT\(\)\]/.test(sel));
   ok(/setSelected\(code\)/.test(sel));
+  ok(/if \(pickMode\) \{\s*deliverCurrencyPick\(code\);\s*\} else \{\s*setSelected\(code\);\s*\}/.test(sel), '旅行の作成・編集から開いた時は全体の設定を書かない');
   const lang = src('../app/translation-language-select.tsx');
   ok(/matchesLanguageQuery\(code, query, t, getSourceT\(\)\)/.test(lang));
   ok(/sortLanguageCodesByName\(list, t, language\)/.test(lang));
@@ -279,7 +296,9 @@ test('並べ替えは渡した locale で並べる（端末の既定のロケー
 
 test('表示言語への追随の配線：通貨名の表示は useT の t・getSourceT は ja に固定・言語の一覧は言語で並べ直す（Opus 5.5 の監査 should-fix 2）', () => {
   const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-  ok(read('../app/currency-select.tsx').includes('{getCurrencyName(code, t)}'));
+  // W-03：「国内」つきの名前（getCurrencyLabel）に変えた。素の名前の組み立ては getCurrencyName のまま（getCurrencyLabel の中）
+  ok(read('../app/currency-select.tsx').includes('{getCurrencyLabel(code, HOME_FOR_LABEL, t)}'));
+  ok(read('../constants/currencies.ts').includes('const name = getCurrencyName(code, t);'));
   const index = read('./index.ts');
   ok(/export function getSourceT\(\): TypedTranslator \{\s*return translatorFor\(SOURCE_LANGUAGE\);/.test(index));
   const sel = read('../app/translation-language-select.tsx');

@@ -1,7 +1,7 @@
 /**
  * H-GX11（2026-12-01 Human 決定B＝A 案）：ホームの通貨チップ。
  *   - 旅行中は押しても通貨を回さず、旅行の設定（trip-edit）へ案内する（旅行の通貨・全体の設定・保存済みの記録を変えない）
- *   - 旅行なし（Web のホームだけ）は以前のまま全体の設定の外貨を回す
+ *   - 旅行なし（Web のホームだけ）は通貨の選択の画面（currency-select・検索つき）を開く（W-03：通貨が33になり、順に回す形は使えない）
  *   - ネイティブ・Web の両方が同じ関数を使い、チップのハンドラが保存・旅行・レートの書き込みを呼ばない
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
@@ -17,19 +17,21 @@ const { DICTIONARIES } = await import('../i18n/dict/index.ts');
 test('旅行中：どの全体の設定・どの旅行 ID でも trip-edit へ案内する（通貨を回さない）', () => {
   for (const id of [1, 2, 42, 0]) {
     for (const sel of [...FOREIGN_CURRENCY_CODES, 'JPY', 'XYZ']) {
+      deepEqual(currencyChipAction(id), { kind: 'openTripSettings', tripId: id });
+      // 余分な引数（以前の全体の設定・外貨の一覧）を渡しても動きは同じ
       deepEqual(currencyChipAction(id, sel, FOREIGN_CURRENCY_CODES), { kind: 'openTripSettings', tripId: id });
     }
   }
 });
 
-test('旅行なし：以前の cycleCurrency と同じ順で全体の設定の外貨を回す（末尾の次は先頭・一覧に無い値は先頭）', () => {
-  const old = (sel) => FOREIGN_CURRENCY_CODES[(FOREIGN_CURRENCY_CODES.indexOf(sel) + 1) % FOREIGN_CURRENCY_CODES.length];
+test('旅行なし：通貨の選択の画面を開く（32の外貨を順に回さない・通貨は書き換えない）', () => {
+  equal(FOREIGN_CURRENCY_CODES.length, 32);
   for (const tripId of [null, undefined]) {
+    deepEqual(currencyChipAction(tripId), { kind: 'openCurrencySelect' });
     for (const sel of [...FOREIGN_CURRENCY_CODES, 'JPY', 'XYZ']) {
-      deepEqual(currencyChipAction(tripId, sel, FOREIGN_CURRENCY_CODES), { kind: 'cycleGlobal', next: old(sel) });
+      deepEqual(currencyChipAction(tripId, sel, FOREIGN_CURRENCY_CODES), { kind: 'openCurrencySelect' });
     }
   }
-  equal(currencyChipAction(null, FOREIGN_CURRENCY_CODES.at(-1), FOREIGN_CURRENCY_CODES).next, FOREIGN_CURRENCY_CODES[0]);
 });
 
 function handlerOf(src) {
@@ -39,23 +41,24 @@ function handlerOf(src) {
 }
 
 for (const file of ['index.tsx', 'index.web.tsx']) {
-  test(`配線（${file}）：チップは currencyChipAction を通し、旅行中は trip-edit へ。書き込みは全体の設定だけ（旅行なしの時）`, () => {
+  test(`配線（${file}）：チップは currencyChipAction を通し、旅行中は trip-edit へ・旅行なしは currency-select へ。通貨の書き込みはここでしない`, () => {
     const src = readFileSync(new URL(`../app/(tabs)/${file}`, import.meta.url), 'utf8');
     ok(!src.includes('function cycleCurrency'), '以前の cycleCurrency を残さない');
     ok(src.includes('onPress={handleCurrencyChip}'));
     const h = handlerOf(src);
-    ok(h.includes('currencyChipAction(activeTrip?.id, selectedCurrency, FOREIGN_CURRENCY_CODES)'));
+    ok(h.includes('currencyChipAction(activeTrip?.id)'));
     ok(h.includes("router.push({ pathname: '/trip-edit', params: { id: String(action.tripId) } })"));
-    // 旅行中の分岐は画面の移動だけ。全体の設定の書き込みは旅行なしの分岐に1回だけ（Fable 監査 SF2：分岐の中身を完全一致で固定）
+    // 2つの分岐はどちらも画面の移動だけ（分岐の中身を完全一致で固定）。W-03：旅行なしは currency-select を開く。選んだ通貨は
+    // 選択の画面が全体の設定へ書く（このハンドラは何も書かない）
     const body = h.replace(/\s+/g, ' ');
     ok(
-      body.includes("if (action.kind === 'openTripSettings') { router.push({ pathname: '/trip-edit', params: { id: String(action.tripId) } }); } else { setSelectedCurrency(action.next as CurrencyCode); }"),
+      body.includes("if (action.kind === 'openTripSettings') { router.push({ pathname: '/trip-edit', params: { id: String(action.tripId) } }); } else { router.push('/currency-select'); }"),
       `${file} の分岐`,
     );
-    equal((h.match(/\b[a-z]\w*\(/g) ?? []).filter((c) => !['handleCurrencyChip(', 'currencyChipAction(', 'push(', 'String(', 'setSelectedCurrency('].includes(c)).join(','), '', `${file} のハンドラが呼ぶ関数`);
-    equal((h.match(/setSelectedCurrency\(/g) ?? []).length, 1);
-    // 旅行・記録・レートを書き換える関数を呼ばない（呼ぶのは全体の設定の setSelectedCurrency と画面の移動だけ）
-    for (const w of ['editTrip', 'switchTrip', 'addEntry', 'saveRate', 'updateTrip', 'setActiveTrip', 'base_currency', 'target_currency']) {
+    equal((h.match(/\b[a-z]\w*\(/g) ?? []).filter((c) => !['handleCurrencyChip(', 'currencyChipAction(', 'push(', 'String('].includes(c)).join(','), '', `${file} のハンドラが呼ぶ関数`);
+    equal((h.match(/setSelectedCurrency\(/g) ?? []).length, 0);
+    // 旅行・記録・レート・全体の設定を書き換える関数を呼ばない（呼ぶのは画面の移動だけ）
+    for (const w of ['editTrip', 'switchTrip', 'addEntry', 'saveRate', 'updateTrip', 'setActiveTrip', 'base_currency', 'target_currency', 'setSelectedCurrency']) {
       ok(!h.includes(w), `${file} のハンドラが ${w} に触れない`);
     }
     ok(src.includes("accessibilityHint={") && src.includes("t('home.rateChip.openTripSettingsHint')"));

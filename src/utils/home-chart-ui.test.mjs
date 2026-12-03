@@ -34,9 +34,15 @@ test('axisWidthForHome：円（未指定・7通貨に無い値を含む）は、
 
 test('axisWidthForHome：円以外は基準（52）より狭くならず、長い目盛りで広がる（上限あり）', () => {
   const w = (m, home) => F.axisWidthForHome(F.formatAxisLabelsForHome(m, home), home);
+  // 既存の6外貨は短い目盛りで 52（前と同じ）。W-03 で足した通貨は、記号が長い（AED・CHF・SEK など：記号＋U+00A0＋数）と
+  // 短い目盛りでも 52 を超えて広がってよい（基準より狭くならない・上限 96 を超えない）
+  const EXISTING_FOREIGN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP'];
   for (const home of NON_JPY) {
-    equal(w(0, home), 52, `${home} 0`);
-    equal(w(3, home), 52, `${home} 3`);
+    for (const m of [0, 3]) {
+      const width = w(m, home);
+      if (EXISTING_FOREIGN.includes(home)) equal(width, 52, `${home} ${m}`);
+      else ok(width >= 52 && width <= 96, `${home} ${m} ${width}`);
+    }
     for (const m of [10, 4000, 15_000, 150_000, 1_500_000, 15_000_000, 150_000_000, 1.5e12]) {
       const width = w(m, home);
       ok(width >= 52 && width <= 96, `${home} ${m} ${width}`);
