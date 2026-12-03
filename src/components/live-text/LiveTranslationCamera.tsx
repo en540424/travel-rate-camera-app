@@ -61,6 +61,7 @@ import {
 import {
   buildTranslationPriceEntries,
   excludeForeignCurrencyLines,
+  TRANSLATION_TAB_MARKER_OPTIONS,
   extractTranslationPrices,
   getVisionLanguagesForSource,
   orderLiveTranslationTexts,
@@ -215,7 +216,7 @@ export function LiveTranslationCamera({
     const currency = conversion.local;
     // 他の通貨の印のある行は、価格の行にも、近くの価格の品名の候補にもしない（組み立てる前に外す）
     return buildTranslationPriceEntries(
-      excludeForeignCurrencyLines(tracked, currency),
+      excludeForeignCurrencyLines(tracked, currency, TRANSLATION_TAB_MARKER_OPTIONS),
       (text) => extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency)),
       {
         maxEntries: MAX_PRICE_ENTRIES,

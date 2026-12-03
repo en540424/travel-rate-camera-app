@@ -9,6 +9,12 @@
  * - 配線の試験（ここ）：画面のソースにコメントを除いた正規表現を当てる。「正しい呼び出しがある」だけでなく、
  *   「換算の表示のために直接呼ばない」「通貨コードを直書きしない」「換算を出す式の数が増えていない」を数えて固定する（言い換えで抜けないため）
  *   ソースは CRLF を LF に揃えて読む（作業フォルダーの改行に左右されない）
+ *
+ * 守れない範囲（これ以上は足さない）：ここは文字列の検査なので、**型も tsc も通る意味の同じ書き換え**のすべては止められない。
+ * 止める物：直接呼び・コードの直書き・式の数・「約」のキー・`t` を包み直す／別名にする形・props の受け直し（`conversion: x`）・
+ * 部品の中で `conversion` を作り直す形（`const conversion`・`conversion =`・分割代入）。
+ * 止められない物：別のファイルに作った包みを import して通す形・props 全体を展開して作り直す形（`{ ...props }`）・高階の部品。
+ * その範囲は、出力の試験（`conversion-display.test.mjs`）と、画面の検品・実機確認で見る。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -210,5 +216,64 @@ test('保存の経路・DB には触れない：新しい core は保存・DB・
   // 表示の関数を保存の流れが呼んでいない
   for (const rel of ['../hooks/use-history.ts', '../hooks/use-history-core.ts', './save-values-core.ts']) {
     equal(read(rel).includes('conversion-display-core'), false, rel);
+  }
+});
+
+// ─── N-2：文字の並びを変えずに中身を替える形（`t` を包む・props を受け直して影の変数にする）を止める ─────────────
+
+/** 換算の表示を描く部品（`t` と `conversion` を使う）と、`const t = useT();` の数 */
+const RENDERING_COMPONENTS = [
+  ['../components/live-text/SmartCameraLayer.tsx', 1],
+  ['../components/live-text/LiveTranslationCamera.tsx', 1],
+  ['../components/live-text/PhotoTranslationPanel.tsx', 2],
+  ['../components/camera/CameraPreview.native.tsx', 1],
+];
+
+/** 部品のソース（コメント除去済み）の書き換えを見つける。見つかった形の名前の配列（空なら無い） */
+function rewriteFindings(code, expectedTCount) {
+  const found = [];
+  // (a) `t`：宣言は `const t = useT();` だけ（包み直し・別名・再代入・ほかの useT の呼び出しが無い）
+  const declCount = count(code, /\b(?:const|let|var)\s+t\b/g);
+  const exactCount = count(code, /\bconst t = useT\(\);/g);
+  if (exactCount !== expectedTCount || declCount !== exactCount) found.push('t の宣言');
+  if (count(code, /\buseT\(/g) !== expectedTCount) found.push('useT の呼び出し');
+  const withoutDecl = code.replace(/\bconst t = useT\(\);/g, '');
+  if (/\b(?:const|let|var)\s+\w+\s*=\s*t\s*[;,]/.test(withoutDecl)) found.push('t の別名');
+  if (/(?<![\w.$])t\s*=(?![=>])/.test(withoutDecl)) found.push('t の再代入');
+  // (b) `conversion` を別の名前で受けない（分割代入の `conversion: x`。型の `conversion: ShownConversion` は大文字で始まるので除く）
+  if (/\bconversion\s*:\s*[a-z_$][\w$]*\s*[,}=]/.test(code)) found.push('conversion の受け直し');
+  // (c) 部品の中で `conversion` を作り直さない
+  if (/\b(?:const|let|var)\s+conversion\b/.test(code)) found.push('const conversion');
+  if (/\b(?:const|let|var)\s*\{[^}]*\bconversion\b[^}]*\}\s*=/.test(code)) found.push('conversion の分割代入');
+  if (/(?<![\w.$])conversion\s*=(?![=>{])/.test(code)) found.push('conversion の代入・既定値');
+  return found;
+}
+
+test('N-2：換算を描く部品は、t を包み直さない・conversion を別の名前で受けない・部品の中で conversion を作り直さない（4部品）', () => {
+  for (const [rel, tCount] of RENDERING_COMPONENTS) {
+    deepEqual(rewriteFindings(strip(read(rel)), tCount), [], rel);
+  }
+});
+
+test('N-2：検品者の書き換え6件（P5・P15・P14・P16・N1・N2）の形は、検査が見つける（検査の自己試験）', () => {
+  const clean = "export function X({ conversion, amounts }: { conversion: ShownConversion | null; amounts: number[] }) {\n  const t = useT();\n  return conversionText(1, conversion, 'photo', t);\n}";
+  deepEqual(rewriteFindings(clean, 1), [], '前提：書き換え前は何も見つからない');
+  const inProps = (body) => clean.replace('{ conversion, amounts }', '{ conversion: conversionIn, amounts }').replace('return', `${body}\n  return`);
+  const REWRITES = {
+    // P5：t を包み、k の末尾が Jpy の時だけ素の額を出す
+    P5: clean.replace('const t = useT();', "const t0 = useT();\n  const t = (k, p) => (k.endsWith('Jpy') ? String(p?.amount) : t0(k, p));"),
+    P5b: clean.replace('const t = useT();', 'const t = wrapT(useT());'),
+    P5c: clean.replace('const t = useT();', 'const t = useT();\n  const tt = t;'),
+    // P15・P14・P16・N1・N2：props を別の名前で受け、同じ名前の変数で置き換える
+    P15: inProps("const conversion = conversionIn == null ? null : { ...conversionIn, home: 'JPY' };"),
+    P14: inProps("const conversion = conversionIn ?? { status: 'no_rate' };"),
+    P16: inProps('const conversion = conversionIn && { ...conversionIn, rate: 1 };'),
+    N1: inProps('let conversion = conversionIn;\n  conversion = { ...conversion, local: conversion.home, home: conversion.local };'),
+    N2: clean.replace('{ conversion, amounts }', '{ conversion = swap(), amounts }'),
+    N3: clean.replace('return', 'const { conversion } = swapped(props);\n  return'),
+  };
+  for (const [name, code] of Object.entries(REWRITES)) {
+    ok(code !== clean, `${name}：書き換えが当たっている`);
+    ok(rewriteFindings(code, 1).length > 0, `${name}：検査が見つける`);
   }
 });
