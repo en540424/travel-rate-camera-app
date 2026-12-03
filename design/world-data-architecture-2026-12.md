@@ -1,4 +1,4 @@
-# 世界対応のデータ設計：基準通貨・対応通貨・為替の自動取得・Pro+ の旅行データ（2026-12-03・第2版）
+# 世界対応のデータ設計：基準通貨・対応通貨・為替の自動取得・Pro+ の旅行データ（2026-12-03・第2.1版）
 
 正本の関係：Human 決定は Vault `AI-Workflow-System/07_project-kits/tabirate-camera/旅レートカメラ_全正式仕様完成_Human決定の反映・全要求追跡索引_2026-12-03.md` §1（D3・D5・D6・D7・D10）。機能の採用範囲は PP 正本 §4・GX 正本 §4。為替の出所の調査は `旅レートカメラ_GX14_為替レート自動取得_出所の比較・推奨_2026-12-03.md`（以下「調査」）。基準通貨の既存の設計は `design/gx05-home-currency-design.md`（以下「gx05」。**§11〜§14 は本書より優先**。本書は gx05 を覆さず、足す所だけを書く）。
 
@@ -17,6 +17,22 @@
 |---|---|---|
 | 第1版 | 2026-12-03 | 初版（commit `48a3afc`） |
 | 第2版 | 2026-12-03 | 2026-12-03 第2版：独立検品の指摘 20 件の反映（DB の番人の観点の指摘と、HX-1 の区分の見立て・発注元の進め方の判断を含む）。**§番号は変えていない**（足した小節は章の末尾の新しい番号：§6-3・§7-7・§8-3） |
+| 第2.1版 | 2026-12-03 | 第2.1版（2026-12-03）：W-06 の独立検品の反映（為替の純粋な部品〈commit `8828eef`〉の「条件つき合格」の指摘）。**§番号は変えていない**。直した節は下の表 |
+
+第2.1版（W-06 の独立検品の反映）→ 直した節：
+
+| 点 | 要点 | 直した節 |
+|---|---|---|
+| 未来の取得日時（条件） | 端末の時計を戻す・壊れた取得日時で、古さの期限が効かない（未来の値が何年でも `fresh`） | §4-7-1（取得日時・受け取り日時の範囲）・§4-8（未来の値の扱い）・§4-2-3（`resolveTripRate` も同じ結果） |
+| 保存済みの値の読み込み | USD の規則が取得の検査と違う／表に無い通貨の扱い／値の範囲 | §4-2-1（読み込みの規則）・§4-7-1 |
+| 値の大きさ | `1e308`・`5e-324` のような桁違いの値 | §4-7-1・§4-2-2（`auto_rate` の読み方） |
+| 模擬の出所 | 本番の Build に模擬の値が入り込まない | §4-6・§4-7-1 |
+| 基準通貨 H の比べ方 | 組の比較は正規化した H（読む側）／書く側は生の値の一致 | §4-2-2・§4-3（読む側と書く側の違い）・§4-13（T-FX-9） |
+| 急変の判定 | 読み方を1つに決める・境目の式 | §4-7-2・§4-7-3 |
+| 型・import | core は通貨コードを文字列として扱う・import の表の抜け | §4-2-1・§4-2-3・§4-11 |
+| 契機の間隔・識別子 | `create` にも60秒の間隔・Pro+ の識別子 `'pro_plus'` | §4-9・§4-5 |
+| 保存の可否の条件 | `rate <= 0` では NaN・文字列を止められない | §1-3（INV-12）・§4-2-4・§4-13（T-FX-6）・§8-1（W-07） |
+| 国旗の表 | `Partial` にしても既存7通貨の行は固定する | §2-4 |
 
 第2版の指摘 → 直した節：
 
@@ -115,7 +131,7 @@
 | INV-09 | 無料版と「自動取得を使わない」設定（未選択を含む）では外部通信が0回 | `FxSource.fetchLatest` を spy にして、無料版・設定 off・未選択で全契機（§4-9）を流し、呼び出しが0回 |
 | INV-10 | OCR・換算・保存・表示のたびに外部 API を呼ばない。通信は §4-9 の契機だけ | 静的：①`lib/fx/fx-source*` を import してよいのは `lib/fx/fx-service.ts` とテストだけ ②`lib/fx/fx-service` を import してよいのは `hooks/use-fx*.ts` だけ ③`src/app/(tabs)/*`・`src/components/camera/*`・`src/components/live-text/*`・`src/utils/*` は `lib/fx/fx-*` の通信の側（`fx-source*`・`fx-service`・`fx-storage`）を import しない（純粋な core は可）。契機の判定は純粋関数で、§4-9 の表の全組をテスト |
 | INV-11 | クロスレートは1つのスナップショットの値だけで作る。出所・取得の違う値を混ぜない | ①型：`crossRate(snapshot, L, H)`・`pairFromSnapshot` はスナップショットを1つだけ受け取る ②SQL の実行：取得（模擬の出所）→ 旅行へ反映の後、旅行の自動の値の6列が、kv に保存した**同じ1つの**スナップショットから `pairFromSnapshot` で作った値・組・`provider`・`fetchedAt` と一致する（前回のスナップショットと値を変えて流し、混ざれば不一致になる） |
-| INV-12 | 記録の `rate_used` と出所は、**画面が描画で作った1つの `resolved`**（`resolveTripRate` の結果）から作る。保存の関数の中で `resolveTripRate` を呼び直さない。国内でなく `resolved.rate <= 0` なら保存しない | ①純粋関数が `rate` と `provenance` を1つの戻り値で返し、保存の4つの値の関数がそれだけを受け取る（§4-2-4）。3経路それぞれのテスト ②T-FX-6（§4-13） |
+| INV-12 | 記録の `rate_used` と出所は、**画面が描画で作った1つの `resolved`**（`resolveTripRate` の結果）から作る。保存の関数の中で `resolveTripRate` を呼び直さない。国内でなく、`typeof rate === 'number' && Number.isFinite(rate) && rate > 0` でなければ（`NaN`・文字列・0 以下）保存しない | ①純粋関数が `rate` と `provenance` を1つの戻り値で返し、保存の4つの値の関数がそれだけを受け取る（§4-2-4）。3経路それぞれのテスト ②T-FX-6（§4-13） |
 | INV-13 | 記録が1件でもある旅行の `target_currency` は変わらない（決定C・C2）。保存の直前に基準通貨を読み直す（決定D・SF4） | gx05 §14-3 の回帰テストの一覧（本書は条件を変えない。§3-3 で SET の列だけ増える） |
 | INV-14 | Pro+ の失効でデータを消さない・書き換えない。失効の後は閲覧のみ。**どの種類の Pro+ のデータが残っていても閲覧のみになる**。読み込みが `blocked` の時もデータありとみなす（§6-3） | `hasAnyProPlusData` が v2 の全種類（場所・予定・メモ・持ち物・買い物リスト・リマインダー・添付）の生きている行で true になる（今は場所と予定だけ：`proplus-store-core.ts:55-57`）＋`blocked` の時のアクセスのテスト |
 | INV-15 | 読めない・新しい版の Pro+ のファイルを上書きしない。読める v2 がある時・v2 の `.bak` がある時に v1 へ戻らない（v1 から移行してよい条件は §5-3 の1つだけ） | §7-6 の J-1〜J-5 |
@@ -209,7 +225,7 @@
 | `src/constants/currencies.ts:15` `CURRENCIES` | 7行 | 表から導く（§2-3） |
 | `src/constants/currencies.ts:26` `CURRENCY_NAME_KEYS` | 7行 | `currency.name.${code}` の型（テンプレートの型）で全コードを作る。辞書に全コードのキーが要る（§2-6） |
 | `src/constants/currencies.ts:78` `RATE_INPUT_EXAMPLE` | 7行 | 表の `rateExampleJpy` へ |
-| `src/constants/flags.ts:8` `FLAG_IMAGES` | `Record`・PNG 7枚（`assets/flags/` は7枚だけ） | `Partial<Record<…>>` にする。`flags.ts:3-6` に「PNG を編集・追加しない」とあるので、**画像の無い通貨は `CurrencyFlagImage`（`CurrencyFlagImage.tsx:20-29`）でコードの文字の小さな札を出す**（絵文字の `flag` は端末で見た目が揃わないので使わない）。PNG を足すかは画面の設計（UX-01）の判断として分ける |
+| `src/constants/flags.ts:8` `FLAG_IMAGES` | `Record`・PNG 7枚（`assets/flags/` は7枚だけ） | `Partial<Record<…>>` にする（**既存7通貨の行は、テストで固定する**：7通貨それぞれの `FLAG_IMAGES` の行が今の PNG を指し続けること。テストは別の担当が実装中）。`flags.ts:3-6` に「PNG を編集・追加しない」とあるので、**画像の無い通貨は `CurrencyFlagImage`（`CurrencyFlagImage.tsx:20-29`）でコードの文字の小さな札を出す**（絵文字の `flag` は端末で見た目が揃わないので使わない）。PNG を足すかは画面の設計（UX-01）の判断として分ける |
 | `src/app/(tabs)/calendar/index.tsx:44` `FLAG_IMAGES`（写し）・`:58` `FLAG_IMAGE_COMPACT_CURRENCIES` | `Partial` | 写しを消して `flags.ts` を使う。画像の無い通貨は同じ札 |
 | `src/config/ocr-languages.ts:9` `CURRENCY_OCR_LANGUAGES` | `Record`・7行・「推測で追加しない」 | `Partial` にし、無い通貨は `['en-US']`。**値を決めるのは GX-19**（§2-7） |
 | `src/config/translation-languages.ts:17` `CURRENCY_TRANSLATION_SOURCE` | `Record`・7行 | `Partial` にし、無い通貨は `null`（翻訳しない）。言語を決めるのは GX-09・GX-19 |
@@ -397,13 +413,16 @@ export type FxSnapshot = {
   via: FxVia;                  // どこから受け取ったか
   fetchedAt: string;           // 出所から値を取った日時（ISO 8601・UTC）。中継の時は中継の fetched_at
   receivedAt: string;          // 端末が受け取った日時（ISO 8601・UTC。間隔の判定に使う）
-  rates: Partial<Record<CurrencyCode, { rate: number; date: string /* YYYY-MM-DD */ }>>;
-  suspect: CurrencyCode[];     // 前回のスナップショットとの比較で急変した通貨（§4-7）
+  rates: Record<string, { rate: number; date: string /* YYYY-MM-DD */ } | undefined>; // 通貨コード → 値（USD を含む）
+  suspect: string[];           // 前回のスナップショットとの比較で急変した通貨（§4-7）
 };
 ```
 
+**型の持ち方（第2.1版）**：core（`fx-snapshot-core`・`trip-rate-core`）は通貨コードを**文字列**として扱う（`rates` のキー・`suspect`・`basis.local`・`AutoRateValue` の `local`・`home`）。通貨の表（`constants/currencies`）は core が import しない（テストの `() => true` と、表の拡張〈GX-16〉に依らず動かすため）。**表との照合は呼び手が `isCurrencyCode` を渡して行う**：`validateSnapshot` の `isKnownCurrency`（必須）・`parseStoredSnapshot` の `isKnownCurrency`（省略可。渡された時だけ表に無い通貨を落とす）。W-07 が `resolved.basis.local`（文字列）を保存の関数（`CurrencyCode` を受ける）へ渡す時は、**呼び手が `isCurrencyCode(basis.local)` で判定し**、偽なら保存しない（`basis.home` は `normalizeHomeCurrency` の結果なので `CurrencyCode`）。
+
 - 日時はすべて UTC の ISO 文字列。表示だけ端末の時刻帯にする
 - 読み込みで `schema !== 1`・形が違う時は「スナップショットなし」として扱い、上書きは次の成功した取得の時だけ（壊れた値で計算しない）
+- **読み込み（`parseStoredSnapshot`）の規則は取得の検査（§4-7-1）と同じ USD の規則**：USD の行が無ければ 1 を補う（日付は残った通貨の最も新しい日付）・USD の値が 1 でなければ「スナップショットなし」・USD 以外が1つも無ければ「スナップショットなし」・値が §4-7-1 の範囲の外なら「スナップショットなし」。**取得日時・受け取り日時が未来でも、日付が古くても捨てない**（時計を戻しただけで保存済みの値を失わない。古さ・未来の扱いは `fxStaleness`〈§4-8〉が決める）。表に無い通貨は、呼び手が `isKnownCurrency` を渡した時だけ落とす（省略時は残す＝表の変更で丸ごと失わない）
 
 #### 4-2-2. 旅行の列（v8 で `trips` に足す7列。NULL を許す・既定値なし・CHECK なし）
 
@@ -412,15 +431,15 @@ export type FxSnapshot = {
 | 列 | 意味 | 既存の行 | 読む時の正規化 |
 |---|---|---|---|
 | `rate_mode` | 'auto'＝自動。NULL・'manual'・それ以外＝手動 | NULL（＝手動。今と同じ） | `rateModeOf(v) = v === 'auto' ? 'auto' : 'manual'` |
-| `auto_rate` | 自動の値。1 L あたりの H。**丸めない**（調査 §4「丸めは表示時だけ」） | NULL | 有限で >0 の時だけ有効 |
+| `auto_rate` | 自動の値。1 L あたりの H。**丸めない**（調査 §4「丸めは表示時だけ」） | NULL | 有限で >0 かつクロスレートとして現実の範囲（`FX_RATE_RANGE.crossMin`〜`crossMax`＝1e-9〜1e9。外は値なし）の時だけ有効 |
 | `auto_rate_local` | `auto_rate` を作った時の L（通貨コード） | NULL | **旅行の今の `base_currency` と同じ時だけ有効** |
-| `auto_rate_home` | `auto_rate` を作った時の H（通貨コード） | NULL | **旅行の今の `target_currency` と同じ時だけ有効** |
+| `auto_rate_home` | `auto_rate` を作った時の H（通貨コード） | NULL | **旅行の今の H と同じ時だけ有効**。H は生の `target_currency` ではなく **`normalizeHomeCurrency(target_currency)`**（NULL・表に無い値は `'JPY'`。画面・記録の読み出しと同じ関数）と比べる |
 | `auto_rate_date` | その組のレート日付（L と H の日付の**古い方**・調査 §3） | NULL | `YYYY-MM-DD` の時だけ有効 |
 | `auto_rate_provider` | `FxProvider` | NULL | 知らない値でも無効にはしない（表示は「出典なし」） |
 | `auto_rate_fetched_at` | 元のスナップショットの `fetchedAt`（ISO 8601・UTC） | NULL | ISO として読める時だけ有効 |
 
 - **「自動の値の組」＝`auto_rate`〜`auto_rate_fetched_at` の6列。書く時は必ず6列を同じ1文で書く（全部に値か、全部 NULL）**。読む時は `readAutoRate(trip)` が「`auto_rate`・`auto_rate_local`・`auto_rate_home`・`auto_rate_date`・`auto_rate_fetched_at` がすべて有効」の時だけ値を返し、1つでも欠ければ「値なし」（部分的に書かれた行を作る書き手は無いが、読む側は決め打ちしない）
-- 組を2列（`auto_rate_local`・`auto_rate_home`）にした理由：1列（`'USD/JPY'` の文字列）だと読む側で分解と検査が要り、比較の誤りの入る所が増える。2列なら `= base_currency`・`= target_currency` の比較を SQL の WHERE にも純粋関数にも同じ形で書ける
+- 組を2列（`auto_rate_local`・`auto_rate_home`）にした理由：1列（`'USD/JPY'` の文字列）だと読む側で分解と検査が要り、比較の誤りの入る所が増える。2列なら `= base_currency`・H との比較を SQL の WHERE にも純粋関数にも同じ形で書ける（H の比べ方が読む側と書く側で違う点は §4-3）
 - CHECK を付けない理由：SQLite の `ADD COLUMN` に CHECK を付けると、既存の行の検査の扱いを審査で確かめる必要が出る。値の範囲は読む時の正規化と書く関数（§4-3）の型で守る
 - 国内の旅行（L＝H）では `rate_mode` と6列を NULL にする（§4-3 の関数がそう書く）。読んでも使わない（§4-2-3 の R1）
 - `TripRow`（`trips.ts:5-18`）に7つを `?: … | null` で足す。**Web の旅行（localStorage）にも同じ名前で持ち、読み込みの2か所（`use-trips.ts:17-38` の `loadAll`・`use-all-history.web.ts:44-64` の `loadAllTrips`。どちらも欄を名前で写す形なので、足さないと落ちる）で `?? null` を補う**（W-08。往復テストは §4-13 T-FX-7）
@@ -442,7 +461,7 @@ export type ResolvedTripRate = {
   mode: 'domestic' | 'manual' | 'auto';
   staleness: FxStaleness | null; // 自動の時だけ
   manualEnteredWhileAuto: boolean; // R3（自動の行に、v8 を知らない書き手が手入力の値を入れた）
-  basis: { tripId: number; local: CurrencyCode; home: CurrencyCode }; // この結果を作った時の旅行の組（保存の直前の照合に使う）
+  basis: { tripId: number; local: string; home: CurrencyCode }; // この結果を作った時の旅行の組（保存の直前の照合に使う）。local は入力の `base_currency` のまま（string）・home は `normalizeHomeCurrency` の結果。W-07 は `basis.local` を保存の関数へ渡す時に `isCurrencyCode(basis.local)` で判定する（§4-2-1）
 };
 // W-06 は今の branch（v7）で作るので、`TripRow` を広げずに自前の入力の型を持つ。v8 の7欄は省略可（無い＝NULL＝手動）。
 // W-04 で `TripRow` に7欄を足すと、`TripRow` はそのままこの型に渡せる
@@ -465,13 +484,13 @@ export function resolveTripRate(
 | R1 | 国内（`isDomesticTrip`：L＝H。`rate_mode` に依らない） | `domestic` | `manual_rate ?? 0`（今の画面の値と同じ。国内の1は今どおり保存の4つの値の関数が決める：`save-values-core.ts:89-92`） | `none` |
 | R2 | `rateModeOf(rate_mode)` が `manual` | `manual` | `manual_rate ?? 0`（**今の画面の `activeTrip?.manual_rate ?? 0`〈`index.tsx:285`〉と同じ値**） | `manual` |
 | R3 | 自動で、`manual_rate` が有限で >0 | `manual`（`manualEnteredWhileAuto: true`） | `manual_rate` | `manual` |
-| R4 | 自動で、`readAutoRate` が値なし、または**組（`auto_rate_local`・`auto_rate_home`）が今の（L・H）と違う** | `auto`（`staleness: 'unavailable'`） | 0 | `auto`（日付・出所・取得日時は null。保存はできない） |
+| R4 | 自動で、`readAutoRate` が値なし、または**組（`auto_rate_local`・`auto_rate_home`）が今の（L・H）と違う**（H は `normalizeHomeCurrency(target_currency)`） | `auto`（`staleness: 'unavailable'`） | 0 | `auto`（日付・出所・取得日時は null。保存はできない） |
 | R5 | 自動で、組が一致し値が有効 | `auto` | `fresh`・`stale` → `auto_rate`。`needs_confirmation` → `staleConfirmed` なら `auto_rate`、でなければ 0。`unavailable`（14日超）→ 0 | `auto`（`auto_rate_date`・`auto_rate_provider`・`auto_rate_fetched_at`） |
 
 - **R3 の意味**：新 Build の書き手は自動の行の `manual_rate` を常に 0 に保つ（INV-21）ので、自動の行で `manual_rate > 0` なのは v8 を知らない書き手（旧 Build の旅行の編集・レートの設定）が利用者の入れた値を書いた時だけ（§7-7）。**利用者が最後にはっきり入れた値を使う**（R4 で 0 にすると、旧 Build で入れた値が新 Build で黙って消えて見える）。画面は旅行のレートの近くに「このレートは手動で入力されています」と「自動に戻す」（`switchTripToAuto`）・「手動のまま使う」（`switchTripToManual`。`rate_mode='manual'` にして6列を消す）を出す。どちらかを押すまで R3 のまま（保存はできる。記録の出所は `manual`）
 - **R4 の意味**：組が違う値は、単位の違う数（例：1 USD あたりの円を 1 KRW あたりの円として使うと約1,400倍）なので、どの経路で行が変わっても使わない（INV-22）。画面は「レートを確認してください」と「再取得」「手動に切り替え」を出す
 - 自動で使えない時に `manual_rate` へ黙って戻らない（出所を黙って切り替えない・調査 §7-1）。R3 は「戻る」のではなく、利用者が入れた値を出所 `manual` として明示して使う
-- 古さ（`staleness`）は §4-8 の `fxStaleness(auto_rate_fetched_at, auto_rate_date, now)`
+- 古さ（`staleness`）は §4-8 の `fxStaleness(auto_rate_fetched_at, auto_rate_date, now)`。**未来の取得日時・未来のレート日付は §4-8 の規則のとおり `needs_confirmation`**（R5 は `fresh`・`stale` にしない。`staleConfirmed === true` の時だけ値を使う。`resolveTripRate` も `fxStaleness` を通るので、純粋関数どうしで同じ結果）。`staleConfirmed` は **`true` だけ**が確かめた（`1`・`'true'`・`'false'` では確かめたとみなさない）
 - **`now` と保存の関係（INV-12）**：画面は描画ごとに `resolveTripRate` を1回呼んで `resolved` を作り（`now` は1分ごとに進む状態。`staleConfirmed` は fx-store の値）、換算の表示・`canSave`・保存の全部にその同じ `resolved` を使う。保存の関数（§4-2-4）は `resolved` を受け取るだけで、中で `resolveTripRate` を呼び直さない。保存の直前の読み直し（SF4）は gx05 のまま H だけを比べ、「画面が使った基準通貨」には `resolved.basis.home` を渡す（違えば保存しない。§3-4）。L は比べない（記録の `currency` と `rate_used` は同じ描画の L から作るので、記録の中では食い違わない）
 - 今のレートの読み手（HEAD `489c7c6` の grep：`.manual_rate` を読む所は `converter.tsx:81`・`index.tsx:285`・`index.tsx:913`・`index.web.tsx:68`・`history/index.tsx:175`・`translation.tsx:318,321,324`・`settings.tsx:191-192,245`・`trip-created.tsx:27,67-68`・`trip-list.tsx:119,189`・`ActiveTripSwitchSheet.tsx:53`・`trip-edit.tsx:58,157`・`rate-setup.tsx:33,52,101-102`・`use-all-history.web.ts:53`（Web の読み込み）、関数は `live-text-core.ts:1512-1519` の `resolveTripPriceConversion`。`index.tsx:623` は開発用の表示）を2つに分ける：
   - **「今のレート」を使う所**（換算・保存・表示・翻訳の換算・旅行の一覧）→ `resolveTripRate(...).rate`（と `mode`）に置き換える
@@ -505,7 +524,7 @@ export function resolveTripRate(
 - `rate_fetched_at` を持つ理由：記録の詳細に「取得 12/03 15:10」を出せ、保存した時点の古さ（記録の `created_at` − `rate_fetched_at`）を後から確かめられる。列は後から足せない（§4-1）ので、自動の値の出所の4つ（値は `rate_used`・日付・出所・取得日時）を全部持つ。記録の組（L・H）は記録の `currency` と旅行の `target_currency`（記録がある旅行の H は変わらない：決定C）で決まるので、記録には組の列を足さない
 - **書くのは `insertHistory`（`history.ts:238-261`）の INSERT だけ**。引数に `provenance?: RateProvenance` を足し、無い時は4列とも NULL（呼び出しを1つずつ移せる）。UPDATE する関数は作らない
 - 保存の4つの値の関数（`nativeHomeSaveValues`〈`save-values-core.ts:80-94`〉・`converterSaveValues`〈`:127`〉・`webHomeSaveValues`〈`:171`〉）に `resolved: ResolvedTripRate` を渡し、戻り値に `provenance` を足す。`rate` は今の式のまま（`rateToSave`〈`:91`〉の `manualRate` に `resolved.rate` を入れる）。`provenance` は、国内（関数が `rate = 1` を使う時）は `{ source: 'none', … null }`、それ以外は `resolved.provenance`。**H='JPY'・手動の旅行では4つの値が今と同じ**（回帰テスト）
-- **ネイティブのホームの保存**（`index.tsx:906-929`）は今 `nativeHomeSaveValues` に `manualRate: activeTrip.manual_rate`（`:913`）を読み直して渡している。これを**描画で作った `resolved`**（`index.tsx:283-288` の `tripRate` を置き換えたもの）に替える。`canSave`（`index.tsx:309-311`：国内でなければ `rate > 0`）と同じ `resolved.rate` を見るので、表示・保存可否・保存の値が1つの値から出る。保存の4つの値の関数の側でも「国内でなく `resolved.rate <= 0`」なら保存の値を作らない（`null` を返し、呼び手は保存しない。二重の守り）
+- **ネイティブのホームの保存**（`index.tsx:906-929`）は今 `nativeHomeSaveValues` に `manualRate: activeTrip.manual_rate`（`:913`）を読み直して渡している。これを**描画で作った `resolved`**（`index.tsx:283-288` の `tripRate` を置き換えたもの）に替える。`canSave`（`index.tsx:309-311`：国内でなければ `rate > 0`）と同じ `resolved.rate` を見るので、表示・保存可否・保存の値が1つの値から出る。保存の4つの値の関数の側でも「国内でなく、`typeof resolved.rate === 'number' && Number.isFinite(resolved.rate) && resolved.rate > 0` でない」なら保存の値を作らない（`null` を返し、呼び手は保存しない。二重の守り。`rate <= 0` の比べ方では `NaN`・文字列が通ってしまうので、この形で書く）
 - **予備のレート（`exchange_rates`）に落ちる所は2つ**：換算タブ（`converterAmounts`・`save-values-core.ts:113-117`）と Web のホーム（`webEntryRate`・`save-values-core.ts:142-152`。呼ぶのは `index.web.tsx:72`）。どちらも「旅行のレートが0で H='JPY' なら `exchange_rates` の値」（`fallbackRateFor`・`:45-47`）。**決め：予備に落ちるのは `resolved.mode` が `manual` の時だけ**（R2・R3）。自動の旅行（R4・R5 で 0）では予備に落ちない（自動と手入力の表の値を黙って混ぜない）。形：画面は `fallbackRateForResolved(resolved, rates[L])`（`mode !== 'manual'` なら `undefined`）を `fallbackRate` に渡す。core の式（`:113-117`・`:142-152`）は変えないので H='JPY'・手動の旅行の値は今と同じ。予備を使った保存の `provenance` は `{ source: 'manual' }`（`exchange_rates` は手入力の表）
 - `addEntry`（ネイティブ `use-history.ts:86-121`・Web `use-history.web.ts:103-143`）は `provenance` を受け取って `insertHistory` に渡すだけ
 - **Web の記録の読み込みは欄を名前で写す形**（`use-history.web.ts:26-50` の `loadAll`・`use-all-history.web.ts:19-42` の `loadAllHistory`）なので、4欄を写す行を足さないと、次の書き戻し（`use-history.web.ts:62-66` の `persistAll`・`use-all-history.web.ts:68-72` の `persistHistory`。どちらも全行を書く）で**全記録の出所が消える**。W-07 で2か所とも足す（`?? null`）。往復テストは §4-13 T-FX-7
@@ -539,7 +558,8 @@ export function resolveTripRate(
 - **新 Build の書き手が守ること**（INV-21）：①自動の行の `manual_rate` は 0 ②6列は全部値か全部 NULL ③`rate_mode` が 'auto' でない行の6列は NULL（`switchTripToManual`・C2 の手動・国内への変更が同じ文で消す）。①〜③の SQL の実行のテストは §4-13 T-FX-8
 - どの関数も `conversion_history` を書かない。`exchange_rates` を書かない。`manual_rate` を書くのは利用者の確定（`switchTripToManual`・既存の編集）と、手動→自動・L の変更の時の 0 だけ
 - `updateTrip` の許可リストに `target_currency`・`rate_mode`・6列を入れない（自動の値と方式はこの表の関数だけが書く）
-- Web（`use-trips.ts`）にも同じ名前の関数を置き、同じ条件（組の照合・方式の照合）を JS の比較で書く（配列の中の1件を書き換えて `persistAll`）。同じ条件の表を両方のテストに通す
+- Web（`use-trips.ts`）にも同じ名前の関数を置き、同じ条件（組の照合・方式の照合）を JS の比較で書く（配列の中の1件を書き換えて `persistAll`）。同じ条件の表を両方のテストに通す。**Web の JS の比較も、書く側は生の値の一致**（下の段落）
+- **H の比べ方：読む側は正規化した H・書く側は生の値の一致（第2.1版で明記）**。読む側（`resolveTripRate` の R4・R5、§4-2-2・§4-13 T-FX-9）は、旅行の H を `normalizeHomeCurrency(target_currency)`（NULL・表に無い値は `'JPY'`。画面・記録の読み出しと同じ関数）にしてから `auto_rate_home` と比べる。書く側（上の表の SQL の `target_currency = $home`・Web の JS の `trip.target_currency === v.home`）は、**正規化せず、生の `target_currency` が `$home`（＝`pairFromSnapshot` の戻り値の `home`）と一致する時だけ書く**。違いで誤った値が入らない理由：①`$home` は呼び手が `resolved.basis.home`（`normalizeHomeCurrency` の結果＝表のコード）から渡すので、書く側は「生の `target_currency` が表のコードそのもので、かつ新しい値の H と同じ」時だけ書く。書く側は読む側より厳しいので、書かれた行は必ず読む側の条件も満たす ②`target_currency` が NULL・表に無い値・小文字などの不正な行は、書く側の条件に当たらず `changes = 0`（自動の値を書けない＝手動のまま。安全側。利用者が基準通貨を選び直して表のコードが書かれた後なら書ける）。正規化を書く側にも入れると、NULL の行（読む側では `'JPY'`）に `'JPY'` の組の値を書けてしまい、不正な `target_currency` のままの行に自動の値が入る経路が増えるので入れない ③読む側が正規化するのは、画面が換算に使う H（`normalizeHomeCurrency` の結果）と同じ通貨の組だけを「一致」にするため。生の比較だと、`target_currency = 'XYZ'`（表に無い値。画面は H=`'JPY'` で換算する）の行に `auto_rate_home = 'XYZ'`（`readAutoRate` は形〈英大文字3字〉しか見ない）が書かれていた時に「一致」と読み、H=`'JPY'` の換算に別の組の値を使ってしまう
 
 ### 4-4. プランごとの動き
 
@@ -557,7 +577,7 @@ export function resolveTripRate(
 ### 4-5. プランが下がった時
 
 - **DB と kv を書かない**（下がった時の書き込みの処理を作らない）。自動の旅行は `rate_mode='auto'` のまま、最後の `auto_rate` を §4-8 の古さの規則で使い続ける（利用者が既に得た値で、消すと旅行のレートが突然無くなる）
-- Pro+ → Pro：定期の更新が止まる（`isTierAtLeast(tier, 'proplus')` が偽になり、契機の判定が通信しない）。`periodicUpdate` の設定値は残す（戻った時に同じ動き）
+- Pro+ → Pro：定期の更新が止まる（`isTierAtLeast(tier, 'pro_plus')` が偽になり、契機の判定が通信しない）。`periodicUpdate` の設定値は残す（戻った時に同じ動き）
 - Pro → 無料版：通信はすべて止まる。値が 7日を超えたら確認の後に使え、14日を超えたら使えない（`rate = 0`）。手動への切り替えは無料版でもできる（手入力は無料の機能）
 - 無料版の旅行の数・保存の数の上限は今のまま（自動の旅行も1件と数える）
 
@@ -576,7 +596,7 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 ```
 
 - 選ぶのは Build の設定 `FX_SOURCE`（`src/config/fx.ts` の1か所）。実行中に切り替えない・失敗した時に別の `FxSource` へ落ちない。中継の中で予備（ECB）へ切り替えるのは中継の判断で、応答の `provider` が変わり画面にも出る（調査 §7-1）
-- 開発（`__DEV__`）の既定は `mock`（固定の値・日付を返す。通信しない）。本番の値は §9-2 HX-2
+- 開発（`__DEV__`）の既定は `mock`（固定の値・日付を返す。通信しない）。選び方は純粋関数 `fxSourceFor(isDev)`（`true` → `mock`・`false`・未定義・それ以外 → `relay`。`FX_SOURCE` は `fxSourceFor(__DEV__)`）。**模擬の値（`provider: 'mock'`・`via: 'mock'`）は `validateSnapshot` の `allowMock`（省略時は偽）が真の時だけ通る**ので、本番の Build（`FX_SOURCE !== 'mock'`）の呼び手は渡さず、模擬の値が入り込まない（§4-7-1）。本番の値は §9-2 HX-2
 
 **自社の中継の応答の契約 `GET /v1/fx/latest`**（中継の repo には今 `/v1/fx/*` が無い：`gateway.mjs:341-342` の経路の一覧。作るのは W-11）
 
@@ -596,9 +616,12 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 
 ### 4-7. 検査
 
-1. **形の検査**（`validateSnapshot`・純粋関数）：`schema === 1`・`base === 'USD'`・通貨ごとに `rate` が有限で >0・`date` が `YYYY-MM-DD` で、端末の UTC の日付の翌日より後でなく 30日より前でない。合わない通貨は**その通貨だけ落とす**（取得不可になる）。USD は 1 を補う。表に無い通貨は捨てる。残りが USD だけなら `invalid`
-2. **急変の検査（スナップショット）**：前回のスナップショットがあれば、通貨ごとに `|新 / 旧 − 1| > 0.30` の通貨を `suspect` に入れる（値は捨てない。1つのスナップショットの中で計算するため）
-3. **急変の検査（旅行）**：自動の旅行へ新しい値を入れる前に、**旅行の今の自動の値が同じ組（`auto_rate_local`・`auto_rate_home` が新しい値の組と同じ）で有効なら**、それと比べて `|新 / 旧 − 1| > 0.30` なら**入れない**（`setTripAutoRate` を呼ばない）。画面に「新しいレートが大きく変わっています（要確認）」と新旧の値を出し、利用者が「新しい値を使う」を押した時だけ入れる。旅行に同じ組の有効な値が無い・組の通貨が `suspect` の時の作成・切り替えも同じ確認を出す（別の組の値とは比べない：単位が違う）
+1. **形の検査**（`validateSnapshot`・純粋関数）：`schema === 1`・`base === 'USD'`・通貨ごとに `rate` が有限で >0 かつ**値の大きさが現実の範囲の中**（USD 基準の値は `FX_RATE_RANGE.perUsdMin`〜`perUsdMax`＝1e-7〜1e7。両端を含む。`1e308`・`5e-324`・`1e-320` などは落とす）・`date` が `YYYY-MM-DD` で、端末の UTC の日付の翌日より後でなく 30日より前でない。合わない通貨は**その通貨だけ落とす**（取得不可になる）。USD は 1 を補う。表に無い通貨は捨てる。残りが USD だけなら `invalid`。全体を `invalid` にするもの（その取得を捨てる。最後の成功を上書きしない）に次を足す：
+   - **取得日時（`fetchedAt`）・受け取り日時（`receivedAt`）が端末の今より `FX_VALIDATION.futureToleranceMs`（6時間。ちょうどは通す）を超えて先**。理由：出所と端末の時計のずれ・時刻帯の誤設定を許す幅の外は、時計が戻っているか壊れた値で、そのまま保存すると古さの期限が効かない（§4-8）。端末の今が読めない（不正な `Date`）時も `invalid`
+   - **模擬の出所**（`provider: 'mock'` または `via: 'mock'`）は、引数 `allowMock`（省略時は偽）が真の時だけ通す。本番の Build の呼び手は渡さない（§4-6）
+   - 保存済みの値の読み込み（`parseStoredSnapshot`）は取得日時の未来を理由に捨てない（§4-2-1）
+2. **急変の検査（スナップショット）**：前回のスナップショットがあれば、通貨ごとに `|新 / 旧 − 1| > 0.30` の通貨を `suspect` に入れる（値は捨てない。1つのスナップショットの中で計算するため）。**境目の式と固定の仕方**：実装の式は `|新 − 旧| > しきい値 × 旧`（割り算の丸めを避けた同じ式。旧が有限で >0 の時）で、**ちょうど30%は急変でない**。境目のテストは **10進で正確な値**（100→130・1000→1300・200→260・100→70 など）で固定する。2進の浮動小数で正確に表せない値（0.9→1.17 など）では、丸めで境目の判定が1ulずれ得るので、境目の固定には使わない
+3. **急変の検査（旅行）**：自動の旅行へ新しい値を入れる前に、**旅行の今の自動の値が同じ組（`auto_rate_local`・`auto_rate_home` が新しい値の組と同じ）で有効なら**、それと比べて `|新 / 旧 − 1| > 0.30` なら**入れない**（`setTripAutoRate` を呼ばない）。画面に「新しいレートが大きく変わっています（要確認）」と新旧の値を出し、利用者が「新しい値を使う」を押した時だけ入れる。**旅行に同じ組の有効な値が無い時**（作成・切り替え・別の組の値しかない）は、**新しい値の組の通貨（`local`・`home`）のどちらかが `suspect` の時だけ確認を求め、それ以外は反映する**（別の組の値とは比べない：単位が違う。実装 `decideTripAutoUpdate` のとおり）。同じ組の有効な値があるなら `suspect` より旅行の値との比較が先（急変でなければ `suspect` でも反映する）
 4. **クロスレート**（INV-11）：`pairFromSnapshot(snapshot, local, home)` が `AutoRateValue = { rate: rates[home].rate / rates[local].rate（1 L あたりの H）, local, home, date: 2つの date の古い方, provider: snapshot.provider, fetchedAt: snapshot.fetchedAt }` を返す。どちらかが無ければ `null`（取得不可）。**組（`local`・`home`）は値と同じ戻り値に入り、§4-3 の関数はそれをそのまま6列に書く**（呼び手が組を別に渡さない）
 5. 閾値（0.30・30日）は `src/config/fx.ts` に置く
 
@@ -615,20 +638,26 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 
 境目の値（36時間ちょうど・7日ちょうど・14日ちょうど・`dateAge` 5日ちょうど）はテストで固定する（ちょうどは軽い方の状態）。数値は `src/config/fx.ts`。端末の時計が狂っていると判定がずれる（限界として表示の画面に取得日時を出す）。
 
+**未来の値（第2.1版）**：`age` は `max(0, now − fetchedAt)` のまま、次の2つは**未来の値として `fresh`・`stale` にしない**：
+- `fetchedAt` が `now` より `FX_VALIDATION.futureToleranceMs`（6時間。時計のずれ・時刻帯の誤設定の許容）を**超えて**先
+- レート日付が UTC の今日より `FX_VALIDATION.rateDateMaxFutureDays`（1日）を**超えて**先
+
+どちらも `needs_confirmation`（既定は使わない・利用者が確かめれば使える）。判定の順は「`unavailable`（値なし・`age > 14日`）→ 未来の値（`needs_confirmation`）→ `age > 7日`（`needs_confirmation`）→ `stale` → `fresh`」で、14日を超えて古い値は未来のレート日付があっても `unavailable` が先。幅ちょうど（`fetchedAt = now + 6時間`・レート日付が今日の翌日）は今までどおり古さ 0（`fresh`）で、1ミリ秒（1日）超えると `needs_confirmation`。**時計を戻した時**（1日・30日・365日）：正常に取った値の `fetchedAt` が幅より先になるので `needs_confirmation` になり、`fresh` のまま居座らない（時計が戻っている間は確認の後に使える。時計が直れば自然に戻る）。新しい取得の `fetchedAt` が幅より先の時は取得そのものを捨てる（§4-7-1）ので、壊れた未来の日時は新しく保存されない。`resolveTripRate` の R5 も `fxStaleness` を通るので同じ結果（§4-2-3）。
+
 ### 4-9. 取得の契機と間隔（iOS の背景の処理を使わない）
 
 背景の取得（Background Fetch・BGTaskScheduler）は使わない。理由：iOS は実行の時刻を保証せず、依存（`expo-background-task` など）と実機の確認（H-X04）が増える。**更新はアプリを開いている時だけ**起き、開かなければ値は古くなる（古さは §4-8 で必ず見える）。
 
-判定は純粋関数 `shouldFetch(trigger, ctx)`（`fx-schedule-core.ts`）。`ctx = { tier, settings, state, snapshot, activeTripAuto, now }`。`activeTripAuto` は呼び手が使用中の旅行の `resolveTripRate(...).mode === 'auto'` で作る（`shouldFetch` は旅行の行を読まない。R1〜R5 の判定を1か所に保つ）。
+判定は純粋関数 `shouldFetch(trigger, ctx)`（`fx-schedule-core.ts`。**例外を投げない**：`ctx` が無い・`now` が `Date` でない・不正な `Date` の時は偽）。`stateAfterFailure`・`stateAfterSuccess` も `now` が不正な `Date` の時は例外を投げず、入力の状態をそのまま返す。`INITIAL_FX_STATE` は凍結した値。`ctx = { tier, settings, state, snapshot, activeTripAuto, now }`。`activeTripAuto` は呼び手が使用中の旅行の `resolveTripRate(...).mode === 'auto'` で作る（`shouldFetch` は旅行の行を読まない。R1〜R5 の判定を1か所に保つ）。
 
 | 契機 `trigger` | 通信する条件（全部を満たす） |
 |---|---|
-| `create`（旅行の作成で「参考レートを取得」） | Pro 以上・同意あり・**キャッシュの `receivedAt` から1時間以上**（1時間未満はキャッシュを使い通信しない） |
+| `create`（旅行の作成で「参考レートを取得」） | Pro 以上・同意あり・**キャッシュの `receivedAt` から1時間以上**（1時間未満はキャッシュを使い通信しない）・**最後の試みから60秒以上**（失敗が続く間はキャッシュが古いままなので、この間隔が無いと失敗のたびに連続で通信する。`manual` と同じ間隔 `FX_SCHEDULE.manualMinGapMs`） |
 | `manual`（再取得のボタン） | Pro 以上・同意あり・キャッシュから1時間以上・最後の試みから60秒以上（連打の防止） |
 | `launch` / `foreground`（起動・前面復帰。`AppState` が 'active' になった時） | Pro+・同意あり・`periodicUpdate`・**使用中の旅行の `resolveTripRate` が `mode: 'auto'`（R4・R5。国内の R1・手動の R2・旧 Build の手入力の R3 は除く）**・最後の成功から12時間以上・`nextAutoAttemptAt` を過ぎた |
 | 換算・保存・OCR・表示・カメラ | **常に通信しない**（この契機は無い） |
 
-- 失敗の時：`consecutiveFailures` を足し、`nextAutoAttemptAt = now + [1, 3, 6, 24][min(n−1, 3)] 時間`（自動の契機だけに効く。手動は60秒の間隔だけ）。成功で0に戻す
+- 失敗の時：`consecutiveFailures` を足し、`nextAutoAttemptAt = now + [1, 3, 6, 24][min(n−1, 3)] 時間`（自動の契機だけに効く。手動・`create` は60秒の間隔だけ）。成功で0に戻す
 - 成功の後：使用中の旅行（`getActiveTrips` の `is_active = 1`・`trips.ts:24-28`）の `resolveTripRate` が `mode: 'auto'`（R4・R5。R3 は除く。契機の条件と同じ判定）なら、`pairFromSnapshot(snapshot, L, H)` → §4-7-3 の検査を通して `setTripAutoRate`。**アーカイブした旅行・使用中でない旅行は更新しない**（作った時・最後に使った時の値のまま）。`fx-service` は書いた旅行の id を返し、`use-fx-auto-refresh.ts` が `getTripById` → `setActiveTrip` で画面の行を新しくする（§4-3）
 - 1回に通信するのは1本。実行中に別の契機が来たら同じ Promise を待つ（重ねない）
 - 数値（1時間・60秒・12時間・失敗の間隔・10秒）は `src/config/fx.ts` の1か所
@@ -652,10 +681,10 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 | ファイル（新規） | 中身 | import してよいもの |
 |---|---|---|
 | `src/config/fx.ts` | `FX_SOURCE`・中継の URL（値は §9-2 HX-2 の後）・Frankfurter の URL・閾値の全部 | なし |
-| `src/lib/fx/fx-snapshot-core.ts` | 型・`validateSnapshot`・`crossRate`・`pairFromSnapshot`・急変の判定 | `constants/currencies`・`config/fx` |
+| `src/lib/fx/fx-snapshot-core.ts` | 型・`validateSnapshot`・`parseStoredSnapshot`・`crossRate`・`pairFromSnapshot`・急変の判定 | `config/fx`・`lib/fx/fx-staleness-core`（日時・日付の読み取りの道具。`constants/currencies` は import しない：通貨コードは文字列。§4-2-1） |
 | `src/lib/fx/fx-staleness-core.ts` | `fxStaleness` | `config/fx` |
 | `src/lib/fx/fx-schedule-core.ts` | `shouldFetch`・失敗の間隔 | 上の core・`lib/plan-tier-core` |
-| `src/lib/fx/trip-rate-core.ts` | `resolveTripRate`・`rateModeOf`・`readAutoRate`・`fallbackRateForResolved` | 上の core・`utils/home-currency-core` |
+| `src/lib/fx/trip-rate-core.ts` | `resolveTripRate`・`rateModeOf`・`readAutoRate`・`fallbackRateForResolved` | `lib/fx/fx-staleness-core`・`lib/fx/fx-snapshot-core`・**`utils/home-currency-core`**（`normalizeHomeCurrency`。H の読み方を画面・記録と同じ関数にする）・`constants/currencies`（型 `CurrencyCode` だけ） |
 | `src/lib/fx/fx-source.ts`・`fx-source-mock.ts` | `FxSource` と実装 | `fetch`・上の core |
 | `src/lib/fx/fx-storage.ts` | kv（Web は localStorage）の読み書き | `expo-sqlite/kv-store` |
 | `src/lib/fx/fx-service.ts` | 契機 → 判定 → 取得 → 検査 → 保存 → 旅行へ反映（書いた旅行の id を返す） | 上の全部・`db/queries/trip-auto-rate`・`db/queries/trips`。**`db/queries/history`・`stores/*` は import しない** |
@@ -705,10 +734,10 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 - **T-FX-3（SQL の実行）**：v7 の DB に手動・国内・円・円以外の旅行と記録を入れて v8 へ移行 → `SELECT * FROM conversion_history ORDER BY id` を取る → F1〜F12・F14・F15 の関数を、組が一致する場合と一致しない場合の両方で実行（取得は `mock` の `FxSource`）→ もう一度取り、`deepEqual`。F14 は額の2列だけが変わり `rate_used` と出所の列が同じ
 - **T-FX-4（SQL の実行）**：F4 を、旅行の L・H・`rate_mode` を変えた後・`manual_rate > 0` にした後の古い組で呼ぶと `changes = 0` で、`trips` の行が同じ
 - **T-FX-5（SQL の実行）**：自動の旅行で保存 → `setTripAutoRate` で別の値へ更新 → 保存済みの記録の `rate_used` が保存した時の値のまま・新しい記録は新しい値
-- **T-FX-6（保存と描画の値が同じ・指摘5）**：①純粋関数：`resolved` を1つ作り、`now` を古さの境目（36時間・7日・14日）の前後へ進めても、その `resolved` を渡した保存の4つの値の関数の `rate`・`provenance` が `resolved` と同じ（関数が `now` を受け取らない＝型で固定）②`resolved.rate <= 0`（国内でない）で保存の値の関数が `null` を返す ③静的：`save-values-core.ts` と保存の hooks が `resolveTripRate` を import しない・`index.tsx` の保存の経路に `.manual_rate` が無い（§4-2-3 の許可リストの検査）④予備：`mode: 'auto'` の `resolved` では `fallbackRateForResolved` が `undefined`（換算タブ・Web のホームとも予備に落ちない）、`mode: 'manual'` では今と同じ値
+- **T-FX-6（保存と描画の値が同じ・指摘5）**：①純粋関数：`resolved` を1つ作り、`now` を古さの境目（36時間・7日・14日）の前後へ進めても、その `resolved` を渡した保存の4つの値の関数の `rate`・`provenance` が `resolved` と同じ（関数が `now` を受け取らない＝型で固定）②`resolved.rate` が `typeof rate === 'number' && Number.isFinite(rate) && rate > 0` でない（`0`・負・`NaN`・`Infinity`・文字列。国内でない）時に保存の値の関数が `null` を返す ③静的：`save-values-core.ts` と保存の hooks が `resolveTripRate` を import しない・`index.tsx` の保存の経路に `.manual_rate` が無い（§4-2-3 の許可リストの検査）④予備：`mode: 'auto'` の `resolved` では `fallbackRateForResolved` が `undefined`（換算タブ・Web のホームとも予備に落ちない）、`mode: 'manual'` では今と同じ値
 - **T-FX-7（Web の往復・指摘7）**：localStorage に v8 の欄（記録の4欄・旅行の7欄）を持つ行を置き、`use-history.web.ts` の `loadAll` → `persistAll`、`use-all-history.web.ts` の `loadAllHistory` → `persistHistory`、`use-trips.ts` の `loadAll` → `persistAll` を流した後、全欄が同じ（`deepEqual`）。`loadAllTrips`（読み取りだけ）も7欄を返す
 - **T-FX-8（新 Build の書き手の不変条件・INV-21）**：SQL の実行：旅行（手動・自動・国内・R3 の状態）を作り、§4-3 の全関数と `updateTrip`・C2 の関数を、引数（組の一致・不一致・国内への変更・`v` なし）を変えて任意の順で流す（乱数の種を固定した列を複数）。各段の後で ①`rate_mode='auto' AND manual_rate <> 0` の行が、流す前から R3 だった行（旧 Build の状態）以外に無い ②6列が「全部 NULL」か「全部 NOT NULL」 ③`rate_mode` が 'auto' でない行の6列が NULL ④`updateTrip({ base_currency })`・`updateTrip({ manual_rate })` を自動の行に流すと `changes = 0` で行が同じ。Web の同じ名前の関数にも同じ列を流す
-- **T-FX-9（組が違う値を使わない・INV-22）**：§7-7 の全行（旧 Build が書き得る L・H・`manual_rate` の組）を `resolveTripRate` に渡し、表の「新 Build の読み方」と一致する。加えて性質テスト：L・H・6列・`manual_rate`・`rate_mode` を乱数で作った全部の行で、`auto_rate_local ≠ base_currency` または `auto_rate_home ≠ target_currency` の時に `provenance.source === 'auto' && rate > 0` にならない
+- **T-FX-9（組が違う値を使わない・INV-22）**：§7-7 の全行（旧 Build が書き得る L・H・`manual_rate` の組）を `resolveTripRate` に渡し、表の「新 Build の読み方」と一致する。加えて性質テスト：L・H・6列・`manual_rate`・`rate_mode` を乱数で作った全部の行で、`auto_rate_local ≠ base_currency` または `auto_rate_home ≠ normalizeHomeCurrency(target_currency)`（生の `target_currency` ではなく正規化した H）の時に `provenance.source === 'auto' && rate > 0` にならない
 
 ## 5. Pro+ の旅行データ（PP-02 の拡張・PP-03〜PP-07・PP-08・PP-12〜PP-16 のデータ）
 
@@ -1172,8 +1201,8 @@ JSON のテストは `proplus-storage` のファイルの操作を差し替え�
 | **W-03**（W-01・W-02 の後） | 今 | 26通貨を表に足す（§2-1・並びは §2-3）・通貨名の辞書（26×13）・`currency.name.JPY` を素の名前に・`currency.label.domestic`・`getCurrencyLabel`（`item-detail.tsx:221` も）・通貨の選択（よく使う通貨＋検索。`currency_recent_v1`）・記号と数をつなぐ所を書式の関数へ（§2-5 の6か所）・`currencies.ts:64-76` の注記・§2-8-5 のテストの直し | `constants/currencies.ts`・`app/trip-create.tsx`・`app/trip-edit.tsx`・`app/currency-select.tsx`・`app/(tabs)/history/item-detail.tsx`・`app/(tabs)/calendar/index.tsx`・`app/rate-setup.tsx`・`app/(tabs)/index.tsx`・`index.web.tsx`・`utils/format.ts`・§2-8-5 のテスト・辞書13ファイル | `currency.*` | 33通貨の全辞書キー（GX-03 の検査）／**H='JPY' の JPY の表示が13言語で前と同じ文字列**（§2-6）／§2-8 の 2 を33通貨へ広げて丸めと書式の性質テスト／`CURRENCY_CODES` の先頭7つが前の順（INV-06）／§2-5 の静的テスト | 独立検品 |
 | **W-04**（v8 の branch の最初） | **v8** | SQLite v8（§7-1 の11列・`V8_COLUMNS`）と移行のテスト M-1〜M-6・M-8 | `db/schema.ts`・`db/schema-migration-*.test.mjs`・`db/queries/trips.ts`（`TripRow` の型だけ） | なし | M-1〜M-6・M-8 が通る | **db-guardian**・独立検品 |
 | **W-05**（W-01・W-03 の後） | 今 | GX-06 の残り：C4（作成の4経路で `target_currency`）・C2（記録0件の時だけの1文。**v8 の列は SET しない**）・SF4（保存の直前の読み直し）・`updateTrip`・Web の `editTrip` の**列名の許可リスト**（`rate_mode`・`target_currency`・6列を入れない：§3-3）・既定の基準通貨（§3-1：`home_currency_v1`・`resolveDefaultHome`・`DeviceLocale.currencyCode`）・N10 の画面・`trip-create.tsx` の円の前提（§3-5） | `db/queries/trips.ts`・`hooks/use-trips.native.ts`・`hooks/use-trips.ts`・`hooks/use-history.ts`・`hooks/use-history.web.ts`・`i18n/device-locale-core.ts`・`lib/home-currency-default*.ts`（新規）・`app/trip-create.tsx`・設定の画面 | `homeCurrency.*` | gx05 §14-3 のテストの一覧／`resolveDefaultHome` の全組（保存あり・既存の利用者・端末の通貨が表にある／無い・Web の null）／許可リストに無い列（`rate_mode`・`target_currency`・`auto_rate` など）を渡すと投げ、SET 句に入らない | **db-guardian**・独立検品 |
-| **W-06**（いつでも・並行可） | 今 | 為替の純粋な core（§4-2-1・§4-2-3・§4-7・§4-8・§4-9）と `config/fx.ts`。`resolveTripRate` は自前の入力の型（`TripRateInput`）で書き、`TripRow` を広げない | `lib/fx/fx-snapshot-core.ts`・`fx-staleness-core.ts`・`fx-schedule-core.ts`・`trip-rate-core.ts`・`config/fx.ts`（全部新規） | なし | 境目の値（36時間・5日・7日・14日・30%）／`pairFromSnapshot` の性質（同じスナップショットだけ・組が戻り値に入る・`crossRate(L,H) × crossRate(H,L) ≈ 1`）／`shouldFetch` の全契機 × プラン × 同意 × 設定で、無料版・未同意は常に偽（INV-09）／`resolveTripRate` の R1〜R5 の全行と T-FX-9（§7-7 の表・乱数の行）／`rate_mode≠'auto'` または国内なら `rate` は必ず `manual_rate ?? 0` | 独立検品 |
-| **W-07**（W-04 の後。v8 の branch に W-05・W-06 を取り込んでから） | **v8** | 保存の出所（§4-2-4）：`insertHistory` の `provenance`（4列）・保存の4つの値の関数（`resolved` を受け取る・`rate <= 0` で `null`）・`fallbackRateForResolved`・`addEntry`・3つの画面の `resolved` への置き換え（`index.tsx:913` の読み直しを含む）・`.manual_rate` の読み手の置き換え（§4-2-3）と許可リストの静的テスト・自動の値の表示（`source: 'auto'`）・記録の詳細の表示・**Web の記録の読み込み2か所**（`use-history.web.ts:26-50`・`use-all-history.web.ts:19-42`） | `db/queries/history.ts`（`insertHistory` だけ）・`utils/save-values-core.ts`・`utils/format.ts`（`source` の引数）・`hooks/use-history.ts`・`hooks/use-history.web.ts`・**`hooks/use-all-history.web.ts`**・`app/(tabs)/index.tsx`・`converter.tsx`・`index.web.tsx`・§4-2-3 の一覧の画面 | `record.rateSource.*` | 既存の `save-values-core.test.mjs` がそのまま通る（手動・H='JPY' で4つの値が同じ）／T-FX-1・T-FX-6・T-FX-7（記録の4欄）／新しい記録に出所が入り、v8 より前の行は NULL のまま／`.manual_rate` の許可リストのテスト／`source` 省略の書式の出力が前と同じ | **db-guardian**・独立検品 |
+| **W-06**（いつでも・並行可） | 今 | 為替の純粋な core（§4-2-1・§4-2-3・§4-7・§4-8・§4-9）と `config/fx.ts`。`resolveTripRate` は自前の入力の型（`TripRateInput`）で書き、`TripRow` を広げない | `lib/fx/fx-snapshot-core.ts`・`fx-staleness-core.ts`・`fx-schedule-core.ts`・`trip-rate-core.ts`・`config/fx.ts`（全部新規） | なし | 境目の値（36時間・5日・7日・14日・30%）／`pairFromSnapshot` の性質（同じスナップショットだけ・組が戻り値に入る・`crossRate(L,H) × crossRate(H,L) ≈ 1`）／`shouldFetch` の全契機 × プラン × 同意 × 設定で、無料版・未同意は常に偽（INV-09）／未来の取得日時・レート日付が `fresh` にならない（幅の前後・時計を戻した 1日・30日・365日）／USD の規則・値の範囲・模擬の出所（`allowMock`）／`resolveTripRate` の R1〜R5 の全行と T-FX-9（§7-7 の表・乱数の行）／`rate_mode≠'auto'` または国内なら `rate` は必ず `manual_rate ?? 0` | 独立検品 |
+| **W-07**（W-04 の後。v8 の branch に W-05・W-06 を取り込んでから） | **v8** | 保存の出所（§4-2-4）：`insertHistory` の `provenance`（4列）・保存の4つの値の関数（`resolved` を受け取る・`typeof rate === 'number' && Number.isFinite(rate) && rate > 0` でなければ〈`NaN`・文字列を含む〉`null`）・`fallbackRateForResolved`・`addEntry`・3つの画面の `resolved` への置き換え（`index.tsx:913` の読み直しを含む）・`.manual_rate` の読み手の置き換え（§4-2-3）と許可リストの静的テスト・自動の値の表示（`source: 'auto'`）・記録の詳細の表示・**Web の記録の読み込み2か所**（`use-history.web.ts:26-50`・`use-all-history.web.ts:19-42`） | `db/queries/history.ts`（`insertHistory` だけ）・`utils/save-values-core.ts`・`utils/format.ts`（`source` の引数）・`hooks/use-history.ts`・`hooks/use-history.web.ts`・**`hooks/use-all-history.web.ts`**・`app/(tabs)/index.tsx`・`converter.tsx`・`index.web.tsx`・§4-2-3 の一覧の画面 | `record.rateSource.*` | 既存の `save-values-core.test.mjs` がそのまま通る（手動・H='JPY' で4つの値が同じ）／T-FX-1・T-FX-6・T-FX-7（記録の4欄）／保存の4つの値の関数は、国内でなく `typeof rate === 'number' && Number.isFinite(rate) && rate > 0` でなければ（`NaN`・文字列・`Infinity`・0 以下）`null`（INV-12）／`resolved.basis.local` を保存の関数へ渡す所は `isCurrencyCode` で判定する（§4-2-1）／新しい記録に出所が入り、v8 より前の行は NULL のまま／`.manual_rate` の許可リストのテスト／`source` 省略の書式の出力が前と同じ | **db-guardian**・独立検品 |
 | **W-08**（W-04 の後。W-07 と並行可） | **v8** | 旅行の自動の値を書く関数（§4-3）・`updateTrip`・Web の `editTrip` の**自動の行の拒否**（§3-3）・C2 の SET の拡張・`insertTrip` の自動・**Web の旅行の読み込み2か所**（`use-trips.ts:17-38`・`use-all-history.web.ts:44-64`）・hooks の書いた後の読み直し（§4-3） | `db/queries/trip-auto-rate.ts`（新規）・`db/queries/trips.ts`・`hooks/use-trips.native.ts`・`hooks/use-trips.ts`・`hooks/use-all-history.web.ts`（旅行の読み込みだけ） | なし | T-FX-2〜T-FX-5・T-FX-7（旅行の7欄）・T-FX-8・M-7／C2 の1文で6列が新しい組の値になり、記録が1件でもあれば何も変わらない | **db-guardian**・独立検品 |
 | **W-09**（W-06・W-08 の後） | **v8** | `FxSource`（中継・直接・模擬）・`fx-storage`・`fx-service`（書いた旅行の id を返す）・`fx-store`・`use-fx*`（`AppState`・書いた後の `getTripById` → `setActiveTrip`） | `lib/fx/fx-source*.ts`・`fx-storage.ts`・`fx-service.ts`・`stores/fx-store.ts`・`hooks/use-fx*.ts`・`app/_layout.tsx`（1行） | なし | 模擬の `fetch` で：200・503・タイムアウト・壊れた JSON・形の違い・急変／失敗の後の間隔／同時の契機が1本になる／INV-09・INV-10 の静的テスト（§4-11 の1〜3）／T-FX-3 を `fx-service` の経由で／定期の更新の後に store の使用中の旅行が新しい値になる | **db-guardian**（`setTripAutoRate` を呼ぶ配線）・独立検品 |
 | **W-10**（W-07・W-09 の後） | **v8** | 為替の画面（N09・作成時の取得・再取得・出所の行・同意・設定・7日超の確認・急変の確認・手動↔自動の切り替え・R3 のバナー）と、**自動の旅行の編集の画面**（§4-2-3：`trip-edit.tsx` のレートの欄・`canSave`・送る列・L の変更、`rate-setup.tsx` の自動の表示と手動への切り替え） | `app/trip-create.tsx`・**`app/trip-edit.tsx`**・**`app/rate-setup.tsx`**・設定の画面・`components/fx/*`（新規） | `fx.*` | 画面の状態の純粋関数（状態 → 表示する文と押せるボタン）の全組／自動の旅行で名前だけの変更が保存でき、送る列に `manual_rate`・`base_currency` が無い／`ja-literals` が増えない | **db-guardian**（切り替えの関数を呼ぶ配線）・独立検品。実機（UA の見出し・前面復帰）は Human |

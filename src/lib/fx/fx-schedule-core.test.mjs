@@ -2,7 +2,7 @@
  * `lib/fx/fx-schedule-core.ts`（取得の契機の判定・設計書 §4-9・§4-10・INV-09）の検証。
  * 数値（1時間・60秒・12時間・失敗の間隔）は設計書の値をここに直接書いて固定する。
  */
-import { deepEqual, equal } from 'node:assert/strict';
+import { deepEqual, doesNotThrow, equal, notEqual, throws } from 'node:assert/strict';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
@@ -101,6 +101,36 @@ test('create：Pro 以上・同意あり・キャッシュから1時間以上（
   }
 });
 
+test('create：失敗が続く間も、最後の試みから60秒は通信しない（manual と同じ最小の間隔。ちょうど60秒は通す）', () => {
+  const old = { receivedAt: ago(2 * HOUR) }; // キャッシュは古いまま（失敗では書き換わらない）
+  const state = (attemptAgo) => ({
+    ...S.INITIAL_FX_STATE,
+    consecutiveFailures: attemptAgo === null ? 0 : 5,
+    lastAttemptAt: attemptAgo === null ? null : ago(attemptAgo),
+  });
+  for (const tier of ['pro', 'pro_plus']) {
+    equal(S.shouldFetch('create', ctx({ tier, snapshot: old, state: state(null) })), true);
+    equal(S.shouldFetch('create', ctx({ tier, snapshot: old, state: state(60 * 1000) })), true); // ちょうど60秒
+    equal(S.shouldFetch('create', ctx({ tier, snapshot: old, state: state(60 * 1000 - 1) })), false);
+    equal(S.shouldFetch('create', ctx({ tier, snapshot: old, state: state(1000) })), false);
+    equal(S.shouldFetch('create', ctx({ tier, snapshot: null, state: state(1000) })), false); // キャッシュなしでも
+    equal(S.shouldFetch('create', ctx({ tier, snapshot: null, state: state(60 * 1000) })), true);
+  }
+  // 失敗の直後の連続の create：失敗の状態を作った直後は偽、60秒後は真
+  const failed = S.stateAfterFailure(S.INITIAL_FX_STATE, 'network', NOW);
+  equal(S.shouldFetch('create', ctx({ tier: 'pro', snapshot: null, state: failed })), false);
+  equal(S.shouldFetch('create', ctx({ tier: 'pro', snapshot: null, state: failed, now: new Date(NOW.getTime() + 60 * 1000) })), true);
+  // 手動と同じ間隔：どちらも同じ境目
+  for (const ms of [0, 1, 59999, 60000, 60001, 3600000]) {
+    const st = { ...S.INITIAL_FX_STATE, lastAttemptAt: ago(ms) };
+    equal(
+      S.shouldFetch('create', ctx({ tier: 'pro', snapshot: null, state: st })),
+      S.shouldFetch('manual', ctx({ tier: 'pro', snapshot: null, state: st })),
+      `${ms}ms`,
+    );
+  }
+});
+
 test('create：定期更新の設定・旅行の自動・最後の成功・失敗の間隔には左右されない', () => {
   const base = { settings: { ...CONSENTED, periodicUpdate: false }, activeTripAuto: false, snapshot: null };
   equal(S.shouldFetch('create', ctx({ ...base, tier: 'pro' })), true);
@@ -191,6 +221,24 @@ test('now が不正（Invalid Date）なら偽', () => {
   for (const trigger of TRIGGERS) equal(S.shouldFetch(trigger, ctx({ now: new Date(NaN) })), false);
 });
 
+test('shouldFetch は例外を投げない：ctx が null・now が Date でない・不正な Date は偽', () => {
+  for (const trigger of [...TRIGGERS, 'convert', undefined]) {
+    for (const badCtx of [null, undefined, 0, 'x', true]) {
+      doesNotThrow(() => S.shouldFetch(trigger, badCtx));
+      equal(S.shouldFetch(trigger, badCtx), false, `ctx=${String(badCtx)}`);
+    }
+    for (const now of [undefined, null, '2026-12-03T12:00:00.000Z', NOW.getTime(), {}, { getTime: () => NOW.getTime() }, new Date(NaN), new Date('x')]) {
+      doesNotThrow(() => S.shouldFetch(trigger, ctx({ now })));
+      equal(S.shouldFetch(trigger, ctx({ now })), false, `now=${String(now)}`);
+    }
+    // now が無いオブジェクト
+    const { now: _now, ...noNow } = ctx();
+    equal(S.shouldFetch(trigger, noNow), false);
+  }
+  // 正しい入力は今までどおり真になる（上の偽が全部の偽ではないことの確認）
+  equal(S.shouldFetch('launch', ctx()), true);
+});
+
 // ---- 同意 ------------------------------------------------------------------------------------------------------------
 
 test('同意：今の説明の版以上の時だけ有効（版を上げたら次の取得の前にまた同意を取る）', () => {
@@ -235,6 +283,49 @@ test('失敗の後の自動の契機は、間隔を過ぎるまで通信しな�
   equal(S.shouldFetch('launch', ctx({ state: failed })), false);
   const afterOneHour = new Date(NOW.getTime() + HOUR);
   equal(S.shouldFetch('launch', ctx({ state: failed, now: afterOneHour })), true);
+});
+
+test('stateAfterFailure・stateAfterSuccess は不正な Date で例外を投げず、入力の状態をそのまま返す', () => {
+  const state = { ...S.INITIAL_FX_STATE, lastSuccessAt: ago(2 * HOUR), consecutiveFailures: 2, lastError: 'http', nextAutoAttemptAt: later(HOUR) };
+  const before = JSON.stringify(state);
+  for (const bad of [new Date(NaN), new Date('x'), undefined, null, 'x', 123, {}]) {
+    doesNotThrow(() => S.stateAfterFailure(state, 'network', bad), String(bad));
+    doesNotThrow(() => S.stateAfterSuccess(state, bad), String(bad));
+    equal(S.stateAfterFailure(state, 'network', bad), state, `failure now=${String(bad)}`); // 同じ入力をそのまま
+    equal(S.stateAfterSuccess(state, bad), state, `success now=${String(bad)}`);
+  }
+  equal(JSON.stringify(state), before); // 入力は変わらない
+  // 日付の範囲の端（足すと範囲を超えて ISO にできない）でも投げない
+  const edge = new Date(8.64e15);
+  doesNotThrow(() => S.stateAfterFailure(state, 'network', edge));
+  equal(S.stateAfterFailure(state, 'network', edge), state);
+  // 状態が無い（null・undefined）でも投げず、初期の状態として扱う
+  doesNotThrow(() => S.stateAfterFailure(null, 'network', NOW));
+  equal(S.stateAfterFailure(null, 'network', NOW).consecutiveFailures, 1);
+  equal(S.stateAfterSuccess(undefined, NOW).lastSuccessAt, NOW.toISOString());
+  equal(S.stateAfterFailure(undefined, 'network', new Date(NaN)), S.INITIAL_FX_STATE);
+  // 正しい Date では今までどおり（上の「そのまま」が常にではないことの確認）
+  notEqual(S.stateAfterFailure(state, 'network', NOW), state);
+  equal(S.stateAfterFailure(state, 'network', NOW).consecutiveFailures, 3);
+});
+
+test('INITIAL_FX_STATE は凍結されている（書き換えようとすると投げる・値は変わらない）', () => {
+  equal(Object.isFrozen(S.INITIAL_FX_STATE), true);
+  const before = JSON.stringify(S.INITIAL_FX_STATE);
+  throws(() => {
+    S.INITIAL_FX_STATE.consecutiveFailures = 9;
+  }, TypeError);
+  throws(() => {
+    S.INITIAL_FX_STATE.lastError = 'http';
+  }, TypeError);
+  throws(() => {
+    delete S.INITIAL_FX_STATE.lastAttemptAt;
+  }, TypeError);
+  equal(JSON.stringify(S.INITIAL_FX_STATE), before);
+  // 更新の関数は凍結された値を受け取って、新しいオブジェクトを返す（凍結されていない）
+  const next = S.stateAfterFailure(S.INITIAL_FX_STATE, 'http', NOW);
+  equal(Object.isFrozen(next), false);
+  notEqual(next, S.INITIAL_FX_STATE);
 });
 
 test('INITIAL_FX_STATE は書き換えられた値を返さない（共有の状態を壊さない）', () => {

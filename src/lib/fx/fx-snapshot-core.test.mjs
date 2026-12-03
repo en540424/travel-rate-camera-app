@@ -382,3 +382,206 @@ test('性質：pairFromSnapshot は同じスナップショットの中だけで
   const frozen = Object.freeze(randomSnapshot(mulberry32(1)));
   S.pairFromSnapshot(frozen, 'JPY', 'KRW');
 });
+
+// ---- 未来の取得日時・受け取り日時（時計のずれ・時計を戻した跡） ------------------------------------------------------------
+// 許容の幅は設定の値ではなく、決めた値（6時間）をここに直接書いて固定する
+
+const HOUR = 3600 * 1000;
+const iso = (ms) => new Date(ms).toISOString();
+
+test('validateSnapshot：取得日時が幅（6時間）より先なら invalid・幅ちょうどまでは通す（1ms 超えたら invalid）', () => {
+  equal(validate(raw({ fetchedAt: iso(NOW.getTime() + 6 * HOUR) })).ok, true); // 幅ちょうど
+  equal(validate(raw({ fetchedAt: iso(NOW.getTime() + 6 * HOUR - 1) })).ok, true);
+  deepEqual(validate(raw({ fetchedAt: iso(NOW.getTime() + 6 * HOUR + 1) })), { ok: false, error: 'invalid' }); // 幅 + 1ms
+  deepEqual(validate(raw({ fetchedAt: '2099-01-01T00:00:00Z' })), { ok: false, error: 'invalid' }); // 再現の値
+  deepEqual(validate(raw({ fetchedAt: iso(NOW.getTime() + 24 * HOUR) })), { ok: false, error: 'invalid' });
+});
+
+test('validateSnapshot：受け取り日時が幅より先でも invalid（取得日時が正しくても）', () => {
+  equal(validate(raw({ receivedAt: iso(NOW.getTime() + 6 * HOUR) })).ok, true);
+  deepEqual(validate(raw({ receivedAt: iso(NOW.getTime() + 6 * HOUR + 1) })), { ok: false, error: 'invalid' });
+  deepEqual(validate(raw({ receivedAt: '2099-01-01T00:00:00Z' })), { ok: false, error: 'invalid' });
+});
+
+test('validateSnapshot：now が Date でない・不正な Date なら invalid（日時を比べられない）', () => {
+  for (const now of [new Date(NaN), undefined, null, '2026-12-03T12:00:00Z', NOW.getTime()]) {
+    deepEqual(S.validateSnapshot(raw(), { now, isKnownCurrency: ANY }), { ok: false, error: 'invalid' }, String(now));
+  }
+});
+
+test('validateSnapshot：未来の取得が invalid でも、前回の成功は上書きされない（呼び手が invalid を捨てる前提の形）', () => {
+  const prev = validate(raw()).snapshot;
+  const r = validate(raw({ fetchedAt: '2099-01-01T00:00:00Z' }), { previous: prev });
+  equal(r.ok, false);
+  equal(r.snapshot, undefined); // 新しい値は返さない
+});
+
+test('parseStoredSnapshot：取得日時・受け取り日時が未来でも捨てない（時計を戻しただけで保存済みの値を失わない）', () => {
+  const good = validate(raw()).snapshot;
+  for (const [fetchedAt, receivedAt] of [
+    [iso(NOW.getTime() + 6 * HOUR + 1), good.receivedAt],
+    ['2099-01-01T00:00:00Z', '2099-01-01T00:00:00Z'],
+    [good.fetchedAt, iso(NOW.getTime() + 365 * 24 * HOUR)],
+  ]) {
+    const parsed = S.parseStoredSnapshot(JSON.parse(JSON.stringify({ ...good, fetchedAt, receivedAt })));
+    ok(parsed, `${fetchedAt} / ${receivedAt}`);
+    equal(parsed.fetchedAt, fetchedAt);
+    equal(parsed.receivedAt, receivedAt);
+  }
+});
+
+// ---- parseStoredSnapshot：USD の規則（validateSnapshot と同じ）・表の判定・値の範囲 ----------------------------------------
+
+const stored = (over = {}) => JSON.parse(JSON.stringify({ ...validate(raw()).snapshot, ...over }));
+const withoutUsd = (rates) => {
+  const { USD: _usd, ...rest } = rates;
+  return rest;
+};
+
+test('parseStoredSnapshot：USD の行が無ければ 1 を補う（日付は残った通貨の最も新しい日付）', () => {
+  const base = stored();
+  const parsed = S.parseStoredSnapshot({ ...base, rates: withoutUsd(base.rates) });
+  ok(parsed);
+  deepEqual(parsed.rates.USD, { rate: 1, date: TODAY });
+  equal(S.crossRate(parsed, 'USD', 'JPY'), 150); // USD が使える
+  // 補った後は validateSnapshot の結果と同じ形（USD が先頭のキー）
+  deepEqual(parsed, validate(raw()).snapshot);
+  equal(Object.keys(parsed.rates)[0], 'USD');
+  // 古い日付だけの時は、その中の最も新しい日付
+  const older = S.parseStoredSnapshot({
+    ...base,
+    rates: { JPY: { rate: 150, date: '2026-11-20' }, KRW: { rate: 1400, date: '2026-11-25' } },
+  });
+  deepEqual(older.rates.USD, { rate: 1, date: '2026-11-25' });
+});
+
+test('parseStoredSnapshot：USD の値が 1 でない保存済みの値は null（0・2・文字列・NaN・負・1.0000001）', () => {
+  const base = stored();
+  for (const bad of [0, 2, 999, -1, NaN, '1', null, 1.0000001, 0.9999999, Infinity]) {
+    equal(S.parseStoredSnapshot({ ...base, rates: { ...base.rates, USD: { rate: bad, date: TODAY } } }), null, String(bad));
+  }
+  // 1 のものは通る・USD の日付が壊れていたら null
+  ok(S.parseStoredSnapshot({ ...base, rates: { ...base.rates, USD: { rate: 1, date: '2026-12-01' } } }));
+  equal(S.parseStoredSnapshot({ ...base, rates: { ...base.rates, USD: { rate: 1, date: 'x' } } }), null);
+  equal(S.parseStoredSnapshot({ ...base, rates: { ...base.rates, USD: null } }), null);
+});
+
+test('parseStoredSnapshot：USD 以外が1つも無い（空・USD だけ）は null（validateSnapshot の「残りが USD だけ」と同じ）', () => {
+  const base = stored();
+  equal(S.parseStoredSnapshot({ ...base, rates: {} }), null);
+  equal(S.parseStoredSnapshot({ ...base, rates: { USD: { rate: 1, date: TODAY } } }), null);
+});
+
+test('parseStoredSnapshot：isKnownCurrency は省略できる（省略時は表に無い通貨を残す）・渡した時だけ落とす（suspect からも外す）', () => {
+  const base = stored({
+    rates: { USD: { rate: 1, date: TODAY }, JPY: { rate: 150, date: TODAY }, XYZ: { rate: 2, date: TODAY }, KRW: { rate: 1400, date: TODAY } },
+    suspect: ['JPY', 'XYZ'],
+  });
+  const kept = S.parseStoredSnapshot(base);
+  deepEqual(Object.keys(kept.rates).sort(), ['JPY', 'KRW', 'USD', 'XYZ']); // 省略：残す
+  deepEqual(kept.suspect, ['JPY', 'XYZ']);
+  const known = new Set(['JPY', 'KRW']);
+  const dropped = S.parseStoredSnapshot(base, { isKnownCurrency: (c) => known.has(c) });
+  deepEqual(Object.keys(dropped.rates).sort(), ['JPY', 'KRW', 'USD']); // 渡した：落とす（USD は常に残る）
+  deepEqual(dropped.suspect, ['JPY']);
+  // 渡しても USD の規則・形の検査は同じ（壊れた値は null）
+  equal(S.parseStoredSnapshot({ ...base, rates: { ...base.rates, KRW: { rate: 0, date: TODAY } } }, { isKnownCurrency: () => true }), null);
+  // 表に無い通貨だけが残る場合は null（USD 以外が無い）
+  equal(S.parseStoredSnapshot({ ...base, rates: { USD: { rate: 1, date: TODAY }, XYZ: { rate: 2, date: TODAY } } }, { isKnownCurrency: () => false }), null);
+  // options が null でも例外を投げない
+  ok(S.parseStoredSnapshot(base, null));
+});
+
+// ---- 値の大きさ（現実の範囲） ----------------------------------------------------------------------------------------------
+
+test('validateSnapshot：現実の範囲（1e-7〜1e7）の外の値は、その通貨だけ落とす（1e308・5e-324・1e-320）', () => {
+  const r = validate(
+    raw({
+      rates: {
+        JPY: { rate: 150, date: TODAY },
+        KRW: { rate: 1e308, date: TODAY },
+        TWD: { rate: 5e-324, date: TODAY },
+        THB: { rate: 1e-320, date: TODAY },
+        EUR: { rate: Number.MAX_VALUE, date: TODAY },
+        GBP: { rate: 1e7 * 1.0000001, date: TODAY },
+        CAD: { rate: 1e-7 / 1.0000001, date: TODAY },
+      },
+    }),
+  );
+  ok(r.ok);
+  deepEqual(Object.keys(r.snapshot.rates).sort(), ['JPY', 'USD']);
+  deepEqual([...r.dropped].sort(), ['CAD', 'EUR', 'GBP', 'KRW', 'THB', 'TWD']);
+});
+
+test('validateSnapshot：範囲の両端（1e-7・1e7）は通す', () => {
+  const r = validate(raw({ rates: { JPY: { rate: 1e7, date: TODAY }, KRW: { rate: 1e-7, date: TODAY } } }));
+  ok(r.ok);
+  deepEqual(Object.keys(r.snapshot.rates).sort(), ['JPY', 'KRW', 'USD']);
+  deepEqual(r.dropped, []);
+  // 全部が範囲の外なら残りが USD だけ＝invalid
+  deepEqual(validate(raw({ rates: { JPY: { rate: 1e308, date: TODAY } } })), { ok: false, error: 'invalid' });
+});
+
+test('parseStoredSnapshot：範囲の外の値（1e308・5e-324・1e-320）を含む保存済みの値は null', () => {
+  const base = stored();
+  for (const bad of [1e308, 5e-324, 1e-320, 1e7 * 1.0000001, 1e-7 / 1.0000001]) {
+    equal(S.parseStoredSnapshot({ ...base, rates: { ...base.rates, JPY: { rate: bad, date: TODAY } } }), null, String(bad));
+  }
+  // 両端は通る
+  ok(S.parseStoredSnapshot({ ...base, rates: { ...base.rates, JPY: { rate: 1e7, date: TODAY }, KRW: { rate: 1e-7, date: TODAY } } }));
+});
+
+test('crossRate・pairFromSnapshot：結果がクロスレートの範囲（1e-9〜1e9）の外なら null・桁違いの保存値は使わない', () => {
+  const snap = (jpy, krw) => ({
+    ...validate(raw()).snapshot,
+    rates: { USD: { rate: 1, date: TODAY }, JPY: { rate: jpy, date: TODAY }, KRW: { rate: krw, date: TODAY } },
+  });
+  // 1e7 / 1e-7 = 1e14（範囲の外）・逆は 1e-14
+  equal(S.crossRate(snap(1e7, 1e-7), 'KRW', 'JPY'), null);
+  equal(S.crossRate(snap(1e7, 1e-7), 'JPY', 'KRW'), null);
+  equal(S.pairFromSnapshot(snap(1e7, 1e-7), 'KRW', 'JPY'), null);
+  // 範囲の内側（1e-3 → 1e7 は 1e10 で外・1e5 → 1e-3 は 1e-8 で内）
+  equal(S.crossRate(snap(1e7, 1e-3), 'KRW', 'JPY'), null); // 1e10
+  equal(S.crossRate(snap(1e-3, 1e5), 'KRW', 'JPY'), 1e-3 / 1e5); // 1e-8（範囲の内）
+  // 桁違いの値が保存されていても（USD 基準の範囲の外）使わない
+  const huge = { ...validate(raw()).snapshot, rates: { USD: { rate: 1, date: TODAY }, JPY: { rate: 1e308, date: TODAY }, KRW: { rate: 1400, date: TODAY } } };
+  equal(S.crossRate(huge, 'USD', 'JPY'), null);
+  equal(S.crossRate(huge, 'KRW', 'JPY'), null);
+  const tiny = { ...huge, rates: { ...huge.rates, JPY: { rate: 5e-324, date: TODAY } } };
+  equal(S.crossRate(tiny, 'USD', 'JPY'), null);
+  // 範囲の判定の道具
+  equal(S.isCrossRateInRange(1e9), true);
+  equal(S.isCrossRateInRange(1e-9), true);
+  equal(S.isCrossRateInRange(1e9 * 1.000001), false);
+  equal(S.isCrossRateInRange(1e-9 / 1.000001), false);
+  for (const v of [0, -1, NaN, Infinity, '1', null, undefined]) equal(S.isCrossRateInRange(v), false, String(v));
+});
+
+// ---- 模擬の出所（allowMock） -----------------------------------------------------------------------------------------------
+
+test('validateSnapshot：模擬の出所は allowMock が真の時だけ通す（省略時・偽は invalid。provider も via も）', () => {
+  for (const over of [{ provider: 'mock' }, { via: 'mock' }, { provider: 'mock', via: 'mock' }]) {
+    deepEqual(validate(raw(over)), { ok: false, error: 'invalid' }, JSON.stringify(over)); // 省略
+    deepEqual(validate(raw(over), { allowMock: false }), { ok: false, error: 'invalid' }, JSON.stringify(over));
+    const allowed = validate(raw(over), { allowMock: true });
+    ok(allowed.ok, JSON.stringify(over));
+    equal(allowed.snapshot.provider, over.provider ?? 'frankfurter');
+    equal(allowed.snapshot.via, over.via ?? 'relay');
+  }
+  // 模擬でない出所は allowMock に依らず通る
+  equal(validate(raw(), { allowMock: false }).ok, true);
+  equal(validate(raw({ provider: 'ecb', via: 'direct' })).ok, true);
+  // allowMock は真（true）だけ：1・'true' では通さない
+  for (const v of [1, 'true', {}]) deepEqual(validate(raw({ provider: 'mock' }), { allowMock: v }), { ok: false, error: 'invalid' });
+});
+
+// ---- 急変の境目（10進で正確な値で固定） --------------------------------------------------------------------------------------
+
+test('急変の式は |新−旧| > しきい値 × 旧：10進で正確な値（100→130・1000→1300・200→260・100→70）はちょうど30%で急変でない', () => {
+  for (const [prev, next] of [[100, 130], [1000, 1300], [200, 260], [100, 70], [10, 13], [50, 65]]) {
+    equal(S.exceedsSurgeThreshold(prev, next), false, `${prev}→${next}`);
+  }
+  for (const [prev, next] of [[100, 131], [1000, 1301], [200, 261], [100, 69], [10, 6.9]]) {
+    equal(S.exceedsSurgeThreshold(prev, next), true, `${prev}→${next}`);
+  }
+});

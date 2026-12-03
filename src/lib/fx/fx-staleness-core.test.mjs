@@ -3,7 +3,7 @@
  * 境目の数値（36時間・5日・7日・14日）は、設定の値ではなく設計書の値をここに直接書いて固定する
  * （設定を変えたら、このテストが落ちて気づける）。**ちょうどは軽い方の状態**。
  */
-import { equal } from 'node:assert/strict';
+import { equal, ok } from 'node:assert/strict';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
@@ -74,8 +74,50 @@ test('値が無い・読めない時は unavailable', () => {
   equal(S.fxStaleness(ago(0), TODAY, new Date(NaN)), 'unavailable');
 });
 
-test('端末の時計のずれ：取得日時が未来でも古くはならない（fresh のまま）', () => {
-  equal(S.fxStaleness(iso(NOW.getTime() + 3 * DAY), TODAY, NOW), 'fresh');
+// 時計のずれの許容の幅：設定の値ではなく、決めた値（6時間）をここに直接書いて固定する（config/fx.test.mjs も同じ値を見る）
+const TOLERANCE = 6 * HOUR;
+
+test('未来の取得日時：幅（6時間）の内側は古さ 0 のまま fresh・ちょうどの幅も fresh・1ミリ秒でも超えたら needs_confirmation', () => {
+  equal(S.fxStaleness(iso(NOW.getTime() + 1), TODAY, NOW), 'fresh');
+  equal(S.fxStaleness(iso(NOW.getTime() + 1 * HOUR), TODAY, NOW), 'fresh');
+  equal(S.fxStaleness(iso(NOW.getTime() + TOLERANCE - 1), TODAY, NOW), 'fresh');
+  equal(S.fxStaleness(iso(NOW.getTime() + TOLERANCE), TODAY, NOW), 'fresh'); // 幅ちょうど
+  equal(S.fxStaleness(iso(NOW.getTime() + TOLERANCE + 1), TODAY, NOW), 'needs_confirmation'); // 幅 + 1ms
+  equal(S.fxStaleness(iso(NOW.getTime() + 3 * DAY), TODAY, NOW), 'needs_confirmation');
+});
+
+test('端末の時計を戻した時：保存済みの値は 1日・30日・365日 戻すと fresh のままにならない（needs_confirmation）', () => {
+  const fetchedAt = ago(1 * HOUR); // 正しい時計で取った1時間前の値
+  equal(S.fxStaleness(fetchedAt, TODAY, NOW), 'fresh');
+  for (const back of [1 * DAY, 30 * DAY, 365 * DAY]) {
+    const wrongNow = new Date(NOW.getTime() - back);
+    equal(S.fxStaleness(fetchedAt, TODAY, wrongNow), 'needs_confirmation', `${back / DAY}日戻した`);
+    // レート日付が戻した日の分に合っていても（取得日時だけが未来）同じ：取得日時の規則だけで needs_confirmation
+    equal(S.fxStaleness(fetchedAt, wrongNow.toISOString().slice(0, 10), wrongNow), 'needs_confirmation', `${back / DAY}日戻した（日付が今日）`);
+  }
+  // 戻した幅が許容の内側（5時間）なら今までどおり fresh
+  equal(S.fxStaleness(fetchedAt, TODAY, new Date(NOW.getTime() - 5 * HOUR)), 'fresh');
+});
+
+test('2099 年の取得日時（壊れた値）は、何年たっても fresh・stale にならない（今を 2030 年にしても同じ）', () => {
+  for (const now of [NOW, new Date('2030-06-01T00:00:00.000Z'), new Date('2098-12-31T00:00:00.000Z')]) {
+    const r = S.fxStaleness('2099-01-01T00:00:00Z', '2026-12-03', now);
+    ok(r !== 'fresh' && r !== 'stale', `${now.toISOString()} → ${r}`);
+  }
+});
+
+test('未来のレート日付：今日の翌日までは今までどおり・明後日以降は needs_confirmation', () => {
+  equal(S.fxStaleness(ago(0), '2026-12-04', NOW), 'fresh'); // 翌日（許す日数ちょうど）
+  equal(S.fxStaleness(ago(0), '2026-12-05', NOW), 'needs_confirmation'); // 明後日
+  equal(S.fxStaleness(ago(0), '2099-01-01', NOW), 'needs_confirmation');
+  // UTC の日付で数える：23:59:59 の翌日と、その翌日
+  const late = new Date('2026-12-03T23:59:59.000Z');
+  equal(S.fxStaleness(iso(late.getTime()), '2026-12-04', late), 'fresh');
+  equal(S.fxStaleness(iso(late.getTime()), '2026-12-05', late), 'needs_confirmation');
+  // 取得が新しい（2時間前）時の未来のレート日付は needs_confirmation。14日超の取得は unavailable が先（上から順）
+  equal(S.fxStaleness(ago(2 * HOUR), '2026-12-05', NOW), 'needs_confirmation');
+  equal(S.fxStaleness(ago(14 * DAY + 1), '2026-12-05', NOW), 'unavailable');
+  equal(S.fxStaleness(ago(14 * DAY), '2026-12-05', NOW), 'needs_confirmation');
 });
 
 test('時刻帯つきの ISO（+09:00）も同じ瞬間として読む', () => {

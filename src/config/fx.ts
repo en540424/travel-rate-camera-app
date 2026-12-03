@@ -13,12 +13,21 @@ export type FxSourceKind = 'relay' | 'frankfurter_direct' | 'mock';
 declare const __DEV__: boolean | undefined;
 
 /**
+ * 出所の決め方（純粋関数。`FX_SOURCE` はこれに `__DEV__` を渡した結果）。
+ * - `true`（開発）：`mock`（固定の値を返す。通信しない）
+ * - `false`・未定義・`true` 以外のすべて：自社の中継 `relay`（開発かどうかが分からない時に模擬へ倒さない）
+ */
+export function fxSourceFor(isDev: boolean | undefined): FxSourceKind {
+  return isDev === true ? 'mock' : 'relay';
+}
+
+/**
  * Build で選ぶ出所（§4-6）。実行中に切り替えない・失敗した時に別の出所へ落ちない。
  * - 開発（`__DEV__`）：`mock`（固定の値を返す。通信しない）
  * - それ以外：自社の中継。中継の URL が空の間は `unconfigured`（取得の失敗）になり、通信しない（HX-2 の確定まで）
  * `__DEV__` が無い環境（`node --test`）では開発として扱わない。
  */
-export const FX_SOURCE: FxSourceKind = typeof __DEV__ !== 'undefined' && __DEV__ ? 'mock' : 'relay';
+export const FX_SOURCE: FxSourceKind = fxSourceFor(typeof __DEV__ !== 'undefined' ? __DEV__ : undefined);
 
 /** 自社の中継の `GET /v1/fx/latest` の URL。**空＝未設定**（値は HX-2 の確定と W-11 の後。ここへ本番の値を推測で書かない） */
 export const FX_RELAY_URL = '';
@@ -58,13 +67,41 @@ export const FX_VALIDATION = {
   rateDateMaxFutureDays: 1,
   /** レート日付は今日から何日前までを有効とするか（30日より前は落とす） */
   rateDateMaxAgeDays: 30,
+  /**
+   * 取得日時（`fetchedAt`）・受け取り日時（`receivedAt`）が端末の今より先でも許す幅（6時間。ちょうどは許す）。
+   * - 理由：出所（中継・Frankfurter）の時刻と端末の時刻は数分〜数十分ずれ得る。時刻を手で合わせている端末で時刻帯を
+   *   間違えると、数時間（日本から見て UTC は9時間など）ずれる。この幅の内側は「古さ 0」として今までどおり扱う
+   * - 幅より先：新しい取得は `invalid`（捨てる。最後の成功を上書きしない）。保存済みの値・旅行の行は捨てずに、
+   *   古さを `needs_confirmation`（既定は使わない・利用者が確かめれば使える）にする（`fresh` にしない）。
+   *   端末の時計を戻した時に正常な値が `fresh` のまま居座る・未来の取得日時の値が期限なしで使われ続けるのを防ぐ
+   * - 幅を大きくするほど、時計のずれを `fresh` と読む窓が広がる（6時間なら最大でも 36 時間 + 6 時間）
+   */
+  futureToleranceMs: 6 * HOUR_MS,
+} as const;
+
+/**
+ * 値の大きさの現実の範囲（両端を含む。この外は落とす／「値なし」）。`NaN`・無限・0 以下は範囲の前に落ちる。
+ * - `perUsd*`：USD 基準で、1 通貨単位あたりの値（`rates[code].rate`）。最も弱い通貨（1 USD あたり 数万〜百万単位：
+ *   VND・IRR・LBP など）にも、最も強い通貨（1 USD あたり 0.3 前後：KWD・BHD）にも、桁で 10〜100 倍以上の余裕を持たせた
+ *   1e-7〜1e7。桁違いの値（`1e308`・`5e-324`・`1e-320` など、割り算で無限・0 になる値）を通さないための外枠
+ * - `cross*`：クロスレート（1 L あたりの H）。最も強い通貨 → 最も弱い通貨で 3e6 前後・逆で 3e-7 前後なので、
+ *   余裕を持たせて 1e-9〜1e9。旅行の自動の値（`auto_rate`）の読み出し（`readAutoRate`）と `crossRate` が使う
+ */
+export const FX_RATE_RANGE = {
+  perUsdMin: 1e-7,
+  perUsdMax: 1e7,
+  crossMin: 1e-9,
+  crossMax: 1e9,
 } as const;
 
 /** 取得の契機と間隔（§4-9）。通信は Pro 以上・同意済み・決まった契機だけ */
 export const FX_SCHEDULE = {
   /** `create`・`manual`：キャッシュ（スナップショットの `receivedAt`）からこの時間が過ぎるまでは通信しない（1時間） */
   cacheMinAgeMs: 1 * HOUR_MS,
-  /** `manual`：最後の試みからこの時間（60秒）は通信しない（連打の防止） */
+  /**
+   * `create`・`manual`：最後の試みからこの時間（60秒）は通信しない（連打の防止。失敗が続く間もキャッシュは古いままなので、
+   * この間隔が無いと `create` が失敗のたびに連続で通信する）
+   */
   manualMinGapMs: 60 * 1000,
   /** `launch`・`foreground`：最後の成功からこの時間（12時間）が過ぎるまでは通信しない */
   periodicMinAgeMs: 12 * HOUR_MS,

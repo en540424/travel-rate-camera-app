@@ -81,6 +81,22 @@ test('readAutoRate：5つが全部有効な時だけ値を返し、1つでも欠
   equal(T.readAutoRate({ ...full, auto_rate_provider: 'ecb' }).provider, 'ecb');
 });
 
+test('readAutoRate：クロスレートとして現実の範囲（1e-9〜1e9）の外は値なし（1e308・5e-324・1e-320）', () => {
+  const full = autoTrip();
+  for (const bad of [1e308, Number.MAX_VALUE, 5e-324, 1e-320, 1e9 * 1.000001, 1e-9 / 1.000001]) {
+    equal(T.readAutoRate({ ...full, auto_rate: bad }), null, String(bad));
+  }
+  // 範囲の両端・日常の値は通る
+  for (const good of [1e9, 1e-9, 0.0109, 152.5, 1400]) equal(T.readAutoRate({ ...full, auto_rate: good }).rate, good, String(good));
+  // resolveTripRate の経由でも：桁違いの値は R4（値なし・rate 0・unavailable）になり、使われない
+  for (const bad of [1e308, 5e-324, 1e-320]) {
+    const r = resolve(autoTrip({ auto_rate: bad }), true);
+    equal(r.rate, 0, String(bad));
+    equal(r.staleness, 'unavailable');
+    deepEqual(r.provenance, AUTO_NULL);
+  }
+});
+
 test('fallbackRateForResolved：予備に落ちるのは mode が manual の時だけ', () => {
   equal(T.fallbackRateForResolved({ mode: 'manual' }, 150), 150);
   equal(T.fallbackRateForResolved({ mode: 'manual' }, undefined), undefined);
@@ -220,6 +236,54 @@ test('R5 古さの境目：36時間・5日・7日・14日（ちょうどは軽�
   // 0 の時も provenance は auto の値のまま（R5。日付などを表示に使える）
   equal(at(8 * DAY, false).provenance.date, TODAY);
   equal(at(8 * DAY, false).provenance.source, 'auto');
+});
+
+test('R5 staleConfirmed は true だけが「確かめた」：1・"true"・"false"・{}・[] などでは needs_confirmation の値を使わない', () => {
+  const trip = autoTrip({ auto_rate_fetched_at: ago(8 * DAY) }); // 7日超 → needs_confirmation
+  equal(resolve(trip, true).rate, 152.5);
+  equal(resolve(trip, true).staleness, 'needs_confirmation');
+  for (const notConfirmed of [false, 1, 'true', 'false', '', 0, null, undefined, {}, [], [true], 'yes', NaN]) {
+    const r = resolve(trip, notConfirmed);
+    equal(r.rate, 0, `staleConfirmed=${JSON.stringify(notConfirmed)}`);
+    equal(r.staleness, 'needs_confirmation');
+    equal(r.provenance.source, 'auto'); // 日付などは表示に使える
+  }
+  // fresh・stale は staleConfirmed に依らず使う（確認が要るのは needs_confirmation だけ）
+  for (const v of [false, 1, 'true', undefined]) {
+    equal(resolve(autoTrip(), v).rate, 152.5);
+    equal(resolve(autoTrip({ auto_rate_fetched_at: ago(40 * HOUR) }), v).rate, 152.5);
+  }
+  // 14日超（unavailable）は true でも使わない
+  equal(resolve(autoTrip({ auto_rate_fetched_at: ago(15 * DAY) }), true).rate, 0);
+});
+
+test('R5 未来の取得日時・レート日付：fresh・stale にならず、staleConfirmed の時だけ使える（fxStaleness と同じ結果）', () => {
+  const TOL = 6 * HOUR;
+  const future = (ms) => new Date(NOW.getTime() + ms).toISOString();
+  // 幅の内側は今までどおり fresh
+  equal(resolve(autoTrip({ auto_rate_fetched_at: future(TOL) })).staleness, 'fresh');
+  equal(resolve(autoTrip({ auto_rate_fetched_at: future(TOL) })).rate, 152.5);
+  // 幅 + 1ms・再現の値（2099 年）：needs_confirmation・既定では使わない・確かめたら使う
+  for (const at of [future(TOL + 1), '2099-01-01T00:00:00Z', future(365 * DAY)]) {
+    const r = resolve(autoTrip({ auto_rate_fetched_at: at }), false);
+    equal(r.staleness, 'needs_confirmation', at);
+    equal(r.rate, 0, at);
+    equal(resolve(autoTrip({ auto_rate_fetched_at: at }), true).rate, 152.5, at);
+  }
+  // レート日付が翌日の先
+  equal(resolve(autoTrip({ auto_rate_date: '2026-12-04' })).staleness, 'fresh');
+  equal(resolve(autoTrip({ auto_rate_date: '2026-12-05' })).staleness, 'needs_confirmation');
+  equal(resolve(autoTrip({ auto_rate_date: '2026-12-05' }), false).rate, 0);
+  equal(resolve(autoTrip({ auto_rate_date: '2026-12-05' }), true).rate, 152.5);
+  // 端末の時計を戻した時（1日・30日・365日）：1時間前に取った値が fresh のまま居座らない
+  const trip = autoTrip({ auto_rate_fetched_at: ago(1 * HOUR) });
+  for (const back of [1 * DAY, 30 * DAY, 365 * DAY]) {
+    const wrongNow = new Date(NOW.getTime() - back);
+    const r = resolve(trip, false, wrongNow);
+    equal(r.staleness, 'needs_confirmation', `${back / DAY}日戻した`);
+    equal(r.rate, 0);
+    equal(resolve(trip, true, wrongNow).rate, 152.5);
+  }
 });
 
 test('R5 でも 無料版でも通信なしでも同じ：resolveTripRate は now と引数だけで決まる（純粋）', () => {
@@ -452,10 +516,10 @@ test('静的：config/fx.ts は import を持たない（§4-11）', () => {
   equal(/^\s*import\s/m.test(src), false);
 });
 
-test('静的：間隔・しきい値の数値は config/fx.ts にだけある（core に 36・14・0.3・12 時間・60 秒の直書きが無い）', () => {
+test('静的：間隔・しきい値・値の範囲の数値は config/fx.ts にだけある（core に 36・14・0.3・12 時間・60 秒・1e-7 などの直書きが無い）', () => {
   for (const file of CORE_FILES) {
     const src = stripComments(fs.readFileSync(new URL(file, FX_DIR), 'utf8'));
-    for (const re of [/\b36\b/, /\b14\b/, /\b0\.3\b/, /\b0\.30\b/, /\b3600\b/, /\b60\s*\*\s*1000\b/, /\b24\s*\*\s*60\b/, /\b86400000\b/]) {
+    for (const re of [/\b36\b/, /\b14\b/, /\b0\.3\b/, /\b0\.30\b/, /\b3600\b/, /\b60\s*\*\s*1000\b/, /\b24\s*\*\s*60\b/, /\b86400000\b/, /\b1e-?\d+\b/i, /\b6\s*\*\s*(HOUR|3600)/]) {
       equal(re.test(src), false, `${file} に ${re}`);
     }
   }

@@ -3,13 +3,18 @@
  *
  * 判定は上から順（最初に当たったものを使う）：
  *   unavailable        値が無い・読めない、または `age > 14日`
- *   needs_confirmation `age > 7日`
+ *   needs_confirmation `age > 7日`、または**未来**（下）
  *   stale              `age > 36時間`、または `dateAge > 5日`
  *   fresh              それ以外
  * `age` ＝ `now − fetchedAt`、`dateAge` ＝ 端末の UTC の今日 − レート日付（日数）。
  * **境目ちょうどは軽い方の状態**（「より大きい」だけが重くなる）。数値は `config/fx.ts`。
+ *
+ * **未来の値**（端末の時計のずれ・時計を戻した跡・壊れた値）は `fresh` にしない：
+ *   `fetchedAt` が `now` より `FX_VALIDATION.futureToleranceMs` を超えて先、または
+ *   レート日付が UTC の今日より `rateDateMaxFutureDays` を超えて先 → `needs_confirmation`
+ *   （既定は使わない。利用者が確かめれば使える）。幅の内側の未来は古さ 0 として今までどおり
  */
-import { FX_STALENESS, FX_TIME } from '../../config/fx';
+import { FX_STALENESS, FX_TIME, FX_VALIDATION } from '../../config/fx';
 
 export type FxStaleness = 'fresh' | 'stale' | 'needs_confirmation' | 'unavailable';
 
@@ -54,19 +59,28 @@ export function rateDateAgeDays(rateDate: unknown, now: Date): number | null {
 
 /**
  * 値の古さ。`fetchedAt`・`rateDate` のどちらかが無い・読めない時は `unavailable`（値が無いのと同じ）。
- * `fetchedAt` が `now` より未来（端末の時計のずれ）の時は `age` を 0 として扱う（古くはならない）。
+ * 未来の値の扱いは冒頭のとおり：幅（`FX_VALIDATION.futureToleranceMs`・`rateDateMaxFutureDays`）の内側は `age` を 0 として
+ * 扱い（古くはならない）、幅を超えて先なら `needs_confirmation`。
  */
 export function fxStaleness(
   fetchedAt: string | null | undefined,
   rateDate: string | null | undefined,
   now: Date,
 ): FxStaleness {
+  if (!(now instanceof Date)) return 'unavailable';
+  const nowMs = now.getTime();
   const fetchedMs = isoInstantToMs(fetchedAt);
   const dateAge = rateDateAgeDays(rateDate, now);
-  const nowMs = now.getTime();
   if (fetchedMs === null || dateAge === null || !Number.isFinite(nowMs)) return 'unavailable';
   const age = Math.max(0, nowMs - fetchedMs);
   if (age > FX_STALENESS.unavailableAfterMs) return 'unavailable';
+  // 未来の値：時計のずれの許容の幅（取得日時）・今日の翌日まで（レート日付）を超えて先なら、fresh にしない
+  if (
+    fetchedMs - nowMs > FX_VALIDATION.futureToleranceMs ||
+    dateAge < -FX_VALIDATION.rateDateMaxFutureDays
+  ) {
+    return 'needs_confirmation';
+  }
   if (age > FX_STALENESS.needsConfirmationAfterMs) return 'needs_confirmation';
   if (age > FX_STALENESS.staleAfterMs || dateAge > FX_STALENESS.staleRateDateDays) return 'stale';
   return 'fresh';

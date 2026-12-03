@@ -2,7 +2,8 @@
  * 為替の取得の契機の判定と、失敗の間隔（W-06・設計書 §4-9・§4-10）。純粋関数。react-native・expo・辞書を import しない。
  *
  * **更新はアプリを開いている時だけ**（背景の取得は使わない）。通信してよいのは次の契機だけ（INV-09・INV-10）：
- *   create             Pro 以上・同意あり・キャッシュの `receivedAt` から1時間以上
+ *   create             Pro 以上・同意あり・キャッシュの `receivedAt` から1時間以上・最後の試みから60秒以上
+ *                      （失敗が続く間はキャッシュが古いままなので、60秒の間隔が無いと失敗のたびに連続で通信する）
  *   manual             Pro 以上・同意あり・キャッシュから1時間以上・最後の試みから60秒以上
  *   launch/foreground  Pro+・同意あり・`periodicUpdate`・使用中の旅行が自動（R4・R5）・最後の成功から12時間以上・
  *                      `nextAutoAttemptAt` を過ぎた
@@ -35,13 +36,14 @@ export type FxState = {
   nextAutoAttemptAt: string | null;
 };
 
-export const INITIAL_FX_STATE: FxState = {
+/** 状態の初期値。**凍結してある**（共有の値を書き換えて全体を壊さない。更新は `stateAfter*` が新しいオブジェクトで返す） */
+export const INITIAL_FX_STATE: Readonly<FxState> = Object.freeze({
   lastAttemptAt: null,
   lastSuccessAt: null,
   lastError: null,
   consecutiveFailures: 0,
   nextAutoAttemptAt: null,
-};
+});
 
 export type ShouldFetchContext = {
   tier: PlanTier;
@@ -78,8 +80,11 @@ function elapsedAtLeast(since: string | null | undefined, minMs: number, nowMs: 
  * 通信の呼び出し側（`fx-service`）はこの関数が真の時だけ `FxSource.fetchLatest` を呼ぶ。
  */
 export function shouldFetch(trigger: FxTrigger, ctx: ShouldFetchContext): boolean {
-  const nowMs = ctx.now?.getTime();
-  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false;
+  // 例外を投げない：`ctx` が無い・`now` が Date でない・不正な Date の時は偽（通信しない側に倒す）
+  if (ctx === null || typeof ctx !== 'object') return false;
+  if (!(ctx.now instanceof Date)) return false;
+  const nowMs = ctx.now.getTime();
+  if (!Number.isFinite(nowMs)) return false;
   // 共通：Pro 以上・同意あり（無料版・未同意・設定なしはどの契機でも偽。INV-09）
   if (!isTierAtLeast(ctx.tier, 'pro')) return false;
   if (!hasFxConsent(ctx.settings)) return false;
@@ -89,7 +94,8 @@ export function shouldFetch(trigger: FxTrigger, ctx: ShouldFetchContext): boolea
 
   switch (trigger) {
     case 'create':
-      return cacheOld;
+      // 失敗が続く間も、`manual` と同じ最小の間隔（60秒）を掛ける（キャッシュが古いままでも連続で通信しない）
+      return cacheOld && elapsedAtLeast(state.lastAttemptAt, FX_SCHEDULE.manualMinGapMs, nowMs);
     case 'manual':
       return cacheOld && elapsedAtLeast(state.lastAttemptAt, FX_SCHEDULE.manualMinGapMs, nowMs);
     case 'launch':
@@ -117,24 +123,43 @@ export function failureBackoffHours(consecutiveFailures: number): number {
   return hours[Math.min(n - 1, hours.length - 1)];
 }
 
-/** 失敗の後の状態：`consecutiveFailures` を足し、`nextAutoAttemptAt = now + 間隔`（自動の契機だけに効く） */
+function isValidDate(value: unknown): value is Date {
+  return value instanceof Date && Number.isFinite(value.getTime());
+}
+
+/** 入力の状態をそのまま返す（オブジェクトでない時だけ初期値）。`now` が不正で時刻を作れない時の安全な形 */
+function unchangedState(state: FxState | null | undefined): FxState {
+  return state !== null && typeof state === 'object' ? state : INITIAL_FX_STATE;
+}
+
+/**
+ * 失敗の後の状態：`consecutiveFailures` を足し、`nextAutoAttemptAt = now + 間隔`（自動の契機だけに効く）。
+ * **例外を投げない**：`now` が不正な Date（時刻を作れない）の時は、入力の状態をそのまま返す（失敗を数えず、時刻も書かない）
+ */
 export function stateAfterFailure(state: FxState, error: FxFetchError, now: Date): FxState {
-  const consecutiveFailures = Math.max(0, Math.floor(state.consecutiveFailures) || 0) + 1;
-  const nextMs = now.getTime() + failureBackoffHours(consecutiveFailures) * FX_TIME.HOUR_MS;
+  if (!isValidDate(now)) return unchangedState(state);
+  const base = unchangedState(state);
+  const consecutiveFailures = Math.max(0, Math.floor(base.consecutiveFailures) || 0) + 1;
+  const next = new Date(now.getTime() + failureBackoffHours(consecutiveFailures) * FX_TIME.HOUR_MS);
+  if (!isValidDate(next)) return base; // 日付の範囲の端（時刻を ISO にできない）
   return {
-    ...state,
+    ...base,
     lastAttemptAt: now.toISOString(),
     lastError: error,
     consecutiveFailures,
-    nextAutoAttemptAt: new Date(nextMs).toISOString(),
+    nextAutoAttemptAt: next.toISOString(),
   };
 }
 
-/** 成功の後の状態：失敗の数を 0 に戻し、次の自動の試みの制限を外す */
+/**
+ * 成功の後の状態：失敗の数を 0 に戻し、次の自動の試みの制限を外す。
+ * **例外を投げない**：`now` が不正な Date の時は、入力の状態をそのまま返す
+ */
 export function stateAfterSuccess(state: FxState, now: Date): FxState {
+  if (!isValidDate(now)) return unchangedState(state);
   const iso = now.toISOString();
   return {
-    ...state,
+    ...unchangedState(state),
     lastAttemptAt: iso,
     lastSuccessAt: iso,
     lastError: null,

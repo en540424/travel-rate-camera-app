@@ -13,7 +13,7 @@
 import type { CurrencyCode } from '../../constants/currencies';
 import { normalizeHomeCurrency } from '../../utils/home-currency-core';
 import { fxStaleness, isoInstantToMs, ymdToUtcMs, type FxStaleness } from './fx-staleness-core';
-import { isFxCurrencyCode, isFxProvider, type FxProvider } from './fx-snapshot-core';
+import { isCrossRateInRange, isFxCurrencyCode, isFxProvider, type FxProvider } from './fx-snapshot-core';
 
 export type { FxStaleness } from './fx-staleness-core';
 
@@ -71,6 +71,8 @@ export type StoredAutoRate = {
 /**
  * 旅行の自動の値の6列を読む。**`auto_rate`・`auto_rate_local`・`auto_rate_home`・`auto_rate_date`・`auto_rate_fetched_at` が
  * すべて有効な時だけ**値を返し、1つでも欠ければ null（値なし）。出所は知らない値でも無効にしない（null＝出典なし）。
+ * `auto_rate` は有限で >0 に加えて、クロスレートとして現実の範囲（`FX_RATE_RANGE.crossMin〜crossMax`）の中だけ有効
+ * （`1e308`・`5e-324` のような桁違いの値は「値なし」）。
  * 組が旅行の今の（L・H）と同じかは見ない（`resolveTripRate` の R4・R5 が見る）。
  */
 export function readAutoRate(
@@ -80,7 +82,7 @@ export function readAutoRate(
   >,
 ): StoredAutoRate | null {
   const { auto_rate: rate, auto_rate_local: local, auto_rate_home: home } = trip;
-  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) return null;
+  if (!isCrossRateInRange(rate)) return null;
   if (!isFxCurrencyCode(local) || !isFxCurrencyCode(home)) return null;
   if (ymdToUtcMs(trip.auto_rate_date) === null || isoInstantToMs(trip.auto_rate_fetched_at) === null) return null;
   return {
