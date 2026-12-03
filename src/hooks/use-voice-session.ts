@@ -12,6 +12,8 @@
  * - バックグラウンド：入力を止めて終える（バックグラウンドで録音しない。戻っても自動では再開しない）。
  *   inactive（通知センター・コントロールセンター・システムの確認）は送信を止めるだけで終えない
  * - 終わった（closed・error）・画面を離れた：取り込みを止め、接続を閉じ、古い接続の遅れた事象を捨てる（世代を進める）
+ * - 要求元の国・地域（2026-12-03）：中継の quota が `region.voice === 'unavailable'` の間は、始める前に（マイクの許可・トークンの交換・接続をせずに）
+ *   `region_unavailable` で終える（`voiceStartBlock`。RN の WebSocket は upgrade の 451 を渡さないため、事前の quota だけが手がかり）
  * **実機での動作は未確認**（TEST_CHECKLIST #100〜#105）。
  */
 import { useCallback, useEffect, useReducer, useRef } from 'react';
@@ -19,7 +21,7 @@ import { AppState } from 'react-native';
 
 import { AI_VOICE_HALF_DUPLEX } from '@/config/ai-gateway';
 import type { AiGateway, VoiceConnection } from '@/lib/ai/ai-gateway-types';
-import { VOICE_IDLE, voiceReducer, type AiDirection, type VoiceServerMessage } from '@/lib/ai/ai-translation-core';
+import { VOICE_IDLE, voiceReducer, voiceStartBlock, type AiDirection, type AiRegionStatus, type VoiceServerMessage } from '@/lib/ai/ai-translation-core';
 import { createVoiceAudio, type VoiceAudio } from '@/lib/ai/voice-audio';
 import { DEFAULT_FRAME_MS, shouldForwardMic, UplinkPacer } from '@/lib/ai/voice-pcm-core';
 import { resumeDelayMs } from '@/lib/ai/voice-protocol-core';
@@ -27,10 +29,12 @@ import { resumeDelayMs } from '@/lib/ai/voice-protocol-core';
 /** 接続中・再接続中・終了中の端末の期限 */
 const PHASE_TIMEOUT_MS = 12_000;
 
-export function useVoiceSession({ gateway, direction, partnerLang, onQuota }: {
+export function useVoiceSession({ gateway, direction, partnerLang, voiceRegion, onQuota }: {
   gateway: AiGateway;
   direction: AiDirection;
   partnerLang: string;
+  /** 中継の quota の `region.voice`（無い・分からない時は undefined＝今までどおり始める） */
+  voiceRegion?: AiRegionStatus;
   onQuota: (m: Extract<VoiceServerMessage, { type: 'quota' }>) => void;
 }) {
   const [voice, dispatch] = useReducer(voiceReducer, VOICE_IDLE);
@@ -44,6 +48,7 @@ export function useVoiceSession({ gateway, direction, partnerLang, onQuota }: {
   const capturing = useRef(false);
   const foreground = useRef(AppState.currentState === 'active');
   const onQuotaRef = useRef(onQuota);
+  const voiceRegionRef = useRef(voiceRegion);
   // 接続の世代：古い接続の遅れた事象で今の状態を動かさない（閉じる時にも進める）
   const generation = useRef(0);
   useEffect(() => {
@@ -52,6 +57,9 @@ export function useVoiceSession({ gateway, direction, partnerLang, onQuota }: {
   useEffect(() => {
     onQuotaRef.current = onQuota;
   }, [onQuota]);
+  useEffect(() => {
+    voiceRegionRef.current = voiceRegion;
+  }, [voiceRegion]);
 
   const closeConn = useCallback(() => {
     generation.current += 1;
@@ -118,6 +126,13 @@ export function useVoiceSession({ gateway, direction, partnerLang, onQuota }: {
   const start = useCallback(async () => {
     const s = stateRef.current.phase;
     if (starting.current || (s !== 'idle' && s !== 'closed' && s !== 'error')) return;
+    // 今の場所では音声を提供できないと中継が答えている：マイクの許可・トークンの交換・接続をしない（利用者の声を送らない・無駄な通信をしない）
+    const blocked = voiceStartBlock(voiceRegionRef.current);
+    if (blocked) {
+      dispatch({ type: 'start' });
+      dispatch({ type: 'server', msg: { type: 'error', code: blocked } });
+      return;
+    }
     starting.current = true;
     try {
       // 模擬の中継（開発用）は音声の部品が無くても状態の確認だけできる

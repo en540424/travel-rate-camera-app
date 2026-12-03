@@ -91,7 +91,7 @@ test('AI翻訳の画面：中継が未設定（release）の間は入力・同�
   assert.match(src, /consent === false && offered &&/, '存在しない送信先への同意を求めない');
   assert.match(src, /editable=\{usable && offered\}/);
   assert.match(src, /disabled=\{!usable \|\| !textOffered \|\| busy \|\| n === 0\}/, '翻訳ボタン');
-  assert.match(src, /const textOffered = offered && textService !== false;/, '翻訳ボタンの textOffered は offered（中継の設定）を含む');
+  assert.match(src, /const textGate = textAvailability\(\{ offered, service: textService, region: textRegion \}\);\s*const textOffered = textGate\.canSend;/, '翻訳ボタンの textOffered は offered（中継の設定）・停止中・地域の外を含む（規則は core の textAvailability）');
   assert.match(src, /disabled=\{!usable \|\| !offered \|\| !voiceReady\}/, 'リアルタイム音声の開始');
 });
 

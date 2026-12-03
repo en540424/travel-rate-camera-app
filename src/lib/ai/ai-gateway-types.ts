@@ -5,12 +5,13 @@
  *
  * - テキスト：POST {base}/v1/text/translate  ヘッダ `Idempotency-Key`（再送は同じキー）
  *   本文 { text, source, target } → 200 { translation, quota } ／ 4xx・5xx { error: code, quota? }
- * - 残量：GET {base}/v1/quota → { quota }
+ * - 残量：GET {base}/v1/quota → { quota, services, region }（`region` は要求元の国・地域による機能ごとの可否。古い中継は返さない）
+ * - 要求元の国・地域（2026-12-03）：テキストの要求・音声の接続は、事業者の対応地域の外なら 451 `{ error: 'region_unavailable' }`（利用枠は減らない・再送しても直らない）
  * - 音声：WebSocket {base}/v1/voice?direction=&lang=  上りはPCM（バイナリ）、下りは訳の音声（バイナリ）と制御JSON（`VoiceServerMessage`）
  * - 本人認証：`POST {base}/v1/auth/session` で証拠（StoreKit の署名付き取引）を中継のトークンに換え、各要求に
  *   `Authorization: Bearer` と `x-app-user-id` を付ける（ai-auth-client.ts）。x-app-user-id だけでは中継が通さない。鍵はアプリに入れない
  */
-import type { AiErrorCode, AiQuota, TextTranslateRequest, VoiceServerMessage } from './ai-translation-core';
+import type { AiErrorCode, AiQuota, AiRegion, TextTranslateRequest, VoiceServerMessage } from './ai-translation-core';
 
 export type TextTranslateResult =
   | { ok: true; translation: string; quota: Partial<AiQuota> }
@@ -45,6 +46,7 @@ export type AiServices = { text?: boolean; voice?: boolean };
 export interface AiGateway {
   readonly kind: 'http' | 'mock' | 'unconfigured';
   translateText(req: TextTranslateRequest, idempotencyKey: string): Promise<TextTranslateResult>;
-  getQuota(): Promise<{ ok: true; quota: Partial<AiQuota>; services?: AiServices } | { ok: false; code: AiErrorCode }>;
+  /** `region`：今つないでいる回線の場所から見た機能ごとの可否。無い（古い中継・模擬）時は「分からない」として今までどおり動かす */
+  getQuota(): Promise<{ ok: true; quota: Partial<AiQuota>; services?: AiServices; region?: AiRegion } | { ok: false; code: AiErrorCode }>;
   openVoice(opts: VoiceOpenOptions, handlers: VoiceHandlers): Promise<VoiceConnection | { error: AiErrorCode }>;
 }

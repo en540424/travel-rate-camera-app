@@ -55,7 +55,7 @@ test('残量：サーバーの値を表示し、無ければ「確認中」。�
   assert.ok(!JA.test(C.formatDurationMs(750_000, tEn)), 'en に日本語（時間）');
 });
 
-const KNOWN = ['not_entitled', 'quota_exceeded', 'busy', 'budget_stop', 'provider_error', 'pending_link', 'resume_rejected', 'rate_limited', 'input_too_long', 'offline', 'unconfigured', 'consent_required', 'unsupported_language', 'translation_rejected'];
+const KNOWN = ['not_entitled', 'quota_exceeded', 'busy', 'budget_stop', 'provider_error', 'pending_link', 'resume_rejected', 'rate_limited', 'input_too_long', 'offline', 'unconfigured', 'consent_required', 'unsupported_language', 'translation_rejected', 'region_unavailable'];
 
 test('相手の言語：画面で選べる10言語だけを受け、完全一致で照合する（中継 src/api/languages.mjs と同じ一覧・2026-12-02）', () => {
   assert.deepEqual([...C.AI_PARTNER_LANGS], ['en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'vi', 'fr', 'de', 'es', 'it']);
@@ -74,8 +74,8 @@ test('相手の言語：画面で選べる10言語だけを受け、完全一致
   assert.equal(C.speechVoiceCode({ direction: 'to_ja', partnerLang: 'zh-Hans' }, false), 'ja');
 });
 
-test('エラー：対応していない言語・訳せない文は分かる案内で、送り直さない（有料の呼び出しを繰り返さない・2026-12-02）', () => {
-  for (const code of ['unsupported_language', 'translation_rejected']) {
+test('エラー：対応していない言語・訳せない文・地域の外は分かる案内で、送り直さない（有料の呼び出しを繰り返さない・2026-12-02・地域は 2026-12-03）', () => {
+  for (const code of ['unsupported_language', 'translation_rejected', 'region_unavailable']) {
     assert.equal(C.normalizeErrorCode(code), code);
     assert.equal(C.shouldRetryText(code, 0), false, `${code} は再試行しない`);
     assert.equal(C.keepIdempotencyKey(code), false, `${code} の後は新しいキー`);
@@ -275,6 +275,11 @@ test('code → ja の案内・回復の手段・再開できるかを全 code �
   },
   "translation_rejected": {
     "message": "この文章はAI翻訳で訳せませんでした。言い換えるか短くして試すか、通常の翻訳（端末内）をお使いください。",
+    "recovery": "use_device_translation",
+    "resumable": false
+  },
+  "region_unavailable": {
+    "message": "今いる国・地域では、AI翻訳を使えません（AIの提供元が対応していない地域のため）。通常の翻訳（端末内・無料）はそのまま使えます。利用回数は減っていません。",
     "recovery": "use_device_translation",
     "resumable": false
   },

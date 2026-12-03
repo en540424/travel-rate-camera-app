@@ -15,7 +15,7 @@
  */
 import { RESOLVED_AI_GATEWAY_URL } from '@/config/ai-gateway-resolved';
 import { DEV_PRO_PLUS_PREVIEW } from '@/config/feature-flags';
-import { normalizeErrorCode, type AiErrorCode, type AiQuota } from '@/lib/ai/ai-translation-core';
+import { normalizeErrorCode, regionFromJson, type AiErrorCode, type AiQuota } from '@/lib/ai/ai-translation-core';
 import { usePurchasesStore } from '@/stores/purchases-store';
 
 import { shouldReexchangeAfterDenied, shouldRefreshAfter } from './ai-auth-core';
@@ -124,7 +124,7 @@ function createHttpGateway(base: string): AiGateway {
       const r = a.response;
       if (!r) return { ok: false, code: 'offline' };
       if (r.status !== 200) return { ok: false, code: normalizeErrorCode(r.body.error) };
-      return { ok: true, quota: quotaFromJson(r.body.quota as Record<string, unknown>), services: servicesFromJson(r.body.services) };
+      return { ok: true, quota: quotaFromJson(r.body.quota as Record<string, unknown>), services: servicesFromJson(r.body.services), region: regionFromJson(r.body.region) };
     },
     async openVoice(opts, h) {
       const id = appUserId();

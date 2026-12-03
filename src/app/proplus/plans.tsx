@@ -173,6 +173,7 @@ export default function ProPlusPlansScreen() {
         <ThemedText style={styles.sectionLabel}>{t('proplusPlans.section.features')}</ThemedText>
         <ProPlusFeatureList features={features} />
         <ThemedText style={styles.note}>{t('proplusPlans.features.note')}</ThemedText>
+        <ThemedText style={styles.note}>{t('proplusPlans.features.regionNote')}</ThemedText>
 
         {/* 月額・年額（StoreKit の価格） */}
         <View style={styles.toggle}>

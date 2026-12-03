@@ -30,7 +30,7 @@ import { getAiGateway } from '@/lib/ai/ai-gateway-client';
 import { AI_SPEECH_IDLE, aiSpeechPressAction, aiSpeechReducer, isAiSpeechActive, type AiSpeechEvent } from '@/lib/ai/ai-speech-core';
 import {
   AI_PARTNER_LANGS, countChars, DEFAULT_TEXT_MAX_CHARS, describeAiError, describeClosedReason, describeVoiceIssue, formatDurationMs, formatQuota, languagePair, mergeQuota,
-  keepIdempotencyKey, shouldRecheckService, shouldRetryText, speechForResult, textRetryDelayMs, speechVoiceCode, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type VoicePhase,
+  keepIdempotencyKey, shouldRecheckService, shouldRetryText, speechForResult, textAvailability, textRetryDelayMs, speechVoiceCode, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type AiRegionStatus, type VoicePhase,
 } from '@/lib/ai/ai-translation-core';
 import { openExternalUrl } from '@/lib/proplus/device-services';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
@@ -71,9 +71,13 @@ export default function AiTranslateScreen() {
   const inFlightRef = useRef(false);
   // 中継が今テキストを提供できるか（`/v1/quota` の services.text）。false＝事業者が未設定・停止中。不明（undefined）は送って確かめる
   const [textService, setTextService] = useState<boolean | undefined>(undefined);
+  // 今つないでいる回線の場所から見た可否（`/v1/quota` の region。2026-12-03）。'unavailable'＝事業者の対応地域の外。分からない（undefined）・'available' は今までどおり。
+  // 旅行先から戻った後は、次に quota を読んだ時の値で上書きされる（古い値を残さない）
+  const [textRegion, setTextRegion] = useState<AiRegionStatus | undefined>(undefined);
+  const [voiceRegion, setVoiceRegion] = useState<AiRegionStatus | undefined>(undefined);
   const [quota, setQuota] = useState(UNKNOWN_QUOTA);
   const session = useVoiceSession({
-    gateway, direction, partnerLang: partner,
+    gateway, direction, partnerLang: partner, voiceRegion,
     onQuota: (m) => setQuota((q) => mergeQuota(q, { voiceRemainingMs: m.remaining_user_ms, periodEnd: m.period_end })),
   });
   const voice = session.voice;
@@ -111,6 +115,8 @@ export default function AiTranslateScreen() {
       if (!r.ok) return;
       setQuota((q) => mergeQuota(q, r.quota));
       setTextService(r.services?.text);
+      setTextRegion(r.region?.text);
+      setVoiceRegion(r.region?.voice);
     });
   }, [consent, usable, gateway]);
   useEffect(() => {
@@ -207,8 +213,9 @@ export default function AiTranslateScreen() {
   const voiceActive = voice.phase === 'active' || voice.phase === 'connecting' || voice.phase === 'reconnecting' || voice.phase === 'draining';
   const n = countChars(text.trim());
   const speaking = isAiSpeechActive(speech);
-  // テキストを送れるか：中継が設定済みで、中継が「テキストは提供できない」と答えていない
-  const textOffered = offered && textService !== false;
+  // テキストを送れるか：中継が設定済みで、中継が「テキストは提供できない」「今の場所では使えない」と答えていない（規則は textAvailability）
+  const textGate = textAvailability({ offered, service: textService, region: textRegion });
+  const textOffered = textGate.canSend;
 
   return (
     <>
@@ -253,7 +260,8 @@ export default function AiTranslateScreen() {
         // 入力中の文を見ながら打てるように、数行の高さを取る（長い時は欄の中で送る）
         inputStyle={{ minHeight: 96, maxHeight: 200, textAlignVertical: 'top' }}
       />
-      {offered && textService === false && <Notice>{t('aiTranslate.text.serviceUnavailable')}</Notice>}
+      {textGate.notice === 'region' && <Notice>{t('aiTranslate.text.regionUnavailable')}</Notice>}
+      {textGate.notice === 'service' && <Notice>{t('aiTranslate.text.serviceUnavailable')}</Notice>}
       <PrimaryButton title={t('aiTranslate.text.translate')} onPress={() => { Keyboard.dismiss(); void translate(); }} loading={busy} disabled={!usable || !textOffered || busy || n === 0} />
       {busy && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('aiTranslate.text.translating')}</ThemedText>}
       {result && (

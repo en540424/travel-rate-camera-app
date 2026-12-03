@@ -108,6 +108,49 @@ export type AiQuota = {
 
 export const UNKNOWN_QUOTA: AiQuota = { textRemaining: null, textLimit: null, voiceRemainingMs: null, voiceLimitMs: null, periodEnd: null, trial: false };
 
+// ── 要求元の国・地域（中継の `GET /v1/quota` の `region`。2026-12-03） ──
+
+/**
+ * 今つないでいる回線の場所（IP からの推定）から見た、その機能の可否。住んでいる国・ストアの国ではない（旅行先で使えなくなる・戻ると使える）。
+ * 中継は 'available'／'unavailable' の2つだけを返す。欄が無い（古い中継・模擬）・形が違う時は undefined＝分からない
+ */
+export type AiRegionStatus = 'available' | 'unavailable';
+export type AiRegion = { text?: AiRegionStatus; voice?: AiRegionStatus };
+
+/** `quota` 応答の `region` を読む。欄が無い・null・配列・形が違う値は、その機能を「分からない」（undefined）にする（作り話の値を足さない） */
+export function regionFromJson(v: unknown): AiRegion {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { text: undefined, voice: undefined };
+  const o = v as Record<string, unknown>;
+  const status = (x: unknown): AiRegionStatus | undefined => (x === 'available' || x === 'unavailable' ? x : undefined);
+  return { text: status(o.text), voice: status(o.voice) };
+}
+
+/**
+ * テキストの AI 翻訳を送れるか・理由の案内の種類（画面の判定。表示の文は画面が `t` で作る）。
+ * - offered：中継が設定済みか（未設定の間は準備中で、ここでは理由を出さない）
+ * - service：中継が「テキストは提供できない」と答えたか（`services.text`。false＝停止・未設定。undefined＝分からない）
+ * - region：中継が「今の場所では使えない」と答えたか（`region.text`。'unavailable' の時だけ止める。'available'・分からない＝今までどおり）
+ * 地域の理由は、停止中の理由より先に出す（利用者が自分で変えられない・戻れば直る理由のため）
+ */
+export function textAvailability(args: { offered: boolean; service: boolean | undefined; region: AiRegionStatus | undefined }): { canSend: boolean; notice: 'region' | 'service' | null } {
+  const regionBlocked = args.region === 'unavailable';
+  return {
+    canSend: args.offered && args.service !== false && !regionBlocked,
+    notice: !args.offered ? null : regionBlocked ? 'region' : args.service === false ? 'service' : null,
+  };
+}
+
+/**
+ * 音声を始める前の規則：中継が `region.voice === 'unavailable'` と答えている間は、**トークンの交換・マイクの許可・接続をせずに** 'region_unavailable' で終える。
+ * React Native（0.85）の WebSocket は、upgrade の失敗の HTTP の状態（451）を専用の欄で JS へ渡さない（ネイティブの `websocketFailed` の本文は `{ message, id }` だけ。
+ * JS は欄の無い `error` の事象と、`close`〈code=1006・reason＝OS が付けた文言〉に変える）。文言（自由な文字列）から 451 を読み取る作りにはしない。
+ * 接続の失敗は通信の断（`offline`）と区別せずに扱うため、事前の quota がこの経路の手がかり。
+ * 分からない（欄なし）・'available' は今までどおり始める（null）
+ */
+export function voiceStartBlock(region: AiRegionStatus | undefined): AiErrorCode | null {
+  return region === 'unavailable' ? 'region_unavailable' : null;
+}
+
 export function formatDurationMs(ms: number, t: TypedTranslator): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(total / 60);
@@ -146,6 +189,8 @@ export type AiErrorCode =
   | 'unsupported_language'
   /** 事業者が決まって訳せない（内容の安全の判定・出力の上限で途中で切れた・空の訳）。同じ文を送り直しても同じ結果なので再試行しない（2026-12-02） */
   | 'translation_rejected'
+  /** 要求元の国・地域が、事業者の対応地域の外（中継が 451 で断る。2026-12-03）。送り直さない・利用枠は減らない */
+  | 'region_unavailable'
   | 'unknown';
 
 export type AiRecovery = 'retry' | 'retry_later' | 'use_device_translation' | 'restore_purchase' | 'shorten' | 'reconnect' | 'consent' | 'none';
@@ -171,6 +216,7 @@ function aiErrorMeta(code: AiErrorCode): AiErrorMeta {
     case 'consent_required': return { messageKey: 'aiTranslation.error.consentRequired', recovery: 'consent', resumable: false };
     case 'unsupported_language': return { messageKey: 'aiTranslation.error.unsupportedLanguage', recovery: 'use_device_translation', resumable: false };
     case 'translation_rejected': return { messageKey: 'aiTranslation.error.translationRejected', recovery: 'use_device_translation', resumable: false };
+    case 'region_unavailable': return { messageKey: 'aiTranslation.error.regionUnavailable', recovery: 'use_device_translation', resumable: false };
     default: return { messageKey: 'aiTranslation.error.unknown', recovery: 'retry', resumable: false };
   }
 }
@@ -185,9 +231,12 @@ export function isAiErrorResumable(code: AiErrorCode): boolean {
   return aiErrorMeta(code).resumable;
 }
 
+// 'region_unavailable' は中継の 451（要求元の国・地域による制御。`POST /v1/text/translate`・`GET /v1/voice`。2026-12-03）。
+// 中継の test/revenuecat.test.mjs が、このリテラルから `'xxx'` を正規表現で拾って中継の語彙と突き合わせる：リテラルの中にはコメントを置かない
 const KNOWN_CODES = new Set<AiErrorCode>([
   'not_entitled', 'quota_exceeded', 'busy', 'budget_stop', 'provider_error', 'pending_link', 'resume_rejected',
   'rate_limited', 'input_too_long', 'offline', 'unconfigured', 'consent_required', 'unsupported_language', 'translation_rejected',
+  'region_unavailable',
 ]);
 
 export function normalizeErrorCode(code: unknown): AiErrorCode {
