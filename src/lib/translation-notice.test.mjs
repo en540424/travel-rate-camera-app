@@ -399,6 +399,10 @@ test('U6 の確認：13の表示言語の訳先（端末の一覧の識別子）
   const LISTS = [
     FULL,
     ['zh-Hans', 'zh-Hant', 'en-US', 'ja', 'pt-BR', 'fr-CA', 'es-MX', 'ko', 'de', 'it', 'th', 'vi', 'id'],
+    // 地域つきの識別子だけの端末（pt-PT・en-GB・zh-CN・zh-TW・es-MX・fr-CA）：声は言語の部分で見つかる
+    ['zh-CN', 'zh-TW', 'en-GB', 'pt-PT', 'es-MX', 'fr-CA', 'de', 'it', 'ko', 'ja', 'th', 'vi', 'id'],
+    // 地域のない zh（簡体とみなす・§8）と、pt だけの端末
+    ['zh', 'zh-TW', 'en', 'pt', 'es', 'fr', 'de', 'it', 'ko', 'ja', 'th', 'vi', 'id'],
   ];
   equal(Object.keys(VOICE).length, APP_LANGUAGES.length);
   for (const supported of LISTS) {
