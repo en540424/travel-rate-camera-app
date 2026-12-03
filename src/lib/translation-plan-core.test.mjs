@@ -745,6 +745,7 @@ test('translation-plan-core を呼ぶのは、つないだファイルだけ（U
     'lib/memo-translation-flow.ts',
     'lib/supported-languages-store.ts',
     'lib/translation-notice-core.ts',
+    'lib/trip-local-language-core.ts',
   ]);
 });
 

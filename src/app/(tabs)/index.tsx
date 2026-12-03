@@ -295,7 +295,7 @@ export default function CameraScreen() {
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
   const currencyForDisplay = entryLocalCurrency(activeTrip, selectedCurrency);
   // 翻訳の訳先・計画（訳先は表示言語・端末の対応言語から。決め方は `translation-plan-core.ts`。表示 ja × 今の7通貨は今までと同じ）
-  const { screen: translationScreen, supported: supportedLanguages } = useScreenTranslation(currencyForDisplay);
+  const { screen: translationScreen, supported: supportedLanguages, localLanguage, chooseLocalLanguage } = useScreenTranslation(currencyForDisplay, activeTrip?.id ?? null);
   const tripRate = activeTrip?.manual_rate ?? 0;
   // 旅行が無い時だけ予備のレート（canSave が旅行を必須にするので保存には届かない）
   const globalRate = rates[currencyForDisplay] ?? 0;
@@ -1013,6 +1013,8 @@ export default function CameraScreen() {
           targetLanguage: smartCameraWiring.targetLanguage,
           unsupportedTarget: smartCameraWiring.unsupportedTarget,
           fallbackFrom: smartCameraWiring.fallbackFrom,
+          localLanguage,
+          onChooseLocalLanguage: chooseLocalLanguage,
           enabled: smartCameraEnabled,
           onToggle: handleToggleSmartCamera,
           conversion: smartCameraWiring.showConversion ? smartCameraConversion : null,

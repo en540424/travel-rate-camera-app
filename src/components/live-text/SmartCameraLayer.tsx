@@ -11,6 +11,7 @@ import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-nativ
 
 import { ThemedText } from '@/components/themed-text';
 import { LiveTextScanner, type LiveTextScannerStatus } from '@/components/live-text/LiveTextScanner';
+import { LocalLanguageRow } from '@/components/live-text/LocalLanguageRow';
 import type { CurrencyCode } from '@/constants/currencies';
 import { getOcrLanguagesForCurrency } from '@/config/ocr-languages';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
@@ -24,6 +25,7 @@ import {
   type SmartCameraEntry,
 } from '@/lib/live-text-core';
 import { useT } from '@/i18n';
+import type { LocalLanguageChoice } from '@/lib/trip-local-language-core';
 import { fallbackNotice, noTargetNotice, noticeText, unsupportedNotice } from '@/lib/translation-notice-core';
 import { type TranslationPlan, lineSourceForNative } from '@/lib/translation-plan-core';
 import { color } from '@/theme/tokens';
@@ -51,6 +53,9 @@ export type SmartCameraLayerProps = {
   unsupportedTarget: string | null;
   /** 英語へ切り替えた時の元の表示言語（翻訳する形で端末が表示言語へ訳せない時だけ）。それ以外は null */
   fallbackFrom: string | null;
+  /** 「現地の言語」の選択の行（多言語の通貨の旅行だけ。層の案内の下に1行出す）。null＝出さない */
+  localLanguage: LocalLanguageChoice | null;
+  onChooseLocalLanguage: (code: string) => void;
   /** 利用者のON/OFF（OFFで映像フレーム出力をsessionから外す） */
   enabled: boolean;
   onToggle: () => void;
@@ -77,6 +82,8 @@ export function SmartCameraLayer({
   targetLanguage,
   unsupportedTarget,
   fallbackFrom,
+  localLanguage,
+  onChooseLocalLanguage,
   enabled,
   onToggle,
   cameraReady,
@@ -259,6 +266,7 @@ export function SmartCameraLayer({
               </View>
             )
           )}
+          {localLanguage != null && <LocalLanguageRow choice={localLanguage} onChoose={onChooseLocalLanguage} variant="camera" />}
         </View>
       )}
     </View>

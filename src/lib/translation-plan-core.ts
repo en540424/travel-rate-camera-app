@@ -546,7 +546,12 @@ export type ScreenTranslation = {
   unsupportedTarget: TranslationLanguage | null;
 };
 
-/** 引数は文字列と真偽だけ（描くたびに作り直さないため、画面は値そのものでなく文字列を依存に使う） */
+/**
+ * 引数は文字列と真偽だけ（描くたびに作り直さないため、画面は値そのものでなく文字列を依存に使う）。
+ * `localLanguage`（GX-09 U8）：旅行ごとに選んだ現地の言語。`chosen` は、その旅行の現地の言語の表（`CURRENCY_LOCAL_LANGUAGES[local]`）にある時だけ
+ * 計画の `chosen` に渡す（表に無い物・legacy は無視）。`pending`＝選択の読み込み中は、訳先が決まっていない時と同じ（何も出さない・送らない）。
+ * 渡さない（旅行なし・読む必要が無い）時は今までと同じ
+ */
 export function resolveScreenTranslation(input: {
   local: CurrencyCode | null;
   display: AppLanguage;
@@ -554,8 +559,9 @@ export function resolveScreenTranslation(input: {
   language: string | null;
   deviceId: string | null;
   fallbackFrom: string | null;
+  localLanguage?: { chosen: string | null; pending: boolean };
 }): ScreenTranslation {
-  if (!input.decided) return { decided: false, target: null, plan: null, translate: false, targetLanguage: null, unsupportedTarget: null };
+  if (!input.decided || input.localLanguage?.pending === true) return { decided: false, target: null, plan: null, translate: false, targetLanguage: null, unsupportedTarget: null };
   if (input.language == null || input.deviceId == null) {
     return { decided: true, target: null, plan: null, translate: false, targetLanguage: null, unsupportedTarget: lang(input.display) };
   }
@@ -567,7 +573,8 @@ export function resolveScreenTranslation(input: {
   if (input.local == null) {
     return { decided: true, target, plan: null, translate: false, targetLanguage: target.deviceId, unsupportedTarget: null };
   }
-  const plan = resolveTranslationPlan(input.local, target.language);
+  const chosen = input.localLanguage?.chosen ?? null;
+  const plan = resolveTranslationPlan(input.local, target.language, chosen != null && CURRENCY_LOCAL_LANGUAGES[input.local].includes(lang(chosen)) ? lang(chosen) : null);
   return {
     decided: true,
     target,

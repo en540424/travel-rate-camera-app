@@ -46,16 +46,16 @@ test('CameraPreview（native）：SmartCameraLayer へ、smartCamera の同じ�
   equal(layers.length, 1);
   const { attrs, spreads } = layers[0];
   deepEqual(spreads, []);
-  for (const name of ['plan', 'supported', 'targetLanguage', 'unsupportedTarget', 'fallbackFrom', 'enabled', 'onToggle', 'conversion']) {
+  for (const name of ['plan', 'supported', 'targetLanguage', 'unsupportedTarget', 'fallbackFrom', 'localLanguage', 'onChooseLocalLanguage', 'enabled', 'onToggle', 'conversion']) {
     equal(attrs.get(name), `smartCamera.${name}`, name);
   }
   equal(attrs.get('currency'), 'currency');
   // 属性は決めた物だけ（足し引きを検知）
-  deepEqual([...attrs.keys()].sort(), ['cameraReady', 'conversion', 'currency', 'enabled', 'fallbackFrom', 'onToggle', 'paused', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget']);
+  deepEqual([...attrs.keys()].sort(), ['cameraReady', 'conversion', 'currency', 'enabled', 'fallbackFrom', 'localLanguage', 'onChooseLocalLanguage', 'onToggle', 'paused', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget']);
   // smartCamera の型の実体は SmartCameraOptions（plan・supported・targetLanguage・unsupportedTarget・enabled・onToggle・conversion）
   const decl = findAll(NATIVE, (node) => ts.isTypeAliasDeclaration(node) && node.name.text === 'SmartCameraOptions');
   equal(decl.length, 1);
-  deepEqual(typeMembers(decl[0].type).sort(), ['conversion', 'enabled', 'fallbackFrom', 'onToggle', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget']);
+  deepEqual(typeMembers(decl[0].type).sort(), ['conversion', 'enabled', 'fallbackFrom', 'localLanguage', 'onChooseLocalLanguage', 'onToggle', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget']);
 });
 
 test('CameraPreview（共通・web）：smartCamera の型が、画面（index）が渡す7つのプロパティを持つ', () => {
@@ -65,7 +65,7 @@ test('CameraPreview（共通・web）：smartCamera の型が、画面（index�
     const union = props[0].type;
     const literal = ts.isUnionTypeNode(union) ? union.types.find(ts.isTypeLiteralNode) : union;
     ok(literal, name);
-    deepEqual(typeMembers(literal).sort(), ['conversion', 'enabled', 'fallbackFrom', 'onToggle', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget'], name);
+    deepEqual(typeMembers(literal).sort(), ['conversion', 'enabled', 'fallbackFrom', 'localLanguage', 'onChooseLocalLanguage', 'onToggle', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget'], name);
   }
 });
 
@@ -85,6 +85,8 @@ test('index.tsx：iOS の判定・smartCamera に渡す物（plan・supported・
     targetLanguage: 'smartCameraWiring.targetLanguage',
     unsupportedTarget: 'smartCameraWiring.unsupportedTarget',
     fallbackFrom: 'smartCameraWiring.fallbackFrom',
+    localLanguage: 'localLanguage',
+    onChooseLocalLanguage: 'chooseLocalLanguage',
     enabled: 'smartCameraEnabled',
     onToggle: 'handleToggleSmartCamera',
     conversion: 'smartCameraWiring.showConversion ? smartCameraConversion : null',
@@ -103,7 +105,7 @@ test('index.tsx：画面の翻訳の状態は、旅行の有無に関係なく�
   equal(norm(variableInitializer(INDEX, 'currencyForDisplay')), 'entryLocalCurrency(activeTrip, selectedCurrency)');
   const calls = callsOf(INDEX, 'useScreenTranslation');
   equal(calls.length, 1);
-  deepEqual(calls[0].arguments.map(norm), ['currencyForDisplay']);
+  deepEqual(calls[0].arguments.map(norm), ['currencyForDisplay', 'activeTrip?.id ?? null']);
   const screen = destructuredFrom(INDEX, 'translationScreen');
   equal(screen.property, 'screen');
   equal(screen.init, calls[0]);
@@ -145,7 +147,7 @@ test('翻訳タブ：端末の環境は同じ入れ物（useScreenTranslation）
   }
   const calls = callsOf(TAB, 'useScreenTranslation');
   equal(calls.length, 1);
-  deepEqual(calls[0].arguments.map(norm), ['activeTrip?.base_currency ?? null']);
+  deepEqual(calls[0].arguments.map(norm), ['activeTrip?.base_currency ?? null', 'activeTrip?.id ?? null']);
   for (const [name, property] of [['translationScreen', 'screen'], ['environment', 'environment'], ['reloadSupportedLanguages', 'reloadSupportedLanguages']]) {
     const d = destructuredFrom(TAB, name);
     equal(d.property, property, name);
@@ -187,12 +189,14 @@ test('翻訳タブ：開いた時（フォーカス）に読み直しを呼ぶ�
 test('hook：screen の依存は文字列・真偽だけ。読み直しの関数は別の hook（useReloadSupportedLanguages）から', () => {
   const resolve = callsOf(HOOK, 'resolveScreenTranslation');
   equal(resolve.length, 1);
-  deepEqual([...objectArg(resolve[0]).keys()], ['local', 'display', 'decided', 'language', 'deviceId', 'fallbackFrom']);
+  deepEqual([...objectArg(resolve[0]).keys()], ['local', 'display', 'decided', 'language', 'deviceId', 'fallbackFrom', 'localLanguage']);
+  equal(objectArg(resolve[0]).get('localLanguage'), '{ chosen, pending }', 'U8：選んだ言語と読み込み中だけを渡す');
   const memos = callsOf(HOOK, 'useMemo');
   const deps = memos.map((call) => call.arguments[1].elements.map(norm));
   deepEqual(deps, [
-    ['local', 'display', 'decided', 'language', 'deviceId', 'fallbackFrom'],
-    ['screen', 'supported', 'environment', 'reloadSupportedLanguages'],
+    ['local', 'display', 'decided', 'language', 'deviceId', 'fallbackFrom', 'chosen', 'pending'],
+    ['screen.plan', 'tripId'],
+    ['screen', 'supported', 'environment', 'reloadSupportedLanguages', 'localLanguage', 'chooseLocalLanguage'],
   ]);
   equal(callsOf(HOOK, 'useReloadSupportedLanguages').length, 1);
 });
@@ -272,6 +276,8 @@ test('GX-09 の試験ファイルは標準出力へ直接書かない（console.
     './supported-languages-reload.test.mjs',
     './translation-notice.test.mjs',
     './translation-language-select.test.mjs',
+    './supported-languages-stall.test.mjs',
+    './trip-local-language.test.mjs',
     '../utils/conversion-display.test.mjs',
     './price-currency-marker.test.mjs',
   ]) {
