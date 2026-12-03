@@ -1177,6 +1177,8 @@ export const vi: Record<MessageKey, DictValue> = {
   // 各単位は自分の区切りの下にだけキーを足す。他の単位の区切りには足さない。
 
   // --- camera.ocrUnsupported (W-02) ---
+  'camera.ocrUnsupported.title': 'Không thể quét nhãn giá của đơn vị tiền tệ này',
+  'camera.ocrUnsupported.desc': 'Không hỗ trợ quét nhãn giá của đơn vị tiền tệ này. Vui lòng nhập số tiền thủ công.',
 
   // --- currency (通貨名・currency.label.domestic) (W-03) ---
 

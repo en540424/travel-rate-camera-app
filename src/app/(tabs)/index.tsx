@@ -38,7 +38,7 @@ import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow, spacing, statusColor, typography } from '@/theme/tokens';
 import { convert } from '@/utils/currency';
-import { extractMemoLines, extractPriceCandidates } from '@/utils/extract-prices';
+import { extractMemoLines, extractPriceCandidates, ocrPriceReadingEnabled } from '@/utils/extract-prices';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import {
   amountInputCurrency,
@@ -1365,9 +1365,11 @@ export default function CameraScreen() {
                       <View style={styles.ocrFailIconWrap}>
                         <ThemedText style={styles.ocrFailIcon}>🔍</ThemedText>
                       </View>
-                      <ThemedText style={styles.ocrFailTitle}>{t('home.ocrFail.title')}</ThemedText>
+                      <ThemedText style={styles.ocrFailTitle}>
+                        {ocrPriceReadingEnabled(currencyForDisplay) ? t('home.ocrFail.title') : t('camera.ocrUnsupported.title')}
+                      </ThemedText>
                       <ThemedText style={styles.ocrFailDesc}>
-                        {t('home.ocrFail.desc')}
+                        {ocrPriceReadingEnabled(currencyForDisplay) ? t('home.ocrFail.desc') : t('camera.ocrUnsupported.desc')}
                       </ThemedText>
                       <PrimaryButton
                         title={t('home.ocrFail.manual')}

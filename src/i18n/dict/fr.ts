@@ -1175,6 +1175,8 @@ export const fr: Record<MessageKey, DictValue> = {
   // 各単位は自分の区切りの下にだけキーを足す。他の単位の区切りには足さない。
 
   // --- camera.ocrUnsupported (W-02) ---
+  'camera.ocrUnsupported.title': 'Impossible de scanner les étiquettes de prix de cette devise',
+  'camera.ocrUnsupported.desc': 'Le scan des étiquettes de prix de cette devise n’est pas pris en charge. Saisissez le montant à la main.',
 
   // --- currency (通貨名・currency.label.domestic) (W-03) ---
 

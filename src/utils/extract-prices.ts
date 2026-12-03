@@ -226,6 +226,26 @@ const trailingGroupStart = (m: RegExpExecArray, group: string): number => m.inde
 const isQuantityAfter = (text: string, end: number): boolean => NOT_PRICE_AFTER_DECIMAL.test(text.slice(end, end + 12));
 
 /**
+ * 値札の読み取りを有効にしている通貨（OCR の門・設計書 world-data-architecture §2-7・D-23）。
+ * 今は専用の解析（JPY・KRW・THB・TWD・GBP・EUR）か USD 型の解析を持つ7通貨だけ。
+ * 通貨を表に足しても、ここに足すまでは読み取らない（「.」を3桁の区切りに使う通貨を USD 型で読み、
+ * `Rp25.000` を 25 と誤って候補に出さないため）。1通貨ずつ、実際の値札の文字列の見本のテストを置いてから足す（W-20）。
+ */
+export const OCR_PRICE_READING_CURRENCIES: readonly string[] = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
+
+const OCR_PRICE_READING_SET: ReadonlySet<string> = new Set(OCR_PRICE_READING_CURRENCIES);
+
+/**
+ * この通貨の値札を読み取ってよいか。表に無い通貨・文字列でない値・大文字小文字の違い・組み込みの名前（'toString' など）は偽。
+ * 価格の解析の入口（`extractPriceReadings`）がこれで判定するので、`extractPriceCandidates`・`extractConfidentPriceCandidates`
+ * の呼び手（メインカメラ・ライブ翻訳・写真翻訳・スマートカメラ・OCR 比較）は呼び手ごとに判定しなくてよい。
+ * メインカメラは偽の時に案内（`camera.ocrUnsupported.*`）を出すためにも使う。
+ */
+export function ocrPriceReadingEnabled(currency: unknown): boolean {
+  return typeof currency === 'string' && OCR_PRICE_READING_SET.has(currency);
+}
+
+/**
  * currency に応じて抽出戦略を切り替える
  * - 'JPY': ¥298 / 298円 / 1,280円 などの整数円価格
  * - 'KRW': ₩2,000 / 2,000원 / W 2,000 などの整数ウォン価格
@@ -233,9 +253,13 @@ const isQuantityAfter = (text: string, end: number): boolean => NOT_PRICE_AFTER_
  * - 'THB': ฿120 / 120 บาท / 1,200 などの整数バーツ価格
  * - 'TWD': NT$120 / 120元 / TWD 120 などの整数台湾ドル価格
  * - 'GBP': £4.99 / 4,99 GBP / 4/99 などの小数ポンド価格
- * - その他(デフォルト): $XX.XX / XX.XX の小数価格（USD特化）
+ * - 'USD'(デフォルト): $XX.XX / XX.XX の小数価格（USD特化）
+ * - 上の7通貨以外: 空の配列（OCR の門。`ocrPriceReadingEnabled`）
  */
 export function extractPriceReadings(text: string, currency: string = 'USD'): PriceReading[] {
+  // OCR の門：読み取りを有効にしていない通貨は、USD 型の解析に落とさず空にする（誤った価格の候補を出さない）
+  if (!ocrPriceReadingEnabled(currency)) return [];
+
   // [診断ログ] OCR候補抽出前 — リリース前に削除
   dbg('[OCR Candidate Input]', JSON.stringify(text.substring(0, 300)));
 

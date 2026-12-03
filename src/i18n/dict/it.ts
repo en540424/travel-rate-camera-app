@@ -1178,6 +1178,8 @@ export const it: Record<MessageKey, DictValue> = {
   // 各単位は自分の区切りの下にだけキーを足す。他の単位の区切りには足さない。
 
   // --- camera.ocrUnsupported (W-02) ---
+  'camera.ocrUnsupported.title': 'Impossibile leggere i cartellini dei prezzi di questa valuta',
+  'camera.ocrUnsupported.desc': 'La lettura dei cartellini dei prezzi di questa valuta non è supportata. Inserisci l’importo a mano.',
 
   // --- currency (通貨名・currency.label.domestic) (W-03) ---
 

@@ -1175,6 +1175,8 @@ export const th: Record<MessageKey, DictValue> = {
   // 各単位は自分の区切りの下にだけキーを足す。他の単位の区切りには足さない。
 
   // --- camera.ocrUnsupported (W-02) ---
+  'camera.ocrUnsupported.title': 'สแกนป้ายราคาของสกุลเงินนี้ไม่ได้',
+  'camera.ocrUnsupported.desc': 'ไม่รองรับการสแกนป้ายราคาของสกุลเงินนี้ โปรดป้อนจำนวนเงินเอง',
 
   // --- currency (通貨名・currency.label.domestic) (W-03) ---
 

@@ -1175,6 +1175,8 @@ export const zhHans: Record<MessageKey, DictValue> = {
   // 各単位は自分の区切りの下にだけキーを足す。他の単位の区切りには足さない。
 
   // --- camera.ocrUnsupported (W-02) ---
+  'camera.ocrUnsupported.title': '无法识别此货币的价签',
+  'camera.ocrUnsupported.desc': '不支持识别此货币的价签。请手动输入金额。',
 
   // --- currency (通貨名・currency.label.domestic) (W-03) ---
 

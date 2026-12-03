@@ -1175,6 +1175,8 @@ export const ko: Record<MessageKey, DictValue> = {
   // 各単位は自分の区切りの下にだけキーを足す。他の単位の区切りには足さない。
 
   // --- camera.ocrUnsupported (W-02) ---
+  'camera.ocrUnsupported.title': '이 통화의 가격표는 인식할 수 없습니다',
+  'camera.ocrUnsupported.desc': '이 통화의 가격표 인식은 지원하지 않습니다. 금액을 직접 입력해 주세요.',
 
   // --- currency (通貨名・currency.label.domestic) (W-03) ---
 

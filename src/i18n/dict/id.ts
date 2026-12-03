@@ -1175,6 +1175,8 @@ export const id: Record<MessageKey, DictValue> = {
   // 各単位は自分の区切りの下にだけキーを足す。他の単位の区切りには足さない。
 
   // --- camera.ocrUnsupported (W-02) ---
+  'camera.ocrUnsupported.title': 'Label harga dalam mata uang ini tidak dapat dipindai',
+  'camera.ocrUnsupported.desc': 'Pemindaian label harga dalam mata uang ini tidak didukung. Masukkan jumlah secara manual.',
 
   // --- currency (通貨名・currency.label.domestic) (W-03) ---
 

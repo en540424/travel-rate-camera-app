@@ -1,0 +1,243 @@
+/**
+ * OCR の門（W-02・設計書 `design/world-data-architecture-2026-12.md` §2-7・D-23）。
+ *
+ * 1. `ocrPriceReadingEnabled` は今の7通貨だけ true。7通貨の解析の結果は門を入れる前と同じ（既存の `extract-prices*.test.mjs` が全件）
+ * 2. 読み取りを有効にしていない通貨（表に無い・表にあっても有効でない）では、`extractPriceReadings`・`extractPriceCandidates`・
+ *    `extractConfidentPriceCandidates` が空の配列（USD 型の解析に落とさない。`Rp25.000` を 25 と読まない）
+ * 3. 静的：価格の解析を呼ぶ所（6ファイル・7か所）は、`extract-prices` の2つの関数の経由でだけ呼ぶ。門は `extractPriceReadings` の
+ *    入口の1か所に置くので、これが保たれている限り全部の呼び手に効く（呼び手ごとの判定は要らない）
+ * 4. 静的：メインカメラの案内（`camera.ocrUnsupported.*`）が13言語にあり、W-02 の区切りの下にだけある
+ *
+ * 実行: node --test src/utils/extract-prices-gate.test.mjs
+ */
+import { deepEqual, equal, ok } from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { register } from 'node:module';
+import { test } from 'node:test';
+
+// extract-prices.ts の dbg() が __DEV__ を参照するため、読み込み前に定義する
+globalThis.__DEV__ = false;
+register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
+const X = await import('./extract-prices.ts');
+const C = await import('../constants/currencies.ts');
+
+const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
+const srcRoot = path.resolve(import.meta.dirname, '..');
+const readSrc = (rel) => fs.readFileSync(path.join(srcRoot, rel), 'utf8');
+
+/** コメントを除く（コメントの中の関数名を呼び出しと数えない）。文字列の中の `//` は URL 程度なので気にしない */
+const stripComments = (code) => code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+function walk(dir, out = []) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walk(p, out);
+    else if (/\.(ts|tsx)$/.test(e.name) && !/\.d\.ts$/.test(e.name)) out.push(p);
+  }
+  return out;
+}
+const rel = (p) => path.relative(srcRoot, p).split(path.sep).join('/');
+
+// ── 1. 門の判定 ─────────────────────────────────────────────────────────
+test('ocrPriceReadingEnabled：今の7通貨だけ true', () => {
+  deepEqual([...X.OCR_PRICE_READING_CURRENCIES], SEVEN);
+  for (const c of SEVEN) equal(X.ocrPriceReadingEnabled(c), true, c);
+});
+
+test('ocrPriceReadingEnabled：表に無い・大文字小文字の違い・文字列でない・組み込みの名前は false', () => {
+  for (const c of ['IDR', 'VND', 'CNY', 'TRY', 'BRL', 'AUD', 'usd', 'Usd', ' USD', 'USD ', '', '?', 'toString', '__proto__', 'constructor', 'hasOwnProperty']) {
+    equal(X.ocrPriceReadingEnabled(c), false, JSON.stringify(c));
+  }
+  for (const c of [undefined, null, 0, 1, true, {}, [], ['USD'], Symbol('USD')]) {
+    equal(X.ocrPriceReadingEnabled(c), false, String(typeof c));
+  }
+});
+
+test('有効な通貨は通貨の表にある（表から通貨は消さない・INV-06）', () => {
+  for (const c of X.OCR_PRICE_READING_CURRENCIES) ok(C.isCurrencyCode(c), c);
+});
+
+// ── 2. 門の中の挙動 ─────────────────────────────────────────────────────
+// 7通貨ごとの見本（門を入れる前から読めていた形。結果が空にならないことの確認で、解析そのものは既存のテストが固定している）
+const SAMPLES = {
+  USD: ['$12.50', ['12.50']],
+  KRW: ['₩5,000', ['5000']],
+  TWD: ['NT$120', ['120']],
+  THB: ['฿120', ['120']],
+  EUR: ['€4.99', ['4.99']],
+  GBP: ['£4.99', ['4.99']],
+  JPY: ['¥298', ['298']],
+};
+
+test('有効な7通貨：門を通って今までどおりの候補が出る（既存の結果は変わらない）', () => {
+  for (const [code, [text, expected]] of Object.entries(SAMPLES)) {
+    deepEqual(X.extractPriceCandidates(text, code), expected, `${code} candidates`);
+    deepEqual(X.extractConfidentPriceCandidates(text, code), expected, `${code} confident`);
+    deepEqual(X.extractPriceReadings(text, code).map((r) => r.value), expected, `${code} readings`);
+  }
+});
+
+test('既定の通貨（省略）は USD で、今までどおり読む', () => {
+  deepEqual(X.extractPriceCandidates('$12.50'), ['12.50']);
+  deepEqual(X.extractConfidentPriceCandidates('$12.50'), ['12.50']);
+});
+
+const GATED_TEXTS = [
+  'Rp25.000', 'Rp 12.50', '25.000₫', 'Rp 25.000', '$12.50', '€4.99', '¥298', '₩5,000', '12,50 TL', 'R$ 19,90', '1.250,00 kr',
+  'Total 12.50', '298', '12.99\n24.50', '',
+];
+
+test('有効でない通貨（IDR・VND ほか・表に無いコード）：3つの関数とも空の配列', () => {
+  for (const code of ['IDR', 'VND', 'CNY', 'TRY', 'BRL', 'DKK', 'AUD', 'XXX', 'usd', '', 'toString', '__proto__']) {
+    for (const text of GATED_TEXTS) {
+      deepEqual(X.extractPriceReadings(text, code), [], `readings ${code} ${JSON.stringify(text)}`);
+      deepEqual(X.extractPriceCandidates(text, code), [], `candidates ${code} ${JSON.stringify(text)}`);
+      deepEqual(X.extractConfidentPriceCandidates(text, code), [], `confident ${code} ${JSON.stringify(text)}`);
+    }
+  }
+});
+
+test('IDR：USD 型の解析なら候補が出る文字列でも、門で空になる（誤った価格の候補を出さない）', () => {
+  // 門の効果の確認：同じ文字列を USD として読むと候補が出る（＝門が無ければ IDR にも USD 型の候補が出ていた）。
+  // 注：`Rp25.000` 自体は、今の USD 型の解析でも候補にならない（設計書 §2-7 の「25 と読まれる」は HEAD では再現しない）。門は、
+  // 「.」の使い方が USD と違う通貨の値札を USD 型の規則で読まないための安全側の線で、どの形が誤読になるかは W-20 が通貨ごとに決める
+  ok(X.extractPriceCandidates('Rp 12.50', 'USD').length > 0, 'USD 型の解析は候補を出す');
+  deepEqual(X.extractPriceCandidates('Rp 12.50', 'IDR'), []);
+  deepEqual(X.extractConfidentPriceCandidates('Rp 12.50', 'IDR'), []);
+  deepEqual(X.extractPriceCandidates('Rp25.000', 'IDR'), []);
+  deepEqual(X.extractConfidentPriceCandidates('Rp25.000', 'IDR'), []);
+});
+
+test('通貨の表に今ある通貨のうち、有効でない通貨は全部空（W-03 で表が増えても、W-20 が1通貨ずつ有効にするまで）', () => {
+  const enabled = new Set(X.OCR_PRICE_READING_CURRENCIES);
+  for (const code of C.CURRENCY_CODES) {
+    if (enabled.has(code)) continue;
+    deepEqual(X.extractPriceCandidates('Rp25.000 $12.50 €4.99', code), [], code);
+    deepEqual(X.extractConfidentPriceCandidates('Rp25.000 $12.50 €4.99', code), [], code);
+  }
+});
+
+// ── 3. 静的：価格の解析の入口は extract-prices の2つの関数だけ ───────────────────
+test('静的：extract-prices.ts の export は、門を通る入口だけ（門を通らない解析を export しない）', () => {
+  const code = stripComments(readSrc('utils/extract-prices.ts'));
+  const exported = [...code.matchAll(/^export\s+(?:async\s+)?(?:function|const|let|class|type|interface)\s+([A-Za-z0-9_]+)/gm)].map((m) => m[1]).sort();
+  deepEqual(exported, [
+    'OCR_PRICE_READING_CURRENCIES',
+    'PriceReading',
+    'extractConfidentPriceCandidates',
+    'extractMemoLines',
+    'extractPriceCandidates',
+    'extractPriceReadings',
+    'ocrPriceReadingEnabled',
+  ]);
+  equal(/^export\s*\{/m.test(code), false, 'export { … } の形で足さない（上の一覧で見張る）');
+});
+
+test('静的：extractPriceReadings の最初の文が門で、extractPriceCandidates・extractConfidentPriceCandidates は extractPriceReadings だけを呼ぶ', () => {
+  const code = stripComments(readSrc('utils/extract-prices.ts'));
+  const body = (name) => {
+    const m = new RegExp(`export function ${name}\\([^)]*\\)[^{]*\\{`).exec(code);
+    ok(m, `${name} が見つからない`);
+    let depth = 1;
+    let i = m.index + m[0].length;
+    const start = i;
+    while (depth > 0 && i < code.length) {
+      if (code[i] === '{') depth++;
+      else if (code[i] === '}') depth--;
+      i++;
+    }
+    return code.slice(start, i - 1);
+  };
+  ok(/^\s*if \(!ocrPriceReadingEnabled\(currency\)\) return \[\];/.test(body('extractPriceReadings')), '門が extractPriceReadings の最初の文');
+  for (const name of ['extractPriceCandidates', 'extractConfidentPriceCandidates']) {
+    const b = body(name);
+    ok(/extractPriceReadings\(text, currency\)/.test(b), `${name} は extractPriceReadings を呼ぶ`);
+    equal(/\bextract(?:Jpy|Krw|Thb|Twd|Gbp|Eur)PriceCandidates\b/.test(b), false, `${name} は個別の解析を直接呼ばない`);
+  }
+  // 個別の解析（extractJpyPriceCandidates など）を呼ぶのは extractPriceReadings の中だけ
+  const outside = code.replace(body('extractPriceReadings'), '');
+  const calls = [...outside.matchAll(/(?<!function\s)\bextract(?:Jpy|Krw|Thb|Twd|Gbp|Eur)PriceCandidates\(/g)].length;
+  equal(calls, 0, '個別の解析は extractPriceReadings の外から呼ばれない（function 宣言は数えない）');
+});
+
+/** 価格の解析を呼ぶ所（設計書 §2-7）。ファイル → 呼び出しの回数 */
+const CALLERS = {
+  'app/(tabs)/index.tsx': { extractPriceCandidates: 1 },
+  'components/live-text/LiveTranslationCamera.tsx': { extractConfidentPriceCandidates: 1 },
+  'components/live-text/PhotoTranslationPanel.tsx': { extractConfidentPriceCandidates: 1 },
+  'components/live-text/SmartCameraLayer.tsx': { extractConfidentPriceCandidates: 1 },
+  'hooks/use-photo-translation.ts': { extractPriceCandidates: 1 },
+  'utils/ocr-benchmark.ts': { extractPriceCandidates: 2 },
+};
+
+test('静的：価格の解析を呼ぶ所は6ファイル・7か所で、extract-prices の2つの関数だけを呼ぶ', () => {
+  const files = walk(srcRoot).filter((p) => !/\.test\.mjs$/.test(p) && rel(p) !== 'utils/extract-prices.ts');
+  const found = {};
+  let total = 0;
+  for (const f of files) {
+    const code = stripComments(fs.readFileSync(f, 'utf8'));
+    // 価格の解析（extractPriceReadings）を extract-prices の外から呼ばない
+    equal(/\bextractPriceReadings\b/.test(code), false, `${rel(f)} が extractPriceReadings を直接使っている`);
+    const counts = {};
+    for (const name of ['extractPriceCandidates', 'extractConfidentPriceCandidates']) {
+      const n = [...code.matchAll(new RegExp(`\\b${name}\\s*\\(`, 'g'))].length;
+      if (n > 0) counts[name] = n;
+    }
+    if (Object.keys(counts).length > 0) {
+      found[rel(f)] = counts;
+      total += Object.values(counts).reduce((a, b) => a + b, 0);
+    }
+  }
+  deepEqual(found, CALLERS);
+  equal(total, 7);
+});
+
+test('静的：呼び手は extract-prices から門を通る入口（と extractMemoLines・ocrPriceReadingEnabled）だけを import する', () => {
+  const allowed = new Set(['extractPriceCandidates', 'extractConfidentPriceCandidates', 'extractMemoLines', 'ocrPriceReadingEnabled']);
+  const files = walk(srcRoot).filter((p) => !/\.test\.mjs$/.test(p) && rel(p) !== 'utils/extract-prices.ts');
+  let importers = 0;
+  for (const f of files) {
+    const code = stripComments(fs.readFileSync(f, 'utf8'));
+    for (const m of code.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*['"][^'"]*extract-prices['"]/g)) {
+      importers++;
+      for (const raw of m[1].split(',')) {
+        const name = raw.trim().split(/\s+as\s+/)[0];
+        if (name === '') continue;
+        ok(allowed.has(name), `${rel(f)} が extract-prices から ${name} を import している`);
+      }
+    }
+    // 名前空間の import・default の import・再 export で門の外へ抜けない
+    equal(/import\s*\*\s*as\s+\w+\s*from\s*['"][^'"]*extract-prices['"]/.test(code), false, `${rel(f)} の名前空間 import`);
+    equal(/export\s*(?:\*|\{[^}]*\})\s*from\s*['"][^'"]*extract-prices['"]/.test(code), false, `${rel(f)} の再 export`);
+  }
+  equal(importers, 6, '価格の解析を import しているのは6ファイル');
+});
+
+// ── 4. メインカメラの案内 ───────────────────────────────────────────────
+const LANGS = ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'de', 'es', 'fr', 'id', 'it', 'pt', 'th', 'vi'];
+const MARK_W02 = '// --- camera.ocrUnsupported (W-02) ---';
+const MARK_W03 = '// --- currency (通貨名・currency.label.domestic) (W-03) ---';
+
+test('辞書：camera.ocrUnsupported.title / desc が13言語にあり、W-02 の区切りの下（W-03 の区切りの前）だけにある', () => {
+  for (const l of LANGS) {
+    const text = readSrc(`i18n/dict/${l}.ts`);
+    const a = text.indexOf(MARK_W02);
+    const b = text.indexOf(MARK_W03);
+    ok(a >= 0 && b > a, `${l}: 区切り`);
+    const section = text.slice(a, b);
+    const keys = [...text.matchAll(/'(camera\.ocrUnsupported\.[A-Za-z0-9_.]+)'\s*:/g)].map((m) => m[1]);
+    deepEqual(keys, ['camera.ocrUnsupported.title', 'camera.ocrUnsupported.desc'], `${l}: キー`);
+    for (const k of keys) ok(section.includes(`'${k}'`), `${l}: ${k} は区切りの中`);
+  }
+});
+
+test('画面：メインカメラは ocrPriceReadingEnabled を見て、読み取りに対応していない通貨の時だけ案内を出す', () => {
+  const code = stripComments(readSrc('app/(tabs)/index.tsx'));
+  ok(/ocrPriceReadingEnabled\(currencyForDisplay\)/.test(code), '旅行の通貨（currencyForDisplay）で判定する');
+  ok(/camera\.ocrUnsupported\.title/.test(code));
+  ok(/camera\.ocrUnsupported\.desc/.test(code));
+  // 有効な通貨の時は今までの文（home.ocrFail.*）のまま
+  ok(/ocrPriceReadingEnabled\(currencyForDisplay\) \? t\('home\.ocrFail\.title'\)/.test(code));
+  ok(/ocrPriceReadingEnabled\(currencyForDisplay\) \? t\('home\.ocrFail\.desc'\)/.test(code));
+});

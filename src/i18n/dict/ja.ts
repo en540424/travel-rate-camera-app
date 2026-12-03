@@ -1178,6 +1178,8 @@ export const ja = {
   // 各単位は自分の区切りの下にだけキーを足す。他の単位の区切りには足さない。
 
   // --- camera.ocrUnsupported (W-02) ---
+  'camera.ocrUnsupported.title': 'この通貨の値札は読み取れません',
+  'camera.ocrUnsupported.desc': 'この通貨の値札の読み取りには対応していません。金額を手入力してください。',
 
   // --- currency (通貨名・currency.label.domestic) (W-03) ---
 
