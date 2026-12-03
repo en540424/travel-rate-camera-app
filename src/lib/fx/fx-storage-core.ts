@@ -1,0 +1,157 @@
+/**
+ * 為替の kv の読み書き（W-09・設計書 §4-2-1・§7-3）。**純粋な作りの層**：実際の保存先（`expo-sqlite/kv-store`・Web は localStorage）は
+ * `fx-storage.ts`・`fx-storage.web.ts` が `KvIo` として渡す。react-native・expo を import しない（node のテストが偽の `KvIo` で動かす）。
+ *
+ * - キー：`fx_snapshot_v1`・`fx_state_v1`・`fx_settings_v1`（Web は `travelrate:` を前に付ける＝`fx-storage.web.ts`）
+ * - **読みは例外を外へ出さない**：保存先が投げる・JSON でない・形が違う・版が違う時は「無い」（スナップショット・設定は null、状態は初期値）。
+ *   スナップショットは `parseStoredSnapshot` を通す（USD の規則・値の範囲。取得日時の未来・日付の古さでは捨てない）
+ * - 設定は**厳密に**読む：同意は `{ version: 有限の数, acceptedAt: ISO 日時 }` の形だけ（それ以外は同意なし）・`periodicUpdate` は `true` だけが true
+ *   （`hasFxConsent` は版しか見ないので、形の検査はここでする）
+ * - 書きも例外を外へ出さず、成功したかを boolean で返す（失敗は握りつぶして成功にしない）
+ * - 状態 `fx_state_v1` は設計書の5項目に、`tripUpdateFailure`（旅行への反映の失敗の記録）を**足した**形。無い・壊れていれば null として読む
+ *   （旧い保存・設計書どおりの5項目だけの値も読める）
+ */
+import {
+  INITIAL_FX_STATE,
+  type FxFetchError,
+  type FxSettings,
+  type FxState,
+} from './fx-schedule-core';
+import { isoInstantToMs } from './fx-staleness-core';
+import { parseStoredSnapshot, type FxSnapshot } from './fx-snapshot-core';
+
+export const FX_KV_KEYS = {
+  snapshot: 'fx_snapshot_v1',
+  state: 'fx_state_v1',
+  settings: 'fx_settings_v1',
+} as const;
+
+/** kv の入出力（呼び手が渡す。読めない時は投げてよい・存在しないキーは null） */
+export type KvIo = {
+  get(key: string): Promise<string | null | undefined>;
+  set(key: string, value: string): Promise<void>;
+};
+
+/** 旅行への反映が失敗した時の理由（取得の失敗 `FxFetchError` とは別。バックオフを始めない） */
+export type TripUpdateFailureReason = 'not_applied' | 'invalid_auto_rate' | 'write_error';
+const TRIP_UPDATE_REASONS: readonly string[] = ['not_applied', 'invalid_auto_rate', 'write_error'];
+
+/** `tripId` は旅行の一覧が読めなかった時など、旅行が決まらない時は null */
+export type TripUpdateFailure = { at: string; tripId: number | null; reason: TripUpdateFailureReason };
+
+/** `fx_state_v1`：設計書の5項目＋旅行への反映の失敗（成功した取得の後に、旅行へ書けなかった記録） */
+export type FxStoredState = FxState & { tripUpdateFailure: TripUpdateFailure | null };
+
+export const INITIAL_FX_STORED_STATE: Readonly<FxStoredState> = Object.freeze({
+  ...INITIAL_FX_STATE,
+  tripUpdateFailure: null,
+});
+
+const FETCH_ERRORS: readonly string[] = ['network', 'timeout', 'http', 'invalid', 'unconfigured'];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isoOrNull(value: unknown): string | null {
+  return isoInstantToMs(value) === null ? null : (value as string);
+}
+
+function parseJson(raw: unknown): unknown {
+  if (typeof raw !== 'string') return undefined;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `fx_settings_v1` を読む。保存が無い・壊れた値は null（＝同意なし・設定なし） */
+export function parseStoredSettings(raw: unknown): FxSettings | null {
+  const value = parseJson(raw);
+  if (!isRecord(value)) return null;
+  const consentRaw = value.consent;
+  let consent: FxSettings['consent'] = null;
+  if (
+    isRecord(consentRaw) &&
+    typeof consentRaw.version === 'number' &&
+    Number.isFinite(consentRaw.version) &&
+    isoInstantToMs(consentRaw.acceptedAt) !== null
+  ) {
+    consent = { version: consentRaw.version, acceptedAt: consentRaw.acceptedAt as string };
+  }
+  return { consent, periodicUpdate: value.periodicUpdate === true };
+}
+
+/** `fx_state_v1` を読む。保存が無い・壊れた値は初期値。項目ごとに壊れた値は初期値の項目に戻す */
+export function parseStoredState(raw: unknown): FxStoredState {
+  const value = parseJson(raw);
+  if (!isRecord(value)) return INITIAL_FX_STORED_STATE;
+  const failures = value.consecutiveFailures;
+  const failRaw = value.tripUpdateFailure;
+  let tripUpdateFailure: TripUpdateFailure | null = null;
+  if (
+    isRecord(failRaw) &&
+    isoInstantToMs(failRaw.at) !== null &&
+    (failRaw.tripId === null || (typeof failRaw.tripId === 'number' && Number.isInteger(failRaw.tripId))) &&
+    typeof failRaw.reason === 'string' &&
+    TRIP_UPDATE_REASONS.includes(failRaw.reason)
+  ) {
+    tripUpdateFailure = { at: failRaw.at as string, tripId: failRaw.tripId as number | null, reason: failRaw.reason as TripUpdateFailureReason };
+  }
+  return {
+    lastAttemptAt: isoOrNull(value.lastAttemptAt),
+    lastSuccessAt: isoOrNull(value.lastSuccessAt),
+    lastError:
+      typeof value.lastError === 'string' && FETCH_ERRORS.includes(value.lastError) ? (value.lastError as FxFetchError) : null,
+    consecutiveFailures:
+      typeof failures === 'number' && Number.isFinite(failures) && failures >= 0 ? Math.floor(failures) : 0,
+    nextAutoAttemptAt: isoOrNull(value.nextAutoAttemptAt),
+    tripUpdateFailure,
+  };
+}
+
+export type FxStorage = {
+  /** 設定。無い・壊れている・保存先が読めない時は null（同意なし） */
+  readSettings(): Promise<FxSettings | null>;
+  /** 状態。無い・壊れている・保存先が読めない時は初期値 */
+  readState(): Promise<FxStoredState>;
+  /** 最後の成功のスナップショット。無い・壊れている・保存先が読めない時は null */
+  readSnapshot(): Promise<FxSnapshot | null>;
+  writeSettings(settings: FxSettings): Promise<boolean>;
+  writeState(state: FxStoredState): Promise<boolean>;
+  writeSnapshot(snapshot: FxSnapshot): Promise<boolean>;
+};
+
+export function createFxStorage(io: KvIo, options: { isKnownCurrency?: (code: string) => boolean } = {}): FxStorage {
+  async function read(key: string): Promise<string | null> {
+    try {
+      const raw = await io.get(key);
+      return typeof raw === 'string' ? raw : null;
+    } catch {
+      return null;
+    }
+  }
+  async function write(key: string, value: unknown): Promise<boolean> {
+    try {
+      await io.set(key, JSON.stringify(value));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return {
+    async readSettings() {
+      return parseStoredSettings(await read(FX_KV_KEYS.settings));
+    },
+    async readState() {
+      return parseStoredState(await read(FX_KV_KEYS.state));
+    },
+    async readSnapshot() {
+      return parseStoredSnapshot(parseJson(await read(FX_KV_KEYS.snapshot)), { isKnownCurrency: options.isKnownCurrency });
+    },
+    writeSettings: (settings) => write(FX_KV_KEYS.settings, settings),
+    writeState: (state) => write(FX_KV_KEYS.state, state),
+    writeSnapshot: (snapshot) => write(FX_KV_KEYS.snapshot, snapshot),
+  };
+}

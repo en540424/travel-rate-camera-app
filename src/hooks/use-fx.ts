@@ -1,0 +1,119 @@
+/**
+ * 為替の取得の操作（W-09・設計書 §4-3・§4-9・§4-11）：契機を受けて `fx-service` を動かし、結果を `fx-store` と使用中の旅行の store へ写す。
+ * **`fx-service` を import してよいのは `hooks/use-fx*.ts` だけ**（INV-10 の静的テスト 2）。画面は取得の操作を **この hook 経由でだけ**呼ぶ
+ * （W-10 が呼ぶ。今の画面は呼ばない＝今の利用者に何も起きない）。
+ *
+ * - 判断（通信してよいか・旅行へ何を書くか）は `fx-service`・core。ここは結ぶだけ
+ * - **DB を書いた後の `getTripById` → `setActiveTrip`**：`fx-service` は書いた旅行の id を返すだけで store を知らない。ここで `reloadTripAfterWrite`
+ *   （`trip-write-flow.ts`）に渡し、**store の「今の使用中の旅行」を入れる直前に読んで**、書いた旅行が使用中の時だけ入れる（書き込みの await の間に
+ *   別の旅行へ切り替えられても、古い旅行を store へ戻さない）
+ * - 例外を外へ出さない（`runFxAndApply` は投げない）。結果が `skipped`（無料版・同意なし・間隔の内側）の時は、store も触らない
+ */
+import { useCallback } from 'react';
+import { Platform } from 'react-native';
+
+import type { CurrencyCode } from '@/constants/currencies';
+import { reloadTripAfterWrite, type TripStoreDeps } from '@/db/queries/trip-write-flow';
+import type { TripRow } from '@/db/queries/trips';
+import { useFxDeps } from '@/hooks/use-fx-deps';
+import { useHasTier } from '@/hooks/use-purchases';
+import { fxAvailableOnPlatform } from '@/lib/fx/fx-apply-core';
+import type { FxRunRequest, FxRunResult } from '@/lib/fx/fx-run-types';
+import type { FxTrigger } from '@/lib/fx/fx-schedule-core';
+import { runFxRefresh, type FxServiceDeps } from '@/lib/fx/fx-service';
+import type { PlanTier } from '@/lib/plan-tier-core';
+import { useFxStore } from '@/stores/fx-store';
+import { useSettingsStore } from '@/stores/settings-store';
+import { useTripStore } from '@/stores/trip-store';
+
+/** 結果の写し先（テストは偽を渡す） */
+export type FxSinks = {
+  setFetching: (fetching: boolean) => void;
+  applyRunResult: (result: FxRunResult) => void;
+  /** 書いた旅行を読み直して、使用中の旅行なら store へ入れる */
+  reloadTrip: (id: number) => Promise<void>;
+};
+
+function swallow(fn: () => void): void {
+  try {
+    fn();
+  } catch {
+    // 画面の状態を写せなくても、取得の結果は変えない
+  }
+}
+
+/**
+ * 契機を受けて取得し、結果を写す。**投げない**。`skipped`・`error` の時は何も写さない。
+ * 「取得中」の印は、通信を始める時だけ付ける（通信しない契機では store を変えない）。
+ */
+export async function runFxAndApply(deps: FxServiceDeps, request: FxRunRequest, sinks: FxSinks): Promise<FxRunResult> {
+  let fetching = false;
+  try {
+    const result = await runFxRefresh(deps, request, {
+      onFetchStart: () => {
+        fetching = true;
+        swallow(() => sinks.setFetching(true));
+      },
+    });
+    if (result.status === 'skipped' || result.status === 'error') return result;
+    swallow(() => sinks.applyRunResult(result));
+    if (result.status === 'fetched') {
+      for (const id of result.updatedTripIds) {
+        try {
+          await sinks.reloadTrip(id);
+        } catch {
+          // 読み直せなくても、DB の値は書けている。次の読み込みで揃う
+        }
+      }
+    }
+    return result;
+  } catch {
+    return { status: 'error' };
+  } finally {
+    if (fetching) swallow(() => sinks.setFetching(false));
+  }
+}
+
+/** 書いた後の store への出入り（`use-trips.native.ts` と同じ。使用中の旅行は**入れる直前に** store から読む） */
+const tripStore: TripStoreDeps = {
+  activeTripId: () => useTripStore.getState().activeTrip?.id ?? null,
+  setActiveTrip: (trip) => useTripStore.getState().setActiveTrip(trip),
+  setSelectedCurrency: (code: CurrencyCode) => useSettingsStore.getState().setSelectedCurrency(code),
+};
+
+/** 本物の store へ写す先。L は変わらないので、選択中の通貨は触らない（`syncCurrency: false`） */
+export function createFxSinks(deps: FxServiceDeps<TripRow>): FxSinks {
+  return {
+    setFetching: (fetching) => useFxStore.getState().setFetching(fetching),
+    applyRunResult: (result) => useFxStore.getState().applyRunResult(result),
+    reloadTrip: async (id) => {
+      await reloadTripAfterWrite(() => deps.trips.getTrip(id), tripStore, id, { syncCurrency: false });
+    },
+  };
+}
+
+export type FxHandle = {
+  tier: PlanTier;
+  /** 契機を渡して取得する（無料版・同意なし・間隔の内側・Web の本番では通信しない）。投げない */
+  refresh: (trigger: FxTrigger) => Promise<FxRunResult>;
+};
+
+/** 実効のプランから `PlanTier` を作る（DEV のプランの切り替えを反映する `useHasTier` と同じ判定） */
+function tierOf(hasPro: boolean, hasProPlus: boolean): PlanTier {
+  return hasProPlus ? 'pro_plus' : hasPro ? 'pro' : 'free';
+}
+
+export function useFx(): FxHandle {
+  const deps = useFxDeps();
+  const hasPro = useHasTier('pro');
+  const hasProPlus = useHasTier('pro_plus');
+  const tier = tierOf(hasPro, hasProPlus);
+  const refresh = useCallback(
+    (trigger: FxTrigger): Promise<FxRunResult> => {
+      if (!fxAvailableOnPlatform(Platform.OS, __DEV__)) return Promise.resolve({ status: 'skipped', reason: 'platform' });
+      return runFxAndApply(deps, { trigger, tier }, createFxSinks(deps));
+    },
+    [deps, tier],
+  );
+  return { tier, refresh };
+}

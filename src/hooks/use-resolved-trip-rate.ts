@@ -3,13 +3,17 @@
 // 画面は描画ごとに `resolveTripRate` を1回呼んで `resolved` を作り、換算の表示・保存できるかの判定・保存の全部にその同じ値を使う。
 // 保存の関数（`utils/save-values-core.ts`）と `addEntry` は `resolved` を受け取るだけで、`resolveTripRate` を呼び直さず `now` も取り直さない。
 // `now` は自動の旅行の時だけ1分ごとに進める（手動・国内の旅行の画面は今までどおり、時計で描画し直さない）。
-// `staleConfirmed`（7日超の値を使うと利用者が確かめたか）は為替の store（W-09）ができるまで false（確かめた旅行は無い）。
+// `staleConfirmed`（7日超の値を使うと利用者が確かめたか）は**引数で受け取る**（W-09 の条件①：メモ化の中で store を読まない。為替の store〈`stores/fx-store.ts`〉
+// から読んで渡すのは呼ぶ側＝W-10 の画面。今の画面は渡さない＝false）。
+// アプリが前面に戻った時も `now` を進める（W-09 の条件②：1分の interval だけだと、背景から戻った直後は最大60秒、古い `now` で保存できる）。
+// 購読は自動の旅行の画面だけ（手動・国内の旅行の画面は今までどおり、時計でも前面復帰でも描画し直さない）。
 //
 // 判断（時計が要るか・何から `resolved` を作るか・間隔）は `lib/fx/trip-rate-clock-core.ts` の純粋関数。ここは React と結ぶだけで、
-// 依存の配列と本文は `trip-rate-clock-w07.test.mjs` が構文木で固定し、偽の React で動かして確かめる。
+// 依存の配列と本文は `use-resolved-trip-rate-w07.test.mjs` が構文木で固定し、偽の React で動かして確かめる。
 import { useEffect, useMemo, useState } from 'react';
+import { AppState } from 'react-native';
 
-import { RATE_CLOCK_MS, needsRateClock, resolveForRender } from '@/lib/fx/trip-rate-clock-core';
+import { RATE_CLOCK_MS, needsRateClock, resolveForRender, subscribeForeground } from '@/lib/fx/trip-rate-clock-core';
 import type { ResolvedTripRate, TripRateInput } from '@/lib/fx/trip-rate-core';
 
 /** 今の時刻（描画の中で `Date` を直接作らないための入口） */
@@ -28,7 +32,11 @@ export function useResolvedTripRate(trip: TripRateInput | null | undefined, stal
   useEffect(() => {
     if (!auto) return undefined;
     const id = setInterval(() => setTick((n) => n + 1), RATE_CLOCK_MS);
-    return () => clearInterval(id);
+    const unsubscribe = subscribeForeground(AppState, () => setTick((n) => n + 1));
+    return () => {
+      clearInterval(id);
+      unsubscribe();
+    };
   }, [auto]);
   return useMemo(
     () => resolveForRender(trip, currentTime(), staleConfirmed),
@@ -47,7 +55,11 @@ export function useRateNow(anyAuto: boolean): Date {
   useEffect(() => {
     if (!anyAuto) return undefined;
     const id = setInterval(() => setTick((n) => n + 1), RATE_CLOCK_MS);
-    return () => clearInterval(id);
+    const unsubscribe = subscribeForeground(AppState, () => setTick((n) => n + 1));
+    return () => {
+      clearInterval(id);
+      unsubscribe();
+    };
   }, [anyAuto]);
   return useMemo(
     () => currentTime(),
