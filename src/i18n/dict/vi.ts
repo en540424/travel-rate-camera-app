@@ -71,7 +71,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'language.name.ms': 'Tiếng Mã Lai',
   'language.name.nb': 'Tiếng Na Uy',
   'language.name.sv': 'Tiếng Thụy Điển',
-  'language.name.fil': 'Tiếng Philippines',
+  'language.name.fil': 'Tiếng Filipino',
   'language.name.af': 'Tiếng Afrikaans',
   'settings.language.title': 'Ngôn ngữ',
   'devPlan.title': 'Bản DEV: chuyển gói (để kiểm thử)',
