@@ -330,15 +330,18 @@ function runStartVoice(state, { transform = (s) => s } = {}) {
   const fn = fnDecl(SCREEN, 'startVoice');
   const relay = { start: 0 };
   const errors = [];
+  const startedSelfRef = state.startedSelfRef ?? { current: null };
   const compiled = compile(transform(fn.getText()), {
+    self: 'ja',
     ...state,
+    startedSelfRef,
     consent: true,
     setError: (e) => errors.push(e),
     stopSpeech: () => {},
     session: { start: () => { relay.start += 1; return Promise.resolve(); } },
   });
   compiled();
-  return { relay, errors };
+  return { relay, errors, startedSelfRef };
 }
 
 /** 手書きの答え：その表示言語・選択での「使う相手」 */
@@ -468,4 +471,285 @@ test('今の利用者：画面は Pro+ の入口（SHOW_PRO_PLUS）の後ろ。�
   assert.equal(importers.length, 0);
   const users = findAll(SCREEN, (n) => ts.isImportDeclaration(n) && n.moduleSpecifier.getText().includes('ai-language-core'));
   assert.equal(users.length, 1);
+});
+
+// ─── U7b：音声の会話の最中に表示言語が変わった時（検品の指摘）・チップの動き ────────────────────────────────
+
+const PHASES = ['idle', 'connecting', 'active', 'draining', 'reconnecting', 'closed', 'error'];
+const RUNNING = ['connecting', 'active', 'reconnecting'];
+
+test('shouldStopVoiceOnLanguageChange：全組（状態7 × 始めた時の自分13＋null × 今の自分13 × aiBlocked 2）で、止めるのは「動いていて、blocked か自分の言語が変わった」時だけ', (t) => {
+  let total = 0;
+  let stops = 0;
+  let sameLanguage = 0;
+  for (const phase of PHASES) {
+    for (const startedSelf of [...DISPLAY, null]) {
+      for (const self of DISPLAY) {
+        for (const blocked of [false, true]) {
+          const got = L.shouldStopVoiceOnLanguageChange({ phase, startedSelf, self, blocked });
+          const want = RUNNING.includes(phase) && (blocked || (startedSelf !== null && startedSelf !== self));
+          assert.equal(got, want, `${phase}/${startedSelf}/${self}/${blocked}`);
+          total += 1;
+          if (got) stops += 1;
+          // 自分の言語が変わらない組：blocked でない限り、どの状態でも絶対に止めない
+          if (startedSelf === self && !blocked) {
+            assert.equal(got, false, `変わらないのに止める: ${phase}/${self}`);
+            sameLanguage += 1;
+          }
+        }
+      }
+    }
+  }
+  assert.equal(total, 7 * 14 * 13 * 2);
+  assert.equal(sameLanguage, 7 * 13);
+  t.diagnostic(`止める判定：${total} 通り・止める ${stops} 通り・自分の言語が変わらない（blocked でない）${sameLanguage} 通りは 0 回`);
+});
+
+test('shouldStopVoiceOnLanguageChange：設計の場面（ja→en・en→pt・チップだけ・動いていない・同じ値）', () => {
+  const f = (o) => L.shouldStopVoiceOnLanguageChange({ phase: 'active', startedSelf: 'ja', self: 'ja', blocked: false, ...o });
+  assert.equal(f({}), false, '同じ値');
+  assert.equal(f({ self: 'en' }), true, 'ja → en');
+  assert.equal(f({ startedSelf: 'en', self: 'pt', blocked: true }), true, 'en → pt');
+  assert.equal(f({ phase: 'reconnecting', self: 'en' }), true, '再接続の途中でも');
+  assert.equal(f({ phase: 'connecting', self: 'en' }), true, 'つないでいる途中でも');
+  for (const phase of ['idle', 'draining', 'closed', 'error']) assert.equal(f({ phase, self: 'en', blocked: true }), false, `${phase}：動いていない`);
+  assert.equal(f({ startedSelf: null, self: 'en' }), false, '始めていない（記録が無い）');
+});
+
+// 画面の effect を構文木から取り出し、React と同じ「依存の値が変わった時だけ走る」で動かす
+function voiceStopEffect() {
+  const effects = findAll(SCREEN, (n) => ts.isCallExpression(n) && n.expression.getText() === 'useEffect' && n.arguments[0].getText().includes('shouldStopVoiceOnLanguageChange'));
+  assert.equal(effects.length, 1, '会話を止める effect は1つ');
+  return effects[0];
+}
+
+function effectHarness(initial) {
+  const call = voiceStopEffect();
+  const state = { voice: { phase: 'idle' }, self: 'ja', aiBlocked: false, startedSelfRef: { current: null }, ...initial };
+  const counts = { stop: 0, relayOpen: 0, relayTranslate: 0, effectRuns: 0 };
+  const stopVoice = () => { counts.stop += 1; }; // React の useCallback と同じく、描画をまたいで同じ関数
+  const scope = () => ({
+    get voice() { return state.voice; }, get self() { return state.self; }, get aiBlocked() { return state.aiBlocked; },
+    startedSelfRef: state.startedSelfRef,
+    stopVoice,
+    shouldStopVoiceOnLanguageChange: L.shouldStopVoiceOnLanguageChange,
+  });
+  let prevDeps = null;
+  const render = (patch = {}) => {
+    Object.assign(state, patch);
+    const sc = scope();
+    const deps = compile(call.arguments[1].getText(), sc);
+    const changed = prevDeps === null || deps.length !== prevDeps.length || deps.some((d, i) => !Object.is(d, prevDeps[i]));
+    prevDeps = deps;
+    if (changed) {
+      counts.effectRuns += 1;
+      compile(call.arguments[0].getText(), sc)();
+    }
+  };
+  /** 画面の startVoice（本物の本体）で会話を始める：始めた時の自分の言語が記録され、phase が進む */
+  const begin = (phase = 'active') => {
+    const started = runStartVoice({ aiBlocked: state.aiBlocked, self: state.self, startedSelfRef: state.startedSelfRef });
+    assert.equal(started.relay.start, 1);
+    render({ voice: { phase } });
+  };
+  return { state, counts, render, begin };
+}
+
+test('実行：画面の effect（構文木から取り出す）。表示 ja のまま向き・相手を変える → stop 0 回', () => {
+  const h = effectHarness({});
+  h.render();
+  h.begin('active');
+  // 向き・相手のチップを変えても（依存に入っていない・値も変わらない）止めない。同じ値での再描画も 0 回
+  for (let i = 0; i < 3; i += 1) h.render({ way: 'partner_to_self', partner: 'ko' });
+  h.render({ voice: { phase: 'active' } });
+  h.render({ voice: { phase: 'reconnecting' } });
+  h.render({ voice: { phase: 'active' } });
+  assert.equal(h.counts.stop, 0);
+  assert.ok(h.counts.effectRuns >= 3, 'effect 自体は走っている（試験の仕組みの確認）');
+});
+
+test('実行：画面の effect。ja → en で 1 回・en → pt で 1 回（止めた後の draining・closed では増えない）', () => {
+  const a = effectHarness({});
+  a.render();
+  a.begin('active');
+  a.render({ self: 'en' });
+  assert.equal(a.counts.stop, 1, 'ja → en');
+  a.render({ voice: { phase: 'draining' } });
+  a.render({ voice: { phase: 'closed' } });
+  a.render({ self: 'ja' });
+  assert.equal(a.counts.stop, 1, '止めた後は増えない');
+
+  const b = effectHarness({ self: 'en' });
+  b.render();
+  b.begin('active');
+  b.render({ self: 'pt', aiBlocked: true });
+  assert.equal(b.counts.stop, 1, 'en → pt');
+  b.render({ voice: { phase: 'draining' } });
+  assert.equal(b.counts.stop, 1);
+});
+
+test('実行：画面の effect。つないでいる途中・再接続の途中でも ja → en で 1 回。動いていない時（idle・closed・error・draining）に言語が変わっても 0 回', () => {
+  for (const phase of ['connecting', 'reconnecting']) {
+    const h = effectHarness({});
+    h.render();
+    h.begin(phase);
+    h.render({ self: 'en' });
+    assert.equal(h.counts.stop, 1, phase);
+  }
+  for (const phase of ['idle', 'closed', 'error', 'draining']) {
+    const h = effectHarness({});
+    h.render();
+    h.begin('active'); // 一度始めた記録は残る（前の会話の記録）
+    h.render({ voice: { phase } });
+    h.render({ self: 'en' });
+    h.render({ self: 'pt', aiBlocked: true });
+    assert.equal(h.counts.stop, 0, phase);
+  }
+  // 一度も始めていない
+  const never = effectHarness({});
+  never.render();
+  never.render({ self: 'en' });
+  never.render({ self: 'pt', aiBlocked: true });
+  assert.equal(never.counts.stop, 0);
+});
+
+test('実行：画面の effect。新しい会話は新しい自分の言語を基準にする（en で始めた会話は、en のままなら止めない）', () => {
+  const h = effectHarness({});
+  h.render();
+  h.begin('active');
+  h.render({ self: 'en' });
+  assert.equal(h.counts.stop, 1);
+  h.render({ voice: { phase: 'closed' } });
+  h.begin('active'); // en で始め直す
+  h.render({ voice: { phase: 'active' } });
+  assert.equal(h.state.startedSelfRef.current, 'en');
+  assert.equal(h.counts.stop, 1, 'en のまま → 増えない');
+});
+
+test('画面（構文木）：effect の依存は voice.phase・self・aiBlocked・stopVoice。startVoice が始めた時の自分の言語を記録する。use-voice-session.ts は変えない', () => {
+  const call = voiceStopEffect();
+  assert.equal(norm(call.arguments[1]), '[voice.phase, self, aiBlocked, stopVoice]');
+  assert.equal(norm(variableInitializer(SCREEN, 'stopVoice')), 'session.stop');
+  const statements = fnDecl(SCREEN, 'startVoice').body.statements.map(norm);
+  const at = statements.indexOf('startedSelfRef.current = self;');
+  assert.ok(at > 0, '記録する文がある');
+  assert.equal(statements[at + 1], 'void session.start();', '記録は開始の直前');
+  assert.ok(at > statements.indexOf('stopSpeech();'));
+  assert.equal(findAll(SCREEN, (n) => ts.isBinaryExpression(n) && norm(n.left) === 'startedSelfRef.current').length, 1, '記録する所は startVoice の1か所だけ');
+  assert.equal(norm(callsOf(SCREEN, 'shouldStopVoiceOnLanguageChange')[0].arguments[0]), '{ phase: voice.phase, startedSelf: startedSelfRef.current, self, blocked: aiBlocked }');
+  // 向き・相手の変更では止めない：effect の依存に way・uiPartner・direction・partner を入れない
+  const depNames = norm(call.arguments[1]);
+  for (const n of ['way', 'uiPartner', 'direction', 'partner', 'chosenPartner']) assert.ok(!new RegExp(`[\\[ ,]${n}[,\\]]`).test(depNames), `依存に ${n} を入れない`);
+});
+
+// ─── 止めた後に再接続が走らない事：use-voice-session.ts の今の作りと、状態遷移の実行 ─────────────────────────────
+
+const HOOK = parseSource(new URL('../../hooks/use-voice-session.ts', import.meta.url));
+
+test('止めた後（stop）：状態遷移は、再接続の途中なら即 closed・動いていれば draining。その後どの事象でも reconnecting に戻らない（再開トークンがあっても）', () => {
+  const EVENTS = [
+    { type: 'socket_lost' }, { type: 'timeout' }, { type: 'stop' }, { type: 'playback', playing: false },
+    { type: 'server', msg: { type: 'closed', reason: 'client_disconnected' } },
+    { type: 'server', msg: { type: 'closed', reason: 'stopped' } },
+    { type: 'server', msg: { type: 'draining' } },
+    { type: 'server', msg: { type: 'session', session_id: 's', resume_token: 'r' } },
+    { type: 'server', msg: { type: 'error', code: 'offline' } },
+  ];
+  let walked = 0;
+  for (const phase of RUNNING) {
+    const before = { ...C.VOICE_IDLE, phase, sessionId: 's', resumeToken: 'r', resumeCount: 1 };
+    const stopped = C.voiceReducer(before, { type: 'stop' });
+    assert.equal(stopped.phase, phase === 'reconnecting' ? 'closed' : 'draining', phase);
+    if (phase === 'reconnecting') assert.equal(stopped.resumeToken, null, '再接続の途中で止めると再開トークンを捨てる');
+    // 止めた後に、2つまでの事象の全部の並びを流しても reconnecting にならない
+    for (const e1 of EVENTS) {
+      const s1 = C.voiceReducer(stopped, e1);
+      assert.notEqual(s1.phase, 'reconnecting', `${phase}→stop→${e1.type}`);
+      for (const e2 of EVENTS) {
+        assert.notEqual(C.voiceReducer(s1, e2).phase, 'reconnecting', `${phase}→stop→${e1.type}→${e2.type}`);
+        walked += 1;
+      }
+    }
+  }
+  assert.ok(walked > 100);
+});
+
+test('止めた後：use-voice-session の再接続の timer は wanted が偽なら open しない（実行）。stop は wanted を偽にする（構文木）', () => {
+  // 再接続の effect の setTimeout の関数を、そのまま取り出して動かす
+  const effects = findAll(HOOK, (n) => ts.isCallExpression(n) && n.expression.getText() === 'useEffect' && n.getText().includes('resumeDelayMs'));
+  assert.equal(effects.length, 1);
+  const timeoutCalls = findAll(effects[0], (n) => ts.isCallExpression(n) && n.expression.getText() === 'setTimeout');
+  assert.equal(timeoutCalls.length, 1);
+  const run = (phase, wanted) => {
+    let opens = 0;
+    const fn = compile(timeoutCalls[0].arguments[0].getText(), {
+      stateRef: { current: { phase, sessionId: 's', resumeToken: 'r', resumeCount: 1 } },
+      wanted: { current: wanted },
+      open: () => { opens += 1; return Promise.resolve(); },
+    });
+    fn();
+    return opens;
+  };
+  assert.equal(run('reconnecting', true), 1, '対照：会話を続けたい間は open する（この試験の仕組みの確認）');
+  assert.equal(run('reconnecting', false), 0, 'stop の後（wanted が偽）は open しない');
+  for (const phase of ['closed', 'draining', 'error', 'idle']) assert.equal(run(phase, true), 0, `${phase} では open しない`);
+  // stop は wanted を偽にしてから状態を進める
+  const stop = findAll(HOOK, (n) => ts.isVariableDeclaration(n) && n.name.getText() === 'stop')[0];
+  const body = findAll(stop.initializer, ts.isBlock)[0].statements.map(norm);
+  assert.equal(body[0], 'wanted.current = false;');
+  assert.equal(body[1], "dispatch({ type: 'stop' });");
+  // 開く途中（open の await の後）に wanted が偽なら、その接続は使わず閉じる
+  assert.ok(norm(HOOK).includes('if (!wanted.current) { c.close(); dispatch({ type: \'socket_lost\' }); return; }'));
+});
+
+// ─── 向きのチップ（検品の変異 S14）：押した時の動きと、会話中は押せない今の動き ───────────────────────────────
+
+const chipsOfScreen = () => jsxElements(SCREEN, 'Chip');
+const labelKey = (c) => c.attrs.get('label');
+
+function pressChip(chip, { voiceActive, w }) {
+  const calls = [];
+  const fn = compile(chip.attrs.get('onPress'), {
+    voiceActive,
+    stopSpeech: () => calls.push(['stopSpeech']),
+    setWay: (v) => calls.push(['setWay', v]),
+    setUiPartner: (v) => calls.push(['setUiPartner', v]),
+    w,
+    l: w,
+  });
+  fn();
+  return calls;
+}
+
+test('チップ：表示 ja の「日本語 → 相手」は self_to_partner（from_ja）・「相手 → 日本語」は partner_to_self（to_ja）。選択の表示も同じ向き', () => {
+  const chips = chipsOfScreen();
+  const from = chips.find((c) => labelKey(c) === "t('aiTranslate.direction.fromJa')");
+  const to = chips.find((c) => labelKey(c) === "t('aiTranslate.direction.toJa')");
+  assert.ok(from && to);
+  assert.deepEqual(pressChip(from, { voiceActive: false }), [['stopSpeech'], ['setWay', 'self_to_partner']]);
+  assert.deepEqual(pressChip(to, { voiceActive: false }), [['stopSpeech'], ['setWay', 'partner_to_self']]);
+  // 押した向きが、表示 ja で送る direction になる（今の画面：日本語 → 相手＝from_ja）
+  assert.equal(L.toAiWire('ja', 'en', 'self_to_partner').direction, 'from_ja');
+  assert.equal(L.toAiWire('ja', 'en', 'partner_to_self').direction, 'to_ja');
+  // 選択の表示：way がそのチップの向きの時だけ selected
+  const sel = (c, way) => compile(c.attrs.get('selected'), { way });
+  assert.equal(sel(from, 'self_to_partner'), true);
+  assert.equal(sel(from, 'partner_to_self'), false);
+  assert.equal(sel(to, 'partner_to_self'), true);
+  assert.equal(sel(to, 'self_to_partner'), false);
+});
+
+test('チップ：会話の最中（つないでいる途中・動いている・再接続の途中・終了中）は、どのチップも押しても何も起きない。止まっている時は押せる（ed7a500 の動きのまま）', () => {
+  const chips = chipsOfScreen();
+  assert.equal(chips.length, 4, '向き2（ja）・向き（ja 以外・map）・相手');
+  for (const chip of chips) {
+    assert.deepEqual(pressChip(chip, { voiceActive: true, w: 'self_to_partner' }), [], '会話中は何も起きない');
+    const idle = pressChip(chip, { voiceActive: false, w: 'self_to_partner' });
+    assert.ok(idle.length === 2 && idle[0][0] === 'stopSpeech', '止まっている時は押せる');
+  }
+  // 会話中の判定は4つの状態（終了中を含む）
+  assert.equal(norm(variableInitializer(SCREEN, 'voiceActive')), "voice.phase === 'active' || voice.phase === 'connecting' || voice.phase === 'reconnecting' || voice.phase === 'draining'");
+  // 向き・相手の変更が会話に及ばない根拠：chip 以外に setWay・setUiPartner を呼ぶ所が無い
+  const setters = findAll(SCREEN, (n) => ts.isCallExpression(n) && ['setWay', 'setUiPartner'].includes(n.expression.getText()));
+  assert.equal(setters.length, 4, 'setWay ×3（ja のチップ2・ja 以外のチップ1）・setUiPartner ×1（相手のチップ）');
 });

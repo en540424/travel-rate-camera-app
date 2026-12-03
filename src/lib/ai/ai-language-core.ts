@@ -10,7 +10,7 @@
  */
 import type { AppLanguage } from '@/i18n';
 
-import { AI_PARTNER_LANGS, type AiDirection } from './ai-translation-core';
+import { AI_PARTNER_LANGS, type AiDirection, type VoicePhase } from './ai-translation-core';
 
 /** 中継が今受ける11言語（片方が ja・もう片方が AI_PARTNER_LANGS） */
 export const AI_RELAY_LANGS_JA_PAIRS = ['ja', ...AI_PARTNER_LANGS] as const;
@@ -76,4 +76,26 @@ export function toAiWire(self: string, partner: string, way: AiWay): { direction
 /** 向きのチップに出す「訳す元 → 訳す先」の言語コード（自分が ja 以外の時の表示用） */
 export function aiWayPair(self: string, partner: string, way: AiWay): { source: string; target: string } {
   return way === 'self_to_partner' ? { source: self, target: partner } : { source: partner, target: self };
+}
+
+/** 音声の会話が動いている状態（つないでいる途中・動いている・再接続の途中）。終了中・終わった・エラーは動いていない */
+const VOICE_RUNNING_PHASES: readonly VoicePhase[] = ['connecting', 'active', 'reconnecting'];
+
+/**
+ * 音声の会話の最中に、止めるべきか。**止める条件は2つだけ**：①自分の言語（表示言語）が、会話を始めた時の値から変わった
+ * ②`aiBlocked` が真（pt・id などで送れない組になった）。向き・相手のチップを変えただけでは止めない
+ * （チップは会話中は押せない今の動きのまま・表示 ja の動きを変えない）。会話が動いていない時は何もしない（`stop` を呼ぶ意味が無い）。
+ * 理由：再接続は、その時の最新の direction・partner で open するため、自分の言語が変わると向きが黙って逆になる／使えないのに続く
+ */
+export function shouldStopVoiceOnLanguageChange(input: {
+  phase: VoicePhase;
+  /** 会話を始めた時の自分の言語（始めていない時は null） */
+  startedSelf: string | null;
+  /** 今の自分の言語 */
+  self: string;
+  blocked: boolean;
+}): boolean {
+  if (!VOICE_RUNNING_PHASES.includes(input.phase)) return false;
+  if (input.blocked) return true;
+  return input.startedSelf != null && input.startedSelf !== input.self;
 }

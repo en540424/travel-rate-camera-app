@@ -29,7 +29,7 @@ import { useAppLanguage } from '@/i18n';
 import { hasAiConsent, saveAiConsent } from '@/lib/ai/ai-consent';
 import { getAiGateway } from '@/lib/ai/ai-gateway-client';
 import {
-  AI_RELAY_CAPS_NOW, aiPartnerChoices, aiSelfLanguage, aiWayPair, effectiveAiPartner, initialAiPartner, toAiWire, type AiWay,
+  AI_RELAY_CAPS_NOW, aiPartnerChoices, aiSelfLanguage, aiWayPair, effectiveAiPartner, initialAiPartner, shouldStopVoiceOnLanguageChange, toAiWire, type AiWay,
 } from '@/lib/ai/ai-language-core';
 import { AI_SPEECH_IDLE, aiSpeechPressAction, aiSpeechReducer, isAiSpeechActive, type AiSpeechEvent } from '@/lib/ai/ai-speech-core';
 import {
@@ -95,6 +95,13 @@ export default function AiTranslateScreen() {
     onQuota: (m) => setQuota((q) => mergeQuota(q, { voiceRemainingMs: m.remaining_user_ms, periodEnd: m.period_end })),
   });
   const voice = session.voice;
+  // 音声の会話を始めた時の自分の言語。会話の最中に表示言語が変わった時（再接続は最新の direction・partner で open するため、
+  // 向きが黙って逆になる／使えない組で続く）・使えない組（aiBlocked）になった時は、会話を止める。チップを変えただけでは止めない（会話中はチップが押せない）
+  const startedSelfRef = useRef<string | null>(null);
+  const stopVoice = session.stop;
+  useEffect(() => {
+    if (shouldStopVoiceOnLanguageChange({ phase: voice.phase, startedSelf: startedSelfRef.current, self, blocked: aiBlocked })) stopVoice();
+  }, [voice.phase, self, aiBlocked, stopVoice]);
   // release では実機で確かめるまで音声を出さない（開発の build と模擬の中継では状態を確かめられる）
   const voiceReady = AI_VOICE_CAPTURE_READY || __DEV__;
   // 同じ本文の再送は同じキー（サーバーで二重に消費されない）。本文が変わったら新しいキー
@@ -222,6 +229,7 @@ export default function AiTranslateScreen() {
     if (aiBlocked) return;
     if (!consent) { setError('consent_required'); return; }
     stopSpeech();
+    startedSelfRef.current = self;
     void session.start();
   }
 
