@@ -1,0 +1,272 @@
+/**
+ * PP-02 予定の画面の日付の切り替えと、予定 ↔ 地図の導線の純粋関数（React・expo・時計・端末に依らない。`node --test` で検証）。
+ *
+ * - 日の並び（旅行の日程の日＋予定のある日）・最初に選ぶ日・前の日／次の日・選んだ日の予定
+ * - 外から来る値（`date`・`event`・`place`。ウィジェット・Watch・他の画面のリンク）の検査：**信用しない**。形が違う・実在しない・今の旅行に無い値は「指定なし」と同じ（例外を投げない）
+ * - 行き先（`pathname`・`params`）の組み立て：画面のファイルの中で文字列をつないで URL を作らない。画面は返った値を `router.push(internalHref(…))` へ渡すだけ
+ * - 門（`navGate`）：閲覧できる状態か。**params を引数に取らない**（外から来る値が、門の判定に混ざらない）。門が閉じている時は、検査した結果も画面に出さない
+ *
+ * 時計は引数で受ける（`todayInTimeZone` の `nowMs`）。今日は**旅行の時刻帯**で決める（端末の時刻帯ではない。既存の `localDateIn`＝ウィジェットの「今日」と同じ式）。
+ * 予定の保存の形（`TripEvent`・`Place`）・`trip-events-core` の既存の関数は変えない。
+ */
+import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
+import type { TypedTranslator } from '@/i18n';
+
+import { canViewProPlusData, type ProPlusAccess } from './proplus-access-core';
+import { hasCoordinate, type Place } from './places-core';
+import { localDateIn } from './proplus-projection-core';
+import { isLive } from './proplus-v2-core';
+import { isValidTimeZone, type EventDay, type TripEvent } from './trip-events-core';
+
+// ─── 日付の表示 ───────────────────────────────────────────────────────────────────
+
+/**
+ * 日の見出し（例：「12月3日（水）」。英語の地域では日/月の並び＝`t` が決める）。予定の画面にあった `dayLabel` と同じ式（`YYYY-MM-DD` を UTC の日付として曜日を求める）。
+ * 地域の書式（日付の並び）は辞書のキー `date.monthDayWeekday` を `t` が解決する（手書きの書式・`toLocale…` を使わない）
+ */
+export function formatDayLabel(date: string, t: TypedTranslator): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const w = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return t('date.monthDayWeekday', { month: m, day: d, weekday: t(WEEKDAY_SHORT_KEYS[w]) });
+}
+
+// ─── 外から来る値の検査 ───────────────────────────────────────────────────────────
+
+export const DATE_PARAM_MIN_YEAR = 1970;
+export const DATE_PARAM_MAX_YEAR = 2100;
+
+/** `YYYY-MM-DD`（半角数字 4-2-2・実在する日・1970〜2100 年）なら `true`。前後の空白・改行・全角・年月日の区切りの違いは偽 */
+export function isRealDate(s: unknown): s is string {
+  if (typeof s !== 'string') return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (y < DATE_PARAM_MIN_YEAR || y > DATE_PARAM_MAX_YEAR || mo < 1 || mo > 12 || d < 1) return false;
+  return d <= new Date(Date.UTC(y, mo, 0)).getUTCDate();
+}
+
+/** `date` の検査。文字列 1 個で、`isRealDate` を満たす時だけその日。配列（`?date=a&date=b`）・数・未指定・不正は `null`（エラーにしない） */
+export function parseDateParam(raw: unknown): string | null {
+  return isRealDate(raw) ? raw : null;
+}
+
+/**
+ * `event` の検査。今の旅行の、消されていない予定の id と**完全一致**した時だけその予定（前後の空白・大文字小文字の違い・配列・別の旅行・消された id は無視＝`null`）。
+ * 旅行が決まっていない（`tripId` が `null`）時も `null`
+ */
+export function parseEventParam(raw: unknown, events: readonly TripEvent[], tripId: number | null): TripEvent | null {
+  if (typeof raw !== 'string' || raw === '' || tripId === null) return null;
+  return events.find((e) => e.id === raw && e.tripId === tripId && isLive(e)) ?? null;
+}
+
+/** `place` の検査。今の旅行の、消されていない場所の id と完全一致した時だけその場所（それ以外は `null`） */
+export function parsePlaceParam(raw: unknown, places: readonly Place[], activeTripId: number | null): Place | null {
+  if (typeof raw !== 'string' || raw === '' || activeTripId === null) return null;
+  return places.find((p) => p.id === raw && p.tripId === activeTripId && isLive(p)) ?? null;
+}
+
+// ─── 門 ──────────────────────────────────────────────────────────────────────────
+
+/**
+ * 日の切り替え・外から来る値の反映・導線を出してよいか＝予定・場所を閲覧できる状態か（Pro+ の契約中か閲覧のみ・保存の読み込みが止まっていない）。
+ * **params を受け取らない**：リンクの値があっても無くても、門の判定は同じ。閉じている時は、画面は検査の結果を使わない
+ */
+export function navGate(access: ProPlusAccess, blockedReason: string | null | undefined): { open: boolean } {
+  return { open: canViewProPlusData(access) && !blockedReason };
+}
+
+// ─── 日の並び ─────────────────────────────────────────────────────────────────────
+
+/** 旅行の日程をそのまま日の並びに足す日数の上限。これより長い旅行は、予定のある日だけを並べる（並びが長くなりすぎないように） */
+export const TRIP_RANGE_MAX_DAYS = 60;
+
+function addDays(date: string, n: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/** 旅行の日程の日（`YYYY-MM-DD` が両方あり・実在し・開始 ≤ 終了・`TRIP_RANGE_MAX_DAYS` 日以内の時だけ。そうでなければ空） */
+export function tripRangeDays(range: { startDate: string | null; endDate: string | null } | null): string[] {
+  if (!range || !isRealDate(range.startDate) || !isRealDate(range.endDate) || range.startDate > range.endDate) return [];
+  const out: string[] = [];
+  for (let d = range.startDate; d <= range.endDate; d = addDays(d, 1)) {
+    out.push(d);
+    if (out.length > TRIP_RANGE_MAX_DAYS) return [];
+  }
+  return out;
+}
+
+/** 日の並び：旅行の日程の日＋予定のある日（実在する日だけ）。昇順・重複なし */
+export function scheduleDayList(days: readonly EventDay[], range: { startDate: string | null; endDate: string | null } | null): string[] {
+  const set = new Set<string>(tripRangeDays(range));
+  for (const d of days) if (isRealDateAnyYear(d.date)) set.add(d.date);
+  return [...set].sort();
+}
+
+/** 日の並びに入れる予定の日の検査（年の範囲は見ない：1970 年より前・2100 年より後の予定も、日が実在すれば並べる） */
+function isRealDateAnyYear(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(Date.UTC(y, mo, 0)).getUTCDate();
+}
+
+/** 今日（`YYYY-MM-DD`）を、旅行の時刻帯で決める。時計は引数。時刻帯が読めない時は UTC（ウィジェットの「今日」と同じ） */
+export function todayInTimeZone(nowMs: number, tz: string | null | undefined): string {
+  return localDateIn(nowMs, typeof tz === 'string' && isValidTimeZone(tz) ? tz : 'UTC');
+}
+
+// ─── 選んだ日 ─────────────────────────────────────────────────────────────────────
+
+export type DaySelection = { kind: 'all' } | { kind: 'day'; date: string };
+
+export const ALL_DAYS: DaySelection = { kind: 'all' };
+
+export function isSameSelection(a: DaySelection, b: DaySelection): boolean {
+  return a.kind === b.kind && (a.kind === 'all' || (b.kind === 'day' && a.date === b.date));
+}
+
+/**
+ * 最初に選ぶ日：予定の指定（`event` が有効＝その予定の日）→ `date` の指定が有効（日の並びに在る）→ 今日が並びに在る → 「すべて」。
+ * `date` と `event` の日が食い違う時は予定の日を優先する
+ */
+export function initialSelection(args: {
+  dayList: readonly string[]; eventDay: string | null; dateParam: string | null; today: string | null;
+}): DaySelection {
+  const { dayList } = args;
+  for (const d of [args.eventDay, args.dateParam, args.today]) {
+    if (d !== null && dayList.includes(d)) return { kind: 'day', date: d };
+  }
+  return ALL_DAYS;
+}
+
+/** 前の日・次の日。並びの端では止まる（`null`＝動けない。前の日の端から「すべて」へは戻らない）。「すべて」からは、次の日が先頭の日・前の日は無い */
+export function stepSelection(dayList: readonly string[], sel: DaySelection, dir: -1 | 1): DaySelection | null {
+  if (dayList.length === 0) return null;
+  if (sel.kind === 'all') return dir === 1 ? { kind: 'day', date: dayList[0] } : null;
+  const i = dayList.indexOf(sel.date);
+  if (i >= 0) {
+    const j = i + dir;
+    return j >= 0 && j < dayList.length ? { kind: 'day', date: dayList[j] } : null;
+  }
+  // 並びに無い日（予定が消えた後など）：その日の前後で最も近い日へ
+  const target = dir === 1 ? dayList.find((d) => d > sel.date) : [...dayList].reverse().find((d) => d < sel.date);
+  return target === undefined ? null : { kind: 'day', date: target };
+}
+
+export type ScheduleView = {
+  /** 門が開いているか（`navGate`）。閉じている時は日の並び・選択・目立たせる予定を出さない（`dayList` は空・選択は「すべて」・`targetEventId` は null） */
+  open: boolean;
+  dayList: string[];
+  selection: DaySelection;
+  /** 出す日ごとの予定。**「すべて」の時は、渡された `days` そのもの**（今までの一覧と同じ中身・並び） */
+  visibleDays: readonly EventDay[];
+  /** 選んだ日に予定が無い時のその日（空の表示を出す）。それ以外は null */
+  emptyDay: string | null;
+  /** 目立たせる予定の id（`event` が有効な時だけ） */
+  targetEventId: string | null;
+  prev: DaySelection | null;
+  next: DaySelection | null;
+};
+
+/**
+ * 予定の画面の表示を決める。`picked`：利用者が操作して選んだ日（無ければ null）。並びに無い日の選びは使わない（予定が消えた後など）。
+ * 外から来る値（`rawDate`・`rawEvent`）は、**門が開いている時だけ**検査して使う
+ */
+export function buildScheduleView(args: {
+  open: boolean;
+  /** `groupEventsByDay(events, tripId)` の結果（今までの画面と同じ式） */
+  days: readonly EventDay[];
+  events: readonly TripEvent[];
+  tripId: number | null;
+  range: { startDate: string | null; endDate: string | null } | null;
+  rawDate: unknown;
+  rawEvent: unknown;
+  today: string | null;
+  picked: DaySelection | null;
+}): ScheduleView {
+  if (!args.open) {
+    return { open: false, dayList: [], selection: ALL_DAYS, visibleDays: args.days, emptyDay: null, targetEventId: null, prev: null, next: null };
+  }
+  const dayList = scheduleDayList(args.days, args.range);
+  const target = parseEventParam(args.rawEvent, args.events, args.tripId);
+  const eventDay = target ? target.startsLocal.slice(0, 10) : null;
+  const initial = initialSelection({ dayList, eventDay, dateParam: parseDateParam(args.rawDate), today: args.today });
+  const pickedOk = args.picked !== null && (args.picked.kind === 'all' || dayList.includes(args.picked.date));
+  const selection = pickedOk ? (args.picked as DaySelection) : initial;
+  const visibleDays = selection.kind === 'all' ? args.days : args.days.filter((d) => d.date === selection.date);
+  return {
+    open: true,
+    dayList,
+    selection,
+    visibleDays,
+    emptyDay: selection.kind === 'day' && visibleDays.length === 0 ? selection.date : null,
+    targetEventId: target ? target.id : null,
+    prev: stepSelection(dayList, selection, -1),
+    next: stepSelection(dayList, selection, 1),
+  };
+}
+
+/** 外から来る値の組（`date`・`event`）の変わり目の印。これが変わったら、前の操作の選びを使わない（同じ画面にリンクで入り直した時） */
+export function paramKey(rawDate: unknown, rawEvent: unknown): string {
+  const one = (v: unknown) => (typeof v === 'string' ? `s:${v}` : v === undefined ? 'u' : 'x');
+  return `${one(rawDate)}|${one(rawEvent)}`;
+}
+
+// ─── 行き先（`router.push(internalHref(…))` へ渡す値） ────────────────────────────────
+
+export const SCHEDULE_PATHNAME = '/proplus/schedule' as const;
+export const MAP_PATHNAME = '/proplus/map' as const;
+
+export type ScheduleHref = { pathname: typeof SCHEDULE_PATHNAME; params: { date: string; event: string } };
+export type MapHref = { pathname: typeof MAP_PATHNAME; params: { place: string } };
+
+/** 予定の画面へ（その予定の日を選び、その予定を目立たせる）。ウィジェット・Watch が開く形（`/proplus/schedule?date=YYYY-MM-DD&event=<id>`）と同じ */
+export function scheduleHref(e: Pick<TripEvent, 'id' | 'startsLocal'>): ScheduleHref {
+  return { pathname: SCHEDULE_PATHNAME, params: { date: e.startsLocal.slice(0, 10), event: e.id } };
+}
+
+/**
+ * 場所を地図で開く値。**座標のある・消されていない・今の旅行の場所だけ**（無ければ null＝導線を出さない）。
+ * 地図の画面が受け取る時の検査（`parsePlaceParam`）と同じ旅行の場所
+ */
+export function placeMapHref(placeId: string | null, places: readonly Place[], activeTripId: number | null): MapHref | null {
+  if (placeId === null) return null;
+  const p = parsePlaceParam(placeId, places, activeTripId);
+  return p !== null && hasCoordinate(p) ? { pathname: MAP_PATHNAME, params: { place: p.id } } : null;
+}
+
+// ─── 場所 → 予定 ──────────────────────────────────────────────────────────────────
+
+/** 文字の大小（端末の言語・照合の設定に依らない。`localeCompare` は使わない） */
+function cmp(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** 場所の画面に出す予定の最大の件数（それより多い分は「さらに n 件」） */
+export const PLACE_EVENTS_MAX = 5;
+
+export type PlaceEventRow = { id: string; title: string; sub: string; href: ScheduleHref };
+
+/**
+ * 「この場所の予定」。今の旅行の、消されていない予定のうち、この場所を指すもの。日時の順（同じなら id）に最大 `PLACE_EVENTS_MAX` 件・残りは `more`。
+ * 0 件なら `total` が 0（画面は節を出さない）。行の題は予定の画面と同じ（時刻＋題）・副は日の見出し。
+ * `activeTripId`：今の旅行（予定の画面は今の旅行の予定だけを出すので、別の旅行の予定は数えない）。
+ * `timeOf`：予定の時刻の文字（画面が `formatEventTimeLocal(e, t, REGION_FORMAT.clock, language)` を渡す。表示用の書式の関数は `lib/proplus` から import しない＝保存・通知の計算へ入れない）
+ */
+export function placeEventsSection(args: {
+  events: readonly TripEvent[]; placeId: string | null; activeTripId: number | null;
+  t: TypedTranslator; timeOf: (e: TripEvent) => string;
+}): { total: number; rows: PlaceEventRow[]; more: number } {
+  if (args.placeId === null || args.activeTripId === null) return { total: 0, rows: [], more: 0 };
+  const list = args.events
+    .filter((e) => isLive(e) && e.tripId === args.activeTripId && e.placeId === args.placeId)
+    .sort((a, b) => cmp(a.startsLocal, b.startsLocal) || cmp(a.id, b.id));
+  const rows = list.slice(0, PLACE_EVENTS_MAX).map((e) => ({
+    id: e.id,
+    title: args.t('proplus.event.rowTitle', { time: args.timeOf(e), title: e.title }),
+    sub: formatDayLabel(e.startsLocal.slice(0, 10), args.t),
+    href: scheduleHref(e),
+  }));
+  return { total: list.length, rows, more: list.length - rows.length };
+}

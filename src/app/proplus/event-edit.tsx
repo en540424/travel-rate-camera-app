@@ -35,7 +35,8 @@ import {
   eventSaveWarnings, eventTripRange, GOOGLE_CALENDAR_FAILED_KEY, liveEventById, openEventDraft, resolveEventEdit, todayLocalDate,
   type EventDraft,
 } from '@/lib/proplus/events-screen-core';
-import { createTapGate } from '@/lib/proplus/screen-flow-core';
+import { placeMapHref } from '@/lib/proplus/schedule-nav-core';
+import { createTapGate, internalHref } from '@/lib/proplus/screen-flow-core';
 import { EVENT_KIND_KEYS, EVENT_KINDS } from '@/lib/proplus/trip-events-core';
 import { useTripStore } from '@/stores/trip-store';
 
@@ -136,6 +137,8 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
   const controls = eventFormControls({ mode, editable, busy: flow.busy, draft });
   const set = (patch: Partial<EventDraft>) => setDraft((d) => applyEventDraftPatch(d, patch, controls.fieldsEditable));
   const places = eventPlaceChoices(data.places, tripId, draft.placeId);
+  // 選んだ場所を地図で開く導線（座標のある・今の旅行の場所だけ。行き先は core が組む）
+  const mapHref = placeMapHref(draft.placeId, data.places, activeTripId);
   const deviceTz = deviceTimeZone();
   const lastTz = eventLastTz(data.events, tripId);
   // 旅行の期間の警告は、予定の旅行が使用中の旅行と同じ時だけ出す（別の旅行の期間で判定しない）
@@ -233,6 +236,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
             <Chip label={t('proplus.event.place.none')} selected={draft.placeId === null} onPress={() => set({ placeId: null })} />
             {places.map((p) => <Chip key={p.id} label={p.name} selected={draft.placeId === p.id} onPress={() => set({ placeId: p.id })} />)}
           </View>
+          {mapHref !== null && <GhostButton title={t('proplus.schedule.openMap')} tone="primary" onPress={() => router.push(internalHref(mapHref))} />}
         </>
       )}
       <FormInput label={t('proplus.place.memo.label')} value={draft.memo} onChangeText={(v) => set({ memo: v })} editable={controls.fieldsEditable} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />

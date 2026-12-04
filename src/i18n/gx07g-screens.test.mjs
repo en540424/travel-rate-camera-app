@@ -313,7 +313,9 @@ test('GX-07 G3：予定の画面の文は ja が置き換え前の直書きと�
 test('GX-07 G3：予定の画面の配線（部品は useT・日付の見出しは既存キー・「・」連結は joinSubParts・ボタンの OK／保存／削除は共通キー）', () => {
   const schedule = src('../app/proplus/schedule.tsx');
   ok(schedule.includes('const t = useT();'));
-  ok(schedule.includes("t('date.monthDayWeekday', { month: m, day: d, weekday: t(WEEKDAY_SHORT_KEYS[w]) })"));
+  // 日の見出しは、予定の画面から `schedule-nav-core.ts` の `formatDayLabel` へ移した（同じ式。`schedule-nav-core.test.mjs` が昔の式と全日で比べる）
+  ok(schedule.includes('formatDayLabel('));
+  ok(src('../lib/proplus/schedule-nav-core.ts').includes("t('date.monthDayWeekday', { month: m, day: d, weekday: t(WEEKDAY_SHORT_KEYS[w]) })"));
   ok(!schedule.includes('WEEKDAYS ='), '曜日の配列の直書きが残っていない');
   ok(schedule.includes('joinSubParts(['));
   ok(schedule.includes("t('proplus.schedule.overlapNotice', { count: overlaps.length })"));
