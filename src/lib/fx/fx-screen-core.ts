@@ -10,6 +10,7 @@
  *   （黙って記録＝`fx_state_v1`。出所の行に「前回の値」を出すだけ）
  */
 import { FX_CONSENT_VERSION, FX_DISPLAY, FX_SCHEDULE, FX_STALENESS, FX_TIME } from '../../config/fx';
+import type { CurrencyCode } from '../../constants/currencies';
 import { isTierAtLeast, type PlanTier } from '../plan-tier-core';
 import { isImplausible, guideRateFor } from './fx-apply-core';
 import type { FxConfirmOutcome } from './fx-actions-core';
@@ -111,6 +112,12 @@ export const FX_KEYS = {
   // 手動→自動・R3
   switchToAutoConfirm: 'fx.switch.toAutoConfirm',
   switchToManual: 'fx.switch.toManual',
+  /** W-10b：旅行の画面の「自動にする」「手動に切り替える」と、その確認・理由の文（設計書 §4-14 (13)） */
+  switchToAutoButton: 'fx.switch.toAutoButton',
+  switchToAutoConfirmNoPrevious: 'fx.switch.toAutoConfirmNoPrevious',
+  switchToAutoValue: 'fx.switch.toAutoValue',
+  switchNeedsConsent: 'fx.switch.needsConsent',
+  switchToManualButton: 'fx.switch.toManualButton',
   mixedTitle: 'fx.mixed.title',
   mixedBackToAuto: 'fx.mixed.backToAuto',
   mixedKeepManual: 'fx.mixed.keepManual',
@@ -871,7 +878,7 @@ export function describeSettings(input: {
 export type FxEditFields = {
   name?: string;
   budget_jpy?: number;
-  base_currency?: string;
+  base_currency?: CurrencyCode;
   manual_rate?: number;
   started_at?: string | null;
   ended_at?: string | null;
@@ -914,7 +921,7 @@ export function buildTripEditFields(input: {
   auto: boolean;
   name: string;
   budget: number;
-  currency: string;
+  currency: CurrencyCode;
   manualRate: number;
   startedAt: string | null;
   endedAt: string | null;

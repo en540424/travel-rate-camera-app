@@ -216,7 +216,7 @@ test('静的：確認は保存の前（保存の DB の関数より前）にあ�
   ok(/value: r,/.test(create) && /value: r,/.test(edit));
   // 確認済みの再入では確認を出さない・国内（レートが無い）では出さない
   ok(/if \(!rateConfirmed && !domestic\) \{/.test(create));
-  ok(/if \(!rateConfirmed && cur !== homeCurrency && /.test(edit));
+  ok(/if \(!autoTrip && !rateConfirmed && cur !== homeCurrency && /.test(edit), 'W-10b：自動の旅行（為替の入口を出せる時だけ）は確認を出さない');
   // ボタンから呼ばれるのは確認を通る関数（rate-setup）。trip-create・trip-edit は呼び出しの形が今まで通り
   ok(/onPress=\{handleSavePress\}/.test(setup));
   ok(/onPress=\{\(\) => \{ void handleCreate\(\); \}\}/.test(create));
@@ -297,7 +297,12 @@ test('静的：rate-setup は開いた時の文字列・通貨と比べる（通
   ok(/const currency = activeTrip\?\.base_currency \?\? 'USD';/.test(setup));
   ok(!/setCurrency|requestCurrencyPick|currency-select|handleCurrencyChange/.test(setup), '通貨を変える手段が無い');
   // 欄を書き換える所は setRate だけ（開いた時の文字列は state のまま変えない）
-  equal((setup.match(/\bsetRate\(/g) ?? []).length, 0, 'setRate は onChangeText={setRate} の参照だけ（呼び出しは無い）');
+  // W-10b：欄を書き換える呼び出しは、自動の旅行を手動へ切り替える時の初期値（handleDecide・handleShowManual）だけ。それ以外は onChangeText={setRate} の参照だけ
+  const fxStart = setup.indexOf('function showNotice(');
+  const fxEnd = setup.indexOf('if (!activeTrip) {\n    return (');
+  ok(fxStart > 0 && fxEnd > fxStart, 'W-10b の関数のかたまりが見つかる');
+  equal((setup.slice(fxStart, fxEnd).match(/\bsetRate\(/g) ?? []).length, 2, 'setRate の呼び出しは handleDecide・handleShowManual の2つ');
+  equal(((setup.slice(0, fxStart) + setup.slice(fxEnd)).match(/\bsetRate\(/g) ?? []).length, 0, 'それ以外に setRate の呼び出しは無い');
   ok(/onChangeText=\{setRate\}/.test(setup));
   equal((setup.match(/\bsetOpenedRateText\b|\bsetOpenedCurrency\b/g) ?? []).length, 0, '開いた時の値を後から書き換えない');
   // フラグが偽の流れ：確認が無ければ今の保存の関数をそのまま呼ぶ
@@ -434,7 +439,10 @@ test('静的：為替の取得（src/lib/fx/）・外部への通信を足して
   ok(!/\bfetch\s*\(|XMLHttpRequest|WebSocket|@\/lib\/fx|https?:\/\//.test(core));
   for (const f of SCREENS) {
     const src = readCode('app', f);
-    ok(!/@\/lib\/fx|lib\/fx\//.test(src), `${f}: 為替の取得を使わない`);
+    // W-10b：旅行の画面が取り込める為替の部品は、画面の状態を決める純粋な核2つだけ（取得・保存の側は取り込まない）
+    const fxImports = [...src.matchAll(/from '(@\/lib\/fx\/[^']+)'/g)].map((m) => m[1]);
+    for (const spec of fxImports) ok(['@/lib/fx/fx-screen-core', '@/lib/fx/fx-trip-screen-core'].includes(spec), `${f}: ${spec} を取り込まない`);
+    ok(!/lib\/fx\//.test(src.replace(/from '@\/lib\/fx\/[^']+'/g, '')), `${f}: 為替の取得を使わない`);
     ok(!/\bfetch\s*\(/.test(src), `${f}: 通信しない`);
   }
   // rate-check-core を使うのは3画面だけ（他の保存の経路・ストア・DB に入れていない）

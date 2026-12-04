@@ -95,7 +95,8 @@ test('レートの行の書式：設定・レート設定・旅行作成は、re
   deepEqual(callArgs('../app/trip-created.tsx', 'formatManualRate'), [['tripRate', 'activeTrip.base_currency', 'homeCurrency', 'rateLabels', 'rateFormatSource(resolvedRate)']]);
   deepEqual(constInit('../app/trip-created.tsx', 'tripRate'), ['resolvedRate?.rate ?? 0']);
   deepEqual(constInit('../app/trip-created.tsx', 'resolvedRate'), ['useResolvedTripRate(activeTrip)']);
-  deepEqual(constInit('../app/rate-setup.tsx', 'resolvedRate'), ['useResolvedTripRate(activeTrip)']);
+  // W-10b：7日超を確かめた旅行を第2引数で渡す（`fxs.staleConfirmed`。為替の入口を出せない間は false＝今までと同じ）
+  deepEqual(constInit('../app/rate-setup.tsx', 'resolvedRate'), ['useResolvedTripRate(activeTrip, fxs.staleConfirmed)']);
 });
 
 test('旅行の一覧・切り替えシート：tripShortRateText に旅行の行をそのまま渡す（{ ...t, rate_mode: null } のように方式を消した行を渡さない）', () => {

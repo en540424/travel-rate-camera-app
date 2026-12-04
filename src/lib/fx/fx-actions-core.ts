@@ -87,6 +87,13 @@ export type FxActionsDeps = {
    */
   confirmTripAutoRate: (id: number, value: AutoRateValue, now: Date) => Promise<boolean>;
   pending: { get: () => FxPendingConfirm | null; clear: () => void };
+  /**
+   * この Build の出所が値を返せる状態か（W-10b。`deps.source.configured`）。省略時は真。偽の間、画面は為替の入口を一切出さない
+   * （本番の Build は中継の URL が空＝偽。今の利用者の画面は `ed9b431` と同じ）
+   */
+  sourceReady?: () => boolean;
+  /** 保存済みの模擬の値を使ってよいか（出所が `mock` の Build だけ。`pairValueForCreate` の `allowMock`）。省略時は偽 */
+  allowMock?: () => boolean;
 };
 
 export type FxActions = {
@@ -100,6 +107,13 @@ export type FxActions = {
   setPeriodicUpdate(on: boolean): Promise<FxWriteOutcome>;
   /** 確認の決め（新しい値を使う・今の値のまま・手動で入れる）。投げない */
   decideConfirm(decision: FxConfirmDecision): Promise<FxConfirmOutcome>;
+  /**
+   * 旅行の画面（`trip-edit`・`rate-setup`）が為替の入口を出してよいか（W-10b）：**この環境で取得を使え・出所が設定されていて・Pro 以上**の時だけ真。
+   * 偽（無料版・出所が無い Build・Web の本番）の間、画面の見た目と動きは W-10a3 までと同じ。読み書き・通信はしない。投げない
+   */
+  canShowFxUi(): boolean;
+  /** 保存済みの模擬の値を使ってよいか（出所が `mock` の Build だけ）。**Build の設定から決まる**（呼び手が真を直に書かない） */
+  allowMock(): boolean;
 };
 
 const EMPTY_STATE: FxStoredState = {
@@ -124,6 +138,22 @@ export function createFxActions(deps: FxActionsDeps): FxActions {
   }
 
   return {
+    canShowFxUi() {
+      try {
+        return allowedToFetch() && (deps.sourceReady === undefined || deps.sourceReady() === true);
+      } catch {
+        return false;
+      }
+    },
+
+    allowMock() {
+      try {
+        return deps.allowMock?.() === true;
+      } catch {
+        return false;
+      }
+    },
+
     async readView() {
       const [consent, periodicUpdate, state, snapshot] = await Promise.all([
         storage.readConsentStatus().catch((): FxConsentStatus => 'unreadable'),

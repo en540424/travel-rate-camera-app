@@ -344,9 +344,10 @@ test('旧い国内判定の置き換え：レート設定・旅行の編集は�
       'const homeCurrency = tripHomeCurrency(trip);',
       'const isJpy = currency === homeCurrency;',
       'const r = cur === homeCurrency ? 0 : rateParse.ok ? rateParse.value : 0;',
-      'if (cur !== homeCurrency && r <= 0) return;',
-      "const canSave = name.trim() !== '' && (isJpy || (rateParse.ok && rateParse.value > 0)) && budgetOk;",
-      "if (homeCurrency === 'JPY' && cur !== homeCurrency && r > 0) await saveRate(cur, r);",
+      // W-10b：自動の旅行（為替の入口を出せる時だけ）はレートの条件を外す。手動の旅行（`autoTrip` が偽）は今までと同じ
+      'if (!autoTrip && cur !== homeCurrency && r <= 0) return;',
+      'const canSave = canSaveTripEdit({ auto: autoTrip, name, budgetOk, domestic: isJpy, rateOk: rateParse.ok && rateParse.value > 0 });',
+      "if (!autoTrip && homeCurrency === 'JPY' && cur !== homeCurrency && r > 0) await saveRate(cur, r);",
     ],
   };
   for (const [p, pins] of Object.entries(PINS)) {

@@ -24,6 +24,7 @@ export function buildFrankfurterUrl(env: FxSourceEnv): string | null {
 export function createDirectSource(env: FxSourceEnv): FxSource {
   return {
     id: 'frankfurter_direct',
+    configured: () => buildFrankfurterUrl(env) !== null,
     async fetchLatest(signal: AbortSignal): Promise<FxFetchResult> {
       const url = buildFrankfurterUrl(env);
       if (url === null) return { ok: false, error: 'unconfigured' };

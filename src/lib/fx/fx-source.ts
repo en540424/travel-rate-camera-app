@@ -20,6 +20,11 @@ export type FxFetchResult = { ok: true; snapshot: FxSnapshot } | { ok: false; er
 
 export interface FxSource {
   readonly id: FxSourceKind;
+  /**
+   * この Build で、出所が値を返せる状態か（W-10b）。中継は URL が https で設定されている時だけ真（空＝HX-2 の確定まで偽）・模擬は常に真・直接取得は URL と通貨が揃う時だけ真。
+   * 画面は、偽の間は為替の入口を一切出さない（本番の Build は中継の URL が空なので、今の利用者の画面は変わらない）。省略時は真（試験の偽の出所）
+   */
+  readonly configured?: () => boolean;
   fetchLatest(signal: AbortSignal): Promise<FxFetchResult>;
 }
 

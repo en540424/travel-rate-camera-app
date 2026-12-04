@@ -28,6 +28,15 @@ const T = await import('./trips.ts');
 const TC = await import('./trips-core.ts');
 const H = await import('./history.ts');
 const D = await import('../../lib/home-currency-default-core.ts');
+const FXS = await import('../../lib/fx/fx-screen-core.ts');
+/** W-10b：trip-edit は `editTrip(id, buildTripEditFields(...))` で列を渡す。手動・自動の両方の列を、実際の関数から求める */
+const BUILD_FIELDS_KEYS = [
+  ...new Set(
+    [true, false].flatMap((auto) =>
+      Object.keys(FXS.buildTripEditFields({ auto, name: 'n', budget: 0, currency: 'USD', manualRate: 1, startedAt: null, endedAt: null })),
+    ),
+  ),
+];
 const { CURRENCY_CODES } = await import('../../constants/currencies.ts');
 
 async function newDb() {
@@ -150,6 +159,10 @@ function callerFieldSets() {
     for (const m of src.matchAll(/\b(editTrip|updateTrip)\(\s*(?:db,\s*)?([^,()]+),\s*\{([^{}]*)\}/g)) {
       const keys = [...m[3].matchAll(/(?:^|,)\s*([A-Za-z_]+)\s*(?::|,|$)/g)].map((k) => k[1]);
       found.push({ file: file.replace(root, ''), fn: m[1], keys });
+    }
+    const buildCalls = [...src.matchAll(/\beditTrip\(\s*id,\s*buildTripEditFields\(/g)].length;
+    for (let i = 0; i < buildCalls; i += 1) {
+      found.push({ file: file.replace(root, ''), fn: 'editTrip(buildTripEditFields)', keys: BUILD_FIELDS_KEYS });
     }
   }
   return found;

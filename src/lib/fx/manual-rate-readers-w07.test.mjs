@@ -107,9 +107,13 @@ export function findManualRateFragments(source, fileName = 'x.ts') {
 const ALLOWED_STATEMENTS = new Map([
   ['app/trip-edit.tsx', [
     'const savedRateText = formatNumberForInput(trip.manual_rate, deviceDecimalSeparator());',
+    // W-10b：R3 の「自動に戻す」を出すかを決めるために hook へ渡す（hook は manual_rate を読まない）
+    'const fxManualRate = trip?.manual_rate;',
   ]],
   ['app/rate-setup.tsx', [
     "const [openedRateText] = useState(activeTrip && activeTrip.manual_rate > 0 ? formatNumberForInput(activeTrip.manual_rate, deviceDecimalSeparator()) : '');",
+    // W-10b：同上（rate-setup）
+    'const fxManualRate = activeTrip?.manual_rate;',
   ]],
 ]);
 

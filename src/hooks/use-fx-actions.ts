@@ -33,6 +33,8 @@ export function useFxActions(): FxActions {
         parseValue: (value) => deps.trips.parseValue(value),
         readTrip: (id) => deps.trips.getTrip(id),
         confirmTripAutoRate,
+        sourceReady: () => deps.source.configured === undefined || deps.source.configured(),
+        allowMock: () => deps.source.id === 'mock',
         pending: {
           get: () => useFxStore.getState().pendingSurge,
           clear: () => useFxStore.getState().clearPendingSurge(),

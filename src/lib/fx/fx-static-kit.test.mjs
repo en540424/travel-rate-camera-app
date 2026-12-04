@@ -257,14 +257,15 @@ export const GUARDS = {
 export const USE_FX_KEY = 'hooks/use-fx';
 export const USE_FX_NAMES = ['useFx'];
 export const USE_FX_IMPORTERS = (file) =>
-  (/^(app|components)\//.test(file) && !/^components\/(camera|live-text)\//.test(file)) || moduleKey(file) === 'hooks/use-fx-auto-refresh';
+  (/^(app|components)\//.test(file) && !/^components\/(camera|live-text)\//.test(file)) || moduleKey(file) === 'hooks/use-fx-auto-refresh' || moduleKey(file) === 'hooks/use-fx-trip-screen';
 /**
  * `hooks/use-fx-actions`（W-10a：同意・定期更新・確認の決め・端末の状態の読み）は画面だけが値で取り込める。取り込める名前は `useFxActions` だけ。
  * `lib/fx/fx-actions-core`（核）は画面から型でも取り込まない（`SCREEN_FORBIDDEN`）。画面は `useFx()` とこの hook だけを使う
  */
 export const USE_FX_ACTIONS_KEY = 'hooks/use-fx-actions';
 export const USE_FX_ACTIONS_NAMES = ['useFxActions'];
-export const USE_FX_ACTIONS_IMPORTERS = (file) => /^(app|components)\//.test(file) && !/^components\/(camera|live-text)\//.test(file);
+export const USE_FX_ACTIONS_IMPORTERS = (file) =>
+  (/^(app|components)\//.test(file) && !/^components\/(camera|live-text)\//.test(file)) || moduleKey(file) === 'hooks/use-fx-trip-screen';
 /** 取り込める名前の限定（キー＝モジュールの鍵） */
 export const NAME_LIMITS = {
   'hooks/use-fx-auto-refresh': ['FxAutoRefresh'],
@@ -298,6 +299,8 @@ export const OTHER_COMM_FILES = new Set([]);
  */
 export const SCREEN_FORBIDDEN = ['lib/fx/fx-storage-core', 'lib/fx/fx-service', 'lib/fx/fx-storage', 'hooks/use-fx-deps', 'db/queries/fx-trip-access', 'lib/fx/fx-actions-core'];
 export const isScreenFile = (f) => /^(app|components)\//.test(f);
+/** 画面の為替の入口を束ねる hook（W-10b）は、画面と同じく取得・保存の核を型でも取り込まない（`SCREEN_FORBIDDEN`） */
+export const isScreenOrScreenHook = (f) => isScreenFile(f) || moduleKey(f) === 'hooks/use-fx-trip-screen';
 
 /** hooks/use-fx* のプラットフォーム別ファイル（.native・.web・.ios・.android）。許すのは use-fx-deps.native.ts だけ（既にある組） */
 export const PLATFORM_FX_HOOK_ALLOWED = new Set(['hooks/use-fx-deps.native.ts']);
@@ -343,7 +346,7 @@ export function analyze(sources, opts = {}) {
         }
         continue;
       }
-      if (isScreenFile(file) && SCREEN_FORBIDDEN.includes(target)) out.push(`画面：${file} が ${target} を取り込む（画面は型でも取り込まない）`);
+      if (isScreenOrScreenHook(file) && SCREEN_FORBIDDEN.includes(target)) out.push(`画面：${file} が ${target} を取り込む（画面は型でも取り込まない）`);
       if (r.typeOnly) continue;
       if (Object.prototype.hasOwnProperty.call(GUARDS, target) && !GUARDS[target].includes(key)) {
         out.push(`守り：${file} が ${target} を値で${r.kind === KIND.export ? '再 export' : '取り込む'}（許すのは ${GUARDS[target].join('・')}）`);

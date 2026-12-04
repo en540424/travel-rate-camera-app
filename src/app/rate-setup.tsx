@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature-flags';
 import { CURRENCIES, type CurrencyCode, getRateInputExampleForHome, isCurrencyCode, rateSetupExampleAmounts } from '@/constants/currencies';
+import { useFxTripScreen } from '@/hooks/use-fx-trip-screen';
 import { useRates } from '@/hooks/use-rates';
 import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
 import { useTrips } from '@/hooks/use-trips';
@@ -17,6 +18,9 @@ import { joinSymbolAndAmount } from '@/utils/money-core';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { rateFormatSource } from '@/utils/rate-source-core';
 import { useT } from '@/i18n';
+import { fxTextToString } from '@/i18n/fx-text';
+import { FX_KEYS, isAutoTrip, suggestedManualRate } from '@/lib/fx/fx-screen-core';
+import { fxText, type FxText } from '@/lib/fx/fx-trip-screen-core';
 import { deviceDecimalSeparator } from '@/i18n/device-number-format';
 import { formatNumberForInput, localizeForInputField, localizeNumberText, parseNumberInput } from '@/utils/decimal-input';
 import { rateCheckPromptFor, shouldCheckRate } from '@/utils/rate-check-core';
@@ -30,9 +34,17 @@ const RATE_CHECK_ENABLED = SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW;
 
 export default function RateSetupScreen() {
   const { saveRate } = useRates();
-  const { activeTrip, editTrip } = useTrips();
-  // ヒーローに出す「今使うレート」。入力欄の初期値（利用者が入れた値）とは別（自動の旅行の編集は W-10）
-  const resolvedRate = useResolvedTripRate(activeTrip);
+  const { activeTrip, editTrip, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency } = useTrips();
+  // 為替の入口（W-10b）。入口を出せない間（無料版・出所が無い Build・Web の本番）は何も読まず・書かず、この画面は今までと同じ
+  const fxManualRate = activeTrip?.manual_rate;
+  const fxs = useFxTripScreen({
+    trip: activeTrip ?? null,
+    activeTripId: activeTrip?.id ?? null,
+    manualRate: fxManualRate,
+    ops: { switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency },
+  });
+  // ヒーローに出す「今使うレート」。入力欄の初期値（利用者が入れた値）とは別。7日超を確かめた旅行は第2引数で渡す（入口が出せない間は false）
+  const resolvedRate = useResolvedTripRate(activeTrip, fxs.staleConfirmed);
 
   const currency = activeTrip?.base_currency ?? 'USD';
   const t = useT();
@@ -47,6 +59,13 @@ export default function RateSetupScreen() {
     activeTrip && activeTrip.manual_rate > 0 ? formatNumberForInput(activeTrip.manual_rate, deviceDecimalSeparator()) : '',
   );
   const [rate, setRate] = useState(openedRateText);
+  // 自動の旅行で「手動に切り替える」を押した後だけ、手入力の欄を出す（保存は `switchTripToManual`）
+  const [manualMode, setManualMode] = useState(false);
+  const fxLine = (text: FxText) => fxTextToString(t, text, deviceDecimalSeparator());
+  const autoTrip = fxs.enabled && activeTrip != null && isAutoTrip(activeTrip);
+  // R3（自動の行に手入力の値）は手入力の欄を出す。自動の値だけの旅行は、切り替えるまで欄を出さない
+  const showManualInput = !autoTrip || resolvedRate?.mode === 'manual' || manualMode;
+  const backOnly = isJpy || (autoTrip && !showManualInput);
   // 開いた時の通貨（この画面は通貨を切り替えない。旅行が差し替わった時だけ変わる）。レート欄と通貨が開いた時のままの間は、
   // 保存済みのレートなので桁違いの確認（G1b）は出さない（trip-edit と同じ扱い）
   const [openedCurrency] = useState<string>(currency);
@@ -88,7 +107,7 @@ export default function RateSetupScreen() {
   }
 
   async function handleSave() {
-    if (!activeTrip || isJpy || !validRate) {
+    if (!activeTrip || isJpy || !validRate || backOnly) {
       router.back();
       return;
     }
@@ -97,7 +116,16 @@ export default function RateSetupScreen() {
     try {
       // 予備のレート表（exchange_rates）は「1単位あたりの円」なので、基準通貨が円の旅行の時だけ書く（設計書 §6・S1）
       if (homeCurrency === 'JPY') await saveRate(currency, rateNum);
-      await editTrip(activeTrip.id, { manual_rate: rateNum });
+      if (autoTrip) {
+        // 自動の旅行・R3：手動へ切り替えて入力した値を書く（`editTrip` の manual_rate は自動の行では拒まれる）
+        const switched = await fxs.switchToManual(rateNum);
+        if (switched.notice !== null) {
+          showNotice(switched.notice, switched.failure);
+          return;
+        }
+      } else {
+        await editTrip(activeTrip.id, { manual_rate: rateNum });
+      }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.back();
     } catch (err) {
@@ -110,6 +138,53 @@ export default function RateSetupScreen() {
     }
   }
 
+  /** 文の出し方：失敗は「保存できませんでした」の題つき・それ以外は文だけ */
+  function showNotice(notice: FxText | null, failure: boolean) {
+    if (notice === null) return;
+    if (failure) Alert.alert(t('trip.alert.saveFailed.title'), fxLine(notice), [{ text: t('common.ok') }]);
+    else Alert.alert(fxLine(notice), undefined, [{ text: t('common.ok') }]);
+  }
+
+  /** 「自動にする」「自動に戻す」：保存済みの値（無ければ手動で1回取得）を見せて、確かめてから切り替える */
+  async function handleSwitchToAuto() {
+    const prepared = await fxs.prepareSwitchToAuto();
+    if (prepared.kind === 'blocked') {
+      showNotice(prepared.notice, false);
+      return;
+    }
+    if (prepared.kind === 'notice') {
+      showNotice(prepared.notice, prepared.failure);
+      return;
+    }
+    const label = fxLine(fxText(FX_KEYS.switchToAutoButton));
+    Alert.alert(label, prepared.lines.map(fxLine).join('\n'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: label,
+        onPress: () => {
+          void fxs.confirmSwitchToAuto(prepared.value).then((r) => showNotice(r.notice, r.failure));
+        },
+      },
+    ]);
+  }
+
+  /** 確認（急変・目安から外れる値）の決め：使う・今のまま・手動で入れる。書くのは hook の `decideConfirm`（条件つきの1文）だけ */
+  async function handleDecide(decision: 'use' | 'keep' | 'manual') {
+    const r = await fxs.decideConfirm(decision);
+    if (decision === 'manual') {
+      setManualMode(true);
+      setRate('');
+    }
+    showNotice(r.notice, r.failure);
+  }
+
+  /** 「手動に切り替える」：自動の値を入力欄の初期値へ提案して、手入力の欄を出す */
+  function handleShowManual() {
+    const suggested = resolvedRate != null ? suggestedManualRate(resolvedRate) : null;
+    setRate(suggested === null ? '' : formatNumberForInput(suggested, deviceDecimalSeparator()));
+    setManualMode(true);
+  }
+
   if (!activeTrip) {
     return (
       <View style={[styles.screen, styles.center]}>
@@ -118,6 +193,10 @@ export default function RateSetupScreen() {
       </View>
     );
   }
+
+  // 出所の行・R3 のバナーは描画ごとに1回（同じ `resolvedRate` から）。入口を出せない間は null
+  const prov = fxs.describeProvenance(resolvedRate);
+  const mixed = fxs.mixed(resolvedRate);
 
   return (
     <View style={styles.screen}>
@@ -152,12 +231,69 @@ export default function RateSetupScreen() {
             </ThemedText>
           </View>
 
+          {/* 為替の入口（W-10b）：出所の行・R3 のバナー・確認。入口を出せない間は何も出ない */}
+          {prov !== null && prov.lines.length > 0 && (
+            <View style={styles.fxCard}>
+              {prov.lines.map((line, i) => (
+                <ThemedText key={`${line.key}:${i}`} style={styles.fxLine}>{fxLine(line)}</ThemedText>
+              ))}
+              {prov.showStaleUse && (
+                <Pressable onPress={() => fxs.confirmStale(resolvedRate?.provenance.fetchedAt ?? null)} accessibilityRole="button" style={styles.fxButton}>
+                  <ThemedText style={styles.fxButtonText}>{fxLine(fxText(FX_KEYS.staleUse))}</ThemedText>
+                </Pressable>
+              )}
+            </View>
+          )}
+          {mixed !== null && (
+            <View style={styles.fxCard}>
+              <ThemedText style={styles.fxLine}>{fxLine(fxText(FX_KEYS.mixedTitle))}</ThemedText>
+              <Pressable
+                onPress={() => { void handleSwitchToAuto(); }}
+                disabled={!fxs.switchEntry.enabled || mixed.buttons === null || !mixed.buttons.backToAuto.enabled}
+                accessibilityRole="button"
+                style={styles.fxButton}>
+                <ThemedText style={styles.fxButtonText}>{fxLine(fxText(FX_KEYS.mixedBackToAuto))}</ThemedText>
+              </Pressable>
+              <Pressable onPress={() => setManualMode(true)} accessibilityRole="button" style={styles.fxButton}>
+                <ThemedText style={styles.fxButtonText}>{fxLine(fxText(FX_KEYS.mixedKeepManual))}</ThemedText>
+              </Pressable>
+            </View>
+          )}
+          {fxs.confirm !== null && (
+            <View style={styles.fxCard}>
+              <ThemedText style={styles.fxLine}>
+                {fxLine(
+                  fxText(fxs.confirm.sentenceKey, { local: fxs.confirm.values.local, rate: fxs.confirm.values.next, home: fxs.confirm.values.home }),
+                )}
+              </ThemedText>
+              <Pressable
+                onPress={() => { void handleDecide('use'); }}
+                disabled={!fxs.confirm.buttons.useNew.enabled}
+                accessibilityRole="button"
+                style={styles.fxButton}>
+                <ThemedText style={styles.fxButtonText}>{fxLine(fxText(fxs.confirm.buttons.useNew.labelKey))}</ThemedText>
+              </Pressable>
+              <Pressable onPress={() => { void handleDecide('keep'); }} accessibilityRole="button" style={styles.fxButton}>
+                <ThemedText style={styles.fxButtonText}>{fxLine(fxText(fxs.confirm.buttons.keep.labelKey))}</ThemedText>
+              </Pressable>
+              <Pressable onPress={() => { void handleDecide('manual'); }} accessibilityRole="button" style={styles.fxButton}>
+                <ThemedText style={styles.fxButtonText}>{fxLine(fxText(fxs.confirm.buttons.manual.labelKey))}</ThemedText>
+              </Pressable>
+            </View>
+          )}
+
           {isJpy ? (
             <ThemedText style={styles.jpyNote}>
               {homeCurrency === 'JPY'
                 ? t('rateSetup.domesticNote.jpy')
                 : t('rateSetup.domesticNote', { currency: homeCurrency })}
             </ThemedText>
+          ) : !showManualInput ? (
+            prov?.showSwitchToManual === true ? (
+              <Pressable onPress={handleShowManual} accessibilityRole="button" style={styles.fxButton}>
+                <ThemedText style={styles.fxButtonText}>{fxLine(fxText(FX_KEYS.switchToManualButton))}</ThemedText>
+              </Pressable>
+            ) : null
           ) : (
             <>
               {/* レート入力 */}
@@ -211,6 +347,20 @@ export default function RateSetupScreen() {
                   ? t('rateSetup.reflectNote.jpy')
                   : t('rateSetup.reflectNote', { currency: homeCurrency })}
               </ThemedText>
+
+              {/* 手動の旅行を自動にする（入口を出せる時だけ。同意が無い間は押せず、理由を出す） */}
+              {!autoTrip && fxs.switchEntry.shown && (
+                <View style={styles.fxCard}>
+                  <Pressable
+                    onPress={() => { void handleSwitchToAuto(); }}
+                    disabled={!fxs.switchEntry.enabled}
+                    accessibilityRole="button"
+                    style={[styles.fxButton, !fxs.switchEntry.enabled && styles.fxButtonDisabled]}>
+                    <ThemedText style={styles.fxButtonText}>{fxLine(fxs.switchEntry.label)}</ThemedText>
+                  </Pressable>
+                  {fxs.switchEntry.reason !== null && <ThemedText style={styles.fxLine}>{fxLine(fxs.switchEntry.reason)}</ThemedText>}
+                </View>
+              )}
             </>
           )}
         </ScrollView>
@@ -218,14 +368,14 @@ export default function RateSetupScreen() {
         <View style={styles.footer}>
           <Pressable
             onPress={handleSavePress}
-            disabled={!isJpy && !validRate}
+            disabled={!backOnly && !validRate}
             style={({ pressed }) => [
               styles.saveBtn,
-              !isJpy && !validRate && styles.saveBtnDisabled,
-              pressed && (isJpy || validRate) && styles.pressed,
+              !backOnly && !validRate && styles.saveBtnDisabled,
+              pressed && (backOnly || validRate) && styles.pressed,
             ]}>
-            <ThemedText style={[styles.saveBtnText, !isJpy && !validRate && styles.saveBtnTextDisabled]}>
-              {isJpy ? t('common.back') : t('rateSetup.button.save')}
+            <ThemedText style={[styles.saveBtnText, !backOnly && !validRate && styles.saveBtnTextDisabled]}>
+              {backOnly ? t('common.back') : t('rateSetup.button.save')}
             </ThemedText>
           </Pressable>
         </View>
@@ -283,4 +433,9 @@ const styles = StyleSheet.create({
   saveBtnText: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
   saveBtnTextDisabled: { color: '#A6AEAB' },
   pressed: { opacity: 0.85 },
+  fxCard: { backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line, padding: 14, gap: 8 },
+  fxLine: { fontSize: 12.5, fontWeight: '500', color: color.body, lineHeight: 19 },
+  fxButton: { alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 9, borderRadius: radius.pill, borderWidth: 1.5, borderColor: color.primary, backgroundColor: color.card },
+  fxButtonDisabled: { opacity: 0.45 },
+  fxButtonText: { fontSize: 13, fontWeight: '700', color: color.primaryDark },
 });

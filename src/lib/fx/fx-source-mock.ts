@@ -24,6 +24,7 @@ export function mockPerUsdRates(now: Date): Record<string, FxRateEntry> {
 export function createMockSource(env: FxSourceEnv): FxSource {
   return {
     id: 'mock',
+    configured: () => true,
     async fetchLatest(): Promise<FxFetchResult> {
       const now = (env.now ?? (() => new Date()))();
       if (!Number.isFinite(now.getTime())) return { ok: false, error: 'invalid' };

@@ -11,6 +11,7 @@ import { fetchJson, isConfiguredHttpsUrl } from './fx-source-http';
 export function createRelaySource(env: FxSourceEnv): FxSource {
   return {
     id: 'relay',
+    configured: () => isConfiguredHttpsUrl(env.relayUrl ?? FX_RELAY_URL),
     async fetchLatest(signal: AbortSignal): Promise<FxFetchResult> {
       const url = env.relayUrl ?? FX_RELAY_URL;
       if (!isConfiguredHttpsUrl(url)) return { ok: false, error: 'unconfigured' }; // fetch を参照もしない

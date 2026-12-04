@@ -11,6 +11,7 @@ import { getRateInputExampleForHome, isCurrencyCode } from '@/constants/currenci
 import { popularCurrencyCodes, pushRecentCurrency, requestCurrencyPick, tryBeginPick } from '@/lib/currency-picker-core';
 import { getRecentCurrencies } from '@/lib/currency-recent';
 import { useAllHistory } from '@/hooks/use-all-history';
+import { useFxTripScreen } from '@/hooks/use-fx-trip-screen';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
@@ -23,6 +24,8 @@ import { rateCheckPromptFor, shouldCheckRate } from '@/utils/rate-check-core';
 import { NumberInputError } from '@/components/number-input-error';
 import { initialRateDrafts, rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
 import { useT } from '@/i18n';
+import { fxTextToString } from '@/i18n/fx-text';
+import { buildTripEditFields, canSaveTripEdit, describeEditOutcome, FX_KEYS } from '@/lib/fx/fx-screen-core';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -36,12 +39,22 @@ export default function TripEditScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
   const { tripMap } = useAllHistory();
-  const { activeTrip, editTrip, switchTrip, removeTrip, restoreTrip, isReadOnlyTrip } = useTrips();
+  const { activeTrip, editTrip, switchTrip, removeTrip, restoreTrip, isReadOnlyTrip, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency } = useTrips();
   const isPro = useIsPro();
   const { saveRate } = useRates();
   const t = useT();
 
   const trip = tripMap.get(id);
+  // 為替の入口（W-10b）。入口を出せない間（無料版・出所が無い Build・Web の本番）は何も読まず・書かず、この画面は今までと同じ
+  const fxManualRate = trip?.manual_rate;
+  const fxs = useFxTripScreen({
+    trip: trip ?? null,
+    activeTripId: activeTrip?.id ?? null,
+    manualRate: fxManualRate,
+    ops: { switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency },
+  });
+  const autoTrip = fxs.editPlan.auto;
+  const fxLine = (text: Parameters<typeof fxTextToString>[1]) => fxTextToString(t, text, deviceDecimalSeparator());
 
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
@@ -141,7 +154,8 @@ export default function TripEditScreen() {
   const budgetParse = budgetInput.parsed;
   // 予算は空欄なら 0（今までどおり）。読めない入力の時は作成・保存できない（黙って 0 や途中の値にしない）
   const budgetOk = budgetInput.ok;
-  const canSave = name.trim() !== '' && (isJpy || (rateParse.ok && rateParse.value > 0)) && budgetOk;
+  // 自動の旅行はレートの条件を外す（名前・予算だけ）。手動は今までと同じ
+  const canSave = canSaveTripEdit({ auto: autoTrip, name, budgetOk, domestic: isJpy, rateOk: rateParse.ok && rateParse.value > 0 });
   const isAlreadyActive = activeTrip?.id === trip.id;
   // 「よく使う通貨」：既存の7通貨が今の順で先頭、その後ろに選んでいる通貨・この旅行の通貨・最近使った通貨のうち7通貨に無いもの
   const popularCodes = popularCurrencyCodes({
@@ -198,14 +212,14 @@ export default function TripEditScreen() {
     if (!nm) return;
     const cur = currency;
     const r = cur === homeCurrency ? 0 : rateParse.ok ? rateParse.value : 0;
-    if (cur !== homeCurrency && r <= 0) return;
+    if (!autoTrip && cur !== homeCurrency && r <= 0) return;
     if (!budgetOk) return;
     const bud = budgetInput.value;
     const dates = validateDates();
     if (dates == null) return;
 
     // レートを触った時（開いた時の文字列・通貨から変えた時）だけ、入力例と桁違いなら保存の前に確認（G1b。公開フラグの後ろ。値は直さない・保存は止めない）
-    if (!rateConfirmed && cur !== homeCurrency && shouldCheckRate({ rateText: rate, openedRateText: initialRateTextRef.current, currency: cur, openedCurrency: origCurrencyRef.current })) {
+    if (!autoTrip && !rateConfirmed && cur !== homeCurrency && shouldCheckRate({ rateText: rate, openedRateText: initialRateTextRef.current, currency: cur, openedCurrency: origCurrencyRef.current })) {
       const prompt = rateCheckPromptFor<CurrencyCode>({
         enabled: RATE_CHECK_ENABLED,
         value: r,
@@ -233,16 +247,29 @@ export default function TripEditScreen() {
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（P0-08）。
     // 保存ロジック本体（editTrip/saveRate/switchTrip）は変更しない（saveRate を呼ぶ条件だけ GX-06 で基準通貨が円の時に限った）。
     try {
-      await editTrip(id, {
-        name: nm,
-        budget_jpy: bud,
-        base_currency: cur,
-        manual_rate: r,
-        started_at: dates.started_at,
-        ended_at: dates.ended_at,
-      });
+      // 自動の旅行は name・budget_jpy・started_at・ended_at だけ送る（manual_rate・base_currency を送ると auto_trip_rate_locked）。手動の旅行は今までの6列
+      const outcome = await editTrip(
+        id,
+        buildTripEditFields({ auto: autoTrip, name: nm, budget: bud, currency: cur, manualRate: r, startedAt: dates.started_at, endedAt: dates.ended_at }),
+      );
+      if (autoTrip) {
+        const edited = describeEditOutcome(outcome);
+        if (edited.noticeKey !== null) {
+          Alert.alert(t('trip.alert.saveFailed.title'), fxLine({ key: edited.noticeKey }), [{ text: t('common.ok') }]);
+          return;
+        }
+        // L を変えた時：自動の値を消して L を変え、保存済みの値から組み直す（古い L の値を新しい L に使わない）
+        if (cur !== origCurrencyRef.current) {
+          const local = await fxs.changeLocal(cur);
+          if (!local.changed) {
+            Alert.alert(t('trip.alert.saveFailed.title'), local.notice === null ? t('tripEdit.alert.saveFailed.body') : fxLine(local.notice), [{ text: t('common.ok') }]);
+            return;
+          }
+          if (local.notice !== null) Alert.alert(t('tripEdit.alert.currencyChange.title'), fxLine(local.notice), [{ text: t('common.ok') }]);
+        }
+      }
       // 予備のレート表（1単位あたりの円）は基準通貨が円の旅行の時だけ書く（設計書 §6・S1）
-      if (homeCurrency === 'JPY' && cur !== homeCurrency && r > 0) await saveRate(cur, r);
+      if (!autoTrip && homeCurrency === 'JPY' && cur !== homeCurrency && r > 0) await saveRate(cur, r);
       if (makeActive && activeTrip?.id !== id) {
         const result = await switchTrip(id);
         if (result.blocked) {
@@ -250,6 +277,8 @@ export default function TripEditScreen() {
           setShowTripLimitSheet(true);
           return;
         }
+        // 使用中の旅行が変わった：保存済みの値で組み直す（通信しない。入口を出せない間は何もしない）
+        void fxs.refreshStored();
       }
       router.back();
     } catch (err) {
@@ -267,7 +296,7 @@ export default function TripEditScreen() {
     if (currency !== origCurrencyRef.current) {
       Alert.alert(
         t('tripEdit.alert.currencyChange.title'),
-        t('tripEdit.alert.currencyChange.body'),
+        autoTrip && fxs.editPlan.summary !== null ? fxLine({ key: FX_KEYS.editLocalChangeConfirm }) : t('tripEdit.alert.currencyChange.body'),
         [
           { text: t('common.cancel'), style: 'cancel' },
           { text: t('tripEdit.alert.currencyChange.confirm'), onPress: () => { void doSave(); } },
@@ -358,7 +387,19 @@ export default function TripEditScreen() {
           </View>
         </View>
 
-        {!isJpy && (
+        {autoTrip && fxs.editPlan.summary !== null && (
+          <View style={styles.field}>
+            <ThemedText style={styles.label}>{t('trip.form.rate.label')}</ThemedText>
+            <ThemedText style={styles.autoSummary}>{fxLine(fxs.editPlan.summary)}</ThemedText>
+            {fxs.editPlan.toRateSetup !== null && (
+              <Pressable onPress={() => router.push('/rate-setup')} accessibilityRole="button" style={styles.clearDateBtn}>
+                <ThemedText style={styles.clearDateText}>{fxLine(fxs.editPlan.toRateSetup)}</ThemedText>
+              </Pressable>
+            )}
+          </View>
+        )}
+
+        {!isJpy && !autoTrip && (
           <View style={styles.field}>
             <ThemedText style={styles.label}>{t('trip.form.rate.label')}</ThemedText>
             <View style={styles.rateRow}>
@@ -487,6 +528,7 @@ const styles = StyleSheet.create({
   clearDateBtn: { alignSelf: 'flex-start', paddingVertical: 4 },
   clearDateText: { fontSize: 12.5, fontWeight: '600', color: color.primaryDark },
   dateHint: { fontSize: 12, fontWeight: '500', color: color.muted },
+  autoSummary: { fontSize: 14, fontWeight: '600', color: color.body, lineHeight: 21 },
   activeToggle: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
     backgroundColor: color.primarySoft2, borderRadius: radius.card, borderWidth: 1, borderColor: color.primaryBorder, padding: 14,
