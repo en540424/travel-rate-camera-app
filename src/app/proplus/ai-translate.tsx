@@ -29,12 +29,12 @@ import { useAppLanguage } from '@/i18n';
 import { hasAiConsent, saveAiConsent } from '@/lib/ai/ai-consent';
 import { getAiGateway } from '@/lib/ai/ai-gateway-client';
 import {
-  AI_RELAY_CAPS_NOW, aiPartnerChoices, aiSelfLanguage, aiWayPair, effectiveAiPartner, initialAiPartner, shouldStopVoiceOnLanguageChange, toAiWire, type AiWay,
+  AI_RELAY_CAPS_NOW, aiIdempotencyBody, aiPartnerChoices, aiRequestPair, aiResultRequest, aiSelfLanguage, aiWayPair, effectiveAiPartner, initialAiPartner, shouldStopVoiceOnLanguageChange, toAiWire, type AiWay,
 } from '@/lib/ai/ai-language-core';
 import { AI_SPEECH_IDLE, aiSpeechPressAction, aiSpeechReducer, isAiSpeechActive, type AiSpeechEvent } from '@/lib/ai/ai-speech-core';
 import {
   countChars, DEFAULT_TEXT_MAX_CHARS, describeAiError, describeClosedReason, describeVoiceIssue, formatDurationMs, formatQuota, languagePair, mergeQuota,
-  keepIdempotencyKey, shouldRecheckService, shouldRetryText, speechForResult, textAvailability, textRetryDelayMs, speechVoiceCode, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type AiRegionStatus, type VoicePhase,
+  keepIdempotencyKey, shouldRecheckService, shouldRetryText, speechForResult, textAvailability, textRetryDelayMs, speechVoiceCode, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type AiPair, type AiRegionStatus, type VoicePhase,
 } from '@/lib/ai/ai-translation-core';
 import { openExternalUrl } from '@/lib/proplus/device-services';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
@@ -76,9 +76,11 @@ export default function AiTranslateScreen() {
   const direction: AiDirection = wire?.direction ?? 'from_ja';
   const partner: string = wire?.partnerLang ?? 'en';
   const aiBlocked = wire == null;
+  // 訳す元・先の組。`'any_pair'` の時だけ付く（`'ja_pairs'` の今の Build では null＝今までの direction・partner だけで送る）
+  const requestPair = aiRequestPair(wire, AI_RELAY_CAPS_NOW);
   const [text, setText] = useState('');
   // 結果は、訳した時の向き・言語・原文と一緒に持つ（訳した後に向きや欄を変えても、表示と読み上げが結果と食い違わない）
-  const [result, setResult] = useState<{ text: string; source: string; direction: AiDirection; partner: string } | null>(null);
+  const [result, setResult] = useState<{ text: string; source: string; direction: AiDirection; partner: string; pair?: AiPair } | null>(null);
   const [error, setError] = useState<AiErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
   // 送信中の印（押した瞬間に判定する。state の busy は再描画を待つので、すばやい2回押しで2回送らないように ref で止める）
@@ -91,7 +93,7 @@ export default function AiTranslateScreen() {
   const [voiceRegion, setVoiceRegion] = useState<AiRegionStatus | undefined>(undefined);
   const [quota, setQuota] = useState(UNKNOWN_QUOTA);
   const session = useVoiceSession({
-    gateway, direction, partnerLang: partner, voiceRegion,
+    gateway, direction, partnerLang: partner, voiceRegion, target: requestPair?.target,
     onQuota: (m) => setQuota((q) => mergeQuota(q, { voiceRemainingMs: m.remaining_user_ms, periodEnd: m.period_end })),
   });
   const voice = session.voice;
@@ -151,14 +153,14 @@ export default function AiTranslateScreen() {
 
   async function translate() {
     if (aiBlocked) return;
-    const req = { text, direction, partnerLang: partner };
+    const req = { text, direction, partnerLang: partner, ...(requestPair ? { pair: requestPair } : {}) };
     const errs = validateTextRequest(req, t);
     if (errs.length) { Alert.alert(t('aiTranslate.alert.invalid.title'), errs.join('\n')); return; }
     if (!consent) { setError('consent_required'); return; }
     // 翻訳の要求中は次の要求を送らない（二重送信の防止。中継も利用者ごとに同時1件・短時間の回数で断る）
     if (inFlightRef.current) return;
     inFlightRef.current = true;
-    const body = `${direction}|${partner}|${text}`;
+    const body = aiIdempotencyBody({ text, direction, partnerLang: partner, pair: requestPair });
     if (keyRef.current?.body !== body) keyRef.current = { body, key: newLocalId() };
     // 前の訳文の読み上げは止める（新しい訳文が出た後に前の文を読み続けない）
     stopSpeech();
@@ -174,7 +176,7 @@ export default function AiTranslateScreen() {
         // 同じキーを使い続けるのは、届いたか分からない時（offline）と中継で処理中の時（busy）だけ。答えが返った後は新しいキーにする
         // （中継は同じキーの再送に 409 を返すので、失敗の後に同じキーでは二度と通らない。2026-11-25 検収 B2）
         if (!keepIdempotencyKey(r.ok ? 'success' : r.code)) keyRef.current = { body, key: newLocalId() };
-        if (r.ok) { setResult({ text: r.translation, source: text.trim(), direction, partner }); break; }
+        if (r.ok) { setResult({ text: r.translation, source: text.trim(), direction, partner, ...(requestPair ? { pair: requestPair } : {}) }); break; }
         if (!shouldRetryText(r.code, attempt)) {
           setError(r.code);
           // 停止・予算・未設定の後は、テキストを提供できるかを取り直す（停止の切り替えの後もボタンが前のまま残らない。N-5）
@@ -204,7 +206,7 @@ export default function AiTranslateScreen() {
     if (!result) return;
     const { token } = sendSpeech({ type: 'press' });
     const mock = gateway.kind === 'mock';
-    const req = { direction: result.direction, partnerLang: result.partner };
+    const req = aiResultRequest(result);
     // 模擬の時は印を除いた本文を入力の言語の声で読む（`speechForResult`・2026-12-02 実機：日本語の文を英語の声で読んでいた）
     const s = speechForResult(result.text, req, mock);
     // 声は翻訳タブと同じ入口で選ぶ（利用者が選んだ声 → Enhanced → OS の既定。'zh-Hans'→'zh-CN' 等の地域付きへ寄せる）
@@ -306,14 +308,14 @@ export default function AiTranslateScreen() {
           {/* 結果の見出し：向き（日本語 → 英語 等）。模擬の時は「翻訳ではない」ことを本文と分けて先に出す */}
           <ThemedText style={pp.muted}>
             {t('aiTranslate.result.pair', {
-              source: getLanguageDisplayName(languagePair({ direction: result.direction, partnerLang: result.partner }).source, t),
-              target: getLanguageDisplayName(languagePair({ direction: result.direction, partnerLang: result.partner }).target, t),
+              source: getLanguageDisplayName(languagePair(aiResultRequest(result)).source, t),
+              target: getLanguageDisplayName(languagePair(aiResultRequest(result)).target, t),
             })}
           </ThemedText>
           {gateway.kind === 'mock' && <Notice>{t('aiTranslate.result.mockNote')}</Notice>}
           <ThemedText style={pp.h2}>{gateway.kind === 'mock' ? t('aiTranslate.result.mockHeading') : t('aiTranslate.result.heading')}</ThemedText>
           <ThemedText selectable style={{ fontSize: 18, lineHeight: 26 }}>
-            {gateway.kind === 'mock' ? speechForResult(result.text, { direction: result.direction, partnerLang: result.partner }, true).text : result.text}
+            {gateway.kind === 'mock' ? speechForResult(result.text, aiResultRequest(result), true).text : result.text}
           </ThemedText>
           <ThemedText style={pp.muted}>{t('aiTranslate.result.original', { text: result.source })}</ThemedText>
           {gateway.kind !== 'mock' && (

@@ -6,18 +6,21 @@
  * 画面（`ai-translate.tsx`）は `toAiWire` が null の時、既定の値で描き、送信と音声の開始の両方をアプリで止める
  * （中継の音声は `lang` の形と `lang !== 'ja'` しか見ないので、pt・id を渡すと受けてしまう）。
  *
- * **送る形は変えない**：`{ direction, partnerLang }`（本文の `source`・`target` と音声の `?direction=&lang=` の元）。
+ * **`'ja_pairs'`（今の Build）の送る形は変えない**：`{ direction, partnerLang }`（本文の `source`・`target` と音声の `?direction=&lang=` の元）・
+ * 冪等キーの元 `${direction}|${partnerLang}|${text}`。**`'any_pair'`（GX-09 U9・中継 GX-10 の deploy と訳の質の確認の後に Human が定数を替える）**の時だけ、
+ * 組（`source`・`target`）をそのまま送り、音声は `?target=` の新形式、冪等キーの元は `${source}|${target}|${text}`。
  */
 import type { AppLanguage } from '@/i18n';
 
-import { AI_PARTNER_LANGS, type AiDirection, type VoicePhase } from './ai-translation-core';
+import { AI_PARTNER_LANGS, AI_RELAY_LANGUAGES, type AiDirection, type AiPair, type VoicePhase } from './ai-translation-core';
 
 /** 中継が今受ける11言語（片方が ja・もう片方が AI_PARTNER_LANGS） */
 export const AI_RELAY_LANGS_JA_PAIRS = ['ja', ...AI_PARTNER_LANGS] as const;
 
 /**
- * 中継が受ける組の種類。GX-10 の前は `'ja_pairs'` の**固定値**（設定・通信で変えない）。
- * `'any_pair'` は GX-10 の後（U9）で使う：許可の一覧の2つ・同じでない
+ * 中継が受ける組の種類。**`'ja_pairs'` の固定値**（設定・通信・保存で変えない。定数だけ）。
+ * `'any_pair'`（許可の一覧〈13言語・`AI_RELAY_LANGUAGES`〉の2つ・同じでない）へ替えるのは、中継の deploy と訳の質の確認の後に **Human が決めて**、
+ * この定数を書き換える別の単位（今回の U9 は `'any_pair'` の動きを作るだけで、替えない）
  */
 export type AiRelayCaps = 'ja_pairs' | 'any_pair';
 export const AI_RELAY_CAPS_NOW: AiRelayCaps = 'ja_pairs';
@@ -31,15 +34,11 @@ export function aiSelfLanguage(display: AppLanguage): string {
   return display;
 }
 
-/** 中継の11言語に入るか */
-function inRelayLangs(code: string): boolean {
-  return (AI_RELAY_LANGS_JA_PAIRS as readonly string[]).includes(code);
-}
-
-/** 相手の言語の選択肢（空＝使えない）。並びは今の `AI_PARTNER_LANGS` の並び */
+/** 相手の言語の選択肢（空＝使えない）。`'ja_pairs'` の並びは今の `AI_PARTNER_LANGS` の並び */
 export function aiPartnerChoices(self: string, caps: AiRelayCaps): readonly string[] {
   if (caps === 'any_pair') {
-    return inRelayLangs(self) ? AI_RELAY_LANGS_JA_PAIRS.filter((l) => l !== self) : [];
+    // 13言語（pt・id も）から自分を除いた12。一覧は中継の languages.mjs と同じ並び
+    return (AI_RELAY_LANGUAGES as readonly string[]).includes(self) ? AI_RELAY_LANGUAGES.filter((l) => l !== self) : [];
   }
   if (self === 'ja') return AI_PARTNER_LANGS;
   return (AI_PARTNER_LANGS as readonly string[]).includes(self) ? ['ja'] : [];
@@ -58,19 +57,45 @@ export function effectiveAiPartner(self: string, chosen: string, caps: AiRelayCa
   return aiPartnerChoices(self, caps).includes(chosen) ? chosen : initialAiPartner(self);
 }
 
+/** 中継へ送る形。direction・partnerLang は今の形（`'ja_pairs'` の送る物の元）、source・target は訳す元・先 */
+export type AiWire = { direction: AiDirection; partnerLang: string; source: string; target: string };
+
 /**
- * 中継へ送る形（`direction`・`partnerLang`）。送れない組は null：同じ言語どうし・自分が中継の一覧に無い（pt・id）・
- * 相手が選択肢に無い（GX-10 の前は日本語を含まない組）・向きが不明。
+ * 中継へ送る形。送れない組は null：同じ言語どうし・選択肢に無い相手（`'ja_pairs'` では pt・id と日本語を含まない組）・向きが不明。
+ * direction・partnerLang は、片方が ja ならその向き（`'ja_pairs'` の今の値と同じ）。日本語を含まない組（`'any_pair'` だけ）は
+ * 意味を持たない値（from_ja・target）で、**送る時は source・target（`aiRequestPair`）を使う**
  */
-export function toAiWire(self: string, partner: string, way: AiWay): { direction: AiDirection; partnerLang: string } | null {
+export function toAiWire(self: string, partner: string, way: AiWay, caps: AiRelayCaps = AI_RELAY_CAPS_NOW): AiWire | null {
   if (way !== 'self_to_partner' && way !== 'partner_to_self') return null;
   if (self === partner) return null;
-  if (!aiPartnerChoices(self, AI_RELAY_CAPS_NOW).includes(partner)) return null;
-  if (self === 'ja') {
-    return { direction: way === 'self_to_partner' ? 'from_ja' : 'to_ja', partnerLang: partner };
-  }
-  // 自分が ja 以外（相手は ja）：自分 → ja は「相手の言語から ja へ」＝ to_ja・partnerLang は自分
-  return { direction: way === 'self_to_partner' ? 'to_ja' : 'from_ja', partnerLang: self };
+  if (!aiPartnerChoices(self, caps).includes(partner)) return null;
+  const { source, target } = aiWayPair(self, partner, way);
+  if (source === 'ja') return { direction: 'from_ja', partnerLang: target, source, target };
+  if (target === 'ja') return { direction: 'to_ja', partnerLang: source, source, target };
+  return { direction: 'from_ja', partnerLang: target, source, target };
+}
+
+/**
+ * 送る組（`TextTranslateRequest.pair`・音声の `target` の元）。**`'any_pair'` の時だけ**（`'ja_pairs'` では null＝今までの direction・partnerLang で送る）。
+ * 組は `toAiWire` が検査を通した値だけ（一覧の中・同じでない）
+ */
+export function aiRequestPair(wire: AiWire | null, caps: AiRelayCaps): AiPair | null {
+  if (caps !== 'any_pair' || wire === null) return null;
+  return { source: wire.source, target: wire.target };
+}
+
+/** 訳した結果（画面の state）から、読み上げ・見出しに使う要求の形。組は付いている時だけ入れる（`'ja_pairs'` では今までの2つの欄だけ） */
+export function aiResultRequest(r: { direction: AiDirection; partner: string; pair?: AiPair }): { direction: AiDirection; partnerLang: string; pair?: AiPair } {
+  return { direction: r.direction, partnerLang: r.partner, ...(r.pair ? { pair: r.pair } : {}) };
+}
+
+/**
+ * 同じ本文の再送の判定に使う文字列（冪等キーを新しくするかの元）。`'ja_pairs'`（組が無い）は今までの式 `${direction}|${partnerLang}|${text}` のまま、
+ * `'any_pair'`（組が有る）は `${source}|${target}|${text}`（GX-10 設計 §5-4）
+ */
+export function aiIdempotencyBody(input: { text: string; direction: AiDirection; partnerLang: string; pair?: AiPair | null }): string {
+  if (input.pair) return `${input.pair.source}|${input.pair.target}|${input.text}`;
+  return `${input.direction}|${input.partnerLang}|${input.text}`;
 }
 
 /** 向きのチップに出す「訳す元 → 訳す先」の言語コード（自分が ja 以外の時の表示用） */
