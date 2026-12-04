@@ -21,6 +21,7 @@
 | 第2.2版 | 2026-12-04 | AW-01・AW-02 の独立検品（commit `90f5d87`）の反映（AW-01b・AW-02b）。**§番号は変えていない**。直した節：§3-2（Watch の `totals`〈削っても残る全件数〉・`trimmed`〈削った種類〉・ウィジェットの `trimmed`・`ack` の `opId` の形・locked の `lang`/`variant`）・§3-3（例に `trimmed`・`totals`）・§3-4（大きさの削りの全段と最後の手段〈持ち物と買い物を同じ割合で〉・現実の件数の表・Watch の日付の窓は**今日を含む**60日・locked は投げない）・§4-5（`date` の年は 1970〜2100）。件数と最後の手段の順は **Human が決める**（§3-4・H-AW11） |
 | 第2.3版 | 2026-12-04 | AW-01・AW-02 の確認の検品（commit `b05dd7e`）の反映（AW-01c）。**§番号は変えていない**。直した節：§3-2（`ack` の `opId` の形の約束・ウィジェットの `eventId` の注・`labels` の注）・§3-4（Watch の窓の元の範囲は「旅行の期間 ∪ その旅行の予定の日の最小〜最大」・窓に入れるかは端末の時刻帯の日付も見る・件数の表は見本に依る・`ack` を見る行数の上限）・§3-5（`opId` の形）。world-data §5-5 に `opId` の形 |
 | 第2.4版 | 2026-12-04 | AW-03（ウィジェット・Watch・文字盤の文の 13 言語）。**§番号は変えていない**。直した節：§3-6（文の鍵と辞書のキーの対応・`proplus.companion.*`・`apple.*` の17文・字数の目安・純粋な関数 `apple-labels-core.ts`）。`gen-strings.mjs`・`xcstrings` の生成は未着手（§7-1 AW-03 の残り） |
+| 第2.5版 | 2026-12-04 | AW-01c・AW-03 の独立検品（commit `de17ecb`）の反映（AW-01d）。**§番号は変えていない**。直した節：§3-3（見本の文を辞書の今の文に・未チェックの件数は持ち物と買い物で別の鍵）・§3-4（**Watch の窓は「期間の日 ∪ 期間の外の予定のある日」の集合になり、`days` は連続とは限らない**＝Swift は連続を前提にしない・遠い1件の予定が窓を引っ張らない・`dateLocal` が `days` に無い予定の出る日・`ack` の行数）・§3-6（`list.uncheckedCount` をやめて `list.packing.unchecked`・`list.shopping.unchecked`・タイ文字の結合記号の幅は 0・`apple.inMinutes`/`apple.inHoursMinutes` の選び方・`{time}` は時刻だけ・文字を切る時の規則と `Intl.Segmenter` を使わない理由）。AW-03 の17文のうち11の値を直した |
 
 第2版で直した節（world-data の第2版の決め。分担は world-data D-27・§5-5：射影の型の細部〈欄・件数・大きさ・`validUntil`・`labels`・`links`・`timelineHints`・`ack`〉の正本は本書 §3-2〜§3-5、権限・入れないもの・止める条件〈INV-19・INV-23〉・操作の種類・競合の規則の正本は world-data §5-5）：
 
@@ -373,8 +374,9 @@ export type WatchTotals = {
     "reminders": "travelratecameraapp://x/trip/reminders", "packing": "travelratecameraapp://x/trip/packing",
     "shopping": "travelratecameraapp://x/trip/shopping"
   },
-  "labels": { "quick.camera": "カメラ", "quick.translate": "翻訳", "quick.history": "記録", "quick.calendar": "カレンダー",
-              "list.packing": "持ち物", "list.shopping": "買い物リスト", "list.uncheckedCount": "未チェック 3",
+  "labels": { "quick.camera": "カメラ", "quick.translate": "翻訳", "quick.history": "履歴", "quick.calendar": "カレンダー",
+              "list.packing": "持ち物リスト", "list.shopping": "買い物リスト",
+              "list.packing.unchecked": "未チェック 3", "list.shopping.unchecked": "未チェック 5",
               "today.title": "今日の確認", "today.next": "次の予定", "empty.events": "今日の予定はありません" },
   "quickLaunch": true,
   "trip": { "id": 12, "name": "パリ 2026冬" },
@@ -398,7 +400,7 @@ Watch の context で新しい欄だけ（持ち物と買い物が大きさの�
 { "kind": "watch", "packing": [ "…250件…" ], "shopping": [ "…250件…" ],
   "totals": { "events": 100, "reminders": 50, "packing": { "total": 300, "unchecked": 300 }, "shopping": { "total": 300, "unchecked": 300 } },
   "trimmed": { "events": false, "reminders": false, "packing": true, "shopping": true, "memo": false },
-  "labels": { "trimmed.partial": "一部だけ表示しています" } }
+  "labels": { "trimmed.partial": "一部だけ表示" } }
 ```
 
 ウィジェット（Pro+ の失効の後・データあり）：
@@ -464,12 +466,15 @@ Watch からの操作（world-data §5-5 の `WatchOp` の形のまま。`kind` 
 
 - **Human が決める点**：①件数の上限の数（今は予定200・リマインダー100・リスト300。表の最後の行のように、上限どおりに満たすと 128KB を超えて予定まで削られる）②最後の手段の順（今は「リスト → リマインダー → 予定」の順に減らす。上限いっぱいでは予定がリストより先に残る）③リストを減らした時の見せ方（`totals` と `trimmed` を使った「一部だけ表示」で足りるか）。実装の値は `src/config/apple-companion.ts` の1か所で、確定した値ではない（**候補**）
 
-**Watch の日付の窓（検品 中-2）**：`days` と `events` は、旅行の期間のうち**今日を含む最大 60 日**だけ。60 日を超える旅行で今日の予定が消えないようにする。
-- 期間（開始・終了）がある時：元の範囲は「**旅行の期間 ∪ この旅行の予定の日の最小〜最大**」（アプリは期間の外の予定を警告だけで保存できる〈`trip-events-core.ts`〉。出発の前日の「空港への移動」・帰国の翌日の予定も窓に入れる）。今日をその範囲の中へ寄せた日（今日が範囲の後なら最後の日・前なら最初の日）を起点に、そこから先へ最大 60 日、足りない分を起点より前から足す（途中なら今日の前後・終了後なら最後の 60 日・開始前なら最初の 60 日。いつも今日に一番近い端が残る）。`trip.startDate`・`endDate` は旅行の期間のまま（窓の元の範囲とは別）
+**Watch の日付の窓（検品 中-2・AW-01d 中-1 で集合に改めた）**：`days` と `events` は、**「旅行の期間の日 ∪ 期間の外に予定のある日」の集合**のうち、今日以降を先に最大 60 日、足りない分を今日より前の新しい方から足した物（最大 60 日。`APPLE_COMPANION.watchMaxDays`）。60 日を超える旅行で今日の予定が消えないようにしつつ、期間の外の予定（出発前の準備・帰国後の予定。アプリは期間の外の予定を警告だけで保存できる〈`trip-events-core.ts`〉）も出す。
+- **`days` は連続とは限らない**（AW-01d 中-1）：期間の外の予定の日だけが、期間の日の間を飛び越えて入る。受け手（Swift）は `days` が連続した日だと前提せず、日付の切り替えは `days` の並びのとおりに出す（隣の日が +1 日とは限らない）。昇順・重複なしは保証する。
+- 期間（開始・終了）がある時：集合は「期間の日」と「期間の外で予定のある日」の和。今日以降を先に取る（期間の中では今日から。今日が期間の前なら期間の最初から）。足りない分は、期間の中の今日より前〈終わった旅行なら終わりの日から遡って〉と期間の外の今日より前の予定の日から、新しい方（今日に近い方）を足す。途中の長い旅行は従来どおり「今日から先 60 日」。**遠い1件の予定（年を間違えた予定・半年先の予定）が窓を引き伸ばさない**（再現：R1 出発前日 12-10 の準備予定つき 3/1〜3/7 の旅行 → 8 日・R2 終わった旅行と半年先の予定 → 12 日・R3 5 日の旅行と年違いの予定 → 6 日）。`trip.startDate`・`endDate` は旅行の期間のまま。
 - 期間が無い時：予定のある日（重複なし）のうち今日以降の先頭 60 日、足りない分を今日より前の新しい方から足す。予定の日だけが 60 日を超える時も、今日に近い方が残る
-- **窓に入れる予定の決め方（検品 小-1）**：予定の日付（`dateLocal`＝予定の時刻帯の日付）が窓の中、**または、その予定の開始の時刻の「この端末の時刻帯での日付」が窓の中**なら入れる。ウィジェットは「開始の時刻が今日の始まり以降」で今日・次の予定を決める（端末の日付）ので、別の時刻帯で入れた予定〈今日が Tokyo の 12-21・LA 時間 12-20 20:00 の便〉も Watch に入る。大きさで削る段の「今日より前の予定」・予定が 200 件を超える時の「今日以降を先に」も同じ決め方（開始の時刻が今日の始まり以降か）
-- 例外：この規則で入った予定の `dateLocal` が `days` に無い事がある（上の LA の便〈12-20〉は `days` が 12-21 から）。受け手（Swift）は、`days` に無い `dateLocal` の予定も今日の予定の一覧には出す（日付の切り替えに足さなくてよい）。`days` は最大 60 日のまま
-- 代償：Watch は、窓より先（60 日より後）の予定を持たない（次の予定が 60 日より先の時は出ない）。窓の中では、ウィジェットにある「今日の予定」「次の予定」は Watch にもある（試験で固定：期間 × 予定の日・時刻 × 今日の位置 × 時刻帯の格子）。ウィジェットの規則は変えていない
+- 今日が `days` に入るのは、今日が期間の中、または今日に予定がある時。どちらでもない時（期間の前後で今日に予定が無い時）は今日を足さない。窓は空にならない（期間も予定も無い時を除く）。
+- **窓に入れる予定の決め方（検品 小-1）**：予定の日付（`dateLocal`＝予定の時刻帯の日付）が窓の中、**または、その予定の開始の時刻の「この端末の時刻帯での日付」が窓の中**なら入れる。ウィジェットは「開始の時刻が今日の始まり以降」で今日・次の予定を決める（端末の日付）ので、別の時刻帯で入れた予定〈今日が Tokyo の 12-21・LA 時間 12-20 20:00 の便〉も Watch に入る。大きさで削る段の「今日より前の予定」・予定が 200 件を超える時の「今日以降を先に」も同じ決め方（開始の時刻が今日の始まり以降か。今日の始まりちょうどは「今日以降」・今の時刻では決めない）
+- **例外の規則（AW-01d 小-1）**：予定の `dateLocal` が `days` に無い事がある（期間の中でも、今日から先 60 日の外になる日など）。その予定は、**`startsAt` を端末の時刻帯に直した日付の日**に出す（その日は必ず `days` に在る：窓に入れた条件がそうだから）。`dateLocal` の日には出さない。受け手（Swift）は予定を `dateLocal` でなく `startsAt` の端末の日付で日ごとに並べる。乱択の試験（予定 1,876 件のうち `dateLocal` が `days` に無い 13 件）で、全部の予定の端末の日付が `days` に在る事を確かめた（反例 0）。
+- 代償：Watch は、窓より先（60 日より後）の予定を持たない（次の予定が 60 日より先の時は出ない）。窓の中では、ウィジェットにある「今日の予定」「次の予定」は Watch にもある（試験で固定：期間 × 予定の日・時刻 × 今日の位置 × 時刻帯の格子〈2,208 件〉）。ウィジェットの規則は変えていない。窓の格子の試験では、**以前の窓（`38248db`）で見えていた予定の 162 件が 60 日の上限で落ちる**（60 日いっぱいの旅行に期間の外の予定が続く時。今日に近い方を残す）
+- 大きさとの釣り合い：窓を集合にしても、件数の表（60／300／300／20 → 持ち物・予定とも 279／279）は悪くならない（試験で固定）
 
 **書く契機**（どれも iPhone のアプリが前面にある時に起きる）：
 1. Pro+ のデータの保存の後（store の `apply` が成功した後。1秒の debounce）
@@ -516,9 +521,12 @@ Watch からの操作（world-data §5-5 の `WatchOp` の形のまま。`kind` 
 
 - ギャラリーの文は iOS の言語（端末・アプリ別の言語の設定）で選ばれ、射影の文はアプリの言語で作られる。アプリの中で言語を変えられる Build（今は開発用だけ：`canSwitchLanguageInApp`・`i18n-core.ts:216`）では、2つが違って見えることがある（§9 #12）
 - `xcstrings` の言語の名前：`ja en ko zh-Hans zh-Hant th es fr de pt id vi it`（`app.config.js:16` の `IOS_APP_LANGUAGES` と同じ並び）。`pt` はブラジルの語彙（索引 H-X11 (1) の推奨と同じ）
-- **射影の文と辞書のキーの対応（AW-03）**：射影の core が `labels` から引く鍵（`LABEL_KEYS` の22個）は、`src/lib/proplus/apple-labels-core.ts` の `LABEL_DICT_KEYS` で辞書のキーに1つずつ対応する。既にある文で足りる物は新しく作らず既存のキーを使う（`tabs.camera`・`tabs.translation`・`tabs.history`・`tabs.calendar`・`proplus.lists.packing.title`・`proplus.lists.shopping.title`・`proplus.reminders.empty.title`・`proplus.reminders.title`・`proplus.search.group.events`・`date.today`・`proplusPlans.badge.preparing`）。用語はアプリの今の文にそろえる（記録でなく「履歴」・「持ち物リスト」・「買い物リスト」：H-X38 ①）。試作で辞書に無いと分かった17文は、辞書の末尾の区切りへ13言語で足した：射影の `labels` に入る9文は `proplus.companion.*`（`todayTitle`・`nextEvent`・`emptyEvents`・`emptyPacking`・`emptyShopping`・`uncheckedCount`・`lockedUpsell`・`lockedExpired`・`partial`）、ネイティブが自分で出す8文は `apple.*`（`inMinutes`・`inHoursMinutes`・`noSnapshot`・`expired`・`newerVersion`・`tripPrep`・`lastSync`・`editInApp`）。関数 `buildAppleLabels(t)` は、辞書を引く関数 `t`（`translate` に辞書と言語を束縛した物）を受けて射影の `labels` に渡す入れ物を返す。locked の案内・見出し・空の文は引数なしで引く（固定の辞書の文だけ）。引数は件数（`list.uncheckedCount`）だけで、0以上の整数に直す。まだどの画面からも呼ばない（つなぐのは AW-04）
-- **文のきまり（AW-03）**：「今日の確認」（`proplus.companion.todayTitle`）は、どの言語でも「今日」（`date.today`）と同じ文にしない（英語は “Today’s check”）。`apple.inMinutes`・`apple.inHoursMinutes` は差し込みの位置が言語ごとに違う（`{count}`・`{h}`・`{m}`）ので語順は辞書の文に任せる。数で語形が変わる書き方（単数・複数の別）は使わず、「n 件」を持つ `proplus.companion.uncheckedCount` も1つの文の中で済ませる（件数が1でも2でも文が成り立つ書き方）。locked の案内と見出しは固定の文だけ
+- **射影の文と辞書のキーの対応（AW-03）**：射影の core が `labels` から引く鍵（`LABEL_KEYS` の23個）は、`src/lib/proplus/apple-labels-core.ts` の `LABEL_DICT_KEYS` で辞書のキーに1つずつ対応する。既にある文で足りる物は新しく作らず既存のキーを使う（`tabs.camera`・`tabs.translation`・`tabs.history`・`tabs.calendar`・`proplus.lists.packing.title`・`proplus.lists.shopping.title`・`proplus.reminders.empty.title`・`proplus.reminders.title`・`proplus.search.group.events`・`date.today`・`proplusPlans.badge.preparing`）。用語はアプリの今の文にそろえる（記録でなく「履歴」・「持ち物リスト」・「買い物リスト」：H-X38 ①）。試作で辞書に無いと分かった17文は、辞書の末尾の区切りへ13言語で足した：射影の `labels` に入る9文は `proplus.companion.*`（`todayTitle`・`nextEvent`・`emptyEvents`・`emptyPacking`・`emptyShopping`・`uncheckedCount`・`lockedUpsell`・`lockedExpired`・`partial`）、ネイティブが自分で出す8文は `apple.*`（`inMinutes`・`inHoursMinutes`・`noSnapshot`・`expired`・`newerVersion`・`tripPrep`・`lastSync`・`editInApp`）。関数 `buildAppleLabels(t)` は、辞書を引く関数 `t`（`translate` に辞書と言語を束縛した物）を受けて射影の `labels` に渡す入れ物を返す。locked の案内・見出し・空の文は引数なしで引く（固定の辞書の文だけ）。引数は件数（`list.packing.unchecked`・`list.shopping.unchecked`。どちらも辞書の `proplus.companion.uncheckedCount` を引く。**リストごとの件数**で、2つのリストの合計の鍵は置かない：試作のどの面も合計を出さない）だけで、0以上の整数に直す（`null`・`undefined`・数でない値・読むと投げる引数は 0）。locked の文には件数が入らない。まだどの画面からも呼ばない（つなぐのは AW-04）
+- **文のきまり（AW-03）**：「今日の確認」（`proplus.companion.todayTitle`）は、どの言語でも「今日」（`date.today`）と同じ文にしない（英語は “Today at a glance”。“check” は米語で「勘定」の意味にもなる）。`apple.inMinutes`・`apple.inHoursMinutes` は差し込みの位置が言語ごとに違う（`{count}`・`{h}`・`{m}`）ので語順は辞書の文に任せる。数で語形が変わる書き方（単数・複数の別）は使わず、「n 件」を持つ `proplus.companion.uncheckedCount` も1つの文の中で済ませる（件数が1でも2でも文が成り立つ書き方）。locked の案内と見出しは固定の文だけ
 - **字数の目安（案・AW-03）**：表示の幅（全角・ハングル・かな・漢字は2・そのほかは1・差し込みは2桁・`00:00` として数える）で、見出し・短い文は 24 以内、文は 32 以内、locked の案内（`lockedExpired`）は 40 以内。13言語の全部が守る事を `apple-labels-core.test.mjs` が確かめる。目安は案で、実機の幅で決める（UX-03・H-AW09）
+- **幅の数え方の追記（AW-01d 小-4）**：タイ文字の結合記号（母音の上下の記号・声調記号：U+0E31・U+0E34〜U+0E3A・U+0E47〜U+0E4E）は**幅 0**に数える（字の上下に重なって幅を取らないため）。それ以外のタイ文字は 1。
+- **残り時間の文の選び方（AW-01d 小-3）**：ネイティブ（Swift）は、予定の開始までの残りを**分に切り捨てて**次のとおり選ぶ。残りが 60 分未満 → `apple.inMinutes`（`{count}` は 1〜59。**0 分にはしない**：残りが 1 分未満でも `count: 1`〈始まっていれば「次の予定」に出さない〉）。60 分以上 → `apple.inHoursMinutes`（`{h}` は時間・`{m}` は 0〜59 の分）。**ちょうど「2 時間」の時は `m: 0` で「あと 2 時間 0 分」になる**。専用の文（`apple.inHours`）は**足さない**と決めた：文字の増えは小さく（13言語 × 1文・辞書の鍵が18になり固定の試験・幅の試験が増える）、読めば意味は取れるため。言い回しを整えたい時は H-X08 で決める。`{time}` を取る `apple.lastSync` は**時刻だけ**（例「12:30」）を入れる。日付は入れない（「最後の同期」が今日でない時の見せ方は実機の確認〈UX-03〉）。
+- **文字を切る規則（AW-01d 小-5）**：題名・メモなどを上限の文字数で切る時（`clipChars`）は、絵文字の連なり・国旗・肌色・keycap・結合記号・ヴィラーマ（インド系の子音の結合）・ハングルの結合・タイ文字の母音記号などの**途中で切らず、手前の安全な所へ戻る**。末尾に `ZWJ` や片方だけの国旗を残さない。**1つの連なりが上限より長い時**（上限 1 で最初の字が「国旗の片方」や ZWJ の時など）は、割って切るが、末尾の `ZWJ`・片方の国旗は落とす。その結果、**上限が 1 以上でも空になる事がある**（上限 1 の国旗だけ）：「上限 1 以上で空にならない」より「壊れた字を出さない」を優先すると決めた（試験で固定）。`Intl.Segmenter` は使わない：Hermes（React Native の JS エンジン）に無い、または端末で差があるため。代わりに結合の範囲の表を持ち、**確かめた範囲を端ごとに固定**している（範囲の両端は続き・1つ外は続きでない）。範囲はインド系・タイ・ラオ・アラビア・ヘブライ・ベンガル・タミルまで広げた。ここにない文字体系の結合は途中で切れる事がある（限界）。
 - 13言語の文字切れ（UX-03）は Web の試作の格子（`#lang=`・ux01 §9 と同じ方式）で先に見て、実機で確かめる
 
 ### 3-7. Watch への送り方・iPhone が近くに無い時・競合の規則（PP-16）
