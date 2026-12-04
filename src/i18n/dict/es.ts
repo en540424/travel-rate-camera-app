@@ -1593,4 +1593,23 @@ export const es: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.comma': 'Separado por comas (separador decimal «.»)',
   'dataManagement.csvFormat.semicolon': 'Separado por punto y coma (separador decimal «,»)',
   'dataManagement.csvFormat.hint': 'Si tu aplicación de hojas de cálculo (como Excel) usa la coma «,» como separador decimal, elige punto y coma',
+
+  // --- ウィジェット・Watch・文字盤の文（AW-03）。proplus.companion.* は射影の labels・apple.* はネイティブが自分で出す文 ---
+  'proplus.companion.todayTitle': 'Revisión de hoy',
+  'proplus.companion.nextEvent': 'Próximo evento',
+  'proplus.companion.emptyEvents': 'Hoy no hay eventos',
+  'proplus.companion.emptyPacking': 'Aún no hay equipaje',
+  'proplus.companion.emptyShopping': 'Aún no hay compras',
+  'proplus.companion.uncheckedCount': '{count} sin marcar',
+  'proplus.companion.lockedUpsell': 'Disponible con Pro+',
+  'proplus.companion.lockedExpired': 'Abre la app para ver tus datos de Pro+',
+  'proplus.companion.partial': 'Vista parcial',
+  'apple.inMinutes': 'en {count} min',
+  'apple.inHoursMinutes': 'en {h} h {m} min',
+  'apple.noSnapshot': 'Abre la app para sincronizar',
+  'apple.expired': 'Abre la app para actualizar',
+  'apple.newerVersion': 'Actualiza la app',
+  'apple.tripPrep': 'Preparar el viaje',
+  'apple.lastSync': 'Última sincronización {time}',
+  'apple.editInApp': 'Edita en la app del iPhone',
 };

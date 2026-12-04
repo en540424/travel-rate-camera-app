@@ -66,26 +66,45 @@ node design/pp12-16-preview/check.mjs --no-browser
 | `proplus.ui.add` | "追加" | "Add" |
 | `proplusPlans.badge.preparing` | "準備中" | "Coming soon" |
 | `home.candidates.showMore` | "さらに{count}件" | "{count} more" |
+| `proplus.companion.todayTitle` | "今日の確認" | "Today’s check" |
+| `proplus.companion.nextEvent` | "次の予定" | "Next event" |
+| `proplus.companion.emptyEvents` | "今日の予定はありません" | "No events today" |
+| `proplus.companion.emptyPacking` | "持ち物はまだありません" | "No packing items yet" |
+| `proplus.companion.emptyShopping` | "買い物はまだありません" | "No shopping items yet" |
+| `proplus.companion.uncheckedCount` | "未チェック {count}" | "{count} unchecked" |
+| `proplus.companion.lockedUpsell` | "Pro+ で使えます" | "Available with Pro+" |
+| `proplus.companion.lockedExpired` | "アプリで Pro+ のデータを見られます" | "Open the app to view your Pro+ data" |
+| `proplus.companion.partial` | "一部だけ表示" | "Only part is shown" |
+| `apple.inMinutes` | "あと{count}分" | "in {count} min" |
+| `apple.inHoursMinutes` | "あと{h}時間{m}分" | "in {h} h {m} min" |
+| `apple.noSnapshot` | "アプリを開いて同期してください" | "Open the app to sync" |
+| `apple.expired` | "アプリを開いて最新にしてください" | "Open the app to refresh" |
+| `apple.newerVersion` | "アプリを更新してください" | "Please update the app" |
+| `apple.tripPrep` | "旅行の準備" | "Trip prep" |
+| `apple.lastSync` | "最終同期 {time}" | "Last synced {time}" |
+| `apple.editInApp` | "iPhone のアプリで編集" | "Edit in the iPhone app" |
 <!--KEYS:END-->
 
-## 辞書に無かった文（OWN：ja・en の案だけ。ほか11言語は en を出して「未訳」）
+## 辞書へ足した17文（OWN：試作の呼び名 → 辞書のキー。AW-03）
 
-| キー | ja | en | 出典（設計の節） |
-|---|---|---|---|
-| `w.todayCheck` | 今日の確認 | Today | §3-3 today.title |
-| `w.nextEvent` | 次の予定 | Next event | §3-3 today.next |
-| `w.noEventsToday` | 今日の予定はありません | No events today | §4-4 |
-| `w.noPacking` | 持ち物はまだありません | No packing items yet | §4-4 |
-| `w.noShopping` | 買い物はまだありません | No shopping items yet | §4-4 に準ずる（案） |
-| `w.unchecked` | 未チェック {count} | {count} unchecked | §3-3 list.uncheckedCount |
-| `w.inMin` | あと{count}分 | in {count} min | §5-1 残り時間 |
-| `w.inHM` | あと{h}時間{m}分 | in {h} h {m} min | §5-1 残り時間 |
-| `w.upsell` | Pro+ で使えます | Available with Pro+ | §4-4 upsell |
-| `w.readOnly` | アプリで Pro+ のデータを見られます | Open the app to view your Pro+ data | §4-4 read_only（en は §3-3 locked.expired） |
-| `w.nosnap` | アプリを開いて同期してください | Open the app to sync | §4-4 射影がまだ無い |
-| `w.expired` | アプリを開いて最新にしてください | Open the app to refresh | §4-4 validUntil |
-| `w.newer` | アプリを更新してください | Please update the app | §4-4 version が新しい |
-| `w.partial` | 一部だけ表示 | Showing part of the list | §3-4 削った時の labels |
-| `w.prep` | 旅行の準備 | Trip prep | §4-1 C systemLarge |
-| `w.lastSync` | 最終同期 {time} | Last synced {time} | §5-1 共通 |
-| `w.editInApp` | iPhone のアプリで編集 | Edit in the iPhone app | §5-1 |
+試作で「辞書に無い」と分かった17文は、AW-03 で辞書（`src/i18n/dict/*.ts`）へ足した。文は13言語の全部が辞書から写され、未訳の印は出ない（`check.mjs` が13言語で 0 を確かめる）。`proplus.companion.*` は射影の `labels` に入る文、`apple.*` はネイティブが自分で出す文。
+
+| 試作の呼び名 | 辞書のキー | 出典（設計の節） |
+|---|---|---|
+| `w.todayCheck` | `proplus.companion.todayTitle` | §3-3 today.title |
+| `w.nextEvent` | `proplus.companion.nextEvent` | §3-3 today.next |
+| `w.noEventsToday` | `proplus.companion.emptyEvents` | §4-4 |
+| `w.noPacking` | `proplus.companion.emptyPacking` | §4-4 |
+| `w.noShopping` | `proplus.companion.emptyShopping` | §4-4 に準ずる |
+| `w.unchecked` | `proplus.companion.uncheckedCount` | §3-3 list.uncheckedCount |
+| `w.inMin` | `apple.inMinutes` | §5-1 残り時間 |
+| `w.inHM` | `apple.inHoursMinutes` | §5-1 残り時間 |
+| `w.upsell` | `proplus.companion.lockedUpsell` | §4-4 upsell |
+| `w.readOnly` | `proplus.companion.lockedExpired` | §4-4 read_only（§3-3 locked.expired） |
+| `w.nosnap` | `apple.noSnapshot` | §4-4 射影がまだ無い |
+| `w.expired` | `apple.expired` | §4-4 validUntil |
+| `w.newer` | `apple.newerVersion` | §4-4 version が新しい |
+| `w.partial` | `proplus.companion.partial` | §3-4 削った時の labels |
+| `w.prep` | `apple.tripPrep` | §4-1 C systemLarge |
+| `w.lastSync` | `apple.lastSync` | §5-1 共通 |
+| `w.editInApp` | `apple.editInApp` | §5-1 |

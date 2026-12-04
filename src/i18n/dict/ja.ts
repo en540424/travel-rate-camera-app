@@ -1593,6 +1593,25 @@ export const ja = {
   'dataManagement.csvFormat.comma': 'カンマ区切り（小数点「.」）',
   'dataManagement.csvFormat.semicolon': 'セミコロン区切り（小数点「,」）',
   'dataManagement.csvFormat.hint': '表計算アプリ（Excel など）の小数点が「,」の時は、セミコロン区切りを選びます',
+
+  // --- ウィジェット・Watch・文字盤の文（AW-03）。proplus.companion.* は射影の labels・apple.* はネイティブが自分で出す文 ---
+  'proplus.companion.todayTitle': '今日の確認',
+  'proplus.companion.nextEvent': '次の予定',
+  'proplus.companion.emptyEvents': '今日の予定はありません',
+  'proplus.companion.emptyPacking': '持ち物はまだありません',
+  'proplus.companion.emptyShopping': '買い物はまだありません',
+  'proplus.companion.uncheckedCount': '未チェック {count}',
+  'proplus.companion.lockedUpsell': 'Pro+ で使えます',
+  'proplus.companion.lockedExpired': 'アプリで Pro+ のデータを見られます',
+  'proplus.companion.partial': '一部だけ表示',
+  'apple.inMinutes': 'あと{count}分',
+  'apple.inHoursMinutes': 'あと{h}時間{m}分',
+  'apple.noSnapshot': 'アプリを開いて同期してください',
+  'apple.expired': 'アプリを開いて最新にしてください',
+  'apple.newerVersion': 'アプリを更新してください',
+  'apple.tripPrep': '旅行の準備',
+  'apple.lastSync': '最終同期 {time}',
+  'apple.editInApp': 'iPhone のアプリで編集',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;

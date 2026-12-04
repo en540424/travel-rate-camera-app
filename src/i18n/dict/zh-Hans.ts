@@ -1590,4 +1590,23 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.comma': '逗号分隔（小数点“.”）',
   'dataManagement.csvFormat.semicolon': '分号分隔（小数点“,”）',
   'dataManagement.csvFormat.hint': '如果表格应用（如 Excel）的小数点是“,”，请选择分号分隔',
+
+  // --- ウィジェット・Watch・文字盤の文（AW-03）。proplus.companion.* は射影の labels・apple.* はネイティブが自分で出す文 ---
+  'proplus.companion.todayTitle': '今日确认',
+  'proplus.companion.nextEvent': '下一个日程',
+  'proplus.companion.emptyEvents': '今天没有日程',
+  'proplus.companion.emptyPacking': '还没有行李物品',
+  'proplus.companion.emptyShopping': '还没有购物项目',
+  'proplus.companion.uncheckedCount': '未勾选 {count}',
+  'proplus.companion.lockedUpsell': '需要 Pro+ 才能使用',
+  'proplus.companion.lockedExpired': '打开 App 查看 Pro+ 数据',
+  'proplus.companion.partial': '仅显示部分',
+  'apple.inMinutes': '还有 {count} 分钟',
+  'apple.inHoursMinutes': '还有 {h} 小时 {m} 分钟',
+  'apple.noSnapshot': '打开 App 以同步',
+  'apple.expired': '打开 App 以刷新',
+  'apple.newerVersion': '请更新 App',
+  'apple.tripPrep': '旅行准备',
+  'apple.lastSync': '上次同步 {time}',
+  'apple.editInApp': '在 iPhone 的 App 中编辑',
 };

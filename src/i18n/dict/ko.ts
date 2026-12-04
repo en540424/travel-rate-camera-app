@@ -1590,4 +1590,23 @@ export const ko: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.comma': '쉼표 구분(소수점 “.”)',
   'dataManagement.csvFormat.semicolon': '세미콜론 구분(소수점 “,”)',
   'dataManagement.csvFormat.hint': '스프레드시트 앱(Excel 등)의 소수점이 “,”이면 세미콜론 구분을 선택하세요',
+
+  // --- ウィジェット・Watch・文字盤の文（AW-03）。proplus.companion.* は射影の labels・apple.* はネイティブが自分で出す文 ---
+  'proplus.companion.todayTitle': '오늘 확인',
+  'proplus.companion.nextEvent': '다음 일정',
+  'proplus.companion.emptyEvents': '오늘 일정이 없습니다',
+  'proplus.companion.emptyPacking': '아직 짐이 없습니다',
+  'proplus.companion.emptyShopping': '아직 쇼핑 항목이 없습니다',
+  'proplus.companion.uncheckedCount': '체크 전 {count}',
+  'proplus.companion.lockedUpsell': 'Pro+에서 사용할 수 있습니다',
+  'proplus.companion.lockedExpired': '앱을 열어 Pro+ 데이터를 확인하세요',
+  'proplus.companion.partial': '일부만 표시',
+  'apple.inMinutes': '{count}분 후',
+  'apple.inHoursMinutes': '{h}시간 {m}분 후',
+  'apple.noSnapshot': '앱을 열어 동기화하세요',
+  'apple.expired': '앱을 열어 최신 상태로 만드세요',
+  'apple.newerVersion': '앱을 업데이트해 주세요',
+  'apple.tripPrep': '여행 준비',
+  'apple.lastSync': '마지막 동기화 {time}',
+  'apple.editInApp': 'iPhone 앱에서 편집',
 };

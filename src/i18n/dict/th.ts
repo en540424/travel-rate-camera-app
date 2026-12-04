@@ -1590,4 +1590,23 @@ export const th: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.comma': 'คั่นด้วยจุลภาค (จุดทศนิยม “.”)',
   'dataManagement.csvFormat.semicolon': 'คั่นด้วยอัฒภาค (จุลภาคทศนิยม “,”)',
   'dataManagement.csvFormat.hint': 'หากแอปสเปรดชีต (เช่น Excel) ใช้จุลภาค “,” เป็นจุดทศนิยม ให้เลือกคั่นด้วยอัฒภาค',
+
+  // --- ウィジェット・Watch・文字盤の文（AW-03）。proplus.companion.* は射影の labels・apple.* はネイティブが自分で出す文 ---
+  'proplus.companion.todayTitle': 'เช็กวันนี้',
+  'proplus.companion.nextEvent': 'กำหนดการถัดไป',
+  'proplus.companion.emptyEvents': 'วันนี้ไม่มีกำหนดการ',
+  'proplus.companion.emptyPacking': 'ยังไม่มีของที่ต้องเตรียม',
+  'proplus.companion.emptyShopping': 'ยังไม่มีรายการซื้อของ',
+  'proplus.companion.uncheckedCount': 'ยังไม่ติ๊ก {count}',
+  'proplus.companion.lockedUpsell': 'ใช้ได้กับ Pro+',
+  'proplus.companion.lockedExpired': 'เปิดแอปเพื่อดูข้อมูล Pro+',
+  'proplus.companion.partial': 'แสดงบางส่วนเท่านั้น',
+  'apple.inMinutes': 'อีก {count} นาที',
+  'apple.inHoursMinutes': 'อีก {h} ชม. {m} นาที',
+  'apple.noSnapshot': 'เปิดแอปเพื่อซิงค์',
+  'apple.expired': 'เปิดแอปเพื่ออัปเดตข้อมูล',
+  'apple.newerVersion': 'โปรดอัปเดตแอป',
+  'apple.tripPrep': 'เตรียมทริป',
+  'apple.lastSync': 'ซิงค์ล่าสุด {time}',
+  'apple.editInApp': 'แก้ไขในแอป iPhone',
 };

@@ -136,27 +136,27 @@ firstErrors.forEach((e) => out(`    ${e}`));
 
 // ─── ④ 未訳の印の表・辞書との一致 ───
 out('');
-out('④13言語ごとの未訳の印の数（全部の出力にある、辞書に無い文で en を出した所。印の総数＝その言語の全 704 件の出力に付いた印の合計）');
+out('④13言語ごとの未訳の印の数（全部の出力にある、辞書に無い文で en を出した所。印の総数＝その言語の全 704 件の出力に付いた印の合計。AW-03 で全言語 0）');
 out('    言語        | 描いた件数 | 印の総数 | 印のある出力 | 未訳の文の種類');
-const untrKeySets = [];
 for (const l of P.LANGS) {
   const u = untrByLang[l];
   out(`    ${l.padEnd(10)}  | ${String(u.total).padStart(10)} | ${String(u.marks).padStart(8)} | ${String(u.renders).padStart(12)} | ${u.keys.size}`);
-  if (l !== 'ja' && l !== 'en') untrKeySets.push([l, [...u.keys].sort().join(',')]);
 }
-if (untrByLang.ja.marks === 0 && untrByLang.en.marks === 0) ok('④ja・en に未訳の印は無い'); else fail('④ja・en に未訳の印がある');
-if (untrKeySets.every(([, k]) => k === untrKeySets[0][1]) && untrKeySets[0][1].length > 0) ok(`④ほか11言語は同じ ${untrKeySets[0][1].split(',').length} 種類の文が未訳`); else fail('④言語ごとに未訳の文の種類が違う');
+if (P.LANGS.every((l) => untrByLang[l].marks === 0 && untrByLang[l].renders === 0 && untrByLang[l].keys.size === 0)) ok(`④13言語の全部で未訳の印は 0（辞書に無かった17文を AW-03 で辞書へ足した）`); else fail('④未訳の印が残っている言語がある');
+if (P.LANGS.length === 13 && Object.keys(P.DICT).length === 13) ok('④辞書は13言語の全部を持つ'); else fail('④辞書の言語の数が13でない');
 {
   const ownKeys = Object.keys(P.OWN);
   const unusedOwn = ownKeys.filter((k) => !usedOwn.has(k));
-  if (unusedOwn.length === 0) ok(`④OWN（辞書に無い文）${ownKeys.length} 種類は全部どこかの出力で使われる`); else fail(`④OWN に使われない文：${unusedOwn.join(', ')}`);
+  if (unusedOwn.length === 0) ok(`④OWN（試作の呼び名 → 辞書のキー）${ownKeys.length} 種類は全部どこかの出力で使われる`); else fail(`④OWN に使われない文：${unusedOwn.join(', ')}`);
+  const ownDictMissing = Object.values(P.OWN).filter((k) => !P.DICT_KEYS.includes(k));
+  if (ownDictMissing.length === 0 && new Set(Object.values(P.OWN)).size === ownKeys.length) ok('④OWN の行き先の辞書のキーは全部 DICT_KEYS にあり、重ならない'); else fail(`④OWN の行き先の辞書のキーが DICT_KEYS に無い・重なる：${ownDictMissing.join(', ')}`);
   const unusedDict = P.DICT_KEYS.filter((k) => !usedDict.has(k));
   if (unusedDict.length === 0) ok(`④辞書から写したキー ${P.DICT_KEYS.length} 個は全部どこかの出力で使われる`); else fail(`④使われない辞書のキー：${unusedDict.join(', ')}`);
   const missing = [...usedDict].filter((k) => !P.DICT_KEYS.includes(k));
   if (missing.length === 0) ok('④使った辞書のキーは全部 DICT_KEYS にある'); else fail(`④DICT_KEYS に無いキーを使った：${missing.join(', ')}`);
   const dictOk = (await buildMain(['--check'])) === 0;
   if (dictOk) ok('④DICT は src/i18n/dict の辞書と一致（build.mjs --check）'); else fail('④DICT が辞書と違う（node design/pp12-16-preview/build.mjs を流す）');
-  out(`    辞書から写した文：キー ${P.DICT_KEYS.length} 個×13言語。辞書に無かった文：${ownKeys.length} 種類（ja・en の案あり・ほか11言語は未訳）`);
+  out(`    辞書から写した文：キー ${P.DICT_KEYS.length} 個×13言語（試作の呼び名の ${ownKeys.length} 種類を含む）。辞書に無い文：0`);
 }
 
 // ─── ⑤ ブラウザー（Playwright が repo に入っている時だけ） ───

@@ -1593,4 +1593,23 @@ export const it: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.comma': 'Separato da virgole (separatore decimale “.”)',
   'dataManagement.csvFormat.semicolon': 'Separato da punti e virgola (separatore decimale “,”)',
   'dataManagement.csvFormat.hint': 'Se la tua app per fogli di calcolo (come Excel) usa la virgola “,” come separatore decimale, scegli punto e virgola',
+
+  // --- ウィジェット・Watch・文字盤の文（AW-03）。proplus.companion.* は射影の labels・apple.* はネイティブが自分で出す文 ---
+  'proplus.companion.todayTitle': 'Controllo di oggi',
+  'proplus.companion.nextEvent': 'Prossimo evento',
+  'proplus.companion.emptyEvents': 'Nessun evento oggi',
+  'proplus.companion.emptyPacking': 'Ancora nessun bagaglio',
+  'proplus.companion.emptyShopping': 'Ancora niente da comprare',
+  'proplus.companion.uncheckedCount': '{count} da spuntare',
+  'proplus.companion.lockedUpsell': 'Disponibile con Pro+',
+  'proplus.companion.lockedExpired': 'Apri l’app per vedere i dati Pro+',
+  'proplus.companion.partial': 'Mostrato solo in parte',
+  'apple.inMinutes': 'tra {count} min',
+  'apple.inHoursMinutes': 'tra {h} h {m} min',
+  'apple.noSnapshot': 'Apri l’app per sincronizzare',
+  'apple.expired': 'Apri l’app per aggiornare',
+  'apple.newerVersion': 'Aggiorna l’app',
+  'apple.tripPrep': 'Preparativi viaggio',
+  'apple.lastSync': 'Ultimo sync {time}',
+  'apple.editInApp': 'Modifica nell’app dell’iPhone',
 };

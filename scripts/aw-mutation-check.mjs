@@ -25,6 +25,9 @@ const CONFIG = 'src/config/apple-companion.ts';
 const DEEP = 'src/lib/deep-link-core.ts';
 const NI = 'src/app/+native-intent.tsx';
 const DEEPT = 'src/lib/deep-link-core.test.mjs';
+const LAB = `${T}/apple-labels-core.ts`;
+const LABT = `${T}/apple-labels-core.test.mjs`;
+const DICT = (lang) => `src/i18n/dict/${lang}.ts`;
 
 /** @type {{ id: string, file: string, find: string, replace: string, tests: string[] }[]} */
 const MUTANTS = [
@@ -272,6 +275,66 @@ const MUTANTS = [
   { id: "AW02-73 射影の予定の link：年の範囲を見ない（入口が落とす date を入れる）", file: PROJ, find: "return y >= APPLE_EXTERNAL_LINK.dateYearMin && y <= APPLE_EXTERNAL_LINK.dateYearMax;", replace: "return true;", tests: [DEEPT] },
   { id: "AW02-74 list：先頭が合えば通す（trip・daily で始まる値）", file: DEEP, find: "return v === 'trip' || v === 'daily';", replace: "return v.startsWith('trip') || v.startsWith('daily');", tests: [DEEPT] },
   { id: "AW02-75 event の検査を複数行（m）にする（落ちる試験が date・list にもあること）", file: DEEP, find: "const EVENT_ID_RE = new RegExp(APPLE_EXTERNAL_LINK.eventIdPattern);", replace: "const EVENT_ID_RE = new RegExp(APPLE_EXTERNAL_LINK.eventIdPattern, 'm');", tests: [DEEPT] },
+  // ─── AW-03：ウィジェット・Watch・文字盤の文（apple-labels-core.ts と辞書の13言語） ───
+  { id: "AW03-01 件数の鍵を別の鍵にする（未チェックの件数が渡らない）", file: LAB, find: "const COUNT_KEY: LabelKey = 'list.uncheckedCount';", replace: "const COUNT_KEY: LabelKey = 'list.packing';", tests: [LABT] },
+  { id: "AW03-02 件数を0以上に直さない（負の件数がそのまま渡る）", file: LAB, find: "Math.max(0, Math.floor(n))", replace: "Math.floor(n)", tests: [LABT] },
+  { id: "AW03-03 件数を整数に直さない（小数がそのまま渡る）", file: LAB, find: "Math.max(0, Math.floor(n))", replace: "Math.max(0, n)", tests: [LABT] },
+  { id: "AW03-04 件数の有限を確かめない（NaN・無限が渡る）", file: LAB, find: "typeof n === 'number' && Number.isFinite(n) ?", replace: "typeof n === 'number' ?", tests: [LABT] },
+  { id: "AW03-05 件数が無い時の既定を1にする", file: LAB, find: "Math.floor(n)) : 0;", replace: "Math.floor(n)) : 1;", tests: [LABT] },
+  { id: "AW03-06 引数が無い時に例外を投げる（params を直に読む）", file: LAB, find: "const n = params === undefined ? undefined : params.count;", replace: "const n = params!.count;", tests: [LABT] },
+  { id: "AW03-07 鍵の持ち主の確かめを in にする（toString などの継承された名前を鍵と取り違える）", file: LAB, find: "if (!Object.prototype.hasOwnProperty.call(LABEL_DICT_KEYS, key)) return key;", replace: "if (!(key in LABEL_DICT_KEYS)) return key;", tests: [LABT] },
+  { id: "AW03-08 知らない鍵でも辞書を引く（鍵の名前を返さない）", file: LAB, find: "if (!Object.prototype.hasOwnProperty.call(LABEL_DICT_KEYS, key)) return key;", replace: "", tests: [LABT] },
+  { id: "AW03-09 知らない鍵に空の文を返す", file: LAB, find: "hasOwnProperty.call(LABEL_DICT_KEYS, key)) return key;", replace: "hasOwnProperty.call(LABEL_DICT_KEYS, key)) return '';", tests: [LABT] },
+  { id: "AW03-10 固定の文に引数を渡す（利用者の入力・件数が入る道）", file: LAB, find: ": t(dictKey);", replace: ": t(dictKey, params);", tests: [LABT] },
+  { id: "AW03-11 件数を整えずに渡す", file: LAB, find: "t(dictKey, { count: countOf(params) })", replace: "t(dictKey, params)", tests: [LABT] },
+  { id: "AW03-12 件数の鍵と他の鍵の扱いを入れ替える", file: LAB, find: "return key === COUNT_KEY ?", replace: "return key !== COUNT_KEY ?", tests: [LABT] },
+  { id: "AW03-13 ネイティブの文の一覧から1つ落とす", file: LAB, find: "'apple.tripPrep', 'apple.lastSync', 'apple.editInApp',", replace: "'apple.tripPrep', 'apple.lastSync',", tests: [LABT] },
+  { id: "AW03-14 ネイティブの文の一覧の並びを入れ替える", file: LAB, find: "'apple.inMinutes', 'apple.inHoursMinutes', 'apple.noSnapshot',", replace: "'apple.inHoursMinutes', 'apple.inMinutes', 'apple.noSnapshot',", tests: [LABT] },
+  { id: "AW03-15 対応表：quick.camera を別の辞書のキーへ向ける", file: LAB, find: "  'quick.camera': 'tabs.camera',", replace: "  'quick.camera': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-16 対応表：quick.translate を別の辞書のキーへ向ける", file: LAB, find: "  'quick.translate': 'tabs.translation',", replace: "  'quick.translate': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-17 対応表：quick.history を別の辞書のキーへ向ける", file: LAB, find: "  'quick.history': 'tabs.history',", replace: "  'quick.history': 'tabs.calendar',", tests: [LABT] },
+  { id: "AW03-18 対応表：quick.calendar を別の辞書のキーへ向ける", file: LAB, find: "  'quick.calendar': 'tabs.calendar',", replace: "  'quick.calendar': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-19 対応表：list.packing を別の辞書のキーへ向ける", file: LAB, find: "  'list.packing': 'proplus.lists.packing.title',", replace: "  'list.packing': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-20 対応表：list.shopping を別の辞書のキーへ向ける", file: LAB, find: "  'list.shopping': 'proplus.lists.shopping.title',", replace: "  'list.shopping': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-21 対応表：list.uncheckedCount を別の辞書のキーへ向ける", file: LAB, find: "  'list.uncheckedCount': 'proplus.companion.uncheckedCount',", replace: "  'list.uncheckedCount': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-22 対応表：today.title を別の辞書のキーへ向ける", file: LAB, find: "  'today.title': 'proplus.companion.todayTitle',", replace: "  'today.title': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-23 対応表：today.next を別の辞書のキーへ向ける", file: LAB, find: "  'today.next': 'proplus.companion.nextEvent',", replace: "  'today.next': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-24 対応表：empty.events を別の辞書のキーへ向ける", file: LAB, find: "  'empty.events': 'proplus.companion.emptyEvents',", replace: "  'empty.events': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-25 対応表：empty.reminders を別の辞書のキーへ向ける", file: LAB, find: "  'empty.reminders': 'proplus.reminders.empty.title',", replace: "  'empty.reminders': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-26 対応表：empty.packing を別の辞書のキーへ向ける", file: LAB, find: "  'empty.packing': 'proplus.companion.emptyPacking',", replace: "  'empty.packing': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-27 対応表：empty.shopping を別の辞書のキーへ向ける", file: LAB, find: "  'empty.shopping': 'proplus.companion.emptyShopping',", replace: "  'empty.shopping': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-28 対応表：watch.today を別の辞書のキーへ向ける", file: LAB, find: "  'watch.today': 'date.today',", replace: "  'watch.today': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-29 対応表：watch.schedule を別の辞書のキーへ向ける", file: LAB, find: "  'watch.schedule': 'proplus.search.group.events',", replace: "  'watch.schedule': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-30 対応表：watch.reminders を別の辞書のキーへ向ける", file: LAB, find: "  'watch.reminders': 'proplus.reminders.title',", replace: "  'watch.reminders': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-31 対応表：watch.packing を別の辞書のキーへ向ける", file: LAB, find: "  'watch.packing': 'proplus.lists.packing.title',", replace: "  'watch.packing': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-32 対応表：watch.shopping を別の辞書のキーへ向ける", file: LAB, find: "  'watch.shopping': 'proplus.lists.shopping.title',", replace: "  'watch.shopping': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-33 対応表：locked.upsell を別の辞書のキーへ向ける", file: LAB, find: "  'locked.upsell': 'proplus.companion.lockedUpsell',", replace: "  'locked.upsell': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-34 対応表：locked.expired を別の辞書のキーへ向ける", file: LAB, find: "  'locked.expired': 'proplus.companion.lockedExpired',", replace: "  'locked.expired': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-35 対応表：locked.hidden を別の辞書のキーへ向ける", file: LAB, find: "  'locked.hidden': 'proplusPlans.badge.preparing',", replace: "  'locked.hidden': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-36 対応表：trimmed.partial を別の辞書のキーへ向ける", file: LAB, find: "  'trimmed.partial': 'proplus.companion.partial',", replace: "  'trimmed.partial': 'tabs.history',", tests: [LABT] },
+  { id: "AW03-37 辞書（en）：英語の「今日の確認」を「今日」と同じ文にする", file: DICT("en"), find: "'proplus.companion.todayTitle': 'Today’s check'", replace: "'proplus.companion.todayTitle': 'Today'", tests: [LABT] },
+  { id: "AW03-38 辞書（ja）：日本語の「今日の確認」を「今日」にする", file: DICT("ja"), find: "'proplus.companion.todayTitle': '今日の確認'", replace: "'proplus.companion.todayTitle': '今日'", tests: [LABT] },
+  { id: "AW03-39 辞書（th）：タイ語の「今日の確認」を「今日」と同じ文にする", file: DICT("th"), find: "'proplus.companion.todayTitle': 'เช็กวันนี้'", replace: "'proplus.companion.todayTitle': 'วันนี้'", tests: [LABT] },
+  { id: "AW03-40 辞書（fr）：フランス語の「今日の確認」を「今日」と同じ文にする", file: DICT("fr"), find: "'proplus.companion.todayTitle': 'Point du jour'", replace: "'proplus.companion.todayTitle': 'Aujourd’hui'", tests: [LABT] },
+  { id: "AW03-41 辞書（ja）：未チェックの文から件数を落とす", file: DICT("ja"), find: "'proplus.companion.uncheckedCount': '未チェック {count}'", replace: "'proplus.companion.uncheckedCount': '未チェック'", tests: [LABT] },
+  { id: "AW03-42 辞書（en）：英語の「あと h 時間 m 分」の h と m を逆順にする", file: DICT("en"), find: "'apple.inHoursMinutes': 'in {h} h {m} min'", replace: "'apple.inHoursMinutes': 'in {m} min {h} h'", tests: [LABT] },
+  { id: "AW03-43 辞書（ja）：「あと n 分」から n を落とす", file: DICT("ja"), find: "'apple.inMinutes': 'あと{count}分'", replace: "'apple.inMinutes': 'あと分'", tests: [LABT] },
+  { id: "AW03-44 辞書（id）：インドネシア語の「あと n 分」から n を落とす", file: DICT("id"), find: "'apple.inMinutes': '{count} menit lagi'", replace: "'apple.inMinutes': 'menit lagi'", tests: [LABT] },
+  { id: "AW03-45 辞書（vi）：ベトナム語の時間・分から m を落とす", file: DICT("vi"), find: "'apple.inHoursMinutes': 'còn {h} giờ {m} phút'", replace: "'apple.inHoursMinutes': 'còn {h} giờ phút'", tests: [LABT] },
+  { id: "AW03-46 辞書（zh-Hans）：簡体字の時間・分から h を落とす", file: DICT("zh-Hans"), find: "'apple.inHoursMinutes': '还有 {h} 小时 {m} 分钟'", replace: "'apple.inHoursMinutes': '还有 小时 {m} 分钟'", tests: [LABT] },
+  { id: "AW03-47 辞書（de）：ドイツ語の最終同期から時刻を落とす", file: DICT("de"), find: "'apple.lastSync': 'Letzter Sync {time}'", replace: "'apple.lastSync': 'Letzter Sync'", tests: [LABT] },
+  { id: "AW03-48 辞書（th）：タイ語の最終同期から時刻を落とす", file: DICT("th"), find: "'apple.lastSync': 'ซิงค์ล่าสุด {time}'", replace: "'apple.lastSync': 'ซิงค์ล่าสุด'", tests: [LABT] },
+  { id: "AW03-49 辞書（fr）：フランス語の空の文を幅の目安より長くする", file: DICT("fr"), find: "'proplus.companion.emptyEvents': 'Aucun événement aujourd’hui'", replace: "'proplus.companion.emptyEvents': 'Aucun événement n’est prévu pour aujourd’hui dans ce voyage'", tests: [LABT] },
+  { id: "AW03-50 辞書（de）：ドイツ語の失効の案内を幅の目安より長くする", file: DICT("de"), find: "'proplus.companion.lockedExpired': 'Öffne die App für deine Pro+-Daten'", replace: "'proplus.companion.lockedExpired': 'Öffne die App, um deine Pro+-Daten auf diesem Gerät anzusehen und zu prüfen'", tests: [LABT] },
+  { id: "AW03-51 辞書（ja）：日本語のタブ名「履歴」を「記録」にする（アプリの今の文とずれる）", file: DICT("ja"), find: "'tabs.history': '履歴'", replace: "'tabs.history': '記録'", tests: [LABT] },
+  { id: "AW03-52 辞書（es）：スペイン語の「一部だけ表示」を空にする", file: DICT("es"), find: "'proplus.companion.partial': 'Vista parcial'", replace: "'proplus.companion.partial': ''", tests: [LABT] },
+  { id: "AW03-53 辞書（en）：英語の「次の予定」を「予定」の見出しと同じ文にする", file: DICT("en"), find: "'proplus.companion.nextEvent': 'Next event'", replace: "'proplus.companion.nextEvent': 'Events'", tests: [LABT] },
+  { id: "AW03-54 辞書（ja）：日本語の locked の案内に差し込みを残す", file: DICT("ja"), find: "'proplus.companion.lockedExpired': 'アプリで Pro+ のデータを見られます'", replace: "'proplus.companion.lockedExpired': 'アプリで Pro+ のデータを{count}見られます'", tests: [LABT] },
+  { id: "AW03-55 辞書（en）：英語の locked の案内に利用者の入力が入りうる差し込みを足す", file: DICT("en"), find: "'proplus.companion.lockedUpsell': 'Available with Pro+'", replace: "'proplus.companion.lockedUpsell': 'Available with Pro+ {title}'", tests: [LABT] },
+  { id: "AW03-56 辞書（ja）：日本語の「持ち物はまだありません」を変える（試作で決めた案とずれる）", file: DICT("ja"), find: "'proplus.companion.emptyPacking': '持ち物はまだありません'", replace: "'proplus.companion.emptyPacking': '持ち物はありません'", tests: [LABT] },
+  { id: "AW03-57 辞書（en）：ネイティブの文を単数・複数の形にする（語形が数で変わらない約束）", file: DICT("en"), find: "'apple.noSnapshot': 'Open the app to sync'", replace: "'apple.noSnapshot': { one: 'Open the app to sync', other: 'Open the app to sync' }", tests: [LABT] },
+  { id: "AW03-58 辞書（ko）：韓国語の「あと n 分」に余計な差し込みを足す", file: DICT("ko"), find: "'apple.inMinutes': '{count}분 후'", replace: "'apple.inMinutes': '{count}분 후 {time}'", tests: [LABT] },
+  { id: "AW03-59 辞書（it）：イタリア語の未チェックの件数の名前を変える", file: DICT("it"), find: "'proplus.companion.uncheckedCount': '{count} da spuntare'", replace: "'proplus.companion.uncheckedCount': 'da spuntare {n}'", tests: [LABT] },
 ];
 
 const args = process.argv.slice(2);

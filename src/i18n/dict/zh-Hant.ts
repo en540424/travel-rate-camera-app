@@ -1590,4 +1590,23 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.comma': '逗號分隔（小數點「.」）',
   'dataManagement.csvFormat.semicolon': '分號分隔（小數點「,」）',
   'dataManagement.csvFormat.hint': '如果試算表 App（如 Excel）的小數點是「,」，請選擇分號分隔',
+
+  // --- ウィジェット・Watch・文字盤の文（AW-03）。proplus.companion.* は射影の labels・apple.* はネイティブが自分で出す文 ---
+  'proplus.companion.todayTitle': '今日確認',
+  'proplus.companion.nextEvent': '下一個行程',
+  'proplus.companion.emptyEvents': '今天沒有行程',
+  'proplus.companion.emptyPacking': '尚無行李物品',
+  'proplus.companion.emptyShopping': '尚無購物項目',
+  'proplus.companion.uncheckedCount': '未勾選 {count}',
+  'proplus.companion.lockedUpsell': '需要 Pro+ 才能使用',
+  'proplus.companion.lockedExpired': '開啟 App 查看 Pro+ 資料',
+  'proplus.companion.partial': '僅顯示部分',
+  'apple.inMinutes': '還有 {count} 分鐘',
+  'apple.inHoursMinutes': '還有 {h} 小時 {m} 分鐘',
+  'apple.noSnapshot': '開啟 App 以同步',
+  'apple.expired': '開啟 App 以更新',
+  'apple.newerVersion': '請更新 App',
+  'apple.tripPrep': '旅行準備',
+  'apple.lastSync': '上次同步 {time}',
+  'apple.editInApp': '在 iPhone 的 App 中編輯',
 };

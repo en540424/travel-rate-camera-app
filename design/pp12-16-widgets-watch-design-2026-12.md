@@ -20,6 +20,7 @@
 | 第2.1版 | 2026-12-03 | 第2.1版（2026-12-03）：W-12 の独立検品（commit `a5d8367`）の反映。world-data 第2.2版と同じ言葉に合わせた。**§番号は変えていない**。直した節：§3-2・§3-4（`full` × `empty` は空の射影）・§3-5・§3-7・§5-5（`at` の形・`min(op.at, now)`・取り込みは `ok` の時だけ・空の context で Watch の未送信の一覧を捨てない）・§9-1 #11 |
 | 第2.2版 | 2026-12-04 | AW-01・AW-02 の独立検品（commit `90f5d87`）の反映（AW-01b・AW-02b）。**§番号は変えていない**。直した節：§3-2（Watch の `totals`〈削っても残る全件数〉・`trimmed`〈削った種類〉・ウィジェットの `trimmed`・`ack` の `opId` の形・locked の `lang`/`variant`）・§3-3（例に `trimmed`・`totals`）・§3-4（大きさの削りの全段と最後の手段〈持ち物と買い物を同じ割合で〉・現実の件数の表・Watch の日付の窓は**今日を含む**60日・locked は投げない）・§4-5（`date` の年は 1970〜2100）。件数と最後の手段の順は **Human が決める**（§3-4・H-AW11） |
 | 第2.3版 | 2026-12-04 | AW-01・AW-02 の確認の検品（commit `b05dd7e`）の反映（AW-01c）。**§番号は変えていない**。直した節：§3-2（`ack` の `opId` の形の約束・ウィジェットの `eventId` の注・`labels` の注）・§3-4（Watch の窓の元の範囲は「旅行の期間 ∪ その旅行の予定の日の最小〜最大」・窓に入れるかは端末の時刻帯の日付も見る・件数の表は見本に依る・`ack` を見る行数の上限）・§3-5（`opId` の形）。world-data §5-5 に `opId` の形 |
+| 第2.4版 | 2026-12-04 | AW-03（ウィジェット・Watch・文字盤の文の 13 言語）。**§番号は変えていない**。直した節：§3-6（文の鍵と辞書のキーの対応・`proplus.companion.*`・`apple.*` の17文・字数の目安・純粋な関数 `apple-labels-core.ts`）。`gen-strings.mjs`・`xcstrings` の生成は未着手（§7-1 AW-03 の残り） |
 
 第2版で直した節（world-data の第2版の決め。分担は world-data D-27・§5-5：射影の型の細部〈欄・件数・大きさ・`validUntil`・`labels`・`links`・`timelineHints`・`ack`〉の正本は本書 §3-2〜§3-5、権限・入れないもの・止める条件〈INV-19・INV-23〉・操作の種類・競合の規則の正本は world-data §5-5）：
 
@@ -515,6 +516,9 @@ Watch からの操作（world-data §5-5 の `WatchOp` の形のまま。`kind` 
 
 - ギャラリーの文は iOS の言語（端末・アプリ別の言語の設定）で選ばれ、射影の文はアプリの言語で作られる。アプリの中で言語を変えられる Build（今は開発用だけ：`canSwitchLanguageInApp`・`i18n-core.ts:216`）では、2つが違って見えることがある（§9 #12）
 - `xcstrings` の言語の名前：`ja en ko zh-Hans zh-Hant th es fr de pt id vi it`（`app.config.js:16` の `IOS_APP_LANGUAGES` と同じ並び）。`pt` はブラジルの語彙（索引 H-X11 (1) の推奨と同じ）
+- **射影の文と辞書のキーの対応（AW-03）**：射影の core が `labels` から引く鍵（`LABEL_KEYS` の22個）は、`src/lib/proplus/apple-labels-core.ts` の `LABEL_DICT_KEYS` で辞書のキーに1つずつ対応する。既にある文で足りる物は新しく作らず既存のキーを使う（`tabs.camera`・`tabs.translation`・`tabs.history`・`tabs.calendar`・`proplus.lists.packing.title`・`proplus.lists.shopping.title`・`proplus.reminders.empty.title`・`proplus.reminders.title`・`proplus.search.group.events`・`date.today`・`proplusPlans.badge.preparing`）。用語はアプリの今の文にそろえる（記録でなく「履歴」・「持ち物リスト」・「買い物リスト」：H-X38 ①）。試作で辞書に無いと分かった17文は、辞書の末尾の区切りへ13言語で足した：射影の `labels` に入る9文は `proplus.companion.*`（`todayTitle`・`nextEvent`・`emptyEvents`・`emptyPacking`・`emptyShopping`・`uncheckedCount`・`lockedUpsell`・`lockedExpired`・`partial`）、ネイティブが自分で出す8文は `apple.*`（`inMinutes`・`inHoursMinutes`・`noSnapshot`・`expired`・`newerVersion`・`tripPrep`・`lastSync`・`editInApp`）。関数 `buildAppleLabels(t)` は、辞書を引く関数 `t`（`translate` に辞書と言語を束縛した物）を受けて射影の `labels` に渡す入れ物を返す。locked の案内・見出し・空の文は引数なしで引く（固定の辞書の文だけ）。引数は件数（`list.uncheckedCount`）だけで、0以上の整数に直す。まだどの画面からも呼ばない（つなぐのは AW-04）
+- **文のきまり（AW-03）**：「今日の確認」（`proplus.companion.todayTitle`）は、どの言語でも「今日」（`date.today`）と同じ文にしない（英語は “Today’s check”）。`apple.inMinutes`・`apple.inHoursMinutes` は差し込みの位置が言語ごとに違う（`{count}`・`{h}`・`{m}`）ので語順は辞書の文に任せる。数で語形が変わる書き方（単数・複数の別）は使わず、「n 件」を持つ `proplus.companion.uncheckedCount` も1つの文の中で済ませる（件数が1でも2でも文が成り立つ書き方）。locked の案内と見出しは固定の文だけ
+- **字数の目安（案・AW-03）**：表示の幅（全角・ハングル・かな・漢字は2・そのほかは1・差し込みは2桁・`00:00` として数える）で、見出し・短い文は 24 以内、文は 32 以内、locked の案内（`lockedExpired`）は 40 以内。13言語の全部が守る事を `apple-labels-core.test.mjs` が確かめる。目安は案で、実機の幅で決める（UX-03・H-AW09）
 - 13言語の文字切れ（UX-03）は Web の試作の格子（`#lang=`・ux01 §9 と同じ方式）で先に見て、実機で確かめる
 
 ### 3-7. Watch への送り方・iPhone が近くに無い時・競合の規則（PP-16）

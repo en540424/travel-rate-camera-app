@@ -1590,4 +1590,23 @@ export const id: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.comma': 'Dipisahkan koma (titik desimal “.”)',
   'dataManagement.csvFormat.semicolon': 'Dipisahkan titik koma (koma desimal “,”)',
   'dataManagement.csvFormat.hint': 'Jika aplikasi spreadsheet Anda (misalnya Excel) memakai koma “,” sebagai pemisah desimal, pilih pemisah titik koma',
+
+  // --- ウィジェット・Watch・文字盤の文（AW-03）。proplus.companion.* は射影の labels・apple.* はネイティブが自分で出す文 ---
+  'proplus.companion.todayTitle': 'Cek hari ini',
+  'proplus.companion.nextEvent': 'Acara berikutnya',
+  'proplus.companion.emptyEvents': 'Tidak ada acara hari ini',
+  'proplus.companion.emptyPacking': 'Belum ada barang bawaan',
+  'proplus.companion.emptyShopping': 'Belum ada belanjaan',
+  'proplus.companion.uncheckedCount': '{count} belum dicentang',
+  'proplus.companion.lockedUpsell': 'Tersedia dengan Pro+',
+  'proplus.companion.lockedExpired': 'Buka aplikasi untuk melihat data Pro+',
+  'proplus.companion.partial': 'Sebagian ditampilkan',
+  'apple.inMinutes': '{count} menit lagi',
+  'apple.inHoursMinutes': '{h} jam {m} menit lagi',
+  'apple.noSnapshot': 'Buka aplikasi untuk sinkronisasi',
+  'apple.expired': 'Buka aplikasi untuk memperbarui',
+  'apple.newerVersion': 'Mohon perbarui aplikasi',
+  'apple.tripPrep': 'Persiapan perjalanan',
+  'apple.lastSync': 'Terakhir disinkronkan {time}',
+  'apple.editInApp': 'Edit di aplikasi iPhone',
 };

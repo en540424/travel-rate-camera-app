@@ -1592,4 +1592,23 @@ export const vi: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.comma': 'Phân tách bằng dấu phẩy (dấu thập phân “.”)',
   'dataManagement.csvFormat.semicolon': 'Phân tách bằng dấu chấm phẩy (dấu thập phân “,”)',
   'dataManagement.csvFormat.hint': 'Nếu ứng dụng bảng tính (như Excel) dùng dấu phẩy “,” làm dấu thập phân, hãy chọn phân tách bằng dấu chấm phẩy',
+
+  // --- ウィジェット・Watch・文字盤の文（AW-03）。proplus.companion.* は射影の labels・apple.* はネイティブが自分で出す文 ---
+  'proplus.companion.todayTitle': 'Kiểm tra hôm nay',
+  'proplus.companion.nextEvent': 'Sự kiện tiếp theo',
+  'proplus.companion.emptyEvents': 'Hôm nay không có sự kiện',
+  'proplus.companion.emptyPacking': 'Chưa có đồ mang theo',
+  'proplus.companion.emptyShopping': 'Chưa có mục mua sắm',
+  'proplus.companion.uncheckedCount': '{count} chưa chọn',
+  'proplus.companion.lockedUpsell': 'Có trong Pro+',
+  'proplus.companion.lockedExpired': 'Mở ứng dụng để xem dữ liệu Pro+',
+  'proplus.companion.partial': 'Chỉ hiển thị một phần',
+  'apple.inMinutes': 'còn {count} phút',
+  'apple.inHoursMinutes': 'còn {h} giờ {m} phút',
+  'apple.noSnapshot': 'Mở ứng dụng để đồng bộ',
+  'apple.expired': 'Mở ứng dụng để cập nhật',
+  'apple.newerVersion': 'Vui lòng cập nhật ứng dụng',
+  'apple.tripPrep': 'Chuẩn bị chuyến đi',
+  'apple.lastSync': 'Đồng bộ lần cuối {time}',
+  'apple.editInApp': 'Chỉnh sửa trong ứng dụng iPhone',
 };

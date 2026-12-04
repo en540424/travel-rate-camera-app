@@ -1593,4 +1593,23 @@ export const en: Record<MessageKey, DictValue> = {
   'dataManagement.csvFormat.comma': 'Comma-separated (decimal point “.”)',
   'dataManagement.csvFormat.semicolon': 'Semicolon-separated (decimal comma “,”)',
   'dataManagement.csvFormat.hint': 'If your spreadsheet app (such as Excel) uses a decimal comma “,”, choose semicolon-separated',
+
+  // --- ウィジェット・Watch・文字盤の文（AW-03）。proplus.companion.* は射影の labels・apple.* はネイティブが自分で出す文 ---
+  'proplus.companion.todayTitle': 'Today’s check',
+  'proplus.companion.nextEvent': 'Next event',
+  'proplus.companion.emptyEvents': 'No events today',
+  'proplus.companion.emptyPacking': 'No packing items yet',
+  'proplus.companion.emptyShopping': 'No shopping items yet',
+  'proplus.companion.uncheckedCount': '{count} unchecked',
+  'proplus.companion.lockedUpsell': 'Available with Pro+',
+  'proplus.companion.lockedExpired': 'Open the app to view your Pro+ data',
+  'proplus.companion.partial': 'Only part is shown',
+  'apple.inMinutes': 'in {count} min',
+  'apple.inHoursMinutes': 'in {h} h {m} min',
+  'apple.noSnapshot': 'Open the app to sync',
+  'apple.expired': 'Open the app to refresh',
+  'apple.newerVersion': 'Please update the app',
+  'apple.tripPrep': 'Trip prep',
+  'apple.lastSync': 'Last synced {time}',
+  'apple.editInApp': 'Edit in the iPhone app',
 };
