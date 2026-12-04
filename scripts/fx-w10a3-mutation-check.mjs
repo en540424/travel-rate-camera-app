@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TESTS = [
+  'src/db/queries/trip-write-flow-w10a3.test.mjs',
   'src/lib/fx/fx-storage-lattice-w10a3.test.mjs',
   'src/lib/fx/fx-actions-w10a3.test.mjs',
   'src/hooks/use-fx-actions-w10a3.test.mjs',
@@ -41,6 +42,7 @@ const SCREEN = 'src/lib/fx/fx-screen-core.ts';
 const STATIC = 'src/lib/fx/fx-static-w09.test.mjs';
 const CONFIG = 'src/config/fx.ts';
 const AUTORATE = 'src/db/queries/trip-auto-rate.ts';
+const FLOW = 'src/db/queries/trip-write-flow.ts';
 
 /**
  * [番号の見出し, ファイル, [[from, to], …]]
@@ -68,13 +70,13 @@ const M = [
   ['A13 書けた取り消しの後の読みが、同意を外さずに定期更新を消す', SCORE, [['  return settings === null ? null : { ...settings, consent: null };', '  return settings === null ? null : { ...settings, consent: null, periodicUpdate: undefined } as FxSettings;']]],
   ['A14 印が効いている間の readPeriodicUpdate が置き場の値を返す（小-16）', SCORE, [['      if (isRevoked(laneOf(io))) return null;\n      const parsed = parseJson(raw);', '      const parsed = parseJson(raw);']]],
   ['A15 取り消しが書けた後の readPeriodicUpdate が null を返す', SCORE, [['      if (isRevoked(laneOf(io))) return null;\n      const parsed = parseJson(raw);', '      if (isRevoked(laneOf(io)) || laneOf(io).revoked) return null;\n      const parsed = parseJson(raw);']]],
-  ['A16 後から届いた時、最後が取り消しでも書き直さない（新しい物が無い時）', SCORE, [['            if (written && (newer || lane.intent === \'revoke\')) {', '            if (written && newer) {']]],
-  ['A17 後から届いた時、最後が取り消しなら新しい物があっても取り消しの書き直しだけ', SCORE, [['            if (written && (newer || lane.intent === \'revoke\')) {', '            if (written && lane.intent === \'revoke\') {']]],
+  ['A16 後から届いた時、最後が取り消しでも書き直さない（新しい物が無い時）', SCORE, [['            if (written && (newer || staleConsent)) {', '            if (written && newer) {']]],
+  ['A17 後から届いた時、最後が取り消しなら新しい物があっても取り消しの書き直しだけ', SCORE, [['            if (written && (newer || staleConsent)) {', '            if (written && staleConsent) {']]],
   ['A18 書き直しが確かめた中身でなく読み直した中身を書く', SCORE, [['enqueueSettingsWrite((current) => (newer ? { ...lane.confirmed } : { ...current }))', 'enqueueSettingsWrite((current) => ({ ...current }))']]],
   ['A19 書き直す間の印（holds）を数えない', SCORE, [['              if (holdMark) lane.holds += 1;\n', '']]],
   ['A20 isRevoked が書き直しの間（holds）を見ない', SCORE, [['  if (lane.pendingRevokes > 0 || lane.holds > 0 || lane.revokeUnconfirmed) return true;', '  if (lane.pendingRevokes > 0 || lane.revokeUnconfirmed) return true;']]],
-  ['A21 書き直しが失敗しても印（unconfirmed）を立てない', SCORE, [['                if (!repaired) lane.revokeUnconfirmed = true;\n', '']]],
-  ['A22 書き直しが書けても印（unconfirmed）を下ろさない', SCORE, [['                else if (lane.pendingRevokes === 0) lane.revokeUnconfirmed = false;\n', '']]],
+  ['A21 書き直しが失敗しても印（unconfirmed）を立てない', SCORE, [["                  if (!(lane.intent === 'consent' && (lane.confirmed?.consent ?? null) !== null)) lane.revokeUnconfirmed = true;\n", '']]],
+  ['A22 書き直しが書けても印（unconfirmed）を下ろさない', SCORE, [['                } else if (lane.pendingRevokes === 0) lane.revokeUnconfirmed = false;', '                }']]],
   ['A23 同意と選択を 1 回で書く：選択を落とす（小-14）', SCORE, [['{ ...current, consent, ...(periodicUpdate === undefined ? {} : { periodicUpdate }) }', '{ ...current, consent }']]],
   ['A24 選択を渡さない同意でも定期更新を false に書く', SCORE, [['{ ...current, consent, ...(periodicUpdate === undefined ? {} : { periodicUpdate }) }', '{ ...current, consent, periodicUpdate: periodicUpdate ?? false }']]],
   ['A25 確かめた中身を、同意なしに直す前の物にする', SCORE, [['        lane.confirmed = next;', '        lane.confirmed = built;']]],
@@ -139,6 +141,16 @@ const M = [
   ['F11 検査：.mts・.cts を見ない', STATIC, [['const isKeyScanned = (f) => /\\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/.test(f)', 'const isKeyScanned = (f) => /\\.(ts|tsx|js|jsx|mjs|cjs)$/.test(f)']]],
   ['F12 検査：|| の右（既定値）を求めない', STATIC, [['        return r === null ? null : l === null ? r : [...l, ...r];', '        return l === null || r === null ? null : [...l, ...r];']]],
   ['F13 検査：数を文字にして連結しない（テンプレートの中の数）', STATIC, [['      return product(parts, (vals) => node.head.text + vals.map((v, i) => String(v) + node.templateSpans[i].literal.text).join(\'\'));', '      return product(parts, (vals) => node.head.text + vals.map((v, i) => (typeof v === \'number\' ? \'\' : String(v)) + node.templateSpans[i].literal.text).join(\'\'));']]],
+  // ── 小-24〜小-27（W-10b の前の直し）──
+  ['W01 配線：DB の確認の書き込みが条件の少ない setTripAutoRate を呼ぶ（検品者の D14）', FLOW, [['await confirmTripAutoRateInDb(db, id, value, now)', 'await setTripAutoRateInDb(db, id, value)']]],
+  ['W02 配線：Web の確認の書き込みが条件の少ない setTripAutoRateInRows を呼ぶ（検品者の D15）', FLOW, [['confirmTripAutoRateInRows(rows, id, value, now)', 'setTripAutoRateInRows(rows, id, value)']]],
+  ['V01 書き直しが書けない時、最後が同意で書けたと確かめてあっても印を立てる（小-25）', SCORE, [["if (!(lane.intent === 'consent' && (lane.confirmed?.consent ?? null) !== null)) lane.revokeUnconfirmed = true;", 'lane.revokeUnconfirmed = true;']]],
+  ['V02 書き直しが書けない時、最後が同意なら（書けたと確かめていなくても）印を立てない（小-25）', SCORE, [["if (!(lane.intent === 'consent' && (lane.confirmed?.consent ?? null) !== null)) lane.revokeUnconfirmed = true;", "if (lane.intent !== 'consent') lane.revokeUnconfirmed = true;"]]],
+  ['V03 書き直しが書けない時、印を決して立てない（小-25 の行き過ぎ）', SCORE, [["if (!(lane.intent === 'consent' && (lane.confirmed?.consent ?? null) !== null)) lane.revokeUnconfirmed = true;", 'void 0;']]],
+  ['V04 最後が取り消しなら、届いた中身に同意が無くても書き直す（小-27：止まらない）', SCORE, [["const staleConsent = lane.intent === 'revoke' && delivered !== null && (delivered.consent ?? null) !== null;", "const staleConsent = lane.intent === 'revoke';"]]],
+  ['V05 最後が取り消しでも、届いた中身に同意が在っても書き直さない（小-27 の行き過ぎ）', SCORE, [["const staleConsent = lane.intent === 'revoke' && delivered !== null && (delivered.consent ?? null) !== null;", 'const staleConsent = false;']]],
+  ['V06 届いた中身の同意の有無を逆にする（小-27）', SCORE, [["(delivered.consent ?? null) !== null;", '(delivered.consent ?? null) === null;']]],
+  ['V07 書いた中身（delivered）を覚えない（小-27）', SCORE, [['      if (written) delivered = next;\n', '']]],
 ];
 
 function applyEdits(text, edits, label) {

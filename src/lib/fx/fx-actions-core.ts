@@ -53,10 +53,10 @@ export type FxConfirmOutcome =
 
 /**
  * 設定の書き込みの結果。`write_failed`＝**書けていない**（置き場が読めない・書けない。画面は、同意を書けなかったなら「同意済み」と、取り消しを書けなかったなら
- * 「同意なし」と見せない）。`periodic_write_failed`＝同意は書けた（定期更新の欄だけ書けていない）。
+ * 「同意なし」と見せない）。同意と定期更新の選択は 1 回で書く（W-10a3・小-14）ので、「同意だけ書けて選択が書けていない」は無い（`periodic_write_failed` は W-10a3 で外した）。
  * 取り消しが `write_failed` でも、置き場が読めない・書けない時は、このアプリが動いている間だけ通信を止める（`fx-storage-core` のメモリの印）
  */
-export type FxWriteOutcome = { ok: true } | { ok: false; reason: 'not_allowed' | 'write_failed' | 'periodic_write_failed' };
+export type FxWriteOutcome = { ok: true } | { ok: false; reason: 'not_allowed' | 'write_failed' };
 
 /** 設定の画面・作成の画面が読む、端末の状態（kv の読みをまとめた物） */
 export type FxStoredView = {

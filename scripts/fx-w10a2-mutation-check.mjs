@@ -69,7 +69,7 @@ const M = [
   ['D09 取り消しが書けた後も印（unconfirmed）を残す', SCORE, [['      if (consent === null) lane.revokeUnconfirmed = !written || (lane.pendingRevokes > 0 && lane.revokeUnconfirmed);', '      if (consent === null) lane.revokeUnconfirmed = true;']]],
   ['D10 書けた同意でも印を消さない', SCORE, [['      else if (written && lane.pendingRevokes === 0) {\n        lane.revokeUnconfirmed = false;', '      else if (false) {\n        lane.revokeUnconfirmed = false;']]],
   ['D11 書けていない同意（打ち切り・失敗）でも印を消す（同意として扱う）', SCORE, [['      else if (written && lane.pendingRevokes === 0) {\n        lane.revokeUnconfirmed = false;', '      else if (lane.pendingRevokes === 0) {\n        lane.revokeUnconfirmed = false;']]],
-  ['D12 順の逆転の書き直しをしない', SCORE, [['            if (written && (newer || lane.intent === \'revoke\')) {', '            if (false) {']]],
+  ['D12 順の逆転の書き直しをしない', SCORE, [['            if (written && (newer || staleConsent)) {', '            if (false) {']]],
   ['D13 書き直しの条件を「同じ番号以上」にする（新しい書き込みが無くても書き直す）', SCORE, [['const newer = lane.confirmedGen > gen && lane.confirmed !== null;', 'const newer = lane.confirmedGen >= gen && lane.confirmed !== null;']]],
   ['D14 確かめた中身を、古い番号の書き込みでも上書きする（確かめた番号の比べを外す）', SCORE, [['      if (written && gen > lane.confirmedGen) {', '      if (written) {']]],
   ['D15 書き直す間の印を立てない', SCORE, [['const holdMark = newer && (lane.confirmed?.consent ?? null) === null;', 'const holdMark = false;']]],

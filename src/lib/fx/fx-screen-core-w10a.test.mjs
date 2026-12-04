@@ -691,9 +691,9 @@ test('書き込みの結果：false は「書けていない」。同意を書�
     ok(S.FX_KEY_LIST.includes(v.noticeKey));
   }
   equal(new Set([c.noticeKey, r.noticeKey]).size, 2, '同意と取り消しは別の文');
-  // 同意は書けたが定期更新の欄だけ書けていない：同意済み＋定期更新の失敗の文
+  // 同意と選択は 1 回で書く（W-10a3）ので、「同意は書けたが選択だけ書けていない」の結果は無い（`periodic_write_failed` は外した）：知らない理由は、書けていない（失敗・前の表示のまま）
   const pf = S.describeWriteOutcome('consent', { ok: false, reason: 'periodic_write_failed' });
-  deepEqual(pf, { noticeKey: 'fx.consent.periodicSaveFailed', failure: true, consentAfter: 'given' });
+  deepEqual(pf, { noticeKey: 'fx.consent.saveFailed', failure: true, consentAfter: 'unchanged' });
   // 使えない（プラン・Web の本番）：失敗ではない（失敗の文は出さない）・状態は変えない
   for (const kind of ['consent', 'revoke', 'periodic']) {
     const na = S.describeWriteOutcome(kind, { ok: false, reason: 'not_allowed' });

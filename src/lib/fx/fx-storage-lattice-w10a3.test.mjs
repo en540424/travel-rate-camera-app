@@ -9,6 +9,7 @@
  *    （`d26b185` では 3 操作の全部の順で 165 道：RRP・CRP・PRP。S の節は読みだけで、通信・旅行への書き込みは読みの結果で決まる）
  *  - 逆向き（安全な側）：L／L2＝最後が同意で true を返したのに同意なし・F／F2＝同意が false を返したのに、その同意が効く（打ち切った同意が後から届く＝「届いた物が効く」は Human の決め）
  *    P＝最後が定期更新で true を返したのに置き場の値が違う・Q＝同意と選択を 1 回で書いた操作が true なのに片方が置き場に無い・H＝返らない操作
+ *  - **R2**（置き場の線・小-28）：取り消しが true を返した後、置き場に同意が在る（出した順でない順で終わる置き場でだけ。出した順は 0）。数を固定する
  *  - 数は**固定**する（規則を変えたら、この数と `scripts/mutation-check.mjs` の変異・不変条件を見直す）。
  *
  * 書き直しを 1 本まで含む格子（節 79 万・約 90 秒）は `fx-storage-lattice-full-w10a3.test.mjs`（変異検査では流さない。全体の試験では流す）。
@@ -44,6 +45,7 @@ const noS = (c) => Object.keys(c).filter((k) => k === 'S' || k.startsWith('S/'))
 
 const RUN = {
   extra0: runLattice({ mode: 'dfs', len: 3, kinds: ['R', 'C', 'P'], opt: X, extraSets: 0 }),
+  inOrder: runLattice({ mode: 'dfs', len: 3, kinds: ['R', 'C', 'P'], opt: { deferGet: false, split: false, order: true }, extraSets: 1 }),
   q2: runLattice({ mode: 'dfs', len: 2, kinds: ['R', 'C', 'P', 'Q'], opt: X, extraSets: 1 }),
   randQ: [1, 2, 3].map((seed) => runLattice({ mode: 'random', total: 20_000, seed, opt: GS, kinds: ['R', 'C', 'P', 'Q'] })),
   randRCP: [1, 2].map((seed) => runLattice({ mode: 'random', total: 20_000, seed, opt: GS, kinds: ['R', 'C', 'P'] })),
@@ -65,11 +67,11 @@ test('全部の順（3 操作 R・C・P の全台本・書き直しの書き込�
   const r = await RUN.extra0;
   const c = r.counts;
   deepEqual(c, {
-    'L/hang': 1004, 'L/benign': 30, 'P/hang': 1059, 'L2/hang': 882, 'L2/benign': 30,
-    'F/benign': 12_950, 'F/hang': 8866, 'F2/hang': 4053, 'F2/benign': 2866,
+    'L/hang': 950, 'L/benign': 30, 'P/hang': 1190, 'L2/hang': 892, 'L2/benign': 30, R2: 842, 'R2/hang': 1540, 'R2/benign': 770,
+    'F/benign': 12_958, 'F/hang': 8870, 'F2/hang': 4028, 'F2/benign': 2870,
   });
-  equal(r.nodes, 158_396);
-  equal(r.leaves, 144_786);
+  equal(r.nodes, 167_384);
+  equal(r.leaves, 159_324);
   // 最後が取り消しなのに、同意ありの読み：0（種類 S・S/hang・S/benign のどれも無い）
   ok(noS(c));
   // d26b185 以下（同じ格子）
@@ -81,14 +83,23 @@ test('全部の順（3 操作 R・C・P の全台本・書き直しの書き込�
   ok(r.nodes <= BASE.extra0.nodes);
 });
 
+test('置き場の線（小-28）：置き場が出した順に終わるなら、取り消しが true を返した後に置き場に同意が在る道は 0（R2＝0）。S も 0。出した順でない置き場では R2 が出る（上の試験の数）', { timeout: 300_000 }, async () => {
+  const r = await RUN.inOrder;
+  const c = r.counts;
+  equal(r.nodes, 124_790);
+  ok(noS(c));
+  equal(sum(c, 'R2') + (c.R2 ?? 0), 0, '出した順に終わる置き場では R2 は 0');
+  deepEqual(Object.keys(c).sort(), ['F/benign', 'F/hang', 'F2/benign', 'F2/hang'], '出した順の置き場には、F・F2（打ち切った同意が後から効く＝Human の決め）以外が無い');
+});
+
 test('全部の順（2 操作 R・C・P・Q の全台本）：S は 0 件。Q（同意と選択を 1 回で書く）の取りこぼしの数を固定する', { timeout: 120_000 }, async () => {
   const r = await RUN.q2;
   const c = r.counts;
   deepEqual(c, {
-    'L/hang': 56, 'L/benign': 24, 'P/hang': 52, 'P/benign': 24, 'Q/hang': 68, 'Q/benign': 32,
+    'L/hang': 48, 'L/benign': 24, 'P/hang': 48, 'P/benign': 24, 'Q/hang': 64, 'Q/benign': 32, R2: 40, 'R2/hang': 80, 'R2/benign': 60,
     'F/benign': 600, 'F/hang': 384, 'L2/hang': 80, 'L2/benign': 40, 'F2/hang': 144, 'F2/benign': 96,
   });
-  equal(r.nodes, 6808);
+  equal(r.nodes, 4620);
   ok(noS(c));
 });
 

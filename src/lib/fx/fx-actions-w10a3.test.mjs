@@ -232,6 +232,43 @@ test('取り消しの書き込みが返らない → 定期更新が書けた �
   equal(await w.st.readConsentStatus(), 'none');
 });
 
+/* ───────────── 小-25・小-27：書き直しの後始末（W-10a3 の検品） ───────────── */
+
+test('小-25：取り消しが打ち切り → 定期更新 → 同意が true → 遅れた取り消しが届く → 書き直しが打ち切り：同意は消えない（最後の操作が同意で、書けたと確かめてある）', async () => {
+  const w = await world({ [SET]: settingsJson() });
+  deepEqual(await w.act.revokeConsent(), { ok: false, reason: 'write_failed' }); // 返らない（held）→ 打ち切り
+  w.c.holdSet = false;
+  deepEqual(await w.act.setPeriodicUpdate(false), { ok: true });
+  w.c.holdSet = true;
+  const saving = w.act.saveConsent(); // 返らない（held）
+  await tick(); await tick();
+  w.c.sets[0].landed = true; w.c.sets[0].land(); // 遅れた取り消しが届く → 書き直しが列に並ぶ
+  await tick(); await tick();
+  w.c.sets[1].landed = true; w.c.sets[1].land(); // 同意が届いて返る（書けたと確かめる。held の書き込みは、取り消し・同意・書き直しの順に 0・1・2）
+  deepEqual(await saving, { ok: true });
+  for (let i = 0; i < 6; i++) await tick();
+  await new Promise((r) => setTimeout(r, TIMEOUT * 2)); // 書き直しは届かず打ち切り
+  equal(await w.st.readConsentStatus(), 'present', '同意が書けたと確かめてあるので、書き直しが打ち切りでも同意は消えない');
+  equal((await w.act.readView()).consent, 'present');
+});
+
+test('小-27：置き場の書き込みが打ち切りより遅くても、取り消し 1 回の後の書き込みの数は有限で止まる（同じ中身の書き直しが出続けない）', async () => {
+  const kv = memoryKv({ [SET]: settingsJson() });
+  let sets = 0;
+  const io = {
+    get: (k) => kv.io.get(k),
+    set: (k, v) => new Promise((res) => { sets += 1; setTimeout(() => { kv.data.set(k, v); res(); }, TIMEOUT * 1.5); }),
+  };
+  const st = ST.createFxStorage(io, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW, writeTimeoutMs: TIMEOUT });
+  equal(await st.writeConsent(null), false, '打ち切りを過ぎた（書けていない）');
+  await new Promise((r) => setTimeout(r, TIMEOUT * 6));
+  const after = sets;
+  await new Promise((r) => setTimeout(r, TIMEOUT * 6));
+  equal(sets, after, '書き込みの数が増え続けない');
+  ok(after <= 2, `取り消し 1 回の書き込みは 2 回以内（${after}）`);
+  equal(stored(kv).consent ?? null, null, '置き場の同意は無い');
+});
+
 /* ───────────── 小-17：確認の「使う」の新しさ＝取得の反映と同じ関数 ───────────── */
 
 const surgeValue = (over = {}) => autoVal('USD', 'JPY', 5000, { fetchedAt: iso(T - 5 * MIN), ...over });

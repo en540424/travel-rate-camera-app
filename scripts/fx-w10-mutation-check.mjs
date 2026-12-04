@@ -168,7 +168,7 @@ const M = [
   ['新小-9 画面：取り消しの書き込みの失敗で「同意なし」と見せる', SCREEN, [['consentAfter: kind === \'revoke\' ? \'none_until_restart\' : \'unchanged\' };', 'consentAfter: kind === \'revoke\' ? \'none\' : \'unchanged\' };']]],
   ['新小-9 画面：同意の書き込みの失敗で「同意済み」と見せる', SCREEN, [['consentAfter: kind === \'revoke\' ? \'none_until_restart\' : \'unchanged\' };', 'consentAfter: kind === \'consent\' ? \'given\' : kind === \'revoke\' ? \'none_until_restart\' : \'unchanged\' };']]],
   ['新小-9 画面：書けた同意を「同意済み」と見せない', SCREEN, [["consentAfter: kind === 'consent' ? 'given' : kind === 'revoke' ? 'none' : 'unchanged' };", "consentAfter: kind === 'revoke' ? 'none' : 'unchanged' };"]]],
-  ['新小-9 画面：同意は書けたが定期更新だけ書けない時を「同意なし」と見せる', SCREEN, [["failure: true, consentAfter: 'given' };\n  if (outcome.reason === 'not_allowed')", "failure: true, consentAfter: 'unchanged' };\n  if (outcome.reason === 'not_allowed')"]]],
+  ['新小-9 画面：同意の書き込みの失敗（知らない理由を含む）を「同意済み」と見せる', SCREEN, [["consentAfter: kind === 'revoke' ? 'none_until_restart' : 'unchanged' };", "consentAfter: kind === 'revoke' ? 'none_until_restart' : 'given' };"]]],
   ['小-14 actions：同意と一緒に定期更新の選択を書かない（選択を渡さない）', ACT, [['storage.writeConsent({ version: FX_CONSENT_VERSION, acceptedAt }, periodic)', 'storage.writeConsent({ version: FX_CONSENT_VERSION, acceptedAt })']]],
   ['W-10の線5 画面：同意の画面が保存してある定期更新の値を見せない', SCREEN, [['defaultOn: periodic && currentPeriodicUpdate !== false', 'defaultOn: periodic']]],
 ];

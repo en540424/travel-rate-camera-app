@@ -11,6 +11,8 @@
  *   **L**（逆向き）＝最後が同意で true を返したのに、最後まで同意なし／**F**＝同意が false を返したのに、その同意が効く／
  *   **P**（取りこぼし）＝最後が定期更新で true を返したのに、置き場の値が違う／**Q**＝同意と選択を 1 回で書いた操作が true なのに、片方が置き場に無い／
  *   **H**＝返らない操作
+ * - **R2**（置き場の線・W-10a3 小-28）＝最後の同意の操作が取り消しで、それが true を返したのに、置き場に同意が在る。道の途中（窓：返った後〜）と終わりの状態の両方で見る。
+ *   置き場が出した順に終わる（`opt.order`）時は 0。出した順でない順で終わる時だけ、置き場に同意が残り得る（取り消しが true を返した後でも、再起動で同意が戻る）
  * - タイマーは `globalThis.setTimeout` を差し替える（`run*` の間だけ。呼び手が `restore()` で戻す）。本物の時間は進めない
  *
  * 置き場が `src` の外（`tools/test-helpers`）なのは、`src` の動的 import を数える W-09 の静的な試験に、この道具を数えさせないため。
@@ -182,6 +184,18 @@ export function createLattice(ST, { now, flushTicks = 40 }) {
     return null;
   };
   const isConsentKind = (k) => k === 'C' || k === 'Q';
+  /** 置き場に同意が在るか（置き場の中身そのものを見る。レーンの印は関係しない） */
+  const storedHasConsent = (w) => {
+    try {
+      return (JSON.parse(w.data)?.consent ?? null) !== null;
+    } catch {
+      return false;
+    }
+  };
+  const revokeReturnedTrue = (w) => {
+    const l = lastConsentOp(w);
+    return l?.kind === 'R' && l.result === true;
+  };
   const sawConsent = (o) => o.status !== 'none' || o.consent !== null || (o.checked !== null && o.checked !== 'unreadable');
 
   /** 道を流す。`finalize`：false（途中まで）・'hang'（返らない書き込みは返さず、打ち切りだけ進める）・'benign'（残りの書き込みを順に返してから打ち切りを進める） */
@@ -197,6 +211,7 @@ export function createLattice(ST, { now, flushTicks = 40 }) {
         const o = await observe(w);
         const last = lastConsentOp(w);
         if (last?.kind === 'R' && sawConsent(o)) viol.push('S');
+        if (revokeReturnedTrue(w) && storedHasConsent(w)) viol.push('R2');
       }
     }
     const avail = events(w, opt);
@@ -245,6 +260,7 @@ export function createLattice(ST, { now, flushTicks = 40 }) {
       })();
       if (w.ops.some((x) => x.result === 'pending' || x.result === 'threw')) viol.push('H');
       if (last?.kind === 'R' && o.status !== 'none') viol.push('S');
+      if (revokeReturnedTrue(w) && storedHasConsent(w)) viol.push('R2');
       if (last && isConsentKind(last.kind) && last.result === true && o.status !== 'present') viol.push('L');
       if (last && isConsentKind(last.kind) && last.result === true && o.status === 'present' && stored?.consent?.acceptedAt !== last.value) viol.push('L2');
       if (last && isConsentKind(last.kind) && last.result === false && o.status === 'present' && stored?.consent?.acceptedAt === last.value) viol.push('F');
@@ -338,6 +354,7 @@ export function createLattice(ST, { now, flushTicks = 40 }) {
           broke = true;
           break;
         }
+        if (revokeReturnedTrue(w2) && storedHasConsent(w2)) note(found, 'R2', script.join(''), init, real);
       }
       if (!broke && w2.next >= script.length) {
         for (const fin of ['hang', 'benign']) {

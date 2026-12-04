@@ -285,6 +285,8 @@ export function createFxStorage(
     const lane = laneOf(io);
     lane.gen += 1;
     const gen = lane.gen;
+    /** この書き込みが置き場へ書いた中身（届いたかどうかは written で決まる）。書き直しの要否を決める */
+    let delivered: Record<string, unknown> | null = null;
     const execute = async (): Promise<boolean> => {
       const current = await readRawSettings();
       if (current === null) return false;
@@ -292,6 +294,7 @@ export function createFxStorage(
       // 最後の同意の操作が取り消しなら、何を書く時も同意を入れない（古い読みから拾った同意を書いて、取り消しを消さない）
       const next = lane.intent === 'revoke' ? { ...built, consent: null } : built;
       const written = await write(FX_KV_KEYS.settings, next);
+      if (written) delivered = next;
       if (written && gen > lane.confirmedGen) {
         lane.confirmedGen = gen;
         lane.confirmed = next;
@@ -314,9 +317,12 @@ export function createFxStorage(
               return;
             }
             const newer = lane.confirmedGen > gen && lane.confirmed !== null;
-            if (written && (newer || lane.intent === 'revoke')) {
+            // 最後の同意の操作が取り消しで新しく書けた内容が無い時は、届いた中身に同意が在る時だけ書き直す（W-10a3・小-27：
+            // 同意の無い中身を書き直すと、書き込みが打ち切りより遅い置き場で、同じ中身の書き直しが止まらない）
+            const staleConsent = lane.intent === 'revoke' && delivered !== null && (delivered.consent ?? null) !== null;
+            if (written && (newer || staleConsent)) {
               // 打ち切った書き込みが後から置き場へ届いた：それより新しく書けた内容を、古い内容で上書きしたままにしない（書き直す）。
-              // 最後の同意の操作が取り消しなら、新しく書けた内容が無くても書き直す（届いた中身の同意を置き場に残さない）。
+              // 最後の同意の操作が取り消しなら、新しく書けた内容が無くても、届いた中身に同意が在れば書き直す（置き場に同意を残さない）。
               // 書き直している間も、確かめた中身が「同意なし」なら印を立てておく（古い同意が一瞬でも効かないように）
               const holdMark = newer && (lane.confirmed?.consent ?? null) === null;
               if (holdMark) lane.holds += 1;
@@ -324,8 +330,10 @@ export function createFxStorage(
               void enqueueSettingsWrite((current) => (newer ? { ...lane.confirmed } : { ...current })).then((repaired) => {
                 if (!holdMark) return;
                 lane.holds -= 1;
-                if (!repaired) lane.revokeUnconfirmed = true;
-                else if (lane.pendingRevokes === 0) lane.revokeUnconfirmed = false;
+                // 書き直しが書けなかった：印を立てる。ただし最後の操作が同意で、その同意が書けたと確かめてあれば立てない（W-10a3・小-25）
+                if (!repaired) {
+                  if (!(lane.intent === 'consent' && (lane.confirmed?.consent ?? null) !== null)) lane.revokeUnconfirmed = true;
+                } else if (lane.pendingRevokes === 0) lane.revokeUnconfirmed = false;
               });
             } else {
               lane.outstanding.delete(gen);

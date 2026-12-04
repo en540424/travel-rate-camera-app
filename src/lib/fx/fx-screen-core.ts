@@ -406,8 +406,6 @@ export type FxWriteView = {
 /** 設定の書き込みの結果（`FxWriteOutcome`）を画面の状態にする。`ok: false` は「書けていない」として扱う */
 export function describeWriteOutcome(kind: FxWriteKind, outcome: { ok: true } | { ok: false; reason: string }): FxWriteView {
   if (outcome.ok) return { noticeKey: null, failure: false, consentAfter: kind === 'consent' ? 'given' : kind === 'revoke' ? 'none' : 'unchanged' };
-  // 同意は書けたが定期更新の欄だけ書けていない（同意の状態は「同意済み」）
-  if (kind === 'consent' && outcome.reason === 'periodic_write_failed') return { noticeKey: FX_KEYS.consentPeriodicSaveFailed, failure: true, consentAfter: 'given' };
   if (outcome.reason === 'not_allowed') return { noticeKey: FX_KEYS.resultNeedsPlan, failure: false, consentAfter: 'unchanged' };
   const noticeKey = kind === 'revoke' ? FX_KEYS.consentRevokeFailed : kind === 'periodic' ? FX_KEYS.consentPeriodicSaveFailed : FX_KEYS.consentSaveFailed;
   // 取り消しが書けなかった時は、メモリの印が通信を止めている（実際の読みは同意なし）。「前の表示のまま（同意済み）」とは見せない
