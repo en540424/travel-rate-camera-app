@@ -219,6 +219,11 @@ export function canSwitchLanguageInApp(input: { devPreview: boolean; multilingua
 
 export type Translator = (key: string, params?: Params) => string;
 
-export function createTranslator(dicts: Dictionaries, language: AppLanguage): Translator {
-  return (key, params) => translate(dicts, language, key, params);
+/**
+ * 翻訳関数。`keyAlias`（元のキー → 置き換え先のキー）があれば、引く前にキーを置き換える（GX-18 G6・設計書 §4-6。英語の日付の並びを地域で
+ * 月/日 ↔ 日/月 に切り替えるため。画面は変えない）。**`keyAlias` が無い（フラグが無効・並びが default の）時は、変更前と同じく `translate` を呼ぶだけ**。
+ */
+export function createTranslator(dicts: Dictionaries, language: AppLanguage, keyAlias?: Readonly<Record<string, string>>): Translator {
+  if (!keyAlias) return (key, params) => translate(dicts, language, key, params);
+  return (key, params) => translate(dicts, language, Object.hasOwn(keyAlias, key) ? keyAlias[key] : key, params);
 }

@@ -38,7 +38,8 @@ import { pickSaveFailureMessage } from '@/utils/save-failure-core';
 import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
 import { fallbackRateForResolved } from '@/lib/fx/trip-rate-core';
 import { converterAmounts, converterSaveValuesResolved } from '@/utils/save-values-core';
-import { acceptAmountTextChange, deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator } from '@/i18n/device-number-format';
+import { acceptAmountTextChange, parseNumberInput } from '@/utils/decimal-input';
 import { useAmountInputGuard } from '@/hooks/use-amount-input-guard';
 import { NumberInputError } from '@/components/number-input-error';
 

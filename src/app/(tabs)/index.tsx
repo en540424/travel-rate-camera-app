@@ -26,24 +26,28 @@ import { DT } from '@/constants/designTokens';
 import type { CategoryId } from '@/config/categories';
 import { FREE_LIMITS, canSaveEntry } from '@/config/limits';
 import { SHOW_PRO } from '@/config/feature-flags';
-import { getTranslationSourceLanguage } from '@/config/translation-languages';
-import { createPendingCandidates, translateMemoLines } from '@/lib/translation-service';
+import { translateMemoLines } from '@/lib/translation-service';
+import { runMemoTranslation } from '@/lib/memo-translation-flow';
+import { memoTranslationRequests, resolveSmartCameraWiring } from '@/lib/translation-plan-core';
 import { getSmartCameraEnabled, SMART_CAMERA_DEFAULT_ENABLED, setSmartCameraEnabled } from '@/lib/smart-camera-preferences';
-import { DEFAULT_TARGET_LANGUAGE } from '@/lib/text-translation-core';
 import type { MemoCandidate } from '@/lib/translation-types';
 import { useHistory } from '@/hooks/use-history';
+import { useScreenTranslation } from '@/hooks/use-screen-translation';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
+import { takeRecordName } from '@/stores/record-name-handoff';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow, spacing, statusColor, typography } from '@/theme/tokens';
 import { convert } from '@/utils/currency';
 import { extractMemoLines, extractPriceCandidates } from '@/utils/extract-prices';
+import { blankForeignCurrencyLines } from '@/lib/live-text-core';
 import { ocrFailView } from '@/utils/ocr-fail-view';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import {
   amountInputCurrency,
   amountKeyboard,
+  formatDisplayNumberText,
   formatForeign,
   formatHomeAmount,
   formatTripRate,
@@ -55,8 +59,10 @@ import { useT } from '@/i18n';
 import { mergeMemoCandidates, resolveMemoCandidateDisplay } from '@/utils/memo-candidate-display';
 import { resolveMemoInsertText } from '@/utils/memo-candidate-insert';
 import { appendMemoText, MEMO_MAX_LENGTH, removeMemoText, replaceMemoText } from '@/utils/memo-text';
+import { applyHandoffToMemo } from '@/utils/record-name-handoff-core';
 import { currencyChipAction } from '@/utils/currency-chip-core';
 import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
+import { deviceOffsetMinutesAt, isSameDateKey, recordDateKey, toDateKey } from '@/utils/history-date-core';
 import { deriveEntryAmounts, entryLocalCurrency, nativeHomeSaveValuesResolved } from '@/utils/save-values-core';
 import {
   DEFAULT_BENCHMARK_ARMS,
@@ -68,7 +74,8 @@ import type { VisionOcrBenchmarkArmDefinition, VisionOcrBenchmarkArmId, VisionOc
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 import { remainingAfterSaving, remainingSaveSlots, shouldShowNearSaveLimit } from '@/utils/budget-core';
 import { pickSaveFailureMessage } from '@/utils/save-failure-core';
-import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency, yenOnlyConversionEnabled } from '@/utils/home-currency-core';
+import { planConversionDisplay, shownConversion } from '@/utils/conversion-display-core';
+import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import {
   adoptChosenPhoto,
   adoptNewReadingPhoto,
@@ -86,7 +93,8 @@ import {
   toggleExcludePhoto,
 } from '@/utils/save-photo-state';
 import { getTripStatsForDisplay } from '@/utils/trip-stats';
-import { acceptAmountTextChange, deviceDecimalSeparator, parseNumberInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator } from '@/i18n/device-number-format';
+import { acceptAmountTextChange, localizeForInputField, parseNumberInput } from '@/utils/decimal-input';
 import { useAmountInputGuard } from '@/hooks/use-amount-input-guard';
 import { hasNumberInputError, NumberInputError } from '@/components/number-input-error';
 
@@ -237,10 +245,14 @@ export default function CameraScreen() {
       reload();
       const { pendingCameraAmount, setPendingCameraAmount } = useSettingsStore.getState();
       if (pendingCameraAmount) {
-        setNativeAmount(pendingCameraAmount);
+        // 換算タブから渡された値（「.」の形）を、入力欄には端末の小数点で入れる（「,」の端末だけ。フラグが偽なら今と同じ文字列）
+        setNativeAmount(localizeForInputField(pendingCameraAmount, deviceDecimalSeparator()));
         setPendingCameraAmount(null);
         setInputMode('TO_JPY');
       }
+      // 「記録として保存」（Pro+ の買い物リスト）から名前が渡されていれば、メモの欄へ入れる（1回で読み捨て・入力済みなら上書きしない）
+      const handoffName = takeRecordName();
+      if (handoffName !== null) setMemo((cur) => applyHandoffToMemo(cur, handoffName));
     }, [reload]),
   );
 
@@ -289,6 +301,8 @@ export default function CameraScreen() {
   const isDomestic = isDomesticTrip(activeTrip);
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
   const currencyForDisplay = entryLocalCurrency(activeTrip, selectedCurrency);
+  // 翻訳の訳先・計画（訳先は表示言語・端末の対応言語から。決め方は `translation-plan-core.ts`。表示 ja × 今の7通貨は今までと同じ）
+  const { screen: translationScreen, supported: supportedLanguages, localLanguage, chooseLocalLanguage } = useScreenTranslation(currencyForDisplay, activeTrip?.id ?? null);
   // 使うレートは描画ごとに1回だけ決める（`resolveTripRate`・W-07・設計書 §4-2-3）。換算の表示・保存できるかの判定・保存の4つの値と出所が、
   // この同じ `resolved` から出る（保存の時に呼び直さない・時刻を取り直さない：INV-12）。手動・国内の旅行では今の `manual_rate ?? 0` と同じ値
   const resolved = useResolvedTripRate(activeTrip);
@@ -378,21 +392,9 @@ export default function CameraScreen() {
 
   // 下部サマリー「今日」用。既存の history を読むだけ（新規クエリなし）
   const todayCount = useMemo(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = now.getMonth();
-    const d = now.getDate();
-    return history.filter((row) => {
-      if (row.entry_date) {
-        const [ry, rm, rd] = row.entry_date.split('-').map((v) => parseInt(v, 10));
-        return ry === y && rm === m + 1 && rd === d;
-      }
-      const iso = row.created_at.includes('T')
-        ? row.created_at
-        : `${row.created_at.replace(' ', 'T')}Z`;
-      const dt = new Date(iso);
-      return dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d;
-    }).length;
+    const todayKey = toDateKey(new Date());
+    // 記録の日付キーは `history-date-core.ts` の1か所（GX-18 G4）
+    return history.filter((row) => isSameDateKey(recordDateKey(row, deviceOffsetMinutesAt), todayKey)).length;
   }, [history]);
 
   // 入力カードは「OCR後」または「手入力で記録を開いたとき」だけ前面に出す（撮影前は主役＝カメラ）
@@ -570,32 +572,40 @@ export default function CameraScreen() {
     translationGenerationRef.current = generation;
     if (!isTranslationPlatformSupported) return;
 
-    const sourceLanguage = getTranslationSourceLanguage(currencyForDisplay);
-    if (sourceLanguage == null || memoLines.length === 0) {
+    // 訳元の組ごとの要求（翻訳しない・訳先が決まっていない時は空）。訳元の無い行は原文1段のまま。
+    // 組は1つずつ順に送り（`Promise.all` を使わない）、組ごとに世代を確かめる（`runMemoTranslation`）
+    const requests = memoTranslationRequests(
+      memoLines,
+      translationScreen.translate ? translationScreen.plan : null,
+      translationScreen.targetLanguage,
+      supportedLanguages,
+    );
+    if (requests.length === 0) {
       setMemoCandidates(null);
       return;
     }
-
-    // 翻訳を待たずに原文候補を即表示する（OCR完了が翻訳待ちにならないようにする）
-    setMemoCandidates(createPendingCandidates(memoLines, sourceLanguage));
     if (__DEV__) {
-      console.log('[Translation] start', `gen=${generation} lines=${memoLines.length} src=${sourceLanguage}`);
+      console.log('[Translation] start', `gen=${generation} lines=${memoLines.length} groups=${requests.length}`);
     }
 
-    void (async () => {
-      try {
-        // ここで cancelTranslation()（= native cancelAll()）を呼んではいけない。
-        // cancelAllはcoordinatorの`configuration`をnilにするが、`applyConfiguration`の
-        // 「同じ言語ペアならinvalidate()で再実行」という再トリガ経路は
-        // `if var current = configuration`に守られており、nilのときは到達できない。
-        // その結果、直後のsubmitはinvalidate()を経ずに等価なConfigurationを作るだけになり、
-        // jobがnative側のpendingに積まれたままdrainされず、Promiseが永久にsettleしない
-        // （＝候補が「翻訳中…」で固定される）。
-        // 古い結果は世代不一致で捨てれば足りるため、新翻訳の前段でのcancelは行わない。
-        const result = await translateMemoLines({ lines: memoLines, sourceLanguage, generation });
-        const isStale = result.generation !== translationGenerationRef.current;
-        // [診断ログ] 破棄する結果もここまでは見えるようにする（race・cancelの実機確認に必要）。
-        // 開発ビルドのみ出力する（Release正式接続後は毎回のOCRで走るため）。
+    // ここで cancelTranslation()（= native cancelAll()）を呼んではいけない。
+    // cancelAllはcoordinatorの`configuration`をnilにするが、`applyConfiguration`の
+    // 「同じ言語ペアならinvalidate()で再実行」という再トリガ経路は
+    // `if var current = configuration`に守られており、nilのときは到達できない。
+    // その結果、直後のsubmitはinvalidate()を経ずに等価なConfigurationを作るだけになり、
+    // jobがnative側のpendingに積まれたままdrainされず、Promiseが永久にsettleしない
+    // （＝候補が「翻訳中…」で固定される）。
+    // 古い結果は世代不一致で捨てれば足りるため、新翻訳の前段でのcancelは行わない。
+    void runMemoTranslation({
+      memoLines,
+      requests,
+      generation,
+      currentGeneration: () => translationGenerationRef.current,
+      translate: translateMemoLines,
+      publish: setMemoCandidates,
+      // [診断ログ] 破棄する結果もここまでは見えるようにする（race・cancelの実機確認に必要）。
+      // 開発ビルドのみ出力する（Release正式接続後は毎回のOCRで走るため）。
+      onResult: (result, isStale) => {
         if (__DEV__) {
           console.log(
             '[Translation] result',
@@ -605,23 +615,11 @@ export default function CameraScreen() {
               .join(','),
           );
         }
-        if (isStale) return; // 古い世代の結果はstateへ反映しない
-        setMemoCandidates(result.candidates);
-      } catch (error) {
-        // TranslationServiceはrejectしない設計だが、想定外の例外でも現世代の候補を
-        // 「翻訳中…」のまま放置しない。stateではなくmemoLinesから組み直すため、
-        // 新しい世代の候補を上書きすることはない。
+      },
+      onError: (error) => {
         if (__DEV__) console.warn('[Translation] error', error);
-        if (generation !== translationGenerationRef.current) return;
-        setMemoCandidates(
-          createPendingCandidates(memoLines, sourceLanguage).map((candidate) =>
-            candidate.translationStatus === 'pending'
-              ? { ...candidate, translationStatus: 'failed' as const, errorCode: 'translation_failed' as const }
-              : candidate,
-          ),
-        );
-      }
-    })();
+      },
+    });
   }
 
   function handleOcrResult(raw: string) {
@@ -642,7 +640,8 @@ export default function CameraScreen() {
     const readCurrency = currencyForDisplay; // 読み取りに使う通貨。結果に持たせ、案内の文の出し分けでも同じ値を使う
     const newResult = {
       raw,
-      prices: extractPriceCandidates(raw, readCurrency),
+      // 旅行の現地通貨ではありえない通貨の印（€・US$・CHF など）のある行は価格の候補にしない（押して保存する誤りを防ぐ）。メモの候補は変えない
+      prices: extractPriceCandidates(blankForeignCurrencyLines(raw, readCurrency), readCurrency),
       memoLines: extractMemoLines(raw),
       currency: readCurrency,
     };
@@ -757,7 +756,8 @@ export default function CameraScreen() {
   }
 
   function handlePickPrice(price: string) {
-    setNativeAmount(price);
+    // 入力欄には端末の小数点で入れる。`selectedPrice` は OCR の候補の文字列との比較・Number() に使うので「.」の形のまま（包まない）
+    setNativeAmount(localizeForInputField(price, deviceDecimalSeparator()));
     setInputMode('TO_JPY');
     // OCRカードは閉じない（全文を見ながらメモを書けるようにする）
     setSelectedPrice(price);
@@ -912,8 +912,6 @@ export default function CameraScreen() {
         if (docsDir) {
           const photosDir = `${docsDir}photos/`;
           await FileSystem.makeDirectoryAsync(photosDir, { intermediates: true });
-          // React Compiler の誤検知（保存の非同期関数の中で、描画中ではない）。GX-06 S2/S3 で表示に新しい関数を呼ぶ記述を足すと出るため抑止する
-          // eslint-disable-next-line react-hooks/purity
           const destUri = `${photosDir}${Date.now()}.jpg`;
           await FileSystem.copyAsync({ from: photoToSave, to: destUri });
           savedPhotoUri = destUri;
@@ -992,18 +990,39 @@ export default function CameraScreen() {
     void setSmartCameraEnabled(next);
   }
 
-  // スマートカメラ（iOSのみ）。翻訳元は通貨hint（既存のメモ候補翻訳と同じ`getTranslationSourceLanguage`）。
-  // JPY（国内）旅行では翻訳も円換算も不要なので出さない。翻訳先はアプリ既定のja。
-  const smartCameraSourceLanguage = getTranslationSourceLanguage(currencyForDisplay);
+  // スマートカメラ（iOSのみ）。翻訳の訳先・訳元・要否は `translationScreen`（`translation-plan-core.ts`）で決める（メモ候補の翻訳と同じ計画）。
+  // 出す形は `resolveSmartCameraWiring`：翻訳と換算・翻訳だけ・換算だけ。訳先が決まるまで（ja 以外で読み込み中）は出さない。
+  // 換算の行は `planConversionDisplay` の1か所で決める（旅行の基準通貨で出す。国内・基準通貨が読めない旅行は出さない）。
+  // 渡すレートは保存と同じ `rate`、基準通貨は生の `target_currency`（正規化した `homeCurrency` ではない。読めない値を出さないため）
+  const smartCameraConversion = shownConversion(
+    planConversionDisplay(
+      {
+        local: currencyForDisplay,
+        homeRaw: activeTrip ? activeTrip.target_currency : undefined,
+        rate,
+        rateAxis: activeTrip ? 'trip' : 'jpy_table',
+      },
+      currencyForDisplay,
+    ),
+  );
+  const smartCameraWiring = resolveSmartCameraWiring(
+    translationScreen,
+    smartCameraConversion?.kind ?? null,
+    currencyForDisplay,
+  );
   const smartCamera =
-    Platform.OS === 'ios' && smartCameraSourceLanguage != null
+    Platform.OS === 'ios' && smartCameraWiring.mode !== 'off'
       ? {
-          sourceLanguage: smartCameraSourceLanguage,
-          targetLanguage: DEFAULT_TARGET_LANGUAGE,
+          plan: smartCameraWiring.plan,
+          supported: supportedLanguages,
+          targetLanguage: smartCameraWiring.targetLanguage,
+          unsupportedTarget: smartCameraWiring.unsupportedTarget,
+          fallbackFrom: smartCameraWiring.fallbackFrom,
+          localLanguage,
+          onChooseLocalLanguage: chooseLocalLanguage,
           enabled: smartCameraEnabled,
           onToggle: handleToggleSmartCamera,
-          // 換算の行は基準通貨が円の時だけ（円の記号で基準通貨の単位の額を出さない。それ以外は翻訳だけ出す）
-          conversionRate: yenOnlyConversionEnabled(homeCurrency) ? rate : null,
+          conversion: smartCameraWiring.showConversion ? smartCameraConversion : null,
         }
       : null;
 
@@ -1368,7 +1387,7 @@ export default function CameraScreen() {
                     <View style={styles.priceSelectedBox}>
                       <ThemedText style={styles.priceSelectedBoxLabel}>{t('home.prices.selected')}</ThemedText>
                       <ThemedText style={styles.priceSelectedBoxValue} numberOfLines={1}>
-                        {joinSymbolAndAmount(c, selectedPrice)}
+                        {joinSymbolAndAmount(c, formatDisplayNumberText(selectedPrice))}
                         {!isDomestic && selectedPriceJpy > 0 ? ` → ${formatHomeAmount(selectedPriceJpy, homeCurrency)}` : ''}
                       </ThemedText>
                     </View>
@@ -1419,7 +1438,7 @@ export default function CameraScreen() {
                             activeOpacity={0.8}>
                             <ThemedText
                               style={[styles.priceCardForeign, isSelected && styles.priceCardForeignSelected]}>
-                              {isSelected ? '✓ ' : ''}{joinSymbolAndAmount(c, p)}
+                              {isSelected ? '✓ ' : ''}{joinSymbolAndAmount(c, formatDisplayNumberText(p))}
                             </ThemedText>
                             {!isDomestic && jpyForP > 0 && (
                               <ThemedText

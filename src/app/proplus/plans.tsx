@@ -38,6 +38,7 @@ import {
   type ResultMessage,
 } from '@/lib/proplus/proplus-purchase-core';
 import { color, radius, shadow } from '@/theme/tokens';
+import { deviceOffsetMinutesAt, isoToLocalDateKey } from '@/utils/history-date-core';
 
 async function openUrl(t: TypedTranslator, label: string, url: string) {
   try {
@@ -120,7 +121,7 @@ export default function ProPlusPlansScreen() {
     }
   }
 
-  const expiration = details.expirationDate ? details.expirationDate.split('T')[0] : null;
+  const expiration = details.expirationDate ? isoToLocalDateKey(details.expirationDate, deviceOffsetMinutesAt) : null;
 
   return (
     <View style={styles.screen}>

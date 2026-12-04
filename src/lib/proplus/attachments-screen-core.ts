@@ -1,0 +1,509 @@
+/**
+ * PP-07 添付の画面の純粋関数（W-17。React・expo・辞書の値に依らない。`node --test` で検証）。
+ * 設計書 §5-2（`Attachment`）・§5-3（添付の追加・削除・掃除）・§5-7（上限）・§6-2/§6-3（権限）・INV-14・INV-17・INV-24。
+ *
+ * この単位が作るのは、**画像**（`expo-image-picker`）と **URL** の追加・一覧・開く・削除だけ。PDF・ファイルは `expo-document-picker` が入る Build の後（入口を出さない）。
+ * 画像を縮めること（`expo-image-manipulator`）もしない：選んだ画像はそのまま保存し、上限（`PROPLUS_LIMITS.imageMaxBytes`）を超える画像は断る。
+ * 添付の持ち主は、この画面から足すものは**旅行**（`owner: { type: 'trip' }`）だけ。予定・メモ・持ち物の添付の追加の入口はこの単位に含めない
+ * （既にある行は、一覧に出して開く・削除はできる）。
+ *
+ * 画面の状態（`resolveAttachmentsScreen`・上から順に最初に当たったもの）は、メモの画面と同じ順：`hidden`・`loading`（アクセスより先）・`blocked`
+ * （削除の途中も同じ）・`upsell`（中身を出さない）・`noTrip`・`ready`。`editable`（`full` かつ書ける読み込みの状態）の時だけ追加・削除の操作を出す。
+ * **書き込みを止めるのは store の入口**（`apply`・`addAttachmentFile`・`deleteAttachmentFile` の `gate`）で、ここの `editable` は表示を決めるだけ。
+ *
+ * 数値の上限は `PROPLUS_LIMITS`（`src/config/proplus-limits.ts`）だけから引く。ここに上限の数を書かない（MiB への換算の単位だけ `BYTES_PER_MIB`）。
+ * 添付の中身・URL・題名をログへ出さない（このファイルは `console` を使わない）。
+ */
+import { PROPLUS_LIMITS } from '@/config/proplus-limits';
+import type { MessageKey, Params } from '@/i18n';
+
+import type { ProPlusAccess } from './proplus-access-core';
+import { checkAttachmentLimits, httpsUrlHost, isHttpsUrl, isValidAttachmentRelPath, normalizeHttpsUrl } from './proplus-attachments-core';
+import type { AddAttachmentRequest, AttachmentResult } from './proplus-engine-core';
+import { canApplyProPlusOp, proPlusCapability } from './proplus-permissions-core';
+import {
+  exceedsMaxChars, isLive, trimmed,
+  type Attachment, type AttachmentKind, type ProPlusBlockedReason, type ProPlusIssue, type ProPlusIssueCode, type ProPlusLoadStatus, type ProPlusStateV2,
+} from './proplus-v2-core';
+
+/** バイト → MiB の換算の単位（上限の数ではない。上限は `PROPLUS_LIMITS`） */
+export const BYTES_PER_MIB = 1024 * 1024;
+
+type Translate = (key: MessageKey, params?: Params) => string;
+
+// ─── 画面の状態 ───────────────────────────────────────────────────────────────────
+
+export type AttachmentActions = { add: boolean; delete: boolean };
+export const ATTACHMENT_ACTIONS_ALL: AttachmentActions = { add: true, delete: true };
+export const ATTACHMENT_ACTIONS_NONE: AttachmentActions = { add: false, delete: false };
+
+export type AttachmentsScreenInput = {
+  access: ProPlusAccess;
+  loadStatus: ProPlusLoadStatus;
+  /** store の `deleteIncomplete`（PX-06 の途中。データを使わず・書かない） */
+  deleteIncomplete: boolean;
+  /** store の `saveUnknown`（直前の保存の結果が分からない。書き込みを止めている） */
+  saveUnknown: boolean;
+  /** 使用中の旅行（無ければ null） */
+  tripId: number | null;
+};
+
+export type AttachmentsWriteNotice = 'saveUnknown';
+export const ATTACHMENT_WRITE_NOTICE_KEYS: Record<AttachmentsWriteNotice, MessageKey> = { saveUnknown: 'proplus.notes.saveUnknown' };
+
+export type AttachmentsScreenState =
+  | { kind: 'hidden' }
+  | { kind: 'loading' }
+  | { kind: 'blocked'; reason: ProPlusBlockedReason }
+  | { kind: 'upsell' }
+  | { kind: 'noTrip'; editable: boolean }
+  | { kind: 'ready'; tripId: number; editable: boolean; actions: AttachmentActions; notice: AttachmentsWriteNotice | null };
+
+/** 書ける組か：権限の表（§6-2 の `attachment` の行）と store の入口の組（`canApplyProPlusOp`）の両方を満たし、PX-06 の途中・保存の結果が分からない状態でもない時だけ */
+export function canEditAttachments(access: ProPlusAccess, loadStatus: ProPlusLoadStatus, deleteIncomplete: boolean, saveUnknown: boolean): boolean {
+  return !deleteIncomplete && !saveUnknown && proPlusCapability(access, 'attachment').edit && canApplyProPlusOp(access, loadStatus);
+}
+
+export function resolveAttachmentsScreen(i: AttachmentsScreenInput): AttachmentsScreenState {
+  if (i.access === 'hidden') return { kind: 'hidden' };
+  if (i.loadStatus.status === 'loading') return { kind: 'loading' };
+  if (i.loadStatus.status === 'blocked') return { kind: 'blocked', reason: i.loadStatus.reason };
+  if (i.deleteIncomplete) return { kind: 'blocked', reason: 'read_error' };
+  if (i.access === 'upsell') return { kind: 'upsell' };
+  if (i.tripId === null) return { kind: 'noTrip', editable: canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, false) };
+  const editable = canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);
+  return { kind: 'ready', tripId: i.tripId, editable, actions: editable ? ATTACHMENT_ACTIONS_ALL : ATTACHMENT_ACTIONS_NONE, notice: i.saveUnknown ? 'saveUnknown' : null };
+}
+
+/** 旅行を選ぶ案内の文：書ける人には「追加できます」、見るだけの人には「表示されます」 */
+export function attachmentsNoTripMessageKey(editable: boolean): MessageKey {
+  return editable ? 'proplus.attachments.pickTrip' : 'proplus.attachments.pickTrip.readOnly';
+}
+
+/** 追加の画面の種類（画像・URL） */
+export type AttachmentAddMode = 'image' | 'url';
+
+/** 画面の引数（`mode`）から追加の種類を決める。`url` だけが URL、それ以外（無い・知らない値）は画像 */
+export function parseAddMode(param: unknown): AttachmentAddMode {
+  return param === 'url' ? 'url' : 'image';
+}
+
+/** 追加・詳細の画面の状態。`id` を渡した時に添付が無い（削除された・別の端末で消えた）なら、空のフォームにせず `notFound` */
+export type AttachmentEditState =
+  | { kind: 'hidden' } | { kind: 'loading' } | { kind: 'blocked'; reason: ProPlusBlockedReason } | { kind: 'upsell' } | { kind: 'noTrip' }
+  | { kind: 'notFound' }
+  /** 見るだけの利用者が追加の画面を直接開いた（ディープリンク）。旅行の有無より先に判定する。フォームを出さず、閲覧のみの案内だけ */
+  | { kind: 'denied' }
+  /** 書ける人が追加の画面を開いたが、保存の結果が分からない間は書き込みが止まっている。理由の案内だけ */
+  | { kind: 'writeBlocked'; notice: AttachmentsWriteNotice }
+  /** 追加の入力欄を出す（書ける人） */
+  | { kind: 'create'; tripId: number }
+  /** 添付の詳細（開く・削除）。`tripId` は添付自身の旅行 */
+  | { kind: 'detail'; attachment: Attachment; tripId: number; editable: boolean; actions: AttachmentActions; notice: AttachmentsWriteNotice | null };
+
+/**
+ * 追加（`attachmentId === null`）・詳細（`attachmentId` あり）の画面の状態。
+ * - 追加：見るだけの人は、旅行の有無・保存の結果が分からない間に依らず `denied`。旅行が要る（無ければ旅行を選ぶ案内）
+ * - 詳細：添付自身の旅行を使う（旅行が未選択でも開ける）。**生きていない添付（削除済み・無い id）は `notFound`**。
+ *   `deleting`：この添付の削除を保存している最中は、削除済みの行も同じ添付として扱い、画面を保つ（失敗した時に理由を出す）
+ */
+export function resolveAttachmentEdit(i: AttachmentsScreenInput & { attachmentId: string | null; attachments: readonly Attachment[]; deleting: boolean }): AttachmentEditState {
+  const base = resolveAttachmentsScreen(i);
+  if (base.kind !== 'noTrip' && base.kind !== 'ready') return base;
+  const notice: AttachmentsWriteNotice | null = i.saveUnknown ? 'saveUnknown' : null;
+  if (i.attachmentId === null) {
+    if (!canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, false)) return { kind: 'denied' };
+    if (notice !== null) return { kind: 'writeBlocked', notice };
+    if (i.tripId === null) return { kind: 'noTrip' };
+    return { kind: 'create', tripId: i.tripId };
+  }
+  const editable = canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);
+  const cur = i.attachments.find((a) => a.id === i.attachmentId && (isLive(a) || i.deleting));
+  if (!cur) return { kind: 'notFound' };
+  return { kind: 'detail', attachment: cur, tripId: cur.tripId, editable, actions: editable ? ATTACHMENT_ACTIONS_ALL : ATTACHMENT_ACTIONS_NONE, notice };
+}
+
+/** 追加の画面が使う旅行：開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。まだ決まっていなければ最初に決まった旅行 */
+export function pinOpenedTripId(pinned: number | null, activeTripId: number | null): number | null {
+  return pinned ?? activeTripId;
+}
+
+/** 開いた添付の旅行が使用中の旅行と違う時の案内（別の旅行の添付を id で直接開いた時。検索から来た時を含む）。同じなら null。名前が引けなければ `name: null` */
+export function attachmentOtherTripNotice(args: {
+  formTripId: number; activeTripId: number | null; trips: readonly { id: number; name: string }[];
+}): { name: string | null } | null {
+  if (args.activeTripId === args.formTripId) return null;
+  const name = args.trips.find((t) => t.id === args.formTripId)?.name ?? null;
+  return { name: name !== null && name.trim() !== '' ? name : null };
+}
+
+// ─── 一覧 ──────────────────────────────────────────────────────────────────────────
+
+/** 種類の名前の辞書のキー */
+export const ATTACHMENT_KIND_KEYS: Record<AttachmentKind, MessageKey> = {
+  image: 'proplus.attachments.kind.image',
+  url: 'proplus.attachments.kind.url',
+  pdf: 'proplus.attachments.kind.pdf',
+  file: 'proplus.attachments.kind.file',
+};
+
+/** 持ち主が旅行でない添付の、持ち主の種類の辞書のキー */
+export const ATTACHMENT_OWNER_KEYS = {
+  event: 'proplus.attachments.owner.event',
+  note: 'proplus.attachments.owner.note',
+  listItem: 'proplus.attachments.owner.listItem',
+} as const satisfies Record<'event' | 'note' | 'listItem', MessageKey>;
+
+export type AttachmentRow = {
+  attachment: Attachment;
+  kindKey: MessageKey;
+  /** URL の添付の、開く先のホスト名（表示用）。URL でない・読めない時は null */
+  host: string | null;
+  /** ファイルの大きさ（MB を小数1桁に切り上げた文字）。ファイルの添付だけ */
+  sizeMb: string | null;
+  /** 持ち主が旅行でない時の持ち主の種類の辞書のキー */
+  ownerKey: MessageKey | null;
+};
+
+export function formatMegabytes(bytes: number): string {
+  return (Math.ceil((bytes / BYTES_PER_MIB) * 10) / 10).toFixed(1);
+}
+
+/**
+ * 一覧・詳細に出す URL のホスト名（ポートがあれば `host:port`）。**開く先（`normalizeHttpsUrl` の `href`）の権限部**から取る（出すホスト名＝開く先のホスト名）。
+ * 文字列の切り出し（`split('/')` など）や `new URL` の別の解釈では取らない。今の規則に通らない URL（古い保存の値）は null
+ */
+export function urlHost(url: string | null): string | null {
+  return httpsUrlHost(url);
+}
+
+/** 使用中の旅行の生きている添付（持ち主を問わない）を、作った順に */
+export function buildAttachmentRows(state: Pick<ProPlusStateV2, 'attachments'>, tripId: number): AttachmentRow[] {
+  return state.attachments
+    .filter((a) => isLive(a) && a.tripId === tripId)
+    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id.localeCompare(b.id)))
+    .map((attachment): AttachmentRow => ({
+      attachment,
+      kindKey: ATTACHMENT_KIND_KEYS[attachment.kind],
+      host: attachment.kind === 'url' ? urlHost(attachment.url) : null,
+      sizeMb: attachment.kind !== 'url' && typeof attachment.byteSize === 'number' ? formatMegabytes(attachment.byteSize) : null,
+      ownerKey: attachment.owner.type === 'trip' ? null : ATTACHMENT_OWNER_KEYS[attachment.owner.type],
+    }));
+}
+
+/** Pro+ のまとめの画面に出す件数：生きている添付の数（全旅行） */
+export function countLiveAttachments(state: Pick<ProPlusStateV2, 'attachments'>): number {
+  return state.attachments.filter(isLive).length;
+}
+
+// ─── 上限（§5-7） ─────────────────────────────────────────────────────────────────
+
+export type AttachmentAddBlock = 'count' | 'total';
+
+export type AttachmentLimitView = {
+  /** この旅行の、旅行を持ち主とする生きている添付の数 */
+  count: number;
+  /** 持ち主1つあたりの上限（`PROPLUS_LIMITS.attachmentsPerOwner`） */
+  max: number;
+  /** 追加を断る理由（数の上限・旅行の合計の上限）。追加できるなら null */
+  block: AttachmentAddBlock | null;
+  /** 1つあたり・旅行の合計の上限（MB の整数。文に入れる） */
+  imageMaxMb: number;
+  tripMaxMb: number;
+  /** URL の長さの上限（コードポイント） */
+  urlMax: number;
+};
+
+/**
+ * この旅行へ（旅行を持ち主として）添付を足せるか。**判定は core の `checkAttachmentLimits` と同じ関数**で行う（数の上限＝持ち主あたり・合計＝既に上限に達している）。
+ * 大きさが分からない追加の前の見立てで、実際の大きさでの判定（1つの上限・合計を超える）は追加の時に core が行う
+ */
+export function attachmentLimitView(attachments: readonly Attachment[], tripId: number): AttachmentLimitView {
+  const issues = checkAttachmentLimits({ attachments: [...attachments] }, { tripId, owner: { type: 'trip' }, kind: 'image', byteSize: 1 });
+  const codes = issues.map((i) => i.code);
+  const block: AttachmentAddBlock | null = codes.includes('attachment.tooManyForOwner') ? 'count' : codes.includes('attachment.tripTotalTooLarge') ? 'total' : null;
+  return {
+    count: attachments.filter((a) => isLive(a) && a.owner.type === 'trip' && a.tripId === tripId).length,
+    max: PROPLUS_LIMITS.attachmentsPerOwner,
+    block,
+    imageMaxMb: Math.floor(PROPLUS_LIMITS.imageMaxBytes / BYTES_PER_MIB),
+    tripMaxMb: Math.floor(PROPLUS_LIMITS.attachmentsPerTripMaxBytes / BYTES_PER_MIB),
+    urlMax: PROPLUS_LIMITS.attachmentUrlMax,
+  };
+}
+
+export const ATTACHMENT_BLOCK_KEYS: Record<AttachmentAddBlock, MessageKey> = {
+  count: 'proplus.attachments.limit.count',
+  total: 'proplus.attachments.limit.total',
+};
+
+/** 上限の案内の文に入れる値（辞書の `{max}`・`{maxMb}`） */
+export function attachmentBlockParams(view: AttachmentLimitView, block: AttachmentAddBlock): Params {
+  return block === 'count' ? { max: view.max } : { maxMb: view.tripMaxMb };
+}
+
+export type AttachmentsListView = {
+  rows: AttachmentRow[];
+  limit: AttachmentLimitView;
+  empty: 'invite' | 'plain' | null;
+  /** 追加の入口（画像・URL）を出すか：書ける時だけ */
+  showAdd: boolean;
+  /** 入口は出すが、上限で押せない（理由の案内を出す） */
+  addBlock: AttachmentAddBlock | null;
+  /** 行ごとの削除を出すか（詳細の画面で出す。一覧では行を押して開く） */
+  canDelete: boolean;
+};
+
+export function buildAttachmentsListView(args: { state: Pick<ProPlusStateV2, 'attachments'>; tripId: number; actions: AttachmentActions }): AttachmentsListView {
+  const rows = buildAttachmentRows(args.state, args.tripId);
+  const limit = attachmentLimitView(args.state.attachments, args.tripId);
+  return {
+    rows,
+    limit,
+    empty: rows.length === 0 ? (args.actions.add ? 'invite' : 'plain') : null,
+    showAdd: args.actions.add,
+    addBlock: args.actions.add ? limit.block : null,
+    canDelete: args.actions.delete,
+  };
+}
+
+// ─── 失敗の文 ─────────────────────────────────────────────────────────────────────
+
+/** core の issue code → 辞書のキー（`attachment.<名前>` → `proplus.attachments.error.<名前>`）。知らない code は一般の失敗の文 */
+export const ATTACHMENT_ISSUE_KEYS = {
+  'attachment.notFound': 'proplus.attachments.error.notFound',
+  'attachment.titleRequired': 'proplus.attachments.error.titleRequired',
+  'attachment.titleTooLong': 'proplus.attachments.error.titleTooLong',
+  'attachment.urlInvalid': 'proplus.attachments.error.urlInvalid',
+  'attachment.tooManyForOwner': 'proplus.attachments.error.tooManyForOwner',
+  'attachment.fileTooLarge': 'proplus.attachments.error.fileTooLarge',
+  'attachment.tripTotalTooLarge': 'proplus.attachments.error.tripTotalTooLarge',
+  'attachment.sizeInvalid': 'proplus.attachments.error.sizeInvalid',
+} as const satisfies Partial<Record<ProPlusIssueCode, MessageKey>>;
+
+export function attachmentIssueMessage(issue: ProPlusIssue, t: Translate): string {
+  if (!Object.hasOwn(ATTACHMENT_ISSUE_KEYS, issue.code)) return t('proplus.error.saveFailed');
+  const key = ATTACHMENT_ISSUE_KEYS[issue.code as keyof typeof ATTACHMENT_ISSUE_KEYS];
+  const p = issue.params ?? {};
+  const params: Record<string, string | number> = { ...p };
+  // 大きさの上限は、バイトで持っている数を MB の整数にして文へ入れる
+  if (typeof p.maxBytes === 'number') params.maxMb = Math.floor(p.maxBytes / BYTES_PER_MIB);
+  if (issue.code === 'attachment.urlInvalid') params.max = PROPLUS_LIMITS.attachmentUrlMax;
+  return t(key, params);
+}
+
+// ─── 入力（URL の追加） ────────────────────────────────────────────────────────────
+
+export type AttachmentDraft = { title: string; url: string };
+export const EMPTY_ATTACHMENT_DRAFT: AttachmentDraft = { title: '', url: '' };
+
+export function charCount(s: string): number {
+  return Array.from(s).length;
+}
+
+export type AttachmentDraftCheck = {
+  issues: ProPlusIssue[];
+  canSave: boolean;
+  titleRemaining: number;
+  titleOver: boolean;
+  /** URL が空でないのに https の URL として通らない（長さ超過を含む） */
+  urlInvalid: boolean;
+};
+
+/** core の `addAttachment` が返す題名・URL の失敗と同じ判定。`mode: 'image'` は題名だけ見る */
+export function checkAttachmentDraft(d: AttachmentDraft, mode: AttachmentAddMode): AttachmentDraftCheck {
+  const title = trimmed(d.title);
+  const issues: ProPlusIssue[] = [];
+  const titleOver = exceedsMaxChars(title, PROPLUS_LIMITS.attachmentTitleMax);
+  if (title === '') issues.push({ code: 'attachment.titleRequired' });
+  else if (titleOver) issues.push({ code: 'attachment.titleTooLong', params: { max: PROPLUS_LIMITS.attachmentTitleMax } });
+  const url = trimmed(d.url);
+  let urlInvalid = false;
+  if (mode === 'url') {
+    if (!isHttpsUrl(url)) {
+      issues.push({ code: 'attachment.urlInvalid' });
+      urlInvalid = url !== '';
+    }
+  }
+  return { issues, canSave: issues.length === 0, titleRemaining: PROPLUS_LIMITS.attachmentTitleMax - charCount(title), titleOver, urlInvalid };
+}
+
+/** 追加の部品の出し分け（画面はこの結果を描くだけ） */
+export type AttachmentAddControls = {
+  fieldsEditable: boolean;
+  showUrlField: boolean;
+  /** 追加（URL）・写真を選ぶ（画像）を押せるか：書ける・保存中でない・入力が通る・上限で止まっていない */
+  saveEnabled: boolean;
+  saveLabel: MessageKey;
+};
+
+export function attachmentAddControls(a: {
+  mode: AttachmentAddMode; editable: boolean; busy: boolean; draft: AttachmentDraft; block: AttachmentAddBlock | null;
+}): AttachmentAddControls {
+  return {
+    fieldsEditable: a.editable,
+    showUrlField: a.mode === 'url',
+    saveEnabled: a.editable && !a.busy && a.block === null && checkAttachmentDraft(a.draft, a.mode).canSave,
+    saveLabel: a.mode === 'url' ? 'proplus.ui.add' : 'proplus.attachments.image.pick',
+  };
+}
+
+/** 下書きを変える（入力は全部これを通る）。触れない時は変えない */
+export function applyAttachmentPatch(draft: AttachmentDraft, patch: Partial<AttachmentDraft>, fieldsEditable: boolean): AttachmentDraft {
+  return fieldsEditable ? { ...draft, ...patch } : draft;
+}
+
+// ─── 詳細（開く・削除） ────────────────────────────────────────────────────────────
+
+export type AttachmentDetailView = {
+  attachment: Attachment;
+  kindKey: MessageKey;
+  /** 外のアプリで開く URL＝`href`（種類が URL で、今の規則に通る時だけ）。それ以外は null */
+  openUrl: string | null;
+  /** 種類が URL の時に画面へ出す文字（通る時は `openUrl`＝開く値そのもの・通らない古い値は保存してある文字のまま）。URL でない時は null */
+  urlText: string | null;
+  /** 種類が URL なのに、今の規則に通らず開けない（古い保存の値）。画面は理由を出し、開くボタンを出さない */
+  openRefused: boolean;
+  /** アプリの中で見せる画像（種類が画像で、相対パスの検査を通る時だけ）の相対パス */
+  imageRelPath: string | null;
+  sizeMb: string | null;
+  ownerKey: MessageKey | null;
+  canDelete: boolean;
+};
+
+export function buildAttachmentDetail(attachment: Attachment, actions: AttachmentActions): AttachmentDetailView {
+  const openUrl = attachment.kind === 'url' ? normalizeHttpsUrl(attachment.url) : null;
+  return {
+    attachment,
+    kindKey: ATTACHMENT_KIND_KEYS[attachment.kind],
+    openUrl,
+    urlText: attachment.kind !== 'url' ? null : openUrl ?? (typeof attachment.url === 'string' ? attachment.url : null),
+    openRefused: attachment.kind === 'url' && openUrl === null,
+    imageRelPath: attachment.kind === 'image' && isValidAttachmentRelPath(attachment.relPath) ? attachment.relPath : null,
+    sizeMb: attachment.kind !== 'url' && typeof attachment.byteSize === 'number' ? formatMegabytes(attachment.byteSize) : null,
+    ownerKey: attachment.owner.type === 'trip' ? null : ATTACHMENT_OWNER_KEYS[attachment.owner.type],
+    canDelete: actions.delete,
+  };
+}
+
+/** 削除の確認の文のキー：この添付に付いた添付はない（添付は子を持たない）ので1種類 */
+export const ATTACHMENT_DELETE_KEYS = {
+  title: 'proplus.attachments.delete.title',
+  body: 'proplus.attachments.delete.body',
+  button: 'proplus.attachments.delete.button',
+} as const satisfies Record<string, MessageKey>;
+
+// ─── 外のアプリで URL を開く ───────────────────────────────────────────────────────
+
+export type OpenUrlDeps = { canOpen: (url: string) => Promise<boolean>; open: (url: string) => Promise<void> };
+export type OpenUrlOutcome = 'opened' | 'invalid' | 'unavailable' | 'failed';
+
+/**
+ * https の URL を外のアプリ（ブラウザー）で開く。**今の規則（`normalizeHttpsUrl`）に通らないものは開かない**（`javascript:`・`mailto:`・`file:`・`http:`・userinfo・ASCII でないホストなど。
+ * 保存してある値でも、開く直前にもう一度検べる）。**開くのは検べた後の `href`**（保存した値と同じ）。開けない・失敗は結果で返し、投げない。URL・結果をログへ出さない
+ */
+export async function openHttpsUrl(deps: OpenUrlDeps, url: unknown): Promise<OpenUrlOutcome> {
+  const href = normalizeHttpsUrl(url);
+  if (href === null) return 'invalid';
+  try {
+    if (!(await deps.canOpen(href))) return 'unavailable';
+    await deps.open(href);
+    return 'opened';
+  } catch {
+    return 'failed';
+  }
+}
+
+export const OPEN_URL_ERROR_KEYS: Record<Exclude<OpenUrlOutcome, 'opened'>, MessageKey> = {
+  invalid: 'proplus.attachments.error.urlInvalid',
+  unavailable: 'proplus.attachments.error.openFailed',
+  failed: 'proplus.attachments.error.openFailed',
+};
+
+/** 開いた結果の、利用者に見せる文（開けた時は null＝何も出さない）。`invalid` の文には URL の長さの上限を入れる */
+export function openOutcomeMessage(outcome: OpenUrlOutcome, t: Translate): string | null {
+  if (outcome === 'opened') return null;
+  return t(OPEN_URL_ERROR_KEYS[outcome], { max: PROPLUS_LIMITS.attachmentUrlMax });
+}
+
+// ─── 画像の追加（選ぶ → 置く → 行を足す） ───────────────────────────────────────────
+
+/** `expo-image-picker` の結果のうち、使う欄だけ（型は緩く受け、ここで検べる） */
+export type PickedImageAsset = { uri?: unknown; mimeType?: unknown; fileName?: unknown; fileSize?: unknown };
+export type PickImageResult = { canceled?: unknown; assets?: readonly PickedImageAsset[] | null };
+
+const IMAGE_EXT_BY_MIME: Readonly<Record<string, string>> = {
+  'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'image/heif': 'heif', 'image/gif': 'gif', 'image/webp': 'webp',
+};
+const IMAGE_EXTS: readonly string[] = ['jpg', 'jpeg', 'png', 'heic', 'heif', 'gif', 'webp'];
+
+/** 画像の拡張子：MIME から（表にあるもの）、無ければファイル名の拡張子（許す一覧にあるもの）。決まらなければ null */
+export function imageExtension(mimeType: unknown, fileName: unknown): { ext: string; mime: string | null } | null {
+  if (typeof mimeType === 'string' && mimeType !== '') {
+    const m = mimeType.toLowerCase();
+    if (Object.hasOwn(IMAGE_EXT_BY_MIME, m)) return { ext: IMAGE_EXT_BY_MIME[m], mime: m };
+    return null; // 画像でない・知らない形式（MIME が分かっているのに表に無いものは断る）
+  }
+  if (typeof fileName === 'string') {
+    const dot = fileName.lastIndexOf('.');
+    const e = dot >= 0 ? fileName.slice(dot + 1).toLowerCase() : '';
+    if (IMAGE_EXTS.includes(e)) return { ext: e, mime: null };
+  }
+  return null;
+}
+
+export type ImageAddPlan =
+  | { kind: 'canceled' }
+  | { kind: 'invalid'; messageKey: MessageKey }
+  | { kind: 'add'; request: AddAttachmentRequest };
+
+/** 選んだ結果から、追加の依頼を作る。選ばなかった（取り消し）は `canceled`。使える画像でなければ `invalid`。**画像は縮めない**（そのままの大きさ） */
+export function planImageAdd(picked: PickImageResult, args: { tripId: number; title: string }): ImageAddPlan {
+  if (picked.canceled === true) return { kind: 'canceled' };
+  const asset = Array.isArray(picked.assets) ? picked.assets[0] : undefined;
+  if (!asset || typeof asset.uri !== 'string' || asset.uri === '') return { kind: 'invalid', messageKey: 'proplus.attachments.error.pickFailed' };
+  const ext = imageExtension(asset.mimeType, asset.fileName);
+  if (ext === null) return { kind: 'invalid', messageKey: 'proplus.attachments.error.unsupportedImage' };
+  const size = typeof asset.fileSize === 'number' && Number.isInteger(asset.fileSize) && asset.fileSize > 0 ? asset.fileSize : null;
+  return {
+    kind: 'add',
+    request: { kind: 'image', tripId: args.tripId, owner: { type: 'trip' }, title: args.title, sourceUri: asset.uri, ext: ext.ext, mime: ext.mime, byteSize: size },
+  };
+}
+
+/** 流れ（`runApplyFlow`）が読む結果。`stay`：成功だが画面に残る（選ぶのを取り消した） */
+export type ImageAddResult = { ok: boolean; errors?: string[]; stay?: true };
+
+export type ImageAddDeps = {
+  /** 画像を選ぶ（`ImagePicker.launchImageLibraryAsync`）。投げたら失敗として扱う */
+  pick: () => Promise<PickImageResult>;
+  /** store の `addAttachmentFile` */
+  add: (request: AddAttachmentRequest) => Promise<AttachmentResult>;
+};
+
+/**
+ * 画像の追加の一連：題名を確かめる（通らなければ選ばない）→ 選ぶ → 依頼を作る → 追加（上限の判定・置く・行を足して保存は engine）。
+ * 失敗の理由は、core の `issues` があればそれを辞書の文にして返す。選ぶのを取り消したら `{ ok: true, stay: true }`（画面に残る・何も保存しない）
+ */
+export async function runImageAdd(deps: ImageAddDeps, args: { tripId: number; title: string }, t: Translate): Promise<ImageAddResult> {
+  const check = checkAttachmentDraft({ title: args.title, url: '' }, 'image');
+  if (!check.canSave) return { ok: false, errors: check.issues.map((i) => attachmentIssueMessage(i, t)) };
+  let picked: PickImageResult;
+  try {
+    picked = await deps.pick();
+  } catch {
+    return { ok: false, errors: [t('proplus.attachments.error.pickFailed')] };
+  }
+  const plan = planImageAdd(picked, { tripId: args.tripId, title: trimmed(args.title) });
+  if (plan.kind === 'canceled') return { ok: true, stay: true };
+  if (plan.kind === 'invalid') return { ok: false, errors: [t(plan.messageKey)] };
+  let result: AttachmentResult;
+  try {
+    result = await deps.add(plan.request);
+  } catch {
+    return { ok: false, errors: [t('proplus.error.saveFailed')] };
+  }
+  if (result.ok) return { ok: true };
+  const lines = result.issues && result.issues.length > 0 ? result.issues.map((i) => attachmentIssueMessage(i, t)) : result.errors;
+  return { ok: false, errors: lines };
+}

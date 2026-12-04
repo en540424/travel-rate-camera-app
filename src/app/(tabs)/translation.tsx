@@ -40,6 +40,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ThemedText } from '@/components/themed-text';
 import { isLiveTextPlatformSupported } from '@/components/live-text/LiveTextScanner';
 import { LiveTranslationCamera } from '@/components/live-text/LiveTranslationCamera';
+import { LocalLanguageRow } from '@/components/live-text/LocalLanguageRow';
 import { PhotoTranslationPanel } from '@/components/live-text/PhotoTranslationPanel';
 import { PhotoZoomViewer } from '@/components/live-text/PhotoZoomViewer';
 import { TranslationHost, isTranslationPlatformSupported } from '@/components/translation-host';
@@ -53,10 +54,11 @@ import {
   type VoiceLike,
 } from '@/config/speech-locales';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
-import { getTranslationSourceLanguage } from '@/config/translation-languages';
 import { usePhotoTranslation } from '@/hooks/use-photo-translation';
-import { resolveTripPriceConversion } from '@/lib/live-text-core';
-import { tripHomeCurrency, yenOnlyConversionEnabled } from '@/utils/home-currency-core';
+import { useScreenTranslation } from '@/hooks/use-screen-translation';
+import { noticeText, tabFallbackNotice } from '@/lib/translation-notice-core';
+import { resolveTabInitialLanguages, tabEnvironmentView } from '@/lib/translation-plan-core';
+import { planConversionDisplay, shownConversion } from '@/utils/conversion-display-core';
 import { openPhotoViewerUri, shouldReopenPhotoViewer } from '@/lib/photo-zoom-core';
 import { useTrips } from '@/hooks/use-trips';
 import type { SpeechRecognitionErrorCode } from '@/lib/speech-recognition-service';
@@ -79,10 +81,9 @@ import {
   clampInputLength,
   hasTranslatableInput,
   isSameLanguage,
-  resolveInitialLanguages,
   swapLanguages,
 } from '@/lib/text-translation-core';
-import { getTranslationEnvironment, translateFreeText } from '@/lib/text-translation-service';
+import { translateFreeText } from '@/lib/text-translation-service';
 import type { MemoTranslationErrorCode } from '@/lib/translation-types';
 import { getVoicePreferences, setVoicePreference, type VoicePreferences } from '@/lib/tts-voice-preferences';
 import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
@@ -179,9 +180,18 @@ export default function TranslationScreen() {
   const [errorCode, setErrorCode] = useState<MemoTranslationErrorCode | null>(null);
   const [showSlowHint, setShowSlowHint] = useState(false);
 
-  // 環境
-  const [osSupported, setOsSupported] = useState<boolean | null>(null);
-  const [supportedLanguages, setSupportedLanguages] = useState<string[] | null>(null);
+  // 環境（OS可否 → 対応言語）。端末の対応言語はアプリで覚える（メインカメラと同じ入れ物）。読み込み前・読み取りの失敗は null（見え方は core の `tabEnvironmentView`）
+  const { screen: translationScreen, environment, reloadSupportedLanguages, localLanguage, chooseLocalLanguage } = useScreenTranslation(
+    activeTrip?.base_currency ?? null,
+    activeTrip?.id ?? null,
+  );
+  const { osSupported, supportedLanguages } = tabEnvironmentView(environment);
+  // 最初の読みが失敗・一覧が空だった時は、翻訳タブを開いた時に読み直す（成功して一覧がある時は読み直さない）
+  useFocusEffect(
+    useCallback(() => {
+      reloadSupportedLanguages();
+    }, [reloadSupportedLanguages]),
+  );
   const [isScreenFocused, setIsScreenFocused] = useState(false);
 
   // UI
@@ -256,21 +266,6 @@ export default function TranslationScreen() {
     }, []),
   );
 
-  // MARK: - 環境の取得（OS可否 → 対応言語）
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const env = await getTranslationEnvironment();
-      if (cancelled) return;
-      setOsSupported(env.osSupported);
-      setSupportedLanguages(env.supportedLanguages);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   // MARK: - 音声環境の取得（STT可否・認識locale一覧 / TTS voice一覧）
 
   /*
@@ -304,38 +299,45 @@ export default function TranslationScreen() {
    * 旅行設定由来の初期言語。通貨hintは実機のsupportedに存在する場合だけ採用される
    * （存在しない値を初期値にすると、言語ピッカーのリストに無い値が選択済みとして表示されてしまう）。
    */
-  const initialLanguages = useMemo(() => {
-    if (supportedLanguages === null) return null;
-    const hint = activeTrip ? getTranslationSourceLanguage(activeTrip.base_currency) : null;
-    return resolveInitialLanguages(hint, supportedLanguages);
-  }, [supportedLanguages, activeTrip]);
+  // 訳元の hint は計画の主な訳元（旅行なしは null）。訳先は表示言語から決めた物（表示 ja は常に ja）で、端末の一覧の先頭へ降りた言語では決めない
+  const planTargetLanguage = translationScreen.target?.language ?? null;
+  const initialLanguages = useMemo(
+    () => resolveTabInitialLanguages({ supported: supportedLanguages, plan: translationScreen.plan, targetLanguage: planTargetLanguage }),
+    [supportedLanguages, translationScreen.plan, planTargetLanguage],
+  );
 
   const source = languageOverride?.source ?? initialLanguages?.source ?? null;
   const target = languageOverride?.target ?? initialLanguages?.target ?? null;
+  // 端末が表示言語へ訳せず訳先を英語にした時の1行（別の訳先を選んだら出さない）
+  const fallbackNote = tabFallbackNotice(translationScreen.target, target);
 
   // 写真翻訳（写真を撮る／選ぶ → 静止画OCR → 段落ごとに翻訳）。翻訳元・翻訳先を変えると同じ写真で訳し直す。
   // やり直し時は翻訳ホストを作り直す（応答が返らない要求の後ろに並び続けないように）
   const [translationHostKey, setTranslationHostKey] = useState(0);
   const resetTranslationHost = useCallback(() => setTranslationHostKey((key) => key + 1), []);
-  // 写真翻訳・カメラ翻訳の円換算に使う旅行の通貨・レート（保存と同じ`resolved.rate`〈`resolveTripRate`・設計書 §4-2-3〉。為替の取得はしない）。
-  // 国内（JPY）・旅行なしはnull＝円換算を出さない。
-  // 基準通貨が円でない旅行もnull（この換算は「約¥」とレートの行を円の記号で出すため、基準通貨の単位の額を円と誤読させる。
-  // 設計書 gx05 §12-2 S9「対応するまで出さない」。翻訳そのものは出す）。旅行なしの基準通貨は円
+  // 写真翻訳・カメラ翻訳の換算の表示（保存と同じ`resolved.rate`（`resolveTripRate`・設計書 §4-2-3）・旅行の基準通貨。為替の取得はしない）。
+  // 出すかどうかは `planConversionDisplay` の1か所で決める。旅行なし・国内（現地通貨＝基準通貨）・基準通貨が読めない旅行は
+  // null＝換算を出さない。レートが無い旅行は「レート未設定」（額は出さない）。翻訳そのものは出す
   const tripCurrency = activeTrip?.base_currency;
   const tripRate = useResolvedTripRate(activeTrip)?.rate;
-  const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
-  const priceConversion = useMemo(
+  const tripTargetCurrency = activeTrip?.target_currency;
+  const conversion = useMemo(
     () =>
-      tripCurrency == null || !yenOnlyConversionEnabled(homeCurrency)
+      tripCurrency == null
         ? null
-        : resolveTripPriceConversion({ base_currency: tripCurrency, rate: tripRate }),
-    [tripCurrency, tripRate, homeCurrency],
+        : shownConversion(
+            planConversionDisplay(
+              { local: tripCurrency, homeRaw: tripTargetCurrency, rate: tripRate, rateAxis: 'trip' },
+              tripCurrency,
+            ),
+          ),
+    [tripCurrency, tripRate, tripTargetCurrency],
   );
 
   const photo = usePhotoTranslation({
     sourceLanguage: source,
     targetLanguage: target,
-    priceCurrency: priceConversion?.currency ?? null,
+    priceCurrency: conversion?.local ?? null,
     onResetTranslationHost: resetTranslationHost,
   });
 
@@ -801,6 +803,8 @@ export default function TranslationScreen() {
               </ThemedText>
             </View>
           )}
+          {/* 「現地の言語」の選択（多言語の通貨の旅行だけ。表示 ja × 今の7通貨では出さない） */}
+          {localLanguage != null && <LocalLanguageRow choice={localLanguage} onChoose={chooseLocalLanguage} variant="tab" />}
 
           {/* 言語選択バー（国旗は使わない） */}
           <View style={styles.langBar}>
@@ -842,6 +846,8 @@ export default function TranslationScreen() {
               {t('translation.lang.same')}
             </ThemedText>
           )}
+
+          {fallbackNote != null && <ThemedText style={styles.sameLangNote}>{noticeText(fallbackNote, t)}</ThemedText>}
 
           {/* OSは対応しているが対応言語一覧を取得できなかった場合。CTAが無効な理由を示す */}
           {osSupported === true && supportedLanguages != null && supportedLanguages.length === 0 && (
@@ -1117,7 +1123,7 @@ export default function TranslationScreen() {
               }
               isSpeaking={isSpeaking}
               speakFailed={speakFailed}
-              priceConversion={priceConversion}
+              conversion={conversion}
               onOpenPhoto={handleOpenPhoto}
             />
           )}
@@ -1131,8 +1137,7 @@ export default function TranslationScreen() {
               sourceLanguage={source}
               targetLanguage={target}
               onCapture={handleLiveCameraCapture}
-              priceConversion={priceConversion}
-              homeCurrency={homeCurrency}
+              conversion={conversion}
             />
           )}
 

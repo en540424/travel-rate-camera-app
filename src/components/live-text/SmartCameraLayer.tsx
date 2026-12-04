@@ -1,8 +1,8 @@
 // メインカメラの「スマートカメラ」層（iOS）。カメラ枠（previewFrame）の中に重ねる。
 //
-// カメラを向けているだけで、商品名・短文の翻訳と、価格の現地通貨額・円換算をカメラ枠の下部に出す。
+// カメラを向けているだけで、商品名・短文の翻訳と、価格の現地通貨額・基準通貨での換算をカメラ枠の下部に出す。
 // **「見て決める」ための補助であり、価格OCR・保存フロー（読み取るボタン）は一切置き換えない。**
-// - 円換算は既存の`convert`（保存と同じ旅行レート）を使う。新しい為替取得はしない
+// - 換算は保存と同じ旅行レートを使い、旅行の基準通貨の書式で出す（`planConversionDisplay`・`formatConversionAmount`）。新しい為替取得はしない
 // - 長文は出さない。中央に近い最大3件まで（画面を価格表示で埋めない）
 // - 映像フレームは端末内で認識して捨てる。保存・送信しない
 import { SymbolView } from 'expo-symbols';
@@ -11,6 +11,7 @@ import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-nativ
 
 import { ThemedText } from '@/components/themed-text';
 import { LiveTextScanner, type LiveTextScannerStatus } from '@/components/live-text/LiveTextScanner';
+import { LocalLanguageRow } from '@/components/live-text/LocalLanguageRow';
 import type { CurrencyCode } from '@/constants/currencies';
 import { getOcrLanguagesForCurrency } from '@/config/ocr-languages';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
@@ -18,16 +19,19 @@ import { useLiveTextFrames, useSceneTranslationQueue } from '@/hooks/use-live-te
 import {
   DEFAULT_SMART_CAMERA_OPTIONS,
   buildSmartCameraEntries,
-  resolveSourceLanguageForText,
+  excludeForeignCurrencyLines,
   visibleRegionInImage,
   type Size,
   type SmartCameraEntry,
 } from '@/lib/live-text-core';
 import { useT } from '@/i18n';
+import type { LocalLanguageChoice } from '@/lib/trip-local-language-core';
+import { fallbackNotice, noTargetNotice, noticeText, unsupportedNotice } from '@/lib/translation-notice-core';
+import { type TranslationPlan, lineSourceForNative } from '@/lib/translation-plan-core';
 import { color } from '@/theme/tokens';
-import { convert } from '@/utils/currency';
+import { type ConversionText, type ShownConversion, conversionText, smartCameraToggleLabels } from '@/utils/conversion-display-core';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
-import { formatForeign, formatJpy } from '@/utils/format';
+import { formatForeign } from '@/utils/format';
 
 /** 認識の間隔(ms)。毎フレームではなく約1秒ごと（端末負荷と見やすさの両立） */
 const SMART_CAMERA_INTERVAL_MS = 900;
@@ -35,13 +39,23 @@ const SMART_CAMERA_INTERVAL_MS = 900;
 export type SmartCameraLayerProps = {
   currency: CurrencyCode;
   /**
-   * 1外貨あたりの円（保存と同じ旅行レート）。0ならレート未設定。
-   * **null＝換算の行を出さない**（基準通貨が円でない旅行：円の記号で別の通貨の額を出さない。`yenOnlyConversionEnabled`）
+   * 換算の表示（`planConversionDisplay` が出すと決めた物。保存と同じ旅行レート・旅行の基準通貨）。
+   * `no_rate`＝額を出さず「レート未設定」。**null＝換算の行を出さない**（国内・基準通貨が読めない旅行など）
    */
-  rate: number | null;
-  /** 通貨から決まる翻訳元（`getTranslationSourceLanguage`）。nullの通貨ではこの層自体を出さない */
-  sourceLanguage: string;
-  targetLanguage: string;
+  conversion: ShownConversion | null;
+  /** 翻訳の計画（`resolveTranslationPlan`）。**null＝翻訳しない形（換算だけ）**：価格の行だけを出し、何も送らない */
+  plan: TranslationPlan | null;
+  /** 翻訳の呼び出しに渡す端末の対応言語の一覧（general の訳元・訳先を端末の識別子に写す）。読めていない時は null */
+  supported: readonly string[] | null;
+  /** 翻訳の訳先の識別子（`plan` が null の時は使わない） */
+  targetLanguage: string | null;
+  /** 端末が表示言語も英語も持たない時の表示言語（翻訳できない案内を出す）。それ以外は null */
+  unsupportedTarget: string | null;
+  /** 英語へ切り替えた時の元の表示言語（翻訳する形で端末が表示言語へ訳せない時だけ）。それ以外は null */
+  fallbackFrom: string | null;
+  /** 「現地の言語」の選択の行（多言語の通貨の旅行だけ。層の案内の下に1行出す）。null＝出さない */
+  localLanguage: LocalLanguageChoice | null;
+  onChooseLocalLanguage: (code: string) => void;
   /** 利用者のON/OFF（OFFで映像フレーム出力をsessionから外す） */
   enabled: boolean;
   onToggle: () => void;
@@ -56,14 +70,20 @@ type DisplayRow = {
   primary: string;
   secondary: string | null;
   price: string | null;
-  jpy: string | null;
+  /** 換算の文。換算の表示を出さない旅行・文字の行は null（行ごと出さない） */
+  home: ConversionText | null;
 };
 
 export function SmartCameraLayer({
   currency,
-  rate,
-  sourceLanguage,
+  conversion,
+  plan,
+  supported,
   targetLanguage,
+  unsupportedTarget,
+  fallbackFrom,
+  localLanguage,
+  onChooseLocalLanguage,
   enabled,
   onToggle,
   cameraReady,
@@ -80,47 +100,48 @@ export function SmartCameraLayer({
 
   const entries = useMemo<SmartCameraEntry[]>(() => {
     if (!active || frameSize == null || viewSize == null) return [];
-    return buildSmartCameraEntries(tracked, (text) => extractConfidentPriceCandidates(text, currency), {
+    // 旅行の現地通貨ではありえない通貨の印（€・US$・CHF など）のある行は、組み立てる前に外す：価格の行にも、
+    // 隣の価格の品名（label）の候補にも、翻訳の対象にもならない
+    return buildSmartCameraEntries(excludeForeignCurrencyLines(tracked, currency), (text) => extractConfidentPriceCandidates(text, currency), {
       ...DEFAULT_SMART_CAMERA_OPTIONS,
       visibleRegion: visibleRegionInImage(frameSize, viewSize),
       imageSize: frameSize,
     });
   }, [active, tracked, frameSize, viewSize, currency]);
 
+  // 翻訳しない形（plan が null）では何も送らない・文字の行は並べない（価格の行だけ）
   const translationItems = useMemo(
     () =>
-      entries
-        .map((entry) => (entry.kind === 'price' ? entry.label : entry.text))
-        .filter((text): text is string => text != null)
-        .map((text) => ({
-          text,
-          sourceLanguage: resolveSourceLanguageForText(text, sourceLanguage, targetLanguage),
-        })),
-    [entries, sourceLanguage, targetLanguage],
+      plan == null
+        ? []
+        : entries
+            .map((entry) => (entry.kind === 'price' ? entry.label : entry.text))
+            .filter((text): text is string => text != null)
+            .map((text) => ({
+              text,
+              sourceLanguage: lineSourceForNative(text, plan, supported),
+            })),
+    [entries, plan, supported],
   );
 
   const { lookup, notice, activate } = useSceneTranslationQueue({
-    enabled: active,
-    targetLanguage,
+    enabled: active && plan != null,
+    targetLanguage: targetLanguage ?? '',
     items: translationItems,
   });
 
-  const rows: DisplayRow[] = entries.map((entry) => {
+  const shownEntries = plan == null ? entries.filter((entry) => entry.kind === 'price') : entries;
+  const rows: DisplayRow[] = shownEntries.map((entry) => {
     const original = entry.kind === 'price' ? entry.label : entry.text;
-    const translated =
-      original != null
-        ? lookup(resolveSourceLanguageForText(original, sourceLanguage, targetLanguage), original)
-        : undefined;
+    const translated = original != null && plan != null ? lookup(lineSourceForNative(original, plan, supported), original) : undefined;
     const hasTranslation = translated != null && translated !== '' && translated !== original;
     if (entry.kind === 'price') {
-      const rateValue = rate ?? 0;
-      const jpyAmount = rateValue > 0 ? convert(entry.amount, rateValue, 'TO_JPY') : 0;
       return {
         id: entry.id,
         primary: hasTranslation ? translated : (original ?? t('liveTranslation.price.unnamed')),
         secondary: hasTranslation ? original : null,
         price: formatForeign(entry.amount, currency),
-        jpy: rateValue > 0 && Number.isFinite(jpyAmount) ? t('smartCamera.approxJpy', { amount: formatJpy(jpyAmount) }) : null,
+        home: conversionText(entry.amount, conversion, 'smartCamera', t),
       };
     }
     return {
@@ -128,7 +149,7 @@ export function SmartCameraLayer({
       primary: hasTranslation ? translated : entry.text,
       secondary: hasTranslation ? entry.text : null,
       price: null,
-      jpy: null,
+      home: null,
     };
   });
 
@@ -138,6 +159,10 @@ export function SmartCameraLayer({
   }
 
   const showHint = active && rows.length === 0 && scannerStatus === 'scanning';
+
+  // 切り替え・案内の文言は形で選ぶ（翻訳を出す形・換算だけの形）
+  const labels = smartCameraToggleLabels(conversion, plan != null);
+  const fallbackNote = fallbackNotice(plan, fallbackFrom);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={handleLayout}>
@@ -159,19 +184,33 @@ export function SmartCameraLayer({
         hitSlop={6}
         accessibilityRole="switch"
         accessibilityState={{ checked: enabled, disabled: paused }}
-        accessibilityLabel={t('smartCamera.toggle.a11y')}>
+        accessibilityLabel={t(labels.a11y, labels.params)}>
         <SymbolView
           name={{ ios: 'character.bubble', android: 'translate', web: 'translate' }}
           tintColor={enabled ? color.primaryAccent : 'rgba(255,255,255,0.7)'}
           size={14}
         />
         <ThemedText style={[styles.toggleText, !enabled && styles.toggleTextOff]}>
-          {enabled ? t('smartCamera.toggle.on') : t('smartCamera.toggle.off')}
+          {enabled ? t(labels.on, labels.params) : t(labels.off, labels.params)}
         </ThemedText>
       </Pressable>
 
       {active && (
         <View style={styles.bottomArea} pointerEvents="box-none">
+          {unsupportedTarget != null && (
+            <View style={styles.notice} pointerEvents="none">
+              <ThemedText style={styles.noticeText} numberOfLines={2}>
+                {noticeText(noTargetNotice(unsupportedTarget), t)}
+              </ThemedText>
+            </View>
+          )}
+          {fallbackNote != null && (
+            <View style={styles.notice} pointerEvents="none">
+              <ThemedText style={styles.noticeText} numberOfLines={2}>
+                {noticeText(fallbackNote, t)}
+              </ThemedText>
+            </View>
+          )}
           {notice != null && (
             <Pressable
               style={({ pressed }) => [styles.notice, pressed && notice.status !== 'unsupported' && styles.pressed]}
@@ -182,7 +221,7 @@ export function SmartCameraLayer({
               accessibilityRole="button">
               <ThemedText style={styles.noticeText} numberOfLines={2}>
                 {notice.status === 'unsupported'
-                  ? t('liveTranslation.notice.unsupported', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
+                  ? noticeText(unsupportedNotice(plan, notice.sourceLanguage, supported), t)
                   : notice.status === 'needs_download'
                     ? t('liveTranslation.notice.needsDownload', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
                     : t('liveTranslation.notice.failed', { language: getLanguageDisplayName(notice.sourceLanguage, t) })}
@@ -209,10 +248,10 @@ export function SmartCameraLayer({
                       <ThemedText style={styles.foreign} numberOfLines={1}>
                         {row.price}
                       </ThemedText>
-                      {/* 換算の行：基準通貨が円でない旅行（rate が null）では出さない（円の記号で別の通貨の額を出さない） */}
-                      {rate != null && (
-                        <ThemedText style={row.jpy != null ? styles.jpy : styles.noRate} numberOfLines={1}>
-                          {row.jpy ?? t('converter.rateUnset')}
+                      {/* 換算の行：換算の表示を出さない旅行（home が null）では出さない */}
+                      {row.home != null && (
+                        <ThemedText style={row.home.resolved ? styles.jpy : styles.noRate} numberOfLines={1}>
+                          {row.home.text}
                         </ThemedText>
                       )}
                     </View>
@@ -223,10 +262,11 @@ export function SmartCameraLayer({
           ) : (
             showHint && (
               <View style={styles.hint} pointerEvents="none">
-                <ThemedText style={styles.hintText}>{t('smartCamera.hint')}</ThemedText>
+                <ThemedText style={styles.hintText}>{t(labels.hint, labels.params)}</ThemedText>
               </View>
             )
           )}
+          {localLanguage != null && <LocalLanguageRow choice={localLanguage} onChoose={onChooseLocalLanguage} variant="camera" />}
         </View>
       )}
     </View>

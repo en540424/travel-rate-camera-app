@@ -16,15 +16,19 @@ import { SHOW_PRO } from '@/config/feature-flags';
 import type { CurrencyCode } from '@/constants/currencies';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useIsPro } from '@/hooks/use-purchases';
-import { useT } from '@/i18n';
+import { useAppLanguage, useT } from '@/i18n';
+import { REGION_FORMAT } from '@/i18n/region-format';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { useTripStore } from '@/stores/trip-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { categoryTotalsFromMinor, rowsInPeriod, summarizePeriodSpending, type SpendEntry } from '@/utils/analytics-core';
 import { formatHomeAmount } from '@/utils/format';
+import { formatClockTime } from '@/utils/locale-date-core';
 import {
   dateKeyRangeForPeriod,
+  deviceOffsetMinutesAt,
   matchesPeriod,
+  recordClock,
   rowToDateKey,
   toDateKey as toDateKeyFromDate,
   type AnalyticsPeriod,
@@ -67,10 +71,11 @@ export default function AnalyticsScreen() {
   }, []);
 
   const t = useT();
+  const language = useAppLanguage();
   const isPro = useIsPro();
   const [period, setPeriod] = useState<Period>('year');
   const [anchorDate, setAnchorDate] = useState(() => new Date());
-  const [todayDate] = useState(() => new Date());
+  const [todayDate, setTodayDate] = useState(() => new Date());
   const [selectedBarKey, setSelectedBarKey] = useState<string | null>(null);
 
   const anchorYear = anchorDate.getFullYear();
@@ -90,6 +95,8 @@ export default function AnalyticsScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      // 画面に戻った時に「今日」を読み直す（開いたまま日付をまたいでも新しい日になる。GX-18 G4・N9）
+      setTodayDate(new Date());
       reload();
     }, [reload]),
   );
@@ -179,11 +186,9 @@ export default function AnalyticsScreen() {
       .slice()
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
     return rows.map((row) => {
-      const iso = row.created_at.includes('T') ? row.created_at : `${row.created_at.replace(' ', 'T')}Z`;
-      const d = new Date(iso);
-      const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      const { hours, minutes } = recordClock(row, deviceOffsetMinutesAt);
       const tripName = row.trip_id !== null ? (tripMap.get(row.trip_id)?.name ?? null) : null;
-      return { id: row.id, time, amount: row.jpy_amount, home: row.home_currency, tripName };
+      return { id: row.id, hours, minutes, amount: row.jpy_amount, home: row.home_currency, tripName };
     });
   }, [history, tripMap, todayKey]);
 
@@ -314,7 +319,7 @@ export default function AnalyticsScreen() {
                   {todayPurchases.map((p, i) => (
                     <View key={p.id} style={[styles.listRow, i > 0 && styles.listRowBorder]}>
                       <View style={styles.todayRowLeft}>
-                        <ThemedText style={styles.todayTime}>{p.time}</ThemedText>
+                        <ThemedText style={styles.todayTime}>{formatClockTime(p.hours, p.minutes, REGION_FORMAT.clock, language, t)}</ThemedText>
                         {p.tripName && (
                           <ThemedText style={styles.todayTrip} numberOfLines={1}>{p.tripName}</ThemedText>
                         )}

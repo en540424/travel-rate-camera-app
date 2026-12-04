@@ -13,6 +13,7 @@
 import { create } from 'zustand';
 
 import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature-flags';
+import { DATE_ORDER_KEY_ALIASES, dateOrderOf } from '@/utils/locale-date-core';
 
 import { nativePreferredTags } from './device-locales';
 import { DICTIONARIES, type MessageKey } from './dict/index';
@@ -27,6 +28,7 @@ import {
   resolveAppLanguage,
   SOURCE_LANGUAGE,
 } from './i18n-core';
+import { REGION_FORMAT } from './region-format';
 
 export type { AppLanguage, MessageKey, Params };
 export { APP_LANGUAGES, formatLocaleOf, isAppLanguage } from './i18n-core';
@@ -88,11 +90,17 @@ export type TypedTranslator = (key: MessageKey, params?: Params) => string;
 
 const translators = new Map<AppLanguage, TypedTranslator>();
 
-/** 言語ごとに1つの関数を使い回す（`useT()` の戻り値を依存配列に入れても描き直しが続かない） */
+/**
+ * 言語ごとに1つの関数を使い回す（`useT()` の戻り値を依存配列に入れても描き直しが続かない）。
+ * 日付の並びは起動の時に決まる定数（`REGION_FORMAT.regionCode`）だけで決まる＝言語ごとに1つに決まるので、キャッシュのキーは言語だけ
+ * （呼ばれるたびに並びの判定をしない。無い時だけ `dateOrderOf` を呼ぶ）。日付の並び（GX-18 G6・設計書 §4-6）：**英語だけ**、起動の時に決まる地域（`REGION_FORMAT.regionCode`）で 月/日 ↔ 日/月 を切り替える
+ * （7つの辞書キーを `date.dmy.*` に置き換える）。公開フラグが偽の間は `regionCode` が `null` なので、どの言語も `default`＝置き換えの表なし＝変更前と同じ
+ */
 function translatorFor(language: AppLanguage): TypedTranslator {
   let t = translators.get(language);
   if (!t) {
-    t = createTranslator(DICTIONARIES, language) as TypedTranslator;
+    const order = dateOrderOf(language, REGION_FORMAT.regionCode);
+    t = createTranslator(DICTIONARIES, language, order === 'dmy' ? DATE_ORDER_KEY_ALIASES : undefined) as TypedTranslator;
     translators.set(language, t);
   }
   return t;

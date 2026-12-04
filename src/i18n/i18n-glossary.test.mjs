@@ -212,6 +212,7 @@ const SAME_JA_DIFFERENT_TRANSLATION = {
   '日本円': 'history.cardHome.jpy は狭い欄の短い表記（Yen／엔）、itemDetail.currencyName.jpy は通貨名の全称（Japanese yen／일본 엔）',
   '旅行': 'itemDetail.info.trip は項目名（Trip）、tripList.title は一覧の題（Trips）で単数・複数が違う',
   '月': 'weekday.short.mon は曜日（月曜）、analytics.tab.month は「月」の期間。別の語',
+  '日': 'weekday.short.sun は曜日（日曜）、proplus.reminders.unit.day は期間の単位（days）。別の語',
   '食事': 'category.food はカテゴリー（Meals）、proplus.event.kind.meal は予定の種類（Meal）で単数・複数が違う',
   '未分類': 'calendar.noTrip は ja が同じ語を借りているが「旅行が無い」の意味。訳は意味に合わせて No trip／여행 없음／無旅行',
   '終了': 'trip.badge.ended は状態の表示（Ended／已結束）、aiTranslate.voice.stop は動作のボタン（End／結束）',
@@ -229,6 +230,17 @@ const SAME_JA_EXCLUDED_KEYS = {
     keys: ['currency.name.JPY'],
     why: 'currency.name.JPY は通貨の名前（Yen／엔・文頭が大文字。W-03 で「国内」を currency.label.domestic へ分けた素の名前）。他の3キー（converter.yen など）は金額の後ろに付く単位の語（yen・小文字）',
   },
+  '場所': { keys: ['proplus.search.group.places'], why: 'proplus.search.group.places は横断検索の結果の種類の見出し（Places：複数の場所）で、項目名（Place）とは単数・複数が違う' },
+  'メモ': { keys: ['proplus.search.group.notes'], why: 'proplus.search.group.notes は横断検索の結果の種類の見出し（Notes：複数のメモ）で、項目名（Note）とは単数・複数が違う' },
+  // G6：英語の日付の並び（日/月）用の date.dmy.* は、元のキーと ja の値が同じ。英語だけ並びが違う（他の12言語は元のキーと同じ文字列）
+  '{month}/{day}': { keys: ['date.dmy.monthDayShort'], why: 'date.dmy.* は英語の「日/月」の並び（{day}/{month}）。ja の値は元のキーと同じで、en だけが違う' },
+  '{month}月{day}日（{weekday}）': { keys: ['date.dmy.monthDayWeekday'], why: 'date.dmy.* は英語の「日/月」の並び。en だけが元のキーと違う' },
+  '{year}年{month}月{day}日（{weekday}）': { keys: ['date.dmy.yearMonthDayWeekday'], why: 'date.dmy.* は英語の「日/月」の並び。en だけが元のキーと違う' },
+  '{year}年{month}月': { keys: ['date.dmy.yearMonth'], why: 'date.dmy.* は英語の「日/月」の並び。en だけが元のキーと違う' },
+  '{month}月{day}日': { keys: ['date.dmy.historyMonthDay'], why: 'date.dmy.* は英語の「日/月」の並び。en だけが元のキーと違う' },
+  '{month}月{day}日 {time}': { keys: ['date.dmy.savedAtMonthDay'], why: 'date.dmy.* は英語の「日/月」の並び。en だけが元のキーと違う' },
+  '今月の残り：{parts}（{month}月{day}日に更新）': { keys: ['date.dmy.quotaMonthRenews'], why: 'date.dmy.* は英語の「日/月」の並び。en だけが元のキーと違う' },
+  '予定': { keys: ['proplus.search.group.events'], why: 'proplus.search.group.events は横断検索の結果の種類の見出し（Events：複数の予定）で、nav.proplus.event の項目名（Event）とは単数・複数が違う' },
 };
 
 test('ja の値が同じキーの組は、各言語の値も同じ（意味が違う組は理由つきで例外）', () => {

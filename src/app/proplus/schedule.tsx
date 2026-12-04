@@ -13,11 +13,13 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
-import { type TypedTranslator, useT } from '@/i18n';
+import { type TypedTranslator, useAppLanguage, useT } from '@/i18n';
+import { REGION_FORMAT } from '@/i18n/region-format';
+import { formatEventTimeLocal } from '@/utils/locale-date-core';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
-import { eventKindLabel, findOverlaps, formatEventTime, groupEventsByDay, timeZoneNote } from '@/lib/proplus/trip-events-core';
+import { eventKindLabel, findOverlaps, groupEventsByDay, timeZoneNote } from '@/lib/proplus/trip-events-core';
 import { useTripStore } from '@/stores/trip-store';
 
 function dayLabel(date: string, t: TypedTranslator): string {
@@ -28,6 +30,7 @@ function dayLabel(date: string, t: TypedTranslator): string {
 
 export default function ScheduleScreen() {
   const t = useT();
+  const language = useAppLanguage();
   const access = useProPlusAccess();
   const { data, blockedReason } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
@@ -62,7 +65,7 @@ export default function ScheduleScreen() {
               {d.events.map((e) => (
                 <Row
                   key={e.id}
-                  title={t('proplus.event.rowTitle', { time: formatEventTime(e, t), title: e.title })}
+                  title={t('proplus.event.rowTitle', { time: formatEventTimeLocal(e, t, REGION_FORMAT.clock, language), title: e.title })}
                   sub={joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), timeZoneNote(e.tz, tz, t), overlapIds.has(e.id) ? t('proplus.schedule.overlapRow') : null], t)}
                   onPress={() => router.push({ pathname: '/proplus/event-edit', params: { id: e.id } })}
                 />

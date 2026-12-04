@@ -12,6 +12,9 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { getOcrLanguagesForCurrency } from '@/config/ocr-languages';
 import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
+import type { LocalLanguageChoice } from '@/lib/trip-local-language-core';
+import type { TranslationPlan } from '@/lib/translation-plan-core';
+import type { ShownConversion } from '@/utils/conversion-display-core';
 
 export interface CameraPreviewProps {
   currency: CurrencyCode;
@@ -31,22 +34,32 @@ export interface CameraPreviewProps {
    */
   active?: boolean;
   /**
-   * スマートカメラ（かざすだけで翻訳・円換算を表示）。iOSのみ。nullなら出さない（JPY旅行など）。
+   * スマートカメラ（かざすだけで翻訳・換算を表示）。iOSのみ。nullなら出さない（翻訳の無い旅行など）。
    * 価格OCR・保存フロー（読み取るボタン）は置き換えない。
    */
   smartCamera?: SmartCameraOptions | null;
 }
 
 export type SmartCameraOptions = {
-  sourceLanguage: string;
-  targetLanguage: string;
+  /** 翻訳の計画。null＝翻訳しない形（換算だけ） */
+  plan: TranslationPlan | null;
+  supported: readonly string[] | null;
+  /** 翻訳の訳先の識別子（plan が null の時は使わない） */
+  targetLanguage: string | null;
+  /** 端末が表示言語も英語も持たない時の表示言語（翻訳できない案内）。それ以外は null */
+  unsupportedTarget: string | null;
+  /** 英語へ切り替えた時の元の表示言語（翻訳する形で端末が表示言語へ訳せない時だけ）。それ以外は null */
+  fallbackFrom: string | null;
+  /** 「現地の言語」の選択の行（多言語の通貨の旅行だけ）。null＝出さない */
+  localLanguage: LocalLanguageChoice | null;
+  onChooseLocalLanguage: (code: string) => void;
   enabled: boolean;
   onToggle: () => void;
   /**
-   * 換算に使うレート（1外貨あたりの円）。**null＝換算の行を出さない**（基準通貨が円でない旅行。`yenOnlyConversionEnabled`）。
-   * `rate`（保存・残額の計算に使う基準通貨の単位の値）とは別に渡す：円の記号で出す層には円の時だけ渡す
+   * 換算の表示（`planConversionDisplay` が出すと決めた物。レート・基準通貨を含む）。**null＝換算の行を出さない**。
+   * `rate`（保存・残額の計算に使う値）とは別に渡す：層は保存用の `rate` を直接使わない
    */
-  conversionRate: number | null;
+  conversion: ShownConversion | null;
 };
 
 // zoom（expo-cameraのzoomプロップ、0〜1）と表示倍率（1.0x〜3.0x）の対応。
@@ -249,9 +262,14 @@ export function CameraPreview({
         {smartCamera != null && isLiveTextPlatformSupported && (
           <SmartCameraLayer
             currency={currency}
-            rate={smartCamera.conversionRate}
-            sourceLanguage={smartCamera.sourceLanguage}
+            conversion={smartCamera.conversion}
+            plan={smartCamera.plan}
+            supported={smartCamera.supported}
             targetLanguage={smartCamera.targetLanguage}
+            unsupportedTarget={smartCamera.unsupportedTarget}
+            fallbackFrom={smartCamera.fallbackFrom}
+            localLanguage={smartCamera.localLanguage}
+            onChooseLocalLanguage={smartCamera.onChooseLocalLanguage}
             enabled={smartCamera.enabled}
             onToggle={smartCamera.onToggle}
             cameraReady={cameraReady}

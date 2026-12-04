@@ -24,7 +24,8 @@ import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { amountInputDecimals, amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
 import { useT } from '@/i18n';
-import { acceptAmountTextChange, deviceDecimalSeparator, localizeNumberText, parseEditAmountText } from '@/utils/decimal-input';
+import { deviceDecimalSeparator } from '@/i18n/device-number-format';
+import { acceptAmountTextChange, localizeNumberText, parseEditAmountText } from '@/utils/decimal-input';
 import { useAmountInputGuard } from '@/hooks/use-amount-input-guard';
 import { NumberInputError, numberInputErrorMessage } from '@/components/number-input-error';
 
@@ -441,7 +442,6 @@ export default function ItemEditScreen() {
         // 読めない入力（曖昧・不正・負）はその理由。空欄・0 は今までの文
         numberInputErrorMessage(
           editAmount.parsed,
-          amount,
           t,
           amountKeyboard(isDomesticRecord(current), current.home_currency, current.currency).keyboardType === 'number-pad',
         ) ?? t('itemEdit.alert.amountCheck.body'),

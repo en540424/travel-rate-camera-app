@@ -9,6 +9,7 @@ import type { ColorValue } from 'react-native';
 
 import { useT } from '@/i18n';
 import { proPlusExitFallback } from '@/lib/proplus/proplus-nav-core';
+import { internalHref } from '@/lib/proplus/screen-flow-core';
 
 export function ProPlusBackButton({ routeName, tintColor }: { routeName: string; tintColor?: ColorValue }) {
   const t = useT();
@@ -20,7 +21,7 @@ export function ProPlusBackButton({ routeName, tintColor }: { routeName: string;
       accessibilityLabel={t('common.back')}
       onPress={() => {
         if (router.canGoBack()) router.back();
-        else router.replace(proPlusExitFallback(routeName));
+        else router.replace(internalHref(proPlusExitFallback(routeName)));
       }}
     />
   );

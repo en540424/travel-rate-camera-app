@@ -5,6 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import ts from 'typescript';
+
+import { bannedIdentifierViolations, importAllowViolations } from './static-ast-rules.mjs';
+
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'); // .../src
 const ROOT = path.dirname(SRC);
 
@@ -20,7 +24,8 @@ export function listSources() {
       const p = path.join(dir, ent.name);
       if (ent.isDirectory()) walk(p);
       else if (/\.(ts|tsx)$/.test(ent.name) && !/\.d\.ts$/.test(ent.name)) {
-        const raw = fs.readFileSync(p, 'utf8');
+        // 改行を LF に揃える（core.autocrlf で CRLF に取り出された作業フォルダーでも、文字列の検査が同じ結果になるように）
+        const raw = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
         out.push({ path: path.relative(ROOT, p).split(path.sep).join('/'), code: stripComments(raw), raw });
       }
     }
@@ -30,7 +35,7 @@ export function listSources() {
 }
 
 export function readSource(relPath) {
-  return fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+  return fs.readFileSync(path.join(ROOT, relPath), 'utf8').replace(/\r\n/g, '\n');
 }
 
 // ─── Pro+ の画面（`src/app/proplus/*.tsx`）の静的な決まり（W-14 の独立検品 中②。後の画面〈リスト・リマインダー・添付・検索〉も同じ関数で検べる） ──────────
@@ -40,7 +45,7 @@ export function readSource(relPath) {
  * 許すのは次の3つだけ：
  * 1. `const access = useProPlusAccess();`（取る）
  * 2. `access={access}`（案内の部品 `AccessNotice` へ渡す）
- * 3. `resolveXxx({ access, … })`（状態を決める純粋関数へ、省略形のまま渡す。`access: …` の形や計算は許さない）
+ * 3. `resolveXxx({ access, … })`・`buildXxxView({ access, … })`（状態・見え方を決める純粋関数へ、省略形のまま渡す。`access: …` の形や計算は許さない）
  * 比べる（`access ===`・`!==`）・`.includes(access)`・`canEditProPlusData(access)`・`switch (access)`・`access && …`・`access ? …` などは、すべて残って返る。
  * 権限の出し分けは `lib/proplus/*-core.ts` の関数（`actions`・`editable`）が決め、画面はその結果を描く
  * @param {string} code コメントを除いた画面のソース
@@ -50,7 +55,7 @@ export function accessMisuse(code) {
   let c = code;
   c = c.replace(/const\s+access\s*=\s*useProPlusAccess\(\)\s*;?/g, '');
   c = c.replace(/\baccess=\{access\}/g, '');
-  c = c.replace(/\bresolve[A-Z]\w*\(\s*\{([^{}]*)\}\s*\)/g, (m, inner) => {
+  c = c.replace(/\b(?:resolve[A-Z]\w*|build[A-Z]\w*View)\(\s*\{([^{}]*)\}\s*\)/g, (m, inner) => {
     const kept = inner.split(',').filter((entry) => entry.trim() !== 'access').join(',');
     return m.replace(inner, kept);
   });
@@ -70,3 +75,545 @@ export function readsResultOk(code) {
   for (const m of code.matchAll(/\.ok\b|[{,]\s*ok\s*[,}:=]/g)) out.push(code.slice(Math.max(0, m.index - 20), m.index + 25).replace(/\s+/g, ' '));
   return out;
 }
+
+// ─── Pro+ の画面の一般の規則（W-14 の再確認の指摘 B1〜B13：「あるべき文字列がある」でなく「余計な書き方が無い」を見る） ──────────────
+
+/**
+ * 操作の流れ（`useApplyFlow`）を使う Pro+ の画面。新しい画面（リマインダー・添付・検索など）が同じ流れを使う時は、**ここへ足す**
+ * （足し忘れても、`use-apply-flow` を import している `src/app/proplus/*.tsx` は `flowScreenPaths()` が自動で拾う）。
+ * 同じ関数（`proplusScreenViolations`）を全部へ当てる。
+ */
+export const FLOW_SCREEN_PREFIXES = ['notes', 'lists', 'reminders', 'attachments', 'event-edit', 'place-edit'];
+
+/** @returns {string[]} 規則を当てる画面の repo 相対のパス（`src/app/proplus/<prefix>*.tsx` と、`use-apply-flow` を import している画面） */
+export function flowScreenPaths() {
+  const dir = path.join(SRC, 'app', 'proplus');
+  const out = [];
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!ent.isFile() || !/\.tsx$/.test(ent.name)) continue;
+    const rel = `src/app/proplus/${ent.name}`;
+    const byPrefix = FLOW_SCREEN_PREFIXES.some((p) => ent.name.startsWith(p));
+    const byImport = /@\/hooks\/use-apply-flow/.test(fs.readFileSync(path.join(dir, ent.name), 'utf8'));
+    if (byPrefix || byImport) out.push(rel);
+  }
+  return out.sort();
+}
+
+/** `(` の位置から、対応する `)` の1つ前までの中身（無ければ null）。コメントを除いたコードに使う */
+function balancedInner(code, openIdx) {
+  let depth = 0;
+  for (let i = openIdx; i < code.length; i++) {
+    const ch = code[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') {
+      depth--;
+      if (depth === 0) return code.slice(openIdx + 1, i);
+    }
+  }
+  return null;
+}
+
+/** 先頭の引数（トップレベルの `,` まで）と、その残り */
+function splitFirstArg(inner) {
+  let depth = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if ('([{'.includes(ch)) depth++;
+    else if (')]}'.includes(ch)) depth--;
+    else if (ch === ',' && depth === 0) return [inner.slice(0, i), inner.slice(i + 1)];
+  }
+  return [inner, ''];
+}
+
+/** 別名（`as`）を許さない import 元：Pro+ の権利・データ・store・操作の流れ（どれも名前で静的な規則が掛かる） */
+const GUARDED_IMPORT = /(?:^|\/)(?:hooks\/use-proplus[\w-]*|stores\/[\w-]+|hooks\/use-apply-flow)$/;
+
+const ALLOWED_DATA_FIELDS = new Set(['data', 'loadStatus', 'deleteIncomplete', 'saveUnknown']);
+const ALLOWED_RUN_OPTIONS = new Set(['leaveOnSuccess', 'intent', 'requireTripId']);
+
+/**
+ * Pro+ の画面（コメントを除いたソース）の、**誤った書き方**を返す（空なら守れている）。一般の規則で、画面ごとの文字列の固定ではない：
+ * - `access`：`const access = useProPlusAccess();` の形だけ（別名・複数の取り方・`access` の比較・分岐は不可。`accessMisuse` を含む）
+ * - `store`：`useProPlusStore`・`@/stores/proplus-store` を使わない（store の `apply`・`access` を直接読まない）
+ * - `apply`：`apply` を持たない（保存は `flow.run(buildXxxOp(...))` だけ。`useProPlusData()` から `apply` を取り出さない）
+ * - `dataHook`：`useProPlusData()` の取り出しは `data`・`loadStatus`・`deleteIncomplete`・`saveUnknown` だけ（名前を変えない）
+ * - `data`：`data` は `data.<欄>`（さらに続けない）か `state: data` の形だけ。作り直す・別の名前へ移す・加工しない（他の旅行の項目を混ぜない）
+ * - `result`：`.ok` を読まない・`.then(`・`await`・`async` を使わない（`flow.run` は何も返さない）
+ * - `handlers`：`onLeave`・`onStay`・`onStart`・`onBusy`・`onErrors`・`isFocused`・`precheck` を画面で渡さない（離れる動き・後始末は flow が持つ）
+ * - `spread`：`...`（展開）を使わない（操作の入力・データを画面で作り直さない）
+ * - `runArg`：`flow.run(` の第1引数は `buildXxxOp(...)` の呼び出しで、その引数は名前と `.` だけ（`{ a, b: c.d }` の形は可。`null`・数・文字列・計算・呼び出しは不可）。
+ *   第2引数の欄は `leaveOnSuccess`・`intent`・`requireTripId` だけ。`buildXxxOp(` は `flow.run(` の直後でだけ呼ぶ
+ * - `draft`：`setDraft` は**どんな書き方でも出現を数え**、`const [draft, setDraft] = useState…`（宣言）と `setDraft((d) => applyXxxPatch(d, ...))` だけ許す
+ *   （`const reset = setDraft;`・`onChange={setDraft}` のような別名・受け渡しで、core の関数を通さず下書きを変えるのを止める）
+ * - `saveGuard`：保存の操作を流す関数は、先頭で `if (!controls.saveEnabled) return;`（入口の確かめ）を行う
+ * - `importAlias`：`@/hooks/use-proplus*`・`@/stores/*`・`@/hooks/use-apply-flow` からの import に `as`（別名）を付けない（別名にすると、上の名前の規則が掛からない）
+ * - `handlerRouter`：`flow.run(` を呼ぶ処理（その `flow.run` を囲む関数のうち、部品〈トップレベルの関数〉の1つ内側まで）の中に `router` を1つも置かない
+ *   （`back`・`replace` だけでなく `dismiss`・`navigate`・`push` も。成功・失敗に関わらず離れる動きを足さない。離れる動きは flow が持つ）
+ * - `stateArg`：`access`・`saveUnknown`・`deleteIncomplete`・`loadStatus` は、**省略形（名前だけ）でしか渡さない**（`saveUnknown: false` のような値・式を書かない）。
+ *   `useProPlusData()` の取り出し以外では、これらの名前を `{ a, b }` の中の省略形としてしか使わない
+ * - `tripPin`：追加・写す画面（`resolveXxxEdit`・`resolveXxxCopy` を呼ぶ画面）は `pinOpenedTripId` を使い、旅行を渡す所（`tripId`・`toTripId`・`fromTripId`）に
+ *   `activeTrip…` を渡さない。フォームへ渡す `tripId={…}` は `state.tripId`・`openedTripId` だけ。状態を決める関数の `tripId`・`activeTripId` は `openedTripId` だけ。
+ *   `toTripId:` の値は `tripId`（フォームの旅行）だけ
+ * @param {string} code コメントを除いた画面のソース
+ * @returns {{ rule: string, text: string }[]}
+ */
+export function proplusScreenViolations(code) {
+  const out = [];
+  const add = (rule, text) => out.push({ rule, text: String(text).replace(/\s+/g, ' ').slice(0, 90) });
+  // import 文は、名前の規則の対象外（`useProPlusAccess` などの名前を読み込む行）。ただし別名（`as`）だけは import 文を見る
+  for (const m of code.matchAll(/\bimport\s+(?:type\s+)?([^;'"]*?)\s*from\s*'([^']+)'/g)) {
+    if (GUARDED_IMPORT.test(m[2]) && /\bas\b/.test(m[1])) add('importAlias', `${m[1]} from ${m[2]}`);
+  }
+  const body = code.replace(/^\s*import\b[\s\S]*?;\s*$/gm, '');
+
+  for (const t of accessMisuse(body)) add('access', t);
+  const noAllowedAccess = body.replace(/const\s+access\s*=\s*useProPlusAccess\(\)\s*;?/g, '');
+  for (const m of noAllowedAccess.matchAll(/useProPlusAccess|useProPlusEntryVisible/g)) add('access', noAllowedAccess.slice(Math.max(0, m.index - 20), m.index + 40));
+
+  for (const m of body.matchAll(/useProPlusStore|stores\/proplus-store/g)) add('store', body.slice(Math.max(0, m.index - 20), m.index + 40));
+  for (const m of code.matchAll(/stores\/proplus-store/g)) add('store', code.slice(Math.max(0, m.index - 20), m.index + 40));
+  for (const m of body.matchAll(/\bapply\b/g)) add('apply', body.slice(Math.max(0, m.index - 20), m.index + 40));
+
+  // useProPlusData() の取り出し
+  let afterHook = body;
+  for (const m of body.matchAll(/const\s*\{([^}]*)\}\s*=\s*useProPlusData\(\)\s*;?/g)) {
+    for (const entry of m[1].split(',').map((x) => x.trim()).filter(Boolean)) if (!ALLOWED_DATA_FIELDS.has(entry)) add('dataHook', entry);
+    afterHook = afterHook.replace(m[0], '');
+  }
+  for (const m of afterHook.matchAll(/useProPlusData\b/g)) add('dataHook', afterHook.slice(Math.max(0, m.index - 20), m.index + 40));
+
+  // data の使い方
+  const dataScan = afterHook.replace(/state:\s*data\b/g, '');
+  for (const m of dataScan.matchAll(/(?<![.\w$])data\b/g)) {
+    const rest = dataScan.slice(m.index);
+    // `data.<欄>` の後に、メソッドの呼び出し・さらに続く欄・添字・代入が続かない形だけ許す
+    if (!/^data\.\w+(?!\w)(?!\s*(?:[.(\[]|=(?!=)))/.test(rest)) add('data', dataScan.slice(Math.max(0, m.index - 20), m.index + 40));
+  }
+
+  for (const m of body.matchAll(/\.ok\b|[{,]\s*ok\s*[,}:=]/g)) add('result', body.slice(Math.max(0, m.index - 20), m.index + 25));
+  for (const m of body.matchAll(/\.then\s*\(|\bawait\b|\basync\b/g)) add('result', body.slice(Math.max(0, m.index - 20), m.index + 25));
+  for (const m of body.matchAll(/\b(?:onLeave|onStay|onStart|onBusy|onErrors|isFocused|precheck)\b/g)) add('handlers', body.slice(Math.max(0, m.index - 20), m.index + 30));
+  for (const m of body.matchAll(/\.\.\./g)) add('spread', body.slice(Math.max(0, m.index - 20), m.index + 30));
+
+  // flow.run の引数
+  const runAt = [...body.matchAll(/\bflow\.run\s*\(/g)];
+  for (const m of runAt) {
+    const open = m.index + m[0].length - 1;
+    const inner = balancedInner(body, open);
+    if (inner === null) { add('runArg', 'unbalanced'); continue; }
+    const [first, rest] = splitFirstArg(inner);
+    const mm = /^\s*(build\w+Op)\s*\(/.exec(first);
+    if (!mm) { add('runArg', first); continue; }
+    const argInner = balancedInner(first, first.indexOf('('));
+    if (argInner === null || !/^[\w\s.,:{}]*$/.test(argInner) || /\b(?:null|undefined|true|false)\b/.test(argInner) || /\b\d/.test(argInner)) add('runArg', first);
+    for (const k of rest.matchAll(/(?:^|[{,])\s*(\w+)\s*:/g)) if (!ALLOWED_RUN_OPTIONS.has(k[1])) add('runArg', `option ${k[1]}`);
+  }
+  for (const m of body.matchAll(/\bbuild\w+Op\s*\(/g)) {
+    const before = body.slice(Math.max(0, m.index - 12), m.index);
+    if (!/\bflow\.run\s*\(\s*$/.test(before)) add('runArg', body.slice(Math.max(0, m.index - 20), m.index + 30));
+  }
+
+  // 下書き：`setDraft` の出現を全部数える（呼び出しだけでなく、別名・受け渡しも）。許すのは宣言と `setDraft((d) => applyXxxPatch(d, ...))` だけ
+  const setDraftAll = [...body.matchAll(/\bsetDraft\b/g)].length;
+  const setDraftDecl = [...body.matchAll(/\[\s*\w+\s*,\s*setDraft\s*\]\s*=\s*useState\b/g)].length;
+  const setDraftViaCore = [...body.matchAll(/\bsetDraft\s*\(\s*\(\s*\w+\s*\)\s*=>\s*apply\w*Patch\s*\(/g)].length;
+  if (setDraftAll !== setDraftDecl + setDraftViaCore) add('draft', `setDraft ${setDraftAll} / declaration ${setDraftDecl} + via apply*Patch ${setDraftViaCore}`);
+
+  // 状態を決める関数へ渡す値：省略形だけ（`saveUnknown: false` のような値・式を書かない）
+  for (const m of body.matchAll(/\b(access|saveUnknown|deleteIncomplete|loadStatus)\s*:/g)) add('stateArg', body.slice(Math.max(0, m.index - 20), m.index + 30));
+  for (const m of afterHook.matchAll(/\b(saveUnknown|deleteIncomplete|loadStatus)\b/g)) {
+    const before = afterHook.slice(0, m.index).trimEnd().slice(-1);
+    const after = afterHook.slice(m.index + m[0].length).trimStart().charAt(0);
+    if (!('{,'.includes(before) && ',}'.includes(after))) add('stateArg', afterHook.slice(Math.max(0, m.index - 20), m.index + 30));
+  }
+
+  // 追加・写す画面の旅行：開いた時に固定した値（pinOpenedTripId の結果）だけを渡す
+  if (/\bresolve\w*(?:Edit|Copy)\s*\(/.test(body)) {
+    if (!/\bpinOpenedTripId\s*\(/.test(body)) add('tripPin', 'pinOpenedTripId is not used');
+    for (const m of body.matchAll(/\b(?:tripId|toTripId|fromTripId|formTripId)\s*:\s*([^,}\n]*)/g)) if (/activeTrip/.test(m[1])) add('tripPin', m[0]);
+    for (const m of body.matchAll(/\btripId=\{([^}]*)\}/g)) if (!/^\s*(?:state\.tripId|openedTripId)\s*$/.test(m[1])) add('tripPin', m[0]);
+    for (const m of body.matchAll(/\bresolve\w*(?:Edit|Copy)\s*\(/g)) {
+      const inner = balancedInner(body, m.index + m[0].length - 1) ?? '';
+      for (const x of inner.matchAll(/\b(?:tripId|activeTripId)\s*:\s*([^,}\n]*)/g)) if (x[1].trim() !== 'openedTripId') add('tripPin', x[0]);
+      if (/[{,]\s*activeTripId\s*(?=[,}])/.test(inner)) add('tripPin', 'activeTripId (shorthand)');
+    }
+  }
+  for (const m of body.matchAll(/\btoTripId\s*:\s*([^,}\n]*)/g)) if (m[1].trim() !== 'tripId') add('tripPin', m[0]);
+
+  // 保存・削除の処理の中に router を置かない（失敗しても離れる書き方を止める）
+  for (const text of handlerRouterUses(code)) add('handlerRouter', text);
+
+  // 保存の入口の確かめ
+  for (const m of body.matchAll(/\bflow\.run\s*\(\s*buildSave\w*Op\s*\(/g)) {
+    const head = body.slice(0, m.index);
+    const fns = [...head.matchAll(/\bfunction\s+\w+\s*\([^)]*\)\s*\{/g)];
+    const last = fns[fns.length - 1];
+    const between = last ? head.slice(last.index + last[0].length) : head;
+    if (!/^\s*if\s*\(\s*!controls\.saveEnabled\s*\)\s*return\s*;\s*$/.test(between)) add('saveGuard', between.slice(-80));
+  }
+  return out;
+}
+
+/**
+ * `flow.run(` を呼ぶ処理の中で `router` を使っている所。**構文木で見る**（文字の切り出しでは、`move = (plan) => flow.run(...)` のような矢印関数の範囲が取れない）。
+ * `flow.run(` を囲む関数を内側から外へたどり、**トップレベルの関数（部品・画面の本体）の1つ内側まで**を処理とみなす
+ * （`remove()` の中の `Alert.alert(…, [{ onPress: () => flow.run(…) }])` なら、`onPress` の矢印関数と `remove()` の両方）。その範囲に識別子 `router` があれば返す
+ * @param {string} code コメントを除いた画面のソース
+ * @returns {string[]}
+ */
+export function handlerRouterUses(code) {
+  const sf = ts.createSourceFile('screen.tsx', code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
+  const isFn = (n) => ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n);
+  const isFlowRun = (n) => ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'run'
+    && ts.isIdentifier(n.expression.expression) && n.expression.expression.text === 'flow';
+  const scanned = new Set();
+  const out = [];
+  const scan = (root) => {
+    const walk = (n) => {
+      if (ts.isIdentifier(n) && n.text === 'router') out.push(code.slice(Math.max(0, n.getStart(sf) - 20), n.getEnd() + 30).replace(/\s+/g, ' '));
+      ts.forEachChild(n, walk);
+    };
+    walk(root);
+  };
+  const visit = (n) => {
+    if (isFlowRun(n)) {
+      const chain = [];
+      for (let p = n.parent; p; p = p.parent) if (isFn(p)) chain.push(p);
+      // 一番外側（トップレベルの関数＝部品）を除く。トップレベルの関数しか無ければ、その関数の中
+      const handlers = chain.length > 1 ? chain.slice(0, -1) : chain;
+      const outer = handlers[handlers.length - 1];
+      if (outer && !scanned.has(outer)) {
+        scanned.add(outer);
+        scan(outer);
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/**
+ * 操作の流れの hook（`hooks/use-apply-flow.ts`）が「React の状態と結ぶだけ」であることを、**数えて**確かめる（W-16a の検品の書き換え M24〜M27：判断は
+ * `screen-flow-core.ts` の純粋関数にあり、そこは実行する試験で止める）。hook に残るのは、道具を渡すことと、純粋関数を1回ずつ呼ぶことだけ：
+ * - 純粋関数の呼び出しが `buildApplyFlowDeps`・`resumeDeferredLeave`・`runApplyFlow`・`createBusyGate`・`createLeaveDeferral` で**1つずつ**
+ * - 分岐が無い：`if`・`switch`・三項・ループ・`&&`・`||`・比較（`===` など）・`!`・`true`（`useState(false)` の `false` は2つだけ）。`?.` は1つ・`??` は1つ
+ * - `opts` は `buildApplyFlowDeps(tools(), …, opts)` へ**そのまま**渡すだけ（`opts.…`・展開・作り直しは無い）
+ * - `router` は `back`・`replace` の2か所だけ
+ * - 道具（`FlowTools`）の結線は決まった形だけ（`isFocused: () => navigation.isFocused()` など）。結線の書き換え（常に真・常に back・旅行を作る）は止まる
+ * @param {string} code コメントを除いた hook のソース
+ * @returns {{ rule: string, text: string }[]}
+ */
+export function applyFlowHookViolations(code) {
+  const out = [];
+  const add = (rule, text) => out.push({ rule, text: String(text).replace(/\s+/g, ' ').slice(0, 100) });
+  const sf = ts.createSourceFile('hook.ts', code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
+  const callCounts = new Map();
+  const count = (name) => callCounts.set(name, (callCounts.get(name) ?? 0) + 1);
+  let falseLiterals = 0;
+  let optionalChains = 0;
+  let nullish = 0;
+  let routerUses = 0;
+  const optsRefs = [];
+  const walk = (n) => {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) count(n.expression.text);
+    if (ts.isIfStatement(n) || ts.isSwitchStatement(n) || ts.isConditionalExpression(n) || ts.isForStatement(n) || ts.isWhileStatement(n)
+      || ts.isForOfStatement(n) || ts.isForInStatement(n) || ts.isDoStatement(n)) add('branch', n.getText(sf));
+    if (ts.isBinaryExpression(n)) {
+      const k = n.operatorToken.kind;
+      if (k === ts.SyntaxKind.QuestionQuestionToken) nullish++;
+      else if (k !== ts.SyntaxKind.EqualsToken) add('branch', n.getText(sf)); // `=` は代入（`fallback.current = …`）だけ許す
+    }
+    if (ts.isPrefixUnaryExpression(n) && n.operator === ts.SyntaxKind.ExclamationToken) add('branch', n.getText(sf));
+    if (n.kind === ts.SyntaxKind.TrueKeyword) add('branch', 'true');
+    if (n.kind === ts.SyntaxKind.FalseKeyword) falseLiterals++;
+    if (ts.isPropertyAccessExpression(n) && n.questionDotToken) optionalChains++;
+    if (ts.isSpreadElement(n) || ts.isSpreadAssignment(n)) add('spread', n.getText(sf));
+    if (ts.isIdentifier(n) && n.text === 'router' && !ts.isImportSpecifier(n.parent)) routerUses++;
+    if (ts.isIdentifier(n) && n.text === 'opts') optsRefs.push(n);
+    ts.forEachChild(n, walk);
+  };
+  walk(sf);
+  for (const name of ['buildApplyFlowDeps', 'resumeDeferredLeave', 'runApplyFlow', 'createBusyGate', 'createLeaveDeferral']) {
+    if ((callCounts.get(name) ?? 0) !== 1) add('calls', `${name} is called ${callCounts.get(name) ?? 0} times (exactly once)`);
+  }
+  if (falseLiterals !== 2) add('branch', `${falseLiterals} false literals (only the two in useState(false))`);
+  if (optionalChains !== 1) add('branch', `${optionalChains} optional chains (only navigation.getState()?.index)`);
+  if (nullish !== 1) add('branch', `${nullish} nullish coalescing (only the fallback default)`);
+  if (routerUses !== 2) add('router', `router used ${routerUses} times (only back and replace)`);
+  // opts：引数の宣言と、buildApplyFlowDeps へのそのままの受け渡しだけ
+  const optsOk = optsRefs.length === 2
+    && optsRefs.every((r) => ts.isParameter(r.parent) || (ts.isCallExpression(r.parent) && ts.isIdentifier(r.parent.expression) && r.parent.expression.text === 'buildApplyFlowDeps' && r.parent.arguments[2] === r));
+  if (!optsOk) add('opts', `opts usage (${optsRefs.map((r) => r.parent.getText(sf).slice(0, 40)).join(' | ')})`);
+  // 結線
+  const text = code.replace(/\s+/g, ' ').trim();
+  const WIRING = [
+    ['tool gate', 'gate: gate.current,'], ['tool deferral', 'deferral: deferral.current,'], ['tool readTrips', 'readTrips: readAllTrips,'],
+    ['tool isFocused', 'isFocused: () => navigation.isFocused(),'], ['tool getStackIndex', 'getStackIndex: () => navigation.getState()?.index,'],
+    ['tool getFallback', 'getFallback: () => fallback.current,'], ['tool back', 'back: () => router.back(),'],
+    ['tool replace', 'replace: (href) => router.replace(href),'], ['tool messages and setters', 'fallbackError, unavailableError, setBusy, setErrors, setDeleting,'],
+    ['resume on focus', 'resumeDeferredLeave(tools());'], ['run body', 'void runApplyFlow(buildApplyFlowDeps(tools(), () => apply(op), opts));'],
+    ['fallback update', "fallback.current = args.fallback ?? '/proplus';"], ['fallback initial value', "useRef<Href>('/proplus')"],
+    ['return value', 'return { busy, errors, deleting, run, clearErrors };'],
+  ];
+  for (const [name, expected] of WIRING) if (!text.includes(expected)) add('wiring', `${name}: ${expected}`);
+  return out;
+}
+
+/** `flow.run(` を呼ぶ所の数（画面ごとに数えて固定する：入口を足すとテストが落ちる） */
+export function flowRunCount(code) {
+  return [...code.matchAll(/\bflow\.run\s*\(/g)].length;
+}
+
+// ─── 読むだけの Pro+ の画面（書き込みが1つも無い画面。W-18 の横断検索） ──────────────────────────────
+
+/**
+ * 読むだけの Pro+ の画面（repo 相対のパス）。操作の流れ（`useApplyFlow`・`flow.run`）を使わない画面は `FLOW_SCREEN_PREFIXES` ではなく、ここへ足す。
+ * 同じ一般の規則（`proplusScreenViolations`）に加えて、`readOnlyScreenViolations`（書き込み・通信・DB の直接の読み取りが無い）を全部へ当てる
+ */
+export const READ_ONLY_SCREEN_PATHS = ['src/app/proplus/search.tsx'];
+
+/**
+ * 読むだけの画面（コメントを除いたソース）の、**書き込み・外への出入りに当たる書き方**を返す（空なら守れている）。`proplusScreenViolations` と一緒に使う：
+ * - `flow`：操作の流れ（`useApplyFlow`・`@/hooks/use-apply-flow`・`flow.run(`）を使わない（書き込みの道具を持たない）
+ * - `write`：下書き（`setDraft`）・操作の組み立て（`buildXxxOp`）・保存の呼び出し（`save`・`remove`・`delete` で始まる store の関数）・SQL の書き込みの文字を持たない
+ * - `import`：**許可リスト**（`SEARCH_IMPORT_ALLOW`）に無い import（モジュールも取り出す名前も）・名前空間／既定／副作用だけの import・再 export・`require(`・動的 `import(`
+ *   （禁止語の表は、`Linking`・`expo-web-browser`・`expo-clipboard`・`expo-sharing`・別名の取り込みを見落とすので、許可リストに替えた。独立検品 F）。
+ *   DB・旅行の hook・store・通信の道具は、許可リストに無いので止まる（記録のメモは `useHistoryMemoSearch`、旅行の名前は `useAllTripNames` が読む。
+ *   旅行を選ぶ・通貨を変える副作用を画面が持たない。端末の中だけ・AI なし：D-19）
+ * - `ident`：`globalThis`・`fetch`・`XMLHttpRequest`・`WebSocket` の識別子を、どの位置にも持たない
+ * @param {string} code コメントを除いた画面のソース
+ * @param {string} [path] 許可リストを引くための repo 相対パス（既定は検索の画面）。許可リストに無いパスは、import を1つも許さない
+ * @returns {{ rule: string, text: string }[]}
+ */
+export function readOnlyScreenViolations(code, path = 'src/app/proplus/search.tsx') {
+  const out = [];
+  const add = (rule, m) => out.push({ rule, text: code.slice(Math.max(0, m.index - 20), m.index + 40).replace(/\s+/g, ' ') });
+  for (const m of code.matchAll(/\buseApplyFlow\b|use-apply-flow|\bflow\.run\b|\bflow\b\s*=/g)) add('flow', m);
+  for (const m of code.matchAll(/\bsetDraft\b|\bbuild\w*Op\b|\.runAsync\b|\bexecAsync\b|\bINSERT\b|\bUPDATE\s|\bDELETE\s|\bDROP\b|\bCREATE\s+TABLE\b|localStorage\.setItem/g)) add('write', m);
+  out.push(...allowListViolations(code, path));
+  return out;
+}
+
+/**
+ * import の許可リスト（`SEARCH_IMPORT_ALLOW`）と、外へ出る入口の識別子（`BANNED_IDENTIFIERS`）の検査。**許可リストに無いパスは import を1つも許さない**。
+ * 読むだけの画面（`readOnlyScreenViolations`）・添付の画面と hook（`ATTACHMENT_ALLOW_PATHS`）に当てる
+ * @returns {{ rule: string, text: string }[]}
+ */
+export function allowListViolations(code, path) {
+  return [...importAllowViolations(code, SEARCH_IMPORT_ALLOW[path] ?? {}, path), ...bannedIdentifierViolations(code, path)];
+}
+
+/** 添付（W-17）の画面・hook・部品のうち、許可リストと識別子の規則を当てるファイル（`SEARCH_IMPORT_ALLOW` に1つずつ載せる） */
+export const ATTACHMENT_ALLOW_PATHS = [
+  'src/app/proplus/attachments.tsx',
+  'src/app/proplus/attachments-add.tsx',
+  'src/app/proplus/attachments-detail.tsx',
+  'src/hooks/use-attachment-image-add.ts',
+  'src/hooks/use-open-attachment-url.ts',
+  'src/hooks/attachment-file-uri.ts',
+];
+
+/**
+ * 予定・場所の編集（単位3）の画面・hook のうち、許可リストと識別子の規則を当てるファイル（`SEARCH_IMPORT_ALLOW` に1つずつ載せる）。
+ * この2画面は端末のカレンダー・Google・現在地を使うが、外のアプリ・端末の機能へ出る入口は2つの hook（`use-event-calendar.ts`・`use-place-location.ts`）だけ
+ * （画面は `device-services` から `deviceTimeZone`〈端末の時間帯を読むだけ〉しか取り出せない。`Linking`・`expo-location`・`expo-calendar` は誰も取り出さない）
+ */
+export const EDIT_ALLOW_PATHS = [
+  'src/app/proplus/event-edit.tsx',
+  'src/app/proplus/place-edit.tsx',
+  'src/hooks/use-event-calendar.ts',
+  'src/hooks/use-place-location.ts',
+];
+
+/**
+ * 横断検索の画面と、記録のメモの hook の **import の許可リスト**（repo 相対のパス → モジュール → 取り出してよい名前）。
+ * 足す時は、足す理由（外へ出ない・書かない）を確かめてからここへ足す（足さないと静的テストが落ちる）。`react-native` からは `ScrollView`・`View` だけ
+ * （`Linking` は取り出せない）、`expo-router` からは `router` だけ。`expo-web-browser`・`expo-clipboard`・`expo-sharing` などはモジュールごと許可していない
+ *
+ * 添付（W-17）の画面・hook（`ATTACHMENT_ALLOW_PATHS`）も同じ表に載せる。`Linking` を取り出せるのは `use-open-attachment-url.ts` だけ、`expo-image-picker` を取り出せるのは
+ * `use-attachment-image-add.ts` だけ（画面は取り出せない）。`expo-file-system` は誰も取り出さない（画像の場所は `attachment-file-uri.ts` が `proPlusPlatform` から組む）。
+ * 検索の画面の `screen-flow-core` からは `createTapGate`・`internalHref` だけ
+ * （`internalHref` は、検索語を外のアプリへ渡す経路を作らないための検査の関数。検索の許可リストへ足したのはこれだけ）
+ */
+export const SEARCH_IMPORT_ALLOW = {
+  'src/app/proplus/search.tsx': {
+    'expo-router': ['router'],
+    react: ['useRef', 'useState'],
+    'react-native': ['ScrollView', 'View'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'joinSubParts', 'Notice', 'pp', 'Row'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/EmptyState': ['EmptyState'],
+    '@/components/ui/FormInput': ['FormInput'],
+    '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
+    '@/components/ui/SectionCard': ['SectionCard'],
+    '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    '@/hooks/use-debounced-value': ['useDebouncedValue'],
+    '@/hooks/use-history-memo-search': ['useHistoryMemoSearch'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/hooks/use-search-view': ['useSearchView'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],
+    '@/lib/proplus/search-screen-core': [
+      'groupHeadingCountKey', 'pickSearchTerm', 'resolveSearchScreen', 'scopeText', 'SEARCH_DEBOUNCE_MS', 'SEARCH_GROUP_HEADINGS',
+      'SEARCH_NOTICE_KEYS', 'SEARCH_QUERY_MAX_LENGTH', 'SearchRow',
+    ],
+  },
+  'src/app/proplus/attachments.tsx': {
+    'expo-router': ['router'],
+    react: ['useRef'],
+    'react-native': ['ScrollView', 'View'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'joinSubParts', 'Notice', 'pp', 'Row'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/EmptyState': ['EmptyState'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    '@/components/ui/SectionCard': ['SectionCard'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachments-screen-core': [
+      'ATTACHMENT_BLOCK_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentBlockParams', 'attachmentsNoTripMessageKey', 'buildAttachmentsListView', 'resolveAttachmentsScreen',
+    ],
+    '@/lib/proplus/screen-flow-core': ['createTapGate'],
+    '@/stores/trip-store': ['useTripStore'],
+    '@/utils/format': ['formatDisplayNumberText'],
+  },
+  'src/app/proplus/attachments-add.tsx': {
+    'expo-router': ['router', 'useLocalSearchParams'],
+    react: ['useState'],
+    'react-native': ['ScrollView', 'View'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Notice', 'pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/FormInput': ['FormInput'],
+    '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-attachment-image-add': ['useAttachmentImageAdd'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachments-ops-core': ['buildSaveUrlOp'],
+    '@/lib/proplus/attachments-screen-core': [
+      'applyAttachmentPatch', 'ATTACHMENT_BLOCK_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentAddControls', 'attachmentBlockParams', 'attachmentLimitView',
+      'checkAttachmentDraft', 'EMPTY_ATTACHMENT_DRAFT', 'parseAddMode', 'pinOpenedTripId', 'resolveAttachmentEdit', 'AttachmentAddMode', 'AttachmentDraft',
+    ],
+    '@/stores/trip-store': ['useTripStore'],
+  },
+  'src/app/proplus/attachments-detail.tsx': {
+    'expo-image': ['Image'],
+    'expo-router': ['router', 'useLocalSearchParams'],
+    react: ['useState'],
+    'react-native': ['Alert', 'ScrollView', 'View'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Notice', 'pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/GhostButton': ['GhostButton'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    '@/hooks/attachment-file-uri': ['attachmentFileUri'],
+    '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-open-attachment-url': ['useOpenAttachmentUrl'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachments-ops-core': ['buildRemoveAttachmentOp'],
+    '@/lib/proplus/attachments-screen-core': [
+      'ATTACHMENT_DELETE_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentOtherTripNotice', 'buildAttachmentDetail', 'pinOpenedTripId', 'resolveAttachmentEdit',
+      'AttachmentActions', 'AttachmentsWriteNotice',
+    ],
+    '@/lib/proplus/proplus-v2-core': ['Attachment'],
+    '@/stores/trip-store': ['useTripStore'],
+    '@/utils/format': ['formatDisplayNumberText'],
+  },
+  'src/hooks/use-attachment-image-add.ts': {
+    'expo-image-picker': ['launchImageLibraryAsync', 'ImagePickerOptions'],
+    'expo-router': ['router', 'useFocusEffect', 'useNavigation', 'Href'],
+    react: ['useCallback', 'useEffect', 'useRef', 'useState'],
+    '@/hooks/use-trip-reader': ['useTripReader'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachments-screen-core': ['runImageAdd'],
+    '@/lib/proplus/screen-flow-core': ['buildApplyFlowDeps', 'createBusyGate', 'createLeaveDeferral', 'resumeDeferredLeave', 'runApplyFlow', 'FlowTools'],
+    '@/stores/proplus-store': ['useProPlusStore'],
+  },
+  'src/hooks/use-open-attachment-url.ts': {
+    react: ['useCallback', 'useState'],
+    'react-native': ['Linking'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachments-screen-core': ['openHttpsUrl', 'openOutcomeMessage'],
+  },
+  'src/hooks/attachment-file-uri.ts': {
+    '@/lib/proplus/attachment-files': ['resolveAttachmentAbsPath'],
+    '@/lib/proplus/proplus-storage': ['proPlusPlatform'],
+  },
+  'src/hooks/use-history-memo-search.ts': {
+    'expo-sqlite': ['useSQLiteContext'],
+    react: ['useEffect', 'useMemo', 'useRef', 'useState'],
+    '@/db/queries/history-search': ['HISTORY_MEMO_LIMIT_DEFAULT', 'searchHistoryMemo'],
+    '@/lib/proplus/search-screen-core': ['createLatestGate', 'resolveHistorySearch', 'shouldSearchHistory', 'HistoryDone', 'HistorySearchState'],
+  },
+  'src/hooks/use-history-memo-search.web.ts': {
+    react: ['useEffect', 'useMemo', 'useRef', 'useState'],
+    '@/db/queries/history-search': ['HISTORY_MEMO_LIMIT_DEFAULT', 'selectHistoryMemoHits', 'HistoryMemoHit'],
+    '@/lib/proplus/proplus-search-core': ['searchNeedle'],
+    '@/lib/proplus/search-screen-core': ['createLatestGate', 'resolveHistorySearch', 'shouldSearchHistory', 'HistoryDone', 'HistorySearchState'],
+  },
+  // 予定・場所の編集（単位3）：画面と、端末の機能へ出る2つの hook（`EDIT_ALLOW_PATHS`）
+  'src/app/proplus/event-edit.tsx': {
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'Notice', 'pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/FormInput': ['FormInput'],
+    '@/components/ui/GhostButton': ['GhostButton'],
+    '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-event-calendar': ['useEventCalendar'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/device-services': ['deviceTimeZone'],
+    '@/lib/proplus/edit-screen-common-core': ['editOtherTripNotice', 'EDIT_WRITE_NOTICE_KEYS', 'pinOpenedTripId', 'EditWriteNotice'],
+    '@/lib/proplus/events-ops-core': ['buildRemoveEventOp', 'buildSaveEventOp'],
+    '@/lib/proplus/events-screen-core': ['applyEventDraftPatch', 'calendarAlertFor', 'duplicateParams', 'eventCalendarRequest', 'eventDuplicate', 'eventFormControls', 'eventLastTz', 'eventPlaceChoices', 'eventSaveWarnings', 'eventTripRange', 'GOOGLE_CALENDAR_FAILED_KEY', 'liveEventById', 'openEventDraft', 'resolveEventEdit', 'todayLocalDate', 'EventDraft'],
+    '@/lib/proplus/screen-flow-core': ['createTapGate'],
+    '@/lib/proplus/trip-events-core': ['EVENT_KIND_KEYS', 'EVENT_KINDS'],
+    '@/stores/trip-store': ['useTripStore'],
+    'expo-router': ['router', 'useLocalSearchParams'],
+    react: ['useRef', 'useState'],
+    'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
+  },
+  'src/app/proplus/place-edit.tsx': {
+    '@/components/proplus/map-canvas': ['MapCanvas'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'Notice', 'pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/FormInput': ['FormInput'],
+    '@/components/ui/GhostButton': ['GhostButton'],
+    '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-place-location': ['usePlaceLocation'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/hooks/use-trip-records': ['useTripRecords'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/edit-screen-common-core': ['editOtherTripNotice', 'EDIT_WRITE_NOTICE_KEYS', 'pinOpenedTripId', 'EditWriteNotice'],
+    '@/lib/proplus/places-ops-core': ['buildRemovePlaceOp', 'buildSavePlaceOp', 'buildToggleLinkOp'],
+    '@/lib/proplus/places-screen-core': ['applyPlaceDraftPatch', 'chosenCoord', 'coordNoteKey', 'linkRecordOf', 'livePlaceById', 'manualCoordPatch', 'openPlaceDraft', 'parsePlaceEntryParams', 'pickedCoordPatch', 'placeDraftPin', 'placeFormControls', 'placeLinkedHistoryIds', 'placeOtherPins', 'PLACE_RECORD_CHIPS_MAX', 'resolvePlaceEdit', 'PlaceDraft'],
+    '@/stores/trip-store': ['useTripStore'],
+    '@/utils/format': ['formatHomeAmount'],
+    'expo-router': ['useLocalSearchParams'],
+    react: ['useState'],
+    'react-native': ['Alert', 'ScrollView', 'View'],
+  },
+  'src/hooks/use-event-calendar.ts': {
+    '@/lib/proplus/device-services': ['addToDeviceCalendar', 'openExternalUrl'],
+    '@/lib/proplus/events-screen-core': ['CalendarOutcomeStatus'],
+    '@/lib/proplus/trip-events-core': ['CalendarPayload'],
+    react: ['useCallback'],
+  },
+  'src/hooks/use-place-location.ts': {
+    '@/lib/proplus/device-services': ['getCurrentLocation'],
+    '@/lib/proplus/places-screen-core': ['locationOutcome', 'LocationOutcome'],
+    react: ['useCallback'],
+  },
+};

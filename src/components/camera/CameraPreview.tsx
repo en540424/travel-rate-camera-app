@@ -5,6 +5,9 @@ import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import type { CurrencyCode } from '@/constants/currencies';
 import { useT } from '@/i18n';
+import type { LocalLanguageChoice } from '@/lib/trip-local-language-core';
+import type { TranslationPlan } from '@/lib/translation-plan-core';
+import type { ShownConversion } from '@/utils/conversion-display-core';
 
 export interface CameraPreviewProps {
   currency: CurrencyCode;
@@ -18,11 +21,16 @@ export interface CameraPreviewProps {
   active?: boolean;
   /** native版（iOS）でのみ使用するスマートカメラ設定。この版では無視する */
   smartCamera?: {
-    sourceLanguage: string;
-    targetLanguage: string;
+    plan: TranslationPlan | null;
+    supported: readonly string[] | null;
+    targetLanguage: string | null;
+    unsupportedTarget: string | null;
+    fallbackFrom: string | null;
+    localLanguage: LocalLanguageChoice | null;
+    onChooseLocalLanguage: (code: string) => void;
     enabled: boolean;
     onToggle: () => void;
-    conversionRate: number | null;
+    conversion: ShownConversion | null;
   } | null;
 }
 

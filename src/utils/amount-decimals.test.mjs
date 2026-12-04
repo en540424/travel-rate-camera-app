@@ -20,8 +20,15 @@ const { decimalsOf, roundMoney, formatMoney } = await import('./money-core.ts');
 const { deriveEntryAmounts, nativeHomeSaveValues } = await import('./save-values-core.ts');
 
 const CODES = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
+// GX-18 G1 commit A：桁区切りの形のエラーに `readings`（直し方の文に使う）が増えた。このファイルの期待値は
+// 結果の種類と値だけを見る（`readings` の中身は `decimal-input-gx18.test.mjs` が確かめる）
+const noReadings = (r) => {
+  if (r.ok) return r;
+  const { readings: _readings, ...rest } = r;
+  return rest;
+};
 const P = (text, maxFractionDigits, decimalSeparator = null) =>
-  parseNumberInput(text, { kind: 'amount', decimalSeparator, maxFractionDigits });
+  noReadings(parseNumberInput(text, { kind: 'amount', decimalSeparator, maxFractionDigits }));
 
 test('通貨の桁：USD・THB・EUR・GBP は2桁、JPY・KRW・TWD は0桁', () => {
   deepEqual(Object.fromEntries(CODES.map((c) => [c, decimalsOf(c)])), { USD: 2, KRW: 0, TWD: 0, THB: 2, EUR: 2, GBP: 2, JPY: 0 });
@@ -33,8 +40,9 @@ test('実機の再現：12.345 USD は保存へ流さない（丸めない）、
   deepEqual(P('12.3', 2), { ok: true, value: 12.3 });
   deepEqual(P('12.', 2), { ok: true, value: 12 });
   deepEqual(P('12', 2), { ok: true, value: 12 });
-  // 末尾の0は数えない
-  deepEqual(P('12.340', 2), { ok: true, value: 12.34 });
+  // 末尾の0は数えない。ただし「12.340」は桁区切りの形（前が1〜999・後がちょうど3桁）なので、金額欄では値にしない
+  // （GX-18 決め D16。今までは 12.34。`12.3400` のように桁区切りの形でない物は今までどおり 12.34）
+  deepEqual(P('12.340', 2), { ok: false, error: 'ambiguous' });
   deepEqual(P('12.3400', 2), { ok: true, value: 12.34 });
   deepEqual(P('12.0001', 2), { ok: false, error: 'tooManyDecimals', maxFractionDigits: 2 });
 });
@@ -128,7 +136,7 @@ test('桁の中の入力なら、保存する外貨額＝表示の額、円の�
 test('記録の編集：欄を触っていない時は桁を検査しない（過去の 12.345 の記録でメモ等の保存を止めない）', () => {
   // 画面は「元の文字列と同じなら上限を渡さない」
   deepEqual(parseEditAmountText('12.345', null).parsed, { ok: true, value: 12.345 });
-  deepEqual(parseEditAmountText('12.345', null, 2).parsed, { ok: false, error: 'tooManyDecimals', maxFractionDigits: 2 });
+  deepEqual(noReadings(parseEditAmountText('12.345', null, 2).parsed), { ok: false, error: 'tooManyDecimals', maxFractionDigits: 2 });
   equal(parseEditAmountText('12.345', null, 2).text, '');
   deepEqual(parseEditAmountText('12.34', null, 2), { parsed: { ok: true, value: 12.34 }, text: '12.34' });
 });

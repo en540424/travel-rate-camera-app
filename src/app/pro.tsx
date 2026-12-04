@@ -11,6 +11,7 @@ import { FREE_LIMITS } from '@/config/limits';
 import { usePurchases, useProPlanDetails } from '@/hooks/use-purchases';
 import { type MessageKey, type Params, type TypedTranslator, useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
+import { deviceOffsetMinutesAt, isoToLocalDateKey } from '@/utils/history-date-core';
 
 /** iOSの正規サブスクリプション管理画面を開く。CustomerInfo.managementURLが無ければApple既定URLへフォールバック。 */
 async function openSubscriptionManagement(managementURL: string | null, t: TypedTranslator) {
@@ -74,7 +75,7 @@ export default function ProScreen() {
   // Pro有効時：購入を促す画面ではなく、契約状態の確認・管理画面として表示する
   if (isPro) {
     const planLabel = planPeriod === 'monthly' ? t('plan.period.monthly') : planPeriod === 'annual' ? t('plan.period.annual') : null;
-    const expirationLabel = expirationDate ? expirationDate.split('T')[0] : null;
+    const expirationLabel = expirationDate ? isoToLocalDateKey(expirationDate, deviceOffsetMinutesAt) : null;
 
     return (
       <View style={styles.screen}>

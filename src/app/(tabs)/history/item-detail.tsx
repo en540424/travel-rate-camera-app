@@ -18,31 +18,32 @@ import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
-import { type TypedTranslator, useT } from '@/i18n';
+import { type AppLanguage, type TypedTranslator, useAppLanguage, useT } from '@/i18n';
+import { REGION_FORMAT } from '@/i18n/region-format';
+import { deviceOffsetMinutesAt, monthDayOfKey, recordClock, recordDateKey, relativeDay, toDateKey } from '@/utils/history-date-core';
+import { formatClockTime } from '@/utils/locale-date-core';
 import { isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { itemEditPathnameFor, itemExitPathFor } from '@/utils/item-route-core';
 import { recordRateSourceRowText } from '@/utils/rate-source-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 
 // `t` は画面の useT() から渡す（React Compiler のメモ化が言語の変化を見られるように。Fable 5.2 の監査 SF）
-function formatSavedAt(row: HistoryRow, t: TypedTranslator): string {
-  const iso = row.created_at.includes('T') ? row.created_at : `${row.created_at.replace(' ', 'T')}Z`;
-  const created = new Date(iso);
-  const time = `${String(created.getHours()).padStart(2, '0')}:${String(created.getMinutes()).padStart(2, '0')}`;
-  let basis = created;
-  if (row.entry_date) {
-    const [y, m, d] = row.entry_date.split('-').map(Number);
-    basis = new Date(y, m - 1, d);
-  }
-  const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const diff = Math.round((startOfDay(new Date()) - startOfDay(basis)) / 86_400_000);
-  if (diff === 0) return t('itemDetail.savedAt.today', { time });
-  if (diff === 1) return t('itemDetail.savedAt.yesterday', { time });
-  return t('itemDetail.savedAt.monthDay', { month: basis.getMonth() + 1, day: basis.getDate(), time });
+function formatSavedAt(row: HistoryRow, t: TypedTranslator, language: AppLanguage): string {
+  // 記録の日時の読み方は `history-date-core.ts` の1か所（GX-18 G4）
+  const { hours, minutes } = recordClock(row, deviceOffsetMinutesAt);
+  // 時刻の文字は `locale-date-core.ts` の `formatClockTime`（24時間は今の `HH:MM`・12時間は端末の設定のとき。G6）
+  const time = formatClockTime(hours, minutes, REGION_FORMAT.clock, language, t);
+  const dateKey = recordDateKey(row, deviceOffsetMinutesAt);
+  const rel = relativeDay(toDateKey(new Date()), dateKey);
+  if (rel === 'today') return t('itemDetail.savedAt.today', { time });
+  if (rel === 'yesterday') return t('itemDetail.savedAt.yesterday', { time });
+  const { month, day } = monthDayOfKey(dateKey);
+  return t('itemDetail.savedAt.monthDay', { month, day, time });
 }
 
 export default function ItemDetailScreen() {
   const t = useT();
+  const language = useAppLanguage();
   const rateLabels = useRateLabels();
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
@@ -259,7 +260,7 @@ export default function ItemDetailScreen() {
           <View style={styles.infoSep} />
           <View style={styles.infoRow}>
             <ThemedText style={styles.infoLabel}>{t('itemDetail.info.savedAt')}</ThemedText>
-            <ThemedText style={styles.infoValue}>{formatSavedAt(item, t)}</ThemedText>
+            <ThemedText style={styles.infoValue}>{formatSavedAt(item, t, language)}</ThemedText>
           </View>
         </View>
         {/* Pro+ の場所（この記録を買った・見た場所）。表示と画面の移動だけで、記録の保存・DB には触れない。本番は出ない（2026-12-02） */}

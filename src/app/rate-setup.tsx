@@ -5,19 +5,28 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
-import { CURRENCIES, getRateInputExampleForHome, rateSetupExampleAmounts } from '@/constants/currencies';
+import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature-flags';
+import { CURRENCIES, type CurrencyCode, getRateInputExampleForHome, isCurrencyCode, rateSetupExampleAmounts } from '@/constants/currencies';
 import { useRates } from '@/hooks/use-rates';
 import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
-import { formatHomeAmount, formatManualRate } from '@/utils/format';
+import { formatFixed2Amount, formatHomeAmount, formatManualRate, formatPlainAmount } from '@/utils/format';
 import { joinSymbolAndAmount } from '@/utils/money-core';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { rateFormatSource } from '@/utils/rate-source-core';
 import { useT } from '@/i18n';
-import { deviceDecimalSeparator, formatNumberForInput, parseNumberInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator } from '@/i18n/device-number-format';
+import { formatNumberForInput, localizeForInputField, localizeNumberText, parseNumberInput } from '@/utils/decimal-input';
+import { rateCheckPromptFor, shouldCheckRate } from '@/utils/rate-check-core';
 import { NumberInputError } from '@/components/number-input-error';
+
+/**
+ * 保存の前の「このレートで合っていますか」の確認（GX-18 G1b）は、多言語の公開フラグの後ろ。偽（今の本番）の間は確認を出さず、
+ * 保存の流れは今までと同じ。確認は値を直さない・保存を止めない（「このまま保存」で今までどおり保存する）
+ */
+const RATE_CHECK_ENABLED = SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW;
 
 export default function RateSetupScreen() {
   const { saveRate } = useRates();
@@ -34,9 +43,13 @@ export default function RateSetupScreen() {
   const c = CURRENCIES[currency];
 
   // 初期値は端末の小数点で書く（読み戻すと同じ値。小数点が分からない間は今の String と同じ文字列）
-  const [rate, setRate] = useState(
+  const [openedRateText] = useState(
     activeTrip && activeTrip.manual_rate > 0 ? formatNumberForInput(activeTrip.manual_rate, deviceDecimalSeparator()) : '',
   );
+  const [rate, setRate] = useState(openedRateText);
+  // 開いた時の通貨（この画面は通貨を切り替えない。旅行が差し替わった時だけ変わる）。レート欄と通貨が開いた時のままの間は、
+  // 保存済みのレートなので桁違いの確認（G1b）は出さない（trip-edit と同じ扱い）
+  const [openedCurrency] = useState<string>(currency);
 
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は保存しない。欄の下に理由を出す）
   const rateParse = parseNumberInput(rate, { kind: 'rate', decimalSeparator: deviceDecimalSeparator() });
@@ -44,6 +57,35 @@ export default function RateSetupScreen() {
   const validRate = isFinite(rateNum) && rateNum > 0;
   // 換算の例の額：JPY・KRW・TWD（0桁の今の3通貨）は今までどおり [1000, 5000]。レートの小さい 0桁の追加の通貨は大きい額（表の関数）
   const examples = rateSetupExampleAmounts(currency);
+
+  /** 保存のボタン。公開フラグが真の時だけ、レートが入力例と桁違いなら確認を出す（保存は止めない）。偽の間は handleSave をそのまま呼ぶ */
+  function handleSavePress() {
+    if (activeTrip && !isJpy && validRate && shouldCheckRate({ rateText: rate, openedRateText, currency, openedCurrency })) {
+      const prompt = rateCheckPromptFor<CurrencyCode>({
+        enabled: RATE_CHECK_ENABLED,
+        value: rateNum,
+        local: currency,
+        home: homeCurrency,
+        isKnownCurrency: isCurrencyCode,
+        exampleFor: getRateInputExampleForHome,
+      });
+      if (prompt) {
+        Alert.alert(
+          t('rateCheck.title'),
+          t('rateCheck.body', {
+            value: localizeNumberText(String(rateNum), deviceDecimalSeparator()),
+            example: localizeNumberText(prompt.example, deviceDecimalSeparator()),
+          }),
+          [
+            { text: t('rateCheck.fix'), style: 'cancel' },
+            { text: t('rateCheck.saveAnyway'), onPress: () => { void handleSave(); } },
+          ],
+        );
+        return;
+      }
+    }
+    return handleSave();
+  }
 
   async function handleSave() {
     if (!activeTrip || isJpy || !validRate) {
@@ -129,7 +171,7 @@ export default function RateSetupScreen() {
                     value={rate}
                     onChangeText={setRate}
                     keyboardType="decimal-pad"
-                    placeholder={t('trip.form.rate.example', { example: getRateInputExampleForHome(currency, homeCurrency) })}
+                    placeholder={t('trip.form.rate.example', { example: localizeForInputField(getRateInputExampleForHome(currency, homeCurrency), deviceDecimalSeparator()) })}
                     placeholderTextColor={color.faint2}
                     returnKeyType="done"
                   />
@@ -153,7 +195,7 @@ export default function RateSetupScreen() {
                 {examples.map((amt) => (
                   <View key={amt} style={styles.previewRow}>
                     <ThemedText style={styles.previewFrom}>
-                      {joinSymbolAndAmount(c, c.decimals > 0 ? amt.toFixed(2) : amt.toLocaleString())}
+                      {joinSymbolAndAmount(c, c.decimals > 0 ? formatFixed2Amount(amt) : formatPlainAmount(amt))}
                     </ThemedText>
                     <ThemedText style={styles.previewArrow}>→</ThemedText>
                     <ThemedText style={styles.previewTo}>
@@ -175,7 +217,7 @@ export default function RateSetupScreen() {
 
         <View style={styles.footer}>
           <Pressable
-            onPress={handleSave}
+            onPress={handleSavePress}
             disabled={!isJpy && !validRate}
             style={({ pressed }) => [
               styles.saveBtn,

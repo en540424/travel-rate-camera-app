@@ -17,7 +17,6 @@ const C = await import('./currencies.ts');
 const F = await import('../utils/format.ts');
 const M = await import('../utils/money-core.ts');
 const OCR = await import('../config/ocr-languages.ts');
-const TR = await import('../config/translation-languages.ts');
 const golden = JSON.parse(fs.readFileSync(new URL('./currencies-golden.json', import.meta.url), 'utf8'));
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 
@@ -189,15 +188,11 @@ test('OCR の言語：今の7通貨の値は変わらず、表に無い通貨は
   deepEqual(OCR.getOcrLanguagesForCurrency('CNY'), ['en-US']);
 });
 
-test('翻訳の元の言語：今の7通貨の値は変わらず、表に無い通貨は null（翻訳しない）', () => {
-  const expected = { USD: 'en', GBP: 'en', EUR: 'en', KRW: 'ko', TWD: 'zh-Hant', THB: 'th', JPY: null };
-  for (const c of SEVEN) equal(TR.getTranslationSourceLanguage(c), expected[c], c);
-  equal(TR.getTranslationSourceLanguage('XXX'), null);
-  equal(TR.getTranslationSourceLanguage('toString'), null);
-});
+// 翻訳の元の言語の表（旧い `translation-languages.ts`）は GX-09 U5 で消えた。
+// 7通貨の値の検査は `src/lib/translation-plan-core.test.mjs` の `LEGACY_JA_SOURCE` の試験へ移した。
 
-test('静的：国旗・OCR・翻訳の表は Partial（Record の網羅を要求しない）、カレンダーに国旗の写しが無い', () => {
-  for (const rel of ['./flags.ts', '../config/ocr-languages.ts', '../config/translation-languages.ts']) {
+test('静的：国旗・OCR の表は Partial（Record の網羅を要求しない）、カレンダーに国旗の写しが無い', () => {
+  for (const rel of ['./flags.ts', '../config/ocr-languages.ts']) {
     const src = read(rel);
     ok(/Partial<Record<CurrencyCode,/.test(src), `${rel} は Partial<Record<CurrencyCode, …>>`);
     ok(!/[^l]<?Record<CurrencyCode,/.test(src.replace(/Partial<Record<CurrencyCode,/g, '')), `${rel} に網羅の Record が残っている`);

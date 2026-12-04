@@ -206,11 +206,12 @@ test('静的（§2-5）：記号と数を直接つなぐ書き方が utils/forma
 });
 
 test('静的（§2-5）：6か所は joinSymbolAndAmount（または書式の関数）を通し、直さない所（入力欄の横の記号の札）はそのまま', () => {
+  // G3b（2026-12-04）：数の文字は書式の関数（formatPlainAmount・formatFixed2Amount・formatDisplayNumberText）を通る。つなぐのは今も joinSymbolAndAmount
   const must = [
-    ['../app/(tabs)/calendar/index.tsx', 'joinSymbolAndAmount(c, item.foreign_amount.toLocaleString())'],
-    ['../app/(tabs)/index.tsx', 'joinSymbolAndAmount(c, selectedPrice)'],
-    ['../app/(tabs)/index.tsx', "{isSelected ? '✓ ' : ''}{joinSymbolAndAmount(c, p)}"],
-    ['../app/rate-setup.tsx', 'joinSymbolAndAmount(c, c.decimals > 0 ? amt.toFixed(2) : amt.toLocaleString())'],
+    ['../app/(tabs)/calendar/index.tsx', 'joinSymbolAndAmount(c, formatPlainAmount(item.foreign_amount))'],
+    ['../app/(tabs)/index.tsx', 'joinSymbolAndAmount(c, formatDisplayNumberText(selectedPrice))'],
+    ['../app/(tabs)/index.tsx', "{isSelected ? '✓ ' : ''}{joinSymbolAndAmount(c, formatDisplayNumberText(p))}"],
+    ['../app/rate-setup.tsx', 'joinSymbolAndAmount(c, c.decimals > 0 ? formatFixed2Amount(amt) : formatPlainAmount(amt))'],
     ['../app/trip-create.tsx', "joinSymbolAndAmount(CURRENCIES[currency], '10')"],
   ];
   for (const [rel, text] of must) ok(read(rel).includes(text), `${rel}: ${text}`);

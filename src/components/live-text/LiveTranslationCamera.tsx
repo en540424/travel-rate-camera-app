@@ -49,12 +49,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { LiveTextScanner, type LiveTextScannerStatus } from '@/components/live-text/LiveTextScanner';
-import {
-  formatTranslationPrice,
-  type TranslationPriceConversion,
-} from '@/components/live-text/translation-price-format';
+import { formatTranslationPrice } from '@/components/live-text/translation-price-format';
 import { PrimaryButton } from '@/components/ui';
-import type { CurrencyCode } from '@/constants/currencies';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
 import { useLiveTextFrames, useSceneTranslationQueue } from '@/hooks/use-live-text-translation';
 import {
@@ -64,6 +60,8 @@ import {
 } from '@/lib/live-camera-zoom-core';
 import {
   buildTranslationPriceEntries,
+  excludeForeignCurrencyLines,
+  TRANSLATION_TAB_MARKER_OPTIONS,
   extractTranslationPrices,
   getVisionLanguagesForSource,
   orderLiveTranslationTexts,
@@ -80,8 +78,7 @@ import { useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
 import { useRateLabels } from '@/hooks/use-rate-labels';
-import { formatRate } from '@/utils/format';
-import { yenOnlyConversionEnabled } from '@/utils/home-currency-core';
+import { type ConversionText, type ShownConversion, conversionListTitle, formatConversionRateLine } from '@/utils/conversion-display-core';
 
 /** 認識の間隔(ms) */
 const LIVE_TRANSLATION_INTERVAL_MS = 800;
@@ -119,10 +116,8 @@ export type LiveTranslationCameraProps = {
   targetLanguage: string;
   /** シャッターで撮った写真（アプリのキャッシュ上の一時ファイル）を写真翻訳へ渡す */
   onCapture: (uri: string) => void;
-  /** 円換算に使う旅行の通貨・レート（国内・旅行なしはnull＝円換算を出さない） */
-  priceConversion: TranslationPriceConversion | null;
-  /** 旅行の基準通貨（旅行なしは 'JPY'）。円でない時は換算の行・額・レートの行を出さない（`yenOnlyConversionEnabled`） */
-  homeCurrency: CurrencyCode;
+  /** 換算の表示（`planConversionDisplay` が出すと決めた物。国内・旅行なしなどはnull＝換算の行・額・レートの行を出さない） */
+  conversion: ShownConversion | null;
 };
 
 type PriceRow = {
@@ -134,20 +129,17 @@ type PriceRow = {
   /** 訳した時の商品名の原文 */
   original: string | null;
   foreign: string;
-  /** 円換算。レート未設定ならnull */
-  jpy: string | null;
+  /** 基準通貨での換算の文（「約」付き・レート未設定は「レート未設定」の文） */
+  home: ConversionText;
 };
 
 export function LiveTranslationCamera({
   sourceLanguage,
   targetLanguage,
   onCapture,
-  priceConversion: tripPriceConversion,
-  homeCurrency,
+  conversion,
 }: LiveTranslationCameraProps) {
   const t = useT();
-  // 円換算（「約¥」の額・レートの行）は基準通貨が円の時だけ。渡された値が入っていても出さない（呼ぶ側の取りこぼしを止める）
-  const priceConversion = yenOnlyConversionEnabled(homeCurrency) ? tripPriceConversion : null;
   const rateLabels = useRateLabels();
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
@@ -220,10 +212,11 @@ export function LiveTranslationCamera({
     [frameSize, viewSize, hiddenBottom],
   );
   const priceEntries = useMemo(() => {
-    if (priceConversion == null || frameSize == null || onScreenRegion == null) return [];
-    const { currency } = priceConversion;
+    if (conversion == null || frameSize == null || onScreenRegion == null) return [];
+    const currency = conversion.local;
+    // 他の通貨の印のある行は、価格の行にも、近くの価格の品名の候補にもしない（組み立てる前に外す）
     return buildTranslationPriceEntries(
-      tracked,
+      excludeForeignCurrencyLines(tracked, currency, TRANSLATION_TAB_MARKER_OPTIONS),
       (text) => extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency)),
       {
         maxEntries: MAX_PRICE_ENTRIES,
@@ -233,7 +226,7 @@ export function LiveTranslationCamera({
         imageSize: frameSize,
       },
     );
-  }, [tracked, frameSize, onScreenRegion, priceConversion]);
+  }, [tracked, frameSize, onScreenRegion, conversion]);
 
   // 訳を重ねる範囲：枠のうち、下タブの下・下部の帯に隠れていない所。その中央に近い行から選ぶ。
   // 枠全体の中央で選ぶと、見えている範囲の下寄りの行ばかりになり、メニューの上の方の行が訳されなかった（2026-11-25）
@@ -307,21 +300,21 @@ export function LiveTranslationCamera({
   const rows = overlayEntries.map((entry) => ({ entry, translated: translate(entry.text) }));
 
   const priceRows: PriceRow[] =
-    priceConversion == null
+    conversion == null
       ? []
       : priceEntries.flatMap((entry) => {
           const translatedName = translate(entry.label);
           const hasTranslation = translatedName != null && translatedName !== entry.label;
           const description = entry.description != null ? (translate(entry.description) ?? entry.description) : null;
           return entry.amounts.map((amount, index) => {
-            const price = formatTranslationPrice(amount, priceConversion);
+            const price = formatTranslationPrice(amount, conversion, 'liveTranslation', t);
             return {
               id: `${entry.id}#${index}`,
               name: hasTranslation ? translatedName : entry.label,
               description,
               original: hasTranslation ? entry.label : null,
               foreign: price.foreign,
-              jpy: price.jpy,
+              home: price.home,
             };
           });
         });
@@ -534,8 +527,8 @@ export function LiveTranslationCamera({
                     <ThemedText style={styles.priceStripForeign} numberOfLines={1}>
                       {row.foreign}
                     </ThemedText>
-                    <ThemedText style={row.jpy != null ? styles.priceStripJpy : styles.priceStripNoRate} numberOfLines={1}>
-                      {row.jpy ?? t('converter.rateUnset')}
+                    <ThemedText style={row.home.resolved ? styles.priceStripJpy : styles.priceStripNoRate} numberOfLines={1}>
+                      {row.home.text}
                     </ThemedText>
                   </View>
                 ))}
@@ -565,11 +558,13 @@ export function LiveTranslationCamera({
       {captureFailed && <ThemedText style={styles.errorText}>{t('liveTranslation.captureFailed')}</ThemedText>}
 
       {/* 見えている価格と円換算（枠の中の帯に入りきらない分も含めて一覧で出す） */}
-      {priceConversion != null && priceRows.length > 0 && (
+      {conversion != null && priceRows.length > 0 && (
         <View style={styles.listCard}>
           <View style={styles.listTitleRow}>
-            <ThemedText style={styles.listTitle}>{t('liveTranslation.list.prices')}</ThemedText>
-            <ThemedText style={styles.listRate}>{formatRate(priceConversion.rate, priceConversion.currency, rateLabels)}</ThemedText>
+            <ThemedText style={styles.listTitle}>
+              {conversionListTitle(conversion, t)}
+            </ThemedText>
+            <ThemedText style={styles.listRate}>{formatConversionRateLine(conversion, rateLabels)}</ThemedText>
           </View>
           {priceRows.map((row, index) => (
             <View key={row.id} style={[styles.priceListRow, index > 0 && styles.listRowDivider]}>
@@ -590,8 +585,8 @@ export function LiveTranslationCamera({
               </View>
               <View style={styles.priceListAmount}>
                 <ThemedText style={styles.priceListForeign}>{row.foreign}</ThemedText>
-                <ThemedText style={row.jpy != null ? styles.priceListJpy : styles.priceListNoRate}>
-                  {row.jpy ?? t('converter.rateUnset')}
+                <ThemedText style={row.home.resolved ? styles.priceListJpy : styles.priceListNoRate}>
+                  {row.home.text}
                 </ThemedText>
               </View>
             </View>

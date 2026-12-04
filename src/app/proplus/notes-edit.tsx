@@ -7,8 +7,8 @@
  * - 削除を保存している間は、メモが一度「無い」状態になる。フォームを畳まず（`deleting`）、失敗した時に理由を出す
  * - 追加は、**開いた時の旅行**へ保存する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。他の旅行のメモを開いた時は、その旅行の名前を出す
  */
-import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useMemo, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
 import { AccessNotice, Chip, joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
@@ -18,9 +18,9 @@ import { GhostButton } from '@/components/ui/GhostButton';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
-import { useApplyFlow } from '@/hooks/use-apply-flow';
+import { useAllTripNames } from '@/hooks/use-all-trip-names';
+import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
-import { useTrips } from '@/hooks/use-trips';
 import { useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { buildRemoveOp, buildSaveOp } from '@/lib/proplus/notes-ops-core';
@@ -45,10 +45,11 @@ export default function NoteEditScreen() {
   // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行
   const [openedTripId, setOpenedTripId] = useState<number | null>(activeTripId);
   if (openedTripId === null && activeTripId !== null) setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));
-  // 削除を保存している間は、メモが一度「無い」状態になる（失敗すると戻る）。その間もフォームを畳まず、失敗の理由を残す
-  const [deleting, setDeleting] = useState(false);
+  // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間はメモが一度「無い」状態になるが、
+  // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す
+  const flow = useApplyFlow({ fallback: '/proplus/notes' });
   const state = resolveNoteEdit({
-    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, noteId: id ?? null, notes: data.notes, deleting,
+    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, noteId: id ?? null, notes: data.notes, deleting: flow.deleting,
   });
 
   switch (state.kind) {
@@ -61,6 +62,13 @@ export default function NoteEditScreen() {
     case 'upsell':
     case 'denied':
       return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
+    case 'writeBlocked':
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          <Notice tone="danger">{t(WRITE_NOTICE_KEYS[state.notice])}</Notice>
+        </ScrollView>
+      );
     case 'noTrip':
       return (
         <View style={pp.content}>
@@ -86,7 +94,7 @@ export default function NoteEditScreen() {
           editable={state.editable}
           actions={state.actions}
           notice={state.notice}
-          onDeleting={setDeleting}
+          flow={flow}
         />
       );
   }
@@ -101,16 +109,13 @@ type FormProps = {
   editable: boolean;
   actions: NoteActions;
   notice: NotesWriteNotice | null;
-  onDeleting: (v: boolean) => void;
+  flow: ApplyFlow;
 };
 
-function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, notice, onDeleting }: FormProps) {
+function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, notice, flow }: FormProps) {
   const t = useT();
-  const navigation = useNavigation();
   const access = useProPlusAccess();
-  const { data, apply } = useProPlusData();
-  const flow = useApplyFlow();
-  const { loadTrips } = useTrips();
+  const { data } = useProPlusData();
 
   // 開いた時の値（予定が消えて古い eventId が残っていれば、結びつけなしとして読む）。以後、メモの有無には依らない（削除の保存の間に一度「無い」になる）
   const [original] = useState<NoteDraft | null>(() => openNoteDraft(noteId, data.notes, data.events));
@@ -121,26 +126,13 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
   const controls = noteFormControls({ mode, editable, actions, busy: flow.busy, draft, original });
   const set = (patch: Partial<NoteDraft>) => setDraft((d) => applyDraftPatch(d, patch, controls.fieldsEditable));
 
-  // 他の旅行のメモを開いた時（id で直接）は、その旅行の名前を出す（名前を引けない〈アーカイブ済み〉時は名前なしの案内）
-  const [trips, setTrips] = useState<{ id: number; name: string }[]>([]);
-  const otherTrip = otherTripNotice({ formTripId: tripId, activeTripId, trips });
-  const needTripName = otherTrip !== null;
-  useEffect(() => {
-    if (!needTripName) return;
-    let alive = true;
-    loadTrips().then((rows) => alive && setTrips(rows.map((r) => ({ id: r.id, name: r.name })))).catch(() => undefined);
-    return () => { alive = false; };
-  }, [needTripName, loadTrips]);
-
-  function leave() {
-    // 一覧を経ずに直接開かれた時（この Stack の最初の画面）は、一覧へ置き換える
-    if (navigation.getState()?.index === 0) router.replace('/proplus/notes');
-    else router.back();
-  }
+  // 他の旅行のメモを開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
+  const otherTrip = otherTripNotice({ formTripId: tripId, activeTripId, trips: useAllTripNames(tripId !== activeTripId).trips });
 
   function save() {
     if (!controls.saveEnabled) return;
-    void flow.run(() => apply(buildSaveOp({ noteId, tripId, draft, events: data.events })), { leaveOnSuccess: true, onLeave: leave });
+    // 追加は、開いた時の旅行が保存の時にまだあるかを確かめる（無ければ別の旅行へ保存せず、理由を出して残る）
+    flow.run(buildSaveOp({ noteId, tripId, draft, events: data.events }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null });
   }
 
   function remove() {
@@ -151,16 +143,7 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
       attached > 0 ? t('proplus.notes.delete.bodyAttachments', { count: attached }) : t('proplus.notes.delete.body'),
       [
         { text: t('common.cancel'), style: 'cancel' },
-        {
-          text: t('common.delete'),
-          style: 'destructive',
-          onPress: () => void flow.run(() => apply(buildRemoveOp(noteId)), {
-            leaveOnSuccess: true,
-            onLeave: leave,
-            onStart: () => onDeleting(true),
-            onStay: () => onDeleting(false),
-          }),
-        },
+        { text: t('common.delete'), style: 'destructive', onPress: () => flow.run(buildRemoveOp(noteId), { leaveOnSuccess: true, intent: 'delete' }) },
       ],
     );
   }

@@ -4,136 +4,183 @@
  * - 地図で選んだ座標は `coordSource: 'manual'`（利用者が選んだ値。値の種類は増やさない＝保存の JSON・DB v8 の下書きに波及させない）
  * - 買い物マップの長押しから来た時は `lat`・`lng`、記録の詳細の「場所を登録」から来た時は `linkHistoryId`・`tripId` を受け取る
  * - 保存は「追加」「保存」を押した時だけ（長押しだけでは保存しない）
+ *
+ * 状態の決め・下書き・保存の入力は `lib/proplus/places-screen-core.ts`・`places-ops-core.ts`、結果から「戻る・残って理由を出す」と二重の押下・
+ * 「前面にある時だけ戻る」は `lib/proplus/screen-flow-core.ts`（`hooks/use-apply-flow.ts`）の純粋関数（メモ・リマインダー・添付と同じ型）。
+ * この画面は描くだけで、`access` は案内の部品へ渡すだけ・`apply` の結果（`.ok`）は読まない（静的テストで固定）。
+ * - 消えた場所の id を開くと「見つかりません」（追加フォームにしない）。他の旅行の場所を開いた時は、その旅行の名前を出す
+ * - 追加は、**開いた時の旅行**（記録の詳細から来た時は、その記録の旅行）へ保存する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）
+ * - 一覧（買い物マップ）を経ずに直接開かれた時（記録の詳細から）は、保存・削除の後に買い物マップへ置き換える（`useApplyFlow({ fallback: '/proplus/map' })`）。
+ *   買い物マップから開いた時は今までどおり戻る
  */
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
 import { MapCanvas } from '@/components/proplus/map-canvas';
-import type { MapPin } from '@/components/proplus/map-canvas.types';
-import { AccessNotice, Chip, pp } from '@/components/proplus/proplus-ui';
+import { AccessNotice, Chip, Notice, pp } from '@/components/proplus/proplus-ui';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { GhostButton } from '@/components/ui/GhostButton';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
+import { useAllTripNames } from '@/hooks/use-all-trip-names';
+import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
+import { usePlaceLocation } from '@/hooks/use-place-location';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useTripRecords } from '@/hooks/use-trip-records';
 import { useT } from '@/i18n';
-import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
-import { getCurrentLocation } from '@/lib/proplus/device-services';
-import { hasCoordinate, type CoordSource } from '@/lib/proplus/places-core';
-import { coordText, parsePickedCoord } from '@/lib/proplus/proplus-nav-core';
-import { proPlusOps } from '@/stores/proplus-store';
+import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, pinOpenedTripId, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
+import { buildRemovePlaceOp, buildSavePlaceOp, buildToggleLinkOp } from '@/lib/proplus/places-ops-core';
+import {
+  applyPlaceDraftPatch, chosenCoord, coordNoteKey, linkRecordOf, livePlaceById, manualCoordPatch, openPlaceDraft, parsePlaceEntryParams, pickedCoordPatch,
+  placeDraftPin, placeFormControls, placeLinkedHistoryIds, placeOtherPins, PLACE_RECORD_CHIPS_MAX, resolvePlaceEdit,
+  type PlaceDraft,
+} from '@/lib/proplus/places-screen-core';
 import { useTripStore } from '@/stores/trip-store';
 import { formatHomeAmount } from '@/utils/format';
+
+const KEYBOARD_BAR_ID = 'proplus-place-edit';
 
 /** データの読み込みが終わってからフォームを作る（読み込み前の空の値で初期化して、保存で上書きしないため） */
 export default function PlaceEditScreen() {
   const t = useT();
-  const { status } = useProPlusData();
-  if (status === 'idle' || status === 'loading') return <View style={pp.content}><ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText></View>;
-  return <PlaceEditForm />;
+  const access = useProPlusAccess();
+  const params = useLocalSearchParams<{ id?: string; lat?: string; lng?: string; linkHistoryId?: string; tripId?: string }>();
+  const entry = parsePlaceEntryParams(params);
+  const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
+  const activeTrip = useTripStore((s) => s.activeTrip);
+  const activeTripId = activeTrip?.id ?? null;
+  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行
+  const [openedTripId, setOpenedTripId] = useState<number | null>(activeTripId);
+  if (openedTripId === null && activeTripId !== null) setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));
+  // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間は場所が一度「無い」状態になるが、
+  // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す
+  const flow = useApplyFlow({ fallback: '/proplus/map' });
+  const state = resolvePlaceEdit({
+    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, linkTripId: entry.linkTripId, placeId: entry.id, places: data.places, deleting: flow.deleting,
+  });
+
+  switch (state.kind) {
+    case 'hidden':
+      return null;
+    case 'loading':
+      return <View style={pp.content}><ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText></View>;
+    case 'blocked':
+      return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} blocked={state.reason} /></ScrollView>;
+    case 'upsell':
+    case 'denied':
+      return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
+    case 'writeBlocked':
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          <Notice tone="danger">{t(EDIT_WRITE_NOTICE_KEYS[state.notice])}</Notice>
+        </ScrollView>
+      );
+    case 'notFound':
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          <Notice tone="danger">{t('proplus.place.error.notFound')}</Notice>
+        </ScrollView>
+      );
+    case 'form':
+      return (
+        <PlaceEditForm
+          key={entry.id ?? 'new'}
+          placeId={entry.id}
+          mode={state.mode}
+          tripId={state.tripId}
+          activeTripId={activeTripId}
+          picked={entry.picked}
+          linkHistoryId={entry.linkHistoryId}
+          editable={state.editable}
+          notice={state.notice}
+          flow={flow}
+        />
+      );
+  }
 }
 
-const KEYBOARD_BAR_ID = 'proplus-place-edit';
+type FormProps = {
+  placeId: string | null;
+  mode: 'create' | 'edit';
+  /** このフォームの場所の旅行（追加は記録の旅行 ?? 開いた時の旅行・編集はその場所自身の旅行。旅行の無い場所は null） */
+  tripId: number | null;
+  activeTripId: number | null;
+  /** 地図で選んだ地点（新しい場所だけ） */
+  picked: { lat: number; lng: number } | null;
+  /** 紐付ける記録（記録の詳細の「場所を登録」から来た時。新しい場所だけ） */
+  linkHistoryId: number | null;
+  editable: boolean;
+  notice: EditWriteNotice | null;
+  flow: ApplyFlow;
+};
 
-function PlaceEditForm() {
+function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistoryId, editable, notice, flow }: FormProps) {
   const t = useT();
-  const params = useLocalSearchParams<{ id?: string; lat?: string; lng?: string; linkHistoryId?: string; tripId?: string }>();
-  const id = params.id;
-  // 新しい場所だけ：地図で選んだ地点・紐付ける記録・その記録の旅行（既存の場所の座標・旅行は上書きしない）
-  const picked = id ? null : parsePickedCoord(params.lat, params.lng);
-  const linkHistoryId = !id && params.linkHistoryId != null && /^\d+$/.test(params.linkHistoryId) ? Number(params.linkHistoryId) : null;
-  const paramTripId = !id && params.tripId != null && /^\d+$/.test(params.tripId) ? Number(params.tripId) : null;
   const access = useProPlusAccess();
-  const { data, apply, blockedReason } = useProPlusData();
-  const activeTrip = useTripStore((s) => s.activeTrip);
-  const current = id ? data.places.find((p) => p.id === id && p.deletedAt === null) ?? null : null;
-  const editable = canEditProPlusData(access) && !blockedReason;
+  const { data } = useProPlusData();
+  const location = usePlaceLocation();
 
-  const [name, setName] = useState(current?.name ?? '');
-  const [memo, setMemo] = useState(current?.memo ?? '');
-  const [lat, setLat] = useState(current?.lat != null ? String(current.lat) : picked ? coordText(picked.lat) : '');
-  const [lng, setLng] = useState(current?.lng != null ? String(current.lng) : picked ? coordText(picked.lng) : '');
-  const [coordSource, setCoordSource] = useState<CoordSource | null>(current?.coordSource ?? (picked ? 'manual' : null));
-  const [pickedOnMap, setPickedOnMap] = useState(picked != null);
+  // 開いた時の値。以後、場所の有無には依らない（削除の保存の間に一度「無い」になる）
+  const [draft, setDraft] = useState<PlaceDraft>(() => openPlaceDraft(livePlaceById(data.places, placeId), picked));
+  const [pickedOnMap, setPickedOnMap] = useState(picked !== null);
   const [showManual, setShowManual] = useState(false);
   // 「現在地を入れる」の後に地図の表示範囲を作り直す（地図の initialRegion は最初の1回しか効かない）
   const [mapEpoch, setMapEpoch] = useState(0);
-  const [errors, setErrors] = useState<string[]>([]);
-  const [saving, setSaving] = useState(false);
+  const controls = placeFormControls({ mode, editable, busy: flow.busy });
+  const set = (patch: Partial<PlaceDraft>) => setDraft((d) => applyPlaceDraftPatch(d, patch, controls.fieldsEditable));
 
-  // 紐付けの候補：この場所の旅行（新規なら使用中の旅行）の記録
-  // 既存の場所は登録時の旅行のまま（旅行の無い場所を、編集で使用中の旅行へ付け替えない）
-  // 記録の詳細から来た時は、その記録の旅行（使用中の旅行と違うことがある）
-  const tripId = current ? current.tripId : paramTripId ?? activeTrip?.id ?? null;
-  const records = useTripRecords(tripId != null ? [tripId] : []);
-  const linked = new Set(data.links.filter((l) => l.placeId === current?.id).map((l) => l.historyId));
-  const linkRecord = linkHistoryId != null ? records.find((h) => h.id === linkHistoryId) ?? null : null;
+  // 紐付けの候補：この場所の旅行（新規なら開いた時の旅行）の記録。既存の場所は登録時の旅行のまま。記録の詳細から来た時は、その記録の旅行
+  const records = useTripRecords(tripId !== null ? [tripId] : []);
+  const linked = placeLinkedHistoryIds(data.links, placeId);
+  const linkRecord = linkRecordOf(records, linkHistoryId);
+  // 他の旅行の場所を開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
+  const otherTrip = editOtherTripNotice({
+    formTripId: mode === 'edit' ? tripId : null, activeTripId, trips: useAllTripNames(mode === 'edit' && tripId !== null && tripId !== activeTripId).trips,
+  });
 
   // 地図：今の座標（入力の文字列から読めた時だけ）と、同じ旅行のほかの場所（位置の目安）
-  const chosen = parsePickedCoord(lat, lng);
-  const otherPins: MapPin[] = data.places
-    .filter((p) => p.deletedAt === null && p.id !== current?.id && p.tripId === tripId && hasCoordinate(p))
-    .map((p) => ({ id: p.id, lat: p.lat as number, lng: p.lng as number, title: p.name, kind: 'place' }));
+  const chosen = chosenCoord(draft);
+  const otherPins = placeOtherPins(data.places, placeId, tripId);
 
   function pickOnMap(c: { lat: number; lng: number }) {
-    setLat(coordText(c.lat));
-    setLng(coordText(c.lng));
-    setCoordSource('manual');
+    set(pickedCoordPatch(c));
     setPickedOnMap(true);
   }
 
-  async function fillHere() {
-    const r = await getCurrentLocation();
-    if (r.status === 'ok') {
-      setLat(r.lat.toFixed(6));
-      setLng(r.lng.toFixed(6));
-      setCoordSource('device_gps');
-      setPickedOnMap(false);
-      setMapEpoch((n) => n + 1);
-    } else {
-      Alert.alert(r.status === 'denied' ? t('proplus.ui.location.denied.title') : t('proplus.ui.location.failed.title'), t('proplus.place.locationFailed.body'));
-    }
+  function fillHere() {
+    location.locate((outcome) => {
+      if (outcome.kind === 'found') {
+        set({ lat: outcome.lat.toFixed(6), lng: outcome.lng.toFixed(6), coordSource: 'device_gps' });
+        setPickedOnMap(false);
+        setMapEpoch((n) => n + 1);
+      } else {
+        Alert.alert(t(outcome.title), t(outcome.body));
+      }
+    });
   }
 
-  async function save() {
-    if (saving) return;
-    setSaving(true);
-    const input = { name, memo, lat, lng, coordSource: coordSource ?? 'manual', tripId };
-    const r = current
-      ? await apply((s, c) => proPlusOps.updatePlace(s, current.id, input, c))
-      : await apply((s, c) => {
-          // 追加と記録の紐付けは1回の保存で（片方だけ残らないように）
-          const added = proPlusOps.addPlace(s, input, c);
-          if (!added.ok || linkHistoryId == null) return added;
-          const link = proPlusOps.setRecordPlace(added.state, linkHistoryId, added.value.id, c);
-          return link.ok ? { ok: true as const, state: link.state, value: added.value } : link;
-        });
-    setSaving(false);
-    if (!r.ok) { setErrors(r.errors); return; }
-    router.back();
+  function save() {
+    if (!controls.saveEnabled) return;
+    // 追加は、開いた時の旅行（記録の旅行）が保存の時にまだあるかを確かめる（無ければ別の旅行へ保存せず、理由を出して残る）。追加と記録の紐付けは1回の保存で
+    flow.run(buildSavePlaceOp({ placeId, tripId, draft, linkHistoryId }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null });
   }
 
   function remove() {
-    if (!current) return;
+    if (placeId === null) return;
     Alert.alert(t('proplus.place.delete.title'), t('proplus.place.delete.body'), [
       { text: t('common.cancel'), style: 'cancel' },
-      {
-        text: t('common.delete'), style: 'destructive', onPress: async () => {
-          const r = await apply((s, c) => proPlusOps.deletePlace(s, current.id, c));
-          if (r.ok) router.back(); else setErrors(r.errors);
-        },
-      },
+      { text: t('common.delete'), style: 'destructive', onPress: () => flow.run(buildRemovePlaceOp(placeId), { leaveOnSuccess: true, intent: 'delete' }) },
     ]);
   }
 
-  async function toggleLink(historyId: number) {
-    if (!current) return;
-    const r = await apply((s, c) => proPlusOps.setRecordPlace(s, historyId, linked.has(historyId) ? null : current.id, c));
-    if (!r.ok) setErrors(r.errors);
+  function toggleLink(historyId: number) {
+    if (placeId === null || !controls.toggleLinkEnabled) return;
+    flow.run(buildToggleLinkOp({ placeId, historyId, linkedIds: linked }));
   }
 
   return (
@@ -145,14 +192,18 @@ function PlaceEditForm() {
       // キーボードで入力欄・保存のボタンが隠れないように（iOS）。下へ引くとキーボードが閉じる
       automaticallyAdjustKeyboardInsets
       keyboardDismissMode="interactive">
-      <AccessNotice access={access} blocked={blockedReason} />
+      <AccessNotice access={access} />
+      {notice !== null && <Notice tone="danger">{t(EDIT_WRITE_NOTICE_KEYS[notice])}</Notice>}
+      {otherTrip !== null && (
+        <Notice>{otherTrip.name !== null ? t('proplus.place.edit.otherTrip', { name: otherTrip.name }) : t('proplus.place.edit.otherTripUnknown')}</Notice>
+      )}
       {linkRecord && (
         <ThemedText style={pp.muted}>
           {t('proplus.place.linkFromRecord', { memo: linkRecord.memo || t('proplus.place.record.noMemo'), amount: formatHomeAmount(linkRecord.jpy_amount, linkRecord.home_currency) })}
         </ThemedText>
       )}
-      <FormInput label={t('proplus.place.name.label')} value={name} onChangeText={setName} editable={editable} placeholder={t('proplus.place.name.placeholder')} maxLength={60} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
-      <FormInput label={t('proplus.place.memo.label')} value={memo} onChangeText={setMemo} editable={editable} placeholder={t('proplus.place.memo.placeholder')} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      <FormInput label={t('proplus.place.name.label')} value={draft.name} onChangeText={(v) => set({ name: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.name.placeholder')} maxLength={60} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      <FormInput label={t('proplus.place.memo.label')} value={draft.memo} onChangeText={(v) => set({ memo: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.memo.placeholder')} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <ThemedText style={pp.h2}>{t('proplus.place.coord.heading')}</ThemedText>
       {/* 地図を長押しして位置を選ぶ（選んだ地点は青いピン）。保存は下の「追加」「保存」を押した時だけ */}
       <MapCanvas
@@ -161,39 +212,32 @@ function PlaceEditForm() {
         here={null}
         height={220}
         focus={chosen}
-        draftPin={chosen ? { ...chosen, title: name.trim() || t('proplus.map.draft.pin') } : null}
-        onLongPress={editable ? pickOnMap : undefined}
+        draftPin={placeDraftPin(chosen, draft.name, t('proplus.map.draft.pin'))}
+        onLongPress={controls.fieldsEditable ? pickOnMap : undefined}
       />
       <ThemedText style={pp.muted}>
-        {chosen
-          ? pickedOnMap
-            ? t('proplus.place.coord.fromMap')
-            : coordSource === 'device_gps'
-              ? t('proplus.place.coordFromDevice')
-              : t('proplus.place.coord.set')
-          : editable
-            ? t('proplus.place.coord.none')
-            : t('proplus.place.coord.noneReadOnly')}
+        {t(coordNoteKey({ chosen: chosen !== null, pickedOnMap, coordSource: draft.coordSource, editable: controls.fieldsEditable }))}
       </ThemedText>
-      {editable && <SecondaryButton title={t('proplus.place.fillHere')} onPress={fillHere} />}
+      {controls.showLocationTools && <SecondaryButton title={t('proplus.place.fillHere')} onPress={fillHere} />}
       {/* 緯度・経度の手入力は任意（通常は地図の長押しか現在地）。開いた時だけ出す */}
-      {editable && (
+      {controls.showLocationTools && (
         <GhostButton
           title={showManual ? t('proplus.place.manual.hide') : t('proplus.place.manual.show')}
           tone="primary"
           onPress={() => setShowManual((v) => !v)}
         />
       )}
-      {showManual && editable && (
+      {showManual && controls.showLocationTools && (
         <View style={pp.rowButtons}>
-          <FormInput label={t('proplus.place.lat.label')} value={lat} onChangeText={(v) => { setLat(v); setCoordSource('manual'); setPickedOnMap(false); }} editable={editable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
-          <FormInput label={t('proplus.place.lng.label')} value={lng} onChangeText={(v) => { setLng(v); setCoordSource('manual'); setPickedOnMap(false); }} editable={editable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+          <FormInput label={t('proplus.place.lat.label')} value={draft.lat} onChangeText={(v) => { set(manualCoordPatch('lat', v)); setPickedOnMap(false); }} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+          <FormInput label={t('proplus.place.lng.label')} value={draft.lng} onChangeText={(v) => { set(manualCoordPatch('lng', v)); setPickedOnMap(false); }} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
         </View>
       )}
-      {errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
-      {editable && <PrimaryButton title={current ? t('common.save') : t('proplus.ui.add')} onPress={save} loading={saving} />}
+      {/* 保存・削除・紐付けに失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
+      {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+      {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={save} loading={flow.busy} disabled={!controls.saveEnabled} />}
 
-      {current && (
+      {controls.showRecords && (
         <>
           <ThemedText style={pp.h2}>{t('proplus.place.records.heading')}</ThemedText>
           <ThemedText style={pp.muted}>{t('proplus.place.records.help')}</ThemedText>
@@ -201,7 +245,7 @@ function PlaceEditForm() {
             <ThemedText style={pp.muted}>{t('proplus.place.records.empty')}</ThemedText>
           ) : (
             <View style={pp.chips}>
-              {records.slice(0, 60).map((h) => (
+              {records.slice(0, PLACE_RECORD_CHIPS_MAX).map((h) => (
                 <Chip
                   key={h.id}
                   label={t('proplus.place.record.label', {
@@ -210,12 +254,12 @@ function PlaceEditForm() {
                     amount: formatHomeAmount(h.jpy_amount, h.home_currency),
                   })}
                   selected={linked.has(h.id)}
-                  onPress={() => editable && toggleLink(h.id)}
+                  onPress={() => toggleLink(h.id)}
                 />
               ))}
             </View>
           )}
-          {editable && <GhostButton title={t('proplus.place.delete.button')} tone="danger" onPress={remove} />}
+          {controls.showDelete && <GhostButton title={t('proplus.place.delete.button')} tone="danger" disabled={!controls.deleteEnabled} onPress={remove} />}
         </>
       )}
     </ScrollView>

@@ -109,7 +109,7 @@ const ALLOWED_STATEMENTS = new Map([
     'const savedRateText = formatNumberForInput(trip.manual_rate, deviceDecimalSeparator());',
   ]],
   ['app/rate-setup.tsx', [
-    "const [rate, setRate] = useState(activeTrip && activeTrip.manual_rate > 0 ? formatNumberForInput(activeTrip.manual_rate, deviceDecimalSeparator()) : '');",
+    "const [openedRateText] = useState(activeTrip && activeTrip.manual_rate > 0 ? formatNumberForInput(activeTrip.manual_rate, deviceDecimalSeparator()) : '');",
   ]],
 ]);
 
@@ -121,6 +121,7 @@ const ALLOWED_FILES = new Map([
   ['db/queries/trip-auto-rate.ts', '自動のレートの行の更新（manual_rate=0 の条件・手動へ切り替える時の値）'],
   ['hooks/use-trips.ts', '旅行の行の読み書き（Web）'],
   ['hooks/use-all-history.web.ts', '旅行の行を localStorage から読んで型に合わせる（Web の読み込み）'],
+  ['hooks/use-active-trip-reader.ts', '旅行の行を localStorage から読んで型に合わせる（Web の読み込み・読むだけ）'],
 ]);
 
 function srcFiles(dir, out = []) {

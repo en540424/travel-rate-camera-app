@@ -10,7 +10,15 @@ import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
 import { useT } from '@/i18n';
-import { buildCsvFilename, buildHistoryCsv, csvLabelsFromTranslator, withUtf8Bom } from '@/lib/csv-export-core';
+import { REGION_FORMAT, REGIONAL_FORMATS } from '@/i18n/region-format';
+import {
+  buildCsvFilename,
+  buildHistoryCsv,
+  type CsvFormat,
+  csvLabelsFromTranslator,
+  withUtf8Bom,
+} from '@/lib/csv-export-core';
+import { createCsvFormatChoice } from '@/lib/csv-format-preference';
 import { shareCsv, type CsvShareResult } from '@/lib/csv-export-service';
 import { color, radius, shadow } from '@/theme/tokens';
 import { roundInHomeCurrency } from '@/utils/home-currency-core';
@@ -39,12 +47,16 @@ export default function DataManagementScreen() {
   const isPro = useIsPro();
   const [tripCount, setTripCount] = useState(0);
   const [isExporting, setIsExporting] = useState(false);
+  // CSV の形式（G7）。公開フラグが偽の間は選びを出さず・kv を読まず・待たず、いつも comma（今のバイト）
+  const [csvChoice] = useState(() => createCsvFormatChoice(REGIONAL_FORMATS, REGION_FORMAT.separators.decimal));
+  const [csvFormat, setCsvFormat] = useState<CsvFormat>(() => csvChoice.current());
 
   useFocusEffect(
     useCallback(() => {
       reload();
       loadTrips().then((list) => setTripCount(list.length)).catch(() => {});
-    }, [loadTrips, reload]),
+      if (REGIONAL_FORMATS) void csvChoice.load().then(() => setCsvFormat(csvChoice.current()));
+    }, [csvChoice, loadTrips, reload]),
   );
 
   // 件数は表示用の最新500件（`history`）ではなく、DB集計の全件（`budgetTotals`）から出す。
@@ -114,6 +126,12 @@ export default function DataManagementScreen() {
     void runCsvExport();
   }
 
+  /** CSV の形式を選ぶ（公開フラグが真の時だけ呼ばれる。保存は端末の kv に1つ） */
+  function chooseCsvFormat(format: CsvFormat) {
+    csvChoice.choose(format);
+    setCsvFormat(csvChoice.current());
+  }
+
   /** 実際の書き出し・共有。件数の確認は`handleExportCsv`側で済ませてから呼ぶ */
   async function runCsvExport() {
     if (activeTrip == null) return;
@@ -123,6 +141,8 @@ export default function DataManagementScreen() {
       // CSV の組み立て・共有の失敗（基準通貨の配線漏れの throw を含む）は「書き出せませんでした」へ流す
       // （未処理の Promise にして、利用者に何も出ないまま終わらせない。GX-06 段階 c-3）
       let result: CsvShareResult;
+      // 形式：フラグが偽なら待たずに comma。真なら、選びの読み込みが終わっていなければ終わりを待ってから決める（読みは失敗しても例外にならない）
+      const format = REGIONAL_FORMATS ? await csvChoice.formatForExport() : csvChoice.current();
       try {
         const csv = withUtf8Bom(
           buildHistoryCsv(
@@ -147,6 +167,7 @@ export default function DataManagementScreen() {
               categoryLabelOf: (slug) => t(categoryLabelKey(slug)),
               ...csvLabelsFromTranslator(t),
               roundInHome: roundInHomeCurrency,
+              format,
             },
           ),
         );
@@ -232,6 +253,25 @@ export default function DataManagementScreen() {
           </SettingSection>
         )}
 
+        {/* CSV の形式（G7）。公開フラグが真の時だけ出す（偽の時は選びも kv の読み書きも無い＝今と同じ） */}
+        {REGIONAL_FORMATS && SHOW_PRO && Platform.OS !== 'web' && (
+          <View>
+            <SettingSection title={t('dataManagement.csvFormat.title')}>
+              <SettingRow
+                label={t('dataManagement.csvFormat.comma')}
+                value={csvFormat === 'comma' ? '✓' : undefined}
+                onPress={() => chooseCsvFormat('comma')}
+              />
+              <SettingRow
+                label={t('dataManagement.csvFormat.semicolon')}
+                value={csvFormat === 'semicolon' ? '✓' : undefined}
+                onPress={() => chooseCsvFormat('semicolon')}
+              />
+            </SettingSection>
+            <ThemedText style={styles.csvHint}>{t('dataManagement.csvFormat.hint')}</ThemedText>
+          </View>
+        )}
+
         {/* 危険な操作 */}
         <SettingSection title={t('dataManagement.section.danger')}>
           <SettingRow
@@ -307,6 +347,14 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: color.body,
     lineHeight: 20,
+  },
+  csvHint: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: color.muted,
+    lineHeight: 18,
+    paddingHorizontal: 4,
+    paddingTop: 6,
   },
   footerHint: {
     fontSize: 14,

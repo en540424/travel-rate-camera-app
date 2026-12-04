@@ -282,7 +282,7 @@ test('静的：呼び手は extract-prices から門を通る入口（と extrac
     // 再 export で門の外へ抜けない
     equal(/export\s*(?:\*|\{[^}]*\})\s*from\s*['"][^'"]*extract-prices['"]/.test(code), false, `${rel(f)} の再 export`);
   }
-  equal(importers, 7, '価格の解析を import しているのは7ファイル（6つの呼び手 + ocr-fail-view.ts が ocrPriceReadingEnabled だけを import する）');
+  equal(importers, 8, '価格の解析を import しているのは8ファイル（6つの呼び手 + ocr-fail-view.ts・translation-plan-core.ts が ocrPriceReadingEnabled だけを import する）');
 });
 
 // ── 4. メインカメラの案内 ───────────────────────────────────────────────
@@ -307,7 +307,8 @@ test('画面：メインカメラは、読み取りに使った通貨（ocrResul
   const code = stripComments(readSrc('app/(tabs)/index.tsx'));
   // 読み取りに使った通貨を結果に持たせる：抽出に渡した値と結果に入れる値が同じ（readCurrency）
   ok(/const readCurrency = currencyForDisplay;/.test(code));
-  ok(/prices: extractPriceCandidates\(raw, readCurrency\),/.test(code));
+  // U1b（GX-09）：旅行の現地通貨ではありえない通貨の印のある行は、抽出に渡す前に空白にする（読み取りに使った通貨は同じ readCurrency）
+  ok(/prices: extractPriceCandidates\(blankForeignCurrencyLines\(raw, readCurrency\), readCurrency\),/.test(code));
   ok(/currency: readCurrency,/.test(code));
   ok((code.match(/currency: CurrencyCode\b/g) ?? []).length >= 2, 'ocrResult と候補の型に currency がある');
   // 案内の文とボタンの条件は、描くたびの currencyForDisplay ではなく ocrResult.currency

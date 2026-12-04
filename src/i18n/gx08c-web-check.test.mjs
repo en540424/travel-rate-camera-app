@@ -215,6 +215,19 @@ test('レート：画面・部品の呼び出しはすべて表示言語の文�
       }
       checked++;
     }
+    // 旅行一覧・切り替えの短いレートは `tripShortRateText(trip, now, labels)`（W-07）を通る。`labels` は省略できる引数なので、3番目に rateLabels を渡していることも見る
+    for (const m of src.matchAll(/\btripShortRateText\(/g)) {
+      let i = m.index + m[0].length;
+      let depth = 1;
+      while (depth > 0 && i < src.length) {
+        if (src[i] === '(') depth++;
+        else if (src[i] === ')') depth--;
+        i++;
+      }
+      const list = splitTopLevelArgs(src.slice(m.index + m[0].length, i - 1));
+      ok(list.length >= 3 && /^rateLabels$/.test(list[2].trim()), `${f}: tripShortRateText の3番目の引数は rateLabels（${list.join(',')}）`);
+      checked++;
+    }
   }
   ok(checked >= 20, `呼び出しを見つけられていない（${checked}）`);
 });

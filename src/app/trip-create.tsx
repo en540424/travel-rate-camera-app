@@ -6,7 +6,8 @@ import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import type { CurrencyCode } from '@/constants/currencies';
-import { CURRENCIES, getRateInputExampleForHome } from '@/constants/currencies';
+import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature-flags';
+import { CURRENCIES, getRateInputExampleForHome, isCurrencyCode } from '@/constants/currencies';
 import { popularCurrencyCodes, pushRecentCurrency, requestCurrencyPick, tryBeginPick } from '@/lib/currency-picker-core';
 import { getRecentCurrencies } from '@/lib/currency-recent';
 import { saveHomeCurrency } from '@/lib/home-currency-default';
@@ -24,7 +25,9 @@ import { color, radius, shadow } from '@/theme/tokens';
 import { formatHomeAmount, homeSymbol } from '@/utils/format';
 import { joinSymbolAndAmount, roundMoney } from '@/utils/money-core';
 import { canCreateTrip, isDomesticNewTrip } from '@/utils/trip-create-core';
-import { deviceDecimalSeparator, parseBudgetInput, parseNumberInput } from '@/utils/decimal-input';
+import { deviceDecimalSeparator } from '@/i18n/device-number-format';
+import { localizeForInputField, localizeNumberText, parseBudgetInput, parseNumberInput } from '@/utils/decimal-input';
+import { rateCheckPromptFor } from '@/utils/rate-check-core';
 import { rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
 import { hasNumberInputError, NumberInputError } from '@/components/number-input-error';
 import { useT } from '@/i18n';
@@ -36,6 +39,12 @@ function todayStr(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+
+/**
+ * 保存の前の「このレートで合っていますか」の確認（GX-18 G1b）は、多言語の公開フラグの後ろ。偽（今の本番）の間は確認を出さず、
+ * 保存の流れは今までと同じ。確認は値を直さない・保存を止めない（「このまま保存」で今までどおり保存する）
+ */
+const RATE_CHECK_ENABLED = SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW;
 
 export default function TripCreateScreen() {
   const { activeTrip, createTrip, endCurrentAndCreateTrip, editTrip, hasAnyTripData } = useTrips();
@@ -181,7 +190,7 @@ export default function TripCreateScreen() {
    * 旅行を作成する。`endCurrent`がtrueなら、無料版の「記録中の旅行は1件まで」シートで終了を確認した後の経路で、
    * 今の記録中の旅行を終了（アーカイブ）してから作成する（入力した内容はそのまま使う）。
    */
-  async function handleCreate(endCurrent = false) {
+  async function handleCreate(endCurrent = false, rateConfirmed = false) {
     if (creatingRef.current) return; // 連打：2回目以降は何もしない
     const nm = name.trim();
     if (!nm) return;
@@ -195,6 +204,32 @@ export default function TripCreateScreen() {
 
     const dates = validateDates();
     if (dates == null) return;
+
+    // レートが入力例と桁違いなら、作成の前に確認（G1b。公開フラグの後ろ。値は直さない・作成は止めない）
+    if (!rateConfirmed && !domestic) {
+      const prompt = rateCheckPromptFor<CurrencyCode>({
+        enabled: RATE_CHECK_ENABLED,
+        value: r,
+        local: cur,
+        home,
+        isKnownCurrency: isCurrencyCode,
+        exampleFor: getRateInputExampleForHome,
+      });
+      if (prompt) {
+        Alert.alert(
+          t('rateCheck.title'),
+          t('rateCheck.body', {
+            value: localizeNumberText(String(r), deviceDecimalSeparator()),
+            example: localizeNumberText(prompt.example, deviceDecimalSeparator()),
+          }),
+          [
+            { text: t('rateCheck.fix'), style: 'cancel' },
+            { text: t('rateCheck.saveAnyway'), onPress: () => { void handleCreate(endCurrent, true); } },
+          ],
+        );
+        return;
+      }
+    }
 
     creatingRef.current = true;
     setIsCreating(true);
@@ -305,7 +340,7 @@ export default function TripCreateScreen() {
                 value={rate}
                 onChangeText={setRate}
                 // 通貨ごとの桁感に合わせた入力例。実勢レートではないため「例」と明示する
-                placeholder={t('trip.form.rate.example', { example: getRateInputExampleForHome(currency, home) })}
+                placeholder={t('trip.form.rate.example', { example: localizeForInputField(getRateInputExampleForHome(currency, home), deviceDecimalSeparator()) })}
                 placeholderTextColor={color.faint2}
                 keyboardType="decimal-pad"
               />
@@ -405,7 +440,7 @@ export default function TripCreateScreen() {
         onClose={() => setShowTripLimitSheet(false)}
         onUpgrade={() => { setShowTripLimitSheet(false); router.push('/pro'); }}
         currentTripName={activeTrip?.name}
-        onEndCurrent={() => { setShowTripLimitSheet(false); void handleCreate(true); }}
+        onEndCurrent={() => { setShowTripLimitSheet(false); void handleCreate(true, true); }}
         endCurrentLabel={t('tripCreate.limit.endCurrent')}
         confirmEndLabel={t('tripCreate.limit.confirmEnd')}
       />

@@ -231,7 +231,7 @@ const adversary = (stmts) => ({
 
 const RUNS = Number(process.env.V8_INTERLEAVE_RUNS ?? 1000);
 
-test('N-2：3者以上の移行（別の db の物が同じ接続を共有）・他の処理の BEGIN→ROLLBACK／COMMIT を、乱数の順（種つき）で重ねる：最後に版 8 で列が欠けても、次の起動で必ず直る（直らない0件・既存の値の変化0件）', { timeout: TEST_TIMEOUT_MS }, async () => {
+test('N-2：3者以上の移行（別の db の物が同じ接続を共有）・他の処理の BEGIN→ROLLBACK／COMMIT を、乱数の順（種つき）で重ねる：最後に版 8 で列が欠けても、次の起動で必ず直る（直らない0件・既存の値の変化0件）', { timeout: TEST_TIMEOUT_MS }, async (t) => {
   const scenarios = [
     ['A+B+B2', () => [{ name: 'A', ...mig() }, { name: 'B', ...mig() }, { name: 'B2', ...mig() }]],
     ['A+C（C＝別の処理の BEGIN→ROLLBACK を2回）', () => [{ name: 'A', ...mig() }, { name: 'C', ...adversary(['BEGIN', 'ROLLBACK', 'BEGIN', 'ROLLBACK']) }]],
@@ -253,7 +253,7 @@ test('N-2：3者以上の移行（別の db の物が同じ接続を共有）・
       });
     }
   }
-  console.log(`# N-2 乱数の順：${JSON.stringify(stats)}`);
+  t.diagnostic(`N-2 乱数の順：${JSON.stringify(stats)}`);
   deepEqual(failures, []);
   for (const s of Object.values(stats)) {
     equal(s.次の起動で直らなかった, 0);
@@ -262,7 +262,7 @@ test('N-2：3者以上の移行（別の db の物が同じ接続を共有）・
   }
 });
 
-test('N-2：1本の移行の、どの文の直前にも、生の ROLLBACK／BEGIN／COMMIT を1つ・2つ（全部の組）流し、その後に落ちる点も全部試す：最後に版 8 で列が欠けた DB（「版 8 を書いた直後の落ち」を含む）は、次の起動で必ず直る', { timeout: TEST_TIMEOUT_MS }, async () => {
+test('N-2：1本の移行の、どの文の直前にも、生の ROLLBACK／BEGIN／COMMIT を1つ・2つ（全部の組）流し、その後に落ちる点も全部試す：最後に版 8 で列が欠けた DB（「版 8 を書いた直後の落ち」を含む）は、次の起動で必ず直る', { timeout: TEST_TIMEOUT_MS }, async (t) => {
   const scn = '注入＋落ちる（A 1本）';
   // A の文の数
   let total = 0;
@@ -293,7 +293,7 @@ test('N-2：1本の移行の、どの文の直前にも、生の ROLLBACK／BEGI
       }
     }
   }
-  console.log(`# N-2 注入と落ちる：${JSON.stringify(stats[scn])}（A の文の数 ${total}）`);
+  t.diagnostic(`N-2 注入と落ちる：${JSON.stringify(stats[scn])}（A の文の数 ${total}）`);
   deepEqual(failures, []);
   equal(stats[scn].次の起動で直らなかった, 0);
   equal(stats[scn].既存の値が変わった, 0);

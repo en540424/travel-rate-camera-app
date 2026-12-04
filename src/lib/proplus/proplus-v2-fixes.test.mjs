@@ -536,8 +536,14 @@ test('9：絵文字（UTF-16 で2つ分）を上限ちょうどまで入れら�
   assert.equal(Attachments.addAttachment(s, { ...url, title: rep(80), url: 'https://x.example/' }, c).ok, true);
   assert.deepEqual(codes(Attachments.addAttachment(s, { ...url, title: rep(81), url: 'https://x.example/' }, c)), ['attachment.titleTooLong']);
   const prefix = 'https://x.example/';
-  assert.equal(Attachments.isHttpsUrl(prefix + rep(Limits.attachmentUrlMax - prefix.length)), true, 'URL もコードポイントで 2048');
-  assert.equal(Attachments.isHttpsUrl(prefix + rep(Limits.attachmentUrlMax - prefix.length + 1)), false);
+  // URL の上限は、直した後の値（`href`）で見る（W-17 の続き・単位 1）。絵文字は href では %F0%9F%98%80（12 文字）になるので、元の文字数では数えない
+  const asciiRep = (n) => 'a'.repeat(n);
+  assert.equal(Attachments.isHttpsUrl(prefix + asciiRep(Limits.attachmentUrlMax - prefix.length)), true, 'URL は href の長さで 2048');
+  assert.equal(Attachments.isHttpsUrl(prefix + asciiRep(Limits.attachmentUrlMax - prefix.length + 1)), false);
+  const emojiHref = (n) => Attachments.normalizeHttpsUrl(prefix + rep(n));
+  const fit = Math.floor((Limits.attachmentUrlMax - prefix.length) / 12);
+  assert.equal(emojiHref(fit)?.length, prefix.length + fit * 12, '絵文字は href で 12 文字');
+  assert.equal(emojiHref(fit + 1), null, '直した後の長さが上限を超えれば断る');
   // 結合文字・ZWJ の絵文字は構成要素ごとに数える（見た目の1文字では数えない）
   assert.deepEqual(codes(Notes.addNote(s, { tripId: 1, title: '👨‍👩‍👧'.repeat(20) }, c)), ['note.titleTooLong'], '👨‍👩‍👧 は5コードポイント');
   // 巨大な文字列は数えずに拒む

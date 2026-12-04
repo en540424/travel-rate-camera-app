@@ -1,0 +1,218 @@
+/**
+ * PP-01 場所の編集の画面（`app/proplus/place-edit.tsx`）の純粋関数（React・expo・辞書の値に依らない。`node --test` で検証）。
+ * メモ・リマインダー・添付の編集の画面（`notes-screen-core.ts` など）と同じ「操作の流れ」の型（`useApplyFlow`）に乗せるための、状態の決め・下書き・入力の組み立て。
+ *
+ * 今までの画面（`apply` を直接呼ぶ）からの変更点は2つだけ：
+ * - **消えた id（削除済み・古い検索結果）を開くと `notFound`**（今までは「新しい場所の追加フォーム」になっていた）
+ * - 追加は**開いた時の旅行**（記録の詳細から来た時は、その記録の旅行）へ保存する。他の旅行の場所を id で直接開いた時は、その旅行の名前を出す
+ * 場所の保存・削除・紐付け・値（`places-core`・engine・保存の形）は今までと同じ。入力の組み立て（`placeFormInput`）は今までの画面の式のまま
+ * （`places-screen-core.test.mjs` が、昔の式を写して同じ結果になることを確かめる）。
+ *
+ * **旅行が無くても場所は追加できる**（今までと同じ。`Place.tripId` は null を許す）。予定・メモと違い、旅行を選ぶ案内（`noTrip`）で止めない
+ */
+import type { MapPin } from '@/components/proplus/map-canvas.types';
+
+import { resolveEditGate, type EditWriteNotice } from './edit-screen-common-core';
+import { hasCoordinate, type CoordSource, type Place, type PlaceInput, type RecordPlaceLink } from './places-core';
+import type { ProPlusAccess } from './proplus-access-core';
+import { coordText, parsePickedCoord } from './proplus-nav-core';
+import { isLive, type ProPlusBlockedReason, type ProPlusLoadStatus } from './proplus-v2-core';
+import type { MessageKey } from '@/i18n';
+
+// ─── 入口の引数（URL で受ける） ───────────────────────────────────────────────────────
+
+export type PlaceEntryParams = {
+  /** 開く場所の id（無ければ追加） */
+  id: string | null;
+  /** 地図で選んだ地点（買い物マップの長押し）。新しい場所だけ */
+  picked: { lat: number; lng: number } | null;
+  /** 場所を紐付ける記録（記録の詳細の「場所を登録」から）。新しい場所だけ */
+  linkHistoryId: number | null;
+  /** その記録の旅行（使用中の旅行と違うことがある）。新しい場所だけ */
+  linkTripId: number | null;
+};
+
+/** URL の引数を読む。**新しい場所だけ**：地図で選んだ地点・紐付ける記録・その記録の旅行（既存の場所の座標・旅行は上書きしない） */
+export function parsePlaceEntryParams(params: { id?: string; lat?: string; lng?: string; linkHistoryId?: string; tripId?: string }): PlaceEntryParams {
+  const id = params.id ?? null;
+  const isNew = !id;
+  return {
+    id,
+    picked: isNew ? parsePickedCoord(params.lat, params.lng) : null,
+    linkHistoryId: isNew && params.linkHistoryId != null && /^\d+$/.test(params.linkHistoryId) ? Number(params.linkHistoryId) : null,
+    linkTripId: isNew && params.tripId != null && /^\d+$/.test(params.tripId) ? Number(params.tripId) : null,
+  };
+}
+
+// ─── 画面の状態 ────────────────────────────────────────────────────────────────────
+
+export type PlaceEditState =
+  | { kind: 'hidden' } | { kind: 'loading' } | { kind: 'blocked'; reason: ProPlusBlockedReason } | { kind: 'upsell' }
+  /** `id` を渡した時に場所が無い（削除された・別の端末で消えた）。空の追加フォームにしない */
+  | { kind: 'notFound' }
+  /** 見るだけの利用者が追加の画面を直接開いた（ディープリンク）。フォームを出さず、閲覧のみの案内だけ */
+  | { kind: 'denied' }
+  /** 書ける人が追加の画面を開いたが、保存の結果が分からない間は書き込みが止まっている。入力欄の無い空のフォームを出さず、理由の案内だけ */
+  | { kind: 'writeBlocked'; notice: EditWriteNotice }
+  /** `tripId`：追加は（記録の旅行 ?? 開いた時の旅行。旅行が無ければ null）・編集はその場所自身の旅行（旅行を持たない場所は null） */
+  | { kind: 'form'; mode: 'create' | 'edit'; tripId: number | null; editable: boolean; notice: EditWriteNotice | null };
+
+export type PlaceEditInput = {
+  access: ProPlusAccess;
+  loadStatus: ProPlusLoadStatus;
+  deleteIncomplete: boolean;
+  saveUnknown: boolean;
+  /** 開いた時に固定した旅行（`pinOpenedTripId` の結果。使用中の旅行を直接渡さない） */
+  tripId: number | null;
+  /** 記録の詳細から来た時の、その記録の旅行（`PlaceEntryParams.linkTripId`）。あれば開いた時の旅行より優先する */
+  linkTripId: number | null;
+  placeId: string | null;
+  places: readonly Place[];
+  /** この場所の削除を保存している最中（削除済みの行も同じ場所として扱い、フォームを保つ） */
+  deleting: boolean;
+};
+
+export function resolvePlaceEdit(i: PlaceEditInput): PlaceEditState {
+  const gate = resolveEditGate('place', i);
+  if (gate.kind !== 'open') return gate;
+  if (i.placeId === null) {
+    if (!gate.canWrite) return { kind: 'denied' };
+    if (gate.notice !== null) return { kind: 'writeBlocked', notice: gate.notice };
+    return { kind: 'form', mode: 'create', tripId: i.linkTripId ?? i.tripId, editable: true, notice: null };
+  }
+  const cur = i.places.find((p) => p.id === i.placeId && (isLive(p) || i.deleting));
+  if (!cur) return { kind: 'notFound' };
+  // 既存の場所は登録時の旅行のまま（旅行の無い場所を、編集で使用中の旅行へ付け替えない）
+  return { kind: 'form', mode: 'edit', tripId: cur.tripId, editable: gate.editable, notice: gate.notice };
+}
+
+// ─── 下書き ───────────────────────────────────────────────────────────────────────
+
+export type PlaceDraft = { name: string; memo: string; lat: string; lng: string; coordSource: CoordSource | null };
+
+/** 生きている場所（無ければ null） */
+export function livePlaceById(places: readonly Place[], placeId: string | null): Place | null {
+  return placeId === null ? null : places.find((p) => p.id === placeId && isLive(p)) ?? null;
+}
+
+/**
+ * フォームを開いた時の下書き。編集はその場所の値、追加は空（地図で選んだ地点があれば座標と `manual`）。
+ * 座標の文字は小数6桁（`coordText`。入力欄と URL に入れる値）
+ */
+export function openPlaceDraft(place: Place | null, picked: { lat: number; lng: number } | null): PlaceDraft {
+  return {
+    name: place?.name ?? '',
+    memo: place?.memo ?? '',
+    lat: place?.lat != null ? String(place.lat) : picked ? coordText(picked.lat) : '',
+    lng: place?.lng != null ? String(place.lng) : picked ? coordText(picked.lng) : '',
+    coordSource: place?.coordSource ?? (picked ? 'manual' : null),
+  };
+}
+
+/** 下書きを変える（入力・地図・現在地は全部これを通る）。**触れない時は変えない**（見るだけで、どこかの部品から値が変わらないように） */
+export function applyPlaceDraftPatch(draft: PlaceDraft, patch: Partial<PlaceDraft>, fieldsEditable: boolean): PlaceDraft {
+  return fieldsEditable ? { ...draft, ...patch } : draft;
+}
+
+/** 地図を長押しして選んだ地点：座標を入れ、種類は `manual`（利用者が選んだ値。値の種類は増やさない＝保存の JSON・DB v8 の下書きに波及させない） */
+export function pickedCoordPatch(c: { lat: number; lng: number }): Pick<PlaceDraft, 'lat' | 'lng' | 'coordSource'> {
+  return { lat: coordText(c.lat), lng: coordText(c.lng), coordSource: 'manual' };
+}
+
+/** 緯度・経度の手入力：入れた値と、種類は `manual` */
+export function manualCoordPatch(field: 'lat' | 'lng', value: string): Pick<PlaceDraft, 'coordSource'> & Partial<Pick<PlaceDraft, 'lat' | 'lng'>> {
+  return field === 'lat' ? { lat: value, coordSource: 'manual' } : { lng: value, coordSource: 'manual' };
+}
+
+/** 地図のピンと現在地の下書き：今の座標（入力の文字列から読めた時だけ） */
+export function chosenCoord(draft: Pick<PlaceDraft, 'lat' | 'lng'>): { lat: number; lng: number } | null {
+  return parsePickedCoord(draft.lat, draft.lng);
+}
+
+/** 地図に出す、選んだ地点（保存済みのピンと色を変えて出す）。名前が空なら `fallbackTitle` */
+export function placeDraftPin(chosen: { lat: number; lng: number } | null, name: string, fallbackTitle: string): { lat: number; lng: number; title: string } | null {
+  return chosen ? { ...chosen, title: name.trim() || fallbackTitle } : null;
+}
+
+/** 地図に出す、同じ旅行のほかの場所（位置の目安）。この場所自身は除く */
+export function placeOtherPins(places: readonly Place[], excludeId: string | null, tripId: number | null): MapPin[] {
+  return places
+    .filter((p) => isLive(p) && p.id !== excludeId && p.tripId === tripId && hasCoordinate(p))
+    .map((p) => ({ id: p.id, lat: p.lat as number, lng: p.lng as number, title: p.name, kind: 'place' as const }));
+}
+
+// ─── 入力の組み立て（今までの画面の式のまま） ──────────────────────────────────────────
+
+/** 保存する入力。今までの画面の式：座標の種類が無ければ `manual`・旅行はフォームの旅行 */
+export function placeFormInput(draft: PlaceDraft, tripId: number | null): PlaceInput {
+  return { name: draft.name, memo: draft.memo, lat: draft.lat, lng: draft.lng, coordSource: draft.coordSource ?? 'manual', tripId };
+}
+
+// ─── 記録との紐付け ───────────────────────────────────────────────────────────────
+
+/** この場所に紐付いている記録の id（`placeId` が null＝追加の画面なら空） */
+export function placeLinkedHistoryIds(links: readonly RecordPlaceLink[], placeId: string | null): ReadonlySet<number> {
+  return new Set(links.filter((l) => l.placeId === placeId).map((l) => l.historyId));
+}
+
+/** 追加の画面で紐付ける記録（URL の `linkHistoryId` の記録が、この旅行の記録に無ければ null） */
+export function linkRecordOf<R extends { id: number }>(records: readonly R[], linkHistoryId: number | null): R | null {
+  return linkHistoryId !== null ? records.find((h) => h.id === linkHistoryId) ?? null : null;
+}
+
+/** 記録のチップの数の上限（今までと同じ） */
+export const PLACE_RECORD_CHIPS_MAX = 60;
+
+// ─── 部品の出し分け ───────────────────────────────────────────────────────────────────
+
+export type PlaceFormControls = {
+  /** 入力欄・地図の長押し・現在地・手入力・記録のチップを触れるか（見るだけ・保存の結果が分からない間は触れない） */
+  fieldsEditable: boolean;
+  showSave: boolean;
+  /** 保存の押せる・押せない：書ける・保存中でない（入力の誤りは、押した後に理由を出す＝今までと同じ） */
+  saveEnabled: boolean;
+  saveLabel: MessageKey;
+  showDelete: boolean;
+  deleteEnabled: boolean;
+  /** 「現在地を入れる」・手入力の切り替えを出すか */
+  showLocationTools: boolean;
+  /** 記録の紐付け（チップ）の欄は、編集の画面だけ */
+  showRecords: boolean;
+  /** 記録のチップを押した時に付け外しの操作を呼んでよいか：編集の画面で、書ける時だけ（閲覧のみ・保存の結果が分からない間は呼ばない） */
+  toggleLinkEnabled: boolean;
+};
+
+export function placeFormControls(a: { mode: 'create' | 'edit'; editable: boolean; busy: boolean }): PlaceFormControls {
+  return {
+    fieldsEditable: a.editable,
+    showSave: a.editable,
+    saveEnabled: a.editable && !a.busy,
+    saveLabel: a.mode === 'edit' ? 'common.save' : 'proplus.ui.add',
+    showDelete: a.mode === 'edit' && a.editable,
+    deleteEnabled: !a.busy,
+    showLocationTools: a.editable,
+    showRecords: a.mode === 'edit',
+    toggleLinkEnabled: a.mode === 'edit' && a.editable,
+  };
+}
+
+/** 座標の下の説明の文（地図で選んだ → 現在地から → 設定済み。無ければ、書ける人には選び方・見るだけの人には「ありません」） */
+export function coordNoteKey(a: { chosen: boolean; pickedOnMap: boolean; coordSource: CoordSource | null; editable: boolean }): MessageKey {
+  if (!a.chosen) return a.editable ? 'proplus.place.coord.none' : 'proplus.place.coord.noneReadOnly';
+  if (a.pickedOnMap) return 'proplus.place.coord.fromMap';
+  return a.coordSource === 'device_gps' ? 'proplus.place.coordFromDevice' : 'proplus.place.coord.set';
+}
+
+/** 現在地を取った結果。`ok` なら座標・そうでなければ案内の題と本文の辞書のキー（許可されなかった時と、取れなかった時で題を変える） */
+export type LocationOutcome =
+  | { kind: 'found'; lat: number; lng: number }
+  | { kind: 'failed'; title: MessageKey; body: MessageKey };
+
+export function locationOutcome(r: { status: 'ok'; lat: number; lng: number } | { status: 'denied' | 'unavailable' | 'error' }): LocationOutcome {
+  if (r.status === 'ok') return { kind: 'found', lat: r.lat, lng: r.lng };
+  return {
+    kind: 'failed',
+    title: r.status === 'denied' ? 'proplus.ui.location.denied.title' : 'proplus.ui.location.failed.title',
+    body: 'proplus.place.locationFailed.body',
+  };
+}

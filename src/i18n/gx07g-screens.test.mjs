@@ -321,10 +321,12 @@ test('GX-07 G3：予定の画面の配線（部品は useT・日付の見出し�
   ok(edit.includes('label={t(EVENT_KIND_KEYS[k])}'));
   ok(edit.includes("{ text: t('common.cancel'), style: 'cancel' },"));
   ok(edit.includes("{ text: t('common.delete'), style: 'destructive',"));
-  ok(edit.includes("title={current ? t('common.save') : t('proplus.ui.add')}"));
-  ok(edit.includes("toCalendarPayload(current, placeName(current.placeId), t)"));
-  // 旅行の期間外の警告の Alert の題（Opus 5.5 の代替監査 N2）
-  ok(edit.includes("Alert.alert(t('proplus.event.warning.title'), r.warnings.join("));
+  // 単位3：ボタンの名前（追加／保存）は core の `eventFormControls.saveLabel`・カレンダーの内容は core の `eventCalendarRequest`（今までと同じ式）
+  ok(edit.includes('title={t(controls.saveLabel)}'));
+  ok(src('../lib/proplus/events-screen-core.ts').includes("a.mode === 'edit' ? 'common.save' : 'proplus.ui.add'"));
+  ok(src('../lib/proplus/events-screen-core.ts').includes('toCalendarPayload(cur, placeName, args.t)'));
+  // 旅行の期間外の警告の Alert の題（Opus 5.5 の代替監査 N2）。`flow.run` は結果を返さないので、保存と同じ検査で求めた警告を出す
+  ok(edit.includes("Alert.alert(t('proplus.event.warning.title'), warnings.join("));
   const core = src('../lib/proplus/trip-events-core.ts');
   ok(!core.includes("from '@/i18n/") && !core.includes('useT(') && !core.includes('getT('), '処理部は useT・getT を呼ばない（型の import だけ）');
   ok(core.includes("import type { MessageKey, TypedTranslator } from '@/i18n';"));

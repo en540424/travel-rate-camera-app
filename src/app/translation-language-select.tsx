@@ -16,13 +16,13 @@
  * 実効値」を確実に持てるようにしている（詳細は`translation.tsx`のコメント参照）。
  */
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { getLanguageDisplayName, matchesLanguageQuery, sortLanguageCodesByName } from '@/config/translation-language-names';
+import { useSupportedLanguageList } from '@/hooks/use-supported-language-list';
 import { getSourceT, useAppLanguage, useT } from '@/i18n';
-import { getTranslationEnvironment } from '@/lib/text-translation-service';
 import { color, radius } from '@/theme/tokens';
 
 /** 翻訳画面のどちら側を選んでいるか */
@@ -41,20 +41,9 @@ export default function TranslationLanguageSelectScreen() {
   // 触っていない側の言語。翻訳画面へそのまま持ち帰るだけで、この画面では使わない
   const other = typeof params.other === 'string' ? params.other : '';
 
-  const [languages, setLanguages] = useState<string[] | null>(null);
+  // 端末の翻訳の対応言語は翻訳タブと同じ入れ物から読む（null＝読み込み中）。開いた時、失敗・一覧が空なら読み直す
+  const languages = useSupportedLanguageList();
   const [query, setQuery] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const env = await getTranslationEnvironment();
-      if (cancelled) return;
-      setLanguages(env.supportedLanguages);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const results = useMemo(() => {
     const list = languages ?? [];

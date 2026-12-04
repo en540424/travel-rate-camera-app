@@ -5,7 +5,6 @@
   "components/camera/CameraPreview.native.tsx": 3,
   "components/domain/PriceResultCard.tsx": 2,
   "components/domain/StatCard.tsx": 1,
-  "components/live-text/translation-price-format.ts": 1,
   "config/speech-locales.ts": 3,
   "lib/ai/ai-gateway-mock.ts": 1,
   "lib/live-text-core.ts": 1,
