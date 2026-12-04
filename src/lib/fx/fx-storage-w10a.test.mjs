@@ -97,7 +97,16 @@ test('新中-C：片方が失敗しても列は止まらず、最後の置き場
       const initial = { fx_settings_v1: settingsJson() };
       const a = await sequential(order, initial, { failSetAt: failAt });
       const b = await concurrent(order, initial, { failSetAt: failAt });
-      deepEqual(b, a, `${order.join('→')} / 失敗 ${failAt}`);
+      // 例外（W-10a3・中-F）：利用者の操作に取り消しが含まれる順では、列の書き込みの「同意の欄」が、**書く時点の最後の同意の操作**で決まる
+      // （最後が取り消しなら、何を書く時も同意を入れない）。順に待った時と同じなのは、結果（true・false）と、同意の欄より外。
+      // 最後が取り消しなら置き場の同意は null（取り消し自体の書き込みが失敗しても、それより前の同意の書き込みが同意を置き場へ書かない）
+      if (order.includes('revoke')) {
+        deepEqual(b.results, a.results, `${order.join('→')} / 失敗 ${failAt}`);
+        const bd = b.data === null ? null : JSON.parse(b.data);
+        const ad = a.data === null ? null : JSON.parse(a.data);
+        deepEqual({ ...bd, consent: null }, { ...ad, consent: null }, `同意の欄より外は順に待った時と同じ ${order.join('→')} / 失敗 ${failAt}`);
+        if (order[order.length - 1] === 'revoke') equal(bd?.consent ?? null, null, `最後が取り消しなら置き場の同意は null ${order.join('→')} / 失敗 ${failAt}`);
+      } else deepEqual(b, a, `${order.join('→')} / 失敗 ${failAt}`);
       ok(b.results.includes(false) || failAt.every((i) => i > order.length), '失敗は false で返る');
     }
   }

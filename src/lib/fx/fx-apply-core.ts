@@ -95,6 +95,17 @@ function isNewerThanStored(stored: { fetchedAt: string } | null, newFetchedAt: s
   return newMs > storedMs;
 }
 
+/**
+ * この旅行へ、この値を書いてよい新しさか（W-10a3・小-17）。**取得の反映（`planTripAutoApply`）と確認の「使う」（`fx-actions-core` の `isWritableTarget`）が同じ関数を使う**
+ * （規則が違うと、確認 →「使う」が `changed` → 組み直し → また確認、の往復になる）。旅行が同じ組の値を持たない・読めない時は真（比べない）。
+ * 持つ時は `isNewerThanStored`（同じ・古いは偽。端末の今より許容を超えて先なら真）。別の組の値とは比べない
+ */
+export function isNewerForTrip(trip: Pick<ApplyTrip, 'auto_rate' | 'auto_rate_local' | 'auto_rate_home' | 'auto_rate_date' | 'auto_rate_provider' | 'auto_rate_fetched_at'>, value: { local: string; home: string; fetchedAt: string }, now: Date): boolean {
+  const stored = readAutoRate(trip);
+  const same = stored !== null && stored.local === value.local && stored.home === value.home;
+  return !same || isNewerThanStored(stored, value.fetchedAt, now);
+}
+
 export function planTripAutoApply(trips: readonly ApplyTrip[], snapshot: FxSnapshot, now: Date): TripApplyPlan {
   const active = findActiveTrip(trips);
   if (active === null) return { action: 'skip', reason: 'no_active_trip', tripId: null };
@@ -108,7 +119,7 @@ export function planTripAutoApply(trips: readonly ApplyTrip[], snapshot: FxSnaps
   const current = currentAutoRate(active);
   const same = current !== null && current.local === value.local && current.home === value.home;
   // 古さの比べは同じ組の値とだけ行う（別の組の値の取得日時は、この組の新しさの根拠にならない）
-  if (same && !isNewerThanStored(current, fetchedAt, now)) return { action: 'skip', reason: 'not_newer', tripId: active.id };
+  if (!isNewerForTrip(active, value, now)) return { action: 'skip', reason: 'not_newer', tripId: active.id };
   const decision = decideTripAutoUpdate(current, value, snapshot.suspect);
   if (decision === 'confirm') {
     return { action: 'confirm', tripId: active.id, value, previousRate: same ? current.rate : null, reason: 'surge', guideRate: null };

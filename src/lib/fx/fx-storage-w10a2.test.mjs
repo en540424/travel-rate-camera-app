@@ -269,6 +269,7 @@ test('書き直しの間も印を保つ：古い同意が届いて書き直し�
   const k = scriptedIo({ [SET]: JSON.stringify({ consent: null }) }, ['late', 'ok', 'late']);
   const st = storageOf(k.io);
   const grant = st.writeConsent({ version: 1, acceptedAt: NOW.toISOString() }); // 返らない（後で届く）
+  await sleep(1); // 同意の中身が組まれてから、取り消しを呼ぶ（呼ぶ前に組まれた同意が、後から届く）
   const revoke = st.writeConsent(null);
   deepEqual(await done(grant), { v: false });
   deepEqual(await done(revoke), { v: true });

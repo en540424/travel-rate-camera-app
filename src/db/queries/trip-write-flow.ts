@@ -25,6 +25,8 @@ import {
   classifyTripEdit,
   editTripInRows,
   planTripHomeChangeV8,
+  confirmTripAutoRate as confirmTripAutoRateInDb,
+  confirmTripAutoRateInRows,
   setTripAutoRate as setTripAutoRateInDb,
   setTripAutoRateInRows,
   switchTripToAuto as switchTripToAutoInDb,
@@ -141,6 +143,13 @@ export function createDbTripOps(db: SQLiteDatabase, store: TripStoreDeps) {
     return changed;
   }
 
+  /** 確認の「使う」（W-10a3・小-18）：アーカイブでない・取得日時が今の値より新しい、を足した条件つきの1文。L は変わらない */
+  async function confirmTripAutoRate(id: number, value: AutoRateValue, now: Date): Promise<boolean> {
+    const changed = await confirmTripAutoRateInDb(db, id, value, now);
+    await reload(id, false);
+    return changed;
+  }
+
   /** 手動→自動・R3 の「自動に戻す」。L は変わらない */
   async function switchTripToAuto(id: number, value: AutoRateValue): Promise<boolean> {
     const changed = await switchTripToAutoInDb(db, id, value);
@@ -162,7 +171,7 @@ export function createDbTripOps(db: SQLiteDatabase, store: TripStoreDeps) {
     return changed;
   }
 
-  return { editTrip, changeTripHomeCurrency, setTripAutoRate, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency };
+  return { editTrip, changeTripHomeCurrency, setTripAutoRate, confirmTripAutoRate, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency };
 }
 
 /* ───────────── Web（localStorage の配列） ───────────── */
@@ -231,6 +240,9 @@ export function createWebTripOps(io: WebTripIo, store: TripStoreDeps) {
   const setTripAutoRate = (id: number, value: AutoRateValue): Promise<boolean> =>
     writeAutoRows(id, (rows) => setTripAutoRateInRows(rows, id, value), false);
 
+  const confirmTripAutoRate = (id: number, value: AutoRateValue, now: Date): Promise<boolean> =>
+    writeAutoRows(id, (rows) => confirmTripAutoRateInRows(rows, id, value, now), false);
+
   const switchTripToAuto = (id: number, value: AutoRateValue): Promise<boolean> =>
     writeAutoRows(id, (rows, now) => switchTripToAutoInRows(rows, id, value, now), false);
 
@@ -240,5 +252,5 @@ export function createWebTripOps(io: WebTripIo, store: TripStoreDeps) {
   const changeAutoTripLocalCurrency = (id: number, newLocal: CurrencyCode, value: AutoRateValue | null): Promise<boolean> =>
     writeAutoRows(id, (rows, now) => changeAutoTripLocalCurrencyInRows(rows, id, newLocal, value, now), true);
 
-  return { editTrip, changeTripHomeCurrency, setTripAutoRate, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency };
+  return { editTrip, changeTripHomeCurrency, setTripAutoRate, confirmTripAutoRate, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency };
 }

@@ -372,15 +372,23 @@ test('INV-10 感度：誤検出しない（コメント・型だけの import・
  *   `const` の文字列を解く）・`[…].join(区切り)`・`.concat(…)`・`.toLowerCase()`・`.toUpperCase()`・`.trim()`・`String.fromCharCode(数)`・
  *   `.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs` のどれでも。**`lib/fx` の中も、`fx-storage-core.ts` 以外は対象**（`lib/fx` に足した新しいファイルが画面から取り込まれても、鍵の文字列を持てない）
  * - 誤検出しない：コメント・変数名・識別子（`const fx_state = 1`）・キーの形でない文字列（`'fx_settings_opened'`・`'see fx_snapshot docs'`）・テストのファイル
- * - **守れない範囲**（静的にたどれない形。検査は通る）：関数の引数・props・環境変数・ネットワーク・ファイルから来る文字列／`eval`・`new Function`／
+ * - 小-20（W-10a3）：キーの形は**完全一致**（`^(名前:)?fx_(settings|snapshot|state)_v<数字>$`）。数の連結・数の const・`let`・`var`・代入・`+=`（ソースの上から順に更新）・三項・`||`・`??`・オブジェクトの値（const のリテラルの `o.a`・`o['a']`）・
+ *   オブジェクトのキー（識別子・計算した名前）・`.mts`・`.cts` も見つける。型の位置（型の別名・インターフェース・リテラル型）の文字列は数えない
+ * - **守れない範囲**（静的にたどれない形。検査は通る）：`+=` の更新はソースの上から順（関数が呼ばれる順ではない）・ループの中で組む文字列・分割代入（`const { a } = o`）・スプレッド・オブジェクトの `const` に後から足した値・
+ *   `let` を関数の中から書き換える形・`Reflect`・`Object.entries` で取り出した値の連結／関数の引数・props・環境変数・ネットワーク・ファイルから来る文字列／`eval`・`new Function`／
  *   配列の添字・`replace`・`slice`・`repeat`・`split` などで組み立てる文字列／別のファイルの `const` を import して連結する形／`atob` などの符号化
  *   （これらは、コードレビューで見る。置き場の入口は `fx-storage-core` の `createFxStorage` の 1 か所で、`fx-storage*.ts` が `KvIo` を渡す）
  */
 
-const STORAGE_KEY_PATTERN = /fx_(settings|snapshot|state)_v\d/i;
+/**
+ * 置き場のキーの形（W-10a3・小-20：**完全一致**にした）。`fx_(settings|snapshot|state)_v<数字>` だけの文字列（Web は `travelrate:` のような `名前:` つきも）。
+ * W-10a2 までは「値の中に形が現れたら」違反としたので、`'fx_state_v2_notice'`・`'fx_settings_v2_opened'`（分析のイベント名）・
+ * `fx_settings_v1` を含む説明の文が誤検出になった。キーそのものは、置き場の入口へ渡す文字列で、前後に何も付かない
+ */
+const STORAGE_KEY_PATTERN = /^(?:[a-z0-9_-]+:)?fx_(?:settings|snapshot|state)_v\d+$/i;
 /** 鍵の定義を持ってよい唯一のファイル */
 const STORAGE_KEY_OWNER = 'lib/fx/fx-storage-core.ts';
-const isKeyScanned = (f) => /\.(ts|tsx|js|jsx|mjs|cjs)$/.test(f) && !isTest(f) && f !== STORAGE_KEY_OWNER;
+const isKeyScanned = (f) => /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/.test(f) && !isTest(f) && f !== STORAGE_KEY_OWNER;
 
 const tsMod = (await import('typescript')).default;
 
@@ -391,104 +399,237 @@ function scriptKindOf(file) {
   return tsMod.ScriptKind.TS;
 }
 
-/** そのファイルで、静的にたどれる文字列の値（求められない時は null） */
+const MAX_VALUES = 64;
+/** 候補の集合の直積（`f` で値を作る）。多すぎる時は null（たどらない） */
+function product(lists, f) {
+  let acc = [[]];
+  for (const l of lists) {
+    const next = [];
+    for (const prefix of acc) for (const v of l) next.push([...prefix, v]);
+    if (next.length > MAX_VALUES) return null;
+    acc = next;
+  }
+  const out = [];
+  for (const combo of acc) {
+    const v = f(combo);
+    if (v === undefined) return null;
+    out.push(v);
+  }
+  return out;
+}
+
+/**
+ * そのファイルで、静的にたどれる文字列（と数）の**取りうる値の集合**（求められない時は null）。
+ * 小-20（W-10a3）で足した形：数（`'fx_settings_v' + 1`・`${1}`・数の const）・`let`・`var`・代入（`=`・`+=`。**ソースの上から順に**更新する）・
+ * 三項（`c ? a : b` は両方）・`||`・`??`（両方）・オブジェクトの const の値（`o.a`・`o['a']`）
+ */
 function createStringEvaluator(sf) {
   const consts = new Map(); // 名前 → 初期化の式（同じ名前が 2 つ以上あれば null＝たどらない）
+  const objects = new Map(); // const の名前 → オブジェクトリテラル
+  const env = new Map(); // let・var・代入：ソースの上から順に更新する、今の値の集合（求められない時は null）
   const collect = (node) => {
     if (tsMod.isVariableDeclaration(node) && tsMod.isIdentifier(node.name) && node.initializer !== undefined
       && (node.parent.flags & tsMod.NodeFlags.Const) !== 0) {
       consts.set(node.name.text, consts.has(node.name.text) ? null : node.initializer);
+      const init = unwrap(node.initializer);
+      if (tsMod.isObjectLiteralExpression(init)) objects.set(node.name.text, init);
     }
     tsMod.forEachChild(node, collect);
   };
-  collect(sf);
-  const evalNode = (node, depth = 0) => {
+  const unwrap = (n) => {
+    let x = n;
+    while (tsMod.isParenthesizedExpression(x) || tsMod.isAsExpression(x) || tsMod.isNonNullExpression(x) || tsMod.isTypeAssertionExpression(x) || tsMod.isSatisfiesExpression?.(x)) x = x.expression;
+    return x;
+  };
+  const propKey = (name, depth) => {
+    if (tsMod.isIdentifier(name) || tsMod.isStringLiteral(name) || tsMod.isNoSubstitutionTemplateLiteral(name)) return [name.text];
+    if (tsMod.isNumericLiteral(name)) return [name.text];
+    if (tsMod.isComputedPropertyName(name)) {
+      const v = ev(name.expression, depth + 1);
+      return v === null ? null : v.map(String);
+    }
+    return null;
+  };
+  const ev = (node, depth = 0) => {
     if (depth > 20) return null;
-    if (tsMod.isStringLiteral(node) || tsMod.isNoSubstitutionTemplateLiteral(node)) return node.text;
+    if (tsMod.isStringLiteral(node) || tsMod.isNoSubstitutionTemplateLiteral(node)) return [node.text];
+    if (tsMod.isNumericLiteral(node)) return [Number(node.text)];
     if (tsMod.isParenthesizedExpression(node) || tsMod.isAsExpression(node) || tsMod.isNonNullExpression(node) || tsMod.isTypeAssertionExpression(node) || tsMod.isSatisfiesExpression?.(node)) {
-      return evalNode(node.expression, depth + 1);
+      return ev(node.expression, depth + 1);
     }
     if (tsMod.isTemplateExpression(node)) {
-      let out = node.head.text;
-      for (const span of node.templateSpans) {
-        const v = evalNode(span.expression, depth + 1);
-        if (v === null) return null;
-        out += v + span.literal.text;
+      const parts = node.templateSpans.map((s) => ev(s.expression, depth + 1));
+      if (parts.some((p) => p === null)) return null;
+      return product(parts, (vals) => node.head.text + vals.map((v, i) => String(v) + node.templateSpans[i].literal.text).join(''));
+    }
+    if (tsMod.isConditionalExpression(node)) {
+      const x = ev(node.whenTrue, depth + 1);
+      const y = ev(node.whenFalse, depth + 1);
+      return x === null || y === null ? null : [...x, ...y];
+    }
+    if (tsMod.isBinaryExpression(node)) {
+      const k = node.operatorToken.kind;
+      if (k === tsMod.SyntaxKind.PlusToken) {
+        const l = ev(node.left, depth + 1);
+        const r = ev(node.right, depth + 1);
+        if (l === null || r === null) return null;
+        return product([l, r], ([x, y]) => (typeof x === 'number' && typeof y === 'number' ? x + y : String(x) + String(y)));
+      }
+      if (k === tsMod.SyntaxKind.BarBarToken || k === tsMod.SyntaxKind.QuestionQuestionToken) {
+        // 左が求められない（引数など）時は、右（既定値）だけを候補にする：`(x || 'fx_') + 'state_v1'` を見つける
+        const l = ev(node.left, depth + 1);
+        const r = ev(node.right, depth + 1);
+        return r === null ? null : l === null ? r : [...l, ...r];
+      }
+      if (k === tsMod.SyntaxKind.AmpersandAmpersandToken) return ev(node.right, depth + 1);
+      return null;
+    }
+    if (tsMod.isIdentifier(node)) {
+      if (env.has(node.text)) return env.get(node.text);
+      const init = consts.get(node.text);
+      return init === undefined || init === null ? null : ev(init, depth + 1);
+    }
+    if (tsMod.isPropertyAccessExpression(node) || tsMod.isElementAccessExpression(node)) {
+      const base = unwrap(node.expression);
+      if (!tsMod.isIdentifier(base)) return null;
+      const obj = objects.get(base.text);
+      if (obj === undefined) return null;
+      const keys = tsMod.isPropertyAccessExpression(node) ? [node.name.text] : (() => { const v = ev(node.argumentExpression, depth + 1); return v === null ? null : v.map(String); })();
+      if (keys === null) return null;
+      const out = [];
+      for (const key of keys) {
+        let found = null;
+        for (const prop of obj.properties) {
+          if (tsMod.isPropertyAssignment(prop)) {
+            const names = propKey(prop.name, depth);
+            if (names !== null && names.includes(key)) found = ev(prop.initializer, depth + 1);
+          } else if (tsMod.isShorthandPropertyAssignment(prop) && prop.name.text === key) found = ev(prop.name, depth + 1);
+        }
+        if (found === null) return null;
+        out.push(...found);
       }
       return out;
     }
-    if (tsMod.isBinaryExpression(node) && node.operatorToken.kind === tsMod.SyntaxKind.PlusToken) {
-      const l = evalNode(node.left, depth + 1);
-      const r = evalNode(node.right, depth + 1);
-      return l === null || r === null ? null : l + r;
-    }
-    if (tsMod.isIdentifier(node)) {
-      const init = consts.get(node.text);
-      return init === undefined || init === null ? null : evalNode(init, depth + 1);
-    }
     if (tsMod.isCallExpression(node)) {
       const callee = node.expression;
+      if (tsMod.isIdentifier(callee) && callee.text === 'String' && node.arguments.length === 1) {
+        const a = ev(node.arguments[0], depth + 1);
+        return a === null ? null : a.map(String);
+      }
       if (tsMod.isPropertyAccessExpression(callee)) {
         const method = callee.name.text;
         if (tsMod.isIdentifier(callee.expression) && callee.expression.text === 'String' && method === 'fromCharCode') {
-          const codes = node.arguments.map((a) => (tsMod.isNumericLiteral(a) ? Number(a.text) : null));
-          return codes.some((c) => c === null) ? null : String.fromCharCode(...codes);
+          const args = node.arguments.map((a) => ev(a, depth + 1));
+          if (args.some((a) => a === null)) return null;
+          return product(args, (codes) => (codes.every((c) => typeof c === 'number') ? String.fromCharCode(...codes) : undefined));
         }
         if (method === 'join') {
-          const arr = evalArray(callee.expression, depth + 1);
+          const arr = evArray(callee.expression, depth + 1);
           if (arr === null) return null;
-          const sepArg = node.arguments.length === 0 ? ',' : evalNode(node.arguments[0], depth + 1);
-          return sepArg === null ? null : arr.join(sepArg);
+          const seps = node.arguments.length === 0 ? [','] : ev(node.arguments[0], depth + 1);
+          if (seps === null) return null;
+          return product([...arr, seps], (vals) => vals.slice(0, -1).map(String).join(String(vals[vals.length - 1])));
+        }
+        if (method === 'toString' && node.arguments.length === 0) {
+          const base = ev(callee.expression, depth + 1);
+          return base === null ? null : base.map(String);
         }
         if (method === 'toLowerCase' || method === 'toUpperCase' || method === 'trim') {
-          const base = evalNode(callee.expression, depth + 1);
-          return base === null ? null : base[method]();
+          const base = ev(callee.expression, depth + 1);
+          return base === null ? null : base.map((v) => String(v)[method]());
         }
         if (method === 'concat') {
-          let base = evalNode(callee.expression, depth + 1);
+          const base = ev(callee.expression, depth + 1);
           if (base === null) return null;
-          for (const a of node.arguments) {
-            const v = evalNode(a, depth + 1);
-            if (v === null) return null;
-            base += v;
-          }
-          return base;
+          const args = node.arguments.map((a) => ev(a, depth + 1));
+          if (args.some((a) => a === null)) return null;
+          return product([base, ...args], (vals) => vals.map(String).join(''));
         }
       }
     }
     return null;
   };
-  const evalArray = (node, depth) => {
+  /** 配列：要素ごとの取りうる値の集合の並び（求められない時は null） */
+  const evArray = (node, depth) => {
     if (depth > 20) return null;
-    if (tsMod.isParenthesizedExpression(node) || tsMod.isAsExpression(node) || tsMod.isNonNullExpression(node)) return evalArray(node.expression, depth + 1);
-    if (tsMod.isIdentifier(node)) {
-      const init = consts.get(node.text);
-      return init === undefined || init === null ? null : evalArray(init, depth + 1);
+    const x = unwrap(node);
+    if (tsMod.isIdentifier(x)) {
+      const init = consts.get(x.text);
+      return init === undefined || init === null ? null : evArray(init, depth + 1);
     }
-    if (!tsMod.isArrayLiteralExpression(node)) return null;
+    if (!tsMod.isArrayLiteralExpression(x)) return null;
     const out = [];
-    for (const el of node.elements) {
-      const v = evalNode(el, depth + 1);
+    for (const el of x.elements) {
+      const v = ev(el, depth + 1);
       if (v === null) return null;
       out.push(v);
     }
     return out;
   };
-  return evalNode;
+  return { ev, collect, env };
 }
 
-/** ファイルの中で、静的にたどれる文字列の値のうち、置き場のキーの形を含む物（無ければ空） */
+/** 型の位置（型の注釈・型の別名・リテラル型）の中か。型は実行時に鍵を作らないので数えない（小-20：`type K = 'fx_settings_v1'` は誤検出） */
+function inTypePosition(node) {
+  for (let n = node.parent; n !== undefined; n = n.parent) {
+    if (tsMod.isTypeNode(n) || tsMod.isTypeAliasDeclaration(n) || tsMod.isInterfaceDeclaration(n)) return true;
+    if (tsMod.isStatement(n) || tsMod.isFunctionLike(n)) return false;
+  }
+  return false;
+}
+
+/** 連結（`+`・テンプレート）の部品か。部品の文字列そのものがキーの形でも、全体が求められて別の文字列になるなら、全体で見る（`'fx_settings_v' + 1 + '_opened'` の途中は鍵でない） */
+function partOfEvaluableWhole(node, ev, compound) {
+  let n = node;
+  let p = n.parent;
+  while (p !== undefined && (tsMod.isParenthesizedExpression(p) || tsMod.isAsExpression(p))) { n = p; p = p.parent; }
+  if (p === undefined) return false;
+  if (tsMod.isBinaryExpression(p) && p.operatorToken.kind === tsMod.SyntaxKind.PlusToken) return ev(p) !== null;
+  if (tsMod.isBinaryExpression(p) && p.operatorToken.kind === tsMod.SyntaxKind.PlusEqualsToken) return compound.has(p);
+  if (tsMod.isTemplateSpan(p)) return ev(p.parent) !== null;
+  if (tsMod.isTemplateExpression(p)) return ev(p) !== null;
+  return false;
+}
+
+/** ファイルの中で、静的にたどれる値のうち、置き場のキーの形そのものになる物（無ければ空） */
 export function storageKeyHits(file, code) {
   const sf = tsMod.createSourceFile(file, code, tsMod.ScriptTarget.ES2022, true, scriptKindOf(file));
-  const evaluate = createStringEvaluator(sf);
+  const { ev, collect, env } = createStringEvaluator(sf);
+  collect(sf);
   const hits = [];
+  const compound = new Set(); // 全体の値が求められた `+=`
+  const check = (values) => {
+    if (values === null) return;
+    for (const v of values) if (typeof v === 'string' && STORAGE_KEY_PATTERN.test(v)) hits.push(v);
+  };
   const visit = (node) => {
-    if (
-      tsMod.isStringLiteral(node) || tsMod.isNoSubstitutionTemplateLiteral(node) || tsMod.isTemplateExpression(node)
-      || (tsMod.isBinaryExpression(node) && node.operatorToken.kind === tsMod.SyntaxKind.PlusToken) || tsMod.isCallExpression(node)
-    ) {
-      const v = evaluate(node);
-      if (v !== null && STORAGE_KEY_PATTERN.test(v)) hits.push(v);
+    if (tsMod.isStringLiteral(node) || tsMod.isNoSubstitutionTemplateLiteral(node)) {
+      if (!inTypePosition(node) && !partOfEvaluableWhole(node, ev, compound)) check(ev(node));
+    } else if (tsMod.isTemplateExpression(node) || tsMod.isConditionalExpression(node) || tsMod.isCallExpression(node) || tsMod.isElementAccessExpression(node) || tsMod.isPropertyAccessExpression(node)) {
+      if (!inTypePosition(node)) check(ev(node));
+    } else if (tsMod.isBinaryExpression(node)) {
+      const k = node.operatorToken.kind;
+      if (k === tsMod.SyntaxKind.PlusToken) {
+        if (!partOfEvaluableWhole(node, ev, compound)) check(ev(node));
+      } else if (k === tsMod.SyntaxKind.BarBarToken || k === tsMod.SyntaxKind.QuestionQuestionToken) check(ev(node));
+      else if (k === tsMod.SyntaxKind.PlusEqualsToken && tsMod.isIdentifier(node.left)) {
+        const l = ev(node.left);
+        const r = ev(node.right);
+        const v = l === null || r === null ? null : product([l, r], ([x, y]) => (typeof x === 'number' && typeof y === 'number' ? x + y : String(x) + String(y)));
+        if (v !== null) compound.add(node);
+        check(v);
+        env.set(node.left.text, v);
+      } else if (k === tsMod.SyntaxKind.EqualsToken && tsMod.isIdentifier(node.left)) {
+        env.set(node.left.text, ev(node.right));
+      }
+    } else if (tsMod.isVariableDeclaration(node) && tsMod.isIdentifier(node.name) && node.initializer !== undefined && (node.parent.flags & tsMod.NodeFlags.Const) === 0) {
+      env.set(node.name.text, ev(node.initializer));
+    } else if (tsMod.isPropertyAssignment(node) || tsMod.isShorthandPropertyAssignment(node) || tsMod.isMethodDeclaration(node)) {
+      // オブジェクトのキー（`{ fx_settings_v1: 1 }`・`{ ['fx_' + 'state_v1']: 1 }`）：`Object.keys` などで文字列になる
+      if (tsMod.isObjectLiteralExpression(node.parent) && node.name !== undefined) {
+        if (tsMod.isIdentifier(node.name)) check([node.name.text]);
+        else if (tsMod.isComputedPropertyName(node.name)) check(ev(node.name.expression));
+      }
     }
     tsMod.forEachChild(node, visit);
   };
@@ -532,6 +673,29 @@ test('置き場のキーの検査の感度（小-10）：連結・join・テン�
     ['K14 配列の const の join', 'hooks/use-evil2.ts', "const parts = ['fx', 'state', 'v1'];\nexport const K = parts.join('_');"],
     ['K15 concat', 'stores/evil2.ts', "export const K = 'fx_'.concat('state', '_v1');"],
     ['K16 String.fromCharCode', 'stores/evil3.ts', "export const K = 'fx' + String.fromCharCode(95) + 'settings_v1';"],
+    // 小-20（W-10a3）：検品者が見つけた安い抜け道
+    ['N01 数との連結', 'hooks/n01.ts', "export const K = 'fx_settings_v' + 1;"],
+    ['N02 テンプレートの中の数', 'hooks/n02.ts', `export const K = ${BT}fx_settings_v\${1}${BT};`],
+    ['N03 数の const', 'hooks/n03.ts', "const v = 1;\nexport const K = 'fx_snapshot_v' + v;"],
+    ['N04 数の const をテンプレートへ', 'hooks/n04.ts', `const v = 1;\nexport const K = ${BT}fx_state_v\${v}${BT};`],
+    ['N05 let', 'hooks/n05.ts', "let a = 'fx_';\nlet b = a + 'settings_v1';\nexport const K = b;"],
+    ['N06 let への +=', 'hooks/n06.ts', "let k = 'fx_';\nk += 'settings_v1';\nexport const K = k;"],
+    ['N07 += を重ねる', 'hooks/n07.ts', "let k = 'fx_';\nk += 'state_';\nk += 'v1';\nexport const K = k;"],
+    ['N08 代入（=）で値を入れてから連結', 'hooks/n08.ts', "let k = '';\nk = 'fx_';\nexport const K = k + 'state_v1';"],
+    ['N09 var', 'hooks/n09.js', "var p = 'fx_';\nvar q = p + 'snapshot_v1';\nexport { q };"],
+    ['N10 オブジェクトの値の連結', 'hooks/n10.ts', "const o = { a: 'fx_', b: 'settings_v1' };\nexport const K = o.a + o.b;"],
+    ['N11 オブジェクトの値（[]）', 'hooks/n11.ts', "const o = { a: 'fx_', b: 'settings_v1' };\nexport const K = o['a'] + o['b'];"],
+    ['N12 オブジェクトのキー（識別子）', 'hooks/n12.ts', 'export const KEYS = Object.keys({ fx_settings_v1: 1 });'],
+    ['N13 オブジェクトのキー（計算した名前）', 'hooks/n13.ts', "export const O = { ['fx_' + 'state_v1']: 1 };"],
+    ['N14 三項', 'hooks/n14.ts', "export const f = (c: boolean) => (c ? 'fx_settings_' : 'fx_state_') + 'v1';"],
+    ['N15 三項の中に鍵', 'hooks/n15.ts', "export const f = (c: boolean) => (c ? 'fx_settings_v1' : 'x');"],
+    ['N16 || の連結', 'hooks/n16.ts', "export const f = (x?: string) => (x || 'fx_') + 'state_v1';"],
+    ['N17 ?? の連結', 'hooks/n17.ts', "export const f = (x?: string) => (x ?? 'fx_settings_') + 'v1';"],
+    ['N18 .mts', 'utils/n18.mts', "export const K = 'fx_settings_v1';"],
+    ['N19 .cts', 'utils/n19.cts', "export const K = 'fx_snapshot_v1';"],
+    ['N20 数の連結（足し算）', 'hooks/n20.ts', "export const K = 'fx_state_v' + (0 + 1);"],
+    ['N21 join に数', 'hooks/n21.ts', "export const K = ['fx', 'settings', 'v' + 1].join('_');"],
+    ['N22 concat に数', 'hooks/n22.ts', "export const K = 'fx_settings_v'.concat(String(1)) + '';"],
   ];
   for (const [name, file, code] of cases) {
     const m = new Map([[file, code]]);
@@ -552,6 +716,14 @@ test('置き場のキーの検査：誤検出しない（コメント・変数�
     ['L05 テストのファイル', 'lib/fx/some.test.mjs', "export const K = 'fx_settings_v1';"],
     ['L06 持ち主のファイル', 'lib/fx/fx-storage-core.ts', "export const K = 'fx_settings_v1';"],
     ['L07 たどれない形（関数の引数）は、守れない範囲として通る', 'utils/ok2.ts', "export const f = (part: string) => 'fx_' + part + '_v1';"],
+    // 小-20（W-10a3）：検品者が見つけた誤検出 4 つ（完全一致にして直した）
+    ['L08 キーの形の後ろに続く名前（分析のイベント名 fx_state_v2_notice）', 'utils/ok3.ts', "export const EVENT = 'fx_state_v2_notice';"],
+    ['L09 キーを含む説明の文', 'app/(tabs)/ok4.tsx', "export const help = 'この値は fx_settings_v1 に保存されます（説明の文）';"],
+    ['L10 キーの形の後ろに続く名前（fx_settings_v2_opened）', 'utils/ok5.ts', "export const EVENT = 'fx_settings_v2_opened';"],
+    ['L11 型のリテラル', 'utils/ok6.ts', "export type KeyName = 'fx_settings_v1' | 'fx_state_v1';\nexport const f = (k: 'fx_snapshot_v1') => k;"],
+    ['L12 型の別名・インターフェースの中', 'utils/ok7.ts', "export interface Names { name: 'fx_settings_v1' }\nexport type T = { k: 'fx_state_v1' };"],
+    ['L13 数の const を使った、キーの形でない名前', 'utils/ok8.ts', "const v = 1;\nexport const E = 'fx_settings_v' + v + '_opened';"],
+    ['L14 キーを含む文を let で組む', 'utils/ok9.ts', "let s = 'keys: ';\ns += 'fx_settings_v1';\nexport const T = s;"],
   ];
   for (const [name, file, code] of oks) deepEqual(storageKeyLeaks(new Map([[file, code]])), [], `誤検出しない：${name}`);
 });

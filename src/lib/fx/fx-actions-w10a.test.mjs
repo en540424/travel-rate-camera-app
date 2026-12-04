@@ -1,7 +1,7 @@
 /**
  * W-10a 項目3：画面の操作（`fx-actions-core.ts`）。同意の保存・取り消し・定期更新の切り替え・確認の決め。
  *
- * - 「新しい値を使う」は W-08 の `setTripAutoRate`（使用中でなくても書ける）で書く。取得の経路の `setActiveTripAutoRate`（`fx-trip-access`）では書かない。
+ * - 「新しい値を使う」は `confirmTripAutoRate`（W-10a3。W-08 の `setTripAutoRate` の条件に、アーカイブでない・今の値より新しい、を足した1文。使用中でなくても書ける）で書く。取得の経路の `setActiveTripAutoRate`（`fx-trip-access`）では書かない。
  *   2つを**振る舞いで**見分ける：使用中でない旅行（`is_active = 0`）に、前者は書け・後者は 0 件
  * - false（旅行の組・方式が変わっていた）・投げた時も、確認待ちは消える
  * - 同意の書き方（版・時刻）・定期更新だけの書き込みは同意の欄の生の値を残す
@@ -18,7 +18,7 @@ const ACT = await import('./fx-actions-core.ts');
 const DAY = 24 * HOUR;
 const storageOf = (kv, now = () => NOW) => ST.createFxStorage(kv.io, { isKnownCurrency: CUR.isCurrencyCode, now });
 
-function makeActions({ kv, tier = 'pro_plus', available = true, setTripAutoRate, readTrip, pendingRef = { value: null }, parseValue = (v) => v } = {}) {
+function makeActions({ kv, tier = 'pro_plus', available = true, confirmTripAutoRate, readTrip, pendingRef = { value: null }, parseValue = (v) => v } = {}) {
   const cleared = { count: 0 };
   const deps = {
     storage: storageOf(kv),
@@ -27,7 +27,7 @@ function makeActions({ kv, tier = 'pro_plus', available = true, setTripAutoRate,
     available: () => available,
     parseValue,
     readTrip: readTrip ?? (async () => ({ rate_mode: 'auto', base_currency: 'USD', target_currency: 'JPY', archived_at: null, auto_rate_fetched_at: null })),
-    setTripAutoRate: setTripAutoRate ?? (async () => true),
+    confirmTripAutoRate: confirmTripAutoRate ?? (async () => true),
     pending: { get: () => pendingRef.value, clear: () => { cleared.count += 1; pendingRef.value = null; } },
   };
   return { actions: ACT.createFxActions(deps), cleared, pendingRef };
@@ -156,7 +156,7 @@ async function inactiveAutoTrip(db) {
   return id;
 }
 
-test('「新しい値を使う」は W-08 の setTripAutoRate で書く：使用中でない旅行にも書ける。取得の経路（setActiveTripAutoRate）は同じ旅行に 0 件', async () => {
+test('「新しい値を使う」は confirmTripAutoRate（W-10a3。W-08 の setTripAutoRate の条件つき）で書く：使用中でない旅行にも書ける。取得の経路（setActiveTripAutoRate）は同じ旅行に 0 件', async () => {
   const db = await newV8();
   const id = await inactiveAutoTrip(db);
   const kv = memoryKv({ fx_settings_v1: settingsJson() });
@@ -164,11 +164,11 @@ test('「新しい値を使う」は W-08 の setTripAutoRate で書く：使用
   // 取得の経路：使用中でない旅行には書けない（0 件）
   equal(await ACC.createDbFxTripAccess(db).setTripAutoRate(id, value), false, 'setActiveTripAutoRate は 0 件');
   equal((await tripRow(db, id)).auto_rate, null);
-  // 確認の経路：W-08 の setTripAutoRate
+  // 確認の経路：confirmTripAutoRate（W-08 の setTripAutoRate の条件に、アーカイブでない・今の値より新しい、を足した1文）
   const calls = [];
-  const w08 = async (tid, v) => { calls.push([tid, v]); return A.setTripAutoRate(db, tid, v); };
+  const w08 = async (tid, v, now) => { calls.push([tid, v]); return A.confirmTripAutoRate(db, tid, v, now); };
   const pendingRef = { value: confirmFor(id) };
-  const { actions, cleared } = makeActions({ kv, setTripAutoRate: w08, readTrip: (tid) => ACC.createDbFxTripAccess(db).getTrip(tid), pendingRef, parseValue: ACC.createDbFxTripAccess(db).parseValue });
+  const { actions, cleared } = makeActions({ kv, confirmTripAutoRate: w08, readTrip: (tid) => ACC.createDbFxTripAccess(db).getTrip(tid), pendingRef, parseValue: ACC.createDbFxTripAccess(db).parseValue });
   deepEqual(await actions.decideConfirm('use'), { ok: true, applied: true });
   equal(calls.length, 1);
   equal(calls[0][0], id);
@@ -187,10 +187,10 @@ test('false の扱い：旅行の組・方式が変わっていた（0 件）→
   // 手動へ切り替えられた旅行
   await db.runAsync("UPDATE trips SET rate_mode = 'manual', manual_rate = 150 WHERE id = ?", id);
   const kv = memoryKv({ fx_settings_v1: settingsJson() });
-  const w08 = (tid, v) => A.setTripAutoRate(db, tid, v);
+  const w08 = (tid, v, now) => A.confirmTripAutoRate(db, tid, v, now);
   {
     const pendingRef = { value: confirmFor(id) };
-    const { actions, cleared } = makeActions({ kv, setTripAutoRate: w08, readTrip: (tid) => ACC.createDbFxTripAccess(db).getTrip(tid), pendingRef });
+    const { actions, cleared } = makeActions({ kv, confirmTripAutoRate: w08, readTrip: (tid) => ACC.createDbFxTripAccess(db).getTrip(tid), pendingRef });
     deepEqual(await actions.decideConfirm('use'), { ok: false, reason: 'changed' });
     equal(cleared.count, 1);
     equal(pendingRef.value, null);
@@ -199,7 +199,7 @@ test('false の扱い：旅行の組・方式が変わっていた（0 件）→
   }
   {
     const pendingRef = { value: confirmFor(id) };
-    const { actions, cleared } = makeActions({ kv, setTripAutoRate: async () => { throw new Error('db'); }, pendingRef });
+    const { actions, cleared } = makeActions({ kv, confirmTripAutoRate: async () => { throw new Error('db'); }, pendingRef });
     deepEqual(await actions.decideConfirm('use'), { ok: false, reason: 'write_error' });
     equal(cleared.count, 1);
   }
@@ -213,7 +213,7 @@ test('今の値のまま・手動で入れる：書かずに確認を閉じる�
   for (const decision of ['keep', 'manual']) {
     const calls = [];
     const pendingRef = { value: confirmFor(7) };
-    const { actions, cleared } = makeActions({ kv: memoryKv({ fx_settings_v1: settingsJson() }), setTripAutoRate: async (...a) => { calls.push(a); return true; }, pendingRef });
+    const { actions, cleared } = makeActions({ kv: memoryKv({ fx_settings_v1: settingsJson() }), confirmTripAutoRate: async (...a) => { calls.push(a); return true; }, pendingRef });
     deepEqual(await actions.decideConfirm(decision), { ok: true, applied: false }, decision);
     equal(calls.length, 0, decision);
     equal(cleared.count, 1, decision);
@@ -233,7 +233,7 @@ test('「新しい値を使う」の門：無料版・Web の本番・同意な�
   for (const [label, opts, raw] of cases) {
     const calls = [];
     const pendingRef = { value: confirmFor(1) };
-    const { actions, cleared } = makeActions({ kv: memoryKv({ fx_settings_v1: raw }), ...opts, setTripAutoRate: async (...a) => { calls.push(a); return true; }, pendingRef });
+    const { actions, cleared } = makeActions({ kv: memoryKv({ fx_settings_v1: raw }), ...opts, confirmTripAutoRate: async (...a) => { calls.push(a); return true; }, pendingRef });
     deepEqual(await actions.decideConfirm('use'), { ok: false, reason: 'not_allowed' }, label);
     equal(calls.length, 0, label);
     equal(cleared.count, 1, label);
@@ -241,7 +241,7 @@ test('「新しい値を使う」の門：無料版・Web の本番・同意な�
   const kv = memoryKv({ fx_settings_v1: settingsJson() });
   kv.failGet = true;
   const calls = [];
-  const { actions } = makeActions({ kv, setTripAutoRate: async (...a) => { calls.push(a); return true; }, pendingRef: { value: confirmFor(1) } });
+  const { actions } = makeActions({ kv, confirmTripAutoRate: async (...a) => { calls.push(a); return true; }, pendingRef: { value: confirmFor(1) } });
   deepEqual(await actions.decideConfirm('use'), { ok: false, reason: 'not_allowed' });
   equal(calls.length, 0);
 });
@@ -250,7 +250,7 @@ test('書く前の検査：parseValue が通らない値は書かない（invali
   const kv = memoryKv({ fx_settings_v1: settingsJson() });
   {
     const calls = [];
-    const { actions, cleared } = makeActions({ kv, parseValue: () => null, setTripAutoRate: async (...a) => { calls.push(a); return true; }, pendingRef: { value: confirmFor(1) } });
+    const { actions, cleared } = makeActions({ kv, parseValue: () => null, confirmTripAutoRate: async (...a) => { calls.push(a); return true; }, pendingRef: { value: confirmFor(1) } });
     deepEqual(await actions.decideConfirm('use'), { ok: false, reason: 'invalid_value' });
     equal(calls.length, 0);
     equal(cleared.count, 1);
@@ -258,17 +258,17 @@ test('書く前の検査：parseValue が通らない値は書かない（invali
   {
     const calls = [];
     const old = confirmFor(1, { value: autoVal('USD', 'JPY', 5000, { fetchedAt: iso(NOW.getTime() - 20 * DAY), date: '2026-11-13' }) });
-    const { actions } = makeActions({ kv, setTripAutoRate: async (...a) => { calls.push(a); return true; }, pendingRef: { value: old } });
+    const { actions } = makeActions({ kv, confirmTripAutoRate: async (...a) => { calls.push(a); return true; }, pendingRef: { value: old } });
     deepEqual(await actions.decideConfirm('use'), { ok: false, reason: 'unusable' });
     equal(calls.length, 0);
   }
 });
 
-test('hook は use-trips の setTripAutoRate を渡す（setActiveTripAutoRate を渡さない）：ソースの配線を固定する', async () => {
+test('hook は use-trips の confirmTripAutoRate を渡す（setActiveTripAutoRate を渡さない）：ソースの配線を固定する', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../../hooks/use-fx-actions.ts', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   ok(/useTrips\(\)/.test(src), 'use-trips から取る');
-  ok(/const \{ setTripAutoRate \} = useTrips\(\)/.test(src));
+  ok(/const \{ confirmTripAutoRate \} = useTrips\(\)/.test(src));
   ok(!/setActiveTripAutoRate/.test(src), '取得の経路の関数を使わない');
   ok(!/fx-service|fx-storage-core|fx-source/.test(src), '通信の側を取り込まない');
   // 核は deps.trips.setTripAutoRate（取得の経路）を参照しない
@@ -278,19 +278,28 @@ test('hook は use-trips の setTripAutoRate を渡す（setActiveTripAutoRate �
 
 /* ───────────── 書き込みの結果（false を「書けていない」として返す）・列・取り消しの書けなかった時（W-10a の追加） ───────────── */
 
-test('定期更新だけが書けない（同意は書けた）：reason は periodic_write_failed（同意の失敗と別）。同意が書けない時は write_failed', async () => {
-  // 定期更新の書き込み（2 回目の set）だけ失敗する置き場
+test('小-14：同意と定期更新の選択は1回の書き込みで書く（2回に分けない）。書けない時は write_failed で、どちらも置き場に残らない', async () => {
+  // 1回の set で同意の欄と定期更新の欄が一緒に書かれる
   const kv = memoryKv();
   let sets = 0;
-  const io = { get: kv.io.get, set: async (k, v) => { sets += 1; if (sets === 2) throw new Error('set'); return kv.io.set(k, v); } };
-  const deps = { storage: ST.createFxStorage(io, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW }), tier: 'pro_plus', now: () => NOW, available: () => true, parseValue: (v) => v, setTripAutoRate: async () => true, pending: { get: () => null, clear: () => undefined } };
-  deepEqual(await ACT.createFxActions(deps).saveConsent({ periodicUpdate: true }), { ok: false, reason: 'periodic_write_failed' });
-  equal(JSON.parse(kv.data.get('fx_settings_v1')).consent.version, 1, '同意は書けている');
-  // 同意が書けない
+  const io = { get: kv.io.get, set: async (k, v) => { sets += 1; return kv.io.set(k, v); } };
+  const deps = { storage: ST.createFxStorage(io, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW }), tier: 'pro_plus', now: () => NOW, available: () => true, parseValue: (v) => v, confirmTripAutoRate: async () => true, pending: { get: () => null, clear: () => undefined } };
+  deepEqual(await ACT.createFxActions(deps).saveConsent({ periodicUpdate: true }), { ok: true });
+  equal(sets, 1, '設定の書き込みは1回');
+  const saved = JSON.parse(kv.data.get('fx_settings_v1'));
+  equal(saved.consent.version, 1);
+  equal(saved.periodicUpdate, true);
+  // 同意が書けない：どちらも書かれない
   const kv2 = memoryKv();
   kv2.failSet = true;
   const { actions } = makeActions({ kv: kv2 });
   deepEqual(await actions.saveConsent({ periodicUpdate: true }), { ok: false, reason: 'write_failed' });
+  equal(kv2.data.get('fx_settings_v1') ?? null, null);
+  // Pro は定期更新を切り替えられない：同意だけ書く（定期更新の欄は書かない）
+  const kv3 = memoryKv();
+  const pro = makeActions({ kv: kv3, tier: 'pro' });
+  deepEqual(await pro.actions.saveConsent({ periodicUpdate: true }), { ok: true });
+  equal('periodicUpdate' in JSON.parse(kv3.data.get('fx_settings_v1')), false, 'Pro は定期更新の欄を書かない');
 });
 
 test('取り消しを置き場が読めない時に頼んでも、false（write_failed）を返し、このアプリが動いている間は同意なしになる（置き場の同意は書き換えない）', async () => {

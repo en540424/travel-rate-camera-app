@@ -73,22 +73,28 @@ const settingsFor = (c, periodic) => {
 const ENTRIES = ['stored', 'manual', 'create', 'foreground', 'launch_off'];
 const TIERS = ['free', 'pro', 'pro_plus'];
 
-/** 検品者の期待：'write'・'confirm'・'none' */
+/**
+ * 期待（W-10a3・小-23：表にした）。通る線（Pro 以上・使える環境・同意が有効・契機が反映に届く・旅行が自動の 4 種）の中だけ、旅行 × スナップショットの表で決める。
+ * 列の順は `SNAP_ORDER`。w＝書く・c＝確認・n＝何もしない
+ *   - 旅行が自動でない（manual・legacy・r3・domestic・archived・inactive・none）は、どのスナップショットでも何もしない
+ *   - d14p（14 日を超えた）・broken・missing・nopair・mock は旅行に関わらず何もしない。取得日時が先（fut7h・fut2d）は新しさの比べをしない（小-17 と同じ関数）ので auto_newer へも書く
+ */
+const SNAP_ORDER = ['fresh', 'd2', 'd7', 'd14', 'd14p', 'fut7h', 'fut2d', 'broken', 'missing', 'nopair', 'suspect', 'surge', 'implausible', 'mock'];
+const OUTCOME = {
+  //           fresh d2  d7  d14 d14p fut7h fut2d broken missing nopair suspect surge implausible mock
+  auto_old: 'w w n n n w w n n n w c c n',
+  auto_none: 'w w w w n w w n n n c w c n',
+  auto_newer: 'n n n n n w w n n n n n n n',
+  auto_other: 'w w w w n w w n n n c w c n',
+};
+const CODE = { w: 'write', c: 'confirm', n: 'none' };
 function expected(c) {
   if (!c.avail || c.tier === 'free' || c.consent !== 'valid') return 'none';
   if (c.entry === 'launch_off') return 'none'; // 定期更新 off の起動：最初の not_due（反映しない）
   if (c.entry === 'foreground' && c.tier !== 'pro_plus') return 'none'; // Pro の前面復帰：最初の not_due
-  if (!['auto_old', 'auto_none', 'auto_newer', 'auto_other'].includes(c.trip)) return 'none';
-  if (['broken', 'missing', 'nopair', 'd14p'].includes(c.snap)) return 'none';
-  if (c.snap === 'mock') return 'none'; // 出所が mock でない Build は、模擬の値を旅行へ入れない（取得の経路の検査と同じ線）
-  const future = c.snap === 'fut7h' || c.snap === 'fut2d';
-  if (c.trip === 'auto_newer' && !future) return 'none';
-  if (c.trip === 'auto_old') {
-    if (c.snap === 'd7' || c.snap === 'd14') return 'none';
-    return c.snap === 'surge' || c.snap === 'implausible' ? 'confirm' : 'write';
-  }
-  if (c.trip === 'auto_newer') return 'write';
-  return c.snap === 'suspect' || c.snap === 'implausible' ? 'confirm' : 'write';
+  const row = OUTCOME[c.trip];
+  if (row === undefined) return 'none';
+  return CODE[row.split(' ')[SNAP_ORDER.indexOf(c.snap)]];
 }
 
 async function runCase(c) {
@@ -159,7 +165,14 @@ test('全組（46,200）：通信 0・kv 0 件・自動の 6 欄だけを書く�
     for (const p of o.problems) prob.set(p, (prob.get(p) ?? 0) + 1);
   }
   equal(tally.total, 46_200);
-  ok(tally.write > 100 && tally.confirm > 20, `書く・確認の組が実際にある（${tally.write}・${tally.confirm}）`);
+  // 数は表から決まる（W-10a3・小-23）：通る（契機・プラン）の組は 7（Pro+ は 4 契機・Pro は 3 契機）。書く＝表の w 21 × 7 = 147・確認＝表の c 6 × 7 = 42・何もしない＝残り
+  equal(OUTCOME.auto_old.split(' ').length, SNAP_ORDER.length);
+  const cells = Object.values(OUTCOME).flatMap((r) => r.split(' '));
+  equal(cells.filter((x) => x === 'w').length * 7, 147);
+  equal(cells.filter((x) => x === 'c').length * 7, 42);
+  equal(tally.write, 147, '書く');
+  equal(tally.confirm, 42, '確認');
+  equal(tally.none, 46_011, '何もしない');
   equal(tally.failed, 0);
   equal(JSON.stringify(guard), JSON.stringify({ freeWrite: 0, noConsentWrite: 0, webWrite: 0, manualWrite: 0, mockWrite: 0 }));
   equal(JSON.stringify([...prob]), '[]', '通信・kv・自動の欄以外・値の食い違い');

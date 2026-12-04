@@ -2,12 +2,12 @@
  * W-10a2 小-12（F01・F02・F04・E03）：hook の結線を、**本物のソースの構文木から**動かして確かめる。
  *
  * `use-fx-actions.ts`・`use-fx.ts` の本物のソースを TypeScript から CommonJS にし、偽の react（`useMemo`・`useCallback`）・偽の `use-fx-deps`
- * （偽の kv・本物の node:sqlite の DB）・偽の `use-purchases`（プラン）・偽の `use-trips`（`setTripAutoRate`）と結んで動かす。
+ * （偽の kv・本物の node:sqlite の DB）・偽の `use-purchases`（プラン）・偽の `use-trips`（`confirmTripAutoRate`）と結んで動かす。
  * `fx-actions-core`・`fx-store`・`fx-service` ほかは本物。ここで見るのは「hook がどの値を核へ渡すか」：
  *  - プラン（F01：実効のプランをそのまま渡す。無料版・Pro の操作は核の門で止まる）
  *  - 環境（F02：`deps.available` を渡す。Web の本番＝偽は止まる。省略は使える）
  *  - 確認待ちを消す先（F04：本物の `fx-store` の `clearPendingSurge`）
- *  - 書く直前の読み直し（`deps.trips.getTrip`）・「新しい値を使う」は `use-trips` の `setTripAutoRate`
+ *  - 書く直前の読み直し（`deps.trips.getTrip`）・「新しい値を使う」は `use-trips` の `confirmTripAutoRate`
  *  - `useFx().refresh('stored')` のプラン（E03：実効のプランを `runFxStored` へ渡す。無料版は通信しない反映もしない）
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
@@ -52,12 +52,12 @@ function depsOf({ db, kv, available, trips }) {
   return available === 'omit' ? deps : { ...deps, available };
 }
 
-async function loadActionsHook({ deps, tier, setTripAutoRate }) {
+async function loadActionsHook({ deps, tier, confirmTripAutoRate }) {
   const mod = await loadTs('./use-fx-actions.ts', {
     react,
     '@/hooks/use-fx-deps': { useFxDeps: () => deps },
     '@/hooks/use-purchases': { useHasTier: (required) => RANK[tier] >= RANK[required] },
-    '@/hooks/use-trips': { useTrips: () => ({ setTripAutoRate }) },
+    '@/hooks/use-trips': { useTrips: () => ({ confirmTripAutoRate }) },
   });
   return mod.useFxActions();
 }
@@ -78,7 +78,7 @@ test('F01 プラン：無料版の hook は、確認の「使う」を書かな�
   for (const [tier, useOk, periodicOk] of [['free', false, false], ['pro', true, false], ['pro_plus', true, true]]) {
     const kv = memoryKv({ fx_settings_v1: settingsJson() });
     const calls = [];
-    const actions = await loadActionsHook({ deps: depsOf({ db, kv, available: () => true }), tier, setTripAutoRate: async (...a) => { calls.push(a); return A.setTripAutoRate(db, ...a); } });
+    const actions = await loadActionsHook({ deps: depsOf({ db, kv, available: () => true }), tier, confirmTripAutoRate: async (...a) => { calls.push(a); return A.confirmTripAutoRate(db, ...a); } });
     setPending(confirmFor(id));
     const r = await actions.decideConfirm('use');
     if (useOk) deepEqual(r, { ok: true, applied: true }, tier);
@@ -97,7 +97,7 @@ test('F02 環境：deps.available が偽（Web の本番）なら、確認の「
   for (const [label, available, writes] of [['Web の本番', () => false, false], ['使える', () => true, true], ['省略（使える）', 'omit', true]]) {
     const kv = memoryKv({ fx_settings_v1: settingsJson() });
     const calls = [];
-    const actions = await loadActionsHook({ deps: depsOf({ db, kv, available }), tier: 'pro_plus', setTripAutoRate: async (...a) => { calls.push(a); return A.setTripAutoRate(db, ...a); } });
+    const actions = await loadActionsHook({ deps: depsOf({ db, kv, available }), tier: 'pro_plus', confirmTripAutoRate: async (...a) => { calls.push(a); return A.confirmTripAutoRate(db, ...a); } });
     setPending(confirmFor(id));
     const r = await actions.decideConfirm('use');
     if (writes) deepEqual(r, { ok: true, applied: true }, label);
@@ -112,7 +112,7 @@ test('F04 確認待ち：どの決めでも、本物の fx-store の確認待ち
   const id = await valueless(db);
   for (const [decision, tier] of [['use', 'pro_plus'], ['keep', 'pro_plus'], ['manual', 'pro_plus'], ['use', 'free']]) {
     const kv = memoryKv({ fx_settings_v1: settingsJson() });
-    const actions = await loadActionsHook({ deps: depsOf({ db, kv, available: () => true }), tier, setTripAutoRate: async (...a) => A.setTripAutoRate(db, ...a) });
+    const actions = await loadActionsHook({ deps: depsOf({ db, kv, available: () => true }), tier, confirmTripAutoRate: async (...a) => A.confirmTripAutoRate(db, ...a) });
     setPending(confirmFor(id));
     ok(FXSTORE.useFxStore.getState().pendingSurge !== null);
     await actions.decideConfirm(decision);
@@ -130,7 +130,7 @@ test('新中-E の結線：hook は書く直前の読み直しに deps.trips.get
   const trips = { ...access, getTrip: async (tid) => { reads.push(tid); return access.getTrip(tid); } };
   const kv = memoryKv({ fx_settings_v1: settingsJson() });
   const calls = [];
-  const actions = await loadActionsHook({ deps: depsOf({ db, kv, available: () => true, trips }), tier: 'pro_plus', setTripAutoRate: async (...a) => { calls.push(a); return A.setTripAutoRate(db, ...a); } });
+  const actions = await loadActionsHook({ deps: depsOf({ db, kv, available: () => true, trips }), tier: 'pro_plus', confirmTripAutoRate: async (...a) => { calls.push(a); return A.confirmTripAutoRate(db, ...a); } });
   setPending(confirmFor(id));
   deepEqual(await actions.decideConfirm('use'), { ok: false, reason: 'changed' });
   deepEqual(reads, [id]);
@@ -138,12 +138,12 @@ test('新中-E の結線：hook は書く直前の読み直しに deps.trips.get
   equal((await tripRow(db, id)).auto_rate, null);
 });
 
-test('「新しい値を使う」は use-trips の setTripAutoRate で書く（hook が渡した関数が呼ばれる）', async () => {
+test('「新しい値を使う」は use-trips の confirmTripAutoRate で書く（hook が渡した関数が呼ばれる）', async () => {
   const db = await newV8();
   const id = await valueless(db);
   const kv = memoryKv({ fx_settings_v1: settingsJson() });
   const calls = [];
-  const actions = await loadActionsHook({ deps: depsOf({ db, kv, available: () => true }), tier: 'pro_plus', setTripAutoRate: async (tid, v) => { calls.push([tid, v.rate]); return true; } });
+  const actions = await loadActionsHook({ deps: depsOf({ db, kv, available: () => true }), tier: 'pro_plus', confirmTripAutoRate: async (tid, v) => { calls.push([tid, v.rate]); return true; } });
   setPending(confirmFor(id));
   deepEqual(await actions.decideConfirm('use'), { ok: true, applied: true });
   deepEqual(calls, [[id, 5000]]);

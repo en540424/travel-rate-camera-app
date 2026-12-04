@@ -31,7 +31,7 @@ function setup(db, { pending, kvRaw = settingsJson(), setCalls = [], readTrip, e
     available: () => true,
     parseValue: access.parseValue,
     readTrip: readTrip ?? ((id) => access.getTrip(id)),
-    setTripAutoRate: async (id, v) => { setCalls.push([id, v]); return A.setTripAutoRate(db, id, v); },
+    confirmTripAutoRate: async (id, v, now) => { setCalls.push([id, v]); return A.confirmTripAutoRate(db, id, v, now); },
     pending: { get: () => ref.value, clear: () => { cleared.count += 1; ref.value = null; } },
     ...extra,
   });
@@ -89,7 +89,7 @@ test('L か H が変わった旅行へは書かない（changed）。L だけ・
   }
 });
 
-test('小-11：確認待ちの値より新しい値が既に入っている旅行へは書かない（changed）。同じ取得日時・古い値の旅行へは書ける', async () => {
+test('小-11：確認待ちの値より新しい値が既に入っている旅行へは書かない（changed）。同じ取得日時は書かない（小-17）・古い値の旅行へは書ける', async () => {
   const db = await newV8();
   const newer = await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 150, { fetchedAt: iso(NOW.getTime() - 5 * 60_000) }));
   // 確認待ちの値の取得日時は 11:55（FETCHED）。旅行の値は 11:55:00 より新しい 11:56
@@ -99,10 +99,11 @@ test('小-11：確認待ちの値より新しい値が既に入っている旅�
   equal(t.setCalls.length, 0);
   equal((await tripRow(db, newer)).auto_rate, 150, '新しい値のまま');
 
-  // 同じ取得日時（書き直しにあたる）は書ける
+  // 同じ取得日時は書かない（W-10a3・小-17：取得の反映の `isNewerForTrip` と同じ規則。「同じ・古いは書かない」）
   await db.runAsync('UPDATE trips SET auto_rate_fetched_at = ? WHERE id = ?', VALUE.fetchedAt, newer);
   t = setup(db, { pending: pendingFor(newer) });
-  deepEqual(await t.actions.decideConfirm('use'), { ok: true, applied: true });
+  deepEqual(await t.actions.decideConfirm('use'), { ok: false, reason: 'changed' });
+  equal((await tripRow(db, newer)).auto_rate, 150, '同じ取得日時の値のまま');
 
   // 古い値は上書きできる
   const older = await autoTrip(db, 'USD', 'JPY', autoVal('USD', 'JPY', 140, { fetchedAt: iso(NOW.getTime() - 40 * HOUR), date: '2026-12-02' }));
@@ -198,7 +199,7 @@ test('小-7：readView().periodicUpdate は、設定が無い時 null・保存�
   // setup は kvRaw を常に入れるので、設定が無い場合は専用に作る
   const bare = ACT.createFxActions({
     storage: ST.createFxStorage(memoryKv().io, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW }),
-    tier: 'pro_plus', now: () => NOW, available: () => true, parseValue: () => null, readTrip: async () => null, setTripAutoRate: async () => true,
+    tier: 'pro_plus', now: () => NOW, available: () => true, parseValue: () => null, readTrip: async () => null, confirmTripAutoRate: async () => true,
     pending: { get: () => null, clear: () => {} },
   });
   equal((await bare.readView()).periodicUpdate, null);
@@ -216,7 +217,7 @@ test('revokeConsent・saveConsent・setPeriodicUpdate は、書き込みが返�
   const hang = { get: async () => settingsJson(), set: () => new Promise(() => {}) };
   const actions = ACT.createFxActions({
     storage: ST.createFxStorage(hang, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW, writeTimeoutMs: 30 }),
-    tier: 'pro_plus', now: () => NOW, available: () => true, parseValue: () => null, readTrip: async () => null, setTripAutoRate: async () => true,
+    tier: 'pro_plus', now: () => NOW, available: () => true, parseValue: () => null, readTrip: async () => null, confirmTripAutoRate: async () => true,
     pending: { get: () => null, clear: () => {} },
   });
   const guard = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r('まだ'), 3000))]);
@@ -233,7 +234,7 @@ test('s5 の連続：返らない書き込みの後の取り消しが、アク�
   const io = { get: async (k) => data.get(k) ?? null, set: (k, v) => { n += 1; if (n === 1) return new Promise(() => {}); data.set(k, v); return Promise.resolve(); } };
   const actions = ACT.createFxActions({
     storage: ST.createFxStorage(io, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW, writeTimeoutMs: 30 }),
-    tier: 'pro_plus', now: () => NOW, available: () => true, parseValue: () => null, readTrip: async () => null, setTripAutoRate: async () => true,
+    tier: 'pro_plus', now: () => NOW, available: () => true, parseValue: () => null, readTrip: async () => null, confirmTripAutoRate: async () => true,
     pending: { get: () => null, clear: () => {} },
   });
   const guard = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r('まだ'), 3000))]);
@@ -260,7 +261,7 @@ test('A13：同意の状態を読む呼び出しが投げる置き場でも、�
   const ref = { value: pendingFor(id) };
   const actions = ACT.createFxActions({
     storage: throwing, tier: 'pro_plus', now: () => NOW, available: () => true, parseValue: access.parseValue, readTrip: (tid) => access.getTrip(tid),
-    setTripAutoRate: async (...a) => { calls.push(a); return true; }, pending: { get: () => ref.value, clear: () => { ref.value = null; } },
+    confirmTripAutoRate: async (...a) => { calls.push(a); return true; }, pending: { get: () => ref.value, clear: () => { ref.value = null; } },
   });
   deepEqual(await actions.decideConfirm('use'), { ok: false, reason: 'not_allowed' });
   equal(calls.length, 0);
@@ -287,7 +288,7 @@ test('C15：同意の画面は無料版に出さない（show = false・hiddenRe
 test('読み直しの後・書く前に旅行が変わった（読み直しでは書ける旅行・書く入口が 0 件＝false）：changed（成功にしない）・確認待ちは消える', async () => {
   const db = await newV8();
   const id = await valuelessAuto(db);
-  const t = setup(db, { pending: pendingFor(id), extra: { setTripAutoRate: async (tid, v) => { t.setCalls.push([tid, v]); return false; } } });
+  const t = setup(db, { pending: pendingFor(id), extra: { confirmTripAutoRate: async (tid, v) => { t.setCalls.push([tid, v]); return false; } } });
   deepEqual(await t.actions.decideConfirm('use'), { ok: false, reason: 'changed' });
   equal(t.setCalls.length, 1, '書く入口は呼んだ（読み直しは通った）');
   equal(t.cleared.count, 1);

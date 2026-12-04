@@ -277,6 +277,7 @@ export function useTrips() {
     editTrip: tripOps.editTrip,
     changeTripHomeCurrency: tripOps.changeTripHomeCurrency,
     setTripAutoRate: tripOps.setTripAutoRate,
+    confirmTripAutoRate: tripOps.confirmTripAutoRate,
     switchTripToAuto: tripOps.switchTripToAuto,
     switchTripToManual: tripOps.switchTripToManual,
     changeAutoTripLocalCurrency: tripOps.changeAutoTripLocalCurrency,

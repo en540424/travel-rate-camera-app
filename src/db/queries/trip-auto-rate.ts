@@ -18,6 +18,7 @@
  */
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { FX_VALIDATION } from '@/config/fx';
 import { isCurrencyCode } from '@/constants/currencies';
 import type { TripRow } from '@/db/queries/trips';
 import {
@@ -28,6 +29,7 @@ import {
   type TripHomeChangeInput,
   type TripHomeChangeValues,
 } from '@/db/queries/trips-core';
+import { isNewerForTrip } from '@/lib/fx/fx-apply-core';
 import { isCrossRateInRange, isFxProvider, type AutoRateValue } from '@/lib/fx/fx-snapshot-core';
 import { rateModeOf } from '@/lib/fx/trip-rate-core';
 
@@ -253,6 +255,41 @@ export async function setActiveTripAutoRate(db: SQLiteDatabase, id: number, valu
 }
 
 /**
+ * 確認の「使う」の書き込み（W-10a3・小-18）。`setTripAutoRate` の条件（自動の行・`manual_rate = 0`・L が `$local`・H が `$home`）に加えて、
+ * **アーカイブされていない**・**取得日時が旅行の今の同じ組の値より新しい**（同じ・古いは書かない。端末の今より許容 `futureToleranceMs` を超えて先の値は、
+ * 比べず書く＝取得の反映の `isNewerForTrip` と同じ規則）を**1文の WHERE に入れた別の関数**。使用中でなくても書ける（利用者の確認の操作）。
+ * 呼び手が旅行を読み直して条件を見てから書くまでの間に、旅行が変わっても（アーカイブ・より新しい値の書き込み）、この1文が 0 件にする。
+ * `setTripAutoRate`・`setActiveTripAutoRate` の SQL は変えない（ほかの経路の意味を変えない）。
+ *
+ * 時刻の比べは `strftime('%Y-%m-%d %H:%M:%f', …)` で揃えた文字列（ISO の秒の小数の有無・`Z` で文字列比べが食い違わない）。
+ * 旅行が同じ組の値を持たない・読めない（取得日時が NULL・読めない）時は比べず書く（`isNewerForTrip` の「持たない・読めない」と同じ）。
+ * 読めるかの見方は SQL が JS の `readAutoRate` と細部で違い得る（取得の経路が書く値は `assertAutoRateValue` を通るので、実際の行では同じ）
+ */
+export async function confirmTripAutoRate(db: SQLiteDatabase, id: number, value: AutoRateValue, now: Date): Promise<boolean> {
+  const a = assertAutoRateValue(value);
+  const futureLimit = new Date(now.getTime() + FX_VALIDATION.futureToleranceMs).toISOString();
+  const result = await db.runAsync(
+    `UPDATE trips
+        SET auto_rate = $rate, auto_rate_local = $local, auto_rate_home = $home,
+            auto_rate_date = $date, auto_rate_provider = $provider, auto_rate_fetched_at = $fetchedAt
+      WHERE id = $id
+        AND rate_mode = 'auto'
+        AND manual_rate = 0
+        AND base_currency = $local
+        AND target_currency = $home
+        AND archived_at IS NULL
+        AND NOT COALESCE(
+              auto_rate_local IS $local AND auto_rate_home IS $home AND auto_rate IS NOT NULL
+              AND strftime('%Y-%m-%d %H:%M:%f', auto_rate_fetched_at) IS NOT NULL
+              AND strftime('%Y-%m-%d %H:%M:%f', auto_rate_fetched_at) <= strftime('%Y-%m-%d %H:%M:%f', $futureLimit)
+              AND strftime('%Y-%m-%d %H:%M:%f', auto_rate_fetched_at) >= strftime('%Y-%m-%d %H:%M:%f', $fetchedAt),
+              0)`,
+    { ...autoParams(a), $futureLimit: futureLimit, $id: id },
+  );
+  return result.changes === 1;
+}
+
+/**
  * 手動→自動・R3 の「自動に戻す」（利用者の操作）。`rate_mode='auto'`・`manual_rate=0`（INV-21。前に入れた値は消える）・6列を1文で書く。
  * 旅行の今の（L・H）が値の組と同じで、L≠H の時だけ書く（国内の旅行は自動にしない）。条件に合わなければ false。
  */
@@ -454,6 +491,20 @@ export function setActiveTripAutoRateInRows(rows: readonly TripRow[], id: number
   const next = rows.map((r) => {
     if (r.id !== id || r.is_active !== 1 || (r.archived_at ?? null) !== null) return r;
     if (!isAutoModeRow(r) || r.manual_rate !== 0 || r.base_currency !== a.local || r.target_currency !== a.home) return r;
+    changed = true;
+    return { ...r, ...autoValueColumns(a) };
+  });
+  return { changed, rows: next };
+}
+
+/** `confirmTripAutoRate` の Web 版（同じ条件を JS の比べで書く。新しさは取得の反映と同じ `isNewerForTrip`） */
+export function confirmTripAutoRateInRows(rows: readonly TripRow[], id: number, value: AutoRateValue, now: Date): TripRowsResult {
+  const a = assertAutoRateValue(value);
+  let changed = false;
+  const next = rows.map((r) => {
+    if (r.id !== id || (r.archived_at ?? null) !== null) return r;
+    if (!isAutoModeRow(r) || r.manual_rate !== 0 || r.base_currency !== a.local || r.target_currency !== a.home) return r;
+    if (!isNewerForTrip(r, a, now)) return r;
     changed = true;
     return { ...r, ...autoValueColumns(a) };
   });

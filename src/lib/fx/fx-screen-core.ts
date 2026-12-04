@@ -9,7 +9,7 @@
  * - 失敗の文は、手動の契機（`manual`・`create`）の結果にだけ付く。**自動の契機（`launch`・`foreground`）と、通信しない反映（`stored`）の失敗は知らせない**
  *   （黙って記録＝`fx_state_v1`。出所の行に「前回の値」を出すだけ）
  */
-import { FX_CONSENT_VERSION, FX_SCHEDULE, FX_STALENESS, FX_TIME } from '../../config/fx';
+import { FX_CONSENT_VERSION, FX_DISPLAY, FX_SCHEDULE, FX_STALENESS, FX_TIME } from '../../config/fx';
 import { isTierAtLeast, type PlanTier } from '../plan-tier-core';
 import { isImplausible, guideRateFor } from './fx-apply-core';
 import type { FxConfirmOutcome } from './fx-actions-core';
@@ -299,7 +299,8 @@ export function describeProvenance(
   const needsConfirmation = hasValue && staleness === 'needs_confirmation' && !confirmed;
   const unavailable = !hasValue || staleness === 'unavailable';
   const fetchedMs = hasValue ? msOf(p.fetchedAt) : null;
-  const fetchedInFuture = fetchedMs !== null && Number.isFinite(ctx.now.getTime()) && fetchedMs > ctx.now.getTime();
+  // 端末の今より許容（`FX_DISPLAY.futureNoticeToleranceMs`・候補）を超えて先の時だけ「先」。許容の内は今までどおり古さ（0 日前）を数える
+  const fetchedInFuture = fetchedMs !== null && Number.isFinite(ctx.now.getTime()) && fetchedMs > ctx.now.getTime() + FX_DISPLAY.futureNoticeToleranceMs;
   const days = hasValue && !fetchedInFuture ? daysAgo(p.fetchedAt, ctx.now) : null;
   const ageNoticeKey = !hasValue
     ? null
@@ -394,10 +395,12 @@ export type FxWriteView = {
   failure: boolean;
   /**
    * 書いた後に、画面が見せてよい同意の状態。`given`＝同意済み（書けた時だけ）・`none`＝同意なし（取り消しが書けた時だけ）・
+   * `none_until_restart`＝取り消しが**置き場へは書けていない**が、このアプリが動いている間は通信を止めている（メモリの印。`fx-storage-core`）＝実際の読みは「同意なし」。
+   * 再起動すると置き場の同意が戻り得るので、画面は「取り消しを保存できませんでした」と、止まっているのはこのアプリを閉じるまでである事を見せる（W-10a3・小-16）。
    * `unchanged`＝**書けていない**ので、前の表示のまま（`readView` で読み直す）。
-   * **同意を書けなかった時に「同意済み」とは、取り消しを書けなかった時に「同意なし」とは見せない**
+   * **同意を書けなかった時に「同意済み」とは見せない。取り消しを書けなかった時に、置き場へ書けた「同意なし」とも見せない**
    */
-  consentAfter: 'given' | 'none' | 'unchanged';
+  consentAfter: 'given' | 'none' | 'none_until_restart' | 'unchanged';
 };
 
 /** 設定の書き込みの結果（`FxWriteOutcome`）を画面の状態にする。`ok: false` は「書けていない」として扱う */
@@ -407,7 +410,8 @@ export function describeWriteOutcome(kind: FxWriteKind, outcome: { ok: true } | 
   if (kind === 'consent' && outcome.reason === 'periodic_write_failed') return { noticeKey: FX_KEYS.consentPeriodicSaveFailed, failure: true, consentAfter: 'given' };
   if (outcome.reason === 'not_allowed') return { noticeKey: FX_KEYS.resultNeedsPlan, failure: false, consentAfter: 'unchanged' };
   const noticeKey = kind === 'revoke' ? FX_KEYS.consentRevokeFailed : kind === 'periodic' ? FX_KEYS.consentPeriodicSaveFailed : FX_KEYS.consentSaveFailed;
-  return { noticeKey, failure: true, consentAfter: 'unchanged' };
+  // 取り消しが書けなかった時は、メモリの印が通信を止めている（実際の読みは同意なし）。「前の表示のまま（同意済み）」とは見せない
+  return { noticeKey, failure: true, consentAfter: kind === 'revoke' ? 'none_until_restart' : 'unchanged' };
 }
 
 /** 同意を書く時の値の形（`fx_settings_v1.consent`）。版は今の説明の版・時刻は端末の今 */

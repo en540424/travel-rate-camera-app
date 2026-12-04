@@ -10,12 +10,15 @@
  * - **定期更新**：`writePeriodicUpdate` だけ（同意の欄は生の値のまま残す）。Pro+ だけが切り替えられる。**取り消しても `periodicUpdate` は残る**
  *   （同意し直した直後に、起動の契機で通信し得る）ので、同意の画面は `readView().periodicUpdate`（今の値）を見せる
  * - **設定の書き込みは1つずつ `await` する**（置き場の側でも1本の列に並ぶが、画面は待たずに続けて呼ばない）。結果が `ok: false` の書き込みは「書けていない」として扱う
- * - **確認の決め**（`decideConfirm`）：「新しい値を使う」は **W-08 の `setTripAutoRate`（使用中でなくても書ける・利用者の確認の操作）** で書く。
- *   **取得の経路の `setActiveTripAutoRate` では書かない**（確認の待ちの間に旅行が使用中でなくなっても、利用者が確かめた値を書けるように）。
+ * - **確認の決め**（`decideConfirm`）：「新しい値を使う」は **`confirmTripAutoRate`（W-10a3・W-08 の `setTripAutoRate` の条件に、アーカイブでない・取得日時が
+ *   今の値より新しい、を足した条件つきの1文。使用中でなくても書ける・利用者の確認の操作）** で書く。**取得の経路の `setActiveTripAutoRate` では書かない**
+ *   （確認の待ちの間に旅行が使用中でなくなっても、利用者が確かめた値を書けるように）。書く前の読み直し（`isWritableTarget`）は取得の反映と同じ新しさの規則
+ *   （`isNewerForTrip`）。読み直しと書くの間に旅行が変わっても、1文の条件が 0 件にする。
  *   結果が false（旅行の組・方式が変わっていた）・投げた時も、確認待ちは**必ず消す**（古い値の確認を残さない）
  */
-import { fxStaleness, isoInstantToMs } from './fx-staleness-core';
-import { rateModeOf } from './trip-rate-core';
+import { fxStaleness } from './fx-staleness-core';
+import { isNewerForTrip } from './fx-apply-core';
+import { rateModeOf, type TripRateInput } from './trip-rate-core';
 import type { FxTripUpdate } from './fx-run-types';
 import type { PlanTier } from '../plan-tier-core';
 import { isTierAtLeast } from '../plan-tier-core';
@@ -27,12 +30,12 @@ import { FX_CONSENT_VERSION } from '../../config/fx';
 export type FxPendingConfirm = Extract<FxTripUpdate, { kind: 'confirm' }>;
 
 /** 書く直前の読み直しで見る旅行の行（`TripRow` の一部） */
-export type FxConfirmTripRow = {
-  rate_mode?: string | null;
-  base_currency: string;
+export type FxConfirmTripRow = Pick<
+  TripRateInput,
+  'rate_mode' | 'base_currency' | 'auto_rate' | 'auto_rate_local' | 'auto_rate_home' | 'auto_rate_date' | 'auto_rate_provider' | 'auto_rate_fetched_at'
+> & {
   target_currency: string;
   archived_at?: string | null;
-  auto_rate_fetched_at?: string | null;
 };
 
 export type FxConfirmDecision = 'use' | 'keep' | 'manual';
@@ -77,8 +80,12 @@ export type FxActionsDeps = {
    * 投げた時は `write_error`
    */
   readTrip: (id: number) => Promise<FxConfirmTripRow | null>;
-  /** W-08 の `setTripAutoRate`（`use-trips` の物。条件つきの1文・使用中でなくても書ける）。書けた＝true・条件に合わず0件＝false・DB の失敗は投げる */
-  setTripAutoRate: (id: number, value: AutoRateValue) => Promise<boolean>;
+  /**
+   * 確認の「使う」の書き込み（`use-trips` の `confirmTripAutoRate`・W-10a3・小-18）。条件つきの1文：自動のまま・`manual_rate = 0`・L と H が値と同じ・
+   * アーカイブでない・取得日時が今の値より新しい（`isNewerForTrip` と同じ規則・`now` を渡す）の時だけ書く。使用中でなくても書ける。
+   * 書けた＝true・条件に合わず0件＝false・DB の失敗は投げる
+   */
+  confirmTripAutoRate: (id: number, value: AutoRateValue, now: Date) => Promise<boolean>;
   pending: { get: () => FxPendingConfirm | null; clear: () => void };
 };
 
@@ -130,13 +137,11 @@ export function createFxActions(deps: FxActionsDeps): FxActions {
     async saveConsent(options) {
       if (!allowedToFetch()) return { ok: false, reason: 'not_allowed' };
       const acceptedAt = deps.now().toISOString();
-      const saved = await writeSafe(() => storage.writeConsent({ version: FX_CONSENT_VERSION, acceptedAt }));
-      if (!saved) return { ok: false, reason: 'write_failed' };
-      if (options?.periodicUpdate !== undefined && isTierAtLeast(deps.tier, 'pro_plus')) {
-        const periodic = await writeSafe(() => storage.writePeriodicUpdate(options.periodicUpdate === true));
-        if (!periodic) return { ok: false, reason: 'periodic_write_failed' };
-      }
-      return { ok: true };
+      // 同意と定期更新の選択は 1 回の書き込みで書く（2 回に分けると、打ち切った同意が後から届いた時に、選択だけが書かれないまま残る：W-10a3・小-14）。
+      // 定期更新を切り替えられるのは Pro+ だけ（Pro は同意だけ書く）
+      const periodic = options?.periodicUpdate !== undefined && isTierAtLeast(deps.tier, 'pro_plus') ? options.periodicUpdate === true : undefined;
+      const saved = await writeSafe(() => storage.writeConsent({ version: FX_CONSENT_VERSION, acceptedAt }, periodic));
+      return saved ? { ok: true } : { ok: false, reason: 'write_failed' };
     },
 
     async revokeConsent() {
@@ -171,9 +176,10 @@ export function createFxActions(deps: FxActionsDeps): FxActions {
       try {
         // 書く直前に旅行を読み直す：アーカイブ済み・削除済み・手動へ切り替え済み・L か H が変わった・確認待ちの値より新しい値が既に入っている旅行へは書かない
         // （使用中でない・アーカイブしていない旅行へ書けるのは設計どおり）
+        const now = deps.now();
         const row = await deps.readTrip(pending.tripId);
-        if (!isWritableTarget(row, value)) return { ok: false, reason: 'changed' };
-        const changed = await deps.setTripAutoRate(pending.tripId, value);
+        if (!isWritableTarget(row, value, now)) return { ok: false, reason: 'changed' };
+        const changed = await deps.confirmTripAutoRate(pending.tripId, value, now);
         return changed ? { ok: true, applied: true } : { ok: false, reason: 'changed' };
       } catch {
         return { ok: false, reason: 'write_error' };
@@ -182,14 +188,14 @@ export function createFxActions(deps: FxActionsDeps): FxActions {
   };
 }
 
-/** 確認の「使う」を書いてよい旅行か（W-10a2・新中-E。設計書 §4-9「アーカイブした旅行は更新しない」・小-11） */
-function isWritableTarget(row: FxConfirmTripRow | null, value: AutoRateValue): boolean {
+/**
+ * 確認の「使う」を書いてよい旅行か（W-10a2・新中-E。設計書 §4-9「アーカイブした旅行は更新しない」・小-11）。
+ * 新しさは取得の反映と**同じ関数**（`isNewerForTrip`・W-10a3・小-17。同じ・古い値は書かない・端末の今より先の値は比べない）
+ */
+function isWritableTarget(row: FxConfirmTripRow | null, value: AutoRateValue, now: Date): boolean {
   if (row === null) return false;
   if ((row.archived_at ?? null) !== null) return false;
   if (rateModeOf(row.rate_mode) !== 'auto') return false;
   if (row.base_currency !== value.local || row.target_currency !== value.home) return false;
-  const existing = isoInstantToMs(row.auto_rate_fetched_at ?? null);
-  const incoming = isoInstantToMs(value.fetchedAt);
-  if (existing !== null && incoming !== null && existing > incoming) return false; // 確認待ちの値より新しい値が既に入っている
-  return true;
+  return isNewerForTrip(row, value, now);
 }

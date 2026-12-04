@@ -681,9 +681,12 @@ test('書き込みの結果：false は「書けていない」。同意を書�
   const c = S.describeWriteOutcome('consent', fail);
   const r = S.describeWriteOutcome('revoke', fail);
   const p = S.describeWriteOutcome('periodic', fail);
+  // 小-16（W-10a3）：取り消しが書けなかった時は、メモリの印が通信を止めている（実際の読みは同意なし）ので `none_until_restart`。「前の表示のまま（同意済み）」にしない
+  equal(r.consentAfter, 'none_until_restart');
+  equal(c.consentAfter, 'unchanged');
+  equal(p.consentAfter, 'unchanged');
   for (const v of [c, r, p]) {
     equal(v.failure, true);
-    equal(v.consentAfter, 'unchanged');
     ok(S.FX_FAILURE_KEYS.includes(v.noticeKey), `失敗の文のキーは失敗のキーの表にある：${v.noticeKey}`);
     ok(S.FX_KEY_LIST.includes(v.noticeKey));
   }

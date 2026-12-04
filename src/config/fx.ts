@@ -133,3 +133,14 @@ export const FX_CONSENT_VERSION = 1;
 export const FX_STORAGE = {
   settingsWriteTimeoutMs: 5 * 1000,
 } as const;
+
+/**
+ * 画面の表示の規則（W-10a3・小-22）。**候補の値で、Human 未確定**（確定した値として扱わない）。
+ * 旅行の値の取得日時が端末の今より先でも、この幅の内側（出所の時刻と端末の時刻の数分のずれ）は「先」の文を出さず、今までどおり古さを数える（0 日前）。
+ * 幅を超えて先の時だけ「取得日時が今より先」の文を出す（時計が戻った跡・壊れた値）。`FX_VALIDATION.futureToleranceMs`（6 時間）は値を捨てる・古さを決める側の幅で、
+ * この幅は「画面が注意を出すか」だけを決める（古さの判定は変えない）
+ */
+export const FX_DISPLAY = {
+  /** 取得日時が今より先でも「先」の文を出さない幅（候補：5 分。Human 未確定） */
+  futureNoticeToleranceMs: 5 * 60 * 1000,
+} as const;

@@ -161,11 +161,13 @@ export type FxStorage = {
   /**
    * 同意の欄だけを書く（同意を書く・消す専用の入口。定期更新の欄は置き場の**生の値**のまま残す）。
    * 置き場が読めない時は、何も書かず false（読めないまま上書きして定期更新の欄を壊さない）。
+   * **`periodicUpdate` を渡すと、同意の欄と定期更新の欄を1回の書き込みで書く**（W-10a3・小-14：2回に分けると、同意の書き込みが打ち切られて後から届いた時に、
+   * 定期更新の選択だけが書かれないまま残る）。渡さなければ定期更新の欄は置き場の生の値のまま
    * **設定の書き込み（`writeConsent`・`writePeriodicUpdate`）は1本の列に並ぶ**（待たずに続けて呼んでも、順に待った時と同じ結果になる）。
    * **取り消し（`null`）が false になった時**（置き場が読めない・書けない）は、false を返すが、**このアプリが動いている間だけ設定を「同意なし」として返す**
    * （メモリの印。通信を止める側）。置き場に取り消しは書かれていない＝再起動すると元の同意が戻り得る
    */
-  writeConsent(consent: FxSettings['consent']): Promise<boolean>;
+  writeConsent(consent: FxSettings['consent'], periodicUpdate?: boolean): Promise<boolean>;
   /**
    * 定期更新の欄だけを書く。**同意の欄は置き場にある生の値をそのまま残す**（読みの検査で「無効」と判定した値——時計が戻っている・版が違う・
    * 形が崩れている——で上書きしない。上書きすると、検査が直った後も同意が消えたままになる）。置き場が読めない時は何も書かず false
@@ -188,9 +190,17 @@ export type FxStorage = {
  *   置き場へ書けたと確かめられた時（それ以降の取り消しが残っていない時）に消え、置き場の「同意なし」が効く。書けない・返らない間は印が効く
  *   （通信を止める側＝安全な側。再起動で消えるので、置き場が読めるようになれば元の同意が戻り得る）。
  *   同意を書けた時も（取り消しが残っていなければ）消える
+ * - **利用者の最後の同意の操作**（W-10a3・中-F。`intent`）：最後が取り消しの間は、列の書き込み（定期更新の切り替え・書き直し）は、読んだ中身に同意が在っても
+ *   **必ず `consent: null` で書く**（古い読み・後から届いた中身から同意を拾って書くと、それが「確かめた中身」になり、取り消しが消える）。
+ *   取り消しの**印**（`revoked`）は、取り消しが書けた後も、**後の同意の操作が書けたと確かめるまで**メモリに残る（読みは置き場の設定から同意だけ外して返す）。
+ *   打ち切った書き込みが後から届いた時、最後が取り消しなら、新しく書けた内容が無くても書き直す（置き場の同意を `null` に戻す）
  */
 type SettingsLane = {
   queue: Promise<void>;
+  /** 利用者の最後の同意の操作（取り消し・同意。まだ無ければ null）。`writeConsent` の呼び出しの時点で決まる */
+  intent: 'revoke' | 'consent' | null;
+  /** 取り消しの印：最後の取り消し以降、同意が書けたと確かめられていない（書けた後も残る＝設定は同意だけ外して返す） */
+  revoked: boolean;
   /** 発行した書き込みの番号 */
   gen: number;
   /** 置き場へ書けたと確かめられた最後の書き込みの番号と、その中身 */
@@ -198,6 +208,8 @@ type SettingsLane = {
   confirmed: Record<string, unknown> | null;
   /** 列に並んでいて、まだ結果が出ていない取り消しの数 */
   pendingRevokes: number;
+  /** 書き直し（順の逆転の直し）の途中の数。確かめた中身が「同意なし」の書き直しの間、印を保つ */
+  holds: number;
   /** 最後の取り消しを置き場へ書けたと確かめられていない */
   revokeUnconfirmed: boolean;
   /** 打ち切ったが、まだ返っていない書き込みの番号（後から置き場へ届き得る） */
@@ -209,7 +221,7 @@ const settingsLanes = new WeakMap<object, SettingsLane>();
 function laneOf(io: object): SettingsLane {
   let lane = settingsLanes.get(io);
   if (lane === undefined) {
-    lane = { queue: Promise.resolve(), gen: 0, confirmedGen: 0, confirmed: null, pendingRevokes: 0, revokeUnconfirmed: false, outstanding: new Set() };
+    lane = { queue: Promise.resolve(), intent: null, revoked: false, gen: 0, confirmedGen: 0, confirmed: null, pendingRevokes: 0, holds: 0, revokeUnconfirmed: false, outstanding: new Set() };
     settingsLanes.set(io, lane);
   }
   return lane;
@@ -220,10 +232,15 @@ function laneOf(io: object): SettingsLane {
  * **新しく書けた中身が「同意なし」で、それより古い打ち切った書き込みがまだ返っていない間**（古い同意が後から届き得る）
  */
 function isRevoked(lane: SettingsLane): boolean {
-  if (lane.pendingRevokes > 0 || lane.revokeUnconfirmed) return true;
+  if (lane.pendingRevokes > 0 || lane.holds > 0 || lane.revokeUnconfirmed) return true;
   if (lane.confirmed === null || (lane.confirmed.consent ?? null) !== null) return false;
   for (const gen of lane.outstanding) if (gen < lane.confirmedGen) return true;
   return false;
+}
+
+/** 読んだ設定に取り消しの印を当てる：同意だけ外す（定期更新の欄は置き場の値のまま）。設定が無ければ無いまま */
+function stripConsent(settings: FxSettings | null): FxSettings | null {
+  return settings === null ? null : { ...settings, consent: null };
 }
 
 const settled = (): void => undefined;
@@ -271,7 +288,9 @@ export function createFxStorage(
     const execute = async (): Promise<boolean> => {
       const current = await readRawSettings();
       if (current === null) return false;
-      const next = build(current);
+      const built = build(current);
+      // 最後の同意の操作が取り消しなら、何を書く時も同意を入れない（古い読みから拾った同意を書いて、取り消しを消さない）
+      const next = lane.intent === 'revoke' ? { ...built, consent: null } : built;
       const written = await write(FX_KV_KEYS.settings, next);
       if (written && gen > lane.confirmedGen) {
         lane.confirmedGen = gen;
@@ -294,15 +313,17 @@ export function createFxStorage(
               resolve(written);
               return;
             }
-            if (written && lane.confirmedGen > gen && lane.confirmed !== null) {
+            const newer = lane.confirmedGen > gen && lane.confirmed !== null;
+            if (written && (newer || lane.intent === 'revoke')) {
               // 打ち切った書き込みが後から置き場へ届いた：それより新しく書けた内容を、古い内容で上書きしたままにしない（書き直す）。
+              // 最後の同意の操作が取り消しなら、新しく書けた内容が無くても書き直す（届いた中身の同意を置き場に残さない）。
               // 書き直している間も、確かめた中身が「同意なし」なら印を立てておく（古い同意が一瞬でも効かないように）
-              const holdMark = (lane.confirmed.consent ?? null) === null;
-              if (holdMark) lane.pendingRevokes += 1;
+              const holdMark = newer && (lane.confirmed?.consent ?? null) === null;
+              if (holdMark) lane.holds += 1;
               lane.outstanding.delete(gen);
-              void enqueueSettingsWrite(() => ({ ...lane.confirmed })).then((repaired) => {
+              void enqueueSettingsWrite((current) => (newer ? { ...lane.confirmed } : { ...current })).then((repaired) => {
                 if (!holdMark) return;
-                lane.pendingRevokes -= 1;
+                lane.holds -= 1;
                 if (!repaired) lane.revokeUnconfirmed = true;
                 else if (lane.pendingRevokes === 0) lane.revokeUnconfirmed = false;
               });
@@ -325,8 +346,10 @@ export function createFxStorage(
     identity: io,
     async readSettings() {
       const raw = await read(FX_KV_KEYS.settings);
-      if (isRevoked(laneOf(io))) return null;
-      return parseStoredSettings(raw, options.now?.() ?? new Date());
+      const lane = laneOf(io);
+      if (isRevoked(lane)) return null;
+      const settings = parseStoredSettings(raw, options.now?.() ?? new Date());
+      return lane.revoked ? stripConsent(settings) : settings;
     },
     async readSettingsChecked() {
       let raw: unknown;
@@ -335,8 +358,10 @@ export function createFxStorage(
       } catch {
         return { ok: false };
       }
-      if (isRevoked(laneOf(io))) return { ok: true, settings: null };
-      return { ok: true, settings: parseStoredSettings(typeof raw === 'string' ? raw : null, options.now?.() ?? new Date()) };
+      const lane = laneOf(io);
+      if (isRevoked(lane)) return { ok: true, settings: null };
+      const settings = parseStoredSettings(typeof raw === 'string' ? raw : null, options.now?.() ?? new Date());
+      return { ok: true, settings: lane.revoked ? stripConsent(settings) : settings };
     },
     async readConsentStatus() {
       let raw: unknown;
@@ -345,17 +370,21 @@ export function createFxStorage(
       } catch {
         return 'unreadable';
       }
-      if (isRevoked(laneOf(io))) return 'none';
+      const lane = laneOf(io);
+      if (isRevoked(lane) || lane.revoked) return 'none';
       return consentStatusOf(typeof raw === 'string' ? raw : null, options.now?.() ?? new Date());
     },
     async readPeriodicUpdate() {
-      // 保存してある定期更新の値（印の影響を受けない生の値）。無い・読めない・形が違う時は null（保存してある値が無い）
+      // 保存してある定期更新の値。無い・読めない・形が違う時は null（保存してある値が無い）。
+      // 取り消しが書けたと確かめられていない間（印が効いて設定を返さない間）も null（W-10a3・小-16：同意なしの間は選択を見せない）。
+      // 取り消しが書けた後は置き場の値を返す（同意し直す画面の既定に使う）
       let raw: unknown;
       try {
         raw = await io.get(FX_KV_KEYS.settings);
       } catch {
         return null;
       }
+      if (isRevoked(laneOf(io))) return null;
       const parsed = parseJson(raw);
       if (!isRecord(parsed)) return null;
       return typeof parsed.periodicUpdate === 'boolean' ? parsed.periodicUpdate : null;
@@ -366,18 +395,27 @@ export function createFxStorage(
     async readSnapshot() {
       return parseStoredSnapshot(parseJson(await read(FX_KV_KEYS.snapshot)), { isKnownCurrency: options.isKnownCurrency });
     },
-    async writeConsent(consent) {
+    async writeConsent(consent, periodicUpdate) {
       const lane = laneOf(io);
+      lane.intent = consent === null ? 'revoke' : 'consent';
       // 取り消しは、列に並ぶ前に印を立てる（返らない書き込みの後ろで、取り消しが永久に実行されないことがあっても、通信は止まる）
-      if (consent === null) lane.pendingRevokes += 1;
+      if (consent === null) {
+        lane.pendingRevokes += 1;
+        lane.revoked = true;
+      }
       let written = false;
       try {
-        written = await enqueueSettingsWrite((current) => ({ ...current, consent }));
+        // 同意と定期更新の選択は 1 回の書き込みで書く（2 回に分けない）
+        written = await enqueueSettingsWrite((current) => ({ ...current, consent, ...(periodicUpdate === undefined ? {} : { periodicUpdate }) }));
       } finally {
         if (consent === null) lane.pendingRevokes -= 1;
       }
       if (consent === null) lane.revokeUnconfirmed = !written || (lane.pendingRevokes > 0 && lane.revokeUnconfirmed);
-      else if (written && lane.pendingRevokes === 0) lane.revokeUnconfirmed = false;
+      else if (written && lane.pendingRevokes === 0) {
+        lane.revokeUnconfirmed = false;
+        // 印を下ろすのは、後の同意の操作が書けたと確かめた時だけ（取り消しが書けた事では下ろさない。その同意の後に取り消しが呼ばれていれば、下ろさない）
+        if (lane.intent === 'consent') lane.revoked = false;
+      }
       return written;
     },
     writePeriodicUpdate: (periodicUpdate) => enqueueSettingsWrite((current) => ({ ...current, periodicUpdate })),
