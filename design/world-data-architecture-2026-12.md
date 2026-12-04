@@ -27,6 +27,7 @@
 | 第2.7版 | 2026-12-04 | 第2.7版（2026-12-04）：W-10a（画面の状態の純粋関数・通信しない反映・画面の操作）の追記。**§番号は変えていない**。足した節：§4-14（画面の状態の関数 `fx-screen-core`・契機 `stored` の通信しない反映・画面の操作 `useFxActions`・辞書のキーと日本語の案・本単位で決めたこと・決めていない点）。W-09 の確認の検品〈`d523764`：①②③は成り立つ・W-10 へ進んでよい〉の新指摘（新中-C・新小-9〜14・試験の不足）への対応と W-10 の画面の線を §4-14 の (8)〜(10) に足した（設定の書き込みの直列化・取り消しが書けない時の扱い・保存済みを当てる入口が拾う場面・Human が決める事）。既存の文は消していない |
 | 第2.8版 | 2026-12-04 | 第2.8版（2026-12-04）：W-10a の独立検品〈`d7bed2a`：重大0・中2・小12〉の反映（W-10a2）。**§番号は変えていない**。足した節：§4-14 の (11)（開示と実際・直したこと・Human が決める事）。直した節：§4-14 の (3)（確認の「使う」は書く直前に旅行を読み直す）・(4)（辞書のキーの案 `fx.staleNotice.futureFetched`）・(6)・(10)（「取得に失敗した後は埋めない」は実際には違った：開示して Human の判断へ）。既存の文は消していない |
 | 第2.9版 | 2026-12-04 | 第2.9版（2026-12-04）：W-10a2 の確認の検品〈`78f1c2b`：重大0・中1・小11〉の反映（W-10a3）。**§番号は変えていない**。足した節：§4-14 の (12)（直したこと・直した後に残る範囲の数と条件・直さない事・Human が決める事）。書き直した行：(11) の「新中-D」の行と「開示と実際」の 9（中-F の道では成り立たなかったため。実際の数と条件に合わせた）。既存のほかの文は消していない |
+| 第2.10版 | 2026-12-04 | 第2.10版（2026-12-04）：W-10b（旅行の画面 `trip-edit`・`rate-setup` の為替の入口）の追記。**§番号は変えていない**。足した節：§4-14 の (13)（入口の可否・hook・「自動にする」・自動の旅行の編集・確認・辞書 54 キー・設計と違う点・自分で決めた事・Human が決める事・範囲と数）。既存の文は消していない |
 
 第2.1版（W-06 の独立検品の反映）→ 直した節：
 
@@ -1100,6 +1101,69 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 - 先の取得日時の許容（候補 5 分：`FX_DISPLAY.futureNoticeToleranceMs`）。
 - 打ち切った同意が後から届いた時に、届いた同意を打ち消すか（開示 9）。
 - 取り消しの失敗の文言（`fx.consent.revokeFailed`）に「このアプリを閉じるまでは通信を止めている」を足すか（`consentAfter: 'none_until_restart'` の画面の見せ方。W-10c）。
+
+**(13) W-10b：旅行の画面（`trip-edit`・`rate-setup`）の為替の入口（第2.10版）**
+
+**1. 今の利用者に見える物を変えない（最優先の線）**
+
+- 入口を出してよいのは `FxActions.canShowFxUi()` が真の時だけ：**取得を使える環境（Web の本番でない）・出所が設定されている（`FxSource.configured()`）・Pro 以上**の3つが全部そろった時。
+  本番の Build は中継の URL（`FX_RELAY_URL`）が空（HX-2 の確定まで）なので**偽**＝無料版・Pro・Pro+ のどれでも、2つの画面の文字・押せる物・保存する値・DB の書き込みは `ed9b431`（W-10a3）と同じ。
+  偽の間、hook は置き場を読まず・書かず・取得もしない（`refresh` を呼ばない）。
+- `FxSource.configured?()` を足した（中継＝URL が https で設定されている・模擬＝常に真・直接取得＝URL と通貨がある）。省略（偽の出所）は真。`FxActions.allowMock()` は出所が `mock` の Build だけ真（呼び手が真を直に書かない）。
+- 試験で固定：`ed9b431` の2画面と今の2画面を、同じ偽の部品・偽の依存で動かして比べる（`trip-screens-equivalence-w10b.test.mjs`）。画面 2 × プラン 3 × 出所 2 × Web 2 × 同意 3 × 旅行の状態 8 × 確認待ち 2 × 保存済みの値 2 × 操作の列（5〜6）＝12,672 組・42,336 段階。
+  **入口を出せない 10,560 組は全部同じ**（見える物・Alert・editTrip・saveRate・router・Haptics）で、置き場の読み書き 0・取得の契機 0・旅行を書き換える入口 0・確認待ちを消す呼び出し 0。入口を出せる 2,112 組のうち 960 組は同じ・1,152 組が違う。
+  違う組は**自動の旅行（`trip-edit`・`rate-setup`）と、`rate-setup` の外国の手動の旅行（「自動にする」の枠が増える）だけ**。`trip-edit` の手動の旅行は、入口を出せる時も見える物が同じ（旅行を切り替えた後の `refresh('stored')` だけ増える）。
+
+**2. 入口の構成**
+
+- `use-fx-trip-screen`（hook）が、画面の使う為替の操作を1つに束ねる。画面は `fx-storage-core`・`fx-service`・`fx-storage`・`use-fx-deps*`・`fx-trip-access`・`fx-actions-core` を型でも取り込まない（静的試験 `SCREEN_FORBIDDEN`。hook も同じ）。置き場は `useFxActions()`・`useFx()` の中（`useFxDeps()`）だけで、画面・hook は `io`・`createFxStorage` を作らない。
+- 取得の契機は `useFx().refresh` だけ。**`stored`（通信しない反映）**：画面を開いた時・使用中の旅行が変わった時・L を変えた後（国内になる変更では呼ばない）・旅行を切り替えた後（`trip-edit`）・確認の決めが `changed`／`write_error` の時。**手動の取得（`manual`）**：「自動にする」で保存済みの値が無い・使えない時の1回だけ。OCR・換算では呼ばない。
+- 7日超を確かめて使う（`staleConfirmed`）は入口が出せる時だけ `useResolvedTripRate` の第2引数へ渡す（偽の間は偽＝今までと同じ）。
+
+**3. 「自動にする」（`rate-setup` だけ）**
+
+- 手動の旅行（国内でない・アーカイブでない）に出す。**R3（自動の行に旧 Build の手入力の値）**は「自動に戻す」「手動のまま使う」のバナー。`describeSwitchToAuto` へは L・H を渡して決める（L＝H の旅行には出さない）。端末の状態を読み終えるまでは出さない。
+- **同意が無い間（W-10c の同意の画面が無い間）**：ボタンは**出すが押せない**（`disabled`）。理由の1行（`fx.switch.needsConsent`）を添える。**W-10b は同意を保存しない**（`saveConsent` を呼ぶのは W-10c の「同意する」だけ。静的試験が画面・hook の呼び出しの無いことを見る）。
+- 押した後：`readView()` → `pairValueForCreate(保存済みのスナップショット〈急変の印つき〉, L, H, 今, { allowMock: Build の設定 })` → 値が使えれば**通信しない**・無い／古すぎる時だけ `refresh('manual')` を1回 → `describeCreateFlow` の `phase`（`need_consent` は止める。同意の可否を画面が別に決めない）→ `planSwitchPrepared` → 確認の Alert（前に入力したレートは使わなくなる・取得したレート・目安から外れる値は「確認が先」）→ 「自動にする」で `switchTripToAuto`。
+  失敗（取得の失敗）は「保存できませんでした」の題つき。**`skipped/storage`・`skipped/trip_changed` ほか、失敗でない結果は失敗として出さない**。保存済みの値そのものを画面が換算に使わない（作った組の値だけが旅行へ渡る）。
+
+**4. 自動の旅行**
+
+- `rate-setup`：出所の行（出所・日付・古さ・参考値の注意・使い道・帰属）・R3 のバナー・確認。手入力の欄は、**「手動に切り替える」を押した後・R3・確認の「手動で入力」の後だけ**。保存は `switchTripToManual`（`editTrip` の `manual_rate` は自動の行で拒まれる）。手入力の欄が無い間、下のボタンは「戻る」。
+- `trip-edit`：レートの入力欄を出さず、自動の値の1行と「レートの設定へ」（**使用中の旅行だけ**）。保存は `buildTripEditFields({ auto: true })`＝名前・予算・日付だけ（`manual_rate`・`base_currency` を送らない・`saveRate` を呼ばない）。L の変更は `changeAutoTripLocalCurrency(id, 新しい L, null)`（古い L の値を新しい L に使わない）の後に `refresh('stored')`。
+- 保存の結果 `auto_trip_rate_locked`・`invalid_auto_rate`・壊れた値は文を出して閉じない。
+
+**5. 確認（急変・目安から外れる値）**
+
+- 出す条件：入口が出せる・読み終えた・確認待ちの旅行が**今の使用中の旅行**（`describeConfirm().shown`）・**その旅行が自動**。使用中の旅行が変わったら閉じ、戻れば出る。
+- 「新しい値を使う」は `useFxActions().decideConfirm('use')`（＝`confirmTripAutoRate`）だけ。画面に `setTripAutoRate`・`confirmTripAutoRate` を渡さない。結果が `changed`・`write_error` なら `refresh('stored')`。書けた時は `confirmTripAutoRate` が store を読み直すので足さない。
+- 同意が無い時は確認を出しても「使う」は押せない（`describeConfirm` の access）。
+
+**6. 辞書**
+
+- 画面が出す `fx.*` の **54 キー**を13言語に入れた（`FX_TRIP_SCREEN_KEYS`。既存の値は変えていない：`git diff` に削除行が無い）。画面の核を全部の組で動かして返ったキーが、この54に収まることを試験が見る（`fx-static-w10b.test.mjs` の 5c）。
+  為替の設定・同意の画面の文（`fx.consent.*`・`fx.settings.*` ほか）は W-10c。13言語の機械検査（`check-dict`）13本・用語表（`check-glossary`）9本が通る。
+- `fx.staleNotice.*` の日数は `{days}` でなく `{count}`（複数形の辞書の仕組みが `{count}` を使うため。§4-14 (4) の案から変えた）。
+
+**7. 設計と違う点・自分で決めた事（報告で開示）**
+
+1. 「自動にする」は `rate-setup` だけ（`trip-edit` には置かない）。`trip-edit` の手動の旅行は、入口を出せる時も見える物が同じ。
+2. 同意が無い間は「押せない＋理由」（同意を取る道は W-10c）。
+3. 確認は**自動の旅行のもの**だけ出す（手動へ切り替えた後に残った古い待ちで、変更なしで閉じるだけの確認を出さない）。
+4. 辞書のキーに `fx.edit.invalidAutoRate`・`fx.edit.brokenValue` を足した（保存の結果から出うる文。最初の列挙から漏れていたのを、返ったキーの全数試験で見つけた）。
+5. `FxSource.configured`・`FxActions.canShowFxUi`・`allowMock` を足した（§4-6・§4-14 (3) には無い）。
+6. 旧い固定の試験を、画面の追加に合わせて最小限に直した（`SCREEN_FORBIDDEN` の対象に hook を加える・`manual_rate` を読む文の許可・画面の import の許可・`setRate` の呼び出し数・`useResolvedTripRate` の第2引数・自動の旅行の保存の条件）。
+
+**8. Human が決める事（W-10b で追加）**
+
+- 同意が無い間の見せ方（「押せない＋理由」でよいか）と、「自動にする」を `rate-setup` だけに置くか。
+- 13言語の訳文の確認（特に「急変」「目安から外れる」「古い」の言い方・複数形の日数の文）。
+- 中継の URL（HX-2）を確定して Build に入れる時期（入れるまで、本番の画面は変わらない）。
+
+**9. 範囲と数**
+
+- 検品の線 1〜8 の試験：`use-fx-trip-screen-w10b.test.mjs`（34）・`use-fx-wiring-w10b.test.mjs`（6）・`fx-static-w10b.test.mjs`（8）・`trip-screens-equivalence-w10b.test.mjs`（1：上の 12,672 組）。変異検査 `scripts/fx-w10b-mutation-check.mjs`（95 件）。
+- **確かめていない範囲**：実機（iOS・Android）の表示・日本語以外の言語の見え方（文字切れ）・実際の中継との通信（URL が空）・端末の置き場（`expo-sqlite/kv-store`）の実機の挙動。偽の React・偽の部品での動作であり、実機の描画の確認ではない（`TEST_CHECKLIST.md` #150〜）。
 
 ## 5. Pro+ の旅行データ（PP-02 の拡張・PP-03〜PP-07・PP-08・PP-12〜PP-16 のデータ）
 
