@@ -139,7 +139,7 @@ const M = [
   ['手動→自動：自動の旅行にも「自動にする」を出す', SCREEN, [["  if (isAutoTrip(trip)) return hidden;\n", ""]]],
 
   /* ── 静的規則（fx-static-kit） ── */
-  ['静的：use-fx-actions を画面でないファイルも取り込める', KIT, [["export const USE_FX_ACTIONS_IMPORTERS = (file) => /^(app|components)\\//.test(file) && !/^components\\/(camera|live-text)\\//.test(file);", "export const USE_FX_ACTIONS_IMPORTERS = (file) => true;"]]],
+  ['静的：use-fx-actions を画面でないファイルも取り込める', KIT, [["(/^(app|components)\\//.test(file) && !/^components\\/(camera|live-text)\\//.test(file)) || moduleKey(file) === 'hooks/use-fx-trip-screen';", "true;"]]],
   ['静的：use-fx-actions から取り込める名前を限らない', KIT, [["export const USE_FX_ACTIONS_NAMES = ['useFxActions'];", "export const USE_FX_ACTIONS_NAMES = ['useFxActions', 'createFxActions'];"]]],
   ['静的：画面が fx-actions-core を取り込める', KIT, [["'db/queries/fx-trip-access', 'lib/fx/fx-actions-core'];", "'db/queries/fx-trip-access'];"]]],
   ['静的：use-fx-deps を取り込める所に別の hook を足す', KIT, [["  'hooks/use-fx-deps': ['hooks/use-fx', 'hooks/use-fx-actions'],", "  'hooks/use-fx-deps': ['hooks/use-fx', 'hooks/use-fx-actions', 'hooks/use-evil'],"]]],

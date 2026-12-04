@@ -201,7 +201,7 @@ const M = [
   ['静的 require を呼ぶ以外の形を見ない', KIT, [['if (!isCallee && !isName) nonLiteral.push({ kind: KIND.require, line: lineOf(node) });', 'if (false) nonLiteral.push({ kind: KIND.require, line: lineOf(node) });']]],
   ['静的 src の外へ出て戻るパスを同じに解かない', KIT, [["if (escaped && norm[0] === 'src') norm.shift();", '']]],
   ['静的 大文字小文字だけ違うパスを解かない', KIT, [['const find = (name) => (files.has(name) ? name : lower.get(name.toLowerCase()) ?? null);', 'const find = (name) => (files.has(name) ? name : null);']]],
-  ['静的 画面が守られた物を型で取り込むのを許す', KIT, [['if (isScreenFile(file) && SCREEN_FORBIDDEN.includes(target)) out.push(', 'if (false) out.push(']]],
+  ['静的 画面が守られた物を型で取り込むのを許す', KIT, [['if (isScreenOrScreenHook(file) && SCREEN_FORBIDDEN.includes(target)) out.push(', 'if (false) out.push(']]],
   ['静的 use-fx のプラットフォーム別ファイルを許す', KIT, [['if (isPlatformFxHook(file) && !PLATFORM_FX_HOOK_ALLOWED.has(file)) out.push(', 'if (false) out.push(']]],
   ['静的 fx-storage-core を守りの一覧から外す', KIT, [["  'lib/fx/fx-storage-core': ['lib/fx/fx-storage'],", '  // 外した:']]],
   ['静的 .js・.jsx・.cjs を読まない', KIT, [['(ts|tsx|js|jsx|cjs|mjs)', '(ts|tsx|mjs)']]],
