@@ -112,6 +112,12 @@ export type ProjReminder = {
   /** 旅行先の時刻帯の `HH:mm`。`fireAt` が null なら null */
   timeText: string | null;
   done: boolean;
+  /**
+   * このリマインダーが指す予定の id。**null は「予定に結びついていない」と「結びついているが、その予定がこの射影に載っていない」の両方**
+   * （ウィジェットは予定を10件までしか載せないので、載らなかった予定を指す `eventId` は null に落とす：`linkReminders`）。
+   * Swift は null を「予定に結びついていない」と読んではならない（タップ先を予定でなくリマインダーの画面へ送る程度に留める）。
+   * Watch は予定を全部（200件まで）載せるので、載っていない予定を指す事は、期間外・200件の上限・大きさの上限で削った時に限る
+   */
   eventId: string | null;
 };
 
@@ -272,7 +278,7 @@ function isRegionalIndicator(cp: number): boolean {
  */
 export function clipChars(s: unknown, max: number): string {
   if (typeof s !== 'string') return '';
-  const limit = Math.max(0, Math.floor(Number.isFinite(max) ? max : 0));
+  const limit = max === Infinity ? Infinity : Math.max(0, Math.floor(Number.isFinite(max) ? max : 0));
   if (s.length <= limit) return s;
   const cps: string[] = [];
   for (const ch of s) {
@@ -292,7 +298,8 @@ export function clipChars(s: unknown, max: number): string {
     }
     break;
   }
-  return cps.slice(0, cut).join('');
+  // 連なりが上限より長く、戻り切って空になる時は、連なりを割ってでも上限までのコードポイントで切る（空にしない）
+  return cps.slice(0, cut > 0 ? cut : limit).join('');
 }
 
 /** 例外を握りつぶして値を取る（投げる getter・Proxy・不正な入力から読む時の入口） */
@@ -399,7 +406,12 @@ export function buildEventLink(variant: ProjectionVariant, dateLocal: string, ev
   return `${schemeOf(variant)}://x/${LINK_PATHS.schedule}${query.length > 0 ? `?${query.join('&')}` : ''}`;
 }
 
-/** 1つの文。投げる・文字でない・空・表に無い時は**キーの名前**へ倒す（例外にしない） */
+/**
+ * 1つの文。投げる・文字でない・空・表に無い時は**キーの名前**へ倒す（例外にしない）。
+ * full の射影で `labels` が投げる・null の時、文の欄にキーの名前（`today.title` など）がそのまま入る。
+ * **その射影を書く（前の射影を残さない）か、前の射影を残すかは Human の判断（H-X38 ⑬）**。今は書く側（locked の射影は、文が引けなくても必ず locked の形を返す事を優先）。
+ * 呼び手（AW-04）は、辞書を引く関数が投げない事（`buildAppleLabels`）を前提にしてよい
+ */
 function resolveLabel(source: unknown, key: LabelKey, params?: LabelParams): string {
   const text = read<unknown>(() => {
     if (typeof source === 'function') return (source as (k: LabelKey, p?: LabelParams) => unknown)(key, params);
@@ -491,8 +503,8 @@ export function buildTimelineHints(now: Date, validUntilIso: string, eventStarts
 function categoryOf(item: { listKind: 'packing' | 'shopping'; category: string | null }, categoryLabel?: (key: string) => string): string | null {
   if (item.category === null || item.category === undefined) return null;
   if (item.listKind === 'packing') {
-    const text = categoryLabel ? categoryLabel(item.category) : item.category;
-    return clipChars(typeof text === 'string' ? text : item.category, APPLE_COMPANION.projCategoryMaxChars);
+    const key = item.category;
+    return textOr(() => (categoryLabel ? categoryLabel(key) : key), key, APPLE_COMPANION.projCategoryMaxChars);
   }
   return clipChars(item.category, APPLE_COMPANION.projCategoryMaxChars);
 }
@@ -665,8 +677,9 @@ function widgetContent(input: AppleProjectionInput, access: ProPlusAccess, mode:
   });
 
   const todayDate = base.today?.dateLocal ?? '';
+  const dayStart = localToDate(`${todayDate}T00:00`, tz)?.getTime() ?? input.now.getTime();
   const outcome = fitToLimit(render, max, [
-    () => { work.events = work.events.filter((e) => e.dateLocal >= todayDate); },
+    () => { work.events = work.events.filter((e) => Date.parse(e.startsAt) >= dayStart); },
     () => { work.reminders = work.reminders.filter((r) => !r.done); },
     () => {
       work.packing = { ...work.packing, items: work.packing.items.filter((i) => !i.checked) };
@@ -721,8 +734,9 @@ function sanitizeAck(ack: unknown): WatchAck[] {
   const out: WatchAck[] = [];
   try {
     if (!Array.isArray(ack)) return [];
-    // 後ろから見て、形の合う物を `watchMaxAck` 件まで（巨大な配列を全部は見ない）
-    for (let i = ack.length - 1; i >= 0 && out.length < APPLE_COMPANION.watchMaxAck; i--) {
+    // 後ろから見て、形の合う物を `watchMaxAck` 件まで。見る行数にも上限がある（巨大な配列・形の合わない行が続く配列を最後まで見ない）
+    const lowest = Math.max(0, ack.length - APPLE_COMPANION.watchAckScanMax);
+    for (let i = ack.length - 1; i >= lowest && out.length < APPLE_COMPANION.watchMaxAck; i--) {
       const a = read(() => {
         const row = ack[i] as { opId?: unknown; result?: unknown } | null;
         const opId = row?.opId;
@@ -796,16 +810,28 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
       rows.push({ e, startMs: r.start.getTime(), endIso: e.endsLocal ? (localToDate(e.endsLocal, e.tz, e.allDay)?.toISOString() ?? null) : null });
     }
     const dateOf = (x: EventRow) => x.e.startsLocal.slice(0, 10);
-    const dayList = watchWindowDays(todayDate, startDate, endDate, rows.map(dateOf), APPLE_COMPANION.watchMaxDays);
+    // 窓の元の範囲は「旅行の期間 ∪ この旅行の予定の日の最小〜最大」（アプリは期間の外の予定を警告だけで保存できる）
+    let winStart = startDate;
+    let winEnd = endDate;
+    if (winStart !== null && winEnd !== null) {
+      for (const x of rows) {
+        const d = dateOf(x);
+        if (d < winStart) winStart = d;
+        if (d > winEnd) winEnd = d;
+      }
+    }
+    const dayList = watchWindowDays(todayDate, winStart, winEnd, rows.map(dateOf), APPLE_COMPANION.watchMaxDays);
     const daySet = new Set(dayList);
     days = dayList.map((d) => ({ dateLocal: d, label: dayLabel(d) }));
-    const inPeriod = rows.filter((x) => daySet.has(dateOf(x))).sort((a, b) => a.startMs - b.startMs || a.e.id.localeCompare(b.e.id));
+    // 窓に入れるか：予定の日付が窓の中、または**この端末の時刻帯での日付**（ウィジェットの「今日」の決め方）が窓の中
+    const inWindow = (x: EventRow) => daySet.has(dateOf(x)) || daySet.has(localDateIn(x.startMs, tz));
+    const inPeriod = rows.filter(inWindow).sort((a, b) => a.startMs - b.startMs || a.e.id.localeCompare(b.e.id));
     eventsTotal = inPeriod.length;
     if (inPeriod.length <= APPLE_COMPANION.watchMaxEvents) eventRows = inPeriod;
     else {
-      // 多い時は今日以降を先に残し、足りない分を今日より前の新しい方から足す
-      const upcoming = inPeriod.filter((x) => dateOf(x) >= todayDate).slice(0, APPLE_COMPANION.watchMaxEvents);
-      const past = inPeriod.filter((x) => dateOf(x) < todayDate).slice(-(APPLE_COMPANION.watchMaxEvents - upcoming.length));
+      // 多い時は今日以降（ウィジェットと同じ：開始の時刻が今日の始まり以降）を先に残し、足りない分を今日より前の新しい方から足す
+      const upcoming = inPeriod.filter((x) => x.startMs >= dayStart).slice(0, APPLE_COMPANION.watchMaxEvents);
+      const past = inPeriod.filter((x) => x.startMs < dayStart).slice(-(APPLE_COMPANION.watchMaxEvents - upcoming.length));
       eventRows = [...(APPLE_COMPANION.watchMaxEvents - upcoming.length > 0 ? past : []), ...upcoming];
     }
   }
@@ -894,7 +920,7 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
 
   const outcome = fitToLimit(render, max, [
     () => { work.memoChars = Math.min(work.memoChars, APPLE_COMPANION.watchMemoTrimmedChars); },
-    () => { work.events = work.events.filter((e) => e.dateLocal >= todayDate); },
+    () => { work.events = work.events.filter((e) => Date.parse(e.startsAt) >= dayStart); },
     () => { work.reminders = work.reminders.filter((r) => !r.done); },
     () => {
       work.packing = work.packing.filter((i) => !i.checked);

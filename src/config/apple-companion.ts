@@ -34,6 +34,8 @@ export const APPLE_COMPANION = {
   watchMemoTrimmedChars: 100,
   /** Watch：`ack`（反映の結果）の件数（直近） */
   watchMaxAck: 100,
+  /** `ack` の入力のうち、後ろから見る行数の上限（形の合わない行が続く巨大な配列を最後まで見ない）。`watchMaxAck` の10倍 */
+  watchAckScanMax: 1000,
   /** ウィジェットが entry を置く時刻（`timelineHints`）の最大の数 */
   timelineHintsMax: 24,
   /** 射影の題名・場所の名前の最大の文字数（コードポイント。予定の題名の上限 `EVENT_TITLE_MAX` と同じ） */
