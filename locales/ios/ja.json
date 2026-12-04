@@ -1,0 +1,11 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "カメラで値札やメニューを読み取り、円換算や翻訳に使用します",
+    "NSPhotoLibraryUsageDescription": "カメラロールの画像を買い物候補に紐付けたり、写真の文章を翻訳したりするために使用します",
+    "NSMicrophoneUsageDescription": "音声入力で話した内容を翻訳するためにマイクを使用します",
+    "NSSpeechRecognitionUsageDescription": "話した内容を文字に変換して翻訳するために音声認識を使用します",
+    "NSLocationWhenInUseUsageDescription": "買い物マップで、今いる場所から保存した店までの距離を出したり、買った場所を記録したりするために位置情報を使用します",
+    "NSCalendarsWriteOnlyAccessUsageDescription": "旅行の予定を、あなたが選んだカレンダーへ追加するために使用します",
+    "NSCalendarsUsageDescription": "旅行の予定を、あなたが選んだカレンダーへ追加するために使用します"
+  }
+}
