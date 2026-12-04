@@ -44,6 +44,8 @@ export const APPLE_COMPANION = {
   labelMaxChars: 120,
   /** 射影の id の最大の長さ。これより長い id の行は入れない */
   projIdMaxChars: 128,
+  /** `ack` の `opId` の形（Watch が作る操作の id：UUID など。長さ1〜64・英数字と `_ . : -` だけ）。形の合わない `opId` の結果は入れない */
+  ackOpIdPattern: '^[A-Za-z0-9_.:-]{1,64}$',
 } as const;
 
 /**
