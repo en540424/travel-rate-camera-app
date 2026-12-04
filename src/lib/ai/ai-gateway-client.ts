@@ -15,15 +15,16 @@
  */
 import { RESOLVED_AI_GATEWAY_URL } from '@/config/ai-gateway-resolved';
 import { DEV_PRO_PLUS_PREVIEW } from '@/config/feature-flags';
-import { normalizeErrorCode, regionFromJson, type AiErrorCode, type AiQuota } from '@/lib/ai/ai-translation-core';
+import { normalizeErrorCode, regionFromJson, textLanguagesOf, type AiErrorCode, type AiQuota } from '@/lib/ai/ai-translation-core';
 import { usePurchasesStore } from '@/stores/purchases-store';
 
 import { shouldReexchangeAfterDenied, shouldRefreshAfter } from './ai-auth-core';
 import { AI_CONSENT_VERSION } from './ai-consent';
+import { aiGuardAnyPair } from './ai-language-core';
 import { forgetGatewayToken, getGatewayToken, reexchangeAfterDenied } from './ai-auth-client';
 import type { AiGateway, AiServices, TextTranslateResult, VoiceConnection } from './ai-gateway-types';
 import { createMockGateway } from './ai-gateway-mock';
-import { closeEvent, helloMessage, parseServerMessage, STOP_MESSAGE, voiceSocketUrl } from './voice-protocol-core';
+import { closeEvent, helloMessage, parseServerMessage, STOP_MESSAGE, voiceUrlFor } from './voice-protocol-core';
 
 const TIMEOUT_MS = 20_000;
 // session を受ける前に閉じた接続が続いた回数。upgrade の 401（トークンの期限・失効）と通信の断は端末から区別できないので、
@@ -104,7 +105,11 @@ function createHttpGateway(base: string): AiGateway {
   return {
     kind: 'http',
     async translateText(req, key): Promise<TextTranslateResult> {
-      const { source, target } = req.direction === 'from_ja' ? { source: 'ja', target: req.partnerLang } : { source: req.partnerLang, target: 'ja' };
+      // 守り（U9b）：caps が 'any_pair' でなければ組は捨てる（今の Build は direction・partnerLang だけで送る）
+      const langs = textLanguagesOf({ direction: req.direction, partnerLang: req.partnerLang, pair: aiGuardAnyPair(req.pair) });
+      // 組が付いていて一覧の外・同じ言語（`'any_pair'` の時だけ起きる）：送る前に止める（中継も unsupported_language で断る）
+      if (!langs) return { ok: false, code: 'unsupported_language' };
+      const { source, target } = langs;
       const a = await authed('/v1/text/translate', {
         method: 'POST',
         headers: { 'idempotency-key': key, 'x-ai-consent-version': String(AI_CONSENT_VERSION) },
@@ -129,7 +134,7 @@ function createHttpGateway(base: string): AiGateway {
     async openVoice(opts, h) {
       const id = appUserId();
       if (!id) return { error: 'not_entitled' };
-      const url = voiceSocketUrl(base, opts.direction, opts.partnerLang, { allowInsecure: __DEV__ });
+      const url = voiceUrlFor(base, { direction: opts.direction, partnerLang: opts.partnerLang, target: aiGuardAnyPair(opts.target) }, { allowInsecure: __DEV__ });
       if (!url) return { error: 'unknown' };
       const tok = await getGatewayToken(base, id);
       if (!tok.ok) return { error: tok.code };

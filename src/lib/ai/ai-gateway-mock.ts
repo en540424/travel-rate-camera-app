@@ -7,7 +7,7 @@
  * - 枠を使い切ったら quota_exceeded
  * 訳文は「［模擬］」を付けた入力の写しで、翻訳ではない（実翻訳と誤認させない）。
  */
-import { countChars, isSupportedPartnerLang, languagePair, textRequestIssues, type AiQuota } from './ai-translation-core';
+import { countChars, isAiRelayPair, isSupportedPartnerLang, languagePair, textRequestIssues, type AiQuota } from './ai-translation-core';
 import type { AiGateway, TextTranslateResult, VoiceConnection, VoiceHandlers, VoiceOpenOptions } from './ai-gateway-types';
 
 export type MockOptions = {
@@ -40,13 +40,13 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
     kind: 'mock',
     state,
     async translateText(req, key) {
-      const bodyKey = `${req.direction}|${req.partnerLang}|${req.text}`;
+      const bodyKey = req.pair ? `${req.pair.source}|${req.pair.target}|${req.text}` : `${req.direction}|${req.partnerLang}|${req.text}`;
       const prev = done.get(key);
       if (prev) return prev.bodyKey === bodyKey ? prev.result : { ok: false, code: 'unknown', quota: quota() };
       const injected = opts.failNext?.();
       if (injected) return { ok: false, code: injected as never, quota: quota() };
       // 中継と同じ：一覧の外の言語は unsupported_language（成功したふりをしない）、それ以外の入力の問題は input_too_long
-      if (!isSupportedPartnerLang(req.partnerLang)) return { ok: false, code: 'unsupported_language', quota: quota() };
+      if (req.pair ? !isAiRelayPair(req.pair) : !isSupportedPartnerLang(req.partnerLang)) return { ok: false, code: 'unsupported_language', quota: quota() };
       if (textRequestIssues(req).length) return { ok: false, code: 'input_too_long', quota: quota() };
       if (state.textUsed >= textLimit) return { ok: false, code: 'quota_exceeded', quota: quota() };
       state.textUsed += 1;

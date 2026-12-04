@@ -455,8 +455,8 @@ test('GX-07 G4：AI 翻訳の画面の配線（部品は useT・音声の状態�
   ok(screen.includes("title={t('translation.speak.label')}"));
   ok(screen.includes("title={t('plan.restore')}"));
   // 中継へ送る値・要求の種類・利用枠・冪等キー・再試行は不変（画面の文を渡していない）
-  ok(screen.includes('const req = { text, direction, partnerLang: partner };'));
-  ok(screen.includes('const body = `${direction}|${partner}|${text}`;'));
+  ok(screen.includes('const req = { text, direction, partnerLang: partner, ...(requestPair ? { pair: requestPair } : {}) };'));
+  ok(screen.includes('const body = aiIdempotencyBody({ text, direction, partnerLang: partner, pair: requestPair });'));
   ok(screen.includes("const r = await gateway.translateText(req, keyRef.current.key);"));
   ok(screen.includes("if (!keepIdempotencyKey(r.ok ? 'success' : r.code)) keyRef.current = { body, key: newLocalId() };"));
   ok(screen.includes('if (!shouldRetryText(r.code, attempt)) {') && screen.includes('setError(r.code);'));

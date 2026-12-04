@@ -279,6 +279,7 @@ test('GX-09 の試験ファイルは標準出力へ直接書かない（console.
     './supported-languages-stall.test.mjs',
     './trip-local-language.test.mjs',
     './ai/ai-language-core.test.mjs',
+    './ai/ai-any-pair-build.test.mjs',
     '../utils/conversion-display.test.mjs',
     './price-currency-marker.test.mjs',
   ]) {
