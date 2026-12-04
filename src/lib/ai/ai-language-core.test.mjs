@@ -7,6 +7,7 @@
  * 通信はしない（偽の中継の入口だけ）。標準出力へ直接書かない（`t.diagnostic`）。
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
@@ -300,7 +301,7 @@ async function runTranslate(state, { transform = (s) => s } = {}) {
   const keyRef = { current: null };
   const compiled = compile(transform(fn.getText()), {
     ...state,
-    text: 'hello',
+    text: state.text ?? 'hello',
     requestPair: state.pair ?? null,
     aiIdempotencyBody: L.aiIdempotencyBody,
     consent: true,
@@ -801,12 +802,19 @@ function recordedGateway() {
 /** 画面の openVoice の引数（フックの文をそのまま実行）で、音声の接続の URL を得る */
 async function voiceUrlVia(gw, log, { direction, partnerLang, target }) {
   const before = log.sockets.length;
-  const opts = compile(`(${HOOK_OPEN_ARG})`, { direction, partnerLang, target, resume: null });
+  const opts = compile(`(${HOOK_OPEN_ARG})`, { direction, partnerLang, target, resume: null, aiGuardAnyPair: L.aiGuardAnyPair });
   const c = await gw.openVoice(opts, { onMessage() {}, onSocketLost() {} });
   assert.ok(!('error' in c), '接続の組み立てまで進む');
   assert.equal(log.sockets.length, before + 1);
   c.close();
   return { url: log.sockets[before].url, opts };
+}
+
+/** 画面が音声（useVoiceSession）へ渡す `target` の式を、その表示言語・選択で実行して得る（U9b：日本語を含む組は undefined＝旧形式） */
+function screenVoiceTarget(s, caps = L.AI_RELAY_CAPS_NOW) {
+  const call = findAll(SCREEN, (n) => ts.isCallExpression(n) && n.expression.getText() === 'useVoiceSession')[0];
+  const prop = call.arguments[0].properties.find((x) => x.name.getText() === 'target');
+  return compile(prop.initializer.getText(), { wire: s.wire, aiVoiceTarget: L.aiVoiceTarget, AI_RELAY_CAPS_NOW: caps });
 }
 
 const PARTNER_JUNK = ['', 'xx', 'zh', 'EN', 'En', 'ZH-HANS', '__proto__', 'constructor', 'toString', ' en', 'en ', ['en'], null, undefined, 3, {}];
@@ -836,7 +844,8 @@ test('U9 定数：通信・設定・保存から caps を替えられない（�
       const u = new URL(e.name + (e.isDirectory() ? '/' : ''), dir);
       if (e.isDirectory()) { if (!['node_modules'].includes(e.name)) walkDir(u); continue; }
       if (!/\.(ts|tsx)$/.test(e.name) || /\.test\./.test(e.name)) continue;
-      // 文字列として書いてある所だけ（コメントは数えない）
+      // 文字列として書いてある所だけ（コメントは数えない）。**この検査は、連結（'any' + '_pair'）・型の変換・テンプレートでの組み立てなどの抜け道を見つけられない**。
+      // 守りは別の1枚：client と hook は aiGuardAnyPair を通し、caps が 'any_pair' でない時は組・訳す先を捨てる（下の『守り』の試験が実行して確かめる）
       const lits = findAll(parseSource(u), (n) => (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) && n.text === 'any_pair');
       if (lits.length > 0) hits.push(u.pathname.split('/src/')[1]);
     }
@@ -899,6 +908,18 @@ test("U9 'ja_pairs' の突き合わせ②：画面を実行して作る要求・
         assert.equal(s.aiBlocked, before === null, label);
         const state = { aiBlocked: s.aiBlocked, direction: s.direction, partner: s.partner, pair: s.requestPair };
         const calls0 = log.fetches.length;
+        // 前後に空白のある本文（' a|b '）でも冪等キーの元・本文は変更前と同じ（trim しない）
+        if (!s.aiBlocked) {
+          for (const text of [' a|b ', '\tあ\n']) {
+            const rr = await runTranslate({ ...state, text });
+            assert.equal(rr.keyRef.current.body, B.idempotencyBody(before.direction, before.partnerLang, text), `${label}：空白つき ${JSON.stringify(text)}`);
+            assert.equal(rr.relay.requests[0].req.text, text, label);
+            const ff = await gw.translateText(rr.relay.requests[0].req, 'idem-w');
+            assert.equal(ff.ok, true);
+            const body = JSON.parse(log.fetches[log.fetches.length - 1].body);
+            assert.equal(body.text, text, `${label}：本文も trim しない`);
+          }
+        }
         const r = await runTranslate(state);
         if (s.aiBlocked) {
           blocked += 1;
@@ -924,7 +945,7 @@ test("U9 'ja_pairs' の突き合わせ②：画面を実行して作る要求・
         assert.equal(f.url, `${BASE}/v1/text/translate`);
         bodies.add(`${want.source}>${want.target}`);
         // 音声の URL（画面の引数の式をそのまま実行）
-        const v = await voiceUrlVia(gw, log, { direction: s.direction, partnerLang: s.partner, target: s.requestPair?.target });
+        const v = await voiceUrlVia(gw, log, { direction: s.direction, partnerLang: s.partner, target: screenVoiceTarget(s) });
         assert.equal(v.url, B.voiceSocketUrl(BASE, before.direction, before.partnerLang, { allowInsecure: false }), label);
         assert.deepEqual(Object.keys(v.opts), ['direction', 'partnerLang', 'resume'], `${label}：openVoice の引数の欄が今と同じ`);
         const sp = new URL(v.url).searchParams;
@@ -965,16 +986,32 @@ test("U9 'ja_pairs' の突き合わせ③：変更前の languagePair・textRequ
 
 // ─── 'any_pair' の表と動き（定数は替えない。画面の式・本物の口に caps の値を差して動かす） ──────────────────────────────
 
+/** 突き合わせた中継の commit（読めなければ『不明』。診断の行に出す） */
+function relayCommit() {
+  try {
+    return execFileSync('git', ['-C', 'C:/Users/envie/tabirate-ai-gateway-claude', 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+  } catch {
+    return '不明';
+  }
+}
+
 const relayFileUrl = new URL('file:///C:/Users/envie/tabirate-ai-gateway-claude/src/api/languages.mjs');
 
 test("U9 'any_pair'：アプリの一覧（13言語）が中継の languages.mjs の一覧と完全に一致する（中継の repo が無い時は skip）", async (t) => {
   assert.deepEqual([...C.AI_RELAY_LANGUAGES].sort(), [...DISPLAY].sort(), '13の表示言語と同じ集合');
   assert.equal(new Set(C.AI_RELAY_LANGUAGES).size, 13);
   if (!existsSync(relayFileUrl)) {
+    t.diagnostic('【確かめていない】中継の repo が無い（' + relayFileUrl.pathname + '）ので、中継の一覧との突き合わせはしていない');
     t.skip('中継の repo（tabirate-ai-gateway）が無い');
     return;
   }
   const R = await import(relayFileUrl.href);
+  if (!Array.isArray(R.TEXT_LANGUAGES)) {
+    t.diagnostic('【確かめていない】中継の枝が古い（TEXT_LANGUAGES が無い）ので、一覧との突き合わせはしていない');
+    t.skip('中継の枝が古い');
+    return;
+  }
+  t.diagnostic('中継の commit：' + relayCommit());
   assert.deepEqual([...C.AI_RELAY_LANGUAGES], [...R.TEXT_LANGUAGES], '並びまで同じ');
   assert.deepEqual([...C.AI_RELAY_LANGUAGES.slice(1)], [...R.TEXT_PARTNER_LANGUAGES]);
   for (const a of [...R.TEXT_LANGUAGES, 'xx', 'zh', 'EN']) {
@@ -1033,50 +1070,13 @@ test("U9 'any_pair'：覚えている相手の不正な値（空・配列・__pr
   assert.equal(L.initialAiPartner('pt'), 'ja');
 });
 
-test("U9 'any_pair'：画面を実行（定数に 'any_pair' を差す）すると、13 × 12 × 向き2 の全部で止まらず、本文・冪等キーの元・音声の URL が新形式になる", async (t) => {
-  const { gw, log } = recordedGateway();
-  let n = 0;
-  const keys = new Set();
-  for (const display of DISPLAY) {
-    for (const partner of L.aiPartnerChoices(display, 'any_pair')) {
-      for (const way of L.AI_WAYS) {
-        const label = `${display}/${partner}/${way}`;
-        const s = derive(display, partner, way, 'any_pair');
-        assert.equal(s.aiBlocked, false, `${label}：pt・id も止まらない`);
-        assert.equal(s.uiPartner, partner, label);
-        assert.deepEqual(s.requestPair, { source: s.wire.source, target: s.wire.target }, label);
-        const state = { aiBlocked: s.aiBlocked, direction: s.direction, partner: s.partner, pair: s.requestPair };
-        const r = await runTranslate(state);
-        assert.equal(r.relay.translateText, 1, label);
-        const req = r.relay.requests[0].req;
-        assert.deepEqual(req.pair, s.requestPair, label);
-        assert.equal(r.keyRef.current.body, `${s.requestPair.source}|${s.requestPair.target}|hello`, `${label}：冪等キーの元は source|target|text`);
-        keys.add(r.keyRef.current.body);
-        // 本物の口：本文の source・target が組のとおり
-        assert.equal((await gw.translateText(req, 'idem-2')).ok, true, label);
-        const f = log.fetches[log.fetches.length - 1];
-        assert.equal(f.body, JSON.stringify({ text: 'hello', source: s.requestPair.source, target: s.requestPair.target }), label);
-        assert.equal(f.headers['idempotency-key'], 'idem-2');
-        // 音声：新形式 ?target= だけ（旧形式の鍵・知らない引数が無い）
-        const v = await voiceUrlVia(gw, log, { direction: s.direction, partnerLang: s.partner, target: s.requestPair?.target });
-        const sp = new URL(v.url).searchParams;
-        assert.deepEqual([...sp.keys()], ['target'], `${label}：引数は target だけ`);
-        assert.equal(sp.get('target'), s.requestPair.target, label);
-        assert.equal(v.url, `wss://relay.test/v1/voice?target=${encodeURIComponent(s.requestPair.target)}`, label);
-        assert.deepEqual(Object.keys(v.opts), ['direction', 'partnerLang', 'target', 'resume']);
-        n += 1;
-      }
-    }
-  }
-  assert.equal(n, 312);
-  assert.equal(keys.size, 13 * 12, '順序つきの組 156 通りの冪等キーの元がすべて違う（同じ本文でも組が違えば別の要求。向きの違う2通りは同じ組を指す）');
-  t.diagnostic(`'any_pair'：画面を実行して ${n} 通りが新形式で送られる`);
-});
-
 test("U9 'any_pair'：冪等キーの元は組と本文で決まる（同じ組・同じ本文は同じ・向きや相手が違えば別）。旧形式と混ざらない", () => {
   const same = (a, b) => L.aiIdempotencyBody(a) === L.aiIdempotencyBody(b);
   const base = { text: 'hi', direction: 'from_ja', partnerLang: 'en', pair: { source: 'en', target: 'fr' } };
   assert.equal(L.aiIdempotencyBody(base), 'en|fr|hi');
+  // 前後に空白のある本文も、そのまま（trim しない。ja_pairs の式も同じ）
+  assert.equal(L.aiIdempotencyBody({ ...base, text: ' a|b ' }), 'en|fr| a|b ');
+  assert.equal(L.aiIdempotencyBody({ text: ' a|b ', direction: 'from_ja', partnerLang: 'en' }), 'from_ja|en| a|b ');
   assert.ok(same(base, { ...base }));
   assert.ok(!same(base, { ...base, pair: { source: 'fr', target: 'en' } }));
   assert.ok(!same(base, { ...base, text: 'ho' }));
@@ -1102,29 +1102,13 @@ test("U9 音声の URL（新形式）：?target= だけ・旧形式の鍵を一�
   assert.equal(V.voiceUrlFor(BASE, { direction: 'from_ja', partnerLang: 'en' }), 'wss://relay.test/v1/voice?direction=from_ja&lang=en');
 });
 
-test('U9 本物の口：組が付いていて一覧の外・同じ言語なら、送らずに unsupported_language。付いていなければ今までどおり（一覧の外でも送る）', async () => {
-  const { gw, log } = recordedGateway();
-  for (const pair of [{ source: 'en', target: 'en' }, { source: 'xx', target: 'ja' }, { source: 'ja', target: 'EN' }, { source: '__proto__', target: 'en' }, { source: 'zh', target: 'en' }, {}, { source: 'en' }, null]) {
-    const before = log.fetches.length;
-    const r = await gw.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'en', pair }, 'k');
-    if (pair === null) continue;
-    assert.deepEqual({ ok: r.ok, code: r.code }, { ok: false, code: 'unsupported_language' }, JSON.stringify(pair));
-    assert.equal(log.fetches.length, before, `${JSON.stringify(pair)}：送らない`);
-  }
-  // 付いていない（今の Build）：検査をしない今までの動き（一覧の外の相手でも本文を作って送る。中継が断る）
-  const before = log.fetches.length;
-  await gw.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'xx' }, 'k');
-  assert.equal(log.fetches.length, before + 1);
-  assert.equal(JSON.parse(log.fetches[before].body).target, 'xx');
-});
-
 test('U9 中継の断り方：unsupported_language・400 unknown・422 translation_rejected の受け（新しい符号を足していない・やり直す案内・再送しない・キーを新しくする）', async () => {
   const known = ['unsupported_language', 'translation_rejected', 'unknown'];
   for (const code of known.filter((c) => c !== 'unknown')) assert.equal(C.normalizeErrorCode(code), code, '語彙に入っている（足していない）');
   assert.equal(C.normalizeErrorCode('something_new'), 'unknown');
   const { gw } = recordedGateway();
   const respond = (status, body) => { globalThis.fetch = async () => ({ status, json: async () => body }); };
-  const req = { text: 'a', direction: 'from_ja', partnerLang: 'en', pair: { source: 'en', target: 'fr' } };
+  const req = { text: 'a', direction: 'from_ja', partnerLang: 'en' };
   respond(400, { error: 'unsupported_language' });
   assert.equal((await gw.translateText(req, 'k')).code, 'unsupported_language');
   respond(400, { error: 'invalid_request' });
@@ -1228,7 +1212,7 @@ test('U9 core の小さな関数：aiRequestPair（null・ja_pairs は null）�
 
 test('U9 画面と hook の固定（静的）：音声の target・結果の組・要求の組・読み上げの組は、導いた値だけを使う。hook の open は target を依存に持つ', () => {
   const voiceCall = findAll(SCREEN, (n) => ts.isCallExpression(n) && n.expression.getText() === 'useVoiceSession')[0];
-  assert.equal(norm(voiceCall.arguments[0].properties.find((p) => p.name.getText() === 'target')), 'target: requestPair?.target');
+  assert.equal(norm(voiceCall.arguments[0].properties.find((p) => p.name.getText() === 'target')), 'target: aiVoiceTarget(wire, AI_RELAY_CAPS_NOW)');
   const setResults = findAll(SCREEN, (n) => ts.isCallExpression(n) && n.expression.getText() === 'setResult' && n.arguments[0]?.kind === ts.SyntaxKind.ObjectLiteralExpression);
   assert.equal(setResults.length, 1);
   assert.equal(norm(setResults[0].arguments[0]), '{ text: r.translation, source: text.trim(), direction, partner, ...(requestPair ? { pair: requestPair } : {}) }');
@@ -1240,5 +1224,127 @@ test('U9 画面と hook の固定（静的）：音声の target・結果の組�
   const open = findAll(HOOK, (n) => ts.isVariableDeclaration(n) && n.name.getText() === 'open')[0];
   assert.equal(norm(open.initializer.arguments[1]), '[gateway, direction, partnerLang, target, closeConn]');
   const openVoice = findAll(open, (n) => ts.isCallExpression(n) && n.expression.getText() === 'gateway.openVoice')[0];
-  assert.equal(norm(openVoice.arguments[0]), '{ direction, partnerLang, ...(target !== undefined ? { target } : {}), resume }');
+  assert.equal(norm(openVoice.arguments[0]), '{ direction, partnerLang, ...(aiGuardAnyPair(target) !== undefined ? { target } : {}), resume }');
+});
+
+// ─── U9b：音声は日本語を含む組だけ旧形式（古い中継でも壊れない）・守りの1枚 ───────────────────────────────────────────
+
+const MIX = (() => {
+  const rows = [];
+  for (const self of DISPLAY) for (const partner of L.aiPartnerChoices(self, 'any_pair')) for (const way of L.AI_WAYS) rows.push({ self, partner, way, wire: L.toAiWire(self, partner, way, 'any_pair') });
+  return rows;
+})();
+
+test("U9b aiVoiceTarget：'any_pair' の 13 × 12 × 向き2＝312 通りで、日本語を含む組（48）は undefined＝旧形式・含まない組（264）は訳す先＝新形式。'ja_pairs' と wire なしは常に undefined", (t) => {
+  let legacyCount = 0;
+  let newCount = 0;
+  for (const { self, partner, way, wire } of MIX) {
+    const label = `${self}/${partner}/${way}`;
+    const hasJa = wire.source === 'ja' || wire.target === 'ja';
+    const got = L.aiVoiceTarget(wire, 'any_pair');
+    if (hasJa) { assert.equal(got, undefined, label); legacyCount += 1; } else { assert.equal(got, wire.target, label); newCount += 1; }
+    assert.equal(L.aiVoiceTarget(wire, 'ja_pairs'), undefined, label);
+  }
+  assert.equal(L.aiVoiceTarget(null, 'any_pair'), undefined);
+  assert.equal(MIX.length, 312);
+  assert.equal(legacyCount, 48, '日本語を含む組：自分が ja の 12 × 2 ＋ 相手が ja の 12 × 2');
+  assert.equal(newCount, 264);
+  t.diagnostic(`'any_pair' の音声：旧形式 ${legacyCount} 通り（ja ⇄ 12言語。pt・id を含む）・新形式 ${newCount} 通り`);
+});
+
+/** 古い中継（2fc5fc8 の gateway.mjs:323-325）の音声の入口の写し：direction・lang の旧形式だけを受ける（target は見ない＝無ければ 400） */
+function oldRelayReadsVoice(params) {
+  const direction = params.get('direction');
+  const lang = params.get('lang');
+  if (!['from_ja', 'to_ja'].includes(direction) || typeof lang !== 'string' || !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lang) || lang === 'ja') return null;
+  return { direction, lang, target: direction === 'from_ja' ? lang : 'ja' };
+}
+
+test("U9b 音声の URL：'any_pair' の 312 通り＝日本語を含む組は旧形式（direction・lang）だけ・含まない組は新形式（target）だけ。古い中継は日本語を含む組を全部受ける・新しい中継（readVoiceParams）は全部受けて訳す先がアプリの意図と同じ", async (t) => {
+  const relayGateway = new URL('file:///C:/Users/envie/tabirate-ai-gateway-claude/src/api/gateway.mjs');
+  let R = null;
+  if (existsSync(relayGateway)) {
+    R = await import(relayGateway.href);
+    if (typeof R.readVoiceParams !== 'function') R = null;
+  }
+  let legacyN = 0;
+  let newN = 0;
+  let relayChecked = 0;
+  let oldRelayAccepted = 0;
+  let oldRelayRefused = 0;
+  for (const { self, partner, way, wire } of MIX) {
+    const label = `${self}/${partner}/${way}`;
+    const target = L.aiVoiceTarget(wire, 'any_pair');
+    const url = V.voiceUrlFor(BASE, { direction: wire.direction, partnerLang: wire.partnerLang, target });
+    const sp = new URL(url).searchParams;
+    const hasJa = wire.source === 'ja' || wire.target === 'ja';
+    if (hasJa) {
+      assert.deepEqual([...sp.keys()], ['direction', 'lang'], `${label}：旧形式だけ`);
+      assert.equal(sp.has('target'), false, label);
+      const old = oldRelayReadsVoice(sp);
+      assert.notEqual(old, null, `${label}：古い中継が受ける`);
+      assert.equal(old.target, wire.target, `${label}：古い中継が導く訳す先がアプリの意図と同じ`);
+      oldRelayAccepted += 1;
+      legacyN += 1;
+    } else {
+      assert.deepEqual([...sp.keys()], ['target'], `${label}：新形式だけ`);
+      assert.equal(sp.get('target'), wire.target, label);
+      assert.equal(oldRelayReadsVoice(sp), null, `${label}：古い中継は断る（日本語を含まない組は古い中継では元から話せない）`);
+      oldRelayRefused += 1;
+      newN += 1;
+    }
+    if (R) {
+      const r = R.readVoiceParams(sp);
+      assert.equal(r.ok, true, `${label}：新しい中継が受ける`);
+      assert.equal(r.target, wire.target, `${label}：新しい中継が導く訳す先がアプリの意図と同じ`);
+      assert.equal(r.direction === null, !hasJa, `${label}：新旧の別`);
+      relayChecked += 1;
+    }
+  }
+  assert.equal(legacyN, 48);
+  assert.equal(newN, 264);
+  assert.equal(oldRelayAccepted, 48);
+  assert.equal(oldRelayRefused, 264);
+  if (R) t.diagnostic(`新しい中継（${relayCommit()}）の readVoiceParams：${relayChecked} 通りを全部受けた。旧形式 ${legacyN}・新形式 ${newN}。古い中継（2fc5fc8 の写し）は旧形式の ${oldRelayAccepted} 通りを全部受ける`);
+  else t.diagnostic('【確かめていない】中継の repo が無い・または readVoiceParams が無いので、新しい中継での受け入れは確かめていない（古い中継の写しとの突き合わせだけ行った）');
+});
+
+test("U9b 守り aiGuardAnyPair：'ja_pairs' では組・訳す先を捨てる・'any_pair' では通す。client（本文・音声）と hook を通っても、'ja_pairs' の時に中継へ出る物は今と同じ", async (t) => {
+  assert.equal(L.aiGuardAnyPair({ source: 'en', target: 'fr' }, 'ja_pairs'), undefined);
+  assert.equal(L.aiGuardAnyPair('fr', 'ja_pairs'), undefined);
+  assert.deepEqual(L.aiGuardAnyPair({ source: 'en', target: 'fr' }, 'any_pair'), { source: 'en', target: 'fr' });
+  assert.equal(L.aiGuardAnyPair('fr', 'any_pair'), 'fr');
+  assert.equal(L.aiGuardAnyPair(undefined, 'any_pair'), undefined);
+  assert.equal(L.aiGuardAnyPair('fr'), undefined, '既定の caps は AI_RELAY_CAPS_NOW（今は ja_pairs）');
+  const { gw, log } = recordedGateway();
+  let n = 0;
+  for (const source of C.AI_RELAY_LANGUAGES) for (const target of C.AI_RELAY_LANGUAGES) {
+    // 本文：組（一覧の外・同じ言語も含む）を付けて呼んでも、付けない時と同じバイト列
+    const pair = { source, target };
+    for (const [direction, partnerLang] of [['from_ja', 'en'], ['to_ja', 'ko']]) {
+      const plain = { text: ' a|b ', direction, partnerLang };
+      await gw.translateText(plain, 'k1');
+      const without = log.fetches[log.fetches.length - 1];
+      await gw.translateText({ ...plain, pair }, 'k1');
+      const withPair = log.fetches[log.fetches.length - 1];
+      assert.equal(withPair.body, without.body, `${source}>${target}/${direction}`);
+      assert.deepEqual(withPair.headers, without.headers);
+      assert.equal(withPair.url, without.url);
+      n += 1;
+    }
+    // 音声：訳す先を付けて接続の引数（hook の式）を通しても、旧形式のまま
+    const v = await voiceUrlVia(gw, log, { direction: 'from_ja', partnerLang: 'fr', target });
+    assert.equal(v.url, B.voiceSocketUrl(BASE, 'from_ja', 'fr', { allowInsecure: false }), `voice ${target}`);
+    assert.deepEqual(Object.keys(v.opts), ['direction', 'partnerLang', 'resume'], 'hook の式も訳す先を載せない');
+    // client に直接 target 付きの引数を渡しても同じ（client の守り）
+    const before = log.sockets.length;
+    const c = await gw.openVoice({ direction: 'to_ja', partnerLang: 'ko', target, resume: null }, { onMessage() {}, onSocketLost() {} });
+    c.close();
+    assert.equal(log.sockets[before].url, B.voiceSocketUrl(BASE, 'to_ja', 'ko', { allowInsecure: false }));
+  }
+  for (const bad of [{ source: 'en', target: 'en' }, { source: 'xx', target: 'ja' }, {}, null]) {
+    const r = await gw.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'en', pair: bad }, 'k2');
+    assert.equal(r.ok, true, '今の Build は不正な組を付けられても今の要求のまま送る（組は捨てる）');
+  }
+  t.diagnostic(`守り：組を付けた ${n} 通りの本文と、訳す先を付けた ${C.AI_RELAY_LANGUAGES.length} 通りの音声が、付けない時と同じバイト列`);
 });

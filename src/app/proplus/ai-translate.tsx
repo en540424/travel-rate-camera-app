@@ -29,7 +29,7 @@ import { useAppLanguage } from '@/i18n';
 import { hasAiConsent, saveAiConsent } from '@/lib/ai/ai-consent';
 import { getAiGateway } from '@/lib/ai/ai-gateway-client';
 import {
-  AI_RELAY_CAPS_NOW, aiIdempotencyBody, aiPartnerChoices, aiRequestPair, aiResultRequest, aiSelfLanguage, aiWayPair, effectiveAiPartner, initialAiPartner, shouldStopVoiceOnLanguageChange, toAiWire, type AiWay,
+  AI_RELAY_CAPS_NOW, aiIdempotencyBody, aiPartnerChoices, aiRequestPair, aiResultRequest, aiSelfLanguage, aiVoiceTarget, aiWayPair, effectiveAiPartner, initialAiPartner, shouldStopVoiceOnLanguageChange, toAiWire, type AiWay,
 } from '@/lib/ai/ai-language-core';
 import { AI_SPEECH_IDLE, aiSpeechPressAction, aiSpeechReducer, isAiSpeechActive, type AiSpeechEvent } from '@/lib/ai/ai-speech-core';
 import {
@@ -93,7 +93,7 @@ export default function AiTranslateScreen() {
   const [voiceRegion, setVoiceRegion] = useState<AiRegionStatus | undefined>(undefined);
   const [quota, setQuota] = useState(UNKNOWN_QUOTA);
   const session = useVoiceSession({
-    gateway, direction, partnerLang: partner, voiceRegion, target: requestPair?.target,
+    gateway, direction, partnerLang: partner, voiceRegion, target: aiVoiceTarget(wire, AI_RELAY_CAPS_NOW),
     onQuota: (m) => setQuota((q) => mergeQuota(q, { voiceRemainingMs: m.remaining_user_ms, periodEnd: m.period_end })),
   });
   const voice = session.voice;

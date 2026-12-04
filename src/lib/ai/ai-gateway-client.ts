@@ -20,6 +20,7 @@ import { usePurchasesStore } from '@/stores/purchases-store';
 
 import { shouldReexchangeAfterDenied, shouldRefreshAfter } from './ai-auth-core';
 import { AI_CONSENT_VERSION } from './ai-consent';
+import { aiGuardAnyPair } from './ai-language-core';
 import { forgetGatewayToken, getGatewayToken, reexchangeAfterDenied } from './ai-auth-client';
 import type { AiGateway, AiServices, TextTranslateResult, VoiceConnection } from './ai-gateway-types';
 import { createMockGateway } from './ai-gateway-mock';
@@ -104,7 +105,8 @@ function createHttpGateway(base: string): AiGateway {
   return {
     kind: 'http',
     async translateText(req, key): Promise<TextTranslateResult> {
-      const langs = textLanguagesOf(req);
+      // 守り（U9b）：caps が 'any_pair' でなければ組は捨てる（今の Build は direction・partnerLang だけで送る）
+      const langs = textLanguagesOf({ direction: req.direction, partnerLang: req.partnerLang, pair: aiGuardAnyPair(req.pair) });
       // 組が付いていて一覧の外・同じ言語（`'any_pair'` の時だけ起きる）：送る前に止める（中継も unsupported_language で断る）
       if (!langs) return { ok: false, code: 'unsupported_language' };
       const { source, target } = langs;
@@ -132,7 +134,7 @@ function createHttpGateway(base: string): AiGateway {
     async openVoice(opts, h) {
       const id = appUserId();
       if (!id) return { error: 'not_entitled' };
-      const url = voiceUrlFor(base, opts, { allowInsecure: __DEV__ });
+      const url = voiceUrlFor(base, { direction: opts.direction, partnerLang: opts.partnerLang, target: aiGuardAnyPair(opts.target) }, { allowInsecure: __DEV__ });
       if (!url) return { error: 'unknown' };
       const tok = await getGatewayToken(base, id);
       if (!tok.ok) return { error: tok.code };

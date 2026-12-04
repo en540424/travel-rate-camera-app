@@ -90,6 +90,27 @@ export function aiResultRequest(r: { direction: AiDirection; partner: string; pa
 }
 
 /**
+ * 音声の `?target=`（新形式）で接続する時の訳す先。**`'any_pair'` で、日本語を含まない組の時だけ**（それ以外は undefined＝旧形式 `?direction=&lang=`）。
+ * 理由（U9b）：古い中継（本番の今・`2fc5fc8`）は `?target=` を全部 400 で断り、旧形式だけを受ける。新しい中継は旧形式も受ける。
+ * 日本語を含む組は旧形式で接続すれば新旧どちらの中継でも壊れない。日本語を含まない組は新形式でしか表せない（新しい中継だけが受ける）。
+ * 旧形式と新形式は一緒に送らない（中継が 400）。再接続（resume）も同じ規則（同じ `target` で `open` する）
+ */
+export function aiVoiceTarget(wire: AiWire | null, caps: AiRelayCaps): string | undefined {
+  if (caps !== 'any_pair' || wire === null) return undefined;
+  if (wire.source === 'ja' || wire.target === 'ja') return undefined;
+  return wire.target;
+}
+
+/**
+ * 守りの1枚（U9b）：`AI_RELAY_CAPS_NOW` が `'any_pair'` でない時は、渡された組（`pair`）・訳す先（`target`）を**捨てる**（undefined＝送らない）。
+ * 画面が付けない限り `'ja_pairs'` では組も訳す先も付かないが、client（`translateText`・`openVoice`）と hook の両方がこの関数を通すので、
+ * どこかが `'ja_pairs'` の時に付けて呼んでも、中継へ出る物は今の Build と同じ（旧形式・direction と partnerLang だけ）
+ */
+export function aiGuardAnyPair<T>(value: T | undefined, caps: AiRelayCaps = AI_RELAY_CAPS_NOW): T | undefined {
+  return caps === 'any_pair' ? value : undefined;
+}
+
+/**
  * 同じ本文の再送の判定に使う文字列（冪等キーを新しくするかの元）。`'ja_pairs'`（組が無い）は今までの式 `${direction}|${partnerLang}|${text}` のまま、
  * `'any_pair'`（組が有る）は `${source}|${target}|${text}`（GX-10 設計 §5-4）
  */
