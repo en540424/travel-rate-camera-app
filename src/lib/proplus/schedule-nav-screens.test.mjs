@@ -1,0 +1,286 @@
+/**
+ * PP-02 予定の画面の日付の切り替え・予定 ↔ 地図の導線：画面の静的な決まり（構文木で見る）。
+ *  - 「すべて」の行の文字は、8360130（変更前）の式と同じ（式を構文木で取り出して、変更前の式の写しと比べる）
+ *  - 外から来る値（`useLocalSearchParams`）は、検査の関数（`paramKey`・`parsePlaceParam`・`buildScheduleView` の引数）にしか渡らない
+ *  - 門（`navGate`）の引数は 2 つだけで、params を含まない
+ *  - `router.push` へ渡すのは、固定の文字・固定の経路の組、または core が組んだ値（`internalHref(…)`）だけ（URL の連結・テンプレート文字列は無い）
+ *  - 地図への導線は、門が開いている時だけ組む
+ *  - 辞書の新しいキーは 13 言語すべてにある・画面に日本語の直書きが無い
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { register } from 'node:module';
+import { test } from 'node:test';
+import ts from 'typescript';
+
+register('./ts-resolve-hook.mjs', import.meta.url);
+const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+const { APP_LANGUAGES, placeholdersOf } = await import('../../i18n/i18n-core.ts');
+
+const screen = (name) => fs.readFileSync(new URL(`../../app/proplus/${name}.tsx`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const parse = (text, name) => ts.createSourceFile(name, text, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
+const walk = (node, visit) => { visit(node); ts.forEachChild(node, (c) => walk(c, visit)); };
+const squash = (s) => s.replace(/\s+/g, '');
+const calleeName = (call) => (ts.isIdentifier(call.expression) ? call.expression.text : ts.isPropertyAccessExpression(call.expression) ? call.expression.getText() : '');
+
+const SCREENS = ['schedule', 'map', 'event-edit', 'place-edit'];
+
+// ─── 「すべて」の行の文字は変更前と同じ ───────────────────────────────────────────
+
+// 8360130 の `schedule.tsx` の `<Row title={…} sub={…} />` の式の写し（独立に埋め込む）
+const OLD_TITLE = "t('proplus.event.rowTitle', { time: formatEventTimeLocal(e, t, REGION_FORMAT.clock, language), title: e.title })";
+const OLD_SUB = "joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), timeZoneNote(e.tz, tz, t), overlapIds.has(e.id) ? t('proplus.schedule.overlapRow') : null], t)";
+const OLD_PLACE_NAME = "(id: string | null) => (id ? data.places.find((p) => p.id === id && p.deletedAt === null)?.name ?? null : null)";
+const OLD_DAYS = "useMemo(() => (activeTrip ? groupEventsByDay(data.events, activeTrip.id) : []), [data.events, activeTrip])";
+const OLD_EDIT_PUSH = "router.push({ pathname: '/proplus/event-edit', params: { id: e.id } })";
+
+function initializerOf(sf, varName) {
+  let found = null;
+  walk(sf, (n) => { if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === varName && n.initializer) found = n.initializer.getText(sf); });
+  return found;
+}
+
+test('「すべて」の行：題・副の文字と行を押した時の行き先の式が、変更前（8360130）と1文字も違わない。並びは groupEventsByDay の結果のまま', () => {
+  const text = screen('schedule');
+  const sf = parse(text, 'schedule.tsx');
+  assert.equal(squash(initializerOf(sf, 'title')), squash(OLD_TITLE));
+  assert.equal(squash(initializerOf(sf, 'sub')), squash(OLD_SUB));
+  assert.equal(squash(initializerOf(sf, 'placeName')), squash(OLD_PLACE_NAME));
+  assert.equal(squash(initializerOf(sf, 'days')), squash(OLD_DAYS));
+  assert.ok(squash(text).includes(squash(`onPress={() => ${OLD_EDIT_PUSH}}`)), '行を押すと予定の編集へ（変更前と同じ）');
+  // 一覧の元：「すべて」の時は渡された days そのもの（buildScheduleView の visibleDays）を回す。画面で並べ替え・絞り込みをしない
+  assert.ok(text.includes('view.visibleDays.map((d) =>'));
+  assert.ok(text.includes('{d.events.map((e) => {'));
+  for (const bad of ['.sort(', '.filter(', '.slice(', '.reverse(', '.toSorted(']) assert.equal(text.includes(bad), false, `画面で ${bad} を使わない`);
+  // 日の見出しは formatDayLabel（core）を通す。画面に日付の手組み・toLocale は無い
+  assert.ok(text.includes('formatDayLabel(d.date, t)'));
+  assert.equal(/toLocale|Intl\.|getUTCDay|getDay\(|new Date\(/.test(text), false);
+});
+
+// ─── 外から来る値は検査を通ってからしか使わない ─────────────────────────────────────
+
+test('params：useLocalSearchParams の結果は 1 つの変数 params で受け、params.date・params.event・params.place は検査の関数にしか渡さない', () => {
+  for (const name of ['schedule', 'map']) {
+    const sf = parse(screen(name), `${name}.tsx`);
+    const decls = [];
+    walk(sf, (n) => {
+      if (ts.isCallExpression(n) && calleeName(n) === 'useLocalSearchParams') {
+        assert.ok(ts.isVariableDeclaration(n.parent) && ts.isIdentifier(n.parent.name) && n.parent.name.text === 'params', `${name}: 結果は params で受ける（分割代入・そのまま渡すのは不可）`);
+        decls.push(n);
+      }
+    });
+    assert.equal(decls.length, 1, name);
+    const uses = [];
+    walk(sf, (n) => {
+      if (ts.isIdentifier(n) && n.text === 'params' && !(ts.isVariableDeclaration(n.parent) && n.parent.name === n)) {
+        // 予定の編集への遷移の `params: { id: e.id }` のようなプロパティ名は対象外
+        if (ts.isPropertyAssignment(n.parent) && n.parent.name === n) return;
+        if (ts.isShorthandPropertyAssignment(n.parent)) { uses.push({ ok: false, text: n.parent.getText(sf) }); return; }
+        uses.push({ node: n });
+      }
+    });
+    assert.ok(uses.length > 0, `${name}: params を使っている`);
+    const allowedKeys = name === 'schedule' ? ['date', 'event'] : ['place'];
+    const ALLOWED_CALLS = ['paramKey', 'parsePlaceParam', 'buildScheduleView'];
+    for (const u of uses) {
+      assert.ok(u.node, `${name}: ${u.text}`);
+      const pa = u.node.parent;
+      assert.ok(ts.isPropertyAccessExpression(pa) && pa.expression === u.node && allowedKeys.includes(pa.name.text), `${name}: params は params.${allowedKeys.join('|')} の形だけ（${pa.getText(sf)}）`);
+      // 親：検査の関数の引数、または buildScheduleView の引数のオブジェクトの値
+      const up = pa.parent;
+      let ok = false;
+      if (ts.isCallExpression(up) && ALLOWED_CALLS.includes(calleeName(up)) && up.arguments.includes(pa)) ok = true;
+      if (ts.isPropertyAssignment(up) && ts.isObjectLiteralExpression(up.parent) && ts.isCallExpression(up.parent.parent) && calleeName(up.parent.parent) === 'buildScheduleView') ok = true;
+      assert.ok(ok, `${name}: ${pa.getText(sf)} は検査の関数の外で使われている`);
+    }
+    // 検査を通さない別名（const x = params.date など）を作らない
+    assert.equal(/=\s*params\./.test(screen(name)), false, `${name}: params の値を変数に取り出さない`);
+  }
+  // 予定の画面：検査の関数へ渡す値は date・event だけ（rawDate・rawEvent）
+  const sched = screen('schedule');
+  assert.ok(/rawDate: params\.date,\s*rawEvent: params\.event,/.test(sched));
+  assert.ok(sched.includes('paramKey(params.date, params.event)'));
+  // 地図：place は parsePlaceParam だけ
+  const map = screen('map');
+  assert.equal((map.match(/params\.place/g) ?? []).length, 1);
+  assert.ok(/parsePlaceParam\(params\.place, data\.places, activeTrip \? activeTrip\.id : null\)/.test(map));
+});
+
+test('門：navGate の引数は access・blockedReason の 2 つだけ（params・date・event を含まない）。地図の側も同じ。閉じている時は検査の結果を使わない', () => {
+  for (const name of ['schedule', 'map']) {
+    const sf = parse(screen(name), `${name}.tsx`);
+    const calls = [];
+    walk(sf, (n) => { if (ts.isCallExpression(n) && calleeName(n) === 'navGate') calls.push(n); });
+    assert.equal(calls.length, 1, name);
+    assert.deepEqual(calls[0].arguments.map((a) => a.getText(sf)), ['access', 'blockedReason'], name);
+  }
+  // 予定の画面：buildScheduleView へ gate.open を渡す（閉じていれば core が params を使わない）
+  assert.ok(/open: gate\.open,/.test(screen('schedule')));
+  // 地図：門が開いている時だけ検査を呼ぶ
+  assert.ok(/gate\.open \? parsePlaceParam\(/.test(screen('map')));
+  // 予定の画面の地図への導線は、門が開いている時だけ組む
+  assert.ok(/const mapHref = gate\.open && activeTrip \? placeMapHref\(/.test(screen('schedule')));
+});
+
+// ─── 行き先は core が組んだ値だけ ─────────────────────────────────────────────────
+
+test('router.push：引数は固定の文字・pathname が固定の文字の組・internalHref(core の値) だけ。URL の連結・テンプレート文字列を画面で作らない', () => {
+  let internalHrefCalls = 0;
+  for (const name of SCREENS) {
+    const sf = parse(screen(name), `${name}.tsx`);
+    walk(sf, (n) => {
+      if (!(ts.isCallExpression(n) && /^router\.(push|replace)$/.test(calleeName(n)))) return;
+      assert.equal(n.arguments.length, 1, `${name}: ${n.getText(sf)}`);
+      const a = n.arguments[0];
+      if (ts.isStringLiteral(a)) return;
+      if (ts.isObjectLiteralExpression(a)) {
+        const pathname = a.properties.find((p) => ts.isPropertyAssignment(p) && p.name.getText(sf) === 'pathname');
+        assert.ok(pathname && ts.isStringLiteral(pathname.initializer), `${name}: pathname は固定の文字: ${a.getText(sf)}`);
+        return;
+      }
+      if (ts.isCallExpression(a) && calleeName(a) === 'internalHref') {
+        internalHrefCalls += 1;
+        assert.equal(a.arguments.length, 1);
+        const v = a.arguments[0];
+        // core の返した値（変数・変数のプロパティ）だけ。文字列の連結・テンプレート・オブジェクトの組み立てはしない
+        assert.ok(ts.isIdentifier(v) || ts.isPropertyAccessExpression(v), `${name}: internalHref の引数は core の値: ${v.getText(sf)}`);
+        return;
+      }
+      assert.fail(`${name}: router の引数が想定外: ${n.getText(sf)}`);
+    });
+    // テンプレート文字列・文字の連結で経路を作らない（画面全体）
+    walk(sf, (n) => {
+      if (ts.isTemplateExpression(n) || ts.isNoSubstitutionTemplateLiteral(n)) assert.fail(`${name}: テンプレート文字列: ${n.getText(sf)}`);
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.PlusToken && (ts.isStringLiteralLike(n.left) || ts.isStringLiteralLike(n.right))) assert.fail(`${name}: + の連結: ${n.getText(sf)}`);
+    });
+  }
+  // 予定の画面・場所の画面・予定の編集・地図の 4 つで、導線は合わせて 4 か所（予定の画面→地図・予定の編集→地図・場所→予定の 2 通りは行の数だけ 1 か所）
+  assert.equal(internalHrefCalls, 3, '予定→地図・予定の編集→地図・場所→予定');
+  // core の返した値を使っている
+  assert.ok(screen('schedule').includes('placeMapHref(e.placeId, data.places, activeTrip.id)'));
+  assert.ok(screen('event-edit').includes('placeMapHref(draft.placeId, data.places, activeTripId)'));
+  assert.ok(screen('place-edit').includes('placeEventsSection('));
+  assert.ok(screen('place-edit').includes('router.push(internalHref(r.href))'));
+  // 画面に経路の文字を新しく書かない（予定の画面・地図・場所の画面の経路は core に置く）
+  for (const name of ['schedule', 'event-edit']) assert.equal(/['"]\/proplus\/map['"]/.test(screen(name)), false, name);
+  assert.equal(/['"]\/proplus\/schedule['"]/.test(screen('place-edit')), false);
+});
+
+// ─── 場所の画面の節・地図の選び ───────────────────────────────────────────────────
+
+test('場所の画面：「この場所の予定」は 0 件なら出さない。件数は core の total・最大 5 件＋さらに n 件', () => {
+  const text = screen('place-edit');
+  assert.ok(/placeEvents\.total > 0 &&/.test(text), '0 件なら節ごと出さない');
+  assert.ok(text.includes("t('proplus.place.events.title', { count: placeEvents.total })"));
+  assert.ok(text.includes("t('proplus.place.events.more', { count: placeEvents.more })"));
+  assert.ok(/placeEvents\.more > 0 &&/.test(text));
+  // 今の旅行の予定だけ（core の引数へ activeTripId を渡す）・時刻の文字は既存の関数
+  assert.ok(text.includes('activeTripId, t, timeOf: (e) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language)'));
+});
+
+test('地図：選ぶ id は検査を通った場所だけ。外から来た id が検査を通らなければ今までと同じ（選びなし）。座標のある場所だけ地図の中心へ', () => {
+  const text = screen('map');
+  assert.ok(text.includes('const linkedPlaceId = linkedPlace ? linkedPlace.id : null;') || /linkedPlace\w*\s*=/.test(text));
+  assert.ok(/focus=\{linkedPlace && hasCoordinate\(linkedPlace\)/.test(text));
+  assert.equal(/selectedId[^=]*=\s*params/.test(text), false);
+});
+
+// ─── 辞書 ────────────────────────────────────────────────────────────────────────
+
+const NEW_KEYS = [
+  'proplus.schedule.day.all', 'proplus.schedule.day.prev', 'proplus.schedule.day.next', 'proplus.schedule.day.empty',
+  'proplus.schedule.target', 'proplus.schedule.openMap', 'proplus.schedule.openMap.a11y', 'proplus.place.events.title', 'proplus.place.events.more',
+];
+
+test('辞書：PP-02 の新しいキーは 13 言語すべてにあり、差し込みの名前が ja と同じ。画面で使うキーは辞書にある', () => {
+  assert.equal(APP_LANGUAGES.length, 13);
+  const sample = (v) => (typeof v === 'string' ? v : v.other ?? Object.values(v)[0]);
+  for (const key of NEW_KEYS) {
+    const ja = DICTIONARIES.ja[key];
+    assert.ok(ja !== undefined, `ja に ${key} が無い`);
+    for (const lang of APP_LANGUAGES) {
+      const v = DICTIONARIES[lang][key];
+      assert.ok(v !== undefined && sample(v) !== '', `${lang}: ${key}`);
+      const forms = typeof v === 'string' ? [v] : Object.values(v);
+      const jaForms = typeof ja === 'string' ? [ja] : Object.values(ja);
+      const want = new Set(jaForms.flatMap((s) => [...placeholdersOf(s)]));
+      for (const f of forms) assert.deepEqual(new Set(placeholdersOf(f)), want, `${lang}: ${key} の差し込み`);
+    }
+  }
+  // 画面・core で使う proplus.schedule.* / proplus.place.events.* は全部辞書にある
+  const used = new Set();
+  for (const name of ['schedule', 'map', 'event-edit', 'place-edit']) for (const m of screen(name).matchAll(/t\('(proplus\.(?:schedule|place\.events)\.[A-Za-z0-9.]+)'/g)) used.add(m[1]);
+  for (const k of used) assert.ok(DICTIONARIES.ja[k] !== undefined, k);
+  for (const k of NEW_KEYS) assert.ok(used.has(k) || k === 'proplus.place.events.title' || k === 'proplus.place.events.more', `${k} が画面で使われていない`);
+});
+
+test('画面に日本語の直書きが無い（予定・地図・場所・予定の編集）', () => {
+  for (const name of SCREENS) {
+    const code = screen(name).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
+    const lines = code.split('\n').filter((l) => /[぀-ヿ一-鿿]/.test(l.replace(/\s\/\/.*$/, '')));
+    assert.deepEqual(lines, [], name);
+  }
+});
+
+// ─── 画面の配線の細部（変異で固定する） ─────────────────────────────────────────────
+
+test('予定の画面：リンクで入り直したら前の操作の選びを使わない・目立たせる行は core の targetEventId・読み上げに印を足す', () => {
+  const text = screen('schedule');
+  assert.ok(text.includes('picked !== null && picked.key === key ? picked.selection : null'));
+  assert.ok(text.includes('const isTarget = e.id === view.targetEventId;'));
+  assert.ok(text.includes('highlighted={isTarget}'));
+  assert.ok(text.includes("accessibilityLabel={isTarget ? joinSubParts([title, sub, t('proplus.schedule.target')], t) : undefined}"));
+  assert.ok(text.includes('disabled={view.prev === null}') && text.includes('disabled={view.next === null}'));
+  assert.ok(text.includes('if (view.prev !== null) choose(view.prev);') && text.includes('if (view.next !== null) choose(view.next);'));
+  assert.ok(text.includes('setPicked({ key, selection });'));
+  assert.ok(text.includes("view.dayList.map((date) => dayChip({ kind: 'day', date }, formatDayLabel(date, t)))"));
+  assert.ok(text.includes("dayChip({ kind: 'all' }, t('proplus.schedule.day.all'))"));
+  assert.ok(text.includes('view.emptyDay !== null ?') && text.includes("t('proplus.schedule.day.empty')"));
+  // 今日は旅行の時刻帯（最後の予定の時刻帯 → 端末）・時計は開いた時の 1 回だけ読む
+  assert.ok(text.includes('todayInTimeZone(openedAtMs, eventLastTz(data.events, activeTrip.id) ?? tz)'));
+  assert.equal((text.match(/Date\.now\(\)/g) ?? []).length, 1);
+  assert.ok(text.includes('useState(() => Date.now())'));
+});
+
+test('予定の編集：地図への導線は、座標のある今の旅行の場所のときだけ（core が null なら出さない）', () => {
+  const text = screen('event-edit');
+  assert.ok(text.includes('{mapHref !== null && <GhostButton'), '導線は mapHref が null でない時だけ');
+  assert.ok(text.includes('router.push(internalHref(mapHref))'));
+  assert.ok(text.includes("t('proplus.schedule.openMap')"));
+});
+
+test('地図：外から来た場所の選びは、利用者の操作で選び直すと外れる（同じリンクの場所へ固定しない）', () => {
+  const text = screen('map');
+  assert.ok(text.includes('userSel.forLinked === linkedPlaceId ? userSel.id : linkedPlaceId'));
+  assert.ok(/const linkedPlaceId = linkedPlace \? linkedPlace\.id : null;/.test(text));
+});
+
+test('LinkRow：本体と地図へのリンクは別々の押せる部品（入れ子にしない）。目立たせる行は選択の状態を読み上げに伝える。端の矢印は disabled を伝える', () => {
+  const text = fs.readFileSync(new URL('../../components/proplus/proplus-ui.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const sf = parse(text, 'proplus-ui.tsx');
+  let linkRow = null;
+  let stepButton = null;
+  walk(sf, (n) => {
+    if (ts.isFunctionDeclaration(n) && n.name?.text === 'LinkRow') linkRow = n;
+    if (ts.isFunctionDeclaration(n) && n.name?.text === 'StepButton') stepButton = n;
+  });
+  assert.ok(linkRow && stepButton);
+  const isPressable = (n) => (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && n.tagName.getText(sf) === 'Pressable';
+  const pressables = [];
+  walk(linkRow, (n) => { if (isPressable(n)) pressables.push(n); });
+  assert.equal(pressables.length, 2);
+  for (const p of pressables) {
+    // 押せる部品の子孫に、別の押せる部品が入っていない
+    const el = ts.isJsxOpeningElement(p) ? p.parent : p;
+    let nested = false;
+    walk(el, (n) => { if (n !== p && isPressable(n)) nested = true; });
+    assert.equal(nested, false, 'Pressable を入れ子にしない');
+  }
+  const body = linkRow.getText(sf);
+  assert.ok(body.includes('accessibilityState={highlighted ? { selected: true } : undefined}'));
+  assert.ok(body.includes('highlighted && styles.rowOn'));
+  assert.ok(body.includes('{highlighted && badge ?'));
+  assert.ok(body.includes('accessibilityLabel={accessibilityLabel}') && body.includes('accessibilityLabel={action.accessibilityLabel}'));
+  const step = stepButton.getText(sf);
+  assert.ok(step.includes('disabled={disabled}') && step.includes('accessibilityState={{ disabled }}') && step.includes('accessibilityRole="button"'));
+});
