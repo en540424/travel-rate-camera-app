@@ -150,9 +150,20 @@ async function voiceUrlVia(gw, log, { direction, partnerLang, target }, resume =
   return { url: log.sockets[before].url, opts };
 }
 
-/** 古い中継（2fc5fc8 の gateway.mjs）の入口の写し。テキスト：111 行目、音声：323-325 行目 */
+/**
+ * 古い中継（commit `2fc5fc8`）の入口の手書きの写し。写した元：
+ * - テキスト：`src/api/gateway.mjs` の 111 行目（形：TEXT_LANG・同じでない・片側が ja）と 113 行目（ja でない側が対応言語の表に入っているか＝`unsupported_language`）
+ * - 対応言語の表：`src/api/languages.mjs` の `TEXT_PARTNER_LANGUAGES`（当時の10言語。pt・id・日本語以外の組は無い）
+ * - 音声：`src/api/gateway.mjs` の 323-325 行目
+ */
 const TEXT_LANG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
-const oldRelayAcceptsText = (source, target) => TEXT_LANG.test(source) && TEXT_LANG.test(target) && source !== target && (source === 'ja' || target === 'ja');
+const OLD_RELAY_PARTNERS = ['en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'vi', 'fr', 'de', 'es', 'it'];
+/** 'ok'＝通る・'invalid_request'＝形の誤り（111 行目）・'unsupported_language'＝対応言語の表に無い（113 行目） */
+const oldRelayText = (source, target) => {
+  if (!TEXT_LANG.test(source) || !TEXT_LANG.test(target) || source === target || (source !== 'ja' && target !== 'ja')) return 'invalid_request';
+  if (!OLD_RELAY_PARTNERS.includes(source === 'ja' ? target : source)) return 'unsupported_language';
+  return 'ok';
+};
 const oldRelayReadsVoice = (params) => {
   const direction = params.get('direction');
   const lang = params.get('lang');
@@ -219,9 +230,11 @@ test("any_pair の Build：13 × 12 × 向き2＝312 通りの全部で、画面
   t.diagnostic(`any_pair の Build：312 通り（旧形式 ${legacyN}・新形式 ${newN}）・順序つきの組 ${keys.size} 通りの冪等キーの元`);
 });
 
-test("any_pair の Build：日本語を含む組のテキストの本体は、古い中継（2fc5fc8）の検査を通る形（表で固定）。日本語を含まない組は古い中継は元から断る", async () => {
+test("any_pair の Build：日本語を含む組のテキストの本体は、古い中継（2fc5fc8）の検査の形（表で固定：24 組のうち 20 組は通る・ja ⇄ pt と ja ⇄ id の 4 組は unsupported_language）。日本語を含まない組は古い中継は元から断る", async () => {
   const { gw, log } = recordedGateway();
   const bodies = [];
+  let oldOk = 0;
+  let oldRefused = 0;
   for (const partner of C.AI_RELAY_LANGUAGES.filter((l) => l !== 'ja')) {
     for (const [source, target] of [['ja', partner], [partner, 'ja']]) {
       const s = derive(source === 'ja' ? 'ja' : source, source === 'ja' ? target : 'ja', 'self_to_partner');
@@ -232,15 +245,21 @@ test("any_pair の Build：日本語を含む組のテキストの本体は、�
       // 本体の形：欄は text・source・target の3つだけ・この順（旧形式の今の本体と同じバイト列）
       assert.equal(f.body, JSON.stringify({ text: 'hello', source, target }), `${source}>${target}`);
       assert.deepEqual(Object.keys(JSON.parse(f.body)), ['text', 'source', 'target']);
-      assert.equal(oldRelayAcceptsText(source, target), true, `${source}>${target}：古い中継の検査を通る`);
+      // 古い中継の検査：pt・id を除く 10 言語は通り、ja ⇄ pt・ja ⇄ id は 400 unsupported_language（古い中継の表に pt・id が無い）
+      const oldResult = oldRelayText(source, target);
+      assert.equal(oldResult, ['pt', 'id'].includes(partner) ? 'unsupported_language' : 'ok', `${source}>${target}：古い中継の検査`);
+      oldOk += oldResult === 'ok' ? 1 : 0;
+      oldRefused += oldResult === 'unsupported_language' ? 1 : 0;
       bodies.push(f.body);
     }
   }
   assert.equal(bodies.length, 24, 'ja ⇄ 12言語');
   assert.equal(new Set(bodies).size, 24);
-  // 日本語を含まない組は、古い中継は断る（新しい中継だけが受ける）
-  assert.equal(oldRelayAcceptsText('en', 'fr'), false);
-  assert.equal(oldRelayAcceptsText('pt', 'id'), false);
+  assert.equal(oldOk, 20, '24 組のうち 20 組は古い中継でも通る');
+  assert.equal(oldRefused, 4, 'ja ⇄ pt・ja ⇄ id の 4 組は古い中継が unsupported_language で断る');
+  // 日本語を含まない組は、古い中継は形の誤りとして断る（新しい中継だけが受ける）
+  assert.equal(oldRelayText('en', 'fr'), 'invalid_request');
+  assert.equal(oldRelayText('pt', 'id'), 'invalid_request');
 });
 
 test("any_pair の Build：組が一覧の外・同じ言語なら送らずに unsupported_language。中継の断り（400・422）の受け", async () => {

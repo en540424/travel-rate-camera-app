@@ -20,7 +20,8 @@
 3. 日本語を含まない組・pt・id の訳の質の確認（ラテン文字どうしの組で、正しい訳が `translation_rejected` で誤って断られる事がある点も）
 4. pt・id の人の同意文の中身と取り扱い（G4）
 5. TEST_CHECKLIST #148 を、`'any_pair'` の開発用 Build と G1〜G3 を入れた開発用の中継で実機確認（古い中継につないだ時に日本語の組の音声が動く事＝#148 確認⑤b を含む）
-6. **定数の固定の試験（`ai-language-core.test.mjs` の「定数：AiRelayCaps は 'ja_pairs' の定数だけ」）と、`'ja_pairs'` の突き合わせの試験（同ファイルの①②③・守りの試験）を一緒に書き換える**（定数を替えると、これらは意図どおりに落ちる。`'any_pair'` の Build の通しは `ai-any-pair-build.test.mjs` が読み込みフックで先に確かめている）
+6. 古い中継（本番の今）につないだ時の断られ方も知っておく：pt・id のテキスト（ja ⇄ pt・ja ⇄ id）と、日本語を含まない組のテキストは全部断られる。音声は、日本語を含まない組が古い中継の入口に断られて「接続できません」の文（`aiTranslation.error.offline`）になるはず（コードの読みで、実機は未確認）
+7. **定数の固定の試験（`ai-language-core.test.mjs` の「定数：AiRelayCaps は 'ja_pairs' の定数だけ」）と、`'ja_pairs'` の突き合わせの試験（同ファイルの①②③・守りの試験）を一緒に書き換える**（定数を替えると、これらは意図どおりに落ちる。`'any_pair'` の Build の通しは `ai-any-pair-build.test.mjs` が読み込みフックで先に確かめている）
 
 ### 版と改訂の記録
 
