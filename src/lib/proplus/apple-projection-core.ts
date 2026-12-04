@@ -60,7 +60,7 @@ export type DeepLinks = Record<(typeof DEEP_LINK_KEYS)[number], string>;
 /** `labels` のキー。名前空間は辞書の `proplus.widget.*`・`proplus.watch.*`（辞書への足し方は AW-03）。件数の引数は `{count}` */
 export const LABEL_KEYS = [
   'quick.camera', 'quick.translate', 'quick.history', 'quick.calendar',
-  'list.packing', 'list.shopping', 'list.uncheckedCount', 'today.title', 'today.next',
+  'list.packing', 'list.shopping', 'list.packing.unchecked', 'list.shopping.unchecked', 'today.title', 'today.next',
   'empty.events', 'empty.reminders', 'empty.packing', 'empty.shopping',
   'watch.today', 'watch.schedule', 'watch.reminders', 'watch.packing', 'watch.shopping',
   'locked.upsell', 'locked.expired', 'locked.hidden', 'trimmed.partial',
@@ -74,6 +74,8 @@ export type ProjectionLabels = Partial<Record<LabelKey, string>>;
 const QUICK_KEYS = ['quick.camera', 'quick.translate', 'quick.history', 'quick.calendar'] as const satisfies readonly LabelKey[];
 const EMPTY_KEYS = ['empty.events', 'empty.reminders', 'empty.packing', 'empty.shopping'] as const satisfies readonly LabelKey[];
 const WIDGET_CONTENT_KEYS = ['list.packing', 'list.shopping', 'today.title', 'today.next'] as const satisfies readonly LabelKey[];
+/** 未チェックの件数の文：リストごと（持ち物・買い物）。件数 `{count}` はそのリストの未チェックの数（2つのリストの合計は渡さない） */
+const UNCHECKED_KEYS = ['list.packing.unchecked', 'list.shopping.unchecked'] as const satisfies readonly LabelKey[];
 const WATCH_CONTENT_KEYS = ['watch.today', 'watch.schedule', 'watch.reminders', 'watch.packing', 'watch.shopping'] as const satisfies readonly LabelKey[];
 const LOCKED_KEY: Record<Exclude<ProjectionLocked, 'none'>, LabelKey> = {
   not_proplus: 'locked.upsell', expired_view_only: 'locked.expired', hidden: 'locked.hidden',
@@ -86,8 +88,8 @@ export function allowedLabelKeys(kind: 'widget' | 'watch', locked: boolean, reas
     return kind === 'widget' ? [...QUICK_KEYS, key, 'trimmed.partial'] : [key, 'trimmed.partial'];
   }
   return kind === 'widget'
-    ? [...QUICK_KEYS, ...WIDGET_CONTENT_KEYS, 'list.uncheckedCount', ...EMPTY_KEYS, 'trimmed.partial']
-    : [...WATCH_CONTENT_KEYS, 'list.uncheckedCount', ...EMPTY_KEYS, 'trimmed.partial'];
+    ? [...QUICK_KEYS, ...WIDGET_CONTENT_KEYS, ...UNCHECKED_KEYS, ...EMPTY_KEYS, 'trimmed.partial']
+    : [...WATCH_CONTENT_KEYS, ...UNCHECKED_KEYS, ...EMPTY_KEYS, 'trimmed.partial'];
 }
 
 export type ProjEvent = {
@@ -253,7 +255,14 @@ export function projectionBytes(value: unknown): number {
   return utf8Length(JSON.stringify(value));
 }
 
-/** 結合文字・連なりの続き（これが切った境目の次に来る時は、境目が連なりの途中）。範囲は注釈のとおり（網羅ではない） */
+/**
+ * 結合文字・連なりの続き（これが切った境目の次に来る時は、境目が連なりの途中）。範囲は注釈のとおり（網羅ではない）。
+ * **`Intl.Segmenter`（書記素の正式な切り方）を使わない理由**：Hermes（React Native の実行環境）に無く、使える端末と使えない端末で切れる場所が変わる。
+ * この core は node の試験と端末で同じ出力にしたい（純粋・決定的）ので、静的な範囲の表で近似する。
+ * 範囲に入れた物：絵文字の連なり・結合記号・日本語の濁点・ハングルの中声終声・タイ文字・ラオ文字・デーヴァナーガリー・ベンガル文字・タミル文字・
+ * アラビア文字の母音記号・ヘブライ文字の点。**入れていない物**（切る場所がずれうる）：上の文字以外のインド系・東南アジア系の文字（クメール・ビルマ・シンハラ・
+ * テルグ・カンナダ・マラヤーラム・グジャラート・グルムキー・オリヤー等）の結合記号と、絵文字以外の拡張書記素（Indic の子音の連なりはヴィラーマの後だけ別に扱う：`isViramaJoin`）
+ */
 function isClusterExtender(cp: number): boolean {
   return cp === 0x200d // ZWJ
     || (cp >= 0xfe00 && cp <= 0xfe0f) // 異体字選択子（絵文字表示 FE0F を含む）
@@ -265,7 +274,22 @@ function isClusterExtender(cp: number): boolean {
     || cp === 0x3099 || cp === 0x309a || (cp >= 0x302a && cp <= 0x302f) // 日本語の濁点・半濁点（結合）・漢字の声調記号
     || (cp >= 0x1160 && cp <= 0x11ff) // ハングルの中声・終声（NFD の音節）
     || cp === 0x0e31 || (cp >= 0x0e34 && cp <= 0x0e3a) || (cp >= 0x0e47 && cp <= 0x0e4e) // タイ文字の結合
-    || (cp >= 0x0900 && cp <= 0x0903) || (cp >= 0x093a && cp <= 0x094f); // デーヴァナーガリーの結合
+    || (cp >= 0x0900 && cp <= 0x0903) || (cp >= 0x093a && cp <= 0x094f) // デーヴァナーガリーの結合
+    || (cp >= 0x0951 && cp <= 0x0957) || cp === 0x0962 || cp === 0x0963 // デーヴァナーガリーの声調記号・母音記号（続き）
+    || cp === 0x0e33 // タイ文字の SARA AM（結合記号ではないが書記素の続き：SpacingMark）
+    || cp === 0x0eb1 || cp === 0x0eb3 || (cp >= 0x0eb4 && cp <= 0x0ebc) || (cp >= 0x0ec8 && cp <= 0x0ecd) // ラオ文字の結合
+    || (cp >= 0x064b && cp <= 0x065f) || cp === 0x0670 || (cp >= 0x06d6 && cp <= 0x06dc) || (cp >= 0x06df && cp <= 0x06e4) || cp === 0x06e7 || cp === 0x06e8 || (cp >= 0x06ea && cp <= 0x06ed) // アラビア文字の母音記号
+    || (cp >= 0x0591 && cp <= 0x05bd) || cp === 0x05bf || cp === 0x05c1 || cp === 0x05c2 || cp === 0x05c4 || cp === 0x05c5 || cp === 0x05c7 // ヘブライ文字の点
+    || (cp >= 0x0981 && cp <= 0x0983) || cp === 0x09bc || (cp >= 0x09be && cp <= 0x09cd) || cp === 0x09d7 || cp === 0x09e2 || cp === 0x09e3 // ベンガル文字の結合
+    || cp === 0x0b82 || (cp >= 0x0bbe && cp <= 0x0bcd) || cp === 0x0bd7; // タミル文字の結合
+}
+
+/** ヴィラーマ（子音の母音を消す記号）。この直後の子音は、前の子音と1つの連なり（合字）になる */
+const VIRAMAS: ReadonlySet<number> = new Set([0x094d, 0x09cd, 0x0a4d, 0x0acd, 0x0b4d, 0x0c4d, 0x0ccd, 0x0d4d]);
+
+/** ヴィラーマの直後に来る、インド系の文字（子音）か */
+function isViramaJoin(prev: number, next: number): boolean {
+  return VIRAMAS.has(prev) && next >= 0x0900 && next <= 0x0dff;
 }
 
 function isRegionalIndicator(cp: number): boolean {
@@ -290,7 +314,7 @@ export function clipChars(s: unknown, max: number): string {
   while (cut > 0) {
     const prev = cps[cut - 1].codePointAt(0) as number;
     const next = cps[cut].codePointAt(0) as number;
-    if (isClusterExtender(next) || prev === 0x200d) { cut--; continue; }
+    if (isClusterExtender(next) || prev === 0x200d || isViramaJoin(prev, next)) { cut--; continue; }
     if (isRegionalIndicator(prev) && isRegionalIndicator(next)) {
       let run = 0; // 境目の手前に並ぶ国旗の文字の数（奇数なら、対の片方で切れている）
       for (let i = cut - 1; i >= 0 && isRegionalIndicator(cps[i].codePointAt(0) as number); i--) run++;
@@ -298,8 +322,16 @@ export function clipChars(s: unknown, max: number): string {
     }
     break;
   }
-  // 連なりが上限より長く、戻り切って空になる時は、連なりを割ってでも上限までのコードポイントで切る（空にしない）
-  return cps.slice(0, cut > 0 ? cut : limit).join('');
+  if (cut > 0) return cps.slice(0, cut).join('');
+  // 最初の連なりが上限より長く、戻り切って空になる時は、連なりを割ってでも上限までのコードポイントで切る（空にしない）。
+  // ただし**壊れた形は返さない**：末尾の ZWJ（続きの絵文字が無い）と、対の片方だけの国旗の文字は落とす。
+  // その結果が空になる時（上限が1で最初が国旗の文字・ZWJ など、収まる形が無い）は、空を返す（「上限 1 以上なら空にならない」は、収まる形がある時に限る）
+  const head = cps.slice(0, limit);
+  while (head.length > 0 && head[head.length - 1].codePointAt(0) === 0x200d) head.pop();
+  let run = 0; // 末尾に並ぶ国旗の文字の数（奇数なら、対の片方で切れている）
+  for (let i = head.length - 1; i >= 0 && isRegionalIndicator(head[i].codePointAt(0) as number); i--) run++;
+  if (run % 2 === 1) head.pop();
+  return head.join('');
 }
 
 /** 例外を握りつぶして値を取る（投げる getter・Proxy・不正な入力から読む時の入口） */
@@ -504,7 +536,11 @@ function categoryOf(item: { listKind: 'packing' | 'shopping'; category: string |
   if (item.category === null || item.category === undefined) return null;
   if (item.listKind === 'packing') {
     const key = item.category;
-    return textOr(() => (categoryLabel ? categoryLabel(key) : key), key, APPLE_COMPANION.projCategoryMaxChars);
+    // 訳す関数が投げる・文字でない・空の文字を返す時は、分類の鍵のまま（空の分類を出さない）
+    return textOr(() => {
+      const text = categoryLabel ? categoryLabel(key) : key;
+      return typeof text === 'string' && text.length > 0 ? text : key;
+    }, key, APPLE_COMPANION.projCategoryMaxChars);
   }
   return clipChars(item.category, APPLE_COMPANION.projCategoryMaxChars);
 }
@@ -656,8 +692,10 @@ function widgetContent(input: AppleProjectionInput, access: ProPlusAccess, mode:
   };
   const before = { events: work.events.length, reminders: work.reminders.length, packing: work.packing.items.length, shopping: work.shopping.items.length };
   const validUntil = base.validUntil ?? projectionValidUntil(input.now, input.entitlementExpiresAt);
-  const labelParams = (): Partial<Record<LabelKey, LabelParams>> => ({ 'list.uncheckedCount': { count: base.packing.unchecked + base.shopping.unchecked } });
-  const contentKeys: LabelKey[] = [...QUICK_KEYS, ...WIDGET_CONTENT_KEYS, 'list.uncheckedCount', ...EMPTY_KEYS];
+  const labelParams = (): Partial<Record<LabelKey, LabelParams>> => ({
+    'list.packing.unchecked': { count: base.packing.unchecked }, 'list.shopping.unchecked': { count: base.shopping.unchecked },
+  });
+  const contentKeys: LabelKey[] = [...QUICK_KEYS, ...WIDGET_CONTENT_KEYS, ...UNCHECKED_KEYS, ...EMPTY_KEYS];
   const baseLabels = pickLabels(input.labels, contentKeys, labelParams());
   const partial = pickLabels(input.labels, ['trimmed.partial']);
 
@@ -707,26 +745,30 @@ function enumerateDays(start: string, end: string, max: number): string[] {
 }
 
 /**
- * Watch の日付の窓：最大 `max` 日で、**今日を含む**（旅行の外に今日がある時は、今日に一番近い端を含む）。
- * - 旅行の期間（`startDate`・`endDate`）がある時：今日を期間の中へ寄せた日（`anchor`）から先へ最大 `max` 日、足りない分を `anchor` の前から後ろ向きに足す
- *   （期間が終わった後は最後の `max` 日・始まる前は最初の `max` 日・途中なら今日の前後）
- * - 期間が無い時：予定のある日（重複なし・昇順）の、今日以降の先頭 `max` 日、足りない分を今日より前の新しい方から足す
- * 戻りは昇順・重複なし。入力の日付は `YYYY-MM-DD` の形（呼び手が検査する）
+ * Watch の日付の窓：最大 `max` 日。**日の候補は連続した範囲ではなく集合**：「旅行の期間の日 ∪ 期間の外で予定のある日」
+ * （期間が無い旅行は「予定のある日」だけ）。その集合から、**今日以降を先に最大 `max` 日**、足りない分を**今日より前の新しい方から**足す。
+ * - 期間の外の予定（出発の前日・帰国の翌日・年を間違えた予定）が1件あっても、その日と期間の日だけが候補になり、間の空の日は入らない
+ *   （窓が1件の予定に引っ張られて期間の日が押し出されない）。期間が `max` 日より長く今日が途中なら「今日から `max` 日」
+ * - 戻りは昇順・重複なし・**連続とは限らない**（受け手は連続を仮定しない）。今日が期間の中か予定のある日なら、今日は含まれる
+ * - 期間の日は `max` 日分までしか数えない（期間が何年あっても重くならない）。入力の日付は `YYYY-MM-DD` の形（呼び手が検査する）
  */
 export function watchWindowDays(todayDate: string, startDate: string | null, endDate: string | null, eventDates: readonly string[], max: number): string[] {
   if (max <= 0) return [];
-  if (startDate && endDate) {
-    const anchor = todayDate < startDate ? startDate : todayDate > endDate ? endDate : todayDate;
-    const forward = enumerateDays(anchor, endDate, max);
-    const back: string[] = [];
-    for (let d = shiftDate(anchor, -1); d >= startDate && back.length < max - forward.length; d = shiftDate(d, -1)) back.unshift(d);
-    return [...back, ...forward];
-  }
-  const dates = [...new Set(eventDates)].sort();
-  const upcoming = dates.filter((d) => d >= todayDate).slice(0, max);
-  const pastAll = dates.filter((d) => d < todayDate);
+  const period = startDate !== null && endDate !== null && startDate <= endDate ? { start: startDate, end: endDate } : null;
+  const extras = [...new Set(eventDates)].filter((d) => period === null || d < period.start || d > period.end).sort();
+  // 今日以降：期間の今日以降の日（最大 max 日）と期間の外の予定の日を合わせて、先頭の max 日
+  const upPeriod = period && period.end >= todayDate ? enumerateDays(todayDate > period.start ? todayDate : period.start, period.end, max) : [];
+  const upcoming = [...new Set([...upPeriod, ...extras.filter((d) => d >= todayDate)])].sort().slice(0, max);
+  // 今日より前：足りない分だけ、新しい方から
   const room = max - upcoming.length;
-  return [...(room > 0 ? pastAll.slice(-room) : []), ...upcoming];
+  if (room <= 0) return upcoming;
+  const backPeriod: string[] = [];
+  if (period && period.start < todayDate) {
+    const last = period.end < todayDate ? period.end : shiftDate(todayDate, -1);
+    for (let d = last; d >= period.start && backPeriod.length < room; d = shiftDate(d, -1)) backPeriod.unshift(d);
+  }
+  const back = [...new Set([...backPeriod, ...extras.filter((d) => d < todayDate)])].sort().slice(-room);
+  return [...back, ...upcoming];
 }
 
 function sanitizeAck(ack: unknown): WatchAck[] {
@@ -810,17 +852,7 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
       rows.push({ e, startMs: r.start.getTime(), endIso: e.endsLocal ? (localToDate(e.endsLocal, e.tz, e.allDay)?.toISOString() ?? null) : null });
     }
     const dateOf = (x: EventRow) => x.e.startsLocal.slice(0, 10);
-    // 窓の元の範囲は「旅行の期間 ∪ この旅行の予定の日の最小〜最大」（アプリは期間の外の予定を警告だけで保存できる）
-    let winStart = startDate;
-    let winEnd = endDate;
-    if (winStart !== null && winEnd !== null) {
-      for (const x of rows) {
-        const d = dateOf(x);
-        if (d < winStart) winStart = d;
-        if (d > winEnd) winEnd = d;
-      }
-    }
-    const dayList = watchWindowDays(todayDate, winStart, winEnd, rows.map(dateOf), APPLE_COMPANION.watchMaxDays);
+    const dayList = watchWindowDays(todayDate, startDate, endDate, rows.map(dateOf), APPLE_COMPANION.watchMaxDays);
     const daySet = new Set(dayList);
     days = dayList.map((d) => ({ dateLocal: d, label: dayLabel(d) }));
     // 窓に入れるか：予定の日付が窓の中、または**この端末の時刻帯での日付**（ウィジェットの「今日」の決め方）が窓の中
@@ -892,8 +924,9 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
     packing: { total: packingRows.length, unchecked: uncheckedOf(packingRows) },
     shopping: { total: shoppingRows.length, unchecked: uncheckedOf(shoppingRows) },
   };
-  const uncheckedAll = totals.packing.unchecked + totals.shopping.unchecked;
-  const baseLabels = pickLabels(input.labels, [...WATCH_CONTENT_KEYS, 'list.uncheckedCount', ...EMPTY_KEYS], { 'list.uncheckedCount': { count: uncheckedAll } });
+  const baseLabels = pickLabels(input.labels, [...WATCH_CONTENT_KEYS, ...UNCHECKED_KEYS, ...EMPTY_KEYS], {
+    'list.packing.unchecked': { count: totals.packing.unchecked }, 'list.shopping.unchecked': { count: totals.shopping.unchecked },
+  });
   const partial = pickLabels(input.labels, ['trimmed.partial']);
 
   const render = (trimmed: boolean): WatchContextV1 => {

@@ -66,15 +66,15 @@ node design/pp12-16-preview/check.mjs --no-browser
 | `proplus.ui.add` | "追加" | "Add" |
 | `proplusPlans.badge.preparing` | "準備中" | "Coming soon" |
 | `home.candidates.showMore` | "さらに{count}件" | "{count} more" |
-| `proplus.companion.todayTitle` | "今日の確認" | "Today’s check" |
+| `proplus.companion.todayTitle` | "今日の確認" | "Today at a glance" |
 | `proplus.companion.nextEvent` | "次の予定" | "Next event" |
 | `proplus.companion.emptyEvents` | "今日の予定はありません" | "No events today" |
 | `proplus.companion.emptyPacking` | "持ち物はまだありません" | "No packing items yet" |
 | `proplus.companion.emptyShopping` | "買い物はまだありません" | "No shopping items yet" |
 | `proplus.companion.uncheckedCount` | "未チェック {count}" | "{count} unchecked" |
-| `proplus.companion.lockedUpsell` | "Pro+ で使えます" | "Available with Pro+" |
-| `proplus.companion.lockedExpired` | "アプリで Pro+ のデータを見られます" | "Open the app to view your Pro+ data" |
-| `proplus.companion.partial` | "一部だけ表示" | "Only part is shown" |
+| `proplus.companion.lockedUpsell` | "Pro+で使えます" | "Available with Pro+" |
+| `proplus.companion.lockedExpired` | "アプリでPro+のデータを見られます" | "Open the app to view your Pro+ data" |
+| `proplus.companion.partial` | "一部だけ表示" | "Showing some items" |
 | `apple.inMinutes` | "あと{count}分" | "in {count} min" |
 | `apple.inHoursMinutes` | "あと{h}時間{m}分" | "in {h} h {m} min" |
 | `apple.noSnapshot` | "アプリを開いて同期してください" | "Open the app to sync" |
@@ -82,7 +82,7 @@ node design/pp12-16-preview/check.mjs --no-browser
 | `apple.newerVersion` | "アプリを更新してください" | "Please update the app" |
 | `apple.tripPrep` | "旅行の準備" | "Trip prep" |
 | `apple.lastSync` | "最終同期 {time}" | "Last synced {time}" |
-| `apple.editInApp` | "iPhone のアプリで編集" | "Edit in the iPhone app" |
+| `apple.editInApp` | "iPhoneのアプリで編集" | "Edit in the iPhone app" |
 <!--KEYS:END-->
 
 ## 辞書へ足した17文（OWN：試作の呼び名 → 辞書のキー。AW-03）
@@ -96,7 +96,8 @@ node design/pp12-16-preview/check.mjs --no-browser
 | `w.noEventsToday` | `proplus.companion.emptyEvents` | §4-4 |
 | `w.noPacking` | `proplus.companion.emptyPacking` | §4-4 |
 | `w.noShopping` | `proplus.companion.emptyShopping` | §4-4 に準ずる |
-| `w.unchecked` | `proplus.companion.uncheckedCount` | §3-3 list.uncheckedCount |
+| `w.uncheckedPacking` | `proplus.companion.uncheckedCount` | §3-3 list.packing.unchecked（持ち物の未チェックの件数） |
+| `w.uncheckedShopping` | `proplus.companion.uncheckedCount` | §3-3 list.shopping.unchecked（買い物の未チェックの件数。辞書のキーは上と同じ1つ） |
 | `w.inMin` | `apple.inMinutes` | §5-1 残り時間 |
 | `w.inHM` | `apple.inHoursMinutes` | §5-1 残り時間 |
 | `w.upsell` | `proplus.companion.lockedUpsell` | §4-4 upsell |
@@ -108,3 +109,16 @@ node design/pp12-16-preview/check.mjs --no-browser
 | `w.prep` | `apple.tripPrep` | §4-1 C systemLarge |
 | `w.lastSync` | `apple.lastSync` | §5-1 共通 |
 | `w.editInApp` | `apple.editInApp` | §5-1 |
+
+## 文字切れの一覧（check.mjs の ⑥・AW-01d 小-6。落とさない・文は短くしない）
+
+辞書の固定の文が入る要素の `scrollWidth > clientWidth`（「…」で切れる所）を、13言語 × 全面で数えて**一覧にだけ出す**（検査は落ちない。面の幅は実機で決める＝Human・UX-03）。
+
+| 測り方 | 切れた所 | 種類（辞書のキー） |
+|---|---|---|
+| 既定（矩形の文字盤の案内を最大2行にする案を入れる） | **430 件・10 種類** | `proplus.lists.phase.before_departure`・`before_return`・`proplus.lists.packing.title`・`proplus.lists.shopping.title`・`proplus.companion.uncheckedCount`・`proplus.lists.scope.trip`・`apple.tripPrep`・`proplus.reminders.empty.title`・`date.monthDayShort`・`proplus.companion.emptyEvents` |
+| `--one-line`（矩形の案内も1行） | 490 件・15 種類 | 上に加えて `proplus.companion.lockedExpired`（20 件・10 言語）・`apple.expired`（18 件・9 言語）・`apple.noSnapshot`（16 件・8 言語）など |
+
+- 言語ごと（既定）：ja 0・en 32・ko 1・zh-Hans 0・zh-Hant 0・th 32・es 41・fr 37・de 35・pt 40・id 78・vi 89・it 45。
+- **提案**：矩形の文字盤（`wc-rect`）の locked の案内は **最大2行**（`-webkit-line-clamp:2`）にすると、1行で切れる `lockedExpired`・`apple.expired`・`apple.noSnapshot` の 54 件が切れなくなる（試作に入れた。Swift では `lineLimit(2)`）。
+- 残る切れの大半は `proplus.lists.phase.*`（持ち物の「出発前」「帰国前」の見出し）・リストの見出し：既存の辞書の文で、この単位では短くしない（Human が幅・文を決める）。

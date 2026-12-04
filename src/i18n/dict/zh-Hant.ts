@@ -1604,7 +1604,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'apple.inMinutes': '還有 {count} 分鐘',
   'apple.inHoursMinutes': '還有 {h} 小時 {m} 分鐘',
   'apple.noSnapshot': '開啟 App 以同步',
-  'apple.expired': '開啟 App 以更新',
+  'apple.expired': '開啟 App 以重新整理',
   'apple.newerVersion': '請更新 App',
   'apple.tripPrep': '旅行準備',
   'apple.lastSync': '上次同步 {time}',

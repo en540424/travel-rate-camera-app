@@ -13,7 +13,7 @@
  *
  * ■ 守ること
  * - 固定の文：locked の案内・見出し・空の文は引数を渡さずに引く（辞書の固定の文だけ。利用者の入力・件数が入る道を作らない）。
- *   引数を渡すのは件数（`list.uncheckedCount` の `count`）だけで、有限の0以上の整数に直す
+ *   引数を渡すのは件数（`list.packing.unchecked`・`list.shopping.unchecked` の `count`：そのリストの未チェックの数）だけで、有限の0以上の整数に直す
  * - 辞書に無い・引けない・空の文は、core が鍵の名前へ倒す（例外にしない）。ここでも例外を投げない
  */
 import type { LabelKey, LabelParams, LabelSource } from './apple-projection-core';
@@ -29,7 +29,8 @@ export const LABEL_DICT_KEYS: Readonly<Record<LabelKey, string>> = {
   'quick.calendar': 'tabs.calendar',
   'list.packing': 'proplus.lists.packing.title',
   'list.shopping': 'proplus.lists.shopping.title',
-  'list.uncheckedCount': 'proplus.companion.uncheckedCount',
+  'list.packing.unchecked': 'proplus.companion.uncheckedCount',
+  'list.shopping.unchecked': 'proplus.companion.uncheckedCount',
   'today.title': 'proplus.companion.todayTitle',
   'today.next': 'proplus.companion.nextEvent',
   'empty.events': 'proplus.companion.emptyEvents',
@@ -53,13 +54,17 @@ export const NATIVE_DICT_KEYS = [
 ] as const;
 export type NativeDictKey = (typeof NATIVE_DICT_KEYS)[number];
 
-/** 引数を取る鍵（件数だけ）。それ以外の鍵は引数なしで引く（固定の文） */
-const COUNT_KEY: LabelKey = 'list.uncheckedCount';
+/** 引数を取る鍵（リストごとの未チェックの件数だけ）。それ以外の鍵は引数なしで引く（固定の文） */
+const COUNT_KEYS: readonly LabelKey[] = ['list.packing.unchecked', 'list.shopping.unchecked'];
 
-/** 件数：有限の0以上の整数。それ以外は0 */
-function countOf(params: LabelParams | undefined): number {
-  const n = params === undefined ? undefined : params.count;
-  return typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+/** 件数：有限の0以上の整数。それ以外（`params` が null・undefined・件数が数でない・読むと投げる）は0。投げない */
+function countOf(params: LabelParams | null | undefined): number {
+  try {
+    const n: unknown = params?.count;
+    return typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  } catch {
+    return 0;
+  }
 }
 
 /**
@@ -70,6 +75,6 @@ export function buildAppleLabels(t: LabelTranslate): LabelSource {
   return (key, params) => {
     if (!Object.prototype.hasOwnProperty.call(LABEL_DICT_KEYS, key)) return key;
     const dictKey = LABEL_DICT_KEYS[key];
-    return key === COUNT_KEY ? t(dictKey, { count: countOf(params) }) : t(dictKey);
+    return COUNT_KEYS.includes(key) ? t(dictKey, { count: countOf(params) }) : t(dictKey);
   };
 }

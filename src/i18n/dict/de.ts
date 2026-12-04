@@ -1607,6 +1607,6 @@ export const de: Record<MessageKey, DictValue> = {
   'apple.expired': 'Öffne die App zum Aktualisieren',
   'apple.newerVersion': 'Bitte aktualisiere die App',
   'apple.tripPrep': 'Reisevorbereitung',
-  'apple.lastSync': 'Letzter Sync {time}',
+  'apple.lastSync': 'Letzte Synchronisierung {time}',
   'apple.editInApp': 'In der iPhone-App bearbeiten',
 };

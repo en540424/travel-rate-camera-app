@@ -149,7 +149,7 @@ if (P.LANGS.length === 13 && Object.keys(P.DICT).length === 13) ok('④辞書は
   const unusedOwn = ownKeys.filter((k) => !usedOwn.has(k));
   if (unusedOwn.length === 0) ok(`④OWN（試作の呼び名 → 辞書のキー）${ownKeys.length} 種類は全部どこかの出力で使われる`); else fail(`④OWN に使われない文：${unusedOwn.join(', ')}`);
   const ownDictMissing = Object.values(P.OWN).filter((k) => !P.DICT_KEYS.includes(k));
-  if (ownDictMissing.length === 0 && new Set(Object.values(P.OWN)).size === ownKeys.length) ok('④OWN の行き先の辞書のキーは全部 DICT_KEYS にあり、重ならない'); else fail(`④OWN の行き先の辞書のキーが DICT_KEYS に無い・重なる：${ownDictMissing.join(', ')}`);
+  if (ownDictMissing.length === 0 && new Set(Object.values(P.OWN)).size === ownKeys.length - 1) ok('④OWN の行き先の辞書のキーは全部 DICT_KEYS にあり、重なるのは未チェックの文（持ち物・買い物で同じ辞書の文）の1組だけ'); else fail(`④OWN の行き先の辞書のキーが DICT_KEYS に無い・重なる：${ownDictMissing.join(', ')}`);
   const unusedDict = P.DICT_KEYS.filter((k) => !usedDict.has(k));
   if (unusedDict.length === 0) ok(`④辞書から写したキー ${P.DICT_KEYS.length} 個は全部どこかの出力で使われる`); else fail(`④使われない辞書のキー：${unusedDict.join(', ')}`);
   const missing = [...usedDict].filter((k) => !P.DICT_KEYS.includes(k));
@@ -184,25 +184,55 @@ if (!process.argv.includes('--no-browser')) {
         page.on('request', (rq) => { if (!rq.url().startsWith('file:') && !rq.url().startsWith('data:') && !rq.url().startsWith('about:')) requests.push(rq.url()); });
         const url = pathToFileURL(HTML_PATH).href;
         await page.goto(url);
+        // --one-line：矩形の文字盤の案内の2行の案を外して（1行・省略）測る（案の効果を見る用。既定は案のとおり）
+        if (process.argv.includes('--one-line')) await page.addStyleTag({ content: '.face .rect .b2{white-space:nowrap!important;display:block!important;-webkit-line-clamp:none!important}' });
         const hashes = combos.map((c) => P.formatHash(c));
         const keys = combos.map((c) => P.stateKeyOf(c));
         const mustHide = combos.map((c) => lockedStates.has(c.state) || c.state === 'empty');
         const result = await page.evaluate(async ({ list, keyList, hide, secretList }) => {
-          let bad = 0; let wrongKey = 0; let leak = 0; const examples = [];
+          let bad = 0; let wrongKey = 0; let leak = 0; const examples = []; const cuts = [];
           for (let i = 0; i < list.length; i++) {
             location.hash = list[i];
             await new Promise((r) => setTimeout(r, 0));
             const stage = document.getElementById('stage');
             if (!stage || !stage.children.length || stage.querySelector('.err')) { bad++; if (examples.length < 5) examples.push(list[i]); continue; }
             if (stage.dataset.key !== keyList[i]) { wrongKey++; if (examples.length < 5) examples.push(list[i] + ' key=' + stage.dataset.key); continue; }
+            // 文字切れ：「…」で省略される要素（横に溢れる1行・2行までの折り返しで縦に溢れる要素）の文字を集める（辞書の文かの判定は Node の側）
+            for (const el of stage.querySelectorAll('*')) {
+              if (el.children.length > 0) continue;
+              const cs = getComputedStyle(el);
+              if (cs.display === 'inline') continue;
+              const clamp = cs.webkitLineClamp !== 'none' && cs.webkitLineClamp !== '';
+              const over = clamp ? el.scrollHeight > el.clientHeight + 1 : (cs.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1);
+              if (over) cuts.push([list[i], el.textContent.trim()]);
+            }
             if (hide[i]) {
               const text = document.body.innerText;
               if (secretList.some((x) => text.includes(x))) { leak++; if (examples.length < 5) examples.push('leak ' + list[i]); }
             }
           }
-          return { bad, wrongKey, leak, examples };
+          return { bad, wrongKey, leak, examples, cuts };
         }, { list: hashes, keyList: keys, hide: mustHide, secretList: secrets });
         await browser.close();
+        // ⑥文字切れの一覧（落とさない）：「…」で切れた要素の文字が、辞書の固定の文（差し込みは何でもよいとして照合）と一致する物
+        {
+          const esc2 = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const matchers = P.LANGS.map((l) => [l, Object.entries(P.DICT[l]).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v]] : [[k, v.one], [k, v.other]])).filter(([, v]) => typeof v === 'string' && v.length >= 3).map(([k, v]) => [k, new RegExp('^' + v.split(/\{\w+\}/).map(esc2).join('.+') + '$')])]);
+          const byLang = Object.fromEntries(matchers);
+          const langOf = (h) => (/lang=([\w-]+)/.exec(h) || [])[1];
+          const kinds = new Map(); const perLang = Object.fromEntries(P.LANGS.map((l) => [l, 0])); let total = 0;
+          for (const [h, text] of result.cuts) {
+            const lang = langOf(h) || 'ja';
+            const hit = (byLang[lang] || []).find(([, re]) => re.test(text));
+            if (!hit) continue;
+            total++; perLang[lang]++;
+            const id = hit[0]; const row = kinds.get(id) || { n: 0, langs: new Set() };
+            row.n++; row.langs.add(lang); kinds.set(id, row);
+          }
+          out(`⑥文字切れ（辞書の固定の文が「…」で切れる所${process.argv.includes('--one-line') ? '・矩形の案内を1行にして測った' : '・矩形の案内は2行の案'}。**落とさない**：面の幅は実機で決める＝Human）：${total} 件・${kinds.size} 種類の文`);
+          [...kinds.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 12).forEach(([k, r]) => out(`    ${k}：${r.n} 件・${r.langs.size} 言語`));
+          out(`    言語ごと：${P.LANGS.map((l) => l + ' ' + perLang[l]).join('・')}`);
+        }
         if (result.bad === 0 && result.wrongKey === 0) ok(`⑤ブラウザー（chromium）で全 ${hashes.length} 件を # で開いた：描画の失敗 0・開いた状態が # の指定と一致（stage の data-key を照合）`); else fail(`⑤ブラウザーで描画に失敗 ${result.bad} 件・状態の不一致 ${result.wrongKey} 件（例：${result.examples.join(' | ')}）`);
         if (result.leak === 0) ok(`⑤ブラウザーの画面の文字（document.body.innerText：側の注記・タップ先も含む）に、locked・空の ${mustHide.filter(Boolean).length} 件で Pro+ の中身 0`); else fail(`⑤ブラウザーの画面の文字に Pro+ の中身が ${result.leak} 件（例：${result.examples.join(' | ')}）`);
         if (consoleErrors.length === 0 && pageErrors.length === 0) ok('⑤コンソールのエラー・警告 0・ページの例外 0'); else fail(`⑤コンソール／ページのエラー ${consoleErrors.length + pageErrors.length} 件：${[...consoleErrors, ...pageErrors].slice(0, 3).join(' | ')}`);

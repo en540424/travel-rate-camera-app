@@ -1602,7 +1602,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.companion.emptyShopping': 'Ancora niente da comprare',
   'proplus.companion.uncheckedCount': '{count} da spuntare',
   'proplus.companion.lockedUpsell': 'Disponibile con Pro+',
-  'proplus.companion.lockedExpired': 'Apri l’app per vedere i dati Pro+',
+  'proplus.companion.lockedExpired': 'Apri l’app per vedere i dati di Pro+',
   'proplus.companion.partial': 'Mostrato solo in parte',
   'apple.inMinutes': 'tra {count} min',
   'apple.inHoursMinutes': 'tra {h} h {m} min',
@@ -1610,6 +1610,6 @@ export const it: Record<MessageKey, DictValue> = {
   'apple.expired': 'Apri l’app per aggiornare',
   'apple.newerVersion': 'Aggiorna l’app',
   'apple.tripPrep': 'Preparativi viaggio',
-  'apple.lastSync': 'Ultimo sync {time}',
+  'apple.lastSync': 'Ultima sincronizzazione {time}',
   'apple.editInApp': 'Modifica nell’app dell’iPhone',
 };

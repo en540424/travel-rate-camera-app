@@ -60,10 +60,11 @@ function requestedKeys() {
 
 // ─── 1. 鍵と辞書のキーの対応 ──────────────────────────────────────────────────────────
 
-test('AW-03：core が実際に引く鍵（機械で出す）は LABEL_KEYS の22個の全部・LABEL_DICT_KEYS と過不足なく対応する', () => {
+test('AW-03：core が実際に引く鍵（機械で出す）は LABEL_KEYS の23個の全部・LABEL_DICT_KEYS と過不足なく対応する', () => {
   const requested = requestedKeys();
   assert.deepEqual([...requested].sort(), [...P.LABEL_KEYS].sort(), 'いろいろな状態で作ると、core は LABEL_KEYS の全部を引く（引かない鍵も、足りない鍵も無い）');
-  assert.equal(P.LABEL_KEYS.length, 22);
+  assert.equal(P.LABEL_KEYS.length, 23);
+  assert.ok(!P.LABEL_KEYS.includes('list.uncheckedCount'), '2つのリストの合計の鍵は無い（試作の面は全部リストごとの件数）');
   assert.deepEqual(Object.keys(L.LABEL_DICT_KEYS).sort(), [...P.LABEL_KEYS].sort(), '対応表は全部の鍵に1つずつ');
   const ja = DICTIONARIES.ja;
   for (const [key, dictKey] of Object.entries(L.LABEL_DICT_KEYS)) {
@@ -72,10 +73,10 @@ test('AW-03：core が実際に引く鍵（機械で出す）は LABEL_KEYS の2
   }
 });
 
-test('AW-03：鍵 → 辞書のキーの対応を1つずつ固定する（22個。どれか1つを別のキーへ変えると落ちる）', () => {
+test('AW-03：鍵 → 辞書のキーの対応を1つずつ固定する（23個。どれか1つを別のキーへ変えると落ちる）', () => {
   assert.deepEqual({ ...L.LABEL_DICT_KEYS }, {
     'quick.camera': 'tabs.camera', 'quick.translate': 'tabs.translation', 'quick.history': 'tabs.history', 'quick.calendar': 'tabs.calendar',
-    'list.packing': 'proplus.lists.packing.title', 'list.shopping': 'proplus.lists.shopping.title', 'list.uncheckedCount': 'proplus.companion.uncheckedCount',
+    'list.packing': 'proplus.lists.packing.title', 'list.shopping': 'proplus.lists.shopping.title', 'list.packing.unchecked': 'proplus.companion.uncheckedCount', 'list.shopping.unchecked': 'proplus.companion.uncheckedCount',
     'today.title': 'proplus.companion.todayTitle', 'today.next': 'proplus.companion.nextEvent',
     'empty.events': 'proplus.companion.emptyEvents', 'empty.reminders': 'proplus.reminders.empty.title', 'empty.packing': 'proplus.companion.emptyPacking', 'empty.shopping': 'proplus.companion.emptyShopping',
     'watch.today': 'date.today', 'watch.schedule': 'proplus.search.group.events', 'watch.reminders': 'proplus.reminders.title', 'watch.packing': 'proplus.lists.packing.title', 'watch.shopping': 'proplus.lists.shopping.title',
@@ -85,9 +86,9 @@ test('AW-03：鍵 → 辞書のキーの対応を1つずつ固定する（22個�
   // 日本語の文（試作で決めた案）。用語はアプリの今の文（履歴・持ち物リスト・買い物リスト）にそろう
   const ja = L.buildAppleLabels(tFor('ja'));
   assert.deepEqual(P.LABEL_KEYS.map((k) => ja(k, { count: 3 })), [
-    'カメラ', '翻訳', '履歴', 'カレンダー', '持ち物リスト', '買い物リスト', '未チェック 3', '今日の確認', '次の予定',
+    'カメラ', '翻訳', '履歴', 'カレンダー', '持ち物リスト', '買い物リスト', '未チェック 3', '未チェック 3', '今日の確認', '次の予定',
     '今日の予定はありません', 'リマインダーはまだありません', '持ち物はまだありません', '買い物はまだありません',
-    '今日', '予定', 'リマインダー', '持ち物リスト', '買い物リスト', 'Pro+ で使えます', 'アプリで Pro+ のデータを見られます', '準備中', '一部だけ表示',
+    '今日', '予定', 'リマインダー', '持ち物リスト', '買い物リスト', 'Pro+で使えます', 'アプリでPro+のデータを見られます', '準備中', '一部だけ表示',
   ]);
 });
 
@@ -107,6 +108,7 @@ test('AW-03：辞書の proplus.companion.*（射影の labels に入る文）�
 
 // ─── 2. 13言語の全部 ───────────────────────────────────────────────────────────────────
 
+const COUNT_KEYS = ['list.packing.unchecked', 'list.shopping.unchecked'];
 const ALL_DICT_KEYS = [...new Set([...Object.values(L.LABEL_DICT_KEYS), ...L.NATIVE_DICT_KEYS])];
 
 for (const lang of APP_LANGUAGES) {
@@ -114,7 +116,7 @@ for (const lang of APP_LANGUAGES) {
     const t = tFor(lang);
     const labels = L.buildAppleLabels(t);
     for (const key of P.LABEL_KEYS) {
-      for (const count of key === 'list.uncheckedCount' ? [0, 1, 2, 5, 13, 100] : [undefined]) {
+      for (const count of COUNT_KEYS.includes(key) ? [0, 1, 2, 5, 13, 100] : [undefined]) {
         const text = labels(key, count === undefined ? undefined : { count });
         const label = `${lang} ${key} ${count}`;
         assert.equal(typeof text, 'string', label);
@@ -157,13 +159,17 @@ for (const lang of APP_LANGUAGES) {
         assert.equal(a.lang, lang);
       }
     }
-    // full：全部の鍵の文が入る。未チェックの件数は射影の件数（持ち物1＋買い物1＝2）
+    // full：全部の鍵の文が入る。未チェックの件数はリストごと（持ち物 2・買い物 3：合計の 5 を渡さない）
+    const mk = (kind, i, checked) => ({ ...STATE.listItems[0], id: `${kind[0]}${i}`, listKind: kind, tripId: kind === 'packing' ? 1 : null, phase: kind === 'packing' ? 'before_departure' : null, checked, title: MK(`${kind}${i}`), sortKey: i });
+    const counted = { ...STATE, listItems: [mk('packing', 1, false), mk('packing', 2, false), mk('packing', 3, true), mk('shopping', 1, false), mk('shopping', 2, false), mk('shopping', 3, false), mk('shopping', 4, true)] };
     for (const build of [widget, watch]) {
-      const s = build({ labels, lang }).snapshot;
+      const s = build({ labels, lang, state: counted }).snapshot;
+      const want = { 'list.packing.unchecked': 2, 'list.shopping.unchecked': 3 };
       for (const [k, v] of Object.entries(s.labels)) {
-        assert.equal(v, k === 'list.uncheckedCount' ? translate(DICTIONARIES, lang, L.LABEL_DICT_KEYS[k], { count: 2 }) : translate(DICTIONARIES, lang, L.LABEL_DICT_KEYS[k]), `${lang} ${k}`);
+        assert.equal(v, k in want ? translate(DICTIONARIES, lang, L.LABEL_DICT_KEYS[k], { count: want[k] }) : translate(DICTIONARIES, lang, L.LABEL_DICT_KEYS[k]), `${lang} ${k}`);
       }
-      assert.ok(s.labels['list.uncheckedCount'].includes('2'));
+      assert.ok(s.labels['list.packing.unchecked'].includes('2') && !s.labels['list.packing.unchecked'].includes('5'));
+      assert.ok(s.labels['list.shopping.unchecked'].includes('3') && !s.labels['list.shopping.unchecked'].includes('5'));
       assert.ok(!JSON.stringify(s.labels).includes('MK-'), '文に利用者の入力が入らない（題名は labels に入らない）');
     }
     // 削った時の「一部だけ表示」も入る
@@ -184,7 +190,7 @@ test('AW-03：「今日の確認」は「今日」と同じ文にならない（
     const heads = ['proplus.companion.todayTitle', 'proplus.companion.nextEvent', 'date.today', 'proplus.search.group.events', 'proplus.reminders.title', 'tabs.history', 'tabs.calendar'].map((k) => d[k]);
     assert.equal(new Set(heads).size, heads.length, `${lang}：見出しの文が重なる ${heads.join('・')}`);
   }
-  assert.equal(DICTIONARIES.en['proplus.companion.todayTitle'], 'Today’s check');
+  assert.equal(DICTIONARIES.en['proplus.companion.todayTitle'], 'Today at a glance');
   assert.equal(DICTIONARIES.ja['tabs.history'], '履歴', '記録でなくタブ名の「履歴」（H-X38 ①）');
   assert.equal(L.buildAppleLabels(tFor('ja'))('quick.history'), '履歴');
 });
@@ -251,16 +257,30 @@ test('AW-03：buildAppleLabels：固定の文は引数を渡さずに引く（�
   assert.equal(labels('locked.upsell', { count: 5, title: MK('TITLE') }), '[proplus.companion.lockedUpsell]');
   assert.deepEqual(calls.at(-1), ['proplus.companion.lockedUpsell', undefined], 'locked の文は引数なし');
   for (const key of P.LABEL_KEYS) {
-    if (key === 'list.uncheckedCount') continue;
+    if (COUNT_KEYS.includes(key)) continue;
     calls.length = 0;
     labels(key, { count: 7, title: MK('X') });
     assert.deepEqual(calls[0], [L.LABEL_DICT_KEYS[key], undefined], `${key}：引数なし`);
   }
-  assert.deepEqual([[3], [3.9], [-2], [Number.NaN], [Number.POSITIVE_INFINITY], ['5'], [undefined], [null]].map(([c]) => { calls.length = 0; labels('list.uncheckedCount', { count: c }); return calls[0][1]; }),
+  assert.deepEqual([[3], [3.9], [-2], [Number.NaN], [Number.POSITIVE_INFINITY], ['5'], [undefined], [null]].map(([c]) => { calls.length = 0; labels('list.shopping.unchecked', { count: c }); return calls[0][1]; }),
     [{ count: 3 }, { count: 3 }, { count: 0 }, { count: 0 }, { count: 0 }, { count: 0 }, { count: 0 }, { count: 0 }]);
   calls.length = 0;
-  labels('list.uncheckedCount');
+  labels('list.packing.unchecked');
   assert.deepEqual(calls[0], ['proplus.companion.uncheckedCount', { count: 0 }]);
+  // params が null・数でない件数・読むと投げる物でも投げず、0 にする（AW-01d 小-2）
+  for (const bad of [null, undefined, {}, { count: 'x' }, { count: null }, { count: {} }, { count: [3] }, new Proxy({}, { get() { throw new Error('boom'); } })]) {
+    for (const key of COUNT_KEYS) {
+      calls.length = 0;
+      assert.doesNotThrow(() => labels(key, bad));
+      assert.deepEqual(calls[0], ['proplus.companion.uncheckedCount', { count: 0 }], `${key} ${typeof bad}`);
+    }
+  }
+  // 件数の鍵でも、件数のほかの引数は辞書へ渡さない（L22）
+  for (const key of COUNT_KEYS) {
+    calls.length = 0;
+    labels(key, { count: 4, title: MK('T'), extra: 1 });
+    assert.deepEqual(calls[0], ['proplus.companion.uncheckedCount', { count: 4 }], '件数だけ');
+  }
   assert.equal(labels('nope', undefined), 'nope');
   assert.equal(labels('toString', undefined), 'toString', 'プロトタイプの名前を鍵と取り違えない');
   assert.equal(labels('__proto__', undefined), '__proto__');
@@ -288,4 +308,70 @@ test('AW-03：静的：apple-labels-core.ts は純粋（async・await・通信�
   for (const bad of ['import { DICTIONARIES } from "@/i18n/dict";', 'const x = Date.now();', 'async function f() {}']) {
     assert.ok(pureCoreViolations(bad).length > 0 || pureCoreImportViolations(bad, { './apple-projection-core': ['LABEL_KEYS'] }).length > 0, bad);
   }
+});
+
+// ─── 5. AW-01d：文の直し・17文の質の検査 ─────────────────────────────────────────────────
+
+const NEW_KEYS = [...new Set(ALL_DICT_KEYS)].filter((k) => k.startsWith('proplus.companion.') || k.startsWith('apple.'));
+
+test('AW-01d：AW-03 で足した17文のうち直した値（言語 × キー）を固定する。既存の辞書の値には触れない', () => {
+  const fixed = {
+    vi: { 'proplus.companion.uncheckedCount': '{count} chưa đánh dấu' },
+    fr: { 'apple.lastSync': 'Dernière synchronisation {time}' },
+    de: { 'apple.lastSync': 'Letzte Synchronisierung {time}' },
+    it: { 'apple.lastSync': 'Ultima sincronizzazione {time}', 'proplus.companion.lockedExpired': 'Apri l’app per vedere i dati di Pro+' },
+    'zh-Hant': { 'apple.expired': '開啟 App 以重新整理' },
+    ja: { 'proplus.companion.lockedUpsell': 'Pro+で使えます', 'proplus.companion.lockedExpired': 'アプリでPro+のデータを見られます', 'apple.editInApp': 'iPhoneのアプリで編集' },
+    en: { 'proplus.companion.todayTitle': 'Today at a glance', 'proplus.companion.partial': 'Showing some items' },
+  };
+  let n = 0;
+  for (const [lang, rows] of Object.entries(fixed)) for (const [k, v] of Object.entries(rows)) { assert.equal(DICTIONARIES[lang][k], v, `${lang} ${k}`); n++; }
+  assert.equal(n, 11);
+  // 「更新」（アプリの更新）と「重新整理」（情報の更新）は分ける：zh-Hant の newerVersion の「更新」と expired が同じ語にならない
+  assert.notEqual(DICTIONARIES['zh-Hant']['apple.expired'], DICTIONARIES['zh-Hant']['apple.newerVersion']);
+  assert.ok(!/check/i.test(DICTIONARIES.en['proplus.companion.todayTitle']), 'check は米語で「勘定」の意味にもなる');
+  assert.equal(NEW_KEYS.length, 17);
+});
+
+test('AW-01d：17文は ja・en 以外で en と同じ値のまま（翻訳し忘れ）になっていない（固有名・記号だけの文は除く）', () => {
+  const untranslatable = (v) => !/[A-Za-z]{3,}/.test(String(v).replace(/\{\w+\}/g, '').replace(/Pro\+/g, ''));
+  let checked = 0;
+  for (const lang of APP_LANGUAGES) {
+    if (lang === 'en') continue;
+    for (const k of NEW_KEYS) {
+      const v = DICTIONARIES[lang][k]; const en = DICTIONARIES.en[k];
+      if (untranslatable(en)) continue;
+      assert.notEqual(v, en, `${lang} ${k} が英語のまま`);
+      checked++;
+    }
+  }
+  assert.ok(checked >= 17 * 12 - 12, `検査 ${checked}`);
+  // 英語の語（3文字以上の英字）は、日本語・中国語・韓国語・タイ語の文に残さない（Pro+・App・iPhone などの固有名だけ）
+  for (const lang of ['ja', 'ko', 'zh-Hans', 'zh-Hant', 'th']) {
+    for (const k of NEW_KEYS) {
+      const words = String(DICTIONARIES[lang][k]).replace(/\{\w+\}/g, '').match(/[A-Za-z]{3,}/g) ?? [];
+      assert.deepEqual(words.filter((w) => !['App', 'iPhone', 'Pro'].includes(w)), [], `${lang} ${k}：英語の語が残っている`);
+    }
+  }
+});
+
+test('AW-01d：zh-Hant に簡体字だけの字・zh-Hans に繁体字だけの字が無い（17文。代表の字の表）', () => {
+  // [簡体字だけ, 繁体字だけ]
+  const PAIRS = ['开開', '关關', '应應', '设設', '数數', '点點', '时時', '间間', '页頁', '个個', '们們', '这這', '为為', '无無', '还還', '没沒', '项項', '确確', '单單', '习習', '买買', '记記', '录錄', '当當', '发發', '过過', '览覽', '户戶', '务務', '办辦', '华華', '会會', '动動', '现現', '种種', '网網', '请請', '样樣', '显顯', '载載', '备備', '组組', '图圖', '体體', '资資', '线線', '权權', '续續', '导導', '选選', '获獲', '让讓', '气氣', '实實', '车車', '见見', '观觀', '词詞', '读讀', '说說', '该該', '运運', '边邊', '达達', '远遠', '连連'];
+  const simp = new Set(); const trad = new Set();
+  for (const p of PAIRS) { const [a, b] = [...p]; if (a !== b) { simp.add(a); trad.add(b); } }
+  assert.ok(simp.size >= 45);
+  for (const k of NEW_KEYS) {
+    for (const ch of DICTIONARIES['zh-Hant'][k]) assert.ok(!simp.has(ch), `zh-Hant ${k}：簡体字 ${ch}`);
+    for (const ch of DICTIONARIES['zh-Hans'][k]) assert.ok(!trad.has(ch), `zh-Hans ${k}：繁体字 ${ch}`);
+  }
+  // 表が働く：両方の辞書の既存の文には、反対側の字が出る事がある（表が空振りでない）
+  const hanAll = (lang) => Object.values(DICTIONARIES[lang]).filter((v) => typeof v === 'string').join('');
+  assert.ok([...hanAll('zh-Hans')].some((c) => simp.has(c)) && [...hanAll('zh-Hant')].some((c) => trad.has(c)));
+});
+
+test('AW-01d：ja の文は、英字と仮名・漢字の間に空白を入れない（既存の多数に合わせる）。差し込みの前の空白は許す', () => {
+  const SPACED = /[A-Za-z+]\s+[぀-ヿ一-鿿]|[぀-ヿ一-鿿]\s+[A-Za-z]/;
+  assert.ok(SPACED.test('Pro+ で使えます') && SPACED.test('iPhone のアプリ') && !SPACED.test('Pro+で使えます') && !SPACED.test('未チェック {count}'), '検査が働く');
+  for (const k of NEW_KEYS) assert.ok(!SPACED.test(String(DICTIONARIES.ja[k])), `ja ${k}：${DICTIONARIES.ja[k]}`);
 });

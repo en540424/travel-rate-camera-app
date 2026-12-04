@@ -256,7 +256,9 @@ test('ウィジェット（full × ok）：W-12 の buildWidgetSnapshot の値�
   assert.equal(sn.packing.items[0].category, 'CAT:electronics', '持ち物の分類は訳す');
   assert.equal(sn.shopping.items[0].category, MK('SHOPCAT'), '買い物の分類は自由な文字のまま');
   assert.deepEqual(Object.keys(sn.labels).sort(), [...P.allowedLabelKeys('widget', false)].filter((k) => k !== 'trimmed.partial').sort());
-  assert.equal(sn.labels['list.uncheckedCount'], 'list.uncheckedCount|{"count":2}');
+  assert.equal(sn.labels['list.packing.unchecked'], 'list.packing.unchecked|{"count":1}', 'リストごとの件数（2つの合計は渡さない）');
+  assert.equal(sn.labels['list.shopping.unchecked'], 'list.shopping.unchecked|{"count":1}');
+  assert.equal('list.uncheckedCount' in sn.labels, false, '合計の鍵は無い');
   assert.equal(sn.labels['quick.camera'], 'quick.camera');
 });
 
@@ -294,10 +296,11 @@ test('scheme の定数は app.json と app.config.js の値と同じ（正式・
 });
 
 test('labels：関数でも表でも受ける。表は {count} を置き換え、無いキー・空・文字でない値はキーのまま。長い文は切る', () => {
-  const table = { 'quick.camera': 'Camera', 'list.uncheckedCount': 'Unchecked {count}', 'today.title': '', 'list.packing': 42, 'list.shopping': 'あ'.repeat(500) };
+  const table = { 'quick.camera': 'Camera', 'list.packing.unchecked': 'Unchecked {count}', 'list.shopping.unchecked': 'Shop {count}', 'today.title': '', 'list.packing': 42, 'list.shopping': 'あ'.repeat(500) };
   const sn = widget({ labels: table }).snapshot;
   assert.equal(sn.labels['quick.camera'], 'Camera');
-  assert.equal(sn.labels['list.uncheckedCount'], 'Unchecked 2');
+  assert.equal(sn.labels['list.packing.unchecked'], 'Unchecked 1');
+  assert.equal(sn.labels['list.shopping.unchecked'], 'Shop 1');
   assert.equal(sn.labels['today.title'], 'today.title');
   assert.equal(sn.labels['list.packing'], 'list.packing');
   assert.equal(sn.labels['quick.translate'], 'quick.translate');
@@ -1485,7 +1488,7 @@ test('AW-01b：文字を切る時、絵文字・国旗・keycap・肌色・結�
     ['a' + THUMB + 'b', 2, 'a'], ['a' + THUMB + 'b', 3, 'a' + THUMB],
     ['xéy', 2, 'x'], ['xéy', 3, 'xé'], ['éx', 1, cp('éx', 1)],
     ['あ゙い', 1, cp('あ゙い', 1)], ['がき', 2, 'が'],
-    ['a‍b', 1, cp('a‍b', 1)], ['a‍b', 2, cp('a‍b', 2)], ['a‍b', 3, 'a‍b'],
+    ['a‍b', 1, cp('a‍b', 1)], ['a‍b', 2, 'a'], ['a‍b', 3, 'a‍b'], // 末尾が ZWJ になる切り方はしない（AW-01d）
     ['abc', 3, 'abc'], ['abc', 2, 'ab'], ['abc', 0, ''], ['', 5, ''],
     ['กิx', 1, cp('กิx', 1)], ['กิx', 2, 'กิ'], // タイ文字
     ['가x', 1, cp('가x', 1)], ['가x', 2, '가'], // ハングル（NFD）
@@ -1494,7 +1497,8 @@ test('AW-01b：文字を切る時、絵文字・国旗・keycap・肌色・結�
   for (const [s, max, want] of table) assert.equal(P.clipChars(s, max), want, `${JSON.stringify(s)} ${max}`);
   // 1つの連なりが上限より長い時は空にせず、コードポイントで切る（小-4）。上限が無限なら何も切らない
   assert.equal(P.clipChars('a' + '́'.repeat(200), 5), 'á́́́');
-  assert.equal(P.clipChars(FAM, 2), '👨‍');
+  assert.equal(P.clipChars(FAM, 2), '👨', '連なりを割る時も、末尾が ZWJ（続きの絵文字が無い）の形は返さない（AW-01d 小-5）');
+  assert.equal(P.clipChars(FAM, 3), '👨‍👩');
   assert.equal(P.clipChars('ab' + FAM, Infinity), 'ab' + FAM);
   assert.equal(P.clipChars('x'.repeat(1000), Infinity), 'x'.repeat(1000));
   assert.equal(P.clipChars('abc', NaN), '');
@@ -1502,7 +1506,8 @@ test('AW-01b：文字を切る時、絵文字・国旗・keycap・肌色・結�
   // 全体が収まる時は入力のまま（末尾が ZWJ でも切らない）
   assert.equal(P.clipChars('a‍', 2), 'a‍');
   // 落とし切れない形（注釈の「落とし切れない形」）：表に無い結合文字。切れる事がある（JSON は壊れない）
-  assert.equal(P.clipChars('क्ष', 2), 'क्', '連結子（ヴィラーマ）の後ろの文字は連なりと見ない：半端なまま切れる（既知の限界）');
+  assert.equal(P.clipChars('ab' + 'क्ष' + 'x', 3), 'ab', 'ヴィラーマの後の子音は前の子音と1つの連なり（AW-01d 小-5）：途中で切らない');
+  assert.equal(P.clipChars('क्ष', 2), 'क्', '1つの連なりが上限より長い時は、割ってでも上限まで（ヴィラーマで終わるのは、落とすと空になるので許す）');
   // Watch の予定のメモ・題名
   const memo = 'a'.repeat(299) + FAM;
   const w = watch({ state: stateOf({ events: [mkEvent(1, { memo, title: 'b'.repeat(79) + FAM })] }) }).snapshot.events[0];
@@ -1539,8 +1544,18 @@ test('AW-01b：文字を切る時、絵文字・国旗・keycap・肌色・結�
         };
         let want = max;
         while (want > 0 && !safe(want)) want--;
-        if (want === 0) want = max;
-        assert.equal(out, cps.slice(0, want).join(''), label);
+        let expected;
+        if (want === 0) {
+          // 1つの連なりが上限より長い時：コードポイントで切り、末尾の ZWJ と対の片方だけの国旗は落とす（AW-01d 小-5）
+          const head = cps.slice(0, max);
+          while (head.length > 0 && head[head.length - 1] === '‍') head.pop();
+          let run = 0;
+          for (let i = head.length - 1; i >= 0 && RI.test(head[i]); i--) run++;
+          if (run % 2 === 1) head.pop();
+          expected = head.join('');
+        } else expected = cps.slice(0, want).join('');
+        assert.equal(out, expected, label);
+        if (max >= 1 && out === '') assert.ok(cps.slice(0, max).every((c) => c === '‍' || RI.test(c)) , `空になるのは、収まる形が無い時だけ（先頭が ZWJ・国旗の文字だけ）：${label}`);
       }
     }
   }
@@ -1788,7 +1803,9 @@ test('AW-01c 中-A：旅行の期間の外に置いた予定（出発前・帰�
   const far = stateOf({ events: [mkEvent(1, { startsLocal: '2026-12-20T10:00' }), mkEvent(2, { startsLocal: '2030-01-01T10:00' }), mkEvent(3, { startsLocal: '2020-01-01T10:00' })] });
   const wf = watch({ state: far, trip }).snapshot;
   assert.ok(wf.days.length <= APPLE_COMPANION.watchMaxDays && wf.days.some((d) => d.dateLocal === '2026-12-20'));
-  assert.deepEqual(wf.events.map((e) => e.id), ['e1']);
+  // AW-01d：日の候補は「期間の日 ∪ 期間の外の予定の日」の集合なので、遠い予定も1日分として入る（間の空の日で窓が埋まらない）
+  assert.deepEqual(wf.events.map((e) => e.id), ['e3', 'e1', 'e2']);
+  assert.deepEqual(wf.days.map((d) => d.dateLocal), ['2020-01-01', '2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22', '2030-01-01']);
 });
 
 test('AW-01c 中-A（格子）：ウィジェットにある「今日の予定」「次の予定」は Watch にもある（旅行の期間 × 予定の日・時刻 × 今日の位置 × 端末の時刻帯 × 予定の時刻帯）', () => {
@@ -1809,7 +1826,9 @@ test('AW-01c 中-A（格子）：ウィジェットにある「今日の予定�
           const label = `${JSON.stringify(trip)} ${tz} ${nowIso} ${evTz}`;
           for (const e of w.events) assert.ok(ids.has(e.id), `${label}：ウィジェットの予定 ${e.id}（${e.dateLocal} ${e.startsAt}）が Watch に無い`);
           assert.ok(a.days.length <= APPLE_COMPANION.watchMaxDays, label);
-          assert.ok(a.days.some((d) => d.dateLocal === w.today.dateLocal) || trip.startDate === undefined || w.today.dateLocal > a.days.at(-1).dateLocal || w.today.dateLocal < a.days[0].dateLocal, `${label}：今日が窓に無い`);
+          const inPeriod = trip.startDate !== undefined && w.today.dateLocal >= trip.startDate && w.today.dateLocal <= trip.endDate;
+          const hasEventToday = s.events.some((e) => e.startsLocal.slice(0, 10) === w.today.dateLocal);
+          if (inPeriod || hasEventToday) assert.ok(a.days.some((d) => d.dateLocal === w.today.dateLocal), `${label}：今日（期間の中・予定のある日）が窓に無い`);
           if (w.events.length > 0) nonEmpty++;
           cases++;
         }
@@ -1986,6 +2005,12 @@ test('AW-01c：切り方：連なりの続きの範囲を端ごとに固定す�
     [0x3099, 0x309a], [0x302a, 0x302f], [0x1160, 0x11ff],
     [0x0e31, 0x0e31], [0x0e34, 0x0e3a], [0x0e47, 0x0e4e],
     [0x0900, 0x0903], [0x093a, 0x094f],
+    // AW-01d 小-5：範囲を広げた分
+    [0x0951, 0x0957], [0x0962, 0x0963], [0x0e33, 0x0e33], [0x0eb1, 0x0eb1], [0x0eb3, 0x0ebc], [0x0ec8, 0x0ecd],
+    [0x064b, 0x065f], [0x0670, 0x0670], [0x06d6, 0x06dc], [0x06df, 0x06e4], [0x06e7, 0x06e8], [0x06ea, 0x06ed],
+    [0x0591, 0x05bd], [0x05bf, 0x05bf], [0x05c1, 0x05c2], [0x05c4, 0x05c5], [0x05c7, 0x05c7],
+    [0x0981, 0x0983], [0x09bc, 0x09bc], [0x09be, 0x09cd], [0x09d7, 0x09d7], [0x09e2, 0x09e3],
+    [0x0b82, 0x0b82], [0x0bbe, 0x0bcd], [0x0bd7, 0x0bd7],
   ];
   const isExt = (cp) => RANGES.some(([lo, hi]) => cp >= lo && cp <= hi);
   let checked = 0;
@@ -2000,10 +2025,273 @@ test('AW-01c：切り方：連なりの続きの範囲を端ごとに固定す�
       checked++;
     }
   }
-  assert.ok(checked > 80, `検査 ${checked} 件`);
+  assert.ok(checked > 150, `検査 ${checked} 件`);
+  // ヴィラーマ（子音の母音を消す記号）の直後の子音は、前の子音と1つの連なり。8つのヴィラーマの全部で、その間では切らない
+  for (const v of [0x094d, 0x09cd, 0x0a4d, 0x0acd, 0x0b4d, 0x0c4d, 0x0ccd, 0x0d4d].map((c) => String.fromCodePoint(c))) {
+    const out = P.clipChars('ab' + 'क' + v + 'ष' + 'x', 4);
+    assert.ok(!out.endsWith(v), `U+${v.codePointAt(0).toString(16)} の直後で切らない：${JSON.stringify(out)}`);
+    // 直後がインド系の文字の範囲（U+0900〜0DFF）の外なら、連なりと見ない
+    assert.ok(P.clipChars('ab' + 'क' + v + 'ࣿ' + 'x', 4).endsWith(v), `U+08FF は連なりと見ない U+${v.codePointAt(0).toString(16)}`);
+    assert.ok(P.clipChars('ab' + 'क' + v + '฀' + 'x', 4).endsWith(v), `U+0E00 は連なりと見ない U+${v.codePointAt(0).toString(16)}`);
+  }
   // 実際の連なり：タイ文字・デーヴァナーガリー・ハングル（NFD）・濁点（結合）を途中で切らない
   assert.equal(P.clipChars('กำ' + 'ก' + 'ั' + 'x', 3), 'กำ', 'ก + ั（結合）の間では切らない');
   assert.equal(P.clipChars('ab' + 'क' + 'ि' + 'x', 3), 'ab', 'क + ि の間では切らない');
   assert.equal(P.clipChars('ab' + '한' + 'x', 3), 'ab', 'ハングル NFD の初声・中声・終声の間では切らない');
   assert.equal(P.clipChars('ab' + 'が' + 'x', 3), 'ab', 'か + 濁点（結合）の間では切らない');
+});
+
+// ─── 13. AW-01d 中-1：Watch の窓は「期間の日 ∪ 期間の外で予定のある日」の集合（1件の遠い予定に引っ張られない） ─────────────────────────
+
+const dateIn = (ms, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+const NOW_D = new Date('2026-12-20T12:00:00.000Z'); // Tokyo 21:00・2026-12-20
+const daysOf = (r) => r.snapshot.days.map((d) => d.dateLocal);
+const range = (a, b) => { const out = []; for (let d = a; d <= b; d = dayAdd(d, 1)) out.push(d); return out; };
+const evAt = (i, date, o = {}) => mkEvent(i, { startsLocal: `${date}T10:00`, ...o });
+
+test('AW-01d 中-1：検品の再現 R1〜R3（遠い準備の予定・終わった旅行と先の予定・年を間違えた予定）。窓が1件の予定に引っ張られない', () => {
+  const w = (events, trip, o = {}) => watch({ state: stateOf({ events }), trip, tz: 'Asia/Tokyo', now: NOW_D, ...o });
+  const trip = { id: 1, name: 'T', startDate: '2027-03-01', endDate: '2027-03-07' };
+  // R1：旅行 2027-03-01〜03-07＋準備の予定 12-10（今日 12-20）。`38248db` は旅行の7日・予定3件
+  const trips3 = [evAt(1, '2027-03-01'), evAt(2, '2027-03-03'), evAt(3, '2027-03-07')];
+  const r1 = w([...trips3, evAt(4, '2026-12-10')], trip);
+  assert.deepEqual(daysOf(r1), ['2026-12-10', ...range('2027-03-01', '2027-03-07')], '12-10 と旅行の7日の8日だけ（間の空の日は入らない）');
+  assert.deepEqual(r1.snapshot.events.map((e) => e.id), ['e4', 'e1', 'e2', 'e3'], '予定は4件とも入る');
+  assert.equal(r1.snapshot.totals.events, 4);
+  // R1b：準備の予定が今日 → 旅行の予定が消えない
+  const r1b = w([...trips3, evAt(4, '2026-12-20')], trip);
+  assert.deepEqual(daysOf(r1b), ['2026-12-20', ...range('2027-03-01', '2027-03-07')]);
+  assert.deepEqual(r1b.snapshot.events.map((e) => e.id), ['e4', 'e1', 'e2', 'e3']);
+  // R2：終わった旅行（11-20〜11-30）＋ずっと先の予定 2027-06-01
+  const trip2 = { id: 1, name: 'T', startDate: '2026-11-20', endDate: '2026-11-30' };
+  const r2 = w([evAt(1, '2026-11-21'), evAt(2, '2026-11-29'), evAt(3, '2027-06-01')], trip2);
+  assert.deepEqual(daysOf(r2), [...range('2026-11-20', '2026-11-30'), '2027-06-01'], '12日：先の予定の日が先頭の側に1日、旅行の11日');
+  assert.equal(r2.snapshot.days.length, 12);
+  assert.deepEqual(r2.snapshot.events.map((e) => e.id), ['e1', 'e2', 'e3']);
+  // R3：5日の旅行の途中（12-20）＋年を間違えた予定（2028）。昨日の予定が落ちない
+  const trip3 = { id: 1, name: 'T', startDate: '2026-12-18', endDate: '2026-12-22' };
+  const r3 = w([evAt(1, '2026-12-19'), evAt(2, '2026-12-20'), evAt(3, '2028-12-20')], trip3);
+  assert.deepEqual(daysOf(r3), [...range('2026-12-18', '2026-12-22'), '2028-12-20'], '6日（55日の空は入らない）');
+  assert.deepEqual(r3.snapshot.events.map((e) => e.id), ['e1', 'e2', 'e3'], '昨日の予定（e1）が落ちない');
+  // 長い旅行の途中は今までと同じ「今日から60日」。先の予定・前の予定は窓の外なので落ちる（窓は60日まで）
+  const long = { id: 1, name: 'T', startDate: '2026-12-01', endDate: '2027-03-31' };
+  const r4 = w([evAt(1, '2026-12-25'), evAt(2, '2026-11-15'), evAt(3, '2027-06-01')], long);
+  assert.deepEqual(daysOf(r4), range('2026-12-20', '2027-02-17'), '今日から60日');
+  assert.deepEqual(r4.snapshot.events.map((e) => e.id), ['e1']);
+  // 期間が無い旅行は今までと同じ（予定のある日：今日以降を先に・足りない分は今日より前の新しい方から）
+  const r5 = w([evAt(1, '2026-12-10'), evAt(2, '2026-12-20'), evAt(3, '2027-03-01')], { id: 1, name: 'T' });
+  assert.deepEqual(daysOf(r5), ['2026-12-10', '2026-12-20', '2027-03-01']);
+});
+
+test('AW-01d 中-1（格子）：期間の位置 × 長さ × 期間の外の予定の置き方 2,208 件。窓は「期間の日 ∪ 予定のある日」から今日以降を先に60日（独立に作った参照と一致）。旧（38248db）で出ていた予定・AW-01c で入るようになった予定は、60日の上限で落ちる物のほかは出る', (t) => {
+  const today = '2026-12-20';
+  const offsets = [-200, -120, -90, -61, -60, -59, -30, -10, -7, -3, -1, 0, 1, 3, 7, 30, 59, 60, 61, 90, 120, 200, 400];
+  const lengths = [1, 2, 5, 7, 30, 59, 60, 100];
+  const outside = [
+    () => [], (s) => [dayAdd(s, -1)], (s) => [dayAdd(s, -10)], (s) => [dayAdd(s, -100)],
+    (s, e) => [dayAdd(e, 1)], (s, e) => [dayAdd(e, 10)], (s, e) => [dayAdd(e, 100)], (s, e) => [dayAdd(e, 400)],
+    () => ['2028-12-20'], (s, e) => [dayAdd(s, -1), dayAdd(e, 1)],
+    (s, e) => [dayAdd(s, -5), dayAdd(s, -4), dayAdd(s, -3), dayAdd(e, 3), dayAdd(e, 4)],
+    (s, e) => (today < s || today > e ? [today] : [dayAdd(e, 2)]),
+  ];
+  // 旧（38248db）の窓：旅行の期間だけ（今日を期間へ寄せた日から先 → 足りない分を前から）。独立に写した参照
+  const oldDays = (s, e) => {
+    const anchor = today < s ? s : today > e ? e : today;
+    const fwd = []; for (let d = anchor; d <= e && fwd.length < 60; d = dayAdd(d, 1)) fwd.push(d);
+    const back = []; for (let d = dayAdd(anchor, -1); d >= s && back.length < 60 - fwd.length; d = dayAdd(d, -1)) back.unshift(d);
+    return [...back, ...fwd];
+  };
+  let cases = 0; let oldDropped = 0; let outDropped = 0; let oldVisibleTotal = 0; let outsideTotal = 0; let oneRisk = 0;
+  for (const off of offsets) {
+    for (const len of lengths) {
+      const start = dayAdd(today, off); const end = dayAdd(start, len - 1);
+      const inside = [start, dayAdd(start, Math.floor((len - 1) / 2)), end];
+      for (const make of outside) {
+        const outsideDates = make(start, end);
+        const events = [...inside, ...outsideDates].map((d, i) => evAt(i + 1, d));
+        const trip = { id: 1, name: 'T', startDate: start, endDate: end };
+        const r = watch({ state: stateOf({ events }), trip, tz: 'Asia/Tokyo', now: NOW_D });
+        const days = daysOf(r);
+        const label = `${off}/${len}/${outsideDates.join(',')}`;
+        // 参照：全部の候補（期間の全日＋予定の日）を数え上げ、今日以降を先に60・足りない分は今日より前の新しい方から
+        const cand = [...new Set([...range(start, end), ...events.map((e) => e.startsLocal.slice(0, 10))])].sort();
+        const up = cand.filter((d) => d >= today).slice(0, 60);
+        const back = cand.filter((d) => d < today).slice(-(60 - up.length));
+        assert.deepEqual(days, [...(60 - up.length > 0 ? back : []), ...up], label);
+        assert.ok(days.length > 0 && days.length <= 60, `④窓が空にならない・60日まで ${label}`);                                  // ④
+        if ((today >= start && today <= end) || events.some((e) => e.startsLocal.startsWith(today))) assert.ok(days.includes(today), `③今日が窓に在る ${label}`); // ③
+        const ids = new Set(r.snapshot.events.map((e) => e.id));
+        const dset = new Set(days);
+        // ①旧で出ていた予定は今も出る（60日の上限で窓から外れた物は除く：その日が窓に無く、窓が60日いっぱい）
+        const od = new Set(oldDays(start, end));
+        for (const e of events) {
+          const d = e.startsLocal.slice(0, 10);
+          const wasVisible = od.has(d) && d >= start && d <= end;
+          const isOutside = d < start || d > end;
+          if (wasVisible) oldVisibleTotal++;
+          if (isOutside) outsideTotal++;
+          if (ids.has(e.id)) continue;
+          assert.ok(!dset.has(d) && days.length === 60, `${label}：予定 ${e.id}（${d}）が窓の外でないのに落ちた`);
+          if (wasVisible) oldDropped++;       // ①の落ちた数
+          if (isOutside) outDropped++;        // ②（AW-01c で入るようになった物）の落ちた数
+        }
+        // ②窓に入った日の予定は全部出る
+        for (const e of events) if (dset.has(e.startsLocal.slice(0, 10))) assert.ok(ids.has(e.id), `②${label}：窓の中の日の予定 ${e.id} が無い`);
+        assert.equal(r.snapshot.totals.events, ids.size);
+        cases++;
+        if (days.length === 60) oneRisk++;
+      }
+    }
+  }
+  assert.equal(cases, 2208);
+  t.diagnostic(`格子 ${cases} 件：旧で出ていた予定 ${oldVisibleTotal} 件のうち上限で落ちた ${oldDropped} 件・期間の外の予定 ${outsideTotal} 件のうち上限で落ちた ${outDropped} 件（窓が60日いっぱいの格子 ${oneRisk} 件）`);
+  assert.ok(oldVisibleTotal > 3000 && outsideTotal > 2500);
+});
+
+test('AW-01d 小-1：dateLocal が days に無い予定は、startsAt を端末の時刻帯の日付に直した日に出る（その日は必ず days に在る）。乱択', (t) => {
+  const rnd = rng(20261205);
+  const tzs = ['Europe/Paris', 'Asia/Tokyo', 'America/Los_Angeles', 'Pacific/Kiritimati', 'Etc/GMT+12', 'UTC'];
+  let events = 0; let exceptional = 0; let scenarios = 0;
+  for (let n = 0; n < 700; n++) {
+    const deviceTz = tzs[Math.floor(rnd() * tzs.length)];
+    const nowMs = Date.parse('2026-12-20T00:00:00Z') + Math.floor(rnd() * 5 * 86_400_000) - 2 * 86_400_000;
+    const todayD = dateIn(nowMs, deviceTz);
+    const hasPeriod = rnd() < 0.7;
+    const sOff = Math.floor(rnd() * 120) - 60; const len = 1 + Math.floor(rnd() * 150);
+    const trip = hasPeriod ? { id: 1, name: 'T', startDate: dayAdd(todayD, sOff), endDate: dayAdd(todayD, sOff + len - 1) } : { id: 1, name: 'T' };
+    const evs = [];
+    for (let i = 0; i < 1 + Math.floor(rnd() * 8); i++) {
+      // 半分は今日の前後2日（別の時刻帯で入れた予定の日付が、今日の前後でずれる所）、半分は広く
+      const date = dayAdd(todayD, rnd() < 0.5 ? Math.floor(rnd() * 5) - 2 : Math.floor(rnd() * 160) - 80);
+      const hh = String(Math.floor(rnd() * 24)).padStart(2, '0');
+      evs.push(mkEvent(i + 1, { startsLocal: `${date}T${hh}:${rnd() < 0.5 ? '00' : '30'}`, tz: tzs[Math.floor(rnd() * tzs.length)] }));
+    }
+    const r = watch({ state: stateOf({ events: evs }), trip, tz: deviceTz, now: new Date(nowMs) });
+    const dset = new Set(daysOf(r));
+    scenarios++;
+    for (const e of r.snapshot.events) {
+      events++;
+      if (dset.has(e.dateLocal)) continue;
+      exceptional++;
+      const deviceDate = dateIn(Date.parse(e.startsAt), deviceTz);
+      assert.ok(dset.has(deviceDate), `${n}：${e.id} dateLocal ${e.dateLocal} は days に無く、端末の日付 ${deviceDate} も無い`);
+    }
+  }
+  t.diagnostic(`乱択 ${scenarios} 件・予定 ${events} 件のうち dateLocal が days に無い物 ${exceptional} 件：全部、startsAt の端末の日付が days に在る`);
+  assert.ok(events > 1500 && exceptional > 5, `${events} / ${exceptional}`);
+  // 具体例：LA の 12-20 20:00 の便・今日が Tokyo の 12-21。dateLocal 12-20 は days に無く、端末の日付 12-21 が days に在る
+  const trip = { id: 1, name: 'T', startDate: '2026-10-01', endDate: '2027-03-31' };
+  const r = watch({ state: stateOf({ events: [mkEvent(1, { startsLocal: '2026-12-20T20:00', tz: 'America/Los_Angeles' })] }), trip, tz: 'Asia/Tokyo', now: new Date('2026-12-21T03:00:00Z') });
+  assert.equal(r.snapshot.events.length, 1);
+  assert.equal(r.snapshot.events[0].dateLocal, '2026-12-20');
+  assert.ok(!daysOf(r).includes('2026-12-20'), '予定の日付（12-20）は期間の中だが、窓（今日 12-21 から60日）の外。端末の日付 12-21 の側で入る');
+  assert.ok(daysOf(r).includes('2026-12-21'));
+});
+
+// ─── 14. AW-01d 小-7：試験の穴 8 件のうち射影の側（W11・W12・W13・W16・A05） ───────────────────────────────
+
+test('AW-01d 穴 W11・W12・W13：200件を超える時の「今日以降を先に・足りない分は今日より前の新しい方から」は、開始の時刻（今日の始まりちょうど・同じ日付でも前の時刻・今の時刻ではない）で決まる', () => {
+  // 端末 Tokyo・今日 12-20（Tokyo の今日の始まり＝ UTC 12-19 15:00）。Kiritimati（UTC+14）の 12-20 05:00 は、ちょうど今日の始まり
+  const trip = { id: 1, name: 'T', startDate: '2026-12-15', endDate: '2027-01-19' };
+  const future = Array.from({ length: APPLE_COMPANION.watchMaxEvents - 2 }, (_, i) => mkEvent(10 + i, { startsLocal: '2026-12-21T10:00', tz: 'Asia/Tokyo' }));
+  const A = mkEvent(1, { startsLocal: '2026-12-20T05:00', tz: 'Pacific/Kiritimati' });  // 開始＝今日の始まりちょうど（今日以降）
+  const B = mkEvent(2, { startsLocal: '2026-12-20T04:00', tz: 'Pacific/Kiritimati' });  // 日付は今日だが、開始は今日の始まりの1時間前（今日より前）
+  const C = mkEvent(3, { startsLocal: '2026-12-19T10:00', tz: 'Asia/Tokyo' });          // 昨日（今日より前で、B より古い）
+  const r = watch({ state: stateOf({ events: [...future, A, B, C] }), trip, tz: 'Asia/Tokyo', now: NOW_D, limits: { watchMaxBytes: BIG }, categoryLabel: undefined });
+  const ids = r.snapshot.events.map((e) => e.id);
+  assert.equal(ids.length, APPLE_COMPANION.watchMaxEvents);
+  assert.equal(r.snapshot.totals.events, APPLE_COMPANION.watchMaxEvents + 1);
+  assert.ok(ids.includes('e1'), '今日の始まりちょうどの予定（A）は「今日以降」');
+  assert.ok(ids.includes('e2'), '日付が今日でも開始が今日の始まりより前の予定（B）は「今日より前」の側で、足りない1件に選ばれる（C より新しい）');
+  assert.ok(!ids.includes('e3'), '足りない分は今日より前の新しい方から：C は落ちる');
+  assert.equal(new Set(ids).size, ids.length, '同じ予定が2回入らない');
+  assert.deepEqual(ids.slice(0, 2), ['e2', 'e1'], '開始の順（B → A → 先の予定）');
+});
+
+test('AW-01d 穴 W16：ウィジェットの大きさの削り（段1）は、今日の始まりちょうどの予定を捨てない', () => {
+  const trip = { id: 1, name: 'T', startDate: '2026-12-15', endDate: '2027-01-19' };
+  const A = mkEvent(1, { startsLocal: '2026-12-20T05:00', tz: 'Pacific/Kiritimati', title: 'a'.repeat(60) }); // Tokyo の今日の始まりちょうど
+  const ws = stateOf({ events: [A], listItems: Array.from({ length: 10 }, (_, i) => mkItem(i, 'packing', { id: uid(4000 + i), title: '持ち物の名前です'.repeat(3) })) });
+  const wfull = P.buildAppleWidgetSnapshot(realIn(ws, { trip, tz: 'Asia/Tokyo', now: NOW_D, limits: { widgetMaxBytes: BIG } })).snapshot;
+  assert.deepEqual(wfull.events.map((e) => e.id), ['e1'], '今日の始まりちょうどの予定は、ウィジェットの予定（今日以降）に入る');
+  const wr = P.buildAppleWidgetSnapshot(realIn(ws, { trip, tz: 'Asia/Tokyo', now: NOW_D, limits: { widgetMaxBytes: bytes(wfull) - 1 } }));
+  assert.equal(wr.write, true);
+  assert.deepEqual(wr.snapshot.events.map((e) => e.id), ['e1'], '予定は残し、先に削るのは持ち物');
+  assert.ok(wr.snapshot.packing.items.length < 10);
+  assert.equal(wr.snapshot.trimmed.events, false);
+});
+
+test('AW-01d 穴 A05：ack を見る行数の上限は 1000 行（後ろから数えて 1000 行目は見る・1001 行目は見ない）。定数の値も固定する', () => {
+  assert.equal(APPLE_COMPANION.watchAckScanMax, 1000);
+  const rows = Array.from({ length: 1500 }, () => ({ opId: '!!', result: 'applied' })); // 形の合わない行が続く
+  rows[500] = { opId: 'edge-1000th', result: 'applied' }; // 後ろから数えて 1000 行目
+  rows[499] = { opId: 'edge-1001st', result: 'applied' };
+  for (const kind of [watch, (o) => watch({ ...o, access: 'upsell' })]) {
+    assert.deepEqual(kind({ ack: rows }).snapshot.ack.map((a) => a.opId), ['edge-1000th']);
+  }
+});
+
+test('AW-01d 中-1：窓を集合にしても、大きさの釣り合い（60/300/300/20）は悪くならない', () => {
+  const sn = realWatch(realistic(60, 300, 300, 20, 8, 30)).snapshot;
+  assert.deepEqual([sn.packing.length, sn.shopping.length, sn.events.length, sn.reminders.length], [279, 279, 60, 20], '以前（38248db・de17ecb）と同じ：持ち物・買い物 279 件ずつ・予定 60・リマインダー 20');
+  assert.ok(bytes(sn) <= APPLE_COMPANION.watchMaxBytes);
+});
+
+// ─── 15. AW-01d：変異で見つけた穴（リストごとの件数・期間の向き・分類の空・ヴィラーマの範囲） ─────────────────────
+
+test('AW-01d 中-2：未チェックの件数は持ち物と買い物で別の鍵。それぞれのリストの件数だけを渡す（合計・取り違えを渡さない）', () => {
+  const items = [
+    ...Array.from({ length: 4 }, (_, i) => mkItem(i, 'packing')),
+    ...Array.from({ length: 2 }, (_, i) => mkItem(10 + i, 'packing', { checked: true, checkedAt: '2026-12-20T00:00:00Z' })),
+    ...Array.from({ length: 7 }, (_, i) => mkItem(20 + i, 'shopping')),
+  ];
+  const state = stateOf({ listItems: items });
+  assert.ok(!P.LABEL_KEYS.includes('list.uncheckedCount'));
+  assert.ok(P.LABEL_KEYS.includes('list.packing.unchecked') && P.LABEL_KEYS.includes('list.shopping.unchecked'));
+  for (const [kind, fn] of [['widget', P.buildAppleWidgetSnapshot], ['watch', P.buildWatchContext]]) {
+    const seen = {};
+    const labels = (key, params) => { seen[key] = params; return key; };
+    const r = fn(input({ state, labels }));
+    assert.equal(r.write, true, kind);
+    assert.deepEqual(seen['list.packing.unchecked'], { count: 4 }, `${kind}：持ち物だけ`);
+    assert.deepEqual(seen['list.shopping.unchecked'], { count: 7 }, `${kind}：買い物だけ（合計 11 ではない）`);
+    assert.equal(r.snapshot.labels['list.packing.unchecked'], 'list.packing.unchecked');
+    assert.equal(r.snapshot.labels['list.shopping.unchecked'], 'list.shopping.unchecked');
+    assert.ok(P.allowedLabelKeys(kind, false).includes('list.shopping.unchecked'));
+  }
+});
+
+test('AW-01d 中-2：locked の labels に許す鍵は、見出し・案内・「一部だけ表示」だけ（件数の鍵は入らない）', () => {
+  for (const reason of ['hidden', 'upsell', 'read_only', 'expired', 'nosnap', 'newer']) {
+    for (const kind of ['widget', 'watch']) {
+      const allowed = P.allowedLabelKeys(kind, true, reason);
+      assert.ok(!allowed.includes('list.packing.unchecked') && !allowed.includes('list.shopping.unchecked'), `${kind} ${reason}`);
+      assert.ok(allowed.length <= 3 + 4, `${kind} ${reason}：${allowed.join()}`);
+    }
+  }
+});
+
+test('AW-01d 中-1：向きの逆の期間（開始が終了より後）は期間なしとして扱う（旅行の日を作らない）', () => {
+  const ev = [evAt(1, '2026-12-22'), evAt(2, '2026-12-24')];
+  const w = (trip) => watch({ state: stateOf({ events: ev }), trip, tz: 'Asia/Tokyo', now: NOW_D });
+  const base = w({ id: 1, name: 'T', startDate: null, endDate: null });
+  const rev = w({ id: 1, name: 'T', startDate: '2026-12-28', endDate: '2026-12-18' });
+  assert.deepEqual(daysOf(rev), daysOf(base), '期間なしと同じ窓');
+  assert.deepEqual(daysOf(rev), ['2026-12-22', '2026-12-24']);
+});
+
+test('AW-01d 小-2：分類の訳が空の文字を返したら、分類はキーの名前（空にしない）', () => {
+  const state = stateOf({ listItems: [mkItem(1, 'packing', { category: 'electronics' })] });
+  for (const bad of ['', undefined, null, 5]) {
+    const r = watch({ state, categoryLabel: () => bad }).snapshot;
+    assert.equal(r.packing[0].category, 'electronics', String(bad));
+  }
+  assert.equal(watch({ state, categoryLabel: () => 'X' }).snapshot.packing[0].category, 'X');
+});
+
+test('AW-01d 小-5：ヴィラーマの直後が U+0DFF（範囲の上端）の時も、連なりとして途中で切らない', () => {
+  for (const v of [0x094d, 0x09cd, 0x0a4d, 0x0acd, 0x0b4d, 0x0c4d, 0x0ccd, 0x0d4d].map((c) => String.fromCodePoint(c))) {
+    const out = P.clipChars('ab' + 'क' + v + '෿' + 'x', 4);
+    assert.ok(!out.endsWith(v), `U+${v.codePointAt(0).toString(16)} の直後の U+0DFF で切らない：${JSON.stringify(out)}`);
+  }
 });

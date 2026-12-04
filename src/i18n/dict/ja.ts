@@ -1601,8 +1601,8 @@ export const ja = {
   'proplus.companion.emptyPacking': '持ち物はまだありません',
   'proplus.companion.emptyShopping': '買い物はまだありません',
   'proplus.companion.uncheckedCount': '未チェック {count}',
-  'proplus.companion.lockedUpsell': 'Pro+ で使えます',
-  'proplus.companion.lockedExpired': 'アプリで Pro+ のデータを見られます',
+  'proplus.companion.lockedUpsell': 'Pro+で使えます',
+  'proplus.companion.lockedExpired': 'アプリでPro+のデータを見られます',
   'proplus.companion.partial': '一部だけ表示',
   'apple.inMinutes': 'あと{count}分',
   'apple.inHoursMinutes': 'あと{h}時間{m}分',
@@ -1611,7 +1611,7 @@ export const ja = {
   'apple.newerVersion': 'アプリを更新してください',
   'apple.tripPrep': '旅行の準備',
   'apple.lastSync': '最終同期 {time}',
-  'apple.editInApp': 'iPhone のアプリで編集',
+  'apple.editInApp': 'iPhoneのアプリで編集',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;

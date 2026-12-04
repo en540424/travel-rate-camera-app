@@ -1599,7 +1599,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.companion.emptyEvents': 'Hôm nay không có sự kiện',
   'proplus.companion.emptyPacking': 'Chưa có đồ mang theo',
   'proplus.companion.emptyShopping': 'Chưa có mục mua sắm',
-  'proplus.companion.uncheckedCount': '{count} chưa chọn',
+  'proplus.companion.uncheckedCount': '{count} chưa đánh dấu',
   'proplus.companion.lockedUpsell': 'Có trong Pro+',
   'proplus.companion.lockedExpired': 'Mở ứng dụng để xem dữ liệu Pro+',
   'proplus.companion.partial': 'Chỉ hiển thị một phần',
