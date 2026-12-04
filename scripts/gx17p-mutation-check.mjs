@@ -79,7 +79,19 @@ const MUTANTS = [
   { id: 'P-40 core ⑤ の zh-Hant の簡体字の検査を外す', op: 'edit', file: CORE, find: "if (lang === 'zh-Hant') {", replace: "if (false) {" },
 ];
 
-const WIRING = [];
+const CONFIG = 'app.config.js';
+// 配線（expo.locales）：commit ② で足した試験（permission-strings-wiring.test.mjs）が止める
+const WIRING = [
+  { id: 'W-01 配線：app.json から fr の行を消す', op: 'edit', file: APP, find: '      "fr": "./locales/ios/fr.json",\n', replace: '' },
+  { id: 'W-02 配線：de の参照先のパスを間違える', op: 'edit', file: APP, find: '"de": "./locales/ios/de.json"', replace: '"de": "./locales/de.json"' },
+  { id: 'W-03 配線：pt が id のファイルを指す（取り違え）', op: 'edit', file: APP, find: '"pt": "./locales/ios/pt.json"', replace: '"pt": "./locales/ios/id.json"' },
+  { id: 'W-04 配線：13言語以外（ru）を足す', op: 'edit', file: APP, find: '      "it": "./locales/ios/it.json"\n', replace: '      "it": "./locales/ios/it.json",\n      "ru": "./locales/ios/ru.json"\n' },
+  { id: 'W-05 配線：locales のキーの名前を変える（Expo が読まない）', op: 'edit', file: APP, find: '"locales": {', replace: '"localesX": {' },
+  { id: 'W-06 配線：開発専用アプリの設定（app.config.js）が locales を落とす', op: 'edit', file: CONFIG, find: '  return {\n    ...config,\n    scheme: variant.scheme,', replace: '  return {\n    scheme: variant.scheme,' },
+  { id: 'W-07 配線：言語メニューの設定（app.config.js）が locales を落とす', op: 'edit', file: CONFIG, find: 'return { ...config, plugins };', replace: 'return { plugins };' },
+  { id: 'W-08 配線：ko の文のファイルの最上位に ios の外のキー（Android へ漏れる）', op: 'edit', file: L('ko'), find: '{\n  "ios": {', replace: '{\n  "NSCameraUsageDescription": "x",\n  "ios": {' },
+  { id: 'W-09 配線：ja の文のファイルの ios を android に変える（iOS に何も出ない）', op: 'edit', file: L('ja'), find: '"ios": {', replace: '"android": {' },
+];
 MUTANTS.push(...WIRING);
 
 function runTests() {
@@ -101,12 +113,16 @@ for (const m of MUTANTS) {
   let restore = () => {};
   if (m.op === 'edit') {
     const original = fs.readFileSync(file, 'utf8');
-    const count = original.split(m.find).length - 1;
+    // 作業ツリーの改行が CRLF のファイル（app.json など）は、find・replace の \n を CRLF にして当てる
+    const crlf = original.includes('\r\n');
+    const find = crlf ? m.find.replace(/\n/g, '\r\n') : m.find;
+    const replace = crlf ? m.replace.replace(/\n/g, '\r\n') : m.replace;
+    const count = original.split(find).length - 1;
     if (count !== 1) {
       console.error(`変異「${m.id}」の find が ${count} か所（1か所でなければ当てられない）`);
       process.exit(3);
     }
-    fs.writeFileSync(file, original.replace(m.find, () => m.replace));
+    fs.writeFileSync(file, original.replace(find, () => replace));
     restore = () => {
       fs.writeFileSync(file, original);
       if (fs.readFileSync(file, 'utf8') !== original) throw new Error(`${m.file} を元へ戻せなかった`);

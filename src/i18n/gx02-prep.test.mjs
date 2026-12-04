@@ -74,8 +74,9 @@ test('GX-02 のネイティブ（2026-12-01）：iOS の言語のメニューは
   // app.json（本番・preview の土台）は plugin を足すだけで設定なし＝Build 9 と同じく iOS の対応言語を宣言しない
   ok(app.plugins.includes('expo-localization'), 'expo-localization の plugin（設定なし）');
   equal(app.ios.infoPlist.CFBundleLocalizations, undefined);
-  // 権限の説明文・アプリ名の他言語（`locales`）は訳の確認（H-GX07）とアプリ名（Human）の後。今は ja の説明文だけ
-  equal(app.locales, undefined, 'locales はまだ入れない');
+  // 権限の説明文の他言語は `locales`（13言語 → locales/ios/<言語>.json）で入れる（GX-17p・2026-12-04。中身と配線の検査は permission-strings*.test.mjs）。
+  // アプリ名（CFBundleDisplayName）の他言語は入れない（T49＝Human）。Build に入れる時期（訳の確認 H-X08・多言語の画面の公開との順）は Human が決める（H-GX17p-3）
+  deepEqual(app.locales, Object.fromEntries(C.APP_LANGUAGES.map((l) => [l, `./locales/ios/${l}.json`])), 'locales は13言語の権限の文のファイルだけ');
   equal(app.ios.infoPlist.CFBundleAllowMixedLocalizations, undefined);
   equal(app.ios.bundleIdentifier, 'com.estep.travelratecamera', 'Bundle ID は変えない');
   // eas.json：development だけが言語のメニューの印を持つ（production・preview・Pro+ の検証用は持たない）

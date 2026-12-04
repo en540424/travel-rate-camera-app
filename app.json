@@ -6,6 +6,21 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "travelratecameraapp",
+    "locales": {
+      "ja": "./locales/ios/ja.json",
+      "en": "./locales/ios/en.json",
+      "ko": "./locales/ios/ko.json",
+      "zh-Hans": "./locales/ios/zh-Hans.json",
+      "zh-Hant": "./locales/ios/zh-Hant.json",
+      "th": "./locales/ios/th.json",
+      "es": "./locales/ios/es.json",
+      "fr": "./locales/ios/fr.json",
+      "de": "./locales/ios/de.json",
+      "pt": "./locales/ios/pt.json",
+      "id": "./locales/ios/id.json",
+      "vi": "./locales/ios/vi.json",
+      "it": "./locales/ios/it.json"
+    },
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.estep.travelratecamera",
