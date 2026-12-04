@@ -1135,7 +1135,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.schedule.target': 'Événement sélectionné',
   'proplus.schedule.openMap': 'Voir sur la carte',
   'proplus.schedule.openMap.a11y': 'Voir {name} sur la carte',
-  'proplus.place.events.title': { one: '{count} événement à ce lieu', other: '{count} événements à ce lieu' },
+  'proplus.place.events.title': { one: '{count} événement dans ce lieu', other: '{count} événements dans ce lieu' },
   'proplus.place.events.more': { one: '{count} de plus', other: '{count} de plus' },
   'aiTranslate.dev.mock': 'Fonctionne sur un relais fictif de développement. La traduction n’est qu’une copie de votre saisie, pas une vraie traduction (sans réseau, sans frais).',
   'aiTranslate.consent.title': 'Avant d’utiliser la traduction par IA',

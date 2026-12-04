@@ -8,7 +8,7 @@
 import { Component, type ComponentType, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 
-import { regionForPoints } from '@/lib/proplus/places-core';
+import { initialMapRegion } from '@/lib/proplus/places-core';
 import { color } from '@/theme/tokens';
 
 // 代替表示は拡張子の無い共通のファイルから（`./map-canvas` は iOS では自分自身に解決される＝PP-Q1）
@@ -45,7 +45,7 @@ class MapErrorBoundary extends Component<{ fallback: ReactNode; children: ReactN
 }
 
 export function MapCanvas(props: MapCanvasProps) {
-  const { pins, here, selectedId, onSelect, onDeselect, height = 280, onLongPress, draftPin, focus } = props;
+  const { pins, here, selectedId, onSelect, onDeselect, height = 280, onLongPress, draftPin, focus, center } = props;
   const m = loadMaps();
   if (!m) return <FallbackCanvas {...props} />;
   const MapView = m.default;
@@ -53,12 +53,13 @@ export function MapCanvas(props: MapCanvasProps) {
   const points = pins.map((p) => ({ lat: p.lat, lng: p.lng }));
   if (here) points.push({ lat: here.lat, lng: here.lng });
   if (focus) points.push({ lat: focus.lat, lng: focus.lng });
-  const region = regionForPoints(points) ?? { latitude: 35.6812, longitude: 139.7671, latitudeDelta: 0.2, longitudeDelta: 0.2 };
+  // 場所の指定で開いた時（center）は、その点のまわりの狭い範囲。無ければ今までと同じ（全部のピンが入る範囲）
+  const region = initialMapRegion(points, center);
   return (
     <MapErrorBoundary fallback={<FallbackCanvas {...props} />}>
     <MapView
       // 「現在地」を取り直したら表示範囲を作り直す（initialRegionは初回しか効かないため）
-      key={here ? `${here.lat.toFixed(4)},${here.lng.toFixed(4)}` : 'no-here'}
+      key={`${here ? `${here.lat.toFixed(4)},${here.lng.toFixed(4)}` : 'no-here'}|${center ? `${center.lat.toFixed(5)},${center.lng.toFixed(5)}` : 'no-center'}`}
       style={[styles.map, { height }]}
       initialRegion={region}
       showsUserLocation={here != null}

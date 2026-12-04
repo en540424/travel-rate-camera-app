@@ -1136,7 +1136,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.schedule.openMap': 'Ver no mapa',
   'proplus.schedule.openMap.a11y': 'Ver {name} no mapa',
   'proplus.place.events.title': { one: '{count} evento neste local', other: '{count} eventos neste local' },
-  'proplus.place.events.more': { one: '{count} a mais', other: '{count} a mais' },
+  'proplus.place.events.more': { one: 'mais {count}', other: 'mais {count}' },
   'aiTranslate.dev.mock': 'Funcionando com uma retransmissão simulada de desenvolvimento. A tradução é apenas uma cópia do que você digitou, não uma tradução de verdade (sem conexão e sem cobrança).',
   'aiTranslate.consent.title': 'Antes de usar a tradução por IA',
   'aiTranslate.consent.body': 'Na tradução por IA, o texto que você digita é enviado, pelo servidor de retransmissão de {app}, para a IA da Anthropic (Claude), que o traduz. O servidor de retransmissão não guarda o texto nem a tradução. Para controlar o número de usos e verificar usos indevidos, também é enviado um código de usuário que não contém nome nem contato. Na Anthropic, os dados podem ser retidos por um período limitado para investigar usos indevidos, mas não são usados para treinar a IA.\nA tradução é feita por IA, então pode conter erros. Para coisas importantes, como alergias, remédios e preços, confirme com o atendente da loja ou pelas indicações no local.\nSe você tem menos de 18 anos, leia estas informações junto com um responsável antes de usar.\nA voz em tempo real está em preparação. Quando ela ficar disponível, avisaremos de novo para onde os dados são enviados.\nA tradução comum (aba Traduzir) funciona no aparelho e não envia nada.',

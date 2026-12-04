@@ -7,9 +7,12 @@
  * 検査・日の並び・選びの決めは `lib/proplus/schedule-nav-core.ts`（`buildScheduleView`）がすべて行い、この画面は返った値を描くだけ。
  * 門（`navGate`）が閉じている時（Pro+ でない・読み込みが止まっている）は、日の並び・リンクの反映・目立たせる印・導線を出さない（案内の部品は今のまま）。
  * 行き先（予定の編集・地図）は core が組んだ値を `router.push(internalHref(…))` へ渡すだけ。
+ * 最初の日：今日に予定が 1 件以上ある時だけ今日。無ければ「すべて」（旅行中でも今までと同じ一覧）。外から `date`・`event` を指定された時はその日。
+ *
+ * 直していない点（Human が実機で見て決める。TEST_CHECKLIST #146）：予定 ↔ 地図の行き来は `router.push` で積むので、行き来するほど同じ画面が重なり、戻るの回数が増える。
  */
-import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { AccessNotice, Chip, joinSubParts, LinkRow, Notice, pp, StepButton } from '@/components/proplus/proplus-ui';
@@ -24,9 +27,9 @@ import { REGION_FORMAT } from '@/i18n/region-format';
 import { formatEventTimeLocal } from '@/utils/locale-date-core';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
-import { eventLastTz, eventTripRange } from '@/lib/proplus/events-screen-core';
+import { eventTripRange } from '@/lib/proplus/events-screen-core';
 import {
-  buildScheduleView, formatDayLabel, navGate, paramKey, placeMapHref, todayInTimeZone, type DaySelection,
+  buildScheduleView, formatDayLabel, navGate, paramKey, placeMapHref, todayInTimeZone, tripTimeZone, type DaySelection,
 } from '@/lib/proplus/schedule-nav-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
 import { eventKindLabel, findOverlaps, groupEventsByDay, timeZoneNote } from '@/lib/proplus/trip-events-core';
@@ -46,8 +49,10 @@ export default function ScheduleScreen() {
   const placeName = (id: string | null) => (id ? data.places.find((p) => p.id === id && p.deletedAt === null)?.name ?? null : null);
   const tz = deviceTimeZone();
 
-  // 日の切り替え：門 → 検査 → 日の並び・選び（すべて core）。「今日」は旅行の時刻帯（この旅行の最後の予定の時刻帯 → 端末）。開いた時の時刻は最初の1回だけ読む
-  const [openedAtMs] = useState(() => Date.now());
+  // 日の切り替え：門 → 検査 → 日の並び・選び（すべて core）。「今日」は旅行の時刻帯（今に一番近い予定の時刻帯 → 端末）。
+  // 時計は開いた時と、画面に戻って来た時（`useFocusEffect`）だけ読む（タイマーは使わない）。利用者が自分で選んだ日（`picked`）は、時計が変わっても変えない
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useFocusEffect(useCallback(() => { setNowMs(Date.now()); }, []));
   const gate = navGate(access, blockedReason);
   const key = paramKey(params.date, params.event);
   const [picked, setPicked] = useState<{ key: string; selection: DaySelection } | null>(null);
@@ -59,7 +64,7 @@ export default function ScheduleScreen() {
     range: activeTrip ? eventTripRange({ formTripId: activeTrip.id, activeTrip }) ?? null : null,
     rawDate: params.date,
     rawEvent: params.event,
-    today: activeTrip ? todayInTimeZone(openedAtMs, eventLastTz(data.events, activeTrip.id) ?? tz) : null,
+    today: activeTrip ? todayInTimeZone(nowMs, tripTimeZone({ events: data.events, tripId: activeTrip.id, nowMs, deviceTz: tz })) : null,
     picked: picked !== null && picked.key === key ? picked.selection : null,
   });
 

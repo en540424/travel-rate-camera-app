@@ -171,30 +171,36 @@ test('日の並び：60 日まで日程を並べる。61 日以上の旅行は�
 
 // ─── 最初に選ぶ日 ─────────────────────────────────────────────────────────────────
 
-test('最初に選ぶ日の表：予定の日 → date → 今日 → すべて（並びに無い日は飛ばす）', () => {
+test('最初に選ぶ日の表：予定の日 → date → 今日（今日に予定がある時だけ）→ すべて（並びに無い日は飛ばす）', () => {
   const L = ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'];
   const day = (d) => ({ kind: 'day', date: d });
   const ALL = { kind: 'all' };
+  const EV = ['2026-12-03', '2026-12-04']; // 予定のある日（12/2・12/5 は日程だけで予定が無い）
   const rows = [
-    // [eventDay, dateParam, today, 期待]
-    [null, null, null, ALL],
-    [null, null, '2026-12-04', day('2026-12-04')],
-    [null, '2026-12-03', '2026-12-04', day('2026-12-03')],
-    ['2026-12-05', '2026-12-03', '2026-12-04', day('2026-12-05')],
-    ['2026-12-05', null, '2026-12-04', day('2026-12-05')],
-    [null, '2026-12-09', '2026-12-04', day('2026-12-04')], // date が並びに無い → 今日
-    [null, '2026-12-09', '2026-12-10', ALL], // 今日も並びに無い
-    ['2026-12-09', '2026-12-03', null, day('2026-12-03')], // 予定の日が並びに無い → date
-    ['2026-12-09', '2026-12-08', '2026-12-10', ALL],
-    [null, null, '2026-12-01', ALL],
-    [null, '2026-12-02', null, day('2026-12-02')],
-    [null, null, '2026-12-05', day('2026-12-05')],
+    // [eventDay, dateParam, today, 予定のある日, 期待]
+    [null, null, null, EV, ALL],
+    [null, null, '2026-12-04', EV, day('2026-12-04')], // 今日に予定がある → 今日
+    [null, null, '2026-12-05', EV, ALL], // 今日は日程の中だが予定が無い → すべて（検品者の再現）
+    [null, null, '2026-12-02', EV, ALL],
+    [null, null, '2026-12-05', [], ALL],
+    [null, '2026-12-03', '2026-12-04', EV, day('2026-12-03')],
+    [null, '2026-12-05', '2026-12-04', EV, day('2026-12-05')], // date の日に予定が無くても、外から指定された日は見せる
+    ['2026-12-05', '2026-12-03', '2026-12-04', EV, day('2026-12-05')],
+    ['2026-12-03', null, '2026-12-04', EV, day('2026-12-03')],
+    [null, '2026-12-09', '2026-12-04', EV, day('2026-12-04')], // date が並びに無い → 今日（予定がある）
+    [null, '2026-12-09', '2026-12-05', EV, ALL], // date が並びに無い・今日に予定が無い
+    [null, '2026-12-09', '2026-12-10', EV, ALL], // 今日も並びに無い
+    ['2026-12-09', '2026-12-03', null, EV, day('2026-12-03')], // 予定の日が並びに無い → date
+    ['2026-12-09', '2026-12-08', '2026-12-10', EV, ALL],
+    [null, null, '2026-12-01', EV, ALL],
+    [null, '2026-12-02', null, EV, day('2026-12-02')],
+    [null, null, '2026-12-04', ['2026-12-04'], day('2026-12-04')],
   ];
-  for (const [eventDay, dateParam, today, want] of rows) {
-    assert.deepEqual(N.initialSelection({ dayList: L, eventDay, dateParam, today }), want, JSON.stringify([eventDay, dateParam, today]));
+  for (const [eventDay, dateParam, today, eventDays, want] of rows) {
+    assert.deepEqual(N.initialSelection({ dayList: L, eventDay, dateParam, today, eventDays }), want, JSON.stringify([eventDay, dateParam, today, eventDays]));
   }
   // 並びが空なら、何があっても「すべて」
-  assert.deepEqual(N.initialSelection({ dayList: [], eventDay: '2026-12-03', dateParam: '2026-12-03', today: '2026-12-03' }), ALL);
+  assert.deepEqual(N.initialSelection({ dayList: [], eventDay: '2026-12-03', dateParam: '2026-12-03', today: '2026-12-03', eventDays: ['2026-12-03'] }), ALL);
 });
 
 // ─── 前の日・次の日 ───────────────────────────────────────────────────────────────
@@ -307,8 +313,12 @@ test('date・event・今日の反映：event を優先・date は並びに在る
   assert.equal(d1.emptyDay, '2026-12-04');
   assert.equal(d1.targetEventId, null);
   // 今日
-  assert.deepEqual(N.buildScheduleView(baseArgs({ today: '2026-12-06' })).selection, day('2026-12-06'));
+  assert.deepEqual(N.buildScheduleView(baseArgs({ today: '2026-12-05' })).selection, day('2026-12-05'), '今日に予定がある');
+  assert.deepEqual(N.buildScheduleView(baseArgs({ today: '2026-12-06' })).selection, { kind: 'all' }, '今日は日程の中だが予定が無い＝すべて');
+  assert.deepEqual(N.buildScheduleView(baseArgs({ today: '2026-12-04' })).selection, { kind: 'all' }, '今日に予定が無い（消された予定だけ）');
   assert.deepEqual(N.buildScheduleView(baseArgs({ today: '2027-06-01' })).selection, { kind: 'all' });
+  // 今日に予定が無くても、外から指定された date の日は見せる
+  assert.deepEqual(N.buildScheduleView(baseArgs({ today: '2026-12-06', rawDate: '2026-12-02' })).selection, day('2026-12-02'));
   // 不正：指定なしと同じ（今日があれば今日）
   const none = N.buildScheduleView(baseArgs({ today: '2026-12-03' }));
   for (const [rawDate, rawEvent] of [['2026-13-01', undefined], [['2026-12-05'], undefined], [undefined, 'zzz'], [undefined, 'x7'], [undefined, 'dead'], [undefined, ' c'], [undefined, 'C'], [undefined, ['c']], ['2026-12-05\n', 'c ']]) {
@@ -476,7 +486,7 @@ test('静的：schedule-nav-core は時計・端末の時刻帯・日付の書�
     './proplus-access-core:ProPlusAccess,canViewProPlusData',
     './proplus-projection-core:localDateIn',
     './proplus-v2-core:isLive',
-    './trip-events-core:EventDay,TripEvent,isValidTimeZone',
+    './trip-events-core:EventDay,TripEvent,groupEventsByDay,isValidTimeZone,localToDate',
     '@/i18n/weekday-keys:WEEKDAY_SHORT_KEYS',
     '@/i18n:TypedTranslator',
   ].map((s) => { const [m, n] = s.split(':'); return `${m}:${n.split(',').sort().join(',')}`; }).sort());
@@ -501,7 +511,9 @@ test('端末の時刻帯（TZ）を 4 つに変えた別プロセスで、日の
     for (const s of ['2026-12-03', '2026-02-30', '1969-12-31', ' 2026-12-03']) out.push(N.parseDateParam(s));
     out.push(N.scheduleDayList([], { startDate: '2026-12-30', endDate: '2027-01-02' }));
     const L = ['2026-12-02', '2026-12-03', '2026-12-05'];
-    out.push(N.initialSelection({ dayList: L, eventDay: null, dateParam: null, today: '2026-12-03' }));
+    out.push(N.initialSelection({ dayList: L, eventDay: null, dateParam: null, today: '2026-12-03', eventDays: ['2026-12-03'] }));
+    const mk = (id, startsLocal, tz) => ({ id, tripId: 1, kind: 'other', title: id, startsLocal, endsLocal: null, tz, allDay: false, placeId: null, memo: '', createdAt: '', updatedAt: '', deletedAt: null });
+    for (const ms of instants) out.push(N.tripTimeZone({ events: [mk('a', '2026-12-03T20:00', 'America/New_York'), mk('b', '2026-12-04T10:00', 'Asia/Tokyo'), mk('c', '2026-03-08T01:30', 'Europe/Paris')], tripId: 1, nowMs: ms, deviceTz: 'Pacific/Auckland' }));
     out.push(N.stepSelection(L, { kind: 'day', date: '2026-12-03' }, 1));
     process.stdout.write(JSON.stringify(out));
   `;
@@ -511,4 +523,126 @@ test('端末の時刻帯（TZ）を 4 つに変えた別プロセスで、日の
   }
   assert.ok(results[0].length > 100);
   for (const r of results) assert.equal(r, results[0]);
+});
+
+// ─── 今日を決める時刻帯（今に一番近い予定） ──────────────────────────────────────────
+
+test('今日の時刻帯：今の時刻に一番近い予定（開始で比べる・同じなら id の小さい方）の時刻帯。予定が無い・時刻帯が不正・別の旅行・消された予定は端末。投げない', () => {
+  const NY = 'America/New_York';
+  const dev = 'Asia/Tokyo';
+  const run = (events, nowMs, tripId = 1, deviceTz = dev) => N.tripTimeZone({ events, tripId, nowMs, deviceTz });
+  const now = Date.parse('2026-12-04T01:30:00Z'); // NY 12/3 20:30
+  const near = ev('2026-12-03', '20:00', { id: 'near', tz: NY }); // NY 12/3 20:00 = 01:00Z（30 分前）
+  const far = ev('2026-12-20', '10:00', { id: 'far', tz: 'Europe/Paris' });
+  const later = ev('2026-12-04', '11:00', { id: 'later', tz: 'Pacific/Auckland' });
+  // 作った順（配列の位置）に依らない：最後の予定でも最初の予定でもなく、一番近い予定
+  for (const order of [[near, far, later], [far, later, near], [later, near, far], [far, near, later]]) assert.equal(run(order, now), NY);
+  assert.equal(run([far], now), 'Europe/Paris', '予定が 1 件ならその時刻帯');
+  // 距離が同じ（今の前後 30 分）→ id の小さい方
+  const before = ev('2026-12-03', '20:00', { id: 'b', tz: NY });
+  const after = ev('2026-12-04', '11:00', { id: 'a', tz: 'Asia/Tokyo' }); // 東京 11:00 = 02:00Z。now の 30 分後（before は 30 分前）
+  assert.equal(run([before, after], now), 'Asia/Tokyo', 'id の小さい方（a）');
+  assert.equal(run([after, before], now), 'Asia/Tokyo');
+  const before2 = { ...before, id: '0' };
+  assert.equal(run([after, before2], now), NY, 'id の小さい方（0）');
+  // 予定が無い・旅行が無い・別の旅行・消された予定だけ → 端末
+  assert.equal(run([], now), dev);
+  assert.equal(run([near], now, null), dev);
+  assert.equal(run([ev('2026-12-03', '20:00', { tz: NY, tripId: 2 })], now), dev);
+  assert.equal(run([ev('2026-12-03', '20:00', { tz: NY, deletedAt: '2026-12-01T00:00:00.000Z' })], now), dev);
+  // 時刻帯の文字列が不正：その予定が一番近ければ端末（UTC へ落とさない）。他に近い予定があればそちら
+  const bad = ev('2026-12-03', '20:00', { id: 'bad', tz: 'Not/AZone' });
+  assert.equal(run([bad], now), dev);
+  assert.equal(run([bad, far], now), dev, '不正な予定は端末の時刻帯で開始を求める（東京の 12/3 20:00＝11:00Z は now の約 14.5 時間前。far はもっと遠い）');
+  // 不正な時刻帯の予定の開始は端末の時刻帯で求める（UTC ではない）：東京 12/4 10:00＝01:00Z が今に一番近い。UTC で求めると 10:00Z（8.5 時間先）になり、オークランドの予定の方が近くなってしまう
+  assert.equal(run([ev('2026-12-04', '10:00', { id: 'bad3', tz: 'Not/AZone' }), ev('2026-12-04', '10:00', { id: 'akl', tz: 'Pacific/Auckland' })], now), dev);
+  assert.equal(run([ev('2026-12-04', '10:00', { id: 'bad2', tz: '' }), later], Date.parse('2026-12-04T01:00:00Z')), dev, '空の時刻帯は端末（開始 10:00 東京＝01:00Z が最も近い）');
+  for (const tz of [undefined, null, 5, {}, ' ', 'UTC+9', 'Asia/Tokyo ']) assert.doesNotThrow(() => run([ev('2026-12-03', '20:00', { tz })], now), String(tz));
+  assert.equal(run([ev('2026-12-03', '20:00', { tz: undefined })], now), dev);
+  // 開始の文字が読めない予定は比べない（投げない）
+  assert.equal(run([ev('xxxx', '20:00', { tz: NY })], now), dev);
+  // 終日：その日の 0 時（その時刻帯）で比べる
+  assert.equal(run([ev('2026-12-04', null, { id: 'allday', tz: 'Pacific/Auckland' }), ev('2026-12-30', '10:00', { tz: 'Europe/Paris' })], now), 'Pacific/Auckland');
+  // デバイスの時刻帯が不正でも投げず、todayInTimeZone が UTC に落とす
+  assert.equal(run([], now, 1, 'Bad/Zone'), 'Bad/Zone');
+  assert.equal(N.todayInTimeZone(now, run([], now, 1, 'Bad/Zone')), '2026-12-04');
+  // 今日はその時刻帯の日付
+  assert.equal(N.todayInTimeZone(now, run([near, far], now)), '2026-12-03');
+  assert.equal(N.todayInTimeZone(now, run([later], now)), '2026-12-04');
+});
+
+// ─── この場所の予定の並び（予定の画面と同じ順） ─────────────────────────────────────
+
+test('この場所の予定の並びは、予定の画面の一覧（groupEventsByDay）と同じ順：日 → 終日が先 → 開始 → 題。同じ時刻・id の大小が逆でも題の順', () => {
+  const t = tJa;
+  const run = (events) => N.placeEventsSection({ events, placeId: 'pl', activeTripId: 1, t, timeOf: (e) => formatEventTimeLocal(e, t, '24h', 'ja') });
+  const E = [
+    ev('2026-12-03', '10:00', { id: 'z1', title: 'b題', placeId: 'pl' }),
+    ev('2026-12-03', '10:00', { id: 'a1', title: 'c題', placeId: 'pl' }),
+    ev('2026-12-03', '10:00', { id: 'm1', title: 'a題', placeId: 'pl' }),
+    ev('2026-12-03', null, { id: 'q1', title: 'z終日', placeId: 'pl' }),
+    ev('2026-12-02', '23:00', { id: 'y1', title: 'x', placeId: 'pl' }),
+    ev('2026-12-03', '09:00', { id: 'zz', title: 'zz', placeId: 'pl' }),
+    ev('2026-12-03', '10:00', { id: 'o1', title: 'a題', placeId: 'other' }),
+  ];
+  const expected = groupEventsByDay(E.filter((e) => e.placeId === 'pl'), 1).flatMap((d) => d.events).map((e) => e.id);
+  assert.deepEqual(expected, ['y1', 'q1', 'zz', 'm1', 'z1', 'a1']);
+  const r = run(E);
+  assert.deepEqual(r.rows.map((x) => x.id), expected.slice(0, 5), '予定の画面の並びと同じ（先頭 5 件）');
+  assert.equal(r.total, 6);
+  assert.equal(r.more, 1);
+  // 予定の画面の一覧（その場所の予定だけを日ごとに並べたもの）と、行の順が一致する（ランダム 200 件）
+  let s = 7;
+  const rnd = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
+  for (let i = 0; i < 200; i += 1) {
+    const events = Array.from({ length: Math.floor(rnd() * 14) }, (_, k) => ev(`2026-12-0${1 + Math.floor(rnd() * 3)}`, rnd() < 0.2 ? null : `${String(8 + Math.floor(rnd() * 3)).padStart(2, '0')}:00`, {
+      id: `i${i}-${k}`, title: ['あ', 'い', 'う', 'A', 'a', 'B'][Math.floor(rnd() * 6)], placeId: rnd() < 0.8 ? 'pl' : null, tripId: rnd() < 0.9 ? 1 : 2, deletedAt: rnd() < 0.1 ? '2026-12-01T00:00:00.000Z' : null,
+    }));
+    const want = groupEventsByDay(events, 1).flatMap((d) => d.events).filter((e) => e.placeId === 'pl').map((e) => e.id);
+    const got = run(events);
+    assert.deepEqual(got.rows.map((x) => x.id), want.slice(0, 5), `#${i}`);
+    assert.equal(got.total, want.length);
+    assert.equal(got.more, Math.max(0, want.length - 5));
+  }
+});
+
+// ─── 地図の最初の表示範囲 ─────────────────────────────────────────────────────────
+
+test('地図：場所の指定が有効な時は、その点のまわりの狭い範囲。端（緯度 ±90・経度 ±180）でも範囲が地球の外へ出ない。不正な座標は今までの範囲', async () => {
+  const P = await import('./places-core.ts');
+  assert.equal(P.FOCUS_REGION_DELTA, 0.01);
+  const inside = (r) => r.latitude - r.latitudeDelta / 2 >= -90 && r.latitude + r.latitudeDelta / 2 <= 90 && r.longitude - r.longitudeDelta / 2 >= -180 && r.longitude + r.longitudeDelta / 2 <= 180;
+  // 中心がその点・広さは狭い
+  assert.deepEqual(P.regionAround({ lat: 35.6812, lng: 139.7671 }), { latitude: 35.6812, longitude: 139.7671, latitudeDelta: 0.01, longitudeDelta: 0.01 });
+  assert.deepEqual(P.regionAround({ lat: 0, lng: 0 }), { latitude: 0, longitude: 0, latitudeDelta: 0.01, longitudeDelta: 0.01 }, '0 は座標');
+  // 端：中心を寄せて、範囲全体が収まる
+  for (const [lat, lng] of [[90, 0], [-90, 0], [0, 180], [0, -180], [90, 180], [-90, -180], [89.999, 179.999], [-89.999, -179.999], [90, -180]]) {
+    const r = P.regionAround({ lat, lng });
+    assert.ok(r !== null && inside(r), JSON.stringify([lat, lng, r]));
+    assert.equal(r.latitudeDelta, 0.01);
+    assert.ok(Math.abs(r.latitude - lat) <= 0.005 + 1e-12 && Math.abs(r.longitude - lng) <= 0.005 + 1e-12, '点から離れすぎない');
+  }
+  // 不正な座標・不正な広さは null（例外を投げない）
+  for (const [lat, lng] of [[90.0001, 0], [-90.1, 0], [0, 180.5], [0, -181], [NaN, 0], [0, NaN], [Infinity, 0], [0, -Infinity]]) assert.equal(P.regionAround({ lat, lng }), null, JSON.stringify([lat, lng]));
+  for (const d of [0, -1, NaN, Infinity, 181]) assert.equal(P.regionAround({ lat: 1, lng: 1 }, d), null, String(d));
+  // 全域をランダムに：必ず範囲が地球の内側
+  let s = 99;
+  const rnd = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
+  for (let i = 0; i < 500; i += 1) {
+    const r = P.regionAround({ lat: rnd() * 180 - 90, lng: rnd() * 360 - 180 });
+    assert.ok(r !== null && inside(r));
+  }
+  // 最初の範囲：場所の指定が無い時は今までと同じ（regionForPoints の結果・点が無ければ東京の既定）
+  const points = [{ lat: 35.1, lng: 139.1 }, { lat: 34.6, lng: 135.5 }];
+  assert.deepEqual(P.initialMapRegion(points), P.regionForPoints(points));
+  assert.deepEqual(P.initialMapRegion(points, null), P.regionForPoints(points));
+  assert.deepEqual(P.initialMapRegion([]), { latitude: 35.6812, longitude: 139.7671, latitudeDelta: 0.2, longitudeDelta: 0.2 });
+  assert.deepEqual(P.initialMapRegion([], undefined), P.DEFAULT_MAP_REGION);
+  // 場所の指定がある時は、ほかのピンが遠くても、その点が中心
+  const c = { lat: 43.06, lng: 141.35 };
+  const r = P.initialMapRegion(points, c);
+  assert.deepEqual(r, { latitude: 43.06, longitude: 141.35, latitudeDelta: 0.01, longitudeDelta: 0.01 });
+  assert.notDeepEqual(r, P.regionForPoints([...points, c]), '点を足すだけの範囲（旧 focus）とは別');
+  // 不正な座標の指定は今までの範囲へ戻る
+  assert.deepEqual(P.initialMapRegion(points, { lat: 999, lng: 0 }), P.regionForPoints(points));
 });

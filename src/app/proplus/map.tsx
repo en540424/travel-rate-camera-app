@@ -167,7 +167,7 @@ export default function ShoppingMapScreen() {
         onDeselect={deselectFromMap}
         onLongPress={editable ? setDraft : undefined}
         draftPin={draft ? { ...draft, title: t('proplus.map.draft.pin') } : null}
-        focus={linkedPlace && hasCoordinate(linkedPlace) ? { lat: linkedPlace.lat, lng: linkedPlace.lng } : null}
+        center={linkedPlace && hasCoordinate(linkedPlace) ? { lat: linkedPlace.lat, lng: linkedPlace.lng } : null}
       />
       {draft ? (
         <SectionCard>

@@ -178,10 +178,13 @@ test('場所の画面：「この場所の予定」は 0 件なら出さない�
   assert.ok(text.includes('activeTripId, t, timeOf: (e) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language)'));
 });
 
-test('地図：選ぶ id は検査を通った場所だけ。外から来た id が検査を通らなければ今までと同じ（選びなし）。座標のある場所だけ地図の中心へ', () => {
+test('地図：選ぶ id は検査を通った場所だけ。外から来た id が検査を通らなければ今までと同じ（選びなし）。座標のある場所だけ、その点のまわりの狭い範囲で開く（center）', () => {
   const text = screen('map');
   assert.ok(text.includes('const linkedPlaceId = linkedPlace ? linkedPlace.id : null;') || /linkedPlace\w*\s*=/.test(text));
-  assert.ok(/focus=\{linkedPlace && hasCoordinate\(linkedPlace\)/.test(text));
+  assert.ok(text.includes('center={linkedPlace && hasCoordinate(linkedPlace) ? { lat: linkedPlace.lat, lng: linkedPlace.lng } : null}'));
+  assert.equal(/focus=/.test(text), false, '点を足すだけの focus ではなく center');
+  // 位置情報の許可を求める経路は、画面の既存の locate（利用者が押した時だけ）以外に足していない
+  assert.equal((text.match(/requestForegroundPermissionsAsync|getCurrentPositionAsync/g) ?? []).length, 0);
   assert.equal(/selectedId[^=]*=\s*params/.test(text), false);
 });
 
@@ -237,8 +240,8 @@ test('予定の画面：リンクで入り直したら前の操作の選びを�
   assert.ok(text.includes("dayChip({ kind: 'all' }, t('proplus.schedule.day.all'))"));
   assert.ok(text.includes('view.emptyDay !== null ?') && text.includes("t('proplus.schedule.day.empty')"));
   // 今日は旅行の時刻帯（最後の予定の時刻帯 → 端末）・時計は開いた時の 1 回だけ読む
-  assert.ok(text.includes('todayInTimeZone(openedAtMs, eventLastTz(data.events, activeTrip.id) ?? tz)'));
-  assert.equal((text.match(/Date\.now\(\)/g) ?? []).length, 1);
+  assert.ok(text.includes('todayInTimeZone(nowMs, tripTimeZone({ events: data.events, tripId: activeTrip.id, nowMs, deviceTz: tz }))'));
+  assert.equal((text.match(/Date\.now\(\)/g) ?? []).length, 2);
   assert.ok(text.includes('useState(() => Date.now())'));
 });
 
@@ -283,4 +286,26 @@ test('LinkRow：本体と地図へのリンクは別々の押せる部品（入�
   assert.ok(body.includes('accessibilityLabel={accessibilityLabel}') && body.includes('accessibilityLabel={action.accessibilityLabel}'));
   const step = stepButton.getText(sf);
   assert.ok(step.includes('disabled={disabled}') && step.includes('accessibilityState={{ disabled }}') && step.includes('accessibilityRole="button"'));
+});
+
+test('訳（検品の指摘）：fr の「この場所の予定」は「à ce lieu」でなく用語表の lieu を使う言い回し・pt の「さらに n 件」は「a mais」でなく「mais n」', () => {
+  const fr = DICTIONARIES.fr['proplus.place.events.title'];
+  assert.equal(fr.one, '{count} événement dans ce lieu');
+  assert.equal(fr.other, '{count} événements dans ce lieu');
+  for (const s of [fr.one, fr.other]) assert.equal(s.includes('à ce lieu'), false);
+  const pt = DICTIONARIES.pt['proplus.place.events.more'];
+  assert.deepEqual(pt, { one: 'mais {count}', other: 'mais {count}' });
+});
+
+test('地図の部品：最初の表示範囲は core の initialMapRegion（center があればその点のまわり）。center が変わったら地図を作り直す。位置情報・通信を足していない', () => {
+  const dir = '../../components/proplus/';
+  const read = (f) => fs.readFileSync(new URL(dir + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const native = read('map-canvas.native.tsx');
+  assert.ok(native.includes('const region = initialMapRegion(points, center);'));
+  assert.ok(native.includes("center ? `${center.lat.toFixed(5)},${center.lng.toFixed(5)}` : 'no-center'"), 'center が変わったら key が変わる');
+  assert.ok(native.includes('draftPin, focus, center } = props;'));
+  assert.ok(read('map-canvas.types.ts').includes('center?: { lat: number; lng: number } | null;'));
+  for (const f of ['map-canvas.native.tsx', 'map-canvas.tsx', 'map-canvas-fallback.tsx', 'map-canvas.types.ts']) {
+    assert.equal(/expo-location|requestForegroundPermissionsAsync|getCurrentPositionAsync|fetch\(|XMLHttpRequest|Linking/.test(read(f)), false, f);
+  }
 });

@@ -16,7 +16,7 @@ import { canViewProPlusData, type ProPlusAccess } from './proplus-access-core';
 import { hasCoordinate, type Place } from './places-core';
 import { localDateIn } from './proplus-projection-core';
 import { isLive } from './proplus-v2-core';
-import { isValidTimeZone, type EventDay, type TripEvent } from './trip-events-core';
+import { groupEventsByDay, isValidTimeZone, localToDate, type EventDay, type TripEvent } from './trip-events-core';
 
 // ─── 日付の表示 ───────────────────────────────────────────────────────────────────
 
@@ -103,12 +103,35 @@ export function scheduleDayList(days: readonly EventDay[], range: { startDate: s
   return [...set].sort();
 }
 
-/** 日の並びに入れる予定の日の検査（年の範囲は見ない：1970 年より前・2100 年より後の予定も、日が実在すれば並べる） */
+/**
+ * 日の並びに入れる予定の日の検査（年の範囲は見ない：1970 年より前・2100 年より後の予定も、日が実在すれば並べる）。
+ * 既知の限界（直さない）：年 0000 の予定の一部（実測では 2 月 29 日）は日の並びに出ない（「すべて」の一覧には出る）。`Date.UTC` が 0〜99 年を 1900 年代として扱うため、日の実在の判定が合わない
+ */
 function isRealDateAnyYear(s: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   if (!m) return false;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   return mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(Date.UTC(y, mo, 0)).getUTCDate();
+}
+
+/**
+ * 「今日」を決める時刻帯：この旅行の、**今の時刻（`nowMs`）に一番近い予定**（開始の時刻で比べる。同じ距離なら id の小さい方）の時刻帯。
+ * 予定が無い・その時刻帯の文字列が不正（`Intl` が受け付けない）な時は**端末の時刻帯**（`deviceTz`）。投げない。
+ * 時刻帯が不正な予定の開始は、端末の時刻帯で求めて距離を比べる（その予定が一番近ければ、結果は端末の時刻帯）。開始の文字が読めない予定は比べない。
+ * 作った順（配列の最後）には依らない（予定を後から足しても、今日の判断が不意に変わらない）
+ */
+export function tripTimeZone(args: { events: readonly TripEvent[]; tripId: number | null; nowMs: number; deviceTz: string }): string {
+  if (args.tripId === null) return args.deviceTz;
+  let best: { tz: string; id: string; dist: number } | null = null;
+  for (const e of args.events) {
+    if (e.tripId !== args.tripId || !isLive(e)) continue;
+    const valid = typeof e.tz === 'string' && isValidTimeZone(e.tz);
+    const start = localToDate(e.startsLocal, valid ? e.tz : args.deviceTz, e.allDay);
+    if (start === null) continue;
+    const dist = Math.abs(start.getTime() - args.nowMs);
+    if (best === null || dist < best.dist || (dist === best.dist && e.id < best.id)) best = { tz: valid ? e.tz : args.deviceTz, id: e.id, dist };
+  }
+  return best === null ? args.deviceTz : best.tz;
 }
 
 /** 今日（`YYYY-MM-DD`）を、旅行の時刻帯で決める。時計は引数。時刻帯が読めない時は UTC（ウィジェットの「今日」と同じ） */
@@ -127,16 +150,19 @@ export function isSameSelection(a: DaySelection, b: DaySelection): boolean {
 }
 
 /**
- * 最初に選ぶ日：予定の指定（`event` が有効＝その予定の日）→ `date` の指定が有効（日の並びに在る）→ 今日が並びに在る → 「すべて」。
- * `date` と `event` の日が食い違う時は予定の日を優先する
+ * 最初に選ぶ日：予定の指定（`event` が有効＝その予定の日）→ `date` の指定が有効（日の並びに在る。その日に予定が無くても出す＝外から日を指定された時は、その日を見せる）
+ * → **今日に予定が 1 件以上ある時だけ**今日 → 「すべて」（今日に予定が無い旅行中は、変更前と同じ一覧）。`date` と `event` の日が食い違う時は予定の日を優先する
  */
 export function initialSelection(args: {
   dayList: readonly string[]; eventDay: string | null; dateParam: string | null; today: string | null;
+  /** 予定のある日（`groupEventsByDay` の日）。今日を選ぶのは、今日に予定が 1 件以上ある時だけ */
+  eventDays: readonly string[];
 }): DaySelection {
   const { dayList } = args;
-  for (const d of [args.eventDay, args.dateParam, args.today]) {
+  for (const d of [args.eventDay, args.dateParam]) {
     if (d !== null && dayList.includes(d)) return { kind: 'day', date: d };
   }
+  if (args.today !== null && dayList.includes(args.today) && args.eventDays.includes(args.today)) return { kind: 'day', date: args.today };
   return ALL_DAYS;
 }
 
@@ -191,7 +217,7 @@ export function buildScheduleView(args: {
   const dayList = scheduleDayList(args.days, args.range);
   const target = parseEventParam(args.rawEvent, args.events, args.tripId);
   const eventDay = target ? target.startsLocal.slice(0, 10) : null;
-  const initial = initialSelection({ dayList, eventDay, dateParam: parseDateParam(args.rawDate), today: args.today });
+  const initial = initialSelection({ dayList, eventDay, dateParam: parseDateParam(args.rawDate), today: args.today, eventDays: args.days.map((d) => d.date) });
   const pickedOk = args.picked !== null && (args.picked.kind === 'all' || dayList.includes(args.picked.date));
   const selection = pickedOk ? (args.picked as DaySelection) : initial;
   const visibleDays = selection.kind === 'all' ? args.days : args.days.filter((d) => d.date === selection.date);
@@ -238,18 +264,13 @@ export function placeMapHref(placeId: string | null, places: readonly Place[], a
 
 // ─── 場所 → 予定 ──────────────────────────────────────────────────────────────────
 
-/** 文字の大小（端末の言語・照合の設定に依らない。`localeCompare` は使わない） */
-function cmp(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 /** 場所の画面に出す予定の最大の件数（それより多い分は「さらに n 件」） */
 export const PLACE_EVENTS_MAX = 5;
 
 export type PlaceEventRow = { id: string; title: string; sub: string; href: ScheduleHref };
 
 /**
- * 「この場所の予定」。今の旅行の、消されていない予定のうち、この場所を指すもの。日時の順（同じなら id）に最大 `PLACE_EVENTS_MAX` 件・残りは `more`。
+ * 「この場所の予定」。今の旅行の、消されていない予定のうち、この場所を指すもの。予定の画面と同じ順（`groupEventsByDay`）に最大 `PLACE_EVENTS_MAX` 件・残りは `more`。
  * 0 件なら `total` が 0（画面は節を出さない）。行の題は予定の画面と同じ（時刻＋題）・副は日の見出し。
  * `activeTripId`：今の旅行（予定の画面は今の旅行の予定だけを出すので、別の旅行の予定は数えない）。
  * `timeOf`：予定の時刻の文字（画面が `formatEventTimeLocal(e, t, REGION_FORMAT.clock, language)` を渡す。表示用の書式の関数は `lib/proplus` から import しない＝保存・通知の計算へ入れない）
@@ -259,9 +280,8 @@ export function placeEventsSection(args: {
   t: TypedTranslator; timeOf: (e: TripEvent) => string;
 }): { total: number; rows: PlaceEventRow[]; more: number } {
   if (args.placeId === null || args.activeTripId === null) return { total: 0, rows: [], more: 0 };
-  const list = args.events
-    .filter((e) => isLive(e) && e.tripId === args.activeTripId && e.placeId === args.placeId)
-    .sort((a, b) => cmp(a.startsLocal, b.startsLocal) || cmp(a.id, b.id));
+  // 予定の画面と同じ順（日 → その日の中は終日が先・開始の時刻・題。`groupEventsByDay` が決める。生きている予定・今の旅行だけを返す）
+  const list = groupEventsByDay(args.events.filter((e) => e.placeId === args.placeId), args.activeTripId).flatMap((d) => d.events);
   const rows = list.slice(0, PLACE_EVENTS_MAX).map((e) => ({
     id: e.id,
     title: args.t('proplus.event.rowTitle', { time: args.timeOf(e), title: e.title }),

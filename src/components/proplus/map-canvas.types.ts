@@ -25,4 +25,9 @@ export type MapCanvasProps = {
   draftPin?: { lat: number; lng: number; title: string } | null;
   /** 最初の表示範囲に含める地点（場所の編集で、保存済み・選んだ座標が見えるように）。描き直す時は呼び出し側が key を変える */
   focus?: { lat: number; lng: number } | null;
+  /**
+   * 場所の指定で地図を開いた時の、その場所の座標。あれば最初の表示範囲を**この点のまわりの狭い範囲**にする（`focus` は範囲に点を足すだけで、他のピンが遠いと中心にならない）。
+   * 位置情報の許可は求めない・通信しない。無い時の範囲は今までと同じ
+   */
+  center?: { lat: number; lng: number } | null;
 };
