@@ -32,6 +32,8 @@ const TESTS = [
   'src/lib/fx/fx-storage-w09.test.mjs',
   'src/lib/fx/fx-review-w09.test.mjs',
   'src/lib/fx/fx-service-w09.test.mjs',
+  'src/lib/fx/fx-actions-w10a3.test.mjs',
+  'src/hooks/use-fx-actions-w10a3.test.mjs',
 ];
 const TIMEOUT_MS = 120_000;
 
@@ -82,10 +84,10 @@ const M = [
   /* ── 端末の同意の状態（fx-storage-core） ── */
   ['同意の状態：版が違う同意を outdated と分けない', SCORE, [["    return 'outdated';\n", "    return 'none';\n"]]],
   ['同意の状態：版の比べを逆にする', SCORE, [["consentRaw.version !== FX_CONSENT_VERSION) {\n    return 'outdated';", "consentRaw.version === FX_CONSENT_VERSION) {\n    return 'outdated';"]]],
-  ['同意の状態：置き場が読めない時を none にする', SCORE, [["      } catch {\n        return 'unreadable';\n      }\n      if (isRevoked(laneOf(io))) return 'none';\n      return consentStatusOf(", "      } catch {\n        return 'none';\n      }\n      if (isRevoked(laneOf(io))) return 'none';\n      return consentStatusOf("]]],
+  ['同意の状態：置き場が読めない時を none にする', SCORE, [['      } catch {\n        return \'unreadable\';\n      }\n      const lane = laneOf(io);\n      if (isRevoked(lane) || lane.revoked) return \'none\';\n      return consentStatusOf(', '      } catch {\n        return \'none\';\n      }\n      const lane = laneOf(io);\n      if (isRevoked(lane) || lane.revoked) return \'none\';\n      return consentStatusOf(']]],
 
   /* ── 画面の操作（fx-actions-core・use-fx-actions） ── */
-  ['同意：版を書かない（0）', ACT, [["storage.writeConsent({ version: FX_CONSENT_VERSION, acceptedAt })", "storage.writeConsent({ version: 0, acceptedAt })"]]],
+  ['同意：版を書かない（0）', ACT, [['storage.writeConsent({ version: FX_CONSENT_VERSION, acceptedAt }, periodic)', 'storage.writeConsent({ version: 0, acceptedAt }, periodic)']]],
   ['同意：時刻が端末の今でない', ACT, [["const acceptedAt = deps.now().toISOString();", "const acceptedAt = new Date(0).toISOString();"]]],
   ['同意：無料版・Web の本番でも書く', ACT, [["      if (!allowedToFetch()) return { ok: false, reason: 'not_allowed' };\n      const acceptedAt", "      const acceptedAt"]]],
   ['同意の取り消しが何も消さない', ACT, [["storage.writeConsent(null)", "storage.writeConsent({ version: FX_CONSENT_VERSION, acceptedAt: deps.now().toISOString() })"]]],
@@ -96,7 +98,7 @@ const M = [
   ['確認の決め：0件（false）を成功にする', ACT, [["return changed ? { ok: true, applied: true } : { ok: false, reason: 'changed' };", "return { ok: true, applied: true };"]]],
   ['確認の決め：「手動で入れる」でも書く', ACT, [["if (decision !== 'use') return { ok: true, applied: false };", "if (decision === 'keep') return { ok: true, applied: false };"]]],
   ['確認の決め：書く前の検査（parseValue）を通さない', ACT, [["      const value = deps.parseValue(pending.value);\n      if (value === null) return { ok: false, reason: 'invalid_value' };", "      const value = pending.value;"]]],
-  ['確認の決め：取得の経路（setActiveTripAutoRate）へ渡す（hook の配線）', USEACT, [["const { setTripAutoRate } = useTrips();", "const setTripAutoRate = (id: number, value: Parameters<typeof deps.trips.setTripAutoRate>[1]) => deps.trips.setTripAutoRate(id, value);"]]],
+  ['確認の決め：取得の経路（setActiveTripAutoRate）へ渡す（hook の配線）', USEACT, [['const { confirmTripAutoRate } = useTrips();', 'const confirmTripAutoRate = (id: number, value: Parameters<typeof deps.trips.setTripAutoRate>[1]) => deps.trips.setTripAutoRate(id, value);']]],
 
   /* ── 画面の状態の純粋関数（fx-screen-core） ── */
   ['入口：Web の本番でも出す', SCREEN, [["if (device === 'web_production') return { available: false, canFetch: false, mustAskConsent: false, blocked: 'web_production' };", "if (false) return { available: false, canFetch: false, mustAskConsent: false, blocked: 'web_production' };"]]],
@@ -146,9 +148,9 @@ const M = [
   ['Q35 読み直しの計画を別の時刻で立てる', SVC, [['const again = planTripAutoApply([row], snapshot, now);', 'const again = planTripAutoApply([row], snapshot, new Date(now.getTime() + 20 * 86_400_000));']]],
   ['Q36 読み直した行でなく使用中の一覧で判定する', SVC, [['const again = planTripAutoApply([row], snapshot, now);', 'const again = planTripAutoApply(await deps.trips.listTrips(), snapshot, now);']]],
   ['Q39 skipped/storage を store へ写す', STORE, [["      if (result.stored === undefined) return data;", "      if (result.stored === undefined) return result.reason === 'storage' ? { ...data, lastFailure: { error: 'network', at: '' } } : data;"]]],
-  ['Q06 設定が無い時を「読めなかった」にする', SCORE, [["      if (isRevoked(laneOf(io))) return { ok: true, settings: null };\n      return { ok: true, settings: parseStoredSettings(", "      if (isRevoked(laneOf(io))) return { ok: true, settings: null };\n      if (raw === null || raw === undefined) return { ok: false };\n      return { ok: true, settings: parseStoredSettings("]]],
-  ['Q09 設定が壊れている時を「読めなかった」にする', SCORE, [["      if (isRevoked(laneOf(io))) return { ok: true, settings: null };\n      return { ok: true, settings: parseStoredSettings(", "      if (isRevoked(laneOf(io))) return { ok: true, settings: null };\n      if (typeof raw === 'string' && parseStoredSettings(raw, options.now?.() ?? new Date()) === null) return { ok: false };\n      return { ok: true, settings: parseStoredSettings("]]],
-  ['Q07 読み直しに渡された時計を使わない', SCORE, [["return { ok: true, settings: parseStoredSettings(typeof raw === 'string' ? raw : null, options.now?.() ?? new Date()) };", "return { ok: true, settings: parseStoredSettings(typeof raw === 'string' ? raw : null, new Date()) };"]]],
+  ['Q06 設定が無い時を「読めなかった」にする', SCORE, [['      if (isRevoked(lane)) return { ok: true, settings: null };\n      const settings = parseStoredSettings(typeof raw', '      if (isRevoked(lane)) return { ok: true, settings: null };\n      if (raw === null || raw === undefined) return { ok: false };\n      const settings = parseStoredSettings(typeof raw']]],
+  ['Q09 設定が壊れている時を「読めなかった」にする', SCORE, [['      if (isRevoked(lane)) return { ok: true, settings: null };\n      const settings = parseStoredSettings(typeof raw', '      if (isRevoked(lane)) return { ok: true, settings: null };\n      if (typeof raw === \'string\' && parseStoredSettings(raw, options.now?.() ?? new Date()) === null) return { ok: false };\n      const settings = parseStoredSettings(typeof raw']]],
+  ['Q07 読み直しに渡された時計を使わない', SCORE, [['const settings = parseStoredSettings(typeof raw === \'string\' ? raw : null, options.now?.() ?? new Date());', 'const settings = parseStoredSettings(typeof raw === \'string\' ? raw : null, new Date());']]],
   ['Q11 メモが旅行への反映の失敗の記録を引き継がない', SVC, [["stateAfterFailure(prevState, 'network', after), tripUpdateFailure: prevState.tripUpdateFailure });\n      return { status: 'skipped', reason: 'storage' };", "stateAfterFailure(prevState, 'network', after), tripUpdateFailure: null });\n      return { status: 'skipped', reason: 'storage' };"]]],
   ['Q14 メモの時刻を取得の後の時刻にしない', SVC, [["stateAfterFailure(prevState, 'network', after), tripUpdateFailure: prevState.tripUpdateFailure });\n      return { status: 'skipped', reason: 'storage' };", "stateAfterFailure(prevState, 'network', new Date(after.getTime() - 3 * 3_600_000)), tripUpdateFailure: prevState.tripUpdateFailure });\n      return { status: 'skipped', reason: 'storage' };"]]],
   ['Q17 状態を書けた後もメモを消さない', SVC, [['if (saved) unsavedStates.delete(memoKey(storage));', 'if (saved) void saved;']]],
@@ -158,16 +160,16 @@ const M = [
   ['新中-C 列を置き場（io）でなく storage ごとにする', SCORE, [['    const lane = laneOf(io);\n    lane.gen += 1;', '    const lane = ownLane;\n    lane.gen += 1;'], ['  async function read(key: string)', '  const ownLane = laneOf({});\n  async function read(key: string)']]],
   ['新中-C 列が前の書き込みを待たない（待たずに読む）', SCORE, [['    const run = lane.queue.then(guarded);', '    const run = Promise.resolve().then(guarded);']]],
   ['新小-9 取り消しを書けなかった時のメモリの印を立てない', SCORE, [["      if (consent === null) lane.revokeUnconfirmed = !written || (lane.pendingRevokes > 0 && lane.revokeUnconfirmed);", "      if (consent === null) lane.revokeUnconfirmed = (lane.pendingRevokes > 0 && lane.revokeUnconfirmed);"]]],
-  ['新小-9 同意の欄の書き込みが成功しても印を消さない', SCORE, [["      else if (written && lane.pendingRevokes === 0) lane.revokeUnconfirmed = false;", "      else void 0;"]]],
+  ['新小-9 同意の欄の書き込みが成功しても印を消さない', SCORE, [['      else if (written && lane.pendingRevokes === 0) {\n        lane.revokeUnconfirmed = false;', '      else if (written && lane.pendingRevokes === 0) {\n        lane.revokeUnconfirmed = lane.revokeUnconfirmed;']]],
   ['新小-9 印の間も readSettings が置き場の同意を返す', SCORE, [['      if (isRevoked(laneOf(io))) return null;\n', '']]],
-  ['新小-9 印の間も readSettingsChecked が置き場の同意を返す', SCORE, [['      if (isRevoked(laneOf(io))) return { ok: true, settings: null };\n', '']]],
-  ['新小-9 印の間も readConsentStatus が置き場の同意を返す', SCORE, [["      if (isRevoked(laneOf(io))) return 'none';\n", '']]],
+  ['新小-9 印の間も readSettingsChecked が置き場の同意を返す', SCORE, [['      if (isRevoked(lane)) return { ok: true, settings: null };\n', '']]],
+  ['新小-9 印の間も readConsentStatus が置き場の同意を返す', SCORE, [['      if (isRevoked(lane) || lane.revoked) return \'none\';\n', '']]],
   ['新小-9 定期更新の書き込みが印を消す', SCORE, [["    writePeriodicUpdate: (periodicUpdate) => enqueueSettingsWrite((current) => ({ ...current, periodicUpdate })),", "    writePeriodicUpdate: async (periodicUpdate) => {\n      const written = await enqueueSettingsWrite((current) => ({ ...current, periodicUpdate }));\n      if (written) laneOf(io).revokeUnconfirmed = false;\n      return written;\n    },"]]],
-  ['新小-9 画面：取り消しの書き込みの失敗で「同意なし」と見せる', SCREEN, [["  return { noticeKey, failure: true, consentAfter: 'unchanged' };", "  return { noticeKey, failure: true, consentAfter: kind === 'revoke' ? 'none' : 'unchanged' };"]]],
-  ['新小-9 画面：同意の書き込みの失敗で「同意済み」と見せる', SCREEN, [["  return { noticeKey, failure: true, consentAfter: 'unchanged' };", "  return { noticeKey, failure: true, consentAfter: kind === 'consent' ? 'given' : 'unchanged' };"]]],
+  ['新小-9 画面：取り消しの書き込みの失敗で「同意なし」と見せる', SCREEN, [['consentAfter: kind === \'revoke\' ? \'none_until_restart\' : \'unchanged\' };', 'consentAfter: kind === \'revoke\' ? \'none\' : \'unchanged\' };']]],
+  ['新小-9 画面：同意の書き込みの失敗で「同意済み」と見せる', SCREEN, [['consentAfter: kind === \'revoke\' ? \'none_until_restart\' : \'unchanged\' };', 'consentAfter: kind === \'consent\' ? \'given\' : kind === \'revoke\' ? \'none_until_restart\' : \'unchanged\' };']]],
   ['新小-9 画面：書けた同意を「同意済み」と見せない', SCREEN, [["consentAfter: kind === 'consent' ? 'given' : kind === 'revoke' ? 'none' : 'unchanged' };", "consentAfter: kind === 'revoke' ? 'none' : 'unchanged' };"]]],
   ['新小-9 画面：同意は書けたが定期更新だけ書けない時を「同意なし」と見せる', SCREEN, [["failure: true, consentAfter: 'given' };\n  if (outcome.reason === 'not_allowed')", "failure: true, consentAfter: 'unchanged' };\n  if (outcome.reason === 'not_allowed')"]]],
-  ['新小-9 actions：定期更新だけの失敗を同意の失敗と同じ理由にする', ACT, [["if (!periodic) return { ok: false, reason: 'periodic_write_failed' };", "if (!periodic) return { ok: false, reason: 'write_failed' };"]]],
+  ['小-14 actions：同意と一緒に定期更新の選択を書かない（選択を渡さない）', ACT, [['storage.writeConsent({ version: FX_CONSENT_VERSION, acceptedAt }, periodic)', 'storage.writeConsent({ version: FX_CONSENT_VERSION, acceptedAt })']]],
   ['W-10の線5 画面：同意の画面が保存してある定期更新の値を見せない', SCREEN, [['defaultOn: periodic && currentPeriodicUpdate !== false', 'defaultOn: periodic']]],
 ];
 
