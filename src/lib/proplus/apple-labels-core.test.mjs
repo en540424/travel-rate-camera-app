@@ -375,3 +375,35 @@ test('AW-01d：ja の文は、英字と仮名・漢字の間に空白を入れ�
   assert.ok(SPACED.test('Pro+ で使えます') && SPACED.test('iPhone のアプリ') && !SPACED.test('Pro+で使えます') && !SPACED.test('未チェック {count}'), '検査が働く');
   for (const k of NEW_KEYS) assert.ok(!SPACED.test(String(DICTIONARIES.ja[k])), `ja ${k}：${DICTIONARIES.ja[k]}`);
 });
+
+// ─── 6. AW-01e：他の言語の文字体系の字が混ざらない（N-D07） ───────────────────────────────────────
+
+test('AW-01e N-D07：ウィジェット・Watch・文字盤の文（射影の文と apple.*）に、その言語の文字体系でない字が混ざらない（ko に仮名・漢字、ja にハングル、en・es・fr・de・pt・id・vi・it に仮名・漢字・ハングル・タイ文字 など）', () => {
+  const SCRIPTS = {
+    kana: /[぀-ヿㇰ-ㇿｦ-ﾟ]/,
+    han: /[㐀-䶿一-鿿豈-﫿]/,
+    hangul: /[ᄀ-ᇿ㄰-㆏가-힯]/,
+    thai: /[฀-๿]/,
+  };
+  // 許す文字体系。載っていない言語（en・es・fr・de・pt・id・vi・it）は、4つとも許さない
+  const ALLOWED = { ja: ['kana', 'han'], ko: ['hangul'], 'zh-Hans': ['han'], 'zh-Hant': ['han'], th: ['thai'] };
+  // 検査が働く（正規表現が目的の字に当たる・当たってはいけない字に当たらない）
+  assert.ok(SCRIPTS.kana.test('アプリ') && SCRIPTS.kana.test('ひらがな') && !SCRIPTS.kana.test('同期'));
+  assert.ok(SCRIPTS.han.test('同期') && !SCRIPTS.han.test('アプリ') && !SCRIPTS.han.test('앱을 열어') && !SCRIPTS.han.test('📷'));
+  assert.ok(SCRIPTS.hangul.test('앱을 열어 동기화하세요') && !SCRIPTS.hangul.test('同期'));
+  assert.ok(SCRIPTS.thai.test('โปรดอัปเดตแอป') && !SCRIPTS.thai.test('アプリ'));
+  for (const lang of APP_LANGUAGES) assert.ok(lang in ALLOWED || ['en', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it'].includes(lang), `${lang} の許す文字体系を決める`);
+  let checked = 0;
+  for (const lang of APP_LANGUAGES) {
+    const allowed = ALLOWED[lang] ?? [];
+    for (const k of ALL_DICT_KEYS) {
+      const text = String(DICTIONARIES[lang][k]);
+      for (const [name, re] of Object.entries(SCRIPTS)) {
+        if (!allowed.includes(name)) assert.ok(!re.test(text), `${lang} ${k}：${name} の字が混ざっている：${text}`);
+      }
+      checked++;
+    }
+  }
+  assert.equal(checked, APP_LANGUAGES.length * ALL_DICT_KEYS.length);
+  assert.ok(ALL_DICT_KEYS.length >= 25 && checked >= 13 * 25, `検査 ${checked}（${ALL_DICT_KEYS.length} 文 × ${APP_LANGUAGES.length} 言語）`);
+});
