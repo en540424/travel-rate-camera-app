@@ -21,6 +21,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const L = (lang) => `locales/ios/${lang}.json`;
 const CORE = 'scripts/i18n/permission-strings-core.mjs';
 const APP = 'app.json';
+const USES_CORE = 'scripts/i18n/permission-uses-core.mjs'; // ⑩〜⑫（コードの用途・カレンダー・常時の位置情報）の中身
+const DEVICE = 'src/lib/proplus/device-services.ts';
+const CONVERTER = 'src/app/(tabs)/converter.tsx';
+const ATTACH = 'src/hooks/use-attachment-image-add.ts';
 
 const TESTS = ['src/i18n/permission-strings.test.mjs', 'src/i18n/permission-strings-wiring.test.mjs'].filter((t) => fs.existsSync(path.join(ROOT, t)));
 
@@ -82,6 +86,62 @@ const MUTANTS = [
   { id: 'P-38 core ③ の前後の空白を見ない', op: 'edit', file: CORE, find: "if (v !== v.trim()) pushProblem", replace: "if (false) pushProblem" },
   { id: 'P-39 core 導出：文字列でない引数（false）も集合に入れる', op: 'edit', file: CORE, find: "if (typeof value !== 'string' || !/Permission$/.test(argName)) continue;", replace: "if (!/Permission$/.test(argName)) continue;" },
   { id: 'P-40 core ⑤ の zh-Hant の簡体字の検査を外す', op: 'edit', file: CORE, find: "if (lang === 'zh-Hant') {", replace: "if (false) {" },
+
+  // ─── GX-17p 中②・中④（2026-12-05）：写真の文の用途・用途の表とコードの走査（⑩）・カレンダー（⑪）・常時の位置情報（⑫）・infoPlist の直書き ───
+  // ⑩ 写真・カメラの文から、コードが使っている用途の語を外す（ja は app.json と一緒に直す物なので、ここは他の言語。他の項目で止まらない外し方にしてある）
+  { id: 'P-41 ⑩ en の写真の文から「添付（attachments）」の語を外す', op: 'edit', file: L('en'), find: 'or as trip attachments, and to translate', replace: 'or as trip items, and to translate' },
+  { id: 'P-42 ⑩ de の写真の文から「Anhang」を外す', op: 'edit', file: L('de'), find: 'Reisen als Anhang hinzuzufügen', replace: 'Reisen als Datei hinzuzufügen' },
+  { id: 'P-43 ⑩ ko の写真の文から「기록（記録）」を外す', op: 'edit', file: L('ko'), find: '이미지를 기록의 사진이나', replace: '이미지를 사진이나' },
+  { id: 'P-44 ⑩ zh-Hant の写真の文から「翻譯照片中的文字」を外す', op: 'edit', file: L('zh-Hant'), find: '，並翻譯照片中的文字。', replace: '。' },
+  { id: 'P-45 ⑩ th の写真の文から「ไฟล์แนบ（添付）」を外す', op: 'edit', file: L('th'), find: 'หรือไฟล์แนบของทริป', replace: 'หรือเอกสารของทริป' },
+  { id: 'P-46 ⑩ en のカメラの文から「商品の写真」を外す', op: 'edit', file: L('en'), find: ', translate text, and take photos of products.', replace: ', and translate text.' },
+  // ⑩ 用途の表・コードの走査
+  { id: 'P-47 ⑩ 用途の表から converter.tsx の行を外す（旧い表＝漏れていた用途）', op: 'edit', file: USES_CORE, find: "  { key: PHOTO, use: '手入力の記録に写真を付ける（換算の画面）', file: 'src/app/(tabs)/converter.tsx', needle: 'launchImageLibraryAsync', concept: 'record-photo' },\n", replace: '' },
+  { id: 'P-48 ⑩ 用途の表から Pro+ の添付の行を外す', op: 'edit', file: USES_CORE, find: "  { key: PHOTO, use: 'Pro+ の旅行の添付に画像を追加', file: 'src/hooks/use-attachment-image-add.ts', needle: 'launchImageLibraryAsync', concept: 'attachment' },\n", replace: '' },
+  { id: 'P-49 ⑩ 表に無いファイルが写真ライブラリを使う（src/hooks に足す）', op: 'create', file: 'src/hooks/use-zz-gx17p-mutant.ts', content: "import { launchImageLibraryAsync } from 'expo-image-picker';\n\nexport const pickZz = () => launchImageLibraryAsync({ mediaTypes: ['images'] });\n" },
+  { id: 'P-50 ⑩ converter.tsx から写真ライブラリの呼び出しが消える（行のコードが無い）', op: 'edit', file: CONVERTER, find: 'ImagePicker.launchImageLibraryAsync', replace: 'ImagePicker.somethingElse' },
+  { id: 'P-51 ⑩ 添付の hook が allowsEditing: true になる（PHPicker でなくなる）', op: 'edit', file: ATTACH, find: 'allowsEditing: false, quality: 1', replace: 'allowsEditing: true, quality: 1' },
+  { id: 'P-52 ⑩ converter.tsx の写真の選択が動画も選べる', op: 'edit', file: CONVERTER, find: "mediaTypes: ['images'],", replace: "mediaTypes: ['images', 'videos']," },
+  { id: 'P-53 core ⑩ の PHPicker の確認（allowsEditing）を外す', op: 'edit', file: USES_CORE, find: 'if (/allowsEditing\\s*:\\s*true/.test(text)) push(', replace: 'if (false) push(' },
+  { id: 'P-54 core ⑩ のコードの走査（表に行があるか）を外す', op: 'edit', file: USES_CORE, find: 'if (!uses.some((u) => u.key === key && u.file === file)) {', replace: 'if (false) {' },
+  { id: 'P-55 core ⑩ の用途の語の検査を外す', op: 'edit', file: USES_CORE, find: 'if (!stems.some((s) => body.includes(nfc(s)))) {', replace: 'if (false) {' },
+  { id: 'P-56 core ⑩ の表の行のコード（needle）の確認を外す', op: 'edit', file: USES_CORE, find: '} else if (!stripped[u.file].includes(u.needle)) {', replace: '} else if (false) {' },
+  { id: 'P-57 core ⑩ の走査の規則から launchImageLibraryAsync を外す', op: 'edit', file: USES_CORE, find: "names: ['launchImageLibraryAsync', 'requestMediaLibraryPermissionsAsync',", replace: "names: ['requestMediaLibraryPermissionsAsync'," },
+  { id: 'P-58 core ⑩ のコメントを除く処理をやめる（コメントの名前も使いと数える）', op: 'edit', file: USES_CORE, find: "const out = text.replace(/\\/\\*[\\s\\S]*?\\*\\//g, '').replace(/^\\s*\\/\\/.*$/gm, '');", replace: 'const out = text;' },
+  // ② 中④ (a)：app.json の ios.infoPlist に直に書いた NS…UsageDescription
+  { id: 'P-59 ② app.json の ios.infoPlist に NSContactsUsageDescription を直に足す', op: 'edit', file: APP, find: '"ITSAppUsesNonExemptEncryption": false', replace: '"ITSAppUsesNonExemptEncryption": false,\n        "NSContactsUsageDescription": "連絡先を使います"' },
+  { id: 'P-60 core ② の導出が ios.infoPlist を見ない', op: 'edit', file: CORE, find: 'if (!INFO_PLIST_USAGE_KEY.test(key)) continue;', replace: 'continue;' },
+  { id: 'P-61 core ② の導出：plugin の false で消されるキーの確認を外す', op: 'edit', file: CORE, find: 'if (removed.has(key)) {', replace: 'if (false) {' },
+  { id: 'P-62 core ② の導出：plugin の引数と infoPlist の別の文の確認を外す', op: 'edit', file: CORE, find: 'if (strings[key] !== value) problems.push(', replace: 'if (false) problems.push(' },
+  { id: 'P-63 core ② の導出：infoPlist の文字列でない値の確認を外す', op: 'edit', file: CORE, find: "if (typeof value !== 'string' || value.trim() === '') {", replace: 'if (false) {' },
+  { id: 'P-64 ② app.config.js に NS…UsageDescription の文字列が入る', op: 'edit', file: 'app.config.js', find: "const QA_PROFILE = 'testflight-proplus-qa';", replace: "const QA_PROFILE = 'testflight-proplus-qa';\nconst ZZ_PLIST_KEY = 'NSFaceIDUsageDescription';" },
+  // ⑪ 中④ (b)：読むだけのカレンダーの API・iOS 17 の権限の要求
+  { id: 'P-65 ⑪ device-services.ts が getEventsAsync を使う（読むだけの API）', op: 'edit', file: DEVICE, find: 'const r = await Calendar.createEventInCalendarAsync({', replace: 'await Calendar.getEventsAsync([], new Date(), new Date());\n    const r = await Calendar.createEventInCalendarAsync({' },
+  { id: 'P-66 ⑪ device-services.ts が getDefaultCalendarAsync を使う', op: 'edit', file: DEVICE, find: 'const r = await Calendar.createEventInCalendarAsync({', replace: 'await Calendar.getDefaultCalendarAsync();\n    const r = await Calendar.createEventInCalendarAsync({' },
+  { id: 'P-67 ⑪ device-services.ts の権限の要求が iOS 16 に限らなくなる', op: 'edit', file: DEVICE, find: "if (Platform.OS === 'ios' && iosMajor() < 17) {", replace: "if (Platform.OS === 'ios') {" },
+  { id: 'P-68 core ⑪ の読む API の一覧が空になる', op: 'edit', file: USES_CORE, find: "export const CALENDAR_READ_APIS = ['getEventsAsync', 'getEventAsync', 'getCalendarsAsync', 'getDefaultCalendarAsync', 'getAttendeesForEventAsync', 'getSourcesAsync', 'getSourceAsync'];", replace: 'export const CALENDAR_READ_APIS = [];' },
+  { id: 'P-69 core ⑪ の「要らないフルアクセスの文」の検査を外す', op: 'edit', file: USES_CORE, find: 'if (!needFull && hasFull) {', replace: 'if (false) {' },
+  { id: 'P-70 core ⑪ の「フルアクセスの文が無い」の検査を外す', op: 'edit', file: USES_CORE, find: 'if (needFull && !hasFull) {', replace: 'if (false) {' },
+  { id: 'P-71 core ⑪ の legacy でない import の検査を外す', op: 'edit', file: USES_CORE, find: "if (/['\"]expo-calendar(?:\\/next)?['\"]/.test(text)) {", replace: 'if (false) {' },
+  { id: 'P-72 core ⑪ の iOS 17 の条件の確認を外す', op: 'edit', file: USES_CORE, find: 'if (!/<\\s*17\\b/.test(text.slice(Math.max(0, m.index - 200), m.index))) unguarded.push(', replace: 'if (false) unguarded.push(' },
+  { id: 'P-73 core ⑪ のリマインダーの「無いのに使う」の検査を外す', op: 'edit', file: USES_CORE, find: 'if (reminderHits.length > 0 && !hasReminder) {', replace: 'if (false) {' },
+  { id: 'P-74 core ⑪ の直に書く API の一覧から createEventAsync を外す', op: 'edit', file: USES_CORE, find: "'createEventAsync', 'updateEventAsync',", replace: "'updateEventAsync'," },
+  // ⑫ 中④ (c)：常時・バックグラウンドの位置情報
+  { id: 'P-75 ⑫ app.json の expo-location から locationAlwaysPermission の行が消える（plugin の英語の既定のキーが入る）', op: 'edit', file: APP, find: '          "locationAlwaysPermission": false,\n', replace: '' },
+  { id: 'P-76 ⑫ app.json の isIosBackgroundLocationEnabled が true', op: 'edit', file: APP, find: '"isIosBackgroundLocationEnabled": false', replace: '"isIosBackgroundLocationEnabled": true' },
+  { id: 'P-77 ⑫ app.json の ios.infoPlist に UIBackgroundModes: location', op: 'edit', file: APP, find: '"ITSAppUsesNonExemptEncryption": false', replace: '"ITSAppUsesNonExemptEncryption": false,\n        "UIBackgroundModes": ["location"]' },
+  { id: 'P-78 ⑫ app.json の android.permissions に ACCESS_BACKGROUND_LOCATION', op: 'edit', file: APP, find: '"android.permission.CAMERA"', replace: '"android.permission.CAMERA",\n        "android.permission.ACCESS_BACKGROUND_LOCATION"' },
+  { id: 'P-79 ⑫ device-services.ts が requestBackgroundPermissionsAsync を使う', op: 'edit', file: DEVICE, find: 'const perm = await Location.requestForegroundPermissionsAsync();', replace: 'const perm = await Location.requestForegroundPermissionsAsync();\n    await Location.requestBackgroundPermissionsAsync();' },
+  { id: 'P-80 ⑫ expo-task-manager を読み込むファイルを足す', op: 'create', file: 'src/lib/zz-gx17p-mutant-task.ts', content: "import * as TaskManager from 'expo-task-manager';\n\nexport const zzTask = TaskManager;\n" },
+  { id: 'P-81 ⑫ de.json に常時の位置情報の文（NSLocationAlwaysUsageDescription）', op: 'edit', file: L('de'), find: '    "NSMicrophoneUsageDescription":', replace: '    "NSLocationAlwaysUsageDescription": "Verwendet den Standort auch im Hintergrund.",\n    "NSMicrophoneUsageDescription":' },
+  { id: 'P-82 core ⑫ の plugin の引数の「未指定」の検査を外す', op: 'edit', file: USES_CORE, find: 'if (args[name] === undefined) push(', replace: 'if (false) push(' },
+  { id: 'P-83 core ⑫ の plugin の isIosBackgroundLocationEnabled の検査を外す', op: 'edit', file: USES_CORE, find: 'if (args[name] === true) push(', replace: 'if (false) push(' },
+  { id: 'P-84 core ⑫ の UIBackgroundModes の検査を外す', op: 'edit', file: USES_CORE, find: "if (Array.isArray(modes) && modes.includes('location')) push(", replace: 'if (false) push(' },
+  { id: 'P-85 core ⑫ の Android の ACCESS_BACKGROUND_LOCATION の検査を外す', op: 'edit', file: USES_CORE, find: 'if (/ACCESS_BACKGROUND_LOCATION/.test(String(p))) push(', replace: 'if (false) push(' },
+  { id: 'P-86 core ⑫ の背景の API の一覧から requestBackgroundPermissionsAsync を外す', op: 'edit', file: USES_CORE, find: "'requestBackgroundPermissionsAsync', 'getBackgroundPermissionsAsync',", replace: "'getBackgroundPermissionsAsync'," },
+  { id: 'P-87 core ⑫ の文のファイルの常時のキーの検査を外す', op: 'edit', file: USES_CORE, find: "if (/^NSLocationAlways/.test(key)) push(problems, '⑫', lang, key,", replace: "if (false) push(problems, '⑫', lang, key," },
+  { id: 'P-88 core ⑫ の app.json から導かれる常時のキーの検査を外す', op: 'edit', file: USES_CORE, find: "if (expectedKeys.includes(key)) push(problems, '⑫', null, key,", replace: "if (false) push(problems, '⑫', null, key," },
+  { id: 'P-89 core ⑫ の expo-task-manager の検査を外す', op: 'edit', file: USES_CORE, find: 'if (hasModule(text, BACKGROUND_LOCATION_MODULES)) push(', replace: 'if (false) push(' },
 ];
 
 const WIRING = [];

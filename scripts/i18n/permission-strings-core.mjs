@@ -19,8 +19,16 @@
  *   ⑦ 長さの目安（案）：言語ごとの上限と下限・1 文（文の途中に句点・感嘆符・疑問符・ピリオド＋空白が無い）
  *   ⑧ 用語表（`src/i18n/glossary/<言語>.mjs`）：ja の文が含む語（値札・換算・翻訳・写真・場所・買い物マップ・旅行の予定・カレンダー…）の訳語を含む
  *   ⑨ 言語の取り違え：文字の種類がその言語に合う（ko にハングル・th にタイ文字・zh に漢字・ラテン文字の言語にラテン文字）・同じキーで他の言語と同じ文が無い
+ *   ⑩〜⑫（GX-17p 中②・中④。`sources`＝アプリのコードを渡された時だけ。中身は `permission-uses-core.mjs`）：
+ *   ⑩ 用途の表（どのファイルがどの権限を使うか）とコードの走査・用途の語が13言語の文にある・写真の選択が PHPicker のまま・自作のネイティブが権限の API を使わない
+ *   ⑪ カレンダー：読む API・直に書く API を使うなら `NSCalendarsFullAccessUsageDescription` が要る（使わないなら要らない）
+ *   ⑫ 常時・バックグラウンドの位置情報が無い（キー・plugin の引数・UIBackgroundModes・Android の権限・API・文のファイル）
+ * 文のキーの集合（②）は、`app.json` の plugin の引数（文字列の物）と、`expo.ios.infoPlist` に直に書いた `NS…UsageDescription`（文字列）から導く。
+ *   優先順位は plugin の実装（`@expo/config-plugins/build/ios/Permissions.js` の `permissions[key] || infoPlist[key] || 既定`）に合わせる：
+ *   plugin の文字列が勝つ・plugin の引数が false のキーは消される（infoPlist にあっても効かない）。違う文が同じキーに当たる・効かない文は、②の問題として挙げる
  * 限界：訳の良し悪し・意味・文法は見ない（母語の確認は H-X08）。
  */
+import { checkPermissionUses } from './permission-uses-core.mjs';
 
 export const IOS_LOCALE_DIR = 'locales/ios';
 
@@ -55,6 +63,9 @@ const PLUGIN_ARG_KEYS = {
   },
 };
 
+/** `ios.infoPlist` に直に書かれたら権限の文として扱うキー（`NSCameraUsageDescription`・`NSCalendarsFullAccessUsageDescription` など） */
+export const INFO_PLIST_USAGE_KEY = /^NS.+UsageDescription$/;
+
 /** plugin の引数 → Info.plist のキーの配列。対応表に無ければ null */
 export function permissionKeysFor(pluginName, argName, args) {
   if (pluginName === 'expo-calendar') {
@@ -71,17 +82,20 @@ export function permissionKeysFor(pluginName, argName, args) {
 
 /**
  * `app.json`（またはその `expo` の中身）の plugins から、日本語の権限の文の集合 `{ キー: 文 }` を導く。
- * 返り値の problems：対応表に無い「…Permission」の文字列の引数（足された権限を黙って見逃さない）・同じキーに別の文が当たる衝突
+ * 返り値の problems：対応表に無い「…Permission」の文字列の引数（足された権限を黙って見逃さない）・同じキーに別の文が当たる衝突・
+ * `ios.infoPlist` の NS…UsageDescription が文字列でない／plugin の false で消される／plugin の引数と別の文
  */
 export function deriveExpectedStrings(appJson) {
   const expo = appJson?.expo ?? appJson ?? {};
   const strings = {};
   const problems = [];
+  const removed = new Set(); // plugin の引数が false のキー（plugin が Info.plist から消す）
   for (const plugin of expo.plugins ?? []) {
     if (!Array.isArray(plugin)) continue;
     const [name, args] = plugin;
     if (!args || typeof args !== 'object' || Array.isArray(args)) continue;
     for (const [argName, value] of Object.entries(args)) {
+      if (value === false && /Permission$/.test(argName)) for (const key of permissionKeysFor(name, argName, args) ?? []) removed.add(key);
       if (typeof value !== 'string' || !/Permission$/.test(argName)) continue;
       const keys = permissionKeysFor(name, argName, args);
       if (keys === null) {
@@ -95,6 +109,26 @@ export function deriveExpectedStrings(appJson) {
         }
         strings[key] = value;
       }
+    }
+  }
+  // `expo.ios.infoPlist` に直に書いた NS…UsageDescription（plugin の引数に無いキーの文。plugin の文字列があればそちらが勝つ）
+  const infoPlist = expo.ios?.infoPlist;
+  if (infoPlist && typeof infoPlist === 'object' && !Array.isArray(infoPlist)) {
+    for (const [key, value] of Object.entries(infoPlist)) {
+      if (!INFO_PLIST_USAGE_KEY.test(key)) continue;
+      if (typeof value !== 'string' || value.trim() === '') {
+        problems.push(`ios.infoPlist の ${key} が文字列でない（空・文字列以外）`);
+        continue;
+      }
+      if (removed.has(key)) {
+        problems.push(`ios.infoPlist の ${key} は、plugin の引数 false で Info.plist から消される（効かない文。infoPlist から外すか plugin の false を外す）`);
+        continue;
+      }
+      if (Object.hasOwn(strings, key)) {
+        if (strings[key] !== value) problems.push(`${key} が plugin の引数と ios.infoPlist で別の文（plugin の引数が勝つ。1か所にそろえる）`);
+        continue;
+      }
+      strings[key] = value;
     }
   }
   return { strings, problems };
@@ -138,10 +172,11 @@ function pushProblem(problems, code, lang, key, message) {
  *   extraFiles?: string[],                         // locales/ios の中の、13言語に当たらないファイル名
  *   glossaries?: Record<string, { terms: unknown }>,   // 用語表（言語コード → 用語表）。無い言語は ⑧ を見ない
  *   checkGlossary?: Function,                      // glossary-core.mjs の checkGlossary（呼び出し側が渡す）
+ *   sources?: Record<string, string>,              // アプリのコード（permission-sources.mjs の collectSources）。渡された時だけ ⑩〜⑫ を見る
  * }} input
  * @returns {{ code: string, lang: string | null, key: string | null, message: string }[]} 問題の一覧（空なら合格）
  */
-export function checkPermissionStrings({ langs, files, appJson, extraFiles = [], glossaries = {}, checkGlossary }) {
+export function checkPermissionStrings({ langs, files, appJson, extraFiles = [], glossaries = {}, checkGlossary, sources }) {
   const problems = [];
   const derived = deriveExpectedStrings(appJson);
   for (const message of derived.problems) pushProblem(problems, '②', null, null, message);
@@ -269,6 +304,8 @@ export function checkPermissionStrings({ langs, files, appJson, extraFiles = [],
       }
     }
   }
+  // ⑩〜⑫ コードの用途・カレンダー・常時の位置情報（アプリのコードを渡された時だけ）
+  if (sources) problems.push(...checkPermissionUses({ appJson, expectedKeys, strings, langs, sources }));
   return problems;
 }
 

@@ -75,7 +75,7 @@ App Storeは、**同一`version`内で`buildNumber`（CFBundleVersion）が一�
 | 権限 | 文言 | 設定経路 |
 |---|---|---|
 | カメラ | カメラで値札やメニューを読み取り、円換算や翻訳に使用します（2026-10-05：スマートカメラ・カメラ翻訳追加に伴い更新） | `expo-camera` plugin props → **prebuild時に注入** |
-| フォトライブラリ | カメラロールの画像を買い物候補に紐付けたり、写真の文章を翻訳したりするために使用します（2026-10-05：写真翻訳追加に伴い更新） | `expo-image-picker` plugin props → **prebuild時に注入** |
+| フォトライブラリ | 写真ライブラリで選んだ画像を、記録の写真や旅行の添付として追加したり、写真の文章を翻訳したりするために使用します（2026-10-05：写真翻訳追加に伴い更新。**2026-12-05（GX-17p 中②）：写真ライブラリを選ぶ用途の全部＝記録の写真・Pro+ の添付・写真翻訳に合わせて書き直した。`app.json` の `photosPermission` を直したので、次の Build の Info.plist の文が変わる**。`expo-image-picker` は iOS 14 以降 PHPicker で開き写真の確認は出ない見込み＝TEST_CHECKLIST #149 確認⑧） | `expo-image-picker` plugin props → **prebuild時に注入** |
 | マイク | 音声入力で話した内容を翻訳するためにマイクを使用します | `expo-speech-recognition` plugin → **評価済みconfigに出現**（`eas config`で実測確認済み） |
 | 音声認識 | 話した内容を文字に変換して翻訳するために音声認識を使用します | 同上 |
 
@@ -262,14 +262,18 @@ production Buildは**未実行**。実行前に詰まる要因だけを洗い出
 - **plugin の引数の日本語の文と `locales` のどちらが勝つか**：plugin の引数（`app.json` の日本語）は Info.plist の**基の値**になり（`@expo/config-plugins/build/ios/Permissions.js` 32 行 `permissions[key] || infoPlist[key] || 既定`）、`locales` の文は `<言語>.lproj/InfoPlist.strings` として、**端末の言語がその言語の時に Info.plist の同じキーの値を置き換える**（Expo の文書：「Config plugins set the default value … add the matching usage-description key to the `ios` object in each locale file」）。このアプリは `ja` も13言語のファイルに入れた（`ja.json` ＝ `app.json` の日本語の文と1字も違わない＝検査④）ので、② を入れた後も日本語の端末は今と同じ文が出る見込み（【未確認】② を入れた Build で確かめる＝#149 確認①。① だけの Build は `locales` を参照しないので、元から `app.json` の文のまま）。**`ja` を入れないと**、開発の言語が日本語でない時に日本語の端末で日本語が出なくなる恐れがあるため必須
 - **開発の言語 `CFBundleDevelopmentRegion`**：`withIosBaseMods.js` 117 行で `$(DEVELOPMENT_LANGUAGE)`。実際の値（`en` か）は prebuild のテンプレート側で、**この repo の `node_modules` には無い＝【未確認】Build で確かめる**。13言語に無い端末の言語（ロシア語など）で何が出るか（開発の言語の文＝英語のはず）も同じ（#149 確認⑤）
 - **Expo の文書にあって、入れていない物**：`ios.infoPlist.CFBundleAllowMixedLocalizations: true`（文書の例に在る）。GX-17p は `app.json` を `expo.locales` の1か所だけ（② で足す）にする指示のため入れていない（① は `app.json` を変えない）。これが無いと `InfoPlist.strings` の文が効かないか（効くはずだが【未確認】）は Build で確かめる（効かなければ `app.json` の `ios.infoPlist` に1行足す）
+- **② の時の注（中③）**：`expo.locales` を入れると、production・preview を含む**全 profile の Build に13の `<言語>.lproj/InfoPlist.strings` が出来る**（`app.config.js` の `TABIRATE_IOS_LANGUAGE_MENU` のような profile ごとの切り分けは `expo.locales` には無い）。これは **GX-02 の守り（本番・preview・Pro+ の検証用の Build は言語を宣言しない。上の §6 の GX-02 の注記）を越える**。設定アプリの言語の一覧に13言語が出るか・「英語を選んでも画面は日本語」になるかは【未確認】（TEST_CHECKLIST #149 確認⑥）。② を入れる commit では、`src/i18n/gx02-prep.test.mjs` の「`locales` はまだ入れない」（`equal(app.locales, undefined, ...)`）の試験も、H-X41 の決定に従って同時に直す（今は直さない・② を入れない間は変えない）
 - **アプリ名（`CFBundleDisplayName`）の言語別は入れない**（T49＝Human の決め）。`locales` の JSON に `CFBundleDisplayName` を足せば出来る事は分かっているが、この単位ではしない
 
 ### 9-2. 文のファイル・検査
 
 - `locales/ios/*.json`（13言語×7キー：`NSCameraUsageDescription`・`NSPhotoLibraryUsageDescription`・`NSMicrophoneUsageDescription`・`NSSpeechRecognitionUsageDescription`・`NSLocationWhenInUseUsageDescription`・`NSCalendarsWriteOnlyAccessUsageDescription`・`NSCalendarsUsageDescription`）。7つは `app.json` の plugin の引数（文字列の物）から導く（`scripts/i18n/permission-strings-core.mjs` の対応表。plugin の実装と合っている事は `src/i18n/permission-strings.test.mjs` (D) が見る）。引数が増える・`false` になる・日本語の文が変わると、検査が落ちる
-- 検査：`node scripts/i18n/check-permission-strings.mjs`（項目①〜⑨は core の冒頭）・`node --test src/i18n/permission-strings.test.mjs`・変異 `node scripts/gx17p-mutation-check.mjs`。ja 以外の12言語は通貨を言い切らない（「円換算」→「自分の通貨への換算」に当たる言い方）。機能の名前は辞書（`src/i18n/dict/<言語>.ts`）の語・用語表（`src/i18n/glossary/`）にそろえた
+- 検査：`node scripts/i18n/check-permission-strings.mjs`（項目①〜⑫は core の冒頭。⑩〜⑫は `src/` と `modules/` のコードを読む）・`node --test src/i18n/permission-strings.test.mjs`・変異 `node scripts/gx17p-mutation-check.mjs`（89件）。ja 以外の12言語は通貨を言い切らない（「円換算」→「自分の通貨への換算」に当たる言い方）。機能の名前は辞書（`src/i18n/dict/<言語>.ts`）の語・用語表（`src/i18n/glossary/`）にそろえた
 - ① の検査・試験は、文のファイルと `app.json` の権限の引数を突き合わせるだけで、`expo.locales` は見ない（配線の検査は ② の範囲）。`permission-strings-core.mjs` には配線を見る関数 `checkLocalesWiring` が在るが、① では呼んでいない（② の試験が呼ぶ物）
-- **ja の文は変えていない**。カメラの「円換算」の言い方は、基準通貨を選べるようになると実態に合わない：案は「カメラで値札やメニューを読み取り、換算や翻訳に使用します」（Human が決める＝H-GX17p-1。変える時は `app.json` と `locales/ios/ja.json` を一緒に変える）
+- **ja の写真の文は GX-17p 中②（2026-12-05）で変えた**（上の §2 の表。`app.json` の `photosPermission` と `locales/ios/ja.json` を一緒に変え、検査④で1字も違わない事を保つ）。新しい文：「写真ライブラリで選んだ画像を、記録の写真や旅行の添付として追加したり、写真の文章を翻訳したりするために使用します」。**今の Build の Info.plist に出る文が変わる**（② の配線とは別に、次の Build から）。コードが写真ライブラリを使う5か所（ホームの「写真ライブラリから選ぶ」・記録の編集・手入力の記録・写真翻訳・Pro+ の旅行の添付）の全部を言い、旧い文の「買い物候補に紐付け」は「記録の写真」に含めた。「カメラロール」は、アプリの画面の言葉（「写真ライブラリから選ぶ」）に合わせて「写真ライブラリ」にした
+- **写真・カメラを使う用途の一覧（コードの走査で固定。`scripts/i18n/permission-uses-core.mjs` の `PERMISSION_USES`）**：写真ライブラリ（`launchImageLibraryAsync`）＝`index.tsx`・`history/item-edit.tsx`・`converter.tsx`（記録の写真）・`translation.tsx`（写真の文章を翻訳）・`hooks/use-attachment-image-add.ts`（Pro+ の添付）／カメラ＝`CameraPreview.native.tsx`（値札・メニュー）・`LiveTranslationCamera.tsx`（ライブ翻訳）・`index.tsx`・`history/item-edit.tsx`（商品の写真を撮る：`launchCameraAsync`）・`translation.tsx`（写真翻訳の撮影）。5か所とも `mediaTypes: ['images']`・編集なし＝PHPicker（`ImagePickerModule.swift` の `launchMultiSelectPicker`。Expo の文書も「写真ライブラリを開くだけなら権限の要求は要らない」）なので、**iOS 14 以降は写真の確認が出ない見込み**＝写真の文は「Info.plist に要る」ためのもの（App Store の静的な確認）で、端末では見えない可能性が高い。動画・編集を足すと出うる（検査⑩が止める）
+- **検査の穴を埋めた（中④）**：(a) `app.json` の `ios.infoPlist` に直に書いた `NS…UsageDescription` もキーの集合に入れる（優先順位は plugin の実装に合わせ、plugin の文字列が勝つ・plugin が false のキーは消されるので infoPlist の文は効かない＝問題にする）。(b) 読むだけのカレンダーの API（`getEventsAsync` など）・直に書く API を使うなら `NSCalendarsFullAccessUsageDescription` が要る／使わないなら要らない（⑪。`expo-calendar` は `legacy` だけ・iOS 17 以降の `requestCalendarPermissionsAsync` はフルアクセスを求めるので `< 17` の中だけで呼ぶ）。(c) 常時・バックグラウンドの位置情報（`NSLocationAlways…`・plugin の引数が false でない・`isIosBackgroundLocationEnabled`・`UIBackgroundModes: location`・Android の `ACCESS_BACKGROUND_LOCATION`・API・`expo-task-manager`）が無い事（⑫）。限界：名前（API・import）の文字列を見る検査で、動的に作った名前・別名の import は見えない。「読む API にフルアクセスが要る」は `expo-calendar` の実装の読みで、実機では確かめていない
+- **ja のカメラの文は変えていない**。カメラの「円換算」の言い方は、基準通貨を選べるようになると実態に合わない：案は「カメラで値札やメニューを読み取り、換算や翻訳に使用します」（Human が決める＝H-GX17p-1。変える時は `app.json` と `locales/ios/ja.json` を一緒に変える）
 
 ### 9-3. Build で確かめる事（TEST_CHECKLIST #149。**② を入れた Build でだけ確かめられる**＝① だけの Build には `InfoPlist.strings` が出来ない）
 
@@ -282,4 +286,6 @@ production Buildは**未実行**。実行前に詰まる要因だけを洗い出
 | H-GX17p-1 | カメラの文の ja の「円換算」を変えるか（案：「換算」） | 変えると今の利用者に見える文が変わる。基準通貨を選べるようになる時に合わせる |
 | H-GX17p-2 | `pt` を `pt-BR` に替えるか（ポルトガルの端末の表示の結果を見て） | ファイル名と（② を入れた後は）`expo.locales` のキーを一緒に変える |
 | H-GX17p-3 | `expo.locales` を入れる Build の時期（＝② を入れる時期）：本番の設定アプリの言語の一覧に13言語が出るなら、`SHOW_MULTILINGUAL_UI=false` の間は入れないか | **Human の判断の番号 H-X41 で扱う**。§6 の GX-02 の注記と同じ論点。入れなければ今の利用者に変わりは無い |
-| H-X08 | 12言語の文（AI の案）を母語の人が確認する | 自信の低い文は報告に挙げた |
+| H-GX17p-4（番号は仮・索引 §4 で振る） | ja のカメラの文に「商品の写真を撮る」を足すか（12言語の文には書いてあり、ja だけ無い。コードは商品の写真を撮る：`launchCameraAsync`） | 足すなら H-GX17p-1（「円換算」）と同時に、`app.json` の `cameraPermission` と `locales/ios/ja.json` を一緒に変える（今の利用者に見える文が変わる）。試験（`src/i18n/permission-strings.test.mjs`）は、この差を `product-photo/ja` の1件として固定している |
+| H-GX17p-5（番号は仮） | 写真の文の ja を変えた事（上の §9-2）を、② と別に次の Build から出してよいか | `app.json` の `photosPermission` を変えたので、② を入れなくても次の Build の Info.plist の文が変わる（旧い文は「カメラロールの画像を買い物候補に紐付けたり、写真の文章を翻訳したりするために使用します」）。戻すなら `app.json` と `ja.json` を旧い文に戻し、他の12言語の写真の文も旧い意味に戻す |
+| H-X08 | 12言語の文（AI の案）を母語の人が確認する | 自信の低い文は報告に挙げた。**写真の文の12言語は 2026-12-05 に書き直した（確認が要る）** |
