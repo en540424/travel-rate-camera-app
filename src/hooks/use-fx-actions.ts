@@ -11,11 +11,28 @@ import { useMemo } from 'react';
 import { useFxDeps } from '@/hooks/use-fx-deps';
 import { useHasTier } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
-import { createFxActions, type FxActions } from '@/lib/fx/fx-actions-core';
+import { canShowFxEntry, createFxActions, type FxActions } from '@/lib/fx/fx-actions-core';
 import type { PlanTier } from '@/lib/plan-tier-core';
 import { useFxStore } from '@/stores/fx-store';
 
 export type { FxActions, FxConfirmDecision, FxConfirmOutcome, FxStoredView, FxWriteOutcome } from '@/lib/fx/fx-actions-core';
+
+/**
+ * 為替の入口を出してよいか（`useFxActions().canShowFxUi()` と同じ判断）。**`useTrips()` を呼ばない**＝為替の入口の判断だけを、設定のタブへ持ち込む（W-10c 検品・小-1）：
+ * 設定のタブは元から `useTrips()` を1回呼ぶので、`useFxActions()` を呼ぶと、入口が出ない本番・無料版でも、使用中の旅行が無い間の DB の読みが1回増えていた。
+ * 読み書き・通信はしない（作るだけ）
+ */
+export function useFxEntryVisible(): boolean {
+  const deps = useFxDeps();
+  const hasPro = useHasTier('pro');
+  const hasProPlus = useHasTier('pro_plus');
+  const tier: PlanTier = hasProPlus ? 'pro_plus' : hasPro ? 'pro' : 'free';
+  return canShowFxEntry({
+    available: () => (deps.available === undefined ? true : deps.available()),
+    tier,
+    sourceReady: () => deps.source.configured === undefined || deps.source.configured(),
+  });
+}
 
 export function useFxActions(): FxActions {
   const deps = useFxDeps();

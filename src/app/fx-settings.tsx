@@ -33,6 +33,11 @@ export default function FxSettingsScreen() {
     if (r === 'consent') router.push('/fx-consent');
   }
 
+  // 定期更新が未設定（Pro で同意した後に Pro+ になった人など）：同意の画面へ進むだけ（書かない）
+  function handlePeriodicSetup() {
+    if (fxs.openPeriodicSetup() === 'consent') router.push('/fx-consent');
+  }
+
   if (!view.available) return <View style={styles.screen} />;
 
   return (
@@ -84,6 +89,15 @@ export default function FxSettingsScreen() {
               <ThemedText style={styles.switchLabel}>{fxLine(view.periodic.label)}</ThemedText>
             )}
             {view.periodic.hint !== null && <ThemedText style={styles.line}>{fxLine(view.periodic.hint)}</ThemedText>}
+            {view.periodic.setup.shown && view.periodic.setup.label !== null && (
+              <Pressable
+                onPress={handlePeriodicSetup}
+                disabled={fxs.busy}
+                accessibilityRole="button"
+                style={[styles.button, fxs.busy && styles.disabled]}>
+                <ThemedText style={styles.buttonText}>{fxLine(view.periodic.setup.label)}</ThemedText>
+              </Pressable>
+            )}
           </View>
         )}
 

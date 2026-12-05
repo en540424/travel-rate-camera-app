@@ -8,8 +8,10 @@
  * - 書き込みの結果に関わらず、書いた後に必ず `readView()` を読み直す（失敗の後に書き込みが遅れて届くことがある＝同意が書かれていたら「同意済みです」に変わる）。
  *   失敗の文は「同意されていない」と言い切らず、「保存が遅れて反映される場合があります」を足す。失敗の後も同意の画面はもう一度押せる。
  *   読み直した結果が同意済みなら、失敗の文は出さず「同意済みです」だけにする（文と状態を食い違わせない）
- * - 保存してある定期更新の値が無い・読めない（`null`）時は、既定の on を見せる（設計書 §4-10）
- * - 画面が閉じた後は state を書かない・文を返さない
+ * - 保存してある定期更新の値が無い・読めない（`null`。両者は区別できない）時は、既定の on を見せる（設計書 §4-10）。**同意は済んでいて定期更新が未設定の Pro+**（Pro で同意した後に Pro+ になった人。H-2）が
+ *   設定の画面の「定期更新を設定する」から来た時も、同じ説明と選び（既定の on）を見せ、「同意する」が同意と定期更新を1回で書く（`saveConsent` はやはり `accept()` の1か所だけ）
+ * - 読みは**世代つき**：新しい読みを始めたら、古い読みの結果は捨てる（遅れて届いた古い状態で、書いた直後の状態を上書きしない。W-10c 検品・小-2）
+ * - 画面が閉じた後は state を書かない・文を返さない・**`done` を返さない**（画面が閉じていれば、成功しても `router.back()` をもう一度呼ばせない。W-10c 検品・中-1）
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
@@ -31,7 +33,7 @@ export type FxConsentScreen = {
   notice: { lines: FxText[]; failure: boolean };
   /** 「旅行中は自動で更新する」の選び（Pro+）。書かない（「同意する」を押した時にだけ書く） */
   setPeriodic: (on: boolean) => void;
-  /** 「同意する」：同意を1回書く。書けた時だけ `done: true`（画面が閉じる）。失敗の後も押し直せる。投げない */
+  /** 「同意する」：同意を1回書く。書けた時だけ `done: true`（画面が閉じる。画面が既に閉じていれば `false`）。失敗の後も押し直せる。投げない */
   accept: () => Promise<{ done: boolean }>;
   /** 端末の状態を読み直す（読むだけ）。入口が出せない間は何もしない。投げない */
   reload: () => Promise<void>;
@@ -64,12 +66,16 @@ export function useFxConsentScreen(): FxConsentScreen {
     };
   }, []);
   const busyRef = useRef(false);
+  // 読みの世代：新しい読みを始めるたびに進め、古い読みの結果は捨てる
+  const genRef = useRef(0);
 
   const reload = useCallback(async (): Promise<void> => {
     try {
       if (!actionsRef.current.canShowFxUi()) return;
+      genRef.current += 1;
+      const gen = genRef.current;
       const view = await actionsRef.current.readView();
-      if (aliveRef.current) setStored({ loaded: true, consent: consentStateOf(view.consent), periodicUpdate: view.periodicUpdate });
+      if (aliveRef.current && gen === genRef.current) setStored({ loaded: true, consent: consentStateOf(view.consent), periodicUpdate: view.periodicUpdate });
     } catch {
       // 読めなくても今の表示のまま
     }
@@ -115,7 +121,8 @@ export function useFxConsentScreen(): FxConsentScreen {
       if (aliveRef.current) setNotice({ lines: w.lines, failure: w.failure });
       // 結果に関わらず読み直す（失敗の後に書き込みが遅れて届いていれば「同意済み」に変わる）
       await reload();
-      return { done: w.done };
+      // 書けても、画面がもう閉じていれば閉じさせない（呼び手の `router.back()` を二重に呼ばせない）
+      return { done: w.done && aliveRef.current };
     } finally {
       busyRef.current = false;
       if (aliveRef.current) setBusy(false);

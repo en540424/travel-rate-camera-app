@@ -9,7 +9,10 @@
  *   同意を**書かない**（on にする操作は同意の画面へ進むだけ。読んだ設定をそのまま書き戻さない）
  * - 書き込みの結果は `describeWriteOutcome`（`ok: false` は「書けていない」）。**失敗の文の後も、同意が遅れて効くことがある**（設計書 §4-14 (12) 開示 9）ので、
  *   同意の画面は「同意されていない」と言い切らず、画面は結果に関わらず必ず読み直す（`readView`）
- * - 定期更新の保存してある値が読めない（`periodicUpdate === null`）時、設定の画面は値を出さず操作もさせない（同意の画面は既定の on を見せる）
+ * - 定期更新の保存してある値が無い・読めない（`periodicUpdate === null`。**両者は `readView()` では区別できない**）時、設定の画面は値を出さず操作もさせず、「設定されていません」と中立に言って
+ *   「定期更新を設定する」（同意の画面へ進む）を出す。同意の画面は既定の on を見せ、Pro+ で同意が済んでいて定期更新が未設定の時（Pro で同意した後に Pro+ になった人。H-2）は、
+ *   説明と選びをもう一度見せて「同意する」で同意と定期更新を1回で書く（`saveConsent` はやはり `accept()` の1か所だけ）
+ * - 失敗の文は、読み直した状態と食い違ったら消す（`isSettingsNoticeStale`）
  */
 import { isTierAtLeast, type PlanTier } from '../plan-tier-core';
 import {
@@ -24,6 +27,7 @@ import {
   type FxWriteKind,
 } from './fx-screen-core';
 import type { FxStoredState } from './fx-storage-core';
+import { nextPeriodicAttemptAtMs } from './fx-schedule-core';
 import { fxText, type FxText } from './fx-trip-screen-core';
 
 const HIDDEN_PERIODIC = { shown: false, on: false, label: null } as const;
@@ -42,12 +46,19 @@ export type FxConsentScreenView = {
   show: boolean;
   /** もう同意がある（書いた同意が遅れて届いた時を含む）。説明は出さず、一言だけ */
   already: boolean;
+  /**
+   * 同意は済んでいるが、定期更新が未設定の Pro+（Pro で同意した後に Pro+ になった人。H-2）が、定期更新を設定しに来た画面。
+   * 説明と選び（既定の on）を出し、「同意する」で同意と定期更新を1回で書く（再同意の一言は出さない）
+   */
+  periodicSetup: boolean;
   /** 説明の版が上がっての再同意か */
   reconsent: boolean;
   /** 順に出す文（題・再同意の一言・本文・参考値・使い道・使い方の限り）。`already` の時は題と「同意済みです」 */
   lines: FxText[];
   /** Pro+ だけの「旅行中は自動で更新する」。`on`＝今の選び（まだ選んでいない時は、保存してある値・無ければ既定の on） */
   periodic: { shown: boolean; on: boolean; label: FxText | null };
+  /** 出典（Frankfurter・ECB）。説明を出す時だけ（設計書 §4-14 (14) の 1・TEST_CHECKLIST #157 ①） */
+  attribution: FxText[];
   accept: { label: FxText; enabled: boolean };
   decline: { label: FxText };
 };
@@ -56,9 +67,11 @@ const HIDDEN_CONSENT: FxConsentScreenView = {
   available: false,
   show: false,
   already: false,
+  periodicSetup: false,
   reconsent: false,
   lines: [],
   periodic: { ...HIDDEN_PERIODIC },
+  attribution: [],
   accept: { label: fxText(FX_KEYS.consentAccept), enabled: false },
   decline: { label: fxText(FX_KEYS.consentDecline) },
 };
@@ -71,16 +84,18 @@ export function describeConsentScreen(input: {
   plan: PlanTier;
   consent: FxConsentState;
   device: FxDevice;
-  /** 保存してある定期更新の値。**null＝保存してある値が無い・読めない（既定の on を見せる）** */
+  /** 保存してある定期更新の値。**null＝保存してある値が無い・読めない（既定の on を見せる。両者は区別できない）** */
   periodicUpdate: boolean | null;
   /** 利用者が今の画面で選んだ値。まだ選んでいない時は null */
   chosenPeriodic: boolean | null;
 }): FxConsentScreenView {
   if (!input.enabled || !input.loaded) return HIDDEN_CONSENT;
-  if (input.consent === 'present') {
+  // 同意は済んでいるが定期更新が未設定の Pro+（H-2）：説明と選びをもう一度見せる（同意が無い時と同じ画面。再同意の一言は出さない）
+  const periodicSetup = input.consent === 'present' && isTierAtLeast(input.plan, 'pro_plus') && input.periodicUpdate === null;
+  if (input.consent === 'present' && !periodicSetup) {
     return { ...HIDDEN_CONSENT, available: true, already: true, lines: [fxText(FX_KEYS.consentTitle), fxText(FX_KEYS.consentAlready)] };
   }
-  const prompt = describeConsentPrompt(input.plan, input.consent, input.device, input.periodicUpdate);
+  const prompt = describeConsentPrompt(input.plan, periodicSetup ? 'none' : input.consent, input.device, input.periodicUpdate);
   if (!prompt.show) return { ...HIDDEN_CONSENT, available: true };
   const lines: FxText[] = [fxText(FX_KEYS.consentTitle)];
   if (prompt.reconsent) lines.push(fxText(FX_KEYS.consentUpdated));
@@ -89,6 +104,7 @@ export function describeConsentScreen(input: {
     available: true,
     show: true,
     already: false,
+    periodicSetup,
     reconsent: prompt.reconsent,
     lines,
     periodic: {
@@ -96,6 +112,7 @@ export function describeConsentScreen(input: {
       on: input.chosenPeriodic ?? prompt.periodicChoice.defaultOn,
       label: prompt.periodicChoice.shown ? fxText(FX_KEYS.consentPeriodic) : null,
     },
+    attribution: [fxText(FX_KEYS.attributionFrankfurter), fxText(FX_KEYS.attributionEcb)],
     accept: { label: fxText(FX_KEYS.consentAccept), enabled: !input.busy },
     decline: { label: fxText(FX_KEYS.consentDecline) },
   };
@@ -124,7 +141,9 @@ export type FxWriteNotice = {
  */
 export function describeSettingsWrite(kind: FxWriteKind, outcome: FxSettingsWriteOutcome): FxWriteNotice {
   const v = describeWriteOutcome(kind, outcome);
-  const lines: FxText[] = v.noticeKey === null ? [] : [fxText(v.noticeKey)];
+  // 定期更新の `not_allowed`（Pro+ でなくなった）は、「自動取得は Pro 以上で使えます」（その人は Pro）ではなく、「定期更新は Pro+ だけ」と言う（W-10c 検品・小-8）
+  const noticeKey = kind === 'periodic' && !outcome.ok && outcome.reason === 'not_allowed' ? FX_KEYS.settingsPeriodicProPlusOnly : v.noticeKey;
+  const lines: FxText[] = noticeKey === null ? [] : [fxText(noticeKey)];
   const mayApplyLater = !outcome.ok && outcome.reason === 'write_failed' && kind === 'consent';
   if (mayApplyLater) lines.push(fxText(FX_KEYS.consentMayApplyLater));
   return { lines, failure: v.failure, done: outcome.ok, mayApplyLater, consentAfter: v.consentAfter };
@@ -140,10 +159,11 @@ export type FxSettingsScreenView = {
   autoFetch: { shown: boolean; on: boolean; enabled: boolean; label: FxText | null; turnsOnWith: FxSettingsView['autoFetch']['turnsOnWith'] };
   /**
    * 定期更新（Pro+ で同意のある時だけスイッチ）。`control`＝`switch`（操作できる）／`none`（行の文だけ）。
-   * **保存してある値が読めない時（`periodicUpdate === null`）は値を出さず（`on` は偽・スイッチなし）、操作もさせない**
+   * **保存してある値が無い・読めない時（`periodicUpdate === null`）は値を出さず（`on` は偽・スイッチなし）、操作もさせない**。
+   * 代わりに「設定されていません」の一言（`hint`）と「定期更新を設定する」（`setup`。同意の画面へ進む＝書かない）を出す
    */
-  periodic: { shown: boolean; control: 'switch' | 'none'; on: boolean; label: FxText | null; hint: FxText | null };
-  /** 最終取得・次の自動更新・取得元・状態（Pro+ で同意のある時） */
+  periodic: { shown: boolean; control: 'switch' | 'none'; on: boolean; label: FxText | null; hint: FxText | null; setup: { shown: boolean; label: FxText | null } };
+  /** 最終取得・次の自動更新（これから先の時刻だけ）・取得元・状態（Pro+ で同意のある時） */
   statusLines: FxText[];
   /** プランが変わった時の注 */
   planNotice: FxText | null;
@@ -163,7 +183,7 @@ const HIDDEN_SETTINGS: FxSettingsScreenView = {
   available: false,
   mode: 'hidden',
   autoFetch: { shown: false, on: false, enabled: false, label: null, turnsOnWith: null },
-  periodic: { shown: false, control: 'none', on: false, label: null, hint: null },
+  periodic: { shown: false, control: 'none', on: false, label: null, hint: null, setup: { shown: false, label: null } },
   statusLines: [],
   planNotice: null,
   revokeBody: null,
@@ -204,13 +224,20 @@ export function describeSettingsScreen(input: {
   const statusLines: FxText[] = [];
   if (view.lastFetch.shown) {
     if (view.lastFetch.lastSuccessAt !== null) statusLines.push(fxText(FX_KEYS.settingsLastFetch, { time: view.lastFetch.lastSuccessAt }));
-    // 次の自動更新は、定期更新が on と分かっている時だけ（`describeSettings` が `periodicUpdate` が偽なら null にする）
-    if (known && view.lastFetch.nextAutoAttemptAt !== null) statusLines.push(fxText(FX_KEYS.settingsNextAuto, { time: view.lastFetch.nextAutoAttemptAt }));
+    // 次の自動更新の目安：定期更新が on と分かっている時だけ。`shouldFetch` の自動の契機と同じ規則（最後の成功から12時間・失敗の後の間隔）で、**これから先の時刻だけ**出す
+    // （過ぎた時刻は「次に開いた時に試す」ので出さない。失敗が無い普通の状態でも、最後の成功から数えた目安が出る）
+    if (known && input.periodicUpdate === true && input.state !== null) {
+      const nowMs = input.now.getTime();
+      const at = nextPeriodicAttemptAtMs(input.state, nowMs);
+      if (at !== null && at > nowMs) statusLines.push(fxText(FX_KEYS.settingsNextAuto, { time: new Date(at).toISOString() }));
+    }
     if (view.lastFetch.providerKey !== null) statusLines.push(fxText(FX_KEYS.settingsProvider, undefined, { provider: view.lastFetch.providerKey }));
     if (view.lastFetch.statusKey !== null) statusLines.push(fxText(view.lastFetch.statusKey));
   }
   const switchable = view.periodic.shown && proPlus && consentOn && known;
-  const periodicHint = view.periodic.hintKey !== null ? fxText(view.periodic.hintKey) : view.periodic.shown && proPlus && consentOn && !known ? fxText(FX_KEYS.settingsPeriodicUnknown) : null;
+  // 保存してある値が無い・読めない（両者は区別できない）Pro+：「設定されていません」と、設定へ進むボタン
+  const unset = view.periodic.shown && proPlus && consentOn && !known;
+  const periodicHint = view.periodic.hintKey !== null ? fxText(view.periodic.hintKey) : unset ? fxText(FX_KEYS.settingsPeriodicUnset) : null;
   return {
     available: true,
     mode: view.mode,
@@ -228,6 +255,7 @@ export function describeSettingsScreen(input: {
       on: switchable && view.periodic.on,
       label: view.periodic.labelKey === null ? null : fxText(view.periodic.labelKey),
       hint: periodicHint,
+      setup: { shown: unset, label: unset ? fxText(FX_KEYS.settingsPeriodicSetup) : null },
     },
     statusLines,
     // 「定期更新を止めた」の注は、保存してある値が分かる時だけ（読めない値から作らない）
@@ -238,6 +266,29 @@ export function describeSettingsScreen(input: {
     notices: [fxText(FX_KEYS.noticeReference), fxText(FX_KEYS.noticeUsage), fxText(FX_KEYS.noticeNoAdvice)],
     attribution: view.attributionKeys.map((key) => fxText(key)),
   };
+}
+
+/**
+ * 設定の画面の「最後の書き込みの文」を出した時の控え（`isSettingsNoticeStale` が、読み直した状態と食い違うかを決める）。
+ * `periodicBefore`＝書き込みを始める前に保存されていた定期更新の値。`proPlusOnly`＝文が「定期更新は Pro+ だけ」の時
+ */
+export type FxSettingsNoticeBase = { kind: 'revoke' | 'periodic'; failure: boolean; periodicBefore: boolean | null; proPlusOnly: boolean };
+
+/**
+ * 最後の書き込みの文が、**今読んでいる状態と食い違う**（もう言ってはいけない）か。同意の画面の「同意済みなら失敗の文を出さない」と同じ考え方（W-10c 検品・中-2・小-3）。
+ * - 取り消しの失敗の文（「取り消しを保存できませんでした。このアプリを開いている間は取得しません」）：読み直した同意が**ある**（同意の画面から戻って同意し直した時など）なら消す
+ * - 定期更新の文（失敗・「Pro+ だけ」）：同意が無くなった・保存してある値が書く前から**変わった**（遅れて書き込みが届いた・別の道で変わった）なら消す。
+ *   「Pro+ だけ」の文は、Pro+ に戻って切り替えられる（`control === 'switch'`）ようになったら消す
+ * 失敗でない文（空）は食い違わない。言い換えない（文は変えず、出すか消すかだけ）
+ */
+export function isSettingsNoticeStale(
+  base: FxSettingsNoticeBase,
+  now: { consent: FxConsentState; periodicUpdate: boolean | null; periodicControl: 'switch' | 'none' },
+): boolean {
+  if (base.kind === 'revoke') return base.failure && now.consent === 'present';
+  if (now.consent !== 'present') return true;
+  if (base.proPlusOnly) return now.periodicControl === 'switch';
+  return now.periodicUpdate !== base.periodicBefore;
 }
 
 /** 画面が出しうる為替の辞書キー（W-10c。辞書の13言語へ入れる対象・試験が表と突き合わせる）。旅行の画面の分は `FX_TRIP_SCREEN_KEYS` */
@@ -259,7 +310,8 @@ export const FX_SETTINGS_SCREEN_KEYS: readonly string[] = [
   FX_KEYS.settingsAutoFetch,
   FX_KEYS.settingsPeriodic,
   FX_KEYS.settingsPeriodicProPlusOnly,
-  FX_KEYS.settingsPeriodicUnknown,
+  FX_KEYS.settingsPeriodicUnset,
+  FX_KEYS.settingsPeriodicSetup,
   FX_KEYS.settingsLastFetch,
   FX_KEYS.settingsNextAuto,
   FX_KEYS.settingsProvider,

@@ -182,7 +182,8 @@ export function loadModuleText(text, fileName, requireMap, React) {
   return module.exports;
 }
 
-export const readSrc = (rel) => readFileSync(join(SRC, rel), 'utf8');
+// 改行は LF にそろえて読む（CRLF の checkout でも、試験の文字列の置き換えが同じに動く）
+export const readSrc = (rel) => readFileSync(join(SRC, rel), 'utf8').replace(/\r\n/g, '\n');
 export const srcExists = (rel) => existsSync(join(SRC, rel));
 
 export { createElement, Fragment, component, dirname };

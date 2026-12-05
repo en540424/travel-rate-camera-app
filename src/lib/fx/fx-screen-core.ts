@@ -153,8 +153,13 @@ export const FX_KEYS = {
   consentAlready: 'fx.consent.already',
   /** 同意を保存できなかった後の1行（保存が遅れて効くことがある：設計書 §4-14 (12) 開示 9） */
   consentMayApplyLater: 'fx.consent.mayApplyLater',
-  /** 定期更新の保存してある値を読めなかった時の設定の1行（値は出さず、操作もできない） */
-  settingsPeriodicUnknown: 'fx.settings.periodicUnknown',
+  /**
+   * 定期更新の保存してある値が無い・読めない（`null`）時の設定の1行。**「無い」と「読めない」は `readView()` では区別できない**（どちらも `null`）ので、「設定されていません」と中立に言う。
+   * 値は出さず、スイッチも出さない（読めない値を書き戻さない）。Pro で同意した後に Pro+ になった人（H-2）にも出る
+   */
+  settingsPeriodicUnset: 'fx.settings.periodicUnset',
+  /** 定期更新が未設定の時のボタン：同意の画面へ進む（既定の on を見せる）。押しただけでは書かない */
+  settingsPeriodicSetup: 'fx.settings.periodicSetup',
   /** 同意を取り消した後に何が残るか（設計書 §4-10「同意の取り消し」） */
   settingsRevokeBody: 'fx.settings.revokeBody',
   /** 再取得の「間隔の内側」で、次に押せる時刻が分からない時の文（W-10b2 までの `fx.refetch.wait` の文。`fx.refetch.wait` は `{time}` つきに合わせた） */

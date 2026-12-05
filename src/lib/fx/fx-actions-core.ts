@@ -125,6 +125,18 @@ const EMPTY_STATE: FxStoredState = {
   tripUpdateFailure: null,
 };
 
+/**
+ * 為替の入口を出してよいか（`FxActions.canShowFxUi()` と同じ判断）：この環境で取得を使え・Pro 以上・出所が設定されている。投げない。
+ * **設定のタブ（毎回描画される）が、為替の部品（`useTrips()` を持つ `useFxActions()`）を持ち込まずに門だけ見られるよう、核から出している**（W-10c 検品・小-1）
+ */
+export function canShowFxEntry(deps: { available: () => boolean; tier: PlanTier; sourceReady?: () => boolean }): boolean {
+  try {
+    return deps.available() && isTierAtLeast(deps.tier, 'pro') && (deps.sourceReady === undefined || deps.sourceReady() === true);
+  } catch {
+    return false;
+  }
+}
+
 export function createFxActions(deps: FxActionsDeps): FxActions {
   const { storage } = deps;
   const allowedToFetch = (): boolean => deps.available() && isTierAtLeast(deps.tier, 'pro');
@@ -139,11 +151,7 @@ export function createFxActions(deps: FxActionsDeps): FxActions {
 
   return {
     canShowFxUi() {
-      try {
-        return allowedToFetch() && (deps.sourceReady === undefined || deps.sourceReady() === true);
-      } catch {
-        return false;
-      }
+      return canShowFxEntry(deps);
     },
 
     allowMock() {

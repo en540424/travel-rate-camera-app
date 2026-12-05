@@ -23,7 +23,7 @@ import { PRO_PLUS_QA, SHOW_PRO } from '@/config/feature-flags';
 import { useFeatureStatusLabel } from '@/components/proplus/plan-compare';
 import { useProPlusAccess, useProPlusDataDelete, useProPlusFeatures } from '@/hooks/use-proplus';
 import type { TripRow } from '@/db/queries/trips';
-import { useFxActions } from '@/hooks/use-fx-actions';
+import { useFxEntryVisible } from '@/hooks/use-fx-actions';
 import { useHistory } from '@/hooks/use-history';
 import { useTrips } from '@/hooks/use-trips';
 import { requestCurrencyPick } from '@/lib/currency-picker-core';
@@ -57,7 +57,8 @@ export default function SettingsScreen() {
   }, []);
 
   // 為替の自動取得の入口（W-10c）：偽の間（無料版・出所が無い Build・Web の本番）は行を出さず、読み書きもしない
-  const fxEntryVisible = useFxActions().canShowFxUi();
+  // （`useFxActions()` は中で `useTrips()` を呼ぶので使わない：入口が出ない時の DB の読みを W-10b 以前と同じにする）
+  const fxEntryVisible = useFxEntryVisible();
   const { selectedCurrency } = useSettingsStore();
   const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip, hasAnyTripData } = useTrips();
   const t = useT();

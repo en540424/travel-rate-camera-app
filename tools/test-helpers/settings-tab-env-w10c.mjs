@@ -1,13 +1,15 @@
 /**
  * 試験の道具（W-10c）：設定タブ（`src/app/(tabs)/settings.tsx`）を、W-10b の道具（`screen-env-w10b.mjs`）の偽の物の上に、タブが取り込む残りの物の偽を足して動かす。
- * 為替の入口（`useFxActions`）は **本物の核＋数える置き場** のまま（読み書きの数を数える）。ほかの部品は、木に印を残すだけの偽。
+ * 為替の入口は **本物の `hooks/use-fx-actions.ts`（`useFxEntryVisible`・`useFxActions`）＋本物の核＋数える置き場** のまま（読み書きの数を数える）。
+ * `useTrips()` は呼ばれた数を数える（`counts.useTrips`）：設定タブの為替の門が `useTrips()` を持ち込む（本番の DB の読みが増える）かを、呼び出しの数で見られる（W-10c 検品・小-1）。
+ * ほかの部品は、木に印を残すだけの偽。
  *
  * 置き場が `src` の外なのは、`src` の動的 import・require を数える静的な試験に、この道具の `new Function` を数えさせないため。
  */
-import { component, real } from './screen-harness-w10b.mjs';
-import { loadScreen, makeEnv, tripRow } from './screen-env-w10b.mjs';
+import { component, loadModuleText, readSrc, real } from './screen-harness-w10b.mjs';
+import { CORES, loadScreen, makeEnv, tripRow } from './screen-env-w10b.mjs';
 
-const [PERIOD] = await Promise.all([real('utils/trip-period-core.ts')]);
+const [PERIOD, PLAN] = await Promise.all([real('utils/trip-period-core.ts'), real('lib/plan-tier-core.ts')]);
 
 /**
  * 設定タブの環境。`scn.proPlusAccess`（'hidden'｜'shown'）・`scn.trip`（使用中の旅行。null＝無い）を足せる
@@ -20,6 +22,7 @@ export async function makeSettingsEnv(scn = {}) {
   const { modules, state } = env;
   const comps = (...names) => Object.fromEntries(names.map((n) => [n, component(n)]));
   state.activeTrip = trip;
+  const counts = { useTrips: 0 };
   const tripsApi = {
     activeTrip: trip, loadTrips: async () => (trip ? [trip] : []), switchTrip: async () => ({ blocked: false }),
     endCurrentAndSwitchTrip: async () => {}, isReadOnlyTrip: () => false, hasAnyTripData: trip !== null,
@@ -42,7 +45,7 @@ export async function makeSettingsEnv(scn = {}) {
     },
     '@/hooks/use-history': { useHistory: () => ({ totalCount: 3, budgetTotals: {} }) },
     // 毎回同じ物を返す（`useFocusEffect` のコールバックの deps が変わらないように）
-    '@/hooks/use-trips': { useTrips: () => tripsApi },
+    '@/hooks/use-trips': { useTrips: () => { counts.useTrips += 1; return tripsApi; } },
     '@/lib/currency-picker-core': { requestCurrencyPick: () => () => {} },
     '@/lib/home-currency-default-load': { loadDefaultHome: async () => ({ home: 'JPY' }) },
     '@/lib/home-currency-default': { saveHomeCurrency: async () => true },
@@ -53,7 +56,28 @@ export async function makeSettingsEnv(scn = {}) {
     '@/utils/tab-scroll-reset': { registerTabScrollReset: () => () => {} },
     '@/utils/trip-stats': { getTripStatsForDisplay: () => ({ remainingBudget: 12345 }) },
   };
-  return { env, extra };
+  // 本物の `hooks/use-fx-actions.ts`：依存（置き場・出所・プラン）は env の偽。`useTrips` は上の数える物（本物と同じく、`useFxActions` は中で呼ぶ）
+  const fxDeps = {
+    storage: env.storage,
+    now: () => new Date(),
+    available: () => !scn.web,
+    trips: { parseValue: (v) => (v && typeof v === 'object' ? v : null), getTrip: async () => trip },
+    source: { configured: () => scn.sourceReady === true, id: scn.allowMock ? 'mock' : 'relay' },
+  };
+  extra['@/hooks/use-fx-actions'] = loadModuleText(
+    readSrc('hooks/use-fx-actions.ts'),
+    'use-fx-actions.ts',
+    {
+      react: env.React,
+      '@/hooks/use-fx-deps': { useFxDeps: () => fxDeps },
+      '@/hooks/use-purchases': { useHasTier: (tier) => PLAN.isTierAtLeast(scn.plan ?? 'free', tier) },
+      '@/hooks/use-trips': extra['@/hooks/use-trips'],
+      '@/lib/fx/fx-actions-core': CORES.ACORE,
+      '@/stores/fx-store': modules['@/stores/fx-store'],
+    },
+    env.React,
+  );
+  return { env, extra, counts };
 }
 
 /** 設定タブの本文 `text` を読み込む（`extra` は `makeSettingsEnv` が返した物） */

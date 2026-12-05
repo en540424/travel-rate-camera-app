@@ -5,7 +5,7 @@
  *  2 スナップショットの値で換算しない：新しい画面・hook・核は `.rates`・`pairFromSnapshot` を使わない
  *  3 `periodic_write_failed` の枝を src に持たない（コメントと「知らない理由」の試験だけ）
  *  4 新しい画面・hook・核の import は決めた一覧の中だけ（hook は画面の2つだけが取り込む。画面は為替の核・DB・置き場を取り込まない）。核は `fx-storage-core` を型だけで取り込む
- *  5 設定タブ（`(tabs)/settings.tsx`）は為替から `useFxActions` だけを取り、`canShowFxUi()` だけを呼ぶ（読み書きしない）
+ *  5 設定タブ（`(tabs)/settings.tsx`）は為替から `useFxEntryVisible` だけを取る（`useFxActions` を取らない＝`useTrips()` を持ち込まない。W-10c 検品・小-1）。読み書きしない
  *  6 `_layout.tsx` に2つの画面を足し、同意の画面は modal
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
@@ -15,7 +15,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const SRC_DIR = fileURLToPath(new URL('../../', import.meta.url));
-const read = (rel) => readFileSync(join(SRC_DIR, rel), 'utf8');
+const read = (rel) => readFileSync(join(SRC_DIR, rel), 'utf8').replace(/\r\n/g, '\n');
 const strip = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/[^\n]*/g, '$1');
 
 function walk(dir, out = []) {
@@ -88,11 +88,13 @@ test('4 import の一覧：画面は hook・i18n・部品・表の値だけ（�
   for (const rel of NEW_SCREENS) for (const { spec } of importsOf(strip(read(rel)))) ok(!/^@\/(lib\/fx|db|stores)\//.test(spec) && !/use-fx(-actions)?$/.test(spec), `${rel} が ${spec} を取り込む`);
 });
 
-test('5 設定タブ：為替から取り込むのは useFxActions だけ。呼ぶのは canShowFxUi() だけ（読み書きの関数を呼ばない）。行を出すのは canShowFxUi() が真の時だけ', () => {
+test('5 設定タブ：為替から取り込むのは useFxEntryVisible だけ（useFxActions は取らない）。読み書きの関数を呼ばない。行を出すのは入口の門が真の時だけ', () => {
   const code = strip(read('app/(tabs)/settings.tsx'));
   const fxImports = importsOf(code).filter(({ spec }) => /fx/.test(spec));
   deepEqual(fxImports.map((i) => i.spec), ['@/hooks/use-fx-actions']);
-  ok(/const fxEntryVisible = useFxActions\(\)\.canShowFxUi\(\);/.test(code), '入口の門は canShowFxUi()');
+  ok(/import \{ useFxEntryVisible \} from '@\/hooks\/use-fx-actions';/.test(code), 'useFxEntryVisible だけを取り込む');
+  ok(/const fxEntryVisible = useFxEntryVisible\(\);/.test(code), '入口の門は useFxEntryVisible()');
+  ok(!code.includes('useFxActions'), '設定タブは useFxActions を呼ばない（中で useTrips() を呼ぶ＝設定タブの DB の読みが増える）');
   for (const name of ['readView', 'saveConsent', 'revokeConsent', 'setPeriodicUpdate', 'decideConfirm', 'refresh(', 'useFx(']) ok(!code.includes(name), `設定タブが ${name} に触れている`);
   const rows = [...code.matchAll(/t\('fx\.settings\.title'\)/g)];
   equal(rows.length, 1, '為替の行は1つ');

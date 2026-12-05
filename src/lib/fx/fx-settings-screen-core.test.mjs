@@ -59,7 +59,14 @@ test('同意の画面：版が古い時は再同意の一言を題の次に足�
   equal(re.show, true);
   equal(re.reconsent, true);
   deepEqual(keysOf(re.lines).slice(0, 3), [FX_KEYS.consentTitle, FX_KEYS.consentUpdated, FX_KEYS.consentBody]);
-  const already = S.describeConsentScreen(consentInput({ consent: 'present' }));
+  // 同意が既にあり、定期更新の値もある（Pro+）／Pro（定期更新の選びが無い）：「同意済みです」だけ
+  for (const over of [{ plan: 'pro_plus', periodicUpdate: true }, { plan: 'pro_plus', periodicUpdate: false }, { plan: 'pro', periodicUpdate: null }]) {
+    const a = S.describeConsentScreen(consentInput({ consent: 'present', ...over }));
+    equal(a.already, true, JSON.stringify(over));
+    equal(a.periodicSetup, false, JSON.stringify(over));
+    deepEqual(a.attribution, []);
+  }
+  const already = S.describeConsentScreen(consentInput({ consent: 'present', periodicUpdate: true }));
   equal(already.available, true);
   equal(already.already, true);
   equal(already.show, false);
@@ -113,9 +120,12 @@ test('書き込みの結果（必須 3・8・12）：同意の失敗は「保存
   }
   equal(S.describeSettingsWrite('consent', { ok: true }).consentAfter, 'given');
   equal(S.describeSettingsWrite('revoke', { ok: true }).consentAfter, 'none');
+  // 小-8：定期更新の not_allowed（Pro+ でなくなった）は「定期更新は Pro+ だけ」。同意・取り消しの not_allowed は従来どおり「自動取得は Pro 以上」
   const na = S.describeSettingsWrite('periodic', { ok: false, reason: 'not_allowed' });
-  deepEqual(keysOf(na.lines), [FX_KEYS.resultNeedsPlan]);
+  deepEqual(keysOf(na.lines), [FX_KEYS.settingsPeriodicProPlusOnly]);
   equal(na.done, false);
+  equal(na.failure, false);
+  for (const kind of ['consent', 'revoke']) deepEqual(keysOf(S.describeSettingsWrite(kind, { ok: false, reason: 'not_allowed' }).lines), [FX_KEYS.resultNeedsPlan], kind);
 });
 
 test('書き込みの結果（必須 10）：知らない理由（旧い periodic_write_failed を含む）は、同意の失敗として扱う（専用の枝を持たない）', () => {
@@ -164,7 +174,7 @@ test('設定の画面（必須 7）：保存してある定期更新の値が読
   const nul = S.describeSettingsScreen(settingsInput({ periodicUpdate: null, state, snapshot }));
   equal(nul.periodic.control, 'none');
   equal(nul.periodic.on, false);
-  equal(nul.periodic.hint.key, FX_KEYS.settingsPeriodicUnknown);
+  equal(nul.periodic.hint.key, FX_KEYS.settingsPeriodicUnset);
   ok(!keysOf(nul.statusLines).includes(FX_KEYS.settingsNextAuto), '読めない値から「次の自動更新」を作らない');
   const on = S.describeSettingsScreen(settingsInput({ periodicUpdate: true, state, snapshot }));
   equal(on.periodic.control, 'switch');
@@ -183,6 +193,10 @@ test('設定の画面：Pro は定期更新を切り替えられない（スイ�
   equal(none.revoke.shown, false);
   equal(none.revokeBody, null);
   equal(none.periodic.control, 'none');
+  // 中-4 K15：スイッチを出さない時（同意が無い）は、保存してある値が on でも「on」と見せない（画面からは見えない値＝核の試験で固定する）
+  equal(S.describeSettingsScreen(settingsInput({ consent: 'none', periodicUpdate: true })).periodic.on, false);
+  equal(S.describeSettingsScreen(settingsInput({ plan: 'pro', periodicUpdate: true })).periodic.on, false);
+  equal(S.describeSettingsScreen(settingsInput({ periodicUpdate: true })).periodic.on, true, 'スイッチがあれば保存してある値');
 });
 
 test('設定の画面：「自動で取得する」を on にする操作は書かない・同意の画面へ進む（同意の書き込み先は同意の画面だけ）。核は書き込みの関数を持たない', () => {
@@ -281,4 +295,184 @@ test('fxTextToString：{time} は formatInstant があれば端末の書き方�
   const shown = FXTEXT.fxTextToString(t, text, '.', (iso) => `<<${iso}>>`);
   ok(shown.includes('<<2026-12-05T04:00:00.000Z>>'), shown);
   equal(FXTEXT.fxTextToString(t, { key: 'fx.consent.title' }, '.'), DICTIONARIES.ja['fx.consent.title']);
+});
+
+/* ───────────── W-10c 検品の対応（中-2・中-4・中-5・中-6・小-3・小-5・小-6・小-8） ───────────── */
+
+const SCHED = await import('./fx-schedule-core.ts');
+const CONFIG = await import('../../config/fx.ts');
+const HOUR = 3600e3;
+const at = (ms) => new Date(NOW.getTime() + ms).toISOString();
+const stateOf = (over = {}) => ({ lastAttemptAt: null, lastSuccessAt: null, lastError: null, consecutiveFailures: 0, nextAutoAttemptAt: null, tripUpdateFailure: null, ...over });
+const SNAP = { provider: 'frankfurter', fetchedAt: NOW.toISOString(), receivedAt: NOW.toISOString() };
+
+test('同意の画面（中-5 a）：説明を出す時は出典（Frankfurter・ECB）を出す。同意済み・入口が出せない時は出さない', () => {
+  for (const over of [{}, { plan: 'pro' }, { consent: 'old_version' }]) {
+    const v = S.describeConsentScreen(consentInput(over));
+    deepEqual(keysOf(v.attribution), [FX_KEYS.attributionFrankfurter, FX_KEYS.attributionEcb], JSON.stringify(over));
+  }
+  deepEqual(S.describeConsentScreen(consentInput({ enabled: false })).attribution, []);
+  deepEqual(S.describeConsentScreen(consentInput({ consent: 'present', periodicUpdate: true })).attribution, []);
+});
+
+test('同意の画面（中-6 H-2）：同意は済んでいて定期更新が未設定の Pro+ は、説明と選び（既定の on）をもう一度出す。再同意の一言は出さない。Pro・値がある時は出さない', () => {
+  const v = S.describeConsentScreen(consentInput({ consent: 'present', plan: 'pro_plus', periodicUpdate: null }));
+  equal(v.show, true);
+  equal(v.already, false);
+  equal(v.periodicSetup, true);
+  equal(v.reconsent, false);
+  deepEqual(keysOf(v.lines), [FX_KEYS.consentTitle, FX_KEYS.consentBody, FX_KEYS.noticeReference, FX_KEYS.noticeUsage, FX_KEYS.noticeNoAdvice]);
+  equal(v.periodic.shown, true);
+  equal(v.periodic.on, true, '既定の on');
+  equal(v.accept.enabled, true);
+  deepEqual(S.consentSaveOptions(v), { periodicUpdate: true }, '同意と定期更新を1回で書く');
+  equal(S.consentSaveOptions(S.describeConsentScreen(consentInput({ consent: 'present', periodicUpdate: null, chosenPeriodic: false }))).periodicUpdate, false, '選んだ値');
+  for (const over of [{ plan: 'pro' }, { periodicUpdate: true }, { periodicUpdate: false }]) {
+    equal(S.describeConsentScreen(consentInput({ consent: 'present', periodicUpdate: null, ...over })).periodicSetup, false, JSON.stringify(over));
+  }
+  // 同意が無い時・版が古い時は、従来どおり（periodicSetup ではない）
+  for (const consent of ['none', 'old_version']) equal(S.describeConsentScreen(consentInput({ consent, periodicUpdate: null })).periodicSetup, false, consent);
+});
+
+test('設定の画面（中-6 H-2）：定期更新が未設定（null）の Pro+ は「設定されていません」の一言と「定期更新を設定する」を出す（スイッチは出さない）。値がある・Pro・同意なしでは出さない', () => {
+  const v = S.describeSettingsScreen(settingsInput({ periodicUpdate: null }));
+  equal(v.periodic.control, 'none');
+  equal(v.periodic.hint.key, FX_KEYS.settingsPeriodicUnset);
+  equal(v.periodic.setup.shown, true);
+  equal(v.periodic.setup.label.key, FX_KEYS.settingsPeriodicSetup);
+  for (const over of [{ periodicUpdate: true }, { periodicUpdate: false }, { plan: 'pro' }, { consent: 'none' }]) {
+    const w = S.describeSettingsScreen(settingsInput({ periodicUpdate: null, ...over, ...('periodicUpdate' in over ? {} : {}) }));
+    equal(w.periodic.setup.shown, false, JSON.stringify(over));
+    equal(w.periodic.setup.label, null);
+  }
+  equal(S.describeSettingsScreen(settingsInput({ enabled: false })).periodic.setup.shown, false);
+});
+
+test('設定の画面（中-4 K1〜K4・K6）：最後の取得・取得元・状態・プランの注・出典（Frankfurter と ECB の両方）の行を、状態に合わせて出す', () => {
+  const ok_ = stateOf({ lastAttemptAt: at(-HOUR), lastSuccessAt: at(-HOUR) });
+  const v = S.describeSettingsScreen(settingsInput({ state: ok_, snapshot: SNAP }));
+  const last = v.statusLines.find((l) => l.key === FX_KEYS.settingsLastFetch);
+  deepEqual(last.params, { time: at(-HOUR) }, '最後の取得：最後の成功の日時');
+  const prov = v.statusLines.find((l) => l.key === FX_KEYS.settingsProvider);
+  ok(typeof prov.keyParams.provider === 'string' && prov.keyParams.provider.startsWith('fx.'), '取得元は辞書のキー');
+  ok(keysOf(v.statusLines).includes(FX_KEYS.settingsStatusOk), '状態：取得できている');
+  // 取得元は出所ごとに違う
+  const ecb = S.describeSettingsScreen(settingsInput({ state: ok_, snapshot: { ...SNAP, provider: 'ecb' } }));
+  const provEcb = ecb.statusLines.find((l) => l.key === FX_KEYS.settingsProvider);
+  ok(provEcb.keyParams.provider !== prov.keyParams.provider, '出所が違えば取得元の行も違う');
+  // 状態：失敗が続く・一度も取れていない
+  const failed = S.describeSettingsScreen(settingsInput({ state: stateOf({ lastError: 'network', consecutiveFailures: 2 }), snapshot: SNAP }));
+  ok(keysOf(failed.statusLines).includes(FX_KEYS.settingsStatusFailed));
+  const none = S.describeSettingsScreen(settingsInput({ state: stateOf(), snapshot: null }));
+  ok(keysOf(none.statusLines).includes(FX_KEYS.settingsStatusNone));
+  ok(!keysOf(none.statusLines).includes(FX_KEYS.settingsLastFetch), '一度も成功していなければ「最後の取得」の行は無い');
+  ok(!keysOf(none.statusLines).includes(FX_KEYS.settingsProvider), 'スナップショットが無ければ取得元の行は無い');
+  // 同意が無い・Pro は、この行を出さない
+  for (const over of [{ consent: 'none' }, { plan: 'pro' }]) deepEqual(S.describeSettingsScreen(settingsInput({ state: ok_, snapshot: SNAP, ...over })).statusLines, [], JSON.stringify(over));
+  // プランの注：Pro で定期更新の設定が残っている時
+  equal(S.describeSettingsScreen(settingsInput({ plan: 'pro', periodicUpdate: true })).planNotice.key, FX_KEYS.settingsPeriodicStopped);
+  equal(S.describeSettingsScreen(settingsInput({ plan: 'pro', periodicUpdate: false })).planNotice, null);
+  equal(S.describeSettingsScreen(settingsInput({ plan: 'pro_plus' })).planNotice, null);
+  // 出典：Frankfurter と ECB の両方（どちらの出所にも当たる）
+  deepEqual(keysOf(v.attribution), [FX_KEYS.attributionFrankfurter, FX_KEYS.attributionEcb]);
+  // 取り消しの説明
+  equal(v.revokeBody.key, FX_KEYS.settingsRevokeBody);
+});
+
+test('設定の画面（小-6）：「次の自動更新」は定期更新が on の時の目安：最後の成功から12時間と失敗の後の間隔の遅い方。これから先の時刻だけ出す。過ぎた時刻・読めない値・時計が戻った跡は出さない', () => {
+  const nextOf = (state, over = {}) => S.describeSettingsScreen(settingsInput({ state, snapshot: SNAP, ...over })).statusLines.find((l) => l.key === FX_KEYS.settingsNextAuto);
+  const twelve = CONFIG.FX_SCHEDULE.periodicMinAgeMs;
+  // 失敗の無い普通の状態：最後の成功の12時間後
+  deepEqual(nextOf(stateOf({ lastSuccessAt: at(-3 * HOUR) })).params, { time: at(twelve - 3 * HOUR) });
+  // 最後の成功が12時間以上前で、間隔の制限も無い：次に開いた時に試す（時刻は出さない）
+  equal(nextOf(stateOf({ lastSuccessAt: at(-13 * HOUR) })), undefined);
+  equal(nextOf(stateOf()), undefined, '一度も成功していなければ制限が無い');
+  // 失敗の後：間隔の方が遅ければ間隔。12時間の方が遅ければ12時間
+  deepEqual(nextOf(stateOf({ lastSuccessAt: at(-20 * HOUR), nextAutoAttemptAt: at(2 * HOUR), lastError: 'network', consecutiveFailures: 1 })).params, { time: at(2 * HOUR) });
+  deepEqual(nextOf(stateOf({ lastSuccessAt: at(-1 * HOUR), nextAutoAttemptAt: at(2 * HOUR) })).params, { time: at(twelve - HOUR) });
+  // 過ぎた間隔は出さない
+  equal(nextOf(stateOf({ nextAutoAttemptAt: at(-HOUR), lastError: 'network', consecutiveFailures: 1 })), undefined);
+  // 失敗の間隔の最大（24時間）より先は、時計が戻った跡として無視する
+  equal(nextOf(stateOf({ nextAutoAttemptAt: at(30 * HOUR), lastError: 'network', consecutiveFailures: 1 })), undefined);
+  // 未来の最後の成功（端末の時計のずれ）は制限にしない
+  equal(nextOf(stateOf({ lastSuccessAt: at(5 * HOUR) })), undefined);
+  // 読めない時刻
+  equal(nextOf(stateOf({ lastSuccessAt: 'これは日時ではない', nextAutoAttemptAt: 'x' })), undefined);
+  // 定期更新が off・未設定・状態なし・Pro・同意なし：出さない
+  for (const over of [{ periodicUpdate: false }, { periodicUpdate: null }, { plan: 'pro' }, { consent: 'none' }]) equal(nextOf(stateOf({ lastSuccessAt: at(-HOUR) }), over), undefined, JSON.stringify(over));
+  equal(S.describeSettingsScreen(settingsInput({ state: null, snapshot: SNAP })).statusLines.find((l) => l.key === FX_KEYS.settingsNextAuto), undefined);
+});
+
+test('nextPeriodicAttemptAtMs（小-6）：自動の契機の `shouldFetch` と同じ規則。返した時刻の1ミリ秒前は通信しない・その時刻は通信してよい（制限が無ければ常に通信してよい）', () => {
+  const consent = { version: CONFIG.FX_CONSENT_VERSION, acceptedAt: NOW.toISOString() };
+  const ok_ = (state, now) => SCHED.shouldFetch('launch', { tier: 'pro_plus', settings: { consent, periodicUpdate: true }, state, snapshot: null, activeTripAuto: true, now: new Date(now) });
+  const states = [
+    stateOf(),
+    stateOf({ lastSuccessAt: at(-3 * HOUR) }),
+    stateOf({ lastSuccessAt: at(-13 * HOUR) }),
+    stateOf({ lastSuccessAt: at(-20 * HOUR), nextAutoAttemptAt: at(2 * HOUR) }),
+    stateOf({ lastSuccessAt: at(-1 * HOUR), nextAutoAttemptAt: at(2 * HOUR) }),
+    stateOf({ nextAutoAttemptAt: at(-HOUR) }),
+    stateOf({ nextAutoAttemptAt: at(30 * HOUR) }),
+    stateOf({ lastSuccessAt: at(5 * HOUR) }),
+    stateOf({ lastSuccessAt: 'x', nextAutoAttemptAt: 'y' }),
+  ];
+  let withTime = 0;
+  for (const state of states) {
+    const nowMs = NOW.getTime();
+    const t = SCHED.nextPeriodicAttemptAtMs(state, nowMs);
+    if (t === null) { equal(ok_(state, nowMs), true, `制限なし：${JSON.stringify(state)}`); continue; }
+    if (t <= nowMs) { equal(ok_(state, nowMs), true, `過ぎている：${JSON.stringify(state)}`); continue; }
+    withTime += 1;
+    equal(ok_(state, t - 1), false, `1ms 前は通信しない：${JSON.stringify(state)}`);
+    equal(ok_(state, t), true, `その時刻は通信してよい：${JSON.stringify(state)}`);
+  }
+  ok(withTime >= 3, `時刻が出る組が足りている：${withTime}`);
+  equal(SCHED.nextPeriodicAttemptAtMs(stateOf(), Number.NaN), null, '今が不正なら null');
+});
+
+test('isSettingsNoticeStale（中-2・小-3）：最後の書き込みの文が、読み直した状態と食い違う時だけ消す（文は変えない）', () => {
+  const base = (over = {}) => ({ kind: 'revoke', failure: true, periodicBefore: true, proPlusOnly: false, ...over });
+  const now = (over = {}) => ({ consent: 'none', periodicUpdate: true, periodicControl: 'switch', ...over });
+  // 取り消しの失敗：同意が「なし」のうちは出す。同意し直して「あり」になったら消す
+  equal(S.isSettingsNoticeStale(base(), now({ consent: 'none' })), false);
+  equal(S.isSettingsNoticeStale(base(), now({ consent: 'present' })), true);
+  equal(S.isSettingsNoticeStale(base(), now({ consent: 'old_version' })), false);
+  equal(S.isSettingsNoticeStale(base({ failure: false }), now({ consent: 'present' })), false, '失敗でない文（空）は食い違わない');
+  // 定期更新の失敗：同意があり、値が書く前のまま
+  const p = (over) => base({ kind: 'periodic', ...over });
+  equal(S.isSettingsNoticeStale(p(), now({ consent: 'present', periodicUpdate: true })), false);
+  equal(S.isSettingsNoticeStale(p(), now({ consent: 'present', periodicUpdate: false })), true, '値が変わった（遅れて書き込みが届いた・別の道で変わった）');
+  equal(S.isSettingsNoticeStale(p(), now({ consent: 'present', periodicUpdate: null })), true, '値が読めなくなった');
+  equal(S.isSettingsNoticeStale(p(), now({ consent: 'none', periodicUpdate: true })), true, '同意が無くなった');
+  equal(S.isSettingsNoticeStale(p({ periodicBefore: false }), now({ consent: 'present', periodicUpdate: false })), false);
+  // 「定期更新は Pro+ だけ」：Pro+ に戻って切り替えられるようになったら消す（値の変化は関係しない）
+  const q = (over) => p({ failure: false, proPlusOnly: true, ...over });
+  equal(S.isSettingsNoticeStale(q(), now({ consent: 'present', periodicControl: 'none' })), false);
+  equal(S.isSettingsNoticeStale(q(), now({ consent: 'present', periodicControl: 'switch' })), true);
+  equal(S.isSettingsNoticeStale(q(), now({ consent: 'none', periodicControl: 'none' })), true, '同意が無くなった');
+});
+
+test('辞書（中-5 b・c）：ECB の出典の文は GX-14 §3 案1 の予備の文（ja は一字一句そのまま）。同意の本文は固定の同じアドレス・利用者を識別する値は送らない・IP アドレスが届く事を、13言語とも言う', () => {
+  equal(DICTIONARIES.ja['fx.attribution.ecb'], '為替レート：欧州中央銀行（ECB）の参照レートをもとに、本アプリが計算した参考レートです。ECB の参照レートは ECB のウェブサイトで無料で入手できます。');
+  for (const lang of APP_LANGUAGES) {
+    const ecb = DICTIONARIES[lang]['fx.attribution.ecb'];
+    ok(/ECB|BCE|EZB/.test(ecb), `${lang}：ECB を出典に挙げる`);
+    ok(ecb.length >= 50, `${lang}：出典・加工した旨・無料で入手できる旨の長さがある：${ecb.length}`);
+    const body = DICTIONARIES[lang]['fx.consent.body'];
+    ok(body.includes('IP'), `${lang}：IP アドレスが届く事を言う`);
+    ok(body.includes('Frankfurter'), `${lang}：通信先（中継または Frankfurter）を言う`);
+  }
+  ok(!DICTIONARIES.ja['fx.consent.body'].includes('通貨の組み合わせなどの情報'), '旧い「通貨の組み合わせなどを送る」は言わない');
+});
+
+test('辞書（小-5）：{time} は、文頭か「：」の後に置く（「今日 15:10」「Today 15:10」の形を、文の途中の「after」などの後に入れない）。13言語', () => {
+  const OK = /(^|[:：]\s*)\{time\}/;
+  for (const lang of APP_LANGUAGES) {
+    for (const key of ['fx.refetch.wait', 'fx.settings.lastFetch', 'fx.settings.nextAuto']) {
+      const text = String(DICTIONARIES[lang][key]);
+      equal(text.split('{time}').length, 2, `${lang} ${key}：{time} は1つ`);
+      ok(OK.test(text), `${lang} ${key}：{time} が文の途中にある：${text}`);
+    }
+  }
 });

@@ -272,7 +272,7 @@ export const USE_FX_IMPORTERS = (file) =>
  * `lib/fx/fx-actions-core`（核）は画面から型でも取り込まない（`SCREEN_FORBIDDEN`）。画面は `useFx()` とこの hook だけを使う
  */
 export const USE_FX_ACTIONS_KEY = 'hooks/use-fx-actions';
-export const USE_FX_ACTIONS_NAMES = ['useFxActions'];
+export const USE_FX_ACTIONS_NAMES = ['useFxActions', 'useFxEntryVisible'];
 export const USE_FX_ACTIONS_IMPORTERS = (file) =>
   (/^(app|components)\//.test(file) && !/^components\/(camera|live-text)\//.test(file)) || SCREEN_HOOKS.includes(moduleKey(file));
 /** 取り込める名前の限定（キー＝モジュールの鍵） */

@@ -116,6 +116,23 @@ export function shouldFetch(trigger: FxTrigger, ctx: ShouldFetchContext): boolea
   }
 }
 
+/**
+ * 定期更新（`launch`・`foreground`）が通信してよくなる最も早い時刻（ミリ秒）。設定の画面の「次の自動更新」の目安（設計書 §4-14 (14)・W-10c 検品の小-6）。
+ * `shouldFetch` の `launch`・`foreground` と同じ規則：「最後の成功から `periodicMinAgeMs` 以上」と「`nextAutoAttemptAt` を過ぎた」の**両方**が揃う時刻。
+ * 最後の成功が無い・読めない・未来（端末の時計のずれ）なら、その制限は無い。`nextAutoAttemptAt` が失敗の間隔の最大より先なら、時計が戻った跡として無視する。
+ * **過去の時刻も返す**（呼び手が `now` と比べる：過ぎていれば「次に開いた時に試す」で、時刻は出さない）。制限が1つも無ければ null。投げない
+ */
+export function nextPeriodicAttemptAtMs(state: Pick<FxState, 'lastSuccessAt' | 'nextAutoAttemptAt'>, nowMs: number): number | null {
+  if (!Number.isFinite(nowMs)) return null;
+  let at: number | null = null;
+  const okMs = isoInstantToMs(state.lastSuccessAt);
+  if (okMs !== null && okMs <= nowMs) at = okMs + FX_SCHEDULE.periodicMinAgeMs;
+  const nextMs = isoInstantToMs(state.nextAutoAttemptAt);
+  const longestBackoffMs = Math.max(...FX_SCHEDULE.failureBackoffHours) * FX_TIME.HOUR_MS;
+  if (nextMs !== null && nextMs - nowMs <= longestBackoffMs) at = at === null ? nextMs : Math.max(at, nextMs);
+  return at;
+}
+
 /** `n` 回連続で失敗した後の自動の契機の間隔（時間）。`[1, 3, 6, 24][min(n−1, 3)]`（`n < 1` は 1 回目と同じ） */
 export function failureBackoffHours(consecutiveFailures: number): number {
   const hours = FX_SCHEDULE.failureBackoffHours;

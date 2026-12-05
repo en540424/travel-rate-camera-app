@@ -16,7 +16,8 @@ const { makeEnv, loadScreen, tripRow, autoTripRow, snapshot, CORES } = await imp
 const { CORE } = CORES;
 const { FX_KEYS } = CORE;
 
-const SRC = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+// 改行は LF にそろえて読む（CRLF の checkout でも、改行を含む文字列の置き換え・一致が同じに動く。W-10c 検品・中-3）
+const SRC = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const SCREENS = { 'fx-consent': SRC('app/fx-consent.tsx'), 'fx-settings': SRC('app/fx-settings.tsx'), 'rate-setup': SRC('app/rate-setup.tsx') };
 const HOOK = SRC('hooks/use-fx-trip-screen.ts');
 
@@ -199,7 +200,7 @@ test('C6 同意の画面（必須 3）：失敗と言ったのに後から同意
 });
 
 test('C6b 同意の画面：同意が既にある状態で開くと「同意済みです」（説明を出さない・書かない）', async () => {
-  const { env, s } = await open('fx-consent', { ...ON, consent: 'present' });
+  const { env, s } = await open('fx-consent', { ...ON, consent: 'present', periodicUpdate: true });
   ok(shown(s, L(env, 'fx.consent.already')));
   equal(pressable(s, L(env, 'fx.consent.accept')), undefined);
   equal(env.log.kvWrites, 0);
@@ -280,7 +281,7 @@ test('S2 設定の画面：同意がある Pro+ は、自動取得（on）・取
 test('S3 設定の画面（必須 7）：保存してある定期更新の値が読めない（null）時は、値を出さず・スイッチを出さず操作もさせない。理由の一言を出す', async () => {
   const { env, s } = await open('fx-settings', { ...ON, consent: 'present', periodicUpdate: null });
   equal(switches(s).length, 1, '自動取得のスイッチだけ');
-  ok(shown(s, L(env, 'fx.settings.periodicUnknown')));
+  ok(shown(s, L(env, 'fx.settings.periodicUnset')));
   equal(env.log.periodicWrites.length, 0);
   s.unmount();
 });

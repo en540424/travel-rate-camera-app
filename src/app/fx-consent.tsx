@@ -19,7 +19,8 @@ export default function FxConsentScreen() {
 
   async function handleAccept() {
     const r = await fxc.accept();
-    // 書けた時だけ閉じる。書けなかった時は画面に残して、もう一度押せる（失敗の文と「遅れて反映される場合があります」を出す）
+    // 書けた時だけ閉じる。書けなかった時は画面に残して、もう一度押せる（失敗の文と「遅れて反映される場合があります」を出す）。
+    // 画面がもう閉じていれば hook が `done: false` を返す（書き込みの最中に閉じられても、`back` を二重に呼ばない）
     if (r.done) router.back();
   }
 
@@ -58,6 +59,14 @@ export default function FxConsentScreen() {
           </View>
         )}
 
+        {view.show && view.attribution.length > 0 && (
+          <View style={styles.card}>
+            {view.attribution.map((line, i) => (
+              <ThemedText key={`${line.key}:${i}`} style={styles.note}>{fxLine(line)}</ThemedText>
+            ))}
+          </View>
+        )}
+
         {view.show && (
           <View style={styles.buttons}>
             <Pressable
@@ -67,7 +76,7 @@ export default function FxConsentScreen() {
               style={[styles.primary, !view.accept.enabled && styles.disabled]}>
               <ThemedText style={styles.primaryText}>{fxLine(view.accept.label)}</ThemedText>
             </Pressable>
-            <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.secondary}>
+            <Pressable onPress={() => router.back()} disabled={fxc.busy} accessibilityRole="button" style={[styles.secondary, fxc.busy && styles.disabled]}>
               <ThemedText style={styles.secondaryText}>{fxLine(view.decline.label)}</ThemedText>
             </Pressable>
           </View>
@@ -91,6 +100,7 @@ const styles = StyleSheet.create({
   card: { backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line, padding: 16, gap: 10 },
   title: { fontSize: 18, fontWeight: '700', color: color.text },
   line: { fontSize: 14, fontWeight: '500', color: color.body, lineHeight: 21 },
+  note: { fontSize: 12, fontWeight: '500', color: color.muted, lineHeight: 18 },
   failure: { fontSize: 14, fontWeight: '600', color: color.body, lineHeight: 21 },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 4 },
   switchLabel: { flex: 1, fontSize: 14, fontWeight: '600', color: color.text, lineHeight: 20 },

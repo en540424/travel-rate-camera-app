@@ -1,5 +1,6 @@
 /**
  * W-10c の変異検査：W-10c（為替の同意の画面・為替の設定の画面・同意への道・W-10b2 の小の直し・辞書）で足した規則を1か所ずつ壊し、W-10c の試験が落ちる（＝その規則を見張っている）ことを確かめる。
+ * **W-10c の検品（d3dee1b）への対応で、96〜149 を足した**（中-1・中-2・中-4〜中-6・小-1〜小-8。すり抜けた 20 S07・38 V07・56 K15 は、書き込み中の試験・出典の2行それぞれの試験・核の試験を足して止める）。
  * W-09 の150件・W-10a の104件・W-10a2 の85件・W-10a3 の94件・W-10b の185件は `fx-w09-`・`fx-w10-`・`fx-w10a2-`・`fx-w10a3-`・`fx-w10b-mutation-check.mjs` が別に持つ。
  *   node scripts/fx-w10c-mutation-check.mjs            全部
  *   node scripts/fx-w10c-mutation-check.mjs 3 12       番号を指定
@@ -20,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TESTS = [
   'src/hooks/use-fx-w10c.test.mjs',
+  'src/hooks/use-fx-w10c-review.test.mjs',
   'src/lib/fx/fx-settings-screen-core.test.mjs',
   'src/lib/fx/fx-static-w10c.test.mjs',
   'src/hooks/settings-tab-equivalence-w10c.test.mjs',
@@ -51,6 +53,10 @@ const LAYOUT = 'src/app/_layout.tsx';
 const KIT = 'src/lib/fx/fx-static-kit.test.mjs';
 const FXTEXT = 'src/i18n/fx-text.ts';
 const INSTANT = 'src/utils/instant-text-core.ts';
+const SCREENCORE = 'src/lib/fx/fx-screen-core.ts';
+const SCHED = 'src/lib/fx/fx-schedule-core.ts';
+const USEFXLINE = 'src/i18n/use-fx-line.ts';
+const ACT = 'src/hooks/use-fx-actions.ts';
 const dict = (lang) => `src/i18n/dict/${lang}.ts`;
 const J = (...lines) => lines.join('\n');
 
@@ -59,35 +65,38 @@ const J = (...lines) => lines.join('\n');
  * 等しい変異と判断して入れなかった物：
  *  - 画面の `if (!view.available) return <View … />`：核が「出さない」を返す時の画面は、文も押せる物も出さない（外した版も見える違いが無い）
  *  - `loaded: enabled && stored.loaded` の `loaded` を常に真にする：読み終えた後の見え方は同じ（読む前の一瞬の差で、終わった状態の試験には出ない）
- *  - 設定の hook の `setPeriodic` の `control !== 'switch'` の確認：画面がスイッチを出さない組では、押す入口が無い（hook だけを直に呼ぶ道が無い）
- *  - `describeSettingsScreen` の `known && …nextAutoAttemptAt`：定期更新が分からない時は核の側が時刻を返さない（重ねた守りで、外しても見える違いが無い）
- *  - `aliveRef` の確認（画面が閉じた後の state の書き込み）：偽の React の実行系は、閉じた後の state の書き込みを検知しない
+ *  - `aliveRef` の確認（画面が閉じた後の state の書き込み）：偽の React の実行系は、閉じた後の state の書き込みを検知しない。
+ *    **独立検品の C1（同意の hook が閉じた後も文を state へ書く）・H2（旅行の hook の `reloadStored` が閉じた後も state へ書く）は、同じ理由で検知できない物として受け入れる**
+ *    （閉じた後に返す `done` は C14 で止める＝二重の `router.back()` は防いでいる）
+ *  - 独立検品（W-10c・d3dee1b）の独立変異のうち、A5（`setPeriodic` が `control !== 'switch'` を見ない）は A04（hook を直に呼ぶ試験）、C2（同意の画面の定期更新のスイッチが書き込み中も動く）は U11（disabled を見る試験）で止める（検品では「害なし」と見ていたが、止められる形にした）。
+ *  - **C3（同意の hook の `accept` が `v.show` を見ない）は等しい変異**：`accept.enabled` は `show` が真の時だけ真（`describeConsentScreen` が隠す時は `HIDDEN_CONSENT` の `enabled: false`）なので、`!v.accept.enabled` が重ねて守る。変異にして流すと「すり抜け」になる事を確かめて外した（試験 `use-fx-w10c-review.test.mjs` の「中-4 C3」は、その挙動〈同意済みの時に accept() を直に呼んでも書かない〉を固定する）
+ *  - 旧い「`describeSettingsScreen` の `known && …nextAutoAttemptAt`」の等しい変異は、次の自動更新の目安を核（`nextPeriodicAttemptAtMs`）で作るようにしたので無くなった（K39 が止める）
  *  - 同意の画面・設定の画面の hook で `enabled` だけを常に真にする：読み直しの門（`reload` の `canShowFxUi()`）が重ねて守るので、読み込みは起きず見える違いが無い（最初の版が「すり抜け」で見つかった。C01・S01 は、両方の門を外す版にした）
  */
 const M = [
   // ── 同意の画面の hook（use-fx-consent-screen） ──
   ['C01 同意の画面の hook が入口の可否を見ない（無料版・出所なしでも読み・出す。画面の可否 `enabled` と読み直しの門の両方を外す）', CH, [['  const enabled = actions.canShowFxUi();', '  const enabled = true;'], [J('      if (!actionsRef.current.canShowFxUi()) return;', ''), '']]],
   ['C02 入口が出せない間も端末の状態を読む', CH, [
-    [J('    try {', '      if (!actionsRef.current.canShowFxUi()) return;', '      const view = await actionsRef.current.readView();'), J('    try {', '      const view = await actionsRef.current.readView();')],
+    [J('      if (!actionsRef.current.canShowFxUi()) return;', '      genRef.current += 1;'), '      genRef.current += 1;'],
     [J('    if (!enabled) return;', '    void reload();'), '    void reload();'],
   ]],
   ['C03 「同意する」を押した時に入口の門を見直さない（出所が外れた後でも書く）', CH, [['    if (!a.canShowFxUi() || v === null || !v.show || !v.accept.enabled) return { done: false };', '    if (v === null || !v.show || !v.accept.enabled) return { done: false };']]],
   ['C04 「同意する」の同じ tick の2度押しを止めない', CH, [[J('    if (busyRef.current) return { done: false };', '    const a = actionsRef.current;'), '    const a = actionsRef.current;']]],
-  ['C05 同意を書いた後に状態を読み直さない', CH, [[J('      await reload();', '      return { done: w.done };'), '      return { done: w.done };']]],
-  ['C06 同意を書いた後に読み直すのは書けた時だけ（失敗の後に遅れて届いた同意を拾わない）', CH, [[J('      await reload();', '      return { done: w.done };'), J('      if (w.done) await reload();', '      return { done: w.done };')]]],
+  ['C05 同意を書いた後に状態を読み直さない', CH, [[J('      await reload();', ''), '']]],
+  ['C06 同意を書いた後に読み直すのは書けた時だけ（失敗の後に遅れて届いた同意を拾わない）', CH, [['      await reload();', '      if (w.done) await reload();']]],
   ['C07 読み直した結果が同意済みでも、失敗の文を出し続ける（文と状態が食い違う）', CH, [['    notice: view.already ? NO_NOTICE : notice,', '    notice,']]],
   ['C08 同意を書く時に定期更新の選びを渡さない', CH, [['        outcome = await a.saveConsent(consentSaveOptions(v));', '        outcome = await a.saveConsent();']]],
   ['C09 同意の保存が投げても握らない', CH, [[J('      try {', '        outcome = await a.saveConsent(consentSaveOptions(v));', '      } catch {', "        outcome = { ok: false, reason: 'write_failed' };", '      }'), '      outcome = await a.saveConsent(consentSaveOptions(v));']]],
   ['C10 定期更新のスイッチを動かしただけで書く（同意する前に書く）', CH, [['      if (enabled) setChosen(on === true);', '      if (enabled) { void actionsRef.current.setPeriodicUpdate(on === true); setChosen(on === true); }']]],
-  ['C11 同意が書けなかった時も「書けた」と返す（画面が閉じる）', CH, [['      return { done: w.done };', '      return { done: true };']]],
+  ['C11 同意が書けなかった時も「書けた」と返す（画面が閉じる）', CH, [['      return { done: w.done && aliveRef.current };', '      return { done: true };']]],
   ['C12 同意の保存の失敗の文を出さない', CH, [['      if (aliveRef.current) setNotice({ lines: w.lines, failure: w.failure });', '']]],
   ['C13 読み直した定期更新の値を捨てる（保存してある値を初めの選びにしない）', CH, [['periodicUpdate: view.periodicUpdate })', 'periodicUpdate: null })']]],
 
   // ── 為替の設定の画面の hook（use-fx-settings-screen） ──
   ['S01 設定の画面の hook が入口の可否を見ない（画面の可否 `enabled` と読み直しの門の両方を外す）', SH, [['  const enabled = actions.canShowFxUi();', '  const enabled = true;'], [J('      if (!actionsRef.current.canShowFxUi()) return;', ''), '']]],
   ['S02 「自動で取得する」を on にする操作が同意を書く', SH, [["    if (next) return 'consent';", "    if (next) return runWrite('revoke', () => a.saveConsent());"]]],
-  ['S03 設定の書き込みの後に読み直さない', SH, [[J('      await reload();', "      return w.done ? 'done' : 'failed';"), "      return w.done ? 'done' : 'failed';"]]],
-  ['S04 設定の書き込みの後に読み直すのは書けた時だけ（失敗の後に遅れて届いた書き込みを拾わない）', SH, [[J('      await reload();', "      return w.done ? 'done' : 'failed';"), J('      if (w.done) await reload();', "      return w.done ? 'done' : 'failed';")]]],
+  ['S03 設定の書き込みの後に読み直さない', SH, [[J('      await reload();', ''), '']]],
+  ['S04 設定の書き込みの後に読み直すのは書けた時だけ（失敗の後に遅れて届いた書き込みを拾わない）', SH, [['      await reload();', '      if (w.done) await reload();']]],
   ['S05 取り消しの同じ tick の2度押しを止めない', SH, [["    if (busyRef.current || !a.canShowFxUi() || v === null || !v.available || !v.autoFetch.shown || !v.autoFetch.enabled) return 'blocked';", "    if (!a.canShowFxUi() || v === null || !v.available || !v.autoFetch.shown || !v.autoFetch.enabled) return 'blocked';"]]],
   ['S06 設定の書き込みが投げても握らない', SH, [[J('      try {', '        outcome = await write();', '      } catch {', "        outcome = { ok: false, reason: 'write_failed' };", '      }'), '      outcome = await write();']]],
   ['S07 書き込みの始めに前の結果の文を消さない', SH, [[J('      if (aliveRef.current) setNotice(NO_NOTICE);', '      let outcome: FxSettingsWriteOutcome;'), '      let outcome: FxSettingsWriteOutcome;']]],
@@ -98,7 +107,7 @@ const M = [
   // ── 同意の画面（fx-consent.tsx） ──
   ['U01 書けなかった時も画面を閉じる', CS, [['    if (r.done) router.back();', '    router.back();']]],
   ['U02 「同意する」を書き込みの間も押せる', CS, [[J('              onPress={() => { void handleAccept(); }}', '              disabled={!view.accept.enabled}'), '              onPress={() => { void handleAccept(); }}']]],
-  ['U03 「同意しない」が同意を書く', CS, [[J('            <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.secondary}>', '              <ThemedText style={styles.secondaryText}>{fxLine(view.decline.label)}</ThemedText>'), J('            <Pressable onPress={() => { void handleAccept(); }} accessibilityRole="button" style={styles.secondary}>', '              <ThemedText style={styles.secondaryText}>{fxLine(view.decline.label)}</ThemedText>')]]],
+  ['U03 「同意しない」が同意を書く', CS, [[J('            <Pressable onPress={() => router.back()} disabled={fxc.busy} accessibilityRole="button" style={[styles.secondary, fxc.busy && styles.disabled]}>', '              <ThemedText style={styles.secondaryText}>{fxLine(view.decline.label)}</ThemedText>'), J('            <Pressable onPress={() => { void handleAccept(); }} accessibilityRole="button" style={styles.secondary}>', '              <ThemedText style={styles.secondaryText}>{fxLine(view.decline.label)}</ThemedText>')]]],
   ['U04 保存の失敗の文の欄を出さない', CS, [['        {fxc.notice.lines.length > 0 && (', '        {false && (']]],
   ['U05 定期更新のスイッチが動かない', CS, [[J('              onValueChange={fxc.setPeriodic}', '              disabled={fxc.busy}'), '              disabled={fxc.busy}']]],
   ['U06 定期更新のスイッチを出さない', CS, [['        {view.show && view.periodic.shown && view.periodic.label !== null && (', '        {false && (']]],
@@ -120,7 +129,7 @@ const M = [
   // ── 画面の核（fx-settings-screen-core） ──
   ['K01 同意の画面の核が入口の可否を見ない', CORE, [['  if (!input.enabled || !input.loaded) return HIDDEN_CONSENT;', '  if (!input.loaded) return HIDDEN_CONSENT;']]],
   ['K02 同意の画面の核が読み終えたかを見ない', CORE, [['  if (!input.enabled || !input.loaded) return HIDDEN_CONSENT;', '  if (!input.enabled) return HIDDEN_CONSENT;']]],
-  ['K03 同意が既にある時も説明を出す', CORE, [["  if (input.consent === 'present') {", '  if (false) {']]],
+  ['K03 同意が既にある時も説明を出す', CORE, [["  if (input.consent === 'present' && !periodicSetup) {", '  if (false) {']]],
   ['K04 同意の説明から「使い方の限り」を落とす', CORE, [['fxText(FX_KEYS.noticeUsage), fxText(FX_KEYS.noticeNoAdvice));', 'fxText(FX_KEYS.noticeUsage));']]],
   ['K05 版が古い時の再同意の一言を落とす', CORE, [['  if (prompt.reconsent) lines.push(fxText(FX_KEYS.consentUpdated));', '']]],
   ['K06 定期更新の既定を off にする（保存してある値が無い時）', CORE, [['      on: input.chosenPeriodic ?? prompt.periodicChoice.defaultOn,', '      on: input.chosenPeriodic ?? false,']]],
@@ -137,7 +146,7 @@ const M = [
   ['K17 同意が無い時も取り消しの説明を出す', CORE, [['    revokeBody: consentOn ? fxText(FX_KEYS.settingsRevokeBody) : null,', '    revokeBody: fxText(FX_KEYS.settingsRevokeBody),']]],
   ['K18 設定の画面の「使い方の限り」を落とす', CORE, [['    notices: [fxText(FX_KEYS.noticeReference), fxText(FX_KEYS.noticeUsage), fxText(FX_KEYS.noticeNoAdvice)],', '    notices: [fxText(FX_KEYS.noticeReference), fxText(FX_KEYS.noticeUsage)],']]],
   ['K19 辞書の対象の一覧から「遅れて反映」の一言を落とす', CORE, [[J('  FX_KEYS.consentMayApplyLater,', '  FX_KEYS.noticeNoAdvice,'), '  FX_KEYS.noticeNoAdvice,']]],
-  ['K20 値が読めない時の理由の一言を出さない', CORE, [['view.periodic.shown && proPlus && consentOn && !known ? fxText(FX_KEYS.settingsPeriodicUnknown) : null;', 'null;']]],
+  ['K20 値が読めない時の理由の一言を出さない', CORE, [[': unset ? fxText(FX_KEYS.settingsPeriodicUnset) : null;', ': null;']]],
 
   // ── 旅行の画面の hook・核・画面（W-10b2 の小の直し・同意への道） ──
   ['T01 「自動にする」で取得した後に、画面の保存済みの値を読み直さない（小-1）', HOOK, [[J('        setStored(storedFrom(view));', '        consent = consentStateOf(view.consent);'), '        consent = consentStateOf(view.consent);']], { eq: true }],
@@ -160,7 +169,7 @@ const M = [
   // ── 設定タブ・画面の登録・静的な守り ──
   ['G01 設定タブが為替の行を常に出す（無料版・出所なしにも出す）', TAB, [['{fxEntryVisible && <SettingRow', '{true && <SettingRow']]],
   ['G02 設定タブの為替の行が設定の画面でなく同意の画面へ進む', TAB, [["router.push('/fx-settings')", "router.push('/fx-consent')"]]],
-  ['G03 設定タブの入口の門が常に真', TAB, [['  const fxEntryVisible = useFxActions().canShowFxUi();', '  const fxEntryVisible = true;']]],
+  ['G03 設定タブの入口の門が常に真', TAB, [['  const fxEntryVisible = useFxEntryVisible();', '  const fxEntryVisible = true;']]],
   ['G04 同意の画面が modal でなくなる', LAYOUT, [["<Stack.Screen name=\"fx-consent\" options={{ presentation: 'modal', headerShown: true,", '<Stack.Screen name="fx-consent" options={{ headerShown: true,']]],
   ['G05 静的な守り：同意の画面の hook を旅行の画面も取り込める', KIT, [["  'hooks/use-fx-consent-screen': ['app/fx-consent'],", "  'hooks/use-fx-consent-screen': ['app/fx-consent', 'app/trip-edit'],"]]],
   ['G06 静的な守り：設定の画面の hook をカメラの部品も取り込める（守りの一覧に入っていない）', KIT, [["  'hooks/use-fx-settings-screen': ['app/fx-settings'],\n", '']]],
@@ -178,6 +187,61 @@ const M = [
   ['D08 en の「N 日前のレート」の文から {count} を落とす', dict('en'), [["  'fx.switch.toAutoStale': { one: 'The rate couldn’t be fetched again, so this is the rate from {count} day ago.'", "  'fx.switch.toAutoStale': { one: 'The rate couldn’t be fetched again, so this is the rate from a day ago.'"]]],
   ['K21 同意の説明から「使い道」を落とす（W-10c の検品後に足した守り）', CORE, [['fxText(FX_KEYS.noticeReference), fxText(FX_KEYS.noticeUsage), fxText(FX_KEYS.noticeNoAdvice));', 'fxText(FX_KEYS.noticeReference), fxText(FX_KEYS.noticeNoAdvice));']]],
   ['K22 設定の画面の「使い道」を落とす（W-10c の検品後に足した守り）', CORE, [['    notices: [fxText(FX_KEYS.noticeReference), fxText(FX_KEYS.noticeUsage), fxText(FX_KEYS.noticeNoAdvice)],', '    notices: [fxText(FX_KEYS.noticeReference), fxText(FX_KEYS.noticeNoAdvice)],']]],
+
+  // ── W-10c 独立検品への対応で足した変異（96〜）：中-1・中-2・中-4〜中-6・小-1〜小-8 ──
+  ['K23 設定の画面の核が「最後の取得」の行を出さない（中-4 K1）', CORE, [['    if (view.lastFetch.lastSuccessAt !== null) statusLines.push(fxText(FX_KEYS.settingsLastFetch, { time: view.lastFetch.lastSuccessAt }));', '']]],
+  ['K24 設定の画面の核が「取得元」の行を出さない（中-4 K2）', CORE, [['    if (view.lastFetch.providerKey !== null) statusLines.push(fxText(FX_KEYS.settingsProvider, undefined, { provider: view.lastFetch.providerKey }));', '']]],
+  ['K25 設定の画面の核が「状態」の行を出さない（中-4 K3）', CORE, [['    if (view.lastFetch.statusKey !== null) statusLines.push(fxText(view.lastFetch.statusKey));', '']]],
+  ['K26 設定の画面の核がプランの注を出さない（中-4 K4）', CORE, [['    planNotice: view.planNoticeKey === null ? null : fxText(view.planNoticeKey),', '    planNotice: null,']]],
+  ['K27 出典の行から ECB を落とす（中-4 K6）', SCREENCORE, [['    attributionKeys: [FX_KEYS.attributionFrankfurter, FX_KEYS.attributionEcb],', '    attributionKeys: [FX_KEYS.attributionFrankfurter],']]],
+  ['V11 設定の画面が出典の最初の1行だけ出す（中-4 B7）', SS, [['          {view.attribution.map((line, i) => (', '          {view.attribution.slice(0, 1).map((line, i) => (']]],
+  ['V12 設定の画面が最後の取得・取得元・状態の行を描かない（中-4 B3）', SS, [['            {view.statusLines.map((line, i) => (', '            {[].map((line, i) => (']]],
+  ['V13 設定の画面が取り消しの説明を描かない（中-4 B5）', SS, [['            {view.revokeBody !== null && <ThemedText style={styles.line}>{fxLine(view.revokeBody)}</ThemedText>}', '']]],
+  ['U09 同意の画面が出典を描かない（中-5 a）', CS, [['        {view.show && view.attribution.length > 0 && (', '        {false && (']]],
+  ['K28 同意の画面の核が出典を返さない（中-5 a）', CORE, [['    attribution: [fxText(FX_KEYS.attributionFrankfurter), fxText(FX_KEYS.attributionEcb)],', '    attribution: [],']]],
+  ['T17 自動の旅行の「再取得」の「同意が要る」に同意へのリンクを付けない（中-4 R2）', TCORE, [["consentLink: fxText(FX_KEYS.consentOpen), kind: 'ask_consent'", "consentLink: null, kind: 'ask_consent'"]], { eq: true }],
+  ['T18 自動の旅行の「再取得」の同意へのリンクを描かない（中-4 R1）', RS, [['              {!manualMode && fxs.refetchEntry.shown && fxs.refetchEntry.consentLink !== null && (', '              {false && (']], { eq: true }],
+  ['T19 R3 のバナーが「同意が要る」の理由を描かない（中-4 R3）', RS, [[J('              </Pressable>', '              {fxs.switchEntry.reason !== null && <ThemedText style={styles.fxLine}>{fxLine(fxs.switchEntry.reason)}</ThemedText>}'), '              </Pressable>']], { eq: true }],
+  ['T20 R3 のバナーが同意へのリンクを描かない（中-4 R3）', RS, [[J('              {fxs.switchEntry.reason !== null && <ThemedText style={styles.fxLine}>{fxLine(fxs.switchEntry.reason)}</ThemedText>}', '              {fxs.switchEntry.consentLink !== null && ('), J('              {fxs.switchEntry.reason !== null && <ThemedText style={styles.fxLine}>{fxLine(fxs.switchEntry.reason)}</ThemedText>}', '              {false && (')]], { eq: true }],
+  ['T21 手動の入力に切り替えた後も「再取得」の理由の一言を出す（中-4 R4）', RS, [['              {!manualMode && fxs.refetchEntry.shown && fxs.refetchEntry.hint !== null && <ThemedText', '              {fxs.refetchEntry.shown && fxs.refetchEntry.hint !== null && <ThemedText']], { eq: true }],
+  ['T22 手動の入力に切り替えた後も「再取得」の同意へのリンクを出す（中-4 R4）', RS, [['              {!manualMode && fxs.refetchEntry.shown && fxs.refetchEntry.consentLink !== null && (', '              {fxs.refetchEntry.shown && fxs.refetchEntry.consentLink !== null && (']], { eq: true }],
+  ['L01 本物の use-fx-line が {time} を端末の書き方にしない（formatInstant を渡さない。中-4 L1）', USEFXLINE, [[J('      fxTextToString(t, text, deviceDecimalSeparator(), (iso) =>', '        formatInstantText(iso, { now: new Date(), t, clock: REGION_FORMAT.clock, language, offsetAt: deviceOffsetMinutesAt }),', '      ),'), '      fxTextToString(t, text, deviceDecimalSeparator()),']]],
+  ['L02 本物の use-fx-line が端末の時差を使わない（時差 0 に固定。中-4 L2）', USEFXLINE, [['language, offsetAt: deviceOffsetMinutesAt }),', 'language, offsetAt: () => 0 }),']]],
+  ['A01 設定の hook：取り消しが押した時の入口の門を見ない（中-4 A1）', SH, [["    if (busyRef.current || !a.canShowFxUi() || v === null || !v.available || !v.autoFetch.shown || !v.autoFetch.enabled) return 'blocked';", "    if (busyRef.current || v === null || !v.available || !v.autoFetch.shown || !v.autoFetch.enabled) return 'blocked';"]]],
+  ['A02 設定の hook：定期更新が押した時の入口の門を見ない（中-4 A2）', SH, [["    if (busyRef.current || !a.canShowFxUi() || v === null || v.periodic.control !== 'switch') return 'blocked';", "    if (busyRef.current || v === null || v.periodic.control !== 'switch') return 'blocked';"]]],
+  ['A03 設定の hook：定期更新の同じ tick の2度押しを止めない（中-4 A3）', SH, [["    if (busyRef.current || !a.canShowFxUi() || v === null || v.periodic.control !== 'switch') return 'blocked';", "    if (!a.canShowFxUi() || v === null || v.periodic.control !== 'switch') return 'blocked';"]]],
+  ['A04 設定の hook：スイッチが無い時（値が読めない）も定期更新を書く（中-4 A5。hook を直に呼ぶ試験）', SH, [["    if (busyRef.current || !a.canShowFxUi() || v === null || v.periodic.control !== 'switch') return 'blocked';", "    if (busyRef.current || !a.canShowFxUi() || v === null) return 'blocked';"]]],
+  ['B01 設定の画面：取り消しのボタンが書き込み中も押せる（中-4 B1）', SS, [[J('                onPress={() => { void handleAutoFetch(false); }}', '                disabled={fxs.busy}'), '                onPress={() => { void handleAutoFetch(false); }}']]],
+  ['B02 設定の画面：自動取得のスイッチが書き込み中も動く（中-4 B2）', SS, [['                disabled={!view.autoFetch.enabled || fxs.busy}', '                disabled={!view.autoFetch.enabled}']]],
+  ['C14 同意の hook：閉じた後に書けても done を返す（中-1）', CH, [['      return { done: w.done && aliveRef.current };', '      return { done: w.done };']]],
+  ['U10 同意の画面：「同意しない」が書き込み中も押せる（中-1）', CS, [['            <Pressable onPress={() => router.back()} disabled={fxc.busy} accessibilityRole="button" style={[styles.secondary, fxc.busy && styles.disabled]}>', '            <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.secondary}>']]],
+  ['U11 同意の画面：定期更新のスイッチが書き込み中も動く（中-4 C2）', CS, [[J('              onValueChange={fxc.setPeriodic}', '              disabled={fxc.busy}'), '              onValueChange={fxc.setPeriodic}']]],
+  ['S11 設定の画面の文を、読み直した状態と食い違っても出し続ける（中-2・小-3）', SH, [['  const noticeStale = notice.base !== null && isSettingsNoticeStale(', '  const noticeStale = false && isSettingsNoticeStale(']]],
+  ['K29 食い違いの規則：取り消しの失敗の文を、同意し直しても消さない（中-2）', CORE, [["  if (base.kind === 'revoke') return base.failure && now.consent === 'present';", "  if (base.kind === 'revoke') return false;"]]],
+  ['K30 食い違いの規則：定期更新の失敗の文を、値が変わっても消さない（小-3）', CORE, [['  return now.periodicUpdate !== base.periodicBefore;', '  return false;']]],
+  ['K31 食い違いの規則：同意が無くなっても定期更新の文を消さない', CORE, [["  if (now.consent !== 'present') return true;", '']]],
+  ['K32 食い違いの規則：「定期更新は Pro+ だけ」の文を、Pro+ に戻っても消さない', CORE, [["  if (base.proPlusOnly) return now.periodicControl === 'switch';", '']]],
+  ['S12 設定の hook：古い読みの結果を捨てない（小-2）', SH, [['      if (!aliveRef.current || gen !== genRef.current) return;', '      if (!aliveRef.current) return;']]],
+  ['C15 同意の hook：古い読みの結果を捨てない（小-2）', CH, [['      if (aliveRef.current && gen === genRef.current) setStored(', '      if (aliveRef.current) setStored(']]],
+  ['S13 設定の hook：同意が無い時の off も取り消しを書く（小-4）', SH, [[J("    if (!v.autoFetch.on) return 'blocked';", ''), '']]],
+  ['K33 設定の画面の核が、過ぎた時刻も「次の自動更新」に出す（小-6）', CORE, [['      if (at !== null && at > nowMs) statusLines.push(', '      if (at !== null) statusLines.push(']]],
+  ['K34 次の自動の試みの目安が、最後の成功から12時間を足さない（小-6）', SCHED, [['  if (okMs !== null && okMs <= nowMs) at = okMs + FX_SCHEDULE.periodicMinAgeMs;', '  if (okMs !== null && okMs <= nowMs) at = okMs;']]],
+  ['K35 次の自動の試みの目安が、時計が戻った跡の間隔も使う（小-6）', SCHED, [['  if (nextMs !== null && nextMs - nowMs <= longestBackoffMs) at = ', '  if (nextMs !== null) at = ']]],
+  ['K36 定期更新の not_allowed に「自動取得は Pro 以上」を出す（小-8）', CORE, [["  const noticeKey = kind === 'periodic' && !outcome.ok && outcome.reason === 'not_allowed' ? FX_KEYS.settingsPeriodicProPlusOnly : v.noticeKey;", '  const noticeKey = v.noticeKey;']]],
+  ['K37 同意済みで定期更新が未設定の Pro+ にも「同意済みです」を出す（中-6 H-2）', CORE, [["  const periodicSetup = input.consent === 'present' && isTierAtLeast(input.plan, 'pro_plus') && input.periodicUpdate === null;", '  const periodicSetup = false;']]],
+  ['K38 定期更新が未設定の時の「定期更新を設定する」を出さない（中-6 H-2）', CORE, [['      setup: { shown: unset, label: unset ? fxText(FX_KEYS.settingsPeriodicSetup) : null },', '      setup: { shown: false, label: null },']]],
+  ['V14 「定期更新を設定する」が同意の画面へ進まない（中-6 H-2）', SS, [["    if (fxs.openPeriodicSetup() === 'consent') router.push('/fx-consent');", '']]],
+  ['S14 設定の hook：「定期更新を設定する」の門が、出しているかを見ない（中-6 H-2）', SH, [["    if (busyRef.current || !actionsRef.current.canShowFxUi() || v === null || !v.available || !v.periodic.setup.shown) return 'blocked';", "    if (busyRef.current || !actionsRef.current.canShowFxUi() || v === null || !v.available) return 'blocked';"]]],
+  ['K39 設定の画面の核が、定期更新が off・未設定でも「次の自動更新」を出す（小-6）', CORE, [['    if (known && input.periodicUpdate === true && input.state !== null) {', '    if (input.state !== null) {']]],
+  ['K40 同意の画面の核が、同意済みで未設定の Pro+ にも「同意済み」の説明を渡す（中-6 H-2）', CORE, [["describeConsentPrompt(input.plan, periodicSetup ? 'none' : input.consent, input.device, input.periodicUpdate);", 'describeConsentPrompt(input.plan, input.consent, input.device, input.periodicUpdate);']]],
+  ['G07 設定タブが useFxActions() の形で入口を見る（useTrips() が増える。小-1）', TAB, [["import { useFxEntryVisible } from '@/hooks/use-fx-actions';", "import { useFxActions } from '@/hooks/use-fx-actions';"], ['  const fxEntryVisible = useFxEntryVisible();', '  const fxEntryVisible = useFxActions().canShowFxUi();']]],
+  ['G08 useFxEntryVisible が出所を見ない（出所が無い Build にも行を出す。小-1）', ACT, [[J('    tier,', '    sourceReady: () => deps.source.configured === undefined || deps.source.configured(),', '  });'), J('    tier,', '    sourceReady: () => true,', '  });')]]],
+  ['D09 ja の ECB の出典の文を、GX-14 §3 案1 の前の短い形に戻す（中-5 b）', dict('ja'), [["  'fx.attribution.ecb': '為替レート：欧州中央銀行（ECB）の参照レートをもとに、本アプリが計算した参考レートです。ECB の参照レートは ECB のウェブサイトで無料で入手できます。',", "  'fx.attribution.ecb': '為替データ：欧州中央銀行（ECB）の参照レート',"]]],
+  ['D10 ja の同意の本文から IP アドレスが届く事を落とす（中-5 c）', dict('ja'), [['ただし、通信の性質上、あなたの IP アドレスは接続先に届きます。', '']]],
+  ['D11 en の「次の自動更新」を「after {time}」の形に戻す（小-5）', dict('en'), [["  'fx.settings.nextAuto': 'Next automatic update: {time} or later',", "  'fx.settings.nextAuto': 'Next automatic update: after {time}',"]]],
+  ['D12 de の再取得の待ちの文を「ab {time}」の形に戻す（小-5）', dict('de'), [["  'fx.refetch.wait': 'Nächster Abruf möglich: {time} oder später',", "  'fx.refetch.wait': 'Erneuter Abruf möglich ab {time}',"]]],
+  ['D13 fr の「設定されていません」のキーが欠ける（中-6）', dict('fr'), [["  'fx.settings.periodicUnset':", "  'fx.settings.periodicUnsetX':"]]],
+  ['D14 th の「定期更新を設定する」のキーが欠ける（中-6）', dict('th'), [["  'fx.settings.periodicSetup':", "  'fx.settings.periodicSetupX':"]]],
 ];
 
 function applyEdits(text, edits, label) {
