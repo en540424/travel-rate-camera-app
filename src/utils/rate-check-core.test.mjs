@@ -292,7 +292,8 @@ test('静的：rate-setup は開いた時の文字列・通貨と比べる（通
   ok(/const \[openedRateText\] = useState\(\s*activeTrip && activeTrip\.manual_rate > 0 \? formatNumberForInput\(activeTrip\.manual_rate, deviceDecimalSeparator\(\)\) : '',?\s*\);/.test(setup), '開いた時の文字列は、欄の初期値と同じ式');
   ok(/const \[rate, setRate\] = useState\(openedRateText\);/.test(setup));
   ok(/const \[openedCurrency\] = useState<string>\(currency\);/.test(setup));
-  ok(/if \(activeTrip && !isJpy && validRate && shouldCheckRate\(\{ rateText: rate, openedRateText, currency, openedCurrency \}\)\) \{/.test(setup));
+  // W-10b2・小-15：手入力の欄が無い間（`backOnly`＝国内か、自動の旅行で欄を出さない間）は確認を出さない。入口を出せない間の `backOnly` は `isJpy` と同じ（`!isJpy` が既にあるので同じ流れ）
+  ok(/if \(activeTrip && !isJpy && !backOnly && validRate && shouldCheckRate\(\{ rateText: rate, openedRateText, currency, openedCurrency \}\)\) \{/.test(setup));
   // 通貨はこの画面では切り替えない：旅行の通貨から決まる値だけ
   ok(/const currency = activeTrip\?\.base_currency \?\? 'USD';/.test(setup));
   ok(!/setCurrency|requestCurrencyPick|currency-select|handleCurrencyChange/.test(setup), '通貨を変える手段が無い');
@@ -373,7 +374,7 @@ test('変異：確認の前に保存する・保存を二重にする・確認�
       ['確認なしの道を二重に', (s) => s.replace('return handleSave();', 'void handleSave();\n    return handleSave();')],
       ['「このまま保存」で二重に', (s) => s.replace('{ void handleSave(); }', '{ void handleSave(); void handleSave(); }')],
       ['確認を出した後に return しない', (s) => s.replace(/(\],\s*\);)\s*return;(\s*\})/, '$1$2')],
-      ['確認の判定の前に確認なしの保存', (s) => s.replace('if (activeTrip && !isJpy && validRate &&', 'if (!validRate) void handleSave();\n    if (activeTrip && !isJpy && validRate &&')],
+      ['確認の判定の前に確認なしの保存', (s) => s.replace('if (activeTrip && !isJpy && !backOnly && validRate &&', 'if (!validRate) void handleSave();\n    if (activeTrip && !isJpy && validRate &&')],
     ],
     'trip-create.tsx': [
       ['handleCreate の先頭に void handleCreate(endCurrent, true);（確認済みで再入＝確認を飛ばして作成）', (s) => s.replace('const nm = name.trim();\n    if (!nm) return;\n    const cur = currency;\n    if (!homeLoad', 'void handleCreate(endCurrent, true);\n    const nm = name.trim();\n    if (!nm) return;\n    const cur = currency;\n    if (!homeLoad')],

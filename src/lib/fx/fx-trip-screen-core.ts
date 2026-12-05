@@ -9,20 +9,26 @@
  * - 同意が無い時の「自動にする」は、同意の画面（W-10c）が無い間は**押せない（理由の文つき）**。W-10b は同意を書かない（`saveConsent` は W-10c の「同意する」だけ）
  */
 import { normalizeHomeCurrency } from '../../utils/home-currency-core';
+import { formatRateNumber } from '../../utils/money-core';
 import type { AutoRateValue } from './fx-snapshot-core';
 import {
   describeProvenance,
+  describeRefetch,
   describeSwitchToAuto,
   FX_KEYS,
   isAutoTrip,
+  type FxConfirmView,
   type FxConsentState,
   type FxCreateFlowView,
   type FxCreateValue,
   type FxDevice,
   type FxProvenanceView,
+  type FxRefetchView,
+  type FxResultView,
+  type FxSnapshotInfo,
   type FxSwitchToAutoView,
 } from './fx-screen-core';
-import type { FxFetchError } from './fx-schedule-core';
+import { rateDateAgeDays } from './fx-staleness-core';
 import type { PlanTier } from '../plan-tier-core';
 import type { ResolvedTripRate, TripRateInput } from './trip-rate-core';
 
@@ -97,6 +103,17 @@ export function describeSwitchEntry(input: {
   };
 }
 
+/**
+ * 自動の値のレートを、画面の文へ差し込む前に**表示用に丸めた数**にする（W-10b2・小-1・小-2。設計書 §4-2-3「自動の値の表示」と同じ規則＝`formatRateNumber`：
+ * 100以上は小数2桁・1以上100未満は小数4桁・1未満は有効数字4桁）。桁区切りは入れない（欄の初期値・`fxTextToString` の `localizeNumberText` に渡す数のため）。
+ * **書き込む値（`AutoRateValue`・保存する `manual_rate`）には使わない**＝表示と提案の欄だけ。丸めた結果が使えない数（極端なレート）の時は元の数のまま
+ */
+export function roundRateForDisplay(rate: number): number {
+  if (!Number.isFinite(rate) || rate <= 0) return rate;
+  const shown = Number(formatRateNumber(rate, { decimal: '.', grouping: '' }));
+  return Number.isFinite(shown) && shown > 0 ? shown : rate;
+}
+
 /** 準備の結果：`confirm`＝確認の文と値を見せて「自動にする」を押させる・`notice`＝文を出して終わる・`blocked`＝何もしない（押せない状態） */
 export type FxSwitchPrepared =
   | { kind: 'blocked'; notice: FxText | null }
@@ -116,8 +133,10 @@ export function planSwitchPrepared(input: {
 }): FxSwitchPrepared {
   const { flow, value } = input;
   switch (flow.phase) {
-    case 'manual_only':
+    // 開いた後に同意が無くなった・押した時点で同意が無い：何も起きないように見せず、理由の文を出す（W-10b2・小-4。同意を取る道は W-10c）
     case 'need_consent':
+      return { kind: 'blocked', notice: fxText(FX_KEYS.switchNeedsConsent) };
+    case 'manual_only':
     case 'idle':
     case 'fetching':
       return { kind: 'blocked', notice: null };
@@ -137,12 +156,28 @@ export function planSwitchPrepared(input: {
       } else {
         lines.push(fxText(FX_KEYS.switchToAutoConfirmNoPrevious));
       }
-      lines.push(fxText(FX_KEYS.switchToAutoValue, { local: v.local, rate: v.rate, home: v.home, date: v.date }));
+      // 取得したレートは表示用に丸める（利用者が入れた前のレートは入れた桁のまま）。旅行へ渡す値 `v` は丸めない
+      lines.push(fxText(FX_KEYS.switchToAutoValue, { local: v.local, rate: roundRateForDisplay(v.rate), home: v.home, date: v.date }));
       // 目安から外れる・急変の値は、見せて確かめてから使う（初めての取得の値は必ず利用者に見せてから使う：§4-7-6）
       if (flow.phase === 'confirm' && flow.noticeKey !== null) lines.push(fxText(flow.noticeKey));
       return { kind: 'confirm', value: v, lines };
     }
   }
+}
+
+/**
+ * 「自動にする」で、手動の取得（通信は1回）が要るか（W-10b2・中-3）：保存済みの値が**無い**・**古すぎる**（14日超）・**古いことの確認が要る**（8〜13日前＝`needs_confirmation`）時。
+ * 1〜7日前（`stale`）・最新の値は取得しない（通信しない）。8〜13日前の値のまま自動へ切り替えると、切り替えた後の行は「古いことを承知で使う」を押すまで使えるレートが無い
+ * （手動の値は使われなくなる）ので、切り替える前に1回取り直す。**AI の決め**（設計 §4-14 (13) の 7・Human が変えられる）
+ */
+export function needsFetchForSwitch(value: FxCreateValue | null): boolean {
+  if (value === null || value.status === 'unusable') return true;
+  return (value.status === 'ok' || value.status === 'confirm') && value.staleness === 'needs_confirmation';
+}
+
+/** 手動の取得が失敗した時に、取得の前の保存済みの値（8〜13日前）で確認を出すか：取得の前に使える値があった時（今までの動き＝取得しなかった時と同じ） */
+export function keepsStoredValueOnFetchFailure(before: FxCreateValue | null): boolean {
+  return before !== null && (before.status === 'ok' || before.status === 'confirm');
 }
 
 /** 取得の失敗の種類（手動の取得が終わった時、作成の流れの `fetch` に写す）。`failed`・`error` と、値が1つも無い時は `failed` */
@@ -163,13 +198,19 @@ export type FxProvenanceLines = {
   showSwitchToManual: boolean;
 };
 
+function noticeDays(view: Pick<FxProvenanceView, 'daysAgo' | 'date'>, now: Date): number | null {
+  if (view.daysAgo === null) return null;
+  const rateDateDays = rateDateAgeDays(view.date, now);
+  return rateDateDays === null ? view.daysAgo : Math.max(view.daysAgo, rateDateDays);
+}
+
 /**
  * 自動の旅行（または国内・手動）の出所の行。`resolved` は画面が描画ごとに1回呼んだ物（INV-12）。**自動のときだけ文を出す**（手動・国内は今までの画面のまま：空）。
  * `{date}` は `YYYY-MM-DD` のまま差し込む（端末の地域に依らず曖昧にならない）
  */
 export function describeProvenanceLines(
   resolved: Pick<ResolvedTripRate, 'mode' | 'provenance' | 'staleness' | 'manualEnteredWhileAuto' | 'rate'>,
-  ctx: { now: Date; staleConfirmed: boolean; lastFailure: { error: FxFetchError; at: string } | null },
+  ctx: { now: Date; staleConfirmed: boolean },
 ): FxProvenanceLines {
   const view = describeProvenance(resolved, ctx);
   if (view.kind !== 'auto') return { view, lines: [], showStaleUse: false, showSwitchToManual: false };
@@ -178,7 +219,9 @@ export function describeProvenanceLines(
   else lines.push(fxText(view.rowKey));
   if (view.stateKey !== null) lines.push(fxText(view.stateKey));
   if (view.noticeKey !== null) {
-    lines.push(view.daysAgo !== null ? fxText(view.noticeKey, { count: view.daysAgo }) : fxText(view.noticeKey));
+    // 日数は取得日時とレート日付の**古い方**（取得は1時間前でも、レート日付が6日前なら「6日前」。「0日前」と出さない：W-10b2・小-8）
+    const count = noticeDays(view, ctx.now);
+    lines.push(count !== null ? fxText(view.noticeKey, { count }) : fxText(view.noticeKey));
   }
   if (view.referenceNoticeKey !== null) lines.push(fxText(view.referenceNoticeKey));
   lines.push(fxText(FX_KEYS.noticeUsage));
@@ -195,20 +238,135 @@ export type FxTripEditPlan = {
   /** レートの入力欄を出さず、自動の値の1行と「レートの設定へ」を出す */
   showAutoSummary: boolean;
   summary: FxText | null;
+  /** R3（自動の行に旧 Build の手入力の値）か。1行は「自動で取得します」でなく、手入力の値を使っている事を言う（W-10b2・小-7） */
+  mixed: boolean;
   /** 「レートの設定へ」は使用中の旅行だけ（rate-setup は使用中の旅行の画面） */
   toRateSetup: FxText | null;
 };
 
-export function describeTripEditAuto(input: { enabled: boolean; trip: FxTripScreenTrip; isActive: boolean }): FxTripEditPlan {
+/** R3＝自動の行で `manual_rate` が有限で正（旧 Build が手入力の値を書いた行。設計 §4-2-3）。`manualRate` は画面が読んで渡す（INV-12） */
+export function isMixedRow(trip: Pick<TripRateInput, 'rate_mode'>, manualRate: number | null | undefined): boolean {
+  return isAutoTrip(trip) && typeof manualRate === 'number' && Number.isFinite(manualRate) && manualRate > 0;
+}
+
+/**
+ * 自動の旅行の編集の1行（trip-edit）。`local` は**画面で選んでいる現地通貨**（選び直した時は保存済みの L でなく、選んだ通貨を出す：W-10b2・小-5）。
+ * R3 は手入力の値を使っている事（`fx.mixed.title`）・選んだ通貨が基準通貨と同じ（国内になる）時は「レートは不要」（`fx.edit.toDomestic`）
+ */
+export function describeEditSummary(input: { local: string; home: string; mixed: boolean }): FxText {
+  if (input.mixed) return fxText(FX_KEYS.mixedTitle);
+  if (input.local === input.home) return fxText(FX_KEYS.editToDomestic);
+  return fxText(FX_KEYS.editAutoSummary, { local: input.local, home: input.home });
+}
+
+export function describeTripEditAuto(input: { enabled: boolean; trip: FxTripScreenTrip; isActive: boolean; manualRate?: number | null }): FxTripEditPlan {
   const auto = input.enabled && isAutoTrip(input.trip);
-  if (!auto) return { auto: false, showAutoSummary: false, summary: null, toRateSetup: null };
+  if (!auto) return { auto: false, showAutoSummary: false, summary: null, mixed: false, toRateSetup: null };
   const home = normalizeHomeCurrency(input.trip.target_currency);
+  const mixed = isMixedRow(input.trip, input.manualRate);
   return {
     auto: true,
     showAutoSummary: true,
-    summary: fxText(FX_KEYS.editAutoSummary, { local: input.trip.base_currency, home }),
+    summary: describeEditSummary({ local: input.trip.base_currency, home, mixed }),
+    mixed,
     toRateSetup: input.isActive ? fxText(FX_KEYS.editToRateSetup) : null,
   };
+}
+
+/**
+ * 自動の旅行の L を変えた後の注（W-10b2・小-6）。「保存してあるレートから入れ直します」は、**使用中の旅行**（か、この保存で使用中にする旅行）にだけ効く
+ * （通信しない反映は使用中の旅行にだけ書く）。使用中でない旅行は、使用中にした後に入れ直す事を言う。国内になる変更の文は変えない
+ */
+export function describeLocalChangeNotice(noticeKey: string | null, willBeActive: boolean): FxText | null {
+  if (noticeKey === null) return null;
+  if (noticeKey === FX_KEYS.editLocalChangeRefetch && !willBeActive) return fxText(FX_KEYS.editLocalChangeLater);
+  return fxText(noticeKey);
+}
+
+/** 確認（急変・目安から外れる値）の文。レートは表示用に丸める（W-10b2・小-1）。旅行へ書く値は `decideConfirm` が持つ元の値 */
+export function describeConfirmSentence(view: Pick<FxConfirmView, 'sentenceKey' | 'values'>): FxText {
+  return fxText(view.sentenceKey, { local: view.values.local, rate: roundRateForDisplay(view.values.next), home: view.values.home });
+}
+
+/* ───────────── 再取得（rate-setup の自動の旅行・W-10b2 中-5） ───────────── */
+
+export type FxRefetchEntry = {
+  shown: boolean;
+  /** 通信するボタンを押せるか（`describeRefetch` の `fetchEnabled`＝`shouldFetch('manual')` と同じ判断） */
+  enabled: boolean;
+  label: FxText | null;
+  /** ボタンの下の1行（間隔の内側・同意が無い間の理由） */
+  hint: FxText | null;
+  kind: FxRefetchView['kind'] | 'hidden_trip';
+};
+
+/**
+ * 自動の旅行の「再取得」の入口。**入口が出せる・読み終えた・自動の旅行（アーカイブでない）時だけ**出す。通信は押した時の1回（`useFx().refresh('manual')`）だけで、
+ * 押せるかは `describeRefetch`（サービスの `shouldFetch` と同じ判断）で決める。同意が無い間は押せない（理由つき。同意を取る道は W-10c）
+ */
+export function describeRefetchEntry(input: {
+  enabled: boolean;
+  loaded: boolean;
+  busy: boolean;
+  trip: FxTripScreenTrip | null;
+  plan: PlanTier;
+  consent: FxConsentState;
+  device: FxDevice;
+  snapshot: FxSnapshotInfo | null;
+  lastAttemptAt: string | null;
+  now: Date;
+}): FxRefetchEntry {
+  const hidden: FxRefetchEntry = { shown: false, enabled: false, label: null, hint: null, kind: 'hidden_trip' };
+  const { trip } = input;
+  if (!input.enabled || !input.loaded || trip === null || !isAutoTrip(trip) || (trip.archived_at ?? null) !== null) return hidden;
+  const view = describeRefetch({
+    plan: input.plan,
+    consent: input.consent,
+    device: input.device,
+    fetching: input.busy,
+    snapshot: input.snapshot,
+    state: { lastAttemptAt: input.lastAttemptAt },
+    now: input.now,
+  });
+  switch (view.kind) {
+    case 'ready':
+      return { shown: true, enabled: view.fetchEnabled, label: fxText(FX_KEYS.refetchButton), hint: null, kind: 'ready' };
+    case 'fetching':
+      return { shown: true, enabled: false, label: fxText(FX_KEYS.refetchFetching), hint: null, kind: 'fetching' };
+    case 'wait':
+      return { shown: true, enabled: false, label: fxText(FX_KEYS.refetchButton), hint: fxText(FX_KEYS.refetchWait), kind: 'wait' };
+    case 'ask_consent':
+      return { shown: true, enabled: false, label: fxText(FX_KEYS.refetchButton), hint: fxText(FX_KEYS.switchNeedsConsent), kind: 'ask_consent' };
+    case 'free':
+    case 'hidden':
+      return { ...hidden, kind: view.kind };
+  }
+}
+
+/**
+ * 再取得の結果の文（`readRefreshResult('manual', …)` の読みから）。確認が要る時は文を出さない（確認のカードが出る）。
+ * 同意が無かった時は「同意が要る」・間隔の内側で通信しなかった時は「しばらくしてから」。失敗は「保存できませんでした」の題で出す（`failure`）
+ */
+export function describeRefetchNotice(result: Pick<FxResultView, 'outcome' | 'askConsent' | 'noticeKey'>): { notice: FxText | null; failure: boolean } {
+  switch (result.outcome) {
+    case 'updated':
+    case 'restored':
+      return { notice: fxText(FX_KEYS.resultUpdated), failure: false };
+    case 'no_update':
+    case 'interrupted':
+      return { notice: fxText(FX_KEYS.resultNoUpdate), failure: false };
+    case 'apply_failed':
+      return { notice: fxText(FX_KEYS.editNotApplied), failure: true };
+    case 'fetch_failed':
+      return { notice: fxText(FX_KEYS.createFailed), failure: true };
+    case 'not_run':
+      if (result.askConsent) return { notice: fxText(FX_KEYS.switchNeedsConsent), failure: false };
+      if (result.noticeKey === FX_KEYS.resultNotRunRetry) return { notice: fxText(FX_KEYS.refetchWait), failure: false };
+      return { notice: null, failure: false };
+    case 'confirm':
+    case 'silent':
+      return { notice: null, failure: false };
+  }
 }
 
 /** 画面が出しうる為替の辞書キー（W-10b。辞書の13言語へ入れる対象・試験が表と突き合わせる） */
@@ -257,6 +415,8 @@ export const FX_TRIP_SCREEN_KEYS: readonly string[] = [
   FX_KEYS.editToRateSetup,
   FX_KEYS.editLocalChangeConfirm,
   FX_KEYS.editLocalChangeRefetch,
+  FX_KEYS.editLocalChangeLater,
+  FX_KEYS.editLocalNotApplied,
   FX_KEYS.editToDomestic,
   FX_KEYS.editNotFound,
   FX_KEYS.editRateLocked,
@@ -267,4 +427,10 @@ export const FX_TRIP_SCREEN_KEYS: readonly string[] = [
   FX_KEYS.createFailed,
   FX_KEYS.createNoPair,
   FX_KEYS.createUnusable,
+  // W-10b2：自動の旅行の「再取得」（rate-setup）
+  FX_KEYS.refetchButton,
+  FX_KEYS.refetchFetching,
+  FX_KEYS.refetchWait,
+  FX_KEYS.resultUpdated,
+  FX_KEYS.resultNoUpdate,
 ];

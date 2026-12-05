@@ -5,7 +5,9 @@
  * - **入口を出してよいのは `enabled`（`useFxActions().canShowFxUi()`）の時だけ**＝この環境で取得を使え・出所が設定されていて・Pro 以上。偽の間は、
  *   この hook は何も読まず・書かず・通信せず、画面は `ed9b431` と同じ（今の利用者に見える物を変えない）
  * - 取得の契機は `useFx().refresh` だけ（`stored`＝通信しない反映：画面を開いた時・使用中の旅行が変わった時・L を変えた後・旅行を切り替えた後。
- *   手動の取得＝「自動にする」で保存済みの値が使えない時だけ）。**取得を OCR・換算のたびに呼ばない**
+ *   手動の取得＝「自動にする」で保存済みの値が使えない時（無い・14日超・8〜13日前）と、自動の旅行の「再取得」を押した時だけ）。**取得を OCR・換算のたびに呼ばない**
+ * - `stored` の呼び出しは、この hook の中で**直列**にする（前の呼び出しが終わってから次を始める。サービスは動いている `stored` の完了へ合流するので、
+ *   「L の変更の後の反映」が動いている間に旅行を切り替えても、新しい使用中の旅行へ反映する呼び出しが取りこぼされない：W-10b2・小-13）
  * - 確認の「使う」は `useFxActions().decideConfirm('use')` だけ（`setTripAutoRate`・`confirmTripAutoRate` を画面へ渡さない）。結果が `changed`・`write_error` の時は
  *   `refresh('stored')`。**確認の画面は、確認待ちの旅行が今の使用中の旅行でなくなったら閉じる**（`describeConfirm().shown` を描画ごとに見る）
  * - 同意を書かない（`saveConsent` は W-10c の「同意する」だけ）。**`manual_rate` を読まない**（画面が `manualRate` として渡す：INV-12）
@@ -35,15 +37,25 @@ import {
   type FxCreateFetchStatus,
   type FxLocalChangeView,
   type FxMixedBanner,
+  type FxSnapshotInfo,
 } from '@/lib/fx/fx-screen-core';
 import {
+  describeConfirmSentence,
+  describeEditSummary,
+  describeLocalChangeNotice,
   describeProvenanceLines,
+  describeRefetchEntry,
+  describeRefetchNotice,
   describeSwitchEntry,
   describeTripEditAuto,
   fetchStatusAfterRun,
   fxText,
+  isMixedRow,
+  keepsStoredValueOnFetchFailure,
+  needsFetchForSwitch,
   planSwitchPrepared,
   type FxProvenanceLines,
+  type FxRefetchEntry,
   type FxSwitchEntry,
   type FxSwitchPrepared,
   type FxText,
@@ -79,8 +91,13 @@ export type FxTripScreen = {
   confirmSwitchToAuto: (value: AutoRateValue) => Promise<FxScreenNotice>;
   /** 自動の旅行・R3 の編集の下ごしらえ（trip-edit） */
   editPlan: FxTripEditPlan;
-  /** 自動の旅行の L の変更（trip-edit の保存）：旅行の自動の値を消して L を変え、保存済みの値で組み直す */
-  changeLocal: (newLocal: CurrencyCode) => Promise<{ view: FxLocalChangeView; changed: boolean; failure: boolean; notice: FxText | null }>;
+  /** 自動の旅行の編集の1行（選んでいる現地通貨で出す：選び直した通貨・国内になる通貨・R3 を区別する）。自動の旅行でなければ null */
+  editSummaryFor: (local: string) => FxText | null;
+  /**
+   * 自動の旅行の L の変更（trip-edit の保存）：旅行の自動の値を消して L を変え、保存済みの値で組み直す。
+   * `willBeActive`＝この保存で使用中にする（使用中でない旅行の注は「使用中にした後に入れ直します」）
+   */
+  changeLocal: (newLocal: CurrencyCode, willBeActive?: boolean) => Promise<{ view: FxLocalChangeView; changed: boolean; failure: boolean; notice: FxText | null }>;
   /** 手動に切り替える（自動の旅行・R3）。成功なら true */
   switchToManual: (manualRate: number) => Promise<FxScreenNotice>;
   /** 出所の行（rate-setup の自動の旅行） */
@@ -91,12 +108,31 @@ export type FxTripScreen = {
   mixed: (resolved: ResolvedTripRate | null) => FxMixedBanner | null;
   /** 確認（急変・目安から外れる値）。**確認待ちの旅行が今の使用中の旅行の時だけ**。違う旅行・旅行が変わった時は null＝画面は閉じる */
   confirm: FxConfirmView | null;
+  /** 確認の文（レートは表示用に丸める）。`confirm` が null の時は null */
+  confirmSentence: FxText | null;
   decideConfirm: (decision: 'use' | 'keep' | 'manual') => Promise<FxScreenNotice>;
+  /** 自動の旅行の「再取得」の入口（rate-setup）。押せるかは `describeRefetch`（サービスの判断と同じ） */
+  refetchEntry: FxRefetchEntry;
+  /** 「再取得」を押した時：手動の取得を1回（単一実行・間隔はサービスの守り）。結果の文を返す。同じ tick の2度押し・取得中は何もしない */
+  refetch: () => Promise<FxScreenNotice>;
   /** 通信しない反映（保存済みの値で旅行を組み直す）。入口が出せない間は何もしない。投げない */
   refreshStored: () => Promise<void>;
 };
 
 const NONE: FxScreenNotice = { notice: null, failure: false };
+
+type StoredState = { loaded: boolean; consent: FxConsentState; snapshot: FxSnapshotInfo | null; lastAttemptAt: string | null };
+const INITIAL_STORED: StoredState = { loaded: false, consent: 'none', snapshot: null, lastAttemptAt: null };
+
+/** 端末の状態の読み（`readView()`）から、この hook が持つ分（同意・保存済みの値の出所と日時・最後の試み）を取る */
+function storedFrom(view: { consent: Parameters<typeof consentStateOf>[0]; snapshot: FxSnapshot | null; state: { lastAttemptAt: string | null } }): StoredState {
+  return {
+    loaded: true,
+    consent: consentStateOf(view.consent),
+    snapshot: view.snapshot === null ? null : { provider: view.snapshot.provider, fetchedAt: view.snapshot.fetchedAt, receivedAt: view.snapshot.receivedAt },
+    lastAttemptAt: view.state.lastAttemptAt,
+  };
+}
 
 export function useFxTripScreen(input: {
   /** この画面が扱う旅行（trip-edit＝編集中の旅行・rate-setup＝使用中の旅行） */
@@ -112,10 +148,9 @@ export function useFxTripScreen(input: {
   const fx = useFx();
   const enabled = actions.canShowFxUi();
   const device = deviceOf(Platform.OS, __DEV__);
-  const [stored, setStored] = useState<{ loaded: boolean; consent: FxConsentState }>({ loaded: false, consent: 'none' });
+  const [stored, setStored] = useState<StoredState>(INITIAL_STORED);
   const [busy, setBusy] = useState(false);
   const pending = useFxStore((s) => s.pendingSurge);
-  const lastFailure = useFxStore((s) => s.lastFailure);
   const confirmedStale = useStaleConfirmed(trip);
   const staleConfirmed = enabled && confirmedStale;
 
@@ -128,6 +163,32 @@ export function useFxTripScreen(input: {
     actionsRef.current = actions;
   });
 
+  // 画面が閉じた後は、state を書かない・文を返さない（閉じた画面に Alert を出さない：W-10b2・小-10）
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+  // 取得を伴う操作（「自動にする」の準備・「再取得」）の再入を止める。`busy` は state で同じ tick の2度押しを止められない（W-10b2・小-3）
+  const busyRef = useRef(false);
+
+  // 通信しない反映（`stored`）の呼び出しは直列にする：前の呼び出しが終わってから次を始める（W-10b2・小-13）。入口が出せない間は何もしない。投げない
+  const storedChain = useRef<Promise<void>>(Promise.resolve());
+  const runStored = useCallback((): Promise<void> => {
+    const next = storedChain.current.then(async () => {
+      if (!actionsRef.current.canShowFxUi()) return;
+      try {
+        await refreshRef.current('stored');
+      } catch {
+        // 投げない
+      }
+    });
+    storedChain.current = next;
+    return next;
+  }, []);
+
   const tripId = trip?.id ?? null;
   // 画面を開いた時・旅行（使用中）が変わった時：端末の状態を読み、保存済みの値で旅行を組み直す（通信しない）。入口が出せない間は何もしない
   useEffect(() => {
@@ -136,8 +197,8 @@ export function useFxTripScreen(input: {
     void (async () => {
       try {
         const view = await actionsRef.current.readView();
-        if (alive) setStored({ loaded: true, consent: consentStateOf(view.consent) });
-        await refreshRef.current('stored');
+        if (alive) setStored(storedFrom(view));
+        await runStored();
       } catch {
         // 読めなくても画面は今までどおり（入口を出さないだけ）
       }
@@ -145,18 +206,12 @@ export function useFxTripScreen(input: {
     return () => {
       alive = false;
     };
-  }, [enabled, tripId]);
+  }, [enabled, tripId, runStored]);
 
-  const refreshStored = useCallback(async (): Promise<void> => {
-    if (!actionsRef.current.canShowFxUi()) return;
-    try {
-      await refreshRef.current('stored');
-    } catch {
-      // 投げない
-    }
-  }, []);
+  const refreshStored = runStored;
 
   const loaded = enabled && stored.loaded;
+  const mixedRow = trip !== null && isMixedRow(trip, manualRate);
   const switchEntry = describeSwitchEntry({
     enabled,
     loaded,
@@ -167,14 +222,31 @@ export function useFxTripScreen(input: {
     device,
     manualRate,
     // R3（自動の行に手入力の値）：「自動に戻す」を出せる
-    allowAutoRow: trip !== null && isAutoTrip(trip) && typeof manualRate === 'number' && Number.isFinite(manualRate) && manualRate > 0,
+    allowAutoRow: mixedRow,
   });
   const editPlan: FxTripEditPlan =
-    trip === null ? { auto: false, showAutoSummary: false, summary: null, toRateSetup: null } : describeTripEditAuto({ enabled, trip, isActive: trip.id === activeTripId });
+    trip === null
+      ? { auto: false, showAutoSummary: false, summary: null, mixed: false, toRateSetup: null }
+      : describeTripEditAuto({ enabled, trip, isActive: trip.id === activeTripId, manualRate: typeof manualRate === 'number' ? manualRate : null });
+  const refetchEntry = describeRefetchEntry({
+    enabled,
+    loaded,
+    busy,
+    trip,
+    plan: fx.tier,
+    consent: stored.consent,
+    device,
+    snapshot: stored.snapshot,
+    lastAttemptAt: stored.lastAttemptAt,
+    now: new Date(),
+  });
 
   async function prepareSwitchToAuto(): Promise<FxSwitchPrepared> {
     if (!enabled || trip === null || !switchEntry.enabled) return { kind: 'blocked', notice: switchEntry.reason };
+    if (busyRef.current) return { kind: 'blocked', notice: null };
+    busyRef.current = true;
     setBusy(true);
+    const closed = (): FxSwitchPrepared => ({ kind: 'blocked', notice: null });
     try {
       const local = trip.base_currency;
       const home = normalizeHomeCurrency(trip.target_currency);
@@ -185,21 +257,30 @@ export function useFxTripScreen(input: {
       const makeValue = (snapshot: FxSnapshot | null) => pairValueForCreate(snapshot, local, home, now(), { allowMock });
       let value = view.snapshot === null ? null : makeValue(view.snapshot);
       let fetchStatus: FxCreateFetchStatus = 'value';
-      // 保存済みの値が無い・古すぎる時だけ、利用者が押した手動の取得（通信は1回）
-      if (value === null || value.status === 'unusable') {
+      // 保存済みの値が無い・古すぎる（14日超）・古いことの確認が要る（8〜13日前）時だけ、利用者が押した手動の取得（通信は1回）。
+      // 取得が失敗した時、8〜13日前の保存済みの値があれば、今までどおりその値で確認を出す（W-10b2・中-3）
+      if (needsFetchForSwitch(value)) {
+        const before = value;
         const result = await fx.refresh('manual');
         const read = readRefreshResult('manual', result);
         view = await actions.readView();
+        if (!aliveRef.current) return closed();
         value = view.snapshot === null ? null : makeValue(view.snapshot);
         fetchStatus = fetchStatusAfterRun(result.status, view.snapshot !== null);
         if (read.askConsent) return { kind: 'blocked', notice: fxText(FX_KEYS.switchNeedsConsent) };
+        if (fetchStatus === 'failed' && keepsStoredValueOnFetchFailure(before)) {
+          value = before;
+          fetchStatus = 'value';
+        }
       }
+      if (!aliveRef.current) return closed();
       const flow = describeCreateFlow({ plan: fx.tier, consent, device, fetch: fetchStatus, value });
       return planSwitchPrepared({ flow, value, previousManualRate: switchEntry.view.previousManualRate, local, home });
     } catch {
-      return { kind: 'notice', notice: fxText(FX_KEYS.createFailed), failure: true };
+      return aliveRef.current ? { kind: 'notice', notice: fxText(FX_KEYS.createFailed), failure: true } : closed();
     } finally {
-      setBusy(false);
+      busyRef.current = false;
+      if (aliveRef.current) setBusy(false);
     }
   }
 
@@ -216,22 +297,21 @@ export function useFxTripScreen(input: {
     }
   }
 
-  async function changeLocal(newLocal: CurrencyCode) {
+  async function changeLocal(newLocal: CurrencyCode, willBeActive = false) {
     const home = trip === null ? 'JPY' : normalizeHomeCurrency(trip.target_currency);
     const view = describeLocalChange({ newLocal, home });
     if (!enabled || trip === null) return { view, changed: false, failure: false, notice: null };
     try {
       const changed = await ops.changeAutoTripLocalCurrency(trip.id, newLocal, view.value);
       if (!changed) {
-        const v = describeEditOutcome({ ok: false, reason: 'not_applied' });
-        return { view, changed: false, failure: v.failure, notice: v.noticeKey === null ? null : fxText(v.noticeKey) };
+        // 名前・予算・日付は先に保存済み：L の変更だけが書けなかった（「保存できませんでした」と言い切らない：W-10b2・小-12）
+        return { view, changed: false, failure: true, notice: fxText(FX_KEYS.editLocalNotApplied) };
       }
       // L を変えた後：保存済みの値から組み直す（国内になる時は呼ばない）
       if (view.refreshStored) void refreshStored();
-      return { view, changed: true, failure: false, notice: view.noticeKey === null ? null : fxText(view.noticeKey) };
+      return { view, changed: true, failure: false, notice: describeLocalChangeNotice(view.noticeKey, trip.id === activeTripId || willBeActive) };
     } catch {
-      const v = describeEditOutcome({ ok: false, reason: 'not_applied' });
-      return { view, changed: false, failure: true, notice: v.noticeKey === null ? null : fxText(v.noticeKey) };
+      return { view, changed: false, failure: true, notice: fxText(FX_KEYS.editLocalNotApplied) };
     }
   }
 
@@ -245,6 +325,27 @@ export function useFxTripScreen(input: {
     } catch {
       const v = describeEditOutcome({ ok: false, reason: 'not_applied' });
       return { notice: v.noticeKey === null ? null : fxText(v.noticeKey), failure: true };
+    }
+  }
+
+  async function refetch(): Promise<FxScreenNotice> {
+    if (!enabled || trip === null || !refetchEntry.enabled || busyRef.current) return NONE;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      // 通信は押した時の1回だけ。単一実行・間隔（キャッシュ1時間・最後の試みから60秒）はサービスの守りを通す
+      const result = await fx.refresh('manual');
+      const read = readRefreshResult('manual', result);
+      const view = await actions.readView();
+      if (!aliveRef.current) return NONE;
+      setStored(storedFrom(view));
+      const n = describeRefetchNotice(read);
+      return { notice: n.notice, failure: n.failure };
+    } catch {
+      return aliveRef.current ? { notice: fxText(FX_KEYS.createFailed), failure: true } : NONE;
+    } finally {
+      busyRef.current = false;
+      if (aliveRef.current) setBusy(false);
     }
   }
 
@@ -274,10 +375,11 @@ export function useFxTripScreen(input: {
     prepareSwitchToAuto,
     confirmSwitchToAuto,
     editPlan,
+    editSummaryFor: (local) =>
+      trip !== null && editPlan.auto ? describeEditSummary({ local, home: normalizeHomeCurrency(trip.target_currency), mixed: editPlan.mixed }) : null,
     changeLocal,
     switchToManual,
-    describeProvenance: (resolved) =>
-      enabled && resolved !== null ? describeProvenanceLines(resolved, { now: new Date(), staleConfirmed, lastFailure }) : null,
+    describeProvenance: (resolved) => (enabled && resolved !== null ? describeProvenanceLines(resolved, { now: new Date(), staleConfirmed }) : null),
     confirmStale: (fetchedAt) => {
       if (!enabled || trip === null || fetchedAt === null) return;
       useFxStore.getState().confirmStale(trip.id, fetchedAt);
@@ -288,7 +390,10 @@ export function useFxTripScreen(input: {
       return banner.show ? banner : null;
     },
     confirm: confirmShown,
+    confirmSentence: confirmShown === null ? null : describeConfirmSentence(confirmShown),
     decideConfirm,
+    refetchEntry,
+    refetch,
     refreshStored,
   };
 }

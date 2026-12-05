@@ -1635,16 +1635,23 @@ export const ja = {
   'fx.edit.toRateSetup': 'レートの設定へ',
   'fx.edit.localChangeConfirm': '現地通貨を変えると、今のレートは消えます。よろしいですか？',
   'fx.edit.localChangeRefetch': '現地通貨を変えました。保存してあるレートから入れ直します',
+  'fx.edit.localChangeLater': '現地通貨を変えました。この旅行をアクティブにしたあと、保存してあるレートから入れ直します',
   'fx.edit.toDomestic': '自国の通貨のため、レートは不要です',
   'fx.edit.notFound': '旅行が見つかりませんでした',
   'fx.edit.rateLocked': 'この旅行のレートは、ここでは変えられません',
   'fx.edit.notApplied': '保存できませんでした',
+  'fx.edit.localNotApplied': '名前・予算・期間は保存しましたが、現地通貨は変えられませんでした',
   'fx.edit.invalidAutoRate': '自動のレートの値が使えないため、保存できませんでした',
   'fx.edit.brokenValue': '保存してあるレートの値が壊れているため、保存できませんでした',
   'fx.create.confirmFirst': '目安から外れているため、先に確認してください',
   'fx.create.failed': 'レートを取得できませんでした',
   'fx.create.noPair': 'この通貨の組み合わせは、保存してあるレートにありません',
   'fx.create.unusable': '保存してあるレートが古すぎて使えません',
+  'fx.refetch.button': '再取得',
+  'fx.refetch.fetching': '取得しています…',
+  'fx.refetch.wait': '少し時間をおいてから、もう一度お試しください',
+  'fx.result.updated': 'レートを更新しました',
+  'fx.result.noUpdate': 'レートは変わりませんでした',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;

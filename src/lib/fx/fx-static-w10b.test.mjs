@@ -7,6 +7,10 @@
  *  3. 画面は旅行の為替の書き込み（`setTripAutoRate`・`confirmTripAutoRate`・`setActiveTripAutoRate`）を持たない。hook は `manual_rate` を読まない（INV-12）
  *  4. 画面・hook が取り込む `@/lib/fx/` は、純粋な核の 2 つ（`fx-screen-core`・`fx-trip-screen-core`）と型だけの `fx-snapshot-core`・`trip-rate-core`
  *  5. 辞書：画面が出す為替の文のキー（`FX_TRIP_SCREEN_KEYS`）は、13 言語に同じ形で入っている。為替の設定・同意の画面の文は含まない（W-10c）
+ *  W-10b2（検品の指摘）の追加：
+ *  6. `use-fx-trip-screen` を取り込めるのは `app/trip-edit.tsx`・`app/rate-setup.tsx` だけ（経由で `use-fx`・`use-fx-actions` の守りを抜けない：中-4・U1）
+ *  7. 辞書の同じ言語の中で、別の操作の文が同じ訳にならない（N57）
+ *  8. `use-trips.native.ts`・`use-trips.ts` が確認の「使う」に条件つきの書き込み（`confirmTripAutoRate`）を渡す（N58・N59）
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -93,7 +97,8 @@ test('5 辞書：FX_TRIP_SCREEN_KEYS は13言語に同じ形で入っていて�
   const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
   const { APP_LANGUAGES } = await import('../../i18n/i18n-core.ts');
   equal(new Set(FX_TRIP_SCREEN_KEYS).size, FX_TRIP_SCREEN_KEYS.length, '重複なし');
-  equal(FX_TRIP_SCREEN_KEYS.length, 54);
+  // 54（W-10b）＋7（W-10b2：自動の旅行の「再取得」5・L の変更の注 2）
+  equal(FX_TRIP_SCREEN_KEYS.length, 61);
   const jaFx = Object.keys(DICTIONARIES.ja).filter((k) => k.startsWith('fx.')).sort();
   deepEqual(jaFx, [...FX_TRIP_SCREEN_KEYS].sort(), 'ja の fx.* は画面が出す文のキーだけ');
   equal(APP_LANGUAGES.length, 13);
@@ -174,10 +179,106 @@ test('5c 画面が実際に出しうるキー：画面の核（確認・保存�
     }
   }
   for (const st of ['fetched', 'skipped', 'failed', 'error']) collect(fetchStatusAfterRun(st, true));
+  // W-10b2：自動の旅行の「再取得」の入口・結果の文・編集の1行・L の変更の注・確認の文
+  const T = await import('./fx-trip-screen-core.ts');
+  const SNAP = { provider: 'frankfurter', fetchedAt: NOW.toISOString(), receivedAt: NOW.toISOString() };
+  for (const trip of [tripRow(), autoTripRow(), autoTripRow({ manual_rate: 150 }), tripRow({ archived_at: '2026-12-02 00:00:00' }), null]) {
+    for (const plan of ['free', 'pro', 'pro_plus']) {
+      for (const consent of ['none', 'present', 'old_version']) {
+        for (const device of ['native', 'web_production', 'web_dev']) {
+          for (const busy of [false, true]) {
+            for (const snapshotInfo of [null, SNAP, { ...SNAP, receivedAt: new Date(NOW.getTime() - 3 * 3600e3).toISOString() }]) {
+              for (const lastAttemptAt of [null, NOW.toISOString(), new Date(NOW.getTime() - 3 * 3600e3).toISOString()]) {
+                const e = T.describeRefetchEntry({ enabled: true, loaded: true, busy, trip, plan, consent, device, snapshot: snapshotInfo, lastAttemptAt, now: NOW });
+                collect(e.label);
+                collect(e.hint);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  const DUMMY_STATE = { lastAttemptAt: null, lastSuccessAt: null, lastError: null, consecutiveFailures: 0, nextAutoAttemptAt: null, tripUpdateFailure: null };
+  const DUMMY_SNAP = { schema: 1, base: 'USD', provider: 'frankfurter', via: 'relay', fetchedAt: NOW.toISOString(), receivedAt: NOW.toISOString(), rates: { USD: { rate: 1, date: '2026-12-03' } }, suspect: [] };
+  const VALUE = { rate: 170, local: 'USD', home: 'JPY', date: '2026-12-03', provider: 'frankfurter', fetchedAt: NOW.toISOString() };
+  const fetchedWith = (tripUpdate) => ({ status: 'fetched', snapshot: DUMMY_SNAP, snapshotSaved: true, snapshotOutdated: false, state: DUMMY_STATE, stateSaved: true, tripUpdate, updatedTripIds: [] });
+  const runResults = [
+    fetchedWith({ kind: 'applied', tripId: 1 }),
+    ...['no_active_trip', 'not_auto', 'no_pair', 'invalid_value', 'not_newer', 'trip_changed', 'snapshot_unusable'].map((reason) => fetchedWith({ kind: 'skipped', reason, tripId: 1 })),
+    fetchedWith({ kind: 'confirm', tripId: 1, value: VALUE, previousRate: 150, reason: 'surge', guideRate: null }),
+    ...['not_applied', 'write_error', 'invalid_auto_rate'].map((reason) => fetchedWith({ kind: 'failed', tripId: 1, reason })),
+    ...['network', 'timeout', 'http', 'invalid', 'unconfigured'].map((error) => ({ status: 'failed', error, state: DUMMY_STATE, stateSaved: true })),
+    { status: 'error' },
+    ...['consent', 'tier', 'not_due', 'platform', 'storage'].map((reason) => ({ status: 'skipped', reason })),
+    { status: 'skipped', reason: 'not_due', stored: { snapshot: DUMMY_SNAP, tripUpdate: { kind: 'applied', tripId: 1 }, updatedTripIds: [1] } },
+  ];
+  for (const r of runResults) collect(T.describeRefetchNotice(S.readRefreshResult('manual', r)));
+  for (const local of ['USD', 'EUR', 'JPY']) for (const mixed of [false, true]) collect(T.describeEditSummary({ local, home: 'JPY', mixed }));
+  for (const key of [null, S.FX_KEYS.editLocalChangeRefetch, S.FX_KEYS.editToDomestic]) for (const willBeActive of [false, true]) collect(T.describeLocalChangeNotice(key, willBeActive));
+  collect(T.describeConfirmSentence({ sentenceKey: S.FX_KEYS.confirmSurge, values: { local: 'USD', next: 166.66666666666666, home: 'JPY' } }));
+  for (const trip of [tripRow(), autoTripRow(), autoTripRow({ manual_rate: 150 })]) for (const isActive of [true, false]) collect(T.describeTripEditAuto({ enabled: true, trip, isActive, manualRate: trip.manual_rate }));
   ok(keys.size > 30, `集めたキー ${keys.size}`);
   const allowed = new Set(FX_TRIP_SCREEN_KEYS);
   const outside = [...keys].filter((k) => !allowed.has(k));
   deepEqual(outside, [], `画面が出しうるのに辞書の対象に入っていないキー：${outside.join(' ')}`);
   const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
   for (const k of keys) ok(k in DICTIONARIES.ja && k in DICTIONARIES.en, k);
+});
+
+
+/* ───────────── W-10b2（検品の指摘） ───────────── */
+
+test('6 use-fx-trip-screen を取り込めるのは app/trip-edit.tsx・app/rate-setup.tsx だけ（W-10b2・中-4）：カメラ・ライブ文字・utils・ほかの hook・再 export から経由しても守りが出る。2つの画面は通る', () => {
+  const base = [
+    ['hooks/use-fx.ts', 'export const useFx = 1;'],
+    ['hooks/use-fx-actions.ts', 'export const useFxActions = 1;'],
+    ['hooks/use-fx-trip-screen.ts', "import { useFx } from '@/hooks/use-fx';\nimport { useFxActions } from '@/hooks/use-fx-actions';\nexport const useFxTripScreen = 1;"],
+  ];
+  const IMPORT = "import { useFxTripScreen } from '@/hooks/use-fx-trip-screen';";
+  for (const [file, stmt] of [
+    ['components/camera/x.tsx', IMPORT],
+    ['components/live-text/x.tsx', IMPORT],
+    ['components/domain/x.tsx', IMPORT],
+    ['utils/x.ts', IMPORT],
+    ['hooks/use-other.ts', "export { useFxTripScreen } from '@/hooks/use-fx-trip-screen';"],
+    ['app/trip-list.tsx', IMPORT],
+    ['lib/x.ts', IMPORT],
+  ]) {
+    const out = KIT.analyze(new Map([...base, [file, stmt]]));
+    ok(out.some((l) => l.startsWith('守り：') && l.includes(file) && l.includes('hooks/use-fx-trip-screen')), `${file}：守りが出る ${JSON.stringify(out)}`);
+  }
+  for (const file of ['app/trip-edit.tsx', 'app/rate-setup.tsx']) deepEqual(KIT.analyze(new Map([...base, [file, IMPORT]])), [], `${file} は取り込める`);
+  // 型だけの取り込みは値の取り込みではない（守りの対象外）
+  deepEqual(KIT.analyze(new Map([...base, ['utils/x.ts', "import type { FxTripScreen } from '@/hooks/use-fx-trip-screen';"]])), []);
+  // 一覧の固定（許すのは2つの画面だけ）
+  deepEqual(KIT.GUARDS['hooks/use-fx-trip-screen'], ['app/trip-edit', 'app/rate-setup']);
+});
+
+test('7 辞書：同じ言語の中で、別の操作の文が同じ訳にならない（確認の使う・今のまま・手動・閉じる／自動にする・手動に切り替える／自動に戻す・手動のまま使う／再取得・取得中）', async () => {
+  const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+  const { APP_LANGUAGES } = await import('../../i18n/i18n-core.ts');
+  const GROUPS = [
+    ['fx.confirm.useNew', 'fx.confirm.keep', 'fx.confirm.manual', 'fx.confirm.dismiss'],
+    ['fx.switch.toAutoButton', 'fx.switch.toManualButton'],
+    ['fx.mixed.backToAuto', 'fx.mixed.keepManual'],
+    ['fx.refetch.button', 'fx.refetch.fetching'],
+    ['fx.result.updated', 'fx.result.noUpdate'],
+    ['fx.edit.localChangeRefetch', 'fx.edit.localChangeLater', 'fx.edit.localNotApplied'],
+  ];
+  for (const lang of APP_LANGUAGES) {
+    for (const group of GROUPS) {
+      const texts = group.map((k) => JSON.stringify(DICTIONARIES[lang][k]));
+      equal(new Set(texts).size, texts.length, `${lang}：${group.join(' / ')} が同じ訳になっている`);
+    }
+  }
+});
+
+test('8 配線：use-trips.native.ts・use-trips.ts は確認の「使う」に条件つきの書き込み（confirmTripAutoRate）を渡す。条件なしの setTripAutoRate を渡さない（W-10b2・中-7）', () => {
+  for (const rel of ['hooks/use-trips.native.ts', 'hooks/use-trips.ts']) {
+    const code = stripComments(SRC(rel));
+    ok(code.includes('confirmTripAutoRate: tripOps.confirmTripAutoRate,'), `${rel}：confirmTripAutoRate の配線`);
+    ok(!/confirmTripAutoRate\s*:\s*tripOps\.(?!confirmTripAutoRate\b)/.test(code), `${rel}：別の書き込みを渡さない`);
+    ok(!/setTripAutoRate\s*:/.test(code) || /setTripAutoRate\s*:\s*tripOps\.setTripAutoRate/.test(code), `${rel}：setTripAutoRate は自分の名前で渡す`);
+  }
 });

@@ -58,6 +58,16 @@ test('出所の configured：本番の Build（中継の URL が空）は偽・h
   equal(mk('mock').configured(), true);
 });
 
+test('直接取得の出所の configured：取りたい通貨が空・URL が https でない・基準と同じ通貨だけの時は偽、通貨があって https なら真（W-10b2・検品 N34）', () => {
+  const mk = (env) => SRC.createFxSource('frankfurter_direct', { fetch: fakeFetch(), now: () => NOW, ...env });
+  equal(mk({}).configured(), false, '取りたい通貨が空');
+  equal(mk({ quotes: [] }).configured(), false);
+  equal(mk({ quotes: ['JPY'] }).configured(), true);
+  equal(mk({ quotes: ['JPY'], frankfurterUrl: 'http://api.example.invalid/v2/rates' }).configured(), false, 'http は偽');
+  equal(mk({ quotes: ['USD'], frankfurterBase: 'USD' }).configured(), false, '基準と同じ通貨だけでは空');
+  equal(mk({ quotes: ['jpy'] }).configured(), false, '英大文字3字でない通貨は数えない');
+});
+
 test('use-fx-actions の配線：canShowFxUi は Pro 以上・取得を使える環境・出所が設定済みの3つが全部そろった時だけ真。configured が無い偽の出所は真（試験用）', async () => {
   const relayOn = { id: 'relay', configured: () => true };
   const relayOff = { id: 'relay', configured: () => false };

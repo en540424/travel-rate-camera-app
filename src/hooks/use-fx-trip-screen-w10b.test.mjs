@@ -230,7 +230,8 @@ test('線3-d 同意が無い時の取得の可否は describeCreateFlow の phas
   const { TCORE, CORE } = CORES;
   const flow = CORE.describeCreateFlow({ plan: 'pro_plus', consent: 'none', device: 'ios', fetch: 'value', value: null });
   equal(flow.phase, 'need_consent');
-  deepEqual(TCORE.planSwitchPrepared({ flow, value: null, previousManualRate: null, local: 'USD', home: 'JPY' }), { kind: 'blocked', notice: null });
+  // W-10b2・小-4：同意が途中で無くなった時は、何も起きないように見せず、理由の文を出す
+  deepEqual(TCORE.planSwitchPrepared({ flow, value: null, previousManualRate: null, local: 'USD', home: 'JPY' }), { kind: 'blocked', notice: { key: 'fx.switch.needsConsent' } });
 });
 
 /* ───────────── 線8：同意を保存しない ───────────── */

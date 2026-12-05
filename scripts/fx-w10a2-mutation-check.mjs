@@ -7,7 +7,7 @@
  *
  * - 元のバイト列（改行も）を保存し、1か所ずつ書き換えて、対象の試験だけを走らせ、必ず元に戻す（異常終了でも戻す）。
  * - `from` は、その文字列がファイルに**ちょうど1回**ある時だけ使う（0回・2回以上なら検査の失敗）。
- * - 「止まった」＝試験が落ちた（時間切れも止まった扱い）。「すり抜け」＝試験が通った。
+ * - 「止まった」＝試験が落ちた。「時間切れ」「試験が走らなかった」は止まった数に入れず別に数える（W-10b2・U5：時間切れ・走らなかった物は、試験が変異を見張った証拠にならない。終了コードは、すり抜けがあれば 1・無くて未確認があれば 3）。「すり抜け」＝試験が通った。
  * - 規則を変えたら、この一覧と試験の不変条件を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
  * - 動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。
  */
@@ -167,11 +167,11 @@ function applyEdits(text, edits, label) {
 
 function runTests() {
   const r = spawnSync(process.execPath, ['--test', ...TESTS], { cwd: ROOT, encoding: 'utf8', timeout: TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
-  if (r.error && r.error.code === 'ETIMEDOUT') return { stopped: true, why: '時間切れ', failed: [] };
+  if (r.error && r.error.code === 'ETIMEDOUT') return { stopped: false, unknown: 'timeout', why: '時間切れ', failed: [] };
   const out = `${r.stdout}\n${r.stderr}`;
   const failed = [...out.matchAll(/^✖ (.+?) \(\d/gm)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i);
   const fail = Number((/^ℹ fail (\d+)/m.exec(out) ?? [])[1] ?? NaN);
-  if (Number.isNaN(fail)) return { stopped: true, why: '試験が走らなかった', failed };
+  if (Number.isNaN(fail)) return { stopped: false, unknown: 'not_run', why: '試験が走らなかった', failed };
   return { stopped: fail > 0 || r.status !== 0, why: fail > 0 ? `${fail}件が落ちた` : '', failed };
 }
 
@@ -194,7 +194,7 @@ const targets = M.map((m, i) => [i + 1, m]).filter(([n]) => picks.length === 0 |
 
 // 元の試験が通ることを先に確かめる（通らない状態で変異を回すと全部「止まった」に見える）
 const base = runTests();
-if (base.stopped) {
+if (base.stopped || base.unknown) {
   console.error(`元の状態で試験が通らない：${base.why}\n${base.failed.join('\n')}`);
   process.exit(2);
 }
@@ -218,7 +218,7 @@ for (const [n, [label, file, edits]] of targets) {
     const mutated = applyEdits(text, edits, label);
     writeFileSync(path, Buffer.from(crlf ? mutated.replace(/\n/g, '\r\n') : mutated, 'utf8'));
     const r = runTests();
-    row = { n, label, file, stopped: r.stopped, why: r.why, by: r.failed.slice(0, 2) };
+    row = { n, label, file, stopped: r.stopped, unknown: r.unknown ?? null, why: r.why, by: r.failed.slice(0, 2) };
   } catch (e) {
     row = { n, label, file, stopped: false, why: `検査の失敗：${e.message}`, by: [], broken: true };
   } finally {
@@ -226,9 +226,13 @@ for (const [n, [label, file, edits]] of targets) {
     originals.delete(file);
   }
   rows.push(row);
-  console.log(`${row.broken ? 'BROKEN ' : row.stopped ? 'stopped' : 'ESCAPED'} ${String(n).padStart(2)} ${label}${row.stopped ? `  ← ${row.by[0] ?? row.why}` : `  (${row.why})`}`);
+  console.log(`${row.broken ? 'BROKEN ' : row.stopped ? 'stopped' : row.unknown === 'timeout' ? 'TIMEOUT' : row.unknown === 'not_run' ? 'NOTRUN ' : 'ESCAPED'} ${String(n).padStart(2)} ${label}${row.stopped ? `  ← ${row.by[0] ?? row.why}` : `  (${row.why})`}`);
 }
 
-const escaped = rows.filter((r) => !r.stopped);
-console.log(`\n変異 ${rows.length} 件：止まった ${rows.filter((r) => r.stopped).length}・すり抜け ${escaped.length}`);
-process.exit(escaped.length === 0 ? 0 : 1);
+// 「時間切れ」「試験が走らなかった」は、試験が変異を見張った証拠にならない：「止まった」に入れず別に数える（W-10b2・U5）
+const timedOut = rows.filter((r) => r.unknown === 'timeout');
+const notRun = rows.filter((r) => r.unknown === 'not_run');
+const escaped = rows.filter((r) => !r.stopped && !r.unknown);
+console.log(`\n変異 ${rows.length} 件：止まった ${rows.filter((r) => r.stopped).length}・時間切れ ${timedOut.length}・試験が走らなかった ${notRun.length}・すり抜け ${escaped.length}`);
+if (timedOut.length + notRun.length > 0) console.log('時間切れ・試験が走らなかった変異は「止まった」に数えていない（個別に確認する）');
+process.exit(escaped.length > 0 ? 1 : timedOut.length + notRun.length > 0 ? 3 : 0);

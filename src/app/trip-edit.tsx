@@ -70,6 +70,8 @@ export default function TripEditScreen() {
   // この画面で旅行を終了した直後（戻る途中）。終了で閲覧のみになった旅行の案内を一瞬出さない
   const [isLeaving, setIsLeaving] = useState(false);
   const initedRef = useRef<number | null>(null);
+  // 初期値を入れ終えた旅行（描画で読む用。ref は描画中に読めない）：入れ終えるまで、選び中の通貨でなく保存済みの通貨を出す（W-10b2・小-5）
+  const [initedTripId, setInitedTripId] = useState<number | null>(null);
   const origCurrencyRef = useRef<CurrencyCode>('USD');
   // 開いた時に欄へ入れたレートの文字列。同じ間（と通貨が同じ間）は保存済みのレートなので、桁違いの確認（G1b）は出さない
   const initialRateTextRef = useRef('');
@@ -99,6 +101,7 @@ export default function TripEditScreen() {
   useEffect(() => {
     if (trip && initedRef.current !== trip.id) {
       initedRef.current = trip.id;
+      setInitedTripId(trip.id);
       setName(trip.name);
       setCurrency(trip.base_currency);
       origCurrencyRef.current = trip.base_currency;
@@ -260,9 +263,11 @@ export default function TripEditScreen() {
         }
         // L を変えた時：自動の値を消して L を変え、保存済みの値から組み直す（古い L の値を新しい L に使わない）
         if (cur !== origCurrencyRef.current) {
-          const local = await fxs.changeLocal(cur);
+          const local = await fxs.changeLocal(cur, makeActive && activeTrip?.id !== id);
           if (!local.changed) {
-            Alert.alert(t('trip.alert.saveFailed.title'), local.notice === null ? t('tripEdit.alert.saveFailed.body') : fxLine(local.notice), [{ text: t('common.ok') }]);
+            // 名前・予算・期間は保存済み：L の変更だけが書けなかった（「保存できませんでした」と言い切らず、実態の文だけを出す：W-10b2・小-12）
+            if (local.notice === null) Alert.alert(t('trip.alert.saveFailed.title'), t('tripEdit.alert.saveFailed.body'), [{ text: t('common.ok') }]);
+            else Alert.alert(fxLine(local.notice), undefined, [{ text: t('common.ok') }]);
             return;
           }
           if (local.notice !== null) Alert.alert(t('tripEdit.alert.currencyChange.title'), fxLine(local.notice), [{ text: t('common.ok') }]);
@@ -389,8 +394,9 @@ export default function TripEditScreen() {
 
         {autoTrip && fxs.editPlan.summary !== null && (
           <View style={styles.field}>
-            <ThemedText style={styles.label}>{t('trip.form.rate.label')}</ThemedText>
-            <ThemedText style={styles.autoSummary}>{fxLine(fxs.editPlan.summary)}</ThemedText>
+            {/* 自動の旅行の1行：「（手入力）」でないラベル・選んでいる現地通貨（選び直した通貨・国内になる通貨・R3 は hook が決める：W-10b2・小-5・小-7） */}
+            <ThemedText style={styles.label}>{t('tripCreated.summary.rate')}</ThemedText>
+            <ThemedText style={styles.autoSummary}>{fxLine(fxs.editSummaryFor(initedTripId === trip.id ? currency : trip.base_currency) ?? fxs.editPlan.summary)}</ThemedText>
             {fxs.editPlan.toRateSetup !== null && (
               <Pressable onPress={() => router.push('/rate-setup')} accessibilityRole="button" style={styles.clearDateBtn}>
                 <ThemedText style={styles.clearDateText}>{fxLine(fxs.editPlan.toRateSetup)}</ThemedText>

@@ -251,6 +251,9 @@ export const GUARDS = {
   'db/queries/fx-trip-access': ['hooks/use-fx-deps'],
   'hooks/use-fx-deps': ['hooks/use-fx', 'hooks/use-fx-actions'],
   'hooks/use-fx-auto-refresh': ['app/_layout'],
+  // 旅行の画面の為替の入口（W-10b2・中-4）：取り込めるのは 2 つの画面だけ。カメラ・ライブ文字・utils・ほかの hook・再 export から経由して、
+  // `use-fx`・`use-fx-actions` の守り（カメラは取り込めない）を抜けさせない
+  'hooks/use-fx-trip-screen': ['app/trip-edit', 'app/rate-setup'],
 };
 
 /** `hooks/use-fx` は画面（`app/**`・`components/**`〈camera・live-text を除く〉）と `use-fx-auto-refresh` だけが値で取り込める。取り込める名前は `useFx` だけ */

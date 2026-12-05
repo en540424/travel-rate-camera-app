@@ -20,7 +20,7 @@ import { rateFormatSource } from '@/utils/rate-source-core';
 import { useT } from '@/i18n';
 import { fxTextToString } from '@/i18n/fx-text';
 import { FX_KEYS, isAutoTrip, suggestedManualRate } from '@/lib/fx/fx-screen-core';
-import { fxText, type FxText } from '@/lib/fx/fx-trip-screen-core';
+import { fxText, roundRateForDisplay, type FxText } from '@/lib/fx/fx-trip-screen-core';
 import { deviceDecimalSeparator } from '@/i18n/device-number-format';
 import { formatNumberForInput, localizeForInputField, localizeNumberText, parseNumberInput } from '@/utils/decimal-input';
 import { rateCheckPromptFor, shouldCheckRate } from '@/utils/rate-check-core';
@@ -79,7 +79,8 @@ export default function RateSetupScreen() {
 
   /** 保存のボタン。公開フラグが真の時だけ、レートが入力例と桁違いなら確認を出す（保存は止めない）。偽の間は handleSave をそのまま呼ぶ */
   function handleSavePress() {
-    if (activeTrip && !isJpy && validRate && shouldCheckRate({ rateText: rate, openedRateText, currency, openedCurrency })) {
+    // 手入力の欄が無い間（「戻る」だけの間）は、欄に残った文字で桁違いの確認を出さない（W-10b2・小-15）。入口を出せない間は `backOnly` が `isJpy` と同じ
+    if (activeTrip && !isJpy && !backOnly && validRate && shouldCheckRate({ rateText: rate, openedRateText, currency, openedCurrency })) {
       const prompt = rateCheckPromptFor<CurrencyCode>({
         enabled: RATE_CHECK_ENABLED,
         value: rateNum,
@@ -168,6 +169,23 @@ export default function RateSetupScreen() {
     ]);
   }
 
+  /** R3 の「手動のまま使う」：手入力の値のまま手動の旅行にする（`switchTripToManual(今の manual_rate)`。設計 §4-2-3。値は画面が読んで渡す：INV-12） */
+  async function handleKeepManual() {
+    const current = typeof fxManualRate === 'number' && Number.isFinite(fxManualRate) && fxManualRate > 0 ? fxManualRate : null;
+    if (current === null) {
+      setManualMode(true);
+      return;
+    }
+    const r = await fxs.switchToManual(current);
+    showNotice(r.notice, r.failure);
+  }
+
+  /** 自動の旅行の「再取得」：手動の取得を1回（押せる時だけ。結果の文を出す） */
+  async function handleRefetch() {
+    const r = await fxs.refetch();
+    showNotice(r.notice, r.failure);
+  }
+
   /** 確認（急変・目安から外れる値）の決め：使う・今のまま・手動で入れる。書くのは hook の `decideConfirm`（条件つきの1文）だけ */
   async function handleDecide(decision: 'use' | 'keep' | 'manual') {
     const r = await fxs.decideConfirm(decision);
@@ -181,7 +199,8 @@ export default function RateSetupScreen() {
   /** 「手動に切り替える」：自動の値を入力欄の初期値へ提案して、手入力の欄を出す */
   function handleShowManual() {
     const suggested = resolvedRate != null ? suggestedManualRate(resolvedRate) : null;
-    setRate(suggested === null ? '' : formatNumberForInput(suggested, deviceDecimalSeparator()));
+    // 提案は表示用に丸めた値（`152.37894736842105` を欄へ入れない：W-10b2・小-2）
+    setRate(suggested === null ? '' : formatNumberForInput(roundRateForDisplay(suggested), deviceDecimalSeparator()));
     setManualMode(true);
   }
 
@@ -242,6 +261,16 @@ export default function RateSetupScreen() {
                   <ThemedText style={styles.fxButtonText}>{fxLine(fxText(FX_KEYS.staleUse))}</ThemedText>
                 </Pressable>
               )}
+              {fxs.refetchEntry.shown && fxs.refetchEntry.label !== null && (
+                <Pressable
+                  onPress={() => { void handleRefetch(); }}
+                  disabled={!fxs.refetchEntry.enabled}
+                  accessibilityRole="button"
+                  style={[styles.fxButton, !fxs.refetchEntry.enabled && styles.fxButtonDisabled]}>
+                  <ThemedText style={styles.fxButtonText}>{fxLine(fxs.refetchEntry.label)}</ThemedText>
+                </Pressable>
+              )}
+              {fxs.refetchEntry.shown && fxs.refetchEntry.hint !== null && <ThemedText style={styles.fxLine}>{fxLine(fxs.refetchEntry.hint)}</ThemedText>}
             </View>
           )}
           {mixed !== null && (
@@ -254,18 +283,14 @@ export default function RateSetupScreen() {
                 style={styles.fxButton}>
                 <ThemedText style={styles.fxButtonText}>{fxLine(fxText(FX_KEYS.mixedBackToAuto))}</ThemedText>
               </Pressable>
-              <Pressable onPress={() => setManualMode(true)} accessibilityRole="button" style={styles.fxButton}>
+              <Pressable onPress={() => { void handleKeepManual(); }} accessibilityRole="button" style={styles.fxButton}>
                 <ThemedText style={styles.fxButtonText}>{fxLine(fxText(FX_KEYS.mixedKeepManual))}</ThemedText>
               </Pressable>
             </View>
           )}
-          {fxs.confirm !== null && (
+          {fxs.confirm !== null && fxs.confirmSentence !== null && (
             <View style={styles.fxCard}>
-              <ThemedText style={styles.fxLine}>
-                {fxLine(
-                  fxText(fxs.confirm.sentenceKey, { local: fxs.confirm.values.local, rate: fxs.confirm.values.next, home: fxs.confirm.values.home }),
-                )}
-              </ThemedText>
+              <ThemedText style={styles.fxLine}>{fxLine(fxs.confirmSentence)}</ThemedText>
               <Pressable
                 onPress={() => { void handleDecide('use'); }}
                 disabled={!fxs.confirm.buttons.useNew.enabled}

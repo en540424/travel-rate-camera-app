@@ -185,6 +185,8 @@ export async function loadScreen(text, env, fileName, options = {}) {
   rt.setComponent(() => mod.default());
   const api = {
     env,
+    /** 読み込んだモジュールの exports（`export default` の画面のほか、試験用の `export`。hook を直に呼ぶ小さな部品を読む時に使う） */
+    mod,
     render: () => rt.render(),
     async settle() {
       for (let i = 0; i < 40; i += 1) {

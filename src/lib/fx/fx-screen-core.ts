@@ -126,6 +126,8 @@ export const FX_KEYS = {
   editToRateSetup: 'fx.edit.toRateSetup',
   editLocalChangeConfirm: 'fx.edit.localChangeConfirm',
   editLocalChangeRefetch: 'fx.edit.localChangeRefetch',
+  editLocalChangeLater: 'fx.edit.localChangeLater',
+  editLocalNotApplied: 'fx.edit.localNotApplied',
   editToDomestic: 'fx.edit.toDomestic',
   editNotFound: 'fx.edit.notFound',
   editRateLocked: 'fx.edit.rateLocked',
