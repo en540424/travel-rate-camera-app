@@ -6,8 +6,9 @@
  * - 文は `FxText`（辞書のキー・差し込む生の値・差し込む前に訳すキー）。日本語の文を置かない
  * - **今の利用者に見える物を変えない**：入口を出してよいのは `enabled`（`FxActions.canShowFxUi()`＝この環境で取得を使える・出所が設定されている・Pro 以上）の時だけ。
  *   偽の間は、ここの関数は何も返さない（画面は `ed9b431` と同じ）
- * - 同意が無い時の「自動にする」は、同意の画面（W-10c）が無い間は**押せない（理由の文つき）**。W-10b は同意を書かない（`saveConsent` は W-10c の「同意する」だけ）
+ * - 同意が無い時の「自動にする」は**押せない（理由の文つき）**。理由の文からは同意の画面（`/fx-consent`・W-10c）へ進める。旅行の画面は同意を書かない（`saveConsent` は同意の画面の「同意する」だけ）
  */
+import { FX_TIME } from '../../config/fx';
 import { normalizeHomeCurrency } from '../../utils/home-currency-core';
 import { formatRateNumber } from '../../utils/money-core';
 import type { AutoRateValue } from './fx-snapshot-core';
@@ -28,7 +29,7 @@ import {
   type FxSnapshotInfo,
   type FxSwitchToAutoView,
 } from './fx-screen-core';
-import { rateDateAgeDays } from './fx-staleness-core';
+import { isoInstantToMs, rateDateAgeDays } from './fx-staleness-core';
 import type { PlanTier } from '../plan-tier-core';
 import type { ResolvedTripRate, TripRateInput } from './trip-rate-core';
 
@@ -51,9 +52,11 @@ export type FxSwitchEntry = {
   shown: boolean;
   enabled: boolean;
   label: FxText;
-  /** 押せない理由（同意が無い間：同意の画面〈W-10c〉が無い）。無い時は null */
+  /** 押せない理由（同意が無い間）。無い時は null */
   reason: FxText | null;
   needsConsent: boolean;
+  /** 同意の画面へ進む入口の文（同意が無い間だけ。押すと同意の画面〈`/fx-consent`〉へ：W-10c・行き止まりを無くす）。無い時は null */
+  consentLink: FxText | null;
   view: FxSwitchToAutoView;
 };
 
@@ -77,7 +80,7 @@ export function describeSwitchEntry(input: {
   allowAutoRow?: boolean;
 }): FxSwitchEntry {
   const label = fxText(FX_KEYS.switchToAutoButton);
-  const hidden: FxSwitchEntry = { shown: false, enabled: false, label, reason: null, needsConsent: false, view: HIDDEN_VIEW };
+  const hidden: FxSwitchEntry = { shown: false, enabled: false, label, reason: null, needsConsent: false, consentLink: null, view: HIDDEN_VIEW };
   const { trip } = input;
   if (!input.enabled || !input.loaded || trip === null) return hidden;
   if ((trip.archived_at ?? null) !== null) return hidden;
@@ -99,6 +102,7 @@ export function describeSwitchEntry(input: {
     label,
     reason: view.needsConsent ? fxText(FX_KEYS.switchNeedsConsent) : null,
     needsConsent: view.needsConsent,
+    consentLink: view.needsConsent ? fxText(FX_KEYS.consentOpen) : null,
     view,
   };
 }
@@ -130,10 +134,12 @@ export function planSwitchPrepared(input: {
   previousManualRate: number | null;
   local: string;
   home: string;
+  /** 取得に失敗して、保存済みの古い（8〜13日前）値で確認を出す時の、その値の古さ（日）。あれば確認の文に古さの1行を足す（W-10c・小-3）。省略・null は足さない */
+  staleDays?: number | null;
 }): FxSwitchPrepared {
   const { flow, value } = input;
   switch (flow.phase) {
-    // 開いた後に同意が無くなった・押した時点で同意が無い：何も起きないように見せず、理由の文を出す（W-10b2・小-4。同意を取る道は W-10c）
+    // 開いた後に同意が無くなった・押した時点で同意が無い：何も起きないように見せず、理由の文を出す（W-10b2・小-4。同意を取る道は同意の画面：W-10c）
     case 'need_consent':
       return { kind: 'blocked', notice: fxText(FX_KEYS.switchNeedsConsent) };
     case 'manual_only':
@@ -158,6 +164,10 @@ export function planSwitchPrepared(input: {
       }
       // 取得したレートは表示用に丸める（利用者が入れた前のレートは入れた桁のまま）。旅行へ渡す値 `v` は丸めない
       lines.push(fxText(FX_KEYS.switchToAutoValue, { local: v.local, rate: roundRateForDisplay(v.rate), home: v.home, date: v.date }));
+      // 取り直せなかった古い値で確認を出す時は、その古さを1行で言う（確認の文だけでは、取得できたばかりの値に見える：W-10c・小-3）
+      if (typeof input.staleDays === 'number' && Number.isFinite(input.staleDays) && input.staleDays >= 0) {
+        lines.push(fxText(FX_KEYS.switchToAutoStale, { count: input.staleDays }));
+      }
       // 目安から外れる・急変の値は、見せて確かめてから使う（初めての取得の値は必ず利用者に見せてから使う：§4-7-6）
       if (flow.phase === 'confirm' && flow.noticeKey !== null) lines.push(fxText(flow.noticeKey));
       return { kind: 'confirm', value: v, lines };
@@ -178,6 +188,19 @@ export function needsFetchForSwitch(value: FxCreateValue | null): boolean {
 /** 手動の取得が失敗した時に、取得の前の保存済みの値（8〜13日前）で確認を出すか：取得の前に使える値があった時（今までの動き＝取得しなかった時と同じ） */
 export function keepsStoredValueOnFetchFailure(before: FxCreateValue | null): boolean {
   return before !== null && (before.status === 'ok' || before.status === 'confirm');
+}
+
+/**
+ * 保存済みの値の古さ（日）：取得日時とレート日付の**古い方**（出所の行の「◯日前」と同じ決め方＝`describeProvenanceLines` の `noticeDays`）。
+ * 取り直せなかった古い値の確認（W-10c・小-3）の1行に使う。値が無い・使えない値・読めない日時は null
+ */
+export function staleDaysOfValue(value: FxCreateValue | null, now: Date): number | null {
+  if (value === null || (value.status !== 'ok' && value.status !== 'confirm')) return null;
+  const fetched = isoInstantToMs(value.value.fetchedAt);
+  if (fetched === null || !Number.isFinite(now.getTime())) return null;
+  const fetchedDays = Math.max(0, Math.floor((now.getTime() - fetched) / FX_TIME.DAY_MS));
+  const rateDays = rateDateAgeDays(value.value.date, now);
+  return rateDays === null ? fetchedDays : Math.max(fetchedDays, rateDays);
 }
 
 /** 取得の失敗の種類（手動の取得が終わった時、作成の流れの `fetch` に写す）。`failed`・`error` と、値が1つも無い時は `failed` */
@@ -297,12 +320,22 @@ export type FxRefetchEntry = {
   label: FxText | null;
   /** ボタンの下の1行（間隔の内側・同意が無い間の理由） */
   hint: FxText | null;
+  /** 同意の画面へ進む入口の文（同意が無い間〈`ask_consent`〉だけ。W-10c）。無い時は null */
+  consentLink: FxText | null;
   kind: FxRefetchView['kind'] | 'hidden_trip';
 };
 
 /**
+ * 間隔の内側の1行（W-10c・小-2）：次に押せる時刻が分かる時は「{time}以降に再取得できます」（時刻は `describeRefetch` の `nextPressableAt`＝サービスの `shouldFetch` と同じ間隔）。
+ * 分からない時（`nextPressableAt` が null）は時刻なしの文（`fx.refetch.waitGeneric`）。時刻は ISO のまま渡し、画面が端末の書き方にする（`fxTextToString` の `time`）
+ */
+export function describeRefetchWaitText(nextPressableAt: string | null): FxText {
+  return nextPressableAt === null ? fxText(FX_KEYS.refetchWaitGeneric) : fxText(FX_KEYS.refetchWait, { time: nextPressableAt });
+}
+
+/**
  * 自動の旅行の「再取得」の入口。**入口が出せる・読み終えた・自動の旅行（アーカイブでない）時だけ**出す。通信は押した時の1回（`useFx().refresh('manual')`）だけで、
- * 押せるかは `describeRefetch`（サービスの `shouldFetch` と同じ判断）で決める。同意が無い間は押せない（理由つき。同意を取る道は W-10c）
+ * 押せるかは `describeRefetch`（サービスの `shouldFetch` と同じ判断）で決める。同意が無い間は押せない（理由つき。同意の画面へ進める：W-10c）
  */
 export function describeRefetchEntry(input: {
   enabled: boolean;
@@ -316,7 +349,7 @@ export function describeRefetchEntry(input: {
   lastAttemptAt: string | null;
   now: Date;
 }): FxRefetchEntry {
-  const hidden: FxRefetchEntry = { shown: false, enabled: false, label: null, hint: null, kind: 'hidden_trip' };
+  const hidden: FxRefetchEntry = { shown: false, enabled: false, label: null, hint: null, consentLink: null, kind: 'hidden_trip' };
   const { trip } = input;
   if (!input.enabled || !input.loaded || trip === null || !isAutoTrip(trip) || (trip.archived_at ?? null) !== null) return hidden;
   const view = describeRefetch({
@@ -330,13 +363,13 @@ export function describeRefetchEntry(input: {
   });
   switch (view.kind) {
     case 'ready':
-      return { shown: true, enabled: view.fetchEnabled, label: fxText(FX_KEYS.refetchButton), hint: null, kind: 'ready' };
+      return { shown: true, enabled: view.fetchEnabled, label: fxText(FX_KEYS.refetchButton), hint: null, consentLink: null, kind: 'ready' };
     case 'fetching':
-      return { shown: true, enabled: false, label: fxText(FX_KEYS.refetchFetching), hint: null, kind: 'fetching' };
+      return { shown: true, enabled: false, label: fxText(FX_KEYS.refetchFetching), hint: null, consentLink: null, kind: 'fetching' };
     case 'wait':
-      return { shown: true, enabled: false, label: fxText(FX_KEYS.refetchButton), hint: fxText(FX_KEYS.refetchWait), kind: 'wait' };
+      return { shown: true, enabled: false, label: fxText(FX_KEYS.refetchButton), hint: describeRefetchWaitText(view.nextPressableAt), consentLink: null, kind: 'wait' };
     case 'ask_consent':
-      return { shown: true, enabled: false, label: fxText(FX_KEYS.refetchButton), hint: fxText(FX_KEYS.switchNeedsConsent), kind: 'ask_consent' };
+      return { shown: true, enabled: false, label: fxText(FX_KEYS.refetchButton), hint: fxText(FX_KEYS.switchNeedsConsent), consentLink: fxText(FX_KEYS.consentOpen), kind: 'ask_consent' };
     case 'free':
     case 'hidden':
       return { ...hidden, kind: view.kind };
@@ -345,9 +378,13 @@ export function describeRefetchEntry(input: {
 
 /**
  * 再取得の結果の文（`readRefreshResult('manual', …)` の読みから）。確認が要る時は文を出さない（確認のカードが出る）。
- * 同意が無かった時は「同意が要る」・間隔の内側で通信しなかった時は「しばらくしてから」。失敗は「保存できませんでした」の題で出す（`failure`）
+ * 同意が無かった時は「同意が要る」・間隔の内側で通信しなかった時は「{time}以降に再取得できます」（`nextPressableAt` が無ければ時刻なしの文）。
+ * 失敗は「保存できませんでした」の題で出す（`failure`）。**取得できたが旅行へ反映できなかった時は、題（保存できませんでした）と別の本文**（`fx.result.applyFailed`：W-10c・小-7）
  */
-export function describeRefetchNotice(result: Pick<FxResultView, 'outcome' | 'askConsent' | 'noticeKey'>): { notice: FxText | null; failure: boolean } {
+export function describeRefetchNotice(
+  result: Pick<FxResultView, 'outcome' | 'askConsent' | 'noticeKey'>,
+  nextPressableAt: string | null = null,
+): { notice: FxText | null; failure: boolean } {
   switch (result.outcome) {
     case 'updated':
     case 'restored':
@@ -356,12 +393,12 @@ export function describeRefetchNotice(result: Pick<FxResultView, 'outcome' | 'as
     case 'interrupted':
       return { notice: fxText(FX_KEYS.resultNoUpdate), failure: false };
     case 'apply_failed':
-      return { notice: fxText(FX_KEYS.editNotApplied), failure: true };
+      return { notice: fxText(FX_KEYS.resultApplyFailed), failure: true };
     case 'fetch_failed':
       return { notice: fxText(FX_KEYS.createFailed), failure: true };
     case 'not_run':
       if (result.askConsent) return { notice: fxText(FX_KEYS.switchNeedsConsent), failure: false };
-      if (result.noticeKey === FX_KEYS.resultNotRunRetry) return { notice: fxText(FX_KEYS.refetchWait), failure: false };
+      if (result.noticeKey === FX_KEYS.resultNotRunRetry) return { notice: describeRefetchWaitText(nextPressableAt), failure: false };
       return { notice: null, failure: false };
     case 'confirm':
     case 'silent':
@@ -433,4 +470,9 @@ export const FX_TRIP_SCREEN_KEYS: readonly string[] = [
   FX_KEYS.refetchWait,
   FX_KEYS.resultUpdated,
   FX_KEYS.resultNoUpdate,
+  // W-10c：検品の小の直し（`{time}` つきの再取得の間隔・反映できなかった時の本文・取り直せなかった古い値の1行）と、同意の画面への入口
+  FX_KEYS.refetchWaitGeneric,
+  FX_KEYS.resultApplyFailed,
+  FX_KEYS.switchToAutoStale,
+  FX_KEYS.consentOpen,
 ];

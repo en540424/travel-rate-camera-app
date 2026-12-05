@@ -92,23 +92,30 @@ test('4 画面・hook が取り込む @/lib/fx/ は純粋な核（fx-screen-core
   }
 });
 
-test('5 辞書：FX_TRIP_SCREEN_KEYS は13言語に同じ形で入っていて、ja の fx.* と一致する。為替の設定・同意の画面の文（fx.consent・fx.settings ほか）は入れていない（W-10c）', async () => {
+test('5 辞書：FX_TRIP_SCREEN_KEYS（旅行の画面）と FX_SETTINGS_SCREEN_KEYS（同意・設定の画面。W-10c）は13言語に同じ形で入っていて、2つを合わせた物が ja の fx.* と一致する（重なりなし）', async () => {
   const { FX_TRIP_SCREEN_KEYS } = await import('./fx-trip-screen-core.ts');
+  const { FX_SETTINGS_SCREEN_KEYS } = await import('./fx-settings-screen-core.ts');
   const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
   const { APP_LANGUAGES } = await import('../../i18n/i18n-core.ts');
   equal(new Set(FX_TRIP_SCREEN_KEYS).size, FX_TRIP_SCREEN_KEYS.length, '重複なし');
-  // 54（W-10b）＋7（W-10b2：自動の旅行の「再取得」5・L の変更の注 2）
-  equal(FX_TRIP_SCREEN_KEYS.length, 61);
+  // 54（W-10b）＋7（W-10b2：自動の旅行の「再取得」5・L の変更の注 2）＋4（W-10c：再取得の間隔の時刻なしの文・反映できなかった本文・取り直せなかった古い値の1行・同意の画面への入口）
+  equal(FX_TRIP_SCREEN_KEYS.length, 65);
+  // W-10c：同意の画面・為替の設定の画面の文（同意 11・使い方の限り 1・設定 16・プランの文 1）
+  equal(new Set(FX_SETTINGS_SCREEN_KEYS).size, FX_SETTINGS_SCREEN_KEYS.length, '重複なし');
+  equal(FX_SETTINGS_SCREEN_KEYS.length, 29);
+  const all = [...FX_TRIP_SCREEN_KEYS, ...FX_SETTINGS_SCREEN_KEYS];
+  equal(new Set(all).size, all.length, '2つの一覧に重なりが無い');
   const jaFx = Object.keys(DICTIONARIES.ja).filter((k) => k.startsWith('fx.')).sort();
-  deepEqual(jaFx, [...FX_TRIP_SCREEN_KEYS].sort(), 'ja の fx.* は画面が出す文のキーだけ');
+  deepEqual(jaFx, [...all].sort(), 'ja の fx.* は画面が出す文のキーだけ');
   equal(APP_LANGUAGES.length, 13);
   for (const lang of APP_LANGUAGES) {
-    for (const k of FX_TRIP_SCREEN_KEYS) {
+    for (const k of all) {
       ok(k in DICTIONARIES[lang], `${lang} に ${k} が無い`);
       equal(typeof DICTIONARIES[lang][k], typeof DICTIONARIES.ja[k], `${lang} ${k}：形`);
     }
   }
-  ok(!jaFx.some((k) => /^fx\.(consent|settings|periodic|revoke|accept)/.test(k)), 'W-10c の文は入れない');
+  // 旅行の画面の一覧に、同意・設定の画面の文を混ぜない（`fx.consent.open` は旅行の画面から同意の画面へ進む入口なので旅行の画面の側）
+  ok(!FX_TRIP_SCREEN_KEYS.some((k) => /^fx\.(consent|settings)\./.test(k) && k !== 'fx.consent.open'), '旅行の画面の一覧に同意・設定の文を混ぜない');
 });
 
 test('5b 画面が出す文のキーは、FX_TRIP_SCREEN_KEYS の中だけ（画面・hook の FX_KEYS の使い方が辞書の外へ出ない）', async () => {
@@ -265,6 +272,15 @@ test('7 辞書：同じ言語の中で、別の操作の文が同じ訳になら
     ['fx.refetch.button', 'fx.refetch.fetching'],
     ['fx.result.updated', 'fx.result.noUpdate'],
     ['fx.edit.localChangeRefetch', 'fx.edit.localChangeLater', 'fx.edit.localNotApplied'],
+    // W-10c：同意の画面・為替の設定の画面（並んで出る別の操作・別の失敗の文が同じ訳にならない）
+    ['fx.consent.accept', 'fx.consent.decline', 'fx.consent.open'],
+    ['fx.settings.autoFetch', 'fx.settings.revoke', 'fx.settings.periodic'],
+    ['fx.consent.saveFailed', 'fx.consent.revokeFailed', 'fx.consent.periodicSaveFailed'],
+    ['fx.consent.already', 'fx.consent.mayApplyLater'],
+    ['fx.settings.periodicProPlusOnly', 'fx.settings.periodicUnknown'],
+    ['fx.settings.status.ok', 'fx.settings.status.failed', 'fx.settings.status.none'],
+    ['fx.refetch.wait', 'fx.refetch.waitGeneric'],
+    ['fx.settings.lastFetch', 'fx.settings.nextAuto'],
   ];
   for (const lang of APP_LANGUAGES) {
     for (const group of GROUPS) {

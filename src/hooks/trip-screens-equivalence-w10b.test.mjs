@@ -23,8 +23,8 @@ const OLD = { 'trip-edit': gitShow('src/app/trip-edit.tsx'), 'rate-setup': gitSh
 const readNow = async (name) => (await import('node:fs')).readFileSync(new URL(`../app/${name}.tsx`, import.meta.url), 'utf8');
 const NEW = { 'trip-edit': await readNow('trip-edit'), 'rate-setup': await readNow('rate-setup') };
 
-/** rate-setup の手動の旅行に足してよい文（ja の辞書：「自動にする」のボタンと、同意が無い間の理由の1行） */
-const ADDED_OK = new Set([DICT.ja['fx.switch.toAutoButton'], DICT.ja['fx.switch.needsConsent']]);
+/** rate-setup の手動の旅行に足してよい文（ja の辞書：「自動にする」のボタンと、同意が無い間の理由の1行と、同意の画面へ進むリンク〈W-10c〉） */
+const ADDED_OK = new Set([DICT.ja['fx.switch.toAutoButton'], DICT.ja['fx.switch.needsConsent'], DICT.ja['fx.consent.open']]);
 
 const TRIPS = {
   'manual-foreign': () => tripRow(),

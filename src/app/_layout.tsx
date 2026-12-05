@@ -58,6 +58,9 @@ export default function RootLayout() {
           <Stack.Screen name="trip-record-edit" options={{ headerShown: true, title: t('common.edit'), headerBackTitle: t('nav.tripRecords') }} />
           <Stack.Screen name="currency-select" options={{ headerShown: true, title: t('nav.currencySelect') }} />
           <Stack.Screen name="translation-language-select" options={{ headerShown: true, title: t('nav.languageSelect') }} />
+          {/* 為替の自動取得（W-10c）：設定の画面と同意の画面。入口を出せない Build・無料版では、画面の中身は空（入口の行も出さない）。同意の画面は、レートの設定（モーダル）からも開くのでモーダルで出す */}
+          <Stack.Screen name="fx-settings" options={{ headerShown: true, title: t('fx.settings.title') }} />
+          <Stack.Screen name="fx-consent" options={{ presentation: 'modal', headerShown: true, title: t('fx.consent.title') }} />
           <Stack.Screen name="trip-created" options={{ headerShown: false }} />
           <Stack.Screen name="purchase-complete" options={{ headerShown: false }} />
           <Stack.Screen name="purchase-restore" options={{ headerShown: true, title: t('plan.restore') }} />

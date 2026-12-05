@@ -10,7 +10,7 @@
  *   「L の変更の後の反映」が動いている間に旅行を切り替えても、新しい使用中の旅行へ反映する呼び出しが取りこぼされない：W-10b2・小-13）
  * - 確認の「使う」は `useFxActions().decideConfirm('use')` だけ（`setTripAutoRate`・`confirmTripAutoRate` を画面へ渡さない）。結果が `changed`・`write_error` の時は
  *   `refresh('stored')`。**確認の画面は、確認待ちの旅行が今の使用中の旅行でなくなったら閉じる**（`describeConfirm().shown` を描画ごとに見る）
- * - 同意を書かない（`saveConsent` は W-10c の「同意する」だけ）。**`manual_rate` を読まない**（画面が `manualRate` として渡す：INV-12）
+ * - **同意を書かない**（`saveConsent` は同意の画面〈`use-fx-consent-screen`〉の「同意する」だけ）。同意の画面から戻った時は `reloadStored()`（読み直すだけ）。**`manual_rate` を読まない**（画面が `manualRate` として渡す：INV-12）
  * - 置き場は `useFxDeps()` の `createDeviceFxStorage()` だけ（ここで `KvIo`・`createFxStorage` を作らない：取り消しの印は `io` ごと）
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -27,6 +27,7 @@ import {
   describeEditOutcome,
   describeLocalChange,
   describeMixedBanner,
+  describeRefetch,
   deviceOf,
   FX_KEYS,
   isAutoTrip,
@@ -54,6 +55,7 @@ import {
   keepsStoredValueOnFetchFailure,
   needsFetchForSwitch,
   planSwitchPrepared,
+  staleDaysOfValue,
   type FxProvenanceLines,
   type FxRefetchEntry,
   type FxSwitchEntry,
@@ -117,6 +119,11 @@ export type FxTripScreen = {
   refetch: () => Promise<FxScreenNotice>;
   /** 通信しない反映（保存済みの値で旅行を組み直す）。入口が出せない間は何もしない。投げない */
   refreshStored: () => Promise<void>;
+  /**
+   * 端末の状態（同意・保存済みの値・最後の試み）を読み直す（W-10c）：同意の画面から戻った時に、同意が書かれたかを見直す。**読むだけ**で書かない・通信しない。
+   * 入口が出せない間は何もしない。投げない。identity は変わらない（画面の `useFocusEffect` に渡せる）
+   */
+  reloadStored: () => Promise<void>;
 };
 
 const NONE: FxScreenNotice = { notice: null, failure: false };
@@ -178,8 +185,9 @@ export function useFxTripScreen(input: {
   const storedChain = useRef<Promise<void>>(Promise.resolve());
   const runStored = useCallback((): Promise<void> => {
     const next = storedChain.current.then(async () => {
-      if (!actionsRef.current.canShowFxUi()) return;
       try {
+        // `canShowFxUi()` も try の中（投げても列を止めない・呼び手へ漏らさない：W-10c・小-4）
+        if (!actionsRef.current.canShowFxUi()) return;
         await refreshRef.current('stored');
       } catch {
         // 投げない
@@ -209,6 +217,17 @@ export function useFxTripScreen(input: {
   }, [enabled, tripId, runStored]);
 
   const refreshStored = runStored;
+
+  // 端末の状態の読み直し（読むだけ）。画面を閉じた後・入口が出せない間は何もしない
+  const reloadStored = useCallback(async (): Promise<void> => {
+    try {
+      if (!actionsRef.current.canShowFxUi()) return;
+      const view = await actionsRef.current.readView();
+      if (aliveRef.current) setStored(storedFrom(view));
+    } catch {
+      // 読めなくても今の表示のまま
+    }
+  }, []);
 
   const loaded = enabled && stored.loaded;
   const mixedRow = trip !== null && isMixedRow(trip, manualRate);
@@ -253,10 +272,11 @@ export function useFxTripScreen(input: {
       const now = (): Date => new Date();
       const allowMock = actions.allowMock();
       let view = await actions.readView();
-      const consent = consentStateOf(view.consent);
+      let consent = consentStateOf(view.consent);
       const makeValue = (snapshot: FxSnapshot | null) => pairValueForCreate(snapshot, local, home, now(), { allowMock });
       let value = view.snapshot === null ? null : makeValue(view.snapshot);
       let fetchStatus: FxCreateFetchStatus = 'value';
+      let staleDays: number | null = null;
       // 保存済みの値が無い・古すぎる（14日超）・古いことの確認が要る（8〜13日前）時だけ、利用者が押した手動の取得（通信は1回）。
       // 取得が失敗した時、8〜13日前の保存済みの値があれば、今までどおりその値で確認を出す（W-10b2・中-3）
       if (needsFetchForSwitch(value)) {
@@ -265,17 +285,22 @@ export function useFxTripScreen(input: {
         const read = readRefreshResult('manual', result);
         view = await actions.readView();
         if (!aliveRef.current) return closed();
+        // 取得の後の端末の状態を、この画面の状態へ写す（同意が取り消された・保存済みの値が入れ替わった後も、入口の表示が古いままにならない：W-10c・小-1）
+        setStored(storedFrom(view));
+        consent = consentStateOf(view.consent);
         value = view.snapshot === null ? null : makeValue(view.snapshot);
         fetchStatus = fetchStatusAfterRun(result.status, view.snapshot !== null);
         if (read.askConsent) return { kind: 'blocked', notice: fxText(FX_KEYS.switchNeedsConsent) };
         if (fetchStatus === 'failed' && keepsStoredValueOnFetchFailure(before)) {
           value = before;
           fetchStatus = 'value';
+          // 取り直せなかった古い値で確認を出す時は、確認の文にその古さを1行足す（W-10c・小-3）
+          staleDays = staleDaysOfValue(before, now());
         }
       }
       if (!aliveRef.current) return closed();
       const flow = describeCreateFlow({ plan: fx.tier, consent, device, fetch: fetchStatus, value });
-      return planSwitchPrepared({ flow, value, previousManualRate: switchEntry.view.previousManualRate, local, home });
+      return planSwitchPrepared({ flow, value, previousManualRate: switchEntry.view.previousManualRate, local, home, staleDays });
     } catch {
       return aliveRef.current ? { kind: 'notice', notice: fxText(FX_KEYS.createFailed), failure: true } : closed();
     } finally {
@@ -339,7 +364,17 @@ export function useFxTripScreen(input: {
       const view = await actions.readView();
       if (!aliveRef.current) return NONE;
       setStored(storedFrom(view));
-      const n = describeRefetchNotice(read);
+      // 間隔の内側で通信しなかった時の「{time}以降に再取得できます」：読み直した最新の状態から、サービスと同じ間隔で次に押せる時刻を出す（W-10c・小-2）
+      const next = describeRefetch({
+        plan: fx.tier,
+        consent: consentStateOf(view.consent),
+        device,
+        fetching: false,
+        snapshot: storedFrom(view).snapshot,
+        state: view.state,
+        now: new Date(),
+      });
+      const n = describeRefetchNotice(read, next.nextPressableAt);
       return { notice: n.notice, failure: n.failure };
     } catch {
       return aliveRef.current ? { notice: fxText(FX_KEYS.createFailed), failure: true } : NONE;
@@ -395,5 +430,6 @@ export function useFxTripScreen(input: {
     refetchEntry,
     refetch,
     refreshStored,
+    reloadStored,
   };
 }

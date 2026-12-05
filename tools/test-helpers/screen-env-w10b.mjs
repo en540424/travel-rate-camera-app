@@ -11,7 +11,7 @@ import { collect, component, createElement, flatten, Fragment, loadModuleText, m
 globalThis.__DEV__ = false;
 register('../../src/lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 
-const [CORE, TCORE, ACORE, CLOCK, CUR, DICT, I18N, FXTEXT, HOME, RATECHECK, INPUT, MONEY, RSRC, PICK, DEC, DNF, FLAGS, TRI] = await Promise.all([
+const [CORE, TCORE, ACORE, CLOCK, CUR, DICT, I18N, FXTEXT, HOME, RATECHECK, INPUT, MONEY, RSRC, PICK, DEC, DNF, FLAGS, TRI, INSTANT, SCORE] = await Promise.all([
   real('lib/fx/fx-screen-core.ts'),
   real('lib/fx/fx-trip-screen-core.ts'),
   real('lib/fx/fx-actions-core.ts'),
@@ -30,9 +30,11 @@ const [CORE, TCORE, ACORE, CLOCK, CUR, DICT, I18N, FXTEXT, HOME, RATECHECK, INPU
   real('i18n/device-number-format.ts'),
   real('config/feature-flags.ts'),
   real('utils/trip-rate-input-core.ts'),
+  real('utils/instant-text-core.ts'),
+  real('lib/fx/fx-settings-screen-core.ts'),
 ]);
 
-export const CORES = { CORE, TCORE, ACORE, CUR, FXTEXT, CLOCK };
+export const CORES = { CORE, TCORE, ACORE, CUR, FXTEXT, CLOCK, SCORE, INSTANT };
 export const hourAgo = () => new Date(Date.now() - 3600e3).toISOString();
 
 export const tripRow = (over = {}) => ({
@@ -62,7 +64,9 @@ export const snapshot = (over = {}) => ({
 export function normalize(scn = {}) {
   return {
     plan: 'free', sourceReady: false, allowMock: false, web: false, consent: 'absent', snapshot: null, trip: tripRow(), activeTripId: undefined,
-    pending: null, lastFailure: null, refreshResult: null, trips: {}, isReadOnly: false, staleConfirmed: false, screen: 'trip-edit', ...scn,
+    pending: null, lastFailure: null, refreshResult: null, trips: {}, isReadOnly: false, staleConfirmed: false, screen: 'trip-edit',
+    // W-10c：保存してある定期更新の値（null＝無い・読めない）・設定の書き込みの失敗（`consent`・`revoke`・`periodic`）・遅れて届く同意（書き込みは false を返すが、後で効く）
+    periodicUpdate: null, writeFails: {}, lateConsent: false, stateOver: {}, ...scn,
   };
 }
 
@@ -70,19 +74,41 @@ export async function makeEnv(rawScn) {
   const scn = normalize(rawScn);
   const log = {
     refresh: [], alerts: [], router: [], editTrip: [], saveRate: [], switchToAuto: [], switchToManual: [], changeLocal: [], switchTrip: [],
-    confirmWrites: [], kvReads: 0, kvWrites: 0, decide: [], clearPending: 0, confirmStale: [], hooks: [], haptics: 0, storageCalls: [],
+    confirmWrites: [], kvReads: 0, kvWrites: 0, decide: [], clearPending: 0, confirmStale: [], hooks: [], haptics: 0, storageCalls: [], consentWrites: [], periodicWrites: [],
   };
   const state = { pendingSurge: scn.pending, lastFailure: scn.lastFailure, activeTrip: scn.activeTripRow ?? scn.trip, alerts: [] };
   const activeTripId = scn.activeTripId === undefined ? scn.trip.id : scn.activeTripId;
   const tier = scn.plan;
 
+  // 置き場の偽：同意・定期更新は書いた通りに読み戻せる（書けなかった時は変わらない。`lateConsent`＝書き込みは false を返すが、後から効く）
+  // `consent`・`periodic` は書かれるまで undefined＝シナリオの値（`env.scn.consent` を後から変える試験もそのまま効く）
+  const kv = { consent: undefined, periodic: undefined };
   const storage = {
-    readConsentStatus: async () => { log.kvReads += 1; return scn.consent === 'absent' ? 'absent' : scn.consent; },
-    readPeriodicUpdate: async () => { log.kvReads += 1; return null; },
-    readState: async () => { log.kvReads += 1; return { lastAttemptAt: null, lastSuccessAt: null, lastError: null, consecutiveFailures: 0, nextAutoAttemptAt: null, tripUpdateFailure: null }; },
+    readConsentStatus: async () => { log.kvReads += 1; return kv.consent !== undefined ? kv.consent : scn.consent; },
+    readPeriodicUpdate: async () => { log.kvReads += 1; return kv.periodic !== undefined ? kv.periodic : scn.periodicUpdate; },
+    readState: async () => { log.kvReads += 1; return { lastAttemptAt: null, lastSuccessAt: null, lastError: null, consecutiveFailures: 0, nextAutoAttemptAt: null, tripUpdateFailure: null, ...scn.stateOver }; },
     readSnapshot: async () => { log.kvReads += 1; return scn.snapshot; },
-    writeConsent: async () => { log.kvWrites += 1; return true; },
-    writePeriodicUpdate: async () => { log.kvWrites += 1; return true; },
+    writeConsent: async (consent, periodic) => {
+      log.kvWrites += 1;
+      log.consentWrites.push({ consent, periodic });
+      const failKind = consent === null ? 'revoke' : 'consent';
+      if (scn.writeFails[failKind]) {
+        if (failKind === 'consent' && scn.lateConsent) { kv.consent = 'present'; if (periodic !== undefined) kv.periodic = periodic; }
+        // 取り消しが書けなかった時：置き場は、このアプリが動いている間は同意なし・定期更新の値なしと読ませる（`fx-storage-core` の取り消しの印）
+        if (failKind === 'revoke') { kv.consent = 'absent'; kv.periodic = null; }
+        return false;
+      }
+      kv.consent = consent === null ? 'absent' : 'present';
+      if (periodic !== undefined) kv.periodic = periodic;
+      return true;
+    },
+    writePeriodicUpdate: async (on) => {
+      log.kvWrites += 1;
+      log.periodicWrites.push(on);
+      if (scn.writeFails.periodic) return false;
+      kv.periodic = on;
+      return true;
+    },
   };
 
   const rt = makeRuntime();
@@ -112,6 +138,7 @@ export async function makeEnv(rawScn) {
     pending: { get: () => state.pendingSurge, clear: () => { log.clearPending += 1; state.pendingSurge = null; rt.touch(); } },
   });
 
+  const focusRefs = new Set();
   const useFxStore = (selector) => selector(state);
   useFxStore.getState = () => ({ confirmStale: (id, at) => log.confirmStale.push([id, at]), clearPendingSurge: () => { state.pendingSurge = null; } });
 
@@ -127,9 +154,14 @@ export async function makeEnv(rawScn) {
   const comps = (...names) => Object.fromEntries(names.map((n) => [n, component(n)]));
 
   const modules = {
-    'expo-router': { router, useFocusEffect: (cb) => R.useEffect(cb, []), useLocalSearchParams: () => ({ id: String(scn.trip.id) }) },
+    // `useFocusEffect` は本物と同じく、コールバックが入れ替わるたびに動く（`[cb]`）。安定しない物は読み込みを繰り返すので、読みの数で見つかる。`refocus()` は戻ってきた時（もう一度フォーカスされた時）を起こす
+    'expo-router': {
+      router,
+      useFocusEffect: (cb) => { const ref = R.useRef(null); ref.current = cb; focusRefs.add(ref); R.useEffect(cb, [cb]); },
+      useLocalSearchParams: () => ({ id: String(scn.trip.id) }),
+    },
     'expo-haptics': { notificationAsync: () => { log.haptics += 1; }, NotificationFeedbackType: { Success: 'Success' } },
-    'react-native': { Alert: { alert }, Platform: { OS: scn.web ? 'web' : 'ios' }, StyleSheet: { create: (s) => s, hairlineWidth: 1 }, ...comps('Pressable', 'ScrollView', 'TextInput', 'View', 'KeyboardAvoidingView') },
+    'react-native': { Alert: { alert }, Platform: { OS: scn.web ? 'web' : 'ios' }, StyleSheet: { create: (s) => s, hairlineWidth: 1 }, ...comps('Pressable', 'ScrollView', 'TextInput', 'View', 'KeyboardAvoidingView', 'Switch') },
     '@/components/themed-text': comps('ThemedText'),
     '@/components/domain': comps('CurrencyFlagImage'),
     '@/components/domain/TripLimitSheet': comps('TripLimitSheet'),
@@ -160,6 +192,9 @@ export async function makeEnv(rawScn) {
     '@/i18n/device-number-format': DNF,
     '@/i18n': { useT: () => t },
     '@/i18n/fx-text': FXTEXT,
+    // 本物の `fxTextToString` と `formatInstantText`（時差は日本時間で固定。時計は24時間）
+    '@/i18n/use-fx-line': { useFxLine: () => (text) => FXTEXT.fxTextToString(t, text, DNF.deviceDecimalSeparator(), (iso) => INSTANT.formatInstantText(iso, { now: new Date(), t, clock: '24h', language: 'ja', offsetAt: () => 540 })) },
+    '@/lib/fx/fx-settings-screen-core': SCORE,
     '@/lib/fx/fx-screen-core': CORE,
     '@/lib/fx/fx-trip-screen-core': TCORE,
     // 新しい画面だけが取り込む
@@ -167,7 +202,7 @@ export async function makeEnv(rawScn) {
     '@/hooks/use-fx-actions': { useFxActions: () => actions },
     '@/stores/fx-store': { useFxStore, useStaleConfirmed: () => scn.staleConfirmed },
   };
-  return { scn, log, state, modules, React, rt, actions, t, tripOps, storage };
+  return { scn, log, state, modules, React, rt, actions, t, tripOps, storage, focusRefs };
 }
 
 const sleep = () => new Promise((r) => setImmediate(r));
@@ -175,11 +210,12 @@ const sleep = () => new Promise((r) => setImmediate(r));
 /** 画面（本文 `text`）を、環境 `env` で読み込む。`hookText` を渡せば、`use-fx-trip-screen` の別の版を使う（変異の確認用） */
 export async function loadScreen(text, env, fileName, options = {}) {
   const { rt, React, modules } = env;
-  const map = { ...modules, react: React };
-  if (text.includes('use-fx-trip-screen')) {
-    const hookText = options.hookText ?? readSrc('hooks/use-fx-trip-screen.ts');
-    const hook = loadModuleText(hookText, 'use-fx-trip-screen.ts', map, React);
-    map['@/hooks/use-fx-trip-screen'] = hook;
+  const map = { ...modules, ...(options.extraModules ?? {}), react: React };
+  // 画面が取り込む為替の hook は、本物のソースを読み込む（`options.hookText` は use-fx-trip-screen の別の版＝変異の確認用。`options.hookTexts[名前]` は別の hook の別の版）
+  for (const name of ['use-fx-trip-screen', 'use-fx-consent-screen', 'use-fx-settings-screen']) {
+    if (!text.includes(`@/hooks/${name}`)) continue;
+    const hookText = (name === 'use-fx-trip-screen' ? options.hookText : undefined) ?? options.hookTexts?.[name] ?? readSrc(`hooks/${name}.ts`);
+    map[`@/hooks/${name}`] = loadModuleText(hookText, `${name}.ts`, map, React);
   }
   const mod = loadModuleText(text, fileName, map, React);
   rt.setComponent(() => mod.default());
@@ -220,6 +256,21 @@ export async function loadScreen(text, env, fileName, options = {}) {
       if (!a) throw new Error('Alert が無い');
       const r = a.buttons[n]?.onPress?.();
       if (r && typeof r.then === 'function') await r;
+      await api.settle();
+    },
+    /** スイッチ（`Switch`）を n 番目から探して値を変える（押せない時は何もせず false） */
+    async toggle(n, value) {
+      const sw = (collect(rt.out).switches ?? [])[n];
+      if (!sw) throw new Error(`スイッチが無い: ${n}`);
+      if (sw.disabled === true) return false;
+      const r = sw.onValueChange?.(value);
+      if (r && typeof r.then === 'function') await r;
+      await api.settle();
+      return true;
+    },
+    /** 別の画面から戻ってきた（もう一度フォーカスされた）：`useFocusEffect` のコールバックをもう一度呼ぶ */
+    async refocus() {
+      for (const ref of env.focusRefs) { const r = ref.current?.(); if (typeof r === 'function') r(); }
       await api.settle();
     },
     unmount: () => rt.unmount(),

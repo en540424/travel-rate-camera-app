@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -18,7 +18,7 @@ import { joinSymbolAndAmount } from '@/utils/money-core';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { rateFormatSource } from '@/utils/rate-source-core';
 import { useT } from '@/i18n';
-import { fxTextToString } from '@/i18n/fx-text';
+import { useFxLine } from '@/i18n/use-fx-line';
 import { FX_KEYS, isAutoTrip, suggestedManualRate } from '@/lib/fx/fx-screen-core';
 import { fxText, roundRateForDisplay, type FxText } from '@/lib/fx/fx-trip-screen-core';
 import { deviceDecimalSeparator } from '@/i18n/device-number-format';
@@ -43,6 +43,18 @@ export default function RateSetupScreen() {
     manualRate: fxManualRate,
     ops: { switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency },
   });
+  // 同意の画面から戻った時：同意が書かれたかを読み直す（読むだけ。入口を出せない間は何もしない）。開いた直後の1回目は hook が読むので重ねない（W-10c）
+  const { reloadStored } = fxs;
+  const firstFocus = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (firstFocus.current) {
+        firstFocus.current = false;
+        return;
+      }
+      void reloadStored();
+    }, [reloadStored]),
+  );
   // ヒーローに出す「今使うレート」。入力欄の初期値（利用者が入れた値）とは別。7日超を確かめた旅行は第2引数で渡す（入口が出せない間は false）
   const resolvedRate = useResolvedTripRate(activeTrip, fxs.staleConfirmed);
 
@@ -61,7 +73,9 @@ export default function RateSetupScreen() {
   const [rate, setRate] = useState(openedRateText);
   // 自動の旅行で「手動に切り替える」を押した後だけ、手入力の欄を出す（保存は `switchTripToManual`）
   const [manualMode, setManualMode] = useState(false);
-  const fxLine = (text: FxText) => fxTextToString(t, text, deviceDecimalSeparator());
+  const fxLine = useFxLine();
+  // R3「手動のまま使う」の同じ tick の2度押しを止める（W-10c・小-5）。state は同じ tick の2度押しを止められない
+  const keepManualBusy = useRef(false);
   const autoTrip = fxs.enabled && activeTrip != null && isAutoTrip(activeTrip);
   // R3（自動の行に手入力の値）は手入力の欄を出す。自動の値だけの旅行は、切り替えるまで欄を出さない
   const showManualInput = !autoTrip || resolvedRate?.mode === 'manual' || manualMode;
@@ -139,9 +153,19 @@ export default function RateSetupScreen() {
     }
   }
 
+  /** 同意の画面を開く（書かない。同意は「同意する」だけが書く） */
+  function openConsent() {
+    router.push('/fx-consent');
+  }
+
   /** 文の出し方：失敗は「保存できませんでした」の題つき・それ以外は文だけ */
   function showNotice(notice: FxText | null, failure: boolean) {
     if (notice === null) return;
+    // 「先に同意が必要です」は行き止まりにしない：同意の画面へ進めるボタンを付ける（W-10c）
+    if (notice.key === FX_KEYS.switchNeedsConsent) {
+      Alert.alert(fxLine(notice), undefined, [{ text: t('common.ok'), style: 'cancel' }, { text: fxLine(fxText(FX_KEYS.consentOpen)), onPress: openConsent }]);
+      return;
+    }
     if (failure) Alert.alert(t('trip.alert.saveFailed.title'), fxLine(notice), [{ text: t('common.ok') }]);
     else Alert.alert(fxLine(notice), undefined, [{ text: t('common.ok') }]);
   }
@@ -176,8 +200,14 @@ export default function RateSetupScreen() {
       setManualMode(true);
       return;
     }
-    const r = await fxs.switchToManual(current);
-    showNotice(r.notice, r.failure);
+    if (keepManualBusy.current) return;
+    keepManualBusy.current = true;
+    try {
+      const r = await fxs.switchToManual(current);
+      showNotice(r.notice, r.failure);
+    } finally {
+      keepManualBusy.current = false;
+    }
   }
 
   /** 自動の旅行の「再取得」：手動の取得を1回（押せる時だけ。結果の文を出す） */
@@ -261,7 +291,7 @@ export default function RateSetupScreen() {
                   <ThemedText style={styles.fxButtonText}>{fxLine(fxText(FX_KEYS.staleUse))}</ThemedText>
                 </Pressable>
               )}
-              {fxs.refetchEntry.shown && fxs.refetchEntry.label !== null && (
+              {!manualMode && fxs.refetchEntry.shown && fxs.refetchEntry.label !== null && (
                 <Pressable
                   onPress={() => { void handleRefetch(); }}
                   disabled={!fxs.refetchEntry.enabled}
@@ -270,7 +300,12 @@ export default function RateSetupScreen() {
                   <ThemedText style={styles.fxButtonText}>{fxLine(fxs.refetchEntry.label)}</ThemedText>
                 </Pressable>
               )}
-              {fxs.refetchEntry.shown && fxs.refetchEntry.hint !== null && <ThemedText style={styles.fxLine}>{fxLine(fxs.refetchEntry.hint)}</ThemedText>}
+              {!manualMode && fxs.refetchEntry.shown && fxs.refetchEntry.hint !== null && <ThemedText style={styles.fxLine}>{fxLine(fxs.refetchEntry.hint)}</ThemedText>}
+              {!manualMode && fxs.refetchEntry.shown && fxs.refetchEntry.consentLink !== null && (
+                <Pressable onPress={openConsent} accessibilityRole="button" style={styles.fxButton}>
+                  <ThemedText style={styles.fxButtonText}>{fxLine(fxs.refetchEntry.consentLink)}</ThemedText>
+                </Pressable>
+              )}
             </View>
           )}
           {mixed !== null && (
@@ -286,6 +321,12 @@ export default function RateSetupScreen() {
               <Pressable onPress={() => { void handleKeepManual(); }} accessibilityRole="button" style={styles.fxButton}>
                 <ThemedText style={styles.fxButtonText}>{fxLine(fxText(FX_KEYS.mixedKeepManual))}</ThemedText>
               </Pressable>
+              {fxs.switchEntry.reason !== null && <ThemedText style={styles.fxLine}>{fxLine(fxs.switchEntry.reason)}</ThemedText>}
+              {fxs.switchEntry.consentLink !== null && (
+                <Pressable onPress={openConsent} accessibilityRole="button" style={styles.fxButton}>
+                  <ThemedText style={styles.fxButtonText}>{fxLine(fxs.switchEntry.consentLink)}</ThemedText>
+                </Pressable>
+              )}
             </View>
           )}
           {fxs.confirm !== null && fxs.confirmSentence !== null && (
@@ -384,6 +425,11 @@ export default function RateSetupScreen() {
                     <ThemedText style={styles.fxButtonText}>{fxLine(fxs.switchEntry.label)}</ThemedText>
                   </Pressable>
                   {fxs.switchEntry.reason !== null && <ThemedText style={styles.fxLine}>{fxLine(fxs.switchEntry.reason)}</ThemedText>}
+                  {fxs.switchEntry.consentLink !== null && (
+                    <Pressable onPress={openConsent} accessibilityRole="button" style={styles.fxButton}>
+                      <ThemedText style={styles.fxButtonText}>{fxLine(fxs.switchEntry.consentLink)}</ThemedText>
+                    </Pressable>
+                  )}
                 </View>
               )}
             </>

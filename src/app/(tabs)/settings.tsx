@@ -23,6 +23,7 @@ import { PRO_PLUS_QA, SHOW_PRO } from '@/config/feature-flags';
 import { useFeatureStatusLabel } from '@/components/proplus/plan-compare';
 import { useProPlusAccess, useProPlusDataDelete, useProPlusFeatures } from '@/hooks/use-proplus';
 import type { TripRow } from '@/db/queries/trips';
+import { useFxActions } from '@/hooks/use-fx-actions';
 import { useHistory } from '@/hooks/use-history';
 import { useTrips } from '@/hooks/use-trips';
 import { requestCurrencyPick } from '@/lib/currency-picker-core';
@@ -55,6 +56,8 @@ export default function SettingsScreen() {
     });
   }, []);
 
+  // 為替の自動取得の入口（W-10c）：偽の間（無料版・出所が無い Build・Web の本番）は行を出さず、読み書きもしない
+  const fxEntryVisible = useFxActions().canShowFxUi();
   const { selectedCurrency } = useSettingsStore();
   const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip, hasAnyTripData } = useTrips();
   const t = useT();
@@ -298,6 +301,8 @@ export default function SettingsScreen() {
                 value={selectedCurrency}
                 onPress={() => router.push('/currency-select')}
               />
+              {/* 為替の自動取得（W-10c）。この環境で取得を使え・出所が設定されていて・Pro 以上の時だけ出す（それ以外は今までと同じ行だけ） */}
+              {fxEntryVisible && <SettingRow label={t('fx.settings.title')} onPress={() => router.push('/fx-settings')} />}
             </SettingSection>
             <ThemedText style={styles.groupCaption}>
               {t('settings.tripRate.caption')}

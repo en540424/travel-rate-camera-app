@@ -100,7 +100,7 @@ export function flatten(node, out = [], path = '') {
   const { type, props, children } = node;
   const name = typeof type === 'string' ? type : type === Fragment ? 'Fragment' : (type?.displayName ?? 'Component');
   const style = typeof props.style === 'function' ? props.style({ pressed: false }) : props.style;
-  const interesting = ['Pressable', 'TextInput', 'ThemedText', 'TripLimitSheet', 'CurrencyFlagImage', 'NumberInputError'];
+  const interesting = ['Pressable', 'TextInput', 'ThemedText', 'TripLimitSheet', 'CurrencyFlagImage', 'NumberInputError', 'SettingRow', 'Switch'];
   if (interesting.includes(name)) {
     const entry = { t: name, style: JSON.stringify(style ?? null) };
     if (name === 'Pressable') { entry.disabled = props.disabled === true; entry.role = props.accessibilityRole ?? null; entry.hasPress = typeof props.onPress === 'function'; }
@@ -108,6 +108,9 @@ export function flatten(node, out = [], path = '') {
     if (name === 'TripLimitSheet') entry.visible = props.visible === true;
     if (name === 'CurrencyFlagImage') entry.currency = props.currency;
     if (name === 'NumberInputError') entry.text = props.text;
+    // W-10c：設定の行（label・value・押せるか）と、スイッチ（値・押せるか）
+    if (name === 'SettingRow') { entry.label = props.label ?? null; entry.value = props.value ?? null; entry.hasPress = typeof props.onPress === 'function'; }
+    if (name === 'Switch') { entry.value = props.value === true; entry.disabled = props.disabled === true; entry.hasChange = typeof props.onValueChange === 'function'; }
     out.push(entry);
   } else if (name === 'View' || name === 'ScrollView' || name === 'KeyboardAvoidingView' || name === 'Fragment') {
     out.push({ t: `<${name}`, style: JSON.stringify(style ?? null) });
@@ -124,6 +127,9 @@ export function collect(node, acc = { pressables: [], inputs: [], texts: [] }) {
   if (Array.isArray(node)) { node.forEach((n) => collect(n, acc)); return acc; }
   const name = typeof node.type === 'string' ? node.type : node.type === Fragment ? 'Fragment' : node.type?.displayName;
   if (name === 'Pressable') acc.pressables.push({ props: node.props, label: textOf(node.children) });
+  // W-10c：設定の行は押せる物として集める（label が押す目印）。スイッチは別に集める
+  if (name === 'SettingRow') acc.pressables.push({ props: node.props, label: String(node.props.label ?? '') });
+  if (name === 'Switch') (acc.switches ??= []).push(node.props);
   if (name === 'TextInput') acc.inputs.push(node.props);
   if (name === 'ThemedText') acc.texts.push(textOf(node.children));
   node.children.forEach((c) => collect(c, acc));

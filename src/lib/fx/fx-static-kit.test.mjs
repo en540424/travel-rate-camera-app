@@ -254,13 +254,19 @@ export const GUARDS = {
   // 旅行の画面の為替の入口（W-10b2・中-4）：取り込めるのは 2 つの画面だけ。カメラ・ライブ文字・utils・ほかの hook・再 export から経由して、
   // `use-fx`・`use-fx-actions` の守り（カメラは取り込めない）を抜けさせない
   'hooks/use-fx-trip-screen': ['app/trip-edit', 'app/rate-setup'],
+  // 同意の画面・為替の設定の画面（W-10c）：それぞれ自分の画面だけが取り込める（同意を書く道・取り消す道を、別の画面・hook から開けない）
+  'hooks/use-fx-consent-screen': ['app/fx-consent'],
+  'hooks/use-fx-settings-screen': ['app/fx-settings'],
 };
+
+/** 画面の為替の入口を束ねる hook（W-10b・W-10c）。画面と同じ扱い（use-fx・use-fx-actions を値で取り込める・取得・保存の核を型でも取り込まない） */
+export const SCREEN_HOOKS = ['hooks/use-fx-trip-screen', 'hooks/use-fx-consent-screen', 'hooks/use-fx-settings-screen'];
 
 /** `hooks/use-fx` は画面（`app/**`・`components/**`〈camera・live-text を除く〉）と `use-fx-auto-refresh` だけが値で取り込める。取り込める名前は `useFx` だけ */
 export const USE_FX_KEY = 'hooks/use-fx';
 export const USE_FX_NAMES = ['useFx'];
 export const USE_FX_IMPORTERS = (file) =>
-  (/^(app|components)\//.test(file) && !/^components\/(camera|live-text)\//.test(file)) || moduleKey(file) === 'hooks/use-fx-auto-refresh' || moduleKey(file) === 'hooks/use-fx-trip-screen';
+  (/^(app|components)\//.test(file) && !/^components\/(camera|live-text)\//.test(file)) || moduleKey(file) === 'hooks/use-fx-auto-refresh' || SCREEN_HOOKS.includes(moduleKey(file));
 /**
  * `hooks/use-fx-actions`（W-10a：同意・定期更新・確認の決め・端末の状態の読み）は画面だけが値で取り込める。取り込める名前は `useFxActions` だけ。
  * `lib/fx/fx-actions-core`（核）は画面から型でも取り込まない（`SCREEN_FORBIDDEN`）。画面は `useFx()` とこの hook だけを使う
@@ -268,7 +274,7 @@ export const USE_FX_IMPORTERS = (file) =>
 export const USE_FX_ACTIONS_KEY = 'hooks/use-fx-actions';
 export const USE_FX_ACTIONS_NAMES = ['useFxActions'];
 export const USE_FX_ACTIONS_IMPORTERS = (file) =>
-  (/^(app|components)\//.test(file) && !/^components\/(camera|live-text)\//.test(file)) || moduleKey(file) === 'hooks/use-fx-trip-screen';
+  (/^(app|components)\//.test(file) && !/^components\/(camera|live-text)\//.test(file)) || SCREEN_HOOKS.includes(moduleKey(file));
 /** 取り込める名前の限定（キー＝モジュールの鍵） */
 export const NAME_LIMITS = {
   'hooks/use-fx-auto-refresh': ['FxAutoRefresh'],
@@ -303,7 +309,7 @@ export const OTHER_COMM_FILES = new Set([]);
 export const SCREEN_FORBIDDEN = ['lib/fx/fx-storage-core', 'lib/fx/fx-service', 'lib/fx/fx-storage', 'hooks/use-fx-deps', 'db/queries/fx-trip-access', 'lib/fx/fx-actions-core'];
 export const isScreenFile = (f) => /^(app|components)\//.test(f);
 /** 画面の為替の入口を束ねる hook（W-10b）は、画面と同じく取得・保存の核を型でも取り込まない（`SCREEN_FORBIDDEN`） */
-export const isScreenOrScreenHook = (f) => isScreenFile(f) || moduleKey(f) === 'hooks/use-fx-trip-screen';
+export const isScreenOrScreenHook = (f) => isScreenFile(f) || SCREEN_HOOKS.includes(moduleKey(f));
 
 /** hooks/use-fx* のプラットフォーム別ファイル（.native・.web・.ios・.android）。許すのは use-fx-deps.native.ts だけ（既にある組） */
 export const PLATFORM_FX_HOOK_ALLOWED = new Set(['hooks/use-fx-deps.native.ts']);

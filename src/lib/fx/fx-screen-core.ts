@@ -1,8 +1,8 @@
 /**
  * 為替の画面の状態の純粋関数（W-10a・設計書 §4-4・§4-5・§4-8・§4-10・§4-2-3「自動の旅行の編集の画面」）：
- * 「状態 → 表示する文の辞書キー・差し込む値・押せるボタン」。react-native・expo・DB・kv・辞書を import しない（画面は W-10b・W-10c が作る）。
+ * 「状態 → 表示する文の辞書キー・差し込む値・押せるボタン」。react-native・expo・DB・kv・辞書を import しない（画面は W-10b・W-10c が作った）。
  *
- * - **辞書キーは定数の表 `FX_KEYS`（`string`）で持つ**。辞書への追加（13言語）と `MessageKey` への結びつけは W-10c。ここに日本語の文は置かない
+ * - **辞書キーは定数の表 `FX_KEYS`（`string`）で持つ**。辞書への追加（13言語）と `MessageKey` への結びつけは W-10b・W-10c で済んでいる。ここに日本語の文は置かない
  *   （キーの案と日本語の文の案は設計書 §4-10 の追補）
  * - **日付・出所の名前・レートの数値は生の値で返す**（画面が `@/utils/format` と辞書で整える）。出所の名前は中継の文字列ではなく**辞書のキー**を返す
  * - 押せるボタンは `enabled`（真偽）で返す。**取得のボタン（`fetchEnabled`）が真になるのは、Pro 以上・同意あり・Web の本番でない・取得中でない・間隔を過ぎた時だけ**
@@ -21,7 +21,7 @@ import { decideTripAutoUpdate, isAllowedSnapshot, pairFromSnapshot, type AutoRat
 import type { FxConsentStatus, FxStoredState, TripUpdateFailure } from './fx-storage-core';
 import { rateModeOf, resolveTripRate, type ResolvedTripRate, type TripRateInput } from './trip-rate-core';
 
-/* ───────────── 辞書キー（定数の表。値は W-10c が辞書へ入れる） ───────────── */
+/* ───────────── 辞書キー（定数の表。値は W-10b・W-10c が辞書へ入れた） ───────────── */
 
 export const FX_KEYS = {
   // 注意の文・帰属（設計書 §4-10）
@@ -47,7 +47,7 @@ export const FX_KEYS = {
   noticeStale: 'fx.staleNotice.stale',
   noticeNeedsConfirmation: 'fx.staleNotice.needsConfirmation',
   noticeUnavailable: 'fx.staleNotice.unavailable',
-  /** 取得日時が端末の今より先（時計のずれ）。「0日前」と見せない（W-10a2・小-8。辞書の文は未追加＝設計書 §4-14 (4) の提案） */
+  /** 取得日時が端末の今より先（時計のずれ）。「0日前」と見せない（W-10a2・小-8。辞書の文は W-10b で13言語へ入れた） */
   noticeFutureFetched: 'fx.staleNotice.futureFetched',
   staleUse: 'fx.staleNotice.use',
   // 同意
@@ -144,9 +144,26 @@ export const FX_KEYS = {
   createNoPair: 'fx.create.noPair',
   createUnusable: 'fx.create.unusable',
   createEnterManually: 'fx.create.enterManually',
+  // W-10c：同意の画面・為替の設定の画面・W-10b2 の検品の小の直しで増えた文（設計書 §4-14 (14)）
+  /** 同意の画面と設定の画面に出す、用途の注意（GX-14 調査 §6-2 案2・設計書 §4-10「税務・会計・投資の判断には使用しないでください」。文言の確定は Human＝HX-3） */
+  noticeNoAdvice: 'fx.notice.noAdvice',
+  /** 旅行の画面（rate-setup）から同意の画面へ進む入口 */
+  consentOpen: 'fx.consent.open',
+  /** 同意の画面を開いた時にもう同意が書かれていた（書いた同意が遅れて届いた時を含む） */
+  consentAlready: 'fx.consent.already',
+  /** 同意を保存できなかった後の1行（保存が遅れて効くことがある：設計書 §4-14 (12) 開示 9） */
+  consentMayApplyLater: 'fx.consent.mayApplyLater',
+  /** 定期更新の保存してある値を読めなかった時の設定の1行（値は出さず、操作もできない） */
+  settingsPeriodicUnknown: 'fx.settings.periodicUnknown',
+  /** 同意を取り消した後に何が残るか（設計書 §4-10「同意の取り消し」） */
+  settingsRevokeBody: 'fx.settings.revokeBody',
+  /** 再取得の「間隔の内側」で、次に押せる時刻が分からない時の文（W-10b2 までの `fx.refetch.wait` の文。`fx.refetch.wait` は `{time}` つきに合わせた） */
+  refetchWaitGeneric: 'fx.refetch.waitGeneric',
+  /** 取得に失敗して、保存済みの古い（8〜13日前）値で「自動にする」の確認を出す時の、古さの1行 */
+  switchToAutoStale: 'fx.switch.toAutoStale',
 } as const;
 
-/** 全キーの一覧（`string`）。試験が「返したキーが表にある」ことを確かめる。W-10c が辞書へ入れる対象 */
+/** 全キーの一覧（`string`）。試験が「返したキーが表にある」ことを確かめる。辞書へ入れる対象 */
 export const FX_KEY_LIST: readonly string[] = Object.values(FX_KEYS);
 
 /** 「失敗」として見せる文のキー。手動の契機の失敗だけが使い、`not_newer`・`trip_changed` など失敗でない結果は使わない */

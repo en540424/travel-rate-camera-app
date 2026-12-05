@@ -374,9 +374,14 @@ test('N05・小-4 画面を開いた後に同意が無くなった：押すと�
   await s.press(L(env, 'fx.switch.toAutoButton'));
   equal(env.log.alerts.length, 1);
   equal(env.log.alerts[0].title, L(env, 'fx.switch.needsConsent'));
-  equal(env.log.alerts[0].buttons.length, 1, '確認（キャンセル／自動にする）ではない');
+  // 行き止まりにしない（W-10c・必須 11）：閉じる＋「同意の画面へ」の2つ。確認（キャンセル／自動にする）ではない
+  deepEqual(env.log.alerts[0].buttons, [env.t('common.ok'), L(env, 'fx.consent.open')]);
   deepEqual(env.log.refresh.filter((r) => r === 'manual'), []);
   deepEqual(env.log.switchToAuto, []);
+  deepEqual(env.log.router, [], '押すまでは動かない');
+  await s.alertPress(1);
+  deepEqual(env.log.router, [['push', '/fx-consent']], '「同意の画面へ」で同意の画面へ進む');
+  deepEqual(env.log.consentWrites, [], '同意は書かない（同意を書くのは同意の画面の「同意する」だけ）');
   s.unmount();
 });
 
@@ -877,6 +882,9 @@ test('N19・N29・小-4 核：planSwitchPrepared の前の値の行・同意が�
 /* ───────────── 中-5：自動の旅行の「再取得」 ───────────── */
 
 const refetchLabel = (env) => L(env, 'fx.refetch.button');
+/** 「{time}以降に再取得できます」（時刻は次に押せる時刻を端末の書き方にした物。日本時間・24時間の偽の `useFxLine`）。W-10c・小-2 */
+const waitAt = (env, nextIso) => L(env, 'fx.refetch.wait', { time: CORES.INSTANT.formatInstantText(nextIso, { now: new Date(), t: env.t, clock: '24h', language: 'ja', offsetAt: () => 540 }) });
+const HOUR_MS = 3600e3;
 
 test('中-5 再取得：自動の旅行で、取得から1時間以上たっていれば押せる。押すと手動の取得を1回だけ呼び（stored は増えない）、結果の文を出す', async () => {
   const { env, s } = await open('rate-setup', { ...PLUS, trip: autoTripRow(), snapshot: snapshot({ fetchedAt: hoursAgo(3), receivedAt: hoursAgo(3) }), refreshResult: (t) => (t === 'manual' ? fetchedResult() : NOT_DUE) });
@@ -898,7 +906,10 @@ test('中-5 再取得：間隔の内側（取得から1時間未満）は押せ�
   const btn = find(s, refetchLabel(env));
   ok(btn);
   equal(btn.props.disabled, true);
-  ok(shown(s, L(env, 'fx.refetch.wait')), '理由の1行');
+  // 次に押せる時刻＝保存済みの値の受け取り＋1時間（サービスの `shouldFetch` と同じ間隔）を、{time} に入れて出す
+  const next = new Date(Date.parse(env.scn.snapshot.receivedAt) + HOUR_MS).toISOString();
+  ok(shown(s, waitAt(env, next)), '理由の1行（時刻つき）');
+  ok(!shown(s, L(env, 'fx.refetch.waitGeneric')), '時刻が分かる時は、時刻なしの文を出さない');
   equal(await s.press(refetchLabel(env)), false);
   deepEqual(env.log.refresh, ['stored']);
   s.unmount();
@@ -967,9 +978,11 @@ test('中-5 再取得の結果の文：更新・変わらず・失敗（保存�
     ['変わらず', fetchedResult({ tripUpdate: { kind: 'skipped', reason: 'not_newer', tripId: 1 }, updatedTripIds: [] }), L, 'fx.result.noUpdate', false],
     ['通信の失敗', { status: 'failed', error: 'network', state: STATE_STUB, stateSaved: true }, L, 'fx.create.failed', true],
     ['内部の例外', { status: 'error' }, L, 'fx.create.failed', true],
-    ['反映の失敗', fetchedResult({ tripUpdate: { kind: 'failed', tripId: 1, reason: 'write_error' } }), L, 'fx.edit.notApplied', true],
+    // 題（保存できませんでした）と本文（レートを旅行に反映できませんでした）を分ける（W-10c・小-7。本文に題の文を重ねない）
+    ['反映の失敗', fetchedResult({ tripUpdate: { kind: 'failed', tripId: 1, reason: 'write_error' } }), L, 'fx.result.applyFailed', true],
     ['同意なし', { status: 'skipped', reason: 'consent' }, L, 'fx.switch.needsConsent', false],
-    ['間隔の内側', { status: 'skipped', reason: 'not_due' }, L, 'fx.refetch.wait', false],
+    // 次に押せる時刻が分からない（間隔の外側へ出ている）時は、時刻なしの文（W-10c・小-2）
+    ['間隔の内側（時刻なし）', { status: 'skipped', reason: 'not_due' }, L, 'fx.refetch.waitGeneric', false],
   ];
   for (const [name, result, , key, failure] of cases) {
     const { env, s } = await open('rate-setup', { ...PLUS, trip: autoTripRow(), snapshot: snapshot({ fetchedAt: hoursAgo(3), receivedAt: hoursAgo(3) }), refreshResult: (t) => (t === 'manual' ? result : NOT_DUE) });
@@ -979,6 +992,7 @@ test('中-5 再取得の結果の文：更新・変わらず・失敗（保存�
     if (failure) {
       equal(a.title, L(env, 'trip.alert.saveFailed.title'), `${name}：失敗の題`);
       ok((a.message ?? '').includes(L(env, key)), `${name}：${key}`);
+      if (key === 'fx.result.applyFailed') equal(a.message, L(env, key), `${name}：本文は題と別の文だけ`);
     } else {
       equal(a.title, L(env, key), name);
     }
@@ -1007,7 +1021,7 @@ test('中-5 再取得が投げても何も漏れない：失敗の文を出す�
   };
   await s.press(refetchLabel(env));
   equal(find(s, refetchLabel(env)).props.disabled, true, '取得した後は間隔の内側（読み直した値で判断する）');
-  ok(shown(s, L(env, 'fx.refetch.wait')));
+  ok(shown(s, waitAt(env, new Date(Date.parse(env.scn.snapshot.receivedAt) + HOUR_MS).toISOString())));
   s.unmount();
 });
 
