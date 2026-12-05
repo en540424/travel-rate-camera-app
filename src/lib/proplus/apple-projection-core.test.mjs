@@ -2387,11 +2387,67 @@ test('AW-01e 新-2（境）：足す日は「予定の日付が今日より前�
   assert.equal(daysOf(a4).length, APPLE_COMPANION.watchMaxDays);
 });
 
+test('AW-01f 小〜中-1（検品の再現）：予定の日付が窓に残る予定には、端末の日付を足さない（足した日が空の日にならず、古い日・古い予定を押し出さない）', () => {
+  // 端末 Tokyo・今 12-20 12:00・終わった旅行 10-01〜12-15・予定 call 12-19 22:00 LA（＝ Tokyo 12-20 15:00。予定の日付 12-19 は窓に残る）と first 10-18 10:00 Tokyo（窓の一番古い日）
+  const tz = 'Asia/Tokyo';
+  const now = new Date('2026-12-20T03:00:00.000Z');
+  const trip = { id: 1, name: 'T', startDate: '2026-10-01', endDate: '2026-12-15' };
+  const s = stateOf({ events: [mkEvent(1, { startsLocal: '2026-12-19T22:00', tz: 'America/Los_Angeles' }), mkEvent(2, { startsLocal: '2026-10-18T10:00', tz })] });
+  const w = widget({ state: s, trip, tz, now }).snapshot;
+  assert.deepEqual(w.events.map((e) => e.id), ['e1'], 'ウィジェットは call を「今日の予定」に出す');
+  const a = watch({ state: s, trip, tz, now });
+  const days = daysOf(a);
+  assert.deepEqual(days, [...range('2026-10-18', '2026-12-15'), '2026-12-19'], '今日（12-20）は足さない。一番古い日（10-18）も残る');
+  assert.equal(days.length, APPLE_COMPANION.watchMaxDays);
+  assert.deepEqual(a.snapshot.events.map((e) => e.id), ['e2', 'e1'], 'call も first も Watch に在る');
+  const dset = new Set(days);
+  for (const e of a.snapshot.events) assert.equal(placeDay(e, dset, tz), e.dateLocal, `${e.id}：予定の日付の日に出す`);
+  assert.ok(isAscUnique(days));
+});
+
+test('AW-01f 小-2（境）：予定の日付が今日ちょうど・端末の日付が明日・窓が60日いっぱいでも、明日（空の日）を足さず、一番遠い日を押し出さない', () => {
+  // 端末 Tokyo・今 12-20 12:00・旅行 12-22〜03-31・予定 12-20 22:00 LA（＝ Tokyo 12-21 15:00）と 02-18 10:00 Tokyo
+  const tz = 'Asia/Tokyo';
+  const now = new Date('2026-12-20T03:00:00.000Z');
+  const trip = { id: 1, name: 'T', startDate: '2026-12-22', endDate: '2027-03-31' };
+  const s = stateOf({ events: [mkEvent(1, { startsLocal: '2026-12-20T22:00', tz: 'America/Los_Angeles' }), mkEvent(2, { startsLocal: '2027-02-18T10:00', tz })] });
+  const a = watch({ state: s, trip, tz, now });
+  const days = daysOf(a);
+  assert.deepEqual(days, ['2026-12-20', ...range('2026-12-22', '2027-02-18')], '予定の日付（今日 12-20）が候補に入るので、12-21 は足さない');
+  assert.equal(days.length, APPLE_COMPANION.watchMaxDays);
+  assert.deepEqual(a.snapshot.events.map((e) => e.id), ['e1', 'e2'], '2/18 の予定も Watch に在る');
+  assert.equal(placeDay(a.snapshot.events[0], new Set(days), tz), '2026-12-20');
+});
+
+test('AW-01f 小-2・小-3：足す日は今日か明日だけ。予定の日付が今日より前の予定が2件とも窓に残らない時は2日足され、一番遠い2日が押し出される（足した日には予定が並ぶ）。遠い先の予定の端末の日付は足さない', () => {
+  // ① 端末 Pacific/Kiritimati・今 12-20 14:30Z（今日 12-21）・旅行 12-24〜2027-04-01・予定 12-20 23:00 と 12-19 23:00（どちらも Pacific/Pago_Pago。端末の日付は 12-22 と 12-21）
+  const tzK = 'Pacific/Kiritimati';
+  const nowK = new Date('2026-12-20T14:30:00.000Z');
+  const tripK = { id: 1, name: 'T', startDate: '2026-12-24', endDate: '2027-04-01' };
+  const sK = stateOf({ events: [mkEvent(1, { startsLocal: '2026-12-20T23:00', tz: 'Pacific/Pago_Pago' }), mkEvent(2, { startsLocal: '2026-12-19T23:00', tz: 'Pacific/Pago_Pago' })] });
+  assert.deepEqual(widget({ state: sK, trip: tripK, tz: tzK, now: nowK }).snapshot.events.map((e) => e.id).sort(), ['e1', 'e2'], 'ウィジェットには2件とも在る');
+  const aK = watch({ state: sK, trip: tripK, tz: tzK, now: nowK });
+  const dK = daysOf(aK);
+  assert.deepEqual(dK, ['2026-12-21', '2026-12-22', ...range('2026-12-24', '2027-02-19')], '12-21 と 12-22 が足され、期間の一番遠い2日（2/20・2/21）が押し出される');
+  assert.equal(dK.length, APPLE_COMPANION.watchMaxDays);
+  assert.deepEqual(aK.snapshot.events.map((e) => [e.id, placeDay(e, new Set(dK), tzK)]), [['e2', '2026-12-21'], ['e1', '2026-12-22']], '足した2日には、それぞれ予定が並ぶ（空の日ではない）');
+  // ② 遠い先の予定は足さない：端末 Etc/GMT+12・今 12-20（08:00）・旅行 12-20〜02-16（59日）・予定 A 02-19 12:00 UTC（端末の日付 02-19）と X 02-20 00:30 Pacific/Kiritimati（端末の日付 02-18）
+  //   予定の日付（02-20）が今日より前でないので足さない。足すと 02-18 が入り、A の日（02-19）が押し出される
+  const tzG = 'Etc/GMT+12';
+  const nowG = new Date('2026-12-20T20:00:00.000Z');
+  const tripG = { id: 1, name: 'T', startDate: '2026-12-20', endDate: '2027-02-16' };
+  const sG = stateOf({ events: [mkEvent(1, { startsLocal: '2027-02-19T12:00', tz: 'UTC' }), mkEvent(2, { startsLocal: '2027-02-20T00:30', tz: 'Pacific/Kiritimati' })] });
+  assert.equal(dateIn(Date.parse('2027-02-19T10:30:00.000Z'), tzG), '2027-02-18', '前提：X の端末の日付は予定の日付の2日前');
+  const aG = watch({ state: sG, trip: tripG, tz: tzG, now: nowG });
+  assert.deepEqual(daysOf(aG), [...range('2026-12-20', '2027-02-16'), '2027-02-19'], '02-18 は足さない');
+  assert.deepEqual(aG.snapshot.events.map((e) => e.id), ['e1'], 'A は Watch に在る（X は窓の外）');
+});
+
 test('AW-01e 新-1・新-2（性質）：窓が60日いっぱいになる旅行を含む乱択。ウィジェットの予定は全部 Watch に在り、Watch の全部の予定は「dateLocal か端末の日付」の日に並べられ、days は昇順・重複なし・60日まで', (t) => {
   const rnd = rng(20261206);
   const tzs = ['Europe/Paris', 'Asia/Tokyo', 'America/Los_Angeles', 'Pacific/Kiritimati', 'Etc/GMT+12', 'UTC'];
   const pick = (a) => a[Math.floor(rnd() * a.length)];
-  let scenarios = 0; let events = 0; let viaDevice = 0; let needAdd = 0; let full = 0; let inWin = 0;
+  let scenarios = 0; let events = 0; let viaDevice = 0; let needAdd = 0; let full = 0; let inWin = 0; let added = 0;
   for (let n = 0; n < 480; n++) {
     const deviceTz = pick(tzs);
     const nowMs = Date.parse('2026-12-20T00:00:00Z') + Math.floor(rnd() * 5 * 86_400_000) - 2 * 86_400_000;
@@ -2415,6 +2471,15 @@ test('AW-01e 新-1・新-2（性質）：窓が60日いっぱいになる旅行�
     const ids = new Set(a.events.map((e) => e.id));
     const label = `${n} ${deviceTz} ${new Date(nowMs).toISOString()} ${JSON.stringify(trip)} ${JSON.stringify(evs.map((e) => [e.startsLocal, e.tz]))}`;
     assert.ok(isAscUnique(days) && days.length <= APPLE_COMPANION.watchMaxDays, `昇順・重複なし・60日まで ${label}`);
+    // AW-01f 小〜中-1：期間の日でも予定の日付でもない日（＝足した日）は、今日か明日で、その日に並ぶ予定が在る（空の日にならない）
+    const periodSet = trip.startDate ? new Set(range(trip.startDate, trip.endDate)) : new Set();
+    const dateLocalSet = new Set(evs.map((e) => e.startsLocal.slice(0, 10)));
+    for (const d of days) {
+      if (periodSet.has(d) || dateLocalSet.has(d)) continue;
+      added++;
+      assert.ok(d === todayD || d === dayAdd(todayD, 1), `足した日 ${d} は今日か明日 ${label}`);
+      assert.ok(a.events.some((e) => placeDay(e, dset, deviceTz) === d), `足した日 ${d} に並ぶ予定が無い（空の日） ${label}`);
+    }
     // ウィジェットの予定のうち、端末の日付が今日〜窓の最後の日の物は Watch に在る（窓より先の「次の予定」は Watch に無い：設計どおり）
     const lastDay = days[days.length - 1] ?? '';
     for (const e of w.events) {
@@ -2432,8 +2497,8 @@ test('AW-01e 新-1・新-2（性質）：窓が60日いっぱいになる旅行�
     if (days.length === APPLE_COMPANION.watchMaxDays) full++;
     scenarios++;
   }
-  t.diagnostic(`乱択 ${scenarios} 件・予定 ${events} 件（dateLocal が days に無く端末の日付で並べる物 ${viaDevice} 件・予定の日付が今日より前でウィジェットに在る物 ${needAdd} 件・窓が60日いっぱいの物 ${full} 件・窓の中のウィジェットの予定 ${inWin} 件）`);
-  assert.ok(events > 1000 && viaDevice > 5 && needAdd > 20 && full > 100 && inWin > 500, `${events} / ${viaDevice} / ${needAdd} / ${full} / ${inWin}`);
+  t.diagnostic(`乱択 ${scenarios} 件・予定 ${events} 件（dateLocal が days に無く端末の日付で並べる物 ${viaDevice} 件・予定の日付が今日より前でウィジェットに在る物 ${needAdd} 件・窓が60日いっぱいの物 ${full} 件・窓の中のウィジェットの予定 ${inWin} 件・足した日 ${added} 日）`);
+  assert.ok(events > 1000 && viaDevice > 5 && needAdd > 20 && full > 100 && inWin > 500 && added >= 3, `${events} / ${viaDevice} / ${needAdd} / ${full} / ${inWin} / ${added}`);
 });
 
 test('AW-01e 穴 W12・W13：今日以降だけで200件を超える時、今日の始まりちょうどの予定と今の時刻より前の今日の予定が残り、一番遠い予定が落ちる（「今日以降」と「今日より前」の判定を両方同じ向きに変える・今の時刻で決める変異）', () => {

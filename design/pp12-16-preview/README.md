@@ -6,7 +6,7 @@
 
 - `index.html` をブラウザーで開く（`file://` で動く。通信 0・外部の読み込み 0）。
 - 上の切り替え（面・変種・状態・データ・言語・明暗・Watch の幅）か、URL の `#` で指定する。例：`index.html#s=td-medium&st=read_only&lang=en&theme=dark`
-- `#` の鍵：`s`（面）`v`（変種）`st`（状態）`d`（データ：std・long・many）`lang`（13言語）`theme`（light・dark）`size`（Watch の幅 41・45・49）`tab`（Watch の持ち物・買い物の切り替え）
+- `#` の鍵：`s`（面）`v`（変種）`st`（状態）`d`（データ：std・long・many。gap は Watch ページ2の日付の一覧だけ）`lang`（13言語）`theme`（light・dark）`size`（Watch の幅 41・45・49）`tab`（Watch の持ち物・買い物の切り替え）
 - 画面の下の表に、状態の一覧（面×変種×状態×データ）を持つ。各行の「開く」で、いま選んでいる言語・明暗・幅のまま開く。
 - 面の id：`qa-small` `qa-medium` `qa-circular`（A クイック起動）／`ml-small` `ml-medium` `ml-large` `ml-circular`（B マイリスト）／`td-small` `td-medium` `td-large` `td-rect` `td-inline`（C 今日の確認）／`wp-today` `wp-events` `wp-detail` `wp-days` `wp-reminders` `wp-packing` `wp-shopping`（Watch の5ページ）／`wc-circular` `wc-rect` `wc-inline` `wc-corner` `wc-smart`（文字盤・Smart Stack）
 - 状態：`full`（Pro+）`partial`（一部だけ表示）`empty`（空）`offline`（Watch：最終同期つき）`upsell`（無料・Pro）`read_only`（失効）`hidden`（公開フラグ off）`expired`（validUntil 切れ）`nosnap`（射影がまだ無い）`newer`（版が新しい）
