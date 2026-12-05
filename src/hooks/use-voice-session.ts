@@ -21,6 +21,7 @@ import { AppState } from 'react-native';
 
 import { AI_VOICE_HALF_DUPLEX } from '@/config/ai-gateway';
 import type { AiGateway, VoiceConnection } from '@/lib/ai/ai-gateway-types';
+import { aiGuardAnyPair } from '@/lib/ai/ai-language-core';
 import { VOICE_IDLE, voiceReducer, voiceStartBlock, type AiDirection, type AiRegionStatus, type VoiceServerMessage } from '@/lib/ai/ai-translation-core';
 import { createVoiceAudio, type VoiceAudio } from '@/lib/ai/voice-audio';
 import { DEFAULT_FRAME_MS, shouldForwardMic, UplinkPacer } from '@/lib/ai/voice-pcm-core';
@@ -29,10 +30,12 @@ import { resumeDelayMs } from '@/lib/ai/voice-protocol-core';
 /** 接続中・再接続中・終了中の端末の期限 */
 const PHASE_TIMEOUT_MS = 12_000;
 
-export function useVoiceSession({ gateway, direction, partnerLang, voiceRegion, onQuota }: {
+export function useVoiceSession({ gateway, direction, partnerLang, voiceRegion, target, onQuota }: {
   gateway: AiGateway;
   direction: AiDirection;
   partnerLang: string;
+  /** 訳す先（GX-09 U9・U9b）。付いている時だけ新形式 `?target=` で接続する。画面は `'any_pair'` で日本語を含まない組の時だけ付ける（`aiVoiceTarget`）。`'ja_pairs'` では付いても捨てる（`aiGuardAnyPair`）＝今までの旧形式 */
+  target?: string;
   /** 中継の quota の `region.voice`（無い・分からない時は undefined＝今までどおり始める） */
   voiceRegion?: AiRegionStatus;
   onQuota: (m: Extract<VoiceServerMessage, { type: 'quota' }>) => void;
@@ -86,7 +89,7 @@ export function useVoiceSession({ gateway, direction, partnerLang, voiceRegion, 
     closeConn();
     const gen = generation.current;
     pacer.current.reset();
-    const c = await gateway.openVoice({ direction, partnerLang, resume }, {
+    const c = await gateway.openVoice({ direction, partnerLang, ...(aiGuardAnyPair(target) !== undefined ? { target } : {}), resume }, {
       onMessage: (m) => {
         if (gen !== generation.current) return;
         dispatch({ type: 'server', msg: m });
@@ -121,7 +124,7 @@ export function useVoiceSession({ gateway, direction, partnerLang, voiceRegion, 
       return;
     }
     conn.current = c;
-  }, [gateway, direction, partnerLang, closeConn]);
+  }, [gateway, direction, partnerLang, target, closeConn]);
 
   const start = useCallback(async () => {
     const s = stateRef.current.phase;

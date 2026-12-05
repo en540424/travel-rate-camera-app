@@ -171,6 +171,37 @@ export function regionForPoints(points: { lat: number; lng: number }[], paddingR
   };
 }
 
+/** 場所の指定で地図を開いた時の、最初の表示範囲の広さ（緯度・経度とも。約 1km 四方）。ピンが 1 つだけの時の最小の広さ（`regionForPoints` の MIN_DELTA）と同じ */
+export const FOCUS_REGION_DELTA = 0.01;
+
+/**
+ * 1 点のまわりの狭い表示範囲（場所の指定で開いた時に、その場所を地図の中心にする）。範囲全体が緯度 ±90・経度 ±180 に収まるように中心を寄せる
+ * （端・日付変更線の近くで不正な範囲を作らない）。有限でない・範囲外の座標は null（呼び出し側は今までの範囲に戻す）。通信・位置情報は使わない
+ */
+export function regionAround(p: { lat: number; lng: number }, delta = FOCUS_REGION_DELTA): MapRegion | null {
+  if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng) || Math.abs(p.lat) > 90 || Math.abs(p.lng) > 180) return null;
+  if (!Number.isFinite(delta) || delta <= 0 || delta > 180) return null;
+  const half = delta / 2;
+  return {
+    latitude: Math.min(90 - half, Math.max(-90 + half, p.lat)),
+    longitude: Math.min(180 - half, Math.max(-180 + half, p.lng)),
+    latitudeDelta: delta,
+    longitudeDelta: delta,
+  };
+}
+
+/** 地図が最初に出す範囲の既定（東京。点が 1 つも無い時） */
+export const DEFAULT_MAP_REGION: MapRegion = { latitude: 35.6812, longitude: 139.7671, latitudeDelta: 0.2, longitudeDelta: 0.2 };
+
+/**
+ * 地図の最初の表示範囲。`center`（場所の指定が有効な時のその場所）があれば、その点のまわりの狭い範囲。
+ * 無い時（または座標が不正な時）は今までと同じ：ピンと現在地と`focus`が全部入る範囲 → 点が無ければ既定
+ */
+export function initialMapRegion(points: { lat: number; lng: number }[], center?: { lat: number; lng: number } | null): MapRegion {
+  const around = center ? regionAround(center) : null;
+  return around ?? regionForPoints(points) ?? DEFAULT_MAP_REGION;
+}
+
 export type ExternalMapApp = 'apple' | 'google';
 
 /**

@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>旅レートカメラ AW-00 ウィジェット・Watch・文字盤の画面の案（模型）</title>
+<!--
+  AW-00（pp12-16 設計 §7-1）：iPhone ウィジェット・Apple Watch・文字盤の画面の案を、ブラウザーで開くだけで見られる1ファイル。
+  外部の CDN・フォント・画像・通信を使わない（file:// で動く）。中身は模型（架空のデータ）で、実際のアプリの画面ではない。App Store・LP の素材には使えない。
+  色・角丸・余白は src/theme/tokens.ts の値を写した。画面の中身・並び・文は design/pp12-16-widgets-watch-design-2026-12.md の §3-6・§4・§5 のとおり。
+  文は、アプリの辞書（src/i18n/dict/*.ts）にあるキーの文を build.mjs が写して DICT に入れる。試作で辞書に無かった17文も AW-03 で辞書へ足したので、13言語の全部が辞書の文（未訳の印は出ない）。
+  描く関数は DOM に依らない文字列の組み立て（check.mjs が node の上で全部の組を描いて検査する）。
+-->
+<style>
+:root{
+  /* src/theme/tokens.ts color */
+  --primary:#0E9488; --primaryDark:#0A766E; --primarySoft:#E7F5F2; --primarySoft2:#F0FAF7; --primaryBorder:#D7EDE7; --primaryAccent:#7FD8CC;
+  --candidate:#E0A53B; --candidateText:#9A6516; --candidateSoft:#FBF1DE; --pro:#B5731A; --proSoft:#FBF1DE;
+  --dark:#11201E; --darkAlt:#16211F; --darkMuted:#8FA39E; --darkSub:#A9BAB5;
+  --text:#16211F; --body:#5B6764; --muted:#7E8986; --faint:#939E9B;
+  --bg:#EAEEEC; --bgScreen:#F4F6F5; --card:#FFFFFF; --line:#ECEFED; --line2:#EEF1F0; --line3:#F2F4F3; --inputBorder:#DCE3E0;
+  --danger:#C2543F; --dangerSoft:#FBF3F1; --dangerBorder:#F0D9D4;
+  --font:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Apple SD Gothic Neo","PingFang SC","PingFang TC","Yu Gothic UI","Meiryo","Malgun Gothic","Microsoft YaHei UI","Microsoft JhengHei UI","Segoe UI","Leelawadee UI","Thonburi",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}
+a{color:var(--primaryDark)}
+.page{max-width:1500px;margin:0 auto;padding:18px 20px 60px}
+.warn{background:var(--dangerSoft);border:1px solid var(--dangerBorder);color:#7a2e20;border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.6;font-weight:600}
+h1{font-size:21px;margin:14px 0 4px;letter-spacing:-.3px}
+h2{font-size:16px;margin:0 0 8px}
+.lead{font-size:13px;color:var(--body);margin:0 0 12px;line-height:1.7}
+.controls{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 14px;position:sticky;top:0;z-index:5}
+.ctl{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);font-weight:700}
+.ctl select{font:inherit;font-size:12.5px;padding:5px 8px;border-radius:9px;border:1px solid var(--inputBorder);background:#fff;color:var(--text);max-width:300px}
+.seg{display:inline-flex;background:var(--line3);border-radius:10px;padding:2px}
+.seg button{border:0;background:transparent;font:inherit;font-size:12.5px;font-weight:600;color:var(--body);padding:5px 10px;border-radius:8px;cursor:pointer}
+.seg button.on{background:#fff;color:var(--primaryDark);box-shadow:0 1px 2px rgba(16,33,31,.12)}
+.seg button[disabled]{opacity:.35;cursor:not-allowed}
+.stage{display:flex;gap:28px;align-items:flex-start;margin-top:16px;flex-wrap:wrap}
+.stage-main{display:flex;flex-direction:column;align-items:center;gap:10px;min-width:380px}
+.cap{font-size:13px;font-weight:700;text-align:center;max-width:520px}
+.cap small{display:block;font-weight:500;color:var(--muted);font-size:11.5px;margin-top:2px}
+.pill{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:1px 9px;margin:0 2px;background:var(--primarySoft);color:var(--primaryDark)}
+.pill.warnp{background:var(--candidateSoft);color:var(--candidateText)}
+.pill.lock{background:var(--dangerSoft);color:var(--danger)}
+.side{flex:1;min-width:300px;max-width:640px;display:flex;flex-direction:column;gap:10px}
+.note{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;font-size:12.5px;line-height:1.7;color:var(--body)}
+.note h3{margin:0 0 4px;font-size:13px;color:var(--text)}
+.note ul{margin:4px 0 0;padding-left:18px}
+.note code{font-size:11.5px;background:var(--line3);padding:1px 5px;border-radius:5px;word-break:break-all}
+.tbl-wrap{margin-top:26px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+table.st{width:100%;border-collapse:collapse;font-size:12px}
+table.st th,table.st td{border-bottom:1px solid var(--line2);padding:4px 6px;text-align:left;vertical-align:top}
+table.st th{background:var(--line3);position:sticky;top:0}
+table.st a{display:inline-block;margin:0 3px 2px 0;padding:0 6px;border-radius:6px;background:var(--primarySoft);text-decoration:none;font-size:11.5px}
+table.st a.cur{background:var(--primary);color:#fff}
+.err{color:var(--danger);font-weight:700}
+
+/* ───────── 端末の模型 ───────── */
+.bezel{background:#0d1514;padding:12px;border-radius:44px;box-shadow:0 14px 34px rgba(16,33,31,.18)}
+.screen{position:relative;overflow:hidden;border-radius:34px}
+.wall{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:22px 16px}
+.wall.light{background:linear-gradient(160deg,#cfe8e3,#eef3f1 55%,#f7efe0)}
+.wall.dark{background:linear-gradient(160deg,#16322f,#0f1c1a 60%,#241f17)}
+.lockclock{font-size:54px;font-weight:300;letter-spacing:-2px}
+.wall.light .lockclock{color:#16211F}.wall.dark .lockclock{color:#f4f6f5}
+
+/* ───────── ウィジェット（iPhone） ───────── */
+.wd{position:relative;overflow:hidden;font-family:var(--font);line-height:1.25}
+.wd.light{--wbg:#FFFFFF;--wtx:#16211F;--wmu:#5B6764;--wfa:#939E9B;--wac:#0E9488;--wsoft:#E7F5F2;--wline:#ECEFED;--wwarn:#9A6516;--wwarnbg:#FBF1DE;background:var(--wbg);color:var(--wtx);box-shadow:0 1px 6px rgba(16,33,31,.18)}
+.wd.dark{--wbg:#16211F;--wtx:#F4F6F5;--wmu:#A9BAB5;--wfa:#8FA39E;--wac:#7FD8CC;--wsoft:#22332F;--wline:#2A3B37;--wwarn:#E0A53B;--wwarnbg:#2f2916;background:var(--wbg);color:var(--wtx);box-shadow:0 1px 6px rgba(0,0,0,.5)}
+.wd.sys{border-radius:22px;padding:13px}
+.wd.acc{background:rgba(255,255,255,.22);color:#fff;backdrop-filter:none;box-shadow:none}
+.wall.light .wd.acc{background:rgba(22,33,31,.14);color:#16211F}
+.wd.acc.circ{border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column}
+.wd.acc.rect{border-radius:12px;padding:8px 11px}
+.wd.acc.inl{border-radius:0;background:transparent;padding:0 4px;display:flex;align-items:center;gap:5px;font-size:13px;font-weight:600}
+.ic{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.w-h{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--wac)}
+.w-h .t{color:var(--wtx);font-size:13px}
+.w-sub{font-size:11px;color:var(--wmu);font-weight:600}
+.w-row{display:flex;align-items:center;gap:7px;font-size:12.5px;min-height:20px}
+.w-row .ti{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.w-row .tm{flex:none;font-size:11.5px;color:var(--wmu);font-variant-numeric:tabular-nums}
+.w-row + .w-row{margin-top:5px}
+.w-clamp2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.chk{width:15px;height:15px;border-radius:50%;border:1.6px solid var(--wfa);flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:10px;line-height:1}
+.chk.on{background:var(--wac);border-color:var(--wac);color:#fff}
+.w-big{font-size:26px;font-weight:700;letter-spacing:-.6px;font-variant-numeric:tabular-nums;line-height:1.1}
+.w-msg{display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-size:13px;font-weight:700;line-height:1.4}
+.w-msg .ic{font-size:20px;color:var(--wac)}
+.w-lock{background:var(--wwarnbg);color:var(--wwarn)}
+.w-foot{position:absolute;left:13px;right:13px;bottom:9px;font-size:10.5px;font-weight:700;color:var(--wwarn);display:flex;gap:6px;align-items:center}
+.w-more{font-size:11.5px;color:var(--wmu);font-weight:600;margin-top:6px}
+.w-addbtn{display:inline-block;margin-top:2px;padding:3px 10px;border-radius:999px;background:var(--wsoft);color:var(--wac);font-size:12px;font-weight:700}
+.qgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;height:100%}
+.qbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;background:var(--wsoft);border-radius:16px;color:var(--wac);font-size:11.5px;font-weight:700;padding:6px 2px;text-align:center;overflow:hidden}
+.qbtn .ic{font-size:27px}
+.qbtn span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--wtx)}
+.qone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;height:100%;color:var(--wac);font-size:14px;font-weight:700;text-align:center}
+.qone .ic{font-size:46px}
+.qone span{color:var(--wtx);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.untr{text-decoration:underline dotted #E0A53B;text-decoration-thickness:2px;text-underline-offset:2px}
+.ring{display:block}
+
+/* ───────── Apple Watch ───────── */
+.wbezel{background:#262b2a;padding:7px;box-shadow:0 10px 24px rgba(16,33,31,.28)}
+.wscr{background:#000;color:#fff;position:relative;overflow:hidden;font-family:var(--font);font-size:13px;line-height:1.25;display:flex;flex-direction:column}
+.wh{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:12px 18px 4px;font-size:12px;font-weight:700;color:#7FD8CC;flex:none}
+.wh>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wh .nav{font-size:10.5px;color:#8FA39E;flex:none;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wsync{padding:2px 14px;font-size:10.5px;color:#E0A53B;font-weight:700;flex:none}
+.wbody{flex:1;overflow:hidden;padding:2px 10px 4px;min-height:0;position:relative}
+.wbody:after{content:"";position:absolute;left:0;right:0;bottom:0;height:22px;background:linear-gradient(to bottom,transparent,#000)}
+.wcell{background:#1b2321;border-radius:11px;padding:6px 8px;margin-bottom:5px}
+.wcell .a{font-size:10.5px;color:#8FA39E;font-weight:700}
+.wcell .b{font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wcell .b2{font-size:13px;font-weight:700;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.wcell .c{font-size:11px;color:#A9BAB5}
+.wrow{display:flex;align-items:center;gap:6px;background:#1b2321;border-radius:10px;padding:5px 8px;margin-bottom:4px;min-height:30px}
+.wrow .tx{flex:1;min-width:0;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wrow .tx.two{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+.wrow .tm{flex:none;font-size:11px;color:#A9BAB5;font-variant-numeric:tabular-nums}
+.wrow.doneRow .tx{color:#8FA39E;text-decoration:line-through}
+.wchk{width:18px;height:18px;border-radius:50%;border:1.8px solid #8FA39E;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:11px;line-height:1}
+.wchk.on{background:#0E9488;border-color:#0E9488;color:#fff}
+.wseg{display:flex;background:#1b2321;border-radius:9px;padding:2px;margin:0 12px 5px;flex:none}
+.wseg span{flex:1;text-align:center;font-size:10.5px;font-weight:700;padding:3px 2px;border-radius:7px;color:#A9BAB5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wseg span.on{background:#0E9488;color:#fff}
+.wfoot{flex:none;text-align:center;font-size:10px;color:#8FA39E;padding:2px 6px 6px;font-weight:600}
+.wlock{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;flex:1;padding:12px;font-size:13px;font-weight:700;line-height:1.45}
+.wlock .ic{font-size:26px;color:#E0A53B}
+.face{position:relative;color:#fff;background:#000;overflow:hidden;font-family:var(--font)}
+.face .time{position:absolute;left:0;right:0;top:42%;text-align:center;font-size:40px;font-weight:300;letter-spacing:-1px}
+.face .slot{position:absolute}
+.face .circ{width:46px;height:46px;border-radius:50%;background:#1b2321;display:flex;align-items:center;justify-content:center;flex-direction:column;font-size:15px;font-weight:700}
+.face .rect{background:#1b2321;border-radius:10px;padding:5px 8px;font-size:12px;width:150px}
+.face .rect .a{font-size:10.5px;color:#7FD8CC;font-weight:700}
+.face .rect .b{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 案内の文（locked・期限切れ・未同期・版違い）は長いので、矩形の文字盤では2行まで折り返す案（AW-01d）。2行に収まらない時は末尾を省略する */
+.face .rect .b2{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.2}
+.face .inline{position:absolute;top:8px;left:0;right:0;text-align:center;font-size:12px;font-weight:700;color:#7FD8CC;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 10px}
+.stack{background:#0b100f;border-radius:20px;padding:10px;width:200px}
+.stack .card{background:#1b2321;border-radius:14px;padding:8px 10px;color:#fff}
+.stack .card .a{font-size:11px;color:#7FD8CC;font-weight:700}
+.stack .card .b{font-size:14px;font-weight:700;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.stack .card .c{font-size:11.5px;color:#A9BAB5}
+.stack .ghost{height:10px;margin:0 8px;border-radius:0 0 12px 12px;background:#131a18}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="warn">これは設計 pp12-16 の「画面の案」を見るための模型です（H-PP06：Human が承認する材料）。中身は架空のデータで、実際のアプリ・ウィジェット・Watch の画面ではありません。サイズは Apple の寸法の近似です（実機で確かめる）。</div>
+  <h1>ウィジェット・Watch・文字盤の画面の案（AW-00）</h1>
+  <p class="lead">面・プランと状態・データの量・言語・明暗を切り替えて見ます。URL の <code>#</code> でも指定できます（例：<code>#s=td-medium&amp;st=read_only&amp;lang=en&amp;theme=dark</code>）。Pro+ でない状態・失効・期限切れでは、Pro+ の中身（予定の題名・リストの項目・メモ）を描きません（設計 §4-4・INV-19）。</p>
+  <div class="controls" id="controls"></div>
+  <div class="stage">
+    <div class="stage-main" id="stage"></div>
+    <div class="side" id="side"></div>
+  </div>
+  <section class="tbl-wrap">
+    <h2>状態の一覧（<span id="count-line"></span>）</h2>
+    <p class="lead">行＝面と変種・データの量・プランと状態。各行の言語・明暗（Watch の画面は幅）の組は、上の切り替えか URL の <code>#</code> で開けます。下の表の印は、いま選んでいる言語・明暗・幅で開くリンクです。</p>
+    <div id="matrix"></div>
+  </section>
+</div>
+
+<script id="core">
+'use strict';
+(function (root) {
+/* =========================================================================
+   辞書（アプリの辞書から build.mjs が写す）と、試作の中の呼び名 → 辞書のキーの対応（OWN）
+   ========================================================================= */
+/*KEYS:BEGIN*/
+const DICT_KEYS = [
+  'tabs.camera', 'tabs.translation', 'tabs.history', 'tabs.calendar',
+  'date.today', 'date.monthDayShort', 'date.monthDayWeekday',
+  'weekday.short.sun', 'weekday.short.mon', 'weekday.short.tue', 'weekday.short.wed', 'weekday.short.thu', 'weekday.short.fri', 'weekday.short.sat',
+  'proplus.search.group.events', 'proplus.reminders.title', 'proplus.reminders.empty.title', 'proplus.schedule.empty.title',
+  'proplus.lists.packing.title', 'proplus.lists.shopping.title', 'proplus.lists.scope.trip', 'proplus.lists.scope.daily',
+  'proplus.lists.phase.before_departure', 'proplus.lists.phase.before_return', 'proplus.notes.filter.all',
+  'proplus.event.allDay', 'proplus.event.timeRange', 'proplus.event.timeZoneNote',
+  'proplus.lists.field.place', 'proplus.lists.field.memo', 'proplus.ui.add', 'proplusPlans.badge.preparing', 'home.candidates.showMore',
+  // AW-03 で辞書へ足した17文（proplus.companion.* は射影の labels・apple.* はネイティブが自分で出す文）
+  'proplus.companion.todayTitle', 'proplus.companion.nextEvent', 'proplus.companion.emptyEvents', 'proplus.companion.emptyPacking', 'proplus.companion.emptyShopping',
+  'proplus.companion.uncheckedCount', 'proplus.companion.lockedUpsell', 'proplus.companion.lockedExpired', 'proplus.companion.partial',
+  'apple.inMinutes', 'apple.inHoursMinutes', 'apple.noSnapshot', 'apple.expired', 'apple.newerVersion', 'apple.tripPrep', 'apple.lastSync', 'apple.editInApp',
+];
+/*KEYS:END*/
+/*DICT:BEGIN*/
+const DICT = {
+  "ja": {"tabs.camera":"カメラ","tabs.translation":"翻訳","tabs.history":"履歴","tabs.calendar":"カレンダー","date.today":"今日","date.monthDayShort":"{month}/{day}","date.monthDayWeekday":"{month}月{day}日（{weekday}）","weekday.short.sun":"日","weekday.short.mon":"月","weekday.short.tue":"火","weekday.short.wed":"水","weekday.short.thu":"木","weekday.short.fri":"金","weekday.short.sat":"土","proplus.search.group.events":"予定","proplus.reminders.title":"リマインダー","proplus.reminders.empty.title":"リマインダーはまだありません","proplus.schedule.empty.title":"予定はまだありません","proplus.lists.packing.title":"持ち物リスト","proplus.lists.shopping.title":"買い物リスト","proplus.lists.scope.trip":"この旅行","proplus.lists.scope.daily":"日常","proplus.lists.phase.before_departure":"出発前","proplus.lists.phase.before_return":"帰国前","proplus.notes.filter.all":"すべて","proplus.event.allDay":"終日","proplus.event.timeRange":"{start}〜{end}","proplus.event.timeZoneNote":"現地時間（{tz}）","proplus.lists.field.place":"場所","proplus.lists.field.memo":"メモ","proplus.ui.add":"追加","proplusPlans.badge.preparing":"準備中","home.candidates.showMore":"さらに{count}件","proplus.companion.todayTitle":"今日の確認","proplus.companion.nextEvent":"次の予定","proplus.companion.emptyEvents":"今日の予定はありません","proplus.companion.emptyPacking":"持ち物はまだありません","proplus.companion.emptyShopping":"買い物はまだありません","proplus.companion.uncheckedCount":"未チェック {count}","proplus.companion.lockedUpsell":"Pro+で使えます","proplus.companion.lockedExpired":"アプリでPro+のデータを見られます","proplus.companion.partial":"一部だけ表示","apple.inMinutes":"あと{count}分","apple.inHoursMinutes":"あと{h}時間{m}分","apple.noSnapshot":"アプリを開いて同期してください","apple.expired":"アプリを開いて最新にしてください","apple.newerVersion":"アプリを更新してください","apple.tripPrep":"旅行の準備","apple.lastSync":"最終同期 {time}","apple.editInApp":"iPhoneのアプリで編集"},
+  "en": {"tabs.camera":"Camera","tabs.translation":"Translate","tabs.history":"History","tabs.calendar":"Calendar","date.today":"Today","date.monthDayShort":"{month}/{day}","date.monthDayWeekday":"{weekday}, {month}/{day}","weekday.short.sun":"Sun","weekday.short.mon":"Mon","weekday.short.tue":"Tue","weekday.short.wed":"Wed","weekday.short.thu":"Thu","weekday.short.fri":"Fri","weekday.short.sat":"Sat","proplus.search.group.events":"Events","proplus.reminders.title":"Reminders","proplus.reminders.empty.title":"No reminders yet","proplus.schedule.empty.title":"No events yet","proplus.lists.packing.title":"Packing list","proplus.lists.shopping.title":"Shopping list","proplus.lists.scope.trip":"This trip","proplus.lists.scope.daily":"Everyday","proplus.lists.phase.before_departure":"Before departure","proplus.lists.phase.before_return":"Before returning","proplus.notes.filter.all":"All","proplus.event.allDay":"All day","proplus.event.timeRange":"{start} – {end}","proplus.event.timeZoneNote":"Local time ({tz})","proplus.lists.field.place":"Place","proplus.lists.field.memo":"Note","proplus.ui.add":"Add","proplusPlans.badge.preparing":"Coming soon","home.candidates.showMore":"{count} more","proplus.companion.todayTitle":"Today at a glance","proplus.companion.nextEvent":"Next event","proplus.companion.emptyEvents":"No events today","proplus.companion.emptyPacking":"No packing items yet","proplus.companion.emptyShopping":"No shopping items yet","proplus.companion.uncheckedCount":"{count} unchecked","proplus.companion.lockedUpsell":"Available with Pro+","proplus.companion.lockedExpired":"Open the app to view your Pro+ data","proplus.companion.partial":"Showing some items","apple.inMinutes":"in {count} min","apple.inHoursMinutes":"in {h} h {m} min","apple.noSnapshot":"Open the app to sync","apple.expired":"Open the app to refresh","apple.newerVersion":"Please update the app","apple.tripPrep":"Trip prep","apple.lastSync":"Last synced {time}","apple.editInApp":"Edit in the iPhone app"},
+  "ko": {"tabs.camera":"카메라","tabs.translation":"번역","tabs.history":"기록","tabs.calendar":"캘린더","date.today":"오늘","date.monthDayShort":"{month}/{day}","date.monthDayWeekday":"{month}월 {day}일 ({weekday})","weekday.short.sun":"일","weekday.short.mon":"월","weekday.short.tue":"화","weekday.short.wed":"수","weekday.short.thu":"목","weekday.short.fri":"금","weekday.short.sat":"토","proplus.search.group.events":"일정","proplus.reminders.title":"리마인더","proplus.reminders.empty.title":"아직 리마인더가 없습니다","proplus.schedule.empty.title":"아직 일정이 없습니다","proplus.lists.packing.title":"짐 목록","proplus.lists.shopping.title":"쇼핑 목록","proplus.lists.scope.trip":"이 여행","proplus.lists.scope.daily":"일상","proplus.lists.phase.before_departure":"출발 전","proplus.lists.phase.before_return":"귀국 전","proplus.notes.filter.all":"전체","proplus.event.allDay":"종일","proplus.event.timeRange":"{start}~{end}","proplus.event.timeZoneNote":"현지 시간({tz})","proplus.lists.field.place":"장소","proplus.lists.field.memo":"메모","proplus.ui.add":"추가","proplusPlans.badge.preparing":"준비 중","home.candidates.showMore":"{count}개 더 보기","proplus.companion.todayTitle":"오늘 확인","proplus.companion.nextEvent":"다음 일정","proplus.companion.emptyEvents":"오늘 일정이 없습니다","proplus.companion.emptyPacking":"아직 짐이 없습니다","proplus.companion.emptyShopping":"아직 쇼핑 항목이 없습니다","proplus.companion.uncheckedCount":"체크 전 {count}","proplus.companion.lockedUpsell":"Pro+에서 사용할 수 있습니다","proplus.companion.lockedExpired":"앱을 열어 Pro+ 데이터를 확인하세요","proplus.companion.partial":"일부만 표시","apple.inMinutes":"{count}분 후","apple.inHoursMinutes":"{h}시간 {m}분 후","apple.noSnapshot":"앱을 열어 동기화하세요","apple.expired":"앱을 열어 최신 상태로 만드세요","apple.newerVersion":"앱을 업데이트해 주세요","apple.tripPrep":"여행 준비","apple.lastSync":"마지막 동기화 {time}","apple.editInApp":"iPhone 앱에서 편집"},
+  "zh-Hans": {"tabs.camera":"相机","tabs.translation":"翻译","tabs.history":"历史记录","tabs.calendar":"日历","date.today":"今天","date.monthDayShort":"{month}/{day}","date.monthDayWeekday":"{month}月{day}日（{weekday}）","weekday.short.sun":"周日","weekday.short.mon":"周一","weekday.short.tue":"周二","weekday.short.wed":"周三","weekday.short.thu":"周四","weekday.short.fri":"周五","weekday.short.sat":"周六","proplus.search.group.events":"日程","proplus.reminders.title":"提醒","proplus.reminders.empty.title":"还没有提醒","proplus.schedule.empty.title":"还没有日程","proplus.lists.packing.title":"行李清单","proplus.lists.shopping.title":"购物清单","proplus.lists.scope.trip":"本次旅行","proplus.lists.scope.daily":"日常","proplus.lists.phase.before_departure":"出发前","proplus.lists.phase.before_return":"回程前","proplus.notes.filter.all":"全部","proplus.event.allDay":"全天","proplus.event.timeRange":"{start}–{end}","proplus.event.timeZoneNote":"当地时间（{tz}）","proplus.lists.field.place":"地点","proplus.lists.field.memo":"备注","proplus.ui.add":"添加","proplusPlans.badge.preparing":"准备中","home.candidates.showMore":"另有 {count} 条","proplus.companion.todayTitle":"今日确认","proplus.companion.nextEvent":"下一个日程","proplus.companion.emptyEvents":"今天没有日程","proplus.companion.emptyPacking":"还没有行李物品","proplus.companion.emptyShopping":"还没有购物项目","proplus.companion.uncheckedCount":"未勾选 {count}","proplus.companion.lockedUpsell":"需要 Pro+ 才能使用","proplus.companion.lockedExpired":"打开 App 查看 Pro+ 数据","proplus.companion.partial":"仅显示部分","apple.inMinutes":"还有 {count} 分钟","apple.inHoursMinutes":"还有 {h} 小时 {m} 分钟","apple.noSnapshot":"打开 App 以同步","apple.expired":"打开 App 以刷新","apple.newerVersion":"请更新 App","apple.tripPrep":"旅行准备","apple.lastSync":"上次同步 {time}","apple.editInApp":"在 iPhone 的 App 中编辑"},
+  "zh-Hant": {"tabs.camera":"相機","tabs.translation":"翻譯","tabs.history":"記錄","tabs.calendar":"日曆","date.today":"今天","date.monthDayShort":"{month}/{day}","date.monthDayWeekday":"{month}月{day}日（{weekday}）","weekday.short.sun":"日","weekday.short.mon":"一","weekday.short.tue":"二","weekday.short.wed":"三","weekday.short.thu":"四","weekday.short.fri":"五","weekday.short.sat":"六","proplus.search.group.events":"行程","proplus.reminders.title":"提醒","proplus.reminders.empty.title":"還沒有提醒","proplus.schedule.empty.title":"尚無行程","proplus.lists.packing.title":"行李清單","proplus.lists.shopping.title":"購物清單","proplus.lists.scope.trip":"這趟旅行","proplus.lists.scope.daily":"日常","proplus.lists.phase.before_departure":"出發前","proplus.lists.phase.before_return":"回程前","proplus.notes.filter.all":"全部","proplus.event.allDay":"全天","proplus.event.timeRange":"{start}～{end}","proplus.event.timeZoneNote":"當地時間（{tz}）","proplus.lists.field.place":"地點","proplus.lists.field.memo":"備註","proplus.ui.add":"新增","proplusPlans.badge.preparing":"準備中","home.candidates.showMore":"再顯示 {count} 筆","proplus.companion.todayTitle":"今日確認","proplus.companion.nextEvent":"下一個行程","proplus.companion.emptyEvents":"今天沒有行程","proplus.companion.emptyPacking":"尚無行李物品","proplus.companion.emptyShopping":"尚無購物項目","proplus.companion.uncheckedCount":"未勾選 {count}","proplus.companion.lockedUpsell":"需要 Pro+ 才能使用","proplus.companion.lockedExpired":"開啟 App 查看 Pro+ 資料","proplus.companion.partial":"僅顯示部分","apple.inMinutes":"還有 {count} 分鐘","apple.inHoursMinutes":"還有 {h} 小時 {m} 分鐘","apple.noSnapshot":"開啟 App 以同步","apple.expired":"開啟 App 以重新整理","apple.newerVersion":"請更新 App","apple.tripPrep":"旅行準備","apple.lastSync":"上次同步 {time}","apple.editInApp":"在 iPhone 的 App 中編輯"},
+  "th": {"tabs.camera":"กล้อง","tabs.translation":"แปล","tabs.history":"ประวัติ","tabs.calendar":"ปฏิทิน","date.today":"วันนี้","date.monthDayShort":"{day}/{month}","date.monthDayWeekday":"{weekday} {day}/{month}","weekday.short.sun":"อา.","weekday.short.mon":"จ.","weekday.short.tue":"อ.","weekday.short.wed":"พ.","weekday.short.thu":"พฤ.","weekday.short.fri":"ศ.","weekday.short.sat":"ส.","proplus.search.group.events":"กำหนดการ","proplus.reminders.title":"การแจ้งเตือน","proplus.reminders.empty.title":"ยังไม่มีการแจ้งเตือน","proplus.schedule.empty.title":"ยังไม่มีกำหนดการ","proplus.lists.packing.title":"รายการจัดกระเป๋า","proplus.lists.shopping.title":"รายการซื้อของ","proplus.lists.scope.trip":"ทริปนี้","proplus.lists.scope.daily":"ชีวิตประจำวัน","proplus.lists.phase.before_departure":"ก่อนออกเดินทาง","proplus.lists.phase.before_return":"ก่อนเดินทางกลับ","proplus.notes.filter.all":"ทั้งหมด","proplus.event.allDay":"ทั้งวัน","proplus.event.timeRange":"{start} – {end}","proplus.event.timeZoneNote":"เวลาท้องถิ่น ({tz})","proplus.lists.field.place":"สถานที่","proplus.lists.field.memo":"โน้ต","proplus.ui.add":"เพิ่ม","proplusPlans.badge.preparing":"เร็ว ๆ นี้","home.candidates.showMore":"อีก {count} รายการ","proplus.companion.todayTitle":"เช็กวันนี้","proplus.companion.nextEvent":"กำหนดการถัดไป","proplus.companion.emptyEvents":"วันนี้ไม่มีกำหนดการ","proplus.companion.emptyPacking":"ยังไม่มีของที่ต้องเตรียม","proplus.companion.emptyShopping":"ยังไม่มีรายการซื้อของ","proplus.companion.uncheckedCount":"ยังไม่ติ๊ก {count}","proplus.companion.lockedUpsell":"ใช้ได้กับ Pro+","proplus.companion.lockedExpired":"เปิดแอปเพื่อดูข้อมูล Pro+","proplus.companion.partial":"แสดงบางส่วนเท่านั้น","apple.inMinutes":"อีก {count} นาที","apple.inHoursMinutes":"อีก {h} ชม. {m} นาที","apple.noSnapshot":"เปิดแอปเพื่อซิงค์","apple.expired":"เปิดแอปเพื่ออัปเดตข้อมูล","apple.newerVersion":"โปรดอัปเดตแอป","apple.tripPrep":"เตรียมทริป","apple.lastSync":"ซิงค์ล่าสุด {time}","apple.editInApp":"แก้ไขในแอป iPhone"},
+  "es": {"tabs.camera":"Cámara","tabs.translation":"Traducir","tabs.history":"Historial","tabs.calendar":"Calendario","date.today":"Hoy","date.monthDayShort":"{day}/{month}","date.monthDayWeekday":"{weekday}, {day}/{month}","weekday.short.sun":"dom","weekday.short.mon":"lun","weekday.short.tue":"mar","weekday.short.wed":"mié","weekday.short.thu":"jue","weekday.short.fri":"vie","weekday.short.sat":"sáb","proplus.search.group.events":"Eventos","proplus.reminders.title":"Recordatorios","proplus.reminders.empty.title":"Aún no hay recordatorios","proplus.schedule.empty.title":"Aún no hay eventos","proplus.lists.packing.title":"Lista de equipaje","proplus.lists.shopping.title":"Lista de compras","proplus.lists.scope.trip":"Este viaje","proplus.lists.scope.daily":"Día a día","proplus.lists.phase.before_departure":"Antes de salir","proplus.lists.phase.before_return":"Antes de volver","proplus.notes.filter.all":"Todas","proplus.event.allDay":"Todo el día","proplus.event.timeRange":"{start} – {end}","proplus.event.timeZoneNote":"Hora local ({tz})","proplus.lists.field.place":"Lugar","proplus.lists.field.memo":"Nota","proplus.ui.add":"Agregar","proplusPlans.badge.preparing":"Próximamente","home.candidates.showMore":"{count} más","proplus.companion.todayTitle":"Revisión de hoy","proplus.companion.nextEvent":"Próximo evento","proplus.companion.emptyEvents":"Hoy no hay eventos","proplus.companion.emptyPacking":"Aún no hay equipaje","proplus.companion.emptyShopping":"Aún no hay compras","proplus.companion.uncheckedCount":"{count} sin marcar","proplus.companion.lockedUpsell":"Disponible con Pro+","proplus.companion.lockedExpired":"Abre la app para ver tus datos de Pro+","proplus.companion.partial":"Vista parcial","apple.inMinutes":"en {count} min","apple.inHoursMinutes":"en {h} h {m} min","apple.noSnapshot":"Abre la app para sincronizar","apple.expired":"Abre la app para actualizar","apple.newerVersion":"Actualiza la app","apple.tripPrep":"Preparar el viaje","apple.lastSync":"Última sincronización {time}","apple.editInApp":"Edita en la app del iPhone"},
+  "fr": {"tabs.camera":"Caméra","tabs.translation":"Traduction","tabs.history":"Historique","tabs.calendar":"Calendrier","date.today":"Aujourd’hui","date.monthDayShort":"{day}/{month}","date.monthDayWeekday":"{weekday} {day}/{month}","weekday.short.sun":"Dim","weekday.short.mon":"Lun","weekday.short.tue":"Mar","weekday.short.wed":"Mer","weekday.short.thu":"Jeu","weekday.short.fri":"Ven","weekday.short.sat":"Sam","proplus.search.group.events":"Événements","proplus.reminders.title":"Rappels","proplus.reminders.empty.title":"Aucun rappel pour l’instant","proplus.schedule.empty.title":"Aucun événement","proplus.lists.packing.title":"Liste de bagages","proplus.lists.shopping.title":"Liste d’achats","proplus.lists.scope.trip":"Ce voyage","proplus.lists.scope.daily":"Au quotidien","proplus.lists.phase.before_departure":"Avant le départ","proplus.lists.phase.before_return":"Avant le retour","proplus.notes.filter.all":"Toutes","proplus.event.allDay":"Toute la journée","proplus.event.timeRange":"{start} – {end}","proplus.event.timeZoneNote":"Heure locale ({tz})","proplus.lists.field.place":"Lieu","proplus.lists.field.memo":"Note","proplus.ui.add":"Ajouter","proplusPlans.badge.preparing":"Bientôt","home.candidates.showMore":"{count} de plus","proplus.companion.todayTitle":"Point du jour","proplus.companion.nextEvent":"Prochain événement","proplus.companion.emptyEvents":"Aucun événement aujourd’hui","proplus.companion.emptyPacking":"Aucun bagage pour l’instant","proplus.companion.emptyShopping":"Aucun achat pour l’instant","proplus.companion.uncheckedCount":"{count} à cocher","proplus.companion.lockedUpsell":"Disponible avec Pro+","proplus.companion.lockedExpired":"Ouvrez l’app pour voir vos données Pro+","proplus.companion.partial":"Affichage partiel","apple.inMinutes":"dans {count} min","apple.inHoursMinutes":"dans {h} h {m} min","apple.noSnapshot":"Ouvrez l’app pour synchroniser","apple.expired":"Ouvrez l’app pour actualiser","apple.newerVersion":"Mettez l’app à jour","apple.tripPrep":"Préparer le voyage","apple.lastSync":"Dernière synchronisation {time}","apple.editInApp":"Modifier dans l’app iPhone"},
+  "de": {"tabs.camera":"Kamera","tabs.translation":"Übersetzen","tabs.history":"Verlauf","tabs.calendar":"Kalender","date.today":"Heute","date.monthDayShort":"{day}.{month}.","date.monthDayWeekday":"{weekday}, {day}.{month}.","weekday.short.sun":"So","weekday.short.mon":"Mo","weekday.short.tue":"Di","weekday.short.wed":"Mi","weekday.short.thu":"Do","weekday.short.fri":"Fr","weekday.short.sat":"Sa","proplus.search.group.events":"Termine","proplus.reminders.title":"Erinnerungen","proplus.reminders.empty.title":"Noch keine Erinnerungen","proplus.schedule.empty.title":"Noch keine Termine","proplus.lists.packing.title":"Packliste","proplus.lists.shopping.title":"Einkaufsliste","proplus.lists.scope.trip":"Diese Reise","proplus.lists.scope.daily":"Alltag","proplus.lists.phase.before_departure":"Vor der Abreise","proplus.lists.phase.before_return":"Vor der Rückreise","proplus.notes.filter.all":"Alle","proplus.event.allDay":"Ganztägig","proplus.event.timeRange":"{start} – {end}","proplus.event.timeZoneNote":"Ortszeit ({tz})","proplus.lists.field.place":"Ort","proplus.lists.field.memo":"Notiz","proplus.ui.add":"Hinzufügen","proplusPlans.badge.preparing":"Bald verfügbar","home.candidates.showMore":"{count} weitere","proplus.companion.todayTitle":"Heute im Blick","proplus.companion.nextEvent":"Nächster Termin","proplus.companion.emptyEvents":"Heute keine Termine","proplus.companion.emptyPacking":"Noch nichts zum Packen","proplus.companion.emptyShopping":"Noch nichts zu kaufen","proplus.companion.uncheckedCount":"{count} offen","proplus.companion.lockedUpsell":"Mit Pro+ verfügbar","proplus.companion.lockedExpired":"Öffne die App für deine Pro+-Daten","proplus.companion.partial":"Nur teilweise angezeigt","apple.inMinutes":"in {count} Min.","apple.inHoursMinutes":"in {h} Std. {m} Min.","apple.noSnapshot":"App öffnen zum Synchronisieren","apple.expired":"Öffne die App zum Aktualisieren","apple.newerVersion":"Bitte aktualisiere die App","apple.tripPrep":"Reisevorbereitung","apple.lastSync":"Letzte Synchronisierung {time}","apple.editInApp":"In der iPhone-App bearbeiten"},
+  "pt": {"tabs.camera":"Câmera","tabs.translation":"Traduzir","tabs.history":"Histórico","tabs.calendar":"Calendário","date.today":"Hoje","date.monthDayShort":"{day}/{month}","date.monthDayWeekday":"{weekday}, {day}/{month}","weekday.short.sun":"dom","weekday.short.mon":"seg","weekday.short.tue":"ter","weekday.short.wed":"qua","weekday.short.thu":"qui","weekday.short.fri":"sex","weekday.short.sat":"sáb","proplus.search.group.events":"Eventos","proplus.reminders.title":"Lembretes","proplus.reminders.empty.title":"Ainda não há lembretes","proplus.schedule.empty.title":"Nenhum evento ainda","proplus.lists.packing.title":"Lista de bagagem","proplus.lists.shopping.title":"Lista de compras","proplus.lists.scope.trip":"Esta viagem","proplus.lists.scope.daily":"Dia a dia","proplus.lists.phase.before_departure":"Antes da partida","proplus.lists.phase.before_return":"Antes da volta","proplus.notes.filter.all":"Todas","proplus.event.allDay":"Dia inteiro","proplus.event.timeRange":"{start} – {end}","proplus.event.timeZoneNote":"Horário local ({tz})","proplus.lists.field.place":"Local","proplus.lists.field.memo":"Nota","proplus.ui.add":"Adicionar","proplusPlans.badge.preparing":"Em breve","home.candidates.showMore":"Mais {count}","proplus.companion.todayTitle":"Resumo de hoje","proplus.companion.nextEvent":"Próximo evento","proplus.companion.emptyEvents":"Nenhum evento hoje","proplus.companion.emptyPacking":"Ainda não há itens de bagagem","proplus.companion.emptyShopping":"Ainda não há compras","proplus.companion.uncheckedCount":"{count} a marcar","proplus.companion.lockedUpsell":"Disponível com o Pro+","proplus.companion.lockedExpired":"Abra o app para ver seus dados do Pro+","proplus.companion.partial":"Exibição parcial","apple.inMinutes":"em {count} min","apple.inHoursMinutes":"em {h} h {m} min","apple.noSnapshot":"Abra o app para sincronizar","apple.expired":"Abra o app para atualizar","apple.newerVersion":"Atualize o app","apple.tripPrep":"Preparar a viagem","apple.lastSync":"Última sincronização {time}","apple.editInApp":"Editar no app do iPhone"},
+  "id": {"tabs.camera":"Kamera","tabs.translation":"Terjemahan","tabs.history":"Riwayat","tabs.calendar":"Kalender","date.today":"Hari ini","date.monthDayShort":"{day}/{month}","date.monthDayWeekday":"{weekday}, {day}/{month}","weekday.short.sun":"Min","weekday.short.mon":"Sen","weekday.short.tue":"Sel","weekday.short.wed":"Rab","weekday.short.thu":"Kam","weekday.short.fri":"Jum","weekday.short.sat":"Sab","proplus.search.group.events":"Acara","proplus.reminders.title":"Pengingat","proplus.reminders.empty.title":"Belum ada pengingat","proplus.schedule.empty.title":"Belum ada acara","proplus.lists.packing.title":"Daftar bawaan","proplus.lists.shopping.title":"Daftar belanja","proplus.lists.scope.trip":"Perjalanan ini","proplus.lists.scope.daily":"Sehari-hari","proplus.lists.phase.before_departure":"Sebelum berangkat","proplus.lists.phase.before_return":"Sebelum pulang","proplus.notes.filter.all":"Semua","proplus.event.allDay":"Seharian","proplus.event.timeRange":"{start} – {end}","proplus.event.timeZoneNote":"Waktu setempat ({tz})","proplus.lists.field.place":"Tempat","proplus.lists.field.memo":"Memo","proplus.ui.add":"Tambah","proplusPlans.badge.preparing":"Segera hadir","home.candidates.showMore":"{count} lagi","proplus.companion.todayTitle":"Cek hari ini","proplus.companion.nextEvent":"Acara berikutnya","proplus.companion.emptyEvents":"Tidak ada acara hari ini","proplus.companion.emptyPacking":"Belum ada barang bawaan","proplus.companion.emptyShopping":"Belum ada belanjaan","proplus.companion.uncheckedCount":"{count} belum dicentang","proplus.companion.lockedUpsell":"Tersedia dengan Pro+","proplus.companion.lockedExpired":"Buka aplikasi untuk melihat data Pro+","proplus.companion.partial":"Sebagian ditampilkan","apple.inMinutes":"{count} menit lagi","apple.inHoursMinutes":"{h} jam {m} menit lagi","apple.noSnapshot":"Buka aplikasi untuk sinkronisasi","apple.expired":"Buka aplikasi untuk memperbarui","apple.newerVersion":"Mohon perbarui aplikasi","apple.tripPrep":"Persiapan perjalanan","apple.lastSync":"Terakhir disinkronkan {time}","apple.editInApp":"Edit di aplikasi iPhone"},
+  "vi": {"tabs.camera":"Camera","tabs.translation":"Dịch","tabs.history":"Lịch sử","tabs.calendar":"Lịch","date.today":"Hôm nay","date.monthDayShort":"{day}/{month}","date.monthDayWeekday":"{weekday}, {day}/{month}","weekday.short.sun":"CN","weekday.short.mon":"T2","weekday.short.tue":"T3","weekday.short.wed":"T4","weekday.short.thu":"T5","weekday.short.fri":"T6","weekday.short.sat":"T7","proplus.search.group.events":"Sự kiện","proplus.reminders.title":"Lời nhắc","proplus.reminders.empty.title":"Chưa có lời nhắc nào","proplus.schedule.empty.title":"Chưa có sự kiện nào","proplus.lists.packing.title":"Danh sách đồ mang theo","proplus.lists.shopping.title":"Danh sách mua sắm","proplus.lists.scope.trip":"Chuyến đi này","proplus.lists.scope.daily":"Hằng ngày","proplus.lists.phase.before_departure":"Trước khi khởi hành","proplus.lists.phase.before_return":"Trước khi về","proplus.notes.filter.all":"Tất cả","proplus.event.allDay":"Cả ngày","proplus.event.timeRange":"{start} – {end}","proplus.event.timeZoneNote":"Giờ địa phương ({tz})","proplus.lists.field.place":"Địa điểm","proplus.lists.field.memo":"Ghi chú","proplus.ui.add":"Thêm","proplusPlans.badge.preparing":"Đang chuẩn bị","home.candidates.showMore":"Thêm {count} mục","proplus.companion.todayTitle":"Kiểm tra hôm nay","proplus.companion.nextEvent":"Sự kiện tiếp theo","proplus.companion.emptyEvents":"Hôm nay không có sự kiện","proplus.companion.emptyPacking":"Chưa có đồ mang theo","proplus.companion.emptyShopping":"Chưa có mục mua sắm","proplus.companion.uncheckedCount":"{count} chưa đánh dấu","proplus.companion.lockedUpsell":"Có trong Pro+","proplus.companion.lockedExpired":"Mở ứng dụng để xem dữ liệu Pro+","proplus.companion.partial":"Chỉ hiển thị một phần","apple.inMinutes":"còn {count} phút","apple.inHoursMinutes":"còn {h} giờ {m} phút","apple.noSnapshot":"Mở ứng dụng để đồng bộ","apple.expired":"Mở ứng dụng để cập nhật","apple.newerVersion":"Vui lòng cập nhật ứng dụng","apple.tripPrep":"Chuẩn bị chuyến đi","apple.lastSync":"Đồng bộ lần cuối {time}","apple.editInApp":"Chỉnh sửa trong ứng dụng iPhone"},
+  "it": {"tabs.camera":"Fotocamera","tabs.translation":"Traduci","tabs.history":"Cronologia","tabs.calendar":"Calendario","date.today":"Oggi","date.monthDayShort":"{day}/{month}","date.monthDayWeekday":"{weekday} {day}/{month}","weekday.short.sun":"dom","weekday.short.mon":"lun","weekday.short.tue":"mar","weekday.short.wed":"mer","weekday.short.thu":"gio","weekday.short.fri":"ven","weekday.short.sat":"sab","proplus.search.group.events":"Eventi","proplus.reminders.title":"Promemoria","proplus.reminders.empty.title":"Ancora nessun promemoria","proplus.schedule.empty.title":"Nessun evento","proplus.lists.packing.title":"Lista bagagli","proplus.lists.shopping.title":"Lista della spesa","proplus.lists.scope.trip":"Questo viaggio","proplus.lists.scope.daily":"Quotidiano","proplus.lists.phase.before_departure":"Prima della partenza","proplus.lists.phase.before_return":"Prima del rientro","proplus.notes.filter.all":"Tutte","proplus.event.allDay":"Tutto il giorno","proplus.event.timeRange":"{start} – {end}","proplus.event.timeZoneNote":"Ora locale ({tz})","proplus.lists.field.place":"Luogo","proplus.lists.field.memo":"Nota","proplus.ui.add":"Aggiungi","proplusPlans.badge.preparing":"In arrivo","home.candidates.showMore":"Altri {count}","proplus.companion.todayTitle":"Controllo di oggi","proplus.companion.nextEvent":"Prossimo evento","proplus.companion.emptyEvents":"Nessun evento oggi","proplus.companion.emptyPacking":"Ancora nessun bagaglio","proplus.companion.emptyShopping":"Ancora niente da comprare","proplus.companion.uncheckedCount":"{count} da spuntare","proplus.companion.lockedUpsell":"Disponibile con Pro+","proplus.companion.lockedExpired":"Apri l’app per vedere i dati di Pro+","proplus.companion.partial":"Mostrato solo in parte","apple.inMinutes":"tra {count} min","apple.inHoursMinutes":"tra {h} h {m} min","apple.noSnapshot":"Apri l’app per sincronizzare","apple.expired":"Apri l’app per aggiornare","apple.newerVersion":"Aggiorna l’app","apple.tripPrep":"Preparativi viaggio","apple.lastSync":"Ultima sincronizzazione {time}","apple.editInApp":"Modifica nell’app dell’iPhone"},
+};
+/*DICT:END*/
+
+/** 試作で「辞書に無い」と分かった17文は、AW-03 で辞書（proplus.companion.*・apple.*）へ足した。ここは試作の中の呼び名 → 辞書のキーの対応（出典はコメント：設計の節）。
+ *  文そのものは辞書から写す（13言語・未訳の印は出ない） */
+const OWN = {
+  'w.todayCheck':   'proplus.companion.todayTitle',      // §3-3 today.title
+  'w.nextEvent':    'proplus.companion.nextEvent',       // §3-3 today.next
+  'w.noEventsToday':'proplus.companion.emptyEvents',     // §4-4
+  'w.noPacking':    'proplus.companion.emptyPacking',    // §4-4
+  'w.noShopping':   'proplus.companion.emptyShopping',   // §4-4 に準ずる
+  'w.uncheckedPacking':  'proplus.companion.uncheckedCount',  // §3-3 list.packing.unchecked（持ち物リストの未チェックの数）
+  'w.uncheckedShopping': 'proplus.companion.uncheckedCount',  // §3-3 list.shopping.unchecked（買い物リストの未チェックの数。辞書の文は同じ）
+  'w.inMin':        'apple.inMinutes',                   // §5-1 残り時間
+  'w.inHM':         'apple.inHoursMinutes',              // §5-1 残り時間
+  'w.upsell':       'proplus.companion.lockedUpsell',    // §4-4 upsell
+  'w.readOnly':     'proplus.companion.lockedExpired',   // §4-4 read_only（§3-3 locked.expired）
+  'w.nosnap':       'apple.noSnapshot',                  // §4-4 射影がまだ無い
+  'w.expired':      'apple.expired',                     // §4-4 validUntil
+  'w.newer':        'apple.newerVersion',                // §4-4 version が新しい
+  'w.partial':      'proplus.companion.partial',         // §3-4 削った時の labels
+  'w.prep':         'apple.tripPrep',                    // §4-1 C systemLarge
+  'w.lastSync':     'apple.lastSync',                    // §5-1 共通
+  'w.editInApp':    'apple.editInApp',                   // §5-1
+};
+
+const LANGS = ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it'];
+const LANG_NATIVE = { ja: '日本語', en: 'English', ko: '한국어', 'zh-Hans': '简体中文', 'zh-Hant': '繁體中文', th: 'ไทย', es: 'Español', fr: 'Français', de: 'Deutsch', pt: 'Português', id: 'Bahasa Indonesia', vi: 'Tiếng Việt', it: 'Italiano' };
+const THEMES = ['light', 'dark'];
+const WATCH_SIZES = [41, 45, 49];
+const SCHEME = 'travelratecameraapp';
+
+/* ─ 状態（プランと状態）。§4-4 の表の行と、§5-1 の「locked の時は全ページの代わりに案内1枚」 ─ */
+const STATES = {
+  full:      { label: 'Pro+ ・データあり（full）', locked: false },
+  partial:   { label: '一部だけ表示（大きさの上限で削った）', locked: false },
+  empty:     { label: '空（full ・データなし）', locked: false },
+  offline:   { label: 'iPhone から離れている（最終同期つき）', locked: false },
+  upsell:    { label: '無料版・Pro（upsell）', locked: true },
+  read_only: { label: '失効・データあり（read_only）', locked: true },
+  hidden:    { label: '公開フラグ off（hidden）', locked: true },
+  expired:   { label: '期限切れ（validUntil を過ぎた）', locked: true },
+  nosnap:    { label: '射影がまだ無い（入れた直後）', locked: true },
+  newer:     { label: '版が新しい（version）', locked: true },
+};
+const CONTENT_STATES = ['full', 'partial', 'empty', 'offline'];
+const DATA_KINDS = { std: '標準', long: '長い題名（80文字）', many: '多い件数', gap: '今日が一覧に無い（日付の一覧だけ）' };
+
+/* ─ 面（surface）。w,h は iPhone 15 の近似（pt）。Watch の画面の寸法は WATCH_PX ─ */
+const ALL_STATES = ['full', 'partial', 'empty', 'upsell', 'read_only', 'hidden', 'expired', 'nosnap', 'newer'];
+const NOPART = ALL_STATES.filter((s) => s !== 'partial');
+const A_STATES = ['full', 'upsell', 'read_only', 'hidden', 'expired', 'nosnap', 'newer'];
+const WATCH_STATES = ['full', 'partial', 'empty', 'offline', 'upsell', 'read_only', 'hidden', 'expired', 'nosnap', 'newer'];
+const COMP_STATES = ['full', 'empty', 'upsell', 'read_only', 'hidden', 'expired', 'nosnap', 'newer'];
+const SURFACES = [
+  { id: 'qa-small', group: 'widget', title: 'A クイック起動 · systemSmall', ref: '§4-1', w: 158, h: 158, variants: ['camera', 'translate', 'history', 'calendar'], states: A_STATES, data: false, note: '1つの行き先（既定：カメラ。設定で翻訳・記録・カレンダーへ変えられる・iOS 17+）。ウィジェット全体で1つの行き先（widgetURL）。全プランで同じ。' },
+  { id: 'qa-medium', group: 'widget', title: 'A クイック起動 · systemMedium', ref: '§4-1', w: 338, h: 158, variants: [''], states: A_STATES, data: false, note: '4つのボタン（カメラ・翻訳・記録・カレンダー）。各ボタンが Link で行き先を持つ。全プランで同じ。' },
+  { id: 'qa-circular', group: 'lock', title: 'A クイック起動 · accessoryCircular（ロック画面）', ref: '§4-1', w: 76, h: 76, variants: [''], states: A_STATES, data: false, note: 'カメラのアイコン → /x/camera。' },
+  { id: 'ml-small', group: 'widget', title: 'B マイリスト · systemSmall', ref: '§4-1', w: 158, h: 158, variants: ['packing', 'shopping'], states: ALL_STATES, data: true, note: '選んだリストの名前・未チェックの件数・上から3件の題名。ウィジェット全体で1つの行き先（そのリスト）。' },
+  { id: 'ml-medium', group: 'widget', title: 'B マイリスト · systemMedium', ref: '§4-1', w: 338, h: 158, variants: ['packing', 'shopping'], states: ALL_STATES, data: true, note: '未チェックの上から5件（チェックの印つき）。行ごとにそのリスト（Link）。iOS 17+ はチェックの印が App Intent（H-AW08）。' },
+  { id: 'ml-large', group: 'widget', title: 'B マイリスト · systemLarge', ref: '§4-1', w: 338, h: 354, variants: ['packing', 'shopping'], states: ALL_STATES, data: true, note: '未チェックの上から10件＋「ほか n 件」。行ごとにそのリスト（Link）。' },
+  { id: 'ml-circular', group: 'lock', title: 'B マイリスト · accessoryCircular（ロック画面）', ref: '§4-1・§4-6', w: 76, h: 76, variants: ['packing', 'shopping'], states: NOPART, data: true, note: '未チェックの件数だけ（題名なし）。タップでそのリスト。' },
+  { id: 'td-small', group: 'widget', title: 'C 今日の確認 · systemSmall', ref: '§4-1', w: 158, h: 158, variants: [''], states: ALL_STATES, data: true, note: '次の予定の時刻と題名・残り時間。タップで予定（今日）。' },
+  { id: 'td-medium', group: 'widget', title: 'C 今日の確認 · systemMedium', ref: '§4-1', w: 338, h: 158, variants: [''], states: ALL_STATES, data: true, note: '次の予定1件＋今日の未完了のリマインダー3件。予定・リマインダーへ。' },
+  { id: 'td-large', group: 'widget', title: 'C 今日の確認 · systemLarge', ref: '§4-1', w: 338, h: 354, variants: [''], states: ALL_STATES, data: true, note: '今日の予定（最大6）＋未完了のリマインダー（最大4）＋持ち物の未チェック件数（「旅行の準備」）。各行へ。' },
+  { id: 'td-rect', group: 'lock', title: 'C 今日の確認 · accessoryRectangular（ロック画面）', ref: '§4-1・§4-6', w: 172, h: 76, variants: [''], states: NOPART, data: true, note: '次の予定の時刻と残り時間・未完了の件数（題名なし：H-AW09）。タップで予定（今日）。' },
+  { id: 'td-inline', group: 'lock', title: 'C 今日の確認 · accessoryInline（ロック画面）', ref: '§4-1・§4-6', w: 257, h: 26, variants: [''], states: NOPART, data: true, note: '次の予定の時刻だけ。タップで予定（今日）。' },
+  { id: 'wp-today', group: 'watch', title: 'Watch ページ1 今日', ref: '§5-1', variants: [''], states: WATCH_STATES, data: true, note: '次の予定（時刻・残り時間・場所の名前）／未完了のリマインダーの件数／持ち物・買い物の未チェックの件数。縦のページ（Digital Crown で次のページへ）。' },
+  { id: 'wp-events', group: 'watch', title: 'Watch ページ2 予定', ref: '§5-1', variants: [''], states: WATCH_STATES, data: true, note: '上に日付（◀ 12/20 ▶・タップで日付の一覧）→ 時刻順の行 → 行を押すと詳細。閲覧だけで何も送らない（§5-2）。' },
+  { id: 'wp-detail', group: 'watch', title: 'Watch ページ2 予定の詳細', ref: '§5-1', variants: [''], states: WATCH_STATES, data: true, note: '題名・時刻（旅行先の時刻帯の名前つき）・場所の名前・メモ（300文字まで）・関連するリマインダー。' },
+  { id: 'wp-days', group: 'watch', title: 'Watch ページ2 日付の一覧', ref: '§5-1', variants: [''], states: WATCH_STATES, data: true, note: '日付の切り替えの一覧（旅行の期間 ∪ 期間の外で予定のある日。最大60日・連続とは限らない）。▶ ＝ 最初に開く日（設計 §3-4 の案：今日が在れば今日・無ければ今日より後の最初の日・それも無ければ最後の日。Human の確認：H-X38）。「今日が一覧に無い」の見本は、旅行 3/1〜3/7 と出発前の予定の日 12-10（今日 12-20 に予定が無い時。今日の予定は 0 件）。' },
+  { id: 'wp-reminders', group: 'watch', title: 'Watch ページ3 リマインダー', ref: '§5-1・§5-2', variants: [''], states: WATCH_STATES, data: true, note: '今日・これから。行の右の丸で完了（完了の印・振動）。押す前の確認は無い。押し間違いは同じ画面で戻す（uncomplete_reminder）。' },
+  { id: 'wp-packing', group: 'watch', title: 'Watch ページ4 持ち物', ref: '§5-1・§5-2', variants: [''], states: WATCH_STATES, data: true, tabs: ['before_departure', 'before_return', 'all'], note: '上部の切り替え「出発前／帰国前／全部」→ 未チェックを上に。行を押すとチェックの切り替え（check_list_item・uncheck_list_item）。' },
+  { id: 'wp-shopping', group: 'watch', title: 'Watch ページ5 買い物', ref: '§5-1・§5-2', variants: [''], states: WATCH_STATES, data: true, tabs: ['trip', 'daily'], note: '「この旅行／日常」→ 未購入を上に。行を押すと購入済みの切り替え。' },
+  { id: 'wc-circular', group: 'face', title: '文字盤 accessoryCircular', ref: '§5-4', variants: ['event', 'packing', 'reminders'], states: COMP_STATES, data: true, note: '次の予定までの残り時間（輪のゲージ）／未チェックの持ち物の件数／未完了のリマインダーの件数（設定で選ぶ）。タップ先：今日／持ち物／リマインダー。' },
+  { id: 'wc-rect', group: 'face', title: '文字盤 accessoryRectangular', ref: '§5-4', variants: ['event', 'reminder'], states: COMP_STATES, data: true, note: '次の予定の時刻と残り時間＋題名（題名は文字盤だけ1件：H-AW09）／次のリマインダーの時刻と題名（設定で選ぶ）。タップ先：予定／リマインダー。' },
+  { id: 'wc-inline', group: 'face', title: '文字盤 accessoryInline', ref: '§5-4', variants: ['event', 'reminder'], states: COMP_STATES, data: true, note: '次の予定の時刻／次のリマインダーの時刻（設定で選ぶ）。タップ先：予定／リマインダー。' },
+  { id: 'wc-corner', group: 'face', title: '文字盤 accessoryCorner', ref: '§5-4', variants: [''], states: COMP_STATES, data: true, note: '買い物リストの未購入数。タップ先：買い物。' },
+  { id: 'wc-smart', group: 'face', title: 'Smart Stack', ref: '§5-4', variants: [''], states: COMP_STATES, data: true, note: 'accessoryRectangular と同じ。次の予定の前に上へ出るよう、entry に関連度を付ける（watchOS の関連度の API の版ごとの差は未確認）。タップ先：予定。' },
+];
+const GROUP_LABEL = { widget: 'iPhone ホーム画面のウィジェット', lock: 'iPhone ロック画面のウィジェット', watch: 'Apple Watch アプリ（5ページ）', face: '文字盤・Smart Stack' };
+const VARIANT_LABEL = { packing: '持ち物', shopping: '買い物', camera: 'カメラ', translate: '翻訳', history: '記録', calendar: 'カレンダー', event: '予定', reminders: 'リマインダー件数', reminder: 'リマインダー' };
+const WATCH_PX = { 41: { w: 176, h: 215 }, 45: { w: 198, h: 242 }, 49: { w: 205, h: 251 } };
+const surfaceById = Object.create(null);
+SURFACES.forEach((s) => { surfaceById[s.id] = s; });
+const isWatchPage = (s) => s.group === 'watch';
+const isWatchSurface = (s) => s.group === 'watch' || s.group === 'face';
+
+/* =========================================================================
+   見本のデータ（すべて架空。利用者の入れた題名はそのまま・訳さない）
+   ========================================================================= */
+const TODAY = '2026-12-20';
+const NOW_STD = 9 * 60 + 12; // 09:12（旅行先）。長い題名の見本だけ 08:12（あと1時間以上の言い方を見せるため）
+const clockText = (S) => (S.data === 'long' && S.state !== 'partial' ? '8:12' : '9:12');
+const TZ = 'Europe/Paris';
+const POOLS = {
+  ja: {
+    trip: 'ルーネ諸島 2026冬', tripLong: 'ルーネ諸島をめぐる冬のゆったり周遊の旅 2026',
+    events: ['宿の朝食', '灯台の見学', '海辺のランチ（予約）', 'ガラス工房の体験', '夜の船着き場を散歩', '港の朝市', '丘の上の展望台', '温泉の予約', '島の博物館', '帰りのフェリー', '島内周遊パス（終日）'],
+    places: ['宿の食堂', '灯台前広場', '海辺のカフェ', 'ガラス工房', '船着き場', '港の市場', '展望台', '湯の里', '島の博物館', '北桟橋', '島内'],
+    memo: '集合は入口の前。入場券は宿で受け取り済み。風が強い日は上着を忘れずに。',
+    rems: ['集合 宿のロビー', 'ランチの予約を確認', 'お土産を受け取る', 'チェックアウトの時間を確認', '工房へ電話する', '船の時刻を見る', '充電しておく', '切符を出しておく', '傘を乾かす', '写真を整理する'],
+    packing: ['充電器', 'パスポート', '常備薬', '雨具', '折りたたみ傘', '歯ブラシ', '防寒着', 'モバイルバッテリー', '変換プラグ', '予備の靴下', '洗面用具', '現地の地図'],
+    cats: ['electronics', 'documents', 'medicine', 'clothes', 'clothes', 'toiletries', 'clothes', 'electronics', 'electronics', 'clothes', 'toiletries', 'other'],
+    shopping: ['ゆず茶', '海塩のキャラメル', 'ガラスのコースター', '手ぬぐい', '干し貝柱', '島のはちみつ', '絵はがき', '陶器のカップ', '焼き菓子'],
+    filler: 'の手続きと集合場所の確認、チケットと身分証明書の持参、天気が悪い時の代わりの案も含めて',
+  },
+  en: {
+    trip: 'Lune Islands Winter 2026', tripLong: 'A slow winter tour around the Lune Islands 2026',
+    events: ['Breakfast at the inn', 'Lighthouse visit', 'Seaside lunch (booked)', 'Glass workshop', 'Evening walk at the pier', 'Harbor morning market', 'Hilltop viewpoint', 'Hot spring booking', 'Island museum', 'Ferry back', 'Island day pass (all day)'],
+    places: ['Inn dining room', 'Lighthouse Square', 'Seaside Cafe', 'Glass Studio', 'The pier', 'Harbor market', 'Viewpoint', 'Hot spring village', 'Island museum', 'North jetty', 'Whole island'],
+    memo: 'Meet in front of the entrance. Tickets were already picked up at the inn. Bring a jacket on windy days.',
+    rems: ['Meet in the inn lobby', 'Confirm the lunch booking', 'Pick up the souvenirs', 'Check the checkout time', 'Call the studio', 'Check the ferry time', 'Charge the phone', 'Get the tickets ready', 'Dry the umbrella', 'Sort the photos'],
+    packing: ['Charger', 'Passport', 'Regular medicine', 'Rain gear', 'Folding umbrella', 'Toothbrush', 'Warm coat', 'Power bank', 'Plug adapter', 'Spare socks', 'Toiletry bag', 'Local map'],
+    cats: ['electronics', 'documents', 'medicine', 'clothes', 'clothes', 'toiletries', 'clothes', 'electronics', 'electronics', 'clothes', 'toiletries', 'other'],
+    shopping: ['Yuzu tea', 'Sea salt caramel', 'Glass coasters', 'Hand towel', 'Dried scallops', 'Island honey', 'Postcards', 'Ceramic cup', 'Baked sweets'],
+    filler: ' including the paperwork, the meeting point, bringing tickets and ID, and a backup plan for bad weather',
+  },
+};
+const EVENT_TIMES = [['07:45', null], ['10:00', '11:30'], ['12:30', '13:30'], ['15:00', '16:30'], ['19:00', null], ['08:30', '09:00'], ['09:50', '10:20'], ['14:00', null], ['16:40', '17:30'], ['18:10', '18:50'], ['00:00', null]];
+const REM_TIMES = ['09:45', '12:00', '18:30', '08:30', '10:15', '13:00', '14:20', '16:00', '17:10', '20:00'];
+const poolFor = (lang) => (lang === 'ja' ? POOLS.ja : POOLS.en);
+const cp = (s) => Array.from(s);
+/** 80 コードポイントに切る（予定の題名の上限 EVENT_TITLE_MAX）。足りなければ filler で伸ばす */
+function longTitle(base, pool) {
+  let s = base + pool.filler + pool.filler;
+  const a = cp(s);
+  s = a.slice(0, 80).join('');
+  return s;
+}
+const toMin = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+function sortedEvents(list) { return list.slice().sort((a, b) => toMin(a.start) - toMin(b.start)); }
+
+/** 見本のデータ（dataKind：std・long・many）。この関数が返す物が「Pro+ の中身」。locked の時は呼ばない */
+function sampleData(lang, kind) {
+  const p = poolFor(lang);
+  const ttl = (s) => (kind === 'long' ? longTitle(s, p) : s);
+  const idxs = kind === 'many' ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 10] : kind === 'gap' ? [] : [0, 1, 2, 3, 4]; // gap（今日が日付の一覧に無い時）：今日の予定は 0 件
+  const events = sortedEvents(idxs.map((i) => ({ id: 'e' + (i + 1), title: ttl(p.events[i]), start: EVENT_TIMES[i][0], end: EVENT_TIMES[i][1], allDay: i === 10, place: p.places[i], memo: p.memo, remIds: i === 1 ? ['r1'] : [] })));
+  const remRows = p.rems.slice(0, kind === 'many' ? 10 : 4).map((t, i) => ({ id: 'r' + (i + 1), title: ttl(t), time: REM_TIMES[i], done: kind === 'many' ? i >= 7 : i === 3, eventId: i === 0 ? 'e2' : null }));
+  const reminders = remRows.slice().sort((a, b) => toMin(a.time) - toMin(b.time));
+  const mkList = (titles, cats, total, unchecked, listKind) => {
+    const items = [];
+    const nUn = Math.min(unchecked, 10);
+    for (let i = 0; i < nUn; i++) {
+      const base = titles[i % titles.length];
+      items.push({ id: listKind[0] + (i + 1), title: ttl(i < titles.length ? base : base + ' ' + (Math.floor(i / titles.length) + 1)), cat: cats ? cats[i % cats.length] : null, checked: false, phase: i % 3 === 2 ? 'before_return' : 'before_departure', daily: false });
+    }
+    for (let i = nUn; i < Math.min(10, nUn + 3); i++) {
+      const base = titles[i % titles.length];
+      items.push({ id: listKind[0] + (i + 1), title: ttl(i < titles.length ? base : base + ' ' + (Math.floor(i / titles.length) + 1)), cat: cats ? cats[i % cats.length] : null, checked: true, phase: 'before_departure', daily: false });
+    }
+    return { items, total, unchecked };
+  };
+  const packing = kind === 'many' ? mkList(p.packing, p.cats, 60, 27, 'p') : mkList(p.packing, p.cats, 18, 5, 'p');
+  const shopping = kind === 'many' ? mkList(p.shopping, null, 40, 22, 's') : mkList(p.shopping, null, 9, 4, 's');
+  // Watch：旅行の期間の全部（最大 300）。見本は多い時 40 件
+  const watchList = (titles, cats, n, listKind) => Array.from({ length: n }, (_, i) => ({ id: listKind[0] + 'w' + i, title: ttl(titles[i % titles.length] + (i >= titles.length ? ' ' + (Math.floor(i / titles.length) + 1) : '')), cat: cats ? cats[i % cats.length] : null, checked: i % 4 === 3, phase: i % 3 === 2 ? 'before_return' : 'before_departure', daily: listKind === 'shopping' && i % 5 === 4 }));
+  const nW = kind === 'many' ? 40 : 12;
+  return {
+    trip: kind === 'long' ? p.tripLong : p.trip, tz: TZ, nowMin: kind === 'long' ? NOW_STD - 60 : NOW_STD,
+    events, reminders, packing, shopping,
+    watchPacking: watchList(p.packing, p.cats, nW, 'packing'), watchShopping: watchList(p.shopping, null, kind === 'many' ? 40 : 9, 'shopping'),
+    // 連続した7日（今日を含む）。gap だけ飛びのある例：出発前の予定の日 12-10 と旅行 3/1〜3/7（今日 12-20 は期間の外で予定が無いので一覧に無い。設計 §3-4）
+    days: kind === 'gap' ? ['2026-12-10', '2027-03-01', '2027-03-02', '2027-03-03', '2027-03-04', '2027-03-05', '2027-03-06', '2027-03-07'] : ['2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23'],
+    memo: kind === 'long' ? (p.memo + p.memo + p.memo).slice(0, 300) : p.memo,
+  };
+}
+/** locked の出力に出てはいけない「中身」の文字列の全部（check.mjs が使う） */
+function sampleStrings() {
+  const out = new Set();
+  ['ja', 'en'].forEach((lang) => ['std', 'long', 'many', 'gap'].forEach((kind) => {
+    const d = sampleData(lang, kind);
+    out.add(d.trip); out.add(d.memo);
+    d.events.forEach((e) => { out.add(e.title); out.add(e.place); });
+    d.reminders.forEach((r) => out.add(r.title));
+    [d.packing.items, d.shopping.items, d.watchPacking, d.watchShopping].forEach((l) => l.forEach((i) => out.add(i.title)));
+  }));
+  return Array.from(out).filter((s) => s && s.length >= 2);
+}
+
+/* =========================================================================
+   文字（辞書と OWN）
+   ========================================================================= */
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function interpolate(tpl, params) {
+  return String(tpl).replace(/\{(\w+)\}/g, (m, k) => (params && params[k] !== undefined ? String(params[k]) : m));
+}
+function makeText(lang) {
+  const dict = DICT[lang] || DICT.en || {};
+  const ctx = { untr: 0, usedDict: new Set(), usedOwn: new Set() };
+  /** 辞書の文 */
+  function T(key, params) {
+    ctx.usedDict.add(key);
+    const v = dict[key];
+    if (v === undefined) throw new Error('辞書に無いキー: ' + key + '（build.mjs を流す）');
+    if (typeof v === 'string') return esc(interpolate(v, params));
+    const n = params && params.count !== undefined ? Number(params.count) : NaN;
+    return esc(interpolate(n === 1 && v.one !== undefined ? v.one : v.other, params));
+  }
+  /** 試作の中の呼び名で引く辞書の文（AW-03 で辞書へ足した17文）。未訳の印は出ない */
+  function O(key, params) {
+    ctx.usedOwn.add(key);
+    const dictKey = OWN[key];
+    if (!dictKey) throw new Error('OWN に無いキー: ' + key);
+    return T(dictKey, params);
+  }
+  return { T, O, ctx };
+}
+
+/* =========================================================================
+   射影（locked の時は中身を渡さない：INV-19 の見え方）
+   ========================================================================= */
+/** 状態 → 中身つきの射影。locked・期限切れ・未同期・版違いでは、中身の欄を作らない（見本のデータを呼ばない） */
+function project(S) {
+  const st = STATES[S.state];
+  const base = { state: S.state, locked: st.locked, lockedReason: S.state === 'upsell' ? 'not_proplus' : S.state === 'read_only' ? 'expired_view_only' : S.state === 'hidden' ? 'hidden' : null, content: null, partial: S.state === 'partial', offline: S.state === 'offline' };
+  if (st.locked) return base;
+  if (S.state === 'empty') return Object.assign(base, { content: { empty: true } });
+  const kind = S.state === 'partial' ? 'many' : S.data;
+  return Object.assign(base, { content: Object.assign({ empty: false }, sampleData(S.lang, kind)) });
+}
+const LINKS = {
+  camera: 'x/camera', translate: 'x/translate', history: 'x/history', calendar: 'x/calendar', plans: 'x/plans',
+  schedule: 'x/trip/schedule', reminders: 'x/trip/reminders', packing: 'x/trip/packing', shopping: 'x/trip/shopping',
+};
+const link = (k, q) => SCHEME + '://' + LINKS[k] + (q || '');
+
+/* =========================================================================
+   描く（DOM に依らない文字列の組み立て）
+   ========================================================================= */
+const IC = {
+  camera: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  translate: '<path d="M4 6h9M8.5 4v2M6 6c.5 3 2.5 5.5 6 7M13 6c-.5 3-3 6-7.5 8"/><path d="M13 20l3.5-9 3.5 9M14.2 17h4.6"/>',
+  history: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',
+  calendar: '<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M4 10h16M8 4v4M16 4v4"/>',
+  lock: '<rect x="6" y="11" width="12" height="9" rx="2"/><path d="M9 11V8a3 3 0 016 0v3"/>',
+  list: '<path d="M9 7h10M9 12h10M9 17h10"/><path d="M4.5 7l1 1 2-2M4.5 12l1 1 2-2M4.5 17l1 1 2-2"/>',
+  bell: '<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 004 0"/>',
+  bag: '<path d="M6 8h12l1 12H5z"/><path d="M9 8V6a3 3 0 016 0v2"/>',
+  cart: '<path d="M4 5h2l2 10h9l2-7H7"/><circle cx="10" cy="19" r="1.2"/><circle cx="16" cy="19" r="1.2"/>',
+  clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',
+  wrench: '<path d="M14 6a4 4 0 004 4l-8 8-3-3 8-8a4 4 0 00-1-1z"/>',
+};
+const icon = (n, extra) => '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"' + (extra || '') + '>' + IC[n] + '</svg>';
+const CHECK = '✓';
+
+function fmtRemain(O, minutes) {
+  if (minutes < 60) return O('w.inMin', { count: Math.max(1, minutes) }); // 0 分にしない（残りが1分未満でも count: 1。設計 §3-6）
+  return O('w.inHM', { h: Math.floor(minutes / 60), m: minutes % 60 });
+}
+function nextEventOf(c) { return c.events.find((e) => !e.allDay && toMin(e.start) >= c.nowMin) || null; }
+function timeText(T, e) {
+  if (e.allDay) return T('proplus.event.allDay');
+  return e.end ? T('proplus.event.timeRange', { start: e.start, end: e.end }) : esc(e.start);
+}
+/** 日付の切り替えで最初に開く日（設計 §3-4 の案）：今日が一覧に在れば今日・無ければ今日より後の最初の日・それも無ければ最後の日 */
+function firstOpenDay(days) { return days.indexOf(TODAY) >= 0 ? TODAY : (days.find((d) => d > TODAY) || days[days.length - 1]); }
+function dayLabel(T, dateStr, withWeekday) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const wk = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  const month = String(m); const day = String(d);
+  if (!withWeekday) return T('date.monthDayShort', { month, day });
+  const weekdayText = (key) => { const probe = T(key); return probe; };
+  return T('date.monthDayWeekday', { month, day, weekday: '\u0000WK\u0000' }).replace('\u0000WK\u0000', weekdayText('weekday.short.' + wk));
+}
+const lockedMessage = (O, T, state) => ({
+  upsell: () => O('w.upsell'), read_only: () => O('w.readOnly'), hidden: () => T('proplusPlans.badge.preparing'),
+  expired: () => O('w.expired'), nosnap: () => O('w.nosnap'), newer: () => O('w.newer'),
+}[state])();
+const evTime = (T, e) => (e.allDay ? T('proplus.event.allDay') : esc(e.start));
+/** 案内の「行き先」（§4-4）：upsell は /x/plans、read_only は /x/trip/...、そのほかは面の行き先 */
+function lockedLink(S, own) {
+  if (S.state === 'upsell') return link('plans');
+  return own;
+}
+
+/* ─ ウィジェットの枠 ─ */
+function wd(S, surf, inner, cls) {
+  const isAcc = surf.group === 'lock';
+  return '<div class="wd ' + S.theme + ' ' + (isAcc ? 'acc ' : 'sys ') + (cls || '') + '" style="width:' + surf.w + 'px;height:' + surf.h + 'px">' + inner + '</div>';
+}
+function lockedBox(O, T, S, big) {
+  return '<div class="w-msg">' + icon('lock') + '<div>' + lockedMessage(O, T, S.state) + '</div></div>' + (big ? '' : '');
+}
+const listName = (T, v) => T(v === 'packing' ? 'proplus.lists.packing.title' : 'proplus.lists.shopping.title');
+const listEmpty = (O, v) => O(v === 'packing' ? 'w.noPacking' : 'w.noShopping');
+const listOf = (c, v) => (v === 'packing' ? c.packing : c.shopping);
+const listLink = (v) => link(v === 'packing' ? 'packing' : 'shopping');
+const itemText = (T, it) => '<span class="ti">' + esc(it.title) + '</span>';
+const partialFoot = (O, p) => (p ? '<div class="w-foot">' + O('w.partial') + '</div>' : '');
+
+/** A クイック起動 */
+function renderQA(S, surf, X) {
+  const { T } = X;
+  const dests = [['camera', 'tabs.camera', 'camera'], ['translate', 'tabs.translation', 'translate'], ['history', 'tabs.history', 'history'], ['calendar', 'tabs.calendar', 'calendar']];
+  const taps = [];
+  let inner;
+  if (surf.id === 'qa-small') {
+    const d = dests.find((x) => x[0] === S.variant) || dests[0];
+    inner = '<div class="qone">' + icon(d[2]) + '<span>' + T(d[1]) + '</span></div>';
+    taps.push(['ウィジェット全体（widgetURL）', link(d[0])]);
+  } else if (surf.id === 'qa-medium') {
+    inner = '<div class="qgrid">' + dests.map((d) => '<div class="qbtn">' + icon(d[2]) + '<span>' + T(d[1]) + '</span></div>').join('') + '</div>';
+    dests.forEach((d) => taps.push(['ボタン「' + VARIANT_LABEL[d[0]] + '」（Link）', link(d[0])]));
+  } else {
+    inner = icon('camera', ' style="font-size:34px"');
+    taps.push(['アイコン', link('camera')]);
+  }
+  return { html: wd(S, surf, inner, surf.id === 'qa-circular' ? 'circ' : ''), taps, notes: ['A は全プランで同じ表示です（各画面が今のプランの権限に従う：§4-4）。'] };
+}
+
+/** B マイリスト */
+function renderML(S, surf, X, proj) {
+  const { T, O } = X;
+  const v = S.variant;
+  const taps = [];
+  const own = listLink(v);
+  const name = listName(T, v);
+  const c = proj.content;
+  const notes = [];
+  if (surf.id === 'ml-circular') {
+    let inner;
+    if (proj.locked || !c) {
+      inner = icon('lock', ' style="font-size:26px"');
+      taps.push(['アイコン', lockedLink(S, own)]);
+    } else {
+      const n = c.empty ? 0 : listOf(c, v).unchecked;
+      const total = c.empty ? 0 : listOf(c, v).total;
+      const frac = total > 0 ? Math.min(1, (total - n) / total) : 0;
+      const r = 28; const circ = 2 * Math.PI * r;
+      inner = '<svg class="ring" width="70" height="70" viewBox="0 0 70 70" style="position:absolute;left:3px;top:3px"><circle cx="35" cy="35" r="' + r + '" fill="none" stroke="currentColor" stroke-opacity=".28" stroke-width="5"/><circle cx="35" cy="35" r="' + r + '" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-dasharray="' + (circ * frac).toFixed(1) + ' ' + circ.toFixed(1) + '" transform="rotate(-90 35 35)"/></svg>' +
+        '<div style="position:relative;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums">' + n + '</div>';
+      taps.push(['アイコン', own]);
+      notes.push('題名は出しません（ロック画面は件数だけ：H-AW09）。');
+    }
+    return { html: wd(S, surf, inner, 'circ'), taps, notes };
+  }
+  const head = (cnt) => '<div class="w-h">' + icon(v === 'packing' ? 'bag' : 'cart') + '<span class="t">' + name + '</span></div>' + (cnt === null ? '' : '<div class="w-sub" style="margin-top:2px">' + O(v === 'packing' ? 'w.uncheckedPacking' : 'w.uncheckedShopping', { count: cnt }) + '</div>');
+  let inner;
+  if (proj.locked || !c) {
+    inner = head(null) + '<div style="margin-top:14px">' + lockedBox(O, T, S) + '</div>';
+    taps.push(['ウィジェット全体', lockedLink(S, own)]);
+    if (S.state === 'hidden') notes.push('hidden：B・C は公開の Build に入れません（H-AW12）。入っている開発の Build だけ「準備中」の1行を出します。');
+    return { html: wd(S, surf, inner), taps, notes };
+  }
+  if (c.empty) {
+    inner = head(0) + '<div style="margin-top:14px"><div class="w-msg" style="font-weight:600">' + listEmpty(O, v) + '</div><span class="w-addbtn">' + T('proplus.ui.add') + '</span></div>';
+    taps.push(['ウィジェット全体', own], ['「追加」', own]);
+    return { html: wd(S, surf, inner), taps, notes };
+  }
+  const L = listOf(c, v);
+  const un = L.items.filter((i) => !i.checked);
+  const rows = (arr) => arr.map((i) => '<div class="w-row"><span class="chk' + (i.checked ? ' on' : '') + '">' + (i.checked ? CHECK : '') + '</span>' + itemText(T, i) + '</div>').join('');
+  if (surf.id === 'ml-small') {
+    inner = head(L.unchecked) + '<div style="margin-top:9px">' + rows(un.slice(0, 3)) + '</div>' + partialFoot(O, proj.partial);
+    taps.push(['ウィジェット全体（行ごとのタップ先は持てない前提）', own]);
+  } else if (surf.id === 'ml-medium') {
+    inner = head(L.unchecked) + '<div style="margin-top:6px">' + rows(un.slice(0, 5)) + '</div>' + partialFoot(O, proj.partial);
+    un.slice(0, 5).forEach((i, k) => taps.push(['行' + (k + 1) + '「' + i.title.slice(0, 12) + '」（Link）', own]));
+  } else {
+    const shown = un.slice(0, 10);
+    const rest = Math.max(0, L.unchecked - shown.length);
+    inner = head(L.unchecked) + '<div style="margin-top:8px">' + rows(shown) + '</div>' + (rest > 0 ? '<div class="w-more">' + T('home.candidates.showMore', { count: rest }) + '</div>' : '') + partialFoot(O, proj.partial);
+    shown.forEach((i, k) => taps.push(['行' + (k + 1) + '（Link）', own]));
+    notes.push('「ほか n 件」は辞書の「さらに{count}件」を使いました（設計の例文の「ほか n 件」と文が少し違います）。');
+  }
+  if (proj.partial) notes.push('「一部だけ表示」：射影が大きさの上限を超えて項目を削った時の文（§3-4）。出す場所は設計に無いので、下端の小さい1行にしました。');
+  return { html: wd(S, surf, inner), taps, notes };
+}
+
+/** C 今日の確認 */
+function renderTD(S, surf, X, proj) {
+  const { T, O } = X;
+  const taps = [];
+  const notes = [];
+  const c = proj.content;
+  const own = link('schedule', '?date=' + TODAY);
+  const title = (small) => '<div class="w-h">' + icon('calendar') + '<span class="t">' + O('w.todayCheck') + '</span></div>' + (small ? '' : '');
+  if (surf.group === 'lock') {
+    // accessoryRectangular・accessoryInline：題名を出さない（H-AW09）
+    if (surf.id === 'td-inline') {
+      let t;
+      if (proj.locked || !c) { t = 'Pro+'; taps.push(['行全体', lockedLink(S, own)]); }
+      else {
+        const ne = c.empty ? null : nextEventOf(c);
+        t = ne ? esc(ne.start) : '—';
+        taps.push(['行全体', own]);
+      }
+      return { html: wd(S, surf, icon(proj.locked ? 'lock' : 'clock') + '<span>' + t + '</span>', 'inl'), taps, notes: ['次の予定の時刻だけ。案内の文は入らないので、locked では「Pro+」の1語にしました（設計に文が無いので案）。'] };
+    }
+    let inner;
+    if (proj.locked || !c) {
+      inner = '<div style="font-size:12px;font-weight:700;display:flex;gap:6px;align-items:center">' + icon('lock') + '<span>' + (S.state === 'hidden' ? T('proplusPlans.badge.preparing') : (S.state === 'upsell' ? O('w.upsell') : lockedMessage(O, T, S.state))) + '</span></div>';
+      taps.push(['全体', lockedLink(S, own)]);
+    } else if (c.empty) {
+      inner = '<div style="font-size:12px;font-weight:700">' + O('w.noEventsToday') + '</div>';
+      taps.push(['全体', own]);
+    } else {
+      const ne = nextEventOf(c);
+      const open = c.reminders.filter((r) => !r.done).length;
+      inner = '<div style="font-size:11px;font-weight:700;opacity:.85">' + O('w.nextEvent') + '</div>' +
+        '<div style="font-size:16px;font-weight:700;font-variant-numeric:tabular-nums">' + (ne ? esc(ne.start) + ' · ' + fmtRemain(O, toMin(ne.start) - c.nowMin) : '—') + '</div>' +
+        '<div style="font-size:11.5px;opacity:.9">' + T('proplus.reminders.title') + ' ' + open + '</div>';
+      taps.push(['全体', own]);
+      notes.push('題名は出しません（ロック画面は時刻と件数だけ：H-AW09）。');
+    }
+    return { html: wd(S, surf, inner, 'rect'), taps, notes };
+  }
+  let inner;
+  if (proj.locked || !c) {
+    inner = title() + '<div style="margin-top:' + (surf.id === 'td-small' ? 14 : 16) + 'px">' + lockedBox(O, T, S) + '</div>';
+    taps.push(['ウィジェット全体', lockedLink(S, own)]);
+    if (S.state === 'hidden') notes.push('hidden：B・C は公開の Build に入れません（H-AW12）。入っている開発の Build だけ「準備中」の1行を出します。');
+    return { html: wd(S, surf, inner), taps, notes };
+  }
+  if (c.empty) {
+    inner = title() + '<div style="margin-top:14px"><div class="w-msg" style="font-weight:600">' + O('w.noEventsToday') + '</div><span class="w-addbtn">' + T('proplus.ui.add') + '</span></div>';
+    taps.push(['ウィジェット全体', own], ['「追加」', own]);
+    return { html: wd(S, surf, inner), taps, notes };
+  }
+  const ne = nextEventOf(c);
+  const open = c.reminders.filter((r) => !r.done);
+  const evRow = (e) => '<div class="w-row"><span class="tm" style="min-width:44px">' + evTime(T, e) + '</span><span class="ti">' + esc(e.title) + '</span></div>';
+  const remRow = (r) => '<div class="w-row"><span class="chk"></span><span class="ti">' + esc(r.title) + '</span><span class="tm">' + esc(r.time) + '</span></div>';
+  const nextBlock = () => ne
+    ? '<div class="w-sub">' + O('w.nextEvent') + '</div><div class="w-big" style="margin-top:2px">' + esc(ne.start) + '</div><div class="w-clamp2" style="font-size:13px;font-weight:700;margin-top:3px">' + esc(ne.title) + '</div><div class="w-sub" style="margin-top:3px">' + fmtRemain(O, toMin(ne.start) - c.nowMin) + '</div>'
+    : '<div class="w-sub">' + O('w.nextEvent') + '</div><div class="w-msg" style="font-weight:600;margin-top:6px">' + O('w.noEventsToday') + '</div>';
+  if (surf.id === 'td-small') {
+    inner = title() + '<div style="margin-top:6px">' + nextBlock() + '</div>' + partialFoot(O, proj.partial);
+    taps.push(['ウィジェット全体（widgetURL）', own]);
+  } else if (surf.id === 'td-medium') {
+    inner = title() + '<div style="display:flex;gap:12px;margin-top:6px"><div style="flex:1;min-width:0">' + nextBlock() + '</div><div style="flex:1;min-width:0;border-left:1px solid var(--wline);padding-left:10px"><div class="w-sub" style="margin-bottom:4px">' + T('proplus.reminders.title') + '</div>' + (open.length ? open.slice(0, 3).map(remRow).join('') : '<div class="w-sub">' + T('proplus.reminders.empty.title') + '</div>') + '</div></div>' + partialFoot(O, proj.partial);
+    taps.push(['左（予定）', own], ['右（リマインダー）', link('reminders')]);
+  } else {
+    const evs = c.events.filter((e) => e.allDay || toMin(e.start) >= 0).slice(0, 6);
+    const evTotal = c.events.length;
+    inner = title() + '<div style="margin-top:6px">' + evs.map(evRow).join('') + (evTotal > 6 ? '<div class="w-more" style="margin-top:2px">' + T('home.candidates.showMore', { count: evTotal - 6 }) + '</div>' : '') + '</div>' +
+      '<div class="w-sub" style="margin:9px 0 4px">' + T('proplus.reminders.title') + '</div>' + (open.length ? open.slice(0, 4).map(remRow).join('') : '<div class="w-sub">' + T('proplus.reminders.empty.title') + '</div>') +
+      '<div class="w-row" style="margin-top:9px;border-top:1px solid var(--wline);padding-top:7px"><span class="ti" style="font-weight:700">' + O('w.prep') + '</span><span class="tm">' + T('proplus.lists.packing.title') + ' · ' + O('w.uncheckedPacking', { count: c.packing.unchecked }) + '</span></div>' + partialFoot(O, proj.partial);
+    taps.push(['予定の行（Link）', own], ['リマインダーの行（Link）', link('reminders')], ['「旅行の準備」の行（Link）', link('packing')]);
+  }
+  if (proj.partial) notes.push('「一部だけ表示」：下端の小さい1行（出す場所は設計に無いので案）。');
+  return { html: wd(S, surf, inner), taps, notes };
+}
+
+/* ─ Apple Watch アプリ ─ */
+function watchFrame(S, inner, dim) {
+  const px = WATCH_PX[S.size];
+  return '<div class="wbezel" style="border-radius:' + Math.round(px.w * 0.28) + 'px"><div class="wscr" style="width:' + px.w + 'px;height:' + px.h + 'px;border-radius:' + Math.round(px.w * 0.22) + 'px' + (dim ? ';opacity:.98' : '') + '">' + inner + '</div></div>';
+}
+function watchLocked(O, T, S) {
+  return '<div class="wlock">' + icon('lock') + '<div>' + lockedMessage(O, T, S.state) + '</div></div>';
+}
+const syncLine = (O, proj) => (proj.offline ? '<div class="wsync">' + O('w.lastSync', { time: '09:04' }) + '</div>' : '');
+const wFoot = (O) => '<div class="wfoot">' + O('w.editInApp') + '</div>';
+function wHead(T, label, right) { return '<div class="wh"><span>' + label + '</span>' + (right ? '<span class="nav">' + right + '</span>' : '') + '</div>'; }
+const wCheck = (on) => '<span class="wchk' + (on ? ' on' : '') + '">' + (on ? CHECK : '') + '</span>';
+
+function renderWatchPage(S, surf, X, proj) {
+  const { T, O } = X;
+  const taps = [];
+  const notes = ['Watch の画面の幅は ' + S.size + 'mm（' + WATCH_PX[S.size].w + '×' + WATCH_PX[S.size].h + 'pt の近似）。Watch は暗い表示だけです。'];
+  const c = proj.content;
+  if (proj.locked || !c) {
+    notes.push('locked の時は全ページの代わりに案内1枚です（§5-1）。中身の配列は Watch の控えからも消します（§5-6）。');
+    return { html: watchFrame(S, watchLocked(O, T, S)), taps, notes };
+  }
+  const sync = syncLine(O, proj);
+  const part = proj.partial ? '<div class="wsync" style="color:#E0A53B">' + O('w.partial') + '</div>' : '';
+  let body;
+  if (c.empty) {
+    const msgs = { 'wp-today': () => O('w.noEventsToday'), 'wp-events': () => T('proplus.schedule.empty.title'), 'wp-detail': () => T('proplus.schedule.empty.title'), 'wp-days': () => T('proplus.schedule.empty.title'), 'wp-reminders': () => T('proplus.reminders.empty.title'), 'wp-packing': () => O('w.noPacking'), 'wp-shopping': () => O('w.noShopping') };
+    const headLabel = { 'wp-today': () => T('date.today'), 'wp-events': () => T('proplus.search.group.events'), 'wp-detail': () => T('proplus.search.group.events'), 'wp-days': () => T('proplus.search.group.events'), 'wp-reminders': () => T('proplus.reminders.title'), 'wp-packing': () => T('proplus.lists.packing.title'), 'wp-shopping': () => T('proplus.lists.shopping.title') }[surf.id]();
+    body = wHead(T, headLabel) + sync + '<div class="wbody"><div class="wcell"><div class="b2" style="font-weight:600">' + msgs[surf.id]() + '</div></div></div>' + wFoot(O);
+    return { html: watchFrame(S, body), taps, notes };
+  }
+  const ne = nextEventOf(c);
+  const dayEvents = c.events;
+  const openRem = c.reminders.filter((r) => !r.done);
+  if (surf.id === 'wp-today') {
+    body = wHead(T, T('date.today'), dayLabel(T, TODAY, false)) + sync + part +
+      '<div class="wbody">' +
+      '<div class="wcell"><div class="a">' + O('w.nextEvent') + '</div>' + (ne ? '<div class="b2">' + esc(ne.title) + '</div><div class="c">' + esc(ne.start) + ' · ' + fmtRemain(O, toMin(ne.start) - c.nowMin) + '</div><div class="c">' + T('proplus.lists.field.place') + '：' + esc(ne.place) + '</div>' : '<div class="b">' + O('w.noEventsToday') + '</div>') + '</div>' +
+      '<div class="wcell"><div class="a">' + T('proplus.reminders.title') + '</div><div class="b">' + openRem.length + '</div></div>' +
+      '<div class="wcell"><div class="a">' + T('proplus.lists.packing.title') + ' / ' + T('proplus.lists.shopping.title') + '</div><div class="c">' + T('proplus.lists.packing.title') + ' ' + O('w.uncheckedPacking', { count: c.packing.unchecked }) + '</div><div class="c">' + T('proplus.lists.shopping.title') + ' ' + O('w.uncheckedShopping', { count: c.shopping.unchecked }) + '</div></div>' +
+      '</div>';
+  } else if (surf.id === 'wp-events') {
+    body = wHead(T, '◀ ' + dayLabel(T, TODAY, false) + ' ▶', T('proplus.search.group.events')) + sync + part +
+      '<div class="wbody">' + dayEvents.map((e) => '<div class="wrow"><span class="tm">' + evTime(T, e) + '</span><span class="tx two">' + esc(e.title) + '</span></div>').join('') + '</div>' + wFoot(O);
+    taps.push(['日付（◀ ▶・タップで日付の一覧）', '（Watch の中の操作。外の道は無い）']);
+  } else if (surf.id === 'wp-detail') {
+    const e = ne || dayEvents[0];
+    const rems = e.remIds.length ? c.reminders.filter((r) => e.remIds.indexOf(r.id) >= 0) : [];
+    body = wHead(T, T('proplus.search.group.events'), dayLabel(T, TODAY, false)) + sync + part +
+      '<div class="wbody"><div class="wcell"><div class="b2">' + esc(e.title) + '</div><div class="c">' + timeText(T, e) + '</div><div class="c">' + T('proplus.event.timeZoneNote', { tz: c.tz }) + '</div></div>' +
+      '<div class="wcell"><div class="a">' + T('proplus.lists.field.place') + '</div><div class="b">' + esc(e.place) + '</div></div>' +
+      '<div class="wcell"><div class="a">' + T('proplus.lists.field.memo') + '</div><div class="c" style="display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word">' + esc(c.memo) + '</div></div>' +
+      (rems.length ? '<div class="wcell"><div class="a">' + T('proplus.reminders.title') + '</div>' + rems.map((r) => '<div class="c">' + esc(r.time) + ' ' + esc(r.title) + '</div>').join('') + '</div>' : '') + '</div>' + wFoot(O);
+  } else if (surf.id === 'wp-days') {
+    body = wHead(T, T('proplus.search.group.events')) + sync + part +
+      '<div class="wbody">' + c.days.map((d) => '<div class="wrow' + '">' + (d === firstOpenDay(c.days) ? '<span class="tm">▶</span>' : '') + '<span class="tx">' + dayLabel(T, d, true) + '</span>' + (d === TODAY ? '<span class="tm">' + T('date.today') + '</span>' : '') + '</div>').join('') + '</div>';
+  } else if (surf.id === 'wp-reminders') {
+    body = wHead(T, T('proplus.reminders.title'), dayLabel(T, TODAY, false)) + sync + part +
+      '<div class="wbody">' + (c.reminders.length ? c.reminders.map((r) => '<div class="wrow' + (r.done ? ' doneRow' : '') + '"><span class="tm">' + esc(r.time) + '</span><span class="tx two">' + esc(r.title) + '</span>' + wCheck(r.done) + '</div>').join('') : '<div class="wcell"><div class="b">' + T('proplus.reminders.empty.title') + '</div></div>') + '</div>' + wFoot(O);
+    taps.push(['行の右の丸', '（Watch の中の操作：complete_reminder／uncomplete_reminder）']);
+  } else if (surf.id === 'wp-packing') {
+    const tabs = ['before_departure', 'before_return', 'all'];
+    const cur = tabs.indexOf(S.tab) >= 0 ? S.tab : 'before_departure';
+    const label = (t) => (t === 'all' ? T('proplus.notes.filter.all') : T('proplus.lists.phase.' + t));
+    let rows = c.watchPacking.filter((i) => cur === 'all' || i.phase === cur);
+    rows = rows.filter((i) => !i.checked).concat(rows.filter((i) => i.checked));
+    body = wHead(T, T('proplus.lists.packing.title'), O('w.uncheckedPacking', { count: c.packing.unchecked })) + sync + part +
+      '<div class="wseg">' + tabs.map((t) => '<span class="' + (t === cur ? 'on' : '') + '">' + label(t) + '</span>').join('') + '</div>' +
+      '<div class="wbody">' + rows.map((i) => '<div class="wrow' + (i.checked ? ' doneRow' : '') + '">' + wCheck(i.checked) + '<span class="tx two">' + esc(i.title) + '</span></div>').join('') + '</div>' + wFoot(O);
+    taps.push(['行', '（Watch の中の操作：check_list_item／uncheck_list_item）']);
+  } else {
+    const tabs = ['trip', 'daily'];
+    const cur = tabs.indexOf(S.tab) >= 0 ? S.tab : 'trip';
+    let rows = c.watchShopping.filter((i) => (cur === 'daily') === Boolean(i.daily));
+    rows = rows.filter((i) => !i.checked).concat(rows.filter((i) => i.checked));
+    body = wHead(T, T('proplus.lists.shopping.title'), O('w.uncheckedShopping', { count: c.shopping.unchecked })) + sync + part +
+      '<div class="wseg">' + tabs.map((t) => '<span class="' + (t === cur ? 'on' : '') + '">' + T('proplus.lists.scope.' + t) + '</span>').join('') + '</div>' +
+      '<div class="wbody">' + (rows.length ? rows.map((i) => '<div class="wrow' + (i.checked ? ' doneRow' : '') + '">' + wCheck(i.checked) + '<span class="tx two">' + esc(i.title) + '</span></div>').join('') : '<div class="wcell"><div class="b">' + O('w.noShopping') + '</div></div>') + '</div>' + wFoot(O);
+    taps.push(['行', '（Watch の中の操作：購入済みの切り替え）']);
+  }
+  if (proj.offline) notes.push('「最終同期」は iPhone から離れている時だけ出ます（§5-1 共通）。チェック・完了は Watch の中ですぐ反映し、後で iPhone へ届きます（§3-7）。');
+  if (proj.partial) notes.push('「一部だけ表示」：出す場所は設計に無いので、上部の1行にしました（案）。');
+  return { html: watchFrame(S, body), taps, notes };
+}
+
+/* ─ 文字盤・Smart Stack ─ */
+function faceFrame(S, inner, w, h) {
+  return '<div class="wbezel" style="border-radius:44px"><div class="face" style="width:' + w + 'px;height:' + h + 'px;border-radius:36px">' + inner + '<div class="time">' + clockText(S) + '</div></div></div>';
+}
+function renderComp(S, surf, X, proj) {
+  const { T, O } = X;
+  const c = proj.content;
+  const taps = [];
+  const notes = ['文字盤は暗い表示だけです。サイズは 45mm の近似（198×242pt）。'];
+  const lockedC = proj.locked || !c;
+  const FW = 198; const FH = 242;
+  const ne = !lockedC && !c.empty ? nextEventOf(c) : null;
+  const open = !lockedC && !c.empty ? c.reminders.filter((r) => !r.done) : [];
+  const nextRem = open[0] || null;
+  if (surf.id === 'wc-smart') {
+    let card;
+    if (lockedC) card = '<div class="a">' + icon('lock') + '</div><div class="b">' + lockedMessage(O, T, S.state) + '</div>';
+    else if (c.empty || !ne) card = '<div class="a">' + O('w.nextEvent') + '</div><div class="b">' + O('w.noEventsToday') + '</div>';
+    else card = '<div class="a">' + O('w.nextEvent') + ' · ' + esc(ne.start) + '</div><div class="b">' + esc(ne.title) + '</div><div class="c">' + fmtRemain(O, toMin(ne.start) - c.nowMin) + '</div>';
+    taps.push(['カード', 'Watch アプリの予定（Watch の中だけの URL）']);
+    notes.push('Smart Stack：次の予定の前に上へ出るよう entry に関連度を付けます。');
+    return { html: '<div class="stack"><div class="card">' + card + '</div><div class="ghost"></div></div>', taps, notes };
+  }
+  let slot = '';
+  if (surf.id === 'wc-circular') {
+    let inner;
+    if (lockedC) inner = icon('lock', ' style="font-size:20px"');
+    else if (S.variant === 'event') {
+      const mins = ne ? toMin(ne.start) - c.nowMin : 0; const frac = ne ? Math.max(0.05, Math.min(1, 1 - mins / 120)) : 0;
+      const r = 20; const circ = 2 * Math.PI * r;
+      inner = '<svg class="ring" width="46" height="46" viewBox="0 0 46 46" style="position:absolute"><circle cx="23" cy="23" r="' + r + '" fill="none" stroke="#7FD8CC" stroke-opacity=".25" stroke-width="4"/><circle cx="23" cy="23" r="' + r + '" fill="none" stroke="#7FD8CC" stroke-width="4" stroke-linecap="round" stroke-dasharray="' + (circ * frac).toFixed(1) + ' ' + circ.toFixed(1) + '" transform="rotate(-90 23 23)"/></svg><span style="position:relative">' + (ne ? mins + '′' : '—') + '</span>';
+    } else if (S.variant === 'packing') inner = icon('bag', ' style="font-size:13px;color:#7FD8CC"') + '<span>' + (c.empty ? 0 : c.packing.unchecked) + '</span>';
+    else inner = icon('bell', ' style="font-size:13px;color:#7FD8CC"') + '<span>' + open.length + '</span>';
+    slot = '<div class="slot circ" style="left:76px;top:150px">' + inner + '</div>';
+    taps.push(['コンプリケーション', S.variant === 'event' ? 'Watch の「今日」' : S.variant === 'packing' ? 'Watch の「持ち物」' : 'Watch の「リマインダー」']);
+  } else if (surf.id === 'wc-rect') {
+    let inner;
+    if (lockedC) inner = '<div class="a">' + icon('lock') + '</div><div class="b b2">' + lockedMessage(O, T, S.state) + '</div>';
+    else if (S.variant === 'event') inner = ne ? '<div class="a">' + esc(ne.start) + ' · ' + fmtRemain(O, toMin(ne.start) - c.nowMin) + '</div><div class="b">' + esc(ne.title) + '</div>' : '<div class="a">' + O('w.nextEvent') + '</div><div class="b">' + O('w.noEventsToday') + '</div>';
+    else inner = nextRem ? '<div class="a">' + T('proplus.reminders.title') + ' · ' + esc(nextRem.time) + '</div><div class="b">' + esc(nextRem.title) + '</div>' : '<div class="a">' + T('proplus.reminders.title') + '</div><div class="b">' + T('proplus.reminders.empty.title') + '</div>';
+    slot = '<div class="slot rect" style="left:24px;top:160px">' + inner + '</div>';
+    taps.push(['コンプリケーション', S.variant === 'event' ? 'Watch の「予定」' : 'Watch の「リマインダー」']);
+    notes.push('題名を出すのは文字盤の accessoryRectangular だけ・1件だけです（H-AW09）。' + (lockedC ? '案内の文は2行まで折り返す案にしました（1行だと辞書の固定の文が切れる言語が多い：check.mjs ⑥の一覧）。' : ''));
+  } else if (surf.id === 'wc-inline') {
+    let t;
+    if (lockedC) t = 'Pro+';
+    else if (S.variant === 'event') t = ne ? esc(ne.start) : '—';
+    else t = nextRem ? esc(nextRem.time) : '—';
+    slot = '<div class="inline">' + t + '</div>';
+    taps.push(['コンプリケーション', S.variant === 'event' ? 'Watch の「予定」' : 'Watch の「リマインダー」']);
+    notes.push('時刻だけ。locked では「Pro+」の1語（設計に文が無いので案）。');
+  } else {
+    const n = lockedC ? null : (c.empty ? 0 : c.shopping.unchecked);
+    slot = '<div class="slot circ" style="left:10px;top:10px;width:52px;height:52px">' + (n === null ? icon('lock', ' style="font-size:18px"') : icon('cart', ' style="font-size:13px;color:#7FD8CC"') + '<span style="font-size:13px">' + n + '</span>') + '</div>';
+    taps.push(['コンプリケーション', 'Watch の「買い物」']);
+  }
+  if (lockedC) notes.push('locked・期限切れ・未同期・版違いの時の文字盤の表示は設計に書かれていません（案：鍵の印と案内の短い文）。');
+  return { html: faceFrame(S, slot, FW, FH), taps, notes };
+}
+
+function renderSurface(S) {
+  const surf = surfaceById[S.surface];
+  if (!surf) throw new Error('面が無い: ' + S.surface);
+  const X = makeText(S.lang);
+  const proj = project(S);
+  let r;
+  if (surf.id.indexOf('qa-') === 0) r = renderQA(S, surf, X);
+  else if (surf.id.indexOf('ml-') === 0) r = renderML(S, surf, X, proj);
+  else if (surf.id.indexOf('td-') === 0) r = renderTD(S, surf, X, proj);
+  else if (surf.group === 'watch') r = renderWatchPage(S, surf, X, proj);
+  else r = renderComp(S, surf, X, proj);
+  let html = r.html;
+  if (surf.group === 'lock') {
+    html = '<div class="bezel"><div class="screen wall ' + S.theme + '" style="width:' + (surf.id === 'td-inline' ? 300 : 300) + 'px;min-height:150px"><div class="lockclock">' + clockText(S) + '</div>' + html + '</div></div>';
+  } else if (surf.group === 'widget') {
+    html = '<div class="bezel"><div class="screen" style="padding:18px;background:' + (S.theme === 'dark' ? '#0f1c1a' : '#dfe9e6') + ';width:' + (surf.w + 36) + 'px">' + html + '</div></div>';
+  } else if (surf.id === 'wc-smart') {
+    html = '<div style="padding:12px;background:#000;border-radius:24px">' + html + '</div>';
+  }
+  const marks = (html.match(/data-untr="[^"]+"/g) || []).map((m) => m.slice(11, -1));
+  return { html, taps: r.taps, notes: r.notes, untr: marks.length, untrKeys: Array.from(new Set(marks)), usedDict: Array.from(X.ctx.usedDict), usedOwn: Array.from(X.ctx.usedOwn), locked: proj.locked };
+}
+
+/* =========================================================================
+   状態の一覧（表）と URL の #
+   ========================================================================= */
+function dataKindsFor(surf, state) {
+  if (!surf.data) return ['std'];
+  if (state === 'full') return surf.id === 'wp-days' ? ['std', 'long', 'many', 'gap'] : ['std', 'long', 'many'];
+  if (state === 'partial') return ['many'];
+  return ['std'];
+}
+function themesFor(surf) { return isWatchSurface(surf) ? ['dark'] : THEMES.slice(); }
+function sizesFor(surf) { return isWatchPage(surf) ? WATCH_SIZES.slice() : [0]; }
+/** 状態の一覧の行（面×変種×状態×データの量）。言語・明暗・幅は掛け算で数える */
+function stateRows() {
+  const rows = [];
+  SURFACES.forEach((surf) => surf.variants.forEach((variant) => surf.states.forEach((state) => dataKindsFor(surf, state).forEach((data) => {
+    rows.push({ surface: surf.id, variant, state, data, themes: themesFor(surf), sizes: sizesFor(surf) });
+  }))));
+  return rows;
+}
+/** 全部の組（言語×明暗×幅まで掛けた物） */
+function allCombos() {
+  const out = [];
+  stateRows().forEach((r) => LANGS.forEach((lang) => r.themes.forEach((theme) => r.sizes.forEach((size) => {
+    out.push(normalize({ surface: r.surface, variant: r.variant, state: r.state, data: r.data, lang, theme, size: size || 0, tab: '' }));
+  }))));
+  return out;
+}
+function normalize(S) {
+  const surf = surfaceById[S.surface] || SURFACES[0];
+  const o = { surface: surf.id };
+  o.variant = surf.variants.indexOf(S.variant) >= 0 ? S.variant : surf.variants[0];
+  o.state = surf.states.indexOf(S.state) >= 0 ? S.state : 'full';
+  const dk = dataKindsFor(surf, o.state);
+  o.data = dk.indexOf(S.data) >= 0 ? S.data : dk[0];
+  o.lang = LANGS.indexOf(S.lang) >= 0 ? S.lang : 'ja';
+  const th = themesFor(surf);
+  o.theme = th.indexOf(S.theme) >= 0 ? S.theme : th[0];
+  const sz = sizesFor(surf);
+  o.size = sz.indexOf(Number(S.size)) >= 0 ? Number(S.size) : (isWatchPage(surf) ? 45 : 0);
+  o.tab = surf.tabs && surf.tabs.indexOf(S.tab) >= 0 ? S.tab : (surf.tabs ? surf.tabs[0] : '');
+  return o;
+}
+const DEFAULT_STATE = { surface: 'qa-small', variant: 'camera', state: 'full', data: 'std', lang: 'ja', theme: 'light', size: 0, tab: '' };
+function parseHash(hash) {
+  const q = new URLSearchParams(String(hash || '').replace(/^#/, ''));
+  const get = (k) => q.get(k);
+  const raw = { surface: get('s') || DEFAULT_STATE.surface, variant: get('v') === null ? undefined : get('v'), state: get('st') || 'full', data: get('d') || 'std', lang: get('lang') || 'ja', theme: get('theme') || 'light', size: get('size') || 0, tab: get('tab') || '' };
+  const S = normalize(raw);
+  const unknown = [];
+  if (!surfaceById[raw.surface]) unknown.push('s=' + raw.surface);
+  if (get('lang') && LANGS.indexOf(get('lang')) < 0) unknown.push('lang=' + get('lang'));
+  if (get('st') && !STATES[get('st')]) unknown.push('st=' + get('st'));
+  return { S, unknown };
+}
+function formatHash(S) {
+  const p = ['s=' + S.surface];
+  if (S.variant) p.push('v=' + S.variant);
+  p.push('st=' + S.state, 'd=' + S.data, 'lang=' + S.lang, 'theme=' + S.theme);
+  if (S.size) p.push('size=' + S.size);
+  if (S.tab) p.push('tab=' + S.tab);
+  return '#' + p.join('&');
+}
+function describe(S) {
+  const surf = surfaceById[S.surface];
+  return { surf, title: surf.title + (S.variant ? '（' + (VARIANT_LABEL[S.variant] || S.variant) + '）' : '') };
+}
+const stateKeyOf = (S) => [S.surface, S.variant, S.state, S.data, S.lang, S.theme, S.size, S.tab].join('|');
+
+root.PREVIEW = { LANGS, LANG_NATIVE, THEMES, WATCH_SIZES, STATES, DATA_KINDS, SURFACES, GROUP_LABEL, VARIANT_LABEL, CONTENT_STATES, OWN, DICT, DICT_KEYS, SCHEME, TODAY, TZ, surfaceById, stateRows, allCombos, normalize, dataKindsFor, themesFor, sizesFor, parseHash, formatHash, describe, renderSurface, sampleStrings, sampleData, project, stateKeyOf, WATCH_PX, DEFAULT_STATE, makeText };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+
+<script id="ui">
+'use strict';
+(function () {
+  if (typeof document === 'undefined') return;
+  const P = globalThis.PREVIEW;
+  let S = P.parseHash(location.hash).S;
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  function buildControls() {
+    const groups = {};
+    P.SURFACES.forEach((s) => { (groups[s.group] = groups[s.group] || []).push(s); });
+    const surfSel = '<select id="c-surface" aria-label="面">' + Object.keys(groups).map((g) => '<optgroup label="' + esc(P.GROUP_LABEL[g]) + '">' + groups[g].map((s) => '<option value="' + s.id + '">' + esc(s.title) + '</option>').join('') + '</optgroup>').join('') + '</select>';
+    $('controls').innerHTML =
+      '<label class="ctl">面 ' + surfSel + '</label>' +
+      '<label class="ctl">変種 <select id="c-variant"></select></label>' +
+      '<label class="ctl">状態 <select id="c-state"></select></label>' +
+      '<span class="ctl">データ <span class="seg" id="c-data"></span></span>' +
+      '<label class="ctl">言語 <select id="c-lang">' + P.LANGS.map((l) => '<option value="' + l + '">' + esc(l + ' ' + P.LANG_NATIVE[l]) + '</option>').join('') + '</select></label>' +
+      '<span class="ctl">明暗 <span class="seg" id="c-theme"></span></span>' +
+      '<span class="ctl" id="c-size-wrap">Watch の幅 <span class="seg" id="c-size"></span></span>' +
+      '<span class="ctl" id="c-tab-wrap">切り替え <span class="seg" id="c-tab"></span></span>';
+    $('c-surface').onchange = (e) => set({ surface: e.target.value });
+    $('c-variant').onchange = (e) => set({ variant: e.target.value });
+    $('c-state').onchange = (e) => set({ state: e.target.value });
+    $('c-lang').onchange = (e) => set({ lang: e.target.value });
+  }
+  function seg(id, items, cur, key, disabledFn) {
+    $(id).innerHTML = items.map((it) => '<button type="button" class="' + (String(it[0]) === String(cur) ? 'on' : '') + '"' + (disabledFn && disabledFn(it[0]) ? ' disabled' : '') + ' data-k="' + key + '" data-v="' + esc(it[0]) + '">' + esc(it[1]) + '</button>').join('');
+  }
+  function syncControls() {
+    const surf = P.surfaceById[S.surface];
+    $('c-surface').value = S.surface;
+    $('c-variant').innerHTML = surf.variants.map((v) => '<option value="' + v + '"' + (v === S.variant ? ' selected' : '') + '>' + esc(v ? (P.VARIANT_LABEL[v] || v) : '（なし）') + '</option>').join('');
+    $('c-variant').disabled = surf.variants.length < 2;
+    $('c-state').innerHTML = surf.states.map((s) => '<option value="' + s + '"' + (s === S.state ? ' selected' : '') + '>' + esc(P.STATES[s].label) + '</option>').join('');
+    $('c-lang').value = S.lang;
+    const dks = P.dataKindsFor(surf, S.state);
+    seg('c-data', Object.keys(P.DATA_KINDS).map((k) => [k, P.DATA_KINDS[k]]), S.data, 'data', (k) => dks.indexOf(k) < 0);
+    const ths = P.themesFor(surf);
+    seg('c-theme', [['light', '明るい'], ['dark', '暗い']], S.theme, 'theme', (k) => ths.indexOf(k) < 0);
+    $('c-size-wrap').style.display = surf.group === 'watch' ? '' : 'none';
+    seg('c-size', P.WATCH_SIZES.map((n) => [n, n + 'mm']), S.size, 'size');
+    $('c-tab-wrap').style.display = surf.tabs ? '' : 'none';
+    if (surf.tabs) seg('c-tab', surf.tabs.map((t) => [t, t]), S.tab, 'tab');
+    document.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => { const o = {}; o[b.dataset.k] = b.dataset.v; set(o); }; });
+  }
+
+  function set(patch) {
+    S = P.normalize(Object.assign({}, S, patch, patch.surface ? { variant: undefined, state: S.state } : {}));
+    location.hash = P.formatHash(S);
+  }
+
+  function render() {
+    const d = P.describe(S);
+    let r;
+    try { r = P.renderSurface(S); } catch (e) { $('stage').innerHTML = '<div class="err">描画の失敗：' + esc(e.message) + '</div>'; return; }
+    const stLabel = P.STATES[S.state];
+    $('stage').dataset.key = P.stateKeyOf(S);
+    const untr = r.untr > 0 ? '<span class="pill warnp">未訳の文 ' + r.untr + ' 件（en を表示・点線）</span>' : '';
+    $('stage').innerHTML =
+      '<div class="cap">' + esc(d.title) + '<small>設計 ' + esc(d.surf.ref) + ' ・ ' + esc(stLabel.label) + ' ・ ' + esc(P.LANG_NATIVE[S.lang]) + '</small>' +
+      '<div style="margin-top:4px">' + (stLabel.locked ? '<span class="pill lock">Pro+ の中身は描かない</span>' : '') + untr + '</div></div>' + r.html;
+    $('side').innerHTML =
+      '<div class="note"><h3>この面（設計 ' + esc(d.surf.ref) + '）</h3>' + esc(d.surf.note) + '</div>' +
+      '<div class="note"><h3>タップ先（外の道：§4-2・§4-5）</h3><ul>' + (r.taps.length ? r.taps.map((t) => '<li>' + esc(t[0]) + ' → <code>' + esc(t[1]) + '</code></li>').join('') : '<li>（この面の外の道は無い）</li>') + '</ul></div>' +
+      (r.notes.length ? '<div class="note"><h3>見方・自分で決めた細部</h3><ul>' + r.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul></div>' : '');
+  }
+
+  function buildMatrix() {
+    const rows = P.stateRows();
+    const all = P.allCombos();
+    $('count-line').textContent = '面×変種×状態×データ ' + rows.length + ' 行・言語13×明暗・Watch の幅を掛けた全部の組 ' + all.length + ' 件';
+    let html = '<div style="overflow:auto;max-height:520px"><table class="st"><thead><tr><th>面</th><th>変種</th><th>状態</th><th>データ</th><th>開く</th></tr></thead><tbody>';
+    rows.forEach((r) => {
+      const surf = P.surfaceById[r.surface];
+      const href = P.formatHash(P.normalize({ surface: r.surface, variant: r.variant, state: r.state, data: r.data, lang: 'ja', theme: 'light', size: 45, tab: '' }));
+      html += '<tr><td>' + esc(surf.title) + '</td><td>' + esc(r.variant ? (P.VARIANT_LABEL[r.variant] || r.variant) : '') + '</td><td>' + esc(P.STATES[r.state].label) + '</td><td>' + esc(P.DATA_KINDS[r.data]) + '</td><td><a href="' + href + '" data-s="' + r.surface + '" data-v="' + esc(r.variant) + '" data-st="' + r.state + '" data-d="' + r.data + '">開く</a></td></tr>';
+    });
+    $('matrix').innerHTML = html + '</tbody></table></div>';
+    $('matrix').addEventListener('click', (e) => {
+      const a = e.target.closest ? e.target.closest('a[data-s]') : null;
+      if (!a) return;
+      e.preventDefault();
+      // いま選んでいる言語・明暗・幅を保って、面・変種・状態・データだけ切り替える
+      S = P.normalize({ surface: a.dataset.s, variant: a.dataset.v, state: a.dataset.st, data: a.dataset.d, lang: S.lang, theme: S.theme, size: S.size, tab: '' });
+      location.hash = P.formatHash(S);
+    });
+  }
+
+  function refresh() { S = P.parseHash(location.hash).S; syncControls(); render(); }
+  buildControls();
+  buildMatrix();
+  window.addEventListener('hashchange', refresh);
+  refresh();
+})();
+</script>
+</body>
+</html>

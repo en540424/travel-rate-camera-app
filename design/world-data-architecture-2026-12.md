@@ -1432,6 +1432,7 @@ type WatchOp = {
 ```
 
 - 置き場：App Group の `ops/`（1操作1ファイル。pp12-16 §3-5）。**反映して保存できた後で**ファイルを消す。`opId` の重複は kv `proplus_watch_ops_v1`（直近500件）で捨てる
+- **`opId` の形（pp12-16 §3-5・AW-01c）**：Watch が作る `opId` は `^[A-Za-z0-9_.:-]{1,64}$` の形にする（UUID・`urn:uuid:`・`watch-<UUID>`・ULID・base64url は内。`{UUID}`・65 文字以上・標準の base64 の `+`／`/`／`=` は外）。**形の外の `opId` は射影の `ack` に出ず、Watch の outbox に残り続ける**（iPhone の反映は形に依らない）
 - iPhone は `applyWatchOps(state, ops, access, now)`（純粋関数・W-12）で反映する。`access !== 'full'` の時は全部捨てる（`rejected_locked`。閲覧のみ）
 - **取り込み（反映と `ops/` のファイルの削除）は、`canDrainWatchOps(access, loadStatus)`＝アクセスが `full` で読み込みが `ok` の時だけ**（第2.2版）。`empty`・`blocked`・読み込み中は動かさず、ファイルも消さない（空の状態へ当てると全部 `missing` になり、操作が失われる）。**Watch が未送信の操作の一覧を捨てる条件は、context の `ack` に載った操作だけ**で、中身が空の context（`empty`・`locked`）を送っても、Watch は未送信の一覧を捨てない（pp12-16 §3-5）
 - **`at` の形は「`Z` か `±hh:mm` 付きの ISO 8601」だけ**（`2026-12-03T10:00:00Z`・`2026-12-03T19:00:00.000+09:00`。秒・小数は省いてよい）。それ以外（時刻帯の無い文字列・日付だけ・暦に無い日付・文字列でない値）は `stale`（iPhone の値を残す側へ倒す）。端末の時刻帯・実行環境の `Date.parse` の読み方に依らないよう、自分で計算して UTC のミリ秒にする

@@ -313,7 +313,9 @@ test('GX-07 G3：予定の画面の文は ja が置き換え前の直書きと�
 test('GX-07 G3：予定の画面の配線（部品は useT・日付の見出しは既存キー・「・」連結は joinSubParts・ボタンの OK／保存／削除は共通キー）', () => {
   const schedule = src('../app/proplus/schedule.tsx');
   ok(schedule.includes('const t = useT();'));
-  ok(schedule.includes("t('date.monthDayWeekday', { month: m, day: d, weekday: t(WEEKDAY_SHORT_KEYS[w]) })"));
+  // 日の見出しは、予定の画面から `schedule-nav-core.ts` の `formatDayLabel` へ移した（同じ式。`schedule-nav-core.test.mjs` が昔の式と全日で比べる）
+  ok(schedule.includes('formatDayLabel('));
+  ok(src('../lib/proplus/schedule-nav-core.ts').includes("t('date.monthDayWeekday', { month: m, day: d, weekday: t(WEEKDAY_SHORT_KEYS[w]) })"));
   ok(!schedule.includes('WEEKDAYS ='), '曜日の配列の直書きが残っていない');
   ok(schedule.includes('joinSubParts(['));
   ok(schedule.includes("t('proplus.schedule.overlapNotice', { count: overlaps.length })"));
@@ -453,8 +455,8 @@ test('GX-07 G4：AI 翻訳の画面の配線（部品は useT・音声の状態�
   ok(screen.includes("title={t('translation.speak.label')}"));
   ok(screen.includes("title={t('plan.restore')}"));
   // 中継へ送る値・要求の種類・利用枠・冪等キー・再試行は不変（画面の文を渡していない）
-  ok(screen.includes('const req = { text, direction, partnerLang: partner };'));
-  ok(screen.includes('const body = `${direction}|${partner}|${text}`;'));
+  ok(screen.includes('const req = { text, direction, partnerLang: partner, ...(requestPair ? { pair: requestPair } : {}) };'));
+  ok(screen.includes('const body = aiIdempotencyBody({ text, direction, partnerLang: partner, pair: requestPair });'));
   ok(screen.includes("const r = await gateway.translateText(req, keyRef.current.key);"));
   ok(screen.includes("if (!keepIdempotencyKey(r.ok ? 'success' : r.code)) keyRef.current = { body, key: newLocalId() };"));
   ok(screen.includes('if (!shouldRetryText(r.code, attempt)) {') && screen.includes('setError(r.code);'));

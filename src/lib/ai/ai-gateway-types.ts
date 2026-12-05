@@ -7,7 +7,7 @@
  *   本文 { text, source, target } → 200 { translation, quota } ／ 4xx・5xx { error: code, quota? }
  * - 残量：GET {base}/v1/quota → { quota, services, region }（`region` は要求元の国・地域による機能ごとの可否。古い中継は返さない）
  * - 要求元の国・地域（2026-12-03）：テキストの要求・音声の接続は、事業者の対応地域の外なら 451 `{ error: 'region_unavailable' }`（利用枠は減らない・再送しても直らない）
- * - 音声：WebSocket {base}/v1/voice?direction=&lang=  上りはPCM（バイナリ）、下りは訳の音声（バイナリ）と制御JSON（`VoiceServerMessage`）
+ * - 音声：WebSocket {base}/v1/voice?direction=&lang=（旧形式・今の Build）／?target=（新形式・GX-09 U9・中継 GX-10 G2）  上りはPCM（バイナリ）、下りは訳の音声（バイナリ）と制御JSON（`VoiceServerMessage`）
  * - 本人認証：`POST {base}/v1/auth/session` で証拠（StoreKit の署名付き取引）を中継のトークンに換え、各要求に
  *   `Authorization: Bearer` と `x-app-user-id` を付ける（ai-auth-client.ts）。x-app-user-id だけでは中継が通さない。鍵はアプリに入れない
  */
@@ -35,7 +35,13 @@ export type VoiceConnection = {
 };
 
 /** 再開には session_id と resume_token の両方が要る（中継の手順。voice-protocol-core.ts） */
-export type VoiceOpenOptions = { direction: 'from_ja' | 'to_ja'; partnerLang: string; resume?: { sessionId: string | null; resumeToken: string | null } | null };
+export type VoiceOpenOptions = {
+  direction: 'from_ja' | 'to_ja';
+  partnerLang: string;
+  /** 訳す先（GX-09 U9）。付いている時だけ新形式 `?target=` で接続し、direction・partnerLang は URL に入れない。`'ja_pairs'`（今の Build）では付かない */
+  target?: string;
+  resume?: { sessionId: string | null; resumeToken: string | null } | null;
+};
 
 /**
  * 中継が今その機能を提供できるか（`GET /v1/quota` の `services`。事業者が未設定・停止中なら false）。

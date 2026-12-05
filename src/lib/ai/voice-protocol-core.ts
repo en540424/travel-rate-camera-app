@@ -2,7 +2,7 @@
  * Pro+ リアルタイム音声：端末⇔中継の WebSocket の手順（純粋ロジック・`node --test` で検証）。
  * 中継の実装は tabirate-ai-gateway `src/api/voice.mjs`（2026-11-25 時点の手順。変える時は両方を直す）。
  *
- *   接続：GET {base}/v1/voice?direction=from_ja|to_ja&lang=<相手の言語>（WebSocket）。ヘッダに
+ *   接続：GET {base}/v1/voice?direction=from_ja|to_ja&lang=<相手の言語>（WebSocket。GX-09 U9 の新形式は ?target=<訳す先> だけ）。ヘッダに
  *         `Authorization: Bearer <中継のトークン>` と `x-app-user-id`。**トークン・再開トークンを URL に載せない**（ログに残る）
  *   1. 接続の直後に制御メッセージを1つ：{ type: 'start' } か { type: 'resume', session_id, resume_token }（10秒以内）
  *   2. 中継 → { type: 'session', session_id, resume_token, provisional } と { type: 'quota', remaining_user_ms, session_remaining_ms }
@@ -11,7 +11,7 @@
  *   5. 端末の { type: 'stop' } → 中継は入力を止め、排出して { type: 'closed', reason } を送って閉じる（1000）
  *   6. 切断：中継は台帳を suspended にして再開を待つ（再開は新しい接続の resume。回数に上限）
  */
-import type { AiDirection, VoiceServerMessage } from './ai-translation-core';
+import { isAiRelayLanguage, type AiDirection, type VoiceServerMessage } from './ai-translation-core';
 
 const LANG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 
@@ -32,6 +32,32 @@ export function voiceSocketUrl(base: string, direction: AiDirection, partnerLang
   u.searchParams.set('direction', direction);
   u.searchParams.set('lang', partnerLang);
   return u.toString();
+}
+
+/**
+ * 新形式の音声の URL（GX-10・G2）：`?target=<訳す先>` だけ。**旧形式の `direction`・`lang` は一緒に入れない**（中継は新旧の両方がある要求を 400 で断る）。
+ * 訳す元の引数は無い（中継は知らない引数を黙って無視する＝送らない）。訳す先は中継の一覧（13言語・完全一致）だけ。基底が https 以外なら null
+ */
+export function voiceSocketUrlForTarget(base: string, target: string, { allowInsecure = false } = {}): string | null {
+  if (!isAiRelayLanguage(target)) return null;
+  let u: URL;
+  try {
+    u = new URL(base);
+  } catch {
+    return null;
+  }
+  if (u.protocol === 'https:') u.protocol = 'wss:';
+  else if (u.protocol === 'http:' && allowInsecure) u.protocol = 'ws:';
+  else return null;
+  u.pathname = `${u.pathname.replace(/\/$/, '')}/v1/voice`;
+  u.search = '';
+  u.searchParams.set('target', target);
+  return u.toString();
+}
+
+/** 音声の接続の URL：訳す先（`target`）が付いていれば新形式、無ければ今の旧形式（`'ja_pairs'` の Build は旧形式のまま） */
+export function voiceUrlFor(base: string, opts: { direction: AiDirection; partnerLang: string; target?: string }, flags: { allowInsecure?: boolean } = {}): string | null {
+  return opts.target !== undefined ? voiceSocketUrlForTarget(base, opts.target, flags) : voiceSocketUrl(base, opts.direction, opts.partnerLang, flags);
 }
 
 /** 最初の制御メッセージ。再開には session_id と resume_token の両方が要る（片方だけなら新しく始める） */

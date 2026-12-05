@@ -13,12 +13,12 @@
  * - 一覧（買い物マップ）を経ずに直接開かれた時（記録の詳細から）は、保存・削除の後に買い物マップへ置き換える（`useApplyFlow({ fallback: '/proplus/map' })`）。
  *   買い物マップから開いた時は今までどおり戻る
  */
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
 import { MapCanvas } from '@/components/proplus/map-canvas';
-import { AccessNotice, Chip, Notice, pp } from '@/components/proplus/proplus-ui';
+import { AccessNotice, Chip, Notice, pp, Row } from '@/components/proplus/proplus-ui';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
@@ -30,7 +30,8 @@ import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { usePlaceLocation } from '@/hooks/use-place-location';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useTripRecords } from '@/hooks/use-trip-records';
-import { useT } from '@/i18n';
+import { useAppLanguage, useT } from '@/i18n';
+import { REGION_FORMAT } from '@/i18n/region-format';
 import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, pinOpenedTripId, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
 import { buildRemovePlaceOp, buildSavePlaceOp, buildToggleLinkOp } from '@/lib/proplus/places-ops-core';
 import {
@@ -38,8 +39,11 @@ import {
   placeDraftPin, placeFormControls, placeLinkedHistoryIds, placeOtherPins, PLACE_RECORD_CHIPS_MAX, resolvePlaceEdit,
   type PlaceDraft,
 } from '@/lib/proplus/places-screen-core';
+import { placeEventsSection } from '@/lib/proplus/schedule-nav-core';
+import { internalHref } from '@/lib/proplus/screen-flow-core';
 import { useTripStore } from '@/stores/trip-store';
 import { formatHomeAmount } from '@/utils/format';
+import { formatEventTimeLocal } from '@/utils/locale-date-core';
 
 const KEYBOARD_BAR_ID = 'proplus-place-edit';
 
@@ -121,6 +125,7 @@ type FormProps = {
 
 function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistoryId, editable, notice, flow }: FormProps) {
   const t = useT();
+  const language = useAppLanguage();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
   const location = usePlaceLocation();
@@ -146,6 +151,8 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   // 地図：今の座標（入力の文字列から読めた時だけ）と、同じ旅行のほかの場所（位置の目安）
   const chosen = chosenCoord(draft);
   const otherPins = placeOtherPins(data.places, placeId, tripId);
+  // この場所の予定（今の旅行の予定だけ。件数と日付順の最大 5 件＋「さらに n 件」。0 件なら節を出さない。行き先は core が組む）
+  const placeEvents = placeEventsSection({ events: data.events, placeId, activeTripId, t, timeOf: (e) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language) });
 
   function pickOnMap(c: { lat: number; lng: number }) {
     set(pickedCoordPatch(c));
@@ -236,6 +243,16 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
       {/* 保存・削除・紐付けに失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
       {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
       {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={save} loading={flow.busy} disabled={!controls.saveEnabled} />}
+
+      {placeEvents.total > 0 && (
+        <>
+          <ThemedText style={pp.h2}>{t('proplus.place.events.title', { count: placeEvents.total })}</ThemedText>
+          <View>
+            {placeEvents.rows.map((r) => <Row key={r.id} title={r.title} sub={r.sub} onPress={() => router.push(internalHref(r.href))} />)}
+          </View>
+          {placeEvents.more > 0 && <ThemedText style={pp.muted}>{t('proplus.place.events.more', { count: placeEvents.more })}</ThemedText>}
+        </>
+      )}
 
       {controls.showRecords && (
         <>

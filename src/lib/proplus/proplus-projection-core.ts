@@ -116,7 +116,8 @@ export type WidgetSnapshotInput = {
 
 export type WidgetSnapshotResult = { write: false; reason: 'load_not_ok' } | { write: true; snapshot: WidgetSnapshotV1 };
 
-function localDateIn(ms: number, tz: string): string {
+/** `tz` の壁時計の日付（`YYYY-MM-DD`）。ウィジェットの「今日」と、予定の画面の「今日」（`schedule-nav-core.ts`）が同じ式を使う */
+export function localDateIn(ms: number, tz: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
 }
 

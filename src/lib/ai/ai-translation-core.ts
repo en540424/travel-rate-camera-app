@@ -23,7 +23,15 @@ export type TextTranslateRequest = {
   direction: AiDirection;
   /** 相手の言語（BCP-47の言語部分。例：en, fr, ko, zh-Hans, th） */
   partnerLang: string;
+  /**
+   * 訳す元・訳す先（GX-09 U9）。**`AiRelayCaps` が `'any_pair'` の時だけ**画面が付ける（`'ja_pairs'` の今の Build では付かない＝今の要求と同じ）。
+   * 付いている時は direction・partnerLang より優先する（日本語を含まない組は direction・partnerLang で表せないため）
+   */
+  pair?: AiPair;
 };
+
+/** 訳す元・訳す先（言語コード）。`TextTranslateRequest.pair`・`VoiceOpenOptions.target` の元 */
+export type AiPair = { source: string; target: string };
 
 /**
  * AI翻訳で選べる相手の言語（日本語 ⇄ 相手の言語の双方向）。**中継（tabirate-ai-gateway `src/api/languages.mjs`）の一覧と同じ**で、
@@ -34,6 +42,25 @@ export const AI_PARTNER_LANGS = ['en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'vi', '
 
 export function isSupportedPartnerLang(lang: string): boolean {
   return (AI_PARTNER_LANGS as readonly string[]).includes(lang);
+}
+
+/**
+ * 中継が任意の組（`'any_pair'`）の時に受ける言語の一覧（13言語）。**中継 `src/api/languages.mjs` の `TEXT_LANGUAGES` と同じ並びで完全一致**
+ * （GX-10・2026-12-04。食い違いは `ai-language-core.test.mjs` が中継のファイルを読んで見つける）。照合は大文字小文字を含む完全一致。
+ * `'ja_pairs'`（今の Build）では使わない
+ */
+export const AI_RELAY_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it'] as const;
+
+/** 一覧にある言語か（完全一致。文字列でなければ false） */
+export function isAiRelayLanguage(code: unknown): boolean {
+  return typeof code === 'string' && (AI_RELAY_LANGUAGES as readonly string[]).includes(code);
+}
+
+/** 送れる組か：どちらも一覧にあり、同じでない（`'any_pair'` の時の検査。送る前に止める） */
+export function isAiRelayPair(pair: unknown): pair is AiPair {
+  if (typeof pair !== 'object' || pair === null) return false;
+  const { source, target } = pair as Record<string, unknown>;
+  return isAiRelayLanguage(source) && isAiRelayLanguage(target) && source !== target;
 }
 
 /** 1回の入力の上限の初期値（候補値・H-P3）。サーバーが `max_chars` を返したらそちらを使う。 */
@@ -51,7 +78,8 @@ export function textRequestIssues(req: TextTranslateRequest, maxChars = DEFAULT_
   const n = countChars(req.text.trim());
   if (n === 0) issues.push({ key: 'aiTranslation.validate.empty' });
   if (n > maxChars) issues.push({ key: 'aiTranslation.validate.tooLong', params: { max: maxChars, count: n } });
-  if (!isSupportedPartnerLang(req.partnerLang)) issues.push({ key: 'aiTranslation.validate.partner' });
+  // 組が付いている時（`'any_pair'`）は、その組を検査する。付いていない時（今の Build）は今までどおり相手の言語を検査する
+  if (req.pair !== undefined ? !isAiRelayPair(req.pair) : !isSupportedPartnerLang(req.partnerLang)) issues.push({ key: 'aiTranslation.validate.partner' });
   return issues;
 }
 
@@ -59,7 +87,17 @@ export function validateTextRequest(req: TextTranslateRequest, t: TypedTranslato
   return textRequestIssues(req, maxChars).map((i) => t(i.key, i.params));
 }
 
-export function languagePair(req: Pick<TextTranslateRequest, 'direction' | 'partnerLang'>): { source: string; target: string } {
+/**
+ * 中継へ送る訳す元・訳す先（本文の `source`・`target`）。組が付いている時（`'any_pair'`）は検査を通った組だけ（外れは null＝送る前に止める）。
+ * 付いていない時（今の Build）は今までどおり direction・partnerLang から（検査はしない＝今と同じ）
+ */
+export function textLanguagesOf(req: Pick<TextTranslateRequest, 'direction' | 'partnerLang' | 'pair'>): { source: string; target: string } | null {
+  if (req.pair !== undefined) return isAiRelayPair(req.pair) ? { source: req.pair.source, target: req.pair.target } : null;
+  return req.direction === 'from_ja' ? { source: 'ja', target: req.partnerLang } : { source: req.partnerLang, target: 'ja' };
+}
+
+export function languagePair(req: Pick<TextTranslateRequest, 'direction' | 'partnerLang' | 'pair'>): { source: string; target: string } {
+  if (req.pair !== undefined) return { source: req.pair.source, target: req.pair.target };
   return req.direction === 'from_ja' ? { source: 'ja', target: req.partnerLang } : { source: req.partnerLang, target: 'ja' };
 }
 
@@ -72,7 +110,7 @@ export function languagePair(req: Pick<TextTranslateRequest, 'direction' | 'part
  */
 export function speechForResult(
   translation: string,
-  req: Pick<TextTranslateRequest, 'direction' | 'partnerLang'>,
+  req: Pick<TextTranslateRequest, 'direction' | 'partnerLang' | 'pair'>,
   mock: boolean,
 ): { text: string; language: string } {
   const { source, target } = languagePair(req);
@@ -86,7 +124,7 @@ export function speechForResult(
  * `speechForResult` の language と同じ言語を指す（本物の中継＝訳した先・模擬＝入力の言語）。
  * 2026-12-02：AI翻訳は 'zh-Hans'・'zh-Hant' を声の解決を通さずに渡していた（iOS の声は 'zh-CN'・'zh-TW' で、無音になり得る）
  */
-export function speechVoiceCode(req: Pick<TextTranslateRequest, 'direction' | 'partnerLang'>, mock: boolean): string {
+export function speechVoiceCode(req: Pick<TextTranslateRequest, 'direction' | 'partnerLang' | 'pair'>, mock: boolean): string {
   const { source, target } = languagePair(req);
   return mock ? source : target;
 }

@@ -73,6 +73,53 @@ export function Row({ title, sub, right, onPress }: { title: string; sub?: strin
   );
 }
 
+/**
+ * 前の日・次の日のような、1文字の矢印のボタン。`disabled`（並びの端）は薄く出し、押せず、読み上げにも「使えない」を伝える。`accessibilityLabel` は必須（矢印だけでは読み上げで意味が分からない）
+ */
+export function StepButton({ label, accessibilityLabel, disabled, onPress }: { label: string; accessibilityLabel: string; disabled: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
+      hitSlop={6}
+      style={[styles.chip, disabled && styles.stepDisabled]}>
+      <ThemedText style={styles.chipText}>{label}</ThemedText>
+    </Pressable>
+  );
+}
+
+/**
+ * 行の右に、別に押せる小さなリンクを持つ行（予定の行の「地図で見る」）。`Row` の中にボタンを入れ子にしない（入れ子だと、読み上げで内側のボタンに届かない）ので、
+ * 本体とリンクを横に並べた別々の押せる部品にする。`highlighted`：外から開いた予定を目立たせる（色の帯と印。`badge` の文字を出し、読み上げの label は呼び出し側が `accessibilityLabel` で渡す）
+ */
+export function LinkRow({ title, sub, onPress, highlighted, badge, accessibilityLabel, action }: {
+  title: string; sub?: string; onPress?: () => void; highlighted?: boolean; badge?: string; accessibilityLabel?: string;
+  action?: { label: string; accessibilityLabel: string; onPress: () => void };
+}) {
+  return (
+    <View style={[styles.row, highlighted && styles.rowOn]}>
+      <Pressable
+        onPress={onPress}
+        disabled={!onPress}
+        accessibilityLabel={accessibilityLabel}
+        accessibilityState={highlighted ? { selected: true } : undefined}
+        style={({ pressed }) => [{ flex: 1 }, pressed && { opacity: 0.6 }]}>
+        <ThemedText style={styles.rowTitle} numberOfLines={1}>{title}</ThemedText>
+        {sub ? <ThemedText style={styles.rowSub} numberOfLines={2}>{sub}</ThemedText> : null}
+        {highlighted && badge ? <ThemedText style={styles.rowBadge}>{badge}</ThemedText> : null}
+      </Pressable>
+      {action ? (
+        <Pressable onPress={action.onPress} accessibilityRole="button" accessibilityLabel={action.accessibilityLabel} hitSlop={6} style={({ pressed }) => pressed && { opacity: 0.6 }}>
+          <ThemedText style={styles.rowAction}>{action.label} ›</ThemedText>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 export const pp = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bgScreen },
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: 48 },
@@ -96,4 +143,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: color.line3 },
   rowTitle: { fontSize: 15, color: color.text, fontWeight: '600' },
   rowSub: { fontSize: 12, color: color.muted, marginTop: 2 },
+  stepDisabled: { opacity: 0.4 },
+  rowOn: { backgroundColor: color.primarySoft, borderLeftWidth: 4, borderLeftColor: color.primary, paddingLeft: spacing.sm },
+  rowBadge: { fontSize: 12, fontWeight: '700', color: color.primaryDark, marginTop: 2 },
+  rowAction: { fontSize: 13, fontWeight: '700', color: color.primaryDark },
 });

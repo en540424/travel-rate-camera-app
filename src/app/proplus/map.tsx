@@ -8,8 +8,12 @@
  * Stack に再export した `/proplus/item-detail`。戻ると地図）。押す所ごとに「場所を編集 ›」「記録を見る ›」と書いて分ける。
  * 記録を表す名前は実際にある列から（メモ → カテゴリー → メモなし。`places-core.ts` の `recordNameSource`）。
  * 地図のピンを押すと、一覧のその場所のカードを「地図で選択中」にしてそこまで送る
+ *
+ * 予定から開く（PP-02）：`place`（場所の id）を受け取ると、その場所を選んだ状態で開く（地図の表示範囲にも入れ、一覧のカードまで送る）。
+ * 外から来る値は信用しない：`parsePlaceParam`（`lib/proplus/schedule-nav-core.ts`）が、今の旅行の消されていない場所と完全一致した時だけ使う。門（`navGate`）が閉じている時は使わない。
+ * 利用者がピンを押して選び直したら、そちらを優先する（同じ画面にリンクで入り直した時は、新しいリンクの値）
  */
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -34,6 +38,7 @@ import {
   type Place, type PlaceRecordSummary, type PlaceWithDistance,
 } from '@/lib/proplus/places-core';
 import { coordText } from '@/lib/proplus/proplus-nav-core';
+import { navGate, parsePlaceParam } from '@/lib/proplus/schedule-nav-core';
 import { useTripStore } from '@/stores/trip-store';
 import { color, radius, spacing } from '@/theme/tokens';
 import { formatDisplayNumberText, formatHomeAmount } from '@/utils/format';
@@ -52,7 +57,13 @@ export default function ShoppingMapScreen() {
   const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
   const [locating, setLocating] = useState(false);
   const [onlyThisTrip, setOnlyThisTrip] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // 予定から開いた場所（`place`）。利用者が選び直した時は、そちらを優先する（`userSel`＝どの `place` の値の下での選びか＋選んだ場所）
+  const params = useLocalSearchParams<{ place?: string | string[] }>();
+  const gate = navGate(access, blockedReason);
+  const linkedPlace = gate.open ? parsePlaceParam(params.place, data.places, activeTrip ? activeTrip.id : null) : null;
+  const linkedPlaceId = linkedPlace ? linkedPlace.id : null;
+  const [userSel, setUserSel] = useState<{ forLinked: string | null; id: string | null } | null>(null);
+  const selectedId = userSel !== null && userSel.forLinked === linkedPlaceId ? userSel.id : linkedPlaceId;
   // 長押しで選んだ、まだ保存していない地点
   const [draft, setDraft] = useState<{ lat: number; lng: number } | null>(null);
   const editable = canEditProPlusData(access) && !blockedReason;
@@ -88,8 +99,20 @@ export default function ShoppingMapScreen() {
   const listY = useRef(0);
   const cardBox = useRef(new Map<string, { y: number; h: number }>());
   const viewport = useRef({ y: 0, h: 0 });
+  const listReady = useRef(false);
+  // 予定から開いた場所のカードまで、一覧と画面の大きさが分かった時に1回だけ送る（描き終わる順に依らないよう、3か所の onLayout から呼ぶ）
+  const revealedFor = useRef<string | null>(null);
+  function tryReveal() {
+    const id = linkedPlaceId;
+    if (id === null || revealedFor.current === id || !listReady.current || viewport.current.h <= 0 || !cardBox.current.has(id)) return;
+    revealedFor.current = id;
+    scrollToCard(id);
+  }
   function selectFromMap(id: string) {
-    setSelectedId(id);
+    setUserSel({ forLinked: linkedPlaceId, id });
+    scrollToCard(id);
+  }
+  function scrollToCard(id: string) {
     const box = cardBox.current.get(id);
     const { y: top, h: viewH } = viewport.current;
     if (!box || viewH <= 0) return;
@@ -103,7 +126,7 @@ export default function ShoppingMapScreen() {
   }
   // 選択が外れたピンだけを消す（別のピンを押した時に、新しい選択を消さないように）
   function deselectFromMap(id: string) {
-    setSelectedId((cur) => (cur === id ? null : cur));
+    if (selectedId === id) setUserSel({ forLinked: linkedPlaceId, id: null });
   }
 
   async function locate() {
@@ -134,7 +157,7 @@ export default function ShoppingMapScreen() {
       contentContainerStyle={pp.content}
       scrollEventThrottle={64}
       onScroll={(e) => { viewport.current.y = e.nativeEvent.contentOffset.y; }}
-      onLayout={(e) => { viewport.current.h = e.nativeEvent.layout.height; }}>
+      onLayout={(e) => { viewport.current.h = e.nativeEvent.layout.height; tryReveal(); }}>
       <AccessNotice access={access} blocked={blockedReason} />
       <MapCanvas
         pins={pins}
@@ -144,6 +167,7 @@ export default function ShoppingMapScreen() {
         onDeselect={deselectFromMap}
         onLongPress={editable ? setDraft : undefined}
         draftPin={draft ? { ...draft, title: t('proplus.map.draft.pin') } : null}
+        center={linkedPlace && hasCoordinate(linkedPlace) ? { lat: linkedPlace.lat, lng: linkedPlace.lng } : null}
       />
       {draft ? (
         <SectionCard>
@@ -173,9 +197,9 @@ export default function ShoppingMapScreen() {
           primary={editable ? { title: t('proplus.map.add'), onPress: () => router.push('/proplus/place-edit') } : undefined}
         />
       ) : (
-        <View style={styles.list} onLayout={(e) => { listY.current = e.nativeEvent.layout.y; }}>
+        <View style={styles.list} onLayout={(e) => { listY.current = e.nativeEvent.layout.y; listReady.current = true; tryReveal(); }}>
           {places.map((p) => (
-            <View key={p.id} onLayout={(e) => { cardBox.current.set(p.id, { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height }); }}>
+            <View key={p.id} onLayout={(e) => { cardBox.current.set(p.id, { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height }); tryReveal(); }}>
               <PlaceCard
                 place={p}
                 summary={summaries.get(p.id) ?? null}
