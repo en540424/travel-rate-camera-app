@@ -1669,6 +1669,8 @@ export const es: Record<MessageKey, DictValue> = {
   'fx.consent.accept': 'Acepto',
   'fx.consent.decline': 'No acepto',
   'fx.consent.periodic': 'Actualizar automáticamente de forma periódica (Pro+)',
+  'fx.consent.periodicTitle': 'Configurar las actualizaciones automáticas periódicas',
+  'fx.consent.periodicBody': 'Ya has dado tu consentimiento para la obtención automática del tipo de cambio. Aquí eliges si quieres usar las actualizaciones automáticas periódicas. La fuente y la información que se envía no cambian.',
   'fx.consent.saveFailed': 'No se pudo guardar tu consentimiento. Inténtalo de nuevo',
   'fx.consent.revokeFailed': 'No se pudo guardar la retirada. No se obtendrá el tipo de cambio mientras la app esté abierta. Inténtalo de nuevo',
   'fx.consent.periodicSaveFailed': 'No se pudo guardar el ajuste de actualización periódica',

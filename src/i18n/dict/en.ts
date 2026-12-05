@@ -1669,6 +1669,8 @@ export const en: Record<MessageKey, DictValue> = {
   'fx.consent.accept': 'I agree',
   'fx.consent.decline': 'I don’t agree',
   'fx.consent.periodic': 'Update automatically on a regular basis (Pro+)',
+  'fx.consent.periodicTitle': 'Set up regular automatic updates',
+  'fx.consent.periodicBody': 'You have already agreed to automatic exchange rate fetching. Here you choose whether to use regular automatic updates. The source and the information sent stay the same.',
   'fx.consent.saveFailed': 'Couldn’t save your consent. Please try again',
   'fx.consent.revokeFailed': 'Couldn’t save the withdrawal. Rates won’t be fetched while the app is open. Please try again',
   'fx.consent.periodicSaveFailed': 'Couldn’t save the regular update setting',

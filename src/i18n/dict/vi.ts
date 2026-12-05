@@ -1668,6 +1668,8 @@ export const vi: Record<MessageKey, DictValue> = {
   'fx.consent.accept': 'Đồng ý',
   'fx.consent.decline': 'Không đồng ý',
   'fx.consent.periodic': 'Tự động cập nhật định kỳ (Pro+)',
+  'fx.consent.periodicTitle': 'Thiết lập cập nhật tự động định kỳ',
+  'fx.consent.periodicBody': 'Bạn đã đồng ý việc tự động lấy tỷ giá. Tại đây, bạn chọn có dùng cập nhật tự động định kỳ hay không. Nguồn dữ liệu và thông tin được gửi đi vẫn như trước.',
   'fx.consent.saveFailed': 'Không thể lưu sự đồng ý. Vui lòng thử lại',
   'fx.consent.revokeFailed': 'Không thể lưu việc rút lại. Khi ứng dụng đang mở, sẽ không lấy tỷ giá. Vui lòng thử lại',
   'fx.consent.periodicSaveFailed': 'Không thể lưu thiết lập cập nhật định kỳ',

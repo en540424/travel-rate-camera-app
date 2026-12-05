@@ -69,7 +69,7 @@ test('3 periodic_write_failed の枝を src（コメント・試験を除く）�
 test('4 import の一覧：画面は hook・i18n・部品・表の値だけ（為替の核・DB・置き場・通信を取り込まない）。hook は為替の hook と画面の核だけ。核は react-native・expo を取り込まず、fx-storage-core は型だけ', () => {
   const SCREEN_OK = new Set(['expo-router', 'react', 'react-native', '@/components/themed-text', '@/hooks/use-fx-consent-screen', '@/hooks/use-fx-settings-screen', '@/i18n', '@/i18n/use-fx-line', '@/theme/tokens']);
   for (const rel of NEW_SCREENS) for (const { spec } of importsOf(strip(read(rel)))) ok(SCREEN_OK.has(spec), `${rel} の import ${spec}`);
-  const HOOK_OK = new Set(['react', 'react-native', '@/hooks/use-fx', '@/hooks/use-fx-actions', '@/lib/fx/fx-screen-core', '@/lib/fx/fx-settings-screen-core', '@/lib/fx/fx-trip-screen-core']);
+  const HOOK_OK = new Set(['react', 'react-native', '@/hooks/use-fx', '@/hooks/use-fx-actions', '@/hooks/use-trips', '@/lib/fx/fx-screen-core', '@/lib/fx/fx-settings-screen-core', '@/lib/fx/fx-trip-screen-core']);
   for (const rel of NEW_HOOKS) for (const { spec } of importsOf(strip(read(rel)))) ok(HOOK_OK.has(spec), `${rel} の import ${spec}`);
   const CORE_OK = {
     'lib/fx/fx-settings-screen-core.ts': new Set(['../plan-tier-core', './fx-screen-core', './fx-storage-core', './fx-trip-screen-core']),

@@ -1666,6 +1666,8 @@ export const pt: Record<MessageKey, DictValue> = {
   'fx.consent.accept': 'Concordo',
   'fx.consent.decline': 'Não concordo',
   'fx.consent.periodic': 'Atualizar automaticamente de forma periódica (Pro+)',
+  'fx.consent.periodicTitle': 'Configurar as atualizações automáticas periódicas',
+  'fx.consent.periodicBody': 'Você já deu o consentimento para a obtenção automática da taxa de câmbio. Aqui você escolhe se quer usar as atualizações automáticas periódicas. A fonte e as informações enviadas continuam as mesmas.',
   'fx.consent.saveFailed': 'Não foi possível salvar o consentimento. Tente novamente',
   'fx.consent.revokeFailed': 'Não foi possível salvar a retirada. A taxa não será obtida enquanto o app estiver aberto. Tente novamente',
   'fx.consent.periodicSaveFailed': 'Não foi possível salvar a configuração de atualização periódica',

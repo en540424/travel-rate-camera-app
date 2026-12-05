@@ -8,6 +8,9 @@
  * - 取り消しが書けなかった時（`none_until_restart`）は `fx.consent.revokeFailed`（「このアプリを開いている間は取得しません」を含む）を出し、画面の同意の状態は読み直した結果（このアプリが動いている間は同意なし）
  * - 保存してある定期更新の値が無い・読めない（`null`。両者は区別できない）時は、値を出さず操作もさせず、「設定されていません」と「定期更新を設定する」（同意の画面へ進むだけ。`openPeriodicSetup`）を出す
  * - **最後の書き込みの文は、読み直した状態と食い違ったら消す**（`isSettingsNoticeStale`。取り消しの失敗の文は、同意し直したら消える・定期更新の失敗の文は、値が変わったら消える。W-10c 検品・中-2・小-3）
+ * - **読めない時は文を消さない**（置き場が読めない＝「同意なし」と丸めて、定期更新の失敗の文などを消さない。W-10c 検品・小-A）
+ * - **取り消しの保存に失敗した文を出している間は、「同意を取り消す」を出し直す**（文が「もう一度お試しください」と言うので、試す操作を出す。文言は変えない＝H-4。W-10c 検品・小-E）
+ * - 「次の自動更新」は使用中の旅行が自動の時だけ（定期更新が実際に動く条件。W-10c 検品・小-B）
  * - 読みは**世代つき**：新しい読みを始めたら、古い読みの結果は捨てる（W-10c 検品・小-2）
  * - 画面が閉じた後は state を書かない
  */
@@ -16,6 +19,7 @@ import { Platform } from 'react-native';
 
 import { useFx } from '@/hooks/use-fx';
 import { useFxActions } from '@/hooks/use-fx-actions';
+import { useTrips } from '@/hooks/use-trips';
 import { consentStateOf, deviceOf, type FxConsentState, type FxSnapshotInfo } from '@/lib/fx/fx-screen-core';
 import {
   describeSettingsScreen,
@@ -51,17 +55,20 @@ export type FxSettingsScreen = {
 type SettingsStored = {
   loaded: boolean;
   consent: FxConsentState;
+  /** 置き場が読めなかった（`consent` は「同意なし」へ丸めてあるので、別に持つ） */
+  consentUnreadable: boolean;
   periodicUpdate: boolean | null;
   state: FxScreenStoredState;
   snapshot: FxSnapshotInfo | null;
 };
-const INITIAL: SettingsStored = { loaded: false, consent: 'none', periodicUpdate: null, state: null, snapshot: null };
+const INITIAL: SettingsStored = { loaded: false, consent: 'none', consentUnreadable: false, periodicUpdate: null, state: null, snapshot: null };
 type SettingsNotice = { lines: FxText[]; failure: boolean; base: FxSettingsNoticeBase | null };
 const NO_NOTICE: SettingsNotice = { lines: [], failure: false, base: null };
 
 export function useFxSettingsScreen(): FxSettingsScreen {
   const actions = useFxActions();
   const fx = useFx();
+  const { activeTrip } = useTrips();
   const enabled = actions.canShowFxUi();
   const device = deviceOf(Platform.OS, __DEV__);
   const [stored, setStored] = useState<SettingsStored>(INITIAL);
@@ -95,6 +102,7 @@ export function useFxSettingsScreen(): FxSettingsScreen {
       setStored({
         loaded: true,
         consent: consentStateOf(view.consent),
+        consentUnreadable: view.consent === 'unreadable',
         periodicUpdate: view.periodicUpdate,
         state: view.state,
         snapshot: view.snapshot === null ? null : { provider: view.snapshot.provider, fetchedAt: view.snapshot.fetchedAt, receivedAt: view.snapshot.receivedAt },
@@ -109,6 +117,12 @@ export function useFxSettingsScreen(): FxSettingsScreen {
     void reload();
   }, [enabled, reload]);
 
+  // 取り消しの失敗の文を、読み直した状態と食い違わずに出している間だけ、取り消しの操作を出し直す（文は「もう一度お試しください」）
+  const revokeRetry =
+    notice.base !== null &&
+    notice.base.kind === 'revoke' &&
+    notice.base.failure &&
+    !isSettingsNoticeStale(notice.base, { consent: stored.consent, periodicUpdate: stored.periodicUpdate, periodicControl: 'none', consentUnreadable: stored.consentUnreadable });
   const view = describeSettingsScreen({
     enabled,
     loaded: enabled && stored.loaded,
@@ -119,6 +133,8 @@ export function useFxSettingsScreen(): FxSettingsScreen {
     state: stored.state,
     snapshot: stored.snapshot,
     now: new Date(),
+    activeTrip,
+    revokeRetry,
   });
   // 最新の見え方は、描画の後（commit 後）に差し替える（押した時に見る。描画の最中に ref を書かない）
   useEffect(() => {
@@ -127,7 +143,14 @@ export function useFxSettingsScreen(): FxSettingsScreen {
   });
 
   // 最後の書き込みの文が、読み直した状態と食い違ったら出さない
-  const noticeStale = notice.base !== null && isSettingsNoticeStale(notice.base, { consent: stored.consent, periodicUpdate: stored.periodicUpdate, periodicControl: view.periodic.control });
+  const noticeStale =
+    notice.base !== null &&
+    isSettingsNoticeStale(notice.base, {
+      consent: stored.consent,
+      periodicUpdate: stored.periodicUpdate,
+      periodicControl: view.periodic.control,
+      consentUnreadable: stored.consentUnreadable,
+    });
 
   /** 設定の書き込み1回。結果の文を出し、結果に関わらず読み直す */
   async function runWrite(kind: 'revoke' | 'periodic', write: () => Promise<FxSettingsWriteOutcome>): Promise<'done' | 'failed'> {
@@ -161,8 +184,9 @@ export function useFxSettingsScreen(): FxSettingsScreen {
     if (busyRef.current || !a.canShowFxUi() || v === null || !v.available || !v.autoFetch.shown || !v.autoFetch.enabled) return 'blocked';
     // on にする操作は同意を書かない：同意の画面へ進むだけ（同意は「同意する」だけが書く）
     if (next) return 'consent';
-    // 同意が無い時の off は何も書かない（取り消す物が無い。画面からは届かないが、押した時の門として持つ）
-    if (!v.autoFetch.on) return 'blocked';
+    // 同意が無い時の off は何も書かない（取り消す物が無い。画面からは届かないが、押した時の門として持つ）。
+    // 例外：取り消しの失敗の文を出している間は、取り消しの操作（`revoke.shown`）を出し直しているので、もう一度書ける（小-E）
+    if (!v.autoFetch.on && !v.revoke.shown) return 'blocked';
     return runWrite('revoke', () => a.revokeConsent());
   }
 

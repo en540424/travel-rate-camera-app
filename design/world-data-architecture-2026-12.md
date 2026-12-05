@@ -872,6 +872,8 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 | `fx.consent.accept` | 同意する |
 | `fx.consent.decline` | 同意しない |
 | `fx.consent.periodic` | 自動で定期的に更新する（Pro+） |
+| `fx.consent.periodicTitle` | 定期的な自動更新の設定（同意済みで定期更新が未設定の Pro+ の画面の題。W-10c 検品・小-D。13言語・AI の下書き） |
+| `fx.consent.periodicBody` | 為替レートの自動取得には、すでに同意いただいています。ここでは、定期的な自動更新を使うかどうかを選びます。取得先や送る情報は、これまでと変わりません。（同上。H-2・AI の案） |
 | `fx.consent.saveFailed` | 同意を保存できませんでした。もう一度お試しください |
 | `fx.consent.revokeFailed` | 取り消しを保存できませんでした。このアプリを開いている間は取得しません。もう一度お試しください |
 | `fx.consent.periodicSaveFailed` | 定期的な更新の設定を保存できませんでした |
@@ -883,7 +885,7 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 | `fx.settings.periodicUnset` | 定期的な自動更新は設定されていません。（Pro+ で同意があり、保存してある定期更新の値が無い・読めない時。**前の版は「…設定を読み込めませんでした。」**。W-10c 検品・中-6：**「無い」と「読めない」を区別できない**ので、行動につながる「設定されていません」へ。H-2・AI の案）|
 | `fx.settings.periodicSetup` | 定期更新を設定する（上の文の下のボタン。押すと同意の画面へ進む。**W-10c 検品・中-6 で新設**。13言語。H-2・AI の案）|
 | `fx.settings.lastFetch` | 最後の取得：{time} |
-| `fx.settings.nextAuto` | 次の自動更新：{time}以降（**目安**：最後の成功から12時間後。過ぎた時刻・定期更新が off の時は出さない。W-10c 検品・小-6。`{time}` が文の途中に入る9言語（en・es・fr・de・pt・it・id・vi・th）は、「…：{time} 以降」と文の終わりに寄せた言い回しに直した〈小-5・H-X08〉）|
+| `fx.settings.nextAuto` | 次の自動更新：{time}以降（**目安**：最後の成功から12時間後。過ぎた時刻・定期更新が off の時・**使用中の旅行が自動でない時**は出さない〈定期更新は自動の旅行でだけ通信する。確認の検品・小-B〉。W-10c 検品・小-6。`{time}` が文の途中に入る9言語（en・es・fr・de・pt・it・id・vi・th）は、「…：{time} 以降」と文の終わりに寄せた言い回しに直した〈小-5・H-X08〉）|
 | `fx.settings.provider` | 取得元：{provider} |
 | `fx.settings.status.ok` | 取得できています |
 | `fx.settings.status.failed` | 前回の取得に失敗しました |
@@ -1213,7 +1215,7 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 - **同意への道**（`rate-setup.tsx`）：「同意が要る」の行（`fx.switch.needsConsent`）と、同意が要る時の Alert に「同意の画面を開く」（`fx.consent.open`）を足した（行き止まりの解消）。同意の画面から戻った時に `reloadStored()` で同意と保存済みの値を読み直す（開いた最初のフォーカスでは読まない＝読みが重ならない）。為替の設定の画面も、戻った時に `reload()` で読み直す。
 - `_layout.tsx` に `fx-settings`・`fx-consent`（modal）を登録。
 - `utils/instant-text-core.ts`（`formatInstantText`：今日・昨日・それ以前の月日＋端末の書き方の時刻）と `i18n/use-fx-line.ts`（`{time}` を端末の書き方で差し込む）。`i18n/fx-text.ts` の `fxTextToString` に省略可の `formatInstant` を足した。
-- **辞書**：新しいキー 34 × 13 言語（検品の対応で `fx.settings.periodicSetup` を1つ足した）（`fx.consent.*`・`fx.settings.*`・`fx.notice.noAdvice`・`fx.result.needsPlan`・`fx.result.applyFailed`・`fx.refetch.waitGeneric`・`fx.switch.toAutoStale` ほか）。既存の値を変えたのは小-2 の3キー（`fx.refetch.button`・`fx.refetch.wait`・`fx.result.noUpdate`）だけ（設計 (4) の案へ合わせた。13言語）。`FX_SETTINGS_SCREEN_KEYS` は30キー（画面が出しうるキーの全数を試験で確かめて固定）。
+- **辞書**：新しいキー 36 × 13 言語（検品の対応で `fx.settings.periodicSetup`、確認の検品の対応で `fx.consent.periodicTitle`・`fx.consent.periodicBody` を足した）（`fx.consent.*`・`fx.settings.*`・`fx.notice.noAdvice`・`fx.result.needsPlan`・`fx.result.applyFailed`・`fx.refetch.waitGeneric`・`fx.switch.toAutoStale` ほか）。既存の値を変えたのは小-2 の3キー（`fx.refetch.button`・`fx.refetch.wait`・`fx.result.noUpdate`）だけ（設計 (4) の案へ合わせた。13言語）。`FX_SETTINGS_SCREEN_KEYS` は32キー（画面が出しうるキーの全数を試験で確かめて固定）。
 
 **2. 線ごとの対応（前回の検品・設計の約束）**
 
@@ -1225,7 +1227,7 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 | `saveConsent` は「同意する」からだけ | 呼び出し元は `accept()` の1か所。設定の画面の「on」は同意の画面へ進むだけ。読んだ設定を書き戻さない | 静的な試験・S |
 | スナップショットの値で換算しない | 2画面とも `.rates`・`pairFromSnapshot` を使わない（静的な試験）。換算は既存どおり `useResolvedTripRate` | `fx-static-w10c.test.mjs` |
 | `fx.staleNotice.futureFetched` × 13 | 13言語に入っている。設計の古い行（867 行目の「W-10c が入れる」）を直した | check-dict |
-| `periodicUpdate === null` | 設定の画面：値を隠しスイッチを出さず、「設定されていません」（`fx.settings.periodicUnset`）と「定期更新を設定する」（`fx.settings.periodicSetup`）を出す（Pro+ で同意があり、入口が出ている時）。ボタンは**同意の画面へ進むだけ**で書かない。同意の画面は、同意済みでも「定期更新が未設定の Pro+」には説明と選び（既定オン）を見せ、「同意する」が同意と定期更新を1回で書く（`saveConsent` を呼ぶのは `accept()` の1か所のまま）。**H-2・AI の案** | S・C・`use-fx-w10c-review.test.mjs` |
+| `periodicUpdate === null` | 設定の画面：値を隠しスイッチを出さず、「設定されていません」（`fx.settings.periodicUnset`）と「定期更新を設定する」（`fx.settings.periodicSetup`）を出す（Pro+ で同意があり、入口が出ている時）。ボタンは**同意の画面へ進むだけ**で書かない。同意の画面は、同意済みで「定期更新が未設定の Pro+」には、**同意の画面をそのまま見せず**「定期更新の設定」の形（題 `fx.consent.periodicTitle`・説明 `fx.consent.periodicBody`・選び〈既定オン〉・「定期更新を設定する」と「キャンセル」）にし、押すと同意と定期更新を1回で書く（`saveConsent` を呼ぶのは `accept()` の1か所のまま。小-D）。**H-2・AI の案** | S・C・`use-fx-w10c-review.test.mjs` |
 | `consentAfter: 'none_until_restart'` | `fx.consent.revokeFailed`：「このアプリを開いている間は取得しません」（取り消しの保存が失敗しても、このアプリを閉じるまでは通信しない実態に合わせた文）。**文言は Human 待ち（H-4）** | `fx-settings-screen-core.test.mjs`・S |
 | 同意の「保存できませんでした」の後にもう一度出せる | 失敗しても画面は閉じない・ボタンは押し直せる（書き込み中だけ `disabled`） | C |
 | `periodic_write_failed` の扱いを外す | 外した（設計 970 行目の古い文は 1054 行目に合わせて直した）。静的な試験で、どの画面・hook にも出ない事を固定 | 静的な試験 |
@@ -1250,7 +1252,7 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 
 1. **無料版で同意だけが残っている人**（Pro だった時に同意した）は、為替の設定の画面の入口が無いので**同意を取り消せない**。入口の門を `canShowFxUi()`（無料版は偽）に揃えたため（無料版で今までと見える物を変えない線が先）。通信は起きない（無料版は取得しない）。
 2. **為替の設定の画面に「再取得」を置かない**（再取得は `rate-setup` の自動の旅行だけ）。核が返す `fx.settings.freeGuide`・`fx.settings.planDropped` の文は、入口の門が偽の時は画面ごと出ないので**今の画面からは届かない**。辞書には入れた（13言語・将来の入口用）。
-3. **Pro で同意した後に Pro+ になった人**（`periodicUpdate` が null）：最初の版は、設定の画面で定期更新を切り替えられず「設定を読み込めませんでした」と出し、同意を取り消して同意し直すしか道が無かった。→ **検品・中-6 で、「設定されていません」の文と「定期更新を設定する」のボタン（同意の画面へ進む）に直した**（上の表）。**AI の案で実装・Human の確認待ち（H-2）**。**「保存してある値が無い」と「保存してあるが読めない」は区別できない**（`readView().periodicUpdate` は両方とも null。区別するには `readView` の戻り値を変える設計の変更が要るので、しなかった）。読めない時も「設定されていません」と出て、「設定する」を押して同意すれば値が書き直される（害は小さい）。
+3. **Pro で同意した後に Pro+ になった人**（`periodicUpdate` が null）：最初の版は、設定の画面で定期更新を切り替えられず「設定を読み込めませんでした」と出し、同意を取り消して同意し直すしか道が無かった。→ **検品・中-6 で、「設定されていません」の文と「定期更新を設定する」のボタン（同意の画面へ進む）に直した**（上の表）。**AI の案で実装・Human の確認待ち（H-2）**。**「保存してある値が無い」と「保存してあるが読めない」は区別できない**（`readView().periodicUpdate` は両方とも null。区別するには `readView` の戻り値を変える設計の変更が要るので、しなかった）。読めない時も「設定されていません」と出て、「設定する」を押して同意すれば値が書き直される（害は小さい）。**同意の画面は、同意済みの人にそのまま見せない**（「同意しない」を押しても同意は残るので紛らわしい）：「定期更新の設定」の題・説明・「キャンセル」「定期更新を設定する」の形にした（確認の検品・小-D。下の 7-5）。
 4. **用途の注意（使い方の限り）`fx.notice.noAdvice`（「税務・会計・投資の判断には使用しないでください。」）は、仕様にある文を案のまま実装した**（出所：GX-14 調査 §6-2「アプリが出すべき注意の案」案2・設計 §4-10〈726 行目〉）。(4) のキー表から漏れていたので、表に補った（設計側の抜け）。**文言・置き場所の確定は Human（HX-3）・法務の確認が要る**。同意の画面と設定の画面に、参考値・使い道の次に出す。
 5. 前回の値の注（`lastFailure`・`fx.provenance.previousValue`）は W-10c でも配線していない（為替の設定の画面は出所の行を持たない）。
 6. 静的な規則を足した：`use-fx-consent-screen`・`use-fx-settings-screen` を取り込めるのはそれぞれ `app/fx-consent`・`app/fx-settings` だけ（`fx-static-kit.test.mjs` の `GUARDS`・`SCREEN_HOOKS`）。設定のタブは `useFxActions().canShowFxUi()` だけを使う。`locale-date-g6.test.mjs` の `locale-date-core` を取り込める所に `utils/instant-text-core.ts` を足した（日時の書き方を端末の書き方にそろえるため）。
@@ -1260,16 +1262,16 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 **5. Human が決める事（W-10c）**
 
 - **H-1** 無料版で同意だけが残っている人に、取り消しの入口を出すか（上の 4 の 1）。
-- **H-2** Pro で同意した後に Pro+ になった人が、同意し直さずに定期更新を選べるようにするか（上の 4 の 3）。→ **AI の案で実装・Human の確認待ち**：「設定されていません」＋「定期更新を設定する」（同意の画面で既定オンを見せ、「同意する」で書く）。スイッチを直に出す案・同意の画面を介さず設定の画面で書く案は採らなかった（`saveConsent` は同意の画面の1か所だけ、の線を守るため）。
+- **H-2** Pro で同意した後に Pro+ になった人が、同意し直さずに定期更新を選べるようにするか（上の 4 の 3）。→ **AI の案で実装・Human の確認待ち**：「設定されていません」＋「定期更新を設定する」（同意の画面で既定オンを見せ、「同意する」で書く）。スイッチを直に出す案・同意の画面を介さず設定の画面で書く案は採らなかった（`saveConsent` は同意の画面の1か所だけ、の線を守るため）。**同意済みの人の同意の画面の形**（確認の検品・小-D）も AI の案：「同意しない」の代わりに「キャンセル」（書かない・同意は残る）・「同意する」の代わりに「定期更新を設定する」（同意の日時も書き直す）・題と説明は「定期更新の設定」。Human が決める点：(a)「キャンセル」で同意が残る事の見せ方、(b) 同意の日時を書き直してよいか、(c) 保存に失敗した時の文が同意の画面と同じ（「同意を保存できませんでした」）でよいか。
 - **H-3** 用途の注意（使い方の限り）`fx.notice.noAdvice` の文言と置き場所の確定（HX-3・法務・表示。仕様の文を案のまま実装済み）。参考値・帰属・使い道の文言そのものの法務の確認（設計 960 行目の「W-10c」の約束）。
-- **H-4** `fx.consent.revokeFailed` の文言（「このアプリを開いている間は取得しません」を入れた案）。設計 1104 行目の Human 待ちのまま、案を実装した。**検品の観察 7-3**：「このアプリを開いている間」は、利用者が閉じた時だけでなく **OS がアプリを終了させた時にも終わる**（その後の起動で、保存できていない取り消しは同意が戻っている）。「閉じるまで」と同じく起動で終わる事の言い方であり、実態と食い違わないが、Human が文言を決める時の材料として記す。
-- **H-X08** 新しい34キー＋3キーの13言語の訳の母語の確認（特に th・vi・id・pt・de・fr の複数形と言い回し）。検品の対応で書き直した物：`fx.consent.body`（中-5 c）・`fx.attribution.ecb`（中-5 b）・`fx.settings.periodicUnset`・`fx.settings.periodicSetup`（中-6）・`{time}` を文の終わりに寄せた `fx.settings.nextAuto`・`fx.refetch.wait`（小-5。9言語）。**AI の下書き**で、母語の確認と法務の確認が要る。
+- **H-4** `fx.consent.revokeFailed` の文言（「このアプリを開いている間は取得しません」を入れた案）。設計 1104 行目の Human 待ちのまま、案を実装した。**検品の観察 7-3**：「このアプリを開いている間」は、利用者が閉じた時だけでなく **OS がアプリを終了させた時にも終わる**（その後の起動で、保存できていない取り消しは同意が戻っている）。「閉じるまで」と同じく起動で終わる事の言い方であり、実態と食い違わないが、Human が文言を決める時の材料として記す。**取り消しの保存に失敗した後の画面**（確認の検品・小-E）：文は「…もう一度お試しください」と言うので、文を出している間は「同意を取り消す」を出し直す（押すと取り消しをもう一度書く。書けたら文もボタンも消える）。**文言は変えていない**（H-4 は Human 待ちのまま）。
+- **H-X08** 新しい36キー＋3キーの13言語の訳の母語の確認（確認の検品の対応で足した `fx.consent.periodicTitle`・`fx.consent.periodicBody` を含む）（特に th・vi・id・pt・de・fr の複数形と言い回し）。検品の対応で書き直した物：`fx.consent.body`（中-5 c）・`fx.attribution.ecb`（中-5 b）・`fx.settings.periodicUnset`・`fx.settings.periodicSetup`（中-6）・`{time}` を文の終わりに寄せた `fx.settings.nextAuto`・`fx.refetch.wait`（小-5。9言語）。**AI の下書き**で、母語の確認と法務の確認が要る。
 - 同意の画面を modal にした（`rate-setup`（これも modal）の上から push）。iOS の見え方（modal の上の modal）の確認。
 - 中継の URL（HX-2）を確定して Build に入れる時期（入れるまで本番の画面は変わらない。W-10c も、入口が出ない時の見える物・保存・通信は今と同じ）。
 
 **6. 範囲と数**
 
-- 試験：`use-fx-w10c.test.mjs`（38：同意の画面・設定の画面・`rate-setup` の同意への道・小の直し）・`use-fx-w10c-review.test.mjs`（25：検品への対応）・`fx-settings-screen-core.test.mjs`（27）・`fx-static-w10c.test.mjs`（8）・`settings-tab-equivalence-w10c.test.mjs`（3：同値〈216 組〉・感度・`useTrips()` の数）。変異検査 `scripts/fx-w10c-mutation-check.mjs`（提出時 95 件→検品の対応後 148 件。`--check`：壊れ 0。等しい変異と見て入れなかった物はファイルの冒頭に理由つきで書いた）。**W-10c 提出時（d3dee1b）の最終の検査**：全体の試験 3,932（pass 3,931・fail 0・todo 1＝`gx08b-names.test.mjs` の言語名（U5）の元からの todo）・`npx tsc --noEmit` エラー 0・`npx expo lint` 19 problems（基準と同じ）・`check-dict` 13言語 exit 0・`check-glossary`（用語表のある9言語）exit 0。W-10c の変異検査は 95 件の `from` が全て1回ずつ（`--check`）。**番号を指定して23件を流し、全て止まった**（後から足した「使い道を落とす」2件〈K21・K22＝94・95番〉も番号指定で流し、止まった）（最初の1件はすり抜けたが、`enabled` の守りが `reload` の門と重なる等しい変異だったので、両方を外す版に変えて止まる事を確かめた）。残りは親が全件を流す。直した既存の道具は `fx-w10b-mutation-check.mjs` の9件（H05・H28・X01・W06・W07・W24・T41・P24・P25）と `fx-w10-mutation-check.mjs` の1件（74）を番号指定で流し、止まる事を確かめた。
+- 試験：`use-fx-w10c.test.mjs`（38：同意の画面・設定の画面・`rate-setup` の同意への道・小の直し）・`use-fx-w10c-review.test.mjs`（29：検品への対応）・`fx-settings-screen-core.test.mjs`（28）・`fx-static-w10c.test.mjs`（8）・`settings-tab-equivalence-w10c.test.mjs`（3：同値〈216 組〉・感度・`useTrips()` の数）。変異検査 `scripts/fx-w10c-mutation-check.mjs`（提出時 95 件→検品の対応後 148 件→確認の検品の対応後 169 件。`--check`：壊れ 0。等しい変異と見て入れなかった物はファイルの冒頭に理由つきで書いた）。**W-10c 提出時（d3dee1b）の最終の検査**：全体の試験 3,932（pass 3,931・fail 0・todo 1＝`gx08b-names.test.mjs` の言語名（U5）の元からの todo）・`npx tsc --noEmit` エラー 0・`npx expo lint` 19 problems（基準と同じ）・`check-dict` 13言語 exit 0・`check-glossary`（用語表のある9言語）exit 0。W-10c の変異検査は 95 件の `from` が全て1回ずつ（`--check`）。**番号を指定して23件を流し、全て止まった**（後から足した「使い道を落とす」2件〈K21・K22＝94・95番〉も番号指定で流し、止まった）（最初の1件はすり抜けたが、`enabled` の守りが `reload` の門と重なる等しい変異だったので、両方を外す版に変えて止まる事を確かめた）。残りは親が全件を流す。直した既存の道具は `fx-w10b-mutation-check.mjs` の9件（H05・H28・X01・W06・W07・W24・T41・P24・P25）と `fx-w10-mutation-check.mjs` の1件（74）を番号指定で流し、止まる事を確かめた。
 - **確かめていない範囲**：実機（iOS・Android）の表示・modal の上の modal・日本語以外の言語の見え方（文字切れ）・実際の中継との通信（URL が空）・端末の置き場（`expo-sqlite/kv-store`）の実機の挙動・VoiceOver／TalkBack。偽の React・偽の部品での動作であり、実機の描画の確認ではない。
 
 ### 4-14 (14) 続き　独立検品（d3dee1b・重大0・中6・小8・観察5）への対応
@@ -1291,7 +1293,7 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 | 小-3 定期更新の失敗の文が値の変更後も残る | 中-2 と同じ仕組みで消す | 小-3 |
 | 小-4 同意なしの `toggleAutoFetch(false)` が取り消しを書く | 「自動で取得する」がオンでない時は `blocked`（何も書かない） | 小-4・S13 |
 | 小-5 `{time}` に「今日 15:10」の形を文の途中へ入れる | **文の途中に `{time}` が来る9言語**（en・es・fr・de・pt・it・id・vi・th。ja・ko・zh は文頭か「：」の後で自然）の `fx.refetch.wait`・`fx.settings.nextAuto` を「…：{time} 以降」の形（「：」の後）に書き直した。**AI の下書き。母語の確認は H-X08** | 辞書の試験・D11・D12 |
-| 小-6 「次の自動更新」が失敗の後にしか出ない・過ぎた時刻も出る | 核 `nextPeriodicAttemptAtMs`（`fx-schedule-core.ts`）：最後の成功＋12時間・失敗の後は次の試みの時刻（時計が戻った跡の間隔は使わない）。**今より後の時刻だけ**を、定期更新が on の時に出す。**目安**（設計 §4-3 の行）で、アプリを開いている間の約束ではない | 核の試験・K33〜K35・K39 |
+| 小-6 「次の自動更新」が失敗の後にしか出ない・過ぎた時刻も出る | 核 `nextPeriodicAttemptAtMs`（`fx-schedule-core.ts`）：最後の成功＋12時間・失敗の後は次の試みの時刻（時計が戻った跡の間隔は使わない）。**今より後の時刻だけ**を、定期更新が on で**使用中の旅行が自動の時**に出す（確認の検品・小-B）。**目安**（設計 §4-3 の行）で、アプリを開いている間の約束ではない。時計が戻った跡がある時は「早くてもこの時刻」で、実際はもっと後になる事がある（観察-3） | 核の試験・K33〜K35・K39 |
 | 小-7 書類のずれ | #157 ①（出典・説明の文）・#162 の数・この節の数（同値の試験は3本）を直した | docs を読む試験 |
 | 小-8 定期更新の `not_allowed` に「自動取得は Pro 以上」が出る | 「定期的な自動更新は Pro+ で使えます」（`fx.settings.periodicProPlusOnly`）を出す | 小-8・K36 |
 
@@ -1311,6 +1313,30 @@ export function createFxSource(kind: FxSourceKind): FxSource; // kind は src/co
 
 - 試験：`use-fx-w10c.test.mjs`（38）・`use-fx-w10c-review.test.mjs`（25・新設）・`fx-settings-screen-core.test.mjs`（27）・`fx-static-w10c.test.mjs`（8）・`settings-tab-equivalence-w10c.test.mjs`（3）・`fx-static-w10b.test.mjs`（11）。hooks・lib/fx・i18n の全 1,000 本（pass 999・fail 0・todo 1＝元からの言語名 U5）。
 - 変異検査 `scripts/fx-w10c-mutation-check.mjs`：**148 件**（`--check`：壊れ 0）。この対応で、壊れた10件の `from` を直し、53件を足した（96〜148）。**番号を指定して流した66件は全て止まった**（直した10件＋20・38・56＝13件、足した 96〜148 の53件）。流して「すり抜け」になった1件（旧 C16＝hook の `accept` が `v.show` を見ない）は等しい変異（上）なので外した。それ以外の旧い82件は今回流していない（親が全件を流す）。
+
+**7-5. 確認の検品（b40ec7f・基点 d3dee1b。重大0・中1・小6・観察7）への対応**
+
+| 項目 | 直し方 | 試験・変異 |
+|---|---|---|
+| 中-A 旧い道具3本の `from` が6件壊れた | `fx-w10b` の A01〜A03 は `canShowFxEntry()` の式（`deps.available() && isTierAtLeast(deps.tier, 'pro') && …`）へ、`fx-w10a2` の H01・H02 は `useFxActions` の側だけに当たる `from`（`const tier …` の次の `const { confirmTripAutoRate } = useTrips();` まで含める）へ、`fx-w10` の #75 は今の `USE_FX_ACTIONS_NAMES`（`['useFxActions', 'useFxEntryVisible']`）へ当て直した。**4つの道具の `--check` は壊れ 0**（w10・104／w10a2・85／w10b・185／w10c・169。ほかの w09・150／w10a3・94 も壊れ 0）。この6件を番号指定で1つずつ流し、**全て止まった** | w10b #58〜#60・w10a2 #72・#73・w10 #75 |
+| 小-A 置き場が読めない時、定期更新の失敗の文が消える | 読んだ「同意」が `unreadable` だった事を別に控え（`consentUnreadable`）、`isSettingsNoticeStale` は読めない時はどの文も消さない（d3dee1b の振る舞いへ戻した）。読めて「同意なし」と分かれば、従来どおり消える | 核の試験・画面の試験（小-A）・K49・S17 |
+| 小-B 「次の自動更新」が自動の旅行の無い人にも出る | 核 `describeSettingsScreen` が使用中の旅行（`activeTrip`）を受け、`resolveTripRate(…).mode === 'auto'` の時だけ出す（`shouldFetch` の `activeTripAuto` と同じ判定）。設定の画面の hook が `useTrips()` の `activeTrip` を渡す（設定**タブ**は `useTrips()` を増やさない：小-1 は別の話） | 核の試験・画面の試験（小-B）・K47・K48・S16 |
+| 小-C 試験の穴2件 | (1) ja 以外の ECB の出典の文：13言語それぞれで、略称（ECB・BCE・EZB）が3回出る事（出典の名前・「ECB の参照レートをもとに計算した」旨・「ECB のウェブサイトで無料で入手できる」旨）を確かめる。前の短い形は全言語で1回だけ（d3dee1b で確認）なので、戻すと落ちる。(2) 「定期更新を設定する」の門：書き込み（取り消し）の最中は `blocked` になる事を、hook を直に呼ぶ試験で確かめる | 核の試験・画面の試験（小-C）・D17〜D19・S15 |
+| 小-D H-2 の同意の画面が、同意済みの人に同意の画面をそのまま見せる | **同意済みで定期更新だけが未設定の Pro+ には、同意の画面をそのまま見せない**：題 `fx.consent.periodicTitle`（「定期的な自動更新の設定」）・説明 `fx.consent.periodicBody`（「…すでに同意いただいています。ここでは、定期的な自動更新を使うかどうかを選びます。取得先や送る情報は、これまでと変わりません。」）・選び（既定のオン）・ボタンは「定期更新を設定する」（`fx.settings.periodicSetup`）と「キャンセル」（共通の `common.cancel`）。「同意しない」「同意する」・取得先と送る情報の説明（`fx.consent.body`）・出典は出さない。書くのは `accept()` の1か所のまま（`saveConsent`）。**AI の案・Human の確認待ち（H-2）。次の3点を Human が決める材料として記す**：(a)「キャンセル」は何も書かない（同意は残る）。同意を取り消す入口は設定の画面の「同意を取り消す」だけ。(b)「定期更新を設定する」は `saveConsent` を呼ぶので、**同意の日時（`acceptedAt`）も書き直す**（定期更新の値だけを書く別の道は作らなかった＝書く道を増やさないため）。(c) 保存に失敗した時の文は、同意の画面と同じ「同意を保存できませんでした。もう一度お試しください」（同意は既にあるので、言い方が合わない場合がある）。新しいキー2つ（13言語・AI の下書き） | 核の試験・画面の試験（中-6 H-2）・K41〜K46・D15・D16 |
+| 小-E 取り消しの失敗の後の文は「もう一度お試しください」なのに押せる物が0個 | 取り消しの保存に失敗した文（`fx.consent.revokeFailed`）を出している間（読み直した状態と食い違わない間）は、「同意を取り消す」を出し直す（`revokeRetry`）。押すと取り消しをもう一度書き、書けたら文もボタンも消える。書けない間は文もボタンも残る。**文言は変えない（H-4）**。同意が無い時の off が何も書かない規則（小-4）は変えていない（出し直している間だけの例外） | 画面の試験（小-E）・K50・S18〜S20 |
+| 小-F 書類のずれ | 道具の冒頭の「96〜149」→「96〜148」。TEST_CHECKLIST #155・#162 の変異の道具の記述を、今の実態（4つの道具の `--check` が壊れ 0・この対応で6件を直した）へ。`nextPeriodicAttemptAtMs` の説明と試験の題に範囲を添えた（観察-3） | docs を読む試験 |
+
+**観察7件の扱い**
+
+- 観察-1（新しい読みが投げた時、古い正しい読みも捨てる）：**直さない**。本物の `readView()` は4つの読みに `catch` があり投げない（`fx-actions-core.ts`）ので、今の部品では届かない。
+- 観察-2（一度消えた定期更新の失敗の文が、値が元へ戻るとまた出る）：**直さない**。値が、この画面の書き込み以外で2回変わる道は今は無い（届かない）。
+- 観察-3（`nextPeriodicAttemptAtMs` は時計が戻った跡がある時は `shouldFetch` と合わない）：**範囲を書いた**（説明・試験の題に「時計が戻った跡が無い範囲」「目安は早くてもこの時刻」）。文は「…以降」なので嘘にならない。
+- 観察-4（`fx.consent.body` を大きく書き直したが説明の版 `FX_CONSENT_VERSION` は上げていない）：**上げない・Human の決め（新しい Human 判断）**。本番は入口が出ない（同意した人がいない）ので再同意は要らない。検証用の端末で前の文に同意した人には出し直されない。版を上げるか（上げると全員が再同意）は Human が決める。
+- 観察-5（ECB の出典の文は予備の時の文。取得元が Frankfurter の時も Frankfurter の行と並べて常に出す）：**直さない・Human の決め（HX-3）**。GX-14 §3 案1は主の時・予備の時で文を分ける案。出し分けるか（取得元に応じて ECB の行を出すか）は Human が決める。
+- 観察-6（定期更新の `not_allowed` で、行の一言と結果の文が同じ「Pro+ で使えます」で2回並ぶ）：**直さない**。切り替えの最中にプランが Pro+ でなくなった一瞬だけの組で、二重に並ぶだけで害は無い。試験の環境は描画の途中でプランを変えられず、試験にできない（変えるには環境の作り直しが要る）。
+- 観察-7（設定タブの hook の数は W-10b 以前と同じではない）：**直さない**（`useFxDeps()`・`useHasTier()` ×2 が増えるだけ。読み書き・通信は無い。小-1 の試験で `useTrips()` の数は固定している）。
+
+**数（確認の対応後）**：試験 `use-fx-w10c.test.mjs`（38）・`use-fx-w10c-review.test.mjs`（29）・`fx-settings-screen-core.test.mjs`（28）・`fx-static-w10c.test.mjs`（8）・`settings-tab-equivalence-w10c.test.mjs`（3）・`fx-static-w10b.test.mjs`（11）。hooks・lib/fx・i18n の全 1,005 本（pass 1,004・fail 0・todo 1＝元からの言語名 U5）。変異検査 `fx-w10c-mutation-check.mjs` は **169 件**（149〜169 の21件を足した）。番号を指定して流したのは w10c の42件（直した6件・既存の15件・足した21件）で**全て止まった**。旧い道具の6件（w10b #58〜#60・w10a2 #72・#73・w10 #75）も全て止まった。それ以外の旧い項目は今回流していない（親が全件を流す）。
 
 ## 5. Pro+ の旅行データ（PP-02 の拡張・PP-03〜PP-07・PP-08・PP-12〜PP-16 のデータ）
 

@@ -123,9 +123,9 @@ const M = [
   ['S10 保存の結果が壊れた値の時の文を出さない', SCORE, [['  if (outcome === null) return { noticeKey: FX_KEYS.editBrokenValue, failure: true };', '  if (outcome === null) return { noticeKey: null, failure: false };']]],
 
   // ── 入口の可否・配線 ──
-  ['A01 入口の可否が出所の設定を見ない', ACT, [['        return allowedToFetch() && (deps.sourceReady === undefined || deps.sourceReady() === true);', '        return allowedToFetch();']]],
-  ['A02 入口の可否がプラン・環境を見ない', ACT, [['        return allowedToFetch() && (deps.sourceReady === undefined || deps.sourceReady() === true);', '        return deps.sourceReady === undefined || deps.sourceReady() === true;']]],
-  ['A03 出所の判定が投げたら入口を出す', ACT, [["        return allowedToFetch() && (deps.sourceReady === undefined || deps.sourceReady() === true);\n      } catch {\n        return false;", "        return allowedToFetch() && (deps.sourceReady === undefined || deps.sourceReady() === true);\n      } catch {\n        return true;"]]],
+  ['A01 入口の可否が出所の設定を見ない', ACT, [["    return deps.available() && isTierAtLeast(deps.tier, 'pro') && (deps.sourceReady === undefined || deps.sourceReady() === true);", "    return deps.available() && isTierAtLeast(deps.tier, 'pro');"]]],
+  ['A02 入口の可否がプラン・環境を見ない', ACT, [["    return deps.available() && isTierAtLeast(deps.tier, 'pro') && (deps.sourceReady === undefined || deps.sourceReady() === true);", '    return deps.sourceReady === undefined || deps.sourceReady() === true;']]],
+  ['A03 出所の判定が投げたら入口を出す', ACT, [["    return deps.available() && isTierAtLeast(deps.tier, 'pro') && (deps.sourceReady === undefined || deps.sourceReady() === true);\n  } catch {\n    return false;", "    return deps.available() && isTierAtLeast(deps.tier, 'pro') && (deps.sourceReady === undefined || deps.sourceReady() === true);\n  } catch {\n    return true;"]]],
   ['A04 allowMock を常に真にする', ACT, [['        return deps.allowMock?.() === true;', '        return true;']]],
   ['U01 hook が出所の設定を渡さない（sourceReady を常に真）', USEACT, [['        sourceReady: () => deps.source.configured === undefined || deps.source.configured(),', '        sourceReady: () => true,']]],
   ['U02 hook が出所の設定を取り違える', USEACT, [['        sourceReady: () => deps.source.configured === undefined || deps.source.configured(),', '        sourceReady: () => deps.source.configured === undefined || !deps.source.configured(),']]],

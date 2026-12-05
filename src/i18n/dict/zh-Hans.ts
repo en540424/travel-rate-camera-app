@@ -1666,6 +1666,8 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'fx.consent.accept': '同意',
   'fx.consent.decline': '不同意',
   'fx.consent.periodic': '定期自动更新（Pro+）',
+  'fx.consent.periodicTitle': '设置定期自动更新',
+  'fx.consent.periodicBody': '您已经同意自动获取汇率。在这里选择是否使用定期自动更新。数据来源和发送的信息不会改变。',
   'fx.consent.saveFailed': '无法保存同意。请重试',
   'fx.consent.revokeFailed': '无法保存撤销。打开此应用期间不会获取汇率。请重试',
   'fx.consent.periodicSaveFailed': '无法保存定期更新的设置',

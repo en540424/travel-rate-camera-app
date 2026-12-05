@@ -57,6 +57,8 @@ export const FX_KEYS = {
   consentAccept: 'fx.consent.accept',
   consentDecline: 'fx.consent.decline',
   consentPeriodic: 'fx.consent.periodic',
+  consentPeriodicTitle: 'fx.consent.periodicTitle',
+  consentPeriodicBody: 'fx.consent.periodicBody',
   consentSaveFailed: 'fx.consent.saveFailed',
   consentRevokeFailed: 'fx.consent.revokeFailed',
   consentPeriodicSaveFailed: 'fx.consent.periodicSaveFailed',

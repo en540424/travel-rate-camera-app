@@ -120,6 +120,8 @@ export function shouldFetch(trigger: FxTrigger, ctx: ShouldFetchContext): boolea
  * 定期更新（`launch`・`foreground`）が通信してよくなる最も早い時刻（ミリ秒）。設定の画面の「次の自動更新」の目安（設計書 §4-14 (14)・W-10c 検品の小-6）。
  * `shouldFetch` の `launch`・`foreground` と同じ規則：「最後の成功から `periodicMinAgeMs` 以上」と「`nextAutoAttemptAt` を過ぎた」の**両方**が揃う時刻。
  * 最後の成功が無い・読めない・未来（端末の時計のずれ）なら、その制限は無い。`nextAutoAttemptAt` が失敗の間隔の最大より先なら、時計が戻った跡として無視する。
+ * **範囲**：時計が戻った跡が無い範囲で `shouldFetch` と一致する。`nextAutoAttemptAt` が失敗の間隔の最大より少し先・最後の成功が未来、のように、時間が経つにつれて制限が効き始める場合は、
+ * 返す時刻は「早くてもこの時刻」で、実際はもっと後になる事がある（呼び手の文は「…以降」と言うので、嘘にはならない。W-10c 確認の検品・観察-3）
  * **過去の時刻も返す**（呼び手が `now` と比べる：過ぎていれば「次に開いた時に試す」で、時刻は出さない）。制限が1つも無ければ null。投げない
  */
 export function nextPeriodicAttemptAtMs(state: Pick<FxState, 'lastSuccessAt' | 'nextAutoAttemptAt'>, nowMs: number): number | null {

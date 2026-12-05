@@ -11,7 +11,7 @@
  *   同意の画面は「同意されていない」と言い切らず、画面は結果に関わらず必ず読み直す（`readView`）
  * - 定期更新の保存してある値が無い・読めない（`periodicUpdate === null`。**両者は `readView()` では区別できない**）時、設定の画面は値を出さず操作もさせず、「設定されていません」と中立に言って
  *   「定期更新を設定する」（同意の画面へ進む）を出す。同意の画面は既定の on を見せ、Pro+ で同意が済んでいて定期更新が未設定の時（Pro で同意した後に Pro+ になった人。H-2）は、
- *   説明と選びをもう一度見せて「同意する」で同意と定期更新を1回で書く（`saveConsent` はやはり `accept()` の1か所だけ）
+ *   「定期更新の設定」の形（題・説明・「キャンセル」「定期更新を設定する」。同意の画面をそのまま見せない）で選びを見せ、同意と定期更新を1回で書く（`saveConsent` はやはり `accept()` の1か所だけ。W-10c 検品・小-D）
  * - 失敗の文は、読み直した状態と食い違ったら消す（`isSettingsNoticeStale`）
  */
 import { isTierAtLeast, type PlanTier } from '../plan-tier-core';
@@ -28,9 +28,13 @@ import {
 } from './fx-screen-core';
 import type { FxStoredState } from './fx-storage-core';
 import { nextPeriodicAttemptAtMs } from './fx-schedule-core';
+import { resolveTripRate, type TripRateInput } from './trip-rate-core';
 import { fxText, type FxText } from './fx-trip-screen-core';
 
 const HIDDEN_PERIODIC = { shown: false, on: false, label: null } as const;
+
+/** 「キャンセル」（辞書の共通のキー。同意の画面の「同意しない」の代わりに、定期更新の設定の画面で使う） */
+const COMMON_CANCEL_KEY = 'common.cancel';
 
 /** 設定の書き込みの結果（`FxWriteOutcome` と同じ形。画面の hook が `fx-actions-core` を型でも取り込まないよう、ここに置く） */
 export type FxSettingsWriteOutcome = { ok: true } | { ok: false; reason: string };
@@ -48,7 +52,8 @@ export type FxConsentScreenView = {
   already: boolean;
   /**
    * 同意は済んでいるが、定期更新が未設定の Pro+（Pro で同意した後に Pro+ になった人。H-2）が、定期更新を設定しに来た画面。
-   * 説明と選び（既定の on）を出し、「同意する」で同意と定期更新を1回で書く（再同意の一言は出さない）
+   * **同意の画面をそのまま見せない**（「同意しない」を押しても同意は残る）：題・説明を「定期更新の設定」に寄せ、「同意しない」の代わりに「キャンセル」、「同意する」の代わりに「定期更新を設定する」。
+   * 選び（既定の on）を出し、「定期更新を設定する」で同意と定期更新を1回で書く（`accept()`。同意の日時も書き直す。再同意の一言・出典は出さない）。AI の案・Human の確認待ち（W-10c 検品・小-D）
    */
   periodicSetup: boolean;
   /** 説明の版が上がっての再同意か */
@@ -97,6 +102,26 @@ export function describeConsentScreen(input: {
   }
   const prompt = describeConsentPrompt(input.plan, periodicSetup ? 'none' : input.consent, input.device, input.periodicUpdate);
   if (!prompt.show) return { ...HIDDEN_CONSENT, available: true };
+  // 同意は済んでいて定期更新だけが未設定の Pro+：同意の画面をそのまま見せない（「同意しない」を押しても同意は残る）。
+  // 題・説明を「定期更新の設定」に寄せ、「同意しない」の代わりに「キャンセル」、「同意する」の代わりに「定期更新を設定する」（W-10c 検品・小-D。AI の案・H-2）
+  if (periodicSetup) {
+    return {
+      available: true,
+      show: true,
+      already: false,
+      periodicSetup: true,
+      reconsent: false,
+      lines: [fxText(FX_KEYS.consentPeriodicTitle), fxText(FX_KEYS.consentPeriodicBody)],
+      periodic: {
+        shown: prompt.periodicChoice.shown,
+        on: input.chosenPeriodic ?? prompt.periodicChoice.defaultOn,
+        label: prompt.periodicChoice.shown ? fxText(FX_KEYS.consentPeriodic) : null,
+      },
+      attribution: [],
+      accept: { label: fxText(FX_KEYS.settingsPeriodicSetup), enabled: !input.busy },
+      decline: { label: fxText(COMMON_CANCEL_KEY) },
+    };
+  }
   const lines: FxText[] = [fxText(FX_KEYS.consentTitle)];
   if (prompt.reconsent) lines.push(fxText(FX_KEYS.consentUpdated));
   lines.push(fxText(FX_KEYS.consentBody), fxText(FX_KEYS.noticeReference), fxText(FX_KEYS.noticeUsage), fxText(FX_KEYS.noticeNoAdvice));
@@ -204,6 +229,10 @@ export function describeSettingsScreen(input: {
   state: FxStoredState | null;
   snapshot: FxSnapshotInfo | null;
   now: Date;
+  /** 使用中の旅行（無ければ null）。「次の自動更新」は、定期更新が実際に動く条件（使用中の旅行が自動）の時だけ出す（W-10c 検品・小-B） */
+  activeTrip: TripRateInput | null;
+  /** 取り消しの保存に失敗した文を出している間は true：「もう一度お試しください」に応えて、取り消しの操作をもう一度出す（W-10c 検品・小-E） */
+  revokeRetry: boolean;
 }): FxSettingsScreenView {
   if (!input.enabled || !input.loaded) return HIDDEN_SETTINGS;
   const known = input.periodicUpdate !== null;
@@ -221,12 +250,14 @@ export function describeSettingsScreen(input: {
   if (!view.visible) return HIDDEN_SETTINGS;
   const consentOn = input.consent === 'present';
   const proPlus = isTierAtLeast(input.plan, 'pro_plus');
+  // 定期更新が実際に通信するのは、使用中の旅行が自動の時だけ（`shouldFetch` の `activeTripAuto`。`resolveTripRate` が自動と言う旅行）
+  const activeTripAuto = input.activeTrip !== null && resolveTripRate(input.activeTrip, input.now, false).mode === 'auto';
   const statusLines: FxText[] = [];
   if (view.lastFetch.shown) {
     if (view.lastFetch.lastSuccessAt !== null) statusLines.push(fxText(FX_KEYS.settingsLastFetch, { time: view.lastFetch.lastSuccessAt }));
     // 次の自動更新の目安：定期更新が on と分かっている時だけ。`shouldFetch` の自動の契機と同じ規則（最後の成功から12時間・失敗の後の間隔）で、**これから先の時刻だけ**出す
     // （過ぎた時刻は「次に開いた時に試す」ので出さない。失敗が無い普通の状態でも、最後の成功から数えた目安が出る）
-    if (known && input.periodicUpdate === true && input.state !== null) {
+    if (known && input.periodicUpdate === true && input.state !== null && activeTripAuto) {
       const nowMs = input.now.getTime();
       const at = nextPeriodicAttemptAtMs(input.state, nowMs);
       if (at !== null && at > nowMs) statusLines.push(fxText(FX_KEYS.settingsNextAuto, { time: new Date(at).toISOString() }));
@@ -261,7 +292,7 @@ export function describeSettingsScreen(input: {
     // 「定期更新を止めた」の注は、保存してある値が分かる時だけ（読めない値から作らない）
     planNotice: view.planNoticeKey === null ? null : fxText(view.planNoticeKey),
     revokeBody: consentOn ? fxText(FX_KEYS.settingsRevokeBody) : null,
-    revoke: { shown: consentOn, label: fxText(FX_KEYS.settingsRevoke) },
+    revoke: { shown: consentOn || input.revokeRetry, label: fxText(FX_KEYS.settingsRevoke) },
     guide: view.guideKey === null ? null : fxText(view.guideKey),
     notices: [fxText(FX_KEYS.noticeReference), fxText(FX_KEYS.noticeUsage), fxText(FX_KEYS.noticeNoAdvice)],
     attribution: view.attributionKeys.map((key) => fxText(key)),
@@ -279,12 +310,15 @@ export type FxSettingsNoticeBase = { kind: 'revoke' | 'periodic'; failure: boole
  * - 取り消しの失敗の文（「取り消しを保存できませんでした。このアプリを開いている間は取得しません」）：読み直した同意が**ある**（同意の画面から戻って同意し直した時など）なら消す
  * - 定期更新の文（失敗・「Pro+ だけ」）：同意が無くなった・保存してある値が書く前から**変わった**（遅れて書き込みが届いた・別の道で変わった）なら消す。
  *   「Pro+ だけ」の文は、Pro+ に戻って切り替えられる（`control === 'switch'`）ようになったら消す
+ * 置き場が読めない時（`consentUnreadable`）は、どの文も消さない（読めない状態から「変わった」とは言えない）
  * 失敗でない文（空）は食い違わない。言い換えない（文は変えず、出すか消すかだけ）
  */
 export function isSettingsNoticeStale(
   base: FxSettingsNoticeBase,
-  now: { consent: FxConsentState; periodicUpdate: boolean | null; periodicControl: 'switch' | 'none' },
+  now: { consent: FxConsentState; periodicUpdate: boolean | null; periodicControl: 'switch' | 'none'; consentUnreadable: boolean },
 ): boolean {
+  // 置き場が読めない時は、状態が変わったとは言えない（「読めない」を「同意なし」と丸めて文を消さない。W-10c 検品・小-A）
+  if (now.consentUnreadable) return false;
   if (base.kind === 'revoke') return base.failure && now.consent === 'present';
   if (now.consent !== 'present') return true;
   if (base.proPlusOnly) return now.periodicControl === 'switch';
@@ -299,6 +333,8 @@ export const FX_SETTINGS_SCREEN_KEYS: readonly string[] = [
   FX_KEYS.consentAccept,
   FX_KEYS.consentDecline,
   FX_KEYS.consentPeriodic,
+  FX_KEYS.consentPeriodicTitle,
+  FX_KEYS.consentPeriodicBody,
   FX_KEYS.consentSaveFailed,
   FX_KEYS.consentRevokeFailed,
   FX_KEYS.consentPeriodicSaveFailed,

@@ -140,7 +140,7 @@ const M = [
 
   /* ── 静的規則（fx-static-kit） ── */
   ['静的：use-fx-actions を画面でないファイルも取り込める', KIT, [["(/^(app|components)\\//.test(file) && !/^components\\/(camera|live-text)\\//.test(file)) || SCREEN_HOOKS.includes(moduleKey(file));", "true;"]]],
-  ['静的：use-fx-actions から取り込める名前を限らない', KIT, [["export const USE_FX_ACTIONS_NAMES = ['useFxActions'];", "export const USE_FX_ACTIONS_NAMES = ['useFxActions', 'createFxActions'];"]]],
+  ['静的：use-fx-actions から取り込める名前を限らない', KIT, [["export const USE_FX_ACTIONS_NAMES = ['useFxActions', 'useFxEntryVisible'];", "export const USE_FX_ACTIONS_NAMES = ['useFxActions', 'useFxEntryVisible', 'createFxActions'];"]]],
   ['静的：画面が fx-actions-core を取り込める', KIT, [["'db/queries/fx-trip-access', 'lib/fx/fx-actions-core'];", "'db/queries/fx-trip-access'];"]]],
   ['静的：use-fx-deps を取り込める所に別の hook を足す', KIT, [["  'hooks/use-fx-deps': ['hooks/use-fx', 'hooks/use-fx-actions'],", "  'hooks/use-fx-deps': ['hooks/use-fx', 'hooks/use-fx-actions', 'hooks/use-evil'],"]]],
   /* ── 確認の検品（W-09 d523764）の生き残り（Q06〜Q39）と新中-C・新小-9・新小-12 の規則 ── */

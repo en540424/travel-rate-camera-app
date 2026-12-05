@@ -1666,6 +1666,8 @@ export const ko: Record<MessageKey, DictValue> = {
   'fx.consent.accept': '동의하기',
   'fx.consent.decline': '동의하지 않음',
   'fx.consent.periodic': '정기적으로 자동 업데이트 (Pro+)',
+  'fx.consent.periodicTitle': '정기 자동 업데이트 설정',
+  'fx.consent.periodicBody': '환율 자동 가져오기에는 이미 동의하셨습니다. 여기에서는 정기 자동 업데이트를 사용할지 선택합니다. 가져오는 곳과 전송하는 정보는 이전과 같습니다.',
   'fx.consent.saveFailed': '동의를 저장하지 못했습니다. 다시 시도해 주세요',
   'fx.consent.revokeFailed': '철회를 저장하지 못했습니다. 앱을 열어 둔 동안에는 환율을 가져오지 않습니다. 다시 시도해 주세요',
   'fx.consent.periodicSaveFailed': '정기 업데이트 설정을 저장하지 못했습니다',

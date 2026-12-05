@@ -1666,6 +1666,8 @@ export const id: Record<MessageKey, DictValue> = {
   'fx.consent.accept': 'Setuju',
   'fx.consent.decline': 'Tidak setuju',
   'fx.consent.periodic': 'Perbarui otomatis secara berkala (Pro+)',
+  'fx.consent.periodicTitle': 'Atur pembaruan otomatis berkala',
+  'fx.consent.periodicBody': 'Anda sudah menyetujui pengambilan kurs otomatis. Di sini Anda memilih apakah akan memakai pembaruan otomatis berkala. Sumber dan informasi yang dikirim tidak berubah.',
   'fx.consent.saveFailed': 'Persetujuan gagal disimpan. Coba lagi',
   'fx.consent.revokeFailed': 'Penarikan persetujuan gagal disimpan. Kurs tidak akan diambil selama aplikasi terbuka. Coba lagi',
   'fx.consent.periodicSaveFailed': 'Pengaturan pembaruan berkala gagal disimpan',

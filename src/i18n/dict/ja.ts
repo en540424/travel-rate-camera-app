@@ -1669,6 +1669,8 @@ export const ja = {
   'fx.consent.accept': '同意する',
   'fx.consent.decline': '同意しない',
   'fx.consent.periodic': '自動で定期的に更新する（Pro+）',
+  'fx.consent.periodicTitle': '定期的な自動更新の設定',
+  'fx.consent.periodicBody': '為替レートの自動取得には、すでに同意いただいています。ここでは、定期的な自動更新を使うかどうかを選びます。取得先や送る情報は、これまでと変わりません。',
   'fx.consent.saveFailed': '同意を保存できませんでした。もう一度お試しください',
   'fx.consent.revokeFailed': '取り消しを保存できませんでした。このアプリを開いている間は取得しません。もう一度お試しください',
   'fx.consent.periodicSaveFailed': '定期的な更新の設定を保存できませんでした',

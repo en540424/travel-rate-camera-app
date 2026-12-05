@@ -1666,6 +1666,8 @@ export const de: Record<MessageKey, DictValue> = {
   'fx.consent.accept': 'Zustimmen',
   'fx.consent.decline': 'Nicht zustimmen',
   'fx.consent.periodic': 'Regelmäßig automatisch aktualisieren (Pro+)',
+  'fx.consent.periodicTitle': 'Regelmäßige automatische Updates einrichten',
+  'fx.consent.periodicBody': 'Du hast in den automatischen Wechselkurs-Abruf bereits eingewilligt. Hier wählst du, ob regelmäßige automatische Updates genutzt werden sollen. Die Quelle und die gesendeten Informationen bleiben gleich.',
   'fx.consent.saveFailed': 'Die Einwilligung konnte nicht gespeichert werden. Bitte versuche es erneut',
   'fx.consent.revokeFailed': 'Der Widerruf konnte nicht gespeichert werden. Solange die App geöffnet ist, werden keine Kurse abgerufen. Bitte versuche es erneut',
   'fx.consent.periodicSaveFailed': 'Die Einstellung für regelmäßige Updates konnte nicht gespeichert werden',

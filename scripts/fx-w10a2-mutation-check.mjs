@@ -137,8 +137,8 @@ const M = [
   ['M08 P02：確認が要る値は古さを見ない（14 日超で確認を立てる）', APPLY, [["  if (plan.action === 'skip') return plan;\n  if (fxStaleness(", "  if (plan.action !== 'write') return plan;\n  if (fxStaleness("]]],
 
   /* ── 小-12：hook の結線（use-fx・use-fx-actions） ── */
-  ['H01 F01：操作の hook がプランをいつも pro_plus にする', USEACT, [["  const tier: PlanTier = hasProPlus ? 'pro_plus' : hasPro ? 'pro' : 'free';", "  const tier: PlanTier = 'pro_plus';"]]],
-  ['H02 F01：操作の hook が Pro を pro_plus にする', USEACT, [["  const tier: PlanTier = hasProPlus ? 'pro_plus' : hasPro ? 'pro' : 'free';", "  const tier: PlanTier = hasPro ? 'pro_plus' : 'free';"]]],
+  ['H01 F01：操作の hook がプランをいつも pro_plus にする', USEACT, [["  const tier: PlanTier = hasProPlus ? 'pro_plus' : hasPro ? 'pro' : 'free';\n  const { confirmTripAutoRate } = useTrips();", "  const tier: PlanTier = 'pro_plus';\n  const { confirmTripAutoRate } = useTrips();"]]],
+  ['H02 F01：操作の hook が Pro を pro_plus にする', USEACT, [["  const tier: PlanTier = hasProPlus ? 'pro_plus' : hasPro ? 'pro' : 'free';\n  const { confirmTripAutoRate } = useTrips();", "  const tier: PlanTier = hasPro ? 'pro_plus' : 'free';\n  const { confirmTripAutoRate } = useTrips();"]]],
   ['H03 F02：操作の hook が Web の本番でも使えると返す', USEACT, [['        available: () => (deps.available === undefined ? true : deps.available()),', '        available: () => true,']]],
   ['H04 F02：操作の hook が省略を使えないと返す', USEACT, [['        available: () => (deps.available === undefined ? true : deps.available()),', '        available: () => (deps.available === undefined ? false : deps.available()),']]],
   ['H05 F04：操作の hook が確認待ちを消さない', USEACT, [['          clear: () => useFxStore.getState().clearPendingSurge(),', '          clear: () => undefined,']]],

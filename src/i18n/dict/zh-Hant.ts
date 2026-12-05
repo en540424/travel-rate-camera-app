@@ -1666,6 +1666,8 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'fx.consent.accept': '同意',
   'fx.consent.decline': '不同意',
   'fx.consent.periodic': '定期自動更新（Pro+）',
+  'fx.consent.periodicTitle': '設定定期自動更新',
+  'fx.consent.periodicBody': '您已經同意自動取得匯率。在這裡選擇是否使用定期自動更新。資料來源與傳送的資訊不會改變。',
   'fx.consent.saveFailed': '無法儲存同意。請再試一次',
   'fx.consent.revokeFailed': '無法儲存撤銷。開啟此 App 期間不會取得匯率。請再試一次',
   'fx.consent.periodicSaveFailed': '無法儲存定期更新的設定',

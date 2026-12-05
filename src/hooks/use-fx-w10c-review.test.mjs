@@ -282,7 +282,7 @@ test('中-4 V07 設定の画面：出典の2行（Frankfurter・ECB）を、そ�
 test('中-4 B3・B5 設定の画面：最後の取得・次の自動更新・取得元・状態・取り消しの説明を出す', async () => {
   const ok1 = new Date(Date.now() - HOUR).toISOString();
   const { env, s } = await open('fx-settings', {
-    ...ON, consent: 'present', periodicUpdate: true, snapshot: snapshot(), stateOver: { lastAttemptAt: ok1, lastSuccessAt: ok1 },
+    ...ON, consent: 'present', periodicUpdate: true, trip: autoTripRow(), snapshot: snapshot(), stateOver: { lastAttemptAt: ok1, lastSuccessAt: ok1 },
   });
   ok(shown(s, L(env, 'fx.settings.lastFetch', { time: fmt(env, ok1) })), '最後の取得');
   const next = new Date(Date.parse(ok1) + 12 * HOUR).toISOString();
@@ -299,7 +299,7 @@ test('中-4 B3・B5 設定の画面：最後の取得・次の自動更新・取
 
 test('小-6 設定の画面：「次の自動更新」は、過ぎた時刻（次に開いた時に試す）の時は出さない', async () => {
   const old = new Date(Date.now() - 20 * HOUR).toISOString();
-  const { env, s } = await open('fx-settings', { ...ON, consent: 'present', periodicUpdate: true, snapshot: snapshot(), stateOver: { lastAttemptAt: old, lastSuccessAt: old } });
+  const { env, s } = await open('fx-settings', { ...ON, consent: 'present', periodicUpdate: true, trip: autoTripRow(), snapshot: snapshot(), stateOver: { lastAttemptAt: old, lastSuccessAt: old } });
   ok(shown(s, L(env, 'fx.settings.lastFetch', { time: fmt(env, old) })), '最後の取得は出す');
   ok(!shown(s, L(env, 'fx.settings.nextAuto', { time: fmt(env, new Date(Date.parse(old) + 12 * HOUR).toISOString()) })), '過ぎた時刻は出さない');
   equal(JSON.stringify(s.snapshot()).includes(L(env, 'fx.settings.nextAuto', { time: '' }).split('：')[0]), false, '次の自動更新の行そのものが無い');
@@ -341,24 +341,35 @@ test('中-6 H-2 設定の hook：「定期更新を設定する」の門（出�
 test('中-6 H-2 同意の画面：同意があり定期更新が未設定の Pro+ には説明と選び（既定の on）を見せ、「同意する」が同意と定期更新を1回で書く。「同意しない」は書かない', async () => {
   const scn = { ...ON, consent: 'present', periodicUpdate: null };
   const { env, s } = await open('fx-consent', scn);
-  ok(shown(s, L(env, 'fx.consent.body')), '説明を出す');
+  // 小-D：同意の画面をそのまま見せない。題・説明は「定期更新の設定」・「同意しない」の代わりに「キャンセル」・「同意する」の代わりに「定期更新を設定する」
+  ok(shown(s, L(env, 'fx.consent.periodicTitle')), '題');
+  ok(shown(s, L(env, 'fx.consent.periodicBody')), '説明（定期更新の設定）');
+  ok(!shown(s, L(env, 'fx.consent.body')), '同意の説明（取得先・送る情報）をもう一度出さない');
+  ok(!shown(s, L(env, 'fx.consent.decline')) && !shown(s, L(env, 'fx.consent.accept')), '「同意しない」「同意する」は出さない');
+  ok(pressable(s, L(env, 'common.cancel')), 'キャンセル');
+  ok(pressable(s, L(env, 'fx.settings.periodicSetup')), '定期更新を設定する');
   ok(!shown(s, L(env, 'fx.consent.already')), '「同意済みです」ではない');
   equal(switches(s)[0].value, true, '既定の on');
   equal(env.log.kvWrites, 0, '開いただけでは書かない');
-  await s.press(L(env, 'fx.consent.accept'));
+  await s.press(L(env, 'fx.settings.periodicSetup'));
   equal(env.log.consentWrites.length, 1, '同意を書くのは「同意する」だけ・1回');
   equal(env.log.consentWrites[0].periodic, true, '定期更新も同じ1回で');
   equal(backs(env), 1);
   s.unmount();
   const decline = await open('fx-consent', scn);
-  await decline.s.press(L(decline.env, 'fx.consent.decline'));
-  equal(decline.env.log.kvWrites, 0, '同意しないは何も書かない');
+  await decline.s.press(L(decline.env, 'common.cancel'));
+  equal(decline.env.log.kvWrites, 0, 'キャンセルは何も書かない');
   equal(backs(decline.env), 1);
   decline.s.unmount();
   // 値がある時は「同意済みです」
   const known = await open('fx-consent', { ...scn, periodicUpdate: false });
   ok(shown(known.s, L(known.env, 'fx.consent.already')));
   known.s.unmount();
+  // 同意が無い時は、従来どおり同意の説明・「同意する」「同意しない」・出典（定期更新の設定の画面にしない）
+  const fresh = await open('fx-consent', { ...ON, consent: 'absent' });
+  ok(shown(fresh.s, L(fresh.env, 'fx.consent.body')) && pressable(fresh.s, L(fresh.env, 'fx.consent.accept')) && pressable(fresh.s, L(fresh.env, 'fx.consent.decline')));
+  ok(!shown(fresh.s, L(fresh.env, 'fx.consent.periodicTitle')));
+  fresh.s.unmount();
 });
 
 /* ───────────── 中-4：旅行の画面の同意への道（再取得のリンク・R3 のバナー・手動に切り替えた後のヒント） ───────────── */
@@ -423,4 +434,76 @@ export default function Probe() { box.current = useFxLine(); return null; }
   equal(line, expected, '端末の書き方（日本時間・24時間）の時刻');
   ok(!line.includes(iso), 'ISO のまま出さない');
   s.unmount();
+});
+
+/* ───────────── W-10c 検品（b40ec7f）の確認の対応：小-A・小-B・小-C・小-E ───────────── */
+
+test('小-A 設定の画面：置き場が読めなくなった時、定期更新の失敗の文を消さない（「読めない」を「同意なし」と丸めて、何も言わずに終わらせない）', async () => {
+  const { env, s } = await open('fx-settings', { ...ON, consent: 'present', periodicUpdate: true, writeFails: { periodic: true } });
+  equal(switches(s)[1].value, true);
+  env.scn.consent = 'unreadable'; // 開いた後に、置き場が読めなくなった
+  await s.toggle(1, false);
+  ok(shown(s, L(env, 'fx.consent.periodicSaveFailed')), '読めない時も、保存できなかった文を出す');
+  await s.refocus();
+  ok(shown(s, L(env, 'fx.consent.periodicSaveFailed')), '読み直しても（まだ読めない）消さない');
+  // 読めるようになって、同意が無いと読めたら消す（状態が食い違うので）
+  env.scn.consent = 'absent';
+  await s.refocus();
+  ok(!shown(s, L(env, 'fx.consent.periodicSaveFailed')), '同意が無いと読めたら消える');
+  s.unmount();
+});
+
+test('小-B 設定の画面：「次の自動更新」は、使用中の旅行が自動の時だけ出す（手動の旅行では定期更新は通信しない）。最後の取得は出す', async () => {
+  const ok1 = new Date(Date.now() - HOUR).toISOString();
+  const base = { ...ON, consent: 'present', periodicUpdate: true, snapshot: snapshot(), stateOver: { lastAttemptAt: ok1, lastSuccessAt: ok1 } };
+  const nextText = (env) => L(env, 'fx.settings.nextAuto', { time: fmt(env, new Date(Date.parse(ok1) + 12 * HOUR).toISOString()) });
+  const manual = await open('fx-settings', { ...base, trip: tripRow() });
+  ok(shown(manual.s, L(manual.env, 'fx.settings.lastFetch', { time: fmt(manual.env, ok1) })), '最後の取得は出す');
+  ok(!shown(manual.s, nextText(manual.env)), '手動の旅行：次の自動更新は出さない');
+  manual.s.unmount();
+  const auto = await open('fx-settings', { ...base, trip: autoTripRow() });
+  ok(shown(auto.s, nextText(auto.env)), '自動の旅行：出す');
+  auto.s.unmount();
+});
+
+test('小-C 設定の hook：「定期更新を設定する」の門は、書き込み中は blocked（取り消しの書き込みの最中は進ませない）。終われば、出していなければ blocked', async () => {
+  const { env, s } = await open('fx-settings', { ...ON, consent: 'present', periodicUpdate: null }, { text: PROBE_SETTINGS });
+  const hook = () => s.mod.box.current;
+  equal(hook().openPeriodicSetup(), 'consent', '何も書いていない時は進める');
+  const release = hold(env, 'revokeConsent');
+  const pending = hook().toggleAutoFetch(false);
+  await s.settle();
+  equal(hook().busy, true);
+  equal(hook().openPeriodicSetup(), 'blocked', '書き込みの最中は進ませない');
+  release();
+  equal(await pending, 'done');
+  await s.settle();
+  equal(hook().openPeriodicSetup(), 'blocked', '取り消した後は（同意が無いので）出していない');
+  s.unmount();
+});
+
+test('小-E 設定の画面：取り消しの保存に失敗した後は、「同意を取り消す」を出し直す（文は「もう一度お試しください」）。もう一度押せて、書けたら文もボタンも消える。書けない間は残る', async () => {
+  const { env, s } = await open('fx-settings', { ...ON, consent: 'present', periodicUpdate: true, writeFails: { revoke: true } });
+  await s.press(L(env, 'fx.settings.revoke'));
+  ok(shown(s, L(env, 'fx.consent.revokeFailed')), '失敗の文');
+  equal(switches(s)[0].value, false, '読み直した結果：同意なし（このアプリが動いている間）');
+  const again = pressable(s, L(env, 'fx.settings.revoke'));
+  ok(again, '「同意を取り消す」を出し直す');
+  equal(again.props.disabled, false);
+  // もう一度押す：まだ書けない → 文もボタンも残る（書き込みは2回目）
+  await s.press(L(env, 'fx.settings.revoke'));
+  equal(env.log.consentWrites.length, 2, '2回目の取り消しを書こうとした');
+  ok(shown(s, L(env, 'fx.consent.revokeFailed')), 'まだ書けないので文は残る');
+  ok(pressable(s, L(env, 'fx.settings.revoke')), 'ボタンも残る');
+  // 書けるようになってもう一度押す：文もボタンも消える
+  env.scn.writeFails = {};
+  await s.press(L(env, 'fx.settings.revoke'));
+  equal(env.log.consentWrites.length, 3);
+  ok(!shown(s, L(env, 'fx.consent.revokeFailed')), '書けたら文は消える');
+  equal(pressable(s, L(env, 'fx.settings.revoke')), undefined, 'ボタンも消える（同意が無い）');
+  s.unmount();
+  // 失敗が無かった時・同意が最初から無い時は、同意が無ければボタンを出さない（小-4 のまま）
+  const none = await open('fx-settings', { ...ON, consent: 'absent' });
+  equal(pressable(none.s, L(none.env, 'fx.settings.revoke')), undefined);
+  none.s.unmount();
 });

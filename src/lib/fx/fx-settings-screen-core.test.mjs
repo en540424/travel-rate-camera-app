@@ -25,7 +25,10 @@ const NOW = new Date('2026-12-05T03:00:00.000Z');
 const keysOf = (lines) => lines.map((l) => l.key);
 
 const consentInput = (over = {}) => ({ enabled: true, loaded: true, busy: false, plan: 'pro_plus', consent: 'none', device: 'native', periodicUpdate: null, chosenPeriodic: null, ...over });
-const settingsInput = (over = {}) => ({ enabled: true, loaded: true, plan: 'pro_plus', consent: 'present', device: 'native', periodicUpdate: true, state: null, snapshot: null, now: NOW, ...over });
+// 使用中の旅行：既定は自動（定期更新が実際に動く条件）。手動・旅行なしは「次の自動更新」を出さない（小-B）
+const AUTO_TRIP = { id: 1, base_currency: 'USD', target_currency: 'JPY', manual_rate: 0, rate_mode: 'auto', auto_rate: 150, auto_rate_local: 'USD', auto_rate_home: 'JPY', auto_rate_date: '2026-12-05', auto_rate_provider: 'frankfurter', auto_rate_fetched_at: new Date(NOW.getTime() - 3600e3).toISOString() };
+const MANUAL_TRIP = { id: 1, base_currency: 'USD', target_currency: 'JPY', manual_rate: 150, rate_mode: null, auto_rate: null, auto_rate_local: null, auto_rate_home: null, auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null };
+const settingsInput = (over = {}) => ({ enabled: true, loaded: true, plan: 'pro_plus', consent: 'present', device: 'native', periodicUpdate: true, state: null, snapshot: null, now: NOW, activeTrip: AUTO_TRIP, revokeRetry: false, ...over });
 
 /* ───────────── 同意の画面 ───────────── */
 
@@ -321,7 +324,11 @@ test('同意の画面（中-6 H-2）：同意は済んでいて定期更新が�
   equal(v.already, false);
   equal(v.periodicSetup, true);
   equal(v.reconsent, false);
-  deepEqual(keysOf(v.lines), [FX_KEYS.consentTitle, FX_KEYS.consentBody, FX_KEYS.noticeReference, FX_KEYS.noticeUsage, FX_KEYS.noticeNoAdvice]);
+  // 同意の画面をそのまま見せない（小-D）：題・説明は「定期更新の設定」。「同意しない」の代わりに「キャンセル」・「同意する」の代わりに「定期更新を設定する」
+  deepEqual(keysOf(v.lines), [FX_KEYS.consentPeriodicTitle, FX_KEYS.consentPeriodicBody]);
+  equal(v.accept.label.key, FX_KEYS.settingsPeriodicSetup);
+  equal(v.decline.label.key, 'common.cancel');
+  deepEqual(v.attribution, []);
   equal(v.periodic.shown, true);
   equal(v.periodic.on, true, '既定の on');
   equal(v.accept.enabled, true);
@@ -331,7 +338,15 @@ test('同意の画面（中-6 H-2）：同意は済んでいて定期更新が�
     equal(S.describeConsentScreen(consentInput({ consent: 'present', periodicUpdate: null, ...over })).periodicSetup, false, JSON.stringify(over));
   }
   // 同意が無い時・版が古い時は、従来どおり（periodicSetup ではない）
-  for (const consent of ['none', 'old_version']) equal(S.describeConsentScreen(consentInput({ consent, periodicUpdate: null })).periodicSetup, false, consent);
+  for (const consent of ['none', 'old_version']) {
+    const c = S.describeConsentScreen(consentInput({ consent, periodicUpdate: null }));
+    equal(c.periodicSetup, false, consent);
+    // 同意の画面のまま：「同意しない」・本文・出典
+    equal(c.decline.label.key, FX_KEYS.consentDecline, consent);
+    equal(c.accept.label.key, FX_KEYS.consentAccept, consent);
+    ok(keysOf(c.lines).includes(FX_KEYS.consentBody), consent);
+    equal(c.attribution.length, 2, consent);
+  }
 });
 
 test('設定の画面（中-6 H-2）：定期更新が未設定（null）の Pro+ は「設定されていません」の一言と「定期更新を設定する」を出す（スイッチは出さない）。値がある・Pro・同意なしでは出さない', () => {
@@ -400,10 +415,13 @@ test('設定の画面（小-6）：「次の自動更新」は定期更新が on
   equal(nextOf(stateOf({ lastSuccessAt: 'これは日時ではない', nextAutoAttemptAt: 'x' })), undefined);
   // 定期更新が off・未設定・状態なし・Pro・同意なし：出さない
   for (const over of [{ periodicUpdate: false }, { periodicUpdate: null }, { plan: 'pro' }, { consent: 'none' }]) equal(nextOf(stateOf({ lastSuccessAt: at(-HOUR) }), over), undefined, JSON.stringify(over));
+  // 小-B：使用中の旅行が自動でない（手動・旅行なし）なら、定期更新は通信しないので出さない
+  for (const activeTrip of [MANUAL_TRIP, null]) equal(nextOf(stateOf({ lastSuccessAt: at(-HOUR) }), { activeTrip }), undefined, activeTrip === null ? '旅行なし' : '手動の旅行');
+  ok(nextOf(stateOf({ lastSuccessAt: at(-HOUR) }), { activeTrip: AUTO_TRIP }) !== undefined, '自動の旅行なら出す');
   equal(S.describeSettingsScreen(settingsInput({ state: null, snapshot: SNAP })).statusLines.find((l) => l.key === FX_KEYS.settingsNextAuto), undefined);
 });
 
-test('nextPeriodicAttemptAtMs（小-6）：自動の契機の `shouldFetch` と同じ規則。返した時刻の1ミリ秒前は通信しない・その時刻は通信してよい（制限が無ければ常に通信してよい）', () => {
+test('nextPeriodicAttemptAtMs（小-6）：自動の契機の `shouldFetch` と同じ規則（時計が戻った跡が無い範囲）。返した時刻の1ミリ秒前は通信しない・その時刻は通信してよい（制限が無ければ常に通信してよい）', () => {
   const consent = { version: CONFIG.FX_CONSENT_VERSION, acceptedAt: NOW.toISOString() };
   const ok_ = (state, now) => SCHED.shouldFetch('launch', { tier: 'pro_plus', settings: { consent, periodicUpdate: true }, state, snapshot: null, activeTripAuto: true, now: new Date(now) });
   const states = [
@@ -433,7 +451,7 @@ test('nextPeriodicAttemptAtMs（小-6）：自動の契機の `shouldFetch` と�
 
 test('isSettingsNoticeStale（中-2・小-3）：最後の書き込みの文が、読み直した状態と食い違う時だけ消す（文は変えない）', () => {
   const base = (over = {}) => ({ kind: 'revoke', failure: true, periodicBefore: true, proPlusOnly: false, ...over });
-  const now = (over = {}) => ({ consent: 'none', periodicUpdate: true, periodicControl: 'switch', ...over });
+  const now = (over = {}) => ({ consent: 'none', periodicUpdate: true, periodicControl: 'switch', consentUnreadable: false, ...over });
   // 取り消しの失敗：同意が「なし」のうちは出す。同意し直して「あり」になったら消す
   equal(S.isSettingsNoticeStale(base(), now({ consent: 'none' })), false);
   equal(S.isSettingsNoticeStale(base(), now({ consent: 'present' })), true);
@@ -451,6 +469,23 @@ test('isSettingsNoticeStale（中-2・小-3）：最後の書き込みの文が�
   equal(S.isSettingsNoticeStale(q(), now({ consent: 'present', periodicControl: 'none' })), false);
   equal(S.isSettingsNoticeStale(q(), now({ consent: 'present', periodicControl: 'switch' })), true);
   equal(S.isSettingsNoticeStale(q(), now({ consent: 'none', periodicControl: 'none' })), true, '同意が無くなった');
+  // 小-A：置き場が読めない時は、どの文も消さない（「読めない」を「同意なし」「値が変わった」と丸めない）
+  for (const unreadable of [{ consent: 'none', periodicUpdate: null, periodicControl: 'none' }, { consent: 'present', periodicUpdate: null, periodicControl: 'none' }]) {
+    for (const b of [base(), p(), p({ periodicBefore: false }), q()]) equal(S.isSettingsNoticeStale(b, now({ ...unreadable, consentUnreadable: true })), false, JSON.stringify([b, unreadable]));
+  }
+  // 読めている時は、同じ状態なら消す（読めない時だけの例外）
+  equal(S.isSettingsNoticeStale(p(), now({ consent: 'none', periodicUpdate: null, periodicControl: 'none', consentUnreadable: false })), true);
+});
+
+test('設定の画面（小-E）：取り消しの失敗の文を出している間（revokeRetry）は、同意が無くても「同意を取り消す」を出し直す。それ以外で同意が無い時は出さない', () => {
+  const retry = S.describeSettingsScreen(settingsInput({ consent: 'none', revokeRetry: true }));
+  equal(retry.revoke.shown, true);
+  equal(retry.revoke.label.key, FX_KEYS.settingsRevoke);
+  equal(retry.autoFetch.on, false, '同意は読み直した結果のまま（このアプリが動いている間は同意なし）');
+  equal(retry.revokeBody, null, '取り消しの説明は同意がある時だけ');
+  equal(S.describeSettingsScreen(settingsInput({ consent: 'none', revokeRetry: false })).revoke.shown, false);
+  equal(S.describeSettingsScreen(settingsInput({ consent: 'present', revokeRetry: false })).revoke.shown, true, '同意がある時は従来どおり');
+  equal(S.describeSettingsScreen(settingsInput({ enabled: false, consent: 'none', revokeRetry: true })).revoke.shown, false, '入口が出せない間は出さない');
 });
 
 test('辞書（中-5 b・c）：ECB の出典の文は GX-14 §3 案1 の予備の文（ja は一字一句そのまま）。同意の本文は固定の同じアドレス・利用者を識別する値は送らない・IP アドレスが届く事を、13言語とも言う', () => {
@@ -459,6 +494,11 @@ test('辞書（中-5 b・c）：ECB の出典の文は GX-14 §3 案1 の予備�
     const ecb = DICTIONARIES[lang]['fx.attribution.ecb'];
     ok(/ECB|BCE|EZB/.test(ecb), `${lang}：ECB を出典に挙げる`);
     ok(ecb.length >= 50, `${lang}：出典・加工した旨・無料で入手できる旨の長さがある：${ecb.length}`);
+    // 小-C：GX-14 §3 案1 の予備の文は、ECB の名前（出典）・加工した旨・無料で入手できる旨の3つを言う。前の短い形（「為替データ：ECB の参照レート」＝ECB を1回だけ挙げる）に戻すと落ちる。
+    // どの言語も、略称（ECB・BCE・EZB）を3回言う：出典の名前と、「ECB の参照レート」「ECB のウェブサイト」
+    const acronym = lang === 'de' ? 'EZB' : ['es', 'fr', 'pt', 'it'].includes(lang) ? 'BCE' : 'ECB';
+    ok(ecb.split(acronym).length - 1 >= 3, `${lang}：${acronym} を3回言う（出典・加工した旨・無料で入手できる旨）：${ecb}`);
+    ok(!/^(Exchange rate data|為替データ|Datos|Données|Wechselkursdaten)/.test(ecb), `${lang}：前の短い形ではない`);
     const body = DICTIONARIES[lang]['fx.consent.body'];
     ok(body.includes('IP'), `${lang}：IP アドレスが届く事を言う`);
     ok(body.includes('Frankfurter'), `${lang}：通信先（中継または Frankfurter）を言う`);
