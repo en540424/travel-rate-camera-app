@@ -1,7 +1,7 @@
 /**
  * iOS の権限の理由の文（13 言語）の検査の中身（GX-17p・2026-12-04）。React・RN・ファイル・設定の読み込みに依存しない純粋な関数だけを置く。
- * 使い手：`scripts/i18n/check-permission-strings.mjs`（実ファイルの検査）・`src/i18n/permission-strings.test.mjs`（検査の各項目が壊し方で落ちる事）・
- * `src/i18n/permission-strings-wiring.test.mjs`（`expo.locales` の配線）。
+ * 使い手：`scripts/i18n/check-permission-strings.mjs`（実ファイルの検査）・`src/i18n/permission-strings.test.mjs`（検査の各項目が壊し方で落ちる事）。
+ * （GX-17p の ② で足す `src/i18n/permission-strings-wiring.test.mjs`（`expo.locales` の配線）も使う。① には無い。配線は H-X41 の判断待ち）
  *
  * 文のファイル：`locales/ios/<言語コード>.json`。形は `{ "ios": { "NSCameraUsageDescription": "…", … } }`。
  *   - 値を `ios` の下に置く理由：最上位に置くと Android の `strings.xml` にも同じ名前の文字列が出る
@@ -273,7 +273,7 @@ export function checkPermissionStrings({ langs, files, appJson, extraFiles = [],
 }
 
 /**
- * `expo.locales` の配線の検査（commit ②）。
+ * `expo.locales` の配線の検査（GX-17p の ② 用。① の検査・試験は呼ばない＝① では `app.json` に `expo.locales` が無く、この関数は使われない。配線は H-X41 の判断待ち）。
  * @param {{ appJson: unknown, langs: string[], fileExists: (relPath: string) => boolean }} input
  * @returns {string[]} 問題の文（空なら合格）
  */

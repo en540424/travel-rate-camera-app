@@ -250,25 +250,28 @@ production Buildは**未実行**。実行前に詰まる要因だけを洗い出
 
 ---
 
-## 9. 権限の理由の文の13言語（GX-17p・2026-12-04 追加。**Build に効くのは `app.json` の `expo.locales` を入れた Build から**）
+## 9. 権限の理由の文の13言語（GX-17p・2026-12-04 追加。**① は文のファイルと検査だけ（どこにも配線しない）。Build に効くのは、② ＝ `app.json` の `expo.locales` の配線を入れた Build から。② を入れる時期は Human の判断 H-X41 待ち**）
+
+**① と ② の区別**：① ＝ `locales/ios/<言語>.json`（13言語）・検査・試験・変異・この文書（TEST_CHECKLIST #149 と §9）。`app.json` も `app.config.js` も変えず、どこからも参照しないので、**今の Build の権限の文は変わらない**。② ＝ `app.json` に `expo.locales` を足す配線と、その配線の試験。**② は ① に入っていない**（別の commit。入れる時期は H-X41 の判断待ち）。以下 §9-1 の `expo.locales`・`InfoPlist.strings` の話は「② を入れた時にどうなるか」を、読んだ実装から書いた物で、**配線は未実施・Build での確認は未実施**。
 
 ### 9-1. 方式（読んだ実装。Expo SDK 56・`@expo/config-plugins` 56.0.15）
 
-- **設定の形**：`expo.locales` に「言語コード → JSON ファイルのパス」を書く（`node_modules/@expo/config-types/build/ExpoConfig.d.ts` 179 行：`locales?: { [k: string]: string | { [k: string]: any } }`。文字列＝projectRoot からのパス・オブジェクトならその場の中身）。読むのは `node_modules/@expo/config-plugins/build/ios/Locales.js`（`withLocales` 44 行・`getLocales` 94〜95 行 `config.locales`・`writeStringsFile` 54 行〜・`InfoPlist.strings` は 117 行）と `build/utils/locales.js`（`getResolvedLocalesAsync` 33 行〜）。iOS の既定の plugin 列に入っている（`@expo/prebuild-config/build/plugins/withDefaultPlugins.js` 134 行。Android は 161 行）
-- **ファイルの形**：`locales/ios/<言語>.json` ＝ `{ "ios": { "NSCameraUsageDescription": "…", … } }`。`locales.js` 44〜68 行：最上位のキーは iOS・Android の**両方**、`ios` の下は iOS だけ、`android` の下は Android だけ。**最上位に置くと Android の `strings.xml` に同じ名前の文字列が出る**ので、権限の文は `ios` の下にだけ置く（検査①が最上位に `ios` 以外のキーがあると落とす）。Build の時 `ios/<アプリ名>/Supporting/<言語>.lproj/InfoPlist.strings` に `キー = "値";` で書かれる（`Locales.js` 63・117 行。**値はエスケープされない**ので、`"`・`\`・改行を入れない＝検査③）
-- **言語コードの書き方**：`<言語>.lproj` のフォルダー名になる（`Locales.js` 63 行）。Expo の文書（https://docs.expo.dev/guides/localization/ ）の例は `ja`・`en-US`。このアプリは `src/i18n/i18n-core.ts` の `APP_LANGUAGES` と同じ **`ja`・`en`・`ko`・`zh-Hans`・`zh-Hant`・`th`・`es`・`fr`・`de`・`pt`・`id`・`vi`・`it`**（`app.config.js` の `IOS_APP_LANGUAGES` と同じ並び）。`zh-Hans`・`zh-Hant` は iOS の言語のコードどおり。**`pt` は `pt-BR` にしていない**：アプリは `pt` を `pt-BR`（ブラジル）として扱い（`i18n-core.ts` 54 行）、文もブラジルの言い方で書いた。`pt` だけだと、ポルトガル（`pt-PT`）の端末にも同じ文が出るはず（【未確認】Build で確かめる＝TEST_CHECKLIST #149 確認④。`pt-BR` に替えるかは Human＝H-GX17p-2）。`id` はインドネシア語の iOS のコード
-- **plugin の引数の日本語の文と `locales` のどちらが勝つか**：plugin の引数（`app.json` の日本語）は Info.plist の**基の値**になり（`@expo/config-plugins/build/ios/Permissions.js` 32 行 `permissions[key] || infoPlist[key] || 既定`）、`locales` の文は `<言語>.lproj/InfoPlist.strings` として、**端末の言語がその言語の時に Info.plist の同じキーの値を置き換える**（Expo の文書：「Config plugins set the default value … add the matching usage-description key to the `ios` object in each locale file」）。このアプリは `ja` も13言語に入れた（`ja.json` ＝ `app.json` の日本語の文と1字も違わない＝検査④）ので、日本語の端末は今と同じ文が出る。**`ja` を入れないと**、開発の言語が日本語でない時に日本語の端末で日本語が出なくなる恐れがあるため必須
+- **設定の形**（② で `app.json` に書く形。① では書いていない）：`expo.locales` に「言語コード → JSON ファイルのパス」を書く（`node_modules/@expo/config-types/build/ExpoConfig.d.ts` 179 行：`locales?: { [k: string]: string | { [k: string]: any } }`。文字列＝projectRoot からのパス・オブジェクトならその場の中身）。読むのは `node_modules/@expo/config-plugins/build/ios/Locales.js`（`withLocales` 44 行・`getLocales` 94〜95 行 `config.locales`・`writeStringsFile` 54 行〜・`InfoPlist.strings` は 117 行）と `build/utils/locales.js`（`getResolvedLocalesAsync` 33 行〜）。iOS の既定の plugin 列に入っている（`@expo/prebuild-config/build/plugins/withDefaultPlugins.js` 134 行。Android は 161 行）
+- **ファイルの形**：`locales/ios/<言語>.json` ＝ `{ "ios": { "NSCameraUsageDescription": "…", … } }`。`locales.js` 44〜68 行：最上位のキーは iOS・Android の**両方**、`ios` の下は iOS だけ、`android` の下は Android だけ。**最上位に置くと Android の `strings.xml` に同じ名前の文字列が出る**ので、権限の文は `ios` の下にだけ置く（検査①が最上位に `ios` 以外のキーがあると落とす）。② を入れた Build の時 `ios/<アプリ名>/Supporting/<言語>.lproj/InfoPlist.strings` に `キー = "値";` で書かれる（`Locales.js` 63・117 行。**値はエスケープされない**ので、`"`・`\`・改行を入れない＝検査③）
+- **言語コードの書き方**：`<言語>.lproj` のフォルダー名になる（`Locales.js` 63 行）。Expo の文書（https://docs.expo.dev/guides/localization/ ）の例は `ja`・`en-US`。このアプリは `src/i18n/i18n-core.ts` の `APP_LANGUAGES` と同じ **`ja`・`en`・`ko`・`zh-Hans`・`zh-Hant`・`th`・`es`・`fr`・`de`・`pt`・`id`・`vi`・`it`**（`app.config.js` の `IOS_APP_LANGUAGES` と同じ並び）。`zh-Hans`・`zh-Hant` は iOS の言語のコードどおり。**`pt` は `pt-BR` にしていない**：アプリは `pt` を `pt-BR`（ブラジル）として扱い（`i18n-core.ts` 54 行）、文もブラジルの言い方で書いた。`pt` だけだと、ポルトガル（`pt-PT`）の端末にも同じ文が出るはず（【未確認】② を入れた Build で確かめる＝TEST_CHECKLIST #149 確認④。`pt-BR` に替えるかは Human＝H-GX17p-2）。`id` はインドネシア語の iOS のコード
+- **plugin の引数の日本語の文と `locales` のどちらが勝つか**：plugin の引数（`app.json` の日本語）は Info.plist の**基の値**になり（`@expo/config-plugins/build/ios/Permissions.js` 32 行 `permissions[key] || infoPlist[key] || 既定`）、`locales` の文は `<言語>.lproj/InfoPlist.strings` として、**端末の言語がその言語の時に Info.plist の同じキーの値を置き換える**（Expo の文書：「Config plugins set the default value … add the matching usage-description key to the `ios` object in each locale file」）。このアプリは `ja` も13言語のファイルに入れた（`ja.json` ＝ `app.json` の日本語の文と1字も違わない＝検査④）ので、② を入れた後も日本語の端末は今と同じ文が出る見込み（【未確認】② を入れた Build で確かめる＝#149 確認①。① だけの Build は `locales` を参照しないので、元から `app.json` の文のまま）。**`ja` を入れないと**、開発の言語が日本語でない時に日本語の端末で日本語が出なくなる恐れがあるため必須
 - **開発の言語 `CFBundleDevelopmentRegion`**：`withIosBaseMods.js` 117 行で `$(DEVELOPMENT_LANGUAGE)`。実際の値（`en` か）は prebuild のテンプレート側で、**この repo の `node_modules` には無い＝【未確認】Build で確かめる**。13言語に無い端末の言語（ロシア語など）で何が出るか（開発の言語の文＝英語のはず）も同じ（#149 確認⑤）
-- **Expo の文書にあって、入れていない物**：`ios.infoPlist.CFBundleAllowMixedLocalizations: true`（文書の例に在る）。この単位は `app.json` を `expo.locales` の1か所だけにする指示のため入れていない。これが無いと `InfoPlist.strings` の文が効かないか（効くはずだが【未確認】）は Build で確かめる（効かなければ `app.json` の `ios.infoPlist` に1行足す）
+- **Expo の文書にあって、入れていない物**：`ios.infoPlist.CFBundleAllowMixedLocalizations: true`（文書の例に在る）。GX-17p は `app.json` を `expo.locales` の1か所だけ（② で足す）にする指示のため入れていない（① は `app.json` を変えない）。これが無いと `InfoPlist.strings` の文が効かないか（効くはずだが【未確認】）は Build で確かめる（効かなければ `app.json` の `ios.infoPlist` に1行足す）
 - **アプリ名（`CFBundleDisplayName`）の言語別は入れない**（T49＝Human の決め）。`locales` の JSON に `CFBundleDisplayName` を足せば出来る事は分かっているが、この単位ではしない
 
 ### 9-2. 文のファイル・検査
 
 - `locales/ios/*.json`（13言語×7キー：`NSCameraUsageDescription`・`NSPhotoLibraryUsageDescription`・`NSMicrophoneUsageDescription`・`NSSpeechRecognitionUsageDescription`・`NSLocationWhenInUseUsageDescription`・`NSCalendarsWriteOnlyAccessUsageDescription`・`NSCalendarsUsageDescription`）。7つは `app.json` の plugin の引数（文字列の物）から導く（`scripts/i18n/permission-strings-core.mjs` の対応表。plugin の実装と合っている事は `src/i18n/permission-strings.test.mjs` (D) が見る）。引数が増える・`false` になる・日本語の文が変わると、検査が落ちる
 - 検査：`node scripts/i18n/check-permission-strings.mjs`（項目①〜⑨は core の冒頭）・`node --test src/i18n/permission-strings.test.mjs`・変異 `node scripts/gx17p-mutation-check.mjs`。ja 以外の12言語は通貨を言い切らない（「円換算」→「自分の通貨への換算」に当たる言い方）。機能の名前は辞書（`src/i18n/dict/<言語>.ts`）の語・用語表（`src/i18n/glossary/`）にそろえた
+- ① の検査・試験は、文のファイルと `app.json` の権限の引数を突き合わせるだけで、`expo.locales` は見ない（配線の検査は ② の範囲）。`permission-strings-core.mjs` には配線を見る関数 `checkLocalesWiring` が在るが、① では呼んでいない（② の試験が呼ぶ物）
 - **ja の文は変えていない**。カメラの「円換算」の言い方は、基準通貨を選べるようになると実態に合わない：案は「カメラで値札やメニューを読み取り、換算や翻訳に使用します」（Human が決める＝H-GX17p-1。変える時は `app.json` と `locales/ios/ja.json` を一緒に変える）
 
-### 9-3. Build で確かめる事（TEST_CHECKLIST #149）
+### 9-3. Build で確かめる事（TEST_CHECKLIST #149。**② を入れた Build でだけ確かめられる**＝① だけの Build には `InfoPlist.strings` が出来ない）
 
 `InfoPlist.strings` が Build で作られる事・端末の言語ごとに確認の文が切り替わる事・`ja` が今のまま・`pt`（ブラジル／ポルトガル）・13言語に無い言語・`CFBundleAllowMixedLocalizations` の要否・**本番の Build で設定アプリの言語の一覧に13言語が出るか**・Android の prebuild の副作用。
 
@@ -277,6 +280,6 @@ production Buildは**未実行**。実行前に詰まる要因だけを洗い出
 | 番号 | 問い | 備考 |
 |---|---|---|
 | H-GX17p-1 | カメラの文の ja の「円換算」を変えるか（案：「換算」） | 変えると今の利用者に見える文が変わる。基準通貨を選べるようになる時に合わせる |
-| H-GX17p-2 | `pt` を `pt-BR` に替えるか（ポルトガルの端末の表示の結果を見て） | ファイル名と `expo.locales` のキーを一緒に変える |
-| H-GX17p-3 | `expo.locales` を入れる Build の時期：本番の設定アプリの言語の一覧に13言語が出るなら、`SHOW_MULTILINGUAL_UI=false` の間は入れないか | §6 の GX-02 の注記と同じ論点。入れなければ今の利用者に変わりは無い |
+| H-GX17p-2 | `pt` を `pt-BR` に替えるか（ポルトガルの端末の表示の結果を見て） | ファイル名と（② を入れた後は）`expo.locales` のキーを一緒に変える |
+| H-GX17p-3 | `expo.locales` を入れる Build の時期（＝② を入れる時期）：本番の設定アプリの言語の一覧に13言語が出るなら、`SHOW_MULTILINGUAL_UI=false` の間は入れないか | **Human の判断の番号 H-X41 で扱う**。§6 の GX-02 の注記と同じ論点。入れなければ今の利用者に変わりは無い |
 | H-X08 | 12言語の文（AI の案）を母語の人が確認する | 自信の低い文は報告に挙げた |
