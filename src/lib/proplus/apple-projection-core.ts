@@ -755,8 +755,8 @@ function enumerateDays(start: string, end: string, max: number): string[] {
  * - 期間の外の予定（出発の前日・帰国の翌日・年を間違えた予定）が1件あっても、その日と期間の日だけが候補になり、間の空の日は入らない
  *   （窓が1件の予定に引っ張られて期間の日が押し出されない）。期間が `max` 日より長く今日が途中なら「今日から `max` 日」
  * - 戻りは昇順・重複なし・**連続とは限らない**（受け手は連続を仮定しない）。今日が期間の中か予定のある日なら、今日は含まれる
- * - `eventDates` は呼び手が決める：予定の日付（`dateLocal`）と、足す日。足す日は「予定の日付が一度求めた窓に無く、予定の日付が今日より前で開始が今日の始まり以降」の予定の**端末の日付**
- *   （ウィジェットが今日の予定として出す物を窓に残すため。足す日は今日か明日だけで、その日にはその予定が並ぶ。AW-01e 新-2・AW-01f 小〜中-1）
+ * - `eventDates` は呼び手が決める：予定の日付（`dateLocal`）と、足す日。足す日は「予定の日付が（その時点の）窓に無く、予定の日付が今日より前で開始が今日の始まり以降」の予定の**端末の日付**
+ *   （ウィジェットが今日の予定として出す物を窓に残すため。足す日は今日か明日だけ・最大2日で、その日にはその予定が並ぶ。足したら窓が変わるので、呼び手は新しい窓でもう一度確かめる。AW-01e 新-2・AW-01f 小〜中-1・AW-01g A）
  * - 期間の日は `max` 日分までしか数えない（期間が何年あっても重くならない）。入力の日付は `YYYY-MM-DD` の形（呼び手が検査する）
  */
 export function watchWindowDays(todayDate: string, startDate: string | null, endDate: string | null, eventDates: readonly string[], max: number): string[] {
@@ -866,13 +866,18 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
     };
     // 窓の候補は、まず予定の日付だけで一度求める。ウィジェットが「今日・次の予定」に出す予定（開始が今日の始まり以降）のうち、
     // 予定の日付が今日より前で、その日が窓に残らなかった予定だけ、予定の端末の日付（今日か明日）を足して窓を求め直す（AW-01e 新-2）。
-    // 予定の日付が窓に残る予定には足さない：足しても予定は予定の日付の日に並ぶので、足した日が空の日になり、古い日を押し出す（AW-01f 小〜中-1）
+    // 予定の日付が窓に残る予定には足さない：足しても予定は予定の日付の日に並ぶので、足した日が空の日になり、古い日を押し出す（AW-01f 小〜中-1）。
+    // 足すと窓が変わり、別の予定の予定の日付の日が押し出される事がある（過去の日が窓の端の時）ので、求め直した窓で同じ確かめを繰り返す（AW-01g A）。
+    // 足す日は今日と明日の2つだけ（予定の日付が今日より前で開始が今日の始まり以降の予定の端末の日付。時刻帯の差は最大26時間）なので、新しく足す日が出るのは最大2回。
+    // 2回で止める：2日とも足した後は、その条件の予定の端末の日付は必ず足した日のどれかで、足した日は窓の先頭に入る（今日以降の先頭の2日）
     const dateLocals = rows.map(dateOf);
     let dayList = watchWindowDays(todayDate, startDate, endDate, dateLocals, APPLE_COMPANION.watchMaxDays);
     let daySet = new Set(dayList);
-    const addedDates: string[] = [];
-    for (const x of rows) if (dateOf(x) < todayDate && x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.push(deviceDateOf(x));
-    if (addedDates.length > 0) {
+    const addedDates = new Set<string>();
+    for (let round = 0; round < 2; round++) {
+      const before = addedDates.size;
+      for (const x of rows) if (dateOf(x) < todayDate && x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.add(deviceDateOf(x));
+      if (addedDates.size === before) break;
       dayList = watchWindowDays(todayDate, startDate, endDate, [...dateLocals, ...addedDates], APPLE_COMPANION.watchMaxDays);
       daySet = new Set(dayList);
     }

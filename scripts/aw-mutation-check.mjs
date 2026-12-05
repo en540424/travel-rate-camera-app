@@ -396,11 +396,11 @@ const MUTANTS = [
   { id: "AW01D-76 辞書（ko）：英語の語を残す", file: DICT("ko"), find: "'proplus.companion.nextEvent': '다음 일정'", replace: "'proplus.companion.nextEvent': 'Next 일정'", tests: [LABT] },
   { id: "AW01D-77 辞書（th）：英語の語を残す", file: DICT("th"), find: "'apple.newerVersion': 'โปรดอัปเดตแอป'", replace: "'apple.newerVersion': 'Please อัปเดตแอป'", tests: [LABT] },
   // ─── AW-01e：AW-01d 確認の検品の指摘の直し（新-2 の窓へ足す日・新-4 の clipChars の繰り返し・試験の穴 W12・W13・N-K02・N-K08・N-D07） ───
-  { id: "AW01E-01 新-2：予定の日付が昨日で端末では今日の予定の日を、窓の候補へ足さない", file: PROJ, find: "    for (const x of rows) if (dateOf(x) < todayDate && x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.push(deviceDateOf(x));\n", replace: "", tests: [PROJT] },
-  { id: "AW01E-02 新-2：足す条件から「予定の日付が今日より前」を外す（遠い先の予定の端末の日付も足す）", file: PROJ, find: "if (dateOf(x) < todayDate && x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.push", replace: "if (x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.push", tests: [PROJT] },
-  { id: "AW01E-03 新-2：今日の始まりちょうどに始まる予定の日を足さない（以上を超えるに）", file: PROJ, find: "x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.push(", replace: "x.startMs > dayStart && !daySet.has(dateOf(x))) addedDates.push(", tests: [PROJT] },
-  { id: "AW01E-04 新-2：足す条件の「今日の始まり以降」を今の時刻以降に変える", file: PROJ, find: "x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.push(", replace: "x.startMs >= nowMs && !daySet.has(dateOf(x))) addedDates.push(", tests: [PROJT] },
-  { id: "AW01E-05 新-2：足す日を、予定の端末の日付でなく今日にする", file: PROJ, find: "addedDates.push(deviceDateOf(x));", replace: "addedDates.push(todayDate);", tests: [PROJT] },
+  { id: "AW01E-01 新-2：予定の日付が昨日で端末では今日の予定の日を、窓の候補へ足さない", file: PROJ, find: "      for (const x of rows) if (dateOf(x) < todayDate && x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.add(deviceDateOf(x));\n", replace: "", tests: [PROJT] },
+  { id: "AW01E-02 新-2：足す条件から「予定の日付が今日より前」を外す（遠い先の予定の端末の日付も足す）", file: PROJ, find: "if (dateOf(x) < todayDate && x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.add", replace: "if (x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.add", tests: [PROJT] },
+  { id: "AW01E-03 新-2：今日の始まりちょうどに始まる予定の日を足さない（以上を超えるに）", file: PROJ, find: "x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.add(", replace: "x.startMs > dayStart && !daySet.has(dateOf(x))) addedDates.add(", tests: [PROJT] },
+  { id: "AW01E-04 新-2：足す条件の「今日の始まり以降」を今の時刻以降に変える", file: PROJ, find: "x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.add(", replace: "x.startMs >= nowMs && !daySet.has(dateOf(x))) addedDates.add(", tests: [PROJT] },
+  { id: "AW01E-05 新-2：足す日を、予定の端末の日付でなく今日にする", file: PROJ, find: "addedDates.add(deviceDateOf(x));", replace: "addedDates.add(todayDate);", tests: [PROJT] },
   { id: "AW01E-06 新-4：clipChars を1回だけ落とす形（国旗の片方を落とした後に手前の ZWJ をもう一度落とさない）に戻す", file: PROJ, find: "  for (let again = true; again; ) {", replace: "  for (let again = true, once = 0; again && once++ < 1; ) {", tests: [PROJT] },
   { id: "AW01E-07 新-4：clipChars で、対になった国旗（偶数）も落とす", file: PROJ, find: "    again = run % 2 === 1;", replace: "    again = run > 0;", tests: [PROJT] },
   { id: "AW01E-08 W12・W13：200件を超える時の「今日以降」と「今日より前」の判定を、両方同じ向きに変える（今日の始まりちょうどが今日より前に入る）", file: PROJ, find: "const upcoming = inPeriod.filter((x) => x.startMs >= dayStart).slice(0, APPLE_COMPANION.watchMaxEvents);\n      const past = inPeriod.filter((x) => x.startMs < dayStart).slice(", replace: "const upcoming = inPeriod.filter((x) => x.startMs > dayStart).slice(0, APPLE_COMPANION.watchMaxEvents);\n      const past = inPeriod.filter((x) => x.startMs <= dayStart).slice(", tests: [PROJT] },
@@ -415,13 +415,16 @@ const MUTANTS = [
   { id: "AW01E-17 N-D07：辞書（de）の apple.noSnapshot にタイ文字を混ぜる", file: DICT("de"), find: "'apple.noSnapshot': 'App öffnen zum Synchronisieren'", replace: "'apple.noSnapshot': 'App öffnen zum ซิงค์'", tests: [LABT] },
   { id: "AW01E-18 N-D07：辞書（en）の apple.noSnapshot に仮名を混ぜる", file: DICT("en"), find: "'apple.noSnapshot': 'Open the app to sync'", replace: "'apple.noSnapshot': 'Open the アプリ to sync'", tests: [LABT] },
   // ─── AW-01f：AW-01e 確認の検品の指摘の直し（小〜中-1 の足し方：予定の日付が窓に残る予定には足さない・小-2 の境） ───
-  { id: "AW01F-01 小〜中-1：足す条件から「予定の日付が一度求めた窓に無い」を外す（予定の日付が窓に残る予定にも足す＝空の日が入り古い日を押し出す）", file: PROJ, find: " && !daySet.has(dateOf(x))) addedDates.push", replace: ") addedDates.push", tests: [PROJT] },
-  { id: "AW01F-02 小-2：足す条件を「予定の日付が今日以前」にして、窓に残るかの確かめも外す（予定の日付が今日ちょうど・端末の日付が明日の予定の明日が空の日になる）", file: PROJ, find: "if (dateOf(x) < todayDate && x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.push", replace: "if (dateOf(x) <= todayDate && x.startMs >= dayStart) addedDates.push", tests: [PROJT] },
-  { id: "AW01F-03 小〜中-1：窓に残るかの確かめを、予定の日付でなく端末の日付で行う", file: PROJ, find: "!daySet.has(dateOf(x))) addedDates.push", replace: "!daySet.has(deviceDateOf(x))) addedDates.push", tests: [PROJT] },
-  { id: "AW01F-04 小〜中-1：足す日が在っても窓を求め直さない（足す日が窓に入らず、ウィジェットが今日の予定として出す予定が Watch から消える）", file: PROJ, find: "if (addedDates.length > 0) {", replace: "if (addedDates.length > 99999) {", tests: [PROJT] },
+  { id: "AW01F-01 小〜中-1：足す条件から「予定の日付が一度求めた窓に無い」を外す（予定の日付が窓に残る予定にも足す＝空の日が入り古い日を押し出す）", file: PROJ, find: " && !daySet.has(dateOf(x))) addedDates.add", replace: ") addedDates.add", tests: [PROJT] },
+  { id: "AW01F-02 小-2：足す条件を「予定の日付が今日以前」にして、窓に残るかの確かめも外す（予定の日付が今日ちょうど・端末の日付が明日の予定の明日が空の日になる）", file: PROJ, find: "if (dateOf(x) < todayDate && x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.add", replace: "if (dateOf(x) <= todayDate && x.startMs >= dayStart) addedDates.add", tests: [PROJT] },
+  { id: "AW01F-03 小〜中-1：窓に残るかの確かめを、予定の日付でなく端末の日付で行う", file: PROJ, find: "!daySet.has(dateOf(x))) addedDates.add", replace: "!daySet.has(deviceDateOf(x))) addedDates.add", tests: [PROJT] },
+  { id: "AW01F-04 小〜中-1：足す日が在っても窓を求め直さない（足す日が窓に入らず、ウィジェットが今日の予定として出す予定が Watch から消える）", file: PROJ, find: "if (addedDates.size === before) break;", replace: "if (true) break;", tests: [PROJT] },
   { id: "AW01F-05 小〜中-1：求め直す時に予定の日付を渡さず、足す日だけを渡す", file: PROJ, find: "[...dateLocals, ...addedDates]", replace: "[...addedDates]", tests: [PROJT] },
   { id: "AW01F-06 小〜中-1：求め直した後に、窓に入れるかの集合を更新しない", file: PROJ, find: "[...dateLocals, ...addedDates], APPLE_COMPANION.watchMaxDays);\n      daySet = new Set(dayList);\n", replace: "[...dateLocals, ...addedDates], APPLE_COMPANION.watchMaxDays);\n", tests: [PROJT] },
-  { id: "AW01F-07 小-3：足す日を1日だけにする（予定の日付が今日より前の予定が2件とも窓に残らない時、2日目の予定が空の日に出ず消える）", file: PROJ, find: "[...dateLocals, ...addedDates]", replace: "[...dateLocals, ...addedDates.slice(0, 1)]", tests: [PROJT] },
+  { id: "AW01F-07 小-3：足す日を1日だけにする（予定の日付が今日より前の予定が2件とも窓に残らない時、2日目の予定が空の日に出ず消える）", file: PROJ, find: "[...dateLocals, ...addedDates]", replace: "[...dateLocals, ...[...addedDates].slice(0, 1)]", tests: [PROJT] },
+  // ─── AW-01g：AW-01f 確認の検品の指摘の直し（A：足して窓が変わった後の確かめを繰り返す） ───
+  { id: "AW01G-01 A：足す日を求める確かめの繰り返しを1回にする（二度目の窓で予定の日付が押し出された別の予定の端末の日付を足さない）", file: PROJ, find: "for (let round = 0; round < 2; round++) {", replace: "for (let round = 0; round < 1; round++) {", tests: [PROJT] },
+  { id: "AW01G-02 A：二度目以降の確かめを、求め直した窓でなく一度目の窓で行う", file: PROJ, find: "x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.add(", replace: "x.startMs >= dayStart && !new Set(watchWindowDays(todayDate, startDate, endDate, dateLocals, APPLE_COMPANION.watchMaxDays)).has(dateOf(x))) addedDates.add(", tests: [PROJT] },
 ];
 
 const args = process.argv.slice(2);
