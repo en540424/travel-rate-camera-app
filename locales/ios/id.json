@@ -1,6 +1,6 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "Menggunakan kamera untuk memindai label harga dan menu, mengonversi harga ke mata uang Anda, menerjemahkan teks, dan memotret produk.",
+    "NSCameraUsageDescription": "Menggunakan kamera untuk memindai label harga dan menu, mengonversi harga ke mata uang Anda, menerjemahkan teks, dan mengambil foto produk.",
     "NSPhotoLibraryUsageDescription": "Menggunakan gambar yang dipilih dari pustaka foto untuk ditambahkan sebagai foto catatan atau lampiran perjalanan, serta untuk menerjemahkan teks dalam foto.",
     "NSMicrophoneUsageDescription": "Menggunakan mikrofon untuk input suara agar ucapan Anda dapat diterjemahkan.",
     "NSSpeechRecognitionUsageDescription": "Menggunakan pengenalan ucapan untuk mengubah ucapan Anda menjadi teks agar dapat diterjemahkan.",

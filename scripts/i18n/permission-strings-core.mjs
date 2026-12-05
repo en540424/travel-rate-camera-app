@@ -15,7 +15,7 @@
  *   ③ 値：文字列・空でない・前後の空白なし・制御文字なし・差し込みの残り（`{…}`・`$(…)`・`%`）なし・`"`・`\` なし
  *   ④ ja の値が `app.json` の日本語の文と1字も違わない
  *   ⑤ 文字：ja 以外に仮名が無い・ko に漢字が無い・ラテン文字の言語に漢字・ハングル・タイ文字が無い・zh-Hans に繁体字・zh-Hant に簡体字が無い
- *   ⑥ ja 以外の文に通貨の言い切り（円・JPY・yen・通貨記号・通貨コード）が無い
+ *   ⑥ 文に通貨の言い切り（円・JPY・yen・通貨記号・通貨コード）が無い（ja を含む13言語。ja の「円換算」は H-GX17p-1 の決着で「通貨の換算」にした）
  *   ⑦ 長さの目安（案）：言語ごとの上限と下限・1 文（文の途中に句点・感嘆符・疑問符・ピリオド＋空白が無い）
  *   ⑧ 用語表（`src/i18n/glossary/<言語>.mjs`）：ja の文が含む語（値札・換算・翻訳・写真・場所・買い物マップ・旅行の予定・カレンダー…）の訳語を含む
  *   ⑨ 言語の取り違え：文字の種類がその言語に合う（ko にハングル・th にタイ文字・zh に漢字・ラテン文字の言語にラテン文字）・同じキーで他の言語と同じ文が無い
@@ -25,7 +25,8 @@
  *   ⑫ 常時・バックグラウンドの位置情報が無い（キー・plugin の引数・UIBackgroundModes・Android の権限・API・文のファイル）
  * 文のキーの集合（②）は、`app.json` の plugin の引数（文字列の物）と、`expo.ios.infoPlist` に直に書いた `NS…UsageDescription`（文字列）から導く。
  *   優先順位は plugin の実装（`@expo/config-plugins/build/ios/Permissions.js` の `permissions[key] || infoPlist[key] || 既定`）に合わせる：
- *   plugin の文字列が勝つ・plugin の引数が false のキーは消される（infoPlist にあっても効かない）。違う文が同じキーに当たる・効かない文は、②の問題として挙げる
+ *   plugin の文字列が勝つ・plugin の引数が false のキーは消される（infoPlist にあっても効かない）。違う文が同じキーに当たる・効かない文は、②の問題として挙げる。
+ *   plugin の `false` と別の plugin の文字列が同じキーに当たる時は「矛盾する指定」として問題にする（どちらが残るかは Build では確かめていない＝推測しない）
  * 限界：訳の良し悪し・意味・文法は見ない（母語の確認は H-X08）。
  */
 import { checkPermissionUses } from './permission-uses-core.mjs';
@@ -63,8 +64,11 @@ const PLUGIN_ARG_KEYS = {
   },
 };
 
-/** `ios.infoPlist` に直に書かれたら権限の文として扱うキー（`NSCameraUsageDescription`・`NSCalendarsFullAccessUsageDescription` など） */
-export const INFO_PLIST_USAGE_KEY = /^NS.+UsageDescription$/;
+/**
+ * `ios.infoPlist` に直に書かれたら権限の文として扱うキー（`NSCameraUsageDescription`・`NSCalendarsFullAccessUsageDescription` など）。
+ * `NS` で始まらない物（`NFCReaderUsageDescription`）も拾う。`NSLocationTemporaryUsageDescriptionDictionary` のように `UsageDescription` で終わらない形は見ない
+ */
+export const INFO_PLIST_USAGE_KEY = /^[A-Za-z]\w*UsageDescription$/;
 
 /** plugin の引数 → Info.plist のキーの配列。対応表に無ければ null */
 export function permissionKeysFor(pluginName, argName, args) {
@@ -111,7 +115,13 @@ export function deriveExpectedStrings(appJson) {
       }
     }
   }
-  // `expo.ios.infoPlist` に直に書いた NS…UsageDescription（plugin の引数に無いキーの文。plugin の文字列があればそちらが勝つ）
+  // 矛盾する指定：ある plugin の引数 false が消すキーに、別の plugin の文字列も当たる（例：expo-camera の microphonePermission: false と
+  // expo-speech-recognition の microphonePermission: "…"）。どちらが残るかは plugin の mod の実行の順（後から登録した物が先に走る）で決まる見込みだが、
+  // Build では確かめていない。残る側を検査が推測しないよう、矛盾そのものを問題にする
+  for (const key of removed) {
+    if (Object.hasOwn(strings, key)) problems.push(`${key} が、ある plugin の引数 false で消される指定と、別の plugin の文字列の指定の両方に当たる（矛盾する指定。どちらが Build に残るかは plugin の実行の順で、Build では確かめていない。片方にそろえる）`);
+  }
+  // `expo.ios.infoPlist` に直に書いた …UsageDescription（plugin の引数に無いキーの文。plugin の文字列があればそちらが勝つ）
   const infoPlist = expo.ios?.infoPlist;
   if (infoPlist && typeof infoPlist === 'object' && !Array.isArray(infoPlist)) {
     for (const [key, value] of Object.entries(infoPlist)) {
@@ -148,12 +158,12 @@ export const SIMPLIFIED_ONLY = [...'们这对个来时会说为国现发过后�
 /** 繁体字だけの字（簡体字では別の字）。zh-Hans に混ざったら取り違え */
 export const TRADITIONAL_ONLY = [...'們這對個來時會說為國現發過後經學動開關體門還進頭問見貝車長東書買賣產親華單區園圖場聲處備樣專業嚴兩愛覺點顯內刪將電話獲項態預覽機識換譯貨幣標籤價記錄語設選擇夠僅與從啟決確認庫錯誤請給讓優質級別務線續隨攝測統聯輕補購輯據']
 
-/** 通貨の言い切り（ja 以外の文に入れない）：通貨の名前・記号・コード。基準通貨は利用者が選べるので、文では通貨を決めない */
+/** 通貨の言い切り（ja を含む13言語の文に入れない）：通貨の名前・記号・コード。基準通貨は利用者が選べるので、文では通貨を決めない */
 const CURRENCY_WORDS = /円|日元|日圓|日币|日幣|엔화|(?<![가-힣])엔(?:으로|을|은|이|의|에|과|와|\s|[.,]|$)|เยน|\byên\b|\byen\b|\byenes\b|\biene\b|\bienes\b|\bjpy\b|\busd\b|\beur\b|\bdollar|\bdólar|\bdollars\b|\bdolar\b|\beuro\b/iu;
 const CURRENCY_SYMBOLS = /[¥￥$€£₩]/u;
 const CURRENCY_CODE = /\b[A-Z]{3}\b/u;
 
-/** 長さの目安（案）：言語ごとの文字数の上限。下限は一律 10。基は、実際の最長（ja 57・zh 38・ko 65・th 113・ラテン文字 163）に余裕を足した値 */
+/** 長さの目安（案）：言語ごとの文字数の上限。下限は一律 10。基は、実際の最長（ja 57・zh 38・ko 65・th 113・ラテン文字 169＝fr の写真の文）に余裕を足した値 */
 export const LENGTH_LIMITS = { ja: 80, 'zh-Hans': 80, 'zh-Hant': 80, ko: 90, th: 130, default: 170 };
 export const LENGTH_MIN = 10;
 
@@ -258,8 +268,8 @@ export function checkPermissionStrings({ langs, files, appJson, extraFiles = [],
       if (lang === 'ko' && THAI.test(v)) pushProblem(problems, '⑤', lang, key, 'ko にタイ文字がある');
       if ((lang === 'zh-Hans' || lang === 'zh-Hant') && (HANGUL.test(v) || THAI.test(v))) pushProblem(problems, '⑤', lang, key, 'zh にハングル・タイ文字がある');
 
-      // ⑥ 通貨の言い切り（ja 以外）
-      if (lang !== 'ja' && (CURRENCY_WORDS.test(v) || CURRENCY_SYMBOLS.test(v) || CURRENCY_CODE.test(v))) {
+      // ⑥ 通貨の言い切り（ja を含む13言語。ja も「円換算」を戻さない：基準通貨は利用者が選ぶ＝H-GX17p-1 の決着・2026-12-05）
+      if (CURRENCY_WORDS.test(v) || CURRENCY_SYMBOLS.test(v) || CURRENCY_CODE.test(v)) {
         pushProblem(problems, '⑥', lang, key, '通貨の言い切りがある（円・JPY・yen・通貨記号・通貨コード。基準通貨は利用者が選べる）');
       }
 

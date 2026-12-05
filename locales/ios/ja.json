@@ -1,6 +1,6 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "カメラで値札やメニューを読み取り、円換算や翻訳に使用します",
+    "NSCameraUsageDescription": "カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影に使用します",
     "NSPhotoLibraryUsageDescription": "写真ライブラリで選んだ画像を、記録の写真や旅行の添付として追加したり、写真の文章を翻訳したりするために使用します",
     "NSMicrophoneUsageDescription": "音声入力で話した内容を翻訳するためにマイクを使用します",
     "NSSpeechRecognitionUsageDescription": "話した内容を文字に変換して翻訳するために音声認識を使用します",

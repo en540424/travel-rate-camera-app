@@ -9,16 +9,35 @@
  *       b. **コードの走査**：権限の API（カメラ・写真・マイク・音声認識・位置情報・カレンダー）を使うファイルは、その権限の行が表にある
  *          （表が手書きなので、足した用途が表から漏れる穴＝`converter.tsx`・Pro+ の添付が漏れていた穴を塞ぐ）
  *       c. 表の各行の「用途の語」（`concept`）が、13 言語の文に書いてある（言語ごとの語は `CONCEPTS`）
- *       d. 写真ライブラリを選ぶ呼び出しは、編集（`allowsEditing: true`）・動画・ライブフォトを使わない（使うと PHPicker でなくなる／動画を選ぶと iOS が写真の許可を求める）
+ *       d. 写真ライブラリを選ぶ呼び出しは、PHPicker のまま（TEST_CHECKLIST #149 確認⑧「写真の確認は出ない見込み」の前提）：
+ *          編集（`allowsEditing` が `false` の字面でない）・動画・ライブフォト・`MediaTypeOptions.All/Videos`・画像だけと読めない `mediaTypes` を使わない。
+ *          写真の許可を求める呼び出し（`requestMediaLibraryPermissionsAsync`・`useMediaLibraryPermissions`）はどのファイルでも使わない
  *       e. 自作のネイティブ（`modules/`）が権限の API を直に使わない
- *   ⑪ カレンダー：読む API（`getEventsAsync` など）・直に書く API を使うなら `NSCalendarsFullAccessUsageDescription` が要る／使わないなら要らない。
- *       リマインダーの API も同じ（`NSReminders…`）。`expo-calendar` は `legacy` だけ（新しい形の API は一覧に無い）。
- *       iOS 17 以降の `requestCalendarPermissionsAsync` はフルアクセスを求める（`requestFullAccessToEvents`）ので、`< 17` の条件の中だけで呼ぶ
- *   ⑫ 常時の位置情報：キー（`NSLocationAlways…`）・plugin の引数・`UIBackgroundModes`・Android の権限・API・ファイルのどれにも無い
- * 限界：コードの走査は、名前（API・import）の文字列を見る（コメントは除く）。動的に作った名前・別名の import は見えない。
- *   用途の語は、文に入っているかだけを見る（意味・訳の良し悪しは見ない＝母語の確認 H-X08）。
- *   「読む API はフルアクセスが要る」は、expo-calendar の実装（`CalendarPermissionsRequester.swift`：iOS 17 以降は `requestFullAccessToEvents`・
- *   キー `NSCalendarsFullAccessUsageDescription`）の読みで、実機では確かめていない。直に書く API（`createEventAsync` など）を同じ扱いにするのは安全側の置き方。
+ *   ⑪ カレンダー：読む API（`getEventsAsync`・`getEventAsync`・`getCalendarsAsync`・`editEventInCalendarAsync`・`openEventInCalendarAsync` など）・
+ *       直に書く API を使うなら `NSCalendarsFullAccessUsageDescription` が要る／使わないなら要らない。
+ *       リマインダーの API も同じ（`NSReminders…`）。`expo-calendar` は `legacy` だけ（`expo-calendar/legacy`・`expo-calendar/build/legacy/…`。新しい形の API は一覧に無い）。
+ *       iOS 17 以降の `requestCalendarPermissionsAsync`・`useCalendarPermissions` はフルアクセスを求める（`requestFullAccessToEvents`）ので、
+ *       `if (… < 17 …) { … }` の**ブロックの中**だけで呼ぶ（外側の `{` を順にさかのぼって見る。早期 return・三項・`&&` の形は「外」と数える＝安全側）
+ *   ⑫ 常時の位置情報：キー（`NSLocationAlways…`）・plugin の引数（引数なしの `"expo-location"` の文字列も不可）・`UIBackgroundModes`・Android の権限・API・ファイルのどれにも無い
+ * 限界（書いていない物を足した。どれも検査は素通りする）：
+ *   - コードの走査は、名前（API・import）の文字列を見る（コメントは除く）。動的に作った名前・別名の import・`import` しないファイルでの呼び出し
+ *     （引数で受けた `Calendar.getEventsAsync(...)`）は見えない。⑪ は `expo-calendar` を import するファイルだけを見る
+ *   - 包んだ関数の呼び手は見ない：`getCurrentLocation()`（`device-services.ts`）や `useAttachmentImageAdd()` を新しい画面が別の用途で呼んでも、
+ *     表（`PERMISSION_USES`）の `map.tsx`・`use-place-location.ts` の行は手書きのまま（用途の足し忘れは、表と文を人が見直す）
+ *   - ⑩d は**ファイル単位**（同じファイルの `launchCameraAsync` の `allowsEditing: true` も止める＝安全側）。`launchImageLibraryAsync(options)` の `options` を
+ *     別のファイルで作ると見えない（添付の hook は同じファイルの `PICKER_OPTIONS` を見ている）。`...spread` で足された `allowsEditing` も見えない
+ *   - 位置情報は `expo-location` の import だけを見る：新しいファイルの `<MapView showsUserLocation />`（react-native-maps）は見えない
+ *     （今は `map-canvas.native.tsx` が現在地を持つ時だけ使い、用途は文と合う）
+ *   - 自作のネイティブ（`modules/`）の `NATIVE_PERMISSION_APIS` は代表の名前だけ。`AVCaptureSession`（expo-camera の session へ出力を足す `modules/live-text` が使う）・
+ *     `DataScannerViewController`・`AVAudioEngine`・`CMMotionManager` は含めていない（含めると今の正しい使い方を誤って止める）
+ *   - `ios.infoPlist` は `…UsageDescription` で終わるキー（`NFCReaderUsageDescription` など `NS` で始まらない物も）だけ。`NSLocationTemporaryUsageDescriptionDictionary` などの形は見ない
+ *   - 用途の語は、文に入っているかだけを見る（意味・訳の良し悪しは見ない＝母語の確認 H-X08）。
+ *   「読む API はフルアクセスが要る」は、expo-calendar の実装（`CalendarModule.swift`：`getEventsAsync`・`getEventByIdAsync`・`getCalendarsAsync`・
+ *   `getDefaultCalendarAsync`・`getAttendeesForEventAsync`・`saveEventAsync`・`deleteEventAsync`・`saveCalendarAsync`・`deleteCalendarAsync`・
+ *   `editEventInCalendarAsync`・`openEventInCalendarAsync` が `checkCalendarPermissions()` を通る。`CalendarPermissionsRequester.swift`：
+ *   iOS 17 以降は `requestFullAccessToEvents`・キー `NSCalendarsFullAccessUsageDescription`）の読みで、実機では確かめていない。
+ *   `getSourcesAsync`・`getSourceAsync` は `checkCalendarPermissions()` を通らない（読む側へ入れたのは安全側）。
+ *   `createEventInCalendarAsync` は iOS 17 以降は `checkCalendarPermissions()` を通らない（権限なしで OS の追加画面を開く）。iOS 16 以前は通る＝アプリは `< 17` の中で要求する。
  */
 
 const CAMERA = 'NSCameraUsageDescription';
@@ -62,8 +81,9 @@ export const PERMISSION_USES = [
 
 /**
  * 用途の語（`concept`）の、言語ごとの目印（小文字・NFC。文に1つでも含まれればよい）。`null`＝その言語の文には、まだ書いていない（既知の差）。
- * 既知の差：ja のカメラの文に「商品の写真を撮る」が無い（12 言語には在る）。ja の文は `app.json` と1字も違わない（検査④）ので、直す時は
- * `app.json`・`locales/ios/ja.json` を一緒に変える。カメラの ja の文は「円換算」の言い方（H-GX17p-1）と同じ Human の判断で変える（試験が差の数を固定している）。
+ * 既知の差は今は無い（試験が「差は0件」を固定している）。以前は ja のカメラの文に「商品の写真を撮る」が無かったが、H-GX17p-4（Human 承認・2026-12-05）で
+ * ja の文に「商品の写真の撮影」を足して無くした。ja の文は `app.json` と1字も違わない（検査④）ので、直す時は `app.json`・`locales/ios/ja.json` を一緒に変える。
+ * 新しい差を作る時だけ `null` を使い、試験の差の一覧（`knownGaps`）にも書く。
  */
 export const CONCEPTS = {
   'record-photo': {
@@ -88,8 +108,8 @@ export const CONCEPTS = {
     de: ['preisschild'], pt: ['etiquetas de preço'], id: ['label harga'], vi: ['nhãn giá'], it: ['cartellini'],
   },
   'product-photo': {
-    ja: null, en: ['photos of products'], ko: ['상품 사진'], 'zh-Hans': ['商品照片'], 'zh-Hant': ['商品照片'], th: ['ถ่ายรูปสินค้า'], es: ['fotografiar productos'],
-    fr: ['photographier des produits'], de: ['fotografieren von produkten'], pt: ['fotografar produtos'], id: ['memotret produk'], vi: ['chụp ảnh sản phẩm'], it: ['fotografare prodotti'],
+    ja: ['商品の写真'], en: ['photos of products'], ko: ['상품 사진'], 'zh-Hans': ['商品照片'], 'zh-Hant': ['商品照片'], th: ['ถ่ายรูปสินค้า'], es: ['fotografiar productos'],
+    fr: ['photographier des produits'], de: ['fotografieren von produkten'], pt: ['fotografar produtos'], id: ['foto produk'], vi: ['chụp ảnh sản phẩm'], it: ['fotografare prodotti'],
   },
 };
 
@@ -104,16 +124,21 @@ export const API_RULES = [
 ];
 
 /** expo-calendar の legacy の API（`node_modules/expo-calendar/build/legacy/Calendar.d.ts` の関数名）の分け方 */
-export const CALENDAR_READ_APIS = ['getEventsAsync', 'getEventAsync', 'getCalendarsAsync', 'getDefaultCalendarAsync', 'getAttendeesForEventAsync', 'getSourcesAsync', 'getSourceAsync'];
+export const CALENDAR_READ_APIS = [
+  'getEventsAsync', 'getEventAsync', 'getCalendarsAsync', 'getDefaultCalendarAsync', 'getAttendeesForEventAsync', 'getSourcesAsync', 'getSourceAsync',
+  // 既存の予定を読んで OS の画面で開く・直す物。`CalendarModule.swift` では iOS の版に関係なく `checkCalendarPermissions()` を通る＝フルアクセスが要る
+  'editEventInCalendarAsync', 'openEventInCalendarAsync',
+];
 export const CALENDAR_DIRECT_WRITE_APIS = [
   'createEventAsync', 'updateEventAsync', 'deleteEventAsync', 'createCalendarAsync', 'updateCalendarAsync', 'deleteCalendarAsync',
   'createAttendeeAsync', 'updateAttendeeAsync', 'deleteAttendeeAsync',
 ];
 export const REMINDER_APIS = [
   'getRemindersAsync', 'getReminderAsync', 'createReminderAsync', 'updateReminderAsync', 'deleteReminderAsync', 'requestRemindersPermissionsAsync', 'getRemindersPermissionsAsync',
+  'useRemindersPermissions', // hook（`requestRemindersPermissionsAsync` を呼ぶ）
 ];
-/** iOS 17 以降は「フルアクセス」を求める。`< 17` の条件の中だけで呼ぶ（device-services.ts の iosMajor() < 17） */
-export const CALENDAR_PERMISSION_REQUEST_APIS = ['requestCalendarPermissionsAsync', 'requestPermissionsAsync'];
+/** iOS 17 以降は「フルアクセス」を求める。`if (… < 17) { … }` の中だけで呼ぶ（device-services.ts の iosMajor() < 17）。`useCalendarPermissions` は hook（`requestCalendarPermissionsAsync` を呼ぶ） */
+export const CALENDAR_PERMISSION_REQUEST_APIS = ['requestCalendarPermissionsAsync', 'requestPermissionsAsync', 'useCalendarPermissions'];
 
 /** 常時・バックグラウンドの位置情報の API（expo-location・expo-task-manager・ネイティブ） */
 export const BACKGROUND_LOCATION_APIS = [
@@ -122,6 +147,9 @@ export const BACKGROUND_LOCATION_APIS = [
   'startGeofencingAsync', 'stopGeofencingAsync', 'hasStartedGeofencingAsync', 'allowsBackgroundLocationUpdates', 'requestAlwaysAuthorization', 'showsBackgroundLocationIndicator',
 ];
 export const BACKGROUND_LOCATION_MODULES = ['expo-task-manager'];
+
+/** 写真の許可を求める呼び出し（フルアクセスの確認が出る）。アプリは使わない＝写真の選択は PHPicker で確認が出ない見込み（#149 確認⑧） */
+export const PHOTO_PERMISSION_REQUEST_APIS = ['requestMediaLibraryPermissionsAsync', 'useMediaLibraryPermissions'];
 
 /** 自作のネイティブ（`modules/`）が直に使うと権限が要る iOS の API（今は無い） */
 export const NATIVE_PERMISSION_APIS = [
@@ -152,8 +180,8 @@ const cachedRx = (key, make) => {
   return rx;
 };
 const wordRx = (names) => cachedRx(`w:${names.join('|')}`, () => new RegExp(`\\b(?:${names.join('|')})\\b`));
-/** `from 'x'`・`require('x')`・`import('x')`（`x/サブパス` も） */
-const moduleRx = (mod) => cachedRx(`m:${mod}`, () => new RegExp(`(?:from\\s+|require\\(\\s*|import\\(\\s*)['"]${mod}(?:/[\\w.-]+)?['"]`));
+/** `from 'x'`・`import 'x'`・`require('x')`・`import('x')`（`x/サブパス/…` の深さは問わない） */
+const moduleRx = (mod) => cachedRx(`m:${mod}`, () => new RegExp(`(?:from\\s+|import\\s+|require\\(\\s*|import\\(\\s*)['"]${mod}(?:/[\\w./-]+)?['"]`));
 const hasWord = (text, names) => names.length > 0 && wordRx(names).test(text);
 const hasModule = (text, mods) => mods.some((m) => moduleRx(m).test(text));
 
@@ -177,6 +205,26 @@ export function scanApiUses(sources) {
     }
   }
   return found;
+}
+
+/**
+ * `index` の位置が、`if (… < 17 …) { … }` のブロックの中にあるか。外側の `{` を内から順にさかのぼり、その直前が `if (…< 17…)` の形なら真。
+ * 手前の数文字を見るだけの判定だと、`if (…< 17) { }` の**直後**（ブロックの外）の呼び出しも通ってしまうので、ブロックの深さを数える。
+ */
+export function insideIosBelow17Block(text, index) {
+  let depth = 0;
+  for (let i = index - 1; i >= 0; i--) {
+    const c = text[i];
+    if (c === '}') depth++;
+    else if (c === '{') {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      if (/\bif\s*\([^{}]*<\s*17\b[^{}]*\)\s*$/.test(text.slice(Math.max(0, i - 200), i))) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -242,11 +290,15 @@ export function checkPermissionUses({ appJson, expectedKeys, strings, langs, sou
     }
   }
 
-  // ⑩d 写真ライブラリを選ぶ呼び出しは、PHPicker のまま（編集なし・画像だけ）
+  // ⑩d 写真ライブラリを選ぶ呼び出しは、PHPicker のまま（編集なし・画像だけ）。写真の許可を求める呼び出しは使わない（#149 確認⑧ の前提）
+  const photoRequestRx = wordRx(PHOTO_PERMISSION_REQUEST_APIS);
   for (const [file, text] of Object.entries(stripped)) {
+    const req = photoRequestRx.exec(text);
+    if (req) push(problems, '⑩', null, PHOTO, `${file}：写真の許可を求める呼び出し（${req[0]}）がある（写真の確認は出ない見込み＝TEST_CHECKLIST #149 確認⑧ の前提が変わる。見直す）`);
     if (!/\blaunchImageLibraryAsync\b/.test(text)) continue;
-    if (/allowsEditing\s*:\s*true/.test(text)) push(problems, '⑩', null, PHOTO, `${file}：写真ライブラリの選択で allowsEditing: true（旧い UIImagePickerController になる。写真の確認が出ない前提が変わる＝TEST_CHECKLIST #149 を見直す）`);
-    if (/['"](?:videos|livePhotos)['"]/.test(text)) push(problems, '⑩', null, PHOTO, `${file}：写真ライブラリの選択に動画・ライブフォト（動画を選ぶと iOS が写真の許可を求める。#149 を見直す）`);
+    if (/\ballowsEditing\s*(?::(?!\s*false\b)|[,}])/.test(text)) push(problems, '⑩', null, PHOTO, `${file}：写真ライブラリの選択で allowsEditing が false の字面でない（true・変数・省略形。旧い UIImagePickerController になる。写真の確認が出ない前提が変わる＝TEST_CHECKLIST #149 を見直す）`);
+    if (/['"](?:videos|livePhotos)['"]/.test(text) || /\bMediaTypeOptions\s*\.\s*(?:All|Videos)\b/.test(text)) push(problems, '⑩', null, PHOTO, `${file}：写真ライブラリの選択に動画・ライブフォト（'videos'・'livePhotos'・MediaTypeOptions.All/Videos。動画を選ぶと iOS が写真の許可を求める。#149 を見直す）`);
+    if (/\bmediaTypes\s*(?::(?!\s*(?:\[\s*['"]images['"]\s*\]|(?:ImagePicker\s*\.\s*)?MediaTypeOptions\s*\.\s*Images\b))|[,}])/.test(text)) push(problems, '⑩', null, PHOTO, `${file}：写真ライブラリの選択の mediaTypes が ['images'] の字面でない（画像だけと読めない。変数・省略形は、動画を選ぶ・写真の許可を求める可能性がある。#149 を見直す）`);
   }
 
   // ⑩e 自作のネイティブが権限の API を直に使わない
@@ -264,8 +316,9 @@ export function checkPermissionUses({ appJson, expectedKeys, strings, langs, sou
   const reminderHits = [];
   const unguarded = [];
   for (const [file, text] of calendarFiles) {
-    if (/['"]expo-calendar(?:\/next)?['"]/.test(text)) {
-      push(problems, '⑪', null, CALENDAR_FULL_ACCESS_KEY, `${file}：expo-calendar を legacy でなく読み込む（新しい形の API は、読む API の一覧が無い。一覧に足してから使う）`);
+    for (const im of text.matchAll(/(?:from\s+|import\s+|require\(\s*|import\(\s*)['"](expo-calendar(?:\/[\w./-]+)?)['"]/g)) {
+      if (im[1] === 'expo-calendar/legacy' || im[1].startsWith('expo-calendar/build/legacy')) continue;
+      push(problems, '⑪', null, CALENDAR_FULL_ACCESS_KEY, `${file}：expo-calendar を legacy でなく読み込む（${im[1]}。新しい形の API は、読む API の一覧が無い。一覧に足してから使う）`);
     }
     for (const name of CALENDAR_READ_APIS) if (wordRx([name]).test(text)) readHits.push(`${file}:${name}`);
     for (const name of CALENDAR_DIRECT_WRITE_APIS) if (wordRx([name]).test(text)) writeHits.push(`${file}:${name}`);
@@ -273,7 +326,7 @@ export function checkPermissionUses({ appJson, expectedKeys, strings, langs, sou
     const requestRx = new RegExp(`\\b(?:${CALENDAR_PERMISSION_REQUEST_APIS.join('|')})\\b`, 'g');
     let m;
     while ((m = requestRx.exec(text)) !== null) {
-      if (!/<\s*17\b/.test(text.slice(Math.max(0, m.index - 200), m.index))) unguarded.push(`${file}:${m[0]}`);
+      if (!insideIosBelow17Block(text, m.index)) unguarded.push(`${file}:${m[0]}`);
     }
   }
   const needFull = readHits.length > 0 || writeHits.length > 0 || unguarded.length > 0;
@@ -307,6 +360,10 @@ export function checkPermissionUses({ appJson, expectedKeys, strings, langs, sou
     }
   }
   for (const plugin of expo.plugins ?? []) {
+    if (plugin === 'expo-location') {
+      push(problems, '⑫', null, 'expo-location', 'plugins の "expo-location" が引数なしの文字列（plugin の英語の既定の文で、常時の位置情報のキーが Info.plist に入る。引数に false を指定する）');
+      continue;
+    }
     if (!Array.isArray(plugin) || plugin[0] !== 'expo-location') continue;
     const args = plugin[1] && typeof plugin[1] === 'object' ? plugin[1] : {};
     for (const name of ['locationAlwaysAndWhenInUsePermission', 'locationAlwaysPermission']) {

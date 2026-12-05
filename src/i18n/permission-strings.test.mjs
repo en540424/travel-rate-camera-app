@@ -31,13 +31,18 @@ import {
 } from '../../scripts/i18n/permission-strings-core.mjs';
 import {
   ALWAYS_LOCATION_KEYS,
+  API_RULES,
   BACKGROUND_LOCATION_APIS,
   CALENDAR_DIRECT_WRITE_APIS,
   CALENDAR_FULL_ACCESS_KEY,
+  CALENDAR_PERMISSION_REQUEST_APIS,
   CALENDAR_READ_APIS,
   checkPermissionUses,
   CONCEPTS,
+  insideIosBelow17Block,
+  NATIVE_PERMISSION_APIS,
   PERMISSION_USES,
+  PHOTO_PERMISSION_REQUEST_APIS,
   REMINDER_APIS,
   scanApiUses,
   stripComments,
@@ -119,12 +124,14 @@ test('(A) 13 言語・7 キー：実際の文のファイルと app.json とア�
   ok(Object.keys(SOURCES).length > 300, `コードの走査が空に近い：${Object.keys(SOURCES).length}`);
 });
 
-test('(A) ja は app.json の日本語の文と1字も違わない（今の利用者に見える文を変えない）', () => {
+test('(A) ja は app.json の日本語の文と1字も違わない（ja を変える時は app.json と一緒に。GX-17p で変えた文：カメラ＝商品の写真の撮影・写真＝用途の全部）', () => {
   const { strings } = deriveExpectedStrings(APP_JSON);
-  equal(FILES.ja.json.ios.NSCameraUsageDescription, 'カメラで値札やメニューを読み取り、円換算や翻訳に使用します');
+  // カメラの ja の文は GX-17p で変えた：「商品の写真の撮影」を足した（H-GX17p-4）・「円換算」を「通貨の換算」にした（H-GX17p-1・基準通貨は利用者が選ぶ＝正本 D6。Human 承認 2026-12-05 §4「実際の機能に合わせる」で決着）
+  const camera = 'カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影に使用します';
+  equal(FILES.ja.json.ios.NSCameraUsageDescription, camera);
   for (const [key, ja] of Object.entries(strings)) equal(FILES.ja.json.ios[key], ja, key);
-  // app.json 側の文そのものも固定（「円換算」を変える時は Human の決定（H-GX17p-1）。変える時はここも）
-  equal(APP_JSON.expo.plugins.find((p) => Array.isArray(p) && p[0] === 'expo-camera')[1].cameraPermission, 'カメラで値札やメニューを読み取り、円換算や翻訳に使用します');
+  // app.json 側の文そのものも固定（基準通貨を決め打つ言い方に戻さない。変える時はここも）
+  equal(APP_JSON.expo.plugins.find((p) => Array.isArray(p) && p[0] === 'expo-camera')[1].cameraPermission, camera);
   // 写真の文は GX-17p 中② で、Pro+ の添付・記録の写真・写真の翻訳（写真ライブラリで選ぶ用途の全部）に合わせて直した（2026-12-05。今の Build に出る文が変わる）
   const photo = '写真ライブラリで選んだ画像を、記録の写真や旅行の添付として追加したり、写真の文章を翻訳したりするために使用します';
   equal(APP_JSON.expo.plugins.find((p) => Array.isArray(p) && p[0] === 'expo-image-picker')[1].photosPermission, photo);
@@ -183,8 +190,8 @@ test('(B)③ 空・前後の空白・制御文字・差し込みの残り・" �
   }
 });
 
-test('(B)④ ja を1字変える（「円換算」→「円測算」・末尾の「す」を落とす）', () => {
-  const p = withFile('ja', (f) => { f.json.ios.NSCameraUsageDescription = f.json.ios.NSCameraUsageDescription.replace('円換算', '円測算'); });
+test('(B)④ ja を1字変える（「通貨の換算」→「通貨の測算」・末尾の「す」を落とす）', () => {
+  const p = withFile('ja', (f) => { f.json.ios.NSCameraUsageDescription = f.json.ios.NSCameraUsageDescription.replace('通貨の換算', '通貨の測算'); });
   deepEqual(p.map((x) => [x.code, x.lang, x.key]), [['④', 'ja', 'NSCameraUsageDescription']]);
   ok(codes(withFile('ja', (f) => { f.json.ios.NSCalendarsUsageDescription = f.json.ios.NSCalendarsUsageDescription.slice(0, -1); })).includes('④'));
   // ja の文を英語にしても落ちる（ja の取り違え）
@@ -208,9 +215,13 @@ test('(B)⑤ 文字：fr に仮名・ko に漢字・en に漢字・zh-Hant に�
   deepEqual(run().filter((x) => x.code === '⑤'), []);
 });
 
-test('(B)⑥ 通貨の言い切り：en に yen・de に JPY・es に yenes・ko に엔・th にเยน・vi に yên・zh に日元・円・通貨記号・コード', () => {
+test('(B)⑥ 通貨の言い切り：ja に円換算・en に yen・de に JPY・es に yenes・ko に엔・th にเยน・vi に yên・zh に日元・円・通貨記号・コード（ja も対象）', () => {
   const put = (lang, text) => withFile(lang, (f) => { f.json.ios.NSCameraUsageDescription = text; });
   const cases = [
+    ['ja', 'カメラで値札やメニューを読み取り、円換算や翻訳、商品の写真の撮影に使用します'],
+    ['ja', 'カメラで値札やメニューを読み取り、日本円への換算や翻訳、商品の写真の撮影に使用します'],
+    ['ja', 'カメラで値札やメニューを読み取り、JPY換算や翻訳、商品の写真の撮影に使用します'],
+    ['ja', 'カメラで値札やメニューを読み取り、¥換算や翻訳、商品の写真の撮影に使用します'],
     ['en', 'Uses the camera to scan price tags and menus, convert prices into yen, translate text, and take photos of products.'],
     ['de', 'Verwendet die Kamera zum Scannen von Preisschildern, zur Umrechnung in JPY und zum Fotografieren von Produkten.'],
     ['es', 'Usa la cámara para escanear etiquetas de precio y convertir los precios a yenes y traducir textos.'],
@@ -227,8 +238,25 @@ test('(B)⑥ 通貨の言い切り：en に yen・de に JPY・es に yenes・ko
   for (const [lang, text] of cases) {
     ok(put(lang, text).some((x) => x.code === '⑥' && x.lang === lang), `${lang}: ${text}`);
   }
-  // ja には通貨（円）があってよい（⑥は ja を見ない）
+  // 本物の13言語の文（ja を含む）には通貨の言い切りが無い（H-GX17p-1：「円換算」は「通貨の換算」にした）
   deepEqual(run().filter((x) => x.code === '⑥'), []);
+});
+
+test('(B)⑥ 13言語のカメラの文（ja を含む）と app.json の文に、円・JPY・yen などの言い切りが1つも無い（基準通貨は利用者が選ぶ）', () => {
+  const yen = /円|日元|日圓|엔|เยน|yên|yen|yenes|iene|ienes|jpy|[¥￥]/iu;
+  const langs = Object.keys(FILES);
+  equal(langs.length, 13);
+  for (const lang of langs) {
+    const v = FILES[lang].json.ios.NSCameraUsageDescription;
+    ok(typeof v === 'string' && v.length > 0, lang);
+    ok(!yen.test(v), `${lang}: ${v}`);
+  }
+  const appCamera = APP_JSON.expo.plugins.find((p) => Array.isArray(p) && p[0] === 'expo-camera')[1].cameraPermission;
+  ok(!yen.test(appCamera), appCamera);
+  // 「円換算」を戻すと、app.json 側でも ja 側でも落ちる（ja は ④ で app.json と食い違い、⑥ で通貨の言い切りになる）
+  const back = withFile('ja', (f) => { f.json.ios.NSCameraUsageDescription = f.json.ios.NSCameraUsageDescription.replace('通貨の換算', '円換算'); });
+  ok(back.some((x) => x.code === '⑥' && x.lang === 'ja'));
+  ok(back.some((x) => x.code === '④' && x.lang === 'ja'));
 });
 
 test('(B)⑦ 長さ・1文：長すぎる・短すぎる・2文', () => {
@@ -363,47 +391,148 @@ test('(B)⑩ 用途の語：13言語の写真・カメラの文から「記録�
   }
 });
 
-test('(B)⑩ 用途の語の既知の差は1つだけ：ja のカメラの文に「商品の写真を撮る」が無い（12 言語には在る。直すのは Human の判断＝H-GX17p-1 と同じ）', () => {
+test('(B)⑩ 用途の語に既知の差は無い：13言語のカメラの文すべてに「商品の写真を撮る」がある（ja は H-GX17p-4・Human 承認 2026-12-05 で足した）', () => {
+  const knownGaps = []; // 新しい差を作る時だけ、CONCEPTS の null と一緒にここへ書く（`<用途>/<言語>`）
   const gaps = Object.entries(CONCEPTS).flatMap(([c, t]) => Object.entries(t).filter(([, v]) => v === null).map(([l]) => `${c}/${l}`));
-  deepEqual(gaps, ['product-photo/ja']);
-  // 差のまま（ja に入ったら、CONCEPTS の null を外して目印を書く）
-  ok(!/写真|撮/.test(FILES.ja.json.ios.NSCameraUsageDescription), 'ja のカメラの文に写真・撮影の語が入った：CONCEPTS の product-photo の ja を null から目印に替える');
-  // 表に載る用途の語は全部 CONCEPTS にあり、全言語の目印がある（null は上の1つだけ）
+  deepEqual(gaps, knownGaps);
+  // 差が無い事の裏づけ：ja のカメラの文に「商品の写真」と「撮影」があり、他の12言語にも商品の写真の語がある
+  ok(CONCEPTS['product-photo'].ja.every((s) => FILES.ja.json.ios.NSCameraUsageDescription.includes(s)) && /商品の写真の撮影/.test(FILES.ja.json.ios.NSCameraUsageDescription));
+  for (const l of LANGS) {
+    const stems = CONCEPTS['product-photo'][l];
+    ok(Array.isArray(stems) && stems.length > 0, `${l}: 商品の写真の目印が無い`);
+    ok(stems.some((s) => FILES[l].json.ios.NSCameraUsageDescription.normalize('NFC').toLowerCase().includes(s.normalize('NFC').toLowerCase())), `${l}: カメラの文に商品の写真の語が無い`);
+  }
+  // 表に載る用途の語は全部 CONCEPTS にあり、全言語の目印がある（null は上の差の一覧だけ）
   for (const u of PERMISSION_USES.filter((x) => x.concept)) {
     ok(CONCEPTS[u.concept], u.concept);
     for (const l of LANGS) ok(CONCEPTS[u.concept][l] === null || CONCEPTS[u.concept][l]?.length > 0, `${u.concept}/${l}`);
   }
 });
 
-test('(B)⑩ 写真ライブラリの選択は PHPicker のまま（編集・動画・ライブフォトを足すと落ちる）。自作のネイティブが権限の API を直に使うと落ちる', () => {
+test('(B)⑩ 写真ライブラリの選択は PHPicker のまま（編集・動画・ライブフォト・MediaTypeOptions.All/Videos・変数の編集・画像だけと読めない mediaTypes を足すと落ちる）', () => {
   const picker = (file, find, replace) => withSources((s) => editSource(s, file, find, replace));
-  const a = picker(ATTACH_HOOK, 'allowsEditing: false', 'allowsEditing: true');
-  ok(a.some((x) => x.code === '⑩' && x.message.includes(ATTACH_HOOK) && /allowsEditing: true/.test(x.message)), JSON.stringify(a));
-  for (const kind of ["'videos'", "'livePhotos'"]) {
-    const v = picker(CONVERTER, "mediaTypes: ['images']", `mediaTypes: ['images', ${kind}]`);
-    ok(v.some((x) => x.code === '⑩' && x.message.includes(CONVERTER) && /動画・ライブフォト/.test(x.message)), `${kind}: ${JSON.stringify(v)}`);
+  const photo = (p) => p.filter((x) => x.code === '⑩' && x.key === PHOTO_KEY);
+  const has = (p, file, re) => photo(p).some((x) => x.message.includes(file) && re.test(x.message));
+  // 編集：true・変数・省略形（旧い UIImagePickerController になる）
+  for (const value of ['allowsEditing: true,', 'allowsEditing: EDIT,', 'allowsEditing,']) {
+    const a = picker(ATTACH_HOOK, 'allowsEditing: false,', value);
+    ok(has(a, ATTACH_HOOK, /allowsEditing が false の字面でない/), `${value}: ${JSON.stringify(a)}`);
+  }
+  // 動画・ライブフォト・MediaTypeOptions.All/Videos（動画を選ぶと iOS が写真の許可を求める）
+  for (const value of ["mediaTypes: ['images', 'videos'],", "mediaTypes: ['images', 'livePhotos'],", 'mediaTypes: ImagePicker.MediaTypeOptions.All,', 'mediaTypes: ImagePicker.MediaTypeOptions.Videos,']) {
+    const v = picker(CONVERTER, "mediaTypes: ['images'],", value);
+    ok(has(v, CONVERTER, /動画・ライブフォト/), `${value}: ${JSON.stringify(v)}`);
+  }
+  // 画像だけと読めない mediaTypes（変数・省略形・配列の別の中身）
+  for (const value of ['mediaTypes: TYPES,', 'mediaTypes,', "mediaTypes: ['images', 'documents'],"]) {
+    const v = picker(CONVERTER, "mediaTypes: ['images'],", value);
+    ok(has(v, CONVERTER, /mediaTypes が \['images'\] の字面でない/), `${value}: ${JSON.stringify(v)}`);
+  }
+  // 画像だけと読める書き方は止めない（空白の違い・MediaTypeOptions.Images・allowsEditing: false の空白）
+  for (const [file, find, value] of [
+    [CONVERTER, "mediaTypes: ['images'],", "mediaTypes:['images'],"],
+    [CONVERTER, "mediaTypes: ['images'],", 'mediaTypes : [ "images" ],'],
+    [CONVERTER, "mediaTypes: ['images'],", 'mediaTypes: ImagePicker.MediaTypeOptions.Images,'],
+    [ATTACH_HOOK, 'allowsEditing: false,', 'allowsEditing:false,'],
+    [ATTACH_HOOK, 'allowsEditing: false,', 'allowsEditing :  false ,'],
+  ]) {
+    deepEqual(photo(picker(file, find, value)), [], `${value}: 画像だけ・編集なしと読める書き方を止めた`);
   }
   // 今のコードは、写真ライブラリを選ぶ全部が画像だけと書いている（#149 の「確認が出ない」見込みの前提）
   for (const { file } of scanApiUses(SOURCES).filter((x) => x.rule.keys.includes(PHOTO_KEY))) {
     ok(stripComments(SOURCES[file]).includes("mediaTypes: ['images']"), `${file}: mediaTypes: ['images'] と書いていない`);
   }
-  const native = (code) => withSources((s) => { s['modules/live-text/ios/ZzNew.swift'] = code; });
-  for (const api of ['PHPhotoLibrary.shared()', 'CLLocationManager()', 'EKEventStore()', 'AVCaptureDevice.requestAccess(for: .video) { _ in }', 'SFSpeechRecognizer()']) {
-    const p = native(`import Foundation\nfunc f() { _ = ${api} }\n`);
-    ok(p.some((x) => x.code === '⑩' && x.message.includes('ZzNew.swift') && /自作のネイティブ/.test(x.message)), `${api}: ${JSON.stringify(p)}`);
+  // 写真の許可を求める呼び出し（写真のフルアクセスの確認が出る）：launchImageLibraryAsync と同じファイルでも、別のファイルでも止める
+  deepEqual([...PHOTO_PERMISSION_REQUEST_APIS], ['requestMediaLibraryPermissionsAsync', 'useMediaLibraryPermissions']);
+  for (const name of ['requestMediaLibraryPermissionsAsync', 'useMediaLibraryPermissions']) {
+    const same = picker(CONVERTER, 'ImagePicker.launchImageLibraryAsync', `ImagePicker.${name}() && ImagePicker.launchImageLibraryAsync`);
+    ok(has(same, CONVERTER, new RegExp(`写真の許可を求める呼び出し（${name}）`)), `${name}: ${JSON.stringify(same)}`);
+    const other = withSources((s) => { s['src/hooks/use-zz-perm.ts'] = `import * as P from 'expo-image-picker';\nexport const f = () => P.${name}();`; });
+    ok(has(other, 'use-zz-perm.ts', new RegExp(`写真の許可を求める呼び出し（${name}）`)), `${name}: ${JSON.stringify(other)}`);
   }
-  deepEqual(native('// PHPhotoLibrary CLLocationManager\nfunc f() {}\n'), []);
+  // 状態を読むだけ（getMediaLibraryPermissionsAsync）は確認を出さない：この項目では止めない（走査の項目⑩は表の行を求める）
+  const status = withSources((s) => { s['src/hooks/use-zz-perm.ts'] = "import * as P from 'expo-image-picker';\nexport const f = () => P.getMediaLibraryPermissionsAsync();"; });
+  ok(!photo(status).some((x) => /写真の許可を求める呼び出し/.test(x.message)), JSON.stringify(status));
+  // 写真ライブラリを選ばないファイル（カメラだけ）の allowsEditing: true・動画は、この項目では見ない
+  const cameraOnly = withSources((s) => { s['src/hooks/use-zz-cam.ts'] = "import { launchCameraAsync } from 'expo-image-picker';\nexport const f = () => launchCameraAsync({ mediaTypes: ['images', 'videos'], allowsEditing: true });"; });
+  deepEqual(photo(cameraOnly), [], JSON.stringify(cameraOnly));
 });
 
-test('(B)⑪ カレンダー：読む API・直に書く API・リマインダーの API・iOS 16 に限らない権限の要求を足すと、フルアクセスの文が無いので落ちる', () => {
+test('(B)⑩ 走査の規則の名前（写真・カメラ）を固定する：どの名前も、新しいファイルが使えば表の行が要ると落ちる', () => {
+  const CAMERA_KEY = 'NSCameraUsageDescription';
+  const NAMES = {
+    [CAMERA_KEY]: ['launchCameraAsync', 'requestCameraPermissionsAsync', 'getCameraPermissionsAsync', 'useCameraPermissions', 'CameraView'],
+    [PHOTO_KEY]: ['launchImageLibraryAsync', 'requestMediaLibraryPermissionsAsync', 'getMediaLibraryPermissionsAsync', 'useMediaLibraryPermissions'],
+  };
+  for (const [key, names] of Object.entries(NAMES)) {
+    const rule = API_RULES.find((r) => r.keys.length === 1 && r.keys[0] === key && r.names.length > 0);
+    ok(rule, `${key} の規則が無い`);
+    deepEqual([...rule.names].sort(), [...names].sort(), `${key}: 規則の名前の一覧が変わった（足す・外す時は、この試験も直す）`);
+    for (const name of names) {
+      const p = withSources((s) => { s['src/hooks/use-zz-name.ts'] = `export const f = () => X.${name}({});`; });
+      ok(p.some((x) => x.code === '⑩' && x.key === key && x.message.includes('use-zz-name.ts')), `${name}: ${JSON.stringify(p)}`);
+    }
+  }
+});
+
+test('(B)⑩ 自作のネイティブ（modules/）：権限の API の名前を固定する。modules/ の外・Swift などでないファイルは見ない', () => {
+  const NATIVE = [
+    'AVCaptureDevice.requestAccess', 'PHPhotoLibrary', 'PHPickerViewController', 'CLLocationManager', 'EKEventStore', 'SFSpeechRecognizer',
+    'requestRecordPermission', 'AVAudioSession', 'CNContactStore', 'requestWhenInUseAuthorization', 'UNUserNotificationCenter',
+  ];
+  deepEqual(NATIVE_PERMISSION_APIS.map((n) => n.replace(/\\\./g, '.')).sort(), [...NATIVE].sort(), '一覧が変わった（足す・外す時は、この試験も直す）');
+  const native = (code, file = 'modules/live-text/ios/ZzNew.swift') => withSources((s) => { s[file] = code; });
+  const isNative = (p) => p.filter((x) => x.code === '⑩' && /自作のネイティブ/.test(x.message));
+  for (const api of NATIVE) {
+    const p = native(`import Foundation\nfunc f() { _ = ${api}(nil) }\n`);
+    ok(isNative(p).some((x) => x.message.includes('ZzNew.swift') && x.message.includes(api)), `${api}: ${JSON.stringify(p)}`);
+  }
+  // 見ない：コメント・modules/ の外の Swift・modules/ の中の TypeScript（アプリの src/ のコードは別の走査）
+  deepEqual(isNative(native('// PHPhotoLibrary CLLocationManager\nfunc f() {}\n')), []);
+  deepEqual(isNative(native('func f() { _ = PHPhotoLibrary.shared() }\n', 'src/native/ZzNew.swift')), []);
+  deepEqual(isNative(native('export const f = () => CLLocationManager;\n', 'modules/live-text/src/ZzNew.ts')), []);
+});
+
+test('(B)⑩ 用途の語の検査の分かれ道：CONCEPTS に無い用途・言語の目印が無い／空・文が無い（①②③で報告済み）の扱い', () => {
+  const only = (p) => p.filter((x) => x.code === '⑩');
+  // 表の「用途の語」が CONCEPTS に無い（record-photo を外す＝表の3行が指摘される）
+  const noConcept = only(usesCheck({ concepts: { ...CONCEPTS, 'record-photo': undefined } }));
+  equal(noConcept.filter((x) => /用途の語「record-photo」が CONCEPTS に無い/.test(x.message)).length, 3, JSON.stringify(noConcept));
+  equal(noConcept.length, 3, '他の指摘が混ざらない');
+  // 言語の目印が空・無い
+  for (const bad of [[], undefined]) {
+    const p = only(usesCheck({ concepts: { ...CONCEPTS, attachment: { ...CONCEPTS.attachment, de: bad } } }));
+    equal(p.length, 1, JSON.stringify(p));
+    ok(p[0].lang === 'de' && p[0].key === PHOTO_KEY && /目印が CONCEPTS に無い/.test(p[0].message), JSON.stringify(p));
+  }
+  // その言語の文が無い・文字列でない：①②③の報告に任せ、ここでは何も言わない（語の検査へ進まない）
+  for (const sentence of [undefined, 5, null]) {
+    const strings = { ...STRINGS, en: { ...STRINGS.en, [PHOTO_KEY]: sentence } };
+    deepEqual(only(usesCheck({ strings })).filter((x) => x.lang === 'en'), [], String(sentence));
+  }
+  deepEqual(only(usesCheck({ strings: { ...STRINGS, en: {} } })).filter((x) => x.lang === 'en'), []);
+  // 目印が null の言語（既知の差）は見ない：商品の写真の ja を null にして、ja のカメラの文から語を外しても指摘されない（他の言語は指摘される）
+  const gapConcepts = { ...CONCEPTS, 'product-photo': { ...CONCEPTS['product-photo'], ja: null } };
+  const noWord = { ...STRINGS, ja: { ...STRINGS.ja, NSCameraUsageDescription: 'カメラで値札やメニューを読み取り、通貨の換算や翻訳に使用します' } };
+  deepEqual(only(usesCheck({ concepts: gapConcepts, strings: noWord })).filter((x) => x.lang === 'ja'), []);
+  equal(only(usesCheck({ concepts: CONCEPTS, strings: noWord })).filter((x) => x.lang === 'ja').length, 2, '差が無い（目印あり）なら、ja のカメラの文に語が無いと2行ぶん指摘される');
+  deepEqual(only(usesCheck()), []);
+});
+
+test('(B)⑪ カレンダー：読む API（画面を開く・直す物を含む）・直に書く API・リマインダーの API・権限の要求（hook を含む）を足すと、フルアクセスの文が無いので落ちる', () => {
   const addCall = (name, over = {}) => withSources((s) => editSource(s, DEVICE_SERVICES, 'const r = await Calendar.createEventInCalendarAsync({', `await Calendar.${name}([]);\n    const r = await Calendar.createEventInCalendarAsync({`), over);
   // 名前は一覧の定数でなくここに書く（定数から名前を外す壊し方でも落ちるように。定数が含むことも確かめる）
-  const READ = ['getEventsAsync', 'getEventAsync', 'getCalendarsAsync', 'getDefaultCalendarAsync', 'getAttendeesForEventAsync', 'getSourcesAsync', 'getSourceAsync'];
+  const READ = [
+    'getEventsAsync', 'getEventAsync', 'getCalendarsAsync', 'getDefaultCalendarAsync', 'getAttendeesForEventAsync', 'getSourcesAsync', 'getSourceAsync',
+    'editEventInCalendarAsync', 'openEventInCalendarAsync',
+  ];
   const WRITE = ['createEventAsync', 'updateEventAsync', 'deleteEventAsync', 'createCalendarAsync', 'updateCalendarAsync', 'deleteCalendarAsync', 'createAttendeeAsync', 'updateAttendeeAsync', 'deleteAttendeeAsync'];
-  const REMINDER = ['getRemindersAsync', 'getReminderAsync', 'createReminderAsync', 'updateReminderAsync', 'deleteReminderAsync', 'requestRemindersPermissionsAsync', 'getRemindersPermissionsAsync'];
+  const REMINDER = ['getRemindersAsync', 'getReminderAsync', 'createReminderAsync', 'updateReminderAsync', 'deleteReminderAsync', 'requestRemindersPermissionsAsync', 'getRemindersPermissionsAsync', 'useRemindersPermissions'];
+  const REQUEST = ['requestCalendarPermissionsAsync', 'requestPermissionsAsync', 'useCalendarPermissions'];
   for (const name of READ) ok(CALENDAR_READ_APIS.includes(name), `CALENDAR_READ_APIS に ${name} が無い`);
   for (const name of WRITE) ok(CALENDAR_DIRECT_WRITE_APIS.includes(name), `CALENDAR_DIRECT_WRITE_APIS に ${name} が無い`);
   for (const name of REMINDER) ok(REMINDER_APIS.includes(name), `REMINDER_APIS に ${name} が無い`);
+  for (const name of REQUEST) ok(CALENDAR_PERMISSION_REQUEST_APIS.includes(name), `CALENDAR_PERMISSION_REQUEST_APIS に ${name} が無い`);
   for (const name of [...READ, ...WRITE]) {
     const p = addCall(name);
     ok(p.some((x) => x.code === '⑪' && x.key === CALENDAR_FULL_ACCESS_KEY && x.message.includes(name)), `${name}: ${JSON.stringify(p)}`);
@@ -412,14 +541,87 @@ test('(B)⑪ カレンダー：読む API・直に書く API・リマインダ�
     const p = addCall(name);
     ok(p.some((x) => x.code === '⑪' && /リマインダー/.test(x.message) && x.message.includes(name)), `${name}: ${JSON.stringify(p)}`);
   }
-  // iOS 16 に限らない要求（iOS 17 以降の requestCalendarPermissionsAsync は requestFullAccessToEvents＝フルアクセス）
-  const unguarded = withSources((s) => editSource(s, DEVICE_SERVICES, "if (Platform.OS === 'ios' && iosMajor() < 17) {", "if (Platform.OS === 'ios') {"));
-  ok(unguarded.some((x) => x.code === '⑪' && /iOS 16 に限らない/.test(x.message)), JSON.stringify(unguarded));
+  // iOS 16 に限らない権限の要求（iOS 17 以降の requestCalendarPermissionsAsync は requestFullAccessToEvents＝フルアクセス。hook も同じ要求を呼ぶ）：
+  // addCall の呼び出しは if (… < 17) { … } のブロックの外
+  for (const name of REQUEST) {
+    const p = addCall(name);
+    ok(p.some((x) => x.code === '⑪' && /iOS 16 に限らない/.test(x.message) && x.message.includes(name)), `${name}: ${JSON.stringify(p)}`);
+  }
+  // 条件の中の呼び出しは止めない（今の device-services.ts の形）
+  deepEqual(withSources((s) => editSource(s, DEVICE_SERVICES, 'await Calendar.requestCalendarPermissionsAsync();', 'await Calendar.requestPermissionsAsync();')).filter((x) => x.code === '⑪'), []);
+  deepEqual(usesCheck().filter((x) => x.code === '⑪'), []);
   // 新しい形の API（legacy でない）は、読む API の一覧が無いので止める
   const next = withSources((s) => editSource(s, DEVICE_SERVICES, "await import('expo-calendar/legacy')", "await import('expo-calendar/next')"));
   ok(next.some((x) => x.code === '⑪' && /legacy でなく/.test(x.message)), JSON.stringify(next));
   const root = withSources((s) => editSource(s, DEVICE_SERVICES, "await import('expo-calendar/legacy')", "await import('expo-calendar')"));
   ok(root.some((x) => x.code === '⑪' && /legacy でなく/.test(x.message)), JSON.stringify(root));
+});
+
+test('(B)⑪ 検品が再現した4つの入力（画面を開く・直す API・権限の要求の hook・リマインダーの hook）は、フルアクセスの文が無いと落ちる', () => {
+  // device-services.ts の createEventInCalendarAsync の前に1行足した入力（検品者の再現と同じ）
+  const addLine = (line) => withSources((s) => editSource(s, DEVICE_SERVICES, 'const r = await Calendar.createEventInCalendarAsync({', `${line}\n    const r = await Calendar.createEventInCalendarAsync({`));
+  const mine = (p) => p.filter((x) => x.code === '⑪');
+  const a = mine(addLine("await Calendar.openEventInCalendarAsync({ id: 'x' });"));
+  ok(a.some((x) => x.key === CALENDAR_FULL_ACCESS_KEY && x.message.includes('openEventInCalendarAsync')), JSON.stringify(a));
+  const b = mine(addLine("await Calendar.editEventInCalendarAsync({ id: 'x' });"));
+  ok(b.some((x) => x.key === CALENDAR_FULL_ACCESS_KEY && x.message.includes('editEventInCalendarAsync')), JSON.stringify(b));
+  const c = mine(addLine('const [, req] = Calendar.useCalendarPermissions(); await req();'));
+  ok(c.some((x) => x.key === CALENDAR_FULL_ACCESS_KEY && /iOS 16 に限らない/.test(x.message) && x.message.includes('useCalendarPermissions')), JSON.stringify(c));
+  const d = mine(addLine('Calendar.useRemindersPermissions();'));
+  ok(d.some((x) => /リマインダー/.test(x.message) && x.message.includes('useRemindersPermissions')), JSON.stringify(d));
+});
+
+test('(B)⑪ 権限の要求が iOS 16 の条件の中だけであること：if (… < 17) { … } のブロックの中か、外側のブロックをさかのぼって見る', () => {
+  const g = (code) => insideIosBelow17Block(code, code.indexOf('CALL'));
+  // 中
+  equal(g('if (iosMajor() < 17) { CALL(); }'), true);
+  equal(g("if (Platform.OS === 'ios' && iosMajor() < 17) {\n  CALL();\n}"), true);
+  equal(g('if (iosMajor() < 17) { if (ok) { CALL(); } }'), true, '内側の別の if の中でも、外側が < 17 なら中');
+  equal(g(`if (iosMajor() < 17) {\n${'  const filler = 1;\n'.repeat(30)}  CALL();\n}`), true, 'ブロックの中で、条件から200字より遠くても中');
+  equal(g('if (iosMajor() < 17) { a(); }\nif (iosMajor() < 17) { CALL(); }'), true, '前のブロックが閉じていても、自分のブロックを見つける');
+  // 外
+  equal(g('if (iosMajor() < 17) { setup(); }\nCALL();'), false, '< 17 のブロックの直後');
+  equal(g('if (iosMajor() < 17) { }\nawait CALL();'), false);
+  equal(g('if (iosMajor() < 17) { a(); } else { CALL(); }'), false, 'else');
+  equal(g('if (iosMajor() >= 17) { CALL(); }'), false, '>= 17');
+  equal(g('if (ok) { CALL(); }'), false, '別の条件');
+  equal(g('const old = iosMajor() < 17;\nCALL();'), false, '< 17 が手前にあるだけ');
+  equal(g('async function f() { CALL(); }'), false, '条件なしの関数の中');
+  equal(g('function a() { if (iosMajor() < 17) { x(); } }\nfunction b() { CALL(); }'), false, '別の関数');
+  equal(g('CALL();'), false);
+  // 検査の全体：実際の device-services.ts の条件のブロックの直後へ呼び出しを動かすと落ちる（旧い「手前200字に < 17」の判定は通していた）
+  const moved = withSources((s) => editSource(s, DEVICE_SERVICES, "if (Platform.OS === 'ios' && iosMajor() < 17) {", "if (Platform.OS === 'ios' && iosMajor() < 17) {}\n    if (Platform.OS === 'ios') {"));
+  ok(moved.some((x) => x.code === '⑪' && /iOS 16 に限らない/.test(x.message)), JSON.stringify(moved));
+  // 各名前を、新しいファイルの条件の中・外へ
+  for (const name of ['requestCalendarPermissionsAsync', 'requestPermissionsAsync', 'useCalendarPermissions']) {
+    const file = (body) => `import * as C from 'expo-calendar/legacy';\nconst iosMajor = () => 16;\nexport const f = async () => {\n${body}\n};`;
+    const inside = withSources((s) => { s['src/lib/zz-cal.ts'] = file(`  if (iosMajor() < 17) { await C.${name}(); }`); });
+    deepEqual(inside.filter((x) => x.code === '⑪'), [], `${name} 中`);
+    const outside = withSources((s) => { s['src/lib/zz-cal.ts'] = file(`  if (iosMajor() < 17) { }\n  await C.${name}();`); });
+    ok(outside.some((x) => x.code === '⑪' && /iOS 16 に限らない/.test(x.message) && x.message.includes(name)), `${name} 外: ${JSON.stringify(outside)}`);
+  }
+});
+
+test('(B)⑪ expo-calendar の import：深いサブパス（build/legacy/…）も同じ検査の対象。legacy でない深い import・副作用だけの import も止める', () => {
+  const mine = (code) => withSources((s) => { s['src/lib/zz-cal.ts'] = code; });
+  const code0 = "export const g = () => C.getEventsAsync([], new Date(), new Date());";
+  // 深い legacy：カレンダーのファイルとして見える（読む API を使えばフルアクセスの文が要る）・legacy でないとは言わない
+  const deep = mine(`import * as C from 'expo-calendar/build/legacy/Calendar';\n${code0}`);
+  ok(deep.some((x) => x.code === '⑪' && x.key === CALENDAR_FULL_ACCESS_KEY && x.message.includes('getEventsAsync')), JSON.stringify(deep));
+  ok(!deep.some((x) => /legacy でなく/.test(x.message)), JSON.stringify(deep));
+  ok(deep.some((x) => x.code === '⑩' && x.key === 'NSCalendarsUsageDescription' && x.message.includes('zz-cal.ts')), '走査（⑩）も深い import を見る');
+  // 深い legacy でない物・副作用だけの import
+  for (const code of [
+    `import * as C from 'expo-calendar/build/next/index';\n${code0}`,
+    `import * as C from 'expo-calendar/next';\n${code0}`,
+    "import 'expo-calendar';",
+    "const C = require('expo-calendar');",
+  ]) {
+    const p = mine(code);
+    ok(p.some((x) => x.code === '⑪' && /legacy でなく/.test(x.message)), `${code}: ${JSON.stringify(p)}`);
+  }
+  // legacy は止めない
+  deepEqual(mine("import * as C from 'expo-calendar/legacy';").filter((x) => /legacy でなく/.test(x.message)), []);
 });
 
 test('(B)⑪ カレンダー：フルアクセスの文が導かれる設定（writeOnlyAccess:false）は、読む API を使う時だけ正しい。使わないのに有ると「要らない権限の文」で落ちる', () => {
@@ -483,6 +685,10 @@ test('(B)⑫ 常時の位置情報：キー・plugin の引数・UIBackgroundMod
   }
   ok(has(withSources((s) => { s['src/lib/zz-task.ts'] = "import * as TaskManager from 'expo-task-manager';\nexport const t = TaskManager;"; }), /expo-task-manager/));
   ok(has(withSources((s) => { s['modules/live-text/ios/ZzNew.swift'] = 'func f() { manager.allowsBackgroundLocationUpdates = true }\n'; }), /allowsBackgroundLocationUpdates/));
+  // plugins の "expo-location" が引数なしの文字列・引数なしの配列：plugin の英語の既定の文で、常時のキーが Info.plist に入る
+  const locIndex = (expo) => expo.plugins.findIndex((p) => Array.isArray(p) && p[0] === 'expo-location');
+  ok(has(run({ appJson: appWhole((expo) => { expo.plugins[locIndex(expo)] = 'expo-location'; }) }), /引数なしの文字列/));
+  ok(has(run({ appJson: appWhole((expo) => { expo.plugins[locIndex(expo)] = ['expo-location']; }) }), /未指定/));
   // 今は、どれも無い
   deepEqual(run().filter((x) => x.code === '⑫'), []);
 });
@@ -532,7 +738,7 @@ test('(C) ios.infoPlist に直に NS…UsageDescription を足すと、キーの
   deepEqual(same.problems, []);
   const diff = deriveExpectedStrings(withPlist((p) => { p.NSCameraUsageDescription = '別の文'; }));
   ok(diff.problems.some((m) => /NSCameraUsageDescription が plugin の引数と ios.infoPlist で別の文/.test(m)), JSON.stringify(diff));
-  equal(diff.strings.NSCameraUsageDescription, 'カメラで値札やメニューを読み取り、円換算や翻訳に使用します', 'plugin の引数が勝つ');
+  equal(diff.strings.NSCameraUsageDescription, 'カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影に使用します', 'plugin の引数が勝つ');
   // plugin の引数が false のキーは Info.plist から消される → infoPlist に書いても効かない
   const dead = deriveExpectedStrings(appWhole((expo) => {
     pluginArgs(expo.plugins, 'expo-location').locationWhenInUsePermission = false;
@@ -543,12 +749,42 @@ test('(C) ios.infoPlist に直に NS…UsageDescription を足すと、キーの
   // 検査の全体でも落ちる（導く時の問題は②で報告する）
   ok(codes(run({ appJson: withPlist((p) => { p.NSCameraUsageDescription = '別の文'; }) })).includes('②'));
   // 今の app.json の infoPlist には、権限の文が無い（plugin の引数だけ）
-  deepEqual(Object.keys(APP_JSON.expo.ios.infoPlist).filter((k) => /^NS.+UsageDescription$/.test(k)), []);
+  deepEqual(Object.keys(APP_JSON.expo.ios.infoPlist).filter((k) => /UsageDescription$/.test(k)), []);
+});
+
+test('(C) infoPlist：NS で始まらない …UsageDescription（NFCReaderUsageDescription）も拾う。UsageDescription で終わらないキーは見ない', () => {
+  const withPlist = (mutate) => appWhole((expo) => mutate(expo.ios.infoPlist, expo));
+  const nfc = deriveExpectedStrings(withPlist((p) => { p.NFCReaderUsageDescription = 'NFC を使います'; p.NSAppTransportSecurity = { NSAllowsArbitraryLoads: false }; }));
+  equal(nfc.strings.NFCReaderUsageDescription, 'NFC を使います');
+  equal(Object.hasOwn(nfc.strings, 'NSAppTransportSecurity'), false);
+  deepEqual(nfc.problems, []);
+  const p = run({ appJson: withPlist((x) => { x.NFCReaderUsageDescription = 'NFC を使います'; }) });
+  equal(p.filter((x) => x.code === '②' && x.key === 'NFCReaderUsageDescription').length, LANGS.length, JSON.stringify(p));
+  const bad = deriveExpectedStrings(withPlist((x) => { x.NFCReaderUsageDescription = false; }));
+  ok(bad.problems.some((m) => /NFCReaderUsageDescription が文字列でない/.test(m)), JSON.stringify(bad));
+});
+
+test('(C) plugin の false と、別の plugin の文字列が同じキーに当たる時は「矛盾する指定」として落ちる（どちらが Build に残るかは推測しない）', () => {
+  const contradiction = (d, key) => d.problems.some((m) => /矛盾する指定/.test(m) && m.includes(key));
+  // false が先の plugin（expo-camera）・文字列が後の plugin（expo-speech-recognition）
+  const first = deriveExpectedStrings(appWith((pl) => { pluginArgs(pl, 'expo-camera').microphonePermission = false; }));
+  ok(contradiction(first, 'NSMicrophoneUsageDescription'), JSON.stringify(first));
+  // false が後の plugin（末尾に足した expo-camera）：順序に依らない
+  const last = deriveExpectedStrings(appWith((pl) => { pl.push(['expo-camera', { microphonePermission: false }]); }));
+  ok(contradiction(last, 'NSMicrophoneUsageDescription'), JSON.stringify(last));
+  // 検査の全体では②で落ちる
+  const all = run({ appJson: appWith((pl) => { pluginArgs(pl, 'expo-camera').microphonePermission = false; }) });
+  ok(all.some((x) => x.code === '②' && /矛盾する指定/.test(x.message)), JSON.stringify(all));
+  // 文字列が無いキーを false にするだけ（今の app.json の形：expo-location の常時・expo-calendar のリマインダー）は矛盾ではない
+  deepEqual(deriveExpectedStrings(APP_JSON).problems, []);
+  // false の plugin と、同じ plugin の別のキーの文字列は矛盾ではない
+  const other = deriveExpectedStrings(appWith((pl) => { pluginArgs(pl, 'expo-image-picker').microphonePermission = false; pluginArgs(pl, 'expo-image-picker').cameraPermission = 'カメラを使います'; }));
+  ok(!contradiction(other, 'NSCameraUsageDescription'), JSON.stringify(other));
 });
 
 test('(C) app.config.js は ios.infoPlist に権限の文を足さない（足すと、app.json だけを見る検査の外になる）。plugin の引数も足さない', () => {
   const cfg = read('app.config.js');
-  ok(!/NS[A-Za-z]+UsageDescription/.test(cfg), 'app.config.js に NS…UsageDescription がある：検査の入力（app.json）に入れるか、解決後の設定を検査に入れる');
+  ok(!/[A-Za-z]+UsageDescription/.test(cfg), 'app.config.js に …UsageDescription がある：検査の入力（app.json）に入れるか、解決後の設定を検査に入れる');
   ok(!/\b(?:camera|photos|microphone|speechRecognition|locationWhenInUse|calendar)Permission\b/.test(cfg));
 });
 
@@ -594,16 +830,38 @@ test('(D) 引数→キーの対応表は、node_modules の plugin の実装に�
   ok(/NSCalendarsFullAccessUsageDescription:\s*calendarPermission/.test(src['expo-calendar']));
 });
 
-test('(D) expo-calendar（legacy）の関数は全部、読む・直に書く・リマインダー・権限・画面を開く のどれかに分けてある（足された関数を黙って見逃さない）', () => {
+test('(D) expo-calendar（legacy）の関数と hook は全部、読む・直に書く・リマインダー・権限の要求・状態の確認・画面を開く のどれかに分けてある（足された物を黙って見逃さない）', () => {
   const dts = read('node_modules', 'expo-calendar', 'build', 'legacy', 'Calendar.d.ts');
-  const fns = [...dts.matchAll(/export declare function (\w+)/g)].map((m) => m[1]).sort();
-  ok(fns.length >= 25, `関数が読めていない：${fns.length}`);
-  const UI = ['createEventInCalendarAsync', 'editEventInCalendarAsync', 'openEventInCalendarAsync', 'openEventInCalendar']; // OS の画面を開く（読む・書くは利用者が画面で行う）
-  const PERMISSION = ['getCalendarPermissionsAsync', 'requestCalendarPermissionsAsync', 'requestPermissionsAsync', 'isAvailableAsync'];
-  const known = new Set([...CALENDAR_READ_APIS, ...CALENDAR_DIRECT_WRITE_APIS, ...REMINDER_APIS, ...UI, ...PERMISSION]);
-  deepEqual(fns.filter((f) => !known.has(f)), [], '分類に無い関数：permission-uses-core.mjs の一覧に足す（読む＝フルアクセスが要る側へ）');
+  // 関数（export declare function）と hook（export declare const）の両方を数える
+  const names = [...dts.matchAll(/export declare (?:function|const) (\w+)/g)].map((m) => m[1]).sort();
+  ok(names.length >= 30, `名前が読めていない：${names.length}`);
+  ok(names.includes('useCalendarPermissions') && names.includes('useRemindersPermissions'), 'hook（export declare const）が数えられていない');
+  const SCREEN = ['createEventInCalendarAsync', 'openEventInCalendar']; // 権限なしで OS の画面を開く（createEvent… は iOS 17 以降。openEventInCalendar は Android だけ）
+  const STATUS = ['getCalendarPermissionsAsync', 'isAvailableAsync']; // 状態を読むだけ（権限を求めない）
+  const known = new Set([...CALENDAR_READ_APIS, ...CALENDAR_DIRECT_WRITE_APIS, ...REMINDER_APIS, ...CALENDAR_PERMISSION_REQUEST_APIS, ...SCREEN, ...STATUS]);
+  deepEqual(names.filter((f) => !known.has(f)), [], '分類に無い名前：permission-uses-core.mjs の一覧に足す（読む＝フルアクセスが要る側へ）');
   // 逆：一覧にある名前は実在する（綴りの間違いで、検査が空振りしない）
-  deepEqual([...known].filter((f) => !fns.includes(f)).sort(), [], '一覧にあって実在しない関数');
+  deepEqual([...known].filter((f) => !names.includes(f)).sort(), [], '一覧にあって実在しない名前');
+  // 実装の読み（CalendarModule.swift）：読む・直に書く・画面を開く物が checkCalendarPermissions() を通る／createEventInCalendarAsync は iOS 17 以降は通らない
+  const swift = read('node_modules', 'expo-calendar', 'ios', 'CalendarModule.swift');
+  const block = (name) => {
+    const i = swift.indexOf(`AsyncFunction("${name}")`);
+    ok(i >= 0, `${name} が CalendarModule.swift に無い`);
+    const j = swift.indexOf('AsyncFunction(', i + 10);
+    return swift.slice(i, j < 0 ? undefined : j);
+  };
+  for (const name of [
+    'getCalendarsAsync', 'getDefaultCalendarAsync', 'getEventsAsync', 'getEventByIdAsync', 'getAttendeesForEventAsync', 'saveEventAsync', 'deleteEventAsync',
+    'saveCalendarAsync', 'deleteCalendarAsync', 'editEventInCalendarAsync', 'openEventInCalendarAsync',
+  ]) {
+    ok(block(name).includes('try checkCalendarPermissions()'), `${name} が checkCalendarPermissions() を通らない：読む・直に書く側の分け方を見直す`);
+  }
+  ok(/#unavailable\(iOS 17\.0\)\s*\{\s*try checkCalendarPermissions\(\)/.test(block('createEventInCalendarAsync')), 'createEventInCalendarAsync の iOS 17 の扱いが変わった');
+  ok(!block('getSourcesAsync').includes('checkCalendarPermissions'), 'getSourcesAsync が権限を見るようになった：注（permission-uses-core.mjs の限界）を直す');
+  // hook は、状態の確認と権限の要求の関数を結ぶ（要求は iOS 17 以降はフルアクセス）
+  const js = read('node_modules', 'expo-calendar', 'build', 'legacy', 'Calendar.js');
+  ok(/useCalendarPermissions\s*=\s*createPermissionHook\(\{\s*getMethod:\s*getCalendarPermissionsAsync,\s*requestMethod:\s*requestCalendarPermissionsAsync/.test(js));
+  ok(/useRemindersPermissions\s*=\s*createPermissionHook\(\{\s*getMethod:\s*getRemindersPermissionsAsync,\s*requestMethod:\s*requestRemindersPermissionsAsync/.test(js));
   // iOS 17 以降の権限の要求は「フルアクセス」＝キー NSCalendarsFullAccessUsageDescription（実装の読み）
   const req = read('node_modules', 'expo-calendar', 'ios', 'Requesters', 'CalendarPermissionsRequester.swift');
   ok(/requestFullAccessToEvents/.test(req) && /NSCalendarsFullAccessUsageDescription/.test(req));
