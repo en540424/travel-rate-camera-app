@@ -249,7 +249,7 @@ const STATES = {
   newer:     { label: '版が新しい（version）', locked: true },
 };
 const CONTENT_STATES = ['full', 'partial', 'empty', 'offline'];
-const DATA_KINDS = { std: '標準', long: '長い題名（80文字）', many: '多い件数' };
+const DATA_KINDS = { std: '標準', long: '長い題名（80文字）', many: '多い件数', gap: '今日が一覧に無い（日付の一覧だけ）' };
 
 /* ─ 面（surface）。w,h は iPhone 15 の近似（pt）。Watch の画面の寸法は WATCH_PX ─ */
 const ALL_STATES = ['full', 'partial', 'empty', 'upsell', 'read_only', 'hidden', 'expired', 'nosnap', 'newer'];
@@ -273,7 +273,7 @@ const SURFACES = [
   { id: 'wp-today', group: 'watch', title: 'Watch ページ1 今日', ref: '§5-1', variants: [''], states: WATCH_STATES, data: true, note: '次の予定（時刻・残り時間・場所の名前）／未完了のリマインダーの件数／持ち物・買い物の未チェックの件数。縦のページ（Digital Crown で次のページへ）。' },
   { id: 'wp-events', group: 'watch', title: 'Watch ページ2 予定', ref: '§5-1', variants: [''], states: WATCH_STATES, data: true, note: '上に日付（◀ 12/20 ▶・タップで日付の一覧）→ 時刻順の行 → 行を押すと詳細。閲覧だけで何も送らない（§5-2）。' },
   { id: 'wp-detail', group: 'watch', title: 'Watch ページ2 予定の詳細', ref: '§5-1', variants: [''], states: WATCH_STATES, data: true, note: '題名・時刻（旅行先の時刻帯の名前つき）・場所の名前・メモ（300文字まで）・関連するリマインダー。' },
-  { id: 'wp-days', group: 'watch', title: 'Watch ページ2 日付の一覧', ref: '§5-1', variants: [''], states: WATCH_STATES, data: true, note: '日付の切り替えの一覧（旅行の期間。最大60日）。' },
+  { id: 'wp-days', group: 'watch', title: 'Watch ページ2 日付の一覧', ref: '§5-1', variants: [''], states: WATCH_STATES, data: true, note: '日付の切り替えの一覧（旅行の期間 ∪ 期間の外で予定のある日。最大60日・連続とは限らない）。▶ ＝ 最初に開く日（設計 §3-4 の案：今日が在れば今日・無ければ今日より後の最初の日・それも無ければ最後の日。Human の確認：H-X38）。「今日が一覧に無い」の見本は、旅行 3/1〜3/7 と出発前の予定の日 12-10（今日 12-20 に予定が無い時。今日の予定は 0 件）。' },
   { id: 'wp-reminders', group: 'watch', title: 'Watch ページ3 リマインダー', ref: '§5-1・§5-2', variants: [''], states: WATCH_STATES, data: true, note: '今日・これから。行の右の丸で完了（完了の印・振動）。押す前の確認は無い。押し間違いは同じ画面で戻す（uncomplete_reminder）。' },
   { id: 'wp-packing', group: 'watch', title: 'Watch ページ4 持ち物', ref: '§5-1・§5-2', variants: [''], states: WATCH_STATES, data: true, tabs: ['before_departure', 'before_return', 'all'], note: '上部の切り替え「出発前／帰国前／全部」→ 未チェックを上に。行を押すとチェックの切り替え（check_list_item・uncheck_list_item）。' },
   { id: 'wp-shopping', group: 'watch', title: 'Watch ページ5 買い物', ref: '§5-1・§5-2', variants: [''], states: WATCH_STATES, data: true, tabs: ['trip', 'daily'], note: '「この旅行／日常」→ 未購入を上に。行を押すと購入済みの切り替え。' },
@@ -340,7 +340,7 @@ function sortedEvents(list) { return list.slice().sort((a, b) => toMin(a.start) 
 function sampleData(lang, kind) {
   const p = poolFor(lang);
   const ttl = (s) => (kind === 'long' ? longTitle(s, p) : s);
-  const idxs = kind === 'many' ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 10] : [0, 1, 2, 3, 4];
+  const idxs = kind === 'many' ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 10] : kind === 'gap' ? [] : [0, 1, 2, 3, 4]; // gap（今日が日付の一覧に無い時）：今日の予定は 0 件
   const events = sortedEvents(idxs.map((i) => ({ id: 'e' + (i + 1), title: ttl(p.events[i]), start: EVENT_TIMES[i][0], end: EVENT_TIMES[i][1], allDay: i === 10, place: p.places[i], memo: p.memo, remIds: i === 1 ? ['r1'] : [] })));
   const remRows = p.rems.slice(0, kind === 'many' ? 10 : 4).map((t, i) => ({ id: 'r' + (i + 1), title: ttl(t), time: REM_TIMES[i], done: kind === 'many' ? i >= 7 : i === 3, eventId: i === 0 ? 'e2' : null }));
   const reminders = remRows.slice().sort((a, b) => toMin(a.time) - toMin(b.time));
@@ -366,14 +366,15 @@ function sampleData(lang, kind) {
     trip: kind === 'long' ? p.tripLong : p.trip, tz: TZ, nowMin: kind === 'long' ? NOW_STD - 60 : NOW_STD,
     events, reminders, packing, shopping,
     watchPacking: watchList(p.packing, p.cats, nW, 'packing'), watchShopping: watchList(p.shopping, null, kind === 'many' ? 40 : 9, 'shopping'),
-    days: ['2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23'],
+    // 連続した7日（今日を含む）。gap だけ飛びのある例：出発前の予定の日 12-10 と旅行 3/1〜3/7（今日 12-20 は期間の外で予定が無いので一覧に無い。設計 §3-4）
+    days: kind === 'gap' ? ['2026-12-10', '2027-03-01', '2027-03-02', '2027-03-03', '2027-03-04', '2027-03-05', '2027-03-06', '2027-03-07'] : ['2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23'],
     memo: kind === 'long' ? (p.memo + p.memo + p.memo).slice(0, 300) : p.memo,
   };
 }
 /** locked の出力に出てはいけない「中身」の文字列の全部（check.mjs が使う） */
 function sampleStrings() {
   const out = new Set();
-  ['ja', 'en'].forEach((lang) => ['std', 'long', 'many'].forEach((kind) => {
+  ['ja', 'en'].forEach((lang) => ['std', 'long', 'many', 'gap'].forEach((kind) => {
     const d = sampleData(lang, kind);
     out.add(d.trip); out.add(d.memo);
     d.events.forEach((e) => { out.add(e.title); out.add(e.place); });
@@ -450,7 +451,7 @@ const icon = (n, extra) => '<svg class="ic" viewBox="0 0 24 24" aria-hidden="tru
 const CHECK = '✓';
 
 function fmtRemain(O, minutes) {
-  if (minutes < 60) return O('w.inMin', { count: minutes });
+  if (minutes < 60) return O('w.inMin', { count: Math.max(1, minutes) }); // 0 分にしない（残りが1分未満でも count: 1。設計 §3-6）
   return O('w.inHM', { h: Math.floor(minutes / 60), m: minutes % 60 });
 }
 function nextEventOf(c) { return c.events.find((e) => !e.allDay && toMin(e.start) >= c.nowMin) || null; }
@@ -458,6 +459,8 @@ function timeText(T, e) {
   if (e.allDay) return T('proplus.event.allDay');
   return e.end ? T('proplus.event.timeRange', { start: e.start, end: e.end }) : esc(e.start);
 }
+/** 日付の切り替えで最初に開く日（設計 §3-4 の案）：今日が一覧に在れば今日・無ければ今日より後の最初の日・それも無ければ最後の日 */
+function firstOpenDay(days) { return days.indexOf(TODAY) >= 0 ? TODAY : (days.find((d) => d > TODAY) || days[days.length - 1]); }
 function dayLabel(T, dateStr, withWeekday) {
   const [y, m, d] = dateStr.split('-').map(Number);
   const wk = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
@@ -701,7 +704,7 @@ function renderWatchPage(S, surf, X, proj) {
       (rems.length ? '<div class="wcell"><div class="a">' + T('proplus.reminders.title') + '</div>' + rems.map((r) => '<div class="c">' + esc(r.time) + ' ' + esc(r.title) + '</div>').join('') + '</div>' : '') + '</div>' + wFoot(O);
   } else if (surf.id === 'wp-days') {
     body = wHead(T, T('proplus.search.group.events')) + sync + part +
-      '<div class="wbody">' + c.days.map((d) => '<div class="wrow' + '"><span class="tx">' + dayLabel(T, d, true) + '</span>' + (d === TODAY ? '<span class="tm">' + T('date.today') + '</span>' : '') + '</div>').join('') + '</div>';
+      '<div class="wbody">' + c.days.map((d) => '<div class="wrow' + '">' + (d === firstOpenDay(c.days) ? '<span class="tm">▶</span>' : '') + '<span class="tx">' + dayLabel(T, d, true) + '</span>' + (d === TODAY ? '<span class="tm">' + T('date.today') + '</span>' : '') + '</div>').join('') + '</div>';
   } else if (surf.id === 'wp-reminders') {
     body = wHead(T, T('proplus.reminders.title'), dayLabel(T, TODAY, false)) + sync + part +
       '<div class="wbody">' + (c.reminders.length ? c.reminders.map((r) => '<div class="wrow' + (r.done ? ' doneRow' : '') + '"><span class="tm">' + esc(r.time) + '</span><span class="tx two">' + esc(r.title) + '</span>' + wCheck(r.done) + '</div>').join('') : '<div class="wcell"><div class="b">' + T('proplus.reminders.empty.title') + '</div></div>') + '</div>' + wFoot(O);
@@ -819,7 +822,7 @@ function renderSurface(S) {
    ========================================================================= */
 function dataKindsFor(surf, state) {
   if (!surf.data) return ['std'];
-  if (state === 'full') return ['std', 'long', 'many'];
+  if (state === 'full') return surf.id === 'wp-days' ? ['std', 'long', 'many', 'gap'] : ['std', 'long', 'many'];
   if (state === 'partial') return ['many'];
   return ['std'];
 }

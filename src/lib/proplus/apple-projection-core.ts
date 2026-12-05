@@ -325,12 +325,17 @@ export function clipChars(s: unknown, max: number): string {
   if (cut > 0) return cps.slice(0, cut).join('');
   // 最初の連なりが上限より長く、戻り切って空になる時は、連なりを割ってでも上限までのコードポイントで切る（空にしない）。
   // ただし**壊れた形は返さない**：末尾の ZWJ（続きの絵文字が無い）と、対の片方だけの国旗の文字は落とす。
-  // その結果が空になる時（上限が1で最初が国旗の文字・ZWJ など、収まる形が無い）は、空を返す（「上限 1 以上なら空にならない」は、収まる形がある時に限る）
+  // 国旗の片方を落とすと手前の ZWJ が末尾に出る事があるので、落とせる物が無くなるまで繰り返す（AW-01e 新-4）。
+  // その結果が空になる時（先頭から続く ZWJ・国旗の字が上限を覆い、収まる形が無い。例：上限が1で最初が国旗の字・ZWJ）は、空を返す
+  // （「上限 1 以上なら空にならない」は、収まる形がある時に限る。普通の字で始まる入力は空にならない）
   const head = cps.slice(0, limit);
-  while (head.length > 0 && head[head.length - 1].codePointAt(0) === 0x200d) head.pop();
-  let run = 0; // 末尾に並ぶ国旗の文字の数（奇数なら、対の片方で切れている）
-  for (let i = head.length - 1; i >= 0 && isRegionalIndicator(head[i].codePointAt(0) as number); i--) run++;
-  if (run % 2 === 1) head.pop();
+  for (let again = true; again; ) {
+    while (head.length > 0 && head[head.length - 1].codePointAt(0) === 0x200d) head.pop();
+    let run = 0; // 末尾に並ぶ国旗の文字の数（奇数なら、対の片方で切れている）
+    for (let i = head.length - 1; i >= 0 && isRegionalIndicator(head[i].codePointAt(0) as number); i--) run++;
+    again = run % 2 === 1;
+    if (again) head.pop();
+  }
   return head.join('');
 }
 
@@ -750,6 +755,8 @@ function enumerateDays(start: string, end: string, max: number): string[] {
  * - 期間の外の予定（出発の前日・帰国の翌日・年を間違えた予定）が1件あっても、その日と期間の日だけが候補になり、間の空の日は入らない
  *   （窓が1件の予定に引っ張られて期間の日が押し出されない）。期間が `max` 日より長く今日が途中なら「今日から `max` 日」
  * - 戻りは昇順・重複なし・**連続とは限らない**（受け手は連続を仮定しない）。今日が期間の中か予定のある日なら、今日は含まれる
+ * - `eventDates` は呼び手が決める：予定の日付（`dateLocal`）と、足す日。足す日は「予定の日付が（その時点の）窓に無く、予定の日付が今日より前で開始が今日の始まり以降」の予定の**端末の日付**
+ *   （ウィジェットが今日の予定として出す物を窓に残すため。足す日は今日か明日だけ・最大2日で、その日にはその予定が並ぶ。足したら窓が変わるので、呼び手は新しい窓でもう一度確かめる。AW-01e 新-2・AW-01f 小〜中-1・AW-01g A）
  * - 期間の日は `max` 日分までしか数えない（期間が何年あっても重くならない）。入力の日付は `YYYY-MM-DD` の形（呼び手が検査する）
  */
 export function watchWindowDays(todayDate: string, startDate: string | null, endDate: string | null, eventDates: readonly string[], max: number): string[] {
@@ -834,7 +841,7 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
   const dayLabel = (d: string) => textOr(() => (input.formatDayLabel ? input.formatDayLabel(d) : d), d, APPLE_COMPANION.labelMaxChars);
 
   // 旅行の期間の予定と日付の一覧
-  type EventRow = { e: TripEvent; startMs: number; endIso: string | null };
+  type EventRow = { e: TripEvent; startMs: number; endIso: string | null; dev?: string };
   let days: { dateLocal: string; label: string }[] = [];
   let eventRows: EventRow[] = [];
   let eventsTotal = 0;
@@ -852,11 +859,31 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
       rows.push({ e, startMs: r.start.getTime(), endIso: e.endsLocal ? (localToDate(e.endsLocal, e.tz, e.allDay)?.toISOString() ?? null) : null });
     }
     const dateOf = (x: EventRow) => x.e.startsLocal.slice(0, 10);
-    const dayList = watchWindowDays(todayDate, startDate, endDate, rows.map(dateOf), APPLE_COMPANION.watchMaxDays);
-    const daySet = new Set(dayList);
+    // この端末の時刻帯での開始の日付。行ごとに1回だけ求める（呼ぶたびに `Intl.DateTimeFormat` を作るので、呼ぶ数を増やさない）
+    const deviceDateOf = (x: EventRow): string => {
+      if (x.dev === undefined) x.dev = localDateIn(x.startMs, tz);
+      return x.dev;
+    };
+    // 窓の候補は、まず予定の日付だけで一度求める。ウィジェットが「今日・次の予定」に出す予定（開始が今日の始まり以降）のうち、
+    // 予定の日付が今日より前で、その日が窓に残らなかった予定だけ、予定の端末の日付（今日か明日）を足して窓を求め直す（AW-01e 新-2）。
+    // 予定の日付が窓に残る予定には足さない：足しても予定は予定の日付の日に並ぶので、足した日が空の日になり、古い日を押し出す（AW-01f 小〜中-1）。
+    // 足すと窓が変わり、別の予定の予定の日付の日が押し出される事がある（過去の日が窓の端の時）ので、求め直した窓で同じ確かめを繰り返す（AW-01g A）。
+    // 足す日は今日と明日の2つだけ（予定の日付が今日より前で開始が今日の始まり以降の予定の端末の日付。時刻帯の差は最大26時間）なので、新しく足す日が出るのは最大2回。
+    // 2回で止める：2日とも足した後は、その条件の予定の端末の日付は必ず足した日のどれかで、足した日は窓の先頭に入る（今日以降の先頭の2日）
+    const dateLocals = rows.map(dateOf);
+    let dayList = watchWindowDays(todayDate, startDate, endDate, dateLocals, APPLE_COMPANION.watchMaxDays);
+    let daySet = new Set(dayList);
+    const addedDates = new Set<string>();
+    for (let round = 0; round < 2; round++) {
+      const before = addedDates.size;
+      for (const x of rows) if (dateOf(x) < todayDate && x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.add(deviceDateOf(x));
+      if (addedDates.size === before) break;
+      dayList = watchWindowDays(todayDate, startDate, endDate, [...dateLocals, ...addedDates], APPLE_COMPANION.watchMaxDays);
+      daySet = new Set(dayList);
+    }
     days = dayList.map((d) => ({ dateLocal: d, label: dayLabel(d) }));
     // 窓に入れるか：予定の日付が窓の中、または**この端末の時刻帯での日付**（ウィジェットの「今日」の決め方）が窓の中
-    const inWindow = (x: EventRow) => daySet.has(dateOf(x)) || daySet.has(localDateIn(x.startMs, tz));
+    const inWindow = (x: EventRow) => daySet.has(dateOf(x)) || daySet.has(deviceDateOf(x));
     const inPeriod = rows.filter(inWindow).sort((a, b) => a.startMs - b.startMs || a.e.id.localeCompare(b.e.id));
     eventsTotal = inPeriod.length;
     if (inPeriod.length <= APPLE_COMPANION.watchMaxEvents) eventRows = inPeriod;
