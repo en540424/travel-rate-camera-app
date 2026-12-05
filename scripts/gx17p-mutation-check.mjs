@@ -1,11 +1,16 @@
 /**
- * GX-17p（iOS の権限の理由の文・13 言語）の変異テスト。実行：`node scripts/gx17p-mutation-check.mjs`（終了コード 0＝全部の変異が落ちた）。
+ * GX-17p（iOS の権限の理由の文・13 言語）の変異テスト。
+ *   node scripts/gx17p-mutation-check.mjs            全部（終了コード 0＝全部の変異が落ちた）
+ *   node scripts/gx17p-mutation-check.mjs 5 12 P-30  番号（1始まりの並び順）か id の先頭の語（`P-05` など）で指定した変異だけ
+ *   node scripts/gx17p-mutation-check.mjs --check    find が各ちょうど1回あるか（remove は消す対象がある・create は足す先が空）だけ確かめる（試験は走らせない・ファイルは書かない。番号・id の指定と併用できる）
  *
- * 実ファイル（文のファイル・app.json・検査の中身）を1か所ずつ壊し、試験が**落ちる**ことを確かめる。壊した物は成功・失敗・中断のどれでも元へ戻す
- * （戻した後に中身が同じかも確かめる）。git は使わない。1本ずつ流す（同じ木で2本を同時に流さない）。
+ * 実ファイル（文のファイル・app.json・検査の中身）を1か所ずつ壊し、試験が**落ちる**ことを確かめる。壊した物は成功・失敗・中断のどれでも
+ * **元のバイト列**へ戻す（戻した後にバイト列が同じかも確かめる）。git は使わない。1本ずつ流す（同じ木で2本を同時に流さない）。
  * 壊し方の種類：edit＝文字列を1か所だけ置き換える（find がちょうど1回なければ当てない＝終了コード 3）／remove＝ファイルを消す／create＝余分なファイルを足す。
+ * 改行：作業フォルダーが CRLF でも LF でも同じ変異が当たるよう、edit は読んだ中身の `\r\n` を `\n` に直してから find・replace を当て、元が CRLF なら CRLF に戻して書く
+ * （find・replace は `\n` で書く）。remove・create・戻す時は改行を直さず、元のバイト列のまま扱う。
  * 他の gx18-* の変異テストとは別の走らせ方（ファイルを消す・足す壊し方が要るため。`scripts/lib/gx18-mutation-runner.mjs` は置き換えだけ）。
- * 終了コード：0＝全部落ちた／1＝生き残りあり／2＝壊す前の試験が通らない／3＝変異が当たらない。
+ * 終了コード：0＝全部落ちた／1＝生き残りあり／2＝壊す前の試験が通らない／3＝変異が当たらない（find が1回でない・消す対象が無い・足す先が既にある。壊す前に全部確かめるので、何も書かずに止まる）／4＝番号・id の指定が当たらない。
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -88,54 +93,116 @@ function runTests() {
   return { ok: r.status === 0, failedFiles: [...new Set(failedFiles)] };
 }
 
+const args = process.argv.slice(2);
+const checkOnly = args.includes('--check');
+const picks = args.filter((a) => a !== '--check');
+const unknownFlag = picks.find((a) => a.startsWith('--'));
+if (unknownFlag) {
+  console.error(`知らない引数: ${unknownFlag}（使えるのは --check と、変異の番号・id）`);
+  process.exit(4);
+}
+
+// 番号は 1 始まりの並び順、id は先頭の語（`P-05`）の完全一致（大文字小文字は区別しない）。何も指定しなければ全部。
+const idKey = (m) => m.id.split(/\s/)[0].toLowerCase();
+const wanted = new Set();
+for (const a of picks) {
+  const index = /^\d+$/.test(a) ? Number(a) - 1 : MUTANTS.findIndex((m) => idKey(m) === a.toLowerCase());
+  if (!(index >= 0 && index < MUTANTS.length)) {
+    console.error(`指定「${a}」に当たる変異が無い（番号は 1〜${MUTANTS.length}・id は ${MUTANTS[0].id.split(/\s/)[0]} のような先頭の語）`);
+    process.exit(4);
+  }
+  wanted.add(index);
+}
+const targets = MUTANTS.filter((_, i) => wanted.size === 0 || wanted.has(i));
+
+const toLf = (s) => s.replace(/\r\n/g, '\n');
+
+/**
+ * 変異を書く前に、元のバイト列と壊した後のバイト列を作る（ファイルは書かない）。当てられなければ { problem }。
+ * original＝戻す時に書くバイト列（create は null＝戻す時に消す）／mutated＝壊した後のバイト列（remove は null＝消す）。
+ */
+function plan(m) {
+  const file = path.join(ROOT, m.file);
+  if (m.op === 'edit') {
+    if (!fs.existsSync(file)) return { m, problem: `${m.file} が無い` };
+    const original = fs.readFileSync(file);
+    const crlf = original.includes('\r\n');
+    const text = toLf(original.toString('utf8'));
+    const count = text.split(m.find).length - 1;
+    if (count !== 1) return { m, problem: `find が ${count} か所（1か所でなければ当てられない）` };
+    const mutated = text.replace(m.find, () => m.replace);
+    return { m, file, original, mutated: Buffer.from(crlf ? mutated.replace(/\n/g, '\r\n') : mutated, 'utf8') };
+  }
+  if (m.op === 'remove') {
+    if (!fs.existsSync(file)) return { m, problem: `消す対象 ${m.file} が無い` };
+    return { m, file, original: fs.readFileSync(file), mutated: null };
+  }
+  if (m.op === 'create') {
+    if (fs.existsSync(file)) return { m, problem: `${m.file} が既にある` };
+    return { m, file, original: null, mutated: Buffer.from(m.content, 'utf8') };
+  }
+  throw new Error(`知らない op: ${m.op}`);
+}
+
+function applyMutation(p) {
+  if (p.mutated === null) fs.unlinkSync(p.file);
+  else fs.writeFileSync(p.file, p.mutated);
+}
+
+/** 元のバイト列へ戻し、戻ったかを確かめる（create は消す）。 */
+function restoreOriginal(p) {
+  if (p.original === null) {
+    fs.rmSync(p.file, { force: true });
+    if (fs.existsSync(p.file)) throw new Error(`${p.m.file} を消せなかった`);
+    return;
+  }
+  fs.writeFileSync(p.file, p.original);
+  if (!fs.readFileSync(p.file).equals(p.original)) throw new Error(`${p.m.file} を元へ戻せなかった`);
+}
+
+const plans = targets.map((m) => plan(m));
+const broken = plans.filter((p) => p.problem);
+
+if (checkOnly) {
+  for (const p of broken) console.log(`BROKEN ${p.m.id}：${p.problem}`);
+  console.log(`変異 ${plans.length} 件を確認（試験は走らせない・ファイルは書かない）：当たらない ${broken.length} 件`);
+  process.exit(broken.length === 0 ? 0 : 3);
+}
+
+// 壊す前に全部確かめる（1件でも当たらなければ、何も書かずに止まる）
+if (broken.length > 0) {
+  for (const p of broken) console.error(`変異「${p.m.id}」：${p.problem}`);
+  process.exit(3);
+}
+
 const base = runTests();
 if (!base.ok) {
   console.error('変異を入れる前の試験が通らない：', base.failedFiles.join(', '));
   process.exit(2);
 }
 
+// 書き換え中の変異（途中で異常終了・中断しても、終了時に元のバイト列へ戻す）
+let active = null;
+const restoreActive = () => {
+  if (active === null) return;
+  restoreOriginal(active);
+  active = null;
+};
+process.on('exit', restoreActive);
+process.on('SIGINT', () => process.exit(130));
+process.on('SIGTERM', () => process.exit(143));
+
 const results = [];
 let survivors = 0;
-for (const m of MUTANTS) {
-  const file = path.join(ROOT, m.file);
-  let restore = () => {};
-  if (m.op === 'edit') {
-    const original = fs.readFileSync(file, 'utf8');
-    const count = original.split(m.find).length - 1;
-    if (count !== 1) {
-      console.error(`変異「${m.id}」の find が ${count} か所（1か所でなければ当てられない）`);
-      process.exit(3);
-    }
-    fs.writeFileSync(file, original.replace(m.find, () => m.replace));
-    restore = () => {
-      fs.writeFileSync(file, original);
-      if (fs.readFileSync(file, 'utf8') !== original) throw new Error(`${m.file} を元へ戻せなかった`);
-    };
-  } else if (m.op === 'remove') {
-    const original = fs.readFileSync(file);
-    fs.unlinkSync(file);
-    restore = () => {
-      fs.writeFileSync(file, original);
-      if (!fs.readFileSync(file).equals(original)) throw new Error(`${m.file} を元へ戻せなかった`);
-    };
-  } else if (m.op === 'create') {
-    if (fs.existsSync(file)) {
-      console.error(`変異「${m.id}」: ${m.file} が既にある`);
-      process.exit(3);
-    }
-    fs.writeFileSync(file, m.content);
-    restore = () => {
-      fs.unlinkSync(file);
-    };
-  } else {
-    throw new Error(`知らない op: ${m.op}`);
-  }
+for (const p of plans) {
+  active = p;
   try {
+    applyMutation(p);
     const r = runTests();
-    results.push({ id: m.id, killed: !r.ok, by: r.failedFiles });
+    results.push({ id: p.m.id, killed: !r.ok, by: r.failedFiles });
     if (r.ok) survivors++;
   } finally {
-    restore();
+    restoreActive();
   }
 }
 for (const r of results) console.log(`${r.killed ? '止まった' : '抜けた  '}  ${r.id}${r.killed ? `  ← ${r.by.map((f) => path.basename(f)).join('・')}` : ''}`);
