@@ -1575,6 +1575,7 @@ export const en: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': 'If you meant {integer}, enter it without thousands separators.',
+  'numberInput.error.separatorMismatch': 'This field reads “{decimal}” as the decimal point. Enter the number without thousands separators.',
 
   // --- rateCheck (GX18-G1b) ---
   'rateCheck.title': 'Check the rate',

@@ -46,6 +46,8 @@ export const PRO_PLUS_QA = process.env.EXPO_PUBLIC_PRO_PLUS_QA === '1';
  * 多言語の画面（GX-01〜GX-08・2026-11-28）。訳とキー化が揃うまでは false（表示言語を常に日本語にする）。
  * 途中の版で英語と日本語が混ざった画面を出さないため。開発中は `__DEV__` の時だけ端末の言語・切り替えを使う。
  * true にするのは GX-08（全キーの訳）と GX-12（言語別の確認）の後。
+ * **`SHOW_REGIONAL_FORMATS`（表示の桁区切り・小数点）と同じ値に保つ**（片方だけ true だと、表示は `1.234,56` で入力欄は `.`、またはその逆になる）。
+ * 同時に切り替える。守りは `src/config/feature-flags-pair.test.mjs`。この値が真の時だけ、端末の小数点で入力を読み、貼り付けの書式（GX-18 G2）も受ける。
  */
 export const SHOW_MULTILINGUAL_UI = false;
 export const DEV_MULTILINGUAL_PREVIEW = __DEV__;
@@ -55,5 +57,6 @@ export const DEV_MULTILINGUAL_PREVIEW = __DEV__;
  * （GX-18・設計書 `design/gx18-locale-formats-design-2026-12.md` §2-14）。**公開まで false**（`true` にする時期は H-GX18-5・`SHOW_MULTILINGUAL_UI` と同じ時）。
  * 効くのは `SHOW_REGIONAL_FORMATS || DEV_MULTILINGUAL_PREVIEW`（開発の Build では地域の書式を見られる）。
  * false の間は、どの地域の端末でも、数値・日付・時刻・週の書式は変更前と1文字も変わらない（INV-GX18-03）。端末の値も読まない。
+ * **`SHOW_MULTILINGUAL_UI`（入力の小数点・貼り付けの書式）と同じ値に保つ**（同時に切り替える。守りは `src/config/feature-flags-pair.test.mjs`）。
  */
 export const SHOW_REGIONAL_FORMATS = false;

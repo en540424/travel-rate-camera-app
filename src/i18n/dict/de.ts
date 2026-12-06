@@ -1572,6 +1572,7 @@ export const de: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': 'Wenn du {integer} meinst, gib die Zahl ohne Tausendertrennzeichen ein.',
+  'numberInput.error.separatorMismatch': 'In diesem Feld gilt „{decimal}“ als Dezimaltrennzeichen. Gib die Zahl ohne Tausendertrennzeichen ein.',
 
   // --- rateCheck (GX18-G1b) ---
   'rateCheck.title': 'Kurs prüfen',

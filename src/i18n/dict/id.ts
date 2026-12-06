@@ -1572,6 +1572,7 @@ export const id: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': 'Jika maksud Anda {integer}, masukkan tanpa pemisah ribuan',
+  'numberInput.error.separatorMismatch': 'Di kolom ini, “{decimal}” dibaca sebagai tanda desimal. Masukkan angka tanpa pemisah ribuan',
 
   // --- rateCheck (GX18-G1b) ---
   'rateCheck.title': 'Periksa kurs',
