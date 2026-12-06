@@ -378,6 +378,100 @@ test('paramKey：外から来る値の組が変わると変わる（同じ画面
   assert.equal(k(['a'], undefined), k(5, undefined), '文字列でない値は、どれも「使えない値」として同じ印');
 });
 
+// ─── 自動の選びを覚える（2026-12-06 の検品・小1） ────────────────────────────────────
+
+test('autoSelection：今日が日の並びに在り、かつ今日に予定がある時だけ今日。それ以外は「すべて」。initialSelection は外から来る値の後にこれを使う', () => {
+  const day = (d) => ({ kind: 'day', date: d });
+  const list = ['2026-12-03', '2026-12-04', '2026-12-05'];
+  assert.deepEqual(N.autoSelection({ dayList: list, today: '2026-12-04', eventDays: ['2026-12-04'] }), day('2026-12-04'));
+  assert.deepEqual(N.autoSelection({ dayList: list, today: '2026-12-04', eventDays: ['2026-12-03'] }), { kind: 'all' }, '今日に予定が無い');
+  assert.deepEqual(N.autoSelection({ dayList: list, today: '2026-12-09', eventDays: ['2026-12-09'] }), { kind: 'all' }, '今日が日の並びに無い');
+  assert.deepEqual(N.autoSelection({ dayList: list, today: null, eventDays: list }), { kind: 'all' });
+  // initialSelection は、外から来る値（event → date）が先・無ければ autoSelection と同じ
+  for (const today of [null, '2026-12-03', '2026-12-04', '2026-12-09']) {
+    for (const eventDays of [[], ['2026-12-04'], list]) {
+      assert.deepEqual(N.initialSelection({ dayList: list, eventDay: null, dateParam: null, today, eventDays }), N.autoSelection({ dayList: list, today, eventDays }));
+    }
+  }
+  assert.deepEqual(N.initialSelection({ dayList: list, eventDay: '2026-12-03', dateParam: '2026-12-05', today: '2026-12-04', eventDays: list }), day('2026-12-03'));
+});
+
+test('自動の選びを覚える印：旅行か今日のどちらかが変われば変わる（決め直す）。同じなら同じ。revealKey は自動の選びの組か外から来る値の組が変われば変わる', () => {
+  const keys = [];
+  for (const trip of [null, 1, 2, 10]) for (const today of [null, '2026-12-05', '2026-12-06']) keys.push(N.scheduleAutoKey(trip, today));
+  assert.equal(new Set(keys).size, 12, '12 通りがすべて別の印');
+  assert.equal(N.scheduleAutoKey(1, '2026-12-05'), N.scheduleAutoKey(1, '2026-12-05'));
+  const reveals = new Set();
+  for (const a of ['A', 'B']) for (const p of ['p1', 'p2']) reveals.add(N.scheduleRevealKey(a, p));
+  assert.equal(reveals.size, 4);
+  assert.notEqual(N.scheduleRevealKey('A|', 'p'), N.scheduleRevealKey('A', '|p'), '区切りをまたいで取り違えない');
+});
+
+test('buildScheduleView の自動の選び：読み込み前・門が閉じている・旅行が無い時は覚えない／覚えた後は予定が変わっても動かさない／外から来る値・利用者の選びが先／消えた日は決め直す', () => {
+  const day = (d) => ({ kind: 'day', date: d });
+  const ALL = { kind: 'all' };
+  const base = (o = {}) => baseArgs({ today: '2026-12-05', loaded: true, ...o }); // 今日 12/5 には予定 c がある
+  // まだ覚えていない・読み込みが済んでいる：今の予定で決めた値（今日）を選び、覚えるよう求める
+  const v0 = N.buildScheduleView(base());
+  assert.deepEqual(v0.selection, day('2026-12-05'));
+  assert.deepEqual(v0.auto, day('2026-12-05'));
+  assert.equal(v0.settle, true);
+  assert.equal(v0.source, 'live');
+  // 読み込みが済む前（loaded が false・省略）は覚えさせない。選びは今の予定で決める
+  for (const loaded of [false, undefined]) {
+    const v = N.buildScheduleView(base({ loaded }));
+    assert.equal(v.settle, false, String(loaded));
+    assert.deepEqual(v.selection, day('2026-12-05'));
+    assert.equal(v.source, 'live');
+  }
+  // 旅行が無い（tripId が null）・門が閉じている：覚えさせない
+  assert.equal(N.buildScheduleView(base({ tripId: null })).settle, false);
+  const closed = N.buildScheduleView(base({ open: false, auto: day('2026-12-03') }));
+  assert.equal(closed.settle, false);
+  assert.equal(closed.source, 'closed');
+  assert.deepEqual(closed.selection, ALL);
+  assert.deepEqual(closed.auto, ALL);
+  // 覚えた後：今の予定で決めると今日になる所でも、覚えた選び（すべて）のまま。覚えさせない
+  const kept = N.buildScheduleView(base({ auto: ALL }));
+  assert.deepEqual(kept.selection, ALL);
+  assert.equal(kept.source, 'auto');
+  assert.equal(kept.settle, false);
+  assert.deepEqual(kept.auto, day('2026-12-05'), 'auto は今の予定で決めた値（覚えた値ではない）');
+  // 覚えた日（予定の無い日でも、日の並びに在れば）はそのまま・予定の無い日は emptyDay
+  const keptDay = N.buildScheduleView(base({ auto: day('2026-12-06') }));
+  assert.deepEqual(keptDay.selection, day('2026-12-06'));
+  assert.equal(keptDay.emptyDay, '2026-12-06');
+  assert.equal(keptDay.settle, false);
+  // 覚えた日が日の並びから消えた：決め直す（今の予定で決めた値・覚えるよう求める）
+  const gone = N.buildScheduleView(base({ auto: day('2027-01-01') }));
+  assert.deepEqual(gone.selection, day('2026-12-05'));
+  assert.equal(gone.settle, true);
+  assert.equal(gone.source, 'live');
+  // 外から来る値（date）は、覚えた自動の選びより優先。auto は外から来る値を含めない今日／すべて
+  const p = N.buildScheduleView(base({ auto: ALL, rawDate: '2026-12-03' }));
+  assert.deepEqual(p.selection, day('2026-12-03'));
+  assert.equal(p.source, 'params');
+  assert.deepEqual(p.auto, day('2026-12-05'));
+  assert.equal(p.settle, false);
+  assert.equal(N.buildScheduleView(base({ auto: ALL, rawEvent: 'c', rawDate: '2026-12-03' })).source, 'params');
+  // 外から来る値が無効なら指定なしと同じ（覚えた選びを使う）
+  assert.equal(N.buildScheduleView(base({ auto: ALL, rawDate: '2026-13-01' })).source, 'auto');
+  // 利用者の選びが最優先
+  const pk = N.buildScheduleView(base({ auto: day('2026-12-05'), rawDate: '2026-12-03', picked: day('2026-12-04') }));
+  assert.deepEqual(pk.selection, day('2026-12-04'));
+  assert.equal(pk.source, 'picked');
+  // 利用者の選びが並びに無い日なら使わない
+  assert.equal(N.buildScheduleView(base({ auto: ALL, picked: day('2027-01-01') })).source, 'auto');
+  // 予定の増減（別の予定の組）でも、覚えた選びは同じ（動かさない）：今日の予定を消した組・足した組
+  const noToday = SCENE().events.filter((e) => e.id !== 'c');
+  const afterDelete = N.buildScheduleView(base({ events: noToday, days: groupEventsByDay(noToday, 1), auto: day('2026-12-05') }));
+  assert.deepEqual(afterDelete.selection, day('2026-12-05'), '今日の予定を消しても、覚えた今日のまま（日の並びに日程の日として残る）');
+  assert.equal(afterDelete.emptyDay, '2026-12-05');
+  const added = [...SCENE().events, ev('2026-12-06', '10:00', { id: 'n' })];
+  const afterAdd = N.buildScheduleView(base({ today: '2026-12-06', events: added, days: groupEventsByDay(added, 1), auto: ALL }));
+  assert.deepEqual(afterAdd.selection, ALL, '今日（12/6）に予定が増えても、覚えた「すべて」のまま');
+});
+
 // ─── 今日（旅行の時刻帯） ─────────────────────────────────────────────────────────
 
 test('今日：旅行の時刻帯で決まる（6 種・日をまたぐ瞬間）。読めない時刻帯は UTC。端末の時刻帯に依らない', () => {
@@ -479,6 +573,11 @@ test('静的：schedule-nav-core は時計・端末の時刻帯・日付の書�
   const src = fs.readFileSync(new URL('./schedule-nav-core.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '');
   assert.equal(/Date\.now|new Date\(\)|toLocale|localeCompare|Intl\.|getFullYear|getMonth\(|getDate\(|getDay\(|getHours|getTimezoneOffset|Math\.random|\basync\b|\bawait\b|\bconsole\b|\bfetch\b|setTimeout|setInterval|setImmediate|requestAnimationFrame/.test(code), false);
+  // 「この場所の予定」の並びを決める式はこのファイルにだけある（`comparePlaceEvents`）。ここは端末の言語の並べ替えの規則（`localeCompare`・`toLocale…`・`Intl.Collator`）を使わない（上の検査）。
+  // 並べ直しは比べる関数を必ず渡す（比べる関数の無い `sort()` は文字列化して並べる）。`Intl.Collator` も使わない
+  assert.ok(code.includes('[...list].sort(comparePlaceEvents)'));
+  assert.equal(/\[\.\.\.list\]\.sort\(\)/.test(code), false);
+  assert.equal(/Collator/.test(code), false);
   // import は固定（新しい依存を足さない）
   const imports = [...code.matchAll(/^import (?:type )?\{([^}]*)\} from '([^']+)';/gm)].map((m) => `${m[2]}:${m[1].split(',').map((s) => s.trim().replace(/^type /, '')).filter(Boolean).sort().join(',')}`);
   assert.deepEqual(imports.sort(), [
@@ -571,11 +670,33 @@ test('今日の時刻帯：今の時刻に一番近い予定（開始で比べ�
   assert.equal(N.todayInTimeZone(now, run([later], now)), '2026-12-04');
 });
 
-// ─── この場所の予定の並び（予定の画面と同じ順） ─────────────────────────────────────
+// ─── この場所の予定の並び（端末の言語に依らない・同じなら id） ─────────────────────────────────────
 
-test('この場所の予定の並びは、予定の画面の一覧（groupEventsByDay）と同じ順：日 → 終日が先 → 開始 → 題。同じ時刻・id の大小が逆でも題の順', () => {
+/** 期待の並び（独立に書く）：日 → 終日が先 → 開始 → id。どれも文字列の `<` で比べる（題は使わない） */
+const placeOrder = (list) => {
+  const key = (e) => [e.startsLocal.slice(0, 10), e.allDay ? 0 : 1, e.startsLocal, e.id];
+  return [...list].sort((a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    for (let i = 0; i < ka.length; i += 1) if (ka[i] !== kb[i]) return ka[i] < kb[i] ? -1 : 1;
+    return 0;
+  });
+};
+/** 端末の言語の並べ替えの規則（`localeCompare`）が違う端末を真似る：規則を逆にして `fn` を流し、必ず元へ戻す */
+function withReversedLocaleCompare(fn) {
+  const orig = String.prototype.localeCompare;
+  try {
+    String.prototype.localeCompare = function reversed(other) { return this < other ? 1 : this > other ? -1 : 0; };
+    return fn();
+  } finally {
+    String.prototype.localeCompare = orig;
+  }
+}
+
+test('この場所の予定の並び（検品の小3）：日 → 終日が先 → 開始 → id。題・入力の配列の順・端末の言語の並べ替えの規則に依らない。予定の画面と同じなのは開始まで', () => {
   const t = tJa;
   const run = (events) => N.placeEventsSection({ events, placeId: 'pl', activeTripId: 1, t, timeOf: (e) => formatEventTimeLocal(e, t, '24h', 'ja') });
+  const ids = (r) => r.rows.map((x) => x.id);
   const E = [
     ev('2026-12-03', '10:00', { id: 'z1', title: 'b題', placeId: 'pl' }),
     ev('2026-12-03', '10:00', { id: 'a1', title: 'c題', placeId: 'pl' }),
@@ -585,24 +706,41 @@ test('この場所の予定の並びは、予定の画面の一覧（groupEvents
     ev('2026-12-03', '09:00', { id: 'zz', title: 'zz', placeId: 'pl' }),
     ev('2026-12-03', '10:00', { id: 'o1', title: 'a題', placeId: 'other' }),
   ];
-  const expected = groupEventsByDay(E.filter((e) => e.placeId === 'pl'), 1).flatMap((d) => d.events).map((e) => e.id);
-  assert.deepEqual(expected, ['y1', 'q1', 'zz', 'm1', 'z1', 'a1']);
+  // 期待の変更の理由：以前は `groupEventsByDay` に任せ、同じ開始の中は題の順（m1 → z1 → a1）だった。題の比べは `localeCompare`＝端末の言語の規則なので、
+  // 端末によって順が変わり、題も開始も同じ予定は入力の配列の順に残った。今は同じ開始の中は id（a1 → m1 → z1）
+  assert.deepEqual(groupEventsByDay(E.filter((e) => e.placeId === 'pl'), 1).flatMap((d) => d.events).map((e) => e.id), ['y1', 'q1', 'zz', 'm1', 'z1', 'a1'], '予定の画面の一覧（変えていない）は同じ開始の中は題の順');
   const r = run(E);
-  assert.deepEqual(r.rows.map((x) => x.id), expected.slice(0, 5), '予定の画面の並びと同じ（先頭 5 件）');
+  assert.deepEqual(ids(r), ['y1', 'q1', 'zz', 'a1', 'm1']);
   assert.equal(r.total, 6);
   assert.equal(r.more, 1);
-  // 予定の画面の一覧（その場所の予定だけを日ごとに並べたもの）と、行の順が一致する（ランダム 200 件）
+  // 入力の配列の順・題・端末の言語の規則が変わっても、同じ順
+  assert.deepEqual(ids(run([...E].reverse())), ids(r), '入力の配列の順に依らない');
+  assert.deepEqual(ids(run(E.map((e, i) => ({ ...e, title: `題${(i * 7) % 5}` })))), ids(r), '題に依らない');
+  assert.deepEqual(withReversedLocaleCompare(() => ids(run(E))), ids(r), '端末の言語の並べ替えの規則に依らない');
+  // 題も開始も同じ予定は id の順（入力の順に依らない）
+  const tie = [ev('2026-12-03', '10:00', { id: 'b', title: '同じ', placeId: 'pl' }), ev('2026-12-03', '10:00', { id: 'a', title: '同じ', placeId: 'pl' }), ev('2026-12-03', '10:00', { id: 'c', title: '同じ', placeId: 'pl' })];
+  assert.deepEqual(ids(run(tie)), ['a', 'b', 'c']);
+  assert.deepEqual(ids(run([...tie].reverse())), ['a', 'b', 'c']);
+  // ランダム 200 件：独立に書いた並びと一致・入力を混ぜても・言語の規則が逆でも同じ・予定の画面の並びと開始（日・終日・時刻）まで同じ
   let s = 7;
   const rnd = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
   for (let i = 0; i < 200; i += 1) {
     const events = Array.from({ length: Math.floor(rnd() * 14) }, (_, k) => ev(`2026-12-0${1 + Math.floor(rnd() * 3)}`, rnd() < 0.2 ? null : `${String(8 + Math.floor(rnd() * 3)).padStart(2, '0')}:00`, {
       id: `i${i}-${k}`, title: ['あ', 'い', 'う', 'A', 'a', 'B'][Math.floor(rnd() * 6)], placeId: rnd() < 0.8 ? 'pl' : null, tripId: rnd() < 0.9 ? 1 : 2, deletedAt: rnd() < 0.1 ? '2026-12-01T00:00:00.000Z' : null,
     }));
-    const want = groupEventsByDay(events, 1).flatMap((d) => d.events).filter((e) => e.placeId === 'pl').map((e) => e.id);
+    const live = events.filter((e) => e.placeId === 'pl' && e.tripId === 1 && e.deletedAt === null);
+    const want = placeOrder(live).map((e) => e.id);
     const got = run(events);
-    assert.deepEqual(got.rows.map((x) => x.id), want.slice(0, 5), `#${i}`);
+    assert.deepEqual(ids(got), want.slice(0, 5), `#${i}`);
     assert.equal(got.total, want.length);
     assert.equal(got.more, Math.max(0, want.length - 5));
+    const shuffled = [...events].sort(() => rnd() - 0.5);
+    assert.deepEqual(ids(run(shuffled)), ids(got), `#${i} 入力の順`);
+    assert.deepEqual(withReversedLocaleCompare(() => ids(run(events))), ids(got), `#${i} 言語の規則`);
+    const screen = groupEventsByDay(events, 1).flatMap((d) => d.events).filter((e) => e.placeId === 'pl');
+    const mine = placeOrder(live);
+    assert.equal(screen.length, mine.length);
+    screen.forEach((e, k) => assert.deepEqual([e.startsLocal.slice(0, 10), e.allDay, e.startsLocal], [mine[k].startsLocal.slice(0, 10), mine[k].allDay, mine[k].startsLocal], `#${i} 予定の画面と開始まで同じ`));
   }
 });
 
@@ -645,4 +783,60 @@ test('地図：場所の指定が有効な時は、その点のまわりの狭�
   assert.notDeepEqual(r, P.regionForPoints([...points, c]), '点を足すだけの範囲（旧 focus）とは別');
   // 不正な座標の指定は今までの範囲へ戻る
   assert.deepEqual(P.initialMapRegion(points, { lat: 999, lng: 0 }), P.regionForPoints(points));
+  // 広さの引数（検品の小3(c)）：有効な広さはそのまま使い、中心は「範囲全体が地球に収まる」よう寄せる（half = 広さの半分）。無効な広さは null（上の表）
+  assert.deepEqual(P.regionAround({ lat: 1, lng: 2 }, 0.5), { latitude: 1, longitude: 2, latitudeDelta: 0.5, longitudeDelta: 0.5 });
+  assert.deepEqual(P.regionAround({ lat: 89.9, lng: -179.9 }, 0.5), { latitude: 89.75, longitude: -179.75, latitudeDelta: 0.5, longitudeDelta: 0.5 });
+  assert.deepEqual(P.regionAround({ lat: 0, lng: 0 }, 180), { latitude: 0, longitude: 0, latitudeDelta: 180, longitudeDelta: 180 }, '広さの上限（180）ちょうどは有効');
+  assert.equal(P.regionAround({ lat: 0, lng: 0 }, 180.0001), null);
+  assert.equal(P.regionAround({ lat: 0, lng: 0 }, 1e-9) !== null, true, '0 より大きければ有効');
+});
+
+test('地図の部品の範囲（mapCanvasRegion・検品の中1）：場所の指定だけ→その点のまわり／現在地も取れた→その場所と現在地の両方が入る範囲／指定が無い・不正→今までと同じ', async () => {
+  const P = await import('./places-core.ts');
+  const covers = (r, p) => Math.abs(p.lat - r.latitude) <= r.latitudeDelta / 2 + 1e-9 && Math.abs(p.lng - r.longitude) <= r.longitudeDelta / 2 + 1e-9;
+  const pins = [{ id: 'a', lat: 35.1, lng: 139.1 }, { id: 'b', lat: 34.6, lng: 135.5 }];
+  const center = { lat: 43.06, lng: 141.35 };
+  const here = { lat: 35.68, lng: 139.77 };
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  // 場所の指定だけ（現在地が無い）：その点のまわりの狭い範囲（ほかのピンが遠くても）
+  for (const h of [null, undefined]) assert.deepEqual(P.mapCanvasRegion({ pins, here: h, center }), { latitude: 43.06, longitude: 141.35, latitudeDelta: 0.01, longitudeDelta: 0.01 });
+  // 現在地も取れた：両方が入る範囲（独立に求めた期待：最小・最大の中点と、差の 1.3 倍の余白）。他のピンの範囲ではない
+  const both = P.mapCanvasRegion({ pins, here, center });
+  assert.ok(near(both.latitude, (35.68 + 43.06) / 2) && near(both.longitude, (139.77 + 141.35) / 2), JSON.stringify(both));
+  assert.ok(near(both.latitudeDelta, (43.06 - 35.68) * 1.3) && near(both.longitudeDelta, (141.35 - 139.77) * 1.3), JSON.stringify(both));
+  assert.ok(covers(both, center) && covers(both, here));
+  assert.notDeepEqual(both, P.regionAround(center), '場所の指定だけの範囲のままではない（現在地が範囲の外に残らない）');
+  assert.notDeepEqual(both, P.regionForPoints([...pins, here]), '全部のピンと現在地の範囲ではない（場所の指定が見分けにくくならない）');
+  // 現在地が場所のすぐ近く：最小の広さ（0.01）を下回らない
+  const close = P.mapCanvasRegion({ pins, here: { lat: 43.0601, lng: 141.3501 }, center });
+  assert.ok(close.latitudeDelta >= 0.01 && close.longitudeDelta >= 0.01 && covers(close, center));
+  // 現在地の座標が不正（有限でない・範囲外）：場所の指定だけ。場所の指定が不正：今までの範囲（ピンと現在地）
+  for (const bad of [{ lat: NaN, lng: 1 }, { lat: 0, lng: Infinity }, { lat: 91, lng: 0 }, { lat: 0, lng: -181 }]) {
+    assert.deepEqual(P.mapCanvasRegion({ pins, here: bad, center }), P.regionAround(center), JSON.stringify(bad));
+    assert.deepEqual(P.mapCanvasRegion({ pins, here, center: bad }), P.regionForPoints([...pins, here]), JSON.stringify(bad));
+  }
+  // 場所の指定が無い：今までと同じ（ピン・現在地・focus が全部入る範囲）。点が無ければ既定
+  assert.deepEqual(P.mapCanvasRegion({ pins, here, center: null }), P.regionForPoints([...pins, here]));
+  assert.deepEqual(P.mapCanvasRegion({ pins, here: null }), P.regionForPoints(pins));
+  const focus = { lat: 36.2, lng: 140.2 };
+  assert.deepEqual(P.mapCanvasRegion({ pins, here, focus }), P.regionForPoints([...pins, here, focus]));
+  assert.deepEqual(P.mapCanvasRegion({ pins: [], here: null }), P.DEFAULT_MAP_REGION);
+  // 日付変更線をまたぐ組：経度の差をそのまま使い、幅は地球 1 周（360 度）が上限。両方が入る
+  const wrap = P.mapCanvasRegion({ pins: [], here: { lat: 35, lng: -179.9 }, center: { lat: 35, lng: 179.9 } });
+  assert.equal(wrap.longitudeDelta, 360);
+  assert.ok(covers(wrap, { lat: 35, lng: -179.9 }) && covers(wrap, { lat: 35, lng: 179.9 }));
+  const pole = P.mapCanvasRegion({ pins: [], here: { lat: -90, lng: 0 }, center: { lat: 90, lng: 0 } });
+  assert.equal(pole.latitudeDelta, 180);
+  assert.ok(covers(pole, { lat: -90, lng: 0 }) && covers(pole, { lat: 90, lng: 0 }));
+  // 全域をランダムに（500 組）：有限・幅が上限の内側・両方が入る
+  let s = 4321;
+  const rnd = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
+  for (let i = 0; i < 500; i += 1) {
+    const c = { lat: rnd() * 180 - 90, lng: rnd() * 360 - 180 };
+    const hr = { lat: rnd() * 180 - 90, lng: rnd() * 360 - 180 };
+    const r = P.mapCanvasRegion({ pins, here: hr, center: c });
+    assert.ok([r.latitude, r.longitude, r.latitudeDelta, r.longitudeDelta].every(Number.isFinite), `#${i}`);
+    assert.ok(r.latitudeDelta >= 0.01 && r.latitudeDelta <= 180 && r.longitudeDelta >= 0.01 && r.longitudeDelta <= 360, `#${i} ${JSON.stringify(r)}`);
+    assert.ok(covers(r, c) && covers(r, hr), `#${i} ${JSON.stringify([c, hr, r])}`);
+  }
 });

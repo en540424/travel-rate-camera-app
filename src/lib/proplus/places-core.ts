@@ -202,6 +202,39 @@ export function initialMapRegion(points: { lat: number; lng: number }[], center?
   return around ?? regionForPoints(points) ?? DEFAULT_MAP_REGION;
 }
 
+/** 緯度の幅の上限（地球の端から端）・経度の幅の上限（地球 1 周）。これを超える範囲は地図の部品が受け付けない恐れがある */
+const MAX_LAT_DELTA = 180;
+const MAX_LNG_DELTA = 360;
+
+/**
+ * 地図の部品（`map-canvas.native.tsx`）が最初に出す範囲。点を集めるところから範囲を決めるまでを、部品の外の純粋な関数に置く（部品は呼ぶだけ）。
+ * - **場所の指定（`center`）が有効で、現在地（`here`）が取れていない時**：その点のまわりの狭い範囲（`initialMapRegion` と同じ）
+ * - **場所の指定が有効で、現在地も取れた時**：その場所と現在地の**両方が入る**範囲。場所の指定を優先したままだと、利用者が「現在地」を押しても
+ *   現在地が範囲の外に残る（2026-12-06 の検品・中1）。「現在地が取れたら場所の指定を使わない」にしなかった理由：その範囲は全部のピンと現在地が入る広さ
+ *   （国をまたぐほど広い事がある）になり、リンクで開いた場所が見分けにくくなるため。他のピンは範囲に入れない（入れると同じ理由で広がる）
+ * - 場所の指定が無い・座標が不正な時：今までと同じ（ピン・現在地・`focus` が全部入る範囲 → 点が無ければ既定）
+ * 2 点の範囲は `regionForPoints`（余白あり・最小 0.01 度）。**日付変更線をまたぐ 2 点は経度の差をそのまま使う**（反対側を回らない）ので広い範囲になる。幅は地球 1 周（緯度 180・経度 360 度）を上限にする
+ */
+export function mapCanvasRegion(input: {
+  pins: readonly { lat: number; lng: number }[];
+  here: { lat: number; lng: number } | null | undefined;
+  focus?: { lat: number; lng: number } | null;
+  center?: { lat: number; lng: number } | null;
+}): MapRegion {
+  const { here, focus, center } = input;
+  const points = input.pins.map((p) => ({ lat: p.lat, lng: p.lng }));
+  if (here) points.push({ lat: here.lat, lng: here.lng });
+  if (focus) points.push({ lat: focus.lat, lng: focus.lng });
+  // 両方の座標が有効な時だけ（`regionAround` は、有限で範囲内の座標かの検査に使う）
+  if (center && here && regionAround(center) !== null && regionAround(here) !== null) {
+    const both = regionForPoints([center, here]);
+    if (both !== null) {
+      return { ...both, latitudeDelta: Math.min(both.latitudeDelta, MAX_LAT_DELTA), longitudeDelta: Math.min(both.longitudeDelta, MAX_LNG_DELTA) };
+    }
+  }
+  return initialMapRegion(points, center);
+}
+
 export type ExternalMapApp = 'apple' | 'google';
 
 /**
