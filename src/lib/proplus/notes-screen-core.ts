@@ -11,7 +11,7 @@
  * 2. `loading`：読み込み中。**アクセスより先に見る**（読み込み中の失効した利用者は一時的に `upsell` に見える：§6-3 の 4）
  * 3. `blocked`：読み込めない（理由つき）。PX-06 の途中（`deleteIncomplete`）も同じ扱い。メモの中身は出さない
  * 4. `upsell`：Pro+ でなくデータも無い。メモの中身を出さず、案内だけ
- * 5. `noTrip`：使用中の旅行が無い（旅行を選ぶ案内。書ける人にだけ「書けます」と言う：`noTripMessageKey`）
+ * 5. `noTrip`：使用中の旅行が無い（「進行中（使用中）の旅行がありません」の案内と、旅行を作る・一覧へ行く道：`noTripMessageKey`・`no-trip-guide-core.ts`）
  * 6. `ready`：一覧。`editable`（`full` かつ書ける読み込みの状態）の時だけ追加・編集・削除・固定・並べ替えの操作を出す。
  *    **保存の結果が分からない間（`saveUnknown`）は書き込みを止める**（store の入口が止めるので、操作を出すと全部「保存できません」になる）ので、
  *    操作を出さず、理由の案内（`notice`）を出す。メモの中身は読める（メモリはひとつ前の状態に戻してある）
@@ -23,6 +23,7 @@
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey } from '@/i18n';
 
+import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import { listNotes } from './proplus-notes-core';
 import { canApplyProPlusOp, proPlusCapability } from './proplus-permissions-core';
@@ -58,7 +59,7 @@ export type NotesScreenState =
   | { kind: 'loading' }
   | { kind: 'blocked'; reason: ProPlusBlockedReason }
   | { kind: 'upsell' }
-  /** `editable`：権限の上で書ける人か（旅行を選べば書ける人にだけ「書けます」と案内する：`noTripMessageKey`） */
+  /** `editable`：権限の上で書ける人か（案内の文は変えない：`noTripMessageKey`。判定の順・値は今まで通り） */
   | { kind: 'noTrip'; editable: boolean }
   /** `tripId`：使用中の旅行（一覧に出す旅行） */
   | { kind: 'ready'; tripId: number; editable: boolean; actions: NoteActions; notice: NotesWriteNotice | null };
@@ -82,9 +83,12 @@ export function resolveNotesScreen(i: NotesScreenInput): NotesScreenState {
   return { kind: 'ready', tripId: i.tripId, editable, actions: editable ? NOTE_ACTIONS_ALL : NOTE_ACTIONS_NONE, notice: i.saveUnknown ? 'saveUnknown' : null };
 }
 
-/** 旅行を選ぶ案内の文：書ける人には「書けます」、見るだけの人には「表示されます」（書けない人に書けると言わない） */
-export function noTripMessageKey(editable: boolean): MessageKey {
-  return editable ? 'proplus.notes.pickTrip' : 'proplus.notes.pickTrip.readOnly';
+/**
+ * 使用中の旅行が無い時の案内の文（H-X28 3-A：「進行中（使用中）の旅行がありません。」）。書ける人にも見るだけの人にも同じ文（旅行を選んだ後に何ができるかは言わない）なので、
+ * `editable` は文を変えない（以前は「書けます」「表示されます」を言い分けていた。署名と呼び出しは残す）。文のキーは `no-trip-guide-core.ts` と同じ
+ */
+export function noTripMessageKey(_editable: boolean): MessageKey {
+  return NO_TRIP_MESSAGE_KEY;
 }
 
 /** 書き込みを止めている理由の案内の文（辞書のキー） */

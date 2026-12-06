@@ -174,9 +174,10 @@ test('写す画面の状態：gate → 見るだけは denied → 保存の結�
   assert.equal(n, 4 * 6 * 2 * 2 * 2);
 });
 
-test('旅行が無い時の案内：書ける人には「書けます」・見るだけの人には「表示されます」（書けない人に書けると言わない）', () => {
-  assert.equal(S.noTripMessageKey(true), 'proplus.lists.pickTrip');
-  assert.equal(S.noTripMessageKey(false), 'proplus.lists.pickTrip.readOnly');
+test('旅行が無い時の案内：書ける人にも見るだけの人にも同じ「進行中（使用中）の旅行がありません」（H-X28 3-A で改め。以前は「書けます」「表示されます」を言い分けていた）', () => {
+  // 期待を変えた：pickTrip / .readOnly の2キーは、共通の proplus.ui.noTrip.message へ替えて辞書から消した
+  assert.equal(S.noTripMessageKey(true), 'proplus.ui.noTrip.message');
+  assert.equal(S.noTripMessageKey(false), 'proplus.ui.noTrip.message');
 });
 
 test('直接のリンクの戻り先：項目の種類・範囲で一覧を開く（日常の買い物は daily）。項目が消えていても（削除の保存の間）引ける。項目が無ければ経路の値', () => {

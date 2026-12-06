@@ -710,18 +710,18 @@ test('入力を書き換えない：画面の入力の組み立て・一覧の�
   assert.equal(S.countLiveReminders(frozen), 2);
 });
 
-test('書ける組：access・読み込み・削除の途中・保存の結果が分からない の全部の組（store の入口の組も満たす時だけ書ける）。旅行を選ぶ案内の文は書ける人にだけ「書けます」', () => {
+test('書ける組：access・読み込み・削除の途中・保存の結果が分からない の全部の組（store の入口の組も満たす時だけ書ける）。旅行が無い時の案内の文は誰にも同じ（H-X28 3-A で改め）', () => {
   for (const access of ACCESSES) for (const loadStatus of LOADS) for (const di of [false, true]) for (const su of [false, true]) {
     const want = access === 'full' && (loadStatus.status === 'ok' || loadStatus.status === 'empty') && !di && !su;
     assert.equal(S.canEditReminders(access, loadStatus, di, su), want, `${access}/${loadStatus.status}/${di}/${su}`);
   }
-  assert.equal(S.noTripMessageKey(true), 'proplus.reminders.pickTrip');
-  assert.equal(S.noTripMessageKey(false), 'proplus.reminders.pickTrip.readOnly');
-  assert.equal(tJa('proplus.reminders.pickTrip'), '旅行を選ぶと、その旅行のリマインダーを書けます。');
-  assert.equal(tJa('proplus.reminders.pickTrip.readOnly'), '旅行を選ぶと、その旅行のリマインダーが表示されます。');
+  // H-X28 3-A で期待を変えた：以前は書ける人に「書けます」・見るだけの人に「表示されます」（pickTrip / .readOnly）。今は共通の1つ「進行中（使用中）の旅行がありません」
+  assert.equal(S.noTripMessageKey(true), 'proplus.ui.noTrip.message');
+  assert.equal(S.noTripMessageKey(false), 'proplus.ui.noTrip.message');
+  assert.equal(tJa('proplus.ui.noTrip.message'), '進行中（使用中）の旅行がありません。');
   const ro = S.resolveRemindersScreen({ access: 'read_only', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, tripId: null });
   assert.deepEqual(ro, { kind: 'noTrip', editable: false });
-  assert.equal(S.noTripMessageKey(ro.editable), 'proplus.reminders.pickTrip.readOnly');
+  assert.equal(S.noTripMessageKey(ro.editable), 'proplus.ui.noTrip.message');
 });
 
 test('対象を選んでいない（id なし）の保存は、対象が見つからないで止まるが「選んでいた対象が消えた」案内は出さない', () => {
@@ -956,7 +956,8 @@ test('辞書：リマインダーの画面が使うキーは13言語にあり、
   }
   // 辞書の W-16a の全キー（画面が間接に引くものを含む）が13言語にそろう
   const all = Object.keys(DICTIONARIES.ja).filter((k) => k.startsWith('proplus.reminders.'));
-  assert.ok(all.length >= 68, `W-16a のキー：${all.length}`);
+  // H-X28 3-A：pickTrip / .readOnly の2キーを辞書から消したので、下限を 68 から 66 へ（今は 67 キー。以前は 69 キーで余裕 1 だった）
+  assert.ok(all.length >= 66, `W-16a のキー：${all.length}`);
   for (const k of all) assert.ok(keys.has(k), `${k}: 画面・core が使っていないキーが辞書に残っている`);
   assert.equal(tJa('proplus.reminders.row.minutesBefore', { count: 30 }), '30分前');
   assert.equal(tJa('proplus.reminders.next.more', { title: 'A', date: '2026-12-20', time: '08:00', tz: 'UTC', count: 2 }), '次に鳴る：A（2026-12-20 08:00・UTC）ほか2件');

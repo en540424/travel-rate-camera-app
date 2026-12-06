@@ -17,6 +17,7 @@
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey, Params } from '@/i18n';
 
+import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import { checkAttachmentLimits, httpsUrlHost, isHttpsUrl, isValidAttachmentRelPath, normalizeHttpsUrl } from './proplus-attachments-core';
 import type { AddAttachmentRequest, AttachmentResult } from './proplus-engine-core';
@@ -75,9 +76,12 @@ export function resolveAttachmentsScreen(i: AttachmentsScreenInput): Attachments
   return { kind: 'ready', tripId: i.tripId, editable, actions: editable ? ATTACHMENT_ACTIONS_ALL : ATTACHMENT_ACTIONS_NONE, notice: i.saveUnknown ? 'saveUnknown' : null };
 }
 
-/** 旅行を選ぶ案内の文：書ける人には「追加できます」、見るだけの人には「表示されます」 */
-export function attachmentsNoTripMessageKey(editable: boolean): MessageKey {
-  return editable ? 'proplus.attachments.pickTrip' : 'proplus.attachments.pickTrip.readOnly';
+/**
+ * 使用中の旅行が無い時の案内の文（H-X28 3-A：「進行中（使用中）の旅行がありません。」）。書ける人にも見るだけの人にも同じ文（旅行を選んだ後に何ができるかは言わない）なので、
+ * `editable` は文を変えない（以前は「追加できます」「表示されます」を言い分けていた。署名と呼び出しは残す）。文のキーは `no-trip-guide-core.ts` と同じ
+ */
+export function attachmentsNoTripMessageKey(_editable: boolean): MessageKey {
+  return NO_TRIP_MESSAGE_KEY;
 }
 
 /** 追加の画面の種類（画像・URL） */

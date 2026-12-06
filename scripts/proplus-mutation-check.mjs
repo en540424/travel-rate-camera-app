@@ -85,6 +85,23 @@ const REMSCREEN = 'src/app/proplus/reminders.tsx';
 const TRREAD = 'src/hooks/use-trip-reader.native.ts';
 const TRREADWEB = 'src/hooks/use-trip-reader.ts';
 
+// H-X28（3-A）：進行中の旅行が無い時の Pro+ の案内と道（no-trip-guide）
+const NTG = `${T}/no-trip-guide-core.ts`;
+const NTGT = `${T}/no-trip-guide-core.test.mjs`;
+const NTGC = 'src/components/proplus/no-trip-guide.tsx';
+const PHOME = 'src/app/proplus/index.tsx';
+const NOTESS = 'src/app/proplus/notes.tsx';
+const ATTSCREEN = 'src/app/proplus/attachments.tsx';
+const SCHEDS = 'src/app/proplus/schedule.tsx';
+const LISTSEDIT = 'src/app/proplus/lists-edit.tsx';
+const NOTESC = `${T}/notes-screen-core.ts`;
+const LISTSC = `${T}/lists-screen-core.ts`;
+const ATTC = `${T}/attachments-screen-core.ts`;
+const NOTESV = `${T}/notes-screen-view.test.mjs`;
+const DICTJA = 'src/i18n/dict/ja.ts';
+const DICTEN = 'src/i18n/dict/en.ts';
+const DICTDE = 'src/i18n/dict/de.ts';
+
 /** @type {{ id: string, file: string, find: string, replace: string, tests: string[] }[]} */
 const MUTANTS = [
   // M-1
@@ -388,7 +405,7 @@ const MUTANTS = [
   { id: "W17-I3 見出し：添付の件数も「以上」にする（ほかがある時）", file: "src/lib/proplus/search-screen-core.ts", find: "return { kind, count: g.total, countIsLowerBound: false, rows,", replace: "return { kind, count: g.total, countIsLowerBound: rest > 0, rows,", tests: ["src/lib/proplus/search-screen-core.test.mjs"] },
   { id: "W17-I4 見出し：添付の見出しの件数を切った後の数にする", file: "src/lib/proplus/search-screen-core.ts", find: "return { kind, count: g.total, countIsLowerBound: false, rows,", replace: "return { kind, count: rows.length, countIsLowerBound: false, rows,", tests: ["src/lib/proplus/search-screen-core.test.mjs"] },
   { id: "W17-J1 画面の登録：添付の詳細を layout から外す", file: "src/app/proplus/_layout.tsx", find: "        <Stack.Screen name=\"attachments-detail\" options={{ title: t('proplus.attachments.detail.title') }} />\n", replace: "", tests: ["src/lib/proplus/attachments-screen-core.test.mjs"] },
-  { id: "W17-J2 許可リスト：添付の詳細の画面に expo-clipboard を許す", file: "src/lib/proplus/proplus-static-sources.mjs", find: "    'expo-image': ['Image'],\n    'expo-router': ['router', 'useLocalSearchParams'],\n    react: ['useState'],\n    'react-native': ['Alert', 'ScrollView', 'View'],", replace: "    'expo-image': ['Image'],\n    'expo-clipboard': ['setStringAsync'],\n    'expo-router': ['router', 'useLocalSearchParams'],\n    react: ['useState'],\n    'react-native': ['Alert', 'ScrollView', 'View'],", tests: ["src/lib/proplus/proplus-screens-static.test.mjs"] },
+  { id: "W17-J2 許可リスト：添付の詳細の画面に expo-clipboard を許す", file: "src/lib/proplus/proplus-static-sources.mjs", find: "    'expo-image': ['Image'],\n    'expo-router': ['useLocalSearchParams'],\n    react: ['useState'],\n    'react-native': ['Alert', 'ScrollView', 'View'],", replace: "    'expo-image': ['Image'],\n    'expo-clipboard': ['setStringAsync'],\n    'expo-router': ['useLocalSearchParams'],\n    react: ['useState'],\n    'react-native': ['Alert', 'ScrollView', 'View'],", tests: ["src/lib/proplus/proplus-screens-static.test.mjs"] },
   { id: "W17-J3 flow の画面の対象から添付を外す", file: "src/lib/proplus/proplus-static-sources.mjs", find: "'reminders', 'attachments', 'event-edit', 'place-edit'];", replace: "'reminders', 'event-edit', 'place-edit'];", tests: ["src/lib/proplus/proplus-screens-static.test.mjs", "src/lib/proplus/reminders-screen-view.test.mjs"] },
   // ── 単位 1：添付の URL の規則（保存する値＝開く値＝href・一覧のホスト＝開く先のホスト）と、検品の指摘の残り ──
   { id: "U1-01 URL：https:// で始まる検査を https: だけにする（https:example.com が通る）", file: "src/lib/proplus/proplus-attachments-core.ts", find: "if (!/^https:\\/\\//i.test(s)", replace: "if (!/^https:/i.test(s)", tests: ["src/lib/proplus/attachments-url-strict.test.mjs"] },
@@ -768,6 +785,60 @@ const MUTANTS = [
   { id: "H25-34 写し替え（native）：終了の印を逆にする", file: TNC, find: "return { id: r.id, name: r.name, ended: isEndedTrip(r.archived_at) };", replace: "return { id: r.id, name: r.name, ended: !isEndedTrip(r.archived_at) };", tests: [TNT] },
   { id: "H25-35 写し替え（web）：終了の印を常に偽にする", file: TNC, find: "name: typeof r.name === 'string' ? r.name : '', ended: isEndedTrip(r.archived_at) };", replace: "name: typeof r.name === 'string' ? r.name : '', ended: false };", tests: [TNT, ENDEDT] },
   { id: "H25-36 写し替え（web）：archived_at でなく id を見て終了を決める", file: TNC, find: "name: typeof r.name === 'string' ? r.name : '', ended: isEndedTrip(r.archived_at) };", replace: "name: typeof r.name === 'string' ? r.name : '', ended: isEndedTrip(r.id) };", tests: [TNT, ENDEDT] },
+  // H-X28（3-A）：進行中の旅行が無い時の案内と道。純粋関数・ホームの出し分け・門・部品・各画面・各 core の文のキー・辞書（13言語）
+  { id: "HX28-1 案内の文のキーを別のキー（作るボタンの文）にする", file: NTG, find: "export const NO_TRIP_MESSAGE_KEY: MessageKey = 'proplus.ui.noTrip.message';", replace: "export const NO_TRIP_MESSAGE_KEY: MessageKey = 'proplus.ui.noTrip.create';", tests: [NTGT] },
+  { id: "HX28-2 道：作る道の行き先を一覧にする", file: NTG, find: "href: '/trip-create' } as const),", replace: "href: '/trip-list' } as const),", tests: [NTGT] },
+  { id: "HX28-3 道：作る道を出さない", file: NTG, find: "  Object.freeze({ id: 'create', labelKey: 'proplus.ui.noTrip.create', href: '/trip-create' } as const),\n", replace: "", tests: [NTGT] },
+  { id: "HX28-4 道：旅行の一覧への道を出さない", file: NTG, find: "  Object.freeze({ id: 'list', labelKey: 'proplus.ui.noTrip.list', href: '/trip-list' } as const),\n", replace: "", tests: [NTGT] },
+  { id: "HX28-5 道：2つの道の順を逆にする（一覧が先）", file: NTG, find: "  Object.freeze({ id: 'create', labelKey: 'proplus.ui.noTrip.create', href: '/trip-create' } as const),\n  Object.freeze({ id: 'list', labelKey: 'proplus.ui.noTrip.list', href: '/trip-list' } as const),\n", replace: "  Object.freeze({ id: 'list', labelKey: 'proplus.ui.noTrip.list', href: '/trip-list' } as const),\n  Object.freeze({ id: 'create', labelKey: 'proplus.ui.noTrip.create', href: '/trip-create' } as const),\n", tests: [NTGT] },
+  { id: "HX28-6 道：一覧のボタンの文を作るボタンの文にする", file: NTG, find: "labelKey: 'proplus.ui.noTrip.list', href: '/trip-list'", replace: "labelKey: 'proplus.ui.noTrip.create', href: '/trip-list'", tests: [NTGT] },
+  { id: "HX28-7 道の表を凍らせない（書き換えられる）", file: NTG, find: "export const NO_TRIP_ACTIONS: readonly NoTripAction[] = Object.freeze([", replace: "export const NO_TRIP_ACTIONS: readonly NoTripAction[] = ([", tests: [NTGT] },
+  { id: "HX28-8 ホーム：旅行があっても案内を出す", file: NTG, find: "return activeTripId === null;", replace: "return true;", tests: [NTGT] },
+  { id: "HX28-9 ホーム：旅行が無い時に案内を出さない（向きを逆にする）", file: NTG, find: "return activeTripId === null;", replace: "return activeTripId !== null;", tests: [NTGT] },
+  { id: "HX28-10 ホーム：id が 0 の旅行を「無い」とする（偽の値の取り違え）", file: NTG, find: "return activeTripId === null;", replace: "return !activeTripId;", tests: [NTGT] },
+  { id: "HX28-11 ホーム：案内の条件を外して常に出す", file: PHOME, find: "{showHomeNoTripGuide(activeTrip?.id ?? null) && <NoTripGuide />}", replace: "{<NoTripGuide />}", tests: [NTGT] },
+  { id: "HX28-12 ホーム：旅行を見ず、常に「旅行なし」として判定する", file: PHOME, find: "showHomeNoTripGuide(activeTrip?.id ?? null)", replace: "showHomeNoTripGuide(null)", tests: [NTGT] },
+  { id: "HX28-13 ホーム：案内を機能の一覧より下へ出す", file: PHOME, find: "      {showHomeNoTripGuide(activeTrip?.id ?? null) && <NoTripGuide />}\n      {/* Pro+ の機能（説明と状態つき。押すとその画面へ）。状態は共通の hook から（2026-12-02 Pro+ の総点検） */}\n      <ThemedText style={pp.h2}>{t('proplusHome.section.features')}</ThemedText>\n      <ThemedText style={pp.muted}>{t('proplusHome.intro')}</ThemedText>\n      <ProPlusFeatureList features={features} routes={PRO_PLUS_FEATURE_ROUTES} />\n", replace: "      {/* Pro+ の機能（説明と状態つき。押すとその画面へ）。状態は共通の hook から（2026-12-02 Pro+ の総点検） */}\n      <ThemedText style={pp.h2}>{t('proplusHome.section.features')}</ThemedText>\n      <ThemedText style={pp.muted}>{t('proplusHome.intro')}</ThemedText>\n      <ProPlusFeatureList features={features} routes={PRO_PLUS_FEATURE_ROUTES} />\n      {showHomeNoTripGuide(activeTrip?.id ?? null) && <NoTripGuide />}\n", tests: [NTGT] },
+  { id: "HX28-14 ホーム：使用中の旅行を読むだけでなく、旅行を選ぶ hook（useTrips）を呼ぶ", file: PHOME, find: "  const activeTrip = useTripStore((s) => s.activeTrip);\n", replace: "  const activeTrip = useTripStore((s) => s.activeTrip);\n  useTrips();\n", tests: [NTGT] },
+  { id: "HX28-15 ホーム：使用中の旅行を store へ書く（旅行を選ぶ）", file: PHOME, find: "  const activeTrip = useTripStore((s) => s.activeTrip);\n", replace: "  const activeTrip = useTripStore((s) => s.activeTrip);\n  useTripStore.getState().setActiveTrip(activeTrip);\n", tests: [NTGT] },
+  { id: "HX28-16 門：読み込み中でも画面（ホーム）を描く（読み込み中に案内が出る）", file: GATE_C, find: "if (view === 'content') return <>{children}</>;", replace: "if (view !== 'failed') return <>{children}</>;", tests: [NTGT, STATICT] },
+  { id: "HX28-17 門の判定：読み込み中を content とする", file: ABOOT, find: "if (status === 'loading') return 'loading';", replace: "if (status === 'loading') return 'content';", tests: [NTGT, ABOOTT] },
+  { id: "HX28-18 起動の結果：使用中の旅行が無い時に先頭の旅行を選ぶ（勝手に選ぶ）", file: ABOOT, find: "const trip = pickActiveTrip(rows);\n  if (trip === null) return { kind: 'none' };", replace: "const trip = pickActiveTrip(rows) ?? rows[0] ?? null;\n  if (trip === null) return { kind: 'none' };", tests: [NTGT, ABOOTT] },
+  { id: "HX28-19 部品：案内の文を出さない", file: NTGC, find: "      <Notice>{t(messageKey ?? guide.messageKey)}</Notice>\n", replace: "", tests: [NTGT] },
+  { id: "HX28-20 部品：画面が渡した文のキーを使わない", file: NTGC, find: "t(messageKey ?? guide.messageKey)", replace: "t(guide.messageKey)", tests: [NTGT] },
+  { id: "HX28-21 部品：ボタンを最初の1つだけにする", file: NTGC, find: "{guide.actions.map((action) => (", replace: "{guide.actions.slice(0, 1).map((action) => (", tests: [NTGT] },
+  { id: "HX28-22 部品：押した道を internalHref に通さない", file: NTGC, find: "router.push(internalHref(action.href))", replace: "router.push(action.href)", tests: [NTGT, STATICT] },
+  { id: "HX28-23 部品：押した道を一覧へ固定する（行き先を直書き）", file: NTGC, find: "router.push(internalHref(action.href))", replace: "router.push('/trip-list')", tests: [NTGT] },
+  { id: "HX28-24 部品：ボタンの文を道の文（labelKey）でなく案内の文にする", file: NTGC, find: "title={t(action.labelKey)}", replace: "title={t(guide.messageKey)}", tests: [NTGT] },
+  { id: "HX28-25 部品：押すと使用中の旅行を書く（旅行を選ぶ）", file: NTGC, find: "  const guide = noTripGuide();\n", replace: "  const guide = noTripGuide();\n  useTripStore.getState().setActiveTrip(null);\n", tests: [NTGT] },
+  { id: "HX28-26 メモの一覧：案内を出さない", file: NOTESS, find: "        <NoTripGuide messageKey={noTripMessageKey(screen.editable)} />\n", replace: "", tests: [NTGT] },
+  { id: "HX28-27 メモの一覧：古い文のキーへ戻す", file: NOTESS, find: "<NoTripGuide messageKey={noTripMessageKey(screen.editable)} />", replace: "<NoTripGuide messageKey={'proplus.notes.pickTrip'} />", tests: [NTGT, NOTESV] },
+  { id: "HX28-28 リマインダーの一覧：画面が core の文のキーを使わない（messageKey を渡さない）", file: REMSCREEN, find: "<NoTripGuide messageKey={noTripMessageKey(screen.editable)} />", replace: "<NoTripGuide />", tests: [NTGT] },
+  { id: "HX28-29 添付の一覧：案内でなく古い1ボタンの道（/trip-list へ）に戻す", file: ATTSCREEN, find: "<NoTripGuide messageKey={attachmentsNoTripMessageKey(screen.editable)} />", replace: "<SecondaryButton title={t('proplus.schedule.pickTrip.action')} onPress={() => router.push('/trip-list')} />", tests: [NTGT, STATICT] },
+  { id: "HX28-30 予定の画面：旅行があっても案内を出す", file: SCHEDS, find: "{!activeTrip ? (", replace: "{true ? (", tests: ["src/lib/proplus/schedule-screen-run.test.mjs"] },
+  { id: "HX28-31 予定の画面：旅行が無くても案内を出さない", file: SCHEDS, find: "{!activeTrip ? (", replace: "{false ? (", tests: ["src/lib/proplus/schedule-screen-run.test.mjs"] },
+  { id: "HX28-32 予定の編集：案内の部品でなく古い文のキーを直書きする", file: U3EDIT, find: "<NoTripGuide />", replace: "<Notice>{t('proplus.event.needTrip')}</Notice>", tests: [NTGT] },
+  { id: "HX28-33 リマインダーの一覧：画面が使用中の旅行を store へ書く", file: REMSCREEN, find: "  const activeTrip = useTripStore((s) => s.activeTrip);\n", replace: "  const activeTrip = useTripStore((s) => s.activeTrip);\n  useTripStore.getState().setActiveTrip(activeTrip);\n", tests: [NTGT] },
+  { id: "HX28-34 リストの追加の画面：案内の部品を出さない", file: LISTSEDIT, find: "          <NoTripGuide messageKey={noTripMessageKey(true)} />\n", replace: "", tests: [NTGT] },
+  { id: "HX28-35 メモの core：見るだけの人には別の文のキーを返す", file: NOTESC, find: "return NO_TRIP_MESSAGE_KEY;", replace: "return _editable ? NO_TRIP_MESSAGE_KEY : 'proplus.ui.noTrip.create';", tests: [NTGT, NOTESV] },
+  { id: "HX28-36 リマインダーの core：見るだけの人には別の文のキーを返す", file: REMC, find: "return NO_TRIP_MESSAGE_KEY;", replace: "return _editable ? NO_TRIP_MESSAGE_KEY : 'proplus.ui.noTrip.create';", tests: [NTGT, REMV] },
+  { id: "HX28-37 リストの core：見るだけの人には別の文のキーを返す", file: LISTSC, find: "return NO_TRIP_MESSAGE_KEY;", replace: "return _editable ? NO_TRIP_MESSAGE_KEY : 'proplus.ui.noTrip.create';", tests: [NTGT, "src/lib/proplus/lists-screen-core.test.mjs"] },
+  { id: "HX28-38 添付の core：書ける人には別の文のキーを返す", file: ATTC, find: "return NO_TRIP_MESSAGE_KEY;", replace: "return _editable ? 'proplus.ui.noTrip.create' : NO_TRIP_MESSAGE_KEY;", tests: [NTGT, U3AT] },
+  { id: "HX28-39 辞書（ja）：案内の文を「旅行がありません。」に縮める", file: DICTJA, find: "'proplus.ui.noTrip.message': '進行中（使用中）の旅行がありません。',", replace: "'proplus.ui.noTrip.message': '旅行がありません。',", tests: [NTGT] },
+  { id: "HX28-40 辞書（en）：一覧のボタンから「終了した旅行を含む」を落とす", file: DICTEN, find: "'proplus.ui.noTrip.list': 'Trip list (including ended trips)',", replace: "'proplus.ui.noTrip.list': 'Trip list',", tests: [NTGT] },
+  { id: "HX28-41 辞書（de）：案内の文を消す（13言語のうち1言語だけ欠ける）", file: DICTDE, find: "  'proplus.ui.noTrip.message': 'Es gibt keine laufende (verwendete) Reise.',\n", replace: "", tests: [NTGT, "src/i18n/i18n-dict.test.mjs"] },
+  { id: "HX28-42 辞書（ja）：消したはずの旧い文を戻す（使われない文が残る）", file: DICTJA, find: "  'proplus.ui.noTrip.list': '旅行の一覧（終了した旅行を含む）',\n", replace: "  'proplus.ui.noTrip.list': '旅行の一覧（終了した旅行を含む）',\n  'proplus.notes.pickTrip': '旅行を選ぶと、その旅行のメモを書けます。',\n", tests: [NTGT, "src/i18n/i18n-dict.test.mjs"] },
+  // H-X28（3-A）独立検品の小：ホームは門の中（門を素通しにしない）・道の行き先の一覧の画面は終了した旅行も出す・辞書の「終了」の語は一覧のボタンの文だけ
+  { id: "HX28-43 layout：門を素通しの部品に置き換える（ホームが門の外で描かれる）", file: PLAYOUT, find: "import { ProPlusTripGate } from '@/components/proplus/proplus-trip-gate';", replace: "const ProPlusTripGate = ({ children }: { children: React.ReactNode }) => <>{children}</>;", tests: [NTGT] },
+  { id: "HX28-44 一覧の画面：並びに終了した旅行を入れない", file: 'src/app/trip-list.tsx', find: "    return [...live, ...archived];", replace: "    return [...live];", tests: [NTGT] },
+  { id: "HX28-45 一覧の画面：ほかの旅行の表示から終了した旅行を外す", file: 'src/app/trip-list.tsx', find: "const others = trips.filter((t) => t.id !== active?.id);", replace: "const others = trips.filter((t) => t.id !== active?.id && t.archived_at == null);", tests: [NTGT] },
+  { id: "HX28-46 一覧の旅行の読み込み：終了した旅行を読まない（getActiveTrips にする）", file: 'src/hooks/use-all-history.ts', find: "      getAllTrips(db),", replace: "      getActiveTrips(db),", tests: [NTGT] },
+  { id: "HX28-47 一覧の画面：終了した旅行に終了の印を付けない", file: 'src/app/trip-list.tsx', find: "{archived && <View style={styles.endBadge}><ThemedText style={styles.endBadgeText}>{tr('trip.badge.ended')}</ThemedText></View>}", replace: "", tests: [NTGT] },
+  { id: "HX28-48 一覧の画面：終了した旅行を押すと記録の一覧でなく編集の画面へ行く", file: 'src/app/trip-list.tsx', find: "if (t.archived_at != null || isReadOnlyTrip(t.id)) {", replace: "if (isReadOnlyTrip(t.id)) {", tests: [NTGT] },
+  { id: "HX28-49 辞書（de）：案内の文に「終了（Beendete）」の語が混ざる", file: 'src/i18n/dict/de.ts', find: "'proplus.ui.noTrip.message': 'Es gibt keine laufende (verwendete) Reise.',", replace: "'proplus.ui.noTrip.message': 'Es gibt keine laufende (verwendete) Reise. Beendete Reisen zählen nicht.',", tests: [NTGT] },
+  { id: "HX28-50 辞書（it）：一覧のボタンの文から「終了した（terminati）を含む」を落とす", file: 'src/i18n/dict/it.ts', find: "'proplus.ui.noTrip.list': 'Elenco viaggi (inclusi quelli terminati)',", replace: "'proplus.ui.noTrip.list': 'Elenco viaggi',", tests: [NTGT] },
+  { id: "HX28-51 辞書（vi）：一覧のボタンの文から「終了した（đã kết thúc）を含む」を落とす", file: 'src/i18n/dict/vi.ts', find: "'proplus.ui.noTrip.list': 'Danh sách chuyến đi (gồm cả chuyến đã kết thúc)',", replace: "'proplus.ui.noTrip.list': 'Danh sách chuyến đi',", tests: [NTGT] },
+  { id: "HX28-52 layout：ホームの画面を門の外へ出す（門を通さない Stack を、門より前で返す）", file: PLAYOUT, find: "  if (access === 'hidden') return <Redirect href=\"/\" />;", replace: "  if (access === 'hidden') return <Redirect href=\"/\" />;\n  return <Stack><Stack.Screen name=\"index\" options={{ title: 'Pro+' }} /></Stack>;", tests: [NTGT] },
 ];
 
 const only = process.argv[2];

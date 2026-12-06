@@ -6,13 +6,13 @@
  * store の `apply` は持たない（`flow.run(buildXxxOp(...))` だけ）・結果は読まない（静的テストで固定）。写す先は、**開いた時の旅行に固定する**（途中で使用中の旅行が変わっても、別の旅行へ写さない）。
  * 見るだけの人・保存の結果が分からない間は、写す操作を押せない。
  */
-import { router, type Href } from 'expo-router';
+import type { Href } from 'expo-router';
 import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
+import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Notice, pp, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
-import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow } from '@/hooks/use-apply-flow';
@@ -57,8 +57,7 @@ export default function ListCopyScreen() {
     case 'noTrip':
       return (
         <View style={pp.content}>
-          <Notice>{t(noTripMessageKey(true))}</Notice>
-          <SecondaryButton title={t('proplus.schedule.pickTrip.action')} onPress={() => router.push('/trip-list')} />
+          <NoTripGuide messageKey={noTripMessageKey(true)} />
         </View>
       );
     case 'form':

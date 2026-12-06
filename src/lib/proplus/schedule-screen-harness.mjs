@@ -97,6 +97,8 @@ export function mountScreen(source, state) {
     },
     react: hooks,
     'react-native': { ScrollView: 'ScrollView', View: 'View' },
+    // H-X28 3-A：旅行が無い時の案内（文と2つの道）は共通の部品へ移した。ここでは型名の文字列にして、描いたかだけを見る（中身は no-trip-guide-core.test.mjs が固定）
+    '@/components/proplus/no-trip-guide': { NoTripGuide: 'NoTripGuide' },
     '@/components/proplus/proplus-ui': {
       ...uiParts,
       pp: { screen: 'screen', content: 'content', muted: 'muted', h2: 'h2' },

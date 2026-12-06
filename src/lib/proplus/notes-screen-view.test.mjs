@@ -255,9 +255,11 @@ test('開いた時の下書き：編集はそのメモ（消えた予定の古�
 
 const editBase = { deleteIncomplete: false, saveUnknown: false, deleting: false };
 
-test('小3：旅行が未選択の時の案内は、書ける人にだけ「書けます」と言う。見るだけの人が追加の画面を直接開いたら、旅行の有無より先に denied', () => {
-  assert.equal(S.noTripMessageKey(true), 'proplus.notes.pickTrip');
-  assert.equal(S.noTripMessageKey(false), 'proplus.notes.pickTrip.readOnly');
+test('小3：旅行が未選択の時の案内の文は、書ける人にも見るだけの人にも同じ（H-X28 3-A で改め）。見るだけの人が追加の画面を直接開いたら、旅行の有無より先に denied', () => {
+  // H-X28 3-A で期待を変えた：以前は書ける人にだけ「書けます」と言い分けた（pickTrip / .readOnly）。今は「進行中（使用中）の旅行がありません」の1つ
+  //（権限の言い分けが要らなくなったので2キーは辞書から消した）。`editable` の判定（下の deepEqual）と denied の順は今まで通り
+  assert.equal(S.noTripMessageKey(true), 'proplus.ui.noTrip.message');
+  assert.equal(S.noTripMessageKey(false), 'proplus.ui.noTrip.message');
   for (const [access, editable] of [['full', true], ['read_only', false]]) {
     const list = S.resolveNotesScreen({ access, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, tripId: null });
     assert.deepEqual(list, { kind: 'noTrip', editable }, access);
@@ -269,10 +271,9 @@ test('小3：旅行が未選択の時の案内は、書ける人にだけ「書�
   const { s } = build([{ title: 'a' }]);
   const open = S.resolveNoteEdit({ ...editBase, access: 'read_only', loadStatus: { status: 'ok' }, tripId: null, noteId: s.notes[0].id, notes: s.notes });
   assert.deepEqual(open, { kind: 'form', mode: 'edit', tripId: 1, editable: false, actions: NONE, notice: null });
-  // 日本語の文：書けない人に「書けます」と言わない
-  assert.match(tJa('proplus.notes.pickTrip'), /書けます/);
-  assert.doesNotMatch(tJa('proplus.notes.pickTrip.readOnly'), /書け/);
-  assert.equal(tJa('proplus.notes.pickTrip.readOnly'), '旅行を選ぶと、その旅行のメモが表示されます。');
+  // 日本語の文：書けない人に「書けます」と言わない（今は誰にも言わない1つの文）
+  assert.doesNotMatch(tJa('proplus.ui.noTrip.message'), /書け/);
+  assert.equal(tJa('proplus.ui.noTrip.message'), '進行中（使用中）の旅行がありません。');
 });
 
 test('保存の結果が分からない間（saveUnknown）は、書けない・理由の案内を出す。メモの中身は読める。追加の画面も入力欄は触れない', () => {
@@ -529,7 +530,8 @@ test('入力を書き換えない：画面の入力の組み立て・一覧の�
 
 test('辞書：新しいキーが13言語にあり、補間名が ja と同じ。ko・zh の絞り込みチップの文は英語と同じにならない', () => {
   const NEW = {
-    'proplus.notes.pickTrip.readOnly': [], 'proplus.notes.filter.chip': ['label', 'count'],
+    // H-X28 3-A：'proplus.notes.pickTrip.readOnly' は共通の 'proplus.ui.noTrip.message' へ替えて辞書から消した（新しい3キーの検査は no-trip-guide-core.test.mjs）
+    'proplus.notes.filter.chip': ['label', 'count'],
     'proplus.notes.a11y.pin': ['title'], 'proplus.notes.a11y.unpin': ['title'], 'proplus.notes.a11y.up': ['title'], 'proplus.notes.a11y.down': ['title'],
     'proplus.notes.edit.otherTrip': ['name'], 'proplus.notes.edit.otherTripUnknown': [], 'proplus.notes.saveUnknown': [],
   };

@@ -7,17 +7,17 @@
  * - 削除を保存している間は、メモが一度「無い」状態になる。フォームを畳まず（`deleting`）、失敗した時に理由を出す
  * - 追加は、**開いた時の旅行**へ保存する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。他の旅行のメモを開いた時は、その旅行の名前を出す
  */
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
+import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { GhostButton } from '@/components/ui/GhostButton';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
-import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
@@ -72,8 +72,7 @@ export default function NoteEditScreen() {
     case 'noTrip':
       return (
         <View style={pp.content}>
-          <Notice>{t('proplus.notes.pickTrip')}</Notice>
-          <SecondaryButton title={t('proplus.schedule.pickTrip.action')} onPress={() => router.push('/trip-list')} />
+          <NoTripGuide />
         </View>
       );
     case 'notFound':

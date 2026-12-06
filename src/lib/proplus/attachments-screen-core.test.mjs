@@ -82,8 +82,10 @@ test('権利3段 × 操作：full は追加・削除、read_only は見るだけ
   assert.equal(S.canEditAttachments('full', ok, true, false), false, 'PX-06 の途中');
   assert.equal(S.canEditAttachments('full', ok, false, true), false, '保存の結果が分からない間');
   assert.equal(S.canEditAttachments('full', { status: 'loading' }, false, false), false);
-  assert.equal(S.attachmentsNoTripMessageKey(true), 'proplus.attachments.pickTrip');
-  assert.equal(S.attachmentsNoTripMessageKey(false), 'proplus.attachments.pickTrip.readOnly');
+  // H-X28 3-A で期待を変えた：旅行が無い時の案内の文は、書ける人にも見るだけの人にも同じ「進行中（使用中）の旅行がありません」の1つ
+  // （以前は proplus.attachments.pickTrip / .readOnly を言い分けていた。文を共通にしたので、その2キーは辞書から消した）
+  assert.equal(S.attachmentsNoTripMessageKey(true), 'proplus.ui.noTrip.message');
+  assert.equal(S.attachmentsNoTripMessageKey(false), 'proplus.ui.noTrip.message');
 });
 
 test('追加の画面：見るだけは旅行・保存の結果に依らず denied。書ける人は旅行が要る・saveUnknown の間は writeBlocked', () => {

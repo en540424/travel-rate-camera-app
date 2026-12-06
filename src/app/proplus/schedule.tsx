@@ -15,11 +15,11 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, LinkRow, Notice, pp, StepButton } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
-import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useAppLanguage, useT } from '@/i18n';
@@ -104,9 +104,8 @@ export default function ScheduleScreen() {
       <AccessNotice access={access} blocked={blockedReason} />
       {!activeTrip ? (
         <>
-          <Notice>{t('proplus.schedule.pickTrip')}</Notice>
-          {/* 行き止まりにしない：旅行の一覧（選ぶ・作る）へ（2026-12-02） */}
-          <SecondaryButton title={t('proplus.schedule.pickTrip.action')} onPress={() => router.push('/trip-list')} />
+          {/* 行き止まりにしない：新しい旅行を作る・旅行の一覧（終了した旅行を含む）へ。旅行は選ばない（2026-12-02・H-X28 3-A） */}
+          <NoTripGuide />
         </>
       ) : (
         <ThemedText style={pp.muted}>{t('proplus.schedule.subtitle', { name: activeTrip.name })}</ThemedText>

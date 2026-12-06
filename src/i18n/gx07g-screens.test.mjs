@@ -267,12 +267,11 @@ test('下タブの表示条件：href の指定は翻訳タブの1か所だけ�
 
 test('GX-07 G3：予定の画面の文は ja が置き換え前の直書きと同じ', () => {
   const expected = {
-    'proplus.schedule.pickTrip': '旅行を選ぶと、その旅行の予定を登録できます。',
+    // H-X28 3-A：'proplus.schedule.pickTrip'・'proplus.event.needTrip'・'proplus.schedule.pickTrip.action' は、旅行が無い時の共通の案内（proplus.ui.noTrip.*）へ替えて辞書から消した
     'proplus.schedule.add': '予定を追加',
     'proplus.schedule.empty.title': '予定はまだありません',
     'proplus.schedule.empty.body': '観光・食事・予約などの予定を登録し、端末のカレンダーへ追加できます。',
     'proplus.schedule.overlapRow': '時間が重なっています',
-    'proplus.event.needTrip': '旅行を選んでから予定を追加してください。',
     'proplus.event.warning.title': '確認',
     'proplus.event.duplicate.title': '同じ予定があります',
     'proplus.event.duplicate.cancel': 'やめる',

@@ -123,9 +123,6 @@ export default {
     '(?<!旅行の)予定': {
       'proplus.event.delete.body': '「追加済みの予定は」＝Se você já o adicionou（代名詞）',
     },
-    '旅行の予定': {
-      'proplus.schedule.pickTrip': '「その旅行の予定を登録」＝adicionar eventos a ela',
-    },
     'プラン': {
       'pro.pricing.title': '「料金プラン」の見出し＝Preços（plano を重ねない）',
     },
