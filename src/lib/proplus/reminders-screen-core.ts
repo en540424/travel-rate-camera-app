@@ -25,6 +25,7 @@
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey } from '@/i18n';
 
+import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import { listItemsOf } from './proplus-lists-core';
 import { notificationPlanKind, planNotifications, type NotificationPlan } from './proplus-notifications-core';
@@ -64,7 +65,7 @@ type GateState = { kind: 'hidden' } | { kind: 'loading' } | { kind: 'blocked'; r
 
 export type RemindersScreenState =
   | GateState
-  /** `editable`：権限の上で書ける人か（旅行を選べば書ける人にだけ「書けます」と案内する） */
+  /** `editable`：権限の上で書ける人か（案内の文は変えない：`noTripMessageKey`。判定の順・値は今まで通り） */
   | { kind: 'noTrip'; editable: boolean }
   | { kind: 'ready'; tripId: number; editable: boolean; actions: ReminderActions; notice: RemindersWriteNotice | null };
 
@@ -91,9 +92,12 @@ export function resolveRemindersScreen(i: RemindersScreenInput): RemindersScreen
   return { kind: 'ready', tripId: i.tripId, editable, actions: editable ? REMINDER_ACTIONS_ALL : REMINDER_ACTIONS_NONE, notice: i.saveUnknown ? 'saveUnknown' : null };
 }
 
-/** 旅行を選ぶ案内の文：書ける人には「書けます」、見るだけの人には「表示されます」（書けない人に書けると言わない） */
-export function noTripMessageKey(editable: boolean): MessageKey {
-  return editable ? 'proplus.reminders.pickTrip' : 'proplus.reminders.pickTrip.readOnly';
+/**
+ * 使用中の旅行が無い時の案内の文（H-X28 3-A：「進行中（使用中）の旅行がありません。」）。書ける人にも見るだけの人にも同じ文（旅行を選んだ後に何ができるかは言わない）なので、
+ * `editable` は文を変えない（以前は「書けます」「表示されます」を言い分けていた。署名と呼び出しは残す）。文のキーは `no-trip-guide-core.ts` と同じ
+ */
+export function noTripMessageKey(_editable: boolean): MessageKey {
+  return NO_TRIP_MESSAGE_KEY;
 }
 
 /**

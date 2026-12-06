@@ -124,7 +124,8 @@ const GLOSSARY = [
     except: { en: { 'proplus.event.delete.body': '「追加済みの予定は」＝If you already added it（代名詞）' }, 'zh-Hant': { 'proplus.event.delete.body': '「追加済みの予定は」＝若已新增到裝置的日曆（行程を繰り返さない）' } } },
   // 機能名「旅行の予定」は trip schedule。予定1件を指す文は event
   { ja: '旅行の予定', en: ['schedule'], ko: ['일정'], 'zh-Hant': ['行程'],
-    except: { en: { 'proplus.event.calendarNotes': '予定1件のメモ（Trip event）', 'proplus.schedule.pickTrip': '「その旅行の予定を登録」＝add events for it' } } },
+    except: { en: { 'proplus.event.calendarNotes': '予定1件のメモ（Trip event）' } } },
+  // H-X28 3-A：'proplus.schedule.pickTrip'（「その旅行の予定を登録」）の例外は、そのキーを共通の 'proplus.ui.noTrip.*' へ替えて辞書から消したので外した（en・es・it・pt）
   { ja: '写真', en: ['photo'], ko: ['사진'], 'zh-Hant': ['照片'],
     except: { 'zh-Hant': { 'home.product.pickFromLibrary': '「写真ライブラリ」＝相簿（iOS の呼び名）', 'photoChangeSheet.pickLibrary': '同上', 'translation.alert.cameraDenied.body': '「写真を撮る」＝拍照（照片を繰り返さない）', 'photoTranslation.takePhoto': '同上' } } },
   { ja: 'カレンダー', en: ['calendar'], ko: ['캘린더'], 'zh-Hant': ['日曆'] },

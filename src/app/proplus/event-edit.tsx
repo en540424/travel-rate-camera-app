@@ -15,6 +15,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
+import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
@@ -81,8 +82,7 @@ export default function EventEditScreen() {
     case 'noTrip':
       return (
         <View style={pp.content}>
-          <Notice>{t('proplus.event.needTrip')}</Notice>
-          <SecondaryButton title={t('proplus.schedule.pickTrip.action')} onPress={() => router.push('/trip-list')} />
+          <NoTripGuide />
         </View>
       );
     case 'notFound':

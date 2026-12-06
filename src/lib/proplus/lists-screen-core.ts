@@ -19,6 +19,7 @@ import { PACKING_CATEGORIES, PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey } from '@/i18n';
 import { sanitizeHandoffName } from '@/utils/record-name-handoff-core';
 
+import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import type { Place } from './places-core';
 import { listItemsOf } from './proplus-lists-core';
@@ -99,7 +100,7 @@ export type ListsScreenState =
   | { kind: 'loading' }
   | { kind: 'blocked'; reason: ProPlusBlockedReason }
   | { kind: 'upsell' }
-  /** `editable`：権限の上で書ける人か（旅行を選べば書ける人にだけ「書けます」と案内する） */
+  /** `editable`：権限の上で書ける人か（案内の文は変えない：`noTripMessageKey`。判定の順・値は今まで通り） */
   | { kind: 'noTrip'; editable: boolean; list: ListKind }
   /** `tripId`：このリストの旅行（日常の買い物は null） */
   | { kind: 'ready'; list: ListKind; scope: ListScope; tripId: number | null; editable: boolean; actions: ListActions; notice: ListsWriteNotice | null };
@@ -132,9 +133,12 @@ export function resolveListsScreen(i: ListsScreenInput): ListsScreenState {
   return { kind: 'ready', list: i.list, scope, tripId: target.tripId, editable, actions: listActionsFor(i.list, editable), notice: i.saveUnknown ? 'saveUnknown' : null };
 }
 
-/** 旅行を選ぶ案内の文：書ける人には「書けます」、見るだけの人には「表示されます」（書けない人に書けると言わない） */
-export function noTripMessageKey(editable: boolean): MessageKey {
-  return editable ? 'proplus.lists.pickTrip' : 'proplus.lists.pickTrip.readOnly';
+/**
+ * 使用中の旅行が無い時の案内の文（H-X28 3-A：「進行中（使用中）の旅行がありません。」）。書ける人にも見るだけの人にも同じ文（旅行を選んだ後に何ができるかは言わない）なので、
+ * `editable` は文を変えない（以前は「書けます」「表示されます」を言い分けていた。署名と呼び出しは残す）。文のキーは `no-trip-guide-core.ts` と同じ
+ */
+export function noTripMessageKey(_editable: boolean): MessageKey {
+  return NO_TRIP_MESSAGE_KEY;
 }
 
 // ─── 項目の編集の画面の状態 ──────────────────────────────────────────────────────────

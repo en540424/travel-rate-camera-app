@@ -8,11 +8,11 @@ import { router } from 'expo-router';
 import { useRef } from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, joinSubParts, Notice, pp, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
-import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
@@ -47,9 +47,8 @@ export default function AttachmentsScreen() {
     return (
       <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
         <AccessNotice access={access} />
-        <Notice>{t(attachmentsNoTripMessageKey(screen.editable))}</Notice>
-        {/* 行き止まりにしない：旅行の一覧（選ぶ・作る）へ */}
-        <SecondaryButton title={t('proplus.schedule.pickTrip.action')} onPress={() => router.push('/trip-list')} />
+        {/* 行き止まりにしない：新しい旅行を作る・旅行の一覧（終了した旅行を含む）へ。旅行は選ばない（H-X28 3-A） */}
+        <NoTripGuide messageKey={attachmentsNoTripMessageKey(screen.editable)} />
       </ScrollView>
     );
   }

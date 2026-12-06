@@ -9,15 +9,15 @@
  * 題名・URL・画像の場所をログへ出さない。
  */
 import { Image } from 'expo-image';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
+import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton } from '@/components/ui/GhostButton';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
-import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { attachmentFileUri } from '@/hooks/attachment-file-uri';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
@@ -66,8 +66,7 @@ export default function AttachmentDetailScreen() {
     case 'noTrip':
       return (
         <View style={pp.content}>
-          <Notice>{t('proplus.attachments.pickTrip.readOnly')}</Notice>
-          <SecondaryButton title={t('proplus.schedule.pickTrip.action')} onPress={() => router.push('/trip-list')} />
+          <NoTripGuide />
         </View>
       );
     case 'notFound':

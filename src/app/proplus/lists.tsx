@@ -12,6 +12,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -86,9 +87,8 @@ export default function ListsScreen() {
       <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
         <AccessNotice access={access} />
         {chooser}
-        <Notice>{t(noTripMessageKey(screen.editable))}</Notice>
-        {/* 行き止まりにしない：旅行の一覧（選ぶ・作る）へ */}
-        <SecondaryButton title={t('proplus.schedule.pickTrip.action')} onPress={() => router.push('/trip-list')} />
+        {/* 行き止まりにしない：新しい旅行を作る・旅行の一覧（終了した旅行を含む）へ。旅行は選ばない（H-X28 3-A） */}
+        <NoTripGuide messageKey={noTripMessageKey(screen.editable)} />
       </ScrollView>
     );
   }

@@ -7,16 +7,16 @@
  * - 追加は、**開いた時の旅行**へ保存する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）
  * 題名・URL・選んだ画像をログへ出さない。
  */
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
-import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useAttachmentImageAdd } from '@/hooks/use-attachment-image-add';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
@@ -67,8 +67,7 @@ export default function AttachmentAddScreen() {
     case 'noTrip':
       return (
         <View style={pp.content}>
-          <Notice>{t('proplus.attachments.pickTrip')}</Notice>
-          <SecondaryButton title={t('proplus.schedule.pickTrip.action')} onPress={() => router.push('/trip-list')} />
+          <NoTripGuide />
         </View>
       );
     case 'notFound':

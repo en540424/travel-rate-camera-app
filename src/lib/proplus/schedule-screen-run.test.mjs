@@ -257,3 +257,18 @@ test('リンクで入り直した時（params が変わった時）は、前に�
   s.params = { event: 'b' };
   assert.deepEqual(sel(m.render()), ['12月5日（土）']);
 });
+
+// ─── H-X28 3-A：使用中の旅行が無い時は、共通の案内（NoTripGuide）を出す。ある時は出さない。旅行は選ばない ──────────────────────
+
+test('旅行が無い（activeTrip が null）時だけ、共通の案内 NoTripGuide を描く。旅行がある時は描かない。旧い「旅行を選ぶ・作る」の1ボタンは描かない', () => {
+  const none = draw(NEW_SRC, scene({ activeTrip: null, events: [ev('2026-12-05', '10:00')] }));
+  assert.equal(findAll(none, 'NoTripGuide').length, 1, '旅行が無い：案内は1つ');
+  assert.equal(findAll(none, 'SecondaryButton').length, 0, '画面が直接ボタンを描かない（道は部品の中＝core の値）');
+  for (const access of ['full', 'read_only']) assert.equal(findAll(draw(NEW_SRC, scene({ access, activeTrip: null })), 'NoTripGuide').length, 1, access);
+  const some = draw(NEW_SRC, scene({ events: [ev('2026-12-05', '10:00')] }));
+  assert.equal(findAll(some, 'NoTripGuide').length, 0, '旅行がある：案内を出さない');
+  // 画面は旅行を選ばない：案内を出しても router へ push しない（押された時の道は部品が持つ）
+  const m = mountScreen(NEW_SRC, scene({ activeTrip: null }));
+  m.render();
+  assert.deepEqual(m.pushes, []);
+});

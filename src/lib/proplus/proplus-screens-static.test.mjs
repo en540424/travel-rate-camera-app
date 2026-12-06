@@ -493,7 +493,9 @@ test('正しい書き方は止めない（規則が厳しすぎない）：実�
   assert.deepEqual(rulesOf(mutate(NOTES, "import { router } from 'expo-router';", "import { router as nav } from 'expo-router';")), [], '保護していない import の別名');
   assert.deepEqual(rulesOf(mutate(LISTS, "import { useRef, useState } from 'react';", "import { useRef as useR, useState } from 'react';")), [], 'react の別名');
   assert.deepEqual(rulesOf(mutate(NOTES_EDIT, 'tripId={state.tripId}', 'tripId={openedTripId}')), [], 'フォームの旅行は固定した値でもよい');
-  assert.deepEqual(rulesOf(mutate(NOTES, "onPress={() => router.push('/trip-list')}", "onPress={() => router.navigate('/trip-list')}")), [], 'flow.run を呼ばない処理の router は止めない');
+  // H-X28 3-A で入れ替え元を変えた：旅行の一覧への道（onPress={() => router.push('/trip-list')}）は共通の部品（components/proplus/no-trip-guide.tsx）へ移り、notes.tsx から無くなった。
+  // 試験の意味（flow.run を呼ばない処理の中の router は規則が止めない）は同じなので、notes.tsx に今もある別の router の呼び出し（メモの追加の画面へ）で確かめる
+  assert.deepEqual(rulesOf(mutate(NOTES, "if (tapGate.current.tap()) router.push('/proplus/notes-edit');", "if (tapGate.current.tap()) router.navigate('/proplus/notes-edit');")), [], 'flow.run を呼ばない処理の router は止めない');
   assert.deepEqual(rulesOf(mutate(LISTS_COPY, 'toTripId: tripId })', 'toTripId: tripId, fromTripId: source.tripId })')), [], 'toTripId は tripId のまま');
 });
 
