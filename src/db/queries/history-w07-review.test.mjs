@@ -102,7 +102,7 @@ test('小-3：insertHistory に v8Columns を渡せば列の確認をしない�
   log.length = 0;
   await H.insertHistory(db, entry(), undefined, undefined, undefined, undefined, AUTO, true);
   equal(log.length, 1);
-  ok(/rate_fetched_at\)/.test(log[0]));
+  ok(/created_time_zone\)/.test(log[0]), 'v8 の INSERT（出所の4列＋H-X18 の3列）');
   log.length = 0;
   await H.insertHistory(db, entry(), undefined, undefined, undefined, undefined, AUTO);
   deepEqual(log[0], PRAGMA);

@@ -21,6 +21,7 @@ import {
 import { createCsvFormatChoice } from '@/lib/csv-format-preference';
 import { shareCsv, type CsvShareResult } from '@/lib/csv-export-service';
 import { color, radius, shadow } from '@/theme/tokens';
+import { savedLocalDateTimeText, savedUtcOffsetMin, utcOffsetText } from '@/utils/history-date-core';
 import { roundInHomeCurrency } from '@/utils/home-currency-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 
@@ -158,6 +159,9 @@ export default function DataManagementScreen() {
               rateUsed: row.rate_used,
               // 記録の基準通貨（読み出し時に付く）。全記録が 'JPY' なら CSV は今と同じ（GX-06 段階 c-3）
               homeCurrency: row.home_currency,
+              // 保存時の時差（H-X18）のある記録だけ、現地の保存日時と時差を渡す（無い記録は null＝空のセル。補わない）。全部 null なら CSV は今と同じ
+              savedAtLocal: savedLocalDateTimeText(row),
+              utcOffset: utcOffsetText(savedUtcOffsetMin(row)),
             })),
             // CSV の言語＝表示言語（H-GX12・Human 決定A）。見出し・状態・円以外の基準通貨の見出し・分類名を、
             // すべて同じ表示言語の t から引く（混在させない）。多言語が無効な本番では t は常に ja＝出力は以前と同じ。

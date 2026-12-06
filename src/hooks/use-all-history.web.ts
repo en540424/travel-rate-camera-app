@@ -40,6 +40,9 @@ function loadAllHistory(): StoredHistoryRow[] {
       rate_date: r.rate_date ?? null,
       rate_provider: r.rate_provider ?? null,
       rate_fetched_at: r.rate_fetched_at ?? null,
+      // H-X18 の2欄（保存時の時差・時刻帯の名前）：写さないと、次の書き戻し（`persistHistory`）で全記録の現地の情報が消える。そのまま写す
+      created_utc_offset_min: r.created_utc_offset_min ?? null,
+      created_time_zone: r.created_time_zone ?? null,
     }));
   } catch {
     return [];

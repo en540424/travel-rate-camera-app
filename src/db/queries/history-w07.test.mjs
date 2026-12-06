@@ -69,14 +69,16 @@ const NONE = { source: 'none', date: null, provider: null, fetchedAt: null };
 const val = (local, home, rate = RATE, over = {}) => ({ rate, local, home, date: '2026-12-02', provider: 'frankfurter', fetchedAt: FETCHED, ...over });
 const V8_KEYS = ['rate_mode', 'auto_rate', 'auto_rate_local', 'auto_rate_home', 'auto_rate_date', 'auto_rate_provider', 'auto_rate_fetched_at'];
 const PROV_KEYS = ['rate_source', 'rate_date', 'rate_provider', 'rate_fetched_at'];
+/** H-X18（v8 の #12・#13）：保存時の時差・時刻帯の名前。出所と組で書く（出所なしの保存では NULL）。ここでは「出所の4列」の試験の邪魔にならないよう別に持つ */
+const LOCAL_KEYS = ['created_utc_offset_min', 'created_time_zone'];
 
 const entry = (over = {}) => ({ currency: 'USD', foreign_amount: 10, jpy_amount: 1523.7894736842105, rate_used: RATE, trip_id: null, ...over });
 
 /** HEAD（W-08 の commit `4f64935`）の `insertHistory` の INSERT の文（テンプレートリテラルの値。文字まで同じであることを固定する） */
 const HEAD_INSERT_SQL = `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-const V8_INSERT_SQL = `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category, rate_source, rate_date, rate_provider, rate_fetched_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+const V8_INSERT_SQL = `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category, rate_source, rate_date, rate_provider, rate_fetched_at, created_at, created_utc_offset_min, created_time_zone)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 const writes = (log) => log.filter((e) => !/^\s*(SELECT|PRAGMA)/i.test(e.sql));
 
@@ -109,16 +111,18 @@ test('版 8：provenance を渡すと4列が書かれる（auto・manual・none�
   ok(/Z$/.test(r.rate_fetched_at));
 });
 
-test('版 8：流れる SQL は INSERT 1文（出所ありは14列・なしは今までの10列の文）。出所の検査は書く前。UPDATE・DELETE は流れない', async () => {
+test('版 8：流れる SQL は INSERT 1文（出所ありは17列〈出所の4列＋created_at・時差・名前〉・なしは今までの10列の文）。出所の検査は書く前。UPDATE・DELETE は流れない', async () => {
   const db = await newV8();
   const log = recordSql(db);
   await H.insertHistory(db, entry(), undefined, undefined, undefined, undefined, AUTO);
   await H.insertHistory(db, entry());
   deepEqual(writes(log).map((e) => e.sql), [V8_INSERT_SQL, HEAD_INSERT_SQL]);
   equal(log.filter((e) => /UPDATE|DELETE/i.test(e.sql)).length, 0);
-  // 出所ありの引数（14個）
+  // 出所ありの引数（17個：元の10＋出所の4＋created_at・時差・名前。時差・名前は H-X18 の試験が詳しく見る）
+  equal(writes(log)[0].args.length, 17);
   deepEqual(writes(log)[0].args.slice(0, 10), ['USD', 10, 1523.7894736842105, RATE, null, null, null, 0, null, null]);
-  deepEqual(writes(log)[0].args.slice(10), ['auto', '2026-12-02', 'frankfurter', FETCHED]);
+  deepEqual(writes(log)[0].args.slice(10, 14), ['auto', '2026-12-02', 'frankfurter', FETCHED]);
+  ok(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(writes(log)[0].args[14]), 'created_at を明示する');
 });
 
 test('不正な provenance は何も書かずに投げる（知らない出所・auto で日付か取得日時が無い・Z なしの時刻・manual に細部・rate_used が正でない・形が違う）', async () => {
@@ -184,7 +188,7 @@ test('版 7：不正な provenance は版 7 でも投げる（書く前に検査
   equal((await allHistory(db)).length, 0);
 });
 
-test('hasHistoryV8Columns：4列が全部ある時だけ true（列名の大文字小文字は区別しない）。1つでも欠ければ false。見つからない時は毎回見る（移行より前に呼んでも後で取り違えない）', async () => {
+test('hasHistoryV8Columns：6列（出所の4列＋H-X18 の2列）が全部ある時だけ true（列名の大文字小文字は区別しない）。1つでも欠ければ false。見つからない時は毎回見る（移行より前に呼んでも後で取り違えない）', async () => {
   const db = openExpoSqliteCompat(':memory:');
   await migrateDatabase(db);
   equal(await H.hasHistoryV8Columns(db), false);
@@ -201,6 +205,11 @@ test('hasHistoryV8Columns：4列が全部ある時だけ true（列名の大文�
   const upper = openExpoSqliteCompat(':memory:');
   await migrateDatabase(upper);
   for (const c of ['RATE_SOURCE', 'Rate_Date', 'rate_provider', 'RATE_FETCHED_AT']) await upper.runAsync(`ALTER TABLE conversion_history ADD COLUMN ${c} TEXT`);
+  // 出所の4列だけで H-X18 の2列が無い DB（開発中の端末が途中の形）は false：INSERT が no such column にならず、今までの INSERT に落ちる
+  equal(await H.hasHistoryV8Columns(upper), false);
+  await upper.runAsync('ALTER TABLE conversion_history ADD COLUMN CREATED_UTC_OFFSET_MIN INTEGER');
+  equal(await H.hasHistoryV8Columns(upper), false, '2列のうち1つだけでは false');
+  await upper.runAsync('ALTER TABLE conversion_history ADD COLUMN Created_Time_Zone TEXT');
   equal(await H.hasHistoryV8Columns(upper), true);
 });
 
@@ -215,8 +224,9 @@ test('INV-01：版 7 の記録がある DB を版 8 へ移行して新しい記�
   equal(await version(db), 8);
   const migrated = await allHistory(db);
   for (const [i, r] of migrated.entries()) {
-    deepEqual(Object.fromEntries(Object.entries(r).filter(([k]) => !PROV_KEYS.includes(k))), { ...before[i] });
+    deepEqual(Object.fromEntries(Object.entries(r).filter(([k]) => !PROV_KEYS.includes(k) && !LOCAL_KEYS.includes(k))), { ...before[i] });
     deepEqual(PROV_KEYS.map((k) => r[k]), [null, null, null, null]);
+    deepEqual(LOCAL_KEYS.map((k) => r[k]), [null, null], 'H-X18 の2列も NULL のまま（推定しない・補わない）');
   }
   const log = recordSql(db);
   await H.insertHistory(db, entry({ trip_id: t1 }), undefined, undefined, undefined, undefined, AUTO);
@@ -448,7 +458,7 @@ test('保存の4つの値・基準通貨が円の手動の旅行：版 7 の DB 
   const a = await run(await newV7());
   const b = await run(await newV8());
   for (const k of PROV_KEYS) delete a[k];
-  deepEqual(Object.fromEntries(Object.entries(b).filter(([k]) => !PROV_KEYS.includes(k))), a);
+  deepEqual(Object.fromEntries(Object.entries(b).filter(([k]) => !PROV_KEYS.includes(k) && !LOCAL_KEYS.includes(k))), a);
   equal(b.rate_source, 'manual');
 });
 

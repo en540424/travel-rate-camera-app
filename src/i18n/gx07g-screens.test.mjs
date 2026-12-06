@@ -157,6 +157,9 @@ test('データ管理：CSV の中身（見出し・状態・カテゴリー名�
     'csv.header.${key}',
     'csv.header.convertedAmount',
     'csv.header.convertedCurrency',
+    'csv.header.savedAtLocal', // H-X18：保存時の時差のある行がある時の見出し（3つ）
+    'csv.header.savedAtUtc',
+    'csv.header.utcOffset',
     'csv.status.candidate',
     'csv.status.purchased',
   ]);

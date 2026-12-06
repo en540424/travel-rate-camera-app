@@ -6,8 +6,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { canSaveEntry } from '@/config/limits';
 import type { CurrencyCode } from '@/constants/currencies';
 import type { HistoryRow, StoredHistoryRow } from '@/db/queries/history';
+import { captureSaveTime } from '@/db/queries/history-local-time-core';
 import { provenanceColumns } from '@/db/queries/history-provenance-core';
 import { runSaveEntryFlow } from '@/hooks/use-history-core';
+import { readDeviceTimeZoneName } from '@/lib/device-time-zone';
 import type { RateProvenance } from '@/lib/fx/trip-rate-core';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTripStore } from '@/stores/trip-store';
@@ -51,6 +53,9 @@ function loadAll(): StoredHistoryRow[] {
       rate_date: r.rate_date ?? null,
       rate_provider: r.rate_provider ?? null,
       rate_fetched_at: r.rate_fetched_at ?? null,
+      // H-X18 の2欄（保存時の時差・時刻帯の名前）：写さないと、次の書き戻し（`persistAll`）で全記録の現地の情報が消える。そのまま写す（読む側が検査する）
+      created_utc_offset_min: r.created_utc_offset_min ?? null,
+      created_time_zone: r.created_time_zone ?? null,
     }));
   } catch {
     return [];
@@ -134,7 +139,9 @@ export function useHistory() {
           canSave: (count) => canSaveEntry(isPro, count),
           readTripHome: () => loadTripHomes().find((t) => t.id === tripId)?.target_currency,
           insert: () => {
-            const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+            // `created_at`・時差・名前を同じ1つの `Date` から作る（native の `insertHistory` と同じ）。同期
+            const saved = captureSaveTime(new Date(), readDeviceTimeZoneName);
+            const now = saved.createdAt;
             // 出所は `insertHistory` と同じ検査（形が正しくなければ何も書かずに投げる）。渡さなければ4欄とも null
             const cols = provenance === undefined ? null : provenanceColumns(provenance, rateUsed);
             const entry: StoredHistoryRow = {
@@ -156,6 +163,9 @@ export function useHistory() {
               rate_date: cols?.rate_date ?? null,
               rate_provider: cols?.rate_provider ?? null,
               rate_fetched_at: cols?.rate_fetched_at ?? null,
+              // 現地の情報は出所と組（native の v8 の INSERT と同じ。出所なしの保存は NULL＝今の規則で表示）
+              created_utc_offset_min: cols === null ? null : saved.utcOffsetMin,
+              created_time_zone: cols === null ? null : saved.timeZone,
             };
             persistAll([entry, ...loadAll()]);
           },

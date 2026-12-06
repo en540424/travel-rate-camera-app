@@ -1,6 +1,6 @@
 /**
  * W-04 追加：v8 の守り（設計書 §8-3 の最後の項）。`migrateDatabase(db, options?)` は、呼び出し元が `options.allowV8 === true` を渡した時だけ
- * v8 の段（戻せない列11個）へ進む。渡されない・false・true 以外の時は版 7 のまま・v8 の段は1文も書かない。
+ * v8 の段（戻せない列13個）へ進む。渡されない・false・true 以外の時は版 7 のまま・v8 の段は1文も書かない。
  * アプリでは `db-provider.native.tsx` が `extra.appVariant === 'dev-isolated'` の時だけ true を渡す（判定は `v8-guard-core.ts` の `isV8Allowed`）。
  *
  * HX-1-GUARD: merge の時に外す。このファイルは、守りといっしょに `feat/i18n-multicurrency` へ入れる時に消す。
@@ -270,9 +270,9 @@ test('守りを開けてもう一度流すと v8 になる（閉じた状態の 
     const trips = (await infoOf(db, 'trips')).map((c) => c.name);
     const hist = (await infoOf(db, 'conversion_history')).map((c) => c.name);
     deepEqual(trips.slice(-7), V8_NAMES.slice(0, 7));
-    deepEqual(hist.slice(-4), V8_NAMES.slice(7));
+    deepEqual(hist.slice(-6), V8_NAMES.slice(7)); // 出所の4列＋H-X18 の2列
     equal(trips.length, 19);
-    equal(hist.length, 18);
+    equal(hist.length, 20);
   }
 });
 

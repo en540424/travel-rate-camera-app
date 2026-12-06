@@ -134,7 +134,7 @@
 | INV-01 | **保存済みの記録の `currency`・`foreign_amount`・`jpy_amount`・`rate_used` を、為替の取得・更新・方式の切り替え・プランの変更・通貨の追加・既定の基準通貨の変更・Pro+ の操作のどれも書き換えない**（書き換えてよいのは既存の記録の編集 `updateAmount`〈`history.ts:280-294`・利用者の操作〉だけ） | ①SQL の実行：記録を入れた v7 の DB を v8 へ移行し、§4-13 の全経路の関数を実行して、前後で `SELECT * FROM conversion_history ORDER BY id` が `deepEqual`（v8 で足した4列は移行の後の値で比べる）②静的：`src/` の SQL の文字列のうち `UPDATE conversion_history` を含むものに `rate_used`・`rate_source`・`rate_date`・`rate_provider`・`rate_fetched_at` が出ない |
 | INV-02 | 過去の記録を今のレートで再計算しない。記録の表示・集計・CSV は保存値だけから作る | ①静的：記録の表示・集計の関数（`utils/format.ts`・`utils/home-currency-core.ts`・`utils/budget-core.ts`・`lib/csv-export-core.ts`・`utils/analytics-core.ts`）が `lib/fx/` を import しない ②スナップショットと旅行の自動の値を変えた前後で、同じ記録の表示の文字列が同じ |
 | INV-03 | 既存のすべての行は H='JPY' のまま（移行が `target_currency` を書かない） | v2・v3・v7 の DB を v8 へ移行し、`target_currency` が全行で移行の前と同じ |
-| INV-04 | **移行は足すだけ**。v8 は §7-1 の11列の `ALTER TABLE … ADD COLUMN`（NULL を許す・既定値なし）と `PRAGMA user_version` だけ。`UPDATE`・`DELETE`・`DROP`・表の作り直しをしない。JSON は新しいファイルを作り、v1 のファイルを書き換えない | ①静的：v8 の関数の SQL の文字列に `UPDATE`・`DELETE`・`DROP`・`RENAME`・`NOT NULL`・`DEFAULT` が無い ②SQL の実行：移行の前の全列の値が全行で同じ・新しい列は全行 NULL ③JSON：v1 のファイルのバイト列が移行の前後で同じ |
+| INV-04 | **移行は足すだけ**。v8 は §7-1 の13列の `ALTER TABLE … ADD COLUMN`（NULL を許す・既定値なし）と `PRAGMA user_version` だけ。`UPDATE`・`DELETE`・`DROP`・表の作り直しをしない。JSON は新しいファイルを作り、v1 のファイルを書き換えない | ①静的：v8 の関数の SQL の文字列に `UPDATE`・`DELETE`・`DROP`・`RENAME`・`NOT NULL`・`DEFAULT` が無い ②SQL の実行：移行の前の全列の値が全行で同じ・新しい列は全行 NULL ③JSON：v1 のファイルのバイト列が移行の前後で同じ |
 | INV-05 | `FREE_LIMITS` の数値と scope を変えない。定義は `limits.ts` の1か所 | 既存のテスト＋静的：`FREE_LIMITS = {` の定義が `src/` に1か所 |
 | INV-06 | **既存7通貨の定義（コード・記号・小数の桁）と並び（`CURRENCY_CODES` の先頭7つ）を変えない。通貨の表から通貨を消さない（足すだけ）** | ①7通貨の行と並びが固定値と同じ ②一度公開した通貨コードの一覧（テストの中に固定）が表に全部ある |
 | INV-07 | 基準通貨が円の旅行・円だけの利用者の**保存の4つの値（`currency`・`foreign_amount`・`jpy_amount`・`rate_used`）・集計・CSV・金額とレートの書式**は1文字も変わらない（gx05 §14-2-6）。**意図した追加は除く**：v8 の後の新しい記録の出所の4列（§4-2-4）・記録の詳細の出所の行（「（手動）」など）・自動の値で保存した記録の CSV のレートの桁（§4-2-4） | 既存の回帰テスト（`save-values-core.test.mjs`・`csv-export-home.test.mjs` ほか）がそのまま通る＋通貨の表示の格子比較（§2-8）。**ただし7通貨の一覧そのものを固定しているテスト（§2-8-5 の一覧）は W-03 で直す**（直す前と同じ7通貨の値を固定する形に保つ） |
@@ -1673,9 +1673,9 @@ type WatchOp = {
 
 ### 7-1. SQLite v8（`src/db/schema.ts` の `migrateDatabase`・`:120` 以降に足す）
 
-**足すのは列だけ（`trips` に7列・`conversion_history` に4列＝11列）。表・索引・既存の行の書き換えは無い。** すべて NULL を許し、既定値なし（v7 の `category` と同じ形：`schema.ts:187-192`）。**下の表が v8 の列の正本**で、§4 の本文・SQL・テスト（M-1・M-8）・§8 の合格の線はこの表に合わせる。
+**足すのは列だけ（`trips` に7列・`conversion_history` に6列＝13列：出所の4列＋H-X18 の保存時の時差・時刻帯の名前の2列。2026-12-05 に Human が決めた）。表・索引・既存の行の書き換えは無い。** すべて NULL を許し、既定値なし（v7 の `category` と同じ形：`schema.ts:187-192`）。**下の表が v8 の列の正本**で、§4 の本文・SQL・テスト（M-1・M-8）・§8 の合格の線はこの表に合わせる。
 
-**v8 の列の最終の一覧**（**公開の後は v8 の列を足さない**：実装は版 8 の DB でも起動のたびに11列を確かめ、欠けていれば足す〈§7-4〉ので、公開前に `V8_COLUMNS` へ足した列は既に v8 の端末にも足される。公開の後は `V8_COLUMNS` を変えず、足すなら v9 の別の移行と別の Human の確認になる。公開の前でも、列の名前や型を変えると DEV の DB に古い列が残る〈消せない〉ので、DEV のアプリを入れ直す）：
+**v8 の列の最終の一覧**（**公開の後は v8 の列を足さない**：実装は版 8 の DB でも起動のたびに13列を確かめ、欠けていれば足す〈§7-4〉ので、公開前に `V8_COLUMNS` へ足した列は既に v8 の端末にも足される。公開の後は `V8_COLUMNS` を変えず、足すなら v9 の別の移行と別の Human の確認になる。公開の前でも、列の名前や型を変えると DEV の DB に古い列が残る〈消せない〉ので、DEV のアプリを入れ直す）：
 
 | # | 表 | 列 | 型 | NULL | 意味 | 書く関数（これ以外は書かない） | 読む関数 |
 |---|---|---|---|---|---|---|---|
@@ -1690,6 +1690,8 @@ type WatchOp = {
 | 9 | `conversion_history` | `rate_date` | TEXT | 可・既定値なし | 自動の時のレート日付。手動・国内は NULL | 同上 | 記録の詳細 |
 | 10 | `conversion_history` | `rate_provider` | TEXT | 可・既定値なし | 自動の時の出所。手動・国内は NULL | 同上 | 記録の詳細 |
 | 11 | `conversion_history` | `rate_fetched_at` | TEXT | 可・既定値なし | 自動の時の取得日時。手動・国内は NULL | 同上 | 記録の詳細（取得日時・保存時の古さ） |
+| 12 | `conversion_history` | `created_utc_offset_min` | INTEGER | 可・既定値なし | **H-X18**：保存した瞬間の端末の時刻帯の UTC との時差（分。東京 +540・ホノルル −600）。整数で −720〜+840（書く時・読む時で同じ検査）。NULL＝分からない（v8 より前・列の確認の失敗・読めなかった。**推定して補わない**） | `insertHistory` の v8 の INSERT だけ（`created_at`・#13 と**同じ1つの `Date`** から作る：`captureSaveTime`。Web は `use-history.web.ts` の `addEntry`） | `history-date-core.ts` の `recordOffsetAt` → `recordDateKey`・`recordClock`・`rowToDateKey`／CSV（`data-management.tsx`）／記録の詳細の取得日時（`rate-source-core.ts`） |
+| 13 | `conversion_history` | `created_time_zone` | TEXT | 可・既定値なし | **H-X18**：保存した時の端末の IANA の名前（札。**計算に使わない**・CSV に出さない・読めない時に `UTC` を補わない） | 同上 | 初回は表示に使わない。Web の読み込みの写しだけ |
 
 - Web（localStorage）の旅行・記録も同じ名前の欄を持つ。書くのは上と同じ名前の Web の関数（`use-trips.ts`・`use-history.web.ts`）、写すのは読み込みの4か所（§4-2-2・§4-2-4）
 - **書き手の不変条件**（新 Build）：自動の行の `manual_rate` は 0・#2〜#7 は全部か無し・自動でない行の #2〜#7 は NULL（INV-21。T-FX-8）。**読み手の不変条件**：#3・#4 が旅行の今の L・H と違う #2 は使わない（INV-22。T-FX-9・M-7）
@@ -1708,10 +1710,14 @@ type WatchOp = {
 | 失効後の権限（PX-05）の状態 | プランとデータの有無から毎回計算する（`getProPlusAccess`）。保存しない |
 | Pro+ の削除の途中の印（PX-06） | kv の `proplus_delete_pending_v1`（§7-3）。DB に置かない |
 | 33通貨（GX-16）・基準通貨（GX-06 の C4・C2・SF4）・既定の基準通貨 | 既存の TEXT の列（`base_currency`・`target_currency`）と kv で足りる。型の変更は無い |
+| `conversion_history.purchased_at` の時差（H-X18） | 画面・CSV・集計のどこにも表示されない。帰国後に「購入済み」にした時刻で、旅行中の日時とも限らない。**公開の後は v9 でしか足せない**（H-X18 の設計の §8 H-4 で報告） |
+| `conversion_history.updated_at` の時差（H-X18） | 表示されない・並べ替えにも使っていない |
+| `trips` の時刻帯（H-X18） | `started_at`・`ended_at` は利用者が打つ `YYYY-MM-DD`（もともと現地の日付）。旅行先の時刻帯を通貨などから推定するのは「根拠なく推定しない」に当たる |
+| `entry_date` の変更（H-X18） | 利用者が決める日（時刻なし）で、今のまま日付で最優先。時差のある記録でも `entry_date` が日付を決め、時刻は `created_at`＋時差 |
 
 ```ts
 // v8：為替の自動取得（GX-14・GX-15）。既存の行を一切書き換えないため、NULL を許す・既定値なしの列の追加だけ。
-// 列は §7-1 の表の11列。12文（列11＋版）を1つのトランザクションにし、全部が成功した時だけ版を 8 にする（v3 と同じ：`schema.ts:59-110`）。
+// 列は §7-1 の表の13列。14文（列13＋版）を1つのトランザクションにし、全部が成功した時だけ版を 8 にする（v3 と同じ：`schema.ts:59-110`）。
 const V8_COLUMNS = [
   'ALTER TABLE trips ADD COLUMN rate_mode TEXT',
   'ALTER TABLE trips ADD COLUMN auto_rate REAL',
@@ -1724,6 +1730,9 @@ const V8_COLUMNS = [
   'ALTER TABLE conversion_history ADD COLUMN rate_date TEXT',
   'ALTER TABLE conversion_history ADD COLUMN rate_provider TEXT',
   'ALTER TABLE conversion_history ADD COLUMN rate_fetched_at TEXT',
+  // H-X18（2026-12-05）：保存した瞬間の時差（分）と時刻帯の名前。旧い行は NULL のまま（推定しない・補わない）
+  'ALTER TABLE conversion_history ADD COLUMN created_utc_offset_min INTEGER',
+  'ALTER TABLE conversion_history ADD COLUMN created_time_zone TEXT',
 ] as const;
 async function migrateToV8(db: SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
@@ -1739,11 +1748,11 @@ if (currentVersion < 8) {
 }
 ```
 
-- トランザクションにする理由：v4〜v7 は列1つずつで版を進めた（`schema.ts:172-192`）が、v8 は11列あり、途中で落ちると「一部の列だけある v7」ができる。`addColumnIfMissing` が重複列を無視するので再実行でも直るが、1つにまとめれば中間の状態が残らない
+- トランザクションにする理由：v4〜v7 は列1つずつで版を進めた（`schema.ts:172-192`）が、v8 は13列あり、途中で落ちると「一部の列だけある v7」ができる。`addColumnIfMissing` が重複列を無視するので再実行でも直るが、1つにまとめれば中間の状態が残らない
 - `withTransactionAsync` の中は他のクエリと混ざり得る（expo-sqlite の注意）が、移行は `SQLiteProvider` の `onInit` で他の処理の前に走るので問題にならない（今の v3 と同じ前提）
 - `NOT NULL`・`DEFAULT`・`CHECK`・`REFERENCES` を付けない（db-guardian の STOP の条件に当たらない形）。値の範囲は §4-2 の読む時の正規化と書く関数で守る
 - `TRIPS_V3_CREATE_SQL`（`schema.ts:33-48`）は変えない（v3 の再作成の定義で、v8 の列は v8 で足す）
-- `V8_COLUMNS` を export し、M-8 が「表の11列」「`PRAGMA table_info` の結果」「この配列」の3つが一致することを確かめる
+- `V8_COLUMNS` を export し、M-8 が「表の13列」「`PRAGMA table_info` の結果」「この配列」の3つが一致することを確かめる
 
 ### 7-2. Pro+ の JSON の版
 
@@ -1778,7 +1787,7 @@ kv の値が読めない（JSON でない・形が違う）時は「無い」と
 | 3 | Pro+：`proplus_delete_pending_v1` があれば PX-06 の残り（§5-3）→ 読み込みと v1 → v2（§5-3） | `blocked` なら Pro+ の書き込みと、掃除・通知の予約・射影の中身の書き出しを止め（§5-3 の表・INV-23）、画面に「データを読み込めませんでした」。v1・v2 のファイルは触らない |
 | 4 | 添付の掃除・予約の差分（§5-4）・射影の書き出し（§5-5）は **3 が `ok` の時だけ**。為替の自動の契機（§4-9） | どれも派生の処理。失敗しても次の契機でやり直す。データの正本を書かない |
 
-**版 8 でも11列を確かめる（W-04 の独立検品 N-2）**：`withTransactionAsync` は排他ではなく（BEGIN → 処理 → COMMIT。同じ接続の別の処理の BEGIN の失敗の後始末の ROLLBACK が、自分の transaction を途中で消し得る）、移行を1つにまとめ（同じ `db` の呼び出しは1本）・版を書く前後に列を確かめても、別の `db` の移行が3つ以上重なる・他の処理の BEGIN→ROLLBACK が挟まる・版を書いた直後にプロセスが落ちる、の組み合わせで「**版 8 なのに11列が欠けた** DB」が残り得る（独立検品の探索：移行3本で 1/6,000、他の処理の BEGIN→ROLLBACK を2回挟んで 3/6,000。版が 8 になった DB は次の起動で `currentVersion < 8` が偽になり、列を二度と足せない）。そこで**版 8 を「列が揃っている証拠」と信じない**：守りが開いている時は `currentVersion <= 8` で入り、版 8 の時は `PRAGMA table_info` で11列を確かめ、**揃っていれば何も書かず**（読み取りだけ）、欠けていれば `addColumnIfMissing` と同じ手順で足し直す（版は 8 のまま）。版 9 以上は今までどおり何もしない（新しい Build が作った DB に触れない）。**起動のたびに読み取りが2つ増える**（`PRAGMA table_info(trips)`・`PRAGMA table_info(conversion_history)`。書く文は0）。守りが閉じている時は今までどおり版を読むだけ。テスト：`schema-migration-v8-interleave.test.mjs`（乱数の順・生の文の注入と落ちる点の全部・欠けた列の全部分集合2048通り）。
+**版 8 でも13列を確かめる（W-04 の独立検品 N-2）**：`withTransactionAsync` は排他ではなく（BEGIN → 処理 → COMMIT。同じ接続の別の処理の BEGIN の失敗の後始末の ROLLBACK が、自分の transaction を途中で消し得る）、移行を1つにまとめ（同じ `db` の呼び出しは1本）・版を書く前後に列を確かめても、別の `db` の移行が3つ以上重なる・他の処理の BEGIN→ROLLBACK が挟まる・版を書いた直後にプロセスが落ちる、の組み合わせで「**版 8 なのに13列が欠けた** DB」が残り得る（独立検品の探索：移行3本で 1/6,000、他の処理の BEGIN→ROLLBACK を2回挟んで 3/6,000。版が 8 になった DB は次の起動で `currentVersion < 8` が偽になり、列を二度と足せない）。そこで**版 8 を「列が揃っている証拠」と信じない**：守りが開いている時は `currentVersion <= 8` で入り、版 8 の時は `PRAGMA table_info` で13列を確かめ、**揃っていれば何も書かず**（読み取りだけ）、欠けていれば `addColumnIfMissing` と同じ手順で足し直す（版は 8 のまま）。版 9 以上は今までどおり何もしない（新しい Build が作った DB に触れない）。**起動のたびに読み取りが2つ増える**（`PRAGMA table_info(trips)`・`PRAGMA table_info(conversion_history)`。書く文は0）。守りが閉じている時は今までどおり版を読むだけ。テスト：`schema-migration-v8-interleave.test.mjs`（乱数の順・生の文の注入と落ちる点の全部・欠けた列の全部分集合2048通り）。
 
 1 と 3 は独立（別の保存先）。1 が失敗しても 3 は動く（Pro+ は記録の DB に依らない。ただし場所の紐付けの整え〈`reconcileWithRecords`〉は 1 の成功の後だけ）。
 
@@ -1795,14 +1804,15 @@ kv の値が読めない（JSON でない・形が違う）時は「無い」と
 
 | テスト | 作り方 | 判定 |
 |---|---|---|
-| M-1 v7 → v8 | `migrateDatabase` で v7 まで作る → 手動・国内・円以外の基準通貨の旅行（生の UPDATE）・記録（`category`・`memo`・`image_uri` あり）を入れる → 全表の `SELECT *` を取る → v8 の関数だけを走らせる | 版が 8・**§7-1 の11列**がある・既存の列の値が全行で同じ（`deepEqual`）・新しい11列は全行 NULL |
+| M-1 v7 → v8 | `migrateDatabase` で v7 まで作る → 手動・国内・円以外の基準通貨の旅行（生の UPDATE）・記録（`category`・`memo`・`image_uri` あり）を入れる → 全表の `SELECT *` を取る → v8 の関数だけを走らせる | 版が 8・**§7-1 の13列**がある・既存の列の値が全行で同じ（`deepEqual`）・新しい13列は全行 NULL |
 | M-2 v2・v3 → v8 | 版 2・版 3 の表の定義（今の `schema.ts` の v1〜v3 の文）で DB を作り行を入れる → `migrateDatabase` | M-1 と同じ判定に加え、v3 の旅行の作り直しの後の値が今のテスト（`schema-migration-core.test.mjs`）の期待と同じ |
 | M-3 二度目 | v8 の DB で `migrateDatabase` をもう一度 | 何も変わらない・例外なし |
 | M-4 途中の失敗 | 6番目の `ALTER` で投げる DB の包み（`runAsync` を差し替える）で v7 → v8。互換層の `withTransactionAsync` は `BEGIN`・`COMMIT`・失敗で `ROLLBACK` を出す（`tools/store-assets/engine/fixtures/expo-sqlite-node.mjs:22-24`）ので、互換層を変えずに試せる | 例外が出る・版は 7・新しい列は1つも無い（トランザクションが戻る）・既存の値が同じ。包みを外してもう一度 → 成功 |
 | M-5 一部の列が既にある v7 | v7 に `rate_mode` だけ手で足す → `migrateDatabase` | 成功・版 8・`rate_mode` の既存の値が同じ |
 | M-6 静的 | `migrateToV8`・`V8_COLUMNS` の文字列 | `UPDATE`・`DELETE`・`DROP`・`RENAME`・`NOT NULL`・`DEFAULT`・`CHECK`・`REFERENCES` を含まない |
 | M-7 旧 Build の書き込みの後（指摘1・19） | v8 の DB に、新 Build の関数で自動の旅行（S0：§7-7）を作る → §7-7 の各行の旧 Build の操作を、**HEAD `489c7c6` の `updateTrip`（`trips.ts:61-75`：渡された列をそのまま SET）と同じ SQL**・旧 C2（gx05 §11 の SQL）・旧 `insertTrip`（`trips.ts:46-58`）で流す → 新 Build の `getTripById` → `resolveTripRate` → 新しい記録の保存（`insertHistory`） | 各行が §7-7 の「新 Build の読み方」「使うレート」と一致。**組の違う自動の値で `rate_source='auto'` の記録が1件もできない**。`rate_mode` と自動の値の組の6列が旧 Build の操作の前後で同じ |
-| M-8 列の一覧の固定 | v8 の DB で `PRAGMA table_info(trips)`・`PRAGMA table_info(conversion_history)` | v7 より増えた列が §7-1 の表の11列と名前・型が同じで、`notnull = 0`・`dflt_value IS NULL`。`V8_COLUMNS` の11文と1対1 |
+| M-9 H-X18 の非破壊の確認 | 版 7 の実ファイルの DB（WAL・閉じて開き直す）と、版 8 の11列の DB（開発用の端末）へ `migrateDatabase(db, { allowV8: true })`（`schema-migration-v8-hx18.test.mjs`） | 既存の全列が全行で値・`typeof`・`quote` まで同じ（為替のスナップショットの列・金額・`created_at` を含む）・新しい列は全行 NULL・流れた文に行を書く文が無い（ALTER と版だけ）・2回目は何も書かない・表の差がちょうど足した列・予算の合計・端末の時刻帯ごとの日付と時刻・CSV が移行の前後で同じ |
+| M-8 列の一覧の固定 | v8 の DB で `PRAGMA table_info(trips)`・`PRAGMA table_info(conversion_history)` | v7 より増えた列が §7-1 の表の13列と名前・型が同じで、`notnull = 0`・`dflt_value IS NULL`。`V8_COLUMNS` の13文と1対1 |
 | J-1 v1 → v2 | v1 の本体だけ・`.tmp` だけ・`.bak` だけ・壊れた v1・版 3 の v1 | 期待の `LoadResult`。v1 のファイルのバイト列が前後で同じ |
 | J-2 v2 の優先 | v1 と v2 の両方（中身が違う）・壊れた v2 と正しい v1・**v2 の本体が無く `.bak` が壊れている＋正しい v1** | v2 を使う／`blocked`（v1 へ戻らない。§5-3 の表の 2・6） |
 | J-3 保存の失敗 | v2 の保存で投げる → 次の読み込み | v1 から同じ状態が移行される |
@@ -1863,7 +1873,7 @@ JSON のテストは `proplus-storage` のファイルの操作を差し替え�
 | **W-01**（共通・最初） | 今 | 通貨の表の土台（§2-3）：`CURRENCY_TABLE` から導く `CurrencyCode`・`isCurrencyCode`・`currencyOf`・`placement`・`isoMinorUnits`・`rateExampleJpy`。**通貨は7つのまま**。`FLAG_IMAGES` などの Partial 化と代わりの表示（§2-4）・カレンダーの写しの削除・`history-home-currency.test.mjs:202` の 'CNY' の置き換え（§2-8-4）・`money-core` の d=3 の性質テスト・辞書の区切りのコメント | `constants/currencies.ts`・`constants/flags.ts`・`components/domain/CurrencyFlagImage.tsx`・`app/(tabs)/calendar/index.tsx`・`config/ocr-languages.ts`・`config/translation-languages.ts`・`utils/money-core.test.mjs`・`db/queries/history-home-currency.test.mjs`・辞書13ファイル（コメントだけ） | なし | tsc・`npm test` が通る／§2-8 の 1・2・4 が通る（既存7通貨の書式の出力が前と同じ）／記号の一意のテスト | 独立検品 |
 | **W-02**（W-01 の後） | 今 | OCR の門（§2-7）：`ocrPriceReadingEnabled` を `extract-prices.ts` に置き、`extractPriceReadings`（`:238`）の入口で判定。メインカメラの案内の文 | `utils/extract-prices.ts`・`utils/extract-prices*.test.mjs`・`app/(tabs)/index.tsx`（案内だけ） | `camera.ocrUnsupported.*` | 7通貨だけ true／偽の通貨で `extractPriceCandidates`（`:343`）・`extractConfidentPriceCandidates`（`:351`）が空の配列／`extract-prices` の既存テストが全部通る／静的：§2-7 の6ファイル・7か所が価格の解析を `extract-prices` の2つの関数の経由でだけ呼ぶ | 独立検品 |
 | **W-03**（W-01・W-02 の後） | 今 | 26通貨を表に足す（§2-1・並びは §2-3）・通貨名の辞書（26×13）・`currency.name.JPY` を素の名前に・`currency.label.domestic`・`getCurrencyLabel`（`item-detail.tsx:221` も）・通貨の選択（よく使う通貨＋検索。`currency_recent_v1`）・記号と数をつなぐ所を書式の関数へ（§2-5 の6か所）・`currencies.ts:64-76` の注記・§2-8-5 のテストの直し | `constants/currencies.ts`・`app/trip-create.tsx`・`app/trip-edit.tsx`・`app/currency-select.tsx`・`app/(tabs)/history/item-detail.tsx`・`app/(tabs)/calendar/index.tsx`・`app/rate-setup.tsx`・`app/(tabs)/index.tsx`・`index.web.tsx`・`utils/format.ts`・§2-8-5 のテスト・辞書13ファイル | `currency.*` | 33通貨の全辞書キー（GX-03 の検査）／**H='JPY' の JPY の表示が13言語で前と同じ文字列**（§2-6）／§2-8 の 2 を33通貨へ広げて丸めと書式の性質テスト／`CURRENCY_CODES` の先頭7つが前の順（INV-06）／§2-5 の静的テスト | 独立検品 |
-| **W-04**（v8 の branch の最初） | **v8** | SQLite v8（§7-1 の11列・`V8_COLUMNS`）と移行のテスト M-1〜M-6・M-8 | `db/schema.ts`・`db/schema-migration-*.test.mjs`・`db/queries/trips.ts`（`TripRow` の型だけ） | なし | M-1〜M-6・M-8 が通る | **db-guardian**・独立検品 |
+| **W-04**（v8 の branch の最初） | **v8** | SQLite v8（§7-1 の13列・`V8_COLUMNS`）と移行のテスト M-1〜M-6・M-8 | `db/schema.ts`・`db/schema-migration-*.test.mjs`・`db/queries/trips.ts`（`TripRow` の型だけ） | なし | M-1〜M-6・M-8 が通る | **db-guardian**・独立検品 |
 | **W-05**（W-01・W-03 の後） | 今 | GX-06 の残り：C4（作成の4経路で `target_currency`）・C2（記録0件の時だけの1文。**v8 の列は SET しない**）・SF4（保存の直前の読み直し）・`updateTrip`・Web の `editTrip` の**列名の許可リスト**（`rate_mode`・`target_currency`・6列を入れない：§3-3）・既定の基準通貨（§3-1：`home_currency_v1`・`resolveDefaultHome`・`DeviceLocale.currencyCode`）・N10 の画面・`trip-create.tsx` の円の前提（§3-5） | `db/queries/trips.ts`・`hooks/use-trips.native.ts`・`hooks/use-trips.ts`・`hooks/use-history.ts`・`hooks/use-history.web.ts`・`i18n/device-locale-core.ts`・`lib/home-currency-default*.ts`（新規）・`app/trip-create.tsx`・設定の画面 | `homeCurrency.*` | gx05 §14-3 のテストの一覧／`resolveDefaultHome` の全組（保存あり・既存の利用者・端末の通貨が表にある／無い・Web の null）／許可リストに無い列（`rate_mode`・`target_currency`・`auto_rate` など）を渡すと投げ、SET 句に入らない | **db-guardian**・独立検品 |
 | **W-06**（いつでも・並行可） | 今 | 為替の純粋な core（§4-2-1・§4-2-3・§4-7・§4-8・§4-9）と `config/fx.ts`。`resolveTripRate` は自前の入力の型（`TripRateInput`）で書き、`TripRow` を広げない | `lib/fx/fx-snapshot-core.ts`・`fx-staleness-core.ts`・`fx-schedule-core.ts`・`trip-rate-core.ts`・`config/fx.ts`（全部新規） | なし | 境目の値（36時間・5日・7日・14日・30%）／`pairFromSnapshot` の性質（同じスナップショットだけ・組が戻り値に入る・`crossRate(L,H) × crossRate(H,L) ≈ 1`）／`shouldFetch` の全契機 × プラン × 同意 × 設定で、無料版・未同意は常に偽（INV-09）／未来の取得日時・レート日付が `fresh` にならない（幅の前後・時計を戻した 1日・30日・365日）／USD の規則・値の範囲・模擬の出所（`allowMock`）／`resolveTripRate` の R1〜R5 の全行と T-FX-9（§7-7 の表・乱数の行）／`rate_mode≠'auto'` または国内なら `rate` は必ず `manual_rate ?? 0` | 独立検品 |
 | **W-07**（W-04 の後。v8 の branch に W-05・W-06 を取り込んでから） | **v8** | 保存の出所（§4-2-4）：`insertHistory` の `provenance`（4列）・保存の4つの値の関数（`resolved` を受け取る・`typeof rate === 'number' && Number.isFinite(rate) && rate > 0` でなければ〈`NaN`・文字列を含む〉`null`）・`fallbackRateForResolved`・`addEntry`・3つの画面の `resolved` への置き換え（`index.tsx:913` の読み直しを含む）・`.manual_rate` の読み手の置き換え（§4-2-3）と許可リストの静的テスト・自動の値の表示（`source: 'auto'`）・記録の詳細の表示・**Web の記録の読み込み2か所**（`use-history.web.ts:26-50`・`use-all-history.web.ts:19-42`） | `db/queries/history.ts`（`insertHistory` だけ）・`utils/save-values-core.ts`・`utils/format.ts`（`source` の引数）・`hooks/use-history.ts`・`hooks/use-history.web.ts`・**`hooks/use-all-history.web.ts`**・`app/(tabs)/index.tsx`・`converter.tsx`・`index.web.tsx`・§4-2-3 の一覧の画面 | `record.rateSource.*` | 既存の `save-values-core.test.mjs` がそのまま通る（手動・H='JPY' で4つの値が同じ）／T-FX-1・T-FX-6・T-FX-7（記録の4欄）／保存の4つの値の関数は、国内でなく `typeof rate === 'number' && Number.isFinite(rate) && rate > 0` でなければ（`NaN`・文字列・`Infinity`・0 以下）`null`（INV-12）／`resolved.basis.local` を保存の関数へ渡す所は `isCurrencyCode` で判定する（§4-2-1）／新しい記録に出所が入り、v8 より前の行は NULL のまま／`.manual_rate` の許可リストのテスト／`source` 省略の書式の出力が前と同じ | **db-guardian**・独立検品 |
@@ -1941,8 +1951,8 @@ v8 の列を使わない単位（今の branch）：W-01・W-02・W-03・W-05・
     2. 開発専用の Build を `npm run start:dev-isolated` につなぐ：警告が出ず、ログに「版 = 8・守り = 開」
     3. 開発専用の Build を、変数なしの `expo start` につなぐ：警告が出て（食い違い）、版は変わらない（守り = 閉）
     4. **正式の Bundle ID の開発用クライアントは、実データのある端末につながない**。確かめるなら、実データの無い端末か simulator で `start:dev-isolated` につなぐ：警告が出て、ログに「版 = 7・守り = 閉」
-  - **HX-1 の後、`feat/i18n-multicurrency` へ入れる時の検品の項目：`src` を `HX-1-GUARD` で grep して 0 件にする**（`schema.ts` の条件と `options`・`v8-guard-core.ts`・`db-provider.native.tsx` の呼び出し・`schema-migration-v8-guard.test.mjs` を外す。`schema-migration-v8.test.mjs` の `allowV8: true` の包みも外す。守りが半分だけ残ると `schema-migration-v8.test.mjs` の「守りは全部あるか全部無いか」が落ちる）。**ただし、版 8 でも11列を確かめる処理（`migrateToV8` の `fromVersion >= 8` の確認・`currentVersion <= 8` の条件・`schema-migration-v8-interleave.test.mjs`）は外さない**（§7-4：守りとは別の理由〈同じ接続の同時の移行で欠けた版 8 を直す〉で要る。外す時は `&& options?.allowV8 === true` と `options` だけ）。
-  - **守りを外す時に決めること（N-7）**：①**公開する時点で `V8_COLUMNS` を変えないと決める**（公開の前なら、列を足すと既に v8 の端末にも次の起動で足されるが、公開の後は使わない。足すなら v9 の別の移行と別の Human の確認。公開の前でも列の名前や型を変えると DEV の DB に古い列が残る〈消せない〉ので DEV のアプリを入れ直す）。H-X18 の列を v8 に入れるなら、その前に §7-1 の表と M-8 のテストを直して Human の確認を取り直す ②守りを外した後は、**全部の利用者で起動のたびに `table_info` の読み取りが2つ増える**（§7-4：今は守りが開いている開発専用アプリだけ。書く文は0） ③`db-provider.native.tsx` の開発の版のログ（`[HX-1 guard] DB の版 = …`）は `ALLOW_V8` を使っているので、守りと一緒に外すか、`ALLOW_V8` を使わない形に書き直す
+  - **HX-1 の後、`feat/i18n-multicurrency` へ入れる時の検品の項目：`src` を `HX-1-GUARD` で grep して 0 件にする**（`schema.ts` の条件と `options`・`v8-guard-core.ts`・`db-provider.native.tsx` の呼び出し・`schema-migration-v8-guard.test.mjs` を外す。`schema-migration-v8.test.mjs` の `allowV8: true` の包みも外す。守りが半分だけ残ると `schema-migration-v8.test.mjs` の「守りは全部あるか全部無いか」が落ちる）。**ただし、版 8 でも13列を確かめる処理（`migrateToV8` の `fromVersion >= 8` の確認・`currentVersion <= 8` の条件・`schema-migration-v8-interleave.test.mjs`）は外さない**（§7-4：守りとは別の理由〈同じ接続の同時の移行で欠けた版 8 を直す〉で要る。外す時は `&& options?.allowV8 === true` と `options` だけ）。
+  - **守りを外す時に決めること（N-7）**：①**公開する時点で `V8_COLUMNS` を変えないと決める**（公開の前なら、列を足すと既に v8 の端末にも次の起動で足されるが、公開の後は使わない。足すなら v9 の別の移行と別の Human の確認。公開の前でも列の名前や型を変えると DEV の DB に古い列が残る〈消せない〉ので DEV のアプリを入れ直す）。H-X18 の列（#12・#13）は §7-1 の表・M-8・M-9 に入れた（2026-12-05：H-X10 の「現地日時の保持に要る技術的な調整は可」の枠で Human が決めた。列を足した後の一覧が正本） ②守りを外した後は、**全部の利用者で起動のたびに `table_info` の読み取りが2つ増える**（§7-4：今は守りが開いている開発専用アプリだけ。書く文は0） ③`db-provider.native.tsx` の開発の版のログ（`[HX-1 guard] DB の版 = …`）は `ALLOW_V8` を使っているので、守りと一緒に外すか、`ALLOW_V8` を使わない形に書き直す
   - **W-07 の `hasHistoryV8Columns`（`history.ts`）は、守りを外しても消さずに残す**（移行が途中で止まった端末〈4列のどれかが欠けた DB〉でも、記録の保存が `no such column` で止まらない。確認が失敗した時も「列なし」で今までの INSERT に落ちる。HX-1-GUARD の印は付けない）。守りを外した後は、**新しい記録にだけ**記録の詳細に「レートの出所：手動」（国内の記録は行を出さない）の行が出る（**意図した表示の変化**。既存の記録は出所が NULL のままで行を出さない）。**Web は、旧い Build へ戻すと記録の4欄が読み込みで落ち、次の書き戻しで消える**（`rate_used` などの保存値は変わらない。旧い Build が書き戻した行は出所が NULL になる）
   - **W-08 の版の見分け（`HX-1-GUARD` の印つき。守りが開いたら要らない）も同時に外す**：`src/db/queries/trip-auto-rate.ts` の `hasTripV8Columns`・`assertTripV8Columns`、`src/db/queries/trips.ts` の ①`updateTrip` の `touchesTripRate(fields) && (await hasTripV8Columns(db)) ? NOT_AUTO_ROW_CLAUSE : ''`（版 7 の分岐を消して、**`base_currency`・`manual_rate` を含む時に条件を常に足す**）②`changeTripHomeCurrency` の `if (!(await hasTripV8Columns(db)))` の中（版 7 の SQL と `autoRate` の拒否を消して、`CHANGE_HOME_V8_SQL` だけにする）、`src/hooks/use-trips.native.ts` の `await assertTripV8Columns(db)` の2か所（作成の経路）。残すと、`grep HX-1-GUARD` が 0 件にならないか、守りが開いた後も版 7 の分岐が生きる。**試験の書き換え**：①`trips-w05.test.mjs` など `migrateDatabase(db)` で DB を作る試験（`newDb()`）は、守りが無くなると**版 8** の DB になる。版 7 の SQL の文字列を比べる試験（W-05 の「流れた SQL に v8 の列が無い」・`trip-auto-rate-w08.test.mjs` の「版 7 の DB：updateTrip・C2 が流す SQL は W-08 より前と文字まで同じ」）は、版 8 の条件つきの SQL に書き換えるか、版 7 の DB を `migrateDatabase` の途中の版から作る形に直す ②`allowV8: true` の包みと `trip-auto-rate-w08*.test.mjs` の `newV7()`（版 7 の DB を作る関数）を直す ③`trip-auto-rate-w08-fix.test.mjs` の「HX-1-GUARD の印」の試験は、印が 0 件になった後は「印が無いこと」に反転する。
   - **実機の確認項目（Human の立ち会い・HX-1 の一部）に1つ足す**：名前つきの引数（`{ $local: 'USD', ... }` のオブジェクトを `runAsync`・`getFirstAsync` に渡す書き方。`trip-auto-rate.ts`・C2 の1文）が**実機の expo-sqlite で動くこと**を確かめる。コードの中で初めて使う形で、node:sqlite の互換層でしか実行していない。確かめた根拠（`node_modules/expo-sqlite` 56.0.4 の読み）：JS 側は `normalizeParams` で配列でなければオブジェクトのキーをそのまま渡し、iOS（`SQLiteModule.swift` の `getBindParamIndex`）・Android（`SQLiteModule.kt`）とも `sqlite3_bind_parameter_index(キー)` に**キーをそのまま**渡す（SQLite は名前を `$` を含めて照合するので、SQL の `$local` にはキー `$local`）。**食い違いは黙って無視される**：SQL に無いキーは index 0 で飛ばし、SQL にあるのに渡さなかった名前は NULL のまま実行する（node:sqlite は余分なキーで投げるので、互換層の試験だけでは足りない。`trip-auto-rate-w08-fix.test.mjs` が「SQL の `$名前` の集合と渡すキーの集合が一致」を見ている）。実機では、自動の値を1件書いて6列が全部入ること・C2 の自動で続ける旅行で `auto_rate_local` と WHERE の L が同じ値になることを見る
@@ -1989,7 +1999,7 @@ v8 の列を使わない単位（今の branch）：W-01・W-02・W-03・W-05・
 
 | # | 何を決めるか | 選択肢 | 推奨 | 影響 |
 |---|---|---|---|---|
-| **HX-1** | **DB v8 の列の確定と、「既存の表へ列を足さない」原則の変更**（保護領域・戻せない）。Human が見るもの：①§7-1 の「v8 の列の最終の一覧」の表（11列：`trips` に `rate_mode`・`auto_rate`・`auto_rate_local`・`auto_rate_home`・`auto_rate_date`・`auto_rate_provider`・`auto_rate_fetched_at`、`conversion_history` に `rate_source`・`rate_date`・`rate_provider`・`rate_fetched_at`）と「見直して足さなかった列」②原則を変える理由（下の「原則を変える理由」）。**一度 v8 になった DB には後から v8 の列を足せない**ので、列を足すことの可否だけでなく一覧そのものを確かめる | A：§7-1 の11列のとおり／B：`trips` の7列だけ（記録の出所を残さない）／C：別の表（`trip_fx`・`history_rate_meta`）を作り既存の表に列を足さない | **A** | 下の「HX-1 の進め方」 |
+| **HX-1** | **DB v8 の列の確定と、「既存の表へ列を足さない」原則の変更**（保護領域・戻せない）。Human が見るもの：①§7-1 の「v8 の列の最終の一覧」の表（13列：`trips` に `rate_mode`・`auto_rate`・`auto_rate_local`・`auto_rate_home`・`auto_rate_date`・`auto_rate_provider`・`auto_rate_fetched_at`、`conversion_history` に `rate_source`・`rate_date`・`rate_provider`・`rate_fetched_at`・`created_utc_offset_min`・`created_time_zone`〈H-X18・2026-12-05 に Human が決めた〉）と「見直して足さなかった列」②原則を変える理由（下の「原則を変える理由」）。**一度 v8 になった DB には後から v8 の列を足せない**ので、列を足すことの可否だけでなく一覧そのものを確かめる | A：§7-1 の11列のとおり（Human が 2026-12-05 に承認した時の数。その後 H-X18 の現地日時の2列〈conversion_history の created_utc_offset_min・created_time_zone〉を足して13列にした＝H-X10 の「現地日時の保持に要る技術的な調整は可」の範囲・2026-12-06。merge の前に最終の一覧を Human が確かめる）／B：`trips` の7列だけ（記録の出所を残さない）／C：別の表（`trip_fx`・`history_rate_meta`）を作り既存の表に列を足さない | **A** | 下の「HX-1 の進め方」 |
 | **HX-2** | 為替の本番の出所（H-X02 は「推奨案で進め報告で確認」の区分。中継の本番は H-P12） | A：自社の中継（Workers の本番・deploy は Human。Cron の要否・Workers Paid の要否も）／B：Frankfurter への直接取得（サーバー不要。利用者の IP が Frankfurter と Cloudflare に届く）／C：A を本番、B を中継が間に合わない時の Build の設定として残す | **C**（本番は A。公開までに中継が本番にならない時だけ B の Build を出し、HX-4 の文を B に合わせる）。出所は調査の案1（Frankfurter v2・予備 ECB） | A は Workers の費用（Paid の要否は未確認）と運用。B はプライバシーの説明が増え、出所の差し替えにアプリの更新が要る |
 | **HX-3** | 注意と出典の文言（法務） | A：調査 §6 と §3 案1 の文案のまま／B：専門家の確認の後で確定 | **A で実装し、公開の前に B**（ECB の「販売される文書」の条件の解釈は専門家の確認が望ましい：調査 §8-3） | 文言は辞書のキーなので、確定で直すのは辞書だけ |
 | **HX-4** | プライバシーポリシー・App Store のプライバシーの申告の更新（法務の確定・D10） | 為替の通信（中継か直接か）・添付は端末の中だけ・Watch とウィジェットへの共有 | HX-2 の決定に合わせて更新 | 公開の前に必須。為替の画面（W-10）を本番に出す条件 |

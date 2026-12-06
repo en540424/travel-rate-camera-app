@@ -1,18 +1,19 @@
 /**
- * W-04：SQLite v8（為替の自動取得の列11個）の移行のテスト。設計書 `design/world-data-architecture-2026-12.md` §7-1（列の表＝正本）・
+ * W-04：SQLite v8（為替の自動取得の列11個＋H-X18 の保存時の時差・時刻帯の名前の2列＝13列）の移行のテスト。設計書 `design/world-data-architecture-2026-12.md` §7-1（列の表＝正本）・
  * §7-4・§7-5・§7-6（M-1〜M-6・M-8）・§7-7・§1-3（INV-03・INV-04）。
  *
  * 本物の `migrateDatabase`（src/db/schema.ts）を、古い版の DB（このファイルの中に**手書きした** v2・v3・v7 の定義。
  * `schema.ts` の定数を借りない）へ node:sqlite の上で掛ける（`openExpoSqliteCompat`）。
  *
  * ここで確かめること：
- *  M-1  v7 → v8：既存の全部の列の値が全行で同じ（保存型つき・REAL は誤差なし）・新しい11列は全行 NULL・INV-03
+ *  M-1  v7 → v8：既存の全部の列の値が全行で同じ（保存型つき・REAL は誤差なし）・新しい13列は全行 NULL・INV-03
  *  M-2  v2・v3 → v8（と、何も無い DB → v8 が v7 の手書き＋v8 と同じ形になること）
  *  M-3  v8 → v8 は何も実行しない／新しい版（9 以上）は今までどおり何も実行しない
- *  M-4  途中の失敗（11か所＋版の更新で投げる）→ 戻る・版は 7・列は1つも無い → 包みを外して再実行は成功
- *  M-5  一部の列が既にある v7（11列の全部の部分集合 2048 通り）→ 成功・版 8・既にあった列の値が同じ・冪等
+ *  M-4  途中の失敗（13か所＋版の更新で投げる）→ 戻る・版は 7・列は1つも無い → 包みを外して再実行は成功
+ *  M-5  一部の列が既にある v7（13列の全部の部分集合 8192 通り）→ 成功・版 8・既にあった列の値が同じ・冪等
  *  M-6  静的：UPDATE・DELETE・DROP・RENAME・NOT NULL・DEFAULT・CHECK・REFERENCES を含まない
- *  M-8  列の一覧の固定：§7-1 の表の11列・`V8_COLUMNS`・`PRAGMA table_info` が名前・型・順で1対1、notnull = 0・dflt_value = NULL
+ *  M-8  列の一覧の固定：§7-1 の表の13列・`V8_COLUMNS`・`PRAGMA table_info` が名前・型・順で1対1、notnull = 0・dflt_value = NULL
+ *  （H-X18 の #12 `created_utc_offset_min` だけが INTEGER。13列にした非破壊の検証〈バイト単位の比べ・版 8 の11列の端末・実ファイル〉は `schema-migration-v8-hx18.test.mjs`）
  *  COMPAT（§7-5 の1・§7-7 の前提）：v8 の DB を、今の branch の（v7 の）コードの SQL が読み書きしても壊れず、v8 の列を変えない
  */
 import { deepEqual, equal, ok, rejects } from 'node:assert/strict';
@@ -42,7 +43,7 @@ const migrateDatabase = (db) => S.migrateDatabase(db, { allowV8: true });
 /* ───────────── 設計書 §7-1 の表（列の正本。ここへ手で写した） ───────────── */
 
 const EXPECTED_V8 = [
-  // [表, 列, 型]（#1〜#11 の順）
+  // [表, 列, 型]（#1〜#13 の順。#12・#13 は H-X18：保存時の時差と時刻帯の名前）
   ['trips', 'rate_mode', 'TEXT'],
   ['trips', 'auto_rate', 'REAL'],
   ['trips', 'auto_rate_local', 'TEXT'],
@@ -54,6 +55,8 @@ const EXPECTED_V8 = [
   ['conversion_history', 'rate_date', 'TEXT'],
   ['conversion_history', 'rate_provider', 'TEXT'],
   ['conversion_history', 'rate_fetched_at', 'TEXT'],
+  ['conversion_history', 'created_utc_offset_min', 'INTEGER'],
+  ['conversion_history', 'created_time_zone', 'TEXT'],
 ];
 const V8_TRIP_KEYS = EXPECTED_V8.filter((c) => c[0] === 'trips').map((c) => c[1]);
 const V8_HISTORY_KEYS = EXPECTED_V8.filter((c) => c[0] === 'conversion_history').map((c) => c[1]);
@@ -163,7 +166,7 @@ async function seedV7(db) {
   await db.runAsync("INSERT INTO exchange_rates (currency, rate, updated_at) VALUES ('EUR', 162.25, '2026-01-01 00:00:00')");
 }
 
-/** 小さい種（部分集合の 2048 通りの繰り返し用） */
+/** 小さい種（部分集合の 8192 通りの繰り返し用） */
 async function seedV7Small(db) {
   await db.runAsync(`INSERT INTO trips (${TRIP_COLS}) VALUES (1, 't1', 'USD', 'EUR', 0.5, 10, NULL, NULL, 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00', NULL)`);
   await db.runAsync(`INSERT INTO trips (${TRIP_COLS}) VALUES (2, 't2', 'JPY', 'JPY', 0, 0, NULL, NULL, 0, '2026-01-02 00:00:00', '2026-01-02 00:00:00', NULL)`);
@@ -210,11 +213,11 @@ function assertPreserved(before, after, label = '') {
   assertSqlsAppendOnly(before, after, label);
 }
 
-/** 追加してよい列の名前（v8 の11列と、v3 から進む時の v4〜v7 の列） */
+/** 追加してよい列の名前（v8 の13列と、v3 から進む時の v4〜v7 の列） */
 const APPENDABLE = new Set([...V8_KEYS, 'memo', 'image_uri', 'entry_date', 'category']);
 /**
  * 表・索引の名前が同じで、`sqlite_master.sql`（表・索引の定義）は、trips・conversion_history の「末尾に列の定義が足されただけ」を除いて1文字も同じ。
- * 足された定義は `, <列> TEXT|REAL` だけ（NOT NULL・DEFAULT・REFERENCES などが付いていない）。他の表（exchange_rates）・索引は完全に同じ。
+ * 足された定義は `, <列> TEXT|REAL` と、`, created_utc_offset_min INTEGER`（H-X18 の #12 だけが INTEGER）だけ（NOT NULL・DEFAULT・REFERENCES などが付いていない）。他の表（exchange_rates）・索引は完全に同じ。
  */
 function assertSqlsAppendOnly(before, after, label = '') {
   deepEqual(after.master, before.master, `${label}表・索引の名前`);
@@ -225,9 +228,12 @@ function assertSqlsAppendOnly(before, after, label = '') {
     ok(name === 'trips' || name === 'conversion_history', `${label}${name} の定義が変わった`);
     ok(sql.endsWith(')') && now.startsWith(sql.slice(0, -1)), `${label}${name}: 元の定義が先頭に残っていない`);
     const tail = now.slice(sql.length - 1);
-    const m = /^((?:, \w+ (?:TEXT|REAL))+)\)$/.exec(tail);
-    ok(m, `${label}${name}: 足された定義が「, 列 TEXT|REAL」だけではない: ${tail}`);
-    const names = [...m[1].matchAll(/, (\w+) (?:TEXT|REAL)/g)].map((x) => x[1]);
+    const m = /^((?:, \w+ (?:TEXT|REAL|INTEGER))+)\)$/.exec(tail);
+    ok(m, `${label}${name}: 足された定義が「, 列 TEXT|REAL（と #12 の INTEGER）」だけではない: ${tail}`);
+    const names = [...m[1].matchAll(/, (\w+) (?:TEXT|REAL|INTEGER)/g)].map((x) => x[1]);
+    for (const [n, type] of [...m[1].matchAll(/, (\w+) (TEXT|REAL|INTEGER)/g)].map((x) => [x[1], x[2]])) {
+      equal(type === 'INTEGER', n === 'created_utc_offset_min', `${label}${name}.${n}: INTEGER は created_utc_offset_min だけ`);
+    }
     equal(new Set(names).size, names.length, `${label}${name}: 同じ列を2回足している`);
     for (const n of names) ok(APPENDABLE.has(n), `${label}${name}: 想定外の列 ${n}`);
   }
@@ -283,7 +289,7 @@ function failing(db, failOn) {
   };
 }
 
-/** 版 8 の DB で守りが開いている時に流れる SQL：版を読み、11列が揃っているかを `table_info`（読み取り）で確かめるだけ（書く文は無い） */
+/** 版 8 の DB で守りが開いている時に流れる SQL：版を読み、13列が揃っているかを `table_info`（読み取り）で確かめるだけ（書く文は無い） */
 const VERIFY_ONLY_LOG = ['PRAGMA user_version', 'PRAGMA table_info(trips)', 'PRAGMA table_info(conversion_history)'];
 
 let V7_INFO; // 手書きの v7 の PRAGMA table_info
@@ -298,7 +304,7 @@ async function v7Info() {
 
 /* ───────────── M-1 v7 → v8 ───────────── */
 
-test('M-1：v7 → v8：既存の全部の列の値が全行で同じ（保存型つき）・新しい11列は全行 NULL・版 8・表も索引も増えない・INV-03', async () => {
+test('M-1：v7 → v8：既存の全部の列の値が全行で同じ（保存型つき）・新しい13列は全行 NULL・版 8・表も索引も増えない・INV-03', async () => {
   const db = newDb();
   await buildV7(db);
   await seedV7(db);
@@ -318,12 +324,13 @@ test('M-1：v7 → v8：既存の全部の列の値が全行で同じ（保存�
   await assertV8Shape(db, beforeInfo);
   // INV-03：移行は target_currency を書かない（全行で移行の前と同じ。読めない値 'XYZ' も同じ）
   deepEqual(after.trips.map((t) => t.target_currency), ['JPY', 'JPY', 'EUR', 'JPY', 'XYZ']);
-  // 新しい列が全部 NULL（assertPreserved が各行で確かめている）。列そのものが11個あることも数える
+  // 新しい列が全部 NULL（assertPreserved が各行で確かめている）。列そのものが13個あることも数える
   const nullCounts = [];
   for (const [t, c] of EXPECTED_V8.map((e) => [e[0], e[1]])) {
     nullCounts.push((await db.getFirstAsync(`SELECT COUNT(*) AS n FROM ${t} WHERE ${c} IS NOT NULL`)).n);
   }
-  deepEqual(nullCounts, new Array(11).fill(0));
+  equal(nullCounts.length, 13);
+  deepEqual(nullCounts, new Array(13).fill(0));
 });
 
 test('M-1：`migrateDatabase` の結果は、`V8_COLUMNS` を手で流して版を 8 にした参照の DB と同じ（値・列の定義・表と索引）', async () => {
@@ -344,13 +351,13 @@ test('M-1：`migrateDatabase` の結果は、`V8_COLUMNS` を手で流して版�
   deepEqual(await infos(b), await infos(a));
 });
 
-test('M-1：v7 → v8 が流す SQL は「版の読み取り・11個の ALTER（V8_COLUMNS の順）・列の確認（table_info。版の前後）・PRAGMA user_version = 8」だけ（行を書き換える文が無い）', async () => {
+test('M-1：v7 → v8 が流す SQL は「版の読み取り・13個の ALTER（V8_COLUMNS の順）・列の確認（table_info。版の前後）・PRAGMA user_version = 8」だけ（行を書き換える文が無い）', async () => {
   const raw = newDb();
   await buildV7(raw);
   await seedV7(raw);
   const { db, log } = logged(raw);
   await migrateDatabase(db);
-  // 版を書く直前と直後に、11列が全部あることを `PRAGMA table_info` で確かめる（同時に走った別の処理の ROLLBACK で列が欠けたまま版 8 にしない）
+  // 版を書く直前と直後に、13列が全部あることを `PRAGMA table_info` で確かめる（同時に走った別の処理の ROLLBACK で列が欠けたまま版 8 にしない）
   deepEqual(log, [
     'PRAGMA user_version',
     ...V8_COLUMNS,
@@ -538,9 +545,9 @@ test('M-3：新しい版（9 以上）の DB を開いても、今までどお�
 
 /* ───────────── M-4 途中の失敗 ───────────── */
 
-test('M-4：12か所（11個の ALTER の各々と、版の更新）のどこで投げても、全部が戻る（版 7・列は1つも無い・既存の値が同じ）。包みを外して再実行すると成功する', async () => {
+test('M-4：14か所（13個の ALTER の各々と、版の更新）のどこで投げても、全部が戻る（版 7・列は1つも無い・既存の値が同じ）。包みを外して再実行すると成功する', async () => {
   const cases = [...V8_COLUMNS.map((sql, i) => [`${i + 1}番目の ALTER`, (s) => s === sql]), ['版の更新', (s) => s === 'PRAGMA user_version = 8']];
-  equal(cases.length, 12);
+  equal(cases.length, 14);
   for (const [label, failOn] of cases) {
     const db = newDb();
     await buildV7(db);
@@ -582,7 +589,9 @@ test('M-4：重複列「以外」の失敗は握り潰さない（版を進め�
 
 /* ───────────── M-5 一部の列が既にある v7 ───────────── */
 
-const sentinelOf = (type, name) => (type === 'REAL' ? 123.456 : `sentinel-${name}`);
+/** `V8_COLUMNS` の列の名前（`ADD COLUMN <名前> ` を正規表現で取る。型の書き方に依らない） */
+const V8_COLUMN_NAMES = new Set(V8_COLUMNS.map((sql) => /ADD COLUMN (\w+) /.exec(sql)[1]));
+const sentinelOf = (type, name) => (type === 'REAL' ? 123.456 : type === 'INTEGER' ? 345 : `sentinel-${name}`);
 
 test('M-5：rate_mode だけ既にある v7（既存の値あり）→ 成功・版 8・rate_mode の値が同じ・他の列は NULL', async () => {
   const db = newDb();
@@ -603,8 +612,9 @@ test('M-5：rate_mode だけ既にある v7（既存の値あり）→ 成功・
   equal(n.n, 0);
 });
 
-test('M-5：先頭から k 個（k = 0〜11）だけ足された v7（版は 7 のまま）→ 全部の k で成功・同じ最終形・列の順も同じ・既存の値が同じ', async () => {
-  for (let k = 0; k <= 11; k++) {
+test('M-5：先頭から k 個（k = 0〜13）だけ足された v7（版は 7 のまま）→ 全部の k で成功・同じ最終形・列の順も同じ・既存の値が同じ', async () => {
+  equal(V8_COLUMNS.length, 13);
+  for (let k = 0; k <= V8_COLUMNS.length; k++) {
     const db = newDb();
     await buildV7(db);
     await seedV7(db);
@@ -624,15 +634,17 @@ test('M-5：先頭から k 個（k = 0〜11）だけ足された v7（版は 7 �
   }
 });
 
-test('M-5：11列の全部の部分集合（2048通り）が既にある v7 → 成功・版 8・既にあった列の値が同じ・他は NULL・最終の列の集合が同じ・既存の列が同じ', async () => {
+test('M-5：13列の全部の部分集合（8192通り）が既にある v7 → 成功・版 8・既にあった列の値が同じ・他は NULL・最終の列の集合が同じ・既存の列が同じ', async () => {
   const beforeInfo = await v7Info();
-  for (let mask = 0; mask < 1 << 11; mask++) {
+  const N = V8_COLUMNS.length;
+  equal(N, 13);
+  for (let mask = 0; mask < 1 << N; mask++) {
     const db = newDb();
     await buildV7(db);
     await seedV7Small(db);
     const before = await snapshot(db);
     const preset = [];
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < N; i++) {
       if (!(mask & (1 << i))) continue;
       await db.execAsync(V8_COLUMNS[i]);
       const [table, name, type] = EXPECTED_V8[i];
@@ -666,13 +678,15 @@ const readSrc = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8').rep
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\/\/.*$/gm, '');
 const FORBIDDEN = /\b(UPDATE|DELETE|DROP|RENAME|NOT\s+NULL|DEFAULT|CHECK|REFERENCES|INSERT|CREATE|INDEX|UNIQUE|PRIMARY)\b/i;
 
-test('M-6：`V8_COLUMNS` の11文は「ALTER TABLE <表> ADD COLUMN <列> TEXT|REAL」だけで、禁止の語（UPDATE・DELETE・DROP・RENAME・NOT NULL・DEFAULT・CHECK・REFERENCES ほか）を含まない', () => {
-  equal(V8_COLUMNS.length, 11);
+test('M-6：`V8_COLUMNS` の13文は「ALTER TABLE <表> ADD COLUMN <列> TEXT|REAL」（と #12 の INTEGER）だけで、禁止の語（UPDATE・DELETE・DROP・RENAME・NOT NULL・DEFAULT・CHECK・REFERENCES ほか）を含まない', () => {
+  equal(V8_COLUMNS.length, 13);
   for (const sql of V8_COLUMNS) {
-    ok(/^ALTER TABLE (trips|conversion_history) ADD COLUMN [a-z_]+ (TEXT|REAL)$/.test(sql), `形が違う: ${sql}`);
+    ok(/^ALTER TABLE (trips|conversion_history) ADD COLUMN [a-z_]+ (TEXT|REAL|INTEGER)$/.test(sql), `形が違う: ${sql}`);
     ok(!FORBIDDEN.test(sql), `禁止の語: ${sql}`);
   }
-  equal(new Set(V8_COLUMNS).size, 11);
+  equal(new Set(V8_COLUMNS).size, 13);
+  // INTEGER は H-X18 の #12 だけ（他は TEXT・REAL のまま。型が変わったら気づく）
+  deepEqual(V8_COLUMNS.filter((sql) => sql.endsWith(' INTEGER')), ['ALTER TABLE conversion_history ADD COLUMN created_utc_offset_min INTEGER']);
 });
 
 test('M-6：schema.ts の v8 の部分（V8_COLUMNS・列の確認・migrateToV8・`currentVersion < 8` の枝）のソースに禁止の語が無く、書くのは列の追加と版の更新だけ・v8 の段は最後・migrateToV8 は export しない', () => {
@@ -700,7 +714,7 @@ test('M-6：schema.ts の v8 の部分（V8_COLUMNS・列の確認・migrateToV8
   ok(/PRAGMA table_info\(\$\{table\}\)/.test(check[0]));
   equal((code.match(/user_version = 8/g) ?? []).length, 1, '`user_version = 8` は1か所だけ');
   // 版 8 でも列を確かめる（N-2）：揃っていれば何も書かずに戻る・欠けていれば同じ手順で足し直す。守りを外した後も残す
-  ok(/if \(fromVersion >= 8 && \(await missingV8Columns\(db\)\)\.length === 0\) return;/.test(fn[0]), '版 8 で11列が揃っていれば何も書かずに戻る');
+  ok(/if \(fromVersion >= 8 && \(await missingV8Columns\(db\)\)\.length === 0\) return;/.test(fn[0]), '版 8 で13列が揃っていれば何も書かずに戻る');
   // 全部をトランザクションの中に・版を書く直前に「transaction の中にいること」「11列が全部あること」を確かめる
   ok(/withTransactionAsync\(async \(\) => \{[\s\S]*addColumnIfMissing[\s\S]*isInTransactionAsync[\s\S]*await assertV8ColumnsPresent\(db\);[\s\S]*PRAGMA user_version = 8[\s\S]*await assertV8ColumnsPresent\(db\);[\s\S]*PRAGMA user_version = 7[\s\S]*\}\);/.test(fn[0]));
   // v8 の段が migrateDatabase の最後の段
@@ -712,7 +726,7 @@ test('M-6：schema.ts の v8 の部分（V8_COLUMNS・列の確認・migrateToV8
 
 /* ───────────── M-8 列の一覧の固定 ───────────── */
 
-test('M-8：§7-1 の表の11列・`V8_COLUMNS` の11文・v8 の DB の `PRAGMA table_info` が、名前・型・順で1対1（notnull = 0・dflt_value = NULL・pk = 0）', async () => {
+test('M-8：§7-1 の表の13列・`V8_COLUMNS` の13文・v8 の DB の `PRAGMA table_info` が、名前・型・順で1対1（notnull = 0・dflt_value = NULL・pk = 0）', async () => {
   // V8_COLUMNS ↔ 表
   const parsed = V8_COLUMNS.map((sql) => {
     const m = sql.match(/^ALTER TABLE (\w+) ADD COLUMN (\w+) (\w+)$/);
@@ -732,11 +746,17 @@ test('M-8：§7-1 の表の11列・`V8_COLUMNS` の11文・v8 の DB の `PRAGMA
   ];
   deepEqual(added, EXPECTED_V8);
   deepEqual(added, parsed);
-  // v7 より増えた列は、この11個だけ（trips は 12 → 19 列、conversion_history は 14 → 18 列）
+  // v7 より増えた列は、この13個だけ（trips は 12 → 19 列、conversion_history は 14 → 20 列）
   equal(beforeInfo.trips.length, 12);
   equal(beforeInfo.conversion_history.length, 14);
   equal((await infoOf(db, 'trips')).length, 19);
-  equal((await infoOf(db, 'conversion_history')).length, 18);
+  equal((await infoOf(db, 'conversion_history')).length, 20);
+  // H-X18 の #12 は INTEGER・NULL 可・既定値なし・主キーでない（M-8）。#13 は TEXT
+  const info = await infoOf(db, 'conversion_history');
+  const offsetCol = info.find((c) => c.name === 'created_utc_offset_min');
+  deepEqual([offsetCol.type, offsetCol.notnull, offsetCol.dflt_value, offsetCol.pk], ['INTEGER', 0, null, 0]);
+  const zoneCol = info.find((c) => c.name === 'created_time_zone');
+  deepEqual([zoneCol.type, zoneCol.notnull, zoneCol.dflt_value, zoneCol.pk], ['TEXT', 0, null, 0]);
   equal((await infoOf(db, 'exchange_rates')).length, 4);
 });
 
@@ -880,7 +900,7 @@ test('COMPAT：v8 の列に値が入っている行（新 Build が書いた状�
     deepEqual(Object.values({ ...t, id: null }), new Array(8).fill(null), '新しい旅行');
   }
   for (const h of after.hist.filter((x) => !before.hist.some((b) => b.id === x.id))) {
-    deepEqual(Object.values({ ...h, id: null }), new Array(5).fill(null), '新しい記録');
+    deepEqual(Object.values({ ...h, id: null }), new Array(1 + V8_HISTORY_KEYS.length).fill(null), '新しい記録（id と v8 の6列）');
   }
   // 旅行の行は旧 Build の許可リスト（updateTrip）で更新できる列だけが変わる：v8 の列を渡すと投げる（W-05 の許可リストのまま）
   await rejects(() => T.updateTrip(v8, 1, { rate_mode: 'manual' }), /not updatable/);
@@ -997,7 +1017,7 @@ test('同時の呼び出し（同じ db の物）：1本にまとめる（流れ
 test('同時の呼び出し（別の db の物が同じ接続を共有）：割り込み点を全部試しても、「版 8 なのに列が欠けた DB」は0件・列が欠けたなら版は 7・次の起動で完成する', async () => {
   const kinds = new Map();
   let reproduced = 0;
-  for (let k = 0; k <= 24; k++) {
+  for (let k = 0; k <= V8_COLUMNS.length + 13; k++) {
     const raw = newDb();
     await buildV7(raw);
     await seedV7(raw);
@@ -1025,7 +1045,7 @@ test('同時の呼び出し（別の db の物が同じ接続を共有）：割�
     await migrateDatabase(sharedConnection(rawDb));
     const after = await snapshot(raw);
     equal(await versionOf(raw), 8, `k=${k}: 次の起動で版 8`);
-    deepEqual(missingV8Columns(rawDb), [], `k=${k}: 次の起動で11列が揃う`);
+    deepEqual(missingV8Columns(rawDb), [], `k=${k}: 次の起動で13列が揃う`);
     assertPreserved(before, after, `k=${k}・次の起動: `);
   }
   // 割り込みで実際に失敗する点がある（本物の形の包みで、割り込みが効いている証拠。効いていなければこのテストは何も確かめていない）
@@ -1034,7 +1054,7 @@ test('同時の呼び出し（別の db の物が同じ接続を共有）：割�
 
 /* ───────────── N-4 列の名前は大文字小文字を区別せずに比べる／N-5 取りこぼしやすい所 ───────────── */
 
-test('N-4：列の名前の大文字小文字が違っても「ある」と読む（RATE_MODE が先にある v7 → 成功・版 8・11列が揃う・既存の値が同じ）。全部が大文字の列の v8 も、足し直さず書く文が0', async () => {
+test('N-4：列の名前の大文字小文字が違っても「ある」と読む（RATE_MODE が先にある v7 → 成功・版 8・13列が揃う・既存の値が同じ）。全部が大文字の列の v8 も、足し直さず書く文が0', async () => {
   const db = newDb();
   await buildV7(db);
   await seedV7(db);
@@ -1080,7 +1100,7 @@ test('N-5：別の DB の移行は、別の db の移行が走っている間も
   for (const d of dbs) equal(await versionOf(d), 8);
 });
 
-test('N-5：版を書いた後の確認で11列が欠けていたら、版を 7 へ戻して**投げる**（成功を返さない）。戻す文は「版を書いた後」にだけ流れる', async () => {
+test('N-5：版を書いた後の確認で13列が欠けていたら、版を 7 へ戻して**投げる**（成功を返さない）。戻す文は「版を書いた後」にだけ流れる', async () => {
   const raw = newDb();
   await buildV7(raw);
   await seedV7(raw);
@@ -1096,7 +1116,8 @@ test('N-5：版を書いた後の確認で11列が欠けていたら、版を 7 
     // 版を書いた後の `table_info` だけが、v8 の列が見えない（同じ接続の別の処理の ROLLBACK で transaction が消えた状況の代わり）
     async getAllAsync(sql, ...rest) {
       const rows = await raw.getAllAsync(sql, ...rest);
-      if (wrote && /^PRAGMA table_info\(/.test(String(sql).trim())) return rows.filter((r) => !V8_COLUMNS.some((c) => c.endsWith(` ${r.name} TEXT`) || c.endsWith(` ${r.name} REAL`)));
+      // 列の名前で見分ける（型は TEXT・REAL・INTEGER のどれでもよい。型の末尾で見分けると INTEGER の #12 が「見える」ままになり、この試験が黙って弱くなる）
+      if (wrote && /^PRAGMA table_info\(/.test(String(sql).trim())) return rows.filter((r) => !V8_COLUMN_NAMES.has(r.name));
       return rows;
     },
   };

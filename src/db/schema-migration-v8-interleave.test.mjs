@@ -1,5 +1,6 @@
 /**
  * W-04（N-2）：同じ接続の上で3者以上の移行が重なっても、「版 8 なのに11列が欠けた DB」が**残らない**こと（残っても次の起動で必ず直ること）。
+ * （H-X18 で列が 11 → 13 になった。部分集合は 2048 → 8192 通り）
  *
  * `withTransactionAsync` は排他ではない（BEGIN → 処理 → COMMIT。同じ接続の別の処理の BEGIN の失敗の後始末の ROLLBACK が、
  * 別の処理の transaction を消し得る）。移行を1つずつにまとめても（同じ db の物は1本にする・版を書く前後に列を確かめる）、
@@ -44,8 +45,8 @@ async function within(promise, ms, message) {
   }
 }
 const STUCK = '次の起動の移行が終わらない：落ちた移行の promise を待っている（使い回しの鍵が db ごとでない）';
-/** 各テストの上限（変異なしの実測は最長 約 11 秒。その 10 倍以上・最低 60 秒） */
-const TEST_TIMEOUT_MS = 120_000;
+/** 各テストの上限（変異なしの実測は最長 約 19 秒〈H-X18 で部分集合が 2048 → 8192 通りになった。前は約 11 秒〉。その 9 倍・最低 60 秒） */
+const TEST_TIMEOUT_MS = 180_000;
 
 const flat = (p) => (p.length === 1 && Array.isArray(p[0]) ? p[0] : p);
 const tick = () => new Promise((r) => setImmediate(r));
@@ -301,8 +302,9 @@ test('N-2：1本の移行の、どの文の直前にも、生の ROLLBACK／BEGI
   ok(stats[scn].最後に版8で列が欠けた > 0, '「版 8 なのに列が欠けた」状態が1つも作れていない');
 });
 
-test('N-2：版 8 で11列の全部の部分集合（2048通り）が欠けた DB → 次の起動で11列が揃う・版 8・既存の値と、既にあった v8 の列の値が同じ', { timeout: TEST_TIMEOUT_MS }, async () => {
-  for (let mask = 0; mask < 2048; mask++) {
+test('N-2：版 8 で13列の全部の部分集合（8192通り）が欠けた DB → 次の起動で13列が揃う・版 8・既存の値と、既にあった v8 の列の値が同じ', { timeout: TEST_TIMEOUT_MS }, async () => {
+  equal(V8_COLUMNS.length, 13);
+  for (let mask = 0; mask < 1 << V8_COLUMNS.length; mask++) {
     const raw = await buildV7();
     const present = V8_PAIRS.filter((_, i) => (mask >> i) & 1);
     for (const [t, c] of present) raw.exec(V8_COLUMNS.find((sql) => sql.startsWith(`ALTER TABLE ${t} ADD COLUMN ${c} `)));
@@ -326,7 +328,7 @@ test('N-2：版 8 で11列の全部の部分集合（2048通り）が欠けた D
   }
 });
 
-test('N-2：版 8 で11列が揃っている DB に守りが開いた状態で走らせても、書く文は0（版と table_info の読み取りだけ）・守りが閉じていれば版を読むだけで、欠けた版 8 にも触れない', { timeout: TEST_TIMEOUT_MS }, async () => {
+test('N-2：版 8 で13列が揃っている DB に守りが開いた状態で走らせても、書く文は0（版と table_info の読み取りだけ）・守りが閉じていれば版を読むだけで、欠けた版 8 にも触れない', { timeout: TEST_TIMEOUT_MS }, async () => {
   const raw = await buildV7();
   for (const sql of V8_COLUMNS) raw.exec(sql);
   raw.exec('PRAGMA user_version = 8');
@@ -342,6 +344,6 @@ test('N-2：版 8 で11列が揃っている DB に守りが開いた状態で�
   const before = dump(broken);
   await within(S.migrateDatabase(gated(broken, 'x', async (_n, sql) => log2.push(sql)), { allowV8: false }), NEXT_START_LIMIT_MS, STUCK);
   deepEqual(log2, ['PRAGMA user_version']);
-  equal(missingOf(broken).length, 10);
+  equal(missingOf(broken).length, V8_COLUMNS.length - 1);
   deepEqual(dump(broken), before);
 });

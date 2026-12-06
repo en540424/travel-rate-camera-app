@@ -36,8 +36,8 @@ const NONE = { source: 'none', date: null, provider: null, fetchedAt: null };
 const AUTO = { source: 'auto', date: '2026-12-02', provider: 'frankfurter', fetchedAt: FETCHED };
 const HEAD_INSERT_SQL = `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-const V8_INSERT_SQL = `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category, rate_source, rate_date, rate_provider, rate_fetched_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+const V8_INSERT_SQL = `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category, rate_source, rate_date, rate_provider, rate_fetched_at, created_at, created_utc_offset_min, created_time_zone)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 const PRAGMA = 'PRAGMA table_info(conversion_history)';
 const one = (s) => s.replace(/\s+/g, ' ').trim();
 
@@ -146,7 +146,7 @@ test('② 版 7：出所つきの保存の SQL の発行の順は PRAGMA → 件
   equal(log[3].args.length, 10);
 });
 
-test('② 版 7：出所なしの保存は PRAGMA を流さない（件数 → 基準通貨 → INSERT の3文）。版 8 の出所つきは PRAGMA → 件数 → 基準通貨 → 14列の INSERT', async () => {
+test('② 版 7：出所なしの保存は PRAGMA を流さない（件数 → 基準通貨 → INSERT の3文）。版 8 の出所つきは PRAGMA → 件数 → 基準通貨 → 17列の INSERT', async () => {
   const a = await newDb(false);
   const log = record(a.db);
   await FLOW.saveHistoryEntry(makeDeps(a.db).deps, trip(a.tripId), input({ provenance: undefined }));
@@ -157,7 +157,8 @@ test('② 版 7：出所なしの保存は PRAGMA を流さない（件数 → �
   await FLOW.saveHistoryEntry(makeDeps(b.db).deps, trip(b.tripId), input({ provenance: AUTO }));
   deepEqual(log8.map((e) => e.sql).filter((s) => s.startsWith('INSERT') || s.startsWith('PRAGMA')), [PRAGMA, one(V8_INSERT_SQL)]);
   equal(log8[0].sql, PRAGMA);
-  deepEqual(log8[3].args.slice(10), ['auto', '2026-12-02', 'frankfurter', FETCHED]);
+  deepEqual(log8[3].args.slice(10, 14), ['auto', '2026-12-02', 'frankfurter', FETCHED]);
+  equal(log8[3].args.length, 17, '元の10＋出所の4＋created_at・時差・名前（H-X18）');
 });
 
 /** `4f64935` と同じ組み立て（比べ元）：件数 → 基準通貨 → HEAD の INSERT。列の確認も出所も無い */

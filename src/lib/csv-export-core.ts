@@ -12,6 +12,13 @@
  *   表示言語が ja なら出力は以前と1バイトも同じ（`csv-export-ja-bytes.test.mjs`）。多言語が無効な本番では表示言語は常に ja。
  *   **訳すのは表示用の文言だけ**：日時・通貨コード・数値（`String()`・ロケールに依らない「.」）・レート・換算通貨・旅行名・メモは言語で変えない。
  *
+ * ■ 保存日時の現地の情報（H-X17・H-X18）
+ *   行のどれかに**保存時の時差**（`created_utc_offset_min`）が有効な値で入っている時だけ、最後の列（レート）の後ろに「保存日時(現地)」「UTCとの時差」の2列を足す
+ *   （`hasNonJpyHome` と同じ作り）。**この2列を足す時だけ**、既存の「保存日時」（UTC の `created_at` そのまま）の見出しを「保存日時(UTC)」にして2つの日時が読み違えられないようにする（案C）。
+ *   全部の行が時差なし（旧い記録だけの旅行・版 7 の DB・Web の旧い行）なら、今と1バイトも同じ（`csv-export-ja-bytes.test.mjs`）。時差が無い行の2セルは空（**補わない・端末の時刻帯を使わない**）。
+ *   値は呼び出し側（`data-management.tsx`）が `utils/history-date-core.ts` の `savedLocalDateTimeText`・`utcOffsetText` で作って渡す（このモジュールは import を持たない）。
+ *   時差の文字は `UTC+09:00`（先頭が `U`＝数式の守りで `'` が付かない）。**時刻帯の名前（IANA）は CSV に出さない**（共有すると地が分かる・H-X17 が求めていない）
+ *
  * ■ カテゴリーラベルは注入で受け取る
  *   `config/categories.ts`の`categoryLabelKey`や辞書を直接importすると相対import
  *   （拡張子無し）になり`node --test`のtype strippingで解決できない。
@@ -164,6 +171,13 @@ export type CsvHistoryRow = {
    * 型では必須（渡し忘れると円以外の記録が「換算金額(円)」のまま出るので tsc で止める）。実行時の未指定は 'JPY'
    */
   homeCurrency: string;
+  /**
+   * 「保存日時(現地)」のセル（`YYYY-MM-DD HH:MM:SS`。`created_at`＋保存時の時差）。保存時の時差が無い・無効な行は null（空のセル）。
+   * 型では必須（渡し忘れを tsc で止める）。実行時の未指定は null
+   */
+  savedAtLocal: string | null;
+  /** 「UTCとの時差」のセル（`UTC+09:00`・`UTC-10:00`）。保存時の時差が無い・無効な行は null（空のセル）。型では必須。実行時の未指定は null */
+  utcOffset: string | null;
 };
 
 /** CSVの見出し行の列。**列の順序はここが正**（文言は`headerLabels`で注入。このモジュールは日本語を持たない） */
@@ -220,6 +234,12 @@ export type BuildHistoryCsvOptions = {
    * 「換算金額(円)」の位置を `convertedAmount` に替え、その右に `convertedCurrency` の列を足す
    */
   multiCurrencyHeaders?: { convertedAmount: string; convertedCurrency: string };
+  /**
+   * 保存時の時差のある行がある時の見出し（表示言語の文言。辞書 `csv.header.*` から渡す）。
+   * 既存の「保存日時」を `savedAtUtc`（「保存日時(UTC)」）に替え、最後の列の後ろに `savedAtLocal`・`utcOffset` の2列を足す（案C）。
+   * 全部の行が時差なしなら使わない（今と同じ見出し）
+   */
+  localTimeHeaders?: { savedAtUtc: string; savedAtLocal: string; utcOffset: string };
 };
 
 /** 見出し・状態の文言がすべて文字列で渡されているか（欠けたまま空の見出し・空の状態を書き出さない） */
@@ -241,11 +261,14 @@ export type CsvLabelKey =
   | `csv.header.${CsvHeaderKey}`
   | 'csv.header.convertedAmount'
   | 'csv.header.convertedCurrency'
+  | 'csv.header.savedAtUtc'
+  | 'csv.header.savedAtLocal'
+  | 'csv.header.utcOffset'
   | 'csv.status.purchased'
   | 'csv.status.candidate';
 
 /** CSV の見出し・状態・円以外の基準通貨の見出しを、1つの翻訳関数から作った組 */
-export type CsvLabels = Required<Pick<BuildHistoryCsvOptions, 'headerLabels' | 'statusLabels' | 'multiCurrencyHeaders'>>;
+export type CsvLabels = Required<Pick<BuildHistoryCsvOptions, 'headerLabels' | 'statusLabels' | 'multiCurrencyHeaders' | 'localTimeHeaders'>>;
 
 /**
  * CSV の文言を表示言語の翻訳関数1つから作る（H-GX12）。見出し・状態・円以外の基準通貨の見出しが
@@ -261,12 +284,29 @@ export function csvLabelsFromTranslator(t: (key: CsvLabelKey) => string): CsvLab
       convertedAmount: t('csv.header.convertedAmount'),
       convertedCurrency: t('csv.header.convertedCurrency'),
     },
+    localTimeHeaders: {
+      savedAtUtc: t('csv.header.savedAtUtc'),
+      savedAtLocal: t('csv.header.savedAtLocal'),
+      utcOffset: t('csv.header.utcOffset'),
+    },
   };
 }
 
 /** 'JPY' 以外の基準通貨の記録があるか（あれば見出しと列を変える。無ければ今と同じ CSV） */
 export function hasNonJpyHome(rows: readonly CsvHistoryRow[]): boolean {
   return (rows ?? []).some((row) => (row.homeCurrency ?? 'JPY') !== 'JPY');
+}
+
+/**
+ * 保存時の時差のある行があるか（あれば見出しの「保存日時」を「保存日時(UTC)」に替え、最後に2列を足す。無ければ今と同じ CSV）。
+ * 「あるか」は2つのセルのどちらかが空でない行（`data-management.tsx` が時差の有効な行にだけ値を入れる）
+ */
+export function hasSavedLocalTime(rows: readonly CsvHistoryRow[]): boolean {
+  return (rows ?? []).some((row) => cellPresent(row.utcOffset) || cellPresent(row.savedAtLocal));
+}
+
+function cellPresent(value: string | null | undefined): boolean {
+  return typeof value === 'string' && value !== '';
 }
 
 /** 'JPY' 以外の基準通貨を含む CSV の見出し（「換算金額(円)」を置き換え、その右に「換算通貨」） */
@@ -284,6 +324,9 @@ function multiCurrencyHeaderRow(
 
 /** `CSV_HEADER_KEYS` の「換算金額(円)」（`convertedAmountJpy`）の位置（テストで一致を固定） */
 export const CONVERTED_AMOUNT_COLUMN = 8;
+
+/** `CSV_HEADER_KEYS` の「保存日時」（`savedAt`）の位置（テストで一致を固定。案C で見出しだけを「保存日時(UTC)」に替える位置） */
+export const SAVED_AT_COLUMN = 0;
 
 /**
  * 履歴行からCSV本文を組み立てる（BOMは付けない。付与は`withUtf8Bom`の責務）。
@@ -311,15 +354,25 @@ export function buildHistoryCsv(
   const delimiter: ',' | ';' = options.format === 'semicolon' ? ';' : ',';
   const decimal: '.' | ',' = options.format === 'semicolon' ? ',' : '.';
   const multiCurrency = hasNonJpyHome(rows);
-  const { roundInHome, multiCurrencyHeaders, headerLabels, statusLabels } = options;
+  const localTime = hasSavedLocalTime(rows);
+  const { roundInHome, multiCurrencyHeaders, localTimeHeaders, headerLabels, statusLabels } = options;
   if (multiCurrency && (!roundInHome || !multiCurrencyHeaders)) {
     // 円以外の基準通貨の記録を、丸めと見出しの文言なしに書き出さない（呼び出し側の配線漏れを黙って通さない）
     throw new Error('buildHistoryCsv: roundInHome and multiCurrencyHeaders are required for non-JPY home currencies');
   }
-  const headers =
+  if (localTime && !localTimeHeaders) {
+    // 保存時の時差のある記録を、見出しの文言なしに書き出さない（「保存日時」が UTC と分からないまま2列を足さない）
+    throw new Error('buildHistoryCsv: localTimeHeaders are required when a row has a saved local time');
+  }
+  const headers: string[] =
     multiCurrency && multiCurrencyHeaders
       ? multiCurrencyHeaderRow(headerLabels, multiCurrencyHeaders)
       : CSV_HEADER_KEYS.map((key) => headerLabels[key]);
+  if (localTime && localTimeHeaders) {
+    // 案C：2列を足す時だけ、先頭の「保存日時」を UTC と明示する（列の位置は変わらない）。足す2列は最後（レートの後ろ）
+    headers[SAVED_AT_COLUMN] = localTimeHeaders.savedAtUtc;
+    headers.push(localTimeHeaders.savedAtLocal, localTimeHeaders.utcOffset);
+  }
   const lines: string[] = [toCsvLine(headers.map((header) => escapeCsvField(header, delimiter)), delimiter)];
 
   for (const row of rows ?? []) {
@@ -348,6 +401,8 @@ export function buildHistoryCsv(
     ];
     if (multiCurrency) cells.push(escapeCsvField(home, delimiter));
     cells.push(formatNumberCell(row.rateUsed, decimal));
+    // 時差の無い行は空のセル（補わない）。値は呼び出し側が作った文字（`UTC+09:00` は先頭が U なので数式の守りに当たらない）
+    if (localTime) cells.push(escapeCsvField(row.savedAtLocal ?? null, delimiter), escapeCsvField(row.utcOffset ?? null, delimiter));
     lines.push(toCsvLine(cells, delimiter));
   }
 

@@ -125,7 +125,7 @@ test('GX-07：「状態」の値は候補・購入済みの2つだけで、画�
   equal(ja['csv.status.candidate'], '候補');
   // 13言語のすべてに csv.* のキーがある（ja 以外の訳は母語話者の確認が未だが、キーの欠けは無い）
   const keys = Object.keys(ja).filter((k) => k.startsWith('csv.'));
-  equal(keys.length, 14);
+  equal(keys.length, 17); // 14 + H-X18 の3つ（csv.header.savedAtUtc・savedAtLocal・utcOffset。保存時の時差のある行がある時だけ使う）
   for (const lang of Object.keys(DICTIONARIES).filter((l) => l !== 'ja')) {
     for (const k of keys) ok(typeof DICTIONARIES[lang][k] === 'string' && DICTIONARIES[lang][k] !== '', `${lang} ${k}`);
   }

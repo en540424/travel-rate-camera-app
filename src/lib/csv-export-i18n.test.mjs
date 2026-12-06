@@ -159,12 +159,12 @@ test('H-GX12：辞書の値はエスケープ・数式ガードを通る（読�
   equal(header[9], "'=1+1");
 });
 
-test('H-GX12：csvLabelsFromTranslator は csv.* の14キーだけを引き、13言語の辞書のすべてに値がある', () => {
+test('H-GX12：csvLabelsFromTranslator は csv.* の17キーだけを引き、13言語の辞書のすべてに値がある', () => {
   const asked = new Set();
   CSV.csvLabelsFromTranslator((key) => { asked.add(key); return key; });
   const jaKeys = Object.keys(DICTIONARIES.ja).filter((k) => k.startsWith('csv.')).sort();
   deepEqual([...asked].sort(), jaKeys);
-  equal(jaKeys.length, 14);
+  equal(jaKeys.length, 17); // 14 + H-X18 の3つ
   for (const lang of LANGS) for (const k of jaKeys) ok(typeof DICTIONARIES[lang][k] === 'string' && DICTIONARIES[lang][k] !== '', `${lang} ${k}`);
 });
 
@@ -201,5 +201,5 @@ test('H-GX12：書き出しの画面は見出し・状態・分類名を同じ�
   ok(!/headerLabels:\s*\{/.test(screen) && !/statusLabels:\s*\{/.test(screen), '見出し・状態を個別に組み立てない');
   const t = (k) => k;
   const once = CSV.csvLabelsFromTranslator(t);
-  deepEqual(Object.keys(once).sort(), ['headerLabels', 'multiCurrencyHeaders', 'statusLabels']);
+  deepEqual(Object.keys(once).sort(), ['headerLabels', 'localTimeHeaders', 'multiCurrencyHeaders', 'statusLabels']);
 });
