@@ -164,12 +164,18 @@ test('B0-10 openedTripOfStoredRows（Web の localStorage の行）：id が一�
     { id: 3, name: 'C' },
     { id: 4, name: 7, archived_at: '' },
     null, 'x', { id: '5', name: 'D' },
+    { id: 6, name: 'E', archived_at: null, started_at: '2026-12-01T09:00:00', ended_at: '2026-12-31' },
+    { id: 7, name: 'F', started_at: 5, ended_at: null },
   ]);
   const r = (n) => Core.openedTripOfStoredRows(rows, n);
-  assert.deepEqual(r(1), { id: 1, status: 'ready', trip: { id: 1, name: 'A', ended: false } });
-  assert.deepEqual(r(2), { id: 2, status: 'ready', trip: { id: 2, name: 'B', ended: true } });
-  assert.deepEqual(r(3), { id: 3, status: 'ready', trip: { id: 3, name: 'C', ended: false } }, 'archived_at が欠けた行は使用中');
-  assert.deepEqual(r(4), { id: 4, status: 'ready', trip: { id: 4, name: '', ended: true } }, '空文字の archived_at も終了（DB の IS NOT NULL と同じ）・名前が文字でなければ空');
+  // H-X25 5-B（B2b）：開く旅行の行が `started_at`・`ended_at` を持つようになった（予定の画面が、開いている旅行の期間から既定の日・期間の外の警告を出す）。
+  // 旧い期待（id・name・ended の3つだけ）に、日付の2つ（無い・文字でない値は null）を足した。名前・終了の印の決めは変えていない
+  assert.deepEqual(r(1), { id: 1, status: 'ready', trip: { id: 1, name: 'A', ended: false, started_at: null, ended_at: null } });
+  assert.deepEqual(r(2), { id: 2, status: 'ready', trip: { id: 2, name: 'B', ended: true, started_at: null, ended_at: null } });
+  assert.deepEqual(r(3), { id: 3, status: 'ready', trip: { id: 3, name: 'C', ended: false, started_at: null, ended_at: null } }, 'archived_at が欠けた行は使用中');
+  assert.deepEqual(r(4), { id: 4, status: 'ready', trip: { id: 4, name: '', ended: true, started_at: null, ended_at: null } }, '空文字の archived_at も終了（DB の IS NOT NULL と同じ）・名前が文字でなければ空');
+  assert.deepEqual(r(6), { id: 6, status: 'ready', trip: { id: 6, name: 'E', ended: false, started_at: '2026-12-01T09:00:00', ended_at: '2026-12-31' } }, '日付は文字のまま');
+  assert.deepEqual(r(7), { id: 7, status: 'ready', trip: { id: 7, name: 'F', ended: false, started_at: null, ended_at: null } }, '文字でない日付は null');
   assert.deepEqual(r(5), { id: 5, status: 'ready', trip: null }, '文字の id の行は一致しない');
   assert.deepEqual(r(99), { id: 99, status: 'ready', trip: null });
   assert.deepEqual(Core.openedTripOfStoredRows(null, 1), { id: 1, status: 'ready', trip: null }, '旅行の表が無い');
@@ -262,7 +268,9 @@ test('B0-13 openedTripBannerMessage：案内ごとの辞書のキーと値。キ
 test('B0-14 核（opened-trip-core.ts）は純粋：async・await・console・store・DB・通貨の設定を持たない', () => {
   const code = stripComments(read('./opened-trip-core.ts'));
   assert.equal(/\basync\b|\bawait\b|\bconsole\b|\bsetActiveTrip\b|\buseTripStore\b|settings-store|\bexpo-sqlite\b|@\/db\b|\buseTrips\b|localStorage\.(?:set|remove)Item/.test(code), false);
-  assert.deepEqual(importedBindings(code, 'opened-trip-core.ts').map((b) => `${b.module}:${b.names.join(',')}`).sort(), ['./trip-names-core:isEndedTrip', '@/i18n:MessageKey']);
+  assert.deepEqual(importedBindings(code, 'opened-trip-core.ts').map((b) => `${b.module}:${b.names.join(',')}`).sort(), ['./trip-names-core:isEndedTrip,tripNameRowOfDb', '@/i18n:MessageKey']);
+  // H-X25 5-B（B2b）：核が `openedTripRowOfDb`（native の行 → 開く旅行の行。名前・終了の印は 5-A と共有の tripNameRowOfDb）を持つようになったので、
+  // 旧い期待（isEndedTrip だけ）に tripNameRowOfDb を足した。意味は同じ：純粋で、DB・store・設定を持たない
 });
 
 test('B0-15 hook（use-opened-trip.native.ts・.ts）は旅行の行を読むだけ：書き込み・使用中の旅行を選ぶ・設定を変える・旅行の操作を import しない。SQL を書かない', () => {

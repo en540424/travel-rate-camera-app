@@ -230,7 +230,8 @@ test('フォームの初期値：昔の式と、追加・編集（時刻あり�
     for (const lastTz of [undefined, 'America/New_York']) {
       n++;
       const args = { id: current ? current.id : null, dateParam, current, activeTrip, lastTz, deviceTz: 'UTC', today: '2026-12-04' };
-      const got = S.openEventDraft({ event: current, dateParam, activeTrip, lastTz, deviceTz: 'UTC', today: '2026-12-04' });
+      // H-X25 5-B（B2b）：入力の名前を activeTrip → formTrip（フォームの旅行の行）に直した。経路が無い利用では formTrip は使用中の旅行の行と同じ値なので、昔の式と同じ結果
+      const got = S.openEventDraft({ event: current, dateParam, formTrip: activeTrip, lastTz, deviceTz: 'UTC', today: '2026-12-04' });
       assert.deepEqual(got, oldInitial(args), JSON.stringify({ current: current?.id, dateParam, activeTrip, lastTz }));
     }
   assert.equal(n, 4 * 4 * 4 * 2);
@@ -496,7 +497,9 @@ test('辞書：予定の画面が使う新しいキー（見つかりません�
 
 test('静的：予定の画面は流れの型に乗る（useApplyFlow・戻り先は予定の一覧・追加は旅行の確かめ・削除は intent・保存の入口の確かめ・apply と router の戻る動きを書かない）', () => {
   const code = stripComments(read('../../app/proplus/event-edit.tsx'));
-  assert.ok(code.includes("useApplyFlow({ fallback: '/proplus/schedule' })"));
+  // H-X25 5-B（B2b）：戻り先も経路の旅行を持つ形になった。旧い期待（`useApplyFlow({ fallback: '/proplus/schedule' })`）は、経路の旅行が無ければ params が無い（= 今まで通り '/proplus/schedule'）ので、
+  // 新しい形（`{ pathname: '/proplus/schedule', params: routeTripParams(route) }`）へ直した。意味は同じ：履歴の無い入口からの保存・削除は予定の一覧へ置き換える
+  assert.ok(code.includes("useApplyFlow({ fallback: { pathname: '/proplus/schedule', params: routeTripParams(route) } })"));
   assert.ok(code.includes("{ leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null }"));
   assert.ok(code.includes('warnings.length > 0 && warnGate.current.tap()'), '警告の案内は1回だけ出す');
   assert.ok(code.includes("{ leaveOnSuccess: true, intent: 'delete' }"));
@@ -512,20 +515,24 @@ test('静的：予定の画面は流れの型に乗る（useApplyFlow・戻り�
   assert.ok(code.includes("t('proplus.event.edit.otherTrip', { name: otherTrip.name })") && code.includes("t('proplus.event.edit.otherTripUnknown')"));
   assert.ok(code.includes("useAllTripNames(tripId !== activeTripId)"), '旅行の名前は、他の旅行の予定を開いた時だけ引く');
   // 追加は開いた時の旅行に固定する（使用中の旅行が後で変わっても動かない）
-  // H-X25 5-B：固定の書き方を、初期値 `useState(() => pinOpenedTripId(null, activeTripId, route))`・固定し直し `pinnedTripId` の形に直した（意味は同じ：使用中の旅行が後で変わっても動かない）
-  assert.ok(code.includes('const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);') && code.includes('setOpenedTripId(pinnedTripId)'));
-  assert.ok(code.includes('tripId: openedTripId'));
-  assert.ok(/key=\{id \?\? 'new'\}/.test(code), '別の予定へ開き直したら、フォームを作り直す');
+  // H-X25 5-B（B2b）：固定は経路の引数と組で持つ形（`settleOpenedPin`）になった。旧い期待（`pinnedTripId`・`setOpenedTripId`・`key={id ?? 'new'}`）は、固定し直しの形と、
+  // 開いたままで経路の引数が変わった時にも作り直す鍵（`settledPin.key`）が加わったので、新しい形へ直した。意味は同じ：追加は開いた時の旅行へ保存する・別の予定へ開き直したらフォームを作り直す
+  assert.ok(code.includes('const settledPin = settleOpenedPin(pin, activeTripId, route);') && code.includes('if (settledPin !== pin) setPin(settledPin);'));
+  assert.ok(code.includes('const openedTripId = settledPin.tripId;') && code.includes('tripId: openedTripId, openedGate: opened.gate'));
+  assert.equal(/setOpenedTripId|pinnedTripId/.test(code), false, '旧い固定の形を持たない');
+  assert.ok(/key=\{`\$\{id \?\? 'new'\}:\$\{settledPin\.key\}`\}/.test(code), '別の予定へ開き直したら（経路の旅行が変わったら）、フォームを作り直す');
   assert.equal(/tripId: activeTrip/.test(code), false);
 });
 
 test('戻り先（検品 E17）：画面が useApplyFlow へ渡す fallback を読み取り、その値で流れを動かす。履歴の無い入口からの保存・削除は予定の一覧へ置き換える（Pro+ のホームではない）', async () => {
   const code = stripComments(read('../../app/proplus/event-edit.tsx'));
-  const found = [...code.matchAll(/useApplyFlow\(\{ fallback: '([^']*)' \}\)/g)].map((m) => m[1]);
+  // H-X25 5-B（B2b）：戻り先は `{ pathname, params: routeTripParams(route) }` の形になった。経路の旅行が無ければ params は無い（= 今まで通りの行き先）。読み取る式を新しい形へ直した
+  const found = [...code.matchAll(/useApplyFlow\(\{ fallback: \{ pathname: '([^']*)', params: routeTripParams\(route\) \} \}\)/g)].map((m) => m[1]);
   assert.deepEqual(found, ['/proplus/schedule'], '画面が渡す戻り先は1つだけ・予定の一覧');
   for (const [name, op, opts] of [['保存', saveOp(), { leaveOnSuccess: true }], ['削除', O.buildRemoveEventOp('ev1'), { leaveOnSuccess: true, intent: 'delete' }]]) {
     const { engine } = await ready('full');
-    const h = flowHarness(engine, { getStackIndex: () => 0, getFallback: () => found[0] });
+    // 経路の旅行が無い入口：行き先は `{ pathname, params: undefined }`。置き換えの記録は pathname を見る
+    const h = flowHarness(engine, { getStackIndex: () => 0, getFallback: () => ({ pathname: found[0], params: undefined }), replace: (to) => h.log.push(`replace:${to.pathname}`) });
     assert.equal(await h.run(op, opts), 'leave', name);
     assert.deepEqual(h.log.filter((x) => x.startsWith('replace:') || x === 'back'), ['replace:/proplus/schedule'], `${name}: 先頭の画面では予定の一覧へ置き換え（戻らない）`);
   }

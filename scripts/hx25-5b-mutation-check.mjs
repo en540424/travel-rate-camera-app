@@ -1,5 +1,5 @@
 /**
- * H-X25 5-B（B0 開いている旅行の核・B1 メモの一覧と追加の画面）の変異検査：5-B で足した規則を1か所ずつ壊し、5-B の試験が落ちる（＝その規則を見張っている）ことを確かめる。
+ * H-X25 5-B（B0 開いている旅行の核・B1 メモの一覧と追加の画面・B2a リマインダー・リスト・添付・B2b 予定・場所の編集）の変異検査：5-B で足した規則を1か所ずつ壊し、5-B の試験が落ちる（＝その規則を見張っている）ことを確かめる。
  * 形は `scripts/hx18-mutation-check.mjs` と同じ（`applyEdits`・`--check`・番号の指定。**共通の走らせ方は写した物で、他の道具は呼ばない**）。
  *   node scripts/hx25-5b-mutation-check.mjs            全部
  *   node scripts/hx25-5b-mutation-check.mjs 3 12       番号を指定
@@ -36,6 +36,12 @@ const TESTS = [
   'src/lib/proplus/proplus-ended-trip-reminders.test.mjs',
   'src/lib/proplus/reminders-screen-view.test.mjs',
   'src/lib/proplus/lists-screen-view.test.mjs',
+  // B2b：予定・場所の編集（新しい試験・核の既存の試験・予定 ↔ 地図の導線の既存の試験）
+  'src/lib/proplus/b2b-opened-trip-edit.test.mjs',
+  'src/lib/proplus/events-screen-core.test.mjs',
+  'src/lib/proplus/places-screen-core.test.mjs',
+  'src/lib/proplus/schedule-nav-core.test.mjs',
+  'src/lib/proplus/schedule-nav-screens.test.mjs',
   'src/lib/proplus/proplus-screens-static.test.mjs',
   'src/lib/proplus/notes-screen-core.test.mjs',
   'src/lib/proplus/notes-screen-view.test.mjs',
@@ -60,6 +66,11 @@ const LEDIT = 'src/app/proplus/lists-edit.tsx';
 const AADD = 'src/app/proplus/attachments-add.tsx';
 const ADET = 'src/app/proplus/attachments-detail.tsx';
 const IMGHOOK = 'src/hooks/use-attachment-image-add.ts';
+const ECORE = `${T}/events-screen-core.ts`;
+const PCORE = `${T}/places-screen-core.ts`;
+const NAVCORE = `${T}/schedule-nav-core.ts`;
+const EEDIT = 'src/app/proplus/event-edit.tsx';
+const PEDIT = 'src/app/proplus/place-edit.tsx';
 const JA = 'src/i18n/dict/ja.ts';
 const EN = 'src/i18n/dict/en.ts';
 const J = (...lines) => lines.join('\n');
@@ -319,10 +330,80 @@ const M = [
   ['B2a-70 ja：終了の案内から「鳴りません」を外す（終了しているとだけ言う）', JA, [["'proplus.reminders.edit.tripEnded': 'この旅行は終了しているので、リマインダーは鳴りません。',", "'proplus.reminders.edit.tripEnded': 'この旅行は終了しています。',"]], { by: ['B2a-11'], dict: true }],
   ['B2a-71 en：終了の案内へ差し込みの欄（{name}）を足す（画面は何も渡さないので、生の欄が出る）', EN, [["'proplus.reminders.edit.tripEnded': 'This trip has ended, so its reminders do not sound.',", "'proplus.reminders.edit.tripEnded': 'The trip {name} has ended, so its reminders do not sound.',"]], { by: ['B2a-11'], dict: true }],
   ['B2a-72 zh-Hans：終了の案内の項目を消す（13 言語がそろわない）', 'src/i18n/dict/zh-Hans.ts', [["  'proplus.reminders.edit.tripEnded': '", "  'proplus.reminders.edit.tripEndedX': '"]], { by: ['B2a-11'], dict: true }],
+
+  // ══ B2b：予定の編集（event-edit）・場所の編集（place-edit）に、経路の旅行を通す ══
+  // 画面を描く試験はこの repo に無い。画面の中の式は、静的な形の検査（B2b-15〜17・既存の画面の結線の試験・proplus-screens-static の規則）が止める。核は、実行して確かめる試験（B2b-1〜14・18）が止める
+  // 等価で入れなかった物：`eventFormTrip` の `args.loaded.status === 'ready' ? args.loaded.trip : null` の `args.loaded.trip` への置き換え（`failed`・`idle`・`loading` の `trip` は常に null で結果が同じ）
+  ["B2b-01 予定の追加：旅行の行を読んでいる間（loading）を待たない", ECORE, [["    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (i.tripId === null) return { kind: 'noTrip' };", "    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (i.tripId === null) return { kind: 'noTrip' };"]], { by: ["B2b-1"] }],
+  ["B2b-02 予定の追加：見つからない旅行（missing）を状態にしない（使用中の旅行・旅行なしへ落ちる）", ECORE, [["    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (i.tripId === null) return { kind: 'noTrip' };", "    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.tripId === null) return { kind: 'noTrip' };"]], { by: ["B2b-1"] }],
+  ["B2b-03 予定の追加：旅行の確かめ（noTrip）を見つからないより先にする", ECORE, [["    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (i.tripId === null) return { kind: 'noTrip' };", "    if (i.tripId === null) return { kind: 'noTrip' };\n    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };"]], { by: ["B2b-1"] }],
+  ["B2b-04 予定の追加：旅行の確かめを、見るだけの利用者の案内（denied）より先にする", ECORE, [["    if (!gate.canWrite) return { kind: 'denied' };\n    if (gate.notice !== null) return { kind: 'writeBlocked', notice: gate.notice };\n", "    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (!gate.canWrite) return { kind: 'denied' };\n    if (gate.notice !== null) return { kind: 'writeBlocked', notice: gate.notice };\n"]], { by: ["B2b-1"] }],
+  ["B2b-05 予定の追加：旅行の確かめを、保存の結果が分からない間の案内（writeBlocked）より先にする", ECORE, [["    if (!gate.canWrite) return { kind: 'denied' };\n    if (gate.notice !== null) return { kind: 'writeBlocked', notice: gate.notice };\n", "    if (!gate.canWrite) return { kind: 'denied' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (gate.notice !== null) return { kind: 'writeBlocked', notice: gate.notice };\n"]], { by: ["B2b-1"] }],
+  ["B2b-06 予定の追加：読み込み中と見つからないを取り違える", ECORE, [["    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (i.tripId === null) return { kind: 'noTrip' };", "    if (i.openedGate === 'loading') return { kind: 'tripNotFound' };\n    if (i.openedGate === 'missing') return { kind: 'loading' };\n    if (i.tripId === null) return { kind: 'noTrip' };"]], { by: ["B2b-1"] }],
+  ["B2b-07 予定の編集：旅行の行の確かめを編集（id で開く）にも効かせる（見つからない旅行の予定が開けない）", ECORE, [["  const cur = i.events.find((e) => e.id === i.eventId && (isLive(e) || i.deleting));\n  if (!cur) return { kind: 'notFound' };", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  const cur = i.events.find((e) => e.id === i.eventId && (isLive(e) || i.deleting));\n  if (!cur) return { kind: 'notFound' };"]], { by: ["B2b-2"] }],
+  ["B2b-08 フォームの旅行の行：使用中の旅行の行の近道を外す（経路が使用中を指す時に行を待つ・行が無い）", ECORE, [["  if (args.activeTrip !== null && args.activeTrip.id === args.formTripId) return args.activeTrip;\n", ""]], { by: ["B2b-5", "B2b-8"] }],
+  ["B2b-09 フォームの旅行の行：使用中の旅行の行を、旅行が違っても返す（別の旅行の期間で警告を出す）", ECORE, [["if (args.activeTrip !== null && args.activeTrip.id === args.formTripId) return args.activeTrip;", "if (args.activeTrip !== null) return args.activeTrip;"]], { by: ["B2b-5"] }],
+  ["B2b-10 フォームの旅行の行：読んだ経路の旅行の行を使わない（終了した旅行の期間・既定の日が出ない）", ECORE, [["  const row = args.loaded.status === 'ready' ? args.loaded.trip : null;", "  const row = null as { id: number; started_at: string | null; ended_at: string | null } | null;"]], { by: ["B2b-5", "B2b-6"] }],
+  ["B2b-11 フォームの旅行の行：読んだ行の id の確かめを外す（別の旅行の行を使う）", ECORE, [["row !== null && row.id === args.formTripId ?", "row !== null ?"]], { by: ["B2b-5"] }],
+  ["B2b-12 フォームの旅行の行：開始日と終了日を取り違える", ECORE, [["{ id: row.id, started_at: row.started_at, ended_at: row.ended_at }", "{ id: row.id, started_at: row.ended_at, ended_at: row.started_at }"]], { by: ["B2b-5", "B2b-6"] }],
+  ["B2b-13 新しい予定の既定の日：フォームの旅行の開始日を使わない（今日になる）", ECORE, [["initialDate ?? args.formTrip?.started_at?.slice(0, 10) ?? args.today", "initialDate ?? args.today"]], { by: ["B2b-6", "B2b-8", "フォームの初期値：昔の式と"] }],
+  ["B2b-14 新しい予定の既定の日：フォームの旅行の終了日を使う", ECORE, [["args.formTrip?.started_at?.slice(0, 10) ?? args.today", "args.formTrip?.ended_at?.slice(0, 10) ?? args.today"]], { by: ["B2b-6", "B2b-8", "フォームの初期値：昔の式と"] }],
+  ["B2b-15 新しい予定のタイムゾーン：その旅行の最後の予定を使わず、常に端末にする（D9）", ECORE, [["tz: cur?.tz ?? args.lastTz ?? args.deviceTz", "tz: cur?.tz ?? args.deviceTz"]], { by: ["B2b-6", "フォームの初期値：昔の式と"] }],
+  ["B2b-16 最後の予定のタイムゾーン：旅行で絞らない（別の旅行の最後の予定になる）", ECORE, [["events.filter((e) => e.tripId === tripId && isLive(e)).at(-1)?.tz", "events.filter((e) => isLive(e)).at(-1)?.tz"]], { by: ["B2b-6"] }],
+  ["B2b-17 最後の予定のタイムゾーン：消した予定も数える", ECORE, [["events.filter((e) => e.tripId === tripId && isLive(e))", "events.filter((e) => e.tripId === tripId)"]], { by: ["B2b-6"] }],
+  ["B2b-18 旅行の期間：行の旅行が予定の旅行と同じかの確かめを外す（別の旅行の期間を返す）", ECORE, [["  return trip && trip.id === args.formTripId\n    ? {", "  return trip\n    ? {"]], { by: ["B2b-7", "B2b-8"] }],
+  ["B2b-19 場所の追加：旅行の行を読んでいる間（loading）を待たない", PCORE, [["    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    return { kind: 'form', mode: 'create', tripId: i.tripId, editable: true, notice: null };", "    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    return { kind: 'form', mode: 'create', tripId: i.tripId, editable: true, notice: null };"]], { by: ["B2b-3"] }],
+  ["B2b-20 場所の追加：見つからない旅行（missing）を状態にしない（旅行なしの場所が黙って作られる）", PCORE, [["    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    return { kind: 'form', mode: 'create', tripId: i.tripId, editable: true, notice: null };", "    if (i.openedGate === 'loading') return { kind: 'loading' };\n    return { kind: 'form', mode: 'create', tripId: i.tripId, editable: true, notice: null };"]], { by: ["B2b-3", "B2b-11", "B2b-13"] }],
+  ["B2b-21 場所の追加：旅行の確かめを、保存の結果が分からない間の案内（writeBlocked）より先にする", PCORE, [["    if (!gate.canWrite) return { kind: 'denied' };\n    if (gate.notice !== null) return { kind: 'writeBlocked', notice: gate.notice };\n", "    if (!gate.canWrite) return { kind: 'denied' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (gate.notice !== null) return { kind: 'writeBlocked', notice: gate.notice };\n"]], { by: ["B2b-3"] }],
+  ["B2b-22 場所の追加：追加の旅行を、固定した旅行でなく旅行なし（null）にする", PCORE, [["return { kind: 'form', mode: 'create', tripId: i.tripId, editable: true, notice: null };", "return { kind: 'form', mode: 'create', tripId: null, editable: true, notice: null };"]], { by: ["B2b-3", "B2b-11"] }],
+  ["B2b-23 場所の編集：旅行の行の確かめを編集（id で開く）にも効かせる（見つからない旅行の場所が開けない）", PCORE, [["  const cur = i.places.find((p) => p.id === i.placeId && (isLive(p) || i.deleting));\n  if (!cur) return { kind: 'notFound' };", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  const cur = i.places.find((p) => p.id === i.placeId && (isLive(p) || i.deleting));\n  if (!cur) return { kind: 'notFound' };"]], { by: ["B2b-4"] }],
+  ["B2b-24 場所の入口：既存の場所の入口でも旅行の引数を読む", PCORE, [["tripParam: isNew ? params.tripId ?? undefined : undefined,", "tripParam: params.tripId ?? undefined,"]], { by: ["B2b-10", "B2b-12", "入口の引数：新しい場所だけ座標"] }],
+  ["B2b-25 場所の入口：旅行の引数を読まない（記録の詳細から来ても、その記録の旅行へ追加しない）", PCORE, [["tripParam: isNew ? params.tripId ?? undefined : undefined,", "tripParam: undefined,"]], { by: ["B2b-10", "B2b-11", "入口の引数：新しい場所だけ座標"] }],
+  ["B2b-26 地図の導線：使用中の旅行の場所を選ぶ（開いている旅行でなく）", NAVCORE, [["const p = parsePlaceParam(placeId, places, tripId);", "const p = parsePlaceParam(placeId, places, activeTripId);"]], { by: ["B2b-9"] }],
+  ["B2b-27 地図の導線：開いている旅行が違っても tripId を足さない（地図が使用中の旅行の場所を探す）", NAVCORE, [["tripId !== activeTripId && tripId !== null", "false"]], { by: ["B2b-9"] }],
+  ["B2b-28 地図の導線：使用中の旅行と同じでも tripId を足す（今までの行き先が変わる）", NAVCORE, [["tripId !== activeTripId && tripId !== null", "tripId !== null"]], { by: ["B2b-9"] }],
+  ["B2b-29 地図の導線：tripId を文字にしない", NAVCORE, [["tripId: String(tripId)", "tripId: tripId as unknown as string"]], { by: ["B2b-9"] }],
+  ["B2b-30 地図の導線：使用中の旅行を省いた呼び方の既定を null にする（今までの呼び出しに tripId が付く）", NAVCORE, [["activeTripId: number | null = tripId", "activeTripId: number | null = null"]], { by: ["B2b-9"] }],
+  ["B2b-31 開く旅行の行（native）：開始日を落とす", CORE, [["return { ...tripNameRowOfDb(r), started_at: tripDateOrNull(r.started_at), ended_at: tripDateOrNull(r.ended_at) };", "return { ...tripNameRowOfDb(r), started_at: null, ended_at: tripDateOrNull(r.ended_at) };"]], { by: ["B2b-18"] }],
+  ["B2b-32 開く旅行の行（native）：開始日と終了日を取り違える", CORE, [["started_at: tripDateOrNull(r.started_at), ended_at: tripDateOrNull(r.ended_at) };", "started_at: tripDateOrNull(r.ended_at), ended_at: tripDateOrNull(r.started_at) };"]], { by: ["B2b-18"] }],
+  ["B2b-33 開く旅行の行：文字でない日付も通す", CORE, [["  return typeof v === 'string' ? v : null;", "  return (v ?? null) as string | null;"]], { by: ["B0-10", "B2b-18"] }],
+  ["B2b-34 開く旅行の行（Web）：開始日と終了日を取り違える", CORE, [["started_at: tripDateOrNull(row.started_at), ended_at: tripDateOrNull(row.ended_at) },", "started_at: tripDateOrNull(row.ended_at), ended_at: tripDateOrNull(row.started_at) },"]], { by: ["B0-10", "B2b-18"] }],
+  ["B2b-35 hook：行を核の関数でなく hook の中で組む（日付を落とす）", HNAT, [["trip: row ? openedTripRowOfDb(row) : null", "trip: row ? { id: row.id, name: row.name, ended: false, started_at: null, ended_at: null } : null"]], { by: ["B2b-18", "hook の固定：結ぶだけの hook"] }],
+  ["B2b-36 予定の画面：経路の引数を読まない（引数なしと同じ）", EEDIT, [["const route = parseRouteTripId(tripParam);", "const route = parseRouteTripId(undefined);"]], { by: ["B2b-15"] }],
+  ["B2b-37 予定の画面：保存先を使用中の旅行にする", EEDIT, [["const openedTripId = settledPin.tripId;", "const openedTripId = activeTripId;"]], { by: ["B2b-15", "B2b-17", "誤った書き方を実際の画面（メモ"] }],
+  ["B2b-38 予定の画面：旅行の行の読み込みを状態の決めへ渡さない", EEDIT, [["tripId: openedTripId, openedGate: opened.gate, eventId: id ?? null", "tripId: openedTripId, eventId: id ?? null"]], { by: ["B2b-15"] }],
+  ["B2b-39 予定の画面：既定の日・タイムゾーンの元の行を、フォームの旅行でなく使用中の旅行の行にする", EEDIT, [["dateParam, formTrip, lastTz:", "dateParam, formTrip: activeTrip, lastTz:"]], { by: ["B2b-15"] }],
+  ["B2b-40 予定の画面：フォームの旅行の行を読んだ行から作らない", EEDIT, [["eventFormTrip({ formTripId: tripId, activeTrip, loaded: openedLoad })", "eventFormTrip({ formTripId: tripId, activeTrip, loaded: { status: 'idle', trip: null } })"]], { by: ["B2b-15"] }],
+  ["B2b-41 予定の画面：期間の外の警告の元の行を、フォームの旅行でなく使用中の旅行の行にする", EEDIT, [["eventTripRange({ formTripId: tripId, activeTrip: formTrip })", "eventTripRange({ formTripId: tripId, activeTrip })"]], { by: ["B2b-15"] }],
+  ["B2b-42 予定の画面：地図の導線を使用中の旅行の場所にする", EEDIT, [["placeMapHref(draft.placeId, data.places, openedTripId, activeTripId)", "placeMapHref(draft.placeId, data.places, activeTripId)"]], { by: ["B2b-15", "router.push：引数は固定の文字"] }],
+  ["B2b-43 予定の画面：地図の導線に使用中の旅行を渡さない（開いている旅行が違っても tripId が付かない）", EEDIT, [["placeMapHref(draft.placeId, data.places, openedTripId, activeTripId)", "placeMapHref(draft.placeId, data.places, openedTripId, openedTripId)"]], { by: ["B2b-15", "router.push：引数は固定の文字"] }],
+  ["B2b-44 予定の画面：経路の案内を編集にも出す", EEDIT, [["const openedBanner = mode === 'create' ? openedTripBannerMessage(banner) : null;", "const openedBanner = openedTripBannerMessage(banner);"]], { by: ["B2b-15"] }],
+  ["B2b-45 予定の画面：他の旅行の案内を経路の案内と二重に出す", EEDIT, [["{otherTrip !== null && openedBanner === null && (", "{otherTrip !== null && ("]], { by: ["B2b-15"] }],
+  ["B2b-46 予定の画面：見つからない旅行の案内を別の文にする", EEDIT, [["<Notice tone=\"danger\">{t('proplus.openedTrip.notFound')}</Notice>", "<Notice tone=\"danger\">{t('proplus.openedTrip.other')}</Notice>"]], { by: ["B2b-15"] }],
+  ["B2b-47 予定の画面：戻り先から経路の旅行を外す", EEDIT, [["useApplyFlow({ fallback: { pathname: '/proplus/schedule', params: routeTripParams(route) } })", "useApplyFlow({ fallback: '/proplus/schedule' })"]], { by: ["B2b-15", "静的：予定の画面は流れの型に乗る", "戻り先（検品 E17）"] }],
+  ["B2b-48 予定の画面：戻り先の旅行を使用中の旅行にする", EEDIT, [["params: routeTripParams(route) } })", "params: { tripId: String(activeTripId) } } })"]], { by: ["B2b-15", "静的：予定の画面は流れの型に乗る", "戻り先（検品 E17）"] }],
+  ["B2b-49 予定の画面：フォームの key から経路の引数の鍵を外す", EEDIT, [["key={`${id ?? 'new'}:${settledPin.key}`}", "key={id ?? 'new'}"]], { by: ["B2b-15", "B2b-17", "誤った書き方を実際の画面（メモ"] }],
+  ["B2b-50 予定の画面：保存の時の旅行の確かめを使用中の旅行にする", EEDIT, [["flow.run(buildSaveEventOp({ eventId, tripId, draft, tripRange }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null });", "flow.run(buildSaveEventOp({ eventId, tripId, draft, tripRange }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? (useTripStore.getState().activeTrip?.id ?? null) : null });"]], { by: ["B2b-15"] }],
+  ["B2b-51 予定の画面：フォームへ使用中の旅行を渡す", EEDIT, [["tripId={state.tripId}", "tripId={activeTripId}"]], { by: ["B2b-15", "B2b-17", "誤った書き方を実際の画面（メモ"] }],
+  ["B2b-52 場所の画面：入口の旅行の引数を読まない（記録の詳細から来ても、その記録の旅行へ追加しない）", PEDIT, [["const tripParam = entry.tripParam;", "const tripParam = undefined;"]], { by: ["B2b-16"] }],
+  ["B2b-53 場所の画面：保存先を使用中の旅行にする", PEDIT, [["const openedTripId = settledPin.tripId;", "const openedTripId = activeTripId;"]], { by: ["B2b-16", "B2b-17", "誤った書き方を実際の画面（メモ"] }],
+  ["B2b-54 場所の画面：旅行の行の読み込みを状態の決めへ渡さない（見つからない旅行で旅行なしの場所が作れる）", PEDIT, [["tripId: openedTripId, openedGate: opened.gate, placeId: entry.id", "tripId: openedTripId, placeId: entry.id"]], { by: ["B2b-16"] }],
+  ["B2b-55 場所の画面：戻り先から経路の旅行を外す", PEDIT, [["useApplyFlow({ fallback: { pathname: '/proplus/map', params: routeTripParams(route) } })", "useApplyFlow({ fallback: '/proplus/map' })"]], { by: ["B2b-16", "B2b-17", "静的：場所の画面は流れの型に乗る", "戻り先（検品 P9）"] }],
+  ["B2b-56 場所の画面：フォームの key から経路の引数の鍵を外す", PEDIT, [["key={`${entry.id ?? 'new'}:${settledPin.key}`}", "key={entry.id ?? 'new'}"]], { by: ["B2b-16", "B2b-17", "誤った書き方を実際の画面（メモ"] }],
+  ["B2b-57 場所の画面：経路の案内を編集にも出す", PEDIT, [["const openedBanner = mode === 'create' ? openedTripBannerMessage(banner) : null;", "const openedBanner = openedTripBannerMessage(banner);"]], { by: ["B2b-16"] }],
+  ["B2b-58 場所の画面：見つからない旅行の案内を別の文にする", PEDIT, [["<Notice tone=\"danger\">{t('proplus.openedTrip.notFound')}</Notice>", "<Notice tone=\"danger\">{t('proplus.openedTrip.other')}</Notice>"]], { by: ["B2b-16"] }],
+  ["B2b-59 場所の画面：保存の時の旅行の確かめを使用中の旅行にする", PEDIT, [["flow.run(buildSavePlaceOp({ placeId, tripId, draft, linkHistoryId }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null });", "flow.run(buildSavePlaceOp({ placeId, tripId, draft, linkHistoryId }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? (useTripStore.getState().activeTrip?.id ?? null) : null });"]], { by: ["B2b-16"] }],
+  ["B2b-60 場所の画面：旧い記録の旅行（linkTripId）の別の引数を持つ", PEDIT, [["const tripParam = entry.tripParam;", "const tripParam = entry.tripParam ?? String(entry.linkTripId);"]], { by: ["B2b-16"] }],
+  ["B2b-61 許可リスト：予定の編集を、経路で旅行を開く画面の表から外す", STATIC, [["  'src/app/proplus/attachments-detail.tsx',\n  'src/app/proplus/event-edit.tsx',\n  'src/app/proplus/place-edit.tsx',\n  'src/hooks/use-opened-trip.native.ts',", "  'src/app/proplus/attachments-detail.tsx',\n  'src/app/proplus/place-edit.tsx',\n  'src/hooks/use-opened-trip.native.ts',"]], { by: ["B1-S4"] }],
+  ["B2b-62 許可リスト：場所の編集を、経路で旅行を開く画面の表から外す", STATIC, [["  'src/app/proplus/event-edit.tsx',\n  'src/app/proplus/place-edit.tsx',\n  'src/hooks/use-opened-trip.native.ts',", "  'src/app/proplus/event-edit.tsx',\n  'src/hooks/use-opened-trip.native.ts',"]], { by: ["B1-S4"] }],
+  ["B2b-63 許可リスト：予定の編集が使用中の旅行の store の書き込み（setActiveTrip）を取り出せる", STATIC, [["    '@/lib/proplus/trip-events-core': ['EVENT_KIND_KEYS', 'EVENT_KINDS'],\n    '@/stores/trip-store': ['useTripStore'],", "    '@/lib/proplus/trip-events-core': ['EVENT_KIND_KEYS', 'EVENT_KINDS'],\n    '@/stores/trip-store': ['useTripStore', 'setActiveTrip'],"]], { by: ["B1-S4", "B2b-17"] }],
+  ["B2b-64 許可リスト：場所の編集が使用中の旅行の store の書き込み（setActiveTrip）を取り出せる", STATIC, [["    '@/lib/proplus/screen-flow-core': ['internalHref'],\n    '@/stores/trip-store': ['useTripStore'],\n    '@/utils/format': ['formatHomeAmount'],", "    '@/lib/proplus/screen-flow-core': ['internalHref'],\n    '@/stores/trip-store': ['useTripStore', 'setActiveTrip'],\n    '@/utils/format': ['formatHomeAmount'],"]], { by: ["B1-S4", "B2b-17"] }],
+  ["B2b-65 場所の入口：旅行の引数を数字だけ通し、形が違う値は「引数なし」と読む（旧い /^\\d+$/ の読み方へ戻る：形が違えば使用中の旅行・旅行なしへ落ちる。D11）", PCORE, [["tripParam: isNew ? params.tripId ?? undefined : undefined,", "tripParam: isNew && typeof params.tripId === 'string' && /^\\d+$/.test(params.tripId) ? params.tripId : undefined,"]], { by: ["B2b-13", "B2b-10", "入口の引数：新しい場所だけ座標"] }],
+  ["B2b-66 予定の画面：経路の文字をテンプレート文字列で組む（`key` 以外のテンプレート文字列は許さない）", EEDIT, [["  const deviceTz = deviceTimeZone();\n", "  const deviceTz = deviceTimeZone();\n  const rawMapPath = `/proplus/map?place=${draft.placeId}`;\n"]], { by: ["router.push：引数は固定の文字"] }],
 ];
 
 /** `by` の id（5-B の試験は題の先頭に `B0-4`・`B1-S2` のような id を付けた）か、既存の試験の題の先頭の文字列か。5-B の id は、後ろが空白か「：」の時だけ一致（`B0-1` が `B0-15` に当たらない） */
-const isBId = (id) => /^B(?:[01]|2a)-[SE]?\d+$/.test(id);
+const isBId = (id) => /^B(?:[01]|2[ab])-[SE]?\d+$/.test(id);
 
 /** `by` が、いずれかの試験ファイルの `test('…` の先頭にあるか（`--check`） */
 function testTitleExists(id) {
@@ -413,9 +494,9 @@ if (process.argv.includes('--check')) {
       console.log(`BROKEN ${i + 1} 「${label}」：番号 ${id} が重なっている`);
     }
     ids.add(id);
-    if (!/^B(?:[01]|2a)-\d+$/.test(id)) {
+    if (!/^B(?:[01]|2[ab])-\d+$/.test(id)) {
       bad += 1;
-      console.log(`BROKEN ${i + 1} 「${label}」：番号が B0-/B1-/B2a- で始まらない`);
+      console.log(`BROKEN ${i + 1} 「${label}」：番号が B0-/B1-/B2a-/B2b- で始まらない`);
     }
     if (!existsSync(join(ROOT, file))) {
       bad += 1;

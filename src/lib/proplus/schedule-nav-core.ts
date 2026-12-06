@@ -293,7 +293,7 @@ export const SCHEDULE_PATHNAME = '/proplus/schedule' as const;
 export const MAP_PATHNAME = '/proplus/map' as const;
 
 export type ScheduleHref = { pathname: typeof SCHEDULE_PATHNAME; params: { date: string; event: string } };
-export type MapHref = { pathname: typeof MAP_PATHNAME; params: { place: string } };
+export type MapHref = { pathname: typeof MAP_PATHNAME; params: { place: string; tripId?: string } };
 
 /** 予定の画面へ（その予定の日を選び、その予定を目立たせる）。ウィジェット・Watch が開く形（`/proplus/schedule?date=YYYY-MM-DD&event=<id>`）と同じ */
 export function scheduleHref(e: Pick<TripEvent, 'id' | 'startsLocal'>): ScheduleHref {
@@ -301,13 +301,18 @@ export function scheduleHref(e: Pick<TripEvent, 'id' | 'startsLocal'>): Schedule
 }
 
 /**
- * 場所を地図で開く値。**座標のある・消されていない・今の旅行の場所だけ**（無ければ null＝導線を出さない）。
- * 地図の画面が受け取る時の検査（`parsePlaceParam`）と同じ旅行の場所
+ * 場所を地図で開く値。**座標のある・消されていない・`tripId` の旅行の場所だけ**（無ければ null＝導線を出さない）。
+ * 地図の画面が受け取る時の検査（`parsePlaceParam`）と同じ旅行の場所。
+ * H-X25 5-B：`tripId`＝予定の画面が開いている旅行（経路の旅行が先・無ければ使用中の旅行）。`activeTripId`＝使用中の旅行（省くと `tripId` と同じ）。
+ * 開いている旅行が使用中の旅行と**違う**時だけ、行き先へ `tripId` を足す（地図が、使用中の旅行でなくその旅行の場所を選ぶための引数。地図の画面が読むのは 5-B の B3b）。同じ時は今まで通り `place` だけ
  */
-export function placeMapHref(placeId: string | null, places: readonly Place[], activeTripId: number | null): MapHref | null {
+export function placeMapHref(placeId: string | null, places: readonly Place[], tripId: number | null, activeTripId: number | null = tripId): MapHref | null {
   if (placeId === null) return null;
-  const p = parsePlaceParam(placeId, places, activeTripId);
-  return p !== null && hasCoordinate(p) ? { pathname: MAP_PATHNAME, params: { place: p.id } } : null;
+  const p = parsePlaceParam(placeId, places, tripId);
+  if (p === null || !hasCoordinate(p)) return null;
+  return tripId !== activeTripId && tripId !== null
+    ? { pathname: MAP_PATHNAME, params: { place: p.id, tripId: String(tripId) } }
+    : { pathname: MAP_PATHNAME, params: { place: p.id } };
 }
 
 // ─── 場所 → 予定 ──────────────────────────────────────────────────────────────────

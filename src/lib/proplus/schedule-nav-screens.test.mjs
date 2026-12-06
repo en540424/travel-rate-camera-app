@@ -150,7 +150,10 @@ test('router.push：引数は固定の文字・pathname が固定の文字の組
     });
     // テンプレート文字列・文字の連結で経路を作らない（画面全体）
     walk(sf, (n) => {
-      if (ts.isTemplateExpression(n) || ts.isNoSubstitutionTemplateLiteral(n)) assert.fail(`${name}: テンプレート文字列: ${n.getText(sf)}`);
+      // H-X25 5-B（B2b）：フォームの `key` 属性だけは、`${id ?? 'new'}:${settledPin.key}` のテンプレート文字列でよい（フォームを作り直す鍵であって、経路ではない）。
+      // 他の場所のテンプレート文字列は今まで通り禁止（経路・URL をここで作らない）
+      const inFormKey = ts.isTemplateExpression(n) && n.parent && ts.isJsxExpression(n.parent) && n.parent.parent && ts.isJsxAttribute(n.parent.parent) && n.parent.parent.name.getText(sf) === 'key';
+      if ((ts.isTemplateExpression(n) || ts.isNoSubstitutionTemplateLiteral(n)) && !inFormKey) assert.fail(`${name}: テンプレート文字列: ${n.getText(sf)}`);
       if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.PlusToken && (ts.isStringLiteralLike(n.left) || ts.isStringLiteralLike(n.right))) assert.fail(`${name}: + の連結: ${n.getText(sf)}`);
     });
   }
@@ -158,7 +161,9 @@ test('router.push：引数は固定の文字・pathname が固定の文字の組
   assert.equal(internalHrefCalls, 3, '予定→地図・予定の編集→地図・場所→予定');
   // core の返した値を使っている
   assert.ok(screen('schedule').includes('placeMapHref(e.placeId, data.places, activeTrip.id)'));
-  assert.ok(screen('event-edit').includes('placeMapHref(draft.placeId, data.places, activeTripId)'));
+  // H-X25 5-B（B2b）：予定の編集の地図の導線は、開いている旅行（経路の旅行が先）の場所を選ぶ。旧い期待（`activeTripId` だけ）に、固定した旅行 `openedTripId` を足した形へ直した
+  // （使用中の旅行は3つ目の引数で渡し、開いている旅行が違う時だけ行き先に tripId を足す）
+  assert.ok(screen('event-edit').includes('placeMapHref(draft.placeId, data.places, openedTripId, activeTripId)'));
   assert.ok(screen('place-edit').includes('placeEventsSection('));
   assert.ok(screen('place-edit').includes('router.push(internalHref(r.href))'));
   // 画面に経路の文字を新しく書かない（予定の画面・地図・場所の画面の経路は core に置く）

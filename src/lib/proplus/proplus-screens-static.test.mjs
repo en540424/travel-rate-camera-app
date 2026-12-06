@@ -427,9 +427,9 @@ function table() {
     rows.push([`M13/M14 状態の決めへ saveUnknown: false を渡す［${kind}］`, p, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete, saveUnknown: false,', ['stateArg']]);
     rows.push([`M16 状態の決めへ deleteIncomplete: false を渡す［${kind}］`, p, 'loadStatus, deleteIncomplete,', 'loadStatus, deleteIncomplete: false,', ['stateArg']]);
   }
-  // H-X25 5-B：開いた旅行の持ち方①（経路の引数を読まない画面。route は none に固定）。B2a で、リマインダー・リストの編集と添付の追加・詳細は②（経路の引数を読む形）へ移ったので、
-  // この行は、①のまま残る画面（予定・場所の編集・リストを写す画面。B2b・B3a で②へ移る）へ入れる（以前は EDITS のうちメモ以外＝リスト・リマインダーの編集へ入れていた：入れ替え元の文字は同じ）
-  for (const p of [EVENT_EDIT, PLACE_EDIT, LISTS_COPY]) {
+  // H-X25 5-B：開いた旅行の持ち方①（経路の引数を読まない画面。route は none に固定）。B2a で、リマインダー・リストの編集と添付の追加・詳細は②（経路の引数を読む形）へ移った。
+  // B2b で、予定・場所の編集も②へ移ったので、この行は、①のまま残る画面（リストを写す画面。B3a で②へ移る）だけへ入れる（以前は EDITS のうちメモ以外→予定・場所の編集・リストを写す画面へ入れていた：入れ替え元の文字は同じ）
+  for (const p of [LISTS_COPY]) {
     const kind = KIND[p];
     rows.push([`M17 開いた旅行の初期値を使用中の旅行に戻す（経路の旅行が効かない）［${kind}］`, p, 'useState<number | null>(() => pinOpenedTripId(null, activeTripId, route))', 'useState<number | null>(activeTripId)', ['tripPin']]);
     rows.push([`M18 初期値の pinOpenedTripId に経路の旅行（route）を渡さない［${kind}］`, p, 'pinOpenedTripId(null, activeTripId, route)', 'pinOpenedTripId(null, activeTripId)', ['tripPin']]);
@@ -472,6 +472,31 @@ function table() {
       if (/^R1[345] /.test(name)) continue; // 戻り先は画面ごと（下）
       rows.push([`${name}［${KIND[p]}の追加］`, p, from, to, ['tripPin']]);
     }
+  }
+  // H-X25 5-B（B2b）：持ち方②は、予定・場所の編集にも同じ書き換えを入れる。違うのは、戻り先（R13〜R15）とフォームの key（場所の画面は `entry.id`）だけ：画面ごとの本物の書き方へ替えて入れる。
+  // あわせて、状態の決め・フォームへ渡す旅行の書き換え（M09・M10b・M10c。メモ・リスト・リマインダーの編集には EDITS で入れている）も、この2つの画面へ入れる
+  const EVENT_FALLBACK = "useApplyFlow({ fallback: { pathname: '/proplus/schedule', params: routeTripParams(route) } })";
+  const PLACE_FALLBACK = "useApplyFlow({ fallback: { pathname: '/proplus/map', params: routeTripParams(route) } })";
+  const KEY_ID = { [EVENT_EDIT]: 'id', [PLACE_EDIT]: 'entry.id' };
+  const FALLBACK2 = { [EVENT_EDIT]: [EVENT_FALLBACK, '/proplus/schedule'], [PLACE_EDIT]: [PLACE_FALLBACK, '/proplus/map'] };
+  for (const p of [EVENT_EDIT, PLACE_EDIT]) {
+    const kind = KIND[p];
+    for (const [name, from, to] of PIN2) {
+      if (/^R1[0-5] /.test(name)) continue; // key（R10・R11）・戻り先（R13〜R15）は画面ごと（下）
+      rows.push([`${name}［${kind}の追加］`, p, from, to, ['tripPin']]);
+    }
+    const key = `key={\`\${${KEY_ID[p]} ?? 'new'}:\${settledPin.key}\`}`;
+    rows.push([`R10 フォームの key から経路の引数の鍵を外す［${kind}の追加］`, p, key, `key={${KEY_ID[p]} ?? 'new'}`, ['tripPin']]);
+    rows.push([`R11 フォームの key を使用中の旅行の鍵にする［${kind}の追加］`, p, key, `key={\`\${${KEY_ID[p]} ?? 'new'}:\${activeTripId}\`}`, ['tripPin']]);
+    const [fb, path] = FALLBACK2[p];
+    rows.push([`R13 戻り先から経路の旅行を外す［${kind}］`, p, fb, `useApplyFlow({ fallback: '${path}' })`, ['tripPin']]);
+    rows.push([`R14 戻り先の params を使用中の旅行にする［${kind}］`, p, fb, `useApplyFlow({ fallback: { pathname: '${path}', params: { tripId: String(activeTripId) } } })`, ['tripPin']]);
+    rows.push([`R15 戻り先の params を none の経路から作る［${kind}］`, p, fb, `useApplyFlow({ fallback: { pathname: '${path}', params: routeTripParams(ROUTE_TRIP_NONE) } })`, ['tripPin']]);
+    rows.push([`M09 フォームへ渡す旅行を activeTripId にする［${kind}］`, p, 'tripId={state.tripId}', 'tripId={activeTripId}', ['tripPin']]);
+    rows.push([`M10b 状態の決めへ渡す旅行を activeTripId にする［${kind}］`, p, 'tripId: openedTripId,', 'tripId: activeTripId,', ['tripPin']]);
+    rows.push([`M10c 状態の決めへ渡す旅行を固定した値（openedTripId）以外にする［${kind}］`, p, 'tripId: openedTripId,', 'tripId: 1,', ['tripPin']]);
+    rows.push([`M13/M14 状態の決めへ saveUnknown: false を渡す［${kind}］`, p, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete, saveUnknown: false,', ['stateArg']]);
+    rows.push([`M16 状態の決めへ deleteIncomplete: false を渡す［${kind}］`, p, 'loadStatus, deleteIncomplete,', 'loadStatus, deleteIncomplete: false,', ['stateArg']]);
   }
   rows.push(['R13 戻り先から経路の旅行を外す［リマインダー］', REMINDERS_EDIT, FALLBACK[REMINDERS_EDIT], "useApplyFlow({ fallback: '/proplus/reminders' })", ['tripPin']]);
   rows.push(['R14 戻り先の params を使用中の旅行にする［リマインダー］', REMINDERS_EDIT, FALLBACK[REMINDERS_EDIT], "useApplyFlow({ fallback: { pathname: '/proplus/reminders', params: { tripId: String(activeTripId) } } })", ['tripPin']]);
@@ -522,7 +547,8 @@ function table() {
   // H-X25 5-B：固定の形が変わった（初期値 `() => pinOpenedTripId(null, activeTripId, route)`・固定し直しは `pinnedTripId`）ので、Z13 の入れ替え元・先を新しい形に直した。
   // 意味は同じ（開いた時の旅行の固定を外す書き換えは止まる）。初期値を戻す・route を渡さない書き換えは、EDITS の全画面へ入れる（M17〜M19）
   // H-X25 5-B（B2a）：リスト・リマインダーの編集が持ち方②へ移ったので、Z13 は①のまま残る画面（予定の編集）へ入れる。②の画面は、R4・R5（作り直しを書かない・別の値を覚える）が同じ穴を止める
-  rows.push(['Z13 開いた時の旅行の固定（pinOpenedTripId）を外す', EVENT_EDIT, 'if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);', 'if (openedTripId === null && activeTripId !== null) setOpenedTripId(activeTripId);', ['tripPin']]);
+  // H-X25 5-B（B2b）：予定の編集も②へ移ったので、Z13 は①のまま残る画面（リストを写す画面）へ入れる。入れ替え元の文字は同じ
+  rows.push(['Z13 開いた時の旅行の固定（pinOpenedTripId）を外す', LISTS_COPY, 'if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);', 'if (openedTripId === null && activeTripId !== null) setOpenedTripId(activeTripId);', ['tripPin']]);
   rows.push(['Z14 写す先を activeTripId にする（操作の入力）', LISTS_COPY, 'toTripId: tripId })', 'toTripId: activeTripId })', ['tripPin']]);
   rows.push(['Z15 deleteIncomplete を否定の式で渡す', NOTES, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete: !deleteIncomplete, saveUnknown,', ['stateArg']]);
   rows.push(['Z16 保存の処理の先頭（flow.run の前）で router.back() する', NOTES_EDIT, '    if (!controls.saveEnabled) return;\n', '    if (!controls.saveEnabled) return;\n    router.back();\n', ['handlerRouter', 'saveGuard']]);
@@ -1179,13 +1205,15 @@ test('B1-S3 listPin：規則の個別の例（良い例の土台に1か所ずつ
 });
 
 test('B1-S4 許可リスト（H-X25 5-B）：経路で旅行を開く画面・読むだけの hook は import の許可リストと外へ出る識別子の規則に載り、危険な import を止める', () => {
-  // B2a で、リマインダー・リストの編集と添付の追加・詳細（経路の引数で追加先の旅行を開く画面）を足した
+  // B2a で、リマインダー・リストの編集と添付の追加・詳細（経路の引数で追加先の旅行を開く画面）を足した。B2b で、予定・場所の編集を足した
   assert.deepEqual([...OPENED_TRIP_ALLOW_PATHS].sort(), [
     'src/app/proplus/attachments-add.tsx',
     'src/app/proplus/attachments-detail.tsx',
+    'src/app/proplus/event-edit.tsx',
     'src/app/proplus/lists-edit.tsx',
     'src/app/proplus/notes-edit.tsx',
     'src/app/proplus/notes.tsx',
+    'src/app/proplus/place-edit.tsx',
     'src/app/proplus/reminders-edit.tsx',
     'src/hooks/use-opened-trip.native.ts',
     'src/hooks/use-opened-trip.ts',

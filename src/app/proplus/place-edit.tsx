@@ -12,6 +12,9 @@
  * - 追加は、**開いた時の旅行**（記録の詳細から来た時は、その記録の旅行）へ保存する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）
  * - 一覧（買い物マップ）を経ずに直接開かれた時（記録の詳細から）は、保存・削除の後に買い物マップへ置き換える（`useApplyFlow({ fallback: '/proplus/map' })`）。
  *   買い物マップから開いた時は今までどおり戻る
+ * - H-X25 5-B：入口の引数 `tripId`（新しい場所だけ。記録の詳細から来た時はその記録の旅行）は、**場所を追加する旅行の1つの引数**で、核の `parseRouteTripId` で厳密に読む
+ *   （終了した旅行でもよい。使用中の旅行・「終了」は変えない）。形が違う・消えた旅行は「旅行が見つかりません」（使用中の旅行へも、旅行なしの場所へも落とさない＝D11）。
+ *   使用中と違う旅行へ追加する時は、上に「旅行『…』を開いています」。旅行の行は読むだけ（`useOpenedTrip`）。旅行が無くても場所を追加できるのは、引数が無い時だけ
  */
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
@@ -27,13 +30,16 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
+import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { usePlaceLocation } from '@/hooks/use-place-location';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useTripRecords } from '@/hooks/use-trip-records';
 import { useAppLanguage, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
-import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, pinOpenedTripId, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
-import { ROUTE_TRIP_NONE } from '@/lib/proplus/opened-trip-core';
+import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
+import {
+  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
+} from '@/lib/proplus/opened-trip-core';
 import { buildRemovePlaceOp, buildSavePlaceOp, buildToggleLinkOp } from '@/lib/proplus/places-ops-core';
 import {
   applyPlaceDraftPatch, chosenCoord, coordNoteKey, linkRecordOf, livePlaceById, manualCoordPatch, openPlaceDraft, parsePlaceEntryParams, pickedCoordPatch,
@@ -52,22 +58,28 @@ const KEYBOARD_BAR_ID = 'proplus-place-edit';
 export default function PlaceEditScreen() {
   const t = useT();
   const access = useProPlusAccess();
-  const params = useLocalSearchParams<{ id?: string; lat?: string; lng?: string; linkHistoryId?: string; tripId?: string }>();
+  const params = useLocalSearchParams<{ id?: string; lat?: string; lng?: string; linkHistoryId?: string; tripId?: string | string[] }>();
   const entry = parsePlaceEntryParams(params);
   const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
-  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行
-  // 経路の引数 tripId（H-X25 5-B）は、この画面ではまだ読まない（none＝今まで通り、開いた時の使用中の旅行に固定する）。形は notes-edit.tsx と同じ
-  const route = ROUTE_TRIP_NONE;
-  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));
-  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);
-  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);
+  // 経路の引数 tripId（H-X25 5-B。新しい場所だけ・記録の詳細から来た時はその記録の旅行）：追加の旅行はその旅行が先。形が違えば旅行なし（使用中の旅行へも、旅行なしの場所へも落とさない）。旅行の行は読むだけ
+  const tripParam = entry.tripParam;
+  const route = parseRouteTripId(tripParam);
+  const loadedTrip = useOpenedTrip(route);
+  const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
+  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行。
+  // 固定は経路の引数と組で持ち（`OpenedPin`）、開いたままで経路の引数が変わったら固定を捨てて作り直す（`settleOpenedPin`。案内・題は旅行B・保存先は最初の旅行A、にならない）。
+  // 保存先 `openedTripId` は、毎回この描画の経路の引数から得た値。フォームの `key` にも同じ鍵を使い、未保存の下書きも捨てる。形は notes-edit.tsx と同じ
+  const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));
+  const settledPin = settleOpenedPin(pin, activeTripId, route);
+  if (settledPin !== pin) setPin(settledPin);
+  const openedTripId = settledPin.tripId;
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間は場所が一度「無い」状態になるが、
-  // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す
-  const flow = useApplyFlow({ fallback: '/proplus/map' });
+  // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す。戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる
+  const flow = useApplyFlow({ fallback: { pathname: '/proplus/map', params: routeTripParams(route) } });
   const state = resolvePlaceEdit({
-    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, linkTripId: entry.linkTripId, placeId: entry.id, places: data.places, deleting: flow.deleting,
+    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, placeId: entry.id, places: data.places, deleting: flow.deleting,
   });
 
   switch (state.kind) {
@@ -87,6 +99,13 @@ export default function PlaceEditScreen() {
           <Notice tone="danger">{t(EDIT_WRITE_NOTICE_KEYS[state.notice])}</Notice>
         </ScrollView>
       );
+    case 'tripNotFound':
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>
+        </ScrollView>
+      );
     case 'notFound':
       return (
         <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
@@ -97,7 +116,7 @@ export default function PlaceEditScreen() {
     case 'form':
       return (
         <PlaceEditForm
-          key={entry.id ?? 'new'}
+          key={`${entry.id ?? 'new'}:${settledPin.key}`}
           placeId={entry.id}
           mode={state.mode}
           tripId={state.tripId}
@@ -106,6 +125,7 @@ export default function PlaceEditScreen() {
           linkHistoryId={entry.linkHistoryId}
           editable={state.editable}
           notice={state.notice}
+          banner={opened.banner}
           flow={flow}
         />
       );
@@ -115,7 +135,7 @@ export default function PlaceEditScreen() {
 type FormProps = {
   placeId: string | null;
   mode: 'create' | 'edit';
-  /** このフォームの場所の旅行（追加は記録の旅行 ?? 開いた時の旅行・編集はその場所自身の旅行。旅行の無い場所は null） */
+  /** このフォームの場所の旅行（追加は経路の旅行〈記録の詳細から来た時はその記録の旅行〉?? 開いた時の旅行・編集はその場所自身の旅行。旅行の無い場所は null） */
   tripId: number | null;
   activeTripId: number | null;
   /** 地図で選んだ地点（新しい場所だけ） */
@@ -124,10 +144,12 @@ type FormProps = {
   linkHistoryId: number | null;
   editable: boolean;
   notice: EditWriteNotice | null;
+  /** 経路で開いた旅行の案内（追加の時だけ出す。編集は、その場所自身の旅行の案内〈`editOtherTripNotice`〉） */
+  banner: OpenedTripBanner;
   flow: ApplyFlow;
 };
 
-function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistoryId, editable, notice, flow }: FormProps) {
+function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistoryId, editable, notice, banner, flow }: FormProps) {
   const t = useT();
   const language = useAppLanguage();
   const access = useProPlusAccess();
@@ -151,6 +173,8 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   const otherTrip = editOtherTripNotice({
     formTripId: mode === 'edit' ? tripId : null, activeTripId, trips: useAllTripNames(mode === 'edit' && tripId !== null && tripId !== activeTripId).trips,
   });
+  // 経路で旅行を開いた追加の画面（記録の詳細から来た時を含む）は、上の案内（「旅行『…』を開いています」）を出す。編集は上の案内（その場所自身の旅行）
+  const openedBanner = mode === 'create' ? openedTripBannerMessage(banner) : null;
 
   // 地図：今の座標（入力の文字列から読めた時だけ）と、同じ旅行のほかの場所（位置の目安）
   const chosen = chosenCoord(draft);
@@ -205,6 +229,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
       keyboardDismissMode="interactive">
       <AccessNotice access={access} />
       {notice !== null && <Notice tone="danger">{t(EDIT_WRITE_NOTICE_KEYS[notice])}</Notice>}
+      {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
       {otherTrip !== null && (
         <Notice>{otherTrip.name !== null ? t('proplus.place.edit.otherTrip', { name: otherTrip.name }) : t('proplus.place.edit.otherTripUnknown')}</Notice>
       )}

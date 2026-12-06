@@ -42,15 +42,18 @@ function withPlaces() {
 
 // ─── 入口の引数 ─────────────────────────────────────────────────────────────────────
 
-test('入口の引数：新しい場所だけ座標・記録・旅行を読む（昔の式と同じ）。id がある時は全部無視', () => {
-  /** 昔の画面の式（そのまま写した式） */
+test('入口の引数：新しい場所だけ座標・記録・旅行の引数を読む（昔の式と同じ）。id がある時は全部無視', () => {
+  /**
+   * 昔の画面の式（そのまま写した式）。H-X25 5-B（B2b）：旅行の引数は、以前は `linkTripId`（ここで `/^\d+$/` で数にした値）だった。いまは**読む前の値**（`tripParam`）を返し、
+   * 厳密な読み（`parseRouteTripId`）は画面が行う。「新しい場所だけ・id がある時は無視」は同じ。数への読み方の変更（D11）は `b2b-opened-trip-edit.test.mjs` が表で固定する
+   */
   const old = (params) => {
     const id = params.id;
     return {
       id: id ?? null,
       picked: id ? null : Nav.parsePickedCoord(params.lat, params.lng),
       linkHistoryId: !id && params.linkHistoryId != null && /^\d+$/.test(params.linkHistoryId) ? Number(params.linkHistoryId) : null,
-      linkTripId: !id && params.tripId != null && /^\d+$/.test(params.tripId) ? Number(params.tripId) : null,
+      tripParam: !id && params.tripId != null ? params.tripId : undefined,
     };
   };
   const ids = [undefined, 'pl1', ''];
@@ -72,10 +75,12 @@ test('編集の状態：権利4 × 読み込み6 × 削除の途中 × 保存の
   const owner = { pl1: 1, pl7: 7, plN: null };
   let n = 0;
   for (const access of ACCESS) for (const loadStatus of LOADS) for (const deleteIncomplete of [false, true]) for (const saveUnknown of [false, true])
-    for (const placeId of [null, 'pl1', 'pl7', 'plN', 'dead', 'gone']) for (const tripId of [null, 1]) for (const linkTripId of [null, 4]) for (const deleting of [false, true]) {
+    for (const placeId of [null, 'pl1', 'pl7', 'plN', 'dead', 'gone']) for (const tripId of [null, 1, 4]) for (const openedGate of [undefined, 'ready']) for (const deleting of [false, true]) {
+      // H-X25 5-B（B2b）：以前の「記録の旅行（linkTripId）が先」は、画面が経路の旅行を `tripId`（固定した旅行）として渡す形に1つにまとめた（旅行 4 が以前の linkTripId = 4）。
+      // `openedGate` が無い・`ready` の間は今まで通り（`loading`・`missing` は b2b-opened-trip-edit.test.mjs が表で固定する）
       n++;
-      const got = S.resolvePlaceEdit({ access, loadStatus, deleteIncomplete, saveUnknown, tripId, linkTripId, placeId, places: s.places, deleting });
-      const label = `${access}/${loadStatus.status}${loadStatus.reason ?? ''}/${deleteIncomplete}/${saveUnknown}/${placeId}/${tripId}/${linkTripId}/${deleting}`;
+      const got = S.resolvePlaceEdit({ access, loadStatus, deleteIncomplete, saveUnknown, tripId, openedGate, placeId, places: s.places, deleting });
+      const label = `${access}/${loadStatus.status}${loadStatus.reason ?? ''}/${deleteIncomplete}/${saveUnknown}/${placeId}/${tripId}/${openedGate}/${deleting}`;
       let want;
       const canWrite = access === 'full' && (loadStatus.status === 'ok' || loadStatus.status === 'empty');
       if (access === 'hidden') want = { kind: 'hidden' };
@@ -86,29 +91,29 @@ test('編集の状態：権利4 × 読み込み6 × 削除の途中 × 保存の
       else if (placeId === null) {
         if (!canWrite) want = { kind: 'denied' };
         else if (saveUnknown) want = { kind: 'writeBlocked', notice: 'saveUnknown' };
-        else want = { kind: 'form', mode: 'create', tripId: linkTripId ?? tripId, editable: true, notice: null }; // 旅行が無くても追加できる（昔と同じ）
+        else want = { kind: 'form', mode: 'create', tripId, editable: true, notice: null }; // 旅行が無くても追加できる（昔と同じ）
       } else if (owner[placeId] !== undefined || (placeId === 'dead' && deleting)) {
         want = { kind: 'form', mode: 'edit', tripId: placeId === 'dead' ? 1 : owner[placeId], editable: canWrite && !saveUnknown, notice: canWrite && saveUnknown ? 'saveUnknown' : null };
       } else want = { kind: 'notFound' };
       assert.deepEqual(got, want, label);
     }
-  assert.equal(n, 4 * 6 * 2 * 2 * 6 * 2 * 2 * 2);
+  assert.equal(n, 4 * 6 * 2 * 2 * 6 * 3 * 2 * 2);
 });
 
 test('消えた id は notFound（空の追加フォームにならない）。旅行が無い時の追加は noTrip で止めない（旅行を持たない場所を登録できる：昔と同じ）', () => {
   const s = withPlaces();
   for (const access of ACCESS) for (const loadStatus of LOADS) for (const placeId of ['gone', 'dead', '']) {
-    const r = S.resolvePlaceEdit({ access, loadStatus, deleteIncomplete: false, saveUnknown: false, tripId: 1, linkTripId: null, placeId, places: s.places, deleting: false });
+    const r = S.resolvePlaceEdit({ access, loadStatus, deleteIncomplete: false, saveUnknown: false, tripId: 1, placeId, places: s.places, deleting: false });
     assert.notEqual(r.kind === 'form' ? r.mode : null, 'create', `${access}/${loadStatus.status}/${placeId}`);
     if (access !== 'hidden' && access !== 'upsell' && loadStatus.status !== 'loading' && loadStatus.status !== 'blocked') assert.equal(r.kind, 'notFound', `${access}/${loadStatus.status}/${placeId}`);
   }
-  const create = S.resolvePlaceEdit({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, tripId: null, linkTripId: null, placeId: null, places: s.places, deleting: false });
+  const create = S.resolvePlaceEdit({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, tripId: null, placeId: null, places: s.places, deleting: false });
   assert.deepEqual(create, { kind: 'form', mode: 'create', tripId: null, editable: true, notice: null });
 });
 
 test('他の旅行の場所は、その場所自身の旅行で開く（使用中の旅行と違えば案内）。旅行を持たない場所は案内しない', () => {
   const s = withPlaces();
-  const open = (placeId, tripId) => S.resolvePlaceEdit({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, tripId, linkTripId: null, placeId, places: s.places, deleting: false });
+  const open = (placeId, tripId) => S.resolvePlaceEdit({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, tripId, placeId, places: s.places, deleting: false });
   assert.equal(open('pl7', 1).tripId, 7);
   assert.equal(open('pl7', null).tripId, 7);
   assert.equal(open('plN', 1).tripId, null, '旅行の無い場所を使用中の旅行へ付け替えない');
@@ -395,7 +400,7 @@ test('engine：開いた後に消えた場所の更新・削除・紐付けは�
   assert.equal(await h.run(O.buildToggleLinkOp({ placeId: 'pl1', historyId: 2, linkedIds: new Set() })), 'failed');
   assert.ok(!h.log.includes('back'));
   assert.deepEqual(savedPlaces(env), before);
-  assert.equal(S.resolvePlaceEdit({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, tripId: 1, linkTripId: null, placeId: 'pl1', places: engine.getState().data.places, deleting: false }).kind, 'notFound');
+  assert.equal(S.resolvePlaceEdit({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, tripId: 1, placeId: 'pl1', places: engine.getState().data.places, deleting: false }).kind, 'notFound');
 });
 
 test('engine：削除に失敗したら deleting が戻り、場所は残る', async () => {
@@ -466,7 +471,9 @@ test('辞書：場所の画面が使う新しいキー（見つかりません�
 
 test('静的：場所の画面は流れの型に乗る（useApplyFlow・戻り先は地図・追加は旅行の確かめ・削除は intent・保存の入口の確かめ・座標の toFixed は許可表の1行のまま）', () => {
   const code = stripComments(read('../../app/proplus/place-edit.tsx'));
-  assert.ok(code.includes("useApplyFlow({ fallback: '/proplus/map' })"));
+  // H-X25 5-B（B2b）：戻り先も経路の旅行を持つ形になった。旧い期待（`useApplyFlow({ fallback: '/proplus/map' })`）は、経路の旅行が無ければ params が無い（= 今まで通り '/proplus/map'）ので、
+  // 新しい形（`{ pathname: '/proplus/map', params: routeTripParams(route) }`）へ直した。意味は同じ：履歴の無い入口からの保存・削除は買い物マップへ置き換える
+  assert.ok(code.includes("useApplyFlow({ fallback: { pathname: '/proplus/map', params: routeTripParams(route) } })"));
   assert.ok(code.includes("{ leaveOnSuccess: true, intent: 'delete' }"));
   assert.ok(/function save\(\) \{\s*if \(!controls\.saveEnabled\) return;\s*flow\.run\(buildSavePlaceOp/.test(code));
   assert.ok(code.includes("{ leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null }"), '追加は開いた時の旅行の確かめ');
@@ -483,20 +490,24 @@ test('静的：場所の画面は流れの型に乗る（useApplyFlow・戻り�
   assert.ok(code.includes("t('proplus.place.edit.otherTrip', { name: otherTrip.name })") && code.includes("t('proplus.place.edit.otherTripUnknown')"));
   assert.ok(code.includes("formTripId: mode === 'edit' ? tripId : null"), '追加の画面は他の旅行の案内を出さない（記録の旅行で開くのは正規の入口）');
   // 追加は開いた時の旅行に固定する（使用中の旅行が後で変わっても動かない）
-  // H-X25 5-B：固定の書き方を、初期値 `useState(() => pinOpenedTripId(null, activeTripId, route))`・固定し直し `pinnedTripId` の形に直した（意味は同じ：使用中の旅行が後で変わっても動かない）
-  assert.ok(code.includes('const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);') && code.includes('setOpenedTripId(pinnedTripId)'));
-  assert.ok(code.includes('tripId: openedTripId') && code.includes('linkTripId: entry.linkTripId'));
+  // H-X25 5-B（B2b）：固定は経路の引数と組で持つ形（`settleOpenedPin`）になった。旧い期待（`pinnedTripId`・`setOpenedTripId`・`linkTripId: entry.linkTripId`）は、
+  // 固定し直しの形が変わり、記録の旅行（linkTripId）を経路の旅行（同じ引数 `tripId`）に1つにまとめたので、新しい形へ直した。意味は同じ：追加は開いた時の旅行へ保存する（経路の旅行・記録の旅行が先）
+  assert.ok(code.includes('const settledPin = settleOpenedPin(pin, activeTripId, route);') && code.includes('if (settledPin !== pin) setPin(settledPin);'));
+  assert.ok(code.includes('const openedTripId = settledPin.tripId;') && code.includes('tripId: openedTripId, openedGate: opened.gate'));
+  assert.equal(/linkTripId|setOpenedTripId|pinnedTripId/.test(code), false, '記録の旅行は経路の旅行に1つにまとめた・旧い固定の形を持たない');
   assert.ok(/onLongPress=\{controls\.fieldsEditable \? pickOnMap : undefined\}/.test(code));
   assert.equal(/tripId: activeTrip/.test(code), false);
 });
 
 test('戻り先（検品 P9）：画面が useApplyFlow へ渡す fallback を読み取り、その値で流れを動かす。履歴の無い入口（記録の詳細）からの保存・削除は買い物マップへ置き換える（Pro+ のホームではない）', async () => {
   const code = stripComments(read('../../app/proplus/place-edit.tsx'));
-  const found = [...code.matchAll(/useApplyFlow\(\{ fallback: '([^']*)' \}\)/g)].map((m) => m[1]);
+  // H-X25 5-B（B2b）：戻り先は `{ pathname, params: routeTripParams(route) }` の形になった。経路の旅行が無ければ params は無い（= 今まで通りの行き先）。読み取る式を新しい形へ直した
+  const found = [...code.matchAll(/useApplyFlow\(\{ fallback: \{ pathname: '([^']*)', params: routeTripParams\(route\) \} \}\)/g)].map((m) => m[1]);
   assert.deepEqual(found, ['/proplus/map'], '画面が渡す戻り先は1つだけ・買い物マップ');
   for (const [name, op, opts] of [['保存', saveOp(), { leaveOnSuccess: true }], ['削除', O.buildRemovePlaceOp('pl1'), { leaveOnSuccess: true, intent: 'delete' }]]) {
     const { engine } = await ready('full');
-    const h = flowHarness(engine, { getStackIndex: () => 0, getFallback: () => found[0] });
+    // 経路の旅行が無い入口（記録の詳細は旅行の引数を持つが、ここは引数なしの形）：行き先は `{ pathname, params: undefined }`。置き換えの記録は pathname を見る
+    const h = flowHarness(engine, { getStackIndex: () => 0, getFallback: () => ({ pathname: found[0], params: undefined }), replace: (to) => h.log.push(`replace:${to.pathname}`) });
     assert.equal(await h.run(op, opts), 'leave', name);
     assert.deepEqual(h.log.filter((x) => x.startsWith('replace:') || x === 'back'), ['replace:/proplus/map'], `${name}: 先頭の画面では買い物マップへ置き換え（戻らない）`);
   }
@@ -506,7 +517,7 @@ test('記録の紐付けの付け外し（検品 P8）：閲覧のみ・保存�
   const s = withPlaces();
   let trues = 0;
   for (const access of ACCESS) for (const loadStatus of LOADS) for (const saveUnknown of [false, true]) for (const placeId of ['pl1', 'pl7', null]) {
-    const st = S.resolvePlaceEdit({ access, loadStatus, deleteIncomplete: false, saveUnknown, tripId: 1, linkTripId: null, placeId, places: s.places, deleting: false });
+    const st = S.resolvePlaceEdit({ access, loadStatus, deleteIncomplete: false, saveUnknown, tripId: 1, placeId, places: s.places, deleting: false });
     if (st.kind !== 'form') continue;
     const controls = S.placeFormControls({ mode: st.mode, editable: st.editable, busy: false });
     const canWrite = access === 'full' && (loadStatus.status === 'ok' || loadStatus.status === 'empty');

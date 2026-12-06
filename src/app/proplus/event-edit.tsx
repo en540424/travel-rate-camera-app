@@ -10,6 +10,9 @@
  * - カレンダーから直接「予定を追加」した時（この Stack の最初の画面）は、保存した予定が見える一覧へ置き換える（一覧から戻るとカレンダー）。
  *   一覧から開いた時は一覧へ戻る（`useApplyFlow({ fallback: '/proplus/schedule' })`）
  * - 旅行の期間の外の警告は、保存と同じ検査で保存の前に求め、保存を始めた時に出す（`eventSaveWarnings`）
+ * - H-X25 5-B：経路の引数 `tripId` があれば、追加はその旅行（終了した旅行でもよい。使用中の旅行・「終了」は変えない）。形が違う・消えた旅行は「旅行が見つかりません」
+ *   （使用中の旅行へ落とさない）。使用中と違う旅行へ追加する時は、上に「旅行『…』を開いています」。旅行の行は読むだけ（`useOpenedTrip`）。
+ *   新しい予定の既定の日・旅行の期間の外の警告・地図の導線は、**フォームの旅行**（開いている旅行）から出す（使用中の旅行ではなく）。タイムゾーンの既定は、その旅行の最後の予定 → 端末
  */
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -26,17 +29,20 @@ import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useEventCalendar } from '@/hooks/use-event-calendar';
+import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
-import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, pinOpenedTripId, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
+import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
 import { buildRemoveEventOp, buildSaveEventOp } from '@/lib/proplus/events-ops-core';
 import {
-  applyEventDraftPatch, calendarAlertFor, duplicateParams, eventCalendarRequest, eventDuplicate, eventFormControls, eventLastTz, eventPlaceChoices,
+  applyEventDraftPatch, calendarAlertFor, duplicateParams, eventCalendarRequest, eventDuplicate, eventFormControls, eventFormTrip, eventLastTz, eventPlaceChoices,
   eventSaveWarnings, eventTripRange, GOOGLE_CALENDAR_FAILED_KEY, liveEventById, openEventDraft, resolveEventEdit, todayLocalDate,
   type EventDraft,
 } from '@/lib/proplus/events-screen-core';
-import { ROUTE_TRIP_NONE } from '@/lib/proplus/opened-trip-core';
+import {
+  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner, type OpenedTripLoad,
+} from '@/lib/proplus/opened-trip-core';
 import { placeMapHref } from '@/lib/proplus/schedule-nav-core';
 import { createTapGate, internalHref } from '@/lib/proplus/screen-flow-core';
 import { EVENT_KIND_KEYS, EVENT_KINDS } from '@/lib/proplus/trip-events-core';
@@ -48,22 +54,27 @@ const KEYBOARD_BAR_ID = 'proplus-event-edit';
 export default function EventEditScreen() {
   const t = useT();
   const access = useProPlusAccess();
-  // date：カレンダーで選んだ日から「予定を追加」した時の日付（新しい予定だけ・YYYY-MM-DD の形の時だけ使う）
-  const { id, date: dateParam } = useLocalSearchParams<{ id?: string; date?: string }>();
+  // date：カレンダーで選んだ日から「予定を追加」した時の日付（新しい予定だけ・YYYY-MM-DD の形の時だけ使う）。tripId：追加する旅行（H-X25 5-B）
+  const { id, date: dateParam, tripId: tripParam } = useLocalSearchParams<{ id?: string; date?: string; tripId?: string | string[] }>();
   const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
-  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行
-  // 経路の引数 tripId（H-X25 5-B）は、この画面ではまだ読まない（none＝今まで通り、開いた時の使用中の旅行に固定する）。形は notes-edit.tsx と同じ
-  const route = ROUTE_TRIP_NONE;
-  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));
-  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);
-  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);
+  // 経路の引数 tripId（H-X25 5-B）：追加の旅行はその旅行が先。形が違えば旅行なし（使用中の旅行へ落とさない）。旅行の行は読むだけ
+  const route = parseRouteTripId(tripParam);
+  const loadedTrip = useOpenedTrip(route);
+  const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
+  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行。
+  // 固定は経路の引数と組で持ち（`OpenedPin`）、開いたままで経路の引数が変わったら固定を捨てて作り直す（`settleOpenedPin`。案内・題は旅行B・保存先は最初の旅行A、にならない）。
+  // 保存先 `openedTripId` は、毎回この描画の経路の引数から得た値。フォームの `key` にも同じ鍵を使い、未保存の下書きも捨てる。形は notes-edit.tsx と同じ
+  const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));
+  const settledPin = settleOpenedPin(pin, activeTripId, route);
+  if (settledPin !== pin) setPin(settledPin);
+  const openedTripId = settledPin.tripId;
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間は予定が一度「無い」状態になるが、
-  // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す
-  const flow = useApplyFlow({ fallback: '/proplus/schedule' });
+  // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す。戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる
+  const flow = useApplyFlow({ fallback: { pathname: '/proplus/schedule', params: routeTripParams(route) } });
   const state = resolveEventEdit({
-    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, eventId: id ?? null, events: data.events, deleting: flow.deleting,
+    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, eventId: id ?? null, events: data.events, deleting: flow.deleting,
   });
 
   switch (state.kind) {
@@ -89,6 +100,13 @@ export default function EventEditScreen() {
           <NoTripGuide />
         </View>
       );
+    case 'tripNotFound':
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>
+        </ScrollView>
+      );
     case 'notFound':
       return (
         <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
@@ -99,14 +117,17 @@ export default function EventEditScreen() {
     case 'form':
       return (
         <EventEditForm
-          key={id ?? 'new'}
+          key={`${id ?? 'new'}:${settledPin.key}`}
           eventId={id ?? null}
           mode={state.mode}
           tripId={state.tripId}
           activeTripId={activeTripId}
+          openedTripId={openedTripId}
           dateParam={dateParam}
           editable={state.editable}
           notice={state.notice}
+          banner={opened.banner}
+          openedLoad={loadedTrip}
           flow={flow}
         />
       );
@@ -119,13 +140,19 @@ type FormProps = {
   /** このフォームの予定の旅行（追加は開いた時の旅行・編集はその予定自身の旅行） */
   tripId: number;
   activeTripId: number | null;
+  /** 開いた時に固定した旅行（経路の旅行が先。地図の導線が、どの旅行の場所を選ぶかに使う）。追加ならフォームの旅行と同じ */
+  openedTripId: number | null;
   dateParam: string | undefined;
   editable: boolean;
   notice: EditWriteNotice | null;
+  /** 経路で開いた旅行の案内（追加の時だけ出す。編集は、その予定自身の旅行の案内〈`editOtherTripNotice`〉） */
+  banner: OpenedTripBanner;
+  /** 経路で開いた旅行の行の読み込み（フォームの旅行の行を作るのに使う。追加の時は、親が読み終えてから（gate が ready）フォームを出す） */
+  openedLoad: OpenedTripLoad;
   flow: ApplyFlow;
 };
 
-function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editable, notice, flow }: FormProps) {
+function EventEditForm({ eventId, mode, tripId, activeTripId, openedTripId, dateParam, editable, notice, banner, openedLoad, flow }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
@@ -134,21 +161,25 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
   // 警告の案内は、押しが続けて来ても（再描画の前の2回目）1回だけ出す（保存そのものの二重の押下は flow の門が止める）
   const warnGate = useRef(createTapGate(Date.now));
 
+  // フォームの旅行の行（追加は開いている旅行・編集はその予定自身の旅行。使用中の旅行とは限らない）。新しい予定の既定の日・旅行の期間の外の警告は、この行から出す
+  const formTrip = eventFormTrip({ formTripId: tripId, activeTrip, loaded: openedLoad });
   // 開いた時の値。以後、予定の有無には依らない（削除の保存の間に一度「無い」になる）
   const [draft, setDraft] = useState<EventDraft>(() => openEventDraft({
-    event: liveEventById(data.events, eventId), dateParam, activeTrip, lastTz: eventLastTz(data.events, tripId), deviceTz: deviceTimeZone(), today: todayLocalDate(new Date()),
+    event: liveEventById(data.events, eventId), dateParam, formTrip, lastTz: eventLastTz(data.events, tripId), deviceTz: deviceTimeZone(), today: todayLocalDate(new Date()),
   }));
   const controls = eventFormControls({ mode, editable, busy: flow.busy, draft });
   const set = (patch: Partial<EventDraft>) => setDraft((d) => applyEventDraftPatch(d, patch, controls.fieldsEditable));
   const places = eventPlaceChoices(data.places, tripId, draft.placeId);
-  // 選んだ場所を地図で開く導線（座標のある・今の旅行の場所だけ。行き先は core が組む）
-  const mapHref = placeMapHref(draft.placeId, data.places, activeTripId);
+  // 選んだ場所を地図で開く導線（座標のある・開いている旅行の場所だけ。開いている旅行が使用中と違う時は行き先に tripId を足す。行き先は core が組む）
+  const mapHref = placeMapHref(draft.placeId, data.places, openedTripId, activeTripId);
   const deviceTz = deviceTimeZone();
   const lastTz = eventLastTz(data.events, tripId);
-  // 旅行の期間の警告は、予定の旅行が使用中の旅行と同じ時だけ出す（別の旅行の期間で判定しない）
-  const tripRange = eventTripRange({ formTripId: tripId, activeTrip });
+  // 旅行の期間の警告は、フォームの旅行の行があり、予定の旅行と同じ時だけ出す（別の旅行の期間で判定しない。経路が無く使用中と違う旅行の予定を id で開いた時は、行が無く出さない：今まで通り）
+  const tripRange = eventTripRange({ formTripId: tripId, activeTrip: formTrip });
   // 他の旅行の予定を開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
   const otherTrip = editOtherTripNotice({ formTripId: tripId, activeTripId, trips: useAllTripNames(tripId !== activeTripId).trips });
+  // 経路で旅行を開いた追加の画面は、上の案内（「旅行『…』を開いています」）を出す。同じ内容の他の旅行の案内は二重に出さない
+  const openedBanner = mode === 'create' ? openedTripBannerMessage(banner) : null;
 
   function commit() {
     if (!controls.saveEnabled) return;
@@ -210,7 +241,8 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       keyboardDismissMode="interactive">
       <AccessNotice access={access} />
       {notice !== null && <Notice tone="danger">{t(EDIT_WRITE_NOTICE_KEYS[notice])}</Notice>}
-      {otherTrip !== null && (
+      {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
+      {otherTrip !== null && openedBanner === null && (
         <Notice>{otherTrip.name !== null ? t('proplus.event.edit.otherTrip', { name: otherTrip.name }) : t('proplus.event.edit.otherTripUnknown')}</Notice>
       )}
       <FormInput label={t('proplus.event.title.label')} value={draft.title} onChangeText={(v) => set({ title: v })} editable={controls.fieldsEditable} placeholder={t('proplus.event.title.placeholder')} maxLength={80} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />

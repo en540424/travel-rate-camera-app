@@ -9,10 +9,16 @@
  * （`places-screen-core.test.mjs` が、昔の式を写して同じ結果になることを確かめる）。
  *
  * **旅行が無くても場所は追加できる**（今までと同じ。`Place.tripId` は null を許す）。予定・メモと違い、旅行を選ぶ案内（`noTrip`）で止めない
+ *
+ * H-X25 5-B（B2b）：入口の引数 `tripId`（新しい場所だけ）は、**「その場所を追加する旅行」の1つの引数**（記録の詳細から来た時はその記録の旅行・開いている旅行の一覧から来た時はその旅行）。
+ * 画面が `parseRouteTripId`（核）で厳密に読み、追加の旅行は 経路の旅行 → 無ければ開いた時の旅行（`pinOpenedTripId`）。以前の `linkTripId`（`/^\d+$/` で読む別の引数）は、この経路の旅行と**同じ引数**なので1つにまとめた。
+ * **今までと変わるのは1点（D11）**：形が違う `tripId`（`0`・`012`・11桁以上・`1.5`・`abc`・空・配列）は、以前は使用中の旅行へ落ちて（または存在しない旅行 id のまま）保存を始めたが、
+ * いまは「旅行が見つかりません」（`tripNotFound`）で止める。旅行を持たない場所は、引数が無い時にだけ作れる（形が違う引数で黙って旅行なしの場所を作らない）
  */
 import type { MapPin } from '@/components/proplus/map-canvas.types';
 
 import { resolveEditGate, type EditWriteNotice } from './edit-screen-common-core';
+import type { OpenedTripGate } from './opened-trip-core';
 import { hasCoordinate, type CoordSource, type Place, type PlaceInput, type RecordPlaceLink } from './places-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import { coordText, parsePickedCoord } from './proplus-nav-core';
@@ -28,19 +34,22 @@ export type PlaceEntryParams = {
   picked: { lat: number; lng: number } | null;
   /** 場所を紐付ける記録（記録の詳細の「場所を登録」から）。新しい場所だけ */
   linkHistoryId: number | null;
-  /** その記録の旅行（使用中の旅行と違うことがある）。新しい場所だけ */
-  linkTripId: number | null;
+  /**
+   * 場所を追加する旅行の経路の引数 `tripId`（**読む前の値**。使用中の旅行と違うことがある）。新しい場所だけ（既存の場所は `undefined`＝引数が無い扱い）。
+   * 画面が `parseRouteTripId` で厳密に読む（形が違えば旅行なし。使用中の旅行へ落とさない）。以前の `linkTripId`（`/^\d+$/`）の後継（B2b・D11）
+   */
+  tripParam: string | string[] | undefined;
 };
 
-/** URL の引数を読む。**新しい場所だけ**：地図で選んだ地点・紐付ける記録・その記録の旅行（既存の場所の座標・旅行は上書きしない） */
-export function parsePlaceEntryParams(params: { id?: string; lat?: string; lng?: string; linkHistoryId?: string; tripId?: string }): PlaceEntryParams {
+/** URL の引数を読む。**新しい場所だけ**：地図で選んだ地点・紐付ける記録・追加する旅行の引数（既存の場所の座標・旅行は上書きしない） */
+export function parsePlaceEntryParams(params: { id?: string; lat?: string; lng?: string; linkHistoryId?: string; tripId?: string | string[] }): PlaceEntryParams {
   const id = params.id ?? null;
   const isNew = !id;
   return {
     id,
     picked: isNew ? parsePickedCoord(params.lat, params.lng) : null,
     linkHistoryId: isNew && params.linkHistoryId != null && /^\d+$/.test(params.linkHistoryId) ? Number(params.linkHistoryId) : null,
-    linkTripId: isNew && params.tripId != null && /^\d+$/.test(params.tripId) ? Number(params.tripId) : null,
+    tripParam: isNew ? params.tripId ?? undefined : undefined,
   };
 }
 
@@ -50,11 +59,13 @@ export type PlaceEditState =
   | { kind: 'hidden' } | { kind: 'loading' } | { kind: 'blocked'; reason: ProPlusBlockedReason } | { kind: 'upsell' }
   /** `id` を渡した時に場所が無い（削除された・別の端末で消えた）。空の追加フォームにしない */
   | { kind: 'notFound' }
+  /** 追加の旅行（経路の引数 `tripId` で開いた旅行）が見つからない（形が違う・消えた・読めない。H-X25 5-B）。旅行なしの追加フォームにしない・使用中の旅行へ落とさない */
+  | { kind: 'tripNotFound' }
   /** 見るだけの利用者が追加の画面を直接開いた（ディープリンク）。フォームを出さず、閲覧のみの案内だけ */
   | { kind: 'denied' }
   /** 書ける人が追加の画面を開いたが、保存の結果が分からない間は書き込みが止まっている。入力欄の無い空のフォームを出さず、理由の案内だけ */
   | { kind: 'writeBlocked'; notice: EditWriteNotice }
-  /** `tripId`：追加は（記録の旅行 ?? 開いた時の旅行。旅行が無ければ null）・編集はその場所自身の旅行（旅行を持たない場所は null） */
+  /** `tripId`：追加は（経路の旅行 ?? 開いた時の旅行。旅行が無ければ null）・編集はその場所自身の旅行（旅行を持たない場所は null） */
   | { kind: 'form'; mode: 'create' | 'edit'; tripId: number | null; editable: boolean; notice: EditWriteNotice | null };
 
 export type PlaceEditInput = {
@@ -62,10 +73,14 @@ export type PlaceEditInput = {
   loadStatus: ProPlusLoadStatus;
   deleteIncomplete: boolean;
   saveUnknown: boolean;
-  /** 開いた時に固定した旅行（`pinOpenedTripId` の結果。使用中の旅行を直接渡さない） */
+  /** 開いた時に固定した旅行（`settleOpenedPin` の結果。経路の旅行〈記録の詳細から来た時はその記録の旅行〉が先・使用中の旅行を直接渡さない） */
   tripId: number | null;
-  /** 記録の詳細から来た時の、その記録の旅行（`PlaceEntryParams.linkTripId`）。あれば開いた時の旅行より優先する */
-  linkTripId: number | null;
+  /**
+   * 経路で開いた追加先の旅行の行を読み終えたか（H-X25 5-B。`openedTripView().gate`）。**追加の時だけ**見る（編集はその場所自身の旅行を使う）。
+   * 場所は旅行なし（null）でも作れるので、形が違う・見つからない旅行を `noTrip` 扱いで通すと、旅行を持たない場所が黙って作られる。**型は必須**（画面が渡し忘れない）。
+   * 値が無い（試験など）時は `ready` と同じ（経路で旅行を開いていない：今まで通り）
+   */
+  openedGate: OpenedTripGate;
   placeId: string | null;
   places: readonly Place[];
   /** この場所の削除を保存している最中（削除済みの行も同じ場所として扱い、フォームを保つ） */
@@ -78,7 +93,10 @@ export function resolvePlaceEdit(i: PlaceEditInput): PlaceEditState {
   if (i.placeId === null) {
     if (!gate.canWrite) return { kind: 'denied' };
     if (gate.notice !== null) return { kind: 'writeBlocked', notice: gate.notice };
-    return { kind: 'form', mode: 'create', tripId: i.linkTripId ?? i.tripId, editable: true, notice: null };
+    // 経路で開いた旅行の行を読んでいる間・見つからない旅行（形が違う引数を含む）は、旅行なしの追加フォームより先（旅行なしでも作れる場所が、黙って旅行なしで作られない）
+    if (i.openedGate === 'loading') return { kind: 'loading' };
+    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };
+    return { kind: 'form', mode: 'create', tripId: i.tripId, editable: true, notice: null };
   }
   const cur = i.places.find((p) => p.id === i.placeId && (isLive(p) || i.deleting));
   if (!cur) return { kind: 'notFound' };

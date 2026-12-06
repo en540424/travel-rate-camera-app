@@ -99,9 +99,8 @@ export const FROZEN_HOOK_BODIES = {
     "import { useSQLiteContext } from 'expo-sqlite';",
     "import { useEffect, useState } from 'react';",
     "import { getTripById } from '@/db/queries/trips';",
-    "import { resolveOpenedTripLoad, routeTripToRead, type OpenedTripLoad, type OpenedTripResult, type RouteTripId } from '@/lib/proplus/opened-trip-core';",
-    "import { tripNameRowOfDb } from '@/lib/proplus/trip-names-core';",
-    "export function useOpenedTrip(route: RouteTripId): OpenedTripLoad { const db = useSQLiteContext(); const id = routeTripToRead(route); const [result, setResult] = useState<OpenedTripResult | null>(null); useEffect(() => { if (id === null) return; let alive = true; getTripById(db, id) .then((row) => alive && setResult({ id, status: 'ready', trip: row ? tripNameRowOfDb(row) : null })) .catch(() => alive && setResult({ id, status: 'failed', trip: null })); return () => { alive = false; }; }, [db, id]); return resolveOpenedTripLoad({ id, result }); }",
+    "import { openedTripRowOfDb, resolveOpenedTripLoad, routeTripToRead, type OpenedTripLoad, type OpenedTripResult, type RouteTripId } from '@/lib/proplus/opened-trip-core';",
+    "export function useOpenedTrip(route: RouteTripId): OpenedTripLoad { const db = useSQLiteContext(); const id = routeTripToRead(route); const [result, setResult] = useState<OpenedTripResult | null>(null); useEffect(() => { if (id === null) return; let alive = true; getTripById(db, id) .then((row) => alive && setResult({ id, status: 'ready', trip: row ? openedTripRowOfDb(row) : null })) .catch(() => alive && setResult({ id, status: 'failed', trip: null })); return () => { alive = false; }; }, [db, id]); return resolveOpenedTripLoad({ id, result }); }",
   ],
   "src/hooks/use-opened-trip.ts": [
     "import { useMemo } from 'react';",
