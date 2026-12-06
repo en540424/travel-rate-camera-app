@@ -255,9 +255,10 @@ export function buildScheduleView(args: {
   const target = parseEventParam(args.rawEvent, args.events, args.tripId);
   const eventDay = target ? target.startsLocal.slice(0, 10) : null;
   const eventDays = args.days.map((d) => d.date);
-  const initial = initialSelection({ dayList, eventDay, dateParam: parseDateParam(args.rawDate), today: args.today, eventDays: args.days.map((d) => d.date) });
+  const dateParam = parseDateParam(args.rawDate);
+  const initial = initialSelection({ dayList, eventDay, dateParam, today: args.today, eventDays });
   // 外から来る値だけで決まる日（決まらなければ「すべて」の値が返るが、`today` が null なので今日は混ざらない）。これが day の時は、自動の選びより優先する
-  const fromParams = initialSelection({ dayList, eventDay, dateParam: parseDateParam(args.rawDate), today: null, eventDays: [] }).kind === 'day';
+  const fromParams = initialSelection({ dayList, eventDay, dateParam, today: null, eventDays: [] }).kind === 'day';
   const autoNow = fromParams ? autoSelection({ dayList, today: args.today, eventDays }) : initial;
   const stored = args.auto ?? null;
   const storedOk = stored !== null && (stored.kind === 'all' || dayList.includes(stored.date));
@@ -317,22 +318,9 @@ export const PLACE_EVENTS_MAX = 5;
 export type PlaceEventRow = { id: string; title: string; sub: string; href: ScheduleHref };
 
 /**
- * 場所の予定の並び（不変条件）：**日 → 終日が先 → 開始（`startsLocal`）→ id**。どれも文字列の `<`（コード単位の順）で比べ、**端末の言語・地域の並び替えの規則（`localeCompare`）に依らない**
- * （同じ予定の組は、どの端末・どの言語でも同じ順。入力の配列の順にも依らない）。題は並びに使わない。
- * 予定の画面の一覧（`groupEventsByDay`）と同じなのは**日・終日・開始まで**：開始まで同じ予定の中の並びは、予定の画面は題（`groupEventsByDay` が `localeCompare` で決める＝端末の言語の規則）・
- * この一覧は id。`groupEventsByDay` は変えない（予定の画面の「すべて」の並びが変わるため）。比べる式はこのファイルだけにあり、このファイルは `localeCompare` を使わない（`schedule-nav-core.test.mjs` が確かめる）
- */
-function comparePlaceEvents(a: TripEvent, b: TripEvent): number {
-  const dayA = a.startsLocal.slice(0, 10);
-  const dayB = b.startsLocal.slice(0, 10);
-  if (dayA !== dayB) return dayA < dayB ? -1 : 1;
-  if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
-  if (a.startsLocal !== b.startsLocal) return a.startsLocal < b.startsLocal ? -1 : 1;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-}
-
-/**
- * 「この場所の予定」。今の旅行の、消されていない予定のうち、この場所を指すもの。**日 → 終日が先 → 開始 → id の順**（`comparePlaceEvents`：端末の言語に依らない・同じなら id。予定の画面と同じなのは開始まで）に最大 `PLACE_EVENTS_MAX` 件・残りは `more`。
+ * 「この場所の予定」。今の旅行の、消されていない予定のうち、この場所を指すもの。**予定の画面の一覧（`groupEventsByDay`）と同じ順**（日 → 終日が先 → 開始 → 題）に最大 `PLACE_EVENTS_MAX` 件・残りは `more`。
+ * 並びは `groupEventsByDay` の結果をそのまま使い、ここでは並べ直さない（比べる式を 2 つ持たない＝予定の画面とこの一覧の順が食い違わない）。開始まで同じ予定の中は題の順（`localeCompare`＝端末の言語の規則）で、予定の画面と同じ。
+ * 題も同じなら入力の配列の順（予定の画面も同じ）。**予定の画面の見える順は変えない**ので、`groupEventsByDay` の比べ方（題の比べ方を含む）も変えない（`schedule-nav-core.test.mjs` が両方の順を固定する）。
  * 0 件なら `total` が 0（画面は節を出さない）。行の題は予定の画面と同じ（時刻＋題）・副は日の見出し。
  * `activeTripId`：今の旅行（予定の画面は今の旅行の予定だけを出すので、別の旅行の予定は数えない）。
  * `timeOf`：予定の時刻の文字（画面が `formatEventTimeLocal(e, t, REGION_FORMAT.clock, language)` を渡す。表示用の書式の関数は `lib/proplus` から import しない＝保存・通知の計算へ入れない）
@@ -342,10 +330,9 @@ export function placeEventsSection(args: {
   t: TypedTranslator; timeOf: (e: TripEvent) => string;
 }): { total: number; rows: PlaceEventRow[]; more: number } {
   if (args.placeId === null || args.activeTripId === null) return { total: 0, rows: [], more: 0 };
-  // 生きている予定・今の旅行だけを取り出す（`groupEventsByDay` の絞り込み）。並びはその下で `comparePlaceEvents` が決め直す（`groupEventsByDay` の同じ開始の中の並びは題＝端末の言語の規則なので使わない）
+  // 生きている予定・今の旅行だけを取り出し、日ごとにまとめる（`groupEventsByDay`）。並びはそのまま使う（予定の画面と同じ順。ここで並べ直さない）
   const list = groupEventsByDay(args.events.filter((e) => e.placeId === args.placeId), args.activeTripId).flatMap((d) => d.events);
-  const ordered = [...list].sort(comparePlaceEvents);
-  const rows = ordered.slice(0, PLACE_EVENTS_MAX).map((e) => ({
+  const rows = list.slice(0, PLACE_EVENTS_MAX).map((e) => ({
     id: e.id,
     title: args.t('proplus.event.rowTitle', { time: args.timeOf(e), title: e.title }),
     sub: formatDayLabel(e.startsLocal.slice(0, 10), args.t),

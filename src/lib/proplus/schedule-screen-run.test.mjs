@@ -512,6 +512,35 @@ test('自動で選ばれた日のチップは見える所へ送る：組ごと�
   assert.equal(m2.scrolls.length, 1, '位置を知らせ直しても送り直さない');
 });
 
+test('自動で選ばれた日のチップの送り：読み込み中に並べた日の並びが、読み込み後に日が増えて右へずれても、正しい位置へ送り直す（effect の古い位置で送りっぱなしにしない）。同じ位置なら送り直さない（検品の小A）', () => {
+  // チップの外側の View の onLayout を呼んで、位置（左から 0・100・200…）を知らせる
+  const layoutChips = (tree) => {
+    const wraps = findAll(tree, 'View').filter((v) => v.props.onLayout);
+    wraps.forEach((w, i) => w.props.onLayout({ nativeEvent: { layout: { x: i * 100 } } }));
+    return wraps.length;
+  };
+  const nowMs = tokyo('2026-12-08T10:00:00');
+  // 読み込み中：日程（12/5〜12/10）の日だけ並ぶ（すべて＋6 日）。この時 12/8 のチップは左から 5 つ目（x 400）
+  const s = scene({ ...RANGE, status: 'loading', events: [], nowMs });
+  const m = mountScreen(NEW_SRC, s);
+  assert.equal(layoutChips(m.render()), 7);
+  assert.deepEqual(m.scrolls, []);
+  // 読み込みが済む：日程の開始より前の予定（12/3・12/4）が入り、日の並びが 9 つに増える。今日（12/8）は左から 7 つ目（x 600）へずれる
+  s.status = 'ready';
+  s.data = { events: [ev('2026-12-03', '10:00', { id: 'e3' }), ev('2026-12-04', '10:00', { id: 'e4' }), ev('2026-12-08', '12:00', { id: 't8' })], places: [] };
+  assert.deepEqual(selected(m.render()), ['12月8日（火）']);
+  // effect はレイアウトの前に走るので、古い位置（400）で送る。ずれたチップの onLayout が正しい位置（600）を知らせたら、送り直す
+  assert.equal(m.scrolls.length >= 1 && m.scrolls[0].x, 352, '（準備）effect は古い位置で一度送る');
+  assert.equal(layoutChips(m.render()), 9, 'すべて＋12/3〜12/10 の 8 日');
+  assert.deepEqual(m.scrolls[m.scrolls.length - 1], { x: 552, animated: false }, '位置が変わったので正しい位置（600 − 48）へ送り直す');
+  const count = m.scrolls.length;
+  // 同じ位置を知らされ直しても・描き直しても送り直さない（利用者が自分でスクロールした後に引き戻さない）
+  layoutChips(m.render());
+  m.render();
+  layoutChips(m.render());
+  assert.equal(m.scrolls.length, count);
+});
+
 // ─── 検品の中1：地図の部品（実行して範囲を見る） ──────────────────────────────────────
 
 test('地図の部品を実行：場所の指定（center）だけならその点のまわり。現在地（here）も取れたら両方が入る範囲。現在地が変わると地図を作り直す。場所の指定が無ければ今までの範囲', () => {
@@ -535,4 +564,12 @@ test('地図の部品を実行：場所の指定（center）だけならその�
   for (const p of [...pins, here]) assert.ok(covers(c.props.initialRegion, p));
   const d = mapView({ here: null, center: null });
   for (const p of pins) assert.ok(covers(d.props.initialRegion, p));
+  // 検品の小B：場所と現在地が日付変更線をはさむ（東京とホノルル）時は、太平洋側の短い範囲（以前は反対側を回る世界全体＝幅 360）。部品が MapKit へ渡す値が地球の外へ出ない
+  const tokyo = { lat: 35.68, lng: 139.77 };
+  const honolulu = { lat: 21.31, lng: -157.86 };
+  const w = mapView({ here: honolulu, center: tokyo }).props.initialRegion;
+  assert.ok(Math.abs(w.longitudeDelta - 62.37 * 1.3) < 1e-9 && Math.abs(w.longitude - (139.77 + (-157.86 + 360)) / 2) < 1e-9, JSON.stringify(w));
+  // 極の近く：緯度の範囲が ±90 に収まる
+  const n = mapView({ here: { lat: -80, lng: 20 }, center: { lat: 85, lng: 10 } }).props.initialRegion;
+  assert.ok(n.latitude - n.latitudeDelta / 2 >= -90 && n.latitude + n.latitudeDelta / 2 <= 90 && n.latitudeDelta <= 180, JSON.stringify(n));
 });

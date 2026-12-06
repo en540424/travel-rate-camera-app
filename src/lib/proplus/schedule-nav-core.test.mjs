@@ -573,11 +573,14 @@ test('静的：schedule-nav-core は時計・端末の時刻帯・日付の書�
   const src = fs.readFileSync(new URL('./schedule-nav-core.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '');
   assert.equal(/Date\.now|new Date\(\)|toLocale|localeCompare|Intl\.|getFullYear|getMonth\(|getDate\(|getDay\(|getHours|getTimezoneOffset|Math\.random|\basync\b|\bawait\b|\bconsole\b|\bfetch\b|setTimeout|setInterval|setImmediate|requestAnimationFrame/.test(code), false);
-  // 「この場所の予定」の並びを決める式はこのファイルにだけある（`comparePlaceEvents`）。ここは端末の言語の並べ替えの規則（`localeCompare`・`toLocale…`・`Intl.Collator`）を使わない（上の検査）。
-  // 並べ直しは比べる関数を必ず渡す（比べる関数の無い `sort()` は文字列化して並べる）。`Intl.Collator` も使わない
-  assert.ok(code.includes('[...list].sort(comparePlaceEvents)'));
-  assert.equal(/\[\.\.\.list\]\.sort\(\)/.test(code), false);
-  assert.equal(/Collator/.test(code), false);
+  // 「この場所の予定」の並びは `groupEventsByDay` の結果をそのまま使う（予定の画面と同じ順。ここで比べ直さない＝比べる式を 2 つ持たない）。並べ替えはこのファイルに 1 か所（日の並びの `sort()`）だけ
+  assert.ok(code.includes('groupEventsByDay(args.events.filter((e) => e.placeId === args.placeId), args.activeTripId).flatMap((d) => d.events);'));
+  assert.ok(code.includes('list.slice(0, PLACE_EVENTS_MAX)'));
+  assert.equal((code.match(/\.sort\(/g) ?? []).length, 1);
+  assert.equal(/Collator|comparePlaceEvents/.test(code), false);
+  // 同じ計算を 2 回しない（検品のついで）：`parseDateParam` と日の一覧（`args.days.map`）は `buildScheduleView` の中で 1 回
+  assert.equal((code.match(/parseDateParam\(args\.rawDate\)/g) ?? []).length, 1);
+  assert.equal((code.match(/args\.days\.map\(/g) ?? []).length, 1);
   // import は固定（新しい依存を足さない）
   const imports = [...code.matchAll(/^import (?:type )?\{([^}]*)\} from '([^']+)';/gm)].map((m) => `${m[2]}:${m[1].split(',').map((s) => s.trim().replace(/^type /, '')).filter(Boolean).sort().join(',')}`);
   assert.deepEqual(imports.sort(), [
@@ -670,18 +673,8 @@ test('今日の時刻帯：今の時刻に一番近い予定（開始で比べ�
   assert.equal(N.todayInTimeZone(now, run([later], now)), '2026-12-04');
 });
 
-// ─── この場所の予定の並び（端末の言語に依らない・同じなら id） ─────────────────────────────────────
+// ─── この場所の予定の並び（予定の画面と同じ順） ─────────────────────────────────────
 
-/** 期待の並び（独立に書く）：日 → 終日が先 → 開始 → id。どれも文字列の `<` で比べる（題は使わない） */
-const placeOrder = (list) => {
-  const key = (e) => [e.startsLocal.slice(0, 10), e.allDay ? 0 : 1, e.startsLocal, e.id];
-  return [...list].sort((a, b) => {
-    const ka = key(a);
-    const kb = key(b);
-    for (let i = 0; i < ka.length; i += 1) if (ka[i] !== kb[i]) return ka[i] < kb[i] ? -1 : 1;
-    return 0;
-  });
-};
 /** 端末の言語の並べ替えの規則（`localeCompare`）が違う端末を真似る：規則を逆にして `fn` を流し、必ず元へ戻す */
 function withReversedLocaleCompare(fn) {
   const orig = String.prototype.localeCompare;
@@ -693,10 +686,11 @@ function withReversedLocaleCompare(fn) {
   }
 }
 
-test('この場所の予定の並び（検品の小3）：日 → 終日が先 → 開始 → id。題・入力の配列の順・端末の言語の並べ替えの規則に依らない。予定の画面と同じなのは開始まで', () => {
+test('この場所の予定の並びは、予定の画面の一覧（groupEventsByDay）と同じ順：日 → 終日が先 → 開始 → 題。同じ時刻・id の大小が逆でも題の順。どちらの画面の順も固定する（検品の確認）', () => {
   const t = tJa;
   const run = (events) => N.placeEventsSection({ events, placeId: 'pl', activeTripId: 1, t, timeOf: (e) => formatEventTimeLocal(e, t, '24h', 'ja') });
   const ids = (r) => r.rows.map((x) => x.id);
+  const screenIds = (events, placeId = 'pl') => groupEventsByDay(events.filter((e) => e.placeId === placeId), 1).flatMap((d) => d.events).map((e) => e.id);
   const E = [
     ev('2026-12-03', '10:00', { id: 'z1', title: 'b題', placeId: 'pl' }),
     ev('2026-12-03', '10:00', { id: 'a1', title: 'c題', placeId: 'pl' }),
@@ -706,41 +700,38 @@ test('この場所の予定の並び（検品の小3）：日 → 終日が先 �
     ev('2026-12-03', '09:00', { id: 'zz', title: 'zz', placeId: 'pl' }),
     ev('2026-12-03', '10:00', { id: 'o1', title: 'a題', placeId: 'other' }),
   ];
-  // 期待の変更の理由：以前は `groupEventsByDay` に任せ、同じ開始の中は題の順（m1 → z1 → a1）だった。題の比べは `localeCompare`＝端末の言語の規則なので、
-  // 端末によって順が変わり、題も開始も同じ予定は入力の配列の順に残った。今は同じ開始の中は id（a1 → m1 → z1）
-  assert.deepEqual(groupEventsByDay(E.filter((e) => e.placeId === 'pl'), 1).flatMap((d) => d.events).map((e) => e.id), ['y1', 'q1', 'zz', 'm1', 'z1', 'a1'], '予定の画面の一覧（変えていない）は同じ開始の中は題の順');
+  // 予定の画面の一覧の順（固定・独立に書いた期待）：日（12/2 → 12/3）→ 終日が先（q1）→ 開始（09:00 → 10:00）→ 同じ開始の中は題（a題 m1 → b題 z1 → c題 a1）。id の大小（a1 < m1 < z1）ではない
+  assert.deepEqual(screenIds(E), ['y1', 'q1', 'zz', 'm1', 'z1', 'a1'], '予定の画面の一覧の順（変えていない）');
   const r = run(E);
-  assert.deepEqual(ids(r), ['y1', 'q1', 'zz', 'a1', 'm1']);
+  assert.deepEqual(ids(r), ['y1', 'q1', 'zz', 'm1', 'z1'], '同じ順の先頭 5 件（a1 は 6 件目＝「さらに 1 件」）');
   assert.equal(r.total, 6);
   assert.equal(r.more, 1);
-  // 入力の配列の順・題・端末の言語の規則が変わっても、同じ順
-  assert.deepEqual(ids(run([...E].reverse())), ids(r), '入力の配列の順に依らない');
-  assert.deepEqual(ids(run(E.map((e, i) => ({ ...e, title: `題${(i * 7) % 5}` })))), ids(r), '題に依らない');
-  assert.deepEqual(withReversedLocaleCompare(() => ids(run(E))), ids(r), '端末の言語の並べ替えの規則に依らない');
-  // 題も開始も同じ予定は id の順（入力の順に依らない）
+  // 題も開始も同じ予定は入力の配列の順（予定の画面も同じ）
   const tie = [ev('2026-12-03', '10:00', { id: 'b', title: '同じ', placeId: 'pl' }), ev('2026-12-03', '10:00', { id: 'a', title: '同じ', placeId: 'pl' }), ev('2026-12-03', '10:00', { id: 'c', title: '同じ', placeId: 'pl' })];
-  assert.deepEqual(ids(run(tie)), ['a', 'b', 'c']);
-  assert.deepEqual(ids(run([...tie].reverse())), ['a', 'b', 'c']);
-  // ランダム 200 件：独立に書いた並びと一致・入力を混ぜても・言語の規則が逆でも同じ・予定の画面の並びと開始（日・終日・時刻）まで同じ
+  assert.deepEqual(screenIds(tie), ['b', 'a', 'c']);
+  assert.deepEqual(ids(run(tie)), ['b', 'a', 'c']);
+  assert.deepEqual(ids(run([...tie].reverse())), ['c', 'a', 'b']);
+  assert.deepEqual(screenIds([...tie].reverse()), ['c', 'a', 'b']);
+  // 同じ比べ方を使っている：端末の言語の並べ替えの規則が変わると、予定の画面と同じように、この一覧の順も同じだけ変わる（別の式で並べ直していない）
+  const reversedScreen = withReversedLocaleCompare(() => screenIds(E));
+  assert.notDeepEqual(reversedScreen, screenIds(E), '（準備）規則を逆にすると予定の画面の順が変わる');
+  assert.deepEqual(withReversedLocaleCompare(() => ids(run(E))), reversedScreen.slice(0, 5), '規則が違う端末でも、予定の画面と同じ順');
+  // ランダム 200 件：予定の画面の一覧（その場所の予定だけを日ごとに並べたもの）と行の順が一致する。入力を混ぜても（予定の画面も同じだけ動く）・規則を逆にしても
   let s = 7;
   const rnd = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
   for (let i = 0; i < 200; i += 1) {
     const events = Array.from({ length: Math.floor(rnd() * 14) }, (_, k) => ev(`2026-12-0${1 + Math.floor(rnd() * 3)}`, rnd() < 0.2 ? null : `${String(8 + Math.floor(rnd() * 3)).padStart(2, '0')}:00`, {
       id: `i${i}-${k}`, title: ['あ', 'い', 'う', 'A', 'a', 'B'][Math.floor(rnd() * 6)], placeId: rnd() < 0.8 ? 'pl' : null, tripId: rnd() < 0.9 ? 1 : 2, deletedAt: rnd() < 0.1 ? '2026-12-01T00:00:00.000Z' : null,
     }));
-    const live = events.filter((e) => e.placeId === 'pl' && e.tripId === 1 && e.deletedAt === null);
-    const want = placeOrder(live).map((e) => e.id);
+    const want = groupEventsByDay(events, 1).flatMap((d) => d.events).filter((e) => e.placeId === 'pl').map((e) => e.id);
     const got = run(events);
     assert.deepEqual(ids(got), want.slice(0, 5), `#${i}`);
     assert.equal(got.total, want.length);
     assert.equal(got.more, Math.max(0, want.length - 5));
     const shuffled = [...events].sort(() => rnd() - 0.5);
-    assert.deepEqual(ids(run(shuffled)), ids(got), `#${i} 入力の順`);
-    assert.deepEqual(withReversedLocaleCompare(() => ids(run(events))), ids(got), `#${i} 言語の規則`);
-    const screen = groupEventsByDay(events, 1).flatMap((d) => d.events).filter((e) => e.placeId === 'pl');
-    const mine = placeOrder(live);
-    assert.equal(screen.length, mine.length);
-    screen.forEach((e, k) => assert.deepEqual([e.startsLocal.slice(0, 10), e.allDay, e.startsLocal], [mine[k].startsLocal.slice(0, 10), mine[k].allDay, mine[k].startsLocal], `#${i} 予定の画面と開始まで同じ`));
+    assert.deepEqual(ids(run(shuffled)), screenIds(shuffled).slice(0, 5), `#${i} 入力を混ぜても予定の画面と同じ`);
+    const rev = withReversedLocaleCompare(() => [ids(run(events)), groupEventsByDay(events, 1).flatMap((d) => d.events).filter((e) => e.placeId === 'pl').map((e) => e.id).slice(0, 5)]);
+    assert.deepEqual(rev[0], rev[1], `#${i} 規則を逆にしても予定の画面と同じ`);
   }
 });
 
@@ -821,22 +812,70 @@ test('地図の部品の範囲（mapCanvasRegion・検品の中1）：場所の�
   const focus = { lat: 36.2, lng: 140.2 };
   assert.deepEqual(P.mapCanvasRegion({ pins, here, focus }), P.regionForPoints([...pins, here, focus]));
   assert.deepEqual(P.mapCanvasRegion({ pins: [], here: null }), P.DEFAULT_MAP_REGION);
-  // 日付変更線をまたぐ組：経度の差をそのまま使い、幅は地球 1 周（360 度）が上限。両方が入る
-  const wrap = P.mapCanvasRegion({ pins: [], here: { lat: 35, lng: -179.9 }, center: { lat: 35, lng: 179.9 } });
-  assert.equal(wrap.longitudeDelta, 360);
-  assert.ok(covers(wrap, { lat: 35, lng: -179.9 }) && covers(wrap, { lat: 35, lng: 179.9 }));
-  const pole = P.mapCanvasRegion({ pins: [], here: { lat: -90, lng: 0 }, center: { lat: 90, lng: 0 } });
-  assert.equal(pole.latitudeDelta, 180);
-  assert.ok(covers(pole, { lat: -90, lng: 0 }) && covers(pole, { lat: 90, lng: 0 }));
-  // 全域をランダムに（500 組）：有限・幅が上限の内側・両方が入る
+  // ── 検品の直し（小B）：日付変更線をまたぐ組は反対側を回らず、短い方で範囲を作る。極の近くで中心と幅が ±90 をはみ出さない ──
+  // 経度の差の絶対値（日付変更線を回る短い方）。範囲が点を含むかの確認に使う（範囲が ±180 をまたいでもよい）
+  const lngGap = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
+  const coversW = (r, p) => Math.abs(p.lat - r.latitude) <= r.latitudeDelta / 2 + 1e-9 && lngGap(p.lng, r.longitude) <= r.longitudeDelta / 2 + 1e-9;
+  const sameRegion = (r, want, msg) => {
+    for (const k of ['latitude', 'longitude', 'latitudeDelta', 'longitudeDelta']) assert.ok(near(r[k], want[k]), `${msg} ${k}: ${r[k]} != ${want[k]}`);
+  };
+  // 東京とホノルル：太平洋側（差 62.37 度）で作る。以前は反対側（差 297.63 度）を回って、中心 -9・幅 360 の世界全体になった
+  const tokyo = { lat: 35.68, lng: 139.77 };
+  const honolulu = { lat: 21.31, lng: -157.86 };
+  for (const [c, h] of [[tokyo, honolulu], [honolulu, tokyo]]) {
+    sameRegion(P.mapCanvasRegion({ pins, here: h, center: c }), { latitude: (35.68 + 21.31) / 2, longitude: (139.77 + (-157.86 + 360)) / 2, latitudeDelta: 14.37 * 1.3, longitudeDelta: 62.37 * 1.3 }, '東京・ホノルル');
+  }
+  // フィジーの両側（178.4 と -179.9）：差 1.7 度。以前は中心 -0.75・幅 360
+  const fijiE = { lat: -17.7, lng: 178.4 };
+  const fijiW = { lat: -17.7, lng: -179.9 };
+  for (const [c, h] of [[fijiE, fijiW], [fijiW, fijiE]]) {
+    sameRegion(P.mapCanvasRegion({ pins, here: h, center: c }), { latitude: -17.7, longitude: (178.4 + (-179.9 + 360)) / 2, latitudeDelta: 0.01, longitudeDelta: 1.7 * 1.3 }, 'フィジー');
+  }
+  // 日付変更線の両側の同じ点（-180 と 180）：1 点と同じ（最小の広さ）。中心は 180
+  sameRegion(P.mapCanvasRegion({ pins, here: { lat: 0, lng: -180 }, center: { lat: 0, lng: 180 } }), { latitude: 0, longitude: 180, latitudeDelta: 0.01, longitudeDelta: 0.01 }, '-180 と 180');
+  // 差がちょうど 180 度：回らない（普通の中点）。180 度を少し超えると回る（短い方）
+  sameRegion(P.mapCanvasRegion({ pins, here: { lat: 0, lng: 90 }, center: { lat: 0, lng: -90 } }), { latitude: 0, longitude: 0, latitudeDelta: 0.01, longitudeDelta: 234 }, '差 180 度');
+  sameRegion(P.mapCanvasRegion({ pins, here: { lat: 0, lng: 100 }, center: { lat: 0, lng: -100 } }), { latitude: 0, longitude: 180, latitudeDelta: 0.01, longitudeDelta: 160 * 1.3 }, '差 200 度');
+  // 端の近く（日付変更線をまたがない組）：範囲全体が ±180 に収まるよう中心を寄せる。両方は入ったまま
+  const edge = P.mapCanvasRegion({ pins, here: { lat: 35, lng: 179 }, center: { lat: 35, lng: 170 } });
+  sameRegion(edge, { latitude: 35, longitude: 180 - 11.7 / 2, latitudeDelta: 0.01, longitudeDelta: 11.7 }, '端の近く');
+  assert.ok(edge.longitude + edge.longitudeDelta / 2 <= 180 + 1e-9 && coversW(edge, { lat: 35, lng: 170 }) && coversW(edge, { lat: 35, lng: 179 }));
+  // 極の近く：緯度の中心と幅が ±90 をはみ出さない。緯度 85 と -80（差 165 度→幅 214.5 は 180 に抑え、中心は 0）
+  const pole = P.mapCanvasRegion({ pins, here: { lat: -80, lng: 20 }, center: { lat: 85, lng: 10 } });
+  sameRegion(pole, { latitude: 0, longitude: 15, latitudeDelta: 180, longitudeDelta: 13 }, '緯度 85 と -80');
+  sameRegion(P.mapCanvasRegion({ pins, here: { lat: -90, lng: 0 }, center: { lat: 90, lng: 0 } }), { latitude: 0, longitude: 0, latitudeDelta: 180, longitudeDelta: 0.01 }, '極と極');
+  // 北の端の近くの狭い組：中心を寄せて、範囲が 90 度を超えない
+  const north = P.mapCanvasRegion({ pins, here: { lat: 89.999, lng: 0.001 }, center: { lat: 89.995, lng: 0 } });
+  assert.ok(north.latitude + north.latitudeDelta / 2 <= 90 + 1e-9 && north.latitude - north.latitudeDelta / 2 >= -90 - 1e-9, JSON.stringify(north));
+  assert.ok(coversW(north, { lat: 89.999, lng: 0.001 }) && coversW(north, { lat: 89.995, lng: 0 }));
+  // 全域をランダムに（端・日付変更線・極の近くへ偏らせた 800 組）：独立に求めた性質（幅の式・中点・範囲の内側・両方が入る）
   let s = 4321;
   const rnd = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
-  for (let i = 0; i < 500; i += 1) {
-    const c = { lat: rnd() * 180 - 90, lng: rnd() * 360 - 180 };
-    const hr = { lat: rnd() * 180 - 90, lng: rnd() * 360 - 180 };
+  const pickLat = () => { const u = rnd(); return u < 0.1 ? 90 : u < 0.2 ? -90 : u < 0.3 ? 89.99 - rnd() * 0.02 : u < 0.4 ? -89.99 + rnd() * 0.02 : rnd() * 180 - 90; };
+  const pickLng = () => { const u = rnd(); return u < 0.1 ? 180 : u < 0.2 ? -180 : u < 0.3 ? 179.9 + rnd() * 0.1 : u < 0.4 ? -179.9 - rnd() * 0.1 : rnd() * 360 - 180; };
+  let wrapped = 0;
+  for (let i = 0; i < 800; i += 1) {
+    const c = { lat: pickLat(), lng: pickLng() };
+    const hr = { lat: pickLat(), lng: pickLng() };
     const r = P.mapCanvasRegion({ pins, here: hr, center: c });
-    assert.ok([r.latitude, r.longitude, r.latitudeDelta, r.longitudeDelta].every(Number.isFinite), `#${i}`);
-    assert.ok(r.latitudeDelta >= 0.01 && r.latitudeDelta <= 180 && r.longitudeDelta >= 0.01 && r.longitudeDelta <= 360, `#${i} ${JSON.stringify(r)}`);
-    assert.ok(covers(r, c) && covers(r, hr), `#${i} ${JSON.stringify([c, hr, r])}`);
+    const msg = `#${i} ${JSON.stringify([c, hr, r])}`;
+    assert.ok([r.latitude, r.longitude, r.latitudeDelta, r.longitudeDelta].every(Number.isFinite), msg);
+    // 幅の式（独立）：差の 1.3 倍・最小 0.01・緯度は最大 180。経度の差は日付変更線を回る短い方
+    const raw = Math.abs(c.lng - hr.lng);
+    const shortGap = raw > 180 ? 360 - raw : raw;
+    if (raw > 180) wrapped += 1;
+    assert.ok(near(r.latitudeDelta, Math.min(180, Math.max(0.01, Math.abs(c.lat - hr.lat) * 1.3))), msg);
+    assert.ok(near(r.longitudeDelta, Math.max(0.01, shortGap * 1.3)), msg);
+    assert.ok(r.longitudeDelta <= 360 && r.latitudeDelta <= 180, msg);
+    // 範囲の内側：緯度は ±90 に収まる。経度の中心は -180〜180。日付変更線をまたがない組は範囲全体が ±180 に収まる
+    assert.ok(r.latitude - r.latitudeDelta / 2 >= -90 - 1e-9 && r.latitude + r.latitudeDelta / 2 <= 90 + 1e-9, msg);
+    assert.ok(r.longitude >= -180 && r.longitude <= 180, msg);
+    if (raw <= 180) assert.ok(r.longitude - r.longitudeDelta / 2 >= -180 - 1e-9 && r.longitude + r.longitudeDelta / 2 <= 180 + 1e-9, msg);
+    assert.ok(coversW(r, c) && coversW(r, hr), msg);
+    // 経度の中心は、短い方の中点（中心を寄せていない時＝範囲が ±180 に収まる時は、そこ）
+    if (raw > 180 || (r.longitude - r.longitudeDelta / 2 > -180 + 1e-9 && r.longitude + r.longitudeDelta / 2 < 180 - 1e-9)) {
+      assert.ok(near(lngGap(r.longitude, c.lng), shortGap / 2) && near(lngGap(r.longitude, hr.lng), shortGap / 2), `${msg} 短い方の中点`);
+    }
   }
+  assert.ok(wrapped > 100, `日付変更線を回る組が十分に含まれる（${wrapped}）`);
 });

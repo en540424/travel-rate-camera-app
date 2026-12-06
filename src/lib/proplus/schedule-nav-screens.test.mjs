@@ -281,12 +281,15 @@ test('予定の画面（検品の小1）：自動の選びは旅行と今日の�
   assert.ok(text.includes('today,\n    picked:'), 'core へ渡す今日は memo の結果');
   // 覚えるのは描画の途中の 1 か所だけ（effect や他の場所から setAuto しない）
   assert.equal((text.match(/setAuto\(/g) ?? []).length, 1);
-  // チップへ送る：自動で選ばれた日（params・auto）だけ・組ごとに 1 回（revealedFor）。利用者が選んだ後は choose が送る
+  // チップへ送る：自動で選ばれた日（params・auto）だけ。送った印は「組の印＋その時のチップの位置」（revealedAt）：同じ組・同じ位置なら送り直さず、位置が違えば（日の並びに日が増えて右へずれた）送り直す。利用者が選んだ後は choose が送る
   assert.ok(text.includes("const revealKey = view.source === 'params' || view.source === 'auto' ? scheduleRevealKey(autoKey, key) : null;"));
-  assert.ok(text.includes('if (revealKey === null || revealedFor.current === revealKey) return;'));
-  assert.ok(text.includes('if (reveal(shownChip, false)) revealedFor.current = revealKey;'));
-  assert.ok(text.includes('if (on && revealKey !== null && revealedFor.current !== revealKey) {'));
-  assert.ok(text.includes('[revealKey, shownChip, reveal]'));
+  assert.ok(text.includes('const revealedAt = useRef<{ key: string; x: number } | null>(null);'));
+  assert.ok(text.includes('if (done !== null && done.key === revealFor && done.x === x) return;'));
+  assert.ok(text.includes('revealedAt.current = { key: revealFor, x };'));
+  assert.ok(text.includes('if (revealKey !== null) revealAuto(shownChip, revealKey);'));
+  assert.ok(text.includes('[revealKey, shownChip, revealAuto]'));
+  assert.ok(text.includes('if (on && revealKey !== null) revealAuto(k, revealKey);'));
+  assert.equal(text.includes('revealedFor'), false, '組の印だけで「送った」とする旧い印（位置が変わっても送り直さない）は無い');
   assert.equal(text.includes('shownInitial'), false, '最初の 1 回だけ送る旧い仕組み（読み込み中に使い切る）は無い');
 });
 

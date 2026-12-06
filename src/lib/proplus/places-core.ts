@@ -202,9 +202,38 @@ export function initialMapRegion(points: { lat: number; lng: number }[], center?
   return around ?? regionForPoints(points) ?? DEFAULT_MAP_REGION;
 }
 
-/** 緯度の幅の上限（地球の端から端）・経度の幅の上限（地球 1 周）。これを超える範囲は地図の部品が受け付けない恐れがある */
+/** 緯度の幅の上限（地球の端から端）。これを超える範囲は地図の部品（MapKit）が受け付けない恐れがある。経度の幅は 2 点の差（短い方は最大 180 度）の 1.3 倍＝最大 234 度で、上限（地球 1 周＝360 度）に届かない */
 const MAX_LAT_DELTA = 180;
-const MAX_LNG_DELTA = 360;
+/** 2 点の範囲の余白（`regionForPoints` の既定と同じ：点の差の 1.3 倍） */
+const PAIR_PADDING = 1.3;
+
+/**
+ * 2 点（どちらも有効な座標）が入る範囲。余白あり・幅は最小 `FOCUS_REGION_DELTA`・緯度の幅は最大 180（MapKit の上限）。
+ * - 緯度：中心を、範囲全体が ±90 に収まる所へ寄せる（極の近くで中心と幅が ±90 をはみ出さない。`regionAround` と同じ守り）
+ * - 経度：差が 180 度以下ならそのまま（中心は範囲全体が ±180 に収まる所へ寄せる）。**差が 180 度を超える組は日付変更線を回る短い方**で作る
+ *   （東京とホノルルは太平洋側の 62 度。`regionForPoints` のように反対側を回って世界全体にしない）。この時の中心は -180〜180 に直し、範囲は日付変更線をまたぐ（MapKit は受け付ける）
+ * 数が有限でなければ null（呼び出し側は場所の指定だけの範囲に戻す）
+ */
+function regionCoveringPair(a: { lat: number; lng: number }, b: { lat: number; lng: number }): MapRegion | null {
+  const rawLngSpan = Math.abs(a.lng - b.lng);
+  const wraps = rawLngSpan > 180;
+  const lngSpan = wraps ? 360 - rawLngSpan : rawLngSpan;
+  const latitudeDelta = Math.min(MAX_LAT_DELTA, Math.max(FOCUS_REGION_DELTA, Math.abs(a.lat - b.lat) * PAIR_PADDING));
+  const longitudeDelta = Math.max(FOCUS_REGION_DELTA, lngSpan * PAIR_PADDING);
+  const halfLat = latitudeDelta / 2;
+  const halfLng = longitudeDelta / 2;
+  const latitude = Math.min(90 - halfLat, Math.max(-90 + halfLat, (a.lat + b.lat) / 2));
+  let longitude = (a.lng + b.lng) / 2;
+  if (wraps) {
+    // 反対側（日付変更線を回る側）の中点：-180〜180 に直す
+    longitude += 180;
+    if (longitude > 180) longitude -= 360;
+  } else {
+    longitude = Math.min(180 - halfLng, Math.max(-180 + halfLng, longitude));
+  }
+  const region = { latitude, longitude, latitudeDelta, longitudeDelta };
+  return Object.values(region).every(Number.isFinite) ? region : null;
+}
 
 /**
  * 地図の部品（`map-canvas.native.tsx`）が最初に出す範囲。点を集めるところから範囲を決めるまでを、部品の外の純粋な関数に置く（部品は呼ぶだけ）。
@@ -213,7 +242,7 @@ const MAX_LNG_DELTA = 360;
  *   現在地が範囲の外に残る（2026-12-06 の検品・中1）。「現在地が取れたら場所の指定を使わない」にしなかった理由：その範囲は全部のピンと現在地が入る広さ
  *   （国をまたぐほど広い事がある）になり、リンクで開いた場所が見分けにくくなるため。他のピンは範囲に入れない（入れると同じ理由で広がる）
  * - 場所の指定が無い・座標が不正な時：今までと同じ（ピン・現在地・`focus` が全部入る範囲 → 点が無ければ既定）
- * 2 点の範囲は `regionForPoints`（余白あり・最小 0.01 度）。**日付変更線をまたぐ 2 点は経度の差をそのまま使う**（反対側を回らない）ので広い範囲になる。幅は地球 1 周（緯度 180・経度 360 度）を上限にする
+ * 2 点の範囲は `regionCoveringPair`（余白あり・最小 0.01 度）。経度の差が 180 度を超える組は日付変更線を回る短い方で作り、緯度は ±90 の中に寄せる。緯度の幅は地球の端から端（180 度）を上限にする
  */
 export function mapCanvasRegion(input: {
   pins: readonly { lat: number; lng: number }[];
@@ -227,10 +256,8 @@ export function mapCanvasRegion(input: {
   if (focus) points.push({ lat: focus.lat, lng: focus.lng });
   // 両方の座標が有効な時だけ（`regionAround` は、有限で範囲内の座標かの検査に使う）
   if (center && here && regionAround(center) !== null && regionAround(here) !== null) {
-    const both = regionForPoints([center, here]);
-    if (both !== null) {
-      return { ...both, latitudeDelta: Math.min(both.latitudeDelta, MAX_LAT_DELTA), longitudeDelta: Math.min(both.longitudeDelta, MAX_LNG_DELTA) };
-    }
+    const both = regionCoveringPair(center, here);
+    if (both !== null) return both;
   }
   return initialMapRegion(points, center);
 }

@@ -92,11 +92,13 @@ export default function ScheduleScreen() {
   if (view.settle) setAuto({ key: autoKey, selection: view.auto });
 
   // 日の並びの横スクロール：選んだ日が見える所へ（チップの位置は onLayout で覚える）。
-  // 自動で（利用者が選ぶ前に）選ばれた日は、その組（旅行・今日・外から来る値）ごとに 1 回だけ送る＝最初の表示・読み込みが済んだ時・日付が変わった時・リンクで入り直した時。
-  // チップの位置が分かる前は onLayout が、分かっていれば下の effect が送る。利用者が日を選んだ時は choose が送る
+  // 自動で（利用者が選ぶ前に）選ばれた日は、その組（旅行・今日・外から来る値）ごとに送る＝最初の表示・読み込みが済んだ時・日付が変わった時・リンクで入り直した時。
+  // チップの位置が分かる前は onLayout が、分かっていれば effect が送る。利用者が日を選んだ時は choose が送る。
+  // 送った印は「組の印＋その時のチップの位置」。effect は commit の直後（レイアウトの前）に走るので、日の並びに日が増えてチップが右へずれた直後は古い位置で送ってしまう。
+  // その後に onLayout が正しい位置を知らせたら、**位置が違えば送り直す**（同じ位置なら送り直さない＝利用者が自分でスクロールした後に引き戻さない）
   const stripRef = useRef<ScrollView>(null);
   const chipX = useRef(new Map<string, number>());
-  const revealedFor = useRef<string | null>(null);
+  const revealedAt = useRef<{ key: string; x: number } | null>(null);
   const chipKey = (s: DaySelection) => (s.kind === 'all' ? 'all' : s.date);
   const reveal = useCallback((k: string, animated: boolean) => {
     const x = chipX.current.get(k);
@@ -104,12 +106,19 @@ export default function ScheduleScreen() {
     stripRef.current?.scrollTo({ x: Math.max(0, x - 48), animated });
     return true;
   }, []);
+  const revealAuto = useCallback((k: string, revealFor: string) => {
+    const x = chipX.current.get(k);
+    if (x === undefined) return;
+    const done = revealedAt.current;
+    if (done !== null && done.key === revealFor && done.x === x) return;
+    revealedAt.current = { key: revealFor, x };
+    reveal(k, false);
+  }, [reveal]);
   const revealKey = view.source === 'params' || view.source === 'auto' ? scheduleRevealKey(autoKey, key) : null;
   const shownChip = chipKey(view.selection);
   useEffect(() => {
-    if (revealKey === null || revealedFor.current === revealKey) return;
-    if (reveal(shownChip, false)) revealedFor.current = revealKey;
-  }, [revealKey, shownChip, reveal]);
+    if (revealKey !== null) revealAuto(shownChip, revealKey);
+  }, [revealKey, shownChip, revealAuto]);
   const choose = (selection: DaySelection) => {
     setPicked({ key, selection });
     reveal(chipKey(selection), true);
@@ -122,10 +131,7 @@ export default function ScheduleScreen() {
         key={k}
         onLayout={(e) => {
           chipX.current.set(k, e.nativeEvent.layout.x);
-          if (on && revealKey !== null && revealedFor.current !== revealKey) {
-            revealedFor.current = revealKey;
-            reveal(k, false);
-          }
+          if (on && revealKey !== null) revealAuto(k, revealKey);
         }}>
         <Chip label={label} selected={on} onPress={() => choose(selection)} />
       </View>
