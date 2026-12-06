@@ -27,7 +27,7 @@ import type { MessageKey } from '@/i18n';
 
 import type { ProPlusAccess } from './proplus-access-core';
 import { listItemsOf } from './proplus-lists-core';
-import { planNotifications, type NotificationPlan } from './proplus-notifications-core';
+import { notificationPlanKind, planNotifications, type NotificationPlan } from './proplus-notifications-core';
 import { canApplyProPlusOp, proPlusCapability } from './proplus-permissions-core';
 import { isReminderActive, reminderFireAt } from './proplus-reminders-core';
 import {
@@ -321,13 +321,20 @@ export function planForScreen(i: {
   /** 終了した（アーカイブ済み）旅行の id（H-X25）。**必須**。エンジンの計画と同じ集合を渡す（枠〈`notificationMaxScheduled` 件〉を他の旅行と分け合うので、割れると「次に鳴る」が計画とずれる） */
   endedTripIds: ReadonlySet<number>;
 }): NotificationPlan {
-  const loadStatus: ProPlusLoadStatus = i.deleteIncomplete || i.saveUnknown ? { status: 'blocked', reason: 'read_error' } : i.loadStatus;
-  return planNotifications({ state: i.state, access: i.access, loadStatus, now: i.now, scheduled: {}, endedTripIds: i.endedTripIds });
+  return planNotifications({ state: i.state, access: i.access, loadStatus: screenLoadStatus(i), now: i.now, scheduled: {}, endedTripIds: i.endedTripIds });
+}
+
+/** エンジンと同じ：削除の途中・保存の結果が分からない間は `blocked(read_error)`（そのとき `full` の計画は `keep`）。計画の種類の決め（`buildNextRingsView`）も同じものを使う */
+function screenLoadStatus(i: { loadStatus: ProPlusLoadStatus; deleteIncomplete: boolean; saveUnknown: boolean }): ProPlusLoadStatus {
+  return i.deleteIncomplete || i.saveUnknown ? { status: 'blocked', reason: 'read_error' } : i.loadStatus;
 }
 
 /**
  * 終了した旅行の id の集合を、旅行の一覧の読み込みの結果（`useAllTripNames`。終了した旅行も含む）から作る（H-X25）。
  * 一覧が読めていない間（`idle`・`loading`・`failed`）は **null**（集合が分からない）：呼び手は空の集合で代えない（空にすると、終了した旅行のものを数えた計画で「次に鳴る」を出してしまう）
+ *
+ * 【5-B・W-16b への申し送り】この集合の鮮度は、`useAllTripNames` が読んだ時点のもの（読むのは `enabled` が偽 → 真になった時だけ）。画面を開いたまま別の所で旅行を終了・再開すると、
+ * 開き直すまで古い（表示は「次に鳴る」だけ。OS への予約ではない）。OS の予約へ結線する時は、予約の側で毎回 DB から読み直すこと
  */
 export function endedTripIdsOf(names: { status: TripNamesStatus; trips: readonly { id: number; ended: boolean }[] }): ReadonlySet<number> | null {
   if (names.status !== 'ready') return null;
@@ -345,10 +352,16 @@ export type NextRings =
 
 export function buildNextRingsView(i: {
   state: ProPlusStateV2; tripId: number; access: ProPlusAccess; loadStatus: ProPlusLoadStatus; deleteIncomplete: boolean; saveUnknown: boolean; now: Date;
-  /** 終了した旅行の id（H-X25。`endedTripIdsOf`）。**必須**。null は「まだ分からない」（旅行の一覧を読み込み中・読めない）：計画を作れないので `keep` と同じく何も出さない */
+  /**
+   * 終了した旅行の id（H-X25。`endedTripIdsOf`）。**必須**。null は「まだ分からない」（旅行の一覧を読み込み中・読めない）。
+   * 集合が要るのは `sync`（鳴る予定を数える道）だけ。null の間は、そこだけ計画を作れないので `keep` と同じく何も出さない。
+   * `cancel_all`（`full` でない：鳴らない案内 `ringsOff`）と `keep` は旅行の状態に依らないので、null でも今まで通り（終了していない旅行の表示を変えない）
+   */
   endedTripIds: ReadonlySet<number> | null;
 }): NextRings {
-  if (i.endedTripIds === null) return { kind: 'hidden', ringsOff: false };
+  if (i.endedTripIds === null) {
+    return { kind: 'hidden', ringsOff: notificationPlanKind(i.access, screenLoadStatus(i)) === 'cancel_all' };
+  }
   const plan = planForScreen({ ...i, endedTripIds: i.endedTripIds });
   if (plan.kind === 'keep') return { kind: 'hidden', ringsOff: false };
   if (plan.kind === 'cancel_all') return { kind: 'hidden', ringsOff: true };

@@ -368,16 +368,45 @@ test('H-X25：終了した旅行のものが枠（50件）を使うかで、他�
   assert.deepEqual(v(new Set()), { kind: 'none' }, '終了していない（空の集合）：枠は旅行2の早い50件で埋まり、旅行1の分は入らない');
 });
 
-test('H-X25：終了した旅行の id がまだ分からない（null：旅行の一覧を読み込み中・読めない）間は、「次に鳴る」を出さない（keep と同じ hidden・ringsOff にもしない）。計画は作らない', () => {
+test('H-X25：終了した旅行の id がまだ分からない（null：旅行の一覧を読み込み中・読めない）間：集合が要る sync の道（full・ok）だけ「次に鳴る」を出さない（hidden・ringsOff なし）。計画は作らない', () => {
   const { s } = build({ events: [EV('e1', 1, '2026-12-05T10:00')], reminders: [relInput(1, 'e1', 30)] });
   const base = { state: s, tripId: 1, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds: null };
-  for (const access of ['hidden', 'upsell', 'read_only', 'full']) {
-    assert.deepEqual(S.buildNextRingsView({ ...base, access, loadStatus: { status: 'ok' } }), { kind: 'hidden', ringsOff: false }, access);
-  }
+  assert.deepEqual(S.buildNextRingsView({ ...base, access: 'full', loadStatus: { status: 'ok' } }), { kind: 'hidden', ringsOff: false }, 'full・ok：鳴る予定を数える道。集合が分からないので出さない');
   // 読めれば、今まで通りに出る（空の集合）
   assert.equal(S.buildNextRingsView({ ...base, access: 'full', loadStatus: { status: 'ok' }, endedTripIds: new Set() }).kind, 'next');
   // 入力を書き換えない（凍らせた状態・集合でも動く）
   S.buildNextRingsView({ ...base, state: deepFreeze(JSON.parse(JSON.stringify(s))), access: 'full', loadStatus: { status: 'ok' }, endedTripIds: Object.freeze(new Set([2])) });
+});
+
+test('H-X25：終了した旅行の id が分からない（null）間も、鳴らない案内（ringsOff）は今まで通り：full でなければ（hidden・upsell・read_only）読み込み・保存の状態に依らず ringsOff: true、full で keep の道は ringsOff なし。終了していない旅行の表示を変えない', () => {
+  const { s } = build({ events: [EV('e1', 1, '2026-12-05T10:00')], reminders: [relInput(1, 'e1', 30)] });
+  const view = (over) => S.buildNextRingsView({ state: s, tripId: 1, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds: null, ...over });
+  // 名指し：read_only（読むだけの人。`resolveRemindersGate` で ready になる）は、旅行の一覧が読めない間・読めなくても「Pro+ の契約が無い間は鳴りません」の案内が出る
+  assert.deepEqual(view({ access: 'read_only' }), { kind: 'hidden', ringsOff: true }, 'read_only・null：鳴らない案内を出す');
+  assert.deepEqual(view({ access: 'full', loadStatus: { status: 'loading' } }), { kind: 'hidden', ringsOff: false }, 'full・読み込み中（keep）：何も出さない');
+  // 全部の組（access 4 × loadStatus 4 × 削除の途中 2 × 保存の結果が分からない 2）：null の結果は、独立に書いた期待と同じ。集合ありの結果と比べ、sync の道だけが違う（hidden になる）
+  const loads = [{ status: 'ok' }, { status: 'loading' }, { status: 'empty' }, { status: 'blocked', reason: 'invalid' }];
+  let sync = 0;
+  let off = 0;
+  for (const access of ['hidden', 'upsell', 'read_only', 'full']) {
+    for (const loadStatus of loads) {
+      for (const deleteIncomplete of [false, true]) {
+        for (const saveUnknown of [false, true]) {
+          const where = `${access}/${loadStatus.status}/${deleteIncomplete}/${saveUnknown}`;
+          const over = { access, loadStatus, deleteIncomplete, saveUnknown };
+          const isSync = access === 'full' && loadStatus.status === 'ok' && !deleteIncomplete && !saveUnknown;
+          assert.deepEqual(view(over), { kind: 'hidden', ringsOff: access !== 'full' }, `${where}：null`);
+          const known = view({ ...over, endedTripIds: NO_ENDED });
+          if (isSync) { assert.equal(known.kind, 'next', `${where}：集合が分かれば出る（試験が空でない）`); sync++; } else assert.deepEqual(known, view(over), `${where}：sync でなければ、集合が分かっても分からなくても同じ`);
+          if (access !== 'full') off++;
+        }
+      }
+    }
+  }
+  assert.equal(sync, 1, 'sync の道は1通り');
+  assert.equal(off, 48, 'full でない組は 3 × 16');
+  // 入力を書き換えない
+  view({ state: deepFreeze(JSON.parse(JSON.stringify(s))), access: 'read_only' });
 });
 
 test('H-X25：画面の計画（planForScreen）は、本物の engine の計画と同じ集合を渡せば同じ。終了した旅行のリマインダーは engine も画面も予約しない・取り消す', async () => {

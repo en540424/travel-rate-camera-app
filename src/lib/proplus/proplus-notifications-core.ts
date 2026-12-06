@@ -14,6 +14,11 @@
  * 対象の予定/項目が生きている・対象の項目がチェック済みでない。**相対・絶対のどちらも**）のうち、**終了した旅行（`endedTripIds`。H-X25）のものを除いて**、
  * 早い順に `notificationMaxScheduled` 件まで（終了した旅行のものは枠を使わない）。
  * 行は残るので、対象が生き返る・チェックを外す・旅行を再開する（アーカイブを戻す）と次の予約し直しで戻る。終了した旅行のものを予約済みなら、次の計画で取り消す。
+ *
+ * 【W-16b・5-B への申し送り（H-X25）】
+ * - W-16b で OS の予約へ結線する時は、`endedTripIds` を DB の `archived_at IS NOT NULL` から作って渡し、**「DB でアーカイブ済みの旅行のリマインダーは予約されない」を振る舞いで確かめる**こと。
+ *   今の「集合を空で渡さない」の検査は文字の形だけ（別名の定数・変数ですり抜けられる）。型は「渡し忘れ」を止めるだけで、「空を渡す」は止めない。
+ * - 旅行を終了（アーカイブ）・再開（復元）した直後に、計画を作り直す契機を足すこと（今は旅行の終了・再開の処理は計画を呼ばない。次に計画を呼ぶまで、予約は古い集合のまま）。
  * 通知の文：リマインダーの `title` と、対象の予定の名前（利用者の入力のまま。翻訳の内容は入れない）。
  */
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
@@ -73,6 +78,17 @@ function cancelAll(scheduled: ScheduledMap): NotificationCancel[] {
   return Object.keys(scheduled).sort().map((reminderId) => ({ reminderId, osId: scheduled[reminderId].osId }));
 }
 
+/**
+ * 計画の種類を、**旅行の状態（終了した旅行の集合）を見ずに**決める（上の判定の 1・2・3。`planNotifications` が使う唯一の決め）。
+ * 画面の「次に鳴る」は、終了した旅行の id がまだ分からない間も、`cancel_all`（鳴らない案内）・`keep`（何も出さない）は今まで通りに決めたい
+ * （集合が要るのは `sync` の道だけ）ので、同じ決めをここから使う（別に書き写さない）
+ */
+export function notificationPlanKind(access: ProPlusAccess, loadStatus: ProPlusLoadStatus): NotificationPlan['kind'] {
+  if (access !== 'full') return 'cancel_all';
+  if (loadStatus.status !== 'ok') return 'keep';
+  return 'sync';
+}
+
 export function planNotifications(input: {
   state: ProPlusStateV2;
   access: ProPlusAccess;
@@ -83,8 +99,9 @@ export function planNotifications(input: {
   endedTripIds: ReadonlySet<number>;
 }): NotificationPlan {
   const { state, access, loadStatus, now, scheduled, endedTripIds } = input;
-  if (access !== 'full') return { kind: 'cancel_all', cancel: cancelAll(scheduled) };
-  if (loadStatus.status !== 'ok') return { kind: 'keep' };
+  const kind = notificationPlanKind(access, loadStatus);
+  if (kind === 'cancel_all') return { kind: 'cancel_all', cancel: cancelAll(scheduled) };
+  if (kind === 'keep') return { kind: 'keep' };
 
   const desired = desiredNotifications(state, now, endedTripIds);
   const want = new Map(desired.map((d) => [d.reminderId, d]));

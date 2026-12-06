@@ -168,7 +168,10 @@ test('必須の引数のまま：核・engine・store の型は ReadonlySet<numb
   const screen = codeOf('src/lib/proplus/reminders-screen-core.ts');
   assert.match(screen, /endedTripIds: ReadonlySet<number>;\n\}\): NotificationPlan \{/, 'planForScreen は必須（null を許さない）');
   assert.match(screen, /endedTripIds: ReadonlySet<number> \| null;\n\}\): NextRings \{/);
-  assert.match(screen, /if \(i\.endedTripIds === null\) return \{ kind: 'hidden', ringsOff: false \};/);
+  // null の間も、集合が要らない道（full でない・keep）は今まで通り：計画の種類は核の決め（notificationPlanKind）から取る（別に書き写さない）
+  assert.match(screen, /if \(i\.endedTripIds === null\) \{\n\s+return \{ kind: 'hidden', ringsOff: notificationPlanKind\(i\.access, screenLoadStatus\(i\)\) === 'cancel_all' \};\n\s+\}/);
+  assert.match(screen, /import \{ notificationPlanKind, planNotifications, type NotificationPlan \} from '\.\/proplus-notifications-core';/);
+  assert.match(notif, /const kind = notificationPlanKind\(access, loadStatus\);\n\s+if \(kind === 'cancel_all'\) return \{ kind: 'cancel_all', cancel: cancelAll\(scheduled\) \};\n\s+if \(kind === 'keep'\) return \{ kind: 'keep' \};/);
   assert.match(screen, /scheduled: \{\}, endedTripIds: i\.endedTripIds \}\)/);
   // 画面の計画の呼び手は、集合をそのまま渡す（planForScreen へ null を渡さない）
   assert.match(screen, /planForScreen\(\{ \.\.\.i, endedTripIds: i\.endedTripIds \}\)/);
@@ -181,14 +184,23 @@ test('必須の引数のまま：核・engine・store の型は ReadonlySet<numb
 
 // ─── 旅行の読み取りと画面の結線 ───────────────────────────────────────────────────────
 
-test('旅行の読み取り：終了の印（ended）は archived_at が null でない旅行。native は getAllTrips の archived_at・web は localStorage の archived_at から', () => {
+test('旅行の読み取り：終了の印（ended）の決めは純粋関数（trip-names-core.ts の tripNameRowOfDb・tripNameRowOfStored。振る舞いは trip-names-core.test.mjs）。2つの hook はそれを使うだけで、判断を書かない', () => {
   const native = codeOf('src/hooks/use-trip-reader.native.ts');
-  assert.match(native, /export type TripNameRow = \{ id: number; name: string; ended: boolean \};/);
-  assert.match(native, /ended: r\.archived_at !== null/);
-  assert.match(native, /getAllTrips\(db\)/, '終了した旅行も含めて読む（既存の getAllTrips）');
+  assert.match(native, /import \{ tripNameRowOfDb, type TripNameRow \} from '@\/lib\/proplus\/trip-names-core';/);
+  assert.match(native, /\(await getAllTrips\(db\)\)\.map\(tripNameRowOfDb\)/, '終了した旅行も含めて読む（既存の getAllTrips）。行の写し替えは純粋関数');
   const web = codeOf('src/hooks/use-trip-reader.ts');
-  assert.match(web, /export type TripNameRow = \{ id: number; name: string; ended: boolean \};/);
-  assert.match(web, /ended: r\.archived_at !== null && r\.archived_at !== undefined/);
+  assert.match(web, /import \{ tripNameRowOfStored, type StoredTripRow, type TripNameRow \} from '@\/lib\/proplus\/trip-names-core';/);
+  assert.match(web, /JSON\.parse\(raw\) as StoredTripRow\[\]/);
+  assert.match(web, /return rows\.map\(tripNameRowOfStored\);/);
+  for (const [p, src] of [['native', native], ['web', web]]) {
+    assert.match(src, /export type \{ TripNameRow \};/, `${p}: 型は純粋関数の側のものをそのまま出す（既存の import 先を変えない）`);
+    assert.equal(/\bended\b|archived_at|\bnull\b|undefined|!==|===/.test(src), false, `${p}: hook に終了の判断（ended・archived_at・null の比べ）を書かない（trip-names-core.ts の純粋関数だけ）`);
+  }
+  // 純粋関数の側：2つの写し替えは、共通の isEndedTrip を通す
+  const core = codeOf('src/lib/proplus/trip-names-core.ts');
+  assert.match(core, /export type TripNameRow = \{ id: number; name: string; ended: boolean \};/);
+  assert.equal((core.match(/ended: isEndedTrip\(r\.archived_at\)/g) ?? []).length, 2, 'native・web の写し替えの2つとも、共通の isEndedTrip を通す');
+  assert.match(core, /export function isEndedTrip\(archivedAt: unknown\): boolean \{\n\s+return archivedAt !== null && archivedAt !== undefined;\n\}/);
 });
 
 test('画面（reminders.tsx）：終了した旅行の集合は旅行の一覧の読み込み（useAllTripNames）から core の endedTripIdsOf で作る。一覧を出す時だけ読む・画面で作り直さない', () => {

@@ -44,3 +44,33 @@ test('hook は判断を持たず、純粋関数へ渡すだけ（読み取りの
   assert.match(code, /\.catch\(/);
   assert.equal(/useTrips|setActiveTrip|setSelectedCurrency/.test(code), false);
 });
+
+// ─── 旅行の表の行 → 一覧の行（H-X25：終了した旅行の印 `ended`）。`useTripReader`（native・web）が使う純粋関数 ───────────────────
+
+test('H-X25 終了の印：archived_at が null でも undefined（欠けた）でもなければ終了した旅行（DB の `archived_at IS NOT NULL` と同じ。空文字も終了）', () => {
+  assert.equal(T.isEndedTrip(null), false, 'null：使用中');
+  assert.equal(T.isEndedTrip(undefined), false, '欠けた：使用中');
+  assert.equal(T.isEndedTrip('2026-12-03 10:00:00'), true, 'DB の datetime 文字');
+  assert.equal(T.isEndedTrip('2026-12-03T10:00:00.000Z'), true, 'ISO 文字');
+  assert.equal(T.isEndedTrip(''), true, '空文字：NULL ではないので終了（SQL の IS NOT NULL と同じ）');
+});
+
+test('H-X25 native の行（getAllTrips：archived_at は string | null）：null は使用中・文字は終了。id と名前はそのまま・他の列は持ち込まない', () => {
+  const row = { id: 7, name: '東京', base_currency: 'JPY', archived_at: null, is_active: 1 };
+  assert.deepEqual(T.tripNameRowOfDb(row), { id: 7, name: '東京', ended: false }, '使用中');
+  assert.deepEqual(T.tripNameRowOfDb({ ...row, archived_at: '2026-12-03 10:00:00' }), { id: 7, name: '東京', ended: true }, '終了（アーカイブ済み）');
+  assert.deepEqual(T.tripNameRowOfDb({ ...row, id: 8, name: '', archived_at: '' }), { id: 8, name: '', ended: true });
+  // 一覧の変換（hook の `.map(tripNameRowOfDb)`）：行ごとに独立（前の行の印を持ち越さない）・順番を保つ
+  const rows = [row, { ...row, id: 8, archived_at: '2026-01-01 00:00:00' }, { ...row, id: 9 }];
+  assert.deepEqual(rows.map(T.tripNameRowOfDb).map((r) => [r.id, r.ended]), [[7, false], [8, true], [9, false]]);
+});
+
+test('H-X25 web の行（localStorage：何でも入りうる）：null・欠けた行は使用中、文字は終了。id が数でなければ 0・名前が文字でなければ空（既存の読み方）', () => {
+  assert.deepEqual(T.tripNameRowOfStored({ id: 1, name: 'a', archived_at: null }), { id: 1, name: 'a', ended: false }, 'null');
+  assert.deepEqual(T.tripNameRowOfStored({ id: 1, name: 'a' }), { id: 1, name: 'a', ended: false }, '欠けた（undefined）');
+  assert.deepEqual(T.tripNameRowOfStored({ id: 1, name: 'a', archived_at: undefined }), { id: 1, name: 'a', ended: false }, '明示の undefined');
+  assert.deepEqual(T.tripNameRowOfStored({ id: 1, name: 'a', archived_at: '2026-12-03T10:00:00.000Z' }), { id: 1, name: 'a', ended: true }, '文字');
+  assert.deepEqual(T.tripNameRowOfStored({ id: '3', name: 5, archived_at: '2026-12-03' }), { id: 0, name: '', ended: true }, '型が違う id・名前は既存のまま 0・空。終了の印は別に決まる');
+  assert.deepEqual(T.tripNameRowOfStored({}), { id: 0, name: '', ended: false });
+  assert.deepEqual([{ id: 1, name: 'a', archived_at: null }, { id: 2, name: 'b', archived_at: 'x' }, { id: 3, name: 'c' }].map(T.tripNameRowOfStored).map((r) => r.ended), [false, true, false]);
+});
