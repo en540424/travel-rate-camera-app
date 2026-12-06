@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { FREE_LIMITS } from '@/config/limits';
 import type { CurrencyCode } from '@/constants/currencies';
+import { assertEntryDate, entryDateParams, withEntryDateColumn } from '@/db/queries/history-entry-date-core';
 import { HISTORY_LOCAL_TIME_COLUMNS, captureSaveTime } from '@/db/queries/history-local-time-core';
 import { HISTORY_V8_COLUMNS, provenanceColumns } from '@/db/queries/history-provenance-core';
 import { readDeviceTimeZoneName } from '@/lib/device-time-zone';
@@ -272,7 +273,7 @@ export function getHistoryV8CheckFailureCount(): number {
 /**
  * この DB の `conversion_history` に v8 の書き込みの6列（出所の4列＋H-X18 の保存時の時差・時刻帯の名前の2列）が全部あるか（`PRAGMA table_info`。列名は大文字小文字を区別しない）。
  * **4列があっても2列が無い DB は「列なし」**（今までの INSERT に落ちる。`no such column` で保存が止まらない）。
- * 呼ぶのは `history-save-flow.ts` の `saveHistoryEntry`（`addEntry` の本体。出所を渡された時だけ呼び、結果を `insertHistory` の `v8Columns` に渡す）と、
+ * 呼ぶのは `history-save-flow.ts` の `saveHistoryEntry`（`addEntry` の本体。出所を渡された時だけ呼び、結果を `insertHistory` の `v8Columns` に渡す）・同じ作りの `saveHistoryEntryToTrip`（H-X25 5-B の旅行を明示する入口）と、
  * `insertHistory` 自身（`v8Columns` を渡されなかった時にここで確かめる）の2か所だけ（静的に固定）。理由：守りが閉じた端末（本番）の DB は版 7 のまま（HX-1-GUARD）で、v8 の列を INSERT に
  * 書くと「no such column」で記録の保存が落ちる。版 7 の DB には出所を書く列が無いので、今までの INSERT（HEAD と同じ文）を流す。
  * これは**スキーマの確認**（起動の移行の後は変わらない）で、データの条件ではない。見つかった時だけ覚える（見つからない時は毎回見る。
@@ -280,7 +281,7 @@ export function getHistoryV8CheckFailureCount(): number {
  * 確認が失敗した時は false（列なし）。保存を止めない向き。
  *
  * **呼ぶ位置**：`saveHistoryEntry`（`db/queries/history-save-flow.ts`）が、件数・基準通貨（SF4）の確認の**前**に呼んで結果を `insertHistory` へ渡す。
- * 確認と INSERT の間（SF4 の読み直しの後）に await を増やさない（版 7 の保存の await の数と順を `4f64935` と同じに保つ）。
+ * 確認と INSERT の間（SF4 の読み直しの後）に await を増やさない（版 7 の保存の await の数と順を `4f64935` と同じに保つ）。`saveHistoryEntryToTrip` も同じ位置で呼ぶ。
  */
 export async function hasHistoryV8Columns(db: SQLiteDatabase): Promise<boolean> {
   if (HISTORY_V8_READY.has(db)) return true;
@@ -309,6 +310,9 @@ export async function hasHistoryV8Columns(db: SQLiteDatabase): Promise<boolean> 
  * - **現地の情報は出所と組で書く**（出所があり、列がある時の v8 の INSERT だけ）：`created_at`・時差・時刻帯の名前を**同じ1つの `Date`** から作り（`captureSaveTime`）、
  *   `created_at` も明示して書く（SQLite の `datetime('now')` に任せると、時差を取ってから SQLite が時刻を取るまでの間の夏時間の切り替えで1時間ずれた組が残り得る）。
  *   時刻は SF4 の読み直しの**後**・この関数の中で**同期で**取る（SF4 と INSERT の間に await を増やさない）。出所なしの保存・列なしの DB・列の確認の失敗では時差も NULL（今の規則で表示）
+ * - **買った日（`entry_date`・H-X25 5-B）**：`entryDate`（`YYYY-MM-DD`・暦に実在する日）を渡した時だけ、**同じ1つの INSERT** の列と値の末尾に足す（版 7・版 8 の両方。後から UPDATE しない）。
+ *   形が正しくなければ何も書かずに投げる（同期・await なし）。**渡さない呼び出しは文も引数も今までと同じ**（`entry_date` は NULL）。
+ *   `created_at`・時差・名前は渡しても変わらない（保存した瞬間の端末の値）。足す処理は `history-entry-date-core.ts`
  * - 保存済みの記録を書き換える UPDATE・DELETE はここに無い（INV-01）
  */
 export async function insertHistory(
@@ -322,19 +326,22 @@ export async function insertHistory(
   /**
    * 4列があるか。**同じ `db` の `hasHistoryV8Columns` の結果だけを渡す。分からなければ渡さない**（省略すればここで確かめる）。
    * `true` を渡すと確かめ直さないので、版 7 の DB に誤って `true` を渡すと「no such column」で保存が落ちる。
-   * 呼び手は `history-save-flow.ts` の1か所だけ（静的に固定：`history-save-flow-w07.test.mjs`）
+   * 呼び手は `history-save-flow.ts` の中だけ（`saveHistoryEntry` と `saveHistoryEntryToTrip` の1つずつ。静的に固定：`history-save-flow-w07.test.mjs`）
    */
   v8Columns?: boolean,
+  /** 買った日（`YYYY-MM-DD`）。省略すれば今までと同じ文・引数（`entry_date` は NULL）。渡せば同じ1つの INSERT に足す。呼び手は `history-save-flow.ts` の中だけ */
+  entryDate?: string,
 ): Promise<void> {
   const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
   // 先に検査する（書く前に投げる）。出所を渡さない呼び出しは何も増えない
   const cols = provenance === undefined ? null : provenanceColumns(provenance, entry.rate_used);
+  const dated = entryDate === undefined ? undefined : assertEntryDate(entryDate);
   if (cols !== null && (v8Columns ?? (await hasHistoryV8Columns(db)))) {
     // 保存の瞬間：`created_at`・時差・名前を同じ1つの `Date` から作る（列の確認・出所の検査の後・INSERT の直前。同期）
     const saved = captureSaveTime(new Date(), readDeviceTimeZoneName);
     await db.runAsync(
-      `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category, rate_source, rate_date, rate_provider, rate_fetched_at, created_at, created_utc_offset_min, created_time_zone)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      withEntryDateColumn(`INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category, rate_source, rate_date, rate_provider, rate_fetched_at, created_at, created_utc_offset_min, created_time_zone)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, dated),
       entry.currency,
       entry.foreign_amount,
       entry.jpy_amount,
@@ -352,12 +359,13 @@ export async function insertHistory(
       saved.createdAt,
       saved.utcOffsetMin,
       saved.timeZone,
+      ...entryDateParams(dated),
     );
     return;
   }
   await db.runAsync(
-    `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    withEntryDateColumn(`INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, dated),
     entry.currency,
     entry.foreign_amount,
     entry.jpy_amount,
@@ -368,6 +376,7 @@ export async function insertHistory(
     isPurchased ? 1 : 0,
     isPurchased ? now : null,
     category ?? null,
+    ...entryDateParams(dated),
   );
 }
 
