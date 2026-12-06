@@ -1572,6 +1572,7 @@ export const ko: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': '{integer} 값을 의도했다면 천 단위 구분 기호 없이 입력하세요.',
+  'numberInput.error.separatorMismatch': '이 입력란에서는 “{decimal}”을(를) 소수점으로 읽습니다. 천 단위 구분 기호 없이 입력하세요.',
 
   // --- rateCheck (GX18-G1b) ---
   'rateCheck.title': '환율을 확인하세요',

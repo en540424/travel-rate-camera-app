@@ -1572,6 +1572,7 @@ export const th: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': 'ถ้าหมายถึง {integer} โปรดป้อนโดยไม่ใส่ตัวคั่นหลักพัน',
+  'numberInput.error.separatorMismatch': 'ช่องนี้อ่าน “{decimal}” เป็นจุดทศนิยม โปรดป้อนโดยไม่ใส่ตัวคั่นหลักพัน',
 
   // --- rateCheck (GX18-G1b) ---
   'rateCheck.title': 'โปรดตรวจสอบอัตราแลกเปลี่ยน',

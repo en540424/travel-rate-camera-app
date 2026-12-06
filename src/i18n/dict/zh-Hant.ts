@@ -1572,6 +1572,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': '如果想輸入的是 {integer}，請不要輸入千位分隔符號。',
+  'numberInput.error.separatorMismatch': '此欄位會將「{decimal}」視為小數點，請不要輸入千位分隔符號。',
 
   // --- rateCheck (GX18-G1b) ---
   'rateCheck.title': '請確認匯率',

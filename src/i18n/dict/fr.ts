@@ -1572,6 +1572,7 @@ export const fr: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': 'Si vous vouliez saisir {integer}, saisissez-le sans séparateur de milliers.',
+  'numberInput.error.separatorMismatch': 'Dans ce champ, « {decimal} » est lu comme séparateur décimal. Saisissez le nombre sans séparateur de milliers.',
 
   // --- rateCheck (GX18-G1b) ---
   'rateCheck.title': 'Vérifiez le taux',

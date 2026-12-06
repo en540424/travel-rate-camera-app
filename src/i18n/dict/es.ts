@@ -1575,6 +1575,7 @@ export const es: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': 'Si querías escribir {integer}, hazlo sin separadores de miles.',
+  'numberInput.error.separatorMismatch': 'En este campo, “{decimal}” se lee como separador decimal. Escribe el número sin separadores de miles.',
 
   // --- rateCheck (GX18-G1b) ---
   'rateCheck.title': 'Revisa el tipo de cambio',

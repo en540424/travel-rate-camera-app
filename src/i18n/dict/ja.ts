@@ -1575,6 +1575,7 @@ export const ja = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': '{integer} のつもりなら、桁区切りを入れずに入力してください',
+  'numberInput.error.separatorMismatch': 'この欄では小数点を「{decimal}」として読みます。桁区切りを入れずに入力してください',
 
   // --- rateCheck (GX18-G1b) ---
   'rateCheck.title': 'レートを確かめてください',

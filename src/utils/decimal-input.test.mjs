@@ -4,7 +4,9 @@
  *      「.」の時、今の `parseFloat` と `Object.is` で同じ値（長さ6までの全組）
  *   2. 「,」1つの入力：桁区切りと読める形（前が1〜999・後がちょうど3桁）は、端末の小数点が「,」の時だけ小数・それ以外は曖昧。
  *      それ以外の形は「,」を小数点として読む
- *   3. 不正な文字列を途中まで読まない（`12abc`・`1.234,5`・`1,5e3`・空白を挟む・全角）。負・空欄・桁の多すぎを区別する
+ *   3. 不正な文字列を途中まで読まない（`12abc`・`1.234,5`・`1,5e3`・空白を挟む・全角）。負・空欄・桁の多すぎを区別する。
+ *      **端末の小数点が null の間（今の本番）は、`1.234,5`・`1,234.5`・`1,234,567`・`1 000`・全角は今までどおり invalid**。
+ *      端末の小数点が `.`・`,` の時だけ GX-18 G2（貼り付けの書式。`decimal-input-g2.test.mjs`）が読む
  *   4. 保存済みの値を初期値にして読み戻すと同じ値（`formatNumberForInput`）
  */
 import { equal, deepEqual, ok } from 'node:assert/strict';
@@ -123,9 +125,25 @@ test('Human 指示の検査値（H-GX10）', () => {
     deepEqual(P('-4,825', sep, 'rate'), { ok: false, error: 'negative' });
     deepEqual(P('', sep), { ok: false, error: 'empty' });
     deepEqual(P('   ', sep, 'rate'), { ok: false, error: 'empty' });
-    for (const bad of ['12abc', 'abc', '1.234,5', '1,234.5', '1,234,567', '1.2.3', '1,5e3', '1e3', '+5', '1 000', '１２', '5-', '--5', '.', ',', '-', 'NaN', 'Infinity', '0x10']) {
+    // どの端末の小数点でも invalid（G2 の貼り付けの書式にも当たらない）
+    for (const bad of ['12abc', 'abc', '1.2.3', '1,5e3', '1e3', '+5', '5-', '--5', '.', ',', '-', 'NaN', 'Infinity', '0x10']) {
       deepEqual(P(bad, sep), { ok: false, error: 'invalid' }, `${bad} ${sep}`);
     }
+  }
+  // 貼り付けの書式（GX-18 G2）：端末の小数点が null の間（今の本番）は今までどおり全部 invalid。
+  // 端末の小数点が `.`・`,` の時だけ読む（`decimal-input-g2.test.mjs` が設計書 §2-4 の全升を確かめる）
+  for (const bad of ['1.234,5', '1,234.5', '1,234,567', '1 000', '１２']) {
+    deepEqual(P(bad, null), { ok: false, error: 'invalid' }, `${bad} null`);
+  }
+  deepEqual(P('1.234,5', '.'), { ok: false, error: 'separatorMismatch', decimalSeparator: '.' });
+  deepEqual(P('1.234,5', ','), { ok: true, value: 1234.5 });
+  deepEqual(P('1,234.5', '.'), { ok: true, value: 1234.5 });
+  deepEqual(P('1,234.5', ','), { ok: false, error: 'separatorMismatch', decimalSeparator: ',' });
+  deepEqual(P('1,234,567', '.'), { ok: true, value: 1234567 });
+  deepEqual(P('1,234,567', ','), { ok: false, error: 'separatorMismatch', decimalSeparator: ',' });
+  for (const sep of ['.', ',']) {
+    deepEqual(P('1 000', sep), { ok: true, value: 1000 });
+    deepEqual(P('１２', sep), { ok: true, value: 12 });
   }
 });
 

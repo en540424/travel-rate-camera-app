@@ -25,6 +25,17 @@
  *   構文の規則は同じ（どちらも曖昧なら読まない）。違いは値の範囲：レート（`rate`）は 0 より大きい値だけ、
  *   価格・予算（`amount`）は 0 を許す（画面側が「0 は保存しない」を今までどおり判定する）
  *
+ * ■ 貼り付けの書式（GX-18 G2・決め D4・設計書 §2-4）：**端末の小数点を読めている時だけ**（`decimalSeparator` が `null` でない時だけ）
+ *   端末の小数点が `null`（今の本番＝多言語の公開フラグが偽の間は、端末の値を読まないので常に `null`）の間は、このファイルの結果は
+ *   G2 の前と1文字も変わらない（全角・空白・アポストロフィ・区切り2個以上は今までどおり `invalid`）。
+ *   `null` でない時は、次の貼り付けの書式を受ける（端末の桁区切りは使わない。端末の小数点 `D` だけを使う）：
+ *   - 全角の数字・「．」・「，」は半角にして読む。前後の空白は無視する
+ *   - 区切りが2個以上、または空白・アポストロフィ1個の形は、桁区切りと小数点の使い分けが**ただ1通りに決まる**時だけ読む
+ *     （`1,234.56`・`1.234,56`・`1 234,56`・`1'234.56`・`1,234,567`・`1 234`。桁区切りは3桁ずつ・先頭の組は1〜3桁）。それ以外は `invalid`
+ *   - 読み方の小数点が端末の小数点と違う（`1.234,56` を「.」の端末で）、または小数点の無い `1.234.567` の桁区切りが端末の小数点と
+ *     同じ（「.」の端末で）時は `separatorMismatch`（値にしない）。読めた値は、端末の地域に依らない
+ *   - 区切りが「.」か「,」の1個だけの入力は、G1 の規則（D2・D16）のまま
+ *
  * 値の import を持たない（`edit-amount-core` など値の import を持たない純粋モジュールにも注入できるようにする）。
  */
 
@@ -46,7 +57,12 @@ export type NumberInputError =
   /** レートが 0（レートは 0 より大きい値だけ） */
   | 'nonPositive'
   /** 金額の小数の桁が、入れる通貨の桁（`maxFractionDigits`）を超える（USD の `12.345`・円の `1200.5`。2026-12-02） */
-  | 'tooManyDecimals';
+  | 'tooManyDecimals'
+  /**
+   * 貼り付けの書式（G2）の小数点・桁区切りの使い方が、端末の小数点と合わない（「.」の端末へ `1.234,56`・`1.234.567`）。値にしない。
+   * 端末の小数点を読めている時（`decimalSeparator` が `null` でない時）だけ起きる
+   */
+  | 'separatorMismatch';
 
 /**
  * 桁区切りの形（`1,980`・`15.000`）の文字列が読める2通り（エラーの文に出す。設計書 §2-3-2）。
@@ -65,6 +81,8 @@ export type NumberInputResult =
       maxFractionDigits?: number;
       /** 桁区切りの形の時だけ（`ambiguous`・桁区切りの形の `tooManyDecimals`） */
       readings?: GroupingReadings;
+      /** `separatorMismatch` の時だけ：この欄が小数点として読む記号（端末の小数点） */
+      decimalSeparator?: DecimalSeparator;
     };
 
 export type GroupingShapeMode =
@@ -102,17 +120,29 @@ export function parseNumberInput(text: string, options: ParseOptions): NumberInp
 /** `withReadings` が偽の時は `readings` を作らない（`readings` の「勧める文字列が値になるか」の検査が、自分を呼び直さないため） */
 function parseCore(text: string, options: ParseOptions, withReadings: boolean): NumberInputResult {
   if (typeof text !== 'string') return { ok: false, error: 'invalid' };
-  const s = text.trim();
+  // G2（貼り付けの書式）は、端末の小数点を読めている時だけ。`null` の間は下の `pasted` が偽で、このファイルの規則は G2 の前と同じ
+  const given = options.decimalSeparator;
+  const pasted = given != null;
+  const trimmed = text.trim();
+  const s = pasted ? toHalfWidth(trimmed) : trimmed;
   if (s === '') return { ok: false, error: 'empty' };
-  if (s[0] === '-') return { ok: false, error: /^-[\d.,]+$/.test(s) ? 'negative' : 'invalid' };
-  if (!/^[\d.,]+$/.test(s)) return { ok: false, error: 'invalid' };
+  if (s[0] === '-') {
+    const negativeBody = pasted ? NEGATIVE_BODY_PASTED : NEGATIVE_BODY;
+    return { ok: false, error: negativeBody.test(s) ? 'negative' : 'invalid' };
+  }
+  if (!(pasted ? PASTED_CHARS : PLAIN_CHARS).test(s)) return { ok: false, error: 'invalid' };
 
   const seps = s.replace(/\d/g, '');
-  if (seps.length > 1) return { ok: false, error: 'invalid' };
-
   let intPart = s;
   let fracPart = '';
-  if (seps.length === 1) {
+  if (pasted && isPastedFormat(seps)) {
+    const read = readPastedFormat(s, given);
+    if (!read.ok) return read.result;
+    intPart = read.intPart;
+    fracPart = read.fracPart;
+  } else if (seps.length > 1) {
+    return { ok: false, error: 'invalid' };
+  } else if (seps.length === 1) {
     const sep = seps as DecimalSeparator;
     const i = s.indexOf(sep);
     intPart = s.slice(0, i);
@@ -148,6 +178,82 @@ function parseCore(text: string, options: ParseOptions, withReadings: boolean): 
   if (!Number.isFinite(value)) return { ok: false, error: 'tooPrecise' };
   if (options.kind === 'rate' && !(value > 0)) return { ok: false, error: 'nonPositive' };
   return { ok: true, value };
+}
+
+/** 全角の数字 `０`〜`９`・`．`・`，` を半角にする（G2 の手順1。端末の小数点を読めている時だけ呼ぶ） */
+function toHalfWidth(s: string): string {
+  return s
+    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xff10 + 0x30))
+    .replace(/．/g, '.')
+    .replace(/，/g, ',');
+}
+
+// 空白の仲間（U+0020・U+00A0・U+202F・U+2009）は同じ1つの記号、アポストロフィの仲間（U+0027・U+2019）も同じ1つの記号として扱う
+// （貼る元によって空白の種類が混ざるため。G2 の手順5）
+const SPACE_CHARS = '\u0020\u00A0\u202F\u2009';
+const APOSTROPHE_CHARS = "'\u2019";
+const PLAIN_CHARS = /^[\d.,]+$/;
+const NEGATIVE_BODY = /^-[\d.,]+$/;
+const PASTED_CHARS = new RegExp(`^[\\d.,${SPACE_CHARS}${APOSTROPHE_CHARS}]+$`);
+const NEGATIVE_BODY_PASTED = new RegExp(`^-[\\d.,${SPACE_CHARS}${APOSTROPHE_CHARS}]+$`);
+const GROUP_REST = /^\d{3}$/;
+
+/** 区切りの記号の種類：`.`・`,`・空白の仲間（`S`）・アポストロフィの仲間（`A`） */
+type SepKind = '.' | ',' | 'S' | 'A';
+
+function sepKindOf(c: string): SepKind {
+  if (c === '.' || c === ',') return c;
+  return APOSTROPHE_CHARS.includes(c) ? 'A' : 'S';
+}
+
+/** 貼り付けの書式か：区切りが2個以上、または空白・アポストロフィの1個（G2 の手順4。「.」「,」の1個だけは G1 の規則に回す） */
+function isPastedFormat(seps: string): boolean {
+  return seps.length >= 2 || (seps.length === 1 && seps !== '.' && seps !== ',');
+}
+
+type PastedRead =
+  | { ok: true; intPart: string; fracPart: string }
+  | { ok: false; result: Extract<NumberInputResult, { ok: false }> };
+
+const PASTED_INVALID: PastedRead = { ok: false, result: { ok: false, error: 'invalid' } };
+
+/**
+ * 区切りが2個以上、または空白・アポストロフィ1個の文字列を読む（GX-18 G2・設計書 §2-4 の手順5〜7。上から順に当て、当たった所で返す）。
+ * 手順8（有効数字・`maxFractionDigits`・レートの 0）は、呼んだ側の続きの検査。
+ */
+function readPastedFormat(s: string, device: DecimalSeparator): PastedRead {
+  const kinds = [...s].filter((c) => !/\d/.test(c)).map(sepKindOf);
+  const last = kinds[kinds.length - 1];
+  const before = kinds.slice(0, -1);
+  // 手順5：形を決める
+  let decimal: '.' | ',' | null;
+  let group: SepKind;
+  if ((last === '.' || last === ',') && before.length > 0 && before.every((k) => k === before[0]) && before[0] !== last) {
+    // 最後の区切りが小数点・それより前が全部同じ別の記号の桁区切り
+    decimal = last;
+    group = before[0];
+  } else if (kinds.every((k) => k === kinds[0])) {
+    // 全部同じ記号の桁区切り（小数点なし）
+    decimal = null;
+    group = kinds[0];
+  } else {
+    return PASTED_INVALID;
+  }
+  let intText = s;
+  let fracPart = '';
+  if (decimal != null) {
+    const i = s.lastIndexOf(decimal);
+    intText = s.slice(0, i);
+    fracPart = s.slice(i + 1);
+  }
+  // 手順6：組の形を確かめる（記号の照合より先）。最初の組は先頭が0でない1〜3桁・残りは全部ちょうど3桁
+  const groups = intText.split(/\D/);
+  if (!GROUP_HEAD.test(groups[0]) || groups.slice(1).some((g) => !GROUP_REST.test(g))) return PASTED_INVALID;
+  // 手順7：端末の小数点との照合
+  if (decimal != null ? decimal !== device : (group === '.' || group === ',') && group === device) {
+    return { ok: false, result: { ok: false, error: 'separatorMismatch', decimalSeparator: device } };
+  }
+  return { ok: true, intPart: groups.join(''), fracPart };
 }
 
 /**

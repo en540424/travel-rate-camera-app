@@ -12,6 +12,10 @@
  *    値からエラーに変わる組は全部 D16 の場合（金額欄・予算欄の桁区切りの形）だけ。レート欄と、記録の編集で金額を触っていない時は
  *    HEAD と全部同じ
  * 6. INV-GX18-12：打つ時の守り（`acceptAmountTextChange`・`amountInputMaxLength`）は HEAD と同じ
+ *
+ * **G2（貼り付けの書式）との境目**：端末の小数点が `null` でない時は、全角・空白・アポストロフィ・区切り2個以上の入力を G2 が読む
+ * （`decimal-input-g2.test.mjs`。設計書 §2-4）。この試験の「HEAD・G1 との比較」は、G1 の範囲（`isG1Domain`＝数字と `.` `,` だけで区切りが1個以下）に限る。
+ * 範囲の外は、端末の小数点が `null` の間は今までの規則（全部 invalid）・`null` でない時は G2 の規則の写し（`g2Parse`）と比べる
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -28,6 +32,7 @@ import {
   parseEditBudgetText,
   parseNumberInput,
 } from './decimal-input.ts';
+import { FIELD_OPTIONS, g2Parse, isG1Domain, toHalfWidthModel } from '../../tools/test-helpers/decimal-input-g2-model.mjs';
 
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
@@ -184,6 +189,17 @@ function modelParse(field, text, d) {
   if (!Number.isFinite(value)) return { ok: false, error: 'tooPrecise' };
   if (kind === 'rate' && !(value > 0)) return { ok: false, error: 'nonPositive' };
   return { ok: true, value };
+}
+
+/**
+ * 規則の写し：端末の小数点が `null` でない時は、全角を半角にした後（G2 の手順1）が G1 の範囲（`isG1Domain`）なら §2-3 の写し（`modelParse`。
+ * `readings` を含む）・その外なら G2（設計書 §2-4 の写し・`readings` なし）。端末の小数点が `null` の時は §2-3 の写し
+ */
+function expectedParse(field, text, d) {
+  if (d == null) return modelParse(field, text, d);
+  const half = toHalfWidthModel(text);
+  if (isG1Domain(half)) return modelParse(field, half, d);
+  return g2Parse(text, { ...FIELD_OPTIONS[field], decimalSeparator: d });
 }
 
 // ─── 比べる道具 ──────────────────────────────────────────────────────────
@@ -495,6 +511,7 @@ test('全組：規則の写し・INV-GX18-04・05・11・12（文字の組の総
     rateOrUntouchedDiff: 0, // レート欄・記録の編集で触っていない時が HEAD と違う組
     typingSetDiff: 0, // INV-12：金額欄の tooManyDecimals の文字列の集合が HEAD と違う組
     editTouchedDiff: 0, // 記録の編集で金額を触った時（桁を渡す）が金額欄と違う組
+    g2Parses: 0, // G2 の規則の写しと比べた組（端末の小数点が null でなく、G1 の範囲の外）
   };
   const examples = {};
   const note = (k, v) => {
@@ -507,13 +524,17 @@ test('全組：規則の写し・INV-GX18-04・05・11・12（文字の組の総
       seen.add(s);
       st.strings += 1;
       const gshape = isGroupingShapeSingle(s);
+      const g1Range = isG1Domain(s);
       for (const field of FIELDS) {
         const values = new Set();
         for (const d of DS) {
           const a = actualParse(field, s, d);
-          const md = modelParse(field, s, d);
+          const md = expectedParse(field, s, d);
           const h = headField(field, s, d);
           st.parses += 3;
+          // G1 の範囲の外で端末の小数点が null でない時は G2 が読む：HEAD・G1 との比較（下の INV-05・レート欄・打つ時の守り）の対象外
+          const g2Range = d != null && !g1Range;
+          if (g2Range) st.g2Parses += 1;
           // 規則の写しとの一致（readings を含む）
           if (!identical(a, md)) {
             st.modelDiff += 1;
@@ -527,7 +548,7 @@ test('全組：規則の写し・INV-GX18-04・05・11・12（文字の組の総
             note('inv11', `${JSON.stringify(s)} ${field} D=${d}`);
           }
           // INV-05（端末の小数点が「.」・不明＝フラグが無効の本番の全員）
-          if (d !== ',') {
+          if (d !== ',' && !g2Range) {
             if (h.ok && a.ok && !Object.is(h.value, a.value)) {
               st.inv05ValueChanged += 1;
               note('inv05ValueChanged', `${JSON.stringify(s)} ${field} D=${d}`);
@@ -546,12 +567,12 @@ test('全組：規則の写し・INV-GX18-04・05・11・12（文字の組の総
             }
           }
           // レート欄・記録の編集で触っていない時：HEAD と結果（値とエラーの種類・桁）が全部同じ（端末の小数点 3種とも）
-          if ((field === 'rate' || field === 'editUntouched') && !sameAsHead(a, h)) {
+          if ((field === 'rate' || field === 'editUntouched') && !g2Range && !sameAsHead(a, h)) {
             st.rateOrUntouchedDiff += 1;
             note('rateOrUntouched', `${JSON.stringify(s)} ${field} D=${d} ${show(h)}->${show(a)}`);
           }
           // INV-12：金額欄で tooManyDecimals になる文字列の集合が HEAD と同じ
-          if (M[field] != null) {
+          if (M[field] != null && !g2Range) {
             const tm = (r) => !r.ok && r.error === 'tooManyDecimals';
             if (tm(a) !== tm(h)) {
               st.typingSetDiff += 1;
@@ -579,7 +600,7 @@ test('全組：規則の写し・INV-GX18-04・05・11・12（文字の組の総
     `文字列 ${st.strings}・解析 ${st.parses} 回。規則の写しとの違い ${st.modelDiff}・INV-04 違反 ${st.inv04}・INV-11 違反 ${st.inv11}・` +
       `INV-05（値が変わる ${st.inv05ValueChanged}・値→エラー ${st.inv05ValueToError}〈うち D16 以外 ${st.inv05ValueToErrorOutsideD16}〉・` +
       `エラー→値 ${st.inv05ErrorToValue}・エラーの種類が変わる ${st.inv05ErrorKindChanged}）・レート欄/触っていない時の違い ${st.rateOrUntouchedDiff}・` +
-      `INV-12 集合の違い ${st.typingSetDiff}・触った編集の違い ${st.editTouchedDiff}`,
+      `INV-12 集合の違い ${st.typingSetDiff}・触った編集の違い ${st.editTouchedDiff}・G2 の写しと比べた組 ${st.g2Parses}`,
   );
   deepEqual(examples, {}, JSON.stringify(examples));
   equal(st.modelDiff, 0);
@@ -594,6 +615,7 @@ test('全組：規則の写し・INV-GX18-04・05・11・12（文字の組の総
   equal(st.editTouchedDiff, 0);
   // 検査が空振りしていないこと（D16 で値からエラーに変わる組が実際にある）
   ok(st.inv05ValueToError > 1000, `値→エラーの組 ${st.inv05ValueToError}`);
+  ok(st.g2Parses > 100000, `G2 の写しと比べた組 ${st.g2Parses}`);
   ok(st.strings > 250000, `文字列の数 ${st.strings}`);
 });
 
@@ -614,6 +636,8 @@ test('INV-GX18-12：打つ時の守り（acceptAmountTextChange・amountInputMax
       for (const m of [0, 2, 3]) {
         const opts = { decimalSeparator: d, maxFractionDigits: m };
         for (const next of nexts) {
+          // 端末の小数点が null でない時、G1 の範囲の外（区切り2個以上）は G2 が読む（打つ時の守りは decimal-input-g2.test.mjs の G2-5）
+          if (d != null && (!isG1Domain(prev) || !isG1Domain(next))) continue;
           pairs += 1;
           if (acceptAmountTextChange(prev, next, opts) !== headAccept(prev, next, opts)) diffs.push(`accept ${JSON.stringify([prev, next, d, m])}`);
         }
@@ -837,13 +861,14 @@ test('中2：初期値と同じ文字列の間は、今までの予算欄（D16 
   let checked = 0;
   for (const s of strings(['0', '1', '5', '.', ','], 7)) {
     for (const d of DS) {
+      if (d != null && !isG1Domain(s)) continue; // G2 の範囲は decimal-input-g2.test.mjs
       const a = parseEditBudgetText(s, s, d);
       const h = headParse(s, { kind: 'amount', decimalSeparator: d });
       checked += 1;
       if (!sameAsHead(a.parsed, h)) throw new Error(`${JSON.stringify(s)} D=${d}`);
     }
   }
-  ok(checked > 290000, String(checked));
+  ok(checked > 120000, String(checked));
 });
 
 test('静的：trip-edit は parseEditBudgetText を呼ぶだけ（予算の解析の呼び方だけ）・trip-create は parseBudgetInput のまま', () => {

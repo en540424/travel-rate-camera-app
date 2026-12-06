@@ -1574,6 +1574,7 @@ export const vi: Record<MessageKey, DictValue> = {
 
   // --- numberInput (GX18-G1) ---
   'numberInput.error.groupingHint': 'Nếu ý bạn là {integer}, hãy nhập không có dấu phân cách hàng nghìn',
+  'numberInput.error.separatorMismatch': 'Ở ô này, “{decimal}” được hiểu là dấu thập phân. Hãy nhập không có dấu phân cách hàng nghìn',
 
   // --- rateCheck (GX18-G1b) ---
   'rateCheck.title': 'Hãy kiểm tra tỷ giá',

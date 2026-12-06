@@ -29,6 +29,9 @@ export function numberInputErrorMessage(
         : t('numberInput.error.ambiguous', { integer: readings.integer, decimal: readings.decimal });
     case 'invalid':
       return t('numberInput.error.invalid');
+    case 'separatorMismatch':
+      // GX-18 G2：貼り付けた書式の小数点・桁区切りが、この欄（端末）の小数点と合わない。この欄が小数点として読む記号を伝える
+      return t('numberInput.error.separatorMismatch', { decimal: result.decimalSeparator ?? '.' });
     case 'negative':
       return t('numberInput.error.negative');
     case 'tooPrecise':
