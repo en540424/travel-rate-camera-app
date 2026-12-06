@@ -1,5 +1,5 @@
 /**
- * H-X25 5-B（B0 開いている旅行の核・B1 メモの一覧と追加の画面・B2a リマインダー・リスト・添付・B2b 予定・場所の編集・B3a リマインダー・添付・リストの一覧とリストを写す画面）の変異検査：5-B で足した規則を1か所ずつ壊し、5-B の試験が落ちる（＝その規則を見張っている）ことを確かめる。
+ * H-X25 5-B（B0 開いている旅行の核・B1 メモの一覧と追加の画面・B2a リマインダー・リスト・添付・B2b 予定・場所の編集・B3a リマインダー・添付・リストの一覧とリストを写す画面・B3b 予定・地図・B4 旅行の記録の画面の入口）の変異検査：5-B で足した規則を1か所ずつ壊し、5-B の試験が落ちる（＝その規則を見張っている）ことを確かめる。
  * 形は `scripts/hx18-mutation-check.mjs` と同じ（`applyEdits`・`--check`・番号の指定。**共通の走らせ方は写した物で、他の道具は呼ばない**）。
  *   node scripts/hx25-5b-mutation-check.mjs            全部
  *   node scripts/hx25-5b-mutation-check.mjs 3 12       番号を指定
@@ -17,8 +17,13 @@
  * - **等価で入れなかった物**：①`Number.isSafeInteger(id)` を外す：桁数を `\d{0,9}`（最大 9999999999＜2^53）で切っているので、外しても結果が同じ（防御の二重化）。
  *   ②`const trip = loaded.status === 'ready' ? loaded.trip : null;` の `loaded.trip` への置き換え：`failed` の `trip` は常に null で結果が同じ。
  *   ③（B3b）地図の `const shownTripId = screen.kind === 'ready' ? screen.tripId : null;` を `listTripId` にする：旅行が出ていない間（loading・tripNotFound）は早い return で描かず、場所の一覧（`places`）は `screen.kind === 'ready'` で別に空にしているので、見える結果が同じ（防御の二重化。`places` 側を外す変異は B3b-39 で見る）。
- *   ④（B3b）静的な規則 `routeAddParams` の第1引数が `route` かの確かめを外す：作った変数は宣言の形（第1引数が `route`）でだけ `paramVars` に入り、`params: 変数` の確かめが別に止めるので、結果が同じ（防御の二重化）。
+ *   ④（B3b）〈取り消し：B4 の検品で等価でないと分かった。変異 B3b-72 に戻し、`const zz = routeAddParams(ROUTE_X, {…}); console.log(zz);` の悪い例を B3b-S3 に足した〉
  *   ⑤（B3b）予定の `autoKey` へ今日の日付を入れる変異（B3b-25）：終了した旅行は自動の選びが常に「すべて」で、組の印が変わっても見える結果は同じ。この変異は旅行の時刻帯・終了の印を見ない影響（端末の時刻帯の今日になる）として、単位 8 の既存の試験が止める（終了した旅行だけの影響は見えない）。
+ *   ⑥（B4）核 `tripRecordsEntry` の `params !== undefined` の確かめ：`route.kind !== 'id'` の早い return の後は `routeTripParams` が必ず値を返すので、外しても結果が同じ（型の絞り込みのための防御）。
+ *   ⑦（B4）核の `if (route.kind !== 'id')` を `=== 'invalid'` にする：`parseRouteTripId(String(数))` は文字を渡すので `none` にならず、結果が同じ。
+ *   ⑧（B4）`identifierWrites` の `for` の変数が宣言でない時だけ見る確かめ（`!ts.isVariableDeclarationList(n.initializer)`）を外す：宣言の `for (const h of …)` の初期化は宣言のリストで、`hits` が false を返すので結果が同じ（反転する変異は B4-61）。
+ *   ⑨（B4）`identifierWrites` が見ない物（範囲外）：`const g = h; g.pathname = …`（別名）・`fn(...[h])`。試験の「未確認」。変異には入れていない。
+ *   ⑩（B4）`identifierWrites` の `hits` が既定値つきの分割（`[h = 1] = …`）の中の代入を見る枝：中の `h = 1` はそれ自身が代入として `visit` に拾われるので、この枝は不要（変異で生き残ったので枝ごと外した。例 `[h = 1] = []` は B4-S4 に残してある）。
  * - 規則を変えたら、この一覧と試験の不変条件を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
  * - メモリ：試験は1本ずつ（`--test-concurrency=1`）。動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。**書いた時点では全件を流していない**（`--check` と、数件の抜き取りだけ）。
  */
@@ -45,6 +50,8 @@ const TESTS = [
   'src/lib/proplus/b3a-opened-trip-lists.test.mjs',
   // B3b：予定・地図（新しい試験・画面を偽の部品で実行する単位 8 の試験）
   'src/lib/proplus/b3b-opened-trip-nav.test.mjs',
+  // B4：旅行の記録の画面の入口（新しい試験：核の表・画面の結線・listPin の `h` の書き換え）
+  'src/lib/proplus/b4-trip-records-entry.test.mjs',
   'src/lib/proplus/schedule-screen-run.test.mjs',
   'src/lib/proplus/lists-screen-core.test.mjs',
   'src/lib/proplus/events-screen-core.test.mjs',
@@ -86,6 +93,8 @@ const LLIST = 'src/app/proplus/lists.tsx';
 const LCOPY = 'src/app/proplus/lists-copy.tsx';
 const SCHED = 'src/app/proplus/schedule.tsx';
 const MAPS = 'src/app/proplus/map.tsx';
+const ENTRY = 'src/lib/trip-records-entry-core.ts';
+const TREC = 'src/app/trip-records.tsx';
 const JA = 'src/i18n/dict/ja.ts';
 const EN = 'src/i18n/dict/en.ts';
 const J = (...lines) => lines.join('\n');
@@ -583,13 +592,15 @@ const M = [
   ['B3b-63 辞書（zh-Hans）：写し済みの文（写す先つき）の項目を消す', 'src/i18n/dict/zh-Hans.ts', [["  'proplus.lists.copy.confirm.bodyAlreadyTo': ", "  'proplus.lists.copy.confirm.bodyAlreadyToX': "]], { by: ['B3b-15'], dict: true }],
   ['B3b-64 辞書（de）：写す先の文の差し込みの欄を {name} に取り違える', 'src/i18n/dict/de.ts', [["'proplus.lists.copy.introTo': 'Die Packliste der gewählten Reise wird als neue Einträge zur Reise „{to}“ hinzugefügt.", "'proplus.lists.copy.introTo': 'Die Packliste der gewählten Reise wird als neue Einträge zur Reise „{name}“ hinzugefügt."]], { by: ['B3b-15'], dict: true }],
   // 静的な規則：B3a の検品の指摘（保存の画面を開く例外・引数の変数）と、予定・地図の入口
-  ['B3b-65 listPin：保存の画面を開く例外の確かめから、`openSave`・`h` の宣言が1つだけの確かめを外す', STATIC, [["const saveOk = saveSpan !== null && bindings.get('openSave') === 1 && bindings.get('h') === 1;", "const saveOk = saveSpan !== null;"]], { by: ['B3b-S2'] }],
+  ['B3b-65 listPin：保存の画面を開く例外の確かめから、`openSave`・`h` の宣言が1つだけの確かめを外す', STATIC, [["const saveOk = saveSpan !== null && bindings.get('openSave') === 1 && bindings.get('h') === 1 && hWrites.length === 0;", "const saveOk = saveSpan !== null && hWrites.length === 0;"]], { by: ['B3b-S2'] }],
   ['B3b-66 listPin：保存の画面を開く例外が `openSave` の中かの確かめを外す', STATIC, [[" && m.index >= saveSpan.start && m.index < saveSpan.end && saveUses === 0;", " && saveUses === 0;"]], { by: ['B3b-S2'] }],
   ['B3b-67 listPin：保存の画面を開く例外を1回に限る確かめを外す', STATIC, [[" && saveUses === 0;", ";"]], { by: ['B3b-S2'] }],
   ['B3b-68 listPin：`openSave` の引数が `h` 1つだけかの確かめを外す', STATIC, [["f.parameters.length === 1 && ts.isIdentifier(p.name)", "ts.isIdentifier(p.name)"]], { by: ['B3b-S2'] }],
   ['B3b-69 listPin：`openSave` の引数の型が `RecordSaveHandoff` かの確かめを外す', STATIC, [["p.type && p.type.getText(sf) === 'RecordSaveHandoff'", "true"]], { by: ['B3b-S2'] }],
   ['B3b-70 listPin：`routeAddParams` の基に `tripId` を入れる書き方を止める規則を外す', STATIC, [["if (/\\btripId\\b/.test(baseArg)) add(", "if (false) add("]], { by: ['B3b-S3'] }],
   ['B3b-71 listPin：`routeAddParams` の基に展開・計算した欄の名前を入れる書き方を止める規則を外す', STATIC, [["if (/\\.\\.\\./.test(baseArg) || /\\[/.test(baseArg)) add(", "if (false) add("]], { by: ['B3b-S3'] }],
+  // B4 の検品の小の直し：第1引数の確かめを外した変異。`const zz = routeAddParams(ROUTE_X, {…}); console.log(zz);`（router に渡さない・引数の変数に数えられない形）が、この確かめだけで止まる
+  ['B3b-72 listPin：`routeAddParams` の第1引数が `route` かの確かめを外す', STATIC, [["if (!/^\\s*route\\s*$/.test(first)) add(", "if (false) add("]], { by: ['B3b-S3'] }],
   ['B3b-73 listPin：作った引数の変数の使い方（`params: 変数` 以外）を止める規則を外す', STATIC, [["for (const m of used.matchAll(new RegExp(", "for (const m of ''.matchAll(new RegExp("]], { by: ['B3b-S3'] }],
   ['B3b-74 listPin：作った引数の変数の宣言が1つだけかの確かめを外す', STATIC, [["if ((bindings.get(v) ?? 0) !== 1) add(", "if (false) add("]], { by: ['B3b-S3'] }],
   ['B3b-75 listPin：状態を決める関数が予定・地図それぞれ専用の1つかの確かめ（名前）を外す', STATIC, [["if (resolver !== null && !m[0].startsWith(resolver)) add(", "if (false) add("]], { by: ['B3b-S1'] }],
@@ -603,10 +614,91 @@ const M = [
   ['B3b-83 listPin：予定の画面を、対象の画面の表から外す', STATIC, [["  'src/app/proplus/lists.tsx',\n  'src/app/proplus/schedule.tsx',\n  'src/app/proplus/map.tsx',\n];", "  'src/app/proplus/lists.tsx',\n  'src/app/proplus/map.tsx',\n];"]], { by: ['B3b-S1'] }],
   ['B3b-84 listPin：地図の画面へ、予定・地図の入口の規則（navScreen）を当てない', STATIC, [["  if (path === 'src/app/proplus/map.tsx') return { ...base, navScreen: 'map' };\n", ""]], { by: ['B3b-S1'] }],
   ['B3b-85 許可リスト：地図の画面を、経路で旅行を開く画面の表から外す', STATIC, [["  'src/app/proplus/schedule.tsx',\n  'src/app/proplus/map.tsx',\n  'src/hooks/use-opened-trip.native.ts',", "  'src/app/proplus/schedule.tsx',\n  'src/hooks/use-opened-trip.native.ts',"]], { by: ['B1-S4', 'B3b-S1'] }],
+
+  // ── B4：旅行の記録の画面の入口（核 `trip-records-entry-core.ts`・画面 `trip-records.tsx`） ──
+  ['B4-01 核：公開フラグが偽（hidden）でも Pro+ の行を出す', ENTRY, [["  if (args.access !== 'hidden') {", '  if (true) {']], { by: ['B4-1', 'B4-4'] }],
+  ['B4-02 核：hidden の時だけ Pro+ の行を出す（比べる向きを反転）', ENTRY, [["  if (args.access !== 'hidden') {", "  if (args.access === 'hidden') {"]], { by: ['B4-1', 'B4-4'] }],
+  ['B4-03 核：upsell（Pro+ に入っていない人）には行を出さない', ENTRY, [["  if (args.access !== 'hidden') {", "  if (args.access !== 'hidden' && args.access !== 'upsell') {"]], { by: ['B4-1'] }],
+  ['B4-04 核：無料版でも「記録を追加」を出す（Pro 以上の確かめを外す）', ENTRY, [['canAddRecord: args.isPro && args.ended && !args.readOnly', 'canAddRecord: args.ended && !args.readOnly']], { by: ['B4-1', 'B4-2', 'B4-6'] }],
+  ['B4-05 核：終了の判定を反転する（生きている旅行にだけ「記録を追加」）', ENTRY, [['canAddRecord: args.isPro && args.ended && !args.readOnly', 'canAddRecord: args.isPro && !args.ended && !args.readOnly']], { by: ['B4-1', 'B4-2'] }],
+  ['B4-06 核：終了を見ない（生きている旅行にも「記録を追加」）', ENTRY, [['canAddRecord: args.isPro && args.ended && !args.readOnly', 'canAddRecord: args.isPro && !args.readOnly']], { by: ['B4-1', 'B4-2'] }],
+  ['B4-07 核：無料版の閲覧のみを見ない（食い違った組でも出す）', ENTRY, [['canAddRecord: args.isPro && args.ended && !args.readOnly', 'canAddRecord: args.isPro && args.ended']], { by: ['B4-2'] }],
+  ['B4-08 核：閲覧のみの判定を反転する', ENTRY, [['canAddRecord: args.isPro && args.ended && !args.readOnly', 'canAddRecord: args.isPro && args.ended && args.readOnly']], { by: ['B4-2'] }],
+  ['B4-09 核：Pro 以上の確かめと終了の確かめを「または」にする', ENTRY, [['canAddRecord: args.isPro && args.ended && !args.readOnly', 'canAddRecord: (args.isPro || args.ended) && !args.readOnly']], { by: ['B4-1', 'B4-2', 'B4-6'] }],
+  ['B4-10 核：行き先から tripId を落とす（引数を空にする＝一覧が使用中の旅行を開く）', ENTRY, [['href: { pathname: r.pathname, params }', 'href: { pathname: r.pathname, params: {} as { tripId: string } }']], { by: ['B4-1', 'B4-3'] }],
+  ['B4-11 核：行き先の tripId を固定の値にする', ENTRY, [['const params = routeTripParams(route);', "const params = { tripId: '1' };"]], { by: ['B4-1', 'B4-3'] }],
+  ['B4-12 核：行き先の tripId を数のまま渡す（文字にしない）', ENTRY, [['const params = routeTripParams(route);', 'const params = { tripId: args.tripId } as unknown as { tripId: string };']], { by: ['B4-3'] }],
+  ['B4-13 核：行の並びを入れ替える（メモと予定）', ENTRY, [[
+    J("  { key: 'notes', labelKey: 'proplus.notes.title', pathname: '/proplus/notes' },", "  { key: 'schedule', labelKey: 'proplus.feature.schedule.title', pathname: '/proplus/schedule' },"),
+    J("  { key: 'schedule', labelKey: 'proplus.feature.schedule.title', pathname: '/proplus/schedule' },", "  { key: 'notes', labelKey: 'proplus.notes.title', pathname: '/proplus/notes' },"),
+  ]], { by: ['B4-1', 'B4-3'] }],
+  ['B4-14 核：リストの行の行き先を編集の画面にする', ENTRY, [["labelKey: 'proplus.lists.title', pathname: '/proplus/lists' }", "labelKey: 'proplus.lists.title', pathname: '/proplus/lists-edit' as TripRecordsProPlusPathname }"]], { by: ['B4-1', 'B4-3'] }],
+  ['B4-15 核：メモの行の題をリストの題にする', ENTRY, [["labelKey: 'proplus.notes.title', pathname: '/proplus/notes' }", "labelKey: 'proplus.lists.title', pathname: '/proplus/notes' }"]], { by: ['B4-1', 'B4-3', 'B4-8'] }],
+  ['B4-16 核：添付の行を落とす', ENTRY, [["  { key: 'attachments', labelKey: 'proplus.attachments.title', pathname: '/proplus/attachments' },\n", '']], { by: ['B4-1', 'B4-3', 'B4-8'] }],
+  ['B4-17 核：予定の行をこの画面の行から外す', ENTRY, [["  { key: 'schedule', labelKey: 'proplus.feature.schedule.title', pathname: '/proplus/schedule' },\n", '']], { by: ['B4-1', 'B4-3', 'B4-8'] }],
+  ['B4-18 核：旅行の id の形の確かめを外す（0・負・小数でも「記録を追加」が出る）', ENTRY, [["  if (route.kind !== 'id') return { proPlusRows: [], canAddRecord: false };\n", '']], { by: ['B4-5'] }],
+  ['B4-19 核：旅行の id の読み方を、小数を切り捨てた後にする（1.5 が 1 になる）', ENTRY, [['parseRouteTripId(String(args.tripId))', 'parseRouteTripId(String(Math.trunc(args.tripId)))']], { by: ['B4-5'] }],
+  ['B4-20 核：旅行の id が正しくなければ空の行だけ返し、「記録を追加」は通す', ENTRY, [["if (route.kind !== 'id') return { proPlusRows: [], canAddRecord: false };", "if (route.kind !== 'id') return { proPlusRows: [], canAddRecord: args.isPro && args.ended && !args.readOnly };"]], { by: ['B4-5'] }],
+  ['B4-21 核：「記録を追加」の行き先の定数を変える', ENTRY, [["export const TRIP_RECORD_ADD_PATHNAME = '/trip-record-add';", "export const TRIP_RECORD_ADD_PATHNAME = '/trip-records-add';"]], { by: ['B4-7'] }],
+  ['B4-22 核：Pro+ の行の行き先に「記録を追加」の画面を混ぜる', ENTRY, [["  { key: 'notes', labelKey: 'proplus.notes.title', pathname: '/proplus/notes' },", "  { key: 'notes', labelKey: 'proplus.notes.title', pathname: '/trip-record-add' as TripRecordsProPlusPathname },"]], { by: ['B4-1', 'B4-3', 'B4-7'] }],
+  ['B4-23 核：行の引数を1つの物で使い回す（1つを書き換えると他へ移る）', ENTRY, [
+    ['  const proPlusRows: TripRecordsProPlusRow[] = [];\n', '  const proPlusRows: TripRecordsProPlusRow[] = [];\n  const shared = routeTripParams(route);\n'],
+    ['      const params = routeTripParams(route);\n', '      const params = shared;\n'],
+  ], { by: ['B4-3'] }],
+
+  // ── B4：画面（trip-records.tsx）の結線 ──
+  ['B4-30 画面：Pro+ の行を出さない', TREC, [['{entry.proPlusRows.length > 0 && (', '{false && (']], { by: ['B4-S1'] }],
+  ['B4-31 画面：Pro+ の見え方を固定の full で渡す（本番でも行が出る）', TREC, [['access: proPlusAccess,', "access: 'full',"]], { by: ['B4-S1'] }],
+  ['B4-32 画面：Pro 以上かを固定の true で渡す', TREC, [['ended: archived, readOnly, isPro });', 'ended: archived, readOnly, isPro: true });']], { by: ['B4-S1'] }],
+  ['B4-33 画面：旅行の id を経路の引数（parseInt）にする', TREC, [['tripId: trip.id,', 'tripId: id,']], { by: ['B4-S1'] }],
+  ['B4-34 画面：終了かを固定の false で渡す', TREC, [['ended: archived, readOnly, isPro });', 'ended: false, readOnly, isPro });']], { by: ['B4-S1'] }],
+  ['B4-35 画面：閲覧のみかを固定の false で渡す', TREC, [['ended: archived, readOnly, isPro });', 'ended: archived, readOnly: false, isPro });']], { by: ['B4-S1'] }],
+  ['B4-36 画面：行を直書きの行き先（引数なし）で開く', TREC, [['onPress={() => router.push(row.href)}', "onPress={() => router.push('/proplus/notes')}"]], { by: ['B4-S1'] }],
+  ['B4-37 画面：行を開く時に引数（tripId）を落とす', TREC, [['onPress={() => router.push(row.href)}', 'onPress={() => router.push({ pathname: row.href.pathname })}']], { by: ['B4-S1'] }],
+  ['B4-38 画面：行を出す前に、画面でも hidden を比べる（判断が核と画面の2か所になる）', TREC, [['{entry.proPlusRows.length > 0 && (', "{proPlusAccess !== 'hidden' && entry.proPlusRows.length > 0 && ("]], { by: ['B4-S1'] }],
+  ['B4-39 画面：行の題を直書きにする（辞書を通さない）', TREC, [['label={t(row.labelKey)}', 'label="memo"']], { by: ['B4-S1'] }],
+  ['B4-40 画面：Pro+ のデータを読む（件数を出す下ごしらえ）', TREC, [['  const isPro = useIsPro();\n', '  const isPro = useIsPro();\n  const proPlusData = useProPlusData();\n']], { by: ['B4-S1'] }],
+  ['B4-41 画面：Pro+ の見え方を取る hook を早い return の後ろへ回す（読み込み中に hook の数が変わる）', TREC, [
+    ['  const proPlusAccess = useProPlusAccess();\n', ''],
+    ['  const readOnly = isReadOnlyTrip(trip.id);\n', '  const readOnly = isReadOnlyTrip(trip.id);\n  const proPlusAccess = useProPlusAccess();\n'],
+  ], { by: ['B4-S1'] }],
+  ['B4-42 画面：手入力の「記録を追加」を、まだ無い画面へ向けて置く（押すと存在しない行き先へ行く）', TREC, [
+    ['      {readOnly && (\n        <ThemedText style={styles.note}>\n          {t(\'itemDetail.readOnlyNote\')}', "      {entry.canAddRecord && <SecondaryButton title=\"+\" onPress={() => router.push('/trip-record-add' as never)} />}\n      {readOnly && (\n        <ThemedText style={styles.note}>\n          {t('itemDetail.readOnlyNote')}"],
+  ], { by: ['B4-S3'] }],
+  ['B4-43 画面：useTrips を2回呼ぶ', TREC, [['  const { isReadOnlyTrip } = useTrips();\n', '  const { isReadOnlyTrip } = useTrips();\n  const { activeTrip } = useTrips();\n']], { by: ['B4-S2'] }],
+  ['B4-44 画面：終了を解く道（restoreTrip）を取り出す', TREC, [['  const { isReadOnlyTrip } = useTrips();\n', '  const { isReadOnlyTrip, restoreTrip } = useTrips();\n']], { by: ['B4-S2'] }],
+  ['B4-45 画面：終了した旅行の「旅行の編集・再開」のボタンの題を、終了の有無で変えない', TREC, [["title={archived ? t('tripRecords.button.editResume') : t('trip.action.edit')}", "title={t('trip.action.edit')}"]], { by: ['B4-S2'] }],
+  ['B4-46 画面：無料版の案内（Pro の案内）の行き先を変える', TREC, [["onPress={() => router.push('/pro')}", "onPress={() => router.push('/pro-features')}"]], { by: ['B4-S2'] }],
+
+  // ── B4：listPin の `h` の書き換え（前の単位の検品の小。`identifierWrites`） ──
+  ['B4-50 listPin：保存の画面を開く例外から、`h` の書き換えの確かめを外す', STATIC, [["bindings.get('h') === 1 && hWrites.length === 0;", "bindings.get('h') === 1;"]], { by: ['B4-S4'] }],
+  ['B4-51 listPin：代入を `=` だけにする（複合・論理の代入を見ない）', STATIC, [["n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment", 'n.operatorToken.kind === ts.SyntaxKind.EqualsToken']], { by: ['B4-S4'] }],
+  ['B4-52 listPin：代入の範囲の初め（`=`）を外す', STATIC, [['n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment', 'n.operatorToken.kind > ts.SyntaxKind.FirstAssignment']], { by: ['B4-S4'] }],
+  ['B4-53 listPin：代入の範囲の終わり（`^=`）を外す', STATIC, [['n.operatorToken.kind <= ts.SyntaxKind.LastAssignment', 'n.operatorToken.kind < ts.SyntaxKind.LastAssignment']], { by: ['B4-S4'] }],
+  ['B4-54 listPin：前置の `++`・`--` を見ない', STATIC, [['} else if (ts.isPrefixUnaryExpression(n) && step(n.operator)) {', '} else if (false) {']], { by: ['B4-S4'] }],
+  ['B4-55 listPin：後置の `++`・`--` を見ない', STATIC, [['} else if (ts.isPostfixUnaryExpression(n) && step(n.operator)) {', '} else if (false) {']], { by: ['B4-S4'] }],
+  ['B4-56 listPin：`--` を増減に数えない', STATIC, [['op === ts.SyntaxKind.PlusPlusToken || op === ts.SyntaxKind.MinusMinusToken', 'op === ts.SyntaxKind.PlusPlusToken']], { by: ['B4-S4'] }],
+  ['B4-57 listPin：`++` を増減に数えない', STATIC, [['op === ts.SyntaxKind.PlusPlusToken || op === ts.SyntaxKind.MinusMinusToken', 'op === ts.SyntaxKind.MinusMinusToken']], { by: ['B4-S4'] }],
+  ['B4-58 listPin：`delete h.x` を見ない', STATIC, [['} else if (ts.isDeleteExpression(n)) {', '} else if (false) {']], { by: ['B4-S4'] }],
+  ['B4-59 listPin：`for (h in …)` を見ない', STATIC, [['(ts.isForInStatement(n) || ts.isForOfStatement(n)) && !ts.isVariableDeclarationList(n.initializer)', 'ts.isForOfStatement(n) && !ts.isVariableDeclarationList(n.initializer)']], { by: ['B4-S4'] }],
+  ['B4-60 listPin：`for (h of …)` を見ない', STATIC, [['(ts.isForInStatement(n) || ts.isForOfStatement(n)) && !ts.isVariableDeclarationList(n.initializer)', 'ts.isForInStatement(n) && !ts.isVariableDeclarationList(n.initializer)']], { by: ['B4-S4'] }],
+  ['B4-61 listPin：`for` の変数が宣言でない時だけ見る確かめを反転する', STATIC, [['&& !ts.isVariableDeclarationList(n.initializer)) {', '&& ts.isVariableDeclarationList(n.initializer)) {']], { by: ['B4-S4'] }],
+  ['B4-62 listPin：`h` を丸ごと関数へ渡す呼び出し（Object.assign など）を見ない', STATIC, [["} else if (ts.isCallExpression(n) && !(ts.isIdentifier(n.expression) && n.expression.text === 'internalHref')) {", '} else if (false) {']], { by: ['B4-S4'] }],
+  ['B4-63 listPin：`internalHref(h)` も書き換えとみなす（読むだけの変換を許さない）', STATIC, [["} else if (ts.isCallExpression(n) && !(ts.isIdentifier(n.expression) && n.expression.text === 'internalHref')) {", '} else if (ts.isCallExpression(n)) {']], { by: ['B4-S4'] }],
+  ['B4-64 listPin：対象を包む括弧・`as`・`!` を外して読まない', STATIC, [['while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isTypeAssertionExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;', 'while (false) e = e.expression;']], { by: ['B4-S4'] }],
+  ['B4-65 listPin：`h.x = …` のプロパティを根まで見ない', STATIC, [['if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) return hits(e.expression);', 'if (ts.isElementAccessExpression(e)) return hits(e.expression);']], { by: ['B4-S4'] }],
+  ['B4-66 listPin：`h[\'x\'] = …` の添字を根まで見ない', STATIC, [['if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) return hits(e.expression);', 'if (ts.isPropertyAccessExpression(e)) return hits(e.expression);']], { by: ['B4-S4'] }],
+  ['B4-67 listPin：分割代入 `[h] = …` を見ない', STATIC, [['if (ts.isArrayLiteralExpression(e)) return e.elements.some((x) => hits(x));', 'if (false) return e.elements.some((x) => hits(x));']], { by: ['B4-S4'] }],
+  ['B4-68 listPin：分割代入 `({ h } = …)`（省略形）を見ない', STATIC, [['ts.isShorthandPropertyAssignment(p) ? p.name.text === name :', 'ts.isShorthandPropertyAssignment(p) ? false :']], { by: ['B4-S4'] }],
+  ['B4-69 listPin：分割代入 `({ a: h } = …)` を見ない', STATIC, [['ts.isPropertyAssignment(p) ? hits(p.initializer) :', 'ts.isPropertyAssignment(p) ? false :']], { by: ['B4-S4'] }],
+  ['B4-70 listPin：分割代入 `({ ...h } = …)` を見ない', STATIC, [['ts.isSpreadAssignment(p) ? hits(p.expression) : false', 'ts.isSpreadAssignment(p) ? false : false']], { by: ['B4-S4'] }],
+  ['B4-71 listPin：分割代入 `[...h] = …` を見ない', STATIC, [['if (ts.isSpreadElement(e)) return hits(e.expression);', 'if (false) return hits(e.expression);']], { by: ['B4-S4'] }],
+  ['B4-73 listPin：対象が `h` そのものの時を見ない', STATIC, [['if (ts.isIdentifier(e)) return e.text === name;', 'if (ts.isIdentifier(e)) return false;']], { by: ['B4-S4'] }],
+  ['B4-74 listPin：対象の名前を比べない（どの名前への代入も `h` への代入とみなす）', STATIC, [['if (ts.isIdentifier(e)) return e.text === name;', 'if (ts.isIdentifier(e)) return true;']], { by: ['B4-S4'] }],
 ];
 
 /** `by` の id（5-B の試験は題の先頭に `B0-4`・`B1-S2` のような id を付けた）か、既存の試験の題の先頭の文字列か。5-B の id は、後ろが空白か「：」の時だけ一致（`B0-1` が `B0-15` に当たらない） */
-const isBId = (id) => /^B(?:[01]|2[ab]|3[ab])-[SE]?\d+$/.test(id);
+const isBId = (id) => /^B(?:[01]|2[ab]|3[ab]|4)-[SE]?\d+$/.test(id);
 
 /** `by` が、いずれかの試験ファイルの `test('…` の先頭にあるか（`--check`） */
 function testTitleExists(id) {
@@ -697,9 +789,9 @@ if (process.argv.includes('--check')) {
       console.log(`BROKEN ${i + 1} 「${label}」：番号 ${id} が重なっている`);
     }
     ids.add(id);
-    if (!/^B(?:[01]|2[ab]|3[ab])-\d+$/.test(id)) {
+    if (!/^B(?:[01]|2[ab]|3[ab]|4)-\d+$/.test(id)) {
       bad += 1;
-      console.log(`BROKEN ${i + 1} 「${label}」：番号が B0-/B1-/B2a-/B2b-/B3a-/B3b- で始まらない`);
+      console.log(`BROKEN ${i + 1} 「${label}」：番号が B0-/B1-/B2a-/B2b-/B3a-/B3b-/B4- で始まらない`);
     }
     if (!existsSync(join(ROOT, file))) {
       bad += 1;

@@ -351,7 +351,8 @@ export function listPinOptionsOf(path) {
  * - `opts.listsActions`（リストの一覧だけ。`listPinOptionsOf`）：状態の決めへ `openedBanner: opened.banner` を渡す（終了した旅行では写す・使用中と違う旅行では記録として保存を出さない）・
  *   案内は `openedTripBannerMessage(listsOpenedBanner(screen.scope, opened.banner))`（日常の買い物には出さない）・`router.navigate(internalHref(h))` だけを例外として許す
  *   （保存の画面〈カメラのタブ〉を開く導線。追加の画面ではない。他の画面では止める）。**例外は `const openSave = (h: RecordSaveHandoff) =>` の中の1回だけ**で、
- *   `openSave` と `h` の宣言（引数・変数・分割代入・catch）がファイルにそれぞれ1つだけの時（`const h = { pathname: '…' }; router.navigate(internalHref(h));` のような、`h` を別の物にした呼び出しは止まる）
+ *   `openSave` と `h` の宣言（引数・変数・分割代入・catch）がファイルにそれぞれ1つだけで、`h` を書き換える書き方（`identifierWrites`：`h = …`・`h += …`・`++h`・`h.pathname = …`・`delete h.x`・分割代入・
+ *   `Object.assign(h, …)`）が無い時（`const h = { pathname: '…' }; router.navigate(internalHref(h));` のような、`h` を別の物にした呼び出しは止まる。B4 の直し：代入で別の行き先にする書き方も止まる）
  * - `opts.navScreen`（予定 `'schedule'`・地図 `'map'`。B3b）：一覧の4画面と違い、`useLocalSearchParams` の結果は1つの変数 `params`（単位 8 の「外から来る値は検査を通ってからしか使わない」の規則と同じ）で受け、
  *   経路の引数は `const route = parseRouteTripId(params.tripId);`（型に `tripId?: string | string[]`）。状態を決める関数は `resolveScheduleScreen`（予定）・`resolveMapScreen`（地図）だけ（`tripId: listTripId`・`openedGate: opened.gate`）。
  *   予定は、開いている旅行の終了の印・日程を `const span = scheduleTripSpan({ route, activeTrip, loaded: loadedTrip });`（使用中の旅行を使ってよい4つ目の所）で求める。
@@ -439,7 +440,9 @@ export function listPinViolations(code, opts = {}) {
   }
   // 例外：リストの一覧の「記録として保存」（保存の画面を開く navigate）。`const openSave = (h: RecordSaveHandoff) => …` の中の1回だけ・`openSave`・`h` の宣言がそれぞれ1つだけ
   const saveSpan = opts.listsActions === true ? openSaveSpan(sf) : null;
-  const saveOk = saveSpan !== null && bindings.get('openSave') === 1 && bindings.get('h') === 1;
+  // `h` を書き換える書き方（`h = …`・`h += …`・`++h`・`h.pathname = …`・`delete h.x`・分割代入・`Object.assign(h, …)`）があれば例外を認めない（H-X25 B4 の直し：宣言が1つでも、代入で別の行き先にできた）
+  const hWrites = opts.listsActions === true ? identifierWrites(sf, 'h') : [];
+  const saveOk = saveSpan !== null && bindings.get('openSave') === 1 && bindings.get('h') === 1 && hWrites.length === 0;
   if (opts.listsActions === true && !saveOk && /\binternalHref\(\s*h\s*\)/.test(body)) add('internalHref(h) outside the single openSave(h: RecordSaveHandoff)');
   // 例外：予定の「地図で開く」。`mapHref` の宣言が1つだけで、形が決まった式・使うのは `router.push(internalHref(mapHref))` の1回だけ
   const MAP_HREF = /\bconst\s+mapHref\s*=\s*gate\.open\s*&&\s*shownTripId\s*!==\s*null\s*\?\s*routeMapHref\(\s*e\.placeId\s*,\s*data\.places\s*,\s*route\s*,\s*shownTripId\s*\)\s*:\s*null\s*;/g;
@@ -483,6 +486,58 @@ function bindingCounts(sf) {
   };
   visit(sf);
   return counts;
+}
+
+/**
+ * 識別子 `name` を**書き換える**書き方の一覧（構文木で見る。空なら書き換えが無い）。`bindingCounts` は宣言しか数えないので、宣言が1つでも `h = …` で別の物にできる穴を塞ぐ。
+ * 書き換えとみなす物（対象は、括弧・`as`・`!`・型の断定を外し、`h.x`・`h['x']` の連鎖は根の `h` まで見る。`internalHref` は `h.pathname` を読むので `h.pathname = …` も同じ穴）：
+ * ①代入（`=`・`+=`・`??=`・`||=`・`&&=` など、構文の「代入」の範囲全部）の左辺 ②前置・後置の `++`・`--` ③`delete` ④`for (h of …)`・`for (h in …)`（宣言でない変数）
+ * ⑤分割代入の対象（`[h] = …`・`({ h } = …)`・`({ a: h } = …)`・`[...h] = …`・`[h = 1] = …`）
+ * ⑥`h` を丸ごと関数へ渡す呼び出し（`Object.assign(h, …)` など中で書き換えられる）。`internalHref(h)` だけは許す（読むだけの変換）
+ * 範囲外（未確認）：`h` を別の名前の変数へ入れて、その名前を書き換える書き方（`const g = h; g.pathname = …`）。
+ * @param {import('typescript').SourceFile} sf
+ * @param {string} name
+ * @returns {string[]} 書き換えの式の文字
+ */
+function identifierWrites(sf, name) {
+  const out = [];
+  const unwrap = (e) => {
+    while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isTypeAssertionExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
+    return e;
+  };
+  // 書き込みの対象（左辺・分割の要素）が `name` を根に持つか
+  const hits = (target) => {
+    const e = unwrap(target);
+    if (ts.isIdentifier(e)) return e.text === name;
+    if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) return hits(e.expression);
+    if (ts.isArrayLiteralExpression(e)) return e.elements.some((x) => hits(x));
+    if (ts.isObjectLiteralExpression(e)) return e.properties.some((p) => (ts.isShorthandPropertyAssignment(p) ? p.name.text === name : ts.isPropertyAssignment(p) ? hits(p.initializer) : ts.isSpreadAssignment(p) ? hits(p.expression) : false));
+    if (ts.isSpreadElement(e)) return hits(e.expression);
+    // 既定値つきの分割（`[h = 1] = …`・`({ a: h = 1 } = …)`）は、中の `h = 1` が**それ自身で代入**として `visit` に拾われるので、ここでは見ない
+    return false;
+  };
+  const step = (op) => op === ts.SyntaxKind.PlusPlusToken || op === ts.SyntaxKind.MinusMinusToken;
+  const visit = (n) => {
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+      if (hits(n.left)) out.push(n.getText(sf));
+    } else if (ts.isPrefixUnaryExpression(n) && step(n.operator)) {
+      if (hits(n.operand)) out.push(n.getText(sf));
+    } else if (ts.isPostfixUnaryExpression(n) && step(n.operator)) {
+      if (hits(n.operand)) out.push(n.getText(sf));
+    } else if (ts.isDeleteExpression(n)) {
+      if (hits(n.expression)) out.push(n.getText(sf));
+    } else if ((ts.isForInStatement(n) || ts.isForOfStatement(n)) && !ts.isVariableDeclarationList(n.initializer)) {
+      if (hits(n.initializer)) out.push(n.getText(sf).slice(0, 40));
+    } else if (ts.isCallExpression(n) && !(ts.isIdentifier(n.expression) && n.expression.text === 'internalHref')) {
+      for (const a of n.arguments) {
+        const x = unwrap(ts.isSpreadElement(a) ? a.expression : a);
+        if (ts.isIdentifier(x) && x.text === name) out.push(n.getText(sf).slice(0, 40));
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
 }
 
 /** `const openSave = (h: RecordSaveHandoff) => …` の矢印関数の範囲（引数が `h: RecordSaveHandoff` の1つだけの時。そうでなければ null） */

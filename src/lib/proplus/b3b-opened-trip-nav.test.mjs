@@ -668,6 +668,11 @@ test('B3b-S3 listPin の抜け道（B3a の検品）：追加の引数の基（b
   bad(P("const x = routeAddParams(route, { [key]: '7' });"), '計算した欄の名前');
   bad(P("const x = routeAddParams(ROUTE_TRIP_NONE, { mode: 'image' });"), 'route でなく none から作る');
   bad(P("const x = routeAddParams(otherRoute, { mode: 'image' });"), '別の経路の値から作る');
+  // B4 の検品の小の直し：作った変数を `router` へ渡さない使い方（`console.log(zz)`）でも、第1引数が `route` でなければ止まる。
+  // この形は、宣言の形（第1引数が `route`）でだけ引数の変数に数えるので `paramVars` に入らず、`params: 変数` の確かめも通らない＝**第1引数の確かめ（`routeAddParams(ROUTE_X, …)`）だけ**が止める
+  // （第1引数の確かめを外した変異 B3b-72 が、この例なしでは生き残った）。止める理由が**その1つだけ**であることまで確かめる
+  assert.deepEqual(listPinViolations(`${GOOD}\nconst zz = routeAddParams(ROUTE_X, { mode: 'image' });\nconsole.log(zz);`).map((v) => v.text), ['routeAddParams(ROUTE_X, …)'], '第1引数が route でない・router に渡さない');
+  assert.deepEqual(listPinViolations(`${GOOD}\nconst zz = routeAddParams(route, { mode: 'image' });\nconsole.log(zz);`).filter((v) => v.text.startsWith('routeAddParams(')), [], '対照：第1引数が route なら、この確かめは出ない（引数の変数の使い方の確かめが止める）');
   // 検品の悪い例：`routeTripParams(route)` の結果を作った後に書き換える
   bad(`${GOOD}\nconst p2 = routeTripParams(route);\np2.tripId = '7';\nconst q = () => router.push({ pathname: '/proplus/notes-edit', params: p2 });`, '作った後に p2.tripId を代入');
   bad(`${GOOD}\nconst p2 = routeTripParams(route);\np2['tripId'] = '7';\nconst q = () => router.push({ pathname: '/proplus/notes-edit', params: p2 });`, '添字で代入');
