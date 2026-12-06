@@ -187,6 +187,13 @@ test('G2-1b 表の補足：組の形・インド式・符号・小数点の無�
   for (const bad of ['0 123', '1 2345', '1234 567', '1,234,56', '12,34,567', `1${NBSP}${NBSP}234`, '1 ,234']) {
     for (const d of ['.', ',']) deepEqual(rate(bad, d), { ok: false, error: 'invalid' }, `${JSON.stringify(bad)} ${d}`);
   }
+  // 桁区切りの空白として受けるのは設計の4文字（U+0020・U+00A0・U+202F・U+2009）だけ。タブ・全角の空白（U+3000）・数字の幅の空白（U+2007）・
+  // 改行は受けない（独立検品の小1：空白の仲間を広げても落ちる試験が無かった）
+  for (const ws of ['\t', '　', ' ', '\n']) {
+    for (const d of ['.', ',']) {
+      for (const field of FIELDS) equal(actual(field, `1${ws}234`, d).ok, false, `${JSON.stringify(`1${ws}234`)} ${field} ${d}`);
+    }
+  }
   // 前後の空白は無視する（`1 234 ` は `1 234`）
   deepEqual(rate('1 234 ', '.'), { ok: true, value: 1234 });
   // 小数点の無い桁区切りが端末の小数点と同じ記号なら sM（`1,234,567` をドイツ・フランスの端末で・`1.234.567` を日本で）
