@@ -352,3 +352,71 @@ export function getPreviewSampleText(languageCode: string | null | undefined): s
   if (languageCode == null || languageCode === '') return TTS_PREVIEW_SAMPLE_BY_LANGUAGE.en;
   return TTS_PREVIEW_SAMPLE_BY_LANGUAGE[languageCode] ?? TTS_PREVIEW_SAMPLE_BY_LANGUAGE.en;
 }
+
+// MARK: - 会話用（PX-04 案B・A3）
+
+/**
+ * 会話（AI 音声翻訳 案B）で話せる13言語。並びは `AI_RELAY_LANGUAGES`（`src/lib/ai/ai-translation-core.ts`）・中継の `languages.mjs` と同じ
+ * （一致は `speech-locales-conversation.test.mjs` が突き合わせる。**このファイルは何も import しない**ので、ここへ写して持つ）。
+ */
+export const CONVERSATION_LANGUAGES = [
+  'ja',
+  'en',
+  'ko',
+  'zh-Hans',
+  'zh-Hant',
+  'th',
+  'es',
+  'fr',
+  'de',
+  'pt',
+  'id',
+  'vi',
+  'it',
+] as const;
+
+export type ConversationLanguage = (typeof CONVERSATION_LANGUAGES)[number];
+
+/**
+ * 会話用：翻訳言語コード → 音声認識 locale（**13言語・各1つ・地域つき**）。翻訳タブの表（`SPEECH_LOCALE_CANDIDATES`・5言語だけ）とは別に持ち、そちらは変えない。
+ *
+ * 設計 `PX04案B…設計_2026-12-06` §3-1・§2-3。**`pt` は `pt-BR` だけ**（Apple の端末内の音声入力の一覧は Portuguese (Brazil) だけで、Portugal は無い）。
+ * `es` は `es-ES`（一覧には MX・CL・CO・US もある。どの地域を使うかは Human が決める＝今は設計の表の先頭）。
+ *
+ * **この表は「端末内で認識できる」ことを意味しない**（候補の表）。`id-ID`・`zh-TW` は、Apple の端末内の音声入力の一覧に無い見込みだが、
+ * ここでは外さない：可否は、locale ごとの端末内の確認（A2・`ai-voice-recognition-core.ts` の `gateStrictRecognition`）が決める（実機で確かめる。未確認）。
+ */
+export const CONVERSATION_SPEECH_LOCALES = Object.freeze({
+  ja: 'ja-JP',
+  en: 'en-US',
+  ko: 'ko-KR',
+  'zh-Hans': 'zh-CN',
+  'zh-Hant': 'zh-TW',
+  th: 'th-TH',
+  es: 'es-ES',
+  fr: 'fr-FR',
+  de: 'de-DE',
+  pt: 'pt-BR',
+  id: 'id-ID',
+  vi: 'vi-VN',
+  it: 'it-IT',
+} as const satisfies Record<ConversationLanguage, string>);
+
+export type ConversationSpeechLocale = (typeof CONVERSATION_SPEECH_LOCALES)[ConversationLanguage];
+
+/**
+ * 会話用の認識 locale を決める。**表の locale を返すか、`null`（会話の対象外）だけ**。
+ * 翻訳タブの `resolveSpeechLocale` と違い、**端末の一覧への突き合わせも、同じ言語の別の地域への fallback も無い**
+ * （`pt` が `pt-PT`、`zh-Hant` が `zh-HK` を拾う事故を作らない）。コードは完全一致だけ（大文字小文字・`_`・地域つき・言語subtagだけは対象外）。
+ * `Object.prototype` の名前（`constructor`・`__proto__` など）は拾わない。
+ */
+export function resolveConversationSpeechLocale(languageCode: unknown): ConversationSpeechLocale | null {
+  if (typeof languageCode !== 'string') return null;
+  if (!Object.prototype.hasOwnProperty.call(CONVERSATION_SPEECH_LOCALES, languageCode)) return null;
+  return CONVERSATION_SPEECH_LOCALES[languageCode as ConversationLanguage];
+}
+
+/** 会話用の表にある locale か（`resolveConversationSpeechLocale` が返しうる値だけ） */
+export function isConversationSpeechLocale(value: unknown): value is ConversationSpeechLocale {
+  return typeof value === 'string' && (Object.values(CONVERSATION_SPEECH_LOCALES) as string[]).includes(value);
+}

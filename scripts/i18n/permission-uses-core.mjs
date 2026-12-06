@@ -72,6 +72,9 @@ export const PERMISSION_USES = [
   { key: MIC, use: '話した内容を翻訳（音声入力）', file: 'src/lib/speech-recognition-service.ts', needle: 'requestPermissionsAsync', concept: null },
   { key: MIC, use: '話した内容を翻訳（リアルタイム音声の取り込み）', file: 'src/lib/ai/voice-audio.native.ts', needle: 'AudioRecorder', concept: null },
   { key: SPEECH, use: '話した内容を文字にして翻訳', file: 'src/lib/speech-recognition-service.ts', needle: 'requestPermissionsAsync', concept: null },
+  // PX-04 案B（A1）の厳格な端末内の認識の入口。権限の要求は呼び出し側（A5）が行う＝この2行は「この入口が権限を使う」ことの記録（権限の文は変えない）
+  { key: MIC, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の端末内の認識）', file: 'src/lib/ai/ai-voice-recognition.ts', needle: 'expo-speech-recognition', concept: null },
+  { key: SPEECH, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の端末内の認識）', file: 'src/lib/ai/ai-voice-recognition.ts', needle: 'expo-speech-recognition', concept: null },
   { key: LOCATION, use: '買い物マップで今の場所からの距離・買った場所の記録', file: 'src/lib/proplus/device-services.ts', needle: 'requestForegroundPermissionsAsync', concept: null },
   { key: LOCATION, use: '現在地を出す画面（買い物マップ）', file: 'src/app/proplus/map.tsx', needle: 'getCurrentLocation', concept: null },
   { key: LOCATION, use: '買った場所を記録する画面', file: 'src/hooks/use-place-location.ts', needle: 'getCurrentLocation', concept: null },
