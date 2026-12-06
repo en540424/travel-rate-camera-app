@@ -15,7 +15,7 @@
  *   ③ 値：文字列・空でない・前後の空白なし・制御文字なし・差し込みの残り（`{…}`・`$(…)`・`%`）なし・`"`・`\` なし
  *   ④ ja の値が `app.json` の日本語の文と1字も違わない
  *   ⑤ 文字：ja 以外に仮名が無い・ko に漢字が無い・ラテン文字の言語に漢字・ハングル・タイ文字が無い・zh-Hans に繁体字・zh-Hant に簡体字が無い
- *   ⑥ 文に通貨の言い切り（円・JPY・yen・通貨記号・通貨コード）が無い（ja を含む13言語。ja の「円換算」は H-GX17p-1 の決着で「通貨の換算」にした）
+ *   ⑥ 文に通貨の言い切り（円・JPY・yen・通貨記号・通貨コード）が無い（ja を含む13言語。ja の「円換算」は H-X41 ①の承認に含まれるとして（H-GX17p-1。番号での個別の承認ではない）「通貨の換算」にした）
  *   ⑦ 長さの目安（案）：言語ごとの上限と下限・1 文（文の途中に句点・感嘆符・疑問符・ピリオド＋空白が無い）
  *   ⑧ 用語表（`src/i18n/glossary/<言語>.mjs`）：ja の文が含む語（値札・換算・翻訳・写真・場所・買い物マップ・旅行の予定・カレンダー…）の訳語を含む
  *   ⑨ 言語の取り違え：文字の種類がその言語に合う（ko にハングル・th にタイ文字・zh に漢字・ラテン文字の言語にラテン文字）・同じキーで他の言語と同じ文が無い
@@ -268,7 +268,7 @@ export function checkPermissionStrings({ langs, files, appJson, extraFiles = [],
       if (lang === 'ko' && THAI.test(v)) pushProblem(problems, '⑤', lang, key, 'ko にタイ文字がある');
       if ((lang === 'zh-Hans' || lang === 'zh-Hant') && (HANGUL.test(v) || THAI.test(v))) pushProblem(problems, '⑤', lang, key, 'zh にハングル・タイ文字がある');
 
-      // ⑥ 通貨の言い切り（ja を含む13言語。ja も「円換算」を戻さない：基準通貨は利用者が選ぶ＝H-GX17p-1 の決着・2026-12-05）
+      // ⑥ 通貨の言い切り（ja を含む13言語。ja も「円換算」を戻さない：基準通貨は利用者が選ぶ＝H-GX17p-1。H-X41 ①の承認に含まれる・2026-12-05）
       if (CURRENCY_WORDS.test(v) || CURRENCY_SYMBOLS.test(v) || CURRENCY_CODE.test(v)) {
         pushProblem(problems, '⑥', lang, key, '通貨の言い切りがある（円・JPY・yen・通貨記号・通貨コード。基準通貨は利用者が選べる）');
       }

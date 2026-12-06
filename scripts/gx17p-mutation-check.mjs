@@ -193,7 +193,7 @@ const MUTANTS = [
   { id: 'P-129 ④⑩ ja.json のカメラの文から「商品の写真の撮影」を外す（app.json と食い違う）', op: 'edit', file: L('ja'), find: '通貨の換算や翻訳、商品の写真の撮影に使用します', replace: '通貨の換算や翻訳に使用します' },
   { id: 'P-130 core の用途の語（商品の写真）の ja が null（既知の差）に戻る', op: 'edit', file: USES_CORE, find: "ja: ['商品の写真'], en: ['photos of products'],", replace: "ja: null, en: ['photos of products']," },
   { id: 'P-131 ⑧ id のカメラの文から「foto」を外す（用語表：写真＝foto。ja の文に「写真」が入ったので要る）', op: 'edit', file: L('id'), find: 'dan mengambil foto produk.', replace: 'dan memotret produk.' },
-  // ─── H-GX17p-1（Human 承認 2026-12-05 §4「実際の機能に合わせる」で決着）：ja のカメラの文の「円換算」→「通貨の換算」。円の言い切りが戻ったら落ちる ───
+  // ─── H-GX17p-1（H-X41 ①の承認〈2026-12-05〉に含まれる。番号での個別の承認ではない）：ja のカメラの文の「円換算」→「通貨の換算」。円の言い切りが戻ったら落ちる ───
   { id: 'P-132 ④⑥ ja.json のカメラの文に「円換算」が戻る（app.json と食い違い・通貨の言い切り）', op: 'edit', file: L('ja'), find: '通貨の換算や翻訳、商品の写真の撮影に使用します', replace: '円換算や翻訳、商品の写真の撮影に使用します' },
   { id: 'P-133 ④ app.json のカメラの文に「円換算」が戻る（ja.json と食い違う）', op: 'edit', file: APP, find: '通貨の換算や翻訳、商品の写真の撮影に使用します', replace: '円換算や翻訳、商品の写真の撮影に使用します' },
   { id: 'P-134 core ⑥ の通貨の言い切りの検査を ja 以外だけに戻す（ja の「円換算」を見逃す）', op: 'edit', file: CORE, find: 'if (CURRENCY_WORDS.test(v) || CURRENCY_SYMBOLS.test(v) || CURRENCY_CODE.test(v)) {', replace: "if (lang !== 'ja' && (CURRENCY_WORDS.test(v) || CURRENCY_SYMBOLS.test(v) || CURRENCY_CODE.test(v))) {" },

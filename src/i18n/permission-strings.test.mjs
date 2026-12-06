@@ -126,7 +126,7 @@ test('(A) 13 言語・7 キー：実際の文のファイルと app.json とア�
 
 test('(A) ja は app.json の日本語の文と1字も違わない（ja を変える時は app.json と一緒に。GX-17p で変えた文：カメラ＝商品の写真の撮影・写真＝用途の全部）', () => {
   const { strings } = deriveExpectedStrings(APP_JSON);
-  // カメラの ja の文は GX-17p で変えた：「商品の写真の撮影」を足した（H-GX17p-4）・「円換算」を「通貨の換算」にした（H-GX17p-1・基準通貨は利用者が選ぶ＝正本 D6。Human 承認 2026-12-05 §4「実際の機能に合わせる」で決着）
+  // カメラの ja の文は GX-17p で変えた：「商品の写真の撮影」を足した（H-GX17p-4）・「円換算」を「通貨の換算」にした（H-GX17p-1・基準通貨は利用者が選ぶ＝正本 D6。H-X41 ①の承認〈2026-12-05〉に含まれる。番号での個別の承認ではない）
   const camera = 'カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影に使用します';
   equal(FILES.ja.json.ios.NSCameraUsageDescription, camera);
   for (const [key, ja] of Object.entries(strings)) equal(FILES.ja.json.ios[key], ja, key);
