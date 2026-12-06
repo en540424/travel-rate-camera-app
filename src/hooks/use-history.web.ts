@@ -6,9 +6,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { canSaveEntry } from '@/config/limits';
 import type { CurrencyCode } from '@/constants/currencies';
 import type { HistoryRow, StoredHistoryRow } from '@/db/queries/history';
-import { captureSaveTime } from '@/db/queries/history-local-time-core';
-import { provenanceColumns } from '@/db/queries/history-provenance-core';
 import { runSaveEntryFlow } from '@/hooks/use-history-core';
+import {
+  buildWebHistoryRow,
+  entryDateRows,
+  storedHistoryRowFromJson,
+  togglePurchasedRows,
+  type StoredHistoryJson,
+} from '@/hooks/use-history-web-rows-core';
 import { readDeviceTimeZoneName } from '@/lib/device-time-zone';
 import type { RateProvenance } from '@/lib/fx/trip-rate-core';
 import { useIsPro } from '@/hooks/use-purchases';
@@ -32,31 +37,8 @@ function loadAll(): StoredHistoryRow[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
-    return (JSON.parse(raw) as Partial<StoredHistoryRow & { purchase_date?: string }>[]).map((r) => ({
-      id: r.id ?? 0,
-      currency: (r.currency ?? 'USD') as CurrencyCode,
-      foreign_amount: r.foreign_amount ?? 0,
-      jpy_amount: r.jpy_amount ?? 0,
-      rate_used: r.rate_used ?? 0,
-      trip_id: r.trip_id ?? null,
-      is_purchased: (r.is_purchased === 1 ? 1 : 0) as 0 | 1,
-      // 旧フィールド purchase_date も読み込めるよう互換処理
-      purchased_at: r.purchased_at ?? r.purchase_date ?? null,
-      updated_at: r.updated_at ?? null,
-      created_at: r.created_at ?? '',
-      memo: r.memo ?? null,
-      image_uri: r.image_uri ?? null,
-      entry_date: r.entry_date ?? null,
-      category: r.category ?? null,
-      // v8 の4欄（レートの出所・W-07・T-FX-7）：写さないと、次の書き戻し（`persistAll`）で全記録の出所が消える。知らない値もそのまま写す
-      rate_source: r.rate_source ?? null,
-      rate_date: r.rate_date ?? null,
-      rate_provider: r.rate_provider ?? null,
-      rate_fetched_at: r.rate_fetched_at ?? null,
-      // H-X18 の2欄（保存時の時差・時刻帯の名前）：写さないと、次の書き戻し（`persistAll`）で全記録の現地の情報が消える。そのまま写す（読む側が検査する）
-      created_utc_offset_min: r.created_utc_offset_min ?? null,
-      created_time_zone: r.created_time_zone ?? null,
-    }));
+    // 欄の写し（v8 の6欄を落とさない）は `use-history-web-rows-core.ts`（`use-all-history.web.ts` と同じ1つの関数）。写さないと、次の書き戻し（`persistAll`）で全記録の出所・現地の情報が消える
+    return (JSON.parse(raw) as StoredHistoryJson[]).map((r) => storedHistoryRowFromJson(r));
   } catch {
     return [];
   }
@@ -139,34 +121,14 @@ export function useHistory() {
           canSave: (count) => canSaveEntry(isPro, count),
           readTripHome: () => loadTripHomes().find((t) => t.id === tripId)?.target_currency,
           insert: () => {
-            // `created_at`・時差・名前を同じ1つの `Date` から作る（native の `insertHistory` と同じ）。同期
-            const saved = captureSaveTime(new Date(), readDeviceTimeZoneName);
-            const now = saved.createdAt;
-            // 出所は `insertHistory` と同じ検査（形が正しくなければ何も書かずに投げる）。渡さなければ4欄とも null
-            const cols = provenance === undefined ? null : provenanceColumns(provenance, rateUsed);
-            const entry: StoredHistoryRow = {
-              id: idCounter++,
-              currency,
-              foreign_amount: foreignAmount,
-              jpy_amount: jpyAmount,
-              rate_used: rateUsed,
-              trip_id: tripId,
-              is_purchased: isPurchased ? 1 : 0,
-              purchased_at: isPurchased ? now : null,
-              updated_at: now,
-              created_at: now,
-              memo: memo ?? null,
-              image_uri: imageUri ?? null,
-              entry_date: null,
-              category: category ?? null,
-              rate_source: cols?.rate_source ?? null,
-              rate_date: cols?.rate_date ?? null,
-              rate_provider: cols?.rate_provider ?? null,
-              rate_fetched_at: cols?.rate_fetched_at ?? null,
-              // 現地の情報は出所と組（native の v8 の INSERT と同じ。出所なしの保存は NULL＝今の規則で表示）
-              created_utc_offset_min: cols === null ? null : saved.utcOffsetMin,
-              created_time_zone: cols === null ? null : saved.timeZone,
-            };
+            // 行の組み立ては `use-history-web-rows-core.ts` の `buildWebHistoryRow`：`created_at`・時差・名前を同じ1つの `Date` から作り（native の `insertHistory` と同じ。同期）、
+            // 出所は `insertHistory` と同じ検査（形が正しくなければ何も書かずに投げる）。`persistAll` はその後
+            const entry = buildWebHistoryRow(
+              { id: idCounter, currency, foreignAmount, jpyAmount, rateUsed, tripId, isPurchased, memo, imageUri, category, provenance },
+              new Date(),
+              readDeviceTimeZoneName,
+            );
+            idCounter += 1;
             persistAll([entry, ...loadAll()]);
           },
         },
@@ -200,20 +162,9 @@ export function useHistory() {
   }
 
   async function togglePurchased(id: number, currentValue: 0 | 1) {
-    const isPurchased = currentValue === 0;
     const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
-    persistAll(
-      loadAll().map((r) =>
-        r.id === id
-          ? {
-              ...r,
-              is_purchased: (isPurchased ? 1 : 0) as 0 | 1,
-              purchased_at: isPurchased ? now : null,
-              updated_at: now,
-            }
-          : r,
-      ),
-    );
+    // 書き換えは `togglePurchasedRows`（購入の欄だけ。時差・名前は触れない）
+    persistAll(togglePurchasedRows(loadAll(), id, currentValue, now));
     load();
   }
 
@@ -241,11 +192,8 @@ export function useHistory() {
 
   async function updateEntryDate(id: number, entryDate: string | null) {
     const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
-    persistAll(
-      loadAll().map((r) =>
-        r.id === id ? { ...r, entry_date: entryDate, updated_at: now } : r,
-      ),
-    );
+    // 書き換えは `entryDateRows`（記録日だけ。保存時の時差・名前は書き換えない）
+    persistAll(entryDateRows(loadAll(), id, entryDate, now));
     load();
   }
 

@@ -14,9 +14,9 @@
  *
  * ■ 保存日時の現地の情報（H-X17・H-X18）
  *   行のどれかに**保存時の時差**（`created_utc_offset_min`）が有効な値で入っている時だけ、最後の列（レート）の後ろに「保存日時(現地)」「UTCとの時差」の2列を足す
- *   （`hasNonJpyHome` と同じ作り）。**この2列を足す時だけ**、既存の「保存日時」（UTC の `created_at` そのまま）の見出しを「保存日時(UTC)」にして2つの日時が読み違えられないようにする（案C）。
+ *   （`hasNonJpyHome` と同じ作り）。**この2列を足す時だけ**、既存の「保存日時」（UTC の `created_at` そのまま）の見出しを「保存日時(UTC)」にして2つの日時が読み違えられないようにする（案C。H-X17 の Human 決定〈現地の日時と UTC の両方・既存の CSV と互換・必要に応じて列の追加か見出しの明確化・旧い記録は補わない〉の範囲で AI が選んだ形で、見出しの差し替えは個別に承認された項目ではない）。
  *   全部の行が時差なし（旧い記録だけの旅行・版 7 の DB・Web の旧い行）なら、今と1バイトも同じ（`csv-export-ja-bytes.test.mjs`）。時差が無い行の2セルは空（**補わない・端末の時刻帯を使わない**）。
- *   値は呼び出し側（`data-management.tsx`）が `utils/history-date-core.ts` の `savedLocalDateTimeText`・`utcOffsetText` で作って渡す（このモジュールは import を持たない）。
+ *   値は呼び出し側（`data-management.tsx`）が `utils/history-date-core.ts` の `savedLocalCsvCells`（`savedLocalDateTimeText`・`utcOffsetText`）で作って渡す（このモジュールは import を持たない）。
  *   時差の文字は `UTC+09:00`（先頭が `U`＝数式の守りで `'` が付かない）。**時刻帯の名前（IANA）は CSV に出さない**（共有すると地が分かる・H-X17 が求めていない）
  *
  * ■ カテゴリーラベルは注入で受け取る

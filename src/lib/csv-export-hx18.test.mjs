@@ -1,11 +1,12 @@
 /**
- * H-X18・H-X17（2026-12-05 Human 決定）：CSV に「保存日時(現地)」と「UTCとの時差」を足す（案C）ことの試験。設計書 `hx18-design` §5・§6-4。
+ * H-X18・H-X17（2026-12-05 Human 決定：現地の日時と UTC の両方・既存の CSV と互換・必要に応じて列の追加か見出しの明確化・旧い記録は補わない）の範囲で、
+ * CSV に「保存日時(現地)」と「UTCとの時差」を足す形（案C。AI が選んだ形で、見出しの差し替えは Human が報告で確かめる）の試験。設計書 `hx18-design` §5・§6-4。
  *
  *  C-1  全部の行が時差なし（旧い記録だけ・版 7・Web の旧い行）→ 今と**1バイトも同じ**（`localTimeHeaders` を渡していても・形式 `;`・円以外の基準通貨でも）
  *  C-2  時差のある行がある → 見出しの「保存日時」だけが「保存日時(UTC)」に替わり、最後に2列（現地の日時・UTCとの時差）。時差の無い行は空のセル（補わない）
  *  C-3  文字：`UTC+09:00` 等は先頭が U（数式の守りの `'` が付かない）・名前（#13）は CSV に書かない・端末の時刻帯が変わっても同じバイト
  *  C-4  辞書：13言語に3つの見出し・`savedAtUtc` は UTC と分かる・`csvLabelsFromTranslator` が渡す
- *  C-5  配線：`data-management.tsx` は行から2つのセルを作る（`created_time_zone` は渡さない）・見出しの文言を渡さない呼び出しは投げる
+ *  C-5  配線：行から2つのセルを作る本物の関数（`savedLocalCsvCells`）を実行する（`created_time_zone` は渡さない）・`data-management.tsx` はその関数を1回呼ぶ・見出しの文言を渡さない呼び出しは投げる
  */
 import { deepEqual, equal, ok, throws } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -53,8 +54,7 @@ function csvRowOf(row) {
     jpyAmount: row.jpy_amount,
     rateUsed: row.rate_used,
     homeCurrency: row.home_currency ?? 'JPY',
-    savedAtLocal: DC.savedLocalDateTimeText(row),
-    utcOffset: DC.utcOffsetText(DC.savedUtcOffsetMin(row)),
+    ...DC.savedLocalCsvCells(row), // 画面と同じ関数（行 → 2つのセル）
   };
 }
 
@@ -240,10 +240,23 @@ test('C-5 時差のある行があるのに見出しの文言（localTimeHeaders
   CSV.buildHistoryCsv([csvRowOf(dbRow({}))], noHeaders);
 });
 
-test('C-5 静的：画面は行から2つのセルだけを作る（名前を渡さない）・CSV の組み立て部は日本語を持たない・見出しの位置は定数', () => {
+test('C-5 行 → 2つのセル（本物の `savedLocalCsvCells`）：時差のある行は現地の日時と `UTC+09:00` 形・無い行・範囲外は両方 null（補わない）・キーは2つだけ（名前を渡さない）', () => {
+  const tokyo = DC.savedLocalCsvCells(dbRow({ created_at: '2026-12-05 15:00:00', created_utc_offset_min: 540, created_time_zone: 'Asia/Tokyo' }));
+  deepEqual(tokyo, { savedAtLocal: '2026-12-06 00:00:00', utcOffset: 'UTC+09:00' });
+  deepEqual(DC.savedLocalCsvCells(dbRow({ created_at: '2026-12-06 03:30:45', created_utc_offset_min: -600, created_time_zone: null })), { savedAtLocal: '2026-12-05 17:30:45', utcOffset: 'UTC-10:00' });
+  // 時差が無い・範囲外・文字：両方 null（名前があっても補わない・端末の時刻帯を使わない）
+  for (const bad of [null, undefined, 841, -721, 1.5, NaN, '540']) {
+    deepEqual(DC.savedLocalCsvCells(dbRow({ created_utc_offset_min: bad, created_time_zone: 'Asia/Tokyo' })), { savedAtLocal: null, utcOffset: null }, String(bad));
+  }
+  // 名前（#13）を CSV に出さない：返すキーは2つだけ・値にも名前が入らない
+  deepEqual(Object.keys(tokyo).sort(), ['savedAtLocal', 'utcOffset']);
+  ok(!JSON.stringify(tokyo).includes('Tokyo'));
+});
+
+test('C-5 静的：画面は本物の関数（`savedLocalCsvCells`）を1回だけ呼び、名前を渡さない・CSV の組み立て部は日本語を持たない・見出しの位置は定数', () => {
   const dm = strip(read('../app/data-management.tsx'));
-  ok(dm.includes('savedAtLocal: savedLocalDateTimeText(row),'));
-  ok(dm.includes('utcOffset: utcOffsetText(savedUtcOffsetMin(row)),'));
+  equal((dm.match(/\.\.\.savedLocalCsvCells\(row\),/g) ?? []).length, 1, '行から2つのセルを作る関数を1回呼ぶ');
+  ok(!/savedLocalDateTimeText|utcOffsetText|savedUtcOffsetMin/.test(dm), '画面は2つのセルを自前で作らない（関数に集める）');
   const csvCall = dm.slice(dm.indexOf('buildHistoryCsv('), dm.indexOf('shareCsv(buildCsvFilename'));
   ok(!csvCall.includes('created_time_zone') && !csvCall.includes('time_zone'), '名前（#13）は CSV に渡さない');
   const core = strip(read('./csv-export-core.ts'));

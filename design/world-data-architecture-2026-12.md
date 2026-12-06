@@ -1690,10 +1690,11 @@ type WatchOp = {
 | 9 | `conversion_history` | `rate_date` | TEXT | 可・既定値なし | 自動の時のレート日付。手動・国内は NULL | 同上 | 記録の詳細 |
 | 10 | `conversion_history` | `rate_provider` | TEXT | 可・既定値なし | 自動の時の出所。手動・国内は NULL | 同上 | 記録の詳細 |
 | 11 | `conversion_history` | `rate_fetched_at` | TEXT | 可・既定値なし | 自動の時の取得日時。手動・国内は NULL | 同上 | 記録の詳細（取得日時・保存時の古さ） |
-| 12 | `conversion_history` | `created_utc_offset_min` | INTEGER | 可・既定値なし | **H-X18**：保存した瞬間の端末の時刻帯の UTC との時差（分。東京 +540・ホノルル −600）。整数で −720〜+840（書く時・読む時で同じ検査）。NULL＝分からない（v8 より前・列の確認の失敗・読めなかった。**推定して補わない**） | `insertHistory` の v8 の INSERT だけ（`created_at`・#13 と**同じ1つの `Date`** から作る：`captureSaveTime`。Web は `use-history.web.ts` の `addEntry`） | `history-date-core.ts` の `recordOffsetAt` → `recordDateKey`・`recordClock`・`rowToDateKey`／CSV（`data-management.tsx`）／記録の詳細の取得日時（`rate-source-core.ts`） |
-| 13 | `conversion_history` | `created_time_zone` | TEXT | 可・既定値なし | **H-X18**：保存した時の端末の IANA の名前（札。**計算に使わない**・CSV に出さない・読めない時に `UTC` を補わない） | 同上 | 初回は表示に使わない。Web の読み込みの写しだけ |
+| 12 | `conversion_history` | `created_utc_offset_min` | INTEGER | 可・既定値なし | **H-X18**：保存した瞬間の端末の時刻帯の UTC との時差（分。東京 +540・ホノルル −600）。整数で −720〜+840（書く時・読む時で同じ検査）。NULL＝分からない（v8 より前・列の確認の失敗・読めなかった。**推定して補わない**） | `insertHistory` の v8 の INSERT だけ（`created_at`・#13 と**同じ1つの `Date`** から作る：`captureSaveTime`。Web は `use-history-web-rows-core.ts` の `buildWebHistoryRow`〈`use-history.web.ts` の `addEntry` が呼ぶ。行の読み込みの写し `storedHistoryRowFromJson` は `use-history.web.ts`・`use-all-history.web.ts` が共有〉） | `history-date-core.ts` の `recordOffsetAt` → `recordDateKey`・`recordClock`・`rowToDateKey`／CSV（`data-management.tsx`）／記録の詳細の取得日時（`rate-source-core.ts`） |
+| 13 | `conversion_history` | `created_time_zone` | TEXT | 可・既定値なし | **H-X18**：保存した時の端末の IANA の名前（札。**計算に使わない**・CSV に出さない・読めない時に `UTC` を補わない） | 同上 | 初回は表示に使わない。Web の読み込みの写し（`use-history-web-rows-core.ts` の `storedHistoryRowFromJson`）だけ |
 
 - Web（localStorage）の旅行・記録も同じ名前の欄を持つ。書くのは上と同じ名前の Web の関数（`use-trips.ts`・`use-history.web.ts`）、写すのは読み込みの4か所（§4-2-2・§4-2-4）
+- **版 8 の端末で2列（#12・#13）が無い間は、出所の4列（#8〜#11）も書かれない**：`hasHistoryV8Columns`（`history.ts` の 291 行目付近）は6列（#8〜#13）が**全部あるか・全部無いか**で決め、4列だけある DB（版 8・11列の端末で、守りが閉じたまま起動した・移行が途中で失敗した）は「列なし」と読んで今までの10列の INSERT に落ちる（`no such column` で保存が落ちない）。記録は保存でき、出所の4列と時差・名前の2列は NULL のまま（今の規則で表示）。次の起動の移行が13列にそろえると、その後の記録から6列とも書かれる。該当は開発の端末だけ（版 8 の11列は公開前の開発用）
 - **書き手の不変条件**（新 Build）：自動の行の `manual_rate` は 0・#2〜#7 は全部か無し・自動でない行の #2〜#7 は NULL（INV-21。T-FX-8）。**読み手の不変条件**：#3・#4 が旅行の今の L・H と違う #2 は使わない（INV-22。T-FX-9・M-7）
 
 **見直して足さなかった列**（v8 の列は公開の後は足さない決めなので〈§8-3〉、GX-14・GX-15・GX-16・GX-06・Pro+・PX-05・PX-06 の全部を見直した。足さない理由）：

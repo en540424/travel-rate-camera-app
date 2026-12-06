@@ -9,7 +9,7 @@
  *   - `created_time_zone`（TEXT）：保存した時の端末の IANA の名前（札）。**計算には使わない**（時差が NULL の行は、名前があっても今の規則＝見ている端末の時刻帯）
  *   - どちらも NULL 可・既定値なし。**旧い行は NULL のまま**（推定しない・補わない）。NULL＝「分からない」
  * ■ 書く所
- *   `history.ts` の `insertHistory` の v8 の INSERT だけ（Web は `use-history.web.ts` の `addEntry`）。保存済みの行を書き換える関数は2列に触れない。
+ *   `history.ts` の `insertHistory` の v8 の INSERT だけ（Web は `use-history-web-rows-core.ts` の `buildWebHistoryRow`〈`use-history.web.ts` の `addEntry` が呼ぶ〉）。保存済みの行を書き換える関数は2列に触れない。
  *   `created_at`・時差・名前は**同じ1つの `Date`** から作る（`captureSaveTime`）：別々に時刻を取ると、夏時間の切り替えの瞬間に1時間ずれた組が残り得る
  */
 

@@ -8,8 +8,12 @@
  * - 元のバイト列（改行も）を保存し、1か所ずつ書き換えて、対象の試験だけを走らせ、必ず元に戻す（異常終了でも戻す）。CRLF のファイルは LF に直して当て、元が CRLF なら戻す。
  * - `from` は、その文字列がファイルに**ちょうど1回**ある時だけ使う（0回・2回以上なら検査の失敗）。
  * - 「止まった」＝試験が落ちた。「時間切れ」「試験が走らなかった」は止まった数に入れず別に数える。
- * - 各変異の第4要素 `by` は、**止めるはずの試験の id**（試験の題の先頭。`S-4`＝`history-local-time-hx18.test.mjs` の「S-4 …」）。流した結果の「←」の後ろに落ちた試験の題が出るので、`by` と見比べる
- *   （`--check` は `by` の id が試験の題にあるかを確かめる）。`schema: true` の変異は、重い移行の試験（`SCHEMA_TESTS`）も流す。
+ * - 各変異の第4要素 `by` は、**止めるはずの試験の id**（試験の題の先頭。`S-4`＝`history-local-time-hx18.test.mjs` の「S-4 …」）。**落ちた試験の題を `by` と照らし合わせて分ける**：
+ *   `stopped`＝`by` の試験が落ちた（狙った試験が見張っている）／`OTHER`＝**別の試験で止まった**（落ちたが `by` の試験は1つも落ちていない：狙った試験が見張っていないので、`by` か試験を見直す。終了コード 4）。
+ *   流した結果の「←」の後ろに落ちた試験の題が出る（`--check` は `by` の id が試験の題にあるかを確かめる）。`schema: true` の変異は、重い移行の試験（`SCHEMA_TESTS`）も流す。
+ * - 振る舞いで止める変異（H27〜H31・H50・H51・H57〜H65・H70）は、`src/hooks/use-history-web-rows-core.ts`・`src/utils/history-date-core.ts`・`history.ts` などの**関数そのもの**を壊し、
+ *   それを実行する試験（S-3〜S-5・S-8・W-1〜W-4・C-2・D-4・D-7 など）が止める。配線の変異（H66〜H69：画面・フックが共有の関数を呼ぶ形）は、呼び方の文字列の一致で止まる静的な試験（C-5 の静的・W-5・S-7）が止める。
+ * - H27〜H31・H50・H51・H57〜H70 の `by` は、書いた時点では**流して確かめていない**（`--check` で `from` と試験の id の存在だけ確かめた）。初めて流して「別の試験で止まった」（OTHER）が出たら、`by` を実際に落ちた試験へ直す。
  * - 範囲：版 8 の端末の同時の移行の試験（`schema-migration-v8-interleave.test.mjs`・約 40 秒）は流さない（列の数が変わる変異は M-4・M-5 〈`schema-migration-v8.test.mjs`〉が止める）。
  * - メモリ：試験は1本ずつ（`--test-concurrency=1`）。環境変数 `HX18_MUT_CONCURRENCY` で変えられる。動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。
  * - 規則を変えたら、この一覧と試験の不変条件を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
@@ -21,8 +25,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-/** 全部の変異で流す試験（H-X18 の新しい試験4本と、書く・読む・CSV・辞書・出所の表示に関わる既存の試験） */
+/** 全部の変異で流す試験（H-X18 の新しい試験5本と、書く・読む・CSV・辞書・出所の表示に関わる既存の試験） */
 const TESTS = [
+  'src/hooks/use-history-web-rows-hx18.test.mjs',
   'src/db/queries/history-local-time-hx18.test.mjs',
   'src/utils/history-date-hx18.test.mjs',
   'src/lib/csv-export-hx18.test.mjs',
@@ -52,6 +57,8 @@ const CSVC = 'src/lib/csv-export-core.ts';
 const DM = 'src/app/data-management.tsx';
 const WEB = 'src/hooks/use-history.web.ts';
 const WEBALL = 'src/hooks/use-all-history.web.ts';
+/** Web の行の読み込み・組み立て・書き換え（2つのフックが呼ぶ共有の純粋な関数。H-X18 の独立検品〈中-2〉） */
+const WROWS = 'src/hooks/use-history-web-rows-core.ts';
 const dict = (lang) => `src/i18n/dict/${lang}.ts`;
 const J = (...lines) => lines.join('\n');
 
@@ -69,7 +76,7 @@ const M = [
   ['H05 時差の列に既定値 0 を付ける（旧い行が 0 と読める）', SCHEMA, [["ADD COLUMN created_utc_offset_min INTEGER'", "ADD COLUMN created_utc_offset_min INTEGER DEFAULT 0'"]], { by: ['M-6', 'M-8', 'T-1', 'T-2'], schema: true }],
   ['H06 移行が旧い行へ時差を補う UPDATE を流す（推定して書き換える）', SCHEMA, [["    await db.runAsync('PRAGMA user_version = 8');", J("    await db.runAsync('UPDATE conversion_history SET created_utc_offset_min = 540 WHERE created_utc_offset_min IS NULL');", "    await db.runAsync('PRAGMA user_version = 8');")]], { by: ['M-6', 'T-1', 'T-2'], schema: true }],
   ['H07 版 8 の端末で列を確かめ直さない（11列の端末に2列が足されない）', SCHEMA, [['  if (fromVersion >= 8 && (await missingV8Columns(db)).length === 0) return;', '  if (fromVersion >= 8) return;']], { by: ['T-2'], schema: true }],
-  ['H08 移行が旧い行の時差の列を NOT NULL の既定値つきにする', SCHEMA, [["ADD COLUMN created_time_zone TEXT'", "ADD COLUMN created_time_zone TEXT NOT NULL DEFAULT 0'"]], { by: ['M-6', 'M-8', 'T-1', 'T-2'], schema: true }],
+  ['H08 名前の列（created_time_zone）を NOT NULL・既定値 0 つきにする（旧い行が 0 になり、NULL でなくなる）', SCHEMA, [["ADD COLUMN created_time_zone TEXT'", "ADD COLUMN created_time_zone TEXT NOT NULL DEFAULT 0'"]], { by: ['M-6', 'M-8', 'T-1', 'T-2'], schema: true }],
 
   // ── 保存（時差・名前を書く側） ──
   ['H09 時差の符号を逆にする（東京が −540）', LT, [['  const offset = -at.getTimezoneOffset();', '  const offset = at.getTimezoneOffset();']], { by: ['S-1', 'S-3'] }],
@@ -97,11 +104,12 @@ const M = [
   ['H27 `captureSaveTime` を列の確認の前（関数の先頭）に移す（確認の await の分だけ古い瞬間）', HIST, [
     ["    const saved = captureSaveTime(new Date(), readDeviceTimeZoneName);\n", ''],
     ["  const now = new Date().toISOString().replace('T', ' ').slice(0, 19);\n  // 先に検査する", "  const now = new Date().toISOString().replace('T', ' ').slice(0, 19);\n  const saved = captureSaveTime(new Date(), readDeviceTimeZoneName);\n  // 先に検査する"],
-  ], { by: ['S-7'] }],
-  ['H28 Web の保存が時差を書かない', WEB, [['created_utc_offset_min: cols === null ? null : saved.utcOffsetMin,', 'created_utc_offset_min: null,']], { by: ['S-7'] }],
-  ['H29 Web の保存の `created_at` を別の Date から作る', WEB, [['            const now = saved.createdAt;', "            const now = new Date().toISOString().replace('T', ' ').slice(0, 19);"]], { by: ['S-7'] }],
-  ['H30 Web の読み込みが時差を落とす（読むたびに NULL になる）', WEB, [['      created_utc_offset_min: r.created_utc_offset_min ?? null,\n', '']], { by: ['S-7'] }],
-  ['H31 全旅行の Web の読み込みが時差を落とす（カレンダー・分析で日付が戻る）', WEBALL, [['      created_utc_offset_min: r.created_utc_offset_min ?? null,\n', '']], { by: ['S-7'] }],
+  ], { by: ['S-4', 'S-7'] }], // 振る舞い：列の確認の await の間に時計が進む試験（S-4）が、確認の前に取った古い瞬間を止める。S-7 は静的な位置の確認
+  // ── Web の保存・読み込み（共有の純粋な関数 `use-history-web-rows-core.ts` を壊す。実行する試験 W-1〜W-4 が止める） ──
+  ['H28 Web の保存が時差を書かない（`buildWebHistoryRow`）', WROWS, [['    created_utc_offset_min: cols === null ? null : saved.utcOffsetMin,', '    created_utc_offset_min: null,']], { by: ['W-2', 'W-3'] }],
+  ['H29 Web の保存の `created_at` を引数の Date でなく現在の時計から作る（`buildWebHistoryRow`）', WROWS, [['  const now = saved.createdAt;', "  const now = new Date().toISOString().replace('T', ' ').slice(0, 19);"]], { by: ['W-3'] }],
+  ['H30 Web の読み込みが時差を落とす（`storedHistoryRowFromJson`。2つのフックとも・読むたびに NULL になる）', WROWS, [['    created_utc_offset_min: r.created_utc_offset_min ?? null,\n', '']], { by: ['W-1', 'W-2'] }],
+  ['H31 全旅行の Web の読み込みが共有の関数の結果の時差を NULL に戻す（`use-all-history.web.ts`・カレンダー・分析で日付が戻る）', WEBALL, [['.map((r) => storedHistoryRowFromJson(r))', '.map((r) => ({ ...storedHistoryRowFromJson(r), created_utc_offset_min: null }))']], { by: ['W-2'] }],
 
   // ── 表示（日付・時刻の読み方） ──
   ['H32 日付キーが保存時の時差を使わない（端末の時刻帯のまま）', DC, [['  return localPartsOf(parseStoredUtc(row.created_at), recordOffsetAt(row, offsetAt)).dateKey;', '  return localPartsOf(parseStoredUtc(row.created_at), offsetAt).dateKey;']], { by: ['D-1', 'D-5'] }],
@@ -124,19 +132,44 @@ const M = [
   ['H47 2列を足す時も先頭の「保存日時」を UTC と明示しない（案C を外す）', CSVC, [['    headers[SAVED_AT_COLUMN] = localTimeHeaders.savedAtUtc;\n', '']], { by: ['C-2'] }],
   ['H48 時差の無い行の2セルを補う（旧い記録に時差を作る）', CSVC, [['escapeCsvField(row.savedAtLocal ?? null, delimiter), escapeCsvField(row.utcOffset ?? null, delimiter)', "escapeCsvField(row.savedAtLocal ?? row.createdAt, delimiter), escapeCsvField(row.utcOffset ?? 'UTC+09:00', delimiter)"]], { by: ['C-2'] }],
   ['H49 「あるか」の判定が null のセルも「ある」とする（全部 NULL でも列が増える）', CSVC, [['cellPresent(row.utcOffset) || cellPresent(row.savedAtLocal)', 'row.utcOffset !== undefined || cellPresent(row.savedAtLocal)']], { by: ['C-1'] }],
-  ['H50 画面が「UTCとの時差」を渡さない', DM, [['              utcOffset: utcOffsetText(savedUtcOffsetMin(row)),', '              utcOffset: null,']], { by: ['C-5'] }],
-  ['H51 画面が名前（#13）を CSV へ渡す', DM, [['              savedAtLocal: savedLocalDateTimeText(row),', '              savedAtLocal: savedLocalDateTimeText(row),\n              timeZone: row.created_time_zone,']], { by: ['C-5'] }],
+  ['H50 行 → CSV の2つのセルが「UTCとの時差」を作らない（`savedLocalCsvCells`。画面が呼ぶ関数）', DC, [['utcOffset: utcOffsetText(savedUtcOffsetMin(row)) };', 'utcOffset: null };']], { by: ['C-2', 'C-5'] }],
+  ['H51 行 → CSV の2つのセルに名前（#13）を足す（`savedLocalCsvCells`）', DC, [['return { savedAtLocal: savedLocalDateTimeText(row), utcOffset: utcOffsetText(savedUtcOffsetMin(row)) };', "return { savedAtLocal: savedLocalDateTimeText(row), utcOffset: utcOffsetText(savedUtcOffsetMin(row)), timeZone: (row as { created_time_zone?: unknown }).created_time_zone };"]], { by: ['C-5'] }],
   ['H52 `csvLabelsFromTranslator` の「保存日時(UTC)」が既存の「保存日時」の辞書キー', CSVC, [["      savedAtUtc: t('csv.header.savedAtUtc'),", "      savedAtUtc: t('csv.header.savedAt'),"]], { by: ['C-4'] }],
   ['H53 「保存日時」の位置の定数を 1 にする', CSVC, [['export const SAVED_AT_COLUMN = 0;', 'export const SAVED_AT_COLUMN = 1;']], { by: ['C-2', 'C-4'] }],
   ['H54 ja の「保存日時(UTC)」から UTC を落とす', dict('ja'), [["  'csv.header.savedAtUtc': '保存日時(UTC)',", "  'csv.header.savedAtUtc': '保存日時',"]], { by: ['C-4'] }],
   ['H55 de の「現地の保存日時」のキーが欠ける', dict('de'), [["  'csv.header.savedAtLocal':", "  'csv.header.savedAtLocalX':"]], { by: ['C-4'] }],
   ['H56 en の「UTCとの時差」を「現地の保存日時」と同じ文言にする', dict('en'), [["  'csv.header.utcOffset': 'UTC offset',", "  'csv.header.utcOffset': 'Saved at (local)',"]], { by: ['C-4'] }],
+
+  // ── 独立検品の追加（H57〜）：入れ替え・出所なしの保存・書き換え・補完・既定値・列の確認・配線 ──
+  ['H57 v8 の INSERT が時差と名前を入れ替えて書く（時差の列に名前・名前の列に時差）', HIST, [['      saved.utcOffsetMin,\n      saved.timeZone,', '      saved.timeZone,\n      saved.utcOffsetMin,']], { by: ['S-3', 'S-7'] }],
+  ['H58 出所なしの保存でも v8 の INSERT を使う（出所なしの記録に時差と名前を書く）', HIST, [
+    ['  if (cols !== null && (v8Columns ?? (await hasHistoryV8Columns(db)))) {', '  if (v8Columns ?? (await hasHistoryV8Columns(db))) {'],
+    ['      cols.rate_source,\n      cols.rate_date,\n      cols.rate_provider,\n      cols.rate_fetched_at,\n', '      cols?.rate_source ?? null,\n      cols?.rate_date ?? null,\n      cols?.rate_provider ?? null,\n      cols?.rate_fetched_at ?? null,\n'],
+  ], { by: ['S-5'] }],
+  ['H59 購入の切り替え（Web・共有の `togglePurchasedRows`）が時差と名前を NULL に書き戻す', WROWS, [['          purchased_at: isPurchased ? now : null,\n          updated_at: now,\n        }', '          purchased_at: isPurchased ? now : null,\n          updated_at: now,\n          created_utc_offset_min: null,\n          created_time_zone: null,\n        }']], { by: ['W-2', 'W-4'] }],
+  ['H60 記録日の変更（Web・共有の `entryDateRows`）が時差を書き換える', WROWS, [['{ ...r, entry_date: entryDate, updated_at: now }', '{ ...r, entry_date: entryDate, updated_at: now, created_utc_offset_min: 0 }']], { by: ['W-4'] }],
+  ['H61 購入の切り替え（native の `markPurchased`）が時差の列を書き換える', HIST, [['`UPDATE conversion_history SET is_purchased = ?, purchased_at = ?, updated_at = ? WHERE id = ?`,', '`UPDATE conversion_history SET is_purchased = ?, purchased_at = ?, created_utc_offset_min = NULL, updated_at = ? WHERE id = ?`,']], { by: ['S-8', 'S-7'] }],
+  ['H62 記録日の変更（native の `updateEntryDate`）が時差の列を書き換える', HIST, [['`UPDATE conversion_history SET entry_date = ?, updated_at = ? WHERE id = ?`,', '`UPDATE conversion_history SET entry_date = ?, created_utc_offset_min = 0, updated_at = ? WHERE id = ?`,']], { by: ['S-8', 'S-7'] }],
+  ['H63 CSV の現地の保存日時が、時差の無い行を端末の時差で補う（`savedLocalDateTimeText`）', DC, [['  const offset = savedUtcOffsetMin(row);\n  if (offset === null) return null;\n  const ms = parseStoredUtc(row.created_at);', '  const offset = savedUtcOffsetMin(row) ?? -new Date(parseStoredUtc(row.created_at)).getTimezoneOffset();\n  const ms = parseStoredUtc(row.created_at);']], { by: ['D-4', 'C-5'] }],
+  ['H64 記録の詳細の取得日時の既定（時差を渡さない呼び方）が、端末の時刻帯でなく UTC になる（`formatFetchedAt`）', RS, [['export function formatFetchedAt(iso: unknown, offsetAt: OffsetMinutesAt = deviceOffsetMinutesAt): string | null {', 'export function formatFetchedAt(iso: unknown, offsetAt: OffsetMinutesAt = () => 0): string | null {']], { by: ['D-7'] }],
+  ['H65 v8 の列の確認が「4列かつ2列」でなく「4列または2列」（4列だけの DB でも v8 の INSERT を使い、no such column で落ちる）', HIST, [['ready = HISTORY_V8_COLUMNS.every((c) => names.has(c)) && HISTORY_LOCAL_TIME_COLUMNS.every((c) => names.has(c));', 'ready = HISTORY_V8_COLUMNS.every((c) => names.has(c)) || HISTORY_LOCAL_TIME_COLUMNS.every((c) => names.has(c));']], { by: ['S-5', 'T-2'] }],
+  // 配線（フックと画面が共有の関数を正しく呼ぶこと）：関数の振る舞いでなく、呼び方の文字列の一致で止まる
+  ['H66 画面が2つのセル（現地の保存日時・UTCとの時差）を CSV の行へ渡さない（配線・静的）', DM, [['              ...savedLocalCsvCells(row),\n', '']], { by: ['C-5'] }],
+  ['H67 画面が名前（#13）を CSV の行へ渡す（配線・静的）', DM, [['              ...savedLocalCsvCells(row),\n', '              ...savedLocalCsvCells(row),\n              timeZone: row.created_time_zone,\n']], { by: ['C-5'] }],
+  ['H68 Web の保存が端末の名前の読み取りを渡さない（配線・静的）', WEB, [['              new Date(),\n              readDeviceTimeZoneName,\n', '              new Date(),\n              () => null,\n']], { by: ['W-5', 'S-7'] }],
+  ['H69 Web の保存が現在でない Date を渡す（配線・静的）', WEB, [['              new Date(),\n              readDeviceTimeZoneName,\n', '              new Date(0),\n              readDeviceTimeZoneName,\n']], { by: ['W-5', 'S-7'] }],
+  ['H70 Web（`use-history.web.ts`）の読み込みが共有の関数の結果の時差を NULL に戻す（フックの関数を実行して止まる）', WEB, [['.map((r) => storedHistoryRowFromJson(r))', '.map((r) => ({ ...storedHistoryRowFromJson(r), created_utc_offset_min: null }))']], { by: ['W-2'] }],
 ];
 
 /** `by` の id（`S-4`・`M-8` など）が試験の題の先頭にあるか（`--check`） */
 function testTitleExists(id) {
   const re = new RegExp(`test\\(['\`]${id.replace(/[-]/g, '\\-')}[ 　：]`);
   return [...TESTS, ...SCHEMA_TESTS].some((t) => existsSync(join(ROOT, t)) && re.test(readFileSync(join(ROOT, t), 'utf8')));
+}
+
+/** 落ちた試験の題が `by` の id で始まるか（`S-4 …`・`W-2 …`。題は `id` の後に空白か「：」が続く） */
+function titleHasId(title, id) {
+  return new RegExp(`^${id.replace(/[-]/g, '\\-')}[ 　：]`).test(title);
 }
 
 function applyEdits(text, edits, label) {
@@ -219,21 +252,32 @@ for (const [n, [label, file, edits, opts]] of targets) {
     const mutated = applyEdits(text, edits, label);
     writeFileSync(path, Buffer.from(crlf ? mutated.replace(/\n/g, '\r\n') : mutated, 'utf8'));
     const r = runTests(opts?.schema ? SCHEMA_TESTS : []);
-    row = { n, label, file, stopped: r.stopped, unknown: r.unknown ?? null, why: r.why, by: r.failed.slice(0, 2), expected: opts?.by ?? [] };
+    const expected = opts?.by ?? [];
+    // 落ちた試験の題を `by` と照らし合わせる：`by` の試験が落ちていれば狙い通り（hit）・落ちたが `by` の試験は1つも落ちていなければ「別の試験で止まった」
+    const hit = r.stopped && r.failed.some((title) => expected.some((id) => titleHasId(title, id)));
+    row = { n, label, file, stopped: r.stopped, hit, unknown: r.unknown ?? null, why: r.why, by: r.failed, expected };
   } catch (e) {
-    row = { n, label, file, stopped: false, why: `検査の失敗：${e.message}`, by: [], broken: true, expected: opts?.by ?? [] };
+    row = { n, label, file, stopped: false, hit: false, why: `検査の失敗：${e.message}`, by: [], broken: true, expected: opts?.by ?? [] };
   } finally {
     writeFileSync(path, buf);
     originals.delete(file);
   }
   rows.push(row);
-  console.log(`${row.broken ? 'BROKEN ' : row.stopped ? 'stopped' : row.unknown === 'timeout' ? 'TIMEOUT' : row.unknown === 'not_run' ? 'NOTRUN ' : 'ESCAPED'} ${String(n).padStart(2)} ${label}${row.stopped ? `  ← ${row.by[0] ?? row.why}  [期待: ${row.expected.join('・')}]` : `  (${row.why})`}`);
+  const kind = row.broken ? 'BROKEN ' : row.stopped ? (row.hit ? 'stopped' : 'OTHER  ') : row.unknown === 'timeout' ? 'TIMEOUT' : row.unknown === 'not_run' ? 'NOTRUN ' : 'ESCAPED';
+  const detail = row.stopped
+    ? row.hit
+      ? `  ← ${row.by.find((t) => row.expected.some((id) => titleHasId(t, id))) ?? row.by[0]}  [期待: ${row.expected.join('・')}]`
+      : `  ← 別の試験で止まった：${row.by.slice(0, 2).join(' ／ ') || row.why}  [期待: ${row.expected.join('・')}（どれも落ちていない）]`
+    : `  (${row.why})`;
+  console.log(`${kind} ${String(n).padStart(2)} ${label}${detail}`);
 }
 
 // 「時間切れ」「試験が走らなかった」は、試験が変異を見張った証拠にならない：「止まった」に入れず別に数える
 const timedOut = rows.filter((r) => r.unknown === 'timeout');
 const notRun = rows.filter((r) => r.unknown === 'not_run');
 const escaped = rows.filter((r) => !r.stopped && !r.unknown);
-console.log(`\n変異 ${rows.length} 件：止まった ${rows.filter((r) => r.stopped).length}・時間切れ ${timedOut.length}・試験が走らなかった ${notRun.length}・すり抜け ${escaped.length}`);
+const other = rows.filter((r) => r.stopped && !r.hit);
+console.log(`\n変異 ${rows.length} 件：止まった（狙った試験で）${rows.filter((r) => r.hit).length}・別の試験で止まった ${other.length}・時間切れ ${timedOut.length}・試験が走らなかった ${notRun.length}・すり抜け ${escaped.length}`);
 if (timedOut.length + notRun.length > 0) console.log('時間切れ・試験が走らなかった変異は「止まった」に数えていない（個別に確認する）');
-process.exit(escaped.length > 0 ? 1 : timedOut.length + notRun.length > 0 ? 3 : 0);
+if (other.length > 0) console.log('「別の試験で止まった」変異は、`by` の試験が見張っていない（`by` か試験を見直す）：' + other.map((r) => `H${String(r.n).padStart(2, '0')}`).join('・'));
+process.exit(escaped.length > 0 ? 1 : timedOut.length + notRun.length > 0 ? 3 : other.length > 0 ? 4 : 0);

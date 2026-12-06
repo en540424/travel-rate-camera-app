@@ -334,7 +334,7 @@ test('D-6 `recordDateKey`・`recordClock`・`rowToDateKey` の呼び手は、第
   });
 });
 
-test('D-6 行の出どころ：native は `SELECT *`（列がそのまま来る）・Web は2列を保つ・集計の表（SpendEntry）は日付キーだけを持つ', () => {
+test('D-6 行の出どころ：native は `SELECT *`（列がそのまま来る）・Web は共有の読み込み関数が2列を保つ（W-1・W-2 が実行して固定）・集計の表（SpendEntry）は日付キーだけを持つ', () => {
   const h = strip(read('../db/queries/history.ts'));
   ok(h.includes('const SELECT_HISTORY_SQL = `SELECT *, COALESCE('), 'native の読み出しは SELECT *（2列が行に入る）');
   const analytics = strip(read('./analytics-core.ts'));

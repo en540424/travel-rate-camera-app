@@ -4,15 +4,16 @@
  * 本物の `migrateDatabase`（`schema.ts`）を、本物の古い版の DB（`migrateDatabase(db)` が作る版 7）と、版 8 の11列の DB（開発用の端末の形。このファイルに手書きした11個の ALTER）へ掛ける。
  * 列の一覧・型・並びの固定（M-8）・失敗の巻き戻し（M-4）・8192通りの部分集合（M-5）は `schema-migration-v8.test.mjs`、版 8 の端末と守りは `schema-migration-v8-guard.test.mjs`・`-interleave.test.mjs`。
  *
- *  T-1  版 7 の実ファイルの DB（WAL・閉じて開き直す）→ 版 8：既存の全部の列が全行で**バイトの単位で同じ**（値・保存型 `typeof`・`quote`）・新しい2列は全行 NULL・
- *       予算の合計・全端末の時刻帯での日付・時刻・CSV のバイトが移行の前後で同じ・新しく保存した行だけに時差が入り、旧い行へ書き戻さない
+ *  T-1  版 7 の実ファイルの DB（WAL・閉じて開き直す）→ 版 8（移行の後にも閉じて開き直してから比べる）：既存の全部の列が全行で**バイトの単位で同じ**（値・保存型 `typeof`・`quote`）・新しい2列は全行 NULL・
+ *       予算の合計（本物の `getBudgetTotalsByTrip`・`getBudgetTotalsForTrip`。小数の基準通貨 EUR の旅行の最小単位の道を通る）・全端末の時刻帯での日付・時刻・CSV のバイトが移行の前後で同じ・新しく保存した行だけに時差が入り、旧い行へ書き戻さない
  *  T-2  版 8 の11列の DB（開発用の端末）：開くと足りない2列だけが足され（表の差がちょうど2列）、行を書く文が無く、**為替のスナップショットの全列（auto_rate・出所の4列）・金額・created_at が同じ**。
- *       2回目は何も書かない。守りが閉じている時は何も書かない。移行の前（11列）の保存は今までの INSERT で投げず、移行の後は v8 の INSERT で時差が入る
+ *       2回目は何も書かない。守りが閉じている時は何も書かない。移行の前（11列）の保存は今までの INSERT で投げず、移行の後は v8 の INSERT で時差が入る（端末の時刻帯を固定した固定値：東京 +540・ホノルル −600）。
+ *       **途中の失敗**（#12・#13 の ALTER・版の更新で投げる）：行・列・版が移行の前と同じ（トランザクションが戻る）→ 包みを外して再実行すると13列・旧い行は NULL
  *  T-3  版 7 のコードの SQL が13列の DB を読み書きしても、2列を変えない
  *
  * 確かめない範囲：実機の SQLite（expo-sqlite）。`node:sqlite` の上の互換層で、`withTransactionAsync` の排他の挙動は `-interleave.test.mjs`。
  */
-import { deepEqual, equal, notEqual, ok } from 'node:assert/strict';
+import { deepEqual, equal, notEqual, ok, rejects } from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { register } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -30,6 +31,18 @@ const { ja } = await import('../i18n/dict/ja.ts');
 const { categoryLabelKey } = await import('../config/categories.ts');
 
 const NEW_COLS = ['created_utc_offset_min', 'created_time_zone'];
+
+/** 端末の時刻帯を一時的に替える（`process.env.TZ` は実行中に替えられる）。終わったら元に戻す */
+async function withTz(zone, fn) {
+  const before = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    return await fn();
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+}
 const MANUAL = { source: 'manual', date: null, provider: null, fetchedAt: null };
 
 /** 版 8 の11列（H-X18 の前の形）。開発用の端末にある列。`schema.ts` の定数を借りず手で写す */
@@ -81,14 +94,15 @@ async function seedV7(db) {
 async function seedElevenColumns(db) {
   await insertRow(db, 'trips', TRIP_COLS + TRIP_AUTO, [1, 'ハワイ', 'USD', 'JPY', 150, 300000, '2026-12-01', null, 1, '2026-12-01 00:00:00', '2026-12-01 00:00:00', null, 'auto', 150.12345678901234, 'USD', 'JPY', '2026-12-02', 'frankfurter', FETCHED]);
   await insertRow(db, 'trips', TRIP_COLS + TRIP_AUTO, [2, '国内', 'JPY', 'JPY', 0, 50000, null, null, 0, '2026-01-05 00:00:00', '2026-01-05 00:00:00', null, 'manual', null, null, null, null, null, null]);
-  await insertRow(db, 'trips', TRIP_COLS + TRIP_AUTO, [3, 'EU', 'EUR', 'JPY', 0.9234567891234567, 200, null, null, 0, '2026-03-01 09:00:00', '2026-03-02 09:00:00', null, 'auto', 1 / 3, 'EUR', 'JPY', '2026-12-02', 'frankfurter', '2026-12-02T16:00:00.000Z']);
+  // 旅行 3 は基準通貨が EUR（小数の基準通貨）：予算の合計が最小単位で足す道を通る
+  await insertRow(db, 'trips', TRIP_COLS + TRIP_AUTO, [3, 'EU', 'USD', 'EUR', 0.9234567891234567, 200, null, null, 0, '2026-03-01 09:00:00', '2026-03-02 09:00:00', null, 'auto', 0.9234567891234567, 'USD', 'EUR', '2026-12-02', 'frankfurter', '2026-12-02T16:00:00.000Z']);
   const cols = HIST_COLS + HIST_PROV;
   const rows = [
     [1, 'USD', 12.5, 1876.5, 150.12345678901234, 1, '2026-12-05 14:59:59', 1, '2026-12-05 14:59:59', null, 'メモ', 'file:///a.jpg', '2026-12-05', 'food', 'auto', '2026-12-02', 'frankfurter', FETCHED],
     [2, 'EUR', 1234.5678, 1358.005, 1 / 3, 1, '2026-12-05 15:00:00', 0, null, null, null, null, null, 'souvenir', 'auto', '2026-12-02', 'frankfurter', '2026-12-02T16:00:00.000Z'],
     [3, 'USD', 10, 1500, 150, 1, '2026-12-06 03:30:00', 0, null, null, '', null, null, null, 'manual', null, null, null],
     [4, 'JPY', 100, 100, 1, 2, '2026-12-06 04:00:00', 1, '2026-12-06 04:00:00', null, null, null, null, null, 'none', null, null, null],
-    [5, 'USD', 1, 150, 150, 1, '2026-12-07 00:00:00', 0, null, null, null, null, null, null, null, null, null, null],
+    [5, 'USD', 12.345, 11.4, 0.9234567891234567, 3, '2026-12-07 00:00:00', 0, null, null, null, null, null, null, null, null, null, null],
     [6, 'USD', 9007199254740991, 1e-7, 1e9, 1, '2026-12-31 23:59:59', 0, null, null, null, null, null, 'other', 'auto', '2026-12-31', 'frankfurter', '2026-12-31T00:00:00.000Z'],
   ];
   for (const r of rows) await insertRow(db, 'conversion_history', cols, r);
@@ -186,6 +200,10 @@ async function derived(db) {
     }
   }
   out.totals = await db.getAllAsync('SELECT trip_id, is_purchased, COUNT(*) AS count, SUM(ROUND(jpy_amount)) AS total FROM conversion_history GROUP BY trip_id, is_purchased ORDER BY trip_id, is_purchased');
+  // 本物の集計の関数（基準通貨が EUR の旅行は最小単位で足す道を通る。0桁の旅行は SQL のまま）
+  out.totalsByTrip = [...(await H.getBudgetTotalsByTrip(db)).entries()].sort((a, b) => a[0] - b[0]);
+  out.totalsForTrip = [];
+  for (const t of await db.getAllAsync('SELECT id FROM trips ORDER BY id')) out.totalsForTrip.push([t.id, await H.getBudgetTotalsForTrip(db, t.id)]);
   const labels = CSV.csvLabelsFromTranslator((key) => ja[key]);
   out.csv = CSV.buildHistoryCsv(
     rows.map((row) => ({
@@ -199,8 +217,7 @@ async function derived(db) {
       jpyAmount: row.jpy_amount,
       rateUsed: row.rate_used,
       homeCurrency: 'JPY',
-      savedAtLocal: DC.savedLocalDateTimeText(row),
-      utcOffset: DC.utcOffsetText(DC.savedUtcOffsetMin(row)),
+      ...DC.savedLocalCsvCells(row),
     })),
     { tripName: 'T', categoryLabelOf: (slug) => ja[categoryLabelKey(slug)], ...labels },
   );
@@ -228,6 +245,9 @@ test('T-1 版 7 の実ファイルの DB（WAL・閉じて開き直す）→ 版
     db = openExpoSqliteCompat(file);
     const log = recordWrites(db);
     await S.migrateDatabase(db, { allowV8: true });
+    // 移行した接続の中の見え方ではなく、閉じて開き直した後のファイルの中身を比べる（コミットされて残っていること）
+    await db.closeAsync();
+    db = openExpoSqliteCompat(file);
     const after = await fingerprint(db);
     equal(after.version, 8);
     assertOnlyAdded(before, after, {
@@ -246,6 +266,11 @@ test('T-1 版 7 の実ファイルの DB（WAL・閉じて開き直す）→ 版
     const derivedAfter = await derived(db);
     deepEqual(derivedAfter.keys, derivedBefore.keys);
     deepEqual(derivedAfter.totals, derivedBefore.totals);
+    deepEqual(derivedAfter.totalsByTrip, derivedBefore.totalsByTrip, '本物の getBudgetTotalsByTrip の値が同じ');
+    deepEqual(derivedAfter.totalsForTrip, derivedBefore.totalsForTrip, '本物の getBudgetTotalsForTrip の値が同じ');
+    // 小数の基準通貨 EUR の旅行（3）は、記録の jpy_amount（48.750000000000007）を最小単位で足した値 48.75（0桁の道〈SQL の ROUND〉なら 49 になる）：この道を通った証拠
+    equal(derivedBefore.totalsByTrip.find(([id]) => id === 3)?.[1].candidateTotalJpy, 48.75, '最小単位の道（getBudgetTotalsByTrip）');
+    equal(derivedBefore.totalsForTrip.find(([id]) => id === 3)?.[1].candidateTotalJpy, 48.75, '最小単位の道（getBudgetTotalsForTrip）');
     equal(derivedAfter.csv, derivedBefore.csv, 'CSV は全部 NULL の行ならバイトが同じ（2列を足さない・見出しも同じ）');
     ok(derivedAfter.csv.startsWith(`${ja['csv.header.savedAt']},`), '見出しの先頭は今まで通りの「保存日時」');
     notEqual(derivedAfter.keys['Asia/Tokyo'].join('|'), derivedAfter.keys['Pacific/Honolulu'].join('|'), '端末が変われば NULL の行の日付は変わる（今まで通り）');
@@ -318,6 +343,9 @@ test('T-2 版 8 の11列の DB（開発用の端末）：開くと足りない2�
   // 画面・予算・CSV の値も同じ
   const derivedAfter = await derived(db);
   deepEqual(derivedAfter, derivedBefore);
+  // 小数の基準通貨 EUR の旅行（3）は記録の 11.4 を最小単位で足した値（0桁の道〈SQL の ROUND〉なら 11 になる）：この道を通った証拠
+  equal(derivedBefore.totalsByTrip.find(([id]) => id === 3)?.[1].candidateTotalJpy, 11.4, '最小単位の道（getBudgetTotalsByTrip）');
+  equal(derivedBefore.totalsForTrip.find(([id]) => id === 3)?.[1].candidateTotalJpy, 11.4, '最小単位の道（getBudgetTotalsForTrip）');
 
   // 2回目の起動：何も書かない（transaction も開かない。読み取りだけ）
   const second = recordWrites(db);
@@ -358,16 +386,63 @@ test('T-2 版 8 の11列の DB への書き込み：移行の前は今までの 
   const migrated = await db.getFirstAsync('SELECT * FROM conversion_history WHERE id = 7');
   equal(migrated.created_utc_offset_min, null, '移行の前に保存した行は NULL のまま（補わない）');
   equal(migrated.created_time_zone, null);
-  // 移行の後：v8 の INSERT（時差が入る）
-  await H.insertHistory(db, entry, 'after', undefined, true, null, MANUAL);
+  // 移行の後：v8 の INSERT（時差が入る）。端末の時刻帯を固定した固定値で比べる（実装と同じ式を期待値に使わない）：東京 +540・ホノルル −600（どちらも夏時間が無い）
+  await withTz('Asia/Tokyo', () => H.insertHistory(db, entry, 'after', undefined, true, null, MANUAL));
   const post = await db.getFirstAsync('SELECT *, typeof(created_utc_offset_min) AS t FROM conversion_history ORDER BY id DESC LIMIT 1');
   equal(post.memo, 'after');
   equal(post.rate_source, 'manual');
   equal(post.t, 'integer');
-  equal(post.created_utc_offset_min, 0 - new Date(DC.parseStoredUtc(post.created_at)).getTimezoneOffset());
+  equal(post.created_utc_offset_min, 540, '東京の端末で保存した行の時差');
+  ok(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(post.created_at), post.created_at);
+  await withTz('Pacific/Honolulu', () => H.insertHistory(db, entry, 'after2', undefined, true, null, MANUAL));
+  const post2 = await db.getFirstAsync('SELECT * FROM conversion_history ORDER BY id DESC LIMIT 1');
+  equal(post2.memo, 'after2');
+  equal(post2.created_utc_offset_min, -600, 'ホノルルの端末で保存した行の時差');
   const withOffset = await db.getAllAsync('SELECT id FROM conversion_history WHERE created_utc_offset_min IS NOT NULL');
-  deepEqual(withOffset.map((r) => r.id), [8], '時差が入るのは移行の後に保存した1件だけ');
+  deepEqual(withOffset.map((r) => r.id), [8, 9], '時差が入るのは移行の後に保存した2件だけ');
   await db.closeAsync();
+});
+
+test('T-2 版 8 の11列の DB への移行の途中で投げる（#12・#13 の ALTER・版の更新）：行・列・版が移行の前と同じ（トランザクションが戻る）→ 包みを外して再実行すると13列・旧い行は NULL', async () => {
+  const cases = [
+    ['#12 の ALTER（created_utc_offset_min）', (s) => /^ALTER TABLE conversion_history ADD COLUMN created_utc_offset_min\b/.test(s)],
+    ['#13 の ALTER（created_time_zone）', (s) => /^ALTER TABLE conversion_history ADD COLUMN created_time_zone\b/.test(s)],
+    ['版の更新（PRAGMA user_version = 8）', (s) => s === 'PRAGMA user_version = 8'],
+  ];
+  for (const [label, failOn] of cases) {
+    const db = await openElevenColumns();
+    await seedElevenColumns(db);
+    const before = await fingerprint(db);
+    const derivedBefore = await derived(db);
+    equal(before.version, 8);
+    equal(before.conversion_history.cols.length, 18);
+    let hit = 0;
+    const flaky = {
+      ...db,
+      async runAsync(sql, ...rest) {
+        if (failOn(String(sql).trim())) {
+          hit += 1;
+          throw new Error('disk I/O error');
+        }
+        return db.runAsync(sql, ...rest);
+      },
+    };
+    await rejects(() => S.migrateDatabase(flaky, { allowV8: true }), /disk I\/O error/, label);
+    equal(hit, 1, `${label}: 狙った文で1回だけ投げた`);
+    // 行・列・版・採番・表の一覧が移行の前と同じ（途中まで足した列も戻る）
+    deepEqual(await fingerprint(db), before, `${label}: 失敗の後は移行の前と同じ`);
+    equal(await H.hasHistoryV8Columns(db), false, `${label}: 6列がそろっていない扱いのまま`);
+
+    // 包みを外して再実行 → 13列・旧い行は全部 NULL・既存の値は同じ
+    await S.migrateDatabase(db, { allowV8: true });
+    const after = await fingerprint(db);
+    equal(after.version, 8);
+    assertOnlyAdded(before, after, { conversion_history: NEW_COLS }, `${label}・再実行: `);
+    assertNewColumnDefinitions(after, `${label}・再実行: `);
+    equal(after.conversion_history.cols.length, 20);
+    deepEqual(await derived(db), derivedBefore, `${label}・再実行: 画面・予算・CSV の値が同じ`);
+    await db.closeAsync();
+  }
 });
 
 /* ───────────── T-3 版 7 のコードの SQL が13列の DB を読み書きしても ───────────── */

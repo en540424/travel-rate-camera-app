@@ -169,6 +169,14 @@ export function utcOffsetText(minutes: unknown): string | null {
   return `UTC${minutes < 0 ? '-' : '+'}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`;
 }
 
+/**
+ * CSV の行に足す2つのセル（H-X18・H-X17）：現地の保存日時（`savedAtLocal`）と「UTCとの時差」（`utcOffset`）。**保存時の時差が無い行（NULL・範囲外）は両方 null**（空のセル。補わない・端末の時刻帯を使わない）。
+ * **名前（`created_time_zone`）は渡さない**（CSV に出さない）。呼び手は `data-management.tsx`（行から `...savedLocalCsvCells(row)`）。
+ */
+export function savedLocalCsvCells(row: { created_at: string; created_utc_offset_min?: unknown }): { savedAtLocal: string | null; utcOffset: string | null } {
+  return { savedAtLocal: savedLocalDateTimeText(row), utcOffset: utcOffsetText(savedUtcOffsetMin(row)) };
+}
+
 function keyToUtcDay(dateKey: string): number {
   const [y, m, d] = dateKey.split('-').map(Number);
   return Date.UTC(y, m - 1, d);

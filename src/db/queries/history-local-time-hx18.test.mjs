@@ -10,6 +10,7 @@
  *  S-5  書かない場合：出所なし・版 7・4列だけの DB・列の確認の失敗 → 10列の今までの INSERT・時差は NULL
  *  S-6  書く側の範囲の検査：`getTimezoneOffset()` が範囲外・NaN・小数・無限大 → NULL（行は保存される）
  *  S-7  静的：INSERT は1か所・`created_at` は明示・`UPDATE`・`DELETE` は2列に触れない・Web の `addEntry` も同じ形・`src/ledger` 等の禁止の import が無い
+ *  S-8  保存済みの記録を書き換える本物の関数（購入の切り替え・金額・メモ・カテゴリー・写真・記録日）は、時差・名前・`created_at`・出所の4列を変えない（端末の時刻帯が変わった後でも・NULL の行は NULL のまま）
  *
  * 確かめない範囲：実機（Hermes の `Intl`・端末の時刻帯の設定）。名前が実機で何になるかは【未確認】（時差の復元には影響しない）。
  */
@@ -70,6 +71,29 @@ async function withFakeClock({ instants, offsetOf }, fn) {
   globalThis.Date = FakeDate;
   try {
     return await fn(() => calls);
+  } finally {
+    globalThis.Date = RealDate;
+  }
+}
+
+/** `Date` の差し替え（動く時計）：引数なしの `new Date()` は `clock.ms` の瞬間（テストが途中で進める）。`getTimezoneOffset` は瞬間の関数（夏時間の切り替えを再現） */
+async function withMovingClock({ clock, offsetOf }, fn) {
+  const RealDate = globalThis.Date;
+  class MovingDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(clock.ms);
+      else super(...args);
+    }
+    getTimezoneOffset() {
+      return offsetOf(this.getTime());
+    }
+    static now() {
+      return clock.ms;
+    }
+  }
+  globalThis.Date = MovingDate;
+  try {
+    return await fn();
   } finally {
     globalThis.Date = RealDate;
   }
@@ -276,16 +300,20 @@ test('S-4 夏時間の切り替えの瞬間：`created_at` と時差の組は同
   const SWITCH = Date.UTC(2026, 2, 8, 7, 0, 0);
   const offsetOf = (ms) => (ms < SWITCH ? 300 : 240); // getTimezoneOffset の符号（西は正）
   await withIntlZone('America/New_York', async () => {
+    // DB は時計を差し替える前に作る（準備の `new Date()` が瞬間の列〈1回目・2回目〉を食うと、`now` と保存の瞬間が同じ瞬間になり、2つの Date を使う実装を見逃す）
+    const { db, tripId } = await newDb();
     await withFakeClock({ instants: [SWITCH - 1, SWITCH + 1], offsetOf }, async (calls) => {
-      const { db, tripId } = await newDb();
-      const before = calls();
+      equal(calls(), 0, '準備で new Date() を呼んでいない');
       await H.insertHistory(db, entry(tripId), undefined, undefined, true, null, MANUAL);
+      equal(calls(), 2, 'insertHistory が作る Date は2つ（関数の先頭の now と、保存の瞬間）');
       const row = await lastRow(db);
-      ok(calls() - before >= 1);
+      // 固定した期待値：保存の瞬間（2つ目の Date＝切り替えの 1 ミリ秒後）の `created_at` と時差。1つ目（切り替えの前）の瞬間から created_at を作ると 06:59:59 になる
+      equal(row.created_at, '2026-03-08 07:00:00', `created_at=${row.created_at}`);
+      equal(row.created_utc_offset_min, -240, `offset=${row.created_utc_offset_min}`);
+      equal(row.purchased_at, '2026-03-08 07:00:00', '購入した記録は purchased_at も同じ瞬間');
       // 行の組は同じ瞬間：created_at の瞬間で時差を引き直しても同じ
       const at = new Date(DC.parseStoredUtc(row.created_at));
-      equal(row.created_utc_offset_min, -offsetOf(at.getTime()), `created_at=${row.created_at} offset=${row.created_utc_offset_min}`);
-      equal(row.purchased_at, row.created_at, '購入した記録は purchased_at も同じ瞬間');
+      equal(row.created_utc_offset_min, -offsetOf(at.getTime()));
     });
   });
 });
@@ -299,20 +327,68 @@ test('S-4 夏時間：秋の切り替え（2026-11-01 06:00:00Z・夏時間 −2
     [SWITCH - 1, SWITCH + 1, '2026-11-01 06:00:00', -300],
     [SWITCH + 1, SWITCH - 1, '2026-11-01 05:59:59', -240],
   ]) {
+    // 固定した期待値（`first`・`second` の瞬間そのもの。式を実装と同じにしない）
+    const stored = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
     await withFakeClock({ instants: [first, second], offsetOf }, async () => {
-      const saved = LT.captureSaveTime(new Date(), () => 'America/New_York'); // 1つの Date から作る
+      const saved = LT.captureSaveTime(new Date(), () => 'America/New_York'); // 1つの Date（1回目の瞬間）から作る
+      equal(saved.createdAt, stored(first), `1つの Date の瞬間：${saved.createdAt}`);
+      equal(saved.utcOffsetMin, -offsetOf(first), `同じ瞬間の時差：${saved.utcOffsetMin}`);
       const at = new Date(DC.parseStoredUtc(saved.createdAt));
-      equal(saved.utcOffsetMin, -offsetOf(at.getTime()), `${saved.createdAt} / ${saved.utcOffsetMin}`);
+      equal(saved.utcOffsetMin, -offsetOf(at.getTime()), `組が揃う：${saved.createdAt} / ${saved.utcOffsetMin}`);
     });
-    // 本物の insertHistory：保存に使った瞬間（2 回目以降）で組が揃う
-    await withFakeClock({ instants: [first, second], offsetOf }, async () => {
-      const { db, tripId } = await newDb();
+    // 本物の insertHistory：保存に使った瞬間（`now` の次の Date＝2 回目以降）で、created_at と時差が**同じ瞬間**から。固定した期待値で比べる
+    // （created_at と時差が別の瞬間からなら、2つの Date を使う実装でここが食い違う）
+    const { db, tripId } = await newDb(); // 時計を差し替える前に作る（準備の new Date() が瞬間の列を食わない）
+    await withFakeClock({ instants: [first, second], offsetOf }, async (calls) => {
+      equal(calls(), 0, '準備で new Date() を呼んでいない');
       await H.insertHistory(db, entry(tripId), undefined, undefined, true, null, MANUAL);
+      equal(calls(), 2, 'insertHistory が作る Date は2つ（関数の先頭の now と、保存の瞬間）');
       const row = await lastRow(db);
+      equal(row.created_at, wantAt, `created_at=${row.created_at}`);
+      equal(row.created_utc_offset_min, wantOff, `offset=${row.created_utc_offset_min}`);
+      equal(row.purchased_at, wantAt, '購入した記録は purchased_at も同じ瞬間');
       const at = new Date(DC.parseStoredUtc(row.created_at));
-      equal(row.created_utc_offset_min, -offsetOf(at.getTime()), `${row.created_at} / ${row.created_utc_offset_min}`);
+      equal(row.created_utc_offset_min, -offsetOf(at.getTime()), `組が揃う：${row.created_at} / ${row.created_utc_offset_min}`);
     });
   }
+});
+
+test('S-4 列の確認の await の間に時計が進んでも、created_at と時差は確認の後（INSERT の直前）の瞬間：確認の前に Date を取ると古い瞬間が書かれる', async () => {
+  // ニューヨーク 2026-03-08 07:00:00Z に標準時（−300）→ 夏時間（−240）。列の確認（PRAGMA table_info）が終わった時に時計が切り替えの後へ進む
+  const SWITCH = Date.UTC(2026, 2, 8, 7, 0, 0);
+  const offsetOf = (ms) => (ms < SWITCH ? 300 : 240);
+  const clock = { ms: SWITCH - 1000 };
+  await withIntlZone('America/New_York', async () => {
+    await withMovingClock({ clock, offsetOf }, async () => {
+      const { db, tripId } = await newDb();
+      clock.ms = SWITCH - 1000; // 準備で時計が動かない（動かさない）が、念のため戻す
+      let pragmaCalls = 0;
+      // 列の確認を遅らせる db：確認の結果を返す時に時計を 2 秒進める（実機で await が実時間を食う状況）
+      const slow = new Proxy(db, {
+        get(target, prop) {
+          if (prop === 'getAllAsync') {
+            return async (sql, ...rest) => {
+              const rows = await target.getAllAsync(sql, ...rest);
+              if (/PRAGMA table_info\(conversion_history\)/.test(String(sql))) {
+                pragmaCalls += 1;
+                clock.ms = SWITCH + 1000;
+              }
+              return rows;
+            };
+          }
+          const v = target[prop];
+          return typeof v === 'function' ? v.bind(target) : v;
+        },
+      });
+      // v8Columns を渡さない：insertHistory 自身が列を確かめる（await が入る）
+      await H.insertHistory(slow, entry(tripId), undefined, undefined, true, null, MANUAL);
+      equal(pragmaCalls, 1, '列の確認が1回走った');
+      const row = await lastRow(db);
+      equal(row.created_at, '2026-03-08 07:00:01', `確認の後の瞬間：${row.created_at}`);
+      equal(row.created_utc_offset_min, -240, `確認の後の瞬間の時差：${row.created_utc_offset_min}`);
+      equal(row.purchased_at, row.created_at);
+    });
+  });
 });
 
 /* ───────────── S-5 書かない場合（今までの INSERT・時差は NULL） ───────────── */
@@ -435,6 +511,51 @@ test('S-6 時差の境目（−720・+840）は書かれる。読む側も同じ
   for (const bad of [-721, 841, 1.5, NaN, '540', null, undefined, Infinity]) equal(DC.savedUtcOffsetMin({ created_utc_offset_min: bad }), null, String(bad));
 });
 
+/* ───────────── S-8 保存済みの記録の書き換え ───────────── */
+
+test('S-8 保存済みの記録を書き換える本物の関数（markPurchased・updateAmount・updateMemo・updateCategory・updateImageUri・updateEntryDate）：時差・名前・created_at・出所の4列を変えない。帰国後（端末の時刻帯が変わった後）でも。出所なしの行（NULL）は NULL のまま', async () => {
+  const { db, tripId } = await newDb();
+  // 東京の端末で保存した行（出所あり＝時差 +540・名前あり）と、出所なしで保存した行（NULL）
+  await withTz('Asia/Tokyo', () => withIntlZone('Asia/Tokyo', () => H.insertHistory(db, entry(tripId), undefined, undefined, false, null, MANUAL)));
+  await withTz('Asia/Tokyo', () => withIntlZone('Asia/Tokyo', () => H.insertHistory(db, entry(tripId), undefined, undefined, false, null)));
+  const rows = await db.getAllAsync('SELECT * FROM conversion_history ORDER BY id');
+  equal(rows.length, 2);
+  const [tokyo, noProv] = rows;
+  equal(tokyo.created_utc_offset_min, 540);
+  equal(tokyo.created_time_zone, 'Asia/Tokyo');
+  equal(noProv.created_utc_offset_min, null);
+  equal(noProv.created_time_zone, null);
+  const KEEP = ['created_at', 'created_utc_offset_min', 'created_time_zone', 'rate_source', 'rate_date', 'rate_provider', 'rate_fetched_at', 'currency', 'rate_used', 'trip_id'];
+  const pick = (r) => Object.fromEntries(KEEP.map((k) => [k, r[k]]));
+
+  // 帰国後：端末の時刻帯が変わった状態で、全部の書き換えを流す
+  await withTz('Pacific/Honolulu', async () => {
+    for (const id of [tokyo.id, noProv.id]) {
+      await H.markPurchased(db, id, true);
+      await H.updateAmount(db, id, 20, 3000);
+      await H.updateMemo(db, id, 'memo');
+      await H.updateCategory(db, id, 'food');
+      await H.updateImageUri(db, id, 'file:///a.jpg');
+      await H.updateEntryDate(db, id, '2026-12-01');
+    }
+  });
+  for (const before of [tokyo, noProv]) {
+    const after = await db.getFirstAsync('SELECT * FROM conversion_history WHERE id = ?', before.id);
+    deepEqual(pick(after), pick(before), `id=${before.id}: 時差・名前・created_at・出所の4列は書き換えの前と同じ`);
+    // 書き換えが実際に効いている（空の試験にしない）
+    deepEqual(
+      [after.is_purchased, after.foreign_amount, after.jpy_amount, after.memo, after.category, after.image_uri, after.entry_date],
+      [1, 20, 3000, 'memo', 'food', 'file:///a.jpg', '2026-12-01'],
+    );
+  }
+  // 記録日を消しても（null）、時差は同じ
+  await H.updateEntryDate(db, tokyo.id, null);
+  const cleared = await db.getFirstAsync('SELECT * FROM conversion_history WHERE id = ?', tokyo.id);
+  equal(cleared.entry_date, null);
+  equal(cleared.created_utc_offset_min, 540);
+  equal(cleared.created_time_zone, 'Asia/Tokyo');
+});
+
 /* ───────────── S-7 静的（書く場所・同じ瞬間・禁止） ───────────── */
 
 test('S-7 静的：v8 の INSERT は1か所・`captureSaveTime` は INSERT の直前で1回・`created_at` を明示・2列を書く UPDATE が無い', () => {
@@ -461,18 +582,21 @@ test('S-7 静的：v8 の INSERT は1か所・`captureSaveTime` は INSERT の�
   ok(!/created_utc_offset_min\s*=|created_time_zone\s*=/.test(src), '2列へ代入する SQL が無い');
 });
 
-test('S-7 静的：Web の addEntry も1つの Date から created_at・時差・名前を作り、旧い行・出所なしの行は NULL。読み込みで2列を保つ', () => {
+test('S-7 静的：Web の保存の組み立て（共有の buildWebHistoryRow）も1つの Date から created_at・時差・名前を作る。2つのフックは共有の関数を呼ぶだけ（振る舞いは `use-history-web-rows-hx18.test.mjs` の W-1〜W-5 が実行して固定する）', () => {
+  const core = strip(read('../../hooks/use-history-web-rows-core.ts'));
+  ok(core.includes('const saved = captureSaveTime(at, readZone);'));
+  ok(core.includes('const now = saved.createdAt;'));
+  ok(core.includes('created_utc_offset_min: cols === null ? null : saved.utcOffsetMin'));
+  ok(core.includes('created_time_zone: cols === null ? null : saved.timeZone'));
+  equal((core.match(/captureSaveTime\(/g) ?? []).length, 1);
+  ok(/created_utc_offset_min: r\.created_utc_offset_min \?\? null/.test(core), '読み込みが2列を保つ');
+  ok(/created_time_zone: r\.created_time_zone \?\? null/.test(core));
+  // 2つのフックは共有の読み込みを呼び、2欄の写しを自前で持たない（持つと片方だけ落とす変更が通る）
   const web = strip(read('../../hooks/use-history.web.ts'));
-  ok(web.includes('const saved = captureSaveTime(new Date(), readDeviceTimeZoneName);'));
-  ok(web.includes('const now = saved.createdAt;'));
-  ok(web.includes('created_utc_offset_min: cols === null ? null : saved.utcOffsetMin'));
-  ok(web.includes('created_time_zone: cols === null ? null : saved.timeZone'));
-  equal((web.match(/captureSaveTime\(/g) ?? []).length, 1);
-  ok(/created_utc_offset_min: r\.created_utc_offset_min \?\? null/.test(web), 'loadAll が2列を保つ');
-  ok(/created_time_zone: r\.created_time_zone \?\? null/.test(web));
   const all = strip(read('../../hooks/use-all-history.web.ts'));
-  ok(/created_utc_offset_min: r\.created_utc_offset_min \?\? null/.test(all), '全旅行の読み込みも2列を保つ');
-  ok(/created_time_zone: r\.created_time_zone \?\? null/.test(all));
+  ok(web.includes('storedHistoryRowFromJson(r)') && all.includes('storedHistoryRowFromJson(r)'));
+  ok(!/created_utc_offset_min|created_time_zone/.test(web) && !/created_utc_offset_min|created_time_zone/.test(all));
+  ok(/buildWebHistoryRow\(\s*\{[^}]*\},\s*new Date\(\),\s*readDeviceTimeZoneName,?\s*\)/.test(web),'addEntry は1つの new Date() と端末の名前の読み取りを渡す');
 });
 
 test('S-7 静的：純粋な部分は react-native・expo・DB を import しない（値の import は history-date-core の検査の1つだけ）。device-time-zone は何も import しない', () => {
