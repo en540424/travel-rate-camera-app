@@ -1470,6 +1470,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.reminders.field.enabled': 'Aktif',
   'proplus.reminders.edit.otherTrip': 'Pengingat ini milik perjalanan "{name}".',
   'proplus.reminders.edit.otherTripUnknown': 'Pengingat ini milik perjalanan yang berbeda dari yang sedang dipakai.',
+  'proplus.reminders.edit.tripEnded': 'Perjalanan ini sudah selesai, jadi pengingatnya tidak berbunyi.',
   'proplus.reminders.edit.targetGone': 'Acara atau item yang dipilih tidak ditemukan. Tidak bisa disimpan sebelum memilih lagi.',
   'proplus.reminders.edit.noEvents': 'Tidak ada acara untuk dipasangi pengingat sebelumnya (acara sehari penuh tidak bisa dipilih). Gunakan tanggal dan jam, atau tambahkan acara yang punya jam.',
   'proplus.reminders.edit.allDayExisting': 'Pengingat yang dipasang sebelum acara sehari penuh tidak bisa disimpan hanya dengan mengubah namanya. Ubah ke “Tanggal dan jam”, atau pilih lagi acara yang punya jam.',

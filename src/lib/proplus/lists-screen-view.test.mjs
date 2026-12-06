@@ -766,8 +766,11 @@ test('静的：リストの画面は状態・出し分け・保存の入力を�
   assert.match(copy, /resolveListCopy\(\{ access, loadStatus, deleteIncomplete, saveUnknown, activeTripId: openedTripId \}\)/);
   // 追加の旅行は開いた時に固定
   assert.match(edit, /tripId: openedTripId/);
-  // H-X25 5-B：固定の関数に経路の旅行（route。この画面は none）を渡す形になった。固定し直しは `pinnedTripId`
-  assert.match(edit, /pinOpenedTripId\(openedTripId, activeTripId, route\)/);
+  // H-X25 5-B：固定の関数に経路の旅行（route）を渡す形になった。固定し直しは `pinnedTripId`。
+  // B2a：リストの編集は経路の引数 tripId を読む形（`settleOpenedPin`。固定は経路の引数と組）へ移った。旧い期待（`pinOpenedTripId(openedTripId, activeTripId, route)`）は、保存先が今の描画の固定になったので直した
+  // （意味は同じ：追加は開いた時の旅行へ保存する・経路の旅行が先）。リストを写す画面は B3a まで旧い形（route は none）のまま
+  assert.match(edit, /const route = parseRouteTripId\(tripParam\);/);
+  assert.match(edit, /const openedTripId = settledPin\.tripId;/);
   assert.match(copy, /pinOpenedTripId\(openedTripId, activeTripId, route\)/);
   // 一覧：追加・行を開く・写す・保存の画面を開くは連打の門を通す
   assert.match(list, /createTapGate\(Date\.now\)/);

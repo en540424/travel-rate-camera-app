@@ -6,6 +6,8 @@
  * - 削除を保存している間は、添付が一度「無い」状態になる。画面を畳まず（`deleting`）、失敗した時に理由を出す
  * - 見るだけ（`read_only`）では削除が出ない（開くことはできる）
  * - 別の旅行の添付を開いた時（検索から来た時を含む）は、その旅行の名前の案内を出す
+ * - H-X25 5-B：経路の引数 `tripId`（一覧が開いている旅行を付けて来る）は、**削除の後の戻り先**（開いている旅行の一覧）にだけ使う。添付は `id` で開くので、
+ *   常にその添付自身の旅行（終了した旅行でもよい）を出し、経路の引数の形が違っても・旅行が消えていても開く（編集は旅行の行の読み込みを見ない）
  * 題名・URL・画像の場所をログへ出さない。
  */
 import { Image } from 'expo-image';
@@ -26,10 +28,10 @@ import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { buildRemoveAttachmentOp } from '@/lib/proplus/attachments-ops-core';
 import {
-  ATTACHMENT_DELETE_KEYS, ATTACHMENT_WRITE_NOTICE_KEYS, attachmentOtherTripNotice, buildAttachmentDetail, pinOpenedTripId, resolveAttachmentEdit,
+  ATTACHMENT_DELETE_KEYS, ATTACHMENT_WRITE_NOTICE_KEYS, attachmentOtherTripNotice, buildAttachmentDetail, resolveAttachmentEdit,
   type AttachmentActions, type AttachmentsWriteNotice,
 } from '@/lib/proplus/attachments-screen-core';
-import { ROUTE_TRIP_NONE } from '@/lib/proplus/opened-trip-core';
+import { initialOpenedPin, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin } from '@/lib/proplus/opened-trip-core';
 import type { Attachment } from '@/lib/proplus/proplus-v2-core';
 import { useTripStore } from '@/stores/trip-store';
 import { formatDisplayNumberText } from '@/utils/format';
@@ -37,18 +39,19 @@ import { formatDisplayNumberText } from '@/utils/format';
 export default function AttachmentDetailScreen() {
   const t = useT();
   const access = useProPlusAccess();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, tripId: tripParam } = useLocalSearchParams<{ id?: string; tripId?: string | string[] }>();
   const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
-  // 経路の引数 tripId（H-X25 5-B）は、この画面ではまだ読まない（none＝今まで通り、開いた時の使用中の旅行に固定する）。形は notes-edit.tsx と同じ
-  const route = ROUTE_TRIP_NONE;
-  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));
-  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);
-  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);
+  // 経路の引数 tripId（H-X25 5-B）：削除の後の戻り先（開いている旅行の一覧）と、固定の鍵に使う。旅行の行は読まない（添付は id で開く＝その添付自身の旅行）。形は notes-edit.tsx と同じ
+  const route = parseRouteTripId(tripParam);
+  const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));
+  const settledPin = settleOpenedPin(pin, activeTripId, route);
+  if (settledPin !== pin) setPin(settledPin);
+  const openedTripId = settledPin.tripId;
   // 流れ（門・忙しい印・理由・削除中の印）は、画面を畳む側（この親）が持つ。削除を保存している間は添付が一度「無い」状態になるが、
-  // `flow.deleting` を状態の決めへ渡して畳まず、失敗の理由を残す
-  const flow = useApplyFlow({ fallback: '/proplus/attachments' });
+  // `flow.deleting` を状態の決めへ渡して畳まず、失敗の理由を残す。戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる
+  const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });
   // `id` が無い（直接開かれた）時は、空の追加フォームにせず `notFound`（空の id は、どの添付にも一致しない）
   const state = resolveAttachmentEdit({
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, attachmentId: id ?? '', attachments: data.attachments, deleting: flow.deleting,
@@ -81,7 +84,7 @@ export default function AttachmentDetailScreen() {
         </ScrollView>
       );
     case 'detail':
-      return <AttachmentDetail attachment={state.attachment} activeTripId={activeTripId} actions={state.actions} notice={state.notice} flow={flow} />;
+      return <AttachmentDetail key={`${state.attachment.id}:${settledPin.key}`} attachment={state.attachment} activeTripId={activeTripId} actions={state.actions} notice={state.notice} flow={flow} />;
   }
 }
 

@@ -318,7 +318,12 @@ const LISTS_EDIT = 'src/app/proplus/lists-edit.tsx';
 const LISTS_COPY = 'src/app/proplus/lists-copy.tsx';
 const REMINDERS = 'src/app/proplus/reminders.tsx';
 const REMINDERS_EDIT = 'src/app/proplus/reminders-edit.tsx';
-const KIND = { [NOTES]: 'メモ', [NOTES_EDIT]: 'メモ', [LISTS]: 'リスト', [LISTS_EDIT]: 'リスト', [REMINDERS]: 'リマインダー', [REMINDERS_EDIT]: 'リマインダー' };
+const EVENT_EDIT = 'src/app/proplus/event-edit.tsx';
+const PLACE_EDIT = 'src/app/proplus/place-edit.tsx';
+const KIND = {
+  [NOTES]: 'メモ', [NOTES_EDIT]: 'メモ', [LISTS]: 'リスト', [LISTS_EDIT]: 'リスト', [REMINDERS]: 'リマインダー', [REMINDERS_EDIT]: 'リマインダー',
+  [EVENT_EDIT]: '予定', [PLACE_EDIT]: '場所', [LISTS_COPY]: 'リスト（写す）',
+};
 
 /** 改行に依存しない：読む側（`readSource`）が CRLF を LF に揃えるので、入れ替え元・先も LF にする（書き換えの表に複数行の文字列を使ってよい） */
 const lf = (text) => text.replace(/\r\n/g, '\n');
@@ -422,8 +427,9 @@ function table() {
     rows.push([`M13/M14 状態の決めへ saveUnknown: false を渡す［${kind}］`, p, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete, saveUnknown: false,', ['stateArg']]);
     rows.push([`M16 状態の決めへ deleteIncomplete: false を渡す［${kind}］`, p, 'loadStatus, deleteIncomplete,', 'loadStatus, deleteIncomplete: false,', ['stateArg']]);
   }
-  // H-X25 5-B：開いた旅行の持ち方①（経路の引数を読まない画面：リスト・リマインダーの編集。route は none に固定）
-  for (const p of EDITS.filter((x) => x !== NOTES_EDIT)) {
+  // H-X25 5-B：開いた旅行の持ち方①（経路の引数を読まない画面。route は none に固定）。B2a で、リマインダー・リストの編集と添付の追加・詳細は②（経路の引数を読む形）へ移ったので、
+  // この行は、①のまま残る画面（予定・場所の編集・リストを写す画面。B2b・B3a で②へ移る）へ入れる（以前は EDITS のうちメモ以外＝リスト・リマインダーの編集へ入れていた：入れ替え元の文字は同じ）
+  for (const p of [EVENT_EDIT, PLACE_EDIT, LISTS_COPY]) {
     const kind = KIND[p];
     rows.push([`M17 開いた旅行の初期値を使用中の旅行に戻す（経路の旅行が効かない）［${kind}］`, p, 'useState<number | null>(() => pinOpenedTripId(null, activeTripId, route))', 'useState<number | null>(activeTripId)', ['tripPin']]);
     rows.push([`M18 初期値の pinOpenedTripId に経路の旅行（route）を渡さない［${kind}］`, p, 'pinOpenedTripId(null, activeTripId, route)', 'pinOpenedTripId(null, activeTripId)', ['tripPin']]);
@@ -456,6 +462,24 @@ function table() {
     ['R15 戻り先の params を none の経路から作る', "useApplyFlow({ fallback: { pathname: '/proplus/notes', params: routeTripParams(route) } })", "useApplyFlow({ fallback: { pathname: '/proplus/notes', params: routeTripParams(ROUTE_TRIP_NONE) } })"],
   ];
   for (const [name, from, to] of PIN2) rows.push([`${name}［メモの追加］`, NOTES_EDIT, from, to, ['tripPin']]);
+  // H-X25 5-B（B2a）：持ち方②は、リマインダー・リストの編集にも同じ書き換えを入れる。違うのは戻り先（R13〜R15）だけ：画面ごとの本物の書き方へ替えて入れる
+  const FALLBACK = {
+    [REMINDERS_EDIT]: "useApplyFlow({ fallback: { pathname: '/proplus/reminders', params: routeTripParams(route) } })",
+    [LISTS_EDIT]: 'useApplyFlow({ fallback: listEditFallback({ itemId: id ?? null, kind: parseListKind(kind), scope: parseListScope(scope), items: data.listItems, route }) })',
+  };
+  for (const p of [REMINDERS_EDIT, LISTS_EDIT]) {
+    for (const [name, from, to] of PIN2) {
+      if (/^R1[345] /.test(name)) continue; // 戻り先は画面ごと（下）
+      rows.push([`${name}［${KIND[p]}の追加］`, p, from, to, ['tripPin']]);
+    }
+  }
+  rows.push(['R13 戻り先から経路の旅行を外す［リマインダー］', REMINDERS_EDIT, FALLBACK[REMINDERS_EDIT], "useApplyFlow({ fallback: '/proplus/reminders' })", ['tripPin']]);
+  rows.push(['R14 戻り先の params を使用中の旅行にする［リマインダー］', REMINDERS_EDIT, FALLBACK[REMINDERS_EDIT], "useApplyFlow({ fallback: { pathname: '/proplus/reminders', params: { tripId: String(activeTripId) } } })", ['tripPin']]);
+  rows.push(['R15 戻り先の params を none の経路から作る［リマインダー］', REMINDERS_EDIT, FALLBACK[REMINDERS_EDIT], "useApplyFlow({ fallback: { pathname: '/proplus/reminders', params: routeTripParams(ROUTE_TRIP_NONE) } })", ['tripPin']]);
+  rows.push(['R13 戻り先から経路の旅行を外す（route を渡さない）［リスト］', LISTS_EDIT, FALLBACK[LISTS_EDIT], FALLBACK[LISTS_EDIT].replace(', route }) })', ' }) })'), ['tripPin']]);
+  rows.push(['R14 戻り先の経路の旅行を使用中の旅行にする［リスト］', LISTS_EDIT, FALLBACK[LISTS_EDIT], FALLBACK[LISTS_EDIT].replace(', route }) })', ', route: activeTripId }) })'), ['tripPin']]);
+  rows.push(['R15 戻り先の経路の旅行を none にする［リスト］', LISTS_EDIT, FALLBACK[LISTS_EDIT], FALLBACK[LISTS_EDIT].replace(', route }) })', ', route: ROUTE_TRIP_NONE }) })'), ['tripPin']]);
+  rows.push(['R16 戻り先を listEditFallback でなく文字列にする［リスト］', LISTS_EDIT, FALLBACK[LISTS_EDIT], "useApplyFlow({ fallback: '/proplus/lists' })", ['tripPin']]);
   for (const p of [NOTES, LISTS, REMINDERS]) {
     const kind = KIND[p];
     rows.push([`M13/M14 一覧の状態の決めへ saveUnknown: false を渡す［${kind}］`, p, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete, saveUnknown: false,', ['stateArg']]);
@@ -497,7 +521,8 @@ function table() {
   rows.push(['Z12 状態の決めへ使用中の旅行（activeTrip）をそのまま渡す', NOTES_EDIT, 'tripId: openedTripId', 'tripId: activeTrip?.id ?? null', ['tripPin']]);
   // H-X25 5-B：固定の形が変わった（初期値 `() => pinOpenedTripId(null, activeTripId, route)`・固定し直しは `pinnedTripId`）ので、Z13 の入れ替え元・先を新しい形に直した。
   // 意味は同じ（開いた時の旅行の固定を外す書き換えは止まる）。初期値を戻す・route を渡さない書き換えは、EDITS の全画面へ入れる（M17〜M19）
-  rows.push(['Z13 開いた時の旅行の固定（pinOpenedTripId）を外す', LISTS_EDIT, 'if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);', 'if (openedTripId === null && activeTripId !== null) setOpenedTripId(activeTripId);', ['tripPin']]);
+  // H-X25 5-B（B2a）：リスト・リマインダーの編集が持ち方②へ移ったので、Z13 は①のまま残る画面（予定の編集）へ入れる。②の画面は、R4・R5（作り直しを書かない・別の値を覚える）が同じ穴を止める
+  rows.push(['Z13 開いた時の旅行の固定（pinOpenedTripId）を外す', EVENT_EDIT, 'if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);', 'if (openedTripId === null && activeTripId !== null) setOpenedTripId(activeTripId);', ['tripPin']]);
   rows.push(['Z14 写す先を activeTripId にする（操作の入力）', LISTS_COPY, 'toTripId: tripId })', 'toTripId: activeTripId })', ['tripPin']]);
   rows.push(['Z15 deleteIncomplete を否定の式で渡す', NOTES, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete: !deleteIncomplete, saveUnknown,', ['stateArg']]);
   rows.push(['Z16 保存の処理の先頭（flow.run の前）で router.back() する', NOTES_EDIT, '    if (!controls.saveEnabled) return;\n', '    if (!controls.saveEnabled) return;\n    router.back();\n', ['handlerRouter', 'saveGuard']]);
@@ -1009,7 +1034,8 @@ test('W-17：画像は縮めない（quality: 1・編集なし・1枚・画像�
 /** [名前, 画面, 入れ替え元, 入れ替え先, 止まる規則] */
 const ATT_MUTATIONS = [
   ['A1 追加の保存の入口の確かめを外す', ATT_ADD, 'function save() {\n    if (!controls.saveEnabled) return;', 'function save() {', ['saveGuard']],
-  ['A2 追加の旅行に使用中の旅行を渡す', ATT_ADD, 'tripId: openedTripId, attachmentId: null', 'tripId: activeTripId, attachmentId: null', ['tripPin']],
+  // H-X25 5-B（B2a）：状態の決めの引数に `openedGate` が入ったので、入れ替え元の文字を `openedGate` まで含めて直した（意味は同じ：追加の旅行に使用中の旅行を渡す書き換えは止まる）
+  ['A2 追加の旅行に使用中の旅行を渡す', ATT_ADD, 'tripId: openedTripId, openedGate: opened.gate, attachmentId: null', 'tripId: activeTripId, openedGate: opened.gate, attachmentId: null', ['tripPin']],
   ['A3 追加を保存した後に画面を離れる動きを足す', ATT_ADD, 'flow.run(buildSaveUrlOp({ tripId, draft }), { leaveOnSuccess: true, requireTripId: tripId });', 'flow.run(buildSaveUrlOp({ tripId, draft }), { leaveOnSuccess: true, requireTripId: tripId });\n    router.back();', ['handlerRouter']],
   ['A4 削除の結果を読む', ATT_DETAIL, "{ text: t('common.delete'), style: 'destructive', onPress: () => flow.run(", "{ text: t('common.delete'), style: 'destructive', onPress: () => flow.run(", []],
   ['A5 詳細で access を比べる', ATT_DETAIL, 'const detail = buildAttachmentDetail(', "const ok = access === 'full';\n  const detail = buildAttachmentDetail(", ['access']],
@@ -1018,9 +1044,24 @@ const ATT_MUTATIONS = [
   ['A8 一覧が下書きを持つ', ATT_LIST, "const tapGate = useRef(createTapGate(Date.now));", "const tapGate = useRef(createTapGate(Date.now));\n  const [d, setDraft] = useRef('');", ['draft']],
   ['A9 追加の画面で await する', ATT_ADD, 'function pick() {', 'async function pick() {\n    await Promise.resolve();', ['result']],
   ['A10 追加の画面で展開する', ATT_ADD, 'imageAdd.add({ tripId, title: draft.title });', 'imageAdd.add({ ...{ tripId }, title: draft.title });', ['spread']],
+  // H-X25 5-B（B2a）：添付の追加・詳細は持ち方②（経路の引数を読む形）。メモの追加の書き換え（R1〜R12）と同じ穴を、添付の2画面にも入れる
+  ['A11 追加の旅行を使用中の旅行にする（保存先）', ATT_ADD, 'const openedTripId = settledPin.tripId;', 'const openedTripId = activeTripId;', ['tripPin']],
+  ['A12 追加：固定の作り直しを書かない', ATT_ADD, 'if (settledPin !== pin) setPin(settledPin);', '', ['tripPin']],
+  ['A13 追加：固定を今の経路の引数に合わせない', ATT_ADD, 'const settledPin = settleOpenedPin(pin, activeTripId, route);', 'const settledPin = pin;', ['tripPin']],
+  ['A14 追加：経路の引数を読まない（常に none）', ATT_ADD, 'const route = parseRouteTripId(tripParam);', 'const route = ROUTE_TRIP_NONE;', ['tripPin']],
+  ['A15 追加：フォームの key から経路の引数の鍵を外す', ATT_ADD, "key={`${mode ?? 'image'}:${settledPin.key}`}", "key={mode ?? 'image'}", ['tripPin']],
+  ['A16 追加：URL の追加の戻り先から経路の旅行を外す', ATT_ADD, "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", "const flow = useApplyFlow({ fallback: '/proplus/attachments' });", ['tripPin']],
+  ['A17 追加：画像の追加の戻り先から経路の旅行を外す（画像で追加した後に使用中の旅行の一覧へ移る）', ATT_ADD, "const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", "const imageAdd = useAttachmentImageAdd({ fallback: '/proplus/attachments' });", ['tripPin']],
+  ['A18 追加：画像の追加の戻り先の経路の旅行を使用中の旅行にする', ATT_ADD, "const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", "const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: { tripId: String(activeTripId) } } });", ['tripPin']],
+  ['A19 追加：フォームへ渡す旅行を使用中の旅行にする', ATT_ADD, 'tripId={state.tripId}', 'tripId={activeTripId}', ['tripPin']],
+  ['A20 詳細：削除の戻り先から経路の旅行を外す', ATT_DETAIL, "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", "const flow = useApplyFlow({ fallback: '/proplus/attachments' });", ['tripPin']],
+  ['A21 詳細：削除の戻り先の経路の旅行を使用中の旅行にする', ATT_DETAIL, "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: { tripId: String(activeTripId) } } });", ['tripPin']],
+  ['A22 詳細：経路の引数を読まない（常に none）', ATT_DETAIL, 'const route = parseRouteTripId(tripParam);', 'const route = ROUTE_TRIP_NONE;', ['tripPin']],
+  ['A23 詳細：部品の key から経路の引数の鍵を外す', ATT_DETAIL, 'key={`${state.attachment.id}:${settledPin.key}`}', 'key={state.attachment.id}', ['tripPin']],
+  ['A24 詳細：固定を今の経路の引数に合わせない', ATT_DETAIL, 'const settledPin = settleOpenedPin(pin, activeTripId, route);', 'const settledPin = pin;', ['tripPin']],
 ];
 
-test('W-17：添付の画面の規則は空振りしていない：誤った書き方を実際の画面へ入れると止まる（A1〜A10）', () => {
+test('W-17：添付の画面の規則は空振りしていない：誤った書き方を実際の画面へ入れると止まる（A1〜A24。A11〜A24 は H-X25 5-B の B2a で足した、経路の旅行の持ち方②・戻り先）', () => {
   for (const [name, p, from, to, rules] of ATT_MUTATIONS) {
     const real = codeOf(p);
     assert.deepEqual(proplusScreenViolations(real), [], `${p}: 今の画面は通る`);
@@ -1138,9 +1179,14 @@ test('B1-S3 listPin：規則の個別の例（良い例の土台に1か所ずつ
 });
 
 test('B1-S4 許可リスト（H-X25 5-B）：経路で旅行を開く画面・読むだけの hook は import の許可リストと外へ出る識別子の規則に載り、危険な import を止める', () => {
+  // B2a で、リマインダー・リストの編集と添付の追加・詳細（経路の引数で追加先の旅行を開く画面）を足した
   assert.deepEqual([...OPENED_TRIP_ALLOW_PATHS].sort(), [
+    'src/app/proplus/attachments-add.tsx',
+    'src/app/proplus/attachments-detail.tsx',
+    'src/app/proplus/lists-edit.tsx',
     'src/app/proplus/notes-edit.tsx',
     'src/app/proplus/notes.tsx',
+    'src/app/proplus/reminders-edit.tsx',
     'src/hooks/use-opened-trip.native.ts',
     'src/hooks/use-opened-trip.ts',
   ]);
@@ -1180,7 +1226,7 @@ test('B1-S4 許可リスト（H-X25 5-B）：経路で旅行を開く画面・�
   // 取り出す名前を足す書き換えも止まる（getTripById の隣へ書く関数）
   const native = 'src/hooks/use-opened-trip.native.ts';
   assert.ok(allowListViolations(codeOf(native).replace("import { getTripById } from '@/db/queries/trips';", "import { getTripById, archiveTrip } from '@/db/queries/trips';"), native).some((v) => v.rule === 'import'), 'getTripById の隣に書く関数');
-  for (const p of ['src/app/proplus/notes.tsx', 'src/app/proplus/notes-edit.tsx']) {
+  for (const p of OPENED_TRIP_ALLOW_PATHS.filter((x) => x.startsWith('src/app/proplus/'))) {
     assert.ok(allowListViolations(codeOf(p).replace("from 'react-native'", "from 'react-native'").replace(/import \{ ([^}]*)\} from 'react-native';/, (m, a) => `import { ${a.trimEnd()}, Linking } from 'react-native';`), p).some((v) => v.rule === 'import'), `${p}: react-native から Linking を取り出せない`);
   }
   // 外へ出る識別子（fetch など）を持ち込む書き換えも止まる

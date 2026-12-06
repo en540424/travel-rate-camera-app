@@ -1473,6 +1473,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.reminders.field.enabled': 'Attivo',
   'proplus.reminders.edit.otherTrip': 'Questo promemoria appartiene al viaggio «{name}».',
   'proplus.reminders.edit.otherTripUnknown': 'Questo promemoria appartiene a un viaggio diverso da quello in uso.',
+  'proplus.reminders.edit.tripEnded': 'Questo viaggio è terminato, quindi i promemoria non suonano.',
   'proplus.reminders.edit.targetGone': 'L’evento o l’elemento scelto non è stato trovato. Non puoi salvare finché non scegli di nuovo.',
   'proplus.reminders.edit.noEvents': 'Non c’è nessun evento prima del quale impostare un promemoria (gli eventi di tutto il giorno non si possono scegliere). Usa data e ora, oppure aggiungi un evento con un orario.',
   'proplus.reminders.edit.allDayExisting': 'Un promemoria impostato prima di un evento di tutto il giorno non si può salvare modificando solo il nome. Passa a “Data e ora”, oppure scegli di nuovo un evento con un orario.',

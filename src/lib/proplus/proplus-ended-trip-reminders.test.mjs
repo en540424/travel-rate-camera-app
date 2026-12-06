@@ -213,3 +213,84 @@ test('画面（reminders.tsx）：終了した旅行の集合は旅行の一覧�
   const hookSrc = codeOf('src/hooks/use-trip-reader.native.ts');
   assert.equal(/\.runAsync|execAsync|INSERT|UPDATE |DELETE |\bSELECT\b/.test(hookSrc), false);
 });
+
+// ─── H-X25 5-B（B2a）：終了した旅行への追加の通し（経路 → 画面の状態 → 保存の操作 → engine → 予約の計画） ────────────────────────
+// 画面（reminders-edit.tsx）が組む通りに、経路の引数 → 固定 → 見え方 → 状態の決め → 下書き → 操作 を純粋関数だけでつなぐ（描画はしない）。
+// 守ること：追加は、開いている旅行（終了していても）へ保存される・使用中の旅行ではない・終了した旅行のものは予約の計画に入らない（鳴りません）・終了していない旅行のものは入る。
+const OT = await import('./opened-trip-core.ts');
+
+test('B2a-E1 通し：終了した旅行（経路 9）へリマインダーを追加 → 行は旅行 9 に付く（使用中の 5 ではない）・予約の計画には入らない。終了していない旅行（経路 11）・経路なし（使用中の 5）へ追加したものは入る', async () => {
+  const { engine, env } = await engineWithTwoTrips(); // 旅行 1・2 の A・B が先にある（予約される側の比較に使う）
+  const active = { id: 5, name: '使用中の旅' };
+  const names = { status: 'ready', trips: [{ id: 5, name: '使用中の旅', ended: false }, { id: 9, name: 'ローマ', ended: true }, { id: 11, name: 'パリ', ended: false }] };
+  const loadedOf = (id) => ({ status: 'ready', trip: names.trips.find((t) => t.id === id) ?? null });
+  const day = new Date(env.ctl.nowMs).toISOString().slice(0, 10); // engine の偽の時計（env.ctl.nowMs）の今日。実際の日付に依らない（その日の 12:00 UTC は、偽の今〈0:00 UTC〉より後）
+
+  /** 画面と同じ道で追加する。返り：状態の決め・保存の結果 */
+  async function addVia(raw, title) {
+    const route = OT.parseRouteTripId(raw);
+    const pin = OT.settleOpenedPin(OT.initialOpenedPin(active.id, route), active.id, route);
+    const view = OT.openedTripView({ route, activeTrip: active, loaded: route.kind === 'id' ? loadedOf(route.id) : { status: 'idle', trip: null } });
+    const state = S.resolveReminderEdit({
+      access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, tripId: pin.tripId, openedGate: view.gate,
+      reminderId: null, reminders: engine.getState().data.reminders, deleting: false,
+    });
+    if (state.kind !== 'form') return { state, view };
+    const draft = { ...S.newReminderDraft({ state: engine.getState().data, tripId: state.tripId, defaults: DEFAULTS }), title, targetId: '', trigger: 'absolute', date: day, time: '12:00', tz: 'UTC' };
+    const result = await engine.apply(O.buildSaveReminderOp({ reminderId: null, tripId: state.tripId, draft }));
+    return { state, view, result };
+  }
+  const rowOf = (title) => engine.getState().data.reminders.find((r) => r.title === title);
+  const scheduled = (ended) => engine.planNotifications({}, ended).desired.map((d) => d.title);
+
+  // 終了した旅行（経路 9）：保存先は 9。案内は「終了している」。画面の「鳴りません」の案内も出る
+  const e = await addVia('9', 'ENDED');
+  assert.equal(e.state.kind, 'form');
+  assert.equal(e.state.tripId, 9, '保存先は経路の旅行（固定の値）');
+  assert.equal(e.view.banner.kind, 'ended');
+  assert.equal(e.result.ok, true, JSON.stringify(e.result));
+  assert.equal(rowOf('ENDED').tripId, 9, '行は旅行 9 に付く（使用中の 5 ではない）');
+  assert.equal(S.reminderTripEnded({ formTripId: e.state.tripId, names }), true, '「鳴りません」の案内が出る');
+
+  // 終了していない別の旅行（経路 11）・経路なし（使用中の旅行 5）
+  const o = await addVia('11', 'OPEN');
+  assert.equal(o.state.tripId, 11);
+  assert.equal(o.result.ok, true);
+  assert.equal(S.reminderTripEnded({ formTripId: o.state.tripId, names }), false, '終了していない旅行には案内を出さない');
+  const a = await addVia(undefined, 'ACTIVE');
+  assert.equal(a.state.tripId, 5, '経路なしは使用中の旅行（今まで通り）');
+  assert.equal(a.result.ok, true);
+  assert.equal(rowOf('ACTIVE').tripId, 5);
+
+  // 予約の計画：終了した旅行（9）の集合を渡すと ENDED だけが入らない（行は残る）。5-A と同じ判定（旅行の一覧 → endedTripIdsOf）
+  const endedSet = S.endedTripIdsOf(names);
+  assert.deepEqual([...endedSet], [9]);
+  assert.deepEqual(scheduled(endedSet).filter((t) => ['ENDED', 'OPEN', 'ACTIVE'].includes(t)).sort(), ['ACTIVE', 'OPEN'], '終了した旅行のものは予約の計画に入らない');
+  assert.ok(engine.getState().data.reminders.some((r) => r.title === 'ENDED'), '行は残る（消さない）');
+  // 対照：集合に旅行 9 が無ければ（再開した・まだ読めていない扱いを呼び手が空の集合で渡した場合）入る＝追加の下書きは、実際に予約できる形だった
+  assert.ok(scheduled(new Set()).includes('ENDED'), '終了していなければ予約される（この試験の追加が、そもそも予約できる形である証拠）');
+  // 旅行の一覧が読めていない間は、集合が作れない（null）：画面は予約の計画を作らない（読めない間は鳴らす側へ倒さない）
+  assert.equal(S.endedTripIdsOf({ status: 'loading', trips: names.trips }), null);
+  assert.equal(S.reminderTripEnded({ formTripId: 9, names: { status: 'loading', trips: names.trips } }), false);
+});
+
+test('B2a-E2 通し：見つからない・形が違う・読み込み中の経路では、追加の状態が form にならない（何も保存されない）。見るだけ・書けない時も保存しない', async () => {
+  const { engine } = await engineWithTwoTrips();
+  const before = engine.getState().data.reminders.length;
+  const active = { id: 5, name: '使用中の旅' };
+  const attempt = (raw, loaded, access = 'full') => {
+    const route = OT.parseRouteTripId(raw);
+    const pin = OT.settleOpenedPin(OT.initialOpenedPin(active.id, route), active.id, route);
+    const view = OT.openedTripView({ route, activeTrip: active, loaded });
+    return S.resolveReminderEdit({
+      access, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, tripId: pin.tripId, openedGate: view.gate,
+      reminderId: null, reminders: engine.getState().data.reminders, deleting: false,
+    }).kind;
+  };
+  assert.equal(attempt('9', { status: 'ready', trip: null }), 'tripNotFound', '消えた旅行');
+  assert.equal(attempt('9', { status: 'failed', trip: null }), 'tripNotFound', '読めない');
+  assert.equal(attempt('9', { status: 'loading', trip: null }), 'loading');
+  assert.equal(attempt('x', { status: 'idle', trip: null }), 'tripNotFound', '形が違う（使用中の旅行 5 へ落とさない）');
+  assert.equal(attempt('9', { status: 'ready', trip: { id: 9, name: 'ローマ', ended: true } }, 'read_only'), 'denied', '見るだけは追加できない（終了した旅行でも）');
+  assert.equal(engine.getState().data.reminders.length, before, '状態の決めが form を返さない道では、保存の操作が作られない');
+});

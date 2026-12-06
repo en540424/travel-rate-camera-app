@@ -7,6 +7,9 @@
  * - 見るだけ（`read_only`）：入力欄を出さず、題名・内容を**選んでコピーできる文字**として出す。保存・削除は出さない
  * - 削除を保存している間は、リマインダーが一度「無い」状態になる。フォームを畳まず（`deleting`）、失敗した時に理由を出す
  * - 追加は、**開いた時の旅行**へ保存する。別の旅行のものを開いた時は、その旅行の名前を出す
+ * - H-X25 5-B：経路の引数 `tripId` があれば、追加はその旅行（終了した旅行でもよい。使用中の旅行・「終了」は変えない）。形が違う・消えた旅行は「旅行が見つかりません」
+ *   （使用中の旅行へ落とさない）。使用中と違う旅行へ追加する時は、上に「旅行『…』を開いています」。旅行の行は読むだけ（`useOpenedTrip`）。
+ *   **終了した旅行のリマインダーは追加・編集できるが、鳴らない**（D7）ので、そのフォームの旅行が終了している時は「鳴りません」と案内する（判定は 5-A の `endedTripIdsOf` と同じ1つ）
  * - **対象（予定・項目）が消えたリマインダーは、画面が「対象なし」へ直さない**。選び直すまで保存を押せない（削除・完了は押せる）
  */
 import { useLocalSearchParams } from 'expo-router';
@@ -24,16 +27,18 @@ import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useNow } from '@/hooks/use-now';
+import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
-import { pinOpenedTripId } from '@/lib/proplus/notes-screen-core';
-import { ROUTE_TRIP_NONE } from '@/lib/proplus/opened-trip-core';
+import {
+  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
+} from '@/lib/proplus/opened-trip-core';
 import { buildRemoveReminderOp, buildSaveReminderOp } from '@/lib/proplus/reminders-ops-core';
 import {
   allDayRelativeMessageKey, applyReminderDraftPatch, checkReminderDraft, lastEventTz, localYmd, noTripMessageKey, OFFSET_UNIT_KEYS, OFFSET_UNITS, openReminderDraft, openReminderRow,
-  previewReminderFire, REMINDER_ITEM_KIND_KEYS, reminderEventChoices, reminderFormControls, reminderItemChoices, reminderOtherTripNotice, reminderPartTexts,
+  previewReminderFire, REMINDER_ITEM_KIND_KEYS, reminderEventChoices, reminderFormControls, reminderItemChoices, reminderOtherTripNotice, reminderPartTexts, reminderTripEnded,
   REMINDERS_WRITE_NOTICE_KEYS, resolveReminderEdit, selectedTargetChoice, newReminderDraft, offsetUnitMax,
   type ReminderActions, type ReminderDefaults, type ReminderDraft, type RemindersWriteNotice,
 } from '@/lib/proplus/reminders-screen-core';
@@ -46,21 +51,26 @@ const KEYBOARD_BAR_ID = 'proplus-reminders-edit';
 export default function ReminderEditScreen() {
   const t = useT();
   const access = useProPlusAccess();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, tripId: tripParam } = useLocalSearchParams<{ id?: string; tripId?: string | string[] }>();
   const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
-  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行
-  // 経路の引数 tripId（H-X25 5-B）は、この画面ではまだ読まない（none＝今まで通り、開いた時の使用中の旅行に固定する）。形は notes-edit.tsx と同じ
-  const route = ROUTE_TRIP_NONE;
-  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));
-  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);
-  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);
+  // 経路の引数 tripId（H-X25 5-B）：追加の旅行はその旅行が先。形が違えば旅行なし（使用中の旅行へ落とさない）。旅行の行は読むだけ
+  const route = parseRouteTripId(tripParam);
+  const loadedTrip = useOpenedTrip(route);
+  const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
+  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行。
+  // 固定は経路の引数と組で持ち（`OpenedPin`）、開いたままで経路の引数が変わったら固定を捨てて作り直す（`settleOpenedPin`。案内・題は旅行B・保存先は最初の旅行A、にならない）。
+  // 保存先 `openedTripId` は、毎回この描画の経路の引数から得た値。フォームの `key` にも同じ鍵を使い、未保存の下書きも捨てる。形は notes-edit.tsx と同じ
+  const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));
+  const settledPin = settleOpenedPin(pin, activeTripId, route);
+  if (settledPin !== pin) setPin(settledPin);
+  const openedTripId = settledPin.tripId;
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間は一度「無い」状態になるが、
-  // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す
-  const flow = useApplyFlow({ fallback: '/proplus/reminders' });
+  // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す。戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる
+  const flow = useApplyFlow({ fallback: { pathname: '/proplus/reminders', params: routeTripParams(route) } });
   const state = resolveReminderEdit({
-    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, reminderId: id ?? null, reminders: data.reminders, deleting: flow.deleting,
+    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, reminderId: id ?? null, reminders: data.reminders, deleting: flow.deleting,
   });
 
   switch (state.kind) {
@@ -86,6 +96,13 @@ export default function ReminderEditScreen() {
           <NoTripGuide messageKey={noTripMessageKey(true)} />
         </View>
       );
+    case 'tripNotFound':
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>
+        </ScrollView>
+      );
     case 'notFound':
       return (
         <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
@@ -96,13 +113,14 @@ export default function ReminderEditScreen() {
     case 'form':
       return (
         <ReminderEditForm
-          key={id ?? 'new'}
+          key={`${id ?? 'new'}:${settledPin.key}`}
           reminderId={id ?? null}
           mode={state.mode}
           tripId={state.tripId}
           editable={state.editable}
           actions={state.actions}
           notice={state.notice}
+          banner={opened.banner}
           flow={flow}
         />
       );
@@ -117,10 +135,12 @@ type FormProps = {
   editable: boolean;
   actions: ReminderActions;
   notice: RemindersWriteNotice | null;
+  /** 経路で開いた旅行の案内（追加の時だけ出す。編集は、そのリマインダー自身の旅行の案内〈`reminderOtherTripNotice`〉） */
+  banner: OpenedTripBanner;
   flow: ApplyFlow;
 };
 
-function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice, flow }: FormProps) {
+function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice, banner, flow }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
@@ -145,8 +165,13 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
   const selectedTarget = selectedTargetChoice(draft, events, items);
   const previousTz = lastEventTz(data.events, tripId);
 
-  // 別の旅行のものを開いた時（id で直接）は、その旅行の名前を出す（名前を引けない〈消えた〉時は名前なしの案内）
-  const otherTrip = reminderOtherTripNotice({ formTripId: tripId, activeTripId: activeTrip?.id ?? null, trips: useAllTripNames(tripId !== activeTrip?.id).trips });
+  // 別の旅行のものを開いた時（id で直接）は、その旅行の名前を出す（名前を引けない〈消えた〉時は名前なしの案内）。
+  // 同じ読み込みから、このフォームの旅行が終了しているかも決める（D7：終了した旅行のリマインダーは追加・編集できるが鳴らない。使用中の旅行と同じ旅行は読まない＝終了していない）
+  const names = useAllTripNames(tripId !== activeTrip?.id);
+  const otherTrip = reminderOtherTripNotice({ formTripId: tripId, activeTripId: activeTrip?.id ?? null, trips: names.trips });
+  const tripEnded = reminderTripEnded({ formTripId: tripId, names });
+  // 経路で旅行を開いた追加の画面は、上の案内（「旅行『…』を開いています」）を出す。同じ内容の他の旅行の案内は二重に出さない
+  const openedBanner = mode === 'create' ? openedTripBannerMessage(banner) : null;
 
   function save() {
     if (!controls.saveEnabled) return;
@@ -176,9 +201,11 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
         keyboardDismissMode="interactive">
         <AccessNotice access={access} />
         {notice !== null && <Notice tone="danger">{t(REMINDERS_WRITE_NOTICE_KEYS[notice])}</Notice>}
-        {otherTrip !== null && (
+        {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
+        {otherTrip !== null && openedBanner === null && (
           <Notice>{otherTrip.name !== null ? t('proplus.reminders.edit.otherTrip', { name: otherTrip.name }) : t('proplus.reminders.edit.otherTripUnknown')}</Notice>
         )}
+        {tripEnded && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}
         {controls.asText ? (
           <View style={{ gap: spacing.xs }}>
             <ThemedText style={pp.muted}>{t('proplus.reminders.field.title')}</ThemedText>

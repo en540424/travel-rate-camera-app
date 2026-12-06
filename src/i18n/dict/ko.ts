@@ -1470,6 +1470,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.reminders.field.enabled': '사용',
   'proplus.reminders.edit.otherTrip': '이 리마인더는 여행 "{name}"의 것입니다.',
   'proplus.reminders.edit.otherTripUnknown': '이 리마인더는 사용 중인 여행과 다른 여행의 것입니다.',
+  'proplus.reminders.edit.tripEnded': '이 여행은 종료되어 리마인더가 울리지 않습니다.',
   'proplus.reminders.edit.targetGone': '선택했던 일정 또는 항목을 찾을 수 없습니다. 다시 선택할 때까지 저장할 수 없습니다.',
   'proplus.reminders.edit.noEvents': '일정 전으로 설정할 수 있는 일정이 없습니다 (종일 일정은 선택할 수 없습니다). 날짜와 시각을 지정하거나 시각이 있는 일정을 추가하세요.',
   'proplus.reminders.edit.allDayExisting': '종일 일정 전으로 설정한 리마인더는 이름만 고쳐서는 저장할 수 없습니다. "날짜와 시각 지정"으로 바꾸거나, 시각이 있는 일정을 다시 선택하세요.',

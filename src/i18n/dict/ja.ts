@@ -1473,6 +1473,7 @@ export const ja = {
   'proplus.reminders.field.enabled': '有効にする',
   'proplus.reminders.edit.otherTrip': 'このリマインダーは旅行「{name}」のものです。',
   'proplus.reminders.edit.otherTripUnknown': 'このリマインダーは、使用中の旅行とは別の旅行のものです。',
+  'proplus.reminders.edit.tripEnded': 'この旅行は終了しているので、リマインダーは鳴りません。',
   'proplus.reminders.edit.targetGone': '選んでいた予定・項目が見つかりません。選び直すまで保存できません。',
   'proplus.reminders.edit.noEvents': '予定の前に設定できる予定がありません（終日の予定は選べません）。日時を指定するか、時刻のある予定を足してください。',
   'proplus.reminders.edit.allDayExisting': '終日の予定の前に設定したリマインダーは、題名だけを直しても保存できません。「日時を指定」に変えるか、時刻のある予定を選び直してください。',

@@ -18,6 +18,7 @@ import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey, Params } from '@/i18n';
 
 import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
+import type { OpenedTripGate } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import { checkAttachmentLimits, httpsUrlHost, isHttpsUrl, isValidAttachmentRelPath, normalizeHttpsUrl } from './proplus-attachments-core';
 import type { AddAttachmentRequest, AttachmentResult } from './proplus-engine-core';
@@ -95,6 +96,8 @@ export function parseAddMode(param: unknown): AttachmentAddMode {
 /** 追加・詳細の画面の状態。`id` を渡した時に添付が無い（削除された・別の端末で消えた）なら、空のフォームにせず `notFound` */
 export type AttachmentEditState =
   | { kind: 'hidden' } | { kind: 'loading' } | { kind: 'blocked'; reason: ProPlusBlockedReason } | { kind: 'upsell' } | { kind: 'noTrip' }
+  /** 追加の旅行（経路の引数 `tripId` で開いた旅行）が見つからない（形が違う・消えた・読めない。H-X25 5-B）。`noTrip` とは別。使用中の旅行へ落とさない */
+  | { kind: 'tripNotFound' }
   | { kind: 'notFound' }
   /** 見るだけの利用者が追加の画面を直接開いた（ディープリンク）。旅行の有無より先に判定する。フォームを出さず、閲覧のみの案内だけ */
   | { kind: 'denied' }
@@ -107,17 +110,23 @@ export type AttachmentEditState =
 
 /**
  * 追加（`attachmentId === null`）・詳細（`attachmentId` あり）の画面の状態。
- * - 追加：見るだけの人は、旅行の有無・保存の結果が分からない間に依らず `denied`。旅行が要る（無ければ旅行を選ぶ案内）
+ * - 追加：見るだけの人は、旅行の有無・保存の結果が分からない間に依らず `denied`。旅行が要る（無ければ旅行を選ぶ案内）。
+ *   H-X25 5-B：経路で開いた旅行の行の読み込み（`openedGate`）は**追加の時だけ**見る（詳細は添付自身の旅行を使う）。順は denied → writeBlocked → loading・tripNotFound → noTrip
  * - 詳細：添付自身の旅行を使う（旅行が未選択でも開ける）。**生きていない添付（削除済み・無い id）は `notFound`**。
  *   `deleting`：この添付の削除を保存している最中は、削除済みの行も同じ添付として扱い、画面を保つ（失敗した時に理由を出す）
  */
-export function resolveAttachmentEdit(i: AttachmentsScreenInput & { attachmentId: string | null; attachments: readonly Attachment[]; deleting: boolean }): AttachmentEditState {
-  const base = resolveAttachmentsScreen(i);
+export function resolveAttachmentEdit(
+  i: AttachmentsScreenInput & { attachmentId: string | null; attachments: readonly Attachment[]; deleting: boolean; openedGate?: OpenedTripGate },
+): AttachmentEditState {
+  const { openedGate, ...rest } = i;
+  const base = resolveAttachmentsScreen(rest);
   if (base.kind !== 'noTrip' && base.kind !== 'ready') return base;
   const notice: AttachmentsWriteNotice | null = i.saveUnknown ? 'saveUnknown' : null;
   if (i.attachmentId === null) {
     if (!canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, false)) return { kind: 'denied' };
     if (notice !== null) return { kind: 'writeBlocked', notice };
+    if (openedGate === 'loading') return { kind: 'loading' };
+    if (openedGate === 'missing') return { kind: 'tripNotFound' };
     if (i.tripId === null) return { kind: 'noTrip' };
     return { kind: 'create', tripId: i.tripId };
   }

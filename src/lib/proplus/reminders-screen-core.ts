@@ -26,6 +26,7 @@ import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey } from '@/i18n';
 
 import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
+import type { OpenedTripGate } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import { listItemsOf } from './proplus-lists-core';
 import { notificationPlanKind, planNotifications, type NotificationPlan } from './proplus-notifications-core';
@@ -104,11 +105,20 @@ export function noTripMessageKey(_editable: boolean): MessageKey {
  * 編集の画面の状態。`reminderId` を渡した時にリマインダーが無い（削除された・別の端末で消えた・形の壊れた id）なら、空の追加フォームにせず `notFound`。
  * `deleting`：このリマインダーの削除を保存している最中（保存の途中で一度「無い」状態になり、失敗すると戻る。フォームを畳まず、削除済みの行も同じものとして扱う）
  */
-export type ReminderEditInput = RemindersScreenInput & { reminderId: string | null; reminders: readonly Reminder[]; deleting: boolean };
+export type ReminderEditInput = RemindersScreenInput & {
+  reminderId: string | null; reminders: readonly Reminder[]; deleting: boolean;
+  /**
+   * 経路で開いた追加先の旅行の行を読み終えたか（H-X25 5-B。`openedTripView().gate`）。**追加の時だけ**見る（編集はそのリマインダー自身の旅行を使う）。
+   * 省略＝`ready`（経路で旅行を開いていない。今まで通り）。一覧の入力（`RemindersScreenInput`）には足さない（一覧は B3a）
+   */
+  openedGate?: OpenedTripGate;
+};
 
 export type ReminderEditState =
   | GateState
   | { kind: 'noTrip' }
+  /** 追加の旅行（経路の引数 `tripId` で開いた旅行）が見つからない（形が違う・消えた・読めない。H-X25 5-B）。`noTrip` とは別。使用中の旅行へ落とさない */
+  | { kind: 'tripNotFound' }
   | { kind: 'notFound' }
   /** 見るだけの人が追加の画面を直接開いた。**旅行の有無より先に判定する**。フォームを出さず、閲覧のみの案内だけ */
   | { kind: 'denied' }
@@ -123,6 +133,9 @@ export function resolveReminderEdit(i: ReminderEditInput): ReminderEditState {
   if (i.reminderId === null) {
     if (!canEditReminders(i.access, i.loadStatus, i.deleteIncomplete, false)) return { kind: 'denied' };
     if (notice !== null) return { kind: 'writeBlocked', notice };
+    // 経路で開いた旅行の行を読んでいる間・見つからない旅行は、使用中の旅行が無い案内（noTrip）より先（形が違う引数は旅行なし〈null〉で来る）
+    if (i.openedGate === 'loading') return { kind: 'loading' };
+    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };
     if (i.tripId === null) return { kind: 'noTrip' };
     return { kind: 'form', mode: 'create', tripId: i.tripId, editable: true, actions: REMINDER_ACTIONS_ALL, notice: null };
   }
@@ -131,6 +144,16 @@ export function resolveReminderEdit(i: ReminderEditInput): ReminderEditState {
   if (!cur) return { kind: 'notFound' };
   const editable = canEditReminders(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);
   return { kind: 'form', mode: 'edit', tripId: cur.tripId, editable, actions: editable ? REMINDER_ACTIONS_ALL : REMINDER_ACTIONS_NONE, notice };
+}
+
+/**
+ * このフォームの旅行が終了している時に出す案内の元（H-X25 5-B・D7：終了した旅行のリマインダーも追加・編集できるが、**鳴らない**）。
+ * 判定は 5-A（`endedTripIdsOf`・`planNotifications` が使う集合）と同じ1つ：旅行の一覧を読み終えていて（`ready`）、その旅行が終了している時だけ真。
+ * 読み込み中・読めない・読んでいない（使用中の旅行と同じ旅行〈使用中は終了していない〉で、画面が読まない）時は偽（案内を出さない。鳴らないかは予約の側が決める）
+ */
+export function reminderTripEnded(args: { formTripId: number; names: { status: TripNamesStatus; trips: readonly { id: number; ended: boolean }[] } }): boolean {
+  const ended = endedTripIdsOf(args.names);
+  return ended !== null && ended.has(args.formTripId);
 }
 
 /** Pro+ のまとめの画面に出す件数：生きているリマインダーの数（全旅行） */

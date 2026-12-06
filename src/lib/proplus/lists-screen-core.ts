@@ -20,6 +20,7 @@ import type { MessageKey } from '@/i18n';
 import { sanitizeHandoffName } from '@/utils/record-name-handoff-core';
 
 import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
+import { ROUTE_TRIP_NONE, routeTripParams, type OpenedTripGate, type RouteTripId } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import type { Place } from './places-core';
 import { listItemsOf } from './proplus-lists-core';
@@ -151,8 +152,13 @@ export type ListEditInput = {
   /** 追加の時：経路の `kind`（不正なら null）と `scope`。編集の時は項目自身から決めるので使わない */
   list: ListKind | null;
   scope: ListScope;
-  /** 追加の旅行（開いた時に固定した使用中の旅行。`pinOpenedTripId`）。日常の買い物は使わない */
+  /** 追加の旅行（開いた時に固定した旅行：経路の旅行が先・無ければ使用中の旅行。`pinOpenedTripId`）。日常の買い物は使わない */
   tripId: number | null;
+  /**
+   * 経路で開いた追加先の旅行の行を読み終えたか（H-X25 5-B。`openedTripView().gate`）。**旅行ごとのリストの追加の時だけ**見る
+   * （編集は項目自身の旅行・日常の買い物は旅行に属さない＝経路の旅行が見つからなくても開ける）。省略＝`ready`（経路で旅行を開いていない。今まで通り）
+   */
+  openedGate?: OpenedTripGate;
   /** 編集の項目 id（追加なら null） */
   itemId: string | null;
   items: readonly ListItem[];
@@ -163,6 +169,8 @@ export type ListEditInput = {
 export type ListEditState =
   | GateState
   | { kind: 'noTrip' }
+  /** 追加の旅行（経路の引数 `tripId` で開いた旅行）が見つからない（形が違う・消えた・読めない。H-X25 5-B）。`noTrip` とは別。使用中の旅行へ落とさない */
+  | { kind: 'tripNotFound' }
   /** 項目が無い（削除された・別の端末で消えた・形の壊れた id・知らない種類）。空の追加フォームにしない */
   | { kind: 'notFound' }
   /** 見るだけの人が追加の画面を直接開いた。**旅行の有無より先に判定する**。フォームを出さず、閲覧のみの案内だけ */
@@ -188,6 +196,11 @@ export function resolveListEdit(i: ListEditInput): ListEditState {
   // 書ける人が保存の結果が分からない間に開いたら、空のフォームでなく理由の案内だけ
   if (!canEditLists(i.access, i.loadStatus, i.deleteIncomplete, false, i.list)) return { kind: 'denied' };
   if (notice !== null) return { kind: 'writeBlocked', notice };
+  // 経路で開いた旅行の行を読んでいる間・見つからない旅行は、使用中の旅行が無い案内（noTrip）より先。日常の買い物は旅行に属さないので、旅行の行に依らず開ける
+  if (effectiveScope(i.list, i.scope) !== 'daily') {
+    if (i.openedGate === 'loading') return { kind: 'loading' };
+    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };
+  }
   const target = resolveListTrip(i.list, i.scope, i.tripId);
   if (target === null) return { kind: 'noTrip' };
   return { kind: 'form', mode: 'create', list: i.list, tripId: target.tripId, editable, actions: listActionsFor(i.list, editable), notice: null };
@@ -619,13 +632,18 @@ export function listOtherTripNotice(args: {
   return { name: name !== null && name.trim() !== '' ? name : null };
 }
 
-/** 一覧を経ずに（直接のリンクで）開かれた項目の画面が、保存・削除の後に置き換える先（一覧。項目の種類・範囲で開く。消えた項目〈削除の保存の間〉も論理削除で残るので引ける） */
-export function listEditFallback(args: { itemId: string | null; kind: ListKind | null; scope: ListScope; items: readonly ListItem[] }): {
-  pathname: '/proplus/lists'; params: { kind: ListKind; scope: ListScope };
+/**
+ * 一覧を経ずに（直接のリンクで）開かれた項目の画面が、保存・削除の後に置き換える先（一覧。項目の種類・範囲で開く。消えた項目〈削除の保存の間〉も論理削除で残るので引ける）。
+ * H-X25 5-B：経路の旅行（`route`）で開いた時は、その旅行の一覧へ戻る（`tripId` を足す。足さないと、使用中の旅行の一覧へ移り、足した項目が消えたように見える）。
+ * 引数が無い・形が違う時は足さない（今まで通り。省くと none）
+ */
+export function listEditFallback(args: { itemId: string | null; kind: ListKind | null; scope: ListScope; items: readonly ListItem[]; route?: RouteTripId }): {
+  pathname: '/proplus/lists'; params: { kind: ListKind; scope: ListScope; tripId?: string };
 } {
+  const trip = routeTripParams(args.route ?? ROUTE_TRIP_NONE);
   const cur = args.itemId === null ? undefined : args.items.find((it) => it.id === args.itemId);
-  if (cur) return { pathname: '/proplus/lists', params: { kind: cur.listKind, scope: cur.tripId === null ? 'daily' : 'trip' } };
-  return { pathname: '/proplus/lists', params: { kind: args.kind ?? 'packing', scope: args.scope } };
+  if (cur) return { pathname: '/proplus/lists', params: { kind: cur.listKind, scope: cur.tripId === null ? 'daily' : 'trip', ...trip } };
+  return { pathname: '/proplus/lists', params: { kind: args.kind ?? 'packing', scope: args.scope, ...trip } };
 }
 
 /** この項目に付いている生きている添付の数（持ち主の種類が `listItem` のものだけ）。項目の削除は添付も論理削除するので、確認の文に件数を出す（0 の時は出さない） */

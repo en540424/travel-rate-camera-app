@@ -5,6 +5,9 @@
  * 二重の押下は `lib/proplus/screen-flow-core.ts`。この画面は描くだけで、`access` は案内の部品へ渡すだけ・`apply` の結果は読まない（静的テストで固定）。
  * - 見るだけ（`read_only`）が直接開いた時は、フォームを出さず閲覧のみの案内だけ（`denied`）
  * - 追加は、**開いた時の旅行**へ保存する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）
+ * - H-X25 5-B：経路の引数 `tripId` があれば、追加はその旅行（終了した旅行でもよい。使用中の旅行・「終了」は変えない）。形が違う・消えた旅行は「旅行が見つかりません」
+ *   （使用中の旅行へ落とさない）。使用中と違う旅行へ追加する時は、上に「旅行『…』を開いています」。旅行の行は読むだけ（`useOpenedTrip`）。
+ *   URL の追加も画像の追加（`useAttachmentImageAdd`）も、保存先・保存の時の旅行の確かめ（`requireTripId`）・戻り先は、同じ開いた旅行
  * 題名・URL・選んだ画像をログへ出さない。
  */
 import { useLocalSearchParams } from 'expo-router';
@@ -19,15 +22,18 @@ import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useAttachmentImageAdd } from '@/hooks/use-attachment-image-add';
+import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { buildSaveUrlOp } from '@/lib/proplus/attachments-ops-core';
 import {
   applyAttachmentPatch, ATTACHMENT_BLOCK_KEYS, ATTACHMENT_WRITE_NOTICE_KEYS, attachmentAddControls, attachmentBlockParams, attachmentLimitView,
-  checkAttachmentDraft, EMPTY_ATTACHMENT_DRAFT, parseAddMode, pinOpenedTripId, resolveAttachmentEdit,
+  checkAttachmentDraft, EMPTY_ATTACHMENT_DRAFT, parseAddMode, resolveAttachmentEdit,
   type AttachmentAddMode, type AttachmentDraft,
 } from '@/lib/proplus/attachments-screen-core';
-import { ROUTE_TRIP_NONE } from '@/lib/proplus/opened-trip-core';
+import {
+  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
+} from '@/lib/proplus/opened-trip-core';
 import { useTripStore } from '@/stores/trip-store';
 
 const KEYBOARD_BAR_ID = 'proplus-attachments-add';
@@ -35,20 +41,26 @@ const KEYBOARD_BAR_ID = 'proplus-attachments-add';
 export default function AttachmentAddScreen() {
   const t = useT();
   const access = useProPlusAccess();
-  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const { mode, tripId: tripParam } = useLocalSearchParams<{ mode?: string; tripId?: string | string[] }>();
   const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
-  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）
-  // 経路の引数 tripId（H-X25 5-B）は、この画面ではまだ読まない（none＝今まで通り、開いた時の使用中の旅行に固定する）。形は notes-edit.tsx と同じ
-  const route = ROUTE_TRIP_NONE;
-  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));
-  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);
-  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);
-  const flow = useApplyFlow({ fallback: '/proplus/attachments' });
-  const imageAdd = useAttachmentImageAdd({ fallback: '/proplus/attachments' });
+  // 経路の引数 tripId（H-X25 5-B）：追加の旅行はその旅行が先。形が違えば旅行なし（使用中の旅行へ落とさない）。旅行の行は読むだけ
+  const route = parseRouteTripId(tripParam);
+  const loadedTrip = useOpenedTrip(route);
+  const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
+  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行。
+  // 固定は経路の引数と組で持ち（`OpenedPin`）、開いたままで経路の引数が変わったら固定を捨てて作り直す（`settleOpenedPin`）。
+  // 保存先 `openedTripId` は、毎回この描画の経路の引数から得た値。フォームの `key` にも同じ鍵を使い、未保存の下書きも捨てる。形は notes-edit.tsx と同じ
+  const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));
+  const settledPin = settleOpenedPin(pin, activeTripId, route);
+  if (settledPin !== pin) setPin(settledPin);
+  const openedTripId = settledPin.tripId;
+  // 戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる（URL の追加の流れも、画像の追加の流れも）
+  const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });
+  const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });
   const state = resolveAttachmentEdit({
-    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, attachmentId: null, attachments: data.attachments, deleting: flow.deleting,
+    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, attachmentId: null, attachments: data.attachments, deleting: flow.deleting,
   });
 
   switch (state.kind) {
@@ -74,11 +86,18 @@ export default function AttachmentAddScreen() {
           <NoTripGuide />
         </View>
       );
+    case 'tripNotFound':
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>
+        </ScrollView>
+      );
     case 'notFound':
     case 'detail':
       return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
     case 'create':
-      return <AttachmentAddForm key={mode ?? 'image'} addMode={parseAddMode(mode)} tripId={state.tripId} flow={flow} imageAdd={imageAdd} />;
+      return <AttachmentAddForm key={`${mode ?? 'image'}:${settledPin.key}`} addMode={parseAddMode(mode)} tripId={state.tripId} banner={opened.banner} flow={flow} imageAdd={imageAdd} />;
   }
 }
 
@@ -86,14 +105,17 @@ type FormProps = {
   addMode: AttachmentAddMode;
   /** この追加の旅行（開いた時の旅行） */
   tripId: number;
+  /** 経路で開いた旅行の案内（使用中と違う旅行へ追加する時だけ「旅行『…』を開いています」） */
+  banner: OpenedTripBanner;
   flow: ApplyFlow;
   imageAdd: ReturnType<typeof useAttachmentImageAdd>;
 };
 
-function AttachmentAddForm({ addMode, tripId, flow, imageAdd }: FormProps) {
+function AttachmentAddForm({ addMode, tripId, banner, flow, imageAdd }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
+  const openedBanner = openedTripBannerMessage(banner);
   const [draft, setDraft] = useState<AttachmentDraft>(() => (
     addMode === 'image' ? { title: t('proplus.attachments.image.defaultTitle'), url: '' } : EMPTY_ATTACHMENT_DRAFT
   ));
@@ -125,6 +147,7 @@ function AttachmentAddForm({ addMode, tripId, flow, imageAdd }: FormProps) {
         automaticallyAdjustKeyboardInsets
         keyboardDismissMode="interactive">
         <AccessNotice access={access} />
+        {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
         {limit.block !== null && <Notice>{t(ATTACHMENT_BLOCK_KEYS[limit.block], attachmentBlockParams(limit, limit.block))}</Notice>}
         {/* 文字数は core と同じコードポイントで数える。RN の maxLength は UTF-16 の長さで数えて絵文字を早く止めるので使わない */}
         <FormInput

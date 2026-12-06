@@ -1473,6 +1473,7 @@ export const es: Record<MessageKey, DictValue> = {
   'proplus.reminders.field.enabled': 'Activado',
   'proplus.reminders.edit.otherTrip': 'Este recordatorio pertenece al viaje «{name}».',
   'proplus.reminders.edit.otherTripUnknown': 'Este recordatorio pertenece a un viaje distinto del que está en uso.',
+  'proplus.reminders.edit.tripEnded': 'Este viaje está finalizado, por lo que sus recordatorios no suenan.',
   'proplus.reminders.edit.targetGone': 'No se encuentra el evento o elemento elegido. No puedes guardar hasta elegir de nuevo.',
   'proplus.reminders.edit.noEvents': 'No hay ningún evento antes del cual fijar un recordatorio (no se pueden elegir eventos de todo el día). Usa fecha y hora, o agrega un evento con hora.',
   'proplus.reminders.edit.allDayExisting': 'Un recordatorio fijado antes de un evento de todo el día no se puede guardar solo cambiando su nombre. Cámbialo a “Fecha y hora”, o elige de nuevo un evento con hora.',

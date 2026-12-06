@@ -1470,6 +1470,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.reminders.field.enabled': 'Aktiviert',
   'proplus.reminders.edit.otherTrip': 'Diese Erinnerung gehört zur Reise „{name}“.',
   'proplus.reminders.edit.otherTripUnknown': 'Diese Erinnerung gehört zu einer anderen als der aktuellen Reise.',
+  'proplus.reminders.edit.tripEnded': 'Diese Reise ist beendet, daher ertönen ihre Erinnerungen nicht.',
   'proplus.reminders.edit.targetGone': 'Der gewählte Termin oder Eintrag wurde nicht gefunden. Speichern ist erst nach erneuter Wahl möglich.',
   'proplus.reminders.edit.noEvents': 'Es gibt keinen Termin, vor dem eine Erinnerung möglich ist (ganztägige Termine sind nicht wählbar). Lege Datum und Uhrzeit fest oder füge einen Termin mit Uhrzeit hinzu.',
   'proplus.reminders.edit.allDayExisting': 'Eine Erinnerung vor einem ganztägigen Termin lässt sich nicht speichern, wenn nur der Name geändert wird. Wechsle zu „Datum und Uhrzeit“ oder wähle erneut einen Termin mit Uhrzeit.',

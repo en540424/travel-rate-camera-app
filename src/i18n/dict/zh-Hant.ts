@@ -1470,6 +1470,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.reminders.field.enabled': '啟用',
   'proplus.reminders.edit.otherTrip': '這則提醒屬於旅行「{name}」。',
   'proplus.reminders.edit.otherTripUnknown': '這則提醒屬於目前使用中的旅行以外的旅行。',
+  'proplus.reminders.edit.tripEnded': '這趟旅行已結束，提醒不會響。',
   'proplus.reminders.edit.targetGone': '找不到先前選擇的行程或項目。重新選擇之前無法儲存。',
   'proplus.reminders.edit.noEvents': '沒有可設定「行程之前」提醒的行程（不能選擇全天行程）。請指定日期和時間，或新增有具體時間的行程。',
   'proplus.reminders.edit.allDayExisting': '設定在全天行程之前的提醒，只修改名稱無法儲存。請改為「指定日期和時間」，或重新選擇有具體時間的行程。',

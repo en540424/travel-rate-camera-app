@@ -132,6 +132,12 @@ const ALLOWED_DATA_FIELDS = new Set(['data', 'loadStatus', 'deleteIncomplete', '
 const ALLOWED_RUN_OPTIONS = new Set(['leaveOnSuccess', 'intent', 'requireTripId']);
 
 /**
+ * 経路の旅行を持つ戻り先（H-X25 5-B）：流れの hook の引数は `{ fallback: … }` だけで、`…` は
+ * `{ pathname: '…', params: routeTripParams(route) }`（`route` は `parseRouteTripId` の結果）か、`listEditFallback({ …, route })`（`route` は省略形の1つの欄）
+ */
+const FALLBACK_ARG = /^\s*\{\s*fallback\s*:\s*(?:\{\s*pathname\s*:\s*'[^']+'\s*,\s*params\s*:\s*routeTripParams\(\s*route\s*\)\s*,?\s*\}|listEditFallback\(\s*\{(?:[^{}]*,)?\s*route\s*(?:,[^{}]*)?\}\s*\))\s*,?\s*\}\s*$/;
+
+/**
  * Pro+ の画面（コメントを除いたソース）の、**誤った書き方**を返す（空なら守れている）。一般の規則で、画面ごとの文字列の固定ではない：
  * - `access`：`const access = useProPlusAccess();` の形だけ（別名・複数の取り方・`access` の比較・分岐は不可。`accessMisuse` を含む）
  * - `store`：`useProPlusStore`・`@/stores/proplus-store` を使わない（store の `apply`・`access` を直接読まない）
@@ -247,8 +253,15 @@ export function proplusScreenViolations(code) {
       // フォームは経路の引数の鍵でも作り直す（未保存の下書きを、別の旅行へ持ち越さない）
       if (!/\bkey=\{`[^`]*\$\{settledPin\.key\}[^`]*`\}/.test(body)) add('tripPin', 'form key does not include settledPin.key');
       if (/\bsetOpenedTripId\b|\bpinnedTripId\b/.test(body)) add('tripPin', 'old pin shape in a route-aware screen');
-      // 戻り先も経路の旅行を持つ（一覧を経ずに開かれて保存した時、使用中の旅行の一覧へ移らない）
-      if (/\buseApplyFlow\s*\(/.test(body) && !/\buseApplyFlow\s*\(\s*\{\s*fallback\s*:\s*\{\s*pathname\s*:\s*'[^']+'\s*,\s*params\s*:\s*routeTripParams\(\s*route\s*\)\s*,?\s*}\s*,?\s*}\s*\)/.test(body)) add('tripPin', 'fallback does not carry routeTripParams(route)');
+      // 戻り先も経路の旅行を持つ（一覧を経ずに開かれて保存した時、使用中の旅行の一覧へ移らない）。`fallback` を取る流れの hook の呼び出しは**全部**：
+      // 保存・削除の流れ（`useApplyFlow`）も、画像の追加の流れ（`useAttachmentImageAdd`）も。形は `{ fallback: { pathname: '…', params: routeTripParams(route) } }`、
+      // または `{ fallback: listEditFallback({ …, route }) }`（リストの編集は種類・範囲の引数も持つので、経路の旅行は `listEditFallback` の `route` が足す）
+      for (const hook of ['useApplyFlow', 'useAttachmentImageAdd']) {
+        for (const m of body.matchAll(new RegExp(`\\b${hook}\\s*\\(`, 'g'))) {
+          const inner = balancedInner(body, m.index + m[0].length - 1);
+          if (inner === null || !FALLBACK_ARG.test(inner)) add('tripPin', `${hook} fallback does not carry the route trip: ${inner}`);
+        }
+      }
     } else {
       // 経路の引数を読まない画面（旅行は使用中の旅行・今まで通り）：`route` は none に固定（引数を読むなら上の形にする）
       const usesPin = /\bpinOpenedTripId\s*\(/.test(body);
@@ -538,6 +551,10 @@ export const EDIT_ALLOW_PATHS = [
 export const OPENED_TRIP_ALLOW_PATHS = [
   'src/app/proplus/notes.tsx',
   'src/app/proplus/notes-edit.tsx',
+  'src/app/proplus/reminders-edit.tsx',
+  'src/app/proplus/lists-edit.tsx',
+  'src/app/proplus/attachments-add.tsx',
+  'src/app/proplus/attachments-detail.tsx',
   'src/hooks/use-opened-trip.native.ts',
   'src/hooks/use-opened-trip.ts',
 ];
@@ -606,14 +623,15 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/ui/PrimaryButton': ['PrimaryButton'],
     '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
     '@/hooks/use-attachment-image-add': ['useAttachmentImageAdd'],
+    '@/hooks/use-opened-trip': ['useOpenedTrip'],
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
     '@/i18n': ['useT'],
     '@/lib/proplus/attachments-ops-core': ['buildSaveUrlOp'],
     '@/lib/proplus/attachments-screen-core': [
       'applyAttachmentPatch', 'ATTACHMENT_BLOCK_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentAddControls', 'attachmentBlockParams', 'attachmentLimitView',
-      'checkAttachmentDraft', 'EMPTY_ATTACHMENT_DRAFT', 'parseAddMode', 'pinOpenedTripId', 'resolveAttachmentEdit', 'AttachmentAddMode', 'AttachmentDraft',
+      'checkAttachmentDraft', 'EMPTY_ATTACHMENT_DRAFT', 'parseAddMode', 'resolveAttachmentEdit', 'AttachmentAddMode', 'AttachmentDraft',
     ],
-    '@/lib/proplus/opened-trip-core': ['ROUTE_TRIP_NONE'],
+    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
     '@/stores/trip-store': ['useTripStore'],
   },
   'src/app/proplus/attachments-detail.tsx': {
@@ -634,10 +652,10 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/i18n': ['useT'],
     '@/lib/proplus/attachments-ops-core': ['buildRemoveAttachmentOp'],
     '@/lib/proplus/attachments-screen-core': [
-      'ATTACHMENT_DELETE_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentOtherTripNotice', 'buildAttachmentDetail', 'pinOpenedTripId', 'resolveAttachmentEdit',
+      'ATTACHMENT_DELETE_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentOtherTripNotice', 'buildAttachmentDetail', 'resolveAttachmentEdit',
       'AttachmentActions', 'AttachmentsWriteNotice',
     ],
-    '@/lib/proplus/opened-trip-core': ['ROUTE_TRIP_NONE'],
+    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin'],
     '@/lib/proplus/proplus-v2-core': ['Attachment'],
     '@/stores/trip-store': ['useTripStore'],
     '@/utils/format': ['formatDisplayNumberText'],
@@ -777,6 +795,66 @@ export const SEARCH_IMPORT_ALLOW = {
       'resolveNoteEdit', 'selectedEventChoice', 'WRITE_NOTICE_KEYS', 'NoteActions', 'NoteDraft', 'NotesWriteNotice',
     ],
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
+    '@/stores/trip-store': ['useTripStore'],
+    '@/theme/tokens': ['spacing'],
+  },
+  // H-X25 5-B（B2a）：リマインダー・リストの追加・編集（経路の引数 tripId で追加先の旅行を開く）。添付の追加・詳細の表は上（`ATTACHMENT_ALLOW_PATHS` の画面）
+  'src/app/proplus/reminders-edit.tsx': {
+    'expo-router': ['useLocalSearchParams'],
+    react: ['useState'],
+    'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
+    '@/components/proplus/no-trip-guide': ['NoTripGuide'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/FormInput': ['FormInput'],
+    '@/components/ui/GhostButton': ['GhostButton'],
+    '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/config/proplus-limits': ['PROPLUS_LIMITS'],
+    '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-now': ['useNow'],
+    '@/hooks/use-opened-trip': ['useOpenedTrip'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/i18n/weekday-keys': ['WEEKDAY_SHORT_KEYS'],
+    '@/lib/proplus/device-services': ['deviceTimeZone'],
+    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
+    '@/lib/proplus/reminders-ops-core': ['buildRemoveReminderOp', 'buildSaveReminderOp'],
+    '@/lib/proplus/reminders-screen-core': [
+      'allDayRelativeMessageKey', 'applyReminderDraftPatch', 'checkReminderDraft', 'lastEventTz', 'localYmd', 'noTripMessageKey', 'OFFSET_UNIT_KEYS', 'OFFSET_UNITS',
+      'openReminderDraft', 'openReminderRow', 'previewReminderFire', 'REMINDER_ITEM_KIND_KEYS', 'reminderEventChoices', 'reminderFormControls', 'reminderItemChoices',
+      'reminderOtherTripNotice', 'reminderPartTexts', 'reminderTripEnded', 'REMINDERS_WRITE_NOTICE_KEYS', 'resolveReminderEdit', 'selectedTargetChoice', 'newReminderDraft',
+      'offsetUnitMax', 'ReminderActions', 'ReminderDefaults', 'ReminderDraft', 'RemindersWriteNotice',
+    ],
+    '@/stores/trip-store': ['useTripStore'],
+    '@/theme/tokens': ['spacing'],
+  },
+  'src/app/proplus/lists-edit.tsx': {
+    'expo-router': ['useLocalSearchParams'],
+    react: ['useMemo', 'useState'],
+    'react-native': ['Alert', 'ScrollView', 'View'],
+    '@/components/proplus/no-trip-guide': ['NoTripGuide'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/FormInput': ['FormInput'],
+    '@/components/ui/GhostButton': ['GhostButton'],
+    '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/config/proplus-limits': ['PACKING_CATEGORIES', 'PROPLUS_LIMITS'],
+    '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-opened-trip': ['useOpenedTrip'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/lists-ops-core': ['buildRemoveListOp', 'buildSaveListOp'],
+    '@/lib/proplus/lists-screen-core': [
+      'applyListDraftPatch', 'checkListDraft', 'EMPTY_LIST_DRAFT', 'listEditFallback', 'listFormControls', 'listOtherTripNotice', 'liveListAttachmentCount',
+      'LISTS_WRITE_NOTICE_KEYS', 'noTripMessageKey', 'openListDraft', 'openListRow', 'PACKING_CATEGORY_KEYS', 'PACKING_PHASE_KEYS', 'parseListKind', 'parseListScope',
+      'placeChoices', 'resolveListEdit', 'rowPartTexts', 'selectedPlaceChoice', 'ListActions', 'ListDraft', 'ListsWriteNotice',
+    ],
+    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
+    '@/lib/proplus/proplus-v2-core': ['ListKind', 'PackingPhase'],
     '@/stores/trip-store': ['useTripStore'],
     '@/theme/tokens': ['spacing'],
   },

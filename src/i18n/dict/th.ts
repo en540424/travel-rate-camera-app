@@ -1470,6 +1470,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.reminders.field.enabled': 'เปิดใช้งาน',
   'proplus.reminders.edit.otherTrip': 'การแจ้งเตือนนี้เป็นของทริป "{name}"',
   'proplus.reminders.edit.otherTripUnknown': 'การแจ้งเตือนนี้เป็นของทริปอื่นที่ไม่ใช่ทริปที่ใช้อยู่',
+  'proplus.reminders.edit.tripEnded': 'ทริปนี้สิ้นสุดแล้ว การแจ้งเตือนจึงไม่ดัง',
   'proplus.reminders.edit.targetGone': 'ไม่พบกำหนดการหรือรายการที่เลือกไว้ จะบันทึกไม่ได้จนกว่าจะเลือกใหม่',
   'proplus.reminders.edit.noEvents': 'ไม่มีกำหนดการให้ตั้งการแจ้งเตือนก่อนหน้า (เลือกกำหนดการทั้งวันไม่ได้) ให้ระบุวันที่และเวลา หรือเพิ่มกำหนดการที่มีเวลา',
   'proplus.reminders.edit.allDayExisting': 'การแจ้งเตือนที่ตั้งไว้ก่อนกำหนดการทั้งวัน แก้แค่ชื่อแล้วบันทึกไม่ได้ ให้เปลี่ยนเป็น “ระบุวันที่และเวลา” หรือเลือกกำหนดการที่มีเวลาใหม่',

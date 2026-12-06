@@ -1470,6 +1470,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.reminders.field.enabled': 'Activé',
   'proplus.reminders.edit.otherTrip': 'Ce rappel appartient au voyage « {name} ».',
   'proplus.reminders.edit.otherTripUnknown': 'Ce rappel appartient à un autre voyage que celui en cours.',
+  'proplus.reminders.edit.tripEnded': 'Ce voyage est terminé : ses rappels ne sonnent pas.',
   'proplus.reminders.edit.targetGone': 'L’événement ou l’élément choisi est introuvable. Vous ne pouvez pas enregistrer avant d’avoir choisi à nouveau.',
   'proplus.reminders.edit.noEvents': 'Aucun événement ne permet un rappel avant lui (les événements sur toute la journée ne sont pas sélectionnables). Utilisez une date et une heure, ou ajoutez un événement avec une heure.',
   'proplus.reminders.edit.allDayExisting': 'Un rappel réglé avant un événement sur toute la journée ne peut pas être enregistré en ne modifiant que son nom. Passez à « Date et heure », ou choisissez à nouveau un événement avec une heure.',

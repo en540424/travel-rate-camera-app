@@ -31,6 +31,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TESTS = [
   'src/lib/proplus/opened-trip-core.test.mjs',
   'src/lib/proplus/notes-opened-trip.test.mjs',
+  // B2a：リマインダー・リストの追加・編集と添付の追加・詳細（新しい試験・終了した旅行のリマインダーの通し・画面の結線を見る既存の試験）
+  'src/lib/proplus/b2a-opened-trip-edit.test.mjs',
+  'src/lib/proplus/proplus-ended-trip-reminders.test.mjs',
+  'src/lib/proplus/reminders-screen-view.test.mjs',
+  'src/lib/proplus/lists-screen-view.test.mjs',
   'src/lib/proplus/proplus-screens-static.test.mjs',
   'src/lib/proplus/notes-screen-core.test.mjs',
   'src/lib/proplus/notes-screen-view.test.mjs',
@@ -47,6 +52,14 @@ const HNAT = 'src/hooks/use-opened-trip.native.ts';
 const HWEB = 'src/hooks/use-opened-trip.ts';
 const NLIST = 'src/app/proplus/notes.tsx';
 const NEDIT = 'src/app/proplus/notes-edit.tsx';
+const RCORE = `${T}/reminders-screen-core.ts`;
+const LCORE = `${T}/lists-screen-core.ts`;
+const ACORE = `${T}/attachments-screen-core.ts`;
+const REDIT = 'src/app/proplus/reminders-edit.tsx';
+const LEDIT = 'src/app/proplus/lists-edit.tsx';
+const AADD = 'src/app/proplus/attachments-add.tsx';
+const ADET = 'src/app/proplus/attachments-detail.tsx';
+const IMGHOOK = 'src/hooks/use-attachment-image-add.ts';
 const JA = 'src/i18n/dict/ja.ts';
 const EN = 'src/i18n/dict/en.ts';
 const J = (...lines) => lines.join('\n');
@@ -213,7 +226,8 @@ const M = [
   ['B1-62 ja：見つからない案内に {name} を入れる', JA, [["'proplus.openedTrip.notFound': '旅行が見つかりません。',", "'proplus.openedTrip.notFound': '旅行「{name}」が見つかりません。',"]], { by: ['B0-13', 'B1-8'], dict: true }],
   // ── 検品の直し（中-1・小-1〜小-3）：S-pin の重複・追加の画面の戻り先・案内の文・移動の呼び出し ──
   ['B1-63 追加：戻り先から経路の旅行を外す（直接開いて保存すると使用中の旅行の一覧へ移る）', NEDIT, [["useApplyFlow({ fallback: { pathname: '/proplus/notes', params: routeTripParams(route) } })", "useApplyFlow({ fallback: '/proplus/notes' })"]], { by: ['正しい書き方は止めない'] }],
-  ['B1-64 tripPin：戻り先が経路の旅行を持つ規則を外す', STATIC, [["add('tripPin', 'fallback does not carry routeTripParams(route)');", 'void 0;']], { by: ['誤った書き方を実際の画面（メモ'] }],
+  // B2a で、戻り先の確かめは `useApplyFlow` に限らず、`fallback` を取る流れの hook の呼び出し全部へ当たる形になった（下の B2a-60〜63）。この行は、その新しい文を外す
+  ['B1-64 tripPin：戻り先が経路の旅行を持つ規則を外す', STATIC, [["if (inner === null || !FALLBACK_ARG.test(inner)) add('tripPin', `${hook} fallback does not carry the route trip: ${inner}`);", 'void 0;']], { by: ['誤った書き方を実際の画面（メモ'] }],
   ['B1-65 tripPin：旧い形の「pinOpenedTripId を使う」規則を外す（他の確かめと重ならない）', STATIC, [['if (!usesPin) add(', 'if (false) add(']], { by: ['誤った書き方を実際の画面（メモ', '規則の個別の例'] }],
   ['B1-66 tripPin：旧い形の細かい確かめを pinOpenedTripId を使わない画面にも重ねて出す', STATIC, [['if (usesPin) {', 'if (true) {']], { by: ['規則の個別の例'] }],
   ['B1-67 listPin：移動の呼び出しの表から replace を外す', STATIC, [["const NAV = 'push|navigate|replace|dismissTo|prefetch|setParams';", "const NAV = 'push|navigate|dismissTo|prefetch|setParams';"]], { by: ['B1-S2', 'B1-S3'] }],
@@ -221,10 +235,94 @@ const M = [
   ['B1-69 listPin：router を呼び出し以外の形で使う書き方の確かめを外す', STATIC, [["add(`router: ${body.slice(m.index, m.index + 30)}`);", 'void 0;']], { by: ['B1-S2', 'B1-S3'] }],
   ['B1-70 en：案内を「Open trip」（命令にも読める）へ戻す', EN, [["'proplus.openedTrip.other': 'Viewing trip “{name}”',", "'proplus.openedTrip.other': 'Open trip: “{name}”',"]], { by: ['B0-13'], dict: true }],
   ['B1-71 ko：終了した旅行の案内から終了の印を外す（終了の有無が伝わらない）', 'src/i18n/dict/ko.ts', [["'proplus.openedTrip.ended': '보는 중인 여행: “{name}”(종료됨)',", "'proplus.openedTrip.ended': '보는 중인 여행: “{name}”',"]], { by: ['B0-13'], dict: true }],
+  // ══ B2a：リマインダー・リストの追加・編集と添付の追加・詳細に、経路の旅行を通す ══
+  // 画面を描く試験はこの repo に無い。画面の中の式は、静的な形の検査（B2a-12〜15・既存の画面の結線の試験・proplus-screens-static の規則）が止める。核は、実行して確かめる試験（B2a-1〜11・E1・E2）が止める
+
+  // ── 状態の核：リマインダー ──
+  ['B2a-01 リマインダーの追加：旅行の行を読んでいる間（loading）を待たない', RCORE, [["    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (i.tripId === null) return { kind: 'noTrip' };", "    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (i.tripId === null) return { kind: 'noTrip' };"]], { by: ['B2a-1', 'B2a-E2'] }],
+  ['B2a-02 リマインダーの追加：見つからない旅行（missing）を状態にしない（使用中の旅行・旅行なしへ落ちる）', RCORE, [["    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (i.tripId === null) return { kind: 'noTrip' };", "    if (i.tripId === null) return { kind: 'noTrip' };"]], { by: ['B2a-1', 'B2a-E2'] }],
+  ['B2a-03 リマインダーの追加：旅行の確かめ（noTrip）を見つからないより先にする', RCORE, [["    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (i.tripId === null) return { kind: 'noTrip' };", "    if (i.tripId === null) return { kind: 'noTrip' };\n    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };"]], { by: ['B2a-1', 'B2a-E2'] }],
+  ['B2a-04 リマインダーの追加：旅行の確かめを、保存の結果が分からない間の案内（writeBlocked）より先にする', RCORE, [["    if (notice !== null) return { kind: 'writeBlocked', notice };\n    // 経路で開いた旅行の行を読んでいる間・見つからない旅行は、使用中の旅行が無い案内（noTrip）より先（形が違う引数は旅行なし〈null〉で来る）\n    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };", "    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (notice !== null) return { kind: 'writeBlocked', notice };"]], { by: ['B2a-1'] }],
+  ['B2a-05 リマインダーの編集：旅行の行の確かめを編集にも効かせる（見つからない旅行の項目が開けない）', RCORE, [["  const cur = i.reminders.find((r) => r.id === i.reminderId && (isLive(r) || i.deleting));\n  if (!cur) return { kind: 'notFound' };\n  const editable = canEditReminders(", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  const cur = i.reminders.find((r) => r.id === i.reminderId && (isLive(r) || i.deleting));\n  if (!cur) return { kind: 'notFound' };\n  const editable = canEditReminders("]], { by: ['B2a-4'] }],
+  ['B2a-06 リマインダーの追加：読み込み中と見つからないを取り違える', RCORE, [["    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (i.tripId === null) return { kind: 'noTrip' };", "    if (i.openedGate === 'loading') return { kind: 'tripNotFound' };\n    if (i.openedGate === 'missing') return { kind: 'loading' };\n    if (i.tripId === null) return { kind: 'noTrip' };"]], { by: ['B2a-1', 'B2a-E2'] }],
+  ['B2a-07 終了の案内：終了していない旅行に出す（判定を逆にする）', RCORE, [['  return ended !== null && ended.has(args.formTripId);', '  return ended !== null && !ended.has(args.formTripId);']], { by: ['B2a-9', 'B2a-E1'] }],
+  ['B2a-08 終了の案内：旅行の一覧が読めていない間にも出す（null を終了とみなす）', RCORE, [['  return ended !== null && ended.has(args.formTripId);', '  return ended === null || ended.has(args.formTripId);']], { by: ['B2a-9', 'B2a-E1'] }],
+  ['B2a-09 終了の案内：5-A の集合（endedTripIdsOf）を使わず、一覧の先頭の旅行だけを見る', RCORE, [['  const ended = endedTripIdsOf(args.names);\n  return ended !== null && ended.has(args.formTripId);', '  return args.names.status === \'ready\' && args.names.trips[0]?.ended === true;']], { by: ['B2a-9'] }],
+
+  // ── 状態の核：リスト ──
+  ['B2a-10 リストの追加：日常の買い物にも旅行の行の確かめを効かせる（旅行に属さないのに止まる）', LCORE, [["  if (effectiveScope(i.list, i.scope) !== 'daily') {\n    if (i.openedGate === 'loading')", "  if (true) {\n    if (i.openedGate === 'loading')"]], { by: ['B2a-2', 'B2a-7'] }],
+  ['B2a-11 リストの追加：見つからない旅行を状態にしない', LCORE, [["    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  }\n  const target = resolveListTrip", "  }\n  const target = resolveListTrip"]], { by: ['B2a-2', 'B2a-7'] }],
+  ['B2a-12 リストの追加：旅行の行を読んでいる間を待たない', LCORE, [["    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  }\n  const target", "    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  }\n  const target"]], { by: ['B2a-2', 'B2a-7'] }],
+  ['B2a-13 リストの戻り先：経路の旅行を足さない（直接開いて保存すると使用中の旅行の一覧へ移る）', LCORE, [['  const trip = routeTripParams(args.route ?? ROUTE_TRIP_NONE);', '  const trip = routeTripParams(ROUTE_TRIP_NONE);']], { by: ['B2a-8'] }],
+  ['B2a-14 リストの戻り先：項目が見つかった時だけ経路の旅行を足さない', LCORE, [["scope: cur.tripId === null ? 'daily' : 'trip', ...trip } };", "scope: cur.tripId === null ? 'daily' : 'trip' } };"]], { by: ['B2a-8'] }],
+  ['B2a-15 リストの戻り先：経路が無い時にも tripId の欄を足す（今までの戻り先と変わる）', LCORE, [['  const trip = routeTripParams(args.route ?? ROUTE_TRIP_NONE);', "  const trip = routeTripParams(args.route ?? ROUTE_TRIP_NONE) ?? { tripId: '' };"]], { by: ['B2a-5', 'B2a-8'] }],
+  ['B2a-16 リストの編集：旅行の行の確かめを編集（id で開く）にも効かせる（見つからない旅行の項目が開けない）', LCORE, [["    const cur = i.items.find((it) => it.id === i.itemId && (isLive(it) || i.deleting));\n    if (!cur) return { kind: 'notFound' };", "    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n    const cur = i.items.find((it) => it.id === i.itemId && (isLive(it) || i.deleting));\n    if (!cur) return { kind: 'notFound' };"]], { by: ['B2a-4'] }],
+
+  // ── 状態の核：添付 ──
+  ['B2a-17 添付の追加：旅行の行を読んでいる間を待たない', ACORE, [["    if (openedGate === 'loading') return { kind: 'loading' };\n", '']], { by: ['B2a-3', 'B2a-6'] }],
+  ['B2a-18 添付の追加：見つからない旅行を状態にしない', ACORE, [["    if (openedGate === 'missing') return { kind: 'tripNotFound' };\n", '']], { by: ['B2a-3', 'B2a-6'] }],
+  ['B2a-19 添付の追加：旅行の確かめ（noTrip）を見つからないより先にする', ACORE, [["    if (openedGate === 'loading') return { kind: 'loading' };\n    if (openedGate === 'missing') return { kind: 'tripNotFound' };\n    if (i.tripId === null) return { kind: 'noTrip' };", "    if (i.tripId === null) return { kind: 'noTrip' };\n    if (openedGate === 'loading') return { kind: 'loading' };\n    if (openedGate === 'missing') return { kind: 'tripNotFound' };"]], { by: ['B2a-3', 'B2a-6'] }],
+  ['B2a-20 添付の詳細：旅行の行の確かめを詳細にも効かせる（見つからない旅行の添付が開けない）', ACORE, [["  const editable = canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);\n  const cur = i.attachments.find", "  if (openedGate === 'missing') return { kind: 'tripNotFound' };\n  const editable = canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);\n  const cur = i.attachments.find"]], { by: ['B2a-4', 'B2a-15'] }],
+
+  // ── リマインダーの追加・編集の画面 ──
+  ['B2a-21 リマインダー：経路の引数を読まない（引数なしと同じ）', REDIT, [['const route = parseRouteTripId(tripParam);', 'const route = parseRouteTripId(undefined);']], { by: ['B2a-12', '静的：編集の結線'] }],
+  ['B2a-22 リマインダー：保存先を使用中の旅行にする', REDIT, [['const openedTripId = settledPin.tripId;', 'const openedTripId = activeTripId;']], { by: ['B2a-12', '誤った書き方を実際の画面（メモ', '静的：編集の結線'] }],
+  ['B2a-23 リマインダー：保存先を、最初に覚えた値（pin）に固定する（経路の引数が変わっても旧い保存先のまま）', REDIT, [['const openedTripId = settledPin.tripId;', 'const openedTripId = pin.tripId;']], { by: ['B2a-12', '誤った書き方を実際の画面（メモ'] }],
+  ['B2a-24 リマインダー：固定を今の経路の引数に合わせない', REDIT, [['const settledPin = settleOpenedPin(pin, activeTripId, route);', 'const settledPin = pin;']], { by: ['B2a-12', '誤った書き方を実際の画面（メモ'] }],
+  ['B2a-25 リマインダー：戻り先から経路の旅行を外す', REDIT, [["useApplyFlow({ fallback: { pathname: '/proplus/reminders', params: routeTripParams(route) } })", "useApplyFlow({ fallback: '/proplus/reminders' })"]], { by: ['B2a-12', '静的：編集の結線', '正しい書き方は止めない'] }],
+  ['B2a-26 リマインダー：戻り先の旅行を使用中の旅行にする', REDIT, [["params: routeTripParams(route) } })", "params: { tripId: String(activeTripId) } } })"]], { by: ['B2a-12', '静的：編集の結線', '正しい書き方は止めない'] }],
+  ['B2a-27 リマインダー：旅行の行の読み込みを状態の決めへ渡さない', REDIT, [['tripId: openedTripId, openedGate: opened.gate, reminderId: id ?? null', 'tripId: openedTripId, reminderId: id ?? null']], { by: ['B2a-12'] }],
+  ['B2a-28 リマインダー：見つからない旅行の案内を別の文にする', REDIT, [["<Notice tone=\"danger\">{t('proplus.openedTrip.notFound')}</Notice>", "<Notice tone=\"danger\">{t('proplus.openedTrip.other')}</Notice>"]], { by: ['B2a-12'] }],
+  ['B2a-29 リマインダー：フォームの key から経路の引数の鍵を外す（未保存の下書きを別の旅行へ持ち越す）', REDIT, [["key={`${id ?? 'new'}:${settledPin.key}`}", "key={id ?? 'new'}"]], { by: ['B2a-12', '誤った書き方を実際の画面（メモ'] }],
+  ['B2a-30 リマインダー：終了の案内を逆にする（終了していない旅行に出す）', REDIT, [["{tripEnded && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}", "{!tripEnded && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}"]], { by: ['B2a-12'] }],
+  ['B2a-31 リマインダー：終了の案内を使用中の旅行で決める（開いている旅行でなく）', REDIT, [['reminderTripEnded({ formTripId: tripId, names })', 'reminderTripEnded({ formTripId: activeTrip?.id ?? 0, names })']], { by: ['B2a-12'] }],
+  ['B2a-32 リマインダー：終了の案内を画面で作る（core の関数を通さない）', REDIT, [['reminderTripEnded({ formTripId: tripId, names })', 'names.trips.some((x) => x.id === tripId && x.ended)']], { by: ['B2a-12'] }],
+  ['B2a-33 リマインダー：保存の時の旅行の確かめを使用中の旅行にする', REDIT, [["requireTripId: mode === 'create' ? tripId : null", "requireTripId: mode === 'create' ? (activeTrip?.id ?? null) : null"]], { by: ['B2a-12', '静的：編集の結線'] }],
+  ['B2a-34 リマインダー：経路の案内を編集の画面にも出す', REDIT, [["const openedBanner = mode === 'create' ? openedTripBannerMessage(banner) : null;", 'const openedBanner = openedTripBannerMessage(banner);']], { by: ['B2a-12'] }],
+
+  // ── リストの追加・編集の画面 ──
+  ['B2a-35 リスト：保存先を使用中の旅行にする', LEDIT, [['const openedTripId = settledPin.tripId;', 'const openedTripId = activeTripId;']], { by: ['B2a-13', '誤った書き方を実際の画面（メモ', '静的：リストの画面は状態'] }],
+  ['B2a-36 リスト：戻り先へ経路の旅行（route）を渡さない', LEDIT, [['items: data.listItems, route })', 'items: data.listItems })']], { by: ['B2a-13', '正しい書き方は止めない', '誤った書き方を実際の画面（メモ'] }],
+  ['B2a-37 リスト：戻り先へ使用中の旅行を渡す', LEDIT, [['items: data.listItems, route })', 'items: data.listItems, route: { kind: \'id\', id: activeTripId ?? 0 } })']], { by: ['B2a-13', '正しい書き方は止めない'] }],
+  ['B2a-38 リスト：日常の買い物にも経路の案内を出す', LEDIT, [["mode === 'create' && tripId !== null ? openedTripBannerMessage(banner) : null", "mode === 'create' ? openedTripBannerMessage(banner) : null"]], { by: ['B2a-13'] }],
+  ['B2a-39 リスト：旅行の行の読み込みを状態の決めへ渡さない', LEDIT, [['tripId: openedTripId, openedGate: opened.gate,', 'tripId: openedTripId,']], { by: ['B2a-13'] }],
+  ['B2a-40 リスト：経路の引数を読まない（引数なしと同じ）', LEDIT, [['const route = parseRouteTripId(tripParam);', 'const route = parseRouteTripId(undefined);']], { by: ['B2a-13', '静的：リストの画面は状態'] }],
+  ['B2a-41 リスト：フォームの key から経路の引数の鍵を外す', LEDIT, [["key={`${id ?? 'new'}:${settledPin.key}`}", "key={id ?? 'new'}"]], { by: ['B2a-13', '誤った書き方を実際の画面（メモ'] }],
+  ['B2a-42 リスト：見つからない旅行の案内を別の文にする', LEDIT, [["<Notice tone=\"danger\">{t('proplus.openedTrip.notFound')}</Notice>", "<Notice tone=\"danger\">{t('proplus.openedTrip.other')}</Notice>"]], { by: ['B2a-13'] }],
+
+  // ── 添付の追加・詳細の画面 ──
+  ['B2a-43 添付の追加：URL の保存の時の旅行の確かめを使用中の旅行にする', AADD, [['{ leaveOnSuccess: true, requireTripId: tripId });', '{ leaveOnSuccess: true, requireTripId: useTripStore.getState().activeTrip?.id ?? null });']], { by: ['B2a-14'] }],
+  ['B2a-44 添付の追加：画像の追加へ使用中の旅行を渡す', AADD, [['imageAdd.add({ tripId, title: draft.title })', 'imageAdd.add({ tripId: useTripStore.getState().activeTrip?.id ?? tripId, title: draft.title })']], { by: ['B2a-14'] }],
+  ['B2a-45 添付の追加：画像の追加の戻り先から経路の旅行を外す', AADD, [["useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } })", "useAttachmentImageAdd({ fallback: '/proplus/attachments' })"]], { by: ['B2a-14', '正しい書き方は止めない', 'W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-46 添付の追加：URL の追加の戻り先から経路の旅行を外す', AADD, [["const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", "const flow = useApplyFlow({ fallback: '/proplus/attachments' });"]], { by: ['B2a-14', '正しい書き方は止めない', 'W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-47 添付の追加：経路の引数を読まない（引数なしと同じ）', AADD, [['const route = parseRouteTripId(tripParam);', 'const route = parseRouteTripId(undefined);']], { by: ['B2a-14'] }],
+  ['B2a-48 添付の追加：旅行の行の読み込みを状態の決めへ渡さない', AADD, [['tripId: openedTripId, openedGate: opened.gate, attachmentId: null', 'tripId: openedTripId, attachmentId: null']], { by: ['B2a-14', 'W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-49 添付の追加：フォームへ状態の決めが返した旅行でなく使用中の旅行を渡す', AADD, [['tripId={state.tripId} banner={opened.banner}', 'tripId={activeTripId} banner={opened.banner}']], { by: ['B2a-14', 'W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-50 添付の追加：フォームの key から経路の引数の鍵を外す', AADD, [["key={`${mode ?? 'image'}:${settledPin.key}`}", "key={mode ?? 'image'}"]], { by: ['B2a-14', 'W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-51 添付の追加：経路の案内を出さない', AADD, [['        {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}\n', '']], { by: ['B2a-14'] }],
+  ['B2a-52 添付の詳細：削除の後の戻り先から経路の旅行を外す', ADET, [["useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } })", "useApplyFlow({ fallback: '/proplus/attachments' })"]], { by: ['B2a-15', '正しい書き方は止めない', 'W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-53 添付の詳細：削除の後の戻り先を使用中の旅行にする', ADET, [["params: routeTripParams(route) } })", "params: { tripId: String(activeTripId) } } })"]], { by: ['B2a-15', '正しい書き方は止めない', 'W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-54 添付の詳細：経路の引数を読まない（引数なしと同じ）', ADET, [['const route = parseRouteTripId(tripParam);', 'const route = parseRouteTripId(undefined);']], { by: ['B2a-15'] }],
+  ['B2a-55 添付の詳細：部品の key から経路の引数の鍵を外す', ADET, [['key={`${state.attachment.id}:${settledPin.key}`}', 'key={state.attachment.id}']], { by: ['B2a-15', 'W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-56 添付の詳細：旅行の行を読んで見つからない旅行で止める（詳細は添付自身の旅行で開く）', ADET, [["import { initialOpenedPin, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin } from '@/lib/proplus/opened-trip-core';", "import { initialOpenedPin, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin } from '@/lib/proplus/opened-trip-core';\nimport { useOpenedTrip } from '@/hooks/use-opened-trip';"], ['  const route = parseRouteTripId(tripParam);\n', '  const route = parseRouteTripId(tripParam);\n  const loadedTrip = useOpenedTrip(route);\n']], { by: ['B2a-15'] }],
+  ['B2a-57 画像の追加の hook：保存の時の旅行の確かめを外す（開いている旅行が保存の時にあるか見ない）', IMGHOOK, [['{ leaveOnSuccess: true, requireTripId: req.tripId },', '{ leaveOnSuccess: true, requireTripId: null },']], { by: ['hook の固定：結ぶだけの hook', 'B2a-14'] }],
+
+  // ── 静的な規則そのもの（空振りしていないか） ──
+  ['B2a-60 tripPin：戻り先の確かめを `useApplyFlow` だけに限る（画像の追加の戻り先が見張られない）', STATIC, [["for (const hook of ['useApplyFlow', 'useAttachmentImageAdd']) {", "for (const hook of ['useApplyFlow']) {"]], { by: ['W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-61 tripPin：戻り先の確かめを、`listEditFallback({ …, route })` の形だけにする（`{ pathname, params }` の形を認めない）', STATIC, [["(?:\\{\\s*pathname\\s*:\\s*'[^']+'\\s*,\\s*params\\s*:\\s*routeTripParams\\(\\s*route\\s*\\)\\s*,?\\s*\\}|listEditFallback\\(", "(?:listEditFallback\\("]], { by: ['正しい書き方は止めない'] }],
+  ['B2a-62 tripPin：戻り先の確かめを、`route` を渡す条件なしにする（`listEditFallback({ … })` の route が無くても通る）', STATIC, [["listEditFallback\\(\\s*\\{(?:[^{}]*,)?\\s*route\\s*(?:,[^{}]*)?\\}\\s*\\)", "listEditFallback\\(\\s*\\{[^{}]*\\}\\s*\\)"]], { by: ['誤った書き方を実際の画面（メモ'] }],
+  ['B2a-63 リマインダー：終了の案内を追加の時だけにする（D7：編集にも出す。経路の無い利用で、終了した旅行のリマインダーを id で開いた時の案内が消える）', REDIT, [["{tripEnded && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}", "{tripEnded && mode === 'create' && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}"]], { by: ['B2a-16'] }],
+  ['B2a-64 許可リスト：リマインダーの編集を、経路で旅行を開く画面の表から外す', STATIC, [["  'src/app/proplus/reminders-edit.tsx',\n  'src/app/proplus/lists-edit.tsx',\n  'src/app/proplus/attachments-add.tsx',", "  'src/app/proplus/lists-edit.tsx',\n  'src/app/proplus/attachments-add.tsx',"]], { by: ['B1-S4'] }],
+  ['B2a-65 許可リスト：リストの編集が使用中の旅行の store の書き込み（setActiveTrip）を取り出せる', STATIC, [["    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],\n    '@/lib/proplus/proplus-v2-core': ['ListKind', 'PackingPhase'],\n    '@/stores/trip-store': ['useTripStore'],", "    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],\n    '@/lib/proplus/proplus-v2-core': ['ListKind', 'PackingPhase'],\n    '@/stores/trip-store': ['useTripStore', 'setActiveTrip'],"]], { by: ['B1-S4'] }],
+
+  // ── 辞書（終了した旅行のリマインダーの案内） ──
+  ['B2a-70 ja：終了の案内から「鳴りません」を外す（終了しているとだけ言う）', JA, [["'proplus.reminders.edit.tripEnded': 'この旅行は終了しているので、リマインダーは鳴りません。',", "'proplus.reminders.edit.tripEnded': 'この旅行は終了しています。',"]], { by: ['B2a-11'], dict: true }],
+  ['B2a-71 en：終了の案内へ差し込みの欄（{name}）を足す（画面は何も渡さないので、生の欄が出る）', EN, [["'proplus.reminders.edit.tripEnded': 'This trip has ended, so its reminders do not sound.',", "'proplus.reminders.edit.tripEnded': 'The trip {name} has ended, so its reminders do not sound.',"]], { by: ['B2a-11'], dict: true }],
+  ['B2a-72 zh-Hans：終了の案内の項目を消す（13 言語がそろわない）', 'src/i18n/dict/zh-Hans.ts', [["  'proplus.reminders.edit.tripEnded': '", "  'proplus.reminders.edit.tripEndedX': '"]], { by: ['B2a-11'], dict: true }],
 ];
 
 /** `by` の id（5-B の試験は題の先頭に `B0-4`・`B1-S2` のような id を付けた）か、既存の試験の題の先頭の文字列か。5-B の id は、後ろが空白か「：」の時だけ一致（`B0-1` が `B0-15` に当たらない） */
-const isBId = (id) => /^B[01]-S?\d+$/.test(id);
+const isBId = (id) => /^B(?:[01]|2a)-[SE]?\d+$/.test(id);
 
 /** `by` が、いずれかの試験ファイルの `test('…` の先頭にあるか（`--check`） */
 function testTitleExists(id) {
@@ -315,9 +413,9 @@ if (process.argv.includes('--check')) {
       console.log(`BROKEN ${i + 1} 「${label}」：番号 ${id} が重なっている`);
     }
     ids.add(id);
-    if (!/^B[01]-\d+$/.test(id)) {
+    if (!/^B(?:[01]|2a)-\d+$/.test(id)) {
       bad += 1;
-      console.log(`BROKEN ${i + 1} 「${label}」：番号が B0-/B1- で始まらない`);
+      console.log(`BROKEN ${i + 1} 「${label}」：番号が B0-/B1-/B2a- で始まらない`);
     }
     if (!existsSync(join(ROOT, file))) {
       bad += 1;

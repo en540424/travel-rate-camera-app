@@ -1470,6 +1470,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.reminders.field.enabled': 'Ativado',
   'proplus.reminders.edit.otherTrip': 'Este lembrete pertence à viagem “{name}”.',
   'proplus.reminders.edit.otherTripUnknown': 'Este lembrete pertence a uma viagem diferente da que está em uso.',
+  'proplus.reminders.edit.tripEnded': 'Esta viagem está encerrada, por isso os lembretes não tocam.',
   'proplus.reminders.edit.targetGone': 'O evento ou item escolhido não foi encontrado. Não é possível salvar até escolher de novo.',
   'proplus.reminders.edit.noEvents': 'Não há nenhum evento antes do qual definir um lembrete (eventos de dia inteiro não podem ser escolhidos). Use data e hora, ou adicione um evento com horário.',
   'proplus.reminders.edit.allDayExisting': 'Um lembrete definido antes de um evento de dia inteiro não pode ser salvo só com a alteração do nome. Mude para “Data e hora” ou escolha de novo um evento com horário.',

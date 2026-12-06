@@ -6,6 +6,9 @@
  * - 見るだけ（`read_only`）：入力欄を出さず、題名・内容・メモを**選んでコピーできる文字**として出す。保存・削除は出さない
  * - 削除を保存している間は、項目が一度「無い」状態になる。フォームを畳まず（`deleting`）、失敗した時に理由を出す
  * - 追加は、**開いた時の旅行**へ保存する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。別の旅行の項目を開いた時は、その旅行の名前を出す
+ * - H-X25 5-B：経路の引数 `tripId` があれば、旅行ごとのリストの追加はその旅行（終了した旅行でもよい。使用中の旅行・「終了」は変えない）。形が違う・消えた旅行は「旅行が見つかりません」
+ *   （使用中の旅行へ落とさない）。使用中と違う旅行へ追加する時は、上に「旅行『…』を開いています」。旅行の行は読むだけ（`useOpenedTrip`）。
+ *   日常の買い物（旅行に属さない）は、経路の旅行に依らず今まで通り開ける（案内も出さない）
  */
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -21,6 +24,7 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { PACKING_CATEGORIES, PROPLUS_LIMITS } from '@/config/proplus-limits';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
+import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { buildRemoveListOp, buildSaveListOp } from '@/lib/proplus/lists-ops-core';
@@ -30,8 +34,9 @@ import {
   placeChoices, resolveListEdit, rowPartTexts, selectedPlaceChoice,
   type ListActions, type ListDraft, type ListsWriteNotice,
 } from '@/lib/proplus/lists-screen-core';
-import { pinOpenedTripId } from '@/lib/proplus/notes-screen-core';
-import { ROUTE_TRIP_NONE } from '@/lib/proplus/opened-trip-core';
+import {
+  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
+} from '@/lib/proplus/opened-trip-core';
 import type { ListKind, PackingPhase } from '@/lib/proplus/proplus-v2-core';
 import { useTripStore } from '@/stores/trip-store';
 import { spacing } from '@/theme/tokens';
@@ -43,21 +48,26 @@ const PHASES: readonly PackingPhase[] = ['before_departure', 'before_return'];
 export default function ListEditScreen() {
   const t = useT();
   const access = useProPlusAccess();
-  const { id, kind, scope } = useLocalSearchParams<{ id?: string; kind?: string; scope?: string }>();
+  const { id, kind, scope, tripId: tripParam } = useLocalSearchParams<{ id?: string; kind?: string; scope?: string; tripId?: string | string[] }>();
   const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
-  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行
-  // 経路の引数 tripId（H-X25 5-B）は、この画面ではまだ読まない（none＝今まで通り、開いた時の使用中の旅行に固定する）。形は notes-edit.tsx と同じ
-  const route = ROUTE_TRIP_NONE;
-  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));
-  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);
-  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);
+  // 経路の引数 tripId（H-X25 5-B）：追加の旅行はその旅行が先。形が違えば旅行なし（使用中の旅行へ落とさない）。旅行の行は読むだけ
+  const route = parseRouteTripId(tripParam);
+  const loadedTrip = useOpenedTrip(route);
+  const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
+  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行。
+  // 固定は経路の引数と組で持ち（`OpenedPin`）、開いたままで経路の引数が変わったら固定を捨てて作り直す（`settleOpenedPin`。案内・題は旅行B・保存先は最初の旅行A、にならない）。
+  // 保存先 `openedTripId` は、毎回この描画の経路の引数から得た値。フォームの `key` にも同じ鍵を使い、未保存の下書きも捨てる。形は notes-edit.tsx と同じ
+  const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));
+  const settledPin = settleOpenedPin(pin, activeTripId, route);
+  if (settledPin !== pin) setPin(settledPin);
+  const openedTripId = settledPin.tripId;
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間は項目が一度「無い」状態になるが、
-  // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す
-  const flow = useApplyFlow({ fallback: listEditFallback({ itemId: id ?? null, kind: parseListKind(kind), scope: parseListScope(scope), items: data.listItems }) });
+  // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す。戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる（`listEditFallback` の `route`）
+  const flow = useApplyFlow({ fallback: listEditFallback({ itemId: id ?? null, kind: parseListKind(kind), scope: parseListScope(scope), items: data.listItems, route }) });
   const state = resolveListEdit({
-    access, loadStatus, deleteIncomplete, saveUnknown, list: parseListKind(kind), scope: parseListScope(scope), tripId: openedTripId,
+    access, loadStatus, deleteIncomplete, saveUnknown, list: parseListKind(kind), scope: parseListScope(scope), tripId: openedTripId, openedGate: opened.gate,
     itemId: id ?? null, items: data.listItems, deleting: flow.deleting,
   });
 
@@ -84,6 +94,13 @@ export default function ListEditScreen() {
           <NoTripGuide messageKey={noTripMessageKey(true)} />
         </View>
       );
+    case 'tripNotFound':
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>
+        </ScrollView>
+      );
     case 'notFound':
       return (
         <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
@@ -94,7 +111,7 @@ export default function ListEditScreen() {
     case 'form':
       return (
         <ListEditForm
-          key={id ?? 'new'}
+          key={`${id ?? 'new'}:${settledPin.key}`}
           itemId={id ?? null}
           mode={state.mode}
           list={state.list}
@@ -103,6 +120,7 @@ export default function ListEditScreen() {
           editable={state.editable}
           actions={state.actions}
           notice={state.notice}
+          banner={opened.banner}
           flow={flow}
         />
       );
@@ -119,10 +137,12 @@ type FormProps = {
   editable: boolean;
   actions: ListActions;
   notice: ListsWriteNotice | null;
+  /** 経路で開いた旅行の案内（旅行ごとのリストの追加の時だけ出す。編集は、その項目自身の旅行の案内〈`listOtherTripNotice`〉） */
+  banner: OpenedTripBanner;
   flow: ApplyFlow;
 };
 
-function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, actions, notice, flow }: FormProps) {
+function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, actions, notice, banner, flow }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
@@ -140,6 +160,8 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
 
   // 別の旅行の項目を開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
   const otherTrip = listOtherTripNotice({ formTripId: tripId, activeTripId, trips: useAllTripNames(tripId !== null && tripId !== activeTripId).trips });
+  // 経路で旅行を開いた追加の画面は、上の案内（「旅行『…』を開いています」）を出す。日常の買い物（旅行を持たない）には出さない。同じ内容の他の旅行の案内は二重に出さない
+  const openedBanner = mode === 'create' && tripId !== null ? openedTripBannerMessage(banner) : null;
 
   function save() {
     if (!controls.saveEnabled) return;
@@ -173,7 +195,8 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
         keyboardDismissMode="interactive">
         <AccessNotice access={access} />
         {notice !== null && <Notice tone="danger">{t(LISTS_WRITE_NOTICE_KEYS[notice])}</Notice>}
-        {otherTrip !== null && (
+        {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
+        {otherTrip !== null && openedBanner === null && (
           <Notice>{otherTrip.name !== null ? t('proplus.lists.edit.otherTrip', { name: otherTrip.name }) : t('proplus.lists.edit.otherTripUnknown')}</Notice>
         )}
         {controls.asText ? (

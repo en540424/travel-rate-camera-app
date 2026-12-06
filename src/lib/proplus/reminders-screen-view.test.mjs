@@ -1037,13 +1037,16 @@ test('静的：編集の結線（保存・削除の入口は2つ・固定した�
   const edit = code('src/app/proplus/reminders-edit.tsx');
   assert.match(edit, /resolveReminderEdit\(\{[^}]*\breminders: data\.reminders, deleting: flow\.deleting,\s*\}\)/, 'deleting は flow の値');
   assert.match(edit, /tripId: openedTripId/);
-  // H-X25 5-B：固定の関数に経路の旅行（route。この画面は none）を渡す形になった
-  assert.match(edit, /pinOpenedTripId\(openedTripId, activeTripId, route\)/);
+  // H-X25 5-B（B2a）：この画面は経路の引数 tripId を読む形（`settleOpenedPin`。固定は経路の引数と組）になった。旧い期待（`pinOpenedTripId(openedTripId, activeTripId, route)`・route は none）は、
+  // 固定し直しの形が変わったので、新しい形（保存先は今の描画の固定 `settledPin.tripId`）へ直した。意味は同じ：追加は開いた時の旅行へ保存する（経路の旅行が先）
+  assert.match(edit, /const route = parseRouteTripId\(tripParam\);/);
+  assert.match(edit, /const openedTripId = settledPin\.tripId;/);
   assert.match(edit, /flow\.run\(buildSaveReminderOp\(\{ reminderId, tripId, draft \}\), \{ leaveOnSuccess: true, requireTripId: mode === 'create' \? tripId : null \}\)/);
   assert.match(edit, /flow\.run\(buildRemoveReminderOp\(reminderId\), \{ leaveOnSuccess: true, intent: 'delete' \}\)/);
   assert.match(edit, /if \(!controls\.saveEnabled\) return;/);
   assert.match(edit, /applyReminderDraftPatch\(d, patch, controls\.fieldsEditable\)/);
-  assert.match(edit, /useApplyFlow\(\{ fallback: '\/proplus\/reminders' \}\)/);
+  // 戻り先も経路の旅行を持つ（B2a：一覧を経ずに直接開いて保存しても、開いている旅行の一覧へ移る）。経路が無ければ params は無い（今まで通り `/proplus/reminders`）
+  assert.match(edit, /useApplyFlow\(\{ fallback: \{ pathname: '\/proplus\/reminders', params: routeTripParams\(route\) \} \}\)/);
   assert.match(edit, /Alert\.alert\(/);
   assert.equal((edit.match(/<ThemedText selectable/g) ?? []).length, 2, '見るだけ：題名と内容は選んでコピーできる文字');
   assert.equal(/\[busy, setBusy\]/.test(edit), false, '二重の押下は useApplyFlow の門');
@@ -1075,8 +1078,9 @@ test('静的：発注者の追加の規則 1〜7 を、このリマインダー�
   // 規則5：フォームへ渡す旅行は開いた時に固定した値だけ。activeTripId を直接渡さない
   assert.match(edit, /<ReminderEditForm[\s\S]*?tripId=\{state\.tripId\}/);
   assert.equal(/<ReminderEditForm[^>]*activeTrip/.test(edit), false);
-  // H-X25 5-B：初期値は `useState(() => pinOpenedTripId(null, activeTripId, route))`（route は none の間、使用中の旅行と同じ値になる）
-  assert.match(edit, /const \[openedTripId, setOpenedTripId\] = useState<number \| null>\(\(\) => pinOpenedTripId\(null, activeTripId, route\)\)/);
+  // H-X25 5-B（B2a）：初期値は `useState<OpenedPin>(() => initialOpenedPin(activeTripId, route))`（route が none の間、使用中の旅行と同じ値になる：核の試験が固定している）。
+  // 旧い期待（`useState(() => pinOpenedTripId(null, activeTripId, route))`）は、固定を経路の引数と組で持つ形に変わったので直した
+  assert.match(edit, /const \[pin, setPin\] = useState<OpenedPin>\(\(\) => initialOpenedPin\(activeTripId, route\)\)/);
   assert.equal(/tripId: activeTripId|tripId=\{activeTripId\}|tripId: activeTrip/.test(edit), false);
   // 規則6：この検査のソースの読み込みは \r\n を \n にそろえる（read）
   assert.equal(/\r/.test(edit), false);

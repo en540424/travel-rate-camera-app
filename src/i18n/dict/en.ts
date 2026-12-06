@@ -1473,6 +1473,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.reminders.field.enabled': 'Enabled',
   'proplus.reminders.edit.otherTrip': 'This reminder belongs to the trip "{name}".',
   'proplus.reminders.edit.otherTripUnknown': 'This reminder belongs to a different trip from the one in use.',
+  'proplus.reminders.edit.tripEnded': 'This trip has ended, so its reminders do not sound.',
   'proplus.reminders.edit.targetGone': 'The event or item you chose cannot be found. You cannot save until you choose again.',
   'proplus.reminders.edit.noEvents': 'There is no event to set a reminder before (all-day events cannot be chosen). Use a date and time, or add an event with a time.',
   'proplus.reminders.edit.allDayExisting': 'A reminder set before an all-day event cannot be saved just by editing its name. Change it to “Date and time”, or choose an event with a time again.',

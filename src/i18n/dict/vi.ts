@@ -1472,6 +1472,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.reminders.field.enabled': 'Bật',
   'proplus.reminders.edit.otherTrip': 'Lời nhắc này thuộc chuyến đi "{name}".',
   'proplus.reminders.edit.otherTripUnknown': 'Lời nhắc này thuộc một chuyến đi khác với chuyến đi đang dùng.',
+  'proplus.reminders.edit.tripEnded': 'Chuyến đi này đã kết thúc nên lời nhắc không kêu.',
   'proplus.reminders.edit.targetGone': 'Không tìm thấy sự kiện hoặc mục đã chọn. Không thể lưu cho đến khi chọn lại.',
   'proplus.reminders.edit.noEvents': 'Không có sự kiện nào để đặt lời nhắc trước (không chọn được sự kiện cả ngày). Hãy dùng ngày và giờ, hoặc thêm một sự kiện có giờ.',
   'proplus.reminders.edit.allDayExisting': 'Lời nhắc đặt trước sự kiện cả ngày không thể lưu nếu chỉ sửa tên. Hãy đổi sang “Ngày và giờ”, hoặc chọn lại một sự kiện có giờ.',
