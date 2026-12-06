@@ -1,7 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Usa a câmera para ler etiquetas de preço e cardápios, converter os preços para a sua moeda, traduzir textos e fotografar produtos.",
-    "NSPhotoLibraryUsageDescription": "Usa imagens da sua biblioteca de fotos para associá-las a candidatos de compra e registros, e para traduzir o texto das fotos.",
+    "NSPhotoLibraryUsageDescription": "Usa imagens escolhidas na sua biblioteca de fotos para adicioná-las como foto de um registro ou como anexo de uma viagem, e para traduzir o texto das fotos.",
     "NSMicrophoneUsageDescription": "Usa o microfone para a entrada de voz, para que o que você disser possa ser traduzido.",
     "NSSpeechRecognitionUsageDescription": "Usa o reconhecimento de fala para converter o que você disser em texto e traduzi-lo.",
     "NSLocationWhenInUseUsageDescription": "Usa sua localização no mapa de compras para mostrar a distância até os locais salvos e registrar onde você comprou.",

@@ -49,6 +49,16 @@ const LANGUAGE_NAME_KEYS: Record<string, MessageKey> = {
   tr: 'language.name.tr',
   uk: 'language.name.uk',
   vi: 'language.name.vi',
+  // GX-09 U5 の残り：追加の通貨の旅行で現地の言語になる9コード（H-X30 案A・Human 承認 2026-12-05。辞書の名前は13言語にある）
+  cs: 'language.name.cs',
+  da: 'language.name.da',
+  he: 'language.name.he',
+  hu: 'language.name.hu',
+  ms: 'language.name.ms',
+  nb: 'language.name.nb',
+  sv: 'language.name.sv',
+  fil: 'language.name.fil',
+  af: 'language.name.af',
 };
 
 /** 辞書キーを持つ（＝名前を翻訳できる）コードの一覧（テスト用） */

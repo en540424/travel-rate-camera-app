@@ -5,7 +5,9 @@
  * 違いは、`apply` の代わりに画像を選んで `addAttachmentFile` を呼ぶこと）。この hook の本文は `hook-frozen-bodies.mjs` と文ごとに比べて固定している
  * （直す時は `node src/lib/proplus/hook-freeze.mjs` の出力を見て期待値も直す）。
  *
- * 画像は**縮めずそのまま**（`quality: 1`・編集なし・1枚）選ぶ。iOS の写真の選択は、写真へのアクセスの許可を求めない（アプリの `app.json` は変えない）。
+ * 画像は**縮めずそのまま**（`quality: 1`・編集なし・1枚）選ぶ。iOS の写真の選択は PHPicker で、写真へのアクセスの許可を求めない見込み（実機では未確認＝TEST_CHECKLIST #149 確認⑧）。
+ * ただし Info.plist には写真の文（`NSPhotoLibraryUsageDescription`）が要る（App Store の静的な確認）ので、`app.json` の `photosPermission` と
+ * `locales/ios/*.json` の写真の文は、この用途（旅行の添付）も言う（GX-17p 中②。`scripts/i18n/permission-uses-core.mjs` の用途の表が、この hook の行を固定している）。
  * 選んだ画像のファイル名・URI・中身をログへ出さない。
  */
 import { launchImageLibraryAsync, type ImagePickerOptions } from 'expo-image-picker';

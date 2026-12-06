@@ -85,8 +85,8 @@ const CJK = /[぀-ヿ㐀-鿿]/;
 
 // ─── 言語名 ─────────────────────────────────────────────────────────────────────
 
-test('言語名：知っているコードは前の一覧と同じ（過不足なし）', () => {
-  deepEqual([...KNOWN_LANGUAGE_CODES].sort(), [...OLD_CODES].sort());
+test('言語名：知っているコードは前の一覧＋GX-09 U5 の9コードと同じ（過不足なし。9コードは H-X30 の承認で登録）', () => {
+  deepEqual([...KNOWN_LANGUAGE_CODES].sort(), [...OLD_CODES, ...Object.keys(NEW_NAME_CODES_JA)].sort());
 });
 
 test('言語名：ja の名前は全てのコードで前の値と1文字も違わない・未知コードはコードのまま', () => {
@@ -346,9 +346,8 @@ test('言語名（U5）：現地の言語として表に出る全言語（CURREN
   for (const code of OLD_CODES) equal(getLanguageDisplayName(code, T.ja), OLD_LANGUAGE_NAMES_JA[code], code);
 });
 
-// 登録（`src/config/translation-language-names.ts` の LANGUAGE_NAME_KEYS への9行）は、`src/config` を触らない指示のため未実施
-// （設計書 §5 の U5 は登録を含む。実施する時は、この試験の todo を外し、上の「知っているコードは前の一覧と同じ」の期待に9コードを足す）
-test('言語名（U5）：名前の無かった9コードが KNOWN_LANGUAGE_CODES に登録され、getLanguageDisplayName で表示言語の名前になる', { todo: 'src/config/translation-language-names.ts への登録は Human の許可待ち' }, () => {
+// 登録（`src/config/translation-language-names.ts` の LANGUAGE_NAME_KEYS への9行）は H-X30 案A（Human 承認 2026-12-05）で行った
+test('言語名（U5）：名前の無かった9コードが KNOWN_LANGUAGE_CODES に登録され、getLanguageDisplayName で表示言語の名前になる', () => {
   for (const code of Object.keys(NEW_NAME_CODES_JA)) {
     ok(KNOWN_LANGUAGE_CODES.includes(code), code);
     for (const lang of APP_LANGUAGES) equal(getLanguageDisplayName(code, T[lang]), DICTIONARIES[lang][`language.name.${code}`], `${lang} ${code}`);
