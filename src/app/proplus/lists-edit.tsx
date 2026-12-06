@@ -31,6 +31,7 @@ import {
   type ListActions, type ListDraft, type ListsWriteNotice,
 } from '@/lib/proplus/lists-screen-core';
 import { pinOpenedTripId } from '@/lib/proplus/notes-screen-core';
+import { ROUTE_TRIP_NONE } from '@/lib/proplus/opened-trip-core';
 import type { ListKind, PackingPhase } from '@/lib/proplus/proplus-v2-core';
 import { useTripStore } from '@/stores/trip-store';
 import { spacing } from '@/theme/tokens';
@@ -47,8 +48,11 @@ export default function ListEditScreen() {
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
   // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行
-  const [openedTripId, setOpenedTripId] = useState<number | null>(activeTripId);
-  if (openedTripId === null && activeTripId !== null) setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));
+  // 経路の引数 tripId（H-X25 5-B）は、この画面ではまだ読まない（none＝今まで通り、開いた時の使用中の旅行に固定する）。形は notes-edit.tsx と同じ
+  const route = ROUTE_TRIP_NONE;
+  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));
+  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);
+  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間は項目が一度「無い」状態になるが、
   // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す
   const flow = useApplyFlow({ fallback: listEditFallback({ itemId: id ?? null, kind: parseListKind(kind), scope: parseListScope(scope), items: data.listItems }) });

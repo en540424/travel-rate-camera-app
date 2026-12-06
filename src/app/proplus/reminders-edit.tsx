@@ -29,6 +29,7 @@ import { useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { pinOpenedTripId } from '@/lib/proplus/notes-screen-core';
+import { ROUTE_TRIP_NONE } from '@/lib/proplus/opened-trip-core';
 import { buildRemoveReminderOp, buildSaveReminderOp } from '@/lib/proplus/reminders-ops-core';
 import {
   allDayRelativeMessageKey, applyReminderDraftPatch, checkReminderDraft, lastEventTz, localYmd, noTripMessageKey, OFFSET_UNIT_KEYS, OFFSET_UNITS, openReminderDraft, openReminderRow,
@@ -50,8 +51,11 @@ export default function ReminderEditScreen() {
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
   // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行
-  const [openedTripId, setOpenedTripId] = useState<number | null>(activeTripId);
-  if (openedTripId === null && activeTripId !== null) setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));
+  // 経路の引数 tripId（H-X25 5-B）は、この画面ではまだ読まない（none＝今まで通り、開いた時の使用中の旅行に固定する）。形は notes-edit.tsx と同じ
+  const route = ROUTE_TRIP_NONE;
+  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));
+  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);
+  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間は一度「無い」状態になるが、
   // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す
   const flow = useApplyFlow({ fallback: '/proplus/reminders' });

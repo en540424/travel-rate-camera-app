@@ -153,7 +153,12 @@ const ALLOWED_RUN_OPTIONS = new Set(['leaveOnSuccess', 'intent', 'requireTripId'
  *   `useProPlusData()` の取り出し以外では、これらの名前を `{ a, b }` の中の省略形としてしか使わない
  * - `tripPin`：追加・写す画面（`resolveXxxEdit`・`resolveXxxCopy` を呼ぶ画面）は `pinOpenedTripId` を使い、旅行を渡す所（`tripId`・`toTripId`・`fromTripId`）に
  *   `activeTrip…` を渡さない。フォームへ渡す `tripId={…}` は `state.tripId`・`openedTripId` だけ。状態を決める関数の `tripId`・`activeTripId` は `openedTripId` だけ。
- *   `toTripId:` の値は `tripId`（フォームの旅行）だけ
+ *   `toTripId:` の値は `tripId`（フォームの旅行）だけ。H-X25 5-B：開いた旅行の持ち方は2つの形のどちらか。
+ *   ① 経路の引数を読まない画面：`const route = ROUTE_TRIP_NONE;`・初期値は `useState(() => pinOpenedTripId(null, activeTripId, route))`・固定し直す値は
+ *   `const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route)` だけ（初期値を `activeTripId` に戻す・`route` を渡さない・`setOpenedTripId` へ別の値を渡す書き方は止まる）。
+ *   ② 経路の引数を読む画面（`settleOpenedPin` を使う）：`const route = parseRouteTripId(x);`・`const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));`・
+ *   `const settledPin = settleOpenedPin(pin, activeTripId, route);`・`if (settledPin !== pin) setPin(settledPin);`・`const openedTripId = settledPin.tripId;`・
+ *   フォームの `key` に `settledPin.key`（経路の引数が変わったら、固定した旅行も未保存の下書きも捨てる。案内の旅行と保存先が食い違う描画を作らない）
  * @param {string} code コメントを除いた画面のソース
  * @returns {{ rule: string, text: string }[]}
  */
@@ -229,7 +234,28 @@ export function proplusScreenViolations(code) {
 
   // 追加・写す画面の旅行：開いた時に固定した値（pinOpenedTripId の結果）だけを渡す
   if (/\bresolve\w*(?:Edit|Copy)\s*\(/.test(body)) {
-    if (!/\bpinOpenedTripId\s*\(/.test(body)) add('tripPin', 'pinOpenedTripId is not used');
+    // H-X25 5-B：開いた旅行の持ち方は2つの形のどちらか。経路の引数を読む画面（`settleOpenedPin` を使う）は、経路の引数が変わっても保存先と案内が食い違わない形
+    const routeAware = /\bsettleOpenedPin\s*\(/.test(body);
+    if (routeAware) {
+      if (!/\bconst\s+route\s*=\s*parseRouteTripId\(\s*\w+\s*\)\s*;/.test(body)) add('tripPin', 'route is not parseRouteTripId(x)');
+      if (!/\[\s*pin\s*,\s*setPin\s*\]\s*=\s*useState<OpenedPin>\(\s*\(\)\s*=>\s*initialOpenedPin\(\s*activeTripId\s*,\s*route\s*\)\s*\)\s*;/.test(body)) add('tripPin', 'pin initial value');
+      if (!/\bconst\s+settledPin\s*=\s*settleOpenedPin\(\s*pin\s*,\s*activeTripId\s*,\s*route\s*\)\s*;/.test(body)) add('tripPin', 'settledPin');
+      if (!/\bif\s*\(\s*settledPin\s*!==\s*pin\s*\)\s*setPin\(\s*settledPin\s*\)\s*;/.test(body)) add('tripPin', 'fix-up of pin');
+      if (!/\bconst\s+openedTripId\s*=\s*settledPin\.tripId\s*;/.test(body)) add('tripPin', 'openedTripId is not settledPin.tripId');
+      for (const m of body.matchAll(/\bsetPin\s*\(\s*([^)]*)\)/g)) if (m[1].trim() !== 'settledPin') add('tripPin', m[0]);
+      for (const name of ['settleOpenedPin', 'initialOpenedPin', 'parseRouteTripId']) if ([...body.matchAll(new RegExp(`\\b${name}\\s*\\(`, 'g'))].length !== 1) add('tripPin', `${name} count`);
+      // フォームは経路の引数の鍵でも作り直す（未保存の下書きを、別の旅行へ持ち越さない）
+      if (!/\bkey=\{`[^`]*\$\{settledPin\.key\}[^`]*`\}/.test(body)) add('tripPin', 'form key does not include settledPin.key');
+      if (/\bsetOpenedTripId\b|\bpinnedTripId\b/.test(body)) add('tripPin', 'old pin shape in a route-aware screen');
+    } else {
+      // 経路の引数を読まない画面（旅行は使用中の旅行・今まで通り）：`route` は none に固定（引数を読むなら上の形にする）
+      if (!/\bpinOpenedTripId\s*\(/.test(body)) add('tripPin', 'pinOpenedTripId is not used');
+      if (!/\bconst\s+route\s*=\s*ROUTE_TRIP_NONE\s*;/.test(body)) add('tripPin', 'route is not ROUTE_TRIP_NONE');
+      if (!/\[\s*openedTripId\s*,\s*setOpenedTripId\s*\]\s*=\s*useState(?:<[^>]*>)?\(\s*\(\)\s*=>\s*pinOpenedTripId\(\s*null\s*,\s*activeTripId\s*,\s*route\s*\)\s*\)/.test(body)) add('tripPin', 'openedTripId initial value');
+      if (!/\bconst\s+pinnedTripId\s*=\s*pinOpenedTripId\(\s*openedTripId\s*,\s*activeTripId\s*,\s*route\s*\)\s*;/.test(body)) add('tripPin', 'pinnedTripId');
+      if (!/\bif\s*\(\s*openedTripId\s*===\s*null\s*&&\s*pinnedTripId\s*!==\s*null\s*\)\s*setOpenedTripId\(\s*pinnedTripId\s*\)\s*;/.test(body)) add('tripPin', 'fix-up of openedTripId');
+      for (const m of body.matchAll(/\bsetOpenedTripId\s*\(\s*([^)]*)\)/g)) if (m[1].trim() !== 'pinnedTripId') add('tripPin', m[0]);
+    }
     for (const m of body.matchAll(/\b(?:tripId|toTripId|fromTripId|formTripId)\s*:\s*([^,}\n]*)/g)) if (/activeTrip/.test(m[1])) add('tripPin', m[0]);
     for (const m of body.matchAll(/\btripId=\{([^}]*)\}/g)) if (!/^\s*(?:state\.tripId|openedTripId)\s*$/.test(m[1])) add('tripPin', m[0]);
     for (const m of body.matchAll(/\bresolve\w*(?:Edit|Copy)\s*\(/g)) {
@@ -250,6 +276,73 @@ export function proplusScreenViolations(code) {
     const last = fns[fns.length - 1];
     const between = last ? head.slice(last.index + last[0].length) : head;
     if (!/^\s*if\s*\(\s*!controls\.saveEnabled\s*\)\s*return\s*;\s*$/.test(between)) add('saveGuard', between.slice(-80));
+  }
+  return out;
+}
+
+// ─── H-X25 5-B：経路の引数 `tripId` で旅行を開く一覧の画面（listPin） ──────────────────────────────
+
+/**
+ * 経路の引数 `tripId` で旅行を開く一覧の画面（repo 相対のパス）。`listPinViolations` を全部へ当てる（B1：メモ。B3 で足す：リマインダー・添付・リスト・予定・地図）。
+ * 画面を足したら、ここへ足す（`parseRouteTripId` を外した画面が規則の外へ抜けないように、画面の側の呼び出しではなく**この表**で対象を決める）
+ */
+export const LIST_PIN_SCREENS = ['src/app/proplus/notes.tsx'];
+
+/**
+ * 経路で旅行を開く一覧の画面（コメントを除いたソース）の、**誤った書き方**を返す（空なら守れている）。`proplusScreenViolations` と一緒に使う：
+ * - 経路の引数は `const { tripId: tripParam } = useLocalSearchParams<…>();` で取り、`const route = parseRouteTripId(tripParam);` で**1回だけ**厳密に読む
+ * - 一覧に出す旅行は `const listTripId = screenTripId(route, activeTripId);`。状態を決める `resolveXxxScreen({ … })` の `tripId` は `listTripId`・`openedGate` は `opened.gate`
+ *   （使用中の旅行〈`activeTrip`〉を直接渡すと、経路の旅行が効かず別の旅行の一覧になる）
+ * - 旅行の行は `const loadedTrip = useOpenedTrip(route);` で読むだけ・`const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });` で見え方を決める
+ * - **使用中の旅行（`activeTrip`・`activeTripId`）は、上の取り方・`screenTripId(route, activeTripId)`・`openedTripView({ … activeTrip … })` の中だけ**
+ *   （題名・案内は `opened.name`・`opened.banner` から。使用中の旅行の名前を題名に使うと、終了した旅行を開いても使用中の旅行の名前が出る）
+ * - 案内は `openedTripBannerMessage(opened.banner)` の結果を `t(banner.key, banner.params)` で出す（案内を消す書き換えを止める）
+ * - 追加の画面へ行く `router.push`・`router.navigate` は、`{ pathname: '…', params: addParams }`（`const addParams = routeTripParams(route);`。経路で開いた時に `tripId` を渡す）か、
+ *   既にある項目を開く `{ pathname: '…', params: { id } }` だけ。引数の無い・文字列の行き先は、追加の画面が使用中の旅行へ書くので止める
+ * @param {string} code コメントを除いた画面のソース
+ * @returns {{ rule: string, text: string }[]}
+ */
+export function listPinViolations(code) {
+  const out = [];
+  const add = (text) => out.push({ rule: 'listPin', text: String(text).replace(/\s+/g, ' ').slice(0, 90) });
+  const body = code.replace(/^\s*import\b[\s\S]*?;\s*$/gm, '');
+  const once = (re) => [...body.matchAll(re)].length === 1;
+
+  if (!/\bconst\s*\{\s*tripId:\s*tripParam\s*\}\s*=\s*useLocalSearchParams<[^>]*>\(\)\s*;/.test(body)) add('tripId param is not read from useLocalSearchParams');
+  if (!once(/\bparseRouteTripId\s*\(/g) || !/\bconst\s+route\s*=\s*parseRouteTripId\(\s*tripParam\s*\)\s*;/.test(body)) add('route is not parseRouteTripId(tripParam) once');
+  if (!/\bconst\s+listTripId\s*=\s*screenTripId\(\s*route\s*,\s*activeTripId\s*\)\s*;/.test(body)) add('listTripId is not screenTripId(route, activeTripId)');
+  if (!/\bconst\s+loadedTrip\s*=\s*useOpenedTrip\(\s*route\s*\)\s*;/.test(body)) add('loadedTrip is not useOpenedTrip(route)');
+  if (!/\bconst\s+opened\s*=\s*openedTripView\(\s*\{\s*route\s*,\s*activeTrip\s*,\s*loaded:\s*loadedTrip\s*\}\s*\)\s*;/.test(body)) add('opened is not openedTripView({ route, activeTrip, loaded: loadedTrip })');
+
+  const resolves = [...body.matchAll(/\bresolve\w*Screen\s*\(/g)];
+  if (resolves.length === 0) add('no resolveXxxScreen call');
+  for (const m of resolves) {
+    const inner = balancedInner(body, m.index + m[0].length - 1) ?? '';
+    const trip = /\btripId\s*:\s*([^,}\n]*)/.exec(inner);
+    if (!trip || trip[1].trim() !== 'listTripId') add(`tripId: ${trip ? trip[1].trim() : '(none)'}`);
+    const gate = /\bopenedGate\s*:\s*([^,}\n]*)/.exec(inner);
+    if (!gate || gate[1].trim() !== 'opened.gate') add(`openedGate: ${gate ? gate[1].trim() : '(none)'}`);
+  }
+
+  // 使用中の旅行は、決まった所だけ
+  const rest = body
+    .replace(/\bconst\s+activeTrip\s*=\s*useTripStore\(\s*\(s\)\s*=>\s*s\.activeTrip\s*\)\s*;/, '')
+    .replace(/\bconst\s+activeTripId\s*=\s*activeTrip\?\.id\s*\?\?\s*null\s*;/, '')
+    .replace(/\bscreenTripId\(\s*route\s*,\s*activeTripId\s*\)/, '')
+    .replace(/\bopenedTripView\(\s*\{\s*route\s*,\s*activeTrip\s*,\s*loaded:\s*loadedTrip\s*\}\s*\)/, '');
+  for (const m of rest.matchAll(/\bactiveTrip(?:Id)?\b/g)) add(rest.slice(Math.max(0, m.index - 20), m.index + 30));
+
+  // 案内
+  if (!/\bopenedTripBannerMessage\(\s*opened\.banner\s*\)/.test(body)) add('banner is not openedTripBannerMessage(opened.banner)');
+  if (!/\bt\(\s*banner\.key\s*,\s*banner\.params\s*\)/.test(body)) add('banner message is not shown');
+  if (!/\bscreen\.kind\s*===\s*'tripNotFound'/.test(body) || !/t\(\s*'proplus\.openedTrip\.notFound'\s*\)/.test(body)) add('tripNotFound state is not shown');
+
+  // 追加の画面への道：経路で開いた時は tripId を渡す
+  if (!/\bconst\s+addParams\s*=\s*routeTripParams\(\s*route\s*\)\s*;/.test(body)) add('addParams is not routeTripParams(route)');
+  for (const m of body.matchAll(/\brouter\.(?:push|navigate)\s*\(/g)) {
+    const inner = balancedInner(body, m.index + m[0].length - 1) ?? '';
+    const ok = /^\s*\{\s*pathname:\s*'[^']*',\s*params:\s*(?:addParams|\{\s*id\s*\})\s*\}\s*$/.test(inner);
+    if (!ok) add(m[0] + inner);
   }
   return out;
 }
@@ -427,6 +520,17 @@ export const EDIT_ALLOW_PATHS = [
 ];
 
 /**
+ * H-X25 5-B：経路の引数 `tripId` で旅行を開く画面・旅行の行を読むだけの hook のうち、許可リストと識別子の規則を当てるファイル（`SEARCH_IMPORT_ALLOW` に1つずつ載せる）。
+ * 画面を足したら（B3 の一覧・B2 の編集）ここと `SEARCH_IMPORT_ALLOW` の両方へ足す
+ */
+export const OPENED_TRIP_ALLOW_PATHS = [
+  'src/app/proplus/notes.tsx',
+  'src/app/proplus/notes-edit.tsx',
+  'src/hooks/use-opened-trip.native.ts',
+  'src/hooks/use-opened-trip.ts',
+];
+
+/**
  * 横断検索の画面と、記録のメモの hook の **import の許可リスト**（repo 相対のパス → モジュール → 取り出してよい名前）。
  * 足す時は、足す理由（外へ出ない・書かない）を確かめてからここへ足す（足さないと静的テストが落ちる）。`react-native` からは `ScrollView`・`View` だけ
  * （`Linking` は取り出せない）、`expo-router` からは `router` だけ。`expo-web-browser`・`expo-clipboard`・`expo-sharing` などはモジュールごと許可していない
@@ -497,6 +601,7 @@ export const SEARCH_IMPORT_ALLOW = {
       'applyAttachmentPatch', 'ATTACHMENT_BLOCK_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentAddControls', 'attachmentBlockParams', 'attachmentLimitView',
       'checkAttachmentDraft', 'EMPTY_ATTACHMENT_DRAFT', 'parseAddMode', 'pinOpenedTripId', 'resolveAttachmentEdit', 'AttachmentAddMode', 'AttachmentDraft',
     ],
+    '@/lib/proplus/opened-trip-core': ['ROUTE_TRIP_NONE'],
     '@/stores/trip-store': ['useTripStore'],
   },
   'src/app/proplus/attachments-detail.tsx': {
@@ -520,6 +625,7 @@ export const SEARCH_IMPORT_ALLOW = {
       'ATTACHMENT_DELETE_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentOtherTripNotice', 'buildAttachmentDetail', 'pinOpenedTripId', 'resolveAttachmentEdit',
       'AttachmentActions', 'AttachmentsWriteNotice',
     ],
+    '@/lib/proplus/opened-trip-core': ['ROUTE_TRIP_NONE'],
     '@/lib/proplus/proplus-v2-core': ['Attachment'],
     '@/stores/trip-store': ['useTripStore'],
     '@/utils/format': ['formatDisplayNumberText'],
@@ -575,6 +681,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/edit-screen-common-core': ['editOtherTripNotice', 'EDIT_WRITE_NOTICE_KEYS', 'pinOpenedTripId', 'EditWriteNotice'],
     '@/lib/proplus/events-ops-core': ['buildRemoveEventOp', 'buildSaveEventOp'],
     '@/lib/proplus/events-screen-core': ['applyEventDraftPatch', 'calendarAlertFor', 'duplicateParams', 'eventCalendarRequest', 'eventDuplicate', 'eventFormControls', 'eventLastTz', 'eventPlaceChoices', 'eventSaveWarnings', 'eventTripRange', 'GOOGLE_CALENDAR_FAILED_KEY', 'liveEventById', 'openEventDraft', 'resolveEventEdit', 'todayLocalDate', 'EventDraft'],
+    '@/lib/proplus/opened-trip-core': ['ROUTE_TRIP_NONE'],
     '@/lib/proplus/schedule-nav-core': ['placeMapHref'],
     '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],
     '@/lib/proplus/trip-events-core': ['EVENT_KIND_KEYS', 'EVENT_KINDS'],
@@ -600,6 +707,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/i18n': ['useAppLanguage', 'useT'],
     '@/i18n/region-format': ['REGION_FORMAT'],
     '@/lib/proplus/edit-screen-common-core': ['editOtherTripNotice', 'EDIT_WRITE_NOTICE_KEYS', 'pinOpenedTripId', 'EditWriteNotice'],
+    '@/lib/proplus/opened-trip-core': ['ROUTE_TRIP_NONE'],
     '@/lib/proplus/places-ops-core': ['buildRemovePlaceOp', 'buildSavePlaceOp', 'buildToggleLinkOp'],
     '@/lib/proplus/places-screen-core': ['applyPlaceDraftPatch', 'chosenCoord', 'coordNoteKey', 'linkRecordOf', 'livePlaceById', 'manualCoordPatch', 'openPlaceDraft', 'parsePlaceEntryParams', 'pickedCoordPatch', 'placeDraftPin', 'placeFormControls', 'placeLinkedHistoryIds', 'placeOtherPins', 'PLACE_RECORD_CHIPS_MAX', 'resolvePlaceEdit', 'PlaceDraft'],
     '@/lib/proplus/schedule-nav-core': ['placeEventsSection'],
@@ -610,6 +718,66 @@ export const SEARCH_IMPORT_ALLOW = {
     'expo-router': ['router', 'useLocalSearchParams'],
     react: ['useState'],
     'react-native': ['Alert', 'ScrollView', 'View'],
+  },
+  // H-X25 5-B：経路の引数 tripId で旅行を開く画面（メモの一覧・追加）と、旅行の行を読むだけの hook（`OPENED_TRIP_ALLOW_PATHS`）。
+  // hook が取り出せるのは、旅行を1件読む `getTripById`（書く関数・store・設定・`useTrips` は取り出せない）
+  'src/app/proplus/notes.tsx': {
+    'expo-router': ['router', 'useLocalSearchParams'],
+    'react-native': ['ScrollView', 'View'],
+    react: ['useRef', 'useState'],
+    '@/components/proplus/no-trip-guide': ['NoTripGuide'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp', 'Row'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/EmptyState': ['EmptyState'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SectionCard': ['SectionCard'],
+    '@/hooks/use-apply-flow': ['useApplyFlow'],
+    '@/hooks/use-opened-trip': ['useOpenedTrip'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/notes-ops-core': ['buildMoveOp', 'buildPinOp'],
+    '@/lib/proplus/notes-screen-core': ['buildNotesListView', 'NOTE_ACTION_HIT_SLOP', 'noTripMessageKey', 'resolveNotesScreen', 'WRITE_NOTICE_KEYS', 'NoteFilter', 'NoteListItem', 'NoteMovePlan'],
+    '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'screenTripId'],
+    '@/lib/proplus/screen-flow-core': ['createTapGate'],
+    '@/stores/trip-store': ['useTripStore'],
+    '@/theme/tokens': ['spacing'],
+  },
+  'src/app/proplus/notes-edit.tsx': {
+    'expo-router': ['useLocalSearchParams'],
+    react: ['useMemo', 'useState'],
+    'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
+    '@/components/proplus/no-trip-guide': ['NoTripGuide'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/FormInput': ['FormInput'],
+    '@/components/ui/GhostButton': ['GhostButton'],
+    '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-opened-trip': ['useOpenedTrip'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/i18n/weekday-keys': ['WEEKDAY_SHORT_KEYS'],
+    '@/lib/proplus/notes-ops-core': ['buildRemoveOp', 'buildSaveOp'],
+    '@/lib/proplus/notes-screen-core': [
+      'applyDraftPatch', 'checkDraft', 'EMPTY_NOTE_DRAFT', 'eventChoices', 'liveAttachmentCount', 'noteFormControls', 'openNoteDraft', 'otherTripNotice',
+      'resolveNoteEdit', 'selectedEventChoice', 'WRITE_NOTICE_KEYS', 'NoteActions', 'NoteDraft', 'NotesWriteNotice',
+    ],
+    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
+    '@/stores/trip-store': ['useTripStore'],
+    '@/theme/tokens': ['spacing'],
+  },
+  'src/hooks/use-opened-trip.native.ts': {
+    'expo-sqlite': ['useSQLiteContext'],
+    react: ['useEffect', 'useState'],
+    '@/db/queries/trips': ['getTripById'],
+    '@/lib/proplus/opened-trip-core': ['resolveOpenedTripLoad', 'routeTripToRead', 'OpenedTripLoad', 'OpenedTripResult', 'RouteTripId'],
+    '@/lib/proplus/trip-names-core': ['tripNameRowOfDb'],
+  },
+  'src/hooks/use-opened-trip.ts': {
+    react: ['useMemo'],
+    '@/lib/proplus/opened-trip-core': ['openedTripOfStoredRows', 'resolveOpenedTripLoad', 'routeTripToRead', 'OpenedTripLoad', 'RouteTripId'],
   },
   'src/hooks/use-event-calendar.ts': {
     '@/lib/proplus/device-services': ['addToDeviceCalendar', 'openExternalUrl'],

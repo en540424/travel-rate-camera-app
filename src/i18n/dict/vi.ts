@@ -1341,6 +1341,11 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': 'Không thể sắp xếp lại. Vui lòng mở lại danh sách',
   'proplus.notes.saveUnknown': 'Không thể xác nhận lần lưu gần nhất đã hoàn tất hay chưa. Dữ liệu của bạn không bị xóa. Việc lưu đã tạm dừng; hãy mở lại ứng dụng.',
 
+  // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
+  'proplus.openedTrip.ended': 'Chuyến đi đang mở: “{name}” (đã kết thúc)',
+  'proplus.openedTrip.other': 'Chuyến đi đang mở: “{name}”',
+  'proplus.openedTrip.notFound': 'Không tìm thấy chuyến đi.',
+
   // --- proplus.flow (W-14 再確認の直し) ---
   'proplus.error.tripGone': 'Không tìm thấy chuyến đi này nên chưa lưu gì. Hãy chọn lại chuyến đi',
 

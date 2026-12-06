@@ -512,7 +512,8 @@ test('静的：予定の画面は流れの型に乗る（useApplyFlow・戻り�
   assert.ok(code.includes("t('proplus.event.edit.otherTrip', { name: otherTrip.name })") && code.includes("t('proplus.event.edit.otherTripUnknown')"));
   assert.ok(code.includes("useAllTripNames(tripId !== activeTripId)"), '旅行の名前は、他の旅行の予定を開いた時だけ引く');
   // 追加は開いた時の旅行に固定する（使用中の旅行が後で変わっても動かない）
-  assert.ok(code.includes('setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId))'));
+  // H-X25 5-B：固定の書き方を、初期値 `useState(() => pinOpenedTripId(null, activeTripId, route))`・固定し直し `pinnedTripId` の形に直した（意味は同じ：使用中の旅行が後で変わっても動かない）
+  assert.ok(code.includes('const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);') && code.includes('setOpenedTripId(pinnedTripId)'));
   assert.ok(code.includes('tripId: openedTripId'));
   assert.ok(/key=\{id \?\? 'new'\}/.test(code), '別の予定へ開き直したら、フォームを作り直す');
   assert.equal(/tripId: activeTrip/.test(code), false);

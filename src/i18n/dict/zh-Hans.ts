@@ -1339,6 +1339,11 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': '无法调整顺序。请重新打开列表',
   'proplus.notes.saveUnknown': '无法确认上一次保存是否完成。数据没有被删除。已暂停保存，请重新打开 App。',
 
+  // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
+  'proplus.openedTrip.ended': '已打开的旅行：“{name}”（已结束）',
+  'proplus.openedTrip.other': '已打开的旅行：“{name}”',
+  'proplus.openedTrip.notFound': '找不到该旅行。',
+
   // --- proplus.flow (W-14 再確認の直し) ---
   'proplus.error.tripGone': '找不到这个旅行，因此没有保存。请重新选择旅行',
 

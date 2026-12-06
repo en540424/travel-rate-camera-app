@@ -34,7 +34,7 @@ import test from 'node:test';
 import { FROZEN_HOOK_BODIES } from './hook-frozen-bodies.mjs';
 import { frozenBodyViolations, FROZEN_HOOK_PATHS, normalizedStatements } from './hook-freeze.mjs';
 import { bannedIdentifierViolations, bootCurrencyViolations, dbUseViolations, effectDependencyNames, importAllowViolations, importedBindings, routerCallViolations } from './static-ast-rules.mjs';
-import { allowListViolations, applyFlowHookViolations, ATTACHMENT_ALLOW_PATHS, EDIT_ALLOW_PATHS, flowRunCount, flowScreenPaths, listSources, proplusScreenViolations, READ_ONLY_SCREEN_PATHS, readOnlyScreenViolations, readSource, SEARCH_IMPORT_ALLOW, stripComments } from './proplus-static-sources.mjs';
+import { allowListViolations, applyFlowHookViolations, ATTACHMENT_ALLOW_PATHS, EDIT_ALLOW_PATHS, flowRunCount, flowScreenPaths, LIST_PIN_SCREENS, listPinViolations, listSources, OPENED_TRIP_ALLOW_PATHS, proplusScreenViolations, READ_ONLY_SCREEN_PATHS, readOnlyScreenViolations, readSource, SEARCH_IMPORT_ALLOW, stripComments } from './proplus-static-sources.mjs';
 
 const EXPECTED_RUNS = {
   'src/app/proplus/notes.tsx': 2,
@@ -104,7 +104,8 @@ test('hook：React の状態と結ぶだけ（純粋関数の呼び出しが1つ
 });
 
 test('旅行を読むだけの入口：useTrips を使わない（開いただけで使用中の旅行を選ばない・通貨の設定を変えない）。DB は旅行の表を読むだけ・新しい SQL を足さない', () => {
-  for (const p of [HOOK, 'src/hooks/use-all-trip-names.ts', 'src/hooks/use-trip-reader.ts', 'src/hooks/use-trip-reader.native.ts']) {
+  // H-X25 5-B：経路の引数で開いた旅行の行を読む2つの hook（`use-opened-trip`）も同じ決まり（読むだけ）
+  for (const p of [HOOK, 'src/hooks/use-all-trip-names.ts', 'src/hooks/use-trip-reader.ts', 'src/hooks/use-trip-reader.native.ts', 'src/hooks/use-opened-trip.ts', 'src/hooks/use-opened-trip.native.ts']) {
     const src = codeOf(p);
     assert.equal(/\buseTrips\b|hooks\/use-trips|setActiveTrip|useTripStore|settings-store|setSelectedCurrency/.test(src), false, `${p}: 旅行を選ぶ・通貨を変える副作用が無い`);
     assert.equal(/\.runAsync|execAsync|INSERT|UPDATE |DELETE |localStorage\.setItem/.test(src), false, `${p}: 書かない`);
@@ -421,6 +422,37 @@ function table() {
     rows.push([`M13/M14 状態の決めへ saveUnknown: false を渡す［${kind}］`, p, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete, saveUnknown: false,', ['stateArg']]);
     rows.push([`M16 状態の決めへ deleteIncomplete: false を渡す［${kind}］`, p, 'loadStatus, deleteIncomplete,', 'loadStatus, deleteIncomplete: false,', ['stateArg']]);
   }
+  // H-X25 5-B：開いた旅行の持ち方①（経路の引数を読まない画面：リスト・リマインダーの編集。route は none に固定）
+  for (const p of EDITS.filter((x) => x !== NOTES_EDIT)) {
+    const kind = KIND[p];
+    rows.push([`M17 開いた旅行の初期値を使用中の旅行に戻す（経路の旅行が効かない）［${kind}］`, p, 'useState<number | null>(() => pinOpenedTripId(null, activeTripId, route))', 'useState<number | null>(activeTripId)', ['tripPin']]);
+    rows.push([`M18 初期値の pinOpenedTripId に経路の旅行（route）を渡さない［${kind}］`, p, 'pinOpenedTripId(null, activeTripId, route)', 'pinOpenedTripId(null, activeTripId)', ['tripPin']]);
+    rows.push([`M19 固定し直す値に経路の旅行（route）を渡さない［${kind}］`, p, 'const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);', 'const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId);', ['tripPin']]);
+    // 固定し直しは null の時に set しない（形が違う引数で pinned が null のまま set し続けると、描画中の set が止まらない）
+    rows.push([`M20 固定し直しで pinned が null の確かめを外す［${kind}］`, p, 'if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);', 'if (openedTripId === null) setOpenedTripId(pinnedTripId);', ['tripPin']]);
+    rows.push([`M21 固定し直しを開いた旅行が決まった後も毎回 set する［${kind}］`, p, 'if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);', 'if (pinnedTripId !== null) setOpenedTripId(pinnedTripId);', ['tripPin']]);
+  }
+  // H-X25 5-B：開いた旅行の持ち方②（経路の引数を読む画面：メモの追加。固定は経路の引数と組・経路の引数が変わったら固定もフォームも作り直す）
+  const PIN2 = [
+    ['R1 固定を経路の引数と組にしない（古い形：経路の引数が変わっても旧い保存先が残る）', `const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));
+  const settledPin = settleOpenedPin(pin, activeTripId, route);
+  if (settledPin !== pin) setPin(settledPin);
+  const openedTripId = settledPin.tripId;`, `const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));
+  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);
+  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);`],
+    ['R2 保存先を、今の描画の固定でなく覚えた値（pin）から取る（経路の引数が変わった描画で旧い保存先になる）', 'const openedTripId = settledPin.tripId;', 'const openedTripId = pin.tripId;'],
+    ['R3 保存先を使用中の旅行にする', 'const openedTripId = settledPin.tripId;', 'const openedTripId = activeTripId;'],
+    ['R4 固定の作り直しを書かない', 'if (settledPin !== pin) setPin(settledPin);', ''],
+    ['R5 固定の作り直しに別の値を入れる', 'if (settledPin !== pin) setPin(settledPin);', 'if (settledPin !== pin) setPin({ key: settledPin.key, tripId: activeTripId });'],
+    ['R6 固定の作り直しを毎回行う（描画中の set が止まらない）', 'if (settledPin !== pin) setPin(settledPin);', 'setPin(settledPin);'],
+    ['R7 固定を今の経路の引数に合わせない（覚えた値をそのまま使う）', 'const settledPin = settleOpenedPin(pin, activeTripId, route);', 'const settledPin = pin;'],
+    ['R8 固定に使う経路の引数を別の値にする', 'const settledPin = settleOpenedPin(pin, activeTripId, route);', 'const settledPin = settleOpenedPin(pin, activeTripId, ROUTE_TRIP_NONE);'],
+    ['R9 初期値を経路の旅行なしで作る', 'initialOpenedPin(activeTripId, route)', 'initialOpenedPin(activeTripId, ROUTE_TRIP_NONE)'],
+    ['R10 フォームの key から経路の引数の鍵を外す（別の旅行へ未保存の下書きを持ち越す）', "key={`${id ?? 'new'}:${settledPin.key}`}", "key={id ?? 'new'}"],
+    ['R11 フォームの key を使用中の旅行の鍵にする', "key={`${id ?? 'new'}:${settledPin.key}`}", "key={`${id ?? 'new'}:${activeTripId}`}"],
+    ['R12 経路の引数を読まない（常に none）', 'const route = parseRouteTripId(tripParam);', 'const route = ROUTE_TRIP_NONE;'],
+  ];
+  for (const [name, from, to] of PIN2) rows.push([`${name}［メモの追加］`, NOTES_EDIT, from, to, ['tripPin']]);
   for (const p of [NOTES, LISTS, REMINDERS]) {
     const kind = KIND[p];
     rows.push([`M13/M14 一覧の状態の決めへ saveUnknown: false を渡す［${kind}］`, p, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete, saveUnknown: false,', ['stateArg']]);
@@ -460,7 +492,9 @@ function table() {
   rows.push(['Z10 loadStatus へ値を直接書く（{ status: ok }）', LISTS, 'access, loadStatus, deleteIncomplete,', "access, loadStatus: { status: 'ok' as const }, deleteIncomplete,", ['stateArg']]);
   rows.push(['Z11 loadStatus を別の変数へ移して渡す', REMINDERS, DATA_HOOK, `${DATA_HOOK}\n  const ls = loadStatus;`, ['stateArg']]);
   rows.push(['Z12 状態の決めへ使用中の旅行（activeTrip）をそのまま渡す', NOTES_EDIT, 'tripId: openedTripId', 'tripId: activeTrip?.id ?? null', ['tripPin']]);
-  rows.push(['Z13 開いた時の旅行の固定（pinOpenedTripId）を外す', LISTS_EDIT, 'setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));', 'setOpenedTripId(activeTripId);', ['tripPin']]);
+  // H-X25 5-B：固定の形が変わった（初期値 `() => pinOpenedTripId(null, activeTripId, route)`・固定し直しは `pinnedTripId`）ので、Z13 の入れ替え元・先を新しい形に直した。
+  // 意味は同じ（開いた時の旅行の固定を外す書き換えは止まる）。初期値を戻す・route を渡さない書き換えは、EDITS の全画面へ入れる（M17〜M19）
+  rows.push(['Z13 開いた時の旅行の固定（pinOpenedTripId）を外す', LISTS_EDIT, 'if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);', 'if (openedTripId === null && activeTripId !== null) setOpenedTripId(activeTripId);', ['tripPin']]);
   rows.push(['Z14 写す先を activeTripId にする（操作の入力）', LISTS_COPY, 'toTripId: tripId })', 'toTripId: activeTripId })', ['tripPin']]);
   rows.push(['Z15 deleteIncomplete を否定の式で渡す', NOTES, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete: !deleteIncomplete, saveUnknown,', ['stateArg']]);
   rows.push(['Z16 保存の処理の先頭（flow.run の前）で router.back() する', NOTES_EDIT, '    if (!controls.saveEnabled) return;\n', '    if (!controls.saveEnabled) return;\n    router.back();\n', ['handlerRouter', 'saveGuard']]);
@@ -490,12 +524,14 @@ test('正しい書き方は止めない（規則が厳しすぎない）：実�
   assert.deepEqual(rulesOf(mutate(NOTES, MOVE[NOTES][0], 'const move = (plan: NoteMovePlan) => flow.run(buildMoveOp(plan));')), []);
   assert.deepEqual(rulesOf(mutate(NOTES_EDIT, REMOVE[NOTES_EDIT], "flow.run(buildRemoveOp(noteId), { leaveOnSuccess: true, intent: 'delete' }) /* ok */")), []);
   // 規則が厳しすぎない：保護していない import の別名・`flow.run` を呼ばない処理の中の router・フォームの旅行を固定した値で渡す書き方は通る
-  assert.deepEqual(rulesOf(mutate(NOTES, "import { router } from 'expo-router';", "import { router as nav } from 'expo-router';")), [], '保護していない import の別名');
+  // H-X25 5-B：notes.tsx の expo-router の import が `{ router, useLocalSearchParams }` になった（経路の引数 tripId を読む）ので、入れ替え元・先を直した。意味は同じ
+  assert.deepEqual(rulesOf(mutate(NOTES, "import { router, useLocalSearchParams } from 'expo-router';", "import { router as nav, useLocalSearchParams } from 'expo-router';")), [], '保護していない import の別名');
   assert.deepEqual(rulesOf(mutate(LISTS, "import { useRef, useState } from 'react';", "import { useRef as useR, useState } from 'react';")), [], 'react の別名');
   assert.deepEqual(rulesOf(mutate(NOTES_EDIT, 'tripId={state.tripId}', 'tripId={openedTripId}')), [], 'フォームの旅行は固定した値でもよい');
   // H-X28 3-A で入れ替え元を変えた：旅行の一覧への道（onPress={() => router.push('/trip-list')}）は共通の部品（components/proplus/no-trip-guide.tsx）へ移り、notes.tsx から無くなった。
   // 試験の意味（flow.run を呼ばない処理の中の router は規則が止めない）は同じなので、notes.tsx に今もある別の router の呼び出し（メモの追加の画面へ）で確かめる
-  assert.deepEqual(rulesOf(mutate(NOTES, "if (tapGate.current.tap()) router.push('/proplus/notes-edit');", "if (tapGate.current.tap()) router.navigate('/proplus/notes-edit');")), [], 'flow.run を呼ばない処理の router は止めない');
+  // 同じく、追加の画面への push が `{ pathname, params: addParams }` になったので、入れ替え元・先を直した（意味は同じ）
+  assert.deepEqual(rulesOf(mutate(NOTES, "if (tapGate.current.tap()) router.push({ pathname: '/proplus/notes-edit', params: addParams });", "if (tapGate.current.tap()) router.navigate({ pathname: '/proplus/notes-edit', params: addParams });")), [], 'flow.run を呼ばない処理の router は止めない');
   assert.deepEqual(rulesOf(mutate(LISTS_COPY, 'toTripId: tripId })', 'toTripId: tripId, fromTripId: source.tripId })')), [], 'toTripId は tripId のまま');
 });
 
@@ -562,11 +598,34 @@ test('規則の個別の例：access の許す形・data の許す形・flow.run
   bad("const { loadStatus } = useProPlusData();\nconst x = loadStatus;", 'stateArg');
   bad("const { saveUnknown } = useProPlusData();\nconst s = foo(saveUnknown);", 'stateArg');
   // 追加・写す画面の旅行
-  ok("const s = resolveXEdit({ access, tripId: openedTripId });\nsetOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));\n<F tripId={state.tripId} />");
-  bad("const s = resolveXEdit({ tripId: openedTripId });\n<F tripId={activeTripId} />", 'tripPin');
-  bad("const s = resolveXEdit({ tripId: activeTripId });\nsetOpenedTripId(pinOpenedTripId(a, b));", 'tripPin');
-  bad("const s = resolveXCopy({ activeTripId });\nsetOpenedTripId(pinOpenedTripId(a, b));", 'tripPin');
+  // H-X25 5-B：開いた旅行の持ち方が1つの形になった（初期値・固定し直し・route）。良い例の土台 `PIN` に1か所ずつ違反を入れて、規則が止めることを見る
+  const PIN = "const route = ROUTE_TRIP_NONE;\nconst [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));\nconst pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);\nif (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);\n";
+  ok(`${PIN}const s = resolveXEdit({ access, tripId: openedTripId });\n<F tripId={state.tripId} />`);
+  // 経路の引数を読む画面（parseRouteTripId）が旧い形（固定を経路の引数と組にしない）のままなのは止める：経路の引数が変わっても保存先が旧い旅行のまま残るため（下の PIN2 の形にする）
+  bad(PIN.replace('ROUTE_TRIP_NONE', 'parseRouteTripId(tripParam)') + 'const s = resolveXEdit({ access, tripId: openedTripId });', 'tripPin');
+  // 経路の引数を読む画面の形（固定は経路の引数と組・今の描画の経路の引数から保存先を得る・フォームの key に鍵）
+  const PIN2 = "const route = parseRouteTripId(tripParam);\nconst [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));\nconst settledPin = settleOpenedPin(pin, activeTripId, route);\nif (settledPin !== pin) setPin(settledPin);\nconst openedTripId = settledPin.tripId;\n";
+  const USE2 = "const s = resolveXEdit({ access, tripId: openedTripId });\n<F key={`${id ?? 'new'}:${settledPin.key}`} tripId={state.tripId} />";
+  ok(PIN2 + USE2);
+  bad(PIN2.replace('parseRouteTripId(tripParam)', 'ROUTE_TRIP_NONE') + USE2, 'tripPin'); // 経路の引数を読まない
+  bad(PIN2.replace('const openedTripId = settledPin.tripId;', 'const openedTripId = pin.tripId;') + USE2, 'tripPin'); // 覚えた値（古い）を保存先にする
+  bad(PIN2.replace('if (settledPin !== pin) setPin(settledPin);\n', '') + USE2, 'tripPin'); // 作り直しを覚えない
+  bad(PIN2.replace('setPin(settledPin)', 'setPin({ key: settledPin.key, tripId: activeTripId })') + USE2, 'tripPin'); // 作り直しに別の値
+  bad(PIN2.replace('settleOpenedPin(pin, activeTripId, route)', 'pin') + USE2, 'tripPin'); // 今の経路の引数に合わせない
+  bad(PIN2 + USE2.replace("key={`${id ?? 'new'}:${settledPin.key}`} ", ''), 'tripPin'); // フォームの key に鍵が無い
+  bad(PIN2 + USE2.replace('settledPin.key', 'activeTripId'), 'tripPin'); // フォームの key が使用中の旅行
+  bad(PIN2 + 'const route2 = parseRouteTripId(other);\n' + USE2, 'tripPin'); // 経路の引数を2回読む
+  bad(PIN2 + 'const [openedTripId2, setOpenedTripId] = useState(1);\n' + USE2, 'tripPin'); // 旧い形が混ざる
+  bad(`${PIN}const s = resolveXEdit({ tripId: openedTripId });\n<F tripId={activeTripId} />`, 'tripPin');
+  bad(`${PIN}const s = resolveXEdit({ tripId: activeTripId });`, 'tripPin');
+  bad(`${PIN}const s = resolveXCopy({ activeTripId });`, 'tripPin');
   bad("const s = resolveXEdit({ tripId: openedTripId });", 'tripPin');
+  bad(PIN.replace('() => pinOpenedTripId(null, activeTripId, route)', 'activeTripId') + 'const s = resolveXEdit({ tripId: openedTripId });', 'tripPin'); // 初期値を使用中の旅行に戻す
+  bad(PIN.replace('pinOpenedTripId(null, activeTripId, route)', 'pinOpenedTripId(null, activeTripId)') + 'const s = resolveXEdit({ tripId: openedTripId });', 'tripPin'); // 経路の旅行を渡さない
+  bad(PIN.replace('setOpenedTripId(pinnedTripId)', 'setOpenedTripId(activeTripId)') + 'const s = resolveXEdit({ tripId: openedTripId });', 'tripPin'); // 固定し直しに使用中の旅行
+  bad(PIN.replace('if (openedTripId === null && pinnedTripId !== null)', 'if (openedTripId === null)') + 'const s = resolveXEdit({ tripId: openedTripId });', 'tripPin'); // null の確かめを外す（描き直しが止まらない）
+  bad(PIN.replace('if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);\n', '') + 'const s = resolveXEdit({ tripId: openedTripId });', 'tripPin'); // 固定し直しを書かない
+  bad(PIN.replace('const route = ROUTE_TRIP_NONE;', 'const route = activeTripId;') + 'const s = resolveXEdit({ tripId: openedTripId });', 'tripPin'); // route を別の値にすり替える
   bad("const v = buildCopyView({ state: data, toTripId: 0, trips });", 'tripPin');
   ok("const v = buildCopyView({ state: data, toTripId: tripId, trips });");
 });
@@ -962,4 +1021,132 @@ test('W-17：添付の画面の規則は空振りしていない：誤った書�
     const got = [...new Set(proplusScreenViolations(real.replace(from, () => to)).map((v) => v.rule))];
     assert.ok(rules.every((r) => got.includes(r)), `${name}: 止まるはず ${rules.join(',')} / ${got.join(',')}`);
   }
+});
+
+// ─── H-X25 5-B：経路の引数 `tripId` で旅行を開く一覧の画面（listPin）と、読むだけの hook の許可リスト ─────────────
+
+test('B1-S1 listPin：対象の一覧の画面（LIST_PIN_SCREENS）は実物で規則を守り、一般の規則（proplusScreenViolations）も通る。対象はメモの一覧（B1）', () => {
+  assert.deepEqual([...LIST_PIN_SCREENS], ['src/app/proplus/notes.tsx']);
+  for (const p of LIST_PIN_SCREENS) {
+    assert.deepEqual(listPinViolations(codeOf(p)), [], p);
+    assert.deepEqual(proplusScreenViolations(codeOf(p)), [], `${p}: 一般の規則も通る`);
+    assert.ok(Object.hasOwn(SEARCH_IMPORT_ALLOW, p) && OPENED_TRIP_ALLOW_PATHS.includes(p), `${p}: 許可リストにある`);
+  }
+});
+
+test('B1-S2 listPin：誤った書き方を実際のメモの一覧へ入れる：規則が必ず止める（B1-L1〜L22）', () => {
+  const NT = LIST_PIN_SCREENS[0];
+  const cases = [
+    // [名前, 入れ替え元, 先]
+    ['L1 追加の画面へ tripId を渡さない（params を外す）', "router.push({ pathname: '/proplus/notes-edit', params: addParams })", "router.push({ pathname: '/proplus/notes-edit' })"],
+    ['L2 追加の画面の行き先を文字列にする', "router.push({ pathname: '/proplus/notes-edit', params: addParams })", "router.push('/proplus/notes-edit')"],
+    ['L3 追加の画面へ別の params を渡す', "router.push({ pathname: '/proplus/notes-edit', params: addParams })", "router.push({ pathname: '/proplus/notes-edit', params: { tripId: String(activeTripId) } })"],
+    ['L4 追加の画面へ navigate で行き先を文字列にする', "router.push({ pathname: '/proplus/notes-edit', params: addParams })", "router.navigate('/proplus/notes-edit')"],
+    ['L5 題名を使用中の旅行の名前にする', "t('proplus.notes.subtitle', { name: opened.name })", "t('proplus.notes.subtitle', { name: activeTrip.name })"],
+    ['L6 題名を使用中の旅行の名前（?.）にする', "{opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.notes.subtitle', { name: opened.name })}</ThemedText>}", "{activeTrip !== null && <ThemedText style={pp.muted}>{t('proplus.notes.subtitle', { name: activeTrip.name })}</ThemedText>}"],
+    ['L7 案内を出さない（banner の行を消す）', "{banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}", ''],
+    ['L8 案内の文を引数なしで出す（名前が入らない）', 't(banner.key, banner.params)', 't(banner.key)'],
+    ['L9 状態へ渡す旅行を使用中の旅行にする', 'tripId: listTripId, openedGate: opened.gate', 'tripId: activeTripId, openedGate: opened.gate'],
+    ['L10 状態へ渡す旅行を使用中の旅行の id（?.）にする', 'tripId: listTripId, openedGate: opened.gate', 'tripId: activeTrip?.id ?? null, openedGate: opened.gate'],
+    ['L11 開いた旅行の読み込みの門を状態へ渡さない', 'tripId: listTripId, openedGate: opened.gate', 'tripId: listTripId'],
+    ['L12 開いた旅行の読み込みの門を常に ready にする', 'tripId: listTripId, openedGate: opened.gate', "tripId: listTripId, openedGate: 'ready'"],
+    ['L13 経路の引数を読まない（parseRouteTripId を外して none にする）', 'const route = parseRouteTripId(tripParam);', 'const route = ROUTE_TRIP_NONE;'],
+    ['L14 経路の引数を2回読む', 'const route = parseRouteTripId(tripParam);', 'const route = parseRouteTripId(tripParam) ?? parseRouteTripId(tripParam);'],
+    ['L15 経路の引数を別の読み方にする（Number）', 'const route = parseRouteTripId(tripParam);', 'const route = { kind: \'id\' as const, id: Number(tripParam) };'],
+    ['L16 一覧の旅行を使用中の旅行にする', 'const listTripId = screenTripId(route, activeTripId);', 'const listTripId = activeTripId;'],
+    ['L17 一覧の旅行を経路の旅行だけにする（引数なしで使用中の旅行へ戻らない）', 'const listTripId = screenTripId(route, activeTripId);', "const listTripId = route.kind === 'id' ? route.id : null;"],
+    ['L18 旅行の行を読まない（hook を外す）', 'const loadedTrip = useOpenedTrip(route);', "const loadedTrip = { status: 'idle' as const, trip: null };"],
+    ['L19 見え方の決めへ route を渡さない', 'openedTripView({ route, activeTrip, loaded: loadedTrip })', 'openedTripView({ route: ROUTE_TRIP_NONE, activeTrip, loaded: loadedTrip })'],
+    ['L20 見つからない旅行の案内を出さない', "<Notice tone=\"danger\">{t('proplus.openedTrip.notFound')}</Notice>", ''],
+    ['L21 追加の引数を作る道具をすり替える', 'const addParams = routeTripParams(route);', "const addParams = { tripId: String(activeTripId) };"],
+    ['L22 経路の引数の受け取りを別の名前にする', 'const { tripId: tripParam } = useLocalSearchParams<{ tripId?: string | string[] }>();', 'const { tripId: tripParam } = { tripId: undefined as string | undefined };'],
+  ];
+  for (const [name, from, to] of cases) {
+    const code = mutate(NT, from, to);
+    assert.ok(listPinViolations(code).length > 0, `${name}: listPin が止める`);
+  }
+  assert.ok(cases.length >= 22);
+  // 項目を開く params は `{ id }` だけ許す（形を変えると止まる）
+  assert.ok(listPinViolations(mutate(NT, "params: { id } })", "params: { id: String(id) } })")).length > 0, '項目を開く params の形');
+});
+
+test('B1-S3 listPin：規則の個別の例（良い例の土台に1か所ずつ違反を入れる）', () => {
+  const GOOD = [
+    "const { tripId: tripParam } = useLocalSearchParams<{ tripId?: string | string[] }>();",
+    'const activeTrip = useTripStore((s) => s.activeTrip);',
+    'const activeTripId = activeTrip?.id ?? null;',
+    'const route = parseRouteTripId(tripParam);',
+    'const listTripId = screenTripId(route, activeTripId);',
+    'const loadedTrip = useOpenedTrip(route);',
+    'const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });',
+    'const addParams = routeTripParams(route);',
+    "const screen = resolveNotesScreen({ access, tripId: listTripId, openedGate: opened.gate });",
+    "if (screen.kind === 'tripNotFound') return <Notice>{t('proplus.openedTrip.notFound')}</Notice>;",
+    'const banner = openedTripBannerMessage(opened.banner);',
+    '<Notice>{t(banner.key, banner.params)}</Notice>',
+    "const a = () => router.push({ pathname: '/proplus/notes-edit', params: addParams });",
+    "const b = (id: string) => router.push({ pathname: '/proplus/notes-edit', params: { id } });",
+  ].join('\n');
+  const ok = (code) => assert.deepEqual(listPinViolations(code), [], code);
+  const bad = (code, why) => assert.ok(listPinViolations(code).length > 0, why);
+  ok(GOOD);
+  // import の行は規則の対象にしない（import の中の activeTrip などの語で誤って止めない）
+  ok(`import { useTripStore as activeTrip } from 'x';\n${GOOD}`);
+  bad(GOOD.replace('screenTripId(route, activeTripId)', 'screenTripId(route, activeTrip?.id ?? null)'), '一覧の旅行の決めへ別の式');
+  bad(`${GOOD}\nconst name = activeTrip.name;`, '使用中の旅行を他の所で使う（名前）');
+  bad(`${GOOD}\nconst id2 = activeTripId;`, '使用中の旅行の id を他の所で使う');
+  bad(`${GOOD}\nconst r2 = resolveListsScreen({ access, tripId: activeTripId, openedGate: opened.gate });`, '2つ目の状態の決めが使用中の旅行を使う');
+  bad(`${GOOD}\nconst r2 = resolveListsScreen({ access, tripId: listTripId });`, '2つ目の状態の決めに門が無い');
+  bad(`${GOOD}\nconst r3 = parseRouteTripId(tripParam);`, '経路の引数を2回読む');
+  bad(GOOD.replace("params: addParams", "params: { tripId: '1' }"), '追加の画面の引数を直書き');
+  bad(GOOD.replace('const addParams = routeTripParams(route);\n', ''), 'addParams が無い');
+  bad(GOOD.replace("if (screen.kind === 'tripNotFound') return <Notice>{t('proplus.openedTrip.notFound')}</Notice>;\n", ''), '見つからない旅行を出さない');
+  bad(GOOD.replace('const banner = openedTripBannerMessage(opened.banner);\n', ''), '案内の取り方が無い');
+  bad(GOOD.replace("useLocalSearchParams<{ tripId?: string | string[] }>()", "{ tripId: undefined }"), '引数を経路から読まない');
+  bad(`${GOOD}\nrouter.navigate({ pathname: '/proplus/notes-edit' });`, 'navigate の引数なしの追加');
+  bad(`${GOOD}\nrouter.push(\`/proplus/notes-edit\`);`, 'テンプレート文字列の行き先');
+});
+
+test('B1-S4 許可リスト（H-X25 5-B）：経路で旅行を開く画面・読むだけの hook は import の許可リストと外へ出る識別子の規則に載り、危険な import を止める', () => {
+  assert.deepEqual([...OPENED_TRIP_ALLOW_PATHS].sort(), [
+    'src/app/proplus/notes-edit.tsx',
+    'src/app/proplus/notes.tsx',
+    'src/hooks/use-opened-trip.native.ts',
+    'src/hooks/use-opened-trip.ts',
+  ]);
+  for (const p of OPENED_TRIP_ALLOW_PATHS) {
+    assert.ok(Object.hasOwn(SEARCH_IMPORT_ALLOW, p), `${p}: 許可リストにある`);
+    assert.deepEqual(allowListViolations(codeOf(p), p), [], p);
+    const code = codeOf(p);
+    assert.equal(/\bconsole\b/.test(code), false, `${p}: ログを出さない（メモ・旅行の名前をログへ出さない）`);
+    assert.equal(/[぀-ヿ㐀-鿿＀-￯]/.test(code), false, `${p}: 日本語を直書きしない`);
+  }
+  // hook が取り出せるのは、旅行を1件読む getTripById と、核の関数だけ。書く関数・store・設定・useTrips・旅行の全件の読み取りは許可リストに無い
+  const ATTACKS = [
+    "import { setActiveTrip } from '@/stores/trip-store';\n",
+    "import { useTripStore } from '@/stores/trip-store';\n",
+    "import { useTrips } from '@/hooks/use-trips';\n",
+    "import { useSettingsStore } from '@/stores/settings-store';\n",
+    "import { getAllTrips } from '@/db/queries/trips';\n",
+    "import { archiveTrip, updateTrip } from '@/db/queries/trips';\n",
+    "import * as Sharing from 'expo-sharing';\n",
+    "import * as WebBrowser from 'expo-web-browser';\n",
+    "import { setStringAsync } from 'expo-clipboard';\n",
+    "import * as FS from 'expo-file-system';\n",
+  ];
+  for (const p of OPENED_TRIP_ALLOW_PATHS) {
+    for (const line of ATTACKS) {
+      // 2つの画面は `useTripStore`（使用中の旅行を読む）を正規に取り出すので、同じ import の足しは攻撃にならない（`setActiveTrip` の方は止まる）
+      if (p.startsWith('src/app/proplus/') && line.includes('{ useTripStore }')) continue;
+      assert.ok(allowListViolations(line + codeOf(p), p).some((v) => v.rule === 'import'), `${p}: ${line.trim()}`);
+    }
+  }
+  // 取り出す名前を足す書き換えも止まる（getTripById の隣へ書く関数）
+  const native = 'src/hooks/use-opened-trip.native.ts';
+  assert.ok(allowListViolations(codeOf(native).replace("import { getTripById } from '@/db/queries/trips';", "import { getTripById, archiveTrip } from '@/db/queries/trips';"), native).some((v) => v.rule === 'import'), 'getTripById の隣に書く関数');
+  for (const p of ['src/app/proplus/notes.tsx', 'src/app/proplus/notes-edit.tsx']) {
+    assert.ok(allowListViolations(codeOf(p).replace("from 'react-native'", "from 'react-native'").replace(/import \{ ([^}]*)\} from 'react-native';/, (m, a) => `import { ${a.trimEnd()}, Linking } from 'react-native';`), p).some((v) => v.rule === 'import'), `${p}: react-native から Linking を取り出せない`);
+  }
+  // 外へ出る識別子（fetch など）を持ち込む書き換えも止まる
+  for (const p of OPENED_TRIP_ALLOW_PATHS) assert.ok(allowListViolations(`${codeOf(p)}\nfetch('https://example.com');`, p).length > 0, `${p}: fetch を持ち込めない`);
 });

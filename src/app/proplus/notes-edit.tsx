@@ -6,6 +6,8 @@
  * - 見るだけ（`read_only`）：入力欄を出さず、題名・本文を**選んでコピーできる文字**として出す。保存・削除は出さない
  * - 削除を保存している間は、メモが一度「無い」状態になる。フォームを畳まず（`deleting`）、失敗した時に理由を出す
  * - 追加は、**開いた時の旅行**へ保存する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。他の旅行のメモを開いた時は、その旅行の名前を出す
+ * - H-X25 5-B：経路の引数 `tripId` があれば、追加はその旅行（終了した旅行でもよい）。使用中の旅行・「終了」は変えない。形が違う・消えた旅行は「旅行が見つかりません」
+ *   （使用中の旅行へ落とさない）。使用中と違う旅行へ追加する時は、上に「旅行『…』を開いています」。旅行の行は読むだけ（`useOpenedTrip`）
  */
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -20,15 +22,19 @@ import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
+import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { buildRemoveOp, buildSaveOp } from '@/lib/proplus/notes-ops-core';
 import {
   applyDraftPatch, checkDraft, EMPTY_NOTE_DRAFT, eventChoices, liveAttachmentCount, noteFormControls, openNoteDraft, otherTripNotice,
-  pinOpenedTripId, resolveNoteEdit, selectedEventChoice, WRITE_NOTICE_KEYS,
+  resolveNoteEdit, selectedEventChoice, WRITE_NOTICE_KEYS,
   type NoteActions, type NoteDraft, type NotesWriteNotice,
 } from '@/lib/proplus/notes-screen-core';
+import {
+  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
+} from '@/lib/proplus/opened-trip-core';
 import { useTripStore } from '@/stores/trip-store';
 import { spacing } from '@/theme/tokens';
 
@@ -38,18 +44,26 @@ const KEYBOARD_BAR_ID = 'proplus-notes-edit';
 export default function NoteEditScreen() {
   const t = useT();
   const access = useProPlusAccess();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, tripId: tripParam } = useLocalSearchParams<{ id?: string; tripId?: string | string[] }>();
   const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
-  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行
-  const [openedTripId, setOpenedTripId] = useState<number | null>(activeTripId);
-  if (openedTripId === null && activeTripId !== null) setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));
+  // 経路の引数 tripId（H-X25 5-B）：追加の旅行はその旅行が先。形が違えば旅行なし（使用中の旅行へ落とさない）。旅行の行は読むだけ
+  const route = parseRouteTripId(tripParam);
+  const loadedTrip = useOpenedTrip(route);
+  const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
+  // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行。
+  // 固定は経路の引数と組で持ち（`OpenedPin`）、**開いたままで経路の引数が変わったら固定を捨てて作り直す**（`settleOpenedPin`。案内・題は旅行B・保存先は最初の旅行A、にならない）。
+  // 保存先 `openedTripId` は、毎回この描画の経路の引数から得た値（古い state を使わない）。フォームの `key` にも同じ鍵を使い、未保存の下書きも捨てる
+  const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));
+  const settledPin = settleOpenedPin(pin, activeTripId, route);
+  if (settledPin !== pin) setPin(settledPin);
+  const openedTripId = settledPin.tripId;
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間はメモが一度「無い」状態になるが、
   // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す
   const flow = useApplyFlow({ fallback: '/proplus/notes' });
   const state = resolveNoteEdit({
-    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, noteId: id ?? null, notes: data.notes, deleting: flow.deleting,
+    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, noteId: id ?? null, notes: data.notes, deleting: flow.deleting,
   });
 
   switch (state.kind) {
@@ -75,6 +89,13 @@ export default function NoteEditScreen() {
           <NoTripGuide />
         </View>
       );
+    case 'tripNotFound':
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>
+        </ScrollView>
+      );
     case 'notFound':
       return (
         <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
@@ -85,7 +106,7 @@ export default function NoteEditScreen() {
     case 'form':
       return (
         <NoteEditForm
-          key={id ?? 'new'}
+          key={`${id ?? 'new'}:${settledPin.key}`}
           noteId={id ?? null}
           mode={state.mode}
           tripId={state.tripId}
@@ -93,6 +114,7 @@ export default function NoteEditScreen() {
           editable={state.editable}
           actions={state.actions}
           notice={state.notice}
+          banner={opened.banner}
           flow={flow}
         />
       );
@@ -108,10 +130,12 @@ type FormProps = {
   editable: boolean;
   actions: NoteActions;
   notice: NotesWriteNotice | null;
+  /** 経路で開いた旅行の案内（追加の時だけ出す。編集は、そのメモ自身の旅行の案内〈`otherTripNotice`〉） */
+  banner: OpenedTripBanner;
   flow: ApplyFlow;
 };
 
-function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, notice, flow }: FormProps) {
+function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, notice, banner, flow }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
@@ -127,6 +151,8 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
 
   // 他の旅行のメモを開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
   const otherTrip = otherTripNotice({ formTripId: tripId, activeTripId, trips: useAllTripNames(tripId !== activeTripId).trips });
+  // 経路で旅行を開いた追加の画面は、上の案内（「旅行『…』を開いています」）を出す。同じ内容の他の旅行の案内は二重に出さない
+  const openedBanner = mode === 'create' ? openedTripBannerMessage(banner) : null;
 
   function save() {
     if (!controls.saveEnabled) return;
@@ -160,7 +186,8 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
         keyboardDismissMode="interactive">
         <AccessNotice access={access} />
         {notice !== null && <Notice tone="danger">{t(WRITE_NOTICE_KEYS[notice])}</Notice>}
-        {otherTrip !== null && (
+        {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
+        {otherTrip !== null && openedBanner === null && (
           <Notice>{otherTrip.name !== null ? t('proplus.notes.edit.otherTrip', { name: otherTrip.name }) : t('proplus.notes.edit.otherTripUnknown')}</Notice>
         )}
         {controls.asText ? (

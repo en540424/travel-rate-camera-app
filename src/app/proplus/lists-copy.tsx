@@ -21,6 +21,7 @@ import { useT } from '@/i18n';
 import { buildCopyPackingOp } from '@/lib/proplus/lists-ops-core';
 import { buildCopyView, canPickCopySource, copyConfirmMessage, LISTS_WRITE_NOTICE_KEYS, noTripMessageKey, resolveListCopy, type CopySource, type ListsWriteNotice } from '@/lib/proplus/lists-screen-core';
 import { pinOpenedTripId } from '@/lib/proplus/notes-screen-core';
+import { ROUTE_TRIP_NONE } from '@/lib/proplus/opened-trip-core';
 import { useTripStore } from '@/stores/trip-store';
 
 /** 写した後・直接開かれた時の戻り先（描画のたびに作り直さない） */
@@ -33,8 +34,11 @@ export default function ListCopyScreen() {
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
   // 写す先は、開いた時の旅行に固定する。起動の直後で未決定なら、最初に決まった旅行
-  const [openedTripId, setOpenedTripId] = useState<number | null>(activeTripId);
-  if (openedTripId === null && activeTripId !== null) setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));
+  // 経路の引数 tripId（H-X25 5-B）は、この画面ではまだ読まない（none＝今まで通り、開いた時の使用中の旅行に固定する）。形は notes-edit.tsx と同じ
+  const route = ROUTE_TRIP_NONE;
+  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));
+  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);
+  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);
   const state = resolveListCopy({ access, loadStatus, deleteIncomplete, saveUnknown, activeTripId: openedTripId });
 
   switch (state.kind) {

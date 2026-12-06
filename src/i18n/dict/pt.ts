@@ -1339,6 +1339,11 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': 'Não foi possível reordenar. Abra a lista novamente',
   'proplus.notes.saveUnknown': 'Não foi possível confirmar se o último salvamento foi concluído. Seus dados não foram apagados. O salvamento está pausado; abra o app novamente.',
 
+  // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
+  'proplus.openedTrip.ended': 'Viagem aberta: “{name}” (encerrada)',
+  'proplus.openedTrip.other': 'Viagem aberta: “{name}”',
+  'proplus.openedTrip.notFound': 'Viagem não encontrada.',
+
   // --- proplus.flow (W-14 再確認の直し) ---
   'proplus.error.tripGone': 'Esta viagem não foi encontrada, então nada foi salvo. Escolha uma viagem novamente',
 

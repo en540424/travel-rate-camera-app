@@ -1339,6 +1339,11 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': 'Tidak dapat mengurutkan ulang. Silakan buka kembali daftar',
   'proplus.notes.saveUnknown': 'Tidak dapat memastikan apakah penyimpanan terakhir berhasil. Data Anda tidak dihapus. Penyimpanan dihentikan; buka kembali aplikasi.',
 
+  // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
+  'proplus.openedTrip.ended': 'Perjalanan yang dibuka: “{name}” (selesai)',
+  'proplus.openedTrip.other': 'Perjalanan yang dibuka: “{name}”',
+  'proplus.openedTrip.notFound': 'Perjalanan tidak ditemukan.',
+
   // --- proplus.flow (W-14 再確認の直し) ---
   'proplus.error.tripGone': 'Perjalanan ini tidak ditemukan, jadi tidak ada yang disimpan. Silakan pilih perjalanan lagi',
 

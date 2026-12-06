@@ -127,10 +127,11 @@ export function resolveAttachmentEdit(i: AttachmentsScreenInput & { attachmentId
   return { kind: 'detail', attachment: cur, tripId: cur.tripId, editable, actions: editable ? ATTACHMENT_ACTIONS_ALL : ATTACHMENT_ACTIONS_NONE, notice };
 }
 
-/** 追加の画面が使う旅行：開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。まだ決まっていなければ最初に決まった旅行 */
-export function pinOpenedTripId(pinned: number | null, activeTripId: number | null): number | null {
-  return pinned ?? activeTripId;
-}
+/**
+ * 追加の画面が使う旅行：開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。まだ決まっていなければ最初に決まった旅行。
+ * H-X25 5-B：経路の引数 `tripId`（`route`）があればその旅行が先。定義は `opened-trip-core.ts` の1つ（ここは再 export）
+ */
+export { pinOpenedTripId } from './opened-trip-core';
 
 /** 開いた添付の旅行が使用中の旅行と違う時の案内（別の旅行の添付を id で直接開いた時。検索から来た時を含む）。同じなら null。名前が引けなければ `name: null` */
 export function attachmentOtherTripNotice(args: {

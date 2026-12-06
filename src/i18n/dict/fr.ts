@@ -1339,6 +1339,11 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': 'Réorganisation impossible. Veuillez rouvrir la liste',
   'proplus.notes.saveUnknown': 'Impossible de confirmer que le dernier enregistrement a abouti. Vos données n’ont pas été supprimées. L’enregistrement est suspendu ; rouvrez l’app.',
 
+  // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
+  'proplus.openedTrip.ended': 'Voyage ouvert : « {name} » (terminé)',
+  'proplus.openedTrip.other': 'Voyage ouvert : « {name} »',
+  'proplus.openedTrip.notFound': 'Voyage introuvable.',
+
   // --- proplus.flow (W-14 再確認の直し) ---
   'proplus.error.tripGone': 'Ce voyage est introuvable, rien n’a donc été enregistré. Choisissez de nouveau un voyage',
 

@@ -1,0 +1,428 @@
+/**
+ * H-X25 5-B（B0 開いている旅行の核・B1 メモの一覧と追加の画面）の変異検査：5-B で足した規則を1か所ずつ壊し、5-B の試験が落ちる（＝その規則を見張っている）ことを確かめる。
+ * 形は `scripts/hx18-mutation-check.mjs` と同じ（`applyEdits`・`--check`・番号の指定。**共通の走らせ方は写した物で、他の道具は呼ばない**）。
+ *   node scripts/hx25-5b-mutation-check.mjs            全部
+ *   node scripts/hx25-5b-mutation-check.mjs 3 12       番号を指定
+ *   node scripts/hx25-5b-mutation-check.mjs --check    from が各ちょうど1回あるか・`by` が指す試験の id が試験にあるか・**変異を入れた後も構文として通るか**（下）を確かめる（試験は走らせない・ファイルを書き換えない）
+ *   node scripts/hx25-5b-mutation-check.mjs --self-test  構文の確かめ自体の確認（良い例は通り・壊れた例は止まる）だけ行う（試験は走らせない・ファイルを書き換えない）
+ *
+ * - 元のバイト列（改行も）を保存し、1か所ずつ書き換えて、対象の試験だけを走らせ、必ず元に戻す（異常終了でも戻す）。CRLF のファイルは LF にして入れ替え、書き戻す時に CRLF へ戻す。
+ * - `from` は、その文字列がファイルに**ちょうど1回**ある時だけ使う（0回・2回以上なら検査の失敗）。
+ * - 各変異の第4要素 `by` は、**止めるはずの試験の題の先頭**（`B0-4`・`B1-3`・`B1-S2` など、5-B の試験は題の先頭に id を付けた。既存の試験は題の先頭の文字列）。
+ *   `stopped`＝`by` の試験が落ちた／`OTHER`＝別の試験で止まった（`by` の試験は1つも落ちていない）／`ESCAPED`＝どの試験も落ちなかった（試験の穴）。
+ * - **構文の確かめ**：変異を入れた `.ts`・`.tsx`・`.mjs` を repo の `typescript`（`transpileModule`）で読み、構文が壊れていたら**「止まった」でなく `ERROR`（不合格）**に数える（構文の壊れで試験が落ちても、
+ *   その変異が見張られた証拠にならない）。`ERROR` の変異は試験を走らせない。元のファイルが構文として通らない時も不合格。`--check` でも全変異の変異後の構文を確かめる。
+ * - 範囲：tsc・lint は流さない（**型は確かめない**。変異は「その行・規則だけを壊す」書き方で、型が合わない物がある。試験は文字列と実行で見る）。画面を描く試験は
+ *   この repo に無い（react-native を `node --test` で描けない）ので、画面の中の描画の分岐（例：`tripNotFound` の枝を `noTrip` の後ろへ回す）は静的な形の検査でしか止められず、変異に入れていない。
+ * - **等価で入れなかった物**：①`Number.isSafeInteger(id)` を外す：桁数を `\d{0,9}`（最大 9999999999＜2^53）で切っているので、外しても結果が同じ（防御の二重化）。
+ *   ②`const trip = loaded.status === 'ready' ? loaded.trip : null;` の `loaded.trip` への置き換え：`failed` の `trip` は常に null で結果が同じ。
+ * - 規則を変えたら、この一覧と試験の不変条件を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
+ * - メモリ：試験は1本ずつ（`--test-concurrency=1`）。動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。**書いた時点では全件を流していない**（`--check` と、数件の抜き取りだけ）。
+ */
+import { spawnSync } from 'node:child_process';
+import { Buffer } from 'node:buffer';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+/** 全部の変異で流す試験（5-B の新しい試験2本・規則の静的な試験・メモの既存の試験） */
+const TESTS = [
+  'src/lib/proplus/opened-trip-core.test.mjs',
+  'src/lib/proplus/notes-opened-trip.test.mjs',
+  'src/lib/proplus/proplus-screens-static.test.mjs',
+  'src/lib/proplus/notes-screen-core.test.mjs',
+  'src/lib/proplus/notes-screen-view.test.mjs',
+];
+/** 辞書の変異（`dict: true`）が追加で流す試験 */
+const DICT_TESTS = ['src/i18n/i18n-dict.test.mjs', 'src/i18n/i18n-glossary.test.mjs'];
+const TIMEOUT_MS = 300_000;
+
+const T = 'src/lib/proplus';
+const CORE = `${T}/opened-trip-core.ts`;
+const NCORE = `${T}/notes-screen-core.ts`;
+const STATIC = `${T}/proplus-static-sources.mjs`;
+const HNAT = 'src/hooks/use-opened-trip.native.ts';
+const HWEB = 'src/hooks/use-opened-trip.ts';
+const NLIST = 'src/app/proplus/notes.tsx';
+const NEDIT = 'src/app/proplus/notes-edit.tsx';
+const JA = 'src/i18n/dict/ja.ts';
+const EN = 'src/i18n/dict/en.ts';
+const J = (...lines) => lines.join('\n');
+
+/** 経路の引数の読み方・固定・一覧の旅行の核（ここを壊す変異は、核の試験 `B0-1`〜`B0-15` が止める） */
+const PARSE = "  if (typeof raw !== 'string' || !ROUTE_TRIP_ID_PATTERN.test(raw)) return ROUTE_TRIP_INVALID;";
+const PIN_BODY = J("  if (route.kind === 'id') return route.id;", "  if (route.kind === 'invalid') return null;", '  return pinned ?? activeTripId;');
+const SCREEN_BODY = J("  if (route.kind === 'id') return route.id;", "  if (route.kind === 'invalid') return null;", '  return activeTripId;');
+const VIEW_INVALID = "  if (route.kind === 'invalid') return { gate: 'missing', name: null, banner: openedTripBanner({ missing: true, sameAsActive: false, ended: false, name: '' }) };";
+const SAME_ACTIVE = "  if (activeTrip !== null && activeTrip.id === route.id) return { gate: 'ready', name: activeTrip.name, banner: OPENED_TRIP_NO_BANNER };";
+
+/**
+ * [番号の見出し, ファイル, [[from, to], …], { by: [止めるはずの試験の題の先頭…], dict?: true }]
+ */
+const M = [
+  // ── 経路の引数の読み方（parseRouteTripId） ──
+  ['B0-01 形が違う引数を invalid でなく none と読む（使用中の旅行へ落ちる）', CORE, [[PARSE, PARSE.replace('ROUTE_TRIP_INVALID', 'ROUTE_TRIP_NONE')]], { by: ['B0-1', 'B0-2', 'B1-4'] }],
+  ['B0-02 許す形を `^[0-9]` にゆるめる（0・先頭 0）', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[0-9]\\d{0,9}$/;']], { by: ['B0-1'] }],
+  ['B0-03 許す形の終わり（$）を外す（`1a`・`1.5`・`1e3`）', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}/;']], { by: ['B0-1'] }],
+  ['B0-04 許す形の初め（^）を外す（` 1`・`-1`・`+1`）', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}$/;', 'const ROUTE_TRIP_ID_PATTERN = /[1-9]\\d{0,9}$/;']], { by: ['B0-1'] }],
+  ['B0-05 桁数を11桁まで許す', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,10}$/;']], { by: ['B0-1'] }],
+  ['B0-06 桁数を切らない（`\\d*`）', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d*$/;']], { by: ['B0-1'] }],
+  ['B0-07 数字を ASCII に限らず（\\p{Nd}）、安全な整数の確かめも外す（全角・アラビア数字が NaN の id になる）', CORE, [
+    ['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[1-9\\p{Nd}][\\p{Nd}]{0,9}$/u;'],
+    ["  return Number.isSafeInteger(id) ? { kind: 'id', id } : ROUTE_TRIP_INVALID;", "  return { kind: 'id', id };"],
+  ], { by: ['B0-1'] }],
+  ['B0-08 null も「引数が無い」とする', CORE, [['  if (raw === undefined) return ROUTE_TRIP_NONE;', '  if (raw === undefined || raw === null) return ROUTE_TRIP_NONE;']], { by: ['B0-1', 'B0-2'] }],
+  ['B0-09 文字かの確かめを外す（配列 [\'1\'] が文字に変換されて id になる）', CORE, [[PARSE, '  if (!ROUTE_TRIP_ID_PATTERN.test(raw as string)) return ROUTE_TRIP_INVALID;']], { by: ['B0-1'] }],
+  ['B0-10 引数が無い（undefined）も invalid にする（使用中の旅行の一覧が開けない）', CORE, [['  if (raw === undefined) return ROUTE_TRIP_NONE;', "  if (raw === undefined) return ROUTE_TRIP_INVALID;"]], { by: ['B0-1', 'B0-2', 'B0-3', 'B1-4', 'B1-5'] }],
+  ['B0-11 正しい引数を読んだ結果の id を 1 ずらす', CORE, [["  return Number.isSafeInteger(id) ? { kind: 'id', id } : ROUTE_TRIP_INVALID;", "  return Number.isSafeInteger(id) ? { kind: 'id', id: id + 1 } : ROUTE_TRIP_INVALID;"]], { by: ['B0-1', 'B1-4'] }],
+
+  // ── 追加・写す画面の旅行（pinOpenedTripId） ──
+  ['B0-12 固定した旅行を経路の旅行より先にする（優先の入れ替え）', CORE, [[PIN_BODY, J('  if (pinned !== null) return pinned;', "  if (route.kind === 'id') return route.id;", "  if (route.kind === 'invalid') return null;", '  return activeTripId;')]], { by: ['B0-4', 'B1-5'] }],
+  ['B0-13 形が違う引数を none と同じに扱う（使用中の旅行へ追加する）', CORE, [[PIN_BODY, J("  if (route.kind === 'id') return route.id;", '  return pinned ?? activeTripId;')]], { by: ['B0-4', 'B1-5'] }],
+  ['B0-14 経路の旅行を使わない（使用中の旅行が勝つ）', CORE, [[PIN_BODY, J("  if (route.kind === 'invalid') return null;", '  return pinned ?? activeTripId;')]], { by: ['B0-4', 'B1-5'] }],
+  ['B0-15 形が違う引数で使用中の旅行を返す', CORE, [[J("  if (route.kind === 'invalid') return null;", '  return pinned ?? activeTripId;'), J("  if (route.kind === 'invalid') return activeTripId;", '  return pinned ?? activeTripId;')]], { by: ['B0-4', 'B1-5'] }],
+  ['B0-16 引数が無い時に、固定した旅行でなく使用中の旅行を先にする', CORE, [['  return pinned ?? activeTripId;', '  return activeTripId ?? pinned;']], { by: ['B0-4'] }],
+  ['B0-17 既定の経路の引数を none でなく invalid にする（省いた呼び出しが旅行なしになる）', CORE, [['export function pinOpenedTripId(pinned: number | null, activeTripId: number | null, route: RouteTripId = ROUTE_TRIP_NONE)', 'export function pinOpenedTripId(pinned: number | null, activeTripId: number | null, route: RouteTripId = ROUTE_TRIP_INVALID)']], { by: ['B0-4'] }],
+
+  // ── 一覧の旅行・追加の画面へ渡す引数 ──
+  ['B0-18 一覧の旅行：形が違う引数で使用中の旅行を出す', CORE, [[SCREEN_BODY, J("  if (route.kind === 'id') return route.id;", '  return activeTripId;')]], { by: ['B0-6', 'B1-4'] }],
+  ['B0-19 一覧の旅行：経路の旅行を使わない', CORE, [[SCREEN_BODY, J("  if (route.kind === 'invalid') return null;", '  return activeTripId;')]], { by: ['B0-6', 'B1-4'] }],
+  ['B0-20 追加の画面へ渡す引数：経路で開いても渡さない', CORE, [["  return route.kind === 'id' ? { tripId: String(route.id) } : undefined;", '  return undefined;']], { by: ['B0-7', 'B1-4'] }],
+  ['B0-21 追加の画面へ渡す引数：旅行の id を 1 ずらす', CORE, [["{ tripId: String(route.id) }", '{ tripId: String(route.id + 1) }']], { by: ['B0-7', 'B1-4'] }],
+  ['B0-22 追加の画面へ渡す引数：形が違う引数にも付ける', CORE, [["  return route.kind === 'id' ? { tripId: String(route.id) } : undefined;", "  return route.kind !== 'none' ? { tripId: route.kind === 'id' ? String(route.id) : '' } : undefined;"]], { by: ['B0-7', 'B1-4'] }],
+
+  // ── 旅行の行の読み込みの状態（resolveOpenedTripLoad・routeTripToRead・openedTripOfStoredRows） ──
+  ['B0-23 読む旅行が無い時に idle にしない（loading になる）', CORE, [['  if (args.id === null) return OPENED_TRIP_IDLE;\n', '']], { by: ['B0-8'] }],
+  ['B0-24 別の旅行の結果も使う（id の確かめを外す）', CORE, [['  if (args.result === null || args.result.id !== args.id) return OPENED_TRIP_LOADING;', '  if (args.result === null) return OPENED_TRIP_LOADING;']], { by: ['B0-8'] }],
+  ['B0-25 経路の旅行を読まない（routeTripToRead が常に null）', CORE, [["  return route.kind === 'id' ? route.id : null;", '  return null;']], { by: ['B0-9'] }],
+  ['B0-26 Web の行の id を緩く比べる（文字の id の行が一致する）', CORE, [['    if (row.id !== id) continue;', '    if (row.id != id) continue;']], { by: ['B0-10'] }],
+  ['B0-27 Web の行の終了の印を常に false にする', CORE, [['ended: isEndedTrip(row.archived_at)', 'ended: false']], { by: ['B0-10'] }],
+  ['B0-28 Web の行の終了の印を「null でない」だけにする（欠けた行が終了になる）', CORE, [['ended: isEndedTrip(row.archived_at)', 'ended: row.archived_at !== null']], { by: ['B0-10'] }],
+  ['B0-29 Web の壊れた JSON を「旅行が無い」にする（failed にしない）', CORE, [[J('  } catch {', "    return { id, status: 'failed', trip: null };", '  }'), J('  } catch {', "    return { id, status: 'ready', trip: null };", '  }')]], { by: ['B0-10'] }],
+  ['B0-30 Web の行が配列でない時の確かめを外す', CORE, [["  if (!Array.isArray(rows)) return { id, status: 'failed', trip: null };\n", '']], { by: ['B0-10'] }],
+
+  // ── 案内・見え方（openedTripBanner・openedTripBannerMessage・openedTripView） ──
+  ['B0-31 案内：終了した旅行と終了していない旅行を入れ替える', CORE, [["  return args.ended ? { kind: 'ended', name: args.name } : { kind: 'other', name: args.name };", "  return args.ended ? { kind: 'other', name: args.name } : { kind: 'ended', name: args.name };"]], { by: ['B0-11', 'B0-12', 'B1-4'] }],
+  ['B0-32 案内：使用中と同じ旅行でも案内を出す', CORE, [['  if (args.sameAsActive) return OPENED_TRIP_NO_BANNER;\n', '']], { by: ['B0-11'] }],
+  ['B0-33 案内：見つからないを案内にしない', CORE, [["  if (args.missing) return { kind: 'notFound' };\n", '']], { by: ['B0-11'] }],
+  ['B0-34 案内：使用中と同じかを見つからないより先にする', CORE, [[J("  if (args.missing) return { kind: 'notFound' };", '  if (args.sameAsActive) return OPENED_TRIP_NO_BANNER;'), J('  if (args.sameAsActive) return OPENED_TRIP_NO_BANNER;', "  if (args.missing) return { kind: 'notFound' };")]], { by: ['B0-11'] }],
+  ['B0-35 案内の文：終了の文を終了していない旅行の文のキーにする', CORE, [["    case 'ended':\n      return { key: 'proplus.openedTrip.ended',", "    case 'ended':\n      return { key: 'proplus.openedTrip.other',"]], { by: ['B0-13'] }],
+  ['B0-36 案内の文：見つからないの文を別のキーにする', CORE, [["      return { key: 'proplus.openedTrip.notFound' };", "      return { key: 'proplus.openedTrip.other' };"]], { by: ['B0-13'] }],
+  ['B0-37 見え方：引数が無い時に使用中の旅行の名前を出さない', CORE, [["  if (route.kind === 'none') return { gate: 'ready', name: activeTrip?.name ?? null, banner: OPENED_TRIP_NO_BANNER };", "  if (route.kind === 'none') return { gate: 'ready', name: null, banner: OPENED_TRIP_NO_BANNER };"]], { by: ['B0-12', 'B1-4'] }],
+  ['B0-38 見え方：形が違う引数を使用中の旅行として開く（見つからないにしない）', CORE, [[VIEW_INVALID, "  if (route.kind === 'invalid') return { gate: 'ready', name: activeTrip?.name ?? null, banner: OPENED_TRIP_NO_BANNER };"]], { by: ['B0-12', 'B1-4', 'B1-5'] }],
+  ['B0-39 見え方：使用中と同じ旅行の近道を外す（行を待つ）', CORE, [[SAME_ACTIVE + '\n', '']], { by: ['B0-12', 'B1-4'] }],
+  ['B0-40 見え方：使用中と同じ旅行に案内を出す', CORE, [[SAME_ACTIVE, "  if (activeTrip !== null && activeTrip.id === route.id) return { gate: 'ready', name: activeTrip.name, banner: { kind: 'other', name: activeTrip.name } };"]], { by: ['B0-12'] }],
+  ['B0-41 見え方：読み込みの前（idle）を待たずに見つからないにする', CORE, [["  if (loaded.status === 'idle' || loaded.status === 'loading') return", "  if (loaded.status === 'loading') return"]], { by: ['B0-12', 'B1-4'] }],
+  ['B0-42 見え方：読んでいる間も開く（loading を ready にする）', CORE, [["return { gate: 'loading', name: null, banner: OPENED_TRIP_NO_BANNER };", "return { gate: 'ready', name: null, banner: OPENED_TRIP_NO_BANNER };"]], { by: ['B0-12', 'B1-4'] }],
+  ['B0-43 見え方：別の id の行も開く（id の確かめを外す）', CORE, [['  if (trip === null || trip.id !== route.id) return', '  if (trip === null) return']], { by: ['B0-12'] }],
+  ['B0-44 見え方：終了の印を案内へ渡さない', CORE, [['ended: trip.ended, name: trip.name }) };', 'ended: false, name: trip.name }) };']], { by: ['B0-12', 'B1-4'] }],
+  ['B0-45 見え方：題の名前に使用中の旅行の名前を使う（読んだ旅行の名前でなく）', CORE, [["  return { gate: 'ready', name: trip.name, banner:", "  return { gate: 'ready', name: activeTrip?.name ?? trip.name, banner:"]], { by: ['B0-12', 'B1-4'] }],
+
+  // ── 旅行の行を読むだけの hook ──
+  ['B0-46 native hook が使用中の旅行を選ぶ（旅行を開いただけで store を書き換える）', HNAT, [
+    ["import { getTripById } from '@/db/queries/trips';", "import { getTripById } from '@/db/queries/trips';\nimport { useTripStore } from '@/stores/trip-store';"],
+    ['    getTripById(db, id)\n', '    getTripById(db, id)\n      .then((row) => { if (row) useTripStore.getState().setActiveTrip(row as never); return row; })\n'],
+  ], { by: ['B0-15', 'B1-S4', '旅行を読むだけの入口'] }],
+  ['B0-47 native hook が旅行を全件読む（getAllTrips）', HNAT, [
+    ["import { getTripById } from '@/db/queries/trips';", "import { getAllTrips } from '@/db/queries/trips';"],
+    ['getTripById(db, id)', 'getAllTrips(db)'],
+  ], { by: ['B0-15', 'B1-S4'] }],
+  ['B0-48 native hook が読み取りの失敗を握らない', HNAT, [["\n      .catch(() => alive && setResult({ id, status: 'failed', trip: null }));", ';']], { by: ['B0-15'] }],
+  ['B0-49 native hook が古い結果を捨てない（alive を戻さない）', HNAT, [['    return () => { alive = false; };', '    return undefined;']], { by: ['B0-15'] }],
+  ['B0-50 native hook が旅行の id の変更で読み直さない', HNAT, [['  }, [db, id]);', '  }, [db]);']], { by: ['B0-15'] }],
+  ['B0-51 native hook が経路の旅行が無い時も読む（id の確かめを外す）', HNAT, [['    if (id === null) return;\n', '']], { by: ['B0-15'] }],
+  ['B0-52 Web hook が旅行の表へ書く（localStorage.setItem）', HWEB, [['localStorage.getItem(TRIPS_KEY)', "(localStorage.setItem(TRIPS_KEY, '[]'), localStorage.getItem(TRIPS_KEY))"]], { by: ['B0-15', '旅行を読むだけの入口'] }],
+  ['B0-53 Web hook が旅行の id の変更で読み直さない（本文の固定）', HWEB, [['), [id]);', '), []);']], { by: ['B0-15', 'hook の固定：結ぶだけの hook'] }],
+
+  // ── 開いたままで経路の引数が変わる時の固定（routeTripKey・initialOpenedPin・settleOpenedPin） ──
+  ['B0-54 鍵：旅行の id を鍵に入れない（旅行Aから旅行Bへ変わっても鍵が同じ）', CORE, [["  return route.kind === 'id' ? `id:${route.id}` : route.kind;", '  return route.kind;']], { by: ['B0-16', 'B0-17', 'B0-18'] }],
+  ['B0-55 鍵：形が違う引数と引数なしを同じ鍵にする', CORE, [["  return route.kind === 'id' ? `id:${route.id}` : route.kind;", "  return route.kind === 'id' ? `id:${route.id}` : 'none';"]], { by: ['B0-16', 'B0-17', 'B0-18'] }],
+  ['B0-56 固定：経路の引数が変わっても前の固定を残す（旅行Aの保存先のまま旅行Bの案内になる）', CORE, [['pinOpenedTripId(pin.key === key ? pin.tripId : null, activeTripId, route)', 'pinOpenedTripId(pin.tripId, activeTripId, route)']], { by: ['B0-17', 'B0-18'] }],
+  ['B0-57 固定：変わらない時も新しい物を返す（描画中の set が止まらない）', CORE, [['  return pin.key === key && pin.tripId === tripId ? pin : { key, tripId };', '  return { key, tripId };']], { by: ['B0-17'] }],
+  ['B0-58 固定：作り直した組に新しい鍵を入れない', CORE, [['  return pin.key === key && pin.tripId === tripId ? pin : { key, tripId };', '  return pin.key === key && pin.tripId === tripId ? pin : { key: pin.key, tripId };']], { by: ['B0-17'] }],
+  ['B0-59 固定：保存先が変わっても、鍵が同じなら覚えた組をそのまま返す（未決定のまま・古い保存先のまま）', CORE, [['  return pin.key === key && pin.tripId === tripId ? pin : { key, tripId };', '  return pin.key === key ? pin : { key, tripId };']], { by: ['B0-17', 'B0-18'] }],
+  ['B0-60 初期の固定：鍵を経路の引数から作らない', CORE, [['  return { key: routeTripKey(route), tripId: pinOpenedTripId(null, activeTripId, route) };', "  return { key: 'none', tripId: pinOpenedTripId(null, activeTripId, route) };"]], { by: ['B0-17'] }],
+  ['B0-61 初期の固定：経路の旅行を渡さない', CORE, [['  return { key: routeTripKey(route), tripId: pinOpenedTripId(null, activeTripId, route) };', '  return { key: routeTripKey(route), tripId: pinOpenedTripId(null, activeTripId) };']], { by: ['B0-17'] }],
+  ['B0-62 固定：作り直す時に経路の旅行を渡さない', CORE, [['pinOpenedTripId(pin.key === key ? pin.tripId : null, activeTripId, route)', 'pinOpenedTripId(pin.key === key ? pin.tripId : null, activeTripId)']], { by: ['B0-17', 'B0-18'] }],
+
+  // ── メモの一覧の画面 ──
+  ['B1-01 一覧：追加の画面へ tripId を渡さない（params を外す）', NLIST, [["router.push({ pathname: '/proplus/notes-edit', params: addParams });", "router.push({ pathname: '/proplus/notes-edit' });"]], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-02 一覧：追加の画面への行き先を文字列にする', NLIST, [["router.push({ pathname: '/proplus/notes-edit', params: addParams });", "router.push('/proplus/notes-edit');"]], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-03 一覧：追加の画面へ使用中の旅行を渡す', NLIST, [["const addParams = routeTripParams(route);", "const addParams = { tripId: String(activeTripId) };"]], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-04 一覧：題を使用中の旅行の名前にする', NLIST, [["{opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.notes.subtitle', { name: opened.name })}</ThemedText>}", "{activeTrip !== null && <ThemedText style={pp.muted}>{t('proplus.notes.subtitle', { name: activeTrip.name })}</ThemedText>}"]], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-05 一覧：案内を出さない', NLIST, [['      {banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}\n', '']], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-06 一覧：案内の文へ旅行の名前を渡さない', NLIST, [['t(banner.key, banner.params)', 't(banner.key)']], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-07 一覧：状態へ使用中の旅行を渡す（経路の旅行が効かない）', NLIST, [['tripId: listTripId, openedGate: opened.gate }', 'tripId: activeTripId, openedGate: opened.gate }']], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-08 一覧：状態へ旅行の行の読み込みを渡さない', NLIST, [['tripId: listTripId, openedGate: opened.gate }', 'tripId: listTripId }']], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-09 一覧：旅行の行の読み込みを常に済みにする', NLIST, [['tripId: listTripId, openedGate: opened.gate }', "tripId: listTripId, openedGate: 'ready' }"]], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-10 一覧：経路の引数を読まない（常に引数なし）', NLIST, [['const route = parseRouteTripId(tripParam);', "const route = { kind: 'none' } as const;"]], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-11 一覧：経路の引数を自前で読む（Number）', NLIST, [['const route = parseRouteTripId(tripParam);', "const route = { kind: 'id' as const, id: Number(tripParam) };"]], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-12 一覧：一覧の旅行を使用中の旅行にする', NLIST, [['const listTripId = screenTripId(route, activeTripId);', 'const listTripId = activeTripId;']], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-13 一覧：旅行の行を読まない', NLIST, [['const loadedTrip = useOpenedTrip(route);', "const loadedTrip = { status: 'idle' as const, trip: null };"]], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-14 一覧：見え方の決めへ経路の旅行を渡さない', NLIST, [['openedTripView({ route, activeTrip, loaded: loadedTrip })', "openedTripView({ route: { kind: 'none' }, activeTrip, loaded: loadedTrip })"]], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-15 一覧：旅行が見つからない時の案内を出さない', NLIST, [["        <Notice tone=\"danger\">{t('proplus.openedTrip.notFound')}</Notice>\n", '']], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-16 一覧：経路の引数を route から取らない', NLIST, [['const { tripId: tripParam } = useLocalSearchParams<{ tripId?: string | string[] }>();', "const { tripId: tripParam } = { tripId: undefined as string | undefined };"]], { by: ['B1-S2', 'B1-6'] }],
+
+  // ── メモの状態の核（notes-screen-core.ts） ──
+  ['B1-20 一覧の状態：見つからない旅行を状態にしない', NCORE, [["  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.tripId === null) return { kind: 'noTrip', editable: canEditNotes(", "  if (i.tripId === null) return { kind: 'noTrip', editable: canEditNotes("]], { by: ['B1-1', 'B1-4'] }],
+  ['B1-21 一覧の状態：旅行の行を読んでいる間を待たない', NCORE, [["  if (i.openedGate === 'loading') return { kind: 'loading' };\n  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };"]], { by: ['B1-1', 'B1-4'] }],
+  ['B1-22 一覧の状態：旅行の行の確かめを権限（upsell）より先にする', NCORE, [[J("  if (i.access === 'upsell') return { kind: 'upsell' };", "  if (i.openedGate === 'loading') return { kind: 'loading' };", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };"), J("  if (i.openedGate === 'loading') return { kind: 'loading' };", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };", "  if (i.access === 'upsell') return { kind: 'upsell' };")]], { by: ['B1-1', 'B1-4'] }],
+  ['B1-23 一覧の状態：旅行の確かめ（noTrip）を見つからないより先にする', NCORE, [[J("  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };", "  if (i.tripId === null) return { kind: 'noTrip', editable: canEditNotes(i.access, i.loadStatus, i.deleteIncomplete, false) };"), J("  if (i.tripId === null) return { kind: 'noTrip', editable: canEditNotes(i.access, i.loadStatus, i.deleteIncomplete, false) };", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };")]], { by: ['B1-1', 'B1-4'] }],
+  ['B1-24 追加の状態：見つからない旅行を状態にしない', NCORE, [["    if (openedGate === 'missing') return { kind: 'tripNotFound' };\n", '']], { by: ['B1-3', 'B1-5'] }],
+  ['B1-25 追加の状態：旅行の行を読んでいる間を待たない', NCORE, [["    if (openedGate === 'loading') return { kind: 'loading' };\n", '']], { by: ['B1-3', 'B1-5'] }],
+  ['B1-26 追加の状態：保存の結果が分からない間の案内（writeBlocked）より旅行の確かめを先にする', NCORE, [[J("    if (notice !== null) return { kind: 'writeBlocked', notice };", "    if (openedGate === 'loading') return { kind: 'loading' };", "    if (openedGate === 'missing') return { kind: 'tripNotFound' };"), J("    if (openedGate === 'loading') return { kind: 'loading' };", "    if (openedGate === 'missing') return { kind: 'tripNotFound' };", "    if (notice !== null) return { kind: 'writeBlocked', notice };")]], { by: ['B1-3'] }],
+  ['B1-27 追加の状態：旅行の確かめを編集にも効かせる（base へ渡す）', NCORE, [[J('  const { openedGate, ...rest } = i;', '  const base = resolveNotesScreen(rest);'), J('  const { openedGate } = i;', '  const base = resolveNotesScreen(i);')]], { by: ['B1-3'] }],
+
+  // ── メモの追加の画面 ──
+  ['B1-30 追加：開いた旅行の初期の固定を使用中の旅行にする（経路の旅行が効かない）', NEDIT, [['useState<OpenedPin>(() => initialOpenedPin(activeTripId, route))', "useState<OpenedPin>(() => ({ key: 'none', tripId: activeTripId }))"]], { by: ['B1-S1', 'B1-7', '誤った書き方を実際の画面（メモ'] }],
+  ['B1-31 追加：保存先を使用中の旅行にする', NEDIT, [['const openedTripId = settledPin.tripId;', 'const openedTripId = activeTripId;']], { by: ['B1-7', '誤った書き方を実際の画面（メモ'] }],
+  ['B1-32 追加：固定の作り直しを毎回行う（描画中の set が止まらない）', NEDIT, [['if (settledPin !== pin) setPin(settledPin);', 'setPin(settledPin);']], { by: ['B1-7', '誤った書き方を実際の画面（メモ'] }],
+  ['B1-33 追加：旅行の行の読み込みを状態へ渡さない', NEDIT, [['tripId: openedTripId, openedGate: opened.gate, noteId: id ?? null', 'tripId: openedTripId, noteId: id ?? null']], { by: ['B1-7', '誤った書き方を実際の画面（メモ'] }],
+  ['B1-34 追加：見つからない旅行の案内を出さない', NEDIT, [["          <Notice tone=\"danger\">{t('proplus.openedTrip.notFound')}</Notice>\n", '']], { by: ['B1-7'] }],
+  ['B1-35 追加：案内を編集の画面にも出す', NEDIT, [["const openedBanner = mode === 'create' ? openedTripBannerMessage(banner) : null;", 'const openedBanner = openedTripBannerMessage(banner);']], { by: ['B1-7'] }],
+  ['B1-36 追加：他の旅行の案内を経路の案内と二重に出す', NEDIT, [['{otherTrip !== null && openedBanner === null && (', '{otherTrip !== null && (']], { by: ['B1-7'] }],
+  ['B1-37 追加：案内の元の値を渡さない', NEDIT, [['banner={opened.banner}', "banner={{ kind: 'none' }}"]], { by: ['B1-7'] }],
+  ['B1-38 追加：経路の引数を読まない（引数なしと同じ）', NEDIT, [['const route = parseRouteTripId(tripParam);', 'const route = parseRouteTripId(undefined);']], { by: ['B1-7'] }],
+  ['B1-39 追加：旅行の行を読まない', NEDIT, [['const loadedTrip = useOpenedTrip(route);', "const loadedTrip = useOpenedTrip({ kind: 'none' });"]], { by: ['B1-7'] }],
+  ['B1-40 追加：他の旅行の名前を引く条件を外す（常に引く）', NEDIT, [['useAllTripNames(tripId !== activeTripId)', 'useAllTripNames(true)']], { by: ['B1-7'] }],
+
+  ['B1-41 追加：フォームの key から経路の引数の鍵を外す（未保存の下書きを別の旅行へ持ち越す）', NEDIT, [["key={`${id ?? 'new'}:${settledPin.key}`}", "key={id ?? 'new'}"]], { by: ['B1-7', '誤った書き方を実際の画面（メモ'] }],
+  ['B1-42 追加：保存先を、今の描画の固定でなく覚えた値（pin）から取る（経路の引数が変わった描画で旧い保存先になる）', NEDIT, [['const openedTripId = settledPin.tripId;', 'const openedTripId = pin.tripId;']], { by: ['B1-7', '誤った書き方を実際の画面（メモ'] }],
+  ['B1-43 追加：固定の作り直しを覚えない', NEDIT, [['  if (settledPin !== pin) setPin(settledPin);\n', '']], { by: ['B1-7', '誤った書き方を実際の画面（メモ'] }],
+  ['B1-44 追加：固定を今の経路の引数に合わせない', NEDIT, [['const settledPin = settleOpenedPin(pin, activeTripId, route);', 'const settledPin = pin;']], { by: ['B1-7', '誤った書き方を実際の画面（メモ'] }],
+  ['B1-45 追加：初期の固定を経路の旅行なしで作る', NEDIT, [['initialOpenedPin(activeTripId, route)', "initialOpenedPin(activeTripId, { kind: 'none' })"]], { by: ['B1-7', '誤った書き方を実際の画面（メモ'] }],
+  ['B1-46 追加：旧い形（固定を経路の引数と組にしない）へ戻す', NEDIT, [[J('  const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));', '  const settledPin = settleOpenedPin(pin, activeTripId, route);', '  if (settledPin !== pin) setPin(settledPin);', '  const openedTripId = settledPin.tripId;'), J('  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));', '  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);', '  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);')], ["key={`${id ?? 'new'}:${settledPin.key}`}", "key={id ?? 'new'}"]], { by: ['B1-7', '誤った書き方を実際の画面（メモ'] }],
+
+  // ── 静的な規則そのもの（空振りしていないか） ──
+  ['B1-50 listPin：対象の画面の表を空にする（規則が1つの画面にも当たらない）', STATIC, [["export const LIST_PIN_SCREENS = ['src/app/proplus/notes.tsx'];", 'export const LIST_PIN_SCREENS = [];']], { by: ['B1-S1'] }],
+  ['B1-51 listPin：経路の引数を1回だけ読む規則を外す', STATIC, [["if (!once(/\\bparseRouteTripId\\s*\\(/g) || !/\\bconst\\s+route", "if (!/\\bconst\\s+route"]], { by: ['B1-S2', 'B1-S3'] }],
+  ['B1-52 listPin：追加の画面への引数の規則を外す', STATIC, [["    if (!ok) add(m[0] + inner);", '    if (false) add(m[0] + inner);']], { by: ['B1-S2', 'B1-S3'] }],
+  ['B1-53 listPin：案内を出す規則を外す', STATIC, [["if (!/\\bt\\(\\s*banner\\.key\\s*,\\s*banner\\.params\\s*\\)/.test(body)) add('banner message is not shown');", '']], { by: ['B1-S2', 'B1-S3'] }],
+  ['B1-54 listPin：使用中の旅行を決まった所だけに限る規則を外す', STATIC, [["for (const m of rest.matchAll(/\\bactiveTrip(?:Id)?\\b/g)) add(", "for (const m of []) add("]], { by: ['B1-S2', 'B1-S3'] }],
+  ['B1-55 tripPin：旧い形の固定し直しの規則を外す', STATIC, [["    if (!/\\bif\\s*\\(\\s*openedTripId\\s*===\\s*null\\s*&&\\s*pinnedTripId\\s*!==\\s*null\\s*\\)\\s*setOpenedTripId\\(\\s*pinnedTripId\\s*\\)\\s*;/.test(body)) add('tripPin', 'fix-up of openedTripId');\n", '']], { by: ['誤った書き方を実際の画面（メモ', '規則の個別の例'] }],
+  ['B1-58 tripPin：経路の引数を読む画面の固定し直しの規則を外す', STATIC, [["    if (!/\\bif\\s*\\(\\s*settledPin\\s*!==\\s*pin\\s*\\)\\s*setPin\\(\\s*settledPin\\s*\\)\\s*;/.test(body)) add('tripPin', 'fix-up of pin');\n", '']], { by: ['誤った書き方を実際の画面（メモ', '規則の個別の例'] }],
+  ['B1-59 tripPin：フォームの key に経路の引数の鍵を入れる規則を外す', STATIC, [["    if (!/\\bkey=\\{`[^`]*\\$\\{settledPin\\.key\\}[^`]*`\\}/.test(body)) add('tripPin', 'form key does not include settledPin.key');\n", '']], { by: ['誤った書き方を実際の画面（メモ', '規則の個別の例'] }],
+  ['B1-56 許可リスト：読むだけの hook の表から1つ外す', STATIC, [["  'src/hooks/use-opened-trip.native.ts',\n  'src/hooks/use-opened-trip.ts',\n];", "  'src/hooks/use-opened-trip.ts',\n];"]], { by: ['B1-S4'] }],
+  ['B1-57 許可リスト：native hook が使用中の旅行の store を取り出せる', STATIC, [["  'src/hooks/use-opened-trip.native.ts': {\n", "  'src/hooks/use-opened-trip.native.ts': {\n    '@/stores/trip-store': ['setActiveTrip', 'useTripStore'],\n"]], { by: ['B1-S4'] }],
+
+  // ── 辞書 ──
+  ['B1-60 ja：終了した旅行の案内から「（終了）」を外す', JA, [["'proplus.openedTrip.ended': '旅行「{name}」（終了）を開いています。',", "'proplus.openedTrip.ended': '旅行「{name}」を開いています。',"]], { by: ['B0-13'] }],
+  ['B1-61 en：終了した旅行の案内から {name} を外す', EN, [["'proplus.openedTrip.ended': 'Open trip: “{name}” (ended)',", "'proplus.openedTrip.ended': 'Open trip (ended)',"]], { by: ['B0-13'], dict: true }],
+  ['B1-62 ja：見つからない案内に {name} を入れる', JA, [["'proplus.openedTrip.notFound': '旅行が見つかりません。',", "'proplus.openedTrip.notFound': '旅行「{name}」が見つかりません。',"]], { by: ['B0-13', 'B1-8'], dict: true }],
+];
+
+/** `by` の id（5-B の試験は題の先頭に `B0-4`・`B1-S2` のような id を付けた）か、既存の試験の題の先頭の文字列か。5-B の id は、後ろが空白か「：」の時だけ一致（`B0-1` が `B0-15` に当たらない） */
+const isBId = (id) => /^B[01]-S?\d+$/.test(id);
+
+/** `by` が、いずれかの試験ファイルの `test('…` の先頭にあるか（`--check`） */
+function testTitleExists(id) {
+  const esc = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`test\\(['"\`]${esc}${isBId(id) ? '[ 　：]' : ''}`);
+  return [...TESTS, ...DICT_TESTS].some((t) => existsSync(join(ROOT, t)) && re.test(readFileSync(join(ROOT, t), 'utf8')));
+}
+
+/** 落ちた試験の題が `by` で始まるか */
+function titleHasId(title, id) {
+  if (!title.startsWith(id)) return false;
+  if (!isBId(id)) return true;
+  const next = title.slice(id.length, id.length + 1);
+  return next === ' ' || next === '　' || next === '：';
+}
+
+const SYNTAX_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.mjs', '.js', '.cjs', '.jsx'];
+
+/**
+ * 構文の問題（行・列つきの文）の一覧。空なら構文として通る。`transpileModule` が返すのは構文の診断（と設定の診断）だけで、型は見ない。対象外の拡張子は見ない
+ * @param {string} file repo 相対のパス（拡張子で TS・TSX・JS を決める）
+ * @param {string} text ファイルの中身
+ */
+function syntaxProblems(file, text) {
+  if (!SYNTAX_EXTS.some((e) => file.endsWith(e))) return [];
+  const out = ts.transpileModule(text, {
+    fileName: file,
+    reportDiagnostics: true,
+    compilerOptions: { jsx: ts.JsxEmit.Preserve, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, allowJs: true },
+  });
+  return (out.diagnostics ?? []).map((d) => {
+    const pos = d.file && d.start !== undefined ? d.file.getLineAndCharacterOfPosition(d.start) : null;
+    return `${pos ? `${pos.line + 1}:${pos.character + 1} ` : ''}${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`;
+  });
+}
+
+function applyEdits(text, edits, label) {
+  let out = text;
+  for (const [from, to] of edits) {
+    const n = out.split(from).length - 1;
+    if (n !== 1) throw new Error(`「${label}」：from が ${n} 回ある（1回でなければならない）：${from.slice(0, 70)}`);
+    out = out.replace(from, () => to);
+  }
+  return out;
+}
+
+function runTests(extra = []) {
+  const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${process.env.HX25_MUT_CONCURRENCY ?? '1'}`, ...TESTS, ...extra], { cwd: ROOT, encoding: 'utf8', timeout: TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
+  if (r.error && r.error.code === 'ETIMEDOUT') return { stopped: false, unknown: 'timeout', why: '時間切れ', failed: [] };
+  const out = `${r.stdout}\n${r.stderr}`;
+  const failed = [...out.matchAll(/^✖ (.+?) \(\d/gm)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i);
+  const fail = Number((/^ℹ fail (\d+)/m.exec(out) ?? [])[1] ?? NaN);
+  if (Number.isNaN(fail)) return { stopped: false, unknown: 'not_run', why: '試験が走らなかった', failed };
+  return { stopped: fail > 0 || r.status !== 0, why: fail > 0 ? `${fail}件が落ちた` : '', failed };
+}
+
+if (process.argv.includes('--self-test')) {
+  // 構文の確かめ自体の確認：良い例は通り、壊れた例は止まる（試験は走らせない・ファイルを書き換えない）
+  const cases = [
+    ['a.ts', 'export const x: number = 1;\n', false],
+    ['a.ts', 'export const x: number = ;\n', true],
+    ['a.ts', 'function f( {\n', true],
+    ['a.tsx', 'export default function A() { return <div>{1}</div>; }\n', false],
+    ['a.tsx', 'export default function A() { return <div>{1}</span>; }\n', true],
+    ['a.mjs', 'export const re = /^[1-9]d{0,9}$/;\n', false],
+    ['a.mjs', 'export const a = [1, 2;\n', true],
+    ['a.mjs', "const s = 'abc;\n", true],
+    ['a.md', 'この拡張子は見ない {{{', false],
+  ];
+  let failed = 0;
+  for (const [file, text, shouldBreak] of cases) {
+    const problems = syntaxProblems(file, text);
+    const ok = (problems.length > 0) === shouldBreak;
+    if (!ok) failed += 1;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${file} ${shouldBreak ? '壊れている例' : '良い例'}${problems[0] ? `（${problems[0]}）` : ''}`);
+  }
+  console.log(`構文の確かめの自己確認：${cases.length} 件・失敗 ${failed} 件`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+if (process.argv.includes('--check')) {
+  let bad = 0;
+  const ids = new Set();
+  M.forEach(([label, file, edits, opts], i) => {
+    const id = label.split(' ')[0];
+    if (ids.has(id)) {
+      bad += 1;
+      console.log(`BROKEN ${i + 1} 「${label}」：番号 ${id} が重なっている`);
+    }
+    ids.add(id);
+    if (!/^B[01]-\d+$/.test(id)) {
+      bad += 1;
+      console.log(`BROKEN ${i + 1} 「${label}」：番号が B0-/B1- で始まらない`);
+    }
+    if (!existsSync(join(ROOT, file))) {
+      bad += 1;
+      console.log(`BROKEN ${i + 1} 「${label}」：ファイルが無い ${file}`);
+      return;
+    }
+    try {
+      const original = readFileSync(join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
+      const mutated = applyEdits(original, edits, label);
+      // 構文：変異を入れた後も構文として通ること（壊れていれば ERROR の変異。「止まった」に数えない）
+      const problems = syntaxProblems(file, mutated);
+      if (problems.length > 0) {
+        bad += 1;
+        console.log(`BROKEN ${i + 1} 「${label}」：変異の後が構文として通らない（${problems[0]}）`);
+      }
+    } catch (e) {
+      bad += 1;
+      console.log(`BROKEN ${i + 1} ${e.message}`);
+    }
+    for (const t of opts?.by ?? []) {
+      if (!testTitleExists(t)) {
+        bad += 1;
+        console.log(`BROKEN ${i + 1} 「${label}」：by の試験の題「${t}」が試験に無い`);
+      }
+    }
+    if (!opts?.by || opts.by.length === 0) {
+      bad += 1;
+      console.log(`BROKEN ${i + 1} 「${label}」：by（止めるはずの試験）が無い`);
+    }
+  });
+  for (const t of [...TESTS, ...DICT_TESTS]) {
+    if (!existsSync(join(ROOT, t))) {
+      bad += 1;
+      console.log(`BROKEN 試験が無い：${t}`);
+    }
+  }
+  // 元のファイルが構文として通ること（通らないと、変異の後の構文の確かめが意味を持たない）
+  const files = [...new Set(M.map((m) => m[1]))];
+  for (const f of files) {
+    if (!existsSync(join(ROOT, f))) continue;
+    const problems = syntaxProblems(f, readFileSync(join(ROOT, f), 'utf8').replace(/\r\n/g, '\n'));
+    if (problems.length > 0) {
+      bad += 1;
+      console.log(`BROKEN 元のファイルが構文として通らない：${f}（${problems[0]}）`);
+    }
+  }
+  console.log(`変異 ${M.length} 件の from と変異後の構文（${files.length} ファイル）を確認：壊れている ${bad} 件`);
+  process.exit(bad === 0 ? 0 : 1);
+}
+
+const picks = process.argv.slice(2).map(Number).filter((n) => Number.isInteger(n));
+const targets = M.map((m, i) => [i + 1, m]).filter(([n]) => picks.length === 0 || picks.includes(n));
+
+// 元の試験が通ることを先に確かめる（通らない状態で変異を回すと全部「止まった」に見える）
+const base = runTests(DICT_TESTS);
+if (base.stopped || base.unknown) {
+  console.error(`元の状態で試験が通らない：${base.why}\n${base.failed.join('\n')}`);
+  process.exit(2);
+}
+
+const originals = new Map();
+const restoreAll = () => {
+  for (const [file, buf] of originals) writeFileSync(join(ROOT, file), buf);
+};
+process.on('exit', restoreAll);
+process.on('SIGINT', () => process.exit(130));
+process.on('SIGTERM', () => process.exit(143));
+
+const rows = [];
+for (const [n, [label, file, edits, opts]] of targets) {
+  const path = join(ROOT, file);
+  const buf = readFileSync(path);
+  originals.set(file, buf);
+  let row;
+  try {
+    const crlf = buf.includes(Buffer.from('\r\n'));
+    const text = buf.toString('utf8').replace(/\r\n/g, '\n');
+    const mutated = applyEdits(text, edits, label);
+    // 構文が壊れた変異は、試験を走らせず ERROR（不合格）に数える（構文の壊れで試験が落ちても、見張られた証拠にならない）
+    const problems = syntaxProblems(file, mutated);
+    if (problems.length > 0) {
+      row = { n, label, file, stopped: false, hit: false, why: `変異の後が構文として通らない（${problems[0]}）`, by: [], syntax: true, expected: opts?.by ?? [] };
+    } else {
+      writeFileSync(path, Buffer.from(crlf ? mutated.replace(/\n/g, '\r\n') : mutated, 'utf8'));
+      const r = runTests(opts?.dict ? DICT_TESTS : []);
+      const expected = opts?.by ?? [];
+      const hit = r.stopped && r.failed.some((title) => expected.some((id) => titleHasId(title, id)));
+      row = { n, label, file, stopped: r.stopped, hit, unknown: r.unknown ?? null, why: r.why, by: r.failed, expected };
+    }
+  } catch (e) {
+    row = { n, label, file, stopped: false, hit: false, why: `検査の失敗：${e.message}`, by: [], broken: true, expected: opts?.by ?? [] };
+  } finally {
+    writeFileSync(path, buf);
+    originals.delete(file);
+  }
+  rows.push(row);
+  const kind = row.syntax ? 'ERROR  ' : row.broken ? 'BROKEN ' : row.stopped ? (row.hit ? 'stopped' : 'OTHER  ') : row.unknown === 'timeout' ? 'TIMEOUT' : row.unknown === 'not_run' ? 'NOTRUN ' : 'ESCAPED';
+  const detail = row.stopped
+    ? row.hit
+      ? `  ← ${row.by.find((t) => row.expected.some((id) => titleHasId(t, id))) ?? row.by[0]}  [期待: ${row.expected.join('・')}]`
+      : `  ← 別の試験で止まった：${row.by.slice(0, 2).join(' ／ ') || row.why}  [期待: ${row.expected.join('・')}（どれも落ちていない）]`
+    : `  (${row.why})`;
+  console.log(`${kind} ${String(n).padStart(2)} ${label}${detail}`);
+}
+
+// 「時間切れ」「試験が走らなかった」は、試験が変異を見張った証拠にならない：「止まった」に入れず別に数える
+const timedOut = rows.filter((r) => r.unknown === 'timeout');
+const notRun = rows.filter((r) => r.unknown === 'not_run');
+const syntaxErrors = rows.filter((r) => r.syntax);
+const broken = rows.filter((r) => r.broken);
+const escaped = rows.filter((r) => !r.stopped && !r.unknown && !r.broken && !r.syntax);
+const other = rows.filter((r) => r.stopped && !r.hit && !r.broken && !r.syntax);
+console.log(`\n変異 ${rows.length} 件：止まった（狙った試験で）${rows.filter((r) => r.hit).length}・別の試験で止まった ${other.length}・生き残り ${escaped.length}・時間切れ ${timedOut.length}・試験が走らなかった ${notRun.length}・構文の ERROR ${syntaxErrors.length}・検査の失敗 ${broken.length}`);
+if (syntaxErrors.length > 0) console.log('構文が壊れた変異（ERROR・不合格。変異の書き方を直す）：' + syntaxErrors.map((r) => r.label.split(' ')[0]).join('・'));
+if (timedOut.length + notRun.length > 0) console.log('時間切れ・試験が走らなかった変異は「止まった」に数えていない（個別に確認する）');
+if (other.length > 0) console.log('「別の試験で止まった」変異は、`by` の試験が見張っていない（`by` か試験を見直す）：' + other.map((r) => r.label.split(' ')[0]).join('・'));
+if (escaped.length > 0) console.log('生き残った変異（試験の穴）：' + escaped.map((r) => r.label.split(' ')[0]).join('・'));
+process.exit(escaped.length + broken.length + syntaxErrors.length > 0 ? 1 : timedOut.length + notRun.length > 0 ? 3 : other.length > 0 ? 4 : 0);

@@ -27,6 +27,7 @@ import {
   checkAttachmentDraft, EMPTY_ATTACHMENT_DRAFT, parseAddMode, pinOpenedTripId, resolveAttachmentEdit,
   type AttachmentAddMode, type AttachmentDraft,
 } from '@/lib/proplus/attachments-screen-core';
+import { ROUTE_TRIP_NONE } from '@/lib/proplus/opened-trip-core';
 import { useTripStore } from '@/stores/trip-store';
 
 const KEYBOARD_BAR_ID = 'proplus-attachments-add';
@@ -39,8 +40,11 @@ export default function AttachmentAddScreen() {
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
   // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）
-  const [openedTripId, setOpenedTripId] = useState<number | null>(activeTripId);
-  if (openedTripId === null && activeTripId !== null) setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));
+  // 経路の引数 tripId（H-X25 5-B）は、この画面ではまだ読まない（none＝今まで通り、開いた時の使用中の旅行に固定する）。形は notes-edit.tsx と同じ
+  const route = ROUTE_TRIP_NONE;
+  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));
+  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);
+  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);
   const flow = useApplyFlow({ fallback: '/proplus/attachments' });
   const imageAdd = useAttachmentImageAdd({ fallback: '/proplus/attachments' });
   const state = resolveAttachmentEdit({

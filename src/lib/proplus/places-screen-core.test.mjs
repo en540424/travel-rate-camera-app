@@ -483,7 +483,8 @@ test('静的：場所の画面は流れの型に乗る（useApplyFlow・戻り�
   assert.ok(code.includes("t('proplus.place.edit.otherTrip', { name: otherTrip.name })") && code.includes("t('proplus.place.edit.otherTripUnknown')"));
   assert.ok(code.includes("formTripId: mode === 'edit' ? tripId : null"), '追加の画面は他の旅行の案内を出さない（記録の旅行で開くのは正規の入口）');
   // 追加は開いた時の旅行に固定する（使用中の旅行が後で変わっても動かない）
-  assert.ok(code.includes('setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId))'));
+  // H-X25 5-B：固定の書き方を、初期値 `useState(() => pinOpenedTripId(null, activeTripId, route))`・固定し直し `pinnedTripId` の形に直した（意味は同じ：使用中の旅行が後で変わっても動かない）
+  assert.ok(code.includes('const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);') && code.includes('setOpenedTripId(pinnedTripId)'));
   assert.ok(code.includes('tripId: openedTripId') && code.includes('linkTripId: entry.linkTripId'));
   assert.ok(/onLongPress=\{controls\.fieldsEditable \? pickOnMap : undefined\}/.test(code));
   assert.equal(/tripId: activeTrip/.test(code), false);

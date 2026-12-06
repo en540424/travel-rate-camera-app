@@ -1339,6 +1339,11 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': '순서를 바꿀 수 없었습니다. 목록을 다시 열어 주세요',
   'proplus.notes.saveUnknown': '직전 저장이 완료되었는지 확인하지 못했습니다. 데이터는 삭제되지 않았습니다. 저장을 멈췄으니 앱을 다시 열어 주세요.',
 
+  // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
+  'proplus.openedTrip.ended': '열어 둔 여행: “{name}”(종료됨)',
+  'proplus.openedTrip.other': '열어 둔 여행: “{name}”',
+  'proplus.openedTrip.notFound': '여행을 찾을 수 없습니다.',
+
   // --- proplus.flow (W-14 再確認の直し) ---
   'proplus.error.tripGone': '이 여행을 찾을 수 없어 저장하지 않았습니다. 여행을 다시 선택해 주세요',
 

@@ -29,6 +29,7 @@ import {
   ATTACHMENT_DELETE_KEYS, ATTACHMENT_WRITE_NOTICE_KEYS, attachmentOtherTripNotice, buildAttachmentDetail, pinOpenedTripId, resolveAttachmentEdit,
   type AttachmentActions, type AttachmentsWriteNotice,
 } from '@/lib/proplus/attachments-screen-core';
+import { ROUTE_TRIP_NONE } from '@/lib/proplus/opened-trip-core';
 import type { Attachment } from '@/lib/proplus/proplus-v2-core';
 import { useTripStore } from '@/stores/trip-store';
 import { formatDisplayNumberText } from '@/utils/format';
@@ -40,8 +41,11 @@ export default function AttachmentDetailScreen() {
   const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
-  const [openedTripId, setOpenedTripId] = useState<number | null>(activeTripId);
-  if (openedTripId === null && activeTripId !== null) setOpenedTripId(pinOpenedTripId(openedTripId, activeTripId));
+  // 経路の引数 tripId（H-X25 5-B）は、この画面ではまだ読まない（none＝今まで通り、開いた時の使用中の旅行に固定する）。形は notes-edit.tsx と同じ
+  const route = ROUTE_TRIP_NONE;
+  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));
+  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);
+  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);
   // 流れ（門・忙しい印・理由・削除中の印）は、画面を畳む側（この親）が持つ。削除を保存している間は添付が一度「無い」状態になるが、
   // `flow.deleting` を状態の決めへ渡して畳まず、失敗の理由を残す
   const flow = useApplyFlow({ fallback: '/proplus/attachments' });

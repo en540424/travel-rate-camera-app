@@ -1037,7 +1037,8 @@ test('静的：編集の結線（保存・削除の入口は2つ・固定した�
   const edit = code('src/app/proplus/reminders-edit.tsx');
   assert.match(edit, /resolveReminderEdit\(\{[^}]*\breminders: data\.reminders, deleting: flow\.deleting,\s*\}\)/, 'deleting は flow の値');
   assert.match(edit, /tripId: openedTripId/);
-  assert.match(edit, /pinOpenedTripId\(openedTripId, activeTripId\)/);
+  // H-X25 5-B：固定の関数に経路の旅行（route。この画面は none）を渡す形になった
+  assert.match(edit, /pinOpenedTripId\(openedTripId, activeTripId, route\)/);
   assert.match(edit, /flow\.run\(buildSaveReminderOp\(\{ reminderId, tripId, draft \}\), \{ leaveOnSuccess: true, requireTripId: mode === 'create' \? tripId : null \}\)/);
   assert.match(edit, /flow\.run\(buildRemoveReminderOp\(reminderId\), \{ leaveOnSuccess: true, intent: 'delete' \}\)/);
   assert.match(edit, /if \(!controls\.saveEnabled\) return;/);
@@ -1074,7 +1075,8 @@ test('静的：発注者の追加の規則 1〜7 を、このリマインダー�
   // 規則5：フォームへ渡す旅行は開いた時に固定した値だけ。activeTripId を直接渡さない
   assert.match(edit, /<ReminderEditForm[\s\S]*?tripId=\{state\.tripId\}/);
   assert.equal(/<ReminderEditForm[^>]*activeTrip/.test(edit), false);
-  assert.match(edit, /const \[openedTripId, setOpenedTripId\] = useState<number \| null>\(activeTripId\)/);
+  // H-X25 5-B：初期値は `useState(() => pinOpenedTripId(null, activeTripId, route))`（route は none の間、使用中の旅行と同じ値になる）
+  assert.match(edit, /const \[openedTripId, setOpenedTripId\] = useState<number \| null>\(\(\) => pinOpenedTripId\(null, activeTripId, route\)\)/);
   assert.equal(/tripId: activeTripId|tripId=\{activeTripId\}|tripId: activeTrip/.test(edit), false);
   // 規則6：この検査のソースの読み込みは \r\n を \n にそろえる（read）
   assert.equal(/\r/.test(edit), false);

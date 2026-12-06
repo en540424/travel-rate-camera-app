@@ -1342,6 +1342,11 @@ export const ja = {
   'proplus.notes.error.sortTargetNotFound': '並べ替えられませんでした。一覧を開き直してください',
   'proplus.notes.saveUnknown': '直前の保存の結果を確かめられませんでした。データは消していません。保存を止めているので、アプリを開き直してください。',
 
+  // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
+  'proplus.openedTrip.ended': '旅行「{name}」（終了）を開いています。',
+  'proplus.openedTrip.other': '旅行「{name}」を開いています。',
+  'proplus.openedTrip.notFound': '旅行が見つかりません。',
+
   // --- proplus.flow (W-14 再確認の直し) ---
   'proplus.error.tripGone': 'この旅行が見つかりません。保存していません。旅行を選び直してください',
 

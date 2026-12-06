@@ -766,8 +766,9 @@ test('静的：リストの画面は状態・出し分け・保存の入力を�
   assert.match(copy, /resolveListCopy\(\{ access, loadStatus, deleteIncomplete, saveUnknown, activeTripId: openedTripId \}\)/);
   // 追加の旅行は開いた時に固定
   assert.match(edit, /tripId: openedTripId/);
-  assert.match(edit, /pinOpenedTripId\(openedTripId, activeTripId\)/);
-  assert.match(copy, /pinOpenedTripId\(openedTripId, activeTripId\)/);
+  // H-X25 5-B：固定の関数に経路の旅行（route。この画面は none）を渡す形になった。固定し直しは `pinnedTripId`
+  assert.match(edit, /pinOpenedTripId\(openedTripId, activeTripId, route\)/);
+  assert.match(copy, /pinOpenedTripId\(openedTripId, activeTripId, route\)/);
   // 一覧：追加・行を開く・写す・保存の画面を開くは連打の門を通す
   assert.match(list, /createTapGate\(Date\.now\)/);
   assert.equal((list.match(/tapGate\.current\.tap\(\)/g) ?? []).length, 4, '追加・行・写す・記録として保存');

@@ -1342,6 +1342,11 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.notes.error.sortTargetNotFound': 'Couldn’t reorder. Please reopen the list',
   'proplus.notes.saveUnknown': 'We couldn’t confirm whether the last save went through. Your data hasn’t been deleted. Saving is paused; please reopen the app.',
 
+  // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
+  'proplus.openedTrip.ended': 'Open trip: “{name}” (ended)',
+  'proplus.openedTrip.other': 'Open trip: “{name}”',
+  'proplus.openedTrip.notFound': 'Trip not found.',
+
   // --- proplus.flow (W-14 再確認の直し) ---
   'proplus.error.tripGone': 'This trip wasn’t found, so nothing was saved. Please choose a trip again',
 
