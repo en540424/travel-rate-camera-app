@@ -222,6 +222,55 @@ test('Human の決定 2026-12-05 設定タブ（無料版）：同意が present
   }
 });
 
+test('設定タブ（小-1：起動の直後は購入の状態の読み込み前でプランが free）：無料版で始まり Pro 以上に上がると、環境が出せる Build では同意を1回だけ読み（上がった後は読み直さない）、出所が無い Build（本番）・Web の本番は 0', async () => {
+  for (const [label, sourceReady, web, reads] of [['出せる環境', true, false, 1], ['出所が無い Build（本番）', false, false, 0], ['Web の本番', true, true, 0]]) {
+    for (const consent of ['present', 'absent']) {
+      const scn = { plan: 'free', sourceReady, web, consent, trip: tripRow(), proPlusAccess: 'hidden' };
+      const { env, extra } = await makeSettingsEnv(scn);
+      const s = await loadSettingsTab(NEW, env, extra);
+      s.render();
+      await s.settle();
+      equal(env.log.kvReads, reads, `起動の直後（free）の読み：${label}/${consent}`);
+      for (const plan of ['pro', 'pro_plus']) {
+        scn.plan = plan;
+        s.render();
+        await s.settle();
+        equal(env.log.kvReads, reads, `${plan} に上がっても読み直さない：${label}/${consent}`);
+        equal(s.snapshot().filter(isFxRow).length, sourceReady && !web ? 1 : 0, `${plan} の行：${label}/${consent}`);
+      }
+      equal(env.log.kvWrites + env.log.consentWrites.length + env.log.periodicWrites.length + env.log.refresh.length, 0, '読むだけ');
+      s.unmount();
+    }
+  }
+});
+
+test('設定タブ（小-3(c)）：無料版（同意 present・行あり）→ Pro 以上 → 無料版へ戻った時、読みが返るまでは前の present を引き継がず、行を出さない（返ったら出す）', async () => {
+  const scn = { plan: 'free', sourceReady: true, web: false, consent: 'present', trip: tripRow(), proPlusAccess: 'hidden' };
+  const { env, extra } = await makeSettingsEnv(scn);
+  const s = await loadSettingsTab(NEW, env, extra);
+  s.render();
+  await s.settle();
+  equal(s.snapshot().filter(isFxRow).length, 1, '無料版で同意が残っている：行あり');
+  scn.plan = 'pro';
+  s.render();
+  await s.settle();
+  equal(s.snapshot().filter(isFxRow).length, 1, 'Pro：行あり（読まない）');
+  equal(env.log.kvReads, 1);
+  // 無料版へ戻る：読みを止めておく（返っていない間）
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  env.storage.readConsentStatus = () => { env.log.kvReads += 1; return held; };
+  scn.plan = 'free';
+  s.render();
+  await s.settle();
+  equal(env.log.kvReads, 2, '無料版へ戻ったら読み直す');
+  equal(s.snapshot().filter(isFxRow).length, 0, '読みが返るまでは、前の present を引き継がず行を出さない');
+  release('present');
+  await s.settle();
+  equal(s.snapshot().filter(isFxRow).length, 1, '読みが返ると（present）出す');
+  s.unmount();
+});
+
 test('W-10c 設定タブの感度：「行を常に出す」変異は、入口を出せない組で旧い版との違いとして見つかる。「行を出さない」変異は、出せる組で見つかる', async () => {
   const GATE = 'fxEntryVisible && <SettingRow';
   ok(NEW.split(GATE).length === 2, '置き換える箇所が1つ');

@@ -8,7 +8,8 @@ import { useFxLine } from '@/i18n/use-fx-line';
 import { color, radius } from '@/theme/tokens';
 
 /**
- * 為替の自動取得の設定の画面（W-10c・GX-14）。入口を出せない Build・無料版・Web の本番（`enabled` が偽）では、画面は空。
+ * 為替の自動取得の設定の画面（W-10c・GX-14）。入口を出せない Build（出所が設定されていない）・Web の本番（`enabled` が偽）では、画面は空。
+ * 無料版も、同意が残っていれば開ける（Pro から下がった後も同意を撤回できる＝Human の決定 2026-12-05。無料版には撤回だけを出す）。
  * **ここは同意を書かない**：「自動で取得する」を on にする操作は同意の画面（`/fx-consent`）へ進むだけ。off（取り消し）と定期更新の切り替えだけを書く。
  */
 export default function FxSettingsScreen() {

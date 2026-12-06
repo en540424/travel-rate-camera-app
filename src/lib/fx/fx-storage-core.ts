@@ -152,22 +152,27 @@ export type FxStorage = {
   readSettingsChecked(): Promise<FxSettingsRead>;
   /** 同意の状態（`present`・`outdated`・`none`・`unreadable`）。画面の同意の出し分け用。置き場が投げた時だけ `unreadable` */
   readConsentStatus(): Promise<FxConsentStatus>;
-  /** 保存してある定期更新の値（生の値。メモリの印の影響を受けない）。**設定が無い・読めない・値が無い時は null**（`false` と分ける。同意の画面の既定は設計 §4-10 の on） */
+  /**
+   * 保存してある定期更新の値。**設定が無い・読めない・値が無い時は null**（`false` と分ける）。取り消しが書けたと確かめられていない間（メモリの印が効いている間）も null。
+   * **2026-12-06：取り消し（`writeConsent(null)`）と、Pro の同意（`writeConsent(同意, null)`）は、定期更新の欄を消す**ので、取り消し・Pro の同意の後は null
+   * （Pro+ に上がった時に、選ばないまま定期取得が再開しない。同意の画面は Pro+ の同意を常に明示の選びにするので、この値を初めの選びにしない）
+   */
   readPeriodicUpdate(): Promise<boolean | null>;
   /** 状態。無い・壊れている・保存先が読めない時は初期値 */
   readState(): Promise<FxStoredState>;
   /** 最後の成功のスナップショット。無い・壊れている・保存先が読めない時は null */
   readSnapshot(): Promise<FxSnapshot | null>;
   /**
-   * 同意の欄だけを書く（同意を書く・消す専用の入口。定期更新の欄は置き場の**生の値**のまま残す）。
-   * 置き場が読めない時は、何も書かず false（読めないまま上書きして定期更新の欄を壊さない）。
+   * 同意の欄を書く（同意を書く・消す専用の入口）。置き場が読めない時は、何も書かず false（読めないまま上書きして定期更新の欄を壊さない）。
    * **`periodicUpdate` を渡すと、同意の欄と定期更新の欄を1回の書き込みで書く**（W-10a3・小-14：2回に分けると、同意の書き込みが打ち切られて後から届いた時に、
-   * 定期更新の選択だけが書かれないまま残る）。渡さなければ定期更新の欄は置き場の生の値のまま
+   * 定期更新の選択だけが書かれないまま残る）。**2026-12-06：`null` を渡すと定期更新の欄を消す**（Pro の同意＝定期更新の選びが無い同意で、前の値を残さない）。
+   * `undefined`（渡さない）は定期更新の欄を置き場の生の値のまま残す。**取り消し（`consent` が `null`）は、同じ書き込みで定期更新の欄も消す**（取り消しても値を残すと、
+   * Pro に下がって同意し直し Pro+ に上がった時に、選ばないまま定期取得が再開する）
    * **設定の書き込み（`writeConsent`・`writePeriodicUpdate`）は1本の列に並ぶ**（待たずに続けて呼んでも、順に待った時と同じ結果になる）。
    * **取り消し（`null`）が false になった時**（置き場が読めない・書けない）は、false を返すが、**このアプリが動いている間だけ設定を「同意なし」として返す**
    * （メモリの印。通信を止める側）。置き場に取り消しは書かれていない＝再起動すると元の同意が戻り得る
    */
-  writeConsent(consent: FxSettings['consent'], periodicUpdate?: boolean): Promise<boolean>;
+  writeConsent(consent: FxSettings['consent'], periodicUpdate?: boolean | null): Promise<boolean>;
   /**
    * 定期更新の欄だけを書く。**同意の欄は置き場にある生の値をそのまま残す**（読みの検査で「無効」と判定した値——時計が戻っている・版が違う・
    * 形が崩れている——で上書きしない。上書きすると、検査が直った後も同意が消えたままになる）。置き場が読めない時は何も書かず false
@@ -193,6 +198,8 @@ export type FxStorage = {
  * - **利用者の最後の同意の操作**（W-10a3・中-F。`intent`）：最後が取り消しの間は、列の書き込み（定期更新の切り替え・書き直し）は、読んだ中身に同意が在っても
  *   **必ず `consent: null` で書く**（古い読み・後から届いた中身から同意を拾って書くと、それが「確かめた中身」になり、取り消しが消える）。
  *   取り消しの**印**（`revoked`）は、取り消しが書けた後も、**後の同意の操作が書けたと確かめるまで**メモリに残る（読みは置き場の設定から同意だけ外して返す）。
+ *   **取り消しの書き込みは定期更新の欄も消す**（2026-12-06）。印が効いている間（書けたと確かめるまで）の `readPeriodicUpdate` は null。取り消しの保存が**失敗**した時は、置き場の同意・定期更新の欄は
+ *   そのまま（取り消しが書かれていない＝再起動すると元の同意と元の選びが戻る）。**`fx-actions-core` の `saveConsent` は、同意を書く時、定期更新の欄を必ず書く（Pro+ の選んだ値）か消す（Pro・選びを渡さない＝`null`）**＝同意が在って定期更新の欄だけが前の値のまま残る状態を作らない（この層の `writeConsent(同意)`＝`undefined` は、定期更新の欄を置き場の生の値のまま残す）
  *   打ち切った書き込みが後から届いた時、最後が取り消しなら、新しく書けた内容が無くても書き直す（置き場の同意を `null` に戻す）
  */
 type SettingsLane = {
@@ -244,6 +251,13 @@ function stripConsent(settings: FxSettings | null): FxSettings | null {
 }
 
 const settled = (): void => undefined;
+
+/** 設定の生のオブジェクトから定期更新の欄を外した物（取り消し・Pro の同意が消す） */
+function withoutPeriodic(settings: Record<string, unknown>): Record<string, unknown> {
+  const rest = { ...settings };
+  delete rest.periodicUpdate;
+  return rest;
+}
 
 export function createFxStorage(
   io: KvIo,
@@ -385,7 +399,7 @@ export function createFxStorage(
     async readPeriodicUpdate() {
       // 保存してある定期更新の値。無い・読めない・形が違う時は null（保存してある値が無い）。
       // 取り消しが書けたと確かめられていない間（印が効いて設定を返さない間）も null（W-10a3・小-16：同意なしの間は選択を見せない）。
-      // 取り消しが書けた後は置き場の値を返す（同意し直す画面の既定に使う）
+      // 取り消し・Pro の同意の書き込みは定期更新の欄を消すので、その後は null（同意の画面は Pro+ の同意を常に明示の選びにする。保存してある値を初めの選びにしない）
       let raw: unknown;
       try {
         raw = await io.get(FX_KV_KEYS.settings);
@@ -414,7 +428,12 @@ export function createFxStorage(
       let written = false;
       try {
         // 同意と定期更新の選択は 1 回の書き込みで書く（2 回に分けない）
-        written = await enqueueSettingsWrite((current) => ({ ...current, consent, ...(periodicUpdate === undefined ? {} : { periodicUpdate }) }));
+        written = await enqueueSettingsWrite((current) => ({
+          // 取り消し・Pro の同意（`null`）は定期更新の欄を消す。boolean は書く。`undefined` は置き場の生の値のまま
+          ...(consent === null || periodicUpdate === null ? withoutPeriodic(current) : current),
+          consent,
+          ...(typeof periodicUpdate === 'boolean' ? { periodicUpdate } : {}),
+        }));
       } finally {
         if (consent === null) lane.pendingRevokes -= 1;
       }

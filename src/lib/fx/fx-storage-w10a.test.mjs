@@ -118,7 +118,7 @@ test('新中-C：片方が失敗しても列は止まらず、最後の置き場
   const s = ST.createFxStorage(kv.io);
   const [x, y] = await Promise.all([s.writePeriodicUpdate(false), s.writeConsent(null)]);
   deepEqual([x, y], [false, true]);
-  deepEqual(settingsOf(kv), { consent: null, periodicUpdate: true });
+  deepEqual(settingsOf(kv), { consent: null }, '2026-12-06：取り消しは定期更新の欄も消す（定期更新の欄が無い）');
 });
 
 test('新中-C：同じ置き場（io）を使う別の createFxStorage も同じ列に並ぶ（hook ごとに作っても重ならない）', async () => {
@@ -139,7 +139,7 @@ test('新中-C：別の置き場（io）の列は別（片方が詰まっても�
   await s2.writePeriodicUpdate(false);
   deepEqual(settingsOf(fast), { consent: CONSENT, periodicUpdate: false });
   await p1;
-  deepEqual(settingsOf(slow), { consent: null, periodicUpdate: true });
+  deepEqual(settingsOf(slow), { consent: null }, '2026-12-06：取り消しは定期更新の欄も消す（定期更新の欄が無い）');
 });
 
 test('書き込みの列は state・snapshot を待たせない（設定の書き込みの列は設定だけ）', async () => {

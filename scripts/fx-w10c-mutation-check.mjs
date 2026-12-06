@@ -3,6 +3,7 @@
  * **W-10c の検品（d3dee1b）への対応で、96〜148 を足した**（中-1・中-2・中-4〜中-6・小-1〜小-8。すり抜けた 20 S07・38 V07・56 K15 は、書き込み中の試験・出典の2行それぞれの試験・核の試験を足して止める）。
  * **Human の決定（2026-12-05）への対応で、170〜185（H01〜H16）を足した**（2段の門・無料版でも同意を取り消せる・再同意で定期更新を明示的に選ぶ）。この時、同じ決定で `from` が変わった 13 件（S01・S02・S05・U06・K06〜K08・A01・S13・K41・K42・K44・S18）も直した。
  * **2026-12-06（Pro+ の同意は常に明示の選び＝H-X42 §3 の同意の管理）への対応で、U05・U06・U11・K06・K07・K40・H05・H06・H08・H09 の `from`／意味を直した**（既定の on のスイッチと `defaultOn`・`periodicExplicit` を無くした。K06 が「既定の on に戻る」を見張る）。
+ * **b8b9d4b の独立検品（直してから可）への対応で、186〜193（H17〜H24）を足した**（中-1：取り消し・Pro の同意が定期更新の欄を消さない＝Pro+ → 取り消し → Pro → Pro+ で選ばないまま定期取得が再開する・小-3：同意の hook の `accept` の守り・「使わない」のボタン・設定タブの hook の読みの掃除・設定の画面の門の available と sourceReady）。C13 の見出しを今の意味に直した。
  * **確認の検品（b40ec7f）への対応で、149〜169 を足した**（小-A〜小-E：置き場が読めない時の文・次の自動更新の条件・ECB の出典の文の言語ごとの見張り・「定期更新を設定する」の門・定期更新の設定の画面・取り消しの出し直し）。
  *  この時、検品（中-A）が見つけた旧い道具3本の壊れた `from` 6件（`fx-w10b` の A01〜A03・`fx-w10a2` の H01・H02・`fx-w10` の #75）も直した。
  * W-09 の150件・W-10a の104件・W-10a2 の85件・W-10a3 の94件・W-10b の185件は `fx-w09-`・`fx-w10-`・`fx-w10a2-`・`fx-w10a3-`・`fx-w10b-mutation-check.mjs` が別に持つ。
@@ -63,6 +64,7 @@ const SCHED = 'src/lib/fx/fx-schedule-core.ts';
 const USEFXLINE = 'src/i18n/use-fx-line.ts';
 const ACT = 'src/hooks/use-fx-actions.ts';
 const ACTCORE = 'src/lib/fx/fx-actions-core.ts';
+const SCORE = 'src/lib/fx/fx-storage-core.ts';
 const dict = (lang) => `src/i18n/dict/${lang}.ts`;
 const J = (...lines) => lines.join('\n');
 
@@ -96,7 +98,7 @@ const M = [
   ['C10 定期更新のスイッチを動かしただけで書く（同意する前に書く）', CH, [['      if (enabled) setChosen(on === true);', '      if (enabled) { void actionsRef.current.setPeriodicUpdate(on === true); setChosen(on === true); }']]],
   ['C11 同意が書けなかった時も「書けた」と返す（画面が閉じる）', CH, [['      return { done: w.done && aliveRef.current };', '      return { done: true };']]],
   ['C12 同意の保存の失敗の文を出さない', CH, [['      if (aliveRef.current) setNotice({ lines: w.lines, failure: w.failure });', '']]],
-  ['C13 読み直した定期更新の値を捨てる（保存してある値を初めの選びにしない）', CH, [['periodicUpdate: view.periodicUpdate })', 'periodicUpdate: null })']]],
+  ['C13 読み直した定期更新の値を捨てる（同意済みで設定済みの Pro+ を、値が無い「定期更新を設定する」と見誤る。2026-12-06：保存してある値は初めの選びでなく、「設定済みか」の判断にだけ使う）', CH, [['periodicUpdate: view.periodicUpdate })', 'periodicUpdate: null })']]],
 
   // ── 為替の設定の画面の hook（use-fx-settings-screen） ──
   ['S01 設定の画面の hook が入口の可否を見ない（画面の可否 `enabled` と読み直しの門の両方を外す）', SH, [['  const enabled = actions.canShowFxSettings();', '  const enabled = true;'], [J('      if (!actionsRef.current.canShowFxSettings()) return;', ''), '']]],
@@ -287,6 +289,14 @@ const M = [
   ['H14 設定タブの hook が、門・置き場が変わっても読み直さない（Pro から無料版へ下がった時に読み直さない）', ACT, [['  }, [needsConsentRead, deps]);', '  }, []);']]],
   ['H15 無料版の設定の hook が、「自動で取得する」を on にする操作でも同意の画面へ進ませる（Free は新たに同意しない）', SH, [["    if (next) return a.canShowFxUi() && v.autoFetch.shown && v.autoFetch.enabled ? 'consent' : 'blocked';", "    if (next) return v.autoFetch.shown ? 'consent' : 'blocked';"]]],
   ['H16 無料版の設定の hook の「自動で取得する」を on にする操作が、入口の門（`canShowFxUi()`＝Pro 以上）を見ない', SH, [["    if (next) return a.canShowFxUi() && v.autoFetch.shown && v.autoFetch.enabled ? 'consent' : 'blocked';", "    if (next) return v.autoFetch.shown && v.autoFetch.enabled ? 'consent' : 'blocked';"]]],
+  ['H17 取り消しが定期更新の欄を消さない（取り消しても値が残り、Pro で同意し直して Pro+ に上がった時に、選ばないまま定期取得が再開する。2026-12-06・検品の中-1）', SCORE, [["...(consent === null || periodicUpdate === null ? withoutPeriodic(current) : current),", '...(periodicUpdate === null ? withoutPeriodic(current) : current),']]],
+  ['H18 選びの無い同意（Pro の同意）が定期更新の欄を消さない（取り消しを挟まない Pro+ → Pro の再同意 → Pro+ で、前の値が残り、選ばないまま再開する。2026-12-06・検品の中-1）', SCORE, [["...(consent === null || periodicUpdate === null ? withoutPeriodic(current) : current),", '...(consent === null ? withoutPeriodic(current) : current),']]],
+  ['H19 同意を保存する時、選びの無い同意（Pro・選びを渡さない呼び方）が「定期更新の欄を消す」（null）でなく「そのまま」（undefined）を渡す（2026-12-06・検品の中-1）', ACTCORE, [['? options.periodicUpdate === true : null;', '? options.periodicUpdate === true : undefined;']]],
+  ['H20 同意の hook の accept が、「同意する」が押せる状態か（選びを選んだか）を見ない（直に呼ぶと、未選択のまま同意を書く。2026-12-06：Pro+ の同意は常に明示の選び）', CH, [['|| !v.show || !v.accept.enabled) return { done: false };', '|| !v.show) return { done: false };']]],
+  ['H21 同意の画面の「使わない」のボタンが、「使う」を選ぶ（2026-12-06：Pro+ の同意は常に明示の選び）', CS, [['onPress={() => fxc.setPeriodic(false)}', 'onPress={() => fxc.setPeriodic(true)}']]],
+  ['H22 設定タブの hook が、無料版へ戻った時に前の読み（present）を捨てない（Pro 以上の間に残った present で、読み直す前に行が出る）', ACT, [['      // 門が閉じた・Pro 以上になった後に無料版へ戻った時、前の読みを残さない（読み直すまで出さない）\n      setConsent(null);\n', '']]],
+  ['H23 設定の画面の門（canShowFxSettings）が、この環境で取得を使えるか（available）を見ない（Web の本番でも画面・行を出す）', ACTCORE, [['return deps.available() && (deps.sourceReady === undefined || deps.sourceReady() === true);', 'return deps.sourceReady === undefined || deps.sourceReady() === true;']]],
+  ['H24 設定の画面の門（canShowFxSettings）が、出所が設定されているか（sourceReady）を見ない（出所が設定されていない本番の Build でも画面・行を出す）', ACTCORE, [['return deps.available() && (deps.sourceReady === undefined || deps.sourceReady() === true);', 'return deps.available();']]],
 ];
 
 function applyEdits(text, edits, label) {

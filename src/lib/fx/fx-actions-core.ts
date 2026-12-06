@@ -5,10 +5,11 @@
  * 画面は `fx-storage-core`・`fx-service`・`use-fx-deps*` を import しない（INV-10 の静的テスト）。同意・定期更新の書き込み、確認の決めは、
  * この核を包んだ hook `useFxActions()` だけを通る。
  *
- * - **同意を書く**：`consent = { version: FX_CONSENT_VERSION, acceptedAt: 端末の今の ISO }`。**同意の欄だけ**（`writeConsent`＝定期更新の欄は置き場の生の値のまま残す）。
- *   Web の本番・Pro 未満では書かない（入口が無い）。取り消し（`consent = null`）は、プランに依らずいつでもできる（利用者が止められること）
- * - **定期更新**：`writePeriodicUpdate` だけ（同意の欄は生の値のまま残す）。Pro+ だけが切り替えられる。**取り消しても `periodicUpdate` は残る**
- *   （同意し直した直後に、起動の契機で通信し得る）ので、同意の画面は `readView().periodicUpdate`（今の値）を見せる
+ * - **同意を書く**：`consent = { version: FX_CONSENT_VERSION, acceptedAt: 端末の今の ISO }`。Pro+ が選び（使う・使わない）を渡した時は、同じ1回の書き込みでその値も書く。
+ *   **選びの無い同意（Pro の同意・選びを渡さない呼び方）は、定期更新の欄を消す**（2026-12-06：前の値を残すと、Pro で同意し直して Pro+ に上がった時に、選ばないまま定期取得が再開する）。
+ *   Web の本番・Pro 未満では書かない（入口が無い）。取り消し（`consent = null`）は、プランに依らずいつでもできる（利用者が止められること）。**取り消しも定期更新の欄を消す**
+ * - **定期更新**：`writePeriodicUpdate` だけ（同意の欄は生の値のまま残す）。Pro+ だけが切り替えられる。取り消し・選びの無い同意の後は、保存してある値が無い（`readView().periodicUpdate` は null）。
+ *   同意の画面は、保存してある値を初めの選びにしない（Pro+ の同意は常に明示の選び）。同意があって値が null の Pro+ は「定期更新を設定する」の明示の選びに入る
  * - **設定の書き込みは1つずつ `await` する**（置き場の側でも1本の列に並ぶが、画面は待たずに続けて呼ばない）。結果が `ok: false` の書き込みは「書けていない」として扱う
  * - **確認の決め**（`decideConfirm`）：「新しい値を使う」は **`confirmTripAutoRate`（W-10a3・W-08 の `setTripAutoRate` の条件に、アーカイブでない・取得日時が
  *   今の値より新しい、を足した条件つきの1文。使用中でなくても書ける・利用者の確認の操作）** で書く。**取得の経路の `setActiveTripAutoRate` では書かない**
@@ -63,7 +64,7 @@ export type FxWriteOutcome = { ok: true } | { ok: false; reason: 'not_allowed' |
 /** 設定の画面・作成の画面が読む、端末の状態（kv の読みをまとめた物） */
 export type FxStoredView = {
   consent: FxConsentStatus;
-  /** 保存してある定期更新の値。**保存してある値が無い時（設定が無い・読めない）は null**（`false` と分ける。同意の画面の既定は設計 §4-10 の on） */
+  /** 保存してある定期更新の値。**保存してある値が無い時（設定が無い・読めない・取り消しと選びの無い同意の後）は null**（`false` と分ける）。同意の画面は初めの選びにしない（2026-12-06） */
   periodicUpdate: boolean | null;
   state: FxStoredState;
   snapshot: FxSnapshot | null;
@@ -101,9 +102,12 @@ export type FxActionsDeps = {
 export type FxActions = {
   /** 端末の状態を読む（同意の状態・定期更新・状態・スナップショット）。投げない */
   readView(): Promise<FxStoredView>;
-  /** 同意を書く（`periodicUpdate` を渡せば、同意の後に定期更新も書く＝Pro+ の同意の画面の選択）。投げない */
+  /**
+   * 同意を書く（`periodicUpdate` を渡せば、同じ1回の書き込みで定期更新も書く＝Pro+ の同意の画面の選択）。投げない。
+   * **選びの無い同意（Pro・選びを渡さない呼び方）は、定期更新の欄を消す**（2026-12-06：前の値を残すと、Pro+ に上がった時に選ばないまま定期取得が再開する）
+   */
   saveConsent(options?: { periodicUpdate?: boolean }): Promise<FxWriteOutcome>;
-  /** 同意を取り消す（`consent = null`。プランに依らずできる）。投げない */
+  /** 同意を取り消す（`consent = null`。プランに依らずできる）。**定期更新の欄も消える**（2026-12-06）。投げない */
   revokeConsent(): Promise<FxWriteOutcome>;
   /** 定期更新を切り替える（Pro+ だけ）。投げない */
   setPeriodicUpdate(on: boolean): Promise<FxWriteOutcome>;
@@ -222,8 +226,9 @@ export function createFxActions(deps: FxActionsDeps): FxActions {
       if (!allowedToFetch()) return { ok: false, reason: 'not_allowed' };
       const acceptedAt = deps.now().toISOString();
       // 同意と定期更新の選択は 1 回の書き込みで書く（2 回に分けると、打ち切った同意が後から届いた時に、選択だけが書かれないまま残る：W-10a3・小-14）。
-      // 定期更新を切り替えられるのは Pro+ だけ（Pro は同意だけ書く）
-      const periodic = options?.periodicUpdate !== undefined && isTierAtLeast(deps.tier, 'pro_plus') ? options.periodicUpdate === true : undefined;
+      // 定期更新を切り替えられるのは Pro+ だけ。**2026-12-06：選びが無い同意（Pro・選びを渡さない呼び方）は、定期更新の欄を消す**（`null`）。
+      // 前の定期更新の値を残すと、Pro で同意し直して Pro+ に上がった時に、選ばないまま定期取得が再開する
+      const periodic = options?.periodicUpdate !== undefined && isTierAtLeast(deps.tier, 'pro_plus') ? options.periodicUpdate === true : null;
       const saved = await writeSafe(() => storage.writeConsent({ version: FX_CONSENT_VERSION, acceptedAt }, periodic));
       return saved ? { ok: true } : { ok: false, reason: 'write_failed' };
     },

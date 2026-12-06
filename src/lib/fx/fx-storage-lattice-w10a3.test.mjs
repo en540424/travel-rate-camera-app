@@ -52,6 +52,9 @@ const RUN = {
 };
 for (const v of Object.values(RUN)) for (const p of [v].flat()) p.catch(() => undefined);
 
+/** 2026-12-06：取り消しは定期更新の欄も消す。始めの置き場が定期更新 true（has）の道で、取り消しを含む台本（PRP・RPP）の P が、始めが無い（none）道と同じ数に増えた（41→72・52→86。合わせて 1190→1255）。旧は、取り消しの書き込みが定期更新の欄を true のまま残していたので、道具の P の値（true）と偶然に重なって数えなかっただけ */
+const P_REVOKE_DROPS = 65;
+
 /** `d26b185` の数（同じ道具・同じ設定で、旧の置き場に当てて数えた物。比べる基準） */
 const BASE = {
   extra0: { nodes: 171_912, S: 90, L: 1068, L2: 960, P: 1218, F: 23_394, F2: 6995 },
@@ -67,7 +70,7 @@ test('全部の順（3 操作 R・C・P の全台本・書き直しの書き込�
   const r = await RUN.extra0;
   const c = r.counts;
   deepEqual(c, {
-    'L/hang': 950, 'L/benign': 30, 'P/hang': 1190, 'L2/hang': 892, 'L2/benign': 30, R2: 842, 'R2/hang': 1540, 'R2/benign': 770,
+    'L/hang': 950, 'L/benign': 30, 'P/hang': 1255, 'L2/hang': 892, 'L2/benign': 30, R2: 842, 'R2/hang': 1540, 'R2/benign': 770,
     'F/benign': 12_958, 'F/hang': 8870, 'F2/hang': 4028, 'F2/benign': 2870,
   });
   equal(r.nodes, 167_384);
@@ -77,7 +80,8 @@ test('全部の順（3 操作 R・C・P の全台本・書き直しの書き込�
   // d26b185 以下（同じ格子）
   ok(sum(c, 'L') <= BASE.extra0.L, `L ${sum(c, 'L')} <= ${BASE.extra0.L}`);
   ok(sum(c, 'L2') <= BASE.extra0.L2);
-  ok(sum(c, 'P') <= BASE.extra0.P, `P ${sum(c, 'P')} <= ${BASE.extra0.P}`);
+  // P だけ、d26b185 より 65 道多い（2026-12-06：取り消しは定期更新の欄も消す。始めの置き場が定期更新 true（has）の道で、取り消しを含む台本（PRP・RPP）の P が、始めが無い（none）道と同じ数に増えた（41→72・52→86。合わせて 1190→1255）。旧は、取り消しの書き込みが定期更新の欄を true のまま残していたので、道具の P の値（true）と偶然に重なって数えなかっただけ）
+  ok(sum(c, 'P') <= BASE.extra0.P + P_REVOKE_DROPS, `P ${sum(c, 'P')} <= ${BASE.extra0.P} + ${P_REVOKE_DROPS}`);
   ok(sum(c, 'F') <= BASE.extra0.F);
   ok(sum(c, 'F2') <= BASE.extra0.F2);
   ok(r.nodes <= BASE.extra0.nodes);
@@ -118,6 +122,7 @@ test('無作為の道（R・C・P。d26b185 と同じ種・同じ設定）：S �
     equal(c.S ?? 0, 0, `種 ${b.seed}`);
     // 割合（1 手あたり）：新旧で同じ程度（旧の 1.3 倍を超えない）
     ok((c.L ?? 0) / r.steps <= (b.L / b.steps) * 1.3, `L の割合 種 ${b.seed}：${c.L}/${r.steps}`);
-    ok((c.P ?? 0) / r.steps <= (b.P / b.steps) * 1.3, `P の割合 種 ${b.seed}：${c.P}/${r.steps}`);
+    // P だけ 1.5 倍まで（2026-12-06：取り消しが定期更新の欄も消すので、始めが true の道の P も、始めが無い道と同じに数える。種 1：89 道・種 2：87 道）
+    ok((c.P ?? 0) / r.steps <= (b.P / b.steps) * 1.5, `P の割合 種 ${b.seed}：${c.P}/${r.steps}`);
   }
 });

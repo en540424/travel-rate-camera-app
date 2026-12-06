@@ -45,14 +45,14 @@ const confirmFor = (tripId, over = {}) => ({
 
 /* ───────────── 同意・定期更新 ───────────── */
 
-test('同意を書く：版は FX_CONSENT_VERSION・acceptedAt は端末の今（ISO）。同意の欄だけを書き、定期更新の欄・知らない欄は残す', async () => {
+test('同意を書く：版は FX_CONSENT_VERSION・acceptedAt は端末の今（ISO）。知らない欄は残す。選びの無い同意（Pro）は定期更新の欄を消す（2026-12-06：取り消しと、選びの無い同意（Pro の同意）は定期更新の欄を消す）', async () => {
   const kv = memoryKv({ fx_settings_v1: JSON.stringify({ periodicUpdate: true, extra: { keep: 1 } }) });
   const { actions } = makeActions({ kv, tier: 'pro' });
   deepEqual(await actions.saveConsent(), { ok: true });
   const saved = JSON.parse(kv.data.get('fx_settings_v1'));
   deepEqual(saved.consent, { version: 1, acceptedAt: NOW.toISOString() });
-  equal(saved.periodicUpdate, true, '定期更新の欄は残る');
-  deepEqual(saved.extra, { keep: 1 }, '知らない欄も残る');
+  equal(saved.periodicUpdate, undefined, '2026-12-06：取り消しと、選びの無い同意（Pro の同意）は定期更新の欄を消す：Pro の同意は定期更新の欄を消す（前の値を残すと、Pro+ に上がった時に選ばないまま再開する）');
+  deepEqual(saved.extra, { keep: 1 }, '知らない欄は残る');
   // 読み戻すと有効な同意（版が一致・日時が許容の内側）
   deepEqual((await storageOf(kv).readSettings()).consent, { version: 1, acceptedAt: NOW.toISOString() });
   equal(await storageOf(kv).readConsentStatus(), 'present');
@@ -101,13 +101,13 @@ test('定期更新だけを書く時は、同意の欄の生の値をそのま�
   equal(JSON.parse(kv.data.get('fx_settings_v1')).periodicUpdate, false, 'Pro は書き換えない');
 });
 
-test('同意の取り消し：consent を null にする（定期更新の欄は残す）。プラン・環境に依らずできる', async () => {
+test('同意の取り消し：consent を null にし、定期更新の欄も消す（2026-12-06：取り消しと、選びの無い同意（Pro の同意）は定期更新の欄を消す）。プラン・環境に依らずできる', async () => {
   for (const opts of [{ tier: 'free' }, { tier: 'pro' }, { tier: 'pro_plus' }, { available: false }]) {
     const kv = memoryKv({ fx_settings_v1: settingsJson() });
     deepEqual(await makeActions({ kv, ...opts }).actions.revokeConsent(), { ok: true });
     const saved = JSON.parse(kv.data.get('fx_settings_v1'));
     equal(saved.consent, null);
-    equal(saved.periodicUpdate, true);
+    equal(saved.periodicUpdate, undefined, '2026-12-06：取り消しと、選びの無い同意（Pro の同意）は定期更新の欄を消す');
     equal(await storageOf(kv).readConsentStatus(), 'none');
   }
 });
@@ -326,11 +326,11 @@ test('設定の書き込みを待たずに続けて呼んでも（取り消し�
   deepEqual(JSON.parse(par.data.get('fx_settings_v1')), JSON.parse(seq.data.get('fx_settings_v1')));
 });
 
-test('取り消しても periodicUpdate は残る（readView が今の値を返す。同意の画面が見せる）', async () => {
+test('取り消しで periodicUpdate は消える（readView は null を返す。同意の画面は保存してある値を初めの選びにしない）（2026-12-06：取り消しと、選びの無い同意（Pro の同意）は定期更新の欄を消す）', async () => {
   const kv = memoryKv({ fx_settings_v1: settingsJson({ periodicUpdate: true }) });
   const { actions } = makeActions({ kv });
   deepEqual(await actions.revokeConsent(), { ok: true });
   const v = await actions.readView();
   equal(v.consent, 'none');
-  equal(v.periodicUpdate, true);
+  equal(v.periodicUpdate, null, '2026-12-06：取り消しと、選びの無い同意（Pro の同意）は定期更新の欄を消す');
 });

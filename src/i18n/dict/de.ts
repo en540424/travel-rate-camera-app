@@ -1666,7 +1666,7 @@ export const de: Record<MessageKey, DictValue> = {
   'fx.consent.accept': 'Zustimmen',
   'fx.consent.decline': 'Nicht zustimmen',
   'fx.consent.periodic': 'Regelmäßig automatisch aktualisieren (Pro+)',
-  'fx.consent.periodicPick': 'Bitte wählen Sie, ob die regelmäßige automatische Aktualisierung genutzt werden soll. Ohne Auswahl geht es nicht weiter.',
+  'fx.consent.periodicPick': 'Bitte wähle, ob du die regelmäßige automatische Aktualisierung nutzen möchtest. Ohne Auswahl geht es nicht weiter.',
   'fx.consent.periodicUse': 'Verwenden',
   'fx.consent.periodicSkip': 'Nicht verwenden',
   'fx.consent.periodicTitle': 'Regelmäßige automatische Updates einrichten',

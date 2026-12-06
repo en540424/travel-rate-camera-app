@@ -346,6 +346,25 @@ test('中-6 H-2 設定の hook：「定期更新を設定する」の門（出�
   known.s.unmount();
 });
 
+test('小-3(a) 同意の hook（2026-12-06：Pro+ の同意は常に明示の選び＝H-X42 §3 の同意の管理）：選ぶ前（未選択）は、accept() を直に呼んでも書かない。選んだ後は書く（押せない見た目だけでなく、hook の守り）', async () => {
+  for (const [label, scn] of [['初めての同意', { ...ON, consent: 'absent' }], ['取り消しの後・再同意（保存してある値なし）', { ...ON, consent: 'absent', periodicUpdate: null }], ['版が古い再同意', { ...ON, consent: 'outdated', periodicUpdate: false }], ['定期更新を設定する', { ...ON, consent: 'present', periodicUpdate: null }]]) {
+    const { env, s } = await open('fx-consent', scn, { text: PROBE_CONSENT });
+    const hook = () => s.mod.box.current;
+    equal(hook().view.show, true, label);
+    equal(hook().view.accept.enabled, false, `${label}：未選択の間は押せない`);
+    deepEqual(await hook().accept(), { done: false }, `${label}：直に呼んでも書かない`);
+    equal(env.log.consentWrites.length, 0, label);
+    equal(env.log.kvWrites, 0, label);
+    hook().setPeriodic(false);
+    await s.settle();
+    equal(hook().view.accept.enabled, true, `${label}：選んだら押せる`);
+    deepEqual(await hook().accept(), { done: true }, label);
+    equal(env.log.consentWrites.length, 1, label);
+    equal(env.log.consentWrites[0].periodic, false, `${label}：選んだ値（使わない）を書く`);
+    s.unmount();
+  }
+});
+
 test('中-6 H-2 同意の画面：同意があり定期更新が未設定の Pro+ には説明と選び（未選択から・Human の決定 2026-12-05）を見せ、選ぶまで押せない。「定期更新を設定する」が同意と定期更新を1回で書く。「同意しない」は書かない', async () => {
   const scn = { ...ON, consent: 'present', periodicUpdate: null };
   const { env, s } = await open('fx-consent', scn);

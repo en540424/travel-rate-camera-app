@@ -181,7 +181,7 @@ const M = [
   ['新中-B 失敗の記録の前の読めなかったを取り消しにする', SVC, [["    if (consent !== 'given') return abortRun(consent);\n    // 最後の成功", "    if (consent !== 'given') return abortRun('revoked');\n    // 最後の成功"]]],
   // ───── 新小-2：設定の書き方 ─────
   ['新小-2 定期更新を書く時に同意の欄を検査後の値で上書きする', SCORE, [['enqueueSettingsWrite((current) => ({ ...current, periodicUpdate }))', 'enqueueSettingsWrite(() => ({ consent: null, periodicUpdate }))']]],
-  ['新小-2 同意を書く時に定期更新の欄を上書きする', SCORE, [['enqueueSettingsWrite((current) => ({ ...current, consent, ...(periodicUpdate === undefined ? {} : { periodicUpdate }) }))', 'enqueueSettingsWrite(() => ({ consent, periodicUpdate: false }))']]],
+  ['新小-2 同意を書く時に定期更新の欄を上書きする', SCORE, [['...(consent === null || periodicUpdate === null ? withoutPeriodic(current) : current),', 'periodicUpdate: false,']]],
   ['新小-2 読めない時も空から書く', SCORE, [['      const current = await readRawSettings();\n      if (current === null) return false;\n      const built = build(current);', '      const current = (await readRawSettings()) ?? {};\n      const built = build(current);']]],
   ['新小-2 知らない欄を捨てる', SCORE, [['return isRecord(parsed) ? { ...parsed } : {};', 'return isRecord(parsed) ? { consent: parsed.consent, periodicUpdate: parsed.periodicUpdate } : {};']]],
   // ───── 新小-5：割り込みと失敗の区別 ─────

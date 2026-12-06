@@ -131,7 +131,7 @@ test('C3b 同意の画面：定期更新を「使わない」にして「同意�
     equal(pressable(s, L(env, 'fx.consent.periodicUse')), undefined, 'Pro は選びを出さない');
     await s.press(L(env, 'fx.consent.accept'));
     equal(env.log.consentWrites.length, 1);
-    equal(env.log.consentWrites[0].periodic, undefined, 'Pro は同意だけ');
+    equal(env.log.consentWrites[0].periodic, null, 'Pro は同意だけ書き、定期更新の欄は消す（null。' + '2026-12-06：前の値を残すと Pro+ に上がった時に選ばないまま再開する）');
     s.unmount();
   }
 });
@@ -227,7 +227,7 @@ test('C3f 同意の画面：Pro の再同意（版が古い・取り消しの後
     equal(pressable(s, L(env, 'fx.consent.periodicUse')), undefined, consent);
     equal(pressable(s, L(env, 'fx.consent.accept')).props.disabled, false, consent);
     await s.press(L(env, 'fx.consent.accept'));
-    equal(env.log.consentWrites[0].periodic, undefined, 'Pro は同意だけ');
+    equal(env.log.consentWrites[0].periodic, null, 'Pro は同意だけ書き、定期更新の欄は消す（null。' + '2026-12-06：前の値を残すと Pro+ に上がった時に選ばないまま再開する）');
     s.unmount();
   }
 });

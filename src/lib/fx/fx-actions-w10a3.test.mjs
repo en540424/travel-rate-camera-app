@@ -4,7 +4,7 @@
  * - 中-F（L①〜L③）：置き場が「出した順」でない順で書き込みを終えても、**最後の操作が取り消しなら、同意ありの読み・通信・旅行への書き込みが無い**
  *   （本物の `createFxActions`・本物のサービス・本物の DB・偽の fetch・打ち切り 40ms。検品者の s9.mjs の L①〜L③ をそのまま写した）
  * - 小-14（L④）：打ち切った `saveConsent({ periodicUpdate: true })` が後から届いても、定期更新の選択が同意と一緒に書かれている（1回の書き込み）
- * - 小-16：印が効いている間（取り消しが書けていない間）、定期更新の値は null・取り消しが書けた後は置き場の値。`describeWriteOutcome('revoke', 失敗)` は `none_until_restart`
+ * - 小-16：印が効いている間（取り消しが書けていない間）、定期更新の値は null・取り消しが書けた後も null（2026-12-06：取り消しは定期更新の欄も消す）。`describeWriteOutcome('revoke', 失敗)` は `none_until_restart`
  * - 小-17：確認の「使う」の新しさは、取得の反映（`planTripAutoApply`）と同じ関数（`isNewerForTrip`）。往復（確認 → `changed` → 組み直し → また確認）が起きない
  * - 小-18：確認の「使う」の書き込み `confirmTripAutoRate` は、アーカイブでない・自動のまま・L と H が同じ・取得日時が新しい、を1文の WHERE に持つ。
  *   読み直しと書くの間に旅行が変わっても書かない（`changed`）。Web の旅行の配列にも同じ条件
@@ -168,7 +168,7 @@ test('小-14 L④：打ち切った saveConsent({ periodicUpdate: true }) が後
   equal(saved.periodicUpdate, true);
 });
 
-test('小-16：印が効いている間（取り消しが書けていない間）は、readView の定期更新は null（同意なしの間は選択を見せない）。取り消しが書けた後は置き場の値', async () => {
+test('小-16：印が効いている間（取り消しが書けていない間）は、readView の定期更新は null（同意なしの間は選択を見せない）。取り消しが書けた後も null（2026-12-06：取り消しは定期更新の欄も消す）', async () => {
   const w = await world({ [SET]: settingsJson({ periodicUpdate: true }) });
   equal((await w.act.readView()).periodicUpdate, true, '同意あり：置き場の値');
   const r = await w.act.revokeConsent();
@@ -183,7 +183,7 @@ test('小-16：印が効いている間（取り消しが書けていない間�
   deepEqual(await w2.act.revokeConsent(), { ok: true });
   const v2 = await w2.act.readView();
   equal(v2.consent, 'none');
-  equal(v2.periodicUpdate, true, '取り消しが書けた後は置き場の値（同意し直す画面の既定に使う）');
+  equal(v2.periodicUpdate, null, '取り消しが書けた後も null（2026-12-06：取り消しは定期更新の欄も消す。同意し直す画面は明示の選び）');
   deepEqual(S.describeWriteOutcome('revoke', { ok: true }), { noticeKey: null, failure: false, consentAfter: 'none' });
 });
 

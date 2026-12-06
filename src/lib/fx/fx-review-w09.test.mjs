@@ -731,7 +731,7 @@ test('新小-2：定期更新だけを書いても、置き場の同意の欄は
   const fixed = await ST.createFxStorage(kv.io, { now: () => new Date(NOW.getTime() + 2 * DAY) }).readSettings();
   deepEqual(fixed.consent, { version: 1, acceptedAt: iso(NOW.getTime() + DAY) });
   equal(fixed.periodicUpdate, false);
-  // 同意を書く・消す：定期更新の欄は生の値のまま
+  // 同意を書く：定期更新の欄は生の値のまま（取り消しは消す。2026-12-06）
   const kv2 = memoryKv({ fx_settings_v1: JSON.stringify({ consent: null, periodicUpdate: 'odd' }) });
   const s2 = ST.createFxStorage(kv2.io, { now: () => NOW });
   equal(await s2.writeConsent({ version: 1, acceptedAt: iso(NOW.getTime() - HOUR) }), true);
@@ -739,7 +739,7 @@ test('新小-2：定期更新だけを書いても、置き場の同意の欄は
   equal((await s2.readSettings()).consent.version, 1);
   equal(await s2.writeConsent(null), true);
   equal(settingsRaw(kv2).consent, null);
-  equal(settingsRaw(kv2).periodicUpdate, 'odd');
+  equal('periodicUpdate' in settingsRaw(kv2), false, '2026-12-06：取り消しは定期更新の欄も消す（同意を書く時は、定期更新を渡さなければ生の値のまま）');
   // 置き場が無い・壊れている：空の物から書く（失う物が無い）
   const kv3 = memoryKv({});
   equal(await ST.createFxStorage(kv3.io).writePeriodicUpdate(true), true);

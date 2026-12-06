@@ -273,15 +273,16 @@ function memoryIo(initial = {}, { failSet = false } = {}) {
   return { data, setFailing: (v) => { failing = v; }, io: { get: async (k) => data.get(k) ?? null, set: async (k, v) => { if (failing) throw new Error('書けない'); data.set(k, v); } } };
 }
 
-test('本物の置き場：Pro+ が同意（定期更新 on）→ 取り消し（書けた）→ 同じ起動で同意の画面を開くと、保存してある値（on）が読め、未選択から始める（既定の on にしない）', async () => {
+test('本物の置き場（2026-12-06：取り消しと Pro の同意は定期更新の欄を消す（Human の決定 2026-12-05 §3・検品の中-1））：Pro+ が同意（定期更新 on）→ 取り消し（書けた）→ 同じ起動で同意の画面を開くと、保存してある値は無く（null）、未選択から始める（既定の on にしない）', async () => {
   const mem = memoryIo();
   const storage = ST.createFxStorage(mem.io, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW });
   equal(await storage.writeConsent({ version: 1, acceptedAt: NOW.toISOString() }, true), true);
   equal(await storage.readConsentStatus(), 'present');
   equal(await storage.writeConsent(null), true, '取り消しが書けた');
-  // 取り消しが書けた後：同意は none・定期更新の保存してある値は読める（メモリの印は同意だけ外す。定期更新の読みは止めない）
+  // 取り消しが書けた後：同意は none・定期更新の欄は消えている（取り消しは定期更新の欄も消す）
   equal(await storage.readConsentStatus(), 'none');
-  equal(await storage.readPeriodicUpdate(), true, '書けた取り消しの後は、置き場の値を返す');
+  equal(await storage.readPeriodicUpdate(), null, '書けた取り消しの後は、保存してある値が無い（null）');
+  equal('periodicUpdate' in JSON.parse(mem.data.get('fx_settings_v1')), false, '置き場にも定期更新の欄が無い');
   const view = S.describeConsentScreen(consentInput({ consent: 'none', periodicUpdate: await storage.readPeriodicUpdate() }));
   ok(view.explicitPeriodic !== null, '取り消しの後の再同意は、明示の選び');
   equal(view.periodic.on, false, '未選択（on と見せない）');
@@ -305,14 +306,109 @@ test('本物の置き場（2026-12-06：Pro+ の同意は常に明示の選び�
   ok(during.explicitPeriodic !== null, '保留中・未確認の間も明示の選び');
   equal(during.periodic.on, false, '既定の on にならない');
   equal(during.accept.enabled, false);
+  // 書けなかった取り消しは何も消さない（置き場には元の同意と元の定期更新の欄が残る＝取り消しが書かれていない）
+  const kept = JSON.parse(mem.data.get('fx_settings_v1'));
+  equal(kept.periodicUpdate, false, '取り消しが書けなかった間は、置き場の定期更新の欄は元のまま');
+  ok(kept.consent !== null && kept.consent !== undefined, '置き場の同意も元のまま');
   mem.setFailing(false);
   equal(await storage.writeConsent(null), true, '取り消しが書けた');
-  equal(await storage.readPeriodicUpdate(), false, '書けた後は保存してある値が戻る');
+  equal(await storage.readPeriodicUpdate(), null, '書けた後は定期更新の欄が消えている（null。元の値 off が戻らない）');
   const after = S.describeConsentScreen(consentInput({ consent: 'none', periodicUpdate: await storage.readPeriodicUpdate() }));
-  equal(after.periodic.on, false, '保存してある値（off）も初めの選びにしない');
+  equal(after.periodic.on, false, '初めの選びにしない');
   ok(after.explicitPeriodic !== null);
   // 保存してある値が on でも、初めの選びにしない
   const proToPlus = S.describeConsentScreen(consentInput({ consent: 'none', periodicUpdate: true }));
   equal(proToPlus.periodic.on, false);
   equal(proToPlus.accept.enabled, false);
+});
+/* ───────────── 検品の中-1：取り消しと Pro の同意は定期更新の欄を消す（Pro+ の「使う」→ 取り消し → Pro で同意 → Pro+ で、選ばないまま定期取得が再開しない） ───────────── */
+
+const SCH = await import('./fx-schedule-core.ts');
+const TAG_M1 = '2026-12-06：取り消しと Pro の同意は定期更新の欄を消す（Human の決定 2026-12-05 §3・検品の中-1）';
+const actionsOf = (storage, tier) => ACT.createFxActions({
+  storage, tier, now: () => NOW, available: () => true, parseValue: (v) => v, readTrip: async () => null, confirmTripAutoRate: async () => true,
+  pending: { get: () => null, clear: () => {} }, sourceReady: () => true,
+});
+const fetchCtx = (settings, tier) => ({ tier, settings, state: SCH.INITIAL_FX_STATE, snapshot: null, activeTripAuto: true, now: NOW });
+const rawSettings = (mem) => JSON.parse(mem.data.get('fx_settings_v1'));
+
+test(`本物の置き場（${TAG_M1}）：Pro+ で「使う」→ 取り消し → Pro で同意し直す → Pro+ に上がる。定期更新の値は残らず（null）、同意の画面は「定期更新を設定する」の明示の選びになり、選ぶまで定期取得は再開しない`, async () => {
+  const mem = memoryIo();
+  const storage = ST.createFxStorage(mem.io, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW });
+  const plus = actionsOf(storage, 'pro_plus');
+  const pro = actionsOf(storage, 'pro');
+  deepEqual(await plus.saveConsent({ periodicUpdate: true }), { ok: true });
+  equal(await storage.readPeriodicUpdate(), true);
+  // 対照：「使う」を選んでいる間は、定期取得（起動・前面）が通る
+  const chosenSettings = await storage.readSettings();
+  equal(SCH.shouldFetch('launch', fetchCtx(chosenSettings, 'pro_plus')), true, '対照：選んだ間は通る');
+  equal(SCH.shouldFetch('foreground', fetchCtx(chosenSettings, 'pro_plus')), true);
+  // 取り消し（書けた）：定期更新の欄も消える
+  deepEqual(await plus.revokeConsent(), { ok: true });
+  equal(await storage.readPeriodicUpdate(), null, '取り消しで定期更新の値が消える（null）');
+  equal('periodicUpdate' in rawSettings(mem), false, '置き場にも無い');
+  // Pro に下がって同意し直す（Pro は定期更新の選びが無い＝同意だけ）
+  deepEqual(await pro.saveConsent(), { ok: true });
+  equal(await storage.readConsentStatus(), 'present');
+  equal(await storage.readPeriodicUpdate(), null, 'Pro の同意でも定期更新の値は無いまま');
+  // Pro+ に上がる：同意は在り、定期更新は未設定
+  const settings = await storage.readSettings();
+  equal(SCH.hasFxConsent(settings), true);
+  const view = await plus.readView();
+  equal(view.consent, 'present');
+  equal(view.periodicUpdate, null);
+  equal(SCH.shouldFetch('launch', fetchCtx(settings, 'pro_plus')), false, '選ばないまま起動の定期取得が再開しない');
+  equal(SCH.shouldFetch('foreground', fetchCtx(settings, 'pro_plus')), false, '選ばないまま前面の定期取得が再開しない');
+  const screen = S.describeConsentScreen(consentInput({ consent: view.consent, periodicUpdate: view.periodicUpdate }));
+  equal(screen.periodicSetup, true, '「定期更新を設定する」の明示の選びに入る');
+  ok(screen.explicitPeriodic !== null);
+  equal(screen.periodic.on, false, '未選択（on と見せない）');
+  equal(screen.accept.enabled, false, '選ぶまで押せない');
+  // 選ぶと（使う）定期取得が通る
+  deepEqual(await plus.setPeriodicUpdate(true), { ok: true });
+  equal(SCH.shouldFetch('launch', fetchCtx(await storage.readSettings(), 'pro_plus')), true, '選んだ後は通る');
+});
+
+test(`本物の置き場（${TAG_M1}）：取り消しを挟まなくても、選びが無い同意（Pro の同意・Pro+ で選びを渡さない同意）は定期更新の欄を消す。選びを渡せば、その値を書く`, async () => {
+  const mem = memoryIo();
+  const storage = ST.createFxStorage(mem.io, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW });
+  const plus = actionsOf(storage, 'pro_plus');
+  const pro = actionsOf(storage, 'pro');
+  // Pro+ で「使う」→ Pro で同意し直す（版が古い再同意など。取り消しなし）
+  deepEqual(await plus.saveConsent({ periodicUpdate: true }), { ok: true });
+  equal(await storage.readPeriodicUpdate(), true);
+  deepEqual(await pro.saveConsent(), { ok: true });
+  equal(await storage.readPeriodicUpdate(), null, 'Pro の同意は定期更新の欄を消す');
+  equal('periodicUpdate' in rawSettings(mem), false);
+  equal(SCH.shouldFetch('launch', fetchCtx(await storage.readSettings(), 'pro_plus')), false);
+  // 選びを渡す同意は、その値を書く（使わない・使う）
+  deepEqual(await plus.saveConsent({ periodicUpdate: false }), { ok: true });
+  equal(await storage.readPeriodicUpdate(), false);
+  deepEqual(await plus.saveConsent({ periodicUpdate: true }), { ok: true });
+  equal(await storage.readPeriodicUpdate(), true);
+  // Pro+ でも選びを渡さない同意は消す（選びの無い同意は、前の値を引き継がない）
+  deepEqual(await plus.saveConsent(), { ok: true });
+  equal(await storage.readPeriodicUpdate(), null);
+  // Pro が選びを渡しても書かない（Pro は定期更新を選べない）
+  deepEqual(await pro.saveConsent({ periodicUpdate: true }), { ok: true });
+  equal(await storage.readPeriodicUpdate(), null);
+});
+
+test(`本物の置き場（${TAG_M1}）：取り消しの保存が失敗した間は置き場の同意も定期更新の欄も元のまま（メモリの印で null と読む）。その後 Pro が同意し直すと、元の値は残らない`, async () => {
+  const mem = memoryIo();
+  const storage = ST.createFxStorage(mem.io, { isKnownCurrency: CUR.isCurrencyCode, now: () => NOW });
+  const plus = actionsOf(storage, 'pro_plus');
+  const pro = actionsOf(storage, 'pro');
+  deepEqual(await plus.saveConsent({ periodicUpdate: true }), { ok: true });
+  mem.setFailing(true);
+  deepEqual(await plus.revokeConsent(), { ok: false, reason: 'write_failed' });
+  equal(await storage.readPeriodicUpdate(), null, 'メモリの印が効いている間は null');
+  equal(rawSettings(mem).periodicUpdate, true, '置き場の定期更新の欄は元のまま（取り消しが書かれていない）');
+  ok(rawSettings(mem).consent !== null);
+  mem.setFailing(false);
+  deepEqual(await pro.saveConsent(), { ok: true });
+  equal(await storage.readPeriodicUpdate(), null, '同意し直した後も、元の値（on）は戻らない');
+  equal('periodicUpdate' in rawSettings(mem), false);
+  const settings = await storage.readSettings();
+  equal(SCH.shouldFetch('launch', fetchCtx(settings, 'pro_plus')), false);
 });

@@ -154,7 +154,7 @@ test('順の逆転：打ち切った古い書き込み（定期更新）が後�
   await sleep(TIMEOUT * 4);
   equal(consentOf(k.data), null, '新しい取り消しが書き直されている（古い同意が残らない）');
   equal(await st.readConsentStatus(), 'none');
-  equal(JSON.parse(k.data.get(SET)).periodicUpdate, true, '古い方の定期更新（false）ではなく、新しく書けた内容に戻っている');
+  equal(JSON.parse(k.data.get(SET)).periodicUpdate, undefined, '古い方の定期更新（false）が残らない。新しく書けた取り消しの内容に戻っている（2026-12-06：取り消しは定期更新の欄も消す＝定期更新の欄が無い）');
 });
 
 test('順の逆転：打ち切った古い同意の書き込みが後から届いても、その後に書けた取り消しを覆さない（同意が復活しない）', async () => {
@@ -253,14 +253,16 @@ test('T05：同意を書けなかっただけでは、同意なしの印を立�
   equal(await st.readConsentStatus(), 'none');
 });
 
-test('取り消しが書けた後は印が下り、置き場の「同意なし」が効く（設定は同意なし・定期更新の欄は読める）', async () => {
+test('取り消しが書けた後は印が下り、置き場の「同意なし」が効く（設定は同意なし。2026-12-06：取り消しは定期更新の欄も消す＝定期更新の欄は無く、読みは null）', async () => {
   const k = scriptedIo({ [SET]: settingsJson({ periodicUpdate: true }) });
   const st = storageOf(k.io);
   deepEqual(await done(st.writeConsent(null)), { v: true });
   const settings = await st.readSettings();
   ok(settings !== null, '印は下りている（置き場の中身が返る）');
   equal(settings.consent, null);
-  equal(settings.periodicUpdate, true, '取り消しても定期更新の欄は残る');
+  equal(settings.periodicUpdate, false, '取り消しで定期更新の欄が消える（読むと false＝true でない）');
+  equal('periodicUpdate' in JSON.parse(k.data.get(SET)), false, '置き場にも定期更新の欄が無い');
+  equal(await st.readPeriodicUpdate(), null, '保存してある値が無い（null）');
   const checked = await st.readSettingsChecked();
   ok(checked.ok && checked.settings !== null);
 });

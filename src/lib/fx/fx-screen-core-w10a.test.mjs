@@ -415,7 +415,7 @@ test('§4-10「通信の最中の同意の読み直し」：skipped／consent �
   }
 });
 
-test('§4-10「設定の書き方」：定期更新の欄だけ書く時は同意の欄の生の値を残す。同意の欄だけ書く時は定期更新の欄を残す。置き場が読めない時は書かない（核の操作）', async () => {
+test('§4-10「設定の書き方」：定期更新の欄だけ書く時は同意の欄の生の値を残す。選びの無い同意を書く時は定期更新の欄を消し、知らない欄は残す（2026-12-06：取り消しと、選びの無い同意（Pro の同意）は定期更新の欄を消す）。置き場が読めない時は書かない（核の操作）', async () => {
   const raw = { consent: { version: 1, acceptedAt: iso(NOW.getTime() + 3 * DAY) }, periodicUpdate: true, extra: 1 };
   const kv = memoryKv({ fx_settings_v1: JSON.stringify(raw) });
   const mk = (kvx) => ACT.createFxActions({ storage: ST.createFxStorage(kvx.io, { now: () => NOW }), tier: 'pro_plus', now: () => NOW, available: () => true, parseValue: (v) => v, setTripAutoRate: async () => true, pending: { get: () => null, clear: () => {} } });
@@ -424,7 +424,7 @@ test('§4-10「設定の書き方」：定期更新の欄だけ書く時は同�
   const kv2 = memoryKv({ fx_settings_v1: JSON.stringify({ periodicUpdate: true, extra: 1 }) });
   await mk(kv2).saveConsent();
   const saved = JSON.parse(kv2.data.get('fx_settings_v1'));
-  equal(saved.periodicUpdate, true);
+  equal(saved.periodicUpdate, undefined, '2026-12-06：取り消しと、選びの無い同意（Pro の同意）は定期更新の欄を消す');
   equal(saved.extra, 1);
   const kv3 = memoryKv({ fx_settings_v1: JSON.stringify(raw) });
   kv3.failGet = true;
