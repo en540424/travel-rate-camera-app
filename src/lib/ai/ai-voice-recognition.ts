@@ -1,6 +1,6 @@
 /**
  * PX-04 案B（A1・A2 の入口）：AI 音声翻訳の「厳格な端末内の音声認識」。`expo-speech-recognition` を、**端末内の認識だけ**で動かす入口。
- * 純粋な判定は `ai-voice-recognition-core.ts`（ここは、native の読み込み・購読・AVAudioSession の後片付けだけ）。設計 `PX04案B_AI音声翻訳とH-X09暫定枠_設計_2026-12-06` §2-3・§2-4。
+ * 純粋な判定は `ai-voice-recognition-core.ts`（ここは、native の読み込み・購読・AVAudioSession の後片付け・待ち時間だけ）。設計 `PX04案B_AI音声翻訳とH-X09暫定枠_設計_2026-12-06` §2-3・§2-4。
  *
  * ■ 翻訳タブの音声入力（`src/lib/speech-recognition-service.ts`）とは**別の入口**。そちらは変えない。この入口は、そちらにある
  *   「端末内で失敗したらサーバーの認識でやり直す」道（`shouldRetryWithServer`・`retryWithServer`）を**持たない**（import もしない）。
@@ -15,8 +15,21 @@
  *  - 権限（マイク・音声認識）は**要求しない**。要求は呼び出し側（A5 の hook）が行う（端末内の指定の時、native は音声認識の権限の確認を飛ばすが、マイクの権限は要る）。
  *    権限が無ければ `permission_denied` の error になる。
  *
+ * ■ 呼び出し側（A5・A6）が知っておくこと
+ *  - `startStrictRecognition` の `{ ok: true }` は「開始を**要求した**」で、「認識が始まった」ではない。権限が無い・native が locale を知らない・端末内のモデルが無い、は
+ *    **その後**に `error`（と `end`）で届く。`error` を伴わない `end` もありうる。**終わりは `end`（`onEnd`）で扱う**。
+ *  - native のイベント（`result`・`error`・`end`）は、`expo-speech-recognition` を使う全部の場所へ同じ物が届き、**どの認識の物かを区別できない**。
+ *    翻訳タブの認識（`speech-recognition-service.ts`）と、この入口の認識を、**同時に動かさない**。画面を離れる・タブを替える時（blur）は、A5 が必ず
+ *    `abortStrictRecognition()` を呼ぶ（呼ばないと、相手の認識の `end` が、ここのセッションを閉じる）。
+ *  - 新しい開始・断られた開始は、動いている前のセッションを**先に畳む**（前のセッションの `onEnd` は呼ばない＝呼び出し側が、自分で新しい開始を始めたので分かる）。
+ *
+ * ■ 古い `end` が新しいセッションを閉じない（native の `abort` は `error: aborted` と `end` を**後から**送る。`ExpoSpeechRecognitionModule.swift` の `abort`・`ExpoSpeechRecognizer.swift` の `reset`）
+ *  - イベントに世代の印が無いので、`abort` した後は、その `end`（または上限 `STRICT_END_WAIT_MS`）が来るまで**新しい購読を付けない**・次の `start` を呼ばない（`closing`）。
+ *  - `stop` は購読を付けたまま `end` を待つ（最後の確定結果が来るため）。`end` が `STRICT_STOP_WATCHDOG_MS` までに来ない時は見切って `abort` で畳む。
+ *  - 範囲：**実機で確かめていない**。上限を超えて遅れた `end`・`stop` と `abort` が重なって `end` が2回届く場合（Swift の読みでは狭い時間の窓）は、防げない。
+ *
  * ■ AVAudioSession：認識が始まると `playAndRecord` / `measurement` で active になり、package は `setActive(false)` を呼ばない。
- *   直後の読み上げが小さくなる・マイクの表示が残るので、`end`・停止・破棄の**どれでも**ここで非活性化する（冪等）。
+ *   直後の読み上げが小さくなる・マイクの表示が残るので、`end`・停止・破棄の**どれでも**ここで非活性化する（冪等）。呼び出し側の callback が投げても、解放と `onEnd` は行う。
  */
 import { Platform } from 'react-native';
 
@@ -30,8 +43,12 @@ import {
   gateStrictRecognition,
   normalizeStrictRecognitionError,
   runStrictRecognitionStart,
+  STRICT_END_WAIT_MS,
+  STRICT_STOP_WATCHDOG_MS,
+  SYSTEM_STRICT_CLOCK,
   type OnDeviceLocaleProbe,
   type StrictBeginOutcome,
+  type StrictClock,
   type StrictGateResult,
   type StrictRecognitionErrorCode,
   type StrictRecognitionOptions,
@@ -39,6 +56,7 @@ import {
 } from './ai-voice-recognition-core';
 
 type SpeechRecognitionNative = typeof import('expo-speech-recognition');
+type SpeechModule = SpeechRecognitionNative['ExpoSpeechRecognitionModule'];
 
 /** `addListener` の戻り値。`remove` だけを使う */
 type Subscription = { remove: () => void };
@@ -50,6 +68,9 @@ type Subscription = { remove: () => void };
  * **端末の既定の locale の `supportsOnDeviceRecognition()` で代用しない。**
  */
 export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = null;
+
+/** 待ち時間の時計（ゲートの確認の時間切れ・`abort` の `end` 待ち・`stop` の見張り）。試験は `ai-voice-recognition-test-hook.mjs` で偽の時計へ替える */
+const recognitionClock: StrictClock = SYSTEM_STRICT_CLOCK;
 
 let nativeModulePromise: Promise<SpeechRecognitionNative | null> | undefined;
 
@@ -63,11 +84,11 @@ function loadNative(): Promise<SpeechRecognitionNative | null> {
 // MARK: - 可否の確認（画面用）
 
 /**
- * この言語で、端末内の認識を始められるか（始めない）。結果は始める時のゲートと同じ（OS・言語の表・locale ごとの確認）。
+ * この言語で、端末内の認識を始められるか（始めない）。結果は始める時のゲートと同じ（OS・言語の表・locale ごとの確認・確認の時間切れ）。
  * 画面（A6）は、`ok: false` の時にその側のボタンを無効にして理由を出す（別の方式へ自動では移らない）。
  */
 export function checkStrictRecognitionAvailability(languageCode: string): Promise<StrictGateResult> {
-  return gateStrictRecognition({ platform: Platform.OS, languageCode, probe: onDeviceLocaleProbe });
+  return gateStrictRecognition({ platform: Platform.OS, languageCode, probe: onDeviceLocaleProbe, clock: recognitionClock });
 }
 
 // MARK: - セッション
@@ -77,7 +98,7 @@ export type StrictRecognitionCallbacks = {
   onInterim: (text: string) => void;
   /** 確定した文字（断片を全文へ組み立てた物。`continuous` の間、複数回届く） */
   onFinal: (text: string) => void;
-  /** 終わった（正常・異常を問わず）。この時点で AVAudioSession は解放済み */
+  /** 終わった（正常・異常を問わず）。この時点で AVAudioSession は解放済み。`abortStrictRecognition`・次の開始による破棄では呼ばれない */
   onEnd: () => void;
   /** 利用者へ見せる失敗（`aborted`〈利用者の停止〉は来ない）。**この後に、この入口が `start` し直すことは無い** */
   onError: (code: StrictRecognitionErrorCode) => void;
@@ -86,59 +107,128 @@ export type StrictRecognitionCallbacks = {
 type ActiveSession = {
   id: number;
   callbacks: StrictRecognitionCallbacks;
+  /** このセッションが `start` を呼んだ native（停止・破棄・解放は、必ずこれへ。後から読み込み直さない） */
+  native: SpeechModule;
+  /** このセッションの購読（`result`・`error`・`end`）。畳む時に全部外す */
+  subscriptions: Subscription[];
   finalAccumulator: TranscriptAccumulatorState;
   /** 直近の途中の文字（final が来ないまま終わった時の救済） */
   lastInterim: string;
   receivedFinal: boolean;
   finished: boolean;
+  /** `stop` を native へ渡した（二重の停止を native へ渡さない） */
+  stopRequested: boolean;
+  /** `stop` の後に `end` が来ない時の見張り */
+  stopTimer: unknown;
 };
 
 let sessionCounter = 0;
 let activeSession: ActiveSession | null = null;
-let subscriptions: Subscription[] = [];
-/** 開始の世代。`abortStrictRecognition()` で進み、開始前の await を跨いで変わっていたら `start` しない（離脱の後に遅れて始まらない） */
+/** 開始の世代。`abortStrictRecognition()` と新しい開始で進み、開始前の await を跨いで変わっていたら `start` しない（離脱の後に遅れて始まらない） */
 let startGeneration = 0;
+/**
+ * 出した `abort` の `end`（または上限）を待っている間の約束。**次の開始は、これが済むまで購読を付けない**（遅れた古い `end` が新しいセッションを閉じるため）。
+ * 動いているセッションが無くても待つ（別の破棄が待っている途中で、続けて新しい開始が来ても同じ）。この約束は決して拒否されない。
+ */
+let closing: Promise<void> = Promise.resolve();
 
-function clearSubscriptions(): void {
-  for (const subscription of subscriptions) {
-    try {
-      subscription.remove();
-    } catch {
-      // 解除の失敗は回復手段が無い。二重解除でも落とさない
-    }
+function removeQuietly(subscription: Subscription | undefined): void {
+  try {
+    subscription?.remove();
+  } catch {
+    // 解除の失敗は回復手段が無い。二重解除でも落とさない
   }
-  subscriptions = [];
 }
 
-/** AVAudioSession を非活性化する。冪等（二重・native 無し・iOS 以外・既に非活性でも例外を投げない） */
-async function releaseAudioSession(): Promise<void> {
+/** AVAudioSession を非活性化する。冪等（二重・iOS 以外・既に非活性でも例外を投げない） */
+function releaseAudioSession(speech: SpeechModule): void {
   if (Platform.OS !== 'ios') return;
-  const native = await loadNative();
-  if (!native) return;
   try {
-    native.ExpoSpeechRecognitionModule.setAudioSessionActiveIOS(false, { notifyOthersOnDeactivation: true });
+    speech.setAudioSessionActiveIOS(false, { notifyOthersOnDeactivation: true });
   } catch {
     // 既に非活性・他が掴んでいる等で投げうる。回復手段は無い
   }
 }
 
-/** セッションを終え、購読解除・session 解放・`onEnd` を1回だけ行う */
-async function finishSession(session: ActiveSession): Promise<void> {
-  if (session.finished) return;
+/**
+ * セッションを「終わった」状態にする（購読解除・見張りの解除・現在のセッションから外す）。冪等。以後、このセッションの購読の中身は何もしない。
+ * native へは何も言わない（停止・破棄・解放は呼び出し側）。
+ */
+function retire(session: ActiveSession): void {
   session.finished = true;
-  clearSubscriptions();
+  if (session.stopTimer !== undefined) {
+    recognitionClock.clearTimeout(session.stopTimer);
+    session.stopTimer = undefined;
+  }
+  const subscriptions = session.subscriptions;
+  session.subscriptions = [];
+  for (const subscription of subscriptions) removeQuietly(subscription);
   if (activeSession?.id === session.id) activeSession = null;
+}
 
-  // final が来ないまま終わったが途中の文字はあった時、最後の途中の文字を確定として拾う（話した文字が消えないように）
-  if (!session.receivedFinal && session.lastInterim.trim() !== '') session.callbacks.onFinal(session.lastInterim);
+/** 解放して `onEnd` を呼ぶ。final が来ないまま終わったが途中の文字はあった時は、最後の途中の文字を確定として拾う（話した文字が消えないように） */
+function concludeSession(session: ActiveSession): void {
+  try {
+    if (!session.receivedFinal && session.lastInterim.trim() !== '') session.callbacks.onFinal(session.lastInterim);
+  } finally {
+    // 呼び出し側の callback が投げても、解放と `onEnd` は行う（マイクの表示・読み上げの音量が残らないように）
+    releaseAudioSession(session.native);
+    session.callbacks.onEnd();
+  }
+}
 
-  await releaseAudioSession();
-  session.callbacks.onEnd();
+/** native が自分で終えた（`end`）・`stop()` が投げた：購読解除・解放・`onEnd` を1回だけ行う */
+function finishSession(session: ActiveSession): void {
+  if (session.finished) return;
+  retire(session);
+  concludeSession(session);
 }
 
 /**
- * 認識を始める。始められた時だけ `{ ok: true, locale }`。始めない理由は `{ ok: false, reason }`（**`reason` に応じて別の方式へ自動では移らない**）。
- * 既に動いているセッションがあれば先に破棄する。開始前に `abortStrictRecognition()` が呼ばれたら `cancelled`（`onEnd` は呼ばれない）。
+ * native の `abort` を出して、その `end`（または `STRICT_END_WAIT_MS`）まで `closing` を保つ。`end` の購読は**このセッションの購読とは別**（1回きり・終われば外す）。
+ * `abort` が投げた時は、既に止まっている（`end` は来ない）ので待たない。
+ */
+function abortNativeAndWaitForEnd(speech: SpeechModule): void {
+  let release: (() => void) | undefined;
+  const waited = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // `abort` を呼ぶ前に約束を登録する（`abort` の中から別の破棄・開始が呼ばれても、この待ちを見る）
+  closing = Promise.all([closing, waited]).then(() => undefined);
+
+  let done = false;
+  let timer: unknown;
+  let oneShot: Subscription | undefined;
+  const finish = (): void => {
+    if (done) return;
+    done = true;
+    recognitionClock.clearTimeout(timer);
+    removeQuietly(oneShot);
+    release?.();
+  };
+  try {
+    oneShot = speech.addListener('end', finish);
+    timer = recognitionClock.setTimeout(finish, STRICT_END_WAIT_MS);
+    speech.abort();
+  } catch {
+    finish();
+  }
+}
+
+/** `stop` の後に `end` が来なかった：native を `abort` で畳み、その `end`（または上限）を待ってから、解放して `onEnd` を呼ぶ */
+async function giveUpWaitingForEnd(session: ActiveSession): Promise<void> {
+  if (session.finished) return;
+  retire(session);
+  abortNativeAndWaitForEnd(session.native);
+  await closing;
+  concludeSession(session);
+}
+
+/**
+ * 認識を始める。始められた時だけ `{ ok: true, locale }`（**「開始を要求した」であって「始まった」ではない**。権限・locale の不明などは後で `error`・`end` で届く）。
+ * 始めない理由は `{ ok: false, reason }`（**`reason` に応じて別の方式へ自動では移らない**）。
+ * 動いている前のセッションは、始める前に畳む（前のセッションの `end` を待ってから）。**断られた開始でも畳む**（別の言語の認識が動いたままにならない）。
+ * 開始前に `abortStrictRecognition()` か次の開始が入ったら `cancelled`（`onEnd` は呼ばれない）。
  */
 export async function startStrictRecognition(
   languageCode: string,
@@ -147,10 +237,11 @@ export async function startStrictRecognition(
   startGeneration += 1;
   const generationAtEntry = startGeneration;
 
-  return runStrictRecognitionStart(
+  const result = await runStrictRecognitionStart(
     {
       platform: Platform.OS,
       probe: onDeviceLocaleProbe,
+      clock: recognitionClock,
       begin: async (options: StrictRecognitionOptions): Promise<StrictBeginOutcome> => {
         const native = await loadNative();
         if (!native) return 'native_unavailable';
@@ -167,15 +258,19 @@ export async function startStrictRecognition(
         const session: ActiveSession = {
           id: sessionCounter,
           callbacks,
+          native: speech,
+          subscriptions: [],
           finalAccumulator: EMPTY_TRANSCRIPT_ACCUMULATOR,
           lastInterim: '',
           receivedFinal: false,
           finished: false,
+          stopRequested: false,
+          stopTimer: undefined,
         };
         activeSession = session;
         const isCurrent = () => activeSession?.id === session.id && !session.finished;
 
-        subscriptions = [
+        session.subscriptions = [
           speech.addListener('result', (event) => {
             if (!isCurrent()) return;
             const transcript = event.results[0]?.transcript ?? '';
@@ -198,16 +293,15 @@ export async function startStrictRecognition(
           }),
           speech.addListener('end', () => {
             if (!isCurrent()) return;
-            void finishSession(session);
+            finishSession(session);
           }),
         ];
 
         try {
           speech.start(options);
         } catch (error) {
-          clearSubscriptions();
-          activeSession = null;
-          await releaseAudioSession();
+          retire(session);
+          releaseAudioSession(speech);
           throw error; // core が `start_failed` にする（やり直さない）
         }
         return 'started';
@@ -215,52 +309,54 @@ export async function startStrictRecognition(
     },
     languageCode,
   );
+
+  // 断られた・始められなかった開始でも、動いている前のセッションを畳む（別の言語の認識が動いたままにならない）。
+  // ただし、後から別の開始・離脱が入っていたら、それが前のセッションの扱いを決める（古い呼び出しが、後から始まった生きているセッションを壊さない）
+  if (!result.ok && generationAtEntry === startGeneration) await abortActiveSession();
+  return result;
 }
 
-/** 認識を止め、その時点までの確定結果を受け取る。冪等。動いていなければ何もしない */
+/**
+ * 認識を止め、その時点までの確定結果を受け取る（`end` で畳む）。冪等。動いていなければ・既に止めていれば何もしない。
+ * `end` が `STRICT_STOP_WATCHDOG_MS` までに来ない時は見切って畳む（`abort`・解放・`onEnd`）。
+ */
 export async function stopStrictRecognition(): Promise<void> {
   const session = activeSession;
-  if (!session || session.finished) return;
-  const native = await loadNative();
-  if (!native) {
-    await finishSession(session);
-    return;
-  }
+  if (!session || session.finished || session.stopRequested) return;
+  session.stopRequested = true;
+  session.stopTimer = recognitionClock.setTimeout(() => {
+    void giveUpWaitingForEnd(session);
+  }, STRICT_STOP_WATCHDOG_MS);
   try {
-    native.ExpoSpeechRecognitionModule.stop();
+    session.native.stop();
   } catch {
     // `stop()` が投げた時は `end` が来ない。ここで畳まないと AVAudioSession が active のまま残る
-    await finishSession(session);
+    finishSession(session);
   }
 }
 
 /**
  * 認識を即座に破棄する（確定結果を待たない・`onEnd` は呼ばない）。冪等。画面を離れる時に使う。
- * 開始前（`startStrictRecognition` の await 中）の要求も失効させる。
+ * 開始前（`startStrictRecognition` の await 中）の要求も失効させる。native の `end`（または上限）が来るまで戻らない。
  */
 export async function abortStrictRecognition(): Promise<void> {
   startGeneration += 1;
   await abortActiveSession();
 }
 
-/** 動いているセッションの破棄（世代は進めない）。`startStrictRecognition` が直前のセッションを畳むのにも使う */
+/**
+ * 動いているセッションの破棄（世代は進めない）。`startStrictRecognition` が直前のセッションを畳むのにも使う。
+ * native の `abort` を出し、その `end`（または上限）を待ってから AVAudioSession を解放して戻る。
+ * 動いているセッションが無くても、別の破棄の `end` 待ちが残っていれば、それが済むまで戻らない。
+ */
 async function abortActiveSession(): Promise<void> {
   const session = activeSession;
   if (!session) {
-    clearSubscriptions();
+    await closing;
     return;
   }
-  session.finished = true;
-  activeSession = null;
-  clearSubscriptions();
-
-  const native = await loadNative();
-  if (native) {
-    try {
-      native.ExpoSpeechRecognitionModule.abort();
-    } catch {
-      // 既に停止済み。冪等の契約上、投げない
-    }
-  }
-  await releaseAudioSession();
+  retire(session);
+  abortNativeAndWaitForEnd(session.native);
+  await closing;
+  releaseAudioSession(session.native);
 }

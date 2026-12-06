@@ -60,12 +60,47 @@ export function buildStrictRecognitionOptions(locale: ConversationSpeechLocale):
   } as const);
 }
 
+// MARK: - 時計（待ち時間の上限。試験が偽の時計を差し込める）
+
+/**
+ * 待ち時間の上限に使う時計。`handle` の中身は問わない（Node・React Native・試験の偽の時計で型が違うため `unknown`）。
+ * 入口の `recognitionClock` が1か所で持ち、ゲートの確認・`end` の待ち・停止の見張りが同じ物を使う（試験は `node --test` で偽の時計へ替える）。
+ */
+export type StrictClock = {
+  setTimeout: (callback: () => void, ms: number) => unknown;
+  clearTimeout: (handle: unknown) => void;
+};
+
+/** 実際の時計（`globalThis` の `setTimeout`・`clearTimeout`）。核（このファイル）は React Native を import しないので、グローバルの物だけを使う */
+export const SYSTEM_STRICT_CLOCK: StrictClock = {
+  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+/**
+ * locale ごとの確認が返らない時に、始めない（`on_device_unverified`）と決めるまでの時間。**暫定の値（実機で確かめていない）**。
+ * 確認は native の同期の呼び出しの想定で、通常は一瞬で返る。返らない確認を待ち続けると、画面が「確認中」のまま固まる。
+ */
+export const STRICT_PROBE_TIMEOUT_MS = 3000;
+
+/**
+ * 古いセッションを `abort` した後、native の `end` を待つ上限。**暫定の値（実機で確かめていない）**。
+ * `end` が来る前に次のセッションの購読を付けると、遅れて届く古い `end` が新しいセッションを閉じてしまう。上限は、`end` が来ない時に固まらないための物。
+ */
+export const STRICT_END_WAIT_MS = 1000;
+
+/**
+ * `stop` の後に `end` が来ない時に、見切って畳むまでの時間。**暫定の値（実機で確かめていない）**。
+ * `stop` は最後の確定結果を作ってから `end` を送るので、`abort` より長く待つ。
+ */
+export const STRICT_STOP_WATCHDOG_MS = 5000;
+
 // MARK: - 端末内の対応の確認（A2 の型）と可否の判定
 
 /**
  * locale ごとの端末内の確認（A2・native）の型。**`true` を返した時だけ**「その locale は端末内で認識できる」と読む
- * （`SFSpeechRecognizer(locale: Locale(identifier: locale))?.supportsOnDeviceRecognition`）。同期でも非同期でもよい。投げた・拒否された時は「確認できない」。
- * 今の依存（56.0.3）にこの確認は無い（上の注）。
+ * （`SFSpeechRecognizer(locale: Locale(identifier: locale))?.supportsOnDeviceRecognition`）。同期でも非同期でもよい。投げた・拒否された・
+ * `STRICT_PROBE_TIMEOUT_MS` までに返らない時は「確認できない」。今の依存（56.0.3）にこの確認は無い（上の注）。
  */
 export type OnDeviceLocaleProbe = (locale: string) => boolean | Promise<boolean>;
 
@@ -101,28 +136,47 @@ export type StrictGateResult =
   | { ok: true; locale: ConversationSpeechLocale; options: StrictRecognitionOptions }
   | { ok: false; reason: StrictStartRefusal };
 
+/** 確認が時間切れになった印（確認の戻り値と取り違えない固有の値） */
+const PROBE_TIMED_OUT = Symbol('probe_timed_out');
+
 /**
  * 始めてよいかを決める（**始める呼び出しはしない**）。順：OS → 言語の表 → locale ごとの端末内の確認。
  * 確認（`probe`）は**表で決めた locale だけ**で呼び、`true` の時だけ `ok: true`（locale とオプションを返す）。`probe` が `null`（確認の手段が無い）なら `on_device_unverified`。
+ * 確認が `probeTimeoutMs`（既定 `STRICT_PROBE_TIMEOUT_MS`）までに返らない時も `on_device_unverified`（遅れて `true` が返っても使わない）。
+ * `clock` は待ち時間の時計（既定は実際の時計。試験が偽の時計を渡す）。
  */
 export async function gateStrictRecognition(input: {
   platform: unknown;
   languageCode: unknown;
   probe: OnDeviceLocaleProbe | null;
+  clock?: StrictClock;
+  probeTimeoutMs?: number;
 }): Promise<StrictGateResult> {
   if (!isStrictRecognitionPlatform(input.platform)) return { ok: false, reason: 'platform_unsupported' };
 
   const locale = resolveConversationSpeechLocale(input.languageCode);
   if (locale === null) return { ok: false, reason: 'language_not_defined' };
 
-  if (typeof input.probe !== 'function') return { ok: false, reason: 'on_device_unverified' };
+  const probe = input.probe;
+  if (typeof probe !== 'function') return { ok: false, reason: 'on_device_unverified' };
 
+  const clock = input.clock ?? SYSTEM_STRICT_CLOCK;
+  const timeoutMs = input.probeTimeoutMs ?? STRICT_PROBE_TIMEOUT_MS;
   let raw: unknown;
+  let timer: unknown;
   try {
-    raw = await input.probe(locale);
+    // 同期で投げる確認も「拒否された確認」と同じに扱う（即時関数の中で呼ぶ）。時間切れの後で拒否されても、race が受け取るので未処理にならない
+    const probing = (async () => probe(locale))();
+    const timeout = new Promise<typeof PROBE_TIMED_OUT>((resolve) => {
+      timer = clock.setTimeout(() => resolve(PROBE_TIMED_OUT), timeoutMs);
+    });
+    raw = await Promise.race([probing, timeout]);
   } catch {
     return { ok: false, reason: 'on_device_unverified' };
+  } finally {
+    clock.clearTimeout(timer);
   }
+  if (raw === PROBE_TIMED_OUT) return { ok: false, reason: 'on_device_unverified' };
 
   const judgement = judgeOnDeviceSupport(raw);
   if (judgement === 'unsupported') return { ok: false, reason: 'on_device_unsupported' };
@@ -138,6 +192,11 @@ export type StrictBeginOutcome = 'started' | 'cancelled' | 'native_unavailable';
 
 export type StrictStartFailure = StrictStartRefusal | 'native_unavailable' | 'start_failed' | 'cancelled';
 
+/**
+ * 開始の結果。**`ok: true` は「native へ開始を要求した」であって、「認識が始まった」ではない**（`start` の呼び出しは結果を返さない）。
+ * マイク・音声認識の権限が無い・native が locale を知らない・端末内のモデルが無い、などは**この後**に `error`（と `end`）で届く。
+ * `error` を伴わない `end`（認識が何も始まらないまま終わる）もありうるので、画面は `end` だけで「終わった」と扱える形にしておく。
+ */
 export type StrictStartResult = { ok: true; locale: ConversationSpeechLocale } | { ok: false; reason: StrictStartFailure };
 
 /**
@@ -148,12 +207,14 @@ export async function runStrictRecognitionStart(
   deps: {
     platform: unknown;
     probe: OnDeviceLocaleProbe | null;
+    /** 待ち時間の時計（ゲートの確認の時間切れに使う。既定は実際の時計） */
+    clock?: StrictClock;
     /** 購読を付けて native の `start` を1回呼ぶ唯一の口。渡されたオプションをそのまま使う */
     begin: (options: StrictRecognitionOptions) => StrictBeginOutcome | Promise<StrictBeginOutcome>;
   },
   languageCode: unknown,
 ): Promise<StrictStartResult> {
-  const gate = await gateStrictRecognition({ platform: deps.platform, languageCode, probe: deps.probe });
+  const gate = await gateStrictRecognition({ platform: deps.platform, languageCode, probe: deps.probe, clock: deps.clock });
   if (!gate.ok) return gate;
 
   let outcome: StrictBeginOutcome;

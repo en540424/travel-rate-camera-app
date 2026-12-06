@@ -7,16 +7,23 @@
  *   - locale ごとの確認が `true`（真偽値そのもの）の時だけ始める。false・確認できない・例外・拒否・true 以外の値は始めない（`native` に触れない）
  *   - 始める呼び出しは1回だけ・失敗しても繰り返さない（error の後に start しない・別のオプションで始め直さない）
  *   - この入口と core が `openVoice`・`voice-audio`・中継の音声の口・通信・翻訳タブの認識（サーバーへ落とす道）を import しない
+ *   - 確認が返らない時は、時間切れで始めない（R-16。偽の時計）
+ *   - 依存 `expo-speech-recognition` の前提（56.0.3・端末内に未対応の locale は黙ってサーバーの認識になる Swift の1か所・`abort` が `end` を後から送る）が変わったら落ちる（R-15。A2 の見直しの合図）
  * 範囲：**実機の端末内の認識・locale ごとの確認（A2・native）は検証していない**（今の依存 56.0.3 に locale ごとの確認が無いので、今の Build では入口は始めない）。
  * 入口を実際に動かす試験は `ai-voice-recognition.test.mjs`（偽の native）。
+ * R-15 は `node_modules` の中身を読むので、変異検査（`px04a-mutation-check.mjs`）の対象にならない（依存を書き換えられない）。
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 
 import { findAll, parseSource } from '../ts-source-helpers.mjs';
+import { makeFakeClock } from './ai-voice-recognition-test-clock.mjs';
 
 register('../proplus/ts-resolve-hook.mjs', import.meta.url);
 const K = await import('./ai-voice-recognition-core.ts');
@@ -322,4 +329,122 @@ test('R-14 A2 の差し込み口：今は null の字面＝確認できない（
   const probeUses = findAll(ENTRY, (n) => ts.isPropertyAssignment(n) && n.name.getText() === 'probe');
   assert.ok(probeUses.length >= 1);
   for (const use of probeUses) assert.equal(use.initializer.getText(), 'onDeviceLocaleProbe');
+});
+
+// ─────────────────────────────── 確認の時間切れ・依存の前提 ───────────────────────────────
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const settleTimes = async (times) => {
+  for (let i = 0; i < times; i += 1) await settle();
+};
+function track(promise) {
+  const state = { done: false, value: undefined };
+  promise.then((value) => {
+    state.done = true;
+    state.value = value;
+  });
+  return state;
+}
+
+test('R-16 確認が返らない：時間切れで on_device_unverified（手前では待つ・時計は外れる・遅れて返った true や拒否は使わない）／待ち時間の値と実際の時計', async () => {
+  const unverified = { ok: false, reason: 'on_device_unverified' };
+  // 返らない確認
+  const clock = makeFakeClock();
+  const gate = track(K.gateStrictRecognition({ platform: IOS, languageCode: 'ja', probe: () => new Promise(() => {}), clock }));
+  await settleTimes(3);
+  assert.equal(gate.done, false);
+  assert.equal(clock.pending, 1);
+  clock.advance(K.STRICT_PROBE_TIMEOUT_MS - 1);
+  await settleTimes(3);
+  assert.equal(gate.done, false, '上限の手前では待つ');
+  clock.advance(1);
+  await settleTimes(3);
+  assert.deepEqual(gate.value, unverified);
+  assert.equal(clock.pending, 0);
+  // 遅れて true が返っても・遅れて拒否されても、結果は変わらない（未処理の拒否も出ない）
+  let resolveLate;
+  let rejectLate;
+  const lateClock = makeFakeClock();
+  const lateTrue = track(K.gateStrictRecognition({ platform: IOS, languageCode: 'ja', probe: () => new Promise((resolve) => { resolveLate = resolve; }), clock: lateClock }));
+  const lateReject = track(K.gateStrictRecognition({ platform: IOS, languageCode: 'ja', probe: () => new Promise((_, reject) => { rejectLate = reject; }), clock: lateClock }));
+  await settleTimes(2);
+  lateClock.advance(K.STRICT_PROBE_TIMEOUT_MS);
+  await settleTimes(3);
+  assert.deepEqual(lateTrue.value, unverified);
+  assert.deepEqual(lateReject.value, unverified);
+  resolveLate(true);
+  rejectLate(new Error('late'));
+  await settleTimes(3);
+  assert.deepEqual(lateTrue.value, unverified);
+  // 確認が返ったら、どの結果でも時計を外す
+  for (const [name, probe, expected] of [
+    ['true', () => true, true],
+    ['false', async () => false, false],
+    ['同期で投げる', () => { throw new Error('x'); }, false],
+    ['非同期で拒否', async () => { throw new Error('x'); }, false],
+  ]) {
+    const c = makeFakeClock();
+    const result = await K.gateStrictRecognition({ platform: IOS, languageCode: 'ja', probe, clock: c });
+    assert.equal(result.ok, expected, name);
+    assert.equal(c.pending, 0, `${name}: 時間切れの時計が残らない`);
+  }
+  // 上限は引数で変えられる（既定は STRICT_PROBE_TIMEOUT_MS）
+  const short = makeFakeClock();
+  const shortGate = track(K.gateStrictRecognition({ platform: IOS, languageCode: 'ja', probe: () => new Promise(() => {}), clock: short, probeTimeoutMs: 50 }));
+  await settleTimes(2);
+  short.advance(49);
+  await settleTimes(2);
+  assert.equal(shortGate.done, false);
+  short.advance(1);
+  await settleTimes(2);
+  assert.deepEqual(shortGate.value, unverified);
+  // 開始の実行も、時間切れなら begin を呼ばない
+  const runClock = makeFakeClock();
+  let begun = 0;
+  const run = track(K.runStrictRecognitionStart({ platform: IOS, probe: () => new Promise(() => {}), clock: runClock, begin: () => (begun += 1, 'started') }, 'ja'));
+  await settleTimes(2);
+  runClock.advance(K.STRICT_PROBE_TIMEOUT_MS);
+  await settleTimes(3);
+  assert.deepEqual(run.value, unverified);
+  assert.equal(begun, 0);
+  // 待ち時間の値（暫定。実機で確かめるまで変えない）
+  assert.deepEqual([K.STRICT_PROBE_TIMEOUT_MS, K.STRICT_END_WAIT_MS, K.STRICT_STOP_WATCHDOG_MS], [3000, 1000, 5000]);
+  // 実際の時計：鳴る・外せる
+  let fired = 0;
+  const handle = K.SYSTEM_STRICT_CLOCK.setTimeout(() => (fired += 1), 1);
+  const cancelled = K.SYSTEM_STRICT_CLOCK.setTimeout(() => (fired += 10), 1);
+  K.SYSTEM_STRICT_CLOCK.clearTimeout(cancelled);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(fired, 1);
+  K.SYSTEM_STRICT_CLOCK.clearTimeout(handle);
+});
+
+test('R-15 依存の前提（A2 への引き継ぎ）：expo-speech-recognition は 56.0.3・端末内に未対応の locale は黙ってサーバーの認識になる Swift の1か所・abort が後から end を送る形が、今のまま', () => {
+  const root = fileURLToPath(new URL('../../../node_modules/expo-speech-recognition/', import.meta.url));
+  const read = (relative) => readFileSync(join(root, relative), 'utf8').replace(/\r\n/g, '\n');
+  const review =
+    '依存 expo-speech-recognition の前提が変わった。A2（locale ごとの端末内の確認の native）を見直す：入口（ai-voice-recognition.ts）の差し込み口 onDeviceLocaleProbe・' +
+    'core の冒頭の注（なぜ locale ごとの確認が要るか）・`abort` の end 待ち（closing）の前提を、新しい版のソースで読み直す。' +
+    '読みが外れたまま進めると、requiresOnDeviceRecognition: true が黙って無視され、サーバーの認識になりうる';
+
+  const pkg = JSON.parse(read('package.json'));
+  assert.equal(pkg.name, 'expo-speech-recognition');
+  assert.equal(pkg.version, '56.0.3', review);
+
+  // 端末内に未対応の locale では、`requiresOnDeviceRecognition` を黙って付けない（ExpoSpeechRecognizer.swift の579〜581行）
+  const recognizer = read('ios/ExpoSpeechRecognizer.swift').split('\n');
+  assert.deepEqual(
+    recognizer.slice(578, 581),
+    ['    if recognizer.supportsOnDeviceRecognition {', '      request.requiresOnDeviceRecognition = options.requiresOnDeviceRecognition', '    }'],
+    review,
+  );
+
+  // `supportsOnDeviceRecognition()`・`isRecognitionAvailable()` は引数が無い（端末の既定の locale の答え。locale を渡せる確認は無い）
+  const types = read('build/ExpoSpeechRecognitionModule.types.d.ts');
+  assert.match(types, /\n\s*supportsOnDeviceRecognition\(\): boolean;/, review);
+  assert.match(types, /\n\s*isRecognitionAvailable\(\): boolean;/, review);
+
+  // `abort` は `error: aborted` を送ってから recognizer の abort（`end` を後から送る）を呼ぶ。入口は、その `end` を待ってから次の購読を付ける
+  const nativeModule = read('ios/ExpoSpeechRecognitionModule.swift');
+  assert.match(nativeModule, /Function\("abort"\)[\s\S]{0,200}?sendEvent\("error", \["error": "aborted"[\s\S]{0,200}?await recognizer\.abort\(\)/, review);
 });
