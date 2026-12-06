@@ -1402,6 +1402,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.lists.edit.otherTripUnknown': 'Item ini milik perjalanan lain, bukan yang sedang dipakai.',
   'proplus.lists.copy.action': 'Salin dari perjalanan sebelumnya',
   'proplus.lists.copy.intro': 'Bawaan dari perjalanan yang dipilih ditambahkan ke perjalanan saat ini sebagai item baru. Semuanya belum dicentang, dan item perjalanan asal tidak berubah.',
+  'proplus.lists.copy.introTo': 'Bawaan dari perjalanan yang dipilih ditambahkan ke perjalanan “{to}” sebagai item baru. Semuanya belum dicentang, dan item perjalanan asal tidak berubah.',
   'proplus.lists.copy.none': 'Tidak ada perjalanan lain yang punya bawaan untuk disalin.',
   'proplus.lists.copy.endedTrip': 'Bawaan tidak dapat disalin ke perjalanan yang sudah selesai.',
   'proplus.lists.copy.count': { other: '{count} item' },
@@ -1409,6 +1410,9 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.body': { other: '{count} item dari “{name}” akan ditambahkan ke perjalanan saat ini.' },
   'proplus.lists.copy.confirm.button': 'Salin',
   'proplus.lists.copy.confirm.bodyAlready': { other: '{count} item dari “{name}” akan ditambahkan ke perjalanan saat ini. Sudah disalin: {already} (ditambahkan lagi).' },
+  // H-X25 5-B B3b の検品の直し：使用中と違う旅行へ写す時は、写す先の旅行の名前（{to}）を文に入れる（「今の旅行」と言うと、使用中の旅行へ写すと読める）。使用中の旅行へ写す時は上の文のまま
+  'proplus.lists.copy.confirm.bodyTo': { other: '{count} item dari “{name}” akan ditambahkan ke perjalanan “{to}”.' },
+  'proplus.lists.copy.confirm.bodyAlreadyTo': { other: '{count} item dari “{name}” akan ditambahkan ke perjalanan “{to}”. Sudah disalin: {already} (ditambahkan lagi).' },
   'proplus.lists.copy.loadFailed': 'Tidak dapat memuat perjalanan. Buka layar ini lagi',
   'proplus.lists.home.count': { other: '{count} item' },
   'proplus.lists.error.itemNotFound': 'Item tidak ditemukan. Mungkin sudah dihapus',

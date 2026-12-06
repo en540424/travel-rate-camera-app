@@ -1405,6 +1405,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.lists.edit.otherTripUnknown': 'Questa voce appartiene a un viaggio diverso da quello in uso.',
   'proplus.lists.copy.action': 'Copia da un viaggio precedente',
   'proplus.lists.copy.intro': 'I bagagli del viaggio scelto vengono aggiunti al viaggio attuale come nuove voci. Partono non spuntate e le voci del viaggio originale non cambiano.',
+  'proplus.lists.copy.introTo': 'I bagagli del viaggio scelto vengono aggiunti al viaggio «{to}» come nuove voci. Partono non spuntate e le voci del viaggio originale non cambiano.',
   'proplus.lists.copy.none': 'Nessun altro viaggio ha bagagli da copiare.',
   'proplus.lists.copy.endedTrip': 'Non è possibile copiare i bagagli in un viaggio terminato.',
   'proplus.lists.copy.count': { one: '{count} voce', other: '{count} voci' },
@@ -1412,6 +1413,9 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.body': { one: '{count} voce di «{name}» verrà aggiunta al viaggio attuale.', other: '{count} voci di «{name}» verranno aggiunte al viaggio attuale.' },
   'proplus.lists.copy.confirm.button': 'Copia',
   'proplus.lists.copy.confirm.bodyAlready': { one: '{count} voce di «{name}» verrà aggiunta al viaggio attuale. Voci già copiate: {already} (aggiunte di nuovo).', other: '{count} voci di «{name}» verranno aggiunte al viaggio attuale. Voci già copiate: {already} (aggiunte di nuovo).' },
+  // H-X25 5-B B3b の検品の直し：使用中と違う旅行へ写す時は、写す先の旅行の名前（{to}）を文に入れる（「今の旅行」と言うと、使用中の旅行へ写すと読める）。使用中の旅行へ写す時は上の文のまま
+  'proplus.lists.copy.confirm.bodyTo': { one: '{count} voce di «{name}» verrà aggiunta al viaggio «{to}».', other: '{count} voci di «{name}» verranno aggiunte al viaggio «{to}».' },
+  'proplus.lists.copy.confirm.bodyAlreadyTo': { one: '{count} voce di «{name}» verrà aggiunta al viaggio «{to}». Voci già copiate: {already} (aggiunte di nuovo).', other: '{count} voci di «{name}» verranno aggiunte al viaggio «{to}». Voci già copiate: {already} (aggiunte di nuovo).' },
   'proplus.lists.copy.loadFailed': 'Impossibile caricare i viaggi. Riapri questa schermata',
   'proplus.lists.home.count': { one: '{count} voce', other: '{count} voci' },
   'proplus.lists.error.itemNotFound': 'Voce non trovata. Potrebbe essere stata eliminata',

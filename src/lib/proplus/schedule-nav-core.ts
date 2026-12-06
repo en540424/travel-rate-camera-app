@@ -12,6 +12,8 @@
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import type { TypedTranslator } from '@/i18n';
 
+import { eventFormTrip, eventTripRange, type EventFormTrip } from './events-screen-core';
+import { routeAddParams, screenTripId, type OpenedTripGate, type OpenedTripLoad, type RouteTripId } from './opened-trip-core';
 import { canViewProPlusData, type ProPlusAccess } from './proplus-access-core';
 import { hasCoordinate, type Place } from './places-core';
 import { localDateIn } from './proplus-projection-core';
@@ -281,10 +283,14 @@ export function buildScheduleView(args: {
   };
 }
 
-/** 外から来る値の組（`date`・`event`）の変わり目の印。これが変わったら、前の操作の選びを使わない（同じ画面にリンクで入り直した時） */
-export function paramKey(rawDate: unknown, rawEvent: unknown): string {
+/**
+ * 外から来る値の組（`date`・`event`）の変わり目の印。これが変わったら、前の操作の選びを使わない（同じ画面にリンクで入り直した時）。
+ * H-X25 5-B B3b：`tripId`（出している旅行。省略＝旅行を数えない）が違えば別の組（旅行を変えて開き直しても、前の旅行で選んだ日を使わない）。省略した呼び出しの印は今まで通り
+ */
+export function paramKey(rawDate: unknown, rawEvent: unknown, tripId?: number | null): string {
   const one = (v: unknown) => (typeof v === 'string' ? `s:${v}` : v === undefined ? 'u' : 'x');
-  return `${one(rawDate)}|${one(rawEvent)}`;
+  const base = `${one(rawDate)}|${one(rawEvent)}`;
+  return tripId === undefined ? base : `${base}|t:${tripId === null ? '-' : tripId}`;
 }
 
 // ─── 行き先（`router.push(internalHref(…))` へ渡す値） ────────────────────────────────
@@ -304,7 +310,7 @@ export function scheduleHref(e: Pick<TripEvent, 'id' | 'startsLocal'>): Schedule
  * 場所を地図で開く値。**座標のある・消されていない・`tripId` の旅行の場所だけ**（無ければ null＝導線を出さない）。
  * 地図の画面が受け取る時の検査（`parsePlaceParam`）と同じ旅行の場所。
  * H-X25 5-B：`tripId`＝予定の画面が開いている旅行（経路の旅行が先・無ければ使用中の旅行）。`activeTripId`＝使用中の旅行（省くと `tripId` と同じ）。
- * 開いている旅行が使用中の旅行と**違う**時だけ、行き先へ `tripId` を足す（地図が、使用中の旅行でなくその旅行の場所を選ぶための引数。地図の画面が読むのは 5-B の B3b）。同じ時は今まで通り `place` だけ
+ * 開いている旅行が使用中の旅行と**違う**時だけ、行き先へ `tripId` を足す（地図が、使用中の旅行でなくその旅行の場所を選ぶための引数。地図の画面は B3b で `tripId` を読む）。同じ時は今まで通り `place` だけ
  */
 export function placeMapHref(placeId: string | null, places: readonly Place[], tripId: number | null, activeTripId: number | null = tripId): MapHref | null {
   if (placeId === null) return null;
@@ -313,6 +319,67 @@ export function placeMapHref(placeId: string | null, places: readonly Place[], t
   return tripId !== activeTripId && tripId !== null
     ? { pathname: MAP_PATHNAME, params: { place: p.id, tripId: String(tripId) } }
     : { pathname: MAP_PATHNAME, params: { place: p.id } };
+}
+
+/**
+ * 予定の画面から場所を地図で開く値（H-X25 5-B B3b）。`placeMapHref` と同じ場所（座標のある・消されていない・`tripId` の旅行の場所）だけ。
+ * **経路の引数 `tripId` で旅行を開いている時は、行き先へ `tripId` を足す**（`routeAddParams`。足さないと、地図は使用中の旅行の地図を開く）。
+ * 経路が無い時は今まで通り `place` だけ。`tripId` は予定の画面が出している旅行（開いている旅行）。使用中の旅行は使わない
+ */
+export function routeMapHref(placeId: string | null, places: readonly Place[], route: RouteTripId, tripId: number): MapHref | null {
+  const base = placeMapHref(placeId, places, tripId);
+  return base === null ? null : { pathname: MAP_PATHNAME, params: routeAddParams(route, { place: base.params.place }) };
+}
+
+// ─── 開いている旅行（H-X25 5-B B3b：予定・地図の画面） ───────────────────────────────
+
+/** 予定の画面の状態：旅行の行を読んでいる（`loading`）・見つからない旅行（`tripNotFound`：形が違う・消えた・読めない）・旅行なし（`noTrip`）・開く旅行（`ready`） */
+export type ScheduleScreenState =
+  | { kind: 'loading' }
+  | { kind: 'tripNotFound' }
+  | { kind: 'noTrip' }
+  | { kind: 'ready'; tripId: number };
+
+/**
+ * 予定の画面の、旅行についての状態（上から順に最初に当たったもの）。`tripId`：一覧に出す旅行（`screenTripId`：経路の旅行 → 形が違えば null → 経路が無ければ使用中の旅行）。
+ * `openedGate`：経路で開いた旅行の行を読み終えたか（`openedTripView().gate`。省略＝`ready`＝経路で旅行を開いていない）。
+ * 旅行の行を読んでいる間・見つからない旅行は、使用中の旅行が無い案内（`noTrip`）より先（形が違う引数は `tripId` が null で来る。使用中の旅行へ落とさない）
+ */
+export function resolveScheduleScreen(i: { tripId: number | null; openedGate?: OpenedTripGate }): ScheduleScreenState {
+  if (i.openedGate === 'loading') return { kind: 'loading' };
+  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };
+  if (i.tripId === null) return { kind: 'noTrip' };
+  return { kind: 'ready', tripId: i.tripId };
+}
+
+/**
+ * 地図の画面の、旅行についての状態。予定の画面と違い、旅行が無くても地図は開く（今まで通り：使用中の旅行が無ければ「すべての旅行」の場所を出す）ので `noTrip` は無く、
+ * `ready` の `tripId` は null がありうる。旅行の行を読んでいる間・見つからない旅行（形が違う引数を含む）は、地図も場所も出さない
+ */
+export type MapScreenState = { kind: 'loading' } | { kind: 'tripNotFound' } | { kind: 'ready'; tripId: number | null };
+
+export function resolveMapScreen(i: { tripId: number | null; openedGate?: OpenedTripGate }): MapScreenState {
+  if (i.openedGate === 'loading') return { kind: 'loading' };
+  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };
+  return { kind: 'ready', tripId: i.tripId };
+}
+
+/**
+ * 予定の画面が開いている旅行の、終了の印と期間（日程）。旅行は `screenTripId`（経路の旅行 → 形が違えば無し → 経路が無ければ使用中の旅行）。
+ * 期間は `eventFormTrip`・`eventTripRange`（予定の編集と同じ式）：使用中の旅行と同じ id なら使用中の行・違えば読んだ行（読み終えていて id が同じ時だけ）。行が無ければ `range` は null。
+ * **終了の印**（`ended`）：読んだ行が終了している時だけ（使用中の旅行と同じ id の時は、行を待たず使用中の旅行として扱う＝終了していない。`openedTripView` と同じ決め）。
+ * 画面は `ended` の時、**今日の自動の選びと `scheduleAutoKey`**（今日の日付を含む）を切る（終了した旅行に「今日」は無い）
+ */
+export function scheduleTripSpan(args: { route: RouteTripId; activeTrip: EventFormTrip | null; loaded: OpenedTripLoad }): {
+  ended: boolean; range: { startDate: string | null; endDate: string | null } | null;
+} {
+  const tripId = screenTripId(args.route, args.activeTrip?.id ?? null);
+  if (tripId === null) return { ended: false, range: null };
+  const row = eventFormTrip({ formTripId: tripId, activeTrip: args.activeTrip, loaded: args.loaded });
+  const range = row === null ? null : eventTripRange({ formTripId: tripId, activeTrip: row }) ?? null;
+  const sameAsActive = args.activeTrip !== null && args.activeTrip.id === tripId;
+  const loadedRow = args.loaded.status === 'ready' ? args.loaded.trip : null;
+  return { ended: !sameAsActive && loadedRow !== null && loadedRow.id === tripId && loadedRow.ended, range };
 }
 
 // ─── 場所 → 予定 ──────────────────────────────────────────────────────────────────

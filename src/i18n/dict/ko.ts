@@ -1402,6 +1402,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.lists.edit.otherTripUnknown': '이 항목은 사용 중인 여행과 다른 여행의 항목입니다.',
   'proplus.lists.copy.action': '이전 여행에서 복사',
   'proplus.lists.copy.intro': '선택한 여행의 짐을 지금 여행에 새 항목으로 추가합니다. 체크는 해제된 상태가 되며, 원래 여행의 짐은 변하지 않습니다.',
+  'proplus.lists.copy.introTo': '선택한 여행의 짐을 여행 “{to}”에 새 항목으로 추가합니다. 체크는 해제된 상태가 되며, 원래 여행의 짐은 변하지 않습니다.',
   'proplus.lists.copy.none': '복사할 짐이 있는 여행이 없습니다.',
   'proplus.lists.copy.endedTrip': '종료된 여행에는 짐을 복사할 수 없습니다.',
   'proplus.lists.copy.count': { other: '{count}개' },
@@ -1409,6 +1410,9 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.body': { other: '“{name}”의 짐 {count}개를 지금 여행에 추가합니다.' },
   'proplus.lists.copy.confirm.button': '복사',
   'proplus.lists.copy.confirm.bodyAlready': { other: '“{name}”의 짐 {count}개를 지금 여행에 추가합니다. 이미 복사됨: {already}개 (다시 추가됩니다).' },
+  // H-X25 5-B B3b の検品の直し：使用中と違う旅行へ写す時は、写す先の旅行の名前（{to}）を文に入れる（「今の旅行」と言うと、使用中の旅行へ写すと読める）。使用中の旅行へ写す時は上の文のまま
+  'proplus.lists.copy.confirm.bodyTo': { other: '“{name}”의 짐 {count}개를 여행 “{to}”에 추가합니다.' },
+  'proplus.lists.copy.confirm.bodyAlreadyTo': { other: '“{name}”의 짐 {count}개를 여행 “{to}”에 추가합니다. 이미 복사됨: {already}개 (다시 추가됩니다).' },
   'proplus.lists.copy.loadFailed': '여행 목록을 불러올 수 없었습니다. 화면을 다시 열어 주세요',
   'proplus.lists.home.count': { other: '{count}개' },
   'proplus.lists.error.itemNotFound': '항목을 찾을 수 없습니다. 삭제되었을 수 있습니다',

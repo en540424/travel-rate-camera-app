@@ -1402,6 +1402,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.lists.edit.otherTripUnknown': 'รายการนี้เป็นของทริปอื่นที่ไม่ใช่ทริปที่ใช้อยู่',
   'proplus.lists.copy.action': 'คัดลอกจากทริปก่อนหน้า',
   'proplus.lists.copy.intro': 'เพิ่มรายการจัดกระเป๋าของทริปที่เลือกเข้าทริปปัจจุบันเป็นรายการใหม่ โดยยังไม่ติ๊ก และรายการของทริปเดิมไม่เปลี่ยน',
+  'proplus.lists.copy.introTo': 'เพิ่มรายการจัดกระเป๋าของทริปที่เลือกเข้าทริป “{to}” เป็นรายการใหม่ โดยยังไม่ติ๊ก และรายการของทริปเดิมไม่เปลี่ยน',
   'proplus.lists.copy.none': 'ไม่มีทริปอื่นที่มีรายการจัดกระเป๋าให้คัดลอก',
   'proplus.lists.copy.endedTrip': 'ไม่สามารถคัดลอกรายการจัดกระเป๋าไปยังทริปที่สิ้นสุดแล้วได้',
   'proplus.lists.copy.count': { other: '{count} รายการ' },
@@ -1409,6 +1410,9 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.body': { other: 'จะเพิ่ม {count} รายการจาก “{name}” เข้าทริปปัจจุบัน' },
   'proplus.lists.copy.confirm.button': 'คัดลอก',
   'proplus.lists.copy.confirm.bodyAlready': { other: 'จะเพิ่ม {count} รายการจาก “{name}” เข้าทริปปัจจุบัน คัดลอกแล้ว: {already} รายการ (เพิ่มซ้ำ)' },
+  // H-X25 5-B B3b の検品の直し：使用中と違う旅行へ写す時は、写す先の旅行の名前（{to}）を文に入れる（「今の旅行」と言うと、使用中の旅行へ写すと読める）。使用中の旅行へ写す時は上の文のまま
+  'proplus.lists.copy.confirm.bodyTo': { other: 'จะเพิ่ม {count} รายการจาก “{name}” เข้าทริป “{to}”' },
+  'proplus.lists.copy.confirm.bodyAlreadyTo': { other: 'จะเพิ่ม {count} รายการจาก “{name}” เข้าทริป “{to}” คัดลอกแล้ว: {already} รายการ (เพิ่มซ้ำ)' },
   'proplus.lists.copy.loadFailed': 'โหลดรายการทริปไม่สำเร็จ กรุณาเปิดหน้าจอนี้ใหม่',
   'proplus.lists.home.count': { other: '{count} รายการ' },
   'proplus.lists.error.itemNotFound': 'ไม่พบรายการ อาจถูกลบไปแล้ว',

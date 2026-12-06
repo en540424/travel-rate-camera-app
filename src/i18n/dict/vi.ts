@@ -1404,6 +1404,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.lists.edit.otherTripUnknown': 'Mục này thuộc một chuyến đi khác với chuyến đi đang dùng.',
   'proplus.lists.copy.action': 'Sao chép từ chuyến đi trước',
   'proplus.lists.copy.intro': 'Đồ mang theo của chuyến đi đã chọn được thêm vào chuyến đi hiện tại dưới dạng mục mới. Các mục chưa được đánh dấu và mục của chuyến đi gốc không thay đổi.',
+  'proplus.lists.copy.introTo': 'Đồ mang theo của chuyến đi đã chọn được thêm vào chuyến đi “{to}” dưới dạng mục mới. Các mục chưa được đánh dấu và mục của chuyến đi gốc không thay đổi.',
   'proplus.lists.copy.none': 'Không có chuyến đi nào khác có đồ mang theo để sao chép.',
   'proplus.lists.copy.endedTrip': 'Không thể sao chép đồ mang theo vào chuyến đi đã kết thúc.',
   'proplus.lists.copy.count': { other: '{count} mục' },
@@ -1411,6 +1412,9 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.body': { other: 'Sẽ thêm {count} mục từ “{name}” vào chuyến đi hiện tại.' },
   'proplus.lists.copy.confirm.button': 'Sao chép',
   'proplus.lists.copy.confirm.bodyAlready': { other: 'Sẽ thêm {count} mục từ “{name}” vào chuyến đi hiện tại. Đã sao chép trước đó: {already} mục (thêm lại).' },
+  // H-X25 5-B B3b の検品の直し：使用中と違う旅行へ写す時は、写す先の旅行の名前（{to}）を文に入れる（「今の旅行」と言うと、使用中の旅行へ写すと読める）。使用中の旅行へ写す時は上の文のまま
+  'proplus.lists.copy.confirm.bodyTo': { other: 'Sẽ thêm {count} mục từ “{name}” vào chuyến đi “{to}”.' },
+  'proplus.lists.copy.confirm.bodyAlreadyTo': { other: 'Sẽ thêm {count} mục từ “{name}” vào chuyến đi “{to}”. Đã sao chép trước đó: {already} mục (thêm lại).' },
   'proplus.lists.copy.loadFailed': 'Không thể tải các chuyến đi. Hãy mở lại màn hình này',
   'proplus.lists.home.count': { other: '{count} mục' },
   'proplus.lists.error.itemNotFound': 'Không tìm thấy mục. Có thể mục đã bị xóa',

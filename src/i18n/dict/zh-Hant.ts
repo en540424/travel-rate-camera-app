@@ -1402,6 +1402,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.lists.edit.otherTripUnknown': '此項目屬於另一個旅行，不是目前使用的旅行。',
   'proplus.lists.copy.action': '從上一次旅行複製',
   'proplus.lists.copy.intro': '把所選旅行的行李清單作為新項目新增到目前的旅行。複製後均為未勾選狀態，原旅行的行李保持不變。',
+  'proplus.lists.copy.introTo': '把所選旅行的行李清單作為新項目新增到旅行「{to}」。複製後均為未勾選狀態，原旅行的行李保持不變。',
   'proplus.lists.copy.none': '沒有可複製行李的其他旅行。',
   'proplus.lists.copy.endedTrip': '無法把行李複製到已結束的旅行。',
   'proplus.lists.copy.count': { other: '{count} 項' },
@@ -1409,6 +1410,9 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.body': { other: '將把「{name}」的 {count} 項行李新增到目前的旅行。' },
   'proplus.lists.copy.confirm.button': '複製',
   'proplus.lists.copy.confirm.bodyAlready': { other: '將把「{name}」的 {count} 項行李新增到目前的旅行。其中已複製過 {already} 項（會再次新增）。' },
+  // H-X25 5-B B3b の検品の直し：使用中と違う旅行へ写す時は、写す先の旅行の名前（{to}）を文に入れる（「今の旅行」と言うと、使用中の旅行へ写すと読める）。使用中の旅行へ写す時は上の文のまま
+  'proplus.lists.copy.confirm.bodyTo': { other: '將把「{name}」的 {count} 項行李新增到旅行「{to}」。' },
+  'proplus.lists.copy.confirm.bodyAlreadyTo': { other: '將把「{name}」的 {count} 項行李新增到旅行「{to}」。其中已複製過 {already} 項（會再次新增）。' },
   'proplus.lists.copy.loadFailed': '無法載入旅行清單。請重新開啟此畫面',
   'proplus.lists.home.count': { other: '{count}項' },
   'proplus.lists.error.itemNotFound': '找不到該項目，可能已被刪除',

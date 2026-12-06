@@ -10,6 +10,8 @@
  * - `useFocusEffect` の関数は、最初の描画の後に 1 回（画面が前面に出た時）、`focus()` で 1 回ずつ（画面に戻って来た動き。前の後片付けを先に呼ぶ）呼ぶ。描いた結果は `{ type, props, children }` の木。部品は型名の文字列。
  * - `AppState`（`appState.emit('active')` で `change` の購読へ配る・外した購読には配らない）・`ref` に付けた `scrollTo`（`scrolls` に溜める）・`unmount()`（後片付けを呼ぶ）・
  *   core の `tripTimeZone` の呼び出しの記録（`calls.tripTimeZone`）
+ * - H-X25 5-B B3b：開いている旅行（`useOpenedTrip`）は `state.openedRows`（旅行の id → 行〈`{ id, name, ended, started_at, ended_at }`〉・`null`＝行が無い・`'failed'`・`'loading'`。
+ *   書かれていない id は「まだ届かない」＝`loading`）から返す。経路の引数は `state.params.tripId`。別の画面（地図）を立ち上げる時は `state.requireOverrides`（モジュール名 → 偽物。基の表を上書きする）を使う
  */
 import fs from 'node:fs';
 import { register } from 'node:module';
@@ -27,6 +29,9 @@ const real = {
   localeDate: await import('../../utils/locale-date-core.ts'),
   places: await import('./places-core.ts'),
   tokens: await import('../../theme/tokens.ts'),
+  // H-X25 5-B B3b：経路の引数 `tripId` で旅行を開く（本物の核）と、地図の画面が使う座標の文字（本物）
+  opened: await import('./opened-trip-core.ts'),
+  proplusNav: await import('./proplus-nav-core.ts'),
 };
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
@@ -177,6 +182,19 @@ export function mountScreen(source, state) {
     '@/components/ui/SecondaryButton': { SecondaryButton: 'SecondaryButton' },
     '@/components/ui/SectionCard': { SectionCard: 'SectionCard' },
     '@/hooks/use-proplus': { useProPlusAccess: () => state.access, useProPlusData: () => ({ data: state.data, blockedReason: state.blocked ?? null, status: state.status ?? 'ready' }) },
+    // 旅行の行を読むだけの hook の偽物（本物の状態の決め `resolveOpenedTripLoad` と同じ結果を返す）。経路で旅行を開いていなければ `idle`
+    '@/hooks/use-opened-trip': {
+      useOpenedTrip: (route) => {
+        const id = real.opened.routeTripToRead(route);
+        if (id === null) return real.opened.OPENED_TRIP_IDLE;
+        const r = state.openedRows?.[id];
+        if (r === undefined || r === 'loading') return real.opened.OPENED_TRIP_LOADING;
+        if (r === 'failed') return { status: 'failed', trip: null };
+        return { status: 'ready', trip: r };
+      },
+    },
+    '@/lib/proplus/opened-trip-core': real.opened,
+    '@/lib/proplus/proplus-nav-core': real.proplusNav,
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
     '@/utils/locale-date-core': real.localeDate,
@@ -189,6 +207,7 @@ export function mountScreen(source, state) {
     '@/lib/proplus/trip-events-core': real.tripEvents,
     '@/i18n/weekday-keys': real.weekday,
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: state.activeTrip }) },
+    ...(state.requireOverrides ?? {}),
   };
   // 時計：画面の `Date.now()` だけを差し替える（画面は `new Date` を使わない）
   const FakeDate = class extends Date { static now() { return state.nowMs; } };

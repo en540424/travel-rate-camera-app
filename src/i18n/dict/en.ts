@@ -1405,6 +1405,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.lists.edit.otherTripUnknown': 'This item belongs to a different trip than the one in use.',
   'proplus.lists.copy.action': 'Copy from a previous trip',
   'proplus.lists.copy.intro': 'Packing items from the trip you choose are added to the current trip as new items. They start unchecked, and the original trip’s items stay as they are.',
+  'proplus.lists.copy.introTo': 'Packing items from the trip you choose are added to the trip “{to}” as new items. They start unchecked, and the original trip’s items stay as they are.',
   'proplus.lists.copy.none': 'No other trip has packing items to copy.',
   'proplus.lists.copy.endedTrip': 'You can’t copy packing items into a trip that has ended.',
   'proplus.lists.copy.count': { one: '{count} item', other: '{count} items' },
@@ -1412,6 +1413,9 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.body': { one: '{count} item from “{name}” will be added to the current trip.', other: '{count} items from “{name}” will be added to the current trip.' },
   'proplus.lists.copy.confirm.button': 'Copy',
   'proplus.lists.copy.confirm.bodyAlready': { one: '{count} item from “{name}” will be added to the current trip. Already copied: {already} (added again).', other: '{count} items from “{name}” will be added to the current trip. Already copied: {already} (added again).' },
+  // H-X25 5-B B3b の検品の直し：使用中と違う旅行へ写す時は、写す先の旅行の名前（{to}）を文に入れる（「今の旅行」と言うと、使用中の旅行へ写すと読める）。使用中の旅行へ写す時は上の文のまま
+  'proplus.lists.copy.confirm.bodyTo': { one: '{count} item from “{name}” will be added to the trip “{to}”.', other: '{count} items from “{name}” will be added to the trip “{to}”.' },
+  'proplus.lists.copy.confirm.bodyAlreadyTo': { one: '{count} item from “{name}” will be added to the trip “{to}”. Already copied: {already} (added again).', other: '{count} items from “{name}” will be added to the trip “{to}”. Already copied: {already} (added again).' },
   'proplus.lists.copy.loadFailed': 'Couldn’t load the trips. Please reopen this screen',
   'proplus.lists.home.count': { one: '{count} item', other: '{count} items' },
   'proplus.lists.error.itemNotFound': 'Item not found. It may have been deleted',

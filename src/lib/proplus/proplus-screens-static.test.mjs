@@ -1109,12 +1109,18 @@ test('W-17：添付の画面の規則は空振りしていない：誤った書�
 
 // ─── H-X25 5-B：経路の引数 `tripId` で旅行を開く一覧の画面（listPin）と、読むだけの hook の許可リスト ─────────────
 
-test('B1-S1 listPin：対象の一覧の画面（LIST_PIN_SCREENS）は実物で規則を守り、一般の規則（proplusScreenViolations）も通る。対象はメモ（B1）・リマインダー・添付・リスト（B3a）の一覧', () => {
-  // B3a で、リマインダー・添付・リストの一覧を足した（予定・地図は B3b）。リストの一覧だけ、操作の出し分けの追加の規則（`listPinOptionsOf`）を当てる
-  assert.deepEqual([...LIST_PIN_SCREENS], ['src/app/proplus/notes.tsx', 'src/app/proplus/reminders.tsx', 'src/app/proplus/attachments.tsx', 'src/app/proplus/lists.tsx']);
+test('B1-S1 listPin：対象の一覧の画面（LIST_PIN_SCREENS）は実物で規則を守り、一般の規則（proplusScreenViolations）も通る。対象はメモ（B1）・リマインダー・添付・リスト（B3a）・予定・地図（B3b）の一覧', () => {
+  // B3a で、リマインダー・添付・リストの一覧を足した。リストの一覧だけ、操作の出し分けの追加の規則（`listPinOptionsOf`）を当てる。
+  // 期待の変更の理由（H-X25 5-B B3b）：予定・地図の画面を足した（`navScreen`：状態を決める関数・経路の引数の取り方・使用中の旅行を使ってよい所が一覧の4画面と少し違う）。
+  // 予定・地図は一般の規則（`proplusScreenViolations`：「門の読み方」「保存の結果」などの形）を元々通らない（単位 8 より前の画面。変更前の HEAD の予定の画面も同じ違反を出す）ので、一般の規則は
+  // 一覧の4画面にだけ当てる（予定・地図は単位 8 の `schedule-nav-screens.test.mjs`・`b3b-opened-trip-nav.test.mjs` が見る）
+  assert.deepEqual([...LIST_PIN_SCREENS], [
+    'src/app/proplus/notes.tsx', 'src/app/proplus/reminders.tsx', 'src/app/proplus/attachments.tsx', 'src/app/proplus/lists.tsx',
+    'src/app/proplus/schedule.tsx', 'src/app/proplus/map.tsx',
+  ]);
   for (const p of LIST_PIN_SCREENS) {
     assert.deepEqual(listPinViolations(codeOf(p), listPinOptionsOf(p)), [], p);
-    assert.deepEqual(proplusScreenViolations(codeOf(p)), [], `${p}: 一般の規則も通る`);
+    if (listPinOptionsOf(p).navScreen === undefined) assert.deepEqual(proplusScreenViolations(codeOf(p)), [], `${p}: 一般の規則も通る`);
     assert.ok(Object.hasOwn(SEARCH_IMPORT_ALLOW, p) && OPENED_TRIP_ALLOW_PATHS.includes(p), `${p}: 許可リストにある`);
   }
 });
@@ -1216,7 +1222,7 @@ test('B1-S3 listPin：規則の個別の例（良い例の土台に1か所ずつ
 
 test('B1-S4 許可リスト（H-X25 5-B）：経路で旅行を開く画面・読むだけの hook は import の許可リストと外へ出る識別子の規則に載り、危険な import を止める', () => {
   // B2a で、リマインダー・リストの編集と添付の追加・詳細（経路の引数で追加先の旅行を開く画面）を足した。B2b で、予定・場所の編集を足した。
-  // B3a で、リマインダー・添付・リストの一覧と、リストを写す画面を足した（これで、経路の引数で旅行を開く画面は、メモの一覧と同じ形で並ぶ）
+  // B3a で、リマインダー・添付・リストの一覧と、リストを写す画面を足した（これで、経路の引数で旅行を開く画面は、メモの一覧と同じ形で並ぶ）。B3b で、予定・地図の画面を足した
   assert.deepEqual([...OPENED_TRIP_ALLOW_PATHS].sort(), [
     'src/app/proplus/attachments-add.tsx',
     'src/app/proplus/attachments-detail.tsx',
@@ -1225,11 +1231,13 @@ test('B1-S4 許可リスト（H-X25 5-B）：経路で旅行を開く画面・�
     'src/app/proplus/lists-copy.tsx',
     'src/app/proplus/lists-edit.tsx',
     'src/app/proplus/lists.tsx',
+    'src/app/proplus/map.tsx',
     'src/app/proplus/notes-edit.tsx',
     'src/app/proplus/notes.tsx',
     'src/app/proplus/place-edit.tsx',
     'src/app/proplus/reminders-edit.tsx',
     'src/app/proplus/reminders.tsx',
+    'src/app/proplus/schedule.tsx',
     'src/hooks/use-opened-trip.native.ts',
     'src/hooks/use-opened-trip.ts',
   ]);

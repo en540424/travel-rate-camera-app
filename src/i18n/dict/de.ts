@@ -1402,6 +1402,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.lists.edit.otherTripUnknown': 'Dieser Eintrag gehört zu einer anderen als der aktuell verwendeten Reise.',
   'proplus.lists.copy.action': 'Von einer früheren Reise kopieren',
   'proplus.lists.copy.intro': 'Die Packliste der gewählten Reise wird als neue Einträge zur aktuellen Reise hinzugefügt. Sie sind zunächst nicht abgehakt; die Einträge der ursprünglichen Reise bleiben unverändert.',
+  'proplus.lists.copy.introTo': 'Die Packliste der gewählten Reise wird als neue Einträge zur Reise „{to}“ hinzugefügt. Sie sind zunächst nicht abgehakt; die Einträge der ursprünglichen Reise bleiben unverändert.',
   'proplus.lists.copy.none': 'Keine andere Reise hat Packlisten-Einträge zum Kopieren.',
   'proplus.lists.copy.endedTrip': 'In eine beendete Reise können keine Packlisten-Einträge kopiert werden.',
   'proplus.lists.copy.count': { one: '{count} Eintrag', other: '{count} Einträge' },
@@ -1409,6 +1410,9 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.body': { one: '{count} Eintrag aus „{name}“ wird zur aktuellen Reise hinzugefügt.', other: '{count} Einträge aus „{name}“ werden zur aktuellen Reise hinzugefügt.' },
   'proplus.lists.copy.confirm.button': 'Kopieren',
   'proplus.lists.copy.confirm.bodyAlready': { one: '{count} Eintrag aus „{name}“ wird zur aktuellen Reise hinzugefügt. Bereits kopiert: {already} (erneut enthalten).', other: '{count} Einträge aus „{name}“ werden zur aktuellen Reise hinzugefügt. Bereits kopiert: {already} (erneut enthalten).' },
+  // H-X25 5-B B3b の検品の直し：使用中と違う旅行へ写す時は、写す先の旅行の名前（{to}）を文に入れる（「今の旅行」と言うと、使用中の旅行へ写すと読める）。使用中の旅行へ写す時は上の文のまま
+  'proplus.lists.copy.confirm.bodyTo': { one: '{count} Eintrag aus „{name}“ wird zur Reise „{to}“ hinzugefügt.', other: '{count} Einträge aus „{name}“ werden zur Reise „{to}“ hinzugefügt.' },
+  'proplus.lists.copy.confirm.bodyAlreadyTo': { one: '{count} Eintrag aus „{name}“ wird zur Reise „{to}“ hinzugefügt. Bereits kopiert: {already} (erneut enthalten).', other: '{count} Einträge aus „{name}“ werden zur Reise „{to}“ hinzugefügt. Bereits kopiert: {already} (erneut enthalten).' },
   'proplus.lists.copy.loadFailed': 'Die Reisen konnten nicht geladen werden. Öffne diesen Bildschirm bitte erneut',
   'proplus.lists.home.count': { one: '{count} Eintrag', other: '{count} Einträge' },
   'proplus.lists.error.itemNotFound': 'Eintrag nicht gefunden. Er wurde vielleicht gelöscht',

@@ -1402,6 +1402,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.lists.edit.otherTripUnknown': 'Este item é de uma viagem diferente da que está em uso.',
   'proplus.lists.copy.action': 'Copiar de uma viagem anterior',
   'proplus.lists.copy.intro': 'A bagagem da viagem escolhida é adicionada à viagem atual como itens novos. Eles começam sem marcação e os itens da viagem original não mudam.',
+  'proplus.lists.copy.introTo': 'A bagagem da viagem escolhida é adicionada à viagem “{to}” como itens novos. Eles começam sem marcação e os itens da viagem original não mudam.',
   'proplus.lists.copy.none': 'Nenhuma outra viagem tem bagagem para copiar.',
   'proplus.lists.copy.endedTrip': 'Não é possível copiar bagagem para uma viagem encerrada.',
   'proplus.lists.copy.count': { one: '{count} item', other: '{count} itens' },
@@ -1409,6 +1410,9 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.body': { one: '{count} item de “{name}” será adicionado à viagem atual.', other: '{count} itens de “{name}” serão adicionados à viagem atual.' },
   'proplus.lists.copy.confirm.button': 'Copiar',
   'proplus.lists.copy.confirm.bodyAlready': { one: '{count} item de “{name}” será adicionado à viagem atual. Itens já copiados: {already} (adicionados de novo).', other: '{count} itens de “{name}” serão adicionados à viagem atual. Itens já copiados: {already} (adicionados de novo).' },
+  // H-X25 5-B B3b の検品の直し：使用中と違う旅行へ写す時は、写す先の旅行の名前（{to}）を文に入れる（「今の旅行」と言うと、使用中の旅行へ写すと読める）。使用中の旅行へ写す時は上の文のまま
+  'proplus.lists.copy.confirm.bodyTo': { one: '{count} item de “{name}” será adicionado à viagem “{to}”.', other: '{count} itens de “{name}” serão adicionados à viagem “{to}”.' },
+  'proplus.lists.copy.confirm.bodyAlreadyTo': { one: '{count} item de “{name}” será adicionado à viagem “{to}”. Itens já copiados: {already} (adicionados de novo).', other: '{count} itens de “{name}” serão adicionados à viagem “{to}”. Itens já copiados: {already} (adicionados de novo).' },
   'proplus.lists.copy.loadFailed': 'Não foi possível carregar as viagens. Abra esta tela novamente',
   'proplus.lists.home.count': { one: '{count} item', other: '{count} itens' },
   'proplus.lists.error.itemNotFound': 'Item não encontrado. Ele pode ter sido apagado',

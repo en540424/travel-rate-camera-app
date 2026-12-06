@@ -541,7 +541,9 @@ const GOOD_LISTS = [
   "const a = () => router.push({ pathname: '/proplus/lists-edit', params: newItemParams });",
   "const b = (id: string) => router.push({ pathname: '/proplus/lists-edit', params: { id } });",
   "const c = () => router.push({ pathname: '/proplus/lists-copy', params: addParams });",
-  'const d = (h: RecordSaveHandoff) => router.navigate(internalHref(h));',
+  // 期待の変更の理由（H-X25 5-B B3b の検品の直し）：例外が通る形を `const openSave = (h: RecordSaveHandoff) => …` の中の1回だけに絞った（`h` を別の物にした呼び出しを止める）。
+  // 以前は名前の決まっていない `const d = (h: …) => …` でも通った
+  'const openSave = (h: RecordSaveHandoff) => router.navigate(internalHref(h));',
 ].join('\n');
 const LISTS_OPT = { listsActions: true };
 
@@ -586,7 +588,8 @@ test('B3a-S1 listPin の追加の規則（リストの一覧）：良い例は�
 });
 
 test('B3a-S2 listPin の規則を、実際の3画面（リマインダー・添付・リスト）へ入れる：1か所ずつ壊すと止まる。実物は通る', () => {
-  assert.deepEqual([...LIST_PIN_SCREENS].sort(), [PATHS.reminders, PATHS.attachments, PATHS.lists, 'src/app/proplus/notes.tsx'].sort());
+  // 期待の変更の理由（B3b）：予定・地図の画面を対象へ足した（`navScreen` の規則。b3b-opened-trip-nav.test.mjs が見る）
+  assert.deepEqual([...LIST_PIN_SCREENS].sort(), [PATHS.reminders, PATHS.attachments, PATHS.lists, 'src/app/proplus/notes.tsx', 'src/app/proplus/schedule.tsx', 'src/app/proplus/map.tsx'].sort());
   for (const p of [PATHS.reminders, PATHS.attachments, PATHS.lists]) {
     assert.ok(LIST_PIN_SCREENS.includes(p), `${p}: 対象`);
     assert.deepEqual(listPinViolations(CODE[Object.keys(PATHS).find((k) => PATHS[k] === p)], listPinOptionsOf(p)), [], p);

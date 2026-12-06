@@ -1402,6 +1402,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.lists.edit.otherTripUnknown': 'Cet élément appartient à un autre voyage que celui en cours.',
   'proplus.lists.copy.action': 'Copier depuis un voyage précédent',
   'proplus.lists.copy.intro': 'Les bagages du voyage choisi sont ajoutés au voyage actuel comme nouveaux éléments. Ils sont décochés, et ceux du voyage d’origine ne changent pas.',
+  'proplus.lists.copy.introTo': 'Les bagages du voyage choisi sont ajoutés au voyage « {to} » comme nouveaux éléments. Ils sont décochés, et ceux du voyage d’origine ne changent pas.',
   'proplus.lists.copy.none': 'Aucun autre voyage n’a de bagages à copier.',
   'proplus.lists.copy.endedTrip': 'Impossible de copier des bagages vers un voyage terminé.',
   'proplus.lists.copy.count': { one: '{count} élément', other: '{count} éléments' },
@@ -1409,6 +1410,9 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.confirm.body': { one: '{count} élément de « {name} » sera ajouté au voyage actuel.', other: '{count} éléments de « {name} » seront ajoutés au voyage actuel.' },
   'proplus.lists.copy.confirm.button': 'Copier',
   'proplus.lists.copy.confirm.bodyAlready': { one: '{count} élément de « {name} » sera ajouté au voyage actuel. Éléments déjà copiés : {already} (ajoutés de nouveau).', other: '{count} éléments de « {name} » seront ajoutés au voyage actuel. Éléments déjà copiés : {already} (ajoutés de nouveau).' },
+  // H-X25 5-B B3b の検品の直し：使用中と違う旅行へ写す時は、写す先の旅行の名前（{to}）を文に入れる（「今の旅行」と言うと、使用中の旅行へ写すと読める）。使用中の旅行へ写す時は上の文のまま
+  'proplus.lists.copy.confirm.bodyTo': { one: '{count} élément de « {name} » sera ajouté au voyage « {to} ».', other: '{count} éléments de « {name} » seront ajoutés au voyage « {to} ».' },
+  'proplus.lists.copy.confirm.bodyAlreadyTo': { one: '{count} élément de « {name} » sera ajouté au voyage « {to} ». Éléments déjà copiés : {already} (ajoutés de nouveau).', other: '{count} éléments de « {name} » seront ajoutés au voyage « {to} ». Éléments déjà copiés : {already} (ajoutés de nouveau).' },
   'proplus.lists.copy.loadFailed': 'Impossible de charger les voyages. Veuillez rouvrir cet écran',
   'proplus.lists.home.count': { one: '{count} élément', other: '{count} éléments' },
   'proplus.lists.error.itemNotFound': 'Élément introuvable. Il a peut-être été supprimé',

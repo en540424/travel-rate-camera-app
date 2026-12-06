@@ -24,7 +24,7 @@ import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { buildCopyPackingOp } from '@/lib/proplus/lists-ops-core';
-import { buildCopyView, canPickCopySource, copyConfirmMessage, LISTS_WRITE_NOTICE_KEYS, noTripMessageKey, resolveListCopy, type CopySource, type ListsWriteNotice } from '@/lib/proplus/lists-screen-core';
+import { buildCopyView, canPickCopySource, copyConfirmMessage, copyDestName, copyIntroMessage, LISTS_WRITE_NOTICE_KEYS, noTripMessageKey, resolveListCopy, type CopySource, type ListsWriteNotice } from '@/lib/proplus/lists-screen-core';
 import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner, type RouteTripId,
 } from '@/lib/proplus/opened-trip-core';
@@ -113,6 +113,9 @@ function ListCopyForm({ tripId, editable, notice, banner, route }: CopyFormProps
   // 写した後・直接開かれた時の戻り先：開いている旅行の一覧（`tripId` を足す。経路が無ければ引数なし＝持ち物・この旅行の一覧）
   const flow = useApplyFlow({ fallback: { pathname: '/proplus/lists', params: routeTripParams(route) } });
   const openedBanner = openedTripBannerMessage(banner);
+  // 写す先の旅行の名前：使用中と違う旅行へ写す時だけ文に入れる（「今の旅行」は使用中の旅行と読めるため）。使用中の旅行へ写す時は今まで通りの文
+  const destName = copyDestName(banner);
+  const intro = copyIntroMessage(destName);
   // 終了した旅行も含む（前の旅行は、たいてい終了している）。読めなかった時は「読めなかった」を出す（「読み込み中」のまま止めない）
   const names = useAllTripNames();
   const view = buildCopyView({ state: data, toTripId: tripId, trips: names.trips, status: names.status });
@@ -120,7 +123,7 @@ function ListCopyForm({ tripId, editable, notice, banner, route }: CopyFormProps
   function copyFrom(source: CopySource) {
     if (!canPickCopySource(editable, flow.busy)) return;
     // 写し済みの件数があれば、確認の文に出す（防がない・知らせるだけ）
-    const message = copyConfirmMessage(source);
+    const message = copyConfirmMessage(source, destName);
     Alert.alert(
       t('proplus.lists.copy.confirm.title'),
       t(message.key, message.params),
@@ -140,7 +143,7 @@ function ListCopyForm({ tripId, editable, notice, banner, route }: CopyFormProps
       <AccessNotice access={access} />
       {notice !== null && <Notice tone="danger">{t(LISTS_WRITE_NOTICE_KEYS[notice])}</Notice>}
       {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
-      <ThemedText style={pp.muted}>{t('proplus.lists.copy.intro')}</ThemedText>
+      <ThemedText style={pp.muted}>{t(intro.key, intro.params)}</ThemedText>
       {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
       {!view.loaded && !view.failed && <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>}
       {view.failed && <Notice tone="danger">{t('proplus.lists.copy.loadFailed')}</Notice>}

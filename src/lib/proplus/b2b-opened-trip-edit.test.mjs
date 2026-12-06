@@ -465,8 +465,12 @@ test('B2b-15 予定の編集の画面：経路の旅行で追加・案内・見�
   assert.match(EV, /flow\.run\(buildSaveEventOp\(\{ eventId, tripId, draft, tripRange \}\), \{ leaveOnSuccess: true, requireTripId: mode === 'create' \? tripId : null \}\)/);
   assert.match(EV, /tripId=\{state\.tripId\}/);
   assert.match(EV, /key=\{`\$\{id \?\? 'new'\}:\$\{settledPin\.key\}`\}/, '別の予定へ開き直したら・経路の旅行が変わったら、フォームを作り直す');
-  // 予定の一覧（schedule.tsx）は B3b まで、今まで通り使用中の旅行の行から期間を出す（この単位では変えない）
-  assert.match(read('../../app/proplus/schedule.tsx'), /eventTripRange\(\{ formTripId: activeTrip\.id, activeTrip \}\)/);
+  // 期待の変更の理由（H-X25 5-B B3b）：予定の一覧（schedule.tsx）は B2b までは使用中の旅行の行から期間を出していた。B3b で開いている旅行の日程・終了の印を核の `scheduleTripSpan`（同じ `eventFormTrip`・`eventTripRange` の式）で求めるようにした
+  // （使用中の旅行の行を直接渡す書き方は残らない。結果は b3b-opened-trip-nav.test.mjs の B3b-2 が表で固定する）
+  const schedule = read('../../app/proplus/schedule.tsx');
+  assert.match(schedule, /const span = scheduleTripSpan\(\{ route, activeTrip, loaded: loadedTrip \}\);/);
+  assert.match(schedule, /range: span\.range,/);
+  assert.equal(/eventTripRange\(\{ formTripId: activeTrip\.id, activeTrip \}\)/.test(schedule), false, '期間を使用中の旅行の行から直接出さない');
 });
 
 test('B2b-16 場所の編集の画面：経路の旅行（記録の詳細から来た時はその記録の旅行）で追加・案内・見つからない旅行・戻り先。旧い linkTripId は無い。「この場所の予定」は使用中の旅行のまま', () => {

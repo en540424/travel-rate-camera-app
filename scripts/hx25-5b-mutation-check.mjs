@@ -16,6 +16,9 @@
  *   この repo に無い（react-native を `node --test` で描けない）ので、画面の中の描画の分岐（例：`tripNotFound` の枝を `noTrip` の後ろへ回す）は静的な形の検査でしか止められず、変異に入れていない。
  * - **等価で入れなかった物**：①`Number.isSafeInteger(id)` を外す：桁数を `\d{0,9}`（最大 9999999999＜2^53）で切っているので、外しても結果が同じ（防御の二重化）。
  *   ②`const trip = loaded.status === 'ready' ? loaded.trip : null;` の `loaded.trip` への置き換え：`failed` の `trip` は常に null で結果が同じ。
+ *   ③（B3b）地図の `const shownTripId = screen.kind === 'ready' ? screen.tripId : null;` を `listTripId` にする：旅行が出ていない間（loading・tripNotFound）は早い return で描かず、場所の一覧（`places`）は `screen.kind === 'ready'` で別に空にしているので、見える結果が同じ（防御の二重化。`places` 側を外す変異は B3b-39 で見る）。
+ *   ④（B3b）静的な規則 `routeAddParams` の第1引数が `route` かの確かめを外す：作った変数は宣言の形（第1引数が `route`）でだけ `paramVars` に入り、`params: 変数` の確かめが別に止めるので、結果が同じ（防御の二重化）。
+ *   ⑤（B3b）予定の `autoKey` へ今日の日付を入れる変異（B3b-25）：終了した旅行は自動の選びが常に「すべて」で、組の印が変わっても見える結果は同じ。この変異は旅行の時刻帯・終了の印を見ない影響（端末の時刻帯の今日になる）として、単位 8 の既存の試験が止める（終了した旅行だけの影響は見えない）。
  * - 規則を変えたら、この一覧と試験の不変条件を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
  * - メモリ：試験は1本ずつ（`--test-concurrency=1`）。動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。**書いた時点では全件を流していない**（`--check` と、数件の抜き取りだけ）。
  */
@@ -40,6 +43,9 @@ const TESTS = [
   'src/lib/proplus/b2b-opened-trip-edit.test.mjs',
   // B3a：リマインダー・添付・リストの一覧とリストを写す画面（新しい試験・リストの核の既存の試験）
   'src/lib/proplus/b3a-opened-trip-lists.test.mjs',
+  // B3b：予定・地図（新しい試験・画面を偽の部品で実行する単位 8 の試験）
+  'src/lib/proplus/b3b-opened-trip-nav.test.mjs',
+  'src/lib/proplus/schedule-screen-run.test.mjs',
   'src/lib/proplus/lists-screen-core.test.mjs',
   'src/lib/proplus/events-screen-core.test.mjs',
   'src/lib/proplus/places-screen-core.test.mjs',
@@ -78,6 +84,8 @@ const RLIST = 'src/app/proplus/reminders.tsx';
 const ALIST = 'src/app/proplus/attachments.tsx';
 const LLIST = 'src/app/proplus/lists.tsx';
 const LCOPY = 'src/app/proplus/lists-copy.tsx';
+const SCHED = 'src/app/proplus/schedule.tsx';
+const MAPS = 'src/app/proplus/map.tsx';
 const JA = 'src/i18n/dict/ja.ts';
 const EN = 'src/i18n/dict/en.ts';
 const J = (...lines) => lines.join('\n');
@@ -227,8 +235,9 @@ const M = [
   ['B1-46 追加：旧い形（固定を経路の引数と組にしない）へ戻す', NEDIT, [[J('  const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));', '  const settledPin = settleOpenedPin(pin, activeTripId, route);', '  if (settledPin !== pin) setPin(settledPin);', '  const openedTripId = settledPin.tripId;'), J('  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));', '  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);', '  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);')], ["key={`${id ?? 'new'}:${settledPin.key}`}", "key={id ?? 'new'}"]], { by: ['B1-7', '誤った書き方を実際の画面（メモ'] }],
 
   // ── 静的な規則そのもの（空振りしていないか） ──
-  ['B1-50 listPin：対象の画面の表を空にする（規則が1つの画面にも当たらない）', STATIC, [["export const LIST_PIN_SCREENS = [\n  'src/app/proplus/notes.tsx',\n  'src/app/proplus/reminders.tsx',\n  'src/app/proplus/attachments.tsx',\n  'src/app/proplus/lists.tsx',\n];", 'export const LIST_PIN_SCREENS = [];']], { by: ['B1-S1'] }],
-  ['B1-51 listPin：経路の引数を1回だけ読む規則を外す', STATIC, [["if (!once(/\\bparseRouteTripId\\s*\\(/g) || !/\\bconst\\s+route", "if (!/\\bconst\\s+route"]], { by: ['B1-S2', 'B1-S3'] }],
+  ['B1-50 listPin：対象の画面の表を空にする（規則が1つの画面にも当たらない）', STATIC, [["export const LIST_PIN_SCREENS = [\n  'src/app/proplus/notes.tsx',\n  'src/app/proplus/reminders.tsx',\n  'src/app/proplus/attachments.tsx',\n  'src/app/proplus/lists.tsx',\n  'src/app/proplus/schedule.tsx',\n  'src/app/proplus/map.tsx',\n];", 'export const LIST_PIN_SCREENS = [];']], { by: ['B1-S1'] }],
+  // B3b：予定・地図の入口（`navScreen`）の規則が増え、同じ文が2か所になったので、一覧の4画面の入口（`tripParam`）の方を指す
+  ['B1-51 listPin：経路の引数を1回だけ読む規則を外す', STATIC, [["if (!once(/\\bparseRouteTripId\\s*\\(/g) || !/\\bconst\\s+route\\s*=\\s*parseRouteTripId\\(\\s*tripParam", "if (!/\\bconst\\s+route\\s*=\\s*parseRouteTripId\\(\\s*tripParam"]], { by: ['B1-S2', 'B1-S3'] }],
   ['B1-52 listPin：追加の画面への引数の規則を外す', STATIC, [["    if (!ok) add(m[0] + inner);", '    if (false) add(m[0] + inner);']], { by: ['B1-S2', 'B1-S3'] }],
   ['B1-53 listPin：案内を出す規則を外す', STATIC, [["if (!/\\bt\\(\\s*banner\\.key\\s*,\\s*banner\\.params\\s*\\)/.test(body)) add('banner message is not shown');", '']], { by: ['B1-S2', 'B1-S3'] }],
   ['B1-54 listPin：使用中の旅行を決まった所だけに限る規則を外す', STATIC, [["for (const m of rest.matchAll(/\\bactiveTrip(?:Id)?\\b/g)) add(", "for (const m of []) add("]], { by: ['B1-S2', 'B1-S3'] }],
@@ -401,8 +410,9 @@ const M = [
   ["B2b-58 場所の画面：見つからない旅行の案内を別の文にする", PEDIT, [["<Notice tone=\"danger\">{t('proplus.openedTrip.notFound')}</Notice>", "<Notice tone=\"danger\">{t('proplus.openedTrip.other')}</Notice>"]], { by: ["B2b-16"] }],
   ["B2b-59 場所の画面：保存の時の旅行の確かめを使用中の旅行にする", PEDIT, [["flow.run(buildSavePlaceOp({ placeId, tripId, draft, linkHistoryId }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null });", "flow.run(buildSavePlaceOp({ placeId, tripId, draft, linkHistoryId }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? (useTripStore.getState().activeTrip?.id ?? null) : null });"]], { by: ["B2b-16"] }],
   ["B2b-60 場所の画面：旧い記録の旅行（linkTripId）の別の引数を持つ", PEDIT, [["const tripParam = entry.tripParam;", "const tripParam = entry.tripParam ?? String(entry.linkTripId);"]], { by: ["B2b-16"] }],
-  ["B2b-61 許可リスト：予定の編集を、経路で旅行を開く画面の表から外す", STATIC, [["  'src/app/proplus/attachments-detail.tsx',\n  'src/app/proplus/event-edit.tsx',\n  'src/app/proplus/place-edit.tsx',\n  'src/hooks/use-opened-trip.native.ts',", "  'src/app/proplus/attachments-detail.tsx',\n  'src/app/proplus/place-edit.tsx',\n  'src/hooks/use-opened-trip.native.ts',"]], { by: ["B1-S4"] }],
-  ["B2b-62 許可リスト：場所の編集を、経路で旅行を開く画面の表から外す", STATIC, [["  'src/app/proplus/event-edit.tsx',\n  'src/app/proplus/place-edit.tsx',\n  'src/hooks/use-opened-trip.native.ts',", "  'src/app/proplus/event-edit.tsx',\n  'src/hooks/use-opened-trip.native.ts',"]], { by: ["B1-S4"] }],
+  // （B3b で、表に予定・地図の画面が place-edit の次に並んだので、find の終わりをその行にした）
+  ["B2b-61 許可リスト：予定の編集を、経路で旅行を開く画面の表から外す", STATIC, [["  'src/app/proplus/attachments-detail.tsx',\n  'src/app/proplus/event-edit.tsx',\n  'src/app/proplus/place-edit.tsx',\n  'src/app/proplus/schedule.tsx',", "  'src/app/proplus/attachments-detail.tsx',\n  'src/app/proplus/place-edit.tsx',\n  'src/app/proplus/schedule.tsx',"]], { by: ["B1-S4"] }],
+  ["B2b-62 許可リスト：場所の編集を、経路で旅行を開く画面の表から外す", STATIC, [["  'src/app/proplus/event-edit.tsx',\n  'src/app/proplus/place-edit.tsx',\n  'src/app/proplus/schedule.tsx',", "  'src/app/proplus/event-edit.tsx',\n  'src/app/proplus/schedule.tsx',"]], { by: ["B1-S4"] }],
   ["B2b-63 許可リスト：予定の編集が使用中の旅行の store の書き込み（setActiveTrip）を取り出せる", STATIC, [["    '@/lib/proplus/trip-events-core': ['EVENT_KIND_KEYS', 'EVENT_KINDS'],\n    '@/stores/trip-store': ['useTripStore'],", "    '@/lib/proplus/trip-events-core': ['EVENT_KIND_KEYS', 'EVENT_KINDS'],\n    '@/stores/trip-store': ['useTripStore', 'setActiveTrip'],"]], { by: ["B1-S4", "B2b-17"] }],
   ["B2b-64 許可リスト：場所の編集が使用中の旅行の store の書き込み（setActiveTrip）を取り出せる", STATIC, [["    '@/lib/proplus/screen-flow-core': ['internalHref'],\n    '@/stores/trip-store': ['useTripStore'],\n    '@/utils/format': ['formatHomeAmount'],", "    '@/lib/proplus/screen-flow-core': ['internalHref'],\n    '@/stores/trip-store': ['useTripStore', 'setActiveTrip'],\n    '@/utils/format': ['formatHomeAmount'],"]], { by: ["B1-S4", "B2b-17"] }],
   ["B2b-65 場所の入口：旅行の引数を数字だけ通し、形が違う値は「引数なし」と読む（旧い /^\\d+$/ の読み方へ戻る：形が違えば使用中の旅行・旅行なしへ落ちる。D11）", PCORE, [["tripParam: isNew ? params.tripId ?? undefined : undefined,", "tripParam: isNew && typeof params.tripId === 'string' && /^\\d+$/.test(params.tripId) ? params.tripId : undefined,"]], { by: ["B2b-13", "B2b-10", "入口の引数：新しい場所だけ座標"] }],
@@ -486,15 +496,16 @@ const M = [
   ['B3a-68 写す画面：経路の引数を読まない（常に none）', LCOPY, [["const route = parseRouteTripId(tripParam);", "const route = parseRouteTripId(undefined);"]], { by: ['B3a-17', '誤った書き方を実際の画面（メモ'] }],
   ['B3a-69 写す画面：どの旅行へ写すかの案内（フォームの上）を渡さない', LCOPY, [["banner={opened.banner} route={route}", "banner={{ kind: 'none' }} route={route}"]], { by: ['B3a-17'] }],
   // ── 静的な規則（listPin の追加）・許可リスト ──
-  ['B3a-70 listPin：保存の画面を開く navigate の例外を、どの画面にも許す', STATIC, [["const handoff = opts.listsActions === true && m[1] === 'navigate'", "const handoff = m[1] === 'navigate'"]], { by: ['B3a-S1', 'B3a-S2'] }],
-  ['B3a-71 listPin：例外と追加の規則の対象を、全部の一覧の画面にする', STATIC, [["return { listsActions: path === 'src/app/proplus/lists.tsx' };", "return { listsActions: true };"]], { by: ['B3a-S1', 'B3a-S2'] }],
+  // （B3b の検品の直しで、例外の式を `openSave` の中の1回だけに絞ったので、B3a-70・71・74 の from を新しい式へ合わせた。意味は同じ：例外を広げる／対象を広げる／変数の確かめを外す）
+  ['B3a-70 listPin：保存の画面を開く navigate の例外を、どの画面にも許す', STATIC, [["const handoff = saveOk && m[1] === 'navigate' && /^\\s*internalHref\\(\\s*h\\s*\\)\\s*$/.test(inner) && m.index >= saveSpan.start && m.index < saveSpan.end && saveUses === 0;", "const handoff = m[1] === 'navigate' && /^\\s*internalHref\\(\\s*h\\s*\\)\\s*$/.test(inner);"]], { by: ['B3a-S1', 'B3a-S2'] }],
+  ['B3a-71 listPin：例外と追加の規則の対象を、全部の一覧の画面にする', STATIC, [["const base = { listsActions: path === 'src/app/proplus/lists.tsx' };", "const base = { listsActions: true };"]], { by: ['B3a-S1', 'B3a-S2'] }],
   ['B3a-72 listPin：リストの一覧が案内の種類（openedBanner）を渡す規則を外す', STATIC, [["    if (opts.listsActions && !bannerKind) add('openedBanner: (none)');\n", ""]], { by: ['B3a-S1', 'B3a-S2'] }],
   ['B3a-73 listPin：案内の種類の値（opened.banner 以外）を止める規則を外す', STATIC, [["if (bannerKind && bannerKind[1].trim() !== 'opened.banner') add(", "if (false) add("]], { by: ['B3a-S1'] }],
-  ['B3a-74 listPin：追加の引数の変数が `routeTripParams`・`routeAddParams` で作った物かの確かめを外す', STATIC, [["const ok = handoff || (form !== null && (form[1] === undefined || paramVars.has(form[1])));", "const ok = handoff || form !== null;"]], { by: ['B3a-S1', 'B3a-S2'] }],
+  ['B3a-74 listPin：追加の引数の変数が `routeTripParams`・`routeAddParams` で作った物かの確かめを外す', STATIC, [["const ok = handoff || mapLink || (form !== null && (form[1] === undefined || paramVars.has(form[1])));", "const ok = handoff || mapLink || form !== null;"]], { by: ['B3a-S1', 'B3a-S2'] }],
   ['B3a-75 listPin：`routeAddParams` で作った変数を、追加の引数として数えない', STATIC, [["|routeAddParams\\(\\s*route\\s*,\\s*\\{[^{}]*\\}\\s*\\)", ""]], { by: ['B3a-S2'] }],
   ['B3a-76 listPin：リストの一覧の案内が `listsOpenedBanner` を通す規則を外す', STATIC, [["    if (!/\\bopenedTripBannerMessage\\(\\s*listsOpenedBanner\\(\\s*screen\\.scope\\s*,\\s*opened\\.banner\\s*\\)\\s*\\)/.test(body)) add('banner is not openedTripBannerMessage(listsOpenedBanner(screen.scope, opened.banner))');\n", ""]], { by: ['B3a-S1', 'B3a-S2'] }],
   ['B3a-77 listPin：対象の画面の表からリマインダーの一覧を外す', STATIC, [["export const LIST_PIN_SCREENS = [\n  'src/app/proplus/notes.tsx',\n  'src/app/proplus/reminders.tsx',\n", "export const LIST_PIN_SCREENS = [\n  'src/app/proplus/notes.tsx',\n"]], { by: ['B1-S1', 'B3a-S2'] }],
-  ['B3a-78 listPin：対象の画面の表から添付の一覧を外す', STATIC, [["  'src/app/proplus/reminders.tsx',\n  'src/app/proplus/attachments.tsx',\n  'src/app/proplus/lists.tsx',\n];\n\n/**\n * 一覧の画面ごとの", "  'src/app/proplus/reminders.tsx',\n  'src/app/proplus/lists.tsx',\n];\n\n/**\n * 一覧の画面ごとの"]], { by: ['B1-S1', 'B3a-S2'] }],
+  ['B3a-78 listPin：対象の画面の表から添付の一覧を外す', STATIC, [["  'src/app/proplus/reminders.tsx',\n  'src/app/proplus/attachments.tsx',\n  'src/app/proplus/lists.tsx',\n  'src/app/proplus/schedule.tsx',\n", "  'src/app/proplus/reminders.tsx',\n  'src/app/proplus/lists.tsx',\n  'src/app/proplus/schedule.tsx',\n"]], { by: ['B1-S1', 'B3a-S2'] }],
   ['B3a-79 許可リスト：リストを写す画面を、経路で旅行を開く画面の表から外す', STATIC, [["  'src/app/proplus/lists.tsx',\n  'src/app/proplus/lists-copy.tsx',\n", "  'src/app/proplus/lists.tsx',\n"]], { by: ['B1-S4', 'B3a-S2'] }],
   ['B3a-80 許可リスト：リストを写す画面が使用中の旅行の store の書き込み（setActiveTrip）を取り出せる', STATIC, [["    '@/stores/trip-store': ['useTripStore'],\n  },\n  'src/app/proplus/notes-edit.tsx': {", "    '@/stores/trip-store': ['setActiveTrip', 'useTripStore'],\n  },\n  'src/app/proplus/notes-edit.tsx': {"]], { by: ['B1-S4'] }],
   ['B3a-81 許可リスト：リマインダーの一覧を、経路で旅行を開く画面の表から外す', STATIC, [["export const OPENED_TRIP_ALLOW_PATHS = [\n  'src/app/proplus/notes.tsx',\n  'src/app/proplus/reminders.tsx',\n", "export const OPENED_TRIP_ALLOW_PATHS = [\n  'src/app/proplus/notes.tsx',\n"]], { by: ['B1-S4', 'B3a-S2'] }],
@@ -503,10 +514,99 @@ const M = [
   ['B3a-86 en：写せない案内へ差し込みの欄（{name}）を足す（画面は何も渡さないので、生の欄が出る）', EN, [["'proplus.lists.copy.endedTrip': 'You can’t copy packing items into a trip that has ended.',", "'proplus.lists.copy.endedTrip': 'You can’t copy packing items into {name}, which has ended.',"]], { by: ['B3a-13'], dict: true }],
   ['B3a-87 zh-Hans：写せない案内の項目を消す（13 言語がそろわない）', 'src/i18n/dict/zh-Hans.ts', [["  'proplus.lists.copy.endedTrip': '", "  'proplus.lists.copy.endedTripX': '"]], { by: ['B3a-13'], dict: true }],
   ['B3a-88 de：写せない案内が英語のまま（訳し忘れ）', 'src/i18n/dict/de.ts', [["'proplus.lists.copy.endedTrip': 'In eine beendete Reise können keine Packlisten-Einträge kopiert werden.',", "'proplus.lists.copy.endedTrip': 'You can’t copy packing items into a trip that has ended.',"]], { by: ['B3a-13'], dict: true }],
+  // ── H-X25 5-B B3b：予定・地図（経路の引数 tripId で開いた旅行）・B3a の検品の小の直し ──
+  // 核：状態を決める関数（読み込み中・見つからない旅行は旅行なしより先）・開いている旅行の終了の印と日程・組の印・地図への導線
+  ['B3b-01 予定の状態：旅行なしを、読み込み中・見つからない旅行より先に決める', NAVCORE, [["  if (i.openedGate === 'loading') return { kind: 'loading' };\n  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.tripId === null) return { kind: 'noTrip' };", "  if (i.tripId === null) return { kind: 'noTrip' };\n  if (i.openedGate === 'loading') return { kind: 'loading' };\n  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };"]], { by: ['B3b-1', 'B3b-4'] }],
+  ['B3b-02 予定の状態：読み込み中を見ない（旅行の行を読む間に予定を出す）', NAVCORE, [["  if (i.openedGate === 'loading') return { kind: 'loading' };\n  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.tripId === null) return { kind: 'noTrip' };", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.tripId === null) return { kind: 'noTrip' };"]], { by: ['B3b-1', 'B3b-4'] }],
+  ['B3b-03 予定の状態：見つからない旅行を、旅行なしとして扱う', NAVCORE, [["  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.tripId === null) return { kind: 'noTrip' };", "  if (i.tripId === null) return { kind: 'noTrip' };"]], { by: ['B3b-1', 'B3b-4'] }],
+  ['B3b-04 地図の状態：見つからない旅行でも地図を出す', NAVCORE, [["  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  return { kind: 'ready', tripId: i.tripId };", "  return { kind: 'ready', tripId: i.tripId };"]], { by: ['B3b-1', 'B3b-9'] }],
+  ['B3b-05 地図の状態：読み込み中でも地図を出す（旅行の行を読む間に使用中の旅行の場所が出る）', NAVCORE, [["  if (i.openedGate === 'loading') return { kind: 'loading' };\n  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  return { kind: 'ready', tripId: i.tripId };", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  return { kind: 'ready', tripId: i.tripId };"]], { by: ['B3b-1', 'B3b-9'] }],
+  ['B3b-06 地図の状態：旅行が無い（形が違う引数）時を見つからない旅行にする（旅行が無くても地図は開く、が崩れる）', NAVCORE, [["  return { kind: 'ready', tripId: i.tripId };\n}\n\n/**\n * 予定の画面が開いている旅行の", "  return i.tripId === null ? { kind: 'tripNotFound' } : { kind: 'ready', tripId: i.tripId };\n}\n\n/**\n * 予定の画面が開いている旅行の"]], { by: ['B3b-1', 'B3b-9'] }],
+  ['B3b-07 日程：開いている旅行でなく使用中の旅行から旅行を決める', NAVCORE, [["  const tripId = screenTripId(args.route, args.activeTrip?.id ?? null);\n  if (tripId === null) return { ended: false, range: null };", "  const tripId = args.activeTrip?.id ?? null;\n  if (tripId === null) return { ended: false, range: null };"]], { by: ['B3b-2', 'B3b-4'] }],
+  ['B3b-08 日程：旅行の行（読んだ行）を見ず、常に使用中の旅行の行から出す', NAVCORE, [["  const row = eventFormTrip({ formTripId: tripId, activeTrip: args.activeTrip, loaded: args.loaded });", "  const row = args.activeTrip;"]], { by: ['B3b-2', 'B3b-4'] }],
+  ['B3b-09 終了の印：常に偽（終了した旅行でも今日を決める）', NAVCORE, [["  return { ended: !sameAsActive && loadedRow !== null && loadedRow.id === tripId && loadedRow.ended, range };", "  return { ended: false, range };"]], { by: ['B3b-2', 'B3b-5'] }],
+  ['B3b-10 終了の印：読んだ行が終了していれば使用中の旅行と同じ id でも終了とする', NAVCORE, [["  return { ended: !sameAsActive && loadedRow !== null && loadedRow.id === tripId && loadedRow.ended, range };", "  return { ended: loadedRow !== null && loadedRow.id === tripId && loadedRow.ended, range };"]], { by: ['B3b-2'] }],
+  ['B3b-11 終了の印：読んだ行の id が開いている旅行と違っても、その行の終了を使う', NAVCORE, [["  return { ended: !sameAsActive && loadedRow !== null && loadedRow.id === tripId && loadedRow.ended, range };", "  return { ended: !sameAsActive && loadedRow !== null && loadedRow.ended, range };"]], { by: ['B3b-2'] }],
+  ['B3b-12 終了の印：読み込み中・読めない時も終了とする（行が無い時に true）', NAVCORE, [["  return { ended: !sameAsActive && loadedRow !== null && loadedRow.id === tripId && loadedRow.ended, range };", "  return { ended: !sameAsActive && (loadedRow === null || (loadedRow.id === tripId && loadedRow.ended)), range };"]], { by: ['B3b-2'] }],
+  ['B3b-13 地図への導線：経路の旅行を `tripId` で渡さない（使用中の旅行の地図が開く）', NAVCORE, [["params: routeAddParams(route, { place: base.params.place })", "params: { place: base.params.place }"]], { by: ['B3b-3', 'B3b-8', 'B3b-11'] }],
+  ['B3b-14 組の印：旅行を入れない（別の旅行を同じ画面で開いても、前の旅行で選んだ日を使う）', NAVCORE, [["  return tripId === undefined ? base : `${base}|t:${tripId === null ? '-' : tripId}`;", "  return base;"]], { by: ['B3b-3', 'B3b-6'] }],
+  ['B3b-15 組の印：旅行なしと旅行 0 を同じ印にする', NAVCORE, [["`${base}|t:${tripId === null ? '-' : tripId}`", "`${base}|t:${tripId === null ? '0' : tripId}`"]], { by: ['B3b-3'] }],
+  // 予定の画面
+  ['B3b-16 予定：経路の引数を読まない（常に経路なし）', SCHED, [["const route = parseRouteTripId(params.tripId);", "const route = parseRouteTripId(undefined);"]], { by: ['B3b-4', 'B3b-S1'] }],
+  ['B3b-17 予定：旅行の行を経路なしとして読む（読み込みの状態が来ない）', SCHED, [["const loadedTrip = useOpenedTrip(route);", "const loadedTrip = useOpenedTrip({ kind: 'none' });"]], { by: ['B3b-4', 'B3b-S1'] }],
+  ['B3b-18 予定：日程と終了の印を、経路なしとして求める（使用中の旅行の日程・今日を決める）', SCHED, [["const span = scheduleTripSpan({ route, activeTrip, loaded: loadedTrip });", "const span = scheduleTripSpan({ route: { kind: 'none' }, activeTrip, loaded: loadedTrip });"]], { by: ['B3b-4', 'B3b-5', 'B3b-S1'] }],
+  ['B3b-19 予定：状態を決める時に、旅行の行を読む門（openedGate）を渡さない', SCHED, [["resolveScheduleScreen({ tripId: listTripId, openedGate: opened.gate })", "resolveScheduleScreen({ tripId: listTripId })"]], { by: ['B3b-4', 'B3b-S1'] }],
+  ['B3b-20 予定：出す旅行を、状態に関わらず経路の旅行にする（見つからない旅行・読み込み中でも予定を出す）', SCHED, [["const shownTripId = screen.kind === 'ready' ? screen.tripId : null;", "const shownTripId = listTripId;"]], { by: ['B3b-4'] }],
+  ['B3b-21 予定：書けるかに、旅行が出ていることを入れない（旅行が無い・見つからない時も追加が出る）', SCHED, [["canEditProPlusData(access) && !blockedReason && shownTripId !== null", "canEditProPlusData(access) && !blockedReason"]], { by: ['B3b-4'] }],
+  ['B3b-22 予定：日の並びを使用中の旅行の予定から作る', SCHED, [["(shownTripId !== null ? groupEventsByDay(data.events, shownTripId) : [])", "(activeTripId !== null ? groupEventsByDay(data.events, activeTripId) : [])"]], { by: ['B3b-4', 'B3b-S1'] }],
+  ['B3b-23 予定：選んだ日の組の印に旅行を入れない', SCHED, [["const key = paramKey(params.date, params.event, shownTripId);", "const key = paramKey(params.date, params.event);"]], { by: ['B3b-6'] }],
+  ['B3b-24 予定：終了した旅行でも今日を決める（自動で今日を選ぶ）', SCHED, [["() => (shownTripId !== null && !span.ended ? todayInTimeZone(", "() => (shownTripId !== null ? todayInTimeZone("]], { by: ['B3b-5'] }],
+  ['B3b-25 予定：自動の組の印に、旅行の時刻帯でなく端末の時刻帯の今日の日付を入れる（終了の印を見ない）', SCHED, [["const autoKey = scheduleAutoKey(shownTripId, today);", "const autoKey = scheduleAutoKey(shownTripId, todayInTimeZone(nowMs, tz));"]], { by: ['予定の画面（検品の小1）', 'B3b-5'] }],
+  ['B3b-26 予定：日程（期間）を渡さない', SCHED, [["    range: span.range,", "    range: null,"]], { by: ['B3b-4'] }],
+  ['B3b-27 予定：追加の画面へ経路の旅行を渡さない', SCHED, [["router.push({ pathname: '/proplus/event-edit', params: addParams })", "router.push({ pathname: '/proplus/event-edit', params: {} })"]], { by: ['B3b-4', 'B3b-S1'] }],
+  ['B3b-28 予定：地図への導線で経路の旅行を渡さない（経路なしの組み立てにする）', SCHED, [["routeMapHref(e.placeId, data.places, route, shownTripId)", "routeMapHref(e.placeId, data.places, { kind: 'none' }, shownTripId)"]], { by: ['B3b-8', 'B3b-S1'] }],
+  ['B3b-29 予定：地図への導線を、門が閉じていても出す', SCHED, [["const mapHref = gate.open && shownTripId !== null ? routeMapHref(", "const mapHref = shownTripId !== null ? routeMapHref("]], { by: ['B3b-8', 'B3b-S1'] }],
+  ['B3b-30 予定：題の副題を使用中の旅行の名前にする', SCHED, [["t('proplus.schedule.subtitle', { name: opened.name })", "t('proplus.schedule.subtitle', { name: activeTrip?.name ?? '' })"]], { by: ['B3b-4', 'B3b-7', 'B3b-S1'] }],
+  ['B3b-31 予定：別の旅行・終了した旅行を開いた案内を出さない', SCHED, [["{banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}", "{null}"]], { by: ['B3b-4'] }],
+  ['B3b-32 予定：見つからない旅行の案内を出さない', SCHED, [["<Notice tone=\"danger\">{t('proplus.openedTrip.notFound')}</Notice>", "null"]], { by: ['B3b-4'] }],
+  ['B3b-33 予定：読み込み中の枝を、旅行なしの枝へ回す', SCHED, [[") : screen.kind === 'loading' ? (", ") : false ? ("]], { by: ['B3b-4'] }],
+  // 地図の画面
+  ['B3b-34 地図：経路の引数を読まない（常に経路なし）', MAPS, [["const route = parseRouteTripId(params.tripId);", "const route = parseRouteTripId(undefined);"]], { by: ['B3b-9', 'B3b-10', 'B3b-S1'] }],
+  ['B3b-35 地図：状態を決める時に、旅行の行を読む門（openedGate）を渡さない', MAPS, [["resolveMapScreen({ tripId: listTripId, openedGate: opened.gate })", "resolveMapScreen({ tripId: listTripId })"]], { by: ['B3b-9', 'B3b-S1'] }],
+  ['B3b-37 地図：外から来た場所（place）の検査を使用中の旅行で行う（別の旅行の地図が、その旅行の場所を選べない）', MAPS, [["parsePlaceParam(params.place, data.places, shownTripId)", "parsePlaceParam(params.place, data.places, activeTripId)"]], { by: ['B3b-10', 'B3b-11'] }],
+  ['B3b-38 地図：「この旅行」の絞り込みを使用中の旅行で行う', MAPS, [["const tripFilter = onlyThisTrip && shownTripId !== null ? shownTripId : null;", "const tripFilter = onlyThisTrip && activeTripId !== null ? activeTripId : null;"]], { by: ['B3b-10'] }],
+  ['B3b-39 地図：場所の一覧を、旅行が出ていない時も作る（見つからない旅行・読み込み中でも場所を読みに行く）', MAPS, [["screen.kind === 'ready' ? sortPlaces(data.places, here, tripFilter) : []", "sortPlaces(data.places, here, tripFilter)"]], { by: ['B3b-9'] }],
+  ['B3b-40 地図：長押しの地点を追加の画面へ渡す時に、経路の旅行を渡さない', MAPS, [["const draftParams = routeAddParams(route, { lat: coordText(d.lat), lng: coordText(d.lng) });", "const draftParams = { lat: coordText(d.lat), lng: coordText(d.lng) };"]], { by: ['B3b-12', 'B3b-S1'] }],
+  ['B3b-41 地図：「場所を追加」で経路の旅行を渡さない', MAPS, [["title={t('proplus.map.add')} onPress={() => router.push({ pathname: '/proplus/place-edit', params: addParams })}", "title={t('proplus.map.add')} onPress={() => router.push({ pathname: '/proplus/place-edit', params: {} })}"]], { by: ['B3b-12', 'B3b-S1'] }],
+  ['B3b-42 地図：空の案内の「場所を追加」で経路の旅行を渡さない', MAPS, [["{ title: t('proplus.map.add'), onPress: () => router.push({ pathname: '/proplus/place-edit', params: addParams }) }", "{ title: t('proplus.map.add'), onPress: () => router.push({ pathname: '/proplus/place-edit', params: {} }) }"]], { by: ['B3b-12', 'B3b-S1'] }],
+  ['B3b-43 地図：「この旅行」の札を使用中の旅行の名前にする', MAPS, [["t('proplus.map.filter.thisTripNamed', { name: opened.name })", "t('proplus.map.filter.thisTripNamed', { name: activeTrip?.name ?? '' })"]], { by: ['B3b-9', 'B3b-S1'] }],
+  ['B3b-44 地図：見つからない旅行の枝を外す（使用中の旅行の地図へ落ちる）', MAPS, [["  if (screen.kind === 'tripNotFound') {", "  if (false) {"]], { by: ['B3b-9', 'B3b-13'] }],
+  ['B3b-45 地図：読み込み中の枝を外す', MAPS, [["  if (screen.kind === 'loading') {", "  if (false) {"]], { by: ['B3b-9', 'B3b-13'] }],
+  ['B3b-46 地図：別の旅行・終了した旅行を開いた案内を出さない', MAPS, [["{banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}", "{null}"]], { by: ['B3b-9'] }],
+  // B3a の検品の小の直し 3 つ：写す画面の文（核・結線・辞書）
+  ['B3b-47 写す先の名前：常に無し（今の旅行の文のまま）', LCORE, [["  return banner.name.length > 0 ? banner.name : null;", "  return null;"]], { by: ['B3b-14', 'B3b-16'] }],
+  ['B3b-48 写す先の名前：終了した旅行へは入れない', LCORE, [["  if (banner.kind !== 'other' && banner.kind !== 'ended') return null;", "  if (banner.kind !== 'other') return null;"]], { by: ['B3b-14'] }],
+  ['B3b-49 写す先の名前：空の名前も入れる（括弧だけの文になる）', LCORE, [["  return banner.name.length > 0 ? banner.name : null;", "  return banner.name;"]], { by: ['B3b-14'] }],
+  ['B3b-50 写す先の名前：案内なし（使用中の旅行）の時にも入れる', LCORE, [["  if (banner.kind !== 'other' && banner.kind !== 'ended') return null;", "  if (banner.kind === 'notFound') return null;"]], { by: ['B3b-14'] }],
+  ['B3b-51 説明の文：写す先の名前を無視する', LCORE, [["  if (destName === null) return { key: 'proplus.lists.copy.intro' };\n", "  if (true) return { key: 'proplus.lists.copy.intro' };\n"]], { by: ['B3b-14'] }],
+  ['B3b-52 説明の文：名前を差し込まない（生の欄が出る）', LCORE, [["return { key: 'proplus.lists.copy.introTo', params: { to: destName } };", "return { key: 'proplus.lists.copy.introTo' };"]], { by: ['B3b-14'] }],
+  ['B3b-53 確認の文：写す先の名前を無視する', LCORE, [["  if (destName === null) {\n    if (source.alreadyCopied > 0) return { key: 'proplus.lists.copy.confirm.bodyAlready'", "  if (true) {\n    if (source.alreadyCopied > 0) return { key: 'proplus.lists.copy.confirm.bodyAlready'"]], { by: ['B3b-14'] }],
+  ['B3b-54 確認の文：名前を差し込まない', LCORE, [["params: { ...base, to: destName } };", "params: base };"]], { by: ['B3b-14'] }],
+  ['B3b-55 確認の文：写し済みがあっても、写し済みの文（To）を使わない', LCORE, [["return { key: 'proplus.lists.copy.confirm.bodyAlreadyTo', params:", "return { key: 'proplus.lists.copy.confirm.bodyTo', params:"]], { by: ['B3b-14'] }],
+  ['B3b-56 確認の文：使用中の旅行へ写す時の今まで通りの文のキーを変える', LCORE, [["return { key: 'proplus.lists.copy.confirm.body', params: base };", "return { key: 'proplus.lists.copy.confirm.bodyTo', params: base };"]], { by: ['B3b-14'] }],
+  ['B3b-57 写す画面：写す先の名前を求めない', LCOPY, [["const destName = copyDestName(banner);", "const destName = null;"]], { by: ['B3b-16'] }],
+  ['B3b-58 写す画面：説明の文へ写す先の名前を渡さない', LCOPY, [["const intro = copyIntroMessage(destName);", "const intro = copyIntroMessage(null);"]], { by: ['B3b-16'] }],
+  ['B3b-59 写す画面：確認の文へ写す先の名前を渡さない', LCOPY, [["copyConfirmMessage(source, destName)", "copyConfirmMessage(source)"]], { by: ['B3b-16'] }],
+  ['B3b-60 写す画面：説明の文を直書きの文（今の旅行）へ戻す', LCOPY, [["t(intro.key, intro.params)", "t('proplus.lists.copy.intro')"]], { by: ['B3b-16'] }],
+  ['B3b-61 辞書（ja）：写す先の文から差し込みの欄（{to}）を落とす', JA, [["'proplus.lists.copy.confirm.bodyTo': { other: '「{name}」の持ち物{count}件を、旅行「{to}」へ追加します。' },", "'proplus.lists.copy.confirm.bodyTo': { other: '「{name}」の持ち物{count}件を、旅行へ追加します。' },"]], { by: ['B3b-15'], dict: true }],
+  ['B3b-62 辞書（en）：説明の文（写す先つき）の項目を消す', EN, [["  'proplus.lists.copy.introTo': ", "  'proplus.lists.copy.introToX': "]], { by: ['B3b-15'], dict: true }],
+  ['B3b-63 辞書（zh-Hans）：写し済みの文（写す先つき）の項目を消す', 'src/i18n/dict/zh-Hans.ts', [["  'proplus.lists.copy.confirm.bodyAlreadyTo': ", "  'proplus.lists.copy.confirm.bodyAlreadyToX': "]], { by: ['B3b-15'], dict: true }],
+  ['B3b-64 辞書（de）：写す先の文の差し込みの欄を {name} に取り違える', 'src/i18n/dict/de.ts', [["'proplus.lists.copy.introTo': 'Die Packliste der gewählten Reise wird als neue Einträge zur Reise „{to}“ hinzugefügt.", "'proplus.lists.copy.introTo': 'Die Packliste der gewählten Reise wird als neue Einträge zur Reise „{name}“ hinzugefügt."]], { by: ['B3b-15'], dict: true }],
+  // 静的な規則：B3a の検品の指摘（保存の画面を開く例外・引数の変数）と、予定・地図の入口
+  ['B3b-65 listPin：保存の画面を開く例外の確かめから、`openSave`・`h` の宣言が1つだけの確かめを外す', STATIC, [["const saveOk = saveSpan !== null && bindings.get('openSave') === 1 && bindings.get('h') === 1;", "const saveOk = saveSpan !== null;"]], { by: ['B3b-S2'] }],
+  ['B3b-66 listPin：保存の画面を開く例外が `openSave` の中かの確かめを外す', STATIC, [[" && m.index >= saveSpan.start && m.index < saveSpan.end && saveUses === 0;", " && saveUses === 0;"]], { by: ['B3b-S2'] }],
+  ['B3b-67 listPin：保存の画面を開く例外を1回に限る確かめを外す', STATIC, [[" && saveUses === 0;", ";"]], { by: ['B3b-S2'] }],
+  ['B3b-68 listPin：`openSave` の引数が `h` 1つだけかの確かめを外す', STATIC, [["f.parameters.length === 1 && ts.isIdentifier(p.name)", "ts.isIdentifier(p.name)"]], { by: ['B3b-S2'] }],
+  ['B3b-69 listPin：`openSave` の引数の型が `RecordSaveHandoff` かの確かめを外す', STATIC, [["p.type && p.type.getText(sf) === 'RecordSaveHandoff'", "true"]], { by: ['B3b-S2'] }],
+  ['B3b-70 listPin：`routeAddParams` の基に `tripId` を入れる書き方を止める規則を外す', STATIC, [["if (/\\btripId\\b/.test(baseArg)) add(", "if (false) add("]], { by: ['B3b-S3'] }],
+  ['B3b-71 listPin：`routeAddParams` の基に展開・計算した欄の名前を入れる書き方を止める規則を外す', STATIC, [["if (/\\.\\.\\./.test(baseArg) || /\\[/.test(baseArg)) add(", "if (false) add("]], { by: ['B3b-S3'] }],
+  ['B3b-73 listPin：作った引数の変数の使い方（`params: 変数` 以外）を止める規則を外す', STATIC, [["for (const m of used.matchAll(new RegExp(", "for (const m of ''.matchAll(new RegExp("]], { by: ['B3b-S3'] }],
+  ['B3b-74 listPin：作った引数の変数の宣言が1つだけかの確かめを外す', STATIC, [["if ((bindings.get(v) ?? 0) !== 1) add(", "if (false) add("]], { by: ['B3b-S3'] }],
+  ['B3b-75 listPin：状態を決める関数が予定・地図それぞれ専用の1つかの確かめ（名前）を外す', STATIC, [["if (resolver !== null && !m[0].startsWith(resolver)) add(", "if (false) add("]], { by: ['B3b-S1'] }],
+  ['B3b-76 listPin：状態を決める関数の呼び出しが1回かの確かめを外す', STATIC, [["if (resolver !== null && resolves.length !== 1) add(", "if (false) add("]], { by: ['B3b-S1'] }],
+  ['B3b-77 listPin：予定の日程・終了の印（scheduleTripSpan）の形の確かめを外す', STATIC, [["if (nav === 'schedule' && !SPAN.test(body)) add(", "if (false) add("]], { by: ['B3b-S1'] }],
+  ['B3b-78 listPin：予定の「地図で開く」の形（mapHref）の確かめを外す', STATIC, [["if (nav === 'schedule' && !mapLinkOk) add(", "if (false) add("]], { by: ['B3b-S1'] }],
+  ['B3b-79 listPin：予定・地図の入口で経路の引数の読み方（params.tripId）の確かめを外す', STATIC, [["|| !/\\bconst\\s+route\\s*=\\s*parseRouteTripId\\(\\s*params\\.tripId\\s*\\)\\s*;/.test(body)) add(", ") add("]], { by: ['B3b-S1'] }],
+  ['B3b-80 listPin：予定・地図の入口で `useLocalSearchParams` の型に tripId を持つかの確かめを外す', STATIC, [["    if (!/\\bconst\\s+params\\s*=\\s*useLocalSearchParams", "    if (false && !/\\bconst\\s+params\\s*=\\s*useLocalSearchParams"]], { by: ['B3b-S1'] }],
+  ['B3b-81 listPin：項目を開く `{ id }` の値の形（ドットの無い名前）を許す', STATIC, [["const ID_VALUE = '[A-Za-z_]\\\\w*(?:\\\\.[A-Za-z_]\\\\w*)+';", "const ID_VALUE = '[A-Za-z_]\\\\w*(?:\\\\.[A-Za-z_]\\\\w*)*';"]], { by: ['B1-S2', 'B3b-S1'] }],
+  ['B3b-82 listPin：地図の画面を、対象の画面の表から外す', STATIC, [["  'src/app/proplus/schedule.tsx',\n  'src/app/proplus/map.tsx',\n];", "  'src/app/proplus/schedule.tsx',\n];"]], { by: ['B3b-S1'] }],
+  ['B3b-83 listPin：予定の画面を、対象の画面の表から外す', STATIC, [["  'src/app/proplus/lists.tsx',\n  'src/app/proplus/schedule.tsx',\n  'src/app/proplus/map.tsx',\n];", "  'src/app/proplus/lists.tsx',\n  'src/app/proplus/map.tsx',\n];"]], { by: ['B3b-S1'] }],
+  ['B3b-84 listPin：地図の画面へ、予定・地図の入口の規則（navScreen）を当てない', STATIC, [["  if (path === 'src/app/proplus/map.tsx') return { ...base, navScreen: 'map' };\n", ""]], { by: ['B3b-S1'] }],
+  ['B3b-85 許可リスト：地図の画面を、経路で旅行を開く画面の表から外す', STATIC, [["  'src/app/proplus/schedule.tsx',\n  'src/app/proplus/map.tsx',\n  'src/hooks/use-opened-trip.native.ts',", "  'src/app/proplus/schedule.tsx',\n  'src/hooks/use-opened-trip.native.ts',"]], { by: ['B1-S4', 'B3b-S1'] }],
 ];
 
 /** `by` の id（5-B の試験は題の先頭に `B0-4`・`B1-S2` のような id を付けた）か、既存の試験の題の先頭の文字列か。5-B の id は、後ろが空白か「：」の時だけ一致（`B0-1` が `B0-15` に当たらない） */
-const isBId = (id) => /^B(?:[01]|2[ab]|3a)-[SE]?\d+$/.test(id);
+const isBId = (id) => /^B(?:[01]|2[ab]|3[ab])-[SE]?\d+$/.test(id);
 
 /** `by` が、いずれかの試験ファイルの `test('…` の先頭にあるか（`--check`） */
 function testTitleExists(id) {
@@ -597,9 +697,9 @@ if (process.argv.includes('--check')) {
       console.log(`BROKEN ${i + 1} 「${label}」：番号 ${id} が重なっている`);
     }
     ids.add(id);
-    if (!/^B(?:[01]|2[ab]|3a)-\d+$/.test(id)) {
+    if (!/^B(?:[01]|2[ab]|3[ab])-\d+$/.test(id)) {
       bad += 1;
-      console.log(`BROKEN ${i + 1} 「${label}」：番号が B0-/B1-/B2a-/B2b-/B3a- で始まらない`);
+      console.log(`BROKEN ${i + 1} 「${label}」：番号が B0-/B1-/B2a-/B2b-/B3a-/B3b- で始まらない`);
     }
     if (!existsSync(join(ROOT, file))) {
       bad += 1;

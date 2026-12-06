@@ -162,7 +162,9 @@ test('普段の画面の Pro+ の入口（カレンダー・履歴・記録の�
 test('地図の長押し：Pro+ の時だけ受け付け、長押しだけでは保存しない（確認のカード → 場所の追加の画面）', () => {
   const map = read('src/app/proplus/map.tsx');
   ok(/onLongPress=\{editable \? setDraft : undefined\}/.test(map));
-  ok(/function registerDraft\(\)[\s\S]*?router\.push\(\{ pathname: '\/proplus\/place-edit', params: \{ lat: coordText\(d\.lat\), lng: coordText\(d\.lng\) \} \}\)/.test(map));
+  // 期待の変更の理由（H-X25 5-B B3b）：場所の追加の画面へ渡す引数の組み立てを `routeAddParams(route, { lat, lng })` にした（経路で旅行を開いている時だけ `tripId` が足される。
+  // 経路が無ければ今まで通り `{ lat, lng }` だけ。実行して確かめるのは b3b-opened-trip-nav.test.mjs の B3b-12）
+  ok(/function registerDraft\(\)[\s\S]*?const draftParams = routeAddParams\(route, \{ lat: coordText\(d\.lat\), lng: coordText\(d\.lng\) \}\);\s*router\.push\(\{ pathname: '\/proplus\/place-edit', params: draftParams \}\)/.test(map));
   ok(!/apply\(/.test(map), '地図の画面は保存しない');
   const edit = read('src/app/proplus/place-edit.tsx');
   // 単位3：書けるかは core の `controls.fieldsEditable`（`placeFormControls`）・下書きは core の `applyPlaceDraftPatch` を通す

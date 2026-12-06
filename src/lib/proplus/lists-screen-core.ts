@@ -777,11 +777,32 @@ export function buildCopyView(args: {
 }
 
 /**
- * 写す前の確認の文（キーと補間）。**写し済みがあれば、その件数を出す**（防がない・知らせるだけ：同じ旅行を2回写すと同じ項目が重なって増える）
+ * 写す先の旅行の名前（文に入れる）：**使用中と違う旅行へ写す時だけ**（開いた旅行の案内が `other`〈または `ended`〉）。使用中の旅行へ写す時は null＝今まで通り「今の旅行へ」。
+ * 文の「今の旅行」は使用中の旅行と読めるので、経路で開いた別の旅行へ写す時は、その旅行の名前を入れる（H-X25 5-B B3b の検品の直し）。名前の無い旅行は null（今まで通りの文）
  */
-export function copyConfirmMessage(source: CopySource): { key: MessageKey; params: Record<string, string | number> } {
-  if (source.alreadyCopied > 0) return { key: 'proplus.lists.copy.confirm.bodyAlready', params: { name: source.name, count: source.count, already: source.alreadyCopied } };
-  return { key: 'proplus.lists.copy.confirm.body', params: { name: source.name, count: source.count } };
+export function copyDestName(banner: OpenedTripBanner): string | null {
+  if (banner.kind !== 'other' && banner.kind !== 'ended') return null;
+  return banner.name.length > 0 ? banner.name : null;
+}
+
+/** 写す画面の説明の文（キーと補間）：写す先が使用中の旅行なら今まで通り（`destName` が null）・別の旅行ならその名前（`to`）を入れる */
+export function copyIntroMessage(destName: string | null): { key: MessageKey; params?: Record<string, string> } {
+  if (destName === null) return { key: 'proplus.lists.copy.intro' };
+  return { key: 'proplus.lists.copy.introTo', params: { to: destName } };
+}
+
+/**
+ * 写す前の確認の文（キーと補間）。**写し済みがあれば、その件数を出す**（防がない・知らせるだけ：同じ旅行を2回写すと同じ項目が重なって増える）。
+ * `destName`（`copyDestName`）が null でなければ、写す先の旅行の名前（`to`）を入れた文（`…To`）にする。null なら今まで通りの文（キー・補間とも変わらない）
+ */
+export function copyConfirmMessage(source: CopySource, destName: string | null = null): { key: MessageKey; params: Record<string, string | number> } {
+  const base = { name: source.name, count: source.count };
+  if (destName === null) {
+    if (source.alreadyCopied > 0) return { key: 'proplus.lists.copy.confirm.bodyAlready', params: { ...base, already: source.alreadyCopied } };
+    return { key: 'proplus.lists.copy.confirm.body', params: base };
+  }
+  if (source.alreadyCopied > 0) return { key: 'proplus.lists.copy.confirm.bodyAlreadyTo', params: { ...base, already: source.alreadyCopied, to: destName } };
+  return { key: 'proplus.lists.copy.confirm.bodyTo', params: { ...base, to: destName } };
 }
 
 /** 写す元を選べるか：書ける・保存中でない */

@@ -2,6 +2,12 @@
  * 旅行の予定（これからの予定）。既存の「買い物カレンダー」（記録の表示）とは別の画面・別のデータ。
  * 使用中の旅行の予定を日別に表示する。時間の重なりには注意を出す。
  *
+ * H-X25 5-B（B3b）：経路の引数 `tripId` があれば、その旅行（終了した旅行でもよい）の予定を出す。使用中の旅行・「終了」は変えない・旅行を勝手に選ばない。
+ * 一覧に出す旅行・日の並び・日程（range）・「今日」の時刻帯・追加できるか（editable）は、**開いている旅行**で求める（使用中の旅行ではなく）。
+ * 題はその旅行の名前・使用中と違う旅行を開いている時は上に案内（「旅行『…』（終了）を開いています」）・形が違う／消えた旅行は「旅行が見つかりません」。
+ * **終了した旅行に「今日」は無い**ので、今日の自動の選びと `scheduleAutoKey`（今日の日付を含む組の印）を切る（`today` を null にする：日付が変わっても決め直さず、最初は「すべて」）。
+ * 追加の画面・地図へは、経路で開いた時に `tripId` を渡す（`routeTripParams`・`routeMapHref`。渡さないと使用中の旅行へ入る・使用中の旅行の地図が開く）。
+ *
  * 日の切り替え（PP-02）：上に日の並び（旅行の日程の日＋予定のある日）と「すべて」。選んだ日の予定だけを時刻順に出す（「すべて」は今までの一覧と同じ）。
  * 最初の日は、外から来る `date`・`event`（ウィジェット・Watch・場所の画面のリンク）→ 今日 → 「すべて」。外から来る値は信用しない：
  * 検査・日の並び・選びの決めは `lib/proplus/schedule-nav-core.ts`（`buildScheduleView`）がすべて行い、この画面は返った値を描くだけ。
@@ -25,15 +31,17 @@ import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useAppLanguage, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
 import { formatEventTimeLocal } from '@/utils/locale-date-core';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
-import { eventTripRange } from '@/lib/proplus/events-screen-core';
+import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
 import {
-  buildScheduleView, formatDayLabel, navGate, paramKey, placeMapHref, scheduleAutoKey, scheduleRevealKey, todayInTimeZone, tripTimeZone, type DaySelection,
+  buildScheduleView, formatDayLabel, navGate, paramKey, resolveScheduleScreen, routeMapHref, scheduleAutoKey, scheduleRevealKey, scheduleTripSpan, todayInTimeZone, tripTimeZone,
+  type DaySelection,
 } from '@/lib/proplus/schedule-nav-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
 import { eventKindLabel, findOverlaps, groupEventsByDay, timeZoneNote } from '@/lib/proplus/trip-events-core';
@@ -45,9 +53,21 @@ export default function ScheduleScreen() {
   const access = useProPlusAccess();
   const { data, blockedReason, status } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
-  const params = useLocalSearchParams<{ date?: string | string[]; event?: string | string[] }>();
-  const editable = canEditProPlusData(access) && !blockedReason && activeTrip != null;
-  const days = useMemo(() => (activeTrip ? groupEventsByDay(data.events, activeTrip.id) : []), [data.events, activeTrip]);
+  const activeTripId = activeTrip?.id ?? null;
+  const params = useLocalSearchParams<{ date?: string | string[]; event?: string | string[]; tripId?: string | string[] }>();
+  // 経路の引数 tripId（H-X25 5-B B3b）：出す旅行はその旅行が先。形が違えば旅行なし（使用中の旅行へ落とさない）。旅行の行は読むだけ（終了した旅行も読む）。
+  // 旅行の行を読み終えるまで・見つからない旅行の間は、旅行の予定を出さない（`shownTripId` が null）。使用中の旅行（`activeTrip`）は、この決めの入力にだけ使う
+  const route = parseRouteTripId(params.tripId);
+  const listTripId = screenTripId(route, activeTripId);
+  const loadedTrip = useOpenedTrip(route);
+  const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
+  const span = scheduleTripSpan({ route, activeTrip, loaded: loadedTrip });
+  const screen = resolveScheduleScreen({ tripId: listTripId, openedGate: opened.gate });
+  const shownTripId = screen.kind === 'ready' ? screen.tripId : null;
+  const addParams = routeTripParams(route);
+  const banner = openedTripBannerMessage(opened.banner);
+  const editable = canEditProPlusData(access) && !blockedReason && shownTripId !== null;
+  const days = useMemo(() => (shownTripId !== null ? groupEventsByDay(data.events, shownTripId) : []), [data.events, shownTripId]);
   const overlaps = useMemo(() => findOverlaps(days.flatMap((d) => d.events)), [days]);
   const overlapIds = new Set(overlaps.flat().map((e) => e.id));
   const placeName = (id: string | null) => (id ? data.places.find((p) => p.id === id && p.deletedAt === null)?.name ?? null : null);
@@ -64,13 +84,15 @@ export default function ScheduleScreen() {
     return () => sub.remove();
   }, []);
   const gate = navGate(access, blockedReason);
-  const key = paramKey(params.date, params.event);
-  // 「今日」（旅行の時刻帯）：予定 1 件ごとに時刻帯を調べる（`Intl` の生成）ので、毎回の描画では求めない。依存は式の中で使う値の全部（予定・旅行・時計・端末の時刻帯）
+  // 利用者が選んだ日の組の印には、開いている旅行も入れる（旅行を変えて同じ画面で開き直しても、前の旅行で選んだ日を使わない）
+  const key = paramKey(params.date, params.event, shownTripId);
+  // 「今日」（開いている旅行の時刻帯）：予定 1 件ごとに時刻帯を調べる（`Intl` の生成）ので、毎回の描画では求めない。依存は式の中で使う値の全部（予定・旅行・終了の印・時計・端末の時刻帯）。
+  // 終了した旅行は今日を決めない（null）：自動の選びは「すべて」で、組の印（`autoKey`）に今日の日付が入らない＝日付が変わっても決め直さない
   const today = useMemo(
-    () => (activeTrip ? todayInTimeZone(nowMs, tripTimeZone({ events: data.events, tripId: activeTrip.id, nowMs, deviceTz: tz })) : null),
-    [data.events, activeTrip, nowMs, tz],
+    () => (shownTripId !== null && !span.ended ? todayInTimeZone(nowMs, tripTimeZone({ events: data.events, tripId: shownTripId, nowMs, deviceTz: tz })) : null),
+    [data.events, shownTripId, span.ended, nowMs, tz],
   );
-  const autoKey = scheduleAutoKey(activeTrip ? activeTrip.id : null, today);
+  const autoKey = scheduleAutoKey(shownTripId, today);
   const [picked, setPicked] = useState<{ key: string; selection: DaySelection } | null>(null);
   // 覚えた自動の選び（今日／すべて）。旅行と今日の組（`autoKey`）ごとに 1 回だけ決め、予定の増減では動かさない
   const [auto, setAuto] = useState<{ key: string; selection: DaySelection } | null>(null);
@@ -78,8 +100,8 @@ export default function ScheduleScreen() {
     open: gate.open,
     days,
     events: data.events,
-    tripId: activeTrip ? activeTrip.id : null,
-    range: activeTrip ? eventTripRange({ formTripId: activeTrip.id, activeTrip }) ?? null : null,
+    tripId: shownTripId,
+    range: span.range,
     rawDate: params.date,
     rawEvent: params.event,
     today,
@@ -141,13 +163,21 @@ export default function ScheduleScreen() {
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
       <AccessNotice access={access} blocked={blockedReason} />
-      {!activeTrip ? (
+      {screen.kind === 'tripNotFound' ? (
+        // 経路で開いた旅行が見つからない（形が違う・消えた・読めない）。「使用中の旅行がありません」の案内（noTrip）とは別。使用中の旅行の予定へ落とさない
+        <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>
+      ) : screen.kind === 'loading' ? (
+        <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>
+      ) : screen.kind === 'noTrip' ? (
         <>
           {/* 行き止まりにしない：新しい旅行を作る・旅行の一覧（終了した旅行を含む）へ。旅行は選ばない（2026-12-02・H-X28 3-A） */}
           <NoTripGuide />
         </>
       ) : (
-        <ThemedText style={pp.muted}>{t('proplus.schedule.subtitle', { name: activeTrip.name })}</ThemedText>
+        <>
+          {banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}
+          {opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.schedule.subtitle', { name: opened.name })}</ThemedText>}
+        </>
       )}
       {view.dayList.length > 0 && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -159,7 +189,7 @@ export default function ScheduleScreen() {
           <StepButton label="›" disabled={view.next === null} accessibilityLabel={t('proplus.schedule.day.next')} onPress={() => { if (view.next !== null) choose(view.next); }} />
         </View>
       )}
-      {editable && <PrimaryButton title={t('proplus.schedule.add')} onPress={() => router.push('/proplus/event-edit')} />}
+      {editable && <PrimaryButton title={t('proplus.schedule.add')} onPress={() => router.push({ pathname: '/proplus/event-edit', params: addParams })} />}
       {overlaps.length > 0 && <Notice>{t('proplus.schedule.overlapNotice', { count: overlaps.length })}</Notice>}
       {view.emptyDay !== null ? (
         <SectionCard>
@@ -167,7 +197,7 @@ export default function ScheduleScreen() {
           <ThemedText style={pp.muted}>{t('proplus.schedule.day.empty')}</ThemedText>
         </SectionCard>
       ) : days.length === 0 ? (
-        activeTrip && <EmptyState title={t('proplus.schedule.empty.title')} body={t('proplus.schedule.empty.body')} />
+        shownTripId !== null && <EmptyState title={t('proplus.schedule.empty.title')} body={t('proplus.schedule.empty.body')} />
       ) : (
         view.visibleDays.map((d) => (
           <SectionCard key={d.date}>
@@ -177,7 +207,7 @@ export default function ScheduleScreen() {
                 const title = t('proplus.event.rowTitle', { time: formatEventTimeLocal(e, t, REGION_FORMAT.clock, language), title: e.title });
                 const sub = joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), timeZoneNote(e.tz, tz, t), overlapIds.has(e.id) ? t('proplus.schedule.overlapRow') : null], t);
                 const isTarget = e.id === view.targetEventId;
-                const mapHref = gate.open && activeTrip ? placeMapHref(e.placeId, data.places, activeTrip.id) : null;
+                const mapHref = gate.open && shownTripId !== null ? routeMapHref(e.placeId, data.places, route, shownTripId) : null;
                 return (
                   <LinkRow
                     key={e.id}

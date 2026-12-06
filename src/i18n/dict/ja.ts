@@ -1405,6 +1405,7 @@ export const ja = {
   'proplus.lists.edit.otherTripUnknown': 'この項目は、使用中の旅行とは別の旅行のものです。',
   'proplus.lists.copy.action': '前の旅行から写す',
   'proplus.lists.copy.intro': '選んだ旅行の持ち物を、今の旅行へ新しい項目として追加します。チェックは外れた状態になり、元の旅行の持ち物は変わりません。',
+  'proplus.lists.copy.introTo': '選んだ旅行の持ち物を、旅行「{to}」へ新しい項目として追加します。チェックは外れた状態になり、元の旅行の持ち物は変わりません。',
   'proplus.lists.copy.none': '写せる持ち物のある旅行がありません。',
   'proplus.lists.copy.endedTrip': '終了した旅行へは、前の旅行の持ち物を写せません。',
   'proplus.lists.copy.count': { other: '{count}件' },
@@ -1412,6 +1413,9 @@ export const ja = {
   'proplus.lists.copy.confirm.body': { other: '「{name}」の持ち物{count}件を、今の旅行へ追加します。' },
   'proplus.lists.copy.confirm.button': '写す',
   'proplus.lists.copy.confirm.bodyAlready': { other: '「{name}」の持ち物{count}件を、今の旅行へ追加します。写し済み：{already}件（もう一度追加されます）。' },
+  // H-X25 5-B B3b の検品の直し：使用中と違う旅行へ写す時は、写す先の旅行の名前（{to}）を文に入れる（「今の旅行」と言うと、使用中の旅行へ写すと読める）。使用中の旅行へ写す時は上の文のまま
+  'proplus.lists.copy.confirm.bodyTo': { other: '「{name}」の持ち物{count}件を、旅行「{to}」へ追加します。' },
+  'proplus.lists.copy.confirm.bodyAlreadyTo': { other: '「{name}」の持ち物{count}件を、旅行「{to}」へ追加します。写し済み：{already}件（もう一度追加されます）。' },
   'proplus.lists.copy.loadFailed': '旅行の一覧を読み込めませんでした。画面を開き直してください',
   'proplus.lists.home.count': { other: '{count}件' },
   'proplus.lists.error.itemNotFound': '項目が見つかりません。削除された可能性があります',
