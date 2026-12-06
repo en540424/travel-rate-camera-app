@@ -124,11 +124,10 @@ export function useHistory() {
             // 行の組み立ては `use-history-web-rows-core.ts` の `buildWebHistoryRow`：`created_at`・時差・名前を同じ1つの `Date` から作り（native の `insertHistory` と同じ。同期）、
             // 出所は `insertHistory` と同じ検査（形が正しくなければ何も書かずに投げる）。`persistAll` はその後
             const entry = buildWebHistoryRow(
-              { id: idCounter, currency, foreignAmount, jpyAmount, rateUsed, tripId, isPurchased, memo, imageUri, category, provenance },
+              { id: idCounter++, currency, foreignAmount, jpyAmount, rateUsed, tripId, isPurchased, memo, imageUri, category, provenance },
               new Date(),
               readDeviceTimeZoneName,
             );
-            idCounter += 1;
             persistAll([entry, ...loadAll()]);
           },
         },
