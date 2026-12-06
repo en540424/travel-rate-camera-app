@@ -158,7 +158,8 @@ export type HistorySaveToTripResult =
  *   （`isTripReadOnly`）→ `{ blocked: true, reason: 'readOnly' }`。**生きている旅行を読めなければ Free は `{ blocked: true, reason: 'unreadable' }`**（許す向きに倒さない。値を出さない警告を1行）。Pro はこの読み取りをしない
  * - ④件数の上限（`canSave`。止めたら `{ blocked: true, reason: 'limit' }`）・⑤基準通貨の確認・⑥INSERT は `saveHistoryEntry` と同じ流れ（`runSaveEntryFlow`。**⑤と⑥の間に await を増やさない**）。
  *   基準通貨が食い違えば `TripHomeCurrencyChangedError('changed')`。使用中の旅行の store へは何も入れない（依存に無い）
- * - ⑤の読み直しは、Free では**終了していない行だけ**（`getLiveTripHomeCurrency`）：②の後〜⑤の間（列の確認・件数の await）に旅行が終了しても `'missing'` で止める。Pro は終了した旅行へも足せるので全行（`getTripHomeCurrency`）
+ * - ⑤の読み直しは、②と**同じ判定**（`isTripReadOnly`＝本番の Free だけ真。Pro・開発の Build の「無料版の上限を無視する」では偽）で選ぶ。真の時は**終了していない行だけ**（`getLiveTripHomeCurrency`）：
+ *   ②の後〜⑤の間（列の確認・件数の await）に旅行が終了しても `'missing'` で止める。偽の時は終了した旅行へも足せるので全行（`getTripHomeCurrency`）。`isPro` が未確定（undefined）でも Free の側
  * - `trip.target_currency` は画面が換算に使った基準通貨の既定（`input.expectedHome` が優先）。読み直した行の値で置き換えない（置き換えると確認が常に通る）
  * - 限界（D1）：Free の判定（②）は⑤の読み直しより前。②〜⑤の間に**旅行が終了した**場合は⑤が止めるが、**記録対象の入れ替わり**（終了せずに別の旅行が記録対象になる）は⑤が見ないので、Free の判定は取り直さない
  *   （⑤〜⑥の間に await を作れないため）。⑤の読み取りの後〜INSERT は await が無く割り込めない。旅行の削除・基準通貨の変更も⑤が止める
@@ -195,8 +196,10 @@ export async function saveHistoryEntryToTrip(
       {
         countForTrip: () => getHistoryCountForTrip(db, tripId),
         canSave: deps.canSave,
-        // Free は終了していない行だけを読む（②の後に旅行が終了したら null＝'missing'）。Pro は終了した旅行へも足せるので全行から読む
-        readTripHome: deps.isPro ? () => getTripHomeCurrency(db, tripId) : () => getLiveTripHomeCurrency(db, tripId),
+        // ②と同じ判定で選ぶ（`deps.isPro` を直接見ない：開発の Build の「上限を無視する」で②が通った Free を、⑤が止めてしまうため）。
+        // 真（本番の Free）：終了していない行だけを読む（②の後に旅行が終了したら null＝'missing'）。偽（Pro・上限の無視）：終了した旅行へも足せるので全行から読む。
+        // 第3引数が null でも、tripId は⓪で正の整数と確かめ済みなので、本番の Free では常に真（isPro が undefined の時も Free の側）
+        readTripHome: isTripReadOnly(deps.isPro, tripId, null) ? () => getLiveTripHomeCurrency(db, tripId) : () => getTripHomeCurrency(db, tripId),
         insert: () =>
           insertHistory(
             db,

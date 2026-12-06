@@ -29,9 +29,10 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-/** 全部の変異で流す試験（B5 の新しい試験・保存の流れの既存の試験・書く側の既存の試験・hook の配線の既存の試験・insertHistory の既存の試験） */
+/** 全部の変異で流す試験（B5 の新しい試験〈本番相当の `__DEV__=false` と、別のプロセスで `__DEV__=true` にして読む開発の Build の試験〉・保存の流れの既存の試験・書く側の既存の試験・hook の配線の既存の試験・insertHistory の既存の試験） */
 const TESTS = [
   'src/db/queries/history-save-flow-hx25.test.mjs',
+  'src/db/queries/history-save-flow-hx25-dev.test.mjs',
   'src/db/queries/history-save-flow-w07.test.mjs',
   'src/db/queries/history-local-time-hx18.test.mjs',
   'src/db/queries/history-w07.test.mjs',
@@ -64,7 +65,7 @@ const WARN_LINE = "        console.warn('[saveHistoryEntryToTrip: live trips rea
 const LIMIT = "    if (result.blocked) return { blocked: true, reason: 'limit' };\n";
 const RELOAD_TAIL = LIMIT + '  } finally {\n    deps.saving.current = false;\n  }\n  await deps.reloadAfterWrite();\n  return { blocked: false };\n}';
 const GUARD = "    if (!(Number.isSafeInteger(tripId) && tripId > 0)) throw new TripHomeCurrencyChangedError('missing');\n";
-const HOME_READ = '        readTripHome: deps.isPro ? () => getTripHomeCurrency(db, tripId) : () => getLiveTripHomeCurrency(db, tripId),';
+const HOME_READ = '        readTripHome: isTripReadOnly(deps.isPro, tripId, null) ? () => getLiveTripHomeCurrency(db, tripId) : () => getTripHomeCurrency(db, tripId),';
 const TRIPS = 'src/db/queries/trips.ts';
 const LIVE_SQL = "'SELECT target_currency FROM trips WHERE id = ? AND archived_at IS NULL',";
 const SHAPE_RE = String.raw`const INSERT_SHAPE = /^(INSERT INTO \w+ \([^()]*)(\)\s*VALUES \()([^()]*)\)$/;`;
@@ -88,7 +89,7 @@ const M = [
   ['B5-10 基準通貨の既定を、読み直した行の値にする（確認が常に通る）', FLOW, [['activeTripHome: trip.target_currency', 'activeTripHome: (await getTripHomeCurrency(db, tripId)) ?? trip.target_currency', SCOPE]], { by: ['B5-5', 'B5-S2'] }],
   ['B5-11 画面が換算に使った基準通貨（expectedHome）を無視する', FLOW, [['{ expectedHome: input.expectedHome, activeTripHome: trip.target_currency,', '{ expectedHome: undefined, activeTripHome: trip.target_currency,', SCOPE]], { by: ['B5-5', 'B5-S2'] }],
   ['B5-12 旅行の行が読めない時を許す（whenTripMissing を allow にする）', FLOW, [["whenTripMissing: 'reject' }", "whenTripMissing: 'allow' }", SCOPE]], { by: ['B5-6', 'B5-S2'] }],
-  ['B5-13 基準通貨の読み直しを別の旅行の行で行う（Pro の読み直し）', FLOW, [[HOME_READ, '        readTripHome: deps.isPro ? () => getTripHomeCurrency(db, tripId + 1) : () => getLiveTripHomeCurrency(db, tripId),', SCOPE]], { by: ['B5-1', 'B5-S2'] }],
+  ['B5-13 基準通貨の読み直しを別の旅行の行で行う（Pro・上限の無視の読み直し）', FLOW, [[HOME_READ, '        readTripHome: isTripReadOnly(deps.isPro, tripId, null) ? () => getLiveTripHomeCurrency(db, tripId) : () => getTripHomeCurrency(db, tripId + 1),', SCOPE]], { by: ['B5-1', 'B5-S2'] }],
 
   // ── 旅行の読み直し（①）と順 ──
   ['B5-14 旅行の読み直しを外す（消えた旅行の Free は blocked になり、reject にならない）', FLOW, [[PREREAD, '', SCOPE]], { by: ['B5-6', 'B5-S2'] }],
@@ -156,8 +157,8 @@ const M = [
   // ── Free の基準通貨の読み直しは終了していない行だけ（小3） ──
   ['B5-62 Free の基準通貨の読み直しを、終了した行も読む形に戻す（判定の後に終了した旅行へ入る）', FLOW, [[HOME_READ, '        readTripHome: () => getTripHomeCurrency(db, tripId),', SCOPE]], { by: ['B5-13', 'B5-S2'] }],
   ['B5-63 Pro の基準通貨の読み直しも終了していない行だけにする（Pro が終了した旅行へ足せない）', FLOW, [[HOME_READ, '        readTripHome: () => getLiveTripHomeCurrency(db, tripId),', SCOPE]], { by: ['B5-1', 'B5-S2'] }],
-  ['B5-64 isPro を反転して基準通貨の読み直しの関数を選ぶ', FLOW, [['        readTripHome: deps.isPro ?', '        readTripHome: !deps.isPro ?', SCOPE]], { by: ['B5-1', 'B5-13'] }],
-  ['B5-65 Free の基準通貨の読み直しを別の旅行の行で行う', FLOW, [[': () => getLiveTripHomeCurrency(db, tripId),', ': () => getLiveTripHomeCurrency(db, tripId + 1),', SCOPE]], { by: ['B5-13', 'B5-S2'] }],
+  ['B5-64 読み直しの関数の選びを反転する（Free が全行・Pro が終了していない行だけを読む）', FLOW, [['        readTripHome: isTripReadOnly(', '        readTripHome: !isTripReadOnly(', SCOPE]], { by: ['B5-1', 'B5-13'] }],
+  ['B5-65 Free の基準通貨の読み直しを別の旅行の行で行う', FLOW, [['? () => getLiveTripHomeCurrency(db, tripId) :', '? () => getLiveTripHomeCurrency(db, tripId + 1) :', SCOPE]], { by: ['B5-13', 'B5-S2'] }],
   ['B5-66 getLiveTripHomeCurrency から終了の条件を外す（trips.ts）', TRIPS, [[LIVE_SQL, "'SELECT target_currency FROM trips WHERE id = ?',"]], { by: ['B5-13'] }],
   ['B5-67 getLiveTripHomeCurrency の条件を反転する（終了した行だけを読む。trips.ts）', TRIPS, [[LIVE_SQL, "'SELECT target_currency FROM trips WHERE id = ? AND archived_at IS NOT NULL',"]], { by: ['B5-3', 'B5-4', 'B5-13'] }],
 
@@ -183,6 +184,11 @@ const M = [
   ['B5-82 旅行の id の確認を旅行の読み直しの後ろへ動かす（確認の前に DB へ触れる）', FLOW, [[GUARD, '', SCOPE], [PREREAD, PREREAD + GUARD, SCOPE]], { by: ['B5-12', 'B5-S2'] }],
   ['B5-83 旅行の id の確認が changed を投げる', FLOW, [[GUARD, GUARD.replace("'missing'", "'changed'"), SCOPE]], { by: ['B5-12'] }],
   ['B5-84 旅行の id の確認を Free だけにする', FLOW, [[GUARD, GUARD.replace('if (!(', 'if (!deps.isPro && !('), SCOPE]], { by: ['B5-12', 'B5-S2'] }],
+
+  // ── 読み直しの関数の選びは②と同じ判定（小8） ──
+  ['B5-85 読み直しの関数の選びを deps.isPro を直接見る形に戻す（開発の Build で Free が終了した旅行へ足せず missing で落ちる）', FLOW, [[HOME_READ, '        readTripHome: deps.isPro ? () => getTripHomeCurrency(db, tripId) : () => getLiveTripHomeCurrency(db, tripId),', SCOPE]], { by: ['B5-14', 'B5-S2'] }],
+  ['B5-86 読み直しの関数の選びに②の記録対象を渡す（Free の記録対象の旅行で全行から読む）', FLOW, [['isTripReadOnly(deps.isPro, tripId, null) ?', 'isTripReadOnly(deps.isPro, tripId, recordingTripId) ?', SCOPE]], { by: ['B5-13', 'B5-S2'] }],
+  ['B5-87 読み直しの関数の選びで、isPro が未確定（undefined）の時を Free の側へ倒さない', FLOW, [[HOME_READ, '        readTripHome: deps.isPro === false ? () => getLiveTripHomeCurrency(db, tripId) : () => getTripHomeCurrency(db, tripId),', SCOPE]], { by: ['B5-13', 'B5-S2'] }],
 ];
 
 /** `by` の id（B5 の試験は題の先頭に `B5-3`・`B5-S2` のような id を付けた）か、既存の試験の題の先頭の文字列か。B5 の id は、後ろが空白・「：」・「（」の時だけ一致（`B5-1` が `B5-10` に当たらない） */

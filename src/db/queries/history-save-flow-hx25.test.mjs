@@ -18,6 +18,7 @@
  *   B5-12 旅行の id が正の安全な整数でなければ DB に触れず reject（'missing'）
  *   B5-13 Free：判定の後に記録対象の旅行が終了しても（列の確認・件数・基準通貨の読み直しの直前）、'missing' で止まって1行も入らない。Pro は止まらない
  *   B5-S1〜S4 静的：store・旅行を書く関数を参照しない／await の並び・依存の形・理由・id の確認・再読み込みの位置／insertHistory の呼び方／entryDate の文の足し方
+ *   B5-14 開発の Build（__DEV__=true）：別のファイル `history-save-flow-hx25-dev.test.mjs`（別のプロセスで __DEV__ を true にして読む）。Free が終了した旅行へ足せ、'missing' で落ちない
  *   止めた理由（reason）：'readOnly'（終了した旅行・記録対象でない旅行）・'unreadable'（生きている旅行を読めない＋警告1行）・'limit'（件数の上限）は B5-3・B5-4 が固定する
  *
  * 確かめない範囲：hook・画面（B6）。Free の「読むだけ」の判定の後〜⑤の間に旅行が終了した場合は、⑤が終了していない行だけを読んで 'missing' で止める（B5-13）。
@@ -828,6 +829,24 @@ test("B5-13 Free：Free の判定の後に記録対象の旅行が終了して�
   }
 });
 
+test("B5-13 isPro が未確定（undefined）の時は Free の側に倒れる：終了した旅行は readOnly で止まり、判定の後に旅行が終了すれば 'missing'（⑤の読み直しの選びと②の判定が同じ）", async () => {
+  for (const v8 of [false, true]) {
+    const w = await newWorld(v8);
+    const { deps: d1 } = makeDeps(w.db, { isPro: undefined });
+    deepEqual(await FLOW.saveHistoryEntryToTrip(d1, trip(w.ended), input()), { blocked: true, reason: 'readOnly' });
+    equal((await rows(w.db)).length, 0);
+    for (const [name, when] of [['件数', isCount], ['基準通貨', isHomeRead]]) {
+      const w2 = await newWorld(v8);
+      const fired = beforeSql(w2, when, () => endTripNow(w2, w2.live));
+      const { deps, events } = makeDeps(w2.db, { isPro: undefined });
+      await rejects(FLOW.saveHistoryEntryToTrip(deps, trip(w2.live), input()), (e) => e instanceof TripHomeCurrencyChangedError && e.reason === 'missing', `isPro=undefined ${name} v8=${v8}`);
+      equal(fired(), 1);
+      equal((await rows(w2.db)).length, 0);
+      deepEqual(events, []);
+    }
+  }
+});
+
 test('B5-13 対照：Pro は、同じ窓で旅行が終了しても止まらず終了した旅行へ足せる（Pro は終了した旅行へ足してよい）。終了が判定より前なら Free は readOnly で止まる（窓の外の既存の道）', async () => {
   for (const v8 of [false, true]) {
     for (const [name, when, prov] of [
@@ -940,7 +959,7 @@ test('B5-S2（静的）新しい入口の組み立て：await の並び・catch 
   for (const p of depsArg.properties) {
     ok(!/\basync\b|\bawait\b/.test(printed(p)), `${p.name.getText(flowSf)} に async・await`);
   }
-  equal(printed(depsArg.properties.find((p) => p.name.getText(flowSf) === 'readTripHome')), 'readTripHome: deps.isPro ? () => getTripHomeCurrency(db, tripId) : () => getLiveTripHomeCurrency(db, tripId)');
+  equal(printed(depsArg.properties.find((p) => p.name.getText(flowSf) === 'readTripHome')), 'readTripHome: isTripReadOnly(deps.isPro, tripId, null) ? () => getLiveTripHomeCurrency(db, tripId) : () => getTripHomeCurrency(db, tripId)');
   equal(printed(depsArg.properties.find((p) => p.name.getText(flowSf) === 'canSave')), 'canSave: deps.canSave');
   equal(printed(depsArg.properties.find((p) => p.name.getText(flowSf) === 'countForTrip')), 'countForTrip: () => getHistoryCountForTrip(db, tripId)');
   equal(printed(optsArg), "{ expectedHome: input.expectedHome, activeTripHome: trip.target_currency, whenTripMissing: 'reject' }");
