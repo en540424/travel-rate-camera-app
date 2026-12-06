@@ -76,27 +76,40 @@ test('同意の画面：版が古い時は再同意の一言を題の次に足�
   deepEqual(keysOf(already.lines), [FX_KEYS.consentTitle, FX_KEYS.consentAlready]);
 });
 
-test('同意の画面（必須 7）：保存してある定期更新の値が無い・読めない（null）時は既定の on を見せる。保存してある値があればそれ。選んだ値が先。Pro+ 以外は出さない', () => {
-  const nul = S.describeConsentScreen(consentInput({ periodicUpdate: null }));
-  equal(nul.periodic.shown, true);
-  equal(nul.periodic.on, true, '既定の on');
-  equal(nul.periodic.label.key, FX_KEYS.consentPeriodic);
-  equal(S.describeConsentScreen(consentInput({ periodicUpdate: false })).periodic.on, false, '保存してある値 off');
-  equal(S.describeConsentScreen(consentInput({ periodicUpdate: true })).periodic.on, true);
+test('同意の画面（必須 7・2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理））：Pro+ は、保存してある値の有無（null・true・false）・初めての同意・取り消しの後の再同意に依らず、定期更新を未選択（使う・使わない）から始める。既定の on のスイッチは無い。選んだ値が先。Pro・無料版は選びを出さない', () => {
+  for (const periodicUpdate of [null, false, true]) {
+    const v = S.describeConsentScreen(consentInput({ periodicUpdate }));
+    const label = String(periodicUpdate);
+    equal(v.periodic.shown, true, label);
+    equal(v.periodic.label.key, FX_KEYS.consentPeriodic, label);
+    equal(v.periodic.on, false, `未選択（on と見せない）：${label}`);
+    ok(v.explicitPeriodic !== null, `明示の選び：${label}`);
+    equal(v.explicitPeriodic.chosen, false, label);
+    equal(v.accept.enabled, false, `選ぶまで押せない：${label}`);
+  }
   equal(S.describeConsentScreen(consentInput({ periodicUpdate: true, chosenPeriodic: false })).periodic.on, false, '選んだ値が先');
   equal(S.describeConsentScreen(consentInput({ periodicUpdate: false, chosenPeriodic: true })).periodic.on, true);
-  for (const plan of ['free', 'pro']) equal(S.describeConsentScreen(consentInput({ plan, periodicUpdate: null })).periodic.shown, false, plan);
+  for (const plan of ['free', 'pro']) {
+    const v = S.describeConsentScreen(consentInput({ plan, periodicUpdate: null }));
+    equal(v.periodic.shown, false, plan);
+    equal(v.explicitPeriodic, null, plan);
+  }
 });
 
-test('同意の画面：書き込み中は「同意する」を押せない', () => {
-  equal(S.describeConsentScreen(consentInput({ busy: true })).accept.enabled, false);
-  equal(S.describeConsentScreen(consentInput({ busy: false })).accept.enabled, true);
+test('同意の画面：書き込み中は「同意する」を押せない（Pro+ は選んだ後の話。選ぶ前は書き込み中でなくても押せない）（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理））', () => {
+  equal(S.describeConsentScreen(consentInput({ plan: 'pro', busy: true })).accept.enabled, false);
+  equal(S.describeConsentScreen(consentInput({ plan: 'pro', busy: false })).accept.enabled, true);
+  equal(S.describeConsentScreen(consentInput({ chosenPeriodic: true, busy: true })).accept.enabled, false);
+  equal(S.describeConsentScreen(consentInput({ chosenPeriodic: true, busy: false })).accept.enabled, true);
+  equal(S.describeConsentScreen(consentInput({ busy: false })).accept.enabled, false, '2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選ぶ前は押せない');
 });
 
-test('同意の画面：「同意する」に渡す選び（Pro+ だけが値を渡す。Pro は同意だけ）', () => {
+test('同意の画面：「同意する」に渡す選び（Pro+ だけが、選んだ値を渡す。Pro は同意だけ）。選ぶまで「同意する」は押せないので、選んでいない値（既定の on）が書かれる道は無い（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理））', () => {
   deepEqual(S.consentSaveOptions(S.describeConsentScreen(consentInput({ plan: 'pro' }))), {});
-  deepEqual(S.consentSaveOptions(S.describeConsentScreen(consentInput({ plan: 'pro_plus', periodicUpdate: null }))), { periodicUpdate: true });
-  deepEqual(S.consentSaveOptions(S.describeConsentScreen(consentInput({ plan: 'pro_plus', periodicUpdate: null, chosenPeriodic: false }))), { periodicUpdate: false });
+  for (const chosen of [true, false]) deepEqual(S.consentSaveOptions(S.describeConsentScreen(consentInput({ plan: 'pro_plus', periodicUpdate: null, chosenPeriodic: chosen }))), { periodicUpdate: chosen });
+  const unchosen = S.describeConsentScreen(consentInput({ plan: 'pro_plus', periodicUpdate: null }));
+  equal(unchosen.accept.enabled, false, '2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：未選択では押せない');
+  ok(S.consentSaveOptions(unchosen).periodicUpdate !== true, '未選択のまま on を渡さない');
 });
 
 /* ───────────── 書き込みの結果の文 ───────────── */
@@ -318,7 +331,7 @@ test('同意の画面（中-5 a）：説明を出す時は出典（Frankfurter�
   deepEqual(S.describeConsentScreen(consentInput({ consent: 'present', periodicUpdate: true })).attribution, []);
 });
 
-test('同意の画面（中-6 H-2）：同意は済んでいて定期更新が未設定の Pro+ は、説明と選び（既定の on）をもう一度出す。再同意の一言は出さない。Pro・値がある時は出さない', () => {
+test('同意の画面（中-6 H-2）：同意は済んでいて定期更新が未設定の Pro+ は、説明と選び（未選択から）をもう一度出す。再同意の一言は出さない。Pro・値がある時は出さない', () => {
   const v = S.describeConsentScreen(consentInput({ consent: 'present', plan: 'pro_plus', periodicUpdate: null }));
   equal(v.show, true);
   equal(v.already, false);
@@ -330,9 +343,13 @@ test('同意の画面（中-6 H-2）：同意は済んでいて定期更新が�
   equal(v.decline.label.key, 'common.cancel');
   deepEqual(v.attribution, []);
   equal(v.periodic.shown, true);
-  equal(v.periodic.on, true, '既定の on');
-  equal(v.accept.enabled, true);
-  deepEqual(S.consentSaveOptions(v), { periodicUpdate: true }, '同意と定期更新を1回で書く');
+  // Human の決定（2026-12-05）：「定期更新を設定する」も明示の選び＝未選択から始め、選ぶまで押せない
+  equal(v.periodic.on, false, '未選択（既定の on にしない）');
+  equal(v.explicitPeriodic.chosen, false);
+  equal(v.accept.enabled, false, '選ぶまで押せない');
+  const picked = S.describeConsentScreen(consentInput({ consent: 'present', periodicUpdate: null, chosenPeriodic: true }));
+  equal(picked.accept.enabled, true);
+  deepEqual(S.consentSaveOptions(picked), { periodicUpdate: true }, '同意と定期更新を1回で書く');
   equal(S.consentSaveOptions(S.describeConsentScreen(consentInput({ consent: 'present', periodicUpdate: null, chosenPeriodic: false }))).periodicUpdate, false, '選んだ値');
   for (const over of [{ plan: 'pro' }, { periodicUpdate: true }, { periodicUpdate: false }]) {
     equal(S.describeConsentScreen(consentInput({ consent: 'present', periodicUpdate: null, ...over })).periodicSetup, false, JSON.stringify(over));

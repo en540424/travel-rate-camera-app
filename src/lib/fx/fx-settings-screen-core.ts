@@ -10,7 +10,7 @@
  * - 書き込みの結果は `describeWriteOutcome`（`ok: false` は「書けていない」）。**失敗の文の後も、同意が遅れて効くことがある**（設計書 §4-14 (12) 開示 9）ので、
  *   同意の画面は「同意されていない」と言い切らず、画面は結果に関わらず必ず読み直す（`readView`）
  * - 定期更新の保存してある値が無い・読めない（`periodicUpdate === null`。**両者は `readView()` では区別できない**）時、設定の画面は値を出さず操作もさせず、「設定されていません」と中立に言って
- *   「定期更新を設定する」（同意の画面へ進む）を出す。同意の画面は既定の on を見せ、Pro+ で同意が済んでいて定期更新が未設定の時（Pro で同意した後に Pro+ になった人。H-2）は、
+ *   「定期更新を設定する」（同意の画面へ進む）を出す。同意の画面（Pro+ は常に未選択の「使う」「使わない」から。2026-12-06）は、Pro+ で同意が済んでいて定期更新が未設定の時（Pro で同意した後に Pro+ になった人。H-2）は、
  *   「定期更新の設定」の形（題・説明・「キャンセル」「定期更新を設定する」。同意の画面をそのまま見せない）で選びを見せ、同意と定期更新を1回で書く（`saveConsent` はやはり `accept()` の1か所だけ。W-10c 検品・小-D）
  * - 失敗の文は、読み直した状態と食い違ったら消す（`isSettingsNoticeStale`）
  */
@@ -53,15 +53,22 @@ export type FxConsentScreenView = {
   /**
    * 同意は済んでいるが、定期更新が未設定の Pro+（Pro で同意した後に Pro+ になった人。H-2）が、定期更新を設定しに来た画面。
    * **同意の画面をそのまま見せない**（「同意しない」を押しても同意は残る）：題・説明を「定期更新の設定」に寄せ、「同意しない」の代わりに「キャンセル」、「同意する」の代わりに「定期更新を設定する」。
-   * 選び（既定の on）を出し、「定期更新を設定する」で同意と定期更新を1回で書く（`accept()`。同意の日時も書き直す。再同意の一言・出典は出さない）。AI の案・Human の確認待ち（W-10c 検品・小-D）
+   * 選び（未選択から）を出し、「定期更新を設定する」で同意と定期更新を1回で書く（`accept()`。同意の日時も書き直す。再同意の一言・出典は出さない）。AI の案・Human の確認待ち（W-10c 検品・小-D）
    */
   periodicSetup: boolean;
   /** 説明の版が上がっての再同意か */
   reconsent: boolean;
   /** 順に出す文（題・再同意の一言・本文・参考値・使い道・使い方の限り）。`already` の時は題と「同意済みです」 */
   lines: FxText[];
-  /** Pro+ だけの「旅行中は自動で更新する」。`on`＝今の選び（まだ選んでいない時は、保存してある値・無ければ既定の on） */
+  /** Pro+ だけの「旅行中は自動で更新する」。`on`＝今の選び（まだ選んでいない時は偽＝未選択。既定の on は無い） */
   periodic: { shown: boolean; on: boolean; label: FxText | null };
+  /**
+   * 定期更新を**明示的に選ばせる**形（2026-12-06：Pro+ の同意は常に明示の選び＝H-X42 §3 の同意の管理。Human の決定 2026-12-05：既定で on にしない）。`null`＝定期更新の選びを出さない（Pro・同意済み・出せない時）。
+   * 非 null になるのは、**Pro+ で選びを出す時の全部**（初めての同意・説明の版が上がっての再同意・取り消しの後の再同意・「定期更新を設定する」＝同意済みで未設定）。
+   * 非 null の間、`periodic.on` は選んだ値（まだ選んでいなければ偽）で、**`chosen` が偽の間は `accept.enabled` が偽**（選ぶまで先へ進めない）。画面は、スイッチの代わりに「使う」「使わない」の2つのボタンを出す。
+   * AI の案（UI は実機の後で調整できる形。文は AI の下訳＝母語の確認は H-X08）
+   */
+  explicitPeriodic: { chosen: boolean; pick: FxText; useLabel: FxText; skipLabel: FxText } | null;
   /** 出典（Frankfurter・ECB）。説明を出す時だけ（設計書 §4-14 (14) の 1・TEST_CHECKLIST #157 ①） */
   attribution: FxText[];
   accept: { label: FxText; enabled: boolean };
@@ -76,10 +83,21 @@ const HIDDEN_CONSENT: FxConsentScreenView = {
   reconsent: false,
   lines: [],
   periodic: { ...HIDDEN_PERIODIC },
+  explicitPeriodic: null,
   attribution: [],
   accept: { label: fxText(FX_KEYS.consentAccept), enabled: false },
   decline: { label: fxText(FX_KEYS.consentDecline) },
 };
+
+/** 定期更新を明示的に選ばせる形の見え方。選びの案内と、2つの選び（使う・使わない）。選んだか（`chosen`）は、利用者が今の画面で選んだ値があるか */
+function explicitPeriodicView(chosen: boolean | null): NonNullable<FxConsentScreenView['explicitPeriodic']> {
+  return {
+    chosen: chosen !== null,
+    pick: fxText(FX_KEYS.consentPeriodicPick),
+    useLabel: fxText(FX_KEYS.consentPeriodicUse),
+    skipLabel: fxText(FX_KEYS.consentPeriodicSkip),
+  };
+}
 
 export function describeConsentScreen(input: {
   enabled: boolean;
@@ -89,7 +107,10 @@ export function describeConsentScreen(input: {
   plan: PlanTier;
   consent: FxConsentState;
   device: FxDevice;
-  /** 保存してある定期更新の値。**null＝保存してある値が無い・読めない（既定の on を見せる。両者は区別できない）** */
+  /**
+   * 保存してある定期更新の値。**null＝保存してある値が無い・読めない（両者は区別できない）**。
+   * 初めの選びには使わない（2026-12-06：Pro+ の同意は常に未選択から）。「同意済みで定期更新が未設定の Pro+」（`periodicSetup`）かの判断にだけ使う
+   */
   periodicUpdate: boolean | null;
   /** 利用者が今の画面で選んだ値。まだ選んでいない時は null */
   chosenPeriodic: boolean | null;
@@ -100,8 +121,13 @@ export function describeConsentScreen(input: {
   if (input.consent === 'present' && !periodicSetup) {
     return { ...HIDDEN_CONSENT, available: true, already: true, lines: [fxText(FX_KEYS.consentTitle), fxText(FX_KEYS.consentAlready)] };
   }
-  const prompt = describeConsentPrompt(input.plan, periodicSetup ? 'none' : input.consent, input.device, input.periodicUpdate);
+  const prompt = describeConsentPrompt(input.plan, periodicSetup ? 'none' : input.consent, input.device);
   if (!prompt.show) return { ...HIDDEN_CONSENT, available: true };
+  // 2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）。定期更新の選び（Pro+ だけ）は、初めての同意・再同意・取り消しの後の再同意・「定期更新を設定する」の全部で、
+  // 未選択（使う・使わない）から始め、選ぶまで「同意する」を押せない。既定の on のスイッチは無い。Pro には選びを出さない（同意だけ）
+  const explicitPeriodic = prompt.periodicChoice.shown ? explicitPeriodicView(input.chosenPeriodic) : null;
+  const periodicOn = input.chosenPeriodic ?? false;
+  const acceptEnabled = !input.busy && (explicitPeriodic === null || explicitPeriodic.chosen);
   // 同意は済んでいて定期更新だけが未設定の Pro+：同意の画面をそのまま見せない（「同意しない」を押しても同意は残る）。
   // 題・説明を「定期更新の設定」に寄せ、「同意しない」の代わりに「キャンセル」、「同意する」の代わりに「定期更新を設定する」（W-10c 検品・小-D。AI の案・H-2）
   if (periodicSetup) {
@@ -114,11 +140,12 @@ export function describeConsentScreen(input: {
       lines: [fxText(FX_KEYS.consentPeriodicTitle), fxText(FX_KEYS.consentPeriodicBody)],
       periodic: {
         shown: prompt.periodicChoice.shown,
-        on: input.chosenPeriodic ?? prompt.periodicChoice.defaultOn,
+        on: periodicOn,
         label: prompt.periodicChoice.shown ? fxText(FX_KEYS.consentPeriodic) : null,
       },
+      explicitPeriodic,
       attribution: [],
-      accept: { label: fxText(FX_KEYS.settingsPeriodicSetup), enabled: !input.busy },
+      accept: { label: fxText(FX_KEYS.settingsPeriodicSetup), enabled: acceptEnabled },
       decline: { label: fxText(COMMON_CANCEL_KEY) },
     };
   }
@@ -134,16 +161,20 @@ export function describeConsentScreen(input: {
     lines,
     periodic: {
       shown: prompt.periodicChoice.shown,
-      on: input.chosenPeriodic ?? prompt.periodicChoice.defaultOn,
+      on: periodicOn,
       label: prompt.periodicChoice.shown ? fxText(FX_KEYS.consentPeriodic) : null,
     },
+    explicitPeriodic,
     attribution: [fxText(FX_KEYS.attributionFrankfurter), fxText(FX_KEYS.attributionEcb)],
-    accept: { label: fxText(FX_KEYS.consentAccept), enabled: !input.busy },
+    accept: { label: fxText(FX_KEYS.consentAccept), enabled: acceptEnabled },
     decline: { label: fxText(FX_KEYS.consentDecline) },
   };
 }
 
-/** 「同意する」に渡す選び：定期更新を選べる（Pro+ で出している）時だけ値を渡す（Pro は同意だけ書く。`saveConsent` の側でも Pro+ だけが書ける） */
+/**
+ * 「同意する」に渡す選び：定期更新を選べる（Pro+ で出している）時だけ値を渡す（Pro は同意だけ書く。`saveConsent` の側でも Pro+ だけが書ける）。値は常に真偽（`null` を渡さない）。
+ * 明示的に選ばせる形では、選ぶまで `accept.enabled` が偽なので、選んでいない値（既定の on）が書かれることは無い
+ */
 export function consentSaveOptions(view: Pick<FxConsentScreenView, 'periodic'>): { periodicUpdate?: boolean } {
   return view.periodic.shown ? { periodicUpdate: view.periodic.on } : {};
 }
@@ -273,10 +304,11 @@ export function describeSettingsScreen(input: {
     available: true,
     mode: view.mode,
     autoFetch: {
-      shown: view.autoFetch.shown,
+      // 無料版で取り消しの保存に失敗した（同意は none と読まれる）間も、取り消しのボタンが載るこの枠を出す（再試行に届く。Human の決定 2026-12-05）。スイッチは操作できない（`enabled` は偽のまま）
+      shown: view.autoFetch.shown || input.revokeRetry,
       on: view.autoFetch.on,
       enabled: view.autoFetch.enabled,
-      label: view.autoFetch.labelKey === null ? null : fxText(view.autoFetch.labelKey),
+      label: view.autoFetch.labelKey !== null ? fxText(view.autoFetch.labelKey) : input.revokeRetry ? fxText(FX_KEYS.settingsAutoFetch) : null,
       turnsOnWith: view.autoFetch.turnsOnWith,
     },
     periodic: {
@@ -333,6 +365,9 @@ export const FX_SETTINGS_SCREEN_KEYS: readonly string[] = [
   FX_KEYS.consentAccept,
   FX_KEYS.consentDecline,
   FX_KEYS.consentPeriodic,
+  FX_KEYS.consentPeriodicPick,
+  FX_KEYS.consentPeriodicUse,
+  FX_KEYS.consentPeriodicSkip,
   FX_KEYS.consentPeriodicTitle,
   FX_KEYS.consentPeriodicBody,
   FX_KEYS.consentSaveFailed,

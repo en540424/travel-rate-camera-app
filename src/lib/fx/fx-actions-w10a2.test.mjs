@@ -190,7 +190,7 @@ test('describeConfirm：確認待ちの旅行が今の使用中の旅行と違�
   ok(S.FX_KEY_LIST.includes(S.describeConfirm(pending, ctx(8)).sentenceKey));
 });
 
-test('小-7：readView().periodicUpdate は、設定が無い時 null・保存した値があればその値（true・false）。同意の画面の既定は null → on・false → off', async () => {
+test('小-7：readView().periodicUpdate は、設定が無い時 null・保存した値があればその値（true・false）。同意の画面の選びは、保存してある値に依らず Pro+ だけが出す（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：既定の on は無い）', async () => {
   const db = await newV8();
   const view = async (raw) => {
     const kv = raw === undefined ? memoryKv() : memoryKv({ fx_settings_v1: raw });
@@ -206,10 +206,9 @@ test('小-7：readView().periodicUpdate は、設定が無い時 null・保存�
   equal((await view(JSON.stringify({ consent: null }))).v.periodicUpdate, null, '欄が無い');
   equal((await view(settingsJson({ periodicUpdate: true }))).v.periodicUpdate, true);
   equal((await view(settingsJson({ periodicUpdate: false }))).v.periodicUpdate, false);
-  const prompt = (current) => S.describeConsentPrompt('pro_plus', 'none', 'native', current).periodicChoice.defaultOn;
-  equal(prompt(null), true, '保存した値が無い：設計 §4-10 の既定（on）');
-  equal(prompt(true), true);
-  equal(prompt(false), false, '保存した値（off）');
+  // 2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：保存した値（null・true・false）は、同意の画面の初めの選びに使わない。Pro+ は選びを出し、既定の on を持たない
+  const prompt = (current) => S.describeConsentPrompt('pro_plus', 'none', 'native', current).periodicChoice;
+  for (const current of [null, true, false]) deepEqual(prompt(current), { shown: true }, String(current));
   equal(S.describeConsentPrompt('pro', 'none', 'native', null).periodicChoice.shown, false, 'Pro は定期更新を選べない');
 });
 

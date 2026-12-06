@@ -6,32 +6,57 @@
  * - 「新しい値を使う」は **`use-trips` の `confirmTripAutoRate`（W-10a3・W-08 の `setTripAutoRate` の条件に「アーカイブでない・今の値より新しい」を足した1文・書いた後の store の読み直しつき）** で書く。取得の経路の `setActiveTripAutoRate` は使わない
  * - プラン別のファイルは作らない（`use-fx-deps.native.ts`・`use-fx-deps.ts` が置き場の違いを持つ）
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { useFxDeps } from '@/hooks/use-fx-deps';
 import { useHasTier } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
-import { canShowFxEntry, createFxActions, type FxActions } from '@/lib/fx/fx-actions-core';
+import { createFxActions, fxEntryGate, fxEntryVisibleFor, type FxActions, type FxConsentStatus } from '@/lib/fx/fx-actions-core';
 import type { PlanTier } from '@/lib/plan-tier-core';
 import { useFxStore } from '@/stores/fx-store';
 
 export type { FxActions, FxConfirmDecision, FxConfirmOutcome, FxStoredView, FxWriteOutcome } from '@/lib/fx/fx-actions-core';
 
 /**
- * 為替の入口を出してよいか（`useFxActions().canShowFxUi()` と同じ判断）。**`useTrips()` を呼ばない**＝為替の入口の判断だけを、設定のタブへ持ち込む（W-10c 検品・小-1）：
- * 設定のタブは元から `useTrips()` を1回呼ぶので、`useFxActions()` を呼ぶと、入口が出ない本番・無料版でも、使用中の旅行が無い間の DB の読みが1回増えていた。
- * 読み書き・通信はしない（作るだけ）
+ * 設定のタブの「為替の自動取得」の行を出してよいか（2段の門。Human の決定 2026-12-05：Free へ下がった後も、同意の撤回に届く）。
+ * **`useTrips()` を呼ばない**＝為替の入口の判断だけを、設定のタブへ持ち込む（W-10c 検品・小-1）：設定のタブは元から `useTrips()` を1回呼ぶので、`useFxActions()` を呼ぶと、
+ * 入口が出ない本番・無料版でも、使用中の旅行が無い間の DB の読みが1回増えていた。
+ *
+ * 評価の順（`fxEntryGate`）：**available → sourceReady → Pro 以上**。偽になったらそこで止めて**何も読まない**（本番の Build＝出所が設定されていない・Web の本番は、今までと同じく読み 0）。
+ * Pro 以上は読まずに出す（今までと同じ）。**無料版（で環境が出せる Build）の時だけ、同意の状態を1回読み**、同意が残っている（`present`）時に出す。
+ * 読み直すのは、門・置き場が変わった時（Pro から無料版へ下がった時を含む）。**撤回の直後に設定のタブへ戻っても、行は次にこの hook が作り直されるまで残る**
+ * （撤回した後に開く為替の設定の画面は、無料版の案内だけを出す）。読むだけ・書かない・通信しない
  */
 export function useFxEntryVisible(): boolean {
   const deps = useFxDeps();
   const hasPro = useHasTier('pro');
   const hasProPlus = useHasTier('pro_plus');
   const tier: PlanTier = hasProPlus ? 'pro_plus' : hasPro ? 'pro' : 'free';
-  return canShowFxEntry({
+  const gate = fxEntryGate({
     available: () => (deps.available === undefined ? true : deps.available()),
     tier,
     sourceReady: () => deps.source.configured === undefined || deps.source.configured(),
   });
+  const needsConsentRead = gate === 'needs_consent_read';
+  const [consent, setConsent] = useState<FxConsentStatus | null>(null);
+  useEffect(() => {
+    if (!needsConsentRead) return;
+    let alive = true;
+    deps.storage.readConsentStatus().then(
+      (status) => {
+        if (alive) setConsent(status);
+      },
+      () => {
+        if (alive) setConsent('unreadable');
+      },
+    );
+    return () => {
+      alive = false;
+      // 門が閉じた・Pro 以上になった後に無料版へ戻った時、前の読みを残さない（読み直すまで出さない）
+      setConsent(null);
+    };
+  }, [needsConsentRead, deps]);
+  return fxEntryVisibleFor(gate, consent);
 }
 
 export function useFxActions(): FxActions {

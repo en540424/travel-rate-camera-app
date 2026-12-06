@@ -13,9 +13,10 @@ const [PERIOD, PLAN] = await Promise.all([real('utils/trip-period-core.ts'), rea
 
 /**
  * 設定タブの環境。`scn.proPlusAccess`（'hidden'｜'shown'）・`scn.trip`（使用中の旅行。null＝無い）を足せる
- * @param {object} scn W-10b の `makeEnv` のシナリオ（plan・sourceReady・web・consent ほか）
+ * @param {object} scn W-10b の `makeEnv` のシナリオ（plan・sourceReady・web・consent ほか）。`plan` は描画のたびに読む（試験が後から変えられる＝Pro から無料版へ下がった形）
+ * @param {{ fxActionsText?: string }} options `fxActionsText`＝`hooks/use-fx-actions.ts` の別の版（`git show <旧い版>:src/hooks/use-fx-actions.ts`。今の版と同じ道具で比べる）。省略は今の版
  */
-export async function makeSettingsEnv(scn = {}) {
+export async function makeSettingsEnv(scn = {}, options = {}) {
   // 土台の `makeEnv` は旅行が要る（使用中の旅行が無い形は、設定タブの側の `useTrips` の偽で作る）
   const trip = scn.trip === undefined ? tripRow() : scn.trip;
   const env = await makeEnv({ screen: 'settings', ...scn, trip: trip ?? tripRow() });
@@ -65,7 +66,7 @@ export async function makeSettingsEnv(scn = {}) {
     source: { configured: () => scn.sourceReady === true, id: scn.allowMock ? 'mock' : 'relay' },
   };
   extra['@/hooks/use-fx-actions'] = loadModuleText(
-    readSrc('hooks/use-fx-actions.ts'),
+    options.fxActionsText ?? readSrc('hooks/use-fx-actions.ts'),
     'use-fx-actions.ts',
     {
       react: env.React,

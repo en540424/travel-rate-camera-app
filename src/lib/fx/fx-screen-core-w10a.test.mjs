@@ -294,14 +294,14 @@ test('全組（設定・作成の流れ）：設定 1,296 組（プラン × 同
 
 /* ───────────── 2. 設計書 §4-10 の表の各行 ───────────── */
 
-test('§4-10「同意」：初めて押した時に説明を出す（通信先・送る物・参考値・止められる・税務等に使わない）。Pro+ は「旅行中は自動で更新する」を選べる（既定 on）。断っても何も保存しない', async () => {
+test('§4-10「同意」：初めて押した時に説明を出す（通信先・送る物・参考値・止められる・税務等に使わない）。Pro+ は「旅行中は自動で更新する」を選べる（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：既定の on は無い）。断っても何も保存しない', async () => {
   const p = S.describeConsentPrompt('pro', 'none', 'native');
   equal(p.show, true);
   equal(p.reconsent, false);
-  deepEqual(p.periodicChoice, { shown: false, defaultOn: false });
+  deepEqual(p.periodicChoice, { shown: false });
   for (const k of [S.FX_KEYS.consentTitle, S.FX_KEYS.consentBody, S.FX_KEYS.noticeReference, S.FX_KEYS.noticeUsage, S.FX_KEYS.consentAccept, S.FX_KEYS.consentDecline]) ok(p.keys.includes(k), k);
   const plus = S.describeConsentPrompt('pro_plus', 'none', 'native');
-  deepEqual(plus.periodicChoice, { shown: true, defaultOn: true });
+  deepEqual(plus.periodicChoice, { shown: true }, '選びを出す。既定の on を持たない');
   ok(plus.keys.includes(S.FX_KEYS.consentPeriodic));
   // 同意の値の形：{ version: 1, acceptedAt: 端末の今（ISO） }
   deepEqual(S.consentRecordFor(NOW), { version: 1, acceptedAt: NOW.toISOString() });
@@ -703,11 +703,14 @@ test('書き込みの結果：false は「書けていない」。同意を書�
   }
 });
 
-test('同意の画面は、保存してある定期更新の今の値を見せる（取り消しても残るので、同意し直すと起動の契機で通信し得る）。Pro は選べない', () => {
-  equal(S.describeConsentPrompt('pro_plus', 'none', 'native').periodicChoice.defaultOn, true, '値が無い時は on');
-  equal(S.describeConsentPrompt('pro_plus', 'none', 'native', null).periodicChoice.defaultOn, true);
-  equal(S.describeConsentPrompt('pro_plus', 'none', 'native', true).periodicChoice.defaultOn, true);
-  equal(S.describeConsentPrompt('pro_plus', 'none', 'native', false).periodicChoice.defaultOn, false, '保存してある値が off なら off');
-  equal(S.describeConsentPrompt('pro_plus', 'old_version', 'native', false).periodicChoice.defaultOn, false);
-  for (const cur of [true, false, null]) deepEqual(S.describeConsentPrompt('pro', 'none', 'native', cur).periodicChoice, { shown: false, defaultOn: false });
+test('同意の画面（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理））：Pro+ は初めての同意・再同意・取り消しの後の再同意のどれでも定期更新の選びを出し、既定の on を持たない（保存してある値を初めの選びにしない）。Pro は選べない', () => {
+  for (const consent of ['none', 'old_version']) {
+    const p = S.describeConsentPrompt('pro_plus', consent, 'native');
+    deepEqual(p.periodicChoice, { shown: true }, consent);
+    ok(p.keys.includes(S.FX_KEYS.consentPeriodic), consent);
+    // 保存してある値を渡しても（旧い呼び方の4つ目の引数）、選びの形は変わらない
+    for (const cur of [true, false, null]) deepEqual(S.describeConsentPrompt('pro_plus', consent, 'native', cur).periodicChoice, { shown: true }, `${consent}/${cur}`);
+  }
+  for (const consent of ['none', 'old_version']) deepEqual(S.describeConsentPrompt('pro', consent, 'native').periodicChoice, { shown: false }, `pro/${consent}`);
+  equal('periodicExplicit' in S.describeConsentPrompt('pro_plus', 'none', 'native'), false, '「明示かどうか」の分岐は無い（Pro+ は常に明示）');
 });

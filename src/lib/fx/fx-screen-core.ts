@@ -57,6 +57,10 @@ export const FX_KEYS = {
   consentAccept: 'fx.consent.accept',
   consentDecline: 'fx.consent.decline',
   consentPeriodic: 'fx.consent.periodic',
+  /** 定期更新を明示的に選ばせる形（再同意・取り消しの後の再同意・「定期更新を設定する」）の、選びの案内と2つの選び（Human の決定 2026-12-05。文は AI の下訳＝母語の確認は H-X08） */
+  consentPeriodicPick: 'fx.consent.periodicPick',
+  consentPeriodicUse: 'fx.consent.periodicUse',
+  consentPeriodicSkip: 'fx.consent.periodicSkip',
   consentPeriodicTitle: 'fx.consent.periodicTitle',
   consentPeriodicBody: 'fx.consent.periodicBody',
   consentSaveFailed: 'fx.consent.saveFailed',
@@ -160,7 +164,7 @@ export const FX_KEYS = {
    * 値は出さず、スイッチも出さない（読めない値を書き戻さない）。Pro で同意した後に Pro+ になった人（H-2）にも出る
    */
   settingsPeriodicUnset: 'fx.settings.periodicUnset',
-  /** 定期更新が未設定の時のボタン：同意の画面へ進む（既定の on を見せる）。押しただけでは書かない */
+  /** 定期更新が未設定の時のボタン：同意の画面へ進む（選びは未選択から見せる）。押しただけでは書かない */
   settingsPeriodicSetup: 'fx.settings.periodicSetup',
   /** 同意を取り消した後に何が残るか（設計書 §4-10「同意の取り消し」） */
   settingsRevokeBody: 'fx.settings.revokeBody',
@@ -386,21 +390,24 @@ export type FxConsentPrompt = {
   /** 説明の版が上がっての再同意か */
   reconsent: boolean;
   /**
-   * Pro+ だけが「旅行中は自動で更新する」を選べる。`defaultOn`＝今保存してある値（取り消しても `periodicUpdate` は残る＝同意し直すと
-   * 起動の契機で通信し得るので、**今の値を見せる**）。保存してある値が無い時（`currentPeriodicUpdate` が null・省略）は on
+   * Pro+ だけが「旅行中は自動で更新する」を選べる（Pro・無料版には選びを出さない）。
+   * **2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）**。初めての同意・再同意（説明の版が上がった時）・取り消しの後の再同意の全部で、
+   * 画面は選び（使う・使わない）を**未選択から**始め、選ぶまで「同意する」を押せない（`describeConsentScreen`）。既定の on は無い
+   * （Human の決定 2026-12-05：再同意の時に明示的に選べる。端の場合＝Pro で同意して取り消した後に Pro+ になった人・取り消しの保存を確かめていない間に初めての同意と区別できない事を残さないため、全部を明示にした）。
+   * 保存してある値（取り消しても `periodicUpdate` は残る）は、初めの選びにしない
    */
-  periodicChoice: { shown: boolean; defaultOn: boolean };
+  periodicChoice: { shown: boolean };
   /** 出す文のキー（`show` が偽なら空） */
   keys: readonly string[];
   /** 出さない理由 */
   hiddenReason: 'web_production' | 'free' | 'already' | null;
 };
 
-export function describeConsentPrompt(plan: PlanTier, consent: FxConsentState, device: FxDevice, currentPeriodicUpdate: boolean | null = null): FxConsentPrompt {
+export function describeConsentPrompt(plan: PlanTier, consent: FxConsentState, device: FxDevice): FxConsentPrompt {
   const none = (hiddenReason: FxConsentPrompt['hiddenReason']): FxConsentPrompt => ({
     show: false,
     reconsent: false,
-    periodicChoice: { shown: false, defaultOn: false },
+    periodicChoice: { shown: false },
     keys: [],
     hiddenReason,
   });
@@ -414,7 +421,7 @@ export function describeConsentPrompt(plan: PlanTier, consent: FxConsentState, d
   return {
     show: true,
     reconsent,
-    periodicChoice: { shown: periodic, defaultOn: periodic && currentPeriodicUpdate !== false },
+    periodicChoice: { shown: periodic },
     keys: periodic ? [...keys, FX_KEYS.consentPeriodic] : keys,
     hiddenReason: null,
   };

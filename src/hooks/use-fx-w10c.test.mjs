@@ -51,6 +51,8 @@ const L = (env, key, params) => env.t(key, params);
 const shown = (s, text) => JSON.stringify(s.snapshot()).includes(JSON.stringify(text).slice(1, -1));
 const switches = (s) => s.ui().switches ?? [];
 const pressable = (s, text) => s.ui().pressables.find((p) => p.label.includes(text));
+/** 2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：Pro+ の同意の画面は、選び（使う・使わない）を選ぶまで「同意する」を押せない */
+const pick = (env, s, use = true) => s.press(L(env, use ? 'fx.consent.periodicUse' : 'fx.consent.periodicSkip'));
 const pushes = (env) => env.log.router.filter((r) => Array.isArray(r) && r[0] === 'push').map((r) => r[1]);
 const backs = (env) => env.log.router.filter((r) => r === 'back').length;
 /** 画面に出ている文字（ThemedText）の全部。何も出ていない＝空の画面 */
@@ -79,42 +81,45 @@ test('C1 同意の画面：入口を出せない組（無料・出所なし・We
   }
 });
 
-test('C2 同意の画面（必須 7）：Pro+ で同意が無い時は、説明・参考値・使い道・使い方の限りを出し、定期更新は既定の on（保存してある値が無い）。開いただけでは何も書かない', async () => {
+test('C2 同意の画面（必須 7・2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理））：Pro+ で同意が無い時は、説明・参考値・使い道・使い方の限りを出し、定期更新は未選択の「使う」「使わない」（既定の on のスイッチは無い）。選ぶまで「同意する」を押せない。開いただけでは何も書かない', async () => {
   const { env, s } = await open('fx-consent', ON);
   for (const key of ['fx.consent.title', 'fx.consent.body', 'fx.notice.reference', 'fx.notice.usage', 'fx.notice.noAdvice']) ok(shown(s, L(env, key)), key);
-  equal(switches(s).length, 1);
-  equal(switches(s)[0].value, true, '既定の on');
+  deepEqual(switches(s), [], '既定の on のスイッチは無い');
+  ok(pressable(s, L(env, 'fx.consent.periodicUse')) && pressable(s, L(env, 'fx.consent.periodicSkip')), '使う・使わない');
+  equal(pressable(s, L(env, 'fx.consent.periodicUse')).props.accessibilityState.selected, false, '未選択');
+  equal(pressable(s, L(env, 'fx.consent.periodicSkip')).props.accessibilityState.selected, false, '未選択');
+  ok(shown(s, L(env, 'fx.consent.periodicPick')), '選びの案内');
   ok(pressable(s, L(env, 'fx.consent.accept')), '「同意する」');
   ok(pressable(s, L(env, 'fx.consent.decline')), '「同意しない」');
-  equal(pressable(s, L(env, 'fx.consent.accept')).props.disabled, false);
+  equal(pressable(s, L(env, 'fx.consent.accept')).props.disabled, true, '選ぶまで押せない');
   ok(env.log.kvReads > 0, '開いた時に状態を読む');
   deepEqual(env.log.consentWrites, [], '書かない');
   equal(env.log.kvWrites, 0);
   s.unmount();
 });
-
-test('C3 同意の画面（必須 4）：「同意する」で同意を1回だけ書く（Pro+ は定期更新の選びも同じ1回で）。書けたら画面を閉じ、書いた後に状態を読み直す', async () => {
+test('C3 同意の画面（必須 4）：「同意する」で同意を1回だけ書く（Pro+ は定期更新の選びも同じ1回で）。書けたら画面を閉じ、書いた後に状態を読み直す（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選んでから押す）', async () => {
   const { env, s } = await open('fx-consent', ON);
   const reads = env.log.kvReads;
+  await pick(env, s);
   await s.press(L(env, 'fx.consent.accept'));
   equal(env.log.consentWrites.length, 1);
   const w = env.log.consentWrites[0];
   equal(w.consent.version, 1, '説明の版');
   ok(typeof w.consent.acceptedAt === 'string' && w.consent.acceptedAt.length > 0);
-  equal(w.periodic, true, '既定の on を一緒に書く');
+  equal(w.periodic, true, '選んだ値（使う）を一緒に書く');
   equal(env.log.periodicWrites.length, 0, '定期更新だけの書き込みは無い');
   equal(backs(env), 1, '書けたので閉じる');
   ok(env.log.kvReads > reads, '書いた後に読み直す');
   s.unmount();
 });
 
-test('C3b 同意の画面：定期更新を off にして「同意する」なら off を書く。Pro は同意だけ（選びを渡さない）', async () => {
+test('C3b 同意の画面：定期更新を「使わない」にして「同意する」なら off を書く。Pro は同意だけ（選びを渡さない）（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選んでから押す）', async () => {
   {
     const { env, s } = await open('fx-consent', ON);
-    await s.toggle(0, false);
-    deepEqual(env.log.consentWrites, [], 'スイッチを動かしただけでは書かない');
+    await pick(env, s, false);
+    deepEqual(env.log.consentWrites, [], '選んだだけでは書かない');
     equal(env.log.kvWrites, 0, '置き場への書き込みも無い（定期更新だけの書き込みも無い）');
-    equal(switches(s)[0].value, false);
+    equal(pressable(s, L(env, 'fx.consent.periodicSkip')).props.accessibilityState.selected, true);
     await s.press(L(env, 'fx.consent.accept'));
     equal(env.log.consentWrites.length, 1);
     equal(env.log.consentWrites[0].periodic, false);
@@ -123,19 +128,108 @@ test('C3b 同意の画面：定期更新を off にして「同意する」な�
   {
     const { env, s } = await open('fx-consent', { ...ON, plan: 'pro' });
     deepEqual(switches(s), [], 'Pro は選びを出さない');
+    equal(pressable(s, L(env, 'fx.consent.periodicUse')), undefined, 'Pro は選びを出さない');
     await s.press(L(env, 'fx.consent.accept'));
     equal(env.log.consentWrites.length, 1);
     equal(env.log.consentWrites[0].periodic, undefined, 'Pro は同意だけ');
     s.unmount();
   }
 });
+test('C3c 同意の画面（Human の決定 2026-12-05）：取り消しの後の再同意（同意が無く、保存してある定期更新の値が残っている）は、定期更新を未選択から始める。選ぶまで「同意する」を押せない。残っていた値を書き戻さず、選んだ値を書く', async () => {
+  for (const saved of [true, false]) {
+    for (const choose of [true, false]) {
+      const { env, s } = await open('fx-consent', { ...ON, periodicUpdate: saved });
+      const label = `保存してある値 ${saved}・選ぶ値 ${choose}`;
+      deepEqual(switches(s), [], `スイッチではなく2つのボタン：${label}`);
+      ok(pressable(s, L(env, 'fx.consent.periodicUse')) && pressable(s, L(env, 'fx.consent.periodicSkip')), `使う・使わない：${label}`);
+      ok(shown(s, L(env, 'fx.consent.periodicPick')), `選びの案内：${label}`);
+      equal(pressable(s, L(env, 'fx.consent.periodicUse')).props.accessibilityState.selected, false, '未選択');
+      equal(pressable(s, L(env, 'fx.consent.periodicSkip')).props.accessibilityState.selected, false, '未選択');
+      equal(pressable(s, L(env, 'fx.consent.accept')).props.disabled, true, `選ぶまで押せない：${label}`);
+      equal(await s.press(L(env, 'fx.consent.accept')), false, '押しても何も起きない');
+      deepEqual(env.log.consentWrites, [], '書かない');
+      equal(backs(env), 0);
+      // 選ぶ：まだ書かない・「同意する」が押せる
+      await s.press(L(env, choose ? 'fx.consent.periodicUse' : 'fx.consent.periodicSkip'));
+      deepEqual(env.log.consentWrites, [], '選んだだけでは書かない');
+      equal(env.log.kvWrites, 0);
+      equal(pressable(s, L(env, choose ? 'fx.consent.periodicUse' : 'fx.consent.periodicSkip')).props.accessibilityState.selected, true, '選んだ方が選ばれている');
+      equal(pressable(s, L(env, choose ? 'fx.consent.periodicSkip' : 'fx.consent.periodicUse')).props.accessibilityState.selected, false);
+      ok(!shown(s, L(env, 'fx.consent.periodicPick')), '選んだら案内は消える');
+      equal(pressable(s, L(env, 'fx.consent.accept')).props.disabled, false, `選んだら押せる：${label}`);
+      await s.press(L(env, 'fx.consent.accept'));
+      equal(env.log.consentWrites.length, 1, label);
+      equal(env.log.consentWrites[0].periodic, choose, `選んだ値を書く（残っていた値でない）：${label}`);
+      equal(backs(env), 1);
+      s.unmount();
+    }
+  }
+});
 
-test('C3c 同意の画面：保存してある定期更新の値があれば、それを初めの選びにする（書き戻さない・選び直した値を書く）', async () => {
-  const { env, s } = await open('fx-consent', { ...ON, periodicUpdate: false });
-  equal(switches(s)[0].value, false);
-  await s.press(L(env, 'fx.consent.accept'));
-  equal(env.log.consentWrites[0].periodic, false);
-  s.unmount();
+test('C3d 同意の画面（Human の決定 2026-12-05）：説明の版が古い再同意は、保存してある値が何であっても（無い・on・off）、定期更新を未選択から始める。再同意の一言も出す。選ぶまで押せない', async () => {
+  for (const saved of [null, true, false]) {
+    const { env, s } = await open('fx-consent', { ...ON, consent: 'outdated', periodicUpdate: saved });
+    const label = `保存してある値 ${saved}`;
+    ok(shown(s, L(env, 'fx.consent.updated')), `再同意の一言：${label}`);
+    deepEqual(switches(s), [], label);
+    equal(pressable(s, L(env, 'fx.consent.accept')).props.disabled, true, `選ぶまで押せない：${label}`);
+    equal(await s.press(L(env, 'fx.consent.accept')), false);
+    deepEqual(env.log.consentWrites, [], '書かない');
+    await s.press(L(env, 'fx.consent.periodicSkip'));
+    await s.press(L(env, 'fx.consent.accept'));
+    equal(env.log.consentWrites.length, 1, label);
+    equal(env.log.consentWrites[0].periodic, false, `選んだ値（使わない）を書く：${label}`);
+    s.unmount();
+  }
+});
+
+test('C3e 同意の画面（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理））：選び直せる（使う→使わない）。最後に選んだ値を書く。初めての同意も、未選択から始まり、選ぶまで押せない（既定の on のスイッチは無い）', async () => {
+  {
+    const { env, s } = await open('fx-consent', { ...ON, consent: 'outdated', periodicUpdate: true });
+    await s.press(L(env, 'fx.consent.periodicUse'));
+    await s.press(L(env, 'fx.consent.periodicSkip'));
+    await s.press(L(env, 'fx.consent.accept'));
+    equal(env.log.consentWrites[0].periodic, false, '最後に選んだ値');
+    s.unmount();
+  }
+  {
+    const { env, s } = await open('fx-consent', { ...ON, consent: 'outdated', periodicUpdate: true, writeFails: { consent: true } });
+    await s.press(L(env, 'fx.consent.periodicUse'));
+    await s.press(L(env, 'fx.consent.accept'));
+    ok(shown(s, L(env, 'fx.consent.saveFailed')), '失敗の文');
+    equal(pressable(s, L(env, 'fx.consent.accept')).props.disabled, false, '失敗の後も、選びを保ったまま押し直せる');
+    equal(pressable(s, L(env, 'fx.consent.periodicUse')).props.accessibilityState.selected, true, '選びは残る');
+    await s.press(L(env, 'fx.consent.accept'));
+    equal(env.log.consentWrites.length, 2);
+    equal(env.log.consentWrites[1].periodic, true);
+    s.unmount();
+  }
+  {
+    // 初めての同意（同意も保存してある値も無い）：スイッチではなく未選択の2つのボタン。選ぶまで押せない
+    const { env, s } = await open('fx-consent', { ...ON, consent: 'absent', periodicUpdate: null });
+    deepEqual(switches(s), [], '既定の on のスイッチは無い');
+    ok(pressable(s, L(env, 'fx.consent.periodicUse')) && pressable(s, L(env, 'fx.consent.periodicSkip')), '2つのボタン');
+    equal(pressable(s, L(env, 'fx.consent.accept')).props.disabled, true, '選ぶまで押せない');
+    equal(await s.press(L(env, 'fx.consent.accept')), false);
+    deepEqual(env.log.consentWrites, []);
+    await pick(env, s, false);
+    equal(pressable(s, L(env, 'fx.consent.accept')).props.disabled, false);
+    await s.press(L(env, 'fx.consent.accept'));
+    equal(env.log.consentWrites[0].periodic, false);
+    s.unmount();
+  }
+});
+
+test('C3f 同意の画面：Pro の再同意（版が古い・取り消しの後）は定期更新の選びを出さず、「同意する」はすぐ押せて同意だけ書く（Pro は選べない）', async () => {
+  for (const consent of ['outdated', 'absent']) {
+    const { env, s } = await open('fx-consent', { ...ON, plan: 'pro', consent, periodicUpdate: true });
+    deepEqual(switches(s), [], consent);
+    equal(pressable(s, L(env, 'fx.consent.periodicUse')), undefined, consent);
+    equal(pressable(s, L(env, 'fx.consent.accept')).props.disabled, false, consent);
+    await s.press(L(env, 'fx.consent.accept'));
+    equal(env.log.consentWrites[0].periodic, undefined, 'Pro は同意だけ');
+    s.unmount();
+  }
 });
 
 test('C4 同意の画面：「同意しない」は何も書かずに閉じる。説明版が古い時は再同意の一言を出す', async () => {
@@ -150,8 +244,9 @@ test('C4 同意の画面：「同意しない」は何も書かずに閉じる�
   re.s.unmount();
 });
 
-test('C5 同意の画面（必須 9）：保存に失敗しても画面に残り、失敗の文と「遅れて反映される場合があります」を出す。もう一度押せて、書けたら閉じる', async () => {
+test('C5 同意の画面（必須 9）：保存に失敗しても画面に残り、失敗の文と「遅れて反映される場合があります」を出す。もう一度押せて、書けたら閉じる（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選んでから押す）', async () => {
   const { env, s } = await open('fx-consent', { ...ON, writeFails: { consent: true } });
+  await pick(env, s);
   await s.press(L(env, 'fx.consent.accept'));
   equal(backs(env), 0, '閉じない');
   ok(shown(s, L(env, 'fx.consent.saveFailed')), '失敗の文');
@@ -166,13 +261,14 @@ test('C5 同意の画面（必須 9）：保存に失敗しても画面に残り
   s.unmount();
 });
 
-test('C5b 同意の画面：保存が投げても何も漏れない（unhandledRejection なし）・失敗として扱い、画面に残る', async () => {
+test('C5b 同意の画面：保存が投げても何も漏れない（unhandledRejection なし）・失敗として扱い、画面に残る（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選んでから押す）', async () => {
   const seen = [];
   const on = (e) => seen.push(e);
   process.on('unhandledRejection', on);
   try {
     const { env, s } = await open('fx-consent', ON);
     env.actions.saveConsent = async () => { throw new Error('boom'); };
+    await pick(env, s);
     await s.press(L(env, 'fx.consent.accept'));
     await sleep(20);
     equal(backs(env), 0);
@@ -184,8 +280,9 @@ test('C5b 同意の画面：保存が投げても何も漏れない（unhandledR
   deepEqual(seen.map(String), []);
 });
 
-test('C6 同意の画面（必須 3）：失敗と言ったのに後から同意が届いていた時、読み直した結果は「同意済みです」。失敗の文は出さない（文と状態を揃える）。説明・同意するボタンは出さない', async () => {
+test('C6 同意の画面（必須 3）：失敗と言ったのに後から同意が届いていた時、読み直した結果は「同意済みです」。失敗の文は出さない（文と状態を揃える）。説明・同意するボタンは出さない（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選んでから押す）', async () => {
   const { env, s } = await open('fx-consent', { ...ON, writeFails: { consent: true }, lateConsent: true });
+  await pick(env, s);
   await s.press(L(env, 'fx.consent.accept'));
   ok(shown(s, L(env, 'fx.consent.already')), '同意済みです');
   ok(!shown(s, L(env, 'fx.consent.saveFailed')), '失敗の文は出さない');
@@ -207,8 +304,9 @@ test('C6b 同意の画面：同意が既にある状態で開くと「同意済�
   s.unmount();
 });
 
-test('C7 同意の画面：同じ tick の2度押しでも、同意の書き込みは1回', async () => {
+test('C7 同意の画面：同じ tick の2度押しでも、同意の書き込みは1回（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選んでから押す）', async () => {
   const { env, s } = await open('fx-consent', ON);
+  await pick(env, s);
   const btn = pressable(s, L(env, 'fx.consent.accept'));
   const a = btn.props.onPress();
   const b = btn.props.onPress();
@@ -218,8 +316,9 @@ test('C7 同意の画面：同じ tick の2度押しでも、同意の書き込�
   s.unmount();
 });
 
-test('C7b 同意の画面：書き込みの間は「同意する」を押せない（disabled）。終われば押せる', async () => {
+test('C7b 同意の画面：書き込みの間は「同意する」を押せない（disabled）。終われば押せる（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選んでから押す）', async () => {
   const { env, s } = await open('fx-consent', ON);
+  await pick(env, s);
   let release;
   const held = new Promise((r) => { release = r; });
   const save = env.actions.saveConsent;
@@ -249,8 +348,8 @@ test('C8 同意の画面（必須 4）：押した時にも入口の門を見る
 
 /* ───────────── 為替の設定の画面 ───────────── */
 
-test('S1 設定の画面：入口を出せない組は空の画面。置き場の読み書き 0', async () => {
-  for (const g of [{ plan: 'free', sourceReady: true, web: false }, { plan: 'pro', sourceReady: false, web: false }, { plan: 'pro_plus', sourceReady: true, web: true }]) {
+test('S1 設定の画面：画面を出せない組（出所が設定されていない Build・Web の本番）は、プランに依らず空の画面。置き場の読み書き 0（Human の決定 2026-12-05 で、無料版は出所があれば空にならない＝S11）', async () => {
+  for (const g of [{ plan: 'free', sourceReady: false, web: false }, { plan: 'pro', sourceReady: false, web: false }, { plan: 'pro_plus', sourceReady: false, web: false }, { plan: 'pro_plus', sourceReady: true, web: true }, { plan: 'free', sourceReady: true, web: true }]) {
     const { env, s } = await open('fx-settings', { ...g, consent: 'present' });
     deepEqual(textsOf(s), [], JSON.stringify(g));
     deepEqual(switches(s), []);
@@ -384,6 +483,85 @@ test('S10 設定の画面：取り消しの同じ tick の2度押しでも書き
   await s.settle();
   equal(env.log.consentWrites.length, 1);
   s.unmount();
+});
+
+/* ───────────── 為替の設定の画面：無料版（Pro から下がった人）の撤回（Human の決定 2026-12-05） ───────────── */
+
+/** 無料版（Pro から下がった人）で、同意だけが残っている */
+const FREE_WITH_CONSENT = { plan: 'free', sourceReady: true, consent: 'present', periodicUpdate: true };
+
+test('S11 設定の画面（Human の決定 2026-12-05）：無料版で同意が残っていれば、画面は空にならず、自動取得（on）・取り消し・プランの注・無料版の案内を出す。定期更新は出さない。同意の画面へ進む道は無い。開いても書かない・取得しない', async () => {
+  const { env, s } = await open('fx-settings', FREE_WITH_CONSENT);
+  ok(textsOf(s).length > 0, '空でない');
+  ok(shown(s, L(env, 'fx.settings.freeGuide')), '無料版の案内');
+  ok(shown(s, L(env, 'fx.settings.planDropped')), 'プランが変わったため自動取得は使えません');
+  equal(switches(s).length, 1, '自動取得のスイッチだけ（定期更新は出さない）');
+  equal(switches(s)[0].value, true, '自動取得 on');
+  ok(pressable(s, L(env, 'fx.settings.revoke')), '取り消し');
+  ok(!shown(s, L(env, 'fx.settings.periodic')), '定期更新の行は無い');
+  ok(!shown(s, L(env, 'fx.settings.periodicSetup')), '定期更新を設定するは無い');
+  equal(env.log.kvWrites, 0, '開いただけでは書かない');
+  equal(env.log.refresh.length, 0, '取得しない');
+  deepEqual(pushes(env), []);
+  s.unmount();
+});
+
+test('S12 設定の画面（Human の決定 2026-12-05）：無料版でも同意を取り消せる。書いてから読み直し、画面は空にならず（無料版の案内を出す）、取り消しのボタンは消える。定期更新・取得は動かない', async () => {
+  const { env, s } = await open('fx-settings', FREE_WITH_CONSENT);
+  const reads = env.log.kvReads;
+  await s.press(L(env, 'fx.settings.revoke'));
+  equal(env.log.consentWrites.length, 1);
+  equal(env.log.consentWrites[0].consent, null, '取り消し');
+  equal(env.log.periodicWrites.length, 0);
+  ok(env.log.kvReads > reads, '書いた後に読み直す');
+  ok(textsOf(s).length > 0, '取り消しが書けた瞬間に画面が空にならない');
+  ok(shown(s, L(env, 'fx.settings.freeGuide')), '無料版の案内');
+  equal(pressable(s, L(env, 'fx.settings.revoke')), undefined, '取り消しのボタンは消える');
+  equal(switches(s).length, 0, '自動取得のスイッチも消える（無料版は新たに同意しない）');
+  ok(!shown(s, L(env, 'fx.consent.revokeFailed')), '失敗の文は出ない');
+  equal(env.log.refresh.length, 0);
+  // 戻ってきても（再フォーカス）読むだけ
+  await s.refocus();
+  equal(env.log.kvWrites, 1, '書いたのは取り消しの1回だけ');
+  equal(env.log.consentWrites.length, 1);
+  s.unmount();
+});
+
+test('S13 設定の画面（Human の決定 2026-12-05）：無料版で取り消しの保存に失敗しても（同意は none と読まれる）、失敗の文と取り消しの再試行を出し続ける。もう一度押せて、書けたら消える', async () => {
+  const { env, s } = await open('fx-settings', { ...FREE_WITH_CONSENT, writeFails: { revoke: true } });
+  await s.press(L(env, 'fx.settings.revoke'));
+  equal(env.log.consentWrites.length, 1);
+  ok(shown(s, L(env, 'fx.consent.revokeFailed')), '失敗の文（このアプリを開いている間は取得しません）');
+  const retry = pressable(s, L(env, 'fx.settings.revoke'));
+  ok(retry, '取り消しの再試行が残る（同意が none と読まれても、無料版の枠が消えない）');
+  equal(retry.props.disabled, false);
+  ok(textsOf(s).length > 0, '空にならない');
+  // もう一度（まだ書けない）：2回目の書き込みに届く
+  await s.press(L(env, 'fx.settings.revoke'));
+  equal(env.log.consentWrites.length, 2, '再試行が書き込みに届く');
+  ok(shown(s, L(env, 'fx.consent.revokeFailed')));
+  // 書けるようになった：取り消しが書け、失敗の文と再試行は消える
+  env.scn.writeFails = {};
+  await s.press(L(env, 'fx.settings.revoke'));
+  equal(env.log.consentWrites.length, 3);
+  ok(!shown(s, L(env, 'fx.consent.revokeFailed')), '失敗の文が消える');
+  equal(pressable(s, L(env, 'fx.settings.revoke')), undefined, '再試行も消える');
+  ok(shown(s, L(env, 'fx.settings.freeGuide')), '無料版の案内は残る');
+  equal(env.log.refresh.length, 0);
+  s.unmount();
+});
+
+test('S14 設定の画面：無料版で同意が無い時（出所はある）は、無料版の案内と参考値・出典だけ。取り消しも自動取得のスイッチも出さず、書かない・取得しない（無料版は新たに同意しない）', async () => {
+  for (const consent of ['absent', 'outdated']) {
+    const { env, s } = await open('fx-settings', { ...FREE_WITH_CONSENT, consent });
+    ok(shown(s, L(env, 'fx.settings.freeGuide')), consent);
+    equal(switches(s).length, 0, consent);
+    equal(pressable(s, L(env, 'fx.settings.revoke')), undefined, consent);
+    equal(pressable(s, L(env, 'fx.settings.periodicSetup')), undefined, consent);
+    equal(env.log.kvWrites, 0, consent);
+    equal(env.log.refresh.length, 0, consent);
+    s.unmount();
+  }
 });
 
 /* ───────────── 旅行の画面（rate-setup）：同意への道 ───────────── */
@@ -602,7 +780,9 @@ void FX_KEYS;
 
 test('R4 入口を出せない組（無料・出所なし・Web の本番）：再フォーカス（同意の画面から戻る形）でも置き場を読み書きしない・取得しない（旅行の画面・設定の画面・同意の画面）', async () => {
   for (const name of ['rate-setup', 'fx-settings', 'fx-consent']) {
-    for (const g of [{ plan: 'free' }, { sourceReady: false }, { web: true }]) {
+    // 為替の設定の画面は、プランを見ない（Human の決定 2026-12-05：無料版でも同意の撤回に届く）。無料版でも、出所が無い Build では何も読まない
+    const gates = name === 'fx-settings' ? [{ plan: 'free', sourceReady: false }, { sourceReady: false }, { web: true }] : [{ plan: 'free' }, { sourceReady: false }, { web: true }];
+    for (const g of gates) {
       const { env, s } = await open(name, { ...ON, consent: 'present', ...g });
       await s.refocus();
       await s.refocus();
@@ -613,16 +793,16 @@ test('R4 入口を出せない組（無料・出所なし・Web の本番）：�
   }
 });
 
-test('R5 出せる組：画面の戻りで読み直すのは「読むだけ」。同意・定期更新を書かず、取得の契機も呼ばない（旅行の画面・設定の画面）', async () => {
-  for (const name of ['rate-setup', 'fx-settings']) {
-    const { env, s } = await open(name, { ...ON, consent: 'present', periodicUpdate: true });
+test('R5 出せる組：画面の戻りで読み直すのは「読むだけ」。同意・定期更新を書かず、取得の契機も呼ばない（旅行の画面・設定の画面。設定の画面は無料版も）', async () => {
+  for (const [name, plan] of [['rate-setup', 'pro_plus'], ['fx-settings', 'pro_plus'], ['fx-settings', 'free']]) {
+    const { env, s } = await open(name, { ...ON, plan, consent: 'present', periodicUpdate: true });
     const refreshes = env.log.refresh.length;
     await s.refocus();
     await s.refocus();
     equal(env.log.kvWrites, 0, name);
     deepEqual(env.log.consentWrites, [], name);
     deepEqual(env.log.periodicWrites, [], name);
-    equal(env.log.refresh.length, refreshes, `${name}：戻っても取得の契機を増やさない`);
+    equal(env.log.refresh.length, refreshes, `${name}/${plan}：戻っても取得の契機を増やさない`);
     s.unmount();
   }
 });

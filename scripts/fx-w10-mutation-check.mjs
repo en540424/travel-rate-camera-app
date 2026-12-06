@@ -170,7 +170,7 @@ const M = [
   ['新小-9 画面：書けた同意を「同意済み」と見せない', SCREEN, [["consentAfter: kind === 'consent' ? 'given' : kind === 'revoke' ? 'none' : 'unchanged' };", "consentAfter: kind === 'revoke' ? 'none' : 'unchanged' };"]]],
   ['新小-9 画面：同意の書き込みの失敗（知らない理由を含む）を「同意済み」と見せる', SCREEN, [["consentAfter: kind === 'revoke' ? 'none_until_restart' : 'unchanged' };", "consentAfter: kind === 'revoke' ? 'none_until_restart' : 'given' };"]]],
   ['小-14 actions：同意と一緒に定期更新の選択を書かない（選択を渡さない）', ACT, [['storage.writeConsent({ version: FX_CONSENT_VERSION, acceptedAt }, periodic)', 'storage.writeConsent({ version: FX_CONSENT_VERSION, acceptedAt })']]],
-  ['W-10の線5 画面：同意の画面が保存してある定期更新の値を見せない', SCREEN, [['defaultOn: periodic && currentPeriodicUpdate !== false', 'defaultOn: periodic']]],
+  ['W-10の線5 画面：同意の画面が定期更新の選びを出さない（2026-12-06：Pro+ の同意は常に明示の選び。旧「保存してある定期更新の値を見せる」は、保存してある値を初めの選びにしない形に変わった）', SCREEN, [['periodicChoice: { shown: periodic },', 'periodicChoice: { shown: false },']]],
 ];
 
 function applyEdits(text, edits, label) {

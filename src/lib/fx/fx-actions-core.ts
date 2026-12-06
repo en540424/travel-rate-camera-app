@@ -26,6 +26,8 @@ import type { AutoRateValue, FxSnapshot } from './fx-snapshot-core';
 import type { FxConsentStatus, FxStorage, FxStoredState } from './fx-storage-core';
 import { FX_CONSENT_VERSION } from '../../config/fx';
 
+export type { FxConsentStatus } from './fx-storage-core';
+
 /** 確認待ち（`fx-store` の `pendingSurge` と同じ形） */
 export type FxPendingConfirm = Extract<FxTripUpdate, { kind: 'confirm' }>;
 
@@ -112,6 +114,11 @@ export type FxActions = {
    * 偽（無料版・出所が無い Build・Web の本番）の間、画面の見た目と動きは W-10a3 までと同じ。読み書き・通信はしない。投げない
    */
   canShowFxUi(): boolean;
+  /**
+   * 為替の**設定の画面**（`fx-settings`）を出してよいか：**この環境で取得を使え・出所が設定されている**時だけ真。**プランを見ない**（Human の決定 2026-12-05：同意の撤回は、Free へ下がった後もいつでもできる）。
+   * 偽（出所が無い Build・Web の本番）の間は、画面は何も読まず・書かない。**「同意がある」をここへ入れない**（撤回が書けた瞬間に画面が空になる・撤回の保存に失敗した後の再試行が届かなくなる）。投げない
+   */
+  canShowFxSettings(): boolean;
   /** 保存済みの模擬の値を使ってよいか（出所が `mock` の Build だけ）。**Build の設定から決まる**（呼び手が真を直に書かない） */
   allowMock(): boolean;
 };
@@ -137,6 +144,41 @@ export function canShowFxEntry(deps: { available: () => boolean; tier: PlanTier;
   }
 }
 
+/**
+ * 為替の設定の画面を出してよいか（`FxActions.canShowFxSettings()` と同じ判断）：この環境で取得を使え・出所が設定されている。**プランを見ない**。投げない。
+ * `canShowFxEntry` の1段目（Pro 以上を要る旅行の画面・同意の画面の門）から、プランの条件だけを外した物
+ */
+export function canShowFxSettings(deps: { available: () => boolean; sourceReady?: () => boolean }): boolean {
+  try {
+    return deps.available() && (deps.sourceReady === undefined || deps.sourceReady() === true);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 設定のタブの「為替の自動取得」の行の門（2段。Human の決定 2026-12-05）。**評価の順は available → sourceReady → Pro 以上**で、偽になったらそこで止める：
+ * - `closed`：この環境で為替の画面を出せない（Web の本番・出所が設定されていない＝本番の Build）。**何も読まない**（今の利用者の画面・DB の読みは変わらない）
+ * - `open`：Pro 以上。**読まずに**出す（今までと同じ）
+ * - `needs_consent_read`：無料版。**同意が残っている時だけ**出す（Pro から下がった人が撤回へ届くため）＝呼び手が同意の状態を**1回読んで**決める（`fxEntryVisibleFor`）
+ * 投げた時は `closed`
+ */
+export type FxEntryGate = 'closed' | 'open' | 'needs_consent_read';
+
+export function fxEntryGate(deps: { available: () => boolean; tier: PlanTier; sourceReady?: () => boolean }): FxEntryGate {
+  try {
+    if (!canShowFxSettings(deps)) return 'closed';
+    return isTierAtLeast(deps.tier, 'pro') ? 'open' : 'needs_consent_read';
+  } catch {
+    return 'closed';
+  }
+}
+
+/** 門と、（無料版の時だけ読んだ）同意の状態から、設定のタブの行を出すか。読んでいない（`null`）・読めなかった（`unreadable`）・版が古い（`outdated`）時は、無料版には出さない */
+export function fxEntryVisibleFor(gate: FxEntryGate, consent: FxConsentStatus | null): boolean {
+  return gate === 'open' || (gate === 'needs_consent_read' && consent === 'present');
+}
+
 export function createFxActions(deps: FxActionsDeps): FxActions {
   const { storage } = deps;
   const allowedToFetch = (): boolean => deps.available() && isTierAtLeast(deps.tier, 'pro');
@@ -152,6 +194,10 @@ export function createFxActions(deps: FxActionsDeps): FxActions {
   return {
     canShowFxUi() {
       return canShowFxEntry(deps);
+    },
+
+    canShowFxSettings() {
+      return canShowFxSettings(deps);
     },
 
     allowMock() {

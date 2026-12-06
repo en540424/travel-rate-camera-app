@@ -72,15 +72,17 @@ export default function Probe() { box.current = useFxSettingsScreen(); return nu
 
 /* ───────────── 中-1：同意の画面を書き込みの最中に閉じる ───────────── */
 
-test('中-1 同意の画面：書き込みの最中に閉じられても（unmount）、書けた後に router.back() をもう一度呼ばない。「同意しない」は書いている間は押せない', async () => {
+test('中-1 同意の画面：書き込みの最中に閉じられても（unmount）、書けた後に router.back() をもう一度呼ばない。「同意しない」は書いている間は押せない（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選んでから押す）', async () => {
   const { env, s } = await open('fx-consent', ON);
+  await s.press(L(env, 'fx.consent.periodicUse')); // 2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選んでから押す
   const release = hold(env, 'saveConsent');
   pressable(s, L(env, 'fx.consent.accept')).props.onPress();
   await s.settle();
   equal(pressable(s, L(env, 'fx.consent.decline')).props.disabled, true, '書いている間は「同意しない」を押せない');
   equal(await s.press(L(env, 'fx.consent.decline')), false);
   equal(backs(env), 0);
-  equal(switches(s)[0].disabled, true, '定期更新の選びも、書いている間は動かせない');
+  equal(pressable(s, L(env, 'fx.consent.periodicUse')).props.disabled, true, '定期更新の選びも、書いている間は動かせない');
+  equal(pressable(s, L(env, 'fx.consent.periodicSkip')).props.disabled, true, '定期更新の選びも、書いている間は動かせない');
   // OS の戻る・スワイプで画面が閉じられた
   s.unmount();
   release();
@@ -89,8 +91,10 @@ test('中-1 同意の画面：書き込みの最中に閉じられても（unmou
   equal(backs(env), 0, '閉じた画面からもう一度 back を呼ばない');
 });
 
-test('中-1b 同意の画面の hook：閉じた後に書けても done を返さない（画面が開いている時は、書けた時だけ done）', async () => {
+test('中-1b 同意の画面の hook：閉じた後に書けても done を返さない（画面が開いている時は、書けた時だけ done）（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選んでから押す）', async () => {
   const closed = await open('fx-consent', ON, { text: PROBE_CONSENT });
+  closed.s.mod.box.current.setPeriodic(true); // 2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選んでから押す
+  await closed.s.settle();
   const release = hold(closed.env, 'saveConsent');
   const pending = closed.s.mod.box.current.accept();
   await closed.s.settle();
@@ -98,6 +102,8 @@ test('中-1b 同意の画面の hook：閉じた後に書けても done を返�
   release();
   deepEqual(await pending, { done: false });
   const live = await open('fx-consent', ON, { text: PROBE_CONSENT });
+  live.s.mod.box.current.setPeriodic(true);
+  await live.s.settle();
   deepEqual(await live.s.mod.box.current.accept(), { done: true });
   live.s.unmount();
 });
@@ -176,13 +182,15 @@ test('小-2 設定の画面：遅れて届いた古い読みで、書いた直�
   s.unmount();
 });
 
-test('小-2 同意の画面：遅れて届いた古い読み（同意なし）で、同意を書いた直後の「同意済みです」を戻さない', async () => {
+test('小-2 同意の画面：遅れて届いた古い読み（同意なし）で、同意を書いた直後の「同意済みです」を戻さない（2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選んでから押す）', async () => {
   const { env, s } = await open('fx-consent', ON, { text: PROBE_CONSENT });
   const box = s.mod.box;
   ok(box.current.view.show, '同意の説明が出ている');
   const release = holdNextRead(env);
   const stale = box.current.reload(); // 古い読み：まだ同意なし。値を取って止まる
   await sleep(5);
+  box.current.setPeriodic(true); // 2026-12-06：Pro+ の同意は常に明示の選び（H-X42 §3 の同意の管理）：選んでから押す
+  await s.settle();
   deepEqual(await box.current.accept(), { done: true });
   await s.settle();
   equal(box.current.view.already, true);
@@ -338,7 +346,7 @@ test('中-6 H-2 設定の hook：「定期更新を設定する」の門（出�
   known.s.unmount();
 });
 
-test('中-6 H-2 同意の画面：同意があり定期更新が未設定の Pro+ には説明と選び（既定の on）を見せ、「同意する」が同意と定期更新を1回で書く。「同意しない」は書かない', async () => {
+test('中-6 H-2 同意の画面：同意があり定期更新が未設定の Pro+ には説明と選び（未選択から・Human の決定 2026-12-05）を見せ、選ぶまで押せない。「定期更新を設定する」が同意と定期更新を1回で書く。「同意しない」は書かない', async () => {
   const scn = { ...ON, consent: 'present', periodicUpdate: null };
   const { env, s } = await open('fx-consent', scn);
   // 小-D：同意の画面をそのまま見せない。題・説明は「定期更新の設定」・「同意しない」の代わりに「キャンセル」・「同意する」の代わりに「定期更新を設定する」
@@ -349,13 +357,25 @@ test('中-6 H-2 同意の画面：同意があり定期更新が未設定の Pro
   ok(pressable(s, L(env, 'common.cancel')), 'キャンセル');
   ok(pressable(s, L(env, 'fx.settings.periodicSetup')), '定期更新を設定する');
   ok(!shown(s, L(env, 'fx.consent.already')), '「同意済みです」ではない');
-  equal(switches(s)[0].value, true, '既定の on');
+  deepEqual(switches(s), [], '既定の on のスイッチではなく、明示の選び（2つのボタン）');
+  ok(pressable(s, L(env, 'fx.consent.periodicUse')) && pressable(s, L(env, 'fx.consent.periodicSkip')), '使う・使わない');
+  equal(pressable(s, L(env, 'fx.settings.periodicSetup')).props.disabled, true, '選ぶまで押せない');
   equal(env.log.kvWrites, 0, '開いただけでは書かない');
+  equal(await s.press(L(env, 'fx.settings.periodicSetup')), false);
+  equal(env.log.consentWrites.length, 0, '選ぶ前は書かない');
+  await s.press(L(env, 'fx.consent.periodicUse'));
+  equal(env.log.kvWrites, 0, '選んだだけでは書かない');
   await s.press(L(env, 'fx.settings.periodicSetup'));
   equal(env.log.consentWrites.length, 1, '同意を書くのは「同意する」だけ・1回');
-  equal(env.log.consentWrites[0].periodic, true, '定期更新も同じ1回で');
+  equal(env.log.consentWrites[0].periodic, true, '選んだ値を、同じ1回で');
   equal(backs(env), 1);
   s.unmount();
+  // 「使わない」を選べば off を書く
+  const skip = await open('fx-consent', scn);
+  await skip.s.press(L(skip.env, 'fx.consent.periodicSkip'));
+  await skip.s.press(L(skip.env, 'fx.settings.periodicSetup'));
+  equal(skip.env.log.consentWrites[0].periodic, false);
+  skip.s.unmount();
   const decline = await open('fx-consent', scn);
   await decline.s.press(L(decline.env, 'common.cancel'));
   equal(decline.env.log.kvWrites, 0, 'キャンセルは何も書かない');
@@ -370,6 +390,62 @@ test('中-6 H-2 同意の画面：同意があり定期更新が未設定の Pro
   ok(shown(fresh.s, L(fresh.env, 'fx.consent.body')) && pressable(fresh.s, L(fresh.env, 'fx.consent.accept')) && pressable(fresh.s, L(fresh.env, 'fx.consent.decline')));
   ok(!shown(fresh.s, L(fresh.env, 'fx.consent.periodicTitle')));
   fresh.s.unmount();
+});
+
+/* ───────────── 無料版の撤回（Human の決定 2026-12-05）：設定の hook の門 ───────────── */
+
+const FREE_WITH_CONSENT = { plan: 'free', sourceReady: true, consent: 'present', periodicUpdate: true };
+
+test('無料版 設定の hook：取り消し（off）は書ける・on にする操作と定期更新は書かない（無料版は新たに同意しない・Pro+ の操作）。画面が出ている間に出所が外れたら、取り消しも書かない', async () => {
+  const { env, s } = await open('fx-settings', FREE_WITH_CONSENT, { text: PROBE_SETTINGS });
+  const hook = s.mod.box.current;
+  equal(hook.enabled, true, '無料版でも画面は出る');
+  equal(hook.view.revoke.shown, true);
+  equal(await hook.toggleAutoFetch(true), 'blocked', '無料版は on にする道（同意の画面へ進む）を持たない');
+  equal(await hook.setPeriodic(true), 'blocked');
+  equal(hook.openPeriodicSetup(), 'blocked');
+  equal(env.log.kvWrites, 0, '何も書かない');
+  // 出所が外れた（描画の後）：取り消しも書かない（画面の門）
+  env.scn.sourceReady = false;
+  equal(await hook.toggleAutoFetch(false), 'blocked');
+  equal(env.log.consentWrites.length, 0);
+  env.scn.sourceReady = true;
+  equal(await hook.toggleAutoFetch(false), 'done', '出所が戻れば取り消しは書ける');
+  equal(env.log.consentWrites.length, 1);
+  equal(env.log.consentWrites[0].consent, null);
+  s.unmount();
+});
+
+test('無料版 設定の hook：同意が無い時の off は書かない（取り消す物が無い）。取り消しの失敗の文を出している間だけ、同意が none と読まれても再試行できる（小-E を無料版にも）', async () => {
+  const none = await open('fx-settings', { ...FREE_WITH_CONSENT, consent: 'absent' }, { text: PROBE_SETTINGS });
+  equal(await none.s.mod.box.current.toggleAutoFetch(false), 'blocked');
+  equal(none.env.log.kvWrites, 0);
+  none.s.unmount();
+  const { env, s } = await open('fx-settings', { ...FREE_WITH_CONSENT, writeFails: { revoke: true } }, { text: PROBE_SETTINGS });
+  equal(await s.mod.box.current.toggleAutoFetch(false), 'failed', '1回目：書けない');
+  equal(s.mod.box.current.view.revoke.shown, true, '再試行の取り消しを出し直している');
+  equal(s.mod.box.current.view.autoFetch.shown, true, '無料版でも、取り消しを載せる枠を出している');
+  equal(await s.mod.box.current.toggleAutoFetch(false), 'failed', '2回目も書き込みに届く');
+  equal(env.log.consentWrites.length, 2);
+  env.scn.writeFails = {};
+  equal(await s.mod.box.current.toggleAutoFetch(false), 'done');
+  await s.settle();
+  equal(await s.mod.box.current.toggleAutoFetch(false), 'blocked', '書けた後は取り消す物が無い');
+  equal(env.log.consentWrites.length, 3);
+  s.unmount();
+});
+
+test('無料版 設定の hook：出所が設定されていない Build・Web の本番は、無料版の画面も空で何も読まない（読み 0）。読み直しも何もしない', async () => {
+  for (const g of [{ sourceReady: false }, { web: true }]) {
+    const { env, s } = await open('fx-settings', { ...FREE_WITH_CONSENT, ...g }, { text: PROBE_SETTINGS });
+    equal(s.mod.box.current.enabled, false, JSON.stringify(g));
+    equal(s.mod.box.current.view.available, false);
+    await s.mod.box.current.reload();
+    equal(env.log.kvReads + env.log.kvWrites, 0, JSON.stringify(g));
+    equal(await s.mod.box.current.toggleAutoFetch(false), 'blocked');
+    equal(env.log.consentWrites.length, 0);
+    s.unmount();
+  }
 });
 
 /* ───────────── 中-4：旅行の画面の同意への道（再取得のリンク・R3 のバナー・手動に切り替えた後のヒント） ───────────── */

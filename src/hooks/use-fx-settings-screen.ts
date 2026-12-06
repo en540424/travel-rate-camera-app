@@ -1,7 +1,9 @@
 /**
  * 為替の「設定の画面」（`app/fx-settings.tsx`）の hook（W-10c・設計書 §4-14 (14)）。
  *
- * - **入口を出してよいのは `canShowFxUi()` の時だけ**（この環境で取得を使え・出所が設定されていて・Pro 以上）。偽の間は何も読まず・書かず・通信しない
+ * - **画面を出してよいのは `canShowFxSettings()` の時だけ**（この環境で取得を使え・出所が設定されている。**プランを見ない**：Human の決定 2026-12-05＝Free へ下がった後も同意を撤回できる）。
+ *   偽の間（Web の本番・出所が設定されていない Build）は何も読まず・書かず・通信しない。**この門へ「同意がある」を入れない**（撤回が書けた瞬間に画面が空になる・
+ *   撤回の保存に失敗して同意が none と読まれる間は、`revokeRetry` の再試行ができなくなる）。**Pro 以上の操作（「自動で取得する」を on にする・定期更新）の門は `canShowFxUi()` のまま**（Free は新たに同意しない）
  * - **同意を書かない**（`saveConsent` は同意の画面の「同意する」だけ）。ここで書くのは、同意の**取り消し**（`revokeConsent`）と**定期更新の切り替え**（`setPeriodicUpdate`）だけ。
  *   「自動で取得する」を on にする操作は、書かずに同意の画面へ進ませる（`toggleAutoFetch` が `'consent'` を返す）。読んだ設定をそのまま書き戻さない
  * - 書き込みは1つずつ（`busyRef` で同じ tick の2度押し・書いている間の別の書き込みを止める）。**結果に関わらず、書いた後に必ず `readView()` を読み直す**（失敗の後に書き込みが遅れて届くことがある）
@@ -69,7 +71,7 @@ export function useFxSettingsScreen(): FxSettingsScreen {
   const actions = useFxActions();
   const fx = useFx();
   const { activeTrip } = useTrips();
-  const enabled = actions.canShowFxUi();
+  const enabled = actions.canShowFxSettings();
   const device = deviceOf(Platform.OS, __DEV__);
   const [stored, setStored] = useState<SettingsStored>(INITIAL);
   const [busy, setBusy] = useState(false);
@@ -94,7 +96,7 @@ export function useFxSettingsScreen(): FxSettingsScreen {
 
   const reload = useCallback(async (): Promise<void> => {
     try {
-      if (!actionsRef.current.canShowFxUi()) return;
+      if (!actionsRef.current.canShowFxSettings()) return;
       genRef.current += 1;
       const gen = genRef.current;
       const view = await actionsRef.current.readView();
@@ -181,12 +183,12 @@ export function useFxSettingsScreen(): FxSettingsScreen {
   async function toggleAutoFetch(next: boolean): Promise<'consent' | 'done' | 'failed' | 'blocked'> {
     const a = actionsRef.current;
     const v = viewRef.current;
-    if (busyRef.current || !a.canShowFxUi() || v === null || !v.available || !v.autoFetch.shown || !v.autoFetch.enabled) return 'blocked';
-    // on にする操作は同意を書かない：同意の画面へ進むだけ（同意は「同意する」だけが書く）
-    if (next) return 'consent';
-    // 同意が無い時の off は何も書かない（取り消す物が無い。画面からは届かないが、押した時の門として持つ）。
-    // 例外：取り消しの失敗の文を出している間は、取り消しの操作（`revoke.shown`）を出し直しているので、もう一度書ける（小-E）
-    if (!v.autoFetch.on && !v.revoke.shown) return 'blocked';
+    if (busyRef.current || !a.canShowFxSettings() || v === null || !v.available) return 'blocked';
+    // on にする操作は同意を書かない：同意の画面へ進むだけ（同意は「同意する」だけが書く）。**Pro 以上の操作**（Free は新たに同意しない）なので、入口の門（`canShowFxUi()`）も見る
+    if (next) return a.canShowFxUi() && v.autoFetch.shown && v.autoFetch.enabled ? 'consent' : 'blocked';
+    // off（取り消し）は**プランに依らず**書ける：取り消しの操作（`revoke.shown`）を出している間だけ。
+    // 同意が無い時の off は何も書かない（取り消す物が無い）。例外：取り消しの失敗の文を出している間は、取り消しの操作を出し直しているので、もう一度書ける（小-E。Free でも）
+    if (!v.revoke.shown) return 'blocked';
     return runWrite('revoke', () => a.revokeConsent());
   }
 
