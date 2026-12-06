@@ -200,7 +200,58 @@ const MUTANTS = [
   { id: 'P-135 core ⑥ の通貨の言い切りの検査（円・日圓・日元）の語を見ない', op: 'edit', file: CORE, find: 'const CURRENCY_WORDS = /円|日元|日圓|日币|日幣|', replace: 'const CURRENCY_WORDS = /日币|日幣|' },
 ];
 
-const WIRING = [];
+const CONFIG = 'app.config.js';
+const FLAG_COPY = 'src/config/multilingual-ui-flag.json'; // 多言語の公開フラグ（feature-flags.ts の SHOW_MULTILINGUAL_UI）の写し。app.config.js が読む
+const FLAGS_TS = 'src/config/feature-flags.ts';
+const EAS = 'eas.json';
+const ADD_LOCALES_LINE = 'if (shouldAddPermissionLocales({ env: process.env, showMultilingualUi: MULTILINGUAL_UI_FLAG })) out = withPermissionLocales(out);';
+const LOCALE_PATH_LINE = 'locales[lang] = `./locales/ios/${lang}.json`;';
+// 配線（権限の文の locales。H-X41・2026-12-06）：app.json には書かず、app.config.js が「多言語の公開フラグが真」か「開発の版の環境」の時だけ足す。
+// 止めるのは src/i18n/permission-strings-wiring.test.mjs（W1〜W8）。W-06 は言語のメニューの印だけが開発の版の印になる profile（development）、W-07 は開発専用アプリの印だけの env で止まる
+const WIRING = [
+  // 足す条件
+  { id: 'W-01 配線：条件を外して本番でも足す', op: 'edit', file: CONFIG, find: ADD_LOCALES_LINE, replace: 'if (true) out = withPermissionLocales(out);' },
+  { id: 'W-02 配線：どの Build でも足さない', op: 'edit', file: CONFIG, find: ADD_LOCALES_LINE, replace: 'if (false) out = withPermissionLocales(out);' },
+  { id: 'W-03 配線：判定から開発の版の条件を外す（公開フラグだけ）', op: 'edit', file: CONFIG, find: 'return showMultilingualUi === true || isDevelopmentBuild(env);', replace: 'return showMultilingualUi === true;' },
+  { id: 'W-04 配線：判定から公開フラグの条件を外す（開発の版だけ）', op: 'edit', file: CONFIG, find: 'return showMultilingualUi === true || isDevelopmentBuild(env);', replace: 'return isDevelopmentBuild(env);' },
+  { id: 'W-05 配線：公開フラグが真偽値でなくても止めない', op: 'edit', file: CONFIG, find: "if (typeof showMultilingualUi !== 'boolean') throw new Error(", replace: 'if (false) throw new Error(' },
+  { id: 'W-06 配線：開発の版の条件から言語のメニューの印（TABIRATE_IOS_LANGUAGE_MENU）を外す', op: 'edit', file: CONFIG, find: "return env.TABIRATE_IOS_LANGUAGE_MENU === '1' || (", replace: 'return (' },
+  { id: 'W-07 配線：開発の版の条件から開発専用アプリの印（TABIRATE_APP_VARIANT）を外す', op: 'edit', file: CONFIG, find: "|| (env.TABIRATE_APP_VARIANT !== undefined && env.TABIRATE_APP_VARIANT !== '');", replace: ';' },
+  { id: 'W-08 配線：開発専用アプリの印が空の値でも開発の版とみなす', op: 'edit', file: CONFIG, find: "env.TABIRATE_APP_VARIANT !== undefined && env.TABIRATE_APP_VARIANT !== '')", replace: 'env.TABIRATE_APP_VARIANT !== undefined)' },
+  // フラグの写し
+  { id: 'W-09 配線：app.config.js が写しを読まず false を直書きする', op: 'edit', file: CONFIG, find: "const MULTILINGUAL_UI_FLAG = require('./src/config/multilingual-ui-flag.json').SHOW_MULTILINGUAL_UI;", replace: 'const MULTILINGUAL_UI_FLAG = false;' },
+  { id: 'W-10 配線：app.config.js が写しを読まず true を直書きする（本番にも入る）', op: 'edit', file: CONFIG, find: "const MULTILINGUAL_UI_FLAG = require('./src/config/multilingual-ui-flag.json').SHOW_MULTILINGUAL_UI;", replace: 'const MULTILINGUAL_UI_FLAG = true;' },
+  { id: 'W-11 配線：写しだけ true（TS の定数は false のまま）', op: 'edit', file: FLAG_COPY, find: '"SHOW_MULTILINGUAL_UI": false', replace: '"SHOW_MULTILINGUAL_UI": true' },
+  { id: 'W-12 配線：TS の定数だけ true（写しは false のまま）', op: 'edit', file: FLAGS_TS, find: 'export const SHOW_MULTILINGUAL_UI = false;', replace: 'export const SHOW_MULTILINGUAL_UI = true;' },
+  { id: 'W-13 配線：写しに余分なキーがある', op: 'edit', file: FLAG_COPY, find: '"SHOW_MULTILINGUAL_UI": false', replace: '"SHOW_MULTILINGUAL_UI": false,\n  "SHOW_REGIONAL_FORMATS": false' },
+  { id: 'W-14 配線：写しの値が文字列 "false"（真偽値でない）', op: 'edit', file: FLAG_COPY, find: '"SHOW_MULTILINGUAL_UI": false', replace: '"SHOW_MULTILINGUAL_UI": "false"' },
+  // 足す中身
+  { id: 'W-15 配線：locales の参照先のパスを間違える（ios/ が無い）', op: 'edit', file: CONFIG, find: LOCALE_PATH_LINE, replace: 'locales[lang] = `./locales/${lang}.json`;' },
+  { id: 'W-16 配線：locales に13言語以外（ru）が入る', op: 'edit', file: CONFIG, find: 'return { ...config, locales };', replace: "locales.ru = './locales/ios/ru.json';\n  return { ...config, locales };" },
+  { id: 'W-17 配線：locales から fr が落ちる', op: 'edit', file: CONFIG, find: 'for (const lang of IOS_APP_LANGUAGES) locales[lang] =', replace: "for (const lang of IOS_APP_LANGUAGES.filter((l) => l !== 'fr')) locales[lang] =" },
+  { id: 'W-18 配線：pt が id の文のファイルを指す（取り違え）', op: 'edit', file: CONFIG, find: LOCALE_PATH_LINE, replace: "locales[lang] = `./locales/ios/${lang === 'pt' ? 'id' : lang}.json`;" },
+  { id: 'W-19 配線：足す関数が元の設定を書き換える', op: 'edit', file: CONFIG, find: 'return { ...config, locales };', replace: 'config.locales = locales;\n  return config;' },
+  { id: 'W-20 配線：足す時に CFBundleAllowMixedLocalizations も足す（今は足さない）', op: 'edit', file: CONFIG, find: 'return { ...config, locales };', replace: 'return { ...config, locales, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, CFBundleAllowMixedLocalizations: true } } };' },
+  { id: 'W-21 配線：app.json に locales があっても止めない（上書きして足す）', op: 'edit', file: CONFIG, find: 'if (config.locales !== undefined) throw new Error(', replace: 'if (false) throw new Error(' },
+  // app.json・eas.json
+  { id: 'W-22 配線：app.json に locales を直に書く（本番にも出る）', op: 'edit', file: APP, find: '"orientation": "portrait",', replace: '"orientation": "portrait",\n    "locales": { "ja": "./locales/ios/ja.json" },' },
+  { id: 'W-23 配線：app.json に CFBundleAllowMixedLocalizations を足す', op: 'edit', file: APP, find: '"ITSAppUsesNonExemptEncryption": false', replace: '"ITSAppUsesNonExemptEncryption": false,\n        "CFBundleAllowMixedLocalizations": true' },
+  { id: 'W-24 配線：eas.json の production に言語のメニューの印（開発の版の印）が入る', op: 'edit', file: EAS, find: '"autoIncrement": true,\n      "env": {', replace: '"autoIncrement": true,\n      "env": {\n        "TABIRATE_IOS_LANGUAGE_MENU": "1",' },
+  { id: 'W-25 配線：eas.json の development から言語のメニューの印が消える', op: 'edit', file: EAS, find: '"TABIRATE_IOS_LANGUAGE_MENU": "1",\n        "EXPO_PUBLIC_PRO_PLUS_QA": "0",', replace: '"EXPO_PUBLIC_PRO_PLUS_QA": "0",' },
+  // 文のファイルの形（Expo の読み取りで Android に漏れる・iOS に出ない）
+  { id: 'W-26 配線：ko の文のファイルの最上位に ios の外のキー（Android へ漏れる）', op: 'edit', file: L('ko'), find: '{\n  "ios": {', replace: '{\n  "NSCameraUsageDescription": "x",\n  "ios": {' },
+  { id: 'W-27 配線：ja の文のファイルの ios を android に変える（iOS に何も出ない）', op: 'edit', file: L('ja'), find: '"ios": {', replace: '"android": {' },
+  // 本番相当の profile に開発の版の印が入ったら Build を止める守り（expo.dev の環境変数の誤設定。W8）
+  { id: 'W-28 配線：開発の印の守りを設定の関数が呼ばない', op: 'edit', file: CONFIG, find: 'assertNoDevelopmentMarkInReleaseProfile(process.env);', replace: '' },
+  { id: 'W-29 配線：開発の印の守りが何も止めない', op: 'edit', file: CONFIG, find: 'if (isDevelopmentBuild(env)) {', replace: 'if (false) {' },
+  { id: 'W-30 配線：開発の印の守りの対象から testflight-proplus-qa を外す', op: 'edit', file: CONFIG, find: "const RELEASE_PROFILES = ['production', 'preview', QA_PROFILE];", replace: "const RELEASE_PROFILES = ['production', 'preview'];" },
+  { id: 'W-31 配線：開発の印の守りの対象から preview を外す', op: 'edit', file: CONFIG, find: "const RELEASE_PROFILES = ['production', 'preview', QA_PROFILE];", replace: "const RELEASE_PROFILES = ['production', QA_PROFILE];" },
+  { id: 'W-32 配線：開発の印の守りの対象から production を外す', op: 'edit', file: CONFIG, find: "const RELEASE_PROFILES = ['production', 'preview', QA_PROFILE];", replace: "const RELEASE_PROFILES = ['preview', QA_PROFILE];" },
+  { id: 'W-33 配線：開発の印の守りが開発の profile でも止める（対象の絞りを外す）', op: 'edit', file: CONFIG, find: 'if (!RELEASE_PROFILES.includes(profile)) return;', replace: 'if (false) return;' },
+  { id: 'W-34 配線：開発の印の守りが EAS の Build でない時（EAS_BUILD_PROFILE が無い・空）も止める', op: 'edit', file: CONFIG, find: 'if (!RELEASE_PROFILES.includes(profile)) return;', replace: "if (profile !== undefined && profile !== '' && !RELEASE_PROFILES.includes(profile)) return;" },
+  { id: 'W-35 配線：開発の印の守りが言語のメニューの印だけを見る（開発専用アプリの印を見ない）', op: 'edit', file: CONFIG, find: 'if (isDevelopmentBuild(env)) {', replace: "if (env.TABIRATE_IOS_LANGUAGE_MENU === '1') {" },
+  { id: 'W-36 配線：開発の印の守りが開発専用アプリの印だけを見る（言語のメニューの印を見ない）', op: 'edit', file: CONFIG, find: 'if (isDevelopmentBuild(env)) {', replace: "if (env.TABIRATE_APP_VARIANT !== undefined && env.TABIRATE_APP_VARIANT !== '') {" },
+];
 MUTANTS.push(...WIRING);
 
 function runTests() {

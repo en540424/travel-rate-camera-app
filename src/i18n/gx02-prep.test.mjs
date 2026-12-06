@@ -74,8 +74,10 @@ test('GX-02 のネイティブ（2026-12-01）：iOS の言語のメニューは
   // app.json（本番・preview の土台）は plugin を足すだけで設定なし＝Build 9 と同じく iOS の対応言語を宣言しない
   ok(app.plugins.includes('expo-localization'), 'expo-localization の plugin（設定なし）');
   equal(app.ios.infoPlist.CFBundleLocalizations, undefined);
-  // 権限の説明文・アプリ名の他言語（`locales`）は訳の確認（H-GX07）とアプリ名（Human）の後。今は ja の説明文だけ
-  equal(app.locales, undefined, 'locales はまだ入れない');
+  // 権限の説明文の他言語（`locales`）：app.json には書かない（意味は変えていない。2026-12-06・H-X41）。入れる時は app.config.js が、多言語の公開フラグ（SHOW_MULTILINGUAL_UI）が
+  // 真か開発の版の時だけ足す＝本番の条件（フラグが偽・開発の印が無い）では宣言しない。その解決の試験は src/i18n/permission-strings-wiring.test.mjs（W3・W4）。
+  // アプリ名の他言語は今も入れない（Human の決め）
+  equal(app.locales, undefined, 'locales は app.json に書かない（本番に出ないよう、app.config.js が条件つきで足す）');
   equal(app.ios.infoPlist.CFBundleAllowMixedLocalizations, undefined);
   equal(app.ios.bundleIdentifier, 'com.estep.travelratecamera', 'Bundle ID は変えない');
   // eas.json：development だけが言語のメニューの印を持つ（production・preview・Pro+ の検証用は持たない）
@@ -89,8 +91,15 @@ test('GX-02 のネイティブ（2026-12-01）：iOS の言語のメニューは
   try {
     delete process.env.TABIRATE_IOS_LANGUAGE_MENU;
     const base = { plugins: ['expo-router', 'expo-localization'] };
-    equal(dynamic({ config: base }), base, '印が無ければ同じもの');
+    // 印が無い（本番の条件）時：多言語の公開フラグが偽の間は同じもの＝何も足さない・locales も宣言しない（GX-02 の守り）。
+    // フラグが真になったら locales だけを足す（H-X41。フラグの写しは src/config/multilingual-ui-flag.json・解決の試験は permission-strings-wiring.test.mjs）
+    const flagOn = JSON.parse(readFileSync('src/config/multilingual-ui-flag.json', 'utf8')).SHOW_MULTILINGUAL_UI;
+    const unmarked = dynamic({ config: base });
+    if (flagOn) deepEqual(unmarked, { ...base, locales: Object.fromEntries(C.APP_LANGUAGES.map((l) => [l, `./locales/ios/${l}.json`])) });
+    else equal(unmarked, base, '印が無ければ同じもの');
     process.env.TABIRATE_IOS_LANGUAGE_MENU = '1';
+    // 開発の版（言語のメニューの印）では、権限の文の13言語（locales）も同時に足す（H-X41）
+    deepEqual(Object.keys(dynamic({ config: base }).locales), [...C.APP_LANGUAGES], '開発の版は locales も13言語');
     deepEqual(dynamic({ config: base }).plugins, ['expo-router', ['expo-localization', { supportedLocales: { ios: [...C.APP_LANGUAGES] } }]]);
     deepEqual(dynamic({ config: base }).plugins[1][1].supportedLocales.ios, ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it'], '13言語を Human の決定の順で');
     deepEqual(base.plugins, ['expo-router', 'expo-localization'], '元の設定を書き換えない');

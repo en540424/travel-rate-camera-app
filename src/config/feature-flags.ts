@@ -48,6 +48,7 @@ export const PRO_PLUS_QA = process.env.EXPO_PUBLIC_PRO_PLUS_QA === '1';
  * true にするのは GX-08（全キーの訳）と GX-12（言語別の確認）の後。
  * **`SHOW_REGIONAL_FORMATS`（表示の桁区切り・小数点）と同じ値に保つ**（片方だけ true だと、表示は `1.234,56` で入力欄は `.`、またはその逆になる）。
  * 同時に切り替える。守りは `src/config/feature-flags-pair.test.mjs`。この値が真の時だけ、端末の小数点で入力を読み、貼り付けの書式（GX-18 G2）も受ける。
+ * **写し `src/config/multilingual-ui-flag.json` も同じ値にする**（`app.config.js` が写しを読み、権限の文の13言語の `locales` を足す条件に使う。`permission-strings-wiring` の W1 が見張る）。
  */
 export const SHOW_MULTILINGUAL_UI = false;
 export const DEV_MULTILINGUAL_PREVIEW = __DEV__;
