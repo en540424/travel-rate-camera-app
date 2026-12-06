@@ -17,7 +17,7 @@
  * - 範囲：偽の native で動かす試験（`ai-voice-recognition.test.mjs`）は、本物の `expo-speech-recognition` 56.0.3・実機の端末内の認識を動かさない。locale ごとの確認の native（A2）が入ったら、
  *   `onDeviceLocaleProbe` の字面（`= null`）を前提にした試験（R-14・R-20）と、変異 PA24・PA46〜PA51 を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
  * - R-15（依存の前提の固定）は `node_modules` の中身を読む試験なので、この表の対象にならない（依存を書き換えて走らせない）。依存が変わった時に落ちる事を、変異では確かめていない。
- * - 入口（`ai-voice-recognition.ts`）の `end` 待ち・停止の見張り・確認の時間切れ（PA64〜PA98）は、偽の時計で動かす試験（R-16・R-27〜R-35）が止める。
+ * - 入口（`ai-voice-recognition.ts`）の `end` 待ち・停止の見張り・確認の時間切れ（PA64〜PA110）は、偽の時計で動かす試験（R-16・R-27〜R-37）が止める。
  *   試験は1本ごとに時間切れ（8秒）を持つ：`end` を待ったまま固まる変異でも、そのファイルの後の試験を巻き込まず、「止まった」と数えられる。
  * - 重い試験は無い（4本・数秒）。試験は1本ずつ（`--test-concurrency=1`）。環境変数 `PX04A_MUT_CONCURRENCY` で変えられる。動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。
  */
@@ -137,7 +137,7 @@ const M = [
   ['PA58 final が来ないまま終わった時の救済を外す（話した文字が消える）', ENTRY, [["    if (!session.receivedFinal && session.lastInterim.trim() !== '') session.callbacks.onFinal(session.lastInterim);\n", '']], { by: ['R-24'] }],
   ['PA59 二重の開始で前のセッションを破棄しない', ENTRY, [["        await abortActiveSession();\n        // 前のセッションを畳む await の間にも、後の開始・離脱が入りうる\n", '']], { by: ['R-27'] }],
   ['PA60 停止が native の stop を呼ばない', ENTRY, [['  try {\n    session.native.stop();\n  } catch {', '  try {\n  } catch {']], { by: ['R-27'] }],
-  ['PA61 破棄（abort）が onEnd を呼ぶ', ENTRY, [['  await closing;\n  releaseAudioSession(session.native);\n}\n', '  await closing;\n  releaseAudioSession(session.native);\n  session.callbacks.onEnd();\n}\n']], { by: ['R-27'] }],
+  ['PA61 破棄（abort）が onEnd を呼ぶ', ENTRY, [['    await closing;\n    releaseAudioSession(session.native);\n    return;\n  }\n  // 別の', '    await closing;\n    releaseAudioSession(session.native);\n    session.callbacks.onEnd();\n    return;\n  }\n  // 別の']], { by: ['R-27'] }],
   ['PA62 確定の文字を断片のまま渡す（累積しない）', ENTRY, [['            callbacks.onFinal(joinTranscript(session.finalAccumulator));', '            callbacks.onFinal(transcript);']], { by: ['R-24'] }],
   ['PA63 前のセッションを畳んだ後の世代の確認を外す（畳む await の間に離脱が入っても、その後に始まる）', ENTRY, [["        // 前のセッションを畳む await の間にも、後の開始・離脱が入りうる\n        if (generationAtEntry !== startGeneration) return 'cancelled';\n", '']], { by: ['R-25'] }],
 
@@ -154,20 +154,20 @@ const M = [
   // ── 入口：時計の受け渡し・古い end・断られた開始・停止の見張り・後片付け ──
   ['PA72 開始が確認の時間切れの時計を渡さない', ENTRY, [['      probe: onDeviceLocaleProbe,\n      clock: recognitionClock,\n      begin:', '      probe: onDeviceLocaleProbe,\n      begin:']], { by: ['R-31'] }],
   ['PA73 可否の確認が確認の時間切れの時計を渡さない', ENTRY, [['probe: onDeviceLocaleProbe, clock: recognitionClock });', 'probe: onDeviceLocaleProbe });']], { by: ['R-31'] }],
-  ['PA74 abort の後、end（または上限）を待たずに解放して戻る（古い end が新しいセッションを閉じる）', ENTRY, [['  abortNativeAndWaitForEnd(session.native);\n  await closing;\n  releaseAudioSession(session.native);', '  abortNativeAndWaitForEnd(session.native);\n  releaseAudioSession(session.native);']], { by: ['R-28'] }],
+  ['PA74 abort の後、end（または上限）を待たずに解放して戻る（古い end が新しいセッションを閉じる）', ENTRY, [['    abortNativeAndWaitForEnd(session.native);\n    await closing;\n    releaseAudioSession(session.native);\n    return;', '    abortNativeAndWaitForEnd(session.native);\n    releaseAudioSession(session.native);\n    return;']], { by: ['R-28'] }],
   ['PA75 end が来ない時の上限（STRICT_END_WAIT_MS）を置かない（end が来なければ開始が固まる）', ENTRY, [['    timer = recognitionClock.setTimeout(finish, STRICT_END_WAIT_MS);\n', '']], { by: ['R-28'] }],
   ['PA76 end 待ちの1回きりの購読を外さない（新しいセッションの end でも鳴り続ける）', ENTRY, [['    removeQuietly(oneShot);\n', '']], { by: ['R-27', 'R-28'] }],
   ['PA77 end が来ても end 待ちの上限の時計を外さない', ENTRY, [['    recognitionClock.clearTimeout(timer);\n    removeQuietly(oneShot);', '    removeQuietly(oneShot);']], { by: ['R-27', 'R-28'] }],
   ['PA78 end 待ちの購読を abort を呼んだ後に付ける（abort の呼び出しの中で届く end を取りこぼす）', ENTRY, [[
-    "    oneShot = speech.addListener('end', finish);\n    timer = recognitionClock.setTimeout(finish, STRICT_END_WAIT_MS);\n    speech.abort();",
-    "    speech.abort();\n    oneShot = speech.addListener('end', finish);\n    timer = recognitionClock.setTimeout(finish, STRICT_END_WAIT_MS);",
+    "    oneShot = speech.addListener('end', confirmedEnd);\n    timer = recognitionClock.setTimeout(finish, STRICT_END_WAIT_MS);\n    speech.abort();",
+    "    speech.abort();\n    oneShot = speech.addListener('end', confirmedEnd);\n    timer = recognitionClock.setTimeout(finish, STRICT_END_WAIT_MS);",
   ]], { by: ['R-28'] }],
-  ['PA79 動いているセッションが無い時は、別の破棄の end 待ちを待たない（待っている開始へ別の開始が重なると、古い end が新しいセッションへ届く）', ENTRY, [['  if (!session) {\n    await closing;\n    return;\n  }', '  if (!session) {\n    return;\n  }']], { by: ['R-29'] }],
+  ['PA79 動いているセッションが無い時は、別の破棄の end 待ちを待たない（待っている開始へ別の開始が重なると、古い end が新しいセッションへ届く）', ENTRY, [['    return;\n  }\n  await closing;\n}', '    return;\n  }\n}']], { by: ['R-29'] }],
   ['PA80 end 待ちを約束に登録しない（次の開始が待たない）', ENTRY, [['  closing = Promise.all([closing, waited]).then(() => undefined);\n', '  void waited;\n']], { by: ['R-28', 'R-29'] }],
   ['PA81 断られた開始が、動いている前のセッションを畳まない', ENTRY, [['  if (!result.ok && generationAtEntry === startGeneration) await abortActiveSession();\n', '']], { by: ['R-30'] }],
   ['PA82 断られた古い開始が世代を確かめずに畳む（後から始まった生きているセッションを壊す）', ENTRY, [['  if (!result.ok && generationAtEntry === startGeneration) await abortActiveSession();', '  if (!result.ok) await abortActiveSession();']], { by: ['R-30'] }],
-  ['PA83 stop の後の見張りを置かない（end が来なければ畳まれない）', ENTRY, [['  session.stopTimer = recognitionClock.setTimeout(() => {\n    void giveUpWaitingForEnd(session);\n  }, STRICT_STOP_WATCHDOG_MS);\n', '']], { by: ['R-27', 'R-32'] }],
-  ['PA84 見張りが切れた時に native を abort しない（native が動いたまま解放する）', ENTRY, [['  abortNativeAndWaitForEnd(session.native);\n  await closing;\n  concludeSession(session);', '  concludeSession(session);']], { by: ['R-32'] }],
+  ['PA83 stop の後の見張りを置かない（end が来なければ畳まれない）', ENTRY, [['  session.stopTimer = recognitionClock.setTimeout(() => {\n    giveUpWaitingForEnd(session).catch(', '  void (() => {\n    giveUpWaitingForEnd(session).catch(']], { by: ['R-27', 'R-32'] }],
+  ['PA84 見張りが切れた時に native を abort しない（native が動いたまま解放する）', ENTRY, [['  retire(session);\n  abortNativeAndWaitForEnd(session.native);\n  await closing;\n  if (generationAtGiveUp', '  retire(session);\n  await closing;\n  if (generationAtGiveUp']], { by: ['R-32'] }],
   ['PA85 止めている最中の二重の stop を native へ渡す', ENTRY, [['  if (!session || session.finished || session.stopRequested) return;', '  if (!session || session.finished) return;']], { by: ['R-27'] }],
   ['PA86 stop が投げても畳まない（end が来ず AVAudioSession が active のまま残る）', ENTRY, [['ここで畳まないと AVAudioSession が active のまま残る\n    finishSession(session);\n', 'ここで畳まないと AVAudioSession が active のまま残る\n']], { by: ['R-32'] }],
   ['PA87 畳む時に stop の見張りを外さない（end が来た後も・次の開始の後も見張りが残る）', ENTRY, [['  if (session.stopTimer !== undefined) {\n    recognitionClock.clearTimeout(session.stopTimer);\n    session.stopTimer = undefined;\n  }\n', '']], { by: ['R-27', 'R-32'] }],
@@ -183,8 +183,21 @@ const M = [
   ['PA94 可否の確認が言語を固定する', ENTRY, [['  return gateStrictRecognition({ platform: Platform.OS, languageCode, probe: onDeviceLocaleProbe, clock: recognitionClock });', "  return gateStrictRecognition({ platform: Platform.OS, languageCode: 'ja', probe: onDeviceLocaleProbe, clock: recognitionClock });"]], { by: ['R-35'] }],
   ['PA95 native が無い時の結果を cancelled にする', ENTRY, [["    if (!native) return 'native_unavailable';", "    if (!native) return 'cancelled';"]], { by: ['R-35'] }],
   ['PA96 native の読み込みの失敗を握りつぶさない（始める時に投げ、start_failed になる）', ENTRY, [["  nativeModulePromise = import('expo-speech-recognition').catch(() => null);", "  nativeModulePromise = import('expo-speech-recognition');"]], { by: ['R-35'] }],
-  ['PA97 end が来る前に AVAudioSession を解放する（解放を end 待ちの前へ移す）', ENTRY, [['  abortNativeAndWaitForEnd(session.native);\n  await closing;\n  releaseAudioSession(session.native);\n}\n', '  abortNativeAndWaitForEnd(session.native);\n  releaseAudioSession(session.native);\n  await closing;\n}\n']], { by: ['R-28'] }],
+  ['PA97 end が来る前に AVAudioSession を解放する（解放を end 待ちの前へ移す）', ENTRY, [['    abortNativeAndWaitForEnd(session.native);\n    await closing;\n    releaseAudioSession(session.native);\n    return;', '    abortNativeAndWaitForEnd(session.native);\n    releaseAudioSession(session.native);\n    await closing;\n    return;']], { by: ['R-28'] }],
   ['PA98 畳んだセッションを現在のセッションから外さない（自分で終えたセッションを、次の開始が abort する）', ENTRY, [['  if (activeSession?.id === session.id) activeSession = null;\n', '']], { by: ['R-27'] }],
+  // ── 入口：stop の見張りの後の end 待ちの間の離脱・次の開始／callback が投げた時の記録／離脱の native の abort（確認の検品の小1〜小3の直し） ──
+  ['PA99 見張りが切れた後の end 待ちの間に世代が変わっても、救済の onFinal・onEnd を呼ぶ（離脱の後に確定の文字が届く）', ENTRY, [['  if (generationAtGiveUp !== startGeneration) {\n    releaseAudioSession(session.native);\n    return;\n  }\n', '']], { by: ['R-37'] }],
+  ['PA100 世代が変わった時、解放もしない（AVAudioSession が active のまま残る）', ENTRY, [['  if (generationAtGiveUp !== startGeneration) {\n    releaseAudioSession(session.native);\n    return;', '  if (generationAtGiveUp !== startGeneration) {\n    return;']], { by: ['R-37'] }],
+  ['PA101 見張りが切れた時の世代を、end 待ちの後に控える（待ちの間の離脱を見逃す）', ENTRY, [['  const generationAtGiveUp = startGeneration;\n  retire(session);\n  abortNativeAndWaitForEnd(session.native);\n  await closing;\n', '  retire(session);\n  abortNativeAndWaitForEnd(session.native);\n  await closing;\n  const generationAtGiveUp = startGeneration;\n']], { by: ['R-37'] }],
+  ['PA102 見張りの中で callback が投げたのを、記録せず握りつぶす', ENTRY, [["      console.warn('[StrictRecognition] a callback threw while closing a stopped session', error);\n", '']], { by: ['R-37'] }],
+  ['PA103 見張りの中で callback が投げたのを受けない（未処理の拒否になる）', ENTRY, [['    giveUpWaitingForEnd(session).catch((error: unknown) => {', '    void giveUpWaitingForEnd(session); ((error: unknown) => {']], { by: ['R-37'] }],
+  ['PA104 離脱の abort が、動いているセッションが無い時に native を止めない', ENTRY, [['  await abortActiveSession(true);', '  await abortActiveSession();']], { by: ['R-36'] }],
+  ['PA105 start を出した native を覚えない（離脱の abort が native を探せない）', ENTRY, [['        nativeMayBeRunning = speech;\n', '']], { by: ['R-36'] }],
+  ['PA106 abort の end を確かめても、native を「動いているかもしれない」から外さない（離脱の abort が毎回 native を呼ぶ）', ENTRY, [['    if (nativeMayBeRunning === speech) nativeMayBeRunning = null;\n', '']], { by: ['R-36'] }],
+  ['PA107 abort の end が来ず上限で畳んだ時も、止まったと確かめたことにする', ENTRY, [['    timer = recognitionClock.setTimeout(finish, STRICT_END_WAIT_MS);\n    speech.abort();', '    timer = recognitionClock.setTimeout(confirmedEnd, STRICT_END_WAIT_MS);\n    speech.abort();']], { by: ['R-36'] }],
+  ['PA108 別の abort の end を待っている最中にも、離脱の abort が native へ重ねて出す', ENTRY, [['  const speech = forceNative && abortsInFlight === 0 ? nativeMayBeRunning : null;', '  const speech = forceNative ? nativeMayBeRunning : null;']], { by: ['R-36', 'R-37'] }],
+  ['PA109 end 待ちが済んでも、待っている数を減らさない（次の離脱の abort が native を呼べなくなる）', ENTRY, [['    done = true;\n    abortsInFlight -= 1;\n', '    done = true;\n']], { by: ['R-36'] }],
+  ['PA110 離脱の abort の後、AVAudioSession を解放しない', ENTRY, [['    abortNativeAndWaitForEnd(speech);\n    await closing;\n    releaseAudioSession(speech);', '    abortNativeAndWaitForEnd(speech);\n    await closing;']], { by: ['R-36'] }],
 ];
 
 /** `by` の id（`R-4`・`L-2` など）が試験の題の先頭にあるか（`--check`） */

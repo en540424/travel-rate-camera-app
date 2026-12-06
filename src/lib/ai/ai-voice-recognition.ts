@@ -22,11 +22,16 @@
  *    翻訳タブの認識（`speech-recognition-service.ts`）と、この入口の認識を、**同時に動かさない**。画面を離れる・タブを替える時（blur）は、A5 が必ず
  *    `abortStrictRecognition()` を呼ぶ（呼ばないと、相手の認識の `end` が、ここのセッションを閉じる）。
  *  - 新しい開始・断られた開始は、動いている前のセッションを**先に畳む**（前のセッションの `onEnd` は呼ばない＝呼び出し側が、自分で新しい開始を始めたので分かる）。
+ *  - **`stopStrictRecognition()` の後は、`onEnd` を待ってから次を始める**。待たずに次を始めると、止めた側の最後の確定結果を捨てる
+ *    （次の開始が前のセッションを `abort` で畳む）うえに、止めた側の `end` と `abort` の `end` が重なって届く窓（下の「範囲」）を開く。
  *
  * ■ 古い `end` が新しいセッションを閉じない（native の `abort` は `error: aborted` と `end` を**後から**送る。`ExpoSpeechRecognitionModule.swift` の `abort`・`ExpoSpeechRecognizer.swift` の `reset`）
  *  - イベントに世代の印が無いので、`abort` した後は、その `end`（または上限 `STRICT_END_WAIT_MS`）が来るまで**新しい購読を付けない**・次の `start` を呼ばない（`closing`）。
- *  - `stop` は購読を付けたまま `end` を待つ（最後の確定結果が来るため）。`end` が `STRICT_STOP_WATCHDOG_MS` までに来ない時は見切って `abort` で畳む。
- *  - 範囲：**実機で確かめていない**。上限を超えて遅れた `end`・`stop` と `abort` が重なって `end` が2回届く場合（Swift の読みでは狭い時間の窓）は、防げない。
+ *  - `stop` は購読を付けたまま `end` を待つ（最後の確定結果が来るため）。`end` が `STRICT_STOP_WATCHDOG_MS` までに来ない時は見切って `abort` で畳む
+ *    （その `end` 待ちの間に離脱・次の開始が入ったら、解放だけして `onFinal`・`onEnd` は呼ばない）。
+ *  - 範囲：**実機で確かめていない**。上限を超えて遅れた `end`・`stop` の `end` が JS へ届く前に次の開始が入り、`abort` の `end` と**2回**届く場合（Swift の読みでは狭い時間の窓）は、
+ *    新しいセッションを JS の上で閉じてしまうのを**防げない**。その後 `activeSession` が無いので `stop`・`abort` は動いているセッションを見つけられないが、
+ *    `abortStrictRecognition()` は（`start` を出した後で `abort` の `end` を確かめていなければ）native の `abort` を出すので、**画面を離れた時にはマイクが必ず止まる**（`nativeMayBeRunning`）。
  *
  * ■ AVAudioSession：認識が始まると `playAndRecord` / `measurement` で active になり、package は `setActive(false)` を呼ばない。
  *   直後の読み上げが小さくなる・マイクの表示が残るので、`end`・停止・破棄の**どれでも**ここで非活性化する（冪等）。呼び出し側の callback が投げても、解放と `onEnd` は行う。
@@ -66,6 +71,11 @@ type Subscription = { remove: () => void };
  * A2（自作の native。設計 §6-2 A2・別の単位・Human の Build が要る）が入ったら、ここを
  * `(locale) => TabirateOnDeviceSpeech.supportsOnDeviceRecognition(locale)`（`SFSpeechRecognizer(locale:)?.supportsOnDeviceRecognition ?? false`）に替える。
  * **端末の既定の locale の `supportsOnDeviceRecognition()` で代用しない。**
+ *
+ * **確認の口だけでは、窓が残る**：`start` が端末内の指定（`requiresOnDeviceRecognition`）を付けるか落とすかは、確認の答えではなく、**依存が持つ別の認識器**
+ * （`ExpoSpeechRecognitionModule.swift` の `start` が1つだけ持ち、locale が変わるまで**同じ物を使い回す**）の `supportsOnDeviceRecognition` で決まる
+ * （`ExpoSpeechRecognizer.swift` 579〜581 行。未対応なら黙って落とし、サーバーの認識になる）。自作の確認が `true` でも、この認識器の答えと一致する保証は無い。
+ * だから A2 は、確認の口を足すだけで終えず、**579〜581 行の patch か、自作の認識（依存を使わない）**を、**機内モードの実機確認と一緒に**行う（試験 R-15 が、その行の本文と版を固定している）。
  */
 export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = null;
 
@@ -131,6 +141,17 @@ let startGeneration = 0;
  * 動いているセッションが無くても待つ（別の破棄が待っている途中で、続けて新しい開始が来ても同じ）。この約束は決して拒否されない。
  */
 let closing: Promise<void> = Promise.resolve();
+/**
+ * `start` を出した native。**`abort` の `end` を確かめるまで、動いているかもしれない物として覚える**（確かめた時だけ外す。時間切れでは外さない）。
+ * 古い・別の認識の `end` が、動いているセッションを JS の上だけで閉じた時（その後 `activeSession` が無いので、`stop`・`abort` が native を呼ばない）でも、
+ * `abortStrictRecognition()` は、これが残っていれば native の `abort` を出す（画面を離れた時に、マイクが必ず止まる）。
+ */
+let nativeMayBeRunning: SpeechModule | null = null;
+/**
+ * 出した `abort` で、その `end`（または上限）をまだ待っている数。待っている間は、`abortStrictRecognition()` が native の `abort` を重ねて出さない
+ * （重ねると `end` が複数届き、待ちが済んだ後に、遅れた `end` が次のセッションを閉じる）。
+ */
+let abortsInFlight = 0;
 
 function removeQuietly(subscription: Subscription | undefined): void {
   try {
@@ -195,6 +216,7 @@ function abortNativeAndWaitForEnd(speech: SpeechModule): void {
   });
   // `abort` を呼ぶ前に約束を登録する（`abort` の中から別の破棄・開始が呼ばれても、この待ちを見る）
   closing = Promise.all([closing, waited]).then(() => undefined);
+  abortsInFlight += 1;
 
   let done = false;
   let timer: unknown;
@@ -202,12 +224,19 @@ function abortNativeAndWaitForEnd(speech: SpeechModule): void {
   const finish = (): void => {
     if (done) return;
     done = true;
+    abortsInFlight -= 1;
     recognitionClock.clearTimeout(timer);
     removeQuietly(oneShot);
     release?.();
   };
+  // `end` が届いた時だけ「止まったことを確かめた」とする（時間切れ・`abort` が投げた時は、動いているかもしれないまま残す）
+  const confirmedEnd = (): void => {
+    if (done) return;
+    if (nativeMayBeRunning === speech) nativeMayBeRunning = null;
+    finish();
+  };
   try {
-    oneShot = speech.addListener('end', finish);
+    oneShot = speech.addListener('end', confirmedEnd);
     timer = recognitionClock.setTimeout(finish, STRICT_END_WAIT_MS);
     speech.abort();
   } catch {
@@ -215,12 +244,21 @@ function abortNativeAndWaitForEnd(speech: SpeechModule): void {
   }
 }
 
-/** `stop` の後に `end` が来なかった：native を `abort` で畳み、その `end`（または上限）を待ってから、解放して `onEnd` を呼ぶ */
+/**
+ * `stop` の後に `end` が来なかった：native を `abort` で畳み、その `end`（または上限）を待ってから、解放して `onEnd` を呼ぶ。
+ * ただし、その待ちの間に `abortStrictRecognition()` か次の開始が入ったら、このセッションは破棄された物として扱う（解放だけ。`onFinal`・`onEnd` は呼ばない）。
+ * 呼ぶと、画面を離れた後に確定の文字が呼び出し側（A5）へ届き、中継へ送られうる。
+ */
 async function giveUpWaitingForEnd(session: ActiveSession): Promise<void> {
   if (session.finished) return;
+  const generationAtGiveUp = startGeneration;
   retire(session);
   abortNativeAndWaitForEnd(session.native);
   await closing;
+  if (generationAtGiveUp !== startGeneration) {
+    releaseAudioSession(session.native);
+    return;
+  }
   concludeSession(session);
 }
 
@@ -304,6 +342,7 @@ export async function startStrictRecognition(
           releaseAudioSession(speech);
           throw error; // core が `start_failed` にする（やり直さない）
         }
+        nativeMayBeRunning = speech;
         return 'started';
       },
     },
@@ -319,13 +358,18 @@ export async function startStrictRecognition(
 /**
  * 認識を止め、その時点までの確定結果を受け取る（`end` で畳む）。冪等。動いていなければ・既に止めていれば何もしない。
  * `end` が `STRICT_STOP_WATCHDOG_MS` までに来ない時は見切って畳む（`abort`・解放・`onEnd`）。
+ * **呼び出し側は、`onEnd` を待ってから次を始める**（待たずに始めると、次の開始が前のセッションを `abort` し、最後の確定結果を捨てる）。
  */
 export async function stopStrictRecognition(): Promise<void> {
   const session = activeSession;
   if (!session || session.finished || session.stopRequested) return;
   session.stopRequested = true;
   session.stopTimer = recognitionClock.setTimeout(() => {
-    void giveUpWaitingForEnd(session);
+    giveUpWaitingForEnd(session).catch((error: unknown) => {
+      // 呼び出し側の callback（`onFinal`・`onEnd`）が投げた。解放と `onEnd` は済んでいる。タイマーの中なので受け手が無い：
+      // 握りつぶさず、既存の層（`speech-recognition-service.ts`）と同じく `console.warn` で記録する
+      console.warn('[StrictRecognition] a callback threw while closing a stopped session', error);
+    });
   }, STRICT_STOP_WATCHDOG_MS);
   try {
     session.native.stop();
@@ -338,25 +382,36 @@ export async function stopStrictRecognition(): Promise<void> {
 /**
  * 認識を即座に破棄する（確定結果を待たない・`onEnd` は呼ばない）。冪等。画面を離れる時に使う。
  * 開始前（`startStrictRecognition` の await 中）の要求も失効させる。native の `end`（または上限）が来るまで戻らない。
+ * **動いているセッションが無くても、`start` を出した後で `abort` の `end` を確かめていなければ、native の `abort` を出す**
+ * （古い・別の認識の `end` で JS だけが先に閉じた時も、離れた後にマイクが動いたままにならない）。`abort` を確かめた後の2回目からは native を呼ばない。
  */
 export async function abortStrictRecognition(): Promise<void> {
   startGeneration += 1;
-  await abortActiveSession();
+  await abortActiveSession(true);
 }
 
 /**
  * 動いているセッションの破棄（世代は進めない）。`startStrictRecognition` が直前のセッションを畳むのにも使う。
  * native の `abort` を出し、その `end`（または上限）を待ってから AVAudioSession を解放して戻る。
  * 動いているセッションが無くても、別の破棄の `end` 待ちが残っていれば、それが済むまで戻らない。
+ * `forceNative`（`abortStrictRecognition()` だけが付ける）：動いているセッションが無くても、`nativeMayBeRunning` があれば native の `abort` を出す。
  */
-async function abortActiveSession(): Promise<void> {
+async function abortActiveSession(forceNative = false): Promise<void> {
   const session = activeSession;
-  if (!session) {
+  if (session) {
+    retire(session);
+    abortNativeAndWaitForEnd(session.native);
     await closing;
+    releaseAudioSession(session.native);
     return;
   }
-  retire(session);
-  abortNativeAndWaitForEnd(session.native);
+  // 別の `abort` の `end` を待っている最中は、重ねて出さない（その `abort` が native を止める。待ちは下の `closing`）
+  const speech = forceNative && abortsInFlight === 0 ? nativeMayBeRunning : null;
+  if (speech) {
+    abortNativeAndWaitForEnd(speech);
+    await closing;
+    releaseAudioSession(speech);
+    return;
+  }
   await closing;
-  releaseAudioSession(session.native);
 }

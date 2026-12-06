@@ -70,7 +70,7 @@ function track(promise) {
 const count = (log, entry) => log.filter((e) => e === entry).length;
 
 /** 偽の native：呼ばれた順の記録（log）と、`start` に渡されたオプション（starts）を持つ */
-function makeNative({ onStart, onStop, abortDelivery = 'auto', stopDelivery = 'auto', leakyRemove = false } = {}) {
+function makeNative({ onStart, onStop, abortDelivery = 'auto', stopDelivery = 'auto', abortKeepsStop = false, leakyRemove = false } = {}) {
   const log = [];
   const starts = [];
   const sessionCalls = [];
@@ -102,7 +102,7 @@ function makeNative({ onStart, onStop, abortDelivery = 'auto', stopDelivery = 'a
     },
     abort() {
       log.push('abort');
-      if (stopHandle !== null) {
+      if (stopHandle !== null && !abortKeepsStop) {
         clearImmediate(stopHandle);
         stopHandle = null;
       }
@@ -853,6 +853,183 @@ test('R-35 入口の可否の確認（checkStrictRecognitionAvailability）と n
     assert.deepEqual(missing.native.log, []);
     assert.equal(missing.clock.pending, 0);
   } finally {
+    await teardown();
+  }
+});
+
+test('R-36 離脱の abort は、動いているセッションが無くても native を止める（古い・別の認識の end で JS だけが閉じた時）。end を確かめた後の2回目からは native を呼ばない', HANG_GUARD, async () => {
+  // 1) 別の認識の end が、動いているセッションを JS の上だけで閉じた（native は動いたまま）。その後、stop は何もできないが、離脱の abort は native を止める
+  const s = setup();
+  const session = makeCallbacks();
+  try {
+    await WIRED.startStrictRecognition('ja', session.callbacks);
+    s.native.emit('end');
+    await settle();
+    assert.deepEqual(session.events, [['end']]);
+    assert.equal(count(s.native.log, 'abort'), 0);
+    await WIRED.stopStrictRecognition();
+    assert.equal(count(s.native.log, 'stop'), 0, '動いているセッションが無いので、stop は native を呼べない');
+    await WIRED.abortStrictRecognition();
+    assert.equal(count(s.native.log, 'abort'), 1, '離脱の abort は、セッションが無くても native を止める');
+    assert.ok(s.native.log.lastIndexOf('session:false') > s.native.log.indexOf('abort'), 'abort の end の後に AVAudioSession を解放する');
+    assert.equal(s.native.listenerCount(), 0, 'end を待つ1回きりの購読が残らない');
+    assert.equal(s.clock.pending, 0);
+    await WIRED.abortStrictRecognition();
+    assert.equal(count(s.native.log, 'abort'), 1, 'abort の end を確かめた後は、native を呼ばない（冪等）');
+  } finally {
+    await teardown();
+  }
+
+  // 2) abort の end が来なかった（時間切れ）：止まったと確かめていないので、次の離脱の abort がもう一度 native へ出す
+  const silent = setup({ abortDelivery: 'never' });
+  try {
+    await WIRED.startStrictRecognition('ja', makeCallbacks().callbacks);
+    silent.native.emit('end');
+    await settle();
+    const first = track(WIRED.abortStrictRecognition());
+    await settleTimes(3);
+    assert.equal(first.done, false);
+    silent.clock.advance(K.STRICT_END_WAIT_MS);
+    await settleTimes(3);
+    assert.equal(first.done, true);
+    assert.equal(count(silent.native.log, 'abort'), 1);
+    const second = track(WIRED.abortStrictRecognition());
+    await settleTimes(3);
+    silent.clock.advance(K.STRICT_END_WAIT_MS);
+    await settleTimes(3);
+    assert.equal(second.done, true);
+    assert.equal(count(silent.native.log, 'abort'), 2, 'end を確かめていないので、もう一度 native へ出す');
+  } finally {
+    await teardown();
+  }
+
+  // 3) 別の abort の end を待っている最中は、native の abort を重ねない（重ねると、待ちが済んだ後に遅れた end が届く）
+  const held = setup({ abortDelivery: 'manual' });
+  try {
+    await WIRED.startStrictRecognition('ja', makeCallbacks().callbacks);
+    held.native.emit('end');
+    await settle();
+    const a = track(WIRED.abortStrictRecognition());
+    await settleTimes(3);
+    const b = track(WIRED.abortStrictRecognition());
+    await settleTimes(3);
+    assert.equal(count(held.native.log, 'abort'), 1, '待っている間の2回目は、native へ重ねて出さない');
+    assert.equal(a.done || b.done, false);
+    held.native.release();
+    await settleTimes(4);
+    assert.equal(a.done && b.done, true, 'どちらも、1回の end で済む');
+    assert.equal(count(held.native.log, 'abort'), 1);
+  } finally {
+    await teardown();
+  }
+
+  // 4) stop の end が JS へ届く前に次の開始が入った（abort の end と2回届く窓。防げない既知の窓。偽の native は、stop の end を abort の後も届ける）。
+  //    JS の上で新しいセッションが閉じても閉じなくても、離れた時の abort で native が止まる（abort はこの開始の前の1回と、離脱の1回）
+  const overlap = setup({ abortKeepsStop: true });
+  try {
+    await WIRED.startStrictRecognition('ja', makeCallbacks().callbacks);
+    await WIRED.stopStrictRecognition();
+    const next = track(WIRED.startStrictRecognition('en', makeCallbacks().callbacks));
+    await settleTimes(5);
+    assert.equal(next.done, true);
+    assert.equal(count(overlap.native.log, 'abort'), 1, '次の開始が、止めている最中の前のセッションを abort する');
+    await WIRED.abortStrictRecognition();
+    assert.equal(count(overlap.native.log, 'abort'), 2, '離れた時に、もう一度 native を止める');
+    assert.equal(overlap.native.listenerCount(), 0);
+  } finally {
+    await teardown();
+  }
+
+  // 5) start を出していない（今の Build）：離脱の abort は native に触れない
+  const never = setup();
+  try {
+    await REAL.abortStrictRecognition();
+    await WIRED.abortStrictRecognition();
+    assert.deepEqual(never.native.log, []);
+  } finally {
+    await teardown();
+  }
+});
+
+test('R-37 stop の見張りが切れた後の end 待ちの間に、離脱・次の開始が入ったら onFinal・onEnd を呼ばない（解放だけ）／callback が投げたら、握りつぶさず記録する', HANG_GUARD, async () => {
+  // 1) 離脱（abortStrictRecognition）
+  const leave = setup({ stopDelivery: 'never', abortDelivery: 'manual' });
+  try {
+    await WIRED.startStrictRecognition('ja', leave.callbacks);
+    leave.native.emit('result', { isFinal: false, results: [{ transcript: '話した途中' }] });
+    await WIRED.stopStrictRecognition();
+    leave.clock.advance(K.STRICT_STOP_WATCHDOG_MS); // 見張りが切れた：abort を出して、その end を待つ
+    await settleTimes(3);
+    assert.equal(count(leave.native.log, 'abort'), 1);
+    assert.deepEqual(leave.events, [['interim', '話した途中']], '待っている間は、まだ何も渡さない');
+    const leaving = track(WIRED.abortStrictRecognition());
+    await settleTimes(3);
+    assert.equal(count(leave.native.log, 'abort'), 1, '待っている最中の離脱は、native の abort を重ねない');
+    leave.native.release();
+    await settleTimes(4);
+    assert.equal(leaving.done, true);
+    assert.deepEqual(leave.events, [['interim', '話した途中']], '離脱の後に、救済の onFinal も onEnd も呼ばない（確定の文字が中継へ送られない）');
+    assert.equal(count(leave.native.log, 'session:false'), 1, '解放だけは行う');
+    assert.equal(leave.native.listenerCount(), 0);
+    assert.equal(leave.clock.pending, 0);
+  } finally {
+    await teardown();
+  }
+
+  // 2) 次の開始
+  const restart = setup({ stopDelivery: 'never', abortDelivery: 'manual' });
+  const fresh = makeCallbacks();
+  try {
+    await WIRED.startStrictRecognition('ja', restart.callbacks);
+    restart.native.emit('result', { isFinal: false, results: [{ transcript: '話した途中' }] });
+    await WIRED.stopStrictRecognition();
+    restart.clock.advance(K.STRICT_STOP_WATCHDOG_MS);
+    await settleTimes(3);
+    const starting = track(WIRED.startStrictRecognition('en', fresh.callbacks));
+    await settleTimes(3);
+    assert.equal(starting.done, false, '古い end を待っている間は、次の開始も待つ');
+    restart.native.release();
+    await settleTimes(4);
+    assert.equal(starting.done, true);
+    assert.equal(starting.value.ok, true);
+    assert.deepEqual(restart.events, [['interim', '話した途中']], '次の開始の後に、前のセッションの onFinal・onEnd を呼ばない');
+    assert.equal(count(restart.native.log, 'abort'), 1);
+    assert.ok(restart.native.log.indexOf('session:false') < restart.native.log.lastIndexOf('start'), '解放は、次の start より前');
+    restart.native.emit('result', { isFinal: true, results: [{ transcript: 'hello' }] });
+    assert.deepEqual(fresh.events, [['final', 'hello']]);
+  } finally {
+    await teardown();
+  }
+
+  // 3) callback が投げた：解放と onEnd は済ませ、タイマーの中の未処理の拒否にせず、console.warn で記録する
+  const warned = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => {
+    warned.push(args);
+  };
+  const throwing = setup({ stopDelivery: 'never' });
+  const calls = [];
+  try {
+    const callbacks = {
+      onInterim: () => calls.push('interim'),
+      onFinal: () => {
+        throw new Error('final failed');
+      },
+      onEnd: () => calls.push('end'),
+      onError: () => calls.push('error'),
+    };
+    await WIRED.startStrictRecognition('ja', callbacks);
+    throwing.native.emit('result', { isFinal: false, results: [{ transcript: '話した途中' }] });
+    await WIRED.stopStrictRecognition();
+    throwing.clock.advance(K.STRICT_STOP_WATCHDOG_MS);
+    await settleTimes(5);
+    assert.equal(warned.length, 1, '握りつぶさず記録する（1回）');
+    assert.match(String(warned[0][0]), /StrictRecognition/);
+    assert.equal(warned[0][1]?.message, 'final failed');
+    assert.deepEqual(calls, ['interim', 'end'], 'onFinal が投げても onEnd は呼ぶ');
+    assert.equal(count(throwing.native.log, 'session:false'), 1);
+  } finally {
+    console.warn = originalWarn;
     await teardown();
   }
 });

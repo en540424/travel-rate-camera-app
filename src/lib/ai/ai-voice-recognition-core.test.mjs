@@ -419,13 +419,28 @@ test('R-16 確認が返らない：時間切れで on_device_unverified（手前
   K.SYSTEM_STRICT_CLOCK.clearTimeout(handle);
 });
 
+/** 依存のファイルを読む。読めない（`node_modules` が無い・置き場所が違う）時も、見直しの文で落ちる（ENOENT の生の例外にしない） */
+function readDependencyFile(root, relative, review) {
+  try {
+    return readFileSync(join(root, relative), 'utf8').replace(/\r\n/g, '\n');
+  } catch (error) {
+    return assert.fail(`${review}（依存のファイルを読めない：${relative}。node_modules が無い・置き場所が違う場合も、ここへ来る。${String(error?.code ?? error)}）`);
+  }
+}
+
 test('R-15 依存の前提（A2 への引き継ぎ）：expo-speech-recognition は 56.0.3・端末内に未対応の locale は黙ってサーバーの認識になる Swift の1か所・abort が後から end を送る形が、今のまま', () => {
   const root = fileURLToPath(new URL('../../../node_modules/expo-speech-recognition/', import.meta.url));
-  const read = (relative) => readFileSync(join(root, relative), 'utf8').replace(/\r\n/g, '\n');
   const review =
     '依存 expo-speech-recognition の前提が変わった。A2（locale ごとの端末内の確認の native）を見直す：入口（ai-voice-recognition.ts）の差し込み口 onDeviceLocaleProbe・' +
     'core の冒頭の注（なぜ locale ごとの確認が要るか）・`abort` の end 待ち（closing）の前提を、新しい版のソースで読み直す。' +
     '読みが外れたまま進めると、requiresOnDeviceRecognition: true が黙って無視され、サーバーの認識になりうる';
+  const read = (relative) => readDependencyFile(root, relative, review);
+
+  // 依存が読めない時は、見直しの文で落ちる（node_modules が無い・置き場所が違う場合の確かめ）
+  assert.throws(
+    () => readDependencyFile(join(root, 'no-such-directory'), 'package.json', review),
+    (error) => error.name === 'AssertionError' && error.message.includes('A2') && error.message.includes('ENOENT'),
+  );
 
   const pkg = JSON.parse(read('package.json'));
   assert.equal(pkg.name, 'expo-speech-recognition');
@@ -446,5 +461,7 @@ test('R-15 依存の前提（A2 への引き継ぎ）：expo-speech-recognition 
 
   // `abort` は `error: aborted` を送ってから recognizer の abort（`end` を後から送る）を呼ぶ。入口は、その `end` を待ってから次の購読を付ける
   const nativeModule = read('ios/ExpoSpeechRecognitionModule.swift');
+  // `start` が認識器を作り直すのは、まだ無い時と locale が変わった時だけ（同じ locale なら使い回す＝端末内の指定の判断は、その認識器の `supportsOnDeviceRecognition` で決まる。入口の差し込み口の注）
+  assert.match(nativeModule, /if self\.speechRecognizer == nil \|\| currentLocale != options\.lang \{/, review);
   assert.match(nativeModule, /Function\("abort"\)[\s\S]{0,200}?sendEvent\("error", \["error": "aborted"[\s\S]{0,200}?await recognizer\.abort\(\)/, review);
 });
