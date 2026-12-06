@@ -12,6 +12,15 @@
  * 3. Pro+ の検証用の env（EXPO_PUBLIC_PRO_PLUS_QA=1・EXPO_PUBLIC_AI_GATEWAY_QA_URL）は、EAS の Build で profile が testflight-proplus-qa の時だけ許す。
  *    それ以外の profile でこの env が入っていたら（expo.dev の環境変数の誤設定など）、Build を失敗させる（assertQaEnvOnlyInQaProfile）。
  *    eas.json の production・preview・development・development-isolated は、この2つを中立の値（"0"・"off"）で固定している（eas.json の env が expo.dev の値に勝つ）。
+ * 4. iOS の権限の確認に出る文の13言語（`locales`＝言語ごとの文のファイルへの参照。GX-17p ②・H-X41・Human 承認 2026-12-05）は、次のどちらかの時だけ足す。
+ *    app.json には `locales` を書かない（書くと全 profile の本番の Build にも13の言語の宣言が出来て、設定アプリの言語の一覧に13言語が出る見込みのため。GX-02 の守りを越える）。
+ *    - 多言語の公開フラグ（`SHOW_MULTILINGUAL_UI`）が真：本番に多言語を出す時に、言語の宣言も一緒に入る。
+ *      フラグの値は TS の定数（src/config/feature-flags.ts）なので、ここからは読めない。同じ値の写し（src/config/multilingual-ui-flag.json）を読む。
+ *      **フラグを変える時は写しも同じ値にする**（食い違いは src/i18n/permission-strings-wiring.test.mjs が落とす）。
+ *    - 開発の版の環境（上の 1・2 の印：言語のメニューの印 TABIRATE_IOS_LANGUAGE_MENU=1＝eas.json の development・development-isolated、
+ *      または開発専用アプリの印 TABIRATE_APP_VARIANT）：開発の Build で13言語の確認の文を見られる。
+ *    本番・preview・Pro+ の検証用の Build は、フラグが偽の間は足さない（今の Build と同じ）。
+ *    実機で確かめる事（`CFBundleAllowMixedLocalizations` は今は足さず、Build で要るかを確かめる）は RELEASE_PREP.md の §9・TEST_CHECKLIST.md の #149。
  */
 const IOS_APP_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it']; // src/i18n/i18n-core.ts の APP_LANGUAGES と同じ並び（src/i18n/gx02-prep.test.mjs が一致を検査）
 
@@ -62,6 +71,36 @@ function withVariant(config, name) {
   };
 }
 
+// 多言語の公開フラグ（src/config/feature-flags.ts の SHOW_MULTILINGUAL_UI）の写し。上の 4 のとおり、同じ値に保つ（この写しの値は変えない・フラグが偽の間は偽）
+const MULTILINGUAL_UI_FLAG = require('./src/config/multilingual-ui-flag.json').SHOW_MULTILINGUAL_UI;
+
+/**
+ * 開発の版の環境か：言語のメニューの印（eas.json の development・development-isolated）か、開発専用アプリの印（development-isolated）がある。
+ * 本番・preview・Pro+ の検証用の profile には、どちらの印も無い（src/i18n/gx02-prep.test.mjs・src/config/app-variant.test.mjs が eas.json で固定）。純粋関数。
+ */
+function isDevelopmentBuild(env) {
+  return env.TABIRATE_IOS_LANGUAGE_MENU === '1' || (env.TABIRATE_APP_VARIANT !== undefined && env.TABIRATE_APP_VARIANT !== '');
+}
+
+/** 権限の文の `locales` を足すか（H-X41）：多言語の公開フラグが真、または開発の版の環境。フラグが真偽値でなければ止める（打ち間違いで黙って無効にしない）。純粋関数 */
+function shouldAddPermissionLocales({ env, showMultilingualUi }) {
+  if (typeof showMultilingualUi !== 'boolean') throw new Error('src/config/multilingual-ui-flag.json の SHOW_MULTILINGUAL_UI が true か false でない（app.config.js）');
+  return showMultilingualUi === true || isDevelopmentBuild(env);
+}
+
+/** app.json に `locales` を直に書かせない（書くと、条件に関係なく本番の Build にも13言語の宣言が出来る）。足すのはこのファイルだけ */
+function assertNoStaticLocales(config) {
+  if (config.locales !== undefined) throw new Error('app.json に locales がある。権限の文の locales は app.config.js が条件つきで足す（app.json には書かない）（app.config.js）');
+}
+
+/** 13言語（`IOS_APP_LANGUAGES` の並び）の権限の文のファイルへの参照を足す。元の設定は書き換えない */
+function withPermissionLocales(config) {
+  assertNoStaticLocales(config);
+  const locales = {};
+  for (const lang of IOS_APP_LANGUAGES) locales[lang] = `./locales/ios/${lang}.json`;
+  return { ...config, locales };
+}
+
 const QA_PROFILE = 'testflight-proplus-qa';
 
 /**
@@ -84,10 +123,16 @@ function assertQaEnvOnlyInQaProfile(env) {
 
 module.exports = ({ config }) => {
   assertQaEnvOnlyInQaProfile(process.env);
+  assertNoStaticLocales(config);
   let out = config;
   if (process.env.TABIRATE_IOS_LANGUAGE_MENU === '1') out = withLanguageMenu(out);
   const variant = process.env.TABIRATE_APP_VARIANT;
   if (variant !== undefined && variant !== '') out = withVariant(out, variant);
+  // 権限の文の locales は最後に足す（前の段が `...config` を取りこぼしても、足した物が消えない）
+  if (shouldAddPermissionLocales({ env: process.env, showMultilingualUi: MULTILINGUAL_UI_FLAG })) out = withPermissionLocales(out);
   return out;
 };
 module.exports.assertQaEnvOnlyInQaProfile = assertQaEnvOnlyInQaProfile;
+module.exports.isDevelopmentBuild = isDevelopmentBuild;
+module.exports.shouldAddPermissionLocales = shouldAddPermissionLocales;
+module.exports.withPermissionLocales = withPermissionLocales;
