@@ -1406,6 +1406,7 @@ export const ja = {
   'proplus.lists.copy.action': '前の旅行から写す',
   'proplus.lists.copy.intro': '選んだ旅行の持ち物を、今の旅行へ新しい項目として追加します。チェックは外れた状態になり、元の旅行の持ち物は変わりません。',
   'proplus.lists.copy.none': '写せる持ち物のある旅行がありません。',
+  'proplus.lists.copy.endedTrip': '終了した旅行へは、前の旅行の持ち物を写せません。',
   'proplus.lists.copy.count': { other: '{count}件' },
   'proplus.lists.copy.confirm.title': '持ち物を写しますか？',
   'proplus.lists.copy.confirm.body': { other: '「{name}」の持ち物{count}件を、今の旅行へ追加します。' },

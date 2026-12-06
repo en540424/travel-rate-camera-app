@@ -1406,6 +1406,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.action': 'Copia da un viaggio precedente',
   'proplus.lists.copy.intro': 'I bagagli del viaggio scelto vengono aggiunti al viaggio attuale come nuove voci. Partono non spuntate e le voci del viaggio originale non cambiano.',
   'proplus.lists.copy.none': 'Nessun altro viaggio ha bagagli da copiare.',
+  'proplus.lists.copy.endedTrip': 'Non è possibile copiare i bagagli in un viaggio terminato.',
   'proplus.lists.copy.count': { one: '{count} voce', other: '{count} voci' },
   'proplus.lists.copy.confirm.title': 'Copiare i bagagli?',
   'proplus.lists.copy.confirm.body': { one: '{count} voce di «{name}» verrà aggiunta al viaggio attuale.', other: '{count} voci di «{name}» verranno aggiunte al viaggio attuale.' },

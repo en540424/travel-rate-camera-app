@@ -303,10 +303,26 @@ export function proplusScreenViolations(code) {
 // ─── H-X25 5-B：経路の引数 `tripId` で旅行を開く一覧の画面（listPin） ──────────────────────────────
 
 /**
- * 経路の引数 `tripId` で旅行を開く一覧の画面（repo 相対のパス）。`listPinViolations` を全部へ当てる（B1：メモ。B3 で足す：リマインダー・添付・リスト・予定・地図）。
+ * 経路の引数 `tripId` で旅行を開く一覧の画面（repo 相対のパス）。`listPinViolations` を全部へ当てる（B1：メモ。B3a：リマインダー・添付・リスト。B3b で足す：予定・地図）。
  * 画面を足したら、ここへ足す（`parseRouteTripId` を外した画面が規則の外へ抜けないように、画面の側の呼び出しではなく**この表**で対象を決める）
  */
-export const LIST_PIN_SCREENS = ['src/app/proplus/notes.tsx'];
+export const LIST_PIN_SCREENS = [
+  'src/app/proplus/notes.tsx',
+  'src/app/proplus/reminders.tsx',
+  'src/app/proplus/attachments.tsx',
+  'src/app/proplus/lists.tsx',
+];
+
+/**
+ * 一覧の画面ごとの、`listPinViolations` の追加の規則（B3a）。**リストの一覧だけ**：操作の出し分け（終了した旅行では「前の旅行から写す」を出さない・使用中と違う旅行では「記録として保存」を出さない・
+ * 日常の買い物には案内を出さない）が核（`openedListActions`・`listsOpenedBanner`）にあり、画面はその入力（`openedBanner: opened.banner`）と案内（`listsOpenedBanner(screen.scope, opened.banner)`）を結ぶ。
+ * 「記録として保存」で保存の画面を開く `router.navigate(internalHref(h))`（追加の画面ではなく、カメラのタブ）だけを、この画面に限って許す
+ * @param {string} path repo 相対のパス
+ * @returns {{ listsActions: boolean }}
+ */
+export function listPinOptionsOf(path) {
+  return { listsActions: path === 'src/app/proplus/lists.tsx' };
+}
 
 /**
  * 経路で旅行を開く一覧の画面（コメントを除いたソース）の、**誤った書き方**を返す（空なら守れている）。`proplusScreenViolations` と一緒に使う：
@@ -317,19 +333,26 @@ export const LIST_PIN_SCREENS = ['src/app/proplus/notes.tsx'];
  * - **使用中の旅行（`activeTrip`・`activeTripId`）は、上の取り方・`screenTripId(route, activeTripId)`・`openedTripView({ … activeTrip … })` の中だけ**
  *   （題名・案内は `opened.name`・`opened.banner` から。使用中の旅行の名前を題名に使うと、終了した旅行を開いても使用中の旅行の名前が出る）
  * - 案内は `openedTripBannerMessage(opened.banner)` の結果を `t(banner.key, banner.params)` で出す（案内を消す書き換えを止める）
- * - 追加の画面へ行く `router` の移動（`push`・`navigate`・`replace`・`dismissTo`・`prefetch`・`setParams` のどれも同じ）は、`{ pathname: '…', params: addParams }`（`const addParams = routeTripParams(route);`。経路で開いた時に `tripId` を渡す）か、
+ * - 追加の画面へ行く `router` の移動（`push`・`navigate`・`replace`・`dismissTo`・`prefetch`・`setParams` のどれも同じ）は、`{ pathname: '…', params: xxxParams }`
+ *   （`xxxParams` は `const xxxParams = routeTripParams(route);` か `const xxxParams = routeAddParams(route, { … });` で作った変数だけ。経路で開いた時に `tripId` を渡す。
+ *   追加の画面が `mode`・`kind`・`scope` など他の引数も要る時は `routeAddParams`）か、
  *   既にある項目を開く `{ pathname: '…', params: { id } }` だけ。引数の無い・文字列の行き先は、追加の画面が使用中の旅行へ書くので止める。
  *   `router` を別名・分割代入・括弧の添字・呼び出さない参照で使う書き方も止める（上の確かめをすり抜けて追加の画面へ行く道になる）。`Link`・`Redirect`・`useRouter` は import の許可リストが止める
+ * - 経路の引数の取り出しは `{ tripId: tripParam }` を含む分割代入（リストの一覧は `kind`・`scope` も読む。`{ kind: kindParam, scope: scopeParam, tripId: tripParam }`）
+ * - `opts.listsActions`（リストの一覧だけ。`listPinOptionsOf`）：状態の決めへ `openedBanner: opened.banner` を渡す（終了した旅行では写す・使用中と違う旅行では記録として保存を出さない）・
+ *   案内は `openedTripBannerMessage(listsOpenedBanner(screen.scope, opened.banner))`（日常の買い物には出さない）・`router.navigate(internalHref(h))` だけを例外として許す
+ *   （保存の画面〈カメラのタブ〉を開く導線。追加の画面ではない。他の画面では止める）
  * @param {string} code コメントを除いた画面のソース
+ * @param {{ listsActions?: boolean }} [opts]
  * @returns {{ rule: string, text: string }[]}
  */
-export function listPinViolations(code) {
+export function listPinViolations(code, opts = {}) {
   const out = [];
   const add = (text) => out.push({ rule: 'listPin', text: String(text).replace(/\s+/g, ' ').slice(0, 90) });
   const body = code.replace(/^\s*import\b[\s\S]*?;\s*$/gm, '');
   const once = (re) => [...body.matchAll(re)].length === 1;
 
-  if (!/\bconst\s*\{\s*tripId:\s*tripParam\s*\}\s*=\s*useLocalSearchParams<[^>]*>\(\)\s*;/.test(body)) add('tripId param is not read from useLocalSearchParams');
+  if (!/\bconst\s*\{\s*(?:\w+\s*:\s*\w+\s*,\s*)*tripId:\s*tripParam\s*(?:,\s*\w+\s*:\s*\w+\s*)*\}\s*=\s*useLocalSearchParams<[^>]*>\(\)\s*;/.test(body)) add('tripId param is not read from useLocalSearchParams');
   if (!once(/\bparseRouteTripId\s*\(/g) || !/\bconst\s+route\s*=\s*parseRouteTripId\(\s*tripParam\s*\)\s*;/.test(body)) add('route is not parseRouteTripId(tripParam) once');
   if (!/\bconst\s+listTripId\s*=\s*screenTripId\(\s*route\s*,\s*activeTripId\s*\)\s*;/.test(body)) add('listTripId is not screenTripId(route, activeTripId)');
   if (!/\bconst\s+loadedTrip\s*=\s*useOpenedTrip\(\s*route\s*\)\s*;/.test(body)) add('loadedTrip is not useOpenedTrip(route)');
@@ -343,6 +366,10 @@ export function listPinViolations(code) {
     if (!trip || trip[1].trim() !== 'listTripId') add(`tripId: ${trip ? trip[1].trim() : '(none)'}`);
     const gate = /\bopenedGate\s*:\s*([^,}\n]*)/.exec(inner);
     if (!gate || gate[1].trim() !== 'opened.gate') add(`openedGate: ${gate ? gate[1].trim() : '(none)'}`);
+    // 案内の種類（操作の出し分け用）は `opened.banner` だけ。リストの一覧は必ず渡す（渡さないと、終了した旅行でも「前の旅行から写す」・別の旅行でも「記録として保存」が出る）
+    const bannerKind = /\bopenedBanner\s*:\s*([^,}\n]*)/.exec(inner);
+    if (bannerKind && bannerKind[1].trim() !== 'opened.banner') add(`openedBanner: ${bannerKind[1].trim()}`);
+    if (opts.listsActions && !bannerKind) add('openedBanner: (none)');
   }
 
   // 使用中の旅行は、決まった所だけ
@@ -354,17 +381,24 @@ export function listPinViolations(code) {
   for (const m of rest.matchAll(/\bactiveTrip(?:Id)?\b/g)) add(rest.slice(Math.max(0, m.index - 20), m.index + 30));
 
   // 案内
-  if (!/\bopenedTripBannerMessage\(\s*opened\.banner\s*\)/.test(body)) add('banner is not openedTripBannerMessage(opened.banner)');
+  if (opts.listsActions) {
+    // リストの一覧：日常の買い物には案内を出さない（案内の元は核の `listsOpenedBanner`）
+    if (!/\bopenedTripBannerMessage\(\s*listsOpenedBanner\(\s*screen\.scope\s*,\s*opened\.banner\s*\)\s*\)/.test(body)) add('banner is not openedTripBannerMessage(listsOpenedBanner(screen.scope, opened.banner))');
+  } else if (!/\bopenedTripBannerMessage\(\s*opened\.banner\s*\)/.test(body)) add('banner is not openedTripBannerMessage(opened.banner)');
   if (!/\bt\(\s*banner\.key\s*,\s*banner\.params\s*\)/.test(body)) add('banner message is not shown');
   if (!/\bscreen\.kind\s*===\s*'tripNotFound'/.test(body) || !/t\(\s*'proplus\.openedTrip\.notFound'\s*\)/.test(body)) add('tripNotFound state is not shown');
 
-  // 追加の画面への道：経路で開いた時は tripId を渡す
-  if (!/\bconst\s+addParams\s*=\s*routeTripParams\(\s*route\s*\)\s*;/.test(body)) add('addParams is not routeTripParams(route)');
+  // 追加の画面への道：経路で開いた時は tripId を渡す。引数の変数は `routeTripParams(route)`・`routeAddParams(route, { … })` で作ったものだけ（`route` は上の経路の引数の読み結果）
+  const paramVars = new Set([...body.matchAll(/\bconst\s+(\w+)\s*=\s*(?:routeTripParams\(\s*route\s*\)|routeAddParams\(\s*route\s*,\s*\{[^{}]*\}\s*\))\s*;/g)].map((x) => x[1]));
+  if (paramVars.size === 0) add('addParams is not routeTripParams(route) / routeAddParams(route, { … })');
   // 移動の呼び出しは push だけでなく replace・dismissTo など全部（`replace` で追加の画面へ行く抜け道を作らない）
   const NAV = 'push|navigate|replace|dismissTo|prefetch|setParams';
-  for (const m of body.matchAll(new RegExp(`\\brouter\\.(?:${NAV})\\s*\\(`, 'g'))) {
+  for (const m of body.matchAll(new RegExp(`\\brouter\\.(${NAV})\\s*\\(`, 'g'))) {
     const inner = balancedInner(body, m.index + m[0].length - 1) ?? '';
-    const ok = /^\s*\{\s*pathname:\s*'[^']*',\s*params:\s*(?:addParams|\{\s*id\s*\})\s*\}\s*$/.test(inner);
+    const form = /^\s*\{\s*pathname:\s*'[^']*',\s*params:\s*(?:(\w+)|\{\s*id\s*\})\s*\}\s*$/.exec(inner);
+    // 例外（リストの一覧だけ）：保存の画面（カメラのタブ）を開く導線。`router.navigate(internalHref(h))` の形だけ（`h` は core が作った `RecordSaveHandoff`）
+    const handoff = opts.listsActions === true && m[1] === 'navigate' && /^\s*internalHref\(\s*h\s*\)\s*$/.test(inner);
+    const ok = handoff || (form !== null && (form[1] === undefined || paramVars.has(form[1])));
     if (!ok) add(m[0] + inner);
   }
   // `router` を移動の呼び出し以外の形で使わない（別名・分割代入・添字・呼び出さない参照は、上の確かめを通らずに追加の画面へ行ける）。行き先を持たない戻る系だけは許す
@@ -550,6 +584,10 @@ export const EDIT_ALLOW_PATHS = [
  */
 export const OPENED_TRIP_ALLOW_PATHS = [
   'src/app/proplus/notes.tsx',
+  'src/app/proplus/reminders.tsx',
+  'src/app/proplus/attachments.tsx',
+  'src/app/proplus/lists.tsx',
+  'src/app/proplus/lists-copy.tsx',
   'src/app/proplus/notes-edit.tsx',
   'src/app/proplus/reminders-edit.tsx',
   'src/app/proplus/lists-edit.tsx',
@@ -595,7 +633,7 @@ export const SEARCH_IMPORT_ALLOW = {
     ],
   },
   'src/app/proplus/attachments.tsx': {
-    'expo-router': ['router'],
+    'expo-router': ['router', 'useLocalSearchParams'],
     react: ['useRef'],
     'react-native': ['ScrollView', 'View'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
@@ -604,11 +642,13 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/ui/EmptyState': ['EmptyState'],
     '@/components/ui/PrimaryButton': ['PrimaryButton'],
     '@/components/ui/SectionCard': ['SectionCard'],
+    '@/hooks/use-opened-trip': ['useOpenedTrip'],
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
     '@/i18n': ['useT'],
     '@/lib/proplus/attachments-screen-core': [
       'ATTACHMENT_BLOCK_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentBlockParams', 'attachmentsNoTripMessageKey', 'buildAttachmentsListView', 'resolveAttachmentsScreen',
     ],
+    '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeAddParams', 'screenTripId'],
     '@/lib/proplus/screen-flow-core': ['createTapGate'],
     '@/stores/trip-store': ['useTripStore'],
     '@/utils/format': ['formatDisplayNumberText'],
@@ -775,6 +815,81 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/screen-flow-core': ['createTapGate'],
     '@/stores/trip-store': ['useTripStore'],
     '@/theme/tokens': ['spacing'],
+  },
+  // B3a：リマインダー・リストの一覧と、リストを写す画面（`attachments.tsx` は添付の表〈上〉）
+  'src/app/proplus/reminders.tsx': {
+    'expo-router': ['router', 'useLocalSearchParams'],
+    react: ['useRef'],
+    'react-native': ['ScrollView', 'View'],
+    '@/config/proplus-limits': ['PROPLUS_LIMITS'],
+    '@/components/proplus/no-trip-guide': ['NoTripGuide'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp', 'Row'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/EmptyState': ['EmptyState'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SectionCard': ['SectionCard'],
+    '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-now': ['useNow'],
+    '@/hooks/use-opened-trip': ['useOpenedTrip'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'screenTripId'],
+    '@/lib/proplus/reminders-ops-core': ['buildDoneReminderOp'],
+    '@/lib/proplus/reminders-screen-core': [
+      'buildNextRingsView', 'buildRemindersView', 'endedTripIdsOf', 'noTripMessageKey', 'REMINDER_ACTION_HIT_SLOP', 'reminderPartTexts', 'REMINDERS_WRITE_NOTICE_KEYS',
+      'resolveRemindersScreen', 'ReminderItemView',
+    ],
+    '@/lib/proplus/screen-flow-core': ['createTapGate'],
+    '@/stores/trip-store': ['useTripStore'],
+  },
+  'src/app/proplus/lists.tsx': {
+    'expo-router': ['router', 'useLocalSearchParams'],
+    react: ['useRef', 'useState'],
+    // 検索の画面の許可リストの変異（scripts/proplus-mutation-check.mjs の F-4a）は、`react` と `react-native` の2行の並びを1か所だけ探す。この画面でも同じ並びにすると2か所になるので、間にこの行を置く
+    'react-native': ['ScrollView', 'View'],
+    '@/components/proplus/no-trip-guide': ['NoTripGuide'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp', 'Row'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/EmptyState': ['EmptyState'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    '@/components/ui/SectionCard': ['SectionCard'],
+    '@/hooks/use-apply-flow': ['useApplyFlow'],
+    '@/hooks/use-opened-trip': ['useOpenedTrip'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/lists-ops-core': ['buildCheckOp', 'buildMoveListOp'],
+    '@/lib/proplus/lists-screen-core': [
+      'buildListsView', 'LIST_ACTION_HIT_SLOP', 'LIST_KIND_LABELS', 'LIST_KINDS', 'LIST_SCOPE_LABELS', 'LIST_SCOPES', 'LISTS_WRITE_NOTICE_KEYS', 'listsEmptyBodyKey', 'listsOpenedBanner',
+      'listsSubtitleKey', 'noTripMessageKey', 'parseListKind', 'parseListScope', 'resolveListsScreen', 'rowPartTexts', 'ListItemView', 'ListMovePlan', 'ListScope', 'RecordSaveHandoff',
+    ],
+    '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeAddParams', 'routeTripParams', 'screenTripId'],
+    '@/lib/proplus/proplus-v2-core': ['ListKind'],
+    '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],
+    '@/stores/record-name-handoff': ['putRecordName'],
+    '@/stores/trip-store': ['useTripStore'],
+    '@/theme/tokens': ['spacing'],
+  },
+  'src/app/proplus/lists-copy.tsx': {
+    'expo-router': ['useLocalSearchParams'],
+    react: ['useState'],
+    'react-native': ['Alert', 'ScrollView', 'View'],
+    '@/components/proplus/no-trip-guide': ['NoTripGuide'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Notice', 'pp', 'Row'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/SectionCard': ['SectionCard'],
+    '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    '@/hooks/use-apply-flow': ['useApplyFlow'],
+    '@/hooks/use-opened-trip': ['useOpenedTrip'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/lists-ops-core': ['buildCopyPackingOp'],
+    '@/lib/proplus/lists-screen-core': ['buildCopyView', 'canPickCopySource', 'copyConfirmMessage', 'LISTS_WRITE_NOTICE_KEYS', 'noTripMessageKey', 'resolveListCopy', 'CopySource', 'ListsWriteNotice'],
+    '@/lib/proplus/opened-trip-core': [
+      'initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'RouteTripId',
+    ],
+    '@/stores/trip-store': ['useTripStore'],
   },
   'src/app/proplus/notes-edit.tsx': {
     'expo-router': ['useLocalSearchParams'],

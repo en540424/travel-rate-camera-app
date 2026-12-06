@@ -70,7 +70,8 @@ test('一覧：権限が無ければ（見るだけ・案内・読み込めな�
   ]);
   const st = Lists.setListItemChecked(s, ids[2], true, c).state;
   for (const access of ['hidden', 'upsell', 'read_only', 'full']) for (const loadStatus of [{ status: 'loading' }, { status: 'ok' }, { status: 'empty' }, { status: 'blocked', reason: 'invalid' }]) for (const list of ['packing', 'shopping']) {
-    const screen = S.resolveListsScreen({ access, loadStatus, deleteIncomplete: false, saveUnknown: false, list, scope: 'trip', activeTripId: 1 });
+    // H-X25 5-B（B3a）：入力の名前を `activeTripId` から `tripId` へ替えた。替えないと `tripId` が無い（noTrip になり、下の `continue` で全部飛ばされて、確かめが空になる）
+    const screen = S.resolveListsScreen({ access, loadStatus, deleteIncomplete: false, saveUnknown: false, list, scope: 'trip', tripId: 1 });
     if (screen.kind !== 'ready') continue;
     const view = S.buildListsView({ state: st, list, tripId: 1, actions: screen.actions });
     const any = view.showAdd || view.showCopy || view.items.some((i) => i.check !== null || i.up !== null || i.down !== null || i.handoff !== null);
@@ -755,7 +756,8 @@ test('静的：リストの画面は状態・出し分け・保存の入力を�
     assert.equal(/\b(planListMove|normalizePlaceId|moveListItem|updateListItem|addListItem|setListItemChecked|copyPackingFromTrip|deleteListItem)\b/.test(src), false, `${name}: 計画・正規化・操作は core`);
     assert.equal(/\[busy, setBusy\]/.test(src), false, `${name}: 二重の押下は useApplyFlow の門`);
   }
-  assert.match(list, /resolveListsScreen\(\{ access, loadStatus, deleteIncomplete, saveUnknown, list, scope, activeTripId: activeTrip\?\.id \?\? null \}\)/);
+  // H-X25 5-B（B3a）：一覧に出す旅行は `listTripId`（経路の引数の旅行が先・無ければ使用中の旅行）。開いた旅行の読み込みの門（`opened.gate`）と案内の種類（`opened.banner`：終了した旅行では写す・使用中と違う旅行では記録として保存を出さない）も渡す
+  assert.match(list, /resolveListsScreen\(\{ access, loadStatus, deleteIncomplete, saveUnknown, list, scope, tripId: listTripId, openedGate: opened\.gate, openedBanner: opened\.banner \}\)/);
   assert.match(list, /buildListsView\(\{ state: data, list: screen\.list, tripId: screen\.tripId, actions: screen\.actions \}\)/);
   assert.match(edit, /resolveListEdit\(\{[^}]*\bitems: data\.listItems, deleting: flow\.deleting,\s*\}\)/, 'deleting は flow の値');
   assert.match(edit, /flow=\{flow\}/);
@@ -763,15 +765,16 @@ test('静的：リストの画面は状態・出し分け・保存の入力を�
   assert.match(edit, /flow\.run\(buildRemoveListOp\(itemId\), \{ leaveOnSuccess: true, intent: 'delete' \}\)/);
   assert.match(edit, /applyListDraftPatch\(d, patch, controls\.fieldsEditable\)/);
   assert.match(copy, /flow\.run\(buildCopyPackingOp\(\{ fromTripId: source\.tripId, toTripId: tripId \}\), \{ leaveOnSuccess: true, requireTripId: tripId \}\)/);
-  assert.match(copy, /resolveListCopy\(\{ access, loadStatus, deleteIncomplete, saveUnknown, activeTripId: openedTripId \}\)/);
+  assert.match(copy, /resolveListCopy\(\{ access, loadStatus, deleteIncomplete, saveUnknown, activeTripId: openedTripId, openedGate: opened\.gate, openedBanner: opened\.banner \}\)/);
   // 追加の旅行は開いた時に固定
   assert.match(edit, /tripId: openedTripId/);
   // H-X25 5-B：固定の関数に経路の旅行（route）を渡す形になった。固定し直しは `pinnedTripId`。
   // B2a：リストの編集は経路の引数 tripId を読む形（`settleOpenedPin`。固定は経路の引数と組）へ移った。旧い期待（`pinOpenedTripId(openedTripId, activeTripId, route)`）は、保存先が今の描画の固定になったので直した
-  // （意味は同じ：追加は開いた時の旅行へ保存する・経路の旅行が先）。リストを写す画面は B3a まで旧い形（route は none）のまま
+  // （意味は同じ：追加は開いた時の旅行へ保存する・経路の旅行が先）。B3a で、リストを写す画面も同じ形（`settleOpenedPin`）へ移った（旧い期待 `pinOpenedTripId(...)` は、写す先が今の描画の固定になったので直した）
   assert.match(edit, /const route = parseRouteTripId\(tripParam\);/);
   assert.match(edit, /const openedTripId = settledPin\.tripId;/);
-  assert.match(copy, /pinOpenedTripId\(openedTripId, activeTripId, route\)/);
+  assert.match(copy, /const route = parseRouteTripId\(tripParam\);/);
+  assert.match(copy, /const openedTripId = settledPin\.tripId;/);
   // 一覧：追加・行を開く・写す・保存の画面を開くは連打の門を通す
   assert.match(list, /createTapGate\(Date\.now\)/);
   assert.equal((list.match(/tapGate\.current\.tap\(\)/g) ?? []).length, 4, '追加・行・写す・記録として保存');

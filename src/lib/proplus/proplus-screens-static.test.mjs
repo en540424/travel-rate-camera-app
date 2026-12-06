@@ -34,7 +34,7 @@ import test from 'node:test';
 import { FROZEN_HOOK_BODIES } from './hook-frozen-bodies.mjs';
 import { frozenBodyViolations, FROZEN_HOOK_PATHS, normalizedStatements } from './hook-freeze.mjs';
 import { bannedIdentifierViolations, bootCurrencyViolations, dbUseViolations, effectDependencyNames, importAllowViolations, importedBindings, routerCallViolations } from './static-ast-rules.mjs';
-import { allowListViolations, applyFlowHookViolations, ATTACHMENT_ALLOW_PATHS, EDIT_ALLOW_PATHS, flowRunCount, flowScreenPaths, LIST_PIN_SCREENS, listPinViolations, listSources, OPENED_TRIP_ALLOW_PATHS, proplusScreenViolations, READ_ONLY_SCREEN_PATHS, readOnlyScreenViolations, readSource, SEARCH_IMPORT_ALLOW, stripComments } from './proplus-static-sources.mjs';
+import { allowListViolations, applyFlowHookViolations, ATTACHMENT_ALLOW_PATHS, EDIT_ALLOW_PATHS, flowRunCount, flowScreenPaths, LIST_PIN_SCREENS, listPinOptionsOf, listPinViolations, listSources, OPENED_TRIP_ALLOW_PATHS, proplusScreenViolations, READ_ONLY_SCREEN_PATHS, readOnlyScreenViolations, readSource, SEARCH_IMPORT_ALLOW, stripComments } from './proplus-static-sources.mjs';
 
 const EXPECTED_RUNS = {
   'src/app/proplus/notes.tsx': 2,
@@ -427,17 +427,8 @@ function table() {
     rows.push([`M13/M14 状態の決めへ saveUnknown: false を渡す［${kind}］`, p, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete, saveUnknown: false,', ['stateArg']]);
     rows.push([`M16 状態の決めへ deleteIncomplete: false を渡す［${kind}］`, p, 'loadStatus, deleteIncomplete,', 'loadStatus, deleteIncomplete: false,', ['stateArg']]);
   }
-  // H-X25 5-B：開いた旅行の持ち方①（経路の引数を読まない画面。route は none に固定）。B2a で、リマインダー・リストの編集と添付の追加・詳細は②（経路の引数を読む形）へ移った。
-  // B2b で、予定・場所の編集も②へ移ったので、この行は、①のまま残る画面（リストを写す画面。B3a で②へ移る）だけへ入れる（以前は EDITS のうちメモ以外→予定・場所の編集・リストを写す画面へ入れていた：入れ替え元の文字は同じ）
-  for (const p of [LISTS_COPY]) {
-    const kind = KIND[p];
-    rows.push([`M17 開いた旅行の初期値を使用中の旅行に戻す（経路の旅行が効かない）［${kind}］`, p, 'useState<number | null>(() => pinOpenedTripId(null, activeTripId, route))', 'useState<number | null>(activeTripId)', ['tripPin']]);
-    rows.push([`M18 初期値の pinOpenedTripId に経路の旅行（route）を渡さない［${kind}］`, p, 'pinOpenedTripId(null, activeTripId, route)', 'pinOpenedTripId(null, activeTripId)', ['tripPin']]);
-    rows.push([`M19 固定し直す値に経路の旅行（route）を渡さない［${kind}］`, p, 'const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);', 'const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId);', ['tripPin']]);
-    // 固定し直しは null の時に set しない（形が違う引数で pinned が null のまま set し続けると、描画中の set が止まらない）
-    rows.push([`M20 固定し直しで pinned が null の確かめを外す［${kind}］`, p, 'if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);', 'if (openedTripId === null) setOpenedTripId(pinnedTripId);', ['tripPin']]);
-    rows.push([`M21 固定し直しを開いた旅行が決まった後も毎回 set する［${kind}］`, p, 'if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);', 'if (pinnedTripId !== null) setOpenedTripId(pinnedTripId);', ['tripPin']]);
-  }
+  // H-X25 5-B：開いた旅行の持ち方①（経路の引数を読まない画面。route は none に固定）。B2a・B2b で、メモ以外の編集画面は②へ移り、B3a で、最後に残っていたリストを写す画面も②へ移った。
+  // これで①の形のまま残る実画面は無い（①の形の規則は残してあり、規則の個別の例〈B1-S5 の PIN〉が、1か所ずつ違反を入れて止まることを見張る。実画面への書き換え M17〜M21 は、この②の行〈R1〜R15〉へ置き換えた）
   // H-X25 5-B：開いた旅行の持ち方②（経路の引数を読む画面：メモの追加。固定は経路の引数と組・経路の引数が変わったら固定もフォームも作り直す）
   const PIN2 = [
     ['R1 固定を経路の引数と組にしない（古い形：経路の引数が変わっても旧い保存先が残る）', `const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));
@@ -498,6 +489,23 @@ function table() {
     rows.push([`M13/M14 状態の決めへ saveUnknown: false を渡す［${kind}］`, p, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete, saveUnknown: false,', ['stateArg']]);
     rows.push([`M16 状態の決めへ deleteIncomplete: false を渡す［${kind}］`, p, 'loadStatus, deleteIncomplete,', 'loadStatus, deleteIncomplete: false,', ['stateArg']]);
   }
+  // H-X25 5-B（B3a）：持ち方②は、リストを写す画面にも同じ書き換えを入れる。違うのは、フォームの key（`copy:${settledPin.key}`）・戻り先（一覧：`/proplus/lists`）・状態の決めへ渡す旅行の名前（`activeTripId: openedTripId`）
+  {
+    const kind = KIND[LISTS_COPY];
+    for (const [name, from, to] of PIN2) {
+      if (/^R1[0-5] /.test(name)) continue;
+      rows.push([`${name}［${kind}］`, LISTS_COPY, from, to, ['tripPin']]);
+    }
+    const key = 'key={`copy:${settledPin.key}`}';
+    const fb = "useApplyFlow({ fallback: { pathname: '/proplus/lists', params: routeTripParams(route) } })";
+    rows.push([`R10 フォームの key から経路の引数の鍵を外す［${kind}］`, LISTS_COPY, key, "key='copy'", ['tripPin']]);
+    rows.push([`R11 フォームの key を使用中の旅行の鍵にする［${kind}］`, LISTS_COPY, key, 'key={`copy:${activeTripId}`}', ['tripPin']]);
+    rows.push([`R13 戻り先から経路の旅行を外す［${kind}］`, LISTS_COPY, fb, "useApplyFlow({ fallback: '/proplus/lists' })", ['tripPin']]);
+    rows.push([`R14 戻り先の params を使用中の旅行にする［${kind}］`, LISTS_COPY, fb, "useApplyFlow({ fallback: { pathname: '/proplus/lists', params: { tripId: String(activeTripId) } } })", ['tripPin']]);
+    rows.push([`R15 戻り先の params を none の経路から作る［${kind}］`, LISTS_COPY, fb, "useApplyFlow({ fallback: { pathname: '/proplus/lists', params: routeTripParams(ROUTE_TRIP_NONE) } })", ['tripPin']]);
+    rows.push([`M10b 状態の決めへ渡す旅行を activeTripId にする［${kind}］`, LISTS_COPY, 'activeTripId: openedTripId,', 'activeTripId: activeTripId,', ['tripPin']]);
+    rows.push([`M10c 状態の決めへ渡す旅行を固定した値（openedTripId）以外にする［${kind}］`, LISTS_COPY, 'activeTripId: openedTripId,', 'activeTripId: 1,', ['tripPin']]);
+  }
   rows.push(['R13 戻り先から経路の旅行を外す［リマインダー］', REMINDERS_EDIT, FALLBACK[REMINDERS_EDIT], "useApplyFlow({ fallback: '/proplus/reminders' })", ['tripPin']]);
   rows.push(['R14 戻り先の params を使用中の旅行にする［リマインダー］', REMINDERS_EDIT, FALLBACK[REMINDERS_EDIT], "useApplyFlow({ fallback: { pathname: '/proplus/reminders', params: { tripId: String(activeTripId) } } })", ['tripPin']]);
   rows.push(['R15 戻り先の params を none の経路から作る［リマインダー］', REMINDERS_EDIT, FALLBACK[REMINDERS_EDIT], "useApplyFlow({ fallback: { pathname: '/proplus/reminders', params: routeTripParams(ROUTE_TRIP_NONE) } })", ['tripPin']]);
@@ -547,8 +555,9 @@ function table() {
   // H-X25 5-B：固定の形が変わった（初期値 `() => pinOpenedTripId(null, activeTripId, route)`・固定し直しは `pinnedTripId`）ので、Z13 の入れ替え元・先を新しい形に直した。
   // 意味は同じ（開いた時の旅行の固定を外す書き換えは止まる）。初期値を戻す・route を渡さない書き換えは、EDITS の全画面へ入れる（M17〜M19）
   // H-X25 5-B（B2a）：リスト・リマインダーの編集が持ち方②へ移ったので、Z13 は①のまま残る画面（予定の編集）へ入れる。②の画面は、R4・R5（作り直しを書かない・別の値を覚える）が同じ穴を止める
-  // H-X25 5-B（B2b）：予定の編集も②へ移ったので、Z13 は①のまま残る画面（リストを写す画面）へ入れる。入れ替え元の文字は同じ
-  rows.push(['Z13 開いた時の旅行の固定（pinOpenedTripId）を外す', LISTS_COPY, 'if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);', 'if (openedTripId === null && activeTripId !== null) setOpenedTripId(activeTripId);', ['tripPin']]);
+  // H-X25 5-B（B3a）：リストを写す画面も②へ移り、①のまま残る実画面は無くなった。Z13（開いた時の旅行の固定を外す）は、②の形のまま、固定を作る2行をまとめて使用中の旅行へ替える書き換えにした
+  // （②の画面の R1〜R9 が1か所ずつ止める穴の、組み合わせ。個々の R は別に入っている）
+  rows.push(['Z13 開いた時の旅行の固定（settleOpenedPin）を外して使用中の旅行にする', LISTS_COPY, 'const settledPin = settleOpenedPin(pin, activeTripId, route);\n  if (settledPin !== pin) setPin(settledPin);\n  const openedTripId = settledPin.tripId;', 'const settledPin = pin;\n  const openedTripId = activeTripId;', ['tripPin']]);
   rows.push(['Z14 写す先を activeTripId にする（操作の入力）', LISTS_COPY, 'toTripId: tripId })', 'toTripId: activeTripId })', ['tripPin']]);
   rows.push(['Z15 deleteIncomplete を否定の式で渡す', NOTES, 'deleteIncomplete, saveUnknown,', 'deleteIncomplete: !deleteIncomplete, saveUnknown,', ['stateArg']]);
   rows.push(['Z16 保存の処理の先頭（flow.run の前）で router.back() する', NOTES_EDIT, '    if (!controls.saveEnabled) return;\n', '    if (!controls.saveEnabled) return;\n    router.back();\n', ['handlerRouter', 'saveGuard']]);
@@ -1100,10 +1109,11 @@ test('W-17：添付の画面の規則は空振りしていない：誤った書�
 
 // ─── H-X25 5-B：経路の引数 `tripId` で旅行を開く一覧の画面（listPin）と、読むだけの hook の許可リスト ─────────────
 
-test('B1-S1 listPin：対象の一覧の画面（LIST_PIN_SCREENS）は実物で規則を守り、一般の規則（proplusScreenViolations）も通る。対象はメモの一覧（B1）', () => {
-  assert.deepEqual([...LIST_PIN_SCREENS], ['src/app/proplus/notes.tsx']);
+test('B1-S1 listPin：対象の一覧の画面（LIST_PIN_SCREENS）は実物で規則を守り、一般の規則（proplusScreenViolations）も通る。対象はメモ（B1）・リマインダー・添付・リスト（B3a）の一覧', () => {
+  // B3a で、リマインダー・添付・リストの一覧を足した（予定・地図は B3b）。リストの一覧だけ、操作の出し分けの追加の規則（`listPinOptionsOf`）を当てる
+  assert.deepEqual([...LIST_PIN_SCREENS], ['src/app/proplus/notes.tsx', 'src/app/proplus/reminders.tsx', 'src/app/proplus/attachments.tsx', 'src/app/proplus/lists.tsx']);
   for (const p of LIST_PIN_SCREENS) {
-    assert.deepEqual(listPinViolations(codeOf(p)), [], p);
+    assert.deepEqual(listPinViolations(codeOf(p), listPinOptionsOf(p)), [], p);
     assert.deepEqual(proplusScreenViolations(codeOf(p)), [], `${p}: 一般の規則も通る`);
     assert.ok(Object.hasOwn(SEARCH_IMPORT_ALLOW, p) && OPENED_TRIP_ALLOW_PATHS.includes(p), `${p}: 許可リストにある`);
   }
@@ -1205,16 +1215,21 @@ test('B1-S3 listPin：規則の個別の例（良い例の土台に1か所ずつ
 });
 
 test('B1-S4 許可リスト（H-X25 5-B）：経路で旅行を開く画面・読むだけの hook は import の許可リストと外へ出る識別子の規則に載り、危険な import を止める', () => {
-  // B2a で、リマインダー・リストの編集と添付の追加・詳細（経路の引数で追加先の旅行を開く画面）を足した。B2b で、予定・場所の編集を足した
+  // B2a で、リマインダー・リストの編集と添付の追加・詳細（経路の引数で追加先の旅行を開く画面）を足した。B2b で、予定・場所の編集を足した。
+  // B3a で、リマインダー・添付・リストの一覧と、リストを写す画面を足した（これで、経路の引数で旅行を開く画面は、メモの一覧と同じ形で並ぶ）
   assert.deepEqual([...OPENED_TRIP_ALLOW_PATHS].sort(), [
     'src/app/proplus/attachments-add.tsx',
     'src/app/proplus/attachments-detail.tsx',
+    'src/app/proplus/attachments.tsx',
     'src/app/proplus/event-edit.tsx',
+    'src/app/proplus/lists-copy.tsx',
     'src/app/proplus/lists-edit.tsx',
+    'src/app/proplus/lists.tsx',
     'src/app/proplus/notes-edit.tsx',
     'src/app/proplus/notes.tsx',
     'src/app/proplus/place-edit.tsx',
     'src/app/proplus/reminders-edit.tsx',
+    'src/app/proplus/reminders.tsx',
     'src/hooks/use-opened-trip.native.ts',
     'src/hooks/use-opened-trip.ts',
   ]);

@@ -1403,6 +1403,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.action': 'Copier depuis un voyage précédent',
   'proplus.lists.copy.intro': 'Les bagages du voyage choisi sont ajoutés au voyage actuel comme nouveaux éléments. Ils sont décochés, et ceux du voyage d’origine ne changent pas.',
   'proplus.lists.copy.none': 'Aucun autre voyage n’a de bagages à copier.',
+  'proplus.lists.copy.endedTrip': 'Impossible de copier des bagages vers un voyage terminé.',
   'proplus.lists.copy.count': { one: '{count} élément', other: '{count} éléments' },
   'proplus.lists.copy.confirm.title': 'Copier les bagages ?',
   'proplus.lists.copy.confirm.body': { one: '{count} élément de « {name} » sera ajouté au voyage actuel.', other: '{count} éléments de « {name} » seront ajoutés au voyage actuel.' },

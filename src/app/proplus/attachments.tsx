@@ -3,8 +3,11 @@
  * 状態・行の見え方・上限の判断・権限ごとの出し分けは `lib/proplus/attachments-screen-core.ts`。この画面は描くだけで、`access` は案内の部品へ渡すだけ・
  * store の `apply` は持たない・保存はしない（追加・削除は `attachments-add.tsx`・`attachments-detail.tsx`）。静的テストで固定：`proplus-static-sources.mjs`。
  * 見るだけ（`read_only`）では追加の入口が出ない（行を押して開くことはできる）。`upsell` では中身を出さず案内だけ。添付の題名・URL・ファイルをログへ出さない。
+ * H-X25 5-B（B3a）：経路の引数 `tripId` があれば、その旅行（終了した旅行でもよい）の添付を出す。使用中の旅行・「終了」は変えない・旅行を勝手に選ばない。
+ * 題名はその旅行の名前・使用中と違う旅行を開いている時は上に案内（「旅行『…』（終了）を開いています」）・形が違う／消えた旅行は「旅行が見つかりません」。
+ * 追加の画面へは、経路で開いた時に `tripId` を渡す（`routeAddParams`。渡さないと追加が使用中の旅行へ入る）。添付の詳細は添付自身の旅行を使う（`{ id }` だけ）
  */
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useRef } from 'react';
 import { ScrollView, View } from 'react-native';
 
@@ -14,11 +17,13 @@ import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import {
   ATTACHMENT_BLOCK_KEYS, ATTACHMENT_WRITE_NOTICE_KEYS, attachmentBlockParams, attachmentsNoTripMessageKey, buildAttachmentsListView, resolveAttachmentsScreen,
 } from '@/lib/proplus/attachments-screen-core';
+import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeAddParams, screenTripId } from '@/lib/proplus/opened-trip-core';
 import { createTapGate } from '@/lib/proplus/screen-flow-core';
 import { useTripStore } from '@/stores/trip-store';
 import { formatDisplayNumberText } from '@/utils/format';
@@ -26,12 +31,22 @@ import { formatDisplayNumberText } from '@/utils/format';
 export default function AttachmentsScreen() {
   const t = useT();
   const access = useProPlusAccess();
+  const { tripId: tripParam } = useLocalSearchParams<{ tripId?: string | string[] }>();
   const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
+  const activeTripId = activeTrip?.id ?? null;
+  // 経路の引数 tripId（H-X25 5-B）：一覧に出す旅行はその旅行が先。形が違えば旅行なし（使用中の旅行へ落とさない）。旅行の行は読むだけ
+  const route = parseRouteTripId(tripParam);
+  const listTripId = screenTripId(route, activeTripId);
+  const loadedTrip = useOpenedTrip(route);
+  const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
+  // 追加の画面へ渡す引数（画像・URL の種類 `mode` に、経路で開いた時は `tripId` を足す。形が違う・経路が無い時は `mode` だけ）
+  const imageAddParams = routeAddParams(route, { mode: 'image' });
+  const urlAddParams = routeAddParams(route, { mode: 'url' });
   // 画面を開く操作の連打を止める（同じ画面が2枚重ならない）。押された時の処理の中でだけ触る
   const tapGate = useRef(createTapGate(Date.now));
 
-  const screen = resolveAttachmentsScreen({ access, loadStatus, deleteIncomplete, saveUnknown, tripId: activeTrip?.id ?? null });
+  const screen = resolveAttachmentsScreen({ access, loadStatus, deleteIncomplete, saveUnknown, tripId: listTripId, openedGate: opened.gate });
 
   if (screen.kind === 'hidden') return null;
   if (screen.kind === 'loading') {
@@ -42,6 +57,15 @@ export default function AttachmentsScreen() {
   }
   if (screen.kind === 'upsell') {
     return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
+  }
+  if (screen.kind === 'tripNotFound') {
+    // 経路で開いた旅行が見つからない（形が違う・消えた・読めない）。「使用中の旅行がありません」の案内（noTrip）とは別
+    return (
+      <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+        <AccessNotice access={access} />
+        <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>
+      </ScrollView>
+    );
   }
   if (screen.kind === 'noTrip') {
     return (
@@ -55,20 +79,22 @@ export default function AttachmentsScreen() {
 
   const view = buildAttachmentsListView({ state: data, tripId: screen.tripId, actions: screen.actions });
   const openImageAdd = () => {
-    if (tapGate.current.tap()) router.push({ pathname: '/proplus/attachments-add', params: { mode: 'image' } });
+    if (tapGate.current.tap()) router.push({ pathname: '/proplus/attachments-add', params: imageAddParams });
   };
   const openUrlAdd = () => {
-    if (tapGate.current.tap()) router.push({ pathname: '/proplus/attachments-add', params: { mode: 'url' } });
+    if (tapGate.current.tap()) router.push({ pathname: '/proplus/attachments-add', params: urlAddParams });
   };
   const openDetail = (id: string) => {
     if (tapGate.current.tap()) router.push({ pathname: '/proplus/attachments-detail', params: { id } });
   };
 
+  const banner = openedTripBannerMessage(opened.banner);
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
       <AccessNotice access={access} />
       {screen.notice !== null && <Notice tone="danger">{t(ATTACHMENT_WRITE_NOTICE_KEYS[screen.notice])}</Notice>}
-      {activeTrip && <ThemedText style={pp.muted}>{t('proplus.attachments.subtitle', { name: activeTrip.name })}</ThemedText>}
+      {banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}
+      {opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.attachments.subtitle', { name: opened.name })}</ThemedText>}
       {view.showAdd && (
         <View style={pp.rowButtons}>
           <PrimaryButton title={t('proplus.attachments.add.image')} onPress={openImageAdd} disabled={view.addBlock !== null} style={{ flex: 1 }} />

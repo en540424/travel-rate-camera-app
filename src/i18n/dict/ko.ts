@@ -1403,6 +1403,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.action': '이전 여행에서 복사',
   'proplus.lists.copy.intro': '선택한 여행의 짐을 지금 여행에 새 항목으로 추가합니다. 체크는 해제된 상태가 되며, 원래 여행의 짐은 변하지 않습니다.',
   'proplus.lists.copy.none': '복사할 짐이 있는 여행이 없습니다.',
+  'proplus.lists.copy.endedTrip': '종료된 여행에는 짐을 복사할 수 없습니다.',
   'proplus.lists.copy.count': { other: '{count}개' },
   'proplus.lists.copy.confirm.title': '짐을 복사하시겠습니까?',
   'proplus.lists.copy.confirm.body': { other: '“{name}”의 짐 {count}개를 지금 여행에 추가합니다.' },

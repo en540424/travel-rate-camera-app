@@ -8,7 +8,8 @@
  * （既にある行は、一覧に出して開く・削除はできる）。
  *
  * 画面の状態（`resolveAttachmentsScreen`・上から順に最初に当たったもの）は、メモの画面と同じ順：`hidden`・`loading`（アクセスより先）・`blocked`
- * （削除の途中も同じ）・`upsell`（中身を出さない）・`noTrip`・`ready`。`editable`（`full` かつ書ける読み込みの状態）の時だけ追加・削除の操作を出す。
+ * （削除の途中も同じ）・`upsell`（中身を出さない）・`noTrip`・`ready`
+ * （H-X25 5-B B3a：経路の引数 `tripId` で旅行を開いた時は、`upsell` の次に旅行の行の読み込み〈`openedGate`：`loading`・`tripNotFound`〉が `noTrip` より先）。`editable`（`full` かつ書ける読み込みの状態）の時だけ追加・削除の操作を出す。
  * **書き込みを止めるのは store の入口**（`apply`・`addAttachmentFile`・`deleteAttachmentFile` の `gate`）で、ここの `editable` は表示を決めるだけ。
  *
  * 数値の上限は `PROPLUS_LIMITS`（`src/config/proplus-limits.ts`）だけから引く。ここに上限の数を書かない（MiB への換算の単位だけ `BYTES_PER_MIB`）。
@@ -46,8 +47,13 @@ export type AttachmentsScreenInput = {
   deleteIncomplete: boolean;
   /** store の `saveUnknown`（直前の保存の結果が分からない。書き込みを止めている） */
   saveUnknown: boolean;
-  /** 使用中の旅行（無ければ null） */
+  /** 一覧に出す旅行（無ければ null）。経路の引数 `tripId` で開いた時は、その旅行（`screenTripId`。形が違えば null）・引数が無ければ使用中の旅行 */
   tripId: number | null;
+  /**
+   * 経路で開いた旅行の行を読み終えたか（H-X25 5-B。`openedTripView().gate`）。省略＝`ready`（経路で旅行を開いていない。今まで通り）。
+   * 追加・詳細の画面（`resolveAttachmentEdit`）は、この欄を**外して**一覧の決めを呼ぶ（追加の時だけ別に見る）
+   */
+  openedGate?: OpenedTripGate;
 };
 
 export type AttachmentsWriteNotice = 'saveUnknown';
@@ -58,6 +64,8 @@ export type AttachmentsScreenState =
   | { kind: 'loading' }
   | { kind: 'blocked'; reason: ProPlusBlockedReason }
   | { kind: 'upsell' }
+  /** 経路で開いた旅行が見つからない（形が違う・消えた・読めない。H-X25 5-B）。`noTrip`（使用中の旅行が無い）とは別。使用中の旅行へ落とさない */
+  | { kind: 'tripNotFound' }
   | { kind: 'noTrip'; editable: boolean }
   | { kind: 'ready'; tripId: number; editable: boolean; actions: AttachmentActions; notice: AttachmentsWriteNotice | null };
 
@@ -72,6 +80,9 @@ export function resolveAttachmentsScreen(i: AttachmentsScreenInput): Attachments
   if (i.loadStatus.status === 'blocked') return { kind: 'blocked', reason: i.loadStatus.reason };
   if (i.deleteIncomplete) return { kind: 'blocked', reason: 'read_error' };
   if (i.access === 'upsell') return { kind: 'upsell' };
+  // 経路で開いた旅行の行を読んでいる間・見つからない旅行は、使用中の旅行が無い案内（noTrip）より先（形が違う引数は旅行なし〈null〉で来る）
+  if (i.openedGate === 'loading') return { kind: 'loading' };
+  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };
   if (i.tripId === null) return { kind: 'noTrip', editable: canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, false) };
   const editable = canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);
   return { kind: 'ready', tripId: i.tripId, editable, actions: editable ? ATTACHMENT_ACTIONS_ALL : ATTACHMENT_ACTIONS_NONE, notice: i.saveUnknown ? 'saveUnknown' : null };

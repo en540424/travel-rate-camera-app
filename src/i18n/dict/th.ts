@@ -1403,6 +1403,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.action': 'คัดลอกจากทริปก่อนหน้า',
   'proplus.lists.copy.intro': 'เพิ่มรายการจัดกระเป๋าของทริปที่เลือกเข้าทริปปัจจุบันเป็นรายการใหม่ โดยยังไม่ติ๊ก และรายการของทริปเดิมไม่เปลี่ยน',
   'proplus.lists.copy.none': 'ไม่มีทริปอื่นที่มีรายการจัดกระเป๋าให้คัดลอก',
+  'proplus.lists.copy.endedTrip': 'ไม่สามารถคัดลอกรายการจัดกระเป๋าไปยังทริปที่สิ้นสุดแล้วได้',
   'proplus.lists.copy.count': { other: '{count} รายการ' },
   'proplus.lists.copy.confirm.title': 'คัดลอกรายการจัดกระเป๋าไหม?',
   'proplus.lists.copy.confirm.body': { other: 'จะเพิ่ม {count} รายการจาก “{name}” เข้าทริปปัจจุบัน' },

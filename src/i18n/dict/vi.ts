@@ -1405,6 +1405,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.action': 'Sao chép từ chuyến đi trước',
   'proplus.lists.copy.intro': 'Đồ mang theo của chuyến đi đã chọn được thêm vào chuyến đi hiện tại dưới dạng mục mới. Các mục chưa được đánh dấu và mục của chuyến đi gốc không thay đổi.',
   'proplus.lists.copy.none': 'Không có chuyến đi nào khác có đồ mang theo để sao chép.',
+  'proplus.lists.copy.endedTrip': 'Không thể sao chép đồ mang theo vào chuyến đi đã kết thúc.',
   'proplus.lists.copy.count': { other: '{count} mục' },
   'proplus.lists.copy.confirm.title': 'Sao chép đồ mang theo?',
   'proplus.lists.copy.confirm.body': { other: 'Sẽ thêm {count} mục từ “{name}” vào chuyến đi hiện tại.' },

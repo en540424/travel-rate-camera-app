@@ -1403,6 +1403,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.action': '從上一次旅行複製',
   'proplus.lists.copy.intro': '把所選旅行的行李清單作為新項目新增到目前的旅行。複製後均為未勾選狀態，原旅行的行李保持不變。',
   'proplus.lists.copy.none': '沒有可複製行李的其他旅行。',
+  'proplus.lists.copy.endedTrip': '無法把行李複製到已結束的旅行。',
   'proplus.lists.copy.count': { other: '{count} 項' },
   'proplus.lists.copy.confirm.title': '要複製行李嗎？',
   'proplus.lists.copy.confirm.body': { other: '將把「{name}」的 {count} 項行李新增到目前的旅行。' },

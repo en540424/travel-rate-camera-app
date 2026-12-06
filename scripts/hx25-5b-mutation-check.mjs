@@ -1,5 +1,5 @@
 /**
- * H-X25 5-B（B0 開いている旅行の核・B1 メモの一覧と追加の画面・B2a リマインダー・リスト・添付・B2b 予定・場所の編集）の変異検査：5-B で足した規則を1か所ずつ壊し、5-B の試験が落ちる（＝その規則を見張っている）ことを確かめる。
+ * H-X25 5-B（B0 開いている旅行の核・B1 メモの一覧と追加の画面・B2a リマインダー・リスト・添付・B2b 予定・場所の編集・B3a リマインダー・添付・リストの一覧とリストを写す画面）の変異検査：5-B で足した規則を1か所ずつ壊し、5-B の試験が落ちる（＝その規則を見張っている）ことを確かめる。
  * 形は `scripts/hx18-mutation-check.mjs` と同じ（`applyEdits`・`--check`・番号の指定。**共通の走らせ方は写した物で、他の道具は呼ばない**）。
  *   node scripts/hx25-5b-mutation-check.mjs            全部
  *   node scripts/hx25-5b-mutation-check.mjs 3 12       番号を指定
@@ -38,6 +38,9 @@ const TESTS = [
   'src/lib/proplus/lists-screen-view.test.mjs',
   // B2b：予定・場所の編集（新しい試験・核の既存の試験・予定 ↔ 地図の導線の既存の試験）
   'src/lib/proplus/b2b-opened-trip-edit.test.mjs',
+  // B3a：リマインダー・添付・リストの一覧とリストを写す画面（新しい試験・リストの核の既存の試験）
+  'src/lib/proplus/b3a-opened-trip-lists.test.mjs',
+  'src/lib/proplus/lists-screen-core.test.mjs',
   'src/lib/proplus/events-screen-core.test.mjs',
   'src/lib/proplus/places-screen-core.test.mjs',
   'src/lib/proplus/schedule-nav-core.test.mjs',
@@ -71,6 +74,10 @@ const PCORE = `${T}/places-screen-core.ts`;
 const NAVCORE = `${T}/schedule-nav-core.ts`;
 const EEDIT = 'src/app/proplus/event-edit.tsx';
 const PEDIT = 'src/app/proplus/place-edit.tsx';
+const RLIST = 'src/app/proplus/reminders.tsx';
+const ALIST = 'src/app/proplus/attachments.tsx';
+const LLIST = 'src/app/proplus/lists.tsx';
+const LCOPY = 'src/app/proplus/lists-copy.tsx';
 const JA = 'src/i18n/dict/ja.ts';
 const EN = 'src/i18n/dict/en.ts';
 const J = (...lines) => lines.join('\n');
@@ -220,7 +227,7 @@ const M = [
   ['B1-46 追加：旧い形（固定を経路の引数と組にしない）へ戻す', NEDIT, [[J('  const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));', '  const settledPin = settleOpenedPin(pin, activeTripId, route);', '  if (settledPin !== pin) setPin(settledPin);', '  const openedTripId = settledPin.tripId;'), J('  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));', '  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);', '  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);')], ["key={`${id ?? 'new'}:${settledPin.key}`}", "key={id ?? 'new'}"]], { by: ['B1-7', '誤った書き方を実際の画面（メモ'] }],
 
   // ── 静的な規則そのもの（空振りしていないか） ──
-  ['B1-50 listPin：対象の画面の表を空にする（規則が1つの画面にも当たらない）', STATIC, [["export const LIST_PIN_SCREENS = ['src/app/proplus/notes.tsx'];", 'export const LIST_PIN_SCREENS = [];']], { by: ['B1-S1'] }],
+  ['B1-50 listPin：対象の画面の表を空にする（規則が1つの画面にも当たらない）', STATIC, [["export const LIST_PIN_SCREENS = [\n  'src/app/proplus/notes.tsx',\n  'src/app/proplus/reminders.tsx',\n  'src/app/proplus/attachments.tsx',\n  'src/app/proplus/lists.tsx',\n];", 'export const LIST_PIN_SCREENS = [];']], { by: ['B1-S1'] }],
   ['B1-51 listPin：経路の引数を1回だけ読む規則を外す', STATIC, [["if (!once(/\\bparseRouteTripId\\s*\\(/g) || !/\\bconst\\s+route", "if (!/\\bconst\\s+route"]], { by: ['B1-S2', 'B1-S3'] }],
   ['B1-52 listPin：追加の画面への引数の規則を外す', STATIC, [["    if (!ok) add(m[0] + inner);", '    if (false) add(m[0] + inner);']], { by: ['B1-S2', 'B1-S3'] }],
   ['B1-53 listPin：案内を出す規則を外す', STATIC, [["if (!/\\bt\\(\\s*banner\\.key\\s*,\\s*banner\\.params\\s*\\)/.test(body)) add('banner message is not shown');", '']], { by: ['B1-S2', 'B1-S3'] }],
@@ -262,8 +269,8 @@ const M = [
 
   // ── 状態の核：リスト ──
   ['B2a-10 リストの追加：日常の買い物にも旅行の行の確かめを効かせる（旅行に属さないのに止まる）', LCORE, [["  if (effectiveScope(i.list, i.scope) !== 'daily') {\n    if (i.openedGate === 'loading')", "  if (true) {\n    if (i.openedGate === 'loading')"]], { by: ['B2a-2', 'B2a-7'] }],
-  ['B2a-11 リストの追加：見つからない旅行を状態にしない', LCORE, [["    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  }\n  const target = resolveListTrip", "  }\n  const target = resolveListTrip"]], { by: ['B2a-2', 'B2a-7'] }],
-  ['B2a-12 リストの追加：旅行の行を読んでいる間を待たない', LCORE, [["    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  }\n  const target", "    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  }\n  const target"]], { by: ['B2a-2', 'B2a-7'] }],
+  ['B2a-11 リストの追加：見つからない旅行を状態にしない', LCORE, [["    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  }\n  const target = resolveListTrip(i.list, i.scope", "  }\n  const target = resolveListTrip(i.list, i.scope"]], { by: ['B2a-2', 'B2a-7'] }],
+  ['B2a-12 リストの追加：旅行の行を読んでいる間を待たない', LCORE, [["    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  }\n  const target = resolveListTrip(i.list, i.scope", "    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  }\n  const target = resolveListTrip(i.list, i.scope"]], { by: ['B2a-2', 'B2a-7'] }],
   ['B2a-13 リストの戻り先：経路の旅行を足さない（直接開いて保存すると使用中の旅行の一覧へ移る）', LCORE, [['  const trip = routeTripParams(args.route ?? ROUTE_TRIP_NONE);', '  const trip = routeTripParams(ROUTE_TRIP_NONE);']], { by: ['B2a-8'] }],
   ['B2a-14 リストの戻り先：項目が見つかった時だけ経路の旅行を足さない', LCORE, [["scope: cur.tripId === null ? 'daily' : 'trip', ...trip } };", "scope: cur.tripId === null ? 'daily' : 'trip' } };"]], { by: ['B2a-8'] }],
   ['B2a-15 リストの戻り先：経路が無い時にも tripId の欄を足す（今までの戻り先と変わる）', LCORE, [['  const trip = routeTripParams(args.route ?? ROUTE_TRIP_NONE);', "  const trip = routeTripParams(args.route ?? ROUTE_TRIP_NONE) ?? { tripId: '' };"]], { by: ['B2a-5', 'B2a-8'] }],
@@ -400,10 +407,106 @@ const M = [
   ["B2b-64 許可リスト：場所の編集が使用中の旅行の store の書き込み（setActiveTrip）を取り出せる", STATIC, [["    '@/lib/proplus/screen-flow-core': ['internalHref'],\n    '@/stores/trip-store': ['useTripStore'],\n    '@/utils/format': ['formatHomeAmount'],", "    '@/lib/proplus/screen-flow-core': ['internalHref'],\n    '@/stores/trip-store': ['useTripStore', 'setActiveTrip'],\n    '@/utils/format': ['formatHomeAmount'],"]], { by: ["B1-S4", "B2b-17"] }],
   ["B2b-65 場所の入口：旅行の引数を数字だけ通し、形が違う値は「引数なし」と読む（旧い /^\\d+$/ の読み方へ戻る：形が違えば使用中の旅行・旅行なしへ落ちる。D11）", PCORE, [["tripParam: isNew ? params.tripId ?? undefined : undefined,", "tripParam: isNew && typeof params.tripId === 'string' && /^\\d+$/.test(params.tripId) ? params.tripId : undefined,"]], { by: ["B2b-13", "B2b-10", "入口の引数：新しい場所だけ座標"] }],
   ["B2b-66 予定の画面：経路の文字をテンプレート文字列で組む（`key` 以外のテンプレート文字列は許さない）", EEDIT, [["  const deviceTz = deviceTimeZone();\n", "  const deviceTz = deviceTimeZone();\n  const rawMapPath = `/proplus/map?place=${draft.placeId}`;\n"]], { by: ["router.push：引数は固定の文字"] }],
+
+  // ══ B3a：リマインダー・添付・リストの一覧（reminders・attachments・lists）とリストを写す画面（lists-copy）に、経路の旅行を通す ══
+  // 核（状態の決め・操作の出し分け・案内・追加の引数）：実行して確かめる B3a-1〜13 が止める。画面の結線：静的な B3a-14〜17・B3a-S1・S2 と既存の画面の結線の試験が止める
+
+  // ── リマインダーの一覧の状態 ──
+  ['B3a-01 リマインダーの一覧：見つからない旅行を状態にしない（noTrip や ready になる）', RCORE, [["  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.tripId === null) return { kind: 'noTrip', editable: canEditReminders(", "  if (i.tripId === null) return { kind: 'noTrip', editable: canEditReminders("]], { by: ['B3a-1', 'B3a-8'] }],
+  ['B3a-02 リマインダーの一覧：旅行の行を読んでいる間を待たない', RCORE, [["  if (i.openedGate === 'loading') return { kind: 'loading' };\n  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.tripId === null) return { kind: 'noTrip', editable: canEditReminders(", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.tripId === null) return { kind: 'noTrip', editable: canEditReminders("]], { by: ['B3a-1', 'B3a-8'] }],
+  ['B3a-03 リマインダーの一覧：旅行が無い案内（noTrip）を、見つからない旅行より先に決める（形が違う引数が noTrip になる）', RCORE, [["  if (i.openedGate === 'loading') return { kind: 'loading' };\n  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.tripId === null) return { kind: 'noTrip', editable: canEditReminders(i.access, i.loadStatus, i.deleteIncomplete, false) };", "  if (i.tripId === null) return { kind: 'noTrip', editable: canEditReminders(i.access, i.loadStatus, i.deleteIncomplete, false) };\n  if (i.openedGate === 'loading') return { kind: 'loading' };\n  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };"]], { by: ['B3a-1', 'B3a-8'] }],
+  // ── 添付の一覧の状態 ──
+  ['B3a-04 添付の一覧：見つからない旅行を状態にしない', ACORE, [["  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.tripId === null) return { kind: 'noTrip', editable: canEditAttachments(", "  if (i.tripId === null) return { kind: 'noTrip', editable: canEditAttachments("]], { by: ['B3a-2', 'B3a-8'] }],
+  ['B3a-05 添付の一覧：旅行の行を読んでいる間を待たない', ACORE, [["  if (i.openedGate === 'loading') return { kind: 'loading' };\n  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.tripId === null) return { kind: 'noTrip', editable: canEditAttachments(", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.tripId === null) return { kind: 'noTrip', editable: canEditAttachments("]], { by: ['B3a-2', 'B3a-8'] }],
+  ['B3a-06 添付の一覧：権限・読み込みの状態（upsell など）より先に、見つからない旅行を返す', ACORE, [["  if (i.access === 'hidden') return { kind: 'hidden' };\n  if (i.loadStatus.status === 'loading') return { kind: 'loading' };", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.access === 'hidden') return { kind: 'hidden' };\n  if (i.loadStatus.status === 'loading') return { kind: 'loading' };"]], { by: ['B3a-2'] }],
+  // ── リストの一覧の状態 ──
+  ['B3a-07 リストの一覧：日常の買い物にも旅行の行の門を効かせる（日常の買い物が、旅行が見つからない時に開けなくなる）', LCORE, [["  if (scope !== 'daily') {\n    if (i.openedGate === 'loading') return { kind: 'loading' };", "  if (true) {\n    if (i.openedGate === 'loading') return { kind: 'loading' };"]], { by: ['B3a-3', 'B3a-9'] }],
+  ['B3a-08 リストの一覧：見つからない旅行を状態にしない', LCORE, [["    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  }\n  const target = resolveListTrip(i.list, scope, i.tripId);", "  }\n  const target = resolveListTrip(i.list, scope, i.tripId);"]], { by: ['B3a-3', 'B3a-8'] }],
+  ['B3a-09 リストの一覧：旅行の行を読んでいる間を待たない', LCORE, [["    if (i.openedGate === 'loading') return { kind: 'loading' };\n    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  }\n  const target = resolveListTrip(i.list, scope, i.tripId);", "    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  }\n  const target = resolveListTrip(i.list, scope, i.tripId);"]], { by: ['B3a-3', 'B3a-8'] }],
+  ['B3a-10 リストの一覧：日常の買い物が経路の旅行を使う（scope=daily の旅行が tripId になる）', LCORE, [["  const target = resolveListTrip(i.list, scope, i.tripId);\n  if (target === null) return { kind: 'noTrip', editable: canEditLists(i.access, i.loadStatus, i.deleteIncomplete, false, i.list), list: i.list };", "  const target = { tripId: i.tripId };\n  if (target.tripId === null && scope !== 'daily') return { kind: 'noTrip', editable: canEditLists(i.access, i.loadStatus, i.deleteIncomplete, false, i.list), list: i.list };"]], { by: ['B3a-3', 'B3a-9'] }],
+  ['B3a-11 リストの一覧：操作の出し分け（openedListActions）を通さない（終了した旅行でも写す・別の旅行でも記録として保存が出る）', LCORE, [["const actions = openedListActions(listActionsFor(i.list, editable), scope, i.openedBanner ?? OPENED_TRIP_NO_BANNER);", "const actions = listActionsFor(i.list, editable);"]], { by: ['B3a-3', 'B3a-9'] }],
+  ['B3a-12 リストの一覧：案内の種類を無視する（経路で渡された案内を使わない）', LCORE, [["scope, i.openedBanner ?? OPENED_TRIP_NO_BANNER);", "scope, OPENED_TRIP_NO_BANNER);"]], { by: ['B3a-3', 'B3a-9'] }],
+  // ── 操作の出し分け（openedListActions）・案内（listsOpenedBanner） ──
+  ['B3a-13 操作の出し分け：日常の買い物にも効かせる（日常の買い物の記録として保存が、終了した旅行を開いた時に消える）', LCORE, [["  if (scope === 'daily') return actions;\n  return {\n    ...actions,", "  return {\n    ...actions,"]], { by: ['B3a-3', 'B3a-4', 'B3a-9'] }],
+  ['B3a-14 操作の出し分け：終了した旅行でも「前の旅行から写す」を出す', LCORE, [["    copy: actions.copy && banner.kind !== 'ended',", "    copy: actions.copy,"]], { by: ['B3a-3', 'B3a-4'] }],
+  ['B3a-15 操作の出し分け：使用中と違う（終了していない）旅行でも「前の旅行から写す」を消す（案内が none の時だけ出す）', LCORE, [["    copy: actions.copy && banner.kind !== 'ended',", "    copy: actions.copy && banner.kind === 'none',"]], { by: ['B3a-3', 'B3a-4'] }],
+  ['B3a-16 操作の出し分け：終了した旅行でも「記録として保存」を出す（使用中の旅行へ記録が入る道）', LCORE, [["    handoff: actions.handoff && banner.kind !== 'ended' && banner.kind !== 'other',", "    handoff: actions.handoff && banner.kind !== 'other',"]], { by: ['B3a-3', 'B3a-4'] }],
+  ['B3a-17 操作の出し分け：使用中と違う（終了していない）旅行でも「記録として保存」を出す', LCORE, [["    handoff: actions.handoff && banner.kind !== 'ended' && banner.kind !== 'other',", "    handoff: actions.handoff && banner.kind !== 'ended',"]], { by: ['B3a-3', 'B3a-4'] }],
+  ['B3a-18 操作の出し分け：旅行ごとの買い物の「記録として保存」を常に消す', LCORE, [["    handoff: actions.handoff && banner.kind !== 'ended' && banner.kind !== 'other',", "    handoff: false,"]], { by: ['B3a-3', 'B3a-4', 'B3a-10'] }],
+  ['B3a-19 案内：日常の買い物にも案内を出す', LCORE, [["  return scope === 'daily' ? OPENED_TRIP_NO_BANNER : banner;", "  return banner;"]], { by: ['B3a-5', 'B3a-9'] }],
+  ['B3a-20 案内：旅行ごとのリストの案内も消す', LCORE, [["  return scope === 'daily' ? OPENED_TRIP_NO_BANNER : banner;", "  return OPENED_TRIP_NO_BANNER;"]], { by: ['B3a-5'] }],
+  // ── 写す画面の状態（D6） ──
+  ['B3a-21 写す画面：終了した旅行の確かめを外す（終了した旅行へ写すフォームが出る）', LCORE, [["  if (i.openedBanner?.kind === 'ended') return { kind: 'ended' };\n", ""]], { by: ['B3a-11', 'B3a-12'] }],
+  ['B3a-22 写す画面：終了していない別の旅行にも「写せません」を出す', LCORE, [["if (i.openedBanner?.kind === 'ended') return { kind: 'ended' };", "if (i.openedBanner?.kind === 'ended' || i.openedBanner?.kind === 'other') return { kind: 'ended' };"]], { by: ['B3a-11', 'B3a-12'] }],
+  ['B3a-23 写す画面：終了した旅行の確かめを、見るだけ（denied）・保存の結果が分からない間より先に置く', LCORE, [["  if (!canEditLists(i.access, i.loadStatus, i.deleteIncomplete, false, 'packing')) return { kind: 'denied' };\n  if (i.saveUnknown) return { kind: 'writeBlocked', notice: 'saveUnknown' };", "  if (i.openedBanner?.kind === 'ended') return { kind: 'ended' };\n  if (!canEditLists(i.access, i.loadStatus, i.deleteIncomplete, false, 'packing')) return { kind: 'denied' };\n  if (i.saveUnknown) return { kind: 'writeBlocked', notice: 'saveUnknown' };"]], { by: ['B3a-11', 'B3a-12'] }],
+  ['B3a-24 写す画面：見つからない旅行を状態にしない（形が違う引数が noTrip になる）', LCORE, [["  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.openedBanner?.kind === 'ended')", "  if (i.openedBanner?.kind === 'ended')"]], { by: ['B3a-11', 'B3a-12'] }],
+  ['B3a-25 写す画面：旅行の行を読んでいる間を待たない', LCORE, [["  if (i.openedGate === 'loading') return { kind: 'loading' };\n  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.openedBanner?.kind === 'ended')", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.openedBanner?.kind === 'ended')"]], { by: ['B3a-11', 'B3a-12'] }],
+  ['B3a-26 写す画面：旅行が無い案内（noTrip）を、旅行の読み込み・終了より先に決める', LCORE, [["  if (i.openedGate === 'loading') return { kind: 'loading' };\n  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.openedBanner?.kind === 'ended') return { kind: 'ended' };\n  if (i.activeTripId === null) return { kind: 'noTrip' };", "  if (i.activeTripId === null) return { kind: 'noTrip' };\n  if (i.openedGate === 'loading') return { kind: 'loading' };\n  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  if (i.openedBanner?.kind === 'ended') return { kind: 'ended' };"]], { by: ['B3a-11', 'B3a-12'] }],
+  // ── 終了した旅行の「次に鳴る」 ──
+  ['B3a-27 次に鳴る：終了した旅行を「鳴る予定が無い」（none）にする（終了している理由を言わない）', RCORE, [["if (i.endedTripIds.has(i.tripId)) return { kind: 'ended' };", "if (i.endedTripIds.has(i.tripId)) return { kind: 'none' };"]], { by: ['B3a-7'] }],
+  ['B3a-28 次に鳴る：終了した旅行の確かめを外す（終了していることを言わない）', RCORE, [["  if (i.endedTripIds.has(i.tripId)) return { kind: 'ended' };\n", ""]], { by: ['B3a-7'] }],
+  ['B3a-29 次に鳴る：終了した旅行の確かめを、鳴らない案内（ringsOff）の確かめより先に置く', RCORE, [["  if (i.endedTripIds === null) {\n    return { kind: 'hidden', ringsOff: notificationPlanKind(i.access, screenLoadStatus(i)) === 'cancel_all' };\n  }", "  if (i.endedTripIds !== null && i.endedTripIds.has(i.tripId)) return { kind: 'ended' };\n  if (i.endedTripIds === null) {\n    return { kind: 'hidden', ringsOff: notificationPlanKind(i.access, screenLoadStatus(i)) === 'cancel_all' };\n  }"]], { by: ['B3a-7'] }],
+  // ── 追加の画面へ渡す引数（routeAddParams） ──
+  ['B3a-30 追加の引数：経路で開いても tripId を足さない（追加が使用中の旅行へ入る）', CORE, [["  return route.kind === 'id' ? { ...base, tripId: String(route.id) } : { ...base };", "  return { ...base };"]], { by: ['B3a-6'] }],
+  ['B3a-31 追加の引数：形が違う引数でも tripId を足す（"undefined" の旅行を渡す）', CORE, [["  return route.kind === 'id' ? { ...base, tripId: String(route.id) } : { ...base };", "  return route.kind !== 'none' ? { ...base, tripId: String((route as { id?: number }).id) } : { ...base };"]], { by: ['B3a-6'] }],
+  ['B3a-32 追加の引数：基の引数（mode・kind・scope）を捨てる', CORE, [["{ ...base, tripId: String(route.id) }", "{ tripId: String(route.id) }"]], { by: ['B3a-6'] }],
+
+  // ── リマインダーの一覧の画面 ──
+  ['B3a-40 リマインダーの一覧：追加の画面へ tripId を渡さない（追加が使用中の旅行へ入る）', RLIST, [["router.push({ pathname: '/proplus/reminders-edit', params: addParams })", "router.push({ pathname: '/proplus/reminders-edit' })"]], { by: ['B3a-14', 'B3a-S2'] }],
+  ['B3a-41 リマインダーの一覧：一覧の旅行を使用中の旅行にする（経路の旅行が効かない）', RLIST, [["tripId: listTripId, openedGate: opened.gate })", "tripId: activeTripId, openedGate: opened.gate })"]], { by: ['B3a-14', 'B3a-S2'] }],
+  ['B3a-42 リマインダーの一覧：旅行の行の読み込みの門を状態へ渡さない', RLIST, [["tripId: listTripId, openedGate: opened.gate })", "tripId: listTripId })"]], { by: ['B3a-14', 'B3a-S2'] }],
+  ['B3a-43 リマインダーの一覧：題を使用中の旅行の名前にする', RLIST, [["t('proplus.reminders.subtitle', { name: opened.name })", "t('proplus.reminders.subtitle', { name: activeTrip?.name ?? '' })"]], { by: ['B3a-14', 'B3a-S2'] }],
+  ['B3a-44 リマインダーの一覧：終了した旅行の「鳴りません」の案内を出さない', RLIST, [["      {rings.kind === 'ended' && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}\n", ""]], { by: ['B3a-14'] }],
+  ['B3a-45 リマインダーの一覧：見つからない旅行の案内を別の文にする', RLIST, [["<Notice tone=\"danger\">{t('proplus.openedTrip.notFound')}</Notice>", "<Notice tone=\"danger\">{t('proplus.openedTrip.other')}</Notice>"]], { by: ['B3a-14', 'B3a-S2'] }],
+  ['B3a-46 リマインダーの一覧：経路の引数を読まない（常に none）', RLIST, [["const route = parseRouteTripId(tripParam);", "const route = parseRouteTripId(undefined);"]], { by: ['B3a-14', 'B3a-S2'] }],
+  // ── 添付の一覧の画面 ──
+  ['B3a-47 添付の一覧：画像の追加の引数から tripId を落とす（直書き）', ALIST, [["params: imageAddParams })", "params: { mode: 'image' } })"]], { by: ['B3a-15', 'B3a-S2'] }],
+  ['B3a-48 添付の一覧：URL の追加の引数から tripId を落とす（直書き）', ALIST, [["params: urlAddParams })", "params: { mode: 'url' } })"]], { by: ['B3a-15', 'B3a-S2'] }],
+  ['B3a-49 添付の一覧：URL の追加の引数を、種類（mode）なしの経路の引数だけにする', ALIST, [["const urlAddParams = routeAddParams(route, { mode: 'url' });", "const urlAddParams = routeTripParams(route);"]], { by: ['B3a-15', 'B3a-S2'] }],
+  ['B3a-50 添付の一覧：一覧の旅行を使用中の旅行にする', ALIST, [["tripId: listTripId, openedGate: opened.gate })", "tripId: activeTripId, openedGate: opened.gate })"]], { by: ['B3a-15', 'B3a-S2'] }],
+  ['B3a-51 添付の一覧：題を使用中の旅行の名前にする', ALIST, [["t('proplus.attachments.subtitle', { name: opened.name })", "t('proplus.attachments.subtitle', { name: activeTrip?.name ?? '' })"]], { by: ['B3a-15', 'B3a-S2'] }],
+  ['B3a-52 添付の一覧：詳細へ、使用中の旅行の tripId を足す（添付自身の旅行を使うのに）', ALIST, [["router.push({ pathname: '/proplus/attachments-detail', params: { id } })", "router.push({ pathname: '/proplus/attachments-detail', params: { id, tripId: String(activeTripId) } })"]], { by: ['B3a-15', 'B3a-S2'] }],
+  // ── リストの一覧の画面 ──
+  ['B3a-53 リストの一覧：追加の画面へ tripId を渡さない（kind・scope だけ）', LLIST, [["params: newItemParams })", "params: { kind: screen.list, scope: screen.scope } })"]], { by: ['B3a-16', 'B3a-S2'] }],
+  ['B3a-54 リストの一覧：写す画面へ tripId を渡さない（行き先を文字列にする）', LLIST, [["router.push({ pathname: '/proplus/lists-copy', params: addParams })", "router.push('/proplus/lists-copy')"]], { by: ['B3a-16', 'B3a-S2'] }],
+  ['B3a-55 リストの一覧：案内の種類（openedBanner）を状態へ渡さない（終了した旅行でも写す入口が出る）', LLIST, [[", openedBanner: opened.banner })", " })"]], { by: ['B3a-16', 'B3a-S2'] }],
+  ['B3a-56 リストの一覧：日常の買い物にも案内を出す', LLIST, [["openedTripBannerMessage(listsOpenedBanner(screen.scope, opened.banner))", "openedTripBannerMessage(opened.banner)"]], { by: ['B3a-16', 'B3a-S2'] }],
+  ['B3a-57 リストの一覧：一覧の旅行を使用中の旅行にする', LLIST, [["tripId: listTripId, openedGate", "tripId: activeTripId, openedGate"]], { by: ['B3a-16', 'B3a-S2'] }],
+  ['B3a-58 リストの一覧：題を使用中の旅行の名前にする', LLIST, [["{ name: opened.name ?? '' }", "{ name: activeTrip?.name ?? '' }"]], { by: ['B3a-16', 'B3a-S2'] }],
+  ['B3a-59 リストの一覧：記録として保存の導線を push にする（保存の画面を重ねる）', LLIST, [["router.navigate(internalHref(h));", "router.push(internalHref(h));"]], { by: ['B3a-16', 'B3a-S2', '静的：リストの画面は状態・出し分け'] }],
+  ['B3a-60 リストの一覧：追加の引数の種類・範囲（kind・scope）を落とす（経路の旅行だけ）', LLIST, [["const newItemParams = routeAddParams(route, { kind: screen.list, scope: screen.scope });", "const newItemParams = routeTripParams(route);"]], { by: ['B3a-16', 'B3a-S2'] }],
+  // ── リストを写す画面 ──
+  ['B3a-61 写す画面：終了した旅行の案内を出さない（空の画面になる）', LCOPY, [["          <Notice>{t('proplus.lists.copy.endedTrip')}</Notice>\n", ""]], { by: ['B3a-17'] }],
+  ['B3a-62 写す画面：案内の種類（openedBanner）を状態へ渡さない（終了した旅行へ写すフォームが出る）', LCOPY, [[", openedGate: opened.gate, openedBanner: opened.banner })", ", openedGate: opened.gate })"]], { by: ['B3a-17'] }],
+  ['B3a-63 写す画面：旅行の行の読み込みの門を状態へ渡さない', LCOPY, [[", openedGate: opened.gate, openedBanner: opened.banner })", ", openedBanner: opened.banner })"]], { by: ['B3a-17'] }],
+  ['B3a-64 写す画面：戻り先から経路の旅行を外す', LCOPY, [["useApplyFlow({ fallback: { pathname: '/proplus/lists', params: routeTripParams(route) } })", "useApplyFlow({ fallback: '/proplus/lists' })"]], { by: ['B3a-17', '誤った書き方を実際の画面（メモ'] }],
+  ['B3a-65 写す画面：写す先を使用中の旅行にする', LCOPY, [["const openedTripId = settledPin.tripId;", "const openedTripId = activeTripId;"]], { by: ['B3a-17', '誤った書き方を実際の画面（メモ'] }],
+  ['B3a-66 写す画面：フォームの key から経路の鍵を外す（別の旅行へ持ち越す）', LCOPY, [["key={`copy:${settledPin.key}`}", "key=\"copy\""]], { by: ['B3a-17', '誤った書き方を実際の画面（メモ'] }],
+  ['B3a-67 写す画面：見つからない旅行の案内を別の文にする', LCOPY, [["t('proplus.openedTrip.notFound')", "t('proplus.openedTrip.other')"]], { by: ['B3a-17'] }],
+  ['B3a-68 写す画面：経路の引数を読まない（常に none）', LCOPY, [["const route = parseRouteTripId(tripParam);", "const route = parseRouteTripId(undefined);"]], { by: ['B3a-17', '誤った書き方を実際の画面（メモ'] }],
+  ['B3a-69 写す画面：どの旅行へ写すかの案内（フォームの上）を渡さない', LCOPY, [["banner={opened.banner} route={route}", "banner={{ kind: 'none' }} route={route}"]], { by: ['B3a-17'] }],
+  // ── 静的な規則（listPin の追加）・許可リスト ──
+  ['B3a-70 listPin：保存の画面を開く navigate の例外を、どの画面にも許す', STATIC, [["const handoff = opts.listsActions === true && m[1] === 'navigate'", "const handoff = m[1] === 'navigate'"]], { by: ['B3a-S1', 'B3a-S2'] }],
+  ['B3a-71 listPin：例外と追加の規則の対象を、全部の一覧の画面にする', STATIC, [["return { listsActions: path === 'src/app/proplus/lists.tsx' };", "return { listsActions: true };"]], { by: ['B3a-S1', 'B3a-S2'] }],
+  ['B3a-72 listPin：リストの一覧が案内の種類（openedBanner）を渡す規則を外す', STATIC, [["    if (opts.listsActions && !bannerKind) add('openedBanner: (none)');\n", ""]], { by: ['B3a-S1', 'B3a-S2'] }],
+  ['B3a-73 listPin：案内の種類の値（opened.banner 以外）を止める規則を外す', STATIC, [["if (bannerKind && bannerKind[1].trim() !== 'opened.banner') add(", "if (false) add("]], { by: ['B3a-S1'] }],
+  ['B3a-74 listPin：追加の引数の変数が `routeTripParams`・`routeAddParams` で作った物かの確かめを外す', STATIC, [["const ok = handoff || (form !== null && (form[1] === undefined || paramVars.has(form[1])));", "const ok = handoff || form !== null;"]], { by: ['B3a-S1', 'B3a-S2'] }],
+  ['B3a-75 listPin：`routeAddParams` で作った変数を、追加の引数として数えない', STATIC, [["|routeAddParams\\(\\s*route\\s*,\\s*\\{[^{}]*\\}\\s*\\)", ""]], { by: ['B3a-S2'] }],
+  ['B3a-76 listPin：リストの一覧の案内が `listsOpenedBanner` を通す規則を外す', STATIC, [["    if (!/\\bopenedTripBannerMessage\\(\\s*listsOpenedBanner\\(\\s*screen\\.scope\\s*,\\s*opened\\.banner\\s*\\)\\s*\\)/.test(body)) add('banner is not openedTripBannerMessage(listsOpenedBanner(screen.scope, opened.banner))');\n", ""]], { by: ['B3a-S1', 'B3a-S2'] }],
+  ['B3a-77 listPin：対象の画面の表からリマインダーの一覧を外す', STATIC, [["export const LIST_PIN_SCREENS = [\n  'src/app/proplus/notes.tsx',\n  'src/app/proplus/reminders.tsx',\n", "export const LIST_PIN_SCREENS = [\n  'src/app/proplus/notes.tsx',\n"]], { by: ['B1-S1', 'B3a-S2'] }],
+  ['B3a-78 listPin：対象の画面の表から添付の一覧を外す', STATIC, [["  'src/app/proplus/reminders.tsx',\n  'src/app/proplus/attachments.tsx',\n  'src/app/proplus/lists.tsx',\n];\n\n/**\n * 一覧の画面ごとの", "  'src/app/proplus/reminders.tsx',\n  'src/app/proplus/lists.tsx',\n];\n\n/**\n * 一覧の画面ごとの"]], { by: ['B1-S1', 'B3a-S2'] }],
+  ['B3a-79 許可リスト：リストを写す画面を、経路で旅行を開く画面の表から外す', STATIC, [["  'src/app/proplus/lists.tsx',\n  'src/app/proplus/lists-copy.tsx',\n", "  'src/app/proplus/lists.tsx',\n"]], { by: ['B1-S4', 'B3a-S2'] }],
+  ['B3a-80 許可リスト：リストを写す画面が使用中の旅行の store の書き込み（setActiveTrip）を取り出せる', STATIC, [["    '@/stores/trip-store': ['useTripStore'],\n  },\n  'src/app/proplus/notes-edit.tsx': {", "    '@/stores/trip-store': ['setActiveTrip', 'useTripStore'],\n  },\n  'src/app/proplus/notes-edit.tsx': {"]], { by: ['B1-S4'] }],
+  ['B3a-81 許可リスト：リマインダーの一覧を、経路で旅行を開く画面の表から外す', STATIC, [["export const OPENED_TRIP_ALLOW_PATHS = [\n  'src/app/proplus/notes.tsx',\n  'src/app/proplus/reminders.tsx',\n", "export const OPENED_TRIP_ALLOW_PATHS = [\n  'src/app/proplus/notes.tsx',\n"]], { by: ['B1-S4', 'B3a-S2'] }],
+  // ── 辞書（終了した旅行へ写せない案内） ──
+  ['B3a-85 ja：写せない案内から「写せません」を外す（終了しているとだけ言う）', JA, [["'proplus.lists.copy.endedTrip': '終了した旅行へは、前の旅行の持ち物を写せません。',", "'proplus.lists.copy.endedTrip': '終了した旅行です。',"]], { by: ['B3a-13'], dict: true }],
+  ['B3a-86 en：写せない案内へ差し込みの欄（{name}）を足す（画面は何も渡さないので、生の欄が出る）', EN, [["'proplus.lists.copy.endedTrip': 'You can’t copy packing items into a trip that has ended.',", "'proplus.lists.copy.endedTrip': 'You can’t copy packing items into {name}, which has ended.',"]], { by: ['B3a-13'], dict: true }],
+  ['B3a-87 zh-Hans：写せない案内の項目を消す（13 言語がそろわない）', 'src/i18n/dict/zh-Hans.ts', [["  'proplus.lists.copy.endedTrip': '", "  'proplus.lists.copy.endedTripX': '"]], { by: ['B3a-13'], dict: true }],
+  ['B3a-88 de：写せない案内が英語のまま（訳し忘れ）', 'src/i18n/dict/de.ts', [["'proplus.lists.copy.endedTrip': 'In eine beendete Reise können keine Packlisten-Einträge kopiert werden.',", "'proplus.lists.copy.endedTrip': 'You can’t copy packing items into a trip that has ended.',"]], { by: ['B3a-13'], dict: true }],
 ];
 
 /** `by` の id（5-B の試験は題の先頭に `B0-4`・`B1-S2` のような id を付けた）か、既存の試験の題の先頭の文字列か。5-B の id は、後ろが空白か「：」の時だけ一致（`B0-1` が `B0-15` に当たらない） */
-const isBId = (id) => /^B(?:[01]|2[ab])-[SE]?\d+$/.test(id);
+const isBId = (id) => /^B(?:[01]|2[ab]|3a)-[SE]?\d+$/.test(id);
 
 /** `by` が、いずれかの試験ファイルの `test('…` の先頭にあるか（`--check`） */
 function testTitleExists(id) {
@@ -494,9 +597,9 @@ if (process.argv.includes('--check')) {
       console.log(`BROKEN ${i + 1} 「${label}」：番号 ${id} が重なっている`);
     }
     ids.add(id);
-    if (!/^B(?:[01]|2[ab])-\d+$/.test(id)) {
+    if (!/^B(?:[01]|2[ab]|3a)-\d+$/.test(id)) {
       bad += 1;
-      console.log(`BROKEN ${i + 1} 「${label}」：番号が B0-/B1-/B2a-/B2b- で始まらない`);
+      console.log(`BROKEN ${i + 1} 「${label}」：番号が B0-/B1-/B2a-/B2b-/B3a- で始まらない`);
     }
     if (!existsSync(join(ROOT, file))) {
       bad += 1;

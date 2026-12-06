@@ -1403,6 +1403,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.action': 'Von einer früheren Reise kopieren',
   'proplus.lists.copy.intro': 'Die Packliste der gewählten Reise wird als neue Einträge zur aktuellen Reise hinzugefügt. Sie sind zunächst nicht abgehakt; die Einträge der ursprünglichen Reise bleiben unverändert.',
   'proplus.lists.copy.none': 'Keine andere Reise hat Packlisten-Einträge zum Kopieren.',
+  'proplus.lists.copy.endedTrip': 'In eine beendete Reise können keine Packlisten-Einträge kopiert werden.',
   'proplus.lists.copy.count': { one: '{count} Eintrag', other: '{count} Einträge' },
   'proplus.lists.copy.confirm.title': 'Packliste kopieren?',
   'proplus.lists.copy.confirm.body': { one: '{count} Eintrag aus „{name}“ wird zur aktuellen Reise hinzugefügt.', other: '{count} Einträge aus „{name}“ werden zur aktuellen Reise hinzugefügt.' },

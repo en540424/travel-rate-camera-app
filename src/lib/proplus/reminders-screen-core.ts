@@ -7,7 +7,8 @@
  * **書き込みを止めるのは store の入口**（`apply`・INV-24）で、ここの `editable` は表示を決めるだけ。
  *
  * 画面の状態（`resolveRemindersScreen`・上から順に最初に当たったもの）：
- * 1. `hidden` → 2. `loading`（アクセスより先）→ 3. `blocked`（`deleteIncomplete` も同じ扱い）→ 4. `upsell` → 5. `noTrip` → 6. `ready`
+ * 1. `hidden` → 2. `loading`（アクセスより先）→ 3. `blocked`（`deleteIncomplete` も同じ扱い）→ 4. `upsell` → 5. 経路で開いた旅行の行の読み込み（`openedGate`：`loading`・`tripNotFound`）→ 6. `noTrip` → 7. `ready`
+ *    （H-X25 5-B B3a：経路の引数 `tripId` で旅行を開いた時の 5。`opened-trip-core.ts`。`tripNotFound`＝形が違う・消えた・読めない旅行で、`noTrip`〈使用中の旅行が無い〉とは別。使用中の旅行へ落とさない）
  *    `ready` の操作は `editable`（権限の表 §6-2 の `reminder` の行と、store の入口の組の両方）の時だけ。保存の結果が分からない間（`saveUnknown`）は操作を出さず、理由の案内を出す。
  *
  * **鳴るか・いつ鳴るかは、データの核の `isReminderActive`・`reminderFireAt` のものをそのまま使う**（通知の予約 `planNotifications`・射影と判定が割れない：D-30）。
@@ -54,8 +55,13 @@ export type RemindersScreenInput = {
   deleteIncomplete: boolean;
   /** store の `saveUnknown`（直前の保存の結果が分からない。次の `load` が成功するまで書き込みを止めている） */
   saveUnknown: boolean;
-  /** 使用中の旅行（無ければ null） */
+  /** 一覧に出す旅行（無ければ null）。経路の引数 `tripId` で開いた時は、その旅行（`screenTripId`。形が違えば null）・引数が無ければ使用中の旅行 */
   tripId: number | null;
+  /**
+   * 経路で開いた旅行の行を読み終えたか（H-X25 5-B。`openedTripView().gate`）。省略＝`ready`（経路で旅行を開いていない。今まで通り）。
+   * 追加・編集の画面の入力（`ReminderEditInput`）も同じ欄を持つが、編集の画面は追加の時だけ見る
+   */
+  openedGate?: OpenedTripGate;
 };
 
 /** 書き込みを止めている理由の案内（見るだけの案内〈AccessNotice〉とは別。メモ・リストと同じ文を使う） */
@@ -66,6 +72,8 @@ type GateState = { kind: 'hidden' } | { kind: 'loading' } | { kind: 'blocked'; r
 
 export type RemindersScreenState =
   | GateState
+  /** 経路で開いた旅行が見つからない（形が違う・消えた・読めない。H-X25 5-B）。`noTrip`（使用中の旅行が無い）とは別。使用中の旅行へ落とさない */
+  | { kind: 'tripNotFound' }
   /** `editable`：権限の上で書ける人か（案内の文は変えない：`noTripMessageKey`。判定の順・値は今まで通り） */
   | { kind: 'noTrip'; editable: boolean }
   | { kind: 'ready'; tripId: number; editable: boolean; actions: ReminderActions; notice: RemindersWriteNotice | null };
@@ -88,6 +96,9 @@ export function resolveRemindersGate(i: Pick<RemindersScreenInput, 'access' | 'l
 export function resolveRemindersScreen(i: RemindersScreenInput): RemindersScreenState {
   const gate = resolveRemindersGate(i);
   if (gate) return gate;
+  // 経路で開いた旅行の行を読んでいる間・見つからない旅行は、使用中の旅行が無い案内（noTrip）より先（形が違う引数は旅行なし〈null〉で来る）
+  if (i.openedGate === 'loading') return { kind: 'loading' };
+  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };
   if (i.tripId === null) return { kind: 'noTrip', editable: canEditReminders(i.access, i.loadStatus, i.deleteIncomplete, false) };
   const editable = canEditReminders(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);
   return { kind: 'ready', tripId: i.tripId, editable, actions: editable ? REMINDER_ACTIONS_ALL : REMINDER_ACTIONS_NONE, notice: i.saveUnknown ? 'saveUnknown' : null };
@@ -107,11 +118,8 @@ export function noTripMessageKey(_editable: boolean): MessageKey {
  */
 export type ReminderEditInput = RemindersScreenInput & {
   reminderId: string | null; reminders: readonly Reminder[]; deleting: boolean;
-  /**
-   * 経路で開いた追加先の旅行の行を読み終えたか（H-X25 5-B。`openedTripView().gate`）。**追加の時だけ**見る（編集はそのリマインダー自身の旅行を使う）。
-   * 省略＝`ready`（経路で旅行を開いていない。今まで通り）。一覧の入力（`RemindersScreenInput`）には足さない（一覧は B3a）
-   */
-  openedGate?: OpenedTripGate;
+  // `openedGate`（経路で開いた旅行の行を読み終えたか）は `RemindersScreenInput` の欄（B3a で一覧にも足した）。**追加の時だけ**見る（編集はそのリマインダー自身の旅行を使う）。
+  // `resolveReminderEdit` は `resolveRemindersScreen` を呼ばず、編集では見ない
 };
 
 export type ReminderEditState =
@@ -375,6 +383,11 @@ export type NextRings =
   | { kind: 'hidden'; ringsOff: boolean }
   /** `sync` で、この旅行に予約の窓（`notificationWindowDays` 日以内・`notificationMaxScheduled` 件まで）の中のものが無い */
   | { kind: 'none' }
+  /**
+   * `sync` で、この旅行が終了している（H-X25 5-B B3a・D7：終了した旅行のリマインダーは見て・足して・直せるが、**鳴らない**）。
+   * 「N日以内に鳴るリマインダーはありません」（`none`）と言うと、鳴る予定が無いだけに読めるので、「終了しているので鳴りません」の案内を出す
+   */
+  | { kind: 'ended' }
   | { kind: 'next'; next: NextRing; more: number };
 
 export function buildNextRingsView(i: {
@@ -392,6 +405,8 @@ export function buildNextRingsView(i: {
   const plan = planForScreen({ ...i, endedTripIds: i.endedTripIds });
   if (plan.kind === 'keep') return { kind: 'hidden', ringsOff: false };
   if (plan.kind === 'cancel_all') return { kind: 'hidden', ringsOff: true };
+  // 終了した旅行：計画（`planNotifications`）はこの旅行のものを入れない。空だからと `none`（鳴る予定が無い）にせず、終了しているから鳴らないと言う（`keep`・`cancel_all` は上で返した）
+  if (i.endedTripIds.has(i.tripId)) return { kind: 'ended' };
   const mine = new Set(i.state.reminders.filter((r) => isLive(r) && r.tripId === i.tripId).map((r) => r.id));
   const items: NextRing[] = [];
   for (const d of plan.desired) {

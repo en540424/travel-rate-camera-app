@@ -97,6 +97,17 @@ export function routeTripParams(route: RouteTripId): { tripId: string } | undefi
   return route.kind === 'id' ? { tripId: String(route.id) } : undefined;
 }
 
+/**
+ * 追加・写す画面へ行く時の引数のうち、**その画面が要る他の引数**（`base`：添付の `mode`・リストの `kind`/`scope` など）を持つもの（H-X25 5-B B3a）。
+ * `routeTripParams` と同じ決め（経路で旅行を開いている時だけ `tripId` を足す・引数が無い／形が違う時は足さない）で、`base` を**必ず残す**。
+ * 一覧の画面は、引数を `{ … }` と直接書かず、この関数の結果（`const xxxParams = routeAddParams(route, { … })`）を渡す
+ * （静的な規則 `listPin`：`tripId` の付け忘れ・別の旅行の id の直書きを止める。画面は `...` を使えない）。
+ * 日常の買い物（旅行に属さない）の追加へも付ける：追加の画面は日常の買い物では旅行を使わない（`resolveListEdit`）が、保存の後に戻る一覧が、開いている旅行を覚えている
+ */
+export function routeAddParams<T extends Record<string, string>>(route: RouteTripId, base: T): T & { tripId?: string } {
+  return route.kind === 'id' ? { ...base, tripId: String(route.id) } : { ...base };
+}
+
 // ─── 旅行の行（hook が読む）と、画面の見え方 ───────────────────────────────────────────
 
 /**

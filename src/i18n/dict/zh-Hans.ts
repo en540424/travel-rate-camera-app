@@ -1403,6 +1403,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.action': '从上一次旅行复制',
   'proplus.lists.copy.intro': '把所选旅行的行李清单作为新项目添加到当前旅行。复制后均为未勾选状态，原旅行的行李保持不变。',
   'proplus.lists.copy.none': '没有可复制行李的其他旅行。',
+  'proplus.lists.copy.endedTrip': '无法把行李复制到已结束的旅行。',
   'proplus.lists.copy.count': { other: '{count} 项' },
   'proplus.lists.copy.confirm.title': '要复制行李吗？',
   'proplus.lists.copy.confirm.body': { other: '将把“{name}”的 {count} 项行李添加到当前旅行。' },

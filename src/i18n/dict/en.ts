@@ -1406,6 +1406,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.action': 'Copy from a previous trip',
   'proplus.lists.copy.intro': 'Packing items from the trip you choose are added to the current trip as new items. They start unchecked, and the original trip’s items stay as they are.',
   'proplus.lists.copy.none': 'No other trip has packing items to copy.',
+  'proplus.lists.copy.endedTrip': 'You can’t copy packing items into a trip that has ended.',
   'proplus.lists.copy.count': { one: '{count} item', other: '{count} items' },
   'proplus.lists.copy.confirm.title': 'Copy packing items?',
   'proplus.lists.copy.confirm.body': { one: '{count} item from “{name}” will be added to the current trip.', other: '{count} items from “{name}” will be added to the current trip.' },

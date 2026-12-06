@@ -349,7 +349,9 @@ test('H-X25：「次に鳴る」は終了した旅行を除く計画と同じ集
         const mine = desired.filter((d) => s.reminders.find((r) => r.id === d.reminderId).tripId === tripId).map((d) => d.reminderId);
         const view = S.buildNextRingsView({ state: s, tripId, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds });
         const where = `seed ${seed}/${[...endedTripIds]}/${tripId}`;
-        if (endedTripIds.has(tripId)) { assert.deepEqual(view, { kind: 'none' }, `${where}: 終了した旅行のものは出さない`); ended++; continue; }
+        // H-X25 5-B（B3a）：終了した旅行のものを出さないのは同じ。経路の引数で終了した旅行の一覧を開けるようになったので、「N日以内に鳴るものはありません」（none）ではなく、
+        // 「終了しているので鳴りません」の案内（ended）を返す（none だと、終了した旅行のリマインダーが無いように読める）。次に鳴る時刻（next）は出さない点は変わらない
+        if (endedTripIds.has(tripId)) { assert.deepEqual(view, { kind: 'ended' }, `${where}: 終了した旅行のものは出さない（終了の案内）`); ended++; continue; }
         if (mine.length === 0) { assert.deepEqual(view, { kind: 'none' }, where); continue; }
         assert.equal(view.kind, 'next', where);
         assert.equal(view.next.reminderId, mine[0], where);
@@ -1011,7 +1013,8 @@ test('静的：日本語の直書きが無い・上限の数値を書かない�
 
 test('静的：一覧の結線（状態・一覧・次に鳴る・完了・連打の門・押せる範囲・読み上げ）', () => {
   const list = code('src/app/proplus/reminders.tsx');
-  assert.match(list, /resolveRemindersScreen\(\{ access, loadStatus, deleteIncomplete, saveUnknown, tripId: activeTrip\?\.id \?\? null \}\)/);
+  // H-X25 5-B（B3a）：一覧に出す旅行は `listTripId`（経路の引数の旅行が先・無ければ使用中の旅行）。開いた旅行の読み込みの門（`opened.gate`）も渡す
+  assert.match(list, /resolveRemindersScreen\(\{ access, loadStatus, deleteIncomplete, saveUnknown, tripId: listTripId, openedGate: opened\.gate \}\)/);
   assert.match(list, /buildRemindersView\(\{ state: data, tripId: screen\.tripId, actions: screen\.actions, now \}\)/);
   // 終了した旅行の id（H-X25）は、旅行の一覧の読み込み（useAllTripNames）から core の endedTripIdsOf で作った集合を渡す（空の集合・直書きにしない）
   assert.match(list, /buildNextRingsView\(\{ state: data, tripId: screen\.tripId, access, loadStatus, deleteIncomplete, saveUnknown, now, endedTripIds \}\)/);
@@ -1026,6 +1029,7 @@ test('静的：一覧の結線（状態・一覧・次に鳴る・完了・連�
   assert.match(list, /rings\.kind === 'hidden' && rings\.ringsOff/);
   assert.match(list, /rings\.kind === 'next'/);
   assert.match(list, /rings\.kind === 'none'/);
+  assert.match(list, /rings\.kind === 'ended'/);
   assert.equal(/loadStatus\.status|access ===|access !==/.test(list), false, '権限・状態は core が決める');
   assert.equal(/Date\.now\(\)|new Date\(/.test(list.replace('createTapGate(Date.now)', '')), false, '描画の中で時計を読まない（useNow）');
   const h = S.REMINDER_ACTION_HIT_SLOP;

@@ -1403,6 +1403,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.lists.copy.action': 'Salin dari perjalanan sebelumnya',
   'proplus.lists.copy.intro': 'Bawaan dari perjalanan yang dipilih ditambahkan ke perjalanan saat ini sebagai item baru. Semuanya belum dicentang, dan item perjalanan asal tidak berubah.',
   'proplus.lists.copy.none': 'Tidak ada perjalanan lain yang punya bawaan untuk disalin.',
+  'proplus.lists.copy.endedTrip': 'Bawaan tidak dapat disalin ke perjalanan yang sudah selesai.',
   'proplus.lists.copy.count': { other: '{count} item' },
   'proplus.lists.copy.confirm.title': 'Salin bawaan?',
   'proplus.lists.copy.confirm.body': { other: '{count} item dari “{name}” akan ditambahkan ke perjalanan saat ini.' },

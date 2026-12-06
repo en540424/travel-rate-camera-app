@@ -177,7 +177,8 @@ test('各 core の noTripMessageKey（メモ・リマインダー・リスト・
   }
   const ok = { status: 'ok' };
   const base = { loadStatus: ok, deleteIncomplete: false, saveUnknown: false, tripId: null };
-  const lbase = { loadStatus: ok, deleteIncomplete: false, saveUnknown: false, activeTripId: null };
+  // H-X25 5-B（B3a）：リストの一覧の入力の名前を activeTripId から tripId へ替えた（一覧に出す旅行は使用中の旅行とは限らない）。意味は同じ（旅行が無い）
+  const lbase = { loadStatus: ok, deleteIncomplete: false, saveUnknown: false, tripId: null };
   // 旅行が無い時：full・read_only は noTrip（editable は権限の上で書けるか）、upsell は旅行の有無に依らず upsell、読み込み中は loading
   assert.deepEqual(NOTES.resolveNotesScreen({ ...base, access: 'full' }), { kind: 'noTrip', editable: true });
   assert.deepEqual(NOTES.resolveNotesScreen({ ...base, access: 'read_only' }), { kind: 'noTrip', editable: false });

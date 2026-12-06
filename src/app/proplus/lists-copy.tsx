@@ -5,8 +5,12 @@
  * `lib/proplus/screen-flow-core.ts`（`hooks/use-apply-flow.ts`）の純粋関数。この画面は描くだけで、`access` は案内の部品へ渡すだけ・
  * store の `apply` は持たない（`flow.run(buildXxxOp(...))` だけ）・結果は読まない（静的テストで固定）。写す先は、**開いた時の旅行に固定する**（途中で使用中の旅行が変わっても、別の旅行へ写さない）。
  * 見るだけの人・保存の結果が分からない間は、写す操作を押せない。
+ * H-X25 5-B（B3a）：経路の引数 `tripId` があれば、写す先はその旅行（使用中の旅行・「終了」は変えない・旅行を勝手に選ばない）。使用中と違う（終了していない）旅行へ写す時は、上に
+ * 「旅行『…』を開いています」。**終了した旅行へは写さない**（D6：入口は一覧が出さない。直接開いても、フォームを出さず「終了した旅行へは写せません」の案内だけ）。
+ * 形が違う・消えた旅行は「旅行が見つかりません」（使用中の旅行へ写さない）。旅行の行は読むだけ（`useOpenedTrip`）。形は `lists-edit.tsx` と同じ（固定は経路の引数と組：`settleOpenedPin`）。
+ * 写した後・直接開かれた時の戻り先は、開いている旅行の一覧（`tripId` を足す。種類・範囲の引数は無くても持ち物の一覧〈`packing`・`trip`〉が開く）
  */
-import type { Href } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
@@ -16,30 +20,35 @@ import { ThemedText } from '@/components/themed-text';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow } from '@/hooks/use-apply-flow';
+import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { buildCopyPackingOp } from '@/lib/proplus/lists-ops-core';
 import { buildCopyView, canPickCopySource, copyConfirmMessage, LISTS_WRITE_NOTICE_KEYS, noTripMessageKey, resolveListCopy, type CopySource, type ListsWriteNotice } from '@/lib/proplus/lists-screen-core';
-import { pinOpenedTripId } from '@/lib/proplus/notes-screen-core';
-import { ROUTE_TRIP_NONE } from '@/lib/proplus/opened-trip-core';
+import {
+  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner, type RouteTripId,
+} from '@/lib/proplus/opened-trip-core';
 import { useTripStore } from '@/stores/trip-store';
-
-/** 写した後・直接開かれた時の戻り先（描画のたびに作り直さない） */
-const LISTS_AFTER_COPY: Href = { pathname: '/proplus/lists', params: { kind: 'packing', scope: 'trip' } };
 
 export default function ListCopyScreen() {
   const t = useT();
   const access = useProPlusAccess();
+  const { tripId: tripParam } = useLocalSearchParams<{ tripId?: string | string[] }>();
   const { loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
-  // 写す先は、開いた時の旅行に固定する。起動の直後で未決定なら、最初に決まった旅行
-  // 経路の引数 tripId（H-X25 5-B）は、この画面ではまだ読まない（none＝今まで通り、開いた時の使用中の旅行に固定する）。形は notes-edit.tsx と同じ
-  const route = ROUTE_TRIP_NONE;
-  const [openedTripId, setOpenedTripId] = useState<number | null>(() => pinOpenedTripId(null, activeTripId, route));
-  const pinnedTripId = pinOpenedTripId(openedTripId, activeTripId, route);
-  if (openedTripId === null && pinnedTripId !== null) setOpenedTripId(pinnedTripId);
-  const state = resolveListCopy({ access, loadStatus, deleteIncomplete, saveUnknown, activeTripId: openedTripId });
+  // 経路の引数 tripId（H-X25 5-B）：写す先はその旅行が先。形が違えば旅行なし（使用中の旅行へ落とさない）。旅行の行は読むだけ
+  const route = parseRouteTripId(tripParam);
+  const loadedTrip = useOpenedTrip(route);
+  const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
+  // 写す先は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ写さない）。起動の直後で未決定なら、最初に決まった旅行。
+  // 固定は経路の引数と組で持ち（`OpenedPin`）、開いたままで経路の引数が変わったら固定を捨てて作り直す（`settleOpenedPin`）。写す先 `openedTripId` は、毎回この描画の経路の引数から得た値。
+  // フォームの `key` にも同じ鍵を使う。形は lists-edit.tsx と同じ
+  const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));
+  const settledPin = settleOpenedPin(pin, activeTripId, route);
+  if (settledPin !== pin) setPin(settledPin);
+  const openedTripId = settledPin.tripId;
+  const state = resolveListCopy({ access, loadStatus, deleteIncomplete, saveUnknown, activeTripId: openedTripId, openedGate: opened.gate, openedBanner: opened.banner });
 
   switch (state.kind) {
     case 'hidden':
@@ -58,6 +67,24 @@ export default function ListCopyScreen() {
           <Notice tone="danger">{t(LISTS_WRITE_NOTICE_KEYS[state.notice])}</Notice>
         </ScrollView>
       );
+    case 'tripNotFound':
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>
+        </ScrollView>
+      );
+    case 'ended': {
+      // D6：終了した旅行へは写さない。`AccessNotice` は書ける人には何も出さないので、理由の案内を出す（どの旅行を開いているかも）
+      const endedBanner = openedTripBannerMessage(opened.banner);
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          {endedBanner !== null && <Notice>{t(endedBanner.key, endedBanner.params)}</Notice>}
+          <Notice>{t('proplus.lists.copy.endedTrip')}</Notice>
+        </ScrollView>
+      );
+    }
     case 'noTrip':
       return (
         <View style={pp.content}>
@@ -65,15 +92,27 @@ export default function ListCopyScreen() {
         </View>
       );
     case 'form':
-      return <ListCopyForm tripId={state.tripId} editable={state.editable} notice={state.notice} />;
+      return <ListCopyForm key={`copy:${settledPin.key}`} tripId={state.tripId} editable={state.editable} notice={state.notice} banner={opened.banner} route={route} />;
   }
 }
 
-function ListCopyForm({ tripId, editable, notice }: { tripId: number; editable: boolean; notice: ListsWriteNotice | null }) {
+type CopyFormProps = {
+  tripId: number;
+  editable: boolean;
+  notice: ListsWriteNotice | null;
+  /** 開いた旅行の案内（使用中と違う〈終了していない〉旅行へ写す時に、どの旅行へ写すかを上に出す。終了した旅行はフォームを出さない） */
+  banner: OpenedTripBanner;
+  /** 経路の引数の読み結果（戻り先に、開いている旅行を持たせる） */
+  route: RouteTripId;
+};
+
+function ListCopyForm({ tripId, editable, notice, banner, route }: CopyFormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
-  const flow = useApplyFlow({ fallback: LISTS_AFTER_COPY });
+  // 写した後・直接開かれた時の戻り先：開いている旅行の一覧（`tripId` を足す。経路が無ければ引数なし＝持ち物・この旅行の一覧）
+  const flow = useApplyFlow({ fallback: { pathname: '/proplus/lists', params: routeTripParams(route) } });
+  const openedBanner = openedTripBannerMessage(banner);
   // 終了した旅行も含む（前の旅行は、たいてい終了している）。読めなかった時は「読めなかった」を出す（「読み込み中」のまま止めない）
   const names = useAllTripNames();
   const view = buildCopyView({ state: data, toTripId: tripId, trips: names.trips, status: names.status });
@@ -100,6 +139,7 @@ function ListCopyForm({ tripId, editable, notice }: { tripId: number; editable: 
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
       <AccessNotice access={access} />
       {notice !== null && <Notice tone="danger">{t(LISTS_WRITE_NOTICE_KEYS[notice])}</Notice>}
+      {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
       <ThemedText style={pp.muted}>{t('proplus.lists.copy.intro')}</ThemedText>
       {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
       {!view.loaded && !view.failed && <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>}
