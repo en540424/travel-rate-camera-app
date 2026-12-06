@@ -37,7 +37,6 @@ const ENTRY = parseSource(ENTRY_URL);
 
 const ALL_LANGUAGES = [...C.AI_RELAY_LANGUAGES];
 const IOS = 'ios';
-const allow = (languageCode) => ({ platform: IOS, languageCode, probe: () => true });
 
 // ─────────────────────────────── 開始のオプション ───────────────────────────────
 

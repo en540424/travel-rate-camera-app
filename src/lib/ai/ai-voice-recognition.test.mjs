@@ -839,6 +839,7 @@ test('R-35 入口の可否の確認（checkStrictRecognitionAvailability）と n
   try {
     assert.deepEqual(await WIRED.checkStrictRecognitionAvailability('ja'), { ok: false, reason: 'on_device_unsupported' });
     assert.deepEqual(await WIRED.checkStrictRecognitionAvailability('pt-PT'), { ok: false, reason: 'language_not_defined' });
+    assert.deepEqual(refusing.native.log, [], '断られる確認（確認が false・言語が表に無い）も、native に触れない');
   } finally {
     await teardown();
   }

@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { register } from 'node:module';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 
 register('./ts-resolve-hook.mjs', import.meta.url);
 const N = await import('./schedule-nav-core.ts');
@@ -677,12 +677,12 @@ test('今日の時刻帯：今の時刻に一番近い予定（開始で比べ�
 
 /** 端末の言語の並べ替えの規則（`localeCompare`）が違う端末を真似る：規則を逆にして `fn` を流し、必ず元へ戻す */
 function withReversedLocaleCompare(fn) {
-  const orig = String.prototype.localeCompare;
+  // node:test の mock.method で差し替える（String.prototype へ直接書かない）。`this` は文字列そのもの（strict の通常の関数なので包まれない）
+  const stub = mock.method(String.prototype, 'localeCompare', function reversed(other) { return this < other ? 1 : this > other ? -1 : 0; });
   try {
-    String.prototype.localeCompare = function reversed(other) { return this < other ? 1 : this > other ? -1 : 0; };
     return fn();
   } finally {
-    String.prototype.localeCompare = orig;
+    stub.mock.restore();
   }
 }
 
