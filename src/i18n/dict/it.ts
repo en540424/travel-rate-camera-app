@@ -1343,8 +1343,8 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.notes.saveUnknown': 'Non è stato possibile confermare se l’ultimo salvataggio è andato a buon fine. I tuoi dati non sono stati eliminati. Il salvataggio è sospeso; riapri l’app.',
 
   // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
-  'proplus.openedTrip.ended': 'Viaggio aperto: «{name}» (terminato)',
-  'proplus.openedTrip.other': 'Viaggio aperto: «{name}»',
+  'proplus.openedTrip.ended': 'Stai visualizzando il viaggio «{name}» (terminato)',
+  'proplus.openedTrip.other': 'Stai visualizzando il viaggio «{name}»',
   'proplus.openedTrip.notFound': 'Viaggio non trovato.',
 
   // --- proplus.flow (W-14 再確認の直し) ---

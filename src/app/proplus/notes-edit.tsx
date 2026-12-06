@@ -33,7 +33,7 @@ import {
   type NoteActions, type NoteDraft, type NotesWriteNotice,
 } from '@/lib/proplus/notes-screen-core';
 import {
-  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
+  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
 } from '@/lib/proplus/opened-trip-core';
 import { useTripStore } from '@/stores/trip-store';
 import { spacing } from '@/theme/tokens';
@@ -55,13 +55,16 @@ export default function NoteEditScreen() {
   // 追加の旅行は、開いた時の旅行に固定する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。起動の直後で未決定なら、最初に決まった旅行。
   // 固定は経路の引数と組で持ち（`OpenedPin`）、**開いたままで経路の引数が変わったら固定を捨てて作り直す**（`settleOpenedPin`。案内・題は旅行B・保存先は最初の旅行A、にならない）。
   // 保存先 `openedTripId` は、毎回この描画の経路の引数から得た値（古い state を使わない）。フォームの `key` にも同じ鍵を使い、未保存の下書きも捨てる
+  // 限界（検品 小-4・実機では未確認）：開いたままの追加の画面で使用中の旅行が変わった時（起動の直後の未決定から決まる時を含む）、状態の決めの結果が一度変わり、フォームが一瞬畳まれて組み直される場合がある。
+  // 保存先は固定した旅行のままで、別の旅行へは保存しない（変わるのは見え方だけ）。直すなら、フォームの親が持つ状態を固定の側へ寄せる
   const [pin, setPin] = useState<OpenedPin>(() => initialOpenedPin(activeTripId, route));
   const settledPin = settleOpenedPin(pin, activeTripId, route);
   if (settledPin !== pin) setPin(settledPin);
   const openedTripId = settledPin.tripId;
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間はメモが一度「無い」状態になるが、
   // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す
-  const flow = useApplyFlow({ fallback: '/proplus/notes' });
+  // 戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる（持たせないと、保存した後に使用中の旅行の一覧へ移り、足したメモが消えたように見える）
+  const flow = useApplyFlow({ fallback: { pathname: '/proplus/notes', params: routeTripParams(route) } });
   const state = resolveNoteEdit({
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, noteId: id ?? null, notes: data.notes, deleting: flow.deleting,
   });

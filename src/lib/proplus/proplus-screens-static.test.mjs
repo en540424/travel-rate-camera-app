@@ -451,6 +451,9 @@ function table() {
     ['R10 フォームの key から経路の引数の鍵を外す（別の旅行へ未保存の下書きを持ち越す）', "key={`${id ?? 'new'}:${settledPin.key}`}", "key={id ?? 'new'}"],
     ['R11 フォームの key を使用中の旅行の鍵にする', "key={`${id ?? 'new'}:${settledPin.key}`}", "key={`${id ?? 'new'}:${activeTripId}`}"],
     ['R12 経路の引数を読まない（常に none）', 'const route = parseRouteTripId(tripParam);', 'const route = ROUTE_TRIP_NONE;'],
+    ['R13 戻り先から経路の旅行を外す（直接開いて保存すると、使用中の旅行の一覧へ移り、足したメモが消えたように見える）', "useApplyFlow({ fallback: { pathname: '/proplus/notes', params: routeTripParams(route) } })", "useApplyFlow({ fallback: '/proplus/notes' })"],
+    ['R14 戻り先の params を経路でなく使用中の旅行にする', "useApplyFlow({ fallback: { pathname: '/proplus/notes', params: routeTripParams(route) } })", "useApplyFlow({ fallback: { pathname: '/proplus/notes', params: { tripId: String(activeTripId) } } })"],
+    ['R15 戻り先の params を none の経路から作る', "useApplyFlow({ fallback: { pathname: '/proplus/notes', params: routeTripParams(route) } })", "useApplyFlow({ fallback: { pathname: '/proplus/notes', params: routeTripParams(ROUTE_TRIP_NONE) } })"],
   ];
   for (const [name, from, to] of PIN2) rows.push([`${name}［メモの追加］`, NOTES_EDIT, from, to, ['tripPin']]);
   for (const p of [NOTES, LISTS, REMINDERS]) {
@@ -616,10 +619,15 @@ test('規則の個別の例：access の許す形・data の許す形・flow.run
   bad(PIN2 + USE2.replace('settledPin.key', 'activeTripId'), 'tripPin'); // フォームの key が使用中の旅行
   bad(PIN2 + 'const route2 = parseRouteTripId(other);\n' + USE2, 'tripPin'); // 経路の引数を2回読む
   bad(PIN2 + 'const [openedTripId2, setOpenedTripId] = useState(1);\n' + USE2, 'tripPin'); // 旧い形が混ざる
+  bad(PIN2 + USE2 + "\nsetPin({ key: 'x', tripId: 1 });", 'tripPin'); // 固定し直しの正しい書き方がそろっていても、別の所で別の値を覚えさせる
   bad(`${PIN}const s = resolveXEdit({ tripId: openedTripId });\n<F tripId={activeTripId} />`, 'tripPin');
   bad(`${PIN}const s = resolveXEdit({ tripId: activeTripId });`, 'tripPin');
   bad(`${PIN}const s = resolveXCopy({ activeTripId });`, 'tripPin');
   bad("const s = resolveXEdit({ tripId: openedTripId });", 'tripPin');
+  // 検品 中-1：`pinOpenedTripId` を使わない画面は、その1つだけを返す（細かい形の確かめを重ねて出さない）。重ねると、「使わない」の確かめを外しても、この画面が止まってしまい、確かめが見張られているか分からない
+  assert.deepEqual(proplusScreenViolations('const s = resolveXEdit({ tripId: openedTripId });').map((v) => `${v.rule}:${v.text}`), ['tripPin:pinOpenedTripId is not used']);
+  // 固定し直しの正しい書き方がそろっていても、別の所で別の値を覚えさせる呼び出しは止める
+  bad(`${PIN}const s = resolveXEdit({ tripId: openedTripId });\nsetOpenedTripId(activeTripId);`, 'tripPin');
   bad(PIN.replace('() => pinOpenedTripId(null, activeTripId, route)', 'activeTripId') + 'const s = resolveXEdit({ tripId: openedTripId });', 'tripPin'); // 初期値を使用中の旅行に戻す
   bad(PIN.replace('pinOpenedTripId(null, activeTripId, route)', 'pinOpenedTripId(null, activeTripId)') + 'const s = resolveXEdit({ tripId: openedTripId });', 'tripPin'); // 経路の旅行を渡さない
   bad(PIN.replace('setOpenedTripId(pinnedTripId)', 'setOpenedTripId(activeTripId)') + 'const s = resolveXEdit({ tripId: openedTripId });', 'tripPin'); // 固定し直しに使用中の旅行
@@ -1034,7 +1042,7 @@ test('B1-S1 listPin：対象の一覧の画面（LIST_PIN_SCREENS）は実物で
   }
 });
 
-test('B1-S2 listPin：誤った書き方を実際のメモの一覧へ入れる：規則が必ず止める（B1-L1〜L22）', () => {
+test('B1-S2 listPin：誤った書き方を実際のメモの一覧へ入れる：規則が必ず止める（B1-L1〜L29）', () => {
   const NT = LIST_PIN_SCREENS[0];
   const cases = [
     // [名前, 入れ替え元, 先]
@@ -1060,12 +1068,20 @@ test('B1-S2 listPin：誤った書き方を実際のメモの一覧へ入れる�
     ['L20 見つからない旅行の案内を出さない', "<Notice tone=\"danger\">{t('proplus.openedTrip.notFound')}</Notice>", ''],
     ['L21 追加の引数を作る道具をすり替える', 'const addParams = routeTripParams(route);', "const addParams = { tripId: String(activeTripId) };"],
     ['L22 経路の引数の受け取りを別の名前にする', 'const { tripId: tripParam } = useLocalSearchParams<{ tripId?: string | string[] }>();', 'const { tripId: tripParam } = { tripId: undefined as string | undefined };'],
+    // 検品 小-3：push・navigate だけでなく、replace・dismissTo など追加の画面へ行く他の書き方も同じ形だけ許す
+    ['L23 追加の画面へ replace で tripId を渡さない', "router.push({ pathname: '/proplus/notes-edit', params: addParams })", "router.replace({ pathname: '/proplus/notes-edit' })"],
+    ['L24 追加の画面へ replace で行き先を文字列にする', "router.push({ pathname: '/proplus/notes-edit', params: addParams })", "router.replace('/proplus/notes-edit')"],
+    ['L25 追加の画面へ dismissTo で行き先を文字列にする', "router.push({ pathname: '/proplus/notes-edit', params: addParams })", "router.dismissTo('/proplus/notes-edit')"],
+    ['L26 追加の画面へ replace で別の params を渡す', "router.push({ pathname: '/proplus/notes-edit', params: addParams })", "router.replace({ pathname: '/proplus/notes-edit', params: { tripId: String(activeTripId) } })"],
+    ['L27 router を括弧の添字で呼ぶ（呼び出しの形の確かめをすり抜ける）', "router.push({ pathname: '/proplus/notes-edit', params: addParams })", "router['push']('/proplus/notes-edit')"],
+    ['L28 router.push を呼ばずに別名へ渡す（引数の確かめをすり抜ける）', "router.push({ pathname: '/proplus/notes-edit', params: addParams })", "(0, router.push)('/proplus/notes-edit')"],
+    ['L29 router を型の変換越しに呼ぶ', "router.push({ pathname: '/proplus/notes-edit', params: addParams })", "(router as { push: (h: string) => void }).push('/proplus/notes-edit')"],
   ];
   for (const [name, from, to] of cases) {
     const code = mutate(NT, from, to);
     assert.ok(listPinViolations(code).length > 0, `${name}: listPin が止める`);
   }
-  assert.ok(cases.length >= 22);
+  assert.ok(cases.length >= 29);
   // 項目を開く params は `{ id }` だけ許す（形を変えると止まる）
   assert.ok(listPinViolations(mutate(NT, "params: { id } })", "params: { id: String(id) } })")).length > 0, '項目を開く params の形');
 });
@@ -1104,6 +1120,20 @@ test('B1-S3 listPin：規則の個別の例（良い例の土台に1か所ずつ
   bad(GOOD.replace('const banner = openedTripBannerMessage(opened.banner);\n', ''), '案内の取り方が無い');
   bad(GOOD.replace("useLocalSearchParams<{ tripId?: string | string[] }>()", "{ tripId: undefined }"), '引数を経路から読まない');
   bad(`${GOOD}\nrouter.navigate({ pathname: '/proplus/notes-edit' });`, 'navigate の引数なしの追加');
+  // 小-3：他の移動の呼び出し（replace・dismissTo・prefetch・setParams）も同じ形だけ。形の合う呼び出しは通す
+  for (const nav of ['replace', 'dismissTo', 'prefetch', 'setParams']) {
+    bad(`${GOOD}\nrouter.${nav}({ pathname: '/proplus/notes-edit' });`, `${nav} の引数なしの追加`);
+    bad(`${GOOD}\nrouter.${nav}('/proplus/notes-edit');`, `${nav} の文字列の行き先`);
+    ok(`${GOOD}\nrouter.${nav}({ pathname: '/proplus/notes-edit', params: addParams });`);
+    ok(`${GOOD}\nrouter.${nav}({ pathname: '/proplus/notes-edit', params: { id } });`);
+  }
+  // `router` を呼び出し以外の形で使う（別名・分割代入・添字・型の変換）
+  bad(`${GOOD}\nconst go = router;`, 'router の別名');
+  bad(`${GOOD}\nconst { push } = router;`, 'router の分割代入');
+  bad(`${GOOD}\nconst p = router.push;`, 'router.push を呼ばずに取り出す');
+  bad(`${GOOD}\nrouter['replace']('/proplus/notes-edit');`, '添字で呼ぶ');
+  // 戻る系は行き先を持たないので許す
+  ok(`${GOOD}\nrouter.back();\nconst can = router.canGoBack();`);
   bad(`${GOOD}\nrouter.push(\`/proplus/notes-edit\`);`, 'テンプレート文字列の行き先');
 });
 
@@ -1133,6 +1163,12 @@ test('B1-S4 許可リスト（H-X25 5-B）：経路で旅行を開く画面・�
     "import * as WebBrowser from 'expo-web-browser';\n",
     "import { setStringAsync } from 'expo-clipboard';\n",
     "import * as FS from 'expo-file-system';\n",
+    // 検品 小-3：追加の画面へ行く router 以外の道（Link・Redirect・useRouter・useNavigation）。listPin は router の呼び出しだけを見るので、ここで止める
+    "import { Link } from 'expo-router';\n",
+    "import { Redirect } from 'expo-router';\n",
+    "import { useRouter } from 'expo-router';\n",
+    "import { useNavigation } from 'expo-router';\n",
+    "import { useNavigation } from '@react-navigation/native';\n",
   ];
   for (const p of OPENED_TRIP_ALLOW_PATHS) {
     for (const line of ATTACKS) {

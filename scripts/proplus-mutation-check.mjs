@@ -199,7 +199,7 @@ const MUTANTS = [
   { id: 'S-M09 フォームへ渡す旅行の規則を外す', file: STATIC, find: "if (!/^\\s*(?:state\\.tripId|openedTripId)\\s*$/.test(m[1])) add(", replace: "if (false) add(", tests: [STATICT] },
   { id: 'S-M10 状態を決める関数の旅行の規則を外す', file: STATIC, find: "if (x[1].trim() !== 'openedTripId') add(", replace: "if (false) add(", tests: [STATICT] },
   { id: 'S-M12 toTripId の規則を外す', file: STATIC, find: "if (m[1].trim() !== 'tripId') add('tripPin', m[0]);", replace: "", tests: [STATICT] },
-  { id: 'S-pin pinOpenedTripId を使う規則を外す', file: STATIC, find: "if (!/\\bpinOpenedTripId\\s*\\(/.test(body)) add(", replace: "if (false) add(", tests: [STATICT] },
+  { id: 'S-pin pinOpenedTripId を使う規則を外す', file: STATIC, find: "if (!usesPin) add(", replace: "if (false) add(", tests: [STATICT] },
   { id: 'S-hook hook の構造の検査から結線を外す', file: STATIC, find: "for (const [name, expected] of WIRING) if (!text.includes(expected)) add(", replace: "for (const [name, expected] of WIRING) if (false) add(", tests: [STATICT] },
   { id: 'S-hook2 hook の構造の検査から分岐を外す', file: STATIC, find: "else if (k !== ts.SyntaxKind.EqualsToken) add('branch', n.getText(sf));", replace: "", tests: [STATICT] },
   // ── W-18 横断検索（PP-08）：検索の本体・記録のメモの検索・画面の判断・読むだけの画面の規則 ──

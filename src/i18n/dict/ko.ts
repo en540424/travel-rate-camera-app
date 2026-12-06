@@ -1340,8 +1340,8 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.notes.saveUnknown': '직전 저장이 완료되었는지 확인하지 못했습니다. 데이터는 삭제되지 않았습니다. 저장을 멈췄으니 앱을 다시 열어 주세요.',
 
   // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
-  'proplus.openedTrip.ended': '열어 둔 여행: “{name}”(종료됨)',
-  'proplus.openedTrip.other': '열어 둔 여행: “{name}”',
+  'proplus.openedTrip.ended': '보는 중인 여행: “{name}”(종료됨)',
+  'proplus.openedTrip.other': '보는 중인 여행: “{name}”',
   'proplus.openedTrip.notFound': '여행을 찾을 수 없습니다.',
 
   // --- proplus.flow (W-14 再確認の直し) ---

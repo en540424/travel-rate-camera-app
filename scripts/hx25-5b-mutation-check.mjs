@@ -209,8 +209,18 @@ const M = [
 
   // ── 辞書 ──
   ['B1-60 ja：終了した旅行の案内から「（終了）」を外す', JA, [["'proplus.openedTrip.ended': '旅行「{name}」（終了）を開いています。',", "'proplus.openedTrip.ended': '旅行「{name}」を開いています。',"]], { by: ['B0-13'] }],
-  ['B1-61 en：終了した旅行の案内から {name} を外す', EN, [["'proplus.openedTrip.ended': 'Open trip: “{name}” (ended)',", "'proplus.openedTrip.ended': 'Open trip (ended)',"]], { by: ['B0-13'], dict: true }],
+  ['B1-61 en：終了した旅行の案内から {name} を外す', EN, [["'proplus.openedTrip.ended': 'Viewing trip “{name}” (ended)',", "'proplus.openedTrip.ended': 'Viewing trip (ended)',"]], { by: ['B0-13'], dict: true }],
   ['B1-62 ja：見つからない案内に {name} を入れる', JA, [["'proplus.openedTrip.notFound': '旅行が見つかりません。',", "'proplus.openedTrip.notFound': '旅行「{name}」が見つかりません。',"]], { by: ['B0-13', 'B1-8'], dict: true }],
+  // ── 検品の直し（中-1・小-1〜小-3）：S-pin の重複・追加の画面の戻り先・案内の文・移動の呼び出し ──
+  ['B1-63 追加：戻り先から経路の旅行を外す（直接開いて保存すると使用中の旅行の一覧へ移る）', NEDIT, [["useApplyFlow({ fallback: { pathname: '/proplus/notes', params: routeTripParams(route) } })", "useApplyFlow({ fallback: '/proplus/notes' })"]], { by: ['正しい書き方は止めない'] }],
+  ['B1-64 tripPin：戻り先が経路の旅行を持つ規則を外す', STATIC, [["add('tripPin', 'fallback does not carry routeTripParams(route)');", 'void 0;']], { by: ['誤った書き方を実際の画面（メモ'] }],
+  ['B1-65 tripPin：旧い形の「pinOpenedTripId を使う」規則を外す（他の確かめと重ならない）', STATIC, [['if (!usesPin) add(', 'if (false) add(']], { by: ['誤った書き方を実際の画面（メモ', '規則の個別の例'] }],
+  ['B1-66 tripPin：旧い形の細かい確かめを pinOpenedTripId を使わない画面にも重ねて出す', STATIC, [['if (usesPin) {', 'if (true) {']], { by: ['規則の個別の例'] }],
+  ['B1-67 listPin：移動の呼び出しの表から replace を外す', STATIC, [["const NAV = 'push|navigate|replace|dismissTo|prefetch|setParams';", "const NAV = 'push|navigate|dismissTo|prefetch|setParams';"]], { by: ['B1-S2', 'B1-S3'] }],
+  ['B1-68 listPin：移動の呼び出しの表から dismissTo を外す', STATIC, [["const NAV = 'push|navigate|replace|dismissTo|prefetch|setParams';", "const NAV = 'push|navigate|replace|prefetch|setParams';"]], { by: ['B1-S2', 'B1-S3'] }],
+  ['B1-69 listPin：router を呼び出し以外の形で使う書き方の確かめを外す', STATIC, [["add(`router: ${body.slice(m.index, m.index + 30)}`);", 'void 0;']], { by: ['B1-S2', 'B1-S3'] }],
+  ['B1-70 en：案内を「Open trip」（命令にも読める）へ戻す', EN, [["'proplus.openedTrip.other': 'Viewing trip “{name}”',", "'proplus.openedTrip.other': 'Open trip: “{name}”',"]], { by: ['B0-13'], dict: true }],
+  ['B1-71 ko：終了した旅行の案内から終了の印を外す（終了の有無が伝わらない）', 'src/i18n/dict/ko.ts', [["'proplus.openedTrip.ended': '보는 중인 여행: “{name}”(종료됨)',", "'proplus.openedTrip.ended': '보는 중인 여행: “{name}”',"]], { by: ['B0-13'], dict: true }],
 ];
 
 /** `by` の id（5-B の試験は題の先頭に `B0-4`・`B1-S2` のような id を付けた）か、既存の試験の題の先頭の文字列か。5-B の id は、後ろが空白か「：」の時だけ一致（`B0-1` が `B0-15` に当たらない） */

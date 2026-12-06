@@ -1343,8 +1343,8 @@ export const es: Record<MessageKey, DictValue> = {
   'proplus.notes.saveUnknown': 'No se pudo confirmar si el último guardado se completó. Tus datos no se han borrado. El guardado está en pausa; vuelve a abrir la app.',
 
   // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
-  'proplus.openedTrip.ended': 'Viaje abierto: «{name}» (finalizado)',
-  'proplus.openedTrip.other': 'Viaje abierto: «{name}»',
+  'proplus.openedTrip.ended': 'Viendo el viaje «{name}» (finalizado)',
+  'proplus.openedTrip.other': 'Viendo el viaje «{name}»',
   'proplus.openedTrip.notFound': 'No se encuentra el viaje.',
 
   // --- proplus.flow (W-14 再確認の直し) ---

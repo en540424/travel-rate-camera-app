@@ -1340,8 +1340,8 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.notes.saveUnknown': 'ยืนยันไม่ได้ว่าการบันทึกครั้งล่าสุดสำเร็จหรือไม่ ข้อมูลของคุณไม่ได้ถูกลบ การบันทึกถูกหยุดไว้ โปรดเปิดแอปใหม่',
 
   // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
-  'proplus.openedTrip.ended': 'ทริปที่เปิดอยู่: “{name}” (สิ้นสุดแล้ว)',
-  'proplus.openedTrip.other': 'ทริปที่เปิดอยู่: “{name}”',
+  'proplus.openedTrip.ended': 'ทริปที่กำลังดู: “{name}” (สิ้นสุดแล้ว)',
+  'proplus.openedTrip.other': 'ทริปที่กำลังดู: “{name}”',
   'proplus.openedTrip.notFound': 'ไม่พบทริป',
 
   // --- proplus.flow (W-14 再確認の直し) ---

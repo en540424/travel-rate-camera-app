@@ -242,6 +242,15 @@ test('B0-13 openedTripBannerMessage：案内ごとの辞書のキーと値。キ
       assert.deepEqual(placeholdersOf(v), key.endsWith('notFound') ? [] : ['name'], `${lang} ${key}`);
     }
   }
+  // 終了した旅行の文は、終了していない旅行の文に「終了」の印を足した形（ja 以外の12言語。印が無い・別の文になっていると、終了の有無が伝わらない。ja は下で別に確かめる：印が文の途中に入る）
+  for (const lang of APP_LANGUAGES.filter((l) => l !== 'ja')) {
+    const ended = DICTIONARIES[lang]['proplus.openedTrip.ended'];
+    const other = DICTIONARIES[lang]['proplus.openedTrip.other'];
+    assert.equal(ended.startsWith(other) && ended.length > other.length, true, `${lang}: ended は other の後ろへ終了の印を足した形`);
+  }
+  // 英語は「表示中」の意味（検品 小-2：Open trip は「旅行を開け」という命令にも読め、open と ended もぶつかる）
+  assert.equal(DICTIONARIES.en['proplus.openedTrip.ended'], 'Viewing trip “{name}” (ended)');
+  assert.equal(DICTIONARIES.en['proplus.openedTrip.other'], 'Viewing trip “{name}”');
   // 日本語の文（終了した旅行を開いている時は「（終了）」を言う。終了していない旅行には言わない）
   assert.equal(DICTIONARIES.ja['proplus.openedTrip.ended'].includes('（終了）'), true);
   assert.equal(DICTIONARIES.ja['proplus.openedTrip.other'].includes('終了'), false);

@@ -247,14 +247,21 @@ export function proplusScreenViolations(code) {
       // フォームは経路の引数の鍵でも作り直す（未保存の下書きを、別の旅行へ持ち越さない）
       if (!/\bkey=\{`[^`]*\$\{settledPin\.key\}[^`]*`\}/.test(body)) add('tripPin', 'form key does not include settledPin.key');
       if (/\bsetOpenedTripId\b|\bpinnedTripId\b/.test(body)) add('tripPin', 'old pin shape in a route-aware screen');
+      // 戻り先も経路の旅行を持つ（一覧を経ずに開かれて保存した時、使用中の旅行の一覧へ移らない）
+      if (/\buseApplyFlow\s*\(/.test(body) && !/\buseApplyFlow\s*\(\s*\{\s*fallback\s*:\s*\{\s*pathname\s*:\s*'[^']+'\s*,\s*params\s*:\s*routeTripParams\(\s*route\s*\)\s*,?\s*}\s*,?\s*}\s*\)/.test(body)) add('tripPin', 'fallback does not carry routeTripParams(route)');
     } else {
       // 経路の引数を読まない画面（旅行は使用中の旅行・今まで通り）：`route` は none に固定（引数を読むなら上の形にする）
-      if (!/\bpinOpenedTripId\s*\(/.test(body)) add('tripPin', 'pinOpenedTripId is not used');
-      if (!/\bconst\s+route\s*=\s*ROUTE_TRIP_NONE\s*;/.test(body)) add('tripPin', 'route is not ROUTE_TRIP_NONE');
-      if (!/\[\s*openedTripId\s*,\s*setOpenedTripId\s*\]\s*=\s*useState(?:<[^>]*>)?\(\s*\(\)\s*=>\s*pinOpenedTripId\(\s*null\s*,\s*activeTripId\s*,\s*route\s*\)\s*\)/.test(body)) add('tripPin', 'openedTripId initial value');
-      if (!/\bconst\s+pinnedTripId\s*=\s*pinOpenedTripId\(\s*openedTripId\s*,\s*activeTripId\s*,\s*route\s*\)\s*;/.test(body)) add('tripPin', 'pinnedTripId');
-      if (!/\bif\s*\(\s*openedTripId\s*===\s*null\s*&&\s*pinnedTripId\s*!==\s*null\s*\)\s*setOpenedTripId\(\s*pinnedTripId\s*\)\s*;/.test(body)) add('tripPin', 'fix-up of openedTripId');
-      for (const m of body.matchAll(/\bsetOpenedTripId\s*\(\s*([^)]*)\)/g)) if (m[1].trim() !== 'pinnedTripId') add('tripPin', m[0]);
+      const usesPin = /\bpinOpenedTripId\s*\(/.test(body);
+      if (!usesPin) add('tripPin', 'pinOpenedTripId is not used');
+      // 細かい形の確かめは `pinOpenedTripId` を使う画面だけに当てる（使わない画面は上の1つだけを返す）。使わない画面へ下も重ねて出すと、上の確かめを外しても下が同じ画面を止めてしまい、
+      // 上の確かめが見張られているか分からなくなる（検品 中-1：S-pin が生き残った）。下の確かめは、それぞれ別の書き換えだけを止める
+      if (usesPin) {
+        if (!/\bconst\s+route\s*=\s*ROUTE_TRIP_NONE\s*;/.test(body)) add('tripPin', 'route is not ROUTE_TRIP_NONE');
+        if (!/\[\s*openedTripId\s*,\s*setOpenedTripId\s*\]\s*=\s*useState(?:<[^>]*>)?\(\s*\(\)\s*=>\s*pinOpenedTripId\(\s*null\s*,\s*activeTripId\s*,\s*route\s*\)\s*\)/.test(body)) add('tripPin', 'openedTripId initial value');
+        if (!/\bconst\s+pinnedTripId\s*=\s*pinOpenedTripId\(\s*openedTripId\s*,\s*activeTripId\s*,\s*route\s*\)\s*;/.test(body)) add('tripPin', 'pinnedTripId');
+        if (!/\bif\s*\(\s*openedTripId\s*===\s*null\s*&&\s*pinnedTripId\s*!==\s*null\s*\)\s*setOpenedTripId\(\s*pinnedTripId\s*\)\s*;/.test(body)) add('tripPin', 'fix-up of openedTripId');
+        for (const m of body.matchAll(/\bsetOpenedTripId\s*\(\s*([^)]*)\)/g)) if (m[1].trim() !== 'pinnedTripId') add('tripPin', m[0]);
+      }
     }
     for (const m of body.matchAll(/\b(?:tripId|toTripId|fromTripId|formTripId)\s*:\s*([^,}\n]*)/g)) if (/activeTrip/.test(m[1])) add('tripPin', m[0]);
     for (const m of body.matchAll(/\btripId=\{([^}]*)\}/g)) if (!/^\s*(?:state\.tripId|openedTripId)\s*$/.test(m[1])) add('tripPin', m[0]);
@@ -297,8 +304,9 @@ export const LIST_PIN_SCREENS = ['src/app/proplus/notes.tsx'];
  * - **使用中の旅行（`activeTrip`・`activeTripId`）は、上の取り方・`screenTripId(route, activeTripId)`・`openedTripView({ … activeTrip … })` の中だけ**
  *   （題名・案内は `opened.name`・`opened.banner` から。使用中の旅行の名前を題名に使うと、終了した旅行を開いても使用中の旅行の名前が出る）
  * - 案内は `openedTripBannerMessage(opened.banner)` の結果を `t(banner.key, banner.params)` で出す（案内を消す書き換えを止める）
- * - 追加の画面へ行く `router.push`・`router.navigate` は、`{ pathname: '…', params: addParams }`（`const addParams = routeTripParams(route);`。経路で開いた時に `tripId` を渡す）か、
- *   既にある項目を開く `{ pathname: '…', params: { id } }` だけ。引数の無い・文字列の行き先は、追加の画面が使用中の旅行へ書くので止める
+ * - 追加の画面へ行く `router` の移動（`push`・`navigate`・`replace`・`dismissTo`・`prefetch`・`setParams` のどれも同じ）は、`{ pathname: '…', params: addParams }`（`const addParams = routeTripParams(route);`。経路で開いた時に `tripId` を渡す）か、
+ *   既にある項目を開く `{ pathname: '…', params: { id } }` だけ。引数の無い・文字列の行き先は、追加の画面が使用中の旅行へ書くので止める。
+ *   `router` を別名・分割代入・括弧の添字・呼び出さない参照で使う書き方も止める（上の確かめをすり抜けて追加の画面へ行く道になる）。`Link`・`Redirect`・`useRouter` は import の許可リストが止める
  * @param {string} code コメントを除いた画面のソース
  * @returns {{ rule: string, text: string }[]}
  */
@@ -339,11 +347,15 @@ export function listPinViolations(code) {
 
   // 追加の画面への道：経路で開いた時は tripId を渡す
   if (!/\bconst\s+addParams\s*=\s*routeTripParams\(\s*route\s*\)\s*;/.test(body)) add('addParams is not routeTripParams(route)');
-  for (const m of body.matchAll(/\brouter\.(?:push|navigate)\s*\(/g)) {
+  // 移動の呼び出しは push だけでなく replace・dismissTo など全部（`replace` で追加の画面へ行く抜け道を作らない）
+  const NAV = 'push|navigate|replace|dismissTo|prefetch|setParams';
+  for (const m of body.matchAll(new RegExp(`\\brouter\\.(?:${NAV})\\s*\\(`, 'g'))) {
     const inner = balancedInner(body, m.index + m[0].length - 1) ?? '';
     const ok = /^\s*\{\s*pathname:\s*'[^']*',\s*params:\s*(?:addParams|\{\s*id\s*\})\s*\}\s*$/.test(inner);
     if (!ok) add(m[0] + inner);
   }
+  // `router` を移動の呼び出し以外の形で使わない（別名・分割代入・添字・呼び出さない参照は、上の確かめを通らずに追加の画面へ行ける）。行き先を持たない戻る系だけは許す
+  for (const m of body.matchAll(new RegExp(`\\brouter\\b(?!\\.(?:${NAV})\\s*\\(|\\.(?:back|dismiss|dismissAll|canGoBack|canDismiss)\\b)`, 'g'))) add(`router: ${body.slice(m.index, m.index + 30)}`);
   return out;
 }
 
@@ -764,7 +776,7 @@ export const SEARCH_IMPORT_ALLOW = {
       'applyDraftPatch', 'checkDraft', 'EMPTY_NOTE_DRAFT', 'eventChoices', 'liveAttachmentCount', 'noteFormControls', 'openNoteDraft', 'otherTripNotice',
       'resolveNoteEdit', 'selectedEventChoice', 'WRITE_NOTICE_KEYS', 'NoteActions', 'NoteDraft', 'NotesWriteNotice',
     ],
-    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
+    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
     '@/stores/trip-store': ['useTripStore'],
     '@/theme/tokens': ['spacing'],
   },

@@ -1340,8 +1340,8 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.notes.saveUnknown': 'Es konnte nicht bestätigt werden, ob das letzte Speichern abgeschlossen wurde. Deine Daten wurden nicht gelöscht. Das Speichern ist angehalten; bitte öffne die App neu.',
 
   // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
-  'proplus.openedTrip.ended': 'Geöffnete Reise: „{name}“ (beendet)',
-  'proplus.openedTrip.other': 'Geöffnete Reise: „{name}“',
+  'proplus.openedTrip.ended': 'Angezeigte Reise: „{name}“ (beendet)',
+  'proplus.openedTrip.other': 'Angezeigte Reise: „{name}“',
   'proplus.openedTrip.notFound': 'Reise nicht gefunden.',
 
   // --- proplus.flow (W-14 再確認の直し) ---

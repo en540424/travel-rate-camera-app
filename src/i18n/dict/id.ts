@@ -1340,8 +1340,8 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.notes.saveUnknown': 'Tidak dapat memastikan apakah penyimpanan terakhir berhasil. Data Anda tidak dihapus. Penyimpanan dihentikan; buka kembali aplikasi.',
 
   // --- proplus.openedTrip (H-X25 5-B：経路の引数 tripId で開いた旅行の案内) ---
-  'proplus.openedTrip.ended': 'Perjalanan yang dibuka: “{name}” (selesai)',
-  'proplus.openedTrip.other': 'Perjalanan yang dibuka: “{name}”',
+  'proplus.openedTrip.ended': 'Perjalanan yang sedang dilihat: “{name}” (selesai)',
+  'proplus.openedTrip.other': 'Perjalanan yang sedang dilihat: “{name}”',
   'proplus.openedTrip.notFound': 'Perjalanan tidak ditemukan.',
 
   // --- proplus.flow (W-14 再確認の直し) ---
