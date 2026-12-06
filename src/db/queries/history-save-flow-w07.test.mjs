@@ -7,7 +7,7 @@
  *   ① 保存された行の全列と型（`foreign_amount`・`jpy_amount`・`rate_used`・通貨・旅行・メモ・画像・購入・分類・出所の4列）
  *   ② 版 7 の保存が `4f64935`・`1d50ebd` と同じ：INSERT の文・引数の並び・SQL の発行の順・基準通貨の確認と INSERT の間の await の数
  *   ③ 無料の上限で止まる・基準通貨が変わっていた時に止まる・列の確認が失敗しても保存できる（失敗の数を数える）・例外の時の戻り値と直列化の印
- *   ④ `insertHistory(` の呼び手が `history-save-flow.ts` の1か所だけ（`v8Columns` を渡してよいのはここだけ）
+ *   ④ `insertHistory(` の呼び手が `history-save-flow.ts` の中だけ（`saveHistoryEntry` と、H-X25 5-B の B5 が足した `saveHistoryEntryToTrip` の1つずつ。`v8Columns` を渡してよいのはここだけ）
  *
  * 確かめない範囲：hook（`use-history.ts`）を React として動かさない。hook が依存を結ぶ所は構文木で固定する。
  */
@@ -532,15 +532,18 @@ function historyMentions(sf, rel) {
   return out;
 }
 
-test('④（静的）insertHistory・hasHistoryV8Columns の呼び手は history-save-flow.ts の1か所だけ。名前空間の import・別名の import・再 export・動的 import・プロパティ参照・文字列の参照も無い（v8Columns を渡すのはここだけ）', () => {
+test('④（静的）insertHistory・hasHistoryV8Columns の呼び手は history-save-flow.ts の中だけ（saveHistoryEntry と saveHistoryEntryToTrip の1つずつ）。名前空間の import・別名の import・再 export・動的 import・プロパティ参照・文字列の参照も無い（v8Columns を渡すのはここだけ）', () => {
   const found = [];
   for (const file of srcFiles(SRC_ROOT)) {
     const rel = relative(SRC_ROOT, file).split(sep).join('/');
     found.push(...historyMentions(parse(readFileSync(file, 'utf8'), file), rel));
   }
+  // 呼び出しは2つずつ：saveHistoryEntry（addEntry の本体）と、H-X25 5-B（B5）の saveHistoryEntryToTrip（旅行を明示する別の入口）。他のファイルには無い
   deepEqual(found.sort(), [
     'db/queries/history-save-flow.ts:hasHistoryV8Columns:call',
+    'db/queries/history-save-flow.ts:hasHistoryV8Columns:call',
     'db/queries/history-save-flow.ts:hasHistoryV8Columns:import',
+    'db/queries/history-save-flow.ts:insertHistory:call',
     'db/queries/history-save-flow.ts:insertHistory:call',
     'db/queries/history-save-flow.ts:insertHistory:import',
     'db/queries/history.ts:hasHistoryV8Columns:call',
@@ -551,7 +554,26 @@ test('④（静的）insertHistory・hasHistoryV8Columns の呼び手は history
   const [args] = calls(flow, 'insertHistory');
   equal(args.length, 8);
   deepEqual(args.slice(2), ['input.memo', 'input.imageUri', 'input.isPurchased', 'input.category', 'input.provenance', 'v8Columns']);
-  deepEqual(calls(flow, 'hasHistoryV8Columns'), [['db']]);
+  // 2つの関数のどちらにも、それぞれちょうど1回ずつ（`>= 1` に緩めない）
+  deepEqual(calls(flow, 'hasHistoryV8Columns'), [['db'], ['db']]);
+  const insideFn = (fnName, callee) => {
+    const fn = flow.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === fnName);
+    ok(fn, fnName);
+    let n = 0;
+    const visit = (x) => {
+      if (ts.isCallExpression(x) && ts.isIdentifier(x.expression) && x.expression.text === callee) n += 1;
+      ts.forEachChild(x, visit);
+    };
+    visit(fn.body);
+    return n;
+  };
+  for (const fnName of ['saveHistoryEntry', 'saveHistoryEntryToTrip']) {
+    equal(insideFn(fnName, 'insertHistory'), 1, `${fnName} の insertHistory`);
+    equal(insideFn(fnName, 'hasHistoryV8Columns'), 1, `${fnName} の hasHistoryV8Columns`);
+    equal(insideFn(fnName, 'runSaveEntryFlow'), 1, `${fnName} の runSaveEntryFlow`);
+  }
+  // 先頭の insertHistory の呼び出し（上の args）は saveHistoryEntry のもの（旅行を明示する関数はファイルの後ろ）
+  ok(flow.text.indexOf('export async function saveHistoryEntry(') < flow.text.indexOf('export async function saveHistoryEntryToTrip('));
 });
 
 test('④（静的）呼び手の探し方の確認：名前空間・別名・再 export・動的 import・プロパティ・文字列の参照を、この探し方は見つける', () => {
