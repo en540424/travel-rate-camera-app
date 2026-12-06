@@ -1,6 +1,6 @@
 /**
  * H-X28 3-A：進行中（使用中）の旅行が無い時の Pro+ の画面の案内と道（`no-trip-guide-core.ts`・`components/proplus/no-trip-guide.tsx`・各画面の `noTrip` の枝・Pro+ のホーム）。
- * 決定（2026-12-05）：旅行が無い時は、その旨の案内・新しい旅行の作成への道・既存と過去の旅行への道を出す。**過去の旅行を勝手に選ばない**。具体の UI は実機の確認の後に調整する。
+ * 決定（2026-12-05）：旅行が無い時は、その旨の案内・新しい旅行の作成への道・既存と過去の旅行への道を出す。**過去の旅行を勝手に選ばない**（この単位の中の話。行き先の `/trip-list`・`/trip-create` が開いた時にする自動の選択〈`useTrips()` の初回マウント〉は今までの仕組みのまま・発注書 §3-1 の論点）。具体の UI は実機の確認の後に調整する。
  * ここが固定すること：
  * - 純粋関数の出す物（文のキー・道の行き先と順）・ホームの出し分け（旅行が無い時だけ。id が 0 でも「ある」）
  * - 辞書（13言語）の3つの文と、使わなくなった旧い文が辞書に残っていないこと
@@ -86,9 +86,29 @@ test('ホームは門の中：layout の門の children だけにホームの St
   const gateEnd = layout.indexOf('</ProPlusTripGate>');
   const homeAt = layout.indexOf('<Stack.Screen name="index"');
   assert.ok(gateAt >= 0 && gateEnd > gateAt && homeAt > gateAt && homeAt < gateEnd, 'ホームは門の中');
+  // 門は本物の部品（layout の中で素通しの部品に作り直して、ホームを門の外と同じにしない）。門の名前は import・開く・閉じるの3か所だけ
+  assert.match(layout, /import \{ ProPlusTripGate \} from '@\/components\/proplus\/proplus-trip-gate';/, '門は本物の部品を import する');
+  assert.equal((layout.match(/ProPlusTripGate/g) ?? []).length, 3, '門の名前は import・開く・閉じるの3か所だけ');
   assert.match(codeOf('src/components/proplus/proplus-trip-gate.tsx'), /if \(view === 'content'\) return <>\{children\}<\/>;/);
   const home = codeOf('src/app/proplus/index.tsx');
   assert.equal(/use-trip-boot|useTripBoot|use-trips|useTrips\b/.test(home), false, 'ホームは読み込みを起こさない（門だけが起こす）');
+});
+
+test('「旅行の一覧（終了した旅行を含む）」の約束：道の行き先の一覧の画面は、終了した旅行（archived_at がある旅行）も読み、並びに入れ、終了の印を付けて出す', () => {
+  // 案内の一覧のボタンの行き先は /trip-list（辞書の文が「終了した旅行を含む」と言う相手）
+  assert.equal(G.NO_TRIP_ACTIONS.find((a) => a.id === 'list').href, '/trip-list');
+  const hist = codeOf('src/hooks/use-all-history.ts');
+  const list = codeOf('src/app/trip-list.tsx');
+  // 読み込み：終了した旅行も含む全旅行（getAllTrips）。終了していない旅行だけの getActiveTrips ではない
+  assert.match(hist, /getAllTrips\(db\),/);
+  assert.equal(/getActiveTrips/.test(hist), false, '一覧の旅行の読み込みは終了した旅行を落とさない');
+  // 一覧の画面はその全旅行（tripMap）を使い、終了していない旅行の後ろへ終了した旅行を続ける（落とさない）
+  assert.match(list, /const \{ tripMap, totalsByTrip, reload \} = useAllHistory\(\);/);
+  assert.match(list, /const live = all\.filter\(\(t\) => t\.archived_at == null\)[^;]*;\s*const archived = all\.filter\(\(t\) => t\.archived_at != null\);\s*return \[\.\.\.live, \.\.\.archived\];/);
+  assert.match(list, /const others = trips\.filter\(\(t\) => t\.id !== active\?\.id\);/);
+  // 終了した旅行には終了の印（trip.badge.ended）を付け、押すと記録の一覧へ行ける（辞書の「終了」の語の元）
+  assert.match(list, /archived && <View style=\{styles\.endBadge\}><ThemedText style=\{styles\.endBadgeText\}>\{tr\('trip\.badge\.ended'\)\}<\/ThemedText><\/View>/);
+  assert.match(list, /if \(t\.archived_at != null \|\| isReadOnlyTrip\(t\.id\)\) \{\s*router\.push\(\{ pathname: '\/trip-records'/);
 });
 
 // ─── 辞書 ─────────────────────────────────────────────────────────────────
@@ -116,10 +136,25 @@ test('辞書：新しい3つの文が13言語にあり、差し込みが無く�
     assert.equal(new Set(texts).size, 3, `${lang}: 3つの文はすべて別`);
     if (lang !== 'ja') for (const [i, v] of texts.entries()) assert.notEqual(v, DICTIONARIES.ja[NEW_KEYS[i]], `${lang} ${NEW_KEYS[i]}: ja のまま`);
   }
-  // 一覧のボタンは「終了した旅行を含む」と言う（決定の文言）。13言語とも、案内の文と作るボタンに「終了」の語は混ざらない
+  // 一覧のボタンは「終了した旅行を含む」と言う（決定の文言）。en は文そのものを固定する
   assert.equal(DICTIONARIES.en['proplus.ui.noTrip.list'], 'Trip list (including ended trips)');
   assert.equal(DICTIONARIES.en['proplus.ui.noTrip.create'], 'Create a new trip');
   assert.equal(DICTIONARIES.en['proplus.ui.noTrip.message'], 'There is no trip in progress (in use).');
+});
+
+test('辞書：「終了」の語（旅行の一覧の終了の印 trip.badge.ended の語）は、13言語とも一覧のボタンの文だけにあり、案内の文と作るボタンの文には無い', () => {
+  // 語尾が性・数で変わる言語（it：Terminato → terminati）は語幹で比べる。語幹は印の語の先頭であること（印の語から外れていないこと）も確かめる
+  const ENDED_STEM = { it: 'terminat' };
+  const norm = (s) => s.normalize('NFC').toLowerCase();
+  for (const lang of APP_LANGUAGES) {
+    const badge = norm(DICTIONARIES[lang]['trip.badge.ended']);
+    const stem = ENDED_STEM[lang] ?? badge;
+    assert.ok(stem.length >= 2 && badge.startsWith(stem), `${lang}: 語幹「${stem}」は終了の印「${badge}」の先頭`);
+    const [message, create, list] = NEW_KEYS.map((k) => norm(DICTIONARIES[lang][k]));
+    assert.equal(message.includes(stem), false, `${lang}: 案内の文に「終了」の語が混ざらない`);
+    assert.equal(create.includes(stem), false, `${lang}: 作るボタンの文に「終了」の語が混ざらない`);
+    assert.equal(list.includes(stem), true, `${lang}: 一覧のボタンの文は「終了した旅行を含む」と言う（${stem}）`);
+  }
 });
 
 test('辞書：旧い「旅行を選ぶ」系の文は13言語から消えていて、画面・core・試験の表のどこにも参照が残っていない', () => {

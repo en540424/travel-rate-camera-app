@@ -828,6 +828,17 @@ const MUTANTS = [
   { id: "HX28-40 辞書（en）：一覧のボタンから「終了した旅行を含む」を落とす", file: DICTEN, find: "'proplus.ui.noTrip.list': 'Trip list (including ended trips)',", replace: "'proplus.ui.noTrip.list': 'Trip list',", tests: [NTGT] },
   { id: "HX28-41 辞書（de）：案内の文を消す（13言語のうち1言語だけ欠ける）", file: DICTDE, find: "  'proplus.ui.noTrip.message': 'Es gibt keine laufende (verwendete) Reise.',\n", replace: "", tests: [NTGT, "src/i18n/i18n-dict.test.mjs"] },
   { id: "HX28-42 辞書（ja）：消したはずの旧い文を戻す（使われない文が残る）", file: DICTJA, find: "  'proplus.ui.noTrip.list': '旅行の一覧（終了した旅行を含む）',\n", replace: "  'proplus.ui.noTrip.list': '旅行の一覧（終了した旅行を含む）',\n  'proplus.notes.pickTrip': '旅行を選ぶと、その旅行のメモを書けます。',\n", tests: [NTGT, "src/i18n/i18n-dict.test.mjs"] },
+  // H-X28（3-A）独立検品の小：ホームは門の中（門を素通しにしない）・道の行き先の一覧の画面は終了した旅行も出す・辞書の「終了」の語は一覧のボタンの文だけ
+  { id: "HX28-43 layout：門を素通しの部品に置き換える（ホームが門の外で描かれる）", file: PLAYOUT, find: "import { ProPlusTripGate } from '@/components/proplus/proplus-trip-gate';", replace: "const ProPlusTripGate = ({ children }: { children: React.ReactNode }) => <>{children}</>;", tests: [NTGT] },
+  { id: "HX28-44 一覧の画面：並びに終了した旅行を入れない", file: 'src/app/trip-list.tsx', find: "    return [...live, ...archived];", replace: "    return [...live];", tests: [NTGT] },
+  { id: "HX28-45 一覧の画面：ほかの旅行の表示から終了した旅行を外す", file: 'src/app/trip-list.tsx', find: "const others = trips.filter((t) => t.id !== active?.id);", replace: "const others = trips.filter((t) => t.id !== active?.id && t.archived_at == null);", tests: [NTGT] },
+  { id: "HX28-46 一覧の旅行の読み込み：終了した旅行を読まない（getActiveTrips にする）", file: 'src/hooks/use-all-history.ts', find: "      getAllTrips(db),", replace: "      getActiveTrips(db),", tests: [NTGT] },
+  { id: "HX28-47 一覧の画面：終了した旅行に終了の印を付けない", file: 'src/app/trip-list.tsx', find: "{archived && <View style={styles.endBadge}><ThemedText style={styles.endBadgeText}>{tr('trip.badge.ended')}</ThemedText></View>}", replace: "", tests: [NTGT] },
+  { id: "HX28-48 一覧の画面：終了した旅行を押すと記録の一覧でなく編集の画面へ行く", file: 'src/app/trip-list.tsx', find: "if (t.archived_at != null || isReadOnlyTrip(t.id)) {", replace: "if (isReadOnlyTrip(t.id)) {", tests: [NTGT] },
+  { id: "HX28-49 辞書（de）：案内の文に「終了（Beendete）」の語が混ざる", file: 'src/i18n/dict/de.ts', find: "'proplus.ui.noTrip.message': 'Es gibt keine laufende (verwendete) Reise.',", replace: "'proplus.ui.noTrip.message': 'Es gibt keine laufende (verwendete) Reise. Beendete Reisen zählen nicht.',", tests: [NTGT] },
+  { id: "HX28-50 辞書（it）：一覧のボタンの文から「終了した（terminati）を含む」を落とす", file: 'src/i18n/dict/it.ts', find: "'proplus.ui.noTrip.list': 'Elenco viaggi (inclusi quelli terminati)',", replace: "'proplus.ui.noTrip.list': 'Elenco viaggi',", tests: [NTGT] },
+  { id: "HX28-51 辞書（vi）：一覧のボタンの文から「終了した（đã kết thúc）を含む」を落とす", file: 'src/i18n/dict/vi.ts', find: "'proplus.ui.noTrip.list': 'Danh sách chuyến đi (gồm cả chuyến đã kết thúc)',", replace: "'proplus.ui.noTrip.list': 'Danh sách chuyến đi',", tests: [NTGT] },
+  { id: "HX28-52 layout：ホームの画面を門の外へ出す（門を通さない Stack を、門より前で返す）", file: PLAYOUT, find: "  if (access === 'hidden') return <Redirect href=\"/\" />;", replace: "  if (access === 'hidden') return <Redirect href=\"/\" />;\n  return <Stack><Stack.Screen name=\"index\" options={{ title: 'Pro+' }} /></Stack>;", tests: [NTGT] },
 ];
 
 const only = process.argv[2];
