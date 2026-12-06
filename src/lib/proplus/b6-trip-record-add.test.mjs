@@ -8,6 +8,8 @@
  *   B6-S4 保存の直列化の印：モジュールに1つ（`history-save-mark.ts`）・hook が流れへ渡す印はそれ。書き込み後の再読み込みは握る（`reloadQuietly`）
  *   B6-S5 範囲の限界（親の判断待ち）：`addEntry` の印（`use-history.ts` の `savingRef`）とは別の物。共有には保護領域（W-07 ①）の変更が要る
  *   B6-S6 経路・Web 版・辞書：Stack に登録・Web 版は案内だけ（本体と同じ名前の非 Web 版がある）・画面の文はすべて辞書のキー（日本語の直書きなし）・13言語
+ *   B6-S8 保存の途中で画面を閉じても、保存される記録の写真を消さない（保存を待つ前に台帳から外し、保存されなかった時だけ戻す）
+ *   B6-S9 入力したまま戻る時の確認（item-edit に倣う。保存できた後・何も入力していない時は出さず、保存の途中は戻らせない）
  *   B6-S7 旅行の記録の画面：「記録を追加」は核の `entry.canAddRecord` が真の時だけ・行き先は核の定数と旅行の id（`tripId`）・フッターの外
  */
 import assert from 'node:assert/strict';
@@ -251,4 +253,100 @@ test('B6-S7 旅行の記録の画面：「記録を追加」は核の entry.canA
   assert.ok(trec.indexOf('entry.canAddRecord') < trec.indexOf('<View style={styles.footer}>'));
   // 「終了を解く」道・使用中の旅行を選ぶ道を足していない（B4-S2 の確かめと同じ名前）
   for (const bad of ['activeTrip', 'setActiveTrip', 'switchTrip', 'restoreTrip', 'editTrip']) assert.equal(trec.includes(bad), false, bad);
+});
+
+// ─── 保存の途中で閉じた時の写真・入力したまま戻る時の確認（B6 の独立検品の直し） ──────────────────────────
+
+const norm = (s) => s.replace(/\s+/g, ' ').trim();
+
+/** 画面の `handleSave`（`AddForm` の中の関数宣言）の構文木 */
+function handleSaveNode() {
+  const tree = sf(SCREEN, 'trip-record-add.tsx');
+  const found = [];
+  const visit = (n) => { if (ts.isFunctionDeclaration(n) && n.name?.text === 'handleSave') found.push(n); ts.forEachChild(n, visit); };
+  visit(tree);
+  assert.equal(found.length, 1, 'handleSave は1つ');
+  return { tree, node: found[0] };
+}
+
+test('B6-S8 保存の途中で画面を閉じても、保存される記録の写真を消さない：保存を待つ前に台帳から外し、保存されなかった時だけ台帳へ戻す', () => {
+  const { node } = handleSaveNode();
+  // `handleSave` の直下の文の並び（関数の本文だけを読み直した木から読む）
+  const tree = ts.createSourceFile('h.tsx', node.getText(), ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
+  const fn = tree.statements[0];
+  const body = fn.body.statements;
+  const t = (s) => norm(s.getText(tree));
+  const idxOf = (pred) => body.findIndex((s) => pred(t(s)));
+  const awaitIdx = idxOf((x) => x === 'const outcome = await add.save(input);');
+  const savedIdx = idxOf((x) => x.startsWith("if (outcome.kind === 'saved') {"));
+  const busyIdx = idxOf((x) => x === "if (outcome.kind === 'busy') return;");
+  const dropIdx = idxOf((x) => x === 'createdFilesRef.current = [];');
+  const backIdx = idxOf((x) => x === 'createdFilesRef.current = photoUri !== null ? [photoUri] : [];');
+  for (const [name, i] of Object.entries({ awaitIdx, savedIdx, busyIdx, dropIdx, backIdx })) assert.ok(i >= 0, `${name} が見つかる`);
+  // 保存を待つ前に台帳から外す（待つ間に画面を閉じても、後片付けが保存される写真を消さない）
+  assert.ok(dropIdx < awaitIdx, '台帳から外すのは保存を待つ前');
+  assert.equal(dropIdx, awaitIdx - 1, '待つ直前（間に別の await を挟まない）');
+  // 保存された時は戻さない（保存できた分岐は台帳へ触れず、写真を記録が使う）。保存されなかった時（実行中・断り・失敗）は、早い return の前に台帳へ戻す
+  assert.ok(awaitIdx < savedIdx && savedIdx < backIdx && backIdx < busyIdx, "台帳へ戻すのは、保存できた分岐の後・実行中の return の前");
+  const savedBlock = t(body[savedIdx]);
+  assert.equal(savedBlock.includes('createdFilesRef'), false, '保存できた分岐は台帳へ触れない');
+  assert.match(savedBlock, /savedRef\.current = true;/);
+  assert.match(savedBlock, /return; \}$/, '保存できた分岐は return で終わる（台帳へ戻す文へ落ちない）');
+  // 台帳へ触れる代入は handleSave の中にこの2つだけ
+  const assigns = [];
+  const visit = (n) => { if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && norm(n.left.getText(tree)) === 'createdFilesRef.current') assigns.push(norm(n.getText(tree))); ts.forEachChild(n, visit); };
+  visit(tree);
+  assert.deepEqual(assigns, ['createdFilesRef.current = []', 'createdFilesRef.current = photoUri !== null ? [photoUri] : []']);
+  // 後片付け：台帳の写真だけを消す（保存できた時は消さない）。画面を閉じる時の後片付けは「保存できていない時だけ」
+  assert.match(SCREEN, /const removeCreatedFiles = useCallback\(async \(\) => \{\s*const files = createdFilesRef\.current;\s*createdFilesRef\.current = \[\];/);
+  assert.match(SCREEN, /return \(\) => \{\s*if \(!savedRef\.current\) void removeCreatedFiles\(\);\s*\};/);
+  // 写真の下書きを作る・捨てるのは、保存の途中でない時だけ（待つ間に台帳と写真の表示が食い違わない）
+  assert.equal(count(SCREEN, /if \(add\.saving\) return;/g), 3, 'pickPhoto・takePhoto・deletePhoto は保存の途中は何もしない');
+});
+
+test('B6-S9 入力したまま戻る時の確認：item-edit に倣う。保存できた後・何も入力していない時は出さず、保存の途中は戻らせない。文は既存の itemEdit.alert.discard.*', () => {
+  assert.match(SCREEN, /import \{ router, useLocalSearchParams, useNavigation \} from 'expo-router';/);
+  assert.equal(count(SCREEN, /const navigation = useNavigation\(\);/g), 1);
+  assert.equal(count(SCREEN, /const allowLeaveRef = useRef\(false\);/g), 1);
+  assert.equal(count(SCREEN, /navigation\.addListener\('beforeRemove'/g), 1);
+  // 入力の有無は核の判断（画面で欄の比べ方を書かない）。比べる基準は開いた時の値（useState の初期値）
+  assert.equal(count(SCREEN, /\bhasAddDraft\(/g), 1);
+  assert.match(SCREEN, /const hasDraft = hasAddDraft\(\{ fields: \{ amountText, rateText, memo, category, isPurchased, date \}, photoUri, initial: \{ rateText: initialRateText, date: initialDate \} \}\);/);
+  assert.match(SCREEN, /const \[initialDate\] = useState\(add\.defaultDate \?\? ''\);/);
+  assert.match(SCREEN, /const \[initialRateText\] = useState\(\(\) =>/);
+  assert.match(SCREEN, /const \[rateText, setRateText\] = useState\(initialRateText\);/);
+  assert.match(SCREEN, /const \[date, setDate\] = useState\(initialDate\);/);
+  // 聞き手の本体：順番が大事（保存できた後 → 保存の途中 → 入力なし → 確認）
+  const tree = sf(SCREEN, "trip-record-add.tsx");
+  const calls = [];
+  const visit = (n) => { if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.getText(tree) === 'navigation.addListener') calls.push(n); ts.forEachChild(n, visit); };
+  visit(tree);
+  assert.equal(calls.length, 1);
+  const handler = calls[0].arguments[1];
+  assert.ok(ts.isArrowFunction(handler));
+  const stmts = handler.body.statements.map((s) => norm(s.getText(tree)));
+  assert.deepEqual(stmts.slice(0, 5), [
+    'if (allowLeaveRef.current) return;',
+    'if (add.saving) { e.preventDefault(); return; }',
+    'if (!hasDraft) return;',
+    'e.preventDefault();',
+    stmts[4],
+  ]);
+  assert.equal(stmts.length, 5);
+  assert.equal(
+    stmts[4],
+    "Alert.alert(t('itemEdit.alert.discard.title'), t('itemEdit.alert.discard.body'), [ { text: t('itemEdit.alert.discard.keep'), style: 'cancel' }, { text: t('itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => { allowLeaveRef.current = true; navigation.dispatch(e.data.action); }, }, ]);",
+  );
+  assert.match(SCREEN, /\}, \[navigation, hasDraft, add\.saving, t\]\);/);
+  // 保存できた時は、離れる前に確認を止める（確認が出ないまま戻る）
+  assert.match(SCREEN, /savedRef\.current = true;\s*allowLeaveRef\.current = true;\s*if \(router\.canGoBack\(\)\) router\.back\(\);/);
+  assert.equal(count(SCREEN, /allowLeaveRef\.current = true;/g), 2, '保存できた時と「破棄して移動」の時だけ');
+  // スワイプバック：入力がある間・保存の途中は無効（item-edit と同じ）
+  assert.match(SCREEN, /navigation\.setOptions\(\{ gestureEnabled: !\(hasDraft \|\| add\.saving\) \}\);/);
+  // 下タブの確認の store は使わない（この画面はルートの Stack の上。下タブは見えない）
+  assert.equal(SCREEN.includes('unsaved-changes-store'), false);
+  // 確認の文は既存の辞書のキー（13言語）。新しい文を足さない
+  for (const key of ['itemEdit.alert.discard.title', 'itemEdit.alert.discard.body', 'itemEdit.alert.discard.keep', 'itemEdit.alert.discard.confirm']) {
+    for (const [lang, dict] of Object.entries(DICTIONARIES)) assert.equal(typeof dict[key] === 'string' && dict[key].length > 0, true, `${lang}: ${key}`);
+  }
 });

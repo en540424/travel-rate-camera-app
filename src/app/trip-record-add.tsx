@@ -1,6 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
@@ -28,6 +28,7 @@ import {
   ADD_FAILED_TITLE_KEY,
   addAmountDecimals,
   addOutcomeMessageKey,
+  hasAddDraft,
   recordDateParts,
   stepRecordDate,
   type AddRatePlan,
@@ -76,25 +77,33 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
   const domestic = plan.kind === 'domestic';
 
   const [amountText, setAmountText] = useState('');
-  const [rateText, setRateText] = useState(() =>
+  // 開いた時の欄の値（入力したまま戻る時の確認が、何か変えたかを比べる基準）
+  const [initialRateText] = useState(() =>
     plan.kind === 'perRecord' && plan.initial !== null ? formatNumberForInput(plan.initial.rate, decimalSeparator) : '',
   );
+  const [initialDate] = useState(add.defaultDate ?? '');
+  const [rateText, setRateText] = useState(initialRateText);
   const [memo, setMemo] = useState('');
   const [category, setCategory] = useState<CategoryId | null>(null);
   const [isPurchased, setIsPurchased] = useState(false);
-  const [date, setDate] = useState(add.defaultDate ?? '');
+  const [date, setDate] = useState(initialDate);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [showPhotoSheet, setShowPhotoSheet] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
   // 写真の下書きfile（このフォームが作った物）。保存できなかったまま画面を閉じたら消す
   const createdFilesRef = useRef<string[]>([]);
   const savedRef = useRef(false);
+  // 保存できた後・「破棄して移動」を選んだ後は、戻る時の確認を出さない
+  const allowLeaveRef = useRef(false);
+  const navigation = useNavigation();
 
   const amountDecimals = addAmountDecimals(trip, plan);
   const keyboard = amountKeyboard(domestic, home, trip.base_currency);
   const amountGuard = useAmountInputGuard(amountText, { decimalSeparator, maxFractionDigits: amountDecimals });
   const evaluation = add.evaluate({ amountText, rateText, memo, category, isPurchased, date, decimalSeparator });
   const canSave = evaluation !== null && evaluation.input !== null && !add.saving;
+  // 入力したまま戻ると捨てられる内容があるか（開いた時の状態と比べる。判断は核）
+  const hasDraft = hasAddDraft({ fields: { amountText, rateText, memo, category, isPurchased, date }, photoUri, initial: { rateText: initialRateText, date: initialDate } });
   const parts = recordDateParts(date);
   const dateLabel =
     parts === null
@@ -120,6 +129,42 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
       if (!savedRef.current) void removeCreatedFiles();
     };
   }, [removeCreatedFiles]);
+
+  /*
+   * ヘッダー戻る・スワイプバック・Android の戻るで、入力したまま離れる時の確認（`item-edit` の `beforeRemove` に倣う。文も同じ `itemEdit.alert.discard.*`）。
+   * - 保存できた後（`allowLeaveRef`）・何も入力していない時（`hasDraft` が偽）は確認しない
+   * - 保存の途中は戻らせない（確認も出さない）：離れても保存は止まらないので「破棄」の文が合わない。保存は短く終わり、終われば自分で戻る（失敗した時は画面に残る）
+   * - 「破棄して移動」で離れると、下書きの写真は画面を閉じる時の後片付け（上）が消す
+   * この画面は旅行の記録（ルートの Stack）の上に載るので、下タブの確認（`unsaved-changes-store`）は使わない
+   */
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('beforeRemove', (e) => {
+      if (allowLeaveRef.current) return;
+      if (add.saving) {
+        e.preventDefault();
+        return;
+      }
+      if (!hasDraft) return;
+      e.preventDefault();
+      Alert.alert(t('itemEdit.alert.discard.title'), t('itemEdit.alert.discard.body'), [
+        { text: t('itemEdit.alert.discard.keep'), style: 'cancel' },
+        {
+          text: t('itemEdit.alert.discard.confirm'),
+          style: 'destructive',
+          onPress: () => {
+            allowLeaveRef.current = true;
+            navigation.dispatch(e.data.action);
+          },
+        },
+      ]);
+    });
+    return unsubscribe;
+  }, [navigation, hasDraft, add.saving, t]);
+
+  // 入力がある間・保存の途中は、スワイプバックを無効にする（ジェスチャが始まると JS 側から止められない場合があるため、確認の出るヘッダー戻るへ寄せる。item-edit と同じ）
+  useEffect(() => {
+    navigation.setOptions({ gestureEnabled: !(hasDraft || add.saving) });
+  }, [navigation, hasDraft, add.saving]);
 
   /** 撮った・選んだ写真を、アプリの管理下へ写して下書きにする（保存するまで DB は変えない）。前の下書きは消す */
   async function adoptDraftPhoto(uri: string) {
@@ -158,14 +203,19 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
     if (evaluation === null || evaluation.input === null || add.saving) return;
     Keyboard.dismiss();
     const input = photoUri !== null ? { ...evaluation.input, imageUri: photoUri } : evaluation.input;
+    // 保存の途中で画面を閉じても、保存される記録の写真を消さない：保存を待つ前に、写真を下書きの台帳から外す（待つ間に閉じると、後片付けが台帳の写真を消してしまう）
+    createdFilesRef.current = [];
     const outcome = await add.save(input);
     if (outcome.kind === 'saved') {
       // 保存できた写真は記録が使うので、閉じる時に消さない
       savedRef.current = true;
+      allowLeaveRef.current = true;
       if (router.canGoBack()) router.back();
       else router.replace({ pathname: '/trip-records', params: { id: String(trip.id) } });
       return;
     }
+    // 保存されなかった（実行中・断り・失敗）：写真はまだ下書き。台帳へ戻す（画面を閉じる時に消す）。保存の途中で閉じた後なら、写真が1枚残るだけ（害の無い残り）
+    createdFilesRef.current = photoUri !== null ? [photoUri] : [];
     if (outcome.kind === 'busy') return;
     const key = addOutcomeMessageKey(outcome);
     Alert.alert(t(ADD_FAILED_TITLE_KEY), key !== null ? t(key) : t('converter.alert.saveFailed.body'), [{ text: t('common.ok') }]);

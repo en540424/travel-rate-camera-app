@@ -274,6 +274,20 @@ export function evaluateAddForm(args: { trip: AddTrip; plan: AddRatePlan; range:
   return { amountParse, rateParse, dateCheck, preview: amountOk ? result : null, input };
 }
 
+/**
+ * 入力したまま戻ると捨てられる内容があるか（画面を開いた時の状態と比べる）。何も入力していない時は戻る時の確認を出さない。
+ * 金額・メモ・カテゴリー・購入済み・写真・記録日（開いた時の既定と違う）・この記録だけのレート（開いた時の初期値と違う）のどれかが違えば真。
+ * 比べるのは文字そのまま（空白だけのメモも入力と数える：`item-edit` の未保存の判定と同じ厳しさ）
+ */
+export function hasAddDraft(args: {
+  fields: Pick<AddFormFields, 'amountText' | 'rateText' | 'memo' | 'category' | 'isPurchased' | 'date'>;
+  photoUri: string | null;
+  initial: { rateText: string; date: string };
+}): boolean {
+  const { fields, photoUri, initial } = args;
+  return fields.amountText !== '' || fields.memo !== '' || fields.category !== null || fields.isPurchased || photoUri !== null || fields.date !== initial.date || fields.rateText !== initial.rateText;
+}
+
 // ─── 保存の結果と、断られた時の文 ─────────────────────────────────────────────────
 
 /** 保存の結果：保存した・実行中の別の保存があった・流れが止めた（記録は増えていない）・失敗した（記録は増えていない） */

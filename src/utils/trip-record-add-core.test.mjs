@@ -11,6 +11,7 @@
  *   B6-8  欄の検査：金額・レート・記録日の不正は保存する値を作らない
  *   B6-9  保存の結果と、断られた時の文のキー（止めた理由 3 つ・旅行が見つからない・基準通貨の食い違い）
  *   B6-10 書き込み後の再読み込みの失敗は握る（投げない）
+ *   B6-12 入力したまま戻る時の確認：開いた時の状態と比べ、何か変えた時だけ確認する（金額・メモ・カテゴリー・購入済み・写真・記録日・この記録だけのレート）
  *   B6-11 核は使用中の旅行・store・DB・為替・旅行の行の書き込みを知らない（静的）
  * 確かめない範囲：画面の描画（react-native を `node --test` で描けない）・hook の結線（`use-trip-record-add-hx25.test.mjs`・`b6-trip-record-add.test.mjs`）。
  */
@@ -402,6 +403,34 @@ test('B6-10 書き込み後の再読み込みの失敗は握る（投げない�
   // 同期で投げる関数も握る
   await C.reloadQuietly(() => { throw new Error('sync'); }, (m) => warns.push(m));
   assert.equal(warns.length, 2);
+});
+
+test('B6-12 入力したまま戻る時の確認：何も入力していなければ確認しない。金額・メモ・カテゴリー・購入済み・写真・記録日・この記録だけのレートのどれかが開いた時と違えば確認する', () => {
+  const initial = { rateText: '', date: '2026-05-10' };
+  const base = { amountText: '', rateText: '', memo: '', category: null, isPurchased: false, date: '2026-05-10' };
+  const draft = (fields = {}, photoUri = null, init = initial) => C.hasAddDraft({ fields: { ...base, ...fields }, photoUri, initial: init });
+  assert.equal(draft(), false, '開いた直後（何も入力していない）');
+  assert.equal(draft({ amountText: '1' }), true, '金額');
+  assert.equal(draft({ amountText: '0' }), true, '金額（0 も入力）');
+  assert.equal(draft({ memo: 'a' }), true, 'メモ');
+  assert.equal(draft({ memo: ' ' }), true, '空白だけのメモも入力と数える（item-edit の未保存の判定と同じ厳しさ）');
+  assert.equal(draft({ category: 'souvenir' }), true, 'カテゴリー');
+  assert.equal(draft({ isPurchased: true }), true, '購入済み');
+  assert.equal(draft({}, 'file:///photos/1.jpg'), true, '写真');
+  assert.equal(draft({ date: '2026-05-09' }), true, '記録日が開いた時の既定と違う');
+  assert.equal(draft({ date: '' }), true, '記録日を空にした');
+  assert.equal(draft({ rateText: '151.5' }), true, 'この記録だけのレート（初期値が空）');
+  // この記録だけのレートに初期値（旅行の最後の自動の値）がある旅行：そのままなら入力なし・変えたら入力あり
+  const withInit = { rateText: '152.5', date: '2026-05-10' };
+  assert.equal(draft({ rateText: '152.5' }, null, withInit), false, '初期値のまま');
+  assert.equal(draft({ rateText: '151' }, null, withInit), true, '初期値から変えた');
+  assert.equal(draft({ rateText: '' }, null, withInit), true, '初期値を消した');
+  // 開いた時の日付が空（範囲が決まらない旅行）：空のままなら入力なし
+  assert.equal(draft({ date: '' }, null, { rateText: '', date: '' }), false);
+  // 入力して元の値へ戻せば、入力なしへ戻る（開いた時との比較）
+  assert.equal(draft({ amountText: '' }), false);
+  // 全部入れても1つの真偽（複数の違いで二重に数えない）
+  assert.equal(draft({ amountText: '1', memo: 'a', category: 'souvenir', isPurchased: true, date: '2026-05-01', rateText: '9' }, 'x'), true);
 });
 
 test('B6-11 核は使用中の旅行・store・DB・為替・旅行の行の書き込みを知らない（静的）。判断はここに置く', () => {
