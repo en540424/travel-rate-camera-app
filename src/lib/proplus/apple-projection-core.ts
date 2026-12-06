@@ -211,6 +211,11 @@ export type AppleProjectionInput = {
   tz: string | null;
   /** 権利の期限（RevenueCat の `expirationDate`）。今より後の時だけ `validUntil` に効く */
   entitlementExpiresAt?: string | null;
+  /**
+   * 終了した（アーカイブ済み）旅行の id（DB の `archived_at IS NOT NULL`。H-X25）。**必須**（渡し忘れを型で止める）。
+   * その旅行のリマインダーは鳴らないので、ウィジェットの「次のリマインダー」にも Watch の鳴る物にも出さない（通知の予約と同じ規則）。`trip` がある時だけ使う
+   */
+  endedTripIds: ReadonlySet<number>;
   lang: AppLanguage;
   variant: ProjectionVariant;
   labels: LabelSource;
@@ -665,7 +670,7 @@ function widgetContent(input: AppleProjectionInput, access: ProPlusAccess, mode:
 
   const baseResult = buildWidgetSnapshot({
     state: input.state, access, loadStatus: input.loadStatus, now: input.now, tz: input.tz,
-    trip: input.trip ? { id: input.trip.id, name: input.trip.name } : null, entitlementExpiresAt: input.entitlementExpiresAt,
+    trip: input.trip ? { id: input.trip.id, name: input.trip.name } : null, entitlementExpiresAt: input.entitlementExpiresAt, endedTripIds: input.endedTripIds,
   });
   if (!baseResult.write) return { write: false, reason: 'load_not_ok' };
   const base = baseResult.snapshot;
@@ -918,6 +923,7 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
         done = true;
         sortMs = fire ? fire.getTime() : doneMs;
       } else {
+        if (input.endedTripIds.has(r.tripId)) continue; // 終了した旅行の「鳴る物」は出さない（H-X25。今日完了した物は上の枝で、鳴る物ではないので残す）
         if (!isReminderActive(state, r) || !fire || fire.getTime() < dayStart) continue;
         done = false;
         sortMs = fire.getTime();

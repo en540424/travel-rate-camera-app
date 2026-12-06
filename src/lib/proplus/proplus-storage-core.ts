@@ -389,6 +389,9 @@ export function isSafeAttachmentsDir(layout: ProPlusLayout): boolean {
   return d.length > 0 && d.endsWith('/proplus/attachments/') && !d.includes('..') && d === `${layout.dir}attachments/`;
 }
 
+/** 削除の手順の計画・射影は状態が空（リマインダーも旅行も無い）なので、終了した旅行の集合（H-X25）は空。型が必須としている引数の「空である」ことを、ここで名前にして示す */
+const NO_ENDED_TRIPS: ReadonlySet<number> = new Set<number>();
+
 /**
  * 手順 2〜7（印はもう書いてある）。**どの手順も無ければ何もしない**ので、何度流してもよい。途中で投げたら、そこで止まる（印は残る）。
  * 旅行・記録・写真（`documentDirectory/photos/`）・`travelrate.db` には触れない
@@ -403,14 +406,15 @@ export async function runProPlusDeleteSteps(deps: ProPlusDeleteDeps): Promise<vo
   if (isSafeAttachmentsDir(layout)) await io.remove(layout.attachmentsDir);
   // 5：予約済みの通知を全部取り消す・kv を消す
   const scheduled = parseScheduledMap(await kv.get(PROPLUS_KV_KEYS.notifications));
-  const plan = planNotifications({ state: EMPTY_PROPLUS_STATE_V2, access: 'hidden', loadStatus: { status: 'empty' }, now: deps.now(), scheduled });
+  // 終了した旅行の集合（H-X25）：`hidden` は旅行の状態を見ずに全部取り消す・状態は空でリマインダーが無いので、型のために空の集合を渡すだけ（振る舞いは変えない）
+  const plan = planNotifications({ state: EMPTY_PROPLUS_STATE_V2, access: 'hidden', loadStatus: { status: 'empty' }, now: deps.now(), scheduled, endedTripIds: NO_ENDED_TRIPS });
   if (plan.kind === 'cancel_all' && plan.cancel.length > 0) await hooks?.cancelNotifications?.(plan.cancel);
   await kv.remove(PROPLUS_KV_KEYS.notifications);
   // 6：射影（データは無い。`full` なら空で `locked: false`、それ以外は `locked`）・Watch の控え
   const mode = projectionWriteMode(deps.access, { status: 'empty' });
   if (mode === 'locked' || mode === 'empty') {
     const r = buildWidgetSnapshot({
-      state: EMPTY_PROPLUS_STATE_V2, access: deps.access, loadStatus: { status: 'empty' }, now: deps.now(), trip: null, tz: null,
+      state: EMPTY_PROPLUS_STATE_V2, access: deps.access, loadStatus: { status: 'empty' }, now: deps.now(), trip: null, tz: null, endedTripIds: NO_ENDED_TRIPS, // 状態は空・旅行は無い（型のためだけ）
     });
     if (r.write) await hooks?.replaceProjection?.(r.snapshot);
   }

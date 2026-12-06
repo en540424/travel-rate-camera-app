@@ -33,7 +33,8 @@ function rich() {
   s = Attachments.addAttachment(s, { tripId: 1, owner: { type: 'trip' }, kind: 'image', title: `img ${SECRET}`, relPath: `attachments/${SECRET}.jpg`, mime: 'image/jpeg', byteSize: 5555555 }, c).state;
   return s;
 }
-const build = (o) => J.buildWidgetSnapshot({ state: rich(), access: 'full', loadStatus: { status: 'ok' }, now: NOW, trip: TRIP, tz: 'Europe/Paris', ...o });
+const NO_ENDED = new Set(); // 終了した旅行の id（H-X25）は必須の入力。既存の試験は「終了した旅行が無い」ので空の集合を明示する
+const build = (o) => J.buildWidgetSnapshot({ state: rich(), access: 'full', loadStatus: { status: 'ok' }, now: NOW, trip: TRIP, tz: 'Europe/Paris', endedTripIds: NO_ENDED, ...o });
 
 test('書く・書かないの規則：full 以外は読み込みに依らず locked を書く／full で ok だけ中身／full で empty は空の unlocked／full で blocked・読み込み中は書かない（4 × 6 の全組）', () => {
   for (const access of ACCESS) {
@@ -247,4 +248,44 @@ test('リマインダー：対象の予定・持ち物が消えた時・対象�
   assert.equal(checked.reminders.length, 3, '行は残る');
   assert.deepEqual(titles(Lists.setListItemChecked(checked, item.value.id, false, c).state), ['R-event', 'R-listItem', 'R-none'], 'チェックを外すと戻る');
   assert.deepEqual(titles({ ...evGone, events: s.events }), ['R-event', 'R-listItem', 'R-none'], '予定が生き返ると戻る');
+});
+
+// ─── H-X25：終了した（アーカイブ済み）旅行のリマインダーは「次のリマインダー」に出さない（endedTripIds。通知の予約 planNotifications と同じ除外） ───────
+
+test('H-X25：終了した旅行のリマインダーはウィジェットに出ない。終了していない旅行のは今と同じ・行は残る・集合から外す（再開）と戻る', () => {
+  const c = clock('2026-12-01T00:00:00.000Z');
+  let { s } = seeded(c);
+  const abs = { kind: 'absolute', atLocal: '2026-12-20T15:00', tz: 'Europe/Paris' }; // 14:00Z・NOW(12:00Z) より後・今日
+  for (const [tripId, title] of [[1, 'T1-a'], [1, 'T1-b'], [2, 'T2-a']]) s = Reminders.addReminder(s, { tripId, target: { type: 'none' }, title, trigger: abs }, c).state;
+  const titles = (o) => build({ state: s, ...o }).snapshot.reminders.map((r) => r.title).sort();
+  assert.deepEqual(titles({ trip: { id: 1, name: 'one' } }), ['T1-a', 'T1-b'], '終了した旅行が無い時（今まで）');
+  assert.deepEqual(titles({ trip: { id: 2, name: 'two' } }), ['T2-a']);
+  // 表示する旅行が終了している：その旅行の鳴らないリマインダーは出さない（旅行の他の中身は変えない）
+  const endedOne = build({ state: s, trip: { id: 1, name: 'one' }, endedTripIds: new Set([1]) }).snapshot;
+  assert.deepEqual(endedOne.reminders, []);
+  assert.deepEqual({ ...endedOne, reminders: [] }, { ...build({ state: s, trip: { id: 1, name: 'one' } }).snapshot, reminders: [] }, 'リマインダー以外は同じ');
+  assert.deepEqual(titles({ trip: { id: 2, name: 'two' }, endedTripIds: new Set([1]) }), ['T2-a'], '別の旅行が終了していても影響しない');
+  assert.deepEqual(titles({ trip: { id: 2, name: 'two' }, endedTripIds: new Set([2]) }), []);
+  assert.equal(s.reminders.length, 3, '行は消さない');
+  // 再開（集合から外す）と、また出る
+  assert.deepEqual(titles({ trip: { id: 1, name: 'one' }, endedTripIds: new Set() }), ['T1-a', 'T1-b']);
+  // 関係の無い id だけの集合は、空の集合と同じ（射影全体が deepEqual）
+  assert.deepEqual(build({ state: s, endedTripIds: new Set([99, 100]) }), build({ state: s }));
+});
+
+test('H-X25：ウィジェットと通知の予約は同じ除外（同じ状態・同じ集合で、出るリマインダーの集合が一致する）', async () => {
+  const N = await import('./proplus-notifications-core.ts');
+  const c = clock('2026-12-01T00:00:00.000Z');
+  let { s } = seeded(c);
+  const abs = { kind: 'absolute', atLocal: '2026-12-20T15:00', tz: 'Europe/Paris' };
+  for (const [tripId, title] of [[1, 'a'], [1, 'b'], [2, 'c'], [3, 'd']]) s = Reminders.addReminder(s, { tripId, target: { type: 'none' }, title, trigger: abs }, c).state;
+  for (const ended of [new Set(), new Set([1]), new Set([2]), new Set([1, 2, 3])]) {
+    const planned = new Set(N.planNotifications({ state: s, access: 'full', loadStatus: { status: 'ok' }, now: NOW, scheduled: {}, endedTripIds: ended }).desired.map((d) => d.title));
+    for (const tripId of [1, 2, 3]) {
+      const shown = build({ state: s, trip: { id: tripId, name: 't' }, endedTripIds: ended }).snapshot.reminders.map((r) => r.title);
+      for (const title of shown) assert.ok(planned.has(title), `${[...ended]}/${tripId}: ウィジェットに出るものは予約もされる（${title}）`);
+      const mine = s.reminders.filter((r) => r.tripId === tripId).map((r) => r.title);
+      assert.deepEqual(shown.sort(), mine.filter((t) => planned.has(t)).sort(), `${[...ended]}/${tripId}: その旅行の予約されるものと同じ`);
+    }
+  }
 });

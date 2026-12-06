@@ -22,3 +22,29 @@ export function resolveTripNames<T>(args: { enabled: boolean; epoch: number; res
 export function nextTripNamesEpoch(args: { prevEnabled: boolean; enabled: boolean; epoch: number }): number {
   return !args.prevEnabled && args.enabled ? args.epoch + 1 : args.epoch;
 }
+
+// ─── 旅行の表の行 → 一覧の行（H-X25：終了した旅行の印） ─────────────────────────────────────────────
+
+/** `ended`：終了した（アーカイブ済み。`archived_at` が null でない）旅行か（H-X25：終了した旅行のリマインダーは鳴らさない）。`useTripReader` が返す */
+export type TripNameRow = { id: number; name: string; ended: boolean };
+
+/**
+ * 終了した旅行か：`archived_at` が **null でも undefined（欠けた）でもない**。DB の `archived_at IS NOT NULL` と同じ（空文字も終了とする）。
+ * native（`getAllTrips`）・web（localStorage の行）の両方がこの1つを使う（読み取りの hook に判断を書かない）
+ */
+export function isEndedTrip(archivedAt: unknown): boolean {
+  return archivedAt !== null && archivedAt !== undefined;
+}
+
+/** native：旅行の表の行（`getAllTrips`。`archived_at` は `string | null`）から一覧の行を作る */
+export function tripNameRowOfDb(r: { id: number; name: string; archived_at: string | null }): TripNameRow {
+  return { id: r.id, name: r.name, ended: isEndedTrip(r.archived_at) };
+}
+
+/** web：localStorage に保存された行（何でも入りうる）。`archived_at` が欠けた行は使用中の旅行 */
+export type StoredTripRow = { id?: unknown; name?: unknown; archived_at?: unknown };
+
+/** web：保存された行から一覧の行を作る（id が数でなければ 0・名前が文字でなければ空。既存の読み方のまま。終了の印だけ足した） */
+export function tripNameRowOfStored(r: StoredTripRow): TripNameRow {
+  return { id: typeof r.id === 'number' ? r.id : 0, name: typeof r.name === 'string' ? r.name : '', ended: isEndedTrip(r.archived_at) };
+}

@@ -337,3 +337,25 @@ test('wallClockIn：UTC の瞬間を時刻帯の壁時計へ。不正な時刻�
   assert.equal(S.wallClockIn(0, 'No/Such'), null);
   assert.equal(S.wallClockIn(0, ''), null);
 });
+
+// ─── H-X25：終了した旅行のリマインダー。鳴る時刻と一覧の行は変えない（鳴らさないのは通知の計画と射影だけ。画面の表示は今回変えない） ───
+
+test('H-X25：終了した旅行のリマインダーも、鳴る時刻（reminderFireAt）・鳴るかの判定（isReminderActive）・一覧の行の状態は今まで通り。通知の計画だけが除く', async () => {
+  const N = await import('./proplus-notifications-core.ts');
+  const now = new Date('2026-12-01T00:00:00.000Z');
+  const ev = EV('e', '2026-12-05T10:00', 'Europe/Paris');
+  let s = { ...V2.EMPTY_PROPLUS_STATE_V2, events: [ev] };
+  const clk = { now: () => T0, newId: (() => { let n = 0; return () => `r${++n}`; })() };
+  const added = Reminders.addReminder(s, { tripId: 1, ...rel('e', 30), title: 'to Louvre' }, clk);
+  assert.equal(added.ok, true);
+  s = added.state;
+  const r = s.reminders[0];
+  const fire = '2026-12-05T08:30:00.000Z'; // 10:00 CET の30分前
+  assert.equal(iso(Reminders.reminderFireAt(s, r)), fire);
+  assert.equal(Reminders.isReminderActive(s, r), true);
+  const rows = S.buildReminderRows(s, 1, now);
+  assert.deepEqual(rows.map((x) => [x.reminder.id, x.status, x.fire?.iso]), [[r.id, 'upcoming', fire]], '一覧の行：旅行が終了していても「これから鳴る」のまま（表示は変えない）');
+  const plan = (endedTripIds) => N.planNotifications({ state: s, access: 'full', loadStatus: { status: 'ok' }, now, scheduled: {}, endedTripIds });
+  assert.deepEqual(plan(new Set()).desired.map((d) => d.fireAt), [fire]);
+  assert.deepEqual(plan(new Set([1])).desired, [], '通知の計画は、終了した旅行（1）のものを除く');
+});

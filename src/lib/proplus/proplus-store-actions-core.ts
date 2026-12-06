@@ -17,7 +17,8 @@ export function makeProPlusActions(engine: ProPlusEngine) {
     deleteAttachmentFile: (id: string) => engine.deleteAttachmentFile(id),
     runCleanup: () => engine.runCleanup(),
     drainWatchOps: (ops: Parameters<ProPlusEngine['drainWatchOps']>[0]) => engine.drainWatchOps(ops),
-    planNotifications: (scheduled: Parameters<ProPlusEngine['planNotifications']>[0]) => engine.planNotifications(scheduled),
+    /** `endedTripIds`（終了した旅行の id。H-X25）は呼び手のものをそのまま渡す（ここで空の集合を作らない） */
+    planNotifications: (scheduled: Parameters<ProPlusEngine['planNotifications']>[0], endedTripIds: Parameters<ProPlusEngine['planNotifications']>[1]) => engine.planNotifications(scheduled, endedTripIds),
     planProjection: (input: Parameters<ProPlusEngine['planProjection']>[0]) => engine.planProjection(input),
   };
 }

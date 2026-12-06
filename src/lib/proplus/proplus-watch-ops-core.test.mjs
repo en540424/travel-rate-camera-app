@@ -100,7 +100,7 @@ test('③操作の列の並べ替えの全部で結果が同じ（(at, deviceId,
 test('④complete_reminder → uncomplete_reminder で doneAt が null に戻り、planNotifications に戻る', () => {
   const { s, remId } = fixture();
   const now = new Date('2026-12-20T12:00:00.000Z'); // 鳴る時刻は 2026-12-20T17:30Z
-  const plan = (st) => N.planNotifications({ state: st, access: 'full', loadStatus: { status: 'ok' }, now, scheduled: {} });
+  const plan = (st) => N.planNotifications({ state: st, access: 'full', loadStatus: { status: 'ok' }, now, scheduled: {}, endedTripIds: new Set() }); // 終了した旅行の id（H-X25）は必須。ここは「終了した旅行が無い」
   assert.deepEqual(plan(s).desired.map((d) => d.reminderId), [remId]);
   // 反映した時刻 NOW は op.at の頭を押さえる（min(op.at, now)）ので、ここでは op.at より後の時刻で反映する
   const NOW = '2026-12-20T13:00:00.000Z';

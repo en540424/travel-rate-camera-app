@@ -26,6 +26,7 @@ const { PROPLUS_LIMITS: LIM } = await import('../../config/proplus-limits.ts');
 const tJa = createTranslator(DICTIONARIES, 'ja');
 const ctxOf = (c) => ({ ...c, t: tJa });
 const NOW = new Date('2026-12-01T00:00:00.000Z');
+const NO_ENDED = new Set(); // 終了した旅行の id（H-X25）は必須の入力。既存の試験は「終了した旅行が無い」ので空の集合を明示する
 const T0 = '2026-11-01T00:00:00.000Z';
 const DEFAULTS = { todayYmd: '2026-12-01', deviceTz: 'Asia/Tokyo' };
 const codesOf = (issues) => issues.map((i) => i.code);
@@ -265,11 +266,11 @@ test('次に鳴る：窓（14日）の中で通知の計画（desiredNotificatio
   let nonEmpty = 0;
   for (let seed = 1; seed <= 60; seed++) {
     const s = randomState(seed);
-    const desired = N.desiredNotifications(s, NOW);
+    const desired = N.desiredNotifications(s, NOW, NO_ENDED);
     assert.ok(desired.length < LIM.notificationMaxScheduled, '件数の上限に当たらない大きさ');
     for (const tripId of [1, 2]) {
       const mine = desired.filter((d) => s.reminders.find((r) => r.id === d.reminderId).tripId === tripId).map((d) => d.reminderId);
-      const view = S.buildNextRingsView({ state: s, tripId, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW });
+      const view = S.buildNextRingsView({ state: s, tripId, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds: NO_ENDED });
       if (mine.length === 0) { assert.deepEqual(view, { kind: 'none' }, `seed ${seed}/${tripId}`); continue; }
       nonEmpty++;
       assert.equal(view.kind, 'next');
@@ -286,7 +287,7 @@ test('次に鳴る：窓（14日）の中で通知の計画（desiredNotificatio
 
 test('次に鳴る：keep（保存の結果が分からない・削除の途中）は何も出さない（空の一覧にも ringsOff にもしない）。Pro+ でない間は ringsOff。本物の engine の計画と同じ', async () => {
   const { s } = build({ events: [EV('e1', 1, '2026-12-05T10:00')], reminders: [relInput(1, 'e1', 30)] });
-  const v = (over) => S.buildNextRingsView({ state: s, tripId: 1, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, ...over });
+  const v = (over) => S.buildNextRingsView({ state: s, tripId: 1, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds: NO_ENDED, ...over });
   assert.equal(v({}).kind, 'next');
   assert.deepEqual(v({ saveUnknown: true }), { kind: 'hidden', ringsOff: false });
   assert.deepEqual(v({ deleteIncomplete: true }), { kind: 'hidden', ringsOff: false });
@@ -310,21 +311,131 @@ test('次に鳴る：keep（保存の結果が分からない・削除の途中�
   await engine.apply((st) => ({ ok: true, state: { ...st, events: [EV('e1', 1, '2026-12-05T10:00')] }, value: null }));
   const add = await engine.apply(O.buildSaveReminderOp({ reminderId: null, tripId: 1, draft: { ...S.newReminderDraft({ state: engine.getState().data, tripId: 1, defaults: DEFAULTS }), title: 'x', targetId: 'e1' } }));
   assert.equal(add.ok, true);
-  const planOf = (st) => S.planForScreen({ state: st.data, access: st.access, loadStatus: st.loadStatus, deleteIncomplete: st.deleteIncomplete, saveUnknown: st.saveUnknown, now: new Date(env.ctl.nowMs) });
-  assert.deepEqual(planOf(engine.getState()).kind, engine.planNotifications({}).kind);
+  const planOf = (st) => S.planForScreen({ state: st.data, access: st.access, loadStatus: st.loadStatus, deleteIncomplete: st.deleteIncomplete, saveUnknown: st.saveUnknown, now: new Date(env.ctl.nowMs), endedTripIds: NO_ENDED });
+  assert.deepEqual(planOf(engine.getState()).kind, engine.planNotifications({}, NO_ENDED).kind);
   env.ctl.failRead.add(L.v2.main);
   env.ctl.crashAt = { n: env.ctl.mut + 1, mode: 'throw' };
   await engine.apply(O.buildDoneReminderOp(engine.getState().data.reminders[0]));
   assert.equal(engine.getState().saveUnknown, true);
-  assert.equal(engine.planNotifications({}).kind, 'keep');
+  assert.equal(engine.planNotifications({}, NO_ENDED).kind, 'keep');
   assert.equal(planOf(engine.getState()).kind, 'keep', '画面の計画もエンジンと同じ keep');
   const st = engine.getState();
-  assert.deepEqual(S.buildNextRingsView({ state: st.data, tripId: 1, access: st.access, loadStatus: st.loadStatus, deleteIncomplete: st.deleteIncomplete, saveUnknown: st.saveUnknown, now: new Date(env.ctl.nowMs) }), { kind: 'hidden', ringsOff: false });
+  assert.deepEqual(S.buildNextRingsView({ state: st.data, tripId: 1, access: st.access, loadStatus: st.loadStatus, deleteIncomplete: st.deleteIncomplete, saveUnknown: st.saveUnknown, now: new Date(env.ctl.nowMs), endedTripIds: NO_ENDED }), { kind: 'hidden', ringsOff: false });
   // 読み込み直せば戻る
   env.ctl.failRead.clear();
   await engine.load();
   assert.equal(engine.getState().saveUnknown, false);
-  assert.equal(planOf(engine.getState()).kind, engine.planNotifications({}).kind);
+  assert.equal(planOf(engine.getState()).kind, engine.planNotifications({}, NO_ENDED).kind);
+});
+
+// ─── H-X25：終了した旅行（endedTripIds）。「次に鳴る」は、終了した旅行を除くエンジンの計画と同じ集合から作る ───────────────────────────
+
+test('H-X25：endedTripIdsOf：旅行の一覧が読めた時だけ、終了した旅行（ended）の id の集合。読み込み中・読めない・読まない間は null（空の集合で代えない）', () => {
+  const trips = [{ id: 1, name: 'a', ended: false }, { id: 2, name: 'b', ended: true }, { id: 3, name: 'c', ended: true }];
+  assert.deepEqual([...S.endedTripIdsOf({ status: 'ready', trips })], [2, 3]);
+  assert.deepEqual([...S.endedTripIdsOf({ status: 'ready', trips: [] })], [], '読めて、旅行が1件も無い');
+  assert.deepEqual([...S.endedTripIdsOf({ status: 'ready', trips: [{ id: 1, name: 'a', ended: false }] })], [], '読めて、終了した旅行が無い（空の集合）');
+  for (const status of ['idle', 'loading', 'failed']) assert.equal(S.endedTripIdsOf({ status, trips }), null, status);
+  assert.equal(S.endedTripIdsOf({ status: 'loading', trips: [] }), null);
+});
+
+test('H-X25：「次に鳴る」は終了した旅行を除く計画と同じ集合・同じ先頭（ランダムな60の状態 × 終了した旅行の集合4通り × 旅行2つ）。終了した旅行自身は none', () => {
+  let ended = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const s = randomState(seed);
+    for (const endedTripIds of [new Set([1]), new Set([2]), new Set([1, 2]), new Set([7])]) {
+      const desired = N.desiredNotifications(s, NOW, endedTripIds);
+      for (const tripId of [1, 2]) {
+        const mine = desired.filter((d) => s.reminders.find((r) => r.id === d.reminderId).tripId === tripId).map((d) => d.reminderId);
+        const view = S.buildNextRingsView({ state: s, tripId, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds });
+        const where = `seed ${seed}/${[...endedTripIds]}/${tripId}`;
+        if (endedTripIds.has(tripId)) { assert.deepEqual(view, { kind: 'none' }, `${where}: 終了した旅行のものは出さない`); ended++; continue; }
+        if (mine.length === 0) { assert.deepEqual(view, { kind: 'none' }, where); continue; }
+        assert.equal(view.kind, 'next', where);
+        assert.equal(view.next.reminderId, mine[0], where);
+        assert.equal(view.more, mine.length - 1, where);
+      }
+    }
+  }
+  assert.ok(ended >= 100, `終了した旅行を見た回数：${ended}`);
+});
+
+test('H-X25：終了した旅行のものが枠（50件）を使うかで、他の旅行の「次に鳴る」が変わる＝画面はエンジンと同じ集合を渡す（渡さない・割れると計画とずれる）', () => {
+  const early = Array.from({ length: LIM.notificationMaxScheduled + 3 }, (_, i) => absInput(2, `2026-12-02T${String(Math.floor(i / 6)).padStart(2, '0')}:${String((i % 6) * 10).padStart(2, '0')}`, 'UTC', { title: `ended-${i}` }));
+  const { s } = build({ reminders: [...early, absInput(1, '2026-12-10T09:00', 'UTC', { title: 'mine' })] });
+  const v = (endedTripIds) => S.buildNextRingsView({ state: s, tripId: 1, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds });
+  assert.deepEqual(v(new Set([2])).next.title, 'mine', '旅行2が終了している：枠を使わない');
+  assert.deepEqual(v(new Set()), { kind: 'none' }, '終了していない（空の集合）：枠は旅行2の早い50件で埋まり、旅行1の分は入らない');
+});
+
+test('H-X25：終了した旅行の id がまだ分からない（null：旅行の一覧を読み込み中・読めない）間：集合が要る sync の道（full・ok）だけ「次に鳴る」を出さない（hidden・ringsOff なし）。計画は作らない', () => {
+  const { s } = build({ events: [EV('e1', 1, '2026-12-05T10:00')], reminders: [relInput(1, 'e1', 30)] });
+  const base = { state: s, tripId: 1, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds: null };
+  assert.deepEqual(S.buildNextRingsView({ ...base, access: 'full', loadStatus: { status: 'ok' } }), { kind: 'hidden', ringsOff: false }, 'full・ok：鳴る予定を数える道。集合が分からないので出さない');
+  // 読めれば、今まで通りに出る（空の集合）
+  assert.equal(S.buildNextRingsView({ ...base, access: 'full', loadStatus: { status: 'ok' }, endedTripIds: new Set() }).kind, 'next');
+  // 入力を書き換えない（凍らせた状態・集合でも動く）
+  S.buildNextRingsView({ ...base, state: deepFreeze(JSON.parse(JSON.stringify(s))), access: 'full', loadStatus: { status: 'ok' }, endedTripIds: Object.freeze(new Set([2])) });
+});
+
+test('H-X25：終了した旅行の id が分からない（null）間も、鳴らない案内（ringsOff）は今まで通り：full でなければ（hidden・upsell・read_only）読み込み・保存の状態に依らず ringsOff: true、full で keep の道は ringsOff なし。終了していない旅行の表示を変えない', () => {
+  const { s } = build({ events: [EV('e1', 1, '2026-12-05T10:00')], reminders: [relInput(1, 'e1', 30)] });
+  const view = (over) => S.buildNextRingsView({ state: s, tripId: 1, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds: null, ...over });
+  // 名指し：read_only（読むだけの人。`resolveRemindersGate` で ready になる）は、旅行の一覧が読めない間・読めなくても「Pro+ の契約が無い間は鳴りません」の案内が出る
+  assert.deepEqual(view({ access: 'read_only' }), { kind: 'hidden', ringsOff: true }, 'read_only・null：鳴らない案内を出す');
+  assert.deepEqual(view({ access: 'full', loadStatus: { status: 'loading' } }), { kind: 'hidden', ringsOff: false }, 'full・読み込み中（keep）：何も出さない');
+  // 全部の組（access 4 × loadStatus 4 × 削除の途中 2 × 保存の結果が分からない 2）：null の結果は、独立に書いた期待と同じ。集合ありの結果と比べ、sync の道だけが違う（hidden になる）
+  const loads = [{ status: 'ok' }, { status: 'loading' }, { status: 'empty' }, { status: 'blocked', reason: 'invalid' }];
+  let sync = 0;
+  let off = 0;
+  for (const access of ['hidden', 'upsell', 'read_only', 'full']) {
+    for (const loadStatus of loads) {
+      for (const deleteIncomplete of [false, true]) {
+        for (const saveUnknown of [false, true]) {
+          const where = `${access}/${loadStatus.status}/${deleteIncomplete}/${saveUnknown}`;
+          const over = { access, loadStatus, deleteIncomplete, saveUnknown };
+          const isSync = access === 'full' && loadStatus.status === 'ok' && !deleteIncomplete && !saveUnknown;
+          assert.deepEqual(view(over), { kind: 'hidden', ringsOff: access !== 'full' }, `${where}：null`);
+          const known = view({ ...over, endedTripIds: NO_ENDED });
+          if (isSync) { assert.equal(known.kind, 'next', `${where}：集合が分かれば出る（試験が空でない）`); sync++; } else assert.deepEqual(known, view(over), `${where}：sync でなければ、集合が分かっても分からなくても同じ`);
+          if (access !== 'full') off++;
+        }
+      }
+    }
+  }
+  assert.equal(sync, 1, 'sync の道は1通り');
+  assert.equal(off, 48, 'full でない組は 3 × 16');
+  // 入力を書き換えない
+  view({ state: deepFreeze(JSON.parse(JSON.stringify(s))), access: 'read_only' });
+});
+
+test('H-X25：画面の計画（planForScreen）は、本物の engine の計画と同じ集合を渡せば同じ。終了した旅行のリマインダーは engine も画面も予約しない・取り消す', async () => {
+  const env = createFakeEnv();
+  const L = C.makeNativeLayout('file:///doc/');
+  let n = 0;
+  const engine = E.createProPlusEngine({
+    io: env.io, kv: env.kv, layout: L, attachmentsEnabled: true, now: () => new Date(env.ctl.nowMs), newId: () => `id-${++n}`, getT: () => tJa,
+    hooks: { removeProcessedOps: async () => {}, cancelNotifications: async () => {}, replaceProjection: async () => {}, clearWatchData: async () => {} },
+  });
+  await engine.load();
+  engine.setAccess('full');
+  const t0 = env.ctl.nowMs;
+  const at = (days) => new Date(t0 + days * 86_400_000).toISOString().slice(0, 16);
+  for (const [tripId, title, days] of [[1, 'A', 1], [2, 'B', 2]]) {
+    const r = await engine.apply(O.buildSaveReminderOp({ reminderId: null, tripId, draft: { ...S.newReminderDraft({ state: engine.getState().data, tripId, defaults: DEFAULTS }), title, targetId: '', trigger: 'absolute', date: at(days).slice(0, 10), time: at(days).slice(11), tz: 'UTC' } }));
+    assert.equal(r.ok, true, JSON.stringify(r));
+  }
+  const planOf = (st, endedTripIds) => S.planForScreen({ state: st.data, access: st.access, loadStatus: st.loadStatus, deleteIncomplete: st.deleteIncomplete, saveUnknown: st.saveUnknown, now: new Date(env.ctl.nowMs), endedTripIds });
+  const titlesOf = (p) => p.desired.map((d) => d.title);
+  assert.deepEqual(titlesOf(engine.planNotifications({}, new Set())), ['A', 'B'], '終了した旅行が無い');
+  for (const ended of [new Set(), new Set([2]), new Set([1, 2])]) {
+    assert.deepEqual(planOf(engine.getState(), ended), engine.planNotifications({}, ended), `画面の計画＝engine の計画：${[...ended]}`);
+  }
+  assert.deepEqual(titlesOf(engine.planNotifications({}, new Set([2]))), ['A']);
+  const sched = Object.fromEntries(engine.planNotifications({}, new Set()).desired.map((d, i) => [d.reminderId, { osId: `os${i}`, fireAt: d.fireAt, sig: d.sig }]));
+  const p = engine.planNotifications(sched, new Set([2]));
+  assert.deepEqual(p.cancel.map((x) => x.reminderId).length, 1, '予約済みの旅行2の1件を取り消す');
+  assert.equal(engine.getState().data.reminders.length, 2, '行は消さない');
 });
 
 test('行の補足：状態・対象・時刻の決め方・鳴る時刻・終日の印の順。量は割り切れる一番大きい単位（0 は予定の開始時刻）', () => {
@@ -587,7 +698,7 @@ test('入力を書き換えない：画面の入力の組み立て・一覧の�
   const { s, ids, c } = build({ events: [EV('e1', 1, '2026-12-20T10:00')], items: [{ listKind: 'packing', tripId: 1, title: 'p' }], reminders: [relInput(1, 'e1', 30), absInput(1, '2026-12-25T09:00', 'UTC')] });
   const frozen = deepFreeze(JSON.parse(JSON.stringify(s)));
   const view = S.buildRemindersView({ state: frozen, tripId: 1, actions: FULL_ACTIONS, now: NOW });
-  S.buildNextRingsView({ state: frozen, tripId: 1, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW });
+  S.buildNextRingsView({ state: frozen, tripId: 1, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds: NO_ENDED });
   const draft = S.openReminderDraft({ reminderId: ids[0], state: frozen, defaults: DEFAULTS });
   S.checkReminderDraft(draft, { state: frozen, tripId: 1 });
   S.previewReminderFire({ draft, state: frozen, tripId: 1, now: NOW });
@@ -901,7 +1012,9 @@ test('静的：一覧の結線（状態・一覧・次に鳴る・完了・連�
   const list = code('src/app/proplus/reminders.tsx');
   assert.match(list, /resolveRemindersScreen\(\{ access, loadStatus, deleteIncomplete, saveUnknown, tripId: activeTrip\?\.id \?\? null \}\)/);
   assert.match(list, /buildRemindersView\(\{ state: data, tripId: screen\.tripId, actions: screen\.actions, now \}\)/);
-  assert.match(list, /buildNextRingsView\(\{ state: data, tripId: screen\.tripId, access, loadStatus, deleteIncomplete, saveUnknown, now \}\)/);
+  // 終了した旅行の id（H-X25）は、旅行の一覧の読み込み（useAllTripNames）から core の endedTripIdsOf で作った集合を渡す（空の集合・直書きにしない）
+  assert.match(list, /buildNextRingsView\(\{ state: data, tripId: screen\.tripId, access, loadStatus, deleteIncomplete, saveUnknown, now, endedTripIds \}\)/);
+  assert.match(list, /const endedTripIds = endedTripIdsOf\(useAllTripNames\(screen\.kind === 'ready'\)\);/);
   assert.match(list, /createTapGate\(Date\.now\)/);
   assert.equal((list.match(/tapGate\.current\.tap\(\)/g) ?? []).length, 2, '追加・行を開く');
   assert.match(list, /flow\.run\(buildDoneReminderOp\(row\.reminder\)\)/);

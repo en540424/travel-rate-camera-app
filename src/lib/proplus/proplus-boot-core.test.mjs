@@ -66,7 +66,7 @@ test('H1：読み込みをしない端末（フラグ off）では、engine を�
   const engine = mkEngine(e, 'hidden');
   engine.setAccess('full');
   engine.setAccess('hidden');
-  engine.planNotifications({});
+  engine.planNotifications({}, new Set()); // 終了した旅行の id（H-X25）は必須
   assert.equal(e.st.n, 0);
   // 読み込み前の書き込み系は止まっている（idle・loading は読み込み中として拒む）
   const r = await engine.apply((s) => ({ ok: true, state: s, value: null }));

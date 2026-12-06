@@ -112,6 +112,11 @@ export type WidgetSnapshotInput = {
   tz: string | null;
   /** 権利の期限（RevenueCat の `expirationDate`）。今より後の時だけ `validUntil` に効く。無い・過去なら無視 */
   entitlementExpiresAt?: string | null;
+  /**
+   * 終了した（アーカイブ済み）旅行の id（DB の `archived_at IS NOT NULL`。H-X25）。**必須**（渡し忘れを型で止める）。
+   * その旅行のリマインダーは鳴らないので、「次のリマインダー」にも出さない（通知の予約 `planNotifications` と同じ規則）。`trip` がある時だけ使う
+   */
+  endedTripIds: ReadonlySet<number>;
 };
 
 export type WidgetSnapshotResult = { write: false; reason: 'load_not_ok' } | { write: true; snapshot: WidgetSnapshotV1 };
@@ -187,6 +192,7 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshotR
     }
     const due = state.reminders
       .filter((r) => r.tripId === trip.id && isReminderActive(state, r)) // 鳴るかの判定は通知の予約と同じ1つ（対象が消えた・チェック済みは出さない）
+      .filter((r) => !input.endedTripIds.has(r.tripId)) // 終了した旅行のリマインダーは鳴らさないので出さない（H-X25。通知の予約と同じ除外）
       .map((r) => ({ r, fire: reminderFireAt(state, r) }))
       .filter((x): x is { r: typeof x.r; fire: Date } => x.fire !== null && x.fire.getTime() >= dayStart && x.fire.getTime() < dayEnd)
       .sort((a, b) => a.fire.getTime() - b.fire.getTime() || a.r.id.localeCompare(b.r.id))
