@@ -16,6 +16,8 @@
  *   (W5) Expo 自身の読み取り（`getResolvedLocalesAsync`）：iOS に7キー・Android に何も出ない（権限の文が Android の strings.xml に漏れない）
  *   (W6) 足すのは `locales` だけ：Bundle ID・版・権限の plugin の引数（日本語の文）・infoPlist は変えない。入力を書き換えない。`app.json` に `locales` があれば止まる
  *   (W7) 配線の検査（`checkLocalesWiring`）が壊し方を検出する
+ *   (W8) 本番相当の profile（production・preview・testflight-proplus-qa）に開発の版の印（言語のメニュー・開発専用アプリ）が入っていたら Build を止める
+ *        （expo.dev の環境変数の誤設定で、言語のメニューも locales も黙って本番へ入るのを防ぐ。QA の env の守りと同じ形）。EAS の Build でない時は止めない
  * 文の中身の検査は `permission-strings.test.mjs`。実機の表示・設定アプリの言語の一覧・`CFBundleAllowMixedLocalizations` の要否は Build で確かめる（TEST_CHECKLIST #149）。
  */
 import { deepEqual, equal, ok, throws } from 'node:assert/strict';
@@ -290,4 +292,39 @@ test('(W7) 配線の検査（checkLocalesWiring）の壊し方：言語が足り
   delete a.locales;
   ok(checkLocalesWiring({ appJson: a, langs: LANGS, fileExists }).some((p) => /expo\.locales が無い/.test(p)));
   ok(checkLocalesWiring({ appJson: dev, langs: LANGS, fileExists: (rel) => !rel.endsWith('/ko.json') }).some((p) => /参照先のファイルが無い/.test(p)));
+});
+
+test('(W8) 本番相当の profile（production・preview・testflight-proplus-qa）に開発の版の印が入っていたら Build を止める（expo.dev の環境変数の誤設定）。EAS の Build でない時・開発の profile では止めない', () => {
+  const guard = dynamic.assertNoDevelopmentMarkInReleaseProfile;
+  const marks = [
+    { TABIRATE_IOS_LANGUAGE_MENU: '1' },
+    { TABIRATE_APP_VARIANT: 'dev-isolated' },
+    { TABIRATE_IOS_LANGUAGE_MENU: '1', TABIRATE_APP_VARIANT: 'dev-isolated' },
+  ];
+  const neutral = [{}, { TABIRATE_IOS_LANGUAGE_MENU: '0' }, { TABIRATE_IOS_LANGUAGE_MENU: '' }, { TABIRATE_APP_VARIANT: '' }];
+  const base = () => clone(APP.expo);
+  for (const name of RELEASE_PROFILES) {
+    for (const m of marks) {
+      throws(() => guard({ EAS_BUILD_PROFILE: name, ...m }), /開発の版の印/, `${name} ${JSON.stringify(m)}`);
+      // 実際の設定の関数が、この守りを process.env で呼ぶ（守りだけ別にあって使われていない、を防ぐ）
+      throws(() => withEnv({ ...buildEnv(name), ...m }, () => dynamic({ config: base() })), /開発の版の印/, `設定の関数 ${name} ${JSON.stringify(m)}`);
+    }
+    for (const n of neutral) guard({ EAS_BUILD_PROFILE: name, ...n });
+    // eas.json のそのままの env（開発の印が無い）は止めない
+    guard(buildEnv(name));
+  }
+  // 開発の profile は、開発の印があるのが正しい（eas.json のそのままの env も通る）
+  for (const name of DEV_PROFILES) {
+    for (const m of marks) guard({ EAS_BUILD_PROFILE: name, ...m });
+    guard(buildEnv(name));
+  }
+  // EAS の Build でない（EAS_BUILD_PROFILE が無い・空。手元の expo start・prebuild）時は、今のまま止めない
+  for (const m of marks) {
+    guard({ ...m });
+    guard({ EAS_BUILD_PROFILE: '', ...m });
+  }
+  const local = withEnv({ TABIRATE_IOS_LANGUAGE_MENU: '1' }, () => dynamic({ config: base() }));
+  deepEqual(local.locales, EXPECTED_LOCALES, '手元で開発の印があれば、今までどおり開発の版として13言語');
+  // Expo 自身の読み取りでも、本番の profile に開発の印があれば止まる
+  throws(() => expoResolved({ ...buildEnv('production'), TABIRATE_IOS_LANGUAGE_MENU: '1' }), /開発の版の印/);
 });

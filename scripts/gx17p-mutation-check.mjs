@@ -207,7 +207,7 @@ const EAS = 'eas.json';
 const ADD_LOCALES_LINE = 'if (shouldAddPermissionLocales({ env: process.env, showMultilingualUi: MULTILINGUAL_UI_FLAG })) out = withPermissionLocales(out);';
 const LOCALE_PATH_LINE = 'locales[lang] = `./locales/ios/${lang}.json`;';
 // 配線（権限の文の locales。H-X41・2026-12-06）：app.json には書かず、app.config.js が「多言語の公開フラグが真」か「開発の版の環境」の時だけ足す。
-// 止めるのは src/i18n/permission-strings-wiring.test.mjs（W1〜W7）。W-06 は言語のメニューの印だけが開発の版の印になる profile（development）、W-07 は開発専用アプリの印だけの env で止まる
+// 止めるのは src/i18n/permission-strings-wiring.test.mjs（W1〜W8）。W-06 は言語のメニューの印だけが開発の版の印になる profile（development）、W-07 は開発専用アプリの印だけの env で止まる
 const WIRING = [
   // 足す条件
   { id: 'W-01 配線：条件を外して本番でも足す', op: 'edit', file: CONFIG, find: ADD_LOCALES_LINE, replace: 'if (true) out = withPermissionLocales(out);' },
@@ -241,6 +241,16 @@ const WIRING = [
   // 文のファイルの形（Expo の読み取りで Android に漏れる・iOS に出ない）
   { id: 'W-26 配線：ko の文のファイルの最上位に ios の外のキー（Android へ漏れる）', op: 'edit', file: L('ko'), find: '{\n  "ios": {', replace: '{\n  "NSCameraUsageDescription": "x",\n  "ios": {' },
   { id: 'W-27 配線：ja の文のファイルの ios を android に変える（iOS に何も出ない）', op: 'edit', file: L('ja'), find: '"ios": {', replace: '"android": {' },
+  // 本番相当の profile に開発の版の印が入ったら Build を止める守り（expo.dev の環境変数の誤設定。W8）
+  { id: 'W-28 配線：開発の印の守りを設定の関数が呼ばない', op: 'edit', file: CONFIG, find: 'assertNoDevelopmentMarkInReleaseProfile(process.env);', replace: '' },
+  { id: 'W-29 配線：開発の印の守りが何も止めない', op: 'edit', file: CONFIG, find: 'if (isDevelopmentBuild(env)) {', replace: 'if (false) {' },
+  { id: 'W-30 配線：開発の印の守りの対象から testflight-proplus-qa を外す', op: 'edit', file: CONFIG, find: "const RELEASE_PROFILES = ['production', 'preview', QA_PROFILE];", replace: "const RELEASE_PROFILES = ['production', 'preview'];" },
+  { id: 'W-31 配線：開発の印の守りの対象から preview を外す', op: 'edit', file: CONFIG, find: "const RELEASE_PROFILES = ['production', 'preview', QA_PROFILE];", replace: "const RELEASE_PROFILES = ['production', QA_PROFILE];" },
+  { id: 'W-32 配線：開発の印の守りの対象から production を外す', op: 'edit', file: CONFIG, find: "const RELEASE_PROFILES = ['production', 'preview', QA_PROFILE];", replace: "const RELEASE_PROFILES = ['preview', QA_PROFILE];" },
+  { id: 'W-33 配線：開発の印の守りが開発の profile でも止める（対象の絞りを外す）', op: 'edit', file: CONFIG, find: 'if (!RELEASE_PROFILES.includes(profile)) return;', replace: 'if (false) return;' },
+  { id: 'W-34 配線：開発の印の守りが EAS の Build でない時（EAS_BUILD_PROFILE が無い・空）も止める', op: 'edit', file: CONFIG, find: 'if (!RELEASE_PROFILES.includes(profile)) return;', replace: "if (profile !== undefined && profile !== '' && !RELEASE_PROFILES.includes(profile)) return;" },
+  { id: 'W-35 配線：開発の印の守りが言語のメニューの印だけを見る（開発専用アプリの印を見ない）', op: 'edit', file: CONFIG, find: 'if (isDevelopmentBuild(env)) {', replace: "if (env.TABIRATE_IOS_LANGUAGE_MENU === '1') {" },
+  { id: 'W-36 配線：開発の印の守りが開発専用アプリの印だけを見る（言語のメニューの印を見ない）', op: 'edit', file: CONFIG, find: 'if (isDevelopmentBuild(env)) {', replace: "if (env.TABIRATE_APP_VARIANT !== undefined && env.TABIRATE_APP_VARIANT !== '') {" },
 ];
 MUTANTS.push(...WIRING);
 

@@ -20,6 +20,9 @@
  *    - 開発の版の環境（上の 1・2 の印：言語のメニューの印 TABIRATE_IOS_LANGUAGE_MENU=1＝eas.json の development・development-isolated、
  *      または開発専用アプリの印 TABIRATE_APP_VARIANT）：開発の Build で13言語の確認の文を見られる。
  *    本番・preview・Pro+ の検証用の Build は、フラグが偽の間は足さない（今の Build と同じ）。
+ *    expo.dev の環境変数の誤設定などで、本番相当の profile（production・preview・testflight-proplus-qa）に上の開発の印（TABIRATE_IOS_LANGUAGE_MENU=1・
+ *    TABIRATE_APP_VARIANT）が入っていたら、言語のメニューも locales も黙って本番へ入ってしまうので、Build を止める（assertNoDevelopmentMarkInReleaseProfile。
+ *    3 の QA の env の守りと同じ形）。EAS の Build でない時（EAS_BUILD_PROFILE が無い・空。手元の expo start など）は止めない。
  *    実機で確かめる事（`CFBundleAllowMixedLocalizations` は今は足さず、Build で要るかを確かめる）は RELEASE_PREP.md の §9・TEST_CHECKLIST.md の #149。
  */
 const IOS_APP_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it']; // src/i18n/i18n-core.ts の APP_LANGUAGES と同じ並び（src/i18n/gx02-prep.test.mjs が一致を検査）
@@ -76,7 +79,8 @@ const MULTILINGUAL_UI_FLAG = require('./src/config/multilingual-ui-flag.json').S
 
 /**
  * 開発の版の環境か：言語のメニューの印（eas.json の development・development-isolated）か、開発専用アプリの印（development-isolated）がある。
- * 本番・preview・Pro+ の検証用の profile には、どちらの印も無い（src/i18n/gx02-prep.test.mjs・src/config/app-variant.test.mjs が eas.json で固定）。純粋関数。
+ * 本番・preview・Pro+ の検証用の profile には、どちらの印も無い（src/i18n/gx02-prep.test.mjs・src/config/app-variant.test.mjs が eas.json で固定。
+ * expo.dev の環境変数から入った場合は assertNoDevelopmentMarkInReleaseProfile が Build を止める）。純粋関数。
  */
 function isDevelopmentBuild(env) {
   return env.TABIRATE_IOS_LANGUAGE_MENU === '1' || (env.TABIRATE_APP_VARIANT !== undefined && env.TABIRATE_APP_VARIANT !== '');
@@ -121,8 +125,29 @@ function assertQaEnvOnlyInQaProfile(env) {
   }
 }
 
+// 本番相当の profile（開発の印が入ってはいけない）。eas.json の production・preview と、production を引き継ぐ Pro+ の検証用
+const RELEASE_PROFILES = ['production', 'preview', QA_PROFILE];
+
+/**
+ * EAS の Build で、本番相当の profile（RELEASE_PROFILES）に開発の版の印（isDevelopmentBuild）が入っていたら止める。
+ * eas.json の本番相当の profile はこの印を持たないので、印が入るのは expo.dev の環境変数（production・preview の環境）の誤設定など。
+ * 止めないと、言語のメニュー（expo-localization の対応言語）と権限の文の locales が、フラグが偽の本番にも黙って入る。
+ * EAS_BUILD_PROFILE が無い・空・本番相当でない profile（development など）では何もしない。純粋関数（env を引数に取る・試験済み）。
+ */
+function assertNoDevelopmentMarkInReleaseProfile(env) {
+  const profile = env.EAS_BUILD_PROFILE;
+  if (!RELEASE_PROFILES.includes(profile)) return;
+  if (isDevelopmentBuild(env)) {
+    throw new Error(
+      `開発の版の印（TABIRATE_IOS_LANGUAGE_MENU=1 または TABIRATE_APP_VARIANT）が、本番相当の profile「${profile}」の Build に入っている。` +
+        'Build を止める。expo.dev の環境変数からこの2つを外す（値は eas.json の development・development-isolated にだけ置く）（app.config.js）',
+    );
+  }
+}
+
 module.exports = ({ config }) => {
   assertQaEnvOnlyInQaProfile(process.env);
+  assertNoDevelopmentMarkInReleaseProfile(process.env);
   assertNoStaticLocales(config);
   let out = config;
   if (process.env.TABIRATE_IOS_LANGUAGE_MENU === '1') out = withLanguageMenu(out);
@@ -133,6 +158,7 @@ module.exports = ({ config }) => {
   return out;
 };
 module.exports.assertQaEnvOnlyInQaProfile = assertQaEnvOnlyInQaProfile;
+module.exports.assertNoDevelopmentMarkInReleaseProfile = assertNoDevelopmentMarkInReleaseProfile;
 module.exports.isDevelopmentBuild = isDevelopmentBuild;
 module.exports.shouldAddPermissionLocales = shouldAddPermissionLocales;
 module.exports.withPermissionLocales = withPermissionLocales;
