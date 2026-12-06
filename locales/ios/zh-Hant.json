@@ -1,7 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "使用相機掃描價格標籤與菜單，換算成您自己的貨幣並進行翻譯，也可拍攝商品照片。",
-    "NSPhotoLibraryUsageDescription": "使用相簿中的圖片，關聯到購物候選與記錄，並翻譯照片中的文字。",
+    "NSPhotoLibraryUsageDescription": "使用從相簿選取的圖片，新增為記錄的照片或旅行的附件，並翻譯照片中的文字。",
     "NSMicrophoneUsageDescription": "使用麥克風進行語音輸入，以便翻譯您所說的內容。",
     "NSSpeechRecognitionUsageDescription": "使用語音辨識，將您所說的內容轉為文字以便翻譯。",
     "NSLocationWhenInUseUsageDescription": "在購物地圖中使用位置資訊，顯示您目前位置到已儲存地點的距離，並記錄購買地點。",

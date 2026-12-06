@@ -1,7 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Verwendet die Kamera zum Scannen von Preisschildern und Speisekarten, zur Umrechnung der Preise in deine Währung, zum Übersetzen und zum Fotografieren von Produkten.",
-    "NSPhotoLibraryUsageDescription": "Verwendet Bilder aus deiner Fotomediathek, um sie Einkaufskandidaten und Einträgen zuzuordnen und um Text in Fotos zu übersetzen.",
+    "NSPhotoLibraryUsageDescription": "Verwendet Bilder, die du in deiner Fotomediathek auswählst, um sie Einträgen als Foto oder Reisen als Anhang hinzuzufügen und um Text in Fotos zu übersetzen.",
     "NSMicrophoneUsageDescription": "Verwendet das Mikrofon für die Spracheingabe, damit das, was du sagst, übersetzt werden kann.",
     "NSSpeechRecognitionUsageDescription": "Verwendet die Spracherkennung, um das, was du sagst, in Text umzuwandeln und zu übersetzen.",
     "NSLocationWhenInUseUsageDescription": "Verwendet deinen Standort in der Einkaufskarte, um die Entfernung zu gespeicherten Orten anzuzeigen und zu erfassen, wo du gekauft hast.",

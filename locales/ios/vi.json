@@ -1,7 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "Dùng camera để quét nhãn giá và thực đơn, quy đổi giá sang tiền tệ của bạn, dịch văn bản và chụp ảnh sản phẩm.",
-    "NSPhotoLibraryUsageDescription": "Dùng ảnh trong thư viện ảnh để gắn vào danh sách cân nhắc và bản ghi mua hàng, đồng thời dịch văn bản trong ảnh.",
+    "NSPhotoLibraryUsageDescription": "Dùng ảnh bạn chọn trong thư viện ảnh để thêm làm ảnh của bản ghi hoặc tệp đính kèm của chuyến đi, đồng thời dịch văn bản trong ảnh.",
     "NSMicrophoneUsageDescription": "Dùng micrô để nhập bằng giọng nói, giúp dịch những gì bạn nói.",
     "NSSpeechRecognitionUsageDescription": "Dùng nhận dạng giọng nói để chuyển lời bạn nói thành văn bản rồi dịch.",
     "NSLocationWhenInUseUsageDescription": "Dùng vị trí của bạn trong bản đồ mua sắm để hiển thị khoảng cách từ nơi bạn đứng đến các địa điểm đã lưu, và ghi lại nơi bạn đã mua.",

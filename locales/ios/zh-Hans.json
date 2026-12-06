@@ -1,7 +1,7 @@
 {
   "ios": {
     "NSCameraUsageDescription": "使用相机识别价签和菜单，换算成您自己的货币并进行翻译，也用于拍摄商品照片。",
-    "NSPhotoLibraryUsageDescription": "使用相机胶卷中的照片关联购物候选和记录，并翻译照片中的文字。",
+    "NSPhotoLibraryUsageDescription": "使用从相册选取的图片，添加为记录的照片或旅行的附件，并翻译照片中的文字。",
     "NSMicrophoneUsageDescription": "使用麦克风进行语音输入，以便翻译您所说的内容。",
     "NSSpeechRecognitionUsageDescription": "使用语音识别，将您所说的内容转为文字以便翻译。",
     "NSLocationWhenInUseUsageDescription": "在购物地图中使用位置信息，显示您所在位置到已保存地点的距离，并记录购买地点。",
