@@ -251,6 +251,21 @@ export async function getTripHomeCurrency(db: SQLiteDatabase, id: number): Promi
 }
 
 /**
+ * 旅行を明示して保存する流れ（`history-save-flow.ts` の `saveHistoryEntryToTrip`・H-X25 5-B・B5）の **Free 用**の読み直し：
+ * **終了していない（`archived_at IS NULL`）旅行**の今の基準通貨（読み取りだけ。表に無い値は 'JPY'）。
+ * 旅行の行が無い・**終了している**時は null（`checkHomeUnchanged` が 'missing' にして保存を止める）。
+ * Free は終了した旅行へ記録を足せない：読むだけの判定の後〜この読み直しの間に旅行が終了しても、await を増やさずにここで止める。
+ * Pro は終了した旅行へも足せるので `getTripHomeCurrency`（終了した行も読む）のまま。
+ */
+export async function getLiveTripHomeCurrency(db: SQLiteDatabase, id: number): Promise<CurrencyCode | null> {
+  const row = await db.getFirstAsync<{ target_currency: unknown }>(
+    'SELECT target_currency FROM trips WHERE id = ? AND archived_at IS NULL',
+    id,
+  );
+  return row == null ? null : normalizeHomeCurrency(row.target_currency);
+}
+
+/**
  * 保存の直前の読み直し（SF4・設計書 §3-4）：画面が換算に使った基準通貨 `expected` と、今の旅行の行の基準通貨を比べる。
  * 'ok'＝同じ／'changed'＝違う（保存しない）／'missing'＝旅行の行が読めない（保存しない）。読み取りだけ。
  * レート（`manual_rate`・自動の値）が画面の表示の後に変わっていても拒否しない（基準通貨だけを見る）。

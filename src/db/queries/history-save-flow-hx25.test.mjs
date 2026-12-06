@@ -14,10 +14,14 @@
  *   B5-8  created_at・購入日時・時差・名前は保存した瞬間の端末の値（買った日を渡しても変わらない）
  *   B5-9  SQL の発行の順と文：省略した時は HEAD・V8 の文に文字まで同じ・引数の数も同じ。版 7 で出所なし → 今と同じ列。列の確認が失敗しても買った日は書かれる
  *   B5-10 ⑤基準通貨の確認と⑥INSERT の間の await の数（マイクロタスクの段数）とタスクの切れ目が、既存の保存の流れと同じ
- *   B5-11 直列化の印・busy・例外の時の後始末
- *   B5-S1〜S4 静的：store・旅行を書く関数を参照しない／await の並び・依存の形／insertHistory の呼び方／entryDate の文の足し方
+ *   B5-11 直列化の印・busy・例外の時の後始末・再読み込みは印を戻した後
+ *   B5-12 旅行の id が正の安全な整数でなければ DB に触れず reject（'missing'）
+ *   B5-13 Free：判定の後に記録対象の旅行が終了しても（列の確認・件数・基準通貨の読み直しの直前）、'missing' で止まって1行も入らない。Pro は止まらない
+ *   B5-S1〜S4 静的：store・旅行を書く関数を参照しない／await の並び・依存の形・理由・id の確認・再読み込みの位置／insertHistory の呼び方／entryDate の文の足し方
+ *   止めた理由（reason）：'readOnly'（終了した旅行・記録対象でない旅行）・'unreadable'（生きている旅行を読めない＋警告1行）・'limit'（件数の上限）は B5-3・B5-4 が固定する
  *
- * 確かめない範囲：hook・画面（B6）。Free の「読むだけ」の判定が⑤の読み直しより前にあるため、その間に旅行が終了した場合の取り直しはしない（流れの限界。設計の注釈）。
+ * 確かめない範囲：hook・画面（B6）。Free の「読むだけ」の判定の後〜⑤の間に旅行が終了した場合は、⑤が終了していない行だけを読んで 'missing' で止める（B5-13）。
+ * 止められない限界（D1）：終了せずに記録対象が別の旅行へ入れ替わる場合（⑤は見ない）。⑤の読み取りの後〜INSERT は await が無く割り込めない（B5-10）。
  */
 import { deepEqual, equal, ok, rejects, throws } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -93,18 +97,18 @@ function record(db) {
  * 型には無い欄だが、実行時に渡されても呼ばれないことを見る
  */
 function makeDeps(db, { isPro, events = [] }) {
-  return {
-    deps: {
-      db,
-      isPro,
-      canSave: (count) => canSaveEntry(isPro, count),
-      saving: { current: false },
-      reloadAfterWrite: async () => { events.push(['reload']); },
-      setActiveTrip: (trip) => events.push(['setActiveTrip', trip.id]),
-      onHomeChanged: () => events.push(['onHomeChanged']),
-    },
-    events,
+  const reloadFlags = [];
+  const deps = {
+    db,
+    isPro,
+    canSave: (count) => canSaveEntry(isPro, count),
+    saving: { current: false },
+    // 再読み込みが呼ばれた時の直列化の印（印を戻した後なら false）を残す
+    reloadAfterWrite: async () => { events.push(['reload']); reloadFlags.push(deps.saving.current); },
+    setActiveTrip: (trip) => events.push(['setActiveTrip', trip.id]),
+    onHomeChanged: () => events.push(['onHomeChanged']),
   };
+  return { deps, events, reloadFlags };
 }
 const trip = (id, home = 'JPY') => ({ id, target_currency: home });
 const input = (over = {}) => ({
@@ -195,7 +199,7 @@ test('B5-3 Free × 終了した旅行 → { blocked: true }・行0・件数も�
       if (shape === 'recording-is-other') await T.archiveTrip(w.db, w.live);
       const log = record(w.db);
       const { deps, events } = makeDeps(w.db, { isPro: false });
-      deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.ended), input()), { blocked: true }, `${shape} v8=${v8}`);
+      deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.ended), input()), { blocked: true, reason: 'readOnly' }, `${shape} v8=${v8}`);
       equal((await rows(w.db)).length, 0);
       equal(insertsOf(log).length, 0);
       equal(log.filter((e) => /COUNT/i.test(e.sql)).length, 0, '件数を数える前に止まる');
@@ -209,16 +213,33 @@ test('B5-3 Free は、生きていても記録対象でない旅行（Pro から
   for (const v8 of [false, true]) {
     const w = await newWorld(v8);
     const { deps } = makeDeps(w.db, { isPro: false });
-    deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.other), input()), { blocked: true });
-    if (v8) deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.autoLive), input()), { blocked: true });
+    deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.other), input()), { blocked: true, reason: 'readOnly' });
+    if (v8) deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.autoLive), input()), { blocked: true, reason: 'readOnly' });
     equal((await rows(w.db)).length, 0);
     deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.live), input()), { blocked: false });
     equal((await rows(w.db)).length, 1);
   }
 });
 
-test('B5-3 Free：生きている旅行を読めなければ blocked（許す向きに倒さない）。Pro は生きている旅行を読まないので、同じ失敗でも止まらない', async () => {
+const UNREADABLE_WARN = '[saveHistoryEntryToTrip: live trips read failed]';
+
+/** console.warn の呼び出し（引数のすべて）を残して fn を実行する */
+async function withWarnSpy(fn) {
+  const warns = [];
+  const real = console.warn;
+  console.warn = (...args) => { warns.push(args); };
+  try {
+    await fn(warns);
+  } finally {
+    console.warn = real;
+  }
+  return warns;
+}
+
+test('B5-3 Free：生きている旅行を読めなければ blocked（reason は unreadable・許す向きに倒さない）。警告は1回につき1行で、値・例外を出さない。Pro は生きている旅行を読まないので、同じ失敗でも止まらない・警告もない', async () => {
+  await withWarnSpy(async (warns) => {
   for (const mode of ['reject', 'sync']) {
+    warns.length = 0;
     const w = await newWorld(true);
     const failLive = () => {
       const orig = w.db.getAllAsync.bind(w.db);
@@ -232,8 +253,10 @@ test('B5-3 Free：生きている旅行を読めなければ blocked（許す向
     };
     failLive();
     const free = makeDeps(w.db, { isPro: false });
-    deepEqual(await FLOW.saveHistoryEntryToTrip(free.deps, trip(w.ended), input()), { blocked: true }, `${mode}：終了した旅行`);
-    deepEqual(await FLOW.saveHistoryEntryToTrip(free.deps, trip(w.live), input()), { blocked: true }, `${mode}：記録対象の旅行でも、読めなければ止める`);
+    deepEqual(await FLOW.saveHistoryEntryToTrip(free.deps, trip(w.ended), input()), { blocked: true, reason: 'unreadable' }, `${mode}：終了した旅行`);
+    deepEqual(await FLOW.saveHistoryEntryToTrip(free.deps, trip(w.live), input()), { blocked: true, reason: 'unreadable' }, `${mode}：記録対象の旅行でも、読めなければ止める`);
+    deepEqual(warns, [[UNREADABLE_WARN], [UNREADABLE_WARN]], `${mode}：警告は止めた1回につき1行（引数は文字列1つだけ＝値も例外も出さない）`);
+    ok(!/\d/.test(warns[0][0]), '警告に旅行の id などの値が入らない');
     equal((await rows(w.db)).length, 0);
     equal(free.deps.saving.current, false);
     deepEqual(free.events, []);
@@ -241,7 +264,28 @@ test('B5-3 Free：生きている旅行を読めなければ blocked（許す向
     const pro = makeDeps(w.db, { isPro: true });
     deepEqual(await FLOW.saveHistoryEntryToTrip(pro.deps, trip(w.ended), input()), { blocked: false });
     equal(log.filter((e) => /archived_at IS NULL/.test(e.sql)).length, 0, 'Pro は生きている旅行を読まない');
+    equal(warns.length, 2, 'Pro は警告を出さない');
     equal((await rows(w.db)).length, 1);
+  }
+  });
+});
+
+test('B5-3 止めた理由は3つ：readOnly（終了した旅行）・unreadable（生きている旅行を読めない）・limit（件数の上限）。保存できた時と busy には reason が付かず、警告は unreadable の時だけ', async () => {
+  for (const v8 of [false, true]) {
+    const warns = await withWarnSpy(async () => {
+      const w = await newWorld(v8);
+      const { deps } = makeDeps(w.db, { isPro: false });
+      deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.ended), input()), { blocked: true, reason: 'readOnly' });
+      for (let i = 0; i < FREE_LIMITS.saves; i++) deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.live), input()), { blocked: false });
+      deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.live), input()), { blocked: true, reason: 'limit' });
+      deps.saving.current = true;
+      deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.live), input()), { blocked: false, busy: true });
+      deps.saving.current = false;
+      const orig = w.db.getAllAsync.bind(w.db);
+      w.db.getAllAsync = (sql, ...r) => (/FROM trips WHERE archived_at IS NULL/.test(String(sql)) ? Promise.reject(new Error('disk I/O error')) : orig(sql, ...r));
+      deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.live), input()), { blocked: true, reason: 'unreadable' });
+    });
+    deepEqual(warns, [[UNREADABLE_WARN]], `v8=${v8}：警告は unreadable の1回だけ`);
   }
 });
 
@@ -255,7 +299,7 @@ test('B5-4 Free × 記録中の旅行：10件目までは保存でき、11件目
     equal((await rows(w.db)).length, FREE_LIMITS.saves);
     events.length = 0;
     const log = record(w.db);
-    deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.live), input()), { blocked: true });
+    deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.live), input()), { blocked: true, reason: 'limit' });
     equal((await rows(w.db)).length, FREE_LIMITS.saves);
     equal(insertsOf(log).length, 0);
     ok(log.some((e) => /COUNT/i.test(e.sql)), '上限は件数を数えて止める');
@@ -264,7 +308,7 @@ test('B5-4 Free × 記録中の旅行：10件目までは保存でき、11件目
     // 終了した旅行の記録は、記録対象の旅行の件数に数えない（Pro で足した記録がある場合）
     const pro = makeDeps(w.db, { isPro: true });
     for (let i = 0; i < FREE_LIMITS.saves + 3; i++) await FLOW.saveHistoryEntryToTrip(pro.deps, trip(w.ended), input());
-    deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.live), input()), { blocked: true }, '記録対象の旅行は10件のまま');
+    deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.live), input()), { blocked: true, reason: 'limit' }, '記録対象の旅行は10件のまま');
     equal((await rows(w.db)).filter((r) => r.trip_id === w.live).length, FREE_LIMITS.saves);
   }
 });
@@ -693,6 +737,124 @@ test('B5-11 例外の時（INSERT の SQL の失敗・件数の SQL の失敗・
   equal((await rows(w.db)).length, 1);
 });
 
+test('B5-11 再読み込みは、直列化の印を戻した後に呼ぶ（印が立ったままの間に呼ばない）。再読み込みが投げても書き込みは済んでいて、印は戻っている', async () => {
+  for (const isPro of [true, false]) {
+    const w = await newWorld(true);
+    const { deps, reloadFlags } = makeDeps(w.db, { isPro });
+    await FLOW.saveHistoryEntryToTrip(deps, trip(isPro ? w.ended : w.live), input());
+    deepEqual(reloadFlags, [false], `isPro=${isPro}：再読み込みの時に印が立っている`);
+    deps.reloadAfterWrite = async () => { throw new Error('reload failed'); };
+    await rejects(FLOW.saveHistoryEntryToTrip(deps, trip(isPro ? w.ended : w.live), input()), /reload failed/);
+    equal(deps.saving.current, false);
+    equal((await rows(w.db)).length, 2, '書き込みは済んでいる');
+  }
+});
+
+/* ───────────── B5-12 旅行の id の確認 ───────────── */
+
+test('B5-12 旅行の id が正の安全な整数でなければ、DB に1回も触れず reject（"missing"）。Pro も Free も・記録は増えず・印は戻り・再読み込みしない・旅行の行は変わらない', async () => {
+  const bad = [0, -0, -1, 1.5, NaN, Infinity, -Infinity, 2 ** 53, Number.MAX_SAFE_INTEGER + 2, -(2 ** 53), '1', '', null, undefined, {}, [], [1], true, 1n];
+  for (const v8 of [false, true]) {
+    for (const isPro of [true, false]) {
+      const w = await newWorld(v8);
+      const before = await tripsSnapshot(w.db);
+      const log = record(w.db);
+      const { deps, events } = makeDeps(w.db, { isPro });
+      for (const id of bad) {
+        await rejects(
+          FLOW.saveHistoryEntryToTrip(deps, { id, target_currency: 'JPY' }, input({ provenance: undefined })),
+          (e) => e instanceof TripHomeCurrencyChangedError && e.reason === 'missing',
+          `id=${String(id)} isPro=${isPro} v8=${v8}`,
+        );
+        equal(deps.saving.current, false, `id=${String(id)}：印が戻っていない`);
+      }
+      equal(log.length, 0, 'DB に1回も触れない（旅行の読み直しも Free の判定も流れない）');
+      equal((await rows(w.db)).length, 0);
+      deepEqual(events, []);
+      deepEqual(await tripsSnapshot(w.db), before);
+      // 安全な整数の最大値は id の確認を通る（行が無いので 'missing'。ただし DB は読む）＝確認の境目が正しい
+      await rejects(FLOW.saveHistoryEntryToTrip(deps, { id: Number.MAX_SAFE_INTEGER, target_currency: 'JPY' }, input()), (e) => e instanceof TripHomeCurrencyChangedError && e.reason === 'missing');
+      equal(log.length >= 1, true, '最大の安全な整数は id の確認を通って DB を読む');
+    }
+  }
+});
+
+/* ───────────── B5-13 Free：判定の後に旅行が終了する ───────────── */
+
+/** 旅行を終了にする（`archiveTrip` と同じ列を書く。DB の呼び出しの途中から同期に呼ぶため、生の接続へ流す） */
+const endTripNow = (w, id) => w.db._raw.exec(`UPDATE trips SET archived_at = datetime('now'), is_active = 0 WHERE id = ${id}`);
+
+/** `when(整えた SQL)` が最初に真になる呼び出しの直前に、`fire` を1回だけ実行する（その SQL はそのあと実行される）。戻り値は実行した回数を返す関数 */
+function beforeSql(w, when, fire) {
+  let fired = 0;
+  for (const name of ['getAllAsync', 'getFirstAsync', 'runAsync']) {
+    const orig = w.db[name].bind(w.db);
+    w.db[name] = (sql, ...r) => {
+      if (fired === 0 && when(one(String(sql)))) { fired += 1; fire(); }
+      return orig(sql, ...r);
+    };
+  }
+  return () => fired;
+}
+
+const isPragma = (s) => s.startsWith(PRAGMA);
+const isCount = (s) => /COUNT/i.test(s);
+const isHomeRead = (s) => /^SELECT target_currency FROM trips/.test(s);
+
+test("B5-13 Free：Free の判定の後に記録対象の旅行が終了しても（列の確認・件数・基準通貨の読み直しの直前）、'missing' で止まり1行も入らない。旅行の行は終了のまま・store に触れない", async () => {
+  for (const v8 of [false, true]) {
+    for (const [name, when, prov] of [
+      ['列の確認（PRAGMA）の直前', isPragma, MANUAL],
+      ['件数の読み取りの直前（出所あり）', isCount, MANUAL],
+      ['件数の読み取りの直前（出所なし）', isCount, undefined],
+      ['基準通貨の読み直しの直前（出所あり）', isHomeRead, MANUAL],
+      ['基準通貨の読み直しの直前（出所なし）', isHomeRead, undefined],
+    ]) {
+      const w = await newWorld(v8);
+      const fired = beforeSql(w, when, () => endTripNow(w, w.live));
+      const { deps, events } = makeDeps(w.db, { isPro: false });
+      await rejects(
+        FLOW.saveHistoryEntryToTrip(deps, trip(w.live), input({ provenance: prov })),
+        (e) => e instanceof TripHomeCurrencyChangedError && e.reason === 'missing',
+        `${name} v8=${v8}`,
+      );
+      equal(fired(), 1, `${name}：割り込み（旅行の終了）が実行された＝空振りでない`);
+      equal((await rows(w.db)).length, 0, `${name}：終了した旅行に1行入った（v8=${v8}）`);
+      deepEqual(events, [], 'store にも再読み込みにも触れない');
+      equal(deps.saving.current, false);
+      const t = (await tripsSnapshot(w.db)).find((r) => r.id === w.live);
+      ok(t.archived_at !== null && t.is_active === 0, '旅行は終了のまま（この流れが終了を解いていない）');
+    }
+  }
+});
+
+test('B5-13 対照：Pro は、同じ窓で旅行が終了しても止まらず終了した旅行へ足せる（Pro は終了した旅行へ足してよい）。終了が判定より前なら Free は readOnly で止まる（窓の外の既存の道）', async () => {
+  for (const v8 of [false, true]) {
+    for (const [name, when, prov] of [
+      ['PRAGMA', isPragma, MANUAL],
+      ['件数', isCount, MANUAL],
+      ['基準通貨', isHomeRead, undefined],
+    ]) {
+      const w = await newWorld(v8);
+      const fired = beforeSql(w, when, () => endTripNow(w, w.live));
+      const { deps, events } = makeDeps(w.db, { isPro: true });
+      deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.live), input({ provenance: prov })), { blocked: false }, `Pro ${name} v8=${v8}`);
+      equal(fired(), 1);
+      const all = await rows(w.db);
+      equal(all.length, 1);
+      equal(all[0].trip_id, w.live);
+      deepEqual(events, [['reload']]);
+    }
+    // 終了が Free の判定（生きている旅行の読み取り）より前：窓の外。既存の道（readOnly）で止まる。割り込みの仕掛けが効いていることの対照
+    const w = await newWorld(v8);
+    const fired = beforeSql(w, (s) => /^SELECT \* FROM trips WHERE id = \?/.test(s), () => endTripNow(w, w.live));
+    const { deps } = makeDeps(w.db, { isPro: false });
+    deepEqual(await FLOW.saveHistoryEntryToTrip(deps, trip(w.live), input()), { blocked: true, reason: 'readOnly' });
+    equal(fired(), 1);
+    equal((await rows(w.db)).length, 0);
+  }
+});
+
 /* ───────────── 静的 ───────────── */
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -722,14 +884,14 @@ test('B5-S1（静的）新しい入口は、使用中の旅行の store・旅行
   // 依存の型：この5つだけ（store の setter を足さない）
   const deps = flowSf.statements.find((s) => ts.isInterfaceDeclaration(s) && s.name.text === 'HistorySaveToTripDeps');
   deepEqual(deps.members.map((m) => m.name.getText(flowSf)), ['db', 'isPro', 'canSave', 'saving', 'reloadAfterWrite']);
-  // ファイル全体の import：store・react・zustand・為替・旅行の書き込み関数を持たない。旅行の import は読むだけの3関数と型
+  // ファイル全体の import：store・react・zustand・為替・旅行の書き込み関数を持たない。旅行の import は読むだけの4関数と型
   const imports = flowSf.statements.filter(ts.isImportDeclaration);
   for (const imp of imports) {
     const from = imp.moduleSpecifier.text;
     ok(!/zustand|^react|stores\/|use-fx|fx-|trip-auto-rate|trip-write-flow|use-trips/.test(from), `import ${from}`);
   }
   const tripsImport = imports.find((i) => i.moduleSpecifier.text === '@/db/queries/trips');
-  deepEqual(tripsImport.importClause.namedBindings.elements.map((e) => e.name.text).sort(), ['TripRow', 'getActiveTrips', 'getTripById', 'getTripHomeCurrency']);
+  deepEqual(tripsImport.importClause.namedBindings.elements.map((e) => e.name.text).sort(), ['TripRow', 'getActiveTrips', 'getLiveTripHomeCurrency', 'getTripById', 'getTripHomeCurrency']);
   const flowFile = read('./history-save-flow.ts');
   // 旅行の行を書く SQL がこのファイルに無い（SQL を直接持たない）
   ok(!/\b(UPDATE|DELETE\s+FROM|INSERT\s+INTO)\b/.test(flowFile.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')), 'このファイルは SQL を直接持たない');
@@ -749,16 +911,19 @@ test('B5-S2（静的）新しい入口の組み立て：await の並び・catch 
   };
   visit(toTrip.body);
   deepEqual(awaits, ['getTripById', 'getActiveTrips', 'hasHistoryV8Columns', 'runSaveEntryFlow', 'deps.reloadAfterWrite']);
-  deepEqual(catches, ['catch { return { blocked: true }; }'], 'catch は生きている旅行の読み取りの失敗を blocked にする1つだけ');
+  deepEqual(catches, ["catch { console.warn('[saveHistoryEntryToTrip: live trips read failed]'); return { blocked: true, reason: 'unreadable' }; }"], 'catch は生きている旅行の読み取りの失敗を blocked（unreadable）にする1つだけ。警告は値も例外も出さない固定の1行');
   const text = printed(toTrip.body);
   // 順：読み直し → 読むだけの判定 → 列の確認 → 流れ → 再読み込み
-  const order = ['await getTripById(db, tripId)', 'await getActiveTrips(db)', 'isTripReadOnly(deps.isPro, tripId, recordingTripId)', 'await hasHistoryV8Columns(db)', 'runSaveEntryFlow(', 'await deps.reloadAfterWrite()'].map((s) => text.indexOf(s));
+  const order = ['Number.isSafeInteger(tripId)', 'await getTripById(db, tripId)', 'await getActiveTrips(db)', 'isTripReadOnly(deps.isPro, tripId, recordingTripId)', 'await hasHistoryV8Columns(db)', 'runSaveEntryFlow(', 'await deps.reloadAfterWrite()'].map((s) => text.indexOf(s));
   ok(order.every((i) => i >= 0), `順の目印が見つからない ${order}`);
-  deepEqual([...order].sort((a, b) => a - b), order, '読み直し → 判定 → 列の確認 → 流れ → 再読み込みの順');
+  deepEqual([...order].sort((a, b) => a - b), order, 'id の確認 → 読み直し → 判定 → 列の確認 → 流れ → 再読み込みの順');
+  ok(text.includes("if (!(Number.isSafeInteger(tripId) && tripId > 0)) throw new TripHomeCurrencyChangedError('missing');"));
+  ok(text.includes('deps.saving.current = true;'));
   ok(text.includes("if ((await getTripById(db, tripId)) == null) throw new TripHomeCurrencyChangedError('missing');"));
   ok(text.includes('if (!deps.isPro) {'));
   ok(text.includes('recordingTripId = resolveRecordingTripId(await getActiveTrips(db));'));
-  ok(text.includes('if (isTripReadOnly(deps.isPro, tripId, recordingTripId)) return { blocked: true };'));
+  ok(text.includes("if (isTripReadOnly(deps.isPro, tripId, recordingTripId)) return { blocked: true, reason: 'readOnly' };"));
+  ok(text.includes("if (result.blocked) return { blocked: true, reason: 'limit' };"));
   ok(text.includes('const v8Columns = input.provenance === undefined ? undefined : await hasHistoryV8Columns(db);'));
   ok(text.includes('} finally { deps.saving.current = false; }'));
   ok(text.includes("if (deps.saving.current) return { blocked: false, busy: true };"));
@@ -775,10 +940,18 @@ test('B5-S2（静的）新しい入口の組み立て：await の並び・catch 
   for (const p of depsArg.properties) {
     ok(!/\basync\b|\bawait\b/.test(printed(p)), `${p.name.getText(flowSf)} に async・await`);
   }
-  equal(printed(depsArg.properties.find((p) => p.name.getText(flowSf) === 'readTripHome')), 'readTripHome: () => getTripHomeCurrency(db, tripId)');
+  equal(printed(depsArg.properties.find((p) => p.name.getText(flowSf) === 'readTripHome')), 'readTripHome: deps.isPro ? () => getTripHomeCurrency(db, tripId) : () => getLiveTripHomeCurrency(db, tripId)');
   equal(printed(depsArg.properties.find((p) => p.name.getText(flowSf) === 'canSave')), 'canSave: deps.canSave');
   equal(printed(depsArg.properties.find((p) => p.name.getText(flowSf) === 'countForTrip')), 'countForTrip: () => getHistoryCountForTrip(db, tripId)');
   equal(printed(optsArg), "{ expectedHome: input.expectedHome, activeTripHome: trip.target_currency, whenTripMissing: 'reject' }");
+  // 再読み込みは try ... finally（印を戻す）の後ろの文。try の中に置かない
+  const stmts = toTrip.body.statements;
+  const tryIdx = stmts.findIndex((s) => ts.isTryStatement(s));
+  ok(tryIdx >= 0);
+  const reloadIdx = stmts.findIndex((s) => printed(s) === 'await deps.reloadAfterWrite();');
+  ok(reloadIdx > tryIdx, '再読み込みは try ... finally の後ろ');
+  ok(!printed(stmts[tryIdx]).includes('reloadAfterWrite'), '再読み込みは try の中に無い');
+  equal(printed(stmts.at(-1)), 'return { blocked: false };');
 });
 
 test('B5-S3（静的）insertHistory の呼び方：新しい入口は 9 個の引数で、最後が input.entryDate・旅行は引数の trip.id（読み直した行の値・使用中の旅行ではない）。既存の入口の呼び方は 8 個のまま', () => {

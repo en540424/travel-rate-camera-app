@@ -15,7 +15,7 @@
  * - 範囲：tsc・lint は流さない（**型は確かめない**。変異は「その行・規則だけを壊す」書き方で、型が合わない物がある）。hook・画面（B6）は無いので見ない。
  * - **等価で入れなかった物**：
  *   ①`getActiveTrips` の並びを `resolveRecordingTripId` の前に自前で並べ替える：`getActiveTrips` の SQL の並びと `sortLiveTrips` の並びが同じで、結果が同じ。
- *   ②`entryDate` の形の検査を `insertHistory` から外して流れの先頭へ移す：投げる場所が変わるだけで、書かれない結果は同じ（検査の位置は B5-S4 が静的に固定する）。
+ *   ②`entryDate` の形の検査を `insertHistory` から外して流れの先頭へ移す：結果の形は変わるが書かれない（形の悪い日 × Free の終了した旅行は今は blocked〈readOnly〉、先頭へ動かすと throw）。どちらも1行も書かれないので、書き込みの有無を見る試験では区別できない（検査の位置は B5-S4 が静的に固定する）。
  *   ③`deps.isPro` が真の時の `recordingTripId` を `null` 以外にする：Pro は `isTripReadOnly` が常に偽で、第3引数を見ない。
  *   ④旅行の読み直しの結果の `trip.target_currency` を読み直した行の値で置く変異は #10 に入れた（置くと確認が常に通る）。読み直した行を別の目的で使う書き方はこの関数に無い。
  * - 規則を変えたら、この一覧と試験の不変条件を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
@@ -46,7 +46,7 @@ const EDC = 'src/db/queries/history-entry-date-core.ts';
 const SCOPE = 'export async function saveHistoryEntryToTrip(';
 const J = (...lines) => lines.join('\n');
 
-const JUDGE = '    if (isTripReadOnly(deps.isPro, tripId, recordingTripId)) return { blocked: true };\n';
+const JUDGE = "    if (isTripReadOnly(deps.isPro, tripId, recordingTripId)) return { blocked: true, reason: 'readOnly' };\n";
 const PREREAD = "    if ((await getTripById(db, tripId)) == null) throw new TripHomeCurrencyChangedError('missing');\n";
 const LIVE_READ = '        recordingTripId = resolveRecordingTripId(await getActiveTrips(db));';
 const COLS = '    const v8Columns = input.provenance === undefined ? undefined : await hasHistoryV8Columns(db);\n';
@@ -59,6 +59,15 @@ const V8_VALUES = 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
 const V7_VALUES = 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, dated),';
 const SHAPE = 'const ENTRY_DATE_SHAPE = /^(\\d{4})-(\\d{2})-(\\d{2})$/;';
 const LEAP = '(year % 4 === 0 && year % 100 !== 0) || year % 400 === 0';
+const CATCH = "      } catch {\n        // 許す向きに倒さない。値・旅行の情報は出さない（原因の例外も出さない）\n        console.warn('[saveHistoryEntryToTrip: live trips read failed]');\n        return { blocked: true, reason: 'unreadable' };\n      }";
+const WARN_LINE = "        console.warn('[saveHistoryEntryToTrip: live trips read failed]');\n";
+const LIMIT = "    if (result.blocked) return { blocked: true, reason: 'limit' };\n";
+const RELOAD_TAIL = LIMIT + '  } finally {\n    deps.saving.current = false;\n  }\n  await deps.reloadAfterWrite();\n  return { blocked: false };\n}';
+const GUARD = "    if (!(Number.isSafeInteger(tripId) && tripId > 0)) throw new TripHomeCurrencyChangedError('missing');\n";
+const HOME_READ = '        readTripHome: deps.isPro ? () => getTripHomeCurrency(db, tripId) : () => getLiveTripHomeCurrency(db, tripId),';
+const TRIPS = 'src/db/queries/trips.ts';
+const LIVE_SQL = "'SELECT target_currency FROM trips WHERE id = ? AND archived_at IS NULL',";
+const SHAPE_RE = String.raw`const INSERT_SHAPE = /^(INSERT INTO \w+ \([^()]*)(\)\s*VALUES \()([^()]*)\)$/;`;
 
 /**
  * [番号の見出し, ファイル, [[from, to, 目印?], …], { by: [止めるはずの試験の題の先頭…] }]
@@ -68,18 +77,18 @@ const M = [
   ['B5-01 Free の読むだけの判定を外す（終了した旅行へ Free が足せる）', FLOW, [[JUDGE, '', SCOPE]], { by: ['B5-3', 'B5-S2'] }],
   ['B5-02 isPro を反転して判定へ渡す（Pro が止まり Free が通る）', FLOW, [['isTripReadOnly(deps.isPro, tripId, recordingTripId)) return', 'isTripReadOnly(!deps.isPro, tripId, recordingTripId)) return', SCOPE]], { by: ['B5-1', 'B5-3'] }],
   ['B5-03 生きている旅行を読む条件を反転する（Free が記録対象を知らずに判定され、Pro が余計な読み取りをする）', FLOW, [['    if (!deps.isPro) {', '    if (deps.isPro) {', SCOPE]], { by: ['B5-3', 'B5-4'] }],
-  ['B5-04 生きている旅行を読めなかった時に、その旅行を記録対象として許す（許す向きに倒す）', FLOW, [['      } catch {\n        return { blocked: true };\n      }', '      } catch {\n        recordingTripId = tripId;\n      }', SCOPE]], { by: ['B5-3', 'B5-S2'] }],
-  ['B5-05 生きている旅行を読めなかった時に blocked でなく投げる', FLOW, [['      } catch {\n        return { blocked: true };\n      }', '      } catch (e) {\n        throw e;\n      }', SCOPE]], { by: ['B5-3', 'B5-S2'] }],
+  ['B5-04 生きている旅行を読めなかった時に、その旅行を記録対象として許す（許す向きに倒す）', FLOW, [[CATCH, '      } catch {\n        recordingTripId = tripId;\n      }', SCOPE]], { by: ['B5-3', 'B5-S2'] }],
+  ['B5-05 生きている旅行を読めなかった時に blocked でなく投げる', FLOW, [[CATCH, '      } catch (e) {\n        throw e;\n      }', SCOPE]], { by: ['B5-3', 'B5-S2'] }],
   ['B5-06 記録対象を引数の旅行そのものにする（どの旅行も記録対象に見える）', FLOW, [[LIVE_READ, '        recordingTripId = tripId;', SCOPE]], { by: ['B5-3'] }],
   ['B5-07 記録対象を「生きている旅行のどれか」にする（記録対象でない生きている旅行へも足せる）', FLOW, [[LIVE_READ, '        recordingTripId = (await getActiveTrips(db)).some((t) => t.id === tripId) ? tripId : null;', SCOPE]], { by: ['B5-3'] }],
-  ['B5-08 記録対象が無い時（生きている旅行が0件）の Free を許す（判定を「記録対象があり、かつ違う旅行」だけにする）', FLOW, [[JUDGE, '    if (recordingTripId !== null && tripId !== recordingTripId) return { blocked: true };\n', SCOPE]], { by: ['B5-3'] }],
+  ['B5-08 記録対象が無い時（生きている旅行が0件）の Free を許す（判定を「記録対象があり、かつ違う旅行」だけにする）', FLOW, [[JUDGE, "    if (recordingTripId !== null && tripId !== recordingTripId) return { blocked: true, reason: 'readOnly' };\n", SCOPE]], { by: ['B5-3'] }],
 
   // ── 使用中の旅行を選ばない・基準通貨（⑤） ──
   ['B5-09 基準通貨が食い違った時に、store の setter を呼ぶ処理を渡す（旅行を勝手に選ぶ）', FLOW, [['        canSave: deps.canSave,\n', '        canSave: deps.canSave,\n        onHomeChanged: async () => { const fresh = await getTripById(db, tripId); if (fresh) (deps as unknown as { setActiveTrip: (t: unknown) => void }).setActiveTrip(fresh); },\n', SCOPE]], { by: ['B5-5', 'B5-S1', 'B5-S2'] }],
   ['B5-10 基準通貨の既定を、読み直した行の値にする（確認が常に通る）', FLOW, [['activeTripHome: trip.target_currency', 'activeTripHome: (await getTripHomeCurrency(db, tripId)) ?? trip.target_currency', SCOPE]], { by: ['B5-5', 'B5-S2'] }],
   ['B5-11 画面が換算に使った基準通貨（expectedHome）を無視する', FLOW, [['{ expectedHome: input.expectedHome, activeTripHome: trip.target_currency,', '{ expectedHome: undefined, activeTripHome: trip.target_currency,', SCOPE]], { by: ['B5-5', 'B5-S2'] }],
   ['B5-12 旅行の行が読めない時を許す（whenTripMissing を allow にする）', FLOW, [["whenTripMissing: 'reject' }", "whenTripMissing: 'allow' }", SCOPE]], { by: ['B5-6', 'B5-S2'] }],
-  ['B5-13 基準通貨の読み直しを別の旅行の行で行う', FLOW, [['        readTripHome: () => getTripHomeCurrency(db, tripId),', '        readTripHome: () => getTripHomeCurrency(db, tripId + 1),', SCOPE]], { by: ['B5-1', 'B5-S2'] }],
+  ['B5-13 基準通貨の読み直しを別の旅行の行で行う（Pro の読み直し）', FLOW, [[HOME_READ, '        readTripHome: deps.isPro ? () => getTripHomeCurrency(db, tripId + 1) : () => getLiveTripHomeCurrency(db, tripId),', SCOPE]], { by: ['B5-1', 'B5-S2'] }],
 
   // ── 旅行の読み直し（①）と順 ──
   ['B5-14 旅行の読み直しを外す（消えた旅行の Free は blocked になり、reject にならない）', FLOW, [[PREREAD, '', SCOPE]], { by: ['B5-6', 'B5-S2'] }],
@@ -96,7 +105,7 @@ const M = [
   ['B5-20 件数を数えない（常に 0 件）', FLOW, [['        countForTrip: () => getHistoryCountForTrip(db, tripId),\n', '        countForTrip: () => 0,\n', SCOPE]], { by: ['B5-4', 'B5-S2'] }],
   ['B5-21 記録を旅行に紐づけずに書く（trip_id が NULL）', FLOW, [['              trip_id: tripId,\n', '              trip_id: null as unknown as number,\n', SCOPE]], { by: ['B5-1', 'B5-S3'] }],
   ['B5-22 買った日を insertHistory へ渡さない', FLOW, [['            v8Columns,\n            input.entryDate,\n', '            v8Columns,\n', SCOPE]], { by: ['B5-7', 'B5-S3'] }],
-  ['B5-23 上限で止めた時に blocked を返さない', FLOW, [['    if (result.blocked) return { blocked: true };\n  } finally {', '    if (result.blocked) return { blocked: false };\n  } finally {', SCOPE]], { by: ['B5-4'] }],
+  ['B5-23 上限で止めた時に blocked を返さない', FLOW, [[LIMIT, '    if (result.blocked) return { blocked: false };\n', SCOPE]], { by: ['B5-4'] }],
   ['B5-24 保存の後の再読み込みをしない', FLOW, [['  await deps.reloadAfterWrite();\n  return { blocked: false };\n}', '  return { blocked: false };\n}', SCOPE]], { by: ['B5-1', 'B5-S2'] }],
   ['B5-25 直列化の印を戻さない', FLOW, [['  } finally {\n    deps.saving.current = false;\n  }', '  } finally {\n  }', SCOPE]], { by: ['B5-11', 'B5-S2'] }],
   ['B5-26 実行中の呼び出しを busy にしない（印を見ない）', FLOW, [['  if (deps.saving.current) return { blocked: false, busy: true };\n', '', SCOPE]], { by: ['B5-11', 'B5-S2'] }],
@@ -133,6 +142,47 @@ const M = [
   ['B5-51 値の並びへ ? を足さない', EDC, [['${m[3]}, ?)`;', '${m[3]})`;']], { by: ['B5-7', 'B5-9'] }],
   ['B5-52 形の違う文でも黙って返す（列を足さない）', EDC, [["  if (m === null) throw new Error('entry_date: unexpected INSERT statement shape');", '  if (m === null) return sql;']], { by: ['B5-7'] }],
   ['B5-53 買った日の引数を常に空にする', EDC, [['  return entryDate === undefined ? [] : [entryDate];', '  return [];']], { by: ['B5-7', 'B5-9'] }],
+
+  // ── 止めた理由（reason）と警告（小1） ──
+  ['B5-54 readOnly の理由を limit にする', FLOW, [[JUDGE, JUDGE.replace("'readOnly'", "'limit'"), SCOPE]], { by: ['B5-3'] }],
+  ['B5-55 unreadable の理由を readOnly にする', FLOW, [[CATCH, CATCH.replace("'unreadable'", "'readOnly'"), SCOPE]], { by: ['B5-3'] }],
+  ['B5-56 limit の理由を readOnly にする', FLOW, [[LIMIT, LIMIT.replace("'limit'", "'readOnly'"), SCOPE]], { by: ['B5-3', 'B5-4'] }],
+  ['B5-57 上限で止めた時に理由を付けない', FLOW, [[LIMIT, '    if (result.blocked) return { blocked: true };\n', SCOPE]], { by: ['B5-3', 'B5-4'] }],
+  ['B5-58 生きている旅行を読めない時の警告を出さない', FLOW, [[CATCH, CATCH.replace(WARN_LINE, ''), SCOPE]], { by: ['B5-3'] }],
+  ['B5-59 警告に旅行の id を出す', FLOW, [[CATCH, CATCH.replace("failed]');", "failed]', tripId);"), SCOPE]], { by: ['B5-3'] }],
+  ['B5-60 警告に原因の例外を出す', FLOW, [[CATCH, CATCH.replace('} catch {', '} catch (e) {').replace("failed]');", "failed]', e);"), SCOPE]], { by: ['B5-3'] }],
+  ['B5-61 読むだけで止める時にも警告を出す', FLOW, [[JUDGE, "    if (isTripReadOnly(deps.isPro, tripId, recordingTripId)) {\n" + WARN_LINE + "      return { blocked: true, reason: 'readOnly' };\n    }\n", SCOPE]], { by: ['B5-3'] }],
+
+  // ── Free の基準通貨の読み直しは終了していない行だけ（小3） ──
+  ['B5-62 Free の基準通貨の読み直しを、終了した行も読む形に戻す（判定の後に終了した旅行へ入る）', FLOW, [[HOME_READ, '        readTripHome: () => getTripHomeCurrency(db, tripId),', SCOPE]], { by: ['B5-13', 'B5-S2'] }],
+  ['B5-63 Pro の基準通貨の読み直しも終了していない行だけにする（Pro が終了した旅行へ足せない）', FLOW, [[HOME_READ, '        readTripHome: () => getLiveTripHomeCurrency(db, tripId),', SCOPE]], { by: ['B5-1', 'B5-S2'] }],
+  ['B5-64 isPro を反転して基準通貨の読み直しの関数を選ぶ', FLOW, [['        readTripHome: deps.isPro ?', '        readTripHome: !deps.isPro ?', SCOPE]], { by: ['B5-1', 'B5-13'] }],
+  ['B5-65 Free の基準通貨の読み直しを別の旅行の行で行う', FLOW, [[': () => getLiveTripHomeCurrency(db, tripId),', ': () => getLiveTripHomeCurrency(db, tripId + 1),', SCOPE]], { by: ['B5-13', 'B5-S2'] }],
+  ['B5-66 getLiveTripHomeCurrency から終了の条件を外す（trips.ts）', TRIPS, [[LIVE_SQL, "'SELECT target_currency FROM trips WHERE id = ?',"]], { by: ['B5-13'] }],
+  ['B5-67 getLiveTripHomeCurrency の条件を反転する（終了した行だけを読む。trips.ts）', TRIPS, [[LIVE_SQL, "'SELECT target_currency FROM trips WHERE id = ? AND archived_at IS NOT NULL',"]], { by: ['B5-3', 'B5-4', 'B5-13'] }],
+
+  // ── 再読み込みの位置（小4） ──
+  ['B5-68 再読み込みを try の中（印を戻す前）へ動かす', FLOW, [[RELOAD_TAIL, LIMIT + '    await deps.reloadAfterWrite();\n  } finally {\n    deps.saving.current = false;\n  }\n  return { blocked: false };\n}', SCOPE]], { by: ['B5-S2', 'B5-11'] }],
+
+  // ── 一覧に無かった変異（小5） ──
+  ['B5-69 直列化の印を立てない', FLOW, [['  deps.saving.current = true;\n  try {', '  try {', SCOPE]], { by: ['B5-11', 'B5-S2'] }],
+  ['B5-70 旅行の読み直しを別の旅行の id で行う', FLOW, [['(await getTripById(db, tripId)) == null', '(await getTripById(db, tripId + 1)) == null', SCOPE]], { by: ['B5-6', 'B5-S2'] }],
+  ['B5-71 件数を別の旅行で数える', FLOW, [['        countForTrip: () => getHistoryCountForTrip(db, tripId),\n', '        countForTrip: () => getHistoryCountForTrip(db, tripId + 1),\n', SCOPE]], { by: ['B5-4', 'B5-S2'] }],
+  ['B5-72 INSERT の形の検査から文の終わり（$）を外す（後ろに続きのある文が通る）', EDC, [[SHAPE_RE, SHAPE_RE.replace(String.raw`\)$/;`, String.raw`\)/;`)]], { by: ['B5-7'] }],
+  ['B5-73 INSERT の形の検査で、列の並びにかっこを許す', EDC, [[SHAPE_RE, SHAPE_RE.replace(String.raw`\w+ \([^()]*)`, String.raw`\w+ \(.*?)`)]], { by: ['B5-7'] }],
+  ['B5-74 INSERT の形の検査で、値の並びにかっこを許す', EDC, [[SHAPE_RE, SHAPE_RE.replace(String.raw`VALUES \()([^()]*)`, String.raw`VALUES \()(.*)`)]], { by: ['B5-7'] }],
+  ['B5-75 年の下限の検査を外す（0000 年が通る）', EDC, [['if (year < 1 || month < 1 || month > 12) return null;', 'if (month < 1 || month > 12) return null;']], { by: ['B5-7'] }],
+  ['B5-76 月の下限の検査を外す（00 月が通る）', EDC, [['if (year < 1 || month < 1 || month > 12) return null;', 'if (year < 1 || month > 12) return null;']], { by: ['B5-7'] }],
+  ['B5-77 日の下限の検査を外す（00 日が通る）', EDC, [['if (day < 1 || day > last) return null;', 'if (day > last) return null;']], { by: ['B5-7'] }],
+
+  // ── 旅行の id の確認（小6） ──
+  ['B5-78 旅行の id の確認を外す', FLOW, [[GUARD, '', SCOPE]], { by: ['B5-12', 'B5-S2'] }],
+  ['B5-79 旅行の id の確認で 0 を通す（tripId >= 0）', FLOW, [['Number.isSafeInteger(tripId) && tripId > 0', 'Number.isSafeInteger(tripId) && tripId >= 0', SCOPE]], { by: ['B5-12', 'B5-S2'] }],
+  ['B5-80 旅行の id の確認で安全でない巨大な整数を通す（isSafeInteger → isInteger）', FLOW, [['Number.isSafeInteger(tripId) && tripId > 0', 'Number.isInteger(tripId) && tripId > 0', SCOPE]], { by: ['B5-12', 'B5-S2'] }],
+  ['B5-81 旅行の id の確認で負の整数を通す（正の確認を外す）', FLOW, [['if (!(Number.isSafeInteger(tripId) && tripId > 0)) throw', 'if (!Number.isSafeInteger(tripId)) throw', SCOPE]], { by: ['B5-12', 'B5-S2'] }],
+  ['B5-82 旅行の id の確認を旅行の読み直しの後ろへ動かす（確認の前に DB へ触れる）', FLOW, [[GUARD, '', SCOPE], [PREREAD, PREREAD + GUARD, SCOPE]], { by: ['B5-12', 'B5-S2'] }],
+  ['B5-83 旅行の id の確認が changed を投げる', FLOW, [[GUARD, GUARD.replace("'missing'", "'changed'"), SCOPE]], { by: ['B5-12'] }],
+  ['B5-84 旅行の id の確認を Free だけにする', FLOW, [[GUARD, GUARD.replace('if (!(', 'if (!deps.isPro && !('), SCOPE]], { by: ['B5-12', 'B5-S2'] }],
 ];
 
 /** `by` の id（B5 の試験は題の先頭に `B5-3`・`B5-S2` のような id を付けた）か、既存の試験の題の先頭の文字列か。B5 の id は、後ろが空白・「：」・「（」の時だけ一致（`B5-1` が `B5-10` に当たらない） */
