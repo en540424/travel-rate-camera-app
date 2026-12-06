@@ -98,6 +98,7 @@ const usesCheck = (over = {}) =>
 const DEVICE_SERVICES = 'src/lib/proplus/device-services.ts';
 const CONVERTER = 'src/app/(tabs)/converter.tsx';
 const ATTACH_HOOK = 'src/hooks/use-attachment-image-add.ts';
+const ADD_SCREEN = 'src/app/trip-record-add.tsx'; // H-X25 5-B・B6：終了した旅行への記録の追加（写真を付ける・商品の写真を撮る）
 const PHOTO_KEY = 'NSPhotoLibraryUsageDescription';
 
 // ─── (A) 実際のファイル ──────────────────────────────────────────────────
@@ -324,8 +325,9 @@ test('(B)⑩ 用途の表：表から行を外す（converter.tsx・Pro+ の添�
   deepEqual(usesCheck(), []);
   // 走査が見つけるファイルは、今のコードで写真・カメラを使う全部（表とは別に固定する）
   const filesOf = (label) => scanApiUses(SOURCES).filter((x) => x.rule.label.startsWith(label)).map((x) => x.file).sort();
-  deepEqual(filesOf('写真ライブラリ'), [ATTACH_HOOK, CONVERTER, 'src/app/(tabs)/history/item-edit.tsx', 'src/app/(tabs)/index.tsx', 'src/app/(tabs)/translation.tsx'].sort());
+  deepEqual(filesOf('写真ライブラリ'), [ADD_SCREEN, ATTACH_HOOK, CONVERTER, 'src/app/(tabs)/history/item-edit.tsx', 'src/app/(tabs)/index.tsx', 'src/app/(tabs)/translation.tsx'].sort());
   deepEqual(filesOf('カメラ'), [
+    ADD_SCREEN,
     'src/app/(tabs)/history/item-edit.tsx',
     'src/app/(tabs)/index.tsx',
     'src/app/(tabs)/translation.tsx',
@@ -375,8 +377,8 @@ test('(B)⑩ 用途の語：13言語の写真・カメラの文から「記録�
     return sentence.replace(re, '');
   };
   const plan = [
-    [PHOTO_KEY, [['record-photo', 3], ['attachment', 1], ['photo-translate', 1]]],
-    ['NSCameraUsageDescription', [['scan-price', 1], ['translate', 2], ['product-photo', 2]]],
+    [PHOTO_KEY, [['record-photo', 4], ['attachment', 1], ['photo-translate', 1]]],
+    ['NSCameraUsageDescription', [['scan-price', 1], ['translate', 2], ['product-photo', 3]]],
   ];
   for (const lang of LANGS) {
     for (const [key, concepts] of plan) {
@@ -495,10 +497,10 @@ test('(B)⑩ 自作のネイティブ（modules/）：権限の API の名前を
 
 test('(B)⑩ 用途の語の検査の分かれ道：CONCEPTS に無い用途・言語の目印が無い／空・文が無い（①②③で報告済み）の扱い', () => {
   const only = (p) => p.filter((x) => x.code === '⑩');
-  // 表の「用途の語」が CONCEPTS に無い（record-photo を外す＝表の3行が指摘される）
+  // 表の「用途の語」が CONCEPTS に無い（record-photo を外す＝表の4行が指摘される）
   const noConcept = only(usesCheck({ concepts: { ...CONCEPTS, 'record-photo': undefined } }));
-  equal(noConcept.filter((x) => /用途の語「record-photo」が CONCEPTS に無い/.test(x.message)).length, 3, JSON.stringify(noConcept));
-  equal(noConcept.length, 3, '他の指摘が混ざらない');
+  equal(noConcept.filter((x) => /用途の語「record-photo」が CONCEPTS に無い/.test(x.message)).length, 4, JSON.stringify(noConcept));
+  equal(noConcept.length, 4, '他の指摘が混ざらない');
   // 言語の目印が空・無い
   for (const bad of [[], undefined]) {
     const p = only(usesCheck({ concepts: { ...CONCEPTS, attachment: { ...CONCEPTS.attachment, de: bad } } }));
@@ -515,7 +517,7 @@ test('(B)⑩ 用途の語の検査の分かれ道：CONCEPTS に無い用途・�
   const gapConcepts = { ...CONCEPTS, 'product-photo': { ...CONCEPTS['product-photo'], ja: null } };
   const noWord = { ...STRINGS, ja: { ...STRINGS.ja, NSCameraUsageDescription: 'カメラで値札やメニューを読み取り、通貨の換算や翻訳に使用します' } };
   deepEqual(only(usesCheck({ concepts: gapConcepts, strings: noWord })).filter((x) => x.lang === 'ja'), []);
-  equal(only(usesCheck({ concepts: CONCEPTS, strings: noWord })).filter((x) => x.lang === 'ja').length, 2, '差が無い（目印あり）なら、ja のカメラの文に語が無いと2行ぶん指摘される');
+  equal(only(usesCheck({ concepts: CONCEPTS, strings: noWord })).filter((x) => x.lang === 'ja').length, 3, '差が無い（目印あり）なら、ja のカメラの文に語が無いと3行ぶん指摘される（商品の写真：ホーム・記録の編集・記録の追加）');
   deepEqual(only(usesCheck()), []);
 });
 
@@ -895,7 +897,7 @@ test('(E) 文に書いた用途のコードが実際にある（用途が消え�
   equal(new Set(ids).size, ids.length);
 });
 
-test('(E) 写真・カメラの用途は、文に書いた用途の全部（写真：記録の写真×3・写真の翻訳・Pro+ の添付／カメラ：値札・翻訳×2・商品の写真×2）', () => {
+test('(E) 写真・カメラの用途は、文に書いた用途の全部（写真：記録の写真×4・写真の翻訳・Pro+ の添付／カメラ：値札・翻訳×2・商品の写真×3）', () => {
   const rows = (key) => PERMISSION_USES.filter((u) => u.key === key).map((u) => `${u.concept}:${u.file}`).sort();
   deepEqual(rows(PHOTO_KEY), [
     'attachment:src/hooks/use-attachment-image-add.ts',
@@ -903,10 +905,12 @@ test('(E) 写真・カメラの用途は、文に書いた用途の全部（写�
     'record-photo:src/app/(tabs)/converter.tsx',
     'record-photo:src/app/(tabs)/history/item-edit.tsx',
     'record-photo:src/app/(tabs)/index.tsx',
+    'record-photo:src/app/trip-record-add.tsx',
   ]);
   deepEqual(rows('NSCameraUsageDescription'), [
     'product-photo:src/app/(tabs)/history/item-edit.tsx',
     'product-photo:src/app/(tabs)/index.tsx',
+    'product-photo:src/app/trip-record-add.tsx',
     'scan-price:src/components/camera/CameraPreview.native.tsx',
     'translate:src/app/(tabs)/translation.tsx',
     'translate:src/components/live-text/LiveTranslationCamera.tsx',

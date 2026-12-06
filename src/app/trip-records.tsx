@@ -21,7 +21,7 @@ import { getTripById } from '@/db/queries/trips';
 import { useProPlusAccess } from '@/hooks/use-proplus';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
-import { tripRecordsEntry } from '@/lib/trip-records-entry-core';
+import { TRIP_RECORD_ADD_PATHNAME, tripRecordsEntry } from '@/lib/trip-records-entry-core';
 import { color, radius, shadow, statusColor } from '@/theme/tokens';
 import { EMPTY_BUDGET_TOTALS, type BudgetTotals } from '@/utils/budget-core';
 import { formatForeign, formatHomeAmount } from '@/utils/format';
@@ -55,7 +55,8 @@ function formatPeriod(trip: TripRow, t: TypedTranslator): string | null {
  * （H-X25 D1：無料版で終了した旅行へ記録を足せるかは Human の判断待ち。決まるまで今のまま不可）。
  * H-X25 5-B：Pro・Pro+ は、終了した旅行でも「終了」を解かず、その旅行の記録・Pro+ のデータ（メモ・予定・リスト・リマインダー・添付）を開いて編集・追加できる。
  * Pro+ の行は旅行の id（`tripId`）を経路の引数で渡して開く（旅行を勝手に選ばない・使用中の旅行は変えない）。出す・出さないの判断は
- * `lib/trip-records-entry-core.ts`（公開フラグが無効の本番は Pro+ の行を出さない）。手入力の「記録を追加」の画面は B6 で作るので、まだボタンを置かない。
+ * `lib/trip-records-entry-core.ts`（公開フラグが無効の本番は Pro+ の行を出さない）。手入力の「記録を追加」（B6 の画面 `trip-record-add`）は、核の `entry.canAddRecord`
+ * （Pro・Pro+ で終了した旅行だけ。無料版は常に出さない＝D1）が真の時だけ出し、旅行の id（`tripId`）を経路の引数で渡して開く（終了を解かない・使用中の旅行を選ばない）。
  * 記録の編集は履歴タブと同じ編集画面を、ルートStackの`trip-record-edit`として開く（履歴タブ内のStackへは遷移しない）。
  * 写真の拡大・切替・削除はこの画面で完結させる。
  * 注意（既存・H-X25 §1-6）：`useTrips()` を呼ぶ（初回の描画で使用中の旅行が無ければ、生きている旅行を store へ入れる）。ここは変えない。
@@ -162,7 +163,7 @@ export default function TripRecordsScreen() {
 
   const archived = trip.archived_at != null;
   const readOnly = isReadOnlyTrip(trip.id);
-  // 開いている旅行は DB の行の `trip.id`（経路の引数 `params.id` ではない）。手入力の「記録を追加」（`canAddRecord`）は B6 の画面ができるまで置かない
+  // 開いている旅行は DB の行の `trip.id`（経路の引数 `params.id` ではない）。手入力の「記録を追加」は `entry.canAddRecord` が真の時だけ置く（B6）
   const entry = tripRecordsEntry({ access: proPlusAccess, tripId: trip.id, ended: archived, readOnly, isPro });
   const period = formatPeriod(trip, t);
   const place = isDomesticTrip(trip) ? t('rateSetup.hero.domestic') : trip.base_currency;
@@ -261,6 +262,12 @@ export default function TripRecordsScreen() {
             <SettingRow key={row.key} label={t(row.labelKey)} onPress={() => router.push(row.href)} />
           ))}
         </SettingSection>
+      )}
+      {entry.canAddRecord && (
+        <SecondaryButton
+          title={t('tripRecordAdd.button')}
+          onPress={() => router.push({ pathname: TRIP_RECORD_ADD_PATHNAME, params: { tripId: String(trip.id) } })}
+        />
       )}
       {readOnly && (
         <ThemedText style={styles.note}>

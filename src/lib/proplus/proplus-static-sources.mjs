@@ -494,6 +494,7 @@ function bindingCounts(sf) {
  * ①代入（`=`・`+=`・`??=`・`||=`・`&&=` など、構文の「代入」の範囲全部）の左辺 ②前置・後置の `++`・`--` ③`delete` ④`for (h of …)`・`for (h in …)`（宣言でない変数）
  * ⑤分割代入の対象（`[h] = …`・`({ h } = …)`・`({ a: h } = …)`・`[...h] = …`・`[h = 1] = …`）
  * ⑥`h` を丸ごと関数へ渡す呼び出し（`Object.assign(h, …)` など中で書き換えられる）。`internalHref(h)` だけは許す（読むだけの変換）
+ * ⑦`new Foo(h)`（`new` の引数に丸ごと渡す。コンストラクタの中で書き換えられる）・``tag`${h}` ``（タグ付きテンプレートの埋め込み。タグの関数が受け取って書き換えられる。H-X25 5-B B6 の検品の小）
  * 範囲外（未確認）：`h` を別の名前の変数へ入れて、その名前を書き換える書き方（`const g = h; g.pathname = …`）。
  * @param {import('typescript').SourceFile} sf
  * @param {string} name
@@ -531,6 +532,18 @@ function identifierWrites(sf, name) {
     } else if (ts.isCallExpression(n) && !(ts.isIdentifier(n.expression) && n.expression.text === 'internalHref')) {
       for (const a of n.arguments) {
         const x = unwrap(ts.isSpreadElement(a) ? a.expression : a);
+        if (ts.isIdentifier(x) && x.text === name) out.push(n.getText(sf).slice(0, 40));
+      }
+    } else if (ts.isNewExpression(n)) {
+      // `new Foo(h)`・`new Foo(...h)`（引数の無い `new Foo` は `arguments` が無い）
+      for (const a of n.arguments ?? []) {
+        const x = unwrap(ts.isSpreadElement(a) ? a.expression : a);
+        if (ts.isIdentifier(x) && x.text === name) out.push(n.getText(sf).slice(0, 40));
+      }
+    } else if (ts.isTaggedTemplateExpression(n) && ts.isTemplateExpression(n.template)) {
+      // ``tag`${h}` ``：埋め込みの式が `h` そのもの（`${h.pathname}` は読むだけなので止めない）
+      for (const span of n.template.templateSpans) {
+        const x = unwrap(span.expression);
         if (ts.isIdentifier(x) && x.text === name) out.push(n.getText(sf).slice(0, 40));
       }
     }

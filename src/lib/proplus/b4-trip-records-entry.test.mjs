@@ -251,7 +251,7 @@ test('B4-S4 listPin（B3b の検品の小）：保存の画面を開く例外の
   // 実物は通る（読むだけの使い方・別のオブジェクトの `h` という名前の欄への代入は止めない）
   assert.ok(LISTS_CODE.includes(NAVIGATE_LINE) && LISTS_CODE.split(NAVIGATE_LINE).length === 2, '入れ替えの目印が実物にちょうど1回ある');
   assert.deepEqual(listPinViolations(LISTS_CODE, LISTS_OPTS), []);
-  for (const ok of ["const memo = h.params.memo;", 'const copy = { ...h };', 'tapGate.h = 1;', 'other.h.x = 1;', "const o = { h: 1 };", "const p = h.pathname;"]) {
+  for (const ok of ["const memo = h.params.memo;", 'const copy = { ...h };', 'tapGate.h = 1;', 'other.h.x = 1;', "const o = { h: 1 };", "const p = h.pathname;", 'const u = new URL(internalHref(h));', 'const m = new Map();', 'const e = new Error;', 'const s = tag`${h.pathname}`;', 'const t = tag`plain`;']) {
     assert.deepEqual(listPinViolations(withBefore(ok), LISTS_OPTS), [], `読むだけ・別の欄は通る: ${ok}`);
   }
   const FORMS = {
@@ -294,6 +294,14 @@ test('B4-S4 listPin（B3b の検品の小）：保存の画面を開く例外の
     // ⑥丸ごと関数へ渡す
     assign: "Object.assign(h, { pathname: '/proplus/reminders-edit' });",
     reflect: "Reflect.set(h, 'pathname', '/proplus/reminders-edit');",
+    // ⑦`new` の引数・タグ付きテンプレートの埋め込み（H-X25 5-B B6 の検品の小）。別名・`...[h]` は範囲外（「未確認」）
+    newArg: 'new Foo(h);',
+    newArgSecond: 'new Foo(1, h);',
+    newSpread: 'new Foo(...h);',
+    newParen: 'new Foo((h as any));',
+    taggedTemplate: 'tag`${h}`;',
+    taggedTemplateSecond: 'tag`a${1}b${h}`;',
+    taggedTemplateParen: 'tag`${(h as any)}`;',
   };
   for (const [name, stmt] of Object.entries(FORMS)) {
     const v = listPinViolations(withBefore(stmt), LISTS_OPTS);

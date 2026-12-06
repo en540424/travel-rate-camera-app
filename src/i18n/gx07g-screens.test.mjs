@@ -70,6 +70,7 @@ test('ルートの Stack：画面の題のキーと、ja が従来の題と同�
     'trip-edit': ['旅行を編集'],
     'trip-records': ['旅行の記録'],
     'trip-record-edit': ['編集'],
+    'trip-record-add': ['記録を追加'],
     'currency-select': ['通貨を選ぶ'],
     'translation-language-select': ['言語を選ぶ'],
     'purchase-restore': ['購入を復元'],

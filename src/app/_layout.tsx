@@ -56,6 +56,7 @@ export default function RootLayout() {
           <Stack.Screen name="trip-edit" options={{ headerShown: true, title: t('trip.action.edit') }} />
           <Stack.Screen name="trip-records" options={{ headerShown: true, title: t('nav.tripRecords') }} />
           <Stack.Screen name="trip-record-edit" options={{ headerShown: true, title: t('common.edit'), headerBackTitle: t('nav.tripRecords') }} />
+          <Stack.Screen name="trip-record-add" options={{ headerShown: true, title: t('nav.tripRecordAdd'), headerBackTitle: t('nav.tripRecords') }} />
           <Stack.Screen name="currency-select" options={{ headerShown: true, title: t('nav.currencySelect') }} />
           <Stack.Screen name="translation-language-select" options={{ headerShown: true, title: t('nav.languageSelect') }} />
           {/* 為替の自動取得（W-10c）：設定の画面と同意の画面。入口を出せない Build・無料版では、画面の中身は空（入口の行も出さない）。同意の画面は、レートの設定（モーダル）からも開くのでモーダルで出す */}

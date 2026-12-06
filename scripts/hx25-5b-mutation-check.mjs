@@ -52,6 +52,10 @@ const TESTS = [
   'src/lib/proplus/b3b-opened-trip-nav.test.mjs',
   // B4：旅行の記録の画面の入口（新しい試験：核の表・画面の結線・listPin の `h` の書き換え）
   'src/lib/proplus/b4-trip-records-entry.test.mjs',
+  // B6：記録の追加の画面（核の表・hook を本物のソースで実行〈本物の DB〉・画面と入口の静的な試験）
+  'src/utils/trip-record-add-core.test.mjs',
+  'src/hooks/use-trip-record-add-hx25.test.mjs',
+  'src/lib/proplus/b6-trip-record-add.test.mjs',
   'src/lib/proplus/schedule-screen-run.test.mjs',
   'src/lib/proplus/lists-screen-core.test.mjs',
   'src/lib/proplus/events-screen-core.test.mjs',
@@ -95,6 +99,12 @@ const SCHED = 'src/app/proplus/schedule.tsx';
 const MAPS = 'src/app/proplus/map.tsx';
 const ENTRY = 'src/lib/trip-records-entry-core.ts';
 const TREC = 'src/app/trip-records.tsx';
+const C6 = 'src/utils/trip-record-add-core.ts';
+const H6 = 'src/hooks/use-trip-record-add.ts';
+const M6 = 'src/hooks/history-save-mark.ts';
+const S6 = 'src/app/trip-record-add.tsx';
+const W6 = 'src/app/trip-record-add.web.tsx';
+const LAYOUT = 'src/app/_layout.tsx';
 const JA = 'src/i18n/dict/ja.ts';
 const EN = 'src/i18n/dict/en.ts';
 const J = (...lines) => lines.join('\n');
@@ -662,7 +672,7 @@ const M = [
     ['  const proPlusAccess = useProPlusAccess();\n', ''],
     ['  const readOnly = isReadOnlyTrip(trip.id);\n', '  const readOnly = isReadOnlyTrip(trip.id);\n  const proPlusAccess = useProPlusAccess();\n'],
   ], { by: ['B4-S1'] }],
-  ['B4-42 画面：手入力の「記録を追加」を、まだ無い画面へ向けて置く（押すと存在しない行き先へ行く）', TREC, [
+  ['B4-42 画面：手入力の「記録を追加」を、行き先を直書きして置く（核の定数 `TRIP_RECORD_ADD_PATHNAME` を通さない）', TREC, [
     ['      {readOnly && (\n        <ThemedText style={styles.note}>\n          {t(\'itemDetail.readOnlyNote\')}', "      {entry.canAddRecord && <SecondaryButton title=\"+\" onPress={() => router.push('/trip-record-add' as never)} />}\n      {readOnly && (\n        <ThemedText style={styles.note}>\n          {t('itemDetail.readOnlyNote')}"],
   ], { by: ['B4-S3'] }],
   ['B4-43 画面：useTrips を2回呼ぶ', TREC, [['  const { isReadOnlyTrip } = useTrips();\n', '  const { isReadOnlyTrip } = useTrips();\n  const { activeTrip } = useTrips();\n']], { by: ['B4-S2'] }],
@@ -695,10 +705,92 @@ const M = [
   ['B4-71 listPin：分割代入 `[...h] = …` を見ない', STATIC, [['if (ts.isSpreadElement(e)) return hits(e.expression);', 'if (false) return hits(e.expression);']], { by: ['B4-S4'] }],
   ['B4-73 listPin：対象が `h` そのものの時を見ない', STATIC, [['if (ts.isIdentifier(e)) return e.text === name;', 'if (ts.isIdentifier(e)) return false;']], { by: ['B4-S4'] }],
   ['B4-74 listPin：対象の名前を比べない（どの名前への代入も `h` への代入とみなす）', STATIC, [['if (ts.isIdentifier(e)) return e.text === name;', 'if (ts.isIdentifier(e)) return true;']], { by: ['B4-S4'] }],
+
+  // ── B6：記録の追加の画面（核・hook・印・画面・Web 版・入口・辞書・`identifierWrites` の新しい枝） ──
+  // 核：入口（門）
+  ['B6-01 核：無料版も出す（Pro 以上の確かめと閲覧のみの確かめを両方外す）', C6, [
+    ['  const readOnly = isTripReadOnly(args.isPro, trip.id, null);\n', '  const readOnly = false;\n'],
+    ['ended: isEndedTrip(trip.archived_at), readOnly, isPro: args.isPro });', 'ended: isEndedTrip(trip.archived_at), readOnly, isPro: true });'],
+  ], { by: ['B6-5', 'B6-H2'] }],
+  ['B6-02 核：終了していない旅行も出す（終了の確かめを外す）', C6, [['ended: isEndedTrip(trip.archived_at), readOnly, isPro: args.isPro });', 'ended: true, readOnly, isPro: args.isPro });']], { by: ['B6-5', 'B6-H2'] }],
+  ['B6-03 核：経路の引数が正しくなくても旅行を探す（形の確かめを外す）', C6, [["  if (args.route.kind !== 'id') return { kind: 'notFound' };\n", '']], { by: ['B6-5', 'B6-H2'] }],
+  ['B6-04 核：行が無い（旅行が null）時の確かめを外す', C6, [["if (args.load.status === 'failed' || args.load.trip === null) return { kind: 'notFound' };", "if (args.load.status === 'failed') return { kind: 'notFound' };"]], { by: ['B6-5'] }],
+  ['B6-05 核：別の旅行の古い結果（id が違う行）を使う', C6, [["  if (trip.id !== args.route.id) return { kind: 'loading' };\n", '']], { by: ['B6-5'] }],
+  ['B6-06 核：読み込みの結果の旅行 id を比べない（古い結果を今の旅行の結果と見る）', C6, [['args.result === null || args.result.id !== args.id', 'args.result === null']], { by: ['B6-5'] }],
+  // 核：記録日
+  ['B6-10 核：期間より後の日も許す', C6, [["  if (range.max !== null && date > range.max) return { ok: false, reason: 'afterMax' };\n", '']], { by: ['B6-3', 'B6-8', 'B6-H7'] }],
+  ['B6-11 核：期間より前の日も許す', C6, [["  if (range.min !== null && date < range.min) return { ok: false, reason: 'beforeMin' };\n", '']], { by: ['B6-3', 'B6-8', 'B6-H7'] }],
+  ['B6-12 核：期間の終わりの日（含む）を許さない', C6, [["if (range.max !== null && date > range.max) return", "if (range.max !== null && date >= range.max) return"]], { by: ['B6-3'] }],
+  ['B6-13 核：期間の初めの日（含む）を許さない', C6, [["if (range.min !== null && date < range.min) return", "if (range.min !== null && date <= range.min) return"]], { by: ['B6-3'] }],
+  ['B6-14 核：既定の日を終了日でなく開始日にする', C6, [['  return range.max ?? range.min;\n', '  return range.min ?? range.max;\n']], { by: ['B6-2'] }],
+  ['B6-15 核：終了日がある旅行の範囲の終わりを今日にする（期間の外の今日が選べる）', C6, [['  if (end !== null) return { min: start, max: end };\n', '  if (end !== null) return { min: start, max: normalizeEntryDate(todayKey) ?? end };\n']], { by: ['B6-1', 'B6-2'] }],
+  ['B6-16 核：壊れた期間（開始日が終了日より後）を使う', C6, [['  if (start !== null && end !== null && start > end) {\n', '  if (false) {\n']], { by: ['B6-1'] }],
+  ['B6-17 核：日付を動かす時に範囲を見ない（期間の外へ出る）', C6, [['return next !== null && checkRecordDate(next, range).ok ? next : date;', 'return next !== null ? next : date;']], { by: ['B6-4'] }],
+  ['B6-18 核：日付を動かす向きが逆', C6, [['Number(base.slice(8, 10)) + delta', 'Number(base.slice(8, 10)) - delta']], { by: ['B6-4'] }],
+  ['B6-19 核：曜日が1日ずれる', C6, [['weekday: probe.getUTCDay()', 'weekday: (probe.getUTCDay() + 1) % 7']], { by: ['B6-4'] }],
+  // 核：レート
+  ['B6-20 核：旅行のレートが使えるかの判定を反転する（使えない時に旅行のレートを使う）', C6, [["  if (isSavableRate(resolved.rate)) return { kind: 'trip', resolved };\n", "  if (!isSavableRate(resolved.rate)) return { kind: 'trip', resolved };\n"]], { by: ['B6-6', 'B6-7'] }],
+  ['B6-21 核：最後の自動の値の通貨の組を比べない（別の組の値を初期値にする：INV-22）', C6, [['stored !== null && stored.local === resolved.basis.local && stored.home === resolved.basis.home ?', 'stored !== null ?']], { by: ['B6-6'] }],
+  ['B6-22 核：手動の旅行にも最後の自動の値を初期値として出す', C6, [["const stored = resolved.mode === 'auto' ? readAutoRate(trip) : null;", 'const stored = readAutoRate(trip);']], { by: ['B6-6'] }],
+  ['B6-23 核：この記録だけのレートの出所を自動にする（手入力なのに自動の出所が付く）', C6, [["    provenance: { source: 'manual', date: null, provider: null, fetchedAt: null },\n    mode: 'manual',", "    provenance: { source: 'auto', date: null, provider: null, fetchedAt: null },\n    mode: 'manual',"]], { by: ['B6-6', 'B6-7', 'B6-H6'] }],
+  ['B6-24 核：レートが要らない旅行でもレートの欄を読む', C6, [["  if (plan.kind === 'perRecord') {\n    rateParse", "  if (plan.kind !== 'domestic') {\n    rateParse"]], { by: ['B6-7'] }],
+  // 核：欄の検査と保存する値
+  ['B6-30 核：金額の小数の桁を通貨の桁で止めない', C6, [['maxFractionDigits: addAmountDecimals(trip, plan),', 'maxFractionDigits: 10,']], { by: ['B6-8'] }],
+  ['B6-31 核：メモの前後の空白を取らない', C6, [['const memo = fields.memo.trim();', 'const memo = fields.memo;']], { by: ['B6-7'] }],
+  ['B6-32 核：保存の直前の基準通貨の確認に、画面が換算に使った通貨でなく旅行の入れる通貨を渡す', C6, [['expectedHome: resolved.basis.home,', 'expectedHome: trip.base_currency,']], { by: ['B6-7', 'B6-H1'] }],
+  ['B6-33 核：記録日が正しくなくても保存する値を作る', C6, [['  if (amountOk && dateCheck.ok) {\n', '  if (amountOk) {\n']], { by: ['B6-8', 'B6-H7'] }],
+  ['B6-34 核：レートが無くても保存してよい（hasRate を常に真にする）', C6, [['const hasRate = domestic || effectiveRate > 0;', 'const hasRate = true;']], { by: ['B6-8'] }],
+  // 核：保存の結果と文
+  ['B6-40 核：実行中（busy）を保存した扱いにする', C6, [["return result.busy === true ? { kind: 'busy' } : { kind: 'saved' };", "return { kind: 'saved' };"]], { by: ['B6-9', 'B6-H3'] }],
+  ['B6-41 核：基準通貨の食い違いを「その他」にする', C6, [["if (e.code === 'trip_home_changed' && e.reason === 'changed') return { kind: 'failed', reason: 'changed' };", "if (e.code === 'trip_home_changed' && e.reason === 'changed') return { kind: 'failed', reason: 'other' };"]], { by: ['B6-9', 'B6-H5'] }],
+  ['B6-42 核：旅行の状態を確かめられなかった時（unreadable）の文を、終了した旅行の文（readOnly）にする', C6, [["if (outcome.reason === 'unreadable') return 'tripRecordAdd.blocked.unreadable';", "if (outcome.reason === 'unreadable') return 'tripRecordAdd.blocked.readOnly';"]], { by: ['B6-9', 'B6-H5'] }],
+  ['B6-43 核：件数の上限の文を、終了した旅行の文にする', C6, [["    return 'saveLimit.title';\n", "    return 'tripRecordAdd.blocked.readOnly';\n"]], { by: ['B6-9', 'B6-H5'] }],
+  ['B6-44 核：書き込み後の再読み込みの失敗を握らず投げる（記録は入ったのに保存失敗の扱いになり、二重に保存される）', C6, [["  } catch {\n    warn('[trip-record-add: reload after write failed]');\n  }", "  } catch (e) {\n    warn('[trip-record-add: reload after write failed]');\n    throw e;\n  }"]], { by: ['B6-10', 'B6-H4'] }],
+  ['B6-45 核：再読み込みの失敗を記録に残さない（警告を出さない）', C6, [["    warn('[trip-record-add: reload after write failed]');\n", '']], { by: ['B6-10', 'B6-H4'] }],
+  // hook
+  ['B6-50 hook：保存の直列化の印を、保存ごとの新しい印にする（印を共有しない）', H6, [['        saving: deps.mark,\n', '        saving: { current: false },\n']], { by: ['B6-H3', 'B6-S4'] }],
+  ['B6-51 hook：hook が流れへ渡す印を、描画ごとの新しい印にする', H6, [['mark: HISTORY_SAVE_MARK,', 'mark: { current: false },']], { by: ['B6-H3', 'B6-S4'] }],
+  ['B6-52 hook：印の持ち主（モジュールの印）が、いつも「実行中」になっている', M6, [['export const HISTORY_SAVE_MARK: { current: boolean } = { current: false };', 'export const HISTORY_SAVE_MARK: { current: boolean } = { current: true };']], { by: ['B6-H1', 'B6-S4'] }],
+  ['B6-53 hook：再読み込みの失敗を握らない（`reloadQuietly` を通さない）', H6, [['reloadAfterWrite: () => reloadQuietly(deps.reload, deps.warn),', 'reloadAfterWrite: () => deps.reload(),']], { by: ['B6-H4', 'B6-S4'] }],
+  ['B6-54 hook：保存できた後の2回目を受け付ける', H6, [["if (trip === null || doneRef.current) return { kind: 'busy' };", "if (trip === null) return { kind: 'busy' };"]], { by: ['B6-H3', 'B6-S4'] }],
+  ['B6-55 hook：保存できたことを覚えない', H6, [["        if (outcome.kind === 'saved') doneRef.current = true;\n", '']], { by: ['B6-H3', 'B6-S4'] }],
+  ['B6-56 hook：経路の引数が正しくない時に、別の旅行（先頭の行）を読む', H6, [['  const id = routeTripToRead(route);\n', '  const id = routeTripToRead(route) ?? 1;\n']], { by: ['B6-H2', 'B6-S1'] }],
+  ['B6-57 hook：Free でも通る（流れへ渡す isPro を真にする）', H6, [['        isPro: deps.isPro,\n', '        isPro: true,\n']], { by: ['B6-H5'] }],
+  ['B6-58 hook：件数の上限を見ない', H6, [['canSave: (count) => canSaveEntry(deps.isPro, count),', 'canSave: () => true,']], { by: ['B6-H5'] }],
+  ['B6-59 hook：読み込みの結果を、画面を閉じた後も状態へ入れる（then の alive の確かめを外す）', H6, [["      .then((row) => alive && setResult({ id, status: 'ready', trip: row }))", "      .then((row) => setResult({ id, status: 'ready', trip: row }))"]], { by: ['B6-H8'] }],
+  ['B6-60 hook：効果の後始末で alive を戻さない', H6, [['    return () => {\n      alive = false;\n    };', '    return () => {};']], { by: ['B6-H8'] }],
+  ['B6-61 hook：使用中の旅行の一覧（useTrips）を使う', H6, [["import { useIsPro } from '@/hooks/use-purchases';\n", "import { useIsPro } from '@/hooks/use-purchases';\nimport { useTrips } from '@/hooks/use-trips';\n"]], { by: ['B6-S2'] }],
+  ['B6-62 hook：使用中の旅行を選ぶ道（setActiveTrip）を取り込む', H6, [["import { getTripById } from '@/db/queries/trips';", "import { getTripById, setActiveTrip } from '@/db/queries/trips';"]], { by: ['B6-S2'] }],
+  ['B6-63 hook：再読み込みの時に旅行の行へ書く（UPDATE trips）', H6, [['    if (id === null) return;\n    const row = await getTripById(db, id);\n', "    if (id === null) return;\n    await db.runAsync('UPDATE trips SET is_active = 1 WHERE id = ?', id);\n    const row = await getTripById(db, id);\n"]], { by: ['B6-S2', 'B6-H1'] }],
+  ['B6-64 hook：保存の流れを別名で持つ（呼び手が増える道）', H6, [['function warnLine(message: string): void {', 'export const saveAgain = saveHistoryEntryToTrip;\n\nfunction warnLine(message: string): void {']], { by: ['B6-S3'] }],
+  ['B6-65 旅行の記録の画面：保存の流れを別の場所から呼ぶ（呼び手が2か所になる）', TREC, [['  const isPro = useIsPro();\n', '  const isPro = useIsPro();\n  void saveHistoryEntryToTrip({} as never, {} as never, {} as never);\n']], { by: ['B6-S3'] }],
+  // 画面・Web 版・入口・辞書
+  ['B6-70 画面：保存ボタンを核の検査に関係なく押せる', S6, [['          disabled={!canSave}\n', '          disabled={false}\n']], { by: ['B6-S1'] }],
+  ['B6-71 画面：この記録だけのレートの欄を常に出す', S6, [["{plan.kind === 'perRecord' && (", '{true && (']], { by: ['B6-S1'] }],
+  ['B6-72 画面：実行中（busy）の時も失敗の文を出す', S6, [["    if (outcome.kind === 'busy') return;\n", '']], { by: ['B6-S1'] }],
+  ['B6-73 画面：日付を動かす時に範囲を渡さない（期間の外へ出る）', S6, [['stepRecordDate(date, 1, add.range)', 'stepRecordDate(date, 1, { min: null, max: null })']], { by: ['B6-S1'] }],
+  ['B6-74 画面：経路の引数を数に変えて hook へ渡す（形の違う引数が数になる）', S6, [['useTripRecordAdd(params.tripId)', 'useTripRecordAdd(Number(params.tripId))']], { by: ['B6-S1'] }],
+  ['B6-75 画面：「追加できません」の文を日本語の直書きにする', S6, [["t('tripRecordAdd.notAllowed')", "'この旅行には追加できません'"]], { by: ['B6-S1', 'B6-S6'] }],
+  ['B6-76 画面：保存できた時も写真を消す', S6, [['      if (!savedRef.current) void removeCreatedFiles();\n', '      void removeCreatedFiles();\n']], { by: ['B6-S1'] }],
+  ['B6-77 画面：保存の値に核の検査の結果でなく別の値を渡す', S6, [['    const input = photoUri !== null ? { ...evaluation.input, imageUri: photoUri } : evaluation.input;\n', '    const input = { ...evaluation.input, entryDate: undefined, imageUri: photoUri ?? undefined };\n']], { by: ['B6-S1'] }],
+  ['B6-78 Web 版：本体の hook（DB を使う）を取り込む', W6, [["import { ThemedText } from '@/components/themed-text';\n", "import { ThemedText } from '@/components/themed-text';\nimport { useTripRecordAdd } from '@/hooks/use-trip-record-add';\n"]], { by: ['B6-S2', 'B6-S6'] }],
+  ['B6-79 経路：Stack に登録しない', LAYOUT, [[`          <Stack.Screen name="trip-record-add" options={{ headerShown: true, title: t('nav.tripRecordAdd'), headerBackTitle: t('nav.tripRecords') }} />\n`, '']], { by: ['B6-S6'] }],
+  ['B6-80 旅行の記録の画面：「記録を追加」を無料版にも出す', TREC, [['{entry.canAddRecord && (', '{(entry.canAddRecord || !isPro) && (']], { by: ['B6-S7'] }],
+  ['B6-81 旅行の記録の画面：「記録を追加」へ旅行の id を渡さない', TREC, [['pathname: TRIP_RECORD_ADD_PATHNAME, params: { tripId: String(trip.id) } })', 'pathname: TRIP_RECORD_ADD_PATHNAME, params: {} })']], { by: ['B6-S7'] }],
+  ['B6-82 旅行の記録の画面：「記録を追加」へ経路の引数の id（params.id）を渡す', TREC, [['params: { tripId: String(trip.id) } })}\n        />', 'params: { tripId: String(id) } })}\n        />']], { by: ['B6-S7'] }],
+  ['B6-83 辞書：ドイツ語から「終了した旅行へは足せない」の文のキーを外す', 'src/i18n/dict/de.ts', [["  'tripRecordAdd.blocked.readOnly':", "  'tripRecordAdd.blocked.readOnlyX':"]], { by: ['B6-9', 'B6-S6'], dict: true }],
+  // `identifierWrites`（H-X25 5-B B6 の検品の小：`new` の引数・タグ付きテンプレートの埋め込み）
+  ['B6-90 listPin：`new Foo(h)` を見ない', STATIC, [['    } else if (ts.isNewExpression(n)) {\n', '    } else if (false) {\n']], { by: ['B4-S4'] }],
+  ['B6-91 listPin：`new Foo(...h)` の展開を外して読まない', STATIC, [['      for (const a of n.arguments ?? []) {\n        const x = unwrap(ts.isSpreadElement(a) ? a.expression : a);', '      for (const a of n.arguments ?? []) {\n        const x = unwrap(a);']], { by: ['B4-S4'] }],
+  ['B6-92 listPin：`new Foo((h as any))` の括弧・`as` を外して読まない', STATIC, [['      for (const a of n.arguments ?? []) {\n        const x = unwrap(ts.isSpreadElement(a) ? a.expression : a);', '      for (const a of n.arguments ?? []) {\n        const x = ts.isSpreadElement(a) ? a.expression : a;']], { by: ['B4-S4'] }],
+  ['B6-93 listPin：引数の無い `new Foo` で落ちる（`arguments ?? []` を外す）', STATIC, [['for (const a of n.arguments ?? []) {', 'for (const a of n.arguments) {']], { by: ['B4-S4'] }],
+  ['B6-94 listPin：タグ付きテンプレート `tag`${h}`` を見ない', STATIC, [['    } else if (ts.isTaggedTemplateExpression(n) && ts.isTemplateExpression(n.template)) {\n', '    } else if (false) {\n']], { by: ['B4-S4'] }],
+  ['B6-95 listPin：タグ付きテンプレートの埋め込みの括弧・`as` を外して読まない', STATIC, [['        const x = unwrap(span.expression);\n', '        const x = span.expression;\n']], { by: ['B4-S4'] }],
+  ['B6-96 listPin：タグ付きテンプレートの2つ目以降の埋め込みを見ない', STATIC, [['for (const span of n.template.templateSpans) {', 'for (const span of n.template.templateSpans.slice(0, 1)) {']], { by: ['B4-S4'] }],
 ];
 
 /** `by` の id（5-B の試験は題の先頭に `B0-4`・`B1-S2` のような id を付けた）か、既存の試験の題の先頭の文字列か。5-B の id は、後ろが空白か「：」の時だけ一致（`B0-1` が `B0-15` に当たらない） */
-const isBId = (id) => /^B(?:[01]|2[ab]|3[ab]|4)-[SE]?\d+$/.test(id);
+const isBId = (id) => /^B(?:[01]|2[ab]|3[ab]|4|6)-[SEH]?\d+$/.test(id);
 
 /** `by` が、いずれかの試験ファイルの `test('…` の先頭にあるか（`--check`） */
 function testTitleExists(id) {
@@ -789,9 +881,9 @@ if (process.argv.includes('--check')) {
       console.log(`BROKEN ${i + 1} 「${label}」：番号 ${id} が重なっている`);
     }
     ids.add(id);
-    if (!/^B(?:[01]|2[ab]|3[ab]|4)-\d+$/.test(id)) {
+    if (!/^B(?:[01]|2[ab]|3[ab]|4|6)-\d+$/.test(id)) {
       bad += 1;
-      console.log(`BROKEN ${i + 1} 「${label}」：番号が B0-/B1-/B2a-/B2b-/B3a-/B3b-/B4- で始まらない`);
+      console.log(`BROKEN ${i + 1} 「${label}」：番号が B0-/B1-/B2a-/B2b-/B3a-/B3b-/B4-/B6- で始まらない`);
     }
     if (!existsSync(join(ROOT, file))) {
       bad += 1;

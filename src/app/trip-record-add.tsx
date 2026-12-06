@@ -1,0 +1,465 @@
+import * as FileSystem from 'expo-file-system/legacy';
+import * as ImagePicker from 'expo-image-picker';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+
+import { CategorySelector } from '@/components/domain';
+import { PhotoChangeSheet } from '@/components/domain/PhotoChangeSheet';
+import { FitPhoto } from '@/components/fit-photo';
+import { NumberInputError } from '@/components/number-input-error';
+import { PhotoModal } from '@/components/photo-modal';
+import { ThemedText } from '@/components/themed-text';
+import { PrimaryButton } from '@/components/ui';
+import type { CategoryId } from '@/config/categories';
+import { CURRENCIES } from '@/constants/currencies';
+import { useAmountInputGuard } from '@/hooks/use-amount-input-guard';
+import { useRateLabels } from '@/hooks/use-rate-labels';
+import { useTripRecordAdd } from '@/hooks/use-trip-record-add';
+import { useT } from '@/i18n';
+import { deviceDecimalSeparator } from '@/i18n/device-number-format';
+import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
+import { color, radius, shadow } from '@/theme/tokens';
+import { acceptAmountTextChange, formatNumberForInput } from '@/utils/decimal-input';
+import { amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
+import { normalizeHomeCurrency } from '@/utils/home-currency-core';
+import { formatTripPeriod } from '@/utils/trip-period-core';
+import {
+  ADD_FAILED_TITLE_KEY,
+  addAmountDecimals,
+  addOutcomeMessageKey,
+  recordDateParts,
+  stepRecordDate,
+  type AddRatePlan,
+  type AddTrip,
+} from '@/utils/trip-record-add-core';
+
+/**
+ * 記録の追加（H-X25 5-B・B6）：終了した旅行へ、手入力で記録を1件足す（旅行の記録の画面から開く）。**旅行の「終了」を解かない・使用中の旅行を選ばない**。
+ * 旅行は経路の引数 `tripId` だけで決める（引数が無い・形が違う・行が無い・読めないは「旅行が見つかりません」。使用中の旅行へ落とさない）。
+ * 出す・出さない（Pro 以上で終了した旅行だけ）・記録日の範囲・使うレート・欄の検査・断られた時の文は、すべて `utils/trip-record-add-core.ts`。保存は `hooks/use-trip-record-add.ts` の
+ * `saveHistoryEntryToTrip`（B5）だけ：旅行の行・為替・使用中の旅行・設定へは何も書かない。
+ * 記録日は「その旅行の期間の中の日」だけ選べる（既定は旅行の終了日）。時刻は聞かない：保存した時の端末の時刻のまま（H-X18。一覧の時刻は「選んだ日＋保存した時刻」になる）。
+ * レートは、旅行のレートが使える時（手動・国内・使える自動）はそれを使う。使えない時（自動の値が古い等）だけ、**この記録だけの**レートを入れる（旅行の設定は変わらない）。
+ * Web では使えない（`trip-record-add.web.tsx` が案内を出す。D8）。
+ */
+export default function TripRecordAddScreen() {
+  const params = useLocalSearchParams<{ tripId?: string | string[] }>();
+  const add = useTripRecordAdd(params.tripId);
+  const t = useT();
+
+  if (add.gate.kind === 'loading') return <View style={styles.screen} />;
+  if (add.gate.kind === 'notFound' || add.gate.kind === 'notAllowed') {
+    return (
+      <View style={[styles.screen, styles.center]}>
+        <ThemedText style={styles.missingText}>
+          {add.gate.kind === 'notFound' ? t('tripEdit.notFound') : t('tripRecordAdd.notAllowed')}
+        </ThemedText>
+        <Pressable onPress={() => router.back()} style={styles.missingBtn}>
+          <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
+        </Pressable>
+      </View>
+    );
+  }
+  if (add.plan === null) return <View style={styles.screen} />;
+  // 旅行・経路の引数が変わったらフォームを作り直す（別の旅行へ下書きを持ち越さない）
+  return <AddForm key={add.gate.trip.id} add={add} trip={add.gate.trip} plan={add.plan} />;
+}
+
+type AddHook = ReturnType<typeof useTripRecordAdd>;
+
+function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRatePlan }) {
+  const t = useT();
+  const rateLabels = useRateLabels();
+  const decimalSeparator = deviceDecimalSeparator();
+  const home = plan.resolved.basis.home;
+  const domestic = plan.kind === 'domestic';
+
+  const [amountText, setAmountText] = useState('');
+  const [rateText, setRateText] = useState(() =>
+    plan.kind === 'perRecord' && plan.initial !== null ? formatNumberForInput(plan.initial.rate, decimalSeparator) : '',
+  );
+  const [memo, setMemo] = useState('');
+  const [category, setCategory] = useState<CategoryId | null>(null);
+  const [isPurchased, setIsPurchased] = useState(false);
+  const [date, setDate] = useState(add.defaultDate ?? '');
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [showPhotoSheet, setShowPhotoSheet] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
+  // 写真の下書きfile（このフォームが作った物）。保存できなかったまま画面を閉じたら消す
+  const createdFilesRef = useRef<string[]>([]);
+  const savedRef = useRef(false);
+
+  const amountDecimals = addAmountDecimals(trip, plan);
+  const keyboard = amountKeyboard(domestic, home, trip.base_currency);
+  const amountGuard = useAmountInputGuard(amountText, { decimalSeparator, maxFractionDigits: amountDecimals });
+  const evaluation = add.evaluate({ amountText, rateText, memo, category, isPurchased, date, decimalSeparator });
+  const canSave = evaluation !== null && evaluation.input !== null && !add.saving;
+  const parts = recordDateParts(date);
+  const dateLabel =
+    parts === null
+      ? date
+      : t('date.yearMonthDayWeekday', { year: parts.year, month: parts.month, day: parts.day, weekday: t(WEEKDAY_SHORT_KEYS[parts.weekday]) });
+  const prevDate = date === '' ? date : stepRecordDate(date, -1, add.range);
+  const nextDate = date === '' ? date : stepRecordDate(date, 1, add.range);
+  const period = formatTripPeriod(trip.started_at, trip.ended_at, t);
+
+  /** 下書きの写真fileを消す。消せなくても（孤児fileが残るだけ）握り、利用者を画面へ閉じ込めない */
+  const removeCreatedFiles = useCallback(async () => {
+    const files = createdFilesRef.current;
+    createdFilesRef.current = [];
+    for (const uri of files) {
+      try {
+        await FileSystem.deleteAsync(uri, { idempotent: true });
+      } catch {}
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (!savedRef.current) void removeCreatedFiles();
+    };
+  }, [removeCreatedFiles]);
+
+  /** 撮った・選んだ写真を、アプリの管理下へ写して下書きにする（保存するまで DB は変えない）。前の下書きは消す */
+  async function adoptDraftPhoto(uri: string) {
+    const photosDir = `${FileSystem.documentDirectory}photos/`;
+    await FileSystem.makeDirectoryAsync(photosDir, { intermediates: true });
+    const destUri = `${photosDir}${Date.now()}.jpg`;
+    await FileSystem.copyAsync({ from: uri, to: destUri });
+    await removeCreatedFiles();
+    createdFilesRef.current = [destUri];
+    setPhotoUri(destUri);
+  }
+
+  async function pickPhoto() {
+    if (add.saving) return;
+    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+    if (picked.canceled || !picked.assets[0]) return;
+    await adoptDraftPhoto(picked.assets[0].uri);
+  }
+
+  async function takePhoto() {
+    if (add.saving) return;
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) return;
+    const picked = await ImagePicker.launchCameraAsync({ quality: 0.8 });
+    if (picked.canceled || !picked.assets[0]) return;
+    await adoptDraftPhoto(picked.assets[0].uri);
+  }
+
+  async function deletePhoto() {
+    if (add.saving) return;
+    setPhotoUri(null);
+    await removeCreatedFiles();
+  }
+
+  async function handleSave() {
+    if (evaluation === null || evaluation.input === null || add.saving) return;
+    Keyboard.dismiss();
+    const input = photoUri !== null ? { ...evaluation.input, imageUri: photoUri } : evaluation.input;
+    const outcome = await add.save(input);
+    if (outcome.kind === 'saved') {
+      // 保存できた写真は記録が使うので、閉じる時に消さない
+      savedRef.current = true;
+      if (router.canGoBack()) router.back();
+      else router.replace({ pathname: '/trip-records', params: { id: String(trip.id) } });
+      return;
+    }
+    if (outcome.kind === 'busy') return;
+    const key = addOutcomeMessageKey(outcome);
+    Alert.alert(t(ADD_FAILED_TITLE_KEY), key !== null ? t(key) : t('converter.alert.saveFailed.body'), [{ text: t('common.ok') }]);
+  }
+
+  const homeIsJpy = normalizeHomeCurrency(home) === 'JPY';
+  const amountSuffix = domestic ? (homeIsJpy ? t('itemEdit.amountSuffix.jpy') : home) : `${CURRENCIES[trip.base_currency].symbol} ${trip.base_currency}`;
+
+  return (
+    <View style={styles.screen}>
+      <ScrollView style={styles.scrollView} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <View style={styles.formGroup}>
+          <View style={styles.tripCard}>
+            <ThemedText style={styles.tripName} numberOfLines={1}>{trip.name}</ThemedText>
+            {period !== null && <ThemedText style={styles.tripPeriod}>{period}</ThemedText>}
+            <ThemedText style={styles.intro}>{t('tripRecordAdd.intro')}</ThemedText>
+          </View>
+
+          {/* 記録日：旅行の期間の中だけ（既定は旅行の終了日）。時刻は保存した時の時刻 */}
+          <View style={styles.field}>
+            <ThemedText style={styles.label}>{t('tripRecordAdd.date.label')}</ThemedText>
+            <View style={styles.dateRow}>
+              <Pressable
+                onPress={() => setDate(prevDate)}
+                disabled={prevDate === date}
+                accessibilityRole="button"
+                accessibilityLabel={t('tripRecordAdd.date.prev')}
+                hitSlop={8}
+                style={[styles.dateBtn, prevDate === date && styles.disabled]}>
+                <ThemedText style={styles.dateBtnText}>‹</ThemedText>
+              </Pressable>
+              <ThemedText style={styles.dateText}>{dateLabel}</ThemedText>
+              <Pressable
+                onPress={() => setDate(nextDate)}
+                disabled={nextDate === date}
+                accessibilityRole="button"
+                accessibilityLabel={t('tripRecordAdd.date.next')}
+                hitSlop={8}
+                style={[styles.dateBtn, nextDate === date && styles.disabled]}>
+                <ThemedText style={styles.dateBtnText}>›</ThemedText>
+              </Pressable>
+            </View>
+            <ThemedText style={styles.hint}>{t('tripRecordAdd.date.note')}</ThemedText>
+          </View>
+
+          {/* 写真（任意） */}
+          <View style={styles.photoRow}>
+            <View style={styles.thumbSlot}>
+              {photoUri !== null ? (
+                <FitPhoto uri={photoUri} surface="editThumb" saved borderRadius={radius.chip} onPress={() => setPhotoOpen(true)} />
+              ) : (
+                <View style={styles.thumb}>
+                  <View style={styles.thumbPlaceholder}>
+                    <ThemedText style={styles.thumbPlaceholderText}>{t('itemEdit.photo.none')}</ThemedText>
+                  </View>
+                </View>
+              )}
+            </View>
+            <View style={styles.photoTextWrap}>
+              <ThemedText style={styles.photoTitle}>{t('itemEdit.photo.title')}</ThemedText>
+              <ThemedText style={styles.photoSub}>{t('itemEdit.photo.subtitle')}</ThemedText>
+            </View>
+            <Pressable
+              onPress={() => { if (!add.saving) setShowPhotoSheet(true); }}
+              disabled={add.saving}
+              style={({ pressed }) => [styles.photoBtn, pressed && styles.pressed, add.saving && styles.disabled]}>
+              <ThemedText style={styles.photoBtnText}>{photoUri !== null ? t('itemEdit.photo.change') : t('itemEdit.photo.add')}</ThemedText>
+            </Pressable>
+          </View>
+
+          {/* 金額 */}
+          <View style={styles.field}>
+            <ThemedText style={styles.label}>{domestic ? t('itemEdit.amount.label') : t('itemEdit.amount.foreign')}</ThemedText>
+            <View style={styles.amountRow}>
+              <TextInput
+                testID="trip-record-add-amount"
+                style={styles.amountInput}
+                value={amountText}
+                onChangeText={(next) =>
+                  setAmountText((prev) =>
+                    acceptAmountTextChange(prev, next, { decimalSeparator, maxFractionDigits: amountDecimals }) ? next : prev,
+                  )
+                }
+                placeholder="0"
+                placeholderTextColor={color.faint2}
+                keyboardType={keyboard.keyboardType}
+                inputMode={keyboard.inputMode}
+                maxLength={amountGuard.maxLength}
+                onSelectionChange={amountGuard.onSelectionChange}
+                returnKeyType="done"
+                selectTextOnFocus
+              />
+              <ThemedText style={styles.amountSuffix}>{amountSuffix}</ThemedText>
+            </View>
+            {evaluation !== null && (
+              <NumberInputError result={evaluation.amountParse} text={amountText} integerOnly={keyboard.keyboardType === 'number-pad'} />
+            )}
+          </View>
+
+          {/* この記録だけのレート（旅行のレートが使えない時だけ。旅行の設定は変わらない） */}
+          {plan.kind === 'perRecord' && (
+            <View style={styles.field}>
+              <ThemedText style={styles.label}>{t('tripRecordAdd.rate.label')}</ThemedText>
+              <View style={styles.amountRow}>
+                <TextInput
+                  testID="trip-record-add-rate"
+                  style={styles.amountInput}
+                  value={rateText}
+                  onChangeText={setRateText}
+                  placeholder="0"
+                  placeholderTextColor={color.faint2}
+                  keyboardType="decimal-pad"
+                  inputMode="decimal"
+                  returnKeyType="done"
+                  selectTextOnFocus
+                />
+                <ThemedText style={styles.amountSuffix}>{`${trip.base_currency} → ${home}`}</ThemedText>
+              </View>
+              {evaluation?.rateParse != null && <NumberInputError result={evaluation.rateParse} text={rateText} />}
+              <ThemedText style={styles.hint}>
+                {plan.initial !== null
+                  ? t('tripRecordAdd.rate.hint.last', {
+                      rate: formatManualRate(plan.initial.rate, trip.base_currency, home, rateLabels, 'auto'),
+                      date: plan.initial.date,
+                    })
+                  : t('tripRecordAdd.rate.hint.none')}
+              </ThemedText>
+            </View>
+          )}
+
+          {/* 換算プレビュー */}
+          <View style={styles.preview}>
+            <ThemedText style={styles.previewLabel}>
+              {homeIsJpy ? t('itemEdit.preview.jpy') : `${t('home.convertedLabel', { currency: normalizeHomeCurrency(home) })} ≈`}
+            </ThemedText>
+            <ThemedText style={styles.previewValue}>
+              {evaluation !== null && evaluation.preview !== null ? formatHomeAmount(evaluation.preview, home) : '—'}
+            </ThemedText>
+          </View>
+
+          {/* メモ */}
+          <View style={styles.field}>
+            <ThemedText style={styles.label}>{t('itemEdit.memo.label')}</ThemedText>
+            <TextInput
+              style={styles.memoInput}
+              value={memo}
+              onChangeText={setMemo}
+              placeholder={t('itemEdit.memo.placeholder')}
+              placeholderTextColor={color.faint2}
+              maxLength={100}
+              returnKeyType="done"
+            />
+          </View>
+
+          {/* カテゴリー */}
+          <View style={styles.field}>
+            <ThemedText style={styles.label}>{t('itemEdit.category.label')}</ThemedText>
+            <CategorySelector value={category} onChange={setCategory} />
+          </View>
+
+          {/* 候補／購入済み */}
+          <View style={styles.field}>
+            <ThemedText style={styles.label}>{t('itemEdit.status.label')}</ThemedText>
+            <View style={styles.toggle}>
+              <Pressable style={[styles.toggleBtn, !isPurchased && styles.toggleBtnCandidate]} onPress={() => setIsPurchased(false)}>
+                <ThemedText style={[styles.toggleText, !isPurchased && styles.toggleTextCandidate]}>{t('converter.status.candidate')}</ThemedText>
+              </Pressable>
+              <Pressable style={[styles.toggleBtn, isPurchased && styles.toggleBtnPurchased]} onPress={() => setIsPurchased(true)}>
+                <ThemedText style={[styles.toggleText, isPurchased && styles.toggleTextPurchased]}>{t('converter.status.purchased')}</ThemedText>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+
+      <View style={styles.footer}>
+        <PrimaryButton
+          title={add.saving ? t('itemEdit.save.saving') : t('itemEdit.save.action')}
+          onPress={() => { void handleSave(); }}
+          disabled={!canSave}
+          loading={add.saving}
+        />
+      </View>
+
+      <PhotoModal uri={photoOpen ? photoUri : null} onClose={() => setPhotoOpen(false)} />
+      <PhotoChangeSheet
+        visible={showPhotoSheet}
+        onClose={() => setShowPhotoSheet(false)}
+        hasPhoto={photoUri !== null}
+        onTakePhoto={() => { void takePhoto(); }}
+        onPickLibrary={() => { void pickPhoto(); }}
+        onDelete={() => { void deletePhoto(); }}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: color.bgScreen },
+  center: { alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
+  missingText: { fontSize: 15, fontWeight: '600', color: color.muted, textAlign: 'center', lineHeight: 22 },
+  missingBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: radius.button, borderWidth: 1.5, borderColor: color.inputBorder },
+  missingBtnText: { fontSize: 15, fontWeight: '700', color: color.body },
+  scrollView: { flex: 1 },
+  scroll: { padding: 18, paddingBottom: 8, maxWidth: 480, width: '100%', alignSelf: 'center' },
+  formGroup: { gap: 14 },
+  footer: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 16,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: color.line2,
+    backgroundColor: color.bgScreen,
+  },
+  tripCard: { backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line, padding: 14, gap: 4, ...shadow.card },
+  tripName: { fontSize: 16, fontWeight: '700', color: color.text },
+  tripPeriod: { fontSize: 12.5, fontWeight: '500', color: color.muted, fontVariant: ['tabular-nums'] },
+  intro: { fontSize: 12, fontWeight: '500', color: color.muted, lineHeight: 18, marginTop: 4 },
+  field: { gap: 8 },
+  label: { fontSize: 13, fontWeight: '600', color: color.body },
+  hint: { fontSize: 12, fontWeight: '500', color: color.muted, lineHeight: 17 },
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: color.card,
+    borderRadius: radius.chip,
+    borderWidth: 1.5,
+    borderColor: color.inputBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  dateBtn: { width: 44, height: 40, alignItems: 'center', justifyContent: 'center' },
+  dateBtnText: { fontSize: 26, fontWeight: '600', color: color.body },
+  dateText: { fontSize: 16, fontWeight: '700', color: color.text, fontVariant: ['tabular-nums'] },
+  photoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: color.card,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: color.line,
+    padding: 14,
+    ...shadow.card,
+  },
+  thumb: { width: 72, height: 72, borderRadius: radius.chip, overflow: 'hidden', backgroundColor: color.line2 },
+  thumbSlot: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center' },
+  thumbPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  thumbPlaceholderText: { fontSize: 11, fontWeight: '600', color: color.faint2 },
+  photoTextWrap: { flex: 1, gap: 2 },
+  photoTitle: { fontSize: 14, fontWeight: '700', color: color.text },
+  photoSub: { fontSize: 11.5, fontWeight: '500', color: color.muted },
+  photoBtn: { borderRadius: radius.chip, borderWidth: 1.5, borderColor: color.inputBorder, paddingHorizontal: 12, paddingVertical: 8 },
+  photoBtnText: { fontSize: 12.5, fontWeight: '700', color: color.body },
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: color.card,
+    borderRadius: radius.chip,
+    borderWidth: 1.5,
+    borderColor: color.inputBorder,
+    paddingHorizontal: 16,
+  },
+  amountInput: { flex: 1, fontSize: 24, fontWeight: '700', color: color.text, paddingVertical: 12, fontVariant: ['tabular-nums'] },
+  amountSuffix: { fontSize: 14, fontWeight: '600', color: color.muted },
+  preview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: color.primarySoft,
+    borderRadius: radius.chip,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  previewLabel: { fontSize: 13, fontWeight: '600', color: color.primaryDark },
+  previewValue: { fontSize: 20, fontWeight: '700', color: color.primaryDark, fontVariant: ['tabular-nums'] },
+  memoInput: {
+    backgroundColor: color.card,
+    borderRadius: radius.chip,
+    borderWidth: 1.5,
+    borderColor: color.inputBorder,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+    color: color.text,
+  },
+  toggle: { flexDirection: 'row', borderRadius: radius.chip, borderWidth: 1.5, borderColor: color.inputBorder, overflow: 'hidden' },
+  toggleBtn: { flex: 1, paddingVertical: 12, alignItems: 'center' },
+  toggleBtnCandidate: { backgroundColor: color.candidateSoft },
+  toggleBtnPurchased: { backgroundColor: color.primaryBorder },
+  toggleText: { fontSize: 14, fontWeight: '700', color: color.muted },
+  toggleTextCandidate: { color: color.candidateText },
+  toggleTextPurchased: { color: color.purchasedText, fontWeight: '800' },
+  pressed: { opacity: 0.85 },
+  disabled: { opacity: 0.4 },
+});
