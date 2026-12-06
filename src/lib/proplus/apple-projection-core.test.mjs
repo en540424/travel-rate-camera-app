@@ -46,8 +46,10 @@ function rich() {
   return s;
 }
 
+// endedTripIds：終了した旅行の id（H-X25）は必須の入力。既存の試験は「終了した旅行が無い」ので空の集合を明示する
+const NO_ENDED = new Set();
 const input = (o = {}) => ({
-  state: rich(), access: 'full', loadStatus: { status: 'ok' }, now: NOW, trip: TRIP, tz: 'Europe/Paris', lang: 'ja', variant: 'prod',
+  state: rich(), access: 'full', loadStatus: { status: 'ok' }, now: NOW, trip: TRIP, tz: 'Europe/Paris', endedTripIds: NO_ENDED, lang: 'ja', variant: 'prod',
   labels: echo, formatEventTime: fmtTime, categoryLabel: (k) => `CAT:${k}`, formatDayLabel: (d) => `D:${d}`, ...o,
 });
 const widget = (o) => P.buildAppleWidgetSnapshot(input(o));
@@ -243,7 +245,7 @@ test('金額・レート・記録の欄が射影の型にも出力にも無い�
 test('ウィジェット（full × ok）：W-12 の buildWidgetSnapshot の値はそのまま、広げた欄が付く（lang・variant・links・labels・timeText・link・分類の訳・timelineHints）', () => {
   const { snapshot: sn, trimmed } = widget();
   assert.equal(trimmed, false);
-  const base = W12.buildWidgetSnapshot({ state: rich(), access: 'full', loadStatus: { status: 'ok' }, now: NOW, trip: { id: 1, name: TRIP.name }, tz: 'Europe/Paris' }).snapshot;
+  const base = W12.buildWidgetSnapshot({ state: rich(), access: 'full', loadStatus: { status: 'ok' }, now: NOW, trip: { id: 1, name: TRIP.name }, tz: 'Europe/Paris', endedTripIds: NO_ENDED }).snapshot;
   for (const k of ['version', 'kind', 'generatedAt', 'validUntil', 'access', 'locked', 'lockedReason', 'quickLaunch', 'trip', 'today']) assert.deepEqual(sn[k], base[k], k);
   assert.deepEqual(sn.events.map((e) => [e.id, e.title, e.startsAt, e.endsAt, e.allDay, e.dateLocal, e.tz]), base.events.map((e) => [e.id, e.title, e.startsAt, e.endsAt, e.allDay, e.dateLocal, e.tz]));
   assert.deepEqual(sn.reminders.map((r) => [r.id, r.title, r.fireAt, r.done, r.eventId]), base.reminders.map((r) => [r.id, r.title, r.fireAt, r.done, r.eventId]));
@@ -408,6 +410,36 @@ test('Watch：リマインダーは今日以降の鳴るものと今日完了し
   assert.deepEqual(r.reminders.map((x) => [x.id, x.done, x.timeText]), [['r6', true, '08:00'], ['r1', false, '15:00'], ['r2', false, '09:00']]);
   const many = stateOf({ reminders: Array.from({ length: 130 }, (_, i) => mkRem(i, { trigger: { kind: 'absolute', atLocal: `2026-12-21T${String(i % 24).padStart(2, '0')}:${String(Math.floor(i / 24)).padStart(2, '0')}`, tz: 'Europe/Paris' } })) });
   assert.equal(watch({ state: many, limits: { watchMaxBytes: 10_000_000 } }).snapshot.reminders.length, 100);
+});
+
+test('H-X25：終了した旅行のリマインダーは、ウィジェットの次のリマインダーにも Watch の鳴る物にも出さない（今日完了した物は残す）。終了していない旅行・関係の無い id は今と同じ', () => {
+  const doneToday = '2026-12-20T09:00:00.000Z';
+  const s = stateOf({ events: [mkEvent(1)], reminders: [
+    mkRem(1), mkRem(2, { trigger: { kind: 'absolute', atLocal: '2026-12-25T09:00', tz: 'Europe/Paris' } }),
+    mkRem(3, { doneAt: doneToday, trigger: { kind: 'absolute', atLocal: '2026-12-20T08:00', tz: 'Europe/Paris' } }),
+    mkRem(4, { tripId: 2 }),
+  ] });
+  const ids = (r) => r.snapshot.reminders.map((x) => x.id);
+  // 終了した旅行が無い時（今まで）
+  assert.deepEqual(ids(widget({ state: s })), ['r1']);
+  assert.deepEqual(ids(watch({ state: s })), ['r3', 'r1', 'r2']);
+  // 表示する旅行（1）が終了している：鳴る物（r1・r2）は出さない。今日完了した r3 は鳴る物ではないので Watch に残す（件数 totals も鳴る物を数えない）
+  const ended = new Set([1]);
+  assert.deepEqual(ids(widget({ state: s, endedTripIds: ended })), []);
+  const w = watch({ state: s, endedTripIds: ended }).snapshot;
+  assert.deepEqual(w.reminders.map((x) => [x.id, x.done]), [['r3', true]]);
+  assert.equal(w.totals.reminders, 1);
+  // 別の旅行が終了していても、関係の無い id だけでも、今まで（空の集合）と全体が同じ
+  for (const other of [new Set([2]), new Set([99, 100])]) {
+    assert.deepEqual(widget({ state: s, endedTripIds: other }), widget({ state: s }));
+    assert.deepEqual(watch({ state: s, endedTripIds: other }), watch({ state: s }));
+  }
+  // 再開（集合から外す）と戻る・行は残る
+  assert.deepEqual(ids(widget({ state: s, endedTripIds: new Set() })), ['r1']);
+  assert.equal(s.reminders.length, 4);
+  // 表示する旅行が別（2）で、その旅行が終了している
+  assert.deepEqual(ids(widget({ state: s, trip: { id: 2, name: 'MK-TRIP-2' }, endedTripIds: new Set([2]) })), []);
+  assert.deepEqual(ids(widget({ state: s, trip: { id: 2, name: 'MK-TRIP-2' } })), ['r4']);
 });
 
 test('Watch：持ち物は旅行の分・買い物は旅行と日常の分。未チェックを先に・各300件・total は ack と別（件数の上限）', () => {

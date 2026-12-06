@@ -73,6 +73,17 @@ const TNT = `${T}/trip-names-core.test.mjs`;
 // 独立検品 F（横断検索の検品）：記録のメモの hook の db・上限の並び・許可リスト・正規化の癖・見出しの件数
 const ASTRULES = `${T}/static-ast-rules.mjs`;
 const HISTHW = 'src/hooks/use-history-memo-search.web.ts';
+// H-X25（5-A）：終了した旅行のリマインダーは鳴らさない（endedTripIds）
+const NOTIF = `${T}/proplus-notifications-core.ts`;
+const NOTIFT = `${T}/proplus-notifications-core.test.mjs`;
+const PROJC = `${T}/proplus-projection-core.ts`;
+const PROJT = `${T}/proplus-projection-core.test.mjs`;
+const APPLEC = `${T}/apple-projection-core.ts`;
+const APPLET = `${T}/apple-projection-core.test.mjs`;
+const ENDEDT = `${T}/proplus-ended-trip-reminders.test.mjs`;
+const REMSCREEN = 'src/app/proplus/reminders.tsx';
+const TRREAD = 'src/hooks/use-trip-reader.native.ts';
+const TRREADWEB = 'src/hooks/use-trip-reader.ts';
 
 /** @type {{ id: string, file: string, find: string, replace: string, tests: string[] }[]} */
 const MUTANTS = [
@@ -718,6 +729,28 @@ const MUTANTS = [
   { id: "U8-41 画面：地図への導線を出さない", file: "src/app/proplus/schedule.tsx", find: "const mapHref = gate.open && activeTrip ? placeMapHref(", replace: "const mapHref = false ? placeMapHref(", tests: ["src/lib/proplus/schedule-screen-run.test.mjs"] },
   { id: "U8-42 訳：fr を元の言い回しに戻す", file: "src/i18n/dict/fr.ts", find: "{ one: '{count} événement dans ce lieu'", replace: "{ one: '{count} événement à ce lieu'", tests: ["src/lib/proplus/schedule-nav-screens.test.mjs"] },
   { id: "U8-43 訳：pt を元の言い回しに戻す", file: "src/i18n/dict/pt.ts", find: "'proplus.place.events.more': { one: 'mais {count}'", replace: "'proplus.place.events.more': { one: '{count} a mais'", tests: ["src/lib/proplus/schedule-nav-screens.test.mjs"] },
+  // H-X25（5-A）：終了した（アーカイブ済み）旅行のリマインダーは鳴らさない。計画の核・射影・Watch・engine・store の配線・画面の「次に鳴る」・旅行の読み取り
+  { id: "H25-1 通知の計画：終了した旅行の除外を外す", file: NOTIF, find: "if (endedTripIds.has(r.tripId)) continue;", replace: "", tests: [NOTIFT, ENDEDT] },
+  { id: "H25-2 通知の計画：終了していない旅行を除く（向きを逆にする）", file: NOTIF, find: "if (endedTripIds.has(r.tripId)) continue;", replace: "if (!endedTripIds.has(r.tripId)) continue;", tests: [NOTIFT] },
+  { id: "H25-3 通知の計画：集合を核へ渡さない（空の集合にする）", file: NOTIF, find: "const desired = desiredNotifications(state, now, endedTripIds);", replace: "const desired = desiredNotifications(state, now, new Set<number>());", tests: [NOTIFT, ENDEDT] },
+  { id: "H25-4 通知の計画：枠（50件）に数えた後で除く（終了した旅行が枠を使う）", file: NOTIF, find: "const desired = desiredNotifications(state, now, endedTripIds);", replace: "const desired = desiredNotifications(state, now, new Set<number>()).filter((d) => !state.reminders.some((r) => r.id === d.reminderId && endedTripIds.has(r.tripId)));", tests: [NOTIFT] },
+  { id: "H25-5 射影：ウィジェットだけ、終了した旅行のリマインダーの除外を外す", file: PROJC, find: ".filter((r) => !input.endedTripIds.has(r.tripId))", replace: ".filter(() => true)", tests: [PROJT, APPLET, ENDEDT] },
+  { id: "H25-6 Apple の射影：ウィジェットの射影へ集合を渡さない（空の集合にする）", file: APPLEC, find: "endedTripIds: input.endedTripIds,", replace: "endedTripIds: new Set<number>(),", tests: [APPLET] },
+  { id: "H25-7 Watch：鳴る物の除外を外す", file: APPLEC, find: "if (input.endedTripIds.has(r.tripId)) continue;", replace: "", tests: [APPLET] },
+  { id: "H25-8 Watch：今日完了した物も、終了した旅行なら除く（除外を枝の前へ移す）", file: APPLEC, find: "if (!isLive(r) || !r.enabled || r.tripId !== trip.id || !validId(r.id)) continue;", replace: "if (!isLive(r) || !r.enabled || r.tripId !== trip.id || !validId(r.id) || input.endedTripIds.has(r.tripId)) continue;", tests: [APPLET] },
+  { id: "H25-9 engine：通知の計画へ空の集合を渡す（呼び手の集合を使わない）", file: ENGINE, find: "scheduled, endedTripIds });", replace: "scheduled, endedTripIds: new Set<number>() });", tests: [ENDEDT] },
+  { id: "H25-10 engine：射影の計画の集合を空にする", file: ENGINE, find: "now: deps.now(), ...input });", replace: "now: deps.now(), ...input, endedTripIds: new Set<number>() });", tests: [ENDEDT] },
+  { id: "H25-11 store の配線：集合を空にして渡す", file: ACTIONS, find: "engine.planNotifications(scheduled, endedTripIds)", replace: "engine.planNotifications(scheduled, new Set<number>())", tests: [ENDEDT] },
+  { id: "H25-12 store の配線：集合を落とす（第2引数を渡さない）", file: ACTIONS, find: "engine.planNotifications(scheduled, endedTripIds)", replace: "engine.planNotifications(scheduled, undefined as never)", tests: [ENDEDT] },
+  { id: "H25-13 画面の core：計画を空の集合で作る（エンジンと集合が割れる）", file: REMC, find: "const plan = planForScreen({ ...i, endedTripIds: i.endedTripIds });", replace: "const plan = planForScreen({ ...i, endedTripIds: new Set<number>() });", tests: [REMV] },
+  { id: "H25-14 画面の core：集合が分からない（null）時も、空の集合として計画を作る", file: REMC, find: "if (i.endedTripIds === null) return { kind: 'hidden', ringsOff: false };", replace: "i = { ...i, endedTripIds: i.endedTripIds ?? new Set<number>() };", tests: [REMV] },
+  { id: "H25-15 画面の core：旅行の一覧が読めていなくても集合を作る", file: REMC, find: "if (names.status !== 'ready') return null;", replace: "if (names.status === 'idle') return null;", tests: [REMV] },
+  { id: "H25-16 画面の core：終了の印（ended）を見ず、全部の旅行を終了とする", file: REMC, find: "names.trips.filter((t) => t.ended).map((t) => t.id)", replace: "names.trips.map((t) => t.id)", tests: [REMV] },
+  { id: "H25-17 画面：「次に鳴る」へ空の集合を渡す", file: REMSCREEN, find: "saveUnknown, now, endedTripIds });", replace: "saveUnknown, now, endedTripIds: new Set<number>() });", tests: [REMV, ENDEDT] },
+  { id: "H25-18 画面：旅行の一覧を、一覧を出さない時にも読む", file: REMSCREEN, find: "useAllTripNames(screen.kind === 'ready')", replace: "useAllTripNames(true)", tests: [REMV, ENDEDT] },
+  { id: "H25-19 旅行の読み取り（native）：終了の印を常に偽にする", file: TRREAD, find: "ended: r.archived_at !== null", replace: "ended: false", tests: [ENDEDT] },
+  { id: "H25-20 旅行の読み取り（web）：終了の印を常に偽にする", file: TRREADWEB, find: "ended: r.archived_at !== null && r.archived_at !== undefined", replace: "ended: false", tests: [ENDEDT] },
+  { id: "H25-21 削除の手順（計画）：終了した旅行の集合を、名前つきの定数でなく直書きの空の集合にする", file: STORAGE, find: "scheduled, endedTripIds: NO_ENDED_TRIPS });", replace: "scheduled, endedTripIds: new Set<number>() });", tests: [ENDEDT] },
 ];
 
 const only = process.argv[2];

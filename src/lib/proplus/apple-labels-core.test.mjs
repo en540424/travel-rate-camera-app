@@ -36,7 +36,8 @@ const EMPTY_STATE = { ...STATE, events: [], reminders: [], listItems: [] };
 
 const tFor = (lang) => (key, params) => translate(DICTIONARIES, lang, key, params);
 const base = (o = {}) => ({
-  state: STATE, access: 'full', loadStatus: { status: 'ok' }, now: NOW, trip: TRIP, tz: 'Europe/Paris', lang: 'ja', variant: 'prod',
+  // endedTripIds：終了した旅行の id（H-X25）は必須の入力。ここは「終了した旅行が無い」
+  state: STATE, access: 'full', loadStatus: { status: 'ok' }, now: NOW, trip: TRIP, tz: 'Europe/Paris', endedTripIds: new Set(), lang: 'ja', variant: 'prod',
   labels: L.buildAppleLabels(tFor('ja')), formatEventTime: () => '09:30', ...o,
 });
 const widget = (o) => P.buildAppleWidgetSnapshot(base(o));

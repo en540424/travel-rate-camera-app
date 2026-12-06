@@ -236,33 +236,33 @@ test('INV-23：empty の時も、掃除・Watch の取り込み・通知の予�
   assert.equal(e.ctl.mut, 0);
   assert.deepEqual(calls.removedOps, []);
   // 通知：empty の時は keep（予約をそのままにする）
-  assert.deepEqual(engine.planNotifications({ r1: { osId: 'o1', fireAt: '2026-12-10T00:00:00.000Z' } }), { kind: 'keep' });
+  assert.deepEqual(engine.planNotifications({ r1: { osId: 'o1', fireAt: '2026-12-10T00:00:00.000Z' } }, new Set()), { kind: 'keep' }); // 終了した旅行の id（H-X25）は必須。ここは「終了した旅行が無い」
 });
 
 test('通知・射影の計画：アクセスが full でなければ全部取り消す・locked の射影（読み込みに依らない）／blocked・読み込み中は keep・射影を書かない', async () => {
   const sched = { r1: { osId: 'o1', fireAt: '2026-12-10T00:00:00.000Z' } };
   for (const kind of ['blocked:invalid', 'blocked:read_error', 'loading', 'ok', 'empty']) {
     const { engine } = await prepared(kind, 'read_only');
-    const p = engine.planNotifications(sched);
+    const p = engine.planNotifications(sched, new Set());
     assert.equal(p.kind, 'cancel_all', kind);
     assert.deepEqual(p.cancel, [{ reminderId: 'r1', osId: 'o1' }], kind);
-    const w = engine.planProjection({ trip: null, tz: null });
+    const w = engine.planProjection({ trip: null, tz: null, endedTripIds: new Set() });
     assert.equal(w.write, true, kind);
     assert.equal(w.snapshot.locked, true, kind);
     assert.deepEqual(w.snapshot.events, [], kind);
   }
   for (const kind of ['blocked:invalid', 'blocked:newer_version', 'blocked:read_error', 'loading']) {
     const { engine } = await prepared(kind, 'full');
-    assert.deepEqual(engine.planNotifications(sched), { kind: 'keep' }, kind);
-    assert.deepEqual(engine.planProjection({ trip: null, tz: null }), { write: false, reason: 'load_not_ok' }, kind);
+    assert.deepEqual(engine.planNotifications(sched, new Set()), { kind: 'keep' }, kind);
+    assert.deepEqual(engine.planProjection({ trip: null, tz: null, endedTripIds: new Set() }), { write: false, reason: 'load_not_ok' }, kind);
   }
   const { engine: ok } = await prepared('ok', 'full');
-  assert.equal(ok.planNotifications(sched).kind, 'sync');
-  const w = ok.planProjection({ trip: { id: 1, name: 'Paris' }, tz: 'Europe/Paris' });
+  assert.equal(ok.planNotifications(sched, new Set()).kind, 'sync');
+  const w = ok.planProjection({ trip: { id: 1, name: 'Paris' }, tz: 'Europe/Paris', endedTripIds: new Set() });
   assert.equal(w.write, true);
   assert.equal(w.snapshot.locked, false);
   const { engine: empty } = await prepared('empty', 'full');
-  const we = empty.planProjection({ trip: null, tz: null });
+  const we = empty.planProjection({ trip: null, tz: null, endedTripIds: new Set() });
   assert.equal(we.write, true);
   assert.equal(we.snapshot.locked, false);
   assert.deepEqual([we.snapshot.events, we.snapshot.packing.items], [[], []]);

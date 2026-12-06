@@ -151,8 +151,8 @@ test('N-1：planNotifications・planProjection は、saveUnknown・deleteIncompl
   for (const kind of KINDS) {
     const { e, engine } = await build(kind, 'full');
     e.resetCount();
-    const plan = engine.planNotifications(SCHEDULED);
-    const proj = engine.planProjection({ trip: null, tz: null });
+    const plan = engine.planNotifications(SCHEDULED, new Set()); // 終了した旅行の id（H-X25）は必須。ここは「終了した旅行が無い」
+    const proj = engine.planProjection({ trip: null, tz: null, endedTripIds: new Set() });
     assert.equal(e.st.n, 0, kind); // 計画は読み書きしない
     if (kind === 'ok') {
       assert.notDeepEqual(plan, { kind: 'keep' }, kind); // 通常は同期の計画
@@ -163,8 +163,8 @@ test('N-1：planNotifications・planProjection は、saveUnknown・deleteIncompl
     }
     for (const access of ['read_only', 'upsell']) {
       engine.setAccess(access);
-      assert.equal(engine.planNotifications(SCHEDULED).kind, 'cancel_all', `${kind}/${access}`);
-      const p = engine.planProjection({ trip: null, tz: null });
+      assert.equal(engine.planNotifications(SCHEDULED, new Set()).kind, 'cancel_all', `${kind}/${access}`);
+      const p = engine.planProjection({ trip: null, tz: null, endedTripIds: new Set() });
       assert.equal(p.write === true && p.snapshot.locked === true, true, `${kind}/${access}`);
     }
   }

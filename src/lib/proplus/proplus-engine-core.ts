@@ -474,14 +474,19 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
     /**
      * 通知の予約の計画（`planNotifications`）。`access` と読み込みの状態は store の今の値。**削除の途中・保存の結果が分からない間は、データを信用できない状態
      * （`blocked` と同じ）として渡す**：`full` では `keep`（予約をそのままにする。前の状態で予約を同期し直して、ファイルにある新しいリマインダーの通知を取り消さない）。
-     * アクセスが `full` でなければ全部の取り消し（データに依らない：INV-18）
+     * アクセスが `full` でなければ全部の取り消し（データに依らない：INV-18）。
+     * `endedTripIds`：終了した（アーカイブ済み）旅行の id（DB の `archived_at IS NOT NULL`。H-X25）。**必須**。呼び手（W-16b）が旅行の表から取って渡す
+     * （Pro+ のデータのファイルは旅行の状態を持たない）。その旅行のリマインダーは予約しない・予約済みなら取り消す（`sync` の時）。データ（行）は消さない
      */
-    planNotifications(scheduled: ScheduledMap): NotificationPlan {
-      return planNotifications({ state: state.data, access: state.access, loadStatus: effectiveLoadStatus(), now: deps.now(), scheduled });
+    planNotifications(scheduled: ScheduledMap, endedTripIds: ReadonlySet<number>): NotificationPlan {
+      return planNotifications({ state: state.data, access: state.access, loadStatus: effectiveLoadStatus(), now: deps.now(), scheduled, endedTripIds });
     },
 
-    /** ウィジェットの射影の計画（`buildWidgetSnapshot`。`projectionWriteMode` に従う）。削除の途中・保存の結果が分からない間は `blocked` と同じ（`full` では書かない） */
-    planProjection(input: { trip: ProjectionTrip | null; tz: string | null; entitlementExpiresAt?: string | null }): WidgetSnapshotResult {
+    /**
+     * ウィジェットの射影の計画（`buildWidgetSnapshot`。`projectionWriteMode` に従う）。削除の途中・保存の結果が分からない間は `blocked` と同じ（`full` では書かない）。
+     * `endedTripIds`（**必須**）：終了した旅行のリマインダーは「次のリマインダー」に出さない（通知の予約と同じ。H-X25）
+     */
+    planProjection(input: { trip: ProjectionTrip | null; tz: string | null; entitlementExpiresAt?: string | null; endedTripIds: ReadonlySet<number> }): WidgetSnapshotResult {
       return buildWidgetSnapshot({ state: state.data, access: state.access, loadStatus: effectiveLoadStatus(), now: deps.now(), ...input });
     },
   };

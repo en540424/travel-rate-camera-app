@@ -17,13 +17,14 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useNow } from '@/hooks/use-now';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { buildDoneReminderOp } from '@/lib/proplus/reminders-ops-core';
 import {
-  buildNextRingsView, buildRemindersView, noTripMessageKey, REMINDER_ACTION_HIT_SLOP, reminderPartTexts, REMINDERS_WRITE_NOTICE_KEYS, resolveRemindersScreen,
+  buildNextRingsView, buildRemindersView, endedTripIdsOf, noTripMessageKey, REMINDER_ACTION_HIT_SLOP, reminderPartTexts, REMINDERS_WRITE_NOTICE_KEYS, resolveRemindersScreen,
   type ReminderItemView,
 } from '@/lib/proplus/reminders-screen-core';
 import { createTapGate } from '@/lib/proplus/screen-flow-core';
@@ -40,6 +41,8 @@ export default function RemindersScreen() {
   const tapGate = useRef(createTapGate(Date.now));
 
   const screen = resolveRemindersScreen({ access, loadStatus, deleteIncomplete, saveUnknown, tripId: activeTrip?.id ?? null });
+  // 終了した旅行の id（H-X25）：「次に鳴る」を、終了した旅行を除くエンジンの計画（枠を他の旅行と分け合う）と同じ集合で作る。一覧を出す時だけ旅行の表を読む。読めるまでは null（次に鳴るは出さない）
+  const endedTripIds = endedTripIdsOf(useAllTripNames(screen.kind === 'ready'));
 
   if (screen.kind === 'hidden') return null;
   if (screen.kind === 'loading') {
@@ -63,7 +66,7 @@ export default function RemindersScreen() {
   }
 
   const view = buildRemindersView({ state: data, tripId: screen.tripId, actions: screen.actions, now });
-  const rings = buildNextRingsView({ state: data, tripId: screen.tripId, access, loadStatus, deleteIncomplete, saveUnknown, now });
+  const rings = buildNextRingsView({ state: data, tripId: screen.tripId, access, loadStatus, deleteIncomplete, saveUnknown, now, endedTripIds });
   const openNew = () => {
     if (tapGate.current.tap()) router.push('/proplus/reminders-edit');
   };

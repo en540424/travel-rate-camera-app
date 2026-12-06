@@ -11,7 +11,8 @@ const { clock, Limits, Reminders, seeded, V2 } = await import('./proplus-v2-fixt
 
 const NOW = new Date('2026-12-20T12:00:00.000Z');
 const OK = { status: 'ok' };
-const plan = (o) => N.planNotifications({ now: NOW, scheduled: {}, loadStatus: OK, access: 'full', ...o });
+const NO_ENDED = new Set(); // 終了した旅行の id（H-X25）は必須の入力。既存の試験は「終了した旅行が無い」ので空の集合を明示する
+const plan = (o) => N.planNotifications({ now: NOW, scheduled: {}, loadStatus: OK, access: 'full', endedTripIds: NO_ENDED, ...o });
 const abs = (atLocal, tz = 'UTC') => ({ kind: 'absolute', atLocal, tz });
 
 /** 絶対時刻（UTC）のリマインダーを足す */
@@ -132,4 +133,110 @@ test('通知の文：リマインダーの title と予定の名前（利用者�
   const d = plan({ state: s }).desired[0];
   assert.equal(d.title, 'Passport 🛂');
   assert.equal(d.eventTitle, null);
+});
+
+// ─── H-X25：終了した（アーカイブ済み）旅行のリマインダーは鳴らさない（endedTripIds） ───────────────────────────────
+// `isReminderActive` は旅行の状態を知らない（旅行は DB・Pro+ の状態はファイル）ので、計画の側で `endedTripIds`（DB の `archived_at IS NOT NULL` の id）を受けて除く。
+// 行（データ）は消さない。旅行を再開（アーカイブを戻す）すると次の計画で戻る。枠（notificationMaxScheduled 件）には数えない。
+
+/** 旅行1と旅行2のリマインダー（絶対時刻・UTC）。ids = [A1, B1, A2, B2]（A＝旅行1・B＝旅行2） */
+function twoTrips() {
+  return withReminders([
+    { at: '2026-12-21T09:00', title: 'A1' },
+    { at: '2026-12-22T09:00', title: 'B1', extra: { tripId: 2 } },
+    { at: '2026-12-23T09:00', title: 'A2' },
+    { at: '2026-12-24T09:00', title: 'B2', extra: { tripId: 2 } },
+  ]);
+}
+const entriesOf = (p) => Object.fromEntries(p.desired.map((d, i) => [d.reminderId, { osId: `os-${i}`, fireAt: d.fireAt, sig: d.sig }]));
+
+test('H-X25：終了した旅行のリマインダーは予約の計画（desired・schedule）に入らない。終了していない旅行のは今と同じ中身・行は残る・入力は書き換えない', () => {
+  const { s, ids } = twoTrips();
+  const before = JSON.stringify(s);
+  const none = plan({ state: s });
+  assert.deepEqual(none.desired.map((d) => d.reminderId), ids, '終了した旅行が無い時は4件とも');
+  const p = plan({ state: s, endedTripIds: new Set([2]) });
+  assert.equal(p.kind, 'sync');
+  assert.deepEqual(p.desired.map((d) => d.reminderId), [ids[0], ids[2]], '旅行2（終了）のものは入らない');
+  assert.deepEqual(p.schedule.map((d) => d.reminderId), [ids[0], ids[2]], '予約もしない');
+  for (const d of p.desired) assert.deepEqual(d, none.desired.find((x) => x.reminderId === d.reminderId), '終了していない旅行のものは今までと同じ中身');
+  assert.equal(JSON.stringify(s), before, '入力の状態を書き換えない');
+  assert.equal(s.reminders.length, 4, '行は消さない');
+  // 全部の旅行が終了している時は、何も予約しない（sync のまま・keep や cancel_all にはならない）
+  assert.deepEqual(plan({ state: s, endedTripIds: new Set([1, 2]) }), { kind: 'sync', cancel: [], schedule: [], desired: [] });
+  // 単独の desiredNotifications も同じ規則（第3引数）
+  assert.deepEqual(N.desiredNotifications(s, NOW, new Set([2])).map((d) => d.reminderId), [ids[0], ids[2]]);
+});
+
+test('H-X25：isReminderActive は変えない（旅行の状態を見ない）。終了した旅行のリマインダーも、判定は真のまま・鳴る時刻も同じ', () => {
+  const { s, ids } = twoTrips();
+  for (const id of ids) {
+    const r = s.reminders.find((x) => x.id === id);
+    assert.equal(Reminders.isReminderActive(s, r), true, id);
+    assert.notEqual(Reminders.reminderFireAt(s, r), null, id);
+  }
+});
+
+test('H-X25：予約済みの終了した旅行のリマインダーは、次の計画で取り消す（残すものは取り消さない・osId はそのまま）', () => {
+  const { s, ids } = twoTrips();
+  const scheduled = entriesOf(plan({ state: s })); // 終了する前：4件とも予約済み
+  assert.equal(Object.keys(scheduled).length, 4);
+  const p = plan({ state: s, scheduled, endedTripIds: new Set([2]) });
+  assert.equal(p.kind, 'sync');
+  assert.deepEqual(p.cancel, [ids[1], ids[3]].sort().map((reminderId) => ({ reminderId, osId: scheduled[reminderId].osId })), '旅行2のものだけ取り消す');
+  assert.deepEqual(p.schedule, [], '残る2件は予約し直さない');
+  assert.deepEqual(p.desired.map((d) => d.reminderId), [ids[0], ids[2]]);
+});
+
+test('H-X25：旅行を再開（アーカイブを戻して集合から外す）と、次の計画で再び予約される。終了している間に取り消した予約は戻らない（新しく予約する）', () => {
+  const { s, ids } = twoTrips();
+  const whileEnded = plan({ state: s, endedTripIds: new Set([2]) });
+  const scheduled = entriesOf(whileEnded); // 終了している間の予約（旅行1の2件だけ）
+  const resumed = plan({ state: s, scheduled, endedTripIds: new Set() });
+  assert.deepEqual(resumed.cancel, [], '旅行1の予約は残す');
+  assert.deepEqual(resumed.schedule.map((d) => d.reminderId), [ids[1], ids[3]], '旅行2（再開）のものを予約する');
+  assert.deepEqual(resumed.desired.map((d) => d.reminderId), ids);
+  // 別の旅行の id だけを集合に入れても、再開した旅行には影響しない
+  assert.deepEqual(plan({ state: s, scheduled, endedTripIds: new Set([3]) }).schedule.map((d) => d.reminderId), [ids[1], ids[3]]);
+});
+
+test('H-X25：関係の無い id（リマインダーの無い旅行・存在しない旅行）だけの集合は、空の集合と同じ結果（deepEqual）。完了・無効・窓の外の規則も今のまま', () => {
+  const { s } = withReminders([
+    { at: '2026-12-21T09:00' }, { at: '2026-12-22T09:00', done: true }, { at: '2026-12-23T09:00', extra: { enabled: false } }, { at: '2027-03-01T09:00' }, { at: '2026-12-24T09:00', deleted: true },
+    { at: '2026-12-25T09:00', extra: { tripId: 2 } },
+  ]);
+  const scheduled = entriesOf(plan({ state: s }));
+  const base = plan({ state: s, scheduled });
+  for (const ended of [new Set(), new Set([3]), new Set([99, 100, -1])]) assert.deepEqual(plan({ state: s, scheduled, endedTripIds: ended }), base);
+  assert.deepEqual(base.desired.map((d) => d.title), ['r', 'r'], '未完了・有効・窓の中・生きている（旅行1の1件と旅行2の1件）');
+  // 旅行2を終了すると、完了・無効などの規則は変えずに旅行2の1件だけが減る
+  assert.equal(plan({ state: s, scheduled, endedTripIds: new Set([2]) }).desired.length, 1);
+});
+
+test('H-X25：終了した旅行のものは枠（notificationMaxScheduled 件）を使わない（終了した旅行に早い時刻の物が50件以上あっても、終了していない旅行の物が予約される）', () => {
+  const early = Array.from({ length: Limits.notificationMaxScheduled + 5 }, (_, i) => ({
+    at: `2026-12-21T${String(Math.floor(i / 6)).padStart(2, '0')}:${String((i % 6) * 10).padStart(2, '0')}`, title: `ended-${i}`, extra: { tripId: 2 },
+  }));
+  const { s } = withReminders([...early, { at: '2026-12-30T09:00', title: 'mine' }]);
+  const p = plan({ state: s, endedTripIds: new Set([2]) });
+  assert.deepEqual(p.desired.map((d) => d.title), ['mine'], '終了した旅行の55件は枠に数えない');
+  assert.deepEqual(p.schedule.map((d) => d.title), ['mine']);
+  // 対照：終了していないと枠（50件）が早い方で埋まり、遅い 'mine' は入らない（除外が「枠を数えた後」だと、ここで 'mine' が消える）
+  const q = plan({ state: s });
+  assert.equal(q.desired.length, Limits.notificationMaxScheduled);
+  assert.ok(!q.desired.some((d) => d.title === 'mine'));
+  // 既に50件が予約済み（終了前）なら、終了した後の計画で全部取り消し、'mine' を予約する
+  const scheduled = entriesOf(q);
+  const r = plan({ state: s, scheduled, endedTripIds: new Set([2]) });
+  assert.equal(r.cancel.length, Limits.notificationMaxScheduled);
+  assert.deepEqual(r.schedule.map((d) => d.title), ['mine']);
+});
+
+test('H-X25：集合を読むのは sync の時だけ（full でない・読み込みが ok でない時の cancel_all・keep は旅行の状態に依らず、集合が無くても投げない）。渡し忘れは sync では黙って通らない（投げる）', () => {
+  const { s } = twoTrips();
+  const bare = { state: s, now: NOW, scheduled: { r1: { osId: 'o1', fireAt: '2026-12-21T09:00:00.000Z' } } }; // endedTripIds を渡さない（JS からの渡し忘れ）
+  assert.deepEqual(N.planNotifications({ ...bare, access: 'read_only', loadStatus: OK }), { kind: 'cancel_all', cancel: [{ reminderId: 'r1', osId: 'o1' }] });
+  assert.deepEqual(N.planNotifications({ ...bare, access: 'full', loadStatus: { status: 'loading' } }), { kind: 'keep' });
+  assert.throws(() => N.planNotifications({ ...bare, access: 'full', loadStatus: OK }), TypeError, 'sync で渡し忘れると、空の集合として黙って通らない');
+  assert.throws(() => N.desiredNotifications(s, NOW), TypeError);
 });

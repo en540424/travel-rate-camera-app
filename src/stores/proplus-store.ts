@@ -55,9 +55,12 @@ type ProPlusStore = Pick<ProPlusEngineState, 'loadStatus' | 'access' | 'deleteIn
   runCleanup: () => Promise<{ ran: boolean; removed: string[] }>;
   /** Watch・ウィジェットの操作の取り込み（`full` × `ok` の時だけ。W-19 が呼ぶ） */
   drainWatchOps: (ops: readonly WatchOp[]) => Promise<{ drained: false } | { drained: true; results: WatchOpAck[] }>;
-  /** 通知の予約の計画（W-16b が呼ぶ）・射影の計画（W-19 が呼ぶ） */
-  planNotifications: (scheduled: ScheduledMap) => NotificationPlan;
-  planProjection: (input: { trip: ProjectionTrip | null; tz: string | null; entitlementExpiresAt?: string | null }) => WidgetSnapshotResult;
+  /**
+   * 通知の予約の計画（W-16b が呼ぶ）・射影の計画（W-19 が呼ぶ）。**`endedTripIds`（終了した旅行の id。DB の `archived_at IS NOT NULL`）は必須**：
+   * 終了した旅行のリマインダーは鳴らさない・射影に出さない（H-X25）。渡し忘れを型で止める（空の集合を既定にしない）
+   */
+  planNotifications: (scheduled: ScheduledMap, endedTripIds: ReadonlySet<number>) => NotificationPlan;
+  planProjection: (input: { trip: ProjectionTrip | null; tz: string | null; entitlementExpiresAt?: string | null; endedTripIds: ReadonlySet<number> }) => WidgetSnapshotResult;
 };
 
 function view(s: ProPlusEngineState) {

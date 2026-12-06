@@ -36,6 +36,7 @@ import {
   type ReminderTrigger,
 } from './proplus-v2-core';
 import { isValidTimeZone, parseLocal, type TripEvent } from './trip-events-core';
+import type { TripNamesStatus } from './trip-names-core';
 
 // ─── 画面の状態 ────────────────────────────────────────────────────────────────────
 
@@ -317,9 +318,20 @@ export function buildReminderRows(state: Pick<ProPlusStateV2, 'reminders' | 'eve
  */
 export function planForScreen(i: {
   state: ProPlusStateV2; access: ProPlusAccess; loadStatus: ProPlusLoadStatus; deleteIncomplete: boolean; saveUnknown: boolean; now: Date;
+  /** 終了した（アーカイブ済み）旅行の id（H-X25）。**必須**。エンジンの計画と同じ集合を渡す（枠〈`notificationMaxScheduled` 件〉を他の旅行と分け合うので、割れると「次に鳴る」が計画とずれる） */
+  endedTripIds: ReadonlySet<number>;
 }): NotificationPlan {
   const loadStatus: ProPlusLoadStatus = i.deleteIncomplete || i.saveUnknown ? { status: 'blocked', reason: 'read_error' } : i.loadStatus;
-  return planNotifications({ state: i.state, access: i.access, loadStatus, now: i.now, scheduled: {} });
+  return planNotifications({ state: i.state, access: i.access, loadStatus, now: i.now, scheduled: {}, endedTripIds: i.endedTripIds });
+}
+
+/**
+ * 終了した旅行の id の集合を、旅行の一覧の読み込みの結果（`useAllTripNames`。終了した旅行も含む）から作る（H-X25）。
+ * 一覧が読めていない間（`idle`・`loading`・`failed`）は **null**（集合が分からない）：呼び手は空の集合で代えない（空にすると、終了した旅行のものを数えた計画で「次に鳴る」を出してしまう）
+ */
+export function endedTripIdsOf(names: { status: TripNamesStatus; trips: readonly { id: number; ended: boolean }[] }): ReadonlySet<number> | null {
+  if (names.status !== 'ready') return null;
+  return new Set(names.trips.filter((t) => t.ended).map((t) => t.id));
 }
 
 export type NextRing = { reminderId: string; title: string; fire: FireView };
@@ -333,8 +345,11 @@ export type NextRings =
 
 export function buildNextRingsView(i: {
   state: ProPlusStateV2; tripId: number; access: ProPlusAccess; loadStatus: ProPlusLoadStatus; deleteIncomplete: boolean; saveUnknown: boolean; now: Date;
+  /** 終了した旅行の id（H-X25。`endedTripIdsOf`）。**必須**。null は「まだ分からない」（旅行の一覧を読み込み中・読めない）：計画を作れないので `keep` と同じく何も出さない */
+  endedTripIds: ReadonlySet<number> | null;
 }): NextRings {
-  const plan = planForScreen(i);
+  if (i.endedTripIds === null) return { kind: 'hidden', ringsOff: false };
+  const plan = planForScreen({ ...i, endedTripIds: i.endedTripIds });
   if (plan.kind === 'keep') return { kind: 'hidden', ringsOff: false };
   if (plan.kind === 'cancel_all') return { kind: 'hidden', ringsOff: true };
   const mine = new Set(i.state.reminders.filter((r) => isLive(r) && r.tripId === i.tripId).map((r) => r.id));

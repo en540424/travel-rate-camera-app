@@ -67,7 +67,8 @@ test('1：版 1 の reconcileWithRecords と同じ結果（生きている買い
 // ─── 2：対象を消しても、絶対の時刻のリマインダーが鳴る・ウィジェットに出る ────────────────────────────
 
 const NOW = new Date('2026-12-20T12:00:00.000Z');
-const plan = (state) => N.planNotifications({ state, access: 'full', loadStatus: { status: 'ok' }, now: NOW, scheduled: {} });
+const NO_ENDED = new Set(); // 終了した旅行の id（H-X25）は必須の入力。既存の試験は「終了した旅行が無い」ので空の集合を明示する
+const plan = (state) => N.planNotifications({ state, access: 'full', loadStatus: { status: 'ok' }, now: NOW, scheduled: {}, endedTripIds: NO_ENDED });
 
 function withTargets() {
   const c = clock('2026-12-01T00:00:00.000Z');
@@ -133,11 +134,11 @@ test('2：isReminderActive は通知の予約と射影の両方が使う1つの�
   assert.deepEqual(['none', 'evAbs', 'evRel', 'itemAbs'].map((k) => active(checked, k)), [true, true, true, false]);
   // 射影と通知が同じ判定（ウィジェットの今日に出る時刻のリマインダーで比べる）
   const same = (st) => {
-    const sn = J.buildWidgetSnapshot({ state: st, access: 'full', loadStatus: { status: 'ok' }, now: new Date('2026-12-21T00:00:00.000Z'), trip: { id: 1, name: 't' }, tz: 'UTC' }).snapshot;
+    const sn = J.buildWidgetSnapshot({ state: st, access: 'full', loadStatus: { status: 'ok' }, now: new Date('2026-12-21T00:00:00.000Z'), trip: { id: 1, name: 't' }, tz: 'UTC', endedTripIds: NO_ENDED }).snapshot;
     return new Set(sn.reminders.map((r) => r.id));
   };
   const nowNext = new Date('2026-12-21T00:00:00.000Z');
-  const planAt = (st) => new Set(N.planNotifications({ state: st, access: 'full', loadStatus: { status: 'ok' }, now: nowNext, scheduled: {} }).desired.map((d) => d.reminderId));
+  const planAt = (st) => new Set(N.planNotifications({ state: st, access: 'full', loadStatus: { status: 'ok' }, now: nowNext, scheduled: {}, endedTripIds: NO_ENDED }).desired.map((d) => d.reminderId));
   for (const st of [s, gone, checked, Lists.deleteListItem(s, itemId, c).state]) {
     assert.deepEqual([...same(st)].sort(), [...planAt(st)].sort());
   }
@@ -145,7 +146,7 @@ test('2：isReminderActive は通知の予約と射影の両方が使う1つの�
 
 test('2：ウィジェットの射影にも、対象が消えた・チェック済みのリマインダーは出ない（行は残り、戻ると出る）', () => {
   const { s, c, ids, itemId } = withTargets();
-  const build = (st) => J.buildWidgetSnapshot({ state: st, access: 'full', loadStatus: { status: 'ok' }, now: new Date('2026-12-21T00:00:00.000Z'), trip: { id: 1, name: 't' }, tz: 'UTC' }).snapshot.reminders.map((r) => r.id);
+  const build = (st) => J.buildWidgetSnapshot({ state: st, access: 'full', loadStatus: { status: 'ok' }, now: new Date('2026-12-21T00:00:00.000Z'), trip: { id: 1, name: 't' }, tz: 'UTC', endedTripIds: NO_ENDED }).snapshot.reminders.map((r) => r.id);
   assert.ok(build(s).includes(ids.evAbs) && build(s).includes(ids.itemAbs) && build(s).includes(ids.none));
   const gone = V2.deleteEventV2(s, 'ev1', c).state;
   assert.ok(!build(gone).includes(ids.evAbs), '予定が消えた（絶対の時刻）');
@@ -476,10 +477,10 @@ test('6：射影・検索・通知には知らない欄を出さない（INV-19 
   const raw = stateWithUnknown();
   const marked = JSON.parse(JSON.stringify(raw).replaceAll('zzNew', 'zzSECRETFIELD').replaceAll('zzTrig', 'zzSECRETTRIG'));
   const st = V2.parseProPlusStateV2({ ...marked, reminders: marked.reminders.map((r) => ({ ...r, trigger: { kind: 'absolute', atLocal: '2026-12-20T15:00', tz: 'UTC', zzSECRETTRIG: 1 } })) }).state;
-  const sn = J.buildWidgetSnapshot({ state: st, access: 'full', loadStatus: { status: 'ok' }, now: new Date('2026-12-20T00:00:00.000Z'), trip: { id: 1, name: 't' }, tz: 'UTC' });
+  const sn = J.buildWidgetSnapshot({ state: st, access: 'full', loadStatus: { status: 'ok' }, now: new Date('2026-12-20T00:00:00.000Z'), trip: { id: 1, name: 't' }, tz: 'UTC', endedTripIds: NO_ENDED });
   assert.ok(sn.snapshot.packing.items.length > 0 && sn.snapshot.reminders.length === 1, '中身は出ている');
   assert.ok(!JSON.stringify(sn).includes('zzSECRET'));
-  const p = N.planNotifications({ state: st, access: 'full', loadStatus: { status: 'ok' }, now: new Date('2026-12-20T00:00:00.000Z'), scheduled: {} });
+  const p = N.planNotifications({ state: st, access: 'full', loadStatus: { status: 'ok' }, now: new Date('2026-12-20T00:00:00.000Z'), scheduled: {}, endedTripIds: NO_ENDED });
   assert.equal(p.desired.length, 1);
   assert.ok(!JSON.stringify(p).includes('zzSECRET'));
   assert.deepEqual(Object.keys(p.desired[0]).sort(), ['eventTitle', 'fireAt', 'reminderId', 'sig', 'title']);
