@@ -6,6 +6,7 @@ import type { CurrencyCode } from '@/constants/currencies';
 import type { HistoryRow, StoredHistoryRow } from '@/db/queries/history';
 import type { TripRow } from '@/db/queries/trips';
 import type { BudgetTotals } from '@/utils/budget-core';
+import { storedHistoryRowFromJson, togglePurchasedRows, type StoredHistoryJson } from '@/hooks/use-history-web-rows-core';
 import { isDateKeyInRange, rowToDateKey, type DateKeyRange } from '@/utils/history-date-core';
 import {
   attachHomeCurrencyFromTrips,
@@ -20,27 +21,8 @@ function loadAllHistory(): StoredHistoryRow[] {
   try {
     const raw = localStorage.getItem(HISTORY_KEY);
     if (!raw) return [];
-    return (JSON.parse(raw) as Partial<StoredHistoryRow & { purchase_date?: string }>[]).map((r) => ({
-      id: r.id ?? 0,
-      currency: (r.currency ?? 'USD') as CurrencyCode,
-      foreign_amount: r.foreign_amount ?? 0,
-      jpy_amount: r.jpy_amount ?? 0,
-      rate_used: r.rate_used ?? 0,
-      trip_id: r.trip_id ?? null,
-      is_purchased: (r.is_purchased === 1 ? 1 : 0) as 0 | 1,
-      purchased_at: r.purchased_at ?? (r as Record<string, unknown>).purchase_date as string ?? null,
-      updated_at: r.updated_at ?? null,
-      created_at: r.created_at ?? '',
-      memo: r.memo ?? null,
-      image_uri: r.image_uri ?? null,
-      entry_date: r.entry_date ?? null,
-      category: r.category ?? null,
-      // v8 の4欄（レートの出所・W-07・T-FX-7）：写さないと、次の書き戻し（`persistHistory`）で全記録の出所が消える。知らない値もそのまま写す
-      rate_source: r.rate_source ?? null,
-      rate_date: r.rate_date ?? null,
-      rate_provider: r.rate_provider ?? null,
-      rate_fetched_at: r.rate_fetched_at ?? null,
-    }));
+    // 欄の写し（v8 の6欄を落とさない）は `use-history-web-rows-core.ts`（`use-history.web.ts` と同じ1つの関数）。写さないと、次の書き戻し（`persistHistory`）で全記録の出所・現地の情報が消える
+    return (JSON.parse(raw) as StoredHistoryJson[]).map((r) => storedHistoryRowFromJson(r));
   } catch {
     return [];
   }
@@ -120,20 +102,9 @@ export function useAllHistory(options: UseAllHistoryOptions = {}) {
   }, [load]);
 
   async function togglePurchased(id: number, currentValue: 0 | 1) {
-    const isPurchased = currentValue === 0;
     const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
-    persistHistory(
-      loadAllHistory().map((r) =>
-        r.id === id
-          ? {
-              ...r,
-              is_purchased: (isPurchased ? 1 : 0) as 0 | 1,
-              purchased_at: isPurchased ? now : null,
-              updated_at: now,
-            }
-          : r,
-      ),
-    );
+    // 書き換えは `togglePurchasedRows`（購入の欄だけ。時差・名前は触れない）。`use-history.web.ts` と同じ1つの関数
+    persistHistory(togglePurchasedRows(loadAllHistory(), id, currentValue, now));
     load();
   }
 

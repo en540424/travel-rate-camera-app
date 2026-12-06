@@ -8,6 +8,9 @@
  *   - `entry_date`が入っていればそれをそのまま使う（`YYYY-MM-DD`）。
  *   - 無ければ`created_at`（SQLiteの`datetime('now')`＝UTC、`YYYY-MM-DD HH:MM:SS`）を**端末ローカル**の
  *     日付へ変換する。つまり同じ`created_at`でも端末のタイムゾーンで日付が前後1日ずれ得る。
+ *   - **例外（H-X18・DB v8）**：行に**保存時の時差**（`created_utc_offset_min`。分。保存した瞬間の端末の時刻帯の UTC との時差）が有効な値で入っていれば、
+ *     端末ではなく**その時差**で現地の日付・時刻へ直す（旅行中に保存した日時を、帰国・端末の時刻帯の変更で別の日付・時刻に変えない）。
+ *     時差が無い（NULL・欠け）・範囲外（−720〜+840 の外・整数でない・文字）の行は今までの規則（見ている端末の時刻帯）。**名前（`created_time_zone`）は計算に使わない**。
  *
  * ■ なぜ取得範囲（`DateKeyRange`）が必要か（2026-09-18・既知不具合修正 候補C）
  *   旧実装は`useAllHistory()`が全旅行の履歴を`ORDER BY created_at DESC LIMIT 2000`で取得し、分析の
@@ -40,6 +43,8 @@ export type AnalyticsPeriod = 'today' | 'month' | 'year';
 export interface DateKeySource {
   entry_date: string | null;
   created_at: string;
+  /** H-X18：保存時の時差（分）。無い・無効なら端末の時差（`recordOffsetAt`） */
+  created_utc_offset_min?: unknown;
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -94,19 +99,82 @@ export function localPartsOf(utcMs: number, offsetAt: OffsetMinutesAt): LocalPar
   };
 }
 
-/** 記録の日付キー。`entry_date`優先（空文字・nullは無し）、無ければ`created_at`をその場所の日付へ */
-export function recordDateKey(row: DateKeySource, offsetAt: OffsetMinutesAt): string {
-  if (row.entry_date) return row.entry_date;
-  return localPartsOf(parseStoredUtc(row.created_at), offsetAt).dateKey;
+/** UTC−12:00 〜 UTC+14:00（分）。SQL の広めの窓（下の「from−1日 ≦ … ＜ to+2日」）が足りる範囲でもある（広げると窓が足りなくなる） */
+export const UTC_OFFSET_MIN_LOWER = -720;
+export const UTC_OFFSET_MIN_UPPER = 840;
+
+/**
+ * 保存時の時差（分）として使ってよい値か（H-X18）。**整数**で −720 以上 +840 以下（15 の倍数は求めない：+05:45・+08:45 を通す）。
+ * NaN・小数・範囲外・文字（`'540'`）・null・undefined は偽。書く時（`db/queries/history-local-time-core.ts`）・読む時（ここ）の両方がこの1つの検査を使う
+ */
+export function isValidUtcOffsetMin(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= UTC_OFFSET_MIN_LOWER && value <= UTC_OFFSET_MIN_UPPER;
 }
 
-/** 記録の時刻（`created_at`をその場所の時分へ。`entry_date`があっても時刻は`created_at`から：今と同じ） */
+/** 行の保存時の時差（分）。有効（整数・−720〜+840）な時だけ。無い・範囲外・整数でない・文字は null（＝分からない） */
+export function savedUtcOffsetMin(row: { created_utc_offset_min?: unknown }): number | null {
+  const value = row.created_utc_offset_min;
+  return isValidUtcOffsetMin(value) ? value : null;
+}
+
+/**
+ * 行の時差の関数（H-X18）：**保存時の時差が有効ならその定数**（夏時間の切り替えを跨いでも保存した瞬間の値のまま）、無ければ `fallback`
+ * （呼び手は `deviceOffsetMinutesAt`＝見ている端末の時刻帯を渡す。今までの規則）。名前（`created_time_zone`）は見ない
+ */
+export function recordOffsetAt(row: { created_utc_offset_min?: unknown }, fallback: OffsetMinutesAt): OffsetMinutesAt {
+  const saved = savedUtcOffsetMin(row);
+  return saved === null ? fallback : () => saved;
+}
+
+/**
+ * 記録の日付キー。`entry_date`優先（空文字・nullは無し）、無ければ`created_at`をその場所の日付へ。
+ * **その場所＝行の保存時の時差（有効なら）、無ければ `offsetAt`**（第2引数は「保存時の時差が無い行に使う時差」。呼び手の式は今のまま端末の時差を渡す）
+ */
+export function recordDateKey(row: DateKeySource, offsetAt: OffsetMinutesAt): string {
+  if (row.entry_date) return row.entry_date;
+  return localPartsOf(parseStoredUtc(row.created_at), recordOffsetAt(row, offsetAt)).dateKey;
+}
+
+/** 記録の時刻（`created_at`をその場所の時分へ。`entry_date`があっても時刻は`created_at`から：今と同じ。その場所は `recordDateKey` と同じ規則） */
 export function recordClock(
-  row: { created_at: string },
+  row: { created_at: string; created_utc_offset_min?: unknown },
   offsetAt: OffsetMinutesAt,
 ): { hours: number; minutes: number } {
-  const { hours, minutes } = localPartsOf(parseStoredUtc(row.created_at), offsetAt);
+  const { hours, minutes } = localPartsOf(parseStoredUtc(row.created_at), recordOffsetAt(row, offsetAt));
   return { hours, minutes };
+}
+
+/**
+ * CSV の「保存日時(現地)」（H-X17・H-X18）：保存時の時差が有効な行だけ、`created_at`（UTC）＋その時差を `YYYY-MM-DD HH:MM:SS` にして返す（「保存日時」と同じ形）。
+ * 時差が無い・無効・`created_at` が読めない行は null（**補わない・端末の時刻帯を使わない**）。
+ */
+export function savedLocalDateTimeText(row: { created_at: string; created_utc_offset_min?: unknown }): string | null {
+  const offset = savedUtcOffsetMin(row);
+  if (offset === null) return null;
+  const ms = parseStoredUtc(row.created_at);
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms + offset * 60_000);
+  if (Number.isNaN(d.getTime())) return null;
+  const year = String(d.getUTCFullYear()).padStart(4, '0');
+  return `${year}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
+}
+
+/**
+ * 時差（分）→ `UTC+09:00`・`UTC-10:00`・`UTC+05:45`・`UTC+00:00`（CSV の「UTCとの時差」）。**先頭が `U`**：`+09:00` だと表計算の数式の守りで `'` が付く。
+ * 有効でない値は null
+ */
+export function utcOffsetText(minutes: unknown): string | null {
+  if (!isValidUtcOffsetMin(minutes)) return null;
+  const abs = Math.abs(minutes);
+  return `UTC${minutes < 0 ? '-' : '+'}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`;
+}
+
+/**
+ * CSV の行に足す2つのセル（H-X18・H-X17）：現地の保存日時（`savedAtLocal`）と「UTCとの時差」（`utcOffset`）。**保存時の時差が無い行（NULL・範囲外）は両方 null**（空のセル。補わない・端末の時刻帯を使わない）。
+ * **名前（`created_time_zone`）は渡さない**（CSV に出さない）。呼び手は `data-management.tsx`（行から `...savedLocalCsvCells(row)`）。
+ */
+export function savedLocalCsvCells(row: { created_at: string; created_utc_offset_min?: unknown }): { savedAtLocal: string | null; utcOffset: string | null } {
+  return { savedAtLocal: savedLocalDateTimeText(row), utcOffset: utcOffsetText(savedUtcOffsetMin(row)) };
 }
 
 function keyToUtcDay(dateKey: string): number {

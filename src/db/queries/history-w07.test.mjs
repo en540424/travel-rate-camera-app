@@ -7,9 +7,10 @@
  * 本物の `migrateDatabase`・`history.ts`・`trips.ts`・`trip-auto-rate.ts` を node:sqlite の上で実行する。
  *
  * 確かめない範囲：hooks を React として動かすことはしない。Web の読み込み（`loadAll`・`loadAllHistory`）と書き戻し（`persistAll`・`persistHistory`）は
- * ソースの関数を取り出して実行する（`extractFns`）。Web の `addEntry` の中の書き込みは、ソースの文字列で固定する。
+ * ソースの関数を取り出して実行する（`extractFns`）。Web の `addEntry` の行の組み立ては共有の純粋な関数（`use-history-web-rows-core.ts` の `buildWebHistoryRow`）で、
+ * ここで実行して固定する（`use-history-web-rows-hx18.test.mjs` の W-1〜W-5 も同じ）。フックがその関数を呼ぶ配線だけ、ソースの文字列で固定する。
  */
-import { deepEqual, equal, ok, rejects } from 'node:assert/strict';
+import { deepEqual, equal, ok, rejects, throws } from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { register } from 'node:module';
 import { join, relative } from 'node:path';
@@ -27,6 +28,7 @@ const A = await import('./trip-auto-rate.ts');
 const RC = await import('../../lib/fx/trip-rate-core.ts');
 const S = await import('../../utils/save-values-core.ts');
 const HC = await import('../../utils/home-currency-core.ts');
+const WR = await import('../../hooks/use-history-web-rows-core.ts');
 const ts = (await import('typescript')).default;
 
 const readNorm = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -69,14 +71,16 @@ const NONE = { source: 'none', date: null, provider: null, fetchedAt: null };
 const val = (local, home, rate = RATE, over = {}) => ({ rate, local, home, date: '2026-12-02', provider: 'frankfurter', fetchedAt: FETCHED, ...over });
 const V8_KEYS = ['rate_mode', 'auto_rate', 'auto_rate_local', 'auto_rate_home', 'auto_rate_date', 'auto_rate_provider', 'auto_rate_fetched_at'];
 const PROV_KEYS = ['rate_source', 'rate_date', 'rate_provider', 'rate_fetched_at'];
+/** H-X18（v8 の #12・#13）：保存時の時差・時刻帯の名前。出所と組で書く（出所なしの保存では NULL）。ここでは「出所の4列」の試験の邪魔にならないよう別に持つ */
+const LOCAL_KEYS = ['created_utc_offset_min', 'created_time_zone'];
 
 const entry = (over = {}) => ({ currency: 'USD', foreign_amount: 10, jpy_amount: 1523.7894736842105, rate_used: RATE, trip_id: null, ...over });
 
 /** HEAD（W-08 の commit `4f64935`）の `insertHistory` の INSERT の文（テンプレートリテラルの値。文字まで同じであることを固定する） */
 const HEAD_INSERT_SQL = `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-const V8_INSERT_SQL = `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category, rate_source, rate_date, rate_provider, rate_fetched_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+const V8_INSERT_SQL = `INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, image_uri, is_purchased, purchased_at, category, rate_source, rate_date, rate_provider, rate_fetched_at, created_at, created_utc_offset_min, created_time_zone)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 const writes = (log) => log.filter((e) => !/^\s*(SELECT|PRAGMA)/i.test(e.sql));
 
@@ -109,16 +113,18 @@ test('版 8：provenance を渡すと4列が書かれる（auto・manual・none�
   ok(/Z$/.test(r.rate_fetched_at));
 });
 
-test('版 8：流れる SQL は INSERT 1文（出所ありは14列・なしは今までの10列の文）。出所の検査は書く前。UPDATE・DELETE は流れない', async () => {
+test('版 8：流れる SQL は INSERT 1文（出所ありは17列〈出所の4列＋created_at・時差・名前〉・なしは今までの10列の文）。出所の検査は書く前。UPDATE・DELETE は流れない', async () => {
   const db = await newV8();
   const log = recordSql(db);
   await H.insertHistory(db, entry(), undefined, undefined, undefined, undefined, AUTO);
   await H.insertHistory(db, entry());
   deepEqual(writes(log).map((e) => e.sql), [V8_INSERT_SQL, HEAD_INSERT_SQL]);
   equal(log.filter((e) => /UPDATE|DELETE/i.test(e.sql)).length, 0);
-  // 出所ありの引数（14個）
+  // 出所ありの引数（17個：元の10＋出所の4＋created_at・時差・名前。時差・名前は H-X18 の試験が詳しく見る）
+  equal(writes(log)[0].args.length, 17);
   deepEqual(writes(log)[0].args.slice(0, 10), ['USD', 10, 1523.7894736842105, RATE, null, null, null, 0, null, null]);
-  deepEqual(writes(log)[0].args.slice(10), ['auto', '2026-12-02', 'frankfurter', FETCHED]);
+  deepEqual(writes(log)[0].args.slice(10, 14), ['auto', '2026-12-02', 'frankfurter', FETCHED]);
+  ok(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(writes(log)[0].args[14]), 'created_at を明示する');
 });
 
 test('不正な provenance は何も書かずに投げる（知らない出所・auto で日付か取得日時が無い・Z なしの時刻・manual に細部・rate_used が正でない・形が違う）', async () => {
@@ -184,7 +190,7 @@ test('版 7：不正な provenance は版 7 でも投げる（書く前に検査
   equal((await allHistory(db)).length, 0);
 });
 
-test('hasHistoryV8Columns：4列が全部ある時だけ true（列名の大文字小文字は区別しない）。1つでも欠ければ false。見つからない時は毎回見る（移行より前に呼んでも後で取り違えない）', async () => {
+test('hasHistoryV8Columns：6列（出所の4列＋H-X18 の2列）が全部ある時だけ true（列名の大文字小文字は区別しない）。1つでも欠ければ false。見つからない時は毎回見る（移行より前に呼んでも後で取り違えない）', async () => {
   const db = openExpoSqliteCompat(':memory:');
   await migrateDatabase(db);
   equal(await H.hasHistoryV8Columns(db), false);
@@ -201,6 +207,11 @@ test('hasHistoryV8Columns：4列が全部ある時だけ true（列名の大文�
   const upper = openExpoSqliteCompat(':memory:');
   await migrateDatabase(upper);
   for (const c of ['RATE_SOURCE', 'Rate_Date', 'rate_provider', 'RATE_FETCHED_AT']) await upper.runAsync(`ALTER TABLE conversion_history ADD COLUMN ${c} TEXT`);
+  // 出所の4列だけで H-X18 の2列が無い DB（開発中の端末が途中の形）は false：INSERT が no such column にならず、今までの INSERT に落ちる
+  equal(await H.hasHistoryV8Columns(upper), false);
+  await upper.runAsync('ALTER TABLE conversion_history ADD COLUMN CREATED_UTC_OFFSET_MIN INTEGER');
+  equal(await H.hasHistoryV8Columns(upper), false, '2列のうち1つだけでは false');
+  await upper.runAsync('ALTER TABLE conversion_history ADD COLUMN Created_Time_Zone TEXT');
   equal(await H.hasHistoryV8Columns(upper), true);
 });
 
@@ -215,8 +226,9 @@ test('INV-01：版 7 の記録がある DB を版 8 へ移行して新しい記�
   equal(await version(db), 8);
   const migrated = await allHistory(db);
   for (const [i, r] of migrated.entries()) {
-    deepEqual(Object.fromEntries(Object.entries(r).filter(([k]) => !PROV_KEYS.includes(k))), { ...before[i] });
+    deepEqual(Object.fromEntries(Object.entries(r).filter(([k]) => !PROV_KEYS.includes(k) && !LOCAL_KEYS.includes(k))), { ...before[i] });
     deepEqual(PROV_KEYS.map((k) => r[k]), [null, null, null, null]);
+    deepEqual(LOCAL_KEYS.map((k) => r[k]), [null, null], 'H-X18 の2列も NULL のまま（推定しない・補わない）');
   }
   const log = recordSql(db);
   await H.insertHistory(db, entry({ trip_id: t1 }), undefined, undefined, undefined, undefined, AUTO);
@@ -448,7 +460,7 @@ test('保存の4つの値・基準通貨が円の手動の旅行：版 7 の DB 
   const a = await run(await newV7());
   const b = await run(await newV8());
   for (const k of PROV_KEYS) delete a[k];
-  deepEqual(Object.fromEntries(Object.entries(b).filter(([k]) => !PROV_KEYS.includes(k))), a);
+  deepEqual(Object.fromEntries(Object.entries(b).filter(([k]) => !PROV_KEYS.includes(k) && !LOCAL_KEYS.includes(k))), a);
   equal(b.rate_source, 'manual');
 });
 
@@ -487,7 +499,7 @@ test('T-FX-7：use-history.web.ts の loadAll → persistAll・use-all-history.w
   const nullFields = Object.fromEntries(PROV_KEYS.map((k) => [k, null]));
 
   const ls1 = fakeStorage({ 'travelrate:history': JSON.stringify([...rows, legacy]) });
-  const useHistory = extractFns('../../hooks/use-history.web.ts', ['loadAll', 'persistAll'], { localStorage: ls1, STORAGE_KEY: 'travelrate:history', stripHomeCurrency: HC.stripHomeCurrency });
+  const useHistory = extractFns('../../hooks/use-history.web.ts', ['loadAll', 'persistAll'], { localStorage: ls1, STORAGE_KEY: 'travelrate:history', stripHomeCurrency: HC.stripHomeCurrency, storedHistoryRowFromJson: WR.storedHistoryRowFromJson });
   const loaded = useHistory.loadAll();
   for (const [i, r] of rows.entries()) for (const k of PROV_KEYS) equal(loaded[i][k], r[k], `loadAll ${k} id=${r.id}`);
   deepEqual(Object.fromEntries(PROV_KEYS.map((k) => [k, loaded[4][k]])), nullFields, '欄が無い行は null');
@@ -502,7 +514,7 @@ test('T-FX-7：use-history.web.ts の loadAll → persistAll・use-all-history.w
   deepEqual(JSON.parse(ls1.getItem('travelrate:history')), back);
 
   const ls2 = fakeStorage({ 'travelrate:history': JSON.stringify([...rows, legacy]) });
-  const allHist = extractFns('../../hooks/use-all-history.web.ts', ['loadAllHistory', 'persistHistory'], { localStorage: ls2, HISTORY_KEY: 'travelrate:history', stripHomeCurrency: HC.stripHomeCurrency });
+  const allHist = extractFns('../../hooks/use-all-history.web.ts', ['loadAllHistory', 'persistHistory'], { localStorage: ls2, HISTORY_KEY: 'travelrate:history', stripHomeCurrency: HC.stripHomeCurrency, storedHistoryRowFromJson: WR.storedHistoryRowFromJson });
   const loaded2 = allHist.loadAllHistory();
   for (const [i, r] of rows.entries()) for (const k of PROV_KEYS) equal(loaded2[i][k], r[k], `loadAllHistory ${k} id=${r.id}`);
   deepEqual(Object.fromEntries(PROV_KEYS.map((k) => [k, loaded2[4][k]])), nullFields);
@@ -515,10 +527,19 @@ test('T-FX-7：use-history.web.ts の loadAll → persistAll・use-all-history.w
 
 test('T-FX-7（静的）：Web の addEntry は provenance を4欄に書き（provenanceColumns で検査してから）、渡さなければ null。ネイティブの SQL の列名と Web の欄名が同じ', () => {
   const web = strip(readNorm('../../hooks/use-history.web.ts'));
-  ok(web.includes('const cols = provenance === undefined ? null : provenanceColumns(provenance, rateUsed);'));
-  for (const k of PROV_KEYS) ok(web.includes(`${k}: cols?.${k} ?? null,`), k);
-  // 検査（投げる）は persistAll より前
-  ok(web.indexOf('provenanceColumns(provenance, rateUsed)') < web.indexOf('persistAll([entry, ...loadAll()])'));
+  // 行の組み立ては共有の関数（use-history-web-rows-core.ts）：出所の検査と4欄の書き込みはそこ
+  const core = strip(readNorm('../../hooks/use-history-web-rows-core.ts'));
+  ok(core.includes('const cols = provenance === undefined ? null : provenanceColumns(provenance, rateUsed);'));
+  for (const k of PROV_KEYS) ok(core.includes(`${k}: cols?.${k} ?? null,`), k);
+  // 検査（投げる）は persistAll より前：組み立て（検査を含む）の呼び出しが書く（persistAll）より前
+  ok(web.indexOf('buildWebHistoryRow(') > 0 && web.indexOf('buildWebHistoryRow(') < web.indexOf('persistAll([entry, ...loadAll()])'));
+  // 振る舞い：出所を渡すと4欄に入り、渡さなければ null・形が正しくなければ書く前に投げる（共有の関数を実行）
+  const at = new Date('2026-12-03T06:10:00.000Z');
+  const base = { id: 1, currency: 'USD', foreignAmount: 10, jpyAmount: 1500, rateUsed: 150, tripId: 1 };
+  const built = WR.buildWebHistoryRow({ ...base, provenance: AUTO }, at, () => 'Asia/Tokyo');
+  deepEqual(PROV_KEYS.map((k) => built[k]), ['auto', '2026-12-02', 'frankfurter', FETCHED]);
+  deepEqual(PROV_KEYS.map((k) => WR.buildWebHistoryRow(base, at, () => 'Asia/Tokyo')[k]), [null, null, null, null]);
+  throws(() => WR.buildWebHistoryRow({ ...base, provenance: { source: 'auto', date: null, provider: null, fetchedAt: null } }, at, () => 'Asia/Tokyo'));
   // 欄名＝列名＝HISTORY_V8_COLUMNS（設計書 §7-1 の #8〜#11）
   deepEqual([...HP.HISTORY_V8_COLUMNS], PROV_KEYS);
   const hist = readNorm('./history.ts');
