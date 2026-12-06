@@ -8,12 +8,16 @@
  * 門（`navGate`）が閉じている時（Pro+ でない・読み込みが止まっている）は、日の並び・リンクの反映・目立たせる印・導線を出さない（案内の部品は今のまま）。
  * 行き先（予定の編集・地図）は core が組んだ値を `router.push(internalHref(…))` へ渡すだけ。
  * 最初の日：今日に予定が 1 件以上ある時だけ今日。無ければ「すべて」（旅行中でも今までと同じ一覧）。外から `date`・`event` を指定された時はその日。
+ * 自動の選び（今日／すべて）は、**旅行と今日の組ごとに 1 回だけ**決めて覚える（`scheduleAutoKey`・`view.settle`）。覚えた後は予定が増えても減っても動かさない
+ * （別の画面で予定を足して戻った時などに、利用者が選ばないまま日が変わらない）。保存の読み込みが済む前は決めない（空の間に「すべて」で決め打ちしない）。
+ * 日付が変わった・旅行を切り替えた時は新しい組＝決め直し、選ばれた日のチップへ送る。外から来る `date`・`event` は毎回検査して自動の選びより優先し、利用者が自分で選んだ日はさらに優先する。
+ * 時計は、開いた時・画面に戻って来た時（`useFocusEffect`）・背景から前面に戻った時（`AppState` の `change` が `active`）に読む。タイマーは使わない。
  *
  * 直していない点（Human が実機で見て決める。TEST_CHECKLIST #146）：予定 ↔ 地図の行き来は `router.push` で積むので、行き来するほど同じ画面が重なり、戻るの回数が増える。
  */
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, ScrollView, View } from 'react-native';
 
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, LinkRow, Notice, pp, StepButton } from '@/components/proplus/proplus-ui';
@@ -29,7 +33,7 @@ import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { eventTripRange } from '@/lib/proplus/events-screen-core';
 import {
-  buildScheduleView, formatDayLabel, navGate, paramKey, placeMapHref, todayInTimeZone, tripTimeZone, type DaySelection,
+  buildScheduleView, formatDayLabel, navGate, paramKey, placeMapHref, scheduleAutoKey, scheduleRevealKey, todayInTimeZone, tripTimeZone, type DaySelection,
 } from '@/lib/proplus/schedule-nav-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
 import { eventKindLabel, findOverlaps, groupEventsByDay, timeZoneNote } from '@/lib/proplus/trip-events-core';
@@ -39,7 +43,7 @@ export default function ScheduleScreen() {
   const t = useT();
   const language = useAppLanguage();
   const access = useProPlusAccess();
-  const { data, blockedReason } = useProPlusData();
+  const { data, blockedReason, status } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const params = useLocalSearchParams<{ date?: string | string[]; event?: string | string[] }>();
   const editable = canEditProPlusData(access) && !blockedReason && activeTrip != null;
@@ -50,12 +54,26 @@ export default function ScheduleScreen() {
   const tz = deviceTimeZone();
 
   // 日の切り替え：門 → 検査 → 日の並び・選び（すべて core）。「今日」は旅行の時刻帯（今に一番近い予定の時刻帯 → 端末）。
-  // 時計は開いた時と、画面に戻って来た時（`useFocusEffect`）だけ読む（タイマーは使わない）。利用者が自分で選んだ日（`picked`）は、時計が変わっても変えない
+  // 時計は開いた時・画面に戻って来た時（`useFocusEffect`）・背景から前面に戻った時（`AppState` の `change` が `active`）だけ読む（タイマーは使わない）。
+  // 利用者が自分で選んだ日（`picked`）は、時計が変わっても変えない
   const [nowMs, setNowMs] = useState(() => Date.now());
   useFocusEffect(useCallback(() => { setNowMs(Date.now()); }, []));
+  // 背景から前面に戻った時にも読み直す（画面を開いたままアプリを閉じ、日付が変わってから戻る）。購読はこの画面がある間だけ（後片付けで外す）・`active` の時だけ読む
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => { if (next === 'active') setNowMs(Date.now()); });
+    return () => sub.remove();
+  }, []);
   const gate = navGate(access, blockedReason);
   const key = paramKey(params.date, params.event);
+  // 「今日」（旅行の時刻帯）：予定 1 件ごとに時刻帯を調べる（`Intl` の生成）ので、毎回の描画では求めない。依存は式の中で使う値の全部（予定・旅行・時計・端末の時刻帯）
+  const today = useMemo(
+    () => (activeTrip ? todayInTimeZone(nowMs, tripTimeZone({ events: data.events, tripId: activeTrip.id, nowMs, deviceTz: tz })) : null),
+    [data.events, activeTrip, nowMs, tz],
+  );
+  const autoKey = scheduleAutoKey(activeTrip ? activeTrip.id : null, today);
   const [picked, setPicked] = useState<{ key: string; selection: DaySelection } | null>(null);
+  // 覚えた自動の選び（今日／すべて）。旅行と今日の組（`autoKey`）ごとに 1 回だけ決め、予定の増減では動かさない
+  const [auto, setAuto] = useState<{ key: string; selection: DaySelection } | null>(null);
   const view = buildScheduleView({
     open: gate.open,
     days,
@@ -64,19 +82,43 @@ export default function ScheduleScreen() {
     range: activeTrip ? eventTripRange({ formTripId: activeTrip.id, activeTrip }) ?? null : null,
     rawDate: params.date,
     rawEvent: params.event,
-    today: activeTrip ? todayInTimeZone(nowMs, tripTimeZone({ events: data.events, tripId: activeTrip.id, nowMs, deviceTz: tz })) : null,
+    today,
     picked: picked !== null && picked.key === key ? picked.selection : null,
+    auto: auto !== null && auto.key === autoKey ? auto.selection : null,
+    loaded: status === 'ready',
   });
+  // まだ覚えていない組の自動の選びを、描画の途中で 1 回だけ覚える（React の「前の描画の情報を持つ」書き方。覚えた後の描き直しでは settle が false になり止まる）。
+  // 読み込みが済む前・門が閉じている時・旅行が無い時は core が settle を false にする（決め打ちしない）
+  if (view.settle) setAuto({ key: autoKey, selection: view.auto });
 
-  // 日の並びの横スクロール：選んだ日が見える所へ（チップの位置は onLayout で覚える）
+  // 日の並びの横スクロール：選んだ日が見える所へ（チップの位置は onLayout で覚える）。
+  // 自動で（利用者が選ぶ前に）選ばれた日は、その組（旅行・今日・外から来る値）ごとに送る＝最初の表示・読み込みが済んだ時・日付が変わった時・リンクで入り直した時。
+  // チップの位置が分かる前は onLayout が、分かっていれば effect が送る。利用者が日を選んだ時は choose が送る。
+  // 送った印は「組の印＋その時のチップの位置」。effect は commit の直後（レイアウトの前）に走るので、日の並びに日が増えてチップが右へずれた直後は古い位置で送ってしまう。
+  // その後に onLayout が正しい位置を知らせたら、**位置が違えば送り直す**（同じ位置なら送り直さない＝利用者が自分でスクロールした後に引き戻さない）
   const stripRef = useRef<ScrollView>(null);
   const chipX = useRef(new Map<string, number>());
-  const shownInitial = useRef(false);
+  const revealedAt = useRef<{ key: string; x: number } | null>(null);
   const chipKey = (s: DaySelection) => (s.kind === 'all' ? 'all' : s.date);
-  const reveal = (k: string, animated: boolean) => {
+  const reveal = useCallback((k: string, animated: boolean) => {
     const x = chipX.current.get(k);
-    if (x !== undefined) stripRef.current?.scrollTo({ x: Math.max(0, x - 48), animated });
-  };
+    if (x === undefined) return false;
+    stripRef.current?.scrollTo({ x: Math.max(0, x - 48), animated });
+    return true;
+  }, []);
+  const revealAuto = useCallback((k: string, revealFor: string) => {
+    const x = chipX.current.get(k);
+    if (x === undefined) return;
+    const done = revealedAt.current;
+    if (done !== null && done.key === revealFor && done.x === x) return;
+    revealedAt.current = { key: revealFor, x };
+    reveal(k, false);
+  }, [reveal]);
+  const revealKey = view.source === 'params' || view.source === 'auto' ? scheduleRevealKey(autoKey, key) : null;
+  const shownChip = chipKey(view.selection);
+  useEffect(() => {
+    if (revealKey !== null) revealAuto(shownChip, revealKey);
+  }, [revealKey, shownChip, revealAuto]);
   const choose = (selection: DaySelection) => {
     setPicked({ key, selection });
     reveal(chipKey(selection), true);
@@ -89,10 +131,7 @@ export default function ScheduleScreen() {
         key={k}
         onLayout={(e) => {
           chipX.current.set(k, e.nativeEvent.layout.x);
-          if (on && !shownInitial.current) {
-            shownInitial.current = true;
-            reveal(k, false);
-          }
+          if (on && revealKey !== null) revealAuto(k, revealKey);
         }}>
         <Chip label={label} selected={on} onPress={() => choose(selection)} />
       </View>

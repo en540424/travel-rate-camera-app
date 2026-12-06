@@ -4,8 +4,12 @@
  * core・翻訳・日付の書式・`internalHref` は本物を使う。これで「画面から core へ渡す値」「どの条件で何を描くか」を、実行して確かめられる
  * （構文木で文字の形を固定するだけだと、条件の書き換え〈`dayList.length > 0` → `activeTrip`〉・渡す値の書き換え〈`range` → `null`〉を見落とす）。
  *
- * 偽物の React：`useState`・`useMemo`・`useRef`・`useCallback` を最小限に実装し、`render()` で何度でも描き直せる。
- * `useFocusEffect` の関数は `focus()` で呼ぶ（画面に戻って来た動き）。描いた結果は `{ type, props, children }` の木。部品は型名の文字列。
+ * 偽物の React：`useState`・`useMemo`・`useRef`・`useCallback`・`useEffect` を最小限に実装し、`render()` で何度でも描き直せる。
+ * - `useMemo`・`useCallback`・`useEffect` は**依存の配列を見る**（`Object.is` で 1 つずつ比べる。依存が無ければ毎回）。依存の書き漏らしが、古い値を返す形で試験に出る（2026-12-06 の検品・中2。以前は依存を無視していた）。
+ * - 描画の途中の `setState`（React の「前の描画の情報を持つ」書き方）は、描き直してから返す。`render()` は effect を流し、その中の `setState` でも描き直す（利用者の操作の `setState` は、試験が `render()` を呼ぶまで描き直さない）
+ * - `useFocusEffect` の関数は、最初の描画の後に 1 回（画面が前面に出た時）、`focus()` で 1 回ずつ（画面に戻って来た動き。前の後片付けを先に呼ぶ）呼ぶ。描いた結果は `{ type, props, children }` の木。部品は型名の文字列。
+ * - `AppState`（`appState.emit('active')` で `change` の購読へ配る・外した購読には配らない）・`ref` に付けた `scrollTo`（`scrolls` に溜める）・`unmount()`（後片付けを呼ぶ）・
+ *   core の `tripTimeZone` の呼び出しの記録（`calls.tripTimeZone`）
  */
 import fs from 'node:fs';
 import { register } from 'node:module';
@@ -21,6 +25,8 @@ const real = {
   tripEvents: await import('./trip-events-core.ts'),
   weekday: await import('../../i18n/weekday-keys.ts'),
   localeDate: await import('../../utils/locale-date-core.ts'),
+  places: await import('./places-core.ts'),
+  tokens: await import('../../theme/tokens.ts'),
 };
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
@@ -53,6 +59,11 @@ export function textOf(node) {
 
 /** TypeScript（JSX）の文を CommonJS に変換して、`require` を差し替えて実行し、`default` を返す */
 export function loadModule(source, requireMap, globals = {}) {
+  return loadExports(source, requireMap, globals).default;
+}
+
+/** `loadModule` と同じ変換・実行で、`exports` の全部を返す（名前付きの export を使う部品用） */
+export function loadExports(source, requireMap, globals = {}) {
   const js = ts.transpileModule(source.replace(/\r\n/g, '\n'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, jsxFactory: 'h', jsxFragmentFactory: 'Fragment' },
   }).outputText;
@@ -63,29 +74,80 @@ export function loadModule(source, requireMap, globals = {}) {
   };
   const names = ['require', 'module', 'exports', 'h', 'Fragment', ...Object.keys(globals)];
   new Function(...names, js)(req, module, module.exports, h, 'Fragment', ...Object.values(globals));
-  return module.exports.default;
+  return module.exports;
+}
+
+/** 依存の配列の比べ方（React と同じ：長さが同じで、`Object.is` が全部真。どちらかが無ければ「同じでない」＝毎回やり直す） */
+function sameDeps(a, b) {
+  return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
 }
 
 /**
- * 画面を 1 つ立ち上げる。`state` は描く時に毎回読む（`access`・`blocked`・`data`・`activeTrip`・`params`・`deviceTz`・`nowMs`）。
- * 返す：`render()`（描き直して木を返す）・`focus()`（画面に戻って来た動き。`useFocusEffect` の関数を呼び、描き直す）・`pushes`（`router.push` へ渡した値）
+ * 地図の部品（`map-canvas.native.tsx`）を、偽の `react-native-maps` で読み込んで `MapCanvas` を返す。`MapCanvas(props)` を呼ぶと、描いた木
+ * （`type` が `'MapView'` の要素の `props.initialRegion`・`props.key`）が返る。範囲の決め（`mapCanvasRegion`）は本物の core
+ */
+export function loadMapCanvas(source) {
+  const { MapCanvas } = loadExports(source, {
+    react: { Component: class {} },
+    'react-native': { StyleSheet: { create: (x) => x } },
+    '@/lib/proplus/places-core': real.places,
+    '@/theme/tokens': real.tokens,
+    './map-canvas-fallback': { MapCanvasFallback: 'MapCanvasFallback' },
+    'react-native-maps': { default: 'MapView', Marker: 'Marker' },
+  }, { __DEV__: false });
+  return MapCanvas;
+}
+
+/**
+ * 画面を 1 つ立ち上げる。`state` は描く時に毎回読む（`access`・`blocked`・`status`〈保存の読み込み。無ければ `'ready'`〉・`data`・`activeTrip`・`params`・`deviceTz`・`nowMs`）。
+ * 返す：`render()`（描き直して木を返す）・`focus()`（画面に戻って来た動き。前の後片付けを呼んでから `useFocusEffect` の関数を呼び、描き直す）・`pushes`（`router.push` へ渡した値）・
+ * `scrolls`（横のチップの並びへ送った `scrollTo` の引数）・`calls.tripTimeZone`（core の `tripTimeZone` へ渡した引数の記録）・
+ * `appState`（`emit(next)`：`change` の購読へ配る／`active`：外していない購読の数）・`unmount()`（effect・`useFocusEffect` の後片付けを呼ぶ）
  */
 export function mountScreen(source, state) {
   const t = createTranslator(DICTIONARIES, 'ja');
   const pushes = [];
-  let slots = [];
+  const scrolls = [];
+  const calls = { tripTimeZone: [] };
+  const listeners = [];
+  const slots = [];
   let cursor = 0;
   let focusFns = [];
+  let focusCleanups = [];
+  let focused = false;
+  let pendingEffects = [];
+  let inRender = false;
+  let flushing = false;
+  let renderSet = false;
+  let effectSet = false;
   const hooks = {
     useState(init) {
       const i = cursor++;
       if (!(i in slots)) slots[i] = { v: typeof init === 'function' ? init() : init };
       const slot = slots[i];
-      return [slot.v, (next) => { slot.v = typeof next === 'function' ? next(slot.v) : next; }];
+      return [slot.v, (next) => {
+        const v = typeof next === 'function' ? next(slot.v) : next;
+        if (Object.is(v, slot.v)) return;
+        slot.v = v;
+        if (inRender) renderSet = true;
+        else if (flushing) effectSet = true;
+      }];
     },
-    useMemo(fn) { cursor++; return fn(); },
+    useMemo(fn, deps) {
+      const i = cursor++;
+      const s = slots[i];
+      if (s !== undefined && sameDeps(s.deps, deps)) return s.v;
+      const v = fn();
+      slots[i] = { deps, v };
+      return v;
+    },
     useRef(init) { const i = cursor++; if (!(i in slots)) slots[i] = { v: { current: init } }; return slots[i].v; },
-    useCallback(fn) { cursor++; return fn; },
+    useCallback(fn, deps) { return hooks.useMemo(() => fn, deps); },
+    useEffect(fn, deps) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = { deps: undefined, cleanup: undefined, ran: false };
+      pendingEffects.push({ i, fn, deps });
+    },
   };
   const str = (name) => name;
   const uiParts = Object.fromEntries(['AccessNotice', 'Chip', 'LinkRow', 'Notice', 'StepButton', 'Row'].map((n) => [n, str(n)]));
@@ -96,7 +158,12 @@ export function mountScreen(source, state) {
       useFocusEffect: (fn) => { focusFns.push(fn); },
     },
     react: hooks,
-    'react-native': { ScrollView: 'ScrollView', View: 'View' },
+    'react-native': {
+      ScrollView: 'ScrollView',
+      View: 'View',
+      // `addEventListener(type, handler)` は `{ remove }` を返す（外した購読には `emit` が配らない）
+      AppState: { addEventListener: (type, handler) => { const l = { type, handler, removed: false }; listeners.push(l); return { remove() { l.removed = true; } }; } },
+    },
     // H-X28 3-A：旅行が無い時の案内（文と2つの道）は共通の部品へ移した。ここでは型名の文字列にして、描いたかだけを見る（中身は no-trip-guide-core.test.mjs が固定）
     '@/components/proplus/no-trip-guide': { NoTripGuide: 'NoTripGuide' },
     '@/components/proplus/proplus-ui': {
@@ -109,14 +176,15 @@ export function mountScreen(source, state) {
     '@/components/ui/PrimaryButton': { PrimaryButton: 'PrimaryButton' },
     '@/components/ui/SecondaryButton': { SecondaryButton: 'SecondaryButton' },
     '@/components/ui/SectionCard': { SectionCard: 'SectionCard' },
-    '@/hooks/use-proplus': { useProPlusAccess: () => state.access, useProPlusData: () => ({ data: state.data, blockedReason: state.blocked ?? null }) },
+    '@/hooks/use-proplus': { useProPlusAccess: () => state.access, useProPlusData: () => ({ data: state.data, blockedReason: state.blocked ?? null, status: state.status ?? 'ready' }) },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
     '@/utils/locale-date-core': real.localeDate,
     '@/lib/proplus/proplus-access-core': real.access,
     '@/lib/proplus/device-services': { deviceTimeZone: () => state.deviceTz },
     '@/lib/proplus/events-screen-core': real.eventsCore,
-    '@/lib/proplus/schedule-nav-core': real.nav,
+    // 本物の core。`tripTimeZone` だけ、呼ばれた引数を記録して本物へ渡す（memo が効いているか・依存が足りているかを、呼ばれた回数で見る）
+    '@/lib/proplus/schedule-nav-core': { ...real.nav, tripTimeZone: (a) => { calls.tripTimeZone.push(a); return real.nav.tripTimeZone(a); } },
     '@/lib/proplus/screen-flow-core': real.flow,
     '@/lib/proplus/trip-events-core': real.tripEvents,
     '@/i18n/weekday-keys': real.weekday,
@@ -125,15 +193,77 @@ export function mountScreen(source, state) {
   // 時計：画面の `Date.now()` だけを差し替える（画面は `new Date` を使わない）
   const FakeDate = class extends Date { static now() { return state.nowMs; } };
   const Screen = loadModule(source, requireMap, { Date: FakeDate });
+  // 描いた木の中の `ref`（`{ current }` の形）に、`scrollTo` を持つ偽の部品を付ける（React が commit で付けるのと同じ）
+  const attachRefs = (node) => {
+    if (node === null || typeof node !== 'object') return;
+    const r = node.props?.ref;
+    if (r !== null && typeof r === 'object' && 'current' in r) r.current = { scrollTo: (o) => scrolls.push(o) };
+    for (const c of node.children ?? []) attachRefs(c);
+  };
+  // commit の後の effect。依存が前と同じなら流さない。前の後片付けを先に呼ぶ。流した中の `setState` があれば true
+  const flushEffects = () => {
+    const list = pendingEffects;
+    pendingEffects = [];
+    flushing = true;
+    effectSet = false;
+    try {
+      for (const { i, fn, deps } of list) {
+        const s = slots[i];
+        if (s.ran && sameDeps(s.deps, deps)) continue;
+        if (typeof s.cleanup === 'function') s.cleanup();
+        s.cleanup = fn();
+        s.deps = deps;
+        s.ran = true;
+      }
+    } finally { flushing = false; }
+    return effectSet;
+  };
+  // `useFocusEffect` の関数を呼ぶ（返った後片付けを覚える）。流した中の `setState` があれば true
+  const runFocus = () => {
+    flushing = true;
+    effectSet = false;
+    try {
+      for (const fn of focusFns) { const c = fn(); if (typeof c === 'function') focusCleanups.push(c); }
+    } finally { flushing = false; }
+    return effectSet;
+  };
+  const blur = () => { const list = focusCleanups; focusCleanups = []; for (const c of list) c(); };
   const render = () => {
-    cursor = 0;
-    focusFns = [];
-    return Screen();
+    let out;
+    for (let round = 0; ; round += 1) {
+      if (round > 25) throw new Error('harness: re-render loop (effects)');
+      for (let pass = 0; ; pass += 1) {
+        if (pass > 25) throw new Error('harness: re-render loop (setState during render)');
+        cursor = 0;
+        focusFns = [];
+        pendingEffects = [];
+        renderSet = false;
+        inRender = true;
+        try { out = Screen(); } finally { inRender = false; }
+        if (!renderSet) break; // 描画の途中の setState は、描き直して前の結果を捨てる（React と同じ）
+      }
+      attachRefs(out);
+      let again = flushEffects();
+      if (!focused) { focused = true; again = runFocus() || again; } // 画面が前面に出た時に 1 回
+      if (!again) return out;
+    }
   };
   return {
     render,
-    focus() { for (const fn of focusFns) fn(); return render(); },
+    focus() { blur(); runFocus(); return render(); },
+    unmount() {
+      blur();
+      for (const s of slots) if (s !== undefined && typeof s.cleanup === 'function') { const c = s.cleanup; s.cleanup = undefined; c(); }
+    },
     pushes,
+    scrolls,
+    calls,
+    appState: {
+      /** 外していない `change` の購読の数 */
+      get active() { return listeners.filter((l) => !l.removed && l.type === 'change').length; },
+      /** `next`（'active'・'background'・'inactive'）を、外していない `change` の購読へ配る。描き直しは試験が `render()` で行う */
+      emit(next) { for (const l of [...listeners]) if (!l.removed && l.type === 'change') l.handler(next); },
+    },
     get focusCount() { return focusFns.length; },
   };
 }

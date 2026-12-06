@@ -239,10 +239,90 @@ test('予定の画面：リンクで入り直したら前の操作の選びを�
   assert.ok(text.includes("view.dayList.map((date) => dayChip({ kind: 'day', date }, formatDayLabel(date, t)))"));
   assert.ok(text.includes("dayChip({ kind: 'all' }, t('proplus.schedule.day.all'))"));
   assert.ok(text.includes('view.emptyDay !== null ?') && text.includes("t('proplus.schedule.day.empty')"));
-  // 今日は旅行の時刻帯（最後の予定の時刻帯 → 端末）・時計は開いた時の 1 回だけ読む
+  // 今日は旅行の時刻帯（今に一番近い予定の時刻帯 → 端末）。時計を読むのは 3 か所（開いた時・画面に戻って来た時・背景から前面に戻った時）
+  // 期待の変更の理由（2026-12-06 の検品・小2）：以前は 2 か所（背景から前面に戻った時を読まなかった）。3 つ目は下の「AppState」の検査が形を固定する
   assert.ok(text.includes('todayInTimeZone(nowMs, tripTimeZone({ events: data.events, tripId: activeTrip.id, nowMs, deviceTz: tz }))'));
-  assert.equal((text.match(/Date\.now\(\)/g) ?? []).length, 2);
+  assert.equal((text.match(/Date\.now\(\)/g) ?? []).length, 3);
   assert.ok(text.includes('useState(() => Date.now())'));
+});
+
+const parseScreen = (name) => parse(screen(name), `${name}.tsx`);
+const findCalls = (sf, name) => {
+  const out = [];
+  walk(sf, (n) => { if (ts.isCallExpression(n) && calleeName(n) === name) out.push(n); });
+  return out;
+};
+
+test('予定の画面（検品の中2）：「今日」（tripTimeZone）は useMemo の中。依存は式の中で使う値の全部（予定・旅行・時計・端末の時刻帯）。毎回の描画では求めない', () => {
+  const sf = parseScreen('schedule');
+  const memos = findCalls(sf, 'useMemo');
+  const todayMemo = memos.filter((c) => c.arguments[0].getText(sf).includes('tripTimeZone('));
+  assert.equal(todayMemo.length, 1, 'tripTimeZone を呼ぶ useMemo は 1 つ');
+  const call = todayMemo[0];
+  assert.ok(ts.isVariableDeclaration(call.parent) && call.parent.name.getText(sf) === 'today', '結果は today');
+  const deps = call.arguments[1];
+  assert.ok(deps && ts.isArrayLiteralExpression(deps), '依存の配列がある（無いと毎回求め直す）');
+  assert.deepEqual(deps.elements.map((e) => e.getText(sf)).sort(), ['activeTrip', 'data.events', 'nowMs', 'tz']);
+  // tripTimeZone を呼ぶのは、この useMemo の中の 1 か所だけ
+  assert.equal(findCalls(sf, 'tripTimeZone').length, 1);
+  // 予定の増減でも変わらない他の memo の依存も固定（days は予定と旅行・overlaps は days）
+  const byName = (v) => memos.find((c) => ts.isVariableDeclaration(c.parent) && c.parent.name.getText(sf) === v);
+  assert.deepEqual(byName('days').arguments[1].elements.map((e) => e.getText(sf)).sort(), ['activeTrip', 'data.events']);
+  assert.deepEqual(byName('overlaps').arguments[1].elements.map((e) => e.getText(sf)), ['days']);
+});
+
+test('予定の画面（検品の小1）：自動の選びは旅行と今日の組ごとに 1 回だけ覚える（読み込みが済んでから）。覚える・使う・決める式は core の値だけ', () => {
+  const text = screen('schedule');
+  assert.ok(text.includes('const { data, blockedReason, status } = useProPlusData();'));
+  assert.ok(text.includes('const autoKey = scheduleAutoKey(activeTrip ? activeTrip.id : null, today);'));
+  assert.ok(text.includes('auto: auto !== null && auto.key === autoKey ? auto.selection : null,'));
+  assert.ok(text.includes("loaded: status === 'ready',"));
+  assert.ok(text.includes('if (view.settle) setAuto({ key: autoKey, selection: view.auto });'));
+  assert.ok(text.includes('today,\n    picked:'), 'core へ渡す今日は memo の結果');
+  // 覚えるのは描画の途中の 1 か所だけ（effect や他の場所から setAuto しない）
+  assert.equal((text.match(/setAuto\(/g) ?? []).length, 1);
+  // チップへ送る：自動で選ばれた日（params・auto）だけ。送った印は「組の印＋その時のチップの位置」（revealedAt）：同じ組・同じ位置なら送り直さず、位置が違えば（日の並びに日が増えて右へずれた）送り直す。利用者が選んだ後は choose が送る
+  assert.ok(text.includes("const revealKey = view.source === 'params' || view.source === 'auto' ? scheduleRevealKey(autoKey, key) : null;"));
+  assert.ok(text.includes('const revealedAt = useRef<{ key: string; x: number } | null>(null);'));
+  assert.ok(text.includes('if (done !== null && done.key === revealFor && done.x === x) return;'));
+  assert.ok(text.includes('revealedAt.current = { key: revealFor, x };'));
+  assert.ok(text.includes('if (revealKey !== null) revealAuto(shownChip, revealKey);'));
+  assert.ok(text.includes('[revealKey, shownChip, revealAuto]'));
+  assert.ok(text.includes('if (on && revealKey !== null) revealAuto(k, revealKey);'));
+  assert.equal(text.includes('revealedFor'), false, '組の印だけで「送った」とする旧い印（位置が変わっても送り直さない）は無い');
+  assert.equal(text.includes('shownInitial'), false, '最初の 1 回だけ送る旧い仕組み（読み込み中に使い切る）は無い');
+});
+
+test('予定の画面（検品の小2）：AppState は「change の購読で、active の時だけ時計を読み、effect の後片付けで外す」形だけ許す。タイマーは使わない', () => {
+  // 変更の理由：以前は AppState を一切禁じていた（背景から戻った時に日付が変わっていても読み直さなかった）。許すのはこの形だけ
+  const text = screen('schedule');
+  assert.equal(/setInterval|setTimeout|requestAnimationFrame/.test(text), false);
+  const sf = parseScreen('schedule');
+  const idents = [];
+  walk(sf, (n) => { if (ts.isIdentifier(n) && n.text === 'AppState') idents.push(n); });
+  assert.equal(idents.length, 2, 'AppState は import と addEventListener の 2 か所だけ');
+  const imp = sf.statements.find((s) => ts.isImportDeclaration(s) && s.moduleSpecifier.getText(sf) === "'react-native'");
+  assert.ok(imp.importClause.namedBindings.elements.some((e) => e.name.text === 'AppState'));
+  const adds = findCalls(sf, 'AppState.addEventListener');
+  assert.equal(adds.length, 1);
+  const add = adds[0];
+  assert.equal(add.arguments[0].getText(sf), "'change'");
+  // ハンドラー：`(next) => { if (next === 'active') setNowMs(Date.now()); }` だけ（active 以外では読まない・他のことをしない）
+  const handler = add.arguments[1];
+  assert.ok(ts.isArrowFunction(handler) && handler.parameters.length === 1 && ts.isBlock(handler.body) && handler.body.statements.length === 1);
+  const only = handler.body.statements[0];
+  assert.ok(ts.isIfStatement(only) && only.elseStatement === undefined);
+  const arg = handler.parameters[0].name.getText(sf);
+  assert.equal(only.expression.getText(sf), `${arg} === 'active'`);
+  assert.equal(only.thenStatement.getText(sf), 'setNowMs(Date.now());');
+  // useEffect の中：購読を変数 sub に受け、後片付けで sub.remove()。依存は空（1 回だけ購読する）
+  assert.ok(ts.isVariableDeclaration(add.parent) && add.parent.name.getText(sf) === 'sub');
+  const effect = findCalls(sf, 'useEffect').find((c) => c.arguments[0].getText(sf).includes('AppState'));
+  assert.ok(effect, 'useEffect の中で購読する');
+  const body = effect.arguments[0].body;
+  assert.ok(ts.isBlock(body) && body.statements.length === 2);
+  assert.equal(body.statements[1].getText(sf).replace(/\s+/g, ''), 'return()=>sub.remove();');
+  assert.equal(effect.arguments[1].getText(sf), '[]');
 });
 
 test('予定の編集：地図への導線は、座標のある今の旅行の場所のときだけ（core が null なら出さない）', () => {
@@ -297,11 +377,15 @@ test('訳（検品の指摘）：fr の「この場所の予定」は「à ce li
   assert.deepEqual(pt, { one: 'mais {count}', other: 'mais {count}' });
 });
 
-test('地図の部品：最初の表示範囲は core の initialMapRegion（center があればその点のまわり）。center が変わったら地図を作り直す。位置情報・通信を足していない', () => {
+test('地図の部品：最初の表示範囲は core の mapCanvasRegion（center があればその点のまわり・現在地も取れたら両方が入る）。center が変わったら地図を作り直す。位置情報・通信を足していない', () => {
   const dir = '../../components/proplus/';
   const read = (f) => fs.readFileSync(new URL(dir + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const native = read('map-canvas.native.tsx');
-  assert.ok(native.includes('const region = initialMapRegion(points, center);'));
+  // 期待の変更の理由（2026-12-06 の検品・中1）：以前は `initialMapRegion(points, center)`（現在地が取れても場所の指定を優先＝「現在地」を押しても現在地が範囲に入らない）。
+  // 点を集めるところから範囲を決めるところまでを core の `mapCanvasRegion` へ移し、部品は呼ぶだけにした（here を渡す）
+  assert.ok(native.includes('const region = mapCanvasRegion({ pins, here, focus, center });'));
+  assert.ok(native.includes("import { mapCanvasRegion } from '@/lib/proplus/places-core';"));
+  assert.equal(/initialMapRegion|regionForPoints|regionAround/.test(native.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')), false, '部品は範囲を自分で決めない');
   assert.ok(native.includes("center ? `${center.lat.toFixed(5)},${center.lng.toFixed(5)}` : 'no-center'"), 'center が変わったら key が変わる');
   assert.ok(native.includes('draftPin, focus, center } = props;'));
   assert.ok(read('map-canvas.types.ts').includes('center?: { lat: number; lng: number } | null;'));

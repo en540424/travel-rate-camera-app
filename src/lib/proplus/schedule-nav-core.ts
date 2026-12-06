@@ -162,8 +162,26 @@ export function initialSelection(args: {
   for (const d of [args.eventDay, args.dateParam]) {
     if (d !== null && dayList.includes(d)) return { kind: 'day', date: d };
   }
-  if (args.today !== null && dayList.includes(args.today) && args.eventDays.includes(args.today)) return { kind: 'day', date: args.today };
+  return autoSelection({ dayList, today: args.today, eventDays: args.eventDays });
+}
+
+/**
+ * 自動の選び＝外から来る値が無い時に最初に選ぶ日：**今日に予定が 1 件以上ある時だけ**今日（日の並びに在る時）→ 「すべて」。
+ * 画面はこの結果を、旅行と今日の組ごとに 1 回だけ決めて覚える（`buildScheduleView` の `settle`。予定の増減では動かさない）
+ */
+export function autoSelection(args: { dayList: readonly string[]; today: string | null; eventDays: readonly string[] }): DaySelection {
+  if (args.today !== null && args.dayList.includes(args.today) && args.eventDays.includes(args.today)) return { kind: 'day', date: args.today };
   return ALL_DAYS;
+}
+
+/** 自動の選びを 1 回だけ決める組の印：旅行と今日（旅行の時刻帯の日付）。どちらかが変わったら新しい組＝決め直す（日付が変わった・旅行を切り替えた） */
+export function scheduleAutoKey(tripId: number | null, today: string | null): string {
+  return `trip:${tripId === null ? '-' : tripId}|today:${today === null ? '-' : today}`;
+}
+
+/** 自動で（利用者が選ぶ前に）選ばれた日のチップを見える所へ送る、1 回ごとの印：自動の選びの組と、外から来る値の組（どちらかが変わったら送り直す） */
+export function scheduleRevealKey(autoKey: string, params: string): string {
+  return `${autoKey}#${params}`;
 }
 
 /** 前の日・次の日。並びの端では止まる（`null`＝動けない。前の日の端から「すべて」へは戻らない）。「すべて」からは、次の日が先頭の日・前の日は無い */
@@ -193,11 +211,26 @@ export type ScheduleView = {
   targetEventId: string | null;
   prev: DaySelection | null;
   next: DaySelection | null;
+  /**
+   * 選びの出どころ。'picked'＝利用者が選んだ日・'params'＝外から来る値（`event`・`date`）の日・'auto'＝覚えた自動の選び（今日／すべて）・
+   * 'live'＝まだ覚えていない自動の選び（読み込み中・決める直前。今の予定で決めた値）・'closed'＝門が閉じている
+   */
+  source: 'picked' | 'params' | 'auto' | 'live' | 'closed';
+  /** 今の予定で決めた自動の選び（外から来る値は含まない）。`settle` が true の時に、画面が旅行と今日の組（`scheduleAutoKey`）といっしょに覚える */
+  auto: DaySelection;
+  /** 自動の選びを今、覚えてよい（門が開き・読み込みが済み・旅行があり・まだ覚えていない／覚えた日が日の並びから消えた）。画面は true の時に 1 回だけ覚える */
+  settle: boolean;
 };
 
 /**
  * 予定の画面の表示を決める。`picked`：利用者が操作して選んだ日（無ければ null）。並びに無い日の選びは使わない（予定が消えた後など）。
- * 外から来る値（`rawDate`・`rawEvent`）は、**門が開いている時だけ**検査して使う
+ * 外から来る値（`rawDate`・`rawEvent`）は、**門が開いている時だけ**検査して使う。
+ *
+ * 選びの優先：利用者が選んだ日（`picked`）→ 外から来る値の日（毎回検査する。`event` は読み込みの後でないと引けない）→ **覚えた自動の選び**（`auto`）→ 今の予定で決めた自動の選び。
+ * 自動の選び（今日／すべて）は、画面が**旅行と今日の組ごとに 1 回だけ**覚える（`settle`）：覚えた後は、予定が増えても減っても動かさない
+ * （今日の予定を足した・消した・別の画面で変えて戻った、で選んだ日が勝手に変わらない）。**読み込みが済む前（`loaded` が false）は覚えない**
+ * （予定がまだ空の間に「すべて」で決め打ちして、読み込み後の今日を逃さない）。覚えた日が日の並びから消えた時は、決め直す（`pickedOk` と同じ扱い）。
+ * `auto`・`loaded` を渡さない呼び方は「覚えていない・読み込み前」（`settle` は false・選びは今の予定で決める）
  */
 export function buildScheduleView(args: {
   open: boolean;
@@ -210,16 +243,28 @@ export function buildScheduleView(args: {
   rawEvent: unknown;
   today: string | null;
   picked: DaySelection | null;
+  /** 画面が覚えている自動の選び（今の旅行と今日の組のもの。組が違えば画面が null を渡す） */
+  auto?: DaySelection | null;
+  /** 保存の読み込みが済んでいるか（`status === 'ready'`） */
+  loaded?: boolean;
 }): ScheduleView {
   if (!args.open) {
-    return { open: false, dayList: [], selection: ALL_DAYS, visibleDays: args.days, emptyDay: null, targetEventId: null, prev: null, next: null };
+    return { open: false, dayList: [], selection: ALL_DAYS, visibleDays: args.days, emptyDay: null, targetEventId: null, prev: null, next: null, source: 'closed', auto: ALL_DAYS, settle: false };
   }
   const dayList = scheduleDayList(args.days, args.range);
   const target = parseEventParam(args.rawEvent, args.events, args.tripId);
   const eventDay = target ? target.startsLocal.slice(0, 10) : null;
-  const initial = initialSelection({ dayList, eventDay, dateParam: parseDateParam(args.rawDate), today: args.today, eventDays: args.days.map((d) => d.date) });
+  const eventDays = args.days.map((d) => d.date);
+  const dateParam = parseDateParam(args.rawDate);
+  const initial = initialSelection({ dayList, eventDay, dateParam, today: args.today, eventDays });
+  // 外から来る値だけで決まる日（決まらなければ「すべて」の値が返るが、`today` が null なので今日は混ざらない）。これが day の時は、自動の選びより優先する
+  const fromParams = initialSelection({ dayList, eventDay, dateParam, today: null, eventDays: [] }).kind === 'day';
+  const autoNow = fromParams ? autoSelection({ dayList, today: args.today, eventDays }) : initial;
+  const stored = args.auto ?? null;
+  const storedOk = stored !== null && (stored.kind === 'all' || dayList.includes(stored.date));
   const pickedOk = args.picked !== null && (args.picked.kind === 'all' || dayList.includes(args.picked.date));
-  const selection = pickedOk ? (args.picked as DaySelection) : initial;
+  const selection = pickedOk ? (args.picked as DaySelection) : fromParams ? initial : storedOk ? (stored as DaySelection) : autoNow;
+  const source = pickedOk ? 'picked' : fromParams ? 'params' : storedOk ? 'auto' : 'live';
   const visibleDays = selection.kind === 'all' ? args.days : args.days.filter((d) => d.date === selection.date);
   return {
     open: true,
@@ -230,6 +275,9 @@ export function buildScheduleView(args: {
     targetEventId: target ? target.id : null,
     prev: stepSelection(dayList, selection, -1),
     next: stepSelection(dayList, selection, 1),
+    source,
+    auto: autoNow,
+    settle: args.loaded === true && args.tripId !== null && !storedOk,
   };
 }
 
@@ -270,7 +318,9 @@ export const PLACE_EVENTS_MAX = 5;
 export type PlaceEventRow = { id: string; title: string; sub: string; href: ScheduleHref };
 
 /**
- * 「この場所の予定」。今の旅行の、消されていない予定のうち、この場所を指すもの。予定の画面と同じ順（`groupEventsByDay`）に最大 `PLACE_EVENTS_MAX` 件・残りは `more`。
+ * 「この場所の予定」。今の旅行の、消されていない予定のうち、この場所を指すもの。**予定の画面の一覧（`groupEventsByDay`）と同じ順**（日 → 終日が先 → 開始 → 題）に最大 `PLACE_EVENTS_MAX` 件・残りは `more`。
+ * 並びは `groupEventsByDay` の結果をそのまま使い、ここでは並べ直さない（比べる式を 2 つ持たない＝予定の画面とこの一覧の順が食い違わない）。開始まで同じ予定の中は題の順（`localeCompare`＝端末の言語の規則）で、予定の画面と同じ。
+ * 題も同じなら入力の配列の順（予定の画面も同じ）。**予定の画面の見える順は変えない**ので、`groupEventsByDay` の比べ方（題の比べ方を含む）も変えない（`schedule-nav-core.test.mjs` が両方の順を固定する）。
  * 0 件なら `total` が 0（画面は節を出さない）。行の題は予定の画面と同じ（時刻＋題）・副は日の見出し。
  * `activeTripId`：今の旅行（予定の画面は今の旅行の予定だけを出すので、別の旅行の予定は数えない）。
  * `timeOf`：予定の時刻の文字（画面が `formatEventTimeLocal(e, t, REGION_FORMAT.clock, language)` を渡す。表示用の書式の関数は `lib/proplus` から import しない＝保存・通知の計算へ入れない）
@@ -280,7 +330,7 @@ export function placeEventsSection(args: {
   t: TypedTranslator; timeOf: (e: TripEvent) => string;
 }): { total: number; rows: PlaceEventRow[]; more: number } {
   if (args.placeId === null || args.activeTripId === null) return { total: 0, rows: [], more: 0 };
-  // 予定の画面と同じ順（日 → その日の中は終日が先・開始の時刻・題。`groupEventsByDay` が決める。生きている予定・今の旅行だけを返す）
+  // 生きている予定・今の旅行だけを取り出し、日ごとにまとめる（`groupEventsByDay`）。並びはそのまま使う（予定の画面と同じ順。ここで並べ直さない）
   const list = groupEventsByDay(args.events.filter((e) => e.placeId === args.placeId), args.activeTripId).flatMap((d) => d.events);
   const rows = list.slice(0, PLACE_EVENTS_MAX).map((e) => ({
     id: e.id,

@@ -3,12 +3,17 @@
  *  - 旅行中で今日に予定が無く params も無い時、描く一覧は変更前（8360130）と同じ（「この日の予定はありません」だけにならない）
  *  - 日の並び（矢印・チップ）を出す条件・画面から core へ渡す値（旅行の日程）・時計を読み直す動き・「今日」の時刻帯
  *  - 門が閉じている時は、params の有無・内容によらず変更前と同じ一覧で、日の並び・印・導線は出ない
+ * 単位 8 の検品の直し（2026-12-06）：
+ *  - 中1 地図の部品：場所の指定（center）で開いた後に現在地（here）が取れたら、両方が入る範囲（部品を実行して `initialRegion` を見る）
+ *  - 中2 「今日」の時刻帯は memo（同じ状態で何度描いても 1 回・予定／旅行／時計／端末の時刻帯の変化では求め直す。ハーネスの `useMemo` は依存を見る）
+ *  - 小1 自動の選び（今日／すべて）は旅行と今日の組ごとに 1 回だけ。予定が増減しても動かさない・読み込みが済む前は決めない・日付が変わったら決め直してそのチップへ送る
+ *  - 小2 背景から前面に戻った時（AppState の active）に時計を読み直す。購読は外れる
  * 変更前の画面は `schedule-screen-8360130.fixture.txt`（8360130 の `schedule.tsx` の写し）。
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { findAll, mountScreen, readSource, summarize } from './schedule-screen-harness.mjs';
+import { findAll, loadMapCanvas, mountScreen, readSource, summarize } from './schedule-screen-harness.mjs';
 
 const NEW_SRC = readSource(new URL('../../app/proplus/schedule.tsx', import.meta.url));
 const OLD_SRC = readSource(new URL('./schedule-screen-8360130.fixture.txt', import.meta.url));
@@ -34,6 +39,7 @@ function scene(o = {}) {
   return {
     access: o.access ?? 'full',
     blocked: o.blocked ?? null,
+    status: o.status ?? 'ready', // 保存の読み込み（'ready' 以外は読み込み中）
     deviceTz: o.deviceTz ?? 'Asia/Tokyo',
     nowMs: o.nowMs ?? tokyo('2026-12-08T10:00:00'),
     activeTrip: 'activeTrip' in o ? o.activeTrip : { id: 1, name: '旅', started_at: o.start ?? null, ended_at: o.end ?? null },
@@ -111,6 +117,10 @@ test('変更前と同じ一覧：params なし・今日の位置（日程の内�
       assert.equal(v.sections.length, 1, `#${i}`);
       assert.deepEqual(v.sections[0], o.sections.find((x) => x.heading === v.sections[0].heading), `#${i}`);
       assert.ok(v.sections[0].rows.length > 0, `#${i}: 予定の無い日を、params なしで最初から選ばない`);
+      // 検品の小3(a)：日が選ばれた時、選ばれた日は「今日」。この試験の予定の時刻帯・端末はすべて東京なので、今日は東京の `2026-12-DD`（独立に求める）
+      const weekday = '日月火水木金土'[new Date(Date.UTC(2026, 11, day)).getUTCDay()];
+      assert.equal(todayHeading, `12月${day}日（${weekday}）`, `#${i}: 選ばれた日が今日`);
+      assert.equal(v.sections[0].heading, todayHeading, `#${i}`);
     }
   }
   assert.ok(sawAll > 30 && sawDay > 30, `${sawAll}/${sawDay}`);
@@ -237,11 +247,43 @@ test('時計：画面に戻って来た時（useFocusEffect）に読み直す。
   assert.deepEqual(v.chips.filter((c) => c.selected).map((c) => c.label), ['すべて']);
 });
 
-test('時計を読む場所：開いた時（useState の初期値）と画面に戻って来た時（useFocusEffect）の 2 か所だけ。タイマーは無い', () => {
-  assert.equal((NEW_SRC.match(/Date\.now\(\)/g) ?? []).length, 2);
+test('時計を読む場所：開いた時（useState の初期値）・画面に戻って来た時（useFocusEffect）・背景から前面に戻った時（AppState の active）の 3 か所だけ。タイマーは無い', () => {
+  // 期待の変更の理由（2026-12-06 の検品・小2）：以前は 2 か所で AppState を禁じていた。AppState の形は schedule-nav-screens.test.mjs（構文木）が固定する
+  assert.equal((NEW_SRC.match(/Date\.now\(\)/g) ?? []).length, 3);
   assert.ok(NEW_SRC.includes('useState(() => Date.now())'));
   assert.ok(/useFocusEffect\(useCallback\(\(\) => \{ setNowMs\(Date\.now\(\)\); \}, \[\]\)\);/.test(NEW_SRC));
-  assert.equal(/setInterval|setTimeout|requestAnimationFrame|AppState/.test(NEW_SRC), false);
+  assert.ok(NEW_SRC.includes("AppState.addEventListener('change', (next) => { if (next === 'active') setNowMs(Date.now()); })"));
+  assert.equal(/setInterval|setTimeout|requestAnimationFrame/.test(NEW_SRC), false);
+});
+
+test('背景から前面に戻った時（AppState の change が active）に時計を読み直す。background・inactive では読まない。購読は 1 つで、画面を閉じると外れる。自分で選んだ日は変えない（検品の小2）', () => {
+  const events = [ev('2026-12-03', '10:00'), ev('2026-12-04', '10:00'), ev('2026-12-05', '10:00')];
+  const s = scene({ events, nowMs: tokyo('2026-12-03T23:00:00') });
+  const m = mountScreen(NEW_SRC, s);
+  const sel = (tree) => summarize(tree).chips.filter((c) => c.selected).map((c) => c.label);
+  assert.deepEqual(sel(m.render()), ['12月3日（木）']);
+  assert.equal(m.appState.active, 1, '購読は 1 つ');
+  // 開いたまま日付が変わる（アプリは背景）
+  s.nowMs = tokyo('2026-12-04T00:30:00');
+  for (const next of ['background', 'inactive']) {
+    m.appState.emit(next);
+    assert.deepEqual(sel(m.render()), ['12月3日（木）'], `${next} では読まない`);
+  }
+  m.appState.emit('active');
+  assert.deepEqual(sel(m.render()), ['12月4日（金）'], '前面に戻った時に今日が読み直される');
+  // 描き直しを重ねても、購読は増えない・外れない
+  for (let i = 0; i < 3; i += 1) m.render();
+  assert.equal(m.appState.active, 1);
+  // 自分で日を選んだ後は、日付が変わって前面に戻っても選びは変わらない
+  findAll(m.render(), 'Chip').find((c) => c.props.label === '12月3日（木）').props.onPress();
+  assert.deepEqual(sel(m.render()), ['12月3日（木）']);
+  s.nowMs = tokyo('2026-12-05T08:00:00');
+  m.appState.emit('active');
+  assert.deepEqual(sel(m.render()), ['12月3日（木）']);
+  // 画面を閉じると購読が外れる（外した購読には配られない）
+  m.unmount();
+  assert.equal(m.appState.active, 0);
+  m.appState.emit('active');
 });
 
 test('リンクで入り直した時（params が変わった時）は、前に自分で選んだ日を使わず、新しい params に従う。同じ params の間は選びを保つ', () => {
@@ -271,4 +313,263 @@ test('旅行が無い（activeTrip が null）時だけ、共通の案内 NoTrip
   const m = mountScreen(NEW_SRC, scene({ activeTrip: null }));
   m.render();
   assert.deepEqual(m.pushes, []);
+});
+
+// ─── 検品の中2：「今日」の時刻帯は memo ─────────────────────────────────────────────
+
+const selected = (tree) => summarize(tree).chips.filter((c) => c.selected).map((c) => c.label);
+
+test('今日（tripTimeZone）は memo：同じ状態で何度描いても 1 回（予定が 300 件でも）。予定・旅行・時計・端末の時刻帯のどれかが変わった時だけ求め直す', () => {
+  const events = Array.from({ length: 300 }, (_, i) => ev(`2026-12-${String(1 + (i % 28)).padStart(2, '0')}`, '10:00', { id: `m${i}` }));
+  const s = scene({ events, nowMs: tokyo('2026-12-08T10:00:00') });
+  const m = mountScreen(NEW_SRC, s);
+  for (let i = 0; i < 4; i += 1) m.render();
+  assert.equal(m.calls.tripTimeZone.length, 1, '同じ状態の描き直しでは求め直さない');
+  // 利用者が日を選ぶ（別の state の変化）でも求め直さない
+  findAll(m.render(), 'Chip').find((c) => c.props.label === 'すべて').props.onPress();
+  m.render();
+  assert.equal(m.calls.tripTimeZone.length, 1);
+  // 予定（新しい配列）が変わった
+  s.data = { events: [...events], places: [] };
+  m.render();
+  assert.equal(m.calls.tripTimeZone.length, 2, '予定');
+  m.render();
+  assert.equal(m.calls.tripTimeZone.length, 2);
+  // 時計が変わった（画面に戻って来て読み直した）
+  s.nowMs = tokyo('2026-12-09T10:00:00');
+  m.focus();
+  assert.equal(m.calls.tripTimeZone.length, 3, '時計');
+  // 端末の時刻帯が変わった
+  s.deviceTz = 'America/New_York';
+  m.render();
+  assert.equal(m.calls.tripTimeZone.length, 4, '端末の時刻帯');
+  assert.equal(m.calls.tripTimeZone[3].deviceTz, 'America/New_York');
+  // 旅行（別のオブジェクト）が変わった
+  s.activeTrip = { ...s.activeTrip, id: 2 };
+  m.render();
+  assert.equal(m.calls.tripTimeZone.length, 5, '旅行');
+  assert.equal(m.calls.tripTimeZone[4].tripId, 2);
+  m.render();
+  assert.equal(m.calls.tripTimeZone.length, 5);
+});
+
+test('今日の memo の依存（結果で確かめる）：予定の組・端末の時刻帯・旅行が変わった時、古い「今日」を使わない', () => {
+  const nowMs = Date.parse('2026-12-04T01:30:00Z'); // 東京 12/4 10:30・ニューヨーク 12/3 20:30
+  const A = ev('2026-12-04', '10:00', { id: 'A', tz: 'Asia/Tokyo' }); // 今に一番近い（東京）
+  const C = ev('2026-12-03', '10:00', { id: 'C', tz: 'Asia/Tokyo' });
+  const B = ev('2026-12-03', '20:15', { id: 'B', tz: 'America/New_York' }); // A より近い（15 分）
+  // 予定：ニューヨークの予定が増えると、今日の時刻帯がニューヨークへ変わり、今日が 12/3 になる
+  {
+    const s = scene({ events: [A, C], nowMs });
+    const m = mountScreen(NEW_SRC, s);
+    assert.deepEqual(selected(m.render()), ['12月4日（金）']);
+    s.data = { events: [A, C, B], places: [] };
+    assert.deepEqual(selected(m.render()), ['12月3日（木）']);
+  }
+  // 端末の時刻帯：時刻帯が読めない予定だけの旅行は、今日を端末の時刻帯で決める
+  {
+    const E1 = ev('2026-12-03', '22:00', { id: 'E1', tz: 'Not/AZone' });
+    const E2 = ev('2026-12-04', '09:00', { id: 'E2', tz: 'Not/AZone' });
+    const t0 = Date.parse('2026-12-03T20:00:00Z'); // 東京 12/4 05:00・ニューヨーク 12/3 15:00
+    const s = scene({ events: [E1, E2], nowMs: t0, deviceTz: 'Asia/Tokyo' });
+    const m = mountScreen(NEW_SRC, s);
+    assert.deepEqual(selected(m.render()), ['12月4日（金）']);
+    s.deviceTz = 'America/New_York';
+    assert.deepEqual(selected(m.render()), ['12月3日（木）']);
+  }
+  // 旅行：別の旅行は、その旅行の予定の時刻帯で今日を決める
+  {
+    const B2 = ev('2026-12-03', '20:15', { id: 'B2', tz: 'America/New_York', tripId: 2 });
+    const F2 = ev('2026-12-04', '10:00', { id: 'F2', tz: 'Asia/Tokyo', tripId: 2 });
+    const s = scene({ events: [A, C, B2, F2], nowMs });
+    const m = mountScreen(NEW_SRC, s);
+    assert.deepEqual(selected(m.render()), ['12月4日（金）']);
+    s.activeTrip = { id: 2, name: '旅2', started_at: null, ended_at: null };
+    assert.deepEqual(selected(m.render()), ['12月3日（木）']);
+  }
+});
+
+// ─── 検品の小1：自動の選びは旅行と今日の組ごとに 1 回だけ ───────────────────────────────
+
+const RANGE = { start: '2026-12-05T00:00:00', end: '2026-12-10T00:00:00' };
+
+test('自動の選び：旅行と今日の組ごとに 1 回だけ決める。予定が増えても減っても、利用者が選ぶまで日は動かない。戻って来ても（同じ日）動かない', () => {
+  // 今日（12/8）に予定が無い → すべて。後から今日の予定が増えても動かない
+  const s = scene({ ...RANGE, events: [ev('2026-12-06', '10:00', { id: 'a' })], nowMs: tokyo('2026-12-08T10:00:00') });
+  const m = mountScreen(NEW_SRC, s);
+  assert.deepEqual(selected(m.render()), ['すべて']);
+  s.data = { events: [...s.data.events, ev('2026-12-08', '12:00', { id: 't' })], places: [] };
+  assert.deepEqual(selected(m.render()), ['すべて'], '予定が増えても動かない');
+  assert.deepEqual(selected(m.focus()), ['すべて'], '戻って来ても（同じ日）動かない');
+  assert.deepEqual(summarize(m.render()).sections.map((x) => x.rows.length), [1, 1], '「すべて」は今までの一覧（全部の日）');
+  // 今日に予定がある → 今日。今日の予定が消えても動かない（日の並びに日程の日として残る＝その日の「予定はありません」）
+  const s2 = scene({ ...RANGE, events: [ev('2026-12-08', '12:00', { id: 't' }), ev('2026-12-06', '10:00', { id: 'a' })], nowMs: tokyo('2026-12-08T10:00:00') });
+  const m2 = mountScreen(NEW_SRC, s2);
+  assert.deepEqual(selected(m2.render()), ['12月8日（火）']);
+  s2.data = { events: [ev('2026-12-06', '10:00', { id: 'a' })], places: [] };
+  const v = summarize(m2.render());
+  assert.deepEqual(v.chips.filter((c) => c.selected).map((c) => c.label), ['12月8日（火）'], '予定が減っても動かない');
+  assert.deepEqual(v.sections.map((x) => [x.heading, x.rows.length, x.note.length]), [['12月8日（火）', 0, 1]], 'その日の「この日の予定はありません」');
+});
+
+test('自動の選び：日付が変わる（今日が変わる）・旅行を切り替えると新しい組＝決め直す。外から来る値は毎回検査して自動の選びより優先する', () => {
+  const t8 = ev('2026-12-08', '12:00', { id: 't8' });
+  const t9 = ev('2026-12-09', '12:00', { id: 't9' });
+  const s = scene({ ...RANGE, events: [t8, t9], nowMs: tokyo('2026-12-08T10:00:00') });
+  const m = mountScreen(NEW_SRC, s);
+  assert.deepEqual(selected(m.render()), ['12月8日（火）']);
+  assert.deepEqual(selected(m.focus()), ['12月8日（火）']);
+  // 日付が変わる → 新しい組：今日 12/9 に予定がある → 12/9
+  s.nowMs = tokyo('2026-12-09T09:00:00');
+  assert.deepEqual(selected(m.focus()), ['12月9日（水）']);
+  // さらに日付が変わる → 12/10 に予定は無い → すべて
+  s.nowMs = tokyo('2026-12-10T09:00:00');
+  assert.deepEqual(selected(m.focus()), ['すべて']);
+  // 旅行を切り替える（旅行 2 は今日 12/10 に予定がある）→ 新しい組：今日
+  const s2 = scene({ ...RANGE, events: [ev('2026-12-06', '10:00', { id: 'p1' }), ev('2026-12-10', '10:00', { id: 'q2', tripId: 2 })], nowMs: tokyo('2026-12-10T09:00:00') });
+  const m2 = mountScreen(NEW_SRC, s2);
+  assert.deepEqual(selected(m2.render()), ['すべて'], '旅行 1：今日に予定が無い');
+  s2.activeTrip = { id: 2, name: '旅2', started_at: s2.activeTrip.started_at, ended_at: s2.activeTrip.ended_at };
+  assert.deepEqual(selected(m2.render()), ['12月10日（木）'], '旅行 2：今日に予定がある＝決め直す');
+  // 外から来る値（date）は覚えた自動の選びより優先する。外す（params が無くなる）と覚えた選びへ戻る
+  const s3 = scene({ ...RANGE, events: [t8, t9], nowMs: tokyo('2026-12-08T10:00:00') });
+  const m3 = mountScreen(NEW_SRC, s3);
+  assert.deepEqual(selected(m3.render()), ['12月8日（火）']);
+  s3.params = { date: '2026-12-06' };
+  assert.deepEqual(selected(m3.render()), ['12月6日（日）']);
+  s3.params = {};
+  assert.deepEqual(selected(m3.render()), ['12月8日（火）']);
+});
+
+test('自動の選び：保存の読み込みが済む前・門が閉じている間は決めない（空の間に「すべて」で決め打ちしない）。済んだ後の今日を逃さない', () => {
+  const nowMs = tokyo('2026-12-08T10:00:00');
+  const s = scene({ ...RANGE, status: 'loading', events: [], nowMs });
+  const m = mountScreen(NEW_SRC, s);
+  assert.deepEqual(selected(m.render()), ['すべて'], '読み込み中は日程の日の並びと「すべて」');
+  m.render();
+  m.focus();
+  // 読み込みが済み、今日の予定が入った → 今日（読み込み中に「すべて」で決め打ちしていない）
+  s.status = 'ready';
+  s.data = { events: [ev('2026-12-08', '12:00', { id: 't' }), ev('2026-12-06', '10:00', { id: 'a' })], places: [] };
+  assert.deepEqual(selected(m.render()), ['12月8日（火）']);
+  // 門が閉じている間（読み込みの失敗）も決めない。開いたら今日
+  const s2 = scene({ ...RANGE, blocked: 'invalid', status: 'blocked', events: [ev('2026-12-08', '12:00', { id: 't' })], nowMs });
+  const m2 = mountScreen(NEW_SRC, s2);
+  assert.deepEqual(summarize(m2.render()).chips, []);
+  s2.blocked = null;
+  s2.status = 'ready';
+  assert.deepEqual(selected(m2.render()), ['12月8日（火）']);
+  // 旅行が無い間も決めない（旅行が決まったら決める）
+  const s3 = scene({ ...RANGE, activeTrip: null, events: [ev('2026-12-08', '12:00', { id: 't' })], nowMs });
+  const m3 = mountScreen(NEW_SRC, s3);
+  m3.render();
+  s3.activeTrip = { id: 1, name: '旅', started_at: RANGE.start, ended_at: RANGE.end };
+  assert.deepEqual(selected(m3.render()), ['12月8日（火）']);
+});
+
+test('自動で選ばれた日のチップは見える所へ送る：組ごとに 1 回（読み込みが済んだ時・日付が変わった時）。同じ組では送り直さない。利用者が選んだ時は選んだ時だけ送る', () => {
+  // チップの外側の View の onLayout を呼んで、位置（左から 0・100・200…）を知らせる。返り値：チップの数
+  const layoutAll = (tree) => {
+    const wraps = findAll(tree, 'View').filter((v) => v.props.onLayout);
+    wraps.forEach((w, i) => w.props.onLayout({ nativeEvent: { layout: { x: i * 100 } } }));
+    return wraps.length;
+  };
+  const nowMs = tokyo('2026-12-08T10:00:00');
+  const s = scene({ ...RANGE, status: 'loading', events: [], nowMs });
+  const m = mountScreen(NEW_SRC, s);
+  assert.equal(layoutAll(m.render()), 7, 'すべて＋12/5〜12/10 の 6 日');
+  assert.deepEqual(m.scrolls, [], '読み込み中（自動の選びを決める前）は送らない');
+  // 読み込みが済んで今日（12/8＝左から 4 つ目の日＝x 400）が選ばれる → チップの位置は分かっているので effect が送る
+  s.status = 'ready';
+  s.data = { events: [ev('2026-12-08', '12:00', { id: 't8' }), ev('2026-12-09', '12:00', { id: 't9' })], places: [] };
+  m.render();
+  assert.deepEqual(m.scrolls, [{ x: 352, animated: false }]);
+  for (let i = 0; i < 3; i += 1) m.render();
+  assert.deepEqual(m.scrolls, [{ x: 352, animated: false }], '同じ組では送り直さない');
+  layoutAll(m.render());
+  assert.deepEqual(m.scrolls, [{ x: 352, animated: false }], '送った後にチップの位置を知らされ直しても送り直さない（effect が送った印を残す）');
+  // 日付が変わった → 新しい組 → 12/9（x 500）へ
+  s.nowMs = tokyo('2026-12-09T09:00:00');
+  m.focus();
+  assert.deepEqual(m.scrolls, [{ x: 352, animated: false }, { x: 452, animated: false }]);
+  m.render();
+  assert.equal(m.scrolls.length, 2);
+  // 利用者が 12/6（x 200）を選ぶ → 選んだ時に送る（アニメーションあり）。その後の描き直し・日付の変化では送らない
+  findAll(m.render(), 'Chip').find((c) => c.props.label === '12月6日（日）').props.onPress();
+  assert.deepEqual(m.scrolls[2], { x: 152, animated: true });
+  s.nowMs = tokyo('2026-12-10T09:00:00');
+  m.focus();
+  m.render();
+  assert.equal(m.scrolls.length, 3, '利用者が選んだ後は、日付が変わっても送らない');
+  // 最初の描き直しの時にチップの位置が分からない場合：位置が分かった時（onLayout）に 1 回だけ送る
+  const s2 = scene({ ...RANGE, events: [ev('2026-12-08', '12:00', { id: 't8' })], nowMs });
+  const m2 = mountScreen(NEW_SRC, s2);
+  const tree = m2.render();
+  assert.deepEqual(m2.scrolls, [], '位置が分かる前は送れない');
+  layoutAll(tree);
+  assert.deepEqual(m2.scrolls, [{ x: 352, animated: false }]);
+  layoutAll(m2.render());
+  assert.equal(m2.scrolls.length, 1, '位置を知らせ直しても送り直さない');
+});
+
+test('自動で選ばれた日のチップの送り：読み込み中に並べた日の並びが、読み込み後に日が増えて右へずれても、正しい位置へ送り直す（effect の古い位置で送りっぱなしにしない）。同じ位置なら送り直さない（検品の小A）', () => {
+  // チップの外側の View の onLayout を呼んで、位置（左から 0・100・200…）を知らせる
+  const layoutChips = (tree) => {
+    const wraps = findAll(tree, 'View').filter((v) => v.props.onLayout);
+    wraps.forEach((w, i) => w.props.onLayout({ nativeEvent: { layout: { x: i * 100 } } }));
+    return wraps.length;
+  };
+  const nowMs = tokyo('2026-12-08T10:00:00');
+  // 読み込み中：日程（12/5〜12/10）の日だけ並ぶ（すべて＋6 日）。この時 12/8 のチップは左から 5 つ目（x 400）
+  const s = scene({ ...RANGE, status: 'loading', events: [], nowMs });
+  const m = mountScreen(NEW_SRC, s);
+  assert.equal(layoutChips(m.render()), 7);
+  assert.deepEqual(m.scrolls, []);
+  // 読み込みが済む：日程の開始より前の予定（12/3・12/4）が入り、日の並びが 9 つに増える。今日（12/8）は左から 7 つ目（x 600）へずれる
+  s.status = 'ready';
+  s.data = { events: [ev('2026-12-03', '10:00', { id: 'e3' }), ev('2026-12-04', '10:00', { id: 'e4' }), ev('2026-12-08', '12:00', { id: 't8' })], places: [] };
+  assert.deepEqual(selected(m.render()), ['12月8日（火）']);
+  // effect はレイアウトの前に走るので、古い位置（400）で送る。ずれたチップの onLayout が正しい位置（600）を知らせたら、送り直す
+  assert.equal(m.scrolls.length >= 1 && m.scrolls[0].x, 352, '（準備）effect は古い位置で一度送る');
+  assert.equal(layoutChips(m.render()), 9, 'すべて＋12/3〜12/10 の 8 日');
+  assert.deepEqual(m.scrolls[m.scrolls.length - 1], { x: 552, animated: false }, '位置が変わったので正しい位置（600 − 48）へ送り直す');
+  const count = m.scrolls.length;
+  // 同じ位置を知らされ直しても・描き直しても送り直さない（利用者が自分でスクロールした後に引き戻さない）
+  layoutChips(m.render());
+  m.render();
+  layoutChips(m.render());
+  assert.equal(m.scrolls.length, count);
+});
+
+// ─── 検品の中1：地図の部品（実行して範囲を見る） ──────────────────────────────────────
+
+test('地図の部品を実行：場所の指定（center）だけならその点のまわり。現在地（here）も取れたら両方が入る範囲。現在地が変わると地図を作り直す。場所の指定が無ければ今までの範囲', () => {
+  const MapCanvas = loadMapCanvas(readSource(new URL('../../components/proplus/map-canvas.native.tsx', import.meta.url)));
+  const pins = [{ id: 'a', lat: 35.1, lng: 139.1, title: 'A', kind: 'place' }, { id: 'b', lat: 34.6, lng: 135.5, title: 'B', kind: 'place' }];
+  const mapView = (props) => findAll(MapCanvas({ pins, ...props }), 'MapView')[0];
+  const covers = (r, p) => Math.abs(p.lat - r.latitude) <= r.latitudeDelta / 2 + 1e-9 && Math.abs(p.lng - r.longitude) <= r.longitudeDelta / 2 + 1e-9;
+  const center = { lat: 43.06, lng: 141.35 };
+  const here = { lat: 35.68, lng: 139.77 };
+  const a = mapView({ here: null, center });
+  assert.deepEqual(a.props.initialRegion, { latitude: 43.06, longitude: 141.35, latitudeDelta: 0.01, longitudeDelta: 0.01 });
+  assert.equal(a.props.showsUserLocation, false);
+  const b = mapView({ here, center });
+  assert.ok(covers(b.props.initialRegion, center) && covers(b.props.initialRegion, here), '場所と現在地の両方が範囲に入る');
+  assert.notDeepEqual(b.props.initialRegion, a.props.initialRegion);
+  assert.equal(b.props.showsUserLocation, true);
+  assert.notEqual(a.props.key, b.props.key, '現在地が取れたら地図を作り直す（initialRegion は初回しか効かない）');
+  assert.notEqual(b.props.key, mapView({ here: { lat: 35.7, lng: 139.8 }, center }).props.key);
+  // 場所の指定が無い：全部のピンと現在地が入る範囲（今までと同じ）
+  const c = mapView({ here, center: null });
+  for (const p of [...pins, here]) assert.ok(covers(c.props.initialRegion, p));
+  const d = mapView({ here: null, center: null });
+  for (const p of pins) assert.ok(covers(d.props.initialRegion, p));
+  // 検品の小B：場所と現在地が日付変更線をはさむ（東京とホノルル）時は、太平洋側の短い範囲（以前は反対側を回る世界全体＝幅 360）。部品が MapKit へ渡す値が地球の外へ出ない
+  const tokyo = { lat: 35.68, lng: 139.77 };
+  const honolulu = { lat: 21.31, lng: -157.86 };
+  const w = mapView({ here: honolulu, center: tokyo }).props.initialRegion;
+  assert.ok(Math.abs(w.longitudeDelta - 62.37 * 1.3) < 1e-9 && Math.abs(w.longitude - (139.77 + (-157.86 + 360)) / 2) < 1e-9, JSON.stringify(w));
+  // 極の近く：緯度の範囲が ±90 に収まる
+  const n = mapView({ here: { lat: -80, lng: 20 }, center: { lat: 85, lng: 10 } }).props.initialRegion;
+  assert.ok(n.latitude - n.latitudeDelta / 2 >= -90 && n.latitude + n.latitudeDelta / 2 <= 90 && n.latitudeDelta <= 180, JSON.stringify(n));
 });

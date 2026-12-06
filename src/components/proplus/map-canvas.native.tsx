@@ -8,7 +8,7 @@
 import { Component, type ComponentType, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 
-import { initialMapRegion } from '@/lib/proplus/places-core';
+import { mapCanvasRegion } from '@/lib/proplus/places-core';
 import { color } from '@/theme/tokens';
 
 // 代替表示は拡張子の無い共通のファイルから（`./map-canvas` は iOS では自分自身に解決される＝PP-Q1）
@@ -50,11 +50,9 @@ export function MapCanvas(props: MapCanvasProps) {
   if (!m) return <FallbackCanvas {...props} />;
   const MapView = m.default;
   const Marker = m.Marker;
-  const points = pins.map((p) => ({ lat: p.lat, lng: p.lng }));
-  if (here) points.push({ lat: here.lat, lng: here.lng });
-  if (focus) points.push({ lat: focus.lat, lng: focus.lng });
-  // 場所の指定で開いた時（center）は、その点のまわりの狭い範囲。無ければ今までと同じ（全部のピンが入る範囲）
-  const region = initialMapRegion(points, center);
+  // 点を集めるところから範囲を決めるところまで core の関数（`mapCanvasRegion`）：場所の指定で開いた時（center）は、その点のまわりの狭い範囲。
+  // 「現在地」が取れた後は、その場所と現在地の両方が入る範囲（現在地が範囲の外に残らない）。場所の指定が無ければ今までと同じ（全部のピンが入る範囲）
+  const region = mapCanvasRegion({ pins, here, focus, center });
   return (
     <MapErrorBoundary fallback={<FallbackCanvas {...props} />}>
     <MapView
