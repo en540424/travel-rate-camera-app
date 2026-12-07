@@ -349,7 +349,9 @@ test('H-X25：「次に鳴る」は終了した旅行を除く計画と同じ集
         const mine = desired.filter((d) => s.reminders.find((r) => r.id === d.reminderId).tripId === tripId).map((d) => d.reminderId);
         const view = S.buildNextRingsView({ state: s, tripId, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds });
         const where = `seed ${seed}/${[...endedTripIds]}/${tripId}`;
-        if (endedTripIds.has(tripId)) { assert.deepEqual(view, { kind: 'none' }, `${where}: 終了した旅行のものは出さない`); ended++; continue; }
+        // H-X25 5-B（B3a）：終了した旅行のものを出さないのは同じ。経路の引数で終了した旅行の一覧を開けるようになったので、「N日以内に鳴るものはありません」（none）ではなく、
+        // 「終了しているので鳴りません」の案内（ended）を返す（none だと、終了した旅行のリマインダーが無いように読める）。次に鳴る時刻（next）は出さない点は変わらない
+        if (endedTripIds.has(tripId)) { assert.deepEqual(view, { kind: 'ended' }, `${where}: 終了した旅行のものは出さない（終了の案内）`); ended++; continue; }
         if (mine.length === 0) { assert.deepEqual(view, { kind: 'none' }, where); continue; }
         assert.equal(view.kind, 'next', where);
         assert.equal(view.next.reminderId, mine[0], where);
@@ -1011,7 +1013,8 @@ test('静的：日本語の直書きが無い・上限の数値を書かない�
 
 test('静的：一覧の結線（状態・一覧・次に鳴る・完了・連打の門・押せる範囲・読み上げ）', () => {
   const list = code('src/app/proplus/reminders.tsx');
-  assert.match(list, /resolveRemindersScreen\(\{ access, loadStatus, deleteIncomplete, saveUnknown, tripId: activeTrip\?\.id \?\? null \}\)/);
+  // H-X25 5-B（B3a）：一覧に出す旅行は `listTripId`（経路の引数の旅行が先・無ければ使用中の旅行）。開いた旅行の読み込みの門（`opened.gate`）も渡す
+  assert.match(list, /resolveRemindersScreen\(\{ access, loadStatus, deleteIncomplete, saveUnknown, tripId: listTripId, openedGate: opened\.gate \}\)/);
   assert.match(list, /buildRemindersView\(\{ state: data, tripId: screen\.tripId, actions: screen\.actions, now \}\)/);
   // 終了した旅行の id（H-X25）は、旅行の一覧の読み込み（useAllTripNames）から core の endedTripIdsOf で作った集合を渡す（空の集合・直書きにしない）
   assert.match(list, /buildNextRingsView\(\{ state: data, tripId: screen\.tripId, access, loadStatus, deleteIncomplete, saveUnknown, now, endedTripIds \}\)/);
@@ -1026,6 +1029,7 @@ test('静的：一覧の結線（状態・一覧・次に鳴る・完了・連�
   assert.match(list, /rings\.kind === 'hidden' && rings\.ringsOff/);
   assert.match(list, /rings\.kind === 'next'/);
   assert.match(list, /rings\.kind === 'none'/);
+  assert.match(list, /rings\.kind === 'ended'/);
   assert.equal(/loadStatus\.status|access ===|access !==/.test(list), false, '権限・状態は core が決める');
   assert.equal(/Date\.now\(\)|new Date\(/.test(list.replace('createTapGate(Date.now)', '')), false, '描画の中で時計を読まない（useNow）');
   const h = S.REMINDER_ACTION_HIT_SLOP;
@@ -1037,12 +1041,16 @@ test('静的：編集の結線（保存・削除の入口は2つ・固定した�
   const edit = code('src/app/proplus/reminders-edit.tsx');
   assert.match(edit, /resolveReminderEdit\(\{[^}]*\breminders: data\.reminders, deleting: flow\.deleting,\s*\}\)/, 'deleting は flow の値');
   assert.match(edit, /tripId: openedTripId/);
-  assert.match(edit, /pinOpenedTripId\(openedTripId, activeTripId\)/);
+  // H-X25 5-B（B2a）：この画面は経路の引数 tripId を読む形（`settleOpenedPin`。固定は経路の引数と組）になった。旧い期待（`pinOpenedTripId(openedTripId, activeTripId, route)`・route は none）は、
+  // 固定し直しの形が変わったので、新しい形（保存先は今の描画の固定 `settledPin.tripId`）へ直した。意味は同じ：追加は開いた時の旅行へ保存する（経路の旅行が先）
+  assert.match(edit, /const route = parseRouteTripId\(tripParam\);/);
+  assert.match(edit, /const openedTripId = settledPin\.tripId;/);
   assert.match(edit, /flow\.run\(buildSaveReminderOp\(\{ reminderId, tripId, draft \}\), \{ leaveOnSuccess: true, requireTripId: mode === 'create' \? tripId : null \}\)/);
   assert.match(edit, /flow\.run\(buildRemoveReminderOp\(reminderId\), \{ leaveOnSuccess: true, intent: 'delete' \}\)/);
   assert.match(edit, /if \(!controls\.saveEnabled\) return;/);
   assert.match(edit, /applyReminderDraftPatch\(d, patch, controls\.fieldsEditable\)/);
-  assert.match(edit, /useApplyFlow\(\{ fallback: '\/proplus\/reminders' \}\)/);
+  // 戻り先も経路の旅行を持つ（B2a：一覧を経ずに直接開いて保存しても、開いている旅行の一覧へ移る）。経路が無ければ params は無い（今まで通り `/proplus/reminders`）
+  assert.match(edit, /useApplyFlow\(\{ fallback: \{ pathname: '\/proplus\/reminders', params: routeTripParams\(route\) \} \}\)/);
   assert.match(edit, /Alert\.alert\(/);
   assert.equal((edit.match(/<ThemedText selectable/g) ?? []).length, 2, '見るだけ：題名と内容は選んでコピーできる文字');
   assert.equal(/\[busy, setBusy\]/.test(edit), false, '二重の押下は useApplyFlow の門');
@@ -1074,7 +1082,9 @@ test('静的：発注者の追加の規則 1〜7 を、このリマインダー�
   // 規則5：フォームへ渡す旅行は開いた時に固定した値だけ。activeTripId を直接渡さない
   assert.match(edit, /<ReminderEditForm[\s\S]*?tripId=\{state\.tripId\}/);
   assert.equal(/<ReminderEditForm[^>]*activeTrip/.test(edit), false);
-  assert.match(edit, /const \[openedTripId, setOpenedTripId\] = useState<number \| null>\(activeTripId\)/);
+  // H-X25 5-B（B2a）：初期値は `useState<OpenedPin>(() => initialOpenedPin(activeTripId, route))`（route が none の間、使用中の旅行と同じ値になる：核の試験が固定している）。
+  // 旧い期待（`useState(() => pinOpenedTripId(null, activeTripId, route))`）は、固定を経路の引数と組で持つ形に変わったので直した
+  assert.match(edit, /const \[pin, setPin\] = useState<OpenedPin>\(\(\) => initialOpenedPin\(activeTripId, route\)\)/);
   assert.equal(/tripId: activeTripId|tripId=\{activeTripId\}|tripId: activeTrip/.test(edit), false);
   // 規則6：この検査のソースの読み込みは \r\n を \n にそろえる（read）
   assert.equal(/\r/.test(edit), false);

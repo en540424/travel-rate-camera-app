@@ -12,6 +12,11 @@
  * 予定から開く（PP-02）：`place`（場所の id）を受け取ると、その場所を選んだ状態で開く（地図の表示範囲にも入れ、一覧のカードまで送る）。
  * 外から来る値は信用しない：`parsePlaceParam`（`lib/proplus/schedule-nav-core.ts`）が、今の旅行の消されていない場所と完全一致した時だけ使う。門（`navGate`）が閉じている時は使わない。
  * 利用者がピンを押して選び直したら、そちらを優先する（同じ画面にリンクで入り直した時は、新しいリンクの値）
+ *
+ * H-X25 5-B（B3b）：経路の引数 `tripId` があれば、その旅行（終了した旅行でもよい）の地図を開く。使用中の旅行・「終了」は変えない・旅行を勝手に選ばない。
+ * 「この旅行」の絞り込み・`place` の検査（`parsePlaceParam`）・題（「この旅行（名前）」）は**開いている旅行**で求める（予定の編集・予定の画面から `tripId` つきで開く道が、その旅行の場所を選ぶ）。
+ * 使用中と違う旅行を開いている時は上に案内（「旅行『…』（終了）を開いています」）・形が違う／消えた旅行は「旅行が見つかりません」（地図も場所も出さない。使用中の旅行へ落とさない）。
+ * 経路が無い時は今まで通り（使用中の旅行・旅行が無ければすべての旅行の場所）。場所の追加（長押し・「場所を追加」）へは、経路で開いた時に `tripId` を渡す（渡さないと使用中の旅行へ入る）
  */
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
@@ -28,17 +33,19 @@ import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { categoryLabelKey, normalizeCategoryId } from '@/config/categories';
 import type { HistoryRow } from '@/db/queries/history';
+import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useTripRecords } from '@/hooks/use-trip-records';
 import { useT } from '@/i18n';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { getCurrentLocation, openExternalUrl } from '@/lib/proplus/device-services';
+import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeAddParams, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
 import {
   externalNavigationUrl, formatDistance, hasCoordinate, pinKindForSummary, recordNameSource, sortPlaces, summarizePlaceRecords,
   type Place, type PlaceRecordSummary, type PlaceWithDistance,
 } from '@/lib/proplus/places-core';
 import { coordText } from '@/lib/proplus/proplus-nav-core';
-import { navGate, parsePlaceParam } from '@/lib/proplus/schedule-nav-core';
+import { navGate, parsePlaceParam, resolveMapScreen } from '@/lib/proplus/schedule-nav-core';
 import { useTripStore } from '@/stores/trip-store';
 import { color, radius, spacing } from '@/theme/tokens';
 import { formatDisplayNumberText, formatHomeAmount } from '@/utils/format';
@@ -54,13 +61,24 @@ export default function ShoppingMapScreen() {
   const access = useProPlusAccess();
   const { data, blockedReason } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
+  const activeTripId = activeTrip?.id ?? null;
   const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
   const [locating, setLocating] = useState(false);
   const [onlyThisTrip, setOnlyThisTrip] = useState(true);
   // 予定から開いた場所（`place`）。利用者が選び直した時は、そちらを優先する（`userSel`＝どの `place` の値の下での選びか＋選んだ場所）
-  const params = useLocalSearchParams<{ place?: string | string[] }>();
+  const params = useLocalSearchParams<{ place?: string | string[]; tripId?: string | string[] }>();
+  // 経路の引数 tripId（H-X25 5-B B3b）：出す旅行はその旅行が先。形が違えば旅行なし（使用中の旅行へ落とさない）。旅行の行は読むだけ（終了した旅行も読む）。
+  // 旅行の行を読み終えるまで・見つからない旅行の間は、地図も場所も出さない（`shownTripId` が null で、場所の一覧も空）。使用中の旅行（`activeTrip`）は、この決めの入力にだけ使う
+  const route = parseRouteTripId(params.tripId);
+  const listTripId = screenTripId(route, activeTripId);
+  const loadedTrip = useOpenedTrip(route);
+  const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
+  const screen = resolveMapScreen({ tripId: listTripId, openedGate: opened.gate });
+  const shownTripId = screen.kind === 'ready' ? screen.tripId : null;
+  const addParams = routeTripParams(route);
+  const banner = openedTripBannerMessage(opened.banner);
   const gate = navGate(access, blockedReason);
-  const linkedPlace = gate.open ? parsePlaceParam(params.place, data.places, activeTrip ? activeTrip.id : null) : null;
+  const linkedPlace = gate.open ? parsePlaceParam(params.place, data.places, shownTripId) : null;
   const linkedPlaceId = linkedPlace ? linkedPlace.id : null;
   const [userSel, setUserSel] = useState<{ forLinked: string | null; id: string | null } | null>(null);
   const selectedId = userSel !== null && userSel.forLinked === linkedPlaceId ? userSel.id : linkedPlaceId;
@@ -68,8 +86,8 @@ export default function ShoppingMapScreen() {
   const [draft, setDraft] = useState<{ lat: number; lng: number } | null>(null);
   const editable = canEditProPlusData(access) && !blockedReason;
 
-  const tripFilter = onlyThisTrip && activeTrip ? activeTrip.id : null;
-  const places = useMemo(() => sortPlaces(data.places, here, tripFilter), [data.places, here, tripFilter]);
+  const tripFilter = onlyThisTrip && shownTripId !== null ? shownTripId : null;
+  const places = useMemo(() => (screen.kind === 'ready' ? sortPlaces(data.places, here, tripFilter) : []), [screen.kind, data.places, here, tripFilter]);
   // ピンの色・一覧の記録の要約のため、表示中の場所が属する旅行の記録を読む
   const history = useTripRecords(places.map((p) => p.tripId).filter((id): id is number => id != null));
 
@@ -142,12 +160,26 @@ export default function ShoppingMapScreen() {
     if (!draft) return;
     const d = draft;
     setDraft(null);
-    router.push({ pathname: '/proplus/place-edit', params: { lat: coordText(d.lat), lng: coordText(d.lng) } });
+    const draftParams = routeAddParams(route, { lat: coordText(d.lat), lng: coordText(d.lng) });
+    router.push({ pathname: '/proplus/place-edit', params: draftParams });
   }
 
   async function navigate(p: Place, app: 'apple' | 'google') {
     const ok = await openExternalUrl(externalNavigationUrl(p, app));
     if (!ok) Alert.alert(t('proplus.map.openFailed'));
+  }
+
+  if (screen.kind === 'loading') {
+    return <View style={pp.content}><ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText></View>;
+  }
+  if (screen.kind === 'tripNotFound') {
+    // 経路で開いた旅行が見つからない（形が違う・消えた・読めない）。使用中の旅行の地図へ落とさない
+    return (
+      <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+        <AccessNotice access={access} blocked={blockedReason} />
+        <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>
+      </ScrollView>
+    );
   }
 
   return (
@@ -159,6 +191,7 @@ export default function ShoppingMapScreen() {
       onScroll={(e) => { viewport.current.y = e.nativeEvent.contentOffset.y; }}
       onLayout={(e) => { viewport.current.h = e.nativeEvent.layout.height; tryReveal(); }}>
       <AccessNotice access={access} blocked={blockedReason} />
+      {banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}
       <MapCanvas
         pins={pins}
         here={here}
@@ -183,10 +216,10 @@ export default function ShoppingMapScreen() {
       )}
       <View style={pp.rowButtons}>
         <SecondaryButton title={locating ? t('proplus.map.locating') : t('proplus.map.here')} onPress={locate} disabled={locating} style={{ flex: 1 }} />
-        {editable && <PrimaryButton title={t('proplus.map.add')} onPress={() => router.push('/proplus/place-edit')} style={{ flex: 1 }} />}
+        {editable && <PrimaryButton title={t('proplus.map.add')} onPress={() => router.push({ pathname: '/proplus/place-edit', params: addParams })} style={{ flex: 1 }} />}
       </View>
       <View style={pp.chips}>
-        <Chip label={activeTrip ? t('proplus.map.filter.thisTripNamed', { name: activeTrip.name }) : t('proplus.map.filter.thisTrip')} selected={onlyThisTrip} onPress={() => setOnlyThisTrip(true)} />
+        <Chip label={opened.name !== null ? t('proplus.map.filter.thisTripNamed', { name: opened.name }) : t('proplus.map.filter.thisTrip')} selected={onlyThisTrip} onPress={() => setOnlyThisTrip(true)} />
         <Chip label={t('proplus.map.filter.allTrips')} selected={!onlyThisTrip} onPress={() => setOnlyThisTrip(false)} />
       </View>
       {here && <ThemedText style={pp.muted}>{t('proplus.map.sortedByDistance')}</ThemedText>}
@@ -194,7 +227,7 @@ export default function ShoppingMapScreen() {
         <EmptyState
           title={t('proplus.map.empty.title')}
           body={t('proplus.map.empty.body')}
-          primary={editable ? { title: t('proplus.map.add'), onPress: () => router.push('/proplus/place-edit') } : undefined}
+          primary={editable ? { title: t('proplus.map.add'), onPress: () => router.push({ pathname: '/proplus/place-edit', params: addParams }) } : undefined}
         />
       ) : (
         <View style={styles.list} onLayout={(e) => { listY.current = e.nativeEvent.layout.y; listReady.current = true; tryReveal(); }}>

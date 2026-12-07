@@ -52,11 +52,10 @@ export function resolveEditGate(kind: 'event' | 'place', i: EditGateInput): Edit
 
 /**
  * 追加の画面が使う旅行：**開いた時の旅行に固定する**（最初に分かった使用中の旅行。途中で使用中の旅行が変わっても、別の旅行へ保存しない）。
- * 開いた時にまだ旅行が決まっていなければ（起動の直後）、最初に決まった旅行
+ * 開いた時にまだ旅行が決まっていなければ（起動の直後）、最初に決まった旅行。H-X25 5-B：経路の引数 `tripId`（`route`）があればその旅行が先。
+ * 3つの core（メモ・予定場所の共通・添付）が持っていた同じ定義を、`opened-trip-core.ts` の1つに集めた（ここは再 export）
  */
-export function pinOpenedTripId(pinned: number | null, activeTripId: number | null): number | null {
-  return pinned ?? activeTripId;
-}
+export { pinOpenedTripId } from './opened-trip-core';
 
 /**
  * このフォームの項目の旅行が、使用中の旅行と違う時の案内（他の旅行の予定・場所を id で直接開いた時。保存は、その項目自身の旅行に書く）。

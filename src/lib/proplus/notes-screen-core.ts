@@ -11,7 +11,9 @@
  * 2. `loading`：読み込み中。**アクセスより先に見る**（読み込み中の失効した利用者は一時的に `upsell` に見える：§6-3 の 4）
  * 3. `blocked`：読み込めない（理由つき）。PX-06 の途中（`deleteIncomplete`）も同じ扱い。メモの中身は出さない
  * 4. `upsell`：Pro+ でなくデータも無い。メモの中身を出さず、案内だけ
- * 5. `noTrip`：使用中の旅行が無い（「進行中（使用中）の旅行がありません」の案内と、旅行を作る・一覧へ行く道：`noTripMessageKey`・`no-trip-guide-core.ts`）
+ * 5. 経路の引数 `tripId` で旅行を開いた時（H-X25 5-B。`opened-trip-core.ts`）：旅行の行を読んでいる間は `loading`、形が違う・消えた旅行は `tripNotFound`
+ *    （`noTrip` の案内とは別の「旅行が見つかりません」。使用中の旅行へ落とさない）。引数が無ければ使われない（`openedGate` を渡さない＝今まで通り）
+ * 5b. `noTrip`：使用中の旅行が無い（「進行中（使用中）の旅行がありません」の案内と、旅行を作る・一覧へ行く道：`noTripMessageKey`・`no-trip-guide-core.ts`）
  * 6. `ready`：一覧。`editable`（`full` かつ書ける読み込みの状態）の時だけ追加・編集・削除・固定・並べ替えの操作を出す。
  *    **保存の結果が分からない間（`saveUnknown`）は書き込みを止める**（store の入口が止めるので、操作を出すと全部「保存できません」になる）ので、
  *    操作を出さず、理由の案内（`notice`）を出す。メモの中身は読める（メモリはひとつ前の状態に戻してある）
@@ -24,6 +26,7 @@ import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey } from '@/i18n';
 
 import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
+import type { OpenedTripGate } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import { listNotes } from './proplus-notes-core';
 import { canApplyProPlusOp, proPlusCapability } from './proplus-permissions-core';
@@ -47,8 +50,10 @@ export type NotesScreenInput = {
   deleteIncomplete: boolean;
   /** store の `saveUnknown`（直前の保存の結果が分からない。次の `load` が成功するまで書き込みを止めている。メモリは前の状態） */
   saveUnknown: boolean;
-  /** 使用中の旅行（無ければ null） */
+  /** 使用中の旅行（無ければ null）。経路の引数 `tripId` で開いた時は、その旅行（`screenTripId`。形が違えば null） */
   tripId: number | null;
+  /** 経路で開いた旅行の行を読み終えたか（H-X25 5-B。`openedTripView().gate`）。省略＝`ready`（経路で旅行を開いていない。今まで通り） */
+  openedGate?: OpenedTripGate;
 };
 
 /** 書き込みを止めている理由の案内（見るだけの案内〈AccessNotice〉とは別。権限は `full` のままで、一時的に止まっている） */
@@ -59,6 +64,8 @@ export type NotesScreenState =
   | { kind: 'loading' }
   | { kind: 'blocked'; reason: ProPlusBlockedReason }
   | { kind: 'upsell' }
+  /** 経路で開いた旅行が見つからない（形が違う・消えた・読めない。H-X25 5-B）。`noTrip`（使用中の旅行が無い）とは別。使用中の旅行へ落とさない */
+  | { kind: 'tripNotFound' }
   /** `editable`：権限の上で書ける人か（案内の文は変えない：`noTripMessageKey`。判定の順・値は今まで通り） */
   | { kind: 'noTrip'; editable: boolean }
   /** `tripId`：使用中の旅行（一覧に出す旅行） */
@@ -78,6 +85,8 @@ export function resolveNotesScreen(i: NotesScreenInput): NotesScreenState {
   if (i.loadStatus.status === 'blocked') return { kind: 'blocked', reason: i.loadStatus.reason };
   if (i.deleteIncomplete) return { kind: 'blocked', reason: 'read_error' };
   if (i.access === 'upsell') return { kind: 'upsell' };
+  if (i.openedGate === 'loading') return { kind: 'loading' };
+  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };
   if (i.tripId === null) return { kind: 'noTrip', editable: canEditNotes(i.access, i.loadStatus, i.deleteIncomplete, false) };
   const editable = canEditNotes(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);
   return { kind: 'ready', tripId: i.tripId, editable, actions: editable ? NOTE_ACTIONS_ALL : NOTE_ACTIONS_NONE, notice: i.saveUnknown ? 'saveUnknown' : null };
@@ -97,6 +106,8 @@ export const WRITE_NOTICE_KEYS: Record<NotesWriteNotice, MessageKey> = { saveUnk
 /** 編集の画面の状態。`id` を渡した時にメモが無い（削除された・別の端末で消えた）なら、空の追加フォームにせず `notFound` */
 export type NoteEditState =
   | { kind: 'hidden' } | { kind: 'loading' } | { kind: 'blocked'; reason: ProPlusBlockedReason } | { kind: 'upsell' } | { kind: 'noTrip' }
+  /** 追加の旅行（経路の引数 `tripId` で開いた旅行）が見つからない（形が違う・消えた・読めない。H-X25 5-B）。`noTrip` とは別 */
+  | { kind: 'tripNotFound' }
   | { kind: 'notFound' }
   /** 見るだけの利用者が追加の画面を直接開いた（ディープリンク）。**旅行の有無より先に判定する**。フォームを出さず、閲覧のみの案内だけ */
   | { kind: 'denied' }
@@ -106,11 +117,13 @@ export type NoteEditState =
 
 /**
  * 編集の画面の状態。
+ * - 経路で開いた旅行の行の読み込み（`openedGate`）は、**追加の時だけ**使う（編集はそのメモ自身の旅行を使う）。見るだけの人は `denied`・保存を止めている間は `writeBlocked` が先
  * - `deleting`：このメモの削除を保存している最中。**保存の途中でメモは一度「無い」状態になり、失敗すると戻る**（engine は書いてから、失敗したら戻す）。
  *   その間にフォームを畳むと、戻った時に作り直されて失敗の理由が消えるので、削除済みの行も同じメモとして扱い、フォームを保つ（権限・読み込みの状態は今のまま計算する）
  */
 export function resolveNoteEdit(i: NotesScreenInput & { noteId: string | null; notes: readonly TripNote[]; deleting: boolean }): NoteEditState {
-  const base = resolveNotesScreen(i);
+  const { openedGate, ...rest } = i;
+  const base = resolveNotesScreen(rest);
   if (base.kind !== 'noTrip' && base.kind !== 'ready') return base;
   const notice: NotesWriteNotice | null = i.saveUnknown ? 'saveUnknown' : null;
   if (i.noteId === null) {
@@ -118,6 +131,8 @@ export function resolveNoteEdit(i: NotesScreenInput & { noteId: string | null; n
     // 書ける人が保存の結果が分からない間に開いたら、空のフォームでなく理由の案内だけ。旅行が要る（旅行が無ければ旅行を選ぶ案内）
     if (!canEditNotes(i.access, i.loadStatus, i.deleteIncomplete, false)) return { kind: 'denied' };
     if (notice !== null) return { kind: 'writeBlocked', notice };
+    if (openedGate === 'loading') return { kind: 'loading' };
+    if (openedGate === 'missing') return { kind: 'tripNotFound' };
     if (i.tripId === null) return { kind: 'noTrip' };
     return { kind: 'form', mode: 'create', tripId: i.tripId, editable: true, actions: NOTE_ACTIONS_ALL, notice: null };
   }
@@ -391,11 +406,10 @@ export function openNoteDraft(noteId: string | null, notes: readonly TripNote[],
 
 /**
  * 追加の画面が使う旅行：**開いた時の旅行に固定する**（最初に分かった使用中の旅行。途中で使用中の旅行が変わっても、別の旅行へ保存しない）。
- * 開いた時にまだ旅行が決まっていなければ（起動の直後）、最初に決まった旅行
+ * 開いた時にまだ旅行が決まっていなければ（起動の直後）、最初に決まった旅行。H-X25 5-B：経路の引数 `tripId`（`route`）があればその旅行が先。
+ * 3つの core（メモ・予定場所の共通・添付）が持っていた同じ定義を、`opened-trip-core.ts` の1つに集めた（ここは再 export）
  */
-export function pinOpenedTripId(pinned: number | null, activeTripId: number | null): number | null {
-  return pinned ?? activeTripId;
-}
+export { pinOpenedTripId } from './opened-trip-core';
 
 /**
  * 選ばれている予定のチップ。**下書きの `eventId` が今の予定の候補に無ければ（編集中に結びつけた予定が消えた）、「予定に結びつけない」を選ばれたものとして出す**

@@ -5,12 +5,15 @@
  * 今までの画面（`apply` を直接呼ぶ）からの変更点は2つだけ：
  * - **消えた id（削除済み・古い検索結果）を開くと `notFound`**（今までは「使用中の旅行への追加フォーム」になっていた）
  * - 追加は**開いた時の旅行**へ保存する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。他の旅行の予定を id で直接開いた時は、その旅行の名前を出す
+ * H-X25 5-B（B2b）：追加の旅行は、経路の引数 `tripId` で開いた旅行（終了した旅行でもよい）が先。その旅行の行が見つからない（形が違う・消えた・読めない）時は `tripNotFound`
+ * （使用中の旅行へ落とさない）。新しい予定の既定の日・旅行の期間の外の警告は、**フォームの旅行の行**（`eventFormTrip`）から出す（使用中の旅行の行ではなく）
  * 予定の保存・削除・値（`trip-events-core`・engine・保存の形）は今までと同じ。入力の組み立て（`eventFormInput`）は今までの画面の式のまま
  * （`events-screen-core.test.mjs` が、昔の式を写して同じ結果になることを確かめる）。
  */
 import type { MessageKey, TypedTranslator } from '@/i18n';
 
 import { resolveEditGate, type EditWriteNotice } from './edit-screen-common-core';
+import { OPENED_TRIP_IDLE, ROUTE_TRIP_NONE, type OpenedTripGate, type OpenedTripLoad, type RouteTripId } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import { isLive, type ProPlusBlockedReason, type ProPlusLoadStatus } from './proplus-v2-core';
 import type { Place } from './places-core';
@@ -25,6 +28,8 @@ export type EventEditState =
   | { kind: 'hidden' } | { kind: 'loading' } | { kind: 'blocked'; reason: ProPlusBlockedReason } | { kind: 'upsell' }
   /** 追加は旅行が要る（使用中の旅行が無い）。旅行を選ぶ案内を出す */
   | { kind: 'noTrip' }
+  /** 追加の旅行（経路の引数 `tripId` で開いた旅行）が見つからない（形が違う・消えた・読めない。H-X25 5-B）。`noTrip` とは別。使用中の旅行へ落とさない */
+  | { kind: 'tripNotFound' }
   /** `id` を渡した時に予定が無い（削除された・別の端末で消えた）。空の追加フォームにしない */
   | { kind: 'notFound' }
   /** 見るだけの利用者が追加の画面を直接開いた（ディープリンク）。**旅行の有無より先に判定する**。フォームを出さず、閲覧のみの案内だけ */
@@ -39,8 +44,13 @@ export type EventEditInput = {
   loadStatus: ProPlusLoadStatus;
   deleteIncomplete: boolean;
   saveUnknown: boolean;
-  /** 開いた時に固定した旅行（`pinOpenedTripId` の結果。使用中の旅行を直接渡さない） */
+  /** 開いた時に固定した旅行（`settleOpenedPin` の結果。経路の旅行が先・使用中の旅行を直接渡さない） */
   tripId: number | null;
+  /**
+   * 経路で開いた追加先の旅行の行を読み終えたか（H-X25 5-B。`openedTripView().gate`）。**追加の時だけ**見る（編集はその予定自身の旅行を使う）。
+   * 型は必須（画面が渡し忘れない）。値が無い（試験など）時は `ready` と同じ（経路で旅行を開いていない：今まで通り）
+   */
+  openedGate: OpenedTripGate;
   eventId: string | null;
   events: readonly TripEvent[];
   /** この予定の削除を保存している最中。保存の途中で予定は一度「無い」状態になるので、削除済みの行も同じ予定として扱い、フォームを保つ（失敗した時の理由が消えない） */
@@ -53,6 +63,9 @@ export function resolveEventEdit(i: EventEditInput): EventEditState {
   if (i.eventId === null) {
     if (!gate.canWrite) return { kind: 'denied' };
     if (gate.notice !== null) return { kind: 'writeBlocked', notice: gate.notice };
+    // 経路で開いた旅行の行を読んでいる間・見つからない旅行は、使用中の旅行が無い案内（noTrip）より先（形が違う引数は旅行なし〈null〉で来る）
+    if (i.openedGate === 'loading') return { kind: 'loading' };
+    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };
     if (i.tripId === null) return { kind: 'noTrip' };
     return { kind: 'form', mode: 'create', tripId: i.tripId, editable: true, notice: null };
   }
@@ -68,8 +81,38 @@ export type EventDraft = {
   title: string; kind: EventKind; allDay: boolean; date: string; time: string; endTime: string; tz: string; placeId: string | null; memo: string;
 };
 
-/** 使用中の旅行（日付の初期値だけに使う。旅行の選び直し・通貨には触れない） */
+/** 旅行の期間（日付の初期値・期間の外の警告だけに使う。旅行の選び直し・通貨には触れない）。使用中の旅行の行も、開いている旅行の行（`OpenedTripRow`）もこの形 */
 export type TripDates = { started_at?: string | null; ended_at?: string | null };
+
+/** フォームの旅行の行：id と期間 */
+export type EventFormTrip = TripDates & { id: number };
+
+/**
+ * **フォームの旅行の行**（H-X25 5-B）：予定の旅行（`formTripId`＝追加は開いた旅行・編集はその予定自身の旅行）の期間を出す行。
+ * 順は 使用中の旅行の行（id が同じなら。経路が使用中と同じ旅行の時は行を待たない）→ 読んだ経路の旅行の行（`loaded`。読み終えていて id が同じ時だけ）→
+ * 予定自身の旅行を読んだ行（`also`。`eventFormTripRoute` の経路で読む。読み終えていて id が同じ時だけ。省くと読まない）→ 無ければ null。
+ * 経路が無く、`also` を渡さない利用は今まで通り：使用中の旅行の予定なら使用中の旅行の行・別の旅行の予定を id で開いた時は行なし（期間は出さない）
+ */
+export function eventFormTrip(args: {
+  formTripId: number; activeTrip: EventFormTrip | null; loaded: OpenedTripLoad; also?: OpenedTripLoad;
+}): EventFormTrip | null {
+  if (args.activeTrip !== null && args.activeTrip.id === args.formTripId) return args.activeTrip;
+  for (const load of [args.loaded, args.also ?? OPENED_TRIP_IDLE]) {
+    const row = load.status === 'ready' ? load.trip : null;
+    if (row !== null && row.id === args.formTripId) return { id: row.id, started_at: row.started_at, ended_at: row.ended_at };
+  }
+  return null;
+}
+
+/**
+ * フォームの旅行の行をもう1回読む経路（H-X25 5-B の通しの独立監査 中-2）。使用中の旅行の行・経路の旅行の行がフォームの旅行と合う時は、行はもうあるので読まない（`none`）。
+ * 合わない時（終了した旅行の予定を `{ id }` だけで開いた時など。経路の引数が無く、使用中の旅行とも違う）は、**予定自身の旅行**を読む（読むだけ。`useOpenedTrip`）。
+ * 読んだ行は `eventFormTrip` の `also` へ渡す（新しい予定の既定の日ではなく、旅行の期間の外の警告を出すのに要る）。追加の時は、親が経路の旅行を読み終えてから
+ * フォームを出すので、フォームの旅行の行は最初から揃っていて、ここは `none`
+ */
+export function eventFormTripRoute(args: { formTripId: number; activeTrip: EventFormTrip | null; loaded: OpenedTripLoad }): RouteTripId {
+  return eventFormTrip(args) !== null ? ROUTE_TRIP_NONE : { kind: 'id', id: args.formTripId };
+}
 
 const DATE_PARAM = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -94,11 +137,11 @@ export function liveEventById(events: readonly TripEvent[], eventId: string | nu
 }
 
 /**
- * フォームを開いた時の下書き。編集はその予定の値、追加は初期値（日付：カレンダーで選んだ日 → 使用中の旅行の開始日 → 今日。
- * タイムゾーン：この旅行の最後の予定 → 端末）。**開いた後は、予定の有無に依らず下書きを保つ**（削除の保存の間に一度「無い」状態になる）
+ * フォームを開いた時の下書き。編集はその予定の値、追加は初期値（日付：カレンダーで選んだ日 → **フォームの旅行の開始日**〈開いている旅行。使用中の旅行とは限らない〉→ 今日。
+ * タイムゾーン：この旅行の最後の予定 → 端末。終了した旅行も同じ）。**開いた後は、予定の有無に依らず下書きを保つ**（削除の保存の間に一度「無い」状態になる）
  */
 export function openEventDraft(args: {
-  event: TripEvent | null; dateParam: string | undefined; activeTrip: TripDates | null; lastTz: string | undefined; deviceTz: string; today: string;
+  event: TripEvent | null; dateParam: string | undefined; formTrip: TripDates | null; lastTz: string | undefined; deviceTz: string; today: string;
 }): EventDraft {
   const cur = args.event;
   const initialDate = parseEventDateParam(args.dateParam, cur === null ? null : cur.id);
@@ -106,7 +149,7 @@ export function openEventDraft(args: {
     title: cur?.title ?? '',
     kind: cur?.kind ?? 'sightseeing',
     allDay: cur?.allDay ?? false,
-    date: cur?.startsLocal.slice(0, 10) ?? initialDate ?? args.activeTrip?.started_at?.slice(0, 10) ?? args.today,
+    date: cur?.startsLocal.slice(0, 10) ?? initialDate ?? args.formTrip?.started_at?.slice(0, 10) ?? args.today,
     time: cur && !cur.allDay ? cur.startsLocal.slice(11, 16) : '10:00',
     endTime: cur?.endsLocal && !cur.allDay ? cur.endsLocal.slice(11, 16) : '',
     tz: cur?.tz ?? args.lastTz ?? args.deviceTz,
@@ -131,9 +174,12 @@ export function eventFormInput(draft: EventDraft, tripId: number): EventInput {
   };
 }
 
-/** 旅行の期間（`YYYY-MM-DD`）。**予定の旅行が使用中の旅行と同じ時だけ**（別の旅行の期間で警告を出さない） */
+/**
+ * 旅行の期間（`YYYY-MM-DD`）。**予定の旅行と同じ旅行の行の時だけ**（別の旅行の期間で警告を出さない）。
+ * `activeTrip`：期間を出す旅行の行。予定の画面は**フォームの旅行の行**（`eventFormTrip`。使用中の旅行とは限らない）を渡し、旅行の一覧の画面は使用中の旅行の行を渡す
+ */
 export function eventTripRange(args: {
-  formTripId: number; activeTrip: (TripDates & { id: number }) | null;
+  formTripId: number; activeTrip: EventFormTrip | null;
 }): { startDate: string | null; endDate: string | null } | undefined {
   const trip = args.activeTrip;
   return trip && trip.id === args.formTripId

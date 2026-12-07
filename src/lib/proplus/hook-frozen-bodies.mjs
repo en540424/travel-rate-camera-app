@@ -95,4 +95,17 @@ export const FROZEN_HOOK_BODIES = {
     "import { locationOutcome, type LocationOutcome } from '@/lib/proplus/places-screen-core';",
     "export function usePlaceLocation() { const locate = useCallback((done: (outcome: LocationOutcome) => void): void => { void getCurrentLocation().then((r) => done(locationOutcome(r))); }, []); return { locate }; }",
   ],
+  "src/hooks/use-opened-trip.native.ts": [
+    "import { useSQLiteContext } from 'expo-sqlite';",
+    "import { useEffect, useState } from 'react';",
+    "import { getTripById } from '@/db/queries/trips';",
+    "import { openedTripRowOfDb, resolveOpenedTripLoad, routeTripToRead, type OpenedTripLoad, type OpenedTripResult, type RouteTripId } from '@/lib/proplus/opened-trip-core';",
+    "export function useOpenedTrip(route: RouteTripId): OpenedTripLoad { const db = useSQLiteContext(); const id = routeTripToRead(route); const [result, setResult] = useState<OpenedTripResult | null>(null); useEffect(() => { if (id === null) return; let alive = true; getTripById(db, id) .then((row) => alive && setResult({ id, status: 'ready', trip: row ? openedTripRowOfDb(row) : null })) .catch(() => alive && setResult({ id, status: 'failed', trip: null })); return () => { alive = false; }; }, [db, id]); return resolveOpenedTripLoad({ id, result }); }",
+  ],
+  "src/hooks/use-opened-trip.ts": [
+    "import { useMemo } from 'react';",
+    "import { openedTripOfStoredRows, resolveOpenedTripLoad, routeTripToRead, type OpenedTripLoad, type RouteTripId } from '@/lib/proplus/opened-trip-core';",
+    "const TRIPS_KEY = 'travelrate:trips';",
+    "export function useOpenedTrip(route: RouteTripId): OpenedTripLoad { const id = routeTripToRead(route); return useMemo(() => resolveOpenedTripLoad({ id, result: id === null ? null : openedTripOfStoredRows(localStorage.getItem(TRIPS_KEY), id) }), [id]); }",
+  ],
 };

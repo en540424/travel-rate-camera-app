@@ -626,7 +626,10 @@ test('静的：画面の結線（削除は deleting を保つ・保存は戻る�
   assert.match(list, /onPress=\{\(\) => openNote\(row\.note\.id\)\}/);
   // 小5：追加の旅行は開いた時に固定
   assert.match(edit, /tripId: openedTripId/);
-  assert.match(edit, /pinOpenedTripId\(openedTripId, activeTripId\)/);
+  // H-X25 5-B：メモの追加は経路の引数（tripId）を読む画面なので、固定は経路の引数と組（`OpenedPin`）で持つ形になった。
+  // 保存先 `openedTripId` は毎回 `settleOpenedPin(pin, activeTripId, route)` の結果（経路の引数が変わっても旧い旅行のまま残らない）。意味（開いた時の旅行に固定）は同じ
+  assert.match(edit, /const settledPin = settleOpenedPin\(pin, activeTripId, route\);/);
+  assert.match(edit, /const openedTripId = settledPin\.tripId;/);
   // 小10：見るだけは選んでコピーできる文字・Switch と入力欄の読み上げ・小さなボタンの読み上げと押せる範囲
   assert.match(edit, /selectable/);
   assert.equal((edit.match(/<ThemedText selectable/g) ?? []).length, 2, '題名と本文');

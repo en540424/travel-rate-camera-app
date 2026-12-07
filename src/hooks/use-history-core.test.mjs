@@ -178,8 +178,14 @@ const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '');
 
 test('配線：Native・Web の addEntry は runSaveEntryFlow を呼び、比較・拒否・件数の判定を自前で持たない', () => {
-  // native の組み立ては db/queries/history-save-flow.ts（hook は依存を結ぶだけ）。2つのファイルを合わせて見る
-  const native = strip(read('./use-history.ts')) + strip(read('../db/queries/history-save-flow.ts'));
+  // native の組み立ては db/queries/history-save-flow.ts の saveHistoryEntry（hook は依存を結ぶだけ）。2つのファイルを合わせて見る。
+  // H-X25 5-B（B5）が後ろに足した saveHistoryEntryToTrip（旅行を明示する別の入口。hook の addEntry は通らない）は、ここでは見ない（その規則は history-save-flow-hx25.test.mjs が固定する）
+  const flowSrc = strip(read('../db/queries/history-save-flow.ts'));
+  // 見るのは saveHistoryEntry の型と本文（`export interface HistorySaveDeps` から、旅行を明示する入口の依存の型の手前まで）。ファイル先頭の import（新しい入口が使うエラーの型を含む）は見ない
+  const fromAt = flowSrc.indexOf('export interface HistorySaveDeps');
+  const toTripAt = flowSrc.indexOf('export interface HistorySaveToTripDeps');
+  ok(fromAt >= 0 && toTripAt > fromAt, 'saveHistoryEntry の範囲が見つからない');
+  const native = strip(read('./use-history.ts')) + flowSrc.slice(fromAt, toTripAt);
   const web = strip(read('./use-history.web.ts'));
   for (const [name, src] of [['native', native], ['web', web]]) {
     equal((src.match(/runSaveEntryFlow\(/g) ?? []).length, 1, name);

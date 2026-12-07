@@ -37,7 +37,8 @@ test('一覧の状態：アクセス4 × 読み込み6 × deleteIncomplete × sa
   for (const access of ACCESS) for (const loadStatus of LOADS) for (const deleteIncomplete of [false, true]) for (const saveUnknown of [false, true])
     for (const list of KINDS) for (const scope of SCOPES) for (const activeTripId of [null, 1]) {
       n++;
-      const got = S.resolveListsScreen({ access, loadStatus, deleteIncomplete, saveUnknown, list, scope, activeTripId });
+      // H-X25 5-B（B3a）：入力の名前を `activeTripId` から `tripId` へ替えた（一覧に出す旅行は使用中の旅行とは限らない：経路の引数の旅行が先）。意味は同じ（この表は経路なし＝使用中の旅行を渡す）
+      const got = S.resolveListsScreen({ access, loadStatus, deleteIncomplete, saveUnknown, list, scope, tripId: activeTripId });
       const label = `${access}/${loadStatus.status}${loadStatus.reason ?? ''}/${deleteIncomplete}/${saveUnknown}/${list}/${scope}/${activeTripId}`;
       const gate = gateWant(access, loadStatus, deleteIncomplete);
       if (gate) { assert.deepEqual(got, gate, label); continue; }
@@ -56,7 +57,7 @@ test('一覧の状態：アクセス4 × 読み込み6 × deleteIncomplete × sa
 
 test('見るだけ（read_only）では追加・編集・削除・チェック・並べ替え・写す・記録として保存が1つも出ない。操作が出るのは full × (ok・empty) だけ（store の入口と同じ組）', () => {
   for (const access of ACCESS) for (const loadStatus of LOADS) for (const list of KINDS) {
-    const s = S.resolveListsScreen({ access, loadStatus, deleteIncomplete: false, saveUnknown: false, list, scope: 'trip', activeTripId: 1 });
+    const s = S.resolveListsScreen({ access, loadStatus, deleteIncomplete: false, saveUnknown: false, list, scope: 'trip', tripId: 1 });
     const any = s.kind === 'ready' && Object.values(s.actions).some(Boolean);
     assert.equal(any, Perm.canApplyProPlusOp(access, loadStatus) && access === 'full', `${access}/${loadStatus.status}/${list}`);
     if (access === 'read_only' && s.kind === 'ready') assert.deepEqual(s.actions, NONE);

@@ -177,7 +177,8 @@ test('各 core の noTripMessageKey（メモ・リマインダー・リスト・
   }
   const ok = { status: 'ok' };
   const base = { loadStatus: ok, deleteIncomplete: false, saveUnknown: false, tripId: null };
-  const lbase = { loadStatus: ok, deleteIncomplete: false, saveUnknown: false, activeTripId: null };
+  // H-X25 5-B（B3a）：リストの一覧の入力の名前を activeTripId から tripId へ替えた（一覧に出す旅行は使用中の旅行とは限らない）。意味は同じ（旅行が無い）
+  const lbase = { loadStatus: ok, deleteIncomplete: false, saveUnknown: false, tripId: null };
   // 旅行が無い時：full・read_only は noTrip（editable は権限の上で書けるか）、upsell は旅行の有無に依らず upsell、読み込み中は loading
   assert.deepEqual(NOTES.resolveNotesScreen({ ...base, access: 'full' }), { kind: 'noTrip', editable: true });
   assert.deepEqual(NOTES.resolveNotesScreen({ ...base, access: 'read_only' }), { kind: 'noTrip', editable: false });
@@ -224,10 +225,11 @@ test('12画面の noTrip の枝は共通の部品 NoTripGuide を使う（core �
     // 古い道・古い文：「旅行を選ぶ・作る」の1ボタンで /trip-list へ行く書き方、画面に直接書いた文のキー
     assert.equal(/router\.push\('\/trip-list'\)|router\.push\('\/trip-create'\)/.test(code), false, `${f}: 道の行き先は画面に書かない（core の値）`);
     assert.equal(/pickTrip|needTrip/.test(code), false, `${f}: 古い文のキー`);
-    // 案内の枝は `noTrip` の状態の中にある（予定の一覧だけは状態の型を持たず、`!activeTrip` の枝）
+    // 案内の枝は `noTrip` の状態の中にある。期待の変更の理由（H-X25 5-B B3b）：予定の一覧も状態の型（`resolveScheduleScreen`：loading・tripNotFound・noTrip・ready）を持つようになり、
+    // 案内の枝は `screen.kind === 'noTrip'` の中（以前は状態の型を持たず `!activeTrip` の枝だった）。経路で開いた旅行が見つからない時は、この案内ではなく別の案内（旅行が見つかりません）
     const at = code.indexOf('<NoTripGuide');
     const before = code.slice(Math.max(0, at - 700), at);
-    assert.ok((f === `${A}schedule.tsx` ? /\{!activeTrip \? \(/ : /'noTrip'/).test(before), `${f}: noTrip の枝の中`);
+    assert.ok(/'noTrip'/.test(before), `${f}: noTrip の枝の中`);
   }
 });
 

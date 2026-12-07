@@ -574,16 +574,19 @@ test('静的：schedule-nav-core は時計・端末の時刻帯・日付の書�
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '');
   assert.equal(/Date\.now|new Date\(\)|toLocale|localeCompare|Intl\.|getFullYear|getMonth\(|getDate\(|getDay\(|getHours|getTimezoneOffset|Math\.random|\basync\b|\bawait\b|\bconsole\b|\bfetch\b|setTimeout|setInterval|setImmediate|requestAnimationFrame/.test(code), false);
   // 「この場所の予定」の並びは `groupEventsByDay` の結果をそのまま使う（予定の画面と同じ順。ここで比べ直さない＝比べる式を 2 つ持たない）。並べ替えはこのファイルに 1 か所（日の並びの `sort()`）だけ
-  assert.ok(code.includes('groupEventsByDay(args.events.filter((e) => e.placeId === args.placeId), args.activeTripId).flatMap((d) => d.events);'));
+  assert.ok(code.includes('groupEventsByDay(args.events.filter((e) => e.placeId === args.placeId), tripId).flatMap((d) => d.events);'));
   assert.ok(code.includes('list.slice(0, PLACE_EVENTS_MAX)'));
   assert.equal((code.match(/\.sort\(/g) ?? []).length, 1);
   assert.equal(/Collator|comparePlaceEvents/.test(code), false);
   // 同じ計算を 2 回しない（検品のついで）：`parseDateParam` と日の一覧（`args.days.map`）は `buildScheduleView` の中で 1 回
   assert.equal((code.match(/parseDateParam\(args\.rawDate\)/g) ?? []).length, 1);
   assert.equal((code.match(/args\.days\.map\(/g) ?? []).length, 1);
-  // import は固定（新しい依存を足さない）
+  // import は固定（新しい依存を足さない）。期待の変更の理由（H-X25 5-B B3b）：開いている旅行の終了の印・日程（`scheduleTripSpan`）と地図への導線（`routeMapHref`）のために、
+  // 予定の編集の核（`events-screen-core`：`eventFormTrip`・`eventTripRange`。同じ式を2つ持たない）と、開いている旅行の核（`opened-trip-core`：`screenTripId`・`routeAddParams`）を足した。どちらも時計・端末を読まない純粋な核
   const imports = [...code.matchAll(/^import (?:type )?\{([^}]*)\} from '([^']+)';/gm)].map((m) => `${m[2]}:${m[1].split(',').map((s) => s.trim().replace(/^type /, '')).filter(Boolean).sort().join(',')}`);
   assert.deepEqual(imports.sort(), [
+    './events-screen-core:EventFormTrip,eventFormTrip,eventTripRange',
+    './opened-trip-core:OpenedTripGate,OpenedTripLoad,RouteTripId,routeAddParams,screenTripId',
     './places-core:Place,hasCoordinate',
     './proplus-access-core:ProPlusAccess,canViewProPlusData',
     './proplus-projection-core:localDateIn',

@@ -8,7 +8,9 @@
  *
  * 画面の状態（`resolveListsScreen`・上から順に最初に当たったもの）：
  * 1. `hidden` → 2. `loading`（アクセスより先）→ 3. `blocked`（`deleteIncomplete` も同じ扱い）→ 4. `upsell`
- * 5. `noTrip`：その旅行のリストなのに使用中の旅行が無い（持ち物・買い物の「この旅行」）。**買い物の「日常」は旅行を要らない**ので `ready`
+ * 5. 経路の引数 `tripId` で旅行を開いた時（H-X25 5-B B3a。`opened-trip-core.ts`）：旅行の行を読んでいる間は `loading`、形が違う・消えた旅行は `tripNotFound`
+ *    （`noTrip` の案内とは別。使用中の旅行へ落とさない）。**旅行ごとのリストの時だけ**（買い物の「日常」は旅行に属さないので、経路の旅行が何でも `ready`）
+ * 5b. `noTrip`：その旅行のリストなのに旅行が無い（持ち物・買い物の「この旅行」）。**買い物の「日常」は旅行を要らない**ので `ready`
  * 6. `ready`：操作は `editable`（権限の表 §6-2 の `packing`／`shopping` の行と、store の入口の組の両方）の時だけ。
  *    保存の結果が分からない間（`saveUnknown`）は操作を出さず、理由の案内（`notice`）を出す（メモと同じ）
  *
@@ -20,6 +22,7 @@ import type { MessageKey } from '@/i18n';
 import { sanitizeHandoffName } from '@/utils/record-name-handoff-core';
 
 import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
+import { OPENED_TRIP_NO_BANNER, ROUTE_TRIP_NONE, routeTripParams, type OpenedTripBanner, type OpenedTripGate, type RouteTripId } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import type { Place } from './places-core';
 import { listItemsOf } from './proplus-lists-core';
@@ -54,12 +57,13 @@ export function effectiveScope(kind: ListKind, scope: ListScope): ListScope {
 }
 
 /**
- * このリストの旅行の id。`{ tripId: null }` ＝日常の買い物リスト。`null` ＝旅行が要るのに使用中の旅行が無い。
- * 持ち物の `tripId` は必須（設計書 §5-2）なので、使用中の旅行が無ければ作れない
+ * このリストの旅行の id。`{ tripId: null }` ＝日常の買い物リスト。`null` ＝旅行が要るのに旅行が無い。
+ * 持ち物の `tripId` は必須（設計書 §5-2）なので、旅行が無ければ作れない。`tripId` は、一覧の画面では経路の旅行が先・無ければ使用中の旅行（`screenTripId`）、
+ * 追加の画面では開いた時に固定した旅行（`pinOpenedTripId`）。日常の買い物は、どの旅行が来ても旅行を持たない（`{ tripId: null }`）
  */
-export function resolveListTrip(kind: ListKind, scope: ListScope, activeTripId: number | null): { tripId: number | null } | null {
+export function resolveListTrip(kind: ListKind, scope: ListScope, tripId: number | null): { tripId: number | null } | null {
   if (effectiveScope(kind, scope) === 'daily') return { tripId: null };
-  return activeTripId === null ? null : { tripId: activeTripId };
+  return tripId === null ? null : { tripId };
 }
 
 /** 利用者に出す操作の一式。`editable` の時だけ持ち物は copy・買い物は handoff を含む（それぞれの種類にだけ意味がある）、そうでなければ全部 false（見るだけ） */
@@ -87,8 +91,21 @@ export type ListsScreenInput = {
   saveUnknown: boolean;
   list: ListKind;
   scope: ListScope;
-  /** 使用中の旅行（無ければ null） */
-  activeTripId: number | null;
+  /**
+   * この一覧の旅行（無ければ null）。経路の引数 `tripId` で開いた時は、その旅行（`screenTripId`。形が違えば null）・引数が無ければ使用中の旅行
+   * （B3a で `activeTripId` から改名：使用中の旅行とは限らない）。日常の買い物は旅行に属さないので使わない
+   */
+  tripId: number | null;
+  /**
+   * 経路で開いた旅行の行を読み終えたか（H-X25 5-B。`openedTripView().gate`）。省略＝`ready`（経路で旅行を開いていない。今まで通り）。
+   * **旅行ごとのリストの時だけ**見る（日常の買い物は旅行に属さないので、経路の旅行が読み込み中・見つからなくても開ける）
+   */
+  openedGate?: OpenedTripGate;
+  /**
+   * 開いた旅行の案内の種類（`openedTripView().banner`。H-X25 5-B）。省略＝`none`（経路で旅行を開いていない・使用中と同じ旅行）。**操作の出し分けだけ**に使う（案内の文は画面が `listsOpenedBanner` で出す）：
+   * 終了した旅行では「前の旅行から写す」を出さない（D6）・使用中と違う旅行では「記録として保存」を出さない（`openedListActions`）
+   */
+  openedBanner?: OpenedTripBanner;
 };
 
 /** 書き込みを止めている理由の案内（見るだけの案内〈AccessNotice〉とは別。メモと同じ文を使う） */
@@ -100,6 +117,8 @@ export type ListsScreenState =
   | { kind: 'loading' }
   | { kind: 'blocked'; reason: ProPlusBlockedReason }
   | { kind: 'upsell' }
+  /** 旅行ごとのリストで、経路で開いた旅行が見つからない（形が違う・消えた・読めない。H-X25 5-B）。`noTrip`（旅行が無い）とは別。使用中の旅行へ落とさない */
+  | { kind: 'tripNotFound' }
   /** `editable`：権限の上で書ける人か（案内の文は変えない：`noTripMessageKey`。判定の順・値は今まで通り） */
   | { kind: 'noTrip'; editable: boolean; list: ListKind }
   /** `tripId`：このリストの旅行（日常の買い物は null） */
@@ -127,10 +146,40 @@ export function resolveListsScreen(i: ListsScreenInput): ListsScreenState {
   const gate = resolveListsGate(i);
   if (gate) return gate;
   const scope = effectiveScope(i.list, i.scope);
-  const target = resolveListTrip(i.list, scope, i.activeTripId);
+  // 経路で開いた旅行の行を読んでいる間・見つからない旅行は、旅行が無い案内（noTrip）より先（形が違う引数は旅行なし〈null〉で来る）。日常の買い物は旅行に属さないので見ない
+  if (scope !== 'daily') {
+    if (i.openedGate === 'loading') return { kind: 'loading' };
+    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };
+  }
+  const target = resolveListTrip(i.list, scope, i.tripId);
   if (target === null) return { kind: 'noTrip', editable: canEditLists(i.access, i.loadStatus, i.deleteIncomplete, false, i.list), list: i.list };
   const editable = canEditLists(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown, i.list);
-  return { kind: 'ready', list: i.list, scope, tripId: target.tripId, editable, actions: listActionsFor(i.list, editable), notice: i.saveUnknown ? 'saveUnknown' : null };
+  const actions = openedListActions(listActionsFor(i.list, editable), scope, i.openedBanner ?? OPENED_TRIP_NO_BANNER);
+  return { kind: 'ready', list: i.list, scope, tripId: target.tripId, editable, actions, notice: i.saveUnknown ? 'saveUnknown' : null };
+}
+
+/**
+ * 経路で開いた旅行に合わせた操作の出し分け（H-X25 5-B B3a）。**旅行ごとのリスト**で、開いた旅行が使用中と違う時（案内が `ended`・`other`）：
+ * - **終了した旅行（`ended`）：「前の旅行から写す」を出さない**（D6。終了した旅行へ前の旅行の持ち物を写しても使われない）
+ * - **使用中と違う旅行（`ended`・`other`）：「記録として保存」を出さない**。保存の画面（カメラのタブ）は**使用中の旅行**へ記録を書くので、別の旅行の買い物リストから出すと、
+ *   開いている旅行とは別の旅行へ記録が入る道になる（終了した旅行へ記録を足す道は、別の単位〈B6〉で作る）
+ * 日常の買い物（旅行に属さない）は、開いた旅行に依らず今まで通り。案内が `none`（経路が無い・使用中と同じ旅行）なら何も変えない
+ */
+export function openedListActions(actions: ListActions, scope: ListScope, banner: OpenedTripBanner): ListActions {
+  if (scope === 'daily') return actions;
+  return {
+    ...actions,
+    copy: actions.copy && banner.kind !== 'ended',
+    handoff: actions.handoff && banner.kind !== 'ended' && banner.kind !== 'other',
+  };
+}
+
+/**
+ * 一覧の上に出す案内の元。**日常の買い物には出さない**（旅行に属さないリストに「旅行『…』を開いています」を出すと、その旅行のリストに見える）。
+ * `scope` は状態の `ready.scope`（持ち物は常に `trip`）
+ */
+export function listsOpenedBanner(scope: ListScope, banner: OpenedTripBanner): OpenedTripBanner {
+  return scope === 'daily' ? OPENED_TRIP_NO_BANNER : banner;
 }
 
 /**
@@ -151,8 +200,13 @@ export type ListEditInput = {
   /** 追加の時：経路の `kind`（不正なら null）と `scope`。編集の時は項目自身から決めるので使わない */
   list: ListKind | null;
   scope: ListScope;
-  /** 追加の旅行（開いた時に固定した使用中の旅行。`pinOpenedTripId`）。日常の買い物は使わない */
+  /** 追加の旅行（開いた時に固定した旅行：経路の旅行が先・無ければ使用中の旅行。`pinOpenedTripId`）。日常の買い物は使わない */
   tripId: number | null;
+  /**
+   * 経路で開いた追加先の旅行の行を読み終えたか（H-X25 5-B。`openedTripView().gate`）。**旅行ごとのリストの追加の時だけ**見る
+   * （編集は項目自身の旅行・日常の買い物は旅行に属さない＝経路の旅行が見つからなくても開ける）。省略＝`ready`（経路で旅行を開いていない。今まで通り）
+   */
+  openedGate?: OpenedTripGate;
   /** 編集の項目 id（追加なら null） */
   itemId: string | null;
   items: readonly ListItem[];
@@ -163,6 +217,8 @@ export type ListEditInput = {
 export type ListEditState =
   | GateState
   | { kind: 'noTrip' }
+  /** 追加の旅行（経路の引数 `tripId` で開いた旅行）が見つからない（形が違う・消えた・読めない。H-X25 5-B）。`noTrip` とは別。使用中の旅行へ落とさない */
+  | { kind: 'tripNotFound' }
   /** 項目が無い（削除された・別の端末で消えた・形の壊れた id・知らない種類）。空の追加フォームにしない */
   | { kind: 'notFound' }
   /** 見るだけの人が追加の画面を直接開いた。**旅行の有無より先に判定する**。フォームを出さず、閲覧のみの案内だけ */
@@ -188,6 +244,11 @@ export function resolveListEdit(i: ListEditInput): ListEditState {
   // 書ける人が保存の結果が分からない間に開いたら、空のフォームでなく理由の案内だけ
   if (!canEditLists(i.access, i.loadStatus, i.deleteIncomplete, false, i.list)) return { kind: 'denied' };
   if (notice !== null) return { kind: 'writeBlocked', notice };
+  // 経路で開いた旅行の行を読んでいる間・見つからない旅行は、使用中の旅行が無い案内（noTrip）より先。日常の買い物は旅行に属さないので、旅行の行に依らず開ける
+  if (effectiveScope(i.list, i.scope) !== 'daily') {
+    if (i.openedGate === 'loading') return { kind: 'loading' };
+    if (i.openedGate === 'missing') return { kind: 'tripNotFound' };
+  }
   const target = resolveListTrip(i.list, i.scope, i.tripId);
   if (target === null) return { kind: 'noTrip' };
   return { kind: 'form', mode: 'create', list: i.list, tripId: target.tripId, editable, actions: listActionsFor(i.list, editable), notice: null };
@@ -200,13 +261,31 @@ export type ListCopyState =
   | { kind: 'denied' }
   /** 書ける人が開いたが、保存の結果が分からない間は写せない。理由の案内だけ */
   | { kind: 'writeBlocked'; notice: ListsWriteNotice }
+  /** 写す先（経路で開いた旅行）が見つからない（形が違う・消えた・読めない。H-X25 5-B）。`noTrip` とは別。使用中の旅行へ写さない */
+  | { kind: 'tripNotFound' }
+  /**
+   * 写す先が**終了した旅行**（H-X25 5-B・D6）。写す操作を出さない（直接開いても同じ。終了した旅行へ前の旅行の持ち物を写しても使われない）。
+   * `denied`（見るだけの人）と同じく、フォームを出さない状態。画面は「終了した旅行へは写せません」の案内を出す（`AccessNotice` は書ける人には何も出さないので、`denied` では空の画面になる）
+   */
+  | { kind: 'ended' }
   | { kind: 'form'; tripId: number; editable: boolean; notice: ListsWriteNotice | null };
 
-export function resolveListCopy(i: Pick<ListsScreenInput, 'access' | 'loadStatus' | 'deleteIncomplete' | 'saveUnknown' | 'activeTripId'>): ListCopyState {
+/** 写す画面の入力。`activeTripId` は写す先の旅行（開いた時に固定した旅行：経路の旅行が先・無ければ使用中の旅行。`pinOpenedTripId`） */
+export type ListCopyInput = Pick<ListsScreenInput, 'access' | 'loadStatus' | 'deleteIncomplete' | 'saveUnknown' | 'openedGate' | 'openedBanner'> & { activeTripId: number | null };
+
+/**
+ * 写す画面の状態：gate → 見るだけは `denied` → 保存の結果が分からない間は `writeBlocked` → 経路で開いた旅行の行を読んでいる間は `loading`・見つからなければ `tripNotFound`
+ * → **終了した旅行（案内が `ended`）は `ended`（D6）** → 旅行が無ければ `noTrip` → フォーム。
+ * 経路で旅行を開いていない時（`openedGate`・`openedBanner` を渡さない）は今まで通り
+ */
+export function resolveListCopy(i: ListCopyInput): ListCopyState {
   const gate = resolveListsGate(i);
   if (gate) return gate;
   if (!canEditLists(i.access, i.loadStatus, i.deleteIncomplete, false, 'packing')) return { kind: 'denied' };
   if (i.saveUnknown) return { kind: 'writeBlocked', notice: 'saveUnknown' };
+  if (i.openedGate === 'loading') return { kind: 'loading' };
+  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };
+  if (i.openedBanner?.kind === 'ended') return { kind: 'ended' };
   if (i.activeTripId === null) return { kind: 'noTrip' };
   return { kind: 'form', tripId: i.activeTripId, editable: true, notice: null };
 }
@@ -619,13 +698,18 @@ export function listOtherTripNotice(args: {
   return { name: name !== null && name.trim() !== '' ? name : null };
 }
 
-/** 一覧を経ずに（直接のリンクで）開かれた項目の画面が、保存・削除の後に置き換える先（一覧。項目の種類・範囲で開く。消えた項目〈削除の保存の間〉も論理削除で残るので引ける） */
-export function listEditFallback(args: { itemId: string | null; kind: ListKind | null; scope: ListScope; items: readonly ListItem[] }): {
-  pathname: '/proplus/lists'; params: { kind: ListKind; scope: ListScope };
+/**
+ * 一覧を経ずに（直接のリンクで）開かれた項目の画面が、保存・削除の後に置き換える先（一覧。項目の種類・範囲で開く。消えた項目〈削除の保存の間〉も論理削除で残るので引ける）。
+ * H-X25 5-B：経路の旅行（`route`）で開いた時は、その旅行の一覧へ戻る（`tripId` を足す。足さないと、使用中の旅行の一覧へ移り、足した項目が消えたように見える）。
+ * 引数が無い・形が違う時は足さない（今まで通り。省くと none）
+ */
+export function listEditFallback(args: { itemId: string | null; kind: ListKind | null; scope: ListScope; items: readonly ListItem[]; route?: RouteTripId }): {
+  pathname: '/proplus/lists'; params: { kind: ListKind; scope: ListScope; tripId?: string };
 } {
+  const trip = routeTripParams(args.route ?? ROUTE_TRIP_NONE);
   const cur = args.itemId === null ? undefined : args.items.find((it) => it.id === args.itemId);
-  if (cur) return { pathname: '/proplus/lists', params: { kind: cur.listKind, scope: cur.tripId === null ? 'daily' : 'trip' } };
-  return { pathname: '/proplus/lists', params: { kind: args.kind ?? 'packing', scope: args.scope } };
+  if (cur) return { pathname: '/proplus/lists', params: { kind: cur.listKind, scope: cur.tripId === null ? 'daily' : 'trip', ...trip } };
+  return { pathname: '/proplus/lists', params: { kind: args.kind ?? 'packing', scope: args.scope, ...trip } };
 }
 
 /** この項目に付いている生きている添付の数（持ち主の種類が `listItem` のものだけ）。項目の削除は添付も論理削除するので、確認の文に件数を出す（0 の時は出さない） */
@@ -693,11 +777,32 @@ export function buildCopyView(args: {
 }
 
 /**
- * 写す前の確認の文（キーと補間）。**写し済みがあれば、その件数を出す**（防がない・知らせるだけ：同じ旅行を2回写すと同じ項目が重なって増える）
+ * 写す先の旅行の名前（文に入れる）：**使用中と違う旅行へ写す時だけ**（開いた旅行の案内が `other`〈または `ended`〉）。使用中の旅行へ写す時は null＝今まで通り「今の旅行へ」。
+ * 文の「今の旅行」は使用中の旅行と読めるので、経路で開いた別の旅行へ写す時は、その旅行の名前を入れる（H-X25 5-B B3b の検品の直し）。名前の無い旅行は null（今まで通りの文）
  */
-export function copyConfirmMessage(source: CopySource): { key: MessageKey; params: Record<string, string | number> } {
-  if (source.alreadyCopied > 0) return { key: 'proplus.lists.copy.confirm.bodyAlready', params: { name: source.name, count: source.count, already: source.alreadyCopied } };
-  return { key: 'proplus.lists.copy.confirm.body', params: { name: source.name, count: source.count } };
+export function copyDestName(banner: OpenedTripBanner): string | null {
+  if (banner.kind !== 'other' && banner.kind !== 'ended') return null;
+  return banner.name.length > 0 ? banner.name : null;
+}
+
+/** 写す画面の説明の文（キーと補間）：写す先が使用中の旅行なら今まで通り（`destName` が null）・別の旅行ならその名前（`to`）を入れる */
+export function copyIntroMessage(destName: string | null): { key: MessageKey; params?: Record<string, string> } {
+  if (destName === null) return { key: 'proplus.lists.copy.intro' };
+  return { key: 'proplus.lists.copy.introTo', params: { to: destName } };
+}
+
+/**
+ * 写す前の確認の文（キーと補間）。**写し済みがあれば、その件数を出す**（防がない・知らせるだけ：同じ旅行を2回写すと同じ項目が重なって増える）。
+ * `destName`（`copyDestName`）が null でなければ、写す先の旅行の名前（`to`）を入れた文（`…To`）にする。null なら今まで通りの文（キー・補間とも変わらない）
+ */
+export function copyConfirmMessage(source: CopySource, destName: string | null = null): { key: MessageKey; params: Record<string, string | number> } {
+  const base = { name: source.name, count: source.count };
+  if (destName === null) {
+    if (source.alreadyCopied > 0) return { key: 'proplus.lists.copy.confirm.bodyAlready', params: { ...base, already: source.alreadyCopied } };
+    return { key: 'proplus.lists.copy.confirm.body', params: base };
+  }
+  if (source.alreadyCopied > 0) return { key: 'proplus.lists.copy.confirm.bodyAlreadyTo', params: { ...base, already: source.alreadyCopied, to: destName } };
+  return { key: 'proplus.lists.copy.confirm.bodyTo', params: { ...base, to: destName } };
 }
 
 /** 写す元を選べるか：書ける・保存中でない */

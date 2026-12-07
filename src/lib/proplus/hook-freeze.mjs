@@ -53,6 +53,9 @@ export const FROZEN_HOOK_PATHS = [
   // 予定・場所の編集（単位3）：端末のカレンダー・Google への追加・現在地を取る流れ（判断は events-screen-core・places-screen-core の純粋関数）
   'src/hooks/use-event-calendar.ts',
   'src/hooks/use-place-location.ts',
+  // H-X25 5-B：経路の引数 tripId で開いた旅行の行を読むだけの hook（native・Web。状態の決めは opened-trip-core.ts の純粋関数）
+  'src/hooks/use-opened-trip.native.ts',
+  'src/hooks/use-opened-trip.ts',
 ];
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
