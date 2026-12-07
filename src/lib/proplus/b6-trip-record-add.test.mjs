@@ -12,6 +12,7 @@
  *   B6-S9 入力したまま戻る時の確認（item-edit に倣う。保存できた後・何も入力していない時は出さず、保存の途中は確認なしで素通し＝戻るを止めない）
  *   B6-S10 保存の途中に画面から離れた後：保存が終わっても戻らない（離れた印 `leftRef`。離れるのを許した時にも立てる）・保存されなかった下書きの写真はその場で消す・断られた時の知らせは出す
  *   B6-S7 旅行の記録の画面：「記録を追加」は核の `entry.canAddRecord` が真の時だけ・行き先は核の定数と旅行の id（`tripId`）・フッターの外
+ *   B6-S11 保存ボタンの二重押し（通しの独立監査 小-A）：入口の `handleSave` が、この画面の保存が実行中の同期の印 `saveRunningRef` を先頭で見て返り・保存を待つ前に立て・終われば `finally` で戻す（保存の中身は `saveRecord`）
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -269,19 +270,21 @@ test('B6-S7 旅行の記録の画面：「記録を追加」は核の entry.canA
 
 const norm = (s) => s.replace(/\s+/g, ' ').trim();
 
-/** 画面の `handleSave`（`AddForm` の中の関数宣言）の構文木 */
-function handleSaveNode() {
+/** 画面の関数宣言（`AddForm` の中。`handleSave`＝入口・`saveRecord`＝保存の中身）の構文木 */
+function screenFnNode(name) {
   const tree = sf(SCREEN, 'trip-record-add.tsx');
   const found = [];
-  const visit = (n) => { if (ts.isFunctionDeclaration(n) && n.name?.text === 'handleSave') found.push(n); ts.forEachChild(n, visit); };
+  const visit = (n) => { if (ts.isFunctionDeclaration(n) && n.name?.text === name) found.push(n); ts.forEachChild(n, visit); };
   visit(tree);
-  assert.equal(found.length, 1, 'handleSave は1つ');
+  assert.equal(found.length, 1, `${name} は1つ`);
   return { tree, node: found[0] };
 }
+/** 保存の中身（`saveRecord`。入口の `handleSave` は実行中の印だけを持つ → B6-S11） */
+const handleSaveNode = () => screenFnNode('saveRecord');
 
 test('B6-S8 保存の途中で画面を閉じても、保存される記録の写真を消さない：保存を待つ前に台帳から外し、保存されなかった時だけ台帳へ戻す', () => {
   const { node } = handleSaveNode();
-  // `handleSave` の直下の文の並び（関数の本文だけを読み直した木から読む）
+  // `saveRecord` の直下の文の並び（関数の本文だけを読み直した木から読む）
   const tree = ts.createSourceFile('h.tsx', node.getText(), ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
   const fn = tree.statements[0];
   const body = fn.body.statements;
@@ -302,7 +305,7 @@ test('B6-S8 保存の途中で画面を閉じても、保存される記録の�
   assert.equal(savedBlock.includes('createdFilesRef'), false, '保存できた分岐は台帳へ触れない');
   assert.match(savedBlock, /savedRef\.current = true;/);
   assert.match(savedBlock, /return; \}$/, '保存できた分岐は return で終わる（台帳へ戻す文へ落ちない）');
-  // 台帳へ触れる代入は handleSave の中にこの2つだけ
+  // 台帳へ触れる代入は saveRecord の中にこの2つだけ
   const assigns = [];
   const visit = (n) => { if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && norm(n.left.getText(tree)) === 'createdFilesRef.current') assigns.push(norm(n.getText(tree))); ts.forEachChild(n, visit); };
   visit(tree);
@@ -369,7 +372,7 @@ test('B6-S10 保存の途中に画面から離れた後：保存が終わって�
   assert.match(SCREEN, /useEffect\(\(\) => \{\s*leftRef\.current = false;\s*return \(\) => \{\s*leftRef\.current = true;\s*\};\s*\}, \[\]\);/);
   assert.equal(count(SCREEN, /\bleftRef\.current = true;/g), 3);
   assert.equal(count(SCREEN, /\bleftRef\.current = false;/g), 1);
-  // 画面の戻り（router.back・replace）と、断られた後の写真の後片付けは handleSave の中だけで、離れた印を見る
+  // 画面の戻り（router.back・replace）と、断られた後の写真の後片付けは saveRecord の中だけで、離れた印を見る
   const { node } = handleSaveNode();
   const text = node.getText();
   const tree = ts.createSourceFile('h.tsx', text, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
@@ -393,7 +396,7 @@ test('B6-S10 保存の途中に画面から離れた後：保存が終わって�
   const guardPos = text.indexOf('if (leftRef.current) return;');
   assert.ok(guardPos >= 0);
   const routerCalls = [...text.matchAll(/\brouter\.(\w+)\(/g)];
-  assert.deepEqual(routerCalls.map((m) => m[1]), ['canGoBack', 'back', 'replace'], 'handleSave の router の使い方はこの3つだけ');
+  assert.deepEqual(routerCalls.map((m) => m[1]), ['canGoBack', 'back', 'replace'], 'saveRecord の router の使い方はこの3つだけ');
   for (const m of routerCalls) assert.ok(m.index > guardPos, `router.${m[1]} は離れた印の確かめより後ろ`);
   // 保存されなかった時：台帳へ戻す → 離れていたら（前に保存できていなければ）その場で消す → 実行中なら知らせない → 断り・失敗は離れていても知らせる
   const backIdx = body.findIndex((s) => t(s) === 'createdFilesRef.current = photoUri !== null ? [photoUri] : [];');
@@ -401,11 +404,39 @@ test('B6-S10 保存の途中に画面から離れた後：保存が終わって�
   assert.equal(t(body[backIdx + 1]), 'if (leftRef.current && !savedRef.current) void removeCreatedFiles();');
   assert.equal(t(body[backIdx + 2]), "if (outcome.kind === 'busy' && savedRef.current) return;");
   const alertStmt = body.find((s) => t(s).startsWith('Alert.alert('));
-  assert.ok(alertStmt, '断られた・失敗した時の知らせは handleSave の直下（離れた印で囲まない）');
+  assert.ok(alertStmt, '断られた・失敗した時の知らせは saveRecord の直下（離れた印で囲まない）');
   assert.ok(body.indexOf(alertStmt) > backIdx + 2);
   // 保存を待った後に、この画面の state を触らない（hook の setSaving・再読み込みの setResult は、閉じた画面の後でも React 19 では何も起きない）
-  assert.equal(count(text, /\bawait\b/g), 1, 'handleSave の await は保存の1つだけ');
-  assert.equal(/\bset[A-Z]\w*\(/.test(text), false, 'handleSave は画面の state を直接変えない');
+  assert.equal(count(text, /\bawait\b/g), 1, 'saveRecord の await は保存の1つだけ');
+  assert.equal(/\bset[A-Z]\w*\(/.test(text), false, 'saveRecord は画面の state を直接変えない');
   // 聞き手の素通しの枝は、離れた印を立てて何もしない（確認も出さない・止めない）
   assert.match(SCREEN, /if \(add\.saving\) \{\s*leftRef\.current = true;\s*return;\s*\}/);
+});
+
+test('B6-S11 保存ボタンの二重押し（通しの独立監査 小-A）：入口の handleSave が、この画面の保存が実行中の同期の印（saveRunningRef）を先頭で見て返り・保存を待つ前に立て・終われば成功・失敗・実行中・例外のどれでも finally で戻す。保存の中身（saveRecord）は印に触れない', () => {
+  // 印：宣言は1つ（`add.saving` は state で、再描画の前の2回押しでは古い値のまま通る。ref は同期）。`addEntry` の印〈use-history.ts の savingRef〉とは別の物（B6-S5）
+  assert.equal(count(SCREEN, /const saveRunningRef = useRef\(false\);/g), 1);
+  const tree = sf(SCREEN, 'trip-record-add.tsx');
+  const idents = (name) => { const r = []; const visit = (n) => { if (ts.isIdentifier(n) && n.text === name) r.push(n); ts.forEachChild(n, visit); }; visit(tree); return r; };
+  assert.equal(idents('saveRunningRef').length, 4, '印の名前は宣言・先頭で見る・立てる・戻すの4つだけ（保存の中身・他の関数では触らない）');
+  // 入口：先頭で見て返る → 保存を待つ前に立てる → try／finally（catch なし＝例外は呼び出し元へ通し、印は必ず戻す）
+  const { node } = screenFnNode('handleSave');
+  const hs = ts.createSourceFile('h.tsx', node.getText(), ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
+  const body = hs.statements[0].body.statements;
+  const t = (s) => norm(s.getText(hs));
+  assert.equal(body.length, 3, '入口は3つの文だけ（見る・立てる・try）');
+  assert.equal(t(body[0]), 'if (saveRunningRef.current) return;', '先頭で見て、実行中なら何もせず返る');
+  assert.equal(t(body[1]), 'saveRunningRef.current = true;', '立てるのは保存を待つ前（同期）');
+  const tr = body[2];
+  assert.ok(ts.isTryStatement(tr), '待つのは try の中');
+  assert.equal(tr.catchClause, undefined, 'catch で例外を握りつぶさない');
+  assert.deepEqual(tr.tryBlock.statements.map(t), ['await saveRecord();'], 'try の中は保存の中身を待つだけ');
+  assert.ok(tr.finallyBlock, '戻すのは finally');
+  assert.deepEqual(tr.finallyBlock.statements.map(t), ['saveRunningRef.current = false;'], 'finally は印を戻すだけ（成功・失敗・実行中・例外のどれでも）');
+  // 保存の中身は入口からだけ呼ぶ・保存ボタンは入口を呼ぶ（保存の中身を直接呼ぶと印を通らない）
+  assert.equal(idents('saveRecord').length, 2, '保存の中身は宣言と入口の呼び出しの2つだけ');
+  assert.equal(idents('handleSave').length, 2, '入口は宣言と保存ボタンの呼び出しの2つだけ');
+  assert.match(SCREEN, /onPress=\{\(\) => \{ void handleSave\(\); \}\}/);
+  // 保存の中身の先頭の判定は今まで通り（実行中の hook の state・入力の評価）
+  assert.match(SCREEN, /async function saveRecord\(\) \{\s*if \(evaluation === null \|\| evaluation\.input === null \|\| add\.saving\) return;/);
 });

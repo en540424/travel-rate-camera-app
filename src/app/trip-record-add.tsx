@@ -97,6 +97,8 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
   const allowLeaveRef = useRef(false);
   // この画面から離れた印：保存の途中に離れた時、保存が終わっても「戻る」を重ねない（離れるのを許した時に立て、画面が閉じる時にも立てる）
   const leftRef = useRef(false);
+  // この画面の保存が実行中の印（同期）。`add.saving` は state で、再描画の前に2回押されると古い値のまま通ってしまう。押した瞬間に立て、保存が終わったら（成功・失敗・実行中・例外のどれでも）戻す
+  const saveRunningRef = useRef(false);
   const navigation = useNavigation();
 
   const amountDecimals = addAmountDecimals(trip, plan);
@@ -214,7 +216,21 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
     await removeCreatedFiles();
   }
 
+  /**
+   * 保存ボタンの入口。この画面の保存が実行中なら何もしない（同期の印 `saveRunningRef`。再描画の前の2回押しで、2回目が hook の実行中〈busy〉になり「保存しませんでした」と誤って出るのを防ぐ）。
+   * 印は保存を待つ前に立て、終わったら（例外でも）戻す。保存の中身は `saveRecord`
+   */
   async function handleSave() {
+    if (saveRunningRef.current) return;
+    saveRunningRef.current = true;
+    try {
+      await saveRecord();
+    } finally {
+      saveRunningRef.current = false;
+    }
+  }
+
+  async function saveRecord() {
     if (evaluation === null || evaluation.input === null || add.saving) return;
     Keyboard.dismiss();
     const input = photoUri !== null ? { ...evaluation.input, imageUri: photoUri } : evaluation.input;

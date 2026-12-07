@@ -174,7 +174,8 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
   const mapHref = placeMapHref(draft.placeId, data.places, tripId, activeTripId);
   const deviceTz = deviceTimeZone();
   const lastTz = eventLastTz(data.events, tripId);
-  // 旅行の期間の警告は、フォームの旅行の行があり、予定の旅行と同じ時だけ出す（別の旅行の期間で判定しない。経路が無く使用中と違う旅行の予定を id で開いた時は、行が無く出さない：今まで通り）
+  // 旅行の期間の警告は、フォームの旅行の行があり、予定の旅行と同じ時だけ出す（別の旅行の期間で判定しない）。フォームの旅行の行は、使用中の旅行・経路の旅行の行・予定自身の旅行を読んだ行（上の `formTripLoad`）のどれか：
+  // 経路が無く使用中と違う旅行の予定を id で開いた時も、予定自身の旅行の行を読み終えれば出す（読み終えるまでは出さない）
   const tripRange = eventTripRange({ formTripId: tripId, activeTrip: formTrip });
   // 他の旅行の予定を開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
   const otherTrip = editOtherTripNotice({ formTripId: tripId, activeTripId, trips: useAllTripNames(tripId !== activeTripId).trips });
