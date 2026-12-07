@@ -926,6 +926,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'tripRecordAdd.blocked.readOnly': '這趟旅行已結束，免費版無法新增記錄。',
   'tripRecordAdd.blocked.unreadable': '無法確認旅行的狀態，因此未儲存。請再試一次。',
   'tripRecordAdd.blocked.missing': '找不到旅行或無法讀取，未儲存。',
+  'tripRecordAdd.blocked.busy': '另一次儲存尚未完成，因此未儲存。請稍候片刻後再試一次。',
   'tripRecordAdd.intro': '手動為已結束的旅行新增記錄。旅行會維持已結束，使用中的旅行也不會改變。',
   'tripRecordAdd.date.label': '記錄日期',
   'tripRecordAdd.date.note': '可以選擇旅行期間內的日期。時間會是儲存時的時間。',

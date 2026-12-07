@@ -36,6 +36,7 @@ const ACCESS = ['hidden', 'upsell', 'read_only', 'full'];
 const WANT_ROWS = [
   ['notes', 'proplus.notes.title', '旅行メモ', '/proplus/notes'],
   ['schedule', 'proplus.feature.schedule.title', '旅行の予定', '/proplus/schedule'],
+  ['map', 'proplus.feature.map.title', '買い物マップ', '/proplus/map'], // 終了した旅行の場所・予定の「地図で開く」へ入る道（H-X25 5-B の通しの独立監査 中-1）
   ['lists', 'proplus.lists.title', 'リスト', '/proplus/lists'],
   ['reminders', 'proplus.reminders.title', 'リマインダー', '/proplus/reminders'],
   ['attachments', 'proplus.attachments.title', '添付', '/proplus/attachments'],
@@ -51,14 +52,14 @@ function planState(plan, ended) {
 
 // ─── 核の表 ───────────────────────────────────────────────────────────────────────
 
-test('B4-1 表：Pro+ の見え方 4 種 × 終了/生きている × 無料/Pro/Pro+ の全組。行は hidden 以外で5行・「記録を追加」は Pro・Pro+ で終了した旅行だけ（独立に書いた表と同じ）', () => {
+test('B4-1 表：Pro+ の見え方 4 種 × 終了/生きている × 無料/Pro/Pro+ の全組。行は hidden 以外で6行（メモ・予定・場所・リスト・リマインダー・添付）・「記録を追加」は Pro・Pro+ で終了した旅行だけ（独立に書いた表と同じ）', () => {
   let n = 0;
   for (const access of ACCESS) for (const ended of [false, true]) for (const plan of ['free', 'pro', 'pro_plus']) {
     n++;
     const { isPro, readOnly } = planState(plan, ended);
     const got = E.tripRecordsEntry({ access, tripId: 7, ended, readOnly, isPro });
     const label = `${access}/${ended ? '終了' : '生きている'}/${plan}`;
-    // 期待（独立に書く）：行＝hidden でなければ5行・追加＝Pro 以上かつ終了した旅行
+    // 期待（独立に書く）：行＝hidden でなければ6行・追加＝Pro 以上かつ終了した旅行
     const wantCanAdd = (plan === 'pro' || plan === 'pro_plus') && ended;
     assert.deepEqual(got, { proPlusRows: access === 'hidden' ? [] : wantRows(7), canAddRecord: wantCanAdd }, label);
   }
@@ -87,7 +88,7 @@ test('B4-2 「記録を追加」：isPro × 終了 × 閲覧のみ の8通り（
   }
 });
 
-test('B4-3 行き先の形：5行の並び・題のキー・日本語の題・画面が決めた通り。引数は tripId だけ（文字）で、一覧が読み戻すと同じ旅行（routeTripParams と同じ形）', () => {
+test('B4-3 行き先の形：6行の並び・題のキー・日本語の題・画面が決めた通り。引数は tripId だけ（文字）で、一覧が読み戻すと同じ旅行（routeTripParams と同じ形）', () => {
   for (const id of [1, 7, 42, 2147483647, 9999999999]) {
     const rows = E.tripRecordsEntry({ access: 'full', tripId: id, ended: true, readOnly: false, isPro: true }).proPlusRows;
     assert.deepEqual(rows, wantRows(id), `id=${id}`);
@@ -122,7 +123,7 @@ test('B4-4 公開フラグが偽の本番：どのプラン・どの状態でも
     }
     const on = Perm.resolveProPlusAccess({ flagEnabled: true, hasProPlus, hasData, loadStatus });
     assert.notEqual(on, 'hidden', 'フラグが真なら hidden にならない');
-    assert.equal(E.tripRecordsEntry({ access: on, tripId: 7, ended: true, readOnly: false, isPro: true }).proPlusRows.length, 5);
+    assert.equal(E.tripRecordsEntry({ access: on, tripId: 7, ended: true, readOnly: false, isPro: true }).proPlusRows.length, WANT_ROWS.length);
   }
   assert.equal(hiddenCount, 2 * 2 * 4);
   // 行が出る条件は、入口の判定 `useProPlusEntryVisible`（`useProPlusAccess() !== 'hidden'`）と同じ
@@ -176,6 +177,20 @@ test('B4-8 辞書：行の題は既存のキーで、13言語すべてにある�
   // この単位は辞書のキーを足していない（核が使うキーは全部既存。`tripRecords.*` の新しいキーも無い）
   const used = [...CORE_SRC.matchAll(/labelKey: '([^']+)'/g)].map((m) => m[1]);
   assert.deepEqual(used, WANT_ROWS.map((r) => r[1]));
+});
+
+test('B4-9 行き先の画面：6行すべての行き先は実在する Pro+ の一覧の画面で、経路の引数 tripId を読む（読まない画面へ行くと、使用中の旅行の一覧になる）。場所（買い物マップ）の行は /proplus/map', () => {
+  const rows = E.tripRecordsEntry({ access: 'full', tripId: 7, ended: true, readOnly: false, isPro: true }).proPlusRows;
+  assert.deepEqual(rows.map((r) => r.href.pathname), WANT_ROWS.map((r) => r[3]));
+  assert.ok(rows.some((r) => r.key === 'map' && r.href.pathname === '/proplus/map'), '終了した旅行の場所（買い物マップ）への入口');
+  for (const r of rows) {
+    const rel = `src/app${r.href.pathname}.tsx`;
+    assert.ok(fs.existsSync(new URL(rel, ROOT)), `${r.key}: 画面がある ${rel}`);
+    const src = stripComments(readRepo(rel));
+    // 経路の引数 tripId を取って（useLocalSearchParams）、厳密に読む（parseRouteTripId）
+    assert.match(src, /useLocalSearchParams<\{[^}]*\btripId\?: string \| string\[\][^}]*\}>\(\)/, `${r.key}: useLocalSearchParams で tripId を取る`);
+    assert.match(src, /parseRouteTripId\((?:params\.tripId|tripParam)\)/, `${r.key}: parseRouteTripId で読む`);
+  }
 });
 
 // ─── 画面の結線（静的） ───────────────────────────────────────────────────────────

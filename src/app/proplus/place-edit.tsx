@@ -179,8 +179,9 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   // 地図：今の座標（入力の文字列から読めた時だけ）と、同じ旅行のほかの場所（位置の目安）
   const chosen = chosenCoord(draft);
   const otherPins = placeOtherPins(data.places, placeId, tripId);
-  // この場所の予定（今の旅行の予定だけ。件数と日付順の最大 5 件＋「さらに n 件」。0 件なら節を出さない。行き先は core が組む）
-  const placeEvents = placeEventsSection({ events: data.events, placeId, activeTripId, t, timeOf: (e) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language) });
+  // この場所の予定（場所自身の旅行の予定だけ〈終了した旅行の場所でも出る。旅行を持たない場所は使用中の旅行〉。件数と日付順の最大 5 件＋「さらに n 件」。0 件なら節を出さない。
+  // 場所の旅行が使用中と違う時は、行き先へ tripId を足す。行き先は core が組む）
+  const placeEvents = placeEventsSection({ events: data.events, placeId, activeTripId, placeTripId: tripId, t, timeOf: (e) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language) });
 
   function pickOnMap(c: { lat: number; lng: number }) {
     set(pickedCoordPatch(c));

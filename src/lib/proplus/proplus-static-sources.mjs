@@ -919,7 +919,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/device-services': ['deviceTimeZone'],
     '@/lib/proplus/edit-screen-common-core': ['editOtherTripNotice', 'EDIT_WRITE_NOTICE_KEYS', 'EditWriteNotice'],
     '@/lib/proplus/events-ops-core': ['buildRemoveEventOp', 'buildSaveEventOp'],
-    '@/lib/proplus/events-screen-core': ['applyEventDraftPatch', 'calendarAlertFor', 'duplicateParams', 'eventCalendarRequest', 'eventDuplicate', 'eventFormControls', 'eventFormTrip', 'eventLastTz', 'eventPlaceChoices', 'eventSaveWarnings', 'eventTripRange', 'GOOGLE_CALENDAR_FAILED_KEY', 'liveEventById', 'openEventDraft', 'resolveEventEdit', 'todayLocalDate', 'EventDraft'],
+    '@/lib/proplus/events-screen-core': ['applyEventDraftPatch', 'calendarAlertFor', 'duplicateParams', 'eventCalendarRequest', 'eventDuplicate', 'eventFormControls', 'eventFormTrip', 'eventFormTripRoute', 'eventLastTz', 'eventPlaceChoices', 'eventSaveWarnings', 'eventTripRange', 'GOOGLE_CALENDAR_FAILED_KEY', 'liveEventById', 'openEventDraft', 'resolveEventEdit', 'todayLocalDate', 'EventDraft'],
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'OpenedTripLoad'],
     '@/lib/proplus/schedule-nav-core': ['placeMapHref'],
     '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],

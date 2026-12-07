@@ -12,7 +12,8 @@
  * - 旅行の期間の外の警告は、保存と同じ検査で保存の前に求め、保存を始めた時に出す（`eventSaveWarnings`）
  * - H-X25 5-B：経路の引数 `tripId` があれば、追加はその旅行（終了した旅行でもよい。使用中の旅行・「終了」は変えない）。形が違う・消えた旅行は「旅行が見つかりません」
  *   （使用中の旅行へ落とさない）。使用中と違う旅行へ追加する時は、上に「旅行『…』を開いています」。旅行の行は読むだけ（`useOpenedTrip`）。
- *   新しい予定の既定の日・旅行の期間の外の警告・地図の導線は、**フォームの旅行**（開いている旅行）から出す（使用中の旅行ではなく）。タイムゾーンの既定は、その旅行の最後の予定 → 端末
+ *   新しい予定の既定の日・旅行の期間の外の警告・地図の導線は、**フォームの旅行**（追加は開いている旅行・編集はその予定自身の旅行）から出す（使用中の旅行ではなく）。タイムゾーンの既定は、その旅行の最後の予定 → 端末
+ *   （通しの独立監査 中-2：終了した旅行の予定を `{ id }` だけで開いても、予定自身の旅行で「地図で開く」〈使用中と違えば `tripId` つき〉と期間の外の警告が出る。使用中の旅行・経路の旅行の行と合わない時は、その旅行の行を読む＝読むだけ）
  */
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -37,7 +38,7 @@ import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, type EditWriteNotice } fro
 import { buildRemoveEventOp, buildSaveEventOp } from '@/lib/proplus/events-ops-core';
 import {
   applyEventDraftPatch, calendarAlertFor, duplicateParams, eventCalendarRequest, eventDuplicate, eventFormControls, eventFormTrip, eventLastTz, eventPlaceChoices,
-  eventSaveWarnings, eventTripRange, GOOGLE_CALENDAR_FAILED_KEY, liveEventById, openEventDraft, resolveEventEdit, todayLocalDate,
+  eventFormTripRoute, eventSaveWarnings, eventTripRange, GOOGLE_CALENDAR_FAILED_KEY, liveEventById, openEventDraft, resolveEventEdit, todayLocalDate,
   type EventDraft,
 } from '@/lib/proplus/events-screen-core';
 import {
@@ -122,7 +123,6 @@ export default function EventEditScreen() {
           mode={state.mode}
           tripId={state.tripId}
           activeTripId={activeTripId}
-          openedTripId={openedTripId}
           dateParam={dateParam}
           editable={state.editable}
           notice={state.notice}
@@ -140,8 +140,6 @@ type FormProps = {
   /** このフォームの予定の旅行（追加は開いた時の旅行・編集はその予定自身の旅行） */
   tripId: number;
   activeTripId: number | null;
-  /** 開いた時に固定した旅行（経路の旅行が先。地図の導線が、どの旅行の場所を選ぶかに使う）。追加ならフォームの旅行と同じ */
-  openedTripId: number | null;
   dateParam: string | undefined;
   editable: boolean;
   notice: EditWriteNotice | null;
@@ -152,7 +150,7 @@ type FormProps = {
   flow: ApplyFlow;
 };
 
-function EventEditForm({ eventId, mode, tripId, activeTripId, openedTripId, dateParam, editable, notice, banner, openedLoad, flow }: FormProps) {
+function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editable, notice, banner, openedLoad, flow }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
@@ -161,8 +159,10 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, openedTripId, date
   // 警告の案内は、押しが続けて来ても（再描画の前の2回目）1回だけ出す（保存そのものの二重の押下は flow の門が止める）
   const warnGate = useRef(createTapGate(Date.now));
 
-  // フォームの旅行の行（追加は開いている旅行・編集はその予定自身の旅行。使用中の旅行とは限らない）。新しい予定の既定の日・旅行の期間の外の警告は、この行から出す
-  const formTrip = eventFormTrip({ formTripId: tripId, activeTrip, loaded: openedLoad });
+  // フォームの旅行の行（追加は開いている旅行・編集はその予定自身の旅行。使用中の旅行とは限らない）。新しい予定の既定の日・旅行の期間の外の警告は、この行から出す。
+  // 使用中の旅行・経路の旅行の行がフォームの旅行と合わない時（終了した旅行の予定を id だけで開いた時）は、その予定自身の旅行の行を読む（読むだけ）
+  const formTripLoad = useOpenedTrip(eventFormTripRoute({ formTripId: tripId, activeTrip, loaded: openedLoad }));
+  const formTrip = eventFormTrip({ formTripId: tripId, activeTrip, loaded: openedLoad, also: formTripLoad });
   // 開いた時の値。以後、予定の有無には依らない（削除の保存の間に一度「無い」になる）
   const [draft, setDraft] = useState<EventDraft>(() => openEventDraft({
     event: liveEventById(data.events, eventId), dateParam, formTrip, lastTz: eventLastTz(data.events, tripId), deviceTz: deviceTimeZone(), today: todayLocalDate(new Date()),
@@ -170,8 +170,8 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, openedTripId, date
   const controls = eventFormControls({ mode, editable, busy: flow.busy, draft });
   const set = (patch: Partial<EventDraft>) => setDraft((d) => applyEventDraftPatch(d, patch, controls.fieldsEditable));
   const places = eventPlaceChoices(data.places, tripId, draft.placeId);
-  // 選んだ場所を地図で開く導線（座標のある・開いている旅行の場所だけ。開いている旅行が使用中と違う時は行き先に tripId を足す。行き先は core が組む）
-  const mapHref = placeMapHref(draft.placeId, data.places, openedTripId, activeTripId);
+  // 選んだ場所を地図で開く導線（座標のある・フォームの旅行〈予定の保存先〉の場所だけ。フォームの旅行が使用中と違う時は行き先に tripId を足す。行き先は core が組む）
+  const mapHref = placeMapHref(draft.placeId, data.places, tripId, activeTripId);
   const deviceTz = deviceTimeZone();
   const lastTz = eventLastTz(data.events, tripId);
   // 旅行の期間の警告は、フォームの旅行の行があり、予定の旅行と同じ時だけ出す（別の旅行の期間で判定しない。経路が無く使用中と違う旅行の予定を id で開いた時は、行が無く出さない：今まで通り）

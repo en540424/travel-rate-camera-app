@@ -574,7 +574,7 @@ test('静的：schedule-nav-core は時計・端末の時刻帯・日付の書�
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '');
   assert.equal(/Date\.now|new Date\(\)|toLocale|localeCompare|Intl\.|getFullYear|getMonth\(|getDate\(|getDay\(|getHours|getTimezoneOffset|Math\.random|\basync\b|\bawait\b|\bconsole\b|\bfetch\b|setTimeout|setInterval|setImmediate|requestAnimationFrame/.test(code), false);
   // 「この場所の予定」の並びは `groupEventsByDay` の結果をそのまま使う（予定の画面と同じ順。ここで比べ直さない＝比べる式を 2 つ持たない）。並べ替えはこのファイルに 1 か所（日の並びの `sort()`）だけ
-  assert.ok(code.includes('groupEventsByDay(args.events.filter((e) => e.placeId === args.placeId), args.activeTripId).flatMap((d) => d.events);'));
+  assert.ok(code.includes('groupEventsByDay(args.events.filter((e) => e.placeId === args.placeId), tripId).flatMap((d) => d.events);'));
   assert.ok(code.includes('list.slice(0, PLACE_EVENTS_MAX)'));
   assert.equal((code.match(/\.sort\(/g) ?? []).length, 1);
   assert.equal(/Collator|comparePlaceEvents/.test(code), false);

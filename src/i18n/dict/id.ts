@@ -926,6 +926,7 @@ export const id: Record<MessageKey, DictValue> = {
   'tripRecordAdd.blocked.readOnly': 'Perjalanan ini sudah berakhir, jadi versi gratis tidak dapat menambah catatan.',
   'tripRecordAdd.blocked.unreadable': 'Status perjalanan tidak dapat diperiksa, jadi tidak ada yang disimpan. Coba lagi.',
   'tripRecordAdd.blocked.missing': 'Perjalanan tidak ditemukan atau tidak dapat dibaca. Tidak ada yang disimpan.',
+  'tripRecordAdd.blocked.busy': 'Penyimpanan lain belum selesai, jadi tidak ada yang disimpan. Tunggu sebentar, lalu coba lagi.',
   'tripRecordAdd.intro': 'Tambahkan catatan secara manual ke perjalanan yang sudah berakhir. Perjalanan tetap berakhir dan perjalanan yang sedang dipakai tidak berubah.',
   'tripRecordAdd.date.label': 'Tanggal catatan',
   'tripRecordAdd.date.note': 'Anda bisa memilih hari dalam periode perjalanan. Waktunya adalah waktu saat Anda menyimpan.',

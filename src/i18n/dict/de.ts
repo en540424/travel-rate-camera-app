@@ -926,6 +926,7 @@ export const de: Record<MessageKey, DictValue> = {
   'tripRecordAdd.blocked.readOnly': 'Diese Reise ist beendet; in der Gratisversion lassen sich keine Einträge hinzufügen.',
   'tripRecordAdd.blocked.unreadable': 'Der Status der Reise konnte nicht geprüft werden, daher wurde nichts gespeichert. Bitte versuche es erneut.',
   'tripRecordAdd.blocked.missing': 'Die Reise wurde nicht gefunden oder konnte nicht gelesen werden. Es wurde nichts gespeichert.',
+  'tripRecordAdd.blocked.busy': 'Ein anderer Speichervorgang ist noch nicht abgeschlossen, daher wurde nichts gespeichert. Bitte warte einen Moment und versuche es erneut.',
   'tripRecordAdd.intro': 'Füge einer beendeten Reise manuell einen Eintrag hinzu. Die Reise bleibt beendet, die aktive Reise ändert sich nicht.',
   'tripRecordAdd.date.label': 'Datum des Eintrags',
   'tripRecordAdd.date.note': 'Du kannst einen Tag innerhalb des Reisezeitraums wählen. Die Uhrzeit ist die des Speicherns.',

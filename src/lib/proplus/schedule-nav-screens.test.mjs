@@ -175,9 +175,10 @@ test('router.push：引数は固定の文字・pathname が固定の文字の組
   // core の返した値を使っている
   // 期待の変更の理由（B3b）：予定の画面の地図への導線は `routeMapHref`（`placeMapHref` に、経路で旅行を開いた時の `tripId` を足す）
   assert.ok(screen('schedule').includes('routeMapHref(e.placeId, data.places, route, shownTripId)'));
-  // H-X25 5-B（B2b）：予定の編集の地図の導線は、開いている旅行（経路の旅行が先）の場所を選ぶ。旧い期待（`activeTripId` だけ）に、固定した旅行 `openedTripId` を足した形へ直した
-  // （使用中の旅行は3つ目の引数で渡し、開いている旅行が違う時だけ行き先に tripId を足す）
-  assert.ok(screen('event-edit').includes('placeMapHref(draft.placeId, data.places, openedTripId, activeTripId)'));
+  // H-X25 5-B（B2b）：予定の編集の地図の導線は、フォームの旅行の場所を選ぶ。旧い期待（`activeTripId` だけ）に、旅行 `tripId` を足した形へ直した
+  // （使用中の旅行は4つ目の引数で渡し、フォームの旅行が違う時だけ行き先に tripId を足す）。通しの独立監査 中-2：3つ目は固定した旅行 `openedTripId` でなく**フォームの旅行 `tripId`**
+  // （既存の予定を `{ id }` だけで開くと `openedTripId` は使用中の旅行になり、終了した旅行の予定の「地図で開く」が出なかった）
+  assert.ok(screen('event-edit').includes('placeMapHref(draft.placeId, data.places, tripId, activeTripId)'));
   assert.ok(screen('place-edit').includes('placeEventsSection('));
   assert.ok(screen('place-edit').includes('router.push(internalHref(r.href))'));
   // 画面に経路の文字を新しく書かない（予定の画面・地図・場所の画面の経路は core に置く）
@@ -193,8 +194,8 @@ test('場所の画面：「この場所の予定」は 0 件なら出さない�
   assert.ok(text.includes("t('proplus.place.events.title', { count: placeEvents.total })"));
   assert.ok(text.includes("t('proplus.place.events.more', { count: placeEvents.more })"));
   assert.ok(/placeEvents\.more > 0 &&/.test(text));
-  // 今の旅行の予定だけ（core の引数へ activeTripId を渡す）・時刻の文字は既存の関数
-  assert.ok(text.includes('activeTripId, t, timeOf: (e) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language)'));
+  // 場所自身の旅行の予定だけ（core の引数へ placeTripId〈場所の旅行〉と activeTripId を渡す。通しの独立監査 中-2：旧い期待は使用中の旅行だけ）・時刻の文字は既存の関数
+  assert.ok(text.includes('activeTripId, placeTripId: tripId, t, timeOf: (e) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language)'));
 });
 
 test('地図：選ぶ id は検査を通った場所だけ。外から来た id が検査を通らなければ今までと同じ（選びなし）。座標のある場所だけ、その点のまわりの狭い範囲で開く（center）', () => {

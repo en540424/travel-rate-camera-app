@@ -166,6 +166,7 @@ test('B6-H3 保存の直列化の印はモジュールに1つ：実行中の保�
   const first = a.r.save(input);
   const second = b.r.save(b.r.evaluate(FIELDS({ memo: '別' })).input);
   assert.deepEqual(await second, { kind: 'busy' }, '別の画面の保存は、実行中なら受け付けない');
+  assert.equal(addOutcomeMessageKey(await second), 'tripRecordAdd.blocked.busy', '受け付けなかった時は、画面が知らせる文がある（黙って効かないままにしない。通しの独立監査 小-1）');
   assert.deepEqual(await first, { kind: 'saved' });
   assert.equal((await rows(w.db)).length, 1);
   assert.equal(HISTORY_SAVE_MARK.current, false, '終わったら印が戻る');

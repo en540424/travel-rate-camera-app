@@ -289,6 +289,168 @@ test('B2b-9 placeMapHref：開いている旅行の場所だけ。開いてい�
   assert.equal(n, 7 * 3);
 });
 
+// ─── 通しの独立監査 中-2：終了した旅行の既存の予定・場所（id だけで開く）で、予定 ↔ 地図の道が片道にならない ────────────────────────
+
+/**
+ * 予定の編集の画面（event-edit）が、既存の予定を `{ id }` だけで開く時（経路の引数 `raw` はあってもよい）に組む通りに（画面の中の式を独立に書き直したもの。静的な試験 B2b-15 が画面と同じ形かを見る）：
+ * 状態（保存先＝予定自身の旅行）→ フォームの旅行の行（使用中 → 経路の旅行 → 予定自身の旅行を読んだ行 `also`）→ 期間 → 地図の導線
+ */
+function eventEditScreen({ raw, activeTrip, loaded, also = IDLE, eventId, events, places, placeId }) {
+  const route = Core.parseRouteTripId(raw);
+  const activeTripId = activeTrip?.id ?? null;
+  const opened = Core.openedTripView({ route, activeTrip, loaded });
+  const pin = Core.settleOpenedPin(Core.initialOpenedPin(activeTripId, route), activeTripId, route);
+  const state = E.resolveEventEdit({
+    access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, tripId: pin.tripId, openedGate: opened.gate, eventId, events, deleting: false,
+  });
+  if (state.kind !== 'form') return { kind: state.kind };
+  const formRoute = E.eventFormTripRoute({ formTripId: state.tripId, activeTrip, loaded });
+  const formTrip = E.eventFormTrip({ formTripId: state.tripId, activeTrip, loaded, also });
+  const range = E.eventTripRange({ formTripId: state.tripId, activeTrip: formTrip });
+  return { kind: 'form', mode: state.mode, tripId: state.tripId, formRoute, range, mapHref: N.placeMapHref(placeId, places, state.tripId, activeTripId), oldMapHref: N.placeMapHref(placeId, places, pin.tripId, activeTripId) };
+}
+
+const NONE_ROUTE = { kind: 'none' };
+const MAP_PLACES = [pl('p5', 5, 1, 2), pl('p9', 9, 3, 4), pl('pn', 9, null, null), pl('pd', 9, 1, 2, '2026-11-02T00:00:00.000Z'), pl('p0', null, 1, 2)];
+const MAP_EVENTS = [{ ...ev('e5', 5, 'Asia/Tokyo', '2026-12-03T10:00'), placeId: 'p5' }, { ...ev('e9', 9, 'Europe/Rome', '2026-03-02T10:00'), placeId: 'p9' }, { ...ev('e9n', 9, 'Europe/Rome', '2026-03-03T10:00'), placeId: 'pn' }];
+
+test('B2b-19 eventFormTrip の also と eventFormTripRoute：行が揃う（使用中・経路の旅行）時は読まない（none）・揃わない時は予定自身の旅行を読む。also の行は読み終えていて id が同じ時だけ。also を省く・idle は今まで通り', () => {
+  const table = [
+    // [名前, 予定の旅行, 使用中の行, 経路の旅行の読み込み, 読む経路（期待）]
+    ['使用中の旅行の予定', 5, A5, IDLE, NONE_ROUTE],
+    ['使用中の旅行の予定・経路の旅行は別（読み込み中）', 5, A5, LOAD, NONE_ROUTE],
+    ['経路の旅行の行が読み終わっていて予定の旅行と同じ', 9, A5, ENDED9, NONE_ROUTE],
+    ['終了した旅行の予定を id だけで開いた（使用中は別・経路なし）', 9, A5, IDLE, { kind: 'id', id: 9 }],
+    ['同じ・使用中の旅行が無い', 9, null, IDLE, { kind: 'id', id: 9 }],
+    ['経路の旅行が別の旅行（読み終わっていて id が違う）', 9, A5, { status: 'ready', trip: { id: 8, name: 'x', ended: true, started_at: null, ended_at: null } }, { kind: 'id', id: 9 }],
+    ['経路の旅行の行を読み込み中（同じ旅行でも、行が来るまでは読む）', 9, A5, LOAD, { kind: 'id', id: 9 }],
+    ['経路の旅行が消えた・読めない', 9, A5, GONE, { kind: 'id', id: 9 }],
+  ];
+  for (const [label, formTripId, activeTrip, loaded, want] of table) assert.deepEqual(E.eventFormTripRoute({ formTripId, activeTrip, loaded }), want, label);
+  // also：予定自身の旅行を読んだ行は、読み終えていて id が同じ時だけ使う（別の旅行の行・読み込み中・消えた・読めないは混ぜない）
+  const ROW9 = { id: 9, started_at: '2026-03-01T00:00:00', ended_at: '2026-03-10' };
+  const alsoTable = [
+    ['読み終えた予定自身の旅行の行', 9, A5, IDLE, ENDED9, ROW9],
+    ['使用中の旅行・経路の行が先（also より）', 5, A5, IDLE, ENDED9, A5],
+    ['経路の旅行の行が先（also より）', 9, A5, { status: 'ready', trip: { id: 9, name: 'a', ended: true, started_at: '2026-01-01', ended_at: '2026-01-02' } }, ENDED9, { id: 9, started_at: '2026-01-01', ended_at: '2026-01-02' }],
+    ['also が別の旅行の行', 9, A5, IDLE, ENDED8_NOSTART, null],
+    ['also が読み込み中', 9, A5, IDLE, LOAD, null],
+    ['also が消えた旅行', 9, A5, IDLE, GONE, null],
+    ['also が読めない', 9, A5, IDLE, FAILED, null],
+    ['also が idle', 9, A5, IDLE, IDLE, null],
+  ];
+  for (const [label, formTripId, activeTrip, loaded, also, want] of alsoTable) assert.deepEqual(E.eventFormTrip({ formTripId, activeTrip, loaded, also }), want, label);
+  // also を省く呼び方は今まで通り（B2b-5 の表と同じ：全組で idle を渡した時と同じ）
+  for (const formTripId of [5, 8, 9]) for (const activeTrip of [null, A5]) for (const loaded of [IDLE, LOAD, GONE, FAILED, ENDED9, OPEN9, ENDED8_NOSTART]) {
+    assert.deepEqual(E.eventFormTrip({ formTripId, activeTrip, loaded }), E.eventFormTrip({ formTripId, activeTrip, loaded, also: IDLE }), `${formTripId}/${activeTrip?.id ?? '-'}/${loaded.status}`);
+  }
+});
+
+test('B2b-20 予定の編集：終了した旅行の既存の予定を id だけで開いても、予定自身の旅行で「地図で開く」（使用中と違うので tripId つき）と期間の外の警告が出る。経路の無い・使用中の旅行の予定は今と同じ値', () => {
+  const href9 = { pathname: '/proplus/map', params: { place: 'p9', tripId: '9' } };
+  // 終了した旅行の予定 e9（場所 p9）を { id } だけで開く：保存先は予定自身の旅行 9。地図の導線は 9 の場所・tripId つき
+  const r = eventEditScreen({ raw: undefined, activeTrip: A5, loaded: IDLE, eventId: 'e9', events: MAP_EVENTS, places: MAP_PLACES, placeId: 'p9' });
+  assert.equal(r.kind, 'form');
+  assert.equal(r.mode, 'edit');
+  assert.equal(r.tripId, 9);
+  assert.deepEqual(r.mapHref, href9, '終了した旅行の予定の「地図で開く」');
+  assert.equal(r.oldMapHref, null, '旧い式（固定した旅行＝使用中の旅行で数える）は片道だった（地図で開くが出ない）');
+  // 行がまだ無い間は、予定自身の旅行を読む（none でない）。期間はまだ出さない
+  assert.deepEqual(r.formRoute, { kind: 'id', id: 9 });
+  assert.equal(r.range, undefined);
+  // 読み終えると、期間の外の警告が出る（旅行 9 の期間：2026-03-01〜2026-03-10）
+  const done = eventEditScreen({ raw: undefined, activeTrip: A5, loaded: IDLE, also: ENDED9, eventId: 'e9', events: MAP_EVENTS, places: MAP_PLACES, placeId: 'p9' });
+  assert.deepEqual(done.range, { startDate: '2026-03-01', endDate: '2026-03-10' });
+  const draft = { title: 'Lunch', kind: 'meal', allDay: false, date: '2026-04-05', time: '12:00', endTime: '', tz: 'Europe/Rome', placeId: null, memo: '' };
+  assert.deepEqual(E.eventSaveWarnings({ draft, tripId: 9, tripRange: done.range, t: tJa }), [tJa('proplus.event.warning.afterTrip')], '終了した旅行の予定を期間の外の日にすると警告');
+  // 使用中の旅行が無い時も同じ
+  assert.deepEqual(eventEditScreen({ raw: undefined, activeTrip: null, loaded: IDLE, eventId: 'e9', events: MAP_EVENTS, places: MAP_PLACES, placeId: 'p9' }).mapHref, href9);
+  // 座標の無い場所・消えた場所・別の旅行の場所は出さない（今まで通り）
+  for (const placeId of ['pn', 'pd', 'p5', 'p0', 'zz', null]) assert.equal(eventEditScreen({ raw: undefined, activeTrip: A5, loaded: IDLE, eventId: 'e9', events: MAP_EVENTS, places: MAP_PLACES, placeId }).mapHref, null, String(placeId));
+  // 経路の引数で別の旅行（8）を開いていても、導線は予定自身の旅行（9）の場所：固定した旅行（8）の場所ではない
+  assert.deepEqual(eventEditScreen({ raw: '8', activeTrip: A5, loaded: ENDED8_NOSTART, eventId: 'e9', events: MAP_EVENTS, places: MAP_PLACES, placeId: 'p9' }).mapHref, href9);
+});
+
+test('B2b-21 予定の編集（経路の無い・使用中の旅行の項目は今と同じ値）：地図の導線は旧い式（固定した旅行で数える）と全組で同じ。追加は経路が何でも同じ（保存先＝固定した旅行）', () => {
+  let n = 0;
+  // 使用中の旅行（5）の予定・場所：経路なし・経路が使用中を指す
+  for (const raw of [undefined, '5']) for (const placeId of [null, 'p5', 'p9', 'pn', 'pd', 'p0', 'zz']) for (const activeTrip of [A5]) {
+    n++;
+    const r = eventEditScreen({ raw, activeTrip, loaded: IDLE, eventId: 'e5', events: MAP_EVENTS, places: MAP_PLACES, placeId });
+    assert.deepEqual(r.mapHref, r.oldMapHref, `編集/${String(raw)}/${placeId}`);
+    if (placeId === 'p5') assert.deepEqual(r.mapHref, { pathname: '/proplus/map', params: { place: 'p5' } }, '使用中の旅行の場所は place だけ（tripId を足さない）');
+  }
+  // 追加：保存先は固定した旅行（＝フォームの旅行）なので、経路が何でも旧い式と同じ
+  for (const [raw, active, loaded] of [[undefined, A5, IDLE], ['5', A5, IDLE], ['9', A5, ENDED9], ['9', null, ENDED9], [undefined, null, IDLE]]) for (const placeId of [null, 'p5', 'p9', 'pn', 'pd', 'p0']) {
+    n++;
+    const r = eventEditScreen({ raw, activeTrip: active, loaded, eventId: null, events: MAP_EVENTS, places: MAP_PLACES, placeId });
+    if (r.kind !== 'form') continue;
+    assert.equal(r.mode, 'create');
+    assert.deepEqual(r.mapHref, r.oldMapHref, `追加/${String(raw)}/${active?.id ?? '-'}/${placeId}`);
+    assert.deepEqual(r.formRoute, { kind: 'none' }, '追加は、親が経路の旅行を読み終えてから出すので、フォームは読み直さない');
+  }
+  assert.ok(n > 30);
+  // 使用中の旅行の予定を開く時、フォームの旅行の行は使用中の旅行の行（読み直さない）
+  assert.deepEqual(eventEditScreen({ raw: undefined, activeTrip: A5, loaded: IDLE, eventId: 'e5', events: MAP_EVENTS, places: MAP_PLACES, placeId: 'p5' }).formRoute, { kind: 'none' });
+});
+
+/** 「この場所の予定」の入力（予定の画面が出す形に合わせる） */
+const placeEvents = (over) => N.placeEventsSection({ events: MAP_ROW_EVENTS, placeId: 'p9', activeTripId: 5, t: tJa, timeOf: () => '10:00', ...over });
+const MAP_ROW_EVENTS = [
+  { ...ev('x9a', 9, 'Europe/Rome', '2026-03-02T10:00'), placeId: 'p9' },
+  { ...ev('x9b', 9, 'Europe/Rome', '2026-03-03T10:00'), placeId: 'p9' },
+  { ...ev('x5a', 5, 'Asia/Tokyo', '2026-12-03T10:00'), placeId: 'p9' }, // 場所 p9 を指す使用中の旅行の予定（別の旅行の場所を指す・まれ）
+  { ...ev('x9d', 9, 'Europe/Rome', '2026-03-04T10:00', '2026-11-02T00:00:00.000Z'), placeId: 'p9' },
+  { ...ev('x9z', 9, 'Europe/Rome', '2026-03-05T10:00'), placeId: 'zz' },
+];
+
+test('B2b-22 「この場所の予定」：場所自身の旅行の予定を数える（終了した旅行の場所でも出る）。使用中と違う旅行の行き先だけ tripId つき。placeTripId を省く・null・使用中と同じなら今と同じ値', () => {
+  // 終了した旅行 9 の場所：旅行 9 の予定（消した予定・別の場所は除く）。使用中の旅行 5 の予定は数えない。行き先に tripId '9'
+  const r9 = placeEvents({ placeTripId: 9 });
+  assert.deepEqual(r9.rows.map((x) => x.id), ['x9a', 'x9b']);
+  assert.equal(r9.total, 2);
+  assert.equal(r9.more, 0);
+  for (const row of r9.rows) assert.deepEqual(Object.keys(row.href.params).sort(), ['date', 'event', 'tripId']);
+  assert.deepEqual(r9.rows[0].href, { pathname: '/proplus/schedule', params: { date: '2026-03-02', event: 'x9a', tripId: '9' } });
+  // 使用中の旅行が無い時も数える（旧い式は何も出さなかった）
+  assert.deepEqual(placeEvents({ placeTripId: 9, activeTripId: null }).rows.map((x) => x.id), ['x9a', 'x9b']);
+  assert.equal(placeEvents({ placeTripId: 9, activeTripId: null }).rows[0].href.params.tripId, '9');
+  // 今まで通り：placeTripId を省く・null（旅行を持たない場所）は使用中の旅行の予定・行き先に tripId を足さない
+  for (const over of [{}, { placeTripId: null }, { placeTripId: undefined }, { placeTripId: 5 }]) {
+    const r = placeEvents(over);
+    assert.deepEqual(r.rows.map((x) => x.id), ['x5a'], JSON.stringify(over));
+    assert.deepEqual(r.rows[0].href, { pathname: '/proplus/schedule', params: { date: '2026-12-03', event: 'x5a' } }, `${JSON.stringify(over)}: tripId を足さない`);
+  }
+  // 場所・旅行が決まっていない時は空（今まで通り）
+  assert.deepEqual(placeEvents({ placeId: null, placeTripId: 9 }), { total: 0, rows: [], more: 0 });
+  assert.deepEqual(placeEvents({ activeTripId: null }), { total: 0, rows: [], more: 0 });
+  assert.deepEqual(placeEvents({ activeTripId: null, placeTripId: null }), { total: 0, rows: [], more: 0 });
+  // 全組：placeTripId が省かれた・null・使用中と同じ時の値は、旧い式（使用中の旅行の予定だけ・scheduleHref(e)）と同じ
+  for (const activeTripId of [null, 5, 9]) for (const placeId of [null, 'p9', 'zz']) for (const placeTripId of [undefined, null, activeTripId]) {
+    const got = placeEvents({ activeTripId, placeId, placeTripId });
+    const old = activeTripId === null || placeId === null ? [] : MAP_ROW_EVENTS.filter((e) => e.placeId === placeId && e.tripId === activeTripId && e.deletedAt === null).map((e) => e.id).sort();
+    assert.deepEqual(got.rows.map((x) => x.id).sort(), old, `${activeTripId}/${placeId}/${placeTripId}`);
+    for (const row of got.rows) assert.equal('tripId' in row.href.params, false, `${activeTripId}/${placeId}/${placeTripId}: tripId を足さない`);
+  }
+});
+
+test('B2b-23 scheduleHref：予定の旅行が使用中と違う時だけ tripId を足す。省く・使用中と同じなら今まで通り。予定の画面が読み戻すと、その旅行のその予定になる（片道にならない）', () => {
+  const e = { id: 'x9a', startsLocal: '2026-03-02T10:00' };
+  const base = { pathname: '/proplus/schedule', params: { date: '2026-03-02', event: 'x9a' } };
+  assert.deepEqual(N.scheduleHref(e), base);
+  assert.deepEqual(N.scheduleHref(e, null), base);
+  assert.deepEqual(N.scheduleHref(e, 5, 5), base);
+  assert.deepEqual(N.scheduleHref(e, 5), base, '使用中を省くと予定の旅行と同じ');
+  assert.deepEqual(N.scheduleHref(e, 9, 5), { pathname: '/proplus/schedule', params: { date: '2026-03-02', event: 'x9a', tripId: '9' } });
+  assert.deepEqual(N.scheduleHref(e, 9, null), { pathname: '/proplus/schedule', params: { date: '2026-03-02', event: 'x9a', tripId: '9' } });
+  // 予定の画面は tripId を読み（経路の旅行が先）、`parseEventParam` が予定の旅行と一致した時だけその予定を選ぶ：使用中の旅行（5）で開いた時は 9 の予定は見つからない
+  const href = N.scheduleHref(e, 9, 5);
+  const shown = Core.screenTripId(Core.parseRouteTripId(href.params.tripId), 5);
+  assert.equal(shown, 9);
+  assert.equal(N.parseEventParam(href.params.event, MAP_ROW_EVENTS, shown)?.id, 'x9a', 'tripId を足すと予定の画面がその予定を選ぶ');
+  assert.equal(N.parseEventParam(href.params.event, MAP_ROW_EVENTS, 5), null, 'tripId が無いと使用中の旅行の画面は選べない（片道だった）');
+});
+
 // ─── 場所：入口の引数（D11） ──────────────────────────────────────────────────────────────
 
 test('B2b-10 場所の入口の引数：新しい場所だけ tripId の引数（読む前の値）・記録・座標を取る。既存の場所（id）は無視。旧い linkTripId は無い', () => {
@@ -451,14 +613,20 @@ test('B2b-15 予定の編集の画面：経路の旅行で追加・案内・見�
   assertWiring('event-edit', EV, '\\{ id\\?: string; date\\?: string; tripId\\?: string \\| string\\[\\] \\}', /tripId: openedTripId, openedGate: opened\.gate, eventId: id \?\? null/, /case 'tripNotFound':[\s\S]*?t\('proplus\.openedTrip\.notFound'\)[\s\S]*?case 'notFound':/);
   assert.match(EV, /useApplyFlow\(\{ fallback: \{ pathname: '\/proplus\/schedule', params: routeTripParams\(route\) \} \}\)/, '戻り先は予定の一覧（経路の旅行つき）');
   // フォームの旅行の行：開いている旅行（読み込んだ行）・使用中の旅行の行から。既定の日・期間の外の警告はこの行から（使用中の旅行の行を直接渡さない）
-  assert.match(EV, /const formTrip = eventFormTrip\(\{ formTripId: tripId, activeTrip, loaded: openedLoad \}\);/);
+  // 通しの独立監査 中-2：使用中の旅行・経路の旅行の行がフォームの旅行と合わない時（終了した旅行の予定を id だけで開いた時）は、予定自身の旅行の行を読む（読むだけ。旧い期待は openedLoad だけ）
+  assert.match(EV, /const formTripLoad = useOpenedTrip\(eventFormTripRoute\(\{ formTripId: tripId, activeTrip, loaded: openedLoad \}\)\);/);
+  assert.match(EV, /const formTrip = eventFormTrip\(\{ formTripId: tripId, activeTrip, loaded: openedLoad, also: formTripLoad \}\);/);
+  assert.equal((EV.match(/\buseOpenedTrip\(/g) ?? []).length, 2, 'useOpenedTrip は親（経路の旅行）とフォーム（予定自身の旅行）の2か所だけ');
   assert.match(EV, /openedLoad=\{loadedTrip\}/);
   assert.match(EV, /openEventDraft\(\{\s*event: liveEventById\(data\.events, eventId\), dateParam, formTrip, lastTz: eventLastTz\(data\.events, tripId\),/, '既定の日はフォームの旅行・タイムゾーンはそのフォームの旅行の最後の予定');
   assert.equal(/openEventDraft\(\{[^}]*\bactiveTrip\b/.test(EV), false, '既定の日を使用中の旅行の行から出さない');
   assert.match(EV, /const tripRange = eventTripRange\(\{ formTripId: tripId, activeTrip: formTrip \}\);/);
   assert.equal(/eventTripRange\(\{[^}]*activeTrip\s*[,}]/.test(EV), false, '期間を使用中の旅行の行から出さない');
-  // 地図の導線は開いている旅行の場所（使用中の旅行は3つ目の引数）
-  assert.match(EV, /const mapHref = placeMapHref\(draft\.placeId, data\.places, openedTripId, activeTripId\);/);
+  // 地図の導線はフォームの旅行（予定の保存先）の場所（使用中の旅行は4つ目の引数）。期待の変更の理由（通しの独立監査 中-2）：旧い期待は3つ目が固定した旅行 `openedTripId` で、
+  // 既存の予定を `{ id }` だけで開くと `openedTripId` が使用中の旅行になり、終了した旅行の予定の「地図で開く」が出なかった。フォームの旅行 `tripId`（追加は開いた旅行・編集は予定自身の旅行）へ直した
+  assert.match(EV, /const mapHref = placeMapHref\(draft\.placeId, data\.places, tripId, activeTripId\);/);
+  assert.equal(/openedTripId=\{/.test(EV), false, '固定した旅行をフォームへ渡さない（フォームの旅行は tripId だけ）');
+  assert.equal(/placeMapHref\([^)]*openedTripId/.test(EV), false, '地図の導線の旅行を固定した旅行（使用中へ落ちる）にしない');
   // 案内：追加の時だけ・同じ内容の他の旅行の案内を二重に出さない
   assert.match(EV, /\{otherTrip !== null && openedBanner === null && \(/);
   // 保存の時の旅行の確かめは、追加ならそのフォームの旅行（開いている旅行。終了していても「ある」）
@@ -485,8 +653,8 @@ test('B2b-16 場所の編集の画面：経路の旅行（記録の詳細から�
   assert.match(PL, /tripId=\{state\.tripId\}/);
   // 編集の案内は、その場所自身の旅行（今まで通り）。経路の案内は追加の時だけなので二重にならない
   assert.match(PL, /formTripId: mode === 'edit' \? tripId : null, activeTripId,/);
-  // 範囲の限り：この場所を指す予定の一覧は、まだ使用中の旅行の予定だけ（5-B の後の単位）
-  assert.match(PL, /placeEventsSection\(\{ events: data\.events, placeId, activeTripId,/);
+  // 「この場所の予定」は場所自身の旅行の予定（通しの独立監査 中-2。旧い期待は使用中の旅行の予定だけ）。場所の旅行が使用中と違う時は、行き先へ tripId を足す（核の `placeEventsSection`）
+  assert.match(PL, /placeEventsSection\(\{ events: data\.events, placeId, activeTripId, placeTripId: tripId,/);
 });
 
 // ─── 静的な規則（両方の画面に当てる：正しい書き方は止めず、誤った書き方は止める） ───────────────────

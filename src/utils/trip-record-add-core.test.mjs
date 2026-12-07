@@ -362,9 +362,9 @@ test('B6-9 保存の結果：保存した・実行中・止めた理由 3 つ・
   for (const other of [new Error('x'), null, undefined, 'x', 42, {}, { code: 'trip_home_changed' }, { code: 'trip_home_changed', reason: 'zzz' }, { code: 'other', reason: 'missing' }]) {
     assert.deepEqual(C.outcomeOfSaveError(other), { kind: 'failed', reason: 'other' }, String(other));
   }
-  // 文のキー：保存した・実行中は文なし
+  // 文のキー：保存した時だけ文なし。実行中（busy）は知らせる（通しの独立監査 小-1：保存が返らないまま画面を離れると、次の保存が無言で効かなくなる）
   assert.equal(C.addOutcomeMessageKey({ kind: 'saved' }), null);
-  assert.equal(C.addOutcomeMessageKey({ kind: 'busy' }), null);
+  assert.equal(C.addOutcomeMessageKey({ kind: 'busy' }), 'tripRecordAdd.blocked.busy');
   const keyOf = (o) => C.addOutcomeMessageKey(o);
   assert.equal(keyOf({ kind: 'refused', reason: 'readOnly' }), 'tripRecordAdd.blocked.readOnly');
   assert.equal(keyOf({ kind: 'refused', reason: 'unreadable' }), 'tripRecordAdd.blocked.unreadable');
@@ -374,9 +374,9 @@ test('B6-9 保存の結果：保存した・実行中・止めた理由 3 つ・
   assert.equal(keyOf({ kind: 'failed', reason: 'other' }), 'converter.alert.saveFailed.body');
   assert.equal(C.ADD_FAILED_TITLE_KEY, 'converter.alert.saveFailed.title');
   const keys = [
-    ['refused', 'readOnly'], ['refused', 'unreadable'], ['refused', 'limit'], ['failed', 'missing'], ['failed', 'changed'], ['failed', 'other'],
+    ['refused', 'readOnly'], ['refused', 'unreadable'], ['refused', 'limit'], ['failed', 'missing'], ['failed', 'changed'], ['failed', 'other'], ['busy', undefined],
   ].map(([kind, reason]) => keyOf({ kind, reason }));
-  assert.equal(new Set(keys).size, keys.length, '6つの場合の文のキーは、すべて別');
+  assert.equal(new Set(keys).size, keys.length, '7つの場合の文のキーは、すべて別');
   // 13言語すべてに、文のキーがあり、空でない（辞書の検査が補間名・形を見る）
   for (const [lang, dict] of Object.entries(DICTIONARIES)) {
     for (const key of [...keys, C.ADD_FAILED_TITLE_KEY, 'tripRecordAdd.notAllowed', 'tripRecordAdd.button', 'nav.tripRecordAdd']) {
@@ -388,6 +388,8 @@ test('B6-9 保存の結果：保存した・実行中・止めた理由 3 つ・
   assert.match(ja['tripRecordAdd.blocked.readOnly'], /無料版/);
   assert.match(ja['tripRecordAdd.blocked.unreadable'], /確かめられなかった/);
   assert.match(ja['tripRecordAdd.blocked.missing'], /見つからない/);
+  assert.match(ja['tripRecordAdd.blocked.busy'], /別の保存がまだ終わっていない/);
+  assert.match(ja['tripRecordAdd.blocked.busy'], /保存しませんでした/);
 });
 
 test('B6-10 書き込み後の再読み込みの失敗は握る（投げない）。成功した時は警告を出さない', async () => {

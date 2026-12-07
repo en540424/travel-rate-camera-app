@@ -926,6 +926,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'tripRecordAdd.blocked.readOnly': 'Ce voyage est terminé : la version gratuite ne permet pas d’y ajouter d’enregistrement.',
   'tripRecordAdd.blocked.unreadable': 'Impossible de vérifier l’état du voyage ; rien n’a été enregistré. Réessayez.',
   'tripRecordAdd.blocked.missing': 'Voyage introuvable ou illisible. Rien n’a été enregistré.',
+  'tripRecordAdd.blocked.busy': 'Un autre enregistrement n’est pas encore terminé ; rien n’a été enregistré. Patientez un instant, puis réessayez.',
   'tripRecordAdd.intro': 'Ajoutez un enregistrement à la main à un voyage terminé. Le voyage reste terminé et le voyage en cours ne change pas.',
   'tripRecordAdd.date.label': 'Date de l’enregistrement',
   'tripRecordAdd.date.note': 'Vous pouvez choisir un jour dans les dates du voyage. L’heure sera celle de l’enregistrement.',

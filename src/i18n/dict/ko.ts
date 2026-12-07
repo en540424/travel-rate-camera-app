@@ -926,6 +926,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'tripRecordAdd.blocked.readOnly': '이 여행은 종료되어 무료 버전에서는 기록을 추가할 수 없습니다.',
   'tripRecordAdd.blocked.unreadable': '여행의 상태를 확인하지 못해 저장하지 않았습니다. 다시 시도해 주세요.',
   'tripRecordAdd.blocked.missing': '여행을 찾을 수 없거나 불러오지 못했습니다. 저장하지 않았습니다.',
+  'tripRecordAdd.blocked.busy': '다른 저장이 아직 끝나지 않아 저장하지 않았습니다. 잠시 기다린 후 다시 시도해 주세요.',
   'tripRecordAdd.intro': '종료된 여행에 직접 입력해 기록을 추가합니다. 여행은 종료된 상태로 남고, 사용 중인 여행도 바뀌지 않습니다.',
   'tripRecordAdd.date.label': '기록 날짜',
   'tripRecordAdd.date.note': '여행 기간 안의 날짜를 고를 수 있습니다. 시각은 저장한 시각이 됩니다.',

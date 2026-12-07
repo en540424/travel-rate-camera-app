@@ -235,7 +235,8 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
     createdFilesRef.current = photoUri !== null ? [photoUri] : [];
     // 保存の途中で画面から離れた後なら、画面を閉じる時の後片付けは済んでいるので、今消す（前に保存できていた時＝保存した記録が使う写真は消さない）
     if (leftRef.current && !savedRef.current) void removeCreatedFiles();
-    if (outcome.kind === 'busy') return;
+    // 実行中（別の保存が終わっていない）も知らせる（黙って次の保存が効かないままにしない）。ただし、この画面が保存を終えた後の2回目（閉じるまでの連打）は、記録が入っているので知らせない
+    if (outcome.kind === 'busy' && savedRef.current) return;
     // 離れた後でも、保存されなかったことは知らせる（黙って記録が入らないままにしない）
     const key = addOutcomeMessageKey(outcome);
     Alert.alert(t(ADD_FAILED_TITLE_KEY), key !== null ? t(key) : t('converter.alert.saveFailed.body'), [{ text: t('common.ok') }]);

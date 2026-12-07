@@ -926,6 +926,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'tripRecordAdd.blocked.readOnly': '这次旅行已结束，免费版无法添加记录。',
   'tripRecordAdd.blocked.unreadable': '无法确认旅行的状态，因此未保存。请重试。',
   'tripRecordAdd.blocked.missing': '找不到旅行或无法读取，未保存。',
+  'tripRecordAdd.blocked.busy': '另一次保存尚未完成，因此未保存。请稍等片刻后重试。',
   'tripRecordAdd.intro': '手动为已结束的旅行添加记录。旅行保持已结束，使用中的旅行也不会改变。',
   'tripRecordAdd.date.label': '记录日期',
   'tripRecordAdd.date.note': '可以选择旅行期间内的日期。时间为保存时的时间。',

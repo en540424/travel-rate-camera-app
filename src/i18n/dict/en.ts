@@ -929,6 +929,7 @@ export const en: Record<MessageKey, DictValue> = {
   'tripRecordAdd.blocked.readOnly': 'This trip has ended, so records can’t be added on the free plan.',
   'tripRecordAdd.blocked.unreadable': 'Couldn’t check the state of the trip, so nothing was saved. Please try again.',
   'tripRecordAdd.blocked.missing': 'The trip wasn’t found or couldn’t be read. Nothing was saved.',
+  'tripRecordAdd.blocked.busy': 'Another save hasn’t finished yet, so nothing was saved. Please wait a moment and try again.',
   'tripRecordAdd.intro': 'Add a record by hand to an ended trip. The trip stays ended, and your current trip doesn’t change.',
   'tripRecordAdd.date.label': 'Record date',
   'tripRecordAdd.date.note': 'You can pick a day within the trip’s dates. The time will be the time you save.',

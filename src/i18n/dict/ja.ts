@@ -929,6 +929,7 @@ export const ja = {
   'tripRecordAdd.blocked.readOnly': 'この旅行は終了しているため、無料版では記録を追加できません。',
   'tripRecordAdd.blocked.unreadable': '旅行の状態を確かめられなかったため、保存しませんでした。もう一度お試しください。',
   'tripRecordAdd.blocked.missing': '旅行が見つからないか、読み込めませんでした。保存していません。',
+  'tripRecordAdd.blocked.busy': '別の保存がまだ終わっていないため、保存しませんでした。しばらく待ってから、もう一度お試しください。',
   'tripRecordAdd.intro': '終了した旅行へ、手入力で記録を追加します。旅行は終了のままで、使用中の旅行も変わりません。',
   'tripRecordAdd.date.label': '記録の日付',
   'tripRecordAdd.date.note': '選べるのは旅行の期間の中の日です。時刻は、保存した時の時刻になります。',

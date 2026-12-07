@@ -13,7 +13,7 @@
 import type { MessageKey, TypedTranslator } from '@/i18n';
 
 import { resolveEditGate, type EditWriteNotice } from './edit-screen-common-core';
-import type { OpenedTripGate, OpenedTripLoad } from './opened-trip-core';
+import { OPENED_TRIP_IDLE, ROUTE_TRIP_NONE, type OpenedTripGate, type OpenedTripLoad, type RouteTripId } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import { isLive, type ProPlusBlockedReason, type ProPlusLoadStatus } from './proplus-v2-core';
 import type { Place } from './places-core';
@@ -89,13 +89,29 @@ export type EventFormTrip = TripDates & { id: number };
 
 /**
  * **フォームの旅行の行**（H-X25 5-B）：予定の旅行（`formTripId`＝追加は開いた旅行・編集はその予定自身の旅行）の期間を出す行。
- * 順は 使用中の旅行の行（id が同じなら。経路が使用中と同じ旅行の時は行を待たない）→ 読んだ経路の旅行の行（`loaded`。読み終えていて id が同じ時だけ）→ 無ければ null。
- * 経路が無い利用は今まで通り：使用中の旅行の予定なら使用中の旅行の行・別の旅行の予定を id で開いた時は行なし（期間は出さない）
+ * 順は 使用中の旅行の行（id が同じなら。経路が使用中と同じ旅行の時は行を待たない）→ 読んだ経路の旅行の行（`loaded`。読み終えていて id が同じ時だけ）→
+ * 予定自身の旅行を読んだ行（`also`。`eventFormTripRoute` の経路で読む。読み終えていて id が同じ時だけ。省くと読まない）→ 無ければ null。
+ * 経路が無く、`also` を渡さない利用は今まで通り：使用中の旅行の予定なら使用中の旅行の行・別の旅行の予定を id で開いた時は行なし（期間は出さない）
  */
-export function eventFormTrip(args: { formTripId: number; activeTrip: EventFormTrip | null; loaded: OpenedTripLoad }): EventFormTrip | null {
+export function eventFormTrip(args: {
+  formTripId: number; activeTrip: EventFormTrip | null; loaded: OpenedTripLoad; also?: OpenedTripLoad;
+}): EventFormTrip | null {
   if (args.activeTrip !== null && args.activeTrip.id === args.formTripId) return args.activeTrip;
-  const row = args.loaded.status === 'ready' ? args.loaded.trip : null;
-  return row !== null && row.id === args.formTripId ? { id: row.id, started_at: row.started_at, ended_at: row.ended_at } : null;
+  for (const load of [args.loaded, args.also ?? OPENED_TRIP_IDLE]) {
+    const row = load.status === 'ready' ? load.trip : null;
+    if (row !== null && row.id === args.formTripId) return { id: row.id, started_at: row.started_at, ended_at: row.ended_at };
+  }
+  return null;
+}
+
+/**
+ * フォームの旅行の行をもう1回読む経路（H-X25 5-B の通しの独立監査 中-2）。使用中の旅行の行・経路の旅行の行がフォームの旅行と合う時は、行はもうあるので読まない（`none`）。
+ * 合わない時（終了した旅行の予定を `{ id }` だけで開いた時など。経路の引数が無く、使用中の旅行とも違う）は、**予定自身の旅行**を読む（読むだけ。`useOpenedTrip`）。
+ * 読んだ行は `eventFormTrip` の `also` へ渡す（新しい予定の既定の日ではなく、旅行の期間の外の警告を出すのに要る）。追加の時は、親が経路の旅行を読み終えてから
+ * フォームを出すので、フォームの旅行の行は最初から揃っていて、ここは `none`
+ */
+export function eventFormTripRoute(args: { formTripId: number; activeTrip: EventFormTrip | null; loaded: OpenedTripLoad }): RouteTripId {
+  return eventFormTrip(args) !== null ? ROUTE_TRIP_NONE : { kind: 'id', id: args.formTripId };
 }
 
 const DATE_PARAM = /^\d{4}-\d{2}-\d{2}$/;

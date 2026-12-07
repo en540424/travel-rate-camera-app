@@ -926,6 +926,7 @@ export const th: Record<MessageKey, DictValue> = {
   'tripRecordAdd.blocked.readOnly': 'ทริปนี้สิ้นสุดแล้ว เวอร์ชันฟรีจึงเพิ่มรายการไม่ได้',
   'tripRecordAdd.blocked.unreadable': 'ตรวจสอบสถานะของทริปไม่ได้ จึงไม่ได้บันทึก โปรดลองอีกครั้ง',
   'tripRecordAdd.blocked.missing': 'ไม่พบทริปหรืออ่านไม่ได้ ไม่ได้บันทึก',
+  'tripRecordAdd.blocked.busy': 'การบันทึกอื่นยังไม่เสร็จ จึงไม่ได้บันทึก โปรดรอสักครู่แล้วลองอีกครั้ง',
   'tripRecordAdd.intro': 'ป้อนเองเพื่อเพิ่มและบันทึกรายการลงในทริปที่สิ้นสุดแล้ว ทริปจะยังคงสิ้นสุดอยู่ และทริปที่ใช้งานอยู่จะไม่เปลี่ยน',
   'tripRecordAdd.date.label': 'วันที่ของรายการ',
   'tripRecordAdd.date.note': 'เลือกได้เฉพาะวันที่อยู่ในช่วงของทริป เวลาจะเป็นเวลาที่บันทึก',

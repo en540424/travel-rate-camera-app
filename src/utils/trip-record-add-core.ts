@@ -11,7 +11,7 @@
  *    自動の旅行で値が古く使えない（`resolved.rate` が 0）時は、**この記録だけに使うレート**を手入力させる（初期値は旅行の最後の自動の値と日付。別の通貨の組の値は入れない）。
  *    出所は手入力（manual）。**旅行の行は書かない**
  * 4. **欄の検査と保存する値**（`evaluateAddForm`）：金額（通貨の桁・0 より大きい）・レート・記録日を検査し、4つの値と出所は既存の `converterSaveValuesResolved` で作る（INV-12：画面が描画で作った1つの `resolved` から）
- * 5. **断られた時の文**（`addOutcomeMessageKey`）：止めた理由 3 つ（`readOnly`・`unreadable`・`limit`）・旅行が見つからない（`missing`）・基準通貨の食い違い（`changed`）・その他
+ * 5. **断られた時の文**（`addOutcomeMessageKey`）：止めた理由 3 つ（`readOnly`・`unreadable`・`limit`）・旅行が見つからない（`missing`）・基準通貨の食い違い（`changed`）・別の保存が実行中（`busy`）・その他
  *
  * 守ること：この核は、使用中の旅行・store・DB・為替の取得・旅行の行の書き込みを知らない（import しない）。
  */
@@ -320,7 +320,9 @@ export function outcomeOfSaveError(error: unknown): AddOutcome {
 export const ADD_FAILED_TITLE_KEY: MessageKey = 'converter.alert.saveFailed.title';
 
 /**
- * 断られた・失敗した時の本文の辞書のキー。保存した・実行中（`saved`・`busy`）は文を出さないので null
+ * 断られた・失敗した・実行中だった時の本文の辞書のキー。保存した（`saved`）時だけ文を出さないので null。
+ * 実行中（`busy`）：別の保存がまだ終わっていないため保存しなかった（保存の直列化の印はモジュールに1つ。保存が返らないまま画面を離れると、次の保存が無言で効かなくなるので、知らせる。
+ * H-X25 5-B の通しの独立監査 小-1）。**この画面が保存を終えた後の2回目**（閉じるまでの連打）の `busy` は、記録が入っているので画面が知らせない（画面の `handleSave`）。
  * - `readOnly`：終了していて無料版では足せない／`unreadable`：旅行の状態を確かめられなかった／`limit`：件数の上限／`missing`：旅行が見つからない・もう足せない状態／
  *   `changed`：基準通貨の食い違い（既存の文）／`other`：その他（既存の文）
  */
@@ -330,6 +332,7 @@ export function addOutcomeMessageKey(outcome: AddOutcome): MessageKey | null {
     if (outcome.reason === 'unreadable') return 'tripRecordAdd.blocked.unreadable';
     return 'saveLimit.title';
   }
+  if (outcome.kind === 'busy') return 'tripRecordAdd.blocked.busy';
   if (outcome.kind === 'failed') {
     if (outcome.reason === 'missing') return 'tripRecordAdd.blocked.missing';
     if (outcome.reason === 'changed') return 'homeCurrency.saveBlocked';

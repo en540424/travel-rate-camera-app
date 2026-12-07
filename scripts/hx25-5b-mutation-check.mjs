@@ -7,8 +7,11 @@
  *   node scripts/hx25-5b-mutation-check.mjs --check    from が各ちょうど1回あるか・`by` が指す試験の id が試験にあるか・**変異を入れた後も構文として通るか**（下）を確かめる（試験は走らせない・ファイルを書き換えない）
  *   node scripts/hx25-5b-mutation-check.mjs --self-test  構文の確かめ自体の確認（良い例は通り・壊れた例は止まる）だけ行う（試験は走らせない・ファイルを書き換えない）
  *
- * - **件数と番号の規則**（合計 584 件）：B0 62・B1 63・B2a 66・B2b 66・B3a 78・B3b 84・B4 64・B6 101。見出しの先頭は `B0-`・`B1-`・`B2a-`・`B2b-`・`B3a-`・`B3b-`・`B4-`・`B6-` のどれかと数字（`--check` が、この形と番号の重なりを見張る）。
+ * - **件数と番号の規則**（合計 608 件）：B0 62・B1 63・B2a 66・B2b 81・B3a 78・B3b 84・B4 68・B6 106。見出しの先頭は `B0-`・`B1-`・`B2a-`・`B2b-`・`B3a-`・`B3b-`・`B4-`・`B6-` のどれかと数字（`--check` が、この形と番号の重なりを見張る）。
  *   B6 の番号の組：01〜65 核・hook・印、70〜83 画面・Web 版・入口・辞書、**90〜96 は B4 の検品で足した静的な規則 `identifierWrites`（`new Foo(h)`・タグ付きテンプレートの枝）の変異で、止める試験は B4 の `B4-S4`**（番号の頭だけ B6）、
+ *   **H-X25 5-B の通しの独立監査の直し**（`B4-80`〜`B4-83`・`B2b-70`〜`B2b-84`・`B6-140`〜`B6-144`。番号は各単位の続き）：中-1 旅行の記録の画面の Pro+ の行に「場所」〈買い物マップ〉を足した〈`B4-80`〜`83`。止める試験は `B4-1`・`B4-3`・`B4-8`・`B4-9`〉・
+ *   中-2 終了した旅行の既存の予定・場所を id だけで開いた時の予定 ↔ 地図の片道〈予定の編集の地図の導線・期間は予定自身の旅行から `B2b-70`〜`76`・「この場所の予定」は場所自身の旅行で数え、使用中と違えば行き先に `tripId` `B2b-77`〜`84`。止める試験は `B2b-15`・`B2b-16`・`B2b-19`〜`B2b-23`〉・
+ *   小-1 実行中〈busy〉の保存の知らせ〈`B6-140`〜`143`。止める試験は `B6-9`・`B6-H3`・`B6-S1`・`B6-S8`・`B6-S10`・`B6-S2`〉・小 印のコメントを親の決定へ〈`B6-144`。`B6-S5`〉。既存の `B2b-10`・`11`・`29`・`30`・`40`・`42`・`43`・`B6-72`・`B6-104` は、直した書き方に合わせて `from` を直した。
  *   100〜104 保存の途中で閉じた時の写真（`B6-S8`）、110〜119 入力したまま戻る時の確認（`B6-S9`。113 は、保存の途中の素通しを「戻るを止める」へ戻す向き）、120〜126 `hasAddDraft` の核（`B6-12`）、127〜136 保存の途中に離れた後（`B6-S9`・`B6-S10`）。
  * - 元のバイト列（改行も）を保存し、1か所ずつ書き換えて、対象の試験だけを走らせ、必ず元に戻す（異常終了でも戻す）。CRLF のファイルは LF にして入れ替え、書き戻す時に CRLF へ戻す。
  * - `from` は、その文字列がファイルに**ちょうど1回**ある時だけ使う（0回・2回以上なら検査の失敗）。
@@ -390,8 +393,8 @@ const M = [
   ["B2b-07 予定の編集：旅行の行の確かめを編集（id で開く）にも効かせる（見つからない旅行の予定が開けない）", ECORE, [["  const cur = i.events.find((e) => e.id === i.eventId && (isLive(e) || i.deleting));\n  if (!cur) return { kind: 'notFound' };", "  if (i.openedGate === 'missing') return { kind: 'tripNotFound' };\n  const cur = i.events.find((e) => e.id === i.eventId && (isLive(e) || i.deleting));\n  if (!cur) return { kind: 'notFound' };"]], { by: ["B2b-2"] }],
   ["B2b-08 フォームの旅行の行：使用中の旅行の行の近道を外す（経路が使用中を指す時に行を待つ・行が無い）", ECORE, [["  if (args.activeTrip !== null && args.activeTrip.id === args.formTripId) return args.activeTrip;\n", ""]], { by: ["B2b-5", "B2b-8"] }],
   ["B2b-09 フォームの旅行の行：使用中の旅行の行を、旅行が違っても返す（別の旅行の期間で警告を出す）", ECORE, [["if (args.activeTrip !== null && args.activeTrip.id === args.formTripId) return args.activeTrip;", "if (args.activeTrip !== null) return args.activeTrip;"]], { by: ["B2b-5"] }],
-  ["B2b-10 フォームの旅行の行：読んだ経路の旅行の行を使わない（終了した旅行の期間・既定の日が出ない）", ECORE, [["  const row = args.loaded.status === 'ready' ? args.loaded.trip : null;", "  const row = null as { id: number; started_at: string | null; ended_at: string | null } | null;"]], { by: ["B2b-5", "B2b-6"] }],
-  ["B2b-11 フォームの旅行の行：読んだ行の id の確かめを外す（別の旅行の行を使う）", ECORE, [["row !== null && row.id === args.formTripId ?", "row !== null ?"]], { by: ["B2b-5"] }],
+  ["B2b-10 フォームの旅行の行：読んだ経路の旅行の行を使わない（終了した旅行の期間・既定の日が出ない）", ECORE, [["for (const load of [args.loaded, args.also ?? OPENED_TRIP_IDLE]) {", "for (const load of [OPENED_TRIP_IDLE, args.also ?? OPENED_TRIP_IDLE]) {"]], { by: ["B2b-5", "B2b-6"] }],
+  ["B2b-11 フォームの旅行の行：読んだ行の id の確かめを外す（別の旅行の行を使う）", ECORE, [["if (row !== null && row.id === args.formTripId) return", "if (row !== null) return"]], { by: ["B2b-5", "B2b-19"] }],
   ["B2b-12 フォームの旅行の行：開始日と終了日を取り違える", ECORE, [["{ id: row.id, started_at: row.started_at, ended_at: row.ended_at }", "{ id: row.id, started_at: row.ended_at, ended_at: row.started_at }"]], { by: ["B2b-5", "B2b-6"] }],
   ["B2b-13 新しい予定の既定の日：フォームの旅行の開始日を使わない（今日になる）", ECORE, [["initialDate ?? args.formTrip?.started_at?.slice(0, 10) ?? args.today", "initialDate ?? args.today"]], { by: ["B2b-6", "B2b-8", "フォームの初期値：昔の式と"] }],
   ["B2b-14 新しい予定の既定の日：フォームの旅行の終了日を使う", ECORE, [["args.formTrip?.started_at?.slice(0, 10) ?? args.today", "args.formTrip?.ended_at?.slice(0, 10) ?? args.today"]], { by: ["B2b-6", "B2b-8", "フォームの初期値：昔の式と"] }],
@@ -409,8 +412,8 @@ const M = [
   ["B2b-26 地図の導線：使用中の旅行の場所を選ぶ（開いている旅行でなく）", NAVCORE, [["const p = parsePlaceParam(placeId, places, tripId);", "const p = parsePlaceParam(placeId, places, activeTripId);"]], { by: ["B2b-9"] }],
   ["B2b-27 地図の導線：開いている旅行が違っても tripId を足さない（地図が使用中の旅行の場所を探す）", NAVCORE, [["tripId !== activeTripId && tripId !== null", "false"]], { by: ["B2b-9"] }],
   ["B2b-28 地図の導線：使用中の旅行と同じでも tripId を足す（今までの行き先が変わる）", NAVCORE, [["tripId !== activeTripId && tripId !== null", "tripId !== null"]], { by: ["B2b-9"] }],
-  ["B2b-29 地図の導線：tripId を文字にしない", NAVCORE, [["tripId: String(tripId)", "tripId: tripId as unknown as string"]], { by: ["B2b-9"] }],
-  ["B2b-30 地図の導線：使用中の旅行を省いた呼び方の既定を null にする（今までの呼び出しに tripId が付く）", NAVCORE, [["activeTripId: number | null = tripId", "activeTripId: number | null = null"]], { by: ["B2b-9"] }],
+  ["B2b-29 地図の導線：tripId を文字にしない", NAVCORE, [["? { pathname: MAP_PATHNAME, params: { place: p.id, tripId: String(tripId) } }", "? { pathname: MAP_PATHNAME, params: { place: p.id, tripId: tripId as unknown as string } }"]], { by: ["B2b-9"] }],
+  ["B2b-30 地図の導線：使用中の旅行を省いた呼び方の既定を null にする（今までの呼び出しに tripId が付く）", NAVCORE, [["tripId: number | null, activeTripId: number | null = tripId): MapHref | null {", "tripId: number | null, activeTripId: number | null = null): MapHref | null {"]], { by: ["B2b-9"] }],
   ["B2b-31 開く旅行の行（native）：開始日を落とす", CORE, [["return { ...tripNameRowOfDb(r), started_at: tripDateOrNull(r.started_at), ended_at: tripDateOrNull(r.ended_at) };", "return { ...tripNameRowOfDb(r), started_at: null, ended_at: tripDateOrNull(r.ended_at) };"]], { by: ["B2b-18"] }],
   ["B2b-32 開く旅行の行（native）：開始日と終了日を取り違える", CORE, [["started_at: tripDateOrNull(r.started_at), ended_at: tripDateOrNull(r.ended_at) };", "started_at: tripDateOrNull(r.ended_at), ended_at: tripDateOrNull(r.started_at) };"]], { by: ["B2b-18"] }],
   ["B2b-33 開く旅行の行：文字でない日付も通す", CORE, [["  return typeof v === 'string' ? v : null;", "  return (v ?? null) as string | null;"]], { by: ["B0-10", "B2b-18"] }],
@@ -420,10 +423,10 @@ const M = [
   ["B2b-37 予定の画面：保存先を使用中の旅行にする", EEDIT, [["const openedTripId = settledPin.tripId;", "const openedTripId = activeTripId;"]], { by: ["B2b-15", "B2b-17", "誤った書き方を実際の画面（メモ"] }],
   ["B2b-38 予定の画面：旅行の行の読み込みを状態の決めへ渡さない", EEDIT, [["tripId: openedTripId, openedGate: opened.gate, eventId: id ?? null", "tripId: openedTripId, eventId: id ?? null"]], { by: ["B2b-15"] }],
   ["B2b-39 予定の画面：既定の日・タイムゾーンの元の行を、フォームの旅行でなく使用中の旅行の行にする", EEDIT, [["dateParam, formTrip, lastTz:", "dateParam, formTrip: activeTrip, lastTz:"]], { by: ["B2b-15"] }],
-  ["B2b-40 予定の画面：フォームの旅行の行を読んだ行から作らない", EEDIT, [["eventFormTrip({ formTripId: tripId, activeTrip, loaded: openedLoad })", "eventFormTrip({ formTripId: tripId, activeTrip, loaded: { status: 'idle', trip: null } })"]], { by: ["B2b-15"] }],
+  ["B2b-40 予定の画面：フォームの旅行の行を読んだ行から作らない", EEDIT, [["const formTrip = eventFormTrip({ formTripId: tripId, activeTrip, loaded: openedLoad, also: formTripLoad });", "const formTrip = eventFormTrip({ formTripId: tripId, activeTrip, loaded: { status: 'idle', trip: null }, also: formTripLoad });"]], { by: ["B2b-15"] }],
   ["B2b-41 予定の画面：期間の外の警告の元の行を、フォームの旅行でなく使用中の旅行の行にする", EEDIT, [["eventTripRange({ formTripId: tripId, activeTrip: formTrip })", "eventTripRange({ formTripId: tripId, activeTrip })"]], { by: ["B2b-15"] }],
-  ["B2b-42 予定の画面：地図の導線を使用中の旅行の場所にする", EEDIT, [["placeMapHref(draft.placeId, data.places, openedTripId, activeTripId)", "placeMapHref(draft.placeId, data.places, activeTripId)"]], { by: ["B2b-15", "router.push：引数は固定の文字"] }],
-  ["B2b-43 予定の画面：地図の導線に使用中の旅行を渡さない（開いている旅行が違っても tripId が付かない）", EEDIT, [["placeMapHref(draft.placeId, data.places, openedTripId, activeTripId)", "placeMapHref(draft.placeId, data.places, openedTripId, openedTripId)"]], { by: ["B2b-15", "router.push：引数は固定の文字"] }],
+  ["B2b-42 予定の画面：地図の導線を使用中の旅行の場所にする", EEDIT, [["placeMapHref(draft.placeId, data.places, tripId, activeTripId)", "placeMapHref(draft.placeId, data.places, activeTripId)"]], { by: ["B2b-15", "router.push：引数は固定の文字"] }],
+  ["B2b-43 予定の画面：地図の導線に使用中の旅行を渡さない（フォームの旅行が違っても tripId が付かない）", EEDIT, [["placeMapHref(draft.placeId, data.places, tripId, activeTripId)", "placeMapHref(draft.placeId, data.places, tripId, tripId)"]], { by: ["B2b-15", "router.push：引数は固定の文字"] }],
   ["B2b-44 予定の画面：経路の案内を編集にも出す", EEDIT, [["const openedBanner = mode === 'create' ? openedTripBannerMessage(banner) : null;", "const openedBanner = openedTripBannerMessage(banner);"]], { by: ["B2b-15"] }],
   ["B2b-45 予定の画面：他の旅行の案内を経路の案内と二重に出す", EEDIT, [["{otherTrip !== null && openedBanner === null && (", "{otherTrip !== null && ("]], { by: ["B2b-15"] }],
   ["B2b-46 予定の画面：見つからない旅行の案内を別の文にする", EEDIT, [["<Notice tone=\"danger\">{t('proplus.openedTrip.notFound')}</Notice>", "<Notice tone=\"danger\">{t('proplus.openedTrip.other')}</Notice>"]], { by: ["B2b-15"] }],
@@ -779,7 +782,7 @@ const M = [
   // 画面・Web 版・入口・辞書
   ['B6-70 画面：保存ボタンを核の検査に関係なく押せる', S6, [['          disabled={!canSave}\n', '          disabled={false}\n']], { by: ['B6-S1'] }],
   ['B6-71 画面：この記録だけのレートの欄を常に出す', S6, [["{plan.kind === 'perRecord' && (", '{true && (']], { by: ['B6-S1'] }],
-  ['B6-72 画面：実行中（busy）の時も失敗の文を出す', S6, [["    if (outcome.kind === 'busy') return;\n", '']], { by: ['B6-S1'] }],
+  ['B6-72 画面：保存を終えた後の2回目（実行中）にも失敗の文を出す（記録は入っているのに「保存できませんでした」と出る）', S6, [["    if (outcome.kind === 'busy' && savedRef.current) return;\n", '']], { by: ['B6-S1'] }],
   ['B6-73 画面：日付を動かす時に範囲を渡さない（期間の外へ出る）', S6, [['stepRecordDate(date, 1, add.range)', 'stepRecordDate(date, 1, { min: null, max: null })']], { by: ['B6-S1'] }],
   ['B6-74 画面：経路の引数を数に変えて hook へ渡す（形の違う引数が数になる）', S6, [['useTripRecordAdd(params.tripId)', 'useTripRecordAdd(Number(params.tripId))']], { by: ['B6-S1'] }],
   ['B6-75 画面：「追加できません」の文を日本語の直書きにする', S6, [["t('tripRecordAdd.notAllowed')", "'この旅行には追加できません'"]], { by: ['B6-S1', 'B6-S6'] }],
@@ -806,7 +809,7 @@ const M = [
   ['B6-103 画面：保存されなかった時に台帳へ戻すのを空にする（戻したつもりで写真を戻さない）', S6, [['createdFilesRef.current = photoUri !== null ? [photoUri] : [];', 'createdFilesRef.current = [];']], { by: ['B6-S8'] }],
   ['B6-104 画面：台帳へ戻す処理を、実行中の早い return の後ろへ動かす（実行中の時は戻らない）', S6, [
     ['    createdFilesRef.current = photoUri !== null ? [photoUri] : [];\n', ''],
-    ["    if (outcome.kind === 'busy') return;\n", "    if (outcome.kind === 'busy') return;\n    createdFilesRef.current = photoUri !== null ? [photoUri] : [];\n"],
+    ["    if (outcome.kind === 'busy' && savedRef.current) return;\n", "    if (outcome.kind === 'busy' && savedRef.current) return;\n    createdFilesRef.current = photoUri !== null ? [photoUri] : [];\n"],
   ], { by: ['B6-S8'] }],
   ['B6-110 画面：戻る時の確認を出さない（常に素通し）', S6, [['      if (allowLeaveRef.current) return;\n', '      return;\n']], { by: ['B6-S9'] }],
   ['B6-111 画面：何も入力していなくても確認を出す', S6, [['      if (!hasDraft) return;\n', '']], { by: ['B6-S9'] }],
@@ -839,6 +842,38 @@ const M = [
   ['B6-134 画面：画面が出た時に離れた印を戻さない（開発の効果の再実行で立ったままになる。本番では結果が同じ＝文の形だけを見張る）', S6, [['    leftRef.current = false;\n    return () => {\n', '    return () => {\n']], { by: ['B6-S10'] }],
   ['B6-135 画面：離れた後は、断られた・失敗した時の知らせを出さない（黙って記録が入らないままになる）', S6, [['    const key = addOutcomeMessageKey(outcome);\n', '    if (leftRef.current) return;\n    const key = addOutcomeMessageKey(outcome);\n']], { by: ['B6-S10'] }],
   ['B6-136 画面：保存を待った後に、画面の state を触る（離れた後の画面の state）', S6, [['    const outcome = await add.save(input);\n', '    const outcome = await add.save(input);\n    setPhotoOpen(false);\n']], { by: ['B6-S10'] }],
+  // ── H-X25 5-B の通しの独立監査の直し：中-1（終了した旅行の「場所〈買い物マップ〉」への入口）・中-2（予定 ↔ 地図の片道）・小-1（実行中の保存の知らせ）・小（印のコメントの決定） ──
+  // 中-1：旅行の記録の画面の Pro+ の行に「場所」（買い物マップ）を足した（核の表）
+  ['B4-80 核：場所（買い物マップ）の行を落とす（終了した旅行の場所へ入る道が無くなる）', ENTRY, [["  { key: 'map', labelKey: 'proplus.feature.map.title', pathname: '/proplus/map' },\n", '']], { by: ['B4-1', 'B4-3', 'B4-8', 'B4-9'] }],
+  ['B4-81 核：場所の行の行き先を予定の画面にする', ENTRY, [["labelKey: 'proplus.feature.map.title', pathname: '/proplus/map' }", "labelKey: 'proplus.feature.map.title', pathname: '/proplus/schedule' }"]], { by: ['B4-1', 'B4-3', 'B4-9'] }],
+  ['B4-82 核：場所の行の題を予定の題にする', ENTRY, [["key: 'map', labelKey: 'proplus.feature.map.title'", "key: 'map', labelKey: 'proplus.feature.schedule.title'"]], { by: ['B4-1', 'B4-3', 'B4-8'] }],
+  ['B4-83 核：場所の行を予定の前へ入れ替える', ENTRY, [[
+    "  { key: 'schedule', labelKey: 'proplus.feature.schedule.title', pathname: '/proplus/schedule' },\n  { key: 'map', labelKey: 'proplus.feature.map.title', pathname: '/proplus/map' },\n",
+    "  { key: 'map', labelKey: 'proplus.feature.map.title', pathname: '/proplus/map' },\n  { key: 'schedule', labelKey: 'proplus.feature.schedule.title', pathname: '/proplus/schedule' },\n",
+  ]], { by: ['B4-1', 'B4-3'] }],
+  // 中-2(a)：予定の編集。既存の予定を { id } だけで開いた時、地図の導線・期間の外の警告は予定自身の旅行（フォームの旅行）から
+  ['B2b-70 予定の画面：地図の導線の旅行を固定した旅行（経路の旅行・無ければ使用中の旅行）へ戻す（終了した旅行の既存の予定で「地図で開く」が出ない）', EEDIT, [["placeMapHref(draft.placeId, data.places, tripId, activeTripId)", "placeMapHref(draft.placeId, data.places, openedTripId, activeTripId)"]], { by: ['B2b-15', 'router.push：引数は固定の文字'] }],
+  ['B2b-71 予定の画面：フォームの旅行の行を読み直さない（終了した旅行の既存の予定で、期間の外の警告が出ない）', EEDIT, [["useOpenedTrip(eventFormTripRoute({ formTripId: tripId, activeTrip, loaded: openedLoad }))", "useOpenedTrip({ kind: 'none' })"]], { by: ['B2b-15'] }],
+  ['B2b-72 予定の画面：読み直した旅行の行を、フォームの旅行の行へ入れない', EEDIT, [["loaded: openedLoad, also: formTripLoad });", "loaded: openedLoad });"]], { by: ['B2b-15'] }],
+  ['B2b-73 フォームの旅行の行：予定自身の旅行を読んだ行（also）を見ない', ECORE, [["for (const load of [args.loaded, args.also ?? OPENED_TRIP_IDLE]) {", "for (const load of [args.loaded]) {"]], { by: ['B2b-19', 'B2b-20'] }],
+  ['B2b-74 フォームの旅行の行を読む経路：いつも読まない（none）', ECORE, [["  return eventFormTrip(args) !== null ? ROUTE_TRIP_NONE : { kind: 'id', id: args.formTripId };", '  return ROUTE_TRIP_NONE;']], { by: ['B2b-19', 'B2b-20'] }],
+  ['B2b-75 フォームの旅行の行を読む経路：いつも読む（行が揃っていても読み直す）', ECORE, [["  return eventFormTrip(args) !== null ? ROUTE_TRIP_NONE : { kind: 'id', id: args.formTripId };", "  return { kind: 'id', id: args.formTripId };"]], { by: ['B2b-19', 'B2b-21'] }],
+  ['B2b-76 フォームの旅行の行を読む経路：使用中の旅行の行を見ない（使用中の旅行の予定でも読み直す）', ECORE, [["  return eventFormTrip(args) !== null ? ROUTE_TRIP_NONE", "  return eventFormTrip({ formTripId: args.formTripId, activeTrip: null, loaded: args.loaded }) !== null ? ROUTE_TRIP_NONE"]], { by: ['B2b-19', 'B2b-21'] }],
+  // 中-2(b)：場所の編集の「この場所の予定」。場所自身の旅行で数え、使用中と違う時は行き先へ tripId を足す
+  ['B2b-77 この場所の予定：場所の旅行を使わず使用中の旅行で数える', NAVCORE, [["  const tripId = args.placeTripId ?? args.activeTripId;", "  const tripId = args.activeTripId;"]], { by: ['B2b-22'] }],
+  ['B2b-78 この場所の予定：旅行を持たない場所（null）を空にする（今まで通り使用中の旅行で数えない）', NAVCORE, [["  const tripId = args.placeTripId ?? args.activeTripId;", "  const tripId = args.placeTripId === undefined ? args.activeTripId : args.placeTripId;"]], { by: ['B2b-22'] }],
+  ['B2b-79 予定の画面への行き先：使用中と同じ旅行でも tripId を足す（経路の無い利用の値が変わる）', NAVCORE, [["  if (tripId !== null && tripId !== activeTripId) return { pathname: SCHEDULE_PATHNAME,", "  if (tripId !== null) return { pathname: SCHEDULE_PATHNAME,"]], { by: ['B2b-22', 'B2b-23'] }],
+  ['B2b-80 予定の画面への行き先：使用中と違う旅行でも tripId を足さない（終了した旅行の予定が片道になる）', NAVCORE, [["  if (tripId !== null && tripId !== activeTripId) return { pathname: SCHEDULE_PATHNAME,", "  if (tripId === undefined) return { pathname: SCHEDULE_PATHNAME,"]], { by: ['B2b-22', 'B2b-23'] }],
+  ['B2b-81 予定の画面への行き先：tripId を文字にしない', NAVCORE, [["event: e.id, tripId: String(tripId) } };", "event: e.id, tripId: tripId as unknown as string } };"]], { by: ['B2b-22', 'B2b-23'] }],
+  ['B2b-82 この場所の予定：行き先へ使用中の旅行を渡さない（場所の旅行の行き先にも tripId が付かない）', NAVCORE, [["href: scheduleHref(e, tripId, args.activeTripId),", "href: scheduleHref(e, tripId),"]], { by: ['B2b-22'] }],
+  ['B2b-83 場所の画面：「この場所の予定」へ場所の旅行を渡さない', PEDIT, [[" placeTripId: tripId,", ""]], { by: ['B2b-16', '場所の画面：「この場所の予定」'] }],
+  ['B2b-84 場所の画面：「この場所の予定」の旅行を使用中の旅行にする', PEDIT, [["placeTripId: tripId,", "placeTripId: activeTripId,"]], { by: ['B2b-16', '場所の画面：「この場所の予定」'] }],
+  // 小-1：実行中（busy）の知らせ。小（コメント）：印の決定
+  ['B6-140 核：実行中（busy）の知らせを消す（次の保存が無言で効かない）', C6, [["  if (outcome.kind === 'busy') return 'tripRecordAdd.blocked.busy';\n", '']], { by: ['B6-9', 'B6-H3'] }],
+  ['B6-141 画面：実行中を黙って返す（保存が返らないまま離れた後、次の保存が無言で効かない）', S6, [["if (outcome.kind === 'busy' && savedRef.current) return;", "if (outcome.kind === 'busy') return;"]], { by: ['B6-S1', 'B6-S8', 'B6-S10'] }],
+  ['B6-142 画面：実行中でも知らせない判定を、保存を終えたかでなく離れたかにする', S6, [["if (outcome.kind === 'busy' && savedRef.current) return;", "if (outcome.kind === 'busy' && leftRef.current) return;"]], { by: ['B6-S1', 'B6-S8', 'B6-S10'] }],
+  ['B6-143 辞書：ドイツ語から実行中の文のキーを外す', 'src/i18n/dict/de.ts', [["  'tripRecordAdd.blocked.busy':", "  'tripRecordAdd.blocked.busyX':"]], { by: ['B6-9', 'B6-S2'], dict: true }],
+  ['B6-144 印のコメント：決定の文を「親の判断待ち」へ戻す', M6, [[" * 決定（親の判断。H-X25 5-B の通しの独立監査で確定）：", " * 親の判断待ち："]], { by: ['B6-S5'] }],
 ];
 
 /** `by` の id（5-B の試験は題の先頭に `B0-4`・`B1-S2` のような id を付けた）か、既存の試験の題の先頭の文字列か。5-B の id は、後ろが空白か「：」の時だけ一致（`B0-1` が `B0-15` に当たらない） */

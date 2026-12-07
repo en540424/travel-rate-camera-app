@@ -929,6 +929,7 @@ export const it: Record<MessageKey, DictValue> = {
   'tripRecordAdd.blocked.readOnly': 'Questo viaggio è terminato, quindi la versione gratuita non permette di aggiungere registrazioni.',
   'tripRecordAdd.blocked.unreadable': 'Non è stato possibile verificare lo stato del viaggio, quindi non è stato salvato nulla. Riprova.',
   'tripRecordAdd.blocked.missing': 'Viaggio non trovato o non leggibile. Non è stato salvato nulla.',
+  'tripRecordAdd.blocked.busy': 'Un altro salvataggio non è ancora terminato, quindi non è stato salvato nulla. Attendi un momento e riprova.',
   'tripRecordAdd.intro': 'Aggiungi a mano una registrazione a un viaggio terminato. Il viaggio resta terminato e il viaggio in uso non cambia.',
   'tripRecordAdd.date.label': 'Data della registrazione',
   'tripRecordAdd.date.note': 'Puoi scegliere un giorno compreso nelle date del viaggio. L’ora sarà quella del salvataggio.',

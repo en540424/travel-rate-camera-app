@@ -6,7 +6,7 @@
  *   B6-S2 旅行・使用中の旅行・為替・設定を書かない・使わない：画面・Web 版・hook・核・印のどれも `useTrips`・`use-fx*`・`fx-actions-core`・`setTripAutoRate`・`confirmTripAutoRate`・`editTrip`・`setActiveTrip`・`restoreTrip`・`UPDATE trips`・`manual_rate` を持たない。import は許可の一覧だけ
  *   B6-S3 `saveHistoryEntryToTrip` を呼ぶのは hook の1か所だけ（呼び出しも参照も）
  *   B6-S4 保存の直列化の印：モジュールに1つ（`history-save-mark.ts`）・hook が流れへ渡す印はそれ。書き込み後の再読み込みは握る（`reloadQuietly`）
- *   B6-S5 範囲の限界（親の判断待ち）：`addEntry` の印（`use-history.ts` の `savingRef`）とは別の物。共有には保護領域（W-07 ①）の変更が要る
+ *   B6-S5 範囲の限界（親の決定）：`addEntry` の印（`use-history.ts` の `savingRef`）とは共有しない。別の物のまま（Pro は件数の上限が無い・新しい入口は終了した旅行だけ・無料版は使えない）。D1 が「無料版も可」になったら共有を必須にする
  *   B6-S6 経路・Web 版・辞書：Stack に登録・Web 版は案内だけ（本体と同じ名前の非 Web 版がある）・画面の文はすべて辞書のキー（日本語の直書きなし）・13言語
  *   B6-S8 保存の途中で画面を閉じても、保存される記録の写真を消さない（保存を待つ前に台帳から外し、保存されなかった時だけ戻す）
  *   B6-S9 入力したまま戻る時の確認（item-edit に倣う。保存できた後・何も入力していない時は出さず、保存の途中は確認なしで素通し＝戻るを止めない）
@@ -81,7 +81,9 @@ test('B6-S1 画面：経路の引数 tripId を生のまま hook へ渡す・門
   }
   // 閉じるのは保存できた時だけ。断られた・失敗した時は文を出して画面に残る（理由の文は核が選ぶ）
   assert.match(SCREEN, /if \(outcome\.kind === 'saved'\) \{[\s\S]*?savedRef\.current = true;[\s\S]*?router\.back\(\)[\s\S]*?return;\s*\}/);
-  assert.match(SCREEN, /if \(outcome\.kind === 'busy'\) return;/);
+  // 実行中（busy）：別の保存が終わっていないなら知らせる（通しの独立監査 小-1：旧い期待は黙って return）。この画面が保存を終えた後の2回目（閉じるまでの連打）だけ、記録が入っているので知らせない
+  assert.match(SCREEN, /if \(outcome\.kind === 'busy' && savedRef\.current\) return;/);
+  assert.equal(/if \(outcome\.kind === 'busy'\) return;/.test(SCREEN), false, '実行中を黙って返さない');
   assert.match(SCREEN, /const key = addOutcomeMessageKey\(outcome\);/);
   assert.match(SCREEN, /Alert\.alert\(t\(ADD_FAILED_TITLE_KEY\), key !== null \? t\(key\) : t\('converter\.alert\.saveFailed\.body'\), \[\{ text: t\('common\.ok'\) \}\]\);/);
   assert.equal(count(SCREEN, /\brouter\.back\(\)/g), 2, '戻るボタン（見つからない）と保存できた時だけ');
@@ -192,7 +194,7 @@ test('B6-S4 保存の直列化の印はモジュールに1つ・hook が流れ�
   assert.match(HOOK, /\{ id: trip\.id, target_currency: trip\.target_currency \}/);
 });
 
-test('B6-S5 範囲の限界：`addEntry` の印（`use-history.ts` の `savingRef`）とは別の物。共有には保護領域（W-07 ①）の変更が要る', () => {
+test('B6-S5 範囲の限界（親の決定）：`addEntry` の印（`use-history.ts` の `savingRef`）とは共有しない。別の物のまま。D1 が「無料版も可」になったら共有を必須にする（保護領域 W-07 ① の変更が要る）', () => {
   const hist = stripComments(readRepo('src/hooks/use-history.ts'));
   // 今のまま：hook ごとの `useRef(false)` が1つ・新しい印を使わない・新しい入口を呼ばない
   assert.equal(count(hist, /\bconst savingRef = useRef\(false\);/g), 1);
@@ -200,7 +202,14 @@ test('B6-S5 範囲の限界：`addEntry` の印（`use-history.ts` の `savingRe
   assert.equal(hist.includes('saveHistoryEntryToTrip'), false);
   // 新しい入口は `addEntry` の保存の流れ（`saveHistoryEntry`）を呼ばない
   assert.equal(HOOK.includes('saveHistoryEntry('), false);
-  // 印の持ち主を1つにするなら、この試験と `use-history-hook-w07.test.mjs` の ① を一緒に変える（親の判断）。ここは今の分け方を固定する
+  // 決定（親）：共有しない。Pro は件数の上限が無く交互に入っても結果は同じ・新しい入口は終了した旅行だけで使用中の旅行の `addEntry` と同じ旅行で重ならない・無料版は D1 で使えない。
+  // D1 が「無料版も可」になったら、印の持ち主を1つにする（この試験と `use-history-hook-w07.test.mjs` の ① を一緒に変える）。ここは今の分け方を固定する
+  const mark = stripComments(readRepo(MARK_PATH));
+  assert.equal(count(mark, /export const HISTORY_SAVE_MARK: \{ current: boolean \} = \{ current: false \};/g), 1, '印はモジュールに1つ');
+  const markRaw = readRepo(MARK_PATH);
+  assert.equal(markRaw.includes('親の判断待ち'), false, '「親の判断待ち」は決定に直した');
+  assert.match(markRaw, /共有しない/);
+  assert.match(markRaw, /D1 が「無料版も可」に変わったら、共有を必須にする/);
 });
 
 // ─── 経路・Web 版・辞書 ──────────────────────────────────────────────────────────
@@ -224,7 +233,7 @@ test('B6-S6 経路（Stack）・Web 版（案内だけ）・辞書（画面の�
   }
   // 核・hook が返す文のキーも辞書にある（13言語すべて）
   for (const key of [
-    'tripRecordAdd.notAllowed', 'tripRecordAdd.blocked.readOnly', 'tripRecordAdd.blocked.unreadable', 'tripRecordAdd.blocked.missing', 'tripRecordAdd.intro', 'tripRecordAdd.date.label',
+    'tripRecordAdd.notAllowed', 'tripRecordAdd.blocked.readOnly', 'tripRecordAdd.blocked.unreadable', 'tripRecordAdd.blocked.missing', 'tripRecordAdd.blocked.busy', 'tripRecordAdd.intro', 'tripRecordAdd.date.label',
     'tripRecordAdd.date.note', 'tripRecordAdd.date.prev', 'tripRecordAdd.date.next', 'tripRecordAdd.rate.label', 'tripRecordAdd.rate.hint.last', 'tripRecordAdd.rate.hint.none', 'tripRecordAdd.web.unsupported',
   ]) {
     for (const [lang, dict] of Object.entries(DICTIONARIES)) assert.equal(typeof dict[key] === 'string' && dict[key].length > 0, true, `${lang}: ${key}`);
@@ -280,7 +289,7 @@ test('B6-S8 保存の途中で画面を閉じても、保存される記録の�
   const idxOf = (pred) => body.findIndex((s) => pred(t(s)));
   const awaitIdx = idxOf((x) => x === 'const outcome = await add.save(input);');
   const savedIdx = idxOf((x) => x.startsWith("if (outcome.kind === 'saved') {"));
-  const busyIdx = idxOf((x) => x === "if (outcome.kind === 'busy') return;");
+  const busyIdx = idxOf((x) => x === "if (outcome.kind === 'busy' && savedRef.current) return;");
   const dropIdx = idxOf((x) => x === 'createdFilesRef.current = [];');
   const backIdx = idxOf((x) => x === 'createdFilesRef.current = photoUri !== null ? [photoUri] : [];');
   for (const [name, i] of Object.entries({ awaitIdx, savedIdx, busyIdx, dropIdx, backIdx })) assert.ok(i >= 0, `${name} が見つかる`);
@@ -390,7 +399,7 @@ test('B6-S10 保存の途中に画面から離れた後：保存が終わって�
   const backIdx = body.findIndex((s) => t(s) === 'createdFilesRef.current = photoUri !== null ? [photoUri] : [];');
   assert.ok(backIdx >= 0);
   assert.equal(t(body[backIdx + 1]), 'if (leftRef.current && !savedRef.current) void removeCreatedFiles();');
-  assert.equal(t(body[backIdx + 2]), "if (outcome.kind === 'busy') return;");
+  assert.equal(t(body[backIdx + 2]), "if (outcome.kind === 'busy' && savedRef.current) return;");
   const alertStmt = body.find((s) => t(s).startsWith('Alert.alert('));
   assert.ok(alertStmt, '断られた・失敗した時の知らせは handleSave の直下（離れた印で囲まない）');
   assert.ok(body.indexOf(alertStmt) > backIdx + 2);

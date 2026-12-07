@@ -928,6 +928,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'tripRecordAdd.blocked.readOnly': 'Chuyến đi này đã kết thúc nên bản miễn phí không thể thêm bản ghi.',
   'tripRecordAdd.blocked.unreadable': 'Không kiểm tra được trạng thái chuyến đi nên chưa lưu. Hãy thử lại.',
   'tripRecordAdd.blocked.missing': 'Không tìm thấy chuyến đi hoặc không đọc được. Chưa lưu gì cả.',
+  'tripRecordAdd.blocked.busy': 'Một lần lưu khác chưa xong nên chưa lưu. Hãy chờ một chút rồi thử lại.',
   'tripRecordAdd.intro': 'Thêm bản ghi thủ công vào chuyến đi đã kết thúc. Chuyến đi vẫn ở trạng thái đã kết thúc và chuyến đi đang dùng không thay đổi.',
   'tripRecordAdd.date.label': 'Ngày của bản ghi',
   'tripRecordAdd.date.note': 'Bạn có thể chọn một ngày trong thời gian của chuyến đi. Giờ sẽ là giờ lúc bạn lưu.',
