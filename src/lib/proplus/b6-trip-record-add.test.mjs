@@ -9,7 +9,8 @@
  *   B6-S5 範囲の限界（親の判断待ち）：`addEntry` の印（`use-history.ts` の `savingRef`）とは別の物。共有には保護領域（W-07 ①）の変更が要る
  *   B6-S6 経路・Web 版・辞書：Stack に登録・Web 版は案内だけ（本体と同じ名前の非 Web 版がある）・画面の文はすべて辞書のキー（日本語の直書きなし）・13言語
  *   B6-S8 保存の途中で画面を閉じても、保存される記録の写真を消さない（保存を待つ前に台帳から外し、保存されなかった時だけ戻す）
- *   B6-S9 入力したまま戻る時の確認（item-edit に倣う。保存できた後・何も入力していない時は出さず、保存の途中は戻らせない）
+ *   B6-S9 入力したまま戻る時の確認（item-edit に倣う。保存できた後・何も入力していない時は出さず、保存の途中は確認なしで素通し＝戻るを止めない）
+ *   B6-S10 保存の途中に画面から離れた後：保存が終わっても戻らない（離れた印 `leftRef`。離れるのを許した時にも立てる）・保存されなかった下書きの写真はその場で消す・断られた時の知らせは出す
  *   B6-S7 旅行の記録の画面：「記録を追加」は核の `entry.canAddRecord` が真の時だけ・行き先は核の定数と旅行の id（`tripId`）・フッターの外
  */
 import assert from 'node:assert/strict';
@@ -304,7 +305,7 @@ test('B6-S8 保存の途中で画面を閉じても、保存される記録の�
   assert.equal(count(SCREEN, /if \(add\.saving\) return;/g), 3, 'pickPhoto・takePhoto・deletePhoto は保存の途中は何もしない');
 });
 
-test('B6-S9 入力したまま戻る時の確認：item-edit に倣う。保存できた後・何も入力していない時は出さず、保存の途中は戻らせない。文は既存の itemEdit.alert.discard.*', () => {
+test('B6-S9 入力したまま戻る時の確認：item-edit に倣う。保存できた後・何も入力していない時は出さず、保存の途中は確認なしで素通し（戻るを止めない）。文は既存の itemEdit.alert.discard.*', () => {
   assert.match(SCREEN, /import \{ router, useLocalSearchParams, useNavigation \} from 'expo-router';/);
   assert.equal(count(SCREEN, /const navigation = useNavigation\(\);/g), 1);
   assert.equal(count(SCREEN, /const allowLeaveRef = useRef\(false\);/g), 1);
@@ -316,7 +317,7 @@ test('B6-S9 入力したまま戻る時の確認：item-edit に倣う。保存�
   assert.match(SCREEN, /const \[initialRateText\] = useState\(\(\) =>/);
   assert.match(SCREEN, /const \[rateText, setRateText\] = useState\(initialRateText\);/);
   assert.match(SCREEN, /const \[date, setDate\] = useState\(initialDate\);/);
-  // 聞き手の本体：順番が大事（保存できた後 → 保存の途中 → 入力なし → 確認）
+  // 聞き手の本体：順番が大事（保存できた後 → 保存の途中〈素通し〉→ 入力なし → 確認）
   const tree = sf(SCREEN, "trip-record-add.tsx");
   const calls = [];
   const visit = (n) => { if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.getText(tree) === 'navigation.addListener') calls.push(n); ts.forEachChild(n, visit); };
@@ -327,7 +328,7 @@ test('B6-S9 入力したまま戻る時の確認：item-edit に倣う。保存�
   const stmts = handler.body.statements.map((s) => norm(s.getText(tree)));
   assert.deepEqual(stmts.slice(0, 5), [
     'if (allowLeaveRef.current) return;',
-    'if (add.saving) { e.preventDefault(); return; }',
+    'if (add.saving) { leftRef.current = true; return; }',
     'if (!hasDraft) return;',
     'e.preventDefault();',
     stmts[4],
@@ -335,11 +336,13 @@ test('B6-S9 入力したまま戻る時の確認：item-edit に倣う。保存�
   assert.equal(stmts.length, 5);
   assert.equal(
     stmts[4],
-    "Alert.alert(t('itemEdit.alert.discard.title'), t('itemEdit.alert.discard.body'), [ { text: t('itemEdit.alert.discard.keep'), style: 'cancel' }, { text: t('itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => { allowLeaveRef.current = true; navigation.dispatch(e.data.action); }, }, ]);",
+    "Alert.alert(t('itemEdit.alert.discard.title'), t('itemEdit.alert.discard.body'), [ { text: t('itemEdit.alert.discard.keep'), style: 'cancel' }, { text: t('itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => { allowLeaveRef.current = true; leftRef.current = true; navigation.dispatch(e.data.action); }, }, ]);",
   );
+  // 止めるのは確認を出す1か所だけ（保存の途中は止めない：保存の呼び出しが返らなくても画面から出られる）
+  assert.equal(count(SCREEN, /\be\.preventDefault\(\)/g), 1);
   assert.match(SCREEN, /\}, \[navigation, hasDraft, add\.saving, t\]\);/);
-  // 保存できた時は、離れる前に確認を止める（確認が出ないまま戻る）
-  assert.match(SCREEN, /savedRef\.current = true;\s*allowLeaveRef\.current = true;\s*if \(router\.canGoBack\(\)\) router\.back\(\);/);
+  // 保存できた時は、離れる前に確認を止める（確認が出ないまま戻る）。離れていた時は戻らない（B6-S10）
+  assert.match(SCREEN, /savedRef\.current = true;\s*allowLeaveRef\.current = true;\s*if \(leftRef\.current\) return;\s*if \(router\.canGoBack\(\)\) router\.back\(\);/);
   assert.equal(count(SCREEN, /allowLeaveRef\.current = true;/g), 2, '保存できた時と「破棄して移動」の時だけ');
   // スワイプバック：入力がある間・保存の途中は無効（item-edit と同じ）
   assert.match(SCREEN, /navigation\.setOptions\(\{ gestureEnabled: !\(hasDraft \|\| add\.saving\) \}\);/);
@@ -349,4 +352,51 @@ test('B6-S9 入力したまま戻る時の確認：item-edit に倣う。保存�
   for (const key of ['itemEdit.alert.discard.title', 'itemEdit.alert.discard.body', 'itemEdit.alert.discard.keep', 'itemEdit.alert.discard.confirm']) {
     for (const [lang, dict] of Object.entries(DICTIONARIES)) assert.equal(typeof dict[key] === 'string' && dict[key].length > 0, true, `${lang}: ${key}`);
   }
+});
+
+test('B6-S10 保存の途中に画面から離れた後：保存が終わっても戻らない（router.back・replace）・保存されなかった下書きの写真はその場で消す・断られた時の知らせは出す・保存の後に画面の state を触らない', () => {
+  // 離れた印：1つ。画面が出た時に戻し、閉じる時に立てる（開発の効果の再実行で立ったままにしない）。立てる所はこの3か所だけ（聞き手の素通し・「破棄して移動」・閉じる時）
+  assert.equal(count(SCREEN, /const leftRef = useRef\(false\);/g), 1);
+  assert.match(SCREEN, /useEffect\(\(\) => \{\s*leftRef\.current = false;\s*return \(\) => \{\s*leftRef\.current = true;\s*\};\s*\}, \[\]\);/);
+  assert.equal(count(SCREEN, /\bleftRef\.current = true;/g), 3);
+  assert.equal(count(SCREEN, /\bleftRef\.current = false;/g), 1);
+  // 画面の戻り（router.back・replace）と、断られた後の写真の後片付けは handleSave の中だけで、離れた印を見る
+  const { node } = handleSaveNode();
+  const text = node.getText();
+  const tree = ts.createSourceFile('h.tsx', text, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
+  const body = tree.statements[0].body.statements;
+  const t = (s) => norm(s.getText(tree));
+  assert.equal(count(text, /\bleftRef\b/g), 2, '離れた印を見るのは2か所だけ（保存できた分岐の戻る前・保存されなかった時の後片付け）');
+  // 保存できた分岐：印を立てた後・離れた印を見て止まる・その後で初めて戻る
+  const saved = body.find((s) => t(s).startsWith("if (outcome.kind === 'saved') {"));
+  assert.ok(saved, '保存できた分岐が見つかる');
+  assert.deepEqual(
+    saved.thenStatement.statements.map((s) => norm(s.getText(tree))),
+    [
+      'savedRef.current = true;',
+      'allowLeaveRef.current = true;',
+      'if (leftRef.current) return;',
+      "if (router.canGoBack()) router.back(); else router.replace({ pathname: '/trip-records', params: { id: String(trip.id) } });",
+      'return;',
+    ],
+  );
+  // 戻る・置き換えの呼び出しは、離れた印の確かめより後ろにしか無い（二重に戻らない）
+  const guardPos = text.indexOf('if (leftRef.current) return;');
+  assert.ok(guardPos >= 0);
+  const routerCalls = [...text.matchAll(/\brouter\.(\w+)\(/g)];
+  assert.deepEqual(routerCalls.map((m) => m[1]), ['canGoBack', 'back', 'replace'], 'handleSave の router の使い方はこの3つだけ');
+  for (const m of routerCalls) assert.ok(m.index > guardPos, `router.${m[1]} は離れた印の確かめより後ろ`);
+  // 保存されなかった時：台帳へ戻す → 離れていたら（前に保存できていなければ）その場で消す → 実行中なら知らせない → 断り・失敗は離れていても知らせる
+  const backIdx = body.findIndex((s) => t(s) === 'createdFilesRef.current = photoUri !== null ? [photoUri] : [];');
+  assert.ok(backIdx >= 0);
+  assert.equal(t(body[backIdx + 1]), 'if (leftRef.current && !savedRef.current) void removeCreatedFiles();');
+  assert.equal(t(body[backIdx + 2]), "if (outcome.kind === 'busy') return;");
+  const alertStmt = body.find((s) => t(s).startsWith('Alert.alert('));
+  assert.ok(alertStmt, '断られた・失敗した時の知らせは handleSave の直下（離れた印で囲まない）');
+  assert.ok(body.indexOf(alertStmt) > backIdx + 2);
+  // 保存を待った後に、この画面の state を触らない（hook の setSaving・再読み込みの setResult は、閉じた画面の後でも React 19 では何も起きない）
+  assert.equal(count(text, /\bawait\b/g), 1, 'handleSave の await は保存の1つだけ');
+  assert.equal(/\bset[A-Z]\w*\(/.test(text), false, 'handleSave は画面の state を直接変えない');
+  // 聞き手の素通しの枝は、離れた印を立てて何もしない（確認も出さない・止めない）
+  assert.match(SCREEN, /if \(add\.saving\) \{\s*leftRef\.current = true;\s*return;\s*\}/);
 });

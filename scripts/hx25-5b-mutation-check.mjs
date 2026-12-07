@@ -1,20 +1,25 @@
 /**
- * H-X25 5-B（B0 開いている旅行の核・B1 メモの一覧と追加の画面・B2a リマインダー・リスト・添付・B2b 予定・場所の編集・B3a リマインダー・添付・リストの一覧とリストを写す画面・B3b 予定・地図・B4 旅行の記録の画面の入口）の変異検査：5-B で足した規則を1か所ずつ壊し、5-B の試験が落ちる（＝その規則を見張っている）ことを確かめる。
+ * H-X25 5-B の変異検査（単位 B0〜B4 と B6。B0 開いている旅行の核・B1 メモの一覧と追加の画面・B2a リマインダー・リスト・添付・B2b 予定・場所の編集・B3a リマインダー・添付・リストの一覧とリストを写す画面・B3b 予定・地図・B4 旅行の記録の画面の入口・B6 記録の追加の画面）：5-B で足した規則を1か所ずつ壊し、5-B の試験が落ちる（＝その規則を見張っている）ことを確かめる。
+ * **B5（旅行を明示して保存する流れ `saveHistoryEntryToTrip` と `insertHistory` の `entryDate`）の変異は別の道具 `scripts/hx25-5b-save-mutation-check.mjs`**（試験も別：`history-save-flow-hx25*.test.mjs`）が受け持つ。この道具に `B5-` の番号は無い。
  * 形は `scripts/hx18-mutation-check.mjs` と同じ（`applyEdits`・`--check`・番号の指定。**共通の走らせ方は写した物で、他の道具は呼ばない**）。
  *   node scripts/hx25-5b-mutation-check.mjs            全部
- *   node scripts/hx25-5b-mutation-check.mjs 3 12       番号を指定
+ *   node scripts/hx25-5b-mutation-check.mjs 3 12       番号を指定（**番号＝この表 `M` の並びの位置〈1 から〉**。見出しの `B6-113` ではない。置き換えた物は位置が変わらず、新しい物は末尾〈B6 の最後〉に足す）
  *   node scripts/hx25-5b-mutation-check.mjs --check    from が各ちょうど1回あるか・`by` が指す試験の id が試験にあるか・**変異を入れた後も構文として通るか**（下）を確かめる（試験は走らせない・ファイルを書き換えない）
  *   node scripts/hx25-5b-mutation-check.mjs --self-test  構文の確かめ自体の確認（良い例は通り・壊れた例は止まる）だけ行う（試験は走らせない・ファイルを書き換えない）
  *
+ * - **件数と番号の規則**（合計 584 件）：B0 62・B1 63・B2a 66・B2b 66・B3a 78・B3b 84・B4 64・B6 101。見出しの先頭は `B0-`・`B1-`・`B2a-`・`B2b-`・`B3a-`・`B3b-`・`B4-`・`B6-` のどれかと数字（`--check` が、この形と番号の重なりを見張る）。
+ *   B6 の番号の組：01〜65 核・hook・印、70〜83 画面・Web 版・入口・辞書、**90〜96 は B4 の検品で足した静的な規則 `identifierWrites`（`new Foo(h)`・タグ付きテンプレートの枝）の変異で、止める試験は B4 の `B4-S4`**（番号の頭だけ B6）、
+ *   100〜104 保存の途中で閉じた時の写真（`B6-S8`）、110〜119 入力したまま戻る時の確認（`B6-S9`。113 は、保存の途中の素通しを「戻るを止める」へ戻す向き）、120〜126 `hasAddDraft` の核（`B6-12`）、127〜136 保存の途中に離れた後（`B6-S9`・`B6-S10`）。
  * - 元のバイト列（改行も）を保存し、1か所ずつ書き換えて、対象の試験だけを走らせ、必ず元に戻す（異常終了でも戻す）。CRLF のファイルは LF にして入れ替え、書き戻す時に CRLF へ戻す。
  * - `from` は、その文字列がファイルに**ちょうど1回**ある時だけ使う（0回・2回以上なら検査の失敗）。
- * - 各変異の第4要素 `by` は、**止めるはずの試験の題の先頭**（`B0-4`・`B1-3`・`B1-S2` など、5-B の試験は題の先頭に id を付けた。既存の試験は題の先頭の文字列）。
+ * - 各変異の第4要素 `by` は、**止めるはずの試験の題の先頭**（`B0-1`・`B1-3`・`B1-S2`・`B6-H2`・`B6-S10` など、5-B の試験は題の先頭に id を付けた〈`S`＝静的な規則・`H`＝hook・`E`＝通しの試験。数字だけは核の表〉。既存の試験は題の先頭の文字列）。
  *   `stopped`＝`by` の試験が落ちた／`OTHER`＝別の試験で止まった（`by` の試験は1つも落ちていない）／`ESCAPED`＝どの試験も落ちなかった（試験の穴）。
  * - **構文の確かめ**：変異を入れた `.ts`・`.tsx`・`.mjs` を repo の `typescript`（`transpileModule`）で読み、構文が壊れていたら**「止まった」でなく `ERROR`（不合格）**に数える（構文の壊れで試験が落ちても、
  *   その変異が見張られた証拠にならない）。`ERROR` の変異は試験を走らせない。元のファイルが構文として通らない時も不合格。`--check` でも全変異の変異後の構文を確かめる。
  * - 範囲：tsc・lint は流さない（**型は確かめない**。変異は「その行・規則だけを壊す」書き方で、型が合わない物がある。試験は文字列と実行で見る）。画面を描く試験は
  *   この repo に無い（react-native を `node --test` で描けない）ので、画面の中の描画の分岐（例：`tripNotFound` の枝を `noTrip` の後ろへ回す）は静的な形の検査でしか止められず、変異に入れていない。
- * - **等価で入れなかった物**：①`Number.isSafeInteger(id)` を外す：桁数を `\d{0,9}`（最大 9999999999＜2^53）で切っているので、外しても結果が同じ（防御の二重化）。
+ *   **B6 の画面（`trip-record-add.tsx`）の変異は、文の並び（構文木・正規表現）を見る静的な試験 `B6-S1`〜`B6-S10` が止める**。保存の途中に離れた後の実際の動き（実機の Router の閉じるアニメーション・写真の file が消える事・離れた後の知らせ）は動かして確かめていない（実機で人が見る：`TEST_CHECKLIST.md` #163〜#168）。
+ * - **等価で入れなかった物**（B0〜B4。**B6 は、等価として外した物は無い**。B6 の commit に等価の記述は無く、B6 の見直しでも見つからなかった）：①`Number.isSafeInteger(id)` を外す：桁数を `\d{0,9}`（最大 9999999999＜2^53）で切っているので、外しても結果が同じ（防御の二重化）。
  *   ②`const trip = loaded.status === 'ready' ? loaded.trip : null;` の `loaded.trip` への置き換え：`failed` の `trip` は常に null で結果が同じ。
  *   ③（B3b）地図の `const shownTripId = screen.kind === 'ready' ? screen.tripId : null;` を `listTripId` にする：旅行が出ていない間（loading・tripNotFound）は早い return で描かず、場所の一覧（`places`）は `screen.kind === 'ready'` で別に空にしているので、見える結果が同じ（防御の二重化。`places` 側を外す変異は B3b-39 で見る）。
  *   ④（B3b）〈取り消し：B4 の検品で等価でないと分かった。変異 B3b-72 に戻し、`const zz = routeAddParams(ROUTE_X, {…}); console.log(zz);` の悪い例を B3b-S3 に足した〉
@@ -24,8 +29,11 @@
  *   ⑧（B4）`identifierWrites` の `for` の変数が宣言でない時だけ見る確かめ（`!ts.isVariableDeclarationList(n.initializer)`）を外す：宣言の `for (const h of …)` の初期化は宣言のリストで、`hits` が false を返すので結果が同じ（反転する変異は B4-61）。
  *   ⑨（B4）`identifierWrites` が見ない物（範囲外）：`const g = h; g.pathname = …`（別名）・`fn(...[h])`。試験の「未確認」。変異には入れていない。
  *   ⑩（B4）`identifierWrites` の `hits` が既定値つきの分割（`[h = 1] = …`）の中の代入を見る枝：中の `h = 1` はそれ自身が代入として `visit` に拾われるので、この枝は不要（変異で生き残ったので枝ごと外した。例 `[h = 1] = []` は B4-S4 に残してある）。
+ * - **変異に入れていない物**（等価ではない。画面を動かせないので試験が見張れない。B6 の画面）：⑪`removeCreatedFiles` の `try/catch`（消せなくても握る）と `deleteAsync` の `idempotent`・⑫`adoptDraftPhoto` の「前の下書きを消してから台帳へ入れる」順と、写真の選択・コピーの途中に画面が離れた時の後始末（外からのリンクなどで離れる稀な道。`adoptDraftPhoto` は離れた印を見ないので、台帳に入った file が1枚残る。害の無い残り）・
+ *   ⑬hook の `setSaving(false)`・再読み込みの `setResult` が、離れた後の画面に呼ばれる事（React 19 では何も起きない。止める物が無い）。
+ * - **入れたが、実行では違いが見えない物**：`leftRef.current = false;`（画面が出た時に戻す）を外す変異 B6-134 は、`StrictMode` の再実行が無い Build では結果が同じ。文の形を見る `B6-S10` が止める（実行では見えない）。
  * - 規則を変えたら、この一覧と試験の不変条件を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
- * - メモリ：試験は1本ずつ（`--test-concurrency=1`）。動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。**書いた時点では全件を流していない**（`--check` と、数件の抜き取りだけ）。
+ * - メモリ：試験は1本ずつ（`--test-concurrency=1`）。動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。**全件の実行は親が行い、その結果はここに書かない**（commit・開発ログにある）。足した・直した変異だけは番号で流せる。
  */
 import { spawnSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
@@ -35,7 +43,11 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-/** 全部の変異で流す試験（5-B の新しい試験2本・規則の静的な試験・メモの既存の試験） */
+/**
+ * 全部の変異で流す試験：B0〜B4・B6 の新しい試験（核の表・hook・静的な規則。題の先頭に id）と、画面・核の既存の試験。**B5 の試験（`history-save-flow-hx25*.test.mjs`）は `hx25-5b-save-mutation-check.mjs` の TESTS**。
+ * 5-B で直した試験のうち、ここに入れていない物：`no-trip-guide-core.test.mjs`・`proplus-entry.test.mjs`（B3a・B3b で文字の確かめだけ追従）・`gx07g-screens.test.mjs`・`permission-strings.test.mjs`（B6 の権限の用途の表の追従）。
+ * この道具の変異はどれも `by` の試験（＝この TESTS か `DICT_TESTS` の中）が止めるので、これらだけが止める変異は入れていない（これらは全件の `npm test` が見張る）。
+ */
 const TESTS = [
   'src/lib/proplus/opened-trip-core.test.mjs',
   'src/lib/proplus/notes-opened-trip.test.mjs',
@@ -792,11 +804,14 @@ const M = [
   ['B6-101 画面：写真を台帳から外す処理を消す（保存の途中で閉じると写真が消える）', S6, [['    createdFilesRef.current = [];\n    const outcome = await add.save(input);\n', '    const outcome = await add.save(input);\n']], { by: ['B6-S8'] }],
   ['B6-102 画面：保存されなかった時に台帳へ戻す処理を消す（断られた後、閉じても下書きの写真が残る）', S6, [['    createdFilesRef.current = photoUri !== null ? [photoUri] : [];\n', '']], { by: ['B6-S8'] }],
   ['B6-103 画面：保存されなかった時に台帳へ戻すのを空にする（戻したつもりで写真を戻さない）', S6, [['createdFilesRef.current = photoUri !== null ? [photoUri] : [];', 'createdFilesRef.current = [];']], { by: ['B6-S8'] }],
-  ['B6-104 画面：台帳へ戻す処理を、実行中の早い return の後ろへ動かす（実行中の時は戻らない）', S6, [["    createdFilesRef.current = photoUri !== null ? [photoUri] : [];\n    if (outcome.kind === 'busy') return;\n", "    if (outcome.kind === 'busy') return;\n    createdFilesRef.current = photoUri !== null ? [photoUri] : [];\n"]], { by: ['B6-S8'] }],
+  ['B6-104 画面：台帳へ戻す処理を、実行中の早い return の後ろへ動かす（実行中の時は戻らない）', S6, [
+    ['    createdFilesRef.current = photoUri !== null ? [photoUri] : [];\n', ''],
+    ["    if (outcome.kind === 'busy') return;\n", "    if (outcome.kind === 'busy') return;\n    createdFilesRef.current = photoUri !== null ? [photoUri] : [];\n"],
+  ], { by: ['B6-S8'] }],
   ['B6-110 画面：戻る時の確認を出さない（常に素通し）', S6, [['      if (allowLeaveRef.current) return;\n', '      return;\n']], { by: ['B6-S9'] }],
   ['B6-111 画面：何も入力していなくても確認を出す', S6, [['      if (!hasDraft) return;\n', '']], { by: ['B6-S9'] }],
   ['B6-112 画面：保存できた後も確認を出す（離れる前に確認を止めない）', S6, [['      savedRef.current = true;\n      allowLeaveRef.current = true;\n', '      savedRef.current = true;\n']], { by: ['B6-S9'] }],
-  ['B6-113 画面：保存の途中の戻るを止めない（確認の文が「破棄」と言うのに保存は進む）', S6, [['      if (add.saving) {\n        e.preventDefault();\n        return;\n      }\n', '']], { by: ['B6-S9'] }],
+  ['B6-113 画面：保存の途中の戻るを止める（保存の呼び出しが返らない時に、画面から出られなくなる）', S6, [['      if (add.saving) {\n        leftRef.current = true;\n        return;\n      }\n', '      if (add.saving) {\n        e.preventDefault();\n        return;\n      }\n']], { by: ['B6-S9', 'B6-S10'] }],
   ['B6-114 画面：「破棄して移動」で確認を止めない（離れる操作がまた確認に捕まる）', S6, [['          onPress: () => {\n            allowLeaveRef.current = true;\n', '          onPress: () => {\n']], { by: ['B6-S9'] }],
   ['B6-115 画面：「破棄して移動」で離れる操作を実行しない', S6, [['            navigation.dispatch(e.data.action);\n', '']], { by: ['B6-S9'] }],
   ['B6-116 画面：入力がある間もスワイプバックを有効にする', S6, [['gestureEnabled: !(hasDraft || add.saving)', 'gestureEnabled: true']], { by: ['B6-S9'] }],
@@ -810,6 +825,20 @@ const M = [
   ['B6-124 核：空白だけのメモを入力と数えない', C6, [["|| fields.memo !== '' ||", "|| fields.memo.trim() !== '' ||"]], { by: ['B6-12'] }],
   ['B6-125 核：購入済みを入力と数えない', C6, [['|| fields.category !== null || fields.isPurchased || photoUri', '|| fields.category !== null || photoUri']], { by: ['B6-12'] }],
   ['B6-126 核：いつも入力ありとする', C6, [["  return fields.amountText !== '' ||", "  return true || fields.amountText !== '' ||"]], { by: ['B6-12'] }],
+  // 保存の途中に画面から離れた後（B6-S9・B6-S10）：素通しの枝・「破棄して移動」で離れた印を立てる・保存が終わっても戻らない・写真はその場で消す・知らせは出す
+  ['B6-127 画面：保存の途中の素通しで離れた印を立てない（離れた後に保存が終わると、戻る・置き換えを重ねる）', S6, [['      if (add.saving) {\n        leftRef.current = true;\n        return;\n      }\n', '      if (add.saving) {\n        return;\n      }\n']], { by: ['B6-S9', 'B6-S10'] }],
+  ['B6-128 画面：「破棄して移動」で離れた印を立てない（保存が始まった直後の確認から離れると、保存が終わった後に戻るを重ねる）', S6, [['            allowLeaveRef.current = true;\n            leftRef.current = true;\n', '            allowLeaveRef.current = true;\n']], { by: ['B6-S9', 'B6-S10'] }],
+  ['B6-129 画面：保存できた分岐で、離れた印を見ずに戻る（離れた後に保存が終わると二重に戻る）', S6, [['      if (leftRef.current) return;\n', '']], { by: ['B6-S9', 'B6-S10'] }],
+  ['B6-130 画面：保存できた分岐の離れた印の確かめを、戻る・置き換えの後ろへ動かす（戻った後に確かめても遅い）', S6, [[
+    "      if (leftRef.current) return;\n      if (router.canGoBack()) router.back();\n      else router.replace({ pathname: '/trip-records', params: { id: String(trip.id) } });\n",
+    "      if (router.canGoBack()) router.back();\n      else router.replace({ pathname: '/trip-records', params: { id: String(trip.id) } });\n      if (leftRef.current) return;\n",
+  ]], { by: ['B6-S9', 'B6-S10'] }],
+  ['B6-131 画面：離れた後に保存されなかった時、下書きの写真をその場で消さない（画面を閉じる時の後片付けは済んでいて、写真が残る）', S6, [['    if (leftRef.current && !savedRef.current) void removeCreatedFiles();\n', '']], { by: ['B6-S10'] }],
+  ['B6-132 画面：離れた後の写真の後片付けで、前に保存できていたか（savedRef）を見ない（保存した記録の写真を消す）', S6, [['if (leftRef.current && !savedRef.current) void removeCreatedFiles();', 'if (leftRef.current) void removeCreatedFiles();']], { by: ['B6-S10'] }],
+  ['B6-133 画面：画面が閉じる時に離れた印を立てない（beforeRemove を通らない閉じ方では、保存が終わると戻る）', S6, [['    return () => {\n      leftRef.current = true;\n    };\n', '    return () => {};\n']], { by: ['B6-S10'] }],
+  ['B6-134 画面：画面が出た時に離れた印を戻さない（開発の効果の再実行で立ったままになる。本番では結果が同じ＝文の形だけを見張る）', S6, [['    leftRef.current = false;\n    return () => {\n', '    return () => {\n']], { by: ['B6-S10'] }],
+  ['B6-135 画面：離れた後は、断られた・失敗した時の知らせを出さない（黙って記録が入らないままになる）', S6, [['    const key = addOutcomeMessageKey(outcome);\n', '    if (leftRef.current) return;\n    const key = addOutcomeMessageKey(outcome);\n']], { by: ['B6-S10'] }],
+  ['B6-136 画面：保存を待った後に、画面の state を触る（離れた後の画面の state）', S6, [['    const outcome = await add.save(input);\n', '    const outcome = await add.save(input);\n    setPhotoOpen(false);\n']], { by: ['B6-S10'] }],
 ];
 
 /** `by` の id（5-B の試験は題の先頭に `B0-4`・`B1-S2` のような id を付けた）か、既存の試験の題の先頭の文字列か。5-B の id は、後ろが空白か「：」の時だけ一致（`B0-1` が `B0-15` に当たらない） */

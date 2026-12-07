@@ -95,6 +95,8 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
   const savedRef = useRef(false);
   // 保存できた後・「破棄して移動」を選んだ後は、戻る時の確認を出さない
   const allowLeaveRef = useRef(false);
+  // この画面から離れた印：保存の途中に離れた時、保存が終わっても「戻る」を重ねない（離れるのを許した時に立て、画面が閉じる時にも立てる）
+  const leftRef = useRef(false);
   const navigation = useNavigation();
 
   const amountDecimals = addAmountDecimals(trip, plan);
@@ -130,10 +132,22 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
     };
   }, [removeCreatedFiles]);
 
+  // 離れた印の持ち方：画面が出た時に戻し（開発の効果の再実行で立ったままにしない）、閉じる時に立てる
+  useEffect(() => {
+    leftRef.current = false;
+    return () => {
+      leftRef.current = true;
+    };
+  }, []);
+
   /*
    * ヘッダー戻る・スワイプバック・Android の戻るで、入力したまま離れる時の確認（`item-edit` の `beforeRemove` に倣う。文も同じ `itemEdit.alert.discard.*`）。
    * - 保存できた後（`allowLeaveRef`）・何も入力していない時（`hasDraft` が偽）は確認しない
-   * - 保存の途中は戻らせない（確認も出さない）：離れても保存は止まらないので「破棄」の文が合わない。保存は短く終わり、終われば自分で戻る（失敗した時は画面に残る）
+   * - 保存の途中は確認なしで素通しにする：保存の呼び出しが返らない時にも画面から出られるようにする（戻るを止めない）。保存は止まらず続くので、終わった時には画面が無いことがある。
+   *   その時は `leftRef`（離れるのを許した時・画面が閉じる時に立てる。閉じるアニメーションの間はまだ閉じていないので、閉じた時だけでは足りない）を見て、`handleSave` が
+   *   戻らない（`router.back()`・`router.replace()` をしない＝二重に戻って前の画面まで閉じない）・保存されなかった下書きの写真はその場で消す。
+   *   hook の `setSaving`・再読み込みの `setResult` は、閉じた画面の後に呼ばれても React 19 では何も起きない（警告も出ない）。この画面の state は保存の後に触らない
+   * - 保存が始まった直後で聞き手がまだ付け直されていない短い間に確認が出て「破棄して移動」を選んだ時も、同じく離れた印を立てる
    * - 「破棄して移動」で離れると、下書きの写真は画面を閉じる時の後片付け（上）が消す
    * この画面は旅行の記録（ルートの Stack）の上に載るので、下タブの確認（`unsaved-changes-store`）は使わない
    */
@@ -141,7 +155,7 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
     const unsubscribe = navigation.addListener('beforeRemove', (e) => {
       if (allowLeaveRef.current) return;
       if (add.saving) {
-        e.preventDefault();
+        leftRef.current = true;
         return;
       }
       if (!hasDraft) return;
@@ -153,6 +167,7 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
           style: 'destructive',
           onPress: () => {
             allowLeaveRef.current = true;
+            leftRef.current = true;
             navigation.dispatch(e.data.action);
           },
         },
@@ -161,7 +176,7 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
     return unsubscribe;
   }, [navigation, hasDraft, add.saving, t]);
 
-  // 入力がある間・保存の途中は、スワイプバックを無効にする（ジェスチャが始まると JS 側から止められない場合があるため、確認の出るヘッダー戻るへ寄せる。item-edit と同じ）
+  // 入力がある間・保存の途中は、スワイプバックを無効にする（ジェスチャが始まると JS 側から止められない場合があるため、確認の出るヘッダー戻る・Android の戻るへ寄せる。item-edit と同じ。保存の途中も、この2つなら確認なしで離れられる）
   useEffect(() => {
     navigation.setOptions({ gestureEnabled: !(hasDraft || add.saving) });
   }, [navigation, hasDraft, add.saving]);
@@ -210,13 +225,18 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
       // 保存できた写真は記録が使うので、閉じる時に消さない
       savedRef.current = true;
       allowLeaveRef.current = true;
+      // 保存の途中で画面から離れていた時は、もう戻らない（戻ると、離れた先の画面まで閉じる）。記録は入っている
+      if (leftRef.current) return;
       if (router.canGoBack()) router.back();
       else router.replace({ pathname: '/trip-records', params: { id: String(trip.id) } });
       return;
     }
-    // 保存されなかった（実行中・断り・失敗）：写真はまだ下書き。台帳へ戻す（画面を閉じる時に消す）。保存の途中で閉じた後なら、写真が1枚残るだけ（害の無い残り）
+    // 保存されなかった（実行中・断り・失敗）：写真はまだ下書き。台帳へ戻す（画面を閉じる時に消す）
     createdFilesRef.current = photoUri !== null ? [photoUri] : [];
+    // 保存の途中で画面から離れた後なら、画面を閉じる時の後片付けは済んでいるので、今消す（前に保存できていた時＝保存した記録が使う写真は消さない）
+    if (leftRef.current && !savedRef.current) void removeCreatedFiles();
     if (outcome.kind === 'busy') return;
+    // 離れた後でも、保存されなかったことは知らせる（黙って記録が入らないままにしない）
     const key = addOutcomeMessageKey(outcome);
     Alert.alert(t(ADD_FAILED_TITLE_KEY), key !== null ? t(key) : t('converter.alert.saveFailed.body'), [{ text: t('common.ok') }]);
   }
