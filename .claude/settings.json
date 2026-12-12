@@ -1,4 +1,5 @@
 {
+  "deniedMcpServers": [{"serverName":"claude.ai Claude Docs"},{"serverName":"claude.ai E-nexus MCP"},{"serverName":"claude.ai WordPress"},{"serverName":"claude.ai Dropbox"},{"serverName":"claude.ai Slack"},{"serverName":"claude.ai Google Slides"},{"serverName":"claude.ai Firecrawl"},{"serverName":"claude.ai Metricool Social Media Management"},{"serverName":"claude.ai Google Docs"},{"serverName":"claude.ai Google Sheets"},{"serverName":"claude.ai Google Drive"},{"serverName":"claude.ai Figma"},{"serverName":"claude.ai Canva"},{"serverName":"claude.ai Notion"},{"serverName":"claude.ai Supabase"},{"serverName":"claude.ai Gmail"},{"serverName":"claude.ai Google Calendar"}],
     "enabledPlugins":  {
                            "expo@claude-plugins-official":  true
                        },
