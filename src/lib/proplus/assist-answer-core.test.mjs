@@ -12,6 +12,7 @@ import { importAllowViolations, bannedIdentifierViolations } from './static-ast-
 register('./ts-resolve-hook.mjs', import.meta.url);
 const A = await import('./assist-answer-core.ts');
 const C = await import('./assist-contract-core.ts');
+const { assistMaskLinks } = await import('./assist-links-core.ts');
 const V2 = await import('./proplus-v2-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
@@ -19,6 +20,9 @@ const { createTranslator } = await import('../../i18n/i18n-core.ts');
 const t = createTranslator(DICTIONARIES, 'ja');
 const sample = JSON.parse(fs.readFileSync(new URL('./assist-contract-sample.json', import.meta.url), 'utf8'));
 const AT = '2026-12-01T00:00:00.000Z';
+const NOW = new Date('2026-12-20T00:00:00Z');
+const noLinks = () => ({ urls: new Map(), literal: new Set() });
+const linksOf = (urls, literal = []) => ({ urls: new Map(Object.entries(urls).map(([n, u]) => [Number(n), u])), literal: new Set(literal) });
 const base = (id) => ({ id, createdAt: AT, updatedAt: AT, deletedAt: null });
 
 const event = (id, over = {}) => ({
@@ -39,6 +43,7 @@ const stateOf = (over = {}) => ({ ...V2.EMPTY_PROPLUS_STATE_V2, ...over });
 function refsOf(list, noteId = null) {
   return {
     noteId,
+    links: noLinks(),
     byNumber: new Map(list.map(([kind, row], k) => [k + 1, kind === 'record'
       ? { kind, id: row.id, category: row.category ?? null }
       : { kind, id: row.id, updatedAt: row.updatedAt }])),
@@ -48,7 +53,7 @@ function refsOf(list, noteId = null) {
 const proposal = (kind, over = {}) => ({
   kind, ref: 0, ref2: 0, title: '', date: '', start: '', end: '', category: '', text: '', reason: '', ...over,
 });
-const answer = (proposals, over = {}) => ({ answer: 'ok', refs: [], proposals, quota: { text_remaining: 1 }, ...over });
+const answer = (proposals, over = {}) => ({ answer: 'ok', refs: [], proposals, discarded: 0, quota: { text_remaining: 1 }, ...over });
 const read = (use, body, over = {}) => A.readAssistAnswer(body, {
   use, refs: refsOf([]), state: stateOf(), tripId: 1, editable: true, t, ...over,
 });
@@ -64,6 +69,8 @@ function move(e, fields) {
 }
 
 // ─── 見本 7 組 ───────────────────────────────────────────────────────────────────
+
+const SAMPLE_URL = 'https://booking.example/r/1';
 
 /** 見本の送る形から、端末の状態と番号の表を組み立てる */
 function world(q) {
@@ -95,9 +102,10 @@ function world(q) {
   let noteId = null;
   if (q.note.body !== '') {
     noteId = 'note1';
-    state.notes = [note(noteId, { title: q.note.title, body: q.note.body })];
+    state.notes = [note(noteId, { title: q.note.title, body: q.note.body.replace('[link1]', SAMPLE_URL) })];
   }
-  return { state, refs: { byNumber, noteId } };
+  const links = q.note.body.includes('[link1]') ? linksOf({ 1: SAMPLE_URL }) : noLinks();
+  return { state, refs: { byNumber, noteId, links } };
 }
 
 const readPair = (pair) => read(pair.request.use, pair.answer, world(pair.request));
@@ -118,12 +126,13 @@ test('見本の 7 組：提案が 1 件も捨てられず、全部の案が選�
 test('見本の中身：変える前と後', () => {
   const by = Object.fromEntries(sample.pairs.map((p) => [p.request.use, readPair(p)]));
   assert.deepEqual(by.schedule_improve.drafts[0].change, {
-    kind: 'move_event', eventId: 'ev2', before: { startsLocal: '2026-12-29T10:30', endsLocal: null },
+    kind: 'move_event', eventId: 'ev3', before: { startsLocal: '2026-12-29T10:30', endsLocal: null },
     after: { startsLocal: '2026-12-29T11:30', endsLocal: null }, baseUpdatedAt: AT,
   });
   assert.deepEqual(by.place_link.drafts[0].change, { kind: 'link_place', eventId: 'ev1', placeId: 'pl3', baseUpdatedAt: AT });
   assert.deepEqual(by.record_category.drafts[0].change, { kind: 'set_category', historyId: 101, before: null, after: 'food' });
-  assert.equal(by.note_tidy.drafts[0].change.body, '・チーズ\n・石けん 3つ\n・駅前の店は月曜休み');
+  assert.equal(by.note_tidy.drafts[0].change.body, `・チーズ\n・石けん 3つ\n・駅前の店は月曜休み\n・予約 ${SAMPLE_URL}`);
+  assert.equal(by.note_tidy.drafts[0].missingLinks, undefined);
   assert.equal(by.note_tidy.drafts[0].change.fromNoteId, 'note1');
   assert.deepEqual(by.packing_destination.drafts[1].change, { kind: 'add_item', title: 'Warm socks', category: null });
 });
@@ -135,7 +144,7 @@ test('形が違えば全体を失敗（例外は出ない）', () => {
   const bad = [
     null, undefined, 1, 'x', [], {},
     { ...good, answer: 1 }, { ...good, refs: {} }, { ...good, refs: ['1'] }, { ...good, proposals: null },
-    { ...good, quota: null }, { ...good, quota: { text_remaining: '1' } },
+    { ...good, quota: null }, { ...good, discarded: undefined }, { ...good, discarded: '1' }, { ...good, discarded: -1 }, { ...good, discarded: 1.5 }, { ...good, quota: { text_remaining: '1' } },
     { ...good, proposals: [null] }, { ...good, proposals: [[]] },
     ...Object.keys(proposal('add_item')).map((k) => ({ ...good, proposals: [{ ...proposal('add_item'), [k]: undefined }] })),
     ...Object.keys(proposal('add_item')).map((k) => ({ ...good, proposals: [{ ...proposal('add_item'), [k]: true }] })),
@@ -204,15 +213,15 @@ test('分類は用途の表の通り', () => {
 // ─── 長さ・URL・件数 ─────────────────────────────────────────────────────────────
 
 test('answer と reason は切る。title と text は切らずに提案を捨てる', () => {
-  const e80 = '😀'.repeat(40) + 'a'.repeat(40);
+  const e50 = '😀'.repeat(25) + 'a'.repeat(25);
   const r = read('packing_missing', answer(
-    [proposal('add_item', { title: e80.slice(0, -40) + 'b'.repeat(40), reason: 'r'.repeat(200) }), proposal('add_item', { title: 'a'.repeat(81) })],
+    [proposal('add_item', { title: e50, reason: 'r'.repeat(200) }), proposal('add_item', { title: 'a'.repeat(51) })],
     { answer: 'あ'.repeat(300) },
   ));
-  assert.equal(r.answer, 'あ'.repeat(200));
+  assert.equal(r.answer, 'あ'.repeat(60));
   assert.equal(r.drafts.length, 1);
   assert.equal(r.discarded, 1);
-  assert.equal(r.drafts[0].reason, 'r'.repeat(80));
+  assert.equal(r.drafts[0].reason, 'r'.repeat(20));
   assert.equal(read('trip_question', answer([], { answer: 'a'.repeat(700) })).answer.length, 600);
 
   const n = note('n1');
@@ -223,6 +232,7 @@ test('answer と reason は切る。title と text は切らずに提案を捨�
   assert.equal(tidy('t', 'x'.repeat(1001)), 0);
   assert.equal(tidy('t'.repeat(81), 'x'), 0);
   assert.equal(tidy('t', ''), 0);
+  assert.equal(tidy('t'.repeat(80), 'x'), 1);
   assert.equal(tidy('t', '\u200b\n '), 0);
   assert.equal(tidy(n.title, n.body), 0, '元と同じ');
 });
@@ -265,18 +275,18 @@ test('AI の文は文字のまま。命令文は許された案以外の動き�
 
 test('題の改行・制御文字・向きの文字は落とす。見えない文字だけの題は捨てる', () => {
   const add = (title) => read('packing_missing', answer([proposal('add_item', { title })])).drafts[0]?.change.title ?? null;
-  assert.equal(add('a\nb\u202ec\u0000d'), 'a b c d');
+  assert.equal(add('a\nb\u202ec\u200e\u200f\u200bd\u0000e'), 'a bcd e');
   for (const title of ['', '   ', '\u200b\u200d', '\u3164', '\n\t', '\u0301']) assert.equal(add(title), null, JSON.stringify(title));
   assert.equal(add('👨‍👩‍👧'), '👨‍👩‍👧');
   assert.equal(add('a\ud800b\udc00'), 'a\ufffdb\ufffd');
   for (const title of ['\u{e0041}\u{e007f}', '\ufe0f\u2060', '\u2800\u00ad']) assert.equal(add(title), null, JSON.stringify(title));
 });
 
-test('件数の上限：先頭から残し、残りを数える', () => {
+test('件数の上限：先頭から残し、残りを数える。中継が捨てた数も足す', () => {
   const many = (n) => answer(Array.from({ length: n }, (_, k) => proposal('add_item', { title: `i${k}` })));
-  const r = read('packing_missing', many(13));
-  assert.deepEqual([r.drafts.length, r.discarded], [10, 3]);
-  assert.equal(r.drafts[9].change.title, 'i9');
+  const r = read('packing_missing', { ...many(13), discarded: 4 });
+  assert.deepEqual([r.drafts.length, r.discarded], [8, 9]);
+  assert.equal(r.drafts[7].change.title, 'i7');
   assert.deepEqual([read('trip_question', many(2)).drafts.length, read('trip_question', many(2)).discarded], [0, 2]);
 });
 
@@ -373,8 +383,8 @@ test('move_event の空の欄', () => {
   assert.equal(move(e, {}), null, '全部空＝今と同じ');
   assert.equal(move(e, { date: '2026-12-29', start: '09:00', end: '11:00' }), null, '今と同じ値');
   assert.equal(move(e, { end: '09:00' }), null, '終わりが始まりと同じ');
-  assert.equal(move(e, { end: '08:00' }), null, '終わりが始まりより前');
-  assert.equal(move(e, { start: '12:00', end: '11:00' }), null);
+  assert.deepEqual(move(e, { end: '08:00' }), after('2026-12-29T09:00', '2026-12-30T08:00'), '次に来るその時刻');
+  assert.deepEqual(move(e, { start: '12:00', end: '11:00' }), after('2026-12-29T12:00', '2026-12-30T11:00'));
   const open = event('e2', { endsLocal: null });
   assert.deepEqual(move(open, { start: '13:00' }), after('2026-12-29T13:00', null), '終わりが無い予定は無いまま');
   assert.deepEqual(move(open, { end: '10:00' }), after('2026-12-29T09:00', '2026-12-29T10:00'));
@@ -394,7 +404,17 @@ test('move_event：日またぎは長さを保つ', () => {
   assert.deepEqual(move(night, { start: '23:30' }), after('2026-12-31T23:30', '2027-01-01T03:30'));
   assert.deepEqual(move(night, { date: '2027-02-28' }), after('2027-02-28T22:00', '2027-03-01T02:00'));
   assert.equal(move(night, { end: '23:00' }).endsLocal, '2026-12-31T23:00');
-  assert.equal(move(night, { end: '02:00' }), null, '翌日の終わりは欄で表せない');
+  assert.equal(move(night, { end: '02:00' }), null, '今と同じ値');
+  assert.deepEqual(move(night, { start: '21:00', end: '00:30' }), after('2026-12-31T21:00', '2027-01-01T00:30'));
+  assert.deepEqual(move(night, { start: '20:00', end: '23:00' }), after('2026-12-31T20:00', '2026-12-31T23:00'));
+  const long = event('e2', { startsLocal: '2026-12-29T10:00', endsLocal: '2026-12-31T10:00' });
+  assert.deepEqual(move(long, { end: '12:00' }), after('2026-12-29T10:00', '2026-12-31T12:00'), '24 時間以上は日数の差を保つ');
+  assert.deepEqual(move(long, { date: '2027-01-05', end: '08:00' }), after('2027-01-05T10:00', '2027-01-07T08:00'));
+  const day = event('e3', { startsLocal: '2026-12-29T10:00', endsLocal: '2026-12-30T10:00' });
+  assert.deepEqual(move(day, { end: '09:00' }), after('2026-12-29T10:00', '2026-12-30T09:00'), 'ちょうど 24 時間は長い方');
+  assert.deepEqual(move(day, { end: '11:00' }), after('2026-12-29T10:00', '2026-12-30T11:00'));
+  const short = event('e4', { startsLocal: '2026-12-29T10:00', endsLocal: '2026-12-30T09:59' });
+  assert.deepEqual(move(short, { end: '11:00' }), after('2026-12-29T10:00', '2026-12-29T11:00'), '24 時間未満は次に来る時刻');
 });
 
 test('move_event：終日は日付だけを使い、日数を保つ', () => {
@@ -411,6 +431,8 @@ test('move_event：夏時間の切り替わりと、存在しない時刻', () =
   assert.equal(move(e, { date: '2027-03-28', start: '02:30' }), null, '始まりが無い時刻');
   assert.equal(move(e, { date: '2027-03-28', end: '02:15' }), null, '終わりが無い時刻');
   assert.equal(move(event('e2', { startsLocal: '2027-03-27T00:30', endsLocal: '2027-03-27T02:30' }), { date: '2027-03-28' }), null, '保った終わりが無い時刻');
+  // 秋の戻りで、壁時計では後でも絶対時刻で前になる終わりは受けない
+  assert.equal(move(event('e5', { startsLocal: '2026-10-20T02:30', endsLocal: null }), { date: '2026-10-25', end: '02:30' }), null);
   // 秋（2026-10-25 の 03:00 → 02:00）の重なる時刻は使える
   assert.deepEqual(move(e, { date: '2026-10-25', start: '02:30' }), after('2026-10-25T02:30', '2026-10-25T04:30'));
   // 時刻帯は元の予定のまま
@@ -475,7 +497,7 @@ test('toggleAssistDraft：同じ相手は 1 件だけ', () => {
 });
 
 const check = (draft, state, over = {}) => A.assistDraftProblems({
-  draft, drafts: [draft], state, tripId: 1, tripRange: undefined, editable: true, t, ...over,
+  draft, drafts: [draft], state, tripId: 1, tripRange: undefined, editable: true, now: NOW, t, ...over,
 });
 const none = { errors: [], warnings: [], codes: [] };
 
@@ -488,8 +510,7 @@ test('problems：閲覧のみ・消えた・変わった・ほかの旅行', () 
     assert.deepEqual(check(d, stateOf({ events })).codes, ['gone']);
   }
   const changed = check(d, stateOf({ events: [{ ...e, updatedAt: 'later' }] }));
-  assert.deepEqual(changed.codes, ['changed']);
-  assert.equal(changed.errors.length, 1);
+  assert.deepEqual([changed.codes, changed.errors], [['changed'], [t('proplus.assist.error.changed')]]);
 
   const link = linkDraft('l', e, 'p1', true);
   assert.deepEqual(check(link, stateOf({ events: [e], places: [place('p1')] })), none);
@@ -505,7 +526,7 @@ test('problems：直した値の検査・期間の外・重なり・同じ予定
   const to = (s, x) => moveDraft('m', e, after(s, x), true);
   assert.ok(check(to('2026-12-29T13:00', '2026-12-29T12:00'), state).errors.includes(t('proplus.event.error.endBeforeStart')));
   assert.ok(check(to('bad', null), state).errors.length > 0);
-  assert.equal(check(to('2027-03-28T02:30', null), state).errors.length, 1, '存在しない時刻');
+  assert.deepEqual(check(to('2027-03-28T02:30', null), state).errors, [t('proplus.assist.error.timeNotExist')], '存在しない時刻');
   const range = { startDate: '2026-12-28', endDate: '2026-12-30' };
   assert.deepEqual(check(to('2026-12-31T09:00', null), state, { tripRange: range }).warnings, [t('proplus.event.warning.afterTrip')]);
   const over = check(to('2026-12-29T13:00', '2026-12-29T13:30'), state);
@@ -529,14 +550,13 @@ test('problems：同じ相手が 2 件選ばれていれば保存できない', 
   const m = moveDraft('m', e, after('2026-12-29T13:00', null), true);
   const l = linkDraft('l', e, 'p1', true);
   const r = check(m, stateOf({ events: [e], places: [place('p1')] }), { drafts: [m, l] });
-  assert.deepEqual(r.codes, ['same_target']);
-  assert.equal(r.errors.length, 1);
+  assert.deepEqual([r.codes, r.errors], [['same_target'], [t('proplus.assist.error.sameTarget')]]);
 });
 
 test('problems：持ち物・メモ・分類', () => {
   const state = stateOf({ listItems: [item('i', 'Hat')], notes: [note('n1')] });
   assert.deepEqual(check(addDraft('a', 'Cap', true), state), none);
-  assert.deepEqual(check(addDraft('a', ' ｈａｔ', true), state), { errors: [], warnings: [], codes: ['duplicate_item'] });
+  assert.deepEqual(check(addDraft('a', ' ｈａｔ', true), state), { errors: [], warnings: [t('proplus.assist.error.duplicateItem')], codes: ['duplicate_item'] });
   const first = addDraft('a', 'Cap', true);
   const second = addDraft('b', 'cap', true);
   assert.deepEqual(check(second, state, { drafts: [first, second] }).codes, ['duplicate_item']);
@@ -556,6 +576,169 @@ test('problems：持ち物・メモ・分類', () => {
   assert.deepEqual(check(catDraft('c', 1, true), state), none);
   const bad = draftOf('c', { kind: 'set_category', historyId: 1, before: null, after: 'zzz' }, true);
   assert.deepEqual(check(bad, state).errors, [t('proplus.lists.error.categoryInvalid')]);
+});
+
+// ─── URL の印・全角 ──────────────────────────────────────────────────────────────
+
+test('URL：全角・間のゼロ幅・つなぎの文字も同じ', () => {
+  for (const title of ['ｈｔｔｐｓ：／／evil.com', 'ht\u200btps:/\u200b/evil.com', 'ｗｗｗ．evil.com', 'ht\u200dtp:x', '://x']) {
+    assert.equal(read('packing_missing', answer([proposal('add_item', { title })])).drafts.length, 0, JSON.stringify(title));
+    const r = read('packing_missing', answer([proposal('add_item', { title: 'x', reason: title })], { answer: `前 ${title} 後` }));
+    assert.ok(!C.assistHasUrl(r.answer) && !C.assistHasUrl(r.drafts[0].reason), JSON.stringify([title, r.answer]));
+    assert.ok(r.answer.startsWith('前') && r.answer.endsWith('後'), `URL の外の文は残す ${JSON.stringify(r.answer)}`);
+  }
+});
+
+const U1 = 'https://a.example/booking?id=1';
+const U2 = 'https://b.example/x';
+const tidy = (title, text, links, over = {}) => {
+  const n = note('n1', over);
+  return read('note_tidy', answer([proposal('add_note', { title, text })]), {
+    state: stateOf({ notes: [n] }), refs: { ...refsOf([], 'n1'), links },
+  }).drafts[0] ?? null;
+};
+
+test('印を戻す：欠けた・増えた・知らない・元からの印', () => {
+  const links = linksOf({ 1: U1, 3: U2 }, [2]);
+  const full = tidy('宿 [link1]', '予約 [link3] と [link2] と [link9]', links);
+  assert.deepEqual([full.change.title, full.change.body], [`宿 ${U1}`, `予約 ${U2} と [link2] と `.trim()]);
+  assert.equal(full.missingLinks, undefined);
+  const lost = tidy('宿', '予約 [link1] [link1]', links);
+  assert.equal(lost.change.body, `予約 ${U1} ${U1}`);
+  assert.deepEqual(lost.missingLinks, [U2]);
+  assert.deepEqual(tidy('宿', '本文', links).missingLinks, [U1, U2]);
+  const kept = tidy('', '本文', linksOf({ 1: U1 }), { title: `宿 ${U1}` });
+  assert.deepEqual([kept.change.title, kept.missingLinks], [`宿 ${U1}`, undefined], '補った題にある URL は欠けていない');
+});
+
+test('印を戻した題が 80 字を超える：印を外して URL を本文の終わりへ。本文も超えるなら知らせる', () => {
+  const long = `https://a.example/${'p'.repeat(100)}`;
+  const d = tidy('宿 [link1]', '本文', linksOf({ 1: long }));
+  assert.deepEqual([d.change.title, d.change.body, d.missingLinks], ['宿', `本文\n${long}`, undefined]);
+  const once = tidy('宿 [link1]', '本文 [link1]', linksOf({ 1: long }));
+  assert.equal(once.change.body, `本文 ${long}`, 'もう本文にある URL は足さない');
+  const huge = `https://a.example/${'p'.repeat(4990)}`;
+  const over = tidy('宿 [link1]', 'x'.repeat(100), linksOf({ 1: huge }));
+  assert.deepEqual([over.change.title, over.change.body, over.missingLinks], ['宿', 'x'.repeat(100), [huge]]);
+  const overBody = tidy('宿', `本文 [link1] ${'x'.repeat(100)}`, linksOf({ 1: huge }));
+  assert.deepEqual([overBody.change.body, overBody.missingLinks], [`本文 ${'x'.repeat(100)}`, [huge]], '戻すと本文が長すぎる');
+  const only = tidy('[link1]', '本文', linksOf({ 1: long }));
+  assert.equal(only.change.title, 'memo title', '印を外して空になった題は元の題');
+});
+
+test('メモの題が空なら元の題で補う。元も空なら捨てる', () => {
+  for (const title of ['', '  ', '\u200b']) assert.equal(tidy(title, '本文', noLinks()).change.title, 'memo title');
+  assert.equal(tidy('', '本文', noLinks(), { title: '' }), null);
+  assert.equal(tidy('', 'memo body', noLinks()), null, '補うと元と同じ');
+  assert.equal(tidy('t\u202e', 'a\u200bb👨‍👩‍👧', noLinks()).change.body, 'ab👨‍👩‍👧');
+});
+
+test('印を置き換える側（`assistMaskLinks`）と往復する', () => {
+  const body = '予約 https://a.example/b?c=1 と www.例え.jp/道 (http://d.example) と [link1]';
+  const { texts: [masked], links } = assistMaskLinks([body]);
+  assert.ok(!C.assistHasUrl(masked));
+  const d = tidy('整理', masked, links, { body });
+  assert.deepEqual([d.change.title, d.change.body, d.missingLinks], ['整理', body, undefined]);
+});
+
+test('持ち物の題の印：戻して 80 字まで。超えたら外す', () => {
+  const add = (title, url) => read('packing_missing', answer([proposal('add_item', { title })]), {
+    refs: { ...refsOf([]), links: linksOf({ 1: url }) },
+  }).drafts[0]?.change.title ?? null;
+  assert.equal(add('券 [link1]', U2), `券 ${U2}`);
+  assert.equal(add('券 [link1]', `https://a.example/${'p'.repeat(100)}`), '券');
+  assert.equal(add('[link1]', `https://a.example/${'p'.repeat(100)}`), null);
+  assert.equal(add('[link5]', U2), null, '知らない印だけ');
+});
+
+test('答えと理由の印は戻す。上限で切れた印は残さない', () => {
+  const links = linksOf({ 1: U1 });
+  const r = read('packing_missing', answer([proposal('add_item', { title: 'x', reason: '[link1]を見る' })], {
+    answer: `${'あ'.repeat(57)}[link1]`,
+  }), { refs: { ...refsOf([]), links } });
+  assert.equal(r.answer, 'あ'.repeat(57));
+  assert.equal(r.drafts[0].reason, `${U1}を見る`);
+  assert.equal(read('trip_question', answer([], { answer: '\u3164 \u2800' })).answer, '');
+});
+
+test('同じ持ち物は、見えない文字を除いて比べる', () => {
+  const state = stateOf({ listItems: [item('a', '手\u200b袋')] });
+  assert.equal(read('packing_missing', answer([proposal('add_item', { title: '手\u2060袋' })]), { state }).drafts.length, 0);
+});
+
+// ─── 予定を動かす時の印 ──────────────────────────────────────────────────────────
+
+const reminder = (id, trigger, over = {}) => ({
+  ...base(id), tripId: 1, target: { type: 'event', eventId: 'e1' }, title: id, trigger, enabled: true, doneAt: null, ...over,
+});
+const relative = { kind: 'relative', offsetMinutes: 60 };
+const absolute = { kind: 'absolute', atLocal: '2026-12-29T08:00', tz: 'Europe/Paris' };
+const codesOf = (e, a, over = {}, stateOver = {}) => check(moveDraft('m', e, a, true), stateOf({ events: [e], ...stateOver }), over);
+
+test('印：past（始まりが過去になる）', () => {
+  const e = event('e1');
+  const past = codesOf(e, after('2026-12-19T09:00', '2026-12-19T11:00'));
+  assert.deepEqual([past.codes, past.errors, past.warnings], [['past'], [], []]);
+  assert.deepEqual(codesOf(e, after('2026-12-21T09:00', null)).codes, []);
+  assert.deepEqual(codesOf(e, after(e.startsLocal, '2026-12-29T12:00'), { now: new Date('2027-01-01T00:00:00Z') }).codes, [], '始まりを変えない');
+  const stay = event('e1', { allDay: true, startsLocal: '2026-12-28', endsLocal: null });
+  assert.deepEqual(codesOf(stay, after('2026-12-20', null)).codes, [], '今日の終日は過去でない');
+  assert.deepEqual(codesOf(stay, after('2026-12-19', null)).codes, ['past']);
+});
+
+test('印：通知', () => {
+  const e = event('e1');
+  const to = after('2026-12-29T13:00', '2026-12-29T15:00');
+  const of = (a, reminders, over) => codesOf(e, a, over, { reminders }).codes;
+  assert.deepEqual(of(to, [reminder('r', relative)]), ['reminder_moves']);
+  assert.deepEqual(of(to, [reminder('r', absolute)]), ['reminder_fixed']);
+  assert.deepEqual(of(to, [reminder('r', relative), reminder('a', absolute)]), ['reminder_moves', 'reminder_fixed']);
+  assert.deepEqual(of(after(e.startsLocal, '2026-12-29T12:00'), [reminder('r', relative)]), [], '始まりが同じなら相対の通知は動かない');
+  const soon = after('2026-12-20T01:30', null);
+  assert.deepEqual(of(soon, [reminder('r', relative)]), ['reminder_moves', 'reminder_past'], '通知の時刻だけが過去');
+  for (const over of [{ enabled: false }, { doneAt: AT }, { deletedAt: AT }, { tripId: 2 }, { target: { type: 'event', eventId: 'zz' } }]) {
+    assert.deepEqual(of(to, [reminder('r', relative, over)]), [], JSON.stringify(over));
+  }
+  const other = event('e2');
+  assert.deepEqual(codesOf(e, to, {}, { events: [e, other], reminders: [reminder('r', relative, { target: { type: 'event', eventId: 'e2' } })] }).codes, []);
+});
+
+test('印：place_missing は保存できない', () => {
+  const e = event('e1', { placeId: 'gone' });
+  const r = codesOf(e, after('2026-12-29T13:00', null));
+  assert.deepEqual([r.codes, r.errors], [['place_missing'], [t('proplus.error.eventPlaceNotFound')]]);
+  assert.deepEqual(codesOf(event('e1', { placeId: 'p1' }), after('2026-12-29T13:00', null), {}, { places: [place('p1')] }).codes, []);
+  assert.deepEqual(codesOf(e, after('2026-12-29T13:00', null), {}, { places: [place('gone', { deletedAt: AT })] }).codes, ['place_missing']);
+});
+
+test('印：period は終わりの日も見る', () => {
+  const tripRange = { startDate: '2026-12-28', endDate: '2027-01-03' };
+  const e = event('e1');
+  const over = codesOf(e, after('2027-01-03T23:00', '2027-01-04T01:00'), { tripRange });
+  assert.deepEqual([over.codes, over.warnings], [['period'], [t('proplus.event.warning.afterTrip')]]);
+  const before = codesOf(e, after('2026-12-27T09:00', '2026-12-27T10:00'), { tripRange });
+  assert.deepEqual([before.codes, before.warnings], [['period'], [t('proplus.event.warning.beforeTrip')]]);
+  assert.deepEqual(codesOf(e, after('2027-01-03T09:00', '2027-01-03T10:00'), { tripRange }).codes, []);
+});
+
+test('重なり：何日も続く予定・時刻帯の違う予定も見る。300 件・10 案で速い', () => {
+  const overlap = (other) => {
+    const e = event('e1');
+    return codesOf(e, after('2026-12-29T13:00', '2026-12-29T14:00'), {}, { events: [e, other] }).warnings.length;
+  };
+  assert.equal(overlap(event('long', { startsLocal: '2026-12-01T00:00', endsLocal: '2027-01-31T00:00' })), 1);
+  assert.equal(overlap(event('far', { tz: 'Pacific/Kiritimati', startsLocal: '2026-12-30T02:00', endsLocal: '2026-12-30T03:00' })), 1);
+  assert.equal(overlap(event('stay', { allDay: true, startsLocal: '2026-12-29', endsLocal: null })), 0);
+  const events = Array.from({ length: 300 }, (_, k) => {
+    const at = `2026-12-${10 + (k % 20)}T${String(8 + (k % 12)).padStart(2, '0')}`;
+    return event(`m${k}`, { startsLocal: `${at}:00`, endsLocal: `${at}:50` });
+  });
+  const state = stateOf({ events });
+  const drafts = events.slice(0, 10).map((e, k) => moveDraft(`d${k}`, e, after('2026-12-20T10:00', '2026-12-20T11:00'), true));
+  const started = performance.now();
+  for (const d of drafts) check(d, state, { drafts });
+  const ms = performance.now() - started;
+  assert.ok(ms < 200, `${ms}ms`);
 });
 
 // ─── 乱数 ────────────────────────────────────────────────────────────────────────
@@ -596,12 +779,12 @@ test('壊した見本の乱数：例外なし・上限の中・用途に許さ�
     for (const d of r.drafts) {
       assert.equal(d.selected, false);
       assert.ok(C.ASSIST_USE_RULES[use].proposals.includes(d.change.kind));
-      const p = A.assistDraftProblems({ draft: d, drafts: r.drafts, state: ctx.state, tripId: 1, tripRange: undefined, editable: true, t });
+      const p = A.assistDraftProblems({ draft: d, drafts: r.drafts, state: ctx.state, tripId: 1, tripRange: undefined, editable: true, now: NOW, t });
       assert.deepEqual(p.errors, [], `作った案は検査に通る ${JSON.stringify(d.change)}`);
     }
     for (const s of [r.answer, ...r.drafts.map((d) => d.reason)]) assert.ok(!/http/i.test(s));
   }
-  assert.ok(accepted > 500 && produced > 500, `${accepted} ${produced}`);
+  assert.ok(accepted > 500 && produced > 300, `${accepted} ${produced}`);
 });
 
 // ─── 静的 ────────────────────────────────────────────────────────────────────────
@@ -612,13 +795,17 @@ test('保存の部品・store・DB・通信を import しない（直接の取�
     '@/config/categories': ['isCategoryId'],
     '@/i18n': ['TypedTranslator'],
     './assist-contract-core': [
-      'ASSIST_LIMITS', 'ASSIST_USE_RULES', 'assistCharCount', 'AssistChange', 'AssistDraft', 'AssistLimits', 'AssistProposal', 'AssistRef',
+      'ASSIST_LIMITS', 'ASSIST_LINK_MARK_PATTERN', 'ASSIST_USE_RULES', 'assistCharCount', 'assistHasUrl', 'assistHasVisible', 'assistStripInvisible',
+      'AssistLinks', 'AssistChange', 'AssistDraft', 'AssistLimits', 'AssistProposal', 'AssistRef',
       'AssistRefs', 'AssistUse', 'AssistUseRule', 'EventTimes', 'PlaceMatch',
     ],
+    '@/config/proplus-limits': ['PROPLUS_LIMITS'],
+    './assist-links-core': ['assistRestoreLinks'],
+    './proplus-reminders-core': ['isReminderActive', 'reminderFireAt'],
     './lists-screen-core': ['checkListDraft', 'EMPTY_LIST_DRAFT'],
     './notes-screen-core': ['checkDraft'],
-    './proplus-v2-core': ['isLive', 'ProPlusIssue', 'ProPlusStateV2'],
-    './trip-events-core': ['eventRange', 'findDuplicate', 'findOverlaps', 'localToDate', 'parseLocal', 'validateEventInput', 'EventInput', 'TripEvent'],
+    './proplus-v2-core': ['isLive', 'ProPlusIssue', 'ProPlusStateV2', 'TripNote'],
+    './trip-events-core': ['eventRange', 'findDuplicate', 'localToDate', 'parseLocal', 'validateEventInput', 'EventInput', 'TripEvent'],
   };
   assert.ok(!source.includes('\\p{'), 'Hermes：Unicode のプロパティの正規表現を使わない');
   assert.deepEqual(importAllowViolations(source, allow, 'x.ts'), []);

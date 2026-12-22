@@ -5,14 +5,16 @@
  * 純粋。読むだけ（store・保存・DB・通信を読まない）。画面の文は作らない。
  * - 送る物は、下で 1 欄ずつ組み立てた物だけ（行を `...` で写さない）。旅行名・予算・レート・金額・メモ欄・住所・座標・リンク・
  *   リマインダー・添付・id は読まない
- * - `preview` は出来上がった本文からだけ作る（本文の文字の値はそのまま全部出す。足すのは欄の間の区切り ` / ` だけ。`use`・`lang`・番号・真偽は行に無い）
- * - 呼ぶ側の責任：`records` は旅行の id を持たないので、この旅行の記録だけを渡す
+ * - `preview` は出来上がった本文からだけ作る（番号 `n` を除く全部の欄を、欄の名前と値で。先頭に用途と答えの言語。項目名と種類の訳は画面が出す）
+ * - 自由な文字の欄は、URL を印にして送る（`assist-links-core.ts`）。字数は印にした後で数える
  */
 import type { AppLanguage } from '@/i18n/i18n-core';
 import {
   ASSIST_EVENT_KINDS, ASSIST_LIMITS, ASSIST_PACKING_CATEGORIES, ASSIST_USE_RULES, assistBodyBytes, assistCharCount,
+  assistHasVisible, assistIsCurrency, assistIsTz, assistStripInvisible,
   type AssistNeed, type AssistRef, type AssistRefs, type AssistRequestBody, type AssistSection, type AssistUse,
 } from './assist-contract-core';
+import { assistUrlSpans, createLinkMasker } from './assist-links-core';
 import { localDateIn } from './proplus-projection-core';
 import { isLive, type ListItem, type ProPlusStateV2 } from './proplus-v2-core';
 import { isValidTimeZone, parseLocal, type TripEvent } from './trip-events-core';
@@ -25,18 +27,28 @@ export type AssistContextInput = {
   tripId: number;
   now: Date;
   trip: { startDate: string | null; endDate: string | null; tz: string; currency: string; regions: readonly string[] };
-  /** 利用者が選んだメモ 1 件（`body` は選んだ範囲） */
-  note: { id: string; title: string; body: string } | null;
-  records: readonly { id: number; memo: string; category: string | null }[];
+  /**
+   * 利用者が選んだメモ 1 件。題と本文は `state` から読む。`range` は本文の中の送る所
+   * （`state` の本文の UTF-16 の位置。`end` は含まない。画面の文字の選択の値と同じ）
+   */
+  note: { id: string; range?: { start: number; end: number } } | null;
+  records: readonly { id: number; tripId: number | null; memo: string; category: string | null }[];
 };
 
-export type AssistPreview = readonly { section: AssistSection; lines: readonly string[] }[];
+/** `field` は本文の欄の名前。`request` は用途と答えの言語。`rows` の 1 件は、本文の 1 行（`trip` は 1 件目が日付など・続きが地域 1 件ずつ） */
+export type AssistPreviewField = { field: string; value: string | boolean };
+export type AssistPreview = readonly { section: 'request' | AssistSection; rows: readonly (readonly AssistPreviewField[])[] }[];
 /** 落とした区画だけ。`total` は送れる形の件数（空の題・読めない行は数えない）。`trip` は地域の件数 */
 export type AssistDropped = readonly { section: AssistSection; used: number; total: number }[];
 
 export type AssistContextResult =
-  | { ok: true; value: { body: AssistRequestBody; refs: AssistRefs; preview: AssistPreview; dropped: AssistDropped } }
-  | { ok: false; reason: 'nothing_to_send' | 'too_long' };
+  | {
+    ok: true;
+    /** `noteRange` は実際に送ったメモの範囲（広げた後。範囲を指定しない時と、メモを送らない時は null） */
+    value: { body: AssistRequestBody; refs: AssistRefs; preview: AssistPreview; dropped: AssistDropped; noteRange: NoteRange | null };
+  }
+  | { ok: false; reason: 'nothing_to_send' | 'too_long' | 'bad_range' };
+export type NoteRange = { start: number; end: number };
 
 // ─── 文字の直し ───────────────────────────────────────────────────────────────
 
@@ -46,49 +58,65 @@ const LONE_SURROGATE = /[\uD800-\uDFFF]/gu;
 const LINE_BREAKS = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/g;
 const CONTROLS_AND_SEPARATORS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 const CONTROLS_BUT_LF = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g;
-/** 見える字が 1 つも無い（空白と、幅の無い字だけ） */
-const INVISIBLE_ONLY = /^[\s\u200b-\u200f\u2060\ufeff]*$/;
 
-const visible = (s: string): string => (INVISIBLE_ONLY.test(s) ? '' : s);
+/** 見えない文字を除き、NFC にする。見える字が残らなければ '' */
+function finish(s: string): string {
+  const v = assistStripInvisible(s).normalize('NFC').trim();
+  return assistHasVisible(v) ? v : '';
+}
 
-/** 1 行の値にする */
+/** 1 行の値にする（上限で切るのは、URL を印にした後） */
 function oneLine(v: unknown): string {
   if (typeof v !== 'string') return '';
-  return visible(v.replace(LONE_SURROGATE, '\uFFFD').replace(CONTROLS_AND_SEPARATORS, ' ').normalize('NFC').trim());
+  return finish(v.replace(LONE_SURROGATE, '\uFFFD').replace(CONTROLS_AND_SEPARATORS, ' '));
 }
 
 /** 改行を `\n` にそろえて残す（メモの本文） */
 function manyLines(v: unknown): string {
   if (typeof v !== 'string') return '';
-  return visible(v.replace(LONE_SURROGATE, '\uFFFD').replace(LINE_BREAKS, '\n').replace(CONTROLS_BUT_LF, ' ').normalize('NFC').trim());
-}
-
-/** 上限を超える題は、上限 - 1 字＋「…」（コードポイントで数える） */
-function title(v: unknown, max: number): string {
-  const s = oneLine(v);
-  return assistCharCount(s) > max ? `${Array.from(s).slice(0, max - 1).join('')}\u2026` : s;
+  return finish(v.replace(LONE_SURROGATE, '\uFFFD').replace(LINE_BREAKS, '\n').replace(CONTROLS_BUT_LF, ' '));
 }
 
 /** 最初の空でない 1 行（どの改行の文字でも切る） */
-function firstLine(v: unknown, max: number): string {
+function firstLine(v: unknown): string {
   if (typeof v !== 'string') return '';
   for (const line of v.split(LINE_BREAKS)) {
-    const s = title(line, max);
+    const s = oneLine(line);
     if (s !== '') return s;
   }
   return '';
+}
+
+const timeZone = (v: string): string => (assistIsTz(v) && isValidTimeZone(v) ? v : '');
+
+// ─── メモの範囲 ───────────────────────────────────────────────────────────────
+
+/** 範囲の外・逆・空・整数でない物は null。字（サロゲートの組）と URL の途中に掛かる端は、丸ごと含む側へ広げる */
+function widen(text: string, range: NoteRange): NoteRange | null {
+  let { start, end } = range;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end > text.length || start >= end) return null;
+  const insidePair = (at: number): boolean => /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text.slice(at - 1, at + 1));
+  if (insidePair(start)) start -= 1;
+  if (insidePair(end)) end += 1;
+  for (const [from, to] of assistUrlSpans(text)) {
+    if (from < start && start < to) start = from;
+    if (from < end && end < to) end = to;
+  }
+  return { start, end };
 }
 
 // ─── 旅行 ───────────────────────────────────────────────────────────────────
 
 const date = (v: string | null): string => (v !== null && parseLocal(v, true) ? v : '');
 
-function tripFields(t: AssistContextInput['trip']): Omit<AssistRequestBody['trip'], 'regions'> {
+function tripFields(t: AssistContextInput['trip'], now: Date): Omit<AssistRequestBody['trip'], 'regions'> {
   let start = date(t.startDate);
   let end = date(t.endDate);
   // 中継は逆さの組を要求ごと断る
   if (start !== '' && end !== '' && end < start) start = end = '';
-  return { start, end, tz: isValidTimeZone(t.tz) ? t.tz : '', currency: /^[A-Z]{3}$/.test(t.currency) ? t.currency : '' };
+  const tz = timeZone(t.tz);
+  const today = Number.isFinite(now.getTime()) ? localDateIn(now.getTime(), tz || 'UTC') : '';
+  return { start, end, today, tz, currency: assistIsCurrency(t.currency) ? t.currency : '' };
 }
 
 // ─── 行の候補 ─────────────────────────────────────────────────────────────────
@@ -110,20 +138,19 @@ function ranked<S extends RowSection, T>(
     .map(({ source, order }) => ({ ...make(source), order }));
 }
 
-function eventCandidates(i: AssistContextInput, max: number, withoutPlaceOnly: boolean): Candidate<'events'>[] {
+function eventCandidates(i: AssistContextInput, today: string, withoutPlaceOnly: boolean): Candidate<'events'>[] {
   const places = new Map(i.state.places.filter(isLive).map((p) => [p.id, p]));
   // ほかの旅行に属するスポットの名前は、この旅行の予定に結ばれていても送らない（旅行に属さないスポットは送る）
   const placeName = (id: string | null): string => {
     const p = id === null ? undefined : places.get(id);
-    return p && (p.tripId === i.tripId || p.tripId === null) ? title(p.name, max) : '';
+    return p && (p.tripId === i.tripId || p.tripId === null) ? oneLine(p.name) : '';
   };
   const zones = new Map<string, boolean>();
   const zone = (z: string): string => {
     let ok = zones.get(z);
-    if (ok === undefined) zones.set(z, (ok = isValidTimeZone(z)));
+    if (ok === undefined) zones.set(z, (ok = timeZone(z) !== ''));
     return ok ? z : '';
   };
-  const today = Number.isFinite(i.now.getTime()) ? localDateIn(i.now.getTime(), zone(i.trip.tz) || 'UTC') : '';
 
   type Source = { e: TripEvent; title: string; end: string; upcoming: boolean };
   const sources: Source[] = [];
@@ -131,7 +158,7 @@ function eventCandidates(i: AssistContextInput, max: number, withoutPlaceOnly: b
     if (!isLive(e) || e.tripId !== i.tripId) continue;
     // 保存（U7）は `placeId` が null の予定にだけ付けるので、消えたスポットに結ばれた予定も「場所あり」として送らない
     if (withoutPlaceOnly && e.placeId !== null) continue;
-    const name = title(e.title, max);
+    const name = oneLine(e.title);
     if (name === '' || !parseLocal(e.startsLocal, e.allDay)) continue;
     const end = e.endsLocal !== null && parseLocal(e.endsLocal, e.allDay) && e.endsLocal >= e.startsLocal ? e.endsLocal : '';
     sources.push({ e, title: name, end, upcoming: (end || e.startsLocal).slice(0, 10) >= today });
@@ -159,12 +186,12 @@ function eventCandidates(i: AssistContextInput, max: number, withoutPlaceOnly: b
   );
 }
 
-function itemCandidates(i: AssistContextInput, lists: readonly string[], max: number): Candidate<'items'>[] {
+function itemCandidates(i: AssistContextInput, lists: readonly string[]): Candidate<'items'>[] {
   type Source = { it: ListItem; title: string };
   const sources: Source[] = [];
   for (const it of i.state.listItems) {
     if (!isLive(it) || it.tripId !== i.tripId || !lists.includes(it.listKind)) continue;
-    const name = title(it.title, max);
+    const name = oneLine(it.title);
     if (name !== '') sources.push({ it, title: name });
   }
   sources.sort((a, b) => lists.indexOf(a.it.listKind) - lists.indexOf(b.it.listKind)
@@ -188,10 +215,10 @@ function itemCandidates(i: AssistContextInput, lists: readonly string[], max: nu
   );
 }
 
-function placeCandidates(i: AssistContextInput, max: number): Candidate<'places'>[] {
+function placeCandidates(i: AssistContextInput): Candidate<'places'>[] {
   const sources = i.state.places
     .filter((p) => isLive(p) && p.tripId === i.tripId)
-    .map((p) => ({ p, name: title(p.name, max) }))
+    .map((p) => ({ p, name: oneLine(p.name) }))
     .filter((x) => x.name !== '');
   return ranked<'places', (typeof sources)[number]>(sources, () => 0, ({ p, name }) => ({
     row: { n: 0, name }, ref: { kind: 'place', id: p.id, updatedAt: p.updatedAt },
@@ -199,10 +226,10 @@ function placeCandidates(i: AssistContextInput, max: number): Candidate<'places'
 }
 
 /** 未分類の記録のメモの 1 行目だけ */
-function recordCandidates(i: AssistContextInput, max: number): Candidate<'records'>[] {
+function recordCandidates(i: AssistContextInput): Candidate<'records'>[] {
   const sources = i.records
-    .filter((r) => r.category === null || r.category === '')
-    .map((r) => ({ r, memo: firstLine(r.memo, max) }))
+    .filter((r) => r.tripId === i.tripId && (r.category === null || r.category === ''))
+    .map((r) => ({ r, memo: firstLine(r.memo) }))
     .filter((x) => x.memo !== '');
   return ranked<'records', (typeof sources)[number]>(sources, () => 0, ({ r, memo }) => ({
     row: { n: 0, memo }, ref: { kind: 'record', id: r.id, category: r.category },
@@ -212,7 +239,7 @@ function recordCandidates(i: AssistContextInput, max: number): Candidate<'record
 // ─── 大きさ ──────────────────────────────────────────────────────────────────
 
 const emptyBody = (use: AssistUse, lang: AppLanguage): AssistRequestBody => ({
-  use, lang, question: '', trip: { start: '', end: '', tz: '', currency: '', regions: [] },
+  use, lang, question: '', trip: { start: '', end: '', today: '', tz: '', currency: '', regions: [] },
   events: [], items: [], places: [], note: { title: '', body: '' }, records: [],
 });
 
@@ -233,6 +260,8 @@ const FILL_ORDER: Record<AssistUse, readonly (readonly RowSection[])[]> = {
 };
 
 const ROW_SECTIONS: readonly RowSection[] = ['events', 'items', 'places', 'records'];
+/** 行の中の、自由な文字の欄 */
+const FREE_FIELDS = ['title', 'place', 'name', 'memo'];
 
 function meets(body: AssistRequestBody, needs: readonly (readonly AssistNeed[])[]): boolean {
   const has: Record<AssistNeed, boolean> = {
@@ -248,20 +277,22 @@ function meets(body: AssistRequestBody, needs: readonly (readonly AssistNeed[])[
 }
 
 function previewOf(body: AssistRequestBody): AssistPreview {
-  const line = (...values: string[]): string => values.filter((v) => v !== '').join(' / ');
-  const lines: Record<AssistSection, string[]> = {
-    question: [body.question],
-    trip: [line(body.trip.start, body.trip.end, body.trip.tz, body.trip.currency), ...body.trip.regions],
-    events: body.events.map((e) => line(e.title, e.kind, e.start, e.end, e.tz, e.place)),
-    items: body.items.map((x) => line(x.list, x.title, x.category)),
-    places: body.places.map((p) => p.name),
-    // 本文の中の空の行も、送る文字なので残す
-    note: [...(body.note.title === '' ? [] : [body.note.title]), ...(body.note.body === '' ? [] : body.note.body.split('\n'))],
-    records: body.records.map((r) => r.memo),
-  };
-  return (['question', 'trip', 'events', 'items', 'places', 'note', 'records'] as const)
-    .map((section) => ({ section, lines: section === 'note' ? lines[section] : lines[section].filter((l) => l !== '') }))
-    .filter((s) => s.lines.length > 0);
+  /** 番号 `n` を除く欄を、本文の順のまま */
+  const fields = (row: object): AssistPreviewField[] =>
+    Object.entries(row).filter(([field]) => field !== 'n').map(([field, value]) => ({ field, value: value as string | boolean }));
+  const { regions, ...trip } = body.trip;
+  const hasTrip = regions.length > 0 || Object.values(trip).some((v) => v !== '');
+  const sections: AssistPreview = [
+    { section: 'request', rows: [fields({ use: body.use, lang: body.lang })] },
+    { section: 'question', rows: body.question === '' ? [] : [fields({ question: body.question })] },
+    { section: 'trip', rows: hasTrip ? [fields(trip), ...regions.map((r) => fields({ regions: r }))] : [] },
+    { section: 'events', rows: body.events.map(fields) },
+    { section: 'items', rows: body.items.map(fields) },
+    { section: 'places', rows: body.places.map(fields) },
+    { section: 'note', rows: body.note.title === '' && body.note.body === '' ? [] : [fields(body.note)] },
+    { section: 'records', rows: body.records.map(fields) },
+  ];
+  return sections.filter((s) => s.rows.length > 0);
 }
 
 export function buildAssistContext(i: AssistContextInput): AssistContextResult {
@@ -271,25 +302,41 @@ export function buildAssistContext(i: AssistContextInput): AssistContextResult {
   const max = limits.title_max_chars;
   const body = emptyBody(i.use, i.lang);
 
-  // 問いとメモは落とさない
-  if (uses('question')) {
-    body.question = oneLine(i.question);
-    if (assistCharCount(body.question) > limits.question_max_chars) return { ok: false, reason: 'too_long' };
-  }
+  // 送る候補の値（制御文字などを直した後・URL を印にする前）
+  const question = uses('question') ? oneLine(i.question) : '';
+  const picked = uses('note') && i.note !== null ? i.note.id : null;
+  const note = i.state.notes.find((n) => n.id === picked && n.tripId === i.tripId && isLive(n));
+  const range = note ? i.note?.range : undefined;
+  const noteRange = range === undefined ? null : widen(note?.body ?? '', range);
+  if (range !== undefined && noteRange === null) return { ok: false, reason: 'bad_range' };
+  const noteBody = note ? manyLines(noteRange ? note.body.slice(noteRange.start, noteRange.end) : note.body) : '';
+  // 選んだ所に見える字が無い
+  if (noteRange !== null && noteBody === '') return { ok: false, reason: 'bad_range' };
+  const noteTitle = noteBody === '' ? '' : oneLine(note?.title);
+  if (uses('trip')) body.trip = { ...tripFields(i.trip, i.now), regions: [] };
+  const regions = uses('trip') ? i.trip.regions.map(oneLine).filter((r) => r !== '') : [];
+  const candidates: { [S in RowSection]: Candidate<S>[] } = {
+    events: uses('events') ? eventCandidates(i, body.trip.today, rule.eventRows === 'without_place') : [],
+    items: uses('items') ? itemCandidates(i, rule.itemLists) : [],
+    places: uses('places') ? placeCandidates(i) : [],
+    records: uses('records') ? recordCandidates(i) : [],
+  };
+  const masker = createLinkMasker([
+    question, noteTitle, noteBody, ...regions,
+    ...candidates.events.flatMap((c) => [c.row.title, c.row.place]), ...candidates.items.map((c) => c.row.title),
+    ...candidates.places.map((c) => c.row.name), ...candidates.records.map((c) => c.row.memo),
+  ]);
+
+  // 問いとメモは落とさない。字数は URL を印にした後で数える
+  const one = (value: string, limit?: number): string => masker.commit(masker.mask([value], limit))[0];
+  body.question = one(question);
+  if (assistCharCount(body.question) > limits.question_max_chars) return { ok: false, reason: 'too_long' };
   let noteId: string | null = null;
-  const note = i.note;
-  if (uses('note') && note !== null && i.state.notes.some((n) => n.id === note.id && n.tripId === i.tripId && isLive(n))) {
-    const text = manyLines(note.body);
+  if (note && noteBody !== '') {
+    const text = one(noteBody);
     if (assistCharCount(text) > limits.note_max_chars) return { ok: false, reason: 'too_long' };
-    if (text !== '') {
-      body.note = { title: title(note.title, max), body: text };
-      noteId = note.id;
-    }
-  }
-  let regions: string[] = [];
-  if (uses('trip')) {
-    body.trip = { ...tripFields(i.trip), regions: [] };
-    regions = i.trip.regions.map((r) => title(r, max)).filter((r) => r !== '');
+    body.note = { title: one(noteTitle, max), body: text };
+    noteId = note.id;
   }
 
   let bytes = assistBodyBytes(body);
@@ -306,23 +353,19 @@ export function buildAssistContext(i: AssistContextInput): AssistContextResult {
   const empty = emptyBody(i.use, i.lang);
   const emptyBytes = assistBodyBytes(empty);
 
-  for (const region of regions) {
-    const more = assistBodyBytes({ ...empty, trip: { ...empty.trip, regions: [region] } }) - emptyBytes;
-    const moreJson = jsonBytes(region) + 1;
+  for (const region of regions.slice(0, limits.regions_max)) {
+    const masked = masker.mask([region], max);
+    const [text] = masked.texts;
+    const more = assistBodyBytes({ ...empty, trip: { ...empty.trip, regions: [text] } }) - emptyBytes;
+    const moreJson = jsonBytes(text) + 1;
     if (!fits(more, moreJson)) break;
     take(more, moreJson);
-    body.trip.regions.push(region);
+    masker.commit(masked);
+    body.trip.regions.push(text);
   }
   if (body.trip.regions.length < regions.length) {
     dropped.push({ section: 'trip', used: body.trip.regions.length, total: regions.length });
   }
-
-  const candidates: { [S in RowSection]: Candidate<S>[] } = {
-    events: uses('events') ? eventCandidates(i, max, rule.eventRows === 'without_place') : [],
-    items: uses('items') ? itemCandidates(i, rule.itemLists, max) : [],
-    places: uses('places') ? placeCandidates(i, max) : [],
-    records: uses('records') ? recordCandidates(i, max) : [],
-  };
 
   // 送る物がそもそも無いのか、大きさで入らなかったのかを分けるため、候補だけで先に見る
   const everything = {
@@ -341,12 +384,18 @@ export function buildAssistContext(i: AssistContextInput): AssistContextResult {
     const picked = chosen[section] as Candidate<S>[];
     const next = (candidates[section] as Candidate<S>[])[picked.length];
     if (next === undefined || picked.length >= limits[`${section}_max`]) return false;
-    const more = assistBodyBytes({ ...empty, [section]: [next.row] }) - emptyBytes;
+    // 自由な文字の欄は、URL を印にして上限で切ってから大きさを見る
+    const row: Record<string, unknown> = { ...next.row };
+    const keys = FREE_FIELDS.filter((key) => typeof row[key] === 'string');
+    const masked = masker.mask(keys.map((key) => row[key] as string), max);
+    keys.forEach((key, at) => { row[key] = masked.texts[at]; });
+    const more = assistBodyBytes({ ...empty, [section]: [row] }) - emptyBytes;
     // 番号は後で振るので、大きい方の桁で見積もる
-    const moreJson = jsonBytes({ ...next.row, n: 999 }) + 1;
+    const moreJson = jsonBytes({ ...row, n: 999 }) + 1;
     if (!fits(more, moreJson)) return false;
     take(more, moreJson);
-    picked.push(next);
+    masker.commit(masked);
+    picked.push({ ...next, row: row as Row<S> });
     return true;
   };
   for (const group of FILL_ORDER[i.use]) {
@@ -374,5 +423,5 @@ export function buildAssistContext(i: AssistContextInput): AssistContextResult {
   }
 
   if (!meets(body, rule.needs)) return { ok: false, reason: 'too_long' };
-  return { ok: true, value: { body, refs: { byNumber, noteId }, preview: previewOf(body), dropped } };
+  return { ok: true, value: { body, refs: { byNumber, noteId, links: masker.links() }, preview: previewOf(body), dropped, noteRange } };
 }

@@ -25,7 +25,31 @@ function textValues(body) {
   ];
 }
 const rowsOf = (body) => [...body.events, ...body.items, ...body.places, ...body.records];
-const previewText = (preview) => preview.flatMap((s) => s.lines).join('\n');
+const previewText = (preview) => preview.flatMap((s) => s.rows.flatMap((r) => r.map((f) => `${f.field}=${f.value}`))).join('\n');
+
+/** preview だけから本文を作り直す（番号は順に振る） */
+function rebuild(preview) {
+  const body = {
+    question: '', trip: { start: '', end: '', today: '', tz: '', currency: '', regions: [] },
+    events: [], items: [], places: [], note: { title: '', body: '' }, records: [],
+  };
+  let n = 0;
+  for (const { section, rows } of preview) {
+    const objects = rows.map((r) => Object.fromEntries(r.map((f) => [f.field, f.value])));
+    if (section === 'request') Object.assign(body, objects[0]);
+    else if (section === 'question') body.question = objects[0].question;
+    else if (section === 'trip') body.trip = { ...objects[0], regions: objects.slice(1).map((o) => o.regions) };
+    else if (section === 'note') body.note = objects[0];
+    else body[section] = objects.map((o) => ({ n: ++n, ...o }));
+  }
+  return body;
+}
+
+/** 本文の自由な文字の欄 */
+const freeValues = (b) => [
+  b.question, b.note.title, b.note.body, ...b.trip.regions, ...b.events.flatMap((e) => [e.title, e.place]),
+  ...b.items.map((x) => x.title), ...b.places.map((x) => x.name), ...b.records.map((x) => x.memo),
+];
 
 /** 出来た物がいつも守る事 */
 function check(value, use) {
@@ -34,7 +58,16 @@ function check(value, use) {
   const rule = c.ASSIST_USE_RULES[use];
   for (const v of textValues(body)) assert.ok(relayLine(v), `relay: ${JSON.stringify(v)}`);
   assert.ok(body.note.body.isWellFormed() && !/[^\P{Cc}\n]|[\u2028\u2029]/u.test(body.note.body), 'note body');
-  for (const v of [...textValues(body), body.note.body]) assert.equal(v, v.normalize('NFC'));
+  for (const v of [...textValues(body), body.note.body]) {
+    assert.equal(v, v.normalize('NFC'));
+    assert.equal(v, c.assistStripInvisible(v), 'invisible');
+    assert.ok(v === '' || c.assistHasVisible(v), 'blank');
+  }
+  for (const v of freeValues(body)) assert.ok(!c.assistHasUrl(v), `url: ${v}`);
+  for (const t of [body.trip.tz, ...body.events.map((e) => e.tz)]) assert.ok(c.assistIsTz(t));
+  assert.ok(c.assistIsCurrency(body.trip.currency));
+  assert.equal(body.trip.today !== '', rule.sections.includes('trip'), 'today');
+  assert.ok(body.trip.regions.length <= limits.regions_max);
   assert.ok(c.assistBodyBytes(body) <= limits.max_bytes, 'bytes');
   assert.ok(Buffer.byteLength(JSON.stringify(body)) <= limits.body_max_bytes, 'json');
   assert.deepEqual(rowsOf(body).map((r) => r.n), rowsOf(body).map((_, i) => i + 1), 'numbers');
@@ -43,24 +76,18 @@ function check(value, use) {
     assert.ok(body[section].length <= limits[`${section}_max`], `${section} count`);
     for (const row of body[section]) assert.equal(refs.byNumber.get(row.n).kind, kind);
   }
+  // 戻す表の URL は、本文に印がある物だけ
+  const sent = freeValues(body).join('\n');
+  for (const n of refs.links.urls.keys()) assert.ok(sent.includes(c.assistLinkMark(n)), `unused link ${n}`);
   for (const d of dropped) assert.ok(d.used < d.total);
   assert.equal(body.use, use);
   // 使わない区画は空
   if (!rule.sections.includes('question')) assert.equal(body.question, '');
-  if (!rule.sections.includes('trip')) assert.deepEqual(body.trip, { start: '', end: '', tz: '', currency: '', regions: [] });
+  if (!rule.sections.includes('trip')) assert.deepEqual(body.trip, { start: '', end: '', today: '', tz: '', currency: '', regions: [] });
   if (!rule.sections.includes('note')) assert.deepEqual(body.note, { title: '', body: '' });
   for (const s of ['events', 'items', 'places', 'records']) if (!rule.sections.includes(s)) assert.deepEqual(body[s], []);
-  // preview は本文の文字そのもの：全部の値がどれかの行にあり、行は本文の値だけから出来ている
-  const all = previewText(preview);
-  for (const v of [...textValues(body), ...body.note.body.split('\n')]) assert.ok(all.includes(v), `preview lacks ${v}`);
-  const known = new Set([...textValues(body), ...body.note.body.split('\n')]);
-  const joined = (...v) => v.filter((x) => x !== '').join(' / ');
-  for (const l of [
-    joined(body.trip.start, body.trip.end, body.trip.tz, body.trip.currency),
-    ...body.events.map((e) => joined(e.title, e.kind, e.start, e.end, e.tz, e.place)),
-    ...body.items.map((x) => joined(x.list, x.title, x.category)),
-  ]) known.add(l);
-  for (const s of preview) for (const l of s.lines) assert.ok(known.has(l), `preview has ${l}`);
+  assert.deepEqual(rebuild(preview), body, 'preview');
+  assert.equal(preview[0].section, 'request');
 }
 
 const AT = '2026-01-01T00:00:00.000Z';
@@ -83,7 +110,7 @@ const state = (more = {}) => ({
 const input = (use, more = {}) => ({
   use, lang: 'ja', question: '', state: state(), tripId: 1, now: new Date('2026-12-29T00:00:00Z'),
   trip: { startDate: '2026-12-28', endDate: '2027-01-03', tz: 'Europe/Paris', currency: 'EUR', regions: ['Paris'] },
-  note: null, records: [], ...more,
+  note: null, ...more, records: (more.records ?? []).map((r) => ({ tripId: 1, ...r })),
 });
 const ok = (i) => {
   const r = buildAssistContext(i);
@@ -126,7 +153,7 @@ function marked(use) {
     question: 'SEND-question',
     state: state({
       events, listItems, places,
-      notes: [memoNote('ID-nt1'), memoNote('ID-nt2', { title: 'NO-othernotetitle', body: 'NO-othernotebody' })],
+      notes: [memoNote('ID-nt1', { title: 'SEND-notetitle', body: 'SEND-notebody' }), memoNote('ID-nt2', { title: 'NO-othernotetitle', body: 'NO-othernotebody' })],
       reminders: [base('ID-rm', { tripId: 1, title: 'NO-reminder' })],
       attachments: [base('ID-at', { tripId: 1, name: 'NO-attachment', url: 'https://NO-attachmenturl' })],
     }),
@@ -134,10 +161,12 @@ function marked(use) {
       startDate: '2026-12-28', endDate: '2027-01-03', tz: 'Europe/Paris', currency: 'EUR', regions: ['SEND-region'],
       name: 'NO-tripname', budget: 424242, rate: 424242,
     },
-    note: { id: 'ID-nt1', title: 'SEND-notetitle', body: 'SEND-notebody', memo: 'NO-x' },
+    note: { id: 'ID-nt1', title: 'NO-passedtitle', body: 'NO-passedbody' },
     records: [
       { id: 424243, memo: 'SEND-record\nNO-secondline', category: null, amount: 424242, imageUri: 'NO-photo' },
       { id: 424244, memo: 'NO-categorized', category: 'food' },
+      { id: 424245, memo: 'NO-othertriprecord', category: null, tripId: 2 },
+      { id: 424246, memo: 'NO-notriprecord', category: null, tripId: null },
     ],
   });
 }
@@ -156,7 +185,7 @@ test('7 用途：送る欄だけが出て、送らない欄は本文にも previ
   for (const use of c.ASSIST_USES) {
     const { body, preview, dropped } = ok(marked(use));
     for (const text of [JSON.stringify(body), previewText(preview)]) {
-      assert.doesNotMatch(text, /NO-|ID-|424242|42424[34]|48\.42/, use);
+      assert.doesNotMatch(text, /NO-|ID-|42424\d|48\.42/, use);
       for (const s of SENT[use]) assert.ok(text.includes(s), `${use} ${s}`);
       const found = new Set(text.match(/SEND-[A-Za-z]+/g));
       assert.deepEqual([...found].sort(), [...SENT[use]].sort(), use);
@@ -187,7 +216,9 @@ test('中身の形は見本の行と同じ欄だけ・refs は元の id と upda
 });
 
 test('問い・メモを使わない用途は、長くても無視する', () => {
-  ok({ ...marked('schedule_improve'), question: 'q'.repeat(5000), note: { id: 'ID-nt1', title: 't', body: 'b'.repeat(5000) } });
+  const long = marked('schedule_improve');
+  long.state.notes[0].body = 'b'.repeat(5000);
+  ok({ ...long, question: 'q'.repeat(5000) });
 });
 
 test('問い：500 字までは通り、501 字は too_long。空なら nothing_to_send', () => {
@@ -196,7 +227,7 @@ test('問い：500 字までは通り、501 字は too_long。空なら nothing_
   assert.equal(reason(q('a'.repeat(501))), 'too_long');
   // NFC の後で数える（分解した形の 1000 コードポイントは 500 字）
   assert.equal([...ok(q('e\u0301'.repeat(500))).body.question].length, 500);
-  for (const empty of ['', '   ', '\n\u2028\t', '\u200b\u2060']) assert.equal(reason(q(empty)), 'nothing_to_send');
+  for (const empty of ['', '   ', '\n\u2028\t', '\u200b\u2060', '\u200d\ufe0f', '\u3164\u2800', '\u{e0041}']) assert.equal(reason(q(empty)), 'nothing_to_send');
 });
 
 test('文字の直し：改行・制御文字・壊れたサロゲート', () => {
@@ -210,17 +241,13 @@ test('文字の直し：改行・制御文字・壊れたサロゲート', () =>
   assert.equal(v.body.question, want);
   assert.equal(v.body.events[0].title, want);
   assert.equal(v.body.items[0].title, `\uFFFD${want}`);
-  assert.deepEqual(v.body.trip, { start: '', end: '', tz: '', currency: '', regions: [want] });
+  assert.deepEqual(v.body.trip, { start: '', end: '', today: '2026-12-29', tz: '', currency: '', regions: [want] });
 });
 
 test('メモの本文は改行を \\n にそろえて残し、ほかの制御文字は空白', () => {
-  const notes = [memoNote('n1')];
-  const v = ok(input('note_tidy', {
-    state: state({ notes }),
-    note: { id: 'n1', title: 'a\nb', body: '\n 1\r\n2\r3\u20284\u20295\u00856\v7\f8\n\n9\t0\u0000x\ud800 \n' },
-  }));
+  const notes = [memoNote('n1', { title: 'a\nb', body: '\n 1\r\n2\r3\u20284\u20295\u00856\v7\f8\n\n9\t0\u0000x\ud800 \n' })];
+  const v = ok(input('note_tidy', { state: state({ notes }), note: { id: 'n1' } }));
   assert.deepEqual(v.body.note, { title: 'a b', body: '1\n2\n3\n4\n5\n6\n7\n8\n\n9 0 x\uFFFD' });
-  assert.equal(v.preview[0].lines.length, 11);
 });
 
 test('記録は、どの改行の文字でも 1 行目だけ・未分類だけ', () => {
@@ -284,15 +311,15 @@ test('needs：要る物が無ければ nothing_to_send', () => {
   assert.equal(reason(input('place_link', { state: state({ events: [event('e')] }) })), 'nothing_to_send');
   assert.equal(reason(input('place_link', { state: state({ places: [spot('p')] }) })), 'nothing_to_send');
   // 候補はあるのに、先に入る地域で 1 件も入らない時は too_long
-  const crowded = { ...none, regions: Array.from({ length: 200 }, () => '\u3042'.repeat(80)) };
+  const crowded = { ...none, regions: Array.from({ length: 20 }, () => '\u{1F600}'.repeat(80)) };
   const long = state({ events: [event('e', { title: '\u3042'.repeat(80), placeId: 'p' })], places: [spot('p', { name: '\u3042'.repeat(80) })] });
   assert.equal(reason(input('schedule_improve', { trip: crowded, state: long })), 'too_long');
   // メモは、この旅行の生きている物だけ
-  const n = { id: 'n', title: 't', body: 'b' };
+  const n = { id: 'n' };
   for (const notes of [[], [memoNote('n', { tripId: 2 })], [memoNote('n', { deletedAt: AT })]]) {
     assert.equal(reason(input('note_tidy', { state: state({ notes }), note: n })), 'nothing_to_send');
   }
-  assert.equal(reason(input('note_tidy', { state: state({ notes: [memoNote('n')] }), note: { ...n, body: ' \n ' } })), 'nothing_to_send');
+  assert.equal(reason(input('note_tidy', { state: state({ notes: [memoNote('n', { body: ' \n ' })] }), note: n })), 'nothing_to_send');
 });
 
 test('place_link の「場所の無い」は placeId が null の事。結び先がほかの旅行・名前が空・消えた予定は送らない', () => {
@@ -404,7 +431,7 @@ test('JSON にした本文も body_max_bytes を超えない（引用符は JSON
 });
 
 test('メモ：900 字は通り 901 字は too_long。900 字以内でもバイトを超えたら too_long', () => {
-  const of = (body) => input('note_tidy', { state: state({ notes: [memoNote('n')] }), note: { id: 'n', title: 't', body } });
+  const of = (body) => input('note_tidy', { state: state({ notes: [memoNote('n', { title: 't', body })] }), note: { id: 'n' } });
   assert.equal(ok(of('a'.repeat(900))).body.note.body.length, 900);
   assert.equal(reason(of('a'.repeat(901))), 'too_long');
   ok(of('\u3042'.repeat(900)));
@@ -417,7 +444,7 @@ const random = (seed) => () => (seed = (seed * 48271) % 2147483647) / 2147483647
 test('乱数：旅行は混ざらず、番号・上限・preview がいつも合う', () => {
   const next = random(20261223);
   const pick = (list) => list[Math.floor(next() * list.length)];
-  const pieces = ['a', '\u3042', '\u00e9', 'e\u0301', '\u{1F600}', '\ud800', '\udc00', '\n', '\r', '\u2028', '\t', '\u0000', '"', '\\', ' ', '\u200d', '/'];
+  const pieces = ['http://x.jp/a', '://', 'www.', '[link1]', '\u200b', '\u202e', '\uff48\uff54\uff54\uff50', '\u2026', 'a', '\u3042', '\u00e9', 'e\u0301', '\u{1F600}', '\ud800', '\udc00', '\n', '\r', '\u2028', '\t', '\u0000', '"', '\\', ' ', '\u200d', '/'];
   const text = (mark) => mark + Array.from({ length: Math.floor(next() ** 3 * 120) }, () => pick(pieces)).join('');
   let built = 0;
   for (let round = 0; round < 250; round++) {
@@ -436,12 +463,12 @@ test('乱数：旅行は混ざらず、番号・上限・preview がいつも合
     const listItems = make((id, t, s) => item(id, {
       tripId: t, title: s, listKind: pick(['packing', 'shopping']), checked: next() < 0.5, sortKey: Math.floor(next() * 9),
     }), 'i');
-    const notes = [memoNote('n', { tripId })];
+    const notes = [memoNote('n', { tripId, title: text(`T${tripId}-`), body: text(`T${tripId}-`) })];
     for (const use of c.ASSIST_USES) {
       const i = input(use, {
         tripId, question: text('q'), state: state({ places, events, listItems, notes }),
-        note: { id: 'n', title: text(`T${tripId}-`), body: text(`T${tripId}-`) },
-        records: [{ id: 1, memo: text(`T${tripId}-`), category: null }],
+        note: { id: 'n' },
+        records: [{ id: 1, memo: text(`T${tripId}-`), category: null, tripId }],
         trip: { startDate: '2026-12-28', endDate: '2027-01-03', tz: 'Europe/Paris', currency: 'EUR', regions: [text(`T${tripId}-`)] },
       });
       const r = buildAssistContext(i);
@@ -485,7 +512,209 @@ test('読むだけ：入力を書き換えない。保存・通信の部品を�
   assert.equal(JSON.stringify(i), before);
   const source = fs.readFileSync(new URL('./assist-context-core.ts', import.meta.url), 'utf8');
   const imports = [...source.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
+  const links = fs.readFileSync(new URL('./assist-links-core.ts', import.meta.url), 'utf8');
+  assert.deepEqual([...links.matchAll(/from '([^']+)'/g)].map((m) => m[1]), ['./assist-contract-core']);
   assert.deepEqual(imports.sort(), [
-    './assist-contract-core', './proplus-projection-core', './proplus-v2-core', './trip-events-core', '@/i18n/i18n-core',
+    './assist-contract-core', './assist-links-core', './proplus-projection-core', './proplus-v2-core', './trip-events-core', '@/i18n/i18n-core',
   ]);
+});
+
+// ─── URL の印・見えない文字・地域の件数・today ─────────────────────────────────
+
+const l = await import('./assist-links-core.ts');
+
+test('印：置き換えた後は URL が無く、戻すと元と同じ', () => {
+  const texts = [
+    '予約 https://booking.example.com/r?id=ABC123&t=z を見て。',
+    '詳しくはhttp://a.jp/xです', '(https://en.wikipedia.org/wiki/A_(b)).', 'https://a.com/予約/TOKEN9?k=1', 'http://例え.jp/道',
+    'ＨＴＴＰＳ：／／ａ．ｃｏｍ／ｂ', 'www.example.com, ok', 'h\u200dttp://x', 'ftp://h/p', 'say http', 'a\nhttps://b.c/d\ne',
+    '𝐡𝐭𝐭𝐩://m', '(www.)', '「https://a.b/c」、次',
+  ];
+  const { texts: masked, links } = l.assistMaskLinks(texts);
+  for (const t of masked) assert.ok(!c.assistHasUrl(t), t);
+  assert.doesNotMatch(masked.join('\n'), /booking|ABC123|TOKEN9|予約\/|例え|wikipedia/);
+  assert.deepEqual(l.assistRestoreLinks(masked, links), { texts, missing: [] });
+  assert.equal(masked[0], '予約 [link1] を見て。');
+  assert.equal(masked[1], '詳しくは[link2]です');
+  assert.equal(masked[2], '([link3]).');
+  // 全角・飾り文字・つなぎの挟まった URL も、そこだけを印にする（値の全部にはしない）
+  const odd = ['ＨＴＴＰＳ：／／ａ．ｃｏｍ', '𝐡𝐭𝐭𝐩://m', 'ht\u200dtp://x', 'www\ufe0f.a.jp'];
+  for (const u of odd) assert.equal(l.assistMaskLinks([`see ${u} ok`]).texts[0], 'see [link1] ok', u);
+});
+
+test('印の乱数：置き換えた後は URL が無く、戻すと元と同じ', () => {
+  const next = random(7);
+  const pieces = [
+    'http', 'https://', '://', 'www.', 'a', 'b.com', '/', '?', '=', '.', ',', '(', ')', '[', ']', '[link1]', '[link', ' ', '\n',
+    '\u3042', '\u3002', '\uff0f', '\uff48\uff54\uff54\uff50', '\u200d', '\ufe0f', '\u{1F600}', '"', '<', ':', '!', "'",
+  ];
+  for (let round = 0; round < 4000; round++) {
+    const texts = Array.from({ length: 1 + Math.floor(next() * 3) }, () => Array.from(
+      { length: Math.floor(next() * 14) }, () => pieces[Math.floor(next() * pieces.length)],
+    ).join('').normalize('NFC'));
+    const masked = l.assistMaskLinks(texts);
+    for (const t of masked.texts) assert.ok(!c.assistHasUrl(t), JSON.stringify([texts, t]));
+    assert.deepEqual(l.assistRestoreLinks(masked.texts, masked.links), { texts, missing: [] }, JSON.stringify(texts));
+  }
+  const started = Date.now();
+  l.assistMaskLinks([`http://a${'.'.repeat(200000)}`, `${'http://a '.repeat(2000)}`]);
+  assert.ok(Date.now() - started < 5000);
+});
+
+test('印：元から書いてある番号は使わない。知らない印は外し、欠けた URL は missing', () => {
+  const { texts, links } = l.assistMaskLinks(['see [link1] and [link3]', 'https://a.b/1 https://a.b/2 https://a.b/3']);
+  assert.deepEqual(texts, ['see [link1] and [link3]', '[link2] [link4] [link5]']);
+  assert.deepEqual([...links.literal].sort(), [1, 3]);
+  assert.deepEqual(l.assistRestoreLinks(['[link1] [link4] [link4] [link9]'], links), {
+    texts: ['[link1] https://a.b/2 https://a.b/2 '], missing: ['https://a.b/1', 'https://a.b/3'],
+  });
+});
+
+test('全部の自由な文字の欄の URL は印にして送り、refs.links で戻せる', () => {
+  const url = (k) => `https://secret.example.com/${k}`;
+  const st = state({
+    events: [event('e', { title: `t ${url('event')}`, placeId: 'p' })], places: [spot('p', { name: `p ${url('place')}` })],
+    listItems: [item('i', { title: `i ${url('item')}` })],
+    notes: [memoNote('n', { title: `n ${url('ntitle')}`, body: `b ${url('nbody')}\n[link1]` })],
+  });
+  const trip = { startDate: null, endDate: null, tz: '', currency: '', regions: [`r ${url('region')}`] };
+  const want = { trip_question: 5, place_link: 0, note_tidy: 2, record_category: 1 };
+  for (const [use, count] of Object.entries(want)) {
+    const free = use === 'place_link' ? state({ ...st, events: [event('e', { title: url('event') })] }) : st;
+    const v = ok(input(use, {
+      question: `q ${url('question')}`, state: free, trip, note: { id: 'n' },
+      records: [{ id: 1, memo: `m ${url('record')}\n${url('second')}`, category: null }],
+    }));
+    assert.doesNotMatch(JSON.stringify(v.body) + previewText(v.preview), /secret|http/, use);
+    if (use === 'place_link') assert.equal(v.refs.links.urls.size, 2);
+    else assert.equal(v.refs.links.urls.size, count, use);
+    const back = l.assistRestoreLinks(freeValues(v.body), v.refs.links);
+    assert.deepEqual(back.missing, [], use);
+    if (use === 'note_tidy') assert.deepEqual(back.texts.slice(1, 3), [`n ${url('ntitle')}`, `b ${url('nbody')}\n[link1]`]);
+  }
+});
+
+test('字数は印にした後で数える。切る時に印を割らない・URL と読まれる形を作らない', () => {
+  const long = `https://a.b/${'x'.repeat(600)}`;
+  assert.equal(ok(input('trip_question', { question: `q ${long}` })).body.question, 'q [link1]');
+  const title = (t) => ok(input('schedule_improve', { state: state({ events: [event('e', { title: t })] }) }));
+  assert.equal(title(`a ${long}`).body.events[0].title, 'a [link1]');
+  const split80 = title(`${'a'.repeat(75)} ${long} tail`);
+  assert.equal(split80.body.events[0].title, `${'a'.repeat(75)} \u2026`);
+  assert.equal(split80.refs.links.urls.size, 0);
+  const www = title(`${'a'.repeat(76)}wwwbbbbbbbb`).body.events[0].title;
+  assert.ok(!c.assistHasUrl(www) && www.endsWith('\u2026'), www);
+});
+
+test('大きさで落とした行の URL は、戻す表に入れない', () => {
+  const events = Array.from({ length: 40 }, (_, i) => event(`e${String(i).padStart(2, '0')}`, { title: `https://a.b/${i}` }));
+  const v = ok(input('schedule_improve', { state: state({ events }) }));
+  assert.equal(v.refs.links.urls.size, 30);
+});
+
+test('見えない文字は除き、つなぎ（絵文字の ZWJ・異体字）は残す', () => {
+  const family = '\u{1F468}\u200D\u{1F469}';
+  const dirty = `a\u200b\u200c\u200e\u200f\u202e\u2066\ufeff\u00ad\u{e0041}b${family}\u2764\ufe0f`;
+  const v = ok(input('trip_question', { question: dirty, state: state({ listItems: [item('i', { title: dirty })] }) }));
+  assert.equal(v.body.question, `ab${family}\u2764\ufe0f`);
+  assert.equal(v.body.items[0].title, v.body.question);
+});
+
+test('tz と通貨は約束の形だけ。today は旅行の時刻帯・読めなければ UTC。使わない用途は空', () => {
+  const run = (tz, currency = 'EUR') => ok(input('packing_missing', {
+    now: new Date('2026-12-29T23:30:00Z'), trip: { startDate: null, endDate: null, tz, currency, regions: ['r'] },
+  })).body.trip;
+  assert.deepEqual([run('Europe/Paris').today, run('Europe/Paris').tz], ['2026-12-30', 'Europe/Paris']);
+  for (const bad of ['', 'No/Such', '+09:00', `A/${'b'.repeat(70)}`]) {
+    assert.deepEqual([run(bad).today, run(bad).tz], ['2026-12-29', ''], bad);
+  }
+  assert.equal(run('UTC', 'EURO').currency, '');
+  assert.equal(ok(marked('record_category')).body.trip.today, '');
+});
+
+test('地域は regions_max 件まで。大きさで入らない所で止め、後ろの短い地域を入れない', () => {
+  const trip = (regions) => ({ startDate: null, endDate: null, tz: '', currency: '', regions });
+  const many = ok(input('packing_missing', { trip: trip(Array.from({ length: 25 }, (_, i) => `r${i}`)) }));
+  assert.equal(many.body.trip.regions.length, 20);
+  assert.deepEqual(many.dropped, [{ section: 'trip', used: 20, total: 25 }]);
+  const regions = [...Array.from({ length: 19 }, () => '\u3042'.repeat(80)), 'z'];
+  const full = ok(input('trip_question', { question: '\u3042'.repeat(500), trip: trip(regions) }));
+  assert.ok(full.body.trip.regions.length < 19 && !full.body.trip.regions.includes('z'));
+});
+
+test('選んだメモは id だけを受け、題と本文は state が正', () => {
+  const v = ok(input('note_tidy', {
+    state: state({ notes: [memoNote('n', { title: 'real', body: 'body' })] }), note: { id: 'n', title: 'NO', body: 'NO' },
+  }));
+  assert.deepEqual(v.body.note, { title: 'real', body: 'body' });
+});
+
+// ─── メモの範囲 ───────────────────────────────────────────────────────────────
+
+const ranged = (body, range, title = 'title') => input('note_tidy', {
+  state: state({ notes: [memoNote('n', { title, body })] }), note: { id: 'n', range },
+});
+
+test('範囲：選んだ所だけを送り、題と一緒に preview に出る。長いメモも範囲なら送れる', () => {
+  const body = `${'a'.repeat(1000)}PICK\nTHIS${'b'.repeat(1000)}`;
+  assert.equal(reason(ranged(body, undefined)), 'too_long');
+  const v = ok(ranged(body, { start: 1000, end: 1009 }));
+  assert.deepEqual(v.body.note, { title: 'title', body: 'PICK\nTHIS' });
+  assert.deepEqual(v.noteRange, { start: 1000, end: 1009 });
+  assert.match(previewText(v.preview), /title=title\nbody=PICK\nTHIS$/);
+  assert.equal(ok(ranged('abc', undefined)).noteRange, null);
+  assert.equal(ok(ranged('abc', { start: 0, end: 3 })).body.note.body, 'abc');
+  // 字数は切った後で数える
+  assert.equal(ok(ranged(body, { start: 0, end: 900 })).body.note.body.length, 900);
+  assert.equal(reason(ranged(body, { start: 0, end: 901 })), 'too_long');
+});
+
+test('範囲：外・逆・整数でない・空になる物は bad_range', () => {
+  const body = 'ab \n \u200b cd';
+  for (const [start, end] of [
+    [-1, 2], [0, body.length + 1], [3, 2], [2, 2], [0.5, 2], [0, 1.5], [Number.NaN, 2], [0, Infinity], ['0', 2], [2, 7],
+  ]) assert.equal(reason(ranged(body, { start, end })), 'bad_range', `${start}-${end}`);
+  // 切り出すと何かが残る形・URL の中で広がると中身が出来る形でも断る
+  for (const [start, end] of [[-2, 20], [8, 8], [9, 8]]) {
+    assert.equal(reason(ranged('see https://a.jp/abcdef', { start, end })), 'bad_range', `${start}-${end}`);
+  }
+  // この旅行のメモでなければ、範囲に依らず送る物が無い
+  const other = input('note_tidy', { state: state({ notes: [memoNote('n', { tripId: 2 })] }), note: { id: 'n', range: { start: 5, end: 1 } } });
+  assert.equal(reason(other), 'nothing_to_send');
+  // メモを使わない用途では見ない
+  ok(input('trip_question', { question: 'q', note: { id: 'n', range: { start: 5, end: 1 } } }));
+});
+
+test('範囲：サロゲートの途中では切らない', () => {
+  const v = ok(ranged('x\u{1F600}y\u{1F4DD}z', { start: 2, end: 5 }));
+  assert.equal(v.body.note.body, '\u{1F600}y\u{1F4DD}');
+  assert.deepEqual(v.noteRange, { start: 1, end: 6 });
+});
+
+test('範囲：URL の途中では切らず、丸ごと含める。印は切った後の番号', () => {
+  for (const url of [
+    'https://secret.example.com/r?id=TOKEN', 'https://a.jp/予約/TOKEN', 'ht\u200btps://a.jp/TOKEN', 'ＨＴＴＰＳ：／／ａ．ｊｐ／ＴＯＫＥＮ',
+  ]) {
+    const body = `https://first.example.com/ab 前 ${url} 後`;
+    const at = body.indexOf(url);
+    const inside = [[at + 3, body.length], [0, at + 3], [at + 5, at + 9], [at + url.length - 1, body.length]];
+    for (const [start, end] of inside) {
+      const v = ok(ranged(body, { start, end }));
+      const back = l.assistRestoreLinks([v.body.note.body], v.refs.links);
+      assert.deepEqual(back.missing, []);
+      assert.ok(back.texts[0].includes(url.replace('\u200b', '')), `${url} ${start}-${end}: ${back.texts[0]}`);
+      assert.ok(v.noteRange.start <= start && v.noteRange.end >= end);
+    }
+    // URL の端ちょうどは広げない
+    assert.deepEqual(ok(ranged(body, { start: at, end: at + url.length })).noteRange, { start: at, end: at + url.length });
+    assert.equal(ok(ranged(body, { start: at, end: at + url.length })).body.note.body, '[link1]');
+    const before = ok(ranged(body, { start: at - 2, end: at }));
+    assert.equal(before.body.note.body, '前');
+    assert.equal(before.refs.links.urls.size, 0);
+  }
+  // 制御文字は送る時に空白になるので、URL はそこで終わる
+  assert.equal(ok(ranged('https://a.jp/\u0001word', { start: 15, end: 18 })).body.note.body, 'ord');
+  // 改行の直後から始まる URL
+  const body = 'a\r\nhttps://a.jp/x\u0085b';
+  assert.deepEqual(ok(ranged(body, { start: 5, end: 7 })).noteRange, { start: 3, end: 17 });
 });
