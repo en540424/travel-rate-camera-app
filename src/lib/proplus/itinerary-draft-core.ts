@@ -695,7 +695,8 @@ export function itineraryContinuation(args: {
     const added = [...new Set([...headings, ...doubtful, zoneLine])].filter((n) => n > 0 && n < start).sort((a, b) => a - b);
     const numbers = [...added, ...lineNumbers({ from: start, to: lines.length })];
     // 足した行を含めて元の文と同じ長さになるなら、もう一度送っても進まない
-    return numbers.length >= lines.length ? null : { start, dated, added, numbers, doubt: doubtful.length > 0 || memoHeading };
+    // 足す見出しが最後の予定の根拠でない時（その予定に根拠が無い等）は、間の見出しが落ちたかもしれないので、足した行を根拠に読んだ予定は確かめてもらう
+    return numbers.length >= lines.length ? null : { start, dated, added, numbers, doubt: doubtful.length > 0 || memoHeading || dated !== final };
   };
   // 予定の行の頭から。進めない時は次の行から（その行の時刻より受け取った予定が少ないと、別の予定を黙って落とすので作らない）
   // 飛ばすのは、最後の予定の始まりの行（足した行がそこまである時は、その次の行まで）。調べるのはその行だけ（後ろは送り直す）
@@ -810,9 +811,9 @@ function repeatedKeys(drafts: readonly ItineraryDraft[]): Set<string> {
       if (paired.has(d)) continue;
       const { readTitle, rootTextId, readStart, originLines } = d.itinerary;
       // どの下書きがその予定か、題で分からない相手がある
-      // 組の題が完全には同じでなく、相手の題が余りの題を含むなら、余りがその予定かもしれない（まとめて返した後に分けて返す形など）
+      // 組の題が完全には同じでなく、相手の題が組の題を含むなら、相手はまとめた予定で、余りがその中の 1 件かもしれない
       const unsure = [...taken].some(([s, holder]) => overlaps(s, d.itinerary) && (!near(s.title, holder.itinerary.readTitle)
-        || (s.title !== holder.itinerary.readTitle && readTitle !== '' && s.title.includes(readTitle))));
+        || (s.title !== holder.itinerary.readTitle && s.title.includes(holder.itinerary.readTitle))));
       if (!unsure) added.push({ title: readTitle, rootTextId, readStart, head: originLines[0], lines: new Set(originLines) });
       else if (!d.itinerary.keyEdited) repeated.add(d.key);
     }

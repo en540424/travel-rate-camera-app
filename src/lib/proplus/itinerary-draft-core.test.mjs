@@ -679,23 +679,25 @@ test('続き：配列で最後の予定で決める。last_line の次より後�
 test('続き：予定より前の、日付で始まる短いメモは足さない。予定より後ろの日付の行は足す', () => {
   const before = cont(['1月5日', '10:00 a', '1/6 締切', '11:00 b', 'c'], [at(2), at(4)], 4);
   assert.deepEqual([before.lines, before.origin.carriedDoubt], [['1月5日', '11:00 b', 'c'], undefined]);
-  // 日付だけの行は見出し。そのまま足す
+  // 日付だけの行は見出し。そのまま足す。最後の予定に根拠が無い時は、足した行が根拠の予定は確かめてもらう（間の見出しが落ちたかもしれない）
   const next = cont(['1月5日', '10:00 a', '1月6日（水）', '11:00 b', 'c'], [at(2), at(4, { date_line: 0 })], 4);
-  assert.deepEqual([next.lines, next.origin.carriedDoubt], [['1月5日', '1月6日（水）', '11:00 b', 'c'], undefined]);
+  assert.deepEqual([next.lines, next.origin.carriedDoubt], [['1月5日', '1月6日（水）', '11:00 b', 'c'], 2]);
   // ほかの字もある行は、足した上で、足した行を根拠にする予定を確かめてもらう
   const memo = cont(['1月5日', '10:00 a', '1/6 締切', '11:00 b', 'c'], [at(2), at(4, { date_line: 0 })], 4);
   assert.deepEqual([memo.addedLines, memo.origin.carriedDoubt], [['1月5日', '1/6 締切'], 2]);
 });
 
 test('続き：予定の無い短い行は読めない見出しかもしれないので、足して、足した行が根拠の予定は確かめる（40 字まで）', () => {
+  // 印は「最後の予定に根拠が無い」でも付くので、短い行の条件は足した行で見る
   const run = (mid) => cont(['1月5日', '10:00 a', mid, '11:00 b', 'c'], [at(2), at(4, { date_line: 0 })], 4);
   const c = run('とくべつな日');
   assert.deepEqual([c.addedLines, c.origin.carriedDoubt], [['1月5日', 'とくべつな日'], 2]);
-  assert.equal(run('a'.repeat(40)).origin.carriedDoubt, 2);
-  assert.equal(run('a'.repeat(41)).origin.carriedDoubt, undefined);
-  assert.equal(run('----').origin.carriedDoubt, undefined);
-  // 予定の行は見出しの候補にしない
-  assert.equal(cont(['1月5日', '10:00 a', 'x', '11:00 b', 'c'], [raw({ from: 2, to: 3 }), at(4)], 4).origin.carriedDoubt, undefined);
+  assert.equal(run('a'.repeat(40)).addedLines.length, 2);
+  assert.equal(run('a'.repeat(41)).addedLines.length, 1);
+  assert.equal(run('----').addedLines.length, 1);
+  // 予定の行は見出しの候補にしない。最後の予定の根拠をそのまま足した時は、印を付けない
+  const plain = cont(['1月5日', '10:00 a', 'x', '11:00 b', 'c'], [raw({ from: 2, to: 3 }), at(4)], 4);
+  assert.deepEqual([plain.addedLines, plain.origin.carriedDoubt], [['1月5日'], undefined]);
   // 足した行が根拠なら日付の印、送り直した範囲の見出しが根拠なら付かない
   const doubt = (lines, date_line) => make(lines, [raw({ date_line, from: lines.length, to: lines.length })],
     { origin: { rootTextId: 't1', lineNumbers: [1, 2, 3], carriedDoubt: 2 } }).drafts[0].flags.includes('dateCheck');
@@ -941,7 +943,8 @@ test('組の決め方：題が同じ物が先で後から動かさない・数�
 /**
  * 続きの性質：残した行に付く日付は、元の文での日付と同じか、分からない印が付く。
  * 「続きの文を見える見出しのとおりに読む AI」の答えが違う日付のまま選ばれるのは、同じ答えを元の文で返しても選ばれる時（1 回の読み取りの限り）だけ。
- * 1 回目の答えは、範囲のはみ出し・date_line 0・last_line のずれを組み合わせる（more は true。全部読めていても true の形を含む）。続きを 2 回重ねる
+ * 1 回目の答えは、範囲のはみ出し（2 行まで）・date_line 0・last_line のずれを組み合わせる（more は true。全部読めていても true の形を含む）。続きを 2 回重ねる。
+ * 見出しは、日付で始まる形・途中に日付・日付だけ・読めない形・時刻のある形で、直後にメモを挟む物も作る
  */
 test('続き：総当たり。行の頭から・次の行から・足した行がある時のどれでも、日付が黙って変わらない', () => {
   const open = () => X.openItineraryReview({ events: [], tripId: 1, deviceTz: 'Asia/Tokyo' });
@@ -949,12 +952,12 @@ test('続き：総当たり。行の頭から・次の行から・足した行�
   const stat = { layouts: 0, firsts: 0, seconds: 0, next: 0, carried: 0, checked: 0 };
   const bad = [];
   const judge = (lines, items, origin) => X.addItineraryRead(open(), { textId: 't', lines, origin, items: parsed(items, lines.length), dropped: 0 }, ctx).drafts;
-  for (const h2 of ['1月6日 大阪', '大阪（1/6）', '1月6日', '最終日', 'ゆったりの日']) {
-    for (const m1 of [[], ['メモ']]) {
-      for (const m2 of [[], ['メモ'], ['1/8までに連絡'], ['1月7日 奈良']]) {
+  for (const h2 of ['1月6日 大阪', '大阪（1/6）', '1月6日', '最終日', 'ゆったりの日', '大阪へ（1/6 8:00 発）']) {
+    for (const mid of [[], ['メモ']]) {
+      for (const m2 of [[], ['1/8までに連絡'], ['1月7日 奈良']]) {
         stat.layouts += 1;
-        const lines = ['1月5日 京都', '09:00 E1', ...m1, '10:00 E2', h2, '11:00 E3', ...m2, '12:00 E4', '13:00 E5', '14:00 E6'];
-        const days = { '1月5日 京都': 5, '1月6日 大阪': 6, '大阪（1/6）': 6, '1月6日': 6, 最終日: 6, ゆったりの日: 6, '1月7日 奈良': 7 };
+        const lines = ['1月5日 京都', '09:00 E1', '10:00 E2', h2, ...mid, '11:00 E3', ...m2, '12:00 E4', '13:00 E5', '14:00 E6'];
+        const days = { '1月5日 京都': 5, '1月6日 大阪': 6, '大阪（1/6）': 6, '1月6日': 6, 最終日: 6, ゆったりの日: 6, '大阪へ（1/6 8:00 発）': 6, '1月7日 奈良': 7 };
         const readable = (s) => s in days && s !== '最終日' && s !== 'ゆったりの日';
         const events = [];
         let today = 5;
@@ -974,11 +977,16 @@ test('続き：総当たり。行の頭から・次の行から・足した行�
           title: v.event.title, start: v.event.start, month: dl0 || !v.day ? 0 : 1, day: dl0 ? 0 : v.day, date_line: dl0 ? 0 : v.dl,
           from: Math.min(size, Math.max(1, v.line + df)), to: Math.min(size, v.line + dt),
         });
-        const SHIFTS = [-1, 0].flatMap((df) => [0, 1].flatMap((dt) => [false, true].map((dl0) => [df, dt, dl0])));
+        const shifts = (dfs, dts) => dfs.flatMap((df) => dts.flatMap((dt) => [false, true].map((dl0) => [df, dt, dl0])));
+        // 組の数を抑えるため、始まりのずれは最後の予定だけ
+        const SHIFTS = shifts([-1, 0], [0, 1, 2]);
+        const BEFORE_LAST = shifts([0], [0, 1, 2]);
         /** 先頭から k 件を返した時の答えの組（後ろの 2 件を崩す） */
         const answers = (seen, k, size, wide) => {
           let sets = [seen.slice(0, Math.max(0, k - wide)).map((v) => answer(v, size))];
-          for (const v of seen.slice(Math.max(0, k - wide), k)) sets = sets.flatMap((set) => SHIFTS.map((s) => [...set, answer(v, size, s)]));
+          seen.slice(Math.max(0, k - wide), k).forEach((v, i, tail) => {
+            sets = sets.flatMap((set) => (i === tail.length - 1 ? SHIFTS : BEFORE_LAST).map((s) => [...set, answer(v, size, s)]));
+          });
           return sets;
         };
         const done = new Set();
@@ -1045,6 +1053,12 @@ test('まとめて返した予定を分けて返し直しても、二重に選�
   const one = (title) => raw({ title, from: 2, to: 2 });
   const first = add(lines, [one('A と B')], ctx);
   assert.deepEqual(add(lines, [one('A'), one('B')], ctx, first, origin).drafts.map((d) => d.flags.includes('duplicate')), [false, true, true]);
+  // 短い題の組に、それを含む長い題が余っても、まとめた予定ではないので別の予定
+  const short = add(lines, [one('A'), one('B の A')], ctx, add(lines, [one('A')], ctx), origin);
+  assert.deepEqual(short.drafts.map((d) => d.flags.includes('duplicate')), [false, true, false]);
+  // 引き換え：組の相手の題が先の題より短い時は、まとめた予定かもしれないので余りも同じ予定（選び直せる）
+  const trimmed = add(lines, [one('A'), one('B')], ctx, add(lines, [one('A の見学')], ctx), origin);
+  assert.deepEqual(trimmed.drafts.map((d) => d.flags.includes('duplicate')), [false, true, true]);
   // 題がまったく同じ物で組になれば、残りは別の予定
   const same = add(lines, [one('A と B'), one('B')], ctx, first, origin);
   assert.deepEqual(same.drafts.map((d) => d.flags.includes('duplicate')), [false, true, false]);
@@ -1058,6 +1072,13 @@ test('続き：範囲が次の見出しより先までははみ出しても、�
 
 test('続き：範囲の始まりが次の日の見出しの時、次の行から始めて見出しを落とさない（足すと同じ長さになるなら作らない）', () => {
   assert.equal(cont(['1月5日', '1月6日 大阪', '11:00 b', '12:00 c', 'd'], [raw({ from: 2, to: 3 })], 3, { carried: 1 }).kind, 'unavailable');
+});
+
+test('続き：最後の予定に根拠が無い・根拠が前の予定の物なら、足した行が根拠の予定は確かめる（落ちた見出しの種類に依らない）', () => {
+  // 根拠の予定が 2 行はみ出して見出しまで含み、最後の予定は date_line 0
+  const lines = ['1月5日 京都', '09:00 a', '大阪へ（1/6 10:00 発）', '10:00 b', '11:00 c', 'd'];
+  const next = cont(lines, [raw({ from: 2, to: 4 }), at(4, { date_line: 0 })], 4);
+  assert.equal(next.origin.carriedDoubt, next.addedLines.length);
 });
 
 // ─── 端末の時刻帯に依存しない ────────────────────────────────────────────────────
