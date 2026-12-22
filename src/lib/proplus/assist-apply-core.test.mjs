@@ -21,8 +21,11 @@ const { createTranslator } = await import('../../i18n/i18n-core.ts');
 
 const tJa = createTranslator(DICTIONARIES, 'ja');
 const newCtx = (start = '2026-12-10T00:00:00.000Z') => ({ ...clock(start), t: tJa });
-const SAVE_FAILED = { ok: false, errors: [tJa('proplus.error.saveFailed')] };
 const fail = (key) => ({ ok: false, errors: [tJa(key)] });
+const no = (code, key = 'proplus.error.saveFailed') => ({ ok: false, errors: [tJa(key)], code });
+const WRITE = (key) => no('write_failed', key);
+const CHANGED = no('changed', 'proplus.assist.error.changed');
+const SAME = no('same_target', 'proplus.assist.error.sameTarget');
 
 const OLD = '2026-11-01T00:00:00.000Z';
 const row = { createdAt: OLD, updatedAt: OLD, deletedAt: null };
@@ -70,7 +73,8 @@ const move = (eventId, after = { startsLocal: '2026-12-29T14:00', endsLocal: '20
 const link = (eventId, placeId = 'pl1', over = {}) => draft({ kind: 'link_place', eventId, placeId, baseUpdatedAt: OLD, ...over });
 const category = () => draft({ kind: 'set_category', historyId: 7, before: null, after: 'food' });
 
-const apply = (s, c, drafts, tripRange, tripId = 1) => A.buildAssistApplyOp({ tripId, drafts, tripRange })(deepFreeze(s), c);
+const applyOp = (drafts, tripRange, saved = new Map(), tripId = 1) => A.buildAssistApplyOp({ tripId, drafts, tripRange, saved });
+const apply = (s, c, drafts, tripRange) => applyOp(drafts, tripRange)(deepFreeze(s), c);
 const undo = (s, c, applied) => A.buildAssistUndoOp(applied)(deepFreeze(s), c);
 const find = (s, table, id) => s[table].find((x) => x.id === id);
 const without = (o, ...keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
@@ -157,27 +161,27 @@ test('失敗：1 件でもあれば全部やめる（state を返さない）', 
   const gonePlace = { ...s, places: s.places.map((p) => (p.id === 'pl1' ? { ...p, deletedAt: OLD } : p)) };
   const good = addItem('ok');
   const cases = [
-    ['選びが 0 件', s, [], SAVE_FAILED],
-    ['全部外した', s, [{ ...good, selected: false }], SAVE_FAILED],
-    ['set_category が混ざる', s, [good, category()], SAVE_FAILED],
-    ['選んでいない set_category が混ざる', s, [good, { ...category(), selected: false }], SAVE_FAILED],
-    ['知らない種類', s, [good, draft({ kind: 'delete_event', eventId: 'e1' })], SAVE_FAILED],
-    ['ほかの旅行の予定', s, [good, move('x1')], fail('proplus.error.eventNotFound')],
-    ['ほかの旅行の予定へ場所', s, [good, link('x1')], fail('proplus.error.eventNotFound')],
-    ['ほかの旅行の場所', s, [good, link('e1', 'pl2')], fail('proplus.error.placeNotFound')],
-    ['消えた場所', gonePlace, [good, link('e1')], fail('proplus.error.placeNotFound')],
-    ['消えた予定', deleted, [good, move('e2')], fail('proplus.error.eventNotFound')],
-    ['消した予定（消した時刻で updatedAt も変わる）', must(V2.deleteEventV2(s, 'e1', c)).state, [good, move('e1')], fail('proplus.error.eventNotFound')],
-    ['無い予定', s, [good, move('nope')], fail('proplus.error.eventNotFound')],
-    ['変わった予定', s, [good, move('e1', undefined, { baseUpdatedAt: '2026-10-01T00:00:00.000Z' })], SAVE_FAILED],
-    ['変わった予定へ場所', s, [good, link('e1', 'pl1', { baseUpdatedAt: '2026-10-01T00:00:00.000Z' })], SAVE_FAILED],
-    ['場所がもう付いている', s, [good, link('e2')], SAVE_FAILED],
-    ['ほかの旅行のメモから', s, [good, addNote(s, { fromNoteId: noteOf(s, 2) })], fail('proplus.notes.error.notFound')],
-    ['消えたメモから', goneNote, [good, addNote(s)], fail('proplus.notes.error.notFound')],
-    ['持ち物の題が空', s, [good, addItem('  ')], fail('proplus.lists.error.titleRequired')],
-    ['持ち物の分類が外', s, [good, addItem('a', 'zzz')], fail('proplus.lists.error.categoryInvalid')],
-    ['終わりが始まりより前', s, [good, move('e1', { startsLocal: '2026-12-29T14:00', endsLocal: '2026-12-29T13:00' })], fail('proplus.event.error.endBeforeStart')],
-    ['時刻の形', s, [good, move('e1', { startsLocal: '2026-12-29', endsLocal: null })], fail('proplus.event.error.startFormat')],
+    ['選びが 0 件', s, [], no('none_selected')],
+    ['全部外した', s, [{ ...good, selected: false }], no('none_selected')],
+    ['set_category が混ざる', s, [good, category()], no('write_failed')],
+    ['選んでいない set_category が混ざる', s, [good, { ...category(), selected: false }], no('write_failed')],
+    ['知らない種類', s, [good, draft({ kind: 'delete_event', eventId: 'e1' })], no('write_failed')],
+    ['ほかの旅行の予定', s, [good, move('x1')], no('gone', 'proplus.error.eventNotFound')],
+    ['ほかの旅行の予定へ場所', s, [good, link('x1')], no('gone', 'proplus.error.eventNotFound')],
+    ['ほかの旅行の場所', s, [good, link('e1', 'pl2')], no('gone', 'proplus.error.placeNotFound')],
+    ['消えた場所', gonePlace, [good, link('e1')], no('gone', 'proplus.error.placeNotFound')],
+    ['消えた予定', deleted, [good, move('e2')], no('gone', 'proplus.error.eventNotFound')],
+    ['消した予定（消した時刻で updatedAt も変わる）', must(V2.deleteEventV2(s, 'e1', c)).state, [good, move('e1')], no('gone', 'proplus.error.eventNotFound')],
+    ['無い予定', s, [good, move('nope')], no('gone', 'proplus.error.eventNotFound')],
+    ['変わった予定', s, [good, move('e1', undefined, { baseUpdatedAt: '2026-10-01T00:00:00.000Z' })], CHANGED],
+    ['変わった予定へ場所', s, [good, link('e1', 'pl1', { baseUpdatedAt: '2026-10-01T00:00:00.000Z' })], CHANGED],
+    ['場所がもう付いている', s, [good, link('e2')], CHANGED],
+    ['ほかの旅行のメモから', s, [good, addNote(s, { fromNoteId: noteOf(s, 2) })], no('gone', 'proplus.notes.error.notFound')],
+    ['消えたメモから', goneNote, [good, addNote(s)], no('gone', 'proplus.notes.error.notFound')],
+    ['持ち物の題が空', s, [good, addItem('  ')], WRITE('proplus.lists.error.titleRequired')],
+    ['持ち物の分類が外', s, [good, addItem('a', 'zzz')], WRITE('proplus.lists.error.categoryInvalid')],
+    ['終わりが始まりより前', s, [good, move('e1', { startsLocal: '2026-12-29T14:00', endsLocal: '2026-12-29T13:00' })], WRITE('proplus.event.error.endBeforeStart')],
+    ['時刻の形', s, [good, move('e1', { startsLocal: '2026-12-29', endsLocal: null })], WRITE('proplus.event.error.startFormat')],
   ];
   for (const [name, state, drafts, expected] of cases) {
     const r = apply(state, c, drafts);
@@ -191,7 +195,7 @@ test('同じ予定への変更が 2 件は失敗（時刻が同じでも）', ()
     const c = newCtx();
     const s = base(c);
     // 保存の時刻が `baseUpdatedAt` と同じでも、2 件目を通さない
-    assert.deepEqual(apply(s, { ...newCtx(), now: () => OLD, newId: c.newId }, pair), SAVE_FAILED);
+    assert.deepEqual(apply(s, { ...newCtx(), now: () => OLD, newId: c.newId }, pair), SAME);
   }
 });
 
@@ -199,7 +203,7 @@ test('操作を作った後で、案の配列や選びを変えても変わら�
   const c = newCtx();
   const s = base(c);
   const drafts = [addItem('A')];
-  const op = A.buildAssistApplyOp({ tripId: 1, drafts, tripRange: undefined });
+  const op = applyOp(drafts);
   drafts[0].selected = false;
   drafts.push(addItem('B'));
   assert.deepEqual(must(op(s, c)).state.listItems.slice(s.listItems.length).map((i) => i.title), ['A']);
@@ -311,10 +315,49 @@ test('消えた行は gone。ほかの旅行の行は、取り消しの元に書
   assert.deepEqual(f.value.kept, [{ id: other.id, reason: 'gone' }, { id: 'x1', reason: 'gone' }]);
 });
 
-test('戻す時に今の検査に通らなければ、全部やめる', () => {
-  const { c, r } = saved();
-  const bad = { ...r.value, changed: [{ ...r.value.changed[0], before: { startsLocal: 'x', endsLocal: null, placeId: null } }] };
-  assert.deepEqual(undo(r.state, c, bad), fail('proplus.event.error.startFormat'));
+test('戻せない行だけ failed で残して、ほかは戻す', () => {
+  const { c, s, r, item } = saved();
+  const [first, second] = r.value.changed;
+  const bad = { ...r.value, changed: [{ ...first, before: { startsLocal: 'x', endsLocal: null, placeId: null } }, second] };
+  const u = must(undo(r.state, c, bad));
+  assert.deepEqual(u.value, { undone: 3, kept: [{ id: 'e1', reason: 'failed' }] });
+  assert.deepEqual(find(u.state, 'events', 'e1'), find(r.state, 'events', 'e1'));
+  assert.equal(find(u.state, 'events', 'e3').placeId, find(s, 'events', 'e3').placeId);
+  assert.ok(find(u.state, 'listItems', item.id).deletedAt);
+});
+
+// ─── 同じ案を 2 回保存しない ─────────────────────────────────────────────────────────
+
+test('保存した案をもう一度流すと断る。取り消した後・保存が残らなかった時は、また保存できる', () => {
+  const c = newCtx();
+  const s = base(c);
+  const ledger = new Map();
+  const item = addItem('傘');
+  const note = addNote(s);
+  const other = addItem('靴');
+  const run = (state, drafts) => applyOp(drafts, undefined, ledger)(deepFreeze(state), c);
+
+  const r = must(run(s, [item, note]));
+  assert.deepEqual([...A.savedAssistKeys(ledger, r.state)], [item.key, note.key]);
+  assert.deepEqual(run(r.state, [item]), no('already_saved'));
+  assert.deepEqual(run(r.state, [other, note]), no('already_saved'));
+  // 外してあれば、残りは保存できる
+  must(run(r.state, [{ ...item, selected: false }, other]));
+  // ファイルへ書けなかった時は前の状態に戻るので、もう一度保存できる
+  assert.equal(A.savedAssistKeys(ledger, s).size, 0);
+  must(run(s, [item, note]));
+  // 取り消した後も
+  const again = must(run(s, [item, note]));
+  const u = must(undo(again.state, c, again.value));
+  must(run(u.state, [item, note]));
+});
+
+test('失敗した保存は、覚えない', () => {
+  const c = newCtx();
+  const s = base(c);
+  const ledger = new Map();
+  assert.equal(applyOp([addItem(), move('x1')], undefined, ledger)(deepFreeze(s), c).ok, false);
+  assert.equal(ledger.size, 0);
 });
 
 // ─── 今の編集の画面との突き合わせ（リマインダー） ────────────────────────────────────
@@ -469,13 +512,13 @@ test('engine：保存 → 読み直し → 取り消し → 読み直し。失�
   const first = await open();
   const original = first.getState().data;
   env.resetCount();
-  const bad = await first.apply(A.buildAssistApplyOp({ tripId: 1, drafts: [addItem(), move('x1')], tripRange: undefined }));
+  const bad = await first.apply(applyOp([addItem(), move('x1')]));
   assert.equal(bad.ok, false);
   assert.equal(first.getState().data, original);
   assert.equal(env.ctl.mut, 0);
 
   const drafts = [addItem(), addNote(original), move('e1'), link('e3')];
-  const r = must(await first.apply(A.buildAssistApplyOp({ tripId: 1, drafts, tripRange: undefined })));
+  const r = must(await first.apply(applyOp(drafts)));
   const second = await open();
   assert.deepEqual(second.getState().data, first.getState().data);
 
@@ -493,7 +536,7 @@ test('engine：閲覧のみでは、保存も取り消しも通らず 1 回も�
   const { s, r } = saved();
   const readOnly = fail('proplus.error.readOnly');
   for (const [data, op] of [
-    [s, A.buildAssistApplyOp({ tripId: 1, drafts: [addItem()], tripRange: undefined })],
+    [s, applyOp([addItem()])],
     [r.state, A.buildAssistUndoOp(r.value)],
   ]) {
     const L = C.makeNativeLayout('file:///doc/');
@@ -521,4 +564,28 @@ test('取り消しの削除の操作が返した添付のファイルの場所�
   };
   const u = must(undo({ ...r.state, attachments: [...r.state.attachments, orphan] }, c, r.value));
   assert.deepEqual(u.removedAttachmentPaths, ['attachments/orphan.pdf']);
+});
+
+test('engine：同じ案の保存が 2 回続けて流れても 1 件。書けなかった保存の後は保存できる', async () => {
+  const L = C.makeNativeLayout('file:///doc/');
+  const env = createFakeEnv();
+  env.put(L.v2.main, JSON.stringify(base(newCtx())));
+  let n = 0;
+  const engine = E.createProPlusEngine({
+    io: env.io, kv: env.kv, layout: L, attachmentsEnabled: true, now: () => new Date('2026-12-10T00:00:00.000Z'), newId: () => `tw-${++n}`, getT: () => tJa, hooks: {},
+  });
+  await engine.load();
+  engine.setAccess('full');
+  const count = () => engine.getState().data.listItems.length;
+  const before = count();
+  const ledger = new Map();
+  const op = applyOp([addItem('傘')], undefined, ledger);
+  env.resetCount();
+  env.ctl.crashAt = { n: 1, mode: 'throw' };
+  assert.deepEqual(await engine.apply(op), fail('proplus.error.saveFailed'));
+  assert.equal(count(), before);
+  const [a, b] = await Promise.all([engine.apply(op), engine.apply(op)]);
+  assert.equal(a.ok, true);
+  assert.deepEqual(b, no('already_saved'));
+  assert.equal(count(), before + 1);
 });
