@@ -138,10 +138,10 @@ test('startedAt・wasActive・done・stage', async () => {
 
 test('photos：配列でなければ形が違う。正しくない名前はその名前だけ捨て、重なりを除く', async () => {
   for (const photos of [null, undefined, 'a.jpg', {}, 1]) deepEqual(await tripWith({ photos }), { kind: 'invalid' });
-  const bad = ['%', '%2e%2e', '..%2Fa.jpg', 'a%20b.jpg', '', '.', '..', '../a.jpg', 'a/b.jpg', '/a.jpg', 'photos/a.jpg', 'a\\b.jpg', 'a\u0000.jpg', 'a\n.jpg', 'a\u007f', 'a\u0085', 1, null, {}];
+  const bad = ['a b.jpg', '#x.jpg', '?x', 'b.jpg?v=2', 'a.jpg#1', '\u304c.jpg', 'a:b', '%', '%2e%2e', '..%2Fa.jpg', 'a%20b.jpg', '', '.', '..', '../a.jpg', 'a/b.jpg', '/a.jpg', 'photos/a.jpg', 'a\\b.jpg', 'a\u0000.jpg', 'a\n.jpg', 'a\u007f', 'a\u0085', 1, null, {}];
   for (const name of bad) equal(isPhotoFileName(name), false, JSON.stringify(name));
   const long = `${'x'.repeat(300)}.jpg`;
-  const good = ['a.jpg', '..a.jpg', '.hidden', 'a b.jpg', long];
+  const good = ['a.jpg', '..a.jpg', '.hidden', 'A_b-1.JPG', long];
   const read = await tripWith({ photos: [...bad, ...good, 'a.jpg'] });
   deepEqual(read.marker.photos, good);
   deepEqual(buildTripDeleteMarker({ ...TRIP, photos: ['../x', 'b.jpg', 'b.jpg'] }).photos, ['b.jpg']);

@@ -17,17 +17,32 @@ export function photoFileNameInPhotos(storedUri: string, documentDirectory: stri
   return isPhotoFileName(name) ? name : null;
 }
 
-/** **使っている側**（広く守る）：残る記録の URI の末尾の名前と、その `%` を戻した名前の両方 */
+/** 使っている側と比べる鍵：大小文字・正規化の違いは同じ物と扱う（似ていたら消さない側へ倒す） */
+export function photoNameKey(name: string): string {
+  return name.normalize('NFC').toLowerCase();
+}
+
+const lastSegment = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+const beforeQuery = (path: string): string => path.split(/[?#]/, 1)[0];
+
+/**
+ * **使っている側**（広く守る）：残る記録の URI の末尾の名前。そのまま・`?`／`#` の前で切った形・`%` を戻した形の全部を、
+ * `photoNameKey` にして持つ。比べる側も `photoNameKey` を通す
+ */
 export function photoNamesInUse(storedUris: readonly string[]): Set<string> {
   const used = new Set<string>();
+  const add = (path: string) => {
+    used.add(photoNameKey(lastSegment(path)));
+    used.add(photoNameKey(lastSegment(beforeQuery(path))));
+  };
   for (const uri of storedUris) {
-    const name = uri.slice(uri.lastIndexOf('/') + 1);
-    used.add(name);
-    try {
-      const decoded = decodeURIComponent(name);
-      used.add(decoded.slice(decoded.lastIndexOf('/') + 1));
-    } catch {
-      // `%` の書き方でない名前は、そのまま
+    add(uri);
+    for (const part of [lastSegment(uri), lastSegment(beforeQuery(uri))]) {
+      try {
+        add(decodeURIComponent(part));
+      } catch {
+        // `%` の書き方でない名前は、そのまま
+      }
     }
   }
   return used;

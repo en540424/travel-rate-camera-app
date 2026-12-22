@@ -18,7 +18,8 @@ import { V2 } from '../proplus/proplus-v2-fixtures.mjs';
 const STUBS = {
   'react-native': `export const Platform = { OS: 'ios' };`,
   'expo-file-system/legacy': `const f = () => globalThis.__fake.fs;
-    export const documentDirectory = 'file:///var/mobile/Containers/Data/Application/0000-AAAA/Documents/';
+    export let documentDirectory = 'file:///var/mobile/Containers/Data/Application/0000-AAAA/Documents/';
+    globalThis.__setDocs = (v) => { documentDirectory = v; };
     export const cacheDirectory = 'file:///var/mobile/Containers/Data/Application/0000-AAAA/Library/Caches/';
     export const deleteAsync = (p) => f().delete(p);
     export const readDirectoryAsync = (p) => f().readDirectory(p);
@@ -602,6 +603,8 @@ describe('起動の続きと印（I-1）', () => {
 const INSERT_MARKER_WRITE = new RegExp(`^kv\\.set:${PKEY}`);
 const COMMIT = /^db:DELETE FROM trips/;
 const SWEEP_DELETE = /^db:DELETE FROM conversion_history/;
+/** hooks の `before` が受ける SQL（`db:` 無し） */
+const SWEEP_BARE = /^DELETE FROM conversion_history/;
 
 describe('落ちる位置の表（§3-5）', () => {
   const cases = [
@@ -913,7 +916,7 @@ describe('途中で状況が変わった時', () => {
     equal(dev.files.has(photo('late')), false);
   });
 
-  test('写真の一覧を、ほかの処理の取引の中で読んだ → 1 枚も消さずに残す', async () => {
+  test('写真の一覧を、ほかの処理の取引の中で読んだ → その一覧は使わず、読み直す', async () => {
     const dev = await device();
     let inside = false;
     const h = await launch(dev, undefined, {
@@ -933,9 +936,10 @@ describe('途中で状況が変わった時', () => {
       },
     });
     const result = await h.flow.deleteTrip(1);
-    equal(result.kind, 'partial');
-    deepEqual(result.remaining, ['photos']);
-    for (const name of ['a1', 'a2', 'shared']) equal(dev.files.has(photo(name)), true, name);
+    // 読み直して、確定した一覧で消す
+    equal(result.kind, 'done');
+    equal(dev.files.has(photo('shared')), true);
+    equal(dev.files.has(photo('a1')), false);
   });
 
   for (const [title, setup] of [
@@ -1038,6 +1042,507 @@ describe('故障の総当たり：全部の呼び出し × 5 通り', () => {
       const X = 1 + random(3);
       await faulted({ active: 1 + random(2) }, X, { at: 1 + random(total), mode: MODES[random(5)] }, { at: 1 + random(total), mode: MODES[random(5)] });
     }
+  });
+});
+
+// ─── 独立検品の直し ────────────────────────────────────────────────────────────
+
+/** 端末の口と同じに、文字列を URL として読んで消す偽のファイル口（`#`・`?` から後ろは落ちる。`/` で終わればフォルダーごと） */
+function urlDeletes(dev) {
+  const del = dev.files.delete.bind(dev.files);
+  dev.files.delete = (p) => {
+    if (!String(p).includes('/photos/')) return del(p);
+    const path = new URL(p).href.replace(/[?#].*$/, '');
+    if (!path.endsWith('/')) return del(path);
+    for (const k of [...dev.files.keys()]) if (k.startsWith(path)) del(k);
+    return true;
+  };
+}
+const setImage = (dev, id, uri) => dev.raw.prepare('UPDATE conversion_history SET image_uri = ? WHERE id = ?').run(uri, id);
+const storeId = () => useTripStore.getState().activeTrip?.id ?? null;
+const row = (dev, id) => rows(dev, 'trips').find((t) => t.id === id);
+const actives = (dev) => rows(dev, 'trips').filter((t) => t.is_active === 1 && t.archived_at === null).map((t) => t.id);
+const addTrip = (dev, id, createdAt) =>
+  dev.raw.prepare("INSERT INTO trips (id, name, base_currency, is_active, created_at, updated_at) VALUES (?, 'more', 'THB', 0, ?, '')").run(id, createdAt);
+const onSql = (pattern, act, when = () => true) => {
+  let done = false;
+  return (sql, raw) => {
+    if (!done && pattern.test(sql) && when()) {
+      done = true;
+      act(raw);
+    }
+  };
+};
+const A1 = { match: /^fs\.delete:.*\/a1\.jpg$/ };
+const marker = (dev) => JSON.parse(dev.kv.get(PKEY));
+/** 長い待ち（`ms`）だけを縮める */
+async function shortened(ms, job) {
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = (callback, wait, ...rest) => real(callback, wait === ms ? 20 : wait, ...rest);
+  try {
+    return await job();
+  } finally {
+    globalThis.setTimeout = real;
+  }
+}
+/** 旅行 1 の a1 だけが消せないまま、旅行 1 が partial で終わった端末 */
+async function stuckPhoto() {
+  const dev = await device();
+  const h = await launch(dev);
+  h.ctl.sticky = [A1];
+  const first = await h.flow.deleteTrip(1);
+  deepEqual([first.kind, first.remaining], ['partial', ['photos']]);
+  return { dev, h };
+}
+
+describe('写真の名前（別の物を消さない）', () => {
+  for (const bad of ['a.jpg#1', '#x.jpg', '?x', 'b.jpg?v=2']) {
+    test(`URL として読むと別の物を指す名前は消さない：${bad}`, async () => {
+      const dev = await device();
+      setImage(dev, 1, `${DOC}photos/${bad}`);
+      urlDeletes(dev);
+      const h = await launch(dev);
+      const result = await h.flow.deleteTrip(1);
+      // 記録 10（photos の外）の 1 件と合わせて 2 件
+      deepEqual([result.kind, result.droppedPhotos], ['done', 2]);
+      for (const name of ['b', 'c', 'free', 'orphan']) equal(dev.files.has(photo(name)), true, name);
+    });
+  }
+
+  for (const [mine, other] of [['z.jpg', 'z.jpg?v=1'], ['z.jpg', 'z.jpg#x'], ['Z.jpg', 'z.jpg']]) {
+    test(`ほかの記録の似た名前は使っている扱い：${mine} と ${other}`, async () => {
+      const dev = await device();
+      setImage(dev, 1, `${DOC}photos/${mine}`);
+      setImage(dev, 4, `${DOC}photos/${other}`);
+      const h = await launch(dev);
+      equal((await h.flow.deleteTrip(1)).kind, 'done');
+      ok(!h.ctl.log.includes(`fs.delete:${DOC}photos/${mine}`));
+    });
+  }
+
+  test('写真の場所が分からなければ、始めない', async () => {
+    const dev = await device();
+    const before = userData(snapshot(dev));
+    globalThis.__setDocs('');
+    try {
+      const h = await launch(dev);
+      deepEqual(await h.flow.deleteTrip(1), { kind: 'not_started' });
+    } finally {
+      globalThis.__setDocs(DOC);
+    }
+    deepEqual(userData(snapshot(dev)), before);
+    equal(dev.kv.has(PKEY), false);
+  });
+
+  test('続きで写真の場所が分からなければ、記録を消さない', async () => {
+    const dev = await device();
+    let h = await launch(dev);
+    h.ctl.fault = { match: COMMIT, mode: 'crash-after' };
+    await run(h.ctl, h.flow.deleteTrip(1));
+    globalThis.__setDocs('');
+    try {
+      h = await launch(dev);
+      equal((await h.flow.resume()).kind, 'partial');
+    } finally {
+      globalThis.__setDocs(DOC);
+    }
+    ok(rows(dev, 'conversion_history').some((r) => r.trip_id === 1));
+  });
+});
+
+describe('消せない写真があっても、次の削除を止めない', () => {
+  test('名前を新しい印へ引き継ぐ。キャッシュと CSV は写真の成否に関係なく消す', async () => {
+    const { dev, h } = await stuckPhoto();
+    ok(dev.image > 0, '画像のキャッシュ');
+    ok(h.ctl.log.some((op) => op.startsWith('fs.readDirectory:')), 'CSV の写し');
+    const second = await h.flow.deleteTrip(2);
+    deepEqual([second.kind, second.remaining, second.settled], ['partial', ['photos'], { tripId: 1, droppedPhotos: 0, left: [] }]);
+    deepEqual([marker(dev).tripId, marker(dev).photos.includes('a1.jpg')], [2, true]);
+    equal(dev.files.has(photo('b')), false);
+    h.ctl.sticky = [];
+    equal((await h.flow.resume()).kind, 'done');
+    equal(dev.files.has(photo('a1')), false);
+    for (const name of ['c', 'free', 'orphan']) equal(dev.files.has(photo(name)), true, name);
+  });
+
+  test('引き継いだ名前も、使っているかを毎回確かめる', async () => {
+    const { dev, h } = await stuckPhoto();
+    setImage(dev, 6, photo('a1'));
+    h.ctl.sticky = [];
+    equal((await h.flow.deleteTrip(2)).kind, 'done');
+    equal(dev.files.has(photo('a1')), true);
+  });
+
+  test('新しい削除がコミットできなければ、前の印を書き戻す', async () => {
+    const { dev, h } = await stuckPhoto();
+    const before = marker(dev);
+    h.ctl.fault = { match: COMMIT, mode: 'throw-before' };
+    const second = await h.flow.deleteTrip(2);
+    deepEqual([second.kind, second.settled?.tripId], ['not_started', 1]);
+    deepEqual(marker(dev), before);
+    ok(row(dev, 2));
+  });
+
+  test('新しい印が書けなくても、前の印を書き戻す', async () => {
+    const { dev, h } = await stuckPhoto();
+    const before = marker(dev);
+    const set = dev.kv.set.bind(dev.kv);
+    let thrown = false;
+    dev.kv.set = (key, value) => {
+      if (key === PKEY && value.includes('"tripId":2')) {
+        thrown = true;
+        throw new Error('EIO');
+      }
+      return set(key, value);
+    };
+    equal((await h.flow.deleteTrip(2)).kind, 'not_started');
+    ok(thrown);
+    deepEqual(marker(dev), before);
+  });
+
+  test('引き継ぎの削除の全部の呼び出し × 5 通り：ほかの写真は消えない・名前を失うのは旅行 2 が残る時だけ', async () => {
+    const total = await (async () => {
+      const { h } = await stuckPhoto();
+      h.ctl.sticky = [];
+      const n = h.ctl.n;
+      await h.flow.deleteTrip(2);
+      return h.ctl.n - n;
+    })();
+    for (let k = 1; k <= total; k++) {
+      for (const mode of MODES) {
+        const tag = `${k} ${mode}`;
+        const { dev, h } = await stuckPhoto();
+        h.ctl.sticky = [];
+        h.ctl.fault = { at: h.ctl.n + k, mode };
+        await run(h.ctl, h.flow.deleteTrip(2));
+        await recover(dev);
+        for (const name of ['c', 'free', 'orphan']) equal(dev.files.has(photo(name)), true, `${tag}: ${name}`);
+        if (row(dev, 2)) for (const name of ['b', 'shared']) equal(dev.files.has(photo(name)), true, `${tag}: ${name}`);
+        // 旅行 2 が残っても、前の印を書き戻していれば続きで消える（落ちた・返らない時は、コミット前に名前を失う限界がある）
+        if (!row(dev, 2) || mode.startsWith('throw')) equal(dev.files.has(photo('a1')), false, `${tag}: a1 が残った`);
+      }
+    }
+  });
+});
+
+describe('結果に渡す物', () => {
+  test('同じ旅行をもう一度：続きを流して partial／done。片付いた後は trip_missing。ほかの id は前の印があっても trip_missing', async () => {
+    const dev = await device();
+    let h = await launch(dev);
+    h.ctl.sticky = [{ match: SWEEP_DELETE }];
+    equal((await h.flow.deleteTrip(1)).kind, 'partial');
+    equal((await h.flow.deleteTrip(1)).kind, 'partial');
+    deepEqual(await h.flow.deleteTrip(9), { kind: 'trip_missing' });
+    h.ctl.sticky = [];
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    h = await launch(dev);
+    await h.flow.resume();
+    deepEqual(await h.flow.deleteTrip(1), { kind: 'trip_missing' });
+  });
+
+  test('続きの結果と、片付けた前の旅行に id が付く', async () => {
+    const dev = await device();
+    let h = await launch(dev);
+    h.ctl.fault = { match: COMMIT, mode: 'crash-after' };
+    await run(h.ctl, h.flow.deleteTrip(1));
+    h = await launch(dev);
+    const front = await h.flow.resumeFront();
+    deepEqual([front.kind, front.tripId], ['front_done', 1]);
+    const next = await h.flow.deleteTrip(2);
+    deepEqual([next.kind, next.settled?.tripId], ['done', 1]);
+  });
+});
+
+describe('Pro+ の読み込み中', () => {
+  test('走っている読み込みは待ってから判定する', async () => {
+    const dev = await device();
+    const h = await launch(dev);
+    const loading = h.engine.load();
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    await loading;
+  });
+
+  const stubbed = async (view) => {
+    const dev = await device();
+    const h = await launch(dev);
+    const state = globalThis.__fake.proPlusState;
+    globalThis.__fake.proPlusState = () => ({ ...state(), load: async () => {}, ...view });
+    return h;
+  };
+
+  test('読み込みが始まらない状態（idle）は待たない', async () => {
+    const h = await stubbed({ status: 'idle', loadStatus: { status: 'loading' } });
+    const started = Date.now();
+    deepEqual(await h.flow.deleteTrip(1), { kind: 'not_ready' });
+    ok(Date.now() - started < 3_000);
+  });
+
+  test('終わらない読み込みは上限で not_ready', async () => {
+    const h = await stubbed({ status: 'loading', loadStatus: { status: 'loading' }, load: () => new Promise(() => {}) });
+    deepEqual(await shortened(F.TRIP_DELETE_LOAD_WAIT_MS, () => h.flow.deleteTrip(1)), { kind: 'not_ready' });
+  });
+});
+
+describe('使用中の付け替え（取引の外で確かめる）', () => {
+  test('付け替えの途中に利用者が切り替えた：利用者の旅行が勝ち、使用中は 1 件', async () => {
+    const dev = await device();
+    addTrip(dev, 4, '2026-01-15');
+    const h = await launch(dev, undefined, {
+      hooks: {
+        before: onSql(/^UPDATE trips SET is_active = 1/, (raw) => {
+          raw.exec('UPDATE trips SET is_active = 0');
+          raw.exec('UPDATE trips SET is_active = 1 WHERE id = 4');
+          useTripStore.getState().setActiveTrip({ ...row(dev, 4) });
+          useSettingsStore.getState().setSelectedCurrency('GBP');
+        }),
+      },
+    });
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    deepEqual([actives(dev), storeId(), useSettingsStore.getState().selectedCurrency], [[4], 4, 'GBP']);
+  });
+
+  test('付け替えが巻き戻された：読み直してもう一度', async () => {
+    const dev = await device();
+    let undo = false;
+    const h = await launch(dev, undefined, {
+      hooks: {
+        before: onSql(/^SELECT \* FROM trips WHERE id/, () => { undo = true; }),
+      },
+    });
+    const call = h.ctl.call.bind(h.ctl);
+    let undone = false;
+    h.ctl.call = async (op, effect) => {
+      const value = await call(op, effect);
+      if (undo && !undone) {
+        undone = true;
+        dev.raw.exec('UPDATE trips SET is_active = 0');
+      }
+      return value;
+    };
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    deepEqual([actives(dev), storeId()], [[2], 2]);
+  });
+
+  test('何度直しても 1 件にならなければ active を残す', async () => {
+    const dev = await device();
+    const h = await launch(dev, undefined, {
+      hooks: { before: (sql, raw) => { if (/^SELECT \* FROM trips WHERE archived_at IS NULL/.test(sql)) raw.exec('UPDATE trips SET is_active = 0'); } },
+    });
+    const result = await h.flow.deleteTrip(1);
+    deepEqual([result.kind, result.remaining], ['partial', ['active']]);
+  });
+
+  test('済みの印の掃き：使用中が 2 件になっていたら、新しい方に直す', async () => {
+    const dev = await device();
+    addTrip(dev, 4, '2026-01-15');
+    let h = await launch(dev);
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    dev.raw.exec("UPDATE trips SET is_active = 1, updated_at = '2027-01-01 00:00:00' WHERE id = 4");
+    equal(actives(dev).length, 2);
+    h = await launch(dev);
+    useTripStore.getState().setActiveTrip(null);
+    equal((await h.flow.resume()).kind, 'swept');
+    deepEqual([actives(dev), storeId()], [[4], 4]);
+  });
+
+  test('使用中が 1 件で store が別の生きた旅行なら触らない（切り替えは DB が先）', async () => {
+    const dev = await device();
+    addTrip(dev, 4, '2026-01-15');
+    const h = await launch(dev, undefined, {
+      hooks: { before: onSql(SWEEP_BARE, (raw) => { raw.exec('UPDATE trips SET is_active = 1 WHERE id = 4'); useTripStore.getState().setActiveTrip({ ...row(dev, 2) }); }) },
+    });
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    deepEqual([actives(dev), storeId()], [[4], 2]);
+  });
+
+  test('付け替えの途中に選んだ旅行が終了された：次の旅行を選び、store もそれにする', async () => {
+    const dev = await device();
+    addTrip(dev, 4, '2026-01-15');
+    const h = await launch(dev, undefined, {
+      hooks: { before: onSql(/^UPDATE trips SET is_active = 0/, (raw) => raw.exec("UPDATE trips SET archived_at = 'x', is_active = 0 WHERE id = 2")) },
+    });
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    deepEqual([actives(dev), storeId(), useSettingsStore.getState().selectedCurrency], [[4], 4, 'THB']);
+  });
+
+  test('使用中が 2 件なら、古くても store が出している旅行が勝つ', async () => {
+    const dev = await device();
+    addTrip(dev, 4, '2026-01-15');
+    const h = await launch(dev, undefined, {
+      hooks: {
+        before: onSql(SWEEP_BARE, (raw) => {
+          raw.exec("UPDATE trips SET is_active = 1, updated_at = '2027-01-01 00:00:00' WHERE id = 4");
+          raw.exec('UPDATE trips SET is_active = 1 WHERE id = 2');
+          useTripStore.getState().setActiveTrip({ ...row(dev, 2) });
+        }),
+      },
+    });
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    deepEqual([actives(dev), storeId()], [[2], 2]);
+    // 利用者の旅行を一度で選ぶ（いったん別の旅行にしない）
+    equal(h.ctl.log.filter((op) => op.startsWith('db:UPDATE trips SET is_active = 1')).length, 1);
+  });
+
+  test('こちらの付け替えが利用者の選択を上書きしたら、利用者の旅行に直す', async () => {
+    const dev = await device();
+    addTrip(dev, 4, '2026-01-15');
+    const h = await launch(dev, undefined, {
+      hooks: { before: onSql(/^SELECT \* FROM trips WHERE id/, () => useTripStore.getState().setActiveTrip({ ...row(dev, 4) })) },
+    });
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    deepEqual([actives(dev), storeId()], [[4], 4]);
+  });
+
+  test('旅行の一覧を、ほかの処理の取引の中で読んだ → その一覧は使わず、読み直す', async () => {
+    const dev = await device();
+    let open = false;
+    const h = await launch(dev, undefined, {
+      hooks: {
+        before: onSql(/^SELECT \* FROM trips WHERE archived_at IS NULL/, (raw) => {
+          raw.exec('BEGIN');
+          raw.exec('UPDATE trips SET is_active = 1 WHERE id = 2');
+          open = true;
+        }),
+        inTransaction: (raw) => {
+          if (!open) return undefined;
+          open = false;
+          raw.exec('ROLLBACK');
+          return true;
+        },
+      },
+    });
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    deepEqual(actives(dev), [2]);
+  });
+
+  test('使用中が 0 件なら、store が出している旅行を選ぶ', async () => {
+    const dev = await device();
+    addTrip(dev, 4, '2026-09-15');
+    const h = await launch(dev, undefined, { hooks: { before: onSql(SWEEP_BARE, () => useTripStore.getState().setActiveTrip({ ...row(dev, 2) })) } });
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    deepEqual(actives(dev), [2]);
+  });
+
+  test('使用中が別に在って store が X なら、store をその旅行へ', async () => {
+    const dev = await device({ active: 2 });
+    const h = await launch(dev);
+    useTripStore.getState().setActiveTrip({ ...row(dev, 1) });
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    deepEqual([storeId(), useSettingsStore.getState().selectedCurrency], [2, 'EUR']);
+  });
+
+  test('旅行が 0 件で store が別の物なら触らない', async () => {
+    const dev = await device({ only: [1, 3] });
+    const h = await launch(dev, undefined, { hooks: { before: onSql(SWEEP_BARE, () => useTripStore.getState().setActiveTrip({ ...row(dev, 3) })) } });
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    equal(storeId(), 3);
+  });
+
+  test('旅行が 0 件で store が null の再試行は、選んだ通貨を戻さない', async () => {
+    const dev = await device({ only: [1] });
+    const h = await launch(dev);
+    h.ctl.sticky = [A1];
+    equal((await h.flow.deleteTrip(1)).kind, 'partial');
+    useSettingsStore.getState().setSelectedCurrency('THB');
+    h.ctl.sticky = [];
+    equal((await h.flow.resume()).kind, 'done');
+    equal(useSettingsStore.getState().selectedCurrency, 'THB');
+  });
+
+  test('一覧に X が戻っていたら、付け替えない', async () => {
+    const dev = await device();
+    const h = await launch(dev, undefined, {
+      hooks: {
+        before: onSql(/^SELECT \* FROM trips WHERE archived_at IS NULL/, (raw) => {
+          raw.exec("INSERT INTO trips (id, name, created_at, updated_at) VALUES (1, 'back', '', '')");
+          useTripStore.getState().setActiveTrip({ ...row(dev, 1) });
+        }),
+      },
+    });
+    equal((await h.flow.deleteTrip(1)).kind, 'unsettled');
+    equal(row(dev, 1).is_active, 0);
+  });
+
+  test('手順 8：store が X へ戻っていたら付け替え直す', async () => {
+    const dev = await device();
+    const h = await launch(dev);
+    const call = h.ctl.call.bind(h.ctl);
+    let back = false;
+    h.ctl.call = (op, effect) => {
+      if (!back && op === `kv.get:${LKEY}`) {
+        back = true;
+        useTripStore.getState().setActiveTrip({ id: 1, base_currency: 'USD' });
+      }
+      return call(op, effect);
+    };
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    equal(storeId(), 2);
+  });
+});
+
+describe('ほかの守り', () => {
+  test('写真の手順の前に旅行の行が戻っていたら、写真に触らない', async () => {
+    const dev = await device();
+    const purged = () => proPlusRows(dev, 1).length === 0;
+    const h = await launch(dev, undefined, {
+      hooks: { before: onSql(/^SELECT is_active FROM trips/, (raw) => raw.exec("INSERT INTO trips (id, name, created_at, updated_at) VALUES (1, 'back', '', '')"), purged) },
+    });
+    equal((await h.flow.deleteTrip(1)).kind, 'unsettled');
+    equal(dev.files.has(photo('a1')), true);
+  });
+
+  test('写真の一覧は、読む前にも取引の外を確かめる', async () => {
+    const dev = await device();
+    const h = await launch(dev);
+    const call = h.ctl.call.bind(h.ctl);
+    const purged = () => proPlusRows(dev, 1).length === 0;
+    let armed = false;
+    let state = 'idle';
+    const rollback = () => { dev.raw.exec('ROLLBACK'); state = 'done'; };
+    h.ctl.call = async (op, effect) => {
+      // 写真の手順の `gone` の後の確かめが終わった所で、未確定の書き換えを始める
+      if (state === 'open' && op === 'db:isInTransaction') {
+        const value = await call(op, effect);
+        rollback();
+        return value;
+      }
+      const value = await call(op, effect);
+      if (state === 'idle' && op.startsWith('db:SELECT is_active') && purged()) armed = true;
+      else if (state === 'idle' && armed && op === 'db:isInTransaction') {
+        dev.raw.exec('BEGIN');
+        dev.raw.exec('UPDATE conversion_history SET image_uri = NULL WHERE id = 3');
+        state = 'open';
+      }
+      if (state === 'open' && op.startsWith('db:SELECT DISTINCT image_uri')) rollback();
+      return value;
+    };
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    equal(state, 'done');
+    equal(dev.files.has(photo('shared')), true);
+  });
+
+  test('写真の一覧が短い取引と 1 回重なっただけなら、読み直して消す', async () => {
+    const dev = await device();
+    let on = false;
+    let used = false;
+    const h = await launch(dev, undefined, {
+      hooks: {
+        before: onSql(/^SELECT DISTINCT image_uri FROM conversion_history WHERE image_uri/, () => { on = true; }),
+        inTransaction: () => {
+          if (!on || used) return undefined;
+          used = true;
+          return true;
+        },
+      },
+    });
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+  });
+
+  test('キャッシュの掃除が返らなくても、上限で先へ進む', async () => {
+    const dev = await device();
+    const h = await launch(dev);
+    globalThis.__fake.fs.clearDisk = () => new Promise(() => {});
+    equal((await shortened(F.TRIP_DELETE_TEMP_FILES_MS, () => h.flow.deleteTrip(1))).kind, 'done');
   });
 });
 

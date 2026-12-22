@@ -31,7 +31,12 @@ describe('写真の名前', () => {
 
   test('使っている側は広く守る（どのフォルダーでも末尾の名前・% を戻した名前）', () => {
     const used = P.photoNamesInUse([`${DOC}other/a.jpg`, 'b.jpg', `${DOC}photos/c%20d.jpg`, 'x/%E0%A4%A', `${DOC}photos%2Fe.jpg`]);
-    for (const name of ['a.jpg', 'b.jpg', 'c%20d.jpg', 'c d.jpg', '%E0%A4%A', 'e.jpg']) ok(used.has(name), name);
+    for (const name of ['a.jpg', 'b.jpg', 'c%20d.jpg', 'c d.jpg', '%E0%A4%A', 'e.jpg']) ok(used.has(P.photoNameKey(name)), name);
+  });
+
+  test('使っている側：?・# の前で切った名前も・大小文字と正規化の違いは同じ物', () => {
+    const used = P.photoNamesInUse([`${DOC}photos/z.jpg?v=1`, `${DOC}photos/y.jpg#p=/other`, `${DOC}photos/Q.JPG`, `${DOC}photos/\u304b\u3099.jpg`, `${DOC}photos/w.jpg%3Fv`]);
+    for (const name of ['z.jpg', 'y.jpg', 'q.jpg', '\u304c.jpg', 'w.jpg']) ok(used.has(P.photoNameKey(name)), name);
   });
 });
 

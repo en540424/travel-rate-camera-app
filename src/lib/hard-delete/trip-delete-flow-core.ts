@@ -17,7 +17,7 @@ import {
   allDataMarkerHoldsProPlus, clearTripDeleteMarker, isPhotoFileName, readAllDataDeleteMarker, readTripDeleteMarker,
   tripMarkerAction, writeTripDeleteMarker, type MarkerKv, type TripDeleteMarker,
 } from './marker-core';
-import { photoFileNameInPhotos, photoNamesInUse } from './photo-names-core';
+import { photoFileNameInPhotos, photoNameKey, photoNamesInUse } from './photo-names-core';
 
 /** 取引の外になるのを待つ上限（§3-9） */
 export const TRIP_DELETE_WAIT_BEFORE_MS = 1_000;
@@ -26,12 +26,17 @@ export const TRIP_DELETE_WAIT_AFTER_MS = 5_000;
 export const TRIP_DELETE_SLOW_MS = 30_000;
 /** 画像のキャッシュ・CSV の一時ファイル（消せなくても失敗にしない物）を待つ上限 */
 export const TRIP_DELETE_TEMP_FILES_MS = 10_000;
-/** 手順 8 の確かめの回数 */
+/** Pro+ の読み込みが走っている時に待つ上限と、その間の確かめの間隔 */
+export const TRIP_DELETE_LOAD_WAIT_MS = 10_000;
+const LOAD_POLL_MS = 100;
+/** 手順 8 の確かめ・使用中の直しの回数 */
 const VERIFY_ROUNDS = 3;
 
-export type TripDeleteTrip = { id: number; is_active: number; base_currency: CurrencyCode };
+export type TripDeleteTrip = { id: number; is_active: number; base_currency: CurrencyCode; updated_at?: string };
 
 export type ProPlusTripView = {
+  /** `loading`：読み込みが実際に走っている（`idle` も `loadStatus` は loading なので、待つかはこちらで決める） */
+  status: string;
   loadStatus: ProPlusLoadStatus;
   /** `ProPlusBlockedReason`（store は文字列で持つ） */
   blockedReason: string | null;
@@ -50,9 +55,9 @@ export type TripDeletePorts<T extends TripDeleteTrip> = {
     deleteRow(tripId: number, waits: { waitBeforeMs: number; waitAfterMs: number }): Promise<DeleteTripRowResult>;
     sweep(tripId: number, options: { waitMs: number; keepImageUris: (uris: string[]) => Promise<boolean> }): Promise<SweepResult>;
     surviving(tripId: number, waitMs: number): Promise<SurvivingRecordsResult>;
-    /** 全部の記録の `image_uri` */
+    /** 全部の記録の `image_uri`（取引の外で読んだ物） */
     imageUris(): Promise<string[]>;
-    /** 終了していない旅行。並びは `removeTrip` が選ぶ順 */
+    /** 終了していない旅行（**取引の外で読んだ物**。読めなければ投げる）。並びは `removeTrip` が選ぶ順 */
     liveTrips(): Promise<T[]>;
     /** 使用中にして、読み直した行を返す */
     activate(trip: T): Promise<T | null>;
@@ -82,11 +87,17 @@ export type TripDeleteStep = 'history' | 'active' | 'proplus' | 'photos' | 'lang
 /** もう一度流しても探せない Pro+ の残り（失敗にしない。上へ知らせるだけ） */
 export type TripDeleteLeft = 'notifications' | 'attachments';
 
-/** `droppedPhotos`：`photos/` の直下でない等で、ファイルに触らなかった写真の数（記録は消す） */
+/** `droppedPhotos`：`photos/` の直下でない・名前に使えない字がある等で、ファイルに触らなかった写真の数（記録は消す） */
 type Counts = { droppedPhotos: number; left: TripDeleteLeft[] };
 
-export type TripDeleteResult =
-  /** ここまでは何も変えていない（`previous_pending` は前の旅行の続きが進む事がある。この旅行は変えていない） */
+/**
+ * 今回の削除の前に続きを流した、前の旅行。`tripId` の旅行は消えている。**残りの片付けが終わったとは限らない**：
+ * 写真を消し切れず名前を引き継いだ時（`not_started` で前の印へ戻した時を含む）も、`previous_pending` で知らせ（`left`・`droppedPhotos`）だけを渡す時も付く
+ */
+export type TripSettled = Counts & { tripId: number };
+
+export type TripDeleteResult = (
+  /** ここまではこの旅行を何も変えていない（`previous_pending` は前の旅行の続きが進む事がある） */
   | { kind: 'busy' | 'trip_missing' | 'not_ready' | 'newer_version' | 'proplus_invalid' | 'previous_pending' | 'not_started' }
   /**
    * 消えたか分からない（印を残したので、次の起動で決まる）。コミットの後に旅行の行が戻っていた時もこれ
@@ -95,16 +106,23 @@ export type TripDeleteResult =
   | { kind: 'unsettled' }
   | ({ kind: 'done' } & Counts)
   /** 旅行は消えた。`remaining` は次の続きで消す */
-  | ({ kind: 'partial'; remaining: TripDeleteStep[] } & Counts);
+  | ({ kind: 'partial'; remaining: TripDeleteStep[] } & Counts)
+) & { settled?: TripSettled };
 
+/**
+ * `tripId`：印が指す旅行。**`cleared`・`waiting` の id は「消えた旅行」ではない**。`front_done`・`done`・`swept`・`partial` の id は消えた旅行
+ * （印を読めずに落ちた `unexpected` だけ null）
+ */
 export type TripResumeResult =
-  /** `nothing`：印が無い（この起動で済んだ印を含む）。`cleared`：何も消さず印だけ消した。`waiting`：何もせず印も残した */
-  | { kind: 'nothing' | 'cleared' | 'waiting' }
+  /** `nothing`：印が無い（この起動で済んだ印を含む） */
+  | { kind: 'nothing' }
+  /** `cleared`：何も消さず印だけ消した。`waiting`：何もせず印も残した */
+  | { kind: 'cleared' | 'waiting'; tripId: number | null }
   /** 前半（DB だけ）が済んだ。後半が残っている */
-  | ({ kind: 'front_done' } & Counts)
+  | ({ kind: 'front_done'; tripId: number } & Counts)
   /** `done`：残りが全部済んで、印を済みにした。`swept`：済みの印の掃きが済んで、印を消した */
-  | ({ kind: 'done' | 'swept' } & Counts)
-  | ({ kind: 'partial'; remaining: TripDeleteStep[] } & Counts);
+  | ({ kind: 'done' | 'swept'; tripId: number } & Counts)
+  | ({ kind: 'partial'; tripId: number | null; remaining: TripDeleteStep[] } & Counts);
 
 export type TripDeleteQueue = {
   run<R>(job: () => Promise<R>): Promise<R>;
@@ -156,38 +174,75 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
     return p.kind === 'absent';
   }
 
-  /** 使用中の付け替え（§3-11・§7）。使用中かは DB の `is_active`（消す前の値）と store の今の値の両方で見る */
+  /**
+   * 使用中の付け替え（§3-11・§7）。使用中かは DB の `is_active`（消す前の値）と store の今の値の両方で見る。
+   * 付け替えた後は取引の外で読み直し、使用中がちょうど 1 件になるまで直す（直らなければ投げる＝`active` が残る）。
+   * 利用者の切り替えと重なったら、利用者の選択（store の旅行。無ければ自分が付けていない方の新しい物）を勝たせる
+   */
   async function reassign(tripId: number, wasActive: boolean): Promise<void> {
-    const shownId = activeStore.activeTripId();
-    if (!wasActive && shownId !== tripId) return;
-    const all = await db.liveTrips();
-    if (all.some((t) => t.id === tripId)) throw new Error('the trip is still listed');
-    const active = all.find((t) => t.is_active === 1);
-    if (active) {
-      if (shownId === tripId) applyActiveTrip(active, active, activeStore);
-      return;
+    if (!wasActive && activeStore.activeTripId() !== tripId) return;
+    /** この呼び出しで、こちらが選んで使用中にした id */
+    const mine = new Set<number>();
+    for (let round = 0; ; round++) {
+      const all = await db.liveTrips();
+      if (all.some((t) => t.id === tripId)) throw new Error('the trip is still listed');
+      const shownId = activeStore.activeTripId();
+      if (all.length === 0) {
+        // store が既に null・ほかの旅行なら何もしない（選んだ通貨を戻さない）
+        if (shownId === tripId) applyActiveTrip(null, null, activeStore);
+        return;
+      }
+      const actives = all.filter((t) => t.is_active === 1);
+      const shown = all.find((t) => t.id === shownId);
+      if (actives.length === 1) {
+        const [only] = actives;
+        // store が別の生きた旅行の時は触らない（切り替えは DB → store の順）。ただし、こちらの付け替えが利用者の選択を上書きした時は直す
+        if (!(mine.has(only.id) && shown && shown.id !== only.id)) {
+          if (shownId === tripId) applyActiveTrip(only, only, activeStore);
+          return;
+        }
+      }
+      if (round >= VERIFY_ROUNDS) throw new Error('the active trip could not be settled');
+      const users = [...actives].filter((t) => !mine.has(t.id))
+        .sort((x, y) => (y.updated_at ?? '').localeCompare(x.updated_at ?? '') || y.id - x.id);
+      const winner = shown && !mine.has(shown.id) ? shown : users[0] ?? shown ?? actives[0] ?? all[0];
+      if (winner.id !== shownId) mine.add(winner.id);
+      // 待つ間に store が変わっていたら（利用者の切り替え）・store が利用者の選んだ生きた旅行を出していたら、store は触らない
+      let keep = false;
+      await activateNextTrip([winner], async (next) => {
+        const row = await db.activate(next);
+        keep = row === null || activeStore.activeTripId() !== shownId || (shown !== undefined && !mine.has(shown.id));
+        return row;
+      }, {
+        setActiveTrip: (t) => { if (!keep) activeStore.setActiveTrip(t); },
+        setSelectedCurrency: (c) => { if (!keep) activeStore.setSelectedCurrency(c); },
+      });
     }
-    const shown = all.find((t) => t.id === shownId);
-    if (all.length === 0 && shownId !== null && shownId !== tripId) return;
-    await activateNextTrip(shown ? [shown] : all, (t) => db.activate(t), activeStore);
   }
 
-  async function removePhotos(marker: TripDeleteMarker): Promise<boolean> {
-    if (!files) return true;
-    if (!(await gone(marker.tripId))) return false;
+  /** 済みの印の掃き：使用中だった旅行の削除の後で、使用中が 1 件でない時だけ直す */
+  async function repairActive(tripId: number): Promise<void> {
+    const all = await db.liveTrips();
+    if (all.length === 0 || all.filter((t) => t.is_active === 1).length === 1) return;
+    await reassign(tripId, true);
+  }
+
+  /** 消せなかった名前を返す。旅行の行が無い事を確かめられない時は null（何も消していない） */
+  async function removePhotos(marker: TripDeleteMarker): Promise<string[] | null> {
+    if (!files) return [];
+    if (!(await gone(marker.tripId))) return null;
     // 取引の中では読めない（実体が投げる → この手順は残る）
-    const uris = await db.imageUris();
-    const used = photoNamesInUse(uris);
-    let ok = true;
+    const used = photoNamesInUse(await db.imageUris());
+    const rest: string[] = [];
     for (const name of marker.photos) {
-      if (used.has(name)) continue;
+      if (used.has(photoNameKey(name))) continue;
       try {
         await files.removePhoto(name);
       } catch {
-        ok = false;
+        rest.push(name);
       }
     }
-    return ok;
+    return rest;
   }
 
   /** 消せなくても失敗にしない物。返らなければ先へ進む */
@@ -205,14 +260,41 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
     }
   }
 
+  /** Pro+ を読み込む。読み込みが走っている間は、上限まで待つ（`load` は走っている時はすぐ返る） */
+  async function loadProPlus(): Promise<void> {
+    let expired = false;
+    let cancel = () => {};
+    let cancelPoll = () => {};
+    const limit = new Promise<void>((resolve) => {
+      cancel = ports.schedule(() => {
+        expired = true;
+        resolve();
+      }, TRIP_DELETE_LOAD_WAIT_MS);
+    });
+    const wait = (async () => {
+      await proPlus.load();
+      while (!expired && proPlus.view().status === 'loading') {
+        await new Promise<void>((resolve) => {
+          cancelPoll = ports.schedule(resolve, LOAD_POLL_MS);
+        });
+      }
+    })();
+    try {
+      await Promise.race([wait, limit]);
+    } finally {
+      cancel();
+      cancelPoll();
+    }
+  }
+
   async function purgeProPlus(tripId: number, left: Set<TripDeleteLeft>): Promise<boolean> {
     // 全データの削除の印が在る・読めない間は、Pro+ に書かない（I-10）
     if (allDataMarkerHoldsProPlus(await readAllDataDeleteMarker(kv))) return false;
     const read: ReadSurvivingHistory = (id) => db.surviving(id, TRIP_DELETE_WAIT_AFTER_MS);
-    await proPlus.load();
+    await loadProPlus();
     let result = await proPlus.purge(tripId, read);
     if (result.status === 'stopped' && result.reason === 'stale_memory') {
-      await proPlus.load();
+      await loadProPlus();
       result = await proPlus.purge(tripId, read);
     }
     if (result.status === 'done') return true;
@@ -221,11 +303,19 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
     return !result.left.includes('copies');
   }
 
+  type Ran = {
+    result: Exclude<TripResumeResult, { kind: 'nothing' }>;
+    /** 今の印の中身（引き継ぎに失敗した時に書き戻す） */
+    marker: TripDeleteMarker;
+    /** まだ消せていない写真の名前 */
+    pendingPhotos: string[];
+  };
+
   /**
    * コミットの後の手順（3〜9）。`frontOnly`：DB だけ（記録の掃きと使用中の付け替え）。
-   * `initial.done` の印は掃き（記録・写真・Pro+）だけで、済めば印を消す
+   * `initial.done` の印は掃き（記録・写真・Pro+。使用中だった時は使用中の直しも）だけで、済めば印を消す
    */
-  async function runRemaining(initial: TripDeleteMarker, frontOnly: boolean): Promise<TripResumeResult> {
+  async function runRemaining(initial: TripDeleteMarker, frontOnly: boolean): Promise<Ran> {
     let marker = initial;
     const { tripId } = initial;
     const sweeping = initial.done;
@@ -233,6 +323,8 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
     const left = new Set<TripDeleteLeft>();
     const dropped = new Set<string>();
     const counts = (): Counts => ({ droppedPhotos: dropped.size, left: [...left] });
+    let pendingPhotos: string[] = [...initial.photos];
+    const ran = (result: Ran['result']): Ran => ({ result, marker, pendingPhotos });
 
     /** 消す記録の写真の名前を印に足して書く。書けた時だけ true（I-7） */
     const keepImageUris = async (uris: string[]): Promise<boolean> => {
@@ -268,12 +360,20 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
     };
 
     const photos = () => step('photos', async () => {
-      if (!(await removePhotos(marker))) return false;
+      let rest: string[] | null;
+      try {
+        rest = await removePhotos(marker);
+      } catch (e) {
+        if (e instanceof TripStillThere) throw e;
+        rest = null;
+      }
+      pendingPhotos = rest ?? [...marker.photos];
+      // 画像のキャッシュと CSV の写しは、写真の成否に関係なく消す
       if (files) {
         await bestEffort(() => files.clearImageCache());
         await bestEffort(() => files.removeCsvTempFiles());
       }
-      return true;
+      return rest !== null && rest.length === 0;
     });
     const active = () => step('active', async () => {
       await reassign(tripId, initial.wasActive);
@@ -283,8 +383,14 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
     try {
       await step('history', sweep);
       if (!sweeping) await active();
+      else if (initial.wasActive) {
+        await step('active', async () => {
+          await repairActive(tripId);
+          return true;
+        });
+      }
       if (frontOnly) {
-        return failed.size === 0 ? { kind: 'front_done', ...counts() } : { kind: 'partial', remaining: [...failed], ...counts() };
+        return ran(failed.size === 0 ? { kind: 'front_done', tripId, ...counts() } : { kind: 'partial', tripId, remaining: [...failed], ...counts() });
       }
       await step('proplus', async () => (await gone(tripId)) && purgeProPlus(tripId, left));
       await photos();
@@ -307,23 +413,25 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
     } catch (e) {
       if (!(e instanceof TripStillThere)) throw e;
       await clearTripDeleteMarker(kv);
-      return { kind: 'cleared' };
+      return ran({ kind: 'cleared', tripId });
     }
 
-    if (failed.size > 0) return { kind: 'partial', remaining: [...failed], ...counts() };
+    if (failed.size > 0) return ran({ kind: 'partial', tripId, remaining: [...failed], ...counts() });
     if (sweeping) {
       await clearTripDeleteMarker(kv);
-      return { kind: 'swept', ...counts() };
+      return ran({ kind: 'swept', tripId, ...counts() });
     }
     // 手順 9：書けなくても残る物は無い（次の起動で空振りするだけ）
     queue.doneThisLaunch.add(markerKey(marker));
     await writeTripDeleteMarker(kv, { ...marker, done: true });
-    return { kind: 'done', ...counts() };
+    return ran({ kind: 'done', tripId, ...counts() });
   }
 
   async function resumeJob(frontOnly: boolean): Promise<TripResumeResult> {
+    let tripId: number | null = null;
     try {
       const read = await readTripDeleteMarker(kv);
+      if (read.kind === 'ok') tripId = read.marker.tripId;
       if (read.kind === 'ok' && read.marker.done && queue.doneThisLaunch.has(markerKey(read.marker))) return { kind: 'nothing' };
       let exists: boolean | null = null;
       if (read.kind === 'ok') {
@@ -332,57 +440,106 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
       }
       const action = tripMarkerAction(read, exists);
       if (action === 'nothing') return { kind: 'nothing' };
-      if (action === 'wait' || read.kind === 'newer' || read.kind === 'unreadable') return { kind: 'waiting' };
+      if (action === 'wait' || read.kind === 'newer' || read.kind === 'unreadable') return { kind: 'waiting', tripId };
       if (action === 'clear' || read.kind !== 'ok') {
-        return (await clearTripDeleteMarker(kv)) === 'failed' ? { kind: 'waiting' } : { kind: 'cleared' };
+        return (await clearTripDeleteMarker(kv)) === 'failed' ? { kind: 'waiting', tripId } : { kind: 'cleared', tripId };
       }
-      return await runRemaining(read.marker, frontOnly);
+      return (await runRemaining(read.marker, frontOnly)).result;
     } catch {
-      return { kind: 'partial', remaining: ['unexpected'], droppedPhotos: 0, left: [] };
+      return { kind: 'partial', tripId, remaining: ['unexpected'], droppedPhotos: 0, left: [] };
     }
   }
 
-  /** 前の印の片付け（§3-2 の表）。始めてよければ null */
-  async function settlePrevious(): Promise<'previous_pending' | 'not_started' | null> {
+  type Previous = {
+    /** 始められない時の語。始めてよければ null */
+    stop: 'previous_pending' | 'not_started' | null;
+    settled?: TripSettled;
+    /** 写真だけが残った前の印。新しい削除を始められなかった時に書き戻す */
+    carried?: TripDeleteMarker;
+    /** 新しい印へ引き継ぐ写真の名前 */
+    photos: string[];
+  };
+
+  /** 前の印の片付け（§3-2 の表）。残りが写真だけなら、名前を引き継いで始めてよい */
+  async function settlePrevious(): Promise<Previous> {
     const read = await readTripDeleteMarker(kv);
-    if (read.kind === 'none') return null;
-    if (read.kind === 'newer' || read.kind === 'unreadable') return 'previous_pending';
+    if (read.kind === 'none') return { stop: null, photos: [] };
+    if (read.kind === 'newer' || read.kind === 'unreadable') return { stop: 'previous_pending', photos: [] };
     let exists: boolean | null = null;
     if (read.kind === 'ok') {
       const p = await db.presence(read.marker.tripId, TRIP_DELETE_WAIT_BEFORE_MS);
       exists = p.kind === 'present' ? true : p.kind === 'absent' ? false : null;
     }
     const action = tripMarkerAction(read, exists);
-    if (action === 'wait') return 'previous_pending';
-    if (action === 'clear' || read.kind !== 'ok') return (await clearTripDeleteMarker(kv)) === 'failed' ? 'not_started' : null;
-    const result = await runRemaining(read.marker, false);
-    return result.kind === 'done' || result.kind === 'swept' ? null : 'previous_pending';
+    if (action === 'wait') return { stop: 'previous_pending', photos: [] };
+    if (action === 'clear' || read.kind !== 'ok') {
+      return { stop: (await clearTripDeleteMarker(kv)) === 'failed' ? 'not_started' : null, photos: [] };
+    }
+    const { result, marker, pendingPhotos } = await runRemaining(read.marker, false);
+    if (!('left' in result) || result.kind === 'front_done') return { stop: 'previous_pending', photos: [] };
+    const settled: TripSettled = { tripId: marker.tripId, droppedPhotos: result.droppedPhotos, left: result.left };
+    if (result.kind === 'done' || result.kind === 'swept') return { stop: null, settled, photos: [] };
+    if (result.kind === 'partial' && result.remaining.every((step) => step === 'photos')) return { stop: null, settled, carried: marker, photos: pendingPhotos };
+    // もう一度流しても出ない知らせがあれば、ここで渡す
+    const told = settled.left.length > 0 || settled.droppedPhotos > 0;
+    return { stop: 'previous_pending', photos: [], ...(told ? { settled } : {}) };
+  }
+
+  /** 旅行の行が消えた後の残りを流して、削除の結果にする */
+  async function finishDelete(marker: TripDeleteMarker): Promise<TripDeleteResult> {
+    try {
+      const r = (await runRemaining(marker, false)).result;
+      if (r.kind === 'done' || r.kind === 'swept') return { kind: 'done', droppedPhotos: r.droppedPhotos, left: r.left };
+      if (r.kind === 'partial') return { kind: 'partial', remaining: r.remaining, droppedPhotos: r.droppedPhotos, left: r.left };
+      // 消した後に旅行の行が在った（印は消した）。記録が消えている事があるので「始められなかった」と言わない
+      return { kind: 'unsettled' };
+    } catch {
+      return { kind: 'partial', remaining: ['unexpected'], droppedPhotos: 0, left: [] };
+    }
   }
 
   async function deleteJob(tripId: number, slow: (state: TripDeleteSlow) => void): Promise<TripDeleteResult> {
     let marker: TripDeleteMarker;
-    // 手順 0・1：ここで断る・失敗する時は、何も変えていない
+    let previous: Previous = { stop: null, photos: [] };
+    const told = () => (previous.settled ? { settled: previous.settled } : {});
+    /** この削除を始めなかった時の後始末：引き継いだ前の印があれば書き戻し、無ければ消す */
+    const giveUp = async () => {
+      if (previous.carried) await writeTripDeleteMarker(kv, previous.carried);
+      else await clearTripDeleteMarker(kv);
+    };
+    // 手順 0・1：ここで断る・失敗する時は、この旅行を何も変えていない
     try {
       if (allDataMarkerHoldsProPlus(await readAllDataDeleteMarker(kv))) return { kind: 'not_ready' };
-      await proPlus.load();
+      // 写真の場所が分からないと記録を消せないので、始めない
+      if (files && !files.docsDir) return { kind: 'not_started' };
+      await loadProPlus();
       const state = proPlusTripState(proPlus.view());
       if (state !== 'ready') return { kind: state };
       const scan = await proPlus.scan();
       if (scan !== 'clear') return { kind: scan === 'newer' ? 'newer_version' : 'not_ready' };
       const reachable = await db.presence(tripId, TRIP_DELETE_WAIT_BEFORE_MS);
       if (reachable.kind === 'unknown') return { kind: 'not_started' };
-      const previous = await settlePrevious();
-      if (previous) return { kind: previous };
+      if (reachable.kind !== 'present') {
+        const own = await readTripDeleteMarker(kv);
+        if (reachable.kind !== 'absent' || own.kind !== 'ok' || own.marker.tripId !== tripId) return { kind: 'trip_missing' };
+        // この旅行の削除の続き
+        slow('partial');
+        return await finishDelete(own.marker);
+      }
+      previous = await settlePrevious();
+      if (previous.stop) return { kind: previous.stop, ...told() };
       const target = await db.presence(tripId, TRIP_DELETE_WAIT_BEFORE_MS);
-      if (target.kind === 'absent' || target.kind === 'invalid') return { kind: 'trip_missing' };
-      if (target.kind !== 'present') return { kind: 'not_started' };
-      marker = { v: 1, tripId, startedAt: ports.now().toISOString(), wasActive: target.isActive, photos: [], done: false };
+      if (target.kind === 'absent' || target.kind === 'invalid') return { kind: 'trip_missing', ...told() };
+      if (target.kind !== 'present') return { kind: 'not_started', ...told() };
+      marker = { v: 1, tripId, startedAt: ports.now().toISOString(), wasActive: target.isActive, photos: previous.photos, done: false };
       if ((await writeTripDeleteMarker(kv, marker)).result !== 'written') {
-        await clearTripDeleteMarker(kv);
-        return { kind: 'not_started' };
+        await giveUp();
+        return { kind: 'not_started', ...told() };
       }
     } catch {
-      return { kind: 'not_started' };
+      // 引き継ぎの印を書いている途中で投げた時も、前の印を戻す
+      if (previous.carried) await giveUp().catch(() => undefined);
+      return { kind: 'not_started', ...told() };
     }
 
     slow('unsettled');
@@ -393,21 +550,13 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
     } catch (error) {
       deleted = { kind: 'unknown', error };
     }
-    if (deleted.kind === 'unknown') return { kind: 'unsettled' };
+    if (deleted.kind === 'unknown') return { kind: 'unsettled', ...told() };
     if (deleted.kind !== 'deleted') {
-      await clearTripDeleteMarker(kv);
-      return { kind: 'not_started' };
+      await giveUp();
+      return { kind: 'not_started', ...told() };
     }
     slow('partial');
-    try {
-      const r = await runRemaining(marker, false);
-      if (r.kind === 'done') return { kind: 'done', droppedPhotos: r.droppedPhotos, left: r.left };
-      if (r.kind === 'partial') return r;
-      // 消した後に旅行の行が在った（印は消した）。記録が消えている事があるので「始められなかった」と言わない
-      return { kind: 'unsettled' };
-    } catch {
-      return { kind: 'partial', remaining: ['unexpected'], droppedPhotos: 0, left: [] };
-    }
+    return { ...(await finishDelete(marker)), ...told() };
   }
 
   return {

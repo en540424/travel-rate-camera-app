@@ -10,7 +10,7 @@ import { deleteTripRow, readSurvivingHistoryRecords, readTripPresence, sweepTrip
 import { getImageUris } from '@/db/queries/history';
 import { getActiveTrips, getTripById, setActiveTrip, type TripRow } from '@/db/queries/trips';
 import { clearImageCache, removeCsvTempFiles } from '@/lib/hard-delete/temp-files';
-import { createTripDelete, createTripDeleteQueue } from '@/lib/hard-delete/trip-delete-flow-core';
+import { createTripDelete, createTripDeleteQueue, TRIP_DELETE_WAIT_AFTER_MS } from '@/lib/hard-delete/trip-delete-flow-core';
 import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
 import { scanForNewerVersionFile } from '@/lib/proplus/proplus-storage-core';
 import { tripLocalLanguageStore } from '@/lib/trip-local-language-preferences';
@@ -20,6 +20,20 @@ import { useTripStore } from '@/stores/trip-store';
 
 /** アプリで 1 本の列 */
 const queue = createTripDeleteQueue();
+
+const OUTSIDE_POLL_MS = 100;
+
+/** ほかの処理の取引の中で読んだ物を事実にしない：読む前と後で取引の外。上限まで読み直し、駄目なら投げる */
+async function readOutside<T>(db: SQLiteDatabase, read: () => Promise<T>): Promise<T> {
+  for (let waited = 0; waited <= TRIP_DELETE_WAIT_AFTER_MS; waited += OUTSIDE_POLL_MS) {
+    if (waited > 0) await new Promise((resolve) => setTimeout(resolve, OUTSIDE_POLL_MS));
+    if ((await db.isInTransactionAsync()) !== false) continue;
+    const value = await read();
+    if ((await db.isInTransactionAsync()) !== false) continue;
+    return value;
+  }
+  throw new Error('hard delete: inside a transaction');
+}
 
 export function tripDeleteFor(db: SQLiteDatabase) {
   const documentDirectory = FileSystem.documentDirectory ?? '';
@@ -42,17 +56,8 @@ export function tripDeleteFor(db: SQLiteDatabase) {
         deleteRow: (tripId, waits) => deleteTripRow(db, tripId, waits),
         sweep: (tripId, options) => sweepTripHistory(db, tripId, options),
         surviving: (tripId, waitMs) => readSurvivingHistoryRecords(db, tripId, { waitMs }),
-        // ほかの処理の取引の中で読んだ一覧で写真を消さない（読む前と後で取引の外。違えば、この回は消さない）
-        async imageUris() {
-          const outside = async () => {
-            if ((await db.isInTransactionAsync()) !== false) throw new Error('hard delete: inside a transaction');
-          };
-          await outside();
-          const uris = await getImageUris(db, null);
-          await outside();
-          return uris;
-        },
-        liveTrips: () => getActiveTrips(db),
+        imageUris: () => readOutside(db, () => getImageUris(db, null)),
+        liveTrips: () => readOutside(db, () => getActiveTrips(db)),
         async activate(trip) {
           await setActiveTrip(db, trip.id);
           return getTripById(db, trip.id);

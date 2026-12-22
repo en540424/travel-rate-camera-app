@@ -66,7 +66,8 @@ function isSafeIntegerFrom(value: unknown, min: number): value is number {
 
 /** 空でない・`.` と `..` でない・区切り（`/`・`\`）と制御文字と `%`（URI の書き方で別の名前に化ける）を含まないファイル名 */
 export function isPhotoFileName(value: unknown): value is string {
-  return typeof value === 'string' && value !== '' && value !== '.' && value !== '..' && !/[%/\\\u0000-\u001f\u007f-\u009f]/.test(value);
+  // 英数字と `. _ -` だけ。端末の口は文字列を URL として読むので、`#`・`?`・`%` を持つ名前は別のファイル（やフォルダー）を指す
+  return typeof value === 'string' && value !== '.' && value !== '..' && /^[A-Za-z0-9._-]+$/.test(value);
 }
 
 function cleanPhotoNames(values: readonly unknown[]): string[] {

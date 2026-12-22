@@ -298,6 +298,7 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
         await loading;
         forget(); // 読みの終わりで重ねた分も外す
         if (kv == null) return true;
+        // 入れ物が壊れている・上限超の時は空と読み、行が残っていても「無い」にする（このアプリはその形を書かない。中身は言語コードだけ）
         const stored = parseLocalLanguageMap(await kv.get());
         if (!stored.has(key)) return true;
         let next = snapshot.map;
