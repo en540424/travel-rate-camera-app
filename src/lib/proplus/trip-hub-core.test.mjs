@@ -56,9 +56,10 @@ const baseIn = (o = {}) => ({
   tripId: 1, trip: ready(), totals: totals(), activeTripId: 1, recordable: true, today: TODAY.date, now: NOW, staleConfirmed: false, ...o,
 });
 const hubBase = (o) => H.buildTripHubBase(deepFreeze(baseIn(o)));
+const endedIds = (...ids) => ({ status: 'ready', ids: new Set(ids) });
 const plusIn = (o = {}) => ({
   access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, state: state(), tripId: 1,
-  trip: ready(), today: TODAY, now: NOW, endedTripIds: new Set(), ...o,
+  trip: ready(), today: TODAY, now: NOW, endedTrips: endedIds(), ...o,
 });
 const plus = (o) => H.buildTripHubPlus(deepFreeze(plusIn(o)));
 const sections = (s, o = {}) => {
@@ -66,7 +67,17 @@ const sections = (s, o = {}) => {
   assert.equal(r.kind, 'ready');
   return r.sections;
 };
-const digest = (s, o = {}) => H.buildDayDigest(deepFreeze({ state: s, tripId: 1, date: TODAY.date, tz: TODAY.tz, endedTripIds: new Set(), ...o }));
+const digestIn = (s, o = {}) => {
+  const { date = TODAY.date, tz = TODAY.tz, ...rest } = o;
+  return { ...plusIn({ state: s, today: { date: TODAY.date, tz }, ...rest }), date };
+};
+const digestResult = (s, o) => H.buildDayDigest(deepFreeze(digestIn(s, o)));
+const digest = (s, o) => {
+  const r = digestResult(s, o);
+  assert.equal(r.kind, 'ready');
+  return r.digest;
+};
+const pairs = (overlaps) => overlaps.map((x) => x.ids);
 const screenRings = (s, o = {}) => Rem.buildNextRingsView({
   state: s, tripId: 1, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds: new Set(), ...o,
 });
@@ -84,7 +95,7 @@ test('Base：旅行なし・読み込み中・前の旅行の結果・行なし�
   assert.deepEqual(hubBase({ tripId: 2, trip: { status: 'failed', tripId: 1 } }), { kind: 'loading' });
   assert.deepEqual(hubBase({ trip: { status: 'ready', tripId: 1, row: row({ id: 2 }) } }), { kind: 'loading' });
   assert.deepEqual(hubBase({ trip: { status: 'ready', tripId: 1, row: null } }), { kind: 'missing' });
-  assert.deepEqual(hubBase({ trip: { status: 'failed', tripId: 1 } }), { kind: 'missing' });
+  assert.deepEqual(hubBase({ trip: { status: 'failed', tripId: 1 } }), { kind: 'failed' });
 });
 
 test('Base：旅行の値・使用中でない・記録中でない・国は null', () => {
@@ -95,6 +106,12 @@ test('Base：旅行の値・使用中でない・記録中でない・国は nul
   const other = hubBase({ activeTripId: 9, recordable: false });
   assert.equal(other.trip.inUse, false);
   assert.equal(other.trip.recordable, false);
+});
+
+test('Base：終了した旅行の時期は after', () => {
+  for (const o of [{ ended_at: null }, {}, { started_at: null, ended_at: null }, { started_at: '2027-05-01', ended_at: null }]) {
+    assert.equal(hubBase({ trip: ready(row({ archived_at: STAMP, ...o })) }).phase, 'after', JSON.stringify(o));
+  }
 });
 
 test('Base：時期（境目・開始日だけ・終了日だけ・日付なし・逆順・読めない日付）', () => {
@@ -182,9 +199,10 @@ test('Base：レート（手入力は時点なし・国内と未設定は none�
     state: 'ready',
     value: { usable: true, storedRate: 160, local: 'EUR', home: 'JPY', mode: 'manual', date: null, fetchedAt: null, provider: null, staleness: null },
   });
-  assert.deepEqual(rateOf(row({ base_currency: 'JPY' })), { state: 'none' });
-  assert.deepEqual(rateOf(row({ manual_rate: 0 })), { state: 'none' });
-  assert.deepEqual(rateOf(row({ manual_rate: null })), { state: 'none' });
+  const none = (reason) => ({ state: 'none', reason });
+  assert.deepEqual(rateOf(row({ base_currency: 'JPY' })), none('domestic'));
+  assert.deepEqual(rateOf(row({ manual_rate: 0 })), none('unset'));
+  assert.deepEqual(rateOf(row({ manual_rate: null })), none('unset'));
   // 自動の行に手入力の値がある時は手入力（時点なし）
   const manual = rateOf(auto('2026-12-19T12:00:00.000Z', '2026-12-19', { manual_rate: 150 })).value;
   assert.deepEqual([manual.mode, manual.storedRate, manual.date, manual.provider], ['manual', 150, null, null]);
@@ -207,7 +225,7 @@ test('Base：自動レート。使えるかと保存の値を分ける（7 日�
   }
   // 値が無い・通貨の組が違う・取得日時が読めない
   for (const o of [{ auto_rate: null }, { auto_rate_local: 'USD' }, { auto_rate_home: 'USD' }, { auto_rate_fetched_at: 'x' }]) {
-    assert.deepEqual(rateOf(auto('2026-12-19T12:00:00.000Z', '2026-12-19', o)), { state: 'none' }, JSON.stringify(o));
+    assert.deepEqual(rateOf(auto('2026-12-19T12:00:00.000Z', '2026-12-19', o)), { state: 'none', reason: 'notFetched' }, JSON.stringify(o));
   }
 });
 
@@ -220,7 +238,7 @@ test('Base：終了した旅行は、14 日を超えた自動レートも保存�
     value: { usable: false, storedRate: 171.5, local: 'EUR', home: 'JPY', mode: 'auto', date: '2026-08-28', fetchedAt: '2026-09-01T12:00:00.000Z', provider: 'ecb', staleness: null },
   });
   assert.equal(b.budget.state, 'ready');
-  assert.deepEqual(rateOf({ ...r, auto_rate_local: 'USD' }), { state: 'none' });
+  assert.deepEqual(rateOf({ ...r, auto_rate_local: 'USD' }), { state: 'none', reason: 'notFetched' });
   // 終了していても、使えるかは今の関数・記録の追加の画面と同じ
   const fresh = auto('2026-12-19T12:00:00.000Z', '2026-12-19', { archived_at: STAMP });
   assert.equal(rateOf(fresh).value.usable, true);
@@ -248,7 +266,7 @@ test('Plus：状態の順（非公開 → 読み込み中 → 読めない → �
   assert.deepEqual(plus({ trip: { status: 'loading' } }), { kind: 'loading' });
   assert.deepEqual(plus({ tripId: 2 }), { kind: 'loading' });
   assert.deepEqual(plus({ trip: { status: 'ready', tripId: 1, row: null } }), { kind: 'missing' });
-  assert.deepEqual(plus({ trip: { status: 'failed', tripId: 1 } }), { kind: 'missing' });
+  assert.deepEqual(plus({ trip: { status: 'failed', tripId: 1 } }), { kind: 'failed' });
 });
 
 test('Plus：旅行なしは日常の買い物の未購入だけ', () => {
@@ -276,17 +294,25 @@ test('Plus：契約切れ・保存の結果が分からない・空のデータ'
   assert.equal(ro.sections.reminders, 1);
   assert.deepEqual(ro.sections.nextReminder, { state: 'ringsOff' });
   assert.equal(screenRings(s, { access: 'read_only' }).ringsOff, true);
-  assert.deepEqual(plus({ state: s, access: 'read_only', endedTripIds: null }).sections.nextReminder, { state: 'ringsOff' });
+  assert.deepEqual(plus({ state: s, access: 'read_only', endedTrips: { status: 'loading' } }).sections.nextReminder, { state: 'ringsOff' });
 
   const unknown = plus({ state: s, saveUnknown: true });
   assert.equal(unknown.editable, false);
   assert.equal(unknown.notice, 'saveUnknown');
   assert.deepEqual(unknown.sections.nextReminder, { state: 'failed' });
-  assert.deepEqual(plus({ state: s, saveUnknown: true, endedTripIds: null }).sections.nextReminder, { state: 'failed' });
+  assert.deepEqual(plus({ state: s, saveUnknown: true, endedTrips: { status: 'loading' } }).sections.nextReminder, { state: 'failed' });
 
-  const empty = plus({ loadStatus: { status: 'empty' }, endedTripIds: null });
+  const empty = plus({ loadStatus: { status: 'empty' }, endedTrips: { status: 'loading' } });
   assert.equal(empty.editable, true);
   assert.deepEqual(empty.sections.nextReminder, { state: 'none' });
+  // 初めての保存の結果が分からない（空に見える）時に「無い」と言わない
+  const first = { loadStatus: { status: 'empty' }, saveUnknown: true };
+  assert.deepEqual(plus(first).sections.nextReminder, { state: 'failed' });
+  assert.deepEqual(digest(state(), first).reminders, { state: 'failed' });
+  // 空でも、終了した旅行は ended
+  const archived = { loadStatus: { status: 'empty' }, trip: ready(row({ archived_at: STAMP })), endedTrips: { status: 'failed' } };
+  assert.deepEqual(plus(archived).sections.nextReminder, { state: 'ended' });
+  assert.deepEqual(digest(state(), archived).reminders, { state: 'ended' });
 });
 
 test('0 件：全部の欄が 0・null・空', () => {
@@ -299,7 +325,7 @@ test('0 件：全部の欄が 0・null・空', () => {
     shopping: { trip: { unchecked: 0, total: 0 }, daily: { unchecked: 0, total: 0 } },
     notes: 0, places: 0, attachments: { image: 0, pdf: 0, file: 0, url: 0 },
   });
-  assert.deepEqual(digest(state()), { date: TODAY.date, tz: TODAY.tz, events: [], continuing: [], overlaps: [], gaps: [], reminders: [] });
+  assert.deepEqual(digest(state()), { date: TODAY.date, tz: TODAY.tz, events: [], continuing: [], overlaps: [], gaps: [], spanning: [], reminders: { state: 'none' } });
 });
 
 test('終了した旅行：今日・今日の予定・続いている予定・次の予定は無し。ほかの値は出す。リマインダーは鳴らない', () => {
@@ -310,23 +336,35 @@ test('終了した旅行：今日・今日の予定・続いている予定・�
     notes: [note('n', 1)],
   });
   const archived = ready(row({ archived_at: STAMP }));
-  // 一覧の集合・旅行の行のどちらが終了でも同じ
-  for (const o of [{ endedTripIds: new Set([1]), trip: archived }, { endedTripIds: new Set([1]) }, { trip: archived }]) {
-    const r = plus({ state: s, ...o });
+  // 旅行の行が終了なら、一覧の状態を待たない
+  for (const endedTrips of [endedIds(1), endedIds(), { status: 'loading' }, { status: 'failed' }]) {
+    const r = plus({ state: s, trip: archived, endedTrips });
     assert.equal(r.today, null);
     const h = r.sections;
     assert.deepEqual([h.todayEvents, h.todayAllDay, h.continuing, h.nextEvent], [[], [], [], null]);
     assert.equal(h.events, 4);
     assert.equal(h.notes, 1);
     assert.equal(h.reminders, 1);
-    assert.deepEqual(h.overlaps, [['e', 'e2']]);
+    assert.deepEqual(pairs(h.overlaps), [['e', 'e2']]);
     assert.deepEqual(h.nextReminder, { state: 'ended' });
+    const d = digestResult(s, { trip: archived, endedTrips });
+    assert.equal(d.ended, true);
+    assert.deepEqual(d.digest.events, ['all', 'e', 'e2']);
+    assert.deepEqual(d.digest.reminders, { state: 'ended' });
   }
-  assert.deepEqual(sections(s, { endedTripIds: null, trip: archived }).todayEvents, []);
-  assert.deepEqual(sections(s, { endedTripIds: null }).nextReminder, { state: 'loading' });
-  assert.equal(digest(s, { endedTripIds: null }).reminders, null);
-  assert.deepEqual(digest(s, { endedTripIds: new Set([1]) }).reminders, []);
-  assert.equal(sections(s, { endedTripIds: new Set([2]) }).nextReminder.value.id, 'r');
+  // 旅行の行が終了でなければ、一覧が古くて終了のままでも使用中として扱う（Base と同じ）
+  const reopened = plus({ state: s, endedTrips: endedIds(1) });
+  assert.deepEqual(reopened.today, TODAY);
+  assert.deepEqual(reopened.sections.todayEvents, ['all', 'e', 'e2']);
+  assert.equal(reopened.sections.nextReminder.value.id, 'r');
+  assert.equal(digestResult(s, { endedTrips: endedIds(1) }).ended, false);
+  assert.equal(digest(s, { endedTrips: endedIds(1) }).reminders.state, 'ready');
+  // 使用中の旅行は、一覧の読み込み中と読めないを分ける
+  for (const status of ['loading', 'failed']) {
+    assert.deepEqual(sections(s, { endedTrips: { status } }).nextReminder, { state: status });
+    assert.deepEqual(digest(s, { endedTrips: { status } }).reminders, { state: status });
+  }
+  assert.equal(sections(s, { endedTrips: endedIds(2) }).nextReminder.value.id, 'r');
 });
 
 test('論理削除の行はどこにも数えない', () => {
@@ -417,21 +455,129 @@ test('予定の画面と同じ：日の予定の並び・重なりの印', () =>
   const h = sections(s);
   assert.deepEqual(h.todayEvents, screenIds);
   const screenPairs = Events.findOverlaps(days.flatMap((d) => d.events)).map(([a, b]) => [a.id, b.id]);
-  assert.deepEqual(h.overlaps, screenPairs);
-  assert.deepEqual(h.overlaps, [['a', 'b'], ['late', 'early']]);
-  const marked = new Set(screenPairs.flat().filter((id) => screenIds.includes(id)));
-  const inDigest = new Set(digest(s).overlaps.flat());
-  for (const id of marked) assert.ok(inDigest.has(id), id);
-  assert.deepEqual(digest(s, { date: '2026-12-21' }).overlaps, [['late', 'early']]);
-  assert.deepEqual(digest(s, { date: '2026-12-19' }).overlaps, []);
+  assert.deepEqual(pairs(h.overlaps), screenPairs);
+  assert.deepEqual(pairs(h.overlaps), [['a', 'b'], ['late', 'early']]);
+  assert.ok(h.overlaps.every((x) => x.spanning === false));
+  // 要約は、重なっている時間がその日に掛かる組だけ（late と early が重なるのは 21 日）
+  assert.deepEqual(pairs(digest(s).overlaps), [['a', 'b']]);
+  assert.deepEqual(pairs(digest(s, { date: '2026-12-21' }).overlaps), [['late', 'early']]);
+  assert.deepEqual(pairs(digest(s, { date: '2026-12-19' }).overlaps), []);
 });
 
-test('重なり：続いている予定と前の日に終わった予定の組は、今日の要約に出さない', () => {
+test('重なり：同じ開始の予定でも、入力の順に依らず画面と同じ組・同じ順', () => {
+  const rows = [ev('z', '2026-12-20T10:00', '2026-12-20T10:00'), ev('a', '2026-12-20T10:00', '2026-12-20T11:00')];
+  for (const events of [rows, [...rows].reverse()]) {
+    const screen = Events.findOverlaps(Events.groupEventsByDay(events, 1).flatMap((d) => d.events)).map((p) => p.map((e) => e.id));
+    assert.deepEqual(pairs(sections(state({ events })).overlaps), screen);
+    assert.deepEqual(pairs(digest(state({ events })).overlaps), screen);
+  }
+});
+
+test('重なり：続いている予定どうしの組と、重なっている時間がその日に掛からない組', () => {
   const s = state({
-    events: [ev('stay', '2026-12-18T15:00', '2026-12-21T11:00'), ev('yesterday', '2026-12-19T19:00', '2026-12-19T20:00')],
+    events: [ev('stay', '2026-12-18T15:00', '2026-12-22T11:00'), ev('tour', '2026-12-19T09:00', '2026-12-21T18:00'),
+      ev('later', '2026-12-21T09:00', '2026-12-21T10:00')],
   });
-  assert.deepEqual(digest(s).overlaps, []);
-  assert.deepEqual(sections(s).overlaps, [['stay', 'yesterday']]);
+  // 20 日：stay と tour はどちらも続いている予定。later との重なりは 21 日
+  assert.deepEqual(digest(s).continuing, ['stay', 'tour']);
+  assert.deepEqual(pairs(digest(s).overlaps), [['stay', 'tour']]);
+  assert.deepEqual(pairs(digest(s, { date: '2026-12-18' }).overlaps), []);
+  assert.deepEqual(pairs(digest(s, { date: '2026-12-21' }).overlaps), [['stay', 'tour'], ['stay', 'later'], ['tour', 'later']]);
+  assert.ok(sections(s).overlaps.every((x) => x.spanning));
+  // 長さ 0 の重なりと、00:00 ちょうどで終わる重なり
+  const edge = state({ events: [ev('a', '2026-12-19T23:00', '2026-12-20T00:00'), ev('b', '2026-12-19T23:30', '2026-12-20T00:00')] });
+  assert.deepEqual(digest(edge).overlaps, []);
+  assert.equal(digest(edge, { date: '2026-12-19' }).overlaps.length, 1);
+  const midnight = state({ events: [ev('z', '2026-12-20T00:00', '2026-12-20T00:00'), ev('a', '2026-12-20T00:00', '2026-12-20T01:00')] });
+  assert.equal(digest(midnight).overlaps.length, 1, '00:00 ちょうどの長さ 0 の重なりは、その日');
+  assert.equal(digest(midnight, { date: '2026-12-19' }).overlaps.length, 0);
+  // 旅行の時刻帯と違う時刻帯の予定どうしは、予定の日付で掛かる
+  const tokyo = state({
+    events: [ev('a', '2026-12-20T09:00', '2026-12-20T11:00', { tz: 'Asia/Tokyo' }), ev('b', '2026-12-20T10:00', null, { tz: 'Asia/Tokyo' })],
+  });
+  assert.equal(digest(tokyo, { tz: 'Pacific/Honolulu' }).overlaps.length, 1);
+});
+
+test('日をまたぐ長い予定（移動でない・16 時間以上）は空きの計算から外し、重なりには印を付けて残す', () => {
+  const s = state({
+    events: [
+      ev('hotel', '2026-12-19T15:00', '2026-12-22T11:00', { kind: 'reservation' }),
+      ev('am', '2026-12-20T09:00', '2026-12-20T10:00'), ev('pm', '2026-12-20T18:00', '2026-12-20T19:00'),
+    ],
+  });
+  const d = digest(s);
+  assert.deepEqual(d.spanning, ['hotel']);
+  assert.deepEqual(d.gaps, [{ afterId: 'am', beforeId: 'pm', minutes: 480, endAssumed: false }]);
+  assert.deepEqual(d.continuing, ['hotel']);
+  assert.deepEqual(d.overlaps, [{ ids: ['hotel', 'am'], spanning: true }, { ids: ['hotel', 'pm'], spanning: true }]);
+  const spanningOf = (start, end, o) => digest(state({ events: [ev('x', start, end, o)] })).spanning;
+  assert.equal(H.SPANNING_MIN_HOURS, 16);
+  assert.deepEqual(spanningOf('2026-12-20T18:00', '2026-12-21T10:00'), ['x'], '16 時間ちょうど');
+  assert.deepEqual(spanningOf('2026-12-20T18:00', '2026-12-21T09:59'), []);
+  assert.deepEqual(spanningOf('2026-12-20T06:00', '2026-12-20T23:00'), [], '日をまたがない');
+  assert.deepEqual(spanningOf('2026-12-20T18:00', '2026-12-21T18:00', { kind: 'transport' }), []);
+  assert.deepEqual(spanningOf('2026-12-20', '2026-12-22', { allDay: true }), []);
+});
+
+test('終わりの欄が無い・壊れた予定：例外にせず、続いている扱いにしない。次の予定には出し、空きは仮の終わり', () => {
+  const { endsLocal: _unused, ...noField } = ev('e', '2026-12-19T10:00');
+  const broken = [noField, ...['zzz', '2026-12-99T10:00', '', '2026-12-25', '2026-12-18T10:00'].map((end) => ev('e', '2026-12-19T10:00', end))];
+  for (const e of broken) {
+    const s = state({ events: [e] });
+    assert.deepEqual(sections(s).continuing, [], String(e.endsLocal));
+    assert.deepEqual(digest(s).continuing, []);
+    assert.deepEqual(digest(s).spanning, []);
+  }
+  assert.deepEqual(sections(state({ events: [ev('s', '', '2026-12-25T10:00')] })).continuing, [], '開始が読めない');
+  // 欄が本当に無い予定と、時刻が重なる別の予定（重なり・空きの両方の経路を通す）
+  const { endsLocal: _omit, ...bare } = ev('open', '2026-12-20T18:00');
+  const two = state({ events: [bare, ev('next', '2026-12-20T18:30', '2026-12-20T19:30')] });
+  assert.ok(!('endsLocal' in two.events[0]));
+  assert.equal(sections(two).nextEvent.id, 'open');
+  assert.doesNotThrow(() => digest(two));
+  for (const end of ['zzz', undefined, '2026-12-20T13:00']) {
+    const s = state({ events: [ev('open', '2026-12-20T18:00', end), ev('next', '2026-12-20T20:00')] });
+    assert.equal(sections(s).nextEvent.id, 'open', String(end));
+    assert.deepEqual(digest(s).gaps, [{ afterId: 'open', beforeId: 'next', minutes: 60, endAssumed: true }], String(end));
+  }
+});
+
+test('前の晩からその日の 00:00 ちょうどに終わる時刻つきの予定は、続いていない（終日の最後の日は続いている）', () => {
+  const s = state({ events: [ev('show', '2026-12-19T22:00', '2026-12-20T00:00'), ev('am', '2026-12-20T09:00')] });
+  assert.deepEqual(digest(s).continuing, []);
+  assert.deepEqual(digest(s).gaps, []);
+  assert.deepEqual(sections(state({ events: [ev('show', '2026-12-19T22:00', '2026-12-20T00:01')] })).continuing, ['show']);
+  assert.deepEqual(sections(state({ events: [ev('d', '2026-12-19', '2026-12-20', { allDay: true })] })).continuing, ['d']);
+});
+
+test('ある日の要約は Plus と同じ門：非公開・読み込み中・読めない・案内・旅行なし・行なし・読めない行', () => {
+  const s = state({ events: [ev('e', '2026-12-20T10:00')] });
+  const cases = [
+    { access: 'hidden' }, { access: 'upsell' }, { loadStatus: { status: 'loading' } }, { loadStatus: { status: 'blocked', reason: 'invalid' } },
+    { deleteIncomplete: true }, { tripId: null, trip: { status: 'idle' } }, { trip: { status: 'loading' } },
+    { trip: { status: 'failed', tripId: 1 } }, { trip: { status: 'ready', tripId: 1, row: null } }, { tripId: 2 },
+  ];
+  for (const o of cases) assert.deepEqual(digestResult(s, o), plus({ state: s, ...o }), JSON.stringify(o));
+  assert.equal(digestResult(s, { access: 'read_only' }).kind, 'ready');
+  assert.deepEqual(digest(s, { access: 'read_only' }).reminders, { state: 'ringsOff' });
+});
+
+test('次の日の日付', () => {
+  assert.equal(H.nextLocalDate('2026-12-31'), '2027-01-01');
+  assert.equal(H.nextLocalDate('2028-02-28'), '2028-02-29');
+  assert.equal(H.nextLocalDate('2027-03-27'), '2027-03-28');
+  for (const bad of ['', 'x', '2026-02-30']) assert.equal(H.nextLocalDate(bad), null);
+});
+
+test('予算と記録の通貨：小文字・null・表に無い値は JPY として読む', () => {
+  for (const target_currency of ['jpy', null, 'ZZZ', '', undefined]) {
+    const b = hubBase({ trip: ready(row({ target_currency })) });
+    assert.equal(b.budget.value.currency, 'JPY', String(target_currency));
+    assert.equal(b.records.value.currency, 'JPY', String(target_currency));
+    assert.equal(b.budget.value.remaining, 16593);
+  }
+  const over = hubBase({ totals: totals({ purchasedTotalJpy: 60000 }) }).budget.value;
+  assert.deepEqual([over.budget, over.purchased, over.remaining], [50000, 60000, 0]);
 });
 
 test('空き時間：入れ子（9〜17 時・10〜11 時・18 時）は 17〜18 時の 1 つ', () => {
@@ -495,14 +641,11 @@ test('今日は呼ぶ側の値：同じ瞬間でも時刻帯で日が変わる',
 
 test('ある日の要約：読めない日付は空・不正な時刻帯は UTC', () => {
   const s = state({ events: [ev('e', '2026-12-20T10:00')], reminders: [rem('r', '2026-12-20T00:30')] });
-  assert.deepEqual(digest(s, { date: 'x' }).events, []);
-  // 実在しない日付は、何日も続く予定も返さない
-  const long = state({ events: [ev('long', '2026-11-01', '2026-12-05', { allDay: true })] });
-  assert.deepEqual(digest(long, { date: '2026-11-31' }).continuing, []);
+  for (const date of ['x', '', '2026-11-31', '2026-12-32']) assert.deepEqual(digestResult(s, { date }), { kind: 'invalid_date' });
   const d = digest(s, { tz: 'No/Where' });
   assert.equal(d.tz, 'UTC');
-  assert.deepEqual(d.reminders, [], 'パリの 00:30 は UTC では前の日');
-  assert.equal(digest(s, { tz: 'No/Where', date: '2026-12-19' }).reminders.length, 1);
+  assert.deepEqual(d.reminders, { state: 'none' }, 'パリの 00:30 は UTC では前の日');
+  assert.equal(digest(s, { tz: 'No/Where', date: '2026-12-19' }).reminders.value.length, 1);
 });
 
 // ─── リマインダー ───
@@ -521,11 +664,11 @@ test('リマインダー：鳴る条件と件数・今の画面（次に鳴る�
     ],
   });
   const d = digest(s);
-  assert.deepEqual(d.reminders.map((r) => r.id), ['am', 'rel', 'end']);
+  assert.deepEqual(d.reminders.value.map((r) => r.id), ['am', 'rel', 'end']);
   const widget = Projection.buildWidgetSnapshot({
     state: s, access: 'full', loadStatus: { status: 'ok' }, now: NOW, trip: { id: 1, name: 't' }, tz: TODAY.tz, endedTripIds: new Set(),
   }).snapshot;
-  assert.deepEqual(d.reminders, widget.reminders.map((r) => ({ id: r.id, fireAt: r.fireAt })));
+  assert.deepEqual(d.reminders.value, widget.reminders.map((r) => ({ id: r.id, fireAt: r.fireAt })));
 
   const h = sections(s);
   const screen = screenRings(s);
@@ -584,11 +727,11 @@ test('旅行の混ざり 0（乱数）：混ぜた状態の値＝その旅行の
       const o = { tripId, trip: ready(row({ id: tripId })) };
       const mixed = sections(s, o);
       assert.deepEqual(mixed, sections(only, o), `seed ${seed} trip ${tripId}`);
-      for (const id of [...mixed.todayEvents, ...mixed.continuing, ...mixed.overlaps.flat(), mixed.nextEvent?.id, mixed.nextReminder.value?.id]) {
+      for (const id of [...mixed.todayEvents, ...mixed.continuing, ...pairs(mixed.overlaps).flat(), mixed.nextEvent?.id, mixed.nextReminder.value?.id]) {
         if (id !== undefined) assert.ok(id.startsWith(`t${tripId}-`), id);
       }
       for (const date of ['2026-12-18', '2026-12-20', '2026-12-22']) {
-        assert.deepEqual(digest(s, { tripId, date }), digest(only, { tripId, date }), `seed ${seed} trip ${tripId} ${date}`);
+        assert.deepEqual(digest(s, { ...o, date }), digest(only, { ...o, date }), `seed ${seed} trip ${tripId} ${date}`);
       }
     }
   }
