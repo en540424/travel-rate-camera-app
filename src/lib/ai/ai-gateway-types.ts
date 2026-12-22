@@ -5,6 +5,8 @@
  *
  * - テキスト：POST {base}/v1/text/translate  ヘッダ `Idempotency-Key`（再送は同じキー）
  *   本文 { text, source, target } → 200 { translation, quota } ／ 4xx・5xx { error: code, quota? }
+ * - 旅程の取り込み（PP-09-A）：POST {base}/v1/itinerary/extract  ヘッダ `Idempotency-Key`・`x-ai-itinerary-consent-version`
+ *   本文 { lines, lang, trip?: { start, end } } → 200 { items, more, last_line, quota } ／ 4xx・5xx { error: code, counted? }
  * - 残量：GET {base}/v1/quota → { quota, services, region }（`region` は要求元の国・地域による機能ごとの可否。古い中継は返さない）
  * - 要求元の国・地域（2026-12-03）：テキストの要求・音声の接続は、事業者の対応地域の外なら 451 `{ error: 'region_unavailable' }`（利用枠は減らない・再送しても直らない）
  * - 音声：WebSocket {base}/v1/voice?direction=&lang=（旧形式・今の Build）／?target=（新形式・GX-09 U9・中継 GX-10 G2）  上りはPCM（バイナリ）、下りは訳の音声（バイナリ）と制御JSON（`VoiceServerMessage`）
@@ -16,6 +18,21 @@ import type { AiErrorCode, AiQuota, AiRegion, TextTranslateRequest, VoiceServerM
 export type TextTranslateResult =
   | { ok: true; translation: string; quota: Partial<AiQuota> }
   | { ok: false; code: AiErrorCode; quota?: Partial<AiQuota> };
+
+/** 送る物はこの 3 つだけ（旅行の名前・予算・記録・場所の一覧は送らない。設計書 pp09 §5-2） */
+export type ItineraryExtractRequest = {
+  lines: string[];
+  /** 画面の言語（中継の言語の一覧の値） */
+  lang: string;
+  /** 旅行の開始日と終了日（'YYYY-MM-DD'。無い側は ''） */
+  trip?: { start: string; end: string };
+};
+
+export type ItineraryExtractResult =
+  /** `body` は検査していない値。`parseItineraryResponse`（itinerary-draft-core）に通してから使う */
+  | { ok: true; body: unknown; quota: Partial<AiQuota> }
+  /** `counted`：`already_processed` の時だけ、中継が回数に数えたか */
+  | { ok: false; code: AiErrorCode; counted?: boolean; quota?: Partial<AiQuota> };
 
 export type VoiceHandlers = {
   onMessage: (m: VoiceServerMessage) => void;
@@ -47,11 +64,18 @@ export type VoiceOpenOptions = {
  * 中継が今その機能を提供できるか（`GET /v1/quota` の `services`。事業者が未設定・停止中なら false）。
  * 値が無い（古い中継・模擬）時は undefined で、画面は提供できるものとして扱い、送った時のエラーで案内する
  */
-export type AiServices = { text?: boolean; voice?: boolean };
+export type AiServices = {
+  text?: boolean;
+  voice?: boolean;
+  /** 旅程の取り込み。欄が無い（古い中継）時は「使えない」（文章・音声と違い、true の時だけ入口を出す） */
+  itinerary?: boolean;
+};
 
 export interface AiGateway {
   readonly kind: 'http' | 'mock' | 'unconfigured';
   translateText(req: TextTranslateRequest, idempotencyKey: string): Promise<TextTranslateResult>;
+  /** 旅程の取り込み 1 回。自動の再送はしない */
+  extractItinerary(req: ItineraryExtractRequest, idempotencyKey: string): Promise<ItineraryExtractResult>;
   /** `region`：今つないでいる回線の場所から見た機能ごとの可否。無い（古い中継・模擬）時は「分からない」として今までどおり動かす */
   getQuota(): Promise<{ ok: true; quota: Partial<AiQuota>; services?: AiServices; region?: AiRegion } | { ok: false; code: AiErrorCode }>;
   openVoice(opts: VoiceOpenOptions, handlers: VoiceHandlers): Promise<VoiceConnection | { error: AiErrorCode }>;

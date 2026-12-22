@@ -61,3 +61,10 @@ export const DEV_MULTILINGUAL_PREVIEW = __DEV__;
  * **`SHOW_MULTILINGUAL_UI`（入力の小数点・貼り付けの書式）と同じ値に保つ**（同時に切り替える。守りは `src/config/feature-flags-pair.test.mjs`）。
  */
 export const SHOW_REGIONAL_FORMATS = false;
+
+/**
+ * SHOW_ITINERARY_IMPORT: 旅程の貼り付け取り込み（PP-09-A・AI）の入口を出すか。**公開の Build で true にするのは、中継の本番の反映・本物の API の試験の後**
+ * （H-X47・H-X48 は決定済み）。開発の Build と検証用の Build（`DEV_PRO_PLUS_PREVIEW`・`PRO_PLUS_QA`）では false でも入口を出して試せる。
+ * どの Build でも中継の `services.itinerary` は必ず見る（判定は `lib/proplus/itinerary-read-core.ts` の `itineraryEntrance`）。
+ */
+export const SHOW_ITINERARY_IMPORT = false;

@@ -6,9 +6,11 @@
  * - 残量はサーバー側（ここ）で数える。同じ Idempotency-Key の再送は二重に数えない。別の本文に同じキーは拒否
  * - 枠を使い切ったら quota_exceeded
  * 訳文は「［模擬］」を付けた入力の写しで、翻訳ではない（実翻訳と誤認させない）。
+ * 旅程の取り込みの予定は、時刻が書いてある行を「[mock] 」付きで写すだけで、読み取りではない。回数は文章翻訳と同じ枠から 2 回分を使い、
+ * 処理済みのキーには本物の中継と同じく結果を返し直さず `already_processed` を返す。
  */
-import { countChars, isAiRelayPair, isSupportedPartnerLang, languagePair, textRequestIssues, type AiQuota } from './ai-translation-core';
-import type { AiGateway, TextTranslateResult, VoiceConnection, VoiceHandlers, VoiceOpenOptions } from './ai-gateway-types';
+import { countChars, isAiRelayPair, isSupportedPartnerLang, ITINERARY_TEXT_UNITS, languagePair, textRequestIssues, toTranslationErrorCode, type AiQuota } from './ai-translation-core';
+import type { AiGateway, ItineraryExtractRequest, TextTranslateResult, VoiceConnection, VoiceHandlers, VoiceOpenOptions } from './ai-gateway-types';
 
 export type MockOptions = {
   textLimit?: number;
@@ -21,6 +23,22 @@ export type MockOptions = {
   clearTimer?: (h: unknown) => void;
 };
 
+/** 時刻が書いてある行だけを予定にする。日付は行にある「月/日」だけ（読めなければ 0＝画面で入れる） */
+function mockItineraryItems(req: ItineraryExtractRequest) {
+  return req.lines.flatMap((line, i) => {
+    const time = /(\d{1,2}):(\d{2})/.exec(line);
+    if (!time) return [];
+    const date = /(\d{1,2})\s*[/月]\s*(\d{1,2})/.exec(line);
+    const n = i + 1;
+    return [{
+      kind: 'other', title: `[mock] ${[...line.trim()].slice(0, 50).join('')}`,
+      year: 0, month: date ? Number(date[1]) : 0, day: date ? Number(date[2]) : 0, day_number: 0, date_line: date ? n : 0,
+      start: `${time[1].padStart(2, '0')}:${time[2]}`, end: '', zone_text: '', zone_line: 0, zone: '',
+      place: '', memo_from: 0, memo_to: 0, from: n, to: n,
+    }];
+  });
+}
+
 export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: { textUsed: number; voiceUsedMs: number } } {
   // 候補値（H-P3）。中継の text_quota.paid（2026-12-02 に 100 回へ）と同じ
   const textLimit = opts.textLimit ?? 100;
@@ -28,6 +46,7 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
   const periodEnd = opts.periodEnd ?? '2026-12-01T00:00:00.000Z';
   const state = { textUsed: 0, voiceUsedMs: 0 };
   const done = new Map<string, { bodyKey: string; result: TextTranslateResult }>();
+  const extracted = new Set<string>();
   const setTimer = opts.setTimer ?? ((fn: () => void, ms: number) => setInterval(fn, ms));
   const clearTimer = opts.clearTimer ?? ((h: unknown) => clearInterval(h as ReturnType<typeof setInterval>));
 
@@ -44,7 +63,7 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
       const prev = done.get(key);
       if (prev) return prev.bodyKey === bodyKey ? prev.result : { ok: false, code: 'unknown', quota: quota() };
       const injected = opts.failNext?.();
-      if (injected) return { ok: false, code: injected as never, quota: quota() };
+      if (injected) return { ok: false, code: toTranslationErrorCode(injected), quota: quota() };
       // 中継と同じ：一覧の外の言語は unsupported_language（成功したふりをしない）、それ以外の入力の問題は input_too_long
       if (req.pair ? !isAiRelayPair(req.pair) : !isSupportedPartnerLang(req.partnerLang)) return { ok: false, code: 'unsupported_language', quota: quota() };
       if (textRequestIssues(req).length) return { ok: false, code: 'input_too_long', quota: quota() };
@@ -57,8 +76,26 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
       done.set(key, { bodyKey, result });
       return result;
     },
+    async extractItinerary(req, key) {
+      if (extracted.has(key)) return { ok: false, code: 'already_processed', counted: true, quota: quota() };
+      const injected = opts.failNext?.();
+      if (injected) return { ok: false, code: injected as never, quota: quota() };
+      if (textLimit - state.textUsed < ITINERARY_TEXT_UNITS) return { ok: false, code: 'quota_exceeded', quota: quota() };
+      const all = mockItineraryItems(req);
+      // 予定が無ければ数えない（中継と同じ）
+      if (all.length === 0) return { ok: false, code: 'no_items', quota: quota() };
+      const items = all.slice(0, 20);
+      state.textUsed += ITINERARY_TEXT_UNITS;
+      extracted.add(key);
+      const more = all.length > items.length;
+      return {
+        ok: true,
+        body: { items, more, last_line: more ? items[items.length - 1].to : req.lines.length, quota: { text_remaining: quota().textRemaining } },
+        quota: quota(),
+      };
+    },
     async getQuota() {
-      return { ok: true, quota: quota(), services: { text: true, voice: true } };
+      return { ok: true, quota: quota(), services: { text: true, voice: true, itinerary: true }, region: { itinerary: 'available' } };
     },
     async openVoice(_o: VoiceOpenOptions, h: VoiceHandlers): Promise<VoiceConnection | { error: 'quota_exceeded' }> {
       if (state.voiceUsedMs >= voiceLimitMs) return { error: 'quota_exceeded' };

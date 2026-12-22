@@ -6,10 +6,12 @@ const STUBS = {
   '@/config/feature-flags': 'export const DEV_PRO_PLUS_PREVIEW = false;',
   '@/stores/purchases-store': "export const usePurchasesStore = { getState: () => ({ customerInfo: { originalAppUserId: 'user-test' } }) };",
   './ai-consent': 'export const AI_CONSENT_VERSION = 1;',
+  // 翻訳の版と違う数にして、見出しの取り違えが分かるようにする
+  './ai-itinerary-consent': 'export const AI_ITINERARY_CONSENT_VERSION = 7;',
   './ai-auth-client': [
     "export async function getGatewayToken() { globalThis.__tokenCalls = (globalThis.__tokenCalls ?? 0) + 1; return { ok: true, token: 'tok-test' }; }",
     'export function forgetGatewayToken() {}',
-    'export async function reexchangeAfterDenied() { return null; }',
+    'export async function reexchangeAfterDenied() { return globalThis.__reexchange ?? null; }',
   ].join('\n'),
 };
 

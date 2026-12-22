@@ -1,0 +1,192 @@
+/**
+ * PP-09-A 旅程の取り込みの「送る流れ」の判断だけ（入口を出すか・送る前に止めるか・冪等キー・答えが来た後の知らせ）。設計書 pp09 §5-6〜§5-8・§7。
+ *
+ * 純粋な関数だけ：通信・同意の記録・フラグの読み取り・端末の時刻は呼ぶ側が持つ。利用者に見せる文は返さない（種類の値を返し、文は画面が作る）。
+ * 保存の部品（apply・flow・store・端末のファイル）を import しない：AI の答えから保存へ直接つながる道を作らない（§5-1）。
+ * **自動の再試行はしない**（1 回の原価が大きい）。「もう一度」は利用者が押す。
+ */
+import type { ItineraryExtractRequest, ItineraryExtractResult } from '@/lib/ai/ai-gateway-types';
+import { ITINERARY_TEXT_UNITS, keepIdempotencyKey, type AiErrorCode, type AiRegionStatus } from '@/lib/ai/ai-translation-core';
+
+import { ITINERARY_LIMITS, parseItineraryResponse, splitItineraryText, type ItineraryResponse, type ItineraryTextIssue } from './itinerary-draft-core';
+
+// ─── 入口 ────────────────────────────────────────────────────────────────────
+
+/** 'hidden'＝「旅程として読み取る」を出さない。'region'＝対応地域の外の文を出し、送らない */
+export type ItineraryEntrance = 'hidden' | 'region' | 'ready';
+
+/**
+ * 公開フラグ（開発と検証用の Build は偽でも可）と、中継の `services.itinerary`・`region.itinerary`。
+ * **中継の 2 つの欄は、どの Build でも必ず見る**。欄が無い（古い中継・quota を読めていない）時は出さない
+ */
+export function itineraryEntrance(args: {
+  showFlag: boolean;
+  devPreview: boolean;
+  qa: boolean;
+  service: boolean | undefined;
+  region: AiRegionStatus | undefined;
+}): ItineraryEntrance {
+  if (!(args.showFlag || args.devPreview || args.qa) || args.service !== true) return 'hidden';
+  if (args.region === 'unavailable') return 'region';
+  return args.region === 'available' ? 'ready' : 'hidden';
+}
+
+// ─── 知らせ ──────────────────────────────────────────────────────────────────
+
+/** 知らせの種類（文は画面が持つ。取り込み用の文で、翻訳の文は使い回さない） */
+export type ItineraryNotice =
+  | 'region' | 'consent' | 'offline' | 'busy' | 'rate_limited'
+  /** 処理済みのキー・回数に数えた：「結果を受け取れませんでした。もう一度読み取ると、あらためて 2 回分を使います」 */
+  | 'result_lost'
+  /** 処理済みのキー・数えていない：「読み取れませんでした。枠は減っていません」 */
+  | 'not_read'
+  | 'pro_plus' | 'pending_link' | 'quota_short' | 'too_long' | 'empty' | 'no_items'
+  /** 事業者が断った・出力が切れた・中継の側の時間切れ：「短く分けてお試しください」 */
+  | 'rejected'
+  | 'temporary' | 'unavailable' | 'unknown';
+
+// ─── 送る前 ──────────────────────────────────────────────────────────────────
+
+/** 残りが取り込み 1 回分に足りるか。残りが分からない（null・undefined）時は送ってよい（中継が事業者を呼ぶ前に断る） */
+export function hasItineraryQuota(remaining: number | null | undefined): boolean {
+  return remaining === null || remaining === undefined || remaining >= ITINERARY_TEXT_UNITS;
+}
+
+export type ItineraryPreflight =
+  | { action: 'send'; lines: string[] }
+  /** 何もしない（入口が無い・送っている最中） */
+  | { action: 'ignore' }
+  | { action: 'consent' }
+  | { action: 'stop'; notice: 'region' | 'empty' | 'quota_short' }
+  | { action: 'stop'; notice: 'too_long'; issues: ItineraryTextIssue[]; chars: number; maxChars: number };
+
+/** 送る前の判断。順：入口・二重押し → 地域 → 文 → 残り → 同意（送れないと分かる物の同意は取らない） */
+export function itineraryPreflight(args: {
+  entrance: ItineraryEntrance;
+  sending: boolean;
+  text: string;
+  remaining: number | null | undefined;
+  consented: boolean;
+}): ItineraryPreflight {
+  if (args.entrance === 'hidden' || args.sending) return { action: 'ignore' };
+  if (args.entrance === 'region') return { action: 'stop', notice: 'region' };
+  const { lines, chars, issues } = splitItineraryText(args.text);
+  if (issues.includes('empty')) return { action: 'stop', notice: 'empty' };
+  if (issues.length > 0) return { action: 'stop', notice: 'too_long', issues, chars, maxChars: ITINERARY_LIMITS.maxChars };
+  if (!hasItineraryQuota(args.remaining)) return { action: 'stop', notice: 'quota_short' };
+  if (!args.consented) return { action: 'consent' };
+  return { action: 'send', lines };
+}
+
+/**
+ * 送る本文を作る。`lines` は `splitItineraryText` の行で、数も順も変えない（根拠の行の番号が合わなくなる）。
+ * 中継は改行の文字（垂直タブ・改ページ・NEL も含む）が行の中にあると要求ごと断るので、空白に替える
+ */
+export function buildItineraryRequest(lines: readonly string[], lang: string, trip?: { start?: string | null; end?: string | null } | null): ItineraryExtractRequest {
+  return {
+    lines: lines.map((l) => l.replace(/[\v\f\u0085]/g, ' ')),
+    lang,
+    ...(trip ? { trip: { start: trip.start ?? '', end: trip.end ?? '' } } : {}),
+  };
+}
+
+// ─── 冪等キーと二重押し ──────────────────────────────────────────────────────
+
+export type ItineraryReadState = {
+  sending: boolean;
+  /** 最後に送った本文（比べるための形） */
+  request: string | null;
+  /** 次の送信で使い続けるキー（無ければ新しいキー）。送っている最中は、その要求のキー */
+  key: string | null;
+};
+
+export const ITINERARY_READ_IDLE: ItineraryReadState = { sending: false, request: null, key: null };
+
+const requestSignature = (r: ItineraryExtractRequest) => JSON.stringify([r.lines, r.lang, r.trip?.start ?? '', r.trip?.end ?? '']);
+
+/**
+ * 送信を始める。**送っている最中は null**（二重押しで 2 回送らない）。画面は返った `state` を、次の操作より先に同期で持ち替える（ref）。
+ * 前の要求が「届いたか分からない」か「処理中」で、本文が同じ時だけ同じキー。文・言語・旅行の日付を変えたら新しいキー
+ */
+export function beginItineraryRead(state: ItineraryReadState, request: ItineraryExtractRequest, newKey: () => string): { state: ItineraryReadState; key: string } | null {
+  if (state.sending) return null;
+  const signature = requestSignature(request);
+  const key = state.key !== null && state.request === signature ? state.key : newKey();
+  return { state: { sending: true, request: signature, key }, key };
+}
+
+/** 答えが返った。`keepKey` が偽ならキーを捨てる（次は新しいキー） */
+export function finishItineraryRead(state: ItineraryReadState, keepKey: boolean): ItineraryReadState {
+  return { sending: false, request: state.request, key: keepKey ? state.key : null };
+}
+
+// ─── 答えの後 ────────────────────────────────────────────────────────────────
+
+/** 枠の減り。'unsaid'＝分からないので、減ったとも減っていないとも言わない */
+export type ItineraryCharge = 'charged' | 'unchanged' | 'unsaid';
+
+export type ItineraryJudgement = {
+  notice: ItineraryNotice;
+  /** 「もう一度」のボタンを出すか */
+  retry: boolean;
+  /** 次の送信のキー */
+  key: 'same' | 'new';
+  quota: ItineraryCharge;
+};
+
+/** 中継へ送った後の失敗。`'invalid_response'`＝成功の応答が形の検査を通らない */
+export type ItineraryFailure = AiErrorCode | 'invalid_response';
+
+function noticeOf(failure: ItineraryFailure, counted: boolean | undefined): Pick<ItineraryJudgement, 'notice' | 'retry' | 'quota'> {
+  const say = (notice: ItineraryNotice, retry: boolean, quota: ItineraryCharge = 'unsaid') => ({ notice, retry, quota });
+  switch (failure) {
+    case 'region_unavailable': return say('region', false, 'unchanged');
+    case 'consent_required': return say('consent', false);
+    case 'offline': return say('offline', true);
+    case 'busy': return say('busy', true);
+    case 'rate_limited': return say('rate_limited', true);
+    case 'already_processed':
+      // 数えたかの欄が無い・読めない時は、どちらとも言わない
+      if (counted === true) return say('result_lost', true, 'charged');
+      return counted === false ? say('not_read', true, 'unchanged') : say('unknown', true);
+    case 'not_entitled': return say('pro_plus', false);
+    case 'pending_link': return say('pending_link', true);
+    case 'quota_exceeded': return say('quota_short', false);
+    case 'input_too_long': return say('too_long', false);
+    case 'no_items': return say('no_items', false, 'unchanged');
+    case 'translation_rejected': return say('rejected', false);
+    case 'provider_error': return say('temporary', true);
+    case 'budget_stop':
+    case 'unconfigured': return say('unavailable', false);
+    // 表に無い答え（音声の再開の拒否・言語の不対応を含む）と、形の合わない成功の応答
+    case 'resume_rejected':
+    case 'unsupported_language':
+    case 'invalid_response':
+    case 'unknown': return say('unknown', true);
+    default: {
+      const never: never = failure;
+      return never;
+    }
+  }
+}
+
+/** 設計書 §5-8 の表。同じキーを使い続けるのは、翻訳と同じく `offline` と `busy` だけ（`keepIdempotencyKey`） */
+export function judgeItineraryFailure(failure: ItineraryFailure, counted?: boolean): ItineraryJudgement {
+  const key = failure !== 'invalid_response' && keepIdempotencyKey(failure) ? 'same' : 'new';
+  return { ...noticeOf(failure, counted), key };
+}
+
+export type ItineraryAnswer =
+  | { ok: true; response: Extract<ItineraryResponse, { ok: true }> }
+  | ({ ok: false } & ItineraryJudgement);
+
+/** 中継のクライアントの結果を、下書きの元になる項目か知らせにする。`lineCount` は送った行の数。例外を投げない */
+export function readItineraryResult(result: ItineraryExtractResult, lineCount: number): ItineraryAnswer {
+  if (!result.ok) return { ok: false, ...judgeItineraryFailure(result.code, result.counted) };
+  const parsed = parseItineraryResponse(result.body, lineCount);
+  if (parsed.ok) return { ok: true, response: parsed };
+  // 成功の応答なので、中継は数えた後かもしれない：空の一覧でも「枠は減っていません」と言わない
+  return parsed.reason === 'no_items'
+    ? { ok: false, notice: 'no_items', retry: false, key: 'new', quota: 'unsaid' }
+    : { ok: false, ...judgeItineraryFailure('invalid_response') };
+}
