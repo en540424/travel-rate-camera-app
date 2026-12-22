@@ -8,7 +8,7 @@ import { register } from 'node:module';
 import { afterEach, test } from 'node:test';
 
 globalThis.__DEV__ = false;
-process.env.TZ = 'UTC'; // 本文の日時を固定する
+process.env.TZ = 'UTC'; // 本文の日時を固定する（ファイル名の日付の 1 本だけ、UTC 以外に替える）
 register('./proplus/ts-resolve-hook.mjs', import.meta.url);
 const STUBS = {
   'expo-sqlite/kv-store': 'export const Storage = { getItemAsync: async () => globalThis.__kvValue, setItemAsync: async () => {} };',
@@ -94,6 +94,36 @@ test('本文のバイト（BOM・見出し・行・CRLF）', async () => {
   await addRecords(db, trip.id, 1, 'memo, "a"');
   await X.exportTripCsv(db, trip, t);
   equal(shared[0][1], '\uFEFF保存日時,記録日,旅行名,カテゴリー,メモ,状態,元通貨,元金額,換算金額(円),レート\r\n2026-12-01 03:00:00,,ハワイ,未分類,"memo, ""a""0",候補,USD,10,1500,150\r\n');
+});
+
+test('本文のバイト：購入済み・分類あり・記録日あり・円以外の基準通貨・端数のレート', async () => {
+  const { db, trip } = await setup();
+  await db.runAsync("UPDATE trips SET target_currency = 'USD' WHERE id = ?", trip.id);
+  await H.insertHistory(db, { currency: 'KRW', foreign_amount: 12345.5, jpy_amount: 8.915, rate_used: 0.000722, trip_id: trip.id });
+  await db.runAsync(
+    "UPDATE conversion_history SET created_at = '2026-12-01 03:00:00', entry_date = '2026-11-30', category = 'food', is_purchased = 1, memo = 'lunch'",
+  );
+  await X.exportTripCsv(db, trip, t);
+  equal(shared[0][1], '\uFEFF保存日時,記録日,旅行名,カテゴリー,メモ,状態,元通貨,元金額,換算金額,換算通貨,レート\r\n2026-12-01 03:00:00,2026-11-30,ハワイ,食事,lunch,購入済み,KRW,12345.5,8.915,USD,0.000722\r\n');
+});
+
+test('ファイル名の日付は端末のローカル日付（UTC へ寄せない）', async (context) => {
+  const { db, trip } = await setup();
+  await addRecords(db, trip.id, 1, 'm');
+  process.env.TZ = 'Asia/Tokyo';
+  context.after(() => { process.env.TZ = 'UTC'; });
+  context.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-31T20:00:00.000Z') });
+  await X.exportTripCsv(db, trip, t);
+  ok(shared[0][0].includes('2027-01-01'), shared[0][0]);
+});
+
+test('読み取りは上限なし（LIMIT に負の値を渡す）', async () => {
+  const calls = [];
+  const db = { getAllAsync: async (sql, ...params) => { calls.push({ sql, params }); return []; } };
+  await X.exportTripCsv(db, { id: 7, name: 'x' }, t);
+  equal(calls.length, 1);
+  ok(/WHERE trip_id = \? ORDER BY created_at DESC LIMIT \?$/.test(calls[0].sql), calls[0].sql);
+  deepEqual(calls[0].params, [7, -1]);
 });
 
 test('形式は画面と同じ決め方：公開フラグが真なら端末の選び、偽なら comma', async () => {
