@@ -1769,7 +1769,8 @@ export const pt: Record<MessageKey, DictValue> = {
   'apple.editInApp': 'Editar no app do iPhone',
   // --- hardDelete.all.gate / hardDelete.failed (HD-07) ---
   'hardDelete.all.gate.checking': 'Verificando.',
-  'hardDelete.all.gate.running': 'Apagando os dados. Não feche o app.',
+  'hardDelete.all.gate.running': 'Apagando os dados.',
+  'hardDelete.all.gate.keepOpen': 'Não feche o app.',
   'hardDelete.all.gate.slow': 'Está demorando. Se não terminar, encerre o app e abra-o novamente.',
   'hardDelete.all.gate.stopping': 'Cancelando a ação de apagar.',
   'hardDelete.all.gate.failedBefore': 'Não foi possível começar a apagar os dados. Nenhum dado foi apagado ainda.',

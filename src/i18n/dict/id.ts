@@ -1769,7 +1769,8 @@ export const id: Record<MessageKey, DictValue> = {
   'apple.editInApp': 'Edit di aplikasi iPhone',
   // --- hardDelete.all.gate / hardDelete.failed (HD-07) ---
   'hardDelete.all.gate.checking': 'Sedang memeriksa.',
-  'hardDelete.all.gate.running': 'Sedang menghapus data. Jangan tutup aplikasi.',
+  'hardDelete.all.gate.running': 'Sedang menghapus data.',
+  'hardDelete.all.gate.keepOpen': 'Jangan tutup aplikasi.',
   'hardDelete.all.gate.slow': 'Prosesnya cukup lama. Jika tidak selesai, tutup aplikasi lalu buka kembali.',
   'hardDelete.all.gate.stopping': 'Sedang membatalkan penghapusan.',
   'hardDelete.all.gate.failedBefore': 'Penghapusan tidak dapat dimulai. Belum ada data yang dihapus.',

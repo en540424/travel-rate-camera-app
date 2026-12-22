@@ -1772,7 +1772,8 @@ export const es: Record<MessageKey, DictValue> = {
   'apple.editInApp': 'Edita en la app del iPhone',
   // --- hardDelete.all.gate / hardDelete.failed (HD-07) ---
   'hardDelete.all.gate.checking': 'Comprobando.',
-  'hardDelete.all.gate.running': 'Eliminando los datos. No cierres la app.',
+  'hardDelete.all.gate.running': 'Eliminando los datos.',
+  'hardDelete.all.gate.keepOpen': 'No cierres la app.',
   'hardDelete.all.gate.slow': 'Está tardando. Si no termina, cierra la app y vuelve a abrirla.',
   'hardDelete.all.gate.stopping': 'Cancelando la eliminación.',
   'hardDelete.all.gate.failedBefore': 'No se pudo iniciar la eliminación. Todavía no se ha eliminado ningún dato.',

@@ -9,6 +9,8 @@ import type { MessageKey } from '../../i18n/dict/index';
 import type { AllDeleteAction, AllDeleteView } from './all-delete-flow-core';
 import type { TripResumeResult } from './trip-delete-flow-core';
 
+/** 中をまだ描けず、出す画面も無いまま、この時間を超えたら「確認しています。」と回る印を出す（1 秒以内に開く普通の起動は何も出さない） */
+export const GATE_NOTICE_MS = 1_000;
 /** PX-07 の続きの前半を待つ上限（§3-11 の 3） */
 export const RESUME_FRONT_WAIT_MS = 10_000;
 
@@ -55,15 +57,24 @@ function doneTexts(view: Extract<AllDeleteView, { kind: 'done' }>): GateText[] {
   return texts;
 }
 
-/** 門の画面。`null`：門の画面は無い（印を読んでいる・開いてよい）。`lastAction`：直前に押したボタン */
-export function gateScreen(view: AllDeleteView, lastAction: GateAction | null): GateScreen | null {
-  if (view.kind === 'checking' || view.kind === 'open') return null;
+const CHECKING: GateScreen = { busy: true, texts: [{ key: 'hardDelete.all.gate.checking' }], buttons: [] };
+
+/**
+ * 中を描くまでの門の画面。`null`：出す物が無い（`notice` の前の、印を読んでいる・開いてよい）。`lastAction`：直前に押したボタン。
+ * `notice`：1 秒を超えた、または門の画面を一度出した（その後は、空の画面に戻さない）
+ */
+export function gateScreen(view: AllDeleteView, lastAction: GateAction | null, notice = false): GateScreen | null {
+  if (view.kind === 'checking' || view.kind === 'open') return notice ? CHECKING : null;
+  // 「アプリを開く」を押した後は、中を描くまで回る印
+  if (view.kind === 'done' && lastAction === 'open_app') return CHECKING;
   if (view.kind === 'running') {
     // 「やめる」を保存している間は「削除しています」と出さない
     if (lastAction === 'stop' || lastAction === 'stop_again') return { busy: true, texts: [{ key: 'hardDelete.all.gate.stopping' }], buttons: [] };
     // まだ消し始めていない間は「削除しています」と出さない
     const texts: GateText[] = [{ key: view.preparing ? 'hardDelete.all.gate.checking' : 'hardDelete.all.gate.running' }];
+    // `slow` の「閉じて、開き直してください」と「閉じないでください」は並べない
     if (view.slow) texts.push({ key: 'hardDelete.all.gate.slow' });
+    else if (!view.preparing) texts.push({ key: 'hardDelete.all.gate.keepOpen' });
     return { busy: true, texts, buttons: [] };
   }
   if (view.kind === 'ask') {
@@ -97,19 +108,37 @@ export type GateState = {
   lastAction: GateAction | null;
   /** 中を描く */
   mounted: boolean;
+  /** 1 秒を超えた、または門の画面を一度出した（`gateScreen` の 3 つ目） */
+  notice: boolean;
 };
+
+/**
+ * 「アプリを開く」を押した流れ。流れは JS が生きている間 1 つで `done` のままなので、後から作る門（Android の Activity の作り直し）は
+ * 完了の画面を出し直さない
+ */
+const opened = new WeakSet<object>();
 
 /**
  * `openAtOnce`：印がどちらも無いと、描く前に分かる所（Web）。初めから中を描き、続きは流さない。
  */
 export function createGate(ports: GatePorts, { openAtOnce = false }: { openAtOnce?: boolean } = {}) {
   const { flow, trip } = ports;
-  let state: GateState = { view: flow.view(), lastAction: null, mounted: openAtOnce };
+  /** 作る時に 1 回だけ見る：押した門そのものは `done` を見続ける（Pro+ の読み込みの判定） */
+  const acknowledged = opened.has(flow);
+  const viewOf = (): AllDeleteView => {
+    const view = flow.view();
+    return acknowledged && view.kind === 'done' ? { kind: 'open' } : view;
+  };
+  let unsubscribe: (() => void) | null = null;
+  /** 門の画面を一度出したら、後は「印を読んでいる・開いてよい」の間も空にしない */
+  const latch = (s: GateState): GateState => (s.notice || s.mounted || !gateScreen(s.view, s.lastAction) ? s : { ...s, notice: true });
+  let state: GateState = latch({ view: viewOf(), lastAction: null, mounted: openAtOnce, notice: false });
   const listeners = new Set<() => void>();
   const set = (next: Partial<GateState>): void => {
-    state = { ...state, ...next };
+    state = latch({ ...state, ...next });
     listeners.forEach((l) => l());
   };
+  let cancelNotice = () => {};
 
   let started = false;
   let entering = openAtOnce;
@@ -140,6 +169,7 @@ export function createGate(ports: GatePorts, { openAtOnce = false }: { openAtOnc
     if (entering) return;
     entering = true;
     backNeeded = await front();
+    cancelNotice();
     set({ mounted: true });
   }
 
@@ -153,7 +183,7 @@ export function createGate(ports: GatePorts, { openAtOnce = false }: { openAtOnc
   }
 
   const refresh = (): void => {
-    set({ view: flow.view() });
+    set({ view: viewOf() });
     if (state.view.kind === 'open') void enter();
   };
 
@@ -165,27 +195,45 @@ export function createGate(ports: GatePorts, { openAtOnce = false }: { openAtOnc
         listeners.delete(listener);
       };
     },
-    /** 門を始める。2 回目は何もしない */
+    /** 門を始める。2 回目は、流れを聞き直すだけ（`stop` の後） */
     start(): void {
-      if (started) return;
+      unsubscribe ??= flow.subscribe(refresh);
+      if (started) {
+        refresh();
+        return;
+      }
       started = true;
-      flow.subscribe(refresh);
+      // 時計は 1 本：印を読んでいる間から、中を描くまで（段ごとに掛け直さない）
+      if (!state.mounted) cancelNotice = ports.schedule(() => set({ notice: true }), GATE_NOTICE_MS);
       // 流れは投げない作りだが、万一投げた時に印を読んでいる画面のまま閉じ込めない
       void flow.start().catch(() => {
-        if (flow.view().kind === 'checking') void enter();
+        if (viewOf().kind === 'checking') void enter();
       });
       refresh();
+    },
+    /** 部品が外れた時：共有の流れを聞くのをやめる（外れた門が、閉じた接続で PX-07 の続きを流さない） */
+    stop(): void {
+      unsubscribe?.();
+      unsubscribe = null;
     },
     /** 画面のボタン。`open_app` は完了の画面の「アプリを開く」（中を描くのは門が持つ） */
     press(action: GateAction): void {
       const { view } = state;
       if (action === 'open_app') {
-        if (view.kind === 'done') void enter();
+        if (view.kind !== 'done') return;
+        opened.add(flow);
+        set({ lastAction: action });
+        void enter();
         return;
       }
       if ((view.kind !== 'ask' && view.kind !== 'failed') || !view.actions.includes(action)) return;
       set({ lastAction: action });
-      void flow.choose(action);
+      // 流れは投げない作りだが、万一投げた時に閉じ込めない：ボタンの在る画面ならそのまま、無ければ開く
+      void (async () => flow.choose(action))().catch(() => {
+        const now = viewOf();
+        if (now.kind === 'ask' || now.kind === 'failed' || now.kind === 'done') set({ view: now, lastAction: null });
+        else void enter();
+      });
     },
     /** 中を描いた後に 1 回：削除を流した起動は Pro+ を読み込み（公開フラグに依らない。PX-06 の印の続きのため）、PX-07 の続きの後半を流す */
     afterMount(): void {

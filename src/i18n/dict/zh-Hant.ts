@@ -1769,7 +1769,8 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'apple.editInApp': '在 iPhone 的 App 中編輯',
   // --- hardDelete.all.gate / hardDelete.failed (HD-07) ---
   'hardDelete.all.gate.checking': '正在確認。',
-  'hardDelete.all.gate.running': '正在刪除資料。請不要關閉 App。',
+  'hardDelete.all.gate.running': '正在刪除資料。',
+  'hardDelete.all.gate.keepOpen': '請不要關閉 App。',
   'hardDelete.all.gate.slow': '花費時間較長。如果一直沒有完成，請結束 App 後重新開啟。',
   'hardDelete.all.gate.stopping': '正在取消刪除。',
   'hardDelete.all.gate.failedBefore': '未能開始刪除。資料尚未被刪除。',

@@ -1772,7 +1772,8 @@ export const ja = {
   'apple.editInApp': 'iPhoneのアプリで編集',
   // --- hardDelete.all.gate / hardDelete.failed (HD-07) ---
   'hardDelete.all.gate.checking': '確認しています。',
-  'hardDelete.all.gate.running': 'データを削除しています。アプリを閉じないでください。',
+  'hardDelete.all.gate.running': 'データを削除しています。',
+  'hardDelete.all.gate.keepOpen': 'アプリを閉じないでください。',
   'hardDelete.all.gate.slow': '時間がかかっています。終わらない場合は、アプリを閉じて、開き直してください。',
   'hardDelete.all.gate.stopping': '削除をやめています。',
   'hardDelete.all.gate.failedBefore': '削除を始められませんでした。データはまだ消えていません。',

@@ -1769,7 +1769,8 @@ export const de: Record<MessageKey, DictValue> = {
   'apple.editInApp': 'In der iPhone-App bearbeiten',
   // --- hardDelete.all.gate / hardDelete.failed (HD-07) ---
   'hardDelete.all.gate.checking': 'Wird geprüft.',
-  'hardDelete.all.gate.running': 'Daten werden gelöscht. Bitte schließe die App nicht.',
+  'hardDelete.all.gate.running': 'Daten werden gelöscht.',
+  'hardDelete.all.gate.keepOpen': 'Bitte schließe die App nicht.',
   'hardDelete.all.gate.slow': 'Das dauert etwas länger. Falls es nicht fertig wird, beende die App und öffne sie erneut.',
   'hardDelete.all.gate.stopping': 'Das Löschen wird abgebrochen.',
   'hardDelete.all.gate.failedBefore': 'Das Löschen konnte nicht gestartet werden. Es wurden noch keine Daten gelöscht.',

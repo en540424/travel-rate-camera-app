@@ -8,6 +8,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import ts from 'typescript';
+
 import { addTrip, device, drive, F, launch, leftovers, makeController, marker, AKEY, TKEY, NOW, wall, flush } from './all-delete-harness.test.mjs';
 
 const G = await import('./gate-core.ts');
@@ -93,10 +95,16 @@ describe('画面の決め', () => {
     deepEqual(done({ kept: true, derived: true }), [{ key: gate('doneKeptDerived') }]);
     deepEqual(done({ notAttached: ['clearWatchData'], skippedPhotos: 3 }), [{ key: gate('done') }, { key: gate('skippedPhotos'), count: 3 }], 'notAttached は知らせない');
     const running = (o, last = null) => keys(G.gateScreen({ kind: 'running', slow: false, ...o }, last));
-    deepEqual(running({}), [gate('running')]);
-    deepEqual(running({ slow: true }), [gate('running'), gate('slow')]);
+    deepEqual(running({}), [gate('running'), gate('keepOpen')]);
+    deepEqual(running({ slow: true }), [gate('running'), gate('slow')], '「閉じないでください」と「閉じて、開き直して」を並べない');
     for (const last of ['stop', 'stop_again']) deepEqual(running({}, last), [gate('stopping')], 'やめる間は「削除しています」と出さない');
-    deepEqual(running({}, 'retry'), [gate('running')]);
+    deepEqual(running({}, 'retry'), [gate('running'), gate('keepOpen')]);
+    for (const view of [{ kind: 'checking' }, { kind: 'open' }]) {
+      equal(G.gateScreen(view, null), null);
+      deepEqual(keys(G.gateScreen(view, 'stop', true)), [gate('checking')]);
+    }
+    const opening = G.gateScreen({ kind: 'done', kept: false, derived: false, notAttached: [], skippedPhotos: 0 }, 'open_app');
+    deepEqual([opening.busy, keys(opening), opening.buttons], [true, [gate('checking')], []]);
     deepEqual(running({ preparing: true }), [gate('checking')]);
     deepEqual(running({ preparing: true, slow: true }), [gate('checking'), gate('slow')]);
   });
@@ -117,7 +125,7 @@ describe('画面の決め', () => {
 
   test('画面に出るキーは 13 言語の全部に在り、件数の文は数が入る', () => {
     const { views } = allViews();
-    const used = new Set(['hardDelete.all.gate.stopping']);
+    const used = new Set(['hardDelete.all.gate.stopping', 'hardDelete.all.gate.checking']);
     for (const view of views) {
       const screen = G.gateScreen(view, null);
       screen.texts.forEach((t) => used.add(t.key));
@@ -169,7 +177,9 @@ async function boot(dev, { front = { kind: 'nothing' }, back = { kind: 'done' },
     await settle();
   };
   const screen = () => G.gateScreen(gate.getState().view, gate.getState().lastAction);
-  return { h, gate, calls, timers, states, run, screen };
+  /** 掛かっている時計（ms で選ぶ） */
+  const timer = (ms) => [...timers].filter((t) => t.ms === ms);
+  return { h, gate, calls, timers, timer, states, run, screen };
 }
 
 const screensIn = (states) => states.filter((s) => !s.mounted && G.gateScreen(s.view, s.lastAction) !== null);
@@ -188,7 +198,7 @@ describe('起動の順', () => {
     deepEqual(screensIn(b.states), []);
     deepEqual(b.calls, ['front', 'mounted']);
     deepEqual(b.h.ctl.log, [`kv.get:${AKEY}`]);
-    equal(b.timers.size, 0, '前半の時計は消す');
+    equal(b.timers.size, 0, '1 秒の時計も前半の時計も消す');
   });
 
   test('消す間は中を描かず、続きも流さない。「アプリを開く」の後に 前半 → 中 → Pro+ の読み込み の順', async () => {
@@ -270,8 +280,7 @@ describe('起動の順', () => {
     b.gate.start();
     await b.run();
     equal(b.gate.getState().mounted, false);
-    const [timer] = [...b.timers];
-    equal(timer.ms, 10_000);
+    const [timer] = b.timer(10_000);
     timer.callback();
     await settle();
     equal(b.gate.getState().mounted, true);
@@ -339,6 +348,164 @@ describe('起動の順', () => {
     equal(b.gate.getState().mounted, true);
   });
 
+  test('1 秒の時計は 1 本：印を読む間から中を描くまで掛け直さず、鳴れば中を描くまで「確認しています。」', async () => {
+    let listener;
+    let view = { kind: 'checking' };
+    const b = await boot(device(null), {
+      front: () => new Promise(() => {}),
+      flowPorts: { view: () => view, subscribe: (l) => ((listener = l), () => {}), start: async () => {}, choose: async () => {}, onForeground: async () => {} },
+    });
+    b.gate.start();
+    const [first] = b.timer(G.GATE_NOTICE_MS);
+    equal(G.GATE_NOTICE_MS, 1_000);
+    view = { kind: 'open' };
+    listener();
+    listener();
+    deepEqual(b.timer(G.GATE_NOTICE_MS), [first]);
+    equal(b.gate.getState().notice, false);
+    first.callback();
+    equal(b.gate.getState().notice, true);
+    b.timer(10_000)[0].callback();
+    await settle();
+    equal(b.gate.getState().mounted, true);
+    equal(b.timers.size, 0);
+  });
+
+  test('中を描いた後の afterMount は 1 回だけ：Pro+ の読み込みも続きの後半も 1 回', async () => {
+    const dev = device();
+    const b = await boot(dev, { front: { kind: 'front_done' }, back: { kind: 'partial' } });
+    b.gate.start();
+    await b.run();
+    b.gate.press('open_app');
+    await settle();
+    b.gate.afterMount();
+    b.gate.afterMount();
+    await settle();
+    b.gate.afterMount();
+    await settle();
+    deepEqual(b.calls, ['front', 'mounted', 'loadProPlus', 'back']);
+  });
+
+  for (const [what, fail] of [['投げる', () => { throw new Error('x'); }], ['失敗で返る', () => Promise.reject(new Error('x'))]]) {
+    test(`choose が${what}：ボタンの在る画面はボタンが残って押し直せる。ボタンの無い画面なら開く`, async () => {
+      for (const after of [null, { kind: 'running', slow: false }]) {
+        let listener;
+        let view = { kind: 'ask', stage: 'requested', actions: ['delete_all', 'stop'] };
+        const chosen = [];
+        const b = await boot(device(null), {
+          flowPorts: {
+            view: () => view,
+            subscribe: (l) => ((listener = l), () => {}),
+            start: async () => {},
+            choose: (a) => {
+              chosen.push(a);
+              if (after) {
+                view = after;
+                listener();
+              }
+              return fail();
+            },
+            onForeground: async () => {},
+          },
+        });
+        b.gate.start();
+        b.gate.press('stop');
+        await settle();
+        equal(b.gate.getState().lastAction, after ? 'stop' : null);
+        equal(b.gate.getState().mounted, Boolean(after), J(after));
+        if (!after) {
+          deepEqual(actionsOf(b.screen()), ['delete_all', 'stop']);
+          b.gate.press('stop');
+          await settle();
+          deepEqual(chosen, ['stop', 'stop']);
+        }
+      }
+    });
+  }
+
+  /** 同じ流れの上の門（Android の Activity の作り直し）。呼ばれた物は `calls` に門の名前つきで残る */
+  const gateOn = (flow, name, calls) => G.createGate({
+    flow,
+    trip: { resumeFront: async () => (calls.push(`${name}:front`), { kind: 'nothing' }), resume: async () => ({ kind: 'done' }) },
+    loadProPlus: async () => void calls.push(`${name}:load`),
+    schedule: () => () => {},
+  });
+
+  test('作り直し：「アプリを開く」の前は完了の画面を出し、押した後の門は出し直さない', async () => {
+    const { flow, ctl } = await launch(device());
+    const calls = [];
+    const first = gateOn(flow, 'a', calls);
+    first.start();
+    await drive(ctl, flow.start());
+    await settle();
+    first.stop();
+    const second = gateOn(flow, 'b', calls);
+    second.start();
+    await settle();
+    deepEqual([second.getState().view.kind, second.getState().mounted], ['done', false]);
+    second.press('open_app');
+    await settle();
+    second.afterMount();
+    second.stop();
+    const third = gateOn(flow, 'c', calls);
+    equal(G.gateScreen(third.getState().view, null, third.getState().notice), null);
+    third.start();
+    await settle();
+    third.afterMount();
+    equal(third.getState().mounted, true);
+    deepEqual(calls, ['b:front', 'b:load', 'c:front']);
+  });
+
+  test('作り直し：外れた門は流れを聞かない（聞き直しの答えの後、続きを流すのは新しい門だけ）。同じ門を始め直すと聞き直す', async () => {
+    const { flow, ctl } = await launch(device(old()));
+    const calls = [];
+    const first = gateOn(flow, 'a', calls);
+    first.start();
+    await drive(ctl, flow.start());
+    first.stop();
+    const second = gateOn(flow, 'b', calls);
+    second.start();
+    second.stop();
+    second.start();
+    await settle();
+    equal(second.getState().view.kind, 'ask');
+    second.press('stop');
+    for (let i = 0; i < 8; i++) await settle();
+    equal(second.getState().mounted, true);
+    deepEqual(calls, ['b:front']);
+    equal(first.getState().mounted, false);
+  });
+
+  test('DB の接続が替わっても「やめる」の記憶が残る：保存できなかった取り消しを、同じ流れがやり直す', async () => {
+    const dev = device(old());
+    const ctl = makeController();
+    const h = await launch(dev, { ctl });
+    await drive(ctl, h.flow.start());
+    ctl.sticky = [{ match: new RegExp(`^kv\\.(set|remove):${AKEY}`), mode: 'throw-before' }];
+    await drive(ctl, h.flow.choose('stop'));
+    await drive(ctl, h.flow.choose('open_once'));
+    equal(dev.kv.has(AKEY), true);
+    ctl.sticky = [];
+    await drive(ctl, h.allDeleteFor({ ...h.db }).onForeground());
+    equal(dev.kv.has(AKEY), false);
+  });
+
+  test('DB の接続が替わっても（Android の Activity の作り直し）流れは 1 つで、新しい接続を使う', async () => {
+    const dev = device(old());
+    const ctl = makeController();
+    const h = await launch(dev, { ctl });
+    let used = 0;
+    const closed = () => { throw new Error('closed'); };
+    const next = Object.fromEntries(Object.entries(h.db).map(([k, f]) => [k, (...a) => ((used += 1), f(...a))]));
+    Object.assign(h.db, { execAsync: closed, runAsync: closed, getFirstAsync: closed, getAllAsync: closed, isInTransactionAsync: closed });
+    equal(h.allDeleteFor(next), h.flow);
+    await drive(ctl, h.flow.start());
+    equal(h.flow.view().kind, 'ask');
+    await drive(ctl, h.flow.choose('delete_all'));
+    equal(h.flow.view().kind, 'done', J(h.flow.view()));
+    ok(used > 0);
+  });
+
   test('印を読めない：3 回試した後に普通に開く（画面は出さない）', async () => {
     const dev = device(null);
     const ctl = makeController();
@@ -367,7 +534,9 @@ describe('聞き直しの前は「削除しています」と出さない', () =
   /** 画面の列に、消している文が 1 つも無い */
   const quiet = (views, what) => {
     ok(views.some((v) => v.kind === 'running'), what);
-    for (const view of views) ok(!keys(G.gateScreen(view, null) ?? { texts: [] }).includes('hardDelete.all.gate.running'), `${what}: ${J(view)}`);
+    for (const view of views) {
+      for (const text of ['running', 'keepOpen']) ok(!keys(G.gateScreen(view, null) ?? { texts: [] }).includes(`hardDelete.all.gate.${text}`), `${what}: ${J(view)}`);
+    }
   };
   for (const [what, stored, prepare] of [
     ['requested の古い印', old(), () => {}],
@@ -470,8 +639,8 @@ describe('静的な守り', () => {
 
   const gate = read('src/components/hard-delete-gate.tsx');
 
-  test('部品：中は mounted の時だけ。普通の起動では何も描かない。Modal を使わない', () => {
-    ok(/if \(mounted\) return <>\{children\}<\/>;\s*if \(!screen && !shown\) return null;/.test(gate));
+  test('部品：中は mounted の時だけ。出す画面が無い間は何も描かない。Modal を使わない', () => {
+    ok(/if \(mounted\) return <>\{children\}<\/>;\s*if \(!screen\) return null;/.test(gate));
     equal((gate.match(/\{children\}/g) ?? []).length, 1);
     ok(!/\bModal\b/.test(gate));
   });
@@ -480,7 +649,7 @@ describe('静的な守り', () => {
     ok(/const blocking = screen !== null;/.test(gate));
     ok(/if \(blocking\) void SplashScreen\.hideAsync\(\);/.test(gate));
     equal((gate.match(/hideAsync/g) ?? []).length, 1);
-    ok(/if \(!shown \|\| mounted \|\| Platform\.OS !== 'android'\) return undefined;\s*const subscription = BackHandler\.addEventListener\('hardwareBackPress', \(\) => true\);\s*return \(\) => subscription\.remove\(\);/.test(gate));
+    ok(/if \(!blocking \|\| Platform\.OS !== 'android'\) return undefined;\s*const subscription = BackHandler\.addEventListener\('hardwareBackPress', \(\) => true\);\s*return \(\) => subscription\.remove\(\);/.test(gate));
   });
 
   test('部品：読み上げ・ボタンの名前・スクロールの中・文は折り返す（色と数字の直書きなし）', () => {
@@ -490,11 +659,34 @@ describe('静的な守り', () => {
     ok(!/numberOfLines|allowFontScaling|maxFontSizeMultiplier|#[0-9A-Fa-f]{3,8}\b|\bheight:\s*\d/.test(gate));
   });
 
+  /** `RootLayout` の中で、門の外に在る部品と、本体が呼ぶ hook。増えたら「全データを消している間に動いてよい物か」を問う */
+  test('_layout：門の外の部品と、RootLayout の hook は決まった物だけ', () => {
+    const file = ts.createSourceFile('_layout.tsx', readFileSync(join(ROOT, 'src/app/_layout.tsx'), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const root = file.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'RootLayout');
+    const outside = [];
+    const hooks = [];
+    const visit = (node, inside) => {
+      const opening = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : null;
+      const tag = opening?.tagName.getText(file);
+      if (tag && !inside) outside.push(tag);
+      if (ts.isCallExpression(node) && /(^|\.)use([A-Z]\w*)?$/.test(node.expression.getText(file))) hooks.push(node.expression.getText(file));
+      ts.forEachChild(node, (child) => visit(child, inside || tag === 'HardDeleteGate'));
+    };
+    visit(root, false);
+    const ask = 'この物は、全データを消している間・聞き直しの間に動いてよいか（DB・kv・ファイル・通知へ書かないか）。書き得るなら HardDeleteGate の中へ置く';
+    // GestureHandlerRootView：素通しの View ／ DbProvider：DB を開いて移行するだけ（門が DB を使う） ／ HardDeleteGate：門
+    deepEqual(outside, ['GestureHandlerRootView', 'DbProvider', 'HardDeleteGate'], ask);
+    // useColorScheme・useT：読むだけ ／ usePurchasesInit：RevenueCat の SDK と課金の store（門が消す物ではない） ／ useEffect：Web の言語の切り替えだけ
+    deepEqual(hooks, ['useColorScheme', 'useT', 'usePurchasesInit', 'useEffect'], ask);
+    const effect = /useEffect\(\(\) => \{\s*if \(Platform\.OS === 'web'\) applyDeviceLanguage\(\);\s*\}, \[\]\);/;
+    ok(effect.test(layout), ask);
+  });
+
   const hook = read('src/hooks/use-hard-delete-resume.ts');
 
   test('hook：前面へ戻った時を門へ渡し、後半は中を描いた後。useSyncExternalStore は静的な出力の口も渡す', () => {
     ok(/AppState\.addEventListener\('change', \(next\) => \{\s*if \(next === 'active'\) gate\.onForeground\(\);/.test(hook));
-    ok(/return \(\) => subscription\.remove\(\);/.test(hook));
+    ok(/return \(\) => \{\s*subscription\.remove\(\);\s*gate\.stop\(\);\s*\};/.test(hook));
     ok(/if \(state\.mounted\) gate\.afterMount\(\);/.test(hook));
     ok(/useSyncExternalStore\(gate\.subscribe, gate\.getState, gate\.getState\)/.test(hook));
   });
@@ -502,6 +694,10 @@ describe('静的な守り', () => {
   test('確認の口と、旅行の削除を始める口は、まだどこからも呼ばない（HD-09・HD-10 で）', () => {
     ok(CODE.size > 200);
     deepEqual(filesWith(/\.deleteTrip\(/), []);
+    // 分割代入（`const { deleteTrip } = tripDeleteFor(db)`）も：削除の実体を手にするファイルには、この名前を書かない
+    const holders = filesWith(/\btripDeleteFor\b|from\s+['"][^'"]*hard-delete\/trip-delete(\.native)?['"]/);
+    ok(holders.includes('src/hooks/use-hard-delete-resume.ts'));
+    deepEqual(holders.filter((f) => /\bdeleteTrip\b/.test(CODE.get(f))), []);
     // 流れを手にするのは結線の hook だけ（下）。その先（門の決め・部品）にも確認の口は無い
     for (const file of ['src/hooks/use-hard-delete-resume.ts', 'src/lib/hard-delete/gate-core.ts', 'src/components/hard-delete-gate.tsx']) {
       ok(!/\b(confirm|precheck|deleteTrip)\b/.test(CODE.get(file)), file);
@@ -514,21 +710,35 @@ describe('静的な守り', () => {
   });
 });
 
+/** オブジェクトの項目として書かれた名前（型の宣言・コメント・文字列は数えない） */
+function wiredNames(source) {
+  const file = ts.createSourceFile('wiring.ts', source, ts.ScriptTarget.Latest, true);
+  const names = new Set();
+  const visit = (node) => {
+    if (ts.isObjectLiteralExpression(node)) for (const p of node.properties) if (p.name) names.add(p.name.getText(file));
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return names;
+}
+
 /**
  * 通知・ウィジェット・Watch の見張り：門は `notAttached` を知らせない（この版に無いので）。入れた時に、消す口も知らせも無いままにしない。
  * `sources`：`pkg`（package.json）・`config`（app.json・app.config.js の文）・`natives`（modules・targets の下の名前と設定の文）・
- * `wiring`（Pro+ の engine に口を渡すファイル）・`gate`（`gate-core.ts`）
+ * `wiring`（Pro+ の engine に口を渡すファイルの文の配列）・`gate`（`gate-core.ts`）・`swift`（repo の `.swift` の文）
+ * 残る抜け道：名前に notif・messaging・onesignal の無い通知の部品、口の名前の項目を engine の hooks でない所に書いた時
  */
-function unwiredPorts({ pkg, config, natives, wiring, gate }) {
+function unwiredPorts({ pkg, config, natives, wiring, gate, swift = [] }) {
   const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies });
   const target = [...deps, config, ...natives].join('\n');
   const needed = [
-    ...(deps.includes('expo-notifications') ? ['cancelNotifications', 'cancelAllNotifications'] : []),
-    ...(/widget/i.test(target) ? ['replaceProjection'] : []),
-    ...(/watch(?!er|man|ing)/i.test(target) ? ['clearWatchData'] : []),
+    ...(deps.some((d) => /notif(ee|ication)|onesignal|messaging/i.test(d)) ? ['cancelNotifications', 'cancelAllNotifications'] : []),
+    ...(/widget/i.test(target) || swift.some((code) => /^\s*(@\w+\s+)?import\s+WidgetKit\b/m.test(code)) ? ['replaceProjection'] : []),
+    ...(/watch(?!er|man|ing)/i.test(target) || swift.some((code) => /^\s*(@\w+\s+)?import\s+WatchConnectivity\b/m.test(code)) ? ['clearWatchData'] : []),
   ];
   if (/hardDelete\.all\.gate\.notAttached/.test(gate) && /view\.notAttached/.test(gate)) return [];
-  return needed.filter((port) => !new RegExp(`\\b${port}\\b`).test(wiring));
+  const wired = new Set(wiring.flatMap((code) => [...wiredNames(code)]));
+  return needed.filter((port) => !wired.has(port));
 }
 
 describe('通知・ウィジェット・Watch を入れた時の見張り', () => {
@@ -539,7 +749,13 @@ describe('通知・ウィジェット・Watch を入れた時の見張り', () =
     if (e.isDirectory()) return [name, ...walk(path)];
     return /\.(json|podspec|rb|js)$/.test(e.name) ? [name, readFileSync(path, 'utf8')] : [name];
   });
-  const none = { pkg: { dependencies: { expo: '1' }, scripts: { dev: 'node --watch' } }, config: '{"plugins":["expo-router"]}', natives: ['modules/translation'], wiring: '', gate: '' };
+  const swiftIn = (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []).flatMap((e) => {
+    if (e.name === 'node_modules') return [];
+    const path = join(dir, e.name);
+    if (e.isDirectory()) return swiftIn(path);
+    return e.name.endsWith('.swift') ? [readFileSync(path, 'utf8')] : [];
+  });
+  const none = { pkg: { dependencies: { expo: '1' }, scripts: { dev: 'node --watch' } }, config: '{"plugins":["expo-router"]}', natives: ['modules/translation'], wiring: [], gate: '' };
 
   test('今のコード：消す口の無いまま、通知・ウィジェット・Watch が入っていない', () => {
     const engine = read('src/lib/proplus/proplus-engine-core.ts');
@@ -549,10 +765,12 @@ describe('通知・ウィジェット・Watch を入れた時の見張り', () =
       pkg: JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')),
       config: ['app.json', 'app.config.js'].map((f) => readFileSync(join(ROOT, f), 'utf8')).join('\n'),
       natives: [...walk(join(ROOT, 'modules')), ...walk(join(ROOT, 'targets'))],
-      wiring: ['src/stores/proplus-store.ts', 'src/lib/proplus/proplus-storage.ts', 'src/lib/proplus/proplus-storage.web.ts'].map(read).join('\n'),
+      wiring: ['src/stores/proplus-store.ts', 'src/lib/proplus/proplus-storage.ts', 'src/lib/proplus/proplus-storage.web.ts'].map(read),
+      swift: ['modules', 'targets', 'plugins', 'ios'].flatMap((d) => swiftIn(join(ROOT, d))),
       gate: read('src/lib/hard-delete/gate-core.ts'),
     };
     ok(sources.natives.length > 4);
+    ok(sources.swift.length > 5);
     deepEqual(unwiredPorts(sources), [], 'する事：`src/stores/proplus-store.ts` の createProPlusEngine の hooks に、この口（全データ・Pro+ の削除が呼ぶ消す処理）をつなぐ。'
       + 'つなげない版を出すなら、門の完了の画面の知らせ（`gate-core.ts` の view.notAttached と `hardDelete.all.gate.notAttached`・13 言語・設計書 §13）を戻す');
   });
@@ -561,8 +779,16 @@ describe('通知・ウィジェット・Watch を入れた時の見張り', () =
     deepEqual(unwiredPorts(none), []);
     const dep = (name) => ({ ...none, pkg: { dependencies: { [name]: '1' } } });
     deepEqual(unwiredPorts(dep('expo-notifications')), ['cancelNotifications', 'cancelAllNotifications']);
-    deepEqual(unwiredPorts({ ...dep('expo-notifications'), wiring: 'hooks: { cancelNotifications }' }), ['cancelAllNotifications']);
-    deepEqual(unwiredPorts({ ...dep('expo-notifications'), wiring: 'hooks: { cancelNotifications, cancelAllNotifications }' }), []);
+    deepEqual(unwiredPorts({ ...dep('expo-notifications'), wiring: ['create({ hooks: { cancelNotifications } })'] }), ['cancelAllNotifications']);
+    deepEqual(unwiredPorts({ ...dep('expo-notifications'), wiring: ['create({ hooks: { cancelNotifications, async cancelAllNotifications() {} } })'] }), []);
+    const typesOnly = 'type Hooks = { cancelNotifications(): void; cancelAllNotifications: () => void }; const s = "cancelNotifications"; // cancelAllNotifications';
+    deepEqual(unwiredPorts({ ...dep('expo-notifications'), wiring: [typesOnly] }), ['cancelNotifications', 'cancelAllNotifications']);
+    for (const name of ['@notifee/react-native', 'react-native-push-notification', 'react-native-onesignal', '@react-native-firebase/messaging']) {
+      deepEqual(unwiredPorts(dep(name)), ['cancelNotifications', 'cancelAllNotifications'], name);
+    }
+    deepEqual(unwiredPorts({ ...none, swift: ['import SwiftUI\nimport WidgetKit\n'] }), ['replaceProjection']);
+    deepEqual(unwiredPorts({ ...none, swift: ['@preconcurrency import WatchConnectivity'] }), ['clearWatchData']);
+    deepEqual(unwiredPorts({ ...none, swift: ['// import WidgetKit はしない\nimport Vision'] }), []);
     deepEqual(unwiredPorts(dep('expo-widgets')), ['replaceProjection']);
     deepEqual(unwiredPorts(dep('react-native-watch-connectivity')), ['clearWatchData']);
     deepEqual(unwiredPorts({ ...none, config: '{"plugins":["./plugins/with-home-widget"]}' }), ['replaceProjection']);

@@ -1769,7 +1769,8 @@ export const ko: Record<MessageKey, DictValue> = {
   'apple.editInApp': 'iPhone 앱에서 편집',
   // --- hardDelete.all.gate / hardDelete.failed (HD-07) ---
   'hardDelete.all.gate.checking': '확인하고 있습니다.',
-  'hardDelete.all.gate.running': '데이터를 삭제하고 있습니다. 앱을 닫지 마세요.',
+  'hardDelete.all.gate.running': '데이터를 삭제하고 있습니다.',
+  'hardDelete.all.gate.keepOpen': '앱을 닫지 마세요.',
   'hardDelete.all.gate.slow': '시간이 걸리고 있습니다. 끝나지 않으면 앱을 종료한 뒤 다시 열어 주세요.',
   'hardDelete.all.gate.stopping': '삭제를 취소하고 있습니다.',
   'hardDelete.all.gate.failedBefore': '삭제를 시작하지 못했습니다. 아직 아무 데이터도 삭제되지 않았습니다.',

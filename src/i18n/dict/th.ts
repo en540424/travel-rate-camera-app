@@ -1769,7 +1769,8 @@ export const th: Record<MessageKey, DictValue> = {
   'apple.editInApp': 'แก้ไขในแอป iPhone',
   // --- hardDelete.all.gate / hardDelete.failed (HD-07) ---
   'hardDelete.all.gate.checking': 'กำลังตรวจสอบ',
-  'hardDelete.all.gate.running': 'กำลังลบข้อมูล โปรดอย่าปิดแอป',
+  'hardDelete.all.gate.running': 'กำลังลบข้อมูล',
+  'hardDelete.all.gate.keepOpen': 'โปรดอย่าปิดแอป',
   'hardDelete.all.gate.slow': 'ใช้เวลานานกว่าปกติ หากยังไม่เสร็จ โปรดปิดแอปแล้วเปิดใหม่',
   'hardDelete.all.gate.stopping': 'กำลังยกเลิกการลบ',
   'hardDelete.all.gate.failedBefore': 'เริ่มลบไม่ได้ ข้อมูลยังไม่ถูกลบ',

@@ -1,10 +1,11 @@
 /**
  * 起動の門の部品と画面（HD-07。設計書 §3-6〜§3-11）。Stack の外側に置き、開くまで中（`children`）を描かない。**一度描いた中は外さない**。
- * 印が無い普通の起動では何も描かず（スプラッシュが出たまま）、そのまま中を描く。
+ * 印が無い普通の起動では何も描かず、そのまま中を描く。スプラッシュは最初の commit で消えている（expo-router の `ExpoRoot` の中身自体が
+ * navigator。DB の準備より前）ので、その間は空の画面。開くまで 1 秒を超えたら、回る印と「確認しています。」を出す（`GATE_NOTICE_MS`）。
  * `Modal` は使わず、画面の代わりに描く。ボタンは折り返して全部を読めるようにし、スクロールで必ず届く（大きい文字・小さい画面）。
  */
 import { SplashScreen } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { AccessibilityInfo, ActivityIndicator, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -15,15 +16,12 @@ import { button, color, spacing, typography } from '@/theme/tokens';
 
 export function HardDeleteGate({ children }: { children: ReactNode }) {
   const t = useT();
-  const { view, lastAction, mounted, press } = useHardDeleteResume();
-  const screen = mounted ? null : gateScreen(view, lastAction);
+  const { view, lastAction, mounted, notice, press } = useHardDeleteResume();
+  const screen = mounted ? null : gateScreen(view, lastAction, notice);
   const message = screen ? screen.texts.map((text) => t(text.key, { count: text.count ?? 0 })).join('\n') : '';
   const blocking = screen !== null;
-  /** 門の画面を出したことがある（スプラッシュはもう消えている） */
-  const [shown, setShown] = useState(false);
-  if (blocking && !shown) setShown(true);
 
-  // ルーターがスプラッシュを消すのは Stack を描いた後なので、門の画面を出す時は自分で消す
+  // 念のため：スプラッシュが残っていても、門の画面が隠れないように（普通はルーターが最初の commit で消している）
   useEffect(() => {
     if (blocking) void SplashScreen.hideAsync();
   }, [blocking]);
@@ -33,23 +31,23 @@ export function HardDeleteGate({ children }: { children: ReactNode }) {
   }, [message]);
   // Android の戻るで抜けさせない
   useEffect(() => {
-    if (!shown || mounted || Platform.OS !== 'android') return undefined;
+    if (!blocking || Platform.OS !== 'android') return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => true);
     return () => subscription.remove();
-  }, [shown, mounted]);
+  }, [blocking]);
 
   if (mounted) return <>{children}</>;
-  if (!screen && !shown) return null;
+  if (!screen) return null;
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content}>
-        {(!screen || screen.busy) && <ActivityIndicator size="large" color={color.primary} />}
-        {screen?.texts.map((text, i) => (
+        {screen.busy && <ActivityIndicator size="large" color={color.primary} />}
+        {screen.texts.map((text, i) => (
           <Text key={text.key} style={i === 0 ? styles.lead : styles.body}>
             {t(text.key, { count: text.count ?? 0 })}
           </Text>
         ))}
-        {screen?.buttons.map((b) => (
+        {screen.buttons.map((b) => (
           <GateButton key={b.action} title={t(b.labelKey)} tone={b.tone} onPress={() => press(b.action)} />
         ))}
       </ScrollView>

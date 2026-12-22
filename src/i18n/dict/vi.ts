@@ -1771,7 +1771,8 @@ export const vi: Record<MessageKey, DictValue> = {
   'apple.editInApp': 'Chỉnh sửa trong ứng dụng iPhone',
   // --- hardDelete.all.gate / hardDelete.failed (HD-07) ---
   'hardDelete.all.gate.checking': 'Đang kiểm tra.',
-  'hardDelete.all.gate.running': 'Đang xóa dữ liệu. Vui lòng không đóng ứng dụng.',
+  'hardDelete.all.gate.running': 'Đang xóa dữ liệu.',
+  'hardDelete.all.gate.keepOpen': 'Vui lòng không đóng ứng dụng.',
   'hardDelete.all.gate.slow': 'Đang mất nhiều thời gian. Nếu không hoàn tất, hãy thoát ứng dụng rồi mở lại.',
   'hardDelete.all.gate.stopping': 'Đang hủy việc xóa.',
   'hardDelete.all.gate.failedBefore': 'Chưa thể bắt đầu xóa. Chưa có dữ liệu nào bị xóa.',

@@ -317,7 +317,7 @@ export async function launch(dev, { ctl = makeController(), hooks = {}, engineHo
     const v = flow.view();
     if (v.kind === 'failed' && v.cannotStop && v.reopen) badViews.push(v);
   });
-  return { flow, ctl, engine, db };
+  return { flow, ctl, engine, db, allDeleteFor };
 }
 
 /**

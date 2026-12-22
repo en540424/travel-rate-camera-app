@@ -1,7 +1,8 @@
 /**
  * PX-08 の実体（iOS・Android）：流れ（`all-delete-flow-core.ts`）に DB・kv・ファイル・Pro+・為替の消す口を結ぶだけ。Web は `all-delete.ts`。
  * 呼んでよいのは、確認の後の画面（`precheck`・`confirm`。HD-10）と起動の門（`start`・`choose`・`onForeground`。HD-07）だけ。今の呼び手は起動の門（`use-hard-delete-resume.ts`）だけで、確認の口はまだ呼ばない。
- * **アプリで 1 つ**（`allDeleteFor` は同じ db には同じ物を返す。画面の確認と門が、取り消しのやり直しを共有するため）。
+ * **JS が生きている間 1 つ**（画面の確認と門が、取り消しのやり直しを共有する。Android の Activity の作り直しで DB の接続が替わっても、
+ * 「やめる」を押した記憶と取り消しのやり直しを失わず、流れを 2 本並べない。DB の口は、呼んだ時の最後の接続を使う）。
  * 消すファイル・キーの一覧は登録簿（`storage-registry-core.ts`）から作る。
  */
 import { reloadAppAsync } from 'expo';
@@ -49,7 +50,7 @@ const kvItem = (key: string): AllDeleteItem => ({
 const kvNames = (deletedBy: 'gate' | 'px06'): string[] =>
   STORAGE_REGISTRY.filter((e) => e.store === 'kv' && e.deletedBy === deletedBy && !e.fxKey).map((e) => e.name);
 
-function ports(db: SQLiteDatabase): AllDeletePorts {
+function ports(db: () => SQLiteDatabase): AllDeletePorts {
   const documentDirectory = FileSystem.documentDirectory ?? '';
   const requireDocs = (): string => {
     if (!documentDirectory) throw new Error('documentDirectory unavailable');
@@ -85,11 +86,14 @@ function ports(db: SQLiteDatabase): AllDeletePorts {
       return () => clearTimeout(id);
     },
     db: {
-      ceiling: (waitMs) => readIdCeiling(db, { waitMs }),
-      deleteAll: (ceiling, waitMs) => deleteAllDbData(db, ceiling, { waitMs }),
-      allEmpty: (waitMs) => checkAllTablesEmpty(db, { waitMs }),
-      keptNewer: (ceiling, waitMs) => checkKeptNewer(db, ceiling, { waitMs }),
-      imageUris: () => readOutside(db, () => getImageUris(db, null)),
+      ceiling: (waitMs) => readIdCeiling(db(), { waitMs }),
+      deleteAll: (ceiling, waitMs) => deleteAllDbData(db(), ceiling, { waitMs }),
+      allEmpty: (waitMs) => checkAllTablesEmpty(db(), { waitMs }),
+      keptNewer: (ceiling, waitMs) => checkKeptNewer(db(), ceiling, { waitMs }),
+      imageUris: () => {
+        const current = db();
+        return readOutside(current, () => getImageUris(current, null));
+      },
     },
     proPlus: {
       scan: () => scanForNewerVersionFile(proPlusPlatform.io, proPlusPlatform.layout),
@@ -130,13 +134,12 @@ function ports(db: SQLiteDatabase): AllDeletePorts {
   };
 }
 
-const instances = new WeakMap<SQLiteDatabase, ReturnType<typeof createAllDelete>>();
+let instance: ReturnType<typeof createAllDelete> | null = null;
+/** 最後に渡された接続。前の接続は `SQLiteProvider` が閉じる */
+let latest: SQLiteDatabase;
 
 export function allDeleteFor(db: SQLiteDatabase) {
-  let instance = instances.get(db);
-  if (!instance) {
-    instance = createAllDelete(ports(db));
-    instances.set(db, instance);
-  }
+  latest = db;
+  instance ??= createAllDelete(ports(() => latest));
   return instance;
 }

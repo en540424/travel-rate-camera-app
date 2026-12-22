@@ -32,7 +32,10 @@ export function useHardDeleteResume() {
     const subscription = AppState.addEventListener('change', (next) => {
       if (next === 'active') gate.onForeground();
     });
-    return () => subscription.remove();
+    return () => {
+      subscription.remove();
+      gate.stop();
+    };
   }, [gate]);
   // 中の部品の effect（`ProPlusBoot` の読み込み）の後に走る：続きの後半は読み込みの後（§3-11 の 5 → 6）
   useEffect(() => {
