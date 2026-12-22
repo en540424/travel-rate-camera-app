@@ -20,10 +20,11 @@ import { usePurchasesStore } from '@/stores/purchases-store';
 
 import { shouldReexchangeAfterDenied, shouldRefreshAfter } from './ai-auth-core';
 import { AI_CONSENT_VERSION } from './ai-consent';
+import { CONVERSATION_SPEAKING_MESSAGE, CONVERSATION_STOP_MESSAGE, conversationHello, conversationUrlFor, createConversationGate, utteranceMessage } from './ai-conversation-protocol';
 import { AI_ITINERARY_CONSENT_VERSION } from './ai-itinerary-consent';
 import { aiGuardAnyPair } from './ai-language-core';
 import { forgetGatewayToken, getGatewayToken, reexchangeAfterDenied } from './ai-auth-client';
-import type { AiGateway, AiServices, ItineraryExtractResult, TextTranslateResult, VoiceConnection } from './ai-gateway-types';
+import type { AiGateway, AiServices, ConversationConnection, ItineraryExtractResult, TextTranslateResult, VoiceConnection } from './ai-gateway-types';
 import { createMockGateway } from './ai-gateway-mock';
 import { closeEvent, helloMessage, parseServerMessage, STOP_MESSAGE, voiceUrlFor } from './voice-protocol-core';
 
@@ -33,6 +34,8 @@ const ITINERARY_TIMEOUT_MS = 35_000;
 // session を受ける前に閉じた接続が続いた回数。upgrade の 401（トークンの期限・失効）と通信の断は端末から区別できないので、
 // 2回続いた時だけトークンを捨てる（1回の通信の断でトークンの交換を挟み、圏外で再開が尽きないように。2026-11-26 検収）
 let sessionlessCloses = 0;
+// 会話の口の同じ数え（音声の口の数えとは混ぜない）
+let sessionlessConversationCloses = 0;
 
 function appUserId(): string | null {
   return usePurchasesStore.getState().customerInfo?.originalAppUserId ?? null;
@@ -238,6 +241,76 @@ function createHttpGateway(base: string): AiGateway {
       };
       return conn;
     },
+    async openConversation(opts, h) {
+      const id = appUserId();
+      if (!id) return { error: 'not_entitled' };
+      const url = conversationUrlFor(base, { allowInsecure: __DEV__ });
+      if (!url) return { error: 'unknown' };
+      const tok = await getGatewayToken(base, id);
+      if (!tok.ok) return { error: tok.code };
+      const gate = createConversationGate();
+      let ws: WebSocket;
+      try {
+        ws = new (WebSocket as unknown as new (u: string, p: string[] | undefined, o: { headers: Record<string, string> }) => WebSocket)(
+          url, undefined, { headers: { authorization: `Bearer ${tok.token}`, 'x-app-user-id': id, 'x-ai-consent-version': String(AI_CONSENT_VERSION) } },
+        );
+      } catch {
+        return { error: 'offline' };
+      }
+      let closedByUs = false;
+      const send = (text: string): boolean => {
+        if (closedByUs || gate.finished || ws.readyState !== WebSocket.OPEN) return false;
+        try {
+          ws.send(text);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      ws.onopen = () => {
+        send(conversationHello(opts.resume));
+      };
+      ws.onmessage = (ev: MessageEvent) => {
+        if (closedByUs) return;
+        const m = gate.accept(ev.data);
+        if (!m) return;
+        if (m.type === 'session') sessionlessConversationCloses = 0;
+        h.onMessage(m);
+      };
+      ws.onerror = () => {
+        // onclose が続く
+      };
+      ws.onclose = () => {
+        // upgrade で断られた（451・401・403・503）か通信の断かは端末から区別できない。トークンの扱いは音声の口と同じ
+        if (!gate.hasSession && !gate.finished && !closedByUs) {
+          sessionlessConversationCloses += 1;
+          if (!opts.resume || sessionlessConversationCloses >= 2) forgetGatewayToken();
+        }
+        if (!closedByUs && !gate.finished) h.onClosed();
+      };
+      const conn: ConversationConnection = {
+        sendUtterance: (u) => {
+          const text = utteranceMessage(u);
+          if (text === null || closedByUs || ws.readyState !== WebSocket.OPEN || !gate.registerSend(u.id)) return false;
+          return send(text);
+        },
+        sendSpeaking: () => {
+          if (gate.hasSession) send(CONVERSATION_SPEAKING_MESSAGE);
+        },
+        stop: () => {
+          send(CONVERSATION_STOP_MESSAGE);
+        },
+        close: () => {
+          closedByUs = true;
+          try {
+            ws.close(1000);
+          } catch {
+            // 既に閉じている
+          }
+        },
+      };
+      return conn;
+    },
   };
 }
 
@@ -247,6 +320,7 @@ const unconfigured: AiGateway = {
   async extractItinerary() { return { ok: false, code: 'unconfigured' }; },
   async getQuota() { return { ok: false, code: 'unconfigured' }; },
   async openVoice() { return { error: 'unconfigured' }; },
+  async openConversation() { return { error: 'unconfigured' }; },
 };
 
 let cached: AiGateway | null = null;

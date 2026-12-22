@@ -9,8 +9,9 @@
  * 旅程の取り込みの予定は、時刻が書いてある行を「[mock] 」付きで写すだけで、読み取りではない。回数は文章翻訳と同じ枠から 2 回分を使い、
  * 処理済みのキーには本物の中継と同じく結果を返し直さず `already_processed` を返す。
  */
+import { createConversationGate, utteranceMessage, type ConversationServerMessage } from './ai-conversation-protocol';
 import { countChars, isAiRelayPair, isSupportedPartnerLang, ITINERARY_TEXT_UNITS, languagePair, textRequestIssues, toTranslationErrorCode, type AiQuota } from './ai-translation-core';
-import type { AiGateway, ItineraryExtractRequest, TextTranslateResult, VoiceConnection, VoiceHandlers, VoiceOpenOptions } from './ai-gateway-types';
+import type { AiGateway, ConversationConnection, ConversationHandlers, ItineraryExtractRequest, TextTranslateResult, VoiceConnection, VoiceHandlers, VoiceOpenOptions } from './ai-gateway-types';
 
 export type MockOptions = {
   textLimit?: number;
@@ -21,6 +22,8 @@ export type MockOptions = {
   /** 音声の模擬の時計（テストで差し替える） */
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (h: unknown) => void;
+  /** 会話の模擬が答えを届ける順送り（テストで差し替える） */
+  defer?: (fn: () => void) => void;
 };
 
 /** 時刻が書いてある行だけを予定にする。日付は行にある「月/日」だけ（読めなければ 0＝画面で入れる） */
@@ -49,6 +52,9 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
   const extracted = new Set<string>();
   const setTimer = opts.setTimer ?? ((fn: () => void, ms: number) => setInterval(fn, ms));
   const clearTimer = opts.clearTimer ?? ((h: unknown) => clearInterval(h as ReturnType<typeof setInterval>));
+
+  const defer = opts.defer ?? ((fn: () => void) => { setTimeout(fn, 0); });
+  let conversations = 0;
 
   const quota = (): Partial<AiQuota> => ({
     textRemaining: Math.max(0, textLimit - state.textUsed), textLimit,
@@ -121,6 +127,44 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
       };
       // 模擬：上りの音声は数えず捨てる（訳の音声は返さない。再生の経路の確認は実機の中継で行う）
       return { sendAudio: () => {}, isOpen: () => open, stop: () => finish('stopped'), close: () => { open = false; clearTimer(timer); } };
+    },
+    // 会話の模擬：中継と同じ順（session → quota、発話ごとに translation か utterance_error）。訳は入力の写しで、翻訳ではない。
+    // 利用の時間は、受け付けた発話ごとに 5 秒だけ引く（中継の時計の代わり）
+    async openConversation(_o: { resume: unknown }, h: ConversationHandlers): Promise<ConversationConnection> {
+      const gate = createConversationGate();
+      let open = true;
+      const remaining = () => Math.max(0, voiceLimitMs - state.voiceUsedMs);
+      const deliver = (m: ConversationServerMessage) => defer(() => {
+        if (!open) return;
+        const accepted = gate.accept(JSON.stringify(m));
+        if (accepted) h.onMessage(accepted);
+      });
+      const sendQuota = () => deliver({ type: 'quota', remaining_user_ms: remaining(), session_remaining_ms: 5 * 60_000 });
+      if (remaining() <= 0) deliver({ type: 'error', code: 'quota_exceeded' });
+      else {
+        conversations += 1;
+        deliver({ type: 'session', session_id: `mock-conv-${conversations}`, resume_token: '0123456789abcdef', provisional: false });
+        sendQuota();
+      }
+      return {
+        sendUtterance: (u) => {
+          if (!open || utteranceMessage(u) === null || !gate.registerSend(u.id)) return false;
+          const injected = opts.failNext?.();
+          if (injected) deliver({ type: 'utterance_error', id: u.id, code: injected });
+          else {
+            state.voiceUsedMs += 5_000;
+            deliver({ type: 'translation', id: u.id, text: `[mock:${u.target}] ${u.text}` });
+            sendQuota();
+          }
+          return true;
+        },
+        sendSpeaking: () => {},
+        stop: () => {
+          deliver({ type: 'draining' });
+          deliver({ type: 'closed', reason: 'normal' });
+        },
+        close: () => { open = false; },
+      };
     },
   };
 }
