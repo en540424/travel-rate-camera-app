@@ -952,7 +952,9 @@ const MUTANTS = [
   { id: 'U3S-58 「搭乗前」を分野の語に分ける', file: SEARCHT2, find: '(?:出発|搭乗|チェックイン)前', replace: '(?:出発|チェックイン)前', tests: [SEARCHU] },
   { id: 'U3S-59 種類だけの予定を後ろに置かない', file: SCOREC, find: 'if (weak !== -1) groups.push(...groups.splice(weak, 1));', replace: '', tests: [SEARCHU] },
   { id: 'U3S-60 広い語でも後ろに置く', file: SEARCHC, find: 'parsed.wideKinds.length === 0 && ', replace: '', tests: [SEARCHU] },
-  { id: 'U3S-61 語で当たる予定があっても後ろに置く', file: SEARCHC, find: 'hits.every((h) => h.rank === KIND_RANK)', replace: 'hits.some((h) => h.rank === KIND_RANK)', tests: [SEARCHU] },
+  { id: 'U3S-61 語で当たる予定があっても後ろに置く', file: SEARCHC, find: 'hits.every((h) => h.rank === KIND_RANK && !h.whole)', replace: 'hits.some((h) => h.rank === KIND_RANK && !h.whole)', tests: [SEARCHU] },
+  { id: 'U3S-62 時を聞いている時も後ろに置く', file: SEARCHC, find: 'event && !asksWhen && ', replace: 'event && ', tests: [SEARCHU] },
+  { id: 'U3S-63 名指しの予定があっても後ろに置く', file: SEARCHC, find: 'h.rank === KIND_RANK && !h.whole)', replace: 'h.rank === KIND_RANK)', tests: [SEARCHU] },
 ];
 
 const args = process.argv.slice(2);

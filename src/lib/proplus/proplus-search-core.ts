@@ -96,7 +96,9 @@ function pick<T extends { id: string; updatedAt: string; deletedAt: string | nul
     || (a.row.updatedAt < b.row.updatedAt ? 1 : a.row.updatedAt > b.row.updatedAt ? -1 : a.row.id.localeCompare(b.row.id)));
   const items = hits.slice(0, PROPLUS_LIMITS.searchPerKindMax).map((h) => h.row);
   const group: SearchGroup<T> = { items: toKnown ? items.map(toKnown) : items, total: hits.length };
-  if (event && parsed.wideKinds.length === 0 && hits.length > 0 && hits.every((h) => h.rank === KIND_RANK)) group.kindOnly = true;
+  // 時・日を聞いている時と、分野でない語が全部ある予定がある時は、予定が答えなので後ろへ回さない
+  const asksWhen = parsed.questions.some((x) => x.kind === 'time' || x.kind === 'date');
+  if (event && !asksWhen && parsed.wideKinds.length === 0 && hits.length > 0 && hits.every((h) => h.rank === KIND_RANK && !h.whole)) group.kindOnly = true;
   return group;
 }
 

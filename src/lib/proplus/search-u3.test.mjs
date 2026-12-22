@@ -752,9 +752,9 @@ test('パリのホテル（ja・en・de・fr・es）：これからの予定に�
 
 test('名指しの行を上に：場所・メモ・持ち物でも同じ', () => {
   const s = stateOf({
-    places: [place('other', 'ホテル', { updatedAt: '2026-12-02T00:00:00.000Z' }), place('rome', 'ローマ ホテル')],
-    notes: [note('other', 'ホテル', { updatedAt: '2026-12-02T00:00:00.000Z' }), note('rome', 'ローマ ホテル')],
-    listItems: [item('other', 'ホテル', { updatedAt: '2026-12-02T00:00:00.000Z' }), item('rome', 'ローマ ホテル')],
+    places: [place('other', 'ホテル', { updatedAt: '2026-12-02T00:00:00.000Z' }), place('rome', 'ローマ 旅館')],
+    notes: [note('other', 'ホテル', { updatedAt: '2026-12-02T00:00:00.000Z' }), note('rome', 'ローマ 旅館')],
+    listItems: [item('other', 'ホテル', { updatedAt: '2026-12-02T00:00:00.000Z' }), item('rome', 'ローマ 旅館')],
   });
   const r = search(s, 'ローマのホテル', 'ja');
   for (const g of [r.places, r.notes, r.listItems]) assert.deepEqual(ids(g), ['rome', 'other']);
@@ -771,6 +771,13 @@ test('チケットは、ほかの分野の語があれば種類に使わない�
   }
   const p = T.parseSearchTerms('搭乗前にやること', 'ja');
   assert.deepEqual([p.terms.find((t) => t.text === '搭乗前')?.domain, p.eventKinds], [false, []]);
+});
+
+test('電車何時・リヨン行きの電車：時を聞いている時と、名指しの予定がある時は、予定を後ろへ回さない', () => {
+  const events = [event('tgv', 'TGV リヨン行き', { kind: 'transport' })];
+  const kinds = (q) => view(stateOf({ events, listItems: [item('i', '電車 リヨン行き 何時')] }), q, 'ja').groups.map((g) => g.kind);
+  for (const q of ['電車何時', '電車は何日', 'リヨン行きの電車']) assert.deepEqual(kinds(q), ['events', 'listItems'], q);
+  assert.deepEqual(kinds('電車'), ['listItems', 'events'], '語だけの時は後ろのまま');
 });
 
 test('狭い語の種類だけの予定は、ほかの種類の後ろに置く（隠さない）。語で当たる予定があれば、順は変えない', () => {
