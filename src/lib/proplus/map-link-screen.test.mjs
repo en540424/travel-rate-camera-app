@@ -50,12 +50,12 @@ test('打って消しただけ（空の入力欄）は「消す」ではない',
 
 test('1 つのリンクは登録・「リンクを消す」は null・保存済みが無ければ触っていない状態へ戻る', () => {
   assert.equal(save(withLink(undefined), { linkText: `お店 ${G}` }).state.places[0].mapUrl, G);
-  assert.equal(save(withLink(G), S.pastedLinkPatch({}, APPLE)).state.places[0].mapUrl, APPLE);
+  assert.equal(save(withLink(G), S.pastedLinkPatch({}, APPLE, 0, null)).state.places[0].mapUrl, APPLE);
   assert.equal(save(withLink(G), S.clearedLinkPatch({}, G)).state.places[0].mapUrl, null);
   assert.equal(save(withLink(UNKNOWN), S.clearedLinkPatch({}, UNKNOWN)).state.places[0].mapUrl, null);
   assert.equal(hasKey({ ...S.openPlaceDraft(null, null), ...S.clearedLinkPatch({}, undefined) }), false);
   // 新しい場所の追加でも同じ形
-  const draft = { ...S.openPlaceDraft(null, null), name: '店', ...S.pastedLinkPatch({}, G) };
+  const draft = { ...S.openPlaceDraft(null, null), name: '店', ...S.pastedLinkPatch({}, G, 0, null) };
   const added = O.buildSavePlaceOp({ placeId: null, tripId: 1, draft, linkHistoryId: null })(withLink(undefined), ctx());
   assert.equal(added.ok, true);
   assert.equal(added.value.mapUrl, G);
@@ -70,7 +70,7 @@ test('1 つに決まらない文字は、案内を出して保存を失敗にす
     ['駅前の店', 'proplus.mapLink.none'],
   ];
   for (const [text, issue] of cases) {
-    for (const patch of [{ linkText: text }, S.pastedLinkPatch({}, text), S.blurredLinkPatch({ linkText: text })]) {
+    for (const patch of [{ linkText: text }, S.pastedLinkPatch({}, text, 0, null), S.blurredLinkPatch({ linkText: text })]) {
       assert.equal(S.mapLinkEntry(patch).issue, issue, text);
       const r = save(withLink(G), patch);
       assert.equal(r.ok, false, text);
@@ -79,31 +79,31 @@ test('1 つに決まらない文字は、案内を出して保存を失敗にす
       assert.deepEqual(S.placeLinkView(patch, G), { app: null, openUrl: null, issue: patch.linkChecked ? issue : null, canClear: true });
     }
   }
-  assert.deepEqual(S.pastedLinkPatch({}, '  '), {});
+  assert.deepEqual(S.pastedLinkPatch({}, '  ', 0, null), {});
   // ほかの欄の誤りは、そのまま出す
   const r = save(withLink(G), { name: '', linkText: '駅前' });
   assert.ok(r.errors.includes(ctx().t('proplus.place.error.nameRequired')) && r.errors.includes(ctx().t('proplus.mapLink.none')));
 });
 
 test('「リンクを消す」：入力・未保存の貼り付けがある時はそれだけを捨てる。保存済みを出している時だけ消す指定にする', () => {
-  const untouched = { linkText: '', linkPick: undefined, linkChecked: false };
+  const untouched = { linkText: '', linkPick: undefined, linkChecked: false, linkBurst: null, linkNotice: null };
   for (const draft of [{ linkText: '駅前' }, { linkPick: APPLE }, { linkText: G }, { linkText: '駅前', linkPick: null }]) {
     assert.deepEqual(S.clearedLinkPatch(draft, G), untouched, JSON.stringify(draft));
     assert.equal(save(withLink(G), { ...draft, ...S.clearedLinkPatch(draft, G) }).state.places[0].mapUrl, G);
   }
-  assert.deepEqual(S.clearedLinkPatch({ linkText: '  ' }, G), { linkText: '', linkPick: null, linkChecked: false });
+  assert.deepEqual(S.clearedLinkPatch({ linkText: '  ' }, G), { linkText: '', linkPick: null, linkChecked: false, linkBurst: null, linkNotice: null });
   // 消す指定の後に欄へ打っても、保存済みの名前は戻らない
   assert.equal(S.placeLinkView({ linkPick: null, linkText: '駅' }, G).app, null);
 });
 
 test('貼り付けボタンが項目ごとに何度も呼ばれても、決めたリンクを後の「リンクの無い文」で消さない', () => {
-  const apply = (texts) => texts.reduce((d, text) => ({ ...d, ...S.pastedLinkPatch(d, text) }), {});
+  const apply = (texts) => texts.reduce((d, text) => ({ ...d, ...S.pastedLinkPatch(d, text, 0, null) }), {});
   for (const texts of [[G, '駅前の店'], ['駅前の店', G], [G, G], [G, 'https://example.com/']]) {
     const d = apply(texts);
     assert.deepEqual([d.linkText, d.linkPick], ['', G], JSON.stringify(texts));
   }
   // 手で打っている文がある時は、貼った文で置き換える
-  assert.equal(S.pastedLinkPatch({ linkPick: G, linkText: 'x' }, '駅前').linkText, '駅前');
+  assert.equal(S.pastedLinkPatch({ linkPick: G, linkText: 'x' }, '駅前', 0, null).linkText, '駅前');
 });
 
 test('欄の見え方：種類と開く値は openableMapUrl を通った値だけ・開けない保存済みの値は消せる', () => {
@@ -113,7 +113,37 @@ test('欄の見え方：種類と開く値は openableMapUrl を通った値だ�
   assert.deepEqual(view({}, UNKNOWN), { app: null, openUrl: null, issue: null, canClear: true });
   for (const none of [undefined, null, '']) assert.deepEqual(view({}, none), { app: null, openUrl: null, issue: null, canClear: false });
   assert.deepEqual(view(S.clearedLinkPatch({}, G), G), { app: null, openUrl: null, issue: null, canClear: false });
-  assert.equal(view(S.pastedLinkPatch({}, APPLE), G).app, 'apple');
+  assert.equal(view(S.pastedLinkPatch({}, APPLE, 0, null), G).app, 'apple');
+});
+
+test('場所の編集：後から貼ったリンクの無い文は、今のリンクを残して知らせる。別のリンクに替わった時も知らせる。続けて呼ばれる分は 1 回の押し', () => {
+  const KEPT = 'proplus.mapLink.pasteKept';
+  const REPLACED = 'proplus.mapLink.replaced';
+  const press = (d, text, at, stored = null) => ({ ...d, ...S.pastedLinkPatch(d, text, at, stored) });
+  for (const later of ['駅前の店', 'http://maps.app.goo.gl/x', 'https://example.com/']) {
+    const picked = press(press({}, G, 0), later, 5000);
+    assert.deepEqual([picked.linkPick, picked.linkText, picked.linkNotice], [G, '', KEPT], later);
+    const stored = press({}, later, 0, G);
+    assert.deepEqual([stored.linkPick, stored.linkText ?? '', stored.linkNotice], [undefined, '', KEPT], later);
+    assert.equal(S.placeLinkView(stored, G).openUrl, G);
+  }
+  assert.equal(press({ linkPick: G }, APPLE, 0).linkNotice, REPLACED);
+  assert.equal(press({}, APPLE, 0, G).linkNotice, REPLACED);
+  assert.equal(press({}, G, 0, G).linkNotice, null);
+  assert.equal(press({}, G, 0).linkNotice, null, '初めての貼り付け');
+  // 1 回の押し：文の項目とリンクの項目。どちらの順でも「前のまま」と言わない
+  assert.equal(press(press({ linkPick: G }, '店', 100), APPLE, 200).linkNotice, REPLACED);
+  assert.equal(press(press({ linkPick: G }, APPLE, 100), '店', 200).linkNotice, REPLACED);
+  assert.equal(press(press({}, G, 100), '店', 200).linkNotice, null);
+  assert.equal(press(press({}, G, 100), '店', 1100).linkNotice, KEPT, '1 秒たてば別の押し');
+  // 欄に打ったままのリンクは取り込む
+  const typed = press({ linkText: APPLE }, '店', 0);
+  assert.deepEqual([typed.linkPick, typed.linkText, typed.linkNotice], [APPLE, '', KEPT]);
+  for (const [draft, stored] of [[{ linkText: APPLE }, G], [{ linkText: APPLE, linkPick: G }, null]]) {
+    const d = press(draft, '店', 0, stored);
+    assert.deepEqual([d.linkPick, d.linkNotice], [APPLE, REPLACED]);
+    assert.equal(press(d, '住所', 100, stored).linkNotice, REPLACED);
+  }
 });
 
 const place = (id, o = {}) => ({
@@ -184,7 +214,10 @@ test('画面の結線：クリップボードを読む関数は使わない・ho
   // 欄を離れた時・貼った時は、今の下書きから決めて、書ける時だけ変える
   const edit = code('src/app/proplus/place-edit.tsx');
   assert.ok(edit.includes('onBlur={() => setDraft((d) => applyPlaceDraftPatch(d, blurredLinkPatch(d), controls.fieldsEditable))}'));
-  assert.ok(edit.includes('onPaste={(text) => setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text), controls.fieldsEditable))}'));
+  assert.ok(edit.includes('onPaste={(text) => { const at = receivedAt(); setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text, at, storedLink), controls.fieldsEditable)); }}'));
+  assert.ok(edit.includes('onPaste={(text) => { const at = receivedAt(); setDraft('));
+  assert.ok(edit.includes('{controls.fieldsEditable && draft.linkNotice != null && <ThemedText style={pp.muted}>{t(draft.linkNotice)}</ThemedText>}'));
+  assert.ok(edit.includes('set({ linkText: v, linkChecked: false, linkNotice: null })'));
 });
 
 // ─── 部品と画面を偽の部品で実行する ──────────────────────────────────────────────

@@ -115,6 +115,10 @@ export type PlaceDraft = {
   linkPick?: string | null;
   /** 入力欄の案内を出してよいか（欄を離れた・貼り付けた・保存を押した）。打っている途中は出さない */
   linkChecked?: boolean;
+  /** 貼り付けボタンの直前の 1 回の押し（知らせを項目ごとに出し直さないための記録） */
+  linkBurst?: PasteBurst | null;
+  /** 貼った後の知らせ（前のリンクのまま・リンクを替えた） */
+  linkNotice?: MessageKey | null;
 };
 
 /** 生きている場所（無ければ null） */
@@ -196,23 +200,61 @@ export function mapLinkEntry(draft: Pick<PlaceDraft, 'linkText' | 'linkPick'>): 
   return { value: REJECTED_MAP_LINK, issue };
 }
 
-type LinkFields = Pick<PlaceDraft, 'linkText' | 'linkPick' | 'linkChecked'>;
+type LinkFields = Pick<PlaceDraft, 'linkText' | 'linkPick' | 'linkChecked' | 'linkBurst' | 'linkNotice'>;
 
-/**
- * 貼り付けで受けた文。リンクが 1 つなら決めて入力欄は空にする（URL の文字を出さない）。そうでなければ入力欄へ入れて案内を出す。空は何もしない。
- * 公式の貼り付けボタンは、クリップボードの項目が複数だと項目ごとに呼ぶ：貼って決めたリンクがある時の、リンクの無い文は捨てる（後の項目で消さない）
- */
-export function pastedLinkPatch(draft: LinkFields, text: string): LinkFields {
+/** 貼り付けボタンは、写した物の項目の数だけ続けて呼ぶ。この時間の内の呼び出しは 1 回の押しとして扱う */
+export const PASTE_BURST_MS = 1000;
+
+/** 1 回の押し。`from`：押す前のリンク（無ければ null）。`got`：この押しでリンクの項目があった */
+export type PasteBurst = { at: number; from: string | null; got: boolean };
+
+export function nextPasteBurst(prev: PasteBurst | null | undefined, at: number, current: string | null, gotLink: boolean): PasteBurst {
+  const same = prev != null && at >= prev.at && at - prev.at < PASTE_BURST_MS ? prev : null;
+  return { at, from: same ? same.from : current, got: (same?.got ?? false) || gotLink };
+}
+
+/** 押した後の知らせ。前のリンクが無ければ出さない */
+export function pasteNotice(burst: PasteBurst, now: string | null): 'proplus.mapLink.pasteKept' | 'proplus.mapLink.replaced' | null {
+  if (burst.from === null) return null;
+  if (!burst.got) return 'proplus.mapLink.pasteKept';
+  return now === burst.from ? null : 'proplus.mapLink.replaced';
+}
+
+/** 受けた文の取り込み。リンクが 1 つなら決めて入力欄は空にする（URL の文字を出さない）。そうでなければ入力欄へ入れて案内を出す。空は何もしない */
+function takeLinkPatch(text: string): LinkFields {
   if (text.trim() === '') return {};
   const links = findMapLinks(text);
   if (links.length === 1) return { linkText: '', linkPick: links[0].url, linkChecked: true };
-  if (links.length === 0 && typeof draft.linkPick === 'string' && (draft.linkText ?? '').trim() === '') return {};
   return { linkText: text, linkChecked: true };
+}
+
+/**
+ * 公式の貼り付けボタンで受けた文。`at`：受けた時刻・`storedUrl`：保存済みのリンク。
+ * リンクの無い文は、今のリンクがあれば残して知らせる（黙って捨てない）。欄に打ったままのリンクがあれば取り込む。
+ * 別のリンクに替わった時も知らせる。ボタンが項目ごとに続けて呼ぶ分は 1 回の押しとして扱う
+ */
+export function pastedLinkPatch(draft: LinkFields, text: string, at: number, storedUrl: string | null | undefined): LinkFields {
+  if (text.trim() === '') return {};
+  const links = findMapLinks(text);
+  const box = (draft.linkText ?? '').trim();
+  const typed = findMapLinks(box);
+  const takeTyped = links.length === 0 && typed.length === 1;
+  // 押す前のリンクがあればそれと比べる（打ったリンクを取り込んで替わった時は「替えた」）
+  const before = draft.linkPick === undefined ? storedUrl || null : draft.linkPick;
+  const current = before ?? (takeTyped ? typed[0].url : null);
+  const typedReplaced = takeTyped && before !== null && typed[0].url !== before;
+  const patch: LinkFields = takeTyped ? { linkText: '', linkPick: typed[0].url, linkChecked: true }
+    : links.length === 0 && current !== null && box === '' ? {}
+    : takeLinkPatch(text);
+  const linkBurst = nextPasteBurst(draft.linkBurst, at, current, links.length > 0 || typedReplaced);
+  // 複数のリンクは入力欄に出て案内が付くので、知らせは足さない
+  const linkNotice = links.length > 1 || (links.length === 0 && patch.linkText !== undefined && !takeTyped) ? null : pasteNotice(linkBurst, patch.linkPick ?? current);
+  return { ...patch, linkBurst, linkNotice };
 }
 
 /** 入力欄を離れた時：1 つのリンクは取り込み、そうでなければ案内を出す */
 export function blurredLinkPatch(draft: LinkFields): LinkFields {
-  return { ...pastedLinkPatch(draft, draft.linkText ?? ''), linkChecked: true };
+  return { ...takeLinkPatch(draft.linkText ?? ''), linkChecked: true };
 }
 
 /**
@@ -221,7 +263,7 @@ export function blurredLinkPatch(draft: LinkFields): LinkFields {
  */
 export function clearedLinkPatch(draft: LinkFields, storedUrl: string | null | undefined): LinkFields {
   const pending = (draft.linkText ?? '').trim() !== '' || typeof draft.linkPick === 'string';
-  return { linkText: '', linkPick: !pending && storedUrl ? null : undefined, linkChecked: false };
+  return { linkText: '', linkPick: !pending && storedUrl ? null : undefined, linkChecked: false, linkBurst: null, linkNotice: null };
 }
 
 /**

@@ -11,6 +11,8 @@ import {
 } from './import-core';
 import { findMapLinks, hasHttpMapLink, openableMapUrl, type MapLink } from './map-link-core';
 import type { Place } from './places-core';
+import { nextPasteBurst, pasteNotice, type PasteBurst } from './places-screen-core';
+import { isHttpsUrl } from './proplus-attachments-core';
 import { isLive } from './proplus-v2-core';
 import type { TripEvent } from './trip-events-core';
 
@@ -54,28 +56,73 @@ export function analyzePasted(text: string): { kind: PastedKind; links: MapLink[
   return { kind: hasHttpMapLink(text) ? 'http' : 'none', links };
 }
 
-/** 選ぶための一覧。手がかりは、そのリンクの前（同じ行か、前のリンクより後の行）の最初の文。URL の中の文字は出さない */
-export function linkChoices(pasted: string): { number: number; url: string; app: MapLink['app']; hint: string | null }[] {
+/** 手がかりを読むのは先頭のこの文字数まで */
+const HINT_SCAN_MAX = 10_000;
+/** 文の中の URL の塊（空白と全角の区切りまで） */
+const URL_TOKEN = /https?:\/\/[^\s\u3000、。，「」『』【】（）]*/gi;
+/** 頭に `http` の無い URL の行 */
+const BARE_URL = /www\./i;
+/** 文の前から外す物（区切りと閉じかっこ）・後ろから外す物（区切りと開きかっこ）。店名のかっこ（支店名・【公式】）は壊さない */
+const LEAD_MARK = /[\s、。，,・;；|/\-:：)）\]】」』〉》>}]/;
+const TAIL_MARK = /[\s、。，,・;；|/\-:：(（[【「『〈《<{]/;
+
+/** 前後の区切りの記号を外した文から、名前にできる文を取る */
+function hintText(segment: string): string | null {
+  let start = 0;
+  let end = segment.length;
+  while (start < end && LEAD_MARK.test(segment[start])) start += 1;
+  while (end > start && TAIL_MARK.test(segment[end - 1])) end -= 1;
+  const body = segment.slice(start, end);
+  return BARE_URL.test(body) ? null : nameCandidate(body);
+}
+
+/**
+ * リンクごとの手がかり。**迷う時は出さない**。
+ * - 手がかりは、そのリンクの前の文だけ。同じ行に複数ある時は、前のリンクの終わりからそのリンクまで
+ * - 地図でない URL が挟まったら、溜めた文を捨てる（どの店の文か分からない）
+ * - 最初のリンクの前に文が無い並びは、後ろの文がどのリンクの物か分からないので、全部出さない
+ * - リンクが複数で、最後のリンクより後ろに文がある並びも、全部出さない（見出し＋「リンクが先」の並びかもしれない）
+ */
+function linkHints(pasted: string): Map<string, string | null> {
   const hints = new Map<string, string | null>();
   let pending: string | null = null;
-  for (const line of pasted.split(/\r\n|\r|\n|\u2028|\u2029/)) {
-    const found = findMapLinks(line);
-    const text = nameCandidate(line);
-    if (found.length === 0) {
-      pending ??= text;
+  let firstHint: string | null | undefined;
+  let trailing = false;
+  for (const line of pasted.slice(0, HINT_SCAN_MAX).split(/\r\n|\r|\n|\u2028|\u2029/)) {
+    const tokens = [...line.matchAll(URL_TOKEN)];
+    if (tokens.length === 0) {
+      if (BARE_URL.test(line)) pending = null;
+      else pending ??= hintText(line);
+      trailing ||= hintText(line) !== null;
       continue;
     }
-    for (const link of found) if (!hints.has(link.url)) hints.set(link.url, text ?? pending);
-    pending = null;
+    let from = 0;
+    for (const token of tokens) {
+      const link = findMapLinks(token[0])[0];
+      const segment = line.slice(from, token.index);
+      if (link) {
+        const hint = BARE_URL.test(segment) ? null : hintText(segment) ?? (from === 0 ? pending : null);
+        if (firstHint === undefined) firstHint = hint;
+        if (!hints.has(link.url)) hints.set(link.url, hint);
+        trailing = false;
+      }
+      pending = null;
+      from = token.index + token[0].length;
+    }
+    trailing ||= hintText(line.slice(from)) !== null;
   }
+  return firstHint && !(hints.size > 1 && trailing) ? hints : new Map();
+}
+
+/** 選ぶための一覧。URL の中の文字は出さない */
+export function linkChoices(pasted: string): { number: number; url: string; app: MapLink['app']; hint: string | null }[] {
+  const hints = linkHints(pasted);
   return findMapLinks(pasted).map((l, i) => ({ number: i + 1, url: l.url, app: l.app, hint: hints.get(l.url) ?? null }));
 }
 
-/** 名前に使う候補。1 つの時は貼った文の最初の文、複数の時は選んだリンクの手がかり（別の店の名前を出さない） */
+/** 名前に使う候補＝選んだリンクの手がかり */
 export function importNameCandidate(pasted: string, url: string | null): string | null {
-  if (url === null) return null;
-  const choices = linkChoices(pasted);
-  return choices.length > 1 ? choices.find((c) => c.url === url)?.hint ?? null : nameCandidate(pasted);
+  return url === null ? null : linkHints(pasted).get(url) ?? null;
 }
 
 // ─── 画面の入力 ───────────────────────────────────────────────────────────────────
@@ -88,20 +135,30 @@ export type ImportScreenDraft = {
   /** 選んでいるリンク。null＝無い・まだ選んでいない */
   url: string | null;
   /** 確認の欄の入力。一度できたら、貼り直しても捨てない */
-  form: LinkForm | null; settled: boolean;
+  form: LinkForm | null;
+  /** 入力欄の文を貼り終えた・欄を離れた（打っている間は案内を出さない） */
+  settled: boolean;
+  /** 「名前に使う」で入れた名前（手で直したら null）。別のリンクへ替えたら外す */
+  chipName: string | null;
+  /** 貼り付けボタンの直前の 1 回の押し */
+  burst: PasteBurst | null;
+  /** 貼った後の知らせ */
+  notices: MessageKey[];
 };
 
-export const EMPTY_IMPORT_DRAFT: ImportScreenDraft = Object.freeze({ text: '', pasted: '', url: null, form: null, settled: false });
+export const EMPTY_IMPORT_DRAFT: ImportScreenDraft = Object.freeze({ text: '', pasted: '', url: null, form: null, settled: false, chipName: null, burst: null, notices: [] });
 
 export type ImportContext = { entry: ImportEntry; eventBase: EventDraft; tripId: number; places: readonly Place[] };
 
 export type ImportPatch =
   | { kind: 'type'; text: string }
-  /** 貼り付けボタン */
-  | { kind: 'paste'; text: string; context: ImportContext | null }
+  /** 貼り付けボタン。`at`：受けた時刻 */
+  | { kind: 'paste'; text: string; context: ImportContext | null; at: number }
   /** 入力欄を離れた */
   | { kind: 'commit'; context: ImportContext | null }
   | { kind: 'pick'; url: string; context: ImportContext | null }
+  /** 「○○を名前に使う」 */
+  | { kind: 'useName'; name: string }
   | { kind: 'form'; patch: Partial<Omit<LinkForm, 'link'>> };
 
 /** 別のリンクへ替える。替えるのはリンクと場所の選びだけ（書いた物は残す）。同じリンクなら何も替えない */
@@ -112,28 +169,34 @@ export function relinkForm(form: LinkForm, link: MapLink, context: Pick<ImportCo
 }
 
 function choose(d: ImportScreenDraft, link: MapLink, context: ImportContext): ImportScreenDraft {
-  const form = d.form === null
-    ? openLinkForm({ link, entry: context.entry, eventBase: context.eventBase, tripId: context.tripId, places: context.places })
-    : relinkForm(d.form, link, context);
-  return { ...d, url: link.url, form };
+  if (d.form === null) {
+    return { ...d, url: link.url, form: openLinkForm({ link, entry: context.entry, eventBase: context.eventBase, tripId: context.tripId, places: context.places }) };
+  }
+  const form = relinkForm(d.form, link, context);
+  // 前のリンクの候補から入れた名前は、別の店の名前になるので外す（手で打った名前は残す）
+  const drop = form !== d.form && d.chipName !== null && form.name === d.chipName;
+  return { ...d, url: link.url, form: drop ? { ...form, name: '' } : form, chipName: drop ? null : d.chipName };
 }
 
-/** 入力欄の文に出す案内。打っている間は出さない。地図でない https の URL は、添付へ保存できる事も知らせる（添付は旅行に付ける） */
+/** 入力欄の文に出す案内。打っている間は出さない。添付が受ける URL があれば、添付へ保存できる事も知らせる（添付は旅行に付ける） */
 export function importTextIssues(d: ImportScreenDraft): MessageKey[] {
   if (!d.settled) return [];
   const { kind } = analyzePasted(d.text);
   if (kind === 'http') return ['proplus.mapLink.http'];
   if (kind !== 'none') return [];
-  return /https:\/\/\S/i.test(d.text) ? ['proplus.mapLink.none', 'proplus.import.toAttachment'] : ['proplus.mapLink.none'];
+  return hasAttachableUrl(d.text) ? ['proplus.mapLink.none', 'proplus.import.toAttachment'] : ['proplus.mapLink.none'];
 }
 
-function takeText(d: ImportScreenDraft, text: string, context: ImportContext | null, fromButton: boolean): ImportScreenDraft {
+/** 添付の URL の検査（`isHttpsUrl`）を通る塊があるか */
+function hasAttachableUrl(text: string): boolean {
+  return (text.slice(0, HINT_SCAN_MAX).match(URL_TOKEN) ?? []).some((u) => isHttpsUrl(u));
+}
+
+function takeText(d: ImportScreenDraft, text: string, context: ImportContext | null): ImportScreenDraft {
   const { kind, links } = analyzePasted(text);
   if (kind === 'empty' || context === null) return d;
-  // 貼り付けボタンは、写した物の項目の数だけ呼ばれる。後から来たリンクの無い文で、先に取り込んだリンクを消さない
-  if (links.length === 0 && fromButton && d.pasted !== '') return d;
-  // 手で直した文が見つからない時は、入力欄に残して直せるようにする。前のリンクは登録しない
-  if (links.length === 0) return { ...d, text, pasted: '', url: null, settled: true };
+  // 見つからない文は入力欄に残して直せるようにする。欄に文字がある間は前のリンクの確認を出さず、空に戻せば戻る
+  if (links.length === 0) return { ...d, text, settled: true };
   const taken = { ...d, text: '', pasted: text, settled: true };
   // 同じリンクだけの項目が後から来ても、店名のある先の文を残す
   if (links.length === 1 && d.url === links[0].url && importNameCandidate(text, links[0].url) === null) return { ...d, text: '' };
@@ -142,27 +205,58 @@ function takeText(d: ImportScreenDraft, text: string, context: ImportContext | n
   return kept ? choose(taken, kept, context) : { ...taken, url: null };
 }
 
+/** 今のリンクの印（複数から選ぶ前は一覧そのもの）。何も取り込んでいなければ null */
+function linkMark(d: ImportScreenDraft): string | null {
+  return d.url ?? (d.pasted === '' ? null : 'list');
+}
+
+function takePaste(d: ImportScreenDraft, text: string, context: ImportContext | null, at: number): ImportScreenDraft {
+  const { kind, links } = analyzePasted(text);
+  if (kind === 'empty' || context === null) return d;
+  // リンクの無い文を貼る時、欄に打ったままのリンクは先に取り込む（消さない）
+  const base = links.length === 0 && analyzePasted(d.text).links.length > 0 ? takeText(d, d.text, context) : d;
+  // 押す前のリンクがあればそれと比べる（打ったリンクを取り込んで替わった時は「替えた」）
+  const before = linkMark(d);
+  const current = before ?? linkMark(base);
+  const typedReplaced = before !== null && linkMark(base) !== before;
+  const next = links.length === 0 && current !== null ? base : takeText(base, text, context);
+  const burst = nextPasteBurst(base.burst, at, current, links.length > 0 || typedReplaced);
+  const note = pasteNotice(burst, linkMark(next));
+  const attach = note === 'proplus.mapLink.pasteKept' && hasAttachableUrl(text) ? ['proplus.import.toAttachment' as const] : [];
+  return { ...next, burst, notices: note === null ? [] : [note, ...attach] };
+}
+
+function takeTyped(d: ImportScreenDraft, context: ImportContext | null): ImportScreenDraft {
+  const next = takeText(d, d.text, context);
+  if (next === d) return d;
+  const from = linkMark(d);
+  const replaced = next.text === '' && from !== null && linkMark(next) !== from;
+  return { ...next, notices: replaced ? ['proplus.mapLink.replaced'] : [] };
+}
+
 /** 下書きを変える。触れない時は変えない */
 export function applyImportPatch(d: ImportScreenDraft, patch: ImportPatch, editable: boolean): ImportScreenDraft {
   if (!editable) return d;
   switch (patch.kind) {
     case 'type':
-      return { ...d, text: patch.text, settled: false };
+      return { ...d, text: patch.text, settled: false, notices: [] };
     case 'paste':
-      return takeText(d, patch.text, patch.context, true);
+      return takePaste(d, patch.text, patch.context, patch.at);
     case 'commit':
-      return takeText(d, d.text, patch.context, false);
+      return takeTyped(d, patch.context);
     case 'pick': {
       const link = analyzePasted(d.pasted).links.find((l) => l.url === patch.url);
-      return link && patch.context ? choose(d, link, patch.context) : d;
+      return link && patch.context ? { ...choose(d, link, patch.context), notices: [] } : d;
     }
+    case 'useName':
+      return d.form === null ? d : { ...d, form: { ...d.form, name: patch.name }, chipName: patch.name };
     case 'form':
-      return d.form === null ? d : { ...d, form: { ...d.form, ...patch.patch } };
+      return d.form === null ? d : { ...d, form: { ...d.form, ...patch.patch }, chipName: patch.patch.name === undefined ? d.chipName : null };
   }
 }
 
 export function importHasInput(d: ImportScreenDraft): boolean {
-  return d.text.trim() !== '' || d.pasted !== '' || d.form !== null;
+  return d.text.trim() !== '' || d.pasted !== '';
 }
 
 /** 確認の欄を出す入力（選んだリンクがあり、入力欄に取り込んでいない文が無い） */
@@ -181,7 +275,9 @@ export type ImportPlaceView = {
   issue: MessageKey | null;
 };
 
-export function importPlaceView(form: LinkForm, places: readonly Place[], tripId: number): ImportPlaceView {
+export function importPlaceView(form: LinkForm, places: readonly Place[], tripId: number, busy = false): ImportPlaceView {
+  // 保存中は、今足した場所を「同じリンクの場所」と出さない
+  if (busy) return { show: false, existing: null, issue: null };
   const same = placesWithSameLink(places, tripId, form.link.url);
   const choice = form.placeChoice;
   if (choice.kind === 'new') return { show: same.length > 0, existing: same[0] ?? null, issue: null };
@@ -214,7 +310,10 @@ export function importSubmit(args: {
   const { form, tripId, places, events, tripRange, t } = args;
   const draft = linkFormDraft(form, { key: 'link', places });
   const drafts = [draft];
-  const { errors } = importDraftProblems({ draft, otherDrafts: drafts, tripId, events, tripRange, t });
+  const problems = importDraftProblems({ draft, otherDrafts: drafts, tripId, events, tripRange, t });
+  // 題が名前に付いて行く間に名前が空なら、直すのは名前だけなので、題の誤りは重ねない
+  const followsEmptyName = draft.place.mode === 'new' && form.title === null && form.name.trim() === '';
+  const errors = followsEmptyName ? problems.errors.filter((e) => e !== t('proplus.event.error.titleRequired')) : problems.errors;
   const event = draft.event;
   const dup = event === null ? null : eventDuplicate({ draft: event, tripId, events, eventId: null });
   const hasWork = importHasWork(drafts);
@@ -229,6 +328,7 @@ export function importSubmit(args: {
   };
 }
 
-export function importControls(a: { editable: boolean; busy: boolean; hasWork: boolean }): { fieldsEditable: boolean; saveEnabled: boolean } {
-  return { fieldsEditable: a.editable, saveEnabled: a.editable && !a.busy && a.hasWork };
+/** `blocked`：選んだ今ある場所が消えた・別のリンクに替わった（このまま押すと失敗する） */
+export function importControls(a: { editable: boolean; busy: boolean; hasWork: boolean; blocked: boolean }): { fieldsEditable: boolean; saveEnabled: boolean } {
+  return { fieldsEditable: a.editable, saveEnabled: a.editable && !a.busy && a.hasWork && !a.blocked };
 }

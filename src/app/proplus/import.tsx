@@ -116,8 +116,8 @@ function ImportForm({ state, tripId, entry, banner, openedLoad, flow }: FormProp
   };
   const form = importActiveForm(draft);
   const submit = form === null || tripId === null ? null : importSubmit({ form, tripId, places: data.places, events: data.events, tripRange, t });
-  const placeView = form === null || tripId === null ? null : importPlaceView(form, data.places, tripId);
-  const controls = importControls({ editable: view.editable, busy: flow.busy, hasWork: submit?.hasWork === true });
+  const placeView = form === null || tripId === null ? null : importPlaceView(form, data.places, tripId, flow.busy);
+  const controls = importControls({ editable: view.editable, busy: flow.busy, hasWork: submit?.hasWork === true, blocked: placeView !== null && placeView.issue !== null });
   const change = (patch: ImportPatch) => setDraft((d) => applyImportPatch(d, patch, controls.fieldsEditable));
   const choices = linkChoices(draft.pasted);
   const candidate = importNameCandidate(draft.pasted, draft.url);
@@ -159,8 +159,9 @@ function ImportForm({ state, tripId, entry, banner, openedLoad, flow }: FormProp
       {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
       <FormInput label={t('proplus.import.input.label')} accessibilityLabel={t('proplus.import.input.label')} value={draft.text} onChangeText={(v) => change({ kind: 'type', text: v })} onBlur={() => change({ kind: 'commit', context })}
         editable={controls.fieldsEditable} placeholder={t('proplus.import.input.placeholder')} multiline autoCapitalize="none" autoCorrect={false} inputAccessoryViewID={KEYBOARD_BAR_ID} />
-      {controls.fieldsEditable && <MapLinkPasteButton onPaste={(text) => change({ kind: 'paste', text, context })} />}
+      {controls.fieldsEditable && <MapLinkPasteButton onPaste={(text) => change({ kind: 'paste', text, context, at: Date.now() })} />}
       {importTextIssues(draft).map((k) => <ThemedText key={k} style={pp.error}>{t(k)}</ThemedText>)}
+      {draft.notices.map((k) => <ThemedText key={k} style={pp.muted}>{t(k)}</ThemedText>)}
       {draft.text.trim() === '' && choices.length > 1 && (
         <>
           <ThemedText style={pp.h2}>{t('proplus.mapLink.many')}</ThemedText>
@@ -203,7 +204,7 @@ function ImportForm({ state, tripId, entry, banner, openedLoad, flow }: FormProp
                 placeholder={t('proplus.place.name.placeholder')} maxLength={60} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
               {candidate !== null && candidate !== form.name && (
                 <View style={pp.chips}>
-                  <Chip label={t('proplus.mapLink.useAsName', { text: candidate })} onPress={() => change({ kind: 'form', patch: { name: candidate } })} />
+                  <Chip label={t('proplus.mapLink.useAsName', { text: candidate })} onPress={() => change({ kind: 'useName', name: candidate })} />
                 </View>
               )}
             </>
@@ -242,7 +243,7 @@ function ImportForm({ state, tripId, entry, banner, openedLoad, flow }: FormProp
           )}
           <ThemedText style={pp.muted}>{t('proplus.mapLink.note')}</ThemedText>
           {checked && submit !== null && submit.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
-          {submit !== null && submit.nothingKey !== null && <ThemedText style={pp.muted}>{t(submit.nothingKey)}</ThemedText>}
+          {submit !== null && submit.nothingKey !== null && !flow.busy && <ThemedText style={pp.muted}>{t(submit.nothingKey)}</ThemedText>}
         </>
       )}
       {/* 保存に失敗した理由は、押せなくなっても・確認の欄が隠れても残す */}

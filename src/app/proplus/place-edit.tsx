@@ -57,6 +57,11 @@ import { formatEventTimeLocal } from '@/utils/locale-date-core';
 
 const KEYBOARD_BAR_ID = 'proplus-place-edit';
 
+/** 貼り付けを受けた時刻（ボタンが項目ごとに続けて呼ぶ分を、1 回の押しとして扱うため） */
+function receivedAt(): number {
+  return Date.now();
+}
+
 /** データの読み込みが終わってからフォームを作る（読み込み前の空の値で初期化して、保存で上書きしないため） */
 export default function PlaceEditScreen() {
   const t = useT();
@@ -255,16 +260,17 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
           {controls.fieldsEditable ? (
             <>
               <FormInput label={t('proplus.mapLink.label')} value={draft.linkText ?? ''} accessibilityLabel={t('proplus.mapLink.label')}
-                onChangeText={(v) => set({ linkText: v, linkChecked: false })}
+                onChangeText={(v) => set({ linkText: v, linkChecked: false, linkNotice: null })}
                 // 手で貼った時も、欄を離れたら 1 つのリンクは取り込んで入力欄を空にする（URL の文字を残さない）。打っている途中では畳まない
                 onBlur={() => setDraft((d) => applyPlaceDraftPatch(d, blurredLinkPatch(d), controls.fieldsEditable))}
                 multiline autoCapitalize="none" autoCorrect={false} inputAccessoryViewID={KEYBOARD_BAR_ID} />
-              <MapLinkPasteButton onPaste={(text) => setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text), controls.fieldsEditable))} />
+              <MapLinkPasteButton onPaste={(text) => { const at = receivedAt(); setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text, at, storedLink), controls.fieldsEditable)); }} />
             </>
           ) : (
             <ThemedText style={pp.h2}>{t('proplus.mapLink.label')}</ThemedText>
           )}
           {link.issue !== null && <ThemedText style={pp.error}>{t(link.issue)}</ThemedText>}
+          {controls.fieldsEditable && draft.linkNotice != null && <ThemedText style={pp.muted}>{t(draft.linkNotice)}</ThemedText>}
           {link.app !== null && <ThemedText>{t(link.app === 'google' ? 'proplus.mapLink.found.google' : 'proplus.mapLink.found.apple')}</ThemedText>}
           {link.openUrl !== null && (
             <GhostButton

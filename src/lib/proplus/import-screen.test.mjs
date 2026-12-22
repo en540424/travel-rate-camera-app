@@ -31,7 +31,12 @@ const place = (id, o = {}) => ({
   createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', deletedAt: o.deletedAt ?? null, mapUrl: o.mapUrl ?? null,
 });
 const context = (o = {}) => ({ entry: o.entry ?? 'schedule', eventBase: BASE, tripId: 1, places: o.places ?? [] });
-const paste = (d, text, o) => S.applyImportPatch(d, { kind: 'paste', text, context: context(o) }, true);
+const paste = (d, text, o, at = 0) => S.applyImportPatch(d, { kind: 'paste', text, context: context(o), at }, true);
+const KEPT = 'proplus.mapLink.pasteKept';
+const REPLACED = 'proplus.mapLink.replaced';
+const use = (d, name) => S.applyImportPatch(d, { kind: 'useName', name }, true);
+// 押しただけの記録を除いた下書き
+const core = ({ burst, notices, ...rest }) => rest;
 const edit = (d, patch) => S.applyImportPatch(d, { kind: 'form', patch }, true);
 const pasted = (text = G, o) => paste(S.EMPTY_IMPORT_DRAFT, text, o);
 
@@ -85,7 +90,7 @@ test('複数の一覧：番号と手がかり（URL の文字を含まない）�
   assert.equal(S.importNameCandidate(text, A), 'そば屋B');
   assert.equal(S.importNameCandidate(text, G2), null, '別の店の名前を出さない');
   assert.equal(S.importNameCandidate(text, null), null);
-  assert.equal(S.importNameCandidate(`${G}\n後ろの店名`, G), '後ろの店名');
+  assert.equal(S.importNameCandidate(`${G}\n後ろの店名`, G), null, 'リンクが先の並びは推測しない');
 });
 
 test('取り込み：1 つなら確認の欄・入力欄は空・名前は空で始まる・入り口で予定の既定が変わる', () => {
@@ -103,7 +108,7 @@ test('取り込み：手で打った文は離れた時だけ読む・打って�
   const retype = S.applyImportPatch(done, { kind: 'type', text: 'https://ma' }, true);
   assert.equal(S.importActiveForm(retype), null);
   assert.equal(S.applyImportPatch(done, { kind: 'commit', context: context() }, true), done);
-  assert.equal(S.applyImportPatch(S.EMPTY_IMPORT_DRAFT, { kind: 'paste', text: G, context: null }, true), S.EMPTY_IMPORT_DRAFT);
+  assert.equal(S.applyImportPatch(S.EMPTY_IMPORT_DRAFT, { kind: 'paste', text: G, context: null, at: 0 }, true), S.EMPTY_IMPORT_DRAFT);
 });
 
 test('貼り直し・選び直し：書いた物は残る。替わるのはリンクと場所の選びだけ', () => {
@@ -116,8 +121,10 @@ test('貼り直し・選び直し：書いた物は残る。替わるのはリ�
   for (const k of ['name', 'memo', 'time', 'title', 'date']) assert.equal(next.form[k], d.form[k], k);
   // 見つからない文：前のリンクは登録できない。入力は残り、次に貼れば戻る
   const bad = S.applyImportPatch(S.applyImportPatch(next, { kind: 'type', text: '駅前' }, true), { kind: 'commit', context: context({ places }) }, true);
-  assert.deepEqual([bad.url, bad.text, bad.form.name], [null, '駅前', '名前']);
+  assert.deepEqual([bad.url, bad.text, bad.form.name], [A, '駅前', '名前']);
   assert.equal(S.importActiveForm(bad), null);
+  const emptied = S.applyImportPatch(S.applyImportPatch(bad, { kind: 'type', text: '' }, true), { kind: 'commit', context: context({ places }) }, true);
+  assert.equal(S.importActiveForm(emptied), emptied.form, '欄を空に戻せば確認の欄が戻る');
   assert.equal(paste(bad, G, { places }).form.name, '名前');
   // 複数：今のリンクが入っていればそのまま、無ければ選ぶまで出さない
   assert.equal(paste(next, `${G2}\n${A}`, { places }).url, A);
@@ -133,7 +140,7 @@ test('貼り直し・選び直し：書いた物は残る。替わるのはリ�
 
 test('触れない時は何も変えない', () => {
   const d = pasted(G);
-  for (const patch of [{ kind: 'type', text: 'x' }, { kind: 'paste', text: A, context: context() }, { kind: 'commit', context: context() }, { kind: 'pick', url: G, context: context() }, { kind: 'form', patch: { name: 'x' } }]) {
+  for (const patch of [{ kind: 'type', text: 'x' }, { kind: 'paste', text: A, context: context(), at: 0 }, { kind: 'commit', context: context() }, { kind: 'pick', url: G, context: context() }, { kind: 'form', patch: { name: 'x' } }]) {
     assert.equal(S.applyImportPatch(d, patch, false), d, patch.kind);
   }
   assert.equal(S.importHasInput(S.EMPTY_IMPORT_DRAFT), false);
@@ -178,11 +185,11 @@ test('押した時：足りない所・同じ予定・期間の外・変わら�
 });
 
 test('押せる条件：書ける・忙しくない・変わる物がある', () => {
-  assert.deepEqual(S.importControls({ editable: true, busy: false, hasWork: true }), { fieldsEditable: true, saveEnabled: true });
-  assert.equal(S.importControls({ editable: false, busy: false, hasWork: true }).saveEnabled, false);
-  assert.equal(S.importControls({ editable: true, busy: true, hasWork: true }).saveEnabled, false);
-  assert.equal(S.importControls({ editable: true, busy: false, hasWork: false }).saveEnabled, false);
-  assert.equal(S.importControls({ editable: false, busy: false, hasWork: true }).fieldsEditable, false);
+  assert.deepEqual(S.importControls({ editable: true, busy: false, hasWork: true, blocked: false }), { fieldsEditable: true, saveEnabled: true });
+  assert.equal(S.importControls({ editable: false, busy: false, hasWork: true, blocked: false }).saveEnabled, false);
+  assert.equal(S.importControls({ editable: true, busy: true, hasWork: true, blocked: false }).saveEnabled, false);
+  assert.equal(S.importControls({ editable: true, busy: false, hasWork: false, blocked: false }).saveEnabled, false);
+  assert.equal(S.importControls({ editable: false, busy: false, hasWork: true, blocked: false }).fieldsEditable, false);
 });
 
 test('案内は打っている間は出さない。欄を離れた後・貼った後に出す。地図でない https の URL は添付も知らせる', () => {
@@ -197,24 +204,116 @@ test('案内は打っている間は出さない。欄を離れた後・貼っ�
   assert.deepEqual(issues(pasted(G)), []);
 });
 
-test('貼り付けボタンが項目ごとに何度も呼ばれても、後のリンクの無い文で先のリンクを消さない・店名のある文を残す', () => {
+test('貼り付けボタンが項目ごとに何度も呼ばれても、後のリンクの無い文で先のリンクを消さない・店名のある文を残す・1 回の押しの内は知らせない', () => {
   const first = pasted(`寿司A\n${G}`);
-  for (const later of ['寿司A', 'https://example.com/', 'http://maps.app.goo.gl/x', '']) assert.equal(paste(first, later), first, later);
-  assert.equal(paste(first, G).pasted, first.pasted);
+  for (const later of ['寿司A', 'https://example.com/', 'http://maps.app.goo.gl/x', '']) {
+    const next = paste(first, later, undefined, 999);
+    assert.deepEqual(core(next), core(first), later);
+    assert.deepEqual(next.notices, [], later);
+  }
+  assert.equal(paste(first, G, undefined, 10).pasted, first.pasted);
   const many = pasted(`${G}\n${A}`);
-  assert.equal(paste(many, '店'), many);
+  assert.deepEqual(core(paste(many, '店', undefined, 10)), core(many));
   // 先にリンクの無い文、後からリンク
-  const late = paste(pasted('寿司A'), G);
-  assert.deepEqual([late.url, late.text], [G, '']);
+  const late = paste(pasted('寿司A'), G, undefined, 10);
+  assert.deepEqual([late.url, late.text, late.notices], [G, '', []]);
 });
 
-test('手がかりと名前の候補に URL の文字を出さない（前の行・後の行が URL でも）', () => {
-  for (const other of ['https://example.com/a', 'http://maps.app.goo.gl/x', 'HTTPS://EXAMPLE.COM/a', 'www.example.com', '店 https://example.com/a']) {
-    for (const text of [`${other}\n${G}\n${A}`, `${other}\n${G}`, `${other} ${G}`, `${G}\n${other}`]) {
-      const shown = [...S.linkChoices(text).map((c) => c.hint), S.importNameCandidate(text, G)].filter((v) => v !== null);
-      assert.equal(shown.some((v) => /https?:|www\.|example/i.test(v)), false, JSON.stringify([text, shown]));
-    }
+test('2 回目の貼り付け：前のリンクのまま・替えた、を知らせる', () => {
+  const first = pasted(G);
+  assert.deepEqual(first.notices, []);
+  for (const later of ['駅前の店', 'http://maps.app.goo.gl/x']) assert.deepEqual(paste(first, later, undefined, 1000).notices, [KEPT], later);
+  assert.deepEqual(paste(first, 'https://example.com/', undefined, 5000).notices, [KEPT, 'proplus.import.toAttachment']);
+  const other = paste(first, A, undefined, 5000);
+  assert.deepEqual([other.url, other.notices], [A, [REPLACED]]);
+  assert.deepEqual(paste(first, `${G2}\n${A}`, undefined, 5000).notices, [REPLACED]);
+  assert.deepEqual(paste(first, G, undefined, 5000).notices, []);
+  // 1 回の押しの項目は、どちらの順でも「替えた」
+  assert.deepEqual(paste(paste(first, '店', undefined, 5000), A, undefined, 5100).notices, [REPLACED]);
+  assert.deepEqual(paste(paste(first, A, undefined, 5000), '店', undefined, 5100).notices, [REPLACED]);
+  // 打ち始めたら消す
+  assert.deepEqual(S.applyImportPatch(other, { kind: 'type', text: 'a' }, true).notices, []);
+  const typed = S.applyImportPatch(S.applyImportPatch(first, { kind: 'type', text: A }, true), { kind: 'commit', context: context() }, true);
+  assert.deepEqual(typed.notices, [REPLACED]);
+  assert.deepEqual(S.applyImportPatch(pasted(`${G}\n${A}`), { kind: 'pick', url: A, context: context() }, true).notices, []);
+});
+
+test('欄に打ったままのリンクは、後からリンクの無い文を貼っても取り込む', () => {
+  for (const start of [S.EMPTY_IMPORT_DRAFT, pasted(G)]) {
+    const typed = S.applyImportPatch(start, { kind: 'type', text: A }, true);
+    const next = paste(typed, '駅前の店', undefined, 5000);
+    assert.deepEqual([next.url, next.text], [A, '']);
+    // 前のリンクから替わった時は「替えた」、前のリンクが無ければ「そのまま」
+    assert.deepEqual(next.notices, [start.url === null ? KEPT : REPLACED]);
+    assert.deepEqual(paste(next, '住所', undefined, 5100).notices, next.notices, '1 回の押しの次の項目でも同じ');
   }
+});
+
+test('手がかりは迷う時は出さない：同じ行の複数・リンクが先・地図でない URL を挟む', () => {
+  const hints = (text) => S.linkChoices(text).map((c) => c.hint);
+  assert.deepEqual(hints(`寿司A ${G}、そば屋B ${G2}`), ['寿司A', 'そば屋B']);
+  assert.deepEqual(hints(`寿司A ${G} ${G2}`), ['寿司A', null]);
+  assert.deepEqual(hints(`${G}\n寿司A\n${G2}\nそば屋B`), [null, null]);
+  assert.deepEqual(hints(`寿司A\nhttps://tabelog.example/1\nそば屋B\n${G}`), ['そば屋B']);
+  assert.equal(S.importNameCandidate(`寿司A\nhttps://tabelog.example/1\nそば屋B\n${G}`, G), 'そば屋B');
+  assert.deepEqual(hints(`寿司A\nhttps://tabelog.example/1\n${G}`), [null]);
+  assert.deepEqual(hints(`寿司A https://tabelog.example/1 ${G}`), [null]);
+  assert.deepEqual(hints(`寿司A\nwww.tabelog.example/1\n${G}`), [null]);
+  assert.deepEqual(hints(`寿司A\n${G}\nhttps://tabelog.example/1\n${G2}`), ['寿司A', null]);
+  assert.deepEqual(hints(`寿司A\n${G} 予約済み\n${G2}`), ['寿司A', null]);
+});
+
+test('手がかりは店名のかっこを壊さない', () => {
+  for (const name of ['Cafe X (Shibuya)', '寿司A（新宿店）', '【公式】寿司A']) assert.equal(S.importNameCandidate(`${name}\n${G}`, G), name);
+  assert.deepEqual(S.linkChoices(`寿司A（新宿） ${G}、そば屋B（渋谷） ${G2}`).map((c) => c.hint), ['寿司A（新宿）', 'そば屋B（渋谷）']);
+  assert.deepEqual(S.linkChoices(`寿司A <${G}> そば屋B <${G2}>`).map((c) => c.hint), ['寿司A', 'そば屋B']);
+});
+
+test('手がかり：見出しの付いた「リンクが先」の並びは出さない。1 つだけのリンクは後ろに文があっても出す', () => {
+  assert.deepEqual(S.linkChoices(`行きたい店\n${G}\n寿司A\n${G2}\nそば屋B`).map((c) => c.hint), [null, null]);
+  assert.deepEqual(S.linkChoices(`寿司A ${G}\nそば屋B ${G2} よろしく`).map((c) => c.hint), [null, null]);
+  assert.equal(S.importNameCandidate(`店名\n${G}\n住所`, G), '店名');
+});
+
+test('手がかりは先頭 10,000 字だけを見る', () => {
+  assert.deepEqual(S.linkChoices(`寿司A\n${G}`).map((c) => c.hint), ['寿司A']);
+  assert.equal(S.importNameCandidate(`${'\n'.repeat(10000)}寿司A\n${G}`, G), null);
+});
+
+test('チップで入れた名前は別のリンクへ替えたら外す・手で打った名前は残す・題も付いて行く', () => {
+  const places = [];
+  const chip = use(pasted(`寿司A\n${G}`), '寿司A');
+  assert.equal(C.linkFormTitle(chip.form, places), '寿司A');
+  for (const next of [paste(chip, A, undefined, 5000), paste(paste(chip, `${G2}\n${A}`, undefined, 5000), A, undefined, 9000)]) {
+    assert.deepEqual([next.form.link.url, next.form.name, C.linkFormTitle(next.form, places)], [A, '', '']);
+  }
+  const many = paste(chip, `${G2}\n${A}`, undefined, 5000);
+  assert.equal(S.applyImportPatch(many, { kind: 'pick', url: G2, context: context() }, true).form.name, '');
+  assert.equal(paste(chip, G, undefined, 5000).form.name, '寿司A', '同じリンクなら残す');
+  const hand = edit(chip, { name: '手で打った名前' });
+  assert.equal(paste(hand, A, undefined, 5000).form.name, '手で打った名前');
+  assert.equal(paste(edit(edit(chip, { name: 'x' }), { name: '寿司A' }), A, undefined, 5000).form.name, '寿司A', '打ち直した名前は手の物');
+});
+
+test('添付の案内は、添付が受ける URL の時だけ', () => {
+  const issues = (text) => S.importTextIssues(pasted(text));
+  assert.deepEqual(issues('https://example.com/menu'), ['proplus.mapLink.none', 'proplus.import.toAttachment']);
+  for (const text of ['https://', 'https://user:pw@example.com/', 'https:// example.com']) assert.deepEqual(issues(text), ['proplus.mapLink.none'], text);
+});
+
+test('名前が空で題が付いて行く間は、名前の誤りだけ', () => {
+  const required = t('proplus.event.error.titleRequired');
+  const form = pasted(G).form;
+  assert.equal(submitOf(form).errors.length, 1);
+  assert.equal(submitOf(form).errors.includes(required), false);
+  assert.ok(submitOf({ ...form, title: '' }).errors.includes(required), '題を直して空にした時は出す');
+});
+
+test('保存中は場所の選びを出さない・理由がある間は押せない', () => {
+  const places = [place('p1', { mapUrl: G })];
+  const form = pasted(G, { places }).form;
+  assert.deepEqual(S.importPlaceView(form, places, 1, true), { show: false, existing: null, issue: null });
+  assert.equal(S.importControls({ editable: true, busy: false, hasWork: true, blocked: true }).saveEnabled, false);
 });
 
 // ─── 画面を実行する ───────────────────────────────────────────────────────────────
@@ -230,7 +329,7 @@ function screen(o = {}) {
   const runs = [];
   const alerts = [];
   const state = {
-    params: o.params ?? {}, access: o.access ?? 'full', busy: false, errors: [], deviceTz: 'Asia/Tokyo',
+    params: o.params ?? {}, access: o.access ?? 'full', busy: false, errors: [], deviceTz: 'Asia/Tokyo', nowMs: 1_000_000,
     data: o.data ?? { events: [], places: [] },
     activeTrip: 'activeTrip' in o ? o.activeTrip : { id: 1, name: '旅', started_at: '2026-12-08T00:00:00', ended_at: null },
     openedRows: o.openedRows,
@@ -242,7 +341,7 @@ function screen(o = {}) {
     '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Chip', 'Notice'), pp: { h2: 'h2', muted: 'muted', error: 'error' }, joinSubParts: (p) => p.filter(Boolean).join('・') },
     '@/components/ui/FormInput': names('FormInput'),
     '@/components/ui/KeyboardDoneBar': names('KeyboardDoneBar'),
-    '@/hooks/use-proplus': { useProPlusAccess: () => state.access, useProPlusData: () => ({ data: state.data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
+    '@/hooks/use-proplus': { useProPlusAccess: () => state.access, useProPlusData: () => ({ data: state.data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: state.saveUnknown === true }) },
     '@/hooks/use-apply-flow': { useApplyFlow: () => ({ busy: state.busy, errors: state.errors, deleting: false, run: (op, opts) => runs.push({ op, opts }) }) },
     '@/lib/proplus/edit-screen-common-core': Common,
     '@/lib/proplus/events-screen-core': Events,
@@ -318,6 +417,84 @@ test('画面：確認の欄が隠れても、保存に失敗した理由は残�
   s.input('proplus.import.input.label').props.onChangeText('打ち直し');
   assert.equal(s.addButton(), undefined);
   assert.ok(s.texts().includes(t('proplus.mapLink.kept')));
+});
+
+test('画面：状態の理由と案内を出す（読み込みの途中の旅行・見つからない結果の保存・終了した旅行・前の予定のタイムゾーン）', () => {
+  const loading = screen({ params: { tripId: '7' }, openedRows: {} });
+  assert.equal(findAll(loading.tree(), 'FormInput').length, 0);
+  const unknown = screen();
+  unknown.state.saveUnknown = true;
+  const notice = findAll(unknown.tree(), 'Notice');
+  assert.equal(notice.length, 1);
+  assert.equal(findAll(unknown.tree(), 'FormInput').length, 0);
+  unknown.state.saveUnknown = false;
+  unknown.paste(G);
+  unknown.state.saveUnknown = true;
+  assert.equal(findAll(unknown.tree(), 'Notice').length, 1, '入力の後でも理由を出す');
+  const ended = screen({ params: { tripId: '7' }, openedRows: { 7: { id: 7, name: '昔', ended: true, started_at: '2026-01-05T00:00:00', ended_at: '2026-01-09T00:00:00' } } });
+  assert.equal(findAll(ended.tree(), 'Notice').length, 1);
+  const prev = { id: 'e', tripId: 1, kind: 'meal', title: '前', startsLocal: '2026-12-08T09:00', endsLocal: null, tz: 'Europe/Paris', allDay: false, placeId: null, memo: '', createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', deletedAt: null };
+  const tz = screen({ data: { events: [prev], places: [] } });
+  tz.paste(G);
+  assert.equal(tz.input('proplus.event.tz.label').props.value, 'Europe/Paris');
+});
+
+test('画面：押す前は誤りを出さない・期間の知らせは続けて押しても 1 回', () => {
+  const s = screen({ activeTrip: { id: 1, name: '旅', started_at: '2026-12-08T00:00:00', ended_at: '2026-12-09T00:00:00' } });
+  s.paste(G);
+  const errors = () => findAll(s.tree(), 'ThemedText').filter((n) => n.props.style === 'error');
+  assert.equal(errors().length, 0);
+  s.input('proplus.place.name.label').props.onChangeText('店');
+  s.input('proplus.event.date.label').props.onChangeText('2027-01-01');
+  s.addButton().props.onPress();
+  s.addButton().props.onPress();
+  assert.equal(s.alerts.length, 1, JSON.stringify(s.alerts.map((a) => a[0])));
+});
+
+test('画面：経路で開いた旅行の場所を「今ある場所」にする（旅行の取り違えをしない）', () => {
+  const s = screen({ params: { tripId: '7' }, openedRows: { 7: { id: 7, name: '昔', ended: true, started_at: '2026-01-05T00:00:00', ended_at: '2026-01-09T00:00:00' } }, data: { events: [], places: [place('p7', { mapUrl: G, tripId: 7, name: '七の店' })] } });
+  s.paste(G);
+  assert.ok(s.texts().includes('七の店'));
+  assert.equal(s.texts().includes(t('proplus.error.placeNotFound')), false);
+});
+
+test('画面：欄に打っただけの時も、書けなくなったら入力を残す', () => {
+  const s = screen();
+  s.input('proplus.import.input.label').props.onChangeText('打ちかけ');
+  s.state.access = 'read_only';
+  assert.equal(s.input('proplus.import.input.label').props.value, '打ちかけ');
+  const chip = screen();
+  chip.paste(G);
+  chip.input('proplus.import.input.label').props.onChangeText('');
+  chip.state.access = 'read_only';
+  assert.ok(chip.input('proplus.place.name.label'));
+});
+
+test('画面：保存中は「同じリンクの場所があります」も「登録済み」も出さない。別のリンクになった場所は押せず、新しく作れる', () => {
+  const s = screen({ params: { from: 'map' }, data: { events: [], places: [place('p1', { mapUrl: G })] } });
+  s.paste(G);
+  s.state.busy = true;
+  assert.equal(s.texts().includes(t('proplus.mapLink.duplicate.title')), false);
+  assert.equal(s.texts().includes(t('proplus.import.alreadySaved')), false);
+  s.state.busy = false;
+  s.state.data = { events: [], places: [place('p1', { mapUrl: A })] };
+  findAll(s.tree(), 'Switch')[0].props.onValueChange(true);
+  assert.equal(s.addButton().props.disabled, true);
+  s.chip(t('proplus.mapLink.duplicate.createNew')).props.onPress();
+  assert.equal(s.addButton().props.disabled, false);
+});
+
+test('画面：貼り直しの知らせを出し、チップの名前は別のリンクで外れる', () => {
+  const s = screen();
+  s.paste(`寿司A\n${G}`);
+  s.chip(t('proplus.mapLink.useAsName', { text: '寿司A' })).props.onPress();
+  s.state.nowMs += 5000;
+  s.paste('駅前');
+  assert.ok(s.texts().includes(t(KEPT)));
+  s.state.nowMs += 5000;
+  s.paste(A);
+  assert.ok(s.texts().includes(t(REPLACED)));
+  assert.equal(s.input('proplus.place.name.label').props.value, '');
 });
 
 test('画面：経路で開いた旅行へ追加する。from=map は予定を入れない', () => {
@@ -432,7 +609,7 @@ test('入口：スケジュールは編集できる時だけ・旅行を渡す�
 
 test('辞書：足したキーは 13 言語すべてにあり、差し込みの名前が同じ', () => {
   const keys = {
-    'import.entry': [], 'import.input.label': [], 'import.input.placeholder': [], 'import.alreadySaved': [], 'import.toAttachment': [],
+    'import.entry': [], 'import.input.label': [], 'import.input.placeholder': [], 'import.alreadySaved': [], 'import.toAttachment': [], 'mapLink.pasteKept': [], 'mapLink.replaced': [],
     'mapLink.many': [], 'mapLink.useAsName': ['{text}'], 'mapLink.alsoEvent': [], 'mapLink.duplicate.title': [], 'mapLink.duplicate.useExisting': [], 'mapLink.duplicate.createNew': [],
   };
   assert.equal(APP_LANGUAGES.length, 13);
