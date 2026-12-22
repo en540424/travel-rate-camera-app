@@ -41,7 +41,7 @@ export type AssistListKind = 'packing' | 'shopping';
  * `trip.today` は旅行の時刻帯の今日（`YYYY-MM-DD`。時刻帯が読めなければ UTC の日付）。`trip` を使う用途では必ず入れ、ほかの用途では ''。
  * `trip.tz`・`events[].tz` は `assistIsTz`、`trip.currency` は `assistIsCurrency` を通る値。
  * 送る側は、どの文字の値からも `assistStripInvisible` が除く文字を除き、`assistHasVisible` でない値は '' にする。
- * 中継はタグ文字（U+E0000 台）と、見える文字の無い値を断る。
+ * 中継は、除く表の文字（ゼロ幅・向きの制御・タグなど）が残る値・見える文字の無い値・URL が残る値（`assistHasUrl`）を断る。
  * **自由な文字の欄は全部**（`question`・予定の `title`・`place`・持ち物や買い物の `title`・スポットの `name`・記録の `memo`・`regions`・`note` の `title`・`body`）、
  * URL を印（下の「URL の印」）にして送る。印にした後の値は必ず `assistHasUrl` が false（`http` だけ等の残った当たりも、送る側が印にするか除く）。
  * `items[].category`：持ち物は `ASSIST_PACKING_CATEGORIES` か ''。買い物は必ず ''（分類が自由な文字なので送らない）。
