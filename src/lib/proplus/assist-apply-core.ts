@@ -11,7 +11,7 @@
  * - 別の旅行の相手・案を作った後に変わった相手（`updatedAt`）・消えた相手は書き換えない
  * - `set_category` は DB の記録なので、ここでは扱わない（渡されたら失敗）
  * - 取り消しは、保存の後に直した行・チェックした持ち物・後から添付やリマインダーが付いた行を残す
- * - 同じ案をもう一度保存しない（画面が持つ `AssistSaveLedger`。予定の変更は `updatedAt` で止まる）
+ * - 同じ案をもう一度保存しない（画面が持つ `AssistSaveLedger`。取り消した後は、また保存できる）
  */
 import type { AssistApplied, AssistChange, AssistDraft } from './assist-contract-core';
 import { listOps } from './lists-ops-core';
@@ -33,18 +33,27 @@ export type AssistApplyCode = 'changed' | 'same_target' | 'none_selected' | 'gon
 export type AssistApplyResult =
   | Extract<OpResultV2<AssistApplied>, { ok: true }>
   | { ok: false; errors: string[]; code: AssistApplyCode };
+/** 台帳の 1 件。`event` の `updatedAt` は保存した後の値・`rebase` は、取り消したら `baseUpdatedAt` を入れ直す案の `key` */
+export type AssistSaved =
+  | { kind: 'listItem' | 'note'; id: string }
+  | { kind: 'event'; id: string; updatedAt: string; rebase: readonly string[] };
 /**
- * 保存で作った行を、案の `key` ごとに覚える入れ物。画面が**答え 1 つにつき 1 つ**作る（`key` は答えが変わると同じ物がまた出る）。保存しない。
- * 中身があっても、行が状態に生きていなければ「保存した」と数えない（ファイルの保存に失敗した時・取り消した後は、また保存できる）
+ * 保存した物を、案の `key` ごとに覚える入れ物。画面が**答え 1 つにつき 1 つ**作る（`key` は答えが変わると同じ物がまた出る）。保存しない。
+ * 中身があっても、状態が合わなければ「保存した」と数えない（ファイルの保存に失敗した時・取り消した後は、また保存できる）
  */
-export type AssistSaveLedger = Map<string, { kind: 'listItem' | 'note'; id: string }>;
+export type AssistSaveLedger = Map<string, AssistSaved>;
 
-/** 覚えた案のうち、行が今も生きている物の `key`（画面が「保存済み」の表示と、選びを外すのに使える） */
+/**
+ * 保存済みの案の `key`。作った行は生きている間・変えた予定は生きていて `updatedAt` が保存の時のままの間。
+ * 画面は `assistDraftProblems` の前にこれを引き、入っている案は検査も選びもしない（予定の案は、保存した後は「変わった」になるため）
+ */
 export function savedAssistKeys(ledger: AssistSaveLedger, s: ProPlusStateV2): Set<string> {
   const keys = new Set<string>();
-  for (const [key, row] of ledger) {
-    const rows = row.kind === 'listItem' ? s.listItems : s.notes;
-    if (rows.some((x) => x.id === row.id && isLive(x))) keys.add(key);
+  for (const [key, saved] of ledger) {
+    const alive = saved.kind === 'event'
+      ? s.events.some((e) => e.id === saved.id && isLive(e) && e.updatedAt === saved.updatedAt)
+      : (saved.kind === 'listItem' ? s.listItems : s.notes).some((x) => x.id === saved.id && isLive(x));
+    if (alive) keys.add(key);
   }
   return keys;
 }
@@ -54,7 +63,13 @@ export function savedAssistKeys(ledger: AssistSaveLedger, s: ProPlusStateV2): Se
  * `failed`＝戻す操作が今の検査に通らなかった
  */
 export type AssistKeptReason = 'edited' | 'attached' | 'gone' | 'failed';
-export type AssistUndone = { undone: number; kept: { id: string; reason: AssistKeptReason }[] };
+/**
+ * `rebased`：予定を戻したので使えるようになった案の `key` → 新しい `baseUpdatedAt`。案は書き換えないので、画面が自分の案へ入れてから検査・保存する
+ * （入れないと「内容が変わりました」になる）
+ */
+export type AssistUndone = {
+  undone: number; kept: { id: string; reason: AssistKeptReason }[]; rebased: ReadonlyMap<string, string>;
+};
 
 /** 予定の今の値を全部入れた入力。`updateEvent` は渡さない欄を既定の値にするので、ここで全部渡す */
 function eventInput(e: TripEvent, over: Partial<EventInput>): EventInput {
@@ -72,7 +87,7 @@ function targetEventId(change: AssistChange): string | null {
 /**
  * 選んだ案だけを足す・変える 1 つの操作。成功の `value` は取り消しの元（`AssistApplied`）。
  * 失敗（`code` は `AssistApplyCode`）：選びが 0 件・`set_category` が混ざる（選んでいなくても）・同じ予定への変更が 2 件・相手がほかの旅行／消えた／変わった・
- * もう保存した案が混ざる・今の検査に通らない。成功の時は、作った行を `saved` に覚える。
+ * もう保存した案が混ざる・今の検査に通らない。成功の時は、作った行と変えた予定を `saved` に覚える。
  * `warnings` は予定の期間の外の警告（同じ文は 1 つ）。旅行が消えた事はここでは分からないので、画面は `requireTripId` を渡す。
  */
 export function buildAssistApplyOp(args: {
@@ -80,17 +95,18 @@ export function buildAssistApplyOp(args: {
 }) {
   const { tripId, tripRange, saved } = args;
   const mixed = args.drafts.some((d) => d.change.kind === 'set_category');
-  const chosen = args.drafts.filter((d) => d.selected).map((d) => ({ key: d.key, change: d.change }));
+  const all = args.drafts.map((d) => ({ key: d.key, selected: d.selected, change: d.change }));
+  const chosen = all.filter((d) => d.selected);
   return (s: ProPlusStateV2, c: OpContext): AssistApplyResult => {
     const failed = (code: AssistApplyCode, key: Parameters<OpContext['t']>[0] = 'proplus.error.saveFailed'): AssistApplyResult => ({ ok: false, errors: [c.t(key)], code });
     const refused = (r: { errors: string[] }): AssistApplyResult => ({ ok: false, errors: r.errors, code: 'write_failed' });
     if (mixed) return failed('write_failed');
-    if (chosen.length === 0) return failed('none_selected');
+    if (chosen.length === 0) return failed('none_selected', 'proplus.assist.error.noneSelected');
     const targets = chosen.map((d) => targetEventId(d.change)).filter((id) => id !== null);
     if (new Set(targets).size !== targets.length) return failed('same_target', 'proplus.assist.error.sameTarget');
     const done = savedAssistKeys(saved, s);
-    if (chosen.some((d) => done.has(d.key))) return failed('already_saved');
-    const made: [string, { kind: 'listItem' | 'note'; id: string }][] = [];
+    if (chosen.some((d) => done.has(d.key))) return failed('already_saved', 'proplus.assist.error.alreadySaved');
+    const made: [string, AssistSaved][] = [];
 
     const created: AssistApplied['created'][number][] = [];
     const changed: AssistApplied['changed'][number][] = [];
@@ -132,13 +148,16 @@ export function buildAssistApplyOp(args: {
           before: { startsLocal: cur.startsLocal, endsLocal: cur.endsLocal, placeId: cur.placeId },
           updatedAt: r.value.updatedAt,
         });
+        // 選ばなかった案も、保存の前に使えた物は、取り消した後にまた使える
+        const rebase = all.filter((d) => targetEventId(d.change) === cur.id && 'baseUpdatedAt' in d.change && d.change.baseUpdatedAt === cur.updatedAt);
+        made.push([key, { kind: 'event', id: cur.id, updatedAt: r.value.updatedAt, rebase: rebase.map((d) => d.key) }]);
         for (const w of r.warnings ?? []) warnings.add(w);
       } else {
         return failed('write_failed');
       }
     }
     // 覚えるのは全部通った後だけ
-    for (const [key, row] of made) saved.set(key, row);
+    for (const [key, entry] of made) saved.set(key, entry);
     return { ok: true, state, value: { tripId, created, changed }, warnings: [...warnings] };
   };
 }
@@ -161,12 +180,14 @@ function keepReason(s: ProPlusStateV2, tripId: number, made: AssistApplied['crea
  * 戻せない行（今の検査に通らない）も `failed` で残して、ほかの行は戻す。
  * もう一度流しても壊れない（消した行は `gone`、戻した予定は `edited`）。戻す物が無ければ `state` は同じ参照。
  * `removedAttachmentPaths` は、今の削除の操作が返す物をそのまま渡す（INV-17。`apply` が保存できた後で消す）。
+ * `saved` は保存の時と同じ台帳（読むだけ。`rebased` を作る）。
  */
-export function buildAssistUndoOp(applied: AssistApplied) {
+export function buildAssistUndoOp(applied: AssistApplied, saved: AssistSaveLedger) {
   return (s: ProPlusStateV2, c: OpContext): OpResultV2<AssistUndone> => {
     const { tripId } = applied;
     const kept: AssistUndone['kept'] = [];
     const removedAttachmentPaths: string[] = [];
+    const rebased = new Map<string, string>();
     let undone = 0;
     let state = s;
     for (const made of applied.created) {
@@ -198,7 +219,11 @@ export function buildAssistUndoOp(applied: AssistApplied) {
       }
       state = r.state;
       undone += 1;
+      for (const entry of saved.values()) {
+        if (entry.kind !== 'event' || entry.id !== eventId || entry.updatedAt !== updatedAt) continue;
+        for (const key of entry.rebase) rebased.set(key, r.value.updatedAt);
+      }
     }
-    return { ok: true, state, value: { undone, kept }, removedAttachmentPaths };
+    return { ok: true, state, value: { undone, kept, rebased }, removedAttachmentPaths };
   };
 }

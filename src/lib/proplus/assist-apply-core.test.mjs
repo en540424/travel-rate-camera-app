@@ -75,7 +75,8 @@ const category = () => draft({ kind: 'set_category', historyId: 7, before: null,
 
 const applyOp = (drafts, tripRange, saved = new Map(), tripId = 1) => A.buildAssistApplyOp({ tripId, drafts, tripRange, saved });
 const apply = (s, c, drafts, tripRange) => applyOp(drafts, tripRange)(deepFreeze(s), c);
-const undo = (s, c, applied) => A.buildAssistUndoOp(applied)(deepFreeze(s), c);
+const undo = (s, c, applied, ledger = new Map()) => A.buildAssistUndoOp(applied, ledger)(deepFreeze(s), c);
+const NONE = new Map();
 const find = (s, table, id) => s[table].find((x) => x.id === id);
 const without = (o, ...keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 
@@ -161,8 +162,8 @@ test('失敗：1 件でもあれば全部やめる（state を返さない）', 
   const gonePlace = { ...s, places: s.places.map((p) => (p.id === 'pl1' ? { ...p, deletedAt: OLD } : p)) };
   const good = addItem('ok');
   const cases = [
-    ['選びが 0 件', s, [], no('none_selected')],
-    ['全部外した', s, [{ ...good, selected: false }], no('none_selected')],
+    ['選びが 0 件', s, [], no('none_selected', 'proplus.assist.error.noneSelected')],
+    ['全部外した', s, [{ ...good, selected: false }], no('none_selected', 'proplus.assist.error.noneSelected')],
     ['set_category が混ざる', s, [good, category()], no('write_failed')],
     ['選んでいない set_category が混ざる', s, [good, { ...category(), selected: false }], no('write_failed')],
     ['知らない種類', s, [good, draft({ kind: 'delete_event', eventId: 'e1' })], no('write_failed')],
@@ -214,7 +215,7 @@ test('操作を作った後で、案の配列や選びを変えても変わら�
 test('直後の取り消し：作った行は論理削除・予定は前の値（updatedAt のほかは元のまま）。2 回目は何も変えない', () => {
   const { c, s, r, item, note } = saved();
   const u = must(undo(r.state, c, r.value));
-  assert.deepEqual(u.value, { undone: 4, kept: [] });
+  assert.deepEqual(u.value, { undone: 4, kept: [], rebased: NONE });
   assert.deepEqual(u.removedAttachmentPaths, []);
   assert.ok(find(u.state, 'listItems', item.id).deletedAt);
   assert.ok(find(u.state, 'notes', note.id).deletedAt);
@@ -227,6 +228,7 @@ test('直後の取り消し：作った行は論理削除・予定は前の値�
   assert.equal(again.state, u.state);
   assert.deepEqual(again.value, {
     undone: 0,
+    rebased: NONE,
     kept: [{ id: item.id, reason: 'gone' }, { id: note.id, reason: 'gone' }, { id: 'e1', reason: 'edited' }, { id: 'e3', reason: 'edited' }],
   });
 });
@@ -243,7 +245,7 @@ test('直した行・チェックした持ち物・並べ替えた行は残す',
   for (const [id, edit] of edits) {
     const edited = must(edit(r.state)).state;
     const u = must(undo(edited, c, r.value));
-    assert.deepEqual(u.value, { undone: 3, kept: [{ id, reason: 'edited' }] });
+    assert.deepEqual(u.value, { undone: 3, kept: [{ id, reason: 'edited' }], rebased: NONE });
     const table = id === item.id ? 'listItems' : id === note.id ? 'notes' : 'events';
     assert.deepEqual(find(u.state, table, id), find(edited, table, id));
   }
@@ -269,7 +271,7 @@ test('後から添付やリマインダーが付いた行は残す。消した�
   for (const [id, add] of cases) {
     const added = must(add(r.state));
     const u = must(undo(added.state, c, r.value));
-    assert.deepEqual(u.value, { undone: 3, kept: [{ id, reason: 'attached' }] });
+    assert.deepEqual(u.value, { undone: 3, kept: [{ id, reason: 'attached' }], rebased: NONE });
     assert.deepEqual(u.state.attachments, added.state.attachments);
     assert.deepEqual(u.state.reminders, added.state.reminders);
 
@@ -277,7 +279,7 @@ test('後から添付やリマインダーが付いた行は残す。消した�
     const removed = isReminder
       ? must(Reminders.deleteReminder(added.state, added.value.id, c)).state
       : must(Attachments.deleteAttachment(added.state, added.value.id, c)).state;
-    assert.deepEqual(must(undo(removed, c, r.value)).value, { undone: 4, kept: [] });
+    assert.deepEqual(must(undo(removed, c, r.value)).value, { undone: 4, kept: [], rebased: NONE });
   }
 });
 
@@ -286,7 +288,7 @@ test('変えた予定は、後から添付やリマインダーが付いても�
   let s = must(Attachments.addAttachment(r.state, { tripId: 1, owner: { type: 'event', id: 'e1' }, kind: 'url', title: 'U', url: 'https://example.com/e' }, c)).state;
   s = must(Reminders.addReminder(s, { tripId: 1, target: { type: 'event', eventId: 'e1' }, title: 'R', trigger: { kind: 'relative', offsetMinutes: 30 } }, c)).state;
   const u = must(undo(s, c, r.value));
-  assert.deepEqual(u.value, { undone: 4, kept: [] });
+  assert.deepEqual(u.value, { undone: 4, kept: [], rebased: NONE });
   assert.equal(find(u.state, 'events', 'e1').startsLocal, '2026-12-29T10:00');
   assert.deepEqual(u.state.attachments, s.attachments);
   assert.deepEqual(u.state.reminders, s.reminders);
@@ -300,6 +302,7 @@ test('消えた行は gone。ほかの旅行の行は、取り消しの元に書
   const u = must(undo(cur, c, r.value));
   assert.deepEqual(u.value, {
     undone: 1,
+    rebased: NONE,
     kept: [{ id: item.id, reason: 'gone' }, { id: note.id, reason: 'gone' }, { id: 'e1', reason: 'gone' }],
   });
 
@@ -320,7 +323,7 @@ test('戻せない行だけ failed で残して、ほかは戻す', () => {
   const [first, second] = r.value.changed;
   const bad = { ...r.value, changed: [{ ...first, before: { startsLocal: 'x', endsLocal: null, placeId: null } }, second] };
   const u = must(undo(r.state, c, bad));
-  assert.deepEqual(u.value, { undone: 3, kept: [{ id: 'e1', reason: 'failed' }] });
+  assert.deepEqual(u.value, { undone: 3, kept: [{ id: 'e1', reason: 'failed' }], rebased: NONE });
   assert.deepEqual(find(u.state, 'events', 'e1'), find(r.state, 'events', 'e1'));
   assert.equal(find(u.state, 'events', 'e3').placeId, find(s, 'events', 'e3').placeId);
   assert.ok(find(u.state, 'listItems', item.id).deletedAt);
@@ -339,8 +342,8 @@ test('保存した案をもう一度流すと断る。取り消した後・保�
 
   const r = must(run(s, [item, note]));
   assert.deepEqual([...A.savedAssistKeys(ledger, r.state)], [item.key, note.key]);
-  assert.deepEqual(run(r.state, [item]), no('already_saved'));
-  assert.deepEqual(run(r.state, [other, note]), no('already_saved'));
+  assert.deepEqual(run(r.state, [item]), no('already_saved', 'proplus.assist.error.alreadySaved'));
+  assert.deepEqual(run(r.state, [other, note]), no('already_saved', 'proplus.assist.error.alreadySaved'));
   // 外してあれば、残りは保存できる
   must(run(r.state, [{ ...item, selected: false }, other]));
   // ファイルへ書けなかった時は前の状態に戻るので、もう一度保存できる
@@ -522,8 +525,8 @@ test('engine：保存 → 読み直し → 取り消し → 読み直し。失�
   const second = await open();
   assert.deepEqual(second.getState().data, first.getState().data);
 
-  const u = must(await second.apply(A.buildAssistUndoOp(JSON.parse(JSON.stringify(r.value)))));
-  assert.deepEqual(u.value, { undone: 4, kept: [] });
+  const u = must(await second.apply(A.buildAssistUndoOp(JSON.parse(JSON.stringify(r.value)), new Map())));
+  assert.deepEqual(u.value, { undone: 4, kept: [], rebased: NONE });
   const third = await open();
   assert.deepEqual(third.getState().data, second.getState().data);
   const back = third.getState().data;
@@ -537,7 +540,7 @@ test('engine：閲覧のみでは、保存も取り消しも通らず 1 回も�
   const readOnly = fail('proplus.error.readOnly');
   for (const [data, op] of [
     [s, applyOp([addItem()])],
-    [r.state, A.buildAssistUndoOp(r.value)],
+    [r.state, A.buildAssistUndoOp(r.value, new Map())],
   ]) {
     const L = C.makeNativeLayout('file:///doc/');
     const env = createFakeEnv();
@@ -586,6 +589,91 @@ test('engine：同じ案の保存が 2 回続けて流れても 1 件。書け�
   assert.equal(count(), before);
   const [a, b] = await Promise.all([engine.apply(op), engine.apply(op)]);
   assert.equal(a.ok, true);
-  assert.deepEqual(b, no('already_saved'));
+  assert.deepEqual(b, no('already_saved', 'proplus.assist.error.alreadySaved'));
   assert.equal(count(), before + 1);
+});
+
+test('予定の案：保存した後は「保存済み」。予定が直されたら外れる。取り消すと、同じ予定の案に新しい baseUpdatedAt を返し、入れ直せばまた保存できる', () => {
+  const c = newCtx();
+  const s = base(c);
+  const ledger = new Map();
+  const moved = move('e1');
+  const sibling = { ...move('e1', { startsLocal: '2026-12-29T18:00', endsLocal: null }), selected: false };
+  const stale = { ...move('e1', { startsLocal: '2026-12-29T19:00', endsLocal: null }, { baseUpdatedAt: '2026-10-01T00:00:00.000Z' }), selected: false };
+  const linked = link('e3');
+  const drafts = [moved, sibling, stale, linked, { ...move('e2'), selected: false }];
+  const run = (state, list) => applyOp(list, undefined, ledger)(deepFreeze(state), c);
+
+  const r = must(run(s, drafts));
+  assert.deepEqual([...A.savedAssistKeys(ledger, r.state)], [moved.key, linked.key]);
+  assert.deepEqual(run(r.state, [moved]), no('already_saved', 'proplus.assist.error.alreadySaved'));
+  assert.deepEqual(run(r.state, [linked]), no('already_saved', 'proplus.assist.error.alreadySaved'));
+  // ファイルへ書けず前の状態に戻った・予定を直した・消した時は、保存済みでない
+  assert.equal(A.savedAssistKeys(ledger, s).size, 0);
+  const edited = must(E.proPlusOps.updateEvent(r.state, 'e1', { ...find(r.state, 'events', 'e1'), memo: 'mine' }, c)).state;
+  assert.deepEqual([...A.savedAssistKeys(ledger, edited)], [linked.key]);
+  assert.deepEqual([...A.savedAssistKeys(ledger, must(V2.deleteEventV2(r.state, 'e3', c)).state)], [moved.key]);
+
+  const u = must(undo(r.state, c, r.value, ledger));
+  const [at1, at3] = ['e1', 'e3'].map((id) => find(u.state, 'events', id).updatedAt);
+  assert.deepEqual([...u.value.rebased], [[moved.key, at1], [sibling.key, at1], [linked.key, at3]]);
+  assert.equal(A.savedAssistKeys(ledger, u.state).size, 0);
+  assert.deepEqual(run(u.state, [moved]), CHANGED);
+  const rebase = (d) => ({ ...d, change: { ...d.change, baseUpdatedAt: u.value.rebased.get(d.key) } });
+  const again = must(run(u.state, [rebase(moved), rebase(linked)]));
+  // 2 回目の保存と取り消しも同じ。前の保存の取り消しの元では、もう戻さず、何も返さない
+  assert.deepEqual(undo(again.state, c, r.value, ledger).value.rebased, NONE);
+  assert.deepEqual([...must(undo(again.state, c, again.value, ledger)).value.rebased.keys()], [moved.key, linked.key]);
+});
+
+test('戻さなかった予定の案には、新しい baseUpdatedAt を返さない', () => {
+  const c = newCtx();
+  const s = base(c);
+  const ledger = new Map();
+  const r = must(applyOp([move('e1'), link('e3')], undefined, ledger)(deepFreeze(s), c));
+  const edited = must(E.proPlusOps.updateEvent(r.state, 'e1', { ...find(r.state, 'events', 'e1'), memo: 'mine' }, c)).state;
+  const u = must(undo(edited, c, r.value, ledger));
+  assert.deepEqual([...u.value.rebased.keys()], [link('e3').key]);
+});
+
+test('engine：予定の案を保存して取り消し、返った baseUpdatedAt を入れてもう一度保存できる', async () => {
+  const L = C.makeNativeLayout('file:///doc/');
+  const env = createFakeEnv();
+  env.put(L.v2.main, JSON.stringify(base(newCtx())));
+  let ms = Date.parse('2026-12-10T00:00:00.000Z');
+  const engine = E.createProPlusEngine({
+    io: env.io, kv: env.kv, layout: L, attachmentsEnabled: true, now: () => new Date((ms += 1000)), newId: () => `mv-${ms}`, getT: () => tJa, hooks: {},
+  });
+  await engine.load();
+  engine.setAccess('full');
+  const ledger = new Map();
+  const draftMove = move('e1');
+  const r = must(await engine.apply(applyOp([draftMove], undefined, ledger)));
+  assert.deepEqual([...A.savedAssistKeys(ledger, engine.getState().data)], [draftMove.key]);
+  const u = must(await engine.apply(A.buildAssistUndoOp(r.value, ledger)));
+  const next = { ...draftMove, change: { ...draftMove.change, baseUpdatedAt: u.value.rebased.get(draftMove.key) } };
+  must(await engine.apply(applyOp([next], undefined, ledger)));
+  assert.equal(find(engine.getState().data, 'events', 'e1').startsLocal, '2026-12-29T14:00');
+});
+
+test('保存済みと入れ直し：時刻が同じになっても、消えた予定・戻していない予定・別の保存の案を混ぜない', () => {
+  // 1 回の保存の中の予定は、同じ時刻になり得る
+  const fixed = { ...newCtx(), now: () => '2026-12-10T00:00:00.000Z' };
+  const s = base(newCtx());
+  const ledger = new Map();
+  const r = must(applyOp([move('e1'), link('e3')], undefined, ledger)(deepFreeze(s), fixed));
+  const gone = { ...r.state, events: r.state.events.map((e) => (e.id === 'e1' ? { ...e, deletedAt: OLD } : e)) };
+  assert.deepEqual([...A.savedAssistKeys(ledger, gone)], [link('e3').key]);
+  const edited = { ...r.state, events: r.state.events.map((e) => (e.id === 'e1' ? { ...e, updatedAt: OLD } : e)) };
+  assert.deepEqual([...must(undo(edited, fixed, r.value, ledger)).value.rebased.keys()], [link('e3').key]);
+
+  // 前の保存の台帳の行は、後の保存の取り消しでは使わない
+  const c = newCtx();
+  const two = new Map();
+  const first = move('e1');
+  const a = must(applyOp([first], undefined, two)(deepFreeze(base(c)), c));
+  const ua = must(undo(a.state, c, a.value, two));
+  const second = move('e1', { startsLocal: '2026-12-29T16:00', endsLocal: null }, { baseUpdatedAt: ua.value.rebased.get(first.key) });
+  const b = must(applyOp([second], undefined, two)(deepFreeze(ua.state), c));
+  assert.deepEqual([...must(undo(b.state, c, b.value, two)).value.rebased.keys()], [second.key]);
 });
