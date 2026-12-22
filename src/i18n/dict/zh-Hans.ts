@@ -1049,6 +1049,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.mapLink.http': '请粘贴以 https 开头的链接',
   'proplus.mapLink.onlyOne': '请只粘贴一个要登记的链接',
   'proplus.mapLink.note': '不会导入地址和位置。如需添加地图图钉，请长按购物地图',
+  'proplus.mapLink.kept': '此地点已登记了其他地图链接',
   'proplus.place.name.label': '店名或地点名称',
   'proplus.place.name.placeholder': '例：车站前的面包店',
   'proplus.place.memo.label': '备注',

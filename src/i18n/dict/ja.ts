@@ -1052,6 +1052,7 @@ export const ja = {
   'proplus.mapLink.http': 'https で始まるリンクを貼ってください',
   'proplus.mapLink.onlyOne': '登録するリンクを 1 つだけ貼ってください',
   'proplus.mapLink.note': '住所や位置は取り込みません。地図のピンは、買い物マップを長押しして登録できます',
+  'proplus.mapLink.kept': 'この場所には、別の地図のリンクが登録されています',
   'proplus.place.name.label': '店名・地点名',
   'proplus.place.name.placeholder': '例：駅前のパン屋',
   'proplus.place.memo.label': 'メモ',

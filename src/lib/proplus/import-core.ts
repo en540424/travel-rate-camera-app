@@ -1,6 +1,6 @@
 /**
  * PP-09 取り込みの「下書き → 確認 → 1 回の保存」（純粋関数。画面の部品・通信・ログを持たない）。設計書 pp09 §3-4・§4-1・§13。
- * 画面は、下書きを `linkDraft` で作り、下の小さい関数で直し、`importDraftProblems` で検査して、`flow.run(buildImportOp(…), …)` で保存する。
+ * 画面は、入力を `openLinkForm` で作った 1 つの形に持ち、`linkFormDraft` で下書きにして、`importDraftProblems` で検査して、`flow.run(buildImportOp(…), …)` で保存する。
  * 利用者に見せる文は、呼び出し側の翻訳関数で、今の予定・場所の検査と同じ物を使う。
  */
 import type { TypedTranslator } from '@/i18n';
@@ -41,12 +41,7 @@ export type ImportEntry = 'schedule' | 'map';
 
 type TripRange = { startDate: string | null; endDate: string | null };
 
-// ─── 下書きを作る・直す ────────────────────────────────────────────────────────────
-
-/** 取り込みで予定を入れる時の形：題は場所の名前・時刻は空で終日（選んでいない時刻を入れない） */
-function importEvent(base: EventDraft, title: string, memo: string): EventDraft {
-  return { ...base, title, memo, allDay: true, time: '', endTime: '', placeId: null };
-}
+// ─── 画面の入力（フォーム）と、そこから下書きを導く ──────────────────────────────────
 
 /** この旅行の、同じリンクを持つ今ある場所。`url` が地図のリンクでなければ空 */
 export function placesWithSameLink(places: readonly Place[], tripId: number, url: string): Place[] {
@@ -60,77 +55,84 @@ export function canOfferAddMapUrl(place: Pick<Place, 'mapUrl'>): boolean {
   return place.mapUrl === null || place.mapUrl === undefined;
 }
 
+export type LinkPlaceChoice = { kind: 'new' } | { kind: 'existing'; placeId: string };
+
 /**
- * 見分けたリンク 1 つと入り口から下書きの初期値を作る。同じリンクの場所があれば、それを使う（先頭の 1 件）。
- * 無ければ名前が空の新しいスポット。予定は `schedule` から来た時だけ入れる。`eventBase` は `openEventDraft` の返り値。
+ * リンク 1 つを登録する画面の、入力の全部。画面は `{ ...form, name }` のように直すだけで、どの切り替えも入力を捨てない。
+ * 保存や検査に渡す形は `linkFormDraft` がその都度作る（直すたびに値を移し替えない）。
  */
-export function linkDraft(args: {
-  key: string; link: MapLink; entry: ImportEntry; eventBase: EventDraft; tripId: number; places: readonly Place[];
-}): ImportDraft {
+export type LinkForm = {
+  link: MapLink;
+  /** 「予定にも入れる」 */
+  useEvent: boolean;
+  placeChoice: LinkPlaceChoice;
+  /** 新しいスポットの名前（今ある場所を選んでいる間も残す） */
+  name: string;
+  /** 欄は 1 つ。予定があれば予定の、無ければ新しいスポットのメモになる */
+  memo: string;
+  /**
+   * 予定の題。null＝利用者がまだ直していない（場所の名前に付いて行く）。直したら文字列。
+   * 空にした時も文字列の '' のまま（打ち直しの途中で名前が入り直さない。保存の前の検査で「題が必要」になる）
+   */
+  title: string | null;
+} & Pick<EventDraft, 'date' | 'time' | 'endTime' | 'kind' | 'tz'>;
+
+/**
+ * 初期値。同じリンクの場所があれば、それを選ぶ（先頭の 1 件）。予定は `schedule` から来た時だけ入れる。
+ * `eventBase` は `openEventDraft` の返り値（日付・種類・タイムゾーンを使う。時刻は空＝選んでいない時刻を入れない）。
+ */
+export function openLinkForm(args: {
+  link: MapLink; entry: ImportEntry; eventBase: EventDraft; tripId: number; places: readonly Place[];
+}): LinkForm {
   const same = placesWithSameLink(args.places, args.tripId, args.link.url)[0];
-  const place: ImportPlace = same
-    ? { mode: 'existing', placeId: same.id, addMapUrl: null }
-    : { mode: 'new', name: '', mapUrl: args.link.url, memo: '' };
-  const event = args.entry === 'schedule' ? importEvent(args.eventBase, same?.name ?? '', '') : null;
+  const { date, kind, tz } = args.eventBase;
+  return {
+    link: args.link,
+    useEvent: args.entry === 'schedule',
+    placeChoice: same ? { kind: 'existing', placeId: same.id } : { kind: 'new' },
+    name: '', memo: '', title: null, date, time: '', endTime: '', kind, tz,
+  };
+}
+
+/** 画面に出す題 */
+export function linkFormTitle(form: LinkForm, places: readonly Place[]): string {
+  if (form.title !== null) return form.title;
+  const choice = form.placeChoice;
+  return choice.kind === 'new' ? form.name : places.find((p) => p.id === choice.placeId)?.name ?? '';
+}
+
+/** メモの欄を出すか。今ある場所で予定なしの時は書く所が無いので隠す（入力は `form.memo` に残る） */
+export function linkFormHasMemo(form: LinkForm): boolean {
+  return form.useEvent || form.placeChoice.kind === 'new';
+}
+
+/** 保存と検査に渡す下書き。時刻が空なら終日（終わりの時刻なし） */
+export function linkFormDraft(form: LinkForm, args: { key: string; places: readonly Place[] }): ImportDraft {
+  const choice = form.placeChoice;
+  let place: ImportPlace;
+  if (choice.kind === 'new') {
+    place = { mode: 'new', name: form.name, mapUrl: form.link.url, memo: form.useEvent ? '' : form.memo };
+  } else {
+    const cur = args.places.find((p) => p.id === choice.placeId);
+    place = { mode: 'existing', placeId: choice.placeId, addMapUrl: cur && canOfferAddMapUrl(cur) ? form.link.url : null };
+  }
+  const time = form.time.trim();
+  const event: EventDraft | null = form.useEvent
+    ? {
+      title: linkFormTitle(form, args.places), kind: form.kind, allDay: time === '', date: form.date, time, endTime: time === '' ? '' : form.endTime,
+      tz: form.tz, placeId: null, memo: form.memo,
+    }
+    : null;
   return { key: args.key, selected: true, place, event, flags: [], lines: null };
 }
 
-/** 新しいスポットの名前を変える。予定の題は、今の名前と同じ間だけ追い掛ける（利用者が直した題は変えない） */
-export function setImportName(draft: ImportDraft, name: string): ImportDraft {
-  if (draft.place.mode !== 'new') return draft;
-  const event = draft.event && draft.event.title === draft.place.name ? { ...draft.event, title: name } : draft.event;
-  return { ...draft, place: { ...draft.place, name }, event };
-}
-
-/** メモの欄の値：予定があれば予定の、無ければ新しいスポットの。今ある場所で予定が無い時は、書く所が無いので null */
-export function importMemo(draft: ImportDraft): string | null {
-  if (draft.event) return draft.event.memo;
-  return draft.place.mode === 'new' ? draft.place.memo : null;
-}
-
-export function setImportMemo(draft: ImportDraft, memo: string): ImportDraft {
-  if (draft.event) return { ...draft, event: { ...draft.event, memo } };
-  return draft.place.mode === 'new' ? { ...draft, place: { ...draft.place, memo } } : draft;
-}
-
-/**
- * 「予定にも入れる」の切り替え。`eventBase` があれば入れ（スポットのメモを予定へ移す）、null なら外す（予定のメモをスポットへ移す）。
- * `existingName` は、今ある場所を使う時の題の初期値。今ある場所で外すと、予定のメモは捨てる（今ある場所のメモは変えない）
- */
-export function setImportEvent(draft: ImportDraft, eventBase: EventDraft | null, existingName = ''): ImportDraft {
-  const { place, event } = draft;
-  if (eventBase !== null) {
-    if (event !== null) return draft;
-    const next = importEvent(eventBase, place.mode === 'new' ? place.name : existingName, place.mode === 'new' ? place.memo : '');
-    return { ...draft, event: next, place: place.mode === 'new' ? { ...place, memo: '' } : place };
-  }
-  if (event === null) return draft;
-  return { ...draft, event: null, place: place.mode === 'new' ? { ...place, memo: event.memo } : place };
-}
-
-/** 時刻を入れたら終日を外し、空に戻したら終日へ戻す（§4-1 の 4） */
-export function setImportTime(draft: ImportDraft, time: string): ImportDraft {
-  if (draft.event === null) return draft;
-  return { ...draft, event: { ...draft.event, time, allDay: time.trim() === '' } };
-}
-
-/**
- * 同じリンクの場所がある時の「今ある場所を使う／新しく作る」の切り替え。予定の題は、今の場所の名前と同じ間だけ切り替え先の名前にする。
- * メモは予定にあれば残る。予定が無い時に今ある場所へ切り替えると、新しいスポットのメモは捨てる
- */
-export function chooseImportPlace(
-  draft: ImportDraft, choice: { kind: 'existing'; place: Place } | { kind: 'new' }, url: string, places: readonly Place[],
-): ImportDraft {
-  const cur = draft.place;
-  // 今の選びをもう一度押しても、入力を消さない
-  if (choice.kind === 'new' ? cur.mode === 'new' : cur.mode === 'existing' && cur.placeId === choice.place.id) return draft;
-  const curName = cur.mode === 'new' ? cur.name : cur.mode === 'existing' ? places.find((p) => p.id === cur.placeId)?.name ?? '' : '';
-  const place: ImportPlace = choice.kind === 'existing'
-    ? { mode: 'existing', placeId: choice.place.id, addMapUrl: canOfferAddMapUrl(choice.place) ? url : null }
-    : { mode: 'new', name: '', mapUrl: url, memo: '' };
-  const nextName = choice.kind === 'existing' ? choice.place.name : '';
-  const event = draft.event && draft.event.title === curName ? { ...draft.event, title: nextName } : draft.event;
-  return { ...draft, place, event };
+/** 利用者の入力が初期値から変わったか（離れる時の確認に使う。元へ戻せば false） */
+export function linkFormDirty(form: LinkForm, initial: LinkForm): boolean {
+  const input = (f: LinkForm) => JSON.stringify([
+    f.useEvent, f.placeChoice.kind, f.placeChoice.kind === 'existing' ? f.placeChoice.placeId : null,
+    f.name, f.memo, f.title, f.date, f.time, f.endTime, f.kind, f.tz,
+  ]);
+  return input(form) !== input(initial);
 }
 
 /** 保存して何かが変わる下書きがあるか（画面の「登録」を押せるかに使う） */
@@ -141,7 +143,9 @@ export function importHasWork(drafts: readonly ImportDraft[]): boolean {
 
 // ─── 名前の候補 ───────────────────────────────────────────────────────────────────
 
-/** URL（`scheme://` と、scheme を省いた地図のリンク・`www.`）の始まり。ここから後ろは候補にしない */
+/** 前の文字に空白なしで続いても、ここで切る（英字の店名が scheme の一部に見えないように先に探す） */
+const HTTP_START = /https?:\/\//i;
+/** そのほかの URL（`scheme://` と、scheme を省いた地図のリンク・`www.`）の始まり。ここから後ろは候補にしない */
 const URL_START = /[a-z][a-z0-9+.-]{0,20}:\/\/|www\.|maps\.app\.goo\.gl\/|goo\.gl\/|maps\.apple|(?:maps\.)?google\.[a-z.]+\/maps/i;
 /** URL を外した後ろに残る、開きかっこ・区切りの記号（1 文字） */
 const TRAILING_OPENER = /[\s([{<:\-|・：（［【「『〈《、,]/;
@@ -169,11 +173,23 @@ function clipName(s: string, max: number): string {
 /** 貼った文の、URL 以外の最初の空でない行（60 字まで）。無ければ null */
 export function nameCandidate(text: string): string | null {
   for (const raw of text.split(/\r\n|\r|\n|\u2028|\u2029/)) {
-    const at = raw.search(URL_START);
+    const http = raw.search(HTTP_START);
+    const head = http === -1 ? raw : raw.slice(0, http);
+    const other = head.search(URL_START);
+    const at = other === -1 ? http : other;
     const line = (at === -1 ? raw : trimOpeners(raw.slice(0, at))).trim();
     if (!ONLY_MARKS.test(line)) return clipName(line, PLACE_NAME_MAX);
   }
   return null;
+}
+
+/** 同じスポットになる下書きのメモを改行でつなぐ（同じ文は 1 回） */
+function spotMemo(drafts: readonly ImportDraft[], key: string): string {
+  const memos = new Set<string>();
+  for (const { place } of drafts) {
+    if (place.mode === 'new' && spotKey(place) === key && place.memo.trim() !== '') memos.add(place.memo.trim());
+  }
+  return [...memos].join('\n');
 }
 
 // ─── 検査 ────────────────────────────────────────────────────────────────────────
@@ -191,7 +207,11 @@ export function importDraftProblems(args: {
   const warnings: string[] = [];
   const { place } = draft;
   if (place.mode === 'new') {
-    const v = validatePlaceInput({ name: place.name, memo: place.memo, mapUrl: place.mapUrl, tripId }, t, parseMapLink);
+    // 選ばれた下書きは、同じスポットになるほかの下書きとつないだメモで見る（保存の時の形）
+    const memo = draft.selected
+      ? spotMemo([draft, ...otherDrafts.filter((d) => d.selected && d.key !== draft.key)], spotKey(place))
+      : place.memo;
+    const v = validatePlaceInput({ name: place.name, memo, mapUrl: place.mapUrl, tripId }, t, parseMapLink);
     if (!v.ok) errors.push(...v.errors);
   } else if (place.mode === 'existing' && place.addMapUrl !== null && parseMapLink(place.addMapUrl.trim()) === null) {
     errors.push(t('proplus.place.error.mapUrlInvalid'));
@@ -225,8 +245,6 @@ export type ImportCounts = {
   events: number;
   /** 今ある場所へリンクを足した数 */
   linksAdded: number;
-  /** 足そうとしたが、もうリンクがあって変えなかった数 */
-  linksKept: number;
 };
 
 /** 同じ名前・同じリンクの新しいスポットは 1 つにする。リンクの形でない値は、そのまま鍵に残して検査で落とす */
@@ -238,6 +256,7 @@ function spotKey(place: { name: string; mapUrl: string | null }): string {
 /**
  * 選んだ下書きを全部足す 1 つの操作。1 件でも失敗したら失敗だけを返す（状態は変わらない）。
  * 選んだ下書きが 0 件なら失敗。`tripRange` は予定の追加の画面と同じ物（`eventTripRange`）。
+ * 足そうとした場所に、保存の時の状態で別のリンクがあれば、全体を失敗にする（画面は今の場所の一覧から下書きを作り直すので、次の操作は通る）。
  * 成功の `warnings` は予定の期間の外の警告（同じ文は 1 つ）。
  * 旅行が消えた事はここでは分からないので、画面は `flow.run(…, { requireTripId: tripId })` で呼ぶ。
  */
@@ -246,13 +265,8 @@ export function buildImportOp(args: { tripId: number; drafts: readonly ImportDra
   const drafts = args.drafts.filter((d) => d.selected);
   return (s: ProPlusStateV2, c: OpContext): OpResultV2<ImportCounts> => {
     if (drafts.length === 0) return { ok: false, errors: [c.t('proplus.error.saveFailed')] };
-    // 共有するスポットのメモは、最初に書かれている物
-    const spotMemos = new Map<string, string>();
-    for (const d of drafts) {
-      if (d.place.mode === 'new' && d.place.memo.trim() !== '' && !spotMemos.has(spotKey(d.place))) spotMemos.set(spotKey(d.place), d.place.memo);
-    }
     const spots = new Map<string, string>();
-    const counts: ImportCounts = { places: 0, events: 0, linksAdded: 0, linksKept: 0 };
+    const counts: ImportCounts = { places: 0, events: 0, linksAdded: 0 };
     let state = s;
     const warnings = new Set<string>();
     for (const d of drafts) {
@@ -269,13 +283,14 @@ export function buildImportOp(args: { tripId: number; drafts: readonly ImportDra
           if (!r.ok) return r;
           state = r.state;
           if (r.value.added) counts.linksAdded += 1;
-          else counts.linksKept += 1;
+          // 同じリンクがもう付いているのは成功。別の値なら、黙って落とさずに全体をやめる
+          else if (r.value.place.mapUrl !== parseMapLink(place.addMapUrl.trim())?.url) return { ok: false, errors: [c.t('proplus.mapLink.kept')] };
         }
       } else if (place.mode === 'new') {
         const key = spotKey(place);
         placeId = spots.get(key) ?? null;
         if (placeId === null) {
-          const r = proPlusOps.addPlace(state, { name: place.name, memo: spotMemos.get(key) ?? place.memo, mapUrl: place.mapUrl, tripId }, c);
+          const r = proPlusOps.addPlace(state, { name: place.name, memo: spotMemo(drafts, key), mapUrl: place.mapUrl, tripId }, c);
           if (!r.ok) return r;
           state = r.state;
           placeId = r.value.id;

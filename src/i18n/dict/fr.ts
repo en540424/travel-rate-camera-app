@@ -1049,6 +1049,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.mapLink.http': 'Collez un lien commençant par https',
   'proplus.mapLink.onlyOne': 'Collez un seul lien à enregistrer',
   'proplus.mapLink.note': 'Les adresses et les positions ne sont pas importées. Pour ajouter un repère, appuyez longuement sur la carte des achats',
+  'proplus.mapLink.kept': 'Ce lieu a déjà un autre lien de carte',
   'proplus.place.name.label': 'Nom de la boutique/du lieu',
   'proplus.place.name.placeholder': 'Ex. : boulangerie près de la gare',
   'proplus.place.memo.label': 'Note',

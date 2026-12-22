@@ -1051,6 +1051,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.mapLink.http': 'Hãy dán liên kết bắt đầu bằng https',
   'proplus.mapLink.onlyOne': 'Hãy dán chỉ một liên kết cần lưu',
   'proplus.mapLink.note': 'Địa chỉ và vị trí không được nhập. Để thêm ghim, hãy nhấn giữ bản đồ mua sắm',
+  'proplus.mapLink.kept': 'Địa điểm này đã có một liên kết bản đồ khác',
   'proplus.place.name.label': 'Tên cửa hàng hoặc điểm',
   'proplus.place.name.placeholder': 'Ví dụ: Tiệm bánh mì gần ga',
   'proplus.place.memo.label': 'Ghi chú',

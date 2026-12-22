@@ -1049,6 +1049,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.mapLink.http': 'โปรดวางลิงก์ที่ขึ้นต้นด้วย https',
   'proplus.mapLink.onlyOne': 'โปรดวางลิงก์ที่ต้องการบันทึกเพียงลิงก์เดียว',
   'proplus.mapLink.note': 'ระบบไม่นำเข้าที่อยู่หรือตำแหน่ง หากต้องการเพิ่มหมุด ให้แตะค้างที่แผนที่ช้อปปิ้ง',
+  'proplus.mapLink.kept': 'สถานที่นี้มีลิงก์แผนที่อื่นบันทึกไว้แล้ว',
   'proplus.place.name.label': 'ชื่อร้านหรือชื่อจุด',
   'proplus.place.name.placeholder': 'เช่น ร้านขนมปังหน้าสถานี',
   'proplus.place.memo.label': 'โน้ต',

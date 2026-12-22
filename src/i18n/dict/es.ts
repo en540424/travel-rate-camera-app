@@ -1052,6 +1052,7 @@ export const es: Record<MessageKey, DictValue> = {
   'proplus.mapLink.http': 'Pega un enlace que empiece por https',
   'proplus.mapLink.onlyOne': 'Pega un solo enlace para guardarlo',
   'proplus.mapLink.note': 'No se importan direcciones ni ubicaciones. Para añadir un marcador, mantén pulsado el mapa de compras',
+  'proplus.mapLink.kept': 'Este lugar ya tiene otro enlace de mapa',
   'proplus.place.name.label': 'Nombre de tienda o lugar',
   'proplus.place.name.placeholder': 'p. ej., Panadería junto a la estación',
   'proplus.place.memo.label': 'Nota',

@@ -1052,6 +1052,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.mapLink.http': 'Incolla un link che inizia con https',
   'proplus.mapLink.onlyOne': 'Incolla un solo link da salvare',
   'proplus.mapLink.note': 'Indirizzi e posizioni non vengono importati. Per aggiungere un segnaposto, tieni premuto sulla Mappa acquisti',
+  'proplus.mapLink.kept': 'Questo luogo ha già un altro link della mappa',
   'proplus.place.name.label': 'Nome del negozio o del punto',
   'proplus.place.name.placeholder': 'es. Panetteria vicino alla stazione',
   'proplus.place.memo.label': 'Nota',

@@ -1049,6 +1049,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.mapLink.http': '請貼上以 https 開頭的連結',
   'proplus.mapLink.onlyOne': '請只貼上一個要登錄的連結',
   'proplus.mapLink.note': '不會匯入地址與位置。如需新增地圖圖釘，請長按購物地圖',
+  'proplus.mapLink.kept': '此地點已登錄了其他地圖連結',
   'proplus.place.name.label': '店名或地點名稱',
   'proplus.place.name.placeholder': '例：車站前的麵包店',
   'proplus.place.memo.label': '備註',

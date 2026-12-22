@@ -1052,6 +1052,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.mapLink.http': 'Paste a link that starts with https',
   'proplus.mapLink.onlyOne': 'Paste only one link to save',
   'proplus.mapLink.note': 'Addresses and locations aren’t imported. To add a map pin, long-press the shopping map',
+  'proplus.mapLink.kept': 'This place already has a different map link',
   'proplus.place.name.label': 'Shop or place name',
   'proplus.place.name.placeholder': 'e.g. Bakery near the station',
   'proplus.place.memo.label': 'Note',

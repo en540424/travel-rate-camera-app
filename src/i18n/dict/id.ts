@@ -1049,6 +1049,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.mapLink.http': 'Tempel tautan yang diawali https',
   'proplus.mapLink.onlyOne': 'Tempel satu tautan saja untuk disimpan',
   'proplus.mapLink.note': 'Alamat dan lokasi tidak diimpor. Untuk menambah pin, tekan lama peta belanja',
+  'proplus.mapLink.kept': 'Tempat ini sudah memiliki tautan peta lain',
   'proplus.place.name.label': 'Nama toko atau titik',
   'proplus.place.name.placeholder': 'mis. Toko roti dekat stasiun',
   'proplus.place.memo.label': 'Memo',

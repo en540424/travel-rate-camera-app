@@ -140,7 +140,7 @@ export function buildImportOp(args: { tripId: number; drafts: readonly ImportDra
 export function importDraftProblems(args: { draft: ImportDraft; otherDrafts: readonly ImportDraft[]; tripId: number; events: readonly TripEvent[]; tripRange: …; t: TypedTranslator }): { errors: string[]; warnings: string[] };
 ```
 
-- **今ある場所へリンクを足すのは、専用の操作 `setPlaceMapUrl(s, placeId, mapUrl, clock)` を新しく作る**（`mapUrl` と `updatedAt` だけを変える）。今の `updatePlace` は使わない：渡さなかった座標と `coordSource` は null、メモは空になるので、利用者が長押しで付けたピンとメモが消える。この操作は保存の時の状態で「まだリンクが無い」事をもう一度見る（同じ場所に 2 つの下書きが当たった時は、先の 1 つだけが付く）
+- **今ある場所へリンクを足すのは、専用の操作 `setPlaceMapUrl(s, placeId, mapUrl, clock)` を新しく作る**（`mapUrl` と `updatedAt` だけを変える）。今の `updatePlace` は使わない：渡さなかった座標と `coordSource` は null、メモは空になるので、利用者が長押しで付けたピンとメモが消える。この操作は保存の時の状態で「まだリンクが無い」事をもう一度見る。**別のリンクがもうある時は、`buildImportOp` が取り込みの全体を失敗にして理由（`mapLink.kept`）を出す**（黙って足さずに成功と見せない。画面は残り、今の場所の一覧から下書きを作り直すので、もう一度押せば通る）。同じ場所に 2 つの下書きが違うリンクを足す時も失敗。同じリンクなら成功のまま
 - `buildImportOp` は中で `proPlusOps.addPlace` か `setPlaceMapUrl` → `proPlusOps.addEvent` を順に呼ぶ（今の検査・上限をそのまま通す）。途中で失敗したら、最初の状態のまま失敗を返す＝**半分だけ入る事が無い**（`buildSavePlaceOp` の「追加と紐付けを 1 回の保存で」と同じ形）
 - 同じ取り込みの中で名前とリンクが同じ「new」は、スポットを 1 つだけ作り、予定がそれを共有する
 - 画面は `flow.run(buildImportOp(…), { leaveOnSuccess: true, requireTripId: tripId })`。`requireTripId` で、確認中に旅行が消えた時に別の旅行へ入れない
@@ -523,7 +523,7 @@ AI が読み取った内容です。日時と場所を確かめてから追加�
 | B | `mapLink.open`／`mapLink.open.a11y` | 地図で開く／{name}を地図アプリで開く |
 | | `mapLink.label`／`mapLink.clear` | 地図のリンク／リンクを消す |
 | | `mapLink.found.google`／`mapLink.found.apple` | Googleマップのリンク／Appleマップのリンク |
-| | `mapLink.none`／`mapLink.http`／`mapLink.many` | 地図のリンクが見つかりません／https で始まるリンクを貼ってください／登録するリンクを選んでください |
+| | `mapLink.none`／`mapLink.http`／`mapLink.many`／`mapLink.onlyOne`（場所の編集）／`mapLink.kept` | 地図のリンクが見つかりません／https で始まるリンクを貼ってください／登録するリンクを選んでください／登録するリンクを 1 つだけ貼ってください／この場所には、別の地図のリンクが登録されています |
 | | `mapLink.useAsName` | 「{text}」を名前に使う |
 | | `mapLink.alsoEvent` | 予定にも入れる |
 | | `mapLink.duplicate.title`／`.useExisting`／`.createNew` | 同じリンクの場所があります／今ある場所を使う／新しく作る |

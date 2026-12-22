@@ -51,7 +51,7 @@ test('20 件を 1 回で足す。予定の場所は place から決め、下書�
   }));
   const r = run(state(), drafts);
   assert.equal(r.ok, true);
-  assert.deepEqual(r.value, { places: 20, events: 20, linksAdded: 0, linksKept: 0 });
+  assert.deepEqual(r.value, { places: 20, events: 20, linksAdded: 0 });
   const added = r.state.places.slice(1);
   assert.equal(added.length, 20);
   const events = r.state.events.slice(1);
@@ -66,7 +66,7 @@ test('場所なしの予定は placeId が null・スポットだけは予定を
     draft('b', { event: null }),
     draft('c', { selected: false, place: spot({ name: 'no' }) }),
   ]);
-  assert.deepEqual(r.value, { places: 1, events: 1, linksAdded: 0, linksKept: 0 });
+  assert.deepEqual(r.value, { places: 1, events: 1, linksAdded: 0 });
   assert.equal(r.state.events.at(-1).placeId, null);
   assert.deepEqual(r.state.places.map((p) => p.name), ['Bakery', 'Cafe']);
 });
@@ -107,34 +107,62 @@ test('形の違うリンクは、リンクなしのスポットと共有せず�
 
 test('今ある場所へリンクを足す：mapUrl と updatedAt だけが変わる', () => {
   const r = run(state(), [draft('a', { place: { mode: 'existing', placeId: 'pl1', addMapUrl: G } })]);
-  assert.deepEqual(r.value, { places: 0, events: 1, linksAdded: 1, linksKept: 0 });
+  assert.deepEqual(r.value, { places: 0, events: 1, linksAdded: 1 });
   const p = r.state.places[0];
   assert.deepEqual(p, { ...FULL, mapUrl: G, updatedAt: p.updatedAt });
   assert.notEqual(p.updatedAt, FULL.updatedAt);
   assert.equal(r.state.events.at(-1).placeId, 'pl1');
 });
 
-test('別のリンク（開けない値でも）があれば変えず、数える。addMapUrl が null なら場所に触らない', () => {
+test('足そうとした場所に別のリンク（開けない値でも）があれば、全体が失敗。同じ URL なら成功で数えない。addMapUrl が null なら場所に触らない', () => {
+  const add = (addMapUrl) => [draft('b'), draft('a', { place: { mode: 'existing', placeId: 'pl1', addMapUrl } })];
   for (const mapUrl of [G2, OUTSIDE]) {
-    const s = state([{ ...FULL, mapUrl }]);
-    const r = run(s, [draft('a', { place: { mode: 'existing', placeId: 'pl1', addMapUrl: G } })]);
-    assert.deepEqual(r.value, { places: 0, events: 1, linksAdded: 0, linksKept: 1 });
+    assert.deepEqual(run(state([{ ...FULL, mapUrl }]), add(G)), { ok: false, errors: [tJa('proplus.mapLink.kept')] });
+  }
+  for (const addMapUrl of [G, ` ${G} `]) {
+    const s = state([{ ...FULL, mapUrl: G }]);
+    const r = run(s, add(addMapUrl));
+    assert.deepEqual(r.value, { places: 1, events: 2, linksAdded: 0 });
     assert.equal(r.state.places[0], s.places[0]);
   }
-  const s = state();
-  const r = run(s, [draft('a', { place: { mode: 'existing', placeId: 'pl1', addMapUrl: null } })]);
-  assert.deepEqual(r.value, { places: 0, events: 1, linksAdded: 0, linksKept: 0 });
+  const s = state([{ ...FULL, mapUrl: G2 }]);
+  const r = run(s, add(null));
+  assert.deepEqual(r.value, { places: 1, events: 2, linksAdded: 0 });
   assert.equal(r.state.places[0], s.places[0]);
 });
 
-test('2 つの下書きが同じ場所に当たる：先の 1 つだけが付き、予定は両方その場所', () => {
-  const r = run(state(), [
+test('2 つの下書きが同じ場所へ：同じリンクなら付くのは 1 回、違うリンクなら全体が失敗', () => {
+  const two = (second) => [
     draft('a', { place: { mode: 'existing', placeId: 'pl1', addMapUrl: G } }),
-    draft('b', { place: { mode: 'existing', placeId: 'pl1', addMapUrl: G2 }, event: event({ title: 'B' }) }),
-  ]);
-  assert.deepEqual(r.value, { places: 0, events: 2, linksAdded: 1, linksKept: 1 });
-  assert.equal(r.state.places[0].mapUrl, G);
+    draft('b', { place: { mode: 'existing', placeId: 'pl1', addMapUrl: second }, event: event({ title: 'B' }) }),
+  ];
+  const r = run(state(), two(G));
+  assert.deepEqual(r.value, { places: 0, events: 2, linksAdded: 1 });
   assert.deepEqual(r.state.events.slice(1).map((e) => e.placeId), ['pl1', 'pl1']);
+  assert.deepEqual(run(state(), two(G2)), { ok: false, errors: [tJa('proplus.mapLink.kept')] });
+});
+
+test('別のリンクで失敗した時は何も書かれず、今の場所の一覧から作り直した下書きで 2 回目が通る', async () => {
+  const { e, engine } = await loaded('full', (env) => env.put(L.v2.main, JSON.stringify(state())));
+  const eventBase = { title: '', kind: 'sightseeing', allDay: false, date: '2027-01-05', time: '10:00', endTime: '', tz: 'Asia/Tokyo', placeId: null, memo: '' };
+  const form = {
+    ...I.openLinkForm({ link: { app: 'google', url: G2 }, entry: 'schedule', eventBase, tripId: 1, places: engine.getState().data.places }),
+    placeChoice: { kind: 'existing', placeId: 'pl1' }, memo: 'keep',
+  };
+  const stale = I.linkFormDraft(form, { key: 'k', places: engine.getState().data.places });
+  assert.equal(stale.place.addMapUrl, G2);
+  // 画面が下書きを作った後で、場所に別のリンクが付く
+  assert.equal((await engine.apply((s, c) => E.proPlusOps.setPlaceMapUrl(s, 'pl1', G, c))).ok, true);
+  e.resetCount();
+  const before = engine.getState().data;
+  assert.deepEqual(await engine.apply(op([draft('n'), stale])), { ok: false, errors: [tJa('proplus.mapLink.kept')] });
+  assert.equal(engine.getState().data, before);
+  assert.equal(e.ctl.mut, 0);
+  const fresh = I.linkFormDraft(form, { key: 'k', places: engine.getState().data.places });
+  const r = await engine.apply(op([draft('n'), fresh]));
+  assert.equal(r.ok, true);
+  assert.equal(engine.getState().data.places[0].mapUrl, G);
+  assert.deepEqual(engine.getState().data.events.at(-1).memo, 'keep');
 });
 
 test('今ある場所が、違う旅行・旅行なし・削除済み・無い時は失敗（予定もリンクも無い下書きでも）', () => {
@@ -310,22 +338,37 @@ test('同じ予定：保存済みと、先にある選ばれた下書きとだ�
   assert.deepEqual(problems(b, { otherDrafts: [long, b] }).warnings, []);
 });
 
-// ─── 下書き ──────────────────────────────────────────────────────────────────────
+// ─── 画面の入力（フォーム） ────────────────────────────────────────────────────────
 
 const link = { app: 'google', url: G2 };
-const make = (entry, places = []) => I.linkDraft({ key: 'k', link, entry, eventBase: BASE, tripId: 1, places });
+const PLACES = [{ ...FULL, mapUrl: G2 }, { ...FULL, id: 'pl2', name: 'NoLink' }, { ...FULL, id: 'pl3', name: 'Other', mapUrl: OUTSIDE }];
+const open = (entry, places = []) => I.openLinkForm({ link, entry, eventBase: BASE, tripId: 1, places });
+const toDraft = (form, places = PLACES) => I.linkFormDraft(form, { key: 'k', places });
+const NEW = { kind: 'new' };
+const existing = (placeId) => ({ kind: 'existing', placeId });
 
-test('linkDraft：名前は空・予定はスケジュールから来た時だけ・時刻は空で終日', () => {
-  assert.deepEqual(make('map'), { key: 'k', selected: true, place: { mode: 'new', name: '', mapUrl: G2, memo: '' }, event: null, flags: [], lines: null });
-  assert.deepEqual(make('schedule').event, { ...BASE, title: '', memo: '', allDay: true, time: '', endTime: '', placeId: null });
-  assert.equal(Screen.eventFormInput(make('schedule').event, 1).startsLocal, '2027-01-05');
+test('openLinkForm：入力は空・予定はスケジュールから来た時だけ・時刻は空', () => {
+  const want = {
+    link, useEvent: false, placeChoice: NEW, name: '', memo: '', title: null,
+    date: '2027-01-05', time: '', endTime: '', kind: 'sightseeing', tz: 'Asia/Tokyo',
+  };
+  assert.deepEqual(open('map'), want);
+  assert.deepEqual(open('schedule'), { ...want, useEvent: true });
+  assert.deepEqual(toDraft(open('map'), []), {
+    key: 'k', selected: true, place: { mode: 'new', name: '', mapUrl: G2, memo: '' }, event: null, flags: [], lines: null,
+  });
+  assert.deepEqual(toDraft(open('schedule'), []).event, {
+    title: '', kind: 'sightseeing', allDay: true, date: '2027-01-05', time: '', endTime: '', tz: 'Asia/Tokyo', placeId: null, memo: '',
+  });
 });
 
-test('linkDraft：同じリンクの場所があれば使う（違う旅行・削除済みは使わない）', () => {
+test('openLinkForm：同じリンクの場所があれば選ぶ（違う旅行・削除済みは選ばない）', () => {
   const same = { ...FULL, mapUrl: G2 };
-  const d = make('schedule', [{ ...same, id: 'o', tripId: 2 }, { ...same, id: 'd', deletedAt: 'x' }, same]);
-  assert.deepEqual(d.place, { mode: 'existing', placeId: 'pl1', addMapUrl: null });
-  assert.equal(d.event.title, 'Bakery');
+  const places = [{ ...same, id: 'o', tripId: 2 }, { ...same, id: 'd', deletedAt: 'x' }, same];
+  const f = open('schedule', places);
+  assert.deepEqual(f.placeChoice, existing('pl1'));
+  assert.equal(I.linkFormTitle(f, places), 'Bakery');
+  assert.equal(toDraft(f, places).event.title, 'Bakery');
 });
 
 test('placesWithSameLink：形の違う URL では、リンクの無い場所に当たらない', () => {
@@ -334,51 +377,114 @@ test('placesWithSameLink：形の違う URL では、リンクの無い場所に
   assert.deepEqual(I.placesWithSameLink(places, 1, G2).map((p) => p.id), ['g']);
 });
 
-test('canOfferAddMapUrl は null と undefined だけ', () => {
+test('canOfferAddMapUrl は null と undefined だけ。リンクのある場所・無い場所には addMapUrl を付けない', () => {
   assert.deepEqual([undefined, null, '', OUTSIDE, G].map((mapUrl) => I.canOfferAddMapUrl({ mapUrl })), [true, true, false, false, false]);
+  const add = (placeId) => toDraft({ ...open('map'), placeChoice: existing(placeId) }).place.addMapUrl;
+  assert.deepEqual(['pl1', 'pl2', 'pl3', 'gone'].map(add), [null, G2, null, null]);
 });
 
-test('名前は題へ追い掛ける（直した題は変えない）。時刻で終日が切り替わる', () => {
-  let d = I.setImportName(make('schedule'), 'A');
-  assert.equal(d.event.title, 'A');
-  d = I.setImportName(d, 'AB');
-  assert.equal(d.event.title, 'AB');
-  d = I.setImportName({ ...d, event: { ...d.event, title: 'mine' } }, 'ABC');
-  assert.deepEqual([d.place.name, d.event.title], ['ABC', 'mine']);
-  d = I.setImportTime(d, '12:30');
-  assert.deepEqual([d.event.time, d.event.allDay], ['12:30', false]);
-  d = I.setImportTime(d, '');
-  assert.deepEqual([d.event.time, d.event.allDay], ['', true]);
+test('題：直すまで名前に付いて行く。直した後は、名前が途中で同じになっても変わらない。空にしても名前は入り直さない', () => {
+  let f = open('schedule');
+  f = { ...f, name: '鮨' };
+  assert.equal(I.linkFormTitle(f, []), '鮨');
+  f = { ...f, title: '寿司' };
+  for (const name of ['寿', '寿司', '寿司屋']) {
+    f = { ...f, name };
+    assert.equal(toDraft(f, []).event.title, '寿司');
+  }
+  f = { ...f, title: '' };
+  assert.equal(I.linkFormTitle(f, []), '');
+  assert.deepEqual(problems(toDraft(f, [])).errors, [tJa('proplus.event.error.titleRequired')]);
 });
 
-test('メモは予定がある時は予定へ、無ければスポットへ移る', () => {
-  let d = I.setImportMemo(I.setImportName(make('map'), 'A'), 'm');
-  assert.equal(d.place.memo, 'm');
-  d = I.setImportEvent(d, BASE);
-  assert.deepEqual([d.event.title, d.event.memo, d.place.memo, d.event.allDay, I.importMemo(d)], ['A', 'm', '', true, 'm']);
-  d = I.setImportMemo(d, 'n');
-  d = I.setImportEvent(d, null);
-  assert.deepEqual([d.event, d.place.memo, I.importMemo(d)], [null, 'n', 'n']);
-  const ex = make('map', [{ ...FULL, mapUrl: G2 }]);
-  assert.equal(I.importMemo(ex), null);
-  assert.equal(I.setImportEvent(ex, BASE, 'Bakery').event.title, 'Bakery');
+test('切り替えを何度行き来しても、入力は全部残る', () => {
+  const typed = {
+    ...open('schedule', PLACES), placeChoice: NEW, name: '寿司屋', memo: '予約', title: '昼の寿司',
+    date: '2027-01-09', time: '12:00', endTime: '13:00', kind: 'meal', tz: 'Europe/Paris',
+  };
+  const first = toDraft(typed);
+  let f = typed;
+  for (let i = 0; i < 3; i++) {
+    for (const patch of [{ useEvent: false }, { placeChoice: existing('pl2') }, { useEvent: true }, { placeChoice: NEW }]) {
+      f = { ...f, ...patch };
+      toDraft(f);
+    }
+  }
+  assert.deepEqual(f, typed);
+  assert.deepEqual(toDraft(f), first);
+  assert.deepEqual(first.event, {
+    title: '昼の寿司', kind: 'meal', allDay: false, date: '2027-01-09', time: '12:00', endTime: '13:00', tz: 'Europe/Paris', placeId: null, memo: '予約',
+  });
+  assert.deepEqual(first.place, { mode: 'new', name: '寿司屋', mapUrl: G2, memo: '' });
+  assert.equal(toDraft({ ...typed, useEvent: false }).place.memo, '予約');
 });
 
-test('今ある場所と新しいスポットの切り替え・保存する物があるか', () => {
-  const places = [{ ...FULL, mapUrl: G2 }, { ...FULL, id: 'pl2', name: 'NoLink' }];
-  const ex = make('schedule', places);
-  const n = I.chooseImportPlace(ex, { kind: 'new' }, G2, places);
-  assert.deepEqual([n.place, n.event.title], [{ mode: 'new', name: '', mapUrl: G2, memo: '' }, '']);
-  const other = I.chooseImportPlace(ex, { kind: 'existing', place: places[1] }, G2, places);
-  assert.deepEqual([other.place, other.event.title], [{ mode: 'existing', placeId: 'pl2', addMapUrl: G2 }, 'NoLink']);
-  const typed = I.setImportMemo(I.setImportName(make('schedule'), 'A'), 'm');
-  assert.equal(I.chooseImportPlace(typed, { kind: 'new' }, G2, places), typed);
-  assert.equal(I.chooseImportPlace(ex, { kind: 'existing', place: places[0] }, G2, places), ex);
-  assert.equal(I.importHasWork([make('map', places)]), false);
-  assert.equal(I.importHasWork([I.chooseImportPlace(make('map', places), { kind: 'existing', place: places[1] }, G2, places)]), true);
-  assert.equal(I.importHasWork([make('map')]), true);
-  assert.equal(I.importHasWork([ex]), true);
-  assert.equal(I.importHasWork([{ ...ex, selected: false }]), false);
+test('メモの欄は、今ある場所で予定なしの時だけ隠す', () => {
+  const cases = [[true, NEW, true], [false, NEW, true], [true, existing('pl2'), true], [false, existing('pl2'), false]];
+  for (const [useEvent, placeChoice, want] of cases) assert.equal(I.linkFormHasMemo({ ...open('map'), useEvent, placeChoice }), want);
+});
+
+test('時刻が空白だけなら終日で、終わりの時刻なし', () => {
+  const e = toDraft({ ...open('schedule'), time: '  ', endTime: '13:00' }, []).event;
+  assert.deepEqual([e.allDay, e.time, e.endTime], [true, '', '']);
+  assert.equal(Screen.eventFormInput(e, 1).startsLocal, '2027-01-05');
+  const timed = toDraft({ ...open('schedule'), time: ' 12:00 ', endTime: '13:00' }, []).event;
+  assert.deepEqual([timed.allDay, timed.time, timed.endTime], [false, '12:00', '13:00']);
+});
+
+test('linkFormDirty：利用者の入力の 1 つずつで true、元へ戻せば false', () => {
+  const initial = open('schedule', PLACES);
+  assert.equal(I.linkFormDirty({ ...initial }, initial), false);
+  const patches = {
+    useEvent: false, placeChoice: NEW, name: 'a', memo: 'm', title: '', date: '2027-02-01', time: '10:00', endTime: '11:00', kind: 'meal', tz: 'Europe/Paris',
+  };
+  for (const [k, v] of Object.entries(patches)) assert.equal(I.linkFormDirty({ ...initial, [k]: v }, initial), true, k);
+  assert.equal(I.linkFormDirty({ ...initial, placeChoice: existing('pl2') }, initial), true);
+  assert.equal(I.linkFormDirty({ ...initial, placeChoice: existing('pl1') }, initial), false);
+  assert.equal(I.linkFormDirty({ ...initial, link: { app: 'google', url: G } }, initial), false);
+});
+
+test('保存する物があるか', () => {
+  const none = open('map', PLACES);
+  assert.equal(I.importHasWork([toDraft(none)]), false);
+  assert.equal(I.importHasWork([toDraft({ ...none, placeChoice: existing('pl2') })]), true);
+  assert.equal(I.importHasWork([toDraft({ ...none, placeChoice: NEW })]), true);
+  assert.equal(I.importHasWork([toDraft({ ...none, useEvent: true })]), true);
+  assert.equal(I.importHasWork([{ ...toDraft({ ...none, useEvent: true }), selected: false }]), false);
+});
+
+// ─── 共有・誤りの文・保存の知らせ ─────────────────────────────────────────────────
+
+test('共有するスポットのメモは改行でつなぐ（同じ文は 1 回）。上限を超えたら失敗', () => {
+  const d = (key, memo) => draft(key, { place: spot({ memo }) });
+  const r = run(state([]), [d('a', ''), d('b', ' 一 '), d('c', '二'), d('e', '一')]);
+  assert.equal(r.value.places, 1);
+  assert.equal(r.state.places[0].memo, '一\n二');
+  assert.deepEqual(run(state([]), [d('a', 'x'.repeat(300)), d('b', 'y'.repeat(300))]), {
+    ok: false, errors: [tJa('proplus.place.error.memoTooLong', { max: 500 })],
+  });
+});
+
+test('つないだメモの超過は、保存の前の検査で出る（選ばれた同じスポットの下書きだけ）', () => {
+  const d = (key, memo, over = {}) => draft(key, { place: spot({ memo }), event: null, ...over });
+  const long = [tJa('proplus.place.error.memoTooLong', { max: 500 })];
+  const a = d('a', 'x'.repeat(300));
+  const b = d('b', 'y'.repeat(300));
+  for (const x of [a, b]) assert.deepEqual(problems(x, { otherDrafts: [a, b] }).errors, long);
+  assert.deepEqual(problems(a, { otherDrafts: [a, { ...b, selected: false }] }).errors, []);
+  assert.deepEqual(problems({ ...a, selected: false }, { otherDrafts: [b] }).errors, []);
+  assert.deepEqual(problems(a, { otherDrafts: [a, d('c', 'y'.repeat(300), { place: spot({ name: 'Z', memo: 'y'.repeat(300) }) })] }).errors, []);
+  assert.deepEqual(problems(a, { otherDrafts: [a, d('e', 'x'.repeat(300))] }).errors, []);
+});
+
+test('同じリンクは書き方が違っても 1 つのスポット', () => {
+  const r = run(state([]), [draft('a'), draft('b', { place: spot({ mapUrl: 'HTTPS://MAPS.APP.GOO.GL/AbC123' }) })]);
+  assert.equal(r.value.places, 1);
+});
+
+test('同じ誤りの文は 1 つにまとめる', () => {
+  const r = problems(draft('a', { place: spot({ name: '' }), event: event({ title: '' }) }), { t: () => 'x' });
+  assert.deepEqual(r.errors, ['x']);
 });
 
 // ─── 名前の候補 ───────────────────────────────────────────────────────────────────
@@ -391,6 +497,10 @@ test('nameCandidate：URL 以外の最初の行。URL の中と後ろは候補�
     [`店D（${G}）`, '店D'],
     [`場所: ${G2}日本語が続く`, '場所'],
     [`maps.app.goo.gl/abc\n店E`, '店E'],
+    [`Cafe${G2}`, 'Cafe'],
+    [`CafeHTTP://x.example/a`, 'Cafe'],
+    [`comgooglemaps://?q=a\n店F`, '店F'],
+    [`店G www.example.com ${G2}`, '店G'],
     [`www.google.com/maps/place/zz\n（${G2}）\n---\n・`, null],
     [G, null],
     ['', null],

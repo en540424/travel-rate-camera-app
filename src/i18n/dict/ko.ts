@@ -1049,6 +1049,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.mapLink.http': 'https로 시작하는 링크를 붙여넣어 주세요',
   'proplus.mapLink.onlyOne': '등록할 링크를 하나만 붙여넣어 주세요',
   'proplus.mapLink.note': '주소와 위치는 가져오지 않습니다. 지도 핀은 쇼핑 지도를 길게 눌러 등록할 수 있습니다',
+  'proplus.mapLink.kept': '이 장소에는 다른 지도 링크가 등록되어 있습니다',
   'proplus.place.name.label': '가게 또는 장소 이름',
   'proplus.place.name.placeholder': '예: 역 앞 빵집',
   'proplus.place.memo.label': '메모',
