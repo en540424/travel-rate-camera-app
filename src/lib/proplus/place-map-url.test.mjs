@@ -138,7 +138,7 @@ test('setPlaceMapUrl：場所が無い・削除済み・リンクが不正は失
   const notFound = { ok: false, errors: [tJa('proplus.error.placeNotFound')] };
   assert.deepEqual(ops.setPlaceMapUrl(state(), 'nope', G, ctx()), notFound);
   assert.deepEqual(ops.setPlaceMapUrl(state({ deletedAt: '2026-11-03T00:00:00.000Z' }), 'pl1', G, ctx()), notFound);
-  for (const bad of [OUTSIDE, '', '  ', null, undefined]) {
+  for (const bad of [OUTSIDE, 'https://www.google.com/maps/a b', '', '  ', null, undefined]) {
     for (const before of [{}, { mapUrl: APPLE }]) {
       assert.deepEqual(ops.setPlaceMapUrl(state(before), 'pl1', bad, ctx()), { ok: false, errors: [tJa('proplus.place.error.mapUrlInvalid')] }, String(bad));
     }
