@@ -1058,6 +1058,8 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.import.input.placeholder': 'Tempel di sini',
   'proplus.import.alreadySaved': 'Tempat dengan tautan ini sudah disimpan',
   'proplus.import.toAttachment': 'Anda dapat menyimpan URL ini di Lampiran perjalanan',
+  'proplus.import.discard.title': 'Buang isian?',
+  'proplus.import.discard.body': 'Ada isian yang belum ditambahkan. Jika kembali, isian akan dibuang.',
   'proplus.mapLink.many': 'Pilih tautan yang akan disimpan',
   'proplus.mapLink.useAsName': 'Gunakan “{text}” sebagai nama',
   'proplus.mapLink.alsoEvent': 'Tambahkan juga sebagai acara',

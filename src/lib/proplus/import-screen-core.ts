@@ -297,6 +297,11 @@ export function importHasInput(d: ImportScreenDraft): boolean {
   return d.text.trim() !== '' || d.pasted !== '';
 }
 
+/** 戻る時に確認するか（H-X50）。保存の途中と、保存できて自分で戻る時（どちらも `busy` のまま）は確認しない */
+export function importLeaveNeedsConfirm(d: ImportScreenDraft, busy: boolean): boolean {
+  return !busy && importHasInput(d);
+}
+
 /** 確認の欄を出す入力（選んだリンクがあり、入力欄に取り込んでいない文が無い） */
 export function importActiveForm(d: ImportScreenDraft): LinkForm | null {
   return d.url !== null && d.text.trim() === '' && d.form?.link.url === d.url ? d.form : null;

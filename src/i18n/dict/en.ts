@@ -1061,6 +1061,8 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.import.input.placeholder': 'Paste here',
   'proplus.import.alreadySaved': 'A place with this link is already saved',
   'proplus.import.toAttachment': 'You can save this URL in the trip’s Attachments',
+  'proplus.import.discard.title': 'Discard your input?',
+  'proplus.import.discard.body': 'You have input that hasn’t been added yet. If you go back, it will be discarded.',
   'proplus.mapLink.many': 'Choose the link to save',
   'proplus.mapLink.useAsName': 'Use “{text}” as the name',
   'proplus.mapLink.alsoEvent': 'Also add as an event',

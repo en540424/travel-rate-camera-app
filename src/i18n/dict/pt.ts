@@ -1058,6 +1058,8 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.import.input.placeholder': 'Cole aqui',
   'proplus.import.alreadySaved': 'O local deste link já está salvo',
   'proplus.import.toAttachment': 'Você pode salvar esta URL nos anexos da viagem',
+  'proplus.import.discard.title': 'Descartar o que foi digitado?',
+  'proplus.import.discard.body': 'Há dados que ainda não foram adicionados. Se você voltar, eles serão descartados.',
   'proplus.mapLink.many': 'Escolha o link a salvar',
   'proplus.mapLink.useAsName': 'Usar “{text}” como nome',
   'proplus.mapLink.alsoEvent': 'Adicionar também como evento',

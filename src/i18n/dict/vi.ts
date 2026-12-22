@@ -1060,6 +1060,8 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.import.input.placeholder': 'Dán vào đây',
   'proplus.import.alreadySaved': 'Địa điểm của liên kết này đã được lưu',
   'proplus.import.toAttachment': 'Bạn có thể lưu URL này vào Tệp đính kèm của chuyến đi',
+  'proplus.import.discard.title': 'Bỏ nội dung đã nhập?',
+  'proplus.import.discard.body': 'Bạn có nội dung đã nhập nhưng chưa thêm. Nếu quay lại, nội dung đó sẽ bị bỏ.',
   'proplus.mapLink.many': 'Chọn liên kết cần lưu',
   'proplus.mapLink.useAsName': 'Dùng “{text}” làm tên',
   'proplus.mapLink.alsoEvent': 'Thêm cả thành sự kiện',

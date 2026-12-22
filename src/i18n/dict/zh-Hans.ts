@@ -1058,6 +1058,8 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.import.input.placeholder': '请粘贴到这里',
   'proplus.import.alreadySaved': '此链接的地点已登记',
   'proplus.import.toAttachment': '此网址可以保存到旅行的“附件”中',
+  'proplus.import.discard.title': '要放弃输入内容吗？',
+  'proplus.import.discard.body': '有尚未添加的输入内容。返回后，输入的内容将被放弃。',
   'proplus.mapLink.many': '请选择要登记的链接',
   'proplus.mapLink.useAsName': '将“{text}”用作名称',
   'proplus.mapLink.alsoEvent': '同时添加为日程',

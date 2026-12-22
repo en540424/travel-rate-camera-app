@@ -743,6 +743,8 @@ export const EDIT_ALLOW_PATHS = [
   // PP-09-B：地図のリンクを開く hook と、公式の貼り付けボタンの部品
   'src/hooks/use-open-map-link.ts',
   'src/components/proplus/map-link-paste-button.tsx',
+  // H-X50：入力がある時に戻る確認の hook
+  'src/hooks/use-discard-guard.ts',
 ];
 
 /**
@@ -934,6 +936,12 @@ export const SEARCH_IMPORT_ALLOW = {
     react: ['useRef', 'useState'],
     'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
   },
+  'src/hooks/use-discard-guard.ts': {
+    'expo-router': ['useNavigation'],
+    'expo-router/react-navigation': ['usePreventRemove'],
+    'react-native': ['Alert'],
+    '@/i18n': ['useT', 'MessageKey'],
+  },
   'src/app/proplus/import.tsx': {
     '@/components/proplus/map-link-paste-button': ['MapLinkPasteButton'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
@@ -943,6 +951,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
     '@/components/ui/PrimaryButton': ['PrimaryButton'],
     '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-discard-guard': ['useDiscardGuard'],
     '@/hooks/use-opened-trip': ['useOpenedTrip'],
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
     '@/i18n': ['useT'],
@@ -951,7 +960,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/events-screen-core': ['eventFormTrip', 'eventLastTz', 'eventTripRange', 'openEventDraft', 'todayLocalDate'],
     '@/lib/proplus/import-core': ['buildImportOp', 'linkFormHasMemo', 'linkFormTitle', 'ImportEntry'],
     '@/lib/proplus/import-screen-core': [
-      'applyImportPatch', 'EMPTY_IMPORT_DRAFT', 'importActiveForm', 'importControls', 'importHasInput', 'importNameCandidate', 'importPlaceView', 'importScreenView',
+      'applyImportPatch', 'EMPTY_IMPORT_DRAFT', 'importActiveForm', 'importControls', 'importHasInput', 'importLeaveNeedsConfirm', 'importNameCandidate', 'importPlaceView', 'importScreenView',
       'importSubmit', 'importTextIssues', 'linkChoices', 'parseImportEntry', 'resolveImportEdit', 'ImportEditState', 'ImportPatch', 'ImportScreenDraft',
     ],
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'OpenedTripLoad'],

@@ -1035,7 +1035,8 @@ test('単位3：予定・場所の編集の画面・hook は import の許可リ
   // 期待の変更の理由（PP-09-B）：地図のリンクを開く hook と、公式の貼り付けボタンの部品を足した（同じ規則を当てる）
   assert.deepEqual([...EDIT_ALLOW_PATHS].sort(), [
     'src/app/proplus/event-edit.tsx', 'src/app/proplus/place-edit.tsx', 'src/components/proplus/map-link-paste-button.tsx',
-    'src/hooks/use-event-calendar.ts', 'src/hooks/use-open-map-link.ts', 'src/hooks/use-place-location.ts',
+    // H-X50：入力がある時に戻る確認の hook
+    'src/hooks/use-discard-guard.ts', 'src/hooks/use-event-calendar.ts', 'src/hooks/use-open-map-link.ts', 'src/hooks/use-place-location.ts',
   ]);
   for (const p of EDIT_ALLOW_PATHS) {
     assert.ok(Object.hasOwn(SEARCH_IMPORT_ALLOW, p), `${p}: 許可リストにある`);

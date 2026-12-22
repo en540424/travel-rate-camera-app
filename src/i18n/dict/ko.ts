@@ -1058,6 +1058,8 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.import.input.placeholder': '여기에 붙여넣으세요',
   'proplus.import.alreadySaved': '이 링크의 장소는 이미 등록되어 있습니다',
   'proplus.import.toAttachment': '이 URL은 여행의 “첨부 파일”에 저장할 수 있습니다',
+  'proplus.import.discard.title': '입력 내용을 버릴까요?',
+  'proplus.import.discard.body': '아직 추가하지 않은 입력이 있습니다. 뒤로 가면 입력한 내용이 사라집니다.',
   'proplus.mapLink.many': '등록할 링크를 선택하세요',
   'proplus.mapLink.useAsName': '“{text}” 문구를 이름으로 사용',
   'proplus.mapLink.alsoEvent': '일정에도 추가',

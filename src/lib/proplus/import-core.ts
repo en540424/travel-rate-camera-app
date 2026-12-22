@@ -126,7 +126,7 @@ export function linkFormDraft(form: LinkForm, args: { key: string; places: reado
   return { key: args.key, selected: true, place, event, flags: [], lines: null };
 }
 
-/** 利用者の入力が初期値から変わったか（離れる時の確認に使う。元へ戻せば false。ただし題は、一度直すと同じ文字へ戻しても true） */
+/** 利用者の入力が初期値から変わったか（元へ戻せば false。ただし題は、一度直すと同じ文字へ戻しても true）。「貼り付けて追加」の戻る時の確認には使わない（`importHasInput`） */
 export function linkFormDirty(form: LinkForm, initial: LinkForm): boolean {
   const input = (f: LinkForm) => JSON.stringify([
     f.useEvent, f.placeChoice.kind, f.placeChoice.kind === 'existing' ? f.placeChoice.placeId : null,

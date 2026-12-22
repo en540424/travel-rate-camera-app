@@ -1058,6 +1058,8 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.import.input.placeholder': 'Hier einfügen',
   'proplus.import.alreadySaved': 'Der Ort zu diesem Link ist bereits gespeichert',
   'proplus.import.toAttachment': 'Diese URL kannst du unter „Anhänge“ der Reise speichern',
+  'proplus.import.discard.title': 'Eingabe verwerfen?',
+  'proplus.import.discard.body': 'Deine Eingabe wurde noch nicht hinzugefügt. Wenn du zurückgehst, wird sie verworfen.',
   'proplus.mapLink.many': 'Wähle den Link, den du speichern möchtest',
   'proplus.mapLink.useAsName': '„{text}“ als Namen verwenden',
   'proplus.mapLink.alsoEvent': 'Auch als Termin eintragen',

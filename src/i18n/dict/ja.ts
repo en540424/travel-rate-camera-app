@@ -1061,6 +1061,8 @@ export const ja = {
   'proplus.import.input.placeholder': 'ここに貼り付けてください',
   'proplus.import.alreadySaved': 'このリンクの場所は登録済みです',
   'proplus.import.toAttachment': 'このURLは、旅行の「添付」に保存できます',
+  'proplus.import.discard.title': '入力を破棄しますか？',
+  'proplus.import.discard.body': 'まだ追加していない入力があります。戻ると、入力した内容は消えます。',
   'proplus.mapLink.many': '登録するリンクを選んでください',
   'proplus.mapLink.useAsName': '「{text}」を名前に使う',
   'proplus.mapLink.alsoEvent': '予定にも入れる',

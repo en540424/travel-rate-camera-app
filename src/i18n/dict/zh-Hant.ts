@@ -1058,6 +1058,8 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.import.input.placeholder': '請貼到這裡',
   'proplus.import.alreadySaved': '此連結的地點已登錄',
   'proplus.import.toAttachment': '此網址可以儲存到旅行的「附件」',
+  'proplus.import.discard.title': '要捨棄輸入內容嗎？',
+  'proplus.import.discard.body': '有尚未新增的輸入內容。返回後，輸入的內容將被捨棄。',
   'proplus.mapLink.many': '請選擇要登錄的連結',
   'proplus.mapLink.useAsName': '將「{text}」用作名稱',
   'proplus.mapLink.alsoEvent': '同時加入行程',

@@ -5,6 +5,7 @@
  * - 状態・入力の直し方・押せるかは `lib/proplus/import-screen-core.ts`、保存の形は `import-core.ts`、結果から「戻る・残って理由を出す」は `useApplyFlow`
  * - 旅行の決め方は予定の追加と同じ（経路の旅行が先・開いた時の旅行に固定・終了した旅行にも追加できる）
  * - 入力がある間は、権利の失効・読み込みの停止などでもフォームを畳まない
+ * - 入力がある時に戻ると「破棄しますか？」を聞く（H-X50・`useDiscardGuard`）
  */
 import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -18,6 +19,7 @@ import { FormInput } from '@/components/ui/FormInput';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
+import { useDiscardGuard } from '@/hooks/use-discard-guard';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
@@ -26,7 +28,7 @@ import { EDIT_WRITE_NOTICE_KEYS } from '@/lib/proplus/edit-screen-common-core';
 import { eventFormTrip, eventLastTz, eventTripRange, openEventDraft, todayLocalDate } from '@/lib/proplus/events-screen-core';
 import { buildImportOp, linkFormHasMemo, linkFormTitle, type ImportEntry } from '@/lib/proplus/import-core';
 import {
-  applyImportPatch, EMPTY_IMPORT_DRAFT, importActiveForm, importControls, importHasInput, importNameCandidate, importPlaceView, importScreenView, importSubmit, importTextIssues,
+  applyImportPatch, EMPTY_IMPORT_DRAFT, importActiveForm, importControls, importHasInput, importLeaveNeedsConfirm, importNameCandidate, importPlaceView, importScreenView, importSubmit, importTextIssues,
   linkChoices, parseImportEntry, resolveImportEdit, type ImportEditState, type ImportPatch, type ImportScreenDraft,
 } from '@/lib/proplus/import-screen-core';
 import {
@@ -89,6 +91,8 @@ function ImportForm({ state, tripId, entry, banner, openedLoad, flow }: FormProp
   // 一度「追加」を押した後は、足りない所の理由を出し続ける
   const [checked, setChecked] = useState(false);
   const view = importScreenView(state, importHasInput(draft));
+  // 下の早い return より前で呼ぶ（書けなくなって入力を残している間も確認する）
+  useDiscardGuard(importLeaveNeedsConfirm(draft, flow.busy), { title: 'proplus.import.discard.title', body: 'proplus.import.discard.body' });
 
   if (view.kind === 'hidden') return null;
   if (view.kind === 'loading') return <View style={pp.content}><ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText></View>;

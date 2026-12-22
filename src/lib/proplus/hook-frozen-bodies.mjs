@@ -116,4 +116,11 @@ export const FROZEN_HOOK_BODIES = {
     "import { openableMapUrl } from '@/lib/proplus/map-link-core';",
     "export function useOpenMapLink() { const t = useT(); return useCallback((place: { mapUrl?: string | null; }): void => { void openHttpsUrl({ canOpen: (u) => Linking.canOpenURL(u), open: (u) => Linking.openURL(u) }, openableMapUrl(place)).then((outcome) => { if (outcome !== 'opened') Alert.alert(t('proplus.map.openFailed')); }); }, [t]); }",
   ],
+  "src/hooks/use-discard-guard.ts": [
+    "import { useNavigation } from 'expo-router';",
+    "import { usePreventRemove } from 'expo-router/react-navigation';",
+    "import { Alert } from 'react-native';",
+    "import { useT, type MessageKey } from '@/i18n';",
+    "export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; }): void { const t = useT(); const navigation = useNavigation(); usePreventRemove(active, ({ data }) => { Alert.alert(t(keys.title), t(keys.body), [ { text: t('itemEdit.alert.discard.keep'), style: 'cancel' }, { text: t('itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => navigation.dispatch(data.action) }, ]); }); }",
+  ],
 };

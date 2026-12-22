@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { allowListViolations, readSource as readRepo, stripComments } from './proplus-static-sources.mjs';
-import { findAll, mountScreen, readSource, textOf } from './schedule-screen-harness.mjs';
+import { findAll, loadExports, mountScreen, readSource, textOf } from './schedule-screen-harness.mjs';
 import { clock, seeded } from './proplus-v2-fixtures.mjs';
 
 const S = await import('./import-screen-core.ts');
@@ -351,6 +351,102 @@ test('保存中は場所の選びを出さない・理由がある間は押せ�
   assert.equal(S.importControls({ editable: true, busy: false, hasWork: true, blocked: true }).saveEnabled, false);
 });
 
+// ─── 戻る時の確認（H-X50）───
+
+const GUARD_SRC = readSource(new URL('../../hooks/use-discard-guard.ts', import.meta.url));
+const KEYS = { title: 'proplus.import.discard.title', body: 'proplus.import.discard.body' };
+
+/** 本物の hook を、偽の `usePreventRemove`・`Alert`・`navigation` で読み込む。呼ばれた引数を記録する */
+function loadGuard(alerts) {
+  const calls = [];
+  const dispatched = [];
+  const module = loadExports(GUARD_SRC, {
+    'expo-router': { useNavigation: () => ({ dispatch: (a) => dispatched.push(a) }) },
+    'expo-router/react-navigation': { usePreventRemove: (active, callback) => calls.push({ active, callback }) },
+    'react-native': { Alert: { alert: (...a) => alerts.push(a) } },
+    '@/i18n': { useT: () => t },
+  });
+  return { module, calls, dispatched };
+}
+
+test('戻る時の確認：入力がある時だけ。空・空白だけ・保存の途中は出さない', () => {
+  const need = (d, busy = false) => S.importLeaveNeedsConfirm(d, busy);
+  const typed = (text) => S.applyImportPatch(S.EMPTY_IMPORT_DRAFT, { kind: 'type', text }, true);
+  assert.equal(need(S.EMPTY_IMPORT_DRAFT), false);
+  assert.equal(need(typed(' \n\u3000')), false);
+  assert.equal(need(typed('駅前')), true, '打っただけで、リンクは未取り込み');
+  assert.equal(need(typed(G)), true);
+  assert.equal(need(pasted(G)), true);
+  assert.equal(need(pasted(`${G}\n${G2}`)), true, '複数から選ぶ前');
+  assert.equal(need(pasted(G), true), false);
+  assert.equal(need(S.EMPTY_IMPORT_DRAFT, true), false);
+});
+
+test('戻る時の確認の hook：止めるかはそのまま渡す。呼ばれたら 1 回聞き、「破棄」だけが受け取った action を流す', () => {
+  const alerts = [];
+  const g = loadGuard(alerts);
+  g.module.useDiscardGuard(false, KEYS);
+  g.module.useDiscardGuard(true, KEYS);
+  assert.deepEqual(g.calls.map((c) => c.active), [false, true]);
+  assert.equal(alerts.length, 0, '呼んだだけでは聞かない');
+  const action = { type: 'GO_BACK' };
+  g.calls[1].callback({ data: { action } });
+  assert.equal(alerts.length, 1);
+  const [title, body, buttons] = alerts[0];
+  assert.equal(title, '入力を破棄しますか？');
+  assert.equal(body, t('proplus.import.discard.body'));
+  assert.deepEqual(buttons.map((b) => [b.text, b.style]), [[t('itemEdit.alert.discard.keep'), 'cancel'], [t('itemEdit.alert.discard.confirm'), 'destructive']]);
+  buttons[0].onPress?.();
+  assert.equal(g.dispatched.length, 0, '「続ける」は何もしない');
+  buttons[1].onPress();
+  assert.equal(g.dispatched.length, 1);
+  assert.equal(g.dispatched[0], action);
+});
+
+test('戻る時の確認と操作の流れ：戻る瞬間・保存の途中は聞かない。失敗した後は聞く', async () => {
+  const draft = pasted(G);
+  const flow = (o = {}) => {
+    const log = { busy: false, backs: [] };
+    const back = () => {
+      log.backs.push(S.importLeaveNeedsConfirm(draft, log.busy));
+      if (o.backThrows) throw new Error('back');
+    };
+    const tools = {
+      gate: Flow.createBusyGate(), deferral: Flow.createLeaveDeferral(), readTrips: async () => [{ id: 1 }], isFocused: () => o.focused !== false,
+      getStackIndex: () => 1, getFallback: () => '/proplus', back, replace: back, fallbackError: 'x', unavailableError: 'y',
+      setBusy: (v) => { log.busy = v; }, setErrors: () => {}, setDeleting: () => {},
+    };
+    const run = (apply) => Flow.runApplyFlow(Flow.buildApplyFlowDeps(tools, apply, { leaveOnSuccess: true, requireTripId: 1 }));
+    return { log, tools, run, need: () => S.importLeaveNeedsConfirm(draft, log.busy) };
+  };
+  const ok = flow();
+  assert.equal(await ok.run(async () => ({ ok: true })), 'leave');
+  assert.deepEqual([ok.log.backs, ok.need()], [[false], false], '成功：戻る瞬間も後も聞かない');
+
+  const away = flow({ focused: false });
+  assert.equal(await away.run(async () => ({ ok: true })), 'none');
+  assert.deepEqual([away.log.backs, away.need()], [[], false], '預かり');
+  Flow.resumeDeferredLeave(away.tools);
+  assert.deepEqual(away.log.backs, [false], '前面に来て戻る時も聞かない');
+
+  const failed = flow();
+  assert.equal(await failed.run(async () => ({ ok: false })), 'failed');
+  assert.deepEqual([failed.log.backs, failed.need()], [[], true]);
+
+  const threw = flow({ backThrows: true });
+  assert.equal(await threw.run(async () => ({ ok: true })), 'failed');
+  assert.equal(threw.need(), true, '戻れずに残った時は聞く');
+
+  const pending = flow();
+  let finish;
+  const running = pending.run(() => new Promise((r) => { finish = r; }));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(pending.need(), false, '保存の途中');
+  finish({ ok: false });
+  await running;
+  assert.equal(pending.need(), true);
+});
+
 // ─── 画面を実行する ───────────────────────────────────────────────────────────────
 
 const SCREEN_PATH = 'src/app/proplus/import.tsx';
@@ -370,7 +466,9 @@ function screen(o = {}) {
     openedRows: o.openedRows,
   };
   const names = (...n) => Object.fromEntries(n.map((x) => [x, x]));
+  const guard = loadGuard(alerts);
   state.requireOverrides = {
+    '@/hooks/use-discard-guard': guard.module,
     'react-native': { ...names('ScrollView', 'View', 'Switch'), Alert: { alert: (...a) => alerts.push(a) } },
     '@/components/proplus/map-link-paste-button': names('MapLinkPasteButton'),
     '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Chip', 'Notice'), pp: { h2: 'h2', muted: 'muted', error: 'error' }, joinSubParts: (p) => p.filter(Boolean).join('・') },
@@ -388,7 +486,9 @@ function screen(o = {}) {
   };
   const m = mountScreen(EXPANDED, state);
   const view = {
-    state, runs, alerts,
+    state, runs, alerts, guard,
+    // 描き直して、戻るを止めるかの今の値を返す
+    guarding: () => { m.render(); return guard.calls.at(-1).active; },
     tree: () => m.render(),
     one: (type, key, value) => findAll(m.render(), type).find((n) => n.props[key] === value),
     input: (key) => view.one('FormInput', 'label', t(key)),
@@ -618,6 +718,37 @@ test('画面：複数のリンクは選ぶまで追加を出さない。選び�
 
 // ─── 結線と入口・辞書 ─────────────────────────────────────────────────────────────
 
+test('画面：戻る時の確認は入力がある時だけ。保存の途中は止めず、失敗の後と書けなくなった後は止める', () => {
+  const s = screen();
+  assert.equal(s.guarding(), false);
+  s.input('proplus.import.input.label').props.onChangeText('  ');
+  assert.equal(s.guarding(), false, '空白だけ');
+  s.input('proplus.import.input.label').props.onChangeText('駅前');
+  assert.equal(s.guarding(), true, '打っただけ');
+  s.input('proplus.import.input.label').props.onChangeText('');
+  assert.equal(s.guarding(), false);
+  s.paste(G);
+  assert.equal(s.guarding(), true);
+  s.state.busy = true;
+  assert.equal(s.guarding(), false);
+  s.state.busy = false;
+  s.state.errors = ['失敗'];
+  assert.equal(s.guarding(), true);
+  s.state.access = 'read_only';
+  assert.equal(s.guarding(), true);
+  assert.equal(s.alerts.length, 0);
+  s.guard.calls.at(-1).callback({ data: { action: { type: 'GO_BACK' } } });
+  assert.equal(s.alerts[0][0], '入力を破棄しますか？');
+});
+
+test('画面：戻る時の確認の hook は、早い return より前で呼ぶ（どの状態でも呼ぶ）', () => {
+  for (const o of [{ access: 'read_only' }, { access: 'upsell' }, { activeTrip: null }, { params: { tripId: 'abc' } }, { access: 'hidden' }]) {
+    const s = screen(o);
+    s.tree();
+    assert.deepEqual([s.guard.calls.length > 0, s.guard.calls.at(-1)?.active], [true, false], JSON.stringify(o));
+  }
+});
+
 test('画面の結線：許可した import だけ・クリップボードを読まない・通信しない・ログを出さない', () => {
   for (const p of [SCREEN_PATH, 'src/lib/proplus/import-screen-core.ts']) {
     const code = stripComments(readRepo(p));
@@ -644,7 +775,7 @@ test('入口：スケジュールは編集できる時だけ・旅行を渡す�
 
 test('辞書：足したキーは 13 言語すべてにあり、差し込みの名前が同じ', () => {
   const keys = {
-    'import.entry': [], 'import.input.label': [], 'import.input.placeholder': [], 'import.alreadySaved': [], 'import.toAttachment': [], 'mapLink.pasteKept': [], 'mapLink.replaced': [],
+    'import.entry': [], 'import.input.label': [], 'import.input.placeholder': [], 'import.alreadySaved': [], 'import.toAttachment': [], 'import.discard.title': [], 'import.discard.body': [], 'mapLink.pasteKept': [], 'mapLink.replaced': [],
     'mapLink.many': [], 'mapLink.useAsName': ['{text}'], 'mapLink.alsoEvent': [], 'mapLink.duplicate.title': [], 'mapLink.duplicate.useExisting': [], 'mapLink.duplicate.createNew': [],
   };
   assert.equal(APP_LANGUAGES.length, 13);

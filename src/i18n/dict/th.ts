@@ -1058,6 +1058,8 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.import.input.placeholder': 'วางที่นี่',
   'proplus.import.alreadySaved': 'บันทึกสถานที่ของลิงก์นี้แล้ว',
   'proplus.import.toAttachment': 'คุณสามารถบันทึก URL นี้ไว้ในไฟล์แนบของทริปได้',
+  'proplus.import.discard.title': 'ทิ้งข้อมูลที่ป้อนไหม?',
+  'proplus.import.discard.body': 'มีข้อมูลที่ป้อนไว้แต่ยังไม่ได้เพิ่ม หากย้อนกลับ ข้อมูลที่ป้อนจะถูกทิ้ง',
   'proplus.mapLink.many': 'เลือกลิงก์ที่จะบันทึก',
   'proplus.mapLink.useAsName': 'ใช้ “{text}” เป็นชื่อ',
   'proplus.mapLink.alsoEvent': 'เพิ่มในกำหนดการด้วย',
