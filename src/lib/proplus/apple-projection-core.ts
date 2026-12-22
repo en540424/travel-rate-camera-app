@@ -44,7 +44,7 @@ import { buildWidgetSnapshot, lockedReasonOf, projectionValidUntil, projectionWr
 import type { ProjectionLocked } from './proplus-projection-core';
 import { isReminderActive, reminderFireAt } from './proplus-reminders-core';
 import type { WatchOpAck, WatchOpResult } from './proplus-watch-ops-core';
-import { eventRange, isValidTimeZone, localToDate, parseLocal, type TripEvent } from './trip-events-core';
+import { endZone, eventRange, hasUsableEnd, isValidTimeZone, localToDate, parseLocal, type EventTimes, type TripEvent } from './trip-events-core';
 import { EMPTY_PROPLUS_STATE_V2, isLive, type ListItem, type ProPlusLoadStatus, type ProPlusStateV2 } from './proplus-v2-core';
 
 export { PROJECTION_VERSION };
@@ -220,7 +220,7 @@ export type AppleProjectionInput = {
   variant: ProjectionVariant;
   labels: LabelSource;
   /** 予定の時刻の表示（`formatEventTime` を辞書の `t` で包んだもの） */
-  formatEventTime: (e: { startsLocal: string; endsLocal: string | null; allDay: boolean }) => string;
+  formatEventTime: (e: EventTimes) => string;
   /** 持ち物の分類のキー → 訳した文字。無ければキーのまま */
   categoryLabel?: (key: string) => string;
   /** Watch の日付の切り替えの表示。無ければ `YYYY-MM-DD` のまま */
@@ -683,7 +683,7 @@ function widgetContent(input: AppleProjectionInput, access: ProPlusAccess, mode:
     if (!src || !validId(pe.id)) continue;
     events.push({
       id: pe.id, title: clipChars(pe.title, APPLE_COMPANION.projTitleMaxChars), startsAt: pe.startsAt, endsAt: pe.endsAt, allDay: pe.allDay,
-      timeText: textOr(() => input.formatEventTime({ startsLocal: src.startsLocal, endsLocal: src.endsLocal, allDay: src.allDay }), '', APPLE_COMPANION.labelMaxChars),
+      timeText: textOr(() => input.formatEventTime({ startsLocal: src.startsLocal, endsLocal: src.endsLocal, allDay: src.allDay, tz: src.tz, endsTz: src.endsTz }), '', APPLE_COMPANION.labelMaxChars),
       dateLocal: pe.dateLocal, tz: pe.tz, link: buildEventLink(variant, pe.dateLocal, pe.id),
     });
   }
@@ -861,7 +861,7 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
       if (!isLive(e) || e.tripId !== trip.id || !validId(e.id)) continue;
       const r = eventRange(e);
       if (!r) continue;
-      rows.push({ e, startMs: r.start.getTime(), endIso: e.endsLocal ? (localToDate(e.endsLocal, e.tz, e.allDay)?.toISOString() ?? null) : null });
+      rows.push({ e, startMs: r.start.getTime(), endIso: e.endsLocal && hasUsableEnd(e) ? (localToDate(e.endsLocal, endZone(e), e.allDay)?.toISOString() ?? null) : null });
     }
     const dateOf = (x: EventRow) => x.e.startsLocal.slice(0, 10);
     // この端末の時刻帯での開始の日付。行ごとに1回だけ求める（呼ぶたびに `Intl.DateTimeFormat` を作るので、呼ぶ数を増やさない）
@@ -903,7 +903,7 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
   for (const p of state.places) if (isLive(p) && typeof p.name === 'string') placeNames.set(p.id, clipChars(p.name, APPLE_COMPANION.projTitleMaxChars));
   const baseEvents = eventRows.map(({ e, endIso }) => ({
     id: e.id, title: clipChars(e.title, APPLE_COMPANION.projTitleMaxChars), startsAt: localToDate(e.startsLocal, e.tz, e.allDay)!.toISOString(), endsAt: endIso, allDay: e.allDay,
-    timeText: textOr(() => input.formatEventTime({ startsLocal: e.startsLocal, endsLocal: e.endsLocal, allDay: e.allDay }), '', APPLE_COMPANION.labelMaxChars),
+    timeText: textOr(() => input.formatEventTime({ startsLocal: e.startsLocal, endsLocal: e.endsLocal, allDay: e.allDay, tz: e.tz, endsTz: e.endsTz }), '', APPLE_COMPANION.labelMaxChars),
     dateLocal: e.startsLocal.slice(0, 10), tz: e.tz, link: buildEventLink(variant, e.startsLocal.slice(0, 10), e.id),
     placeName: e.placeId !== null ? (placeNames.get(e.placeId) ?? null) : null,
     memo: clipChars(e.memo, APPLE_COMPANION.watchMemoMaxChars),

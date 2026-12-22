@@ -229,7 +229,7 @@ test('B2b-6 通し（予定の追加）：既定の日・期間・タイムゾ�
 });
 
 test('B2b-7 期間の外の警告：終了した旅行では、その旅行の期間で出す（使用中の旅行の期間ではない）。期間の中は出さない', () => {
-  const draft = (date) => ({ title: 'Lunch', kind: 'meal', allDay: false, date, time: '12:00', endTime: '', tz: 'Europe/Rome', placeId: null, memo: '' });
+  const draft = (date) => ({ title: 'Lunch', kind: 'meal', allDay: false, date, time: '12:00', endTime: '', endDate: '', endsTz: '', tz: 'Europe/Rome', placeId: null, memo: '' });
   const range9 = eventAddScreen({ raw: '9', activeTrip: A5, loaded: ENDED9, events: EVENTS }).range;
   const warn = (date, range) => E.eventSaveWarnings({ draft: draft(date), tripId: 9, tripRange: range, t: tJa });
   assert.deepEqual(warn('2026-03-05', range9), [], '終了した旅行の期間の中');
@@ -361,7 +361,7 @@ test('B2b-20 予定の編集：終了した旅行の既存の予定を id だけ
   // 読み終えると、期間の外の警告が出る（旅行 9 の期間：2026-03-01〜2026-03-10）
   const done = eventEditScreen({ raw: undefined, activeTrip: A5, loaded: IDLE, also: ENDED9, eventId: 'e9', events: MAP_EVENTS, places: MAP_PLACES, placeId: 'p9' });
   assert.deepEqual(done.range, { startDate: '2026-03-01', endDate: '2026-03-10' });
-  const draft = { title: 'Lunch', kind: 'meal', allDay: false, date: '2026-04-05', time: '12:00', endTime: '', tz: 'Europe/Rome', placeId: null, memo: '' };
+  const draft = { title: 'Lunch', kind: 'meal', allDay: false, date: '2026-04-05', time: '12:00', endTime: '', endDate: '', endsTz: '', tz: 'Europe/Rome', placeId: null, memo: '' };
   assert.deepEqual(E.eventSaveWarnings({ draft, tripId: 9, tripRange: done.range, t: tJa }), [tJa('proplus.event.warning.afterTrip')], '終了した旅行の予定を期間の外の日にすると警告');
   // 使用中の旅行が無い時も同じ
   assert.deepEqual(eventEditScreen({ raw: undefined, activeTrip: null, loaded: IDLE, eventId: 'e9', events: MAP_EVENTS, places: MAP_PLACES, placeId: 'p9' }).mapHref, href9);

@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS trip_events (
   title           TEXT    NOT NULL,
   starts_local    TEXT    NOT NULL,              -- 'YYYY-MM-DD' または 'YYYY-MM-DDTHH:mm'（現地の壁時計）
   ends_local      TEXT,
+  ends_tz_iana    TEXT,                -- 終わりの時刻帯（H-X56）。NULL は tz_iana と同じ
   tz_iana         TEXT    NOT NULL,
   all_day         INTEGER NOT NULL DEFAULT 0,
   place_uuid      TEXT,

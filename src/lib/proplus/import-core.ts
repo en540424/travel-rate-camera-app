@@ -75,7 +75,7 @@ export type LinkForm = {
    * 空にした時も文字列の '' のまま（打ち直しの途中で名前が入り直さない。保存の前の検査で「題が必要」になる）
    */
   title: string | null;
-} & Pick<EventDraft, 'date' | 'time' | 'endTime' | 'kind' | 'tz'>;
+} & Pick<EventDraft, 'date' | 'time' | 'endTime' | 'kind' | 'tz' | 'endDate' | 'endsTz'>;
 
 /**
  * 初期値。同じリンクの場所があれば、それを選ぶ（先頭の 1 件）。予定は `schedule` から来た時だけ入れる。
@@ -90,8 +90,18 @@ export function openLinkForm(args: {
     link: args.link,
     useEvent: args.entry === 'schedule',
     placeChoice: same ? { kind: 'existing', placeId: same.id } : { kind: 'new' },
-    name: '', memo: '', title: null, date, time: '', endTime: '', kind, tz,
+    name: '', memo: '', title: null, date, time: '', endTime: '', endDate: '', endsTz: '', kind, tz,
   };
+}
+
+/** 予定が終日になるか（開始と終了の時刻が両方空の時だけ） */
+export function linkFormAllDay(form: Pick<LinkForm, 'time' | 'endTime'>): boolean {
+  return form.time.trim() === '' && form.endTime.trim() === '';
+}
+
+/** 終わりの欄の出し分けと長さの行に渡す形（下書きと同じ「終日かどうか」を足す） */
+export function linkFormTimes(form: LinkForm): LinkForm & { allDay: boolean } {
+  return { ...form, allDay: linkFormAllDay(form) };
 }
 
 /** 画面に出す題 */
@@ -106,7 +116,7 @@ export function linkFormHasMemo(form: LinkForm): boolean {
   return form.useEvent || form.placeChoice.kind === 'new';
 }
 
-/** 保存と検査に渡す下書き。時刻が空なら終日（終わりの時刻なし） */
+/** 保存と検査に渡す下書き。開始と終了の時刻が両方空なら終日（終了日は落とさない）。終了の時刻だけがある時は時刻ありのまま渡し、検査で理由を出す */
 export function linkFormDraft(form: LinkForm, args: { key: string; places: readonly Place[] }): ImportDraft {
   const choice = form.placeChoice;
   let place: ImportPlace;
@@ -117,10 +127,11 @@ export function linkFormDraft(form: LinkForm, args: { key: string; places: reado
     place = { mode: 'existing', placeId: choice.placeId, addMapUrl: cur && canOfferAddMapUrl(cur) ? form.link.url : null };
   }
   const time = form.time.trim();
+  const allDay = linkFormAllDay(form);
   const event: EventDraft | null = form.useEvent
     ? {
-      title: linkFormTitle(form, args.places), kind: form.kind, allDay: time === '', date: form.date, time, endTime: time === '' ? '' : form.endTime,
-      tz: form.tz, placeId: null, memo: form.memo,
+      title: linkFormTitle(form, args.places), kind: form.kind, allDay, date: form.date, time, endTime: allDay ? '' : form.endTime,
+      tz: form.tz, placeId: null, memo: form.memo, endDate: form.endDate, endsTz: form.endsTz,
     }
     : null;
   return { key: args.key, selected: true, place, event, flags: [], lines: null };
@@ -130,7 +141,7 @@ export function linkFormDraft(form: LinkForm, args: { key: string; places: reado
 export function linkFormDirty(form: LinkForm, initial: LinkForm): boolean {
   const input = (f: LinkForm) => JSON.stringify([
     f.useEvent, f.placeChoice.kind, f.placeChoice.kind === 'existing' ? f.placeChoice.placeId : null,
-    f.name, f.memo, f.title, f.date, f.time, f.endTime, f.kind, f.tz,
+    f.name, f.memo, f.title, f.date, f.time, f.endTime, f.kind, f.tz, f.endDate, f.endsTz,
   ]);
   return input(form) !== input(initial);
 }

@@ -23,7 +23,7 @@ import { APPLE_COMPANION } from '@/config/apple-companion';
 
 import type { ProPlusAccess } from './proplus-access-core';
 import { isReminderActive, reminderFireAt } from './proplus-reminders-core';
-import { eventRange, localToDate } from './trip-events-core';
+import { endZone, eventRange, hasUsableEnd, localToDate } from './trip-events-core';
 import { EMPTY_PROPLUS_STATE_V2, isLive, type ListItem, type ProPlusLoadStatus, type ProPlusStateV2 } from './proplus-v2-core';
 
 export const PROJECTION_VERSION = 1 as const;
@@ -186,7 +186,7 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshotR
     for (const { e, r } of evs) {
       events.push({
         id: e.id, title: e.title, startsAt: r.start.toISOString(),
-        endsAt: e.endsLocal ? (localToDate(e.endsLocal, e.tz, e.allDay)?.toISOString() ?? null) : null,
+        endsAt: e.endsLocal && hasUsableEnd(e) ? (localToDate(e.endsLocal, endZone(e), e.allDay)?.toISOString() ?? null) : null,
         allDay: e.allDay, dateLocal: e.startsLocal.slice(0, 10), tz: e.tz,
       });
     }

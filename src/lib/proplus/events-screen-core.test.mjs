@@ -106,13 +106,13 @@ test('追加の旅行は開いた時の旅行に固定する（最初に決ま�
 function oldBuildInput(d, tripId) {
   const startsLocal = d.allDay ? d.date.trim() : `${d.date.trim()}T${d.time.trim()}`;
   const endsLocal = d.allDay || !d.endTime.trim() ? null : `${d.date.trim()}T${d.endTime.trim()}`;
-  return { tripId: tripId ?? -1, kind: d.kind, title: d.title, startsLocal, endsLocal, tz: d.tz.trim(), allDay: d.allDay, placeId: d.placeId, memo: d.memo };
+  return { tripId: tripId ?? -1, kind: d.kind, title: d.title, startsLocal, endsLocal, tz: d.tz.trim(), endsTz: null, allDay: d.allDay, placeId: d.placeId, memo: d.memo };
 }
 /** 昔の画面の `persist` が `apply` へ渡していた式 */
 function oldOp(current, input, tripRange) {
   return (st, c) => (current ? E.proPlusOps.updateEvent(st, current.id, input, c, tripRange) : E.proPlusOps.addEvent(st, input, c, tripRange));
 }
-const baseDraft = { title: 'Lunch', kind: 'meal', allDay: false, date: '2026-12-21', time: '12:00', endTime: '', tz: 'Asia/Tokyo', placeId: null, memo: '' };
+const baseDraft = { title: 'Lunch', kind: 'meal', allDay: false, date: '2026-12-21', time: '12:00', endTime: '', tz: 'Asia/Tokyo', placeId: null, memo: '', endDate: '', endsTz: '' };
 const DRAFTS = {
   '時刻あり・終了なし': baseDraft,
   '前後の空白（日付・時刻・tz）': { ...baseDraft, date: ' 2026-12-21 ', time: ' 09:30 ', tz: ' Asia/Tokyo ' },
@@ -218,6 +218,9 @@ function oldInitial({ id, dateParam, current, activeTrip, lastTz, deviceTz, toda
     tz: current?.tz ?? lastTz ?? deviceTz,
     placeId: current?.placeId ?? null,
     memo: current?.memo ?? '',
+    // H-X56：昔の式に無い欄。終了日は始まりの日と違う時だけ（下の終日の見本は 2 日間）
+    endDate: current?.id === 'ad' ? '2026-12-23' : '',
+    endsTz: '',
   };
 }
 

@@ -95,6 +95,12 @@ export default {
       'smartCamera.toggle.off': '「翻訳・円換算 OFF」＝Traduci e yen OFF（同上）',
     },
     '終了(?!日)': {
+      'proplus.event.calendarEndNote': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.endTz.label': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.error.endTimeRequired': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.error.startTimeRequired': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.error.endTzInvalid': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.timeZonesNote': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
       'proplus.event.error.endFormat': '予定の「終了」（終わりの時刻）＝Fine（名詞。開始 inizio と対）',
       'proplus.event.error.endBeforeStart': '同上',
       'proplus.event.end.label': '同上',

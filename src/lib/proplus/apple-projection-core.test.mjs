@@ -806,7 +806,7 @@ test('静的：apple-projection-core.ts は純粋（async・await・通信・時
     './proplus-projection-core': ['buildWidgetSnapshot', 'lockedReasonOf', 'projectionValidUntil', 'projectionWriteMode', 'PROJECTION_VERSION', 'ProjectionLocked'],
     './proplus-reminders-core': ['isReminderActive', 'reminderFireAt'],
     './proplus-watch-ops-core': ['WatchOpAck', 'WatchOpResult'],
-    './trip-events-core': ['eventRange', 'isValidTimeZone', 'localToDate', 'parseLocal', 'TripEvent'],
+    './trip-events-core': ['endZone', 'eventRange', 'hasUsableEnd', 'isValidTimeZone', 'localToDate', 'parseLocal', 'EventTimes', 'TripEvent'],
     './proplus-v2-core': ['EMPTY_PROPLUS_STATE_V2', 'isLive', 'ListItem', 'ProPlusLoadStatus', 'ProPlusStateV2'],
   }, 'apple-projection-core.ts'), []);
   // 検査そのものが働く（悪い例を止める）

@@ -360,6 +360,6 @@ test('(D) 静的：画面の3か所（履歴・記録の詳細・分析）と Pr
     }
     ok(/const language = useAppLanguage\(\);/.test(src) || /language: AppLanguage/.test(src), `${f.join('/')}: language は useAppLanguage() の値（または引数）`);
   }
-  // src/lib/proplus は変えない（formatEventTime の本文が元のまま）
-  ok(code(read('lib', 'proplus', 'trip-events-core.ts')).includes('export function formatEventTime(e: Pick<TripEvent'));
+  // 予定の表示の元の関数は trip-events-core にある（引数は、H-X56 で終わりの時刻帯を落とせない型になった）
+  ok(code(read('lib', 'proplus', 'trip-events-core.ts')).includes('export function formatEventTime(e: TripEvent | EventTimes'));
 });

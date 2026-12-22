@@ -38,7 +38,7 @@ import {
   type ListKind, type ProPlusBlockedReason, type ProPlusIssue, type ProPlusLoadStatus, type ProPlusStateV2, type Reminder, type ReminderTarget,
   type ReminderTrigger,
 } from './proplus-v2-core';
-import { isValidTimeZone, parseLocal, type TripEvent } from './trip-events-core';
+import { isValidTimeZone, parseLocal, previousZoneChoices, type TripEvent } from './trip-events-core';
 import type { TripNamesStatus } from './trip-names-core';
 
 // ─── 画面の状態 ────────────────────────────────────────────────────────────────────
@@ -486,14 +486,24 @@ export type ReminderDefaults = { todayYmd: string; deviceTz: string };
 export const DEFAULT_REMINDER_TIME = '09:00';
 export const DEFAULT_RELATIVE_AMOUNT_TEXT = '30';
 
-/** その旅行の生きている予定の、一番遅い開始の予定の時刻帯（無ければ null）。絶対の時刻帯の初期値 */
-export function lastEventTz(events: readonly TripEvent[], tripId: number): string | null {
+/** その旅行の生きている予定の、一番遅い開始の予定（無ければ null） */
+function lastStartingEvent(events: readonly TripEvent[], tripId: number): TripEvent | null {
   let last: TripEvent | null = null;
   for (const e of events) {
     if (!isLive(e) || e.tripId !== tripId) continue;
     if (last === null || e.startsLocal > last.startsLocal) last = e;
   }
-  return last?.tz ?? null;
+  return last;
+}
+
+/** その旅行の生きている予定の、一番遅い開始の予定の時刻帯（無ければ null）。絶対の時刻帯の初期値（終わりの時刻帯は使わない。H-X56） */
+export function lastEventTz(events: readonly TripEvent[], tripId: number): string | null {
+  return lastStartingEvent(events, tripId)?.tz ?? null;
+}
+
+/** 「前の予定」のチップの候補（同じ予定の開始と終了の時刻帯。H-X56） */
+export function reminderPreviousZones(events: readonly TripEvent[], tripId: number, deviceTz: string): string[] {
+  return previousZoneChoices(lastStartingEvent(events, tripId), deviceTz);
 }
 
 export type ReminderEventChoice = { id: string; title: string; month: number; day: number; weekday: number; startsLocal: string; allDay: boolean; tz: string };

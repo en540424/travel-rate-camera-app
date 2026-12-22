@@ -8,6 +8,7 @@
  */
 
 import type { AppLanguage, MessageKey, TypedTranslator } from '@/i18n';
+import type { EventTimes, TripEvent } from '@/lib/proplus/trip-events-core';
 
 import type { Weekday0 } from './region-format-core';
 
@@ -124,30 +125,82 @@ export function formatClockTime(
 }
 
 /**
- * Pro+ の予定の表示用の時刻（`trip-events-core.ts` の `formatEventTime` と同じ形：終日・開始のみ・開始〜終了・日をまたぐ終了は「月日 時刻」）。
+ * Pro+ の予定の表示用の時刻（`trip-events-core.ts` の `formatEventTime` と同じ形：終日（複数日は「まで」）・開始のみ・開始〜終了・日をまたぐ終了は「月日 時刻」・終わりの時刻帯が違う時は地名）。
  * 24時間（`clock` が `'12h'` 以外）では `formatEventTime` と同じ文字（`HH:mm` の切り出しのまま）。12時間の時だけ `formatClockTime` を通す。
  * `src/lib/proplus/` は変えない（表示の関数を、呼ぶ画面の側で包む）。予定の保存の形・リマインダーの時刻の計算（`localToDate`・`reminderFireAt`）は触らない。
  */
 export function formatEventTimeLocal(
-  e: { startsLocal: string; endsLocal: string | null | undefined; allDay: boolean },
+  e: TripEvent | (Omit<EventTimes, 'endsLocal'> & { endsLocal: string | null | undefined }),
   t: TypedTranslator,
   clock: '24h' | '12h',
   language: AppLanguage | string,
 ): string {
-  if (e.allDay) return t('proplus.event.allDay');
-  const clockOf = (local: string): string => {
-    const raw = local.slice(11, 16);
-    if (clock !== '12h') return raw;
-    const m = /^(\d{2}):(\d{2})$/.exec(raw);
-    return m ? formatClockTime(Number(m[1]), Number(m[2]), clock, language, t) : raw;
-  };
-  const s = clockOf(e.startsLocal);
+  if (e.allDay) {
+    const last = e.endsLocal;
+    const several = !!last && isYmd(last) && isYmd(e.startsLocal) && last > e.startsLocal;
+    return several ? t('proplus.event.allDayUntil', { date: monthDayOf(last, t) }) : t('proplus.event.allDay');
+  }
+  const s = clockOfLocal(e.startsLocal, t, clock, language);
   if (!e.endsLocal) return s;
+  const zone = otherZone(e);
+  if (zone !== null && !isZone(zone)) return s;
   const sameDay = e.endsLocal.slice(0, 10) === e.startsLocal.slice(0, 10);
-  return t('proplus.event.timeRange', {
-    start: s,
-    end: sameDay
-      ? clockOf(e.endsLocal)
-      : `${t('date.monthDayShort', { month: e.endsLocal.slice(5, 7), day: e.endsLocal.slice(8, 10) })} ${clockOf(e.endsLocal)}`,
-  });
+  const end = sameDay
+    ? clockOfLocal(e.endsLocal, t, clock, language)
+    : `${monthDayOf(e.endsLocal, t)} ${clockOfLocal(e.endsLocal, t, clock, language)}`;
+  return t('proplus.event.timeRange', { start: s, end: zoned(end, zone, t) });
+}
+
+/**
+ * 続いている予定の「〜まで」の文（`date` はその一覧の日）。終わる日は時刻、途中の日と終日は月日。
+ * 終わる日で終わりの時刻帯が違えば地名を付ける。
+ */
+export function continuingUntil(
+  e: TripEvent | EventTimes,
+  date: string,
+  t: TypedTranslator,
+  clock: '24h' | '12h',
+  language: AppLanguage | string,
+): string {
+  const last = e.endsLocal ?? e.startsLocal;
+  if (e.allDay || last.slice(0, 10) !== date) return t('proplus.event.continuing.until', { time: monthDayOf(last, t) });
+  const zone = otherZone(e);
+  return t('proplus.event.continuing.until', { time: zoned(clockOfLocal(last, t, clock, language), zone !== null && isZone(zone) ? zone : null, t) });
+}
+
+// 以下は `trip-events-core.ts` と同じ決め（実行時の import を足さないために、ここにも持つ。同じ文字になる事は試験が固定する）
+const isYmd = (s: string): boolean => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const at = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return at.getUTCMonth() === Number(m[2]) - 1 && at.getUTCDate() === Number(m[3]);
+};
+
+const monthDayOf = (local: string, t: TypedTranslator): string => t('date.monthDayShort', { month: local.slice(5, 7), day: local.slice(8, 10) });
+
+function clockOfLocal(local: string, t: TypedTranslator, clock: '24h' | '12h', language: AppLanguage | string): string {
+  const raw = local.slice(11, 16);
+  if (clock !== '12h') return raw;
+  const m = /^(\d{2}):(\d{2})$/.exec(raw);
+  return m ? formatClockTime(Number(m[1]), Number(m[2]), clock, language, t) : raw;
+}
+
+/** 終わりの時刻帯が始まりと違う時の、その時刻帯（同じ・終日は null） */
+function otherZone(e: { tz: string; endsTz?: string | null; allDay: boolean }): string | null {
+  const zone = e.allDay ? e.tz : e.endsTz ?? e.tz;
+  return zone === e.tz ? null : zone;
+}
+
+function isZone(tz: string): boolean {
+  if (!tz) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function zoned(end: string, zone: string | null, t: TypedTranslator): string {
+  return zone === null ? end : t('proplus.event.endZoned', { end, zone: zone.slice(zone.lastIndexOf('/') + 1).replace(/_/g, ' ') });
 }

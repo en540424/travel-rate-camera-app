@@ -39,7 +39,7 @@ import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, type EditWriteNotice } fro
 import { buildRemoveEventOp, buildSaveEventOp } from '@/lib/proplus/events-ops-core';
 import {
   applyEventDraftPatch, calendarAlertFor, duplicateParams, eventCalendarRequest, eventDuplicate, eventFormControls, eventFormTrip, eventLastTz, eventPlaceChoices,
-  eventFormTripRoute, eventSaveWarnings, eventTripRange, GOOGLE_CALENDAR_FAILED_KEY, liveEventById, openEventDraft, resolveEventEdit, todayLocalDate,
+  eventFormTripRoute, eventLengthLine, eventPreviousZones, eventSaveWarnings, eventTripRange, GOOGLE_CALENDAR_FAILED_KEY, liveEventById, openEventDraft, resolveEventEdit, showEndZone, todayLocalDate,
   type EventDraft,
 } from '@/lib/proplus/events-screen-core';
 import {
@@ -177,7 +177,8 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
   // 選んだ場所の地図のリンクを外で開く（見るだけの人にも出す）
   const linkPlace = openableLinkPlace(data.places, draft.placeId);
   const deviceTz = deviceTimeZone();
-  const lastTz = eventLastTz(data.events, tripId);
+  const previousZones = eventPreviousZones(data.events, tripId, deviceTz);
+  const length = eventLengthLine(draft, t);
   // 旅行の期間の警告は、フォームの旅行の行があり、予定の旅行と同じ時だけ出す（別の旅行の期間で判定しない）。フォームの旅行の行は、使用中の旅行・経路の旅行の行・予定自身の旅行を読んだ行（上の `formTripLoad`）のどれか：
   // 経路が無く使用中と違う旅行の予定を id で開いた時も、予定自身の旅行の行を読み終えれば出す（読み終えるまでは出さない）
   const tripRange = eventTripRange({ formTripId: tripId, activeTrip: formTrip });
@@ -265,11 +266,23 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
           <FormInput label={t('proplus.event.end.label')} value={draft.endTime} onChangeText={(v) => set({ endTime: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="HH:MM" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
         </View>
       )}
+      <FormInput label={t('proplus.event.endDate.label')} value={draft.endDate} onChangeText={(v) => set({ endDate: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <FormInput label={t('proplus.event.tz.label')} value={draft.tz} onChangeText={(v) => set({ tz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <View style={pp.chips}>
         <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} selected={draft.tz === deviceTz} onPress={() => set({ tz: deviceTz })} />
-        {lastTz && lastTz !== deviceTz && <Chip label={t('proplus.event.tz.previous', { tz: lastTz })} selected={draft.tz === lastTz} onPress={() => set({ tz: lastTz })} />}
+        {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} selected={draft.tz === z} onPress={() => set({ tz: z })} />)}
       </View>
+      {showEndZone(draft) && (
+        <>
+          <FormInput label={t('proplus.event.endTz.label')} value={draft.endsTz} onChangeText={(v) => set({ endsTz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+          <View style={pp.chips}>
+            <Chip label={t('proplus.event.endTz.same')} selected={draft.endsTz === ''} onPress={() => set({ endsTz: '' })} />
+            <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} selected={draft.endsTz === deviceTz} onPress={() => set({ endsTz: deviceTz })} />
+            {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} selected={draft.endsTz === z} onPress={() => set({ endsTz: z })} />)}
+          </View>
+        </>
+      )}
+      {length !== null && <ThemedText style={pp.muted}>{length}</ThemedText>}
       {places.length > 0 && (
         <>
           <ThemedText style={pp.h2}>{t('proplus.event.place.heading')}</ThemedText>
