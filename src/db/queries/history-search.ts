@@ -138,9 +138,10 @@ function newestMatches(rows: readonly HistoryMemoHit[], match: (memo: string) =>
 
 const includesPhrase = (memo: string, needle: string) => normalizeForSearch(memo).includes(needle);
 
-/** 語のままではないが、分けた語で当たる行（新しい順） */
-function termMatches(rows: readonly HistoryMemoHit[], parsed: ParsedSearch): HistoryMemoHit[] {
-  return newestMatches(rows, (memo) => !includesPhrase(memo, parsed.phrase) && matchSearchFields([memo], parsed) !== null);
+/** 語のままではないが、分けた語で当たる行（新しい順）。`exact`（語のままの結果）の記録は入れない（読む間に書き換わると、両方に当たり得る） */
+function termMatches(rows: readonly HistoryMemoHit[], parsed: ParsedSearch, exact: readonly HistoryMemoHit[]): HistoryMemoHit[] {
+  const taken = new Set(exact.map((r) => r.id));
+  return newestMatches(rows, (memo) => !includesPhrase(memo, parsed.phrase) && matchSearchFields([memo], parsed) !== null).filter((r) => !taken.has(r.id));
 }
 
 /**
@@ -153,7 +154,7 @@ export function selectHistoryMemoHits(
   if (needle === '') return { rows: [], hasMore: false, scanCapped: false };
   const parsed = language === undefined ? null : parseSearchTerms(needle, language);
   const hits = newestMatches(rows, (memo) => includesPhrase(memo, needle));
-  if (parsed !== null && addsMatches(parsed)) hits.push(...termMatches(rows, parsed));
+  if (parsed !== null && addsMatches(parsed)) hits.push(...termMatches(rows, parsed, hits));
   return { rows: hits.slice(0, limit), hasMore: hits.length > limit, scanCapped };
 }
 
@@ -190,6 +191,6 @@ export async function searchHistoryMemo(
   const ascii = truncated ? read.slice(0, HISTORY_MEMO_SCAN_MAX) : read;
   const pool = capHistoryMemoRows(ascii, otherRows, HISTORY_MEMO_SCAN_MAX);
   const rows = truncated ? pool.rows.filter((r) => !isOlderHistoryRow(r, ascii[ascii.length - 1])) : pool.rows;
-  const all = [...exact.rows, ...termMatches(rows, parsed)];
+  const all = [...exact.rows, ...termMatches(rows, parsed, exact.rows)];
   return { rows: all.slice(0, max), hasMore: all.length > max, scanCapped: exact.scanCapped || truncated };
 }

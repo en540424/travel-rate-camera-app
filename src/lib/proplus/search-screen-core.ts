@@ -25,7 +25,7 @@ import { proPlusCapability } from './proplus-permissions-core';
 import { normalizeForSearch, parseSearchQuery, SEARCH_FIELDS, searchNeedle, searchProPlus, type SearchGroup } from './proplus-search-core';
 import type { ProPlusBlockedReason, ProPlusLoadStatus, ProPlusStateV2 } from './proplus-v2-core';
 import { findTermSpan, type ParsedSearch } from './search-terms-core';
-import { timeZoneNote, type TripEvent } from './trip-events-core';
+import { isValidTimeZone, parseLocal, timeZoneNote, type TripEvent } from './trip-events-core';
 
 // ─── 画面の状態 ────────────────────────────────────────────────────────────────────
 
@@ -266,9 +266,9 @@ export type SearchFact =
  * （読み込みの検査は開始が文字列である事だけを見る。終わりは文字列でない事もある）
  */
 function factDate(local: unknown, t: TypedTranslator): string | null {
-  const m = typeof local === 'string' ? /^(\d{4})-(\d{2})-(\d{2})/.exec(local) : null;
-  if (m === null) return null;
-  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const parts = typeof local === 'string' ? parseLocal(local.slice(0, 10), true) : null;
+  if (parts === null) return null;
+  const { y: year, mo: month, d: day } = parts;
   return t('date.yearMonthDayWeekday', { year, month, day, weekday: t(WEEKDAY_SHORT_KEYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]) });
 }
 
@@ -286,9 +286,13 @@ export function factText(
   if (date === null) return null;
   const lastDay = fact.allDay && factDate(fact.endsLocal, t) !== null && fact.endsLocal?.slice(0, 10) !== fact.startsLocal.slice(0, 10)
     ? factDate(fact.endsLocal, t) : null;
-  const note = timeZoneNote(fact.tz, opts.deviceTz, t);
-  const head = t('proplus.ui.listJoin', { a: lastDay === null ? date : t('proplus.event.timeRange', { start: date, end: lastDay }), b: opts.timeOf(fact) });
-  return note === null ? head : t('proplus.ui.listJoin', { a: head, b: note });
+  // 読めない所は出さない：時刻が壊れていれば日付だけ・終わりが壊れていれば開始だけ・時刻帯が壊れていれば注記なし
+  const timed = fact.allDay || parseLocal(fact.startsLocal, false) !== null;
+  const endsLocal = typeof fact.endsLocal === 'string' && parseLocal(fact.endsLocal, fact.allDay === true) !== null ? fact.endsLocal : null;
+  const time = timed ? opts.timeOf({ startsLocal: fact.startsLocal, endsLocal, allDay: fact.allDay }) : null;
+  const note = typeof fact.tz === 'string' && isValidTimeZone(fact.tz) ? timeZoneNote(fact.tz, opts.deviceTz, t) : null;
+  const dates = lastDay === null ? date : t('proplus.event.timeRange', { start: date, end: lastDay });
+  return [dates, time, note].reduce<string>((text, part) => (part === null ? text : text === '' ? part : t('proplus.ui.listJoin', { a: text, b: part })), '');
 }
 
 export type SearchMore = { kind: 'none' } | { kind: 'count'; count: number } | { kind: 'unknown' };

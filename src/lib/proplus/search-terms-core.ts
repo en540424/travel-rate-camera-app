@@ -10,6 +10,12 @@
  *
  * 語の表は正規表現リテラルの `.source` で持つ（画面に出ない言葉。直書きの検査の対象外）。母語話者の確認の前。
  * 表は使う時に 1 回だけ整える。
+ *
+ * 直せていない限り（語の表と分け方。語のままの一致はいつも出る）：
+ * - 韓国語の地名などが聞き方の語と同じ形（`안 산` と空白を入れた地名）は、質問の語として外れる
+ * - ひらがなだけの名詞がつなぎの語の並びになる物は、表（`KEEP_HIRA`）にある物だけ残る
+ * - ひらがなで打った外来語（ふらいと・かふぇ）・「帰国便」のように漢字に続く「便」は、分野の語にならない
+ * - `left` は後ろが文の終わり・to・over・in の時だけ「残り」。`da`・`ของ` のようなつなぎの語は、表の語の外では外れる
  * 貼り付けた URL（`://`・`www.`・`ドメイン名/…`）は分けない（`https`・`maps`・`com` などに分けると、ほかの保存済みのリンクが全部当たる）。
  * Hermes での互換を優先し、`Intl.Segmenter`・`\p{…}`・後読みは使わない。
  */
@@ -24,8 +30,11 @@ export const SEARCH_SPLIT_MAX_LENGTH = 200;
 
 export type QuestionKind = 'time' | 'date' | 'place' | 'amount' | 'count' | 'remaining' | 'unchecked' | 'checked';
 export type AskedQuestion = { kind: QuestionKind; word: string };
-/** `word`＝前後が英字・数字でない所だけに当たる。`part`＝部分一致。`loose`＝アクセントを外して比べる */
-export type TermMatcher = { text: string; match: 'word' | 'part'; loose?: boolean };
+/**
+ * `word`＝前後が英字・数字でない所だけに当たる。`part`＝部分一致。`affix`＝語の頭か末尾に当たる（ドイツ語の複合語）。
+ * `solo`＝前後が漢字でない所だけ（1 字の「便」「宿」を、郵便・便利・新宿に当てない）。`loose`＝アクセントを外して比べる
+ */
+export type TermMatcher = { text: string; match: 'word' | 'part' | 'affix' | 'solo'; loose?: boolean };
 /** `domain`＝分野の語（表にある語） */
 export type SearchTerm = TermMatcher & { domain: boolean; synonyms: readonly TermMatcher[] };
 export type ParsedSearch = {
@@ -34,6 +43,8 @@ export type ParsedSearch = {
   terms: readonly SearchTerm[];
   /** 分野の語に対応する予定の種類。題に語が無い予定の、一番弱い一致に使う */
   eventKinds: readonly EventKind[];
+  /** `eventKinds` のうち、広い分野の語の物。まだ終わっていない予定は、語で当たる予定が別にあっても足す */
+  wideKinds: readonly EventKind[];
 };
 /** 並べる順 */
 export const MATCH_TIERS = ['phrase', 'terms', 'domain', 'synonym', 'kind'] as const;
@@ -64,8 +75,8 @@ const TABLES: Record<AppLanguage, LanguageTable> = {
     },
     f: /の|は|が|を|に|で|と|も|や|へ|か|ね|よ|お|ご|から|まで|です|ます|って|っけ|だっけ|かな|ある|した|して|してる|している|します|しますか|しました|する|てる|ください/.source,
     c: [
-      /フライト|飛行機|航空便/.source,
-      /ホテル|宿泊|旅館/.source,
+      /フライト|飛行機|航空便|便|搭乗|出発/.source,
+      /ホテル|宿泊|旅館|宿|チェックイン/.source,
       /予約/.source,
       /チケット|航空券|切符|乗車券/.source,
       /充電器|チャージャー|モバイルバッテリー/.source,
@@ -84,7 +95,7 @@ const TABLES: Record<AppLanguage, LanguageTable> = {
   },
   en: {
     q: {
-      remaining: /remaining|left/.source,
+      remaining: /remaining|left(?=\s*(?:$|[?.!]|to\b|over\b|in\b))/.source,
       count: /how many/.source,
       time: /what time|time/.source,
       date: /what date|what day|when/.source,
@@ -95,7 +106,7 @@ const TABLES: Record<AppLanguage, LanguageTable> = {
     },
     f: /is|are|was|the|a|an|my|our|of|for|to|at|on|in|do|does|did|i|it|s|will|be|have|has|please|can|you|we|me|this|that|there|tell|show|about/.source,
     c: [
-      /flight|plane|airplane/.source,
+      /flight|plane|airplane|departure|boarding/.source,
       /hotel|accommodation/.source,
       /reservation|booking/.source,
       /ticket|boarding pass/.source,
@@ -121,7 +132,7 @@ const TABLES: Record<AppLanguage, LanguageTable> = {
       date: /언제(?!나|든)|며칠/.source,
       place: /어디(?!나|든|서나)/.source,
       amount: /얼마(?!나|든)/.source,
-      unchecked: /안 ?산|미구매/.source,
+      unchecked: /안 산|미구매/.source,
       checked: /챙겼어|챙겼나|넣었어|넣었나/.source,
     },
     f: /은|는|이|가|을|를|의|에|에서|요|야|예요|이에요|인가요|인가|입니까|나요|에요|내|제|했어|했나|했어요|했나요|알려줘|좀/.source,
@@ -158,7 +169,7 @@ const TABLES: Record<AppLanguage, LanguageTable> = {
     f: /的|了|吗|呢|吧|啊|我|我的|请问|是|在|有|和|一下|帮我|告诉我/.source,
     c: [
       /航班|飞机|班机/.source,
-      /酒店|饭店|宾馆/.source,
+      /酒店|饭店|宾馆|住宿/.source,
       /预订|预定|预约/.source,
       /机票|车票|门票/.source,
       /充电器|充电宝/.source,
@@ -189,7 +200,7 @@ const TABLES: Record<AppLanguage, LanguageTable> = {
     f: /的|了|嗎|呢|吧|啊|我|我的|請問|是|在|有|和|一下|幫我|告訴我/.source,
     c: [
       /航班|飛機|班機/.source,
-      /飯店|酒店|旅館/.source,
+      /飯店|酒店|旅館|住宿/.source,
       /預訂|預約|訂房/.source,
       /機票|車票|門票/.source,
       /充電器|行動電源/.source,
@@ -219,7 +230,7 @@ const TABLES: Record<AppLanguage, LanguageTable> = {
     },
     f: /ของ|ที่|ฉัน|ครับ|ค่ะ|คะ|ไหม|มั้ย|แล้ว|หรือยัง|อยู่|คือ|ช่วย|บอก|หน่อย/.source,
     c: [
-      /เที่ยวบิน|เครื่องบิน|ไฟลต์/.source,
+      /เที่ยวบิน|เครื่องบิน|ไฟลต์|ไฟลท์/.source,
       /โรงแรม|ที่พัก/.source,
       /การจอง|จอง/.source,
       /ตั๋ว|บัตรโดยสาร/.source,
@@ -231,7 +242,7 @@ const TABLES: Record<AppLanguage, LanguageTable> = {
       /รถไฟ/.source,
       /แท็กซี่/.source,
       /พาสปอร์ต|หนังสือเดินทาง/.source,
-      /ช้อปปิ้ง|ซื้อของ/.source,
+      /ช้อปปิ้ง|ซื้อของ|ของฝาก/.source,
       /ท่องเที่ยว|เที่ยวชม/.source,
       /มื้ออาหาร|ทานข้าว/.source,
       /เดินทาง/.source,
@@ -250,15 +261,15 @@ const TABLES: Record<AppLanguage, LanguageTable> = {
     },
     f: /el|la|los|las|un|una|mi|mis|es|está|esta|de|del|a|al|en|se|sale|por|favor|hay|que|para/.source,
     c: [
-      /vuelo|avión/.source,
+      /vuelo|avión|aviones/.source,
       /hotel|alojamiento/.source,
-      /reserva|reservación/.source,
+      /reserva|reservación|reservaciones/.source,
       /billete|boleto|pasaje/.source,
       /cargador|batería externa/.source,
       /café|cafetería/.source,
       /restaurante/.source,
       /aeropuerto/.source,
-      /estación/.source,
+      /estación|estaciones/.source,
       /tren/.source,
       /taxi/.source,
       /pasaporte/.source,
@@ -312,21 +323,21 @@ const TABLES: Record<AppLanguage, LanguageTable> = {
     },
     f: /der|die|das|den|dem|ein|eine|mein|meine|ist|um|in|am|zum|geht|ich|habe|hat|es|für|vom|von|mit/.source,
     c: [
-      /flug|flugzeug/.source,
-      /hotel|unterkunft/.source,
-      /reservierung|buchung/.source,
-      /ticket|fahrkarte|flugticket/.source,
+      /flug|flugzeug|flüge|rückflug|hinflug|abflug|flugticket/.source,
+      /hotel|unterkunft|unterkünfte/.source,
+      /reservierung|buchung|reservierungen|buchungen/.source,
+      /ticket|fahrkarte|fahrkarten|flugticket/.source,
       /ladegerät|powerbank/.source,
       /café|cafe/.source,
       /restaurant/.source,
-      /flughafen/.source,
-      /bahnhof|station/.source,
-      /zug|bahn/.source,
+      /flughafen|flughäfen/.source,
+      /bahnhof|station|bahnhöfe/.source,
+      /zug|bahn|züge/.source,
       /taxi/.source,
       /reisepass|pass/.source,
       /einkaufen|shopping/.source,
       /besichtigung|sightseeing/.source,
-      /essen|mahlzeit/.source,
+      /essen|mahlzeit|mahlzeiten/.source,
       /transport|transfer/.source,
     ],
   },
@@ -343,21 +354,21 @@ const TABLES: Record<AppLanguage, LanguageTable> = {
     },
     f: /o|a|os|as|um|uma|meu|minha|é|está|de|do|da|em|no|na|sai|por|para|com|há|que/.source,
     c: [
-      /voo|vôo|avião/.source,
+      /voo|vôo|avião|aviões/.source,
       /hotel|hospedagem|alojamento/.source,
       /reserva/.source,
-      /bilhete|passagem|ingresso/.source,
+      /bilhete|passagem|passagens|ingresso/.source,
       /carregador|bateria externa/.source,
       /café|cafeteria/.source,
       /restaurante/.source,
       /aeroporto/.source,
-      /estação/.source,
-      /trem|comboio/.source,
+      /estação|estações/.source,
+      /trem|trens|comboio/.source,
       /táxi|taxi/.source,
       /passaporte/.source,
       /compras/.source,
       /turismo|passeio/.source,
-      /refeição/.source,
+      /refeição|refeições|café da manhã/.source,
       /transporte|traslado/.source,
     ],
   },
@@ -436,21 +447,21 @@ const TABLES: Record<AppLanguage, LanguageTable> = {
     },
     f: /il|lo|la|i|gli|le|un|una|mio|mia|è|di|del|della|a|al|in|parte|per|che|ho|con|da/.source,
     c: [
-      /volo|aereo/.source,
-      /hotel|albergo|alloggio/.source,
-      /prenotazione/.source,
-      /biglietto/.source,
-      /caricabatterie|caricatore|power bank/.source,
+      /volo|aereo|voli|aerei/.source,
+      /hotel|albergo|alloggio|alberghi/.source,
+      /prenotazione|prenotazioni/.source,
+      /biglietto|biglietti/.source,
+      /caricabatterie|caricatore|caricatori|power bank/.source,
       /caffè|caffetteria/.source,
-      /ristorante|trattoria/.source,
-      /aeroporto/.source,
-      /stazione/.source,
-      /treno/.source,
+      /ristorante|trattoria|ristoranti/.source,
+      /aeroporto|aeroporti/.source,
+      /stazione|stazioni/.source,
+      /treno|treni/.source,
       /taxi|tassì/.source,
-      /passaporto/.source,
+      /passaporto|passaporti/.source,
       /shopping|spesa/.source,
-      /visita|turismo/.source,
-      /pasto/.source,
+      /visita|turismo|visite/.source,
+      /pasto|pasti/.source,
       /trasporto|trasferimento/.source,
     ],
   },
@@ -461,6 +472,24 @@ const CONCEPT_KINDS: readonly (readonly EventKind[])[] = [
   ['transport'], ['reservation'], ['reservation'], ['transport', 'reservation'], [], ['meal'], ['meal'], ['transport'],
   ['transport'], ['transport'], ['transport'], [], ['shopping'], ['sightseeing'], ['meal'], ['transport'],
 ];
+
+/** 広い分野の組（flight, hotel, reservation, restaurant, shopping, sightseeing, meal, transport）。残り（チケット・カフェ・空港・駅・電車・タクシー）は狭い */
+const WIDE_CONCEPTS: ReadonlySet<number> = new Set([0, 1, 2, 6, 12, 13, 14, 15]);
+/** 予約・チケットの組。ほかの分野の語がある時は、予定の種類に使わない（「フライト予約」でホテルの予約まで出さない） */
+const WEAK_CONCEPTS: ReadonlySet<number> = new Set([2, 3]);
+/** 1 字の分野の語 */
+const SOLO_WORD = /^[便宿]$/;
+/** 「の便」「の宿」は、「の」で切る（「帰りの便」を 1 語にしない） */
+const JA_SOLO_AFTER_NO = /の(?=[便宿](?![\u3400-\u9fff\u3005りせ]))/g;
+/** ひらがなだけで、つなぎの語の並びにも読める名詞 */
+const KEEP_HIRA = /^(?:かに|もも|はも|はと)$/;
+/**
+ * ドイツ語の表の分野の語は、この長さ以上なら複合語の頭・末尾でも当てる。末尾では当てない語（vergessen）と、
+ * 語全体だけで当てる語（flüge は「Ausflüge」「Flügel」に当たる。flug を広げないのと同じ）
+ */
+const AFFIX_MIN = 5;
+const AFFIX_PREFIX_ONLY: ReadonlySet<string> = new Set(['essen']);
+const AFFIX_NEVER: ReadonlySet<string> = new Set(['flüge']);
 
 /** 質問の語を探す順（長い言い方を含む種類を先にする） */
 const QUESTION_ORDER: readonly QuestionKind[] = ['remaining', 'count', 'time', 'date', 'place', 'amount', 'unchecked', 'checked'];
@@ -491,6 +520,8 @@ function isWordChar(s: string, i: number): boolean {
   const kind = scriptOf(s.charCodeAt(i));
   return kind === 'latin' || kind === 'digit';
 }
+
+const isHan = (s: string, i: number) => i >= 0 && i < s.length && scriptOf(s.charCodeAt(i)) === 'han';
 
 const isLatinText = (s: string) => Array.from(s).every((ch) => {
   const k = scriptOf(ch.charCodeAt(0));
@@ -590,7 +621,7 @@ function splitByScript(piece: string, jaFillers: ReadonlySet<string> | null): { 
   let previous: Script | null = null;
   const alnum = (s: Script) => s === 'latin' || s === 'digit';
   for (const run of runs) {
-    if (run.script === 'hira' && jaFillers && segment(run.text, jaFillers)) {
+    if (run.script === 'hira' && jaFillers && !KEEP_HIRA.test(run.text) && segment(run.text, jaFillers)) {
       previous = null;
       continue;
     }
@@ -689,6 +720,9 @@ function splitChunk(chunk: { text: string; script: Script }, languages: readonly
     case 'hira':
       return [part(chunk.text)];
     default: {
+      // インドネシア語の所有の語尾（hotelnya・tiketku）は、表の語に付く時だけ外す
+      const stem = languages.includes('id') ? chunk.text.replace(/(nya|ku)$/, '') : chunk.text;
+      if (stem !== chunk.text && words.includes(stem)) return [{ text: stem, match: 'word' }];
       const word: Piece = { text: chunk.text, match: 'word' };
       // ドイツ語の複合語だけは、表の語で中を切ってよい
       if (!languages.includes('de') || words.includes(chunk.text)) return [word];
@@ -714,6 +748,12 @@ function conceptsOf(text: string, languages: readonly AppLanguage[]): { groups: 
     for (const w of group) words.add(w);
   }
   return { groups, words: [...words] };
+}
+
+/** 分野の語の当て方：1 字の語は `solo`、ドイツ語の表の長い語は `affix`（`german` は、ドイツ語の表を使う時だけその語の一覧） */
+function matchOf(text: string, match: TermMatcher['match'], german: ReadonlySet<string>): TermMatcher['match'] {
+  if (SOLO_WORD.test(text)) return 'solo';
+  return match === 'word' && text.length >= AFFIX_MIN && german.has(text) && !AFFIX_NEVER.has(text) ? 'affix' : match;
 }
 
 const matcher = (text: string, match: TermMatcher['match']): TermMatcher => ({ text, match, loose: text.length >= LOOSE_MIN });
@@ -758,13 +798,14 @@ const URL_LIKE = /:\/\/|(^|\s)www\.|(^|\s)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\/
 /** 入力を分ける。`language` は画面の言語 */
 export function parseSearchTerms(query: unknown, language: AppLanguage): ParsedSearch {
   const phrase = searchNeedle(query);
-  if (phrase === '' || phrase.length > SEARCH_SPLIT_MAX_LENGTH || URL_LIKE.test(phrase)) return { phrase, questions: [], terms: [], eventKinds: [] };
+  if (phrase === '' || phrase.length > SEARCH_SPLIT_MAX_LENGTH || URL_LIKE.test(phrase)) return { phrase, questions: [], terms: [], eventKinds: [], wideKinds: [] };
   const languages = activeLanguages(phrase, isAppLanguage(language) ? language : 'en');
 
   // 質問の語を外す。外した所は区切りになる
   const questions: AskedQuestion[] = [];
   // フランス語・イタリア語の省略形（l'・d'・j'）は語にしない
   let text = phrase.replace(/(^|\s)[ldj]['\u2019]/g, '$1');
+  if (languages.includes('ja')) text = text.replace(JA_SOLO_AFTER_NO, ' ');
   for (const l of languages) {
     const found: AskedQuestion[] = [];
     text = cutQuestions(text, tableOf(l).questions, found);
@@ -808,18 +849,21 @@ export function parseSearchTerms(query: unknown, language: AppLanguage): ParsedS
   // 上限を超える時は分野の語を先に残す。並びは打った順
   const kept4 = new Set([...unique.filter((p) => p.groups.length > 0), ...unique.filter((p) => p.groups.length === 0)].slice(0, SEARCH_TERMS_MAX));
   const chosen = unique.filter((p) => kept4.has(p));
+  const german = new Set(languages.includes('de') ? tableOf('de').concepts.flat() : []);
   const terms = chosen.map((p): SearchTerm => {
     const domain = p.groups.length > 0;
     return {
       text: p.text,
-      match: p.match,
+      match: domain ? matchOf(p.text, p.match, german) : p.match,
       loose: domain && p.text.length >= LOOSE_MIN,
       domain,
-      synonyms: p.words.filter((w) => w !== p.text).map((w) => matcher(w, isLatinText(w) ? 'word' : 'part')),
+      synonyms: p.words.filter((w) => w !== p.text).map((w) => matcher(w, matchOf(w, isLatinText(w) ? 'word' : 'part', german))),
     };
   });
-  const eventKinds = [...new Set(chosen.flatMap((p) => p.groups.flatMap((i) => CONCEPT_KINDS[i])))];
-  return { phrase, questions, terms, eventKinds };
+  const groups = chosen.flatMap((p) => p.groups);
+  const used = groups.some((i) => !WEAK_CONCEPTS.has(i)) ? groups.filter((i) => !WEAK_CONCEPTS.has(i)) : groups;
+  const kindsOf = (list: readonly number[]) => [...new Set(list.flatMap((i) => CONCEPT_KINDS[i]))];
+  return { phrase, questions, terms, eventKinds: kindsOf(used), wideKinds: kindsOf(used.filter((i) => WIDE_CONCEPTS.has(i))) };
 }
 
 // ─── 行との照らし合わせ ──────────────────────────────────────────────────────────
@@ -828,10 +872,16 @@ export function parseSearchTerms(query: unknown, language: AppLanguage): ParsedS
 function indexIn(subject: string, text: string, match: TermMatcher['match']): number {
   if (match === 'part') return subject.indexOf(text);
   for (let at = subject.indexOf(text); at !== -1; at = subject.indexOf(text, at + 1)) {
-    if (isWordChar(subject, at - 1)) continue;
     const end = at + text.length;
-    if (!isWordChar(subject, end)) return at;
-    if (text.length >= 3 && subject[end] === 's' && !isWordChar(subject, end + 1)) return at;
+    if (match === 'solo') {
+      // 「お便り」「便せん」は別の語
+      if (!isHan(subject, at - 1) && !isHan(subject, end) && !(/^便$/.test(text) && /^[りせ]/.test(subject.slice(end)))) return at;
+      continue;
+    }
+    const starts = !isWordChar(subject, at - 1);
+    const ends = !isWordChar(subject, end) || (text.length >= 3 && subject[end] === 's' && !isWordChar(subject, end + 1));
+    if (starts && ends) return at;
+    if (match === 'affix' && (starts || (ends && !AFFIX_PREFIX_ONLY.has(text)))) return at;
   }
   return -1;
 }

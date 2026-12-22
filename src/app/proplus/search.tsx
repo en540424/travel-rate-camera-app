@@ -103,7 +103,7 @@ export default function SearchScreen() {
                     <Row
                       key={row.key}
                       title={row.title}
-                      sub={joinSubParts([factText(row.fact, t, { deviceTz, timeOf }), row.excerpt, scopeText(row.scope, t)], t)}
+                      sub={joinSubParts([factText(row.fact, t, { deviceTz, timeOf }), scopeText(row.scope, t), row.excerpt], t)}
                       onPress={row.target.kind === 'route' ? () => open(row) : undefined}
                     />
                   ))}

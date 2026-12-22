@@ -18,6 +18,7 @@ const T = await import('./search-terms-core.ts');
 const H = await import('../../db/queries/history-search.ts');
 const { APP_LANGUAGES, createTranslator } = await import('../../i18n/i18n-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+const { formatEventTimeLocal } = await import('../../utils/locale-date-core.ts');
 const { openableMapUrl } = await import('./map-link-core.ts');
 
 // ─── 見本の作り方 ────────────────────────────────────────────────────────────────
@@ -179,15 +180,148 @@ test('記録のメモも 4 例に答える（SQL と Web の選び方が同じ�
 
 // ─── 段と並び ────────────────────────────────────────────────────────────────────
 
-test('予定の種類だけの一致は、上の段の予定が 0 件の時だけ。削除済み・ほかの旅行は上の段に数えない', () => {
+test('広い分野の語：まだ終わっていない予定は、語で当たる予定があっても足す。終わった物は足さない。削除済み・ほかの旅行は上の段に数えない', () => {
+  const past = { kind: 'transport', startsLocal: '2026-12-01T10:00' };
   const kindOnly = event('kind', 'JL031', { kind: 'transport' });
-  const titled = event('titled', 'フライト', { kind: 'transport' });
-  assert.deepEqual(ids(search(stateOf({ events: [kindOnly, titled] }), 'フライト何時', 'ja').events), ['titled']);
-  assert.equal(search(stateOf({ events: [kindOnly, titled] }), 'フライト何時', 'ja').events.total, 1);
-  assert.deepEqual(ids(search(stateOf({ events: [kindOnly, { ...titled, deletedAt: T0 }] }), 'フライト何時', 'ja').events), ['kind']);
-  assert.deepEqual(ids(search(stateOf({ events: [kindOnly, { ...titled, tripId: 2 }] }), 'フライト何時', 'ja', { tripId: 1 }).events), ['kind']);
-  // ほかの種類の一致は、予定の種類の一致を止めない
-  assert.deepEqual(ids(search(stateOf({ events: [kindOnly], notes: [note('n', 'フライト')] }), 'フライト何時', 'ja').events), ['kind']);
+  const titled = event('titled', 'フライト', past);
+  const gone = event('gone', 'JL000', past);
+  const g = search(stateOf({ events: [gone, titled, kindOnly] }), 'フライト何時', 'ja').events;
+  assert.deepEqual([ids(g), g.total], [['kind', 'titled'], 2]);
+  // 上の段が 0 件なら、終わった物も出る
+  assert.deepEqual(ids(search(stateOf({ events: [gone, kindOnly] }), 'フライト何時', 'ja').events), ['kind', 'gone']);
+  assert.deepEqual(ids(search(stateOf({ events: [gone, kindOnly, { ...titled, deletedAt: T0 }] }), 'フライト何時', 'ja').events), ['kind', 'gone']);
+  assert.deepEqual(ids(search(stateOf({ events: [gone, kindOnly, { ...titled, tripId: 2 }] }), 'フライト何時', 'ja', { tripId: 1 }).events), ['kind', 'gone']);
+  // 語のままの一致は、終わった物でも先頭
+  assert.deepEqual(ids(search(stateOf({ events: [kindOnly, event('exact', 'フライト何時', past)] }), 'フライト何時', 'ja').events), ['exact', 'kind']);
+});
+
+test('狭い分野の語（カフェ・駅・空港・電車・タクシー・チケット）は、上の段が 0 件の時だけ種類で出す', () => {
+  for (const [q, kind] of [['カフェ', 'meal'], ['駅', 'transport'], ['空港', 'transport'], ['電車', 'transport'], ['タクシー', 'transport'], ['チケット', 'reservation']]) {
+    const other = event('other', 'zzz', { kind });
+    assert.deepEqual(ids(search(stateOf({ events: [other] }), q, 'ja').events), ['other'], q);
+    assert.deepEqual(ids(search(stateOf({ events: [other, event('t', `${q}の予定`)] }), q, 'ja').events), ['t'], q);
+  }
+});
+
+test('予約・チケットは、ほかの分野の語がある時は種類に使わない。ホテル予約は、ホテル名だけの予約を出す', () => {
+  const s = stateOf({ events: [event('h', 'Mercure', { kind: 'reservation' }), event('f', 'JL045', { kind: 'transport' }), event('t', 'ホテル予約 A', { kind: 'reservation' })] });
+  assert.deepEqual(ids(search(s, 'フライト予約', 'ja').events), ['f']);
+  assert.deepEqual(ids(search(s, 'ホテル予約', 'ja').events), ['t', 'h']);
+  for (const [lang, q, titled] of [['en', 'hotel reservation', 'Hotel reservation A'], ['de', 'Hotel Reservierung', 'Hotel Reservierung A']]) {
+    const x = stateOf({ events: [event('t', titled, { kind: 'reservation' }), event('h', 'Mercure', { kind: 'reservation' })] });
+    assert.deepEqual(ids(search(x, q, lang).events), ['t', 'h'], lang);
+  }
+});
+
+test('13 言語：行き＝題に語あり（終わった）・帰り＝便名だけ。これからの帰りの便が先に出る', () => {
+  for (const [lang, c] of Object.entries(EXAMPLES)) {
+    const s = stateOf({ events: [
+      event('go', c.flight[1], { kind: 'transport', startsLocal: '2026-12-20T10:00' }),
+      event('back', 'JL032 CDG-HND', { kind: 'transport', startsLocal: '2026-12-27T10:00' }),
+    ] });
+    const g = search(s, c.flight[0], lang).events;
+    assert.deepEqual([ids(g), g.total], [['back', 'go'], 2], `${lang}: ${c.flight[0]}`);
+  }
+});
+
+test('進行中の便と滞在は「終わっていない」：終わりの時刻で決め、長い滞在は開始が遠くても足す', () => {
+  const s = stateOf({ events: [
+    event('old', 'ホテル の 予約', { kind: 'reservation', startsLocal: '2026-10-01T10:00' }),
+    event('stay', 'メルキュール', { kind: 'reservation', allDay: true, startsLocal: '2026-12-10', endsLocal: '2026-12-30' }),
+    event('air', 'JL033', { kind: 'transport', startsLocal: '2026-12-10T12:00', endsLocal: '2026-12-30T23:00' }),
+  ] });
+  assert.deepEqual(ids(search(s, 'ホテル予約', 'ja').events), ['stay', 'old']);
+  assert.deepEqual(ids(search(stateOf({ events: [...s.events, event('t', 'フライト', { startsLocal: '2026-10-01T10:00' })] }), 'フライト何時', 'ja').events), ['air', 't']);
+});
+
+test('終わっていない物の中は段の順 → 近い順。足した分も total に数え、50 件は終わっていない物から', () => {
+  const s = stateOf({ events: [
+    ...Array.from({ length: 60 }, (_, i) => event(`old${i}`, 'フライト', { startsLocal: '2025-01-01T10:00' })),
+    event('far', 'JL2', { kind: 'transport', startsLocal: '2027-03-01T10:00' }),
+    event('soon', 'JL1', { kind: 'transport', startsLocal: '2026-12-24T10:00' }),
+    event('word', '飛行機', { startsLocal: '2027-05-01T10:00' }),
+  ] });
+  const g = search(s, 'フライト何時', 'ja').events;
+  assert.deepEqual([ids(g).slice(0, 3), g.total, g.items.length], [['word', 'soon', 'far'], 63, 50]);
+});
+
+test('ドイツ語：行の側の複合語を、5 字以上の分野の語の頭と末尾で当てる。flug は広げず、表の語で当てる', () => {
+  const s = stateOf({
+    attachments: [attach('hb', 'Hotelbuchung.pdf'), attach('rf', 'Rückflug.pdf'), attach('ft', 'Flugticket LH716.pdf'), attach('au', 'Ausflugsplan.pdf')],
+    listItems: [item('hl', 'Handyladegerät'), item('v', 'Vergessene Sachen')],
+    notes: [note('p', 'Flugzeiten'), note('v', 'nicht vergessen')],
+  });
+  assert.deepEqual(ids(search(s, 'Hotel Buchung', 'de').attachments), ['hb']);
+  assert.deepEqual(ids(search(s, 'Wo ist mein Ladegerät?', 'de').listItems), ['hl']);
+  assert.deepEqual(ids(search(s, 'Wann ist mein Flug?', 'de').attachments).sort(), ['ft', 'rf']);
+  assert.equal(search(s, 'Wann ist mein Flug?', 'de').notes.total, 0, 'Flugzeiten は flug の頭では当てない');
+  assert.equal(search(s, 'Wo ist die Mahlzeit', 'de').notes.total, 0, 'vergessen は essen の末尾で当てない');
+  // 末尾・頭で当てるのは、ドイツ語の表の 5 字以上の語だけ
+  const no = (q, title) => assert.equal(search(stateOf({ notes: [note('n', title)] }), q, 'de').notes.total, 0, `${q} / ${title}`);
+  for (const title of ['Ausflüge planen', 'Flügel', 'Reise planen', 'Planetarium']) no('Wann ist mein Flug?', title);
+  no('Wann fährt der Zug?', 'Training');
+  // ドイツ語の画面でなければ、末尾では当てない
+  assert.equal(search(s, 'where is my Ladegerät', 'en').listItems.total, 0);
+});
+
+test('足した語：聞き方の語で、予定に当たる', () => {
+  const hit = (q, lang, title) => search(stateOf({ events: [event('e', title)] }), q, lang).events.total;
+  for (const [q, lang, title] of [
+    ['帰りの便は何時', 'ja', 'JL031便'], ['次の便', 'ja', 'JL031 便'], ['搭乗時間', 'ja', 'フライト'], ['出発何時', 'ja', 'フライト'], ['宿はどこ', 'ja', 'ホテル'], ['宿の予約', 'ja', 'ホテル 予約'],
+    ['チェックイン時間', 'ja', 'ホテル'], ['departure time', 'en', 'Flight JL1'], ['boarding time', 'en', 'Flight JL1'], ['住宿', 'zh-Hans', '酒店'], ['住宿', 'zh-Hant', '飯店'],
+    ['ไฟลท์กี่โมง', 'th', 'เที่ยวบิน'], ['hotelnya di mana', 'id', 'Hotel Mercure'], ['paspornya', 'id', 'Paspor'], ['tiketku', 'id', 'Tiket'],
+    ['voli', 'it', 'Volo AZ1'], ['alberghi', 'it', 'Albergo'], ['prenotazioni', 'it', 'Prenotazione'], ['Flüge', 'de', 'Flug LH1'], ['aviones', 'es', 'Vuelo'], ['passagens', 'pt', 'Passagem'],
+  ]) assert.equal(hit(q, lang, title), 1, `${lang} ${q}`);
+  // 1 字の「便」「宿」は、続きのある漢字の語に当てない
+  for (const title of ['郵便局', '便利な地図', '不便', 'お便り', '便せん']) assert.equal(hit('フライト', 'ja', title), 0, title);
+  for (const title of ['新宿駅', '宿題', '原宿']) assert.equal(hit('ホテル', 'ja', title), 0, title);
+  assert.equal(hit('bukunya', 'id', 'Buku'), 0, '表に無い語の語尾は外さない');
+});
+
+test('地名や中身の語は消さない', () => {
+  const texts = (q, lang) => T.parseSearchTerms(q, lang).terms.map((x) => x.text);
+  assert.ok(texts('안산 호텔', 'ko').includes('안산'));
+  assert.deepEqual(texts('left luggage', 'en'), ['left', 'luggage']);
+  assert.deepEqual(T.parseSearchTerms('how much is left', 'en').questions.map((x) => x.kind), ['amount', 'remaining']);
+  assert.deepEqual(texts('かに 予約', 'ja'), ['かに', '予約']);
+  assert.deepEqual(texts('ของฝาก', 'th'), ['ของฝาก']);
+  assert.deepEqual(texts('café da manhã', 'pt'), ['café da manhã']);
+});
+
+test('壊れた予定：予定の時刻の文は例外を投げず、読めない所を出さない', () => {
+  const t = createTranslator(DICTIONARIES, 'ja');
+  const timeOf = (e) => formatEventTimeLocal(e, t, '12h', 'ja');
+  const fact = { kind: 'event_time', startsLocal: '2027-01-10T09:30', endsLocal: null, allDay: false, tz: 'Europe/Paris' };
+  const text = (over) => S.factText({ ...fact, ...over }, t, { deviceTz: 'Asia/Tokyo', timeOf });
+  const full = text({});
+  for (const endsLocal of [5, {}, true, 'abc', undefined]) assert.equal(text({ endsLocal }), full);
+  for (const tz of [undefined, 'Mars/X', 5]) assert.ok(!text({ tz }).includes('現地時間') && text({ tz }).includes('9:30'), String(tz));
+  assert.equal(text({ startsLocal: '2027-01-10T99:99' }), '2027年1月10日（日）・現地時間（Europe/Paris）');
+  assert.equal(text({ startsLocal: '2027-13-45T10:00' }), null);
+  assert.doesNotThrow(() => formatEventTimeLocal({ startsLocal: '2027-01-10T09:30', endsLocal: 5, allDay: false }, t, '24h', 'ja'));
+  // 時刻のある予定の日付は、開始の日だけ
+  assert.ok(!text({ endsLocal: '2027-01-13T10:00' }).includes('2027年1月13日'));
+});
+
+test('記録のメモ：読む間に書き換わっても同じ記録は 1 回。② が上限を超えたら、見ていない範囲より古い ① を足さない', async () => {
+  const db = newDb(['hotel reservation mercure']);
+  const row = (id, memo) => ({ id, memo, trip_id: 1, created_at: '2026-01-01 00:00:00', entry_date: null });
+  // 分けた語の読み込みだけに現れる行：書き換わった記録 1、新しい記録 8（2 回）、語のままの新しい記録 9（次の検索で、正しい位置に出る）
+  const wrapped = { getAllAsync: async (sql, ...p) => {
+    const rows = await db.getAllAsync(sql, ...p);
+    if (!H.HISTORY_MEMO_TERM_SQL.includes(sql)) return rows;
+    return [row(1, 'reservation at the hotel'), row(8, 'reservation at the hotel'), row(8, 'reservation at the hotel'), row(9, 'hotel reservation new')];
+  } };
+  assert.deepEqual((await H.searchHistoryMemo(wrapped, 'hotel reservation', 50, 'en')).rows.map((r) => r.id), [1, 8]);
+  const capped = newDb(['vol AF', ...Array.from({ length: H.HISTORY_MEMO_SCAN_MAX + 1 }, () => '火山')]);
+  const r = await H.searchHistoryMemo(capped, 'heure du vol', 50, 'fr');
+  assert.deepEqual([r.rows.length, r.scanCapped], [0, true]);
+});
+
+test('画面に戻ったら今の時刻を取り直し、ready でない間は検索しない', () => {
+  const hook = readFileSync(new URL('../../hooks/use-search-view.ts', import.meta.url), 'utf8');
+  assert.ok(hook.includes('useFocusEffect(useCallback(() => { setNowMs(Date.now()); }, []));'));
+  assert.ok(hook.includes('(ready ? buildSearchView({ state, term, names, history, language, nowMs }) : null)'));
 });
 
 test('言語を渡さなければ、語のままの一致だけ（直す前と同じ）', () => {
@@ -290,7 +424,7 @@ test('予定の文：日付・時刻・現地時間の注記。終日で何日�
 
 test('画面は、行の日付と時刻・チェックの状態を補足の先頭に出す', () => {
   const screen = readFileSync(new URL('../../app/proplus/search.tsx', import.meta.url), 'utf8');
-  assert.ok(screen.includes('sub={joinSubParts([factText(row.fact, t, { deviceTz, timeOf }), row.excerpt, scopeText(row.scope, t)], t)}'));
+  assert.ok(screen.includes('sub={joinSubParts([factText(row.fact, t, { deviceTz, timeOf }), scopeText(row.scope, t), row.excerpt], t)}'));
   assert.ok(screen.includes('formatEventTimeLocal(e, t, REGION_FORMAT.clock, language)'));
 });
 
@@ -488,4 +622,8 @@ test('分けた語の SQL の枠：13 言語 × 16 分野のどの組も、枠�
       }
     }
   }
+});
+
+test('分けた語の SQL の並びは、同じ時刻の記録を id の新しい順にする（上限で切る時に、残る行が決まる）', () => {
+  for (const sql of H.HISTORY_MEMO_TERM_SQL) assert.ok(sql.includes('ORDER BY created_at DESC, id DESC'), sql);
 });

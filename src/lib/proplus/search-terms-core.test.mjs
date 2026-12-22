@@ -178,7 +178,7 @@ test('分野の語 → 予定の種類', () => {
   assert.deepEqual(eventKinds('where is the restaurant', 'en'), ['meal']);
   assert.deepEqual(eventKinds('買い物', 'ja'), ['shopping']);
   assert.deepEqual(eventKinds('관광', 'ko'), ['sightseeing']);
-  assert.deepEqual(eventKinds('フライトの予約', 'ja'), ['reservation', 'transport']);
+  assert.deepEqual(eventKinds('フライトの予約', 'ja'), ['transport']);
   assert.deepEqual(eventKinds('充電器', 'ja'), []);
   assert.deepEqual(eventKinds('美術館', 'ja'), []);
   for (const lang of APP_LANGUAGES) for (const [q] of SENTENCES[lang]) for (const k of eventKinds(q, lang)) assert.ok(EVENT_KINDS.includes(k), k);
@@ -405,7 +405,7 @@ test('全角半角・大文字小文字', () => {
 
 test('空・記号だけ・絵文字', () => {
   for (const q of ['', '   ', '　', undefined, null, 1]) {
-    assert.deepEqual(parseSearchTerms(q, 'ja'), { phrase: '', questions: [], terms: [], eventKinds: [] });
+    assert.deepEqual(parseSearchTerms(q, 'ja'), { phrase: '', questions: [], terms: [], eventKinds: [], wideKinds: [] });
     assert.equal(matchSearchFields(['anything'], parseSearchTerms(q, 'ja'), 'transport'), null);
   }
   for (const q of ['???', '…！？', '・・', '(.*+', '[', '\\', '😀', '✈️', '👨‍👩‍👧', '\u0001']) {

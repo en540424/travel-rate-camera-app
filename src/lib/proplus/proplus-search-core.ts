@@ -3,8 +3,9 @@
  *
  * 比べる前に、検索語と対象の文字を両方 NFKC で正規化して小文字にする。**語のままの部分一致**が一番上の段。
  * 画面の言語（`opts.language`）を渡すと、分けた語・分野の語・同じ物の語でも探す（`search-terms-core` の `matchSearchFields`）。並びは段の順で、
- * 語のままの一致の中は今までどおり（更新の新しい順）。予定の「分けた語の段」の中だけは、`opts.nowMs` から見てこれからの物（近い順）→ 過ぎた物（新しい順）。
- * 予定の種類だけの一致（`kind`）は、予定にほかの一致が 1 件も無い時だけ出す。言語を渡さなければ、語のままの一致だけ。
+ * 語のままの一致の中は今までどおり（更新の新しい順）で、いつも先頭。予定の残りは、`opts.nowMs` から見て
+ * まだ終わっていない物（段の順 → 近い順）→ 終わった物（段の順 → 新しい順）。予定の種類だけの一致（`kind`）は、予定にほかの一致が 1 件も無ければ全部出す。
+ * ほかの一致がある時は、広い分野の語（`wideKinds`）の、まだ終わっていない予定だけを足す。言語を渡さなければ、語のままの一致だけ。
  * 対象：予定（題名・メモ）・場所（名前・メモ・開ける地図のリンク）・メモ（題名・本文）・持ち物と買い物（題名・メモ）・リマインダー（題名）・添付（題名・URL）。
  * 記録のメモ（`conversion_history.memo`）は別の読み取りだけのクエリ（`searchHistoryMemo`・W-18）。
  * 結果は種類ごとにまとめ、各 `searchPerKindMax` 件まで（`total` は上限で切る前の一致の件数）。削除済みは対象外。
@@ -47,19 +48,21 @@ export const SEARCH_FIELDS = {
 
 /** 検索の語を作る。画面の言語が無ければ、語のままの一致だけ（分けない） */
 export function parseSearchQuery(query: string, language: AppLanguage | undefined): ParsedSearch {
-  return language === undefined ? { phrase: searchNeedle(query), questions: [], terms: [], eventKinds: [] } : parseSearchTerms(query, language);
+  return language === undefined ? { phrase: searchNeedle(query), questions: [], terms: [], eventKinds: [], wideKinds: [] } : parseSearchTerms(query, language);
 }
 
 const KIND_RANK = MATCH_TIERS.indexOf('kind');
 
 type Hit<T> = { row: T; rank: number };
+// メソッドの形にする（`pick` の行の型から予定の型へ、そのまま渡せる）
+type When<T> = { upcoming(row: T): boolean; group(row: T): number; start(row: T): number };
 
 function pick<T extends { id: string; updatedAt: string; deletedAt: string | null }>(
   rows: readonly T[], parsed: ParsedSearch, fields: (r: T) => (string | null | undefined)[], tripId: number | null | undefined, tripOf: (r: T) => number | null,
   /** 渡すと、結果の行をこの関数で「今の Build が知っている欄だけ」にする（知らない欄を外へ出さない。版 2 の新しい4種類） */
   toKnown?: (r: T) => T,
-  /** 予定だけ：種類での弱い一致と、分けた語の段の中の並び */
-  event?: { kindOf: (r: T) => TripEvent['kind']; order: (a: T, b: T) => number },
+  /** 予定だけ：種類での弱い一致と、語のままでない一致の並び */
+  event?: { kindOf: (r: T) => TripEvent['kind']; when: When<T> },
 ): SearchGroup<T> {
   let hits: Hit<T>[] = [];
   for (const row of rows) {
@@ -67,10 +70,15 @@ function pick<T extends { id: string; updatedAt: string; deletedAt: string | nul
     const tier = matchSearchFields(fields(row), parsed, event?.kindOf(row));
     if (tier !== null) hits.push({ row, rank: MATCH_TIERS.indexOf(tier) });
   }
-  // 種類だけの一致は、上の段が 1 件も無い時だけ
-  if (hits.some((h) => h.rank < KIND_RANK)) hits = hits.filter((h) => h.rank < KIND_RANK);
-  hits.sort((a, b) => a.rank - b.rank
-    || (a.rank > 0 && event ? event.order(a.row, b.row) : 0)
+  // 上の段がある時、種類だけの一致は、広い分野の語の、まだ終わっていない予定だけ
+  if (event && hits.some((h) => h.rank < KIND_RANK)) {
+    hits = hits.filter((h) => h.rank < KIND_RANK || (parsed.wideKinds.includes(event.kindOf(h.row)) && event.when.upcoming(h.row)));
+  }
+  // 語のままの一致が先頭。予定の残りは、終わっていない物が先（段の順 → 近い順）
+  hits.sort((a, b) => Number(a.rank > 0) - Number(b.rank > 0)
+    || (a.rank > 0 && event ? event.when.group(a.row) - event.when.group(b.row) : 0)
+    || a.rank - b.rank
+    || (a.rank > 0 && event ? event.when.start(a.row) - event.when.start(b.row) : 0)
     || (a.row.updatedAt < b.row.updatedAt ? 1 : a.row.updatedAt > b.row.updatedAt ? -1 : a.row.id.localeCompare(b.row.id)));
   const items = hits.slice(0, PROPLUS_LIMITS.searchPerKindMax).map((h) => h.row);
   return { items: toKnown ? items.map(toKnown) : items, total: hits.length };
@@ -86,11 +94,11 @@ function localMs(local: string, allDay: boolean): number | null {
 }
 
 /**
- * 予定の並び：まだ終わっていない物（開始の近い順）→ 終わった物（開始の新しい順）→ 日時が読めない物。開始の順は現地の日時（画面に出る日時）。
+ * 予定の時期と並び：`group` は まだ終わっていない物（0）→ 終わった物（1）→ 日時が読めない物（2）。`start` は近い順・新しい順。開始の順は現地の日時（画面に出る日時）。
  * 終わったかどうかは、今の近くの予定だけ時刻帯で正確に調べる（`eventRange` は重いので、1 件につき多くても 1 回）
  */
-function upcomingFirst(nowMs: number | undefined): (a: TripEvent, b: TripEvent) => number {
-  if (nowMs === undefined) return () => 0;
+function whenOf(nowMs: number | undefined): When<TripEvent> {
+  if (nowMs === undefined) return { upcoming: () => false, group: () => 0, start: () => 0 };
   const cache = new Map<TripEvent, { group: number; start: number }>();
   const of = (e: TripEvent) => {
     let v = cache.get(e);
@@ -110,7 +118,7 @@ function upcomingFirst(nowMs: number | undefined): (a: TripEvent, b: TripEvent) 
     cache.set(e, v);
     return v;
   };
-  return (a, b) => of(a).group - of(b).group || of(a).start - of(b).start;
+  return { upcoming: (e) => of(e).group === 0, group: (e) => of(e).group, start: (e) => of(e).start };
 }
 
 function empty<T>(): SearchGroup<T> {
@@ -130,7 +138,7 @@ export function searchProPlus(s: ProPlusStateV2, query: string, opts: { tripId?:
   const F = SEARCH_FIELDS;
   return {
     places: pick(s.places, parsed, F.places, trip, (p) => p.tripId),
-    events: pick(s.events, parsed, F.events, trip, (e) => e.tripId, undefined, { kindOf: (e) => e.kind, order: upcomingFirst(opts.nowMs) }),
+    events: pick(s.events, parsed, F.events, trip, (e) => e.tripId, undefined, { kindOf: (e) => e.kind, when: whenOf(opts.nowMs) }),
     notes: pick(s.notes, parsed, F.notes, trip, (n) => n.tripId, knownNote),
     listItems: pick(s.listItems, parsed, F.listItems, trip, (i) => i.tripId, knownListItem),
     reminders: pick(s.reminders, parsed, F.reminders, trip, (r) => r.tripId, knownReminder),
