@@ -153,6 +153,7 @@ export const STORAGE_CODE_FILES = {
     'src/hooks/use-active-trip-reader.ts',
     'src/hooks/use-all-history.web.ts',
     'src/hooks/use-fx-deps.ts',
+    'src/hooks/use-hard-delete-db.ts',
     'src/hooks/use-history-memo-search.web.ts',
     'src/hooks/use-history.web.ts',
     'src/hooks/use-opened-trip.ts',

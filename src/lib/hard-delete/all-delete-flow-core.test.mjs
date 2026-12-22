@@ -408,14 +408,15 @@ describe('時間（§3-9）', () => {
     equal(last(h).kind, 'failed');
   });
 
-  for (const [title, match] of [['2-3 の書き換え', new RegExp(`^kv\\.set:${AKEY}`)], ['3 SQLite', /^db:DELETE FROM trips/]]) {
+  // 2-3 はまだ消し始めていない（`preparing`）。SQLite は消し始めた後
+  for (const [title, match, preparing] of [['2-3 の書き換え', new RegExp(`^kv\\.set:${AKEY}`), { preparing: true }], ['3 SQLite', /^db:DELETE FROM trips/, {}]]) {
     test(`${title}が返らない：出口を出さず slow を知らせる。後から返れば続ける`, async () => {
       const dev = device();
       const h = await launch(dev);
       h.ctl.fault = { match, mode: 'hang' };
       const job = h.flow.start();
       equal((await drive(h.ctl, job)).state, 'stuck');
-      deepEqual(last(h), { kind: 'running', slow: true });
+      deepEqual(last(h), { kind: 'running', slow: true, ...preparing });
       await h.flow.choose('open_once');
       await h.flow.choose('stop');
       equal(last(h).kind, 'running');
@@ -962,11 +963,12 @@ describe('呼び手と登録簿', () => {
   const filesWith = (re) => [...CODE].filter(([, code]) => re.test(code)).map(([name]) => name).sort();
   const impls = ['src/lib/hard-delete/all-delete.native.ts', 'src/lib/hard-delete/all-delete.ts'];
 
-  test('I-13：流れはまだどの画面・hook からも呼ばない（HD-07・HD-10 が足す時に、ここへ足す）', () => {
+  test('I-13：流れを呼ぶのは起動の門の結線（HD-07）だけ（HD-10 が確認の画面を足す時に、ここへ足す）', () => {
     ok(CODE.size > 200);
-    deepEqual(filesWith(/\ballDeleteFor\b/), impls);
+    const hook = 'src/hooks/use-hard-delete-resume.ts';
+    deepEqual(filesWith(/\ballDeleteFor\b/), [hook, ...impls]);
     deepEqual(filesWith(/\bcreateAllDelete\b/), ['src/lib/hard-delete/all-delete-flow-core.ts', ...impls].sort());
-    deepEqual(filesWith(/from\s+['"][^'"]*hard-delete\/all-delete(\.native)?['"]/), []);
+    deepEqual(filesWith(/from\s+['"][^'"]*hard-delete\/all-delete(\.native)?['"]/), [hook]);
     deepEqual(filesWith(/\bresetAllData\(\{ confirmed: true \}\)/), impls);
   });
 

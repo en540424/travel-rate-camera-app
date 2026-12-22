@@ -198,11 +198,13 @@ describe('静的な守り', () => {
     deepEqual(filesWith(/\bdeleteAllDbData\b/), ['src/db/queries/hard-delete.ts', 'src/lib/hard-delete/all-delete.native.ts']);
   });
 
-  test('I-13：削除の流れはまだどの画面・hook からも呼ばない（HD-07・HD-09 が足す時に、ここへ足す）', () => {
+  test('I-13：削除の流れを呼ぶのは起動の続きの結線（HD-07）だけ（HD-09 が画面を足す時に、ここへ足す）', () => {
     const impls = ['src/lib/hard-delete/trip-delete.native.ts', 'src/lib/hard-delete/trip-delete.ts'];
-    deepEqual(filesWith(/\btripDeleteFor\b/), impls);
+    const hook = 'src/hooks/use-hard-delete-resume.ts';
+    deepEqual(filesWith(/\btripDeleteFor\b/), [hook, ...impls]);
+    deepEqual(filesWith(/\.deleteTrip\(/), []);
     deepEqual(filesWith(/\bcreateTripDelete\b/), ['src/lib/hard-delete/trip-delete-flow-core.ts', ...impls].sort());
-    deepEqual(filesWith(/from\s+['"][^'"]*hard-delete\/trip-delete(\.native)?['"]/), []);
+    deepEqual(filesWith(/from\s+['"][^'"]*hard-delete\/trip-delete(\.native)?['"]/), [hook]);
   });
 
   test('removeTrip と削除の流れは、同じ付け替えの関数を使う', () => {

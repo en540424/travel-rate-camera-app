@@ -292,8 +292,15 @@ export async function launch(dev, { ctl = makeController(), hooks = {}, engineHo
   };
   launches += 1;
   const { allDeleteFor } = await import(`./all-delete.native.ts?launch=${launches}`);
+  let deleting = false;
   const call = async (sql, run) => {
     const s = String(sql).trim().replace(/\s+/g, ' ');
+    // 消す口が最初に呼ばれる時は、画面が必ず「削除しています」になっている（`drive` が見る）
+    if (!deleting && /^DELETE /.test(s)) {
+      deleting = true;
+      const v = flow.view();
+      if (v.kind !== 'running' || v.preparing) badViews.push({ firstDelete: s, view: v });
+    }
     await hooks.before?.(s, dev.raw);
     return ctl.call(`db:${s}`, run);
   };
@@ -324,7 +331,7 @@ export async function drive(ctl, job) {
   job.then((v) => ((settled = true), (value = v)), (e) => ((settled = true), (value = { threw: e })));
   for (let guard = 0; guard < 2_000; guard++) {
     for (let i = 0; i < 3; i++) await flush();
-    deepEqual(badViews, [], 'cannotStop と reopen が同時に出た');
+    deepEqual(badViews, [], 'cannotStop と reopen が同時に出た・「削除しています」を出さずに消し始めた');
     if (ctl.dead) return { state: 'dead' };
     if (settled) {
       ok(!value?.threw, `流れは投げない：${value?.threw?.stack}`);

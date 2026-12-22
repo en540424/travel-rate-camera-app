@@ -28,6 +28,9 @@ export const FX_KV_KEYS = {
   settings: 'fx_settings_v1',
 } as const;
 
+/** 為替の kv を消す口の 1 つ（`fx-storage-erase.ts` と Web の版が返す） */
+export type FxKvEraser = { field: keyof typeof FX_KV_KEYS; remove(): Promise<void>; exists(): Promise<boolean> };
+
 /** kv の入出力（呼び手が渡す。読めない時は投げてよい・存在しないキーは null） */
 export type KvIo = {
   get(key: string): Promise<string | null | undefined>;

@@ -1,6 +1,5 @@
 /** 為替の kv を消す口だけ（Web）：localStorage の `travelrate:<キー>`。決まりは `fx-storage-erase.ts` と同じ。 */
-import { FX_KV_KEYS } from '@/lib/fx/fx-storage-core';
-import type { FxKvEraser } from './fx-storage-erase';
+import { FX_KV_KEYS, type FxKvEraser } from '@/lib/fx/fx-storage-core';
 
 const PREFIX = 'travelrate:';
 

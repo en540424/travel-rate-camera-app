@@ -95,8 +95,11 @@ export type AllDeleteView =
   | { kind: 'checking' }
   /** 中の画面を描いてよい */
   | { kind: 'open' }
-  /** 消している。`slow`：30 秒を超えた（出口は無い。開き直しを案内する） */
-  | { kind: 'running'; slow: boolean }
+  /**
+   * 消している。`slow`：30 秒を超えた（出口は無い。開き直しを案内する）。
+   * `preparing`：この挑戦ではまだ消し始めていない（上限と後の物の確かめ・門の検査・段階の書き換え）。SQLite の削除に入る直前に外す
+   */
+  | { kind: 'running'; slow: boolean; preparing?: true }
   /** 聞き直し */
   | { kind: 'ask'; stage: AllDataDeleteStage; actions: AllDeleteAction[] }
   | {
@@ -130,6 +133,7 @@ type Plan = { mode: 'auto' | 'all' | 'kept'; marker: AllDataDeleteMarker; ceilin
 class TimedOut extends Error {}
 class Aborted extends Error {}
 
+const PREPARING: AllDeleteView = { kind: 'running', slow: false, preparing: true };
 const ceilingOf = (m: AllDataDeleteMarker): IdCeiling => ({ maxTripId: m.maxTripId, maxHistoryId: m.maxHistoryId });
 
 export function createAllDelete(ports: AllDeletePorts) {
@@ -223,7 +227,7 @@ export function createAllDelete(ports: AllDeletePorts) {
 
   /** 出口を出さない手順（2-3・SQLite）：30 秒を超えたら `slow` を知らせて、返るまで待つ */
   async function noExit<T>(run: () => Promise<T>): Promise<T> {
-    const cancel = ports.schedule(() => show({ kind: 'running', slow: true }), ALL_DELETE_STEP_MS);
+    const cancel = ports.schedule(() => show({ ...(view.kind === 'running' ? view : { kind: 'running' as const }), slow: true }), ALL_DELETE_STEP_MS);
     try {
       return await run();
     } finally {
@@ -332,7 +336,7 @@ export function createAllDelete(ports: AllDeletePorts) {
 
   /** 2-2〜11。段階と画面はここで決める */
   async function attempt(t: Token, plan: Plan): Promise<void> {
-    show({ kind: 'running', slow: false });
+    show(PREPARING);
     stage = plan.marker.stage;
 
     // 2-2：門の検査
@@ -401,7 +405,7 @@ export function createAllDelete(ports: AllDeletePorts) {
 
   /** 2-1：聞き直すか、そのまま流す */
   async function begin(t: Token, marker: AllDataDeleteMarker): Promise<void> {
-    show({ kind: 'running', slow: false });
+    show(PREPARING);
     stage = marker.stage;
     const current = await readCeiling(t);
     const newer = current.maxTripId > marker.maxTripId || current.maxHistoryId > marker.maxHistoryId;
@@ -460,7 +464,7 @@ export function createAllDelete(ports: AllDeletePorts) {
   async function stop(): Promise<void> {
     const startedAt = asked?.startedAt ?? null;
     token.aborted = true;
-    show({ kind: 'running', slow: false });
+    show(PREPARING);
     cancelling = startedAt;
     stoppedAt = startedAt;
     let cleared: 'removed' | 'overwritten' | 'failed';
@@ -477,7 +481,7 @@ export function createAllDelete(ports: AllDeletePorts) {
   /** 失敗の画面の「もう一度試す」：いつも 2-1 から */
   async function retry(): Promise<void> {
     cancelling = null;
-    show({ kind: 'running', slow: false });
+    show(PREPARING);
     if (!(await markerDrained())) return fail({ reopen: true });
     const read = await readMarkerLimited();
     if (read.kind === 'unreadable') return fail();
@@ -506,7 +510,7 @@ export function createAllDelete(ports: AllDeletePorts) {
     // 上の守りを解く所（今の画面からは届かない念のための守り）
     if (action === 'delete_all') stoppedAt = null;
     await run(async (t) => {
-      show({ kind: 'running', slow: false });
+      show(PREPARING);
       stage = marker.stage;
       if (action === 'keep_new') return attempt(t, { mode: 'kept', marker, ceiling: ceilingOf(marker) });
       // すべて削除：今の値を新しい上限にする

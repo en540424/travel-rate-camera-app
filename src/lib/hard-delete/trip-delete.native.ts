@@ -1,6 +1,6 @@
 /**
  * PX-07 の実体（iOS・Android）：流れ（`trip-delete-flow-core.ts`）に DB・kv・ファイル・store を結ぶだけ。Web は `trip-delete.ts`。
- * 呼んでよいのは、確認の後の画面（`deleteTrip`。HD-09）と起動の続き（`resume*`。HD-07）だけ。今はどこからも呼ばない。
+ * 呼んでよいのは、確認の後の画面（`deleteTrip`。HD-09）と起動の続き（`resume*`。HD-07）だけ。今の呼び手は起動の続き（`use-hard-delete-resume.ts`）だけで、`deleteTrip` はまだ呼ばない。
  */
 import * as FileSystem from 'expo-file-system/legacy';
 import type { SQLiteDatabase } from 'expo-sqlite';

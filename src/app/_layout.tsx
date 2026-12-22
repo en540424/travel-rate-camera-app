@@ -7,6 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { DbProvider } from '@/components/db-provider';
+import { HardDeleteGate } from '@/components/hard-delete-gate';
 import { FxAutoRefresh } from '@/hooks/use-fx-auto-refresh';
 import { ProPlusBoot } from '@/hooks/use-proplus';
 import { usePurchasesInit } from '@/hooks/use-purchases';
@@ -30,43 +31,46 @@ export default function RootLayout() {
         iOS/Android → db-provider.native.tsx (SQLiteProvider)
         Web        → db-provider.tsx         (透過ラッパー) */}
     <DbProvider>
-      <ProPlusBoot />
-      <FxAutoRefresh />
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        <AnimatedSplashOverlay />
-        <Stack screenOptions={{ headerShown: false, headerBackButtonDisplayMode: 'minimal' }}>
-          <Stack.Screen name="(tabs)" options={{ title: '' }} />
-          <Stack.Screen
-            name="rate-setup"
-            options={{
-              presentation: 'modal',
-              headerShown: true,
-              title: t('settings.row.rateSetup'),
-            }}
-          />
-          <Stack.Screen name="data-management" options={{ headerShown: true, title: t('settings.row.dataManagement') }} />
-          <Stack.Screen name="help" options={{ headerShown: true, title: t('settings.row.help') }} />
-          <Stack.Screen name="app-info" options={{ headerShown: true, title: t('settings.row.about') }} />
-          <Stack.Screen name="pro" options={{ headerShown: true, title: t('nav.pro') }} />
-          <Stack.Screen name="purchase-confirm" options={{ headerShown: true, title: t('nav.purchaseConfirm') }} />
-          {/* item-detail / item-edit は(tabs)/history/配下のネストStackに移動済み（下タブを表示するため）。 */}
-          <Stack.Screen name="trip-create" options={{ headerShown: true, title: t('nav.tripCreate') }} />
-          <Stack.Screen name="pro-features" options={{ headerShown: true, title: t('proFeatures.lead') }} />
-          <Stack.Screen name="trip-list" options={{ headerShown: true, title: t('tripList.title') }} />
-          <Stack.Screen name="trip-edit" options={{ headerShown: true, title: t('trip.action.edit') }} />
-          <Stack.Screen name="trip-records" options={{ headerShown: true, title: t('nav.tripRecords') }} />
-          <Stack.Screen name="trip-record-edit" options={{ headerShown: true, title: t('common.edit'), headerBackTitle: t('nav.tripRecords') }} />
-          <Stack.Screen name="trip-record-add" options={{ headerShown: true, title: t('nav.tripRecordAdd'), headerBackTitle: t('nav.tripRecords') }} />
-          <Stack.Screen name="currency-select" options={{ headerShown: true, title: t('nav.currencySelect') }} />
-          <Stack.Screen name="translation-language-select" options={{ headerShown: true, title: t('nav.languageSelect') }} />
-          {/* 為替の自動取得（W-10c）：設定の画面と同意の画面。入口を出せない Build・無料版では、画面の中身は空（入口の行も出さない）。同意の画面は、レートの設定（モーダル）からも開くのでモーダルで出す */}
-          <Stack.Screen name="fx-settings" options={{ headerShown: true, title: t('fx.settings.title') }} />
-          <Stack.Screen name="fx-consent" options={{ presentation: 'modal', headerShown: true, title: t('fx.consent.title') }} />
-          <Stack.Screen name="trip-created" options={{ headerShown: false }} />
-          <Stack.Screen name="purchase-complete" options={{ headerShown: false }} />
-          <Stack.Screen name="purchase-restore" options={{ headerShown: true, title: t('plan.restore') }} />
-        </Stack>
-      </ThemeProvider>
+      {/* 起動の門（完全削除。設計書 §3-11）：消している間・聞き直し・失敗の時は、開くまで中を描かない。印が無ければ何も出さずに開く */}
+      <HardDeleteGate>
+        <ProPlusBoot />
+        <FxAutoRefresh />
+        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+          <AnimatedSplashOverlay />
+          <Stack screenOptions={{ headerShown: false, headerBackButtonDisplayMode: 'minimal' }}>
+            <Stack.Screen name="(tabs)" options={{ title: '' }} />
+            <Stack.Screen
+              name="rate-setup"
+              options={{
+                presentation: 'modal',
+                headerShown: true,
+                title: t('settings.row.rateSetup'),
+              }}
+            />
+            <Stack.Screen name="data-management" options={{ headerShown: true, title: t('settings.row.dataManagement') }} />
+            <Stack.Screen name="help" options={{ headerShown: true, title: t('settings.row.help') }} />
+            <Stack.Screen name="app-info" options={{ headerShown: true, title: t('settings.row.about') }} />
+            <Stack.Screen name="pro" options={{ headerShown: true, title: t('nav.pro') }} />
+            <Stack.Screen name="purchase-confirm" options={{ headerShown: true, title: t('nav.purchaseConfirm') }} />
+            {/* item-detail / item-edit は(tabs)/history/配下のネストStackに移動済み（下タブを表示するため）。 */}
+            <Stack.Screen name="trip-create" options={{ headerShown: true, title: t('nav.tripCreate') }} />
+            <Stack.Screen name="pro-features" options={{ headerShown: true, title: t('proFeatures.lead') }} />
+            <Stack.Screen name="trip-list" options={{ headerShown: true, title: t('tripList.title') }} />
+            <Stack.Screen name="trip-edit" options={{ headerShown: true, title: t('trip.action.edit') }} />
+            <Stack.Screen name="trip-records" options={{ headerShown: true, title: t('nav.tripRecords') }} />
+            <Stack.Screen name="trip-record-edit" options={{ headerShown: true, title: t('common.edit'), headerBackTitle: t('nav.tripRecords') }} />
+            <Stack.Screen name="trip-record-add" options={{ headerShown: true, title: t('nav.tripRecordAdd'), headerBackTitle: t('nav.tripRecords') }} />
+            <Stack.Screen name="currency-select" options={{ headerShown: true, title: t('nav.currencySelect') }} />
+            <Stack.Screen name="translation-language-select" options={{ headerShown: true, title: t('nav.languageSelect') }} />
+            {/* 為替の自動取得（W-10c）：設定の画面と同意の画面。入口を出せない Build・無料版では、画面の中身は空（入口の行も出さない）。同意の画面は、レートの設定（モーダル）からも開くのでモーダルで出す */}
+            <Stack.Screen name="fx-settings" options={{ headerShown: true, title: t('fx.settings.title') }} />
+            <Stack.Screen name="fx-consent" options={{ presentation: 'modal', headerShown: true, title: t('fx.consent.title') }} />
+            <Stack.Screen name="trip-created" options={{ headerShown: false }} />
+            <Stack.Screen name="purchase-complete" options={{ headerShown: false }} />
+            <Stack.Screen name="purchase-restore" options={{ headerShown: true, title: t('plan.restore') }} />
+          </Stack>
+        </ThemeProvider>
+      </HardDeleteGate>
     </DbProvider>
     </GestureHandlerRootView>
   );

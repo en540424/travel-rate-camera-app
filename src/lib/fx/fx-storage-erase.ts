@@ -5,10 +5,10 @@
  */
 import { Storage } from 'expo-sqlite/kv-store';
 
-import { FX_KV_KEYS } from '@/lib/fx/fx-storage-core';
+import { FX_KV_KEYS, type FxKvEraser } from '@/lib/fx/fx-storage-core';
 
 /** `field`：`FX_KV_KEYS` の欄の名前（キーそのものは渡さない） */
-export type FxKvEraser = { field: keyof typeof FX_KV_KEYS; remove(): Promise<void>; exists(): Promise<boolean> };
+export type { FxKvEraser };
 
 export function createDeviceFxErasers(): FxKvEraser[] {
   return (Object.keys(FX_KV_KEYS) as (keyof typeof FX_KV_KEYS)[]).map((field) => ({
