@@ -1040,6 +1040,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.place.error.coordPair': 'Hãy nhập cả vĩ độ và kinh độ',
   'proplus.place.error.latRange': 'Vĩ độ nằm trong khoảng -90 đến 90',
   'proplus.place.error.lngRange': 'Kinh độ nằm trong khoảng -180 đến 180',
+  'proplus.place.error.mapUrlInvalid': 'Không nhận ra đây là liên kết bản đồ. Hãy dán liên kết https của Google Maps hoặc Apple Maps',
   'proplus.place.name.label': 'Tên cửa hàng hoặc điểm',
   'proplus.place.name.placeholder': 'Ví dụ: Tiệm bánh mì gần ga',
   'proplus.place.memo.label': 'Ghi chú',

@@ -10,6 +10,10 @@ import { test } from 'node:test';
 import { Attachments, deepFreeze, Lists, Notes, Reminders, rng, seeded, Store, V2 } from './proplus-v2-fixtures.mjs';
 
 const W = await import('./proplus-watch-ops-core.ts');
+const { setPlaceMapUrl } = await import('./place-map-url-core.ts');
+const { parseMapLink } = await import('./map-link-core.ts');
+
+const MAP_URLS = ['https://maps.apple/p/x', ' https://WWW.GOOGLE.COM/maps?q=1\n', 'https://x.example/a', 'https://www.google.com/maps/a b'];
 
 const NUMS = [NaN, Infinity, -Infinity, -0, 0, 1, 2, -1, 1.5, 2 ** 60, 2 ** 53, 1e308, 5e-324, 80, 9999, 10080, 10081, 1024 * 1024 * 11];
 const STRS = [
@@ -50,6 +54,7 @@ function runFuzz(seed, steps) {
   const c = {
     now: () => `2026-12-${String(1 + (n % 20)).padStart(2, '0')}T00:00:${String(n % 60).padStart(2, '0')}.000Z`,
     newId: () => { n++; const id = rand() < 0.04 && ids.length ? pick(ids) : `id-${n}`; ids.push(id); return id; },
+    t: (k) => k,
   };
   let state = BASE();
   const stats = {};
@@ -129,6 +134,7 @@ function runFuzz(seed, steps) {
       const r = V2.reconcileWithRecordsV2({ ...state, links }, new Set(rand() < 0.5 ? [1] : []), c);
       return { ok: true, state: r };
     },
+    setPlaceMapUrl: () => setPlaceMapUrl(state, rand() < 0.75 ? pick(['pl1', 'pl2']) : junk(), rand() < 0.7 ? pick(MAP_URLS) : junk(), c),
     applyWatchOps: () => {
       const items = liveIds('listItems');
       const rems = liveIds('reminders');
@@ -176,7 +182,7 @@ test('性質：全部の公開している操作で、成功を返した状態�
     assert.ok(v.ok >= 20, `${name} の成功が少ない：${JSON.stringify(v)}`);
     if (!['reconcileWithRecordsV2', 'applyWatchOps'].includes(name)) assert.ok(v.ng >= 20, `${name} の失敗が少ない：${JSON.stringify(v)}`);
   }
-  assert.equal(Object.keys(total).length, 20, '試した操作の数');
+  assert.equal(Object.keys(total).length, 21, '試した操作の数');
 });
 
 test('性質：版 1 の操作（liftV1Op の addPlace・updatePlace・addEvent・updateEvent・setRecordPlace）の成功した状態も保存の直前の検査を通る（乱数）', () => {
@@ -191,6 +197,7 @@ test('性質：版 1 の操作（liftV1Op の addPlace・updatePlace・addEvent�
   const placeIn = () => ({
     name: rand() < 0.8 ? pick(['Café', '😀', 'Shop']) : str(), lat: pick([null, 48.85, undefined, -0]), lng: pick([null, 2.35, undefined]),
     coordSource: pick([null, 'device_gps', undefined]), tripId: rand() < 0.8 ? 1 : pick([null, 2]), memo: pick(['', 'm', undefined, str()]),
+    ...pick([{}, { mapUrl: null }, { mapUrl: MAP_URLS[0] }, { mapUrl: MAP_URLS[1] }, { mapUrl: MAP_URLS[2] }]),
   });
   const eventIn = () => ({ tripId: 1, title: rand() < 0.8 ? 'Lunch' : str(), startsLocal: rand() < 0.8 ? '2026-12-21T12:00' : str(), tz: rand() < 0.8 ? 'UTC' : str(), placeId: pick([null, 'pl1', undefined, 'nope']), memo: pick(['', 'm', undefined, str()]) });
   for (let step = 0; step < 1500; step++) {
@@ -198,8 +205,8 @@ test('性質：版 1 の操作（liftV1Op の addPlace・updatePlace・addEvent�
     const k = Math.floor(rand() * 5);
     let r;
     try {
-      r = V2.liftV1Op(state, (v1) => (k === 0 ? Store.addPlace(v1, placeIn(), c)
-        : k === 1 ? Store.updatePlace(v1, rand() < 0.8 ? 'pl1' : 'nope', placeIn(), c)
+      r = V2.liftV1Op(state, (v1) => (k === 0 ? Store.addPlace(v1, placeIn(), c, parseMapLink)
+        : k === 1 ? Store.updatePlace(v1, rand() < 0.8 ? 'pl1' : 'nope', placeIn(), c, parseMapLink)
           : k === 2 ? Store.addEvent(v1, eventIn(), c)
             : k === 3 ? Store.updateEvent(v1, rand() < 0.8 ? 'ev1' : 'nope', eventIn(), c)
               : Store.setRecordPlace(v1, rand() < 0.8 ? 1 : Math.floor(rand() * 1000), rand() < 0.7 ? 'pl1' : 'nope', c)));

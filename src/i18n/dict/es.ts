@@ -1041,6 +1041,7 @@ export const es: Record<MessageKey, DictValue> = {
   'proplus.place.error.coordPair': 'Escribe tanto la latitud como la longitud',
   'proplus.place.error.latRange': 'La latitud debe estar entre -90 y 90',
   'proplus.place.error.lngRange': 'La longitud debe estar entre -180 y 180',
+  'proplus.place.error.mapUrlInvalid': 'No se reconoce como enlace de mapa. Pega un enlace https de Google Maps o Apple Maps',
   'proplus.place.name.label': 'Nombre de tienda o lugar',
   'proplus.place.name.placeholder': 'p. ej., Panadería junto a la estación',
   'proplus.place.memo.label': 'Nota',

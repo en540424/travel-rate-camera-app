@@ -16,7 +16,7 @@ import type { TypedTranslator } from '@/i18n';
 
 import {
   linkRecordToPlace, pruneAfterRecordsDeleted, validatePlaceInput,
-  type Place, type PlaceInput, type RecordPlaceLink,
+  type MapUrlParser, type Place, type PlaceInput, type RecordPlaceLink,
 } from './places-core';
 import { validateEventInput, type EventInput, type TripEvent } from './trip-events-core';
 
@@ -78,19 +78,20 @@ export function hasAnyProPlusData(
   return live(s.places) || live(s.events) || live(s.notes) || live(s.listItems) || live(s.reminders) || live(s.attachments);
 }
 
-export function addPlace(s: ProPlusState, input: PlaceInput, clock: OpContext): OpResult<Place> {
-  const v = validatePlaceInput(input, clock.t);
+/** `parseMapUrl` は地図のリンクの検査（`validatePlaceInput` を参照）。`updatePlace` も同じ */
+export function addPlace(s: ProPlusState, input: PlaceInput, clock: OpContext, parseMapUrl: MapUrlParser): OpResult<Place> {
+  const v = validatePlaceInput(input, clock.t, parseMapUrl);
   if (!v.ok) return v;
   const now = clock.now();
   const place: Place = { ...v.value, id: clock.newId(), createdAt: now, updatedAt: now, deletedAt: null };
   return { ok: true, state: { ...s, places: [...s.places, place] }, value: place };
 }
 
-export function updatePlace(s: ProPlusState, id: string, input: PlaceInput, clock: OpContext): OpResult<Place> {
+export function updatePlace(s: ProPlusState, id: string, input: PlaceInput, clock: OpContext, parseMapUrl: MapUrlParser): OpResult<Place> {
   const cur = s.places.find((p) => p.id === id && p.deletedAt === null);
   if (!cur) return { ok: false, errors: [clock.t('proplus.error.placeNotFound')] };
   // 旅行とApple Place IDは、入力で明示されない限り元の値を保つ（旅行は変えない）
-  const v = validatePlaceInput({ applePlaceId: cur.applePlaceId, ...input, tripId: cur.tripId }, clock.t);
+  const v = validatePlaceInput({ applePlaceId: cur.applePlaceId, ...input, tripId: cur.tripId }, clock.t, parseMapUrl);
   if (!v.ok) return v;
   const next: Place = { ...cur, ...v.value, updatedAt: clock.now() };
   return { ok: true, state: { ...s, places: s.places.map((p) => (p.id === id ? next : p)) }, value: next };
@@ -177,7 +178,7 @@ export function exportForMigration(s: ProPlusState) {
   return {
     places: s.places.map((p) => ({
       uuid: p.id, name: p.name, lat: p.lat, lng: p.lng, coord_source: p.coordSource, apple_place_id: p.applePlaceId,
-      memo: p.memo, trip_id: p.tripId, created_at: p.createdAt, updated_at: p.updatedAt, deleted_at: p.deletedAt,
+      memo: p.memo, trip_id: p.tripId, created_at: p.createdAt, updated_at: p.updatedAt, deleted_at: p.deletedAt, map_url: p.mapUrl ?? null,
     })),
     record_places: s.links.map((l) => ({ history_id: l.historyId, place_uuid: l.placeId })),
     trip_events: s.events.map((e) => ({

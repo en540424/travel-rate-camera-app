@@ -1038,6 +1038,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.place.error.coordPair': 'Saisissez la latitude et la longitude',
   'proplus.place.error.latRange': 'La latitude doit être comprise entre -90 et 90',
   'proplus.place.error.lngRange': 'La longitude doit être comprise entre -180 et 180',
+  'proplus.place.error.mapUrlInvalid': 'Lien de carte non reconnu. Collez un lien https de Google Maps ou d’Apple Maps',
   'proplus.place.name.label': 'Nom de la boutique/du lieu',
   'proplus.place.name.placeholder': 'Ex. : boulangerie près de la gare',
   'proplus.place.memo.label': 'Note',

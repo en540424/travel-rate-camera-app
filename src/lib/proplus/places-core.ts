@@ -2,7 +2,7 @@
  * Pro+ 買い物マップ：保存地点の純粋ロジック（値のimport 0件・`node --test`で検証）。
  *
  * 設計の正本：Vault `旅レートカメラ_ProPlus中核3機能_技術設計・原価制御_2026-11-04` §2・§3-2。
- * - 保存するのは「端末GPSの座標」「利用者が入力した店名・座標」「Apple Place ID」だけ。
+ * - 保存するのは「端末GPSの座標」「利用者が入力した店名・座標」「Apple Place ID」「利用者が貼った地図のリンク（URL の中の場所の内容は読まない）」だけ。
  *   地図検索の結果（名称・住所・座標）は保存しない（Apple DPLA Attachment 6 §2.5）。そのため `coordSource` は
  *   'device_gps' | 'manual' | null のみで、検索由来の値を表す種類を持たない
  * - 場所は旅行に固定しない（別の旅行での再訪を表せる）。旅行との関係は記録・予定の側から引く
@@ -29,6 +29,8 @@ export type Place = {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  /** 地図のリンク（利用者が貼った Google マップ・Apple マップの https の URL）。無い時は null。古い Build で保存した行には欄そのものが無い */
+  mapUrl?: string | null;
 };
 
 /** 記録（conversion_history の1行）と場所の紐付け。1つの記録に場所は1つ */
@@ -48,7 +50,15 @@ export type PlaceInput = {
   applePlaceId?: string | null;
   memo?: string;
   tripId?: number | null;
+  /** 渡さない（undefined）＝今の値に触らない／null・空文字＝消す／文字列＝検査して入れ替える。画面は、利用者が欄を変えた時だけ渡す */
+  mapUrl?: string | null;
 };
+
+/**
+ * 地図のリンクの検査（実物は `map-link-core` の `parseMapLink`）。通る時は正規化した `url`、通らなければ null。
+ * ここから直に import すると `map-link-core` → 添付の core → 版 2 の core → このファイル、と循環するので、呼び手が渡す
+ */
+export type MapUrlParser = (raw: unknown) => { url: string } | null;
 
 export type PlaceValidation =
   | { ok: true; value: Omit<Place, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'> }
@@ -65,8 +75,11 @@ function toCoord(v: number | string | null | undefined): number | null | 'invali
   return Number.isFinite(v) ? v : 'invalid';
 }
 
-/** 入力を検証して保存できる形にする。座標は緯度・経度の両方があるか、両方無いかのどちらか。 */
-export function validatePlaceInput(input: PlaceInput, t: TypedTranslator): PlaceValidation {
+/**
+ * 入力を検証して保存できる形にする。座標は緯度・経度の両方があるか、両方無いかのどちらか。
+ * `mapUrl` は前後の空白を除いて検査する（途中の空白は断る）。入力に欄が無い（undefined）時は返す値にも欄を入れない。文字列があるのに `parseMapUrl` が無い時は断る（素通ししない）
+ */
+export function validatePlaceInput(input: PlaceInput, t: TypedTranslator, parseMapUrl: MapUrlParser): PlaceValidation {
   const errors: string[] = [];
   const name = (input.name ?? '').trim();
   if (name === '') errors.push(t('proplus.place.error.nameRequired'));
@@ -82,6 +95,16 @@ export function validatePlaceInput(input: PlaceInput, t: TypedTranslator): Place
     if (lat < -90 || lat > 90) errors.push(t('proplus.place.error.latRange'));
     if (lng < -180 || lng > 180) errors.push(t('proplus.place.error.lngRange'));
   }
+  let mapUrl: string | null | undefined;
+  if (input.mapUrl !== undefined) {
+    const raw: unknown = input.mapUrl;
+    if (raw === null || (typeof raw === 'string' && raw.trim() === '')) mapUrl = null;
+    else {
+      const link = parseMapUrl?.(typeof raw === 'string' ? raw.trim() : raw) ?? null;
+      if (link === null) errors.push(t('proplus.place.error.mapUrlInvalid'));
+      else mapUrl = link.url;
+    }
+  }
   if (errors.length) return { ok: false, errors };
 
   const hasCoord = lat !== null && lng !== null;
@@ -95,6 +118,7 @@ export function validatePlaceInput(input: PlaceInput, t: TypedTranslator): Place
       applePlaceId: input.applePlaceId?.trim() || null,
       memo,
       tripId: input.tripId ?? null,
+      ...(mapUrl === undefined ? {} : { mapUrl }),
     },
   };
 }

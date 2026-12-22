@@ -98,7 +98,7 @@ test('DB v8へ移す行は設計書§3-2の列名で、論理削除も含めて�
   s = S.addEvent(s, { tripId: 3, title: '予定', startsLocal: '2026-11-21', allDay: true, tz: 'Asia/Tokyo' }, c).state;
   s = S.deleteEvent(s, 'id-2', c).state;
   const rows = S.exportForMigration(s);
-  assert.deepEqual(Object.keys(rows.places[0]).sort(), ['apple_place_id', 'coord_source', 'created_at', 'deleted_at', 'lat', 'lng', 'memo', 'name', 'trip_id', 'updated_at', 'uuid']);
+  assert.deepEqual(Object.keys(rows.places[0]).sort(), ['apple_place_id', 'coord_source', 'created_at', 'deleted_at', 'lat', 'lng', 'map_url', 'memo', 'name', 'trip_id', 'updated_at', 'uuid']);
   assert.deepEqual(rows.record_places, [{ history_id: 5, place_uuid: 'id-1' }]);
   assert.equal(rows.trip_events[0].all_day, 1);
   assert.ok(rows.trip_events[0].deleted_at);

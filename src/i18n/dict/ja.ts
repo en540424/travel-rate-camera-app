@@ -1041,6 +1041,7 @@ export const ja = {
   'proplus.place.error.coordPair': '緯度と経度は両方入力してください',
   'proplus.place.error.latRange': '緯度は-90〜90の範囲です',
   'proplus.place.error.lngRange': '経度は-180〜180の範囲です',
+  'proplus.place.error.mapUrlInvalid': '地図のリンクとして見分けられません。GoogleマップかAppleマップの、https で始まるリンクを貼ってください',
   'proplus.place.name.label': '店名・地点名',
   'proplus.place.name.placeholder': '例：駅前のパン屋',
   'proplus.place.memo.label': 'メモ',

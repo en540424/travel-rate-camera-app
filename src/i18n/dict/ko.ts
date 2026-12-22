@@ -1038,6 +1038,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.place.error.coordPair': '위도와 경도를 모두 입력해 주세요',
   'proplus.place.error.latRange': '위도는 -90~90 범위입니다',
   'proplus.place.error.lngRange': '경도는 -180~180 범위입니다',
+  'proplus.place.error.mapUrlInvalid': '지도 링크로 인식할 수 없습니다. Google 지도 또는 Apple 지도의 https 링크를 붙여넣어 주세요',
   'proplus.place.name.label': '가게 또는 장소 이름',
   'proplus.place.name.placeholder': '예: 역 앞 빵집',
   'proplus.place.memo.label': '메모',

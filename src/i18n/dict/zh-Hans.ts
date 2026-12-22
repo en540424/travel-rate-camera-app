@@ -1038,6 +1038,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.place.error.coordPair': '纬度和经度请都输入',
   'proplus.place.error.latRange': '纬度的范围是 -90 到 90',
   'proplus.place.error.lngRange': '经度的范围是 -180 到 180',
+  'proplus.place.error.mapUrlInvalid': '无法识别为地图链接。请粘贴 Google 地图或 Apple 地图的 https 链接',
   'proplus.place.name.label': '店名或地点名称',
   'proplus.place.name.placeholder': '例：车站前的面包店',
   'proplus.place.memo.label': '备注',

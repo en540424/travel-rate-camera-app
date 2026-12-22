@@ -4,6 +4,8 @@
 > DBスキーマ・migrationはAGENTS.md／AI_CONTEXT.mdの禁止領域で、設計書（Vault `旅レートカメラ_ProPlus中核3機能_技術設計・原価制御_2026-11-04` §3-2・§10工程6・§11 H-P5）がHuman承認とdb-guardianの確認を前提にしている。
 > 作成：2026-11-21（branch `feat/proplus-core-and-store-assets`）。
 
+> **2026-12-22 追記（db-guardian の指摘）**：この下書きの前提は古い。①`user_version` 7 → 8 は為替の列で使用済みなので、採用する時は v9 以降の番号にし、別の Human の確認を取る ②今の保存先は `proplus-v2.json`（メモ・持ち物・リマインダー・添付も入る）。`proplus-v1.json` からだけ移すと、`map_url` と版 2 のデータが落ちる。
+
 ## 現状（承認前の暫定）
 
 Pro+のデータ（場所・記録との紐付け・予定）は既存DB（`travelrate.db`）とは別のJSONファイル（`documentDirectory/proplus/proplus-v1.json`）に保存している（`src/lib/proplus/proplus-storage.ts`）。
@@ -23,6 +25,7 @@ CREATE TABLE IF NOT EXISTS places (
   apple_place_id  TEXT,                          -- 保存可（Attachment 6 §2.5の対象外）。iOS 18+
   memo            TEXT    NOT NULL DEFAULT '',
   trip_id         INTEGER,                       -- 最初に登録した旅行（場所は旅行に固定しない）
+  map_url         TEXT,                          -- 利用者が貼った地図のリンク（PP-09-B・NULL 可）
   created_at      TEXT    NOT NULL,
   updated_at      TEXT    NOT NULL,
   deleted_at      TEXT

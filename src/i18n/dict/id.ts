@@ -1038,6 +1038,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.place.error.coordPair': 'Lintang dan bujur harus diisi keduanya',
   'proplus.place.error.latRange': 'Lintang harus antara -90 dan 90',
   'proplus.place.error.lngRange': 'Bujur harus antara -180 dan 180',
+  'proplus.place.error.mapUrlInvalid': 'Tidak dikenali sebagai tautan peta. Tempel tautan https dari Google Maps atau Apple Maps',
   'proplus.place.name.label': 'Nama toko atau titik',
   'proplus.place.name.placeholder': 'mis. Toko roti dekat stasiun',
   'proplus.place.memo.label': 'Memo',

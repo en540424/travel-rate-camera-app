@@ -1038,6 +1038,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.place.error.coordPair': '請同時輸入緯度與經度',
   'proplus.place.error.latRange': '緯度範圍為 -90 至 90',
   'proplus.place.error.lngRange': '經度範圍為 -180 至 180',
+  'proplus.place.error.mapUrlInvalid': '無法辨識為地圖連結。請貼上 Google 地圖或 Apple 地圖的 https 連結',
   'proplus.place.name.label': '店名或地點名稱',
   'proplus.place.name.placeholder': '例：車站前的麵包店',
   'proplus.place.memo.label': '備註',

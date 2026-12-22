@@ -2,7 +2,7 @@
  * PP-08 横断検索（Pro+ のデータ）の純粋関数。設計書 §5-6。端末の中だけ・通信なし・AI なし。
  *
  * 比べる前に、検索語と対象の文字を両方 NFKC で正規化して小文字にし、部分一致する。
- * 対象：予定（題名・メモ）・場所（名前・メモ）・メモ（題名・本文）・持ち物と買い物（題名・メモ）・リマインダー（題名）・添付（題名・URL）。
+ * 対象：予定（題名・メモ）・場所（名前・メモ・開ける地図のリンク）・メモ（題名・本文）・持ち物と買い物（題名・メモ）・リマインダー（題名）・添付（題名・URL）。
  * 記録のメモ（`conversion_history.memo`）は別の読み取りだけのクエリ（`searchHistoryMemo`・W-18）。
  * 結果は種類ごとにまとめ、各 `searchPerKindMax` 件まで（`total` は上限で切る前の一致の件数）。削除済みは対象外。
  * アクセスの条件（`canViewProPlusData` が真の時だけ画面を出す）は画面の側。
@@ -13,6 +13,7 @@ import {
   knownAttachment, knownListItem, knownNote, knownReminder,
   type Attachment, type ListItem, type ProPlusStateV2, type Reminder, type TripNote,
 } from './proplus-v2-core';
+import { openableMapUrl } from './map-link-core';
 import type { Place } from './places-core';
 import type { TripEvent } from './trip-events-core';
 
@@ -72,7 +73,7 @@ export function searchProPlus(s: ProPlusStateV2, query: string, opts: { tripId?:
   }
   const trip = opts.tripId;
   return {
-    places: pick(s.places, needle, (p) => [p.name, p.memo], trip, (p) => p.tripId),
+    places: pick(s.places, needle, (p) => [p.name, p.memo, openableMapUrl(p) ?? ''], trip, (p) => p.tripId),
     events: pick(s.events, needle, (e) => [e.title, e.memo], trip, (e) => e.tripId),
     notes: pick(s.notes, needle, (n) => [n.title, n.body], trip, (n) => n.tripId, knownNote),
     listItems: pick(s.listItems, needle, (i) => [i.title, i.memo], trip, (i) => i.tripId, knownListItem),

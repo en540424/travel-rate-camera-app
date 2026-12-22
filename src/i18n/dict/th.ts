@@ -1038,6 +1038,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.place.error.coordPair': 'โปรดป้อนทั้งละติจูดและลองจิจูด',
   'proplus.place.error.latRange': 'ละติจูดต้องอยู่ระหว่าง -90 ถึง 90',
   'proplus.place.error.lngRange': 'ลองจิจูดต้องอยู่ระหว่าง -180 ถึง 180',
+  'proplus.place.error.mapUrlInvalid': 'ไม่สามารถระบุได้ว่าเป็นลิงก์แผนที่ โปรดวางลิงก์จาก Google Maps หรือ Apple Maps ที่ขึ้นต้นด้วย https',
   'proplus.place.name.label': 'ชื่อร้านหรือชื่อจุด',
   'proplus.place.name.placeholder': 'เช่น ร้านขนมปังหน้าสถานี',
   'proplus.place.memo.label': 'โน้ต',

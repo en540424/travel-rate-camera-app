@@ -1038,6 +1038,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.place.error.coordPair': 'Gib Breiten- und Längengrad beide ein',
   'proplus.place.error.latRange': 'Der Breitengrad muss zwischen -90 und 90 liegen',
   'proplus.place.error.lngRange': 'Der Längengrad muss zwischen -180 und 180 liegen',
+  'proplus.place.error.mapUrlInvalid': 'Nicht als Kartenlink erkannt. Füge einen https-Link aus Google Maps oder Apple Maps ein',
   'proplus.place.name.label': 'Laden- oder Ortsname',
   'proplus.place.name.placeholder': 'z. B. Bäckerei am Bahnhof',
   'proplus.place.memo.label': 'Notiz',
