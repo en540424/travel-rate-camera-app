@@ -9,12 +9,13 @@
  * アクセントを外して比べるのは、この語の表の側（質問の語・分野の語・同じ物の語。3 字以上）だけ。`phrase` は変えない。
  *
  * 語の表は正規表現リテラルの `.source` で持つ（画面に出ない言葉。直書きの検査の対象外）。母語話者の確認の前。
- * 表は使う時に整える（読み込み時に `searchNeedle` の側の関数を呼ばない：検索の本体がこのファイルを読むと import が輪になるため）。
+ * 表は使う時に 1 回だけ整える。
+ * 貼り付けた URL（`://`・`www.`・`ドメイン名/…`）は分けない（`https`・`maps`・`com` などに分けると、ほかの保存済みのリンクが全部当たる）。
  * Hermes での互換を優先し、`Intl.Segmenter`・`\p{…}`・後読みは使わない。
  */
 import { isAppLanguage, type AppLanguage } from '../../i18n/i18n-core';
 
-import { normalizeForSearch, searchNeedle } from './proplus-search-core';
+import { normalizeForSearch, searchNeedle } from './search-normalize-core';
 import type { EventKind } from './trip-events-core';
 
 export const SEARCH_TERMS_MAX = 4;
@@ -497,7 +498,9 @@ const isLatinText = (s: string) => Array.from(s).every((ch) => {
 });
 
 /** ラテン文字のアクセントだけを外す（かなの濁点・ハングル・タイ文字は変えない） */
-function stripAccents(s: string): string {
+export function stripAccents(s: string): string {
+  // アクセントになり得る字が無ければ、そのまま（記録のメモは件数が多い）
+  if (!/[\u00c0-\u036f\u1e00-\u1eff]/.test(s)) return s;
   return s.normalize('NFD').replace(/([a-z])[\u0300-\u036f]+/g, '$1').replace(/\u0111/g, 'd').normalize('NFC');
 }
 
@@ -749,10 +752,13 @@ function cutQuestions(text: string, questions: Compiled['questions'], found: Ask
   return out;
 }
 
+/** 貼り付けた URL らしい入力（`searchNeedle` の後）。語に分けない。パスの無いドメイン名は、入力の全部がそれだけの時（`hotel st.moritz` は分ける） */
+const URL_LIKE = /:\/\/|(^|\s)www\.|(^|\s)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\/|^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}([?#:]\S*)?$/;
+
 /** 入力を分ける。`language` は画面の言語 */
 export function parseSearchTerms(query: unknown, language: AppLanguage): ParsedSearch {
   const phrase = searchNeedle(query);
-  if (phrase === '' || phrase.length > SEARCH_SPLIT_MAX_LENGTH) return { phrase, questions: [], terms: [], eventKinds: [] };
+  if (phrase === '' || phrase.length > SEARCH_SPLIT_MAX_LENGTH || URL_LIKE.test(phrase)) return { phrase, questions: [], terms: [], eventKinds: [] };
   const languages = activeLanguages(phrase, isAppLanguage(language) ? language : 'en');
 
   // 質問の語を外す。外した所は区切りになる
@@ -818,16 +824,36 @@ export function parseSearchTerms(query: unknown, language: AppLanguage): ParsedS
 
 // ─── 行との照らし合わせ ──────────────────────────────────────────────────────────
 
-/** `subject` の中の `text`。`word` は語の境目を見る（3 字以上の語は末尾の s を許す） */
-function contains(subject: string, text: string, match: TermMatcher['match']): boolean {
-  if (match === 'part') return subject.includes(text);
+/** `subject` の中の `text` の位置（無ければ -1）。`word` は語の境目を見る（3 字以上の語は末尾の s を許す） */
+function indexIn(subject: string, text: string, match: TermMatcher['match']): number {
+  if (match === 'part') return subject.indexOf(text);
   for (let at = subject.indexOf(text); at !== -1; at = subject.indexOf(text, at + 1)) {
     if (isWordChar(subject, at - 1)) continue;
     const end = at + text.length;
-    if (!isWordChar(subject, end)) return true;
-    if (text.length >= 3 && subject[end] === 's' && !isWordChar(subject, end + 1)) return true;
+    if (!isWordChar(subject, end)) return at;
+    if (text.length >= 3 && subject[end] === 's' && !isWordChar(subject, end + 1)) return at;
   }
-  return false;
+  return -1;
+}
+
+const contains = (subject: string, text: string, match: TermMatcher['match']) => indexIn(subject, text, match) !== -1;
+
+/**
+ * `field`（`normalizeForSearch` を通した後の文字）の中で、分けた語が最初に当たる位置（抜粋用）。分けた語がどれも無い時だけ、同じ物の語で探す。
+ * 比べ方は `matchSearchFields` と同じ（語の境目・アクセント）。無ければ null
+ */
+export function findTermSpan(field: string, parsed: ParsedSearch): { at: number; length: number } | null {
+  let plain: string | undefined;
+  for (const matchers of [parsed.terms, parsed.terms.flatMap((t) => t.synonyms)]) {
+    let best: { at: number; length: number } | null = null;
+    for (const m of matchers) {
+      const text = m.loose ? stripAccents(m.text) : m.text;
+      const at = indexIn(m.loose ? (plain ??= stripAccents(field)) : field, text, m.match);
+      if (at !== -1 && (best === null || at < best.at)) best = { at, length: text.length };
+    }
+    if (best !== null) return best;
+  }
+  return null;
 }
 
 /** `field` は `normalizeForSearch` を通した後の文字 */

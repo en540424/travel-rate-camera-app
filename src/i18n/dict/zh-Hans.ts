@@ -1419,6 +1419,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.lists.a11y.down': '下移 {title}',
   'proplus.lists.a11y.handoff': '打开将 {title} 保存为记录的界面',
   'proplus.lists.row.checked': '已勾选',
+  'proplus.lists.row.unchecked': '未勾选',
   'proplus.lists.row.quantity': '数量：{quantity}',
   'proplus.lists.row.place': '地点：{name}',
   'proplus.lists.phase.before_departure': '出发前',

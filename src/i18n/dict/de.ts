@@ -1419,6 +1419,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.lists.a11y.down': '{title} nach unten',
   'proplus.lists.a11y.handoff': 'Als Eintrag speichern: Bildschirm für {title} öffnen',
   'proplus.lists.row.checked': 'Abgehakt',
+  'proplus.lists.row.unchecked': 'Nicht abgehakt',
   'proplus.lists.row.quantity': 'Menge: {quantity}',
   'proplus.lists.row.place': 'Kaufen am Ort: {name}',
   'proplus.lists.phase.before_departure': 'Vor der Abreise',

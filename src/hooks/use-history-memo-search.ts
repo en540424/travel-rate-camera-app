@@ -8,6 +8,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { HISTORY_MEMO_LIMIT_DEFAULT, searchHistoryMemo } from '@/db/queries/history-search';
+import { useAppLanguage } from '@/i18n';
 import {
   createLatestGate, resolveHistorySearch, shouldSearchHistory,
   type HistoryDone, type HistorySearchState,
@@ -15,6 +16,7 @@ import {
 
 export function useHistoryMemoSearch(term: string, enabled: boolean): HistorySearchState {
   const db = useSQLiteContext();
+  const language = useAppLanguage();
   const gate = useRef(createLatestGate());
   const [done, setDone] = useState<HistoryDone | null>(null);
   const active = shouldSearchHistory({ enabled, term });
@@ -25,11 +27,11 @@ export function useHistoryMemoSearch(term: string, enabled: boolean): HistorySea
       return;
     }
     const ticket = g.begin();
-    searchHistoryMemo(db, term, HISTORY_MEMO_LIMIT_DEFAULT)
+    searchHistoryMemo(db, term, HISTORY_MEMO_LIMIT_DEFAULT, language)
       .then((r) => { if (g.isLatest(ticket)) setDone({ term, ok: true, rows: r.rows, hasMore: r.hasMore, scanCapped: r.scanCapped }); })
       .catch(() => { if (g.isLatest(ticket)) setDone({ term, ok: false }); });
     return () => g.cancel();
-  }, [db, term, active]);
+  }, [db, term, active, language]);
   // 同じ入力なら同じ値（画面の再描画のたびに新しい値を作らない：`useSearchView` の再計算を、入力が変わった時だけにする）
   return useMemo(() => resolveHistorySearch({ enabled, term, done }), [enabled, term, done]);
 }

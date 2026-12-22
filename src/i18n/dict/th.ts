@@ -1419,6 +1419,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.lists.a11y.down': 'เลื่อน {title} ลง',
   'proplus.lists.a11y.handoff': 'เปิดหน้าจอเพื่อบันทึก {title} เป็นรายการ',
   'proplus.lists.row.checked': 'ติ๊กแล้ว',
+  'proplus.lists.row.unchecked': 'ยังไม่ติ๊ก',
   'proplus.lists.row.quantity': 'จำนวน: {quantity}',
   'proplus.lists.row.place': 'สถานที่: {name}',
   'proplus.lists.phase.before_departure': 'ก่อนออกเดินทาง',

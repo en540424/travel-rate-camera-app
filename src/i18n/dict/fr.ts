@@ -1419,6 +1419,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.lists.a11y.down': 'Descendre {title}',
   'proplus.lists.a11y.handoff': 'Ouvrir l’écran d’enregistrement pour {title}',
   'proplus.lists.row.checked': 'Coché',
+  'proplus.lists.row.unchecked': 'Non coché',
   'proplus.lists.row.quantity': 'Quantité : {quantity}',
   'proplus.lists.row.place': 'Lieu : {name}',
   'proplus.lists.phase.before_departure': 'Avant le départ',

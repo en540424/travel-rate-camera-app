@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { HISTORY_MEMO_LIMIT_DEFAULT, selectHistoryMemoHits, type HistoryMemoHit } from '@/db/queries/history-search';
+import { useAppLanguage } from '@/i18n';
 import { searchNeedle } from '@/lib/proplus/proplus-search-core';
 import {
   createLatestGate, resolveHistorySearch, shouldSearchHistory,
@@ -30,6 +31,7 @@ function loadMemoRows(): HistoryMemoHit[] {
 }
 
 export function useHistoryMemoSearch(term: string, enabled: boolean): HistorySearchState {
+  const language = useAppLanguage();
   const gate = useRef(createLatestGate());
   const [done, setDone] = useState<HistoryDone | null>(null);
   const active = shouldSearchHistory({ enabled, term });
@@ -41,11 +43,11 @@ export function useHistoryMemoSearch(term: string, enabled: boolean): HistorySea
     }
     const ticket = g.begin();
     Promise.resolve()
-      .then(() => selectHistoryMemoHits(loadMemoRows(), searchNeedle(term), HISTORY_MEMO_LIMIT_DEFAULT, false))
+      .then(() => selectHistoryMemoHits(loadMemoRows(), searchNeedle(term), HISTORY_MEMO_LIMIT_DEFAULT, false, language))
       .then((r) => { if (g.isLatest(ticket)) setDone({ term, ok: true, rows: r.rows, hasMore: r.hasMore, scanCapped: r.scanCapped }); })
       .catch(() => { if (g.isLatest(ticket)) setDone({ term, ok: false }); });
     return () => g.cancel();
-  }, [term, active]);
+  }, [term, active, language]);
   // 同じ入力なら同じ値（画面の再描画のたびに新しい値を作らない：`useSearchView` の再計算を、入力が変わった時だけにする）
   return useMemo(() => resolveHistorySearch({ enabled, term, done }), [enabled, term, done]);
 }

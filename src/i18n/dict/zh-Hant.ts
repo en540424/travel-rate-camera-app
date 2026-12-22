@@ -1419,6 +1419,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.lists.a11y.down': '下移 {title}',
   'proplus.lists.a11y.handoff': '開啟將 {title} 儲存為記錄的畫面',
   'proplus.lists.row.checked': '已勾選',
+  'proplus.lists.row.unchecked': '未勾選',
   'proplus.lists.row.quantity': '數量：{quantity}',
   'proplus.lists.row.place': '地點：{name}',
   'proplus.lists.phase.before_departure': '出發前',

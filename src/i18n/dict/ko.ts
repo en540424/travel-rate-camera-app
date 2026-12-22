@@ -1419,6 +1419,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.lists.a11y.down': '{title} 아래로 이동',
   'proplus.lists.a11y.handoff': '{title}을(를) 기록으로 저장하는 화면 열기',
   'proplus.lists.row.checked': '체크됨',
+  'proplus.lists.row.unchecked': '체크 전',
   'proplus.lists.row.quantity': '수량: {quantity}',
   'proplus.lists.row.place': '장소: {name}',
   'proplus.lists.phase.before_departure': '출발 전',

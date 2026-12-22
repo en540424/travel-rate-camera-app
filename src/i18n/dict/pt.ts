@@ -1419,6 +1419,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.lists.a11y.down': 'Descer {title}',
   'proplus.lists.a11y.handoff': 'Abrir a tela para salvar {title} como registro',
   'proplus.lists.row.checked': 'Marcado',
+  'proplus.lists.row.unchecked': 'Não marcado',
   'proplus.lists.row.quantity': 'Quantidade: {quantity}',
   'proplus.lists.row.place': 'Local: {name}',
   'proplus.lists.phase.before_departure': 'Antes da partida',

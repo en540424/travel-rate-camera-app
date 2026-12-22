@@ -1421,6 +1421,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.lists.a11y.down': 'Chuyển {title} xuống',
   'proplus.lists.a11y.handoff': 'Mở màn hình lưu {title} thành bản ghi',
   'proplus.lists.row.checked': 'Đã đánh dấu',
+  'proplus.lists.row.unchecked': 'Chưa đánh dấu',
   'proplus.lists.row.quantity': 'Số lượng: {quantity}',
   'proplus.lists.row.place': 'Địa điểm: {name}',
   'proplus.lists.phase.before_departure': 'Trước khi khởi hành',

@@ -1419,6 +1419,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.lists.a11y.down': 'Turunkan {title}',
   'proplus.lists.a11y.handoff': 'Buka layar simpan {title} sebagai catatan',
   'proplus.lists.row.checked': 'Dicentang',
+  'proplus.lists.row.unchecked': 'Belum dicentang',
   'proplus.lists.row.quantity': 'Jumlah: {quantity}',
   'proplus.lists.row.place': 'Tempat: {name}',
   'proplus.lists.phase.before_departure': 'Sebelum berangkat',

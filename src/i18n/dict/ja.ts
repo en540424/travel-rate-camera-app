@@ -1422,6 +1422,7 @@ export const ja = {
   'proplus.lists.a11y.down': '{title} を下へ',
   'proplus.lists.a11y.handoff': '{title} を記録として保存する画面を開く',
   'proplus.lists.row.checked': 'チェック済み',
+  'proplus.lists.row.unchecked': '未チェック',
   'proplus.lists.row.quantity': '数量：{quantity}',
   'proplus.lists.row.place': '場所：{name}',
   'proplus.lists.phase.before_departure': '出発前',

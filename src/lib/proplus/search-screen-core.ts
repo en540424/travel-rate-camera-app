@@ -16,12 +16,16 @@
  * 範囲：**全部の旅行を横断する**（`searchProPlus` を `tripId` なしで呼ぶ）。結果の行に旅行の名前を出す（アーカイブ済みの旅行も `useAllTripNames` が引く）。
  * 旅行に属さない日常の買い物は「日常」と出す。場所は旅行に固定されない（`Place.tripId` は最初に登録した旅行）ので、あれば名前を出し、無ければ出さない。
  */
-import type { MessageKey, TypedTranslator } from '@/i18n';
+import type { AppLanguage, MessageKey, TypedTranslator } from '@/i18n';
+
+import { WEEKDAY_SHORT_KEYS } from '../../i18n/weekday-keys';
 
 import type { ProPlusAccess } from './proplus-access-core';
 import { proPlusCapability } from './proplus-permissions-core';
-import { normalizeForSearch, searchNeedle, searchProPlus, type SearchGroup } from './proplus-search-core';
+import { normalizeForSearch, parseSearchQuery, SEARCH_FIELDS, searchNeedle, searchProPlus, type SearchGroup } from './proplus-search-core';
 import type { ProPlusBlockedReason, ProPlusLoadStatus, ProPlusStateV2 } from './proplus-v2-core';
+import { findTermSpan, type ParsedSearch } from './search-terms-core';
+import { timeZoneNote, type TripEvent } from './trip-events-core';
 
 // ─── 画面の状態 ────────────────────────────────────────────────────────────────────
 
@@ -129,9 +133,19 @@ export const EXCERPT_AFTER = 28;
  */
 export function buildExcerpt(text: string, needle: string): string | null {
   if (needle === '' || typeof text !== 'string') return null;
-  const normalized = normalizeForSearch(text);
-  const at = normalized.indexOf(needle);
-  if (at < 0) return null;
+  const at = normalizeForSearch(text).indexOf(needle);
+  return at < 0 ? null : excerptAt(text, at, needle.length);
+}
+
+/** 語のままの一致が無い行の抜粋：分けた語（無ければ同じ物の語）が最初に当たる所の前後 */
+export function buildTermExcerpt(text: string, parsed: ParsedSearch): string | null {
+  if (typeof text !== 'string') return null;
+  const span = findTermSpan(normalizeForSearch(text), parsed);
+  return span === null ? null : excerptAt(text, span.at, span.length);
+}
+
+/** 正規化した文字列の位置 `at` から `length` 文字の一致を、元の文字列の位置に直して切り出す */
+function excerptAt(text: string, at: number, length: number): string {
   const cps = Array.from(text);
   const lengthAt = (k: number): number => normalizeForSearch(cps.slice(0, k).join('')).length;
   const smallest = (reached: (len: number) => boolean): number => {
@@ -145,7 +159,7 @@ export function buildExcerpt(text: string, needle: string): string | null {
     return lo;
   };
   const startCp = Math.max(0, smallest((len) => len > at) - 1);
-  const endCp = Math.max(startCp + 1, smallest((len) => len >= at + needle.length));
+  const endCp = Math.max(startCp + 1, smallest((len) => len >= at + length));
   const from = Math.max(0, startCp - EXCERPT_BEFORE);
   const to = Math.min(cps.length, endCp + EXCERPT_AFTER);
   const body = cps.slice(from, to).join('').replace(/\s+/g, ' ').trim();
@@ -239,7 +253,43 @@ export type SearchRow = {
   excerpt: string | null;
   scope: SearchScope;
   target: SearchTarget;
+  /** 予定の日付と時刻・持ち物と買い物のチェックの状態。ほかの種類は null */
+  fact: SearchFact | null;
 };
+
+export type SearchFact =
+  | ({ kind: 'event_time' } & Pick<TripEvent, 'startsLocal' | 'endsLocal' | 'allDay' | 'tz'>)
+  | { kind: 'checked'; value: boolean };
+
+/**
+ * `YYYY-MM-DD…` の日付の文（年つき。検索は全部の旅行にまたがるので、去年の予定と読み違えないように）。読めなければ null
+ * （読み込みの検査は開始が文字列である事だけを見る。終わりは文字列でない事もある）
+ */
+function factDate(local: unknown, t: TypedTranslator): string | null {
+  const m = typeof local === 'string' ? /^(\d{4})-(\d{2})-(\d{2})/.exec(local) : null;
+  if (m === null) return null;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return t('date.yearMonthDayWeekday', { year, month, day, weekday: t(WEEKDAY_SHORT_KEYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]) });
+}
+
+/**
+ * 行の補足の先頭に足す文（無ければ null）。予定は「日付・時刻（予定の時刻帯の現地の時刻）・端末と時刻帯が違えば現地時間の注記」。
+ * 時刻の文は画面が作る（`timeOf`＝`formatEventTimeLocal`。表示用の書式は `lib/proplus` から import しない）
+ */
+export function factText(
+  fact: SearchFact | null, t: TypedTranslator,
+  opts: { deviceTz: string; timeOf: (e: Pick<TripEvent, 'startsLocal' | 'endsLocal' | 'allDay'>) => string },
+): string | null {
+  if (fact === null) return null;
+  if (fact.kind === 'checked') return t(fact.value ? 'proplus.lists.row.checked' : 'proplus.lists.row.unchecked');
+  const date = factDate(fact.startsLocal, t);
+  if (date === null) return null;
+  const lastDay = fact.allDay && factDate(fact.endsLocal, t) !== null && fact.endsLocal?.slice(0, 10) !== fact.startsLocal.slice(0, 10)
+    ? factDate(fact.endsLocal, t) : null;
+  const note = timeZoneNote(fact.tz, opts.deviceTz, t);
+  const head = t('proplus.ui.listJoin', { a: lastDay === null ? date : t('proplus.event.timeRange', { start: date, end: lastDay }), b: opts.timeOf(fact) });
+  return note === null ? head : t('proplus.ui.listJoin', { a: head, b: note });
+}
 
 export type SearchMore = { kind: 'none' } | { kind: 'count'; count: number } | { kind: 'unknown' };
 
@@ -286,16 +336,29 @@ function excerptFrom(fields: Field[], needle: string): string | null {
   return null;
 }
 
+/** 題名以外の欄の抜粋。語のままの一致がある行は今までどおり。無い行は、分けた語が当たった所 */
+function rowExcerpt(fields: Field[], others: Field[], parsed: ParsedSearch): string | null {
+  if (fields.some((f) => typeof f === 'string' && normalizeForSearch(f).includes(parsed.phrase))) return excerptFrom(others, parsed.phrase);
+  for (const f of others) {
+    if (typeof f !== 'string') continue;
+    const x = buildTermExcerpt(f, parsed);
+    if (x !== null) return x;
+  }
+  return null;
+}
+
 function rowOf(
-  kind: SearchGroupKind, id: string | number, title: string, others: Field[], tripId: number | null, names: TripNamesInput, needle: string,
+  kind: SearchGroupKind, id: string | number, title: string, fields: Field[], others: Field[], tripId: number | null, names: TripNamesInput, parsed: ParsedSearch,
+  fact: SearchFact | null = null,
 ): SearchRow {
   return {
     key: `${kind}:${id}`,
     kind,
     title,
-    excerpt: excerptFrom(others, needle),
+    excerpt: rowExcerpt(fields, others, parsed),
     scope: scopeOf(kind, tripId, names),
     target: searchTargetFor(kind, id),
+    fact,
   };
 }
 
@@ -307,20 +370,26 @@ function groupOf(kind: SearchGroupKind, g: SearchGroup<unknown>, rows: SearchRow
 /**
  * 検索の結果の見せ方。Pro+ のデータは `searchProPlus(state, term)`（**`tripId` を渡さない＝全部の旅行を横断**。削除済みは出ない）、
  * 記録のメモは `history`（hook が読んだ結果。`HistorySearchState`）。語は `searchNeedle` で作る（検索の本体と同じ1つの関数）。
- * 語が空・空白だけなら `prompt`（検索も読み取りもしない）
+ * 語が空・空白だけなら `prompt`（検索も読み取りもしない）。`language` は画面の言語（分けた語の表）、`nowMs` は今の時刻（これからの予定を先に）
  */
-export function buildSearchView(i: { state: ProPlusStateV2; term: string; names: TripNamesInput; history: HistorySearchState }): SearchView {
+export function buildSearchView(i: {
+  state: ProPlusStateV2; term: string; names: TripNamesInput; history: HistorySearchState; language: AppLanguage; nowMs: number;
+}): SearchView {
   const needle = searchNeedle(i.term);
   if (needle === '') return { kind: 'prompt' };
-  const r = searchProPlus(i.state, i.term);
+  const r = searchProPlus(i.state, i.term, { language: i.language, nowMs: i.nowMs });
+  const parsed = parseSearchQuery(i.term, i.language);
   const names = i.names;
+  const F = SEARCH_FIELDS;
   const byKind: Record<Exclude<SearchGroupKind, 'history'>, SearchGroupView> = {
-    events: groupOf('events', r.events, r.events.items.map((e) => rowOf('events', e.id, e.title, [e.memo], e.tripId, names, needle))),
-    places: groupOf('places', r.places, r.places.items.map((p) => rowOf('places', p.id, p.name, [p.memo], p.tripId, names, needle))),
-    notes: groupOf('notes', r.notes, r.notes.items.map((n) => rowOf('notes', n.id, n.title, [n.body], n.tripId, names, needle))),
-    listItems: groupOf('listItems', r.listItems, r.listItems.items.map((x) => rowOf('listItems', x.id, x.title, [x.memo], x.tripId, names, needle))),
-    reminders: groupOf('reminders', r.reminders, r.reminders.items.map((x) => rowOf('reminders', x.id, x.title, [], x.tripId, names, needle))),
-    attachments: groupOf('attachments', r.attachments, r.attachments.items.map((a) => rowOf('attachments', a.id, a.title, [a.url], a.tripId, names, needle))),
+    events: groupOf('events', r.events, r.events.items.map((e) => rowOf('events', e.id, e.title, F.events(e), [e.memo], e.tripId, names, parsed,
+      { kind: 'event_time', startsLocal: e.startsLocal, endsLocal: e.endsLocal, allDay: e.allDay, tz: e.tz }))),
+    places: groupOf('places', r.places, r.places.items.map((p) => rowOf('places', p.id, p.name, F.places(p), [p.memo], p.tripId, names, parsed))),
+    notes: groupOf('notes', r.notes, r.notes.items.map((n) => rowOf('notes', n.id, n.title, F.notes(n), [n.body], n.tripId, names, parsed))),
+    listItems: groupOf('listItems', r.listItems, r.listItems.items.map((x) => rowOf('listItems', x.id, x.title, F.listItems(x), [x.memo], x.tripId, names, parsed,
+      { kind: 'checked', value: x.checked }))),
+    reminders: groupOf('reminders', r.reminders, r.reminders.items.map((x) => rowOf('reminders', x.id, x.title, F.reminders(x), [], x.tripId, names, parsed))),
+    attachments: groupOf('attachments', r.attachments, r.attachments.items.map((a) => rowOf('attachments', a.id, a.title, F.attachments(a), [a.url], a.tripId, names, parsed))),
   };
   const groups: SearchGroupView[] = [];
   for (const kind of SEARCH_GROUP_ORDER) {
@@ -329,10 +398,11 @@ export function buildSearchView(i: { state: ProPlusStateV2; term: string; names:
       const rows = i.history.rows.map((h): SearchRow => ({
         key: `history:${h.id}`,
         kind: 'history',
-        title: buildExcerpt(h.memo, needle) ?? h.memo,
+        title: buildExcerpt(h.memo, needle) ?? buildTermExcerpt(h.memo, parsed) ?? h.memo,
         excerpt: null,
         scope: scopeOf('history', h.trip_id, names),
         target: searchTargetFor('history', h.id),
+        fact: null,
       }));
       groups.push({ kind, count: rows.length, countIsLowerBound: i.history.hasMore, rows, more: i.history.hasMore ? { kind: 'unknown' } : { kind: 'none' } });
     } else if (byKind[kind].rows.length > 0) {
