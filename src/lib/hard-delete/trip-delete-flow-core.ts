@@ -31,6 +31,8 @@ export const TRIP_DELETE_LOAD_WAIT_MS = 10_000;
 const LOAD_POLL_MS = 100;
 /** 手順 8 の確かめ・使用中の直しの回数 */
 const VERIFY_ROUNDS = 3;
+/** 使用中を書いた後、読み直すまで待つ長さ（重なった利用者の切り替えの 2 文目と store を待つ） */
+export const TRIP_DELETE_ACTIVE_SETTLE_MS = 50;
 
 export type TripDeleteTrip = { id: number; is_active: number; base_currency: CurrencyCode; updated_at?: string };
 
@@ -59,8 +61,10 @@ export type TripDeletePorts<T extends TripDeleteTrip> = {
     imageUris(): Promise<string[]>;
     /** 終了していない旅行（**取引の外で読んだ物**。読めなければ投げる）。並びは `removeTrip` が選ぶ順 */
     liveTrips(): Promise<T[]>;
-    /** 使用中にして、読み直した行を返す */
-    activate(trip: T): Promise<T | null>;
+    /** 終了していない使用中の旅行が 1 件も無い時だけ使用中にして（1 文）、読み直した行を返す */
+    activateIfNone(trip: T): Promise<T | null>;
+    /** `fromIds` のどれかがまだ使用中の時だけ、使用中を `toId` へ移す（1 文。ほかの旅行の使用中には触れない） */
+    moveActive(toId: number, fromIds: number[]): Promise<void>;
   };
   activeStore: ActiveStoreDeps<T> & { activeTripId(): number | null };
   proPlus: {
@@ -92,7 +96,7 @@ type Counts = { droppedPhotos: number; left: TripDeleteLeft[] };
 
 /**
  * 今回の削除の前に続きを流した、前の旅行。`tripId` の旅行は消えている。**残りの片付けが終わったとは限らない**：
- * 写真を消し切れず名前を引き継いだ時（`not_started` で前の印へ戻した時を含む）も、`previous_pending` で知らせ（`left`・`droppedPhotos`）だけを渡す時も付く
+ * 写真を消し切れず名前を引き継いだ時（`not_started` で前の印へ戻した時を含む）も、前の旅行の行が無いと確かめた `previous_pending` の時も付く
  */
 export type TripSettled = Counts & { tripId: number };
 
@@ -176,13 +180,15 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
 
   /**
    * 使用中の付け替え（§3-11・§7）。使用中かは DB の `is_active`（消す前の値）と store の今の値の両方で見る。
-   * 付け替えた後は取引の外で読み直し、使用中がちょうど 1 件になるまで直す（直らなければ投げる＝`active` が残る）。
-   * 利用者の切り替えと重なったら、利用者の選択（store の旅行。無ければ自分が付けていない方の新しい物）を勝たせる
+   * 書くのは 2 つだけ：使用中が 0 件の時に付ける 1 文と、こちらが付けた旅行からの付け替え・重なりの解消の 1 文。
+   * 書いた後は少し待って読み直し、書かなかった回でだけ終わる（直らなければ投げる＝`active` が残る）。
+   * 利用者の切り替えと重なったら、利用者の選択（store の旅行。無ければ自分が付けていない方の新しい物）を勝たせる。
+   * `mine`：この削除（続き）の間に、こちらが使用中にしようとした id。流れの最後の比べ直しでも同じ物を使う
    */
-  async function reassign(tripId: number, wasActive: boolean): Promise<void> {
+  async function reassign(tripId: number, wasActive: boolean, mine: Set<number>): Promise<void> {
     if (!wasActive && activeStore.activeTripId() !== tripId) return;
-    /** この呼び出しで、こちらが選んで使用中にした id */
-    const mine = new Set<number>();
+    /** この呼び出しで使用中を書いた */
+    let wrote = false;
     for (let round = 0; ; round++) {
       const all = await db.liveTrips();
       if (all.some((t) => t.id === tripId)) throw new Error('the trip is still listed');
@@ -194,37 +200,55 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
       }
       const actives = all.filter((t) => t.is_active === 1);
       const shown = all.find((t) => t.id === shownId);
+      const users = actives.filter((t) => !mine.has(t.id))
+        .sort((x, y) => (y.updated_at ?? '').localeCompare(x.updated_at ?? '') || y.id - x.id);
       if (actives.length === 1) {
         const [only] = actives;
-        // store が別の生きた旅行の時は触らない（切り替えは DB → store の順）。ただし、こちらの付け替えが利用者の選択を上書きした時は直す
-        if (!(mine.has(only.id) && shown && shown.id !== only.id)) {
-          if (shownId === tripId) applyActiveTrip(only, only, activeStore);
+        if (!shown || shown.id === only.id) {
+          // store が消した旅行のまま・こちらが付け替えたのに空のまま の時は、使用中の旅行を出す
+          if (shownId === tripId || (wrote && shownId === null)) applyActiveTrip(only, only, activeStore);
+          return;
+        }
+        // store が別の生きた旅行。こちらが付けた使用中でなければ触らない（切り替えは DB → store の順）。
+        // ただし store がこちらの付けた旅行のままなら、利用者の切り替えの結果（DB）に合わせる
+        if (!mine.has(only.id)) {
+          if (mine.has(shown.id)) applyActiveTrip(only, only, activeStore);
           return;
         }
       }
       if (round >= VERIFY_ROUNDS) throw new Error('the active trip could not be settled');
-      const users = [...actives].filter((t) => !mine.has(t.id))
-        .sort((x, y) => (y.updated_at ?? '').localeCompare(x.updated_at ?? '') || y.id - x.id);
-      const winner = shown && !mine.has(shown.id) ? shown : users[0] ?? shown ?? actives[0] ?? all[0];
-      if (winner.id !== shownId) mine.add(winner.id);
-      // 待つ間に store が変わっていたら（利用者の切り替え）・store が利用者の選んだ生きた旅行を出していたら、store は触らない
-      let keep = false;
-      await activateNextTrip([winner], async (next) => {
-        const row = await db.activate(next);
-        keep = row === null || activeStore.activeTripId() !== shownId || (shown !== undefined && !mine.has(shown.id));
-        return row;
-      }, {
-        setActiveTrip: (t) => { if (!keep) activeStore.setActiveTrip(t); },
-        setSelectedCurrency: (c) => { if (!keep) activeStore.setSelectedCurrency(c); },
-      });
+      const chosen = shown && !mine.has(shown.id) ? shown : users[0] ?? shown ?? actives[0] ?? all[0];
+      if (actives.length === 0) {
+        mine.add(chosen.id);
+        // 待つ間に store が変わっていた・付けられなかった（利用者の切り替え）時は、store は触らない
+        let keep = false;
+        await activateNextTrip([chosen], async (next) => {
+          const row = await db.activateIfNone(next);
+          keep = row === null || row.is_active !== 1 || activeStore.activeTripId() !== shownId || (shown !== undefined && !mine.has(shown.id));
+          return row;
+        }, {
+          setActiveTrip: (t) => { if (!keep) activeStore.setActiveTrip(t); },
+          setSelectedCurrency: (c) => { if (!keep) activeStore.setSelectedCurrency(c); },
+        });
+      } else {
+        // 1 件：こちらの付けた使用中を、利用者の旅行へ。2 件以上：残す 1 件（使用中の物）のほかを外す
+        const winner = actives.length === 1 || actives.some((t) => t.id === chosen.id) ? chosen : users[0] ?? actives[0];
+        const from = actives.filter((t) => t.id !== winner.id).map((t) => t.id);
+        await db.moveActive(winner.id, from);
+        if (activeStore.activeTripId() === tripId) applyActiveTrip(winner, winner, activeStore);
+      }
+      wrote = true;
+      await pause(TRIP_DELETE_ACTIVE_SETTLE_MS);
     }
   }
 
+  const pause = (ms: number): Promise<void> => new Promise((resolve) => ports.schedule(resolve, ms));
+
   /** 済みの印の掃き：使用中だった旅行の削除の後で、使用中が 1 件でない時だけ直す */
-  async function repairActive(tripId: number): Promise<void> {
+  async function repairActive(tripId: number, mine: Set<number>): Promise<void> {
     const all = await db.liveTrips();
     if (all.length === 0 || all.filter((t) => t.is_active === 1).length === 1) return;
-    await reassign(tripId, true);
+    await reassign(tripId, true, mine);
   }
 
   /** 消せなかった名前を返す。旅行の行が無い事を確かめられない時は null（何も消していない） */
@@ -375,21 +399,32 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
       }
       return rest !== null && rest.length === 0;
     });
+    const mine = new Set<number>();
     const active = () => step('active', async () => {
-      await reassign(tripId, initial.wasActive);
+      await reassign(tripId, initial.wasActive, mine);
       return true;
     });
+    /** 流れの最後の比べ直し（こちらが使用中を書いた時だけ）。重なった利用者の切り替えで残った食い違いを直す */
+    const settleActive = async () => {
+      if (mine.size === 0) return;
+      await pause(TRIP_DELETE_ACTIVE_SETTLE_MS);
+      await step('active', async () => {
+        await reassign(tripId, true, mine);
+        return true;
+      });
+    };
 
     try {
       await step('history', sweep);
       if (!sweeping) await active();
       else if (initial.wasActive) {
         await step('active', async () => {
-          await repairActive(tripId);
+          await repairActive(tripId, mine);
           return true;
         });
       }
       if (frontOnly) {
+        await settleActive();
         return ran(failed.size === 0 ? { kind: 'front_done', tripId, ...counts() } : { kind: 'partial', tripId, remaining: [...failed], ...counts() });
       }
       await step('proplus', async () => (await gone(tripId)) && purgeProPlus(tripId, left));
@@ -410,6 +445,7 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
         await photos();
       }
       if (!sweeping && activeStore.activeTripId() === tripId) await active();
+      await settleActive();
     } catch (e) {
       if (!(e instanceof TripStillThere)) throw e;
       await clearTripDeleteMarker(kv);
@@ -480,9 +516,8 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
     const settled: TripSettled = { tripId: marker.tripId, droppedPhotos: result.droppedPhotos, left: result.left };
     if (result.kind === 'done' || result.kind === 'swept') return { stop: null, settled, photos: [] };
     if (result.kind === 'partial' && result.remaining.every((step) => step === 'photos')) return { stop: null, settled, carried: marker, photos: pendingPhotos };
-    // もう一度流しても出ない知らせがあれば、ここで渡す
-    const told = settled.left.length > 0 || settled.droppedPhotos > 0;
-    return { stop: 'previous_pending', photos: [], ...(told ? { settled } : {}) };
+    // ここまで来たのは、前の旅行の行が無いと確かめた時だけ
+    return { stop: 'previous_pending', photos: [], settled };
   }
 
   /** 旅行の行が消えた後の残りを流して、削除の結果にする */

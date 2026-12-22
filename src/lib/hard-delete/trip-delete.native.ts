@@ -6,9 +6,11 @@ import * as FileSystem from 'expo-file-system/legacy';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { Storage } from 'expo-sqlite/kv-store';
 
-import { deleteTripRow, readSurvivingHistoryRecords, readTripPresence, sweepTripHistory } from '@/db/queries/hard-delete';
+import {
+  activateTripIfNoneActive, deleteTripRow, moveActiveTrip, readSurvivingHistoryRecords, readTripPresence, sweepTripHistory,
+} from '@/db/queries/hard-delete';
 import { getImageUris } from '@/db/queries/history';
-import { getActiveTrips, getTripById, setActiveTrip, type TripRow } from '@/db/queries/trips';
+import { getActiveTrips, getTripById, type TripRow } from '@/db/queries/trips';
 import { clearImageCache, removeCsvTempFiles } from '@/lib/hard-delete/temp-files';
 import { createTripDelete, createTripDeleteQueue, TRIP_DELETE_WAIT_AFTER_MS } from '@/lib/hard-delete/trip-delete-flow-core';
 import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
@@ -58,10 +60,11 @@ export function tripDeleteFor(db: SQLiteDatabase) {
         surviving: (tripId, waitMs) => readSurvivingHistoryRecords(db, tripId, { waitMs }),
         imageUris: () => readOutside(db, () => getImageUris(db, null)),
         liveTrips: () => readOutside(db, () => getActiveTrips(db)),
-        async activate(trip) {
-          await setActiveTrip(db, trip.id);
+        async activateIfNone(trip) {
+          await activateTripIfNoneActive(db, trip.id);
           return getTripById(db, trip.id);
         },
+        moveActive: (toId, fromIds) => moveActiveTrip(db, toId, fromIds),
       },
       activeStore: {
         activeTripId: () => useTripStore.getState().activeTrip?.id ?? null,

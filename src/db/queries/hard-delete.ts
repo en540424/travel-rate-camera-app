@@ -214,6 +214,33 @@ export async function deleteTripRow(
   return failed('unknown', failure ?? (presence.kind === 'unknown' ? presence.error : undefined));
 }
 
+/** 終了していない使用中の旅行が 1 件も無い時だけ、その旅行を使用中にする（1 文。利用者の切り替えを上書きしない） */
+const ACTIVATE_IF_NONE_SQL = `UPDATE trips SET is_active = 1, updated_at = datetime('now')
+ WHERE id = ? AND archived_at IS NULL
+   AND NOT EXISTS (SELECT 1 FROM trips WHERE archived_at IS NULL AND is_active = 1)`;
+
+/**
+ * `?1`（終了していない旅行）だけを使用中にして、`?2`（JSON の配列）の旅行を外す（1 文）。
+ * `?2` のどれかがまだ使用中の時だけ動く（待つ間に利用者が切り替えて外れていれば、何もしない）。ここに無い旅行の使用中には触れない
+ */
+const MOVE_ACTIVE_SQL = `UPDATE trips SET is_active = (id = ?1), updated_at = datetime('now')
+ WHERE (id = ?1 OR id IN (SELECT value FROM json_each(?2)))
+   AND EXISTS (SELECT 1 FROM trips WHERE is_active = 1 AND id IN (SELECT value FROM json_each(?2)))
+   AND EXISTS (SELECT 1 FROM trips WHERE id = ?1 AND archived_at IS NULL)`;
+
+/** PX-07 の使用中の付け替え。効いたかは `changes` で決めず、呼び手が読み直す */
+export async function activateTripIfNoneActive(db: SQLiteDatabase, tripId: number): Promise<void> {
+  if (!isTripId(tripId)) return;
+  await db.runAsync(ACTIVATE_IF_NONE_SQL, tripId);
+}
+
+/** 使用中を `fromIds` から `toId` へ移す（こちらの付け替えの後始末）。効いたかは呼び手が読み直す */
+export async function moveActiveTrip(db: SQLiteDatabase, toId: number, fromIds: readonly number[]): Promise<void> {
+  const from = fromIds.filter((id) => isTripId(id) && id !== toId);
+  if (!isTripId(toId) || from.length === 0) return;
+  await db.runAsync(MOVE_ACTIVE_SQL, toId, JSON.stringify(from));
+}
+
 /**
  * 消した旅行の記録を消す（PX-07 の手順 3・起動の続き・済みの印の掃き）。何度流してもよい。
  * 毎回、旅行の行が無い事を確かめ、写真の文字列を呼び手が控えてから、その id までを消す。

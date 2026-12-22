@@ -559,7 +559,8 @@ describe('コミットの前に断る（I-2）', () => {
     dev.kv.set(PKEY, marker());
     const h = await launch(dev);
     h.ctl.sticky = [{ match: /^db:DELETE FROM conversion_history/ }];
-    deepEqual(await h.flow.deleteTrip(1), { kind: 'previous_pending' });
+    // 前の旅行の行は無いと確かめたので、知らせる物が空でも `settled` を付ける（§12 の ②）
+    deepEqual(await h.flow.deleteTrip(1), { kind: 'previous_pending', settled: { tripId: 2, droppedPhotos: 0, left: [] } });
     ok(rows(dev, 'trips').some((t) => t.id === 1));
     equal(JSON.parse(dev.kv.get(PKEY)).tripId, 2);
   });
@@ -612,7 +613,7 @@ describe('落ちる位置の表（§3-5）', () => {
     ['A2 印の後・コミットの前', { match: COMMIT, mode: 'crash-before' }, 'kept'],
     ['B1 コミットの直後', { match: COMMIT, mode: 'crash-after' }, 'deleted'],
     ['B2 掃きの途中（写真の名前を書いた後）', { match: SWEEP_DELETE, mode: 'crash-before' }, 'deleted'],
-    ['B3 掃きの後・付け替えの前', { match: /^db:UPDATE trips SET is_active = 0/, mode: 'crash-before' }, 'deleted'],
+    ['B3 掃きの後・付け替えの前', { match: /^db:UPDATE trips SET is_active = 1/, mode: 'crash-before' }, 'deleted'],
     ['B5 Pro+ の保存の後', { match: new RegExp(`^io\\.remove:${LAYOUT.v2.bak}`), mode: 'crash-before' }, 'deleted'],
     ['B6 添付を消す途中', { match: /^io\.remove:.*t1-a\.pdf/, mode: 'crash-before' }, 'deleted'],
     ['B7 写真の途中', { match: /^fs\.delete:.*photos/, nth: 2, mode: 'crash-before' }, 'deleted'],
@@ -1359,7 +1360,8 @@ describe('使用中の付け替え（取引の外で確かめる）', () => {
     const dev = await device();
     addTrip(dev, 4, '2026-01-15');
     const h = await launch(dev, undefined, {
-      hooks: { before: onSql(/^UPDATE trips SET is_active = 0/, (raw) => raw.exec("UPDATE trips SET archived_at = 'x', is_active = 0 WHERE id = 2")) },
+      // 付ける 1 文の直前に終了される（終了した旅行には付かない）
+      hooks: { before: onSql(/^UPDATE trips SET is_active = 1/, (raw) => raw.exec("UPDATE trips SET archived_at = 'x', is_active = 0 WHERE id = 2")) },
     });
     equal((await h.flow.deleteTrip(1)).kind, 'done');
     deepEqual([actives(dev), storeId(), useSettingsStore.getState().selectedCurrency], [[4], 4, 'THB']);
@@ -1380,7 +1382,7 @@ describe('使用中の付け替え（取引の外で確かめる）', () => {
     equal((await h.flow.deleteTrip(1)).kind, 'done');
     deepEqual([actives(dev), storeId()], [[2], 2]);
     // 利用者の旅行を一度で選ぶ（いったん別の旅行にしない）
-    equal(h.ctl.log.filter((op) => op.startsWith('db:UPDATE trips SET is_active = 1')).length, 1);
+    equal(h.ctl.log.filter((op) => op.startsWith('db:UPDATE trips SET is_active')).length, 1);
   });
 
   test('こちらの付け替えが利用者の選択を上書きしたら、利用者の旅行に直す', async () => {

@@ -109,10 +109,19 @@ const webDb: TripDeletePorts<TripRow>['db'] = {
   async liveTrips() {
     return readRows(TRIPS_KEY).filter(isLive).map(toTrip);
   },
-  async activate(trip) {
-    writeRows(TRIPS_KEY, readRows(TRIPS_KEY).map((t) => ({ ...t, is_active: t.id === trip.id ? 1 : 0 })));
+  async activateIfNone(trip) {
+    const rows = readRows(TRIPS_KEY);
+    if (!rows.some((t) => isLive(t) && t.is_active === 1)) {
+      writeRows(TRIPS_KEY, rows.map((t) => ({ ...t, is_active: t.id === trip.id && isLive(t) ? 1 : 0 })));
+    }
     const row = readRows(TRIPS_KEY).find((t) => t.id === trip.id);
     return row ? toTrip(row) : null;
+  },
+  async moveActive(toId, fromIds) {
+    const rows = readRows(TRIPS_KEY);
+    const from = new Set<unknown>(fromIds);
+    if (!rows.some((t) => from.has(t.id) && t.is_active === 1) || !rows.some((t) => t.id === toId && isLive(t))) return;
+    writeRows(TRIPS_KEY, rows.map((t) => (t.id === toId ? { ...t, is_active: 1 } : from.has(t.id) ? { ...t, is_active: 0 } : t)));
   },
 };
 
