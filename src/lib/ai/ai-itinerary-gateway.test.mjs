@@ -141,7 +141,7 @@ test('失敗：語彙と counted を通す。counted は真偽の時だけ', asy
   assert.equal((await gw.extractItinerary(REQ, KEY)).code, 'unknown');
 });
 
-test('届いたか分からない時は offline：通信の失敗・200 の本文を読めない。翻訳の扱いは変えない', async () => {
+test('届いたか分からない時は offline：通信の失敗・応答の本文を読めない。翻訳の扱いは変えない', async () => {
   const gw = getAiGateway();
   const broken = async () => { throw new Error('aborted'); };
   fakeFetch({ throw: true });
@@ -149,9 +149,11 @@ test('届いたか分からない時は offline：通信の失敗・200 の本�
   assert.equal(calls.length, 1);
   fakeFetch({ status: 200, json: broken });
   assert.equal((await gw.extractItinerary(REQ, KEY)).code, 'offline');
-  // 断りの応答の本文が壊れていても offline にはしない（中継は答えている）
-  fakeFetch({ status: 502, json: broken });
-  assert.equal((await gw.extractItinerary(REQ, KEY)).code, 'unknown');
+  // 200 でなくても同じ：中継の答えは必ず JSON。手前の層の画面や受信の途中の切断は、数えた後にも起きる
+  for (const status of [500, 502, 504]) {
+    fakeFetch({ status, json: broken });
+    assert.equal((await gw.extractItinerary(REQ, KEY)).code, 'offline', String(status));
+  }
   fakeFetch({ status: 200, json: broken });
   assert.equal((await gw.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'en' }, KEY)).code, 'unknown');
 });

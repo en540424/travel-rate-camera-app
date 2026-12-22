@@ -144,9 +144,9 @@ function createHttpGateway(base: string): AiGateway {
       }, ITINERARY_TIMEOUT_MS);
       if ('early' in a) return { ok: false, code: a.early };
       const r = a.response;
-      // 200 の本文を読めなかった：中継は数えた後かもしれない。「届いたか分からない」として同じキーで送り直せるようにする
-      // （新しいキーにすると 2 回目の分を使う）
-      if (!r || (r.status === 200 && r.unreadable)) return { ok: false, code: 'offline' };
+      // 応答の本文を読めなかった（どの状態でも）：中継の答えは必ず JSON なので、手前の層の画面か受信の途中の切断。中継は数えた後かもしれない。
+      // 「届いたか分からない」として同じキーで送り直せるようにする（新しいキーにすると 2 回目の分を使う）
+      if (!r || r.unreadable) return { ok: false, code: 'offline' };
       const body = r.body as Record<string, unknown> | null;
       const quota = quotaFromJson(body?.quota as Record<string, unknown> | undefined);
       if (r.status === 200) return { ok: true, body, quota };

@@ -29,7 +29,7 @@ test('入口：公開フラグか開発・検証。中継の 2 つの欄はど�
 });
 
 test('送る前：二重押し・地域・文・残り・同意の順', () => {
-  const base = { entrance: 'ready', sending: false, text: '1月5日\n10:00 羽田\n', remaining: 2, consented: true };
+  const base = { entrance: 'ready', sending: false, text: '1月5日\n10:00 羽田\n', remaining: 2, consented: true, resend: false };
   const at = (over) => R.itineraryPreflight({ ...base, ...over });
   assert.deepEqual(at({}), { action: 'send', lines: ['1月5日', '10:00 羽田'] });
   assert.deepEqual(at({ entrance: 'hidden' }), { action: 'ignore' });
@@ -44,56 +44,144 @@ test('送る前：二重押し・地域・文・残り・同意の順', () => {
   assert.equal(C.ITINERARY_TEXT_UNITS, 2);
 });
 
+test('結果を失った後の同じ本文は、残りが 0 でも送れる。文や旅行の日付を変えたら止める', () => {
+  const text = '10:00 a';
+  const trip = { start: '2027-01-05', end: '2027-01-09' };
+  const build = (t, dates = trip) => R.buildItineraryRequest(t.split('\n'), 'ja', dates);
+  const first = R.beginItineraryRead(R.ITINERARY_READ_IDLE, build(text), keys());
+  const after = R.finishItineraryRead(first.state, offline);
+  const at = (t, state, dates, over) => R.itineraryPreflight({
+    entrance: 'ready', sending: false, text: t, remaining: 0, consented: true, resend: R.reusesItineraryKey(state, build(t, dates)), ...over,
+  });
+  assert.equal(at(text, after).action, 'send');
+  assert.equal(at('10:00 b', after).notice, 'quota_short');
+  assert.equal(at(text, after, { ...trip, end: '2027-01-10' }).notice, 'quota_short');
+  assert.equal(at(text, R.ITINERARY_READ_IDLE).notice, 'quota_short');
+  assert.equal(at(text, R.finishItineraryRead(first.state, success)).notice, 'quota_short');
+  // 飛ばすのは残りの検査だけ
+  assert.equal(at(text, after, trip, { consented: false }).action, 'consent');
+  assert.equal(at(text, after, trip, { sending: true }).action, 'ignore');
+  assert.equal(at(text, after, trip, { entrance: 'region' }).notice, 'region');
+  assert.equal(at('a'.repeat(2001), after, trip, { resend: true }).notice, 'too_long');
+});
+
 test('本文：行の数と順を変えず、中継が改行とみなす文字を空白に', () => {
   const req = R.buildItineraryRequest(['a\vb', 'c\fd\u0085e', '', 'f\tg'], 'ja', { start: '2027-01-05', end: null });
   assert.deepEqual(req, { lines: ['a b', 'c d e', '', 'f\tg'], lang: 'ja', trip: { start: '2027-01-05', end: '' } });
   assert.ok(!('trip' in R.buildItineraryRequest(['a'], 'en')));
 });
 
-test('冪等キー：送信中は始めない。同じキーは「残す」の後の同じ本文だけ', () => {
+const offline = { ok: false, code: 'offline' };
+const fail = (code, extra) => ({ ok: false, code, ...extra });
+const success = { ok: true, body: {}, quota: {} };
+
+function keys() {
   let n = 0;
-  const newKey = () => `key-${++n}`;
-  const req = R.buildItineraryRequest(['10:00 a'], 'ja', { start: '2027-01-05', end: '2027-01-09' });
-  const first = R.beginItineraryRead(R.ITINERARY_READ_IDLE, req, newKey);
+  return () => `key-${++n}`;
+}
+const REQUEST = R.buildItineraryRequest(['10:00 a'], 'ja', { start: '2027-01-05', end: '2027-01-09' });
+/** 答えを順に返し、毎回の送信で使ったキーと最後の状態を返す */
+function run(results, request = REQUEST) {
+  const newKey = keys();
+  let state = R.ITINERARY_READ_IDLE;
+  const used = [];
+  for (const result of results) {
+    const b = R.beginItineraryRead(state, request, newKey);
+    used.push(b.key);
+    state = R.finishItineraryRead(b.state, result);
+  }
+  return { used, state, next: R.beginItineraryRead(state, request, newKey).key };
+}
+
+test('冪等キー：送信中は始めない。本文が変われば新しいキー', () => {
+  const newKey = keys();
+  const first = R.beginItineraryRead(R.ITINERARY_READ_IDLE, REQUEST, newKey);
   assert.equal(first.key, 'key-1');
-  assert.equal(R.beginItineraryRead(first.state, req, newKey), null, '二重押し');
-  assert.equal(n, 1);
-  const kept = R.finishItineraryRead(first.state, true);
-  assert.equal(R.beginItineraryRead(kept, req, newKey).key, 'key-1');
+  assert.equal(R.beginItineraryRead(first.state, REQUEST, newKey), null, '二重押し');
+  const kept = R.finishItineraryRead(first.state, offline);
+  assert.equal(R.beginItineraryRead(kept, REQUEST, newKey).key, 'key-1');
   for (const changed of [
-    { ...req, lines: ['10:00 b'] }, { ...req, lang: 'en' },
-    { ...req, trip: { start: '2027-01-06', end: '2027-01-09' } }, { ...req, trip: { start: '2027-01-05', end: '2027-01-10' } },
-  ]) assert.notEqual(R.beginItineraryRead(kept, changed, newKey).key, 'key-1');
-  const dropped = R.finishItineraryRead(first.state, false);
-  assert.notEqual(R.beginItineraryRead(dropped, req, newKey).key, 'key-1');
+    { ...REQUEST, lines: ['10:00 b'] }, { ...REQUEST, lang: 'en' },
+    { ...REQUEST, trip: { start: '2027-01-06', end: '2027-01-09' } }, { ...REQUEST, trip: { start: '2027-01-05', end: '2027-01-10' } },
+  ]) {
+    const b = R.beginItineraryRead(kept, changed, newKey);
+    assert.notEqual(b.key, 'key-1');
+    // 前の本文で失った事は引き継がない
+    assert.equal(b.state.lost, false);
+    assert.equal(R.finishItineraryRead(b.state, fail('rate_limited')).key, null);
+  }
 });
 
-test('§5-8 の表：知らせ・もう一度・キー・枠', () => {
+/** [答え, 結果を失っていない時にキーを保つ, 失った後にキーを保つ]（中継の順は itinerary-read-core の SETTLES の注釈） */
+const KEY_TABLE = [
+  ['already_processed', false, false], ['no_items', false, false], ['translation_rejected', false, false], ['quota_exceeded', false, false],
+  ['busy', true, true], ['offline', true, true],
+  ['rate_limited', false, true], ['provider_error', false, true], ['budget_stop', false, true], ['not_entitled', false, true],
+  ['pending_link', false, true], ['unknown', false, true], ['region_unavailable', false, true], ['unconfigured', false, true],
+  ['consent_required', false, true], ['input_too_long', false, true], ['unsupported_language', false, true], ['resume_rejected', false, true],
+];
+
+test('冪等キーの表：結果を失う前と後', () => {
+  assert.equal(KEY_TABLE.length, 18);
+  for (const [code, plain, afterLost] of KEY_TABLE) {
+    assert.equal(run([fail(code)]).next === 'key-1', plain, `${code}（失っていない）`);
+    assert.equal(run([offline, fail(code)]).next === 'key-1', afterLost, `${code}（失った後）`);
+  }
+});
+
+test('結果を失った後：確かでない断りを何度はさんでも同じキー。確かになったら新しいキーで、失った事も消える', () => {
+  const chain = [offline, fail('rate_limited'), fail('pending_link'), fail('provider_error'), fail('budget_stop'), fail('not_entitled'), fail('unknown')];
+  const lost = run(chain);
+  assert.deepEqual([...new Set(lost.used)], ['key-1']);
+  assert.equal(lost.next, 'key-1');
+  for (const settled of [success, fail('already_processed', { counted: true }), fail('no_items'), fail('translation_rejected')]) {
+    const r = run([...chain, settled]);
+    assert.equal(r.used.at(-1), 'key-1');
+    assert.equal(r.next, 'key-2');
+    assert.equal(r.state.lost, false);
+    assert.equal(run([offline, settled, fail('rate_limited')]).next, 'key-3');
+  }
+  // 成功・失っていない時の断りは今までどおり
+  assert.equal(run([success]).next, 'key-2');
+  assert.equal(run([fail('provider_error')]).next, 'key-2');
+  // 通信が例外で終わった（結果が無い）時も、失ったとみなす
+  assert.equal(run([null, fail('rate_limited')]).next, 'key-1');
+  // busy は失った事にはしない
+  assert.equal(run([fail('busy'), fail('rate_limited')]).next, 'key-2');
+});
+
+test('結果を失った後に同じキーで already_processed（数えた）：受け取れなかった知らせが出る', () => {
+  const answer = fail('already_processed', { counted: true });
+  assert.equal(run([offline, fail('rate_limited'), answer]).used.at(-1), 'key-1');
+  assert.deepEqual(R.readItineraryResult(answer, 1), { ok: false, notice: 'result_lost', retry: true, quota: 'charged' });
+});
+
+test('§5-8 の表：知らせ・もう一度・枠', () => {
   const table = [
-    ['region_unavailable', undefined, 'region', false, 'new', 'unchanged'],
-    ['consent_required', undefined, 'consent', false, 'new', 'unsaid'],
-    ['offline', undefined, 'offline', true, 'same', 'unsaid'],
-    ['busy', undefined, 'busy', true, 'same', 'unsaid'],
-    ['rate_limited', undefined, 'rate_limited', true, 'new', 'unsaid'],
-    ['already_processed', true, 'result_lost', true, 'new', 'charged'],
-    ['already_processed', false, 'not_read', true, 'new', 'unchanged'],
-    ['already_processed', undefined, 'unknown', true, 'new', 'unsaid'],
-    ['not_entitled', undefined, 'pro_plus', false, 'new', 'unsaid'],
-    ['pending_link', undefined, 'pending_link', true, 'new', 'unsaid'],
-    ['quota_exceeded', undefined, 'quota_short', false, 'new', 'unsaid'],
-    ['input_too_long', undefined, 'too_long', false, 'new', 'unsaid'],
-    ['no_items', undefined, 'no_items', false, 'new', 'unchanged'],
-    ['translation_rejected', undefined, 'rejected', false, 'new', 'unsaid'],
-    ['provider_error', undefined, 'temporary', true, 'new', 'unsaid'],
-    ['budget_stop', undefined, 'unavailable', false, 'new', 'unsaid'],
-    ['unconfigured', undefined, 'unavailable', false, 'new', 'unsaid'],
-    ['unknown', undefined, 'unknown', true, 'new', 'unsaid'],
-    ['resume_rejected', undefined, 'unknown', true, 'new', 'unsaid'],
-    ['unsupported_language', undefined, 'unknown', true, 'new', 'unsaid'],
-    ['invalid_response', undefined, 'unknown', true, 'new', 'unsaid'],
+    ['region_unavailable', undefined, 'region', false, 'unchanged'],
+    ['consent_required', undefined, 'consent', false, 'unsaid'],
+    ['offline', undefined, 'offline', true, 'unsaid'],
+    ['busy', undefined, 'busy', true, 'unsaid'],
+    ['rate_limited', undefined, 'rate_limited', true, 'unsaid'],
+    ['already_processed', true, 'result_lost', true, 'charged'],
+    ['already_processed', false, 'not_read', true, 'unchanged'],
+    ['already_processed', undefined, 'unknown', true, 'unsaid'],
+    ['not_entitled', undefined, 'pro_plus', false, 'unsaid'],
+    ['pending_link', undefined, 'pending_link', true, 'unsaid'],
+    ['quota_exceeded', undefined, 'quota_short', false, 'unsaid'],
+    ['input_too_long', undefined, 'too_long', false, 'unsaid'],
+    ['no_items', undefined, 'no_items', false, 'unchanged'],
+    ['translation_rejected', undefined, 'rejected', false, 'unsaid'],
+    ['provider_error', undefined, 'temporary', true, 'unsaid'],
+    ['budget_stop', undefined, 'unavailable', false, 'unsaid'],
+    ['unconfigured', undefined, 'unavailable', false, 'unsaid'],
+    ['unknown', undefined, 'unknown', true, 'unsaid'],
+    ['resume_rejected', undefined, 'unknown', true, 'unsaid'],
+    ['unsupported_language', undefined, 'unknown', true, 'unsaid'],
+    ['invalid_response', undefined, 'unknown', true, 'unsaid'],
   ];
-  for (const [failure, counted, notice, retry, key, quota] of table) {
-    assert.deepEqual(R.judgeItineraryFailure(failure, counted), { notice, retry, key, quota }, `${failure} ${counted}`);
+  for (const [failure, counted, notice, retry, quota] of table) {
+    assert.deepEqual(R.judgeItineraryFailure(failure, counted), { notice, retry, quota }, `${failure} ${counted}`);
   }
 });
 
@@ -102,8 +190,8 @@ test('結果を読む：成功は項目、失敗は知らせ。形の合わな�
   const ok = R.readItineraryResult({ ok: true, body: { items: [item], more: false, last_line: 1 }, quota: {} }, 1);
   assert.ok(ok.ok);
   assert.equal(ok.response.items[0].title, 't');
-  assert.deepEqual(R.readItineraryResult({ ok: true, body: { items: [] }, quota: {} }, 1), { ok: false, notice: 'no_items', retry: false, key: 'new', quota: 'unsaid' });
-  assert.deepEqual(R.readItineraryResult({ ok: true, body: null, quota: {} }, 1), { ok: false, notice: 'unknown', retry: true, key: 'new', quota: 'unsaid' });
+  assert.deepEqual(R.readItineraryResult({ ok: true, body: { items: [] }, quota: {} }, 1), { ok: false, notice: 'no_items', retry: false, quota: 'unsaid' });
+  assert.deepEqual(R.readItineraryResult({ ok: true, body: null, quota: {} }, 1), { ok: false, notice: 'unknown', retry: true, quota: 'unsaid' });
   assert.equal(R.readItineraryResult({ ok: false, code: 'already_processed', counted: true }, 1).quota, 'charged');
 });
 
