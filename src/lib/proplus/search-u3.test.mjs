@@ -778,6 +778,9 @@ test('電車何時・リヨン行きの電車：時を聞いている時と、�
   const kinds = (q) => view(stateOf({ events, listItems: [item('i', '電車 リヨン行き 何時')] }), q, 'ja').groups.map((g) => g.kind);
   for (const q of ['電車何時', '電車は何日', 'リヨン行きの電車']) assert.deepEqual(kinds(q), ['events', 'listItems'], q);
   assert.deepEqual(kinds('電車'), ['listItems', 'events'], '語だけの時は後ろのまま');
+  // 名指しの予定と、種類だけの予定が混ざる時も、後ろへ回さない
+  events.push(event('other', 'JL045', { kind: 'transport' }));
+  assert.deepEqual(kinds('リヨン行きの電車'), ['events', 'listItems']);
 });
 
 test('狭い語の種類だけの予定は、ほかの種類の後ろに置く（隠さない）。語で当たる予定があれば、順は変えない', () => {
