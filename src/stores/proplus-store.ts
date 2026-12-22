@@ -49,7 +49,7 @@ type ProPlusStore = Pick<ProPlusEngineState, 'loadStatus' | 'access' | 'deleteIn
   setAccess: (access: ProPlusAccess) => void;
   /** PX-06。**確認の画面の後の利用者の操作からだけ**呼ぶ（自動で呼ばない） */
   deleteAllData: (confirm: { confirmed: true }) => Promise<DeleteAllResult>;
-  /** PX-07：旅行 1 件の Pro+ のデータを消す。**旅行の完全削除の流れからだけ**呼ぶ（権利は条件にしない） */
+  /** PX-07：旅行 1 件の Pro+ のデータを消す（`stale_memory` の時は `load` してからもう 1 回）。**旅行の完全削除の流れからだけ**呼ぶ（権利は条件にしない） */
   purgeTrip: (tripId: number, readSurvivingHistory: ReadSurvivingHistory) => Promise<PurgeTripResult>;
   addAttachmentFile: (req: AddAttachmentRequest) => Promise<AttachmentResult>;
   deleteAttachmentFile: (id: string) => ReturnType<typeof engine.deleteAttachmentFile>;

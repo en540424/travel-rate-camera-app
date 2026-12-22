@@ -62,7 +62,8 @@ const PURGED = {
   events: FULL.events.slice(1), notes: FULL.notes.slice(1), listItems: FULL.listItems.slice(1), reminders: FULL.reminders.slice(2), attachments: FULL.attachments.slice(1),
 };
 const V1TEXT = J({ version: 1, places: FULL.places.map(({ tripId, memo, ...p }) => ({ ...p, memo, tripId, deletedAt: undefined })), links: FULL.links, events: FULL.events });
-const HISTORY = () => new Map([[10, 2], [11, null], [12, 3]]);
+const records = (...pairs) => ({ kind: 'ok', records: pairs.map(([id, trip_id]) => ({ id, trip_id })) });
+const HISTORY = () => records([10, 2], [11, null], [12, 3]);
 const SCHEDULED = { 'x-r1': { osId: 'os-x1', fireAt: AT }, 'x-r2': { osId: 'os-x2', fireAt: AT }, 'o-r': { osId: 'os-o', fireAt: AT } };
 const OUTSIDE = { [`${DOC}SQLite/travelrate.db`]: 'DB', [`${DOC}photos/1.jpg`]: 'P1' };
 const ATTFILES = { [`${ATT}x-a.pdf`]: 'XXX', [`${ATT}o-a.pdf`]: 'OOO' };
@@ -84,10 +85,10 @@ function mkEnv(files, kv = { [NKEY]: J(SCHEDULED) }) {
   return e;
 }
 
-function mkEngine(e, { io = e.io, kv = e.kv, hooks, access = 'full', hookTimeoutMs = 5 } = {}) {
+function mkEngine(e, { io = e.io, kv = e.kv, hooks, access = 'full', hookTimeoutMs = 5, cancelTotalTimeoutMs } = {}) {
   const cancelled = [];
   const engine = E.createProPlusEngine({
-    io, kv, layout: L, attachmentsEnabled: true, now: () => new Date(e.st.nowMs), newId: () => 'new-id', getT: () => tJa, hookTimeoutMs,
+    io, kv, layout: L, attachmentsEnabled: true, now: () => new Date(e.st.nowMs), newId: () => 'new-id', getT: () => tJa, hookTimeoutMs, cancelTotalTimeoutMs,
     hooks: hooks ?? { cancelNotifications: async (c) => { cancelled.push(...c); } },
   });
   engine.setAccess(access);
@@ -182,7 +183,7 @@ function inject(e, fault) {
     if (mode === 'drop') return undefined;
     if (mode === 'hang' || mode === 'hang-after') {
       if (mode === 'hang-after') await run();
-      if (op !== 'cancel') { crashed = true; signalHang(); } // 上限の無い口が返らない＝その場でアプリが終わったのと同じ
+      if (op !== 'cancel' && op !== 'history') { crashed = true; signalHang(); } // 上限の無い口が返らない＝その場でアプリが終わったのと同じ
       return never();
     }
     if (!isPort) { e.st.fault = { at: e.st.n + 1, mode }; return run(); }
@@ -279,7 +280,7 @@ test('順：通知の取り消し → 保存 → 本体の確かめ → v2 の .
   assert.deepEqual(probe.cancelled, [{ reminderId: 'x-r1', osId: 'os-x1' }, { reminderId: 'x-r2', osId: 'os-x2' }]);
   assert.deepEqual(JSON.parse(e.kvStore.get(NKEY)), { 'o-r': SCHEDULED['o-r'] });
   const removes = e.st.log.filter((l) => l.op === 'remove').map((l) => l.args[0]);
-  assert.deepEqual(removes, [...COPIES, `${ATT}x-a.pdf`]);
+  assert.deepEqual(removes, [L.v2.tmp, L.v1.tmp, L.v1.bak, L.v1.main, L.v2.bak, `${ATT}x-a.pdf`]);
   assert.ok(probe.calls.indexOf('cancel') < probe.calls.indexOf('write'));
   assert.deepEqual(others(orig), others(JSON.parse(e.files.get(L.v2.main).text)));
   assert.equal(JSON.parse(e.files.get(L.v2.main).text).places.find((p) => p.id === 'shared').tripId, 2);
@@ -447,24 +448,152 @@ test('empty は何も書かずに済み。残る記録も読まない', async ()
   assert.equal(e.st.muts.length, 0);
 });
 
-test('残る記録を読めない・形が違う・X の記録が入っている：止める。空の対応表は「記録が 0 件」として通す', async () => {
+test('残る記録の口は旅行の id を受け取り、`ok` だけを受ける。行が 1 件でも正しくなければ止める。0 件の `ok` は「記録が 0 件」', async () => {
   const bad = {
     '同期の例外': () => { throw new Error('db'); },
     '非同期の例外': async () => { throw new Error('db'); },
     'undefined': async () => undefined,
-    'Set': async () => new Set([10]),
-    '配列': async () => [],
-    'X が混ざる': async () => new Map([[10, 2], [1, X]]),
+    'Map（前の形）': async () => new Map([[10, 2]]),
+    'unknown': async () => ({ kind: 'unknown', error: new Error('db') }),
+    'invalid': async () => ({ kind: 'invalid' }),
+    'ok でないのに records': async () => ({ ...HISTORY(), kind: 'unknown' }),
+    'records が無い': async () => ({ kind: 'ok' }),
+    '行が null': async () => ({ kind: 'ok', records: [null] }),
+    'X の旅行の記録': async () => records([10, 2], [1, X]),
+    'id が文字': async () => records(['10', 2]),
+    'id が 0': async () => records([0, 2]),
+    'id が小数': async () => records([1.5, 2]),
+    'trip_id が文字': async () => records([10, '2']),
+    'trip_id が undefined': async () => ({ kind: 'ok', records: [{ id: 10 }] }),
+    'trip_id が NaN': async () => records([10, NaN]),
+    'trip_id が 0': async () => records([10, 0]),
   };
   for (const [tag, read] of Object.entries(bad)) await assertStopped(await loaded(STARTS['v2']), 'history_unreadable', tag, read);
   const h = await loaded(STARTS['v2']);
-  assert.deepEqual(await h.engine.purgeTrip(X, async () => new Map()), { status: 'done' });
+  const got = [];
+  assert.deepEqual(await h.engine.purgeTrip(X, async (...a) => { got.push(a); return records(); }), { status: 'done' });
+  assert.deepEqual(got, [[X]]);
   assert.deepEqual(JSON.parse(h.e.files.get(L.v2.main).text).links, []);
+});
+
+test('残る記録が返らない：時間切れで history_unreadable。何も書かず、列は進む', async () => {
+  const h = await loaded(STARTS['v2']);
+  const purge = h.engine.purgeTrip(X, () => new Promise(() => {}));
+  const next = h.engine.apply(addNote('o-next'));
+  const r = await within(purge, 'history');
+  assert.deepEqual([r.status, r.reason], ['stopped', 'history_unreadable']);
+  assert.ok(r.error instanceof E.ProPlusHookTimeoutError);
+  assert.equal((await within(next, 'apply')).ok, true);
+});
+
+test('残る記録は job の順番が来てから読む（前の job が止まっている間は呼ばない）', async () => {
+  const h = await loaded(STARTS['v2']);
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const write = h.e.io.writeText;
+  h.e.io.writeText = async (...a) => { await gate; return write(...a); };
+  const before = h.engine.apply(addNote('o-held'));
+  let called = 0;
+  const purge = h.engine.purgeTrip(X, async () => { called++; return HISTORY(); });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(called, 0);
+  release();
+  assert.deepEqual([(await before).ok, await purge, called], [true, { status: 'done' }, 1]);
+});
+
+// ─── メモリとディスクの一致 ──────────────────────────────────────────────────────────
+
+test('起動の読み込みが古い控えを読んでいた：何も書かず stale_memory。load してもう 1 回で済み、新しい行は残る', async () => {
+  const newer = { ...FULL, notes: [...FULL.notes, note('o-new', 2)] };
+  const e = mkEnv({ [L.v2.main]: J(newer), [L.v2.bak]: J(FULL) });
+  const h = { e, ...mkEngine(e) };
+  e.st.faults = [{ op: 'exists', nth: 1, mode: 'lie' }];
+  await h.engine.load();
+  e.st.faults = [];
+  assert.equal(h.engine.getState().source, 'v2_bak');
+  await assertStopped(h, 'stale_memory', 'stale');
+  assert.equal(h.engine.getState().saveUnknown, true);
+  assert.equal((await h.engine.apply(addNote('o-z'))).ok, false);
+  await h.engine.load();
+  assert.equal(h.engine.getState().saveUnknown, false);
+  assert.deepEqual(await h.engine.purgeTrip(X, async () => HISTORY()), { status: 'done' });
+  assert.deepEqual(JSON.parse(e.files.get(L.v2.main).text).notes.map((n) => n.id), ['o-no', 'o-new']);
+});
+
+test('メモリが empty なのにファイルが在る：done と言わず stale_memory。load してもう 1 回で消える', async () => {
+  const e = mkEnv({});
+  const h = { e, ...mkEngine(e) };
+  await h.engine.load();
+  e.put(L.v2.main, J(FULL));
+  await assertStopped(h, 'stale_memory', 'empty');
+  await h.engine.load();
+  assert.deepEqual(await h.engine.purgeTrip(X, async () => HISTORY()), { status: 'done' });
+  assert.deepEqual(xRows(JSON.parse(e.files.get(L.v2.main).text)), []);
+});
+
+test('始めの読み直しで読めない（本体が壊れている）：何も書かず files_unreadable。書き込みは止めない', async () => {
+  const h = await loaded(STARTS['v2+bak+v1']);
+  h.e.put(L.v2.main, '{x');
+  await assertStopped(h, 'files_unreadable', 'broken');
+  assert.equal(h.engine.getState().saveUnknown, false);
+});
+
+test('保存の移動が黙って効かなかった続き：stale_memory から load で戻る（main_unverified のまま続かない）', async () => {
+  const h = await loaded(STARTS['v2']);
+  const move = h.e.io.move;
+  h.e.io.move = async () => {};
+  assert.equal((await h.engine.purgeTrip(X, async () => HISTORY())).reason, 'main_unverified');
+  h.e.io.move = move;
+  // この時点の次の起動は `.tmp`（新しい）でなく本体（古い）を読む
+  assert.equal((await h.engine.purgeTrip(X, async () => HISTORY())).reason, 'stale_memory');
+  await h.engine.load();
+  assert.deepEqual(await h.engine.purgeTrip(X, async () => HISTORY()), { status: 'done' });
+});
+
+test('本体の比べは知らない最上位の欄まで。exists が投げる時は clean にしない', async () => {
+  const withFuture = { ...PURGED, futureTop: { a: 1 } };
+  let e = mkEnv({ [L.v2.main]: J({ ...PURGED, futureTop: { a: 2 } }), [L.v2.bak]: J(FULL) });
+  assert.equal((await C.removeProPlusCopiesAfterPurge(e.io, L, withFuture)).status, 'main_unverified');
+  assert.equal(e.st.muts.length, 0);
+  for (const path of [L.v1.main, L.v2.bak]) {
+    e = mkEnv({ [L.v2.main]: J(PURGED) });
+    e.st.sticky = [{ op: 'exists', path }];
+    assert.equal((await C.removeProPlusCopiesAfterPurge(e.io, L, PURGED)).status, 'copies_left', path);
+  }
+});
+
+test('版 1 の控えが消せない間は v2 の .bak に触れない', async () => {
+  const h = await loaded(STARTS['v2+bak+v1']);
+  h.e.st.sticky = [{ op: 'remove', path: L.v1.bak }];
+  assert.deepEqual((await h.engine.purgeTrip(X, async () => HISTORY())).left, ['copies']);
+  assert.deepEqual(SIX.filter((p) => h.e.files.has(p)), [L.v2.main, L.v2.bak, L.v1.bak]);
+});
+
+// ─── 済んだ旅行宛ての保存を断る ──────────────────────────────────────────────────────
+
+test('済んだ旅行宛ての行を足す・付け替える操作は断る（添付はファイルも置かない）。ほかの旅行と、止めた旅行は通る', async () => {
+  const h = await loaded(STARTS['v2']);
+  const stopped = await h.engine.purgeTrip(X, async () => ({ kind: 'unknown' }));
+  assert.equal(stopped.status, 'stopped');
+  assert.equal((await h.engine.apply(addNote('x-again', X))).ok, true);
+  assert.deepEqual(await h.engine.purgeTrip(X, async () => HISTORY()), { status: 'done' });
+  h.e.resetCount();
+  const denied = { ok: false, errors: [tJa('tripEdit.notFound')] };
+  assert.deepEqual(await h.engine.apply(addNote('x-late', X)), denied);
+  assert.deepEqual(await h.engine.apply((s, c) => E.proPlusOps.addPlace(s, { name: 'late', lat: null, lng: null, coordSource: null, memo: '', tripId: X }, c)), denied);
+  assert.deepEqual(await h.engine.apply((s) => ({ ok: true, state: { ...s, events: s.events.map((r) => ({ ...r, tripId: X })) }, value: null })), denied);
+  const att = await h.engine.addAttachmentFile({ kind: 'pdf', tripId: X, owner: { type: 'trip' }, title: 't', sourceUri: `${DOC}photos/1.jpg`, ext: 'pdf' });
+  assert.deepEqual([att.ok, att.reason, att.errors], [false, 'issues', denied.errors]);
+  assert.equal(h.e.st.muts.length, 0);
+  assert.equal((await h.engine.apply(addNote('o-ok'))).ok, true);
+  // 別の旅行も済めば覚える
+  assert.deepEqual(await h.engine.purgeTrip(3, async () => records([10, 2])), { status: 'done' });
+  assert.deepEqual(await h.engine.apply(addNote('o3-late', 3)), denied);
 });
 
 // ─── 同時 ────────────────────────────────────────────────────────────────────────────
 
-const addNote = (id) => (s) => ({ ok: true, state: { ...s, notes: [...s.notes, note(id, 2)] }, value: null });
+const addNote = (id, tripId = 2) => (s) => ({ ok: true, state: { ...s, notes: [...s.notes, note(id, tripId)] }, value: null });
 
 test('普通の保存との同時：列の順に流れ、どちらの結果も残る。残る記録は job の中で読む', async () => {
   const h = await loaded(STARTS['v2']);
@@ -539,7 +668,7 @@ test('通知：対応表を読めない・書けない時も削除は続け、�
 test('通知：口が無い時は対応表から外さない。対応表に無い・空・壊れている時は口を呼ばない', async () => {
   const none = await purgeWithHook(null);
   assert.deepEqual([none.result.left, none.map], [['notifications'], ['x-r1', 'x-r2', 'o-r']]);
-  for (const kv of [{}, { [NKEY]: 'zzz' }, { [NKEY]: J({ 'o-r': SCHEDULED['o-r'] }) }]) {
+  for (const kv of [{}, { [NKEY]: J({ 'o-r': SCHEDULED['o-r'] }) }]) {
     const calls = [];
     const r = await purgeWithHook(async (c) => { calls.push(c); }, kv);
     assert.deepEqual([r.result, calls, r.e.kvStore.get(NKEY)], [{ status: 'done' }, [], kv[NKEY]]);
@@ -555,6 +684,59 @@ test('時間の上限：既定は 10 秒。PX-06 の口が返らない時は、�
     await engine.load();
     assert.deepEqual(await within(engine.deleteAll({ confirmed: true }), name), { ok: false, reason: 'failed' }, name);
     assert.equal(e.kvStore.has(C.PROPLUS_KV_KEYS.deletePending), true, name);
+  }
+});
+
+test('通知：対応表が読めない・項目の形が違う時は left。知らない欄と形の合わない項目は落とさない', async () => {
+  for (const raw of ['zzz', '[]', '5', 'null']) {
+    const calls = [];
+    const r = await purgeWithHook(async (c) => { calls.push(c); }, { [NKEY]: raw });
+    assert.deepEqual([r.result.left, calls, r.e.kvStore.get(NKEY)], [['notifications'], [], raw], raw);
+  }
+  const map = { 'x-r1': { osId: 5 }, 'x-r2': { osId: 'os-x2' }, 'o-r': { osId: 'os-o', extra: 1 }, 'o-odd': 'text' };
+  const calls = [];
+  const r = await purgeWithHook(async (c) => { calls.push(...c); }, { [NKEY]: J(map) });
+  assert.deepEqual([r.result.left, calls], [['notifications'], [{ reminderId: 'x-r2', osId: 'os-x2' }]]);
+  assert.deepEqual(JSON.parse(r.e.kvStore.get(NKEY)), { 'x-r1': { osId: 5 }, 'o-r': map['o-r'], 'o-odd': 'text' });
+});
+
+test('通知：残るリマインダーと同じ osId は取り消さず、項目だけ外す', async () => {
+  const calls = [];
+  const r = await purgeWithHook(async (c) => { calls.push(...c); }, { [NKEY]: J({ ...SCHEDULED, 'o-r': { osId: 'os-x1', fireAt: AT } }) });
+  assert.deepEqual([r.result, calls.map((c) => c.osId), r.map], [{ status: 'done' }, ['os-x2'], ['o-r']]);
+});
+
+test('通知：id が対応表に無ければ呼ばない（`constructor` などの名前でも）', async () => {
+  const state = { ...FULL, reminders: [reminder('constructor', X), reminder('o-r', 2)] };
+  const h = await loaded({ files: { [L.v2.main]: J(state) } });
+  assert.deepEqual(await h.engine.purgeTrip(X, async () => HISTORY()), { status: 'done' });
+  assert.deepEqual(h.cancelled, []);
+});
+
+test('通知：通し全体の上限（既定 30 秒）を過ぎたら残りは left', async () => {
+  assert.equal(E.PROPLUS_CANCEL_TOTAL_TIMEOUT_MS, 30_000);
+  const e = mkEnv({ [L.v2.main]: J(FULL) });
+  const calls = [];
+  const slow = (c) => { calls.push(c[0].reminderId); return new Promise((r) => setTimeout(r, 40)); };
+  const { engine } = mkEngine(e, { hooks: { cancelNotifications: slow }, hookTimeoutMs: 1000, cancelTotalTimeoutMs: 20 });
+  await engine.load();
+  const r = await within(engine.purgeTrip(X, async () => HISTORY()), 'total');
+  assert.deepEqual([r.left, calls], [['notifications'], ['x-r1']]);
+});
+
+test('口は呼ぶ時に見る：後から付けた口も使い、this を保つ', async () => {
+  class Hooks {
+    calls = [];
+    async cancelNotifications(c) { this.calls.push(...c); }
+  }
+  for (const hooks of [new Hooks(), {}]) {
+    const e = mkEnv({ [L.v2.main]: J(FULL) });
+    const { engine } = mkEngine(e, { hooks });
+    const later = new Hooks();
+    if (!(hooks instanceof Hooks)) hooks.cancelNotifications = (c) => later.cancelNotifications(c);
+    await engine.load();
+    assert.deepEqual(await engine.purgeTrip(X, async () => HISTORY()), { status: 'done' });
+    assert.equal((hooks instanceof Hooks ? hooks : later).calls.length, 2);
   }
 });
 

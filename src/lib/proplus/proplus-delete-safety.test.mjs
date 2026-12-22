@@ -270,8 +270,10 @@ test('S-3：deleteAllProPlusFiles・runProPlusDeleteSteps・writeDeleteMarker・
   // PX-07：控えと版 1 を消す関数も engine の `purgeTrip` だけ
   assert.deepEqual(importers('removeProPlusCopiesAfterPurge'), ['src/lib/proplus/proplus-engine-core.ts']);
   // PX-07 の `purgeTrip` は、まだどの画面・hook からも呼ばない（旅行の削除の流れ＝HD-05 が呼ぶ時に、ここへ足す）
-  const purgeCallers = listSources().filter((f) => /\bpurgeTrip\s*\(/.test(f.code)).map((f) => f.path).sort();
-  assert.deepEqual(purgeCallers, ['src/lib/proplus/proplus-engine-core.ts', 'src/lib/proplus/proplus-store-actions-core.ts']);
+  assert.deepEqual(importers('compareProPlusDisk'), ['src/lib/proplus/proplus-engine-core.ts']);
+  // 呼び出しの形でなく語の出現で数える（取り出して別の名で呼ぶ・関数の値として渡す、も止める）
+  const purgeCallers = listSources().filter((f) => /\bpurgeTrip\b/.test(f.code)).map((f) => f.path).sort();
+  assert.deepEqual(purgeCallers, ['src/lib/proplus/proplus-engine-core.ts', 'src/lib/proplus/proplus-store-actions-core.ts', 'src/stores/proplus-store.ts']);
   // 呼び出しも同じ（別名の import・再 export で迂回しない）
   const calls = listSources().filter((f) => /\b(deleteAllProPlusFiles|runProPlusDeleteSteps|saveProPlusStateV2)\s*\(/.test(f.code)).map((f) => f.path).sort();
   assert.deepEqual(calls, ['src/lib/proplus/proplus-engine-core.ts', 'src/lib/proplus/proplus-storage-core.ts']);

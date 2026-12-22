@@ -542,7 +542,18 @@ export async function anyProPlusDataFileExists(io: ProPlusIoPort, layout: ProPlu
 export type ProPlusPurgeCleanupResult = { status: 'clean' } | { status: 'main_unverified' | 'copies_left'; error?: unknown };
 
 /**
- * **v2 の本体だけ**を読み直して `expected` と同じ事を確かめてから、v2 の `.tmp`・`.bak` → v1 の `.tmp`・`.bak`・本体の順に消す。投げない。
+ * PX-07 の始めの確かめ（**読み取りだけ**）：次の起動が読む状態（読み込みと同じ順）が、メモリの `expected` と同じか。
+ * 違う＝起動の読み込みが古い控えを読んでいた等。そのまま保存して控えを消すと、新しい方が永久に消える。投げない
+ */
+export async function compareProPlusDisk(io: ProPlusIoPort, layout: ProPlusLayout, expected: ProPlusStateV2): Promise<'same' | 'different' | 'unreadable'> {
+  const r = await readProPlusStateV2(io, layout);
+  if (r.status === 'blocked') return 'unreadable';
+  const disk = stateFingerprint(r.state);
+  return disk !== null && disk === stateFingerprint(expected) ? 'same' : 'different';
+}
+
+/**
+ * **v2 の本体だけ**を読み直して `expected` と同じ事を確かめてから、v2 の `.tmp` → v1 の `.tmp`・`.bak`・本体 → v2 の `.bak` の順に消す。投げない。
  * `readProPlusStateV2`（`.tmp`・`.bak`・v1 へ落ちる）で確かめてはいけない：保存の④が失敗すると本体が無いまま「新しい状態を読める」ので、
  * そこで控えを消すと全部の旅行のデータが消える。消えたかは、削除が投げたかでなく、後の `exists` で決める（1 つ失敗しても残りは試す）。
  * 呼び出しは `proplus-engine-core.ts` の `purgeTrip` だけ（静的テストで固定）
@@ -555,9 +566,15 @@ export async function removeProPlusCopiesAfterPurge(io: ProPlusIoPort, layout: P
   } catch (error) {
     return { status: 'main_unverified', error };
   }
-  const copies = [layout.v2.tmp, layout.v2.bak, layout.v1.tmp, layout.v1.bak, layout.v1.main];
+  // v2 の `.bak` は最後：読み込みの順は 本体 → `.tmp` → `.bak` → v1 なので、`.bak` が在る間は、本体が見えなくても古い版 1 を読まない。
+  // そのため、版 1 の 3 つ（と `.tmp`）が無いと確かめられるまで `.bak` に触れない
+  return (await removeAndConfirm(io, [layout.v2.tmp, layout.v1.tmp, layout.v1.bak, layout.v1.main])) ?? (await removeAndConfirm(io, [layout.v2.bak])) ?? { status: 'clean' };
+}
+
+/** 全部の削除を試してから、無い事を確かめる。全部無ければ null */
+async function removeAndConfirm(io: ProPlusIoPort, paths: readonly string[]): Promise<ProPlusPurgeCleanupResult | null> {
   let failure: unknown;
-  for (const p of copies) {
+  for (const p of paths) {
     try {
       await io.remove(p);
     } catch (e) {
@@ -565,11 +582,11 @@ export async function removeProPlusCopiesAfterPurge(io: ProPlusIoPort, layout: P
     }
   }
   try {
-    for (const p of copies) if (await io.exists(p)) return { status: 'copies_left', error: failure };
+    for (const p of paths) if (await io.exists(p)) return { status: 'copies_left', error: failure };
   } catch (error) {
     return { status: 'copies_left', error };
   }
-  return { status: 'clean' };
+  return null;
 }
 
 /**
