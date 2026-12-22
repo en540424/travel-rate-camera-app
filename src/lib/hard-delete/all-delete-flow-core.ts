@@ -8,6 +8,8 @@
  * - 削除は、正しい印が在る時だけ。印を `started` に書けて読み直せるまで、何も消さない
  * - `stage: 'requested'` なら何も消えていない。「やめる」はその時だけで、印が無い事を確かめてから開く
  * - 確認より後の旅行・記録が在れば聞く。上限を読めない時は「後の物は無い」と扱わない
+ * - **印の消しと書きは 1 本の列**。時間切れは待つ側だけで、列からは外さない。次の読み取り・書き込みは前の物が返るのを待ち、返らなければ何も書かない
+ * - この起動の間に「やめる」を押した確認は、どの道からも自動では流さない（必ず聞き直す）
  * - 1 回の挑戦ごとに中止の合図を持つ。手順が 30 秒を超えたら合図を立てて失敗の画面にし、遅れて返った処理は先へ進まない。
  *   段階の書き換え（2-3）と SQLite（3）は例外で、出口を出さずに `slow` だけを知らせて返りを待つ
  * - 画面の `confirmed: true` を自分で作るのは、ここ（門）だけ（I-13）
@@ -72,9 +74,11 @@ export type AllDeletePorts = {
     list(): Promise<string[]>;
     /** ファイルだけを消す。フォルダーは触らずに `skipped` */
     remove(name: string): Promise<'removed' | 'skipped'>;
+    /** 手順 9 で残った名前がフォルダーか（消さない） */
+    isFolder(name: string): Promise<boolean>;
   };
   /** 手順 7：写しの掃除（消せなくても続ける） */
-  caches: (() => Promise<void>)[];
+  caches: ((stopped: () => boolean) => Promise<void>)[];
   /** 手順 8：門が消す kv */
   kvItems: AllDeleteItem[];
   /** PX-06 の手順が消す kv（門は消さない。`derived_left` でなければ、手順 9 で無い事を確かめる） */
@@ -83,7 +87,8 @@ export type AllDeletePorts = {
   reload(): Promise<void>;
 };
 
-export type AllDeleteAction = 'delete_all' | 'stop' | 'keep_new' | 'retry' | 'open_once';
+/** `stop_again`：「やめる」を保存できない画面の「試す」。`retry`（削除のやり直し）とは別 */
+export type AllDeleteAction = 'delete_all' | 'stop' | 'stop_again' | 'keep_new' | 'retry' | 'open_once';
 
 export type AllDeleteView =
   /** 印を読んでいる（まだ何も出さない） */
@@ -114,7 +119,8 @@ export type AllDeleteConfirm =
    * 読み直しを呼んだ。案内を出したままにする（呼んでも何も起きない事があるが、開き直せば続く）
    */
   | { kind: 'reloading' }
-  | { kind: 'busy' | 'newer_version' | 'unreadable' | 'not_started' | 'not_started_after' };
+  /** `reopen`：前の印の消し・書きが返らないので、何も書いていない。開き直しを案内する */
+  | { kind: 'busy' | 'newer_version' | 'unreadable' | 'not_started' | 'not_started_after' | 'reopen' };
 
 /** 中止の合図（1 回の挑戦ごと） */
 type Token = { aborted: boolean };
@@ -149,6 +155,37 @@ export function createAllDelete(ports: AllDeletePorts) {
   const cancelRetry = { startedAt: null as string | null, active: false, inFlight: null as Promise<void> | null };
   /** 「やめる」を押した印の確認の時刻 */
   let cancelling: string | null = null;
+  /** この起動の間に「やめる」を押した確認（`startedAt`）。「すべて削除」を選び直すまで、自動では流さない */
+  let stoppedAt: string | null = null;
+  /** 印の消し・書きの列。時間切れで待つのをやめても、列からは外さない */
+  let markerTail: Promise<unknown> = Promise.resolve();
+
+  function markerOp<T>(job: () => Promise<T>): Promise<T> {
+    const done = markerTail.then(job);
+    markerTail = done.catch(() => undefined);
+    return done;
+  }
+  const clearMarker = () => markerOp(() => clearAllDataDeleteMarker(kv));
+  const writeMarker = (marker: AllDataDeleteMarker) => markerOp(() => writeAllDataDeleteMarker(kv, marker));
+
+  /** 前の消し・書きが返るのを待つ。返らなければ false（呼び手は新しい印を書かない） */
+  async function markerDrained(): Promise<boolean> {
+    try {
+      await limited(() => markerTail, ALL_DELETE_STEP_MS);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Pro+ の読み込み直し（印が無くなった後。`blocked` のまま残さない） */
+  async function reloadProPlus(): Promise<void> {
+    try {
+      await limited(() => proPlus.load(), ALL_DELETE_STEP_MS);
+    } catch {
+      // 次の起動で読み込まれる
+    }
+  }
 
   /** `run` を `ms` まで待つ。超えたら投げる（`run` は後から返ってもよい） */
   async function limited<T>(run: () => Promise<T>, ms: number): Promise<T> {
@@ -210,11 +247,14 @@ export function createAllDelete(ports: AllDeletePorts) {
     if (t.aborted) throw new Aborted();
   };
 
-  async function bestEffort(run: () => Promise<void>): Promise<void> {
+  /** 写しの掃除。時間切れの後に返った処理は、`stopped` を見て次を消さない（開いた後の新しい CSV を消さない） */
+  async function bestEffort(t: Token, run: (stopped: () => boolean) => Promise<void>): Promise<void> {
+    let expired = false;
     try {
-      await limited(run, ALL_DELETE_TEMP_FILES_MS);
-    } catch {
-      // 写しの掃除。残っても削除は済みとする
+      await limited(() => run(() => expired || t.aborted), ALL_DELETE_TEMP_FILES_MS);
+    } catch (e) {
+      if (e instanceof TimedOut) expired = true;
+      // 残っても削除は済みとする
     }
   }
 
@@ -233,13 +273,13 @@ export function createAllDelete(ports: AllDeletePorts) {
     if (failure) throw failure;
   }
 
-  /** 手順 6。残った記録が使っていない写真を消す。返り値は、触らなかった数 */
+  /** 手順 6。残った記録が使っていない写真を消す。30 秒は 1 つごとに計る（進んでいる限り失敗にしない）。返り値は、触らなかった数 */
   async function removePhotos(t: Token): Promise<number> {
     const { photos } = ports;
     if (!photos) return 0;
     if (!photos.docsDir) throw new Error('documentDirectory unavailable');
-    const names = await photos.list();
-    const used = photoNamesInUse(await db.imageUris());
+    const names = await step(t, () => photos.list());
+    const used = photoNamesInUse(await step(t, () => db.imageUris()));
     let skipped = 0;
     let failure: unknown;
     for (const name of names) {
@@ -251,8 +291,9 @@ export function createAllDelete(ports: AllDeletePorts) {
         continue;
       }
       try {
-        if ((await photos.remove(name)) === 'skipped') skipped += 1;
+        if ((await step(t, () => photos.remove(name))) === 'skipped') skipped += 1;
       } catch (e) {
+        if (e instanceof TimedOut || e instanceof Aborted) throw e;
         failure ??= e;
       }
     }
@@ -276,6 +317,19 @@ export function createAllDelete(ports: AllDeletePorts) {
     }
   }
 
+  /** 手順 9 の写真：一覧を読み直し、残ってよい物（使用中・形の違う名前・フォルダー）だけかを確かめる */
+  async function verifyPhotos(t: Token): Promise<void> {
+    const { photos } = ports;
+    if (!photos) return;
+    const names = await step(t, () => photos.list());
+    const used = photoNamesInUse(await step(t, () => db.imageUris()));
+    for (const name of names) {
+      check(t);
+      if (used.has(photoNameKey(name)) || !isPhotoFileName(name)) continue;
+      if (!(await step(t, () => photos.isFolder(name)))) throw new Error('photos left');
+    }
+  }
+
   /** 2-2〜11。段階と画面はここで決める */
   async function attempt(t: Token, plan: Plan): Promise<void> {
     show({ kind: 'running', slow: false });
@@ -283,7 +337,9 @@ export function createAllDelete(ports: AllDeletePorts) {
 
     // 2-2：門の検査
     const scan = await step(t, async () => {
-      if (stage === 'requested') return proPlus.scan();
+      const first = await proPlus.scan();
+      // `started` は「読めない」だけでは止めない。その時だけ、読めるファイルに新しい版が無いかを見る
+      if (stage === 'requested' || first !== 'unreadable') return first;
       return (await proPlus.anyNewer()) ? ('newer' as const) : ('clear' as const);
     });
     if (scan !== 'clear') return fail({ newerVersion: scan === 'newer' });
@@ -292,7 +348,10 @@ export function createAllDelete(ports: AllDeletePorts) {
     const next: AllDataDeleteMarker = { ...plan.marker, ...plan.ceiling, stage: 'started' };
     if (next.stage !== plan.marker.stage || next.maxTripId !== plan.marker.maxTripId || next.maxHistoryId !== plan.marker.maxHistoryId) {
       const previous = stage;
-      const written = await noExit(() => writeAllDataDeleteMarker(kv, next));
+      const drained = await markerDrained();
+      check(t);
+      if (!drained) return fail({ reopen: true });
+      const written = await noExit(() => writeMarker(next));
       check(t);
       if (written !== 'written') {
         stage = stageAfterFailedStageWrite(previous, await readMarkerLimited());
@@ -318,16 +377,17 @@ export function createAllDelete(ports: AllDeletePorts) {
 
     // 5〜8
     await step(t, () => removeEach(t, ports.files));
-    const skippedPhotos = await step(t, () => removePhotos(t));
+    const skippedPhotos = await removePhotos(t);
     for (const clear of ports.caches) {
       check(t);
-      await bestEffort(clear);
+      await bestEffort(t, clear);
     }
     check(t);
     await step(t, () => removeEach(t, ports.kvItems));
     // 9・10
     await step(t, () => verify(t, plan, derived));
-    const cleared = await step(t, () => clearAllDataDeleteMarker(kv));
+    await verifyPhotos(t);
+    const cleared = await step(t, () => clearMarker());
     if (cleared === 'failed') return fail();
     show({ kind: 'done', kept: plan.mode === 'kept', derived, notAttached: reset.notAttached, skippedPhotos });
   }
@@ -346,11 +406,14 @@ export function createAllDelete(ports: AllDeletePorts) {
     const newer = current.maxTripId > marker.maxTripId || current.maxHistoryId > marker.maxHistoryId;
     const age = ports.now().getTime() - Date.parse(marker.startedAt);
     const fresh = age >= 0 && age <= ALL_DELETE_FRESH_MS;
-    if (!newer && (marker.stage === 'started' || fresh)) {
+    // 「やめる」を保存できなかった確認は、期限の内でも自動では流さない
+    const stopped = marker.startedAt === stoppedAt;
+    if (!stopped && !newer && (marker.stage === 'started' || fresh)) {
       return attempt(t, { mode: 'auto', marker, ceiling: ceilingOf(marker) });
     }
     asked = marker;
-    const actions: AllDeleteAction[] = marker.stage === 'requested' ? ['delete_all', 'stop'] : newer ? ['delete_all', 'keep_new'] : ['delete_all'];
+    const actions: AllDeleteAction[] = marker.stage === 'requested' ? ['delete_all', 'stop']
+      : newer ? ['delete_all', 'keep_new'] : stopped ? ['delete_all', 'open_once'] : ['delete_all'];
     show({ kind: 'ask', stage: marker.stage, actions });
   }
 
@@ -366,52 +429,55 @@ export function createAllDelete(ports: AllDeletePorts) {
     }
   }
 
-  /** 印の取り消しを 1 回やり直す。印が、やめると言った確認の `requested` のままの時だけ消す */
+  /** 印の取り消しを 1 回やり直す。印が、やめると言った確認の `requested` のままの時だけ消す。読みと消しは印の列の 1 つ */
   function retryCancel(): Promise<void> {
     if (cancelRetry.inFlight) return cancelRetry.inFlight;
     if (!cancelRetry.active) return Promise.resolve();
-    const once = (async () => {
-      try {
-        const read = await readAllDataDeleteMarker(kv);
-        if (read.kind === 'unreadable') return;
-        if (read.kind === 'ok' && read.marker.stage === 'requested' && read.marker.startedAt === cancelRetry.startedAt) {
-          if ((await clearAllDataDeleteMarker(kv)) === 'failed') return;
-          cancelRetry.active = false;
-          await proPlus.load();
-          return;
-        }
-        // 印がもう無い・別の印になった
+    /** 読み込み直すか（印が無くなった） */
+    const once = markerOp(async (): Promise<boolean> => {
+      const read = await readAllDataDeleteMarker(kv);
+      if (read.kind === 'unreadable') return false;
+      if (read.kind === 'ok' && read.marker.stage === 'requested' && read.marker.startedAt === cancelRetry.startedAt) {
+        if ((await clearAllDataDeleteMarker(kv)) === 'failed') return false;
         cancelRetry.active = false;
-      } catch {
-        // 次の機会にやり直す
+        return true;
       }
-    })().finally(() => {
+      // 印がもう無い・形が違う・別の印になった
+      cancelRetry.active = false;
+      return read.kind === 'none' || read.kind === 'invalid';
+    }).catch(() => false).finally(() => {
       cancelRetry.inFlight = null;
     });
-    cancelRetry.inFlight = once;
-    return once;
+    // 読み込みは列にも `inFlight` にも入れない（返らない読み込みで、次の確認を止めない）
+    const done = once.then((reload) => (reload ? reloadProPlus() : undefined));
+    cancelRetry.inFlight = once.then(() => undefined);
+    return done;
   }
 
-  /** 「やめる」（`requested` の時だけ） */
+  /** 「やめる」（`requested` の時だけ）。保存できない画面の「試す」もここ（`stop_again`） */
   async function stop(): Promise<void> {
     const startedAt = asked?.startedAt ?? null;
     token.aborted = true;
     show({ kind: 'running', slow: false });
     cancelling = startedAt;
+    stoppedAt = startedAt;
     let cleared: 'removed' | 'overwritten' | 'failed';
+    let timedOut = false;
     try {
-      cleared = await limited(() => clearAllDataDeleteMarker(kv), ALL_DELETE_STEP_MS);
-    } catch {
+      cleared = await limited(() => clearMarker(), ALL_DELETE_STEP_MS);
+    } catch (e) {
       cleared = 'failed';
+      timedOut = e instanceof TimedOut;
     }
     if (cleared !== 'failed') return show({ kind: 'open' });
-    show({ kind: 'failed', stage: 'requested', actions: ['retry', 'open_once'], newerVersion: false, cannotStop: true, reopen: false });
+    show({ kind: 'failed', stage: 'requested', actions: ['stop_again', 'open_once'], newerVersion: false, cannotStop: true, reopen: timedOut });
   }
 
   /** 失敗の画面の「もう一度試す」：いつも 2-1 から */
   async function retry(): Promise<void> {
     cancelling = null;
     show({ kind: 'running', slow: false });
+    if (!(await markerDrained())) return fail({ reopen: true });
     const read = await readMarkerLimited();
     if (read.kind === 'unreadable') return fail();
     if (read.kind !== 'ok') return show({ kind: 'open' });
@@ -420,7 +486,7 @@ export function createAllDelete(ports: AllDeletePorts) {
   }
 
   async function chosen(action: AllDeleteAction): Promise<void> {
-    if (action === 'stop') return stop();
+    if (action === 'stop' || action === 'stop_again') return stop();
     if (action === 'retry') return retry();
     if (action === 'open_once') {
       // 開く前に合図を立てる（返っていない処理は先へ進まない）
@@ -436,6 +502,7 @@ export function createAllDelete(ports: AllDeletePorts) {
     }
     const marker = asked;
     if (!marker) return;
+    if (action === 'delete_all') stoppedAt = null;
     await run(async (t) => {
       show({ kind: 'running', slow: false });
       stage = marker.stage;
@@ -443,6 +510,79 @@ export function createAllDelete(ports: AllDeletePorts) {
       // すべて削除：今の値を新しい上限にする
       return attempt(t, { mode: 'all', marker, ceiling: await readCeiling(t) });
     });
+  }
+
+  /** 手順 0（画面）。何も書かない */
+  async function precheck(): Promise<AllDeletePrecheck> {
+    try {
+      const scan = await limited(() => proPlus.scan(), ALL_DELETE_STEP_MS);
+      if (scan !== 'clear') return scan === 'newer' ? 'newer_version' : 'unreadable';
+    } catch {
+      return 'unreadable';
+    }
+    return (await readMarkerLimited()).kind === 'newer' ? 'newer_version' : 'ok';
+  }
+
+  /** 印の消し・書きを待つ。30 秒を超えたら `onSlow` を呼んで、そのまま待つ（捨てない。返った結果に従う） */
+  async function slowly<T>(onSlow: (() => void) | undefined, job: () => Promise<T>): Promise<T> {
+    const cancel = ports.schedule(() => onSlow?.(), ALL_DELETE_STEP_MS);
+    try {
+      return await job();
+    } finally {
+      cancel();
+    }
+  }
+
+  /** 手順 0〜2（画面） */
+  async function confirm(onSlow?: () => void): Promise<AllDeleteConfirm> {
+    if (confirming) return { kind: 'busy' };
+    confirming = true;
+    const resumable = cancelRetry.active;
+    /** 始めなかった時は、止めた取り消しのやり直しを戻す */
+    const refuse = (kind: 'newer_version' | 'unreadable' | 'not_started' | 'not_started_after' | 'reopen'): AllDeleteConfirm => {
+      if (resumable) {
+        cancelRetry.active = true;
+        void retryCancel();
+      }
+      return { kind };
+    };
+    try {
+      // 前の「やめる」のやり直しを止め、前の印の消し・書きが返るのを待ってから書く（新しい印を消させない）
+      cancelRetry.active = false;
+      if (!(await markerDrained())) return refuse('reopen');
+      const scanned = await precheck();
+      if (scanned !== 'ok') return refuse(scanned);
+      const previous = await readMarkerLimited();
+      const nextStage = stageForAllDataConfirmation(previous);
+      if (nextStage === null) return refuse('newer_version');
+
+      let failed = true;
+      try {
+        const read = await limited(() => db.ceiling(ALL_DELETE_CEILING_WAIT_MS), ALL_DELETE_STEP_MS);
+        if (read.kind === 'ok') {
+          const marker: AllDataDeleteMarker = { v: 1, startedAt: ports.now().toISOString(), stage: nextStage, ...read.ceiling };
+          failed = (await slowly(onSlow, () => writeMarker(marker))) !== 'written';
+        }
+      } catch {
+        // 下の失敗の扱い
+      }
+      if (failed) {
+        if (!mayClearAfterFailedConfirmation(previous)) return refuse('not_started_after');
+        // 消せたか分からなければ、読み直しへ進む（始められなかったと言った後に、聞かずに消さない）
+        if ((await slowly(onSlow, () => clearMarker())) !== 'failed') {
+          void reloadProPlus();
+          return { kind: 'not_started' };
+        }
+      }
+      try {
+        await ports.reload();
+      } catch {
+        // 案内が出たままなので、開き直せば続く
+      }
+      return { kind: 'reloading' };
+    } finally {
+      confirming = false;
+    }
   }
 
   return {
@@ -468,7 +608,7 @@ export function createAllDelete(ports: AllDeletePorts) {
           return;
         }
         if (action === 'clear_then_open') {
-          await limited(() => clearAllDataDeleteMarker(kv), ALL_DELETE_STEP_MS).catch(() => undefined);
+          await limited(() => clearMarker(), ALL_DELETE_STEP_MS).catch(() => undefined);
         }
         show({ kind: 'open' });
       } finally {
@@ -491,74 +631,12 @@ export function createAllDelete(ports: AllDeletePorts) {
     onForeground: (): Promise<void> => retryCancel(),
 
     /** 手順 0（画面）。何も書かない */
-    async precheck(): Promise<AllDeletePrecheck> {
-      try {
-        const scan = await limited(() => proPlus.scan(), ALL_DELETE_STEP_MS);
-        if (scan !== 'clear') return scan === 'newer' ? 'newer_version' : 'unreadable';
-      } catch {
-        return 'unreadable';
-      }
-      return (await readMarkerLimited()).kind === 'newer' ? 'newer_version' : 'ok';
-    },
+    precheck,
 
     /**
      * 手順 0〜2（画面）。**確認（語の入力）の後の、利用者の操作からだけ呼ぶ**。呼ぶ前に、閉じられない案内に替えておく。
-     * `reloading` 以外は、始めていない
+     * `reloading` 以外は、始めていない。`onSlow`：印の書き込みが 30 秒返らない（「開き直して、データが残っていればもう一度」を案内する）
      */
-    async confirm(): Promise<AllDeleteConfirm> {
-      if (confirming) return { kind: 'busy' };
-      confirming = true;
-      const resumable = cancelRetry.active;
-      /** 始めなかった時は、止めた取り消しのやり直しを戻す */
-      const refuse = (kind: 'newer_version' | 'unreadable' | 'not_started' | 'not_started_after'): AllDeleteConfirm => {
-        if (resumable) {
-          cancelRetry.active = true;
-          void retryCancel();
-        }
-        return { kind };
-      };
-      try {
-        // 前の「やめる」のやり直しを止め、動いている 1 回が返るのを待ってから書く（新しい印を消させない）
-        cancelRetry.active = false;
-        const running = cancelRetry.inFlight;
-        if (running) {
-          try {
-            await limited(() => running, ALL_DELETE_STEP_MS);
-          } catch {
-            return refuse('not_started');
-          }
-          cancelRetry.active = false;
-        }
-        const scanned = await this.precheck();
-        if (scanned !== 'ok') return refuse(scanned);
-        const previous = await readMarkerLimited();
-        const nextStage = stageForAllDataConfirmation(previous);
-        if (nextStage === null) return refuse('newer_version');
-
-        let failed = true;
-        try {
-          const read = await limited(() => db.ceiling(ALL_DELETE_CEILING_WAIT_MS), ALL_DELETE_STEP_MS);
-          if (read.kind === 'ok') {
-            const marker: AllDataDeleteMarker = { v: 1, startedAt: ports.now().toISOString(), stage: nextStage, ...read.ceiling };
-            failed = (await writeAllDataDeleteMarker(kv, marker)) !== 'written';
-          }
-        } catch {
-          // 下の失敗の扱い
-        }
-        if (failed) {
-          if (!mayClearAfterFailedConfirmation(previous)) return refuse('not_started_after');
-          // 消せたか分からなければ、読み直しへ進む（始められなかったと言った後に、聞かずに消さない）
-          if ((await clearAllDataDeleteMarker(kv)) !== 'failed') return { kind: 'not_started' };
-        }
-        try {
-          await ports.reload();
-        } catch {
-          // 案内が出たままなので、開き直せば続く
-        }
-        return { kind: 'reloading' };
-      } finally {
-        confirming = false;
-      }
-    },
+    confirm,
   };
 }

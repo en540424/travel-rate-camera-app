@@ -128,7 +128,8 @@ export function makeController() {
       if (c.dead) return new Promise(() => {});
       c.n += 1;
       c.log.push(op);
-      for (const s of c.sticky) {
+      // 番号の故障がこの呼び出しに当たる時は、続く故障より先
+      for (const s of c.fault?.at === c.n ? [] : c.sticky) {
         if (!s.match.test(op)) continue;
         if (s.mode === 'hang') return new Promise(() => {});
         if (s.mode === 'ignore') return undefined;
@@ -358,6 +359,7 @@ export function defaultAnswer(view, round) {
   const has = (a) => view.actions.includes(a);
   if (view.kind === 'ask') return has('stop') ? 'stop' : has('keep_new') ? 'keep_new' : 'delete_all';
   if (round === 0 && has('retry')) return 'retry';
+  if (round === 0 && has('stop_again')) return 'stop_again';
   if (has('stop')) return 'stop';
   if (has('open_once')) return 'open_once';
   return null;

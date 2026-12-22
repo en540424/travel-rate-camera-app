@@ -9,7 +9,7 @@ import { beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
-  addNewer, addRecord, addTrip, AKEY, AT, CONSENT, device, drive, E, GATE_KEYS, FX_KEYS, launch, LAYOUT, leftovers,
+  addNewer, addRecord, addTrip, AKEY, AT, CACHE, CONSENT, device, drive, E, F, GATE_KEYS, FX_KEYS, launch, LAYOUT, leftovers,
   makeController, marker, newerIntact, NKEY, NOW, photo, runGate, seq, snapshot, TKEY, tick, flush, wall,
 } from './all-delete-harness.test.mjs';
 
@@ -434,7 +434,7 @@ describe('やめる意思（A6・A6-2・A7）', () => {
     await drive(h.ctl, h.flow.start());
     h.ctl.sticky = [{ match: CLEAR }];
     await drive(h.ctl, h.flow.choose('stop'));
-    deepEqual(last(h), { kind: 'failed', stage: 'requested', actions: ['retry', 'open_once'], newerVersion: false, cannotStop: true, reopen: false });
+    deepEqual(last(h), { kind: 'failed', stage: 'requested', actions: ['stop_again', 'open_once'], newerVersion: false, cannotStop: true, reopen: false });
     return h;
   };
   const open = async (h) => {
@@ -550,7 +550,7 @@ describe('やめる意思（A6・A6-2・A7）', () => {
     ok(dev.kv.has(AKEY), '新しい印を消さない');
   });
 
-  test('やり直しが返らないままの新しい確認は、書かずに断る', async () => {
+  test('やり直しが返らないままの新しい確認は、書かずに断る（開き直しを案内）', async () => {
     const dev = device(old());
     const h = await cannot(dev);
     h.ctl.sticky = [];
@@ -558,7 +558,7 @@ describe('やめる意思（A6・A6-2・A7）', () => {
     await open(h);
     await settle();
     const before = dev.kv.get(AKEY);
-    deepEqual((await drive(h.ctl, h.flow.confirm())).value, { kind: 'not_started' });
+    deepEqual((await drive(h.ctl, h.flow.confirm())).value, { kind: 'reopen' });
     equal(dev.kv.get(AKEY), before);
     equal(dev.reloads, 0);
   });
@@ -656,6 +656,285 @@ describe('確認の画面（手順 0〜2）と印の上書き', () => {
     equal((await drive(h.ctl, h.flow.confirm())).value.kind, 'reloading');
     equal((await runGate(await launch(dev))).end, 'done');
     deepEqual(leftovers(dev), []);
+  });
+});
+
+describe('独立検品の直し', () => {
+  const CLEAR = new RegExp(`^kv\\.(remove|set):${AKEY}`);
+  const REMOVE = new RegExp(`^kv\\.remove:${AKEY}`);
+  const SET = new RegExp(`^kv\\.set:${AKEY}`);
+  const settle = async () => {
+    for (let i = 0; i < 50; i++) await flush();
+  };
+  /** 仮想の時計を、残りが無くなるまで進める */
+  const runOut = async () => {
+    for (let i = 0; i < 40; i++) {
+      await settle();
+      if (!tick()) return;
+    }
+  };
+
+  for (const [title, mode] of [['投げる', 'throw'], ['返らない', 'hang']]) {
+    test(`重大 1：「やめる」を保存できない画面（${title}）で、開く以外のボタンを押しても何も消えない`, async () => {
+      const dev = device(marker());
+      addNewer(dev);
+      dev.raw.exec('DELETE FROM trips WHERE id = 10; DELETE FROM conversion_history WHERE id IN (20, 21)');
+      const h = await launch(dev);
+      h.ctl.fault = { match: new RegExp(`^io\\.remove|^kv\\.set:${AKEY}`), mode: 'throw-before' };
+      await drive(h.ctl, h.flow.start());
+      equal(last(h).actions.includes('stop'), true);
+      const before = snapshot(dev);
+      h.ctl.sticky = [{ match: CLEAR, mode }];
+      await drive(h.ctl, h.flow.choose('stop'));
+      for (let i = 0; i < 2; i++) {
+        deepEqual([last(h).kind, last(h).cannotStop], ['failed', true]);
+        await drive(h.ctl, h.flow.choose(last(h).actions.find((a) => a !== 'open_once')));
+        deepEqual(snapshot(dev), before, '聞かずに消した');
+      }
+    });
+  }
+
+  test('重大 1：保存できるようになってから「試す」（stop_again）を押すと、印を消して開く。何も消えない', async () => {
+    const dev = device(old());
+    const before = snapshot(dev);
+    const h = await launch(dev);
+    await drive(h.ctl, h.flow.start());
+    h.ctl.sticky = [{ match: CLEAR }];
+    await drive(h.ctl, h.flow.choose('stop'));
+    deepEqual(last(h).actions, ['stop_again', 'open_once']);
+    await h.flow.choose('retry');
+    equal(last(h).cannotStop, true);
+    h.ctl.sticky = [];
+    await drive(h.ctl, h.flow.choose('stop_again'));
+    equal(last(h).kind, 'open');
+    equal(dev.kv.has(AKEY), false);
+    deepEqual(snapshot(dev), before);
+  });
+
+  test('中 1：「やめる」の消しが返らないまま開いた後の新しい確認は、返るのを待って書く。遅れた消しは新しい印を消さない', async () => {
+    const dev = device(old());
+    const h = await launch(dev);
+    await drive(h.ctl, h.flow.start());
+    h.ctl.fault = { match: REMOVE, mode: 'hang' };
+    await drive(h.ctl, h.flow.choose('stop'));
+    deepEqual([last(h).cannotStop, last(h).reopen], [true, true]);
+    await drive(h.ctl, h.flow.choose('open_once'));
+    const job = h.flow.confirm();
+    await settle();
+    for (const release of h.ctl.releases) void release();
+    deepEqual((await drive(h.ctl, job)).value, { kind: 'reloading' });
+    await runOut();
+    equal(stored(dev)?.startedAt, NOW.toISOString());
+  });
+
+  test('中 1：手順 10 の消しが返らないまま開いた後の新しい確認も同じ', async () => {
+    const dev = device(started());
+    const h = await launch(dev);
+    h.ctl.fault = { match: REMOVE, mode: 'hang' };
+    await drive(h.ctl, h.flow.start());
+    deepEqual([last(h).kind, last(h).reopen], ['failed', true]);
+    await drive(h.ctl, h.flow.choose('open_once'));
+    addNewer(dev);
+    const job = h.flow.confirm();
+    await settle();
+    for (const release of h.ctl.releases) void release();
+    deepEqual((await drive(h.ctl, job)).value, { kind: 'reloading' });
+    await runOut();
+    equal(stored(dev)?.startedAt, NOW.toISOString());
+    newerIntact(dev);
+  });
+
+  test('中 1：前の消しが返らなければ、確認は何も書かずに開き直しを案内し、「試す」も読まずに失敗の画面', async () => {
+    for (const next of ['confirm', 'retry']) {
+      const dev = device(started());
+      const h = await launch(dev);
+      h.ctl.fault = { match: REMOVE, mode: 'hang' };
+      await drive(h.ctl, h.flow.start());
+      const n = h.ctl.log.length;
+      if (next === 'confirm') {
+        deepEqual((await drive(h.ctl, h.flow.confirm())).value, { kind: 'reopen' });
+        equal(dev.reloads, 0);
+      } else {
+        await drive(h.ctl, h.flow.choose('retry'));
+        deepEqual([last(h).kind, last(h).reopen], ['failed', true]);
+      }
+      deepEqual(h.ctl.log.slice(n), []);
+    }
+  });
+
+  for (const [title, match] of [['印の書き込み', SET], ['書けなかった後の消し', REMOVE]]) {
+    test(`確認の${title}が 30 秒返らない：onSlow を呼んで待ち続け、返った結果に従う`, async () => {
+      const dev = device(null);
+      const h = await launch(dev);
+      if (match === REMOVE) h.ctl.sticky = [{ match: SET }];
+      h.ctl.fault = { match, mode: 'hang' };
+      let slow = 0;
+      const job = h.flow.confirm(() => (slow += 1));
+      equal((await drive(h.ctl, job)).state, 'stuck');
+      equal(slow, 1);
+      equal(dev.reloads, 0);
+      deepEqual(await h.flow.confirm(), { kind: 'busy' });
+      for (const release of h.ctl.releases) void release();
+      deepEqual((await drive(h.ctl, job)).value, { kind: match === SET ? 'reloading' : 'not_started' });
+    });
+  }
+
+  test('中 2：消したと答えても写真が残っていれば、done にしない', async () => {
+    const dev = device(started());
+    const h = await launch(dev);
+    h.ctl.sticky = [{ match: new RegExp(`^fs\\.delete:${photo('c.jpg')}`), mode: 'ignore' }];
+    await drive(h.ctl, h.flow.start());
+    deepEqual([last(h).kind, stored(dev)?.stage], ['failed', 'started']);
+    h.ctl.sticky = [];
+    await drive(h.ctl, h.flow.choose('retry'));
+    equal(last(h).kind, 'done');
+  });
+
+  test('小 8：写真は 1 枚ごとに 30 秒。合わせて超えても、進んでいれば done', async () => {
+    const dev = device(started());
+    const h = await launch(dev);
+    const call = h.ctl.call.bind(h.ctl);
+    let slow = 0;
+    h.ctl.call = (op, effect) => {
+      if (!/^fs\.delete:.*\/photos\//.test(op)) return call(op, effect);
+      slow += 1;
+      return new Promise((resolve) => setTimeout(() => resolve(call(op, effect)), 20_000));
+    };
+    await drive(h.ctl, h.flow.start());
+    equal(last(h).kind, 'done');
+    ok(slow >= 5);
+  });
+
+  test('小 8：止まった 1 枚は 30 秒で失敗。後から返っても次の写真は消さない', async () => {
+    const dev = device(started());
+    const h = await launch(dev);
+    h.ctl.fault = { match: new RegExp(`^fs\\.delete:${photo('a.jpg')}`), mode: 'hang' };
+    await drive(h.ctl, h.flow.start());
+    deepEqual([last(h).kind, last(h).reopen], ['failed', true]);
+    for (const release of h.ctl.releases) void release();
+    await settle();
+    ok(dev.files.has(photo('e.jpg')));
+  });
+
+  test('項目 3：started で新しい版のファイルがその時だけ読めなくても、SQLite を消さない', async () => {
+    for (const nth of [1, 2]) {
+      const dev = device(started());
+      dev.files.set(LAYOUT.v2.tmp, { text: J({ version: 99 }), mtimeMs: 0 });
+      const before = snapshot(dev);
+      const h = await launch(dev);
+      h.ctl.fault = { match: new RegExp(`^io\\.[a-zA-Z]+:${LAYOUT.v2.tmp}$`), mode: 'throw-before', nth };
+      await drive(h.ctl, h.flow.start());
+      deepEqual([last(h).kind, last(h).newerVersion], ['failed', true]);
+      deepEqual(snapshot(dev), before);
+    }
+  });
+
+  test('小 2：時間切れの後に返った CSV の掃除は、開いた後の新しい CSV を消さない', async () => {
+    const dev = device();
+    const h = await launch(dev);
+    h.ctl.fault = { match: new RegExp(`^fs\\.readDirectory:${CACHE}$`), mode: 'hang' };
+    await drive(h.ctl, h.flow.start());
+    equal(last(h).kind, 'done');
+    dev.files.set(`${CACHE}new.csv`, { text: 'new', mtimeMs: 0 });
+    for (const release of h.ctl.releases) void release();
+    await settle();
+    ok(dev.files.has(`${CACHE}new.csv`));
+  });
+
+  test('小 3：取り消しのやり直しが「印はもう無い・形が違う」を見たら、Pro+ を読み込み直す', async () => {
+    for (const value of [null, '{']) {
+      const dev = device(old());
+      const h = await launch(dev);
+      await drive(h.ctl, h.flow.start());
+      h.ctl.sticky = [{ match: CLEAR }];
+      await drive(h.ctl, h.flow.choose('stop'));
+      await drive(h.ctl, h.flow.choose('open_once'));
+      await settle();
+      h.ctl.sticky = [];
+      if (value === null) dev.kv.delete(AKEY);
+      else dev.kv.set(AKEY, value);
+      await drive(h.ctl, h.flow.onForeground());
+      equal(h.engine.getState().status, 'ready');
+    }
+  });
+
+  test('小 3：確認の失敗で印を消した後も、Pro+ を読み込み直す', async () => {
+    const dev = device(null);
+    const h = await launch(dev);
+    h.ctl.fault = { match: SET, mode: 'throw-before' };
+    deepEqual((await drive(h.ctl, h.flow.confirm())).value, { kind: 'not_started' });
+    await settle();
+    equal(h.engine.getState().status, 'ready');
+  });
+
+  test('小 5：写真の置き場が分からなければ、一覧も読まずに失敗にする', async () => {
+    const calls = [];
+    const ok_ = async () => {};
+    let value = marker({ stage: 'started' });
+    const flow = F.createAllDelete({
+      kv: { get: async () => value, set: async (k, v) => void (value = v), remove: async () => void (value = null) },
+      now: () => NOW,
+      schedule: () => () => {},
+      db: {
+        ceiling: async () => ({ kind: 'ok', ceiling: { maxTripId: 3, maxHistoryId: 6 } }),
+        deleteAll: async () => ({ kind: 'cleared' }), allEmpty: async () => ({ kind: 'cleared' }),
+        keptNewer: async () => ({ kind: 'cleared' }), imageUris: async () => [],
+      },
+      proPlus: { scan: async () => 'clear', anyNewer: async () => false, reset: async () => ({ status: 'done', notAttached: [] }), anyFile: async () => false, load: ok_ },
+      files: [],
+      photos: { docsDir: '', list: async () => (calls.push('list'), []), remove: async () => 'removed', isFolder: async () => false },
+      caches: [], kvItems: [], px06Items: [], reload: ok_,
+    });
+    await flow.start();
+    equal(flow.view().kind, 'failed');
+    deepEqual(calls, []);
+  });
+
+  test('小 5：取引の中で読んだ写真の名前は使わない', async () => {
+    const dev = device(started());
+    addTrip(dev, 10);
+    addRecord(dev, 20, 10, photo('a.jpg'));
+    let dirty = false;
+    const h = await launch(dev, {
+      hooks: {
+        before: (sql, raw) => {
+          if (dirty || !/^SELECT DISTINCT image_uri/.test(sql)) return;
+          dirty = true;
+          raw.exec('BEGIN; UPDATE conversion_history SET image_uri = NULL');
+        },
+        inTransaction: (raw) => {
+          const inside = raw.isTransaction;
+          if (inside) raw.exec('ROLLBACK');
+          return inside;
+        },
+      },
+    });
+    await drive(h.ctl, h.flow.start());
+    await drive(h.ctl, h.flow.choose('keep_new'));
+    equal(last(h).kind, 'done');
+    ok(dev.files.has(photo('a.jpg')), '使っている写真を消した');
+  });
+
+  test('小 6：done の Pro+ なのに PX-06 の控えが残っていれば、done にしない', async () => {
+    const dev = device(started());
+    const h = await launch(dev);
+    const call = h.ctl.call.bind(h.ctl);
+    h.ctl.call = (op, effect) => {
+      if (op === 'kv.remove:home_currency_v1') dev.kv.set('proplus_delete_pending_v1', '{}');
+      return call(op, effect);
+    };
+    await drive(h.ctl, h.flow.start());
+    equal(last(h).kind, 'failed');
+  });
+
+  test('小 6：撮影の写しの掃除は、名前が空・区切りを持つ物には触らない', async () => {
+    const { removeCaptureCache } = await import('./temp-files.native.ts');
+    const deleted = [];
+    globalThis.__fake = { fs: { delete: async (p) => void deleted.push(p) } };
+    for (const name of ['', '.', '..', 'a/b', '../Documents', 'a.b']) await removeCaptureCache(name);
+    deepEqual(deleted, []);
+    await removeCaptureCache('Camera');
+    deepEqual(deleted, [`${CACHE}Camera`]);
   });
 });
 

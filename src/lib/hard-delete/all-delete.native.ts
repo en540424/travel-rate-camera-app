@@ -115,6 +115,10 @@ function ports(db: SQLiteDatabase): AllDeletePorts {
         await FileSystem.deleteAsync(path, { idempotent: true });
         return 'removed';
       },
+      async isFolder(name) {
+        const info = await FileSystem.getInfoAsync(`${requireDocs()}photos/${name}`);
+        return info.exists && info.isDirectory === true;
+      },
     },
     caches: [clearImageCache, ...captureFolders.map((name) => () => removeCaptureCache(name)), removeCsvTempFiles],
     kvItems: [

@@ -10,16 +10,20 @@ export async function clearImageCache(): Promise<void> {
   await Image.clearMemoryCache();
 }
 
-/** キャッシュの**直下**の `.csv` のファイルだけを消す。1 つ失敗しても残りは試す */
-export async function removeCsvTempFiles(): Promise<void> {
+/**
+ * キャッシュの**直下**の `.csv` のファイルだけを消す。1 つ失敗しても残りは試す。
+ * `stopped`：呼び手が待つのをやめた後は、一覧を読んだ後と 1 件ごとに見て、次を消さない
+ */
+export async function removeCsvTempFiles(stopped: () => boolean = () => false): Promise<void> {
   const dir = FileSystem.cacheDirectory;
   if (!dir) return;
   let failure: unknown;
   for (const name of await FileSystem.readDirectoryAsync(dir)) {
+    if (stopped()) return;
     if (!name.toLowerCase().endsWith('.csv')) continue;
     try {
       const info = await FileSystem.getInfoAsync(`${dir}${name}`);
-      if (info.exists && !info.isDirectory) await FileSystem.deleteAsync(`${dir}${name}`, { idempotent: true });
+      if (info.exists && !info.isDirectory && !stopped()) await FileSystem.deleteAsync(`${dir}${name}`, { idempotent: true });
     } catch (e) {
       failure = e;
     }
