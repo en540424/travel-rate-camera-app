@@ -19,7 +19,9 @@ import { canViewProPlusData, type ProPlusAccess } from './proplus-access-core';
 import { hasCoordinate, type Place } from './places-core';
 import { localDateIn } from './proplus-projection-core';
 import { isLive } from './proplus-v2-core';
-import { groupEventsByDay, isValidTimeZone, localToDate, type EventDay, type TripEvent } from './trip-events-core';
+import {
+  continuesInto, continuingOn, endZone, findOverlaps, groupEventsByDay, hasUsableEnd, isNotableOverlap, isValidTimeZone, localToDate, type EventDay, type TripEvent,
+} from './trip-events-core';
 
 // ─── 日付の表示 ───────────────────────────────────────────────────────────────────
 
@@ -123,10 +125,28 @@ export function tripRangeDays(range: { startDate: string | null; endDate: string
   return out;
 }
 
-/** 日の並び：旅行の日程の日＋予定のある日（実在する日だけ）。昇順・重複なし */
+/**
+ * 1 件の予定が「続いている」日（始まりの日の次の日から）。出すかは `continuesInto` で決める（00:00 に終わる予定は、その日を足さない）。
+ * 予定が始まりの日から `TRIP_RANGE_MAX_DAYS` 日を超える時は、続いている最後の日だけ（年の打ち間違いで並びが伸びないように）
+ */
+function continuingDates(e: TripEvent): string[] {
+  const start = e.startsLocal.slice(0, 10);
+  const end = e.endsLocal?.slice(0, 10);
+  // 日をまたがない予定は、文字の比較だけで飛ばす（描画のたびに走るので、時刻帯の計算を増やさない）
+  if (!end || end <= start || !isRealDateAnyYear(end)) return [];
+  const last = continuesInto(e, end) ? end : addDays(end, -1);
+  if (!continuesInto(e, last)) return [];
+  if (last > addDays(start, TRIP_RANGE_MAX_DAYS - 1)) return [last];
+  const out: string[] = [];
+  for (let d = addDays(start, 1); d <= last; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+/** 日の並び：旅行の日程の日＋予定のある日（実在する日だけ）＋予定が続いている日。昇順・重複なし */
 export function scheduleDayList(days: readonly EventDay[], range: { startDate: string | null; endDate: string | null } | null): string[] {
   const set = new Set<string>(tripRangeDays(range));
   for (const d of days) if (isRealDateAnyYear(d.date)) set.add(d.date);
+  for (const event of days.flatMap((d) => d.events)) for (const date of continuingDates(event)) set.add(date);
   return [...set].sort();
 }
 
@@ -145,7 +165,8 @@ function isRealDateAnyYear(s: string): boolean {
  * 「今日」を決める時刻帯：この旅行の、**今の時刻（`nowMs`）に一番近い予定**（開始の時刻で比べる。同じ距離なら id の小さい方）の時刻帯。
  * 予定が無い・その時刻帯の文字列が不正（`Intl` が受け付けない）な時は**端末の時刻帯**（`deviceTz`）。投げない。
  * 時刻帯が不正な予定の開始は、端末の時刻帯で求めて距離を比べる（その予定が一番近ければ、結果は端末の時刻帯）。開始の文字が読めない予定は比べない。
- * 作った順（配列の最後）には依らない（予定を後から足しても、今日の判断が不意に変わらない）
+ * 作った順（配列の最後）には依らない（予定を後から足しても、今日の判断が不意に変わらない）。
+ * 終わりの時刻帯が違う予定（H-X56）は、**終わりの瞬間とその時刻帯**の組も比べる（到着した後の「今日」を、出発地の日付にしない）。同じ予定で同じ距離なら始まりの側
  */
 export function tripTimeZone(args: { events: readonly TripEvent[]; tripId: number | null; nowMs: number; deviceTz: string }): string {
   if (args.tripId === null) return args.deviceTz;
@@ -157,6 +178,12 @@ export function tripTimeZone(args: { events: readonly TripEvent[]; tripId: numbe
     if (start === null) continue;
     const dist = Math.abs(start.getTime() - args.nowMs);
     if (best === null || dist < best.dist || (dist === best.dist && e.id < best.id)) best = { tz: valid ? e.tz : args.deviceTz, id: e.id, dist };
+    const zone = endZone(e);
+    if (zone === e.tz || !hasUsableEnd(e)) continue;
+    const end = localToDate(e.endsLocal!, zone);
+    if (end === null) continue;
+    const endDist = Math.abs(end.getTime() - args.nowMs);
+    if (endDist < best.dist || (endDist === best.dist && e.id < best.id)) best = { tz: zone, id: e.id, dist: endDist };
   }
   return best === null ? args.deviceTz : best.tz;
 }
@@ -225,15 +252,22 @@ export function stepSelection(dayList: readonly string[], sel: DaySelection, dir
   return target === undefined ? null : { kind: 'day', date: target };
 }
 
+/** 重なりの注意を出す組（H-X56）。`findOverlaps` の組のうち、片方だけが長い滞在の組を外す。件数の知らせと行の印は、同じこの組から作る */
+export function scheduleOverlaps(days: readonly EventDay[]): [TripEvent, TripEvent][] {
+  return findOverlaps(days.flatMap((d) => d.events)).filter(([a, b]) => isNotableOverlap(a, b));
+}
+
 export type ScheduleView = {
   /** 門が開いているか（`navGate`）。閉じている時は日の並び・選択・目立たせる予定を出さない（`dayList` は空・選択は「すべて」・`targetEventId` は null） */
   open: boolean;
   dayList: string[];
   selection: DaySelection;
-  /** 出す日ごとの予定。**「すべて」の時は、渡された `days` そのもの**（今までの一覧と同じ中身・並び） */
+  /** 出す日ごとの予定。**「すべて」の時は、渡された `days` そのもの**（今までの一覧と同じ中身・並び）。続いている予定だけの日は、予定が空のその日を 1 件返す */
   visibleDays: readonly EventDay[];
-  /** 選んだ日に予定が無い時のその日（空の表示を出す）。それ以外は null */
+  /** 選んだ日に予定が無い（始まる予定も続いている予定も無い）時のその日（空の表示を出す）。それ以外は null */
   emptyDay: string | null;
+  /** 選んだ日の「続いている予定」（始まりの日がその日より前。H-X56）。「すべて」と門が閉じている時は空 */
+  continuing: readonly TripEvent[];
   /** 目立たせる予定の id（`event` が有効な時だけ） */
   targetEventId: string | null;
   prev: DaySelection | null;
@@ -276,7 +310,7 @@ export function buildScheduleView(args: {
   loaded?: boolean;
 }): ScheduleView {
   if (!args.open) {
-    return { open: false, dayList: [], selection: ALL_DAYS, visibleDays: args.days, emptyDay: null, targetEventId: null, prev: null, next: null, source: 'closed', auto: ALL_DAYS, settle: false };
+    return { open: false, continuing: [], dayList: [], selection: ALL_DAYS, visibleDays: args.days, emptyDay: null, targetEventId: null, prev: null, next: null, source: 'closed', auto: ALL_DAYS, settle: false };
   }
   const dayList = scheduleDayList(args.days, args.range);
   const target = parseEventParam(args.rawEvent, args.events, args.tripId);
@@ -292,13 +326,18 @@ export function buildScheduleView(args: {
   const pickedOk = args.picked !== null && (args.picked.kind === 'all' || dayList.includes(args.picked.date));
   const selection = pickedOk ? (args.picked as DaySelection) : fromParams ? initial : storedOk ? (stored as DaySelection) : autoNow;
   const source = pickedOk ? 'picked' : fromParams ? 'params' : storedOk ? 'auto' : 'live';
-  const visibleDays = selection.kind === 'all' ? args.days : args.days.filter((d) => d.date === selection.date);
+  // 続いている予定は、日の並びと同じ `days`（開いている旅行の生きている予定）から決める
+  const continuing = selection.kind === 'day' ? continuingOn(args.days.flatMap((d) => d.events), selection.date) : [];
+  // 続いている予定だけの日は、予定が空のその日を 1 件返す（画面の描き方を 1 通りにする）
+  const onlyContinuing = selection.kind === 'day' && continuing.length > 0 && args.days.every((d) => d.date !== selection.date);
+  const visibleDays = selection.kind === 'all' ? args.days : onlyContinuing ? [{ date: selection.date, events: [] }] : args.days.filter((d) => d.date === selection.date);
   return {
     open: true,
     dayList,
     selection,
     visibleDays,
     emptyDay: selection.kind === 'day' && visibleDays.length === 0 ? selection.date : null,
+    continuing,
     targetEventId: target ? target.id : null,
     prev: stepSelection(dayList, selection, -1),
     next: stepSelection(dayList, selection, 1),

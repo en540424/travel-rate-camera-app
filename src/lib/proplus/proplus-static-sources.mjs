@@ -1242,13 +1242,13 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'screenTripId'],
     '@/lib/proplus/proplus-access-core': ['canEditProPlusData'],
     '@/lib/proplus/schedule-nav-core': [
-      'buildScheduleView', 'formatDayLabel', 'navGate', 'paramKey', 'resolveScheduleScreen', 'routeMapHref', 'scheduleAutoKey', 'scheduleRevealKey', 'scheduleRowExtras', 'scheduleTripSpan',
+      'buildScheduleView', 'formatDayLabel', 'navGate', 'paramKey', 'resolveScheduleScreen', 'routeMapHref', 'scheduleAutoKey', 'scheduleOverlaps', 'scheduleRevealKey', 'scheduleRowExtras', 'scheduleTripSpan',
       'todayInTimeZone', 'tripTimeZone', 'DaySelection',
     ],
     '@/lib/proplus/screen-flow-core': ['internalHref'],
-    '@/lib/proplus/trip-events-core': ['eventKindLabel', 'findOverlaps', 'groupEventsByDay', 'timeZoneNote'],
+    '@/lib/proplus/trip-events-core': ['eventKindLabel', 'eventZoneNote', 'groupEventsByDay', 'TripEvent'],
     '@/stores/trip-store': ['useTripStore'],
-    '@/utils/locale-date-core': ['formatEventTimeLocal'],
+    '@/utils/locale-date-core': ['continuingUntil', 'formatEventTimeLocal'],
   },
   // H-X25 5-B B3b：買い物マップ。外のアプリ（経路案内）と現在地へ出る入口は、`device-services` の `openExternalUrl`・`getCurrentLocation` だけ（今まで通り。利用者が押した時だけ）
   'src/app/proplus/map.tsx': {
