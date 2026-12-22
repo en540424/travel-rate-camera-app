@@ -271,6 +271,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
           )}
           {link.issue !== null && <ThemedText style={pp.error}>{t(link.issue)}</ThemedText>}
           {controls.fieldsEditable && draft.linkNotice != null && <ThemedText style={pp.muted}>{t(draft.linkNotice)}</ThemedText>}
+          {controls.fieldsEditable && draft.linkNotice === 'proplus.mapLink.pasteKept' && draft.linkBurst?.http === true && <ThemedText style={pp.muted}>{t('proplus.mapLink.http')}</ThemedText>}
           {link.app !== null && <ThemedText>{t(link.app === 'google' ? 'proplus.mapLink.found.google' : 'proplus.mapLink.found.apple')}</ThemedText>}
           {link.openUrl !== null && (
             <GhostButton

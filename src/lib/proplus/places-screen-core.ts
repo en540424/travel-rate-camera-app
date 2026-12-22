@@ -205,12 +205,12 @@ type LinkFields = Pick<PlaceDraft, 'linkText' | 'linkPick' | 'linkChecked' | 'li
 /** 貼り付けボタンは、写した物の項目の数だけ続けて呼ぶ。この時間の内の呼び出しは 1 回の押しとして扱う */
 export const PASTE_BURST_MS = 1000;
 
-/** 1 回の押し。`from`：押す前のリンク（無ければ null）。`got`：この押しでリンクの項目があった */
-export type PasteBurst = { at: number; from: string | null; got: boolean };
+/** 1 回の押し。`from`：押す前のリンク（無ければ null）。`got`：この押しでリンクの項目があった。`http`：`http:` の地図のリンクの項目があった */
+export type PasteBurst = { at: number; from: string | null; got: boolean; http: boolean };
 
-export function nextPasteBurst(prev: PasteBurst | null | undefined, at: number, current: string | null, gotLink: boolean): PasteBurst {
+export function nextPasteBurst(prev: PasteBurst | null | undefined, at: number, current: string | null, gotLink: boolean, gotHttp: boolean): PasteBurst {
   const same = prev != null && at >= prev.at && at - prev.at < PASTE_BURST_MS ? prev : null;
-  return { at, from: same ? same.from : current, got: (same?.got ?? false) || gotLink };
+  return { at, from: same ? same.from : current, got: (same?.got ?? false) || gotLink, http: (same?.http ?? false) || gotHttp };
 }
 
 /** 押した後の知らせ。前のリンクが無ければ出さない */
@@ -246,7 +246,7 @@ export function pastedLinkPatch(draft: LinkFields, text: string, at: number, sto
   const patch: LinkFields = takeTyped ? { linkText: '', linkPick: typed[0].url, linkChecked: true }
     : links.length === 0 && current !== null && box === '' ? {}
     : takeLinkPatch(text);
-  const linkBurst = nextPasteBurst(draft.linkBurst, at, current, links.length > 0 || typedReplaced);
+  const linkBurst = nextPasteBurst(draft.linkBurst, at, current, links.length > 0 || typedReplaced, links.length === 0 && hasHttpMapLink(text));
   // 複数のリンクは入力欄に出て案内が付くので、知らせは足さない
   const linkNotice = links.length > 1 || (links.length === 0 && patch.linkText !== undefined && !takeTyped) ? null : pasteNotice(linkBurst, patch.linkPick ?? current);
   return { ...patch, linkBurst, linkNotice };

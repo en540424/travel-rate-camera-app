@@ -60,6 +60,9 @@ export function analyzePasted(text: string): { kind: PastedKind; links: MapLink[
 const HINT_SCAN_MAX = 10_000;
 /** 文の中の URL の塊（空白と全角の区切りまで） */
 const URL_TOKEN = /https?:\/\/[^\s\u3000、。，「」『』【】（）]*/gi;
+/** URL の始まり・塊の終わり（空白・`<>"`・かぎかっこ・区切りの記号の直後の次の URL） */
+const URL_START_AT = /https?:\/\//gi;
+const CHUNK_END = /[\s<>"「」『』]|[,;|)\]\u0080-\uffff](?=https?:\/\/)/i;
 /** 頭に `http` の無い URL の行 */
 const BARE_URL = /www\./i;
 /** 文の前から外す物（区切りと閉じかっこ）・後ろから外す物（区切りと開きかっこ）。店名のかっこ（支店名・【公式】）は壊さない */
@@ -76,6 +79,35 @@ function hintText(segment: string): string | null {
   return BARE_URL.test(body) ? null : nameCandidate(body);
 }
 
+/** `chunk` の頭から、見分けたリンク `url` になる最も短い長さ（これより後ろは URL ではなく文） */
+function linkLength(chunk: string, url: string): number {
+  let low = 1;
+  let high = chunk.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (findMapLinks(chunk.slice(0, mid))[0]?.url === url) high = mid;
+    else low = mid + 1;
+  }
+  return low;
+}
+
+/** 行の中の URL：始まり・終わりと、地図のリンクなら値。見分けたリンクの中の `https://` は数えない */
+function lineUrls(line: string): { start: number; end: number; link: string | null }[] {
+  const out: { start: number; end: number; link: string | null }[] = [];
+  let end = 0;
+  for (const m of line.matchAll(URL_START_AT)) {
+    if (m.index < end) continue;
+    const rest = line.slice(m.index);
+    const stop = rest.search(CHUNK_END);
+    // 区切りの記号の直後で切る時は、その記号も塊に入れる
+    const chunk = stop === -1 ? rest : rest.slice(0, /[\s<>"「」『』]/.test(rest[stop]) ? stop : stop + 1);
+    const link = findMapLinks(chunk)[0]?.url ?? null;
+    end = m.index + (link === null ? chunk.length : linkLength(chunk, link));
+    out.push({ start: m.index, end, link });
+  }
+  return out;
+}
+
 /**
  * リンクごとの手がかり。**迷う時は出さない**。
  * - 手がかりは、そのリンクの前の文だけ。同じ行に複数ある時は、前のリンクの終わりからそのリンクまで
@@ -89,25 +121,24 @@ function linkHints(pasted: string): Map<string, string | null> {
   let firstHint: string | null | undefined;
   let trailing = false;
   for (const line of pasted.slice(0, HINT_SCAN_MAX).split(/\r\n|\r|\n|\u2028|\u2029/)) {
-    const tokens = [...line.matchAll(URL_TOKEN)];
-    if (tokens.length === 0) {
+    const urls = lineUrls(line);
+    if (urls.length === 0) {
       if (BARE_URL.test(line)) pending = null;
       else pending ??= hintText(line);
       trailing ||= hintText(line) !== null;
       continue;
     }
     let from = 0;
-    for (const token of tokens) {
-      const link = findMapLinks(token[0])[0];
-      const segment = line.slice(from, token.index);
-      if (link) {
+    for (const { start, end, link } of urls) {
+      const segment = line.slice(from, start);
+      if (link !== null) {
         const hint = BARE_URL.test(segment) ? null : hintText(segment) ?? (from === 0 ? pending : null);
         if (firstHint === undefined) firstHint = hint;
-        if (!hints.has(link.url)) hints.set(link.url, hint);
+        if (!hints.has(link)) hints.set(link, hint);
         trailing = false;
       }
       pending = null;
-      from = token.index + token[0].length;
+      from = end;
     }
     trailing ||= hintText(line.slice(from)) !== null;
   }
@@ -219,18 +250,25 @@ function takePaste(d: ImportScreenDraft, text: string, context: ImportContext | 
   const before = linkMark(d);
   const current = before ?? linkMark(base);
   const typedReplaced = before !== null && linkMark(base) !== before;
-  const next = links.length === 0 && current !== null ? base : takeText(base, text, context);
-  const burst = nextPasteBurst(base.burst, at, current, links.length > 0 || typedReplaced);
-  const note = pasteNotice(burst, linkMark(next));
-  const attach = note === 'proplus.mapLink.pasteKept' && hasAttachableUrl(text) ? ['proplus.import.toAttachment' as const] : [];
-  return { ...next, burst, notices: note === null ? [] : [note, ...attach] };
+  // 前のリンクを残す時は、欄に残ったリンクの無い文字を消して、確認の欄を戻す
+  const next = links.length === 0 && current !== null ? { ...base, text: '' } : takeText(base, text, context);
+  const burst = nextPasteBurst(base.burst, at, current, links.length > 0 || typedReplaced, links.length === 0 && hasHttpMapLink(text));
+  const now = linkMark(next);
+  // 複数のリンクからまだ選んでいない間は「替えました」を出さない
+  const note = now === 'list' && burst.got ? null : pasteNotice(burst, now);
+  if (note === null) return { ...next, burst, notices: [] };
+  const kept = note === 'proplus.mapLink.pasteKept';
+  const extra: MessageKey[] = [];
+  if (kept && burst.http) extra.push('proplus.mapLink.http');
+  if (kept && hasAttachableUrl(text)) extra.push('proplus.import.toAttachment');
+  return { ...next, burst, notices: [note, ...extra] };
 }
 
 function takeTyped(d: ImportScreenDraft, context: ImportContext | null): ImportScreenDraft {
   const next = takeText(d, d.text, context);
   if (next === d) return d;
   const from = linkMark(d);
-  const replaced = next.text === '' && from !== null && linkMark(next) !== from;
+  const replaced = next.text === '' && from !== null && linkMark(next) !== from && linkMark(next) !== 'list';
   return { ...next, notices: replaced ? ['proplus.mapLink.replaced'] : [] };
 }
 

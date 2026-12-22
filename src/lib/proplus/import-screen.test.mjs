@@ -222,11 +222,18 @@ test('貼り付けボタンが項目ごとに何度も呼ばれても、後の�
 test('2 回目の貼り付け：前のリンクのまま・替えた、を知らせる', () => {
   const first = pasted(G);
   assert.deepEqual(first.notices, []);
-  for (const later of ['駅前の店', 'http://maps.app.goo.gl/x']) assert.deepEqual(paste(first, later, undefined, 1000).notices, [KEPT], later);
+  assert.deepEqual(paste(first, '駅前の店', undefined, 1000).notices, [KEPT]);
+  const http = paste(first, 'http://maps.app.goo.gl/x', undefined, 1000);
+  assert.deepEqual(http.notices, [KEPT, 'proplus.mapLink.http']);
+  assert.deepEqual(paste(http, '店', undefined, 1100).notices, [KEPT, 'proplus.mapLink.http'], '1 回の押しの次の項目でも残る');
   assert.deepEqual(paste(first, 'https://example.com/', undefined, 5000).notices, [KEPT, 'proplus.import.toAttachment']);
   const other = paste(first, A, undefined, 5000);
   assert.deepEqual([other.url, other.notices], [A, [REPLACED]]);
-  assert.deepEqual(paste(first, `${G2}\n${A}`, undefined, 5000).notices, [REPLACED]);
+  const list = paste(first, `${G2}\n${A}`, undefined, 5000);
+  assert.deepEqual([list.url, list.notices], [null, []], 'まだ選んでいない間は「替えた」と言わない');
+  assert.deepEqual(paste(list, '店', undefined, 5100).notices, []);
+  const typedList = S.applyImportPatch(S.applyImportPatch(first, { kind: 'type', text: `${G2}\n${A}` }, true), { kind: 'commit', context: context() }, true);
+  assert.deepEqual(typedList.notices, []);
   assert.deepEqual(paste(first, G, undefined, 5000).notices, []);
   // 1 回の押しの項目は、どちらの順でも「替えた」
   assert.deepEqual(paste(paste(first, '店', undefined, 5000), A, undefined, 5100).notices, [REPLACED]);
@@ -273,6 +280,34 @@ test('手がかり：見出しの付いた「リンクが先」の並びは出�
   assert.deepEqual(S.linkChoices(`行きたい店\n${G}\n寿司A\n${G2}\nそば屋B`).map((c) => c.hint), [null, null]);
   assert.deepEqual(S.linkChoices(`寿司A ${G}\nそば屋B ${G2} よろしく`).map((c) => c.hint), [null, null]);
   assert.equal(S.importNameCandidate(`店名\n${G}\n住所`, G), '店名');
+});
+
+test('欄にリンクの無い文字が残っていても、前のリンクを残す時は欄を空にして確認の欄を戻す', () => {
+  const typed = S.applyImportPatch(S.applyImportPatch(pasted(G), { kind: 'type', text: '駅前' }, true), { kind: 'commit', context: context() }, true);
+  const next = paste(typed, '住所', undefined, 5000);
+  assert.deepEqual([next.text, next.url, next.notices], ['', G, [KEPT]]);
+  assert.equal(S.importActiveForm(next), next.form);
+  assert.equal(paste(pasted('駅前'), '住所', undefined, 5000).text, '住所', '前のリンクが無い時は欄に出す');
+});
+
+test('手がかり：URL の後ろに続く文は「後ろに文がある」・URL の一部は出さない', () => {
+  const hints = (text) => S.linkChoices(text).map((c) => c.hint);
+  assert.deepEqual(hints(`店リスト\n${G}\n寿司A\n${G2}そば屋B`), [null, null]);
+  assert.deepEqual(hints(`店リスト\n${G}\n寿司A\n${G2},そば屋B`), [null, null]);
+  assert.deepEqual(hints(`寿司A ${G},そば屋B ${G2}`), ['寿司A', 'そば屋B']);
+  assert.deepEqual(hints(`寿司A ${G},${G2}`), ['寿司A', null]);
+  assert.deepEqual(hints(`${G}\n寿司A\n${G2}`), [null, null]);
+  assert.deepEqual(hints(`寿司A https://tabelog.example/1 そば屋B ${G}`), ['そば屋B']);
+  const long = 'https://www.google.com/maps/place/寿司（駅前）/@35.6,139.7';
+  assert.deepEqual(hints(`寿司A ${long} そば屋B ${G2}`), ['寿司A', 'そば屋B']);
+  assert.equal(S.linkChoices(`寿司A ${long} そば屋B ${G2}`).length, 2);
+});
+
+test('場所の選び：旅行 1 に固定しない', () => {
+  const places = [place('p7', { mapUrl: G, tripId: 7 })];
+  const form = pasted(G, { places: [] }).form;
+  assert.equal(S.importPlaceView(form, places, 7).existing, places[0]);
+  assert.equal(S.importPlaceView({ ...form, placeChoice: { kind: 'existing', placeId: 'p7' } }, places, 7).issue, null);
 });
 
 test('手がかりは先頭 10,000 字だけを見る', () => {

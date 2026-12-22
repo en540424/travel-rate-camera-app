@@ -136,6 +136,10 @@ test('場所の編集：後から貼ったリンクの無い文は、今のリ�
   assert.equal(press(press({ linkPick: G }, APPLE, 100), '店', 200).linkNotice, REPLACED);
   assert.equal(press(press({}, G, 100), '店', 200).linkNotice, null);
   assert.equal(press(press({}, G, 100), '店', 1100).linkNotice, KEPT, '1 秒たてば別の押し');
+  assert.equal(press(press({}, G, 5000), '店', 100).linkNotice, KEPT, '時刻が戻ったら別の押し');
+  const http = press(press({ linkPick: G }, 'http://maps.app.goo.gl/x', 100), '店', 200);
+  assert.deepEqual([http.linkNotice, http.linkBurst.http], [KEPT, true]);
+  assert.equal(press(http, '店', 5000).linkBurst.http, false);
   // 欄に打ったままのリンクは取り込む
   const typed = press({ linkText: APPLE }, '店', 0);
   assert.deepEqual([typed.linkPick, typed.linkText, typed.linkNotice], [APPLE, '', KEPT]);
@@ -218,6 +222,7 @@ test('画面の結線：クリップボードを読む関数は使わない・ho
   assert.ok(edit.includes('onPaste={(text) => { const at = receivedAt(); setDraft('));
   assert.ok(edit.includes('{controls.fieldsEditable && draft.linkNotice != null && <ThemedText style={pp.muted}>{t(draft.linkNotice)}</ThemedText>}'));
   assert.ok(edit.includes('set({ linkText: v, linkChecked: false, linkNotice: null })'));
+  assert.ok(edit.includes("{controls.fieldsEditable && draft.linkNotice === 'proplus.mapLink.pasteKept' && draft.linkBurst?.http === true && <ThemedText style={pp.muted}>{t('proplus.mapLink.http')}</ThemedText>}"));
 });
 
 // ─── 部品と画面を偽の部品で実行する ──────────────────────────────────────────────
