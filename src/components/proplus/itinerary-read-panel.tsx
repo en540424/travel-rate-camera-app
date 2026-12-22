@@ -3,7 +3,7 @@
  * 何を出すかは `useItineraryImport`（判断は core）が決め、ここは描くだけ。保存の部品を持たない。
  */
 import { router } from 'expo-router';
-import { Alert, Keyboard } from 'react-native';
+import { Alert, Keyboard, View } from 'react-native';
 
 import { Chip, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -17,7 +17,7 @@ import { itineraryNoticeView, type ItineraryMessage } from '@/lib/proplus/itiner
 
 export function ItineraryReadPanel({ itinerary, tripId }: { itinerary: ItineraryImport; tripId: number | null }) {
   const t = useT();
-  const { screen, readView, reading, quota, quotaFailure } = itinerary;
+  const { screen, readView, reading, quota, quotaFailure, checking, entranceNotice, tripState } = itinerary;
 
   function agree() {
     void itinerary.agree().then((saved) => {
@@ -29,7 +29,10 @@ export function ItineraryReadPanel({ itinerary, tripId }: { itinerary: Itinerary
     const view = itineraryNoticeView(message, quota);
     return (
       <>
-        <Notice tone="danger">{t(view.key, view.params)}</Notice>
+        {/* 結果と失敗は読み上げでも知らせる */}
+        <View accessibilityLiveRegion="polite">
+          <Notice tone="danger">{t(view.key, view.params)}</Notice>
+        </View>
         {view.retry && <SecondaryButton title={t('aiTranslate.recovery.retry')} onPress={onRetry} />}
         {view.restore && <GhostButton title={t('plan.restore')} tone="primary" onPress={() => router.push('/purchase-restore')} />}
         {view.restore && <GhostButton title={t('nav.proplus.plans')} tone="primary" onPress={() => router.push('/proplus/plans')} />}
@@ -48,7 +51,7 @@ export function ItineraryReadPanel({ itinerary, tripId }: { itinerary: Itinerary
   return (
     <>
       {readView.linksOnly && (
-        <Chip label={t('proplus.itinerary.linksOnly')} onPress={itinerary.linksOnly} />
+        <Chip label={t('proplus.itinerary.linksOnly')} onPress={() => itinerary.linksOnly(Date.now())} />
       )}
       {readView.show && !screen.consentOpen && (
         <>
@@ -69,9 +72,17 @@ export function ItineraryReadPanel({ itinerary, tripId }: { itinerary: Itinerary
           <GhostButton title={t('common.cancel')} tone="primary" onPress={itinerary.closeConsent} />
         </SectionCard>
       )}
-      {reading && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('proplus.itinerary.reading')}</ThemedText>}
+      {(checking || tripState === 'loading') && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('proplus.itinerary.checking')}</ThemedText>}
+      {reading && !checking && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('proplus.itinerary.reading')}</ThemedText>}
+      {tripState === 'failed' && (
+        <>
+          <Notice tone="danger">{t('proplus.itinerary.tripFailed')}</Notice>
+          <SecondaryButton title={t('aiTranslate.recovery.retry')} onPress={itinerary.retryTripRead} />
+        </>
+      )}
       {quotaFailure !== null && notice(quotaFailure, itinerary.retryQuota)}
-      {!reading && screen.message !== null && notice(screen.message, () => { void itinerary.read(); })}
+      {entranceNotice !== null && notice(entranceNotice, itinerary.retryQuota)}
+      {!reading && entranceNotice === null && screen.message !== null && notice(screen.message, () => { void itinerary.read(); })}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 /**
  * PP-09-A：取り込みの画面を、本物の hook と模擬の中継で実行する（通信しない）。保存の部品へ直接つながらないことの静的な確かめ。
  * 公開フラグが偽の Build で「貼り付けて追加」が変わらないことは `import-screen.test.mjs` が本物の hook で固定する。
@@ -32,7 +33,7 @@ const names = (...n) => Object.fromEntries(n.map((x) => [x, x]));
 function screen(o = {}) {
   const runs = [];
   const sent = [];
-  const counts = { quota: 0, consentRead: 0 };
+  const counts = { quota: 0, consentRead: 0, gateway: 0 };
   const mock = real.Mock.createMockGateway(o.mock ?? {});
   const gateway = {
     async getQuota() { counts.quota += 1; return o.quota ? o.quota() : mock.getQuota(); },
@@ -68,7 +69,7 @@ function screen(o = {}) {
     '@/hooks/use-itinerary-import': loadExports(HOOK, {
       ...map,
       '@/config/feature-flags': flags,
-      '@/lib/ai/ai-gateway-client': { getAiGateway: () => gateway },
+      '@/lib/ai/ai-gateway-client': { getAiGateway: () => { counts.gateway += 1; return gateway; } },
       '@/lib/ai/ai-itinerary-consent': {
         hasAiItineraryConsent: async () => { counts.consentRead += 1; return consented; },
         saveAiItineraryConsent: async () => { if (o.saveFails) return false; consented = true; return true; },
@@ -87,7 +88,7 @@ function screen(o = {}) {
     review: () => findAll(m.render(), 'ItineraryReview')[0]?.props,
     input: () => findAll(m.render(), 'FormInput')[0],
     paste: (text) => findAll(m.render(), 'MapLinkPasteButton')[0].props.onPaste(text),
-    async settle() { m.render(); await tick(); m.render(); },
+    async settle() { for (let i = 0; i < 3; i += 1) { m.render(); await tick(); } m.render(); },
     async read() { await v.panel().read(); await v.settle(); },
   };
   return v;
@@ -215,21 +216,124 @@ test('通信の失敗：文は残り、同じ本文の再送は同じキー。�
   assert.equal(s.review().view.count, 2);
 });
 
-test('中継が旅程を扱わない：読み取りを出さず、貼った文は「貼り付けて追加」へ返す', async () => {
-  const s = await ready({ quota: () => ({ ok: true, quota: { textRemaining: 5 }, services: { text: true, voice: true } }) });
-  assert.equal(s.panel().readView.show, false);
-  assert.equal(s.panel().screen.held, null);
+test('同意の前は通信を 1 つもしない（翻訳の画面の決定 S4）：入口は出て、使う回数だけを出す', async () => {
+  const s = await ready({ consented: false });
+  assert.deepEqual([s.counts.gateway, s.counts.quota, s.sent.length], [0, 0, 0]);
+  assert.deepEqual([s.panel().readView.show, s.panel().readView.enabled, s.panel().readView.remaining, s.panel().readView.units], [true, true, null, 2]);
+  s.input().props.onChangeText(`${TEXT}\n12/11 09:00 朝`);
+  await s.settle();
+  await s.read();
+  assert.equal(s.panel().screen.consentOpen, true);
+  s.panel().closeConsent();
+  await s.settle();
+  assert.deepEqual([s.counts.gateway, s.counts.quota, s.sent.length], [0, 0, 0]);
 });
 
-test('残量の照会に失敗：知らせて、押し直すまで繰り返さない', async () => {
-  const s = await ready({ quota: () => ({ ok: false, code: 'offline' }) });
-  await s.settle();
-  await s.settle();
+test('同意の後の照会は 1 回（打つたびに呼ばない）', async () => {
+  const s = await ready();
+  for (const more of ['a', 'ab', 'abc']) { s.input().props.onChangeText(`${TEXT}\n${more}`); await s.settle(); }
   assert.equal(s.counts.quota, 1);
-  assert.equal(s.panel().quotaFailure.notice, 'offline');
-  s.panel().retryQuota();
+});
+
+test('照会の途中は「確認しています」', async () => {
+  let finish;
+  const s = await ready({ quota: () => new Promise((r) => { finish = r; }) });
+  assert.equal(s.panel().checking, true);
+  finish({ ok: true, quota: { textRemaining: 5 }, services: { itinerary: true }, region: { itinerary: 'available' } });
   await s.settle();
+  assert.equal(s.panel().checking, false);
+});
+
+test('中継が旅程を扱わない：同意の後に分かる。知らせて、貼った文は残し、送らない', async () => {
+  const quota = () => ({ ok: true, quota: { textRemaining: 5 }, services: { text: true, voice: true } });
+  const s = await ready({ consented: false, quota });
+  await s.read();
+  assert.equal(await s.panel().agree(), true);
+  await s.settle();
+  assert.equal(s.sent.length, 0);
+  assert.equal(s.panel().entranceNotice.notice, 'unavailable');
+  assert.equal(s.panel().readView.show, false);
+  assert.equal(s.input().props.value, TEXT);
+});
+
+test('同意の後に、地域の外・残り不足が分かる：§5-8 の文で知らせ、送らず、文は残す', async () => {
+  for (const [over, notice] of [[{ region: { itinerary: 'unavailable' } }, 'region'], [{ quota: { textRemaining: 1 } }, 'quota_short']]) {
+    const s = await ready({ consented: false, quota: () => ({ ok: true, quota: { textRemaining: 5 }, services: { itinerary: true }, region: { itinerary: 'available' }, ...over }) });
+    await s.read();
+    await s.panel().agree();
+    await s.settle();
+    assert.equal(s.sent.length, 0, notice);
+    assert.equal(s.panel().screen.message.notice, notice);
+    assert.equal(s.input().props.value, TEXT);
+  }
+});
+
+test('同意の確認の途中に画面を離れたら送らない', async () => {
+  const s = await ready({ consented: false });
+  await s.read();
+  const running = s.panel().agree();
+  s.m.unmount();
+  await running;
+  await tick();
+  assert.deepEqual([s.sent.length, s.counts.quota], [0, 0]);
+  const late = await ready();
+  const p = late.panel().read();
+  late.m.unmount();
+  await p;
+  assert.equal(late.sent.length, 0);
+});
+
+test('結果を失った時も残りを取り直す', async () => {
+  const s = await ready({ extract: () => ({ ok: false, code: 'already_processed', counted: true }) });
+  await s.read();
+  await s.settle();
+  assert.equal(s.panel().screen.message.notice, 'result_lost');
   assert.equal(s.counts.quota, 2);
+});
+
+test('途中で使用中の旅行が替わり、旅行の行を読めない：理由ともう一度。行は開いた旅行を読み直す', async () => {
+  const s = await ready();
+  s.state.activeTrip = { id: 2, name: '次', started_at: null, ended_at: null };
+  s.state.openedRows = { 1: 'failed' };
+  await s.settle();
+  assert.equal(s.panel().tripState, 'failed');
+  assert.equal(s.panel().readView.enabled, false);
+  s.state.openedRows = { 1: 'loading' };
+  assert.equal(s.panel().tripState, 'loading');
+  // もう一度：読む経路を 1 度外す（その描画では行を読まない）→ 戻して読み直す
+  const reads = [];
+  s.state.openedRows = new Proxy({ 1: 'failed' }, { get: (rows, id) => { reads.push(id); return rows[id]; } });
+  s.tree();
+  assert.ok(reads.includes('1'));
+  s.panel().retryTripRead();
+  reads.length = 0;
+  s.tree();
+  assert.deepEqual(reads, []);
+  await new Promise((r) => setTimeout(r, 5));
+  s.state.openedRows = { 1: { id: 1, name: '旅', ended: false, started_at: '2026-12-08T00:00:00', ended_at: '2026-12-31T00:00:00' } };
+  await s.settle();
+  assert.deepEqual([s.panel().tripState, s.panel().readView.enabled], [null, true]);
+});
+
+test('リンクを取り込んだ後に店名だけが届いても、確認の欄は消えない（入口が開いた Build）', async () => {
+  const s = screen();
+  s.tree();
+  s.paste('https://maps.app.goo.gl/AbC123');
+  s.paste('寿司A');
+  await s.settle();
+  assert.equal(s.panel().screen.held, null);
+  assert.ok(findAll(s.tree(), 'FormInput').some((n) => n.props.label === t('proplus.place.name.label')));
+});
+
+test('読み取りの途中に戻る時は、回数を失い得る事を言う', async () => {
+  let finish;
+  const s = await ready({ extract: (req, key, mock) => new Promise((r) => { finish = () => r(mock.extractItinerary(req, key)); }) });
+  const running = s.panel().read();
+  await tick();
+  s.tree();
+  assert.equal(s.state.guard.keys.body, 'proplus.itinerary.leaveReading');
+  finish();
+  await running;
 });
 
 test('公開の門が閉じた Build：旅程の文を貼っても、照会も同意の読み取りもしない', async () => {
@@ -309,13 +413,17 @@ test('読み取りの欄の部品：使う枠・残り・同意の文・知ら�
   const { ItineraryReadPanel } = part('itinerary-read-panel.tsx');
   const draw = () => ItineraryReadPanel({ itinerary: s.panel(), tripId: 1 });
   assert.ok(titles(draw()).includes(t('proplus.itinerary.read')));
-  assert.ok(findAll(draw(), 'ThemedText').map(textOf).includes(t('proplus.itinerary.cost', { units: 2, count: 100 })));
+  assert.ok(findAll(draw(), 'ThemedText').map(textOf).includes(t('proplus.itinerary.costUnknown', { units: 2 })), '同意の前は残りを出さない');
+  assert.ok(findAll(draw(), 'ThemedText').map(textOf).includes(t('proplus.itinerary.sendNote')));
+  const agreed = await ready();
+  assert.ok(findAll(ItineraryReadPanel({ itinerary: agreed.panel(), tripId: 1 }), 'ThemedText').map(textOf).includes(t('proplus.itinerary.cost', { units: 2, count: 100 })));
   await s.read();
   assert.ok(titles(draw()).includes(t('proplus.itinerary.consent.agree')));
   assert.ok(findAll(draw(), 'ThemedText').map(textOf).includes(t('proplus.itinerary.consent.body', { app: t('app.name') })));
   const e = await ready({ extract: () => ({ ok: false, code: 'not_entitled' }) });
   await e.read();
   const tree = ItineraryReadPanel({ itinerary: e.panel(), tripId: 1 });
+  assert.ok(findAll(tree, 'View').some((v) => v.props.accessibilityLiveRegion === 'polite' && findAll(v, 'Notice').length === 1), '読み上げで知らせる');
   assert.deepEqual(findAll(tree, 'Notice').map(textOf), [t('proplus.itinerary.error.proPlus')]);
   assert.ok(titles(tree).includes(t('plan.restore')));
   assert.ok(titles(tree).includes(t('proplus.schedule.add')));
@@ -435,4 +543,91 @@ test('1 行の部品：形の合わない時刻を反映しても、落ちずに
     assert.equal(/NaN|undefined|Invalid/.test(all), false, `${time} ${endTime} ${all}`);
     for (const v of [time, endTime]) if (v !== '') assert.ok(all.includes(v), `${v}: ${all}`);
   }
+});
+
+test('確認の画面の部品：打っただけの時刻帯は追加を押せる・止めた理由を出す・閲覧のみは時刻帯のボタンを押せない', async () => {
+  const s = await ready();
+  await s.read();
+  const ItineraryReview = reviewPart();
+  const draw = () => ItineraryReview(s.review());
+  const add = () => findAll(draw(), 'PrimaryButton')[0].props;
+  const change = (f) => s.review().itinerary.change(f);
+  change((x, c) => real.Screen.openItineraryZone(x, c));
+  change((x) => real.Screen.typeItineraryZone(x, 'Europe/Paris'));
+  assert.equal(add().disabled, false);
+  s.review().onAdd();
+  assert.equal(s.runs.length, 0);
+  assert.ok(findAll(draw(), 'Notice').map(textOf).includes(t('proplus.itinerary.held.applied')));
+  change((x, c) => real.Screen.pressItinerarySelect(x, s.review().view.groups[0].rows[0].key, c));
+  assert.equal(findAll(draw(), 'Notice').map(textOf).includes(t('proplus.itinerary.held.applied')), false);
+  change((x, c) => real.Screen.openItineraryZone(x, c));
+  s.state.access = 'read_only';
+  const zoneButtons = findAll(draw(), 'SecondaryButton').filter((b) => [t('proplus.itinerary.tz.apply'), t('proplus.event.tz.device', { tz: 'Asia/Tokyo' })].includes(b.props.title));
+  assert.equal(zoneButtons.length, 2);
+  for (const b of zoneButtons) assert.equal(b.props.disabled, true);
+});
+
+test('1 行の部品：印・誤り・相手・直したが選んでいない事を出す', async () => {
+  const s = await ready();
+  await s.read();
+  const { ItineraryRowView } = part('itinerary-row.tsx');
+  const row = { ...s.review().view.groups[0].rows[0], marks: ['duplicate'], errors: ['誤りの文'], warnings: ['警告の文'], partners: [{ title: '相手', start: '2026-12-10 10:00' }], editedUnselected: true, linkConflict: true };
+  const tree = ItineraryRowView({ row, buffer: null, places: null, tripId: 1, deviceTz: 'Asia/Tokyo', previousTz: undefined, editable: true, keyboardBarId: 'k', onToggle() {}, onSelect() {}, change() {} });
+  const texts = findAll(tree, 'ThemedText').map(textOf);
+  for (const v of [`⚠ ${t('proplus.itinerary.flag.duplicate')}`, '誤りの文', '⚠ 警告の文', t('proplus.itinerary.partner', { title: '相手', start: '2026-12-10 10:00' }), t('proplus.itinerary.editedUnselected'), t('proplus.itinerary.linkConflict')]) assert.ok(texts.includes(v), v);
+});
+
+test('確認の画面の部品：下書きが 1 件も無く続きも無い時は、文を欄へ戻す道を出す', async () => {
+  const s = await ready();
+  await s.read();
+  const ItineraryReview = reviewPart();
+  const titlesOf = (p) => findAll(ItineraryReview(p), 'SecondaryButton').map((b) => b.props.title);
+  assert.equal(titlesOf(s.review()).includes(t('proplus.itinerary.restart')), false);
+  const bad = await ready({ extract: (req, key, mock) => mock.extractItinerary(req, key).then((r) => ({ ...r, body: { ...r.body, items: r.body.items.map((i) => ({ ...i, from: 99, to: 99, title: '' })) } })) });
+  await bad.read();
+  await bad.settle();
+  assert.equal(bad.review().view.count, 0);
+  assert.ok(titlesOf(bad.review()).includes(t('proplus.itinerary.restart')));
+});
+
+test('1 行の部品：元の文の行は読める濃さの色', () => {
+  const src = readFileSync(new URL('../../components/proplus/itinerary-row.tsx', import.meta.url), 'utf8');
+  assert.match(src, /source: \{ fontSize: 12, color: color\.body \}/);
+});
+
+test('止めた「追加」は、行ごとに何が変わったかを描く：選んでいない・同じ予定・期間の外', async () => {
+  const s = await ready();
+  await s.read();
+  const ItineraryReview = reviewPart();
+  const draw = () => ItineraryReview(s.review());
+  const texts = () => findAll(draw(), 'ThemedText').map(textOf);
+  const change = (f) => s.review().itinerary.change(f);
+  change((x, c) => real.Screen.pressItineraryZoneOk(x, c));
+  const row = () => s.review().view.groups.flatMap((g) => g.rows)[0];
+  const first = row();
+  const hold = { applied: true, keys: [first.key], left: true };
+  const shown = (over) => {
+    const p = s.review();
+    const patched = { ...first, ...over };
+    return findAll(ItineraryReview({ ...p, itinerary: { ...p.itinerary, screen: { ...p.itinerary.screen, hold } }, view: { ...p.view, groups: [{ ...p.view.groups[0], rows: [patched] }] } }), 'ThemedText').map(textOf);
+  };
+  const base = texts();
+  const unselected = t('proplus.itinerary.held.unselected', { title: first.title });
+  assert.ok(shown({ selected: false }).includes(unselected) && !base.includes(unselected));
+  assert.ok(shown({ marks: ['duplicate'] }).includes([first.title, t('proplus.itinerary.flag.duplicate')].join('・')));
+  // 期間の外：実際に直して「追加」
+  change((x, c) => real.Screen.toggleItineraryRow(x, first.key, c));
+  change((x) => real.Screen.typeItineraryEdit(x, { date: '2027-02-01' }));
+  s.review().onAdd();
+  assert.equal(s.runs.length, 0);
+  const warned = s.review().view.groups.flatMap((g) => g.rows).find((r) => r.key === first.key);
+  assert.ok(warned.warnings.length > 0);
+  assert.ok(texts().includes([warned.title, warned.warnings[0]].join('・')));
+  assert.ok(findAll(draw(), 'Notice').map(textOf).includes(t('proplus.itinerary.held.applied')));
+});
+
+test('貼り付けた時刻は押した時に決める（状態の更新の中で読まない）', () => {
+  const src = readFileSync(new URL('../../app/proplus/import.tsx', import.meta.url), 'utf8');
+  assert.ok(src.includes("itinerary.input({ kind: 'paste', text, at: Date.now() })"));
+  assert.equal(/setDraft\([^\n]*Date\.now\(\)/.test(src), false);
 });

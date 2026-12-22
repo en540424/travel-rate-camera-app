@@ -66,8 +66,6 @@ export type ItineraryEditBuffer = {
 export type ItineraryScreen = {
   /** 読み取りの対象として画面の入力欄に持っている文。null＝入力欄は「貼り付けて追加」の物 */
   held: string | null;
-  /** `held` が貼り付けボタンから来た（使えないと分かって返す時に、貼り付けとして返す） */
-  heldByPaste: boolean;
   review: ItineraryReview | null;
   message: ItineraryMessage | null;
   consentOpen: boolean;
@@ -86,29 +84,54 @@ export type ItineraryScreen = {
   /** 「この旅程の時刻帯」を直している欄の文字。null＝閉じている */
   zoneInput: string | null;
   zoneInvalid: boolean;
+  /** 直前の「追加」を保存せずに止めた理由（次の操作で消える） */
+  hold: ItineraryHold | null;
+  /** 続きが残っている事を 1 度伝えた（続きの読み取りで戻す） */
+  leftAck: boolean;
 };
 
+/** `applied`＝打っただけの直しを反映した。`keys`＝直した行と、選びが変わった行。`left`＝続きが残っている */
+export type ItineraryHold = { applied: boolean; keys: readonly string[]; left: boolean };
+
 export const ITINERARY_SCREEN_EMPTY: ItineraryScreen = Object.freeze({
-  held: null, heldByPaste: false, review: null, message: null, consentOpen: false, texts: {}, textCount: 0, continuation: { kind: 'none' } as const,
-  remainder: [], skipped: [], processed: [], editing: null, zoneInput: null, zoneInvalid: false,
+  held: null, review: null, message: null, consentOpen: false, texts: {}, textCount: 0, continuation: { kind: 'none' } as const,
+  remainder: [], skipped: [], processed: [], editing: null, zoneInput: null, zoneInvalid: false, hold: null, leftAck: false,
 });
 
 // ─── 入力欄の文の行き先 ───────────────────────────────────────────────────────
 
-export type ItineraryInput = { kind: 'type' | 'paste'; text: string };
+/** `at`＝貼り付けボタンを押した時刻（1 回の押しが分かれて届くのをまとめるのに使う） */
+export type ItineraryInput = { kind: 'type'; text: string } | { kind: 'paste'; text: string; at: number };
 
 /** 「貼り付けて追加」の下書きへ渡す操作。null＝渡さない */
-export type ItineraryForward = { kind: 'type'; text: string } | { kind: 'paste'; text: string } | null;
+export type ItineraryForward = ItineraryInput | null;
+
+/** 「貼り付けて追加」が地図のリンクを取り込み済みか */
+export function itineraryHasTakenLink(draft: { url: string | null; pasted: string }): boolean {
+  return draft.url !== null || findMapLinks(draft.pasted).length > 0;
+}
+
+/** 店名・住所のような短くて日時の無い文 */
+function isShortUndated(text: string): boolean {
+  const lines = text.trim().split(/\r\n|\r|\n|\u2028|\u2029/).filter((l) => l.trim() !== '');
+  if (lines.length > SHORT_LINK_TEXT.maxLines || [...text.trim()].length > SHORT_LINK_TEXT.maxChars) return false;
+  return lines.every((l) => {
+    const read = readLine(l);
+    return read.times.length === 0 && read.dates.length === 0 && read.nth.length === 0 && !read.unknown;
+  });
+}
 
 /**
  * 打った文・貼った文をどちらが持つか。`active`＝読み取りの入口を出し得る（偽なら、全部そのまま「貼り付けて追加」へ渡す）。
+ * `linkTaken`＝「貼り付けて追加」がリンクを取り込み済み：短くて日時の無い文は、確認の欄の店名なのでそちらへ渡す。
  * 貼り付けボタンは 1 回の押しで項目が何回かに分かれて届くので、持っている文の中のリンクだけの項目で、持っている文を捨てない
  */
-export function routeItineraryInput(screen: ItineraryScreen, input: ItineraryInput, active: boolean): { screen: ItineraryScreen; forward: ItineraryForward } {
+export function routeItineraryInput(screen: ItineraryScreen, input: ItineraryInput, active: boolean, linkTaken: boolean): { screen: ItineraryScreen; forward: ItineraryForward } {
   const { kind, text } = input;
-  if (active && isItineraryText(text)) {
+  const forLink = linkTaken && screen.held === null && screen.review === null && isShortUndated(text);
+  if (active && !forLink && isItineraryText(text)) {
     // 「貼り付けて追加」の欄には残さない（同じ欄に 2 つの持ち主を作らない）
-    return { screen: { ...screen, held: text, heldByPaste: kind === 'paste', message: null }, forward: { kind: 'type', text: '' } };
+    return { screen: { ...screen, held: text, message: null }, forward: { kind: 'type', text: '' } };
   }
   if (kind === 'paste' && screen.held !== null) {
     const links = findMapLinks(text);
@@ -116,16 +139,15 @@ export function routeItineraryInput(screen: ItineraryScreen, input: ItineraryInp
     if (links.length > 0 && links.every((l) => mine.has(l.url))) return { screen, forward: null };
   }
   // 確認の画面では、入力欄は続きの文だけ（「貼り付けて追加」へは渡さない）
-  if (screen.review !== null) return { screen: { ...screen, held: text, heldByPaste: kind === 'paste', message: null }, forward: null };
-  if (screen.held === null && screen.message === null) return { screen, forward: { kind, text } };
-  return { screen: { ...screen, held: null, heldByPaste: false, message: null, consentOpen: false }, forward: { kind, text } };
+  if (screen.review !== null) return { screen: { ...screen, held: text, message: null }, forward: null };
+  if (screen.held === null && screen.message === null) return { screen, forward: input };
+  return { screen: { ...screen, held: null, message: null, consentOpen: false }, forward: input };
 }
 
-/** 持っている文を「貼り付けて追加」へ返す（「リンクだけ登録する」・読み取りを使えないと分かった時） */
-export function releaseItineraryText(screen: ItineraryScreen, as: 'link' | 'unavailable'): { screen: ItineraryScreen; forward: ItineraryForward } {
+/** 持っている文を「貼り付けて追加」へ返す（「リンクだけ登録する」） */
+export function releaseItineraryText(screen: ItineraryScreen, at: number): { screen: ItineraryScreen; forward: ItineraryForward } {
   if (screen.held === null || screen.review !== null) return { screen, forward: null };
-  const kind = as === 'link' || screen.heldByPaste ? 'paste' : 'type';
-  return { screen: { ...screen, held: null, heldByPaste: false, message: null, consentOpen: false }, forward: { kind, text: screen.held } };
+  return { screen: { ...screen, held: null, message: null, consentOpen: false }, forward: { kind: 'paste', text: screen.held, at } };
 }
 
 /**
@@ -246,7 +268,8 @@ export function receiveItineraryAnswer(screen: ItineraryScreen, got: ItineraryRe
   return {
     ...screen,
     held: screen.held === sentText ? null : screen.held,
-    heldByPaste: false,
+    hold: null,
+    leftAck: false,
     review,
     message: null,
     consentOpen: false,
@@ -262,7 +285,7 @@ export function receiveItineraryAnswer(screen: ItineraryScreen, got: ItineraryRe
 /** 続きの文を入力欄へ入れる（送るのは、利用者が「読み取る」を押した時だけ） */
 export function loadItineraryContinuation(screen: ItineraryScreen): ItineraryScreen {
   if (screen.continuation.kind !== 'continue') return screen;
-  return { ...screen, held: screen.continuation.text, heldByPaste: false, message: null };
+  return { ...screen, held: screen.continuation.text, message: null };
 }
 
 /** 「続きの文を入力欄に入れる」を出すか。欄の文を全部消した後も、もう一度入れられる */
@@ -406,7 +429,9 @@ function patchOf(d: ItineraryDraft, buffer: ItineraryEditBuffer): ItineraryPatch
  * 直している行を下書きへ反映して閉じる。「同じ予定」の計算はここ（確定の時）でだけ走る（1 文字ごとに呼ばない）。
  * 何も変えていなければ下書きはそのまま
  */
-export function commitItineraryEdit(screen: ItineraryScreen, ctx: ItineraryContext): ItineraryScreen {
+export function commitItineraryEdit(from: ItineraryScreen, ctx: ItineraryContext): ItineraryScreen {
+  // どの操作もここを通る：直前に「追加」を止めた理由は消す
+  const screen = from.hold === null ? from : { ...from, hold: null };
   const { editing, review } = screen;
   if (editing === null || review === null) return screen;
   const draft = review.drafts.find((d) => d.key === editing.key);
@@ -441,10 +466,10 @@ export function updateItineraryEdit(screen: ItineraryScreen, update: (buffer: It
 }
 
 export function pressItinerarySelect(screen: ItineraryScreen, key: string, ctx: ItineraryContext): ItineraryScreen {
+  // 押した時に見えていた向きに従う（反映で選びが外れた行を、もう一度選ばない）
+  const wanted = !(screen.review?.drafts.find((d) => d.key === key)?.selected ?? false);
   const next = commitItineraryEdit(screen, ctx);
-  const draft = next.review?.drafts.find((d) => d.key === key);
-  if (next.review === null || draft === undefined) return next;
-  return { ...next, review: selectItineraryDraft(next.review, key, !draft.selected) };
+  return next.review === null ? next : { ...next, review: selectItineraryDraft(next.review, key, wanted) };
 }
 
 // ─── 時刻帯 ───────────────────────────────────────────────────────────────────
@@ -467,7 +492,14 @@ export function applyItineraryZone(screen: ItineraryScreen, tz: string, ctx: Iti
   return { ...next, review: setItineraryZone(next.review, name, ctx), zoneInput: null, zoneInvalid: false };
 }
 
+/** 時刻帯の欄に打っただけで、まだ反映していない値がある */
+export function itineraryZonePending(screen: Pick<ItineraryScreen, 'zoneInput' | 'review'>): boolean {
+  return screen.review !== null && screen.zoneInput !== null && screen.zoneInput.trim() !== screen.review.zone;
+}
+
 export function pressItineraryZoneOk(screen: ItineraryScreen, ctx: ItineraryContext): ItineraryScreen {
+  // 打っただけの値がある時は、反映するだけ（今の時刻帯で合っているとは扱わない）
+  if (itineraryZonePending(screen)) return applyItineraryZone(screen, screen.zoneInput ?? '', ctx);
   const next = commitItineraryEdit(screen, ctx);
   return next.review === null ? next : { ...next, review: confirmItineraryZone(next.review) };
 }
@@ -475,14 +507,31 @@ export function pressItineraryZoneOk(screen: ItineraryScreen, ctx: ItineraryCont
 // ─── 追加 ─────────────────────────────────────────────────────────────────────
 
 /**
- * 「追加」を押した。直している行を先に反映し、場所の今の状態に合わせてから、押せるかを決める。
- * `drafts` が null なら保存しない（理由は画面に出ている）
+ * 「追加」を押した。打っただけの直し（行・時刻帯）がある時は反映だけにして、何が変わったかを見せる（もう一度で保存）。
+ * 続きが残っている時も 1 度伝えてから。`drafts` が null なら保存しない（理由は画面に出る）
  */
 export function pressItineraryAdd(screen: ItineraryScreen, ctx: ItineraryContext): { screen: ItineraryScreen; drafts: readonly ItineraryDraft[] | null } {
-  const next = commitItineraryEdit(screen, ctx);
+  const before = screen.review;
+  if (before === null) return { screen, drafts: null };
+  const edited = screen.editing === null ? undefined : before.drafts.find((d) => d.key === screen.editing?.key);
+  const pendingEdit = edited !== undefined && screen.editing !== null && Object.keys(patchOf(edited, screen.editing)).length > 0;
+  const pendingZone = itineraryZonePending(screen);
+  let next = commitItineraryEdit(screen, ctx);
+  if (pendingZone) {
+    next = applyItineraryZone(next, screen.zoneInput ?? '', ctx);
+    if (next.zoneInvalid) return { screen: next, drafts: null };
+  } else if (next.zoneInput !== null) next = { ...next, zoneInput: null, zoneInvalid: false };
   if (next.review === null) return { screen: next, drafts: null };
   const review = syncItineraryPlaces(next.review, ctx.places, ctx.tripId);
+  const applied = pendingEdit || pendingZone;
   const state = itineraryAddState(review, ctx);
+  const left = state.canAdd && next.continuation.kind !== 'none' && !next.leftAck;
+  if (applied || left) {
+    const keys = review.drafts
+      .filter((d) => (pendingEdit && d.key === edited?.key) || d.selected !== before.drafts.find((o) => o.key === d.key)?.selected)
+      .map((d) => d.key);
+    return { screen: { ...next, review, hold: { applied, keys, left }, leftAck: next.leftAck || left }, drafts: null };
+  }
   return { screen: { ...next, review }, drafts: state.canAdd ? review.drafts : null };
 }
 
@@ -490,8 +539,8 @@ export function pressItineraryAdd(screen: ItineraryScreen, ctx: ItineraryContext
  * 直している行がある間は、今の下書きが通らなくても押せる（押すと反映してから確かめる）。
  * 読み取りの途中は押せない（保存できると画面を離れ、2 回分を使った答えを捨てる）
  */
-export function itineraryAddEnabled(a: { writable: boolean; busy: boolean; reading: boolean; canAdd: boolean; editing: boolean }): boolean {
-  return a.writable && !a.busy && !a.reading && (a.editing || a.canAdd);
+export function itineraryAddEnabled(a: { writable: boolean; busy: boolean; reading: boolean; canAdd: boolean; pending: boolean }): boolean {
+  return a.writable && !a.busy && !a.reading && (a.pending || a.canAdd);
 }
 
 export function itineraryHasWork(screen: ItineraryScreen): boolean {
@@ -677,11 +726,20 @@ export function itineraryNoticeView(message: ItineraryMessage, quota: { remainin
 
 // ─── 戻る時の確認 ─────────────────────────────────────────────────────────────
 
+/** 下書きが 1 件も無く続きも無い時：読んだ文を欄へ戻してやり直す（短く分けられるように） */
+export function restartItinerary(screen: ItineraryScreen): ItineraryScreen {
+  if (screen.review === null || screen.review.drafts.length > 0) return screen;
+  const first = screen.texts.t1;
+  return { ...ITINERARY_SCREEN_EMPTY, held: first === undefined ? null : first.lines.join('\n') };
+}
+
 /**
  * 戻る時に確認するか（H-X50・§5-1 の 6）と、その文。読み取った下書きがあれば「読み取った内容は残りません」、
  * 入力だけなら今の「入力を破棄しますか？」。保存の途中は聞かない。`inputNeeds` は「貼り付けて追加」の欄の判断
  */
-export function itineraryLeaveGuard(screen: ItineraryScreen, inputNeeds: boolean, busy: boolean): { active: boolean; keys: { title: MessageKey; body: MessageKey } } {
+export function itineraryLeaveGuard(screen: ItineraryScreen, inputNeeds: boolean, busy: boolean, reading: boolean): { active: boolean; keys: { title: MessageKey; body: MessageKey } } {
+  // 読み取りの途中：戻ると答えを受け取れず、使った回数が戻らない事がある
+  if (reading) return { active: true, keys: { title: 'proplus.import.leave.title', body: 'proplus.itinerary.leaveReading' } };
   if (screen.review !== null) return { active: !busy, keys: { title: 'proplus.import.leave.title', body: 'proplus.import.leave.body' } };
   return { active: inputNeeds || (!busy && itineraryHasWork(screen)), keys: { title: 'proplus.import.discard.title', body: 'proplus.import.discard.body' } };
 }

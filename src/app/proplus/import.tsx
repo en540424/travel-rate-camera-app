@@ -114,13 +114,13 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
   });
   const view = importScreenView(state, importHasInput(draft) || itineraryHasWork(itinerary.screen));
   // 下の早い return より前で呼ぶ（書けなくなって入力を残している間も確認する）
-  const guard = itineraryLeaveGuard(itinerary.screen, importLeaveNeedsConfirm(draft, flow.busy), flow.busy);
+  const guard = itineraryLeaveGuard(itinerary.screen, importLeaveNeedsConfirm(draft, flow.busy), flow.busy, itinerary.reading);
   useDiscardGuard(guard.active, guard.keys);
 
   /** 読み取りの対象でない文は、今までどおり「貼り付けて追加」の下書きへ */
   function forward(input: NonNullable<ItineraryForward>) {
     if (input.kind === 'type') setDraft((d) => applyImportPatch(d, { kind: 'type', text: input.text }, writable));
-    else setDraft((d) => applyImportPatch(d, { kind: 'paste', text: input.text, context, at: Date.now() }, writable));
+    else setDraft((d) => applyImportPatch(d, { kind: 'paste', text: input.text, context, at: input.at }, writable));
   }
 
   if (view.kind === 'hidden') return null;
@@ -218,7 +218,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
       {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
       <FormInput label={inputLabel} accessibilityLabel={inputLabel} value={held ?? draft.text} onChangeText={(v) => itinerary.input({ kind: 'type', text: v })} onBlur={() => { if (held === null) change({ kind: 'commit', context }); }}
         editable={inputEditable} placeholder={t('proplus.import.input.placeholder')} multiline autoCapitalize="none" autoCorrect={false} inputAccessoryViewID={KEYBOARD_BAR_ID} />
-      {inputEditable && <MapLinkPasteButton onPaste={(text) => itinerary.input({ kind: 'paste', text })} />}
+      {inputEditable && <MapLinkPasteButton onPaste={(text) => itinerary.input({ kind: 'paste', text, at: Date.now() })} />}
       <ItineraryReadPanel itinerary={itinerary} tripId={openedTripId} />
       {textIssues.map((k) => <ThemedText key={k} style={pp.error}>{t(k)}</ThemedText>)}
       {held === null && draft.notices.map((k) => <ThemedText key={k} style={pp.muted}>{t(k)}</ThemedText>)}

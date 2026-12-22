@@ -169,7 +169,7 @@ const styles = StyleSheet.create({
   body: { flex: 1, gap: spacing.xs, minHeight: 44 },
   pressed: { opacity: 0.6 },
   title: { fontSize: 15, fontWeight: '600', color: color.text },
-  source: { fontSize: 12, color: color.faint },
+  source: { fontSize: 12, color: color.body },
   editor: { gap: spacing.md, paddingTop: spacing.md },
   center: { alignItems: 'center' },
   grow: { flex: 1 },

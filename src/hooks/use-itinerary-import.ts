@@ -3,7 +3,8 @@
  * 判断は `lib/proplus/itinerary-screen-core.ts`・`itinerary-read-core.ts` の純粋関数にあり、ここは道具を渡すだけ。
  * - 保存の部品（apply・flow・store・`import-core` の値）を持たない。保存できる下書きは `pressAdd` が返すだけで、保存は画面が行う（§5-1）
  * - 送るのは利用者が押した時だけ（自動の再送はしない）。画面を離れた後に届いた答えは捨てる
- * - 残量の照会は、公開の門が開いていて、書ける権利があり、読み取る対象の文がある時だけ（同意の前に利用者の記号を送るのは、`services.itinerary` を知るのに要る分だけ）
+ * - **同意の前は通信を 1 つもしない**（翻訳の画面と同じ。2026-11-25 検収 S4「利用者の ID を送るのは同意の後」）。同意の前の入口は、公開の門・書ける権利・対象の文だけで決める。
+ *   残量と `services.itinerary`・地域の照会は同意の後（対象の文がある時に 1 回・読み取りを押した時）。使えないと分かっても、貼った文は残す
  * - 貼った文と結果はメモリにだけ持つ。端末に保存しない・ログに出さない
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -24,7 +25,7 @@ import {
   readItineraryResult, reusesItineraryKey,
 } from '@/lib/proplus/itinerary-read-core';
 import {
-  closeItineraryConsent, ITINERARY_SCREEN_EMPTY, itineraryReadView, itineraryReviewView, itinerarySourceText, pressItineraryAdd, receiveItineraryAnswer,
+  closeItineraryConsent, ITINERARY_SCREEN_EMPTY, itineraryHasTakenLink, itineraryReadView, itineraryReviewView, itinerarySourceText, pressItineraryAdd, receiveItineraryAnswer,
   releaseItineraryText, routeItineraryInput, startItineraryRead, stopItineraryRead,
   type ItineraryForward, type ItineraryInput, type ItineraryMessage, type ItineraryScreen,
 } from '@/lib/proplus/itinerary-screen-core';
@@ -49,7 +50,10 @@ type Quota = {
 
 const QUOTA_UNKNOWN: Quota = { loaded: false, service: undefined, region: undefined, remaining: null, periodEnd: null, failure: null };
 
-const entranceOf = (q: Quota) => itineraryEntrance({ showFlag: SHOW_ITINERARY_IMPORT, devPreview: DEV_PRO_PLUS_PREVIEW, qa: PRO_PLUS_QA, service: q.service, region: q.region });
+/** 照会の前（同意の前を含む）は公開の門だけで決める。照会の後は中継の答えも見る */
+const entranceOf = (q: Quota) => itineraryEntrance({
+  showFlag: SHOW_ITINERARY_IMPORT, devPreview: DEV_PRO_PLUS_PREVIEW, qa: PRO_PLUS_QA, service: q.loaded ? q.service : true, region: q.loaded ? q.region : 'available',
+});
 
 const merged = (q: Quota, next: Partial<AiQuota> | undefined): Quota => ({
   ...q,
@@ -66,7 +70,7 @@ export function useItineraryImport(args: {
   activeTrip: { id: number; started_at: string | null; ended_at: string | null } | null;
   openedLoad: OpenedTripLoad;
   /** 「貼り付けて追加」の欄にある文 */
-  draft: { text: string; pasted: string };
+  draft: { text: string; pasted: string; url: string | null };
   /** 「貼り付けて追加」の下書きへ渡す */
   forward: (input: NonNullable<ItineraryForward>) => void;
   events: readonly TripEvent[];
@@ -95,7 +99,12 @@ export function useItineraryImport(args: {
   const [reading, setReading] = useState(false);
   const readRef = useRef(ITINERARY_READ_IDLE);
   const busyRef = useRef(false);
-  const askingRef = useRef(false);
+  const askingRef = useRef<Promise<void> | null>(null);
+  const [asking, setAsking] = useState(false);
+  // 端末の同意の記録（null＝まだ読んでいない）。読むのは端末の中だけ
+  const [consented, setConsented] = useState<boolean | null>(null);
+  const consentAskedRef = useRef(false);
+  const [retryTrip, setRetryTrip] = useState(false);
   const aliveRef = useRef(true);
   useEffect(() => {
     aliveRef.current = true;
@@ -104,7 +113,7 @@ export function useItineraryImport(args: {
 
   // 旅行の日付は、開いた時の旅行の行から（途中で使用中の旅行が替わったら、その旅行の行を読み直す。読むだけ）
   const own = GATE_OPEN && tripId !== null;
-  const reload = useOpenedTrip(own ? eventFormTripRoute({ formTripId: tripId, activeTrip, loaded: openedLoad }) : ROUTE_TRIP_NONE);
+  const reload = useOpenedTrip(own && !retryTrip ? eventFormTripRoute({ formTripId: tripId, activeTrip, loaded: openedLoad }) : ROUTE_TRIP_NONE);
   const formTrip = tripId === null ? null : eventFormTrip({ formTripId: tripId, activeTrip, loaded: openedLoad, also: reload });
   const range = tripId === null ? undefined : eventTripRange({ formTripId: tripId, activeTrip: formTrip });
   const startDate = range?.startDate ?? null;
@@ -129,16 +138,18 @@ export function useItineraryImport(args: {
 
   const open = GATE_OPEN && writable;
   const entrance = entranceOf(quota);
-  const active = open && (!quota.loaded || entrance !== 'hidden');
+  const active = open && entrance !== 'hidden';
   const source = open ? itinerarySourceText(screen, draft) : null;
 
-  function refreshQuota() {
-    if (askingRef.current) return;
-    askingRef.current = true;
+  /** 中継への照会。利用者の記号を送るので、同意の後にだけ呼ぶ */
+  function refreshQuota(): Promise<void> {
+    if (askingRef.current !== null) return askingRef.current;
     updateQuota((q) => ({ ...q, failure: null }));
-    void getAiGateway().getQuota().catch(() => ({ ok: false as const, code: 'offline' as const })).then((r) => {
-      askingRef.current = false;
+    setAsking(true);
+    const asked = getAiGateway().getQuota().catch(() => ({ ok: false as const, code: 'offline' as const })).then((r) => {
+      askingRef.current = null;
       if (!aliveRef.current) return;
+      setAsking(false);
       if (r.ok) {
         updateQuota((q) => merged({ ...q, loaded: true, service: r.services?.itinerary ?? false, region: r.region?.itinerary, failure: null }, r.quota));
       } else if (r.code === 'unconfigured') {
@@ -146,11 +157,10 @@ export function useItineraryImport(args: {
       } else {
         const j = judgeItineraryFailure(r.code, undefined, false);
         updateQuota((q) => ({ ...q, failure: { notice: j.notice, retry: true, quota: 'unsaid' } }));
-        return;
       }
-      // この中継では使えないと分かった：持っていた文は「貼り付けて追加」へ返す
-      if (entranceOf(quotaRef.current) === 'hidden') handOver(releaseItineraryText(screenRef.current, 'unavailable'));
     });
+    askingRef.current = asked;
+    return asked;
   }
 
   function handOver(next: { screen: ItineraryScreen; forward: ItineraryForward }) {
@@ -158,10 +168,16 @@ export function useItineraryImport(args: {
     if (next.forward !== null) forward(next.forward);
   }
 
-  const wantsQuota = open && source !== null && !quota.loaded;
-  // 対象の文ができた時に 1 回だけ照会する（失敗した後は、利用者の「もう一度」で）
+  const candidate = open && source !== null;
   useEffect(() => {
-    if (wantsQuota && quotaRef.current.failure === null) refreshQuota();
+    if (!candidate || consentAskedRef.current) return;
+    consentAskedRef.current = true;
+    void hasAiItineraryConsent().then((ok) => { if (aliveRef.current) setConsented(ok); });
+  }, [candidate]);
+  // 同意の後、対象の文がある時に 1 回だけ照会する（打つたびには呼ばない。失敗した後は、利用者の「もう一度」で）
+  const wantsQuota = candidate && consented === true && !quota.loaded;
+  useEffect(() => {
+    if (wantsQuota && quotaRef.current.failure === null) void refreshQuota();
   });
 
   async function read() {
@@ -169,14 +185,20 @@ export function useItineraryImport(args: {
     busyRef.current = true;
     setReading(true);
     try {
-      const consented = await hasAiItineraryConsent();
+      const agreed = await hasAiItineraryConsent();
       if (!aliveRef.current) return;
+      setConsented(agreed);
+      if (agreed && !quotaRef.current.loaded) {
+        await refreshQuota();
+        // 照会できなければ理由を出して止まる。使えないと分かった時の知らせは下の `entranceNotice`
+        if (!aliveRef.current || !quotaRef.current.loaded) return;
+      }
       const text = itinerarySourceText(screenRef.current, draft);
       if (text === null) return;
       const trip = { start: ctxRef.current.trip.startDate, end: ctxRef.current.trip.endDate };
       const request = buildItineraryRequest(splitItineraryText(text).lines, lang, trip);
       const pre = itineraryPreflight({
-        entrance: entranceOf(quotaRef.current), sending: readRef.current.sending, text, remaining: quotaRef.current.remaining, consented,
+        entrance: entranceOf(quotaRef.current), sending: readRef.current.sending, text, remaining: quotaRef.current.remaining, consented: agreed,
         resend: reusesItineraryKey(readRef.current, request),
       });
       if (pre.action !== 'send') {
@@ -208,7 +230,7 @@ export function useItineraryImport(args: {
       }
       update((s) => receiveItineraryAnswer(s, { answer, sentText: text, lines: pre.lines, deviceTz }, ctxRef.current));
       // 結果を失った・届いたか分からない時は、残りを取り直す（§5-8）
-      if (!answer.ok && (answer.notice === 'offline' || answer.notice === 'result_lost')) refreshQuota();
+      if (!answer.ok && (answer.notice === 'offline' || answer.notice === 'result_lost')) void refreshQuota();
     } finally {
       busyRef.current = false;
       if (aliveRef.current) setReading(false);
@@ -221,6 +243,7 @@ export function useItineraryImport(args: {
     if (!(await saveAiItineraryConsent())) return false;
     if (!aliveRef.current) return true;
     update(closeItineraryConsent);
+    setConsented(true);
     await read();
     return true;
   }
@@ -237,13 +260,24 @@ export function useItineraryImport(args: {
     view,
     reading,
     /** 打った文・貼った文を画面が持つ形にする（持たない時は「貼り付けて追加」へ渡る） */
-    input: (input: ItineraryInput) => handOver(routeItineraryInput(screenRef.current, input, active)),
-    linksOnly: () => handOver(releaseItineraryText(screenRef.current, 'link')),
+    input: (input: ItineraryInput) => handOver(routeItineraryInput(screenRef.current, input, active, itineraryHasTakenLink(draft))),
+    linksOnly: (at: number) => handOver(releaseItineraryText(screenRef.current, at)),
     readView: itineraryReadView({ screen, source, entrance, writable: open, reading, tripReady, saving, remaining: quota.remaining }),
     quota: { remaining: quota.remaining, periodEnd: quota.periodEnd },
     /** 照会に失敗した知らせ（読み取りの対象の文がある時だけ） */
     quotaFailure: source !== null && !quota.loaded ? quota.failure : null,
-    retryQuota: refreshQuota,
+    retryQuota: () => { void refreshQuota(); },
+    /** 中継へ照会している途中 */
+    checking: source !== null && asking,
+    /** 照会して、この中継では旅程を読めないと分かった（文は残す） */
+    entranceNotice: candidate && quota.loaded && entrance === 'hidden' ? ({ notice: 'unavailable', retry: false, quota: 'unchanged' } as const) : null,
+    /** フォームの旅行の行を読めていない（読み取りを押せない理由） */
+    tripState: !candidate || tripReady ? null : reload.status === 'loading' || retryTrip ? ('loading' as const) : ('failed' as const),
+    retryTripRead: () => {
+      // 読む経路を 1 度外して、戻すと読み直す
+      setRetryTrip(true);
+      setTimeout(() => setRetryTrip(false), 0);
+    },
     read,
     agree,
     closeConsent: () => update(closeItineraryConsent),
