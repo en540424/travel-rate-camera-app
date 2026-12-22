@@ -41,9 +41,9 @@ const GOOGLE_MAPS_HOSTS: ReadonlySet<string> = new Set(GOOGLE_MAP_TLDS.map((tld)
 const isMapsPath = (path: string): boolean => path === '/maps' || path.startsWith('/maps/');
 const SHORT_APP_PATH = /^\/[A-Za-z0-9_-]+$/;
 const SHORT_GOO_PATH = /^\/maps\/[A-Za-z0-9_-]+$/;
-/** `/` と符号化した `/`（`%2F`）で区切った中の `.`・`..`（`%2e` の形を含む）。受け取った側が解くと別のパスになり得る */
+/** `/` と符号化した `/`・`\`（`%2F`・`%5C`）で区切った中の `.`・`..`（`%2e` の形を含む）。受け取った側が解くと別のパスになり得る */
 const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
-const hasDotSegment = (path: string): boolean => path.split(/\/|%2f/i).some((part) => DOT_SEGMENT.test(part));
+const hasDotSegment = (path: string): boolean => path.split(/\/|%2f|%5c/i).some((part) => DOT_SEGMENT.test(part));
 /** これより長い文字は、直さずに断る。`..` は直すと短くなるので、上限そのものでは切らない */
 const RAW_MAX_LENGTH = PROPLUS_LIMITS.attachmentUrlMax * 4;
 
@@ -80,10 +80,10 @@ export function parseMapLink(raw: unknown): MapLink | null {
 const SCAN_MAX_CHARS = 10_000;
 /** 返すリンクの数（同じ URL を除いた、見分けられた物を数える） */
 const SCAN_MAX_LINKS = 20;
-/** URL の終わり：空白・改行（`\s` は U+FEFF を含む）・`<>"`・かぎかっこ・幅の無い文字 */
-const DELIMITER = /[\s<>"\u300c-\u300f\u200b-\u200f\u2060]/;
-/** 末尾から外す記号（`)` は別に見る）：`.` `,` `!` `?` `:` `;` `]` `'` `*` `…` `|`（分ける記号が前の URL に残る）・閉じの括弧と引用符 `》` `〉` `】` `］` `’` `”`（途中の物は URL の一部）と、全角・和文の形 */
-const TRAILING_MARK = /[\uff09\u3001\u3002\uff0c\uff0e,.!\uff01?\uff1f:;\]'*|\u2026\u3009\u300b\u3011\uff3d\u2019\u201d]/;
+/** URL の終わり：空白・改行（`\s` は U+FEFF を含む）・`<>"`・かぎかっこ・幅の無い文字・方向の制御文字。U+200C・U+200D は絵文字の結合や語の途中にあるので入れない（URL の中にあれば検査で断る） */
+const DELIMITER = /[\s<>"\u300c-\u300f\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069]/;
+/** 末尾から外す記号（`)`・`）` は別に見る）：`.` `,` `!` `?` `:` `;` `]` `'` `*` `…` `|`（分ける記号が前の URL に残る）・閉じの括弧と引用符 `》` `〉` `】` `］` `’` `”`（途中の物は URL の一部）と、全角・和文の形 */
+const TRAILING_MARK = /[\u3001\u3002\uff0c\uff0e,.!\uff01?\uff1f:;\]'*|\u2026\u3009\u300b\u3011\uff3d\u2019\u201d]/;
 /** Google の短縮の形。後ろに空白なしで日本語が続く事があるので、引数の後ろでも最初の ASCII でない文字の前で切る */
 const GOOGLE_SHORT = /https?:\/\/(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/)/iy;
 /** Apple の短縮の形。切るのはパスの中だけ（`?`・`#` より後ろは、検索語などの日本語を残すため長い形と同じ扱い） */
@@ -93,33 +93,41 @@ const NON_ASCII = /[\u0080-\uffff]/;
 const SPLIT_AFTER = /[,;|)\]\u0080-\uffff]/;
 const SCHEME_HERE = /https?:\/\//iy;
 
-/** 対の無い `)` の数（負なら、閉じていない `(` がある） */
-function unpairedClose(s: string): number {
-  let n = 0;
-  for (const c of s) {
-    if (c === '(') n -= 1;
-    else if (c === ')') n += 1;
-  }
+/** 閉じ → 対の開き（半角と全角の丸かっこ。どちらも開きは閉じの 1 つ前の文字。全角は直書きの検査に当たるので番号で作る） */
+const PAREN_OPEN: Readonly<Record<string, string>> = Object.fromEntries([0x29, 0xff09].map((code) => [String.fromCharCode(code), String.fromCharCode(code - 1)]));
+/** 短縮の形を日本語の前で切った時に残る、次の書き出しの記号（`?` は `TRAILING_MARK` が外す） */
+const CUT_LEFTOVER = /[([&=#]/;
+
+/** 閉じかっこごとの、対の無い数（負なら、閉じていない開きかっこがある） */
+function unpairedCloses(s: string): Record<string, number> {
+  const n: Record<string, number> = {};
+  for (const [close, open] of Object.entries(PAREN_OPEN)) n[close] = s.split(close).length - s.split(open).length;
   return n;
 }
 
-/** 末尾の記号を外す（正規表現の繰り返し＋`$` は、記号が長く続く入力で遅くなるので使わない）。`)` は対の `(` が無い時だけ外す */
-function trimTrailingMarks(s: string): string {
-  let unpaired = unpairedClose(s);
+/**
+ * 末尾の記号を外す（正規表現の繰り返し＋`$` は、記号が長く続く入力で遅くなるので使わない）。
+ * 丸かっこの閉じは対の開きが無い時だけ外す。`cut`＝短縮の形を日本語の前で切った（残った開きかっこなども外す）
+ */
+function trimTrailingMarks(s: string, cut: boolean): string {
+  const unpaired = unpairedCloses(s);
   let end = s.length;
   while (end > 0) {
     const c = s[end - 1];
-    if (c === ')' && unpaired > 0) unpaired -= 1;
-    else if (!TRAILING_MARK.test(c)) break;
+    if (c in PAREN_OPEN) {
+      if (unpaired[c] <= 0) break;
+      unpaired[c] -= 1;
+    } else if (!TRAILING_MARK.test(c) && !(cut && CUT_LEFTOVER.test(c))) break;
+    else if (c === '(') unpaired[')'] += 1;
     end -= 1;
   }
   return s.slice(0, end);
 }
 
-/** 見る範囲の終わりが URL の途中でないか（外せる記号を飛ばして区切りに当たる。閉じていない `(` がある時の `)` は URL の一部。短縮の形は日本語でも区切れる） */
-function endsAt(text: string, from: number, short: boolean, open: boolean): boolean {
+/** 見る範囲の終わりが URL の途中でないか（外せる記号を飛ばして区切りに当たる。閉じていない開きかっこがある時の閉じは URL の一部。短縮の形は日本語でも区切れる） */
+function endsAt(text: string, from: number, short: boolean, unpaired: Record<string, number>): boolean {
   let i = from;
-  while (i < text.length && ((text[i] === ')' && !open) || TRAILING_MARK.test(text[i]))) i += 1;
+  while (i < text.length && (text[i] in PAREN_OPEN ? unpaired[text[i]] >= 0 : TRAILING_MARK.test(text[i]))) i += 1;
   return i >= text.length || DELIMITER.test(text[i]) || (short && NON_ASCII.test(text[i]));
 }
 
@@ -145,8 +153,8 @@ function urlCandidates(text: string): string[] {
     scheme.lastIndex = end;
     // 10,000 字の境目で切れた URL は、別のリンクになり得るので捨てる
     const candidate = head.slice(m.index, end);
-    if (end === head.length && !endsAt(text, end, short, unpairedClose(candidate) < 0)) continue;
-    out.push(trimTrailingMarks(candidate));
+    if (end === head.length && !endsAt(text, end, short, unpairedCloses(candidate))) continue;
+    out.push(trimTrailingMarks(candidate, short && end < text.length && NON_ASCII.test(text[end])));
   }
   return out;
 }

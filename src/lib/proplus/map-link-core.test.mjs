@@ -38,6 +38,7 @@ const ACCEPT = [
   [G, 'https://maps.google.co.kr/maps/place/x'],
   [G, 'https://goo.gl/maps/AbC123'],
   [G, 'https://goo.gl/maps/AbC123?g_st=ic'],
+  [G, 'https://goo.gl/maps/Ab-C_1'],
   [G, 'https://maps.app.goo.gl/AbC-1_2'],
   [G, 'https://maps.app.goo.gl/AbC123?g_st=ic'],
   [A, 'https://maps.apple.com/'],
@@ -140,6 +141,9 @@ const REJECT_PAIRS = [
   ['https://www.google.com/maps/a%2Furl', 'https://www.google.com/maps/.%2Furl'],
   ['https://www.google.com/maps/a%2Fb', 'https://www.google.com/maps/a%2F..'],
   ['https://maps.google.com/maps/a%2Furl', 'https://maps.google.com/maps/..%2Furl'],
+  ['https://www.google.com/maps/a%5Curl', 'https://www.google.com/maps/..%5Curl'],
+  ['https://www.google.com/maps/a%5curl', 'https://www.google.com/maps/%2e%2e%5curl'],
+  ['https://maps.google.com/maps/a%5Cb', 'https://maps.google.com/maps/a%5C.'],
   ['https://www.google.com/maps/a%2Furl', 'https://www.google.com/maps/%2E%2E%2Furl'],
 ];
 
@@ -236,10 +240,49 @@ test('切り出し：2 つの別のリンク・同じリンク・地図でない
 
 const LONG = 'https://maps.apple.com/p';
 
-test('切り出し：幅の無い文字で区切る', () => {
-  for (const d of ['\u200b', '\u200c', '\u200d', '\u200e', '\u200f', '\u2060', '\ufeff']) {
-    assert.deepEqual(urls(`${LONG}${d}abc`), [LONG], d.codePointAt(0).toString(16));
+test('切り出し：幅の無い文字・方向の制御文字で区切る（長い形）', () => {
+  for (const d of ['\u200b', '\u200e', '\u200f', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2060', '\u2066', '\u2067', '\u2068', '\u2069', '\ufeff', '」', '「']) {
+    assert.deepEqual(urls(`${LONG}${d}b`), [LONG], d.codePointAt(0).toString(16));
   }
+});
+
+test('切り出し：U+200C・U+200D では切らず、途中にある URL は断る', () => {
+  for (const d of ['\u200c', '\u200d']) assert.deepEqual(urls(`${LONG}/a${d}b`), [], d.codePointAt(0).toString(16));
+});
+
+test('切り出し：短縮の形を日本語の前で切った時は、残る書き出しの記号も外す', () => {
+  for (const [text, url] of [
+    [`${AP}(築地店)`, AP], [`${AP}[築地]`, AP], [`${AP}&築地`, AP], [`${AP}(&=築地`, AP], [`${AP})(築地`, AP],
+    [`${S1}(築地店)`, S1], [`${S1}?g_st=ic(築地店)`, `${S1}?g_st=ic`], [`${S1}?築地`, S1], [`${S1}?g_st=築地`, `${S1}?g_st`],
+    [`${S1}#築地`, S1],
+  ]) assert.deepEqual(urls(text), [url], text);
+  // 切っていない時は外さない
+  assert.deepEqual(urls('https://maps.apple.com/?q= x'), ['https://maps.apple.com/?q=']);
+  assert.deepEqual(urls(`${AP}?q= x`), [`${AP}?q=`]);
+  assert.deepEqual(urls(`${S1}?g_st= x`), [`${S1}?g_st=`]);
+  assert.deepEqual(urls('https://maps.apple.com/?q=「x」'), ['https://maps.apple.com/?q=']);
+  // 境目で日本語の前で切った時も同じ
+  assert.deepEqual(urls(`${'あ'.repeat(10_000 - AP.length - 2)} ${AP}(築地`), [AP]);
+});
+
+test('切り出し：全角の丸かっこは、対が無い時だけ外す', () => {
+  const full = 'https://maps.apple.com/?q=築地（本店）';
+  const url = new URL(full).href;
+  assert.deepEqual(urls(full), [url]);
+  assert.deepEqual(urls(`（${full}）。`), [url]);
+  assert.deepEqual(urls(`${full}）`), [url]);
+  for (const t of ['）', '，', '．', '！', '？']) assert.deepEqual(urls(`${LONG}${t}`), [LONG], t);
+  // 半角と全角の対は別に数える
+  assert.deepEqual(urls(`${LONG}（a)`), [new URL(`${LONG}（a`).href]);
+  // 境目の後の閉じ：開いていれば途中、対が済んでいれば区切り
+  const at = (u) => `${'あ'.repeat(10_000 - u.length - 1)} ${u}`;
+  assert.deepEqual(urls(`${at('https://maps.apple.com/?q=a（b')}）`), []);
+  assert.deepEqual(urls(`${at(LONG)}）`), [LONG]);
+});
+
+test('切り出し：日本語のパスの長い形と次の短縮・下のラベルのある Apple の短縮', () => {
+  assert.deepEqual(urls(`https://www.google.com/maps/place/築地/@1,2 ${S1}`), ['https://www.google.com/maps/place/%E7%AF%89%E5%9C%B0/@1,2', S1]);
+  assert.deepEqual(urls('https://a.b.maps.apple/x築地'), ['https://a.b.maps.apple/x']);
 });
 
 test('切り出し：閉じの括弧と引用符は、末尾だけ外して途中では切らない', () => {
@@ -270,7 +313,7 @@ test('切り出し：Apple の短縮は、パスの日本語の前でだけ切�
 });
 
 test('切り出し：末尾の記号と、対のある括弧', () => {
-  for (const t of [']', "'", '*', '…']) assert.deepEqual(urls(`${LONG}${t}`), [LONG], t);
+  for (const t of [']', "'", '*', '…', '|', ')', '.', ',', '!', '?', ':', ';', '、', '。', '，', '．', '！', '？', '）']) assert.deepEqual(urls(`${LONG}${t}`), [LONG], t);
   assert.deepEqual(urls(`[${LONG}]`), [LONG]);
   assert.deepEqual(urls(`*${LONG}*`), [LONG]);
   const bar = 'https://maps.apple.com/?q=Bar(Tokyo)';
