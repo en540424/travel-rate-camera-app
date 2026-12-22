@@ -762,6 +762,7 @@ export const OPENED_TRIP_ALLOW_PATHS = [
   'src/app/proplus/attachments-detail.tsx',
   'src/app/proplus/event-edit.tsx',
   'src/app/proplus/place-edit.tsx',
+  'src/app/proplus/import.tsx',
   'src/app/proplus/schedule.tsx',
   'src/app/proplus/map.tsx',
   'src/hooks/use-opened-trip.native.ts',
@@ -771,7 +772,7 @@ export const OPENED_TRIP_ALLOW_PATHS = [
 /**
  * 横断検索の画面と、記録のメモの hook の **import の許可リスト**（repo 相対のパス → モジュール → 取り出してよい名前）。
  * 足す時は、足す理由（外へ出ない・書かない）を確かめてからここへ足す（足さないと静的テストが落ちる）。`react-native` からは `ScrollView`・`View` だけ
- * （`Linking` は取り出せない）、`expo-router` からは `router` だけ。`expo-web-browser`・`expo-clipboard`・`expo-sharing` などはモジュールごと許可していない
+ * （`Linking` は取り出せない）、`expo-router` からは `router` だけ。`expo-web-browser`・`expo-sharing` などはモジュールごと許可していない（`expo-clipboard` は公式の貼り付けボタンの部品だけが、ボタンと使えるかの値を取り出せる）
  *
  * 添付（W-17）の画面・hook（`ATTACHMENT_ALLOW_PATHS`）も同じ表に載せる。`Linking` を取り出せるのは `use-open-attachment-url.ts` と地図のリンクの `use-open-map-link.ts`（PP-09-B）だけ、`expo-image-picker` を取り出せるのは
  * `use-attachment-image-add.ts` だけ（画面は取り出せない）。`expo-file-system` は誰も取り出さない（画像の場所は `attachment-file-uri.ts` が `proPlusPlatform` から組む）。
@@ -933,6 +934,34 @@ export const SEARCH_IMPORT_ALLOW = {
     react: ['useRef', 'useState'],
     'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
   },
+  'src/app/proplus/import.tsx': {
+    '@/components/proplus/map-link-paste-button': ['MapLinkPasteButton'],
+    '@/components/proplus/no-trip-guide': ['NoTripGuide'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/FormInput': ['FormInput'],
+    '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
+    '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
+    '@/hooks/use-opened-trip': ['useOpenedTrip'],
+    '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/device-services': ['deviceTimeZone'],
+    '@/lib/proplus/edit-screen-common-core': ['EDIT_WRITE_NOTICE_KEYS'],
+    '@/lib/proplus/events-screen-core': ['eventFormTrip', 'eventLastTz', 'eventTripRange', 'openEventDraft', 'todayLocalDate'],
+    '@/lib/proplus/import-core': ['buildImportOp', 'linkFormHasMemo', 'linkFormTitle', 'ImportEntry'],
+    '@/lib/proplus/import-screen-core': [
+      'applyImportPatch', 'EMPTY_IMPORT_DRAFT', 'importActiveForm', 'importControls', 'importHasInput', 'importNameCandidate', 'importPlaceView', 'importScreenView',
+      'importSubmit', 'importTextIssues', 'linkChoices', 'parseImportEntry', 'resolveImportEdit', 'ImportEditState', 'ImportPatch', 'ImportScreenDraft',
+    ],
+    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'OpenedTripLoad'],
+    '@/lib/proplus/screen-flow-core': ['createTapGate'],
+    '@/lib/proplus/trip-events-core': ['EVENT_KIND_KEYS', 'EVENT_KINDS'],
+    '@/stores/trip-store': ['useTripStore'],
+    'expo-router': ['useLocalSearchParams'],
+    react: ['useRef', 'useState'],
+    'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
+  },
   'src/app/proplus/place-edit.tsx': {
     '@/components/proplus/map-canvas': ['MapCanvas'],
     '@/components/proplus/map-link-paste-button': ['MapLinkPasteButton'],
@@ -955,7 +984,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/edit-screen-common-core': ['editOtherTripNotice', 'EDIT_WRITE_NOTICE_KEYS', 'EditWriteNotice'],
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
     '@/lib/proplus/places-ops-core': ['buildRemovePlaceOp', 'buildSavePlaceOp', 'buildToggleLinkOp'],
-    '@/lib/proplus/places-screen-core': ['applyPlaceDraftPatch', 'chosenCoord', 'clearedLinkPatch', 'coordNoteKey', 'linkRecordOf', 'livePlaceById', 'manualCoordPatch', 'openPlaceDraft', 'parsePlaceEntryParams', 'pastedLinkPatch', 'pickedCoordPatch', 'placeDraftPin', 'placeFormControls', 'placeLinkedHistoryIds', 'placeLinkView', 'placeOtherPins', 'PLACE_RECORD_CHIPS_MAX', 'resolvePlaceEdit', 'PlaceDraft'],
+    '@/lib/proplus/places-screen-core': ['applyPlaceDraftPatch', 'blurredLinkPatch', 'chosenCoord', 'clearedLinkPatch', 'coordNoteKey', 'linkRecordOf', 'livePlaceById', 'manualCoordPatch', 'openPlaceDraft', 'parsePlaceEntryParams', 'pastedLinkPatch', 'pickedCoordPatch', 'placeDraftPin', 'placeFormControls', 'placeLinkedHistoryIds', 'placeLinkView', 'placeOtherPins', 'PLACE_RECORD_CHIPS_MAX', 'resolvePlaceEdit', 'PlaceDraft'],
     '@/lib/proplus/schedule-nav-core': ['placeEventsSection'],
     '@/lib/proplus/screen-flow-core': ['internalHref'],
     '@/stores/trip-store': ['useTripStore'],
@@ -1193,6 +1222,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/themed-text': ['ThemedText'],
     '@/components/ui/EmptyState': ['EmptyState'],
     '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
     '@/components/ui/SectionCard': ['SectionCard'],
     '@/hooks/use-open-map-link': ['useOpenMapLink'],
     '@/hooks/use-opened-trip': ['useOpenedTrip'],

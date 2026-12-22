@@ -30,6 +30,7 @@ import { AccessNotice, Chip, joinSubParts, LinkRow, Notice, pp, StepButton } fro
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { useOpenMapLink } from '@/hooks/use-open-map-link';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
@@ -66,6 +67,7 @@ export default function ScheduleScreen() {
   const screen = useMemo(() => resolveScheduleScreen({ tripId: listTripId, openedGate: opened.gate }), [listTripId, opened.gate]);
   const shownTripId = screen.kind === 'ready' ? screen.tripId : null;
   const addParams = routeTripParams(route);
+  const importParams = routeTripParams(route);
   const banner = openedTripBannerMessage(opened.banner);
   const editable = canEditProPlusData(access) && !blockedReason && shownTripId !== null;
   const days = useMemo(() => (shownTripId !== null ? groupEventsByDay(data.events, shownTripId) : []), [data.events, shownTripId]);
@@ -192,6 +194,7 @@ export default function ScheduleScreen() {
         </View>
       )}
       {editable && <PrimaryButton title={t('proplus.schedule.add')} onPress={() => router.push({ pathname: '/proplus/event-edit', params: addParams })} />}
+      {editable && <SecondaryButton title={t('proplus.import.entry')} onPress={() => router.push({ pathname: '/proplus/import', params: importParams })} />}
       {overlaps.length > 0 && <Notice>{t('proplus.schedule.overlapNotice', { count: overlaps.length })}</Notice>}
       {view.emptyDay !== null ? (
         <SectionCard>

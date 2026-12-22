@@ -45,7 +45,7 @@ import {
 } from '@/lib/proplus/opened-trip-core';
 import { buildRemovePlaceOp, buildSavePlaceOp, buildToggleLinkOp } from '@/lib/proplus/places-ops-core';
 import {
-  applyPlaceDraftPatch, chosenCoord, clearedLinkPatch, coordNoteKey, linkRecordOf, livePlaceById, manualCoordPatch, openPlaceDraft, parsePlaceEntryParams, pickedCoordPatch,
+  applyPlaceDraftPatch, blurredLinkPatch, chosenCoord, clearedLinkPatch, coordNoteKey, linkRecordOf, livePlaceById, manualCoordPatch, openPlaceDraft, parsePlaceEntryParams, pickedCoordPatch,
   pastedLinkPatch, placeDraftPin, placeFormControls, placeLinkedHistoryIds, placeLinkView, placeOtherPins, PLACE_RECORD_CHIPS_MAX, resolvePlaceEdit,
   type PlaceDraft,
 } from '@/lib/proplus/places-screen-core';
@@ -211,6 +211,8 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
     if (!controls.saveEnabled) return;
     // 追加は、開いた時の旅行（記録の旅行）が保存の時にまだあるかを確かめる（無ければ別の旅行へ保存せず、理由を出して残る）。追加と記録の紐付けは1回の保存で
     flow.run(buildSavePlaceOp({ placeId, tripId, draft, linkHistoryId }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null });
+    // 地図のリンクの欄の案内は、保存を押した後にも出す
+    set({ linkChecked: true });
   }
 
   function remove() {
@@ -252,11 +254,12 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
         <>
           {controls.fieldsEditable ? (
             <>
-              <FormInput label={t('proplus.mapLink.label')} value={draft.linkText ?? ''} onChangeText={(v) => set({ linkText: v })}
+              <FormInput label={t('proplus.mapLink.label')} value={draft.linkText ?? ''} accessibilityLabel={t('proplus.mapLink.label')}
+                onChangeText={(v) => set({ linkText: v, linkChecked: false })}
                 // 手で貼った時も、欄を離れたら 1 つのリンクは取り込んで入力欄を空にする（URL の文字を残さない）。打っている途中では畳まない
-                onBlur={() => setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d.linkText ?? ''), controls.fieldsEditable))}
+                onBlur={() => setDraft((d) => applyPlaceDraftPatch(d, blurredLinkPatch(d), controls.fieldsEditable))}
                 multiline autoCapitalize="none" autoCorrect={false} inputAccessoryViewID={KEYBOARD_BAR_ID} />
-              <MapLinkPasteButton onPaste={(text) => set(pastedLinkPatch(text))} />
+              <MapLinkPasteButton onPaste={(text) => setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text), controls.fieldsEditable))} />
             </>
           ) : (
             <ThemedText style={pp.h2}>{t('proplus.mapLink.label')}</ThemedText>
@@ -271,8 +274,8 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
               onPress={() => openMapLink({ mapUrl: link.openUrl })}
             />
           )}
-          {controls.fieldsEditable && link.canClear && <GhostButton title={t('proplus.mapLink.clear')} tone="danger" onPress={() => set(clearedLinkPatch(storedLink))} />}
-          {controls.fieldsEditable && <ThemedText style={pp.muted}>{t('proplus.mapLink.note')}</ThemedText>}
+          {controls.fieldsEditable && link.canClear && <GhostButton title={t('proplus.mapLink.clear')} tone="danger" onPress={() => set(clearedLinkPatch(draft, storedLink))} />}
+          {controls.fieldsEditable && <ThemedText style={pp.muted}>{t('proplus.mapLink.note.place')}</ThemedText>}
         </>
       )}
       <ThemedText style={pp.h2}>{t('proplus.place.coord.heading')}</ThemedText>

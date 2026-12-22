@@ -37,6 +37,7 @@ export default function ProPlusLayout() {
         <Stack.Screen name="place-edit" options={{ title: t('nav.proplus.place') }} />
         <Stack.Screen name="schedule" options={{ title: t('proplus.feature.schedule.title') }} />
         <Stack.Screen name="event-edit" options={{ title: t('nav.proplus.event') }} />
+        <Stack.Screen name="import" options={{ title: t('proplus.import.entry') }} />
         <Stack.Screen name="notes" options={{ title: t('proplus.notes.title') }} />
         <Stack.Screen name="notes-edit" options={{ title: t('proplus.notes.edit.title') }} />
         <Stack.Screen name="lists" options={{ title: t('proplus.lists.title') }} />

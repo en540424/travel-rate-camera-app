@@ -113,6 +113,8 @@ export type PlaceDraft = {
   linkText?: string;
   /** 貼り付けボタンで決めたリンク・「リンクを消す」（null）。欄なし＝触っていない。入力欄に文字がある間は、入力欄が先 */
   linkPick?: string | null;
+  /** 入力欄の案内を出してよいか（欄を離れた・貼り付けた・保存を押した）。打っている途中は出さない */
+  linkChecked?: boolean;
 };
 
 /** 生きている場所（無ければ null） */
@@ -194,26 +196,47 @@ export function mapLinkEntry(draft: Pick<PlaceDraft, 'linkText' | 'linkPick'>): 
   return { value: REJECTED_MAP_LINK, issue };
 }
 
-/** 貼り付けボタンで受けた文。リンクが 1 つなら決めて入力欄は空にする（URL の文字を出さない）。そうでなければ入力欄へ入れて案内を出す。空は何もしない */
-export function pastedLinkPatch(text: string): Pick<PlaceDraft, 'linkText' | 'linkPick'> {
+type LinkFields = Pick<PlaceDraft, 'linkText' | 'linkPick' | 'linkChecked'>;
+
+/**
+ * 貼り付けで受けた文。リンクが 1 つなら決めて入力欄は空にする（URL の文字を出さない）。そうでなければ入力欄へ入れて案内を出す。空は何もしない。
+ * 公式の貼り付けボタンは、クリップボードの項目が複数だと項目ごとに呼ぶ：貼って決めたリンクがある時の、リンクの無い文は捨てる（後の項目で消さない）
+ */
+export function pastedLinkPatch(draft: LinkFields, text: string): LinkFields {
   if (text.trim() === '') return {};
   const links = findMapLinks(text);
-  return links.length === 1 ? { linkText: '', linkPick: links[0].url } : { linkText: text };
+  if (links.length === 1) return { linkText: '', linkPick: links[0].url, linkChecked: true };
+  if (links.length === 0 && typeof draft.linkPick === 'string' && (draft.linkText ?? '').trim() === '') return {};
+  return { linkText: text, linkChecked: true };
 }
 
-/** 「リンクを消す」。保存済みのリンクがある場所は消す指定・無ければ触っていない状態へ戻す */
-export function clearedLinkPatch(storedUrl: string | null | undefined): Pick<PlaceDraft, 'linkText' | 'linkPick'> {
-  return { linkText: '', linkPick: storedUrl ? null : undefined };
+/** 入力欄を離れた時：1 つのリンクは取り込み、そうでなければ案内を出す */
+export function blurredLinkPatch(draft: LinkFields): LinkFields {
+  return { ...pastedLinkPatch(draft, draft.linkText ?? ''), linkChecked: true };
 }
 
-/** 欄の見え方。`app`・`openUrl`：出すリンク（開けない値なら null）。`canClear`：消せるリンクがある（開けない保存済みの値も消せる） */
-export function placeLinkView(draft: Pick<PlaceDraft, 'linkText' | 'linkPick'>, storedUrl: string | null | undefined): {
+/**
+ * 「リンクを消す」。入力欄の文字・まだ保存していない貼り付けがある時は、それだけを捨てて触っていない状態へ戻す（保存済みのリンクは消さない）。
+ * 保存済みのリンクを出している時だけ、消す指定にする
+ */
+export function clearedLinkPatch(draft: LinkFields, storedUrl: string | null | undefined): LinkFields {
+  const pending = (draft.linkText ?? '').trim() !== '' || typeof draft.linkPick === 'string';
+  return { linkText: '', linkPick: !pending && storedUrl ? null : undefined, linkChecked: false };
+}
+
+/**
+ * 欄の見え方。`app`・`openUrl`：出すリンク（開けない値なら null）。入力欄が 1 つのリンクに決まらない間は、保存済みのリンクを出さない（貼った物と取り違えない）。
+ * `issue`：案内（欄を離れた・貼った・保存を押した後だけ）。`canClear`：捨てる入力か、消せるリンクがある（開けない保存済みの値も消せる）
+ */
+export function placeLinkView(draft: LinkFields, storedUrl: string | null | undefined): {
   app: MapLinkApp | null; openUrl: string | null; issue: MessageKey | null; canClear: boolean;
 } {
   const { value, issue } = mapLinkEntry(draft);
-  const current = issue !== null || value === undefined ? storedUrl : value;
+  // 1 つに決まらない間の `value` は、開けない値（`REJECTED_MAP_LINK`）
+  const current = value === undefined ? storedUrl : value;
   const openUrl = openableMapUrl({ mapUrl: current });
-  return { app: parseMapLink(openUrl)?.app ?? null, openUrl, issue, canClear: Boolean(current) };
+  const pending = (draft.linkText ?? '').trim() !== '' || typeof draft.linkPick === 'string';
+  return { app: parseMapLink(openUrl)?.app ?? null, openUrl, issue: draft.linkChecked ? issue : null, canClear: pending || Boolean(current) };
 }
 
 // ─── 記録との紐付け ───────────────────────────────────────────────────────────────

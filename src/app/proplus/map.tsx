@@ -78,6 +78,8 @@ export default function ShoppingMapScreen() {
   const screen = useMemo(() => resolveMapScreen({ tripId: listTripId, openedGate: opened.gate }), [listTripId, opened.gate]);
   const shownTripId = screen.kind === 'ready' ? screen.tripId : null;
   const addParams = routeTripParams(route);
+  // 「貼り付けて追加」の入り口が買い物マップである事だけを、固定の値で伝える
+  const importParams = routeAddParams(route, { from: 'map' });
   const banner = openedTripBannerMessage(opened.banner);
   const gate = navGate(access, blockedReason);
   const linkedPlace = gate.open ? parsePlaceParam(params.place, data.places, shownTripId) : null;
@@ -221,6 +223,7 @@ export default function ShoppingMapScreen() {
         <SecondaryButton title={locating ? t('proplus.map.locating') : t('proplus.map.here')} onPress={locate} disabled={locating} style={{ flex: 1 }} />
         {editable && <PrimaryButton title={t('proplus.map.add')} onPress={() => router.push({ pathname: '/proplus/place-edit', params: addParams })} style={{ flex: 1 }} />}
       </View>
+      {editable && <SecondaryButton title={t('proplus.import.entry')} onPress={() => router.push({ pathname: '/proplus/import', params: importParams })} />}
       <View style={pp.chips}>
         <Chip label={opened.name !== null ? t('proplus.map.filter.thisTripNamed', { name: opened.name }) : t('proplus.map.filter.thisTrip')} selected={onlyThisTrip} onPress={() => setOnlyThisTrip(true)} />
         <Chip label={t('proplus.map.filter.allTrips')} selected={!onlyThisTrip} onPress={() => setOnlyThisTrip(false)} />

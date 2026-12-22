@@ -51,6 +51,8 @@ const EXPECTED_RUNS = {
   // 単位3：予定は保存と削除（2）・場所は保存と削除と記録の紐付け（3）
   'src/app/proplus/event-edit.tsx': 2,
   'src/app/proplus/place-edit.tsx': 3,
+  // PP-09-B：貼り付けて追加は保存1つ
+  'src/app/proplus/import.tsx': 1,
 };
 
 const codeOf = (p) => stripComments(readSource(p));
@@ -1232,6 +1234,8 @@ test('B1-S4 許可リスト（H-X25 5-B）：経路で旅行を開く画面・�
     'src/app/proplus/attachments-detail.tsx',
     'src/app/proplus/attachments.tsx',
     'src/app/proplus/event-edit.tsx',
+    // PP-09-B：貼り付けて追加（経路の引数で追加先の旅行を開く画面）
+    'src/app/proplus/import.tsx',
     'src/app/proplus/lists-copy.tsx',
     'src/app/proplus/lists-edit.tsx',
     'src/app/proplus/lists.tsx',

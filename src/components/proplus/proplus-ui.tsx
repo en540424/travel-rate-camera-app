@@ -115,11 +115,11 @@ export function LinkRow({ title, sub, note, onPress, highlighted, badge, accessi
     </Pressable>
   );
   return (
-    <View style={[styles.row, highlighted && styles.rowOn]}>
+    <View style={[styles.row, footer && styles.rowWithFooter, highlighted && styles.rowOn]}>
       {footer ? (
         <View style={{ flex: 1 }}>
           {main}
-          <Pressable onPress={footer.onPress} accessibilityRole="button" accessibilityLabel={footer.accessibilityLabel} hitSlop={6} style={({ pressed }) => [styles.rowFooter, pressed && { opacity: 0.6 }]}>
+          <Pressable onPress={footer.onPress} accessibilityRole="button" accessibilityLabel={footer.accessibilityLabel} hitSlop={{ left: spacing.sm, right: spacing.sm }} style={({ pressed }) => [styles.rowFooter, pressed && { opacity: 0.6 }]}>
             <ThemedText style={styles.rowAction}>{footer.label} ↗</ThemedText>
           </Pressable>
         </View>
@@ -160,5 +160,7 @@ const styles = StyleSheet.create({
   rowOn: { backgroundColor: color.primarySoft, borderLeftWidth: 4, borderLeftColor: color.primary, paddingLeft: spacing.sm },
   rowBadge: { fontSize: 12, fontWeight: '700', color: color.primaryDark, marginTop: 2 },
   rowAction: { fontSize: 13, fontWeight: '700', color: color.primaryDark },
-  rowFooter: { alignSelf: 'flex-start', marginTop: spacing.xs },
+  // 下のリンクの押せる高さは 48（上下の余白 12＋文字の行の高さ 24）。縦の hitSlop は付けない（本体に重なる）。行の下の余白はリンクの余白が兼ねる
+  rowFooter: { alignSelf: 'flex-start', paddingVertical: spacing.md },
+  rowWithFooter: { paddingBottom: 0 },
 });
