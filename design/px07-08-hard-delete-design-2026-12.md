@@ -421,7 +421,7 @@ DELETE FROM conversion_history
 | 1 印 | 画面 | 閉じられない案内に替えてから、上限（下）を読み、`stage: 'requested'` で印を書いて確かめる。**前の印が `started` か、読めなかった時は、`started` で書く**（もう消し始めているかもしれないため） | 前の印が無い・形が違う・`requested` なら、印を消して「始められなかった」（残すと、そう伝えた後に、次の起動で聞かずに消し得る）。前の印が `started` か読めない時は、消さずに（途中の削除が続きを失うため）`not_started_after` の文を出す。消えたか分からなければ 2 へ進む |
 | 2 切り替え | 画面 | 「アプリを開き直します。変わらない時は、終了して開き直してください」を出したまま `reloadAppAsync` を呼ぶ | 案内が出たままなので、開き直せば続く |
 | 2-1 聞き直し | 門 | 下の表。要る時だけ聞く | − |
-| 2-2 門の検査 | 門 | もう一度 6 ファイルを調べる。新しい版が在れば、どちらの段階でも止める。**読めない物が在る時は、`requested` なら止め、`started` なら進む**（今の PX-06 も、読めないだけでは断らない。止めると、削除も Pro+ も終わらない）。`requested` は `scanForNewerVersionFile`、**`started` は `anyNewerVersionFile`** を使う（前者は 1 つでも読めないと `unreadable` になり、前後のどこに新しい版が在っても分からない）。**`started` でも先に `scanForNewerVersionFile` を呼び、`unreadable` の時だけ `anyNewerVersionFile` を見る**（一時の読み取りの失敗で新しい版を見落として、SQLite を消さないため） | 失敗の画面 |
+| 2-2 門の検査 | 門 | もう一度 6 ファイルを調べる。新しい版が在れば、どちらの段階でも止める。どちらの段階も先に `scanForNewerVersionFile` を呼ぶ。`requested` は読めない物が在れば止める。`started` は `unreadable` の時だけ `anyNewerVersionFile` を見て、読めるファイルに新しい版が無ければ進む | 失敗の画面 |
 | 2-3 段階 | 門 | 印を `stage: 'started'`（と、書き直した上限）に書き換え、読み直して確かめる。変わりが無ければ書かない | **印を読み直して段階を決め直し**、失敗の画面。`started`・読めない・形が違うなら、`started` の側として扱う（効いたのに投げた時のため） |
 | 3 SQLite | 門 | 1 つの取引で、旅行・記録・予備のレートを消し、要る時は使用中の旅行を付け替える（下） | 失敗の画面。取引を戻せなかった時（`transactionOpen`）は、開き直しを案内する |
 | 4 Pro+ | 門 | `engine.resetAll`（下） | 失敗の画面 |
@@ -528,6 +528,7 @@ DELETE FROM exchange_rates;
 
 - **「今回だけ開く」は印を残したまま開く**。Pro+ は 3-6 の決めで書けない。文で「次に開いた時に続きを行う」と伝える。後から物を作っていれば、次は聞き直しになる。
 - **「やめる」を押したのに印を消せず、「今回だけ開く」で開いた時**は、印の取り消しを裏でやり直す（開いた直後と、前面へ戻るたび）。消せたら Pro+ も読み込み直す。やめると言った人のデータを、次の起動で消さないため。**新しい全データの削除の確認を始めたら、やり直しを止め、動いている 1 回が返るのを待ってから印を書く**（新しい印を消さないため）。やり直しが「印はもう無い・形が違う」を見た時と、確認の書き込みの失敗で印を消した時も、Pro+ を読み込み直す（`blocked` のまま残さない）。
+- **保存できない画面では開き直しを勧めない**（「やめる」が返らない時も、投げた時も）。文は `hardDelete.all.gate.cannotStop`：「削除をやめることを保存できませんでした。すぐに開き直すと、削除が始まることがあります。2 分以上たってから開くと、始める前に確認します」。この「2 分」は `ALL_DELETE_FRESH_MS` と合わせる（定数を変える時は文も変える）。
 - **限り**：「やめる」を保存できないままアプリを閉じ、2 分以内に開き直すと、印が `requested` のまま残っていれば、続きが聞かずに流れ得る（「やめる」を押した事は、保存できない限り次の起動に伝わらない）。
 - 開く前に「中止」の合図を立て、門の流れは次の手順へ進まない。**合図は、写真の一覧と記録を読み終えた直後と、1 ファイル・1 キーを消すたびに見る**。まだ返っていない 1 つの処理が後から終わっても、消えるのは決まった 1 つのファイルか設定のキーだけで、新しい記録・写真には当たらない。
 - **出口のボタンを出さないのは、手順 2-3（段階の書き換え）と手順 3（SQLite）が返っていない間だけ**。「時間がかかっています。開き直してください」（`gate.slow`）を出す。
@@ -652,6 +653,8 @@ DELETE FROM exchange_rates;
 | `gate_before` | 門・`requested` の失敗 | `hardDelete.all.gate.failedBefore`。新しい版なら `hardDelete.failed.newerVersion` | 何も消えていない |
 | `gate_after` | 門・`started` の失敗 | `hardDelete.all.gate.failedAfter`。新しい版なら `hardDelete.failed.newerVersion` も足す | 一部が消えた場合がある |
 | `gate_cannot_stop` | 門・`requested` で印を消せない | `hardDelete.all.gate.cannotStop` | 何も消えていない |
+| `reopen` | PX-08 の 1：前の印の消し・書きが返らない | `hardDelete.all.failed.reopen`（`hardDelete.all.reopen`「削除を始めます」は使わない） | 何も新しく始めていない。前の印が残り得る（次に開いた時に削除が始まることがある） |
+| 印の書き込みが返らない（`onSlow`） | PX-08 の 1（結果は後で返る） | `hardDelete.all.writeSlow` | まだ分からない |
 | `gate_ask` | 門・聞き直し | `hardDelete.all.gate.askBefore`・`askAfter` | 段階による |
 
 - `partial` は「失敗しました」とだけ書かず、旅行が消えた事を先に伝える。
@@ -939,6 +942,8 @@ X の為替の自動の値そのものは、A でも旅行の行と一緒に消�
 
 **HD-09・HD-10 で画面に出す事**：Pro+ のデータが壊れている時の案内／使われなくなる場所も消える事／`partial` の `photos` は、前の旅行の写真の事がある／`waiting`・`partial` の文。HD-10 は、印を書く前に操作を止める。
 
+**HD-07・HD-10 への申し送り（HD-06 の検品の後）**：`cannotStop` の画面のボタンは `stop_again`（`hardDelete.all.gate.stopAgain`。「削除を再試行」の意味にしない）と「今回だけ開く」で、文は `gate.cannotStop`。開き直しは勧めない。確認の結果 `reopen` は `hardDelete.all.failed.reopen`、`confirm(onSlow)` の知らせは `hardDelete.all.writeSlow`（返らない間は確認は保留のまま）。辞書は HD-07・HD-10 で足す（13 言語）。
+
 **ほかの節の読み替え**（コードと違う記述が残る所。第4版では、指定された節だけを直した）
 
 | 節 | 今の文 | コードの動き |
@@ -1019,15 +1024,18 @@ INV-17（添付は保存の後に消す）は守れるので、例外は要ら�
 | `hardDelete.all.word` | 削除 |
 | `hardDelete.all.confirm` | すべて削除 |
 | `hardDelete.all.reopen` | アプリを開き直して、削除を始めます。画面が変わらない場合は、アプリを終了して、開き直してください。 |
+| `hardDelete.all.failed.reopen` | 前の削除の準備が終わっていないため、新しくは始めていません。前に確認した削除が残っていて、次に開いた時に始まることがあります。アプリを終了して、開き直してください。 |
+| `hardDelete.all.writeSlow` | 時間がかかっています。終わらない場合は、アプリを終了して開き直し、データが残っていれば、もう一度削除してください。 |
 | `hardDelete.all.gate.running` | データを削除しています。アプリを閉じないでください。 |
 | `hardDelete.all.gate.slow` | 時間がかかっています。終わらない場合は、アプリを終了して、開き直してください。 |
 | `hardDelete.all.gate.failedBefore` | 削除を始められませんでした。データはまだ消えていません。 |
-| `hardDelete.all.gate.cannotStop` | 削除をやめることを保存できませんでした。端末の空き容量を確認してください。このまま開くと、次に開いた時に削除が始まることがあります。 |
+| `hardDelete.all.gate.cannotStop` | 削除をやめることを保存できませんでした。すぐに開き直すと、削除が始まることがあります。2 分以上たってから開くと、始める前に確認します。（「2 分」は `ALL_DELETE_FRESH_MS` と合わせる） |
 | `hardDelete.all.gate.failedAfter` | 削除を最後まで完了できませんでした。一部のデータは、すでに消えている場合があります。このまま開くと、次に開いた時に続きを削除します。それまでに変えた設定は元に戻り、Pro+のデータは編集できません。 |
 | `hardDelete.all.gate.askBefore` | 前に確認した「すべてのデータを削除」が残っています。まだ何も消えていません。続けると、その後に作った旅行と記録も消えます。 |
 | `hardDelete.all.gate.askAfter` | 前に確認した「すべてのデータを削除」が、途中で止まっています。残りの削除を続けます。その後に作った旅行と記録をどうしますか？前からあった旅行に足した記録は、旅行と一緒に消えます。設定は最初の状態に戻ります。 |
 | `hardDelete.all.gate.retry` | もう一度試す |
 | `hardDelete.all.gate.stop` | 削除をやめて開く |
+| `hardDelete.all.gate.stopAgain` | やめることをもう一度保存する |
 | `hardDelete.all.gate.openOnce` | 今回だけ開く |
 | `hardDelete.all.gate.deleteAll` | すべて削除 |
 | `hardDelete.all.gate.keepNew` | 後から作った物を残して終える |

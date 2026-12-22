@@ -5,7 +5,7 @@
  * 全部の外への呼び出しに通し番号を振り、故障を入れる：`crash-before`・`crash-after`（落ちる）・`throw-before`・`throw-after`（投げる・効いたのに投げる）・
  * `hang`（返らない。起動は生きたままで、仮想の時計が時間の上限を進める）。
  */
-import { ok } from 'node:assert/strict';
+import { deepEqual, ok } from 'node:assert/strict';
 import { register } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -305,6 +305,11 @@ export async function launch(dev, { ctl = makeController(), hooks = {}, engineHo
     isInTransactionAsync: () => ctl.call('db:isInTransaction', () => hooks.inTransaction?.(dev.raw) ?? dev.raw.isTransaction),
   };
   const flow = allDeleteFor(db);
+  // どの組でも出てはいけない画面：保存できていないのに開き直しを勧める（`drive` が見る）
+  flow.subscribe(() => {
+    const v = flow.view();
+    if (v.kind === 'failed' && v.cannotStop && v.reopen) badViews.push(v);
+  });
   return { flow, ctl, engine, db };
 }
 
@@ -312,12 +317,14 @@ export async function launch(dev, { ctl = makeController(), hooks = {}, engineHo
  * 仕事を、返るか、進める物が無くなるまで流す。`stuck`：返らない（時計も無い）。`dead`：落ちた。
  * 仮想の時計は、ほかに動く物が無い時だけ進める
  */
+const badViews = [];
 export async function drive(ctl, job) {
   let settled = false;
   let value;
   job.then((v) => ((settled = true), (value = v)), (e) => ((settled = true), (value = { threw: e })));
   for (let guard = 0; guard < 2_000; guard++) {
     for (let i = 0; i < 3; i++) await flush();
+    deepEqual(badViews, [], 'cannotStop と reopen が同時に出た');
     if (ctl.dead) return { state: 'dead' };
     if (settled) {
       ok(!value?.threw, `流れは投げない：${value?.threw?.stack}`);

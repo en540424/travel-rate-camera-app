@@ -694,6 +694,17 @@ describe('独立検品の直し', () => {
     });
   }
 
+  for (const mode of ['throw', 'hang']) {
+    test(`「やめる」が${mode === 'hang' ? '返らない' : '投げる'}時の画面は、開き直しを勧めない（reopen は false）`, async () => {
+      const dev = device(old());
+      const h = await launch(dev);
+      await drive(h.ctl, h.flow.start());
+      h.ctl.sticky = [{ match: CLEAR, mode }];
+      await drive(h.ctl, h.flow.choose('stop'));
+      deepEqual([last(h).kind, last(h).cannotStop, last(h).reopen], ['failed', true, false]);
+    });
+  }
+
   test('重大 1：保存できるようになってから「試す」（stop_again）を押すと、印を消して開く。何も消えない', async () => {
     const dev = device(old());
     const before = snapshot(dev);
@@ -717,7 +728,7 @@ describe('独立検品の直し', () => {
     await drive(h.ctl, h.flow.start());
     h.ctl.fault = { match: REMOVE, mode: 'hang' };
     await drive(h.ctl, h.flow.choose('stop'));
-    deepEqual([last(h).cannotStop, last(h).reopen], [true, true]);
+    deepEqual([last(h).cannotStop, last(h).reopen], [true, false]);
     await drive(h.ctl, h.flow.choose('open_once'));
     const job = h.flow.confirm();
     await settle();

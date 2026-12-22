@@ -348,6 +348,7 @@ export function createAllDelete(ports: AllDeletePorts) {
     const next: AllDataDeleteMarker = { ...plan.marker, ...plan.ceiling, stage: 'started' };
     if (next.stage !== plan.marker.stage || next.maxTripId !== plan.marker.maxTripId || next.maxHistoryId !== plan.marker.maxHistoryId) {
       const previous = stage;
+      // 今の画面からは届かない念のための守り（ここへ来る時、返っていない消し・書きは無い）
       const drained = await markerDrained();
       check(t);
       if (!drained) return fail({ reopen: true });
@@ -407,6 +408,7 @@ export function createAllDelete(ports: AllDeletePorts) {
     const age = ports.now().getTime() - Date.parse(marker.startedAt);
     const fresh = age >= 0 && age <= ALL_DELETE_FRESH_MS;
     // 「やめる」を保存できなかった確認は、期限の内でも自動では流さない
+    // 今の画面からは届かない念のための守り（`cannotStop` の「試す」は `stop_again`）
     const stopped = marker.startedAt === stoppedAt;
     if (!stopped && !newer && (marker.stage === 'started' || fresh)) {
       return attempt(t, { mode: 'auto', marker, ceiling: ceilingOf(marker) });
@@ -462,15 +464,14 @@ export function createAllDelete(ports: AllDeletePorts) {
     cancelling = startedAt;
     stoppedAt = startedAt;
     let cleared: 'removed' | 'overwritten' | 'failed';
-    let timedOut = false;
     try {
       cleared = await limited(() => clearMarker(), ALL_DELETE_STEP_MS);
-    } catch (e) {
+    } catch {
       cleared = 'failed';
-      timedOut = e instanceof TimedOut;
     }
     if (cleared !== 'failed') return show({ kind: 'open' });
-    show({ kind: 'failed', stage: 'requested', actions: ['stop_again', 'open_once'], newerVersion: false, cannotStop: true, reopen: timedOut });
+    // 返らない時も `reopen` は付けない：2 分以内に開き直すと、聞かずに全部消える
+    show({ kind: 'failed', stage: 'requested', actions: ['stop_again', 'open_once'], newerVersion: false, cannotStop: true, reopen: false });
   }
 
   /** 失敗の画面の「もう一度試す」：いつも 2-1 から */
@@ -502,6 +503,7 @@ export function createAllDelete(ports: AllDeletePorts) {
     }
     const marker = asked;
     if (!marker) return;
+    // 上の守りを解く所（今の画面からは届かない念のための守り）
     if (action === 'delete_all') stoppedAt = null;
     await run(async (t) => {
       show({ kind: 'running', slow: false });
