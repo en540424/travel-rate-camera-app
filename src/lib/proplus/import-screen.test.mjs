@@ -460,7 +460,7 @@ test('戻る時の確認の前提（本物の StackRouter）：直接開いた�
   const require = createRequire(import.meta.url);
   // 画面の dispatch は、渡した action の前に画面の key を source として足す。ライブラリが変わったら hook の直し方を見直す
   const cache = fs.readFileSync(require.resolve('expo-router/build/react-navigation/core/useNavigationCache.js'), 'utf8');
-  assert.ok(cache.includes('navigation.dispatch({ source: route.key, ...action });'));
+  assert.ok(cache.includes('navigation.dispatch({ source: route.key, ...action });'), 'expo-router の dispatch の形が変わった。use-discard-guard.ts の source: undefined を見直す');
   const { StackRouter } = require('expo-router/build/react-navigation/routers/StackRouter.js');
   const outer = { type: 'stack', key: 'root', index: 0, routeNames: ['(tabs)', 'proplus'], routes: [{ key: 'proplus-key', name: 'proplus' }], preloadedRoutes: [], stale: false };
   const apply = (passed) => StackRouter({}).getStateForAction(outer, { source: 'import-key', ...passed }, { routeNames: outer.routeNames, routeParamList: {}, routeGetIdList: {} });
