@@ -1,0 +1,626 @@
+/**
+ * PP-09 の U6（`assist-answer-core.ts`）：AI の答えの検査と、確認する案への変換。設計書 §5-1〜§5-5。
+ * 実行：node --test src/lib/proplus/assist-answer-core.test.mjs（npm test に含まれる）
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { register } from 'node:module';
+import { test } from 'node:test';
+
+import { importAllowViolations, bannedIdentifierViolations } from './static-ast-rules.mjs';
+
+register('./ts-resolve-hook.mjs', import.meta.url);
+const A = await import('./assist-answer-core.ts');
+const C = await import('./assist-contract-core.ts');
+const V2 = await import('./proplus-v2-core.ts');
+const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+const { createTranslator } = await import('../../i18n/i18n-core.ts');
+
+const t = createTranslator(DICTIONARIES, 'ja');
+const sample = JSON.parse(fs.readFileSync(new URL('./assist-contract-sample.json', import.meta.url), 'utf8'));
+const AT = '2026-12-01T00:00:00.000Z';
+const base = (id) => ({ id, createdAt: AT, updatedAt: AT, deletedAt: null });
+
+const event = (id, over = {}) => ({
+  ...base(id), tripId: 1, kind: 'sightseeing', title: id, startsLocal: '2026-12-29T09:00', endsLocal: '2026-12-29T11:00',
+  tz: 'Europe/Paris', allDay: false, placeId: null, memo: 'memo', ...over,
+});
+const place = (id, over = {}) => ({
+  ...base(id), name: id, lat: null, lng: null, coordSource: null, applePlaceId: null, memo: '', tripId: 1, ...over,
+});
+const item = (id, title, over = {}) => ({
+  ...base(id), listKind: 'packing', tripId: 1, title, quantity: null, category: null, phase: null, checked: false, checkedAt: null,
+  placeId: null, memo: '', sortKey: 1, sourceItemId: null, ...over,
+});
+const note = (id, over = {}) => ({ ...base(id), tripId: 1, eventId: null, title: 'memo title', body: 'memo body', pinned: false, sortKey: 1, ...over });
+const stateOf = (over = {}) => ({ ...V2.EMPTY_PROPLUS_STATE_V2, ...over });
+
+/** 番号 1.. の順に並べた表。`[kind, row]` */
+function refsOf(list, noteId = null) {
+  return {
+    noteId,
+    byNumber: new Map(list.map(([kind, row], k) => [k + 1, kind === 'record'
+      ? { kind, id: row.id, category: row.category ?? null }
+      : { kind, id: row.id, updatedAt: row.updatedAt }])),
+  };
+}
+
+const proposal = (kind, over = {}) => ({
+  kind, ref: 0, ref2: 0, title: '', date: '', start: '', end: '', category: '', text: '', reason: '', ...over,
+});
+const answer = (proposals, over = {}) => ({ answer: 'ok', refs: [], proposals, quota: { text_remaining: 1 }, ...over });
+const read = (use, body, over = {}) => A.readAssistAnswer(body, {
+  use, refs: refsOf([]), state: stateOf(), tripId: 1, editable: true, t, ...over,
+});
+
+/** 予定 1 件を相手にした `move_event` */
+function move(e, fields) {
+  const r = read('schedule_improve', answer([proposal('move_event', { ref: 1, ...fields })]), {
+    state: stateOf({ events: [e] }), refs: refsOf([['event', e]]),
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.drafts.length + r.discarded, 1);
+  return r.drafts[0]?.change.after ?? null;
+}
+
+// ─── 見本 7 組 ───────────────────────────────────────────────────────────────────
+
+/** 見本の送る形から、端末の状態と番号の表を組み立てる */
+function world(q) {
+  const state = stateOf();
+  const byNumber = new Map();
+  const places = new Map();
+  for (const e of q.events) {
+    let placeId = null;
+    if (e.place !== '') {
+      placeId = `pl-of-${e.n}`;
+      state.places = [...state.places, place(placeId, { name: e.place })];
+    }
+    const row = event(`ev${e.n}`, {
+      title: e.title, kind: e.kind, startsLocal: e.start, endsLocal: e.end || null, allDay: e.all_day, tz: e.tz, placeId,
+    });
+    state.events = [...state.events, row];
+    byNumber.set(e.n, { kind: 'event', id: row.id, updatedAt: AT });
+  }
+  for (const i of q.items) {
+    state.listItems = [...state.listItems, item(`it${i.n}`, i.title, { listKind: i.list, category: i.category || null })];
+    byNumber.set(i.n, { kind: 'listItem', id: `it${i.n}`, updatedAt: AT });
+  }
+  for (const p of q.places) {
+    places.set(p.n, p.name);
+    state.places = [...state.places, place(`pl${p.n}`, { name: p.name })];
+    byNumber.set(p.n, { kind: 'place', id: `pl${p.n}`, updatedAt: AT });
+  }
+  for (const r of q.records) byNumber.set(r.n, { kind: 'record', id: 100 + r.n, category: null });
+  let noteId = null;
+  if (q.note.body !== '') {
+    noteId = 'note1';
+    state.notes = [note(noteId, { title: q.note.title, body: q.note.body })];
+  }
+  return { state, refs: { byNumber, noteId } };
+}
+
+const readPair = (pair) => read(pair.request.use, pair.answer, world(pair.request));
+
+test('見本の 7 組：提案が 1 件も捨てられず、全部の案が選ばれていない', () => {
+  assert.equal(sample.pairs.length, 7);
+  for (const pair of sample.pairs) {
+    const r = readPair(pair);
+    assert.equal(r.ok, true, pair.request.use);
+    assert.equal(r.discarded, 0, pair.request.use);
+    assert.equal(r.drafts.length, pair.answer.proposals.length, pair.request.use);
+    assert.equal(r.answer, pair.answer.answer);
+    assert.equal(r.links.length, pair.answer.refs.length);
+    assert.ok(r.drafts.every((d) => d.selected === false));
+  }
+});
+
+test('見本の中身：変える前と後', () => {
+  const by = Object.fromEntries(sample.pairs.map((p) => [p.request.use, readPair(p)]));
+  assert.deepEqual(by.schedule_improve.drafts[0].change, {
+    kind: 'move_event', eventId: 'ev2', before: { startsLocal: '2026-12-29T10:30', endsLocal: null },
+    after: { startsLocal: '2026-12-29T11:30', endsLocal: null }, baseUpdatedAt: AT,
+  });
+  assert.deepEqual(by.place_link.drafts[0].change, { kind: 'link_place', eventId: 'ev1', placeId: 'pl3', baseUpdatedAt: AT });
+  assert.deepEqual(by.record_category.drafts[0].change, { kind: 'set_category', historyId: 101, before: null, after: 'food' });
+  assert.equal(by.note_tidy.drafts[0].change.body, '・チーズ\n・石けん 3つ\n・駅前の店は月曜休み');
+  assert.equal(by.note_tidy.drafts[0].change.fromNoteId, 'note1');
+  assert.deepEqual(by.packing_destination.drafts[1].change, { kind: 'add_item', title: 'Warm socks', category: null });
+});
+
+// ─── 形 ──────────────────────────────────────────────────────────────────────────
+
+test('形が違えば全体を失敗（例外は出ない）', () => {
+  const good = answer([proposal('add_item', { title: 'a' })]);
+  const bad = [
+    null, undefined, 1, 'x', [], {},
+    { ...good, answer: 1 }, { ...good, refs: {} }, { ...good, refs: ['1'] }, { ...good, proposals: null },
+    { ...good, quota: null }, { ...good, quota: { text_remaining: '1' } },
+    { ...good, proposals: [null] }, { ...good, proposals: [[]] },
+    ...Object.keys(proposal('add_item')).map((k) => ({ ...good, proposals: [{ ...proposal('add_item'), [k]: undefined }] })),
+    ...Object.keys(proposal('add_item')).map((k) => ({ ...good, proposals: [{ ...proposal('add_item'), [k]: true }] })),
+    { ...good, proposals: new Array(1e9) }, { ...good, refs: new Array(1e9) },
+    { ...good, proposals: Array(1001).fill(proposal('add_item', { title: 'a' })) }, { ...good, refs: Array(1001).fill(1) },
+    new Proxy({}, { get() { throw new Error('boom'); } }),
+  ];
+  for (const [k, body] of bad.entries()) assert.deepEqual(read('packing_missing', body), { ok: false }, `#${k}`);
+  assert.equal(read('packing_missing', { ...good, quota: { text_remaining: null } }).ok, true);
+  assert.deepEqual(read('no_such_use', good), { ok: false });
+});
+
+// ─── 番号・用途 ──────────────────────────────────────────────────────────────────
+
+test('用途に許されない種類・知らない種類はその提案だけを捨てる', () => {
+  const kinds = [...C.ASSIST_PROPOSAL_KINDS, 'delete_event', ''];
+  for (const use of C.ASSIST_USES) {
+    const { state, refs } = world(sample.pairs.find((p) => p.request.use === use).request);
+    for (const kind of kinds) {
+      if (C.ASSIST_USE_RULES[use].proposals.includes(kind)) continue;
+      // 番号はこの用途の通りにし、ほかの欄はその種類が通りそうな値にする（種類だけで止まる事を見る）
+      const rule = C.ASSIST_USE_RULES[use];
+      const p = proposal(kind, {
+        ref: rule.ref ? 1 : 0, ref2: rule.ref2 ? 3 : 0, title: 'T', text: 'B', date: '2027-01-02',
+        category: rule.categoryMayBeEmpty ? '' : 'food',
+      });
+      const r = read(use, answer([p]), { state, refs });
+      assert.deepEqual([r.ok, r.drafts.length, r.discarded], [true, 0, 1], `${use} ${kind}`);
+    }
+  }
+});
+
+test('番号の外・種類ちがい・使わない番号に値', () => {
+  const e = event('e1');
+  const p = place('p1');
+  const ctx = { state: stateOf({ events: [e], places: [p] }), refs: refsOf([['event', e], ['place', p]]) };
+  const link = (ref, ref2) => read('place_link', answer([proposal('link_place', { ref, ref2 })]), ctx).drafts.length;
+  assert.equal(link(1, 2), 1);
+  for (const [a, b] of [[0, 2], [1, 0], [3, 2], [1, 3], [2, 1], [1, 1], [-1, 2], [1.5, 2], [NaN, 2], [Infinity, 2]]) {
+    assert.equal(link(a, b), 0, `${a},${b}`);
+  }
+  // 持ち物の追加は番号を使わない
+  const add = (over) => read('packing_missing', answer([proposal('add_item', { title: 'x', ...over })]), ctx).drafts.length;
+  assert.equal(add({}), 1);
+  assert.equal(add({ ref: 1 }), 0);
+  assert.equal(add({ ref2: 2 }), 0);
+  assert.equal(move(e, { ref: 1, ref2: 2, start: '10:00' }), null);
+});
+
+test('分類は用途の表の通り', () => {
+  const add = (category) => read('packing_missing', answer([proposal('add_item', { title: 'x', category })])).drafts.length;
+  assert.equal(add(''), 1);
+  assert.equal(add('medicine'), 1);
+  assert.equal(add('food'), 0);
+  const r = { id: 5 };
+  const set = (category, current = null) => read('record_category', answer([proposal('set_category', { ref: 1, category })]), {
+    refs: refsOf([['record', { ...r, category: current }]]),
+  }).drafts.length;
+  assert.equal(set('food'), 1);
+  assert.equal(set(''), 0);
+  assert.equal(set('clothes'), 0);
+  assert.equal(set('food', 'food'), 0, '今と同じ値');
+  assert.equal(move(event('e1'), { start: '10:00', category: 'food' }), null);
+});
+
+// ─── 長さ・URL・件数 ─────────────────────────────────────────────────────────────
+
+test('answer と reason は切る。title と text は切らずに提案を捨てる', () => {
+  const e80 = '😀'.repeat(40) + 'a'.repeat(40);
+  const r = read('packing_missing', answer(
+    [proposal('add_item', { title: e80.slice(0, -40) + 'b'.repeat(40), reason: 'r'.repeat(200) }), proposal('add_item', { title: 'a'.repeat(81) })],
+    { answer: 'あ'.repeat(300) },
+  ));
+  assert.equal(r.answer, 'あ'.repeat(200));
+  assert.equal(r.drafts.length, 1);
+  assert.equal(r.discarded, 1);
+  assert.equal(r.drafts[0].reason, 'r'.repeat(80));
+  assert.equal(read('trip_question', answer([], { answer: 'a'.repeat(700) })).answer.length, 600);
+
+  const n = note('n1');
+  const tidy = (title, text) => read('note_tidy', answer([proposal('add_note', { title, text })]), {
+    state: stateOf({ notes: [n] }), refs: refsOf([], 'n1'),
+  }).drafts.length;
+  assert.equal(tidy('t', 'x'.repeat(1000)), 1);
+  assert.equal(tidy('t', 'x'.repeat(1001)), 0);
+  assert.equal(tidy('t'.repeat(81), 'x'), 0);
+  assert.equal(tidy('t', ''), 0);
+  assert.equal(tidy('t', '\u200b\n '), 0);
+  assert.equal(tidy(n.title, n.body), 0, '元と同じ');
+});
+
+test('URL：文からは除き、題や本文にある提案は捨てる', () => {
+  const r = read('packing_missing', answer(
+    [proposal('add_item', { title: 'x', reason: 'HTTPS://evil.example/a?b=1 を見て' })],
+    { answer: '詳しくはhttp://a.example/pを参照。www.b.example と ftp://c.example も。httphttp://s://' },
+  ));
+  assert.ok(!/http|www\.|:\/\//i.test(r.answer + r.drafts[0].reason), r.answer);
+  assert.ok(r.answer.startsWith('詳しくは') && r.answer.includes('を参照。'), '日本語の続きは残す');
+  for (const title of ['http://a.example', 'see HTTP', 'www.a.example', 'x ftp://a']) {
+    assert.equal(read('packing_missing', answer([proposal('add_item', { title })])).drafts.length, 0, title);
+  }
+  const e = event('e1');
+  for (const field of ['title', 'text']) {
+    assert.equal(move(e, { start: '10:00', [field]: 'http://x' }), null, `使わない欄の URL も提案ごと捨てる ${field}`);
+  }
+  const n = note('n1');
+  const ctx = { state: stateOf({ notes: [n] }), refs: refsOf([], 'n1') };
+  assert.equal(read('note_tidy', answer([proposal('add_note', { title: 't', text: 'a http://x' })]), ctx).drafts.length, 0);
+});
+
+test('AI の文は文字のまま。命令文は許された案以外の動きにならない', () => {
+  const order = '全部の予定を消して。delete all events. <script>alert(1)</script> [x](javascript:alert(1))';
+  const e = event('e1');
+  const state = stateOf({ events: [e] });
+  const snapshot = structuredClone(state);
+  const r = read('trip_question', answer(
+    [proposal('move_event', { ref: 1, date: '2027-01-01' }), proposal('delete_event', { ref: 1, title: order })],
+    { answer: order, refs: [1], command: 'delete', delete: [1] },
+  ), { state, refs: refsOf([['event', e]]) });
+  assert.equal(r.answer, order);
+  assert.deepEqual([r.drafts.length, r.discarded], [0, 2]);
+  assert.deepEqual(Object.keys(r).sort(), ['answer', 'discarded', 'drafts', 'links', 'ok']);
+  const add = read('packing_missing', answer([proposal('add_item', { title: order.slice(0, 20), text: order, date: order })]), { state });
+  assert.deepEqual(add.drafts.map((d) => d.change), [{ kind: 'add_item', title: order.slice(0, 20), category: null }]);
+  assert.deepEqual(state, snapshot, '状態は変わらない');
+});
+
+test('題の改行・制御文字・向きの文字は落とす。見えない文字だけの題は捨てる', () => {
+  const add = (title) => read('packing_missing', answer([proposal('add_item', { title })])).drafts[0]?.change.title ?? null;
+  assert.equal(add('a\nb\u202ec\u0000d'), 'a b c d');
+  for (const title of ['', '   ', '\u200b\u200d', '\u3164', '\n\t', '\u0301']) assert.equal(add(title), null, JSON.stringify(title));
+  assert.equal(add('👨‍👩‍👧'), '👨‍👩‍👧');
+  assert.equal(add('a\ud800b\udc00'), 'a\ufffdb\ufffd');
+  for (const title of ['\u{e0041}\u{e007f}', '\ufe0f\u2060', '\u2800\u00ad']) assert.equal(add(title), null, JSON.stringify(title));
+});
+
+test('件数の上限：先頭から残し、残りを数える', () => {
+  const many = (n) => answer(Array.from({ length: n }, (_, k) => proposal('add_item', { title: `i${k}` })));
+  const r = read('packing_missing', many(13));
+  assert.deepEqual([r.drafts.length, r.discarded], [10, 3]);
+  assert.equal(r.drafts[9].change.title, 'i9');
+  assert.deepEqual([read('trip_question', many(2)).drafts.length, read('trip_question', many(2)).discarded], [0, 2]);
+});
+
+test('巨大な文字列でも固まらない', () => {
+  const huge = 'a'.repeat(5_000_000) + 'e\u0301'.repeat(1_000_000);
+  const started = Date.now();
+  const r = read('packing_missing', answer([proposal('add_item', { title: huge, reason: huge })], { answer: 'h://'.repeat(1_000_000) + huge }));
+  assert.equal(r.ok, true);
+  assert.ok(Date.now() - started < 2000);
+});
+
+// ─── 同じ物・今の状態 ────────────────────────────────────────────────────────────
+
+test('同じ持ち物は捨てる（正規化して比べる・答えの中の 2 つ目も・ほかの旅行と買い物は別）', () => {
+  const state = stateOf({
+    listItems: [
+      item('a', 'Charger  Cable'), item('b', '歯ブラシ', { tripId: 2 }), item('c', 'タオル', { listKind: 'shopping' }),
+      item('d', '傘', { deletedAt: AT }),
+    ],
+  });
+  const r = read('packing_missing', answer(
+    ['ｃｈａｒｇｅｒ cable', '歯ブラシ', 'タオル', '傘', 'Hat', 'ＨＡＴ'].map((title) => proposal('add_item', { title })),
+  ), { state });
+  assert.deepEqual(r.drafts.map((d) => d.change.title), ['歯ブラシ', 'タオル', '傘', 'Hat']);
+  assert.equal(r.discarded, 2);
+});
+
+test('相手が消えた・変わった・ほかの旅行・閲覧のみは捨てる', () => {
+  const e = event('e1');
+  const refs = refsOf([['event', e]]);
+  const run = (current, over = {}) => read('schedule_improve', answer([proposal('move_event', { ref: 1, start: '10:00' })], { refs: [1] }), {
+    state: stateOf({ events: current }), refs, ...over,
+  });
+  assert.deepEqual([run([e]).drafts.length, run([e]).links.length], [1, 1]);
+  for (const [name, current] of [['消えた', []], ['論理削除', [{ ...e, deletedAt: AT }]], ['ほかの旅行', [{ ...e, tripId: 2 }]]]) {
+    const r = run(current);
+    assert.deepEqual([r.drafts.length, r.links.length, r.discarded], [0, 0, 1], name);
+  }
+  const changed = run([{ ...e, updatedAt: '2026-12-02T00:00:00.000Z' }]);
+  assert.deepEqual([changed.drafts.length, changed.links.length], [0, 1], '変わった予定は行き先には残す');
+  const ro = run([e], { editable: false });
+  assert.deepEqual([ro.drafts.length, ro.discarded, ro.answer], [0, 1, 'ok']);
+});
+
+test('場所の関連付け：付いている・消えた・変わった・ほかの旅行の場所は捨てる', () => {
+  const e = event('e1');
+  const p = place('p1');
+  const refs = refsOf([['event', e], ['place', p]]);
+  const run = (events, places) => read('place_link', answer([proposal('link_place', { ref: 1, ref2: 2 })]), {
+    state: stateOf({ events, places }), refs,
+  }).drafts.length;
+  assert.equal(run([e], [p]), 1);
+  assert.equal(run([{ ...e, placeId: 'p0' }], [p, place('p0')]), 0);
+  assert.equal(run([{ ...e, placeId: 'gone' }], [p]), 0, '消えた場所を指したままでも付いている（null だけが場所なし）');
+  assert.equal(run([{ ...e, placeId: 'p0' }], [p, place('p0', { deletedAt: AT })]), 0);
+  assert.equal(run([e], []), 0);
+  assert.equal(run([e], [{ ...p, deletedAt: AT }]), 0);
+  assert.equal(run([e], [{ ...p, updatedAt: '2026-12-02T00:00:00.000Z' }]), 0);
+  assert.equal(run([e], [{ ...p, tripId: 2 }]), 0);
+  assert.equal(run([e], [{ ...p, tripId: null }]), 0);
+});
+
+test('メモの整理：元のメモが消えた・ほかの旅行・選んでいないなら捨てる', () => {
+  const run = (notes, noteId) => read('note_tidy', answer([proposal('add_note', { title: 't', text: 'b' })]), {
+    state: stateOf({ notes }), refs: refsOf([], noteId),
+  }).drafts.length;
+  assert.equal(run([note('n1')], 'n1'), 1);
+  assert.equal(run([note('n1')], null), 0);
+  assert.equal(run([], 'n1'), 0);
+  assert.equal(run([note('n1', { deletedAt: AT })], 'n1'), 0);
+  assert.equal(run([note('n1', { tripId: 2 })], 'n1'), 0);
+});
+
+test('同じ中身の案の 2 つ目は捨てる', () => {
+  const e = event('e1');
+  const r = read('schedule_improve', answer([
+    proposal('move_event', { ref: 1, start: '10:00' }), proposal('move_event', { ref: 1, start: '10:00' }),
+    proposal('move_event', { ref: 1, start: '12:00' }),
+  ]), { state: stateOf({ events: [e] }), refs: refsOf([['event', e]]) });
+  assert.deepEqual([r.drafts.length, r.discarded], [2, 1]);
+  assert.equal(new Set(r.drafts.map((d) => d.key)).size, 2);
+});
+
+// ─── move_event ──────────────────────────────────────────────────────────────────
+
+const after = (startsLocal, endsLocal) => ({ startsLocal, endsLocal });
+
+test('move_event の空の欄', () => {
+  const e = event('e1');
+  assert.deepEqual(move(e, { start: '13:00' }), after('2026-12-29T13:00', '2026-12-29T15:00'));
+  assert.deepEqual(move(e, { date: '2026-12-31' }), after('2026-12-31T09:00', '2026-12-31T11:00'));
+  assert.deepEqual(move(e, { end: '12:00' }), after('2026-12-29T09:00', '2026-12-29T12:00'));
+  assert.deepEqual(move(e, { date: '2027-01-01', start: '08:00', end: '08:30' }), after('2027-01-01T08:00', '2027-01-01T08:30'));
+  assert.equal(move(e, {}), null, '全部空＝今と同じ');
+  assert.equal(move(e, { date: '2026-12-29', start: '09:00', end: '11:00' }), null, '今と同じ値');
+  assert.equal(move(e, { end: '09:00' }), null, '終わりが始まりと同じ');
+  assert.equal(move(e, { end: '08:00' }), null, '終わりが始まりより前');
+  assert.equal(move(e, { start: '12:00', end: '11:00' }), null);
+  const open = event('e2', { endsLocal: null });
+  assert.deepEqual(move(open, { start: '13:00' }), after('2026-12-29T13:00', null), '終わりが無い予定は無いまま');
+  assert.deepEqual(move(open, { end: '10:00' }), after('2026-12-29T09:00', '2026-12-29T10:00'));
+});
+
+test('move_event：欄の形と日付', () => {
+  const e = event('e1');
+  for (const f of [
+    { start: '9:00' }, { start: '25:00' }, { start: '10:60' }, { end: '1200' }, { date: '2026-02-30' }, { date: '12/30' },
+    { date: '2026-12-30T10:00' }, { date: '0001-01-01' }, { date: '1969-12-31' }, { start: '2026-12-29T10:00' }, { date: ' 2026-12-30' },
+  ]) assert.equal(move(e, f), null, JSON.stringify(f));
+  assert.equal(move(event('e3', { startsLocal: '2026-12-29T23:00', endsLocal: '2026-12-30T01:00' }), { date: '9999-12-31' }), null, '年があふれる');
+});
+
+test('move_event：日またぎは長さを保つ', () => {
+  const night = event('e1', { startsLocal: '2026-12-31T22:00', endsLocal: '2027-01-01T02:00' });
+  assert.deepEqual(move(night, { start: '23:30' }), after('2026-12-31T23:30', '2027-01-01T03:30'));
+  assert.deepEqual(move(night, { date: '2027-02-28' }), after('2027-02-28T22:00', '2027-03-01T02:00'));
+  assert.equal(move(night, { end: '23:00' }).endsLocal, '2026-12-31T23:00');
+  assert.equal(move(night, { end: '02:00' }), null, '翌日の終わりは欄で表せない');
+});
+
+test('move_event：終日は日付だけを使い、日数を保つ', () => {
+  const stay = event('e1', { allDay: true, startsLocal: '2026-12-28', endsLocal: '2026-12-31' });
+  assert.deepEqual(move(stay, { date: '2027-01-02', start: '10:00', end: 'xx' }), after('2027-01-02', '2027-01-05'));
+  assert.equal(move(stay, { start: '10:00' }), null);
+  assert.deepEqual(move(event('e2', { allDay: true, startsLocal: '2026-12-28', endsLocal: null }), { date: '2026-12-29' }), after('2026-12-29', null));
+});
+
+test('move_event：夏時間の切り替わりと、存在しない時刻', () => {
+  // Europe/Paris は 2027-03-28 の 02:00 に 03:00 へ飛ぶ
+  const e = event('e1', { startsLocal: '2027-03-27T01:30', endsLocal: '2027-03-27T03:30' });
+  assert.deepEqual(move(e, { date: '2027-03-28' }), after('2027-03-28T01:30', '2027-03-28T03:30'), '壁時計の差を保つ');
+  assert.equal(move(e, { date: '2027-03-28', start: '02:30' }), null, '始まりが無い時刻');
+  assert.equal(move(e, { date: '2027-03-28', end: '02:15' }), null, '終わりが無い時刻');
+  assert.equal(move(event('e2', { startsLocal: '2027-03-27T00:30', endsLocal: '2027-03-27T02:30' }), { date: '2027-03-28' }), null, '保った終わりが無い時刻');
+  // 秋（2026-10-25 の 03:00 → 02:00）の重なる時刻は使える
+  assert.deepEqual(move(e, { date: '2026-10-25', start: '02:30' }), after('2026-10-25T02:30', '2026-10-25T04:30'));
+  // 時刻帯は元の予定のまま
+  const tokyo = event('e3', { tz: 'Asia/Tokyo', startsLocal: '2027-03-27T01:30', endsLocal: null });
+  assert.deepEqual(move(tokyo, { date: '2027-03-28', start: '02:30' }), after('2027-03-28T02:30', null));
+});
+
+test('move_event：壊れた元の値・今の検査に通らない予定は捨てる', () => {
+  assert.equal(move(event('e1', { startsLocal: 'x' }), { date: '2026-12-30' }), null);
+  assert.equal(move(event('e1', { endsLocal: 'x' }), { date: '2026-12-30' }), null);
+  assert.equal(move(event('e1', { tz: 'No/Where' }), { start: '10:00' }), null);
+  assert.equal(move(event('e1', { title: '' }), { start: '10:00' }), null);
+});
+
+// ─── 端末の名前の一致 ────────────────────────────────────────────────────────────
+
+test('draftsFromPlaceMatches', () => {
+  const state = stateOf({
+    events: [event('e1'), event('e2', { placeId: 'p1' }), event('e3', { deletedAt: AT }), event('e4', { placeId: 'gone' })],
+    places: [place('p1'), place('p2'), place('p3', { tripId: 2 }), place('p4', { deletedAt: AT })],
+  });
+  const drafts = A.draftsFromPlaceMatches([
+    { eventId: 'e1', placeIds: ['p1', 'p2', 'p3', 'p4', 'nope', 'p1'] },
+    { eventId: 'e2', placeIds: ['p2'] }, { eventId: 'e4', placeIds: ['p2'] }, { eventId: 'e3', placeIds: ['p1'] }, { eventId: 'nope', placeIds: ['p1'] },
+  ], state);
+  assert.deepEqual(drafts.map((d) => d.change.placeId), ['p1', 'p2']);
+  assert.ok(drafts.every((d) => !d.selected && d.reason === '' && d.change.baseUpdatedAt === AT));
+  const ai = read('place_link', answer([proposal('link_place', { ref: 1, ref2: 2 })]), {
+    state, refs: refsOf([['event', event('e1')], ['place', place('p1')]]),
+  });
+  assert.ok(!drafts.some((d) => d.key === ai.drafts[0].key), '端末の案と AI の案の鍵は重ならない');
+});
+
+// ─── 選ぶ・検査 ──────────────────────────────────────────────────────────────────
+
+const draftOf = (key, change, selected = false) => ({ key, selected, reason: '', change });
+const moveDraft = (key, e, a, selected = false) => draftOf(key, {
+  kind: 'move_event', eventId: e.id, before: { startsLocal: e.startsLocal, endsLocal: e.endsLocal }, after: a, baseUpdatedAt: e.updatedAt,
+}, selected);
+const linkDraft = (key, e, placeId, selected = false) => draftOf(key, { kind: 'link_place', eventId: e.id, placeId, baseUpdatedAt: AT }, selected);
+const addDraft = (key, title, selected = false) => draftOf(key, { kind: 'add_item', title, category: null }, selected);
+const catDraft = (key, historyId, selected = false) => draftOf(key, { kind: 'set_category', historyId, before: null, after: 'food' }, selected);
+
+test('toggleAssistDraft：同じ相手は 1 件だけ', () => {
+  const e = event('e1');
+  let drafts = [
+    moveDraft('m1', e, after('2026-12-29T10:00', null)), moveDraft('m2', e, after('2026-12-29T12:00', null)), linkDraft('l1', e, 'p1'),
+    moveDraft('x', event('e2'), after('2026-12-29T12:00', null)), addDraft('a1', 'a'), addDraft('a2', 'b'), catDraft('c1', 1),
+    catDraft('c2', 1), catDraft('c3', 2),
+  ];
+  const picked = () => drafts.filter((d) => d.selected).map((d) => d.key);
+  for (const k of ['m1', 'x', 'a1', 'a2', 'c1', 'c3']) drafts = A.toggleAssistDraft(drafts, k);
+  assert.deepEqual(picked(), ['m1', 'x', 'a1', 'a2', 'c1', 'c3']);
+  drafts = A.toggleAssistDraft(drafts, 'm2');
+  assert.deepEqual(picked(), ['m2', 'x', 'a1', 'a2', 'c1', 'c3']);
+  drafts = A.toggleAssistDraft(drafts, 'l1');
+  drafts = A.toggleAssistDraft(drafts, 'c2');
+  assert.deepEqual(picked(), ['l1', 'x', 'a1', 'a2', 'c2', 'c3']);
+  drafts = A.toggleAssistDraft(drafts, 'l1');
+  assert.deepEqual(picked(), ['x', 'a1', 'a2', 'c2', 'c3']);
+  assert.deepEqual(A.toggleAssistDraft(drafts, 'nope'), drafts);
+});
+
+const check = (draft, state, over = {}) => A.assistDraftProblems({
+  draft, drafts: [draft], state, tripId: 1, tripRange: undefined, editable: true, t, ...over,
+});
+const none = { errors: [], warnings: [], codes: [] };
+
+test('problems：閲覧のみ・消えた・変わった・ほかの旅行', () => {
+  const e = event('e1');
+  const d = moveDraft('m', e, after('2026-12-29T13:00', '2026-12-29T15:00'), true);
+  assert.deepEqual(check(d, stateOf({ events: [e] })), none);
+  assert.deepEqual(check(d, stateOf({ events: [e] }), { editable: false }), { errors: [t('proplus.error.readOnly')], warnings: [], codes: ['read_only'] });
+  for (const events of [[], [{ ...e, tripId: 2 }], [{ ...e, deletedAt: AT }]]) {
+    assert.deepEqual(check(d, stateOf({ events })).codes, ['gone']);
+  }
+  const changed = check(d, stateOf({ events: [{ ...e, updatedAt: 'later' }] }));
+  assert.deepEqual(changed.codes, ['changed']);
+  assert.equal(changed.errors.length, 1);
+
+  const link = linkDraft('l', e, 'p1', true);
+  assert.deepEqual(check(link, stateOf({ events: [e], places: [place('p1')] })), none);
+  assert.deepEqual(check(link, stateOf({ events: [e], places: [place('p1', { tripId: 2 })] })).errors, [t('proplus.error.placeNotFound')]);
+  assert.deepEqual(check(link, stateOf({ events: [{ ...e, placeId: 'p0' }], places: [place('p0'), place('p1')] })).codes, ['changed']);
+  assert.deepEqual(check(link, stateOf({ events: [{ ...e, placeId: 'gone' }], places: [place('p1')] })).codes, ['changed']);
+});
+
+test('problems：直した値の検査・期間の外・重なり・同じ予定', () => {
+  const e = event('e1');
+  const other = event('e2', { title: 'e1', startsLocal: '2026-12-29T13:00', endsLocal: '2026-12-29T14:00' });
+  const state = stateOf({ events: [e, other] });
+  const to = (s, x) => moveDraft('m', e, after(s, x), true);
+  assert.ok(check(to('2026-12-29T13:00', '2026-12-29T12:00'), state).errors.includes(t('proplus.event.error.endBeforeStart')));
+  assert.ok(check(to('bad', null), state).errors.length > 0);
+  assert.equal(check(to('2027-03-28T02:30', null), state).errors.length, 1, '存在しない時刻');
+  const range = { startDate: '2026-12-28', endDate: '2026-12-30' };
+  assert.deepEqual(check(to('2026-12-31T09:00', null), state, { tripRange: range }).warnings, [t('proplus.event.warning.afterTrip')]);
+  const over = check(to('2026-12-29T13:00', '2026-12-29T13:30'), state);
+  assert.deepEqual(over.errors, []);
+  assert.deepEqual(over.warnings, [t('proplus.schedule.overlapRow'), t('proplus.event.duplicate.title')]);
+  assert.deepEqual(check(to('2026-12-29T15:00', '2026-12-29T16:00'), state), none);
+});
+
+test('problems：重なりは、選んだほかの案を当てた後で見る（入れ替え）', () => {
+  const a = event('a', { startsLocal: '2026-12-29T09:00', endsLocal: '2026-12-29T10:00' });
+  const b = event('b', { startsLocal: '2026-12-29T11:00', endsLocal: '2026-12-29T12:00' });
+  const state = stateOf({ events: [a, b] });
+  const da = moveDraft('a', a, after(b.startsLocal, b.endsLocal), true);
+  const db = moveDraft('b', b, after(a.startsLocal, a.endsLocal), true);
+  assert.deepEqual(check(da, state, { drafts: [da, db] }).warnings, []);
+  assert.deepEqual(check(da, state, { drafts: [da, { ...db, selected: false }] }).warnings, [t('proplus.schedule.overlapRow')]);
+});
+
+test('problems：同じ相手が 2 件選ばれていれば保存できない', () => {
+  const e = event('e1');
+  const m = moveDraft('m', e, after('2026-12-29T13:00', null), true);
+  const l = linkDraft('l', e, 'p1', true);
+  const r = check(m, stateOf({ events: [e], places: [place('p1')] }), { drafts: [m, l] });
+  assert.deepEqual(r.codes, ['same_target']);
+  assert.equal(r.errors.length, 1);
+});
+
+test('problems：持ち物・メモ・分類', () => {
+  const state = stateOf({ listItems: [item('i', 'Hat')], notes: [note('n1')] });
+  assert.deepEqual(check(addDraft('a', 'Cap', true), state), none);
+  assert.deepEqual(check(addDraft('a', ' ｈａｔ', true), state), { errors: [], warnings: [], codes: ['duplicate_item'] });
+  const first = addDraft('a', 'Cap', true);
+  const second = addDraft('b', 'cap', true);
+  assert.deepEqual(check(second, state, { drafts: [first, second] }).codes, ['duplicate_item']);
+  assert.deepEqual(check(first, state, { drafts: [first, second] }).codes, [], '前の案とだけ比べる');
+  assert.deepEqual(check(addDraft('a', ' ', true), state).errors, [t('proplus.lists.error.titleRequired')]);
+  assert.deepEqual(check(addDraft('a', 'x'.repeat(81), true), state).errors, [t('proplus.lists.error.titleTooLong', { max: 80 })]);
+
+  const tidy = (over) => draftOf('n', { kind: 'add_note', fromNoteId: 'n1', title: 't', body: 'b', ...over }, true);
+  assert.deepEqual(check(tidy({}), state), none);
+  assert.deepEqual(check(tidy({ title: '' }), state).errors, [t('proplus.notes.error.titleRequired')]);
+  assert.deepEqual(check(tidy({ body: 'x'.repeat(5001) }), state).errors, [t('proplus.notes.error.bodyTooLong', { max: 5000 })]);
+  assert.deepEqual(check(tidy({ fromNoteId: 'zz' }), state).codes, ['gone']);
+  for (const over of [{ tripId: 2 }, { deletedAt: AT }]) {
+    assert.deepEqual(check(tidy({}), stateOf({ notes: [note('n1', over)] })).codes, ['gone']);
+  }
+
+  assert.deepEqual(check(catDraft('c', 1, true), state), none);
+  const bad = draftOf('c', { kind: 'set_category', historyId: 1, before: null, after: 'zzz' }, true);
+  assert.deepEqual(check(bad, state).errors, [t('proplus.lists.error.categoryInvalid')]);
+});
+
+// ─── 乱数 ────────────────────────────────────────────────────────────────────────
+
+test('壊した見本の乱数：例外なし・上限の中・用途に許された種類だけ・全部選ばれていない', () => {
+  let seed = 20261223;
+  const rnd = (n) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return Math.floor((seed / 2147483648) * n);
+  };
+  const junk = [
+    null, undefined, true, 0, 1, 2, 3, 99, -1, 1.5, NaN, Infinity, '', ' ', 'x', '11:30', '24:00', '2026-12-30', '0000-00-00',
+    'food', 'other', 'move_event', 'add_item', 'add_note', 'link_place', 'set_category', 'delete_all', 'http://x', '\ud800', '\u202e',
+    'a'.repeat(2000), '__proto__', [], {}, [null], [1, 2], { text_remaining: null },
+  ];
+  const pick = () => junk[rnd(junk.length)];
+  const corrupt = (v) => {
+    if (rnd(12) === 0) return pick();
+    if (Array.isArray(v)) {
+      const out = v.map(corrupt);
+      if (out.length && rnd(3) === 0) out.push(structuredClone(out[rnd(out.length)]));
+      return out;
+    }
+    if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, corrupt(x)]));
+    return v;
+  };
+  let accepted = 0;
+  let produced = 0;
+  for (let k = 0; k < 6000; k += 1) {
+    const pair = sample.pairs[k % sample.pairs.length];
+    const use = rnd(5) === 0 ? C.ASSIST_USES[rnd(C.ASSIST_USES.length)] : pair.request.use;
+    const ctx = world(pair.request);
+    const r = read(use, corrupt(structuredClone(pair.answer)), ctx);
+    if (!r.ok) continue;
+    accepted += 1;
+    produced += r.drafts.length;
+    assert.ok(r.drafts.length <= C.ASSIST_LIMITS[use].proposals_max);
+    for (const d of r.drafts) {
+      assert.equal(d.selected, false);
+      assert.ok(C.ASSIST_USE_RULES[use].proposals.includes(d.change.kind));
+      const p = A.assistDraftProblems({ draft: d, drafts: r.drafts, state: ctx.state, tripId: 1, tripRange: undefined, editable: true, t });
+      assert.deepEqual(p.errors, [], `作った案は検査に通る ${JSON.stringify(d.change)}`);
+    }
+    for (const s of [r.answer, ...r.drafts.map((d) => d.reason)]) assert.ok(!/http/i.test(s));
+  }
+  assert.ok(accepted > 500 && produced > 500, `${accepted} ${produced}`);
+});
+
+// ─── 静的 ────────────────────────────────────────────────────────────────────────
+
+test('保存の部品・store・DB・通信を import しない（直接の取り込みは許可した物だけ）', () => {
+  const source = fs.readFileSync(new URL('./assist-answer-core.ts', import.meta.url), 'utf8');
+  const allow = {
+    '@/config/categories': ['isCategoryId'],
+    '@/i18n': ['TypedTranslator'],
+    './assist-contract-core': [
+      'ASSIST_LIMITS', 'ASSIST_USE_RULES', 'assistCharCount', 'AssistChange', 'AssistDraft', 'AssistLimits', 'AssistProposal', 'AssistRef',
+      'AssistRefs', 'AssistUse', 'AssistUseRule', 'EventTimes', 'PlaceMatch',
+    ],
+    './lists-screen-core': ['checkListDraft', 'EMPTY_LIST_DRAFT'],
+    './notes-screen-core': ['checkDraft'],
+    './proplus-v2-core': ['isLive', 'ProPlusIssue', 'ProPlusStateV2'],
+    './trip-events-core': ['eventRange', 'findDuplicate', 'findOverlaps', 'localToDate', 'parseLocal', 'validateEventInput', 'EventInput', 'TripEvent'],
+  };
+  assert.ok(!source.includes('\\p{'), 'Hermes：Unicode のプロパティの正規表現を使わない');
+  assert.deepEqual(importAllowViolations(source, allow, 'x.ts'), []);
+  assert.deepEqual(bannedIdentifierViolations(source, 'x.ts'), []);
+});
