@@ -18,6 +18,7 @@
 import type { MapPin } from '@/components/proplus/map-canvas.types';
 
 import { resolveEditGate, type EditWriteNotice } from './edit-screen-common-core';
+import { findMapLinks, hasHttpMapLink, openableMapUrl, parseMapLink, type MapLinkApp } from './map-link-core';
 import type { OpenedTripGate } from './opened-trip-core';
 import { hasCoordinate, type CoordSource, type Place, type PlaceInput, type RecordPlaceLink } from './places-core';
 import type { ProPlusAccess } from './proplus-access-core';
@@ -106,7 +107,13 @@ export function resolvePlaceEdit(i: PlaceEditInput): PlaceEditState {
 
 // ─── 下書き ───────────────────────────────────────────────────────────────────────
 
-export type PlaceDraft = { name: string; memo: string; lat: string; lng: string; coordSource: CoordSource | null };
+export type PlaceDraft = {
+  name: string; memo: string; lat: string; lng: string; coordSource: CoordSource | null;
+  /** 地図のリンクの入力欄の文字（空・欄なし＝触っていない） */
+  linkText?: string;
+  /** 貼り付けボタンで決めたリンク・「リンクを消す」（null）。欄なし＝触っていない。入力欄に文字がある間は、入力欄が先 */
+  linkPick?: string | null;
+};
 
 /** 生きている場所（無ければ null） */
 export function livePlaceById(places: readonly Place[], placeId: string | null): Place | null {
@@ -161,9 +168,52 @@ export function placeOtherPins(places: readonly Place[], excludeId: string | nul
 
 // ─── 入力の組み立て（今までの画面の式のまま） ──────────────────────────────────────────
 
-/** 保存する入力。今までの画面の式：座標の種類が無ければ `manual`・旅行はフォームの旅行 */
+/**
+ * 保存する入力。今までの画面の式：座標の種類が無ければ `manual`・旅行はフォームの旅行。
+ * **`mapUrl` は、利用者が地図のリンクの欄を変えた時だけ入れる**（INV-PP09-01。いつも渡すと、許可の表に無いリンクを持つ場所は名前も直せなくなる）
+ */
 export function placeFormInput(draft: PlaceDraft, tripId: number | null): PlaceInput {
-  return { name: draft.name, memo: draft.memo, lat: draft.lat, lng: draft.lng, coordSource: draft.coordSource ?? 'manual', tripId };
+  const input: PlaceInput = { name: draft.name, memo: draft.memo, lat: draft.lat, lng: draft.lng, coordSource: draft.coordSource ?? 'manual', tripId };
+  const { value } = mapLinkEntry(draft);
+  return value === undefined ? input : { ...input, mapUrl: value };
+}
+
+// ─── 地図のリンクの欄（PP-09-B） ──────────────────────────────────────────────────────
+
+/** 入力欄の文字が 1 つのリンクに決まらない時に保存へ渡す値。`parseMapLink` が必ず断る（黙って捨てて保存せず、理由を出して残る） */
+export const REJECTED_MAP_LINK = 'rejected:map-link';
+
+/** 欄の今の値。`value`：保存へ渡すリンク（undefined＝触っていない・null＝消す）。`issue`：入力欄の文字の案内 */
+export function mapLinkEntry(draft: Pick<PlaceDraft, 'linkText' | 'linkPick'>): { value: string | null | undefined; issue: MessageKey | null } {
+  const text = (draft.linkText ?? '').trim();
+  // 空の入力欄は「消す」ではない（打って消しただけで、今のリンクが消えない）
+  if (text === '') return { value: draft.linkPick, issue: null };
+  const links = findMapLinks(text);
+  if (links.length === 1) return { value: links[0].url, issue: null };
+  const issue: MessageKey = links.length > 1 ? 'proplus.mapLink.onlyOne' : hasHttpMapLink(text) ? 'proplus.mapLink.http' : 'proplus.mapLink.none';
+  return { value: REJECTED_MAP_LINK, issue };
+}
+
+/** 貼り付けボタンで受けた文。リンクが 1 つなら決めて入力欄は空にする（URL の文字を出さない）。そうでなければ入力欄へ入れて案内を出す。空は何もしない */
+export function pastedLinkPatch(text: string): Pick<PlaceDraft, 'linkText' | 'linkPick'> {
+  if (text.trim() === '') return {};
+  const links = findMapLinks(text);
+  return links.length === 1 ? { linkText: '', linkPick: links[0].url } : { linkText: text };
+}
+
+/** 「リンクを消す」。保存済みのリンクがある場所は消す指定・無ければ触っていない状態へ戻す */
+export function clearedLinkPatch(storedUrl: string | null | undefined): Pick<PlaceDraft, 'linkText' | 'linkPick'> {
+  return { linkText: '', linkPick: storedUrl ? null : undefined };
+}
+
+/** 欄の見え方。`app`・`openUrl`：出すリンク（開けない値なら null）。`canClear`：消せるリンクがある（開けない保存済みの値も消せる） */
+export function placeLinkView(draft: Pick<PlaceDraft, 'linkText' | 'linkPick'>, storedUrl: string | null | undefined): {
+  app: MapLinkApp | null; openUrl: string | null; issue: MessageKey | null; canClear: boolean;
+} {
+  const { value, issue } = mapLinkEntry(draft);
+  const current = issue !== null || value === undefined ? storedUrl : value;
+  const openUrl = openableMapUrl({ mapUrl: current });
+  return { app: parseMapLink(openUrl)?.app ?? null, openUrl, issue, canClear: Boolean(current) };
 }
 
 // ─── 記録との紐付け ───────────────────────────────────────────────────────────────

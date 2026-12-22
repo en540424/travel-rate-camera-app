@@ -56,6 +56,8 @@ export const FROZEN_HOOK_PATHS = [
   // H-X25 5-B：経路の引数 tripId で開いた旅行の行を読むだけの hook（native・Web。状態の決めは opened-trip-core.ts の純粋関数）
   'src/hooks/use-opened-trip.native.ts',
   'src/hooks/use-opened-trip.ts',
+  // PP-09-B：地図のリンクを開く hook（判断は map-link-core・attachments-screen-core の純粋関数）
+  'src/hooks/use-open-map-link.ts',
 ];
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

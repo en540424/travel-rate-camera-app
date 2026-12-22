@@ -30,6 +30,7 @@ import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useEventCalendar } from '@/hooks/use-event-calendar';
+import { useOpenMapLink } from '@/hooks/use-open-map-link';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
@@ -44,7 +45,7 @@ import {
 import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner, type OpenedTripLoad,
 } from '@/lib/proplus/opened-trip-core';
-import { placeMapHref } from '@/lib/proplus/schedule-nav-core';
+import { openableLinkPlace, placeMapHref } from '@/lib/proplus/schedule-nav-core';
 import { createTapGate, internalHref } from '@/lib/proplus/screen-flow-core';
 import { EVENT_KIND_KEYS, EVENT_KINDS } from '@/lib/proplus/trip-events-core';
 import { useTripStore } from '@/stores/trip-store';
@@ -156,6 +157,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
   const { data } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const calendar = useEventCalendar();
+  const openMapLink = useOpenMapLink();
   // 警告の案内は、押しが続けて来ても（再描画の前の2回目）1回だけ出す（保存そのものの二重の押下は flow の門が止める）
   const warnGate = useRef(createTapGate(Date.now));
 
@@ -172,6 +174,8 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
   const places = eventPlaceChoices(data.places, tripId, draft.placeId);
   // 選んだ場所を地図で開く導線（座標のある・フォームの旅行〈予定の保存先〉の場所だけ。フォームの旅行が使用中と違う時は行き先に tripId を足す。行き先は core が組む）
   const mapHref = placeMapHref(draft.placeId, data.places, tripId, activeTripId);
+  // 選んだ場所の地図のリンクを外で開く（見るだけの人にも出す）
+  const linkPlace = openableLinkPlace(data.places, draft.placeId);
   const deviceTz = deviceTimeZone();
   const lastTz = eventLastTz(data.events, tripId);
   // 旅行の期間の警告は、フォームの旅行の行があり、予定の旅行と同じ時だけ出す（別の旅行の期間で判定しない）。フォームの旅行の行は、使用中の旅行・経路の旅行の行・予定自身の旅行を読んだ行（上の `formTripLoad`）のどれか：
@@ -274,6 +278,9 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
             {places.map((p) => <Chip key={p.id} label={p.name} selected={draft.placeId === p.id} onPress={() => set({ placeId: p.id })} />)}
           </View>
           {mapHref !== null && <GhostButton title={t('proplus.schedule.openMap')} tone="primary" onPress={() => router.push(internalHref(mapHref))} />}
+          {linkPlace !== null && (
+            <GhostButton title={t('proplus.mapLink.open')} accessibilityLabel={t('proplus.mapLink.open.a11y', { name: linkPlace.name })} tone="primary" onPress={() => openMapLink(linkPlace)} />
+          )}
         </>
       )}
       <FormInput label={t('proplus.place.memo.label')} value={draft.memo} onChangeText={(v) => set({ memo: v })} editable={controls.fieldsEditable} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />

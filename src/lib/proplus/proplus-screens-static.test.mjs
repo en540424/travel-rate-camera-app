@@ -1030,7 +1030,11 @@ test('W-17：添付の画面・hook は import の許可リストと外へ出る
 });
 
 test('単位3：予定・場所の編集の画面・hook は import の許可リストと外へ出る識別子の規則に載り、ログを出さない・日本語を直書きしない・外のアプリへ直接出ない', () => {
-  assert.deepEqual([...EDIT_ALLOW_PATHS].sort(), ['src/app/proplus/event-edit.tsx', 'src/app/proplus/place-edit.tsx', 'src/hooks/use-event-calendar.ts', 'src/hooks/use-place-location.ts']);
+  // 期待の変更の理由（PP-09-B）：地図のリンクを開く hook と、公式の貼り付けボタンの部品を足した（同じ規則を当てる）
+  assert.deepEqual([...EDIT_ALLOW_PATHS].sort(), [
+    'src/app/proplus/event-edit.tsx', 'src/app/proplus/place-edit.tsx', 'src/components/proplus/map-link-paste-button.tsx',
+    'src/hooks/use-event-calendar.ts', 'src/hooks/use-open-map-link.ts', 'src/hooks/use-place-location.ts',
+  ]);
   for (const p of EDIT_ALLOW_PATHS) {
     assert.ok(Object.hasOwn(SEARCH_IMPORT_ALLOW, p), `${p}: 許可リストにある`);
     assert.deepEqual(allowListViolations(codeOf(p), p), [], p);

@@ -93,24 +93,37 @@ export function StepButton({ label, accessibilityLabel, disabled, onPress }: { l
 
 /**
  * 行の右に、別に押せる小さなリンクを持つ行（予定の行の「地図で見る」）。`Row` の中にボタンを入れ子にしない（入れ子だと、読み上げで内側のボタンに届かない）ので、
- * 本体とリンクを横に並べた別々の押せる部品にする。`highlighted`：外から開いた予定を目立たせる（色の帯と印。`badge` の文字を出し、読み上げの label は呼び出し側が `accessibilityLabel` で渡す）
+ * 本体とリンクを横に並べた別々の押せる部品にする。`highlighted`：外から開いた予定を目立たせる（色の帯と印。`badge` の文字を出し、読み上げの label は呼び出し側が `accessibilityLabel` で渡す）。
+ * `note`：本体に足す 1 行の短いメモ。`footer`：本体の下の、別に押せるリンク（「地図で開く」。外のアプリへ出るので「↗」）
  */
-export function LinkRow({ title, sub, onPress, highlighted, badge, accessibilityLabel, action }: {
-  title: string; sub?: string; onPress?: () => void; highlighted?: boolean; badge?: string; accessibilityLabel?: string;
+export function LinkRow({ title, sub, note, onPress, highlighted, badge, accessibilityLabel, action, footer }: {
+  title: string; sub?: string; note?: string; onPress?: () => void; highlighted?: boolean; badge?: string; accessibilityLabel?: string;
   action?: { label: string; accessibilityLabel: string; onPress: () => void };
+  footer?: { label: string; accessibilityLabel: string; onPress: () => void };
 }) {
+  const main = (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={highlighted ? { selected: true } : undefined}
+      style={({ pressed }) => [footer ? null : { flex: 1 }, pressed && { opacity: 0.6 }]}>
+      <ThemedText style={styles.rowTitle} numberOfLines={1}>{title}</ThemedText>
+      {sub ? <ThemedText style={styles.rowSub} numberOfLines={2}>{sub}</ThemedText> : null}
+      {note ? <ThemedText style={styles.rowSub} numberOfLines={1}>{note}</ThemedText> : null}
+      {highlighted && badge ? <ThemedText style={styles.rowBadge}>{badge}</ThemedText> : null}
+    </Pressable>
+  );
   return (
     <View style={[styles.row, highlighted && styles.rowOn]}>
-      <Pressable
-        onPress={onPress}
-        disabled={!onPress}
-        accessibilityLabel={accessibilityLabel}
-        accessibilityState={highlighted ? { selected: true } : undefined}
-        style={({ pressed }) => [{ flex: 1 }, pressed && { opacity: 0.6 }]}>
-        <ThemedText style={styles.rowTitle} numberOfLines={1}>{title}</ThemedText>
-        {sub ? <ThemedText style={styles.rowSub} numberOfLines={2}>{sub}</ThemedText> : null}
-        {highlighted && badge ? <ThemedText style={styles.rowBadge}>{badge}</ThemedText> : null}
-      </Pressable>
+      {footer ? (
+        <View style={{ flex: 1 }}>
+          {main}
+          <Pressable onPress={footer.onPress} accessibilityRole="button" accessibilityLabel={footer.accessibilityLabel} hitSlop={6} style={({ pressed }) => [styles.rowFooter, pressed && { opacity: 0.6 }]}>
+            <ThemedText style={styles.rowAction}>{footer.label} ↗</ThemedText>
+          </Pressable>
+        </View>
+      ) : main}
       {action ? (
         <Pressable onPress={action.onPress} accessibilityRole="button" accessibilityLabel={action.accessibilityLabel} hitSlop={6} style={({ pressed }) => pressed && { opacity: 0.6 }}>
           <ThemedText style={styles.rowAction}>{action.label} ›</ThemedText>
@@ -147,4 +160,5 @@ const styles = StyleSheet.create({
   rowOn: { backgroundColor: color.primarySoft, borderLeftWidth: 4, borderLeftColor: color.primary, paddingLeft: spacing.sm },
   rowBadge: { fontSize: 12, fontWeight: '700', color: color.primaryDark, marginTop: 2 },
   rowAction: { fontSize: 13, fontWeight: '700', color: color.primaryDark },
+  rowFooter: { alignSelf: 'flex-start', marginTop: spacing.xs },
 });

@@ -33,12 +33,14 @@ import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { categoryLabelKey, normalizeCategoryId } from '@/config/categories';
 import type { HistoryRow } from '@/db/queries/history';
+import { useOpenMapLink } from '@/hooks/use-open-map-link';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useTripRecords } from '@/hooks/use-trip-records';
 import { useT } from '@/i18n';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { getCurrentLocation, openExternalUrl } from '@/lib/proplus/device-services';
+import { openableMapUrl } from '@/lib/proplus/map-link-core';
 import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeAddParams, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
 import {
   externalNavigationUrl, formatDistance, hasCoordinate, pinKindForSummary, recordNameSource, sortPlaces, summarizePlaceRecords,
@@ -85,6 +87,7 @@ export default function ShoppingMapScreen() {
   // 長押しで選んだ、まだ保存していない地点
   const [draft, setDraft] = useState<{ lat: number; lng: number } | null>(null);
   const editable = canEditProPlusData(access) && !blockedReason;
+  const openMapLink = useOpenMapLink();
 
   const tripFilter = onlyThisTrip && shownTripId !== null ? shownTripId : null;
   const places = useMemo(() => (screen.kind === 'ready' ? sortPlaces(data.places, here, tripFilter) : []), [screen.kind, data.places, here, tripFilter]);
@@ -238,6 +241,7 @@ export default function ShoppingMapScreen() {
                 summary={summaries.get(p.id) ?? null}
                 selected={p.id === selectedId}
                 onNavigate={(app) => navigate(p, app)}
+                onOpenLink={gate.open && openableMapUrl(p) !== null ? () => openMapLink(p) : null}
               />
             </View>
           ))}
@@ -257,11 +261,14 @@ function PlaceCard({
   summary,
   selected,
   onNavigate,
+  onOpenLink,
 }: {
   place: PlaceWithDistance;
   summary: PlaceRecordSummary<HistoryRow> | null;
   selected: boolean;
   onNavigate: (app: 'apple' | 'google') => void;
+  /** 登録した地図のリンクを開く（開けるリンクが無ければ null） */
+  onOpenLink: (() => void) | null;
 }) {
   const t = useT();
   const kind = summary ? pinKindForSummary(summary) : 'place';
@@ -310,6 +317,9 @@ function PlaceCard({
       </View>
 
       <View style={styles.navRow}>
+        {onOpenLink !== null && (
+          <GhostButton title={t('proplus.mapLink.open')} accessibilityLabel={t('proplus.mapLink.open.a11y', { name: place.name })} tone="primary" onPress={onOpenLink} />
+        )}
         <GhostButton title={t('proplus.map.navApple')} tone="primary" onPress={() => onNavigate('apple')} />
         <GhostButton title={t('proplus.map.navGoogle')} onPress={() => onNavigate('google')} />
       </View>

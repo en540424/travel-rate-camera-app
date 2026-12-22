@@ -14,6 +14,7 @@ import type { TypedTranslator } from '@/i18n';
 
 import { eventFormTrip, eventTripRange, type EventFormTrip } from './events-screen-core';
 import { routeAddParams, screenTripId, type OpenedTripGate, type OpenedTripLoad, type RouteTripId } from './opened-trip-core';
+import { openableMapUrl } from './map-link-core';
 import { canViewProPlusData, type ProPlusAccess } from './proplus-access-core';
 import { hasCoordinate, type Place } from './places-core';
 import { localDateIn } from './proplus-projection-core';
@@ -75,6 +76,30 @@ export function parsePlaceParam(raw: unknown, places: readonly Place[], activeTr
  */
 export function navGate(access: ProPlusAccess, blockedReason: string | null | undefined): { open: boolean } {
   return { open: canViewProPlusData(access) && !blockedReason };
+}
+
+// ─── 予定の行の短いメモと「地図で開く」（PP-09-B・設計書 pp09 §4-5） ──────────────────────
+
+/** 地図のリンクを開ける場所（消されていない・`openableMapUrl` が値を返す）。旅行・座標は見ない（名前を出している場所と同じ引き方） */
+export function openableLinkPlace(places: readonly Place[], placeId: string | null): Place | null {
+  const place = placeId === null ? undefined : places.find((p) => p.id === placeId && isLive(p));
+  return place !== undefined && openableMapUrl(place) !== null ? place : null;
+}
+
+/** メモの最初の空でない行（前後の空白は除く）。文字列でない・空なら null（保存ファイルの読み込みは memo の型まで確かめない） */
+export function firstMemoLine(memo: unknown): string | null {
+  if (typeof memo !== 'string') return null;
+  return memo.split(/\r\n|\r|\n|\u2028|\u2029/).map((line) => line.trim()).find((line) => line !== '') ?? null;
+}
+
+/**
+ * 予定の行に足すもの：短いメモ（予定のメモの最初の行 → 無ければ場所のメモの最初の行）と、「地図で開く」の場所。
+ * 門（`navGate`）が閉じている時は、どちらも出さない（今までと同じ一覧）。アプリ内の「地図で見る」の条件（座標のある場所）とは別
+ */
+export function scheduleRowExtras(a: { open: boolean; placeId: string | null; memo: unknown; places: readonly Place[] }): { note: string | null; linkPlace: Place | null } {
+  if (!a.open) return { note: null, linkPlace: null };
+  const place = a.placeId === null ? undefined : a.places.find((p) => p.id === a.placeId && isLive(p));
+  return { note: firstMemoLine(a.memo) ?? firstMemoLine(place?.memo), linkPlace: openableLinkPlace(a.places, a.placeId) };
 }
 
 // ─── 日の並び ─────────────────────────────────────────────────────────────────────

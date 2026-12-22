@@ -108,4 +108,12 @@ export const FROZEN_HOOK_BODIES = {
     "const TRIPS_KEY = 'travelrate:trips';",
     "export function useOpenedTrip(route: RouteTripId): OpenedTripLoad { const id = routeTripToRead(route); return useMemo(() => resolveOpenedTripLoad({ id, result: id === null ? null : openedTripOfStoredRows(localStorage.getItem(TRIPS_KEY), id) }), [id]); }",
   ],
+  "src/hooks/use-open-map-link.ts": [
+    "import { useCallback } from 'react';",
+    "import { Alert, Linking } from 'react-native';",
+    "import { useT } from '@/i18n';",
+    "import { openHttpsUrl } from '@/lib/proplus/attachments-screen-core';",
+    "import { openableMapUrl } from '@/lib/proplus/map-link-core';",
+    "export function useOpenMapLink() { const t = useT(); return useCallback((place: { mapUrl?: string | null; }): void => { void openHttpsUrl({ canOpen: (u) => Linking.canOpenURL(u), open: (u) => Linking.openURL(u) }, openableMapUrl(place)).then((outcome) => { if (outcome !== 'opened') Alert.alert(t('proplus.map.openFailed')); }); }, [t]); }",
+  ],
 };
