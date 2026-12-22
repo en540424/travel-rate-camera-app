@@ -1,5 +1,5 @@
 /**
- * Pro+ のデータの「操作の列」（読み込み・入口の権限の検査・保存・添付・掃除・PX-06）。Zustand・React・expo に依らない（`stores/proplus-store.ts` が包む）。
+ * Pro+ のデータの「操作の列」（読み込み・入口の権限の検査・保存・添付・掃除・PX-06・PX-07）。Zustand・React・expo に依らない（`stores/proplus-store.ts` が包む）。
  * 設計書 §5-3（読み込みの表・保存・添付・掃除・PX-06・W-13 が守ること）・§6-3・INV-14・INV-17・INV-23・INV-24・§7-6（J-6・J-7）。
  *
  * ■ 守ること
@@ -18,18 +18,23 @@
  *   消す前に絶対パスが `proplus/attachments/` の下かを確かめる（`attachment-files.ts`）。掃除は**読み込みの出所が版 2 の本体（`source === 'v2'`）の時だけ**（M-2：移行・復旧した状態は古いかもしれないので、それを正にして消さない）・一覧は `attachments/` の下だけ
  * - PX-06 は利用者が確認した操作（`deleteAll({ confirmed: true })`）からだけ動く。自動で動くのは、印（途中で落ちた削除）の続きだけ（`load` の先頭）
  * - 印が残ったまま削除が終わっていない間は、データを使わず・書かない（`deleteIncomplete`）
+ * - **PX-07（`purgeTrip`。旅行 1 件の Pro+ のデータを消す。`design/px07-08-hard-delete-design-2026-12.md` §3-3）**：列の 1 つの job の中で、
+ *   新しい版の確かめ → 残る記録の読み取り → 通知の取り消し → 保存 → **本体の確かめ** → 控えと版 1 の削除 → 添付のファイルの削除。
+ *   権利（`access`）は条件にしない（INV-24 の例外：利用者が確認した旅行の削除の一部で、失効した人の旅行も消せる必要がある）
+ * - **通知・射影・Watch の口は、1 回 10 秒まで**（§3-9。超えたらその口の失敗）。engine に渡す所で包むので、PX-06 と起動の時の続きにも効く
  */
 import type { TypedTranslator } from '@/i18n';
 
 import type { ProPlusAccess } from './proplus-access-core';
 import { checkAttachmentLimits, addAttachment, attachmentRelPath, deleteAttachment, planAttachmentCleanup, type AttachmentInput } from './proplus-attachments-core';
-import { listAttachmentFiles, placeAttachmentFile, removeAttachmentFile, attachmentsAvailable } from './attachment-files';
+import { listAttachmentFiles, placeAttachmentFile, removeAttachmentFile, resolveAttachmentAbsPath, attachmentsAvailable } from './attachment-files';
 import { planNotifications, type NotificationPlan, type ScheduledMap } from './proplus-notifications-core';
 import { canApplyProPlusOp, canDrainWatchOps } from './proplus-permissions-core';
 import { canDeleteProPlusDataNow } from './proplus-boot-core';
 import { buildWidgetSnapshot, type ProjectionTrip, type WidgetSnapshotResult } from './proplus-projection-core';
 import {
-  anyProPlusDataFileExists, loadProPlusStateV2, resumeProPlusDelete, runProPlusDeleteSteps, saveProPlusStateV2, scanForNewerVersionFile, settleProPlusSave, writeDeleteMarker,
+  anyProPlusDataFileExists, loadProPlusStateV2, parseScheduledMap, PROPLUS_KV_KEYS, removeProPlusCopiesAfterPurge, resumeProPlusDelete, runProPlusDeleteSteps,
+  saveProPlusStateV2, scanForNewerVersionFile, settleProPlusSave, writeDeleteMarker,
   type ProPlusDeleteDeps, type ProPlusDeleteHooks, type ProPlusIoPort, type ProPlusKvPort, type ProPlusLayout,
 } from './proplus-storage-core';
 import {
@@ -37,6 +42,7 @@ import {
 } from './proplus-store-core';
 import { parseMapLink } from './map-link-core';
 import { setPlaceMapUrl } from './place-map-url-core';
+import { purgeTripFromState } from './proplus-trip-purge-core';
 import { applyWatchOps, type WatchOp, type WatchOpAck } from './proplus-watch-ops-core';
 import {
   assertSerializableV2, deleteEventV2, deletePlaceV2, EMPTY_PROPLUS_STATE_V2, liftV1Op, reconcileWithRecordsV2,
@@ -96,6 +102,8 @@ export type ProPlusEngineDeps = {
   /** 操作を始めた時点の表示言語の翻訳関数 */
   getT: () => TypedTranslator;
   hooks?: ProPlusEngineHooks;
+  /** 口の 1 回ごとの時間の上限（ミリ秒）。付けない時は `PROPLUS_HOOK_TIMEOUT_MS`（試験が待たないための差し替え） */
+  hookTimeoutMs?: number;
 };
 
 export type AddAttachmentRequest =
@@ -119,6 +127,58 @@ export type DeleteAllResult =
    * （印が残る＝開き直すと続きから削除する）。`newer_version`・`not_allowed`（読み込み中など）：今は削除できない
    */
   | { ok: false; reason: 'not_confirmed' | 'newer_version' | 'not_allowed' | 'marker_failed' | 'failed' };
+
+/** `purgeTrip` の 2 つ目の引数：**X の記録を除いた全件**の「記録の id → 旅行の id」（旅行の無い記録・旅行の行が無い記録は null） */
+export type ReadSurvivingHistory = () => Promise<ReadonlyMap<number, number | null>>;
+
+/**
+ * - `invalid_trip`：旅行の id が正の整数でない。`not_ready`：読み込み前・読み込み中・`blocked`・削除の途中・保存の結果が不明。`newer_version`：新しい版のファイルがある
+ * - `files_unreadable`：新しい版でないと言い切れない（読めない）。`history_unreadable`：残る記録を読めない・形が違う・X の記録が入っている
+ * - `not_serializable`・`save_failed`：保存できない（本体は前のまま）。`save_unknown`：保存の結果が分からない（以後の書き込みも止まる。`load` で戻る）
+ * - `main_unverified`：保存の後の本体を確かめられない（控え・版 1・添付は消していない）
+ */
+export type PurgeTripStopReason =
+  | 'invalid_trip' | 'not_ready' | 'newer_version' | 'files_unreadable' | 'history_unreadable' | 'not_serializable' | 'save_failed' | 'save_unknown' | 'main_unverified';
+
+/**
+ * 残った物。`copies`：控え・版 1 のファイル（**もう一度呼べば消せる**）。`notifications`・`attachments`：もう一度呼んでも探せない（行がもう無い）。
+ * 通知は次の同期が「行の無いリマインダー」として取り消し、添付のファイルは掃除（`runCleanup`）が消す
+ */
+export type PurgeTripLeft = 'notifications' | 'copies' | 'attachments';
+
+export type PurgeTripResult =
+  | { status: 'done' }
+  /** 本体から旅行の行は消えたが、残りがある。`error` は最初に捕まえた例外（口が付いていない・消したのに在る時は無い） */
+  | { status: 'left'; left: PurgeTripLeft[]; error?: unknown }
+  | { status: 'stopped'; reason: PurgeTripStopReason; error?: unknown };
+
+export const PROPLUS_HOOK_TIMEOUT_MS = 10_000;
+
+export class ProPlusHookTimeoutError extends Error {
+  constructor() {
+    super('proplus hook timeout');
+    this.name = 'ProPlusHookTimeoutError';
+  }
+}
+
+/** 返らない口で列を止めない。時間切れの後に口が返っても・投げても、結果は使わない */
+function withTimeLimit<T>(run: () => Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ProPlusHookTimeoutError()), ms);
+  });
+  return Promise.race([(async () => run())(), limit]).finally(() => clearTimeout(timer));
+}
+
+/** 通知・射影・Watch の控えの 3 つの口を時間の上限で包む（付いていない口は付けないまま：「無い」と「成功した」を混ぜない） */
+function limitHooks(hooks: ProPlusDeleteHooks | undefined, ms: number): ProPlusDeleteHooks {
+  const { cancelNotifications, replaceProjection, clearWatchData } = hooks ?? {};
+  return {
+    cancelNotifications: cancelNotifications && ((c) => withTimeLimit(() => cancelNotifications(c), ms)),
+    replaceProjection: replaceProjection && ((s) => withTimeLimit(() => replaceProjection(s), ms)),
+    clearWatchData: clearWatchData && (() => withTimeLimit(() => clearWatchData(), ms)),
+  };
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -162,6 +222,7 @@ export const proPlusOps = {
 export function createProPlusEngine(deps: ProPlusEngineDeps) {
   const { io, kv, layout } = deps;
   const attachmentsEnabled = deps.attachmentsEnabled && attachmentsAvailable(layout);
+  const hooks = limitHooks(deps.hooks, deps.hookTimeoutMs ?? PROPLUS_HOOK_TIMEOUT_MS);
   let state: ProPlusEngineState = {
     status: 'idle', loadStatus: LOAD_LOADING, blockedReason: null, data: EMPTY_PROPLUS_STATE_V2, access: 'hidden', deleteIncomplete: false,
     saveUnknown: false, filesPresent: false, source: null,
@@ -184,7 +245,7 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
   }
 
   const clock = (): Clock => ({ now: () => deps.now().toISOString(), newId: deps.newId });
-  const deleteDeps = (): ProPlusDeleteDeps => ({ io, kv, layout, access: state.access, now: deps.now, hooks: deps.hooks });
+  const deleteDeps = (): ProPlusDeleteDeps => ({ io, kv, layout, access: state.access, now: deps.now, hooks });
 
   /** 入口の検査（INV-24）。通らなければ利用者に見せる理由、通れば null */
   function gate(t: TypedTranslator): string | null {
@@ -240,6 +301,102 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
   async function removeFiles(paths: readonly string[] | undefined): Promise<void> {
     if (!paths || !attachmentsEnabled) return;
     for (const p of paths) await removeAttachmentFile(io, layout, p); // 失敗しても戻さない（次の掃除で消える）
+  }
+
+  /**
+   * PX-07：消すリマインダーの通知を 1 件ずつ取り消し、**成功した分だけ**を対応表から外す（列の中だけで呼ぶ）。`left` は、取り消し切れなかったか。
+   * 口が付いていない時は何も外さない。時間切れなら残りは試さない（§3-3 の 4）
+   */
+  async function cancelPurgedReminders(reminderIds: readonly string[]): Promise<{ left: boolean; error?: unknown }> {
+    if (reminderIds.length === 0) return { left: false };
+    let failure: unknown;
+    try {
+      const map = { ...parseScheduledMap(await kv.get(PROPLUS_KV_KEYS.notifications)) };
+      const targets = reminderIds.filter((id) => Object.prototype.hasOwnProperty.call(map, id));
+      if (targets.length === 0) return { left: false };
+      if (!hooks.cancelNotifications) return { left: true };
+      let cancelled = 0;
+      for (const reminderId of targets) {
+        try {
+          await hooks.cancelNotifications([{ reminderId, osId: map[reminderId].osId }]);
+        } catch (e) {
+          failure ??= e;
+          if (e instanceof ProPlusHookTimeoutError) break;
+          continue;
+        }
+        delete map[reminderId];
+        cancelled++;
+      }
+      if (cancelled > 0) await kv.set(PROPLUS_KV_KEYS.notifications, JSON.stringify(map));
+      return { left: cancelled < targets.length, error: failure };
+    } catch (e) {
+      return { left: true, error: failure ?? e }; // 対応表を読めない・書けない：残った分は次の同期が取り消す。削除は続ける
+    }
+  }
+
+  /** PX-07 の添付のファイルを消し、無いと確かめる（列の中だけで呼ぶ）。`left` は、残ったか */
+  async function removePurgedFiles(paths: readonly string[]): Promise<{ left: boolean; error?: unknown }> {
+    if (!attachmentsEnabled) return { left: false };
+    let left = false;
+    let failure: unknown;
+    for (const p of paths) {
+      await removeAttachmentFile(io, layout, p);
+      const abs = resolveAttachmentAbsPath(layout, p);
+      try {
+        if (abs !== null && (await io.exists(abs))) left = true;
+      } catch (e) {
+        left = true;
+        failure ??= e;
+      }
+    }
+    return { left, error: failure };
+  }
+
+  /** PX-07 の手順（列の 1 つの job）。順を変えない（§3-3） */
+  async function purgeTripJob(tripId: number, readSurvivingHistory: ReadSurvivingHistory): Promise<PurgeTripResult> {
+    const stop = (reason: PurgeTripStopReason, error?: unknown): PurgeTripResult => ({ status: 'stopped', reason, error });
+    if (!Number.isSafeInteger(tripId) || tripId < 1) return stop('invalid_trip');
+    const ls = state.loadStatus;
+    if (ls.status === 'blocked' && ls.reason === 'newer_version') return stop('newer_version');
+    if (state.saveUnknown || state.deleteIncomplete || ls.status === 'loading' || ls.status === 'blocked') return stop('not_ready');
+    // 1：新しい版のファイルがある・言い切れない時は、何も書かない・消さない
+    const scan = await scanForNewerVersionFile(io, layout);
+    if (scan !== 'clear') return stop(scan === 'newer' ? 'newer_version' : 'files_unreadable');
+    if (ls.status === 'empty') return { status: 'done' };
+    // 2：残る記録は、この job の中で読む。読めなかった時に空で代えない（全部の紐付けが消える）
+    let history: ReadonlyMap<number, number | null>;
+    try {
+      history = await readSurvivingHistory();
+      if (!(history instanceof Map) || [...history.values()].includes(tripId)) return stop('history_unreadable');
+    } catch (e) {
+      return stop('history_unreadable', e);
+    }
+    // 3〜4
+    const purge = purgeTripFromState(state.data, tripId, history, deps.now().toISOString());
+    const left: PurgeTripLeft[] = [];
+    const notified = await cancelPurgedReminders(purge.reminderIds);
+    if (notified.left) left.push('notifications');
+    // 5：変わった時と、v2 の本体が無い時（`.tmp`・`.bak`・v1 から読んでいる）は保存する
+    let mainExists: boolean;
+    try {
+      mainExists = await io.exists(layout.v2.main);
+    } catch (e) {
+      return stop('files_unreadable', e);
+    }
+    if (purge.changed || !mainExists) {
+      const saved = await commit(purge.state);
+      if (saved !== 'ok') return stop(saved === 'unknown' ? 'save_unknown' : saved);
+    }
+    // 6・7：本体を確かめた後だけ控えを消す。変わりが無くても行う（保存の直後に落ちた続き）
+    const cleanup = await removeProPlusCopiesAfterPurge(io, layout, state.data);
+    if (cleanup.status === 'main_unverified') return stop('main_unverified', cleanup.error);
+    if (cleanup.status === 'copies_left') left.push('copies');
+    // 8：添付は保存の後（INV-17）
+    const files = await removePurgedFiles(purge.attachmentPaths);
+    if (files.left) left.push('attachments');
+    set({ filesPresent: await measureFilesPresent() });
+    if (left.length === 0) return { status: 'done' };
+    return { status: 'left', left, error: notified.error ?? (cleanup.status === 'copies_left' ? cleanup.error : undefined) ?? files.error };
   }
 
   return {
@@ -471,6 +628,15 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
         set({ filesPresent: await measureFilesPresent() });
         return { ok: true };
       });
+    },
+
+    /**
+     * PX-07：旅行 1 件の Pro+ のデータを消す（§3-3）。**旅行の行を DB から消した後の流れ（HD-05）からだけ**呼ぶ。何度呼んでもよい。
+     * `readSurvivingHistory` は job の中で呼ぶ：**その中から engine の操作を呼ばない**（列が止まったままになる）。
+     * ファイル・kv・`readSurvivingHistory` が返らない時の上限は無い（口の 3 つと違う）。想定外の例外は握らず reject する
+     */
+    purgeTrip(tripId: number, readSurvivingHistory: ReadSurvivingHistory): Promise<PurgeTripResult> {
+      return enqueue(() => purgeTripJob(tripId, readSurvivingHistory));
     },
 
     // ─── 派生の書き出しの計画（実際の予約・App Group への書き込みは W-16b・W-19） ───

@@ -7,7 +7,7 @@
  * - iOS の `moveAsync` は「移動先を消してから移動」するため、置き換えの途中で落ちると本体が消え得る。そのため3つのファイル（本体・`.tmp`・`.bak`）を使い、
  *   どの時点で落ちても少なくとも1つに直前の内容が残るようにする（読み込みは `proplus-storage-core.ts` の表の順）
  * - 読み込めない（壊れた・新しい版・読み取りの失敗）ファイルがあれば `blocked`。**空の状態を返して上書きさせない**
- * - 版 1 のファイル（`proplus-v1.json`）は読むだけ。消すのは PX-06 だけ
+ * - 版 1 のファイル（`proplus-v1.json`）は読むだけ。消すのは PX-06 と、本体を確かめた後の PX-07 だけ
  * - `documentDirectory` が無い時は、入出力が投げる（読み込みは `blocked: read_error`。`empty` にしない）
  */
 import * as FileSystem from 'expo-file-system/legacy';

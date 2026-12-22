@@ -8,7 +8,7 @@
  * ■ 読み込み（`loadProPlusStateV2`・§5-3 の表の1〜7）
  *   v2 の本体 → `.tmp` → `.bak` の順に、最初に決まったものを使う。本体が壊れている・版が新しい・読み取りの失敗は **`blocked`**（v1 へ戻らない）。
  *   v2 が全部無い（または `.tmp` だけが壊れている）時だけ v1 を読む（今の `loadProPlusState` と同じ順：本体 → `.tmp` → `.bak`）。v1 が読めたら
- *   `migrateV1toV2` → v2 として保存（3段）→ 使う。**v1 のファイルは読むだけで、書き換え・改名・削除をしない**（消すのは PX-06 だけ）。
+ *   `migrateV1toV2` → v2 として保存（3段）→ 使う。**v1 のファイルは読むだけで、書き換え・改名・削除をしない**（消すのは PX-06 と、本体を確かめた後の PX-07 だけ）。
  *   **`empty` は「v1・v2 の本体・`.tmp`・`.bak` が全部無い時」だけ**。読めない・壊れている・新しい版のファイルが1つでもあれば、どの組み合わせでも `blocked`
  *   （今の v1 の読み込みが「壊れた `.tmp`・`.bak` だけ」を `empty` に丸めていたのを、`blocked`（`invalid`）に直した）
  *
@@ -24,6 +24,9 @@
  *   手順 1（kv の印）→ 2（v1：`.tmp`・`.bak`・本体）→ 3（v2：`.tmp`・`.bak`・本体）→ 4（`attachments/`）→ 5（通知の取り消しの計画・kv）→ 6（射影・Watch の控え・kv）→
  *   7（印を消す）。どの手順も「無ければ何もしない」。起動の時に印があれば、読み込みの前に 2〜7 を流す。印を書けなければ**何も消さない**。
  *   通知の取り消し・射影・Watch の差し込み口は `ProPlusDeleteHooks`（実際の呼び出しは W-16b・W-19）
+ *
+ * ■ PX-07（旅行 1 件の完全削除。`removeProPlusCopiesAfterPurge`。`design/px07-08-hard-delete-design-2026-12.md` §3-3 の 6・7）
+ *   ほかの旅行のデータは残すので、**v2 の本体を読み直して、保存した状態と同じと確かめた後だけ**、控え（v2 の `.tmp`・`.bak`）と版 1 を消す（PX-06 と順が逆）
  */
 import { planNotifications, type NotificationCancel, type ScheduledMap } from './proplus-notifications-core';
 import type { ProPlusAccess } from './proplus-access-core';
@@ -528,6 +531,45 @@ export async function anyProPlusDataFileExists(io: ProPlusIoPort, layout: ProPlu
   } catch {
     return true;
   }
+}
+
+// ─── PX-07（旅行 1 件の完全削除の後の片付け） ───────────────────────────────────────
+
+/**
+ * `clean`：本体が `expected` で、控え・版 1 の 5 つが無いと確かめた。`main_unverified`：本体が無い・読めない・壊れている・違う（**何も消していない**）。
+ * `copies_left`：本体は確かめたが、5 つのどれかが残っている（か、無いと確かめられない）
+ */
+export type ProPlusPurgeCleanupResult = { status: 'clean' } | { status: 'main_unverified' | 'copies_left'; error?: unknown };
+
+/**
+ * **v2 の本体だけ**を読み直して `expected` と同じ事を確かめてから、v2 の `.tmp`・`.bak` → v1 の `.tmp`・`.bak`・本体の順に消す。投げない。
+ * `readProPlusStateV2`（`.tmp`・`.bak`・v1 へ落ちる）で確かめてはいけない：保存の④が失敗すると本体が無いまま「新しい状態を読める」ので、
+ * そこで控えを消すと全部の旅行のデータが消える。消えたかは、削除が投げたかでなく、後の `exists` で決める（1 つ失敗しても残りは試す）。
+ * 呼び出しは `proplus-engine-core.ts` の `purgeTrip` だけ（静的テストで固定）
+ */
+export async function removeProPlusCopiesAfterPurge(io: ProPlusIoPort, layout: ProPlusLayout, expected: ProPlusStateV2): Promise<ProPlusPurgeCleanupResult> {
+  try {
+    const main = await readV2(io, layout.v2.main);
+    const disk = main.kind === 'ok' ? stateFingerprint(main.state) : null;
+    if (disk === null || disk !== stateFingerprint(expected)) return { status: 'main_unverified' };
+  } catch (error) {
+    return { status: 'main_unverified', error };
+  }
+  const copies = [layout.v2.tmp, layout.v2.bak, layout.v1.tmp, layout.v1.bak, layout.v1.main];
+  let failure: unknown;
+  for (const p of copies) {
+    try {
+      await io.remove(p);
+    } catch (e) {
+      failure = e;
+    }
+  }
+  try {
+    for (const p of copies) if (await io.exists(p)) return { status: 'copies_left', error: failure };
+  } catch (error) {
+    return { status: 'copies_left', error };
+  }
+  return { status: 'clean' };
 }
 
 /**

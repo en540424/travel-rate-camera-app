@@ -684,7 +684,10 @@ test('PX-06：確認（confirmed: true）が無い呼び出しは動かない。
     }
   };
   walk(root);
-  assert.deepEqual(hits.sort(), ['hooks/use-proplus.ts', 'lib/proplus/proplus-engine-core.ts', 'lib/proplus/proplus-storage-core.ts'].sort(), hits.join(',')); // engine は confirmed: true を確かめた後でだけ呼ぶ（上の assert）
+  // `db/queries/hard-delete.ts` は、同じ名前の DB の関数（PX-08 の全削除）の定義で、PX-06 の呼び出しではない（下で proplus を import しない事を確かめる）
+  const hardDelete = fs.readFileSync(new URL('../../db/queries/hard-delete.ts', import.meta.url), 'utf8');
+  assert.equal(/(from|import)\s*\(?\s*['"][^'"]*proplus/.test(hardDelete), false);
+  assert.deepEqual(hits.sort(), ['db/queries/hard-delete.ts', 'hooks/use-proplus.ts', 'lib/proplus/proplus-engine-core.ts', 'lib/proplus/proplus-storage-core.ts'].sort(), hits.join(',')); // engine は confirmed: true を確かめた後でだけ呼ぶ（上の assert）
   const hook = fs.readFileSync(new URL('../../hooks/use-proplus.ts', import.meta.url), 'utf8');
   const i = hook.indexOf('deleteAllData({ confirmed: true })');
   assert.ok(i > hook.indexOf("style: 'destructive'") && hook.indexOf("style: 'destructive'") > hook.indexOf('Alert.alert(t(\'proplus.dataDelete.confirm.title\')'));
@@ -751,9 +754,10 @@ test('起動の時：印が無ければ何も書かない（hidden の本番も�
 
 // ─── store の静的な形（画面が今までの名前で使う） ────────────────────────────────────────
 
+// `purgeTrip`（PX-07）は公開の名前に足した。INV-24（書き込みは full だけ）の例外：旅行の完全削除の一部なので権利を見ない（`proplus-purge-trip.test.mjs` が全部の権利で確かめる）
 test('store：今までの名前（status・blockedReason・data・load・apply・reconcileAllRecords・proPlusOps）を保ち、loadStatus・access が増える', () => {
   const text = fs.readFileSync(new URL('../../stores/proplus-store.ts', import.meta.url), 'utf8');
-  for (const name of ['status', 'blockedReason', 'data', 'load', 'apply', 'reconcileAllRecords', 'loadStatus', 'access', 'setAccess', 'deleteAllData', 'proPlusOps']) {
+  for (const name of ['status', 'blockedReason', 'data', 'load', 'apply', 'reconcileAllRecords', 'loadStatus', 'access', 'setAccess', 'deleteAllData', 'purgeTrip', 'proPlusOps']) {
     assert.ok(new RegExp(`\\b${name}\\b`).test(text), name);
   }
 });
