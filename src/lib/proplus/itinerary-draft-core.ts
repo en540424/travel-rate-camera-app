@@ -662,10 +662,11 @@ export function itineraryContinuation(args: {
     const headings: number[] = [];
     if (dated) {
       if (dated.dateLine < start) headings.push(dated.dateLine);
-      // 予定より後ろの日付の行と、日付だけの行（元の文と同じように食い違いが分かるようにする）
+      // 根拠の予定の始まりより後ろの日付の行と、日付だけの行を足す（元の文と同じように食い違いが分かるようにする。
+      // 範囲の中でも足すのは、AI が次の見出しまで範囲に入れたのかもしれないため）
       // 読めない日付の行（最終日など）も足す（落とすと、後ろの予定が前の日のまま印なしで通る）
       for (let n = dated.dateLine + 1; n < start; n += 1) {
-        if (text.read(n).unknown || (isDated(n) && (n > dated.to || text.read(n).bare))) headings.push(n);
+        if (text.read(n).unknown || (isDated(n) && (n >= dated.from || text.read(n).bare))) headings.push(n);
       }
     } else {
       // 一番近い短い見出し。それより後ろの日付で始まる長い行（メモ）も足す
@@ -677,11 +678,13 @@ export function itineraryContinuation(args: {
     }
     // 予定の無い短い行は、読めない見出しかもしれない
     const doubtful: number[] = [];
-    for (let n = (dated ? dated.to : headings[headings.length - 1] ?? 0) + 1; n < start; n += 1) {
+    // 予定の範囲は次の見出しまではみ出すことがあるので、範囲の終わりの行（始まりの行は除く）から調べる
+    for (let n = dated ? Math.max(dated.from + 1, dated.to) : (headings[headings.length - 1] ?? 0) + 1; n < start; n += 1) {
       const line = text.read(n);
       const short = lines[n - 1].trim().length <= HEADING_MAX && /\p{L}/u.test(lines[n - 1]);
-      if (short && !headings.includes(n) && line.times.length === 0
-        && !numbered.some((i) => i.from === n)) doubtful.push(n);
+      // 予定の始まりの行は候補にしない。ただし日付のある行は、AI が見出しまで範囲に入れたのかもしれないので候補にする
+      const eventStart = line.dates.length === 0 && line.nth.length === 0 && numbered.some((i) => i.from === n);
+      if (short && !headings.includes(n) && line.times.length === 0 && !eventStart) doubtful.push(n);
     }
     // 日付で始まるメモを足すと、AI が見出しと取り違えても元の文と照らして分からない
     const memoHeading = headings.some((n) => n !== dated?.dateLine && !text.read(n).bare && !text.read(n).unknown);
@@ -807,7 +810,9 @@ function repeatedKeys(drafts: readonly ItineraryDraft[]): Set<string> {
       if (paired.has(d)) continue;
       const { readTitle, rootTextId, readStart, originLines } = d.itinerary;
       // どの下書きがその予定か、題で分からない相手がある
-      const unsure = [...taken].some(([s, holder]) => overlaps(s, d.itinerary) && !near(s.title, holder.itinerary.readTitle));
+      // 組の題が完全には同じでなく、相手の題が余りの題を含むなら、余りがその予定かもしれない（まとめて返した後に分けて返す形など）
+      const unsure = [...taken].some(([s, holder]) => overlaps(s, d.itinerary) && (!near(s.title, holder.itinerary.readTitle)
+        || (s.title !== holder.itinerary.readTitle && readTitle !== '' && s.title.includes(readTitle))));
       if (!unsure) added.push({ title: readTitle, rootTextId, readStart, head: originLines[0], lines: new Set(originLines) });
       else if (!d.itinerary.keyEdited) repeated.add(d.key);
     }

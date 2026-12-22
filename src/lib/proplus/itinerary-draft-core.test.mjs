@@ -938,6 +938,128 @@ test('組の決め方：題が同じ物が先で後から動かさない・数�
   assert.deepEqual(marks(X.editItineraryDraft(unsure, 'it2-1', { title: 'z' }, ctx)), [false, true, false]);
 });
 
+/**
+ * 続きの性質：残した行に付く日付は、元の文での日付と同じか、分からない印が付く。
+ * 「続きの文を見える見出しのとおりに読む AI」の答えが違う日付のまま選ばれるのは、同じ答えを元の文で返しても選ばれる時（1 回の読み取りの限り）だけ。
+ * 1 回目の答えは、範囲のはみ出し・date_line 0・last_line のずれを組み合わせる（more は true。全部読めていても true の形を含む）。続きを 2 回重ねる
+ */
+test('続き：総当たり。行の頭から・次の行から・足した行がある時のどれでも、日付が黙って変わらない', () => {
+  const open = () => X.openItineraryReview({ events: [], tripId: 1, deviceTz: 'Asia/Tokyo' });
+  const ctx = context();
+  const stat = { layouts: 0, firsts: 0, seconds: 0, next: 0, carried: 0, checked: 0 };
+  const bad = [];
+  const judge = (lines, items, origin) => X.addItineraryRead(open(), { textId: 't', lines, origin, items: parsed(items, lines.length), dropped: 0 }, ctx).drafts;
+  for (const h2 of ['1月6日 大阪', '大阪（1/6）', '1月6日', '最終日', 'ゆったりの日']) {
+    for (const m1 of [[], ['メモ']]) {
+      for (const m2 of [[], ['メモ'], ['1/8までに連絡'], ['1月7日 奈良']]) {
+        stat.layouts += 1;
+        const lines = ['1月5日 京都', '09:00 E1', ...m1, '10:00 E2', h2, '11:00 E3', ...m2, '12:00 E4', '13:00 E5', '14:00 E6'];
+        const days = { '1月5日 京都': 5, '1月6日 大阪': 6, '大阪（1/6）': 6, '1月6日': 6, 最終日: 6, ゆったりの日: 6, '1月7日 奈良': 7 };
+        const readable = (s) => s in days && s !== '最終日' && s !== 'ゆったりの日';
+        const events = [];
+        let today = 5;
+        lines.forEach((s, i) => {
+          if (s in days) today = days[s];
+          if (/^\d\d:00 E\d$/.test(s)) events.push({ title: s.slice(6), start: s.slice(0, 5), day: today, line: i + 1 });
+        });
+        /** 文の中の予定と、その上の読める見出し */
+        const view = (text) => text.flatMap((s, i) => {
+          const event = events.find((e) => s === `${e.start} ${e.title}`);
+          if (!event) return [];
+          let dl = i;
+          while (dl > 0 && !readable(text[dl - 1])) dl -= 1;
+          return [{ event, line: i + 1, dl, day: dl ? days[text[dl - 1]] : 0 }];
+        });
+        const answer = (v, size, [df, dt, dl0] = [0, 0, false]) => raw({
+          title: v.event.title, start: v.event.start, month: dl0 || !v.day ? 0 : 1, day: dl0 ? 0 : v.day, date_line: dl0 ? 0 : v.dl,
+          from: Math.min(size, Math.max(1, v.line + df)), to: Math.min(size, v.line + dt),
+        });
+        const SHIFTS = [-1, 0].flatMap((df) => [0, 1].flatMap((dt) => [false, true].map((dl0) => [df, dt, dl0])));
+        /** 先頭から k 件を返した時の答えの組（後ろの 2 件を崩す） */
+        const answers = (seen, k, size, wide) => {
+          let sets = [seen.slice(0, Math.max(0, k - wide)).map((v) => answer(v, size))];
+          for (const v of seen.slice(Math.max(0, k - wide), k)) sets = sets.flatMap((set) => SHIFTS.map((s) => [...set, answer(v, size, s)]));
+          return sets;
+        };
+        const done = new Set();
+        const step = (text, carried, origin, depth) => {
+          const seen = view(text);
+          for (let k = 1; k <= Math.min(seen.length, depth === 1 ? 4 : 2); k += 1) {
+            for (const items of answers(seen, k, text.length, depth === 1 ? 2 : 1)) {
+              const final = items[items.length - 1];
+              for (const last of new Set([final.from - 1, final.from, final.to, final.to + 1])) {
+                if (last < 0 || last > text.length) continue;
+                stat[depth === 1 ? 'firsts' : 'seconds'] += 1;
+                const c = cont(text, items, last, { carried, origin });
+                if (c.kind !== 'continue') continue;
+                if (c.skippedLine) stat.next += 1;
+                const key = JSON.stringify([c.lines, c.origin]);
+                if (done.has(key)) continue;
+                done.add(key);
+                check(c, items, text, origin);
+                if (depth === 1) {
+                  stat.carried += 1;
+                  step(c.lines, c.addedLines.length, c.origin, 2);
+                }
+              }
+            }
+          }
+        };
+        const check = (c, items, text, origin) => {
+          const rest = view(c.lines);
+          if (rest.length === 0) return;
+          const at = c.origin.lineNumbers;
+          const drafts = judge(c.lines, rest.map((v) => answer(v, c.lines.length)), c.origin);
+          rest.forEach((v, i) => {
+            stat.checked += 1;
+            if (!drafts[i].selected || drafts[i].event.date === `2027-01-0${v.event.day}`) return;
+            // 読めない見出し（ゆったりの日）を前の回で読み過ぎた後は、その見出しの下の予定は 1 回の読み取りと同じ限り（見出しを残す事は下で確かめる）
+            const passed = lines.indexOf('ゆったりの日') + 1;
+            if (passed > 0 && origin && !origin.lineNumbers.includes(passed) && v.event.day === 6) return;
+            const line = at[v.line - 1];
+            const same = answer({ ...v, line, dl: v.dl ? at[v.dl - 1] : 0 }, lines.length);
+            if (judge(lines, [same], null)[0].selected) return;
+            bad.push({ lines, items: items.map((x) => [x.title, x.date_line, x.from, x.to]), text, sent: c.lines, event: v.event.title, got: drafts[i].event.date, origin });
+          });
+          // 読めない見出し：最後に受け取った予定の行より後ろにあれば、残す
+          const h = lines.indexOf('ゆったりの日') + 1;
+          const final = items[items.length - 1];
+          const from = origin?.lineNumbers[final.from - 1] ?? final.from;
+          if (h > from && (origin?.lineNumbers.includes(h) ?? true) && !at.includes(h) && rest.some((v, i) => drafts[i].selected && at[v.line - 1] > h && v.event.day === 6)) {
+            bad.push({ lost: 'ゆったりの日', lines, items: items.map((x) => [x.title, x.from, x.to]), sent: c.lines });
+          }
+        };
+        step(lines, 0, null, 1);
+      }
+    }
+  }
+  if (process.env.ITINERARY_REPORT) console.log(JSON.stringify(stat), bad.length, JSON.stringify(bad.slice(0, 3)));
+  assert.ok(stat.next > 1000 && stat.seconds > 10000 && stat.checked > 1000, JSON.stringify(stat));
+  assert.deepEqual(bad.slice(0, 3), [], `${bad.length}`);
+});
+
+test('まとめて返した予定を分けて返し直しても、二重に選ばない', () => {
+  const ctx = context();
+  const lines = ['1月5日', '10:00 A と B'];
+  const origin = { origin: { rootTextId: 't1', lineNumbers: [1, 2] } };
+  const one = (title) => raw({ title, from: 2, to: 2 });
+  const first = add(lines, [one('A と B')], ctx);
+  assert.deepEqual(add(lines, [one('A'), one('B')], ctx, first, origin).drafts.map((d) => d.flags.includes('duplicate')), [false, true, true]);
+  // 題がまったく同じ物で組になれば、残りは別の予定
+  const same = add(lines, [one('A と B'), one('B')], ctx, first, origin);
+  assert.deepEqual(same.drafts.map((d) => d.flags.includes('duplicate')), [false, true, false]);
+});
+
+test('続き：範囲が次の見出しより先までははみ出しても、見出しを足す', () => {
+  const lines = ['1月5日', '10:00 a', '1月6日 大阪', 'x', '11:00 b', '12:00 c', 'd'];
+  const next = cont(lines, [raw({ from: 2, to: 4 }), at(5, { date_line: 0 })], 5);
+  assert.deepEqual(next.addedLines, ['1月5日', '1月6日 大阪', 'x']);
+});
+
+test('続き：範囲の始まりが次の日の見出しの時、次の行から始めて見出しを落とさない（足すと同じ長さになるなら作らない）', () => {
+  assert.equal(cont(['1月5日', '1月6日 大阪', '11:00 b', '12:00 c', 'd'], [raw({ from: 2, to: 3 })], 3, { carried: 1 }).kind, 'unavailable');
+});
+
 // ─── 端末の時刻帯に依存しない ────────────────────────────────────────────────────
 
 test('端末の時刻帯を変えても同じ結果', () => {
