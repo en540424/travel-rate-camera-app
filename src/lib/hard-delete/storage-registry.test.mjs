@@ -2,9 +2,13 @@
  * 登録簿（`storage-registry-core.ts`）と今のコードの食い違いを落とす静的な試験（設計書 §3-10・I-14）。
  * コードは構文木で読む（コメントは数えない）。
  *
- * この試験が見つけられない形（レビューで見る）：`_v<数字>`・`-v<数字>.json`・`travelrate:` の形でない名前の保存物／
- * 文字列を組み立てて作るキー（末尾の版だけを足す等）／import の時の読み取りのうち、オブジェクトのメソッドや
- * class を介して呼ぶ形／ネイティブ（Swift）が書く物。
+ * この試験が見つけられない形（レビューで見る）：
+ * - `_v<数字>`・`-v<数字>.json`・`travelrate:`・フォルダー（`名前/`）の形でない名前の保存物。末尾に `/` の無いフォルダー名
+ *   （`${dir}share-inbox`）・`/` で始まる書き方（`${dir}/share-inbox/`。画面の経路と区別できない形）
+ * - 文字列を組み立てて作るキー・表の名前（末尾の版だけを足す・`CREATE TABLE ${name}`）
+ * - 保存の口を引数で受け取る部品の中の使い方／`globalThis['index' + 'edDB']` のような名前の組み立て
+ * - import の時の読み取りのうち、オブジェクトのメソッドや class を介して呼ぶ形
+ * - ネイティブ（Swift）とライブラリの中が書く物
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -126,12 +130,71 @@ test('コードの中の kv のキー・Web のキー・ファイル名と、登
   }
 });
 
-test('DB の表は全部登録簿に在る', () => {
-  const sql = findAll(FILES.get('src/db/schema.ts'), (n) => ts.isStringLiteralLike(n) || ts.isTemplateExpression(n)).map((n) => n.getText()).join('\n');
-  const created = [...new Set([...sql.matchAll(/CREATE TABLE (?:IF NOT EXISTS )?(\w+)/g)].map((m) => m[1]))];
+/** `/` で終わる相対のフォルダー名の形の文字列のうち、保存先ではない物 */
+const NOT_STORAGE_FOLDERS = new Set([
+  'x/', // deep link の道（deep-link-core）
+]);
+
+const literalsOf = (sf) => findAll(sf, (n) => ts.isStringLiteralLike(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n));
+
+test('登録していないフォルダー名の文字列が無い', () => {
+  const known = new Set();
+  for (const e of STORAGE_REGISTRY) {
+    if (e.store !== 'document') continue;
+    const parts = e.name.split('/').slice(0, -1);
+    for (let from = 0; from < parts.length; from += 1) {
+      for (let to = from + 1; to <= parts.length; to += 1) known.add(`${parts.slice(from, to).join('/')}/`);
+    }
+  }
+  for (const [file, sf] of FILES) {
+    for (const node of literalsOf(sf)) {
+      // `/` で始まる文字列は画面の経路と同じ形なので見ない（相対の形だけを見る）
+      if (!/^([\w-]+\/)+$/.test(node.text) || known.has(node.text) || NOT_STORAGE_FOLDERS.has(node.text)) continue;
+      ok(false, `${file} のフォルダー「${node.text}」が登録簿に無い。${HOW}`);
+    }
+  }
+});
+
+test('expo-sqlite で DB を開くのは決まったファイルだけ（別の名前の import を含む）', () => {
+  const opens = (name) => /^(openDatabase|SQLiteProvider|importDatabaseFromAsset|deserializeDatabase|backupDatabase)/.test(name);
+  const found = filesWhere((sf) => {
+    const imports = sf.statements.filter((s) => ts.isImportDeclaration(s) && s.moduleSpecifier.text === 'expo-sqlite' && !s.importClause?.isTypeOnly);
+    const named = imports.some((s) => {
+      const bindings = s.importClause?.namedBindings;
+      if (!bindings) return false;
+      if (ts.isNamespaceImport(bindings)) return true;
+      return bindings.elements.some((e) => !e.isTypeOnly && opens((e.propertyName ?? e.name).text));
+    });
+    const dynamic = findAll(sf, (n) => ts.isCallExpression(n) && n.arguments.length === 1 && ts.isStringLiteralLike(n.arguments[0])
+      && n.arguments[0].text === 'expo-sqlite'
+      && (n.expression.kind === ts.SyntaxKind.ImportKeyword || n.expression.getText() === 'require')).length > 0;
+    const reexport = sf.statements.some((s) => ts.isExportDeclaration(s) && s.moduleSpecifier?.text === 'expo-sqlite' && !s.isTypeOnly);
+    return named || dynamic || reexport;
+  });
+  sameList(found, STORAGE_CODE_FILES.sqliteOpen, 'DB を開くファイル');
+});
+
+test('使っていない保存の仕組み（sessionStorage・indexedDB・Settings・localStorage の差し込み）が無い', () => {
+  const banned = filesWhere((sf) => findAll(sf, (n) => ts.isIdentifier(n) && (n.text === 'sessionStorage' || n.text === 'indexedDB')).length > 0
+    || specifiersOf(sf).some((s) => s.startsWith('expo-sqlite/localStorage'))
+    || findAll(sf, (n) => (ts.isImportSpecifier(n) && (n.propertyName ?? n.name).text === 'Settings'
+      && n.parent.parent.parent.moduleSpecifier.text === 'react-native')
+      || (ts.isPropertyAccessExpression(n) && n.name.text === 'Settings' && /require\(['"]react-native['"]\)$/.test(n.expression.getText()))).length > 0);
+  deepEqual(banned, [], `新しい保存の仕組みは登録簿に入れる形を先に決める。${HOW}`);
+});
+
+test('DB の表は全部登録簿に在る（src・modules の全部の CREATE TABLE）', () => {
   const registered = STORAGE_REGISTRY.filter((e) => e.store === 'db').map((e) => e.name);
-  ok(created.length >= 3);
-  for (const table of created) ok(registered.includes(table), `表「${table}」が登録簿に無い。${HOW}`);
+  const created = new Set();
+  for (const [file, sf] of FILES) {
+    for (const { text } of literalsOf(sf)) {
+      for (const m of text.matchAll(/CREATE\s+(?:VIRTUAL\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["'`[]?(\w*)/gi)) {
+        ok(registered.includes(m[1]), `${file} の表「${m[1] || '（名前を組み立てている）'}」が登録簿に無い。${HOW}`);
+        created.add(m[1]);
+      }
+    }
+  }
+  ok(created.size >= 3);
 });
 
 // ─── kv・DB・localStorage を import の時に読むファイル ─────────────────────────────
@@ -244,6 +307,58 @@ test('名前が重ならない・全部の行に理由が在る', () => {
   const ids = STORAGE_REGISTRY.map((e) => `${e.store}:${e.name}`);
   equal(new Set(ids).size, ids.length);
   for (const e of STORAGE_REGISTRY) ok(e.reason.length > 0 && e.name.length > 0);
+});
+
+/**
+ * 設計書 §2-1・§3-10 の表。[置き場, 名前, 誰が消すか, Web のキー]。
+ * 1 行の変更・削除・追加で落ちる。変える時は、先に設計書の表を見る。
+ */
+const DESIGN_TABLE = [
+  ['db', 'trips', 'gate'],
+  ['db', 'conversion_history', 'gate'],
+  ['db', 'exchange_rates', 'gate'],
+  ['db', 'sqlite_sequence', 'never'],
+  ['db', 'travelrate.db', 'never'],
+  ['web', 'travelrate:trips', 'gate'],
+  ['web', 'travelrate:history', 'gate'],
+  ['web', 'travelrate:rates', 'gate'],
+  ['document', 'photos/', 'gate'],
+  ['document', 'proplus/proplus-v2.json', 'px06', 'travelrate:proplus_v2'],
+  ['document', 'proplus/proplus-v2.json.tmp', 'px06', 'travelrate:proplus_v2.tmp'],
+  ['document', 'proplus/proplus-v2.json.bak', 'px06', 'travelrate:proplus_v2.bak'],
+  ['document', 'proplus/proplus-v1.json', 'px06', 'travelrate:proplus_v1'],
+  ['document', 'proplus/proplus-v1.json.tmp', 'px06', 'travelrate:proplus_v1.tmp'],
+  ['document', 'proplus/proplus-v1.json.bak', 'px06', 'travelrate:proplus_v1.bak'],
+  ['document', 'proplus/attachments/', 'px06'],
+  ['document', 'proplus/ai-consent-v1.json', 'gate'],
+  ['cache', '*.csv', 'gate'],
+  ['cache', 'expo-image', 'gate'],
+  ['cache', 'Camera', 'gate'],
+  ['cache', 'ImagePicker', 'gate'],
+  ['os', 'scheduled notifications', 'px06'],
+  ['os', 'app group and watch copies', 'px06'],
+  ['kv', 'fx_snapshot_v1', 'gate'],
+  ['kv', 'fx_state_v1', 'gate'],
+  ['kv', 'fx_settings_v1', 'gate'],
+  ['kv', 'currency_recent_v1', 'gate'],
+  ['kv', 'home_currency_v1', 'gate', 'travelrate:home_currency_v1'],
+  ['kv', 'csv_format_v1', 'gate'],
+  ['kv', 'smart_camera_enabled_v1', 'gate'],
+  ['kv', 'tts_voice_preferences_v1', 'gate'],
+  ['kv', 'translation_local_language_v1', 'gate'],
+  ['kv', 'trip_delete_pending_v1', 'gate'],
+  ['kv', 'all_data_delete_pending_v1', 'gate_last'],
+  ['kv', 'proplus_delete_pending_v1', 'px06', 'travelrate:proplus_delete_pending_v1'],
+  ['kv', 'proplus_notifications_v1', 'px06', 'travelrate:proplus_notifications_v1'],
+  ['kv', 'proplus_watch_ops_v1', 'px06', 'travelrate:proplus_watch_ops_v1'],
+  ['kv', 'dev_plan_override_v1', 'never'],
+];
+
+test('登録簿の全部の行（置き場・名前・誰が消すか・Web のキー）が設計の表と一致する', () => {
+  // 為替の行は実際のキーで比べる（Web のキーは `travelrate:` を付けた物で、`gateWebKeys` の試験が見る）
+  const rows = STORAGE_REGISTRY.map((e) => [e.store, kvKeyOf(e, FX_KV_KEYS), e.deletedBy, ...(e.webKeys ?? [])]);
+  const sorted = (list) => list.map((row) => JSON.stringify(row)).sort();
+  deepEqual(sorted(rows), sorted(DESIGN_TABLE), HOW);
 });
 
 test('§3-10 の表：誰がどの kv のキーを消すか', () => {

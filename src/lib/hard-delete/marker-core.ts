@@ -48,6 +48,8 @@ export type MarkerRead<T> =
 
 /** `unknown`：書いた後に読み直せない（書けたかどうか分からない） */
 export type MarkerWriteResult = 'written' | 'not_written' | 'unknown';
+/** `droppedPhotos`：渡した `photos` のうち、ファイル名として正しくないので印に入れなかった数（重なりは数えない） */
+export type TripMarkerWriteResult = { result: MarkerWriteResult; droppedPhotos: number };
 export type MarkerClearResult = 'removed' | 'overwritten' | 'failed';
 
 // ─── 欄の検査 ──────────────────────────────────────────────────────────────────────
@@ -62,9 +64,9 @@ function isSafeIntegerFrom(value: unknown, min: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
 }
 
-/** 空でない・`.` と `..` でない・区切り（`/`・`\`）と制御文字を含まないファイル名 */
+/** 空でない・`.` と `..` でない・区切り（`/`・`\`）と制御文字と `%`（URI の書き方で別の名前に化ける）を含まないファイル名 */
 export function isPhotoFileName(value: unknown): value is string {
-  return typeof value === 'string' && value !== '' && value !== '.' && value !== '..' && !/[/\\\u0000-\u001f\u007f-\u009f]/.test(value);
+  return typeof value === 'string' && value !== '' && value !== '.' && value !== '..' && !/[%/\\\u0000-\u001f\u007f-\u009f]/.test(value);
 }
 
 function cleanPhotoNames(values: readonly unknown[]): string[] {
@@ -173,11 +175,16 @@ async function writeAndVerify(kv: MarkerKv, key: string, text: string): Promise<
   }
 }
 
-/** 正しくない印は書かない（`not_written`。kv に触れない） */
-export async function writeTripDeleteMarker(kv: MarkerKv, marker: TripDeleteMarker): Promise<MarkerWriteResult> {
+/**
+ * 正しくない印は書かない（`not_written`。kv に触れない）。
+ * `written` でも `droppedPhotos` が 0 でなければ、その写真の名前は控えられていない（I-7。呼び手は記録を消す前に見る）。
+ * 数えるには、控える名前を `buildTripDeleteMarker` に通さず、そのまま渡す（組み立てで先に捨てると 0 になる）。
+ */
+export async function writeTripDeleteMarker(kv: MarkerKv, marker: TripDeleteMarker): Promise<TripMarkerWriteResult> {
   const checked = buildTripDeleteMarker(marker);
-  if (!checked) return 'not_written';
-  return writeAndVerify(kv, TRIP_DELETE_MARKER_KEY, JSON.stringify(checked));
+  const droppedPhotos = Array.isArray(marker.photos) ? marker.photos.filter((name) => !isPhotoFileName(name)).length : 0;
+  if (!checked) return { result: 'not_written', droppedPhotos };
+  return { result: await writeAndVerify(kv, TRIP_DELETE_MARKER_KEY, JSON.stringify(checked)), droppedPhotos };
 }
 
 export async function writeAllDataDeleteMarker(kv: MarkerKv, marker: AllDataDeleteMarker): Promise<MarkerWriteResult> {
@@ -221,7 +228,8 @@ export function clearAllDataDeleteMarker(kv: MarkerKv): Promise<MarkerClearResul
  * - `resume`：残りの手順を流す
  *
  * 新しい削除を始める前の片付け（§3-2）も同じ表を使う：`nothing` は始める／`clear` は印を消して始める／
- * `wait` は `previous_pending` で断る／`sweep`・`resume` は先に流す（`resume` が済まなければ `previous_pending`）。
+ * `wait` は `previous_pending` で断る／`sweep`・`resume` は先に流し、済まなければ `previous_pending`
+ * （`done: true` の掃きが済まない時も同じ）。
  */
 export type TripMarkerAction = 'nothing' | 'clear' | 'wait' | 'sweep' | 'resume';
 
@@ -269,21 +277,23 @@ export function stageForAllDataConfirmation(previous: MarkerRead<AllDataDeleteMa
   }
 }
 
-/** 確認の直後の書き込みに失敗した時、印を消してよいのは、前に印が無かった時（形の違う値を含む）だけ */
+/**
+ * 確認の直後の書き込みに失敗した時に印を消すか（§3-7 の手順 1・D1-3）。前の印が無い・形が違う・`requested` なら消す
+ * （残すと、始められなかったと伝えた後に、次の起動で聞かずに消し得る）。`started`・読めない・新しい版は残す
+ */
 export function mayClearAfterFailedConfirmation(previous: MarkerRead<AllDataDeleteMarker>): boolean {
+  if (previous.kind === 'ok') return previous.marker.stage === 'requested';
   return previous.kind === 'none' || previous.kind === 'invalid';
 }
 
 /**
  * 段階の書き換え（§3-7 の 2-3）に失敗した後、今の段階を決め直す。`previous` は書く前の印の段階。
  * 前が `started` なら何を読んでも `started`（聞き直しの後の上限の書き直し。前の回で消している）。
- * 前が `requested` なら読み直した結果で決める。`unknown`（読めない・新しい版）は `requested` と扱わない（「やめる」を出さない側）
+ * 前が `requested` なら：正しい→その段階／無い→`requested`（まだ何も消していない。出口は「やめる」）／
+ * 形が違う・読めない・新しい版→`started` の側（効いたのに投げた時のため。「やめる」を出さない）
  */
-export function stageAfterFailedStageWrite(
-  previous: AllDataDeleteStage,
-  reread: MarkerRead<AllDataDeleteMarker>,
-): AllDataDeleteStage | 'unknown' {
+export function stageAfterFailedStageWrite(previous: AllDataDeleteStage, reread: MarkerRead<AllDataDeleteMarker>): AllDataDeleteStage {
   if (previous === 'started') return 'started';
   if (reread.kind === 'ok') return reread.marker.stage;
-  return reread.kind === 'none' || reread.kind === 'invalid' ? 'requested' : 'unknown';
+  return reread.kind === 'none' ? 'requested' : 'started';
 }

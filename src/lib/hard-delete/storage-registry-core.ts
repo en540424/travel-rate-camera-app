@@ -140,6 +140,8 @@ export const STORAGE_CODE_FILES = {
     'src/lib/proplus/proplus-storage.ts',
     'src/utils/resolve-image-uri.ts',
   ],
+  /** `expo-sqlite` で DB を開く（新しい DB ファイルは `db` の行も足す） */
+  sqliteOpen: ['src/components/db-provider.native.tsx'],
   /** `localStorage` に触れる（Web） */
   localStorage: [
     'src/hooks/use-active-trip-reader.ts',

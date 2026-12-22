@@ -138,7 +138,7 @@ test('startedAt・wasActive・done・stage', async () => {
 
 test('photos：配列でなければ形が違う。正しくない名前はその名前だけ捨て、重なりを除く', async () => {
   for (const photos of [null, undefined, 'a.jpg', {}, 1]) deepEqual(await tripWith({ photos }), { kind: 'invalid' });
-  const bad = ['', '.', '..', '../a.jpg', 'a/b.jpg', '/a.jpg', 'photos/a.jpg', 'a\\b.jpg', 'a\u0000.jpg', 'a\n.jpg', 'a\u007f', 'a\u0085', 1, null, {}];
+  const bad = ['%', '%2e%2e', '..%2Fa.jpg', 'a%20b.jpg', '', '.', '..', '../a.jpg', 'a/b.jpg', '/a.jpg', 'photos/a.jpg', 'a\\b.jpg', 'a\u0000.jpg', 'a\n.jpg', 'a\u007f', 'a\u0085', 1, null, {}];
   for (const name of bad) equal(isPhotoFileName(name), false, JSON.stringify(name));
   const long = `${'x'.repeat(300)}.jpg`;
   const good = ['a.jpg', '..a.jpg', '.hidden', 'a b.jpg', long];
@@ -151,14 +151,16 @@ test('知らない欄は無視し、書く時は持ち込まない', async () =>
   deepEqual(await tripWith({ extra: 1 }), { kind: 'ok', marker: TRIP });
   deepEqual(await allWith({ extra: { a: 1 } }), { kind: 'ok', marker: ALL });
   const kv = fakeKv();
-  equal(await writeTripDeleteMarker(kv, { ...TRIP, extra: 1 }), 'written');
+  equal(await writeTripResult(kv, { ...TRIP, extra: 1 }), 'written');
   equal(await writeAllDataDeleteMarker(kv, { ...ALL, extra: 1 }), 'written');
   deepEqual(JSON.parse(kv.data.get(TRIP_KEY)), TRIP);
   deepEqual(JSON.parse(kv.data.get(ALL_KEY)), ALL);
 });
 
+const writeTripResult = async (kv, marker) => (await writeTripDeleteMarker(kv, marker)).result;
+
 const WRITERS = [
-  [writeTripDeleteMarker, TRIP_KEY, TRIP],
+  [writeTripResult, TRIP_KEY, TRIP],
   [writeAllDataDeleteMarker, ALL_KEY, ALL],
 ];
 
@@ -185,11 +187,21 @@ test('書き込み：読み直して確かめる', async () => {
 
 test('書き込み：正しくない印は kv に触れない', async () => {
   const kv = fakeKv();
-  equal(await writeTripDeleteMarker(kv, { ...TRIP, tripId: Number.NaN }), 'not_written');
-  equal(await writeTripDeleteMarker(kv, { ...TRIP, startedAt: 'x' }), 'not_written');
+  equal(await writeTripResult(kv, { ...TRIP, tripId: Number.NaN }), 'not_written');
+  equal(await writeTripResult(kv, { ...TRIP, startedAt: 'x' }), 'not_written');
   equal(await writeAllDataDeleteMarker(kv, { ...ALL, maxTripId: null }), 'not_written');
   equal(await writeAllDataDeleteMarker(kv, { ...ALL, maxHistoryId: Number.NaN }), 'not_written');
   deepEqual(kv.calls, []);
+});
+
+test('書き込み：捨てた写真の名前の数を返す（重なりは数えない）', async () => {
+  const kv = fakeKv();
+  deepEqual(await writeTripDeleteMarker(kv, TRIP), { result: 'written', droppedPhotos: 0 });
+  const photos = ['a.jpg', 'a.jpg', '../x', 'b%20.jpg', '', 'b.jpg'];
+  deepEqual(await writeTripDeleteMarker(kv, { ...TRIP, photos }), { result: 'written', droppedPhotos: 3 });
+  deepEqual(JSON.parse(kv.data.get(TRIP_KEY)).photos, ['a.jpg', 'b.jpg']);
+  deepEqual(await writeTripDeleteMarker(fakeKv({}, { set: boom }), { ...TRIP, photos }), { result: 'not_written', droppedPhotos: 3 });
+  deepEqual(await writeTripDeleteMarker(kv, { ...TRIP, tripId: 0, photos }), { result: 'not_written', droppedPhotos: 3 });
 });
 
 test('消し方：消して読み直す。残る時は cancelled を上書きして確かめる', async () => {
@@ -246,7 +258,7 @@ test('§3-6 の表・中-1・小3：読み取りごとの門の動き・Pro+・�
     [INVALID, 'clear_then_open', false, 'requested', true],
     [NEWER, 'open_untouched', false, null, false],
     [UNREADABLE, 'open_blocked', true, 'started', false],
-    [ok(ALL), 'run', true, 'requested', false],
+    [ok(ALL), 'run', true, 'requested', true],
     [ok({ ...ALL, stage: 'started' }), 'run', true, 'started', false],
   ];
   for (const [read, gate, holds, stage, mayClear] of rows) {
@@ -264,9 +276,9 @@ test('小5：段階の書き換えに失敗した後は、書く前の段階と�
     [ok(ALL), 'requested'],
     [ok({ ...ALL, stage: 'started' }), 'started'],
     [NONE, 'requested'],
-    [INVALID, 'requested'],
-    [UNREADABLE, 'unknown'],
-    [NEWER, 'unknown'],
+    [INVALID, 'started'],
+    [UNREADABLE, 'started'],
+    [NEWER, 'started'],
   ];
   for (const [reread, expected] of rows) {
     equal(stageAfterFailedStageWrite('requested', reread), expected, JSON.stringify(reread));
