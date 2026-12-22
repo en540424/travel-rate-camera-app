@@ -65,8 +65,8 @@ function load(path, stubs) {
 }
 
 /** 門を 1 つ描く。`view`：流れの最初の画面。`start`：`flow.start` の中身（既定は、すぐ `open`） */
-async function mount({ view = { kind: 'checking' }, start, front = async () => ({ kind: 'nothing' }), os = 'ios' } = {}) {
-  const log = { calls: [], announced: [], hidden: 0, children: 0, buttons: {}, appState: new Set(), back: new Set() };
+async function mount({ view = { kind: 'checking' }, start, front = async () => ({ kind: 'nothing' }), back = async () => ({ kind: 'done', tripId: 5 }), os = 'ios' } = {}) {
+  const log = { calls: [], announced: [], hidden: 0, children: 0, buttons: {}, appState: new Set(), back: new Set(), gone: [] };
   const listeners = new Set();
   let current = view;
   const show = (next) => {
@@ -106,7 +106,9 @@ async function mount({ view = { kind: 'checking' }, start, front = async () => (
     '@/hooks/use-hard-delete-db': { useHardDeleteDb: () => ({}), canOpenAtOnce: () => false },
     '@/lib/hard-delete/all-delete': { allDeleteFor: () => flow },
     '@/lib/hard-delete/gate-core': core,
-    '@/lib/hard-delete/trip-delete': { tripDeleteFor: () => ({ resumeFront: front, resume: async () => ({ kind: 'done' }) }) },
+    '@/lib/hard-delete/trip-delete': { tripDeleteFor: () => ({ resumeFront: front, resume: back }) },
+    '@/lib/hard-delete/trip-delete-screen-core': load('lib/hard-delete/trip-delete-screen-core.ts', {}),
+    '@/stores/deleted-trips-store': { markTripsDeleted: (ids) => log.gone.push(...ids) },
     '@/stores/proplus-store': { useProPlusStore: { getState: () => ({ load: async () => void log.calls.push('loadProPlus') }) } },
   });
   const { HardDeleteGate } = load('components/hard-delete-gate.tsx', {
@@ -220,4 +222,19 @@ timed('前面へ戻った時だけ流れへ渡す。外したら聞くのをや�
   deepEqual(g.log.calls, ['start', 'flow.onForeground']);
   await g.unmount();
   equal(g.log.appState.size, 0);
+});
+
+timed('起動の続きで消えたと分かった旅行を覚える（前半が 10 秒の後で返っても・後半も）。`cleared`・`waiting` は覚えない', async () => {
+  let release;
+  const late = await mount({ front: () => new Promise((r) => (release = r)), back: async () => ({ kind: 'done', tripId: 5 }) });
+  await late.tick(10_000);
+  equal(late.text(), 'inside');
+  deepEqual(late.log.gone, [5]);
+  await React.act(async () => release({ kind: 'front_done', tripId: 4 }));
+  deepEqual(late.log.gone, [5, 4]);
+  for (const kind of ['cleared', 'waiting']) {
+    const g = await mount({ front: async () => ({ kind, tripId: 9 }), back: async () => ({ kind, tripId: 9 }) });
+    await g.foreground('active');
+    deepEqual(g.log.gone, [], kind);
+  }
 });

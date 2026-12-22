@@ -736,19 +736,23 @@ describe('静的な守り', () => {
     ok(/useSyncExternalStore\(gate\.subscribe, gate\.getState, gate\.getState\)/.test(hook));
   });
 
-  test('確認の口と、旅行の削除を始める口は、まだどこからも呼ばない（HD-09・HD-10 で）', () => {
+  test('旅行の削除を始める口は旅行の削除の部品だけ（HD-09）。全データの確認の口は、まだどこからも呼ばない（HD-10 で）', () => {
     ok(CODE.size > 200);
-    deepEqual(filesWith(/\.deleteTrip\(/), []);
+    deepEqual(filesWith(/\.deleteTrip\(/), ['src/components/trip-delete.tsx']);
     // 分割代入（`const { deleteTrip } = tripDeleteFor(db)`）も：削除の実体を手にするファイルには、この名前を書かない
     const holders = filesWith(/\btripDeleteFor\b|from\s+['"][^'"]*hard-delete\/trip-delete(\.native)?['"]/);
     ok(holders.includes('src/hooks/use-hard-delete-resume.ts'));
-    deepEqual(holders.filter((f) => /\bdeleteTrip\b/.test(CODE.get(f))), []);
+    deepEqual(holders.filter((f) => /\bdeleteTrip\b/.test(CODE.get(f))), ['src/components/trip-delete.tsx']);
+    // 確認の後の 1 か所だけ（I-13）：部品の中の呼び出しは 1 つで、2 回目の確認の後の口 `remove` の中
+    equal(CODE.get('src/components/trip-delete.tsx').match(/\bdeleteTrip\b/g).length, 1);
+    ok(/remove: \(tripId, onSlow\) => tripDeleteFor\(db!\)\.deleteTrip\(tripId, \{ onSlow \}\)/.test(CODE.get('src/components/trip-delete.tsx')));
+    equal(CODE.get('src/lib/hard-delete/trip-delete-screen-core.ts').match(/ports\.remove\(/g).length, 1);
     // 流れを手にするのは結線の hook だけ（下）。その先（門の決め・部品）にも確認の口は無い
     for (const file of ['src/hooks/use-hard-delete-resume.ts', 'src/lib/hard-delete/gate-core.ts', 'src/components/hard-delete-gate.tsx']) {
       ok(!/\b(confirm|precheck|deleteTrip)\b/.test(CODE.get(file)), file);
     }
     deepEqual(filesWith(/\b(allDeleteFor|tripDeleteFor)\b/), [
-      'src/hooks/use-hard-delete-resume.ts', 'src/lib/hard-delete/all-delete.native.ts', 'src/lib/hard-delete/all-delete.ts',
+      'src/components/trip-delete.tsx', 'src/hooks/use-hard-delete-resume.ts', 'src/lib/hard-delete/all-delete.native.ts', 'src/lib/hard-delete/all-delete.ts',
       'src/lib/hard-delete/trip-delete.native.ts', 'src/lib/hard-delete/trip-delete.ts',
     ]);
     deepEqual(filesWith(/\bHardDeleteGate\b/), ['src/app/_layout.tsx', 'src/components/hard-delete-gate.tsx']);
