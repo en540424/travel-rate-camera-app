@@ -11,6 +11,10 @@ import { findAll, mountScreen, readSource, summarize } from './schedule-screen-h
 register('./ts-resolve-hook.mjs', import.meta.url);
 const N = await import('./schedule-nav-core.ts');
 const { groupEventsByDay } = await import('./trip-events-core.ts');
+const L = await import('../../utils/locale-date-core.ts');
+const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+const { createTranslator } = await import('../../i18n/i18n-core.ts');
+const tJa = createTranslator(DICTIONARIES, 'ja');
 
 const SRC = readSource(new URL('../../app/proplus/schedule.tsx', import.meta.url));
 
@@ -204,4 +208,104 @@ test('行の時刻帯の補足：終わりの時刻帯が違う予定は 2 つ�
   const [p, f] = view(scene([flight, paris], { params: { date: '2026-12-20' } })).sections[0].rows;
   assert.ok(f.sub.includes('Tokyo') && f.sub.includes('Bangkok'), f.sub);
   assert.ok(p.sub.includes('Paris') && !p.sub.includes('Bangkok'), p.sub);
+});
+
+// ─── E3 の検品の直し ─────────────────────────────────────────────────────────────
+
+const T = await import('./trip-events-core.ts');
+
+test('行の副の文：重なりの印は時刻帯の補足より前（2 行で切れても見える）。補足の無い予定の文は前と同じ並び', () => {
+  const paris = (id) => ev(id, '2026-12-20T09:00', '2026-12-20T11:00', { tz: 'Europe/Paris' });
+  const [p] = view(scene([paris('a'), paris('b')])).sections[0].rows;
+  assert.ok(p.sub.indexOf('時間が重なっています') >= 0 && p.sub.indexOf('時間が重なっています') < p.sub.indexOf('Europe/Paris'), p.sub);
+  const local = (id) => ev(id, '2026-12-20T09:00', '2026-12-20T11:00');
+  const [l] = view(scene([local('a'), local('b')])).sections[0].rows;
+  assert.equal(l.sub, '観光・時間が重なっています');
+});
+
+test('続きの行にも重なりの印が出る（件数の知らせだけで印が無い日を作らない）', () => {
+  const other = ev('宿2', '2026-12-20T16:00', '2026-12-23T11:00', { kind: 'lodging' });
+  const tree = draw(scene([STAY, other], { params: { date: '2026-12-21' } }));
+  assert.equal(notices(tree).length, 1);
+  assert.deepEqual(overlapRows(summarize(tree)), ['宿', '宿2'].sort());
+});
+
+test('続きの行は端末の時刻の書き方（12 時間）に合わせる', () => {
+  const region = { requireOverrides: { '@/i18n/region-format': { REGION_FORMAT: { clock: '12h' } } } };
+  const late = ev('宿', '2026-12-20T15:00', '2026-12-22T15:30', { kind: 'lodging' });
+  const [row] = view({ ...scene([late], { params: { date: '2026-12-22' } }), ...region }).sections[0].rows;
+  assert.equal(row.title, `${L.continuingUntil(late, '2026-12-22', tJa, '12h', 'ja')}　宿`);
+  assert.ok(!row.title.includes('15:30') && row.title.includes('3:30'), row.title);
+});
+
+test('00:00 に終わる予定の途中の日は月日と時刻。時刻帯が違えば地名も付ける', () => {
+  const night = ev('催し', '2026-12-20T20:00', '2026-12-22T00:00');
+  assert.equal(L.continuingUntil(night, '2026-12-21', tJa, '24h', 'ja'), '12/22 00:00まで');
+  assert.ok(L.continuingUntil(night, '2026-12-21', tJa, '12h', 'ja').startsWith('12/22 '));
+  assert.ok(!L.continuingUntil(night, '2026-12-21', tJa, '12h', 'ja').includes('00:00'));
+  assert.equal(L.continuingUntil({ ...night, endsTz: 'Asia/Bangkok' }, '2026-12-21', tJa, '24h', 'ja'), '12/22 00:00（Bangkok）まで');
+  assert.equal(L.continuingUntil({ ...night, endsLocal: '2026-12-22T00:01' }, '2026-12-21', tJa, '24h', 'ja'), '12/22まで');
+  assert.equal(L.continuingUntil(ev('終日', '2026-12-20', '2026-12-22'), '2026-12-21', tJa, '24h', 'ja'), '12/22まで');
+  assert.deepEqual(titles(view(scene([night], { params: { date: '2026-12-21' } })).sections[0]), ['12/22 00:00まで　催し']);
+});
+
+test('壊れた値・年の端でも画面は落ちない：終日で終わりが文字でない・9999 年の終わりの終日', () => {
+  for (const end of [5, false, {}, null]) {
+    const e = { ...ev('a', '2026-12-20', null), endsLocal: end };
+    assert.deepEqual(dayList([e]), ['2026-12-20'], String(end));
+    assert.equal(view(scene([e])).sections[0].rows.length, 1, String(end));
+  }
+  const far = ev('遠', '9999-11-02', '9999-12-31');
+  assert.equal(dayList([far]).length, 60);
+  assert.equal(dayList([far]).at(-1), '9999-12-31');
+  assert.equal(view(scene([far], { params: { date: '9999-12-31' } })).sections[0].rows.length, 1);
+  assert.deepEqual(dayList([ev('遠', '9999-12-30', '9999-12-31')]), ['9999-12-30', '9999-12-31']);
+  assert.deepEqual(dayList([ev('古', '0050-01-01', '0050-01-03')]), ['0050-01-01'], '100 年より前は、今まで通り日を足さない');
+});
+
+test('continuesInto：文字の比較を先にしても、結果は前の式と同じ（乱数 20000 件）', () => {
+  // 前の版（957c6dd）の式の写し
+  const before = (e, date) => {
+    if (T.parseLocal(e.startsLocal, e.allDay) === null || e.startsLocal.slice(0, 10) >= date || !T.hasUsableEnd(e)) return false;
+    return e.allDay ? e.endsLocal >= date : e.endsLocal > `${date}T00:00`;
+  };
+  let s = 20261223;
+  const rnd = (n) => { s = (s * 1664525 + 1013904223) % 4294967296; return Math.floor((s / 4294967296) * n); };
+  const zones = ['Asia/Tokyo', 'Asia/Bangkok', 'Pacific/Honolulu', 'Bad/Zone', null, undefined];
+  const day = () => `2026-12-${String(1 + rnd(9)).padStart(2, '0')}`;
+  const value = (allDay) => (rnd(10) === 0 ? [null, undefined, 'x', 5, false, ''][rnd(6)] : allDay ? day() : `${day()}T${['00:00', '00:01', '12:00', '23:59'][rnd(4)]}`);
+  let yes = 0;
+  for (let i = 0; i < 20000; i += 1) {
+    const allDay = rnd(3) === 0;
+    const e = { allDay, startsLocal: allDay ? day() : `${day()}T${['00:00', '12:00', '23:30'][rnd(3)]}`, endsLocal: value(allDay), tz: zones[rnd(3)], endsTz: zones[rnd(6)] };
+    const date = day();
+    const got = T.continuesInto(e, date);
+    assert.equal(got, before(e, date), JSON.stringify([e, date]));
+    if (got) yes += 1;
+  }
+  assert.ok(yes > 1000, String(yes));
+});
+
+test('scheduleOverlaps：範囲を覚えても、組は isNotableOverlap で絞った結果と同じ', () => {
+  let s = 7;
+  const rnd = (n) => { s = (s * 1664525 + 1013904223) % 4294967296; return Math.floor((s / 4294967296) * n); };
+  const events = [];
+  for (let i = 0; i < 80; i += 1) {
+    const d = 1 + rnd(5);
+    const start = `2026-12-0${d}T${String(rnd(24)).padStart(2, '0')}:00`;
+    const end = `2026-12-0${d + rnd(3)}T${String(rnd(24)).padStart(2, '0')}:30`;
+    events.push(ev(`e${i}`, start, rnd(5) === 0 ? null : end, { kind: ['lodging', 'transport', 'sightseeing'][rnd(3)], endsTz: rnd(4) === 0 ? 'Asia/Bangkok' : null }));
+  }
+  const days = groupEventsByDay(events, 1);
+  const want = T.findOverlaps(days.flatMap((d) => d.events)).filter(([a, b]) => T.isNotableOverlap(a, b));
+  assert.ok(want.length > 20);
+  assert.deepEqual(N.scheduleOverlaps(days), want);
+});
+
+test('tripTimeZone：終わりの距離が同じ時は、id の小さい方', () => {
+  const start = ev('b', '2026-12-22T10:00', null, { tz: 'Europe/Paris' }); // 12/22 18:00（東京）
+  const flight = ev('a', '2026-12-10T10:00', '2026-12-19T23:00', { kind: 'transport', endsTz: 'Pacific/Honolulu' }); // 到着は 12/20 18:00（東京）
+  const at = (events) => N.tripTimeZone({ events, tripId: 1, nowMs: tokyo('2026-12-21T18:00:00'), deviceTz: 'UTC' });
+  assert.equal(at([start, flight]), 'Pacific/Honolulu');
+  assert.equal(at([start, { ...flight, id: 'c' }]), 'Europe/Paris');
 });

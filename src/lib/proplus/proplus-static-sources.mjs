@@ -1248,6 +1248,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/screen-flow-core': ['internalHref'],
     '@/lib/proplus/trip-events-core': ['eventKindLabel', 'eventZoneNote', 'groupEventsByDay', 'TripEvent'],
     '@/stores/trip-store': ['useTripStore'],
+    '@/theme/tokens': ['spacing'],
     '@/utils/locale-date-core': ['continuingUntil', 'formatEventTimeLocal'],
   },
   // H-X25 5-B B3b：買い物マップ。外のアプリ（経路案内）と現在地へ出る入口は、`device-services` の `openExternalUrl`・`getCurrentLocation` だけ（今まで通り。利用者が押した時だけ）

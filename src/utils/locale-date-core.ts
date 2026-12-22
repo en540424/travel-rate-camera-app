@@ -153,7 +153,8 @@ export function formatEventTimeLocal(
 
 /**
  * 続いている予定の「〜まで」の文（`date` はその一覧の日）。終わる日は時刻、途中の日と終日は月日。
- * 終わる日で終わりの時刻帯が違えば地名を付ける。
+ * 00:00 に終わる予定の途中の日は月日と時刻（終わりの日は日の並びに無いので、月日だけだと無い日を指す）。
+ * 時刻を出す時、終わりの時刻帯が違えば地名を付ける。
  */
 export function continuingUntil(
   e: TripEvent | EventTimes,
@@ -163,9 +164,11 @@ export function continuingUntil(
   language: AppLanguage | string,
 ): string {
   const last = e.endsLocal ?? e.startsLocal;
-  if (e.allDay || last.slice(0, 10) !== date) return t('proplus.event.continuing.until', { time: monthDayOf(last, t) });
+  const later = !e.allDay && last.slice(0, 10) !== date;
+  if (e.allDay || (later && last.slice(11, 16) !== '00:00')) return t('proplus.event.continuing.until', { time: monthDayOf(last, t) });
   const zone = otherZone(e);
-  return t('proplus.event.continuing.until', { time: zoned(clockOfLocal(last, t, clock, language), zone !== null && isZone(zone) ? zone : null, t) });
+  const time = clockOfLocal(last, t, clock, language);
+  return t('proplus.event.continuing.until', { time: zoned(later ? `${monthDayOf(last, t)} ${time}` : time, zone !== null && isZone(zone) ? zone : null, t) });
 }
 
 // 以下は `trip-events-core.ts` と同じ決め（実行時の import を足さないために、ここにも持つ。同じ文字になる事は試験が固定する）

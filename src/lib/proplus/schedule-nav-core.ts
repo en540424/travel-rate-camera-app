@@ -20,7 +20,7 @@ import { hasCoordinate, type Place } from './places-core';
 import { localDateIn } from './proplus-projection-core';
 import { isLive } from './proplus-v2-core';
 import {
-  continuesInto, continuingOn, endZone, findOverlaps, groupEventsByDay, hasUsableEnd, isNotableOverlap, isValidTimeZone, localToDate, type EventDay, type TripEvent,
+  continuesInto, continuingOn, endZone, eventRange, findOverlaps, groupEventsByDay, hasUsableEnd, isNotableOverlap, isValidTimeZone, localToDate, type EventDay, type TripEvent,
 } from './trip-events-core';
 
 // ─── 日付の表示 ───────────────────────────────────────────────────────────────────
@@ -131,14 +131,20 @@ export function tripRangeDays(range: { startDate: string | null; endDate: string
  */
 function continuingDates(e: TripEvent): string[] {
   const start = e.startsLocal.slice(0, 10);
-  const end = e.endsLocal?.slice(0, 10);
+  // 壊れた行（終わりが文字でない）でも落ちない
+  const end = typeof e.endsLocal === 'string' ? e.endsLocal.slice(0, 10) : null;
   // 日をまたがない予定は、文字の比較だけで飛ばす（描画のたびに走るので、時刻帯の計算を増やさない）
   if (!end || end <= start || !isRealDateAnyYear(end)) return [];
   const last = continuesInto(e, end) ? end : addDays(end, -1);
   if (!continuesInto(e, last)) return [];
-  if (last > addDays(start, TRIP_RANGE_MAX_DAYS - 1)) return [last];
+  if ((Date.parse(`${last}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000 > TRIP_RANGE_MAX_DAYS - 1) return [last];
+  // 日数で止める（9999-12-31 の次の日は文字の大小が逆になるので、日付の比較だけでは止まらない）
   const out: string[] = [];
-  for (let d = addDays(start, 1); d <= last; d = addDays(d, 1)) out.push(d);
+  for (let i = 1; i < TRIP_RANGE_MAX_DAYS; i += 1) {
+    const d = addDays(start, i);
+    if (!(d > start && d <= last)) break;
+    out.push(d);
+  }
   return out;
 }
 
@@ -254,7 +260,14 @@ export function stepSelection(dayList: readonly string[], sel: DaySelection, dir
 
 /** 重なりの注意を出す組（H-X56）。`findOverlaps` の組のうち、片方だけが長い滞在の組を外す。件数の知らせと行の印は、同じこの組から作る */
 export function scheduleOverlaps(days: readonly EventDay[]): [TripEvent, TripEvent][] {
-  return findOverlaps(days.flatMap((d) => d.events)).filter(([a, b]) => isNotableOverlap(a, b));
+  // 予定ごとの範囲は 1 回だけ求める（重なる組が多い旅行で、同じ予定の時刻帯の計算を組の数だけ繰り返さない）
+  const ranges = new Map<TripEvent, ReturnType<typeof eventRange>>();
+  const rangeOf = (e: TripEvent) => {
+    let r = ranges.get(e);
+    if (r === undefined) ranges.set(e, (r = eventRange(e)));
+    return r;
+  };
+  return findOverlaps(days.flatMap((d) => d.events)).filter(([a, b]) => isNotableOverlap(a, b, rangeOf));
 }
 
 export type ScheduleView = {

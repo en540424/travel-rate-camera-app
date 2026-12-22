@@ -264,8 +264,10 @@ export function hasUsableEnd(e: TripEvent | EventTimes): boolean {
 
 /** 始まりの日が `date` より前で、その日に続いているか。時刻ありは、その日の 00:00 より後に終わる物だけ（終日は最後の日も） */
 export function continuesInto(e: TripEvent | EventTimes, date: string): boolean {
-  if (parseLocal(e.startsLocal, e.allDay) === null || e.startsLocal.slice(0, 10) >= date || !hasUsableEnd(e)) return false;
-  return e.allDay ? e.endsLocal! >= date : e.endsLocal! > `${date}T00:00`;
+  if (parseLocal(e.startsLocal, e.allDay) === null || e.startsLocal.slice(0, 10) >= date || typeof e.endsLocal !== 'string') return false;
+  // 文字の比較（終わりが `date` に届くか）を先にする。届かない予定では時刻帯の計算（`hasUsableEnd`）をしない（予定の画面は日を選ぶたびに全部の予定を見る）
+  const reaches = e.allDay ? e.endsLocal >= date : e.endsLocal > `${date}T00:00`;
+  return reaches && hasUsableEnd(e);
 }
 
 /** その日の「続いている予定」（始まりの順）。削除済みは除く */

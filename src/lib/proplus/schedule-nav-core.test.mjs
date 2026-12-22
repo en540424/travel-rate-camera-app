@@ -594,7 +594,7 @@ test('静的：schedule-nav-core は時計・端末の時刻帯・日付の書�
     './proplus-access-core:ProPlusAccess,canViewProPlusData',
     './proplus-projection-core:localDateIn',
     './proplus-v2-core:isLive',
-    './trip-events-core:EventDay,TripEvent,continuesInto,continuingOn,endZone,findOverlaps,groupEventsByDay,hasUsableEnd,isNotableOverlap,isValidTimeZone,localToDate',
+    './trip-events-core:EventDay,TripEvent,continuesInto,continuingOn,endZone,eventRange,findOverlaps,groupEventsByDay,hasUsableEnd,isNotableOverlap,isValidTimeZone,localToDate',
     '@/i18n/weekday-keys:WEEKDAY_SHORT_KEYS',
     '@/i18n:TypedTranslator',
   ].map((s) => { const [m, n] = s.split(':'); return `${m}:${n.split(',').sort().join(',')}`; }).sort());
