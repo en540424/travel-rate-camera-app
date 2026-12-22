@@ -457,7 +457,7 @@ test('予定の画面と同じ：日の予定の並び・重なりの印', () =>
   const screenPairs = Events.findOverlaps(days.flatMap((d) => d.events)).map(([a, b]) => [a.id, b.id]);
   assert.deepEqual(pairs(h.overlaps), screenPairs);
   assert.deepEqual(pairs(h.overlaps), [['a', 'b'], ['late', 'early']]);
-  assert.ok(h.overlaps.every((x) => x.spanning === false));
+  assert.ok(h.overlaps.every((x) => x.spanning === 'none'));
   // 要約は、重なっている時間がその日に掛かる組だけ（late と early が重なるのは 21 日）
   assert.deepEqual(pairs(digest(s).overlaps), [['a', 'b']]);
   assert.deepEqual(pairs(digest(s, { date: '2026-12-21' }).overlaps), [['late', 'early']]);
@@ -483,7 +483,7 @@ test('重なり：続いている予定どうしの組と、重なっている�
   assert.deepEqual(pairs(digest(s).overlaps), [['stay', 'tour']]);
   assert.deepEqual(pairs(digest(s, { date: '2026-12-18' }).overlaps), []);
   assert.deepEqual(pairs(digest(s, { date: '2026-12-21' }).overlaps), [['stay', 'tour'], ['stay', 'later'], ['tour', 'later']]);
-  assert.ok(sections(s).overlaps.every((x) => x.spanning));
+  assert.deepEqual(sections(s).overlaps.map((x) => x.spanning), ['both', 'one', 'one']);
   // 長さ 0 の重なりと、00:00 ちょうどで終わる重なり
   const edge = state({ events: [ev('a', '2026-12-19T23:00', '2026-12-20T00:00'), ev('b', '2026-12-19T23:30', '2026-12-20T00:00')] });
   assert.deepEqual(digest(edge).overlaps, []);
@@ -509,7 +509,7 @@ test('日をまたぐ長い予定（移動でない・16 時間以上）は空�
   assert.deepEqual(d.spanning, ['hotel']);
   assert.deepEqual(d.gaps, [{ afterId: 'am', beforeId: 'pm', minutes: 480, endAssumed: false }]);
   assert.deepEqual(d.continuing, ['hotel']);
-  assert.deepEqual(d.overlaps, [{ ids: ['hotel', 'am'], spanning: true }, { ids: ['hotel', 'pm'], spanning: true }]);
+  assert.deepEqual(d.overlaps, [{ ids: ['hotel', 'am'], spanning: 'one' }, { ids: ['hotel', 'pm'], spanning: 'one' }]);
   const spanningOf = (start, end, o) => digest(state({ events: [ev('x', start, end, o)] })).spanning;
   assert.equal(H.SPANNING_MIN_HOURS, 16);
   assert.deepEqual(spanningOf('2026-12-20T18:00', '2026-12-21T10:00'), ['x'], '16 時間ちょうど');
@@ -780,4 +780,50 @@ test('行き先：正本の全要素に行き先がある・引数の名前・�
   assert.deepEqual(H.hubDestinations(7, 'read_only'), full);
   assert.deepEqual(H.hubDestinations(7, 'upsell'), full);
   for (const id of [0, -1, 1.5, NaN]) assert.deepEqual(H.hubDestinations(id, 'full'), []);
+});
+
+test('重なりの境目：短い予定が先に始まる組・00:00 ちょうど', () => {
+  const on = (events, date) => pairs(digest(state({ events }), { date }).overlaps);
+  // 重なりは短い方の終わりまで。長い方が次の日へ続いても、次の日の要約に出さない
+  const short = [ev('a', '2026-12-20T22:00', '2026-12-20T23:00'), ev('b', '2026-12-20T22:30', '2026-12-21T05:00')];
+  assert.deepEqual(on(short, '2026-12-20'), [['a', 'b']]);
+  assert.deepEqual(on(short, '2026-12-21'), []);
+  // 重なりは後の開始から。前の日から始まる予定があっても、前の日の要約に出さない
+  const late = [ev('a', '2026-12-19T23:00', '2026-12-20T02:00'), ev('b', '2026-12-20T00:30', '2026-12-20T01:00')];
+  assert.deepEqual(on(late, '2026-12-19'), []);
+  assert.deepEqual(on(late, '2026-12-20'), [['a', 'b']]);
+  // 重なりがちょうど 00:00 で終わる・始まる
+  const until = [ev('long', '2026-12-19T20:00', '2026-12-20T05:00'), ev('x', '2026-12-19T23:00', '2026-12-20T00:00')];
+  assert.deepEqual(on(until, '2026-12-20'), []);
+  const from = [ev('long', '2026-12-20T20:00', '2026-12-21T05:00'), ev('x', '2026-12-21T00:00', '2026-12-21T01:00')];
+  assert.deepEqual(on(from, '2026-12-20'), []);
+});
+
+test('日付変更線をまたぐ組：どちらの予定の時刻帯の日付でも掛かる', () => {
+  const events = [
+    ev('east', '2026-12-21T09:00', '2026-12-21T10:00', { tz: 'Pacific/Kiritimati' }),
+    ev('west', '2026-12-20T09:00', '2026-12-20T10:00', { tz: 'Pacific/Honolulu' }),
+  ];
+  for (const date of ['2026-12-20', '2026-12-21']) assert.deepEqual(pairs(digest(state({ events }), { date }).overlaps), [['west', 'east']], date);
+});
+
+test('重なりの組は、その日の予定か続いている予定が片方に居る物だけ', () => {
+  // どちらも現地では 21 日の予定。重なる時間は旅行の時刻帯の 20 日にも当たるが、20 日の予定の一覧に居ない
+  const tz = 'Pacific/Kiritimati';
+  const events = [ev('a', '2026-12-21T09:00', '2026-12-21T10:00', { tz }), ev('b', '2026-12-21T09:30', '2026-12-21T10:30', { tz })];
+  const d = digest(state({ events }), { date: '2026-12-21' });
+  assert.equal(d.overlaps.length, 1);
+  assert.deepEqual(digest(state({ events }), { date: '2026-12-20' }).overlaps, []);
+  // 終わりの無い予定は「続いている」に入れない：前の晩の 2 件が仮の長さで 00:00 を越えて重なっても、次の日の組にしない
+  const open = state({ events: [ev('c', '2026-12-19T23:30'), ev('d', '2026-12-19T23:45')] });
+  assert.equal(digest(open, { date: '2026-12-19' }).overlaps.length, 1);
+  assert.deepEqual(digest(open).overlaps, []);
+});
+
+test('終了した旅行の一覧の変換：idle は読み込み中・失敗は分ける', () => {
+  const trips = [{ id: 1, ended: true }, { id: 2, ended: false }];
+  assert.deepEqual(H.hubEndedTripsOf({ status: 'idle', trips: [] }), { status: 'loading' });
+  assert.deepEqual(H.hubEndedTripsOf({ status: 'loading', trips }), { status: 'loading' });
+  assert.deepEqual(H.hubEndedTripsOf({ status: 'failed', trips }), { status: 'failed' });
+  assert.deepEqual(H.hubEndedTripsOf({ status: 'ready', trips }), { status: 'ready', ids: new Set([1]) });
 });

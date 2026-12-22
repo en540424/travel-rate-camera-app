@@ -23,10 +23,10 @@ import {
   isLive, type AttachmentKind, type ListItem, type PackingPhase, type ProPlusBlockedReason, type ProPlusLoadStatus,
   type ProPlusStateV2,
 } from './proplus-v2-core';
-import { buildNextRingsView } from './reminders-screen-core';
+import { buildNextRingsView, endedTripIdsOf } from './reminders-screen-core';
 import { isRealDate, todayInTimeZone } from './schedule-nav-core';
 import { eventRange, findOverlaps, groupEventsByDay, isValidTimeZone, localToDate, parseLocal, type TripEvent } from './trip-events-core';
-import { isEndedTrip } from './trip-names-core';
+import { isEndedTrip, type TripNamesStatus } from './trip-names-core';
 import { tripRecordsEntry, type TripRecordsProPlusRow } from '../trip-records-entry-core';
 
 // ─── 型 ──────────────────────────────────────────────────────────────────────────
@@ -62,6 +62,13 @@ export type HubEndedTrips =
   | { status: 'loading' }
   | { status: 'failed' }
   | { status: 'ready'; ids: ReadonlySet<number> };
+
+/** `useAllTripNames` の結果 → `HubEndedTrips`。`idle`（まだ読み始めていない）は読み込み中。id の集合は `endedTripIdsOf` と同じ */
+export function hubEndedTripsOf(names: { status: TripNamesStatus; trips: readonly { id: number; ended: boolean }[] }): HubEndedTrips {
+  const ids = endedTripIdsOf(names);
+  if (ids !== null) return { status: 'ready', ids };
+  return { status: names.status === 'failed' ? 'failed' : 'loading' };
+}
 
 export type HubPhase = 'before' | 'during' | 'after' | 'unknown';
 
@@ -122,8 +129,8 @@ export type HubBaseInput = {
 export type HubCount = { checked: number; total: number };
 export type HubUnchecked = { unchecked: number; total: number };
 
-/** 重なりの組。`spanning`＝どちらかが日をまたぐ長い予定（`SPANNING_MIN_HOURS`） */
-export type HubOverlap = { ids: [string, string]; spanning: boolean };
+/** 重なりの組。`spanning`＝日をまたぐ長い予定（`SPANNING_MIN_HOURS`）が組の中に無い・片方・両方 */
+export type HubOverlap = { ids: [string, string]; spanning: 'none' | 'one' | 'both' };
 
 /**
  * 次に鳴るリマインダー（`buildNextRingsView` の結果）。`none`＝通知の予約の日数と件数の上限の中に無い・`ringsOff`＝権利が無いので鳴らない・
@@ -192,7 +199,7 @@ export type DayDigest = {
   tz: string;
   events: readonly string[];
   continuing: readonly string[];
-  /** 重なっている時間がその日に掛かる組 */
+  /** 重なっている時間がその日に掛かり、片方は `events` か `continuing` に居る組 */
   overlaps: readonly HubOverlap[];
   /** 時刻つきの予定の間の空き（重なっている所は出さない。0 分は出す）。`spanning` の予定は数えない */
   gaps: readonly DayGap[];
@@ -248,9 +255,23 @@ function eventsOfDay(events: TripEvent[], date: string): { starting: TripEvent[]
   };
 }
 
-function isSpanning(e: TripEvent): boolean {
+type RangeOf = (e: TripEvent) => ReturnType<typeof eventRange>;
+
+/** 1 回の呼び出しの中で、同じ鍵の値を 1 回だけ計算する（`eventRange` は時刻帯の計算が重い） */
+function once<K, V>(f: (key: K) => V): (key: K) => V {
+  const cache = new Map<K, V>();
+  return (key) => {
+    if (!cache.has(key)) cache.set(key, f(key));
+    return cache.get(key) as V;
+  };
+}
+
+/**
+ * 日をまたぐ長い予定（宿泊など）。移動は数えないので、何日も続く移動の予定（レンタカーの借用など）は、その間の空きを消す
+ */
+function isSpanning(e: TripEvent, range: RangeOf): boolean {
   if (e.allDay || e.kind === 'transport' || !hasReadableEnd(e) || dayOf(e.endsLocal) <= dayOf(e.startsLocal)) return false;
-  const r = eventRange(e);
+  const r = range(e);
   return r !== null && r.end.getTime() - r.start.getTime() >= SPANNING_MIN_HOURS * 3_600_000;
 }
 
@@ -259,31 +280,35 @@ function overlapsOf(events: TripEvent[]): [TripEvent, TripEvent][] {
   return findOverlaps(groupEventsByDay(events).flatMap((d) => d.events));
 }
 
-const toOverlap = ([a, b]: [TripEvent, TripEvent]): HubOverlap => ({ ids: [a.id, b.id], spanning: isSpanning(a) || isSpanning(b) });
+function toOverlap([a, b]: [TripEvent, TripEvent], spanning: (e: TripEvent) => boolean): HubOverlap {
+  const n = Number(spanning(a)) + Number(spanning(b));
+  return { ids: [a.id, b.id], spanning: n === 0 ? 'none' : n === 1 ? 'one' : 'both' };
+}
 
 /** 重なっている時間が、その日（どちらかの予定の時刻帯の日付）に掛かるか。長さ 0 の重なりは、その時刻の日 */
-function overlapTouches([a, b]: [TripEvent, TripEvent], date: string): boolean {
-  const x = eventRange(a);
-  const y = eventRange(b);
+function overlapTouches([a, b]: [TripEvent, TripEvent], range: RangeOf, dayIn: (tz: string) => ReturnType<typeof eventRange>): boolean {
+  const x = range(a);
+  const y = range(b);
   if (!x || !y) return false;
   const from = Math.max(x.start.getTime(), y.start.getTime());
   const to = Math.max(Math.min(x.end.getTime(), y.end.getTime()), from + 1);
   return [a, b].some((e) => {
-    const day = eventRange({ startsLocal: date, endsLocal: null, tz: e.tz, allDay: true });
+    const day = dayIn(e.tz);
     return day !== null && from < day.end.getTime() && to > day.start.getTime();
   });
 }
 
 /**
  * 空き時間。開始の順に見て、**それまでで一番遅い終了**から次の開始まで（長い予定に包まれた予定の後ろを空きと数えない）。
- * 長さは絶対時刻で出す（夏時間・時刻帯の違いを含む）。終わりが分からない予定は、仮の長さ（`eventRange` の既定）
+ * 長さは絶対時刻で出す（夏時間・時刻帯の違いを含む）。終わりが分からない予定は、仮の長さ（`eventRange` の既定）。
+ * 夏時間で無い現地の時刻は、直後の有効な時刻として扱う（`localToDate`。前からの限界）
  */
-function gapsOf(events: readonly TripEvent[]): DayGap[] {
+function gapsOf(events: readonly TripEvent[], range: RangeOf): DayGap[] {
   const timed = events
     .filter((e) => !e.allDay)
     .flatMap((e) => {
       const assumed = !hasReadableEnd(e);
-      const r = eventRange(assumed ? { ...e, endsLocal: null } : e);
+      const r = assumed ? eventRange({ ...e, endsLocal: null }) : range(e);
       return r ? [{ id: e.id, assumed, start: r.start.getTime(), end: r.end.getTime() }] : [];
     })
     .sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id));
@@ -471,6 +496,7 @@ function nextEventOf(events: readonly TripEvent[], now: Date): HubSections['next
 }
 
 function hubSections(i: HubPlusInput, tripId: number, ended: boolean): HubSections {
+  const spanning = once((e: TripEvent) => isSpanning(e, eventRange));
   const events = tripEvents(i.state, tripId);
   // 終了した旅行は「今日」も「次」も無い（予定の画面と同じ）
   const day = ended ? { starting: [], continuing: [] } : eventsOfDay(events, i.today.date);
@@ -486,7 +512,7 @@ function hubSections(i: HubPlusInput, tripId: number, ended: boolean): HubSectio
     todayAllDay: day.starting.filter((e) => e.allDay).map((e) => e.id),
     continuing: day.continuing.map((e) => e.id),
     nextEvent: ended ? null : nextEventOf(events, i.now),
-    overlaps: overlapsOf(events).map(toOverlap),
+    overlaps: overlapsOf(events).map((p) => toOverlap(p, spanning)),
     events: events.length,
     reminders: i.state.reminders.filter((r) => r.tripId === tripId && isLive(r)).length,
     nextReminder: nextReminderPart(i, tripId, ended),
@@ -566,6 +592,10 @@ export function buildDayDigest(i: HubPlusInput & { date: string }): DayDigestRes
   const events = tripEvents(i.state, tripId);
   const day = eventsOfDay(events, i.date);
   const ofDay = [...day.continuing, ...day.starting];
+  const inDay = new Set(ofDay);
+  const range = once(eventRange);
+  const spanning = once((e: TripEvent) => isSpanning(e, range));
+  const dayIn = once((eventTz: string) => eventRange({ startsLocal: i.date, endsLocal: null, tz: eventTz, allDay: true }));
   return {
     kind: 'ready',
     ended,
@@ -574,9 +604,11 @@ export function buildDayDigest(i: HubPlusInput & { date: string }): DayDigestRes
       tz,
       events: day.starting.map((e) => e.id),
       continuing: day.continuing.map((e) => e.id),
-      overlaps: overlapsOf(events).filter((p) => overlapTouches(p, i.date)).map(toOverlap),
-      gaps: gapsOf(ofDay.filter((e) => !isSpanning(e))),
-      spanning: ofDay.filter(isSpanning).map((e) => e.id),
+      overlaps: overlapsOf(events)
+        .filter((p) => (inDay.has(p[0]) || inDay.has(p[1])) && overlapTouches(p, range, dayIn))
+        .map((p) => toOverlap(p, spanning)),
+      gaps: gapsOf(ofDay.filter((e) => !spanning(e)), range),
+      spanning: ofDay.filter(spanning).map((e) => e.id),
       reminders: dayReminders(i, tripId, ended, i.date, tz),
     },
   };
