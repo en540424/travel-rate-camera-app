@@ -11,10 +11,12 @@
 import { clipChars } from './apple-projection-core';
 import { eventFormInput, eventLastTz, type EventDraft } from './events-screen-core';
 import type { ImportDraft, ImportFlag, ImportPlace } from './import-core';
+import { fold, readLine, type DateCandidate, type LineRead, type MonthDay } from './itinerary-line-core';
+import { zoneTextSupports } from './itinerary-zone-core';
 import { findMapLinks } from './map-link-core';
 import { PLACE_NAME_MAX, type Place } from './places-core';
 import { isLive } from './proplus-v2-core';
-import { EVENT_KINDS, findDuplicate, isValidTimeZone, parseLocal, validateEventInput, type EventKind, type TripEvent } from './trip-events-core';
+import { EVENT_KINDS, findDuplicate, isValidTimeZone, localToDate, parseLocal, validateEventInput, type EventKind, type TripEvent } from './trip-events-core';
 
 // ─── 貼った文 → 送る行 ────────────────────────────────────────────────────────────
 
@@ -139,118 +141,15 @@ export function parseItineraryResponse(raw: unknown, lineCount: number): Itinera
   }
 }
 
-// ─── 行に書かれた日付 ────────────────────────────────────────────────────────────
-
-const THAI_ZERO = 0x0e50;
-const KANJI_DIGITS = /一二三四五六七八九/.source;
-const MONTH_WORD = /january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|abr|ago|dic|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre|janv|févr|avr|juil|déc|januar|februar|märz|juni|juli|oktober|dezember|mär|okt|dez|janeiro|fevereiro|março|maio|junho|julho|setembro|outubro|novembro|dezembro|fev|set|out|januari|februari|maret|mei|agustus|desember|agu|des|gennaio|febbraio|aprile|maggio|giugno|luglio|settembre|ottobre|dicembre|gen|mag|giu|lug|ott|ม\.ค\.|ก\.พ\.|มี\.ค\.|เม\.ย\.|พ\.ค\.|มิ\.ย\.|ก\.ค\.|ส\.ค\.|ก\.ย\.|ต\.ค\.|พ\.ย\.|ธ\.ค\.|มกราคม|กุมภาพันธ์|มีนาคม|เมษายน|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม/.source;
-const EN_NUMBERS = /one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty/.source.split('|');
-/** 長い語を先に（`four` が `fourteen` の頭に当たらないように） */
-const EN_NUMBER = [...EN_NUMBERS].sort((a, b) => b.length - a.length).join('|');
-
-/** 時刻の書き方。日付の数を探す前に消す（「10:00」の 10 を 10 日の根拠にしない） */
-const TIME_PATTERNS: readonly RegExp[] = [
-  /\d{1,2}\s*:\s*\d{2}(\s*[ap]\.?m\.?)?/g,
-  /\d{1,2}\s*時(?!間)(\s*\d{1,2}\s*分|\s*半)?/g,
-  /\d{1,2}\s*[点點](\s*\d{1,2}\s*分|\s*半)?/g,
-  /\d{1,2}\s*시(?!간)(\s*\d{1,2}\s*분|\s*반)?/g,
-  /\d{1,2}\s*h\s*\d{2}/g,
-  /\d{1,2}(\.\d{2})?\s*(am|pm|uhr|น\.|giờ)(?![a-z])/g,
-  /(^|[^a-z])(pukul|jam|um|alle|a las|às|à)\s+\d{1,2}([.h]\d{0,2})?/g,
-];
-
-/** 全角の数字・タイの数字・大小をそろえる */
-function fold(line: string): string {
-  return line.normalize('NFKC').toLowerCase().replace(/[\u0e50-\u0e59]/g, (c) => String(c.charCodeAt(0) - THAI_ZERO));
-}
-
-function kanjiValue(run: string): number {
-  const parts = run.split(/十/);
-  const digit = (s: string) => (s === '' ? 0 : KANJI_DIGITS.indexOf(s) + 1);
-  if (parts.length === 1) return run.length === 1 ? digit(run) : 0;
-  if (parts.length !== 2 || parts[0].length > 1 || parts[1].length > 1) return 0;
-  return (digit(parts[0]) || 1) * 10 + digit(parts[1]);
-}
-
-/** 月・日・号・天の前と、第の後ろの漢数字を数字にする */
-function dateText(line: string): { text: string; hadTime: boolean } {
-  let text = fold(line);
-  const before = text;
-  for (const re of TIME_PATTERNS) text = text.replace(re, ' ');
-  const hadTime = text !== before;
-  text = text.replace(/[一二三四五六七八九十]+(?=\s*[月日号號天])/g, (run) => String(kanjiValue(run) || run));
-  text = text.replace(/第\s*([一二三四五六七八九十]+)/g, (all, run) => `${all.slice(0, all.length - run.length)}${kanjiValue(run) || run}`);
-  return { text, hadTime };
-}
-
-type LineDates = { days: Set<number>; months: Set<number>; slashMonths: Set<number>; dayNumbers: Set<number>; years: Set<number>; era: boolean; monthWord: boolean };
-
-const NOT_LETTER_BEFORE = /(?:^|[^a-zà-ỹ])/.source;
-const NOT_LETTER_AFTER = /(?![a-zà-ỹ])/.source;
-const MONTH_THEN_DAY = new RegExp(`${NOT_LETTER_BEFORE}(?:${MONTH_WORD})${NOT_LETTER_AFTER}\\.?\\s*(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:\\s*[-–~]\\s*(\\d{1,2})(?!\\d))?`, 'g');
-const DAY_THEN_MONTH = new RegExp(`(?:^|\\D)(\\d{1,2})(?:\\s*[-–~]\\s*(\\d{1,2}))?(?:st|nd|rd|th|er|º|°|\\.)?\\s*(?:de\\s+|di\\s+)?(?:${MONTH_WORD})${NOT_LETTER_AFTER}`, 'g');
-const HAS_MONTH_WORD = new RegExp(`${NOT_LETTER_BEFORE}(?:${MONTH_WORD})${NOT_LETTER_AFTER}`);
-const DAY_WORD_NUMBER = new RegExp(`(?:^|[^a-zà-ỹ])(?:day|jour|tag|día|dia|giorno|hari(?:\\s*ke)?|ngày(?:\\s*thứ)?|วันที่|วัน)\\s*[-#.]?\\s*(\\d{1,2}|(?:${EN_NUMBER})(?![a-z]))(?![\\d:])`, 'g');
-
-// 月の名前の行の年は、日と月の名前に隣り合う 4 桁だけ
-const YEAR_AFTER_MONTH_DAY = new RegExp(`${NOT_LETTER_BEFORE}(?:${MONTH_WORD})${NOT_LETTER_AFTER}\\.?\\s*\\d{1,2}(?:st|nd|rd|th)?[,\\s]\\s*(\\d{4})(?!\\d)`, 'g');
-const YEAR_AFTER_DAY_MONTH = new RegExp(`\\d{1,2}(?:st|nd|rd|th|er|º|°|\\.)?\\s*(?:de\\s+|di\\s+)?(?:${MONTH_WORD})${NOT_LETTER_AFTER}\\.?,?\\s*(?:del?\\s+|di\\s+)?(\\d{4})(?!\\d)`, 'g');
-const YEAR_BEFORE_MONTH = new RegExp(`(?:^|\\D)(\\d{4})\\s*(?:${MONTH_WORD})${NOT_LETTER_AFTER}\\.?\\s*\\d{1,2}(?!\\d)`, 'g');
-
-/** 西暦か仏暦らしい値だけを年にする */
-function addYear(into: Set<number>, digits: string): void {
-  const y = Number(digits);
-  if ((y >= 1900 && y <= 2199) || (y >= 2400 && y <= 2699)) into.add(y);
-}
-
-function collect(text: string, re: RegExp, into: Set<number>): void {
-  for (const m of text.matchAll(re)) {
-    for (const g of m.slice(1)) {
-      if (g === undefined) continue;
-      const word = EN_NUMBERS.indexOf(g);
-      into.add(word >= 0 ? word + 1 : Number(g));
-    }
-  }
-}
-
-/** 1 行に書かれた日付（月日・n 日目・年・元号） */
-function lineDates(line: string): LineDates {
-  const { text } = dateText(line);
-  const out: LineDates = { days: new Set(), months: new Set(), slashMonths: new Set(), dayNumbers: new Set(), years: new Set(), era: false, monthWord: HAS_MONTH_WORD.test(text) };
-  out.era = /(?:令和|平成|昭和|民國|民国)\s*[\d元一二三四五六七八九十]|檀紀|佛曆|佛历|พ\.\s*ศ|(?:^|[^a-z0-9])r\d{1,2}[./]\d{1,2}[./]\d{1,2}/.test(text);
-  for (const m of text.matchAll(/(\d{1,4})\s*[/.\-]\s*(\d{1,2})(?:\s*[/.\-]\s*(\d{1,4}))?/g)) {
-    for (const g of [m[1], m[2], m[3]]) {
-      if (g === undefined) continue;
-      if (g.length < 4) {
-        out.days.add(Number(g));
-        out.slashMonths.add(Number(g));
-      } else if (m[3] !== undefined) {
-        // 年・月・日の 3 つがそろった形だけを年にする（価格の幅・電話番号を年にしない）
-        addYear(out.years, g);
-      }
-    }
-  }
-  collect(text, /(\d{1,2})\s*[月월]/g, out.months);
-  collect(text, /tháng\s*(\d{1,2})/g, out.months);
-  collect(text, /(\d{1,2})\s*[日号號일](?!\s*[目間间차째])/g, out.days);
-  collect(text, /(?:ngày|วันที่|día|dia)\s*(\d{1,2})(?!\d)/g, out.days);
-  collect(text, MONTH_THEN_DAY, out.days);
-  collect(text, DAY_THEN_MONTH, out.days);
-  collect(text, DAY_WORD_NUMBER, out.dayNumbers);
-  collect(text, /(\d{1,2})\s*(?:日目|일\s*[차째])/g, out.dayNumbers);
-  collect(text, /第\s*(\d{1,2})\s*[天日]/g, out.dayNumbers);
-  collect(text, /(\d{1,2})\s*(?:(?:st|nd|rd|th)\s+day|\.\s*tag|º\s*d[ií]a|°\s*giorno)/g, out.dayNumbers);
-  for (const re of [/(\d{4})\s*[年년]/g, /năm\s*(\d{4})/g, YEAR_AFTER_MONTH_DAY, YEAR_AFTER_DAY_MONTH, YEAR_BEFORE_MONTH]) {
-    for (const m of text.matchAll(re)) addYear(out.years, m[1]);
-  }
-  return out;
-}
-
 // ─── 日付の決め ──────────────────────────────────────────────────────────────────
 
 export type ItineraryTrip = { startDate: string | null; endDate: string | null };
 
 const DAY_MS = 86_400_000;
+/** 終了日の無い旅行で、`/` の 2 通りの読み方を 1 つに絞る時に、旅行中とみなす日数 */
+const OPEN_TRIP_DAYS = 60;
+/** 旅行の終わりから、この日数より後の年つきの日付は、予定の日付とみなさない（旅券の期限など） */
+const AFTER_TRIP_DAYS = 31;
 
 function dayMs(y: number, mo: number, d: number): number | null {
   if (y < 1900 || y > 9999) return null;
@@ -265,114 +164,251 @@ function parseDay(s: string | null): number | null {
 }
 
 const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
-
-type DateDecision = { date: string; flag: 'dateMissing' | 'dateCheck' | 'yearEstimated' | null; evidenceLine: number | null };
+const yearOfMs = (ms: number): number => new Date(ms).getUTCFullYear();
+const monthDayOf = (ms: number): MonthDay => ({ m: new Date(ms).getUTCMonth() + 1, d: new Date(ms).getUTCDate() });
 
 const inRange = (n: number, max: number): boolean => n >= 1 && n <= max;
 const rangeOf = (from: number, to: number, max: number): { from: number; to: number } | null =>
   (inRange(from, max) && inRange(to, max) && from <= to ? { from, to } : null);
+const lineNumbers = (range: { from: number; to: number } | null): number[] =>
+  (range ? Array.from({ length: range.to - range.from + 1 }, (_, i) => range.from + i) : []);
 
-/** 根拠の行の候補。`date_line` を返した時はその行だけ（根拠の行より下の見出しは使わない）。返さない時は、予定の行そのもの */
-function dateCandidates(item: ItineraryItem, lines: readonly string[]): number[] {
-  const range = rangeOf(item.from, item.to, lines.length);
-  if (item.dateLine !== 0) return inRange(item.dateLine, lines.length) && (range === null || item.dateLine <= range.to) ? [item.dateLine] : [];
-  return range ? Array.from({ length: range.to - range.from + 1 }, (_, i) => range.from + i) : [];
+/** 1 行は 1 回だけ読む */
+type LineReader = { count: number; read: (n: number) => LineRead };
+function lineReader(lines: readonly string[]): LineReader {
+  const cache: LineRead[] = [];
+  return { count: lines.length, read: (n) => (cache[n - 1] ??= readLine(lines[n - 1])) };
 }
 
-/** `N月` などの月は常に照らす。`/`・`.`・`-` の形の数は、月の名前が無い行だけ（`5-7 January` の 5-7 は日） */
-function monthAgrees(d: LineDates, month: number): boolean {
-  if (d.months.size > 0) return d.months.has(month);
-  return d.monthWord || d.slashMonths.size === 0 || d.slashMonths.has(month);
+/** 根拠の行の候補。`date_line` を返した時はその行だけ（予定より下の行は使わない）。返さない時は、予定の行そのもの */
+function dateCandidates(item: ItineraryItem, count: number): number[] {
+  const range = rangeOf(item.from, item.to, count);
+  if (item.dateLine !== 0) return inRange(item.dateLine, count) && (range === null || item.dateLine <= range.to) ? [item.dateLine] : [];
+  return lineNumbers(range);
 }
 
-function decideDate(item: ItineraryItem, lines: readonly string[], trip: ItineraryTrip, today: string): DateDecision {
-  const empty = (flag: 'dateMissing' | 'dateCheck'): DateDecision => ({ date: '', flag, evidenceLine: null });
-  const hasCalendar = item.month > 0 && item.day > 0;
-  if (!hasCalendar && item.dayNumber === 0) return empty('dateMissing');
+/** `check`：元の文と照らして確かめられなかった（値があっても選ばない） */
+type DateVerdict = { date: string; check: boolean; missing: boolean; estimated: boolean; evidenceLine: number | null };
 
-  const candidates = dateCandidates(item, lines);
-  const read = candidates.map((n) => ({ n, d: lineDates(lines[n - 1]) }));
-  // 月日は、日の数がその行の日付の形の中にあり、月も合う時だけ（`monthAgrees`）
-  const calendar = hasCalendar ? read.find(({ d }) => d.days.has(item.day) && monthAgrees(d, item.month)) : undefined;
+const NO_DATE: DateVerdict = { date: '', check: false, missing: true, estimated: false, evidenceLine: null };
+const BAD_DATE: DateVerdict = { date: '', check: true, missing: false, estimated: false, evidenceLine: null };
+
+function judgeDate(item: ItineraryItem, text: LineReader, trip: ItineraryTrip, today: string, time: { nextDay: boolean; given: boolean }): DateVerdict {
+  const claimsDay = item.month > 0 && item.day > 0;
+  if (!claimsDay && item.dayNumber === 0) return NO_DATE;
+
   const start = parseDay(trip.startDate);
-  if (!calendar) {
-    const nth = item.dayNumber > 0 && item.dayNumber <= 366 ? read.find(({ d }) => d.dayNumbers.has(item.dayNumber)) : undefined;
-    if (!nth) return empty('dateCheck');
-    if (start === null) return { date: '', flag: 'dateMissing', evidenceLine: nth.n };
-    return { date: isoDay(start + (item.dayNumber - 1) * DAY_MS), flag: null, evidenceLine: nth.n };
-  }
-
-  // 年：根拠の行と予定の行に書かれた年を見る
-  const range = rangeOf(item.from, item.to, lines.length);
-  const own = range ? lines.slice(range.from - 1, range.to).map(lineDates) : [];
-  const source = [calendar.d, ...own];
-  if (source.some((d) => d.era)) return empty('dateCheck');
-  const written = new Set(source.flatMap((d) => [...d.years]));
-  let year = 0;
-  if (item.year !== 0) {
-    if (written.size > 0 && !written.has(item.year)) return empty('dateCheck');
-    // 文のどこにも無い年は、AI が決めた物なので使わない
-    year = written.has(item.year) || lines.some((l) => fold(l).includes(String(item.year))) ? item.year : 0;
-  } else if (written.size === 1) {
-    year = [...written][0];
-  } else if (written.size > 1) {
-    return empty('dateCheck');
-  }
-
-  const base = start ?? parseDay(today);
   const end = parseDay(trip.endDate);
-  const inTrip = (ms: number | null): boolean => ms !== null && start !== null && end !== null && ms >= start && ms <= end;
-  const baseYear = new Date(base ?? 0).getUTCFullYear();
-  const tripYears = start !== null && end !== null
-    ? Array.from({ length: Math.max(0, new Date(end).getUTCFullYear() - baseYear + 1) }, (_, i) => baseYear + i)
-    : [];
+  const period = start !== null && end !== null && start <= end;
+  const inTrip = (ms: number | null): boolean => ms !== null && period && ms >= start! && ms <= end!;
+  const base = start ?? parseDay(today);
+  const baseYear = base === null ? 0 : yearOfMs(base);
+  const tripYears = period ? Array.from({ length: yearOfMs(end!) - baseYear + 1 }, (_, i) => baseYear + i) : [];
+  const nthMs = (n: number): number | null => (start === null ? null : start + (n - 1) * DAY_MS);
 
-  let ms: number | null = null;
-  let flag: DateDecision['flag'] = null;
-  if (year !== 0) {
-    ms = dayMs(year, item.month, item.day);
-    if (ms === null || base === null || Math.abs(ms - base) > 366 * DAY_MS) return empty('dateCheck');
-  } else {
-    if (base === null) return empty('dateCheck');
-    const within = tripYears.map((y) => dayMs(y, item.month, item.day)).filter(inTrip);
-    if (within.length > 0) {
-      ms = within[0];
-      // 期間が 1 年を超えて候補が 2 つある時は、推定と知らせる
-      if (within.length > 1) flag = 'yearEstimated';
-    } else {
-      // 近い順（同じ遠さなら後の年）
-      const near = [baseYear + 1, baseYear, baseYear - 1].map((y) => dayMs(y, item.month, item.day))
-        .filter((v): v is number => v !== null)
-        .sort((a, b) => Math.abs(a - base) - Math.abs(b - base));
-      if (near.length === 0) return empty('dateCheck');
-      ms = near[0];
-      flag = 'yearEstimated';
+  const range = rangeOf(item.from, item.to, text.count);
+  const own = lineNumbers(range);
+  const candidates = dateCandidates(item, text.count);
+  const nextDayWord = [...own, ...candidates].some((n) => text.read(n).nextDayWord);
+
+  const findDay = (m: number, d: number) => {
+    let dayOnly: { n: number; cand: DateCandidate } | null = null;
+    for (const n of candidates) {
+      for (const cand of text.read(n).dates) {
+        if (cand.readings.some((r) => r.m === m && r.d === d)) return { n, cand, dayOnly: false };
+        if (dayOnly === null && cand.readings.some((r) => r.m === 0 && r.d === d)) dayOnly = { n, cand };
+      }
+    }
+    return dayOnly === null ? null : { ...dayOnly, dayOnly: true };
+  };
+
+  let hit = claimsDay ? findDay(item.month, item.day) : null;
+  let shift = 0;
+  if (claimsDay && hit === null && nextDayWord) {
+    // 到着だけが「翌日」の行：見出しの日の次の日を認める
+    const claimed = dayMs(item.year || baseYear, item.month, item.day);
+    if (claimed !== null) {
+      const before = monthDayOf(claimed - DAY_MS);
+      hit = findDay(before.m, before.d);
+      if (hit) shift = 1;
     }
   }
-  // 月と日を入れ替えると期間に入る時は、入れ替えずに知らせる
-  if (!inTrip(ms) && item.month !== item.day) {
-    const years = year !== 0 ? [year] : tripYears;
-    if (years.some((y) => inTrip(dayMs(y, item.day, item.month)))) flag = 'dateCheck';
+
+  let ms: number;
+  let check = false;
+  let estimated = false;
+  let evidenceLine: number;
+
+  if (hit) {
+    evidenceLine = hit.n;
+    const line = text.read(hit.n);
+    // 元号は、根拠の行か、日付の書いてある予定の行にある時（「昭和30年創業」は日付ではない）
+    if (line.era || own.some((n) => text.read(n).era && text.read(n).dates.length > 0)) return BAD_DATE;
+    const written = monthDayOf((dayMs(2000, item.month, item.day) ?? Date.UTC(2000, item.month - 1, item.day)) - shift * DAY_MS);
+    const sameDay = (c: DateCandidate) => c.readings.some((r) => r.d === written.d && (r.m === written.m || r.m === 0));
+    // 年は、同じ月日の書き方の中にある物だけ（ほかの日付の年は使わない）
+    const years = new Set([hit.cand, ...own.flatMap((n) => text.read(n).dates.filter(sameDay))].map((c) => c.year).filter((y) => y !== 0));
+    if (years.size > 1) return BAD_DATE;
+    const writtenYear = [...years][0] ?? 0;
+
+    if (writtenYear !== 0) {
+      if (item.year !== 0 && item.year !== writtenYear + (shift && written.m === 12 && item.month === 1 ? 1 : 0)) return BAD_DATE;
+      const v = dayMs(writtenYear, written.m, written.d);
+      if (v === null || base === null || Math.abs(v - base) > 366 * DAY_MS) return BAD_DATE;
+      ms = v + shift * DAY_MS;
+    } else {
+      if (base === null) return BAD_DATE;
+      const within = tripYears.map((y) => dayMs(y, item.month, item.day)).filter(inTrip) as number[];
+      if (within.length > 0) {
+        ms = within[0];
+        // 期間が 1 年を超えて候補が 2 つある時は、推定と知らせる
+        estimated = within.length > 1;
+      } else {
+        // 近い順（同じ遠さなら後の年）
+        const near = [baseYear + 1, baseYear, baseYear - 1].map((y) => dayMs(y, item.month, item.day))
+          .filter((v): v is number => v !== null)
+          .sort((a, b) => Math.abs(a - base) - Math.abs(b - base));
+        if (near.length === 0) return BAD_DATE;
+        ms = near[0];
+        estimated = true;
+      }
+      if (item.year !== 0) {
+        // 旅行の題・月の見出しに書いてある年は使う。ほかの所にだけある年は、使うが確かめてもらう。文に無い年は使わない
+        const all = Array.from({ length: text.count }, (_, i) => text.read(i + 1));
+        const titled = all.some((r) => r.monthHeading?.year === item.year || r.dates.some((c) => c.atStart && c.year === item.year));
+        const somewhere = titled || all.some((r) => r.dates.some((c) => c.year === item.year));
+        // AI の年が推定と同じなら、題に書いてある時だけ「推定」を外す
+        if (somewhere && (titled || item.year !== yearOfMs(ms))) {
+          const v = dayMs(item.year, item.month, item.day);
+          if (v === null || Math.abs(v - base) > 366 * DAY_MS) return BAD_DATE;
+          ms = v;
+          estimated = false;
+          check = !titled;
+        }
+      }
+    }
+    const writtenMs = ms - shift * DAY_MS;
+    const weekday = new Date(writtenMs).getUTCDay();
+    if (line.weekday !== null && line.weekday !== weekday) check = true;
+
+    // 期間の外で、別の年なら期間に入る／月と日を入れ替えると期間に入る時は、直さずに確かめてもらう
+    if (period && !inTrip(ms)) {
+      if (tripYears.some((y) => inTrip(dayMs(y, item.month, item.day)))) check = true;
+      // 年が文に書いてある時は、その年で入れ替えて見る
+      const swapYears = writtenYear === 0 ? tripYears : [writtenYear];
+      if (item.month !== item.day && swapYears.some((y) => inTrip(dayMs(y, item.day, item.month)))) {
+        check = true;
+        estimated = false;
+      }
+    }
+    // `/`・`.` の 2 つの数は、もう一方の読み方も旅行に入り得る時は確かめてもらう
+    const other = hit.cand.readings.find((r) => r.m !== written.m || r.d !== written.d);
+    if (hit.cand.readings.length === 2 && other) {
+      const limit = end ?? (start === null ? null : start + OPEN_TRIP_DAYS * DAY_MS);
+      const during = (v: number | null) => v !== null && start !== null && limit !== null && v >= start && v <= limit;
+      const y = yearOfMs(writtenMs);
+      const otherMs = dayMs(y, other.m, other.d);
+      const byTrip = during(writtenMs) && !during(otherMs) && !during(dayMs(y + 1, other.m, other.d));
+      const byWeekday = line.weekday === weekday && (otherMs === null || new Date(otherMs).getUTCDay() !== weekday);
+      if (!byTrip && !byWeekday) check = true;
+    }
+    if (hit.dayOnly) {
+      // 月が書いていない日は、曜日か、見出しの並びの月が合う時だけ
+      const sameMonth = (r: LineRead) => r.monthHeading?.month === written.m || r.dates.some((c) => c.readings.length === 1 && c.readings[0].m === written.m);
+      const monthKnown = line.weekday === weekday || Array.from({ length: text.count }, (_, i) => text.read(i + 1)).some(sameMonth);
+      if (!monthKnown) check = true;
+      if (hit.cand.alsoNth && start !== null && nthMs(written.d) !== writtenMs) check = true;
+    }
+    // 翌日の到着は翌日の日付、そうでない開始は見出しの日付
+    if (shift === 1 ? time.given && !time.nextDay : time.nextDay) check = true;
+  } else {
+    const n = item.dayNumber;
+    const found = n > 0 && n <= 366
+      ? candidates.find((c) => text.read(c).nth.some((x) => x.n === n) || text.read(c).dates.some((d) => d.alsoNth && d.readings[0].d === n))
+      : undefined;
+    if (found === undefined) return BAD_DATE;
+    evidenceLine = found;
+    const v = nthMs(n);
+    if (v === null) return { ...NO_DATE, evidenceLine };
+    ms = v;
+    const line = text.read(found);
+    const md = monthDayOf(ms);
+    // 同じ行の日付と食い違う・「Dia 6」が暦の 6 日としても旅行に入る時は、確かめてもらう
+    if (line.dates.some((c) => !c.alsoNth && !c.readings.some((r) => r.d === md.d && (r.m === md.m || r.m === 0)))) check = true;
+    if (!line.nth.some((x) => x.n === n) && md.d !== n
+      && (!period || Array.from({ length: 12 }, (_, i) => i + 1).some((m) => tripYears.some((y) => inTrip(dayMs(y, m, n)))))) check = true;
+    if (line.weekday !== null && line.weekday !== new Date(ms).getUTCDay()) check = true;
+    if (time.nextDay) check = true;
   }
-  return { date: isoDay(ms!), flag, evidenceLine: calendar.n };
+
+  // 根拠の行の後ろと予定の行に、別の日付・n 日目・読めない日付があれば、確かめた事にしない
+  const agreeing = [monthDayOf(ms), monthDayOf(ms - shift * DAY_MS)];
+  const later = lineNumbers(range && range.to > evidenceLine ? { from: evidenceLine + 1, to: range.to } : null);
+  for (const n of new Set([...own, ...later])) {
+    if (n === evidenceLine) continue;
+    const line = text.read(n);
+    if (line.unknown) check = true;
+    // 曜日だけが違う行（`Wed 10:00 …`）も、別の日かもしれない
+    if (line.weekday !== null && line.weekday !== new Date(ms - shift * DAY_MS).getUTCDay() && line.weekday !== new Date(ms).getUTCDay()) check = true;
+    if (line.nth.some((x) => nthMs(x.n) !== ms)) check = true;
+    for (const c of line.dates) {
+      if (c.readings.some((r) => agreeing.some((a) => r.d === a.d && (r.m === a.m || r.m === 0)))) continue;
+      // 行の途中の、年つきで、旅行より前か、終わりから 31 日より後の日付（予約日・期限など）は、この予定の日付とみなさない
+      // 旅行より後の日付（帰りの便など）は、見逃さない
+      const away = (v: number | null) => v !== null && (v < start! || v > end! + AFTER_TRIP_DAYS * DAY_MS);
+      if (!c.atStart && c.year !== 0 && period && c.readings.every((r) => away(dayMs(c.year, r.m, r.d)))) continue;
+      check = true;
+    }
+  }
+  return { date: isoDay(ms), check, missing: false, estimated, evidenceLine };
+}
+
+// ─── 時刻の決め ──────────────────────────────────────────────────────────────────
+
+function clockOf(s: string): string | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(fold(s).trim());
+  return m && Number(m[1]) <= 23 && Number(m[2]) <= 59 ? `${m[1].padStart(2, '0')}:${m[2]}` : null;
+}
+
+type TimeVerdict = { allDay: boolean; time: string; endTime: string; timeCheck: boolean; endCheck: boolean; nextDay: boolean };
+
+/** AI の時刻を、予定の行に書いてある時刻と照らす */
+function judgeTime(item: ItineraryItem, reads: readonly LineRead[]): TimeVerdict {
+  const written = reads.flatMap((r) => r.times);
+  const out: TimeVerdict = { allDay: false, time: '', endTime: '', timeCheck: false, endCheck: false, nextDay: false };
+  if (item.start === '') {
+    // 文に時刻が書いてあるのに終日
+    return { ...out, allDay: true, timeCheck: written.some((t) => t.strong), endCheck: item.end !== '' };
+  }
+  const time = clockOf(item.start);
+  if (time === null) return { ...out, timeCheck: true };
+  out.time = time;
+  const same = written.filter((t) => t.value === time);
+  out.timeCheck = same.every((t) => t.rangeEnd);
+  out.nextDay = same.length > 0 && same.every((t) => t.nextDay);
+  if (item.end === '') return out;
+
+  const end = clockOf(item.end);
+  // 使えない終わりと、始まりより前の終わりは、空にする
+  if (end === null || end < time) return { ...out, endCheck: true };
+  const ends = written.filter((t) => t.value === end);
+  // 翌日の終わりは、同じ日の時刻にしない
+  if (reads.some((r) => r.nextDayWord) || (ends.length > 0 && ends.every((t) => t.nextDay))) return { ...out, endCheck: true };
+  // 矢印・着がある移動の終わりは、別の時刻帯の時刻かもしれない
+  return { ...out, endTime: end, endCheck: ends.length === 0 || reads.some((r) => r.travel) };
+}
+
+/** 夏時間の切り替えで、その日に無い時刻 */
+function missingClockTime(date: string, time: string, tz: string): boolean {
+  if (date === '' || time === '') return false;
+  const d = localToDate(`${date}T${time}`, tz);
+  if (d === null) return false;
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).formatToParts(d);
+  const of = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return `${String(of('hour')).padStart(2, '0')}:${String(of('minute')).padStart(2, '0')}` !== time;
 }
 
 // ─── 時刻帯の決め ────────────────────────────────────────────────────────────────
-
-/** 「現地時間」などの語（13 言語）と、それだけでは場所にならない添え語。空白と記号を外した形で全体が当たれば、根拠にしない */
-const LOCAL_ONLY = /^(?:現地時間|現地時刻|現地|時間|時刻|localtimes?|local|alltimes|times?|all|are|in|현지시간|현지시각|현지|시간|시각|当地时间|當地時間|当地時間|当地|當地|时间|ตามเวลาท้องถิ่น|เวลาท้องถิ่น|horalocal|heurelocale|ortszeit|lokalzeit|lokalezeit|horáriolocal|horariolocal|waktusetempat|waktulokal|giờđịaphương|oralocale|orariolocale)*$/;
-const SYMBOLS_AND_DIGITS = /[\s\d!-/:-@[-`{-~\u2010-\u2027\u3000-\u303f・]+/g;
-
-/** 根拠の語の長さの上限（地名・時刻帯の名前はこれで足りる。長い文で語の表の照合が遅くならないようにもする） */
-const ZONE_TEXT_MAX = 60;
-
-function zoneEvidenceText(zoneText: string): boolean {
-  if (zoneText.length > ZONE_TEXT_MAX) return false;
-  const s = fold(zoneText).trim();
-  if (/^[+-]\d{1,2}(:?\d{2})?$/.test(s)) return true;
-  const letters = s.replace(SYMBOLS_AND_DIGITS, '');
-  return letters !== '' && !LOCAL_ONLY.test(letters);
-}
 
 /** IANA の名前の形（`+07:00` などのずれの表記は断る）で、使える物。大小文字だけが違えば直す（別名には置き換えない） */
 function ianaZone(zone: string): string | null {
@@ -381,11 +417,12 @@ function ianaZone(zone: string): string | null {
   return resolved.toLowerCase() === zone.toLowerCase() ? resolved : zone;
 }
 
-/** 根拠の語が `zone_line` の行に本当に書いてあり、時刻帯の名前が正しい時だけ、その時刻帯。それ以外は null */
-function zoneEvidence(item: ItineraryItem, lines: readonly string[]): string | null {
-  if (!inRange(item.zoneLine, lines.length) || !zoneEvidenceText(item.zoneText)) return null;
-  const squash = (s: string) => fold(s).replace(/\s+/g, ' ').trim();
-  return squash(lines[item.zoneLine - 1]).includes(squash(item.zoneText)) ? ianaZone(item.zone) : null;
+/** 根拠の語が `zone_line` の行に本当に書いてあり、時刻帯の名前と合う時だけ、その時刻帯。それ以外は null */
+function zoneEvidence(item: ItineraryItem, lines: readonly string[], date: string): string | null {
+  if (!inRange(item.zoneLine, lines.length) || item.zoneText === '') return null;
+  const zone = ianaZone(item.zone);
+  if (zone === null || !zoneTextSupports(item.zoneText, zone, date)) return null;
+  return fold(lines[item.zoneLine - 1]).includes(fold(item.zoneText).trim()) ? zone : null;
 }
 
 export type ItineraryZone = { tz: string; source: 'previous' | 'device' };
@@ -404,16 +441,35 @@ export type ItineraryMeta = {
   seq: number;
   /** evidence＝行の根拠／shared＝根拠が無く「この旅程の時刻帯」に付いて行く／edited＝利用者が行で直した */
   zoneSource: 'evidence' | 'shared' | 'edited';
-  /** 続きの文の先頭にアプリが足した行だけを根拠にする */
-  carriedOnly: boolean;
   /** 根拠の行にあった地図のリンク（1 つでも、2 つ以上でも）。2 つ以上の時は付けずに、画面で選ぶ */
   links: readonly string[];
-  /** 印 `dateCheck` の理由（直した欄の分だけ消すため） */
-  checks: { date: boolean; time: boolean };
+  /** 開始の時刻が元の文と合わない（`ImportFlag` に無いので、ここに持つ。表示は `itineraryMarks`） */
+  timeCheck: boolean;
+  /** その日のその時刻帯に無い時刻（日付・時刻・時刻帯が変わるたびに見直す） */
+  clockCheck: boolean;
+  /** 最初に貼った文の番号（続きの文を読んでも同じ）と、その文での行番号 */
+  rootTextId: string;
+  originLine: number | null;
+  /** 読み取った時の開始（終日は空）。同じ行の同じ予定を見分ける */
+  readStart: string;
+  /** 利用者が直した */
+  edited: boolean;
+  /** 題・日付・時刻を直した（直した後は、元の行が同じでも「同じ予定」にしない） */
+  keyEdited: boolean;
 };
 
 /** `ImportDraft` でもあるので、そのまま `buildImportOp`・`importDraftProblems` に渡せる */
 export type ItineraryDraft = ImportDraft & { event: EventDraft; itinerary: ItineraryMeta };
+
+export type ItineraryMark = ImportFlag | 'timeCheck';
+
+/** 行に出す印の全部 */
+export function itineraryMarks(draft: ItineraryDraft): ItineraryMark[] {
+  return draft.itinerary.timeCheck || draft.itinerary.clockCheck ? [...draft.flags, 'timeCheck'] : [...draft.flags];
+}
+
+/** 元の文と照らして確かめられなかった印。付いた行は、利用者が選ぶまで追加しない */
+const UNVERIFIED: ReadonlySet<ItineraryMark> = new Set(['dateCheck', 'timeCheck', 'endCheck', 'sourceUnverified']);
 
 /** 同じ名前の見分け：全角半角・大小・空白の違いを除く */
 const nameKey = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
@@ -452,6 +508,9 @@ function placeOf(args: { name: string; link: string | null; places: readonly Pla
     : { mode: 'new', name, mapUrl: link, memo: '' };
 }
 
+/** 読み取った文が「続きの文」の時の、最初の文との対応（`keptContinuation` の返り値） */
+export type ItineraryOrigin = { rootTextId: string; lineNumbers: readonly number[] };
+
 /**
  * 検査した `items` を下書きにする。題も場所の名前も無い物は捨てて数える。
  * 返す下書きは、まだ「同じ予定」と既定の選びを決めていない（`addItineraryRead` が決める）。
@@ -462,15 +521,15 @@ export function itineraryDrafts(args: {
   lines: readonly string[];
   textId: string;
   seq: number;
-  /** 続きの文の先頭にアプリが足した行の数（`keptCarriedCount`） */
-  carried: number;
+  origin: ItineraryOrigin | null;
   tripId: number;
   trip: ItineraryTrip;
   today: string;
   zone: string;
   places: readonly Place[];
 }): { drafts: ItineraryDraft[]; dropped: number } {
-  const { items, lines, textId, seq, carried, tripId, trip, today, places } = args;
+  const { items, lines, textId, seq, origin, tripId, trip, today, places } = args;
+  const text = lineReader(lines);
   const drafts: ItineraryDraft[] = [];
   let dropped = 0;
   items.forEach((item, index) => {
@@ -491,50 +550,38 @@ export function itineraryDrafts(args: {
       flags.add('titleFromPlace');
     }
 
-    const decided = decideDate(item, lines, trip, today);
-    if (decided.flag) flags.add(decided.flag);
+    const own = range ? lineNumbers(range) : dateCandidates(item, lines.length);
+    const time = judgeTime(item, own.map(text.read));
+    const date = judgeDate(item, text, trip, today, { nextDay: time.nextDay, given: time.time !== '' });
+    if (date.missing) flags.add('dateMissing');
+    if (date.check) flags.add('dateCheck');
+    if (date.estimated) flags.add('yearEstimated');
+    if (time.endCheck) flags.add('endCheck');
 
-    let allDay = false;
-    let time = '';
-    let endTime = '';
-    let badTime = false;
-    const clock = (s: string): string | null => {
-      const m = /^(\d{1,2}):(\d{2})$/.exec(fold(s).trim());
-      return m && Number(m[1]) <= 23 && Number(m[2]) <= 59 ? `${m[1].padStart(2, '0')}:${m[2]}` : null;
-    };
-    if (item.start === '') {
-      allDay = true;
-      if (item.end !== '') flags.add('endCheck');
-    } else {
-      const start = clock(item.start);
-      if (start === null) badTime = true;
-      else {
-        time = start;
-        if (item.end !== '') {
-          const end = clock(item.end);
-          // 使えない終わりと、始まりより前の終わりは、空にして終わりの印
-          if (end === null || end < start) flags.add('endCheck');
-          else endTime = end;
-        }
-      }
-    }
-    if (badTime) flags.add('dateCheck');
-
-    const evidence = zoneEvidence(item, lines);
+    const evidence = zoneEvidence(item, lines, date.date || trip.startDate || today);
     if (evidence !== null) flags.add('timeZoneCandidate');
+    const tz = evidence ?? args.zone;
 
     drafts.push({
       key: `it${seq}-${index}`,
       selected: false,
       place: placeOf({ name, link, places, tripId }),
-      event: { title, kind: item.kind, allDay, date: decided.date, time, endTime, tz: evidence ?? args.zone, placeId: null, memo: memoOf(item, lines) },
+      event: {
+        title, kind: item.kind, allDay: time.allDay, date: date.date, time: time.time, endTime: time.endTime, tz, placeId: null,
+        memo: memoOf(item, lines),
+      },
       flags: [...flags],
-      lines: range ? { textId, from: range.from, to: range.to, dateLine: decided.evidenceLine } : null,
+      lines: range ? { textId, from: range.from, to: range.to, dateLine: date.evidenceLine } : null,
       itinerary: {
         textId, seq, links,
         zoneSource: evidence !== null ? 'evidence' : 'shared',
-        carriedOnly: range !== null && range.to <= carried,
-        checks: { date: decided.flag === 'dateCheck', time: badTime },
+        timeCheck: time.timeCheck,
+        clockCheck: missingClockTime(date.date, time.time, tz),
+        rootTextId: origin?.rootTextId ?? textId,
+        originLine: range ? origin?.lineNumbers[range.from - 1] ?? range.from : null,
+        readStart: time.time,
+        edited: false,
+        keyEdited: false,
       },
     });
   });
@@ -543,61 +590,76 @@ export function itineraryDrafts(args: {
 
 // ─── 続きの文 ────────────────────────────────────────────────────────────────────
 
-// 漢字を含む形は正規表現リテラルの `.source` で持つ（文字列にすると直書きの検査に数えられる）
-const YEAR_PREFIX = /(?:\d{4}\s*[年년/.\-]\s*)?/.source;
-const NUMERIC_DATE = /\d{1,2}\s*[月월/.\-]\s*\d{1,2}\s*[日일]?/.source;
-/** 行の頭が日付（曜日が前に付いてもよい） */
-const DATED_HEADING = new RegExp(`^(?:[a-zà-ỹ]{2,9}\\.?,\\s*)?(?:${YEAR_PREFIX}${NUMERIC_DATE}|(?:ngày|วันที่)\\s*\\d{1,2}|(?:${MONTH_WORD})\\.?\\s*\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}\\.?\\s*(?:de\\s+|di\\s+)?(?:${MONTH_WORD})\\.?)`);
+export type ItineraryContinuation =
+  /** 全部読めた */
+  | { kind: 'none' }
+  /** 全部は読めていないが、続きの文を作れない（「全部は読めていません」を出す） */
+  | { kind: 'unavailable' }
+  /** `addedLines` は先頭に足した行（`lines` の先頭と同じ物）。`startLine` は元の文の何行目からの続きか */
+  | { kind: 'continue'; lines: string[]; text: string; addedLines: string[]; startLine: number; origin: ItineraryOrigin };
+
+const HEADING_MAX = 40;
 
 /**
- * 行が日付の見出しに見えるか（時刻が無く、日付か n 日目で始まる）。AI が `last_line` までの見出しの下の予定を返していない時に、
- * 古い見出しを足すと続きの全部が前の日になるので、アプリでも探す
- */
-function isDateHeading(line: string): boolean {
-  const { text, hadTime } = dateText(line);
-  if (hadTime) return false;
-  const head = text.replace(/^[\s#*>\-・■□●○◆◇▼▶【\[(<《「『]+/, '');
-  const d = lineDates(head);
-  if (d.dayNumbers.size > 0 && /^(?:day|jour|tag|día|dia|giorno|hari|ngày|วัน|第|\d{1,2}\s*(?:日目|일))/.test(head)) return true;
-  if (d.days.size === 0) return false;
-  const m = DATED_HEADING.exec(head);
-  return m !== null && head.slice(m[0].length).replace(/\([^)]{0,12}\)/g, '').trim().length <= 30;
-}
-
-/** `addedLines` は先頭に足した行（`lines` の先頭と同じ物）。`startLine` は元の文の何行目からの続きか */
-export type ItineraryContinuation = { lines: string[]; text: string; addedLines: string[]; startLine: number };
-
-/**
- * `lastLine` の次からの「続きの文」。先頭に、最後に効いていた日付の見出しの行と、時刻帯の根拠の行を足す。
- * 続きが無い・進まない（`lastLine` が前に足した行の中）時は null。
+ * 「続きの文」。始まりは、配列で最後に受け取った予定（行番号のある物）の行の次。`lastLine` より後ろへは進めない
+ * （中継の `last_line` がまだ予定の無い見出しを指していても落とさない。行の最大で決めると、範囲の広い予定がある時に読み残しが消える）。
+ * 先頭に、それより前で一番近い日付の読める見出しの行と、時刻帯の根拠の行を足す。
  */
 export function itineraryContinuation(args: {
-  lines: readonly string[]; items: readonly ItineraryItem[]; lastLine: number | null; carried: number; trip: ItineraryTrip; today: string;
-}): ItineraryContinuation | null {
-  const { lines, items, lastLine, carried, trip, today } = args;
-  if (lastLine === null || lastLine <= carried || lastLine >= lines.length) return null;
-  const byPosition = [...items].filter((i) => inRange(i.from, lastLine)).sort((a, b) => a.from - b.from);
-  let dateLine = 0;
+  lines: readonly string[];
+  items: readonly ItineraryItem[];
+  more: boolean;
+  lastLine: number | null;
+  /** 今の文の先頭に足してあった行の数 */
+  carried: number;
+  /** 今の文と最初の文の対応。最初の文なら null と `textId` */
+  textId: string;
+  origin: ItineraryOrigin | null;
+  trip: ItineraryTrip;
+  today: string;
+}): ItineraryContinuation {
+  const { lines, items, more, lastLine, carried, textId, origin, trip, today } = args;
+  if (!more) return { kind: 'none' };
+  if (lastLine === null) return { kind: 'unavailable' };
+  const numbered = items.filter((i) => rangeOf(i.from, i.to, lines.length) !== null);
+  const read = numbered.length === 0 ? 0 : Math.min(lastLine, numbered[numbered.length - 1].to);
+  const received = numbered.filter((i) => i.to <= read).sort((a, b) => a.from - b.from);
+  // 新しく読めた行が無ければ、同じ文の繰り返しになる
+  if (read <= carried || read >= lines.length) return { kind: 'unavailable' };
+
+  const text = lineReader(lines);
+  // 一番近い短い見出し。それより後ろの日付で始まる長い行（メモ）も足して、元の文と同じように食い違いが分かるようにする
+  const headings: number[] = [];
+  for (let n = read; n >= 1; n -= 1) {
+    const line = text.read(n);
+    if (!line.dates.some((c) => c.atStart) && !line.nth.some((x) => x.atStart)) continue;
+    headings.push(n);
+    if (lines[n - 1].trim().length <= HEADING_MAX) break;
+  }
   let zoneLine = 0;
-  for (const item of byPosition) {
-    const evidenceLine = decideDate(item, lines, trip, today).evidenceLine;
-    if (evidenceLine !== null) dateLine = evidenceLine;
-    if (zoneEvidence(item, lines) !== null) zoneLine = item.zoneLine;
+  for (const item of received) {
+    if (zoneEvidence(item, lines, trip.startDate || today) !== null && item.zoneLine <= read) zoneLine = item.zoneLine;
   }
-  // 後ろの見出しは、予定の根拠の行と置き換えずに両方足す（見出しに見えただけの行でも、本当の見出しが落ちない）
-  let laterHeading = 0;
-  for (let n = lastLine; n > dateLine && laterHeading === 0; n -= 1) {
-    if (isDateHeading(lines[n - 1])) laterHeading = n;
-  }
-  const added = [...new Set([dateLine, laterHeading, zoneLine])].filter((n) => inRange(n, lastLine)).sort((a, b) => a - b);
-  const addedLines = added.map((n) => lines[n - 1]);
-  const next = [...addedLines, ...lines.slice(lastLine)];
-  return { lines: next, text: next.join('\n'), addedLines, startLine: lastLine + 1 };
+  const added = [...new Set([...headings, zoneLine])].filter((n) => n > 0).sort((a, b) => a - b);
+  const numbers = [...added, ...lineNumbers({ from: read + 1, to: lines.length })];
+  // 足した行を含めて元の文と同じ長さになるなら、もう一度送っても進まない
+  if (numbers.length >= lines.length) return { kind: 'unavailable' };
+  const next = numbers.map((n) => lines[n - 1]);
+  return {
+    kind: 'continue',
+    lines: next,
+    text: next.join('\n'),
+    addedLines: added.map((n) => lines[n - 1]),
+    startLine: read + 1,
+    origin: { rootTextId: origin?.rootTextId ?? textId, lineNumbers: numbers.map((n) => origin?.lineNumbers[n - 1] ?? n) },
+  };
 }
 
-/** 送る行の先頭が、足した行のままなら その数。利用者が直していたら 0（足した行として扱わない） */
-export function keptCarriedCount(addedLines: readonly string[], sentLines: readonly string[]): number {
-  return addedLines.every((line, i) => sentLines[i] === line) ? addedLines.length : 0;
+/** 送る行が続きの文のままなら、最初の文との対応を使う。利用者が直していたら対応は捨てる（`addItineraryRead` に渡す） */
+export function keptContinuation(continuation: ItineraryContinuation, sentLines: readonly string[]): ItineraryOrigin | null {
+  if (continuation.kind !== 'continue') return null;
+  const same = continuation.lines.length === sentLines.length && continuation.lines.every((line, i) => sentLines[i] === line);
+  return same ? continuation.origin : null;
 }
 
 // ─── 確認の画面の状態 ────────────────────────────────────────────────────────────
@@ -639,7 +701,7 @@ function asEvent(draft: ItineraryDraft, tripId: number): TripEvent | null {
 }
 
 /**
- * 「同じ予定」の印を付け直す。比べる相手は、保存済みの予定と、先に読み取った文の下書き。
+ * 「同じ予定」の印を付け直す。比べる相手は、保存済みの予定と、先に読み取った文の下書き（題と時刻。または、最初の文の同じ行と同じ開始）。
  * 新しく同じになった行だけ選びを外す（利用者が選び直した行は、そのまま）。同じでなくなったら印だけ消す
  */
 function markDuplicates(drafts: readonly ItineraryDraft[], ctx: ItineraryContext): ItineraryDraft[] {
@@ -647,7 +709,10 @@ function markDuplicates(drafts: readonly ItineraryDraft[], ctx: ItineraryContext
   return drafts.map((d, i) => {
     const own = shaped[i].event;
     const earlier = shaped.filter((o) => o.key !== d.key && o.seq < d.itinerary.seq).flatMap((o) => (o.event ? [o.event] : []));
-    const same = d.itinerary.carriedOnly || (own !== null && findDuplicate([...ctx.events, ...earlier], own) !== null);
+    const sameLine = d.itinerary.originLine !== null && !d.itinerary.keyEdited && drafts.some((o) => o.itinerary.seq < d.itinerary.seq
+      && !o.itinerary.keyEdited && o.itinerary.rootTextId === d.itinerary.rootTextId && o.itinerary.originLine === d.itinerary.originLine
+      && o.itinerary.readStart === d.itinerary.readStart);
+    const same = sameLine || (own !== null && findDuplicate([...ctx.events, ...earlier], own) !== null);
     const marked = d.flags.includes('duplicate');
     if (same === marked) return d;
     return same
@@ -661,12 +726,12 @@ const hasSharedTimed = (drafts: readonly ItineraryDraft[]): boolean =>
   drafts.some((d) => d.itinerary.zoneSource === 'shared' && !d.event.allDay);
 
 /**
- * 1 回の読み取りの結果を足す（前の下書きは残す）。既定の選びは、同じ予定・日付なし・誤りのある行を外す。
+ * 1 回の読み取りの結果を足す（前の下書きは残す）。既定の選びは、同じ予定・日付なし・確かめられない印・誤りのある行を外す。
  * 根拠の無い時刻つきの行が増えた時は、時刻帯をもう一度確かめる
  */
 export function addItineraryRead(
   review: ItineraryReview,
-  read: { textId: string; lines: readonly string[]; carried: number; items: readonly ItineraryItem[]; dropped: number },
+  read: { textId: string; lines: readonly string[]; origin: ItineraryOrigin | null; items: readonly ItineraryItem[]; dropped: number },
   ctx: ItineraryContext,
 ): ItineraryReview {
   const made = itineraryDrafts({
@@ -675,7 +740,9 @@ export function addItineraryRead(
   const all = [...review.drafts, ...made.drafts.map((d) => ({ ...d, selected: true }))];
   const fresh = new Set(made.drafts.map((d) => d.key));
   const drafts = markDuplicates(all, ctx).map((d) => (
-    fresh.has(d.key) && d.selected && (d.event.date === '' || ctx.problemsOf(d, all).errors.length > 0) ? { ...d, selected: false } : d
+    fresh.has(d.key) && d.selected
+      && (d.event.date === '' || itineraryMarks(d).some((m) => UNVERIFIED.has(m)) || ctx.problemsOf(d, all).errors.length > 0)
+      ? { ...d, selected: false } : d
   ));
   return {
     ...review,
@@ -686,10 +753,16 @@ export function addItineraryRead(
   };
 }
 
+function withClockCheck(d: ItineraryDraft): ItineraryDraft {
+  const clockCheck = missingClockTime(d.event.date, d.event.time, d.event.tz);
+  // 新しく付いた印の行は、選びを外す
+  return { ...d, selected: d.selected && (!clockCheck || d.itinerary.clockCheck), itinerary: { ...d.itinerary, clockCheck } };
+}
+
 /** 「この旅程の時刻帯」を選ぶ。根拠の無い行だけがまとめて変わる。使えない名前は何も変えない */
 export function setItineraryZone(review: ItineraryReview, tz: string, ctx: ItineraryContext): ItineraryReview {
   if (!isValidTimeZone(tz)) return review;
-  const drafts = review.drafts.map((d) => (d.itinerary.zoneSource === 'shared' ? { ...d, event: { ...d.event, tz } } : d));
+  const drafts = review.drafts.map((d) => (d.itinerary.zoneSource === 'shared' ? withClockCheck({ ...d, event: { ...d.event, tz } }) : d));
   return { ...review, zone: tz, zoneSource: 'user', zoneConfirmed: true, drafts: markDuplicates(drafts, ctx) };
 }
 
@@ -700,32 +773,32 @@ export function confirmItineraryZone(review: ItineraryReview): ItineraryReview {
 
 export type ItineraryPatch = Partial<Pick<EventDraft, 'title' | 'date' | 'time' | 'endTime' | 'allDay' | 'kind' | 'tz' | 'memo'>> & { place?: ImportPlace };
 
-/** 行を直す。`patch` には利用者が変えた欄だけを入れる（直した欄の印は消える） */
+/** 行を直す。`patch` には利用者が変えた欄だけを入れる（直した欄の印は消える。値が `undefined` の欄は無いのと同じ） */
 export function editItineraryDraft(review: ItineraryReview, key: string, patch: ItineraryPatch, ctx: ItineraryContext): ItineraryReview {
   const drafts = review.drafts.map((d) => {
     if (d.key !== key) return d;
-    const { place, ...fields } = patch;
+    const { place, ...fields } = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as ItineraryPatch;
     const event: EventDraft = { ...d.event, ...fields };
     // 時刻を入れたら終日ではない・時刻を消したら終日
     if (fields.time !== undefined && fields.allDay === undefined) event.allDay = fields.time.trim() === '';
     const gone = new Set<ImportFlag>();
-    const checks = { ...d.itinerary.checks };
     if (fields.title !== undefined || place !== undefined) gone.add('titleFromPlace');
-    if (fields.date !== undefined) {
-      gone.add('dateMissing').add('yearEstimated');
-      checks.date = false;
-    }
-    if (fields.time !== undefined || fields.allDay !== undefined) checks.time = false;
+    if (fields.date !== undefined) gone.add('dateMissing').add('yearEstimated').add('dateCheck');
     if (fields.endTime !== undefined) gone.add('endCheck');
     if (fields.tz !== undefined) gone.add('timeZoneCandidate');
-    if (!checks.date && !checks.time) gone.add('dateCheck');
-    return {
+    return withClockCheck({
       ...d,
       event,
       place: place ?? d.place,
       flags: d.flags.filter((f) => !gone.has(f)),
-      itinerary: { ...d.itinerary, checks, zoneSource: fields.tz !== undefined ? 'edited' : d.itinerary.zoneSource },
-    };
+      itinerary: {
+        ...d.itinerary,
+        edited: true,
+        keyEdited: d.itinerary.keyEdited || [fields.title, fields.date, fields.time, fields.allDay].some((v) => v !== undefined),
+        timeCheck: d.itinerary.timeCheck && fields.time === undefined && fields.allDay === undefined,
+        zoneSource: fields.tz !== undefined ? 'edited' : d.itinerary.zoneSource,
+      },
+    });
   });
   return { ...review, drafts: markDuplicates(drafts, ctx) };
 }
@@ -748,6 +821,8 @@ export type ItineraryAddState = {
   errorKeys: string[];
   /** 同じ今ある場所へ、違うリンクを足そうとしている行（保存すると全体が失敗する） */
   linkConflictKeys: string[];
+  /** 直して誤りが無くなったが、選んでいない行（自動では選ばない。画面で分かるようにする） */
+  editedUnselectedKeys: string[];
 };
 
 /** 「選んだ n 件を追加」を押せるかと、その理由 */
@@ -771,5 +846,9 @@ export function itineraryAddState(review: ItineraryReview, ctx: ItineraryContext
   if (errorKeys.length > 0) blocks.push('rowErrors');
   if (linkConflictKeys.length > 0) blocks.push('linkConflict');
   if (needsZoneCheck) blocks.push('timeZoneUnconfirmed');
-  return { canAdd: blocks.length === 0, blocks, selectedCount: selected.length, needsZoneCheck, problems, errorKeys, linkConflictKeys };
+  const editedUnselectedKeys = review.drafts.filter((d) => d.itinerary.edited && !d.selected && d.event.date !== '' && problems[d.key].errors.length === 0)
+    .map((d) => d.key);
+  return {
+    canAdd: blocks.length === 0, blocks, selectedCount: selected.length, needsZoneCheck, problems, errorKeys, linkConflictKeys, editedUnselectedKeys,
+  };
 }

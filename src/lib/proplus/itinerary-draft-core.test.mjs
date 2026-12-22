@@ -45,7 +45,7 @@ const parsed = (items, lineCount) => {
 };
 /** 行と items から下書き（時刻帯は Asia/Tokyo） */
 const make = (lines, items, over = {}) => X.itineraryDrafts({
-  items: parsed(items, lines.length), lines, textId: 't1', seq: 1, carried: 0, tripId: 1, trip: TRIP, today: TODAY, zone: 'Asia/Tokyo', places: [], ...over,
+  items: parsed(items, lines.length), lines, textId: 't1', seq: 1, origin: null, tripId: 1, trip: TRIP, today: TODAY, zone: 'Asia/Tokyo', places: [], ...over,
 });
 const one = (lines, item = {}, over = {}) => make(lines, [raw(item)], over).drafts[0];
 
@@ -191,7 +191,8 @@ test('日付の表：年・期間・暦', () => {
     ['5/1', { month: 5, day: 1 }, {}, '2027-05-01', 'dateCheck'],
     ['1/5', { month: 1, day: 5 }, {}, '2027-01-05', ''],
     ['2027/5/1', { year: 2027, month: 5, day: 1 }, {}, '2027-05-01', 'dateCheck'],
-    ['3/4', { month: 3, day: 4 }, {}, '2027-03-04', 'yearEstimated'],
+    // どちらの読み方も旅行の外なら、決められない
+    ['3/4', { month: 3, day: 4 }, {}, '2027-03-04', 'dateCheck,yearEstimated'],
     // 行に無い日・月
     ['1月5日', { day: 6 }, {}, '', 'dateCheck'],
     ['1月5日', { month: 2 }, {}, '', 'dateCheck'],
@@ -278,26 +279,26 @@ test('根拠の行が範囲の外・逆さなら行を捨てて知らせる', ()
 // ─── 時刻・種類・題 ──────────────────────────────────────────────────────────────
 
 test('時刻：無ければ終日・終わりが前は空・不正な時刻は空にして保存できない', () => {
-  const t = (start, end) => {
-    const d = one(['1月5日'], { start, end });
-    return [d.event.allDay, d.event.time, d.event.endTime, d.flags.join()];
+  const t = (start, end, line = '1月5日') => {
+    const d = one([line], { start, end });
+    return [d.event.allDay, d.event.time, d.event.endTime, X.itineraryMarks(d).join()];
   };
   assert.deepEqual(t('', ''), [true, '', '', '']);
   assert.deepEqual(t('', '11:00'), [true, '', '', 'endCheck']);
-  assert.deepEqual(t('9:05', '9:05'), [false, '09:05', '09:05', '']);
-  assert.deepEqual(t('１０：００', '23:59'), [false, '10:00', '23:59', '']);
-  assert.deepEqual(t('23:00', '01:00'), [false, '23:00', '', 'endCheck']);
-  assert.deepEqual(t('10:00', '9:30'), [false, '10:00', '', 'endCheck']);
-  assert.deepEqual(t('10:00', '24:00'), [false, '10:00', '', 'endCheck']);
+  assert.deepEqual(t('9:05', '9:05', '1月5日 9:05-9:05'), [false, '09:05', '09:05', '']);
+  assert.deepEqual(t('１０：００', '23:59', '1月5日 10:00-23:59'), [false, '10:00', '23:59', '']);
+  assert.deepEqual(t('23:00', '01:00', '1月5日 23:00-01:00'), [false, '23:00', '', 'endCheck']);
+  assert.deepEqual(t('10:00', '9:30', '1月5日 10:00'), [false, '10:00', '', 'endCheck']);
+  assert.deepEqual(t('10:00', '24:00', '1月5日 10:00'), [false, '10:00', '', 'endCheck']);
   for (const bad of ['25:00', '24:00', '10:60', '10', 'morning']) {
-    assert.deepEqual(t(bad, '11:00'), [false, '', '', 'dateCheck'], bad);
+    assert.deepEqual(t(bad, '11:00'), [false, '', '', 'timeCheck'], bad);
     const review = add(['1月5日'], [raw({ start: bad })]);
     assert.equal(review.drafts[0].selected, false);
   }
 });
 
 test('不正な終わりの時刻は、終わりを直すと印が消える', () => {
-  const review = add(['1月5日'], [raw({ end: '24:00' })]);
+  const review = add(['1月5日 10:00'], [raw({ end: '24:00' })]);
   assert.deepEqual(X.editItineraryDraft(review, 'it1-0', { endTime: '11:00' }, context()).drafts[0].flags, []);
 });
 
@@ -390,9 +391,11 @@ test('「現地時間」の語（13 言語）だけでは根拠にしない', ()
     'giờ địa phương', 'ora locale', 'orario locale', '現地時間 10:00',
   ];
   for (const w of words) assert.deepEqual(zoneOf(`10:00 ${w}`, w, 'Asia/Bangkok'), ['Asia/Tokyo', 'shared'], w);
-  for (const w of ['Bangkok local time', 'タイ現地時間', '방콕 현지 시간', 'heure de Paris']) {
+  for (const w of ['Bangkok local time', 'タイ現地時間', '방콕 현지 시간', 'heure de Bangkok']) {
     assert.deepEqual(zoneOf(`10:00 ${w}`, w, 'Asia/Bangkok'), ['Asia/Bangkok', 'evidence'], w);
   }
+  // 別の地名は根拠にしない
+  assert.deepEqual(zoneOf('10:00 heure de Paris', 'heure de Paris', 'Asia/Bangkok'), ['Asia/Tokyo', 'shared']);
 });
 
 test('初期値は「この旅行の最後の予定 → 端末」（予定の追加の画面と同じ）', () => {
@@ -405,14 +408,14 @@ test('初期値は「この旅行の最後の予定 → 端末」（予定の追
 
 function add(lines, items, ctx = context(), review, over = {}) {
   const base = review ?? X.openItineraryReview({ events: ctx.events, tripId: 1, deviceTz: 'Asia/Tokyo' });
-  return X.addItineraryRead(base, { textId: `t${base.nextSeq}`, lines, carried: 0, items: parsed(items, lines.length), dropped: 0, ...over }, ctx);
+  return X.addItineraryRead(base, { textId: `t${base.nextSeq}`, lines, origin: null, items: parsed(items, lines.length), dropped: 0, ...over }, ctx);
 }
 const state = (review, ctx = context()) => X.itineraryAddState(review, ctx);
 
 test('根拠の無い時刻つきの行があれば、予定が 0 件でも、終日の日本時間の予定があっても、確かめるまで追加できない', () => {
   for (const events of [[], [saved({ allDay: true, startsLocal: '2027-01-07', title: 'z' })]]) {
     const ctx = context({ events });
-    const review = add(['1月5日'], [raw()], ctx);
+    const review = add(['1月5日 10:00'], [raw()], ctx);
     assert.deepEqual(state(review, ctx).blocks, ['timeZoneUnconfirmed']);
     assert.equal(state(review, ctx).canAdd, false);
     assert.equal(state(X.confirmItineraryZone(review), ctx).canAdd, true);
@@ -423,10 +426,10 @@ test('根拠の無い時刻つきの行があれば、予定が 0 件でも、�
 });
 
 test('選んでいない行でも、根拠の無い時刻つきがあれば確かめる。終日と根拠つきだけなら要らない', () => {
-  let review = add(['1月5日 Bangkok'], [raw(), raw({ title: 'B', zone_line: 1, zone_text: 'Bangkok', zone: 'Asia/Bangkok' })]);
+  let review = add(['1月5日 10:00 Bangkok'], [raw(), raw({ title: 'B', zone_line: 1, zone_text: 'Bangkok', zone: 'Asia/Bangkok' })]);
   review = X.selectItineraryDraft(review, 'it1-0', false);
   assert.equal(state(review).needsZoneCheck, true);
-  const other = add(['1月5日 Bangkok'], [raw({ start: '' }), raw({ title: 'B', zone_line: 1, zone_text: 'Bangkok', zone: 'Asia/Bangkok' })]);
+  const other = add(['1月5日 10:00 Bangkok'], [raw({ start: '' }), raw({ title: 'B', zone_line: 1, zone_text: 'Bangkok', zone: 'Asia/Bangkok' })]);
   assert.equal(state(other).needsZoneCheck, false);
   assert.equal(state(other).canAdd, true);
   // 終日の行に時刻を入れると要る
@@ -435,7 +438,7 @@ test('選んでいない行でも、根拠の無い時刻つきがあれば確�
 
 test('時刻帯を変えると、根拠の無い行だけがまとめて変わる。直した行は変わらない', () => {
   const ctx = context();
-  let review = add(['1月5日 Bangkok'], [raw({ title: 'A' }), raw({ title: 'B' }), raw({ title: 'C', zone_line: 1, zone_text: 'Bangkok', zone: 'Asia/Bangkok' })], ctx);
+  let review = add(['1月5日 10:00 Bangkok'], [raw({ title: 'A' }), raw({ title: 'B' }), raw({ title: 'C', zone_line: 1, zone_text: 'Bangkok', zone: 'Asia/Bangkok' })], ctx);
   review = X.editItineraryDraft(review, 'it1-1', { tz: 'Europe/Paris' }, ctx);
   review = X.setItineraryZone(review, 'Asia/Seoul', ctx);
   assert.deepEqual(review.drafts.map((d) => d.event.tz), ['Asia/Seoul', 'Europe/Paris', 'Asia/Bangkok']);
@@ -446,14 +449,14 @@ test('時刻帯を変えると、根拠の無い行だけがまとめて変わ�
 
 test('続きの読み取りで根拠の無い時刻つきが増えたら、もう一度確かめる', () => {
   const ctx = context();
-  const first = X.confirmItineraryZone(add(['1月5日'], [raw()], ctx));
-  assert.equal(add(['1月6日'], [raw({ day: 6, title: 'B' })], ctx, first).zoneConfirmed, false);
+  const first = X.confirmItineraryZone(add(['1月5日 10:00'], [raw()], ctx));
+  assert.equal(add(['1月6日 10:00'], [raw({ day: 6, title: 'B' })], ctx, first).zoneConfirmed, false);
   assert.equal(add(['1月6日'], [raw({ day: 6, title: 'B', start: '' })], ctx, first).zoneConfirmed, true);
 });
 
 test('保存済みと同じ予定は外す。時刻帯を変えてやり直す。選び直した行は外し直さない', () => {
   const ctx = context({ events: [saved({ tz: 'Asia/Bangkok' })] });
-  let review = add(['1月5日'], [raw(), raw({ title: 'Other', start: '12:00' })], ctx,
+  let review = add(['1月5日 10:00 12:00 11:00'], [raw(), raw({ title: 'Other', start: '12:00' })], ctx,
     { ...X.openItineraryReview({ events: [], tripId: 1, deviceTz: 'Asia/Tokyo' }) });
   const flags = () => review.drafts.map((d) => [d.flags.includes('duplicate'), d.selected]);
   assert.deepEqual(flags(), [[false, true], [false, true]]);
@@ -469,9 +472,9 @@ test('保存済みと同じ予定は外す。時刻帯を変えてやり直す�
 
 test('下書きどうし：後から読み取った側だけ。textId の字ではなく順で決める。同じ読み取りの中は外さない', () => {
   const ctx = context();
-  let review = add(['1月5日'], [raw(), raw()], ctx, undefined, { textId: 'zz' });
+  let review = add(['1月5日 10:00'], [raw(), raw()], ctx, undefined, { textId: 'zz' });
   assert.deepEqual(review.drafts.map((d) => d.selected), [true, true]);
-  review = add(['1月5日'], [raw({ title: 'ＰＡＬＡＣＥ' }), raw({ title: 'New' })], ctx, review, { textId: 'aa' });
+  review = add(['1月5日 10:00'], [raw({ title: 'ＰＡＬＡＣＥ' }), raw({ title: 'New' })], ctx, review, { textId: 'aa' });
   assert.deepEqual(review.drafts.map((d) => [d.selected, d.flags.includes('duplicate')]), [[true, false], [true, false], [false, true], [true, false]]);
   // 先の行が同じでなくなれば、後の印は消える（選びは利用者に任せる）
   review = X.editItineraryDraft(review, 'it1-0', { title: 'x' }, ctx);
@@ -486,16 +489,27 @@ test('日付の無い下書きどうしは、同じ予定にしない', () => {
   assert.ok(review.drafts.every((d) => !d.flags.includes('duplicate') && !d.selected));
 });
 
-test('足した行だけを根拠にする下書きは、題を比べずに外す。足した行の下の予定は外さない', () => {
+test('前の読み取りと同じ元の行・同じ開始は、題が違っても同じ予定。前に無い予定は外さない', () => {
   const ctx = context();
-  const lines = ['1月5日 10:00 羽田発', '12:00 lunch'];
-  const review = add(lines, [
-    raw({ title: 'another title', from: 1, to: 1 }),
-    raw({ title: 'lunch', start: '12:00', from: 2, to: 2 }),
-    raw({ title: 'span', start: '13:00', from: 1, to: 2 }),
-    raw({ title: 'no date', month: 0, day: 0, from: 1, to: 1 }),
-  ], ctx, undefined, { carried: 1 });
-  assert.deepEqual(review.drafts.map((d) => [d.flags.includes('duplicate'), d.selected]), [[true, false], [false, true], [false, true], [true, false]]);
+  const first = add(['1月5日', '10:00 a', '12:00 b'], [raw({ from: 2, to: 2 })], ctx);
+  // 続きの文（先頭に見出しを足した 2 行目が、最初の文の 2 行目と 3 行目）
+  const review = add(['1月5日', '10:00 a', '12:00 b'], [
+    raw({ title: 'another title', from: 2, to: 2 }),
+    raw({ title: 'lunch', start: '12:00', from: 3, to: 3 }),
+    raw({ title: 'other start', start: '12:00', from: 2, to: 3 }),
+    raw({ title: 'first only', from: 1, to: 2 }),
+  ], ctx, first, { origin: { rootTextId: 't1', lineNumbers: [1, 2, 3] } });
+  assert.deepEqual(review.drafts.slice(1).map((d) => d.flags.includes('duplicate')), [true, false, false, false]);
+  // 題・日付・時刻を直したら、元の行が同じでも判定し直す
+  for (const patch of [{ title: 'z' }, { date: '2027-01-06' }, { time: '11:00' }]) {
+    for (const key of ['it1-0', 'it2-0']) {
+      assert.equal(X.editItineraryDraft(review, key, patch, ctx).drafts[1].flags.includes('duplicate'), false, `${key} ${JSON.stringify(patch)}`);
+    }
+  }
+  assert.equal(X.editItineraryDraft(review, 'it2-0', { memo: 'm' }, ctx).drafts[1].flags.includes('duplicate'), true);
+  // 対応の無い読み取りは、行番号が同じでも別の文
+  const other = add(['1月5日', '10:00 a'], [raw({ title: 'x', from: 2, to: 2 })], ctx, first);
+  assert.equal(other.drafts[1].flags.includes('duplicate'), false);
 });
 
 test('既定で外す行：日付なし・誤り。警告だけの行は選ぶ。選んだ行に誤りがあれば追加できない', () => {
@@ -525,11 +539,13 @@ test('直した欄の印だけが消える', () => {
   const flags = () => [...review.drafts[0].flags].sort();
   const edit = (patch) => { review = X.editItineraryDraft(review, 'it1-0', patch, ctx); };
   assert.deepEqual(flags(), ['dateCheck', 'sourceUnverified', 'timeZoneCandidate', 'titleFromPlace']);
+  assert.ok(X.itineraryMarks(review.drafts[0]).includes('timeCheck'));
   edit({ memo: 'm' });
   assert.equal(flags().length, 4);
-  // 日付の確かめと時刻の確かめは、両方を直すまで残る
+  // 時刻を直すと時刻の印だけが消える
   edit({ time: '10:00' });
   assert.ok(flags().includes('dateCheck'));
+  assert.ok(!X.itineraryMarks(review.drafts[0]).includes('timeCheck'));
   edit({ date: '2027-01-05' });
   assert.ok(!flags().includes('dateCheck'));
   edit({ title: 'T' });
@@ -581,7 +597,7 @@ test('場所：名前が無くリンクだけなら題を名前にして印。�
 
 test('同じ今ある場所へ違うリンクを足す 2 行は、追加できない', () => {
   const ctx = context({ places: [PLACE] });
-  const review = X.confirmItineraryZone(add([`1月5日 ${G}`, `1月5日 ${G2}`], [
+  const review = X.confirmItineraryZone(add([`1月5日 10:00 ${G}`, `1月5日 10:00 ${G2}`], [
     raw({ place: 'Bakery' }), raw({ title: 'B', place: 'Bakery', date_line: 2, from: 2, to: 2 }),
   ], ctx));
   assert.deepEqual(state(review, ctx).blocks, ['linkConflict']);
@@ -601,7 +617,7 @@ test('メモは元の文の行を写す：URL を除く・500 字まで・範囲
 
 test('下書きはそのまま今の保存の操作に渡せる（時刻帯と壁時計がそのまま入る）', () => {
   const ctx = context({ places: [] });
-  const review = add(['1月5日 バンコク'], [raw({ place: 'Cafe', end: '11:00', zone_line: 1, zone_text: 'バンコク', zone: 'Asia/Bangkok' })], ctx);
+  const review = add(['1月5日 10:00-11:00 バンコク'], [raw({ place: 'Cafe', end: '11:00', zone_line: 1, zone_text: 'バンコク', zone: 'Asia/Bangkok' })], ctx);
   const r = I.buildImportOp({ tripId: 1, drafts: review.drafts, tripRange: TRIP })(
     { ...V2.EMPTY_PROPLUS_STATE_V2, events: seeded().s.events }, { ...clock(), t: tJa });
   assert.equal(r.ok, true);
@@ -612,27 +628,37 @@ test('下書きはそのまま今の保存の操作に渡せる（時刻帯と�
 // ─── 続きの文 ────────────────────────────────────────────────────────────────────
 
 const cont = (lines, items, lastLine, over = {}) => X.itineraryContinuation({
-  lines, items: parsed(items, lines.length), lastLine, carried: 0, trip: TRIP, today: TODAY, ...over,
+  lines, items: parsed(items, lines.length), more: true, lastLine, carried: 0, textId: 't1', origin: null, trip: TRIP, today: TODAY, ...over,
 });
 
 test('続き：last_line の次から。先頭に日付の見出しと時刻帯の根拠を、元の順で足す', () => {
   const lines = ['バンコク旅行', '1月5日（火）', '10:00 王宮', '12:00 lunch', '15:00 market'];
   const c = cont(lines, [raw({ date_line: 2, from: 3, to: 3, zone_line: 1, zone_text: 'バンコク', zone: 'Asia/Bangkok' })], 4);
-  assert.deepEqual(c.lines, ['バンコク旅行', '1月5日（火）', '15:00 market']);
+  // 始まりは last_line ではなく、最後に受け取った予定の次（4 行目は読み直す）
+  assert.deepEqual(c.lines, ['バンコク旅行', '1月5日（火）', '12:00 lunch', '15:00 market']);
   assert.deepEqual(c.addedLines, ['バンコク旅行', '1月5日（火）']);
   assert.equal(c.text, c.lines.join('\n'));
-  assert.equal(c.startLine, 5);
+  assert.equal(c.startLine, 4);
 });
 
-test('続き：予定がまだ無い後ろの見出しが last_line までにあれば、そちらを足す', () => {
-  for (const heading of ['1月6日（水）', 'Day 2', '2日目 アユタヤ', '■ 1/6', 'Wed, Jan 6', '6 janvier', '第二天', '2일차']) {
-    const lines = ['1月5日', '10:00 王宮', heading, '12:00 lunch'];
-    assert.deepEqual(cont(lines, [raw({ from: 2, to: 2 })], 3).addedLines, ['1月5日', heading], heading);
+test('続き：予定がまだ無い後ろの見出しは、読み直す側に残る', () => {
+  for (const heading of ['1月6日（水）', 'Day 2', '2日目 アユタヤ', 'Wed, Jan 6', '第二天', '2일차']) {
+    const c = cont(['1月5日', '10:00 王宮', heading, '12:00 lunch'], [raw({ from: 2, to: 2 })], 3);
+    assert.deepEqual([c.lines, c.addedLines, c.startLine], [['1月5日', heading, '12:00 lunch'], ['1月5日'], 3], heading);
   }
-  for (const not of ['memo 2名', '10:00 1月6日 出発', '1/6 までに予約の確認の連絡を必ずすること。忘れると取り消しになるので気を付ける事', 'Room 6']) {
-    const lines = ['1月5日', '10:00 王宮', not, '12:00 lunch'];
-    assert.deepEqual(cont(lines, [raw({ from: 2, to: 2 })], 3).addedLines, ['1月5日'], not);
+});
+
+test('続き：足す見出しは、日付か n 日目で始まる一番近い行', () => {
+  const added = (lines, from) => cont(lines, [raw({ from, to: from })], from).addedLines;
+  for (const heading of ['1月6日（水）', 'Day 2', '2日目 アユタヤ', '■ 1/6', '6 janvier']) {
+    assert.deepEqual(added(['1月5日', heading, '10:00 王宮', 'x'], 3), [heading], heading);
   }
+  for (const not of ['memo 2名', '10:00 1月6日 出発', 'Room 6']) {
+    assert.deepEqual(added(['1月5日', not, '10:00 王宮', 'x'], 3), ['1月5日'], not);
+  }
+  // 日付で始まる長いメモは、本当の見出しと一緒に足す（食い違いが分かるまま）
+  const memo = '1/6 までに予約の確認の連絡を必ずすること。忘れると取り消しになるので気を付ける事';
+  assert.deepEqual(added(['1月5日', memo, '10:00 王宮', 'x'], 3), ['1月5日', memo]);
 });
 
 test('続き：item の順ではなく位置で、最後の見出しを選ぶ。日付の確かめられない item は使わない', () => {
@@ -641,17 +667,40 @@ test('続き：item の順ではなく位置で、最後の見出しを選ぶ。
   assert.deepEqual(cont(lines, items, 5).addedLines, ['1月6日']);
 });
 
-test('続き：無い・進まない時は null。直した先頭は足した行にしない', () => {
+test('続き：全部読めた時は none。読めていないのに作れない時は unavailable', () => {
   const lines = ['1月5日', '10:00 a', '11:00 b'];
   const items = [raw({ from: 2, to: 2 })];
-  for (const last of [null, 3, 4]) assert.equal(cont(lines, items, last), null);
-  assert.equal(cont(lines, items, 1, { carried: 1 }), null);
-  const c = cont(lines, items, 2);
-  assert.equal(X.keptCarriedCount(c.addedLines, c.lines), 1);
-  assert.equal(X.keptCarriedCount(c.addedLines, ['1月7日', '11:00 b']), 0);
-  assert.equal(X.keptCarriedCount([], ['x']), 0);
+  assert.deepEqual(cont(lines, items, 2, { more: false }), { kind: 'none' });
+  for (const last of [null, 1]) assert.deepEqual(cont(lines, items, last, last === 1 ? { carried: 1 } : {}), { kind: 'unavailable' });
+  // 全部の行を受け取ったのに more。続きの位置が足した行の中
+  assert.deepEqual(cont(lines, [raw({ from: 3, to: 3 })], 3), { kind: 'unavailable' });
+  assert.deepEqual(cont(lines, items, 2, { carried: 2 }), { kind: 'unavailable' });
+  // 足した行を含めると元の文と同じになる
+  assert.deepEqual(cont(['バンコク', '1月5日 10:00 a', 'b'], [raw({ from: 2, to: 2, date_line: 2, zone_line: 1, zone_text: 'バンコク', zone: 'Asia/Bangkok' })], 2),
+    { kind: 'unavailable' });
+});
+
+test('続き：配列で最後の予定の行の次から（範囲の広い予定があっても読み残さない）。last_line より後ろへは進めない', () => {
+  const lines = ['1月5日', '10:00 a', '11:00 b', '12:00 c', '13:00 d'];
+  const wide = [raw({ from: 2, to: 4 }), raw({ from: 2, to: 2 })];
+  assert.equal(cont(lines, wide, 4).startLine, 3);
+  assert.equal(cont(lines, [raw({ from: 2, to: 4 })], 3).startLine, 4);
+  // 最後の行番号の無い物は数えない
+  assert.equal(cont(lines, [raw({ from: 3, to: 3 }), raw({ from: 0, to: 0 })], 5).startLine, 4);
+});
+
+test('続き：直した文は対応を捨てる。続きの続きは最初の文の行番号へ戻る', () => {
+  const lines = ['1月5日', '10:00 a', '11:00 b', '12:00 c'];
+  const c = cont(lines, [raw({ from: 2, to: 2 })], 2);
+  assert.deepEqual(c.lines, ['1月5日', '11:00 b', '12:00 c']);
+  assert.deepEqual(c.origin, { rootTextId: 't1', lineNumbers: [1, 3, 4] });
+  assert.equal(X.keptContinuation(c, c.lines), c.origin);
+  assert.equal(X.keptContinuation(c, ['1月7日', '11:00 b', '12:00 c']), null);
+  assert.equal(X.keptContinuation({ kind: 'none' }, []), null);
+  const next = cont(c.lines, [raw({ from: 2, to: 2 })], 2, { carried: 1, textId: 't2', origin: c.origin });
+  assert.deepEqual(next.origin, { rootTextId: 't1', lineNumbers: [1, 4] });
   // 足した見出しの下の予定は、その日付になる
-  assert.equal(one(c.lines, { start: '11:00', from: 2, to: 2 }, { carried: 1 }).event.date, '2027-01-05');
+  assert.equal(one(c.lines, { start: '11:00', from: 2, to: 2 }).event.date, '2027-01-05');
 });
 
 // ─── 端末の時刻帯に依存しない ────────────────────────────────────────────────────
@@ -692,7 +741,8 @@ const valueImports = (src) => [...src.matchAll(/^(?:import|export)\s+(?!type\b)(
 test('直接の import は決まった物だけ。import-core は型だけ', () => {
   const src = fs.readFileSync(new URL('./itinerary-draft-core.ts', import.meta.url), 'utf8');
   assert.deepEqual(valueImports(src).sort(), [
-    './apple-projection-core', './events-screen-core', './map-link-core', './places-core', './proplus-v2-core', './trip-events-core',
+    './apple-projection-core', './events-screen-core', './itinerary-line-core', './itinerary-zone-core', './map-link-core', './places-core',
+    './proplus-v2-core', './trip-events-core',
   ]);
   assert.equal([...src.matchAll(/from '\.\/import-core'/g)].length, 1);
   assert.match(src, /^import type \{[^}]*\} from '\.\/import-core';/m);
@@ -720,4 +770,181 @@ test('import をたどっても、保存・画面・通信・端末の部品に�
   for (const href of seen) {
     assert.doesNotMatch(href, /screen-flow|\/stores\/|\/db\/|\/hooks\/|proplus-storage|proplus-engine|store-actions|attachment-files|import-core|device-services/);
   }
+});
+
+// ─── 独立検品 1 回目の指摘 ───────────────────────────────────────────────────────
+
+/** [日付, 開始, 印の全部, 選ばれる] */
+const judged = (lines, item, over = {}) => {
+  const ctx = context(over);
+  const review = add(lines, [raw({ from: lines.length, to: lines.length, ...item })], ctx);
+  const d = review.drafts[0];
+  return [d.event.date, d.event.time, X.itineraryMarks(d).sort().join(), d.selected];
+};
+
+test('関係の無い年を拾わない（予約日・期限の行）', () => {
+  assert.deepEqual(judged(['1月5日', '10:00 王宮（予約日 2026/12/20）'], {}), ['2027-01-05', '10:00', '', true]);
+  assert.deepEqual(judged(['支払期限 2026年12月1日', '1月5日', '10:00 王宮'], { date_line: 2 }), ['2027-01-05', '10:00', '', true]);
+  // ほかの行にだけある年を AI が返した時は、値は残して確かめてもらう
+  assert.deepEqual(judged(['支払期限 2026年1月1日まで', '1月5日', '10:00 王宮'], { year: 2026, date_line: 2 })[3], false);
+  // 旅行の題の年は使える
+  assert.deepEqual(judged(['2027年1月の旅', '1月5日', '10:00 王宮'], { year: 2027, date_line: 2 }, { trip: NO_TRIP }), ['2027-01-05', '10:00', '', true]);
+  // 予定の行に年が 2 つあれば空
+  assert.deepEqual(judged(['1月5日', '2027年1月5日 2026年1月5日 10:00'], {})[0], '');
+});
+
+test('年の境目：366 日まで。候補が 2 つなら推定の印。同じ遠さなら後の年', () => {
+  const open = trip('2027-01-05', null);
+  assert.equal(judged(['2028年1月6日 10:00'], { year: 2028, day: 6 }, open)[0], '2028-01-06');
+  assert.equal(judged(['2028年1月7日 10:00'], { year: 2028, day: 7 }, open)[0], '');
+  const long = trip('2027-01-01', '2028-02-01');
+  assert.deepEqual(judged(['1月5日 10:00'], {}, long), ['2027-01-05', '10:00', 'yearEstimated', true]);
+  // 2028-07-02 は 2028-01-01 と 2029-01-01 の真ん中
+  assert.equal(judged(['1月1日 10:00'], { day: 1 }, trip('2028-07-02', null))[0], '2029-01-01');
+});
+
+test('元号（13 言語の見本の外の書き方も）は空', () => {
+  for (const era of ['平成39年', '昭和102年', '民國116年', '檀紀4360年', '佛曆2570年', '令和9年']) {
+    assert.deepEqual(judged([`${era}1月5日 10:00`], {}).slice(0, 1), [''], era);
+  }
+  // 「昭和30年創業」は日付ではない
+  assert.equal(judged(['1月5日', '10:00 昭和30年創業の店'], {})[3], true);
+});
+
+test('n 日目と日だけ：2日目を 2 日と読まない・漢数字の十の桁・範囲の始まりと終わり', () => {
+  assert.equal(judged(['2日目 10:00'], { day: 2 })[0], '');
+  assert.equal(judged(['3日間の旅 10:00'], { day: 3 })[0], '');
+  assert.equal(judged(['一月二十五日 10:00'], { day: 25 }, trip('2027-01-20', '2027-01-30'))[0], '2027-01-25');
+  assert.equal(judged(['1月5日〜7日', '10:00'], { day: 5 })[0], '2027-01-05');
+  assert.equal(judged(['January 5-7', '10:00'], { day: 7 })[0], '2027-01-07');
+});
+
+test('根拠の行と予定の間に別の日付・n 日目があれば、選ばない', () => {
+  for (const [a, b] of [['1月5日', '1月6日'], ['Day1', 'Day2'], ['1月5日', 'Day 2'], ['Jan 5', 'next Wednesday']]) {
+    assert.equal(judged([a, `${b} 10:00 王宮`], { date_line: 1 })[3], false, `${a}/${b}`);
+  }
+  assert.equal(judged(['1月5日', '1月6日', '10:00 王宮'], { date_line: 1 })[3], false);
+});
+
+test('行の途中の年つきの日付：旅行より前（予約日）は見逃し、後（帰りの便）は確かめる', () => {
+  assert.equal(judged(['1月5日', '10:00 王宮（予約 2026年12月20日）'], {})[3], true);
+  assert.equal(judged(['1月5日', '10:00 帰国便 2027年1月12日'], {})[3], false);
+  assert.equal(judged(['1月5日', '10:00 窓口（旅券の期限 2028年3月1日）'], {})[3], true);
+});
+
+test('月の名前で月を照らす・`/` の行はそちら', () => {
+  assert.equal(judged(['January 5 10:00'], { month: 2 })[0], '');
+  assert.deepEqual(judged(['mar 5/1 10:00'], {}).slice(0, 1), ['2027-01-05']);
+  assert.equal(judged(['7/1 set lunch 10:00'], { month: 7, day: 1 }, trip('2027-07-01', '2027-07-05'))[0], '2027-07-01');
+});
+
+test('「Dia 6」「วันที่ 6」は n 日目に化けても選ばない', () => {
+  for (const [line, n] of [['Ngày 6/1', 6], ['Dia 6 de janeiro', 6], ['วันที่ 6 มกราคม', 6], ['Day 2（1/7）', 2]]) {
+    assert.equal(judged([line, '10:00'], { month: 0, day: 0, day_number: n })[3], false, line);
+  }
+});
+
+test('日付でない数：人数・番号・距離・線・出口・泊', () => {
+  for (const line of ['1-5名', 'Gate 1-6', '1.5 km', '1.5km', '5号线', '3号出口', '4泊5日']) {
+    assert.equal(judged([line, '10:00'], {})[0], '', line);
+    assert.deepEqual(judged(['1月5日', `10:00 ${line}`], {}).slice(0, 1), ['2027-01-05'], line);
+    assert.equal(judged(['1月5日', `10:00 ${line}`], {})[3], true, line);
+  }
+  // 月の無い「5日」は、曜日が合うか、月の分かる行がある時だけ選ぶ
+  assert.equal(judged(['5日', '10:00'], {})[3], false);
+  assert.equal(judged(['5日（火）', '10:00'], {})[3], true);
+  assert.equal(judged(['5日（水）', '10:00'], {})[3], false);
+  assert.equal(judged(['1月の旅', '5日', '10:00'], { date_line: 2 })[3], false);
+});
+
+test('時刻も元の文と照らす', () => {
+  const at = (line, start, end = '') => judged(['1月5日', line], { start, end });
+  for (const [line, start] of [
+    ['9時30分 王宮', '09:30'], ['午後3時半', '15:30'], ['3:30 PM', '15:30'], ['15h30', '15:30'], ['下午3点', '15:00'], ['오후 3시', '15:00'], ['15 Uhr', '15:00'],
+    ['บ่าย 3 โมง', '15:00'], ['2 ทุ่ม', '20:00'], ['3 giờ chiều', '15:00'], ['pukul 15.00', '15:00'], ['a las 15', '15:00'], ['alle 15', '15:00'], ['noon', '12:00'],
+  ]) {
+    assert.deepEqual(at(line, start).slice(1), [start, '', true], line);
+  }
+  assert.deepEqual(at('15:00 王宮', '05:00').slice(2), ['timeCheck', false]);
+  assert.deepEqual(at('10:00-12:00', '12:00').slice(2), ['timeCheck', false]);
+  assert.deepEqual(at('10:00 王宮', '').slice(2), ['timeCheck', false]);
+  assert.deepEqual(at('王宮', '10:00').slice(2), ['timeCheck', false]);
+  for (const next of ['22:00-翌1:00', '22:00-1:00 +1', '22:00 - next day 1:00', '22:00発 翌日着 1:00']) {
+    const r = at(next, '22:00', '23:00');
+    assert.deepEqual([r[2].includes('endCheck'), r[3]], [true, false], next);
+  }
+  // 移動の終わりは、別の時刻帯かもしれない
+  assert.deepEqual(at('10:00 羽田→15:30 バンコク', '10:00', '15:30').slice(2), ['endCheck', false]);
+  // 到着だけが翌日の行は、次の日を認める
+  assert.deepEqual(at('翌日 6:00 到着', '06:00').slice(0, 1), ['2027-01-05']);
+  assert.equal(judged(['1月5日', '翌日 6:00 到着'], { day: 6, start: '06:00' })[0], '2027-01-06');
+});
+
+test('夏時間で存在しない時刻は、時刻の印。時刻帯を変えると見直す', () => {
+  const ctx = context({ trip: { startDate: '2027-03-14', endDate: '2027-03-16' } });
+  let review = add(['3月14日 2:30'], [raw({ month: 3, day: 14, start: '02:30' })], ctx);
+  assert.deepEqual(X.itineraryMarks(review.drafts[0]), []);
+  assert.equal(review.drafts[0].selected, true);
+  review = X.setItineraryZone(review, 'America/New_York', ctx);
+  assert.deepEqual(X.itineraryMarks(review.drafts[0]), ['timeCheck']);
+  assert.equal(review.drafts[0].selected, false);
+  // 利用者が選び直した後は、外し直さない
+  review = X.setItineraryZone(X.selectItineraryDraft(review, 'it1-0', true), 'America/New_York', ctx);
+  assert.equal(review.drafts[0].selected, true);
+  review = X.editItineraryDraft(review, 'it1-0', { time: '03:30' }, ctx);
+  assert.deepEqual(X.itineraryMarks(review.drafts[0]), []);
+});
+
+test('時刻帯の根拠：地名の無い「現地」・違う時差・種類や時刻の語は根拠にしない', () => {
+  for (const w of ['heures locales', '时间均为当地时间', '현지시간 기준', '時間はすべて現地時間です', 'lunch', 'ホテル', '午後', 'PM', '王']) {
+    assert.deepEqual(zoneOf(`10:00 ${w}`, w, 'Asia/Bangkok'), ['Asia/Tokyo', 'shared'], w);
+  }
+  assert.deepEqual(zoneOf('10:00 UTC+7', 'UTC+7', 'Etc/GMT+7'), ['Asia/Tokyo', 'shared']);
+  assert.deepEqual(zoneOf('10:00 JST', 'JST', 'Asia/Bangkok'), ['Asia/Tokyo', 'shared']);
+});
+
+test('直す時の undefined は無いのと同じ。直したが選んでいない行は分かる', () => {
+  const ctx = context();
+  let review = add(['1月5日'], [raw()], ctx);
+  assert.equal(review.drafts[0].selected, false);
+  assert.deepEqual(state(review, ctx).editedUnselectedKeys, []);
+  review = X.editItineraryDraft(review, 'it1-0', { tz: undefined, date: undefined, time: '10:00' }, ctx);
+  assert.equal(review.drafts[0].event.tz, 'Asia/Tokyo');
+  assert.equal(review.drafts[0].selected, false);
+  assert.deepEqual(state(review, ctx).editedUnselectedKeys, ['it1-0']);
+});
+
+test('同じ行の同じ予定は、旅行が違う下書きでも題を比べる相手の旅行で決める', () => {
+  const ctx = context({ events: [saved({ tripId: 2 })] });
+  assert.equal(add(['1月5日 10:00'], [raw()], ctx).drafts[0].flags.includes('duplicate'), false);
+});
+
+test('捨てた件数は足していく', () => {
+  const ctx = context();
+  const first = add(['1月5日'], [raw({ title: '' })], ctx);
+  assert.equal(add(['1月5日'], [raw({ title: '' })], ctx, first, { dropped: 2 }).dropped, 4);
+});
+
+test('1 行が長くても漢数字が多くても、すぐ返る', () => {
+  const cases = [
+    Array(1).fill('一二三四五六七八九十'.repeat(200)), Array(120).fill('十'.repeat(16)), Array(1).fill('1/'.repeat(1000)), Array(1).fill('1月'.repeat(1000)),
+    Array(120).fill('10:00-11:00 Jan 5'), Array(1).fill(' '.repeat(2000)), Array(1).fill('Jan 5, '.repeat(285)), Array(1).fill('1 '.repeat(1000)),
+    Array(1).fill('1,'.repeat(1000)), Array(1).fill('1-'.repeat(1000)), Array(1).fill('1 and '.repeat(333)), Array(1).fill('5 Jan '.repeat(333)),
+  ];
+  for (const lines of cases) {
+    const items = Array.from({ length: 20 }, () => raw({ from: 1, to: lines.length, zone_line: 1, zone_text: 'Bangkok', zone: 'Asia/Bangkok' }));
+    const start = performance.now();
+    add(lines, items);
+    const ms = performance.now() - start;
+    if (process.env.ITINERARY_REPORT) console.log('ms', ms.toFixed(1), lines[0].slice(0, 12), lines.length);
+    assert.ok(ms < 2000, `${ms} ${lines[0].slice(0, 20)}`);
+  }
+});
+
+test('題の外にだけある年・読めない日付の行・長すぎる行は、確かめた事にしない', () => {
+  // 旅行の期間が無くても、行の途中にだけある年を使う時は選ばない
+  assert.deepEqual(judged(['支払期限 2026年1月1日まで', '1月5日', '10:00 王宮'], { year: 2026, date_line: 2 }, { trip: NO_TRIP }),
+    ['2026-01-05', '10:00', 'dateCheck', false]);
+  assert.equal(judged(['1月5日', '翌日', '10:00 王宮'], { date_line: 1 })[3], false);
+  assert.equal(judged([`1月5日 10:00 ${'a'.repeat(3000)}`], {})[3], false);
 });
