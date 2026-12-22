@@ -29,6 +29,10 @@ export type TimeCandidate = {
   rangeEnd: boolean;
   /** 「翌」「+1」などが付く */
   nextDay: boolean;
+  /** 午前か午後かを行の形から決められない（`3:00-5:00pm` の 3:00・行の頭の `PM:`） */
+  doubt: boolean;
+  /** 同じ行の前に、これより遅い時刻がある（日をまたいだかもしれない） */
+  wraps: boolean;
 };
 
 export type LineRead = {
@@ -40,7 +44,9 @@ export type LineRead = {
   unknown: boolean;
   era: boolean;
   /** 「January 2027」「2027年1月」のような月だけの見出し */
-  monthHeading: { year: number; month: number } | null;
+  monthHeading: { year: number; month: number; atStart: boolean } | null;
+  /** 日付か n 日目だけの行（読める字がほかに残らない） */
+  bare: boolean;
   times: TimeCandidate[];
   /** 翌日を指す語がある */
   nextDayWord: boolean;
@@ -66,16 +72,16 @@ export function fold(line: string): string {
 
 const MONTHS: readonly string[] = [
   /january|jan|enero|ene|janvier|janv|januar|jänner|janeiro|januari|gennaio|ม\.?ค\.?|มกราคม/.source,
-  /february|feb|febrero|février|févr|februar|fevereiro|fev|februari|febbraio|ก\.?พ\.?|กุมภาพันธ์/.source,
-  /march|mar|marzo|mars|märz|mär|março|maret|มี\.?ค\.?|มีนาคม/.source,
+  /february|feb|febr|pebruari|febrero|février|févr|fév|februar|fevereiro|fev|februari|febbraio|ก\.?พ\.?|กุมภาพันธ์/.source,
+  /march|mar|marzo|mars|märz|mär|mrz|março|maret|มี\.?ค\.?|มีนาคม/.source,
   /april|apr|abril|abr|avril|avr|aprile|เม\.?ย\.?|เมษายน/.source,
   /may|mayo|mai|maio|mei|maggio|พ\.?ค\.?|พฤษภาคม/.source,
   /june|jun|junio|juin|juni|junho|giugno|มิ\.?ย\.?|มิถุนายน/.source,
-  /july|jul|julio|juillet|juil|juli|julho|luglio|ก\.?ค\.?|กรกฎาคม/.source,
-  /august|aug|agosto|ago|août|agustus|agu|ส\.?ค\.?|สิงหาคม/.source,
+  /july|jul|julio|juillet|juill|juil|juli|julho|luglio|ก\.?ค\.?|กรกฎาคม/.source,
+  /august|aug|agosto|ago|août|aout|agustus|agt|agu|ส\.?ค\.?|สิงหาคม/.source,
   /september|sept|sep|septiembre|setiembre|septembre|setembro|settembre|ก\.?ย\.?|กันยายน/.source,
   /october|oct|octubre|octobre|oktober|okt|outubro|ottobre|ต\.?ค\.?|ตุลาคม/.source,
-  /november|nov|noviembre|novembre|novembro|พ\.?ย\.?|พฤศจิกายน/.source,
+  /november|nov|nop|noviembre|novembre|novembro|พ\.?ย\.?|พฤศจิกายน/.source,
   /december|dec|diciembre|dic|décembre|déc|dezember|dez|dezembro|desember|dicembre|ธ\.?ค\.?|ธันวาคม/.source,
 ];
 /** 数の後ろだけで月と読む短い語（`set 2 menu`・`out 5` を月にしない） */
@@ -124,7 +130,7 @@ const WEEKDAY_SHORT: readonly string[] = [
   /thu|jue|jeu|gio|qui|do/.source, /fri|vie|ven|sex|fr/.source, /sat|sáb|sam|sab|sa/.source,
 ];
 
-const UNIT = /(?:名様?|人|泊|박|円|元|원|บาท|号線|号线|號線|号出口|號出口|番出口|出口|番線|号館|号室|号车|号車|番|口|階|층|km|kg|m(?![a-z])|cm|yen|thb|usd|eur|%|stars?|★|日間|日券|일간|days?(?![a-z])|nights?|pax|people|persons?|hours?|hrs?|時間|시간|小时)/.source;
+const UNIT = /(?:名様?|人|泊|박|円|元|원|บาท|号線|号线|號線|号出口|號出口|番出口|出口|番線|号館|号室|号车|号車|番|口|階|층|km|kg|m(?![a-z\u00df-\u024f])|cm|yen|thb|usd|eur|%|stars?|★|日間|日券|일간|days?(?![a-z])|nights?|pax|people|persons?|hours?|hrs?|時間|시간|小时)/.source;
 
 // ─── 読み取り ────────────────────────────────────────────────────────────────────
 
@@ -135,14 +141,14 @@ const HEAD_ONLY = /^[^0-9a-z\u00df-\u024f\u0e00-\u0e7f\u1e00-\u1eff\u3040-\u30ff
 
 /**
  * 時間帯の語（13 言語）。12 時間の書き方を 24 時間に直す向きは 4 つ。
- * am＝朝／noon＝昼（1〜5 時は午後）／pm＝午後・夕方／night＝夜・深夜（6〜11 時は午後、12 時は 0 時、1〜5 時はどの日か決まらない）。
+ * am＝朝／noon＝昼（1〜5 時は午後）／pm＝午後・夕方／night＝夜・深夜（6〜11 時は午後、0〜5 時と 12 時はどの日か決まらない）。
  */
 type DayPart = 'am' | 'noon' | 'pm' | 'night';
 const DAY_PARTS: readonly { part: DayPart; before?: RegExp; after?: RegExp }[] = [
   {
     part: 'am',
     before: /(?:朝|午前|上午|早上|早晨|清晨|오전|아침)\s*(?:の\s*|的\s*)?$/,
-    after: /^\s*(?:a\.?m\.?(?![a-z])(?!\s*(?:vormittag|morgen|abend|nachmittag|mittag))|in the morning|de la mañana|du matin|morgens|vormittags|da manhã|di mattina|del mattino|sáng|pagi|(?:ตอน)?เช้า)/,
+    after: /^\s*(?:a\.?m\.?(?![a-z])(?!\s*(?:vormittag|morgen|abend|nachmittag|mittag|nächsten|folgenden))|in the morning|de la mañana|du matin|morgens|vormittags|da manhã|di mattina|del mattino|sáng|pagi|(?:ตอน)?เช้า)/,
   },
   {
     part: 'noon',
@@ -166,14 +172,21 @@ function hourIn(part: DayPart, h: number): number | null {
   if (part === 'am') return h === 12 ? 0 : h;
   if (part === 'noon') return h >= 1 && h <= 5 ? h + 12 : h;
   if (part === 'pm') return h < 12 ? h + 12 : h;
-  if (h >= 1 && h <= 5) return null;
-  return h === 12 ? 0 : h === 0 ? 0 : h + 12;
+  if (h <= 5 || h === 12) return null;
+  return h + 12;
 }
-const NEXT_BEFORE = /(?:翌朝?日?の?\s*|다음\s?날\s*|次日\s*|next day\s*)$/;
-const NEXT_AFTER = /^\s*(?:\(\s*\+\s?1\s*(?:day|日)?\s*\)|\+\s?1(?!\d)|\(next day\))/;
-const NEXT_DAY_WORD = /翌|다음\s?날|次日|next day|\+\s?1(?!\d)|ngày hôm sau|วันถัดไป|besok|día siguiente|lendemain|folgetag|nächsten tag|dia seguinte|giorno dopo/;
+const NEXT_BEFORE = /(?:翌(?:日|朝)?の?(?:朝|早朝)?\s*|다음\s?날\s*|익일\s*|次日\s*|隔天\s*|next day\s*)$/;
+const NEXT_AFTER = /^\s*,?\s*(?:\(\s*\+\s?1\s*(?:day|日)?\s*\)|\+\s?1(?!\d)|\(?(?:the )?next (?:day|morning)|(?:le )?lendemain|am nächsten tag|hôm sau|keesokan harinya|วันรุ่งขึ้น)/;
+const NEXT_DAY_WORD = /翌|다음\s?날|익일|次日|隔天|next day|next morning|hôm sau|keesokan harinya|วันรุ่งขึ้น|\+\s?1(?!\d)|ngày hôm sau|วันถัดไป|besok|día siguiente|lendemain|folgetag|nächsten tag|dia seguinte|giorno dopo/;
 const RANGE_BETWEEN = /^\s*(?:[-–—~〜～]|to|until|まで|から|至|bis|au|al|ถึง|đến|sampai|a|à)\s*(?:翌朝?日?の?\s*|다음\s?날\s*|次日\s*|next day\s*)?$/;
 const ARROW_OR_ARRIVAL = /→|->|⇒|➡|▶|着|到着|도착|抵达|抵達|(?:^|[^a-z])arr(?:ives?|ival)?(?![a-z])|ankunft|arrivée|llegada|chegada|arrivo|(?:^|[^a-z])tiba(?![a-z])/;
+
+/** 日付の書いていない見出し（最終日・元日など）。読めた日付の無い行にあれば、読めない日付とみなす */
+const UNREADABLE_DAY = /最終日|最后一天|最後一天|마지막\s?날|last day|final day|dernier jour|letzter tag|último d[ií]a|ultimo giorno|วันสุดท้าย|ngày cuối|hari terakhir|元旦|大晦日|new year'?s (?:day|eve)|christmas/;
+/** 日だけの序数（`The 6th`）と、短い曜日だけの行 */
+const BARE_ORDINAL = /^[^0-9a-z]*(?:(?:on )?(?:sat|sun|mon|tue|wed|thu|fri)?[a-z]*\s*the )?\d{1,2}(?:st|nd|rd|th)[^0-9a-z]*(?:\([a-z]+\))?[^0-9a-z]*$/;
+const BARE_WEEKDAY = /^[^0-9a-z\u00df-\u024f]*(?:sun|mon|tue|wed|thu|fri|sat|mi|mer|mié)\.?[^0-9a-z\u00df-\u024f]*$/;
+const READABLE_LETTER = /[a-z\u00df-\u024f\u0e00-\u0e7f\u1e00-\u1eff\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]/;
 
 const KANJI_DIGITS = /一二三四五六七八九/.source;
 function kanjiValue(run: string): string {
@@ -186,7 +199,7 @@ function kanjiValue(run: string): string {
 
 export function readLine(line: string): LineRead {
   const out: LineRead = {
-    dates: [], nth: [], weekday: null, unknown: false, era: false, monthHeading: null, times: [], nextDayWord: false, travel: false,
+    dates: [], nth: [], weekday: null, unknown: false, era: false, monthHeading: null, bare: false, times: [], nextDayWord: false, travel: false,
   };
   const folded = fold(line);
   if (folded.length > LINE_READ_MAX) return { ...out, unknown: true };
@@ -240,7 +253,7 @@ export function readLine(line: string): LineRead {
   const dateAhead = `(?=[.,]?\\s*(?:\\d{1,2}\\s*[/.]\\s*\\d|\\d{1,2}(?:st|nd|rd|th|er|\\.)?\\s*(?:de\\s+|di\\s+)?(?:${MONTH_AFTER})|(?:${MONTH_FIRST})\\.?\\s*\\d))`;
   WEEKDAY_NAMES.forEach((names, i) => eat(re(`(?:${names})(?![${LETTER}])[.,]?`, `^|[^${LETTER}]`), () => weekday(i)));
   WEEKDAY_SHORT.forEach((names, i) => eat(re(`(?:${names})${dateAhead}[.,]?`, `^|[^${LETTER}]`), () => weekday(i)));
-  eat(re(`(?:sun|mon|tue|wed|thu|fri|sat)\\.?(?=\\s*\\d{1,2}(?![\\d:]))`, `^|[^${LETTER}]`), (_, at) => weekday(/sun|mon|tue|wed|thu|fri|sat/.source.split('|').indexOf(text.slice(at, at + 3))));
+  eat(re(`(?:sun|mon|tue|wed|thu|fri|sat)\\.?(?=\\s*\\d{1,2}(?!\\d|:\\d))`, `^|[^${LETTER}]`), (_, at) => weekday(/sun|mon|tue|wed|thu|fri|sat/.source.split('|').indexOf(text.slice(at, at + 3))));
 
   // 3. 年つきの日付と「N月N日」
   eat(re(/(\d{4})\s*[-./年년]\s*(\d{1,2})\s*[-./月월]\s*(\d{1,2})(?!\d)\s*[日일号號]?/.source, /^|[^\d]/.source), ([y, m, d], at) => addDate([{ m: +m, d: +d }], +y, at));
@@ -248,38 +261,40 @@ export function readLine(line: string): LineRead {
   eat(re(/(\d{1,2})([./])(\d{1,2})\2(\d{2})(?![\d:])/.source, /^|[^\d]/.source), ([a, , b, y], at) => addDate([{ m: +a, d: +b }, { m: +b, d: +a }], 2000 + Number(y), at));
   eat(re(/(?:(\d{4})\s*[年년]\s*)?(\d{1,2})\s*[月월]\s*(\d{1,2})\s*[日일号號]?/.source), ([y, m, d], at) => addDate([{ m: +m, d: +d }], Number(y), at));
   eat(re(/(\d{1,2})\s*tháng\s*(\d{1,2})(?:\s*năm\s*(\d{4}))?/.source), ([d, m, y], at) => addDate([{ m: +m, d: +d }], Number(y), at));
-  eat(re(/(\d{4})\s*[年년]\s*(\d{1,2})\s*[月월]/.source), ([y, m]) => { out.monthHeading = { year: +y, month: +m }; });
+  eat(re(/(\d{4})\s*[年년]\s*(\d{1,2})\s*[月월]/.source), ([y, m], at) => { out.monthHeading = { year: +y, month: +m, atStart: head(at) }; });
 
   // 4. 時刻
   /** `h` が null は、時刻は書いてあるが決められない（`夜1時`） */
-  const found: { at: number; end: number; h: number | null; mi: number }[] = [];
+  const found: { at: number; end: number; h: number | null; mi: number; raw: number; part: DayPart | undefined }[] = [];
   const time = (h: number, mi: number, at: number, end: number, fixed = false) => {
     let hour: number | null = h;
+    let part: DayPart | undefined;
     const before = text.slice(Math.max(0, at - 8), at);
     const after = text.slice(end, end + 24);
     const own = text.slice(at, end);
     if (!fixed) {
       // 後ろの語を先に見る（`晚上8点` のように前にある言語と、`8 de la noche` のように後ろにある言語）
       const word = DAY_PARTS.find((p) => p.before?.test(before)) ?? DAY_PARTS.find((p) => p.after?.test(after));
-      const part = /p\.?m\.?$/.test(own) ? 'pm' : /a\.?m\.?$/.test(own) ? 'am' : word?.part;
+      part = /p\.?m\.?$/.test(own) ? 'pm' : /a\.?m\.?$/.test(own) ? 'am' : word?.part;
       if (part !== undefined) hour = hourIn(part, h);
     }
-    found.push({ at, end, h: hour, mi });
+    found.push({ at, end, h: hour, mi, raw: h, part });
   };
   eat(re(/บ่าย\s*(\d{1,2})(?:\s*โมง)?/.source), ([h], at, end) => time(+h < 12 ? +h + 12 : +h, 0, at, end, true));
   eat(re(/(\d)\s*ทุ่ม/.source), ([h], at, end) => time(18 + Number(h), 0, at, end, true));
   eat(re(/(\d{1,2})\s*โมง(?:\s*เย็น)?/.source), ([h], at, end) => time(/เย็น/.test(text.slice(at, end)) && +h < 12 ? +h + 12 : +h, 0, at, end));
   eat(re(/เที่ยง(?!คืน)/.source), (_, at, end) => time(12, 0, at, end, true));
   eat(re(/(?<![a-z])noon(?![a-z])|正午|정오|mediod[ií]a(?![a-z])/.source), (_, at, end) => time(12, 0, at, end, true));
-  eat(re(/(\d{1,2})\s*[:h]\s*([0-5]\d)(?!\d)(?:\s*[ap]\.?m\.?(?![a-z]))?/.source, /^|[^\d]/.source), ([h, m], at, end) => time(+h, +m, at, end));
+  eat(re(/(\d{1,2})\s*[:h]\s*([0-5]\d)(?!\d)(?:\s*[ap]\.?m\.?(?![a-z])(?!\s*(?:nächsten|folgenden)))?/.source, /^|[^\d]/.source), ([h, m], at, end) => time(+h, +m, at, end));
   eat(re(/(\d{1,2})\s*[时時点點](?![間间])\s*(?:([0-5]?\d)\s*分|(半))?/.source), ([h, m, half], at, end) => time(+h, half ? 30 : Number(m), at, end));
   eat(re(/(\d{1,2})\s*시(?!간)\s*(?:([0-5]?\d)\s*분|(반))?/.source), ([h, m, half], at, end) => time(+h, half ? 30 : Number(m), at, end));
   eat(re(/(\d{1,2})(?:[.]([0-5]\d))?\s*(?:uhr|น\.|นาฬิกา)/.source, /^|[^\d]/.source), ([h, m], at, end) => time(+h, Number(m), at, end));
   eat(re(/(\d{1,2})\s*giờ\s*(?:([0-5]?\d)(?!\d))?/.source, /^|[^\d]/.source), ([h, m], at, end) => time(+h, Number(m), at, end));
-  eat(re(/(\d{1,2})(?:\.([0-5]\d))?\s*[ap]\.?m\.?(?![a-z])(?!\s*(?:vormittag|morgen|abend|nachmittag|mittag))/.source, /^|[^\d/.\-]/.source), ([h, m], at, end) => time(+h, Number(m), at, end));
+  eat(re(/(\d{1,2})(?:\.([0-5]\d))?\s*[ap]\.?m\.?(?![a-z])(?!\s*(?:vormittag|morgen|abend|nachmittag|mittag|nächsten|folgenden))/.source, /^|[^\d/.\-]/.source), ([h, m], at, end) => time(+h, Number(m), at, end));
   eat(re(/(\d{1,2})\s*h(?![a-z\d])/.source, /^|[^\d/.]/.source), ([h], at, end) => time(+h, 0, at, end));
   eat(re(/(?:pukul|jam|alle|a las|às|ore|um|at|kl\.?)\s+(\d{1,2})(?:[.]([0-5]\d))?(?![\d/]|\.\d)/.source, /^|[^a-z]/.source), ([h, m], at, end) => time(+h, Number(m), at, end));
   found.sort((a, b) => a.at - b.at);
+  const pmHead = /^[^a-z0-9]*(?:p\.?m\.?|午後|下午|오후)\s*:/.test(text);
   found.forEach((f, i) => {
     let h = f.h;
     const over = h !== null && h >= 24 && h <= 47;
@@ -288,11 +303,17 @@ export function readLine(line: string): LineRead {
     const value = h === null ? '' : clock(h, f.mi);
     if (value === null) return;
     const before = text.slice(Math.max(0, f.at - 12), f.at);
+    const next = found[i + 1];
+    // 範囲の後ろだけが午後：前の時刻の午前・午後は決められない（`3:00-5:00pm`。`11:00-1:00 PM` は午前）
+    const endOnlyPm = f.part === undefined && next !== undefined && (next.part === 'pm' || next.part === 'night')
+      && f.raw <= next.raw && RANGE_BETWEEN.test(text.slice(f.end, next.at));
     out.times.push({
       value,
       strong: true,
       rangeEnd: i > 0 && RANGE_BETWEEN.test(text.slice(found[i - 1].end, f.at)),
-      nextDay: over || NEXT_BEFORE.test(before) || NEXT_AFTER.test(text.slice(f.end, f.end + 16)),
+      nextDay: over || NEXT_BEFORE.test(before) || NEXT_AFTER.test(text.slice(f.end, f.end + 24)),
+      doubt: endOnlyPm || (pmHead && f.part === undefined),
+      wraps: value !== '' && out.times.some((t) => t.value > value),
     });
   });
 
@@ -300,14 +321,14 @@ export function readLine(line: string): LineRead {
   const days = (first: string, list: string) => [first, ...(list.match(/\d{1,2}/g) ?? [])].map(Number);
   const yearOf = (four: string, two: string) => (four ? Number(four) : two ? 2000 + Number(two) : 0);
   // 年が先（`2027 Jan 5`）
-  eat(re(`((?:19|2\\d)\\d\\d)\\s+(${MONTH_FIRST})(?![${LETTER}])\\.?\\s*(\\d{1,2})(?![\\d:])`, /^|[^\d:]/.source),
+  eat(re(`((?:19|2\\d)\\d\\d)\\s+(${MONTH_FIRST})(?![${LETTER}])\\.?\\s*(\\d{1,2})(?!\\d|:\\d)`, /^|[^\d:]/.source),
     ([y, month, d], at) => addDate([{ m: monthNumber(month), d: +d }], +y, at));
   eat(re(`(\\d{1,2})(?:st|nd|rd|th|er|\\.)?((?:\\s*(?:[-–~,&]|and|al|au|bis|y|et|und)\\s*\\d{1,2}(?:st|nd|rd|th|er|\\.)?)*)\\s*(?:[-/]\\s*|of\\s+|de\\s+|di\\s+)?(${MONTH_AFTER})(?![${LETTER}])\\.?(?:,?\\s*(?:de\\s+|del\\s+|di\\s+)?(?:((?:19|2\\d)\\d\\d)(?!\\d)|'(\\d{2})(?!\\d)))?`, /^|[^\d:/.]/.source),
     ([d, list, month, y4, y2], at) => {
       for (const day of days(d, list)) addDate([{ m: monthNumber(month), d: day }], yearOf(y4, y2), at);
     });
-  eat(re(`(${MONTH_FIRST})(?![${LETTER}])\\.?\\s*((?:19|2\\d)\\d\\d)(?!\\d)`, `^|[^${LETTER}]`), ([month, y]) => { out.monthHeading = { year: +y, month: monthNumber(month) }; });
-  eat(re(`(${MONTH_FIRST})(?![${LETTER}])\\.?\\s*(\\d{1,2})(?:st|nd|rd|th)?(?![\\d:])((?:\\s*(?:[-–~,&]|and|to)\\s*\\d{1,2}(?:st|nd|rd|th)?(?![\\d:./h]))*)(?:,?\\s*(?:((?:19|2\\d)\\d\\d)(?!\\d)|'(\\d{2})(?!\\d)))?`, `^|[^${LETTER}]`),
+  eat(re(`(${MONTH_FIRST})(?![${LETTER}])\\.?\\s*((?:19|2\\d)\\d\\d)(?!\\d)`, `^|[^${LETTER}]`), ([month, y], at) => { out.monthHeading = { year: +y, month: monthNumber(month), atStart: head(at) }; });
+  eat(re(`(${MONTH_FIRST})(?![${LETTER}])\\.?\\s*(\\d{1,2})(?:st|nd|rd|th)?(?!\\d|:\\d)((?:\\s*(?:[-–~,&]|and|to)\\s*\\d{1,2}(?:st|nd|rd|th)?(?![\\d:./h]))*)(?:,?\\s*(?:((?:19|2\\d)\\d\\d)(?!\\d)|'(\\d{2})(?!\\d)))?`, `^|[^${LETTER}]`),
     ([month, d, list, y4, y2], at) => {
       for (const day of days(d, list)) addDate([{ m: monthNumber(month), d: day }], yearOf(y4, y2), at);
     });
@@ -321,20 +342,20 @@ export function readLine(line: string): LineRead {
 
   // 4 桁だけの時刻（`0900`）は、年を読んだ後で拾う。裏付けには使うが、時刻が書いてある事にはしない
   eat(re(/([01]\d|2[0-3])([0-5]\d)(?![\d:./\-年년])/.source, /^|[^\d:./\-]/.source), ([h, m]) => {
-    out.times.push({ value: `${h}:${m}`, strong: false, rangeEnd: false, nextDay: false });
+    out.times.push({ value: `${h}:${m}`, strong: false, rangeEnd: false, nextDay: false, doubt: false, wraps: false });
   });
 
   // 7. n 日目・日だけ
   const nth = (value: string, at: number) => { out.nth.push({ n: numberOf(value), atStart: head(at) }); };
-  eat(re(`(?:day|jour|tag|giorno|hari(?:\\s*ke)?)\\s*[-#.]?\\s*(\\d{1,2}|(?:${EN_NUMBER})(?![a-z]))(?![\\d:])`, `^|[^${LETTER}]`), ([v], at) => nth(v, at));
+  eat(re(`(?:day|jour|tag|giorno|hari(?:\\s*ke)?)\\s*[-#.]?\\s*(\\d{1,2}|(?:${EN_NUMBER})(?![a-z]))(?!\\d|:\\d)`, `^|[^${LETTER}]`), ([v], at) => nth(v, at));
   eat(re(/(\d{1,2})\s*(?:日目|일\s*[차째])/.source), ([v], at) => nth(v, at));
   eat(re(/第\s*(\d{1,2})\s*[天日]/.source), ([v], at) => nth(v, at));
   eat(re(/(\d{1,2})\s*(?:(?:st|nd|rd|th)\s+day|(?:\.{1,2}(?:er|e)?|er|e)\s*(?:tag|d[ií]a|jour|giorno)(?![a-z]))/.source), ([v], at) => nth(v, at));
-  eat(re(/[dj]\s?(\d{1,2})(?![a-z0-9:./])/.source, /^[^0-9a-z]*/.source), ([v], at) => nth(v, at));
-  eat(re(/(?:d[ií]a|ngày|วันที่|วัน)\s*(\d{1,2})(?![\d:/])/.source, `^|[^a-z]`), ([v], at) => addDate([{ m: 0, d: +v }], 0, at, true));
+  eat(re(/[dj]\s?(\d{1,2})(?![a-z0-9./]|:\d)/.source, /^[^0-9a-z]*/.source), ([v], at) => nth(v, at));
+  eat(re(/(?:d[ií]a|ngày|วันที่|วัน)\s*(\d{1,2})(?!\d|:\d|\/)/.source, `^|[^a-z]`), ([v], at) => addDate([{ m: 0, d: +v }], 0, at, true));
   eat(re(/(\d{1,2})\s*[日号號일](?![目間间차째券간])/.source, /^|[^\d/.]/.source), ([v], at) => addDate([{ m: 0, d: +v }], 0, at));
   if (out.weekday !== null && out.dates.length === 0) {
-    eat(re(/(\d{1,2})(?![\d:])/.source, /^[^0-9a-z]*/.source), ([v], at) => addDate([{ m: 0, d: +v }], 0, at));
+    eat(re(/(\d{1,2})(?!\d|:\d)/.source, /^[^0-9a-z]*/.source), ([v], at) => addDate([{ m: 0, d: +v }], 0, at));
   }
 
   // 読めなかった日付らしい語
@@ -342,5 +363,7 @@ export function readLine(line: string): LineRead {
   if (ordinal.test(s)) out.unknown = true;
   if (out.times.length === 0 && out.dates.length === 0 && /翌日|次の日|明日|次日|다음\s?날|next day|the following day/.test(s)) out.unknown = true;
   if (out.dates.length === 0 && out.nth.length === 0 && out.weekday !== null && HEAD_ONLY.test(s)) out.unknown = true;
+  if (out.dates.length === 0 && (UNREADABLE_DAY.test(folded) || BARE_ORDINAL.test(s) || BARE_WEEKDAY.test(s))) out.unknown = true;
+  out.bare = (out.dates.length > 0 || out.nth.length > 0) && out.times.length === 0 && !READABLE_LETTER.test(s.replace(/祝|休/g, ''));
   return out;
 }
