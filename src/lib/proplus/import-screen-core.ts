@@ -79,16 +79,25 @@ function hintText(segment: string): string | null {
   return BARE_URL.test(body) ? null : nameCandidate(body);
 }
 
-/** `chunk` の頭から、見分けたリンク `url` になる最も短い長さ（これより後ろは URL ではなく文） */
+/**
+ * `chunk` の頭から、見分けたリンク `url` になる最も短い長さ（これより後ろは URL ではなく文）。
+ * 合う・合わないは単調でない（短縮の形は、後ろに日本語がある時だけ残った `(`・`&` などを外すので、`…x1` は合う・`…x1(` は合わない・`…x1(そ` は合う）。
+ * 二分探索が伸び過ぎるので、見つけた所の 3 字前までに合う所があれば下げる（記号が 2 つ続く所まで。3 つ以上は保証しない。先頭からの総当たりは遅いのでしない）
+ */
 function linkLength(chunk: string, url: string): number {
   let low = 1;
   let high = chunk.length;
+  const matches = (length: number) => findMapLinks(chunk.slice(0, length))[0]?.url === url;
   while (low < high) {
     const mid = (low + high) >> 1;
-    if (findMapLinks(chunk.slice(0, mid))[0]?.url === url) high = mid;
+    if (matches(mid)) high = mid;
     else low = mid + 1;
   }
-  return low;
+  let shortest = low;
+  for (let length = low - 1; length > 0 && length >= shortest - 3; length -= 1) {
+    if (matches(length)) shortest = length;
+  }
+  return shortest;
 }
 
 /** 行の中の URL：始まり・終わりと、地図のリンクなら値。見分けたリンクの中の `https://` は数えない */

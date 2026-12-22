@@ -121,6 +121,6 @@ export const FROZEN_HOOK_BODIES = {
     "import { usePreventRemove } from 'expo-router/react-navigation';",
     "import { Alert } from 'react-native';",
     "import { useT, type MessageKey } from '@/i18n';",
-    "export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; }): void { const t = useT(); const navigation = useNavigation(); usePreventRemove(active, ({ data }) => { Alert.alert(t(keys.title), t(keys.body), [ { text: t('itemEdit.alert.discard.keep'), style: 'cancel' }, { text: t('itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => navigation.dispatch(data.action) }, ]); }); }",
+    "export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; }): void { const t = useT(); const navigation = useNavigation(); usePreventRemove(active, ({ data }) => { Alert.alert(t(keys.title), t(keys.body), [ { text: t('itemEdit.alert.discard.keep'), style: 'cancel' }, { text: t('itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => { if (navigation.isFocused()) navigation.dispatch({ source: undefined, ...data.action }); } }, ]); }); }",
   ],
 };

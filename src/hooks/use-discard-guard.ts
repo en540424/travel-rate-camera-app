@@ -1,7 +1,10 @@
 /**
  * 入力がある画面から戻る時の確認（H-X50・2026-12-22 Human 決定。今は「貼り付けて追加」だけが使う）。
  * `usePreventRemove` は、標準の戻るボタン・スワイプ・Android の戻る・`router.back`／`replace` で画面が外れる前に、ここへ戻す。
- * 「破棄」は受け取った action をそのまま流す。止めるかの判断は呼ぶ側の純粋関数。
+ * 「破棄」は受け取った action を流す。止めるかの判断は呼ぶ側の純粋関数。
+ * - `source: undefined` を先に置く：画面の `dispatch` は、`source` の無い action にこの画面の key を足す。直接開いた時の `router.replace` は外側の Stack が対象で、
+ *   この key が付くと「見つからない＝何も変わらない」になり出られない。元の action に `source` があればそれが残る
+ * - 前面でない時は流さない（確認が 2 つ重なって両方で破棄しても、2 画面戻らない）
  * この hook の本文は `hook-frozen-bodies.mjs` と文ごとに比べて固定している。
  */
 import { useNavigation } from 'expo-router';
@@ -16,7 +19,7 @@ export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body
   usePreventRemove(active, ({ data }) => {
     Alert.alert(t(keys.title), t(keys.body), [
       { text: t('itemEdit.alert.discard.keep'), style: 'cancel' },
-      { text: t('itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => navigation.dispatch(data.action) },
+      { text: t('itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => { if (navigation.isFocused()) navigation.dispatch({ source: undefined, ...data.action }); } },
     ]);
   });
 }

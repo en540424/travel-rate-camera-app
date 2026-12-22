@@ -3,6 +3,8 @@
  * 期待の値はこのテストの中に独立に書く。
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 import { allowListViolations, readSource as readRepo, stripComments } from './proplus-static-sources.mjs';
@@ -270,6 +272,42 @@ test('手がかりは迷う時は出さない：同じ行の複数・リンク�
   assert.deepEqual(hints(`寿司A\n${G} 予約済み\n${G2}`), ['寿司A', null]);
 });
 
+test('手がかり：短縮リンクの直後に記号と日本語が続いても、次の店の頭の字が欠けない', () => {
+  const second = (text) => S.linkChoices(text)[1]?.hint;
+  for (const first of ['https://maps.apple/p/x1', G]) {
+    for (const head of ['(そば屋B)', '（そば屋B）', '&そば屋B', '(&そば屋B', 'そば屋B']) {
+      assert.equal(second(`寿司A ${first}${head} ${G2}`), head, `${first} ${head}`);
+    }
+  }
+});
+
+test('手がかり：長い URL は途中で切らない（URL の一部が次の手がかりにならない）', () => {
+  for (const long of [
+    'https://www.google.com/maps/place/%E5%AF%BF%E5%8F%B8/@35.681236,139.767125,17z/data=!3m1!4b1!4m6!3m5',
+    'https://www.google.com/maps/search/?api=1&query=sushi(shibuya)&query_place_id=ChIJ_abc',
+    'https://maps.apple.com/?q=%E5%AF%BF&ll=35.6,139.7&z=16',
+  ]) {
+    assert.deepEqual(S.linkChoices(`寿司A ${long} そば屋B ${G2}`).map((c) => c.hint), ['寿司A', 'そば屋B'], long);
+  }
+});
+
+test('手がかり：リンクの中の https は数えない・区切りの記号で次の URL と分ける', () => {
+  const hints = (text) => S.linkChoices(text).map((c) => c.hint);
+  // URL の中の URL を別の 1 本と数えると、後から同じリンクの店名が付かない
+  assert.deepEqual(hints(`寿司A https://www.google.com/maps?x=${G}\nそば屋B ${G}`), ['寿司A', 'そば屋B']);
+  // 区切りの記号は前の塊に入れる（短縮の形は後ろの日本語を見て、残った `(` を外す）
+  assert.deepEqual(hints(`寿司A https://maps.apple/p/x1(・${G2}`), ['寿司A', null]);
+  // 地図でない URL の直後の URL は別の 1 本。飲み込むと、後ろの店名だけが出る
+  assert.deepEqual(hints(`寿司A https://example.com/a,${G}\nそば屋B ${G2}`), [null, null]);
+});
+
+test('貼り付けの知らせ：選ぶ前の一覧でも「そのまま」は出る。http の案内は「そのまま」の時だけ', () => {
+  const list = pasted(`${G}\n${G2}`);
+  assert.deepEqual(paste(list, '駅前の店', undefined, 5000).notices, [KEPT]);
+  const http = paste(pasted(G), 'http://maps.app.goo.gl/x', undefined, 5000);
+  assert.deepEqual(paste(http, A, undefined, 5100).notices, [REPLACED]);
+});
+
 test('手がかりは店名のかっこを壊さない', () => {
   for (const name of ['Cafe X (Shibuya)', '寿司A（新宿店）', '【公式】寿司A']) assert.equal(S.importNameCandidate(`${name}\n${G}`, G), name);
   assert.deepEqual(S.linkChoices(`寿司A（新宿） ${G}、そば屋B（渋谷） ${G2}`).map((c) => c.hint), ['寿司A（新宿）', 'そば屋B（渋谷）']);
@@ -360,13 +398,14 @@ const KEYS = { title: 'proplus.import.discard.title', body: 'proplus.import.disc
 function loadGuard(alerts) {
   const calls = [];
   const dispatched = [];
+  const screenState = { focused: true };
   const module = loadExports(GUARD_SRC, {
-    'expo-router': { useNavigation: () => ({ dispatch: (a) => dispatched.push(a) }) },
+    'expo-router': { useNavigation: () => ({ isFocused: () => screenState.focused, dispatch: (a) => dispatched.push(a) }) },
     'expo-router/react-navigation': { usePreventRemove: (active, callback) => calls.push({ active, callback }) },
     'react-native': { Alert: { alert: (...a) => alerts.push(a) } },
     '@/i18n': { useT: () => t },
   });
-  return { module, calls, dispatched };
+  return { module, calls, dispatched, screenState };
 }
 
 test('戻る時の確認：入力がある時だけ。空・空白だけ・保存の途中は出さない', () => {
@@ -400,7 +439,34 @@ test('戻る時の確認の hook：止めるかはそのまま渡す。呼ばれ
   assert.equal(g.dispatched.length, 0, '「続ける」は何もしない');
   buttons[1].onPress();
   assert.equal(g.dispatched.length, 1);
-  assert.equal(g.dispatched[0], action);
+  assert.deepEqual(g.dispatched[0], { type: 'GO_BACK', source: undefined });
+  assert.ok(Object.hasOwn(g.dispatched[0], 'source'), 'source の欄を明示して渡す（無いと画面の key が足される）');
+});
+
+test('戻る時の確認の「破棄」：元の source はそのまま。前面でない時は流さない', () => {
+  const alerts = [];
+  const g = loadGuard(alerts);
+  g.module.useDiscardGuard(true, KEYS);
+  const discard = (action) => { g.calls[0].callback({ data: { action } }); alerts.at(-1)[2][1].onPress(); };
+  const pop = { type: 'POP', payload: { count: 1 }, source: 'import-key', target: 'stack-key' };
+  discard(pop);
+  assert.deepEqual(g.dispatched, [pop]);
+  g.screenState.focused = false;
+  discard(pop);
+  assert.equal(g.dispatched.length, 1, '2 つ重なった確認の 2 つ目は、もう前面でないので何もしない');
+});
+
+test('戻る時の確認の前提（本物の StackRouter）：直接開いた時の replace は、source が無ければ効き、画面の key が付くと変わらない', () => {
+  const require = createRequire(import.meta.url);
+  // 画面の dispatch は、渡した action の前に画面の key を source として足す。ライブラリが変わったら hook の直し方を見直す
+  const cache = fs.readFileSync(require.resolve('expo-router/build/react-navigation/core/useNavigationCache.js'), 'utf8');
+  assert.ok(cache.includes('navigation.dispatch({ source: route.key, ...action });'));
+  const { StackRouter } = require('expo-router/build/react-navigation/routers/StackRouter.js');
+  const outer = { type: 'stack', key: 'root', index: 0, routeNames: ['(tabs)', 'proplus'], routes: [{ key: 'proplus-key', name: 'proplus' }], preloadedRoutes: [], stale: false };
+  const apply = (passed) => StackRouter({}).getStateForAction(outer, { source: 'import-key', ...passed }, { routeNames: outer.routeNames, routeParamList: {}, routeGetIdList: {} });
+  const replace = { type: 'REPLACE', target: 'root', payload: { name: '(tabs)', params: {} } };
+  assert.equal(apply(replace), null, '画面の key が付くと、何も変わらない');
+  assert.deepEqual(apply({ source: undefined, ...replace }).routes.map((r) => r.name), ['(tabs)']);
 });
 
 test('戻る時の確認と操作の流れ：戻る瞬間・保存の途中は聞かない。失敗した後は聞く', async () => {
