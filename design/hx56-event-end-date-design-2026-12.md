@@ -49,7 +49,7 @@ endsTz?: string | null;   // 終わりの IANA 時刻帯。無い・null＝tz �
 endsTz: string | null;
 ```
 1. 終日、または `endsLocal` が null なら、`endsTz` は null
-2. `endsTz === tz` なら null に揃える
+2. `endsTz === tz` なら null に揃える（大文字小文字だけの違いも同じ扱い）
 3. null の時：追加（`addEvent`）では欄を書かない。更新では、行に欄がある時だけ null を書き、無ければ足さない（今ある行の形を変えない）
 
 **引数の型**：`eventRange`・`formatEventTime`・`formatEventTimeLocal`・射影の `formatEventTime`・検索の `timeOf` は、`endsTz` を落とした値を受け取れない型にする。
@@ -209,7 +209,7 @@ H-X18 との関係：過去の記録は「UTC＋保存した時の時差」、�
 | `endTz.label` | 終了のタイムゾーン（違う時だけ） |
 | `endTz.same` | 開始と同じ |
 | `error.endDateFormat` | 終了日を YYYY-MM-DD で入力してください |
-| `error.endTimeRequired` | 終了日や終了のタイムゾーンを入れる時は、終了の時刻も入れてください。時刻を決めない時は「終日」にしてください |
+| `error.endTimeRequired` | 終了日や終了のタイムゾーンを入れる時は、終了の時刻も入れてください。時刻を決めない時は、終日の予定にしてください（開始の時刻も空にするか「終日」を選びます） |
 | `error.startTimeRequired` | 終了の時刻だけが入っています。開始の時刻を入れるか、終了の時刻を消してください |
 | `error.endBeforeStartHint` | 終了が開始より前です。翌日以降に終わる時は終了日を、到着地の時刻が違う時は終了のタイムゾーンを入れてください |
 | `error.endTzInvalid` | 終了のタイムゾーンが不正です |
@@ -225,7 +225,7 @@ H-X18 との関係：過去の記録は「UTC＋保存した時の時差」、�
 **検査の場所**：画面ごとに書かず、全部の入口が通る `eventFormInput` → `validateEventInput` に置く。
 - `eventFormInput`：時刻ありで、終了日か終了のタイムゾーンがあるのに終了の時刻が空なら、`endsLocal` に `YYYY-MM-DDT` を渡す（黙って捨てない）
 - `validateEventInput`：その形なら `endTimeRequired`。終わりの日付の部分が不正で、**始まりの日付の部分と違う時だけ** `endDateFormat`（終了日が空で開始日が不正な時に、入れていない終了日の誤りを出さない）。ほかの形の誤りは今の `error.endFormat`。始まりが `YYYY-MM-DDT` で終わりに時刻がある時は、`startFormat` の代わりに `startTimeRequired`
-- `endBeforeStartHint` は、時刻ありで終了のタイムゾーンが空の時だけ使う。ほかは今の `error.endBeforeStart`（「終了は開始より後にしてください」）
+- `endBeforeStartHint` は、時刻ありで、終了のタイムゾーンが空の時と、終了のタイムゾーンが違っても終わりの日付が開始の日付と同じ時（東京 23:55 → バンコク 05:00・終了日 空）に使う。ほかは今の `error.endBeforeStart`（「終了は開始より後にしてください」）
 - `endBeforeStartHint` は E2 で入れる（欄が無い E1 で「終了日を入れて」と案内しない）。今の文を固定している試験（`P/proplus-core.test.mjs:185`）は、その時にわざと直す
 
 ## 6. 実装の単位
@@ -297,3 +297,6 @@ H-X18 との関係：過去の記録は「UTC＋保存した時の時差」、�
 3. 13 時間ほどの短い宿泊の「重なり」（§8）・iOS で終わりの時刻帯を渡せない事（§4-10）・古い Build での編集（§1-4）
 4. **相談へ送る終わりは、出発地の時刻に直した物**（§4-8）。相談の答えが「7:00 着」、画面が「05:00（Bangkok）」と食い違って見える事がある
 5. **`endsTz` が読めない予定**は `eventRange` が null になり、射影から消え、端末のカレンダーへの追加は何も言わずに終わる（今の、壊れた `endsLocal` の予定と同じ）
+6. **時刻帯の別名**（`Asia/Kolkata` と `Asia/Calcutta` など）は揃えない。同じ土地でも、違う時刻帯として扱う（瞬間は同じで、地名の付き方だけが変わる）
+7. **夏時間の 2 回ある時刻をまたぐ便**：シカゴ 11/1 00:50 発 → ニューヨーク 01:30 着（2 回目の 01:30）は、早い方の 01:30 で読むので「前」になり保存できない
+8. **Google カレンダーへ渡す終わり**は始まりの時刻帯の壁時計なので、ニューヨーク 11/1 01:50 発 → UTC 06:20 着は 01:50〜01:20 の逆順で渡る

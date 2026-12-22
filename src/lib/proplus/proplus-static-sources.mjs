@@ -909,7 +909,7 @@ export const SEARCH_IMPORT_ALLOW = {
   // 予定・場所の編集（単位3）：画面と、端末の機能へ出る2つの hook（`EDIT_ALLOW_PATHS`）
   'src/app/proplus/event-edit.tsx': {
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
-    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'Notice', 'pp'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp'],
     '@/components/themed-text': ['ThemedText'],
     '@/components/ui/FormInput': ['FormInput'],
     '@/components/ui/GhostButton': ['GhostButton'],

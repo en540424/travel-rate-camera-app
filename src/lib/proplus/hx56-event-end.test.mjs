@@ -82,7 +82,7 @@ test('互換2：今ある予定の eventRange・重なり・表示・Google の 
 
 test('互換2：射影の終わりは今と同じ（違うのは、始まりより前の終わりを出さない事だけ）', () => {
   for (const [name, e] of Object.entries(OLD_ROWS)) {
-    const oldEnd = e.endsLocal ? (T.localToDate(e.endsLocal, e.tz, e.allDay)?.toISOString() ?? null) : null;
+    const oldEnd = e.endsLocal ? (Old.localToDate(e.endsLocal, e.tz, e.allDay)?.toISOString() ?? null) : null;
     const want = name === '逆順' || name === '終日の逆順' ? null : oldEnd;
     for (const got of projectedEnds({ ...e, id: 'ev1' })) assert.equal(got, want, name);
   }
@@ -138,8 +138,8 @@ test('時刻帯が違う便：瞬間で前後を見る（前の日の日付に�
     assert.equal(T.hasUsableEnd(v.value), true, name);
     assert.equal(T.eventRange(v.value).end.toISOString(), T.localToDate(endsLocal, endsTz).toISOString(), name);
   }
-  // 文字では後でも、瞬間では前
-  assert.deepEqual(check({ endsLocal: '2026-12-20T11:00', endsTz: 'Asia/Bangkok', startsLocal: '2026-12-20T14:00' }).errors, ['終了は開始より後にしてください']);
+  // 文字では後でも、瞬間では前（終わりの日付が開始と同じなので、終了日の案内の文）
+  assert.deepEqual(check({ endsLocal: '2026-12-20T11:00', endsTz: 'Asia/Bangkok', startsLocal: '2026-12-20T14:00' }).errors, [tJa('proplus.event.error.endBeforeStartHint')]);
 });
 
 test('同じ時刻帯は翌日に送らない・補わない：理由の文（開始だけ空・終了の時刻が空・日付の誤り・時刻帯の誤り）は 1 つの原因に 1 つ', () => {
@@ -452,6 +452,40 @@ test('画面の結線：追加・編集と貼り付けに終了日・終了の�
   }
   assert.ok(read('import.tsx').includes('{!linkFormAllDay(form) && ('), '終了の時刻に値がある間は欄を残す');
   assert.ok(read('reminders-edit.tsx').includes('reminderPreviousZones(data.events, tripId, defaults.deviceTz)'));
+});
+
+test('終日に残った endsTz：端末のカレンダーのメモに終了の現地時刻を足さない・時刻帯の補足も 2 つの地名にしない', () => {
+  const left = { ...row({ allDay: true, startsLocal: '2026-12-20', endsLocal: '2026-12-22' }), endsTz: 'Asia/Bangkok' };
+  const { endsTz, ...plain } = left;
+  assert.deepEqual(T.toCalendarPayload(left, 'P', tJa), T.toCalendarPayload(plain, 'P', tJa));
+  for (const device of ['Asia/Tokyo', 'UTC']) assert.equal(T.eventZoneNote(left, device, tJa), T.eventZoneNote(plain, device, tJa));
+  assert.equal(T.eventZoneNote(left, 'Asia/Tokyo', tJa), null);
+});
+
+test('大文字小文字だけが違う終わりの時刻帯は同じ扱い（null）。別名は揃えない', () => {
+  const v = check({ endsLocal: '2026-12-20T12:00', endsTz: 'asia/tokyo' });
+  assert.deepEqual([v.ok, v.value.endsTz], [true, null]);
+  const alias = check({ tz: 'Asia/Kolkata', endsLocal: '2026-12-20T12:00', endsTz: 'Asia/Calcutta' });
+  assert.equal(alias.value.endsTz, 'Asia/Calcutta');
+});
+
+test('時刻帯が違い、終わりの日付が開始と同じで前になる時は終了日の案内。日付が違う時は「開始より後に」', () => {
+  const same = check({ startsLocal: '2026-12-20T23:55', endsLocal: '2026-12-20T05:00', endsTz: 'Asia/Bangkok' });
+  assert.deepEqual(same.errors, [tJa('proplus.event.error.endBeforeStartHint')]);
+  const other = check({ startsLocal: '2026-12-20T23:55', endsLocal: '2026-12-19T05:00', endsTz: 'Asia/Bangkok' });
+  assert.deepEqual(other.errors, [tJa('proplus.event.error.endBeforeStart')]);
+});
+
+test('境目：時刻帯が違う長さ 0 は受ける・「前の予定」は削除済みを除く・読めない時刻帯の地名は出さない', () => {
+  const zero = { startsLocal: '2026-12-20T10:00', endsLocal: '2026-12-20T08:00', endsTz: 'Asia/Bangkok' };
+  assert.equal(check(zero).ok, true);
+  assert.equal(T.hasUsableEnd(row(zero)), true);
+  assert.equal(hours(row(zero)), 0);
+  const live = row({ id: 'a', tz: 'Europe/Paris' });
+  const dead = row({ id: 'b', tz: 'Europe/Rome', deletedAt: STAMP });
+  assert.deepEqual(S.eventPreviousZones([live, dead], 1, 'Asia/Tokyo'), ['Europe/Paris']);
+  const broken = { ...row({ startsLocal: '2026-12-20T15:00', endsLocal: '2026-12-22T11:00' }), endsTz: 'Bad/Zone' };
+  assert.equal(L.continuingUntil(broken, '2026-12-22', tJa, '24h', 'ja'), '11:00まで');
 });
 
 test('日ごとのまとめは複数日に広げない（「すべて」と重なりの計算で同じ予定を 2 回数えない）', () => {

@@ -681,7 +681,8 @@ test('静的：Chip の追加の props は省略できる（既存の画面の�
   for (const f of ['places.tsx', 'place-edit.tsx', 'events.tsx', 'event-edit.tsx', 'schedule.tsx']) {
     const p = new URL(`../../app/proplus/${f}`, import.meta.url);
     if (!fs.existsSync(p)) continue;
-    const src = fs.readFileSync(p, 'utf8');
+    // 期待の変更の理由（H-X56 の検品）：予定の編集の**終了側**のチップ（この端末・前の予定）だけは、開始側と聞き分けられるように読み上げの名前を付けた。その行だけを除いて、今まで通り
+    const src = fs.readFileSync(p, 'utf8').split('\n').filter((line) => !(f === 'event-edit.tsx' && line.includes('selected={draft.endsTz === ') && line.includes('accessibilityLabel={joinSubParts('))).join('\n');
     assert.equal(/<Chip[^>]*\b(accessibilityLabel|hitSlop)=/.test(src), false, f);
   }
 });

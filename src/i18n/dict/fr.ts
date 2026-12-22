@@ -1164,7 +1164,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.event.endTz.label': 'Fuseau horaire de fin (seulement si différent)',
   'proplus.event.endTz.same': 'Identique au début',
   'proplus.event.error.endDateFormat': 'Saisissez la date de fin au format AAAA-MM-JJ',
-  'proplus.event.error.endTimeRequired': 'Pour indiquer une date de fin ou un fuseau de fin, saisissez aussi l’heure de fin. Sans heure précise, choisissez « Toute la journée »',
+  'proplus.event.error.endTimeRequired': 'Pour indiquer une date de fin ou un fuseau de fin, saisissez aussi l’heure de fin. Sans heure précise, faites-en un événement sur toute la journée (laissez aussi le début vide ou choisissez « Toute la journée »)',
   'proplus.event.error.startTimeRequired': 'Seule l’heure de fin est saisie. Saisissez l’heure de début ou effacez l’heure de fin',
   'proplus.event.error.endBeforeStartHint': 'La fin précède le début. Si l’événement finit un autre jour, saisissez la date de fin. Si l’heure du lieu d’arrivée diffère, saisissez le fuseau de fin',
   'proplus.event.error.endTzInvalid': 'Le fuseau horaire de fin n’est pas valide',

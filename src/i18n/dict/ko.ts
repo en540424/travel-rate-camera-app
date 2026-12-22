@@ -1164,7 +1164,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.event.endTz.label': '종료 시간대(다를 때만)',
   'proplus.event.endTz.same': '시작과 같음',
   'proplus.event.error.endDateFormat': '종료일을 YYYY-MM-DD 형식으로 입력해 주세요',
-  'proplus.event.error.endTimeRequired': '종료일이나 종료 시간대를 입력할 때는 종료 시각도 입력해 주세요. 시각을 정하지 않으려면 ‘종일’을 선택해 주세요',
+  'proplus.event.error.endTimeRequired': '종료일이나 종료 시간대를 입력할 때는 종료 시각도 입력해 주세요. 시각을 정하지 않으려면 종일 일정으로 해 주세요(시작 시각도 비우거나 ‘종일’을 선택합니다)',
   'proplus.event.error.startTimeRequired': '종료 시각만 입력되어 있습니다. 시작 시각을 입력하거나 종료 시각을 지워 주세요',
   'proplus.event.error.endBeforeStartHint': '종료가 시작보다 앞입니다. 다음 날 이후에 끝나면 종료일을, 도착지의 시간이 다르면 종료 시간대를 입력해 주세요',
   'proplus.event.error.endTzInvalid': '종료 시간대가 올바르지 않습니다',

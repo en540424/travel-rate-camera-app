@@ -163,8 +163,9 @@ export function validateEventInput(
   const start = parseLocal(input.startsLocal, allDay);
   let endsLocal = input.endsLocal?.trim() ? input.endsLocal.trim() : null;
   const rawEndsTz = input.endsTz?.trim() || null;
-  // 終日・終わりなし・始まりと同じ時刻帯は null に揃える（H-X56 §2-1）
-  const endsTz = allDay || endsLocal === null || rawEndsTz === input.tz ? null : rawEndsTz;
+  // 終日・終わりなし・始まりと同じ時刻帯は null に揃える（H-X56 §2-1）。大文字小文字だけの違いも同じ時刻帯（別名〈Asia/Kolkata と Asia/Calcutta〉は揃えない）
+  const sameZone = rawEndsTz !== null && rawEndsTz.toLowerCase() === input.tz?.toLowerCase();
+  const endsTz = allDay || endsLocal === null || sameZone ? null : rawEndsTz;
   if (!start) {
     // 開始の時刻だけが空（`日付T`）で終わりの時刻がある時は、形の文の代わりに理由を出す
     const startTimeMissing = !allDay && input.startsLocal.endsWith('T') && /T./.test(endsLocal ?? '');
@@ -192,7 +193,10 @@ export function validateEventInput(
         // 時刻帯が違う時は瞬間で比べる（前の日の日付に着く便がある）
         const from = localToDate(input.startsLocal, input.tz);
         const to = localToDate(endsLocal, endsTz);
-        if (from && to && to.getTime() < from.getTime()) errors.push(t('proplus.event.error.endBeforeStart'));
+        // 終わりの日付が始まりと同じなら、終了日の入れ忘れが多い（東京 23:55 → バンコク 05:00）ので、終了日の案内を出す
+        if (from && to && to.getTime() < from.getTime()) {
+          errors.push(endsLocal.slice(0, 10) === input.startsLocal.slice(0, 10) ? t('proplus.event.error.endBeforeStartHint') : t('proplus.event.error.endBeforeStart'));
+        }
       }
     }
   }

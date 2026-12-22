@@ -1167,7 +1167,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.event.endTz.label': 'End time zone (only if different)',
   'proplus.event.endTz.same': 'Same as start',
   'proplus.event.error.endDateFormat': 'Enter the end date as YYYY-MM-DD',
-  'proplus.event.error.endTimeRequired': 'To set an end date or end time zone, enter the end time too. If there is no set time, choose “All day”',
+  'proplus.event.error.endTimeRequired': 'To set an end date or end time zone, enter the end time too. If there is no set time, make it an all-day event (leave the start time empty too, or choose “All day”)',
   'proplus.event.error.startTimeRequired': 'Only the end time is filled in. Enter a start time, or clear the end time',
   'proplus.event.error.endBeforeStartHint': 'The end is before the start. If it ends on a later day, enter an end date. If the arrival place has a different time, enter the end time zone',
   'proplus.event.error.endTzInvalid': 'The end time zone is not valid',
