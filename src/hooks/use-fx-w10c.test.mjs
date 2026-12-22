@@ -29,7 +29,13 @@ const withJpy = (rate, over = {}) => {
   s.rates = { ...s.rates, JPY: { rate, date: s.rates.JPY.date } };
   return s;
 };
-const aged = (days, over = {}) => withJpy(150, { fetchedAt: daysAgo(days), receivedAt: daysAgo(days), ...over });
+// 全部の通貨のレートの日付も、取得日時と同じ日にする：見本の固定の日付（2026-12-03）が1つでも残ると、2つの通貨の古い方・取得日時とレートの日付の古い方を数える規則で、実行した日が進むと日数が変わって落ちる
+const aged = (days, over = {}) => {
+  const at = daysAgo(days);
+  const s = withJpy(150, { fetchedAt: at, receivedAt: at, ...over });
+  s.rates = Object.fromEntries(Object.entries(s.rates).map(([code, r]) => [code, { ...r, date: at.slice(0, 10) }]));
+  return s;
+};
 const STATE_STUB = { lastAttemptAt: null, lastSuccessAt: null, lastError: null, consecutiveFailures: 0, nextAutoAttemptAt: null, tripUpdateFailure: null };
 const NOT_DUE = { status: 'skipped', reason: 'not_due' };
 const fetchedResult = (over = {}) => ({

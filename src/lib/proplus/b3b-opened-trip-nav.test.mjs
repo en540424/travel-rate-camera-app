@@ -175,7 +175,6 @@ function facts(m, tree) {
     add,
   };
 }
-const titlesOf = (...names) => names.map((n) => T('proplus.event.rowTitle', { time: '09:00', title: n })).sort();
 
 test('B3b-4 予定の画面の状態の表：経路なし・使用中と同じ・終了した旅行・終了していない別の旅行・形が違う・消えた/読めない・読み込み中・旅行なし。使用中の旅行へ落とさない', () => {
   const rows = { 7: ROW7, 3: ROW3 };

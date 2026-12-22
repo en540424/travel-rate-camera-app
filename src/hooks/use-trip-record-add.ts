@@ -72,7 +72,7 @@ function warnLine(message: string): void {
 export function useTripRecordAdd(rawTripId: unknown) {
   const db = useSQLiteContext();
   const isPro = useIsPro();
-  const route = parseRouteTripId(rawTripId);
+  const route = useMemo(() => parseRouteTripId(rawTripId), [rawTripId]);
   const id = routeTripToRead(route);
   const [result, setResult] = useState<TripLoadResult | null>(null);
   const [saving, setSaving] = useState(false);

@@ -73,7 +73,7 @@ export default function ShoppingMapScreen() {
   const listTripId = screenTripId(route, activeTripId);
   const loadedTrip = useOpenedTrip(route);
   const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
-  const screen = resolveMapScreen({ tripId: listTripId, openedGate: opened.gate });
+  const screen = useMemo(() => resolveMapScreen({ tripId: listTripId, openedGate: opened.gate }), [listTripId, opened.gate]);
   const shownTripId = screen.kind === 'ready' ? screen.tripId : null;
   const addParams = routeTripParams(route);
   const banner = openedTripBannerMessage(opened.banner);

@@ -62,7 +62,7 @@ export default function ScheduleScreen() {
   const loadedTrip = useOpenedTrip(route);
   const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
   const span = scheduleTripSpan({ route, activeTrip, loaded: loadedTrip });
-  const screen = resolveScheduleScreen({ tripId: listTripId, openedGate: opened.gate });
+  const screen = useMemo(() => resolveScheduleScreen({ tripId: listTripId, openedGate: opened.gate }), [listTripId, opened.gate]);
   const shownTripId = screen.kind === 'ready' ? screen.tripId : null;
   const addParams = routeTripParams(route);
   const banner = openedTripBannerMessage(opened.banner);

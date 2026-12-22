@@ -61,7 +61,7 @@ test('B6-S1 画面：経路の引数 tripId を生のまま hook へ渡す・門
   assert.match(SCREEN, /const add = useTripRecordAdd\(params\.tripId\);/);
   assert.equal(count(SCREEN, /\bparams\.tripId\b/g), 1, '経路の引数を読むのは hook へ渡す1か所だけ');
   assert.equal(/parseInt|Number\(|parseRouteTripId|routeTripToRead/.test(SCREEN), false, '引数の読み方は hook・核の1か所');
-  assert.match(HOOK, /const route = parseRouteTripId\(rawTripId\);/);
+  assert.match(HOOK, /const route = useMemo\(\(\) => parseRouteTripId\(rawTripId\), \[rawTripId\]\);/);
   assert.match(HOOK, /const id = routeTripToRead\(route\);/);
   assert.equal(count(HOOK, /\bparseRouteTripId\(/g), 1);
   // 門：読み込み中は何も出さず、見つからない・追加できないは文と戻るボタン、入力の欄は門を通った旅行だけ
