@@ -1,8 +1,9 @@
-# PP-10・PP-01・PP-09 データと処理の設計書（2026-12-23・第2版・確認の検品の前）
+# PP-10・PP-01・PP-09 データと処理の設計書（2026-12-23・第2版・確認の検品の指摘を反映）
 
 | 版 | 直した所 |
 |---|---|
-| **第2版**（2026-12-23） | 独立検品（重大 2・中 18・小 9）を反映。検索＝普通の質問文の段・予定の種類・日付つきの時刻（§3-4）／規則の語の表を 13 言語で確定（§3-5）／値が無くても断らない・渡し先は案内だけ・`offered` と `sent` を分ける（§3-2・§3-8）／ハブ＝次のリマインダー・レート・終了した旅行・行き先・空き時間（§4）／相談＝**約束のファイル U0・JSON の見本・上限の表**（§5-3〜§5-5）・失敗の道・締め切り・18 歳未満（§5-7・§5-8）／発注の順（§6）／Human の問いを既存の番号へ（§8） |
+| **第2版の直し**（2026-12-23） | 確認の検品（条件つき合格・重大 0）を反映：約束と上限を U0 の実物に合わせる（用途ごとの上限・分類の一覧・行の条件・バイトの数え方。§5-3・§5-4）／規則の語に「除く語の表」（§3-5）／相談の失敗の上限が無い間は中継を開かない（§5-7・§5-8）／ほか小（§3-4・§4-2・§5-5） |
+| **第2版**（`d177874`） | 独立検品（重大 2・中 18・小 9）を反映。検索＝普通の質問文の段・予定の種類・日付つきの時刻（§3-4）／規則の語の表を 13 言語で確定（§3-5）／値が無くても断らない・渡し先は案内だけ・`offered` と `sent` を分ける（§3-2・§3-8）／ハブ＝次のリマインダー・レート・終了した旅行・行き先・空き時間（§4）／相談＝**約束のファイル U0・JSON の見本・上限の表**（§5-3〜§5-5）・失敗の道・締め切り・18 歳未満（§5-7・§5-8）／発注の順（§6）／Human の問いを既存の番号へ（§8） |
 | 第1版（`74d867c`） | 新規 |
 
 - 対象：PP-10（検索・通常判定・小規模 AI 判断・生成 AI の振り分け）／PP-01（旅行管理・旅のしおり＝旅行ハブ）／PP-09（AI 旅行アシスタント。取り込み A・地図のリンク B・共有メニュー C を除いた残り）
@@ -12,7 +13,7 @@
 
 | 略 | 場所 | 版 |
 |---|---|---|
-| （印なし） | `C:\Users\envie\trc-pp10` | `43c5b18`（今の先頭は `86cfe5b`＝U2 が入った。U1 は未 commit の実装中） |
+| （印なし） | `C:\Users\envie\trc-pp10` | `43c5b18`（今の先頭は `d177874`。U0・U1・U3 は未 commit の実装中） |
 | 〔9A〕 | `trc-pp09a` | `59a576a`。`itinerary-draft-core.ts`・`-line-core.ts`・`-zone-core.ts` は直しの途中なので行番号を書かない |
 | 〔HD〕 | `trc-hd` | `6e8a841` |
 | 〔C4〕 | `trc-px04app` | `f69620d` |
@@ -26,7 +27,7 @@
 4. 第 3 層は関数の口だけ。**通信する物をこの口に入れない**（入れると文が自動で外へ出る。採用する時は「押した後」に呼ぶ形へ作り直す）
 5. AI の答えは「提案の一覧」に変えるだけで、保存の部品を知らない。利用者が選んで確認した分を 1 回の保存で入れ、取り消せる
 6. 数え方・上限の値は決めない。中継は**値が未設定なら閉じる**。候補の値はアプリと中継の 1 か所ずつ（§5-3）
-7. 次に発注できるのは U0 → U5・U6・U7・U9（並べてよい）と、U2 の後の U3a・U3b（§6-1）
+7. U0・U1・U2・U3 は進行中。次に発注できるのは U5・U6・U7・U9（並べてよい。§6-1）
 
 ## 1. 要求の割り当て
 
@@ -231,11 +232,11 @@ function countAsk(counts: AskCounts, e: AskCountEvent): AskCounts;              
 | 4 `synonym` 同じ物の語 | 分野の語が、飛行機＝フライト のような語も使えば全部ある |
 | 5 `kind` 種類（予定だけ・弱い一致） | 題とメモに分野の語が無く、予定の種類が対応する。題が「JL031 羽田→パリ」の移動の予定が「フライト何時」で出る |
 
-**U3a（メモリの検索と結果の行）**：`P/proplus-search-core.ts`・`P/search-screen-core.ts`
+**U3a（メモリの検索と結果の行）**：`P/proplus-search-core.ts`・`P/search-screen-core.ts`。`buildSearchView` と `searchProPlus` に、画面の言語 `language` と**今の時刻 `nowMs`** を引数で足す（純粋なまま。時計を中で読まない。`src/hooks/use-search-view.ts` が、画面に入った時・戻った時に取り直す）
 
 - **種類ごとに 50 件へ切る前**に段を決める（`pick`・`P/proplus-search-core.ts:50` の中の判定を差し替える。切った後の積を取ると漏れる）。`total` も合わせた件数
 - 予定は、段の中で「これから（近い順）→ 過ぎた物（新しい順）」に並べる。今の並び（更新の新しい順）から変わるのは予定だけ。51 件以上の時は、出る 50 件が入れ替わり得る（一致の件数は減らない）
-- 行に `fact` を足す：`{ kind: 'event_time'; date; startsLocal; endsLocal; allDay; tz } | { kind: 'checked'; value: boolean } | null`。**時刻は日付と一緒に出す**（検索は全旅行の横断なので、去年の便と読み違える）。文は日付＋`formatEventTime`＋現地時間の注記 `timeZoneNote`（`P/trip-events-core.ts:251`）
+- 行に `fact` を足す：`{ kind: 'event_time'; startsLocal; endsLocal; allDay; tz } | { kind: 'checked'; value: boolean } | null`。**時刻は日付と一緒に出す**（検索は全旅行の横断なので、去年の便と読み違える）。文は日付＋`formatEventTime`＋現地時間の注記 `timeZoneNote`（`P/trip-events-core.ts:251`）
 - 抜粋：語のままの一致は今と同じ。分けた語は、題以外の欄で最初に当たった語の前後。どの欄にも語が無い（段 5）時は `null`
 
 **U3b（記録のメモの SQL）**：`src/db/queries/history-search.ts`・hook
@@ -248,46 +249,66 @@ function countAsk(counts: AskCounts, e: AskCountEvent): AskCounts;              
 
 ### 3-5. 規則の語の表（U4）
 
-規則は、**対象の語と聞き方の語がそろった時だけ**当てる。上から見て最初の 1 つ。画面の言語の表 → 英語の表の順に見る。
+規則は、**対象の語と聞き方の語がそろい、除く語が 1 つも無い時だけ**当てる。上から見て最初の 1 つ。画面の言語の表 → 英語の表の順に見る（除く語は、どちらの表の時も両方の言語の分を見る）。**迷う文は当てない側**：当たらなければ検索と「AI の提案」へ進むだけで、費用も誤答も出ない。
 
-| 規則 | 対象 | 聞き方 | 答えの出どころ |
-|---|---|---|---|
-| `overlaps` | S・today・tomorrow | overlap | `DayDigest.overlaps`。日の語が無ければ旅行の全部 |
-| `gaps` | S・today・tomorrow | free | `DayDigest.gaps`。日の語が無ければ今日 |
-| `budget_left` | B | left・much | ハブの残り予算 |
-| `next_reminder` | R | next・when | ハブの次のリマインダー |
-| `next_event` | S | next | ハブの次の予定 |
-| `day_events` | S | today・tomorrow | `DayDigest` |
-| `rate_now` | X | now・much | ハブのレート |
-| `record_totals` | C | much。**today・tomorrow があれば当てない**（日ごとの合計を持っていないので、旅行の合計を答えると間違う） | 記録の合計・分類別 |
-| `shopping_left` | H | left・count・undone | 未購入の数（旅行と日常を分けて） |
-| `packing_left` | P | left・count・undone。**「left luggage」（手荷物預かり）を含めば当てない** | 済んでいない数 |
-| `event_time` | 予定の一致が 1 件以上 | U2 の質問の種類「時刻・日付」 | 上のどれにも当たらない時だけ。予定の時刻 |
-| `item_checked` | リストの一致が 1 件以上 | U2 の質問の種類「済み」 | 同上。チェックの状態 |
+| 規則 | 対象 | 聞き方 | 除く語 | 答えの出どころ |
+|---|---|---|---|---|
+| `overlaps` | S | overlap | xDay・xPlan | `DayDigest.overlaps`。日の語が無ければ旅行の全部 |
+| `gaps` | S・today・tomorrow | free | xDay・xPlan | `DayDigest.gaps`。日の語が無ければ今日 |
+| `budget_left` | B | left | xDay・xWhere・xTime・xBudget | ハブの残り予算 |
+| `next_reminder` | R | next・when | xDay・xRemind | ハブの次のリマインダー |
+| `next_event` | S | next | xDay・xPlan | ハブの次の予定 |
+| `day_events` | S | today・tomorrow | xDay・xPlan | `DayDigest` |
+| `rate_now` | X | now・much | xDay・xWhere・xRate | ハブのレート（`usable` が偽なら時点つきで「確認が要る」） |
+| `record_totals` | C | much | today・tomorrow・xDay・xWhere・xTime・xSpent（日ごとの合計は持っていない） | 記録の合計・分類別 |
+| `shopping_left` | H | left・undone | xDay・xWhere・xTime・xShop | 未購入の数（旅行と日常を分けて） |
+| `packing_left` | P | left・undone | xDay・xWhere・xTime・xPack | 済んでいない数 |
+| `event_time` | 予定の一致が 1 件以上 | U2 の質問の種類「時刻・日付」 | − | 上のどれにも当たらない時だけ。予定の時刻 |
+| `item_checked` | リストの一致が 1 件以上 | U2 の質問の種類「済み」 | − | 同上。チェックの状態 |
 
 語の表（小文字・アクセントを外した形。`/` で区切る。S＝予定・B＝予算・H＝買い物・P＝持ち物・R＝リマインダー・X＝為替・C＝使った額）：
 
 ```text
-[ja] S: 予定/スケジュール/日程  B: 予算  H: 買い物/買う物/買うもの/買って  P: 持ち物/荷物  R: リマインダー/通知  X: レート/為替  C: 使った/支出/買い物の合計  today: 今日  tomorrow: 明日  next: 次の/次は  overlap: 重な/かぶって/被って  free: 空き時間/空いて/余裕  now: 今の/現在  left: 残り/あといくら/あと何  count: いくつ/何個/何件  much: いくら  when: いつ/何時  undone: 買ってない/未購入/入れてない/まだの
-[en] S: schedule/itinerary/plans/events  B: budget  H: shopping/buy/bought  P: packing/pack/luggage  R: reminder/reminders  X: exchange rate/rate  C: spent/spending  today: today  tomorrow: tomorrow  next: next  overlap: overlap/overlapping/conflict/clash  free: free time/gap/gaps  now: now/current  left: left/remaining  count: how many  much: how much/what is/what's  when: when/what time  undone: not bought/unbought/not packed
-[ko] S: 일정/스케줄  B: 예산  H: 쇼핑/살 것/살것  P: 짐/준비물  R: 알림/리마인더  X: 환율  C: 썼어/지출/쓴 돈  today: 오늘  tomorrow: 내일  next: 다음  overlap: 겹치/겹쳐  free: 빈 시간/비는 시간/여유  now: 지금/현재  left: 남은/남았  count: 몇 개/몇개  much: 얼마  when: 언제/몇 시/몇시  undone: 안 산/안산/안 챙긴
-[zh-Hans] S: 日程/行程/安排  B: 预算  H: 购物/要买  P: 行李/携带物品  R: 提醒  X: 汇率  C: 花了/支出  today: 今天  tomorrow: 明天  next: 下一个/接下来  overlap: 重叠/冲突  free: 空闲/空档  now: 现在/当前  left: 还剩/剩余/剩下/剩多少  count: 几个/多少个/几件  much: 多少  when: 几点/什么时候  undone: 没买/未购买/没带
-[zh-Hant] S: 日程/行程/安排  B: 預算  H: 購物/要買  P: 行李/攜帶物品  R: 提醒  X: 匯率  C: 花了/支出  today: 今天  tomorrow: 明天  next: 下一個/接下來  overlap: 重疊/衝突  free: 空閒/空檔  now: 現在/目前  left: 還剩/剩餘/剩下/剩多少  count: 幾個/多少個/幾件  much: 多少  when: 幾點/什麼時候/何時  undone: 沒買/未購買/沒帶
-[th] S: กำหนดการ/แผน/ตาราง  B: งบ  H: ช้อปปิ้ง/ของที่ต้องซื้อ  P: สัมภาระ/ของที่ต้องเอาไป  R: เตือน  X: เรท/อัตราแลกเปลี่ยน  C: ใช้ไป/ใช้จ่าย  today: วันนี้  tomorrow: พรุ่งนี้  next: ถัดไป/ต่อไป  overlap: ทับซ้อน/ชนกัน  free: เวลาว่าง  now: ตอนนี้/ปัจจุบัน  left: เหลือ  count: กี่ชิ้น/กี่อัน/กี่รายการ  much: เท่าไหร่/เท่าไร  when: กี่โมง/เมื่อไหร่/เมื่อไร  undone: ยังไม่ได้ซื้อ/ยังไม่ซื้อ/ยังไม่ได้ใส่
-[es] S: agenda/itinerario/planes/eventos  B: presupuesto  H: compras/comprar  P: equipaje/maleta  R: recordatorio/recordatorios  X: tipo de cambio/tasa de cambio  C: gastado/gasto/gastos  today: hoy  tomorrow: （なし）  next: siguiente/proximo/proxima  overlap: solapan/solapa/coinciden  free: tiempo libre/hueco/huecos  now: actual/ahora  left: queda/quedan/restante/falta/faltan  count: cuantos/cuantas  much: cuanto/cuanta/cual es  when: cuando/a que hora/que hora  undone: sin comprar/no comprado
-[fr] S: programme/itineraire/planning/evenements  B: budget  H: achats/courses/acheter  P: valise/bagages/affaires  R: rappel/rappels  X: taux de change/taux  C: depense/depenses  today: aujourd'hui/aujourd’hui  tomorrow: demain  next: prochain/prochaine  overlap: chevauchent/chevauche/conflit  free: temps libre/creneau libre  now: actuel/maintenant  left: reste/restant/restent  count: combien de  much: combien/quel est  when: quand/a quelle heure/quelle heure  undone: pas achete/non achete
-[de] S: termine/zeitplan/reiseplan/programm  B: budget  H: einkaufen/einkaufsliste/kaufen  P: gepack/packliste/packen  R: erinnerung/erinnerungen  X: wechselkurs/kurs  C: ausgegeben/ausgaben  today: heute  tomorrow: （なし）  next: nachste/nachster/nachstes/nachsten  overlap: uberschneiden/uberschneidung/uberschneidungen  free: freie zeit/freizeit/lucke/lucken  now: aktuell/aktuelle/jetzt  left: ubrig/verbleibend/fehlt/noch  count: wie viele  much: wie viel/wieviel/wie ist  when: wann/um wie viel uhr  undone: nicht gekauft
-[pt] S: programacao/roteiro/agenda/eventos  B: orcamento  H: compras/comprar  P: bagagem/mala  R: lembrete/lembretes  X: cambio/cotacao  C: gastei/gastos/gasto  today: hoje  tomorrow: amanha  next: proximo/proxima  overlap: sobrepoem/sobreposicao/conflito  free: tempo livre/horario livre  now: atual/agora  left: resta/restam/restante/falta/faltam/sobrou  count: quantos/quantas  much: quanto/quanta/qual e  when: quando/que horas/a que horas  undone: nao comprado/nao comprei
-[id] S: jadwal/acara/rencana perjalanan  B: anggaran  H: belanja/dibeli/beli  P: barang bawaan/bawaan/koper  R: pengingat  X: kurs/nilai tukar  C: pengeluaran/dihabiskan/habis  today: hari ini  tomorrow: besok  next: berikutnya/selanjutnya  overlap: bentrok/tumpang tindih  free: waktu luang/waktu kosong  now: sekarang/saat ini  left: sisa/tersisa  count: berapa banyak/berapa buah  much: berapa  when: kapan/jam berapa/pukul berapa  undone: belum dibeli/belum dikemas
-[vi] S: lich trinh/ke hoach  B: ngan sach  H: mua sam/can mua/mua  P: hanh ly/do mang theo  R: nhac nho/loi nhac  X: ty gia/ti gia  C: da tieu/chi tieu  today: hom nay  tomorrow: ngay mai  next: tiep theo  overlap: trung nhau/trung gio  free: thoi gian trong/gio trong  now: hien tai/bay gio  left: con lai/con bao nhieu  count: may mon/bao nhieu mon  much: bao nhieu  when: may gio/khi nao/bao gio  undone: chua mua
-[it] S: programma/itinerario/appuntamenti/eventi  B: budget  H: acquisti/comprare/spesa  P: valigia/bagaglio/bagagli  R: promemoria  X: tasso di cambio/cambio  C: speso/spese  today: oggi  tomorrow: domani  next: prossimo/prossima  overlap: sovrappongono/sovrapposizione/conflitto  free: tempo libero/buco/buchi  now: attuale/adesso  left: rimane/rimasto/rimangono/manca/mancano/resta  count: quanti/quante  much: quanto/quanta/qual e  when: quando/a che ora/che ora  undone: non comprato/da comprare
+[ja] S: 予定/スケジュール/日程  B: 予算  H: 買い物/買う物/買うもの/買ってない/未購入  P: 持ち物/荷物  R: リマインダー/次の通知  X: レート/ドルレート/ユーロレート/為替  C: 使った/支出/買い物の合計  today: 今日  tomorrow: 明日  next: 次の/次は  overlap: 重な/かぶって/被って  free: 空き時間/空いてる時間/空いている時間/予定が空いて  now: 今の/現在  left: 残り/あといくら/あと何  much: いくら  when: いつ/何時  undone: 買ってない/未購入/入れてない/まだの
+[en] S: schedule/itinerary/plans/my events  B: budget  H: shopping/to buy/not bought/unbought  P: packing/to pack/packed/luggage  R: reminder/reminders  X: exchange rate/exchange rates/conversion rate  C: have i spent/i have spent/did i spend/i spent/we spent/did we spend/my spending/total spending  today: today  tomorrow: tomorrow  next: next  overlap: overlap/overlapping/conflict/clash  free: free time/gap in/gaps in/gaps between  now: now/current  left: is left/are left/have left/left to/budget left/remaining  much: how much/what is/what's  when: when/what time  undone: not bought/unbought/not packed
+[ko] S: 일정/스케줄  B: 예산  H: 쇼핑/살 것/살것/안 산/안산  P: 짐/준비물  R: 알림/리마인더  X: 환율  C: 썼어/지출/쓴 돈  today: 오늘  tomorrow: 내일  next: 다음  overlap: 겹치/겹쳐  free: 빈 시간/비는 시간/여유 시간  now: 지금/현재  left: 남은/남았  much: 얼마  when: 언제/몇 시/몇시  undone: 안 산/안산/안 챙긴
+[zh-Hans] S: 日程/行程/安排  B: 预算  H: 购物/要买/没买/未购买  P: 行李/携带物品  R: 提醒  X: 汇率  C: 花了/支出  today: 今天  tomorrow: 明天  next: 下一个/接下来  overlap: 重叠/冲突  free: 空闲时间/有空闲吗/空档  now: 现在/当前  left: 还剩/剩余/剩下/剩多少  much: 多少  when: 几点/什么时候  undone: 没买/未购买/没带
+[zh-Hant] S: 日程/行程/安排  B: 預算  H: 購物/要買/沒買/未購買  P: 行李/攜帶物品  R: 提醒  X: 匯率  C: 花了/支出  today: 今天  tomorrow: 明天  next: 下一個/接下來  overlap: 重疊/衝突  free: 空閒時間/有空閒嗎/空檔  now: 現在/目前  left: 還剩/剩餘/剩下/剩多少  much: 多少  when: 幾點/什麼時候/何時  undone: 沒買/未購買/沒帶
+[th] S: กำหนดการ/แผนการ/แผนเที่ยว/ตาราง  B: งบ  H: ช้อปปิ้ง/ของที่ต้องซื้อ/ยังไม่ได้ซื้อ/ยังไม่ซื้อ  P: สัมภาระ/ของที่ต้องเอาไป  R: เตือน  X: เรท/อัตราแลกเปลี่ยน  C: ใช้ไป/ใช้จ่าย  today: วันนี้  tomorrow: พรุ่งนี้  next: ถัดไป/ต่อไป  overlap: ทับซ้อน/ชนกัน  free: เวลาว่าง  now: ตอนนี้/ปัจจุบัน  left: เหลือ  much: เท่าไหร่/เท่าไร  when: กี่โมง/เมื่อไหร่/เมื่อไร  undone: ยังไม่ได้ซื้อ/ยังไม่ซื้อ/ยังไม่ได้ใส่
+[es] S: agenda/itinerario/mis planes/planes de/planes para/mis eventos  B: presupuesto  H: compras/comprar/sin comprar  P: equipaje/maleta  R: recordatorio/recordatorios  X: tipo de cambio/tasa de cambio  C: he gastado/hemos gastado/gaste/mis gastos/gasto total  today: hoy  tomorrow: manana  next: siguiente/proximo/proxima  overlap: solapan/solapa/coinciden  free: tiempo libre/hueco en mi agenda/huecos en mi agenda  now: actual/ahora  left: queda/quedan/restante/falta/faltan  much: cuanto/cuanta/cual es  when: cuando/a que hora/que hora  undone: sin comprar/no comprado
+[fr] S: programme/itineraire/planning/mes evenements  B: budget  H: achats/courses/acheter/pas achete  P: valise/bagages/affaires  R: rappel/rappels  X: taux de change  C: j'ai depense/depense au total/mes depenses/depenses/avons depense  today: aujourd'hui/aujourd’hui  tomorrow: demain  next: prochain/prochaine  overlap: chevauchent/chevauche/conflit  free: temps libre/creneau libre  now: actuel/maintenant  left: reste/restant/restent  much: combien/quel est  when: quand/a quelle heure/quelle heure  undone: pas achete/non achete
+[de] S: termin/termine/zeitplan/reiseplan/programm  B: budget  H: einkaufen/einkaufsliste/kaufen/nicht gekauft  P: gepack/packliste/packen  R: erinnerung/erinnerungen  X: wechselkurs/umrechnungskurs  C: ausgegeben/ausgaben  today: heute  tomorrow: morgen  next: nachste/nachster/nachstes/nachsten  overlap: uberschneiden/uberschneidung/uberschneidungen  free: freie zeit/zeitlucke/zeitlucken  now: aktuell/aktuelle/jetzt  left: ubrig/verbleibend/fehlt  much: wie viel/wieviel/wie ist  when: wann/um wie viel uhr  undone: muss ich noch/noch zu kaufen/nicht gekauft
+[pt] S: programacao/roteiro/agenda/meus eventos  B: orcamento  H: compras/comprar/nao comprei  P: bagagem/mala  R: lembrete/lembretes  X: cotacao/taxa de cambio/cambio atual  C: gastei/gastamos/meus gastos/gasto total  today: hoje  tomorrow: amanha  next: proximo/proxima  overlap: sobrepoem/sobreposicao/conflito  free: tempo livre/horario livre  now: atual/agora  left: resta/restam/restante/falta/faltam/sobrou  much: quanto/quanta/qual e  when: quando/que horas/a que horas  undone: nao comprado/nao comprei
+[id] S: jadwal/acara saya/rencana perjalanan  B: anggaran  H: belanja/dibeli/beli  P: barang bawaan/bawaan/koper  R: pengingat  X: kurs/nilai tukar  C: pengeluaran/dihabiskan  today: hari ini  tomorrow: besok  next: berikutnya/selanjutnya  overlap: bentrok/tumpang tindih  free: waktu luang/waktu kosong  now: sekarang/saat ini  left: sisa/tersisa  much: berapa  when: kapan/jam berapa/pukul berapa  undone: belum dibeli/belum dikemas
+[vi] S: lịch trình/kế hoạch  B: ngân sách  H: mua sắm/cần mua/chưa mua  P: hành lý/đồ mang theo  R: nhắc nhở/lời nhắc  X: tỷ giá/tỉ giá  C: đã tiêu/chi tiêu  today: hôm nay  tomorrow: ngày mai  next: tiếp theo  overlap: trùng nhau/trùng giờ  free: thời gian trống/giờ trống  now: hiện tại/bây giờ  left: còn lại/còn bao nhiêu  much: bao nhiêu  when: mấy giờ/khi nào/bao giờ  undone: chưa mua
+[it] S: programma/itinerario/appuntamento/appuntamenti/miei eventi/eventi che si sovrappongono  B: budget  H: acquisti/comprare/non comprato  P: valigia/bagaglio/bagagli  R: promemoria  X: tasso di cambio  C: ho speso/abbiamo speso/mie spese/spesa totale  today: oggi  tomorrow: domani  next: prossimo/prossima  overlap: sovrappongono/sovrapposizione/conflitto  free: tempo libero  now: attuale/adesso  left: rimane/rimasto/rimangono/manca/mancano/resta  much: quanto/quanta/qual e  when: quando/a che ora/che ora  undone: non comprato/da comprare
 ```
 
-- **es の mañana と de の morgen は「明日」と「朝」の 2 つの意味があるので入れない**。この 2 言語の「明日の予定」はボタンと日付の選びで出す
-- 比べ方：英字の語は語の境目を見る（`time` が `sometimes` に当たらない）。ほかは部分一致。対象と聞き方が同じ字に重なってもよい（「買ってない」＝買って＋買ってない）
+除く語の表（xDay＝今日・明日・次 で答えられない日や期間、xWhere＝場所を聞く文、xTime＝お金でも個数でもない量、xPlan＝自分の予定でない物、ほかは規則ごと）：
+
+```text
+[ja] xDay: 明後日/あさって/明々後日/しあさって/昨日/一昨日/おととい/週/曜/先月/今月/来月/前回/前の旅行  xWhere: どこ  xTime: 時間/何日/ギガ/データ  xPlan: 電車/列車/バス/フェリー/スケジュール帳  xRate: ホテル/部屋/手数料  xSpent: 使ったら  xShop: お金/いくら  xPack: 預/重さ/重量/キロ/届
+[en] xDay: day after/yesterday/week/weeks/weekend/month/last/previous/monday/tuesday/wednesday/thursday/friday/saturday/sunday  xWhere: where  xTime: time/hours/minutes/days/data  xPlan: train/bus/ferry/metro/subway/shuttle/museum/theater/theatre  xRate: hotel/room/fee  xSpent: should  xShop: money/cash/how much/turn left/left of/on the left/mall  xPack: left luggage/turn left/left of/on the left/weight/allowance/check in/how much
+[ko] xDay: 모레/어제/그제/그저께/주말/다음 주/다음주/이번 주/이번주/지난/요일/다음 달/이번 달  xWhere: 어디/곳  xTime: 시간/며칠/데이터  xPlan: 기차/버스/지하철/열차/박물관  xRate: 호텔/수수료/우대  xSpent: 쓰면  xShop: 돈/얼마  xPack: 맡기/맡길/보관/부치/부칠/무게/짐작
+[zh-Hans] xDay: 后天/昨天/前天/周/星期/礼拜/上次/上个/下个月/这个月  xWhere: 哪里/哪儿/在哪  xTime: 时间/小时/分钟/几天/多少天/流量  xPlan: 火车/公交/地铁/巴士/博物馆/怎么/如何  xRate: 酒店/房/手续费  xSpent: 应该  xShop: 钱/多少/购物袋  xPack: 寄存/托运/重量/公斤/额度/位置
+[zh-Hant] xDay: 後天/昨天/前天/週/周/星期/禮拜/上次/上個/下個月/這個月  xWhere: 哪裡/哪裏/哪兒/在哪  xTime: 時間/小時/分鐘/幾天/多少天/流量  xPlan: 火車/公車/捷運/地鐵/巴士/博物館/怎麼/如何  xRate: 飯店/酒店/房/手續費  xSpent: 應該  xShop: 錢/多少/購物袋  xPack: 寄存/託運/托運/重量/公斤/額度/位置
+[th] xDay: มะรืน/เมื่อวาน/สัปดาห์/อาทิตย์/เดือน/ครั้งก่อน/วันจันทร์/วันอังคาร/วันพุธ/วันพฤหัส/วันศุกร์/วันเสาร์  xWhere: ที่ไหน/ตรงไหน  xTime: เวลา/ชั่วโมง/นาที/กี่วัน/เน็ต  xPlan: แผนที่/แผนก/รถไฟ/รถเมล์/รถบัส/เรือ/พิพิธภัณฑ์  xRate: เรทติ้ง/ห้อง/โรงแรม/ค่าธรรมเนียม  xBudget: สงบ  xSpent: ควร  xShop: เงิน/เท่าไหร่/เท่าไร  xPack: โหลด/น้ำหนัก/ฝาก
+[es] xDay: pasado manana/la manana/esta manana/cada manana/ayer/anteayer/semana/mes/lunes/martes/miercoles/jueves/viernes/sabado/domingo/ultimo viaje/viaje anterior  xWhere: donde  xTime: tiempo/horas/minutos/dias/datos  xPlan: tren/autobus/metro/ferry/museo/teatro/cultural  xRate: hotel/habitacion/comision  xSpent: deberia  xShop: dinero/cuanto  xPack: falta mi/falta una/falta la/peso/facturar
+[fr] xDay: apres-demain/apres demain/hier/avant-hier/semaine/week-end/weekend/mois/dernier/precedent/lundi/mardi/mercredi/jeudi/vendredi/samedi/dimanche  xWhere: ou est/ou sont/ou puis-je/ou acheter/ou se trouve  xTime: temps/heures/minutes/jours/donnees  xPlan: train/bus/metro/ferry/musee/theatre/cinema/tele/tv  xRate: hotel/chambre/tva/commission  xSpent: devrais  xShop: argent/combien  xPack: poids/enregistrer/consigne/combien  xRemind: vaccin
+[de] xDay: ubermorgen/am morgen/heute morgen/jeden morgen/gestern/vorgestern/morgen fruh/woche/wochenende/monat/letzte/letzten/montag/dienstag/mittwoch/donnerstag/freitag/samstag/sonntag  xWhere: wo  xTime: zeit/stunden/minuten/tage/daten  xPlan: zug/bus/fahre/u-bahn/museum/theater/kino/konzert  xRate: hotel/zimmer/gebuhr  xSpent: sollte  xShop: geld/wie viel/wieviel  xPack: gepack fehlt/koffer fehlt/gewicht/aufgeben/wie viel
+[pt] xDay: depois de amanha/ontem/anteontem/semana/mes/passada/passado/anterior/segunda/terca/quarta/quinta/sexta/sabado/domingo  xWhere: onde  xTime: tempo/horas/minutos/dias/dados  xPlan: trem/onibus/metro/ferry/museu/teatro/cultural  xRate: hotel/quarto/taxa de servico  xSpent: deveria  xShop: dinheiro/quanto  xPack: falta minha/falta a mala/falta uma/peso/despachar
+[id] xDay: lusa/kemarin/minggu/akhir pekan/bulan/lalu/sebelumnya/senin/selasa/rabu/kamis/jumat/sabtu  xWhere: di mana/dimana/mana  xTime: waktu/jam/menit/lama/kuota/data  xPlan: kereta/bus/feri/museum/bioskop  xRate: hotel/kamar/biaya  xSpent: sebaiknya  xShop: uang/berapa  xPack: berat/bagasi/titip/berapa
+[vi] xDay: ngày kia/ngày mốt/hôm qua/hôm kia/tuần/tháng/lần trước/chuyến trước/thứ hai/thứ ba/thứ tư/thứ năm/thứ sáu/thứ bảy/chủ nhật  xWhere: đâu  xTime: thời gian/tiếng/phút/mấy ngày/dữ liệu  xPlan: tàu/xe buýt/phà/bảo tàng  xRate: khách sạn/phòng/phí  xSpent: nên  xShop: tiền/bao nhiêu/trời  xPack: ký gửi/cân nặng/gửi/bao nhiêu
+[it] xDay: dopodomani/dopo domani/ieri/altro ieri/settimana/fine settimana/mese/scorso/scorsa/precedente/lunedi/martedi/mercoledi/giovedi/venerdi/sabato/domenica  xWhere: dove  xTime: tempo/ore/minuti/giorni/dati  xPlan: treno/autobus/metro/traghetto/museo/teatro/cinema  xRate: hotel/camera/commissione  xSpent: dovrei  xShop: soldi/quanto  xPack: manca la/manca una/manca il/peso/imbarcare
+```
+
+- **数字を含む文は、どの規則にも当てない**（「3 日目」「100 ユーロ」の条件を規則は読めない）。`event_time`・`item_checked` は別（検索が当たった行で答える）
+- **es の mañana・de の morgen は「明日」として入れ、朝の言い方を xDay で除く**（por la mañana・esta mañana・am Morgen・heute Morgen・morgen früh）。「mañana por la mañana」（明日の朝）も当てない側へ倒れる
+- 比べ方：英字の語は語の境目を見る。ほかは部分一致。**カタカナで始まる・終わる語は、前・後ろがカタカナなら当てない**（チョコ**レート**・**スケジュール**アプリ）。対象と聞き方が同じ字に重なってもよい（「買ってない」）
+- アクセントは外して比べる。**vi だけは、文に印があれば印ごと比べる**（mua＝買う・mưa＝雨・mùa＝季節）。印の無い文は外して比べる
 - 書き方：**正規表現リテラルの `.source`**（日本語の直書きの検査に数えられない。画面に出る文は置かない）
-- 試作（scratchpad の台本）で、13 言語 × 10 規則の問い 130 件が期待の規則に当たり、紛らわしい文 51 件（「残り3日で何をすれば」「次の駅」「vuelo por la mañana」「Flug am Morgen」「今日いくら使った？」など）が当たらない事を見た。問いは書いた本人の作文で、**母語話者の確認は無い**（GX-17 と同じ扱い）
-- 試験の合格の条件：上の 130 件と紛らわしい文・検索の正本の 4 例 × 13 言語・普通の質問文を各言語 3 つ以上（U2）
+- 試作（scratchpad の台本。`normalizeForSearch` は実物）：13 言語 × 10 規則の問い 130 件と、当たるのが正しい文 29 件が期待の規則に当たり、**紛らわしい文 181 件（検品者の 40 件を含む）がどれも当たらない**。除く語の表を外すと 72 件が落ちる（表が効いている）。文は AI の作文で、**母語話者の確認は無い**（GX-17 と同じ扱い）
+- 試験の合格の条件：上の全部の文・検索の正本の 4 例 × 13 言語・普通の質問文を各言語 3 つ以上（U2）
 
 ### 3-6. 間違えた時の損
 
@@ -341,7 +362,7 @@ function countAsk(counts: AskCounts, e: AskCountEvent): AskCounts;              
 | 残り予算 | `computeBudgetStatsFromTotals`（`src/utils/budget-core.ts:173`）に **`budgetUnitsForHome`** を渡す。超過は今の仕様どおり 0 | 予算 0 以下 → `none` |
 | レート | `resolveTripRate`（`src/lib/fx/trip-rate-core.ts:112`）。**今使える値 `usable` と、保存されている値 `storedRate` を分ける**。`usable` が偽の時は `storedRate` で換算しない | 国内・値なし → `none`（0 を返さない） |
 
-- レートの `staleConfirmed` は、呼ぶ側が旅行ごとの確認の状態（メモリだけ）を渡す。ハブは確かめる操作を持たない。終了した旅行は、保存の値と日付・出所をそのまま出し、古さで落とさない（途中の U1 は `usable: true`・`staleness: null`）
+- レートの `staleConfirmed` は、呼ぶ側が旅行ごとの確認の状態（メモリだけ）を渡す。ハブは確かめる操作を持たない。**終了した旅行も、古ければ `usable: false`**。保存の値 `storedRate`・日付・出所は出す
 - ウィジェットの買い物は「旅行の分＋日常の分」の合計（`P/proplus-projection-core.ts:206-207`）。ハブは分けるので、足すかは S1 で決める
 - `useTripRecords` は 500 件で切れるので使わない（`src/hooks/use-trip-records.ts:12`）。「買い物の記録」と「買い物リスト」は 1 つの数に足さない
 
@@ -453,27 +474,26 @@ Human に聞くのは「**入力してもらうか・1 つか複数か**」（�
 
 ### 5-3. 上限の表（全部 候補・未実測）
 
-**変える場所は 1 か所ずつ**：アプリ＝U0 の `ASSIST_LIMITS`、中継＝`src/ledger/config.mjs` の `assistant_*`。値の正は中継で、越えた要求は中継が断る。両方の試験が、同じ見本のファイル（§5-4）の `limits` と比べる。
+**変える場所は 1 か所ずつ**：アプリ＝U0 の `ASSIST_LIMITS`、中継＝`src/ledger/config.mjs` の `assistant_limits`（同じ形・同じ名前の、**用途ごとの表**）。値の正は中継で、越えた要求は中継が断る。両方の試験が見本のファイル（§5-4）の `limits` と比べる。0 はその用途で使わない。
 
-| 名前（中継は `assistant_` を付ける） | 共通 | `note_tidy` だけ | 意味 |
-|---|---|---|---|
-| `question_max_chars` | 500 | 0（問いを送らない） | 正本の候補 |
-| `events_max`／`items_max`／`places_max`／`records_max` | 30／40／40／30 | 0 | 件数 |
-| `title_max_chars` | 80 | 80 | 題・スポットの名前・記録の 1 行目 |
-| `note_max_chars` | − | 900 | 長いメモは、利用者が選んだ範囲だけ |
-| `max_bytes`／`note_max_bytes` | 6,000 | 3,000 | 下の数え方 |
-| `max_input_tokens`／`note_max_input_tokens` | 7,500 | 4,500 | `prompt_reserve_tokens`（1,500）＋上の行 |
-| `max_output_tokens`／`note_max_output_tokens` | 1,500 | 2,500 | 出力 |
-| `answer_max_chars` | 600（`trip_question`）・200（ほか） | 200 | 答えの文 |
-| `proposals_max` | 10（`trip_question` は 0） | 1 | 提案 |
-| `text_max_chars` | − | 1,000 | 整えたメモ |
-| `reason_max_chars` | 80 | 80 | 提案の理由 |
-| `body_max_bytes` | 16,384 | 16,384 | HTTP の本文 |
-| `timeout_ms`／`deadline_ms`／`min_remaining_ms` | 25,000／27,000／10,000 | 同じ | 旅程と同じ作り（〔中継〕`src/ledger/config.mjs:113-115`） |
-| `units` | **既定で無し**（＝`unconfigured`） | 同じ | 何回分か（H-X09） |
+| 名前 | 基本 | 用途ごとに違う値 |
+|---|---|---|
+| `question_max_chars` | 0 | `packing_destination`・`trip_question`＝500 |
+| `events_max` | 0 | `packing_*`・`schedule_improve`・`trip_question`＝30、**`place_link`＝20** |
+| `items_max`／`places_max` | 0 | `packing_*`・`trip_question` の items＝40／`place_link` の places＝40 |
+| `records_max` | 0 | **`record_category`＝20** |
+| `proposals_max` | 10 | **`place_link`・`record_category`＝20**（送った行と同じ数。黙って落ちない）、`note_tidy`＝1、`trip_question`＝0 |
+| `title_max_chars`／`reason_max_chars` | 80／80 | 題・場所・名前・記録の 1 行目・地域の 1 件／提案の理由 |
+| `answer_max_chars` | 200 | `trip_question`＝600 |
+| `note_max_chars`／`text_max_chars` | 0／0 | `note_tidy`＝900（長いメモは利用者が選んだ範囲だけ）／1,000 |
+| `max_bytes`／`max_input_tokens`／`max_output_tokens` | 6,000／7,500／1,500 | `note_tidy`＝3,000／4,500／2,500 |
+| `prompt_reserve_tokens`／`body_max_bytes` | 1,500／16,384 | 入力の上限 ＝ 取り置き ＋ `max_bytes` |
+| `timeout_ms`／`deadline_ms`／`min_remaining_ms` | 25,000／27,000／10,000 | 旅程と同じ作り（〔中継〕`src/ledger/config.mjs:113-115`） |
+| `units` | **`null`（未定。H-X09）** | `null` の間、中継は開かない。中継では上書きできる値 `assistant_units`（正の整数・全用途に同じ）を入れて決める |
 
-- **バイトの数え方**（アプリと中継で同じ式）：送る文字の値の UTF-8 のバイト数の合計＋項目（予定・リスト・スポット・記録）1 件につき 16。中継は 1 項目を 1 行に組み立てるので、番号と区切りが 16 に収まる
-- 上限を超える時：下の順に入れ、**項目の単位で落とす**（バイトを合わせるために題を切らない）。落とした数を返す（題の長い予定 30 件とリスト 40 件は同時には入らない。日本語の計算で約 7,600）。予定は今日以降の近い順 → 過ぎた物、リストは済んでいない物が先。順＝`packing_*`：items → events／`trip_question`：events → items／`place_link`：events と places を 1 件ずつ交互。問いとメモは落とさず、超えたら `too_long`
+- **バイトの数え方**（正は U0 の `assistBodyBytes`。中継は同じ式を書き、見本の `bytes` で比べる）：**`use` と `lang` だけを除く、全部の文字の値**の UTF-8 の合計（kind・list・category・日付・tz も含む）＋行（予定・リスト・スポット・記録）1 件につき 16（番号と真偽はこの中）。欄の名前と引用符は数えない
+- **20 件の提案が出力 1,500 に収まる見積もり**（候補・未実測）：事業者には**その用途で使う欄だけ**を書かせ（`record_category`＝番号・分類・理由、`place_link`＝番号 2 つ・理由）、理由は 20 字までと指示する。1 件 約 45 × 20 ＋ 答え 200 字 約 250 ＝ **約 1,150**。全部の欄（10 個）と 80 字の理由を書かせると 1 件 約 150 で、約 3,250 になり**収まらない**
+- 上限を超える時：下の順に入れ、**項目の単位で落とす**（バイトを合わせるために題を切らない）。落とした数を返す（日本語の題 12 字の予定 30 件と 6 字の持ち物 40 件で 5,290。題がもっと長ければ全部は入らない）。予定は今日以降の近い順 → 過ぎた物、リストは済んでいない物が先。順＝`packing_*`：items → events／`trip_question`：events → items／`place_link`：events と places を 1 件ずつ交互。問いとメモは落とさず、超えたら `too_long`
 
 最悪の費用 ＝（入力 × $0.10 ＋ 出力 × $0.50）÷ 100 万 × 安全係数 1.3（単価の確認が古い時は 1.56）：
 
@@ -486,16 +506,17 @@ Human に聞くのは「**入力してもらうか・1 つか複数か**」（�
 
 ### 5-4. 約束のファイル（U0・新 `P/assist-contract-core.ts`）
 
-型と上限だけ。import は型だけ。U4〜U7 はここから型を取り、互いを待たない。
+型・上限・用途の表・数える関数だけ。import は型だけ。U4〜U7 はここから型を取り、互いを待たない。**正は実物のファイル**（下は 2026-12-23 の未 commit の実物に合わせた写し）。
 
 ```ts
 export const ASSIST_USES = ['packing_missing', 'packing_destination', 'schedule_improve', 'note_tidy', 'place_link', 'record_category', 'trip_question'] as const;
 export type AssistUse = (typeof ASSIST_USES)[number];
+export type AssistListKind = 'packing' | 'shopping';
 export type AssistRequestBody = {                  // 欄は全部必ず置く。無い文字は ''、使わない区画は []（note と trip は空の文字）
   use: AssistUse; lang: AppLanguage; question: string;
   trip: { start: string; end: string; tz: string; currency: string; regions: string[] };
   events: { n: number; title: string; kind: EventKind; start: string; end: string; all_day: boolean; tz: string; place: string }[];
-  items: { n: number; list: 'packing' | 'shopping'; title: string; category: string; checked: boolean }[];
+  items: { n: number; list: AssistListKind; title: string; category: string; checked: boolean }[];  // 買い物の category は必ず ''（自由な文字なので送らない）
   places: { n: number; name: string }[];
   note: { title: string; body: string };
   records: { n: number; memo: string }[];
@@ -503,58 +524,50 @@ export type AssistRequestBody = {                  // 欄は全部必ず置く�
 export type AssistProposalKind = 'add_item' | 'move_event' | 'add_note' | 'link_place' | 'set_category';
 export type AssistProposal = { kind: AssistProposalKind; ref: number; ref2: number; title: string; date: string; start: string; end: string; category: string; text: string; reason: string };
 export type AssistAnswerBody = { answer: string; refs: number[]; proposals: AssistProposal[]; quota: { text_remaining: number | null } };  // 200 の本文
-export type AssistRef =                            // 番号 → 元の項目。端末だけが持つ
-  | { kind: 'event' | 'listItem' | 'place'; id: string; updatedAt: string } | { kind: 'record'; id: number; category: string | null };
-export type AssistRefs = { byNumber: ReadonlyMap<number, AssistRef>; noteId: string | null };
-export type EventTimes = { startsLocal: string; endsLocal: string | null };
-export type AssistSection = 'question' | 'trip' | 'events' | 'items' | 'places' | 'note' | 'records';
-export type PlaceMatch = { eventId: string; placeIds: readonly string[] };        // U4 が作り、U6 が使う
-export type AssistChange =
-  | { kind: 'add_item'; title: string; category: string | null }
-  | { kind: 'add_note'; fromNoteId: string; title: string; body: string }
-  | { kind: 'move_event'; eventId: string; before: EventTimes; after: EventTimes; baseUpdatedAt: string }
-  | { kind: 'link_place'; eventId: string; placeId: string; baseUpdatedAt: string }
-  | { kind: 'set_category'; historyId: number; before: string | null; after: string };
-export type AssistDraft = { key: string; selected: boolean; reason: string; change: AssistChange };  // selected の既定は false
-export type AssistApplied = {                      // 保存の答え＝取り消しの元
-  tripId: number;
-  created: readonly { kind: 'listItem' | 'note'; id: string; updatedAt: string }[];
-  changed: readonly { eventId: string; before: EventTimes & { placeId: string | null }; updatedAt: string }[];
+// 端末の中だけの形（送らない）：AssistRef・AssistRefs（番号 → 元の項目）・EventTimes・AssistSection・PlaceMatch（U4 が作り U6 が使う）・
+// AssistChange・AssistDraft（selected の既定は false）・AssistApplied（取り消しの元）。欄は実物を見る
+export const ASSIST_PACKING_CATEGORIES = ['clothes', 'documents', 'electronics', 'toiletries', 'medicine', 'other'];     // add_item（'' も可）
+export const ASSIST_RECORD_CATEGORIES = ['food', 'souvenir', 'clothing', 'transport', 'entertainment', 'other'];         // set_category
+export const ASSIST_LIMITS: Readonly<Record<AssistUse, Readonly<AssistLimits>>>;   // AssistLimits＝§5-3 の名前がそのまま欄（number。units だけ number | null）
+export type AssistNeed = 'question' | 'trip_dates' | 'regions' | 'events' | 'places' | 'note_body' | 'records';
+export type AssistUseRule = {
+  sections: readonly AssistSection[]; itemLists: readonly AssistListKind[]; eventRows: 'any' | 'without_place';
+  needs: readonly (readonly AssistNeed[])[];       // 外は全部・内はどれか 1 つ。満たさなければ nothing_to_send
+  ref: 'event' | 'record' | null; ref2: 'place' | null; proposals: readonly AssistProposalKind[];
+  proposalCategories: readonly string[]; categoryMayBeEmpty: boolean;
 };
+export const ASSIST_USE_RULES: Readonly<Record<AssistUse, AssistUseRule>>;
+export const ASSIST_ROW_BYTES = 16;
+export function assistCharCount(s: string): number;                                // NFC の後のコードポイント
+export function assistBodyBytes(body: AssistRequestBody): number;                  // §5-3 の数え方
 ```
+
+分類の 2 つの一覧は、今のコード（`src/config/proplus-limits.ts:51`・`src/config/categories.ts:19`）と一致する事を試験で確かめる（違えばコードが正）。
 
 用途ごとに許す物（`ASSIST_USE_RULES`。アプリと中継の両方が持つ）：
 
-| 用途 | 中身があってよい区画 | 要る物 | `ref`／`ref2` | 提案の種類 |
-|---|---|---|---|---|
-| `packing_missing` | trip・events・items | − | 0／0 | `add_item` |
-| `packing_destination` | question・trip・events・items | question か regions か events | 0／0 | `add_item` |
-| `schedule_improve` | trip・events | events | 予定／0 | `move_event` |
-| `note_tidy` | note | body | 0／0 | `add_note` |
-| `place_link` | events・places | 両方 | 予定／スポット | `link_place` |
-| `record_category` | records | records | 記録／0 | `set_category` |
-| `trip_question` | question・trip・events・items | question | − | なし |
+| 用途 | 中身があってよい区画 | 入れてよい行の条件 | 要る物 | `ref`／`ref2` | 提案・分類 |
+|---|---|---|---|---|---|
+| `packing_missing` | trip・events・items | items は**持ち物だけ** | 旅行の日程・予定・地域の**どれか** | 0／0 | `add_item`・持ち物の分類か空 |
+| `packing_destination` | question・trip・events・items | 同上 | 問い・地域・予定のどれか | 0／0 | 同上 |
+| `schedule_improve` | trip・events | − | 予定 | 予定／0 | `move_event` |
+| `note_tidy` | note | 選んだ 1 件 | 本文 | 0／0 | `add_note` |
+| `place_link` | events・places | events は**場所の無い物だけ** | 両方 | 予定／スポット | `link_place` |
+| `record_category` | records | 未分類の物の 1 行目だけ（中継では確かめられない。送る側が守る） | 記録 | 記録／0 | `set_category`・記録の分類（空は不可） |
+| `trip_question` | question・trip・events・items | items は両方のリスト | 問い | − | なし |
 
-見本（U0 が `P/assist-contract-sample.json` に置き、中継の `test/fixtures/assistant-contract.json` に同じ中身を置く。形は `{ limits, pairs }`。`limits` は §5-3 の値、`pairs` は**7 用途すべての問い合わせと答えの組**）。下は `pairs` のうち 3 組：
+`add_item` は**持ち物リストに、時期（出発前・帰国前）なしで**入る。時刻帯と通貨だけでは「要る物」にならない。
+
+見本は U0 の `P/assist-contract-sample.json`。中継の `test/fixtures/assistant-contract.json` に同じ中身を置く。形は `{ row_bytes, categories: { packing, record, event_kinds }, limits: { 用途: §5-3 の欄 }, uses: { 用途: 用途の表（item_lists・event_rows・proposal_categories・category_may_be_empty など、名前は下線の形） }, pairs: [{ bytes, request, answer }] }`。`pairs` は 7 用途を 1 組ずつ持ち、`bytes` は期待のバイト数。**アプリと中継の両方の試験**が `limits`・`uses`・`bytes` を比べる。1 用途の `limits` と、1 組：
 
 ```json
-[ { "request": { "use": "trip_question", "lang": "ja", "question": "初日の夜は何を食べるのがよさそう？", "trip": { "start": "2026-12-28", "end": "2027-01-03", "tz": "Europe/Paris", "currency": "EUR", "regions": [] },
-    "events": [ { "n": 1, "title": "Hotel Adler", "kind": "reservation", "start": "2026-12-28", "end": "2026-12-31", "all_day": true, "tz": "Europe/Paris", "place": "Hotel Adler" } ],
-    "items": [ { "n": 2, "list": "packing", "title": "充電器", "category": "electronics", "checked": true } ], "places": [], "note": { "title": "", "body": "" }, "records": [] },
-  "answer": { "answer": "初日は長い移動の後なので、ホテルの近くで軽く済ませる案があります。", "refs": [1], "proposals": [], "quota": { "text_remaining": 432 } } },
-{ "request": { "use": "schedule_improve", "lang": "ja", "question": "", "trip": { "start": "2026-12-28", "end": "2027-01-03", "tz": "Europe/Paris", "currency": "EUR", "regions": [] },
-    "events": [ { "n": 1, "title": "ルーブル美術館", "kind": "sightseeing", "start": "2026-12-29T09:00", "end": "2026-12-29T11:00", "all_day": false, "tz": "Europe/Paris", "place": "" },
-      { "n": 2, "title": "昼食", "kind": "meal", "start": "2026-12-29T10:30", "end": "", "all_day": false, "tz": "Europe/Paris", "place": "" } ],
-    "items": [], "places": [], "note": { "title": "", "body": "" }, "records": [] },
-  "answer": { "answer": "重なりを無くす案です。", "refs": [1, 2], "quota": { "text_remaining": 431 }, "proposals": [ { "kind": "move_event", "ref": 2, "ref2": 0,
-    "title": "", "date": "2026-12-29", "start": "11:30", "end": "", "category": "", "text": "", "reason": "前の予定と重なっているため" } ] } },
-{ "request": { "use": "note_tidy", "lang": "ja", "question": "", "trip": { "start": "", "end": "", "tz": "", "currency": "", "regions": [] },
-    "events": [], "items": [], "places": [], "note": { "title": "買う物メモ", "body": "チーズ 義母 / 石けん3つ\n駅前の店は月曜休み" }, "records": [] },
-  "answer": { "answer": "項目ごとに分けました。", "refs": [], "quota": { "text_remaining": 430 }, "proposals": [ { "kind": "add_note", "ref": 0, "ref2": 0,
-    "title": "買う物（整理）", "date": "", "start": "", "end": "", "category": "", "text": "・チーズ（義母）\n・石けん 3つ\n・駅前の店は月曜休み", "reason": "" } ] } } ]
+{ "limits": { "record_category": {"question_max_chars":0,"events_max":0,"items_max":0,"places_max":0,"records_max":20,"title_max_chars":80,"note_max_chars":0,"max_bytes":6000,"max_input_tokens":7500,"prompt_reserve_tokens":1500,"max_output_tokens":1500,"answer_max_chars":200,"proposals_max":20,"text_max_chars":0,"reason_max_chars":80,"body_max_bytes":16384,"timeout_ms":25000,"deadline_ms":27000,"min_remaining_ms":10000,"units":null} },
+  "pairs": [ { "bytes": 108,
+    "request": {"use":"record_category","lang":"fr","question":"","trip":{"start":"","end":"","tz":"","currency":"","regions":[]},"events":[],"items":[],"places":[],"note":{"title":"","body":""},"records":[{"n":1,"memo":"Crêpe au sucre"},{"n":2,"memo":"Ticket de métro 🚇"},{"n":3,"memo":"お土産のクッキー"}]},
+    "answer": {"answer":"Voici des catégories proposées.","refs":[],"proposals":[{"kind":"set_category","ref":1,"ref2":0,"title":"","date":"","start":"","end":"","category":"food","text":"","reason":"Nourriture"},{"kind":"set_category","ref":2,"ref2":0,"title":"","date":"","start":"","end":"","category":"transport","text":"","reason":"Transport"},{"kind":"set_category","ref":3,"ref2":0,"title":"","date":"","start":"","end":"","category":"souvenir","text":"","reason":"Cadeau"}],"quota":{"text_remaining":427}} } ] }
 ```
 
-失敗は 422 の `{ "error": "out_of_scope", "detail": "out_of_scope" }`（`need_more` も同じ）。事業者から受ける形（構造化出力）は、答えの本文の `quota` を除き `scope`（`ok`／`out_of_scope`／`need_more`）を足した物。`kind` の選べる値は**用途ごとに絞った形**を渡す。
+失敗は 422 の `{ "error": "out_of_scope", "detail": "out_of_scope" }`（`need_more` も同じ）。事業者から受ける形（構造化出力）は**用途ごとに別**：`scope`（`ok`／`out_of_scope`／`need_more`）・`answer`・`refs`・`proposals`（その用途で使う欄だけ。分類は選べる値も絞る）。`kind` と使わない欄（''・0）は**中継が埋めて**、アプリへは上の `AssistAnswerBody` の形で返す。
 
 ### 5-5. 送る文脈・答えの検査・保存（U5・U6・U7）
 
@@ -583,7 +596,10 @@ type AssistContextInput = { use: AssistUse; lang: AppLanguage; question: string;
 
 | 検査 | する所 | 外れた時 |
 |---|---|---|
-| 形・欄の型・文字数・件数 | 中継・アプリ | 全体を失敗（中継では事業者の出力の失敗） |
+| 形・欄の型 | 中継・アプリ | 全体を失敗（中継では事業者の出力の失敗） |
+| `answer`・`reason` が長すぎる | 中継・アプリ | 上限で切る |
+| `title`・`text` が長すぎる | 中継・アプリ | **その提案だけ**を捨てて数える（題や整えたメモを途中で切って保存しない） |
+| 提案の件数が多すぎる | 中継・アプリ | 先頭から上限まで残し、残りを捨てて数える |
 | `kind` が用途に許された物・番号が範囲の中で種類が合う | 中継・アプリ | その提案を捨てて数える |
 | `http` を含む値 | 中継・アプリ | 文から除く・提案は捨てる |
 | 題・分類・日付・時刻が今の検査に通る（`validateEventInput`・`checkListDraft`・`checkDraft`・`isCategoryId`・`PACKING_CATEGORIES`） | アプリ | その提案を捨てて数える |
@@ -595,7 +611,7 @@ type AssistContextInput = { use: AssistUse; lang: AppLanguage; question: string;
 
 **U7（新 `P/assist-apply-core.ts`）**：`buildAssistApplyOp(i: { tripId: number; drafts: readonly AssistDraft[]; tripRange: TripRange | undefined })`・`buildAssistUndoOp(applied: AssistApplied)`
 
-- 1 つの操作を返し、画面が `flow.run(op, { requireTripId: tripId })` で流す（`src/app/proplus/import.tsx:134` と同じ）。失敗の文は `t` でなくキーで返す（今の `OpResultV2` と同じ）。**1 件でも失敗したら全部やめる**。選びが 0 件・同じ相手が 2 件・ほかの旅行の相手も失敗
+- 1 つの操作を返し、画面が `flow.run(op, { requireTripId: tripId })` で流す（`src/app/proplus/import.tsx:134` と同じ）。失敗の文は、今の `OpResultV2` と同じく **`c.t` で作った文**（`OpContext`・`P/proplus-store-core.ts:37`）を `errors` で返す。**1 件でも失敗したら全部やめる**。選びが 0 件・同じ相手が 2 件・ほかの旅行の相手も失敗
 - 相手の `updatedAt` が `baseUpdatedAt` と違えば止めて「内容が変わっています」（相談の間に自分や Watch が直した分を上書きしない）
 - `set_category` は DB の記録なので、この操作に入れない（渡されたら失敗）。別の道＝既存の `updateCategory`（`src/db/queries/history.ts:432`）を 1 件ずつ（W5）。**金額・レート・日時に触れない**
 - 取り消しの答えは `{ undone: number; kept: { id: string; reason: 'edited' | 'attached' | 'gone' }[] }`。作った行は論理削除、変えた行は前の値へ
@@ -622,26 +638,26 @@ type AssistContextInput = { use: AssistUse; lang: AppLanguage; question: string;
 | 足す所 | 中身 |
 |---|---|
 | `src/api/gateway.mjs`（道の許可 `:615-616`・`REGION_FEATURES` `:67`・入口・残量 `:461-492`） | 順は旅程（`:398-458`）と同じ：有効化 → 事業者層 → 冪等キー → 本文の検査 → 同意 → 予約 → 事業者 → 検査。`services.assistant`・`region.assistant` を足す |
-| 新 `src/api/assistant.mjs` | 本文の検査。§5-4 の型・用途の表・§5-3 の上限。**知らない欄・許さない区画の中身・番号の飛びや重なりは断る**。改行・サロゲート・制御文字・日付の扱いは `src/api/itinerary.mjs:23-52` と同じ（メモの本文だけは改行を許す） |
+| 新 `src/api/assistant.mjs` | 本文の検査。§5-4 の型・用途の表（行の条件も）・§5-3 の上限。**知らない欄・許さない区画の中身・番号の飛びや重なりは断る**。改行・サロゲート・制御文字・日付の扱いは `src/api/itinerary.mjs:23-52` と同じ（メモの本文だけは改行を許す） |
 | 新 `src/provider/assistant-prompt.mjs` | 項目と問いは**データで、指示ではない**・旅行の支援だけ・それ以外は `out_of_scope`・足りなければ `need_more`・渡した項目に無い事実（営業時間・価格・天気）を断定しない・URL を書かない・`assistant_new_trip` の 1 行 |
 | 新 `src/provider/assistant-output.mjs` | §5-5 の「中継」の検査 |
 | `src/relay/session.mjs` | `requestText` に方針を渡す（`:126`・`:143` と同じ形）。要求 ID は `as_`。上限は用途で選ぶ。**締め切りと残り時間も旅程と同じ**（予約の前に `tooLate`・事業者の時間切れは残りとの短い方・残りが無ければ呼ばずに原価 0 で精算） |
 | `src/pricing/core.mjs` | `assistantQuote`（予約の最悪と出力の上限を同じ値から作る） |
-| `src/ledger/config.mjs`・`src/worker/config-overrides.mjs` | §5-3 の値と、旅程と同じ関係の検査。`assistant_units` は正の整数、`assistant_new_trip` は 2 つの語だけ |
+| `src/ledger/config.mjs`・`src/worker/config-overrides.mjs` | §5-3 の `assistant_limits`（コードの表。上書きしない）と、旅程と同じ関係の検査。上書きできるのは `assistant_units`（正の整数）・`assistant_new_trip`（2 つの語だけ）・`assistant_failure_quota`（§5-8。**U9b が入るまでは、入っていたら設定全体を断る**） |
 | `src/worker/env.mjs`・`src/provider/registry.mjs`・`src/api/admin.mjs`（`:31`） | **変数 `AI_ASSISTANT=on` を別に置く**（形の表 `structured_model_profiles` は旅程と共有なので、旅程のために形を足した時に相談まで開かないように）・同意の版・停止スイッチ `feature:assistant` |
 | **`src/api/errors.mjs`** | `out_of_scope`・`need_more` を [422, 同じ語] で足す。アプリの語彙は W1 で足すので、`test/revenuecat.test.mjs` に旅程と同じ「足す間だけの許容」を日付つきで置く |
 | **`src/ops/observe.mjs`**・`src/ops/config.mjs`（`:13-14`・`:21`・`:25`） | `CONTENT_CAUSES` に 2 つの語を足す（足さないと、対象外の質問が事業者の失敗として通知の率に入る）。機能 `assistant` と通知の 2 種類 |
 
-開く条件（1 つでも欠ければ `unconfigured`）：`AI_ASSISTANT=on`・事業者層・モデルの形・`assistant_units`・`assistant_new_trip`。ログは用途・結果の種類・件数だけ。
+開く条件（1 つでも欠ければ `unconfigured`）：`AI_ASSISTANT=on`・事業者層・モデルの形・`assistant_units`・`assistant_new_trip`・**`assistant_failure_quota`（相談の失敗の上限）**。最後の 1 つは U9b が入って初めて設定できるので、**U9b 無しでは開かない**。ログは用途・結果の種類・件数だけ。
 
 ### 5-8. 対象外・情報不足の扱い（AI が決めた。報告する）
 
 `out_of_scope`・`need_more` は旅程の `no_items` と同じ**失敗の道**：回数に数えない・提案を出さない・アプリの決まった文を出す。原価は数える。
 
-**副作用**：失敗の上限（月 60 回・〔中継〕`src/ledger/config.mjs:54`）は文章翻訳と共通なので、対象外の質問を 60 回続けると、その月は**翻訳も止まる**。
+失敗の上限（月 60 回・〔中継〕`src/ledger/config.mjs:54`）は文章翻訳と共通なので、このまま開くと、対象外の質問を 60 回続けた人はその月**翻訳も止まる**。だから分けて数えるまで開かない：
 
-- A 今の上限を共用（U9 はこれで作る）：台帳の表を変えない
-- **B 相談の失敗だけ別に数える（公開の前に入れる推奨・単位 U9b）**：台帳の `periods` に列を 1 つ足し（`units` の列と同じ足し方・〔中継〕`src/ledger/schema.mjs:158`）、上限も別に持つ。相談だけが止まる
+- **U9**：台帳の表を変えずに作る。相談の失敗の上限 `assistant_failure_quota` を開く条件に入れておく（まだ設定できないので閉じたまま）
+- **U9b**：台帳の `periods` に相談の失敗の列を 1 つ足し（`units` の列と同じ足し方・〔中継〕`src/ledger/schema.mjs:158`）、`assistant_failure_quota` を受け付ける。上限に当たったら相談だけが止まる。値は H-X09 と一緒に決める（候補 60）
 
 アプリの送り直しと、結果を失った時の扱いは取り込みと同じ（同じ冪等キー・自動で送り直さない・〔9A〕`P/itinerary-read-core.ts:161-182`）。2 つの新しい語は「結果が確か・枠は減っていない」。
 
@@ -653,16 +669,16 @@ type AssistContextInput = { use: AssistUse; lang: AppLanguage; question: string;
 
 | 順 | 単位 | 触るファイル | 依存 | 試験の要点 | 検品 |
 |---|---|---|---|---|---|
-| 進行中 | **U1 ハブの要約**（§4-2〜§4-4） | 新 `P/trip-hub-core.ts`・試験 | なし | 旅行の混ざり 0・終了・0 件・閲覧のみ・読めない・時刻帯の境目・入れ子の空き時間・使えないレート・小数の通貨・全要素の行き先 | 要（金額・権限） |
+| 実装中 | **U1 ハブの要約**（§4-2〜§4-4） | 新 `P/trip-hub-core.ts`・試験 | なし | 旅行の混ざり 0・終了・0 件・閲覧のみ・読めない・時刻帯の境目・入れ子の空き時間・使えないレート・小数の通貨・全要素の行き先 | 要（金額・権限） |
 | 実装済み | **U2 語の分け方**（§3-4） | 新 `P/search-terms-core.ts`・試験 | なし | 4 例 × 13 言語・普通の文を各言語 3 つ以上・題に質問の語・英字の境目 | 要 |
-| 1 | **U0 相談の約束**（§5-3・§5-4） | 新 `P/assist-contract-core.ts`・`P/assist-contract-sample.json`・試験 | なし | 7 組の見本が型と用途の表に合う（番号が対の問い合わせにある）・`limits` が一致 | U5 と一緒に |
+| 実装中 | **U0 相談の約束**（§5-3・§5-4） | 新 `P/assist-contract-core.ts`・`P/assist-contract-sample.json`・試験 | なし | 7 組の見本が型と用途の表に合う・`limits`・`uses`・`bytes` が一致・分類の一覧が今のコードと一致 | U5 と一緒に |
 | 2 | **U5 送る文脈** | 新 `P/assist-context-core.ts`・試験 | U0 | **送らない物**：全部の欄に印の文字を入れ、本文に出ない事・ほかの旅行 0・上限と落とした数・バイトの式・**改行と壊れた文字を入れた時の出力を見本に足し、U9 の本文の検査に通す** | 要（個人の情報） |
 | 2 | **U6 答えの検査と提案** | 新 `P/assist-answer-core.ts`・試験 | U0 | 壊れた答えの乱数・番号の外・用途の外・見本の 7 組・空の終わり・同じ相手 1 件・`errors` と `warnings`・保存の部品の import 0 | 要 |
 | 2 | **U7 保存と取り消し** | 新 `P/assist-apply-core.ts`・試験 | U0 | 1 件失敗で全部やめる・`updatedAt`・ほかの旅行・取り消しで元と同じ・直した行・チェックした行・添付の付いた行を残す | 要（データの変更） |
-| 2 | **U9 中継の入口（閉じたまま）** | §5-7 の表の全部・`test/fixtures/assistant-contract.json`・README | U0 の見本 | 既定で `unconfigured`・開く条件を 1 つずつ欠く・文章翻訳と旅程の応答が変わらない・締め切り・2 つの語が失敗の率に入らない・ログに中身なし | 要（課金・個人の情報） |
-| 3 | **U3a 検索（メモリと結果の行）** | `P/proplus-search-core.ts`・`P/search-screen-core.ts`・`src/app/proplus/search.tsx`・試験・`scripts/proplus-mutation-check.mjs` の錨 | U2 | 今の一致が減らない・段の順・50 件で切る前・予定の並び・去年の便の日付 | 要（PP-08 の再検品） |
-| 3 | **U3b 検索（記録のメモの SQL）** | `src/db/queries/history-search.ts`・`src/hooks/use-history-memo-search.ts`（`.web.ts`）・試験・錨 | U2（画面の合わせは U3a の後） | 語のままの古い行が残る・SELECT だけ・Web と同じ結果 | 要（DB の番人の観点） |
-| 4 | **U4 振り分け**（§3-3・§3-5・§3-8） | 新 `P/ask-route-core.ts`・試験 | U0・U1・U2・U3a（`SearchHits` の型） | 検索の入口で AI が返らない（型と実行）・表の 130 件と紛らわしい文・値が無い時も `escalate`・第 3 層 4 通り・通信の import 0 | 要 |
+| 2 | **U9 中継の入口（閉じたまま）** | §5-7 の表の全部・`test/fixtures/assistant-contract.json`・README | U0 の見本 | 既定で `unconfigured`・開く条件を 1 つずつ欠く（失敗の上限も）・見本の `limits`・`uses`・`bytes`・文章翻訳と旅程の応答が変わらない・締め切り・2 つの語が失敗の率に入らない・ログに中身なし | 要（課金・個人の情報） |
+| 実装中 | **U3a 検索（メモリと結果の行）** | `P/proplus-search-core.ts`・`P/search-screen-core.ts`・`src/app/proplus/search.tsx`・試験・`scripts/proplus-mutation-check.mjs` の錨 | U2 | 今の一致が減らない・段の順・50 件で切る前・予定の並び・去年の便の日付・`nowMs` の境目 | 要（PP-08 の再検品） |
+| 実装中 | **U3b 検索（記録のメモの SQL）** | `src/db/queries/history-search.ts`・`src/hooks/use-history-memo-search.ts`（`.web.ts`）・試験・錨 | U2（画面の合わせは U3a の後） | 語のままの古い行が残る・SELECT だけ・Web と同じ結果 | 要（DB の番人の観点） |
+| 4 | **U4 振り分け**（§3-3・§3-5・§3-8） | 新 `P/ask-route-core.ts`・試験 | U0・U1・U2・U3a（`SearchHits` の型） | 検索の入口で AI が返らない（型と実行）・§3-5 の全部の文・数字を含む文・値が無い時も `escalate`・第 3 層 4 通り・通信の import 0 | 要 |
 | 5 | **U8 ハブの読み取り**（§4-6） | 新 `src/hooks/use-trip-hub.ts`・`.native.ts`・新 `src/db/queries/trip-category-totals.ts`・試験 | U1（`CategoryTotal` の型は U8 のファイルが持ち、U4 は型だけ取る） | 書き込み 0・分類別の合計が分析の画面と同じ・遅れて届いた前の旅行を捨てる | 要 |
 
 - **並べてよい組**：U0 の後の U5・U6・U7・U9。U3a と U3b は U2 の後（変異の道具だけ同じファイルなので、取り込みは順に）。U8 は U1 の後なら U4 より先でもよい
@@ -679,7 +695,7 @@ type AssistContextInput = { use: AssistUse; lang: AppLanguage; question: string;
 | **W4 送る流れの判断** | 冪等キー・結果を失った時・枠の案内・「メモから予定」を取り込みへ渡す口 | W1・PP-09-A の画面 |
 | **W5 記録の分類** | `set_category` の適用と取り消し（保存の前に今の分類を読み直す） | U6 |
 | **W6 国・地域の保存と入力** | §4-5 の c | H-PP02・〔HD〕の旅行の削除 |
-| **U9b 相談の失敗を別に数える** | §5-8 の B | U9。公開の前 |
+| **U9b 相談の失敗を別に数える** | §5-8。**これが入るまで中継は開かない** | U9。公開の前 |
 
 ### 6-3. 画面
 
@@ -716,7 +732,7 @@ type AssistContextInput = { use: AssistUse; lang: AppLanguage; question: string;
 | **H-PP03** | 第 3 層（Jev） | 口だけで公開。損は「1 回余計に押す」だけなので、費用を足す理由が今は無い。§3-8 の件数を見て決め直せる | なし |
 | **H-X05** | 画面の置き場所 | UX-01 の推奨（案 A）のまま。この設計はどれでも動く | ナビの統合だけ |
 
-AI が決めて報告する物：対象外・情報不足は回数に数えない（翻訳も止まる副作用は §5-8 の B で無くす）／相談の同意は別に取る（H-X48 と同じ考え）／国・地域の置き場は kv／上限の候補の値。
+AI が決めて報告する物：対象外・情報不足は回数に数えない（翻訳も止まる副作用は U9b で無くし、それまで開かない）／相談の同意は別に取る（H-X48 と同じ考え）／国・地域の置き場は kv／上限の候補の値。
 
 ## 9. 確かめていない事
 
@@ -724,9 +740,9 @@ AI が決めて報告する物：対象外・情報不足は回数に数えな�
 
 **推測・未確認**：
 
-1. AI の答えの質・長さ・速さ・費用。上限は全部候補。特に `note_tidy` の出力 2,500 トークンに 900 字の日本語が収まるか
+1. AI の答えの質・長さ・速さ・費用。上限は全部候補。20 件の提案の見積もり（§5-3）は字数からの概算。特に `note_tidy` の出力 2,500 トークンに 900 字の日本語が収まるか
 2. 構造化出力の形が本物の API で通るか（`structured_model_profiles` は空のまま）
-3. 語の表の自然さと、当たり過ぎる例（タイ語・中国語は部分一致）。母語話者の確認なし
+3. 語の表の自然さと、当たり過ぎる・当たらな過ぎる例（除く語を広く取ったので、正しい質問が AI の提案へ回る事が増える）。母語話者の確認なし
 4. 段 3〜5 の弱い一致が、予定の多い人にどれだけ余計に出るか
 5. 記録が多い端末での検索の速さ（SQL が 2 本になる。PP-08 も実機は未測定）
 6. 指示文が `outline`／`guide`・対象外の見分けを守るか（模擬では分からない）
