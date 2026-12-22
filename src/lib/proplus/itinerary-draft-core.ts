@@ -462,6 +462,8 @@ export type ItineraryMeta = {
   originLines: readonly number[];
   /** 読み取った時の開始（終日は空）。同じ行の同じ予定を見分ける */
   readStart: string;
+  /** 読み取った時の題（直しても変えない。同じ行の別の予定と組を取り違えない） */
+  readTitle: string;
   /** 利用者が直した */
   edited: boolean;
   /** 題・日付・時刻を直した（直した行は、元の行が同じでも後から「同じ予定」にしない。直した行と同じ元の行の、後の行は同じ予定のまま） */
@@ -598,6 +600,7 @@ export function itineraryDrafts(args: {
           .filter((n) => n !== item.dateLine && n !== date.evidenceLine || range!.from === range!.to)
           .map((n) => origin?.lineNumbers[n - 1] ?? n),
         readStart: time.time,
+        readTitle: title,
         edited: false,
         keyEdited: false,
       },
@@ -613,14 +616,17 @@ export type ItineraryContinuation =
   | { kind: 'none' }
   /** 全部は読めていないが、続きの文を作れない（「全部は読めていません」を出す） */
   | { kind: 'unavailable' }
-  /** `addedLines` は先頭に足した行（`lines` の先頭と同じ物）。`startLine` は元の文の何行目からの続きか */
-  | { kind: 'continue'; lines: string[]; text: string; addedLines: string[]; startLine: number; origin: ItineraryOrigin };
+  /**
+   * `addedLines` は先頭に足した行（`lines` の先頭と同じ物）。`startLine` は元の文の何行目からの続きか。
+   * `skippedLine` は、次の行から始めた時だけ付く、飛ばした予定の行（今の文の行番号。画面はその行の文を見せる）
+   */
+  | { kind: 'continue'; lines: string[]; text: string; addedLines: string[]; startLine: number; skippedLine?: number; origin: ItineraryOrigin };
 
 const HEADING_MAX = 40;
 
 /**
  * 「続きの文」。始まりは、配列で最後に受け取った予定（行番号のある物）の行の頭（同じ行の 2 件目を落とさない。重なりは「同じ予定」で外れる）。
- * 行の頭からでは前へ進めず、その行の時刻の数だけ予定を受け取っている時は、読んだ次の行から。`lastLine` より後ろへは進めない。元の文で必ず前へ進めない時は作らない。
+ * 行の頭からでは前へ進めず、その行の時刻の数だけ予定を受け取っている時は、次の行から。`lastLine` より後ろへは進めない。元の文で必ず前へ進めない時は作らない。
  * 先頭に足すのは、最後に受け取った予定の日付の根拠の行・それより後ろの日付の行・時刻帯の根拠の行。
  */
 export function itineraryContinuation(args: {
@@ -674,7 +680,7 @@ export function itineraryContinuation(args: {
     for (let n = (dated ? dated.to : headings[headings.length - 1] ?? 0) + 1; n < start; n += 1) {
       const line = text.read(n);
       const short = lines[n - 1].trim().length <= HEADING_MAX && /\p{L}/u.test(lines[n - 1]);
-      if (short && line.dates.length === 0 && line.nth.length === 0 && line.times.length === 0
+      if (short && !headings.includes(n) && line.times.length === 0
         && !numbered.some((i) => i.from === n)) doubtful.push(n);
     }
     // 日付で始まるメモを足すと、AI が見出しと取り違えても元の文と照らして分からない
@@ -689,9 +695,14 @@ export function itineraryContinuation(args: {
     return numbers.length >= lines.length ? null : { start, dated, added, numbers, doubt: doubtful.length > 0 || memoHeading };
   };
   // 予定の行の頭から。進めない時は次の行から（その行の時刻より受け取った予定が少ないと、別の予定を黙って落とすので作らない）
-  const times = lineNumbers({ from: final.from, to: read }).reduce((n, i) => n + text.read(i).times.filter((t) => t.strong).length, 0);
-  const allRead = times <= Math.max(1, numbered.filter((i) => i.from >= final.from && i.to <= read).length);
-  const plan = planFrom(Math.min(final.from, read + 1)) ?? (allRead ? planFrom(read + 1) : null);
+  // 飛ばすのは、最後の予定の始まりの行（足した行がそこまである時は、その次の行まで）。調べるのはその行だけ（後ろは送り直す）
+  const skipTo = Math.max(final.from, carried + 1);
+  const times = lineNumbers({ from: final.from, to: skipTo }).reduce((n, i) => n + text.read(i).times.filter((t) => t.strong).length, 0);
+  // 読み終えた行が予定の始まりより前という答えは信じない（間の行を黙って飛ばさない）
+  const allRead = read >= final.from && times <= Math.max(1, numbered.filter((i) => i.from >= final.from && i.from <= skipTo).length);
+  // 次の行は、最後の予定の始まりの行（足した行がそこまである時は、その次）のすぐ後ろ。読んだ行の後ろまで飛ばすと、範囲に入った次の日の見出しが落ちる
+  const same = planFrom(Math.min(final.from, read + 1));
+  const plan = same ?? (allRead ? planFrom(skipTo + 1) : null);
   if (plan === null) return { kind: 'unavailable' };
   const { start, dated, added, numbers } = plan;
   const next = numbers.map((n) => lines[n - 1]);
@@ -703,6 +714,7 @@ export function itineraryContinuation(args: {
     text: next.join('\n'),
     addedLines: added.map((n) => lines[n - 1]),
     startLine: start,
+    ...(same ? {} : { skippedLine: start - 1 }),
     origin: {
       rootTextId: origin?.rootTextId ?? textId,
       lineNumbers: numbers.map((n) => origin?.lineNumbers[n - 1] ?? n),
@@ -757,12 +769,51 @@ function asEvent(draft: ItineraryDraft, tripId: number): TripEvent | null {
 }
 
 /**
- * 後から読んだ下書き `d` が、先の下書き `o` と同じ元の行の同じ予定か。AI が行の範囲を毎回同じに返すとは限らないので、行が重なれば同じとみなす。
- * 終日どうしは重なりだけでは決められないので、始まりの行が同じ時だけ
+ * 元の文の同じ行を読み直した下書き（後から読んだ側）のキー。AI が行の範囲を毎回同じに返すとは限らないので、行が重なり開始が同じなら候補にする
+ * （終日どうしは重なりだけでは決められないので、始まりの行が同じ時だけ）。同じ行・同じ開始に別の予定があり得るので、1 回の読み取りの中では
+ * 先の予定 1 件につき 1 件だけを組にする（題が同じ物が先、次に片方の題がもう片方を含む物。AI は読み直すと語を足し引きする）。
+ * 組から余った下書きを別の予定とみなすのは、候補の先の予定がどれも題で組になった時だけ（題で決まらなければ、余りも同じ予定にして二重に選ばない）
  */
-function sameSource(o: ItineraryMeta, d: ItineraryMeta): boolean {
-  if (o.seq >= d.seq || o.rootTextId !== d.rootTextId || o.readStart !== d.readStart) return false;
-  return d.readStart === '' ? d.originLines.length > 0 && o.originLines[0] === d.originLines[0] : d.originLines.some((n) => o.originLines.includes(n));
+function repeatedKeys(drafts: readonly ItineraryDraft[]): Set<string> {
+  type Source = { title: string; rootTextId: string; readStart: string; head: number | undefined; lines: Set<number> };
+  const known: Source[] = [];
+  const repeated = new Set<string>();
+  const overlaps = (s: Source, d: ItineraryMeta) => s.rootTextId === d.rootTextId && s.readStart === d.readStart
+    && (d.readStart === '' ? d.originLines[0] !== undefined && s.head === d.originLines[0] : d.originLines.some((n) => s.lines.has(n)));
+  for (const seq of [...new Set(drafts.map((d) => d.itinerary.seq))].sort((a, b) => a - b)) {
+    const batch = drafts.filter((d) => d.itinerary.seq === seq);
+    const taken = new Map<Source, ItineraryDraft>();
+    const paired = new Set<ItineraryDraft>();
+    const near = (a: string, b: string) => a === b || (a !== '' && b !== '' && (a.includes(b) || b.includes(a)));
+    for (const fits of [(a: string, b: string) => a === b, near, () => true]) {
+      const fixed = new Set(taken.keys());
+      // 組の数が最も多くなるように、先に取った組は別の相手へ移せる（題で決めた組は動かさない）
+      const take = (d: ItineraryDraft, seen: Set<Source>): boolean => known.some((s) => {
+        if (fixed.has(s) || seen.has(s) || !overlaps(s, d.itinerary) || !fits(s.title, d.itinerary.readTitle)) return false;
+        seen.add(s);
+        const holder = taken.get(s);
+        if (holder && !take(holder, seen)) return false;
+        taken.set(s, d);
+        return true;
+      });
+      for (const d of batch) if (!paired.has(d) && take(d, new Set())) paired.add(d);
+    }
+    for (const [s, d] of taken) {
+      for (const n of d.itinerary.originLines) s.lines.add(n);
+      if (!d.itinerary.keyEdited) repeated.add(d.key);
+    }
+    const added: Source[] = [];
+    for (const d of batch) {
+      if (paired.has(d)) continue;
+      const { readTitle, rootTextId, readStart, originLines } = d.itinerary;
+      // どの下書きがその予定か、題で分からない相手がある
+      const unsure = [...taken].some(([s, holder]) => overlaps(s, d.itinerary) && !near(s.title, holder.itinerary.readTitle));
+      if (!unsure) added.push({ title: readTitle, rootTextId, readStart, head: originLines[0], lines: new Set(originLines) });
+      else if (!d.itinerary.keyEdited) repeated.add(d.key);
+    }
+    known.push(...added);
+  }
+  return repeated;
 }
 
 /**
@@ -771,11 +822,11 @@ function sameSource(o: ItineraryMeta, d: ItineraryMeta): boolean {
  */
 function markDuplicates(drafts: readonly ItineraryDraft[], ctx: ItineraryContext): ItineraryDraft[] {
   const shaped = drafts.map((d) => ({ seq: d.itinerary.seq, key: d.key, event: asEvent(d, ctx.tripId) }));
+  const repeated = repeatedKeys(drafts);
   return drafts.map((d, i) => {
     const own = shaped[i].event;
     const earlier = shaped.filter((o) => o.key !== d.key && o.seq < d.itinerary.seq).flatMap((o) => (o.event ? [o.event] : []));
-    const sameLine = !d.itinerary.keyEdited && drafts.some((o) => sameSource(o.itinerary, d.itinerary));
-    const same = sameLine || (own !== null && findDuplicate([...ctx.events, ...earlier], own) !== null);
+    const same = repeated.has(d.key) || (own !== null && findDuplicate([...ctx.events, ...earlier], own) !== null);
     const marked = d.flags.includes('duplicate');
     if (same === marked) return d;
     return same
