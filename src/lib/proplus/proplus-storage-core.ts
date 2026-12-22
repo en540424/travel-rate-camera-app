@@ -212,10 +212,17 @@ export async function readProPlusStateV2(io: ProPlusIoPort, layout: ProPlusLayou
   }
 }
 
-/** §5-3 の表の順に読む。**書くのは、v1 から移行した時の v2 の保存だけ**（`blocked`・`empty` では何も書かない）。投げない */
+/** §5-3 の表の順に読む。**書くのは、v1 から移行した時の v2 の保存だけ**（`blocked`・`empty` では何も書かない。保存の直前に v2 の本体・`.bak` を見直す）。投げない */
 export async function loadProPlusStateV2(io: ProPlusIoPort, layout: ProPlusLayout): Promise<ProPlusLoadResult> {
   const r = await readProPlusStateV2(io, layout);
   if (r.status !== 'ok' || r.source !== 'v1') return r;
+  // 移行の保存の前に、v2 の本体・`.bak` が無い事をもう一度見る。`exists` が 1 回だけ「無い」と答えると、ここで新しい v2 を `.bak` へ退けて古い版 1 を
+  // 本体に書いてしまう。在る・確かめられないなら、何も書かずに読めない扱いにする（読み直せば本体が読める）
+  try {
+    if ((await io.exists(layout.v2.main)) || (await io.exists(layout.v2.bak))) return blocked('read_error');
+  } catch {
+    return blocked('read_error');
+  }
   let migrationSaved = false;
   try {
     await saveProPlusStateV2(io, layout, r.state);
@@ -332,6 +339,8 @@ export async function settleProPlusSave(
 export type ProPlusDeleteHooks = {
   /** 手順 5：予約済みの通知の取り消し（`planNotifications` の `cancel_all` の結果） */
   cancelNotifications?: (cancel: NotificationCancel[]) => Promise<void>;
+  /** 手順 5：対応表に頼らず、OS の予約を全部取り消し、表示済みの通知も消す（対応表が壊れていると上の取り消しが 0 件になるため。W-16b がつなぐ） */
+  cancelAllNotifications?: () => Promise<void>;
   /** 手順 6：App Group の射影を消して、`projectionWriteMode` に従う射影を書く（`snapshot` は書く中身） */
   replaceProjection?: (snapshot: WidgetSnapshotV1) => Promise<void>;
   /** 手順 6：App Group の `ops/` の中を消す・Watch へ中身の無い context を送り Watch の控えを消させる */
@@ -395,11 +404,20 @@ export function isSafeAttachmentsDir(layout: ProPlusLayout): boolean {
 /** 削除の手順の計画・射影は状態が空（リマインダーも旅行も無い）なので、終了した旅行の集合（H-X25）は空。型が必須としている引数の「空である」ことを、ここで名前にして示す */
 const NO_ENDED_TRIPS: ReadonlySet<number> = new Set<number>();
 
+/** 手順の中で「済んだ」と確かめた所。途中で投げた時に、呼び手（`resetAll`）が残った物を言うために渡す */
+export type ProPlusDeletePart = 'notifications' | 'projection' | 'watch';
+
+/**
+ * `not_attached`：OS の予約の全取り消しの口（`cancelAllNotifications`）が付いていない＝対応表に無い予約が残っていないとは言えない。
+ * 口の時間切れ・例外は、ここでは返さず投げる（印と対応表が残る）
+ */
+export type ProPlusDeleteReport = { osReservations: 'cancelled' | 'not_attached' };
+
 /**
  * 手順 2〜7（印はもう書いてある）。**どの手順も無ければ何もしない**ので、何度流してもよい。途中で投げたら、そこで止まる（印は残る）。
  * 旅行・記録・写真（`documentDirectory/photos/`）・`travelrate.db` には触れない
  */
-export async function runProPlusDeleteSteps(deps: ProPlusDeleteDeps): Promise<void> {
+export async function runProPlusDeleteSteps(deps: ProPlusDeleteDeps, done?: Set<ProPlusDeletePart>): Promise<ProPlusDeleteReport> {
   const { io, kv, layout, hooks } = deps;
   // 2：v1（v1 を先に消す：v2 を先に消して落ちると、次の起動で v1 から移行し直して戻るため）
   for (const p of [layout.v1.tmp, layout.v1.bak, layout.v1.main]) await io.remove(p);
@@ -412,7 +430,11 @@ export async function runProPlusDeleteSteps(deps: ProPlusDeleteDeps): Promise<vo
   // 終了した旅行の集合（H-X25）：`hidden` は旅行の状態を見ずに全部取り消す・状態は空でリマインダーが無いので、型のために空の集合を渡すだけ（振る舞いは変えない）
   const plan = planNotifications({ state: EMPTY_PROPLUS_STATE_V2, access: 'hidden', loadStatus: { status: 'empty' }, now: deps.now(), scheduled, endedTripIds: NO_ENDED_TRIPS });
   if (plan.kind === 'cancel_all' && plan.cancel.length > 0) await hooks?.cancelNotifications?.(plan.cancel);
+  // 対応表を消す前に呼ぶ（失敗した時、次の回が対応表を使える）
+  const cancelAll = hooks?.cancelAllNotifications;
+  if (cancelAll) await cancelAll();
   await kv.remove(PROPLUS_KV_KEYS.notifications);
+  done?.add('notifications');
   // 6：射影（データは無い。`full` なら空で `locked: false`、それ以外は `locked`）・Watch の控え
   const mode = projectionWriteMode(deps.access, { status: 'empty' });
   if (mode === 'locked' || mode === 'empty') {
@@ -421,10 +443,13 @@ export async function runProPlusDeleteSteps(deps: ProPlusDeleteDeps): Promise<vo
     });
     if (r.write) await hooks?.replaceProjection?.(r.snapshot);
   }
+  done?.add('projection');
   await hooks?.clearWatchData?.();
   await kv.remove(PROPLUS_KV_KEYS.watchOps);
+  done?.add('watch');
   // 7：印を消す
   await kv.remove(PROPLUS_KV_KEYS.deletePending);
+  return { osReservations: cancelAll ? 'cancelled' : 'not_attached' };
 }
 
 /**
@@ -519,6 +544,26 @@ export async function resumeProPlusDelete(deps: ProPlusDeleteDeps): Promise<Resu
   } catch {
     return 'failed';
   }
+}
+
+/**
+ * 新しい版のファイルが 1 つでも在るか（`resetAll` 用）。`scanForNewerVersionFile` は 1 つ読めないと `unreadable` で打ち切るので、
+ * 「読めないだけなら進む」呼び手が使うと、後ろにある新しい版を消してしまう。こちらは読めないファイルを飛ばして 6 つ全部を見る
+ */
+export async function anyNewerVersionFile(io: ProPlusIoPort, layout: ProPlusLayout): Promise<boolean> {
+  const reads = [
+    ...[layout.v2.main, layout.v2.tmp, layout.v2.bak].map((p) => () => readV2(io, p)),
+    ...[layout.v1.main, layout.v1.tmp, layout.v1.bak].map((p) => () => readOneV1(io, p)),
+  ];
+  for (const read of reads) {
+    try {
+      const r = await read();
+      if (r.kind === 'bad' && r.reason === 'newer_version') return true;
+    } catch {
+      // 読めないファイルは「新しい版」と数えない
+    }
+  }
+  return false;
 }
 
 /** v1・v2 のどれか（本体・`.tmp`・`.bak`）が残っているか。読めなければ true（残っているとみなす） */

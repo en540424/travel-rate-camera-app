@@ -577,17 +577,49 @@ test('済んだ旅行宛ての行を足す・付け替える操作は断る（�
   assert.equal((await h.engine.apply(addNote('x-again', X))).ok, true);
   assert.deepEqual(await h.engine.purgeTrip(X, async () => HISTORY()), { status: 'done' });
   h.e.resetCount();
-  const denied = { ok: false, errors: [tJa('tripEdit.notFound')] };
+  const denied = { ok: false, errors: [tJa('proplus.error.tripGone')] };
   assert.deepEqual(await h.engine.apply(addNote('x-late', X)), denied);
   assert.deepEqual(await h.engine.apply((s, c) => E.proPlusOps.addPlace(s, { name: 'late', lat: null, lng: null, coordSource: null, memo: '', tripId: X }, c)), denied);
   assert.deepEqual(await h.engine.apply((s) => ({ ok: true, state: { ...s, events: s.events.map((r) => ({ ...r, tripId: X })) }, value: null })), denied);
   const att = await h.engine.addAttachmentFile({ kind: 'pdf', tripId: X, owner: { type: 'trip' }, title: 't', sourceUri: `${DOC}photos/1.jpg`, ext: 'pdf' });
-  assert.deepEqual([att.ok, att.reason, att.errors], [false, 'issues', denied.errors]);
+  // `issues` が在ると画面は `errors` を捨てる（`runImageAdd`）ので、付けない
+  assert.deepEqual([att.ok, att.reason, att.errors, att.issues], [false, 'issues', denied.errors, undefined]);
   assert.equal(h.e.st.muts.length, 0);
   assert.equal((await h.engine.apply(addNote('o-ok'))).ok, true);
   // 別の旅行も済めば覚える
   assert.deepEqual(await h.engine.purgeTrip(3, async () => records([10, 2])), { status: 'done' });
   assert.deepEqual(await h.engine.apply(addNote('o3-late', 3)), denied);
+});
+
+/** 旅行 `tripId` 宛ての行を足そうとして、断られる事を確かめる */
+const refused = async (engine, tripId = X) => assert.deepEqual(await engine.apply(addNote('x-late', tripId)), { ok: false, errors: [tJa('proplus.error.tripGone')] });
+
+test('Pro+ が空で済んだ旅行も覚える', async () => {
+  const h = mkEngine(mkEnv({}));
+  await h.engine.load();
+  assert.equal(h.engine.getState().loadStatus.status, 'empty');
+  assert.deepEqual(await h.engine.purgeTrip(X, async () => HISTORY()), { status: 'done' });
+  await refused(h.engine);
+});
+
+test('残りが在る（left）で終わった旅行も覚える', async () => {
+  const h = await loaded(STARTS['v2+bak+v1']);
+  h.e.st.sticky = [{ op: 'remove', path: L.v1.bak }];
+  assert.equal((await h.engine.purgeTrip(X, async () => HISTORY())).status, 'left');
+  h.e.st.sticky = [];
+  await refused(h.engine);
+});
+
+test('済んだ旅行宛ての行は、6 表のどれに足しても断る', async () => {
+  const rows = { places: place('x-n', X), events: event('x-n', X), notes: note('x-n', X), listItems: item('x-n', X), reminders: reminder('x-n', X), attachments: attach('x-n', X) };
+  const h = await loaded(STARTS['v2']);
+  assert.deepEqual(await h.engine.purgeTrip(X, async () => HISTORY()), { status: 'done' });
+  h.e.resetCount();
+  for (const [table, row] of Object.entries(rows)) {
+    const r = await h.engine.apply((s) => ({ ok: true, state: { ...s, [table]: [...s[table], row] }, value: null }));
+    assert.deepEqual(r, { ok: false, errors: [tJa('proplus.error.tripGone')] }, table);
+  }
+  assert.equal(h.e.st.muts.length, 0);
 });
 
 // ─── 同時 ────────────────────────────────────────────────────────────────────────────

@@ -22,6 +22,11 @@
  *   新しい版の確かめ → **メモリとディスクの一致の確かめ** → 残る記録の読み取り → 通知の取り消し → 保存 → **本体の確かめ** → 控えと版 1 の削除 → 添付のファイルの削除。
  *   済んだ旅行の id はこの起動の間覚え、その旅行宛ての行を足す・付け替える操作を断る（次の起動の分は HD-05 がもう一度流す）。
  *   権利（`access`）は条件にしない（INV-24 の例外：利用者が確認した旅行の削除の一部で、失効した人の旅行も消せる必要がある）
+ * - **PX-08 の印（`design/px07-08-hard-delete-design-2026-12.md` §3-6・§3-7）**：正しい印が在る・読めない間は、`load` は PX-06 の続きより前に
+ *   `blocked(read_error)` にし（印が消えれば読み直せる）、`deleteAll` は断る（I-10）。新しい版・形が違う印では止めない。
+ *   `apply`・`purgeTrip` は毎回は印を読まない（`load` の後は読み込みの状態が断る。PX-07 は呼び手の流れも印を見る）
+ * - **`resetAll`（PX-08 の門だけが呼ぶ）**：権利と読み込みの状態に依らず、`started` の正しい PX-08 の印を自分で読み直してから PX-06 と同じ手順を流す。
+ *   結果は例外の有無でなく、手順の後の読み直し（6 ファイル・添付・PX-06 の印）で決める
  * - **通知・射影・Watch の口は、1 回 10 秒まで**（PX-07 の通知の取り消しは、通して 30 秒まで）（§3-9。超えたらその口の失敗）。engine に渡す所で包むので、PX-06 と起動の時の続きにも効く
  */
 import type { TypedTranslator } from '@/i18n';
@@ -29,14 +34,17 @@ import type { TypedTranslator } from '@/i18n';
 import type { ProPlusAccess } from './proplus-access-core';
 import { checkAttachmentLimits, addAttachment, attachmentRelPath, deleteAttachment, planAttachmentCleanup, type AttachmentInput } from './proplus-attachments-core';
 import { listAttachmentFiles, placeAttachmentFile, removeAttachmentFile, resolveAttachmentAbsPath, attachmentsAvailable } from './attachment-files';
+import {
+  allDataMarkerHoldsProPlus, readAllDataDeleteMarker, type AllDataDeleteMarker, type MarkerRead,
+} from '../hard-delete/marker-core';
 import { planNotifications, type NotificationPlan, type ScheduledMap } from './proplus-notifications-core';
 import { canApplyProPlusOp, canDrainWatchOps } from './proplus-permissions-core';
 import { canDeleteProPlusDataNow } from './proplus-boot-core';
 import { buildWidgetSnapshot, type ProjectionTrip, type WidgetSnapshotResult } from './proplus-projection-core';
 import {
-  anyProPlusDataFileExists, compareProPlusDisk, loadProPlusStateV2, PROPLUS_KV_KEYS, removeProPlusCopiesAfterPurge, resumeProPlusDelete, runProPlusDeleteSteps,
-  saveProPlusStateV2, scanForNewerVersionFile, settleProPlusSave, writeDeleteMarker,
-  type ProPlusDeleteDeps, type ProPlusDeleteHooks, type ProPlusIoPort, type ProPlusKvPort, type ProPlusLayout,
+  anyNewerVersionFile, anyProPlusDataFileExists, compareProPlusDisk, loadProPlusStateV2, PROPLUS_KV_KEYS, readDeleteMarker, removeProPlusCopiesAfterPurge,
+  resumeProPlusDelete, runProPlusDeleteSteps, saveProPlusStateV2, scanForNewerVersionFile, settleProPlusSave, writeDeleteMarker,
+  type ProPlusDeleteDeps, type ProPlusDeleteHooks, type ProPlusDeletePart, type ProPlusIoPort, type ProPlusKvPort, type ProPlusLayout,
 } from './proplus-storage-core';
 import {
   addEvent, addPlace, setRecordPlace, updateEvent, updatePlace, type Clock, type OpContext,
@@ -131,6 +139,34 @@ export type DeleteAllResult =
    */
   | { ok: false; reason: 'not_confirmed' | 'newer_version' | 'not_allowed' | 'marker_failed' | 'failed' };
 
+/** `resetAll` で残り得る物。`marker`：ほかは全部済んで、PX-06 の印だけが残る */
+export type ProPlusResetLeft = ProPlusDeletePart | 'marker';
+
+export type ProPlusDeletePortName = keyof ProPlusDeleteHooks;
+
+export type ResetAllFailure =
+  /** 始めていない（何も書かない・消さない）。`not_marked`：`started` の正しい PX-08 の印が無い。`marker_failed`：PX-06 の印を書けず、無いと確かめた */
+  | 'not_confirmed' | 'not_marked' | 'marker_unreadable' | 'newer_version' | 'marker_failed'
+  /** 何も消していないが、PX-06 の印が残ったかもしれない（次の `load` が続きを流し得る） */
+  | 'marker_unsettled'
+  /** 6 ファイルか添付が残っている・無いと確かめられない */
+  | 'files_left'
+  /** 6 ファイルと添付は無いが、残りを続きが流すと約束できない（PX-06 の印を読めない・無いのに手順が済んでいない） */
+  | 'incomplete';
+
+export type ResetAllResult =
+  /**
+   * 6 ファイル・添付・PX-06 の印が無い。`notAttached`：付いていない口（その相手には何もしていない。続きも流れない）。
+   * `cancelAllNotifications` が入る時は、対応表に無い OS の予約が残っていないとは言えない
+   */
+  | { status: 'done'; notAttached: ProPlusDeletePortName[] }
+  /** `derived_left`：6 ファイルと添付は無く、`left` は済んだと確かめていない物。PX-06 の印が残り、次の `load` が続きを流す */
+  | { status: 'derived_left'; left: ProPlusResetLeft[]; notAttached: ProPlusDeletePortName[]; error?: unknown }
+  | { status: 'failed'; reason: ResetAllFailure; error?: unknown };
+
+const DELETE_PORTS: readonly ProPlusDeletePortName[] = ['cancelNotifications', 'cancelAllNotifications', 'replaceProjection', 'clearWatchData'];
+const DELETE_PARTS: readonly ProPlusDeletePart[] = ['notifications', 'projection', 'watch'];
+
 /**
  * 残る記録の読み取りの結果（HD-02 の `SurvivingRecordsResult` と同じ形。engine は DB を import しないので、形だけを書く）。
  * `records`：**X の記録を除いた全件**（旅行の無い記録・旅行の行が無い記録は `trip_id: null`）
@@ -189,7 +225,7 @@ function withTimeLimit<T>(run: () => Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * 通知・射影・Watch の控えの 3 つの口を時間の上限で包む。**呼ぶ時に** `deps.hooks` を見る（後から付けた口も使い、`this` を保つ）。
+ * 通知・射影・Watch の控えの口を時間の上限で包む。**呼ぶ時に** `deps.hooks` を見る（後から付けた口も使い、`this` を保つ）。
  * 付いていない口は付いていないまま（「無い」と「成功した」を混ぜない）
  */
 function limitHooks(read: () => ProPlusDeleteHooks | undefined, ms: number): ProPlusDeleteHooks {
@@ -197,6 +233,10 @@ function limitHooks(read: () => ProPlusDeleteHooks | undefined, ms: number): Pro
     get cancelNotifications() {
       const h = read();
       return h?.cancelNotifications && ((c: Parameters<NonNullable<ProPlusDeleteHooks['cancelNotifications']>>[0]) => withTimeLimit(() => h.cancelNotifications!(c), ms));
+    },
+    get cancelAllNotifications() {
+      const h = read();
+      return h?.cancelAllNotifications && (() => withTimeLimit(() => h.cancelAllNotifications!(), ms));
     },
     get replaceProjection() {
       const h = read();
@@ -303,6 +343,13 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
 
   const clock = (): Clock => ({ now: () => deps.now().toISOString(), newId: deps.newId });
   const deleteDeps = (): ProPlusDeleteDeps => ({ io, kv, layout, access: state.access, now: deps.now, hooks });
+
+  /** PX-08 の印が Pro+ を止めているか（読むだけ）。時間切れ・例外は「読めない」＝止める */
+  async function allDataHolds(): Promise<boolean> {
+    const read = await withTimeLimit(() => readAllDataDeleteMarker(kv), hookMs)
+      .catch((): MarkerRead<AllDataDeleteMarker> => ({ kind: 'unreadable' }));
+    return allDataMarkerHoldsProPlus(read);
+  }
 
   /** 入口の検査（INV-24）。通らなければ利用者に見せる理由、通れば null */
   function gate(t: TypedTranslator): string | null {
@@ -492,6 +539,45 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
     return { status: 'left', left, error: notified.error ?? (cleanup.status === 'copies_left' ? cleanup.error : undefined) ?? files.error };
   }
 
+  /** PX-08 の門の手順 4（列の 1 つの job） */
+  async function resetAllJob(confirm: { confirmed: true }): Promise<ResetAllResult> {
+    const fail = (reason: ResetAllFailure, error?: unknown): ResetAllResult => ({ status: 'failed', reason, error });
+    if (confirm?.confirmed !== true) return fail('not_confirmed');
+    // 呼び手の言い分でなく、印そのものを確認の証拠にする（I-13）
+    let read: MarkerRead<AllDataDeleteMarker>;
+    try {
+      read = await withTimeLimit(() => readAllDataDeleteMarker(kv), hookMs);
+    } catch (e) {
+      return fail('marker_unreadable', e);
+    }
+    if (read.kind === 'unreadable') return fail('marker_unreadable');
+    if (read.kind !== 'ok' || read.marker.stage !== 'started') return fail('not_marked');
+    if (await anyNewerVersionFile(io, layout)) return fail('newer_version'); // 読めないだけのファイルは進む（全部消すので読めなくてよい）
+    const marker = await writeDeleteMarker(deleteDeps());
+    if (marker === 'not_written') return fail('marker_failed');
+    if (marker === 'unsettled') return fail('marker_unsettled');
+    // ここから消す。メモリに古い状態があると書き戻るので、読み込み前へ戻す（次の `load` が読み直す）
+    set({
+      status: reloading ? 'loading' : 'idle', loadStatus: LOAD_LOADING, blockedReason: null, data: EMPTY_PROPLUS_STATE_V2,
+      deleteIncomplete: false, saveUnknown: false, filesPresent: false, source: null,
+    });
+    const notAttached = DELETE_PORTS.filter((name) => !hooks[name]);
+    const done = new Set<ProPlusDeletePart>();
+    let error: unknown;
+    try {
+      await runProPlusDeleteSteps(deleteDeps(), done);
+    } catch (e) {
+      error = e;
+    }
+    // 投げた・投げないでなく、今の状態を読み直して決める（効いたのに投げる・黙って効かない、の両方があり得る）
+    if (await measureFilesPresent()) return fail('files_left', error);
+    const pending = await readDeleteMarker(kv);
+    if (pending === 'unreadable') return fail('incomplete', error);
+    const left: ProPlusResetLeft[] = DELETE_PARTS.filter((p) => !done.has(p));
+    if (pending === 'none') return left.length === 0 ? { status: 'done', notAttached } : fail('incomplete', error);
+    return { status: 'derived_left', left: left.length === 0 ? ['marker'] : left, notAttached, error };
+  }
+
   return {
     getState: (): ProPlusEngineState => state,
     subscribe(l: () => void): () => void {
@@ -507,7 +593,7 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
     },
 
     /**
-     * 読み込む。順：PX-06 の印があれば続きを流す → v2 の読み込み（§5-3 の表）。投げない。`idle` の時（最初の1回）に加えて、
+     * 読み込む。順：PX-08 の印が在る・読めないなら `blocked(read_error)` で終わる（何も書かない・消さない） → PX-06 の印があれば続きを流す → v2 の読み込み（§5-3 の表）。投げない。`idle` の時（最初の1回）に加えて、
      * **`blocked(read_error)` の時と `saveUnknown` の時は、呼び直して読み直せる**（S-5：読み直しは**起動の手順と同じ**：正しい印があれば削除の続きを流し、v1 だけなら移行の保存を書く。読めないままの間は何も書かない・消さない）。読み込み中の重ね掛けは捨てる。
      * 呼ぶ所：ルートの `ProPlusBoot`（起動）・Pro+ の画面を開いた時（`useProPlusData`：`idle`・`blocked(read_error)`・`saveUnknown` の時の1回。`shouldLoadOnScreenOpen`）
      * - 印の読み取りが例外：「分からない」＝データを使わせない（`blocked(read_error)`。何も書かない・消さない：M-3 の b）
@@ -522,6 +608,10 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
       try {
         await enqueue(async () => {
           try {
+            if (await allDataHolds()) {
+              set({ status: 'blocked', loadStatus: LOAD_BLOCKED.read_error, blockedReason: 'read_error', data: EMPTY_PROPLUS_STATE_V2, source: null });
+              return;
+            }
             const resumed = await resumeProPlusDelete(deleteDeps());
             if (resumed === 'unreadable') {
               set({ status: 'blocked', loadStatus: LOAD_BLOCKED.read_error, blockedReason: 'read_error', data: EMPTY_PROPLUS_STATE_V2, source: null });
@@ -565,7 +655,8 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
         if (denied) return { ok: false, errors: [denied] };
         const r = op(state.data, { ...clock(), t });
         if (!r.ok) return r;
-        if (addsRowsFor(purgedTrips, state.data, r.state)) return { ok: false, errors: [t('tripEdit.notFound')] };
+        // `setRecordPlace` で、消した旅行の記録を残る旅行の場所へ付けるのは止められない（行の `tripId` が増えないため）。次の purge が紐付けを片付ける
+        if (addsRowsFor(purgedTrips, state.data, r.state)) return { ok: false, errors: [t('proplus.error.tripGone')] };
         const c = await commit(r.state);
         if (c !== 'ok') return { ok: false, errors: [t('proplus.error.saveFailed')] };
         await removeFiles(r.removedAttachmentPaths);
@@ -596,7 +687,8 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
         const t = deps.getT();
         const denied = gate(t);
         if (denied) return { ok: false, reason: 'gate', errors: [denied] };
-        if (purgedTrips.has(req.tripId)) return { ok: false, reason: 'issues', issues: [{ code: 'attachment.tripInvalid' }], errors: [t('tripEdit.notFound')] };
+        // `issues` は付けない（画面は `issues` があると `errors` を捨てて、辞書の別の文にする）
+        if (purgedTrips.has(req.tripId)) return { ok: false, reason: 'issues', errors: [t('proplus.error.tripGone')] };
         const c = clock();
         if (req.kind === 'url') {
           const r = addAttachment(state.data, { tripId: req.tripId, owner: req.owner, kind: 'url', title: req.title, url: req.url }, c);
@@ -697,13 +789,15 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
      * （`newer_version`・読み込み中は不可）に加えて、**`upsell`（Pro+ でなくデータが無い）でも Pro+ のファイルか添付が残っていれば通す**（全部が論理削除の失効者が消す手段：
      * `canDeleteProPlusDataNow`）。**印を書く前に、起動の時の続きと同じ調べ方（6つのファイル）で新しい版を確かめ、あれば拒否する**（`newer_version`。さもないと、印を書いた直後に
      * 落ちた次の起動が `blocked(newer_version)` で続きを拒み、印だけが残る出口の無い状態になる）。印を書けなければ何も消さない。
-     * 手順 2〜7 で失敗したら印が残り、次の起動か、もう一度のこの操作で続きを流す
+     * 手順 2〜7 で失敗したら印が残り、次の起動か、もう一度のこの操作で続きを流す。
+     * **PX-08 の印が在る・読めない間は `not_allowed`**（通すと `empty` になって書けるようになり、新しいデータが次の門で消える）
      */
     deleteAll(confirm: { confirmed: true }): Promise<DeleteAllResult> {
       return enqueue(async (): Promise<DeleteAllResult> => {
         if (confirm?.confirmed !== true) return { ok: false, reason: 'not_confirmed' };
         const ls = state.loadStatus;
         if (ls.status === 'blocked' && ls.reason === 'newer_version') return { ok: false, reason: 'newer_version' };
+        if (await allDataHolds()) return { ok: false, reason: 'not_allowed' };
         const residual = state.access === 'upsell' ? (await measureFilesPresent()) || state.deleteIncomplete : false;
         if (!canDeleteProPlusDataNow(state.access, ls, residual)) return { ok: false, reason: 'not_allowed' };
         if ((await scanForNewerVersionFile(io, layout)) === 'newer') return { ok: false, reason: 'newer_version' }; // 何も書かない・消さない
@@ -723,6 +817,14 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
         set({ filesPresent: await measureFilesPresent() });
         return { ok: true };
       });
+    },
+
+    /**
+     * PX-08 の門の手順 4：Pro+ のデータを全部消す。**起動の門（HD-06）からだけ**呼ぶ。権利と読み込みの状態に依らない。何度呼んでもよい。
+     * `state` は読み込み前（`idle`）のまま・戻す（門の後の `load` が普通に動く）。口の 1 回は 10 秒まで・ファイルと kv が返らない時の上限は無い（門が持つ）
+     */
+    resetAll(confirm: { confirmed: true }): Promise<ResetAllResult> {
+      return enqueue(() => resetAllJob(confirm));
     },
 
     /**
