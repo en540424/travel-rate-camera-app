@@ -127,7 +127,7 @@ test('門：navGate の引数は access・blockedReason の 2 つだけ（params
     assert.deepEqual(calls[0].arguments.map((a) => a.getText(sf)), ['access', 'blockedReason'], name);
   }
   // 予定の画面：buildScheduleView へ gate.open を渡す（閉じていれば core が params を使わない）
-  assert.ok(/open: gate\.open,/.test(screen('schedule')));
+  assert.ok(/buildScheduleView\(\{\s*open: gate\.open,/.test(screen('schedule')));
   // 地図：門が開いている時だけ検査を呼ぶ
   assert.ok(/gate\.open \? parsePlaceParam\(/.test(screen('map')));
   // 予定の画面の地図への導線は、門が開いている時だけ組む
