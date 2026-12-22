@@ -169,6 +169,53 @@ for (const version of [7, 8]) {
   describe(`版 ${version}`, () => {
     /* ───── 入力の検査 ───── */
 
+    test('ROLLBACK が効いたのに投げた後は、もう一度 ROLLBACK しない（直後に始まった他の取引を戻さない）', async () => {
+      const db = await seeded(version);
+      const ceiling = await ceilingOf(db);
+      let rolledBack = false;
+      let otherBegun = false;
+      const otherBegins = () => {
+        if (rolledBack && !otherBegun) {
+          otherBegun = true;
+          db.raw.exec('BEGIN');
+        }
+      };
+      db.hooks.before = (s) => {
+        if (s === 'ROLLBACK') otherBegins();
+        if (s === 'DELETE FROM exchange_rates') throw new Error('delete failed');
+      };
+      db.hooks.after = (s) => {
+        if (s === 'ROLLBACK' && !rolledBack) {
+          rolledBack = true;
+          throw new Error('disk I/O error');
+        }
+      };
+      // 他の処理は、こちらが「もう取引の外」と見た直後に始める
+      const inTransaction = db.isInTransactionAsync;
+      db.isInTransactionAsync = async () => {
+        const value = await inTransaction();
+        if (rolledBack && !value) otherBegins();
+        return value;
+      };
+      const result = await HD.deleteAllDbData(db, ceiling, { waitMs: 0, sleep: NO_SLEEP });
+      equal(otherBegun, true);
+      equal(db.raw.isTransaction, true, '他の取引が残っている');
+      equal(result.transactionOpen, undefined);
+      equal(db.log.filter((e) => e.sql === 'ROLLBACK').length, 1);
+    });
+
+    test('1 回目の DELETE の後に旅行の行が戻ったら trip_present（残りの記録は消さない）', async () => {
+      const db = await seeded(version);
+      db.hooks.after = (s, raw) => {
+        if (!s.startsWith('DELETE FROM conversion_history')) return;
+        addRecord(db, 20, 1);
+        addTrip(db, 1);
+      };
+      db.raw.prepare('DELETE FROM trips WHERE id = 1').run();
+      equal((await sweep(db, 1)).result.kind, 'trip_present');
+      deepEqual(ids(db, 'conversion_history'), [2, 3, 6, 20]);
+    });
+
     test('正しくない tripId・上限・待つ長さは、何も流さず invalid', async () => {
       const db = await seeded(version);
       const before = snapshot(db);

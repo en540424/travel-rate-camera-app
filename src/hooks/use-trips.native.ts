@@ -17,6 +17,7 @@ import { assertAutoRateForNewTrip, assertTripV8Columns, type AutoRateValue } fro
 import { createDbTripOps, type TripStoreDeps } from '@/db/queries/trip-write-flow';
 import { assertNewTripHome } from '@/db/queries/trips-core';
 import { useIsPro } from '@/hooks/use-purchases';
+import { activateNextTrip } from '@/lib/hard-delete/active-after-removal-core';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useTripStore } from '@/stores/trip-store';
 import { resolveRecordingTripId } from '@/utils/trip-recording-core';
@@ -97,17 +98,16 @@ export function useTrips() {
     await archiveTrip(db, id);
     if (activeTrip?.id === id) {
       const remaining = await loadTrips();
-      const next = remaining[0] ?? null;
-      if (next) {
-        // DB側のis_activeも新しいactive旅行に付け替える（switchTripと同じ経路を再利用）
-        await setActiveTripInDb(db, next.id);
-        const trip = await getTripById(db, next.id);
-        setActiveTrip(trip);
-        if (trip) useSettingsStore.getState().setSelectedCurrency(trip.base_currency);
-      } else {
-        setActiveTrip(null);
-        useSettingsStore.getState().setSelectedCurrency('USD');
-      }
+      // 付け替えは旅行の完全削除（`lib/hard-delete`）と同じ関数
+      await activateNextTrip(
+        remaining,
+        async (next) => {
+          // DB側のis_activeも新しいactive旅行に付け替える（switchTripと同じ経路を再利用）
+          await setActiveTripInDb(db, next.id);
+          return getTripById(db, next.id);
+        },
+        { setActiveTrip, setSelectedCurrency: tripStore.setSelectedCurrency },
+      );
     }
   }
 

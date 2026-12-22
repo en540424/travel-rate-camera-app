@@ -9,6 +9,7 @@
  * - 保存の口を引数で受け取る部品の中の使い方／`globalThis['index' + 'edDB']` のような名前の組み立て
  * - import の時の読み取りのうち、オブジェクトのメソッドや class を介して呼ぶ形
  * - ネイティブ（Swift）とライブラリの中が書く物
+ * - `import * as RN from 'react-native'` の `RN.Settings`
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -346,7 +347,7 @@ const DESIGN_TABLE = [
   ['kv', 'smart_camera_enabled_v1', 'gate'],
   ['kv', 'tts_voice_preferences_v1', 'gate'],
   ['kv', 'translation_local_language_v1', 'gate'],
-  ['kv', 'trip_delete_pending_v1', 'gate'],
+  ['kv', 'trip_delete_pending_v1', 'gate', 'travelrate:trip_delete_pending_v1'],
   ['kv', 'all_data_delete_pending_v1', 'gate_last'],
   ['kv', 'proplus_delete_pending_v1', 'px06', 'travelrate:proplus_delete_pending_v1'],
   ['kv', 'proplus_notifications_v1', 'px06', 'travelrate:proplus_notifications_v1'],
@@ -377,6 +378,6 @@ test('消さない物と、門が Web で消すキー', () => {
   deepEqual(STORAGE_REGISTRY.filter((e) => e.deletedBy === 'never').map((e) => e.name).sort(), ['dev_plan_override_v1', 'sqlite_sequence', 'travelrate.db']);
   deepEqual(gateWebKeys(FX_KV_KEYS).sort(), [
     'travelrate:fx_settings_v1', 'travelrate:fx_snapshot_v1', 'travelrate:fx_state_v1', 'travelrate:history',
-    'travelrate:home_currency_v1', 'travelrate:rates', 'travelrate:trips',
+    'travelrate:home_currency_v1', 'travelrate:rates', 'travelrate:trip_delete_pending_v1', 'travelrate:trips',
   ]);
 });

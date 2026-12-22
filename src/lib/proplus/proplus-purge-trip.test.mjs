@@ -268,7 +268,6 @@ for (const [name, start] of Object.entries(STARTS)) {
       }
     }
     assert.ok(runs > 80, `${name}: ${runs}`);
-    console.log(`purge matrix ${name}: ${clean.probe.calls.length} 呼び出し・${runs} 組`);
   });
 }
 

@@ -10,6 +10,7 @@ import { assertAutoRateForNewTrip, autoTripColumns, type AutoRateValue } from '@
 import { createWebTripOps, type TripStoreDeps } from '@/db/queries/trip-write-flow';
 import { assertNewTripHome, hasAnyTripDataFromWeb } from '@/db/queries/trips-core';
 import { useIsPro } from '@/hooks/use-purchases';
+import { applyActiveTrip } from '@/lib/hard-delete/active-after-removal-core';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useTripStore } from '@/stores/trip-store';
 import { resolveRecordingTripId, sortLiveTrips } from '@/utils/trip-recording-core';
@@ -160,12 +161,7 @@ export function useTrips() {
     }));
     persistAll(all);
     const updatedNext = next ? all.find((t) => t.id === next.id) ?? null : null;
-    setActiveTrip(updatedNext);
-    if (updatedNext) {
-      useSettingsStore.getState().setSelectedCurrency(updatedNext.base_currency);
-    } else {
-      useSettingsStore.getState().setSelectedCurrency('USD');
-    }
+    applyActiveTrip(next, updatedNext, { setActiveTrip, setSelectedCurrency: tripStore.setSelectedCurrency });
   }
 
   /** 使用中の旅行を切り替える。無料版は記録対象がある間、別の旅行へ切り替えない（native版と同じ契約） */
