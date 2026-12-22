@@ -214,6 +214,8 @@ export function mountScreen(source, state) {
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: state.activeTrip }) },
     ...(state.requireOverrides ?? {}),
   };
+  // 本物の hook を同じ偽物の React で動かす時（PP-09-A）：組み上げた表を受けて、足す偽物を返す
+  if (state.extendRequire) Object.assign(requireMap, state.extendRequire(requireMap));
   // 時計：画面の `Date.now()` だけを差し替える（画面は `new Date` を使わない）
   const FakeDate = class extends Date { static now() { return state.nowMs; } };
   const Screen = loadModule(source, requireMap, { Date: FakeDate });
