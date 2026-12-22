@@ -66,14 +66,15 @@ test('結果を失った後の同じ本文は、残りが 0 でも送れる。�
 });
 
 test('本文：行の数と順を変えず、中継が改行とみなす文字を空白に', () => {
-  const req = R.buildItineraryRequest(['a\vb', 'c\fd\u0085e', '', 'f\tg'], 'ja', { start: '2027-01-05', end: null });
-  assert.deepEqual(req, { lines: ['a b', 'c d e', '', 'f\tg'], lang: 'ja', trip: { start: '2027-01-05', end: '' } });
+  const req = R.buildItineraryRequest(['a\vb', 'c\fd\u0085e', '', 'f\tg\u0001', 'x\ud800y\udc00', '\u{1F600}'], 'ja', { start: '2027-01-05', end: null });
+  assert.deepEqual(req, { lines: ['a b', 'c d e', '', 'f g ', 'x\uFFFDy\uFFFD', '\u{1F600}'], lang: 'ja', trip: { start: '2027-01-05', end: '' } });
   assert.ok(!('trip' in R.buildItineraryRequest(['a'], 'en')));
 });
 
 const offline = { ok: false, code: 'offline' };
 const fail = (code, extra) => ({ ok: false, code, ...extra });
 const success = { ok: true, body: {}, quota: {} };
+const sent = { lost: false };
 
 function keys() {
   let n = 0;
@@ -153,7 +154,23 @@ test('結果を失った後：確かでない断りを何度はさんでも同�
 test('結果を失った後に同じキーで already_processed（数えた）：受け取れなかった知らせが出る', () => {
   const answer = fail('already_processed', { counted: true });
   assert.equal(run([offline, fail('rate_limited'), answer]).used.at(-1), 'key-1');
-  assert.deepEqual(R.readItineraryResult(answer, 1), { ok: false, notice: 'result_lost', retry: true, quota: 'charged' });
+  assert.deepEqual(R.readItineraryResult(answer, 1, sent), { ok: false, notice: 'result_lost', retry: true, quota: 'charged' });
+});
+
+test('本文：中継が断る日付は送らない', () => {
+  const trip = (start, end) => R.buildItineraryRequest(['a'], 'ja', { start, end }).trip;
+  assert.deepEqual(trip('2027-02-30', '2027-03-05'), { start: '', end: '2027-03-05' });
+  assert.deepEqual(trip('2027-01-05', '2027-13-01'), { start: '2027-01-05', end: '' });
+  assert.deepEqual(trip('2027/01/05', '2027-1-9'), { start: '', end: '' });
+  assert.deepEqual(trip('2027-01-09', '2027-01-05'), { start: '', end: '' });
+  assert.deepEqual(trip('2027-01-05', '2027-01-05'), { start: '2027-01-05', end: '2027-01-05' });
+  assert.deepEqual(trip('2028-02-29', ''), { start: '2028-02-29', end: '' });
+});
+
+test('送る前：制御文字だけの文は空', () => {
+  const at = (text) => R.itineraryPreflight({ entrance: 'ready', sending: false, text, remaining: 2, consented: true, resend: false });
+  for (const text of ['\u0085', '\u0001\n\u0002', ' \u009f\v\f']) assert.deepEqual(at(text), { action: 'stop', notice: 'empty' }, JSON.stringify(text));
+  assert.equal(at('\u0001a').action, 'send');
 });
 
 test('§5-8 の表：知らせ・もう一度・枠', () => {
@@ -178,21 +195,31 @@ test('§5-8 の表：知らせ・もう一度・枠', () => {
     ['unknown', undefined, 'unknown', true, 'unsaid'],
     ['resume_rejected', undefined, 'unknown', true, 'unsaid'],
     ['unsupported_language', undefined, 'unknown', true, 'unsaid'],
-    ['invalid_response', undefined, 'unknown', true, 'unsaid'],
+    ['invalid_response', undefined, 'result_lost', true, 'charged'],
   ];
   for (const [failure, counted, notice, retry, quota] of table) {
-    assert.deepEqual(R.judgeItineraryFailure(failure, counted), { notice, retry, quota }, `${failure} ${counted}`);
+    assert.deepEqual(R.judgeItineraryFailure(failure, counted, false), { notice, retry, quota }, `${failure} ${counted}`);
+    // 結果を失った後に変わるのは、台帳より前の断りが「減っていない」と言わない事だけ
+    const after = failure === 'region_unavailable' ? 'unsaid' : quota;
+    assert.deepEqual(R.judgeItineraryFailure(failure, counted, true), { notice, retry, quota: after }, `${failure} ${counted} lost`);
   }
 });
 
-test('結果を読む：成功は項目、失敗は知らせ。形の合わない成功で「枠は減っていない」と言わない', () => {
+test('結果を読む：失った後の地域の断りは、枠のことを言わない', () => {
+  const region = fail('region_unavailable');
+  assert.equal(R.readItineraryResult(region, 1, { lost: false }).quota, 'unchanged');
+  const b = R.beginItineraryRead(R.finishItineraryRead(R.beginItineraryRead(R.ITINERARY_READ_IDLE, REQUEST, keys()).state, offline), REQUEST, keys());
+  assert.equal(R.readItineraryResult(region, 1, b.state).quota, 'unsaid');
+});
+
+test('結果を読む：成功は項目、失敗は知らせ。形の合わない成功は受け取れなかった時と同じ', () => {
   const item = { kind: 'meal', title: 't', from: 1, to: 1 };
-  const ok = R.readItineraryResult({ ok: true, body: { items: [item], more: false, last_line: 1 }, quota: {} }, 1);
+  const ok = R.readItineraryResult({ ok: true, body: { items: [item], more: false, last_line: 1 }, quota: {} }, 1, sent);
   assert.ok(ok.ok);
   assert.equal(ok.response.items[0].title, 't');
-  assert.deepEqual(R.readItineraryResult({ ok: true, body: { items: [] }, quota: {} }, 1), { ok: false, notice: 'no_items', retry: false, quota: 'unsaid' });
-  assert.deepEqual(R.readItineraryResult({ ok: true, body: null, quota: {} }, 1), { ok: false, notice: 'unknown', retry: true, quota: 'unsaid' });
-  assert.equal(R.readItineraryResult({ ok: false, code: 'already_processed', counted: true }, 1).quota, 'charged');
+  assert.deepEqual(R.readItineraryResult({ ok: true, body: { items: [] }, quota: {} }, 1, sent), { ok: false, notice: 'no_items', retry: false, quota: 'unsaid' });
+  assert.deepEqual(R.readItineraryResult({ ok: true, body: null, quota: {} }, 1, sent), { ok: false, notice: 'result_lost', retry: true, quota: 'charged' });
+  assert.equal(R.readItineraryResult({ ok: false, code: 'already_processed', counted: true }, 1, sent).quota, 'charged');
 });
 
 // ─── 静的 ────────────────────────────────────────────────────────────────

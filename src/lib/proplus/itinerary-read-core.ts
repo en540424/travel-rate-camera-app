@@ -76,7 +76,8 @@ export function itineraryPreflight(args: {
   if (args.entrance === 'hidden' || args.sending) return { action: 'ignore' };
   if (args.entrance === 'region') return { action: 'stop', notice: 'region' };
   const { lines, chars, issues } = splitItineraryText(args.text);
-  if (issues.includes('empty')) return { action: 'stop', notice: 'empty' };
+  // 制御文字だけの行は、中継では空白になって「空」と断られる
+  if (issues.includes('empty') || lines.every((l) => cleanLine(l).trim() === '')) return { action: 'stop', notice: 'empty' };
   if (issues.length > 0) return { action: 'stop', notice: 'too_long', issues, chars, maxChars: ITINERARY_LIMITS.maxChars };
   if (!args.resend && !hasItineraryQuota(args.remaining)) return { action: 'stop', notice: 'quota_short' };
   if (!args.consented) return { action: 'consent' };
@@ -84,14 +85,34 @@ export function itineraryPreflight(args: {
 }
 
 /**
+ * 中継が受ける形の 1 行にする。中継は、行の中の改行の文字（垂直タブ・改ページ・NEL を含む）と対になっていないサロゲートがあると要求ごと断り、
+ * ほかの制御文字は空白にする。ここで同じく空白と U+FFFD に替える
+ */
+const cleanLine = (l: string) => l.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/[\uD800-\uDFFF]/gu, '\uFFFD');
+
+/** 中継が受ける日付（実在する 'YYYY-MM-DD'）だけを残す */
+function sendableDate(v: string | null | undefined): string {
+  if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return '';
+  const t = Date.parse(`${v}T00:00:00Z`);
+  return Number.isFinite(t) && new Date(t).toISOString().startsWith(v) ? v : '';
+}
+
+/** 中継は終了が開始より前の組を要求ごと断るので、その組は両方とも送らない */
+function sendableTrip(trip: { start?: string | null; end?: string | null }): { start: string; end: string } {
+  const start = sendableDate(trip.start);
+  const end = sendableDate(trip.end);
+  return start && end && end < start ? { start: '', end: '' } : { start, end };
+}
+
+/**
  * 送る本文を作る。`lines` は `splitItineraryText` の行で、数も順も変えない（根拠の行の番号が合わなくなる）。
- * 中継は改行の文字（垂直タブ・改ページ・NEL も含む）が行の中にあると要求ごと断るので、空白に替える
+ * 中継が必ず断る文字と日付は、ここで替える（`cleanLine`・`sendableTrip`）
  */
 export function buildItineraryRequest(lines: readonly string[], lang: string, trip?: { start?: string | null; end?: string | null } | null): ItineraryExtractRequest {
   return {
-    lines: lines.map((l) => l.replace(/[\v\f\u0085]/g, ' ')),
+    lines: lines.map(cleanLine),
     lang,
-    ...(trip ? { trip: { start: trip.start ?? '', end: trip.end ?? '' } } : {}),
+    ...(trip ? { trip: sendableTrip(trip) } : {}),
   };
 }
 
@@ -180,10 +201,11 @@ export type ItineraryJudgement = {
 /** 中継へ送った後の失敗。`'invalid_response'`＝成功の応答が形の検査を通らない */
 export type ItineraryFailure = AiErrorCode | 'invalid_response';
 
-function noticeOf(failure: ItineraryFailure, counted: boolean | undefined): Pick<ItineraryJudgement, 'notice' | 'retry' | 'quota'> {
+function noticeOf(failure: ItineraryFailure, counted: boolean | undefined, lost: boolean): ItineraryJudgement {
   const say = (notice: ItineraryNotice, retry: boolean, quota: ItineraryCharge = 'unsaid') => ({ notice, retry, quota });
   switch (failure) {
-    case 'region_unavailable': return say('region', false, 'unchanged');
+    // 地域の門は台帳より前：前の要求の結果を失った後は、枠のことは言えない
+    case 'region_unavailable': return say('region', false, lost ? 'unsaid' : 'unchanged');
     case 'consent_required': return say('consent', false);
     case 'offline': return say('offline', true);
     case 'busy': return say('busy', true);
@@ -201,10 +223,11 @@ function noticeOf(failure: ItineraryFailure, counted: boolean | undefined): Pick
     case 'provider_error': return say('temporary', true);
     case 'budget_stop':
     case 'unconfigured': return say('unavailable', false);
-    // 表に無い答え（音声の再開の拒否・言語の不対応を含む）と、形の合わない成功の応答
+    // 中継の成功の応答は回数に数えた後。形が合わず使えないので、受け取れなかった時と同じ知らせ
+    case 'invalid_response': return say('result_lost', true, 'charged');
+    // 表に無い答え（音声の再開の拒否・言語の不対応を含む）
     case 'resume_rejected':
     case 'unsupported_language':
-    case 'invalid_response':
     case 'unknown': return say('unknown', true);
     default: {
       const never: never = failure;
@@ -213,22 +236,25 @@ function noticeOf(failure: ItineraryFailure, counted: boolean | undefined): Pick
   }
 }
 
-/** 設計書 §5-8 の表（知らせ・もう一度・枠） */
-export function judgeItineraryFailure(failure: ItineraryFailure, counted?: boolean): ItineraryJudgement {
-  return noticeOf(failure, counted);
+/** 設計書 §5-8 の表（知らせ・もう一度・枠）。`lost`＝この本文の結果を前に失っている（`ItineraryReadState.lost`） */
+export function judgeItineraryFailure(failure: ItineraryFailure, counted: boolean | undefined, lost: boolean): ItineraryJudgement {
+  return noticeOf(failure, counted, lost);
 }
 
 export type ItineraryAnswer =
   | { ok: true; response: Extract<ItineraryResponse, { ok: true }> }
   | ({ ok: false } & ItineraryJudgement);
 
-/** 中継のクライアントの結果を、下書きの元になる項目か知らせにする。`lineCount` は送った行の数。例外を投げない */
-export function readItineraryResult(result: ItineraryExtractResult, lineCount: number): ItineraryAnswer {
-  if (!result.ok) return { ok: false, ...judgeItineraryFailure(result.code, result.counted) };
+/**
+ * 中継のクライアントの結果を、下書きの元になる項目か知らせにする。`lineCount` は送った行の数、`sent` は `beginItineraryRead` が返した状態。
+ * 例外を投げない
+ */
+export function readItineraryResult(result: ItineraryExtractResult, lineCount: number, sent: Pick<ItineraryReadState, 'lost'>): ItineraryAnswer {
+  if (!result.ok) return { ok: false, ...judgeItineraryFailure(result.code, result.counted, sent.lost) };
   const parsed = parseItineraryResponse(result.body, lineCount);
   if (parsed.ok) return { ok: true, response: parsed };
   // 成功の応答なので、中継は数えた後かもしれない：空の一覧でも「枠は減っていません」と言わない
   return parsed.reason === 'no_items'
     ? { ok: false, notice: 'no_items', retry: false, quota: 'unsaid' }
-    : { ok: false, ...judgeItineraryFailure('invalid_response') };
+    : { ok: false, ...judgeItineraryFailure('invalid_response', undefined, sent.lost) };
 }

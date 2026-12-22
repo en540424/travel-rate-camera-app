@@ -150,8 +150,10 @@ function createHttpGateway(base: string): AiGateway {
       const body = r.body as Record<string, unknown> | null;
       const quota = quotaFromJson(body?.quota as Record<string, unknown> | undefined);
       if (r.status === 200) return { ok: true, body, quota };
-      const counted = body?.counted;
-      return { ok: false, code: normalizeErrorCode(body?.error), ...(typeof counted === 'boolean' ? { counted } : {}), quota };
+      // 中継の断りは必ず `error` の文字列を持つ。無い JSON は手前の層の答えで、中継が数えたかは分からない
+      if (typeof body?.error !== 'string') return { ok: false, code: 'offline' };
+      const counted = body.counted;
+      return { ok: false, code: normalizeErrorCode(body.error), ...(typeof counted === 'boolean' ? { counted } : {}), quota };
     },
     async getQuota() {
       const a = await authed('/v1/quota', { method: 'GET' });

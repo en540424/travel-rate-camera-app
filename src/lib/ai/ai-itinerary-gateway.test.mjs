@@ -137,8 +137,6 @@ test('失敗：語彙と counted を通す。counted は真偽の時だけ', asy
   }
   fakeFetch({ status: 409, body: { error: 'already_processed', counted: 'yes' } });
   assert.ok(!('counted' in (await gw.extractItinerary(REQ, KEY))));
-  fakeFetch({ status: 500, body: null });
-  assert.equal((await gw.extractItinerary(REQ, KEY)).code, 'unknown');
 });
 
 test('届いたか分からない時は offline：通信の失敗・応答の本文を読めない。翻訳の扱いは変えない', async () => {
@@ -156,6 +154,32 @@ test('届いたか分からない時は offline：通信の失敗・応答の本
   }
   fakeFetch({ status: 200, json: broken });
   assert.equal((await gw.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'en' }, KEY)).code, 'unknown');
+});
+
+test('中継の形でない断り（error の文字列が無い）は offline：手前の層の答えは、数えたかが分からない', async () => {
+  const gw = getAiGateway();
+  for (const body of [null, [], 'x', {}, { message: 'Bad Gateway' }, { error: { code: 502 } }]) {
+    fakeFetch({ status: 502, body });
+    assert.deepEqual(await gw.extractItinerary(REQ, KEY), { ok: false, code: 'offline' }, JSON.stringify(body));
+  }
+  // 中継の形なら、知らない語は unknown のまま
+  fakeFetch({ status: 500, body: { error: 'something_new' } });
+  assert.equal((await gw.extractItinerary(REQ, KEY)).code, 'unknown');
+  fakeFetch({ status: 502, body: {} });
+  assert.equal((await gw.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'en' }, KEY)).code, 'unknown', '翻訳は変えない');
+});
+
+test('トークンを取れない時は、その語を返して中継へ送らない', async () => {
+  fakeFetch({ status: 200, body: RELAY_OK });
+  try {
+    for (const code of ['pending_link', 'not_entitled', 'rate_limited', 'offline', 'unconfigured']) {
+      globalThis.__token = { ok: false, code };
+      assert.deepEqual(await getAiGateway().extractItinerary(REQ, KEY), { ok: false, code });
+    }
+  } finally {
+    delete globalThis.__token;
+  }
+  assert.equal(calls.length, 0);
 });
 
 test('時間切れ：取り込みだけ 35 秒。翻訳と quota は 20 秒のまま', async () => {
@@ -256,8 +280,11 @@ test('同意の記録：翻訳と別のファイル・版が違えば無効・�
   assert.equal(await Consent.hasAiItineraryConsent(), true);
   assert.equal(await Consent.deleteAiItineraryConsent(), true);
   assert.equal(await Consent.hasAiItineraryConsent(), false);
-  fs.files.set(file, JSON.stringify({ version: 2 }));
-  assert.equal(await Consent.hasAiItineraryConsent(), false);
+  // 今の版と一致する記録だけ（古い版・先の版・版なしは無効）
+  for (const record of [{ version: 0 }, { version: 2 }, {}]) {
+    fs.files.set(file, JSON.stringify(record));
+    assert.equal(await Consent.hasAiItineraryConsent(), false, JSON.stringify(record));
+  }
   fs.fail = true;
   assert.equal(await Consent.saveAiItineraryConsent(), false);
   assert.equal(await Consent.deleteAiItineraryConsent(), false);
