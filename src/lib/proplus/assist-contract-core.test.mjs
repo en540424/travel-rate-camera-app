@@ -32,13 +32,9 @@ const ROW_SHAPES = {
   records: { n: N, memo: S },
 };
 const PROPOSAL_SHAPE = { kind: S, ref: N, ref2: N, title: S, date: S, start: S, end: S, category: S, text: S, reason: S };
-/** 提案の種類ごとの、空でなければならない欄と、使ってよい欄 */
-const PROPOSAL_FIELDS = {
-  add_item: { required: ['title'], allowed: ['title', 'category', 'reason'] },
-  move_event: { required: [], allowed: ['date', 'start', 'end', 'reason'] },
-  add_note: { required: ['title', 'text'], allowed: ['title', 'text', 'reason'] },
-  link_place: { required: [], allowed: ['reason'] },
-  set_category: { required: ['category'], allowed: ['category', 'reason'] },
+/** 提案の種類ごとの、空であってはならない欄（使ってよい欄は約束の `ASSIST_PROPOSAL_FIELDS`） */
+const PROPOSAL_REQUIRED = {
+  add_item: ['title'], move_event: [], add_note: ['title', 'text'], link_place: [], set_category: ['category'],
 };
 
 const sameShape = (value, shape) => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -60,7 +56,7 @@ function problems(pair) {
   if (!APP_LANGUAGES.includes(q.lang)) bad('request.lang');
   if (typeof q.question !== S) return ['request.shape'];
   const { regions, ...tripText } = q.trip;
-  if (!sameShape(tripText, { start: S, end: S, tz: S, currency: S }) || !strings(regions)) return ['request.shape'];
+  if (!sameShape(tripText, { start: S, end: S, today: S, tz: S, currency: S }) || !strings(regions)) return ['request.shape'];
   if (!sameShape(q.note, { title: S, body: S })) return ['request.shape'];
   for (const [section, shape] of Object.entries(ROW_SHAPES)) {
     if (!Array.isArray(q[section]) || !q[section].every((row) => sameShape(row, shape))) return ['request.shape'];
@@ -107,6 +103,14 @@ function problems(pair) {
   }
 
   const over = (value, max) => c.assistCharCount(value) > max;
+  if (rule.sections.includes('trip') ? !/^\d{4}-\d{2}-\d{2}$/.test(q.trip.today) : q.trip.today !== '') bad('trip.today');
+  if (![q.trip.tz, ...q.events.map((e) => e.tz)].every(c.assistIsTz)) bad('format.tz');
+  if (!c.assistIsCurrency(q.trip.currency)) bad('format.currency');
+  if (regions.length > limits.regions_max) bad('limit.regions');
+  const sent = [q.question, ...Object.values(tripText), ...regions, q.note.title, q.note.body,
+    ...Object.keys(ROW_SHAPES).flatMap((section) => q[section].flatMap((row) => Object.values(row).filter((v) => typeof v === S)))];
+  if (sent.some((v) => c.assistStripInvisible(v) !== v)) bad('text.invisible');
+  if (sent.some((v) => v !== '' && !c.assistHasVisible(v))) bad('text.blank');
   if (over(q.question, limits.question_max_chars)) bad('limit.question');
   for (const section of Object.keys(ROW_SHAPES)) if (q[section].length > limits[`${section}_max`]) bad('limit.count');
   const titles = [
@@ -115,6 +119,7 @@ function problems(pair) {
   ];
   if (titles.some((t) => over(t, limits.title_max_chars))) bad('limit.title');
   if (over(q.note.body, limits.note_max_chars)) bad('limit.note');
+  if ([q.question, q.note.body, ...titles].some(c.assistHasUrl)) bad('request.url');
   const oneLine = [q.question, ...titles];
   if (oneLine.some((v) => /[\u0000-\u001f\u007f]/.test(v) || !v.isWellFormed())) bad('text.control');
   // メモの本文だけは改行（\n）を許す
@@ -124,16 +129,17 @@ function problems(pair) {
   if (Buffer.byteLength(JSON.stringify(q)) > limits.body_max_bytes) bad('limit.body');
 
   // 答え
-  if (!sameShape({ ...a, refs: 0, proposals: 0, quota: 0 }, { answer: S, refs: N, proposals: N, quota: N })) return ['answer.shape'];
+  if (!sameShape({ ...a, refs: 0, proposals: 0, quota: 0 }, { answer: S, refs: N, proposals: N, discarded: N, quota: N })) return ['answer.shape'];
   if (!Array.isArray(a.refs) || !Array.isArray(a.proposals)) return ['answer.shape'];
   if (Object.keys(a.quota).join() !== 'text_remaining') bad('answer.shape');
   if (a.quota.text_remaining !== null && !Number.isInteger(a.quota.text_remaining)) bad('answer.shape');
   if (!a.proposals.every((p) => sameShape(p, PROPOSAL_SHAPE))) return ['answer.shape'];
+  if (!Number.isInteger(a.discarded) || a.discarded < 0) bad('answer.shape');
   if (over(a.answer, limits.answer_max_chars)) bad('limit.answer');
   if (a.refs.some((n) => !kindOf.has(n))) bad('number.outside');
   if (a.proposals.length > limits.proposals_max) bad('limit.proposals');
   const texts = [a.answer, ...a.proposals.flatMap((p) => [p.title, p.text, p.reason])];
-  if (texts.some((t) => t.includes('http'))) bad('answer.url');
+  if (texts.some(c.assistHasUrl)) bad('answer.url');
   for (const p of a.proposals) {
     if (!rule.proposals.includes(p.kind)) {
       bad('proposal.kind');
@@ -144,11 +150,11 @@ function problems(pair) {
     }
     const categoryOk = p.category === '' ? rule.categoryMayBeEmpty : rule.proposalCategories.includes(p.category);
     if (!categoryOk) bad('proposal.category');
-    const fields = PROPOSAL_FIELDS[p.kind];
-    if (fields.required.some((f) => p[f] === '')) bad('proposal.empty');
-    if (['title', 'date', 'start', 'end', 'category', 'text', 'reason'].some((f) => p[f] !== '' && !fields.allowed.includes(f))) bad('proposal.extra');
+    if (PROPOSAL_REQUIRED[p.kind].some((f) => p[f] === '')) bad('proposal.empty');
     if (p.kind === 'move_event' && p.date === '' && p.start === '' && p.end === '') bad('proposal.empty');
-    if (over(p.title, limits.title_max_chars)) bad('limit.title');
+    if (over(p.title, limits.proposal_title_max_chars)) bad('limit.proposalTitle');
+    const used = c.ASSIST_PROPOSAL_FIELDS[p.kind];
+    if (Object.keys(PROPOSAL_SHAPE).some((f) => f !== 'kind' && !used.includes(f) && p[f] !== '' && p[f] !== 0)) bad('proposal.extra');
     if (over(p.text, limits.text_max_chars)) bad('limit.text');
     if (over(p.reason, limits.reason_max_chars)) bad('limit.reason');
   }
@@ -170,6 +176,16 @@ test('見本の limits・uses・categories・row_bytes はコードと一致す�
     packing: [...c.ASSIST_PACKING_CATEGORIES], record: [...c.ASSIST_RECORD_CATEGORIES], event_kinds: [...c.ASSIST_EVENT_KINDS],
   });
   assert.equal(sample.row_bytes, c.ASSIST_ROW_BYTES);
+  assert.deepEqual(sample.proposal_fields, c.ASSIST_PROPOSAL_FIELDS);
+  assert.deepEqual(sample.formats, {
+    tz_max_chars: c.ASSIST_TZ_MAX_CHARS, tz_pattern: c.ASSIST_TZ_PATTERN, currency_pattern: c.ASSIST_CURRENCY_PATTERN,
+    url_pattern: c.ASSIST_URL_PATTERN, link_mark_pattern: c.ASSIST_LINK_MARK_PATTERN,
+  });
+  assert.deepEqual(sample.invisible, { remove: c.ASSIST_REMOVE_RANGES, joiner: c.ASSIST_JOINER_RANGES, blank: c.ASSIST_BLANK_RANGES });
+  assert.deepEqual(sample.output_estimate, {
+    tokens_per_char: c.ASSIST_TOKENS_PER_CHAR, ascii_chars_per_token: c.ASSIST_ASCII_CHARS_PER_TOKEN,
+    worst: Object.fromEntries(c.ASSIST_USES.map((u) => [u, c.assistWorstOutputTokens(u)])),
+  });
 });
 
 test('分類の一覧は今のコードと一致する', () => {
@@ -189,22 +205,77 @@ test('上限どうしの関係', () => {
     assert.equal(l.units, null, use);
     assert.ok(l.timeout_ms < l.deadline_ms && l.min_remaining_ms < l.timeout_ms, use);
     for (const [section, key] of [['question', 'question_max_chars'], ['events', 'events_max'], ['items', 'items_max'],
-      ['places', 'places_max'], ['records', 'records_max'], ['note', 'note_max_chars']]) {
+      ['places', 'places_max'], ['records', 'records_max'], ['note', 'note_max_chars'], ['trip', 'regions_max']]) {
       assert.equal(l[key] > 0, rule.sections.includes(section), `${use}.${key}`);
     }
     assert.equal(l.proposals_max > 0, rule.proposals.length > 0, use);
     assert.equal(l.text_max_chars > 0, rule.proposals.includes('add_note'), use);
+    assert.equal(l.proposal_title_max_chars > 0, rule.proposals.some((k) => c.ASSIST_PROPOSAL_FIELDS[k].includes('title')), use);
+    assert.ok(l.proposal_title_max_chars <= PROPLUS_LIMITS.listItemTitleMax, use);
     assert.ok(rule.proposals.every((k) => c.ASSIST_PROPOSAL_KINDS.includes(k)), use);
     assert.ok(l.title_max_chars <= PROPLUS_LIMITS.listItemTitleMax && l.title_max_chars <= PROPLUS_LIMITS.noteTitleMax, use);
   }
   for (const [use, key] of [['record_category', 'records_max'], ['place_link', 'events_max']]) {
-    assert.equal(c.ASSIST_LIMITS[use][key], 20);
-    assert.equal(c.ASSIST_LIMITS[use].proposals_max, 20);
+    assert.equal(c.ASSIST_LIMITS[use][key], 15);
+    assert.equal(c.ASSIST_LIMITS[use].proposals_max, 15);
   }
 });
 
+test('出力の見積もり：1 文字 2.0 トークンで、どの用途も出力の上限に収まる', () => {
+  assert.equal(c.ASSIST_TOKENS_PER_CHAR, 2);
+  for (const use of c.ASSIST_USES) {
+    assert.ok(c.assistWorstOutputTokens(use) <= c.ASSIST_LIMITS[use].max_output_tokens, `${use}: ${c.assistWorstOutputTokens(use)}`);
+  }
+  // 式は件数・字数・行の数の全部で増える
+  const base = c.ASSIST_LIMITS.packing_missing;
+  const worst = (patch) => c.assistWorstOutputTokens('packing_missing', { ...base, ...patch });
+  assert.equal(worst({ answer_max_chars: base.answer_max_chars + 1 }) - worst({}), 2);
+  assert.equal(worst({ proposal_title_max_chars: base.proposal_title_max_chars + 1 }) - worst({}), 2 * base.proposals_max);
+  assert.equal(worst({ reason_max_chars: base.reason_max_chars + 1 }) - worst({}), 2 * base.proposals_max);
+  assert.ok(worst({ proposals_max: 10 }) > base.max_output_tokens);
+  assert.equal(worst({ items_max: base.items_max + 3 }) - worst({}), 3);
+  const note = c.ASSIST_LIMITS.note_tidy;
+  assert.equal(c.assistWorstOutputTokens('note_tidy', { ...note, text_max_chars: 1001 }) - c.assistWorstOutputTokens('note_tidy'), 2);
+});
+
+test('時刻帯と通貨の形', () => {
+  for (const ok of ['', 'UTC', 'Europe/Paris', 'America/Argentina/Buenos_Aires', 'Etc/GMT+9']) assert.ok(c.assistIsTz(ok), ok);
+  for (const ng of ['Europe/', '/Paris', 'Europe Paris', '+09:00', 'a'.repeat(65), 'Europe/Paris\n']) assert.equal(c.assistIsTz(ng), false, ng);
+  assert.ok(c.assistIsTz('a'.repeat(64)));
+  for (const ok of ['', 'JPY']) assert.ok(c.assistIsCurrency(ok), ok);
+  for (const ng of ['jpy', 'JP', 'JPYY', 'JPY ']) assert.equal(c.assistIsCurrency(ng), false, ng);
+});
+
+test('見えない文字：除く物・残す物・見える文字があるか', () => {
+  const removed = ['\u00ad', '\u061c', '\u200b', '\u200c', '\u200e', '\u200f', '\u202a', '\u202e', '\u2060', '\u2066', '\u2069', '\ufeff',
+    '\u{e0001}', '\u{e0069}', '\u{e007f}'];
+  for (const ch of removed) {
+    assert.equal(c.assistStripInvisible(`a${ch}b`), 'ab', ch.codePointAt(0).toString(16));
+    assert.equal(c.assistHasVisible(ch), false);
+  }
+  // 絵文字に要る ZWJ と異体字セレクタは残す
+  for (const kept of ['👨\u200d👩\u200d👧', '❤\ufe0f', '葛\u{e0100}', 'a\nb c']) assert.equal(c.assistStripInvisible(kept), kept);
+  for (const blank of ['', ' \u3000\n', '\u200d\ufe0f', '\u0301', '\u3164', '\u2800', '\u{e0100}']) assert.equal(c.assistHasVisible(blank), false, JSON.stringify(blank));
+  for (const seen of ['a', 'あ', '🧤', ' . ']) assert.ok(c.assistHasVisible(seen), seen);
+  for (const table of [c.ASSIST_REMOVE_RANGES, c.ASSIST_JOINER_RANGES, c.ASSIST_BLANK_RANGES]) {
+    table.forEach(([from, to], i) => assert.ok(from <= to && (i === 0 || table[i - 1][1] < from), `${from}`));
+  }
+});
+
+test('URL の判定：全角・間の見えない文字も当てる', () => {
+  for (const url of ['http://a', 'HTTPS://a', 'ftp://a', 'www.example.com', 'ｗｗｗ．example', 'ｈｔｔｐ', 'a：／／b',
+    'ht\u200btp', 'ww\u200dw.a', 'w\ufe0fww.a', 'ht\u{e0069}tp']) assert.ok(c.assistHasUrl(url), JSON.stringify(url));
+  for (const text of ['', 'example.com', 'www', 'ht tp', '[link1]', '03-1234-5678']) assert.equal(c.assistHasUrl(text), false, text);
+});
+
+test('URL の印：作る形と読む形が合う', () => {
+  const pattern = new RegExp(c.ASSIST_LINK_MARK_PATTERN, 'g');
+  assert.deepEqual([...`a ${c.assistLinkMark(1)} b ${c.assistLinkMark(12)} [link0] [link]`.matchAll(pattern)].map((m) => Number(m[1])), [1, 12]);
+  assert.equal(c.assistHasUrl(c.assistLinkMark(1)), false);
+});
+
 const emptyBody = () => ({
-  use: 'trip_question', lang: 'ja', question: '', trip: { start: '', end: '', tz: '', currency: '', regions: [] },
+  use: 'trip_question', lang: 'ja', question: '', trip: { start: '', end: '', today: '', tz: '', currency: '', regions: [] },
   events: [], items: [], places: [], note: { title: '', body: '' }, records: [],
 });
 
@@ -215,7 +286,7 @@ test('バイト数：use と lang を除く全部の文字の値＋行 1 件に�
   const one = (patch) => c.assistBodyBytes({ ...emptyBody(), ...patch });
   const trip = (patch) => one({ trip: { ...emptyBody().trip, ...patch } });
   assert.equal(one({ question: 'aé' }), 3);
-  for (const key of ['start', 'end', 'tz', 'currency']) assert.equal(trip({ [key]: 'ab' }), 2, key);
+  for (const key of ['start', 'end', 'today', 'tz', 'currency']) assert.equal(trip({ [key]: 'ab' }), 2, key);
   assert.equal(trip({ regions: ['ab', 'あ'] }), 5);
   assert.equal(one({ note: { title: 'ab', body: '' } }), 2);
   assert.equal(one({ note: { title: '', body: 'a\nb' } }), 3);
@@ -276,24 +347,38 @@ const BROKEN = [
   ['要る物なし（問い）', 'trip_question', (q) => { q.question = ''; }, 'needs'],
   ['要る物なし（本文）', 'note_tidy', (q) => { q.note.body = ''; }, 'needs'],
   ['件数の超え（予定）', 'schedule_improve', (q) => {
-    q.events = rows(31, (n) => ({ ...q.events[0], n, title: 'a', tz: '' }));
+    q.events = rows(31, (n) => ({ ...q.events[1], n, title: 'a', tz: '' }));
   }, 'limit.count'],
-  ['件数の超え（記録 21）', 'record_category', (q) => { q.records = rows(21, (n) => ({ n, memo: 'a' })); }, 'limit.count'],
-  ['件数の超え（提案）', 'packing_missing', (q, a) => proposalsOf(a, 11), 'limit.proposals'],
+  ['件数の超え（記録 16）', 'record_category', (q) => { q.records = rows(16, (n) => ({ n, memo: 'a' })); }, 'limit.count'],
+  ['件数の超え（提案）', 'packing_missing', (q, a) => proposalsOf(a, 9), 'limit.proposals'],
   ['件数の超え（相談は提案 0）', 'trip_question', (q, a) => { a.proposals = [{ ...pairOf('packing_missing').answer.proposals[0] }]; }, 'limit.proposals'],
   ['問いが長い', 'trip_question', (q) => { q.question = 'a'.repeat(501); }, 'limit.question'],
   ['題が長い', 'trip_question', (q) => { q.items[0].title = 'a'.repeat(81); }, 'limit.title'],
   ['本文が長い', 'note_tidy', (q) => { q.note.body = 'a'.repeat(901); }, 'limit.note'],
   ['バイトの超え', 'note_tidy', (q) => { q.note.body = '🧤'.repeat(800); }, 'limit.bytes'],
   ['答えが長い', 'packing_missing', (q, a) => { a.answer = 'a'.repeat(201); }, 'limit.answer'],
-  ['理由が長い', 'packing_missing', (q, a) => { a.proposals[0].reason = 'a'.repeat(81); }, 'limit.reason'],
+  ['答えが長い（整理は 60）', 'note_tidy', (q, a) => { a.answer = 'a'.repeat(61); }, 'limit.answer'],
+  ['理由が長い', 'packing_missing', (q, a) => { a.proposals[0].reason = 'a'.repeat(21); }, 'limit.reason'],
   ['整えた本文が長い', 'note_tidy', (q, a) => { a.proposals[0].text = 'a'.repeat(1001); }, 'limit.text'],
   ['URL', 'packing_missing', (q, a) => { a.answer = 'see http://example.com'; }, 'answer.url'],
   ['知らない言語', 'trip_question', (q) => { q.lang = 'xx'; }, 'request.lang'],
   ['HTTP の本文が大きい', 'record_category', (q) => { q.records = rows(1000, (n) => ({ n, memo: 'a' })); }, 'limit.body'],
   ['残りの欄の名前', 'trip_question', (q, a) => { a.quota.extra = 1; }, 'answer.shape'],
   ['残りの欄の型', 'trip_question', (q, a) => { a.quota.text_remaining = '1'; }, 'answer.shape'],
-  ['提案の題が長い', 'packing_missing', (q, a) => { a.proposals[0].title = 'a'.repeat(81); }, 'limit.title'],
+  ['提案の題が長い', 'packing_missing', (q, a) => { a.proposals[0].title = 'a'.repeat(31); }, 'limit.proposalTitle'],
+  ['今日が無い', 'trip_question', (q) => { q.trip.today = ''; }, 'trip.today'],
+  ['日付を使わない用途の今日', 'record_category', (q) => { q.trip.today = '2026-12-23'; }, 'trip.today'],
+  ['時刻帯の形', 'trip_question', (q) => { q.trip.tz = 'Europe Paris'; }, 'format.tz'],
+  ['予定の時刻帯の形', 'trip_question', (q) => { q.events[0].tz = 'a'.repeat(65); }, 'format.tz'],
+  ['通貨の形', 'trip_question', (q) => { q.trip.currency = 'euro'; }, 'format.currency'],
+  ['地域が多い', 'schedule_improve', (q) => { q.trip.regions = rows(21, () => 'a'); }, 'limit.regions'],
+  ['見えない文字', 'trip_question', (q) => { q.items[0].title = 'a\u200bb'; }, 'text.invisible'],
+  ['見える文字が無い', 'trip_question', (q) => { q.items[0].title = '\u3000'; }, 'text.blank'],
+  ['送る本文の URL', 'note_tidy', (q) => { q.note.body = 'www.example.com'; }, 'request.url'],
+  ['予定の題の URL', 'trip_question', (q) => { q.events[0].title = 'http://a'; }, 'request.url'],
+  ['記録のメモの URL', 'record_category', (q) => { q.records[0].memo = 'www.a'; }, 'request.url'],
+  ['捨てた数の型', 'trip_question', (q, a) => { a.discarded = -1; }, 'answer.shape'],
+  ['捨てた数が無い', 'trip_question', (q, a) => { delete a.discarded; }, 'answer.shape'],
   ['題の改行', 'trip_question', (q) => { q.items[0].title = 'a\nb'; }, 'text.control'],
   ['本文の復帰', 'note_tidy', (q) => { q.note.body = 'a\r\nb'; }, 'text.body'],
   ['本文の壊れた文字', 'note_tidy', (q) => { q.note.body = 'a\ud800'; }, 'text.body'],
