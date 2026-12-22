@@ -12,6 +12,7 @@
  * 表は使う時に 1 回だけ整える。
  *
  * 直せていない限り（語の表と分け方。語のままの一致はいつも出る）：
+ * - 「残り予算」のような予算の残りは、横断検索では答えない（PP-01 とアシスタントの budget_left が受ける。つなぐまでは 0 件）
  * - 韓国語の地名などが聞き方の語と同じ形（`안 산` と空白を入れた地名）は、質問の語として外れる
  * - ひらがなだけの名詞がつなぎの語の並びになる物は、表（`KEEP_HIRA`）にある物だけ残る
  * - ひらがなで打った外来語（ふらいと・かふぇ）・「帰国便」のように漢字に続く「便」は、分野の語にならない
@@ -76,9 +77,9 @@ const TABLES: Record<AppLanguage, LanguageTable> = {
     f: /の|は|が|を|に|で|と|も|や|へ|か|ね|よ|お|ご|から|まで|です|ます|って|っけ|だっけ|かな|ある|した|して|してる|している|します|しますか|しました|する|てる|ください/.source,
     c: [
       /フライト|飛行機|航空便|便|搭乗|出発/.source,
-      /ホテル|宿泊|旅館|宿|チェックイン/.source,
+      /ホテル|宿泊|旅館|民宿|温泉宿|宿|チェックイン/.source,
       /予約/.source,
-      /チケット|航空券|切符|乗車券/.source,
+      /チケット|航空券|搭乗券|切符|乗車券/.source,
       /充電器|チャージャー|モバイルバッテリー/.source,
       /カフェ|喫茶店|喫茶/.source,
       /レストラン|食事処|飲食店/.source,
@@ -475,8 +476,12 @@ const CONCEPT_KINDS: readonly (readonly EventKind[])[] = [
 
 /** 広い分野の組（flight, hotel, reservation, restaurant, shopping, sightseeing, meal, transport）。残り（チケット・カフェ・空港・駅・電車・タクシー）は狭い */
 const WIDE_CONCEPTS: ReadonlySet<number> = new Set([0, 1, 2, 6, 12, 13, 14, 15]);
-/** 予約・チケットの組。ほかの分野の語がある時は、予定の種類に使わない（「フライト予約」でホテルの予約まで出さない） */
+/** 予約・チケットの組。ほかの分野の語が移動の物だけの時は、予定の種類に使わない（「フライト予約」でホテルの予約まで出さない） */
 const WEAK_CONCEPTS: ReadonlySet<number> = new Set([2, 3]);
+/** 聞き方の語（出発・搭乗・チェックイン）。打った側だけで使い、行を探す「同じ物の語」には入れない（「ホテル出発」は便ではない） */
+const ASK_ONLY = /^(?:出発|搭乗|チェックイン|departure|boarding)$/;
+/** 「〜の前」は、便や宿を聞いていない。まとめて 1 つの普通の語にする */
+const BEFORE_PHRASES = /(?:出発|チェックイン)前|before (?:departure|boarding)/g;
 /** 1 字の分野の語 */
 const SOLO_WORD = /^[便宿]$/;
 /** 「の便」「の宿」は、「の」で切る（「帰りの便」を 1 語にしない） */
@@ -834,6 +839,7 @@ export function parseSearchTerms(query: unknown, language: AppLanguage): ParsedS
       kept.push(typed);
     }
   }
+  spaced = spaced.replace(BEFORE_PHRASES, (w) => ` \u0001${kept.push(w) - 1} `);
   const jaFillers = languages.includes('ja') ? tableOf('ja').fillers : null;
   for (const token of spaced.split(' ')) {
     if (token === '') continue;
@@ -857,11 +863,13 @@ export function parseSearchTerms(query: unknown, language: AppLanguage): ParsedS
       match: domain ? matchOf(p.text, p.match, german) : p.match,
       loose: domain && p.text.length >= LOOSE_MIN,
       domain,
-      synonyms: p.words.filter((w) => w !== p.text).map((w) => matcher(w, matchOf(w, isLatinText(w) ? 'word' : 'part', german))),
+      synonyms: p.words.filter((w) => w !== p.text && !ASK_ONLY.test(w)).map((w) => matcher(w, matchOf(w, isLatinText(w) ? 'word' : 'part', german))),
     };
   });
   const groups = chosen.flatMap((p) => p.groups);
-  const used = groups.some((i) => !WEAK_CONCEPTS.has(i)) ? groups.filter((i) => !WEAK_CONCEPTS.has(i)) : groups;
+  const strong = groups.filter((i) => !WEAK_CONCEPTS.has(i));
+  const onlyMove = strong.length > 0 && strong.every((i) => CONCEPT_KINDS[i].length > 0 && CONCEPT_KINDS[i].every((k) => k === 'transport'));
+  const used = onlyMove ? strong : groups;
   const kindsOf = (list: readonly number[]) => [...new Set(list.flatMap((i) => CONCEPT_KINDS[i]))];
   return { phrase, questions, terms, eventKinds: kindsOf(used), wideKinds: kindsOf(used.filter((i) => WIDE_CONCEPTS.has(i))) };
 }

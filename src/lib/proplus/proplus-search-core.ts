@@ -4,8 +4,8 @@
  * 比べる前に、検索語と対象の文字を両方 NFKC で正規化して小文字にする。**語のままの部分一致**が一番上の段。
  * 画面の言語（`opts.language`）を渡すと、分けた語・分野の語・同じ物の語でも探す（`search-terms-core` の `matchSearchFields`）。並びは段の順で、
  * 語のままの一致の中は今までどおり（更新の新しい順）で、いつも先頭。予定の残りは、`opts.nowMs` から見て
- * まだ終わっていない物（段の順 → 近い順）→ 終わった物（段の順 → 新しい順）。予定の種類だけの一致（`kind`）は、予定にほかの一致が 1 件も無ければ全部出す。
- * ほかの一致がある時は、広い分野の語（`wideKinds`）の、まだ終わっていない予定だけを足す。言語を渡さなければ、語のままの一致だけ。
+ * 分野でない語（地名・便名）が全部ある行 → まだ終わっていない物（段の順 → 近い順）→ 終わった物（段の順 → 新しい順）。予定の種類だけの一致（`kind`）は、予定にほかの一致が 1 件も無ければ全部出す。
+ * ほかの一致がある時は、分野でない語が全部ある予定と、広い分野の語（`wideKinds`）の、まだ終わっていない予定だけを足す。言語を渡さなければ、語のままの一致だけ。
  * 対象：予定（題名・メモ）・場所（名前・メモ・開ける地図のリンク）・メモ（題名・本文）・持ち物と買い物（題名・メモ）・リマインダー（題名）・添付（題名・URL）。
  * 記録のメモ（`conversion_history.memo`）は別の読み取りだけのクエリ（`searchHistoryMemo`・W-18）。
  * 結果は種類ごとにまとめ、各 `searchPerKindMax` 件まで（`total` は上限で切る前の一致の件数）。削除済みは対象外。
@@ -21,8 +21,8 @@ import {
 import { openableMapUrl } from './map-link-core';
 import type { Place } from './places-core';
 import { eventRange, parseLocal, type TripEvent } from './trip-events-core';
-import { searchNeedle } from './search-normalize-core';
-import { MATCH_TIERS, matchSearchFields, parseSearchTerms, type ParsedSearch } from './search-terms-core';
+import { normalizeForSearch, searchNeedle } from './search-normalize-core';
+import { fieldHasTerm, MATCH_TIERS, matchSearchFields, parseSearchTerms, type ParsedSearch } from './search-terms-core';
 
 export { normalizeForSearch, searchNeedle } from './search-normalize-core';
 
@@ -53,7 +53,8 @@ export function parseSearchQuery(query: string, language: AppLanguage | undefine
 
 const KIND_RANK = MATCH_TIERS.indexOf('kind');
 
-type Hit<T> = { row: T; rank: number };
+// `named`：分野でない語（地名・便名）が全部ある行は 0、ほかは 1
+type Hit<T> = { row: T; rank: number; named: number };
 // メソッドの形にする（`pick` の行の型から予定の型へ、そのまま渡せる）
 type When<T> = { upcoming(row: T): boolean; group(row: T): number; start(row: T): number };
 
@@ -65,17 +66,24 @@ function pick<T extends { id: string; updatedAt: string; deletedAt: string | nul
   event?: { kindOf: (r: T) => TripEvent['kind']; when: When<T> },
 ): SearchGroup<T> {
   let hits: Hit<T>[] = [];
+  const names = parsed.terms.filter((x) => !x.domain);
+  const namedIn = (row: T) => {
+    if (names.length === 0) return false;
+    const texts = fields(row).filter((f): f is string => typeof f === 'string').map(normalizeForSearch);
+    return names.every((m) => texts.some((f) => fieldHasTerm(f, m)));
+  };
   for (const row of rows) {
     if (row.deletedAt !== null || (tripId !== undefined && tripOf(row) !== tripId)) continue;
     const tier = matchSearchFields(fields(row), parsed, event?.kindOf(row));
-    if (tier !== null) hits.push({ row, rank: MATCH_TIERS.indexOf(tier) });
+    if (tier !== null) hits.push({ row, rank: MATCH_TIERS.indexOf(tier), named: namedIn(row) ? 0 : 1 });
   }
-  // 上の段がある時、種類だけの一致は、広い分野の語の、まだ終わっていない予定だけ
+  // 上の段がある時、種類だけの一致は、分野でない語が全部ある予定と、広い分野の語の、まだ終わっていない予定だけ
   if (event && hits.some((h) => h.rank < KIND_RANK)) {
-    hits = hits.filter((h) => h.rank < KIND_RANK || (parsed.wideKinds.includes(event.kindOf(h.row)) && event.when.upcoming(h.row)));
+    hits = hits.filter((h) => h.rank < KIND_RANK || h.named === 0 || (parsed.wideKinds.includes(event.kindOf(h.row)) && event.when.upcoming(h.row)));
   }
-  // 語のままの一致が先頭。予定の残りは、終わっていない物が先（段の順 → 近い順）
+  // 語のままの一致が先頭。次に分野でない語が全部ある行（終わった予定でも上）。予定の残りは、終わっていない物が先（段の順 → 近い順）
   hits.sort((a, b) => Number(a.rank > 0) - Number(b.rank > 0)
+    || (a.rank > 0 ? a.named - b.named : 0)
     || (a.rank > 0 && event ? event.when.group(a.row) - event.when.group(b.row) : 0)
     || a.rank - b.rank
     || (a.rank > 0 && event ? event.when.start(a.row) - event.when.start(b.row) : 0)

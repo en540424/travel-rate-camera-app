@@ -892,7 +892,7 @@ const MUTANTS = [
   { id: "U8F-43 地図の core：経度の中心を ±180 の内側へ寄せない（端の近くで範囲がはみ出す）", file: "src/lib/proplus/places-core.ts", find: "longitude = Math.min(180 - halfLng, Math.max(-180 + halfLng, longitude));", replace: "", tests: ["src/lib/proplus/schedule-nav-core.test.mjs"] },
   { id: "U8F-44 地図の core：経度の差が 180 度を超える境を 90 度にする", file: "src/lib/proplus/places-core.ts", find: "const wraps = rawLngSpan > 180;", replace: "const wraps = rawLngSpan > 90;", tests: ["src/lib/proplus/schedule-nav-core.test.mjs","src/lib/proplus/schedule-screen-run.test.mjs"] },
   { id: "U8F-45 地図の core：2 点の余白をなくす", file: "src/lib/proplus/places-core.ts", find: "const PAIR_PADDING = 1.3;", replace: "const PAIR_PADDING = 1;", tests: ["src/lib/proplus/schedule-nav-core.test.mjs"] },
-  { id: 'U3S-01 種類だけの一致を、上の段があっても出す', file: SEARCHC, find: 'h.rank < KIND_RANK || (parsed', replace: 'true || (parsed', tests: [SEARCHU] },
+  { id: 'U3S-01 種類だけの一致を、上の段があっても出す', file: SEARCHC, find: 'h.rank < KIND_RANK || h.named', replace: 'true || h.named', tests: [SEARCHU] },
   { id: 'U3S-02 段の順で並べない', file: SEARCHC, find: '|| a.rank - b.rank\n', replace: '|| 0\n', tests: [SEARCHU] },
   { id: 'U3S-03 予定の種類を渡さない', file: SEARCHC, find: 'parsed, event?.kindOf(row));', replace: 'parsed);', tests: [SEARCHU] },
   { id: 'U3S-04 分けた語の段の予定をこれからの順にしない', file: SEARCHC, find: '(a.rank > 0 && event ? event.when.start(a.row) - event.when.start(b.row) : 0)', replace: '0', tests: [SEARCHU] },
@@ -922,7 +922,7 @@ const MUTANTS = [
   { id: 'U3S-28 終わった予定も足す', file: SEARCHC, find: ' && event.when.upcoming(h.row)', replace: '', tests: [SEARCHU] },
   { id: 'U3S-29 終わっていない物を先にしない', file: SEARCHC, find: 'event.when.group(a.row) - event.when.group(b.row)', replace: '0', tests: [SEARCHU] },
   { id: 'U3S-30 語のままの一致を先頭にしない', file: SEARCHC, find: 'Number(a.rank > 0) - Number(b.rank > 0)', replace: '0', tests: [SEARCHU] },
-  { id: 'U3S-31 予約・チケットを、ほかの分野の語があっても種類に使う', file: SEARCHT2, find: 'const used = groups.some', replace: 'const used = false && groups.some', tests: [SEARCHU] },
+  { id: 'U3S-31 予約・チケットを、ほかの分野の語があっても種類に使う', file: SEARCHT2, find: 'const used = onlyMove ? strong : groups;', replace: 'const used = groups;', tests: [SEARCHU] },
   { id: 'U3S-32 1 字の語を、漢字の続きにも当てる', file: SEARCHT2, find: 'if (!isHan(subject, at - 1) && !isHan(subject, end) && ', replace: 'if (', tests: [SEARCHU] },
   { id: 'U3S-33 お便り・便せんに当てる', file: SEARCHT2, find: ' && !(/^便$/.test(text) && /^[りせ]/.test(subject.slice(end)))', replace: '', tests: [SEARCHU] },
   { id: 'U3S-34 「の便」を切らない', file: SEARCHT2, find: 'text = text.replace(JA_SOLO_AFTER_NO, \' \')', replace: 'text = text', tests: [SEARCHU] },
@@ -937,6 +937,13 @@ const MUTANTS = [
   { id: 'U3S-43 壊れた開始時刻をそのまま時刻にする', file: SCOREC, find: 'fact.allDay || parseLocal(fact.startsLocal, false) !== null', replace: 'true', tests: [SEARCHU] },
   { id: 'U3S-44 壊れた終わりをそのまま渡す', file: SCOREC, find: 'const endsLocal = typeof fact.endsLocal === \'string\' && parseLocal(fact.endsLocal, fact.allDay === true) !== null ? fact.endsLocal : null;', replace: 'const endsLocal = fact.endsLocal;', tests: [SEARCHU] },
   { id: 'U3S-45 壊れた時刻帯で注記を作る', file: SCOREC, find: 'typeof fact.tz === \'string\' && isValidTimeZone(fact.tz) ?', replace: 'true ?', tests: [SEARCHU] },
+  { id: 'U3S-46 移動でない分野があっても予約を種類から外す', file: SEARCHT2, find: 'const used = onlyMove ? strong : groups;', replace: 'const used = strong.length > 0 ? strong : groups;', tests: [SEARCHU] },
+  { id: 'U3S-47 聞き方の語を行の側の同じ物の語に入れる', file: SEARCHT2, find: ' && !ASK_ONLY.test(w)', replace: '', tests: [SEARCHU] },
+  { id: 'U3S-48 「出発前」を分野の語に分ける', file: SEARCHT2, find: 'spaced = spaced.replace(BEFORE_PHRASES, ', replace: 'spaced = spaced.replace(/(?!)/g, ', tests: [SEARCHU] },
+  { id: 'U3S-49 分野でない語が全部ある行を先にしない', file: SEARCHC, find: '(a.rank > 0 ? a.named - b.named : 0)', replace: '0', tests: [SEARCHU] },
+  { id: 'U3S-50 語のままの一致の中も地名で並べ替える', file: SEARCHC, find: '(a.rank > 0 ? a.named - b.named : 0)', replace: '(a.named - b.named)', tests: [SEARCHU] },
+  { id: 'U3S-51 地名のある終わった種類一致を捨てる', file: SEARCHC, find: ' || h.named === 0 || ', replace: ' || ', tests: [SEARCHU] },
+  { id: 'U3S-52 地名の一部だけでも先にする', file: SEARCHC, find: 'return names.every(', replace: 'return names.some(', tests: [SEARCHU] },
 ];
 
 const args = process.argv.slice(2);
