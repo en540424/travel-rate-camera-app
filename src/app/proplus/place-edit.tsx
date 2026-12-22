@@ -4,6 +4,7 @@
  * - 地図で選んだ座標は `coordSource: 'manual'`（利用者が選んだ値。値の種類は増やさない＝保存の JSON・DB v8 の下書きに波及させない）
  * - 買い物マップの長押しから来た時は `lat`・`lng`、記録の詳細の「場所を登録」から来た時は `linkHistoryId`・`tripId` を受け取る
  * - 保存は「追加」「保存」を押した時だけ（長押しだけでは保存しない）
+ * - 地図のリンク（PP-09-B）：入力欄か公式の貼り付けボタンで受ける（開いただけではクリップボードを読まない）。保存へ渡すのは欄を変えた時だけ（`placeFormInput`）。閲覧のみでは「地図で開く」だけ
  *
  * 状態の決め・下書き・保存の入力は `lib/proplus/places-screen-core.ts`・`places-ops-core.ts`、結果から「戻る・残って理由を出す」と二重の押下・
  * 「前面にある時だけ戻る」は `lib/proplus/screen-flow-core.ts`（`hooks/use-apply-flow.ts`）の純粋関数（メモ・リマインダー・添付と同じ型）。
@@ -21,6 +22,7 @@ import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
 import { MapCanvas } from '@/components/proplus/map-canvas';
+import { MapLinkPasteButton } from '@/components/proplus/map-link-paste-button';
 import { AccessNotice, Chip, Notice, pp, Row } from '@/components/proplus/proplus-ui';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { ThemedText } from '@/components/themed-text';
@@ -30,6 +32,7 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
+import { useOpenMapLink } from '@/hooks/use-open-map-link';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { usePlaceLocation } from '@/hooks/use-place-location';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
@@ -42,8 +45,8 @@ import {
 } from '@/lib/proplus/opened-trip-core';
 import { buildRemovePlaceOp, buildSavePlaceOp, buildToggleLinkOp } from '@/lib/proplus/places-ops-core';
 import {
-  applyPlaceDraftPatch, chosenCoord, coordNoteKey, linkRecordOf, livePlaceById, manualCoordPatch, openPlaceDraft, parsePlaceEntryParams, pickedCoordPatch,
-  placeDraftPin, placeFormControls, placeLinkedHistoryIds, placeOtherPins, PLACE_RECORD_CHIPS_MAX, resolvePlaceEdit,
+  applyPlaceDraftPatch, blurredLinkPatch, chosenCoord, clearedLinkPatch, coordNoteKey, linkRecordOf, livePlaceById, manualCoordPatch, openPlaceDraft, parsePlaceEntryParams, pickedCoordPatch,
+  pastedLinkPatch, placeDraftPin, placeFormControls, placeLinkedHistoryIds, placeLinkView, placeOtherPins, PLACE_RECORD_CHIPS_MAX, resolvePlaceEdit,
   type PlaceDraft,
 } from '@/lib/proplus/places-screen-core';
 import { placeEventsSection } from '@/lib/proplus/schedule-nav-core';
@@ -53,6 +56,11 @@ import { formatHomeAmount } from '@/utils/format';
 import { formatEventTimeLocal } from '@/utils/locale-date-core';
 
 const KEYBOARD_BAR_ID = 'proplus-place-edit';
+
+/** 貼り付けを受けた時刻（ボタンが項目ごとに続けて呼ぶ分を、1 回の押しとして扱うため） */
+function receivedAt(): number {
+  return Date.now();
+}
 
 /** データの読み込みが終わってからフォームを作る（読み込み前の空の値で初期化して、保存で上書きしないため） */
 export default function PlaceEditScreen() {
@@ -155,6 +163,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   const access = useProPlusAccess();
   const { data } = useProPlusData();
   const location = usePlaceLocation();
+  const openMapLink = useOpenMapLink();
 
   // 開いた時の値。以後、場所の有無には依らない（削除の保存の間に一度「無い」になる）
   const [draft, setDraft] = useState<PlaceDraft>(() => openPlaceDraft(livePlaceById(data.places, placeId), picked));
@@ -179,6 +188,9 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   // 地図：今の座標（入力の文字列から読めた時だけ）と、同じ旅行のほかの場所（位置の目安）
   const chosen = chosenCoord(draft);
   const otherPins = placeOtherPins(data.places, placeId, tripId);
+  // 地図のリンク：保存済みの値は文字を出さず、種類の名前だけ。入力欄は空から始まる（クリップボードは読まない）
+  const storedLink = livePlaceById(data.places, placeId)?.mapUrl;
+  const link = placeLinkView(draft, storedLink);
   // この場所の予定（場所自身の旅行の予定だけ〈終了した旅行の場所でも出る。旅行を持たない場所は使用中の旅行〉。件数と日付順の最大 5 件＋「さらに n 件」。0 件なら節を出さない。
   // 場所の旅行が使用中と違う時は、行き先へ tripId を足す。行き先は core が組む）
   const placeEvents = placeEventsSection({ events: data.events, placeId, activeTripId, placeTripId: tripId, t, timeOf: (e) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language) });
@@ -204,6 +216,8 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
     if (!controls.saveEnabled) return;
     // 追加は、開いた時の旅行（記録の旅行）が保存の時にまだあるかを確かめる（無ければ別の旅行へ保存せず、理由を出して残る）。追加と記録の紐付けは1回の保存で
     flow.run(buildSavePlaceOp({ placeId, tripId, draft, linkHistoryId }), { leaveOnSuccess: true, requireTripId: mode === 'create' ? tripId : null });
+    // 地図のリンクの欄の案内は、保存を押した後にも出す
+    set({ linkChecked: true });
   }
 
   function remove() {
@@ -241,6 +255,36 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
       )}
       <FormInput label={t('proplus.place.name.label')} value={draft.name} onChangeText={(v) => set({ name: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.name.placeholder')} maxLength={60} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <FormInput label={t('proplus.place.memo.label')} value={draft.memo} onChangeText={(v) => set({ memo: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.memo.placeholder')} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      {(controls.fieldsEditable || link.app !== null) && (
+        <>
+          {controls.fieldsEditable ? (
+            <>
+              <FormInput label={t('proplus.mapLink.label')} value={draft.linkText ?? ''} accessibilityLabel={t('proplus.mapLink.label')}
+                onChangeText={(v) => set({ linkText: v, linkChecked: false, linkNotice: null })}
+                // 手で貼った時も、欄を離れたら 1 つのリンクは取り込んで入力欄を空にする（URL の文字を残さない）。打っている途中では畳まない
+                onBlur={() => setDraft((d) => applyPlaceDraftPatch(d, blurredLinkPatch(d), controls.fieldsEditable))}
+                multiline autoCapitalize="none" autoCorrect={false} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+              <MapLinkPasteButton onPaste={(text) => { const at = receivedAt(); setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text, at, storedLink), controls.fieldsEditable)); }} />
+            </>
+          ) : (
+            <ThemedText style={pp.h2}>{t('proplus.mapLink.label')}</ThemedText>
+          )}
+          {link.issue !== null && <ThemedText style={pp.error}>{t(link.issue)}</ThemedText>}
+          {controls.fieldsEditable && draft.linkNotice != null && <ThemedText style={pp.muted}>{t(draft.linkNotice)}</ThemedText>}
+          {controls.fieldsEditable && draft.linkNotice === 'proplus.mapLink.pasteKept' && draft.linkBurst?.http === true && <ThemedText style={pp.muted}>{t('proplus.mapLink.http')}</ThemedText>}
+          {link.app !== null && <ThemedText>{t(link.app === 'google' ? 'proplus.mapLink.found.google' : 'proplus.mapLink.found.apple')}</ThemedText>}
+          {link.openUrl !== null && (
+            <GhostButton
+              title={t('proplus.mapLink.open')}
+              accessibilityLabel={t('proplus.mapLink.open.a11y', { name: draft.name.trim() || t('proplus.map.draft.pin') })}
+              tone="primary"
+              onPress={() => openMapLink({ mapUrl: link.openUrl })}
+            />
+          )}
+          {controls.fieldsEditable && link.canClear && <GhostButton title={t('proplus.mapLink.clear')} tone="danger" onPress={() => set(clearedLinkPatch(draft, storedLink))} />}
+          {controls.fieldsEditable && <ThemedText style={pp.muted}>{t('proplus.mapLink.note.place')}</ThemedText>}
+        </>
+      )}
       <ThemedText style={pp.h2}>{t('proplus.place.coord.heading')}</ThemedText>
       {/* 地図を長押しして位置を選ぶ（選んだ地点は青いピン）。保存は下の「追加」「保存」を押した時だけ */}
       <MapCanvas

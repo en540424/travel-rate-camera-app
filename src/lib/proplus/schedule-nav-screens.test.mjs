@@ -252,7 +252,8 @@ test('予定の画面：リンクで入り直したら前の操作の選びを�
   assert.ok(text.includes('picked !== null && picked.key === key ? picked.selection : null'));
   assert.ok(text.includes('const isTarget = e.id === view.targetEventId;'));
   assert.ok(text.includes('highlighted={isTarget}'));
-  assert.ok(text.includes("accessibilityLabel={isTarget ? joinSubParts([title, sub, t('proplus.schedule.target')], t) : undefined}"));
+  // 期待の変更の理由（PP-09-B）：本体の読み上げの文は子の文字を隠すので、足した短いメモ（`note`。無ければ飛ばされる）も入れる
+  assert.ok(text.includes("accessibilityLabel={isTarget ? joinSubParts([title, sub, note, t('proplus.schedule.target')], t) : undefined}"));
   assert.ok(text.includes('disabled={view.prev === null}') && text.includes('disabled={view.next === null}'));
   assert.ok(text.includes('if (view.prev !== null) choose(view.prev);') && text.includes('if (view.next !== null) choose(view.next);'));
   assert.ok(text.includes('setPicked({ key, selection });'));
@@ -374,7 +375,8 @@ test('LinkRow：本体と地図へのリンクは別々の押せる部品（入�
   const isPressable = (n) => (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && n.tagName.getText(sf) === 'Pressable';
   const pressables = [];
   walk(linkRow, (n) => { if (isPressable(n)) pressables.push(n); });
-  assert.equal(pressables.length, 2);
+  // 期待の変更の理由（PP-09-B）：本体の下の「地図で開く」（footer）を足して 3 つ。入れ子にしない決まりは同じ
+  assert.equal(pressables.length, 3);
   for (const p of pressables) {
     // 押せる部品の子孫に、別の押せる部品が入っていない
     const el = ts.isJsxOpeningElement(p) ? p.parent : p;
@@ -387,6 +389,7 @@ test('LinkRow：本体と地図へのリンクは別々の押せる部品（入�
   assert.ok(body.includes('highlighted && styles.rowOn'));
   assert.ok(body.includes('{highlighted && badge ?'));
   assert.ok(body.includes('accessibilityLabel={accessibilityLabel}') && body.includes('accessibilityLabel={action.accessibilityLabel}'));
+  assert.ok(body.includes('accessibilityLabel={footer.accessibilityLabel}'));
   const step = stepButton.getText(sf);
   assert.ok(step.includes('disabled={disabled}') && step.includes('accessibilityState={{ disabled }}') && step.includes('accessibilityRole="button"'));
 });

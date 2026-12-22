@@ -5,7 +5,7 @@
  * （今までの画面の式）。**追加と記録の紐付けは1回の保存で**（片方だけ残らないように）。**削除は `removedAttachmentPaths` を `proPlusOps.deletePlace` がそのまま返す**
  * （`apply` が保存できた後で、場所に付いた添付のファイルを消す：INV-17）。
  */
-import { placeFormInput, type PlaceDraft } from './places-screen-core';
+import { mapLinkEntry, placeFormInput, type PlaceDraft } from './places-screen-core';
 import { proPlusOps } from './proplus-engine-core';
 import type { OpContext } from './proplus-store-core';
 import type { ProPlusStateV2 } from './proplus-v2-core';
@@ -17,12 +17,21 @@ import type { ProPlusStateV2 } from './proplus-v2-core';
 export function buildSavePlaceOp(args: { placeId: string | null; tripId: number | null; draft: PlaceDraft; linkHistoryId: number | null }) {
   const input = placeFormInput(args.draft, args.tripId);
   const { placeId, linkHistoryId } = args;
-  return (s: ProPlusStateV2, c: OpContext) => {
+  const { issue } = mapLinkEntry(args.draft);
+  const run = (s: ProPlusStateV2, c: OpContext) => {
     if (placeId !== null) return proPlusOps.updatePlace(s, placeId, input, c);
     const added = proPlusOps.addPlace(s, input, c);
     if (!added.ok || linkHistoryId === null) return added;
     const link = proPlusOps.setRecordPlace(added.state, linkHistoryId, added.value.id, c);
     return link.ok ? { ok: true as const, state: link.state, value: added.value } : link;
+  };
+  if (issue === null) return run;
+  // 地図のリンクの欄が 1 つに決まらない時は、保存の理由を欄の案内と同じ文にする（2 つ貼ったのに「見分けられません」と言わない）
+  return (s: ProPlusStateV2, c: OpContext) => {
+    const r = run(s, c);
+    if (r.ok) return r;
+    const generic = c.t('proplus.place.error.mapUrlInvalid');
+    return { ...r, errors: r.errors.map((e) => (e === generic ? c.t(issue) : e)) };
   };
 }
 

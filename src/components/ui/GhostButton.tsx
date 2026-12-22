@@ -10,6 +10,8 @@ export interface GhostButtonProps {
   tone?: GhostButtonTone;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
+  /** 読み上げの文（省略すると `title`） */
+  accessibilityLabel?: string;
 }
 
 const TONE_COLOR: Record<GhostButtonTone, string> = {
@@ -19,12 +21,13 @@ const TONE_COLOR: Record<GhostButtonTone, string> = {
 };
 
 /** 弱アクション（文字のみ）。「あとで」「プランを変更」等 */
-export function GhostButton({ title, onPress, tone = 'default', disabled = false, style }: GhostButtonProps) {
+export function GhostButton({ title, onPress, tone = 'default', disabled = false, style, accessibilityLabel }: GhostButtonProps) {
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled }}
       style={({ pressed }) => [
         styles.base,

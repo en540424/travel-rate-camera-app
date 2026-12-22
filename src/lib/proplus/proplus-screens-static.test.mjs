@@ -51,6 +51,8 @@ const EXPECTED_RUNS = {
   // 単位3：予定は保存と削除（2）・場所は保存と削除と記録の紐付け（3）
   'src/app/proplus/event-edit.tsx': 2,
   'src/app/proplus/place-edit.tsx': 3,
+  // PP-09-B：貼り付けて追加は保存1つ
+  'src/app/proplus/import.tsx': 1,
 };
 
 const codeOf = (p) => stripComments(readSource(p));
@@ -1030,7 +1032,12 @@ test('W-17：添付の画面・hook は import の許可リストと外へ出る
 });
 
 test('単位3：予定・場所の編集の画面・hook は import の許可リストと外へ出る識別子の規則に載り、ログを出さない・日本語を直書きしない・外のアプリへ直接出ない', () => {
-  assert.deepEqual([...EDIT_ALLOW_PATHS].sort(), ['src/app/proplus/event-edit.tsx', 'src/app/proplus/place-edit.tsx', 'src/hooks/use-event-calendar.ts', 'src/hooks/use-place-location.ts']);
+  // 期待の変更の理由（PP-09-B）：地図のリンクを開く hook と、公式の貼り付けボタンの部品を足した（同じ規則を当てる）
+  assert.deepEqual([...EDIT_ALLOW_PATHS].sort(), [
+    'src/app/proplus/event-edit.tsx', 'src/app/proplus/place-edit.tsx', 'src/components/proplus/map-link-paste-button.tsx',
+    // H-X50：入力がある時に戻る確認の hook
+    'src/hooks/use-discard-guard.ts', 'src/hooks/use-event-calendar.ts', 'src/hooks/use-open-map-link.ts', 'src/hooks/use-place-location.ts',
+  ]);
   for (const p of EDIT_ALLOW_PATHS) {
     assert.ok(Object.hasOwn(SEARCH_IMPORT_ALLOW, p), `${p}: 許可リストにある`);
     assert.deepEqual(allowListViolations(codeOf(p), p), [], p);
@@ -1228,6 +1235,8 @@ test('B1-S4 許可リスト（H-X25 5-B）：経路で旅行を開く画面・�
     'src/app/proplus/attachments-detail.tsx',
     'src/app/proplus/attachments.tsx',
     'src/app/proplus/event-edit.tsx',
+    // PP-09-B：貼り付けて追加（経路の引数で追加先の旅行を開く画面）
+    'src/app/proplus/import.tsx',
     'src/app/proplus/lists-copy.tsx',
     'src/app/proplus/lists-edit.tsx',
     'src/app/proplus/lists.tsx',

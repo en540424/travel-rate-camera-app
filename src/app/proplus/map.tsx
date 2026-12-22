@@ -33,12 +33,14 @@ import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { categoryLabelKey, normalizeCategoryId } from '@/config/categories';
 import type { HistoryRow } from '@/db/queries/history';
+import { useOpenMapLink } from '@/hooks/use-open-map-link';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useTripRecords } from '@/hooks/use-trip-records';
 import { useT } from '@/i18n';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { getCurrentLocation, openExternalUrl } from '@/lib/proplus/device-services';
+import { openableMapUrl } from '@/lib/proplus/map-link-core';
 import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeAddParams, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
 import {
   externalNavigationUrl, formatDistance, hasCoordinate, pinKindForSummary, recordNameSource, sortPlaces, summarizePlaceRecords,
@@ -76,6 +78,8 @@ export default function ShoppingMapScreen() {
   const screen = useMemo(() => resolveMapScreen({ tripId: listTripId, openedGate: opened.gate }), [listTripId, opened.gate]);
   const shownTripId = screen.kind === 'ready' ? screen.tripId : null;
   const addParams = routeTripParams(route);
+  // 「貼り付けて追加」の入り口が買い物マップである事だけを、固定の値で伝える
+  const importParams = routeAddParams(route, { from: 'map' });
   const banner = openedTripBannerMessage(opened.banner);
   const gate = navGate(access, blockedReason);
   const linkedPlace = gate.open ? parsePlaceParam(params.place, data.places, shownTripId) : null;
@@ -85,6 +89,7 @@ export default function ShoppingMapScreen() {
   // 長押しで選んだ、まだ保存していない地点
   const [draft, setDraft] = useState<{ lat: number; lng: number } | null>(null);
   const editable = canEditProPlusData(access) && !blockedReason;
+  const openMapLink = useOpenMapLink();
 
   const tripFilter = onlyThisTrip && shownTripId !== null ? shownTripId : null;
   const places = useMemo(() => (screen.kind === 'ready' ? sortPlaces(data.places, here, tripFilter) : []), [screen.kind, data.places, here, tripFilter]);
@@ -218,6 +223,7 @@ export default function ShoppingMapScreen() {
         <SecondaryButton title={locating ? t('proplus.map.locating') : t('proplus.map.here')} onPress={locate} disabled={locating} style={{ flex: 1 }} />
         {editable && <PrimaryButton title={t('proplus.map.add')} onPress={() => router.push({ pathname: '/proplus/place-edit', params: addParams })} style={{ flex: 1 }} />}
       </View>
+      {editable && <SecondaryButton title={t('proplus.import.entry')} onPress={() => router.push({ pathname: '/proplus/import', params: importParams })} />}
       <View style={pp.chips}>
         <Chip label={opened.name !== null ? t('proplus.map.filter.thisTripNamed', { name: opened.name }) : t('proplus.map.filter.thisTrip')} selected={onlyThisTrip} onPress={() => setOnlyThisTrip(true)} />
         <Chip label={t('proplus.map.filter.allTrips')} selected={!onlyThisTrip} onPress={() => setOnlyThisTrip(false)} />
@@ -238,6 +244,7 @@ export default function ShoppingMapScreen() {
                 summary={summaries.get(p.id) ?? null}
                 selected={p.id === selectedId}
                 onNavigate={(app) => navigate(p, app)}
+                onOpenLink={gate.open && openableMapUrl(p) !== null ? () => openMapLink(p) : null}
               />
             </View>
           ))}
@@ -257,11 +264,14 @@ function PlaceCard({
   summary,
   selected,
   onNavigate,
+  onOpenLink,
 }: {
   place: PlaceWithDistance;
   summary: PlaceRecordSummary<HistoryRow> | null;
   selected: boolean;
   onNavigate: (app: 'apple' | 'google') => void;
+  /** 登録した地図のリンクを開く（開けるリンクが無ければ null） */
+  onOpenLink: (() => void) | null;
 }) {
   const t = useT();
   const kind = summary ? pinKindForSummary(summary) : 'place';
@@ -310,6 +320,9 @@ function PlaceCard({
       </View>
 
       <View style={styles.navRow}>
+        {onOpenLink !== null && (
+          <GhostButton title={t('proplus.mapLink.open')} accessibilityLabel={t('proplus.mapLink.open.a11y', { name: place.name })} tone="primary" onPress={onOpenLink} />
+        )}
         <GhostButton title={t('proplus.map.navApple')} tone="primary" onPress={() => onNavigate('apple')} />
         <GhostButton title={t('proplus.map.navGoogle')} onPress={() => onNavigate('google')} />
       </View>

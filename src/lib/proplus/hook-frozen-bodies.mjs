@@ -108,4 +108,19 @@ export const FROZEN_HOOK_BODIES = {
     "const TRIPS_KEY = 'travelrate:trips';",
     "export function useOpenedTrip(route: RouteTripId): OpenedTripLoad { const id = routeTripToRead(route); return useMemo(() => resolveOpenedTripLoad({ id, result: id === null ? null : openedTripOfStoredRows(localStorage.getItem(TRIPS_KEY), id) }), [id]); }",
   ],
+  "src/hooks/use-open-map-link.ts": [
+    "import { useCallback } from 'react';",
+    "import { Alert, Linking } from 'react-native';",
+    "import { useT } from '@/i18n';",
+    "import { openHttpsUrl } from '@/lib/proplus/attachments-screen-core';",
+    "import { openableMapUrl } from '@/lib/proplus/map-link-core';",
+    "export function useOpenMapLink() { const t = useT(); return useCallback((place: { mapUrl?: string | null; }): void => { void openHttpsUrl({ canOpen: (u) => Linking.canOpenURL(u), open: (u) => Linking.openURL(u) }, openableMapUrl(place)).then((outcome) => { if (outcome !== 'opened') Alert.alert(t('proplus.map.openFailed')); }); }, [t]); }",
+  ],
+  "src/hooks/use-discard-guard.ts": [
+    "import { useNavigation } from 'expo-router';",
+    "import { usePreventRemove } from 'expo-router/react-navigation';",
+    "import { Alert } from 'react-native';",
+    "import { useT, type MessageKey } from '@/i18n';",
+    "export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; }): void { const t = useT(); const navigation = useNavigation(); usePreventRemove(active, ({ data }) => { Alert.alert(t(keys.title), t(keys.body), [ { text: t('itemEdit.alert.discard.keep'), style: 'cancel' }, { text: t('itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => { if (navigation.isFocused()) navigation.dispatch({ source: undefined, ...data.action }); } }, ]); }); }",
+  ],
 };

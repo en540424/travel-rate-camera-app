@@ -35,6 +35,8 @@ import {
 import {
   addEvent, addPlace, setRecordPlace, updateEvent, updatePlace, type Clock, type OpContext,
 } from './proplus-store-core';
+import { parseMapLink } from './map-link-core';
+import { setPlaceMapUrl } from './place-map-url-core';
 import { applyWatchOps, type WatchOp, type WatchOpAck } from './proplus-watch-ops-core';
 import {
   assertSerializableV2, deleteEventV2, deletePlaceV2, EMPTY_PROPLUS_STATE_V2, liftV1Op, reconcileWithRecordsV2,
@@ -130,12 +132,14 @@ function issueMessage(i: ProPlusIssue, t: TypedTranslator): string {
 
 /**
  * `apply((s, c) => proPlusOps.xxx(s, …, c))` の `proPlusOps`。追加・更新・紐付けは版 1 の関数を `liftV1Op` で版 2 の状態へ掛ける。
+ * `setPlaceMapUrl` だけは版 2 の状態を直に受ける（変化なしの時に同じ参照の状態を返すため）。
  * **削除は版 1 の `deletePlace`・`deleteEvent` を使わず**、版 2 の `deletePlaceV2`・`deleteEventV2`（メモの `eventId`・持ち物の `placeId` を外し、
  * 添付を論理削除する）。論理削除した添付のファイルは `removedAttachmentPaths` で返し、store が保存できた後で消す
  */
 export const proPlusOps = {
-  addPlace: (s: ProPlusStateV2, input: Parameters<typeof addPlace>[1], c: OpContext) => liftV1Op(s, (v1) => addPlace(v1, input, c)),
-  updatePlace: (s: ProPlusStateV2, id: string, input: Parameters<typeof updatePlace>[2], c: OpContext) => liftV1Op(s, (v1) => updatePlace(v1, id, input, c)),
+  addPlace: (s: ProPlusStateV2, input: Parameters<typeof addPlace>[1], c: OpContext) => liftV1Op(s, (v1) => addPlace(v1, input, c, parseMapLink)),
+  updatePlace: (s: ProPlusStateV2, id: string, input: Parameters<typeof updatePlace>[2], c: OpContext) => liftV1Op(s, (v1) => updatePlace(v1, id, input, c, parseMapLink)),
+  setPlaceMapUrl,
   setRecordPlace: (s: ProPlusStateV2, historyId: number, placeId: string | null, c: OpContext) => liftV1Op(s, (v1) => setRecordPlace(v1, historyId, placeId, c)),
   addEvent: (s: ProPlusStateV2, input: Parameters<typeof addEvent>[1], c: OpContext, trip?: Parameters<typeof addEvent>[3]) => liftV1Op(s, (v1) => addEvent(v1, input, c, trip)),
   updateEvent: (s: ProPlusStateV2, id: string, input: Parameters<typeof updateEvent>[2], c: OpContext, trip?: Parameters<typeof updateEvent>[4]) => liftV1Op(s, (v1) => updateEvent(v1, id, input, c, trip)),

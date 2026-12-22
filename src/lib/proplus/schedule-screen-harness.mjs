@@ -32,6 +32,7 @@ const real = {
   // H-X25 5-B B3b：経路の引数 `tripId` で旅行を開く（本物の核）と、地図の画面が使う座標の文字（本物）
   opened: await import('./opened-trip-core.ts'),
   proplusNav: await import('./proplus-nav-core.ts'),
+  mapLink: await import('./map-link-core.ts'),
 };
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
@@ -112,6 +113,7 @@ export function loadMapCanvas(source) {
 export function mountScreen(source, state) {
   const t = createTranslator(DICTIONARIES, 'ja');
   const pushes = [];
+  const mapLinkOpens = [];
   const scrolls = [];
   const calls = { tripTimeZone: [] };
   const listeners = [];
@@ -195,6 +197,9 @@ export function mountScreen(source, state) {
     },
     '@/lib/proplus/opened-trip-core': real.opened,
     '@/lib/proplus/proplus-nav-core': real.proplusNav,
+    // PP-09-B：地図のリンク。開く hook は、渡された場所を `mapLinkOpens` に記録するだけの偽物（開ける値の決めは本物の core）
+    '@/lib/proplus/map-link-core': real.mapLink,
+    '@/hooks/use-open-map-link': { useOpenMapLink: () => (place) => mapLinkOpens.push(place) },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
     '@/utils/locale-date-core': real.localeDate,
@@ -275,6 +280,7 @@ export function mountScreen(source, state) {
       for (const s of slots) if (s !== undefined && typeof s.cleanup === 'function') { const c = s.cleanup; s.cleanup = undefined; c(); }
     },
     pushes,
+    mapLinkOpens,
     scrolls,
     calls,
     appState: {

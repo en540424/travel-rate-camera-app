@@ -583,10 +583,12 @@ test('静的：schedule-nav-core は時計・端末の時刻帯・日付の書�
   assert.equal((code.match(/args\.days\.map\(/g) ?? []).length, 1);
   // import は固定（新しい依存を足さない）。期待の変更の理由（H-X25 5-B B3b）：開いている旅行の終了の印・日程（`scheduleTripSpan`）と地図への導線（`routeMapHref`）のために、
   // 予定の編集の核（`events-screen-core`：`eventFormTrip`・`eventTripRange`。同じ式を2つ持たない）と、開いている旅行の核（`opened-trip-core`：`screenTripId`・`routeAddParams`）を足した。どちらも時計・端末を読まない純粋な核
+  // 期待の変更の理由（PP-09-B）：予定の行の「地図で開く」の出し分け（`openableLinkPlace`）のために `map-link-core`（通信をしない純粋関数）を足した
   const imports = [...code.matchAll(/^import (?:type )?\{([^}]*)\} from '([^']+)';/gm)].map((m) => `${m[2]}:${m[1].split(',').map((s) => s.trim().replace(/^type /, '')).filter(Boolean).sort().join(',')}`);
   assert.deepEqual(imports.sort(), [
     './events-screen-core:EventFormTrip,eventFormTrip,eventTripRange',
     './opened-trip-core:OpenedTripGate,OpenedTripLoad,RouteTripId,routeAddParams,screenTripId',
+    './map-link-core:openableMapUrl',
     './places-core:Place,hasCoordinate',
     './proplus-access-core:ProPlusAccess,canViewProPlusData',
     './proplus-projection-core:localDateIn',
