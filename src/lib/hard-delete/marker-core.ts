@@ -177,7 +177,8 @@ async function writeAndVerify(kv: MarkerKv, key: string, text: string): Promise<
 
 /**
  * 正しくない印は書かない（`not_written`。kv に触れない）。
- * `written` でも `droppedPhotos` が 0 でなければ、その写真の名前は控えられていない（I-7。呼び手は記録を消す前に見る）。
+ * `droppedPhotos` は、このアプリが作らない形なので印に入れなかった名前の数。`written` なら、0 でなくても記録は消してよい
+ * （I-7。止めると記録が永久に残る。その写真のファイルには触らない）。数は結果として上へ渡す。
  * 数えるには、控える名前を `buildTripDeleteMarker` に通さず、そのまま渡す（組み立てで先に捨てると 0 になる）。
  */
 export async function writeTripDeleteMarker(kv: MarkerKv, marker: TripDeleteMarker): Promise<TripMarkerWriteResult> {
