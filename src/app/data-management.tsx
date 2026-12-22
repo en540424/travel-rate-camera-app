@@ -4,25 +4,16 @@ import { Alert, Platform, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { SettingRow, SettingSection } from '@/components/ui';
-import { categoryLabelKey } from '@/config/categories';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
 import { useT } from '@/i18n';
 import { REGION_FORMAT, REGIONAL_FORMATS } from '@/i18n/region-format';
-import {
-  buildCsvFilename,
-  buildHistoryCsv,
-  type CsvFormat,
-  csvLabelsFromTranslator,
-  withUtf8Bom,
-} from '@/lib/csv-export-core';
+import type { CsvFormat } from '@/lib/csv-export-core';
 import { createCsvFormatChoice } from '@/lib/csv-format-preference';
-import { shareCsv, type CsvShareResult } from '@/lib/csv-export-service';
+import { shareHistoryCsv } from '@/lib/trip-csv-export';
 import { color, radius, shadow } from '@/theme/tokens';
-import { savedLocalCsvCells } from '@/utils/history-date-core';
-import { roundInHomeCurrency } from '@/utils/home-currency-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 
 function StatCard({ label, value, tone }: { label: string; value: string; tone?: 'candidate' | 'purchased' }) {
@@ -33,12 +24,6 @@ function StatCard({ label, value, tone }: { label: string; value: string; tone?:
       <ThemedText style={styles.statLabel}>{label}</ThemedText>
     </View>
   );
-}
-
-/** 端末のローカル日付を "YYYY-MM-DD" で返す（ファイル名用。UTCへ寄せない） */
-function todayDateKey(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 export default function DataManagementScreen() {
@@ -139,46 +124,10 @@ export default function DataManagementScreen() {
 
     setIsExporting(true);
     try {
-      // CSV の組み立て・共有の失敗（基準通貨の配線漏れの throw を含む）は「書き出せませんでした」へ流す
-      // （未処理の Promise にして、利用者に何も出ないまま終わらせない。GX-06 段階 c-3）
-      let result: CsvShareResult;
       // 形式：フラグが偽なら待たずに comma。真なら、選びの読み込みが終わっていなければ終わりを待ってから決める（読みは失敗しても例外にならない）
       const format = REGIONAL_FORMATS ? await csvChoice.formatForExport() : csvChoice.current();
-      try {
-        const csv = withUtf8Bom(
-          buildHistoryCsv(
-            history.map((row) => ({
-              createdAt: row.created_at,
-              entryDate: row.entry_date,
-              category: row.category,
-              memo: row.memo,
-              isPurchased: (row.is_purchased ?? 0) === 1,
-              currency: row.currency,
-              foreignAmount: row.foreign_amount,
-              jpyAmount: row.jpy_amount,
-              rateUsed: row.rate_used,
-              // 記録の基準通貨（読み出し時に付く）。全記録が 'JPY' なら CSV は今と同じ（GX-06 段階 c-3）
-              homeCurrency: row.home_currency,
-              // 保存時の時差（H-X18）のある記録だけ、現地の保存日時と時差を渡す（無い記録は null＝空のセル。補わない）。全部 null なら CSV は今と同じ
-              ...savedLocalCsvCells(row),
-            })),
-            // CSV の言語＝表示言語（H-GX12・Human 決定A）。見出し・状態・円以外の基準通貨の見出し・分類名を、
-            // すべて同じ表示言語の t から引く（混在させない）。多言語が無効な本番では t は常に ja＝出力は以前と同じ。
-            // カテゴリー名は config/categories.ts の labelKey を唯一の正とする（別mapを作らない）
-            {
-              tripName: activeTrip.name,
-              categoryLabelOf: (slug) => t(categoryLabelKey(slug)),
-              ...csvLabelsFromTranslator(t),
-              roundInHome: roundInHomeCurrency,
-              format,
-            },
-          ),
-        );
-        result = await shareCsv(buildCsvFilename(activeTrip.name, todayDateKey()), csv, t('dataManagement.export.dialogTitle'));
-      } catch (e) {
-        console.warn('[csv export]', e);
-        result = { status: 'error' };
-      }
+      // 行の組み立てと共有は trip-csv-export（旅行の削除の前の書き出しと同じ道）。失敗は投げずに status で返る
+      const result = await shareHistoryCsv(history, activeTrip.name, t, format);
       if (result.status === 'unavailable') {
         Alert.alert(t('dataManagement.alert.unavailable.title'), t('dataManagement.alert.unavailable.body'), [
           { text: t('common.ok') },

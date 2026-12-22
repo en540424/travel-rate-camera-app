@@ -6,7 +6,7 @@
  *  C-2  時差のある行がある → 見出しの「保存日時」だけが「保存日時(UTC)」に替わり、最後に2列（現地の日時・UTCとの時差）。時差の無い行は空のセル（補わない）
  *  C-3  文字：`UTC+09:00` 等は先頭が U（数式の守りの `'` が付かない）・名前（#13）は CSV に書かない・端末の時刻帯が変わっても同じバイト
  *  C-4  辞書：13言語に3つの見出し・`savedAtUtc` は UTC と分かる・`csvLabelsFromTranslator` が渡す
- *  C-5  配線：行から2つのセルを作る本物の関数（`savedLocalCsvCells`）を実行する（`created_time_zone` は渡さない）・`data-management.tsx` はその関数を1回呼ぶ・見出しの文言を渡さない呼び出しは投げる
+ *  C-5  配線：行から2つのセルを作る本物の関数（`savedLocalCsvCells`）を実行する（`created_time_zone` は渡さない）・`trip-csv-export.ts`（データ管理の CSV の組み立て）はその関数を1回呼ぶ・見出しの文言を渡さない呼び出しは投げる
  */
 import { deepEqual, equal, ok, throws } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -254,10 +254,11 @@ test('C-5 行 → 2つのセル（本物の `savedLocalCsvCells`）：時差の�
 });
 
 test('C-5 静的：画面は本物の関数（`savedLocalCsvCells`）を1回だけ呼び、名前を渡さない・CSV の組み立て部は日本語を持たない・見出しの位置は定数', () => {
-  const dm = strip(read('../app/data-management.tsx'));
+  const dm = strip(read('./trip-csv-export.ts'));
   equal((dm.match(/\.\.\.savedLocalCsvCells\(row\),/g) ?? []).length, 1, '行から2つのセルを作る関数を1回呼ぶ');
   ok(!/savedLocalDateTimeText|utcOffsetText|savedUtcOffsetMin/.test(dm), '画面は2つのセルを自前で作らない（関数に集める）');
   const csvCall = dm.slice(dm.indexOf('buildHistoryCsv('), dm.indexOf('shareCsv(buildCsvFilename'));
+  ok(csvCall.length > 0, '切り出しが空でない');
   ok(!csvCall.includes('created_time_zone') && !csvCall.includes('time_zone'), '名前（#13）は CSV に渡さない');
   const core = strip(read('./csv-export-core.ts'));
   for (const word of ['保存日時', '現地', '時差']) ok(!core.includes(word), `組み立て部に日本語が無い：${word}`);

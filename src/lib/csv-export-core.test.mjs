@@ -272,10 +272,10 @@ test('buildHistoryCsv: JPY建ての丸めは見出し行・列数を変えない
   equal(lines[1].split(',').length, CSV_HEADER_KEYS.length);
 });
 
-// 本番（data-management.tsx）が、分類名・見出し・状態を**同じ表示言語の t** から注入していること（H-GX12・2026-12-01 Human 決定A）。
+// 本番（データ管理の CSV の組み立て＝trip-csv-export.ts）が、分類名・見出し・状態を**同じ表示言語の t** から注入していること（H-GX12・2026-12-01 Human 決定A）。
 // 以前は ja 固定だった。表示言語が ja なら、このテストの「categoryLabelKey＋ja の辞書」と同じ値になる（バイト一致は csv-export-ja-bytes.test.mjs）
-test('data-management.tsx は CSV の分類名・見出し・状態を同じ表示言語の t から注入している（ja の辞書と t の混在なし）', () => {
-  const src = readFileSync(new URL('../app/data-management.tsx', import.meta.url), 'utf8');
+test('データ管理の CSV の組み立て（trip-csv-export.ts）は分類名・見出し・状態を同じ表示言語の t から注入している（ja の辞書と t の混在なし）', () => {
+  const src = readFileSync(new URL('./trip-csv-export.ts', import.meta.url), 'utf8');
   ok(src.includes('categoryLabelOf: (slug) => t(categoryLabelKey(slug)),'));
   ok(src.includes('...csvLabelsFromTranslator(t),'));
   ok(src.includes("import { categoryLabelKey } from '@/config/categories';"));

@@ -190,7 +190,7 @@ test('H-GX12：多言語が無効な本番では表示言語は常に ja（日�
 });
 
 test('H-GX12：書き出しの画面は見出し・状態・分類名を同じ表示言語の t から引く（ja 固定の辞書の値を混ぜない）', () => {
-  const screen = readFileSync(new URL('../app/data-management.tsx', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('./trip-csv-export.ts', import.meta.url), 'utf8');
   ok(/\.\.\.csvLabelsFromTranslator\(t\)/.test(screen), 'csvLabelsFromTranslator(t)');
   ok(/categoryLabelOf: \(slug\) => t\(categoryLabelKey\(slug\)\)/.test(screen), '分類名も同じ t');
   // データは DB の行をそのまま写す（換算し直さない・保存額とレートを変えない。Fable 監査 SF3）

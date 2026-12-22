@@ -140,11 +140,12 @@ test('データ管理：画面の ja は従来の文と1文字も違わない（
 });
 
 test('データ管理：CSV の中身（見出し・状態・カテゴリー名）は画面のキーと共用せず、すべて同じ表示言語の t から（H-GX12）', () => {
-  const dm = src('../app/data-management.tsx');
+  const dm = src('../lib/trip-csv-export.ts');
   // 2026-12-01 Human 決定A：CSV の言語＝表示言語。分類名も見出し・状態と同じ t（以前の ja 固定＋2列だけ t の混在を解消）
   ok(dm.includes('categoryLabelOf: (slug) => t(categoryLabelKey(slug))'));
   // 画面のキー（dataManagement.*）は buildHistoryCsv の呼び出しの中に入っていない
   const csvCall = dm.slice(dm.indexOf('buildHistoryCsv('), dm.indexOf('shareCsv(buildCsvFilename'));
+  ok(csvCall.length > 0, '切り出しが空でない');
   ok(!csvCall.includes("t('dataManagement."));
   ok(!csvCall.includes("t('common."));
   // 見出しの10列・円以外の2列・「状態」の2つは csvLabelsFromTranslator(t) の1か所で、csv.* のキーだけから作る
@@ -483,8 +484,8 @@ test('AI 翻訳の画面：残りの警告は数が null でない時だけ出�
   ok(screen.includes('voice.warningRemainingMs != null &&'));
 });
 
-test('CSV の共有の題：data-management が dataManagement.export.dialogTitle を渡し、ja は従来の「CSVを書き出す」（Fable 5.2 の監査 nit 1）', () => {
-  const dm = src('../app/data-management.tsx');
+test('CSV の共有の題：データ管理の CSV の共有（trip-csv-export）が dataManagement.export.dialogTitle を渡し、ja は従来の「CSVを書き出す」（Fable 5.2 の監査 nit 1）', () => {
+  const dm = src('../lib/trip-csv-export.ts');
   ok(dm.includes("csv, t('dataManagement.export.dialogTitle'));"));
   equal(ja('dataManagement.export.dialogTitle'), 'CSVを書き出す');
   ok(src('../lib/csv-export-service.ts').includes('dialogTitle: string'));
