@@ -145,9 +145,9 @@ export type ProPlusResetLeft = ProPlusDeletePart | 'marker';
 export type ProPlusDeletePortName = keyof ProPlusDeleteHooks;
 
 export type ResetAllFailure =
-  /** 始めていない（何も書かない・消さない）。`not_marked`：`started` の正しい PX-08 の印が無い。`marker_failed`：PX-06 の印を書けず、無いと確かめた */
+  /** この回では始めていない（何も書かない・消さない。前の回が途中まで消している事はある）。`not_marked`：`started` の正しい PX-08 の印が無い。`marker_failed`：PX-06 の印を書けず、無いと確かめた */
   | 'not_confirmed' | 'not_marked' | 'marker_unreadable' | 'newer_version' | 'marker_failed'
-  /** 何も消していないが、PX-06 の印が残ったかもしれない（次の `load` が続きを流し得る） */
+  /** この回では何も消していないが、PX-06 の印が残ったかもしれない（次の `load` が続きを流し得る） */
   | 'marker_unsettled'
   /** 6 ファイルか添付が残っている・無いと確かめられない */
   | 'files_left'
