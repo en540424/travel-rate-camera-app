@@ -281,6 +281,8 @@ const EVASIONS = [
   ['⑤lib/fx の別名のファイルが fx-service を再 export し、画面がそれを import', { 'lib/fx/fx-anything.ts': "export * from './fx-service';", 'app/(tabs)/evil.tsx': "import { runFxRefresh } from '@/lib/fx/fx-anything';" }],
   ['⑥fx-service が fx-source-http を再 export → 別名 → 画面', { 'lib/fx/fx-service.ts': "export * from './fx-source-http';", 'lib/fx/fx-anything.ts': "export * from './fx-service';", 'app/(tabs)/evil.tsx': "import { fetchJson } from '@/lib/fx/fx-anything';" }],
   ['⑦hooks/use-fx-bridge.ts が runFxRefresh・createFxServiceDeps を再 export し、画面がそれを import', { 'hooks/use-fx-bridge.ts': "export { runFxRefresh, createFxServiceDeps } from '@/lib/fx/fx-service';", 'app/(tabs)/evil.tsx': "import { runFxRefresh } from '@/hooks/use-fx-bridge';" }],
+  ['⑧c hooks が fx の消す口を import', { 'hooks/use-other.ts': "import { createDeviceFxErasers } from '@/lib/fx/fx-storage-erase';" }],
+  ['⑧d 消す口のファイルが別の為替の核を取り込めない場所から core を値で取り込む', { 'lib/fx/fx-erase-more.ts': "import { FX_KV_KEYS } from '@/lib/fx/fx-storage-core';" }],
   ['⑧a components/ui が fx-storage を import', { 'components/ui/evil.tsx': "import { s } from '@/lib/fx/fx-storage';" }],
   ['⑧b (tabs) の外の画面が fx-storage を import', { 'app/trip-create.tsx': "import { s } from '@/lib/fx/fx-storage';" }],
   ['⑧c stores が fx-trip-access を import', { 'stores/evil.ts': "import { t } from '@/db/queries/fx-trip-access';" }],

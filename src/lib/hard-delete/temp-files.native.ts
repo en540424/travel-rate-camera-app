@@ -26,3 +26,11 @@ export async function removeCsvTempFiles(): Promise<void> {
   }
   if (failure) throw failure;
 }
+
+/** 撮影・選択の写し（キャッシュの直下の決まったフォルダー）を丸ごと消す。全データの削除の門だけが使う。`name` は登録簿の名前 */
+export async function removeCaptureCache(name: string): Promise<void> {
+  const dir = FileSystem.cacheDirectory;
+  // 名前が空・区切りを持つ時は、キャッシュ全体や外を指し得るので触らない
+  if (!dir || !/^[A-Za-z0-9_-]+$/.test(name)) return;
+  await FileSystem.deleteAsync(`${dir}${name}`, { idempotent: true });
+}

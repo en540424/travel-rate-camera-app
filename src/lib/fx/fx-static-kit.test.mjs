@@ -247,7 +247,9 @@ export const GUARDS = {
   'lib/fx/fx-source-direct': ['lib/fx/fx-source'],
   'lib/fx/fx-source-mock': ['lib/fx/fx-source'],
   'lib/fx/fx-storage': ['hooks/use-fx-deps'],
-  'lib/fx/fx-storage-core': ['lib/fx/fx-storage'], // 画面・hooks から値で取り込まない（型だけの import は fx-service・fx-run-types・stores/fx-store が持つ）
+  'lib/fx/fx-storage-core': ['lib/fx/fx-storage', 'lib/fx/fx-storage-erase'], // 画面・hooks から値で取り込まない（型だけの import は fx-service・fx-run-types・stores/fx-store が持つ）
+  // 消す口だけ（PX-08）：取り込めるのは全データの削除の実体（起動の門が使う）だけ
+  'lib/fx/fx-storage-erase': ['lib/hard-delete/all-delete'],
   'db/queries/fx-trip-access': ['hooks/use-fx-deps'],
   'hooks/use-fx-deps': ['hooks/use-fx', 'hooks/use-fx-actions'],
   'hooks/use-fx-auto-refresh': ['app/_layout'],

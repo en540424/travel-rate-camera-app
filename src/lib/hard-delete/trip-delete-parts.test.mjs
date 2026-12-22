@@ -191,11 +191,11 @@ describe('静的な守り', () => {
     deepEqual(count, [['src/db/queries/hard-delete.ts', 4], ['src/db/queries/history.ts', 3]]);
   });
 
-  test('I-13：消す DB の関数の呼び手は PX-07 の実体だけ（PX-08 の全削除はまだ無い）', () => {
+  test('I-13：消す DB の関数の呼び手は PX-07 の実体と、PX-08 の全削除の実体（HD-06）だけ', () => {
     const only = ['src/db/queries/hard-delete.ts', 'src/lib/hard-delete/trip-delete.native.ts'];
     deepEqual(filesWith(/\bdeleteTripRow\b/), only);
     deepEqual(filesWith(/\bsweepTripHistory\b/), only);
-    deepEqual(filesWith(/\bdeleteAllDbData\b/), ['src/db/queries/hard-delete.ts']);
+    deepEqual(filesWith(/\bdeleteAllDbData\b/), ['src/db/queries/hard-delete.ts', 'src/lib/hard-delete/all-delete.native.ts']);
   });
 
   test('I-13：削除の流れはまだどの画面・hook からも呼ばない（HD-07・HD-09 が足す時に、ここへ足す）', () => {

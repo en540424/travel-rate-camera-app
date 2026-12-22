@@ -5,7 +5,7 @@
  *
  * 持ち主の外にキーの文字列を出さない静的な試験が在る：
  * - 現地の言語のキーは、持ち主の定数を取り込む
- * - 為替の 3 キーは、文字列でも値の import でも持てない（`fx-storage-core` を値で取り込めるのは `fx-storage` だけ）。
+ * - 為替の 3 キーは、文字列でも値の import でも持てない（`fx-storage-core` を値で取り込めるのは `fx-storage` と、消す口だけの `fx-storage-erase`）。
  *   行は `fxKey`（`FX_KV_KEYS` の欄の名前。型だけを取り込む）で持ち、実際のキーは呼び手が `FxKvKeyNames` で渡す
  */
 import type { FX_KV_KEYS } from '../fx/fx-storage-core';
@@ -121,7 +121,9 @@ export const STORAGE_CODE_FILES = {
     'src/lib/csv-format-preference.ts',
     'src/lib/currency-recent.ts',
     'src/lib/dev-plan-override.ts',
+    'src/lib/fx/fx-storage-erase.ts',
     'src/lib/fx/fx-storage.ts',
+    'src/lib/hard-delete/all-delete.native.ts',
     'src/lib/hard-delete/trip-delete.native.ts',
     'src/lib/home-currency-default.ts',
     'src/lib/proplus/proplus-storage.ts',
@@ -138,6 +140,7 @@ export const STORAGE_CODE_FILES = {
     'src/hooks/use-photo-translation.ts',
     'src/lib/ai/ai-consent.ts',
     'src/lib/csv-export-service.ts',
+    'src/lib/hard-delete/all-delete.native.ts',
     'src/lib/hard-delete/temp-files.native.ts',
     'src/lib/hard-delete/trip-delete.native.ts',
     'src/lib/proplus/proplus-storage.ts',
@@ -156,7 +159,9 @@ export const STORAGE_CODE_FILES = {
     'src/hooks/use-rates.web.ts',
     'src/hooks/use-trip-reader.ts',
     'src/hooks/use-trips.ts',
+    'src/lib/fx/fx-storage-erase.web.ts',
     'src/lib/fx/fx-storage.web.ts',
+    'src/lib/hard-delete/all-delete.ts',
     'src/lib/hard-delete/trip-delete.ts',
     'src/lib/home-currency-default.web.ts',
     'src/lib/proplus/proplus-storage.web.ts',

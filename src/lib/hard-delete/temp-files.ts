@@ -2,3 +2,5 @@
 export async function clearImageCache(): Promise<void> {}
 
 export async function removeCsvTempFiles(): Promise<void> {}
+
+export async function removeCaptureCache(_name: string): Promise<void> {}
