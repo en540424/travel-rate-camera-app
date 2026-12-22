@@ -173,7 +173,7 @@ const BASE_LIMITS: AssistLimits = {
 };
 
 const PACKING_LIMITS = {
-  events_max: 30, items_max: 40, regions_max: 20, proposals_max: 8, answer_max_chars: 60, proposal_title_max_chars: 50, reason_max_chars: 20,
+  events_max: 30, items_max: 40, regions_max: 20, proposals_max: 7, answer_max_chars: 60, proposal_title_max_chars: 50, reason_max_chars: 20,
 } as const;
 
 /**
@@ -184,7 +184,7 @@ const PACKING_LIMITS = {
 export const ASSIST_LIMITS: Readonly<Record<AssistUse, Readonly<AssistLimits>>> = {
   packing_missing: { ...BASE_LIMITS, ...PACKING_LIMITS },
   packing_destination: { ...BASE_LIMITS, ...PACKING_LIMITS, question_max_chars: 500 },
-  schedule_improve: { ...BASE_LIMITS, events_max: 30, regions_max: 20, proposals_max: 10, reason_max_chars: 40 },
+  schedule_improve: { ...BASE_LIMITS, events_max: 30, regions_max: 20, proposals_max: 8, reason_max_chars: 40 },
   note_tidy: {
     ...BASE_LIMITS,
     note_max_chars: 900, max_bytes: 3000, max_input_tokens: 4500, max_output_tokens: 2500, answer_max_chars: 60,
@@ -315,9 +315,9 @@ export function assistBodyBytes(body: AssistRequestBody): number {
 
 // ─── 出力の見積もり（中継も同じ式） ───
 
-/** 見積もりの仮定：文章の欄は 1 文字 2 トークン・JSON の残り（ASCII）は 3 文字で 1 トークン。本物の API では未実測 */
+/** 見積もりの仮定：文章の欄は 1 文字 2 トークン・JSON の残り（ASCII）は 2 文字で 1 トークン。本物の API では未実測 */
 export const ASSIST_TOKENS_PER_CHAR = 2;
-export const ASSIST_ASCII_CHARS_PER_TOKEN = 3;
+export const ASSIST_ASCII_CHARS_PER_TOKEN = 2;
 
 /**
  * 事業者の答え（空白の無い JSON）が一番長い時の出力トークンの見積もり。

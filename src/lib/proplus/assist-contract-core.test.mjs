@@ -223,6 +223,8 @@ test('上限どうしの関係', () => {
 
 test('出力の見積もり：1 文字 2.0 トークンで、どの用途も出力の上限に収まる', () => {
   assert.equal(c.ASSIST_TOKENS_PER_CHAR, 2);
+  assert.equal(c.ASSIST_ASCII_CHARS_PER_TOKEN, 2);
+  assert.deepEqual([c.ASSIST_LIMITS.packing_missing.proposals_max, c.ASSIST_LIMITS.packing_destination.proposals_max, c.ASSIST_LIMITS.schedule_improve.proposals_max], [7, 7, 8]);
   for (const use of c.ASSIST_USES) {
     assert.ok(c.assistWorstOutputTokens(use) <= c.ASSIST_LIMITS[use].max_output_tokens, `${use}: ${c.assistWorstOutputTokens(use)}`);
   }
@@ -233,7 +235,7 @@ test('出力の見積もり：1 文字 2.0 トークンで、どの用途も出�
   assert.equal(worst({ proposal_title_max_chars: base.proposal_title_max_chars + 1 }) - worst({}), 2 * base.proposals_max);
   assert.equal(worst({ reason_max_chars: base.reason_max_chars + 1 }) - worst({}), 2 * base.proposals_max);
   assert.ok(worst({ proposals_max: 10 }) > base.max_output_tokens);
-  assert.equal(worst({ items_max: base.items_max + 3 }) - worst({}), 3);
+  assert.equal(worst({ items_max: base.items_max + 2 }) - worst({}), 3);
   const note = c.ASSIST_LIMITS.note_tidy;
   assert.equal(c.assistWorstOutputTokens('note_tidy', { ...note, text_max_chars: 1001 }) - c.assistWorstOutputTokens('note_tidy'), 2);
 });
@@ -350,7 +352,7 @@ const BROKEN = [
     q.events = rows(31, (n) => ({ ...q.events[1], n, title: 'a', tz: '' }));
   }, 'limit.count'],
   ['件数の超え（記録 16）', 'record_category', (q) => { q.records = rows(16, (n) => ({ n, memo: 'a' })); }, 'limit.count'],
-  ['件数の超え（提案）', 'packing_missing', (q, a) => proposalsOf(a, 9), 'limit.proposals'],
+  ['件数の超え（提案）', 'packing_missing', (q, a) => proposalsOf(a, 8), 'limit.proposals'],
   ['件数の超え（相談は提案 0）', 'trip_question', (q, a) => { a.proposals = [{ ...pairOf('packing_missing').answer.proposals[0] }]; }, 'limit.proposals'],
   ['問いが長い', 'trip_question', (q) => { q.question = 'a'.repeat(501); }, 'limit.question'],
   ['題が長い', 'trip_question', (q) => { q.items[0].title = 'a'.repeat(81); }, 'limit.title'],

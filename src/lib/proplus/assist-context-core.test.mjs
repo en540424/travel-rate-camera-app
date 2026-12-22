@@ -561,6 +561,47 @@ test('印の乱数：置き換えた後は URL が無く、戻すと元と同じ
   assert.ok(Date.now() - started < 5000);
 });
 
+test('印：URL の続きはひらがなの手前で止める。道の形が後ろにあれば続きと読む', () => {
+  const sent = (s) => l.assistMaskLinks([s]).texts[0];
+  for (const [from, to] of [
+    ['https://tabelog.com/を予約した。人数は4人', '[link1]を予約した。人数は4人'],
+    ['https://example.com/abcで予約したので9/10の14時に行く', '[link1]で予約したので9/10の14時に行く'],
+    ['https://a.jp/?q=を見て', '[link1]を見て'],
+    // 道の形が後ろにある・まだ host が無い：素で残さない
+    ['https://a.jp/お知らせ/TOKEN', '[link1]'],
+    ['https://a.jp/お知らせ/12345', '[link1]'],
+    ['https://a.jp/お知らせ.html', '[link1]'],
+    ['https://a.jp/よやく/9f3ab2c', '[link1]'],
+    ['https://a.jp/よやく/12-AB34', '[link1]'],
+    ['https://a.jp/よやく/1a', '[link1]'],
+    ['https://a.jp/よやく-RESERVE123', '[link1]'],
+    ['https://a.jp/お知らせ?id=TOKEN', '[link1]'],
+    ['https://a.jp/よてい/', '[link1]'],
+    ['http://例え.jp/道', '[link1]'],
+    ['http://ひらがな。', '[link1]。'],
+    ['www.ひらがな', '[link1]'],
+  ]) {
+    assert.equal(sent(from), to, from);
+    const m = l.assistMaskLinks([from]);
+    assert.deepEqual(l.assistRestoreLinks(m.texts, m.links), { texts: [from], missing: [] });
+  }
+});
+
+test('範囲：頭の記号を外して読んだ URL は、記号の次から選んでも丸ごと含める', () => {
+  // 後ろに別の URL が続いて、記号の後ろだけでも URL と読める形も同じ
+  for (const body of ['x ://ex.org/TOKEN y', 'x ://ex.org/TOKEN予約はftp://a.com/z y']) {
+  const at = body.indexOf(':');
+  for (const start of [at + 1, at + 2, at + 3]) {
+    const v = ok(ranged(body, { start, end: body.length }));
+    assert.equal(v.noteRange.start, at, String(start));
+    assert.ok(!v.body.note.body.includes('ex.org'), v.body.note.body);
+  }
+  }
+  // `:` の無い記号は広げない
+  const paren = '前 (https://a.jp/x';
+  assert.equal(ok(ranged(paren, { start: paren.indexOf('h'), end: paren.length })).noteRange.start, paren.indexOf('h'));
+});
+
 test('印：元から書いてある番号は使わない。知らない印は外し、欠けた URL は missing', () => {
   const { texts, links } = l.assistMaskLinks(['see [link1] and [link3]', 'https://a.b/1 https://a.b/2 https://a.b/3']);
   assert.deepEqual(texts, ['see [link1] and [link3]', '[link2] [link4] [link5]']);

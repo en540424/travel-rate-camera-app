@@ -5,6 +5,9 @@
  * - 置き換えた後の値は、必ず `assistHasUrl` が false
  * - URL の切れ目：空白・括弧・句読点まで。ASCII でない字（日本語の道の名前など）は、前が `/ ? = & # %` で終わるか、
  *   その先の一続きにそれらがある時は URL の続きと読む。取りすぎた字は、戻せば元のままになる
+ * - 続きはひらがなの手前で止める（地の文を印に飲み込まない）。ひらがなより後ろが道の形（`?=&#%`・`/英字`・`/3 桁以上`・終わりの `/`・
+ *   拡張子・
+ *   英数字 6 字以上の塊）の時と、まだ host が無い時（`://`・`www.` の直後）は、URL を素で残さない方を取って続きと読む
  * - `http`・`://`・`www.` のどれも無い住所（`example.com/…`）は URL と読まない（約束の判定のとおり）
  */
 import {
@@ -19,6 +22,10 @@ const STOP = /[\s<>"`（）「」『』【】〈〉《》、。，！；＜＞�
 const ASCII_GRAPHIC = /^[\x21-\x7e]+$/;
 const CONTINUES_AT_END = /[/=?&#%]$/;
 const CONTINUES_INSIDE = /[/=?&#%]/;
+const HIRAGANA = /[\u3041-\u309f]/;
+/** ひらがなより後ろに、URL の続きらしい形がある */
+const PATH_AFTER_HIRAGANA = /[?=&#%]|\/[A-Za-z_~-]|\/[0-9]{3,}|\/[0-9]+[A-Za-z_]|[A-Za-z0-9_-]{6,}|\/$|\.[A-Za-z]{2,5}(?![A-Za-z])/;
+const NO_HOST_YET = /(?::\/\/|www\.)$/i;
 
 const isJoiner = (ch: string): boolean => {
   const c = ch.codePointAt(0) as number;
@@ -45,9 +52,9 @@ function trimEdges(run: string): { head: string; url: string; tail: string } {
 }
 
 /** 文を、そのままの部分と URL の部分に分ける */
-function split(text: string): { s: string; url: boolean }[] {
+function split(text: string): { s: string; url: boolean; lead?: number }[] {
   const chars = Array.from(text);
-  const parts: { s: string; url: boolean }[] = [];
+  const parts: { s: string; url: boolean; lead?: number }[] = [];
   let plain = '';
   let i = 0;
   while (i < chars.length) {
@@ -66,13 +73,18 @@ function split(text: string): { s: string; url: boolean }[] {
     while (j < chars.length && !STOP.test(chars[j])) {
       let k = j;
       while (k < chars.length && !STOP.test(chars[k])) k++;
+      const noHost = NO_HOST_YET.test(run.normalize('NFKC'));
+      const hiragana = noHost ? -1 : chars.slice(j, k).findIndex((ch) => HIRAGANA.test(ch));
+      const stop = hiragana >= 0 && !PATH_AFTER_HIRAGANA.test(chars.slice(j + hiragana, k).join('').normalize('NFKC'));
+      if (stop) k = j + hiragana;
       const rest = chars.slice(j, k).join('');
-      if (!CONTINUES_AT_END.test(run.normalize('NFKC')) && !CONTINUES_INSIDE.test(rest.normalize('NFKC'))) break;
+      if (rest === '' || (!noHost && !CONTINUES_AT_END.test(run.normalize('NFKC')) && !CONTINUES_INSIDE.test(rest.normalize('NFKC')))) break;
       run += rest;
       j = k;
     }
     const { head, url, tail } = trimEdges(run);
-    parts.push({ s: plain + head, url: false }, { s: url, url: true });
+    // 頭から外した記号に `:` がある時（`://…`）は、範囲を広げる時に記号も URL の内とする（記号の次から選ぶと URL と読めなくなる）
+    parts.push({ s: plain + head, url: false }, { s: url, url: true, lead: head.includes(':') ? head.length : 0 });
     plain = tail;
     i = j;
   }
@@ -104,7 +116,7 @@ export function assistUrlSpans(raw: string): [number, number][] {
   const spans: [number, number][] = [];
   let pos = 0;
   for (const part of split(text)) {
-    if (part.url && part.s !== '') spans.push([from[pos], to[pos + part.s.length - 1]]);
+    if (part.url && part.s !== '') spans.push([from[pos - (part.lead ?? 0)], to[pos + part.s.length - 1]]);
     pos += part.s.length;
   }
   return spans;

@@ -18,7 +18,7 @@ import {
   type AssistChange, type AssistDraft, type AssistLimits, type AssistLinks, type AssistProposal, type AssistRef, type AssistRefs,
   type AssistUse, type AssistUseRule, type EventTimes, type PlaceMatch,
 } from './assist-contract-core';
-import { assistRestoreLinks } from './assist-links-core';
+import { assistMaskLinks, assistRestoreLinks } from './assist-links-core';
 import { checkListDraft, EMPTY_LIST_DRAFT } from './lists-screen-core';
 import { checkDraft } from './notes-screen-core';
 import { isReminderActive, reminderFireAt } from './proplus-reminders-core';
@@ -48,11 +48,12 @@ export type AssistReadInput = {
  * 問題の印。`past`・`reminder_*`・`place_missing` の印の文は、画面がこの印から出す（`place_missing` は `errors` にも文が入る）。
  * - 保存できない（`errors` にも文が入る）：`read_only`・`gone`・`changed`・`same_target`・`place_missing`（予定が消えた場所を指したまま）
  * - 知らせるだけ：`duplicate_item`（`warnings` にも文が入る）・`past`（始まりが過去になる）・`reminder_moves`（相対の通知もいっしょに動く）・
- *   `reminder_past`（動いた通知の時刻が過去）・`reminder_fixed`（日時を決めた通知は動かない）・`period`（旅行の期間の外。`warnings` にも文が入る）
+ *   `reminder_past`（動いた通知の時刻が過去）・`reminder_again`（鳴り終わった相対の通知がもう一度鳴る）・
+ *   `reminder_fixed`（始まりを変えても、まだ鳴っていない日時指定の通知は動かない）・`period`（旅行の期間の外。`warnings` にも文が入る）
  */
 export type AssistProblemCode =
   | 'read_only' | 'gone' | 'changed' | 'same_target' | 'place_missing'
-  | 'duplicate_item' | 'past' | 'reminder_moves' | 'reminder_past' | 'reminder_fixed' | 'period';
+  | 'duplicate_item' | 'past' | 'reminder_moves' | 'reminder_past' | 'reminder_again' | 'reminder_fixed' | 'period';
 
 export type AssistDraftCheck = { errors: string[]; warnings: string[]; codes: AssistProblemCode[] };
 
@@ -112,15 +113,20 @@ function exact(s: string, max: number, clean: (v: string) => string): string | n
 }
 
 /** `urls` の印だけを外す（元から書いてある印は残す）。返す `urls` は外した物 */
-function dropMarks(s: string, links: AssistLinks): { text: string; urls: string[] } {
-  const urls: string[] = [];
+function dropMarks(s: string, links: AssistLinks): { text: string; dropped: [number, string][] } {
+  const dropped: [number, string][] = [];
   const text = s.replace(new RegExp(ASSIST_LINK_MARK_PATTERN, 'g'), (mark, n) => {
     const url = links.urls.get(Number(n));
     if (url === undefined) return mark;
-    urls.push(url);
+    dropped.push([Number(n), url]);
     return '';
   });
-  return { text: text.replace(/ {2,}/g, ' ').trim(), urls };
+  return { text: text.replace(/ {2,}/g, ' ').trim(), dropped };
+}
+
+/** 文の中にある、戻す表の番号 */
+function marksOf(s: string, links: AssistLinks): number[] {
+  return dropMarks(s, links).dropped.map(([n]) => n);
 }
 
 const titleFits = (s: string): boolean => assistCharCount(s) <= PROPLUS_LIMITS.listItemTitleMax;
@@ -133,33 +139,46 @@ function restoredItemTitle(marked: string, c: BuildContext): string {
 
 /**
  * 整えたメモの印を戻す。題が 80 字を超える時は、題の印を外して、その URL を本文の終わりに足す。
- * 本文の上限を超える分と、AI が印を落とした分は `missing`（画面が知らせる）。
+ * 本文の上限を超える分と、AI が印を落とした分は `missing`（画面が知らせる）。欠けたかは印の番号で見る（URL の文字の含み方では見ない）。
  */
 function restoredNote(title: string, body: string, source: TripNote, c: BuildContext): { title: string; body: string; missing: string[] } {
   const links = c.refs.links;
   const restored = assistRestoreLinks([title, body], links);
   let outTitle = cleanLine(restored.texts[0]);
   let outBody = cleanBlock(restored.texts[1]);
-  const missing = new Set(restored.missing);
+  const inBody = new Set(marksOf(body, links));
+  const present = new Set(marksOf(title, links));
   const fits = (b: string) => !checkDraft({ title: 't', body: b, pinned: false, eventId: null }).bodyOver;
   // 戻すと本文が上限を超える時は、本文の印を外して、URL は知らせる
   if (!fits(outBody)) {
     const bare = dropMarks(body, links);
     outBody = cleanBlock(assistRestoreLinks([bare.text], links).texts[0]);
-    bare.urls.forEach((u) => missing.add(u));
+    inBody.clear();
   }
   if (!titleFits(outTitle)) {
     const bare = dropMarks(title, links);
     outTitle = cleanLine(assistRestoreLinks([bare.text], links).texts[0]);
-    for (const url of bare.urls) {
-      if (outBody.includes(url)) continue;
+    for (const [n, url] of bare.dropped) {
+      // 本文に残る印が同じ URL なら、足さなくても本文にある
+      if ([...inBody].some((k) => links.urls.get(k) === url)) continue;
       const next = outBody === '' ? url : `${outBody}\n${url}`;
-      if (fits(next)) outBody = next;
-      else missing.add(url);
+      if (fits(next)) {
+        outBody = next;
+        inBody.add(n);
+      } else present.delete(n);
     }
   }
-  if (!assistHasVisible(outTitle)) outTitle = source.title;
-  return { title: outTitle, body: outBody, missing: [...missing].filter((u) => !outTitle.includes(u) && !outBody.includes(u)) };
+  inBody.forEach((n) => present.add(n));
+  const lost = [...links.urls].filter(([n]) => !present.has(n)).map(([, url]) => url);
+  if (!assistHasVisible(outTitle)) {
+    outTitle = source.title;
+    // 元の題の URL は題にある。同じ URL を 1 つずつ外す
+    for (const url of assistMaskLinks([source.title]).links.urls.values()) {
+      const at = lost.indexOf(url);
+      if (at >= 0) lost.splice(at, 1);
+    }
+  }
+  return { title: outTitle, body: outBody, missing: [...new Set(lost)] };
 }
 
 /** 持ち物を比べる形（`trip-events-core` の題の比べ方と同じ） */
@@ -242,6 +261,7 @@ function wallText(minutes: number, allDay: boolean): string {
 }
 
 const DAY_MIN = 1440;
+const NEXT_DAY_MAX_MIN = 720;
 /** 日付の通し番号 */
 function dayNumber(local: string): number {
   return Date.UTC(Number(local.slice(0, 4)), Number(local.slice(5, 7)) - 1, Number(local.slice(8, 10))) / 86_400_000;
@@ -262,7 +282,7 @@ function existsInZone(local: string, tz: string): boolean {
  * 欄の形（`YYYY-MM-DD`・`HH:mm`）は、組み立てた文字列を `parseLocal` に通して確かめる。
  * `move_event` の欄（空＝今のまま）から、変えた後の時刻を作る。作れなければ null。
  * 終わりが空＝今の長さ（壁時計の差）を保つ。終わりが無い予定は無いまま。終日は日付だけを使い、日数を保つ。
- * 終わりが指定された時：今の長さが 24 時間未満（終わりが無い物も）なら「始まりの次に来るその時刻」。24 時間以上なら今の日付の差を保つ。
+ * 終わりが指定された時：今の長さが 24 時間未満（終わりが無い物も）なら「始まりの次に来るその時刻」。24 時間以上なら今の日付の差を保つ。 翌日へ送るのは、元が日をまたぐか、送った後が 12 時間未満の時だけ（ほかは捨てる）。
  */
 function movedTimes(e: TripEvent, p: Pick<AssistProposal, 'date' | 'start' | 'end'>): EventTimes | null {
   const oldStart = wallMinutes(e.startsLocal, e.allDay);
@@ -283,7 +303,12 @@ function movedTimes(e: TripEvent, p: Pick<AssistProposal, 'date' | 'start' | 'en
     const days = long ? dayNumber(e.endsLocal as string) - dayNumber(e.startsLocal) : 0;
     endsLocal = `${wallText((dayNumber(startsLocal) + days) * DAY_MIN, true)}T${p.end}`;
     // 短い予定で、その日のその時刻が始まりより前なら翌日（同じ時刻は受けない）
-    if (!long && endsLocal < startsLocal) endsLocal = `${wallText((dayNumber(startsLocal) + 1) * DAY_MIN, true)}T${p.end}`;
+    // 翌日へ送るのは、元が日をまたぐ予定か、送った後が 12 時間未満の時だけ
+    if (!long && endsLocal < startsLocal) {
+      endsLocal = `${wallText((dayNumber(startsLocal) + 1) * DAY_MIN, true)}T${p.end}`;
+      const overnight = e.endsLocal !== null && dayNumber(e.endsLocal) > dayNumber(e.startsLocal);
+      if (!overnight && (wallMinutes(endsLocal, false) as number) - start >= NEXT_DAY_MAX_MIN) return null;
+    }
   } else if (oldEnd !== null) endsLocal = wallText(start + (oldEnd - oldStart), e.allDay);
   if (endsLocal !== null) {
     if (wallMinutes(endsLocal, e.allDay) === null) return null;
@@ -292,11 +317,17 @@ function movedTimes(e: TripEvent, p: Pick<AssistProposal, 'date' | 'start' | 'en
   return { startsLocal, endsLocal };
 }
 
-/** 新しく置く時刻がその時刻帯にある（今のままの値は問わない） */
-function timesHold(e: TripEvent, after: EventTimes): boolean {
-  if (e.allDay) return true;
-  if (after.startsLocal !== e.startsLocal && !existsInZone(after.startsLocal, e.tz)) return false;
-  return after.endsLocal === null || after.endsLocal === e.endsLocal || existsInZone(after.endsLocal, e.tz);
+/**
+ * 新しく置く時刻がその時刻帯にあり（今のままの値は問わない）、絶対時刻で終わりが始まりより前にならない。
+ * 後の方は、元の始まりが存在しない時刻（先の時刻へ進む）で終わりだけを変える時に起きる。
+ */
+function timesProblem(e: TripEvent, after: EventTimes): 'gap' | 'order' | null {
+  if (e.allDay) return null;
+  if (after.startsLocal !== e.startsLocal && !existsInZone(after.startsLocal, e.tz)) return 'gap';
+  if (after.endsLocal === null) return null;
+  if (after.endsLocal !== e.endsLocal && !existsInZone(after.endsLocal, e.tz)) return 'gap';
+  const range = eventRange({ ...e, ...after });
+  return range === null || range.end.getTime() < range.start.getTime() ? 'order' : null;
 }
 
 function movedInput(e: TripEvent, after: EventTimes): EventInput {
@@ -371,7 +402,7 @@ function changeOf(c: BuildContext, p: AssistProposal): Built | null {
       if (!e) return null;
       const after = movedTimes(e, p);
       if (!after || (after.startsLocal === e.startsLocal && after.endsLocal === e.endsLocal)) return null;
-      if (!timesHold(e, after) || !validateEventInput(movedInput(e, after), c.t).ok) return null;
+      if (timesProblem(e, after) || !validateEventInput(movedInput(e, after), c.t).ok) return null;
       return once(c, `move:${JSON.stringify([e.id, after])}`, {
         kind: 'move_event', eventId: e.id, before: { startsLocal: e.startsLocal, endsLocal: e.endsLocal }, after, baseUpdatedAt: e.updatedAt,
       });
@@ -527,15 +558,21 @@ function startsInPast(e: TripEvent, now: Date): boolean {
 /** この予定に付いた通知への影響 */
 function reminderCodes(state: ProPlusStateV2, tripId: number, before: TripEvent, moved: TripEvent, now: Date): AssistProblemCode[] {
   const codes = new Set<AssistProblemCode>();
-  const startMoved = moved.startsLocal !== before.startsLocal;
-  if (!startMoved && moved.endsLocal === before.endsLocal) return [];
+  // 通知の時刻は始まりだけで決まる
+  if (moved.startsLocal === before.startsLocal) return [];
   for (const r of state.reminders) {
     if (r.tripId !== tripId || r.target.type !== 'event' || r.target.eventId !== before.id || !isReminderActive(state, r)) continue;
-    if (r.trigger.kind === 'absolute') codes.add('reminder_fixed');
-    else if (startMoved) {
+    const old = reminderFireAt(state, r);
+    const rung = old !== null && old.getTime() <= now.getTime();
+    if (r.trigger.kind === 'absolute') {
+      if (old !== null && !rung) codes.add('reminder_fixed');
+    } else {
       codes.add('reminder_moves');
       const fire = reminderFireAt({ events: [moved] }, r);
-      if (fire && fire.getTime() <= now.getTime()) codes.add('reminder_past');
+      if (fire) {
+        if (fire.getTime() <= now.getTime()) codes.add('reminder_past');
+        else if (rung) codes.add('reminder_again');
+      }
     }
   }
   return [...codes];
@@ -548,7 +585,9 @@ function reminderCodes(state: ProPlusStateV2, tripId: number, before: TripEvent,
  */
 export function assistDraftProblems(i: {
   draft: AssistDraft; drafts: readonly AssistDraft[]; state: ProPlusStateV2; tripId: number;
-  tripRange: { startDate: string | null; endDate: string | null } | undefined; editable: boolean; now: Date; t: TypedTranslator;
+  tripRange: { startDate: string | null; endDate: string | null } | undefined; editable: boolean; now: Date;
+  /** 終了した旅行の通知は鳴らないので、通知の印を出さない */
+  tripEnded: boolean; t: TypedTranslator;
 }): AssistDraftCheck {
   const { draft, drafts, state, tripId, t } = i;
   const { change } = draft;
@@ -604,8 +643,9 @@ export function assistDraftProblems(i: {
       }
       const v = validateEventInput(movedInput(e, change.after), t, i.tripRange);
       if (!v.ok) v.errors.forEach((m) => errors.add(m));
-      else if (!timesHold(e, change.after)) errors.add(t('proplus.assist.error.timeNotExist'));
-      else {
+      const times = v.ok ? timesProblem(e, change.after) : null;
+      if (times) errors.add(t(times === 'gap' ? 'proplus.assist.error.timeNotExist' : 'proplus.event.error.endBeforeStart'));
+      else if (v.ok) {
         v.warnings.forEach((m) => warnings.add(m));
         const moved: TripEvent = { ...e, ...change.after };
         // 期間の外は終わりの日も見る
@@ -613,7 +653,7 @@ export function assistDraftProblems(i: {
         if (endDay && i.tripRange?.endDate && endDay > i.tripRange.endDate) warnings.add(t('proplus.event.warning.afterTrip'));
         if (warnings.has(t('proplus.event.warning.beforeTrip')) || warnings.has(t('proplus.event.warning.afterTrip'))) codes.add('period');
         if (change.after.startsLocal !== e.startsLocal && startsInPast(moved, i.now)) codes.add('past');
-        reminderCodes(state, tripId, e, moved, i.now).forEach((c) => codes.add(c));
+        if (!i.tripEnded) reminderCodes(state, tripId, e, moved, i.now).forEach((c) => codes.add(c));
         const events = eventsAfterMoves(state, tripId, draft, drafts);
         if (overlapsAny(moved, events)) warnings.add(t('proplus.schedule.overlapRow'));
         if (findDuplicate(events, { tripId, title: e.title, startsLocal: change.after.startsLocal, tz: e.tz }, e.id)) {
