@@ -130,7 +130,7 @@ test('場所（tripId が null・別の旅行）は、紐付けが切れても�
   deepEqual(r.state.links, []);
 });
 
-test('紐付け：liveHistoryIds に在る物だけ残す（X が無くても死んだ紐付けは消える）', () => {
+test('紐付け：survivingHistory に在る物だけ残す（X が無くても死んだ紐付けは消える）', () => {
   const s = state({ links: [{ historyId: 10, placeId: 'p', extra: 1 }, { historyId: 11, placeId: 'p' }] });
   const r = purge(s, [[10, 2]]);
   deepEqual(r.state.links, [{ historyId: 10, placeId: 'p', extra: 1 }]);
