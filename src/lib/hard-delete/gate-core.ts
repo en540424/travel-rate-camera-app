@@ -117,6 +117,8 @@ export type GateState = {
  * 完了の画面を出し直さない
  */
 const opened = new WeakSet<object>();
+/** 削除を流した後の Pro+ の読み込みを呼んだ流れ（どの門が呼んでも 1 回） */
+const reloaded = new WeakSet<object>();
 
 /**
  * `openAtOnce`：印がどちらも無いと、描く前に分かる所（Web）。初めから中を描き、続きは流さない。
@@ -239,7 +241,11 @@ export function createGate(ports: GatePorts, { openAtOnce = false }: { openAtOnc
     afterMount(): void {
       if (!state.mounted || afterMountDone) return;
       afterMountDone = true;
-      if (state.view.kind === 'done') void ports.loadProPlus().catch(() => undefined);
+      // 流れの生の値を見る：「アプリを開く」の後の前半を待つ間に作り直されると、後の門には `done` が `open` に見える
+      if (flow.view().kind === 'done' && !reloaded.has(flow)) {
+        reloaded.add(flow);
+        void ports.loadProPlus().catch(() => undefined);
+      }
       if (backNeeded) void back();
     },
     /** 前面へ戻った時：「やめる」の取り消しのやり直しは毎回。PX-07 の残りは 1 回だけ */

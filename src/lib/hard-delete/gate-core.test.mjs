@@ -424,9 +424,9 @@ describe('起動の順', () => {
   }
 
   /** 同じ流れの上の門（Android の Activity の作り直し）。呼ばれた物は `calls` に門の名前つきで残る */
-  const gateOn = (flow, name, calls) => G.createGate({
+  const gateOn = (flow, name, calls, front = async () => ({ kind: 'nothing' })) => G.createGate({
     flow,
-    trip: { resumeFront: async () => (calls.push(`${name}:front`), { kind: 'nothing' }), resume: async () => ({ kind: 'done' }) },
+    trip: { resumeFront: () => (calls.push(`${name}:front`), front()), resume: async () => ({ kind: 'done' }) },
     loadProPlus: async () => void calls.push(`${name}:load`),
     schedule: () => () => {},
   });
@@ -454,6 +454,26 @@ describe('起動の順', () => {
     third.afterMount();
     equal(third.getState().mounted, true);
     deepEqual(calls, ['b:front', 'b:load', 'c:front']);
+  });
+
+  test('作り直し：「アプリを開く」の後の前半を待つ間なら、後の門が Pro+ を 1 回読み込む', async () => {
+    const { flow, ctl } = await launch(device());
+    const calls = [];
+    const first = gateOn(flow, 'a', calls, () => new Promise(() => {}));
+    first.start();
+    await drive(ctl, flow.start());
+    await settle();
+    first.press('open_app');
+    await settle();
+    first.stop();
+    for (const name of ['b', 'c']) {
+      const next = gateOn(flow, name, calls);
+      next.start();
+      await settle();
+      next.afterMount();
+      next.stop();
+    }
+    deepEqual(calls, ['a:front', 'b:front', 'b:load', 'c:front']);
   });
 
   test('作り直し：外れた門は流れを聞かない（聞き直しの答えの後、続きを流すのは新しい門だけ）。同じ門を始め直すと聞き直す', async () => {
@@ -627,6 +647,31 @@ describe('静的な守り', () => {
     ]);
     ok(!/&&|\?\s*\(/.test(body), '条件で付け外ししない');
     equal((layout.match(/<HardDeleteGate>/g) ?? []).length, 1);
+  });
+
+  test('_layout：門の中の部品は、条件つきで描かない（子は要素とコメントだけ・return は 1 つ）', () => {
+    const file = ts.createSourceFile('_layout.tsx', readFileSync(join(ROOT, 'src/app/_layout.tsx'), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const root = file.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'RootLayout');
+    const conditional = [];
+    let returns = 0;
+    let gates = 0;
+    const inGate = (node) => {
+      if (ts.isJsxSelfClosingElement(node) || (ts.isJsxText(node) && node.containsOnlyTriviaWhiteSpaces) || (ts.isJsxExpression(node) && !node.expression)) return;
+      if (ts.isJsxElement(node)) node.children.forEach(inGate);
+      else conditional.push(node.getText(file));
+    };
+    const visit = (node) => {
+      if (ts.isReturnStatement(node) && node.parent === root.body) returns += 1;
+      else if (ts.isIfStatement(node) && node.getText(file).includes('return')) conditional.push(node.getText(file));
+      if (ts.isJsxElement(node) && node.openingElement.tagName.getText(file) === 'HardDeleteGate') {
+        gates += 1;
+        inGate(node);
+        return;
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(root);
+    deepEqual([gates, returns, conditional], [1, 1, []]);
   });
 
   test('_layout：Stack の画面の一覧と順は今までと同じ', () => {
