@@ -413,6 +413,9 @@ export function buildSearchView(i: {
       groups.push(byKind[kind]);
     }
   }
+  // 狭い語で、予定の当たりが種類だけの時は、ほかの種類の後ろに置く（何も隠さない）
+  const weak = r.events.kindOnly ? groups.findIndex((g) => g.kind === 'events') : -1;
+  if (weak !== -1) groups.push(...groups.splice(weak, 1));
   return {
     kind: 'results',
     groups,

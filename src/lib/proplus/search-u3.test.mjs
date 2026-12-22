@@ -702,3 +702,84 @@ test('分野でない語が 2 つある問いは、全部ある行だけを先�
   ] });
   assert.deepEqual(ids(search(s, 'ローマ JL001 フライト', 'ja').events).slice(0, 2), ['all', 'next']);
 });
+
+const PAST = { kind: 'transport', startsLocal: '2026-10-03T11:00' };
+
+test('帰りのフライト何時：時・向きの語は名指しに数えない。終わった「帰りの便」は、これからの便の下（検索の条件からは外さない）', () => {
+  const s = stateOf({ events: [
+    event('old', '帰りの便 JL001', PAST),
+    event('go', 'フライト JL045 行き', { kind: 'transport', startsLocal: '2026-12-25T10:00' }),
+    event('back', 'JL046 CDG→羽田', { kind: 'transport', startsLocal: '2026-12-27T10:00' }),
+  ] });
+  assert.deepEqual(ids(search(s, '帰りのフライト何時', 'ja').events), ['go', 'back', 'old']);
+  // 名指しに数えないだけで、隠さない（分野の語が題に無い終わった便も残る）
+  const en = stateOf({ events: [event('old', 'return JL001', PAST), event('w', 'Flight x', PAST), event('next', 'JL045', { kind: 'transport' })] });
+  assert.deepEqual(ids(search(en, 'what time is my return flight', 'en').events), ['next', 'w', 'old']);
+});
+
+test('次のフライトは何時（ja・en・de・fr・es）：順番の語だけが当たる終わった便を、これからの便の上に上げない', () => {
+  for (const [lang, q, memo, flight] of [
+    ['ja', '次のフライトは何時', '次の便まで待機', 'フライト x'], ['en', 'what is my next flight', 'next to gate', 'Flight x'], ['en', 'when does my flight leave', 'leave early', 'Flight x'],
+    ['de', 'Wann geht mein nächster Flug', 'nächster Halt', 'Flug x'], ['fr', 'quand part le prochain vol', 'prochain arrêt', 'Vol x'], ['es', 'cuándo es el próximo vuelo', 'próximo paso', 'Vuelo x'],
+  ]) {
+    const s = stateOf({ events: [event('old', 'AB1', { ...PAST, memo }), event('w', flight, PAST), event('next', 'JL045', { kind: 'transport' })] });
+    assert.equal(ids(search(s, q, lang).events)[0], 'next', `${lang}: ${q}`);
+  }
+});
+
+test('時・向き・順番の語は 13 言語で名指しに数えない。地名・便名は数える', () => {
+  const Q = {
+    ja: ['次', '今度', '今日', '明日', '昨日', '帰り', '行き'], en: ['next', 'leave', 'return', 'today', 'tomorrow'], ko: ['다음', '오늘', '내일', '어제', '돌아오는', '가는'],
+    'zh-Hans': ['下次', '今天', '明天', '昨天', '回程', '去程'], 'zh-Hant': ['下次', '今天', '明天', '昨天', '回程', '去程'], th: ['ถัดไป', 'วันนี้', 'พรุ่งนี้', 'เมื่อวาน', 'ขากลับ', 'ขาไป'],
+    es: ['próximo', 'hoy', 'mañana', 'ayer', 'vuelta', 'ida'], fr: ['prochain', 'demain', 'hier', 'retour', 'aller'], de: ['nächster', 'heute', 'morgen', 'gestern', 'zurück'],
+    pt: ['próximo', 'hoje', 'amanhã', 'ontem', 'volta', 'ida'], id: ['berikutnya', 'besok', 'kemarin', 'pulang', 'pergi'], vi: ['tiếp', 'theo', 'hôm', 'mai', 'qua', 'về'], it: ['prossimo', 'oggi', 'domani', 'ieri', 'ritorno', 'andata'],
+  };
+  for (const [lang, words] of Object.entries(Q)) {
+    for (const w of words) assert.deepEqual(T.parseSearchTerms(`JL001 ${w}`, lang).terms.filter(T.isNameTerm).map((t) => t.text), ['jl001'], `${lang}: ${w}`);
+  }
+});
+
+test('パリのホテル（ja・en・de・fr・es）：これからの予定に名指しの行があれば、終わった名指しの行は上げない。無ければ上げる', () => {
+  for (const [lang, q, title] of [['ja', 'パリのホテル', 'ホテル パリ'], ['en', 'hotel in Paris', 'Paris hotel'], ['de', 'Hotel in Paris', 'Paris Hotel'], ['fr', 'hôtel à Paris', 'Paris hôtel'], ['es', 'hotel en París', 'París hotel']]) {
+    const old = event('old', title, { kind: 'reservation', startsLocal: '2026-10-03T15:00' });
+    const mercure = event('mercure', 'Mercure', { kind: 'reservation', startsLocal: '2027-01-11T15:00' });
+    const lupin = event('lupin', `${title} Lupin`, { kind: 'reservation', startsLocal: '2027-02-01T10:00' });
+    const got = ids(search(stateOf({ events: [old, mercure, lupin] }), q, lang).events);
+    assert.ok(got.indexOf('lupin') < got.indexOf('old') && got.indexOf('mercure') < got.indexOf('old'), `${lang}: ${got}`);
+    assert.equal(ids(search(stateOf({ events: [old, mercure] }), q, lang).events)[0], 'old', lang);
+  }
+});
+
+test('名指しの行を上に：場所・メモ・持ち物でも同じ', () => {
+  const s = stateOf({
+    places: [place('other', 'ホテル', { updatedAt: '2026-12-02T00:00:00.000Z' }), place('rome', 'ローマ ホテル')],
+    notes: [note('other', 'ホテル', { updatedAt: '2026-12-02T00:00:00.000Z' }), note('rome', 'ローマ ホテル')],
+    listItems: [item('other', 'ホテル', { updatedAt: '2026-12-02T00:00:00.000Z' }), item('rome', 'ローマ ホテル')],
+  });
+  const r = search(s, 'ローマのホテル', 'ja');
+  for (const g of [r.places, r.notes, r.listItems]) assert.deepEqual(ids(g), ['rome', 'other']);
+});
+
+test('「ホテル」で「フライトのチェックイン」は出ない（聞き方の語は行の側に入れない）', () => {
+  const s = stateOf({ reminders: [base('c', { tripId: 1, title: 'フライトのチェックイン', target: { type: 'none' }, trigger: { kind: 'absolute', atLocal: '2026-12-24T09:00', tz: 'UTC' }, enabled: true, doneAt: null })] });
+  assert.equal(search(s, 'ホテル', 'ja').reminders.total, 0);
+});
+
+test('チケットは、ほかの分野の語があれば種類に使わない。相手が予約だけの時は残す。「搭乗前」は分野の語にしない', () => {
+  for (const [q, kinds] of [['観光のチケット', ['sightseeing']], ['レストラン チケット', ['meal']], ['フライトのチケット', ['transport']], ['チケット予約', ['reservation', 'transport']], ['チケット', ['reservation', 'transport']]]) {
+    assert.deepEqual(T.parseSearchTerms(q, 'ja').eventKinds.toSorted(), kinds, q);
+  }
+  const p = T.parseSearchTerms('搭乗前にやること', 'ja');
+  assert.deepEqual([p.terms.find((t) => t.text === '搭乗前')?.domain, p.eventKinds], [false, []]);
+});
+
+test('狭い語の種類だけの予定は、ほかの種類の後ろに置く（隠さない）。語で当たる予定があれば、順は変えない', () => {
+  const kinds = (events, q) => view(stateOf({ events, listItems: [item('i', `${q}の控え`)] }), q, 'ja').groups.map((g) => g.kind);
+  const other = event('o', 'Mercure', { kind: 'reservation' });
+  assert.deepEqual(kinds([other], 'チケット'), ['listItems', 'events']);
+  assert.deepEqual(kinds([other, event('t', 'チケット受け取り')], 'チケット'), ['events', 'listItems']);
+  assert.deepEqual(kinds([other], 'ホテル'), ['events', 'listItems'], '広い語は変えない');
+  assert.deepEqual(rowsOf(view(stateOf({ events: [other] }), 'チケット', 'ja'), 'events').length, 1);
+  // 語で当たる予定と、地名で残る種類だけの予定が混ざる時は、順を変えない
+  assert.deepEqual(kinds([event('w', '駅に集合'), event('k', 'パリへ', { kind: 'transport' })], 'パリの駅'), ['events', 'listItems']);
+});

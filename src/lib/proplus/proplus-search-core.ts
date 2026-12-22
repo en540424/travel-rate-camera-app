@@ -22,11 +22,12 @@ import { openableMapUrl } from './map-link-core';
 import type { Place } from './places-core';
 import { eventRange, parseLocal, type TripEvent } from './trip-events-core';
 import { normalizeForSearch, searchNeedle } from './search-normalize-core';
-import { fieldHasTerm, MATCH_TIERS, matchSearchFields, parseSearchTerms, type ParsedSearch } from './search-terms-core';
+import { fieldHasTerm, isNameTerm, MATCH_TIERS, matchSearchFields, parseSearchTerms, type ParsedSearch } from './search-terms-core';
 
 export { normalizeForSearch, searchNeedle } from './search-normalize-core';
 
-export type SearchGroup<T> = { items: T[]; total: number };
+/** `kindOnly`：予定だけ。狭い分野の語で、当たりが予定の種類だけ（画面は、このまとまりをほかの種類の後ろに置く） */
+export type SearchGroup<T> = { items: T[]; total: number; kindOnly?: true };
 export type SearchResult = {
   places: SearchGroup<Place>;
   events: SearchGroup<TripEvent>;
@@ -53,8 +54,8 @@ export function parseSearchQuery(query: string, language: AppLanguage | undefine
 
 const KIND_RANK = MATCH_TIERS.indexOf('kind');
 
-// `named`：分野でない語（地名・便名）が全部ある行は 0、ほかは 1
-type Hit<T> = { row: T; rank: number; named: number };
+// `whole`：分野でない語が全部ある（出すかの判定）。`named`：名指し（地名・便名）が全部ある行は 0、ほかは 1（並びの判定だけ）
+type Hit<T> = { row: T; rank: number; whole: boolean; named: number };
 // メソッドの形にする（`pick` の行の型から予定の型へ、そのまま渡せる）
 type When<T> = { upcoming(row: T): boolean; group(row: T): number; start(row: T): number };
 
@@ -66,20 +67,25 @@ function pick<T extends { id: string; updatedAt: string; deletedAt: string | nul
   event?: { kindOf: (r: T) => TripEvent['kind']; when: When<T> },
 ): SearchGroup<T> {
   let hits: Hit<T>[] = [];
-  const names = parsed.terms.filter((x) => !x.domain);
-  const namedIn = (row: T) => {
-    if (names.length === 0) return false;
+  const others = parsed.terms.filter((x) => !x.domain);
+  const names = others.filter(isNameTerm);
+  const hasAll = (row: T, terms: typeof others) => {
+    if (terms.length === 0) return false;
     const texts = fields(row).filter((f): f is string => typeof f === 'string').map(normalizeForSearch);
-    return names.every((m) => texts.some((f) => fieldHasTerm(f, m)));
+    return terms.every((m) => texts.some((f) => fieldHasTerm(f, m)));
   };
   for (const row of rows) {
     if (row.deletedAt !== null || (tripId !== undefined && tripOf(row) !== tripId)) continue;
     const tier = matchSearchFields(fields(row), parsed, event?.kindOf(row));
-    if (tier !== null) hits.push({ row, rank: MATCH_TIERS.indexOf(tier), named: namedIn(row) ? 0 : 1 });
+    if (tier !== null) hits.push({ row, rank: MATCH_TIERS.indexOf(tier), whole: hasAll(row, others), named: hasAll(row, names) ? 0 : 1 });
   }
   // 上の段がある時、種類だけの一致は、分野でない語が全部ある予定と、広い分野の語の、まだ終わっていない予定だけ
   if (event && hits.some((h) => h.rank < KIND_RANK)) {
-    hits = hits.filter((h) => h.rank < KIND_RANK || h.named === 0 || (parsed.wideKinds.includes(event.kindOf(h.row)) && event.when.upcoming(h.row)));
+    hits = hits.filter((h) => h.rank < KIND_RANK || h.whole || (parsed.wideKinds.includes(event.kindOf(h.row)) && event.when.upcoming(h.row)));
+  }
+  // まだ終わっていない予定に名指しの行があれば、終わった名指しの行は上げない（出す・出さないは変えない）
+  if (event && hits.some((h) => h.named === 0 && event.when.upcoming(h.row))) {
+    for (const h of hits) if (!event.when.upcoming(h.row)) h.named = 1;
   }
   // 語のままの一致が先頭。次に分野でない語が全部ある行（終わった予定でも上）。予定の残りは、終わっていない物が先（段の順 → 近い順）
   hits.sort((a, b) => Number(a.rank > 0) - Number(b.rank > 0)
@@ -89,7 +95,9 @@ function pick<T extends { id: string; updatedAt: string; deletedAt: string | nul
     || (a.rank > 0 && event ? event.when.start(a.row) - event.when.start(b.row) : 0)
     || (a.row.updatedAt < b.row.updatedAt ? 1 : a.row.updatedAt > b.row.updatedAt ? -1 : a.row.id.localeCompare(b.row.id)));
   const items = hits.slice(0, PROPLUS_LIMITS.searchPerKindMax).map((h) => h.row);
-  return { items: toKnown ? items.map(toKnown) : items, total: hits.length };
+  const group: SearchGroup<T> = { items: toKnown ? items.map(toKnown) : items, total: hits.length };
+  if (event && parsed.wideKinds.length === 0 && hits.length > 0 && hits.every((h) => h.rank === KIND_RANK)) group.kindOnly = true;
+  return group;
 }
 
 /** これより今から離れた予定は、時刻帯を調べなくても「これから」か「過ぎた」かが決まる（時刻帯の差は 1 日より小さい） */

@@ -476,12 +476,30 @@ const CONCEPT_KINDS: readonly (readonly EventKind[])[] = [
 
 /** 広い分野の組（flight, hotel, reservation, restaurant, shopping, sightseeing, meal, transport）。残り（チケット・カフェ・空港・駅・電車・タクシー）は狭い */
 const WIDE_CONCEPTS: ReadonlySet<number> = new Set([0, 1, 2, 6, 12, 13, 14, 15]);
-/** 予約・チケットの組。ほかの分野の語が移動の物だけの時は、予定の種類に使わない（「フライト予約」でホテルの予約まで出さない） */
+/** 予約・チケットの組。チケットは、ほかの分野の語があれば予定の種類に使わない。予約は、ほかの分野の語が移動の物だけの時に使わない（「フライト予約」でホテルの予約まで出さない） */
 const WEAK_CONCEPTS: ReadonlySet<number> = new Set([2, 3]);
 /** 聞き方の語（出発・搭乗・チェックイン）。打った側だけで使い、行を探す「同じ物の語」には入れない（「ホテル出発」は便ではない） */
 const ASK_ONLY = /^(?:出発|搭乗|チェックイン|departure|boarding)$/;
 /** 「〜の前」は、便や宿を聞いていない。まとめて 1 つの普通の語にする */
-const BEFORE_PHRASES = /(?:出発|チェックイン)前|before (?:departure|boarding)/g;
+const BEFORE_PHRASES = /(?:出発|搭乗|チェックイン)前|before (?:departure|boarding)/g;
+/**
+ * 時・向き・順番の語（次・今日・帰り・next・tomorrow など。13 言語）。行を探す条件には使うが、名指し（地名・便名）には数えない。
+ * 比べるのは `stripAccents` を通した後の語
+ */
+const NOT_A_NAME = new RegExp(`^(?:${[
+  /次|次回|今度|今回|今日|明日|昨日|帰り|行き/,
+  /next|leaves?|leaving|return|today|tomorrow|yesterday|outbound/,
+  /다음|이번|오늘|내일|어제|돌아오|돌아가|귀국|가는|오는/,
+  /下次|下一个|下一個|下一班|下一趟|今天|明天|昨天|回程|返程|去程/,
+  /ถัดไป|หน้า|วันนี้|พรุ่งนี้|เมื่อวาน|ขากลับ|ขาไป/,
+  /proxim[oa]s?|hoy|manana|ayer|vuelta|regreso|ida/,
+  /prochaine?s?|aujourd|hui|demain|hier|retour|aller/,
+  /nachste[rnsm]?|heute|morgen|gestern|zuruck|startet/,
+  /hoje|amanha|ontem|volta/,
+  /berikutnya|selanjutnya|hari|besok|kemarin|pulang|pergi|berangkat/,
+  /tiep|theo|sau|hom|nay|ngay|mai|qua|ve|di/,
+  /prossim[oaie]|oggi|domani|ieri|ritorno|andata/,
+].map((r) => r.source).join('|')})$`);
 /** 1 字の分野の語 */
 const SOLO_WORD = /^[便宿]$/;
 /** 「の便」「の宿」は、「の」で切る（「帰りの便」を 1 語にしない） */
@@ -869,10 +887,14 @@ export function parseSearchTerms(query: unknown, language: AppLanguage): ParsedS
   const groups = chosen.flatMap((p) => p.groups);
   const strong = groups.filter((i) => !WEAK_CONCEPTS.has(i));
   const onlyMove = strong.length > 0 && strong.every((i) => CONCEPT_KINDS[i].length > 0 && CONCEPT_KINDS[i].every((k) => k === 'transport'));
-  const used = onlyMove ? strong : groups;
+  // チケットは、ほかの分野の語があればいつも外す（相手が予約だけの時は残す）
+  const used = onlyMove ? strong : strong.length > 0 ? groups.filter((i) => i !== 3) : groups;
   const kindsOf = (list: readonly number[]) => [...new Set(list.flatMap((i) => CONCEPT_KINDS[i]))];
   return { phrase, questions, terms, eventKinds: kindsOf(used), wideKinds: kindsOf(used.filter((i) => WIDE_CONCEPTS.has(i))) };
 }
+
+/** 名指し（地名・便名）に数える語：分野の語でも、時・向き・順番の語でもない物 */
+export const isNameTerm = (term: SearchTerm): boolean => !term.domain && !NOT_A_NAME.test(stripAccents(term.text));
 
 // ─── 行との照らし合わせ ──────────────────────────────────────────────────────────
 
