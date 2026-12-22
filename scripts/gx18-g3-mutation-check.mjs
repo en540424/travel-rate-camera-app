@@ -3,11 +3,13 @@
  * （落ちなければ、そのテストは守りを止めていない）。実行：`node scripts/gx18-g3-mutation-check.mjs`（終了コード 0＝全部の変異が落ちた）。
  * 走らせ方（引数・元へ戻す・当たらない変異の扱い）は共通の `scripts/lib/gx18-mutation-runner.mjs`。
  */
-import './lib/mutation-cli-guard.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { runMutations } from './lib/gx18-mutation-runner.mjs';
+import { guardCli } from './lib/mutation-cli-guard.mjs';
+
+guardCli(import.meta.url);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FORMAT = 'src/utils/format.ts';

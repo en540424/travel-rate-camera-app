@@ -4,12 +4,14 @@
  * 変異を入れたファイルは、成功・失敗・中断のどれでも元の中身へ戻す（戻した後に中身が同じかも確かめる）。git は使わない。
  *   M24        id の先頭で絞る    ／ 3 12   番号（1 から）を指定    ／ --check   `find` が各ちょうど1回あるかだけ確かめる（試験は走らせない・ファイルは書かない）
  */
-import './lib/mutation-cli-guard.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { guardCli, refuse } from './lib/mutation-cli-guard.mjs';
+
+guardCli(import.meta.url);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const T = 'src/lib/proplus';
@@ -892,11 +894,10 @@ const MUTANTS = [
 const args = process.argv.slice(2);
 const checkOnly = args.includes('--check');
 const words = args.filter((a) => a !== '--check');
-const targets = MUTANTS.map((m, i) => [i + 1, m]).filter(([n, m]) => words.length === 0 || words.some((w) => (/^\d+$/.test(w) ? Number(w) === n : m.id.startsWith(w))));
-if (targets.length === 0) {
-  console.error(`当たる変異が無い：${words.join(' ')}`);
-  process.exit(64);
-}
+const hit = (w, n, m) => (/^\d+$/.test(w) ? Number(w) === n : m.id.startsWith(w));
+const noHit = words.filter((w) => !MUTANTS.some((m, i) => hit(w, i + 1, m)));
+if (noHit.length > 0) refuse(`当たる変異が無い指定：${noHit.join(' ')}`);
+const targets = MUTANTS.map((m, i) => [i + 1, m]).filter(([n, m]) => words.length === 0 || words.some((w) => hit(w, n, m)));
 let survived = 0;
 for (const [n, m] of targets) {
   const p = path.join(ROOT, m.file);
@@ -925,7 +926,8 @@ for (const [n, m] of targets) {
       if ((out.diagnostics ?? []).length > 0) invalid = true;
     }
     if (!invalid) {
-      const r = spawnSync(process.execPath, ['--test', ...m.tests], { cwd: ROOT, encoding: 'utf8' });
+      const r = spawnSync(process.execPath, ['--test', ...m.tests], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 });
+      if (r.status === null) throw new Error(`試験が終わらなかった（${r.error?.code ?? r.signal}）。落ちた事にしない：${m.id}`);
       failed = r.status !== 0 && !/SyntaxError/.test(`${r.stderr}${r.stdout}`);
     }
   } finally {

@@ -11,12 +11,14 @@
  * - 規則を変えたら、この一覧と試験の不変条件を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
  * - 動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。
  */
-import './lib/mutation-cli-guard.mjs';
 import { spawnSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { guardCli, pickTargets } from './lib/mutation-cli-guard.mjs';
+
+guardCli(import.meta.url);
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TESTS = [
@@ -208,8 +210,7 @@ if (process.argv.includes('--check')) {
   process.exit(bad === 0 ? 0 : 1);
 }
 
-const picks = process.argv.slice(2).map(Number).filter((n) => Number.isInteger(n));
-const targets = M.map((m, i) => [i + 1, m]).filter(([n]) => picks.length === 0 || picks.includes(n));
+const targets = pickTargets(M);
 
 // 元の試験が通ることを先に確かめる（通らない状態で変異を回すと全部「止まった」に見える）
 const base = runTests();

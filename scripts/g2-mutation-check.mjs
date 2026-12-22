@@ -19,12 +19,14 @@
  * - メモリ：試験は1本ずつ（`--test-concurrency=1`）。環境変数 `G2_MUT_CONCURRENCY` で変えられる。動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。
  * - 規則を変えたら、この一覧と試験の不変条件を見直す。
  */
-import './lib/mutation-cli-guard.mjs';
 import { spawnSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { guardCli } from './lib/mutation-cli-guard.mjs';
+
+guardCli(import.meta.url);
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** 全部の変異で流す試験（G2・U4B の新しい試験と、貼り付けの解析・辞書・端末の小数点の配線に関わる既存の試験） */

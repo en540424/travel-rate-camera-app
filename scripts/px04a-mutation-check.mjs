@@ -21,12 +21,14 @@
  *   試験は1本ごとに時間切れ（8秒）を持つ：`end` を待ったまま固まる変異でも、そのファイルの後の試験を巻き込まず、「止まった」と数えられる。
  * - 重い試験は無い（4本・数秒）。試験は1本ずつ（`--test-concurrency=1`）。環境変数 `PX04A_MUT_CONCURRENCY` で変えられる。動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。
  */
-import './lib/mutation-cli-guard.mjs';
 import { spawnSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { guardCli, pickTargets } from './lib/mutation-cli-guard.mjs';
+
+guardCli(import.meta.url);
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** 全部の変異で流す試験（新しい3本と、翻訳タブの locale の表の既存の試験） */
@@ -274,8 +276,7 @@ if (process.argv.includes('--check')) {
   process.exit(bad === 0 ? 0 : 1);
 }
 
-const picks = process.argv.slice(2).map(Number).filter((n) => Number.isInteger(n));
-const targets = M.map((m, i) => [i + 1, m]).filter(([n]) => picks.length === 0 || picks.includes(n));
+const targets = pickTargets(M);
 
 // 元の試験が通ることを先に確かめる（通らない状態で変異を回すと全部「止まった」に見える）
 const base = runTests();

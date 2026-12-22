@@ -18,12 +18,14 @@
  * - メモリ：試験は1本ずつ（`--test-concurrency=1`）。環境変数 `HX18_MUT_CONCURRENCY` で変えられる。動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。
  * - 規則を変えたら、この一覧と試験の不変条件を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
  */
-import './lib/mutation-cli-guard.mjs';
 import { spawnSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { guardCli, pickTargets } from './lib/mutation-cli-guard.mjs';
+
+guardCli(import.meta.url);
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** 全部の変異で流す試験（H-X18 の新しい試験5本と、書く・読む・CSV・辞書・出所の表示に関わる既存の試験） */
@@ -223,8 +225,7 @@ if (process.argv.includes('--check')) {
   process.exit(bad === 0 ? 0 : 1);
 }
 
-const picks = process.argv.slice(2).map(Number).filter((n) => Number.isInteger(n));
-const targets = M.map((m, i) => [i + 1, m]).filter(([n]) => picks.length === 0 || picks.includes(n));
+const targets = pickTargets(M);
 
 // 元の試験が通ることを先に確かめる（通らない状態で変異を回すと全部「止まった」に見える）
 const base = runTests(SCHEMA_TESTS);

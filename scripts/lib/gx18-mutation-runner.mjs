@@ -4,11 +4,13 @@
  * `find` がファイルにちょうど1回ある変異だけを当てる（当たらない・複数当たる変異は失敗＝終了コード 3）。git は使わない。
  *   （引数なし）   全部    ／ 3 12   番号（1 から）を指定    ／ --check   `find` が各ちょうど1回あるかだけ確かめる（試験は走らせない・ファイルは書かない）
  * 結果は1件ごとに出す（途中で止まっても、済んだ分が記録に残る。続きは番号で流す）。
- * 終了コード：0＝全部の変異が落ちた／1＝生き残りあり／2＝変異を入れる前のテストが通らない／3＝変異が当たらない。
+ * 終了コード：0＝全部の変異が落ちた／1＝生き残りあり／2＝変異を入れる前のテストが通らない／3＝変異が当たらない／64＝指定が読めない（流さない）。
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+
+import { pickTargets } from './mutation-cli-guard.mjs';
 
 export function runMutations({ root, tests, mutants }) {
   const args = process.argv.slice(2);
@@ -24,16 +26,14 @@ export function runMutations({ root, tests, mutants }) {
     console.log(`変異 ${mutants.length} 件の find を確認：壊れている ${bad} 件`);
     process.exit(bad === 0 ? 0 : 3);
   }
-  const picks = args.map(Number);
-  if (picks.some((n) => !Number.isInteger(n) || n < 1 || n > mutants.length)) {
-    console.error(`番号は 1〜${mutants.length}：${args.join(' ')}。変異は流していない`);
-    process.exit(64);
-  }
-  const targets = mutants.map((m, i) => [i + 1, m]).filter(([n]) => picks.length === 0 || picks.includes(n));
+  const targets = pickTargets(mutants);
   const runTests = () => {
     const r = spawnSync(process.execPath, ['--test', ...tests], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
+    // 起動できない・途中で消えた（メモリ不足など）・構文エラーは、試験が変異を見張った証拠にならない：「止まった」にしない
+    if (r.status === null) throw new Error(`試験が終わらなかった（${r.error?.code ?? r.signal}）`);
+    const invalid = r.status !== 0 && /SyntaxError/.test(r.stdout + r.stderr);
     const failedFiles = [...(r.stdout + r.stderr).matchAll(/^(?:test at |✖ )(src[\\/][^\s:]+\.test\.mjs)/gm)].map((m) => m[1].replace(/\\/g, '/'));
-    return { ok: r.status === 0, failedFiles: [...new Set(failedFiles)] };
+    return { ok: r.status === 0, invalid, failedFiles: [...new Set(failedFiles)] };
   };
   let survivors = 0;
   const base = runTests();
@@ -55,8 +55,8 @@ export function runMutations({ root, tests, mutants }) {
     try {
       fs.writeFileSync(file, original.replace(find, () => replace));
       const r = runTests();
-      if (r.ok) survivors++;
-      console.log(`${r.ok ? '抜けた  ' : '止まった'}  ${n} ${m.id}${r.ok ? '' : `  ← ${r.failedFiles.map((f) => path.basename(f)).join('・')}`}`);
+      if (r.ok || r.invalid) survivors++;
+      console.log(`${r.invalid ? 'INVALID ' : r.ok ? '抜けた  ' : '止まった'}  ${n} ${m.id}${r.invalid ? '（変異を入れると構文エラー）' : r.ok ? '' : `  ← ${r.failedFiles.map((f) => path.basename(f)).join('・')}`}`);
     } finally {
       fs.writeFileSync(file, original);
       if (fs.readFileSync(file, 'utf8') !== original) throw new Error(`${m.file} を元へ戻せなかった`);

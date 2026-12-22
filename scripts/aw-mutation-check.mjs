@@ -11,12 +11,14 @@
  * 変異の選び方：動きが変わらない変異（等しい変異）は入れない。入れた変異が生き残ったら、テストを足すか、届く別の変異に差し替える。
  * 流す時は1本ずつ順に（`proplus-mutation-check.mjs` と同時に流さない：同じ試験のファイルを読むため、結果が混ざる）。
  */
-import './lib/mutation-cli-guard.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { guardCli, refuse } from './lib/mutation-cli-guard.mjs';
+
+guardCli(import.meta.url);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const T = 'src/lib/proplus';
@@ -430,7 +432,10 @@ const MUTANTS = [
 
 const args = process.argv.slice(2);
 const checkOnly = args.includes('--check');
-const only = args.find((a) => !a.startsWith('--'));
+const words = args.filter((a) => a !== '--check');
+if (words.length > 1) refuse(`id の先頭の指定は 1 つだけ：${words.join(' ')}`);
+const only = words[0];
+if (only !== undefined && !MUTANTS.some((m) => m.id.startsWith(only))) refuse(`当たる変異が無い指定：${only}`);
 
 let bad = 0;
 let survived = 0;
@@ -466,8 +471,9 @@ for (const m of MUTANTS) {
       if ((out.diagnostics ?? []).length > 0) invalid = true;
     }
     if (!invalid) {
-      const r = spawnSync(process.execPath, ['--test', ...m.tests], { cwd: ROOT, encoding: 'utf8', timeout: 240_000 });
+      const r = spawnSync(process.execPath, ['--test', ...m.tests], { cwd: ROOT, encoding: 'utf8', timeout: 240_000, maxBuffer: 1 << 28 });
       timedOut = r.error?.code === 'ETIMEDOUT';
+      if (r.status === null && !timedOut) throw new Error(`試験が終わらなかった（${r.error?.code ?? r.signal}）。落ちた事にしない：${m.id}`);
       failed = (r.status !== 0 || timedOut) && !/SyntaxError/.test(`${r.stderr}${r.stdout}`);
     }
   } finally {
