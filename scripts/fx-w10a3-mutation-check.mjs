@@ -12,6 +12,7 @@
  * - 動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。
  * - 全部の順の格子のうち、書き直しを 1 本まで含む格子（`fx-storage-lattice-full-w10a3.test.mjs`・約 90 秒）は、変異ごとには流さない（短い格子 `fx-storage-lattice-w10a3.test.mjs` は流す）。
  */
+import './lib/mutation-cli-guard.mjs';
 import { spawnSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import { readFileSync, writeFileSync } from 'node:fs';

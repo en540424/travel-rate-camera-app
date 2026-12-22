@@ -11,6 +11,7 @@
  * - 規則を変えたら、この一覧と試験の不変条件を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
  * - 動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。1件ずつ流す（並べて流さない）。
  */
+import './lib/mutation-cli-guard.mjs';
 import { spawnSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import { readFileSync, writeFileSync } from 'node:fs';

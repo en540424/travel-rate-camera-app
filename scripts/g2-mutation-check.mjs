@@ -19,6 +19,7 @@
  * - メモリ：試験は1本ずつ（`--test-concurrency=1`）。環境変数 `G2_MUT_CONCURRENCY` で変えられる。動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。
  * - 規則を変えたら、この一覧と試験の不変条件を見直す。
  */
+import './lib/mutation-cli-guard.mjs';
 import { spawnSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

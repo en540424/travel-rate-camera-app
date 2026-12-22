@@ -2,6 +2,7 @@
  * GX-18 G7（CSV の形式）の変異テスト。実行：`node scripts/gx18-g7-mutation-check.mjs`（終了コード 0＝全部の変異が落ちた）。
  * 共通の走らせ方は `scripts/lib/gx18-mutation-runner.mjs`。
  */
+import './lib/mutation-cli-guard.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 

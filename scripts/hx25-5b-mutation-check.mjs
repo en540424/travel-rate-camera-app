@@ -39,6 +39,7 @@
  * - 規則を変えたら、この一覧と試験の不変条件を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
  * - メモリ：試験は1本ずつ（`--test-concurrency=1`）。動かす間は、ほかの試験・編集をしない（ファイルを書き換えるため）。**全件の実行は親が行い、その結果はここに書かない**（commit・開発ログにある）。足した・直した変異だけは番号で流せる。
  */
+import './lib/mutation-cli-guard.mjs';
 import { spawnSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

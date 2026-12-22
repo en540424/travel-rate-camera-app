@@ -12,6 +12,7 @@
  * 他の gx18-* の変異テストとは別の走らせ方（ファイルを消す・足す壊し方が要るため。`scripts/lib/gx18-mutation-runner.mjs` は置き換えだけ）。
  * 終了コード：0＝全部落ちた／1＝生き残りあり／2＝壊す前の試験が通らない／3＝変異が当たらない（find が1回でない・消す対象が無い・足す先が既にある。壊す前に全部確かめるので、何も書かずに止まる）／4＝番号・id の指定が当たらない。
  */
+import './lib/mutation-cli-guard.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

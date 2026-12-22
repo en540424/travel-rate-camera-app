@@ -2,6 +2,7 @@
  * GX-18 単位 R（独立検品の小さい直し）の変異テスト。実行：`node scripts/gx18-r-mutation-check.mjs`（終了コード 0＝全部の変異が落ちた）。
  * 検品者が挙げた変異（G5-01・G5-02・G5-09・G6-19）と、R2・R3・R4 で足した試験を確かめる。共通の走らせ方は `scripts/lib/gx18-mutation-runner.mjs`。
  */
+import './lib/mutation-cli-guard.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 

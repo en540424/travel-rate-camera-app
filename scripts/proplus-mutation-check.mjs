@@ -2,7 +2,9 @@
  * Pro+ の保存・削除・起動の守り（W-13 の検品の指摘 M-1〜M-4）の「変異テスト」。守りを1つずつ壊した版を作り、対応するテストが**落ちる**ことを確かめる
  * （落ちなければ、そのテストは守りを止めていない）。実行：`node scripts/proplus-mutation-check.mjs`（終了コード 0＝全部の変異が落ちた）。
  * 変異を入れたファイルは、成功・失敗・中断のどれでも元の中身へ戻す（戻した後に中身が同じかも確かめる）。git は使わない。
+ *   M24        id の先頭で絞る    ／ 3 12   番号（1 から）を指定    ／ --check   `find` が各ちょうど1回あるかだけ確かめる（試験は走らせない・ファイルは書かない）
  */
+import './lib/mutation-cli-guard.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -887,10 +889,16 @@ const MUTANTS = [
   { id: "U8F-45 地図の core：2 点の余白をなくす", file: "src/lib/proplus/places-core.ts", find: "const PAIR_PADDING = 1.3;", replace: "const PAIR_PADDING = 1;", tests: ["src/lib/proplus/schedule-nav-core.test.mjs"] },
 ];
 
-const only = process.argv[2];
+const args = process.argv.slice(2);
+const checkOnly = args.includes('--check');
+const words = args.filter((a) => a !== '--check');
+const targets = MUTANTS.map((m, i) => [i + 1, m]).filter(([n, m]) => words.length === 0 || words.some((w) => (/^\d+$/.test(w) ? Number(w) === n : m.id.startsWith(w))));
+if (targets.length === 0) {
+  console.error(`当たる変異が無い：${words.join(' ')}`);
+  process.exit(64);
+}
 let survived = 0;
-for (const m of MUTANTS) {
-  if (only && !m.id.startsWith(only)) continue;
+for (const [n, m] of targets) {
   const p = path.join(ROOT, m.file);
   const orig = fs.readFileSync(p, 'utf8');
   const eol = orig.includes('\r\n') ? '\r\n' : '\n'; // 改行の形をファイルに合わせる
@@ -901,6 +909,12 @@ for (const m of MUTANTS) {
     survived++;
     continue;
   }
+  if (find === replace) {
+    console.log(`ERROR  ${m.id}: 置き換えが同じ（変異になっていない）`);
+    survived++;
+    continue;
+  }
+  if (checkOnly) continue;
   let failed = false;
   let invalid = false;
   try {
@@ -920,7 +934,8 @@ for (const m of MUTANTS) {
   if (fs.readFileSync(p, 'utf8') !== orig) throw new Error(`restore failed: ${m.file}`);
   if (invalid) { survived++; console.log(`INVALID  ${m.id}（変異を入れると構文エラー：変異の書き方を直す）`); continue; }
   if (!failed) survived++;
-  console.log(`${failed ? 'killed ' : 'SURVIVED'} ${m.id}`);
+  console.log(`${failed ? 'killed ' : 'SURVIVED'} ${n} ${m.id}`);
 }
-console.log(`\n変異 ${MUTANTS.length} 件・生き残り ${survived} 件`);
+if (checkOnly) console.log(`\n--check：変異 ${targets.length} 件・元の文字列が決まらない・同じ置き換え ${survived} 件`);
+else console.log(`\n変異 ${targets.length} 件・生き残り ${survived} 件`);
 process.exit(survived === 0 ? 0 : 1);

@@ -1,13 +1,13 @@
 /**
  * GX-18 G3（地域の書式の土台と金額・レートの表示）の「変異テスト」。守りを1つずつ壊した版を作り、テストが**落ちる**ことを確かめる
  * （落ちなければ、そのテストは守りを止めていない）。実行：`node scripts/gx18-g3-mutation-check.mjs`（終了コード 0＝全部の変異が落ちた）。
- * 変異を入れたファイルは、成功・失敗・中断のどれでも元の中身へ戻す（戻した後に中身が同じかも確かめる）。git は使わない。
- * 変異は「`find` がファイルにちょうど1回ある」ことを確かめてから当てる（当たらない変異は失敗）。
+ * 走らせ方（引数・元へ戻す・当たらない変異の扱い）は共通の `scripts/lib/gx18-mutation-runner.mjs`。
  */
-import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
+import './lib/mutation-cli-guard.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { runMutations } from './lib/gx18-mutation-runner.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FORMAT = 'src/utils/format.ts';
@@ -73,41 +73,4 @@ const MUTANTS = [
   { id: 'G3-27 shouldCheckRate が空白を除いて比べる', file: RATE_CHECK, find: 'return args.rateText !== args.openedRateText || args.currency !== args.openedCurrency;', replace: 'return args.rateText.trim() !== args.openedRateText.trim() || args.currency !== args.openedCurrency;' },
 ];
 
-function runTests() {
-  const r = spawnSync(process.execPath, ['--test', ...TESTS], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 });
-  // 落ちたテストのファイル（「test at <file>:行:列」と、ファイルごと落ちた時の「✖ <file>」）
-  const failedFiles = [...(r.stdout + r.stderr).matchAll(/^(?:test at |✖ )(src[\\/][^\s:]+\.test\.mjs)/gm)].map((m) => m[1].replace(/\\/g, '/'));
-  return { ok: r.status === 0, failedFiles: [...new Set(failedFiles)] };
-}
-
-const results = [];
-let survivors = 0;
-const base = runTests();
-if (!base.ok) {
-  console.error('変異を入れる前のテストが通らない：', base.failedFiles.join(', '));
-  process.exit(2);
-}
-for (const m of MUTANTS) {
-  const file = path.join(ROOT, m.file);
-  const original = fs.readFileSync(file, 'utf8');
-  const crlf = original.includes('\r\n');
-  const find = crlf ? m.find.replace(/\n/g, '\r\n') : m.find;
-  const replace = crlf ? m.replace.replace(/\n/g, '\r\n') : m.replace;
-  const count = original.split(find).length - 1;
-  if (count !== 1) {
-    console.error(`変異「${m.id}」の find が ${count} か所（1か所でなければ当てられない）`);
-    process.exit(3);
-  }
-  try {
-    fs.writeFileSync(file, original.replace(find, () => replace));
-    const r = runTests();
-    results.push({ id: m.id, killed: !r.ok, by: r.failedFiles });
-    if (r.ok) survivors++;
-  } finally {
-    fs.writeFileSync(file, original);
-    if (fs.readFileSync(file, 'utf8') !== original) throw new Error(`${m.file} を元へ戻せなかった`);
-  }
-}
-for (const r of results) console.log(`${r.killed ? '止まった' : '抜けた  '}  ${r.id}${r.killed ? `  ← ${r.by.map((f) => path.basename(f)).join('・')}` : ''}`);
-console.log(`\n変異 ${results.length} 件・生き残り ${survivors} 件`);
-process.exit(survivors === 0 ? 0 : 1);
+runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });

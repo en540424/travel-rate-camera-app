@@ -341,15 +341,20 @@ test('C7b 同意の画面：書き込みの間は「同意する」を押せな�
 });
 
 test('C8 同意の画面（必須 4）：押した時にも入口の門を見る。読み込みの後に出所が外れた（sourceReady が偽になった）なら、押しても書かない。直接開かれて sourceReady が偽の組は C1 で書き込み 0', async () => {
-  const { env, s } = await open('fx-consent', ON);
-  env.scn.sourceReady = false;
-  const btn = pressable(s, L(env, 'fx.consent.accept'));
-  await btn.props.onPress();
-  await s.settle();
-  deepEqual(env.log.consentWrites, []);
-  equal(env.log.kvWrites, 0);
-  equal(backs(env), 0);
-  s.unmount();
+  // 押せる状態にしてから外す：Pro+ は選ぶまで押せない（2026-12-06）ので、選ばずに押すと「押せない」の守りで止まり、入口の門を見張らない（2026-12-22 の変異の検査で C03 が生き残った）
+  for (const plan of ['pro_plus', 'pro']) {
+    const { env, s } = await open('fx-consent', { ...ON, plan });
+    if (plan === 'pro_plus') await pick(env, s);
+    const btn = pressable(s, L(env, 'fx.consent.accept'));
+    equal(btn.props.disabled, false, `出所が外れる前は押せる：${plan}`);
+    env.scn.sourceReady = false;
+    await btn.props.onPress();
+    await s.settle();
+    deepEqual(env.log.consentWrites, [], plan);
+    equal(env.log.kvWrites, 0, plan);
+    equal(backs(env), 0, plan);
+    s.unmount();
+  }
 });
 
 /* ───────────── 為替の設定の画面 ───────────── */

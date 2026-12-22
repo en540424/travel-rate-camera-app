@@ -2,6 +2,7 @@
  * GX-18 G6（日付の並び・12・24時間）の変異テスト。実行：`node scripts/gx18-g6-mutation-check.mjs`（終了コード 0＝全部の変異が落ちた）。
  * 共通の走らせ方は `scripts/lib/gx18-mutation-runner.mjs`。
  */
+import './lib/mutation-cli-guard.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 

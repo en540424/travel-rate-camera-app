@@ -11,6 +11,7 @@
  * 変異の選び方：動きが変わらない変異（等しい変異）は入れない。入れた変異が生き残ったら、テストを足すか、届く別の変異に差し替える。
  * 流す時は1本ずつ順に（`proplus-mutation-check.mjs` と同時に流さない：同じ試験のファイルを読むため、結果が混ざる）。
  */
+import './lib/mutation-cli-guard.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
