@@ -684,10 +684,7 @@ test('PX-06：確認（confirmed: true）が無い呼び出しは動かない。
     }
   };
   walk(root);
-  // `db/queries/hard-delete.ts` は、同じ名前の DB の関数（PX-08 の全削除）の定義で、PX-06 の呼び出しではない（下で proplus を import しない事を確かめる）
-  const hardDelete = fs.readFileSync(new URL('../../db/queries/hard-delete.ts', import.meta.url), 'utf8');
-  assert.equal(/(from|import)\s*\(?\s*['"][^'"]*proplus/.test(hardDelete), false);
-  assert.deepEqual(hits.sort(), ['db/queries/hard-delete.ts', 'hooks/use-proplus.ts', 'lib/proplus/proplus-engine-core.ts', 'lib/proplus/proplus-storage-core.ts'].sort(), hits.join(',')); // engine は confirmed: true を確かめた後でだけ呼ぶ（上の assert）
+  assert.deepEqual(hits.sort(), ['hooks/use-proplus.ts', 'lib/proplus/proplus-engine-core.ts', 'lib/proplus/proplus-storage-core.ts'].sort(), hits.join(',')); // engine は confirmed: true を確かめた後でだけ呼ぶ（上の assert）
   const hook = fs.readFileSync(new URL('../../hooks/use-proplus.ts', import.meta.url), 'utf8');
   const i = hook.indexOf('deleteAllData({ confirmed: true })');
   assert.ok(i > hook.indexOf("style: 'destructive'") && hook.indexOf("style: 'destructive'") > hook.indexOf('Alert.alert(t(\'proplus.dataDelete.confirm.title\')'));

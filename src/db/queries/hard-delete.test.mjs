@@ -182,26 +182,35 @@ for (const version of [7, 8]) {
       for (const bad of INVALID) {
         for (const key of ['maxTripId', 'maxHistoryId']) {
           const c = { ...ceiling, [key]: bad };
-          equal((await HD.deleteAllData(db, c, WAIT)).kind, 'invalid', `all ${key} ${String(bad)}`);
-          equal((await HD.checkKeptNewer(db, c, false, WAIT)).kind, 'invalid');
+          equal((await HD.deleteAllDbData(db, c, WAIT)).kind, 'invalid', `all ${key} ${String(bad)}`);
+          equal((await HD.checkKeptNewer(db, c, WAIT)).kind, 'invalid');
         }
       }
-      for (const bad of [null, undefined, {}, 3]) equal((await HD.deleteAllData(db, bad, WAIT)).kind, 'invalid');
+      for (const bad of [null, undefined, {}, 3]) equal((await HD.deleteAllDbData(db, bad, WAIT)).kind, 'invalid');
       for (const waitMs of [NaN, -1, Infinity, null, '1']) {
         const w = { waitMs, sleep: NO_SLEEP };
         equal((await HD.readTripPresence(db, 1, w)).kind, 'invalid');
         equal((await HD.readIdCeiling(db, w)).kind, 'invalid');
         equal((await HD.readSurvivingHistoryRecords(db, 1, w)).kind, 'invalid');
-        equal((await HD.deleteAllData(db, ceiling, w)).kind, 'invalid');
+        equal((await HD.deleteAllDbData(db, ceiling, w)).kind, 'invalid');
         equal((await HD.checkAllTablesEmpty(db, w)).kind, 'invalid');
-        equal((await HD.checkKeptNewer(db, ceiling, false, w)).kind, 'invalid');
+        equal((await HD.checkKeptNewer(db, ceiling, w)).kind, 'invalid');
         equal((await HD.deleteTripRow(db, 1, { ...DEL, waitBeforeMs: waitMs })).kind, 'invalid');
         equal((await HD.deleteTripRow(db, 1, { ...DEL, waitAfterMs: waitMs })).kind, 'invalid');
         equal((await sweep(db, 1, { waitMs })).result.kind, 'invalid');
       }
-      for (const bad of [null, undefined, 0, 1, 'true']) {
-        equal((await HD.checkKeptNewer(db, ceiling, bad, WAIT)).kind, 'invalid', `reassigned ${String(bad)}`);
+      // 引数そのものが無い
+      for (const none of [undefined, null]) {
+        equal((await HD.readTripPresence(db, 1, none)).kind, 'invalid');
+        equal((await HD.readIdCeiling(db, none)).kind, 'invalid');
+        equal((await HD.readSurvivingHistoryRecords(db, 1, none)).kind, 'invalid');
+        equal((await HD.deleteTripRow(db, 1, none)).kind, 'invalid');
+        equal((await HD.sweepTripHistory(db, 1, none)).kind, 'invalid');
+        equal((await HD.deleteAllDbData(db, ceiling, none)).kind, 'invalid');
+        equal((await HD.checkAllTablesEmpty(db, none)).kind, 'invalid');
+        equal((await HD.checkKeptNewer(db, ceiling, none)).kind, 'invalid');
       }
+      equal((await HD.sweepTripHistory(db, 1, WAIT)).kind, 'invalid', 'keepImageUris が無い');
       equal(db.log.length, 0, '1 文も流れない');
       deepEqual(snapshot(db), before);
     });
@@ -350,7 +359,7 @@ for (const version of [7, 8]) {
     test('試験3：消した旅行が使用中 → 残る行は全列で期待どおり。使用中は getActiveTrips の先頭の 1 件', async () => {
       const db = await keepScene(version, { oldActive: true });
       const before = snapshot(db);
-      deepEqual(await HD.deleteAllData(db, KEEP, WAIT), { kind: 'cleared', reassigned: true });
+      deepEqual(await HD.deleteAllDbData(db, KEEP, WAIT), { kind: 'cleared' });
       const after = snapshot(db);
       // created_at が同じなら id の大きい方
       deepEqual(
@@ -363,7 +372,7 @@ for (const version of [7, 8]) {
       deepEqual(after.history, before.history.filter((h) => [12, 13, 17].includes(h.id)));
       deepEqual(after.rates, []);
       equal((await T.getActiveTrips(db))[0].id, 5);
-      deepEqual(await HD.checkKeptNewer(db, KEEP, true, WAIT), { kind: 'cleared' });
+      deepEqual(await HD.checkKeptNewer(db, KEEP, WAIT), { kind: 'cleared' });
       deepEqual(await HD.checkAllTablesEmpty(db, WAIT), { kind: 'not_cleared' });
     });
 
@@ -372,31 +381,45 @@ for (const version of [7, 8]) {
       addTrip(db, 6, { created: '2026-02-01 00:00:00' });
       addTrip(db, 7, { created: '2026-09-01 00:00:00', archived: '2026-09-02 00:00:00' });
       db.raw.exec("UPDATE trips SET created_at = '2026-04-01 00:00:00' WHERE id = 4");
-      equal((await HD.deleteAllData(db, KEEP, WAIT)).kind, 'cleared');
+      equal((await HD.deleteAllDbData(db, KEEP, WAIT)).kind, 'cleared');
       deepEqual(activeIds(db), [4]);
     });
 
     test('試験3：消した旅行が使用中でない → 使用中は変えない（全列で同じ）', async () => {
       const db = await keepScene(version, { oldActive: false });
       const before = snapshot(db);
-      deepEqual(await HD.deleteAllData(db, KEEP, WAIT), { kind: 'cleared', reassigned: false });
+      deepEqual(await HD.deleteAllDbData(db, KEEP, WAIT), { kind: 'cleared' });
       deepEqual(rows(db, 'trips'), before.trips.filter((t) => t.id > 3));
       deepEqual(activeIds(db), [4]);
       equal(writes(db).filter((e) => e.sql.startsWith('UPDATE')).length, 0);
     });
 
-    test('試験3：消した旅行が使用中でなければ、使用中が 0 件でも付けない（確かめ ② も止めない）', async () => {
+    test('試験3：消した旅行が使用中でなくても、使用中が 0 件なら付ける（I-20）', async () => {
       const db = await keepScene(version, { oldActive: false });
       db.raw.exec('UPDATE trips SET is_active = 0');
-      deepEqual(await HD.deleteAllData(db, KEEP, WAIT), { kind: 'cleared', reassigned: false });
-      deepEqual(activeIds(db), []);
-      deepEqual(await HD.checkKeptNewer(db, KEEP, false, WAIT), { kind: 'cleared' });
+      deepEqual(await HD.deleteAllDbData(db, KEEP, WAIT), { kind: 'cleared' });
+      deepEqual(activeIds(db), [5]);
+    });
+
+    test('I-20：1 回目で旅行だけ消えて使用中が 0 件のまま残っても、やり直しで付く', async () => {
+      const db = await keepScene(version, { oldActive: true });
+      db.raw.exec('DELETE FROM trips WHERE id <= 3');
+      equal((await HD.checkKeptNewer(db, KEEP, WAIT)).kind, 'not_cleared');
+      deepEqual(await HD.deleteAllDbData(db, KEEP, WAIT), { kind: 'cleared' });
+      deepEqual(activeIds(db), [5]);
+    });
+
+    test('終了した旅行の is_active は、使用中に数えない', async () => {
+      const db = await keepScene(version, { oldActive: true });
+      addTrip(db, 6, { active: 1, archived: '2026-05-01 00:00:00' });
+      deepEqual(await HD.deleteAllDbData(db, KEEP, WAIT), { kind: 'cleared' });
+      deepEqual(activeIds(db), [5, 6]);
     });
 
     test('試験3：消した旅行が使用中でも、残る旅行が既に使用中なら書き換えない', async () => {
       const db = await keepScene(version, { oldActive: true });
       db.raw.exec('UPDATE trips SET is_active = 1 WHERE id = 4');
-      deepEqual(await HD.deleteAllData(db, KEEP, WAIT), { kind: 'cleared', reassigned: false });
+      deepEqual(await HD.deleteAllDbData(db, KEEP, WAIT), { kind: 'cleared' });
       deepEqual(activeIds(db), [4]);
       equal(writes(db).filter((e) => e.sql.startsWith('UPDATE')).length, 0);
     });
@@ -404,13 +427,13 @@ for (const version of [7, 8]) {
     test('付け替えの UPDATE が効かなければ not_cleared（読み直しで決める）', async () => {
       const db = await keepScene(version, { oldActive: true });
       db.raw.exec('CREATE TRIGGER keep BEFORE UPDATE ON trips BEGIN SELECT RAISE(IGNORE); END');
-      deepEqual(await HD.deleteAllData(db, KEEP, WAIT), { kind: 'not_cleared' });
+      deepEqual(await HD.deleteAllDbData(db, KEEP, WAIT), { kind: 'not_cleared' });
     });
 
     test('試験3：生きた旅行が残らなければ使用中は 0 件のまま', async () => {
       const db = await keepScene(version, { oldActive: true });
       db.raw.exec("UPDATE trips SET archived_at = '2026-05-01 00:00:00' WHERE id > 3");
-      deepEqual(await HD.deleteAllData(db, KEEP, WAIT), { kind: 'cleared', reassigned: false });
+      deepEqual(await HD.deleteAllDbData(db, KEEP, WAIT), { kind: 'cleared' });
       deepEqual(activeIds(db), []);
     });
 
@@ -419,7 +442,7 @@ for (const version of [7, 8]) {
       addTrip(db, 1, { active: 1 });
       addRecord(db, 1, 1);
       addRecord(db, 2, null);
-      equal((await HD.deleteAllData(db, { maxTripId: 1, maxHistoryId: 1 }, WAIT)).kind, 'cleared');
+      equal((await HD.deleteAllDbData(db, { maxTripId: 1, maxHistoryId: 1 }, WAIT)).kind, 'cleared');
       deepEqual(ids(db, 'conversion_history'), [2]);
     });
 
@@ -432,7 +455,7 @@ for (const version of [7, 8]) {
       db.raw.exec('DELETE FROM trips WHERE id = 9');
       const beforeSeq = seqs(db);
       const beforeShape = shape(db);
-      deepEqual(await HD.deleteAllData(db, await ceilingOf(db), WAIT), { kind: 'cleared', reassigned: false });
+      deepEqual(await HD.deleteAllDbData(db, await ceilingOf(db), WAIT), { kind: 'cleared' });
       deepEqual(await HD.checkAllTablesEmpty(db, WAIT), { kind: 'cleared' });
       deepEqual(snapshot(db), { trips: [], history: [], rates: [] });
       deepEqual(seqs(db), beforeSeq);
@@ -447,8 +470,8 @@ for (const version of [7, 8]) {
     test('試験4：空の DB でも cleared（何度流してもよい）', async () => {
       const db = await newDb(version);
       const zero = { maxTripId: 0, maxHistoryId: 0 };
-      equal((await HD.deleteAllData(db, zero, WAIT)).kind, 'cleared');
-      equal((await HD.deleteAllData(db, zero, WAIT)).kind, 'cleared');
+      equal((await HD.deleteAllDbData(db, zero, WAIT)).kind, 'cleared');
+      equal((await HD.deleteAllDbData(db, zero, WAIT)).kind, 'cleared');
       equal((await HD.checkAllTablesEmpty(db, WAIT)).kind, 'cleared');
     });
 
@@ -457,29 +480,27 @@ for (const version of [7, 8]) {
       const ceiling = await ceilingOf(db);
       addTrip(db, 10, { active: 1 });
       addRecord(db, 10, 10);
-      deepEqual(await HD.deleteAllData(db, ceiling, WAIT), { kind: 'cleared', reassigned: false });
+      deepEqual(await HD.deleteAllDbData(db, ceiling, WAIT), { kind: 'cleared' });
       deepEqual([ids(db, 'trips'), ids(db, 'conversion_history')], [[10], [10]]);
       deepEqual(await HD.checkAllTablesEmpty(db, WAIT), { kind: 'not_cleared' });
     });
 
-    test('確かめ：3 表のどれか 1 行でも残れば not_cleared・付け替えた回だけ ② は使用中がちょうど 1 件を求める', async () => {
+    test('確かめ：3 表のどれか 1 行でも残れば not_cleared・② は終了していない旅行が在って使用中 0 件なら not_cleared', async () => {
       const adds = [(db) => addTrip(db, 2, { active: 1 }), (db) => addRecord(db, 2, null), (db) => addRate(db, 'USD')];
       for (const add of adds) {
         const db = await newDb(version);
         add(db);
         equal((await HD.checkAllTablesEmpty(db, WAIT)).kind, 'not_cleared');
-        equal((await HD.checkKeptNewer(db, KEEP, false, WAIT)).kind, 'not_cleared');
+        equal((await HD.checkKeptNewer(db, KEEP, WAIT)).kind, 'not_cleared');
       }
       const db = await newDb(version);
+      addTrip(db, 6, { active: 1, archived: '2026-02-01 00:00:00' });
+      equal((await HD.checkKeptNewer(db, KEEP, WAIT)).kind, 'cleared');
       addTrip(db, 4);
       addTrip(db, 5);
-      addTrip(db, 6, { active: 1, archived: '2026-02-01 00:00:00' });
-      equal((await HD.checkKeptNewer(db, KEEP, false, WAIT)).kind, 'cleared');
-      equal((await HD.checkKeptNewer(db, KEEP, true, WAIT)).kind, 'not_cleared');
-      db.raw.exec('UPDATE trips SET is_active = 1 WHERE id = 4');
-      equal((await HD.checkKeptNewer(db, KEEP, true, WAIT)).kind, 'cleared');
-      db.raw.exec('UPDATE trips SET is_active = 1 WHERE id = 5');
-      equal((await HD.checkKeptNewer(db, KEEP, true, WAIT)).kind, 'not_cleared');
+      equal((await HD.checkKeptNewer(db, KEEP, WAIT)).kind, 'not_cleared');
+      db.raw.exec('UPDATE trips SET is_active = 1 WHERE id IN (4, 5)');
+      equal((await HD.checkKeptNewer(db, KEEP, WAIT)).kind, 'cleared');
     });
 
     /* ───── 試験 5：全削除の途中の失敗 ───── */
@@ -489,10 +510,10 @@ for (const version of [7, 8]) {
         const probe = await keepScene(version, { oldActive: true });
         const ceiling = scene === '残して終える' ? KEEP : await ceilingOf(probe);
         probe.log.length = 0;
-        equal((await HD.deleteAllData(probe, ceiling, WAIT)).kind, 'cleared');
+        equal((await HD.deleteAllDbData(probe, ceiling, WAIT)).kind, 'cleared');
         const all = probe.log.map((e) => e.sql);
         const inside = all.slice(all.indexOf('BEGIN'), all.indexOf('COMMIT') + 1);
-        ok(inside.length >= 7, inside.join(' / '));
+        ok(inside.length >= 6, inside.join(' / '));
 
         for (let i = 0; i < inside.length; i++) {
           for (const phase of ['before', 'after']) {
@@ -511,17 +532,23 @@ for (const version of [7, 8]) {
             db.hooks.after = (s) => {
               if (phase === 'after' && current === i && s !== 'ROLLBACK') throw boom;
             };
-            const result = await HD.deleteAllData(db, ceiling, WAIT);
+            const result = await HD.deleteAllDbData(db, ceiling, WAIT);
             if (phase === 'after' && inside[i] === 'COMMIT') {
               equal(result.kind, 'cleared', boom.message);
-              equal(result.reassigned, scene === '残して終える');
+              continue;
+            }
+            // BEGIN が投げた時は、誰の取引か分からないので ROLLBACK しない
+            if (inside[i] === 'BEGIN') {
+              equal(result.kind, 'not_started', boom.message);
+              equal(result.error, boom);
+              equal(db.log.filter((e) => e.sql === 'ROLLBACK').length, 0);
+              deepEqual(snapshot(db), before);
               continue;
             }
             equal(result.kind, 'not_cleared', `${boom.message} ${inside[i]}`);
             deepEqual(snapshot(db), before, `${boom.message} ${inside[i]}`);
             equal(db.raw.isTransaction, false);
-            // BEGIN の前に投げた時は、続く ROLLBACK の失敗が返る
-            if (!(inside[i] === 'BEGIN' && phase === 'before')) equal(result.error, boom);
+            equal(result.error, boom);
           }
         }
       });
@@ -533,12 +560,12 @@ for (const version of [7, 8]) {
       db.log.length = 0;
       db.raw.exec('BEGIN');
       db.raw.exec("UPDATE trips SET name = 'other' WHERE id = 2");
-      equal((await HD.deleteAllData(db, ceiling, WAIT)).kind, 'not_started');
+      equal((await HD.deleteAllDbData(db, ceiling, WAIT)).kind, 'not_started');
       equal(db.raw.isTransaction, true);
       equal(writes(db).length, 0);
       db.raw.exec('ROLLBACK');
       delete db.isInTransactionAsync;
-      equal((await HD.deleteAllData(db, ceiling, WAIT)).kind, 'not_started');
+      equal((await HD.deleteAllDbData(db, ceiling, WAIT)).kind, 'not_started');
       equal(writes(db).length, 0);
     });
 
@@ -550,9 +577,9 @@ for (const version of [7, 8]) {
         db.hooks.after = (s, raw) => {
           if (s === lostAt) raw.exec('ROLLBACK');
         };
-        const result = await HD.deleteAllData(db, ceiling, WAIT);
+        const result = await HD.deleteAllDbData(db, ceiling, WAIT);
         equal(result.kind, 'not_cleared');
-        ok(result.error);
+        ok(/transaction was lost/.test(result.error.message));
         deepEqual(snapshot(db), before);
         if (lostAt === 'BEGIN') equal(writes(db).filter((e) => e.sql.startsWith('DELETE')).length, 0);
       });
@@ -560,16 +587,99 @@ for (const version of [7, 8]) {
 
     test('全削除：取引が最後の文の後で消えたら、COMMIT の前の確かめで投げる', async () => {
       const db = await keepScene(version, { oldActive: true });
-      db.raw.exec('UPDATE trips SET is_active = 1 WHERE id = 4');
-      const ceiling = await ceilingOf(db);
       db.hooks.after = (s, raw) => {
-        if (s.startsWith('SELECT * FROM trips WHERE archived_at IS NULL')) raw.exec('ROLLBACK');
+        if (s.startsWith("UPDATE trips SET is_active")) raw.exec('ROLLBACK');
       };
-      const result = await HD.deleteAllData(db, ceiling, WAIT);
+      const result = await HD.deleteAllDbData(db, KEEP, WAIT);
       equal(result.kind, 'not_cleared');
-      ok(/transaction was lost/.test(result.error.message) || /no transaction/.test(result.error.message));
+      ok(/transaction was lost/.test(result.error.message));
       equal(db.log.filter((e) => e.sql === 'COMMIT').length, 0);
     });
+
+    test('全削除：確かめの直後に他の処理が取引を始めたら not_started。その取引は戻さない', async () => {
+      const db = await seeded(version);
+      const ceiling = await ceilingOf(db);
+      db.hooks.before = (s, raw) => {
+        if (s === 'BEGIN') {
+          raw.exec('BEGIN');
+          raw.exec("UPDATE trips SET name = 'other' WHERE id = 2");
+        }
+      };
+      const result = await HD.deleteAllDbData(db, ceiling, WAIT);
+      equal(result.kind, 'not_started');
+      ok(/within a transaction/.test(result.error.message));
+      equal(db.raw.isTransaction, true);
+      db.raw.exec('COMMIT');
+      equal(rows(db, 'trips')[1].name, 'other');
+      equal(rows(db, 'trips').length, 3);
+      deepEqual(writes(db).map((e) => e.sql), ['BEGIN']);
+    });
+
+    test('全削除：他の取引が終わるのを待ってから始める', async () => {
+      const db = await seeded(version);
+      const ceiling = await ceilingOf(db);
+      db.raw.exec('BEGIN');
+      const sleep = async () => db.raw.exec('COMMIT');
+      deepEqual(await HD.deleteAllDbData(db, ceiling, { waitMs: 1000, sleep }), { kind: 'cleared' });
+    });
+
+    for (const [label, lose] of [['ROLLBACK の成功の直後', false], ['取引が消えていて ROLLBACK が投げた直後', true]]) {
+      test(`全削除：${label}に他の処理が始めた取引は戻さない（ROLLBACK は 1 回）`, async () => {
+        const db = await seeded(version);
+        const ceiling = await ceilingOf(db);
+        const otherBegins = () => {
+          db.raw.exec('BEGIN');
+          db.raw.exec("UPDATE trips SET name = 'other' WHERE id = 2");
+        };
+        db.hooks.before = (s, raw) => {
+          if (s === 'DELETE FROM exchange_rates') {
+            if (lose) raw.exec('ROLLBACK');
+            throw new Error('boom');
+          }
+        };
+        const exec = db.execAsync;
+        let rollbacks = 0;
+        db.execAsync = async (sql) => {
+          if (sql !== 'ROLLBACK') return exec(sql);
+          rollbacks += 1;
+          try {
+            await exec(sql);
+          } finally {
+            if (rollbacks === 1) otherBegins();
+          }
+        };
+        await HD.deleteAllDbData(db, ceiling, { waitMs: 0, sleep: NO_SLEEP });
+        equal(rollbacks, 1);
+        equal(db.raw.isTransaction, true);
+        db.raw.exec('COMMIT');
+        equal(rows(db, 'trips').find((t) => t.id === 2).name, 'other');
+      });
+    }
+
+    for (const times of [1, 2]) {
+      test(`全削除：ROLLBACK が ${times} 回失敗 → ${times === 1 ? '2 回目で戻る' : '取引が開いたまま（transactionOpen）'}`, async () => {
+        const db = await seeded(version);
+        const ceiling = await ceilingOf(db);
+        const before = snapshot(db);
+        const boom = new Error('boom');
+        let rollbacks = 0;
+        db.hooks.before = (s) => {
+          if (s === 'DELETE FROM exchange_rates') throw boom;
+          if (s === 'ROLLBACK' && rollbacks++ < times) throw new Error('rollback failed');
+        };
+        const result = await HD.deleteAllDbData(db, ceiling, WAIT);
+        equal(rollbacks, 2);
+        equal(result.error, boom);
+        if (times === 1) {
+          equal(result.kind, 'not_cleared');
+          equal(db.raw.isTransaction, false);
+          deepEqual(snapshot(db), before);
+        } else {
+          deepEqual(result, { kind: 'unknown', error: boom, transactionOpen: true });
+          equal(db.raw.isTransaction, true);
+        }
+      });
+    }
 
     test('全削除：COMMIT の後の読み直しができなければ unknown', async () => {
       const db = await seeded(version);
@@ -578,7 +688,7 @@ for (const version of [7, 8]) {
       db.hooks.before = (s) => {
         if (s.startsWith('SELECT (SELECT COUNT')) throw boom;
       };
-      deepEqual(await HD.deleteAllData(db, ceiling, WAIT), { kind: 'unknown', error: boom });
+      deepEqual(await HD.deleteAllDbData(db, ceiling, WAIT), { kind: 'unknown', error: boom });
     });
 
     /* ───── 試験 6：掃き ───── */
@@ -693,6 +803,107 @@ for (const version of [7, 8]) {
       deepEqual(ids(db, 'conversion_history'), [2, 3, 6, 20]);
     });
 
+    for (const [label, recordId] of [['差し替わった（最大でない id）', 1], ['差し替わった（最大の id）', 5], ['後から付いた', 5]]) {
+      test(`掃き：控えの後で写真が${label}記録は消さず、控えてから消す`, async () => {
+        const db = await seeded(version);
+        db.raw.exec('DELETE FROM trips WHERE id = 1');
+        if (label.startsWith('差し替わった')) db.raw.exec(`UPDATE conversion_history SET image_uri = 'old' WHERE id = ${recordId}`);
+        const order = [];
+        db.hooks.before = (s) => {
+          if (s.startsWith('DELETE FROM conversion_history') && order.length === 1) {
+            db.raw.exec(`UPDATE conversion_history SET image_uri = 'NEW' WHERE id = ${recordId}`);
+            order.push('changed');
+          }
+        };
+        let remained;
+        const { result } = await sweep(db, 1, {
+          keepImageUris: async (uris) => {
+            if (order.length > 0) remained = ids(db, 'conversion_history');
+            order.push(uris.includes('NEW') ? 'keep NEW' : 'keep');
+            return true;
+          },
+        });
+        deepEqual(result, { kind: 'done' });
+        deepEqual(order, ['keep', 'changed', 'keep NEW']);
+        deepEqual(remained, [2, 3, recordId, 6].sort((a, b) => a - b), '変わった記録だけが残っていた');
+        deepEqual(ids(db, 'conversion_history'), [2, 3, 6]);
+      });
+    }
+
+    test('掃き：1 回の DELETE は、読んだ MAX(id) より後の記録に触れない（写真が無くても・控えた名前でも）', async () => {
+      const db = await seeded(version);
+      db.raw.exec('DELETE FROM trips WHERE id = 1');
+      let remained;
+      db.hooks.before = (s) => {
+        if (!remained && s.startsWith('DELETE FROM conversion_history')) {
+          addRecord(db, 20, 1);
+          addRecord(db, 21, 1, 'file:///d/photos/a.jpg');
+        }
+      };
+      db.hooks.after = (s) => {
+        if (!remained && s.startsWith('DELETE FROM conversion_history')) remained = ids(db, 'conversion_history');
+      };
+      deepEqual((await sweep(db, 1)).result, { kind: 'done' });
+      deepEqual(remained, [2, 3, 6, 20, 21]);
+    });
+
+    test('掃き：旅行の無い記録・行の無い旅行の記録は、写真が無くても控えた名前でも消さない', async () => {
+      const db = await newDb(version);
+      addRecord(db, 1, null);
+      addRecord(db, 2, 99);
+      addRecord(db, 3, null, 'a');
+      addRecord(db, 4, 1, 'a');
+      addRecord(db, 5, 1);
+      deepEqual((await sweep(db, 1)).result, { kind: 'done' });
+      deepEqual(ids(db, 'conversion_history'), [1, 2, 3]);
+    });
+
+    test('掃き：呼び手が渡された配列を書き換えても、DELETE の条件は変わらない', async () => {
+      const db = await seeded(version);
+      db.raw.exec('DELETE FROM trips WHERE id = 1');
+      const { result } = await sweep(db, 1, {
+        keepImageUris: async (uris) => {
+          uris.length = 0;
+          return true;
+        },
+      });
+      deepEqual(result, { kind: 'done' });
+    });
+
+    test('掃き：2 回目に旅行が在れば trip_present（それ以上消さない）', async () => {
+      const db = await seeded(version);
+      db.raw.exec('DELETE FROM trips WHERE id = 1');
+      db.hooks.after = (s) => {
+        if (s.startsWith('DELETE FROM conversion_history')) {
+          addTrip(db, 1);
+          addRecord(db, 20, 1);
+        }
+      };
+      equal((await sweep(db, 1)).result.kind, 'trip_present');
+      deepEqual(ids(db, 'conversion_history'), [2, 3, 6, 20]);
+    });
+
+    for (const [label, match] of [['MAX(id)', 'SELECT MAX(id)'], ['写真の名前', 'SELECT DISTINCT image_uri']]) {
+      test(`掃き：${label}も取引の外で読む（未確定の値を採らない）`, async () => {
+        const db = await seeded(version);
+        db.raw.exec('DELETE FROM trips WHERE id = 1');
+        let first = true;
+        db.hooks.before = (s, raw) => {
+          if (first && s.startsWith(match)) {
+            first = false;
+            raw.exec('BEGIN');
+            raw.exec('DELETE FROM conversion_history WHERE trip_id = 1');
+          }
+        };
+        const sleep = async () => db.raw.exec('ROLLBACK');
+        const { result, kept } = await sweep(db, 1, { sleep });
+        deepEqual(result, { kind: 'done' });
+        deepEqual(kept, ['file:///d/photos/a.jpg']);
+        deepEqual(ids(db, 'conversion_history'), [2, 3, 6]);
+        equal(writes(db).filter((e) => e.sql.startsWith('DELETE FROM conversion_history')).length, 1, '1 回で済む');
+      });
+    }
+
     test('掃き：写真を控えられなければ消さない（false・true でない値・例外）', async () => {
       const boom = new Error('boom');
       for (const keep of [async () => false, async () => undefined, async () => Promise.reject(boom)]) {
@@ -774,6 +985,32 @@ for (const version of [7, 8]) {
       ]);
     });
 
+    test('checkAllTablesEmpty も取引の外で読む（未確定の削除を「空」にしない）', async () => {
+      const db = await seeded(version);
+      db.raw.exec('BEGIN');
+      for (const t of ['trips', 'conversion_history', 'exchange_rates']) db.raw.exec(`DELETE FROM ${t}`);
+      equal((await HD.checkAllTablesEmpty(db, WAIT)).kind, 'unknown');
+      equal((await HD.checkKeptNewer(db, KEEP, WAIT)).kind, 'unknown');
+    });
+
+    test('isInTransactionAsync が false 以外を返せば、取引の中として扱う', async () => {
+      for (const value of [undefined, null, 0, '']) {
+        const db = await seeded(version);
+        db.isInTransactionAsync = async () => value;
+        equal((await HD.readTripPresence(db, 9, WAIT)).kind, 'unknown', String(value));
+        equal((await HD.deleteTripRow(db, 1, DEL)).kind, 'not_started');
+        equal(db.log.length, 0);
+      }
+    });
+
+    test('上限の読み取り：行が無い・数でない結果は unknown', async () => {
+      for (const row of [null, {}, { maxTripId: -1, maxHistoryId: 0 }, { maxTripId: 0, maxHistoryId: '3' }]) {
+        const db = await seeded(version);
+        db.getFirstAsync = async () => row;
+        deepEqual(await HD.readIdCeiling(db, WAIT), { kind: 'unknown' });
+      }
+    });
+
     /* ───── 試験 7：changes に頼らない ───── */
 
     for (const fake of [0, 1, 999]) {
@@ -783,13 +1020,13 @@ for (const version of [7, 8]) {
         deepEqual(await HD.deleteTripRow(db, 1, DEL), { kind: 'deleted' });
         deepEqual((await sweep(db, 1)).result, { kind: 'done' });
         deepEqual(ids(db, 'conversion_history'), [2, 3, 6]);
-        deepEqual(await HD.deleteAllData(db, await ceilingOf(db), WAIT), { kind: 'cleared', reassigned: false });
+        deepEqual(await HD.deleteAllDbData(db, await ceilingOf(db), WAIT), { kind: 'cleared' });
         // 効かない DELETE
         const db2 = await seeded(version);
         db2.hooks.fakeChanges = fake;
         db2.raw.exec('CREATE TRIGGER keep BEFORE DELETE ON trips BEGIN SELECT RAISE(IGNORE); END');
         deepEqual(await HD.deleteTripRow(db2, 1, DEL), { kind: 'present' });
-        deepEqual(await HD.deleteAllData(db2, await ceilingOf(db2), WAIT), { kind: 'not_cleared' });
+        deepEqual(await HD.deleteAllDbData(db2, await ceilingOf(db2), WAIT), { kind: 'not_cleared' });
       });
     }
   });
