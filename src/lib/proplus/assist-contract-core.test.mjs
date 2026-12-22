@@ -365,7 +365,7 @@ const BROKEN = [
   ['HTTP の本文が大きい', 'record_category', (q) => { q.records = rows(1000, (n) => ({ n, memo: 'a' })); }, 'limit.body'],
   ['残りの欄の名前', 'trip_question', (q, a) => { a.quota.extra = 1; }, 'answer.shape'],
   ['残りの欄の型', 'trip_question', (q, a) => { a.quota.text_remaining = '1'; }, 'answer.shape'],
-  ['提案の題が長い', 'packing_missing', (q, a) => { a.proposals[0].title = 'a'.repeat(31); }, 'limit.proposalTitle'],
+  ['提案の題が長い', 'packing_missing', (q, a) => { a.proposals[0].title = 'a'.repeat(c.ASSIST_LIMITS.packing_missing.proposal_title_max_chars + 1); }, 'limit.proposalTitle'],
   ['今日が無い', 'trip_question', (q) => { q.trip.today = ''; }, 'trip.today'],
   ['日付を使わない用途の今日', 'record_category', (q) => { q.trip.today = '2026-12-23'; }, 'trip.today'],
   ['時刻帯の形', 'trip_question', (q) => { q.trip.tz = 'Europe Paris'; }, 'format.tz'],
