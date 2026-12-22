@@ -589,3 +589,35 @@ test('見直し：本体・.bak が在る・確かめる exists が投げる、�
   assert.deepEqual([r.status, r.source, r.migrationSaved], ['ok', 'v1', true]);
   assert.equal(e.files.has(P.v2.main), true);
 });
+
+test('見直し：.tmp が正しい版・新しい版なら何も書かない（exists が 1 回だけ「無い」と答えた）。読み直せば本当の状態になる。壊れた .tmp では止めない', async () => {
+  // 3 回目までは v2 の本体 → .tmp → .bak。2 回目が .tmp
+  for (const [name, text, next] of [['正しい版', t2(stateC), ['ok', 'v2_tmp']], ['新しい版', t2({ ...stateC, version: 9 }), ['blocked', 'newer_version']]]) {
+    const e = makeFaultEnv();
+    e.put(P.v1.main, v1Text);
+    e.put(P.v2.tmp, text);
+    e.st.faults = [{ op: 'exists', nth: 2, mode: 'lie' }];
+    const before = e.snap();
+    const r = await C.loadProPlusStateV2(e.io, L);
+    assert.deepEqual([r.status, r.reason], ['blocked', 'read_error'], name);
+    assert.equal(e.st.muts.length, 0, name);
+    assert.deepEqual(e.snap(), before, name);
+    e.revive();
+    const again = await C.loadProPlusStateV2(e.io, L);
+    assert.deepEqual([again.status, again.source ?? again.reason], next, name);
+  }
+  for (const text of ['{x', JSON.stringify({ version: 2, places: 'x', links: [], events: [] })]) {
+    const e = makeFaultEnv();
+    e.put(P.v1.main, v1Text);
+    e.put(P.v2.tmp, text);
+    const r = await C.loadProPlusStateV2(e.io, L);
+    assert.deepEqual([r.status, r.source, r.migrationSaved], ['ok', 'v1', true], text);
+  }
+  // 見直しの .tmp の確かめが投げる（7 回目の exists）
+  const e = makeFaultEnv();
+  e.put(P.v1.main, v1Text);
+  e.st.faults = [{ op: 'exists', nth: 7, mode: 'throw-before' }];
+  const r = await C.loadProPlusStateV2(e.io, L);
+  assert.ok(e.st.faultHit?.args[0] === P.v2.tmp);
+  assert.deepEqual([r.status, r.reason, e.st.muts.length], ['blocked', 'read_error', 0]);
+});

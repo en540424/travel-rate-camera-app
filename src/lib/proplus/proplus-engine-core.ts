@@ -156,7 +156,7 @@ export type ResetAllFailure =
 
 export type ResetAllResult =
   /**
-   * 6 ファイル・添付・PX-06 の印が無い。`notAttached`：付いていない口（その相手には何もしていない。続きも流れない）。
+   * 6 ファイル・添付・PX-06 の印が無い。`notAttached`：付いていない口（この回ではその相手に何もしていない。続きも流れない）。
    * `cancelAllNotifications` が入る時は、対応表に無い OS の予約が残っていないとは言えない
    */
   | { status: 'done'; notAttached: ProPlusDeletePortName[] }
@@ -800,7 +800,7 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
         if (await allDataHolds()) return { ok: false, reason: 'not_allowed' };
         const residual = state.access === 'upsell' ? (await measureFilesPresent()) || state.deleteIncomplete : false;
         if (!canDeleteProPlusDataNow(state.access, ls, residual)) return { ok: false, reason: 'not_allowed' };
-        if ((await scanForNewerVersionFile(io, layout)) === 'newer') return { ok: false, reason: 'newer_version' }; // 何も書かない・消さない
+        if (await anyNewerVersionFile(io, layout)) return { ok: false, reason: 'newer_version' }; // 何も書かない・消さない（読めないファイルが在っても 6 つ全部を見る）
         const marker = await writeDeleteMarker(deleteDeps());
         if (marker === 'not_written') return { ok: false, reason: 'marker_failed' }; // 印が無いと確かめた＝何も消していない。通常に戻す
         if (marker === 'unsettled') {

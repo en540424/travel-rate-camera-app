@@ -212,14 +212,17 @@ export async function readProPlusStateV2(io: ProPlusIoPort, layout: ProPlusLayou
   }
 }
 
-/** §5-3 の表の順に読む。**書くのは、v1 から移行した時の v2 の保存だけ**（`blocked`・`empty` では何も書かない。保存の直前に v2 の本体・`.bak` を見直す）。投げない */
+/** §5-3 の表の順に読む。**書くのは、v1 から移行した時の v2 の保存だけ**（`blocked`・`empty` では何も書かない。保存の直前に v2 の本体・`.bak`・`.tmp` を見直す）。投げない */
 export async function loadProPlusStateV2(io: ProPlusIoPort, layout: ProPlusLayout): Promise<ProPlusLoadResult> {
   const r = await readProPlusStateV2(io, layout);
   if (r.status !== 'ok' || r.source !== 'v1') return r;
   // 移行の保存の前に、v2 の本体・`.bak` が無い事をもう一度見る。`exists` が 1 回だけ「無い」と答えると、ここで新しい v2 を `.bak` へ退けて古い版 1 を
-  // 本体に書いてしまう。在る・確かめられないなら、何も書かずに読めない扱いにする（読み直せば本体が読める）
+  // 本体に書いてしまう。在る・確かめられないなら、何も書かずに読めない扱いにする（読み直せば本体が読める）。`.tmp` は、正しい版・新しい版なら
+  // 同じく止める（移行の保存が上書きする）。壊れた `.tmp` だけでは止めない（表の 7：v2 の最初の保存が落ちた端末は版 1 から移行する）
   try {
     if ((await io.exists(layout.v2.main)) || (await io.exists(layout.v2.bak))) return blocked('read_error');
+    const tmp = await readV2(io, layout.v2.tmp);
+    if (tmp.kind === 'ok' || (tmp.kind === 'bad' && tmp.reason === 'newer_version')) return blocked('read_error');
   } catch {
     return blocked('read_error');
   }
@@ -447,6 +450,9 @@ export async function runProPlusDeleteSteps(deps: ProPlusDeleteDeps, done?: Set<
   await hooks?.clearWatchData?.();
   await kv.remove(PROPLUS_KV_KEYS.watchOps);
   done?.add('watch');
+  // 印を消す前に、2〜4 が本当に効いた事を確かめる（削除が黙って効かないと、印の無いまま本文が残る）。残る・確かめられないなら投げる＝印が残り、続きが流れる
+  const attachmentsLeft = isSafeAttachmentsDir(layout) && (await io.listDir(layout.attachmentsDir)).length > 0;
+  if (attachmentsLeft || (await anyProPlusDataFileExists(io, layout))) throw new Error('proplus files left');
   // 7：印を消す
   await kv.remove(PROPLUS_KV_KEYS.deletePending);
   return { osReservations: cancelAll ? 'cancelled' : 'not_attached' };
@@ -547,7 +553,7 @@ export async function resumeProPlusDelete(deps: ProPlusDeleteDeps): Promise<Resu
 }
 
 /**
- * 新しい版のファイルが 1 つでも在るか（`resetAll` 用）。`scanForNewerVersionFile` は 1 つ読めないと `unreadable` で打ち切るので、
+ * 新しい版のファイルが 1 つでも在るか（`deleteAll`・`resetAll` 用）。`scanForNewerVersionFile` は 1 つ読めないと `unreadable` で打ち切るので、
  * 「読めないだけなら進む」呼び手が使うと、後ろにある新しい版を消してしまう。こちらは読めないファイルを飛ばして 6 つ全部を見る
  */
 export async function anyNewerVersionFile(io: ProPlusIoPort, layout: ProPlusLayout): Promise<boolean> {

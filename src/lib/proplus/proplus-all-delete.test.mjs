@@ -457,6 +457,7 @@ test('resetAll：削除が黙って効かない時は files_left。PX-06 の印�
     const io = { ...e.io, remove: async (p) => { if (p !== target) await e.io.remove(p); } };
     const r = await mkEngine(e, { io }).resetAll({ confirmed: true });
     assert.deepEqual([r.status, r.reason], ['failed', 'files_left'], target);
+    assert.equal(e.kvStore.has(PX06), true, `${target}: 印を残す`);
   }
   const e = mkEnv(MARKERS.started);
   let written = false;
@@ -505,6 +506,104 @@ test('resetAll：どの呼び出しが返らなくても（効く前・効いた
     }
   }
   assert.equal(hung, count * 2);
+});
+
+test('resetAll：PX-06 の印の書き込みが黙って効かず、口も失敗する → derived_left と言わない（incomplete）', async () => {
+  const e = mkEnv(MARKERS.started);
+  const kv = { ...e.kv, set: async (k, v) => { if (k !== PX06) await e.kv.set(k, v); } };
+  const { hooks } = mkPorts({ replaceProjection: async () => { throw new Error('os'); } });
+  const r = await mkEngine(e, { kv, hooks }).resetAll({ confirmed: true });
+  assert.deepEqual([r.status, r.reason], ['failed', 'incomplete']);
+});
+
+test('resetAll：最初の削除の時点で、engine の状態は読み込み前に戻っている（中身も空）', async () => {
+  const back = { status: 'idle', loadStatus: { status: 'loading' }, blockedReason: null, data: V2.EMPTY_PROPLUS_STATE_V2, deleteIncomplete: false, saveUnknown: false, filesPresent: false, source: null, access: 'full' };
+  for (const before of ['読み込み済み', '保存の結果が不明', '削除の途中', '後ろに読み込み']) {
+    const e = mkEnv(before === '後ろに読み込み' ? MARKERS.started : MARKERS.none);
+    let seen = null;
+    let during;
+    let engine;
+    let later;
+    const io = {
+      ...e.io,
+      remove: async (p) => {
+        if (during && seen === null) seen = engine.getState();
+        return e.io.remove(p);
+      },
+    };
+    const { hooks } = mkPorts({ clearWatchData: async () => { if (!during) throw new Error('os'); } });
+    engine = mkEngine(e, { io, hooks });
+    if (before !== '後ろに読み込み') {
+      await engine.load();
+      if (before === '保存の結果が不明') {
+        e.st.faults = [{ op: 'move', nth: 2, mode: 'throw-before' }, { op: 'readText', nth: 2, mode: 'throw-before' }];
+        e.resetCount();
+        await engine.apply(addNote);
+        assert.equal(engine.getState().saveUnknown, true);
+        e.revive();
+      }
+      if (before === '削除の途中') {
+        assert.deepEqual(await engine.deleteAll({ confirmed: true }), { ok: false, reason: 'failed' });
+        assert.equal(engine.getState().deleteIncomplete, true);
+      }
+      e.kvStore.set(PX08, marker('started'));
+    }
+    during = true;
+    const reset = engine.resetAll({ confirmed: true });
+    if (before === '後ろに読み込み') later = engine.load();
+    assert.equal((await reset).status, 'done', before);
+    // 後ろに読み込みが並んでいる間は `loading` のまま（`idle` にすると、もう 1 本の読み込みが始まる）
+    assert.deepEqual(seen, before === '後ろに読み込み' ? { ...back, status: 'loading' } : back, before);
+    await later;
+  }
+});
+
+test('deleteAll：新しい版のファイルが 6 つのどれかに在れば、ほかのファイルが読めなくても何も書かない・消さない', async () => {
+  const newer = J({ ...STATE, version: 9 });
+  const full = { ...DATA, [L.v2.tmp]: J(STATE), [L.v1.tmp]: V1TEXT, [L.v1.bak]: V1TEXT };
+  for (const p of SIX) {
+    for (const other of SIX.filter((x) => x !== p)) {
+      const e = mkEnv(MARKERS.none, { files: { ...full, [p]: newer } });
+      const engine = mkEngine(e);
+      await engine.load();
+      e.st.sticky = [{ op: 'readText', path: other }];
+      e.resetCount();
+      const before = e.snap();
+      assert.deepEqual(await engine.deleteAll({ confirmed: true }), { ok: false, reason: 'newer_version' }, `${p} / ${other}`);
+      assert.equal(e.st.muts.length, 0, `${p} / ${other}`);
+      assert.deepEqual(e.snap(), before);
+    }
+  }
+});
+
+test('PX-06：削除が黙って効かない・無いと確かめられない時は成功と言わず、印を残す。起動の続きも同じ。直れば終わる', async () => {
+  const full = { ...DATA, [L.v2.tmp]: J(STATE), [L.v1.tmp]: V1TEXT, [L.v1.bak]: V1TEXT };
+  const faults = [...[...SIX, ATT].map((t) => ['黙って効かない', t]), ['exists が投げる', L.v2.main], ['listDir が投げる', ATT]];
+  for (const [kind, target] of faults) {
+    for (const path of ['deleteAll', 'resume']) {
+      const tag = `${kind}/${target}/${path}`;
+      const e = mkEnv(MARKERS.none, { files: full, kv: path === 'resume' ? { ...KV, [PX06]: J({ startedAt: AT }) } : KV });
+      let broken = true;
+      let removed = false;
+      const io = {
+        ...e.io,
+        remove: async (p) => { if (p === ATT) removed = true; if (!(broken && kind === '黙って効かない' && p === target)) await e.io.remove(p); },
+        // 削除の後の確かめだけを失敗させる（添付のフォルダーを消した後）
+        exists: async (p) => { if (broken && removed && kind === 'exists が投げる' && p === target) throw new Error('EIO'); return e.io.exists(p); },
+        listDir: async (p) => { if (broken && removed && kind === 'listDir が投げる' && p === target) throw new Error('EIO'); return e.io.listDir(p); },
+      };
+      const engine = mkEngine(e, { io });
+      await engine.load();
+      if (path === 'deleteAll') assert.deepEqual(await engine.deleteAll({ confirmed: true }), { ok: false, reason: 'failed' }, tag);
+      assert.deepEqual([engine.getState().deleteIncomplete, e.kvStore.has(PX06)], [true, true], tag);
+      assert.equal((await engine.apply(addNote)).ok, false, tag);
+      broken = false;
+      const next = mkEngine(e, { io });
+      await next.load();
+      assert.deepEqual([next.getState().loadStatus.status, next.getState().deleteIncomplete, e.kvStore.has(PX06)], ['empty', false, false], tag);
+      assert.deepEqual(noData(e), [], tag);
+    }
+  }
 });
 
 // ─── 印が無い時の PX-06 は今まで通り ─────────────────────────────────────────────────
