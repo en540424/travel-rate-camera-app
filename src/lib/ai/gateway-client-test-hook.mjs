@@ -10,7 +10,7 @@ const STUBS = {
   './ai-itinerary-consent': 'export const AI_ITINERARY_CONSENT_VERSION = 7;',
   './ai-auth-client': [
     "export async function getGatewayToken() { globalThis.__tokenCalls = (globalThis.__tokenCalls ?? 0) + 1; return globalThis.__token ?? { ok: true, token: 'tok-test' }; }",
-    'export function forgetGatewayToken() {}',
+    'export function forgetGatewayToken() { globalThis.__forgets = (globalThis.__forgets ?? 0) + 1; }',
     'export async function reexchangeAfterDenied() { return globalThis.__reexchange ?? null; }',
   ].join('\n'),
 };

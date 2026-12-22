@@ -140,6 +140,9 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
         if (accepted) h.onMessage(accepted);
       });
       const sendQuota = () => deliver({ type: 'quota', remaining_user_ms: remaining(), session_remaining_ms: 5 * 60_000 });
+      defer(() => {
+        if (open) h.onOpen();
+      });
       if (remaining() <= 0) deliver({ type: 'error', code: 'quota_exceeded' });
       else {
         conversations += 1;

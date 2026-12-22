@@ -34,8 +34,8 @@ const ITINERARY_TIMEOUT_MS = 35_000;
 // session を受ける前に閉じた接続が続いた回数。upgrade の 401（トークンの期限・失効）と通信の断は端末から区別できないので、
 // 2回続いた時だけトークンを捨てる（1回の通信の断でトークンの交換を挟み、圏外で再開が尽きないように。2026-11-26 検収）
 let sessionlessCloses = 0;
-// 会話の口の同じ数え（音声の口の数えとは混ぜない）
-let sessionlessConversationCloses = 0;
+// 会話の口：**開かないまま**閉じた接続が続いた回数（開けば認証は通っている）。2 回目の 1 度だけトークンを捨てる（音声の口の数えとは混ぜない）
+let unopenedConversationCloses = 0;
 
 function appUserId(): string | null {
   return usePurchasesStore.getState().customerInfo?.originalAppUserId ?? null;
@@ -267,24 +267,28 @@ function createHttpGateway(base: string): AiGateway {
           return false;
         }
       };
+      let opened = false;
       ws.onopen = () => {
+        if (closedByUs) return;
+        opened = true;
+        unopenedConversationCloses = 0;
         send(conversationHello(opts.resume));
+        h.onOpen();
       };
       ws.onmessage = (ev: MessageEvent) => {
         if (closedByUs) return;
         const m = gate.accept(ev.data);
         if (!m) return;
-        if (m.type === 'session') sessionlessConversationCloses = 0;
         h.onMessage(m);
       };
       ws.onerror = () => {
         // onclose が続く
       };
       ws.onclose = () => {
-        // upgrade で断られた（451・401・403・503）か通信の断かは端末から区別できない。トークンの扱いは音声の口と同じ
-        if (!gate.hasSession && !gate.finished && !closedByUs) {
-          sessionlessConversationCloses += 1;
-          if (!opts.resume || sessionlessConversationCloses >= 2) forgetGatewayToken();
+        // upgrade で断られた（451・401・403・503）か通信の断かは端末から区別できない。開かないまま 2 回続いた時だけトークンを捨てる（始める前の getQuota の 401 は別に取り直す）
+        if (!opened && !closedByUs) {
+          unopenedConversationCloses += 1;
+          if (unopenedConversationCloses === 2) forgetGatewayToken();
         }
         if (!closedByUs && !gate.finished) h.onClosed();
       };

@@ -119,8 +119,9 @@ async function connect(resume = null) {
   globalThis.WebSocket = FakeSocket;
   const got = [];
   let closed = 0;
-  const conn = await getAiGateway().openConversation({ resume }, { onMessage: (m) => got.push(m), onClosed: () => { closed += 1; } });
-  return { conn, ws: FakeSocket.all.at(-1), got, closed: () => closed };
+  let opens = 0;
+  const conn = await getAiGateway().openConversation({ resume }, { onOpen: () => { opens += 1; }, onMessage: (m) => got.push(m), onClosed: () => { closed += 1; } });
+  return { conn, ws: FakeSocket.all.at(-1), got, closed: () => closed, opens: () => opens };
 }
 
 test('http：ヘッダで本人と同意の版を送り、開いたら start／resume を 1 つ。文字だけを送る', async () => {
@@ -128,7 +129,9 @@ test('http：ヘッダで本人と同意の版を送り、開いたら start／r
   assert.equal(a.ws.url, 'wss://relay.test/v1/conversation');
   assert.deepEqual(a.ws.headers, { authorization: 'Bearer tok-test', 'x-app-user-id': 'user-test', 'x-ai-consent-version': '1' });
   assert.equal(a.conn.sendUtterance({ id: 'a-1', text: 'hi', source: 'en', target: 'ja' }), false);
+  assert.equal(a.opens(), 0);
   a.ws.open();
+  assert.equal(a.opens(), 1, '開いたことを知らせる');
   assert.deepEqual(a.ws.sent, ['{"type":"start"}']);
   a.conn.sendSpeaking();
   assert.equal(a.ws.sent.length, 1, 'session の前は印も出さない');
@@ -156,6 +159,10 @@ test('http：ヘッダで本人と同意の版を送り、開いたら start／r
   const c = await connect();
   c.ws.open();
   c.conn.close();
+  // こちらから閉じた後は送らない（readyState がまだ OPEN でも）
+  c.ws.readyState = 1;
+  c.conn.stop();
+  assert.deepEqual(c.ws.sent, ['{"type":"start"}']);
   c.ws.receive(SESSION);
   c.ws.drop();
   assert.equal(c.got.length, 0);
@@ -169,7 +176,7 @@ test('http：トークンが取れない・組み立てが投げる時は error 
   assert.equal(FakeSocket.all.length, n);
   delete globalThis.__token;
   globalThis.WebSocket = class { constructor() { throw new Error('x'); } };
-  assert.deepEqual(await getAiGateway().openConversation({ resume: null }, { onMessage() {}, onClosed() {} }), { error: 'offline' });
+  assert.deepEqual(await getAiGateway().openConversation({ resume: null }, { onOpen() {}, onMessage() {}, onClosed() {} }), { error: 'offline' });
 });
 
 // ── 実行器（偽の部品） ──
@@ -360,13 +367,13 @@ test('模擬：残りが無ければ error quota_exceeded。注入した失敗�
   const run = async (opts) => {
     const g = createMockGateway({ defer: (fn) => setImmediate(fn), ...opts });
     const got = [];
-    const conn = await g.openConversation({ resume: null }, { onMessage: (m) => got.push(m), onClosed() {} });
+    const conn = await g.openConversation({ resume: null }, { onOpen: () => got.push({ type: 'open' }), onMessage: (m) => got.push(m), onClosed() {} });
     await settle();
     conn.sendUtterance({ id: 'a-1', text: 'hi', source: 'en', target: 'ja' });
     await settle();
     return got;
   };
-  assert.deepEqual(await run({ voiceLimitMs: 0 }), [{ type: 'error', code: 'quota_exceeded' }]);
+  assert.deepEqual(await run({ voiceLimitMs: 0 }), [{ type: 'open' }, { type: 'error', code: 'quota_exceeded' }]);
   assert.equal((await run({ failNext: () => 'provider_error' })).at(-1).type, 'utterance_error');
 });
 
@@ -575,4 +582,125 @@ test('公開のフラグは偽。会話の hook はどの画面からも使っ�
   for (const f of [...walk('app/'), ...walk('components/')]) {
     assert.doesNotMatch(readFileSync(new URL(f, SRC), 'utf8'), /use-conversation-session|ai-conversation-runner|openConversation/, f);
   }
+});
+
+// ── 独立検品（2026-12-23）の直し ──
+
+test('http：開かないまま閉じた接続が 2 回続いた時だけ、1 度だけトークンを捨てる', async () => {
+  const fail = async (resume) => (await connect(resume)).ws.drop();
+  const succeed = async () => {
+    const a = await connect();
+    a.ws.open();
+    a.ws.drop();
+  };
+  await succeed();
+  globalThis.__forgets = 0;
+  await fail(null);
+  assert.equal(globalThis.__forgets, 0, '最初の開始でも 1 回では捨てない');
+  await fail({ sessionId: 'sess-0001', resumeToken: '0123456789abcdef' });
+  assert.equal(globalThis.__forgets, 1);
+  await fail(null);
+  await fail(null);
+  assert.equal(globalThis.__forgets, 1, '続けて何度も捨てない');
+  // 開けば認証は通っている：数え直し。開いた後の切断は数えない
+  await succeed();
+  await succeed();
+  await fail(null);
+  assert.equal(globalThis.__forgets, 1);
+  await fail(null);
+  assert.equal(globalThis.__forgets, 2);
+  // こちらから閉じた接続は数えない
+  await succeed();
+  for (let i = 0; i < 3; i += 1) {
+    const a = await connect();
+    a.conn.close();
+    a.ws.drop();
+  }
+  assert.equal(globalThis.__forgets, 2);
+});
+
+test('http：暗号化の無い接続を許すのは開発の時だけ', () => {
+  const client = readFileSync(new URL('./ai-gateway-client.ts', import.meta.url), 'utf8');
+  assert.ok(client.includes('conversationUrlFor(base, { allowInsecure: __DEV__ })'));
+});
+
+test('実行器：読み上げの停止が戻らなくても、2 秒で次へ進む', async () => {
+  const w = world({ ports: { speech: { speak: async () => {}, stop: () => new Promise(() => {}) } } });
+  w.runner.start('ja', 'en');
+  await settle();
+  await w.say('こんにちは');
+  w.calls.length = 0;
+  w.runner.listen('partner');
+  await settle();
+  w.now += 1_900;
+  w.runner.tick();
+  await settle();
+  assert.deepEqual(w.calls, []);
+  w.now += 100;
+  w.runner.tick();
+  await settle();
+  assert.deepEqual(w.calls, ['mic:en']);
+});
+
+test('実行器：始める前に要らなくなった認識・読み上げは始めない', async () => {
+  const w = world();
+  w.runner.start('ja', 'en');
+  await settle();
+  w.runner.listen('self');
+  w.runner.leave();
+  await settle();
+  assert.ok(!w.calls.some((c) => c.startsWith('mic:')), w.calls.join());
+
+  let hand;
+  const spoken = [];
+  const gateway = {
+    kind: 'mock',
+    getQuota: async () => ({ ok: true, quota: { voiceRemainingMs: 1_000 }, services: { voice: true } }),
+    openConversation: async (_o, h) => {
+      hand = h;
+      setImmediate(() => { h.onOpen(); h.onMessage(SESSION); });
+      return { sendUtterance: () => true, sendSpeaking() {}, stop() {}, close() {} };
+    },
+  };
+  const s = world({ gateway, ports: { speech: { speak: async (t) => { spoken.push(t); }, stop: async () => {} } } });
+  s.runner.start('ja', 'en');
+  await settle();
+  await s.say('こんにちは');
+  hand.onMessage({ type: 'translation', id: s.state().turn.utteranceId, text: 'hello' });
+  s.runner.stopSpeech();
+  await settle();
+  assert.deepEqual(spoken, []);
+});
+
+test('実行器：確認の途中で離れたら、認識の確認へ進まない。背面は閉じた状態でも破棄する', async () => {
+  let answer;
+  let checks = 0;
+  const gateway = { kind: 'mock', getQuota: () => new Promise((r) => { answer = r; }), openConversation: async () => ({ error: 'unknown' }) };
+  const w = world({ gateway, ports: { checkRecognition: async (l) => { checks += 1; return { ok: true, locale: l, options: {} }; } } });
+  w.runner.start('ja', 'en');
+  await settle();
+  w.runner.leave();
+  answer({ ok: true, quota: {}, services: { voice: true } });
+  await settle();
+  assert.equal(checks, 0);
+
+  const b = world();
+  b.runner.start('ja', 'en');
+  await settle();
+  await b.say('こんにちは');
+  b.calls.length = 0;
+  b.runner.appState('background');
+  assert.ok(b.calls.includes('abort'));
+});
+
+test('実行器：確認と読み上げの例外でも、止まったままにならない', async () => {
+  const w = world({ ports: { checkRecognition: async () => { throw new Error('x'); } } });
+  w.runner.start('ja', 'en');
+  await settle();
+  assert.equal(w.state().end.issue, 'no_language_available');
+  const s = world({ ports: { speech: { speak: async () => { throw new Error('x'); }, stop: async () => {} } } });
+  s.runner.start('ja', 'en');
+  await settle();
+  await s.say('こんにちは');
+  assert.deepEqual([s.state().turn.kind, s.state().entries[0].speech], ['none', 'failed']);
 });

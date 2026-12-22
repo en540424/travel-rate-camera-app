@@ -35,6 +35,8 @@ export type ConversationPorts = {
   };
 };
 
+const SPEECH_STOP_MAX_MS = 2_000;
+
 type Body = ConversationEvent extends infer E ? (E extends ConversationEvent ? Omit<E, 'now'> : never) : never;
 
 export function createConversationRunner(ports: ConversationPorts) {
@@ -49,6 +51,20 @@ export function createConversationRunner(ports: ConversationPorts) {
   const silence = (p: Promise<unknown>) => {
     quiet = Promise.all([quiet, p.catch(() => {})]);
   };
+  /** 読み上げの停止を待つ上限。実時間の timer は持たず、`tick` が `ports.now()` で切る */
+  const stopWaits = new Set<{ at: number; release: () => void }>();
+  const capped = (p: Promise<unknown>) =>
+    new Promise<void>((resolve) => {
+      const wait = {
+        at: ports.now() + SPEECH_STOP_MAX_MS,
+        release: () => {
+          stopWaits.delete(wait);
+          resolve();
+        },
+      };
+      stopWaits.add(wait);
+      void p.catch(() => {}).then(wait.release);
+    });
 
   function dispatch(event: Body): void {
     queue.push(event);
@@ -91,6 +107,7 @@ export function createConversationRunner(ports: ConversationPorts) {
     const wanted = () => state.conn === conn && state.socket;
     const made = await ports.gateway
       .openConversation({ resume }, {
+        onOpen: () => dispatch({ type: 'socket_open', conn }),
         onMessage: (message) => dispatch({ type: 'server', conn, message }),
         onClosed: () => dispatch({ type: 'socket_closed', conn }),
       })
@@ -177,7 +194,7 @@ export function createConversationRunner(ports: ConversationPorts) {
         void speak(effect.token, effect.text, effect.language);
         return;
       case 'speech_stop':
-        silence(ports.speech.stop());
+        silence(capped(ports.speech.stop()));
     }
   }
 
@@ -217,7 +234,10 @@ export function createConversationRunner(ports: ConversationPorts) {
       dispatch({ type: 'app', app });
       if (app === 'background') releaseMic();
     },
-    tick: () => dispatch({ type: 'tick' }),
+    tick() {
+      for (const wait of [...stopWaits]) if (ports.now() >= wait.at) wait.release();
+      dispatch({ type: 'tick' });
+    },
   };
 }
 

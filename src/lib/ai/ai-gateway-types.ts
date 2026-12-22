@@ -63,6 +63,8 @@ export type VoiceOpenOptions = {
 };
 
 export type ConversationHandlers = {
+  /** 接続が開いた（認証まで通った）。開始・再開の返事はこの後に来る */
+  onOpen: () => void;
   /** 形と順を確かめた物だけが来る（createConversationGate） */
   onMessage: (m: ConversationServerMessage) => void;
   /** `closed`・`error` を受けないまま接続が閉じた（こちらから閉じた時は呼ばない） */

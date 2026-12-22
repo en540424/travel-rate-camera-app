@@ -81,6 +81,57 @@ export function utf8Length(text: string): number {
   return n;
 }
 
+/** 語の間に空白を置かない言語（切る位置は字の単位） */
+const SPACELESS = new Set(['ja', 'zh-Hans', 'zh-Hant', 'th']);
+/** 前の字にくっつく物（結合文字・濁点・タイ語とラオス語の母音と声調・異体字・ZWJ・肌色・タグ）。Intl.Segmenter と \p{…} は Hermes を考えて使わない */
+const EXTENDERS: readonly (readonly [number, number])[] = [
+  [0x0300, 0x036f], [0x0483, 0x0489], [0x0610, 0x061a], [0x064b, 0x065f], [0x0900, 0x0903], [0x093a, 0x094f],
+  [0x0e31, 0x0e31], [0x0e33, 0x0e3a], [0x0e47, 0x0e4e], [0x0eb1, 0x0eb1], [0x0eb3, 0x0ebc], [0x0ec8, 0x0ecd],
+  [0x1ab0, 0x1aff], [0x1dc0, 0x1dff], [0x200c, 0x200d], [0x20d0, 0x20ff], [0x302a, 0x302f], [0x3099, 0x309a],
+  [0xfe00, 0xfe0f], [0xfe20, 0xfe2f], [0xff9e, 0xff9f], [0x1f3fb, 0x1f3ff], [0xe0000, 0xe007f], [0xe0100, 0xe01ef],
+];
+const point = (ch: string) => ch.codePointAt(0) as number;
+const isRegional = (ch: string) => point(ch) >= 0x1f1e6 && point(ch) <= 0x1f1ff;
+
+/** `chars[n-1]` と `chars[n]` の間で切ってよいか */
+function canCut(chars: readonly string[], n: number): boolean {
+  if (n >= chars.length) return true;
+  const next = point(chars[n]);
+  if (EXTENDERS.some(([a, b]) => next >= a && next <= b)) return false;
+  const prev = point(chars[n - 1]);
+  // ZWJ の後ろ・タイ語とラオス語の前に書く母音の後ろ
+  if (prev === 0x200d || (prev >= 0x0e40 && prev <= 0x0e44) || (prev >= 0x0ec0 && prev <= 0x0ec4)) return false;
+  // 国旗は 2 つで 1 字
+  if (isRegional(chars[n])) {
+    let run = 0;
+    while (run < n && isRegional(chars[n - 1 - run])) run += 1;
+    if (run % 2 === 1) return false;
+  }
+  return true;
+}
+
+/**
+ * 上限（文字数と UTF-8 のバイト数の両方）に収まる長さに切る。空白で語を分ける言語は、後ろ半分にある空白で切る。
+ * それ以外は字の単位で、サロゲート・結合文字は割らない。`text` は `normalizeUtteranceText` を通した物
+ */
+export function trimUtteranceText(text: string, language: string): string {
+  const chars = Array.from(text);
+  let n = 0;
+  let bytes = 0;
+  while (n < chars.length && n < CONVERSATION_MAX_CHARS && bytes + utf8Length(chars[n]) <= CONVERSATION_MAX_BYTES) {
+    bytes += utf8Length(chars[n]);
+    n += 1;
+  }
+  if (n === chars.length) return text;
+  if (!SPACELESS.has(language)) {
+    let space = n;
+    while (space > n / 2 && !/\s/.test(chars[space])) space -= 1;
+    if (/\s/.test(chars[space])) return normalizeUtteranceText(chars.slice(0, space).join(''));
+  }
+  while (n > 0 && !canCut(chars, n)) n -= 1;
+  return normalizeUtteranceText(chars.slice(0, n).join(''));
+}
+
 export type UtteranceIssue = 'id' | 'language' | 'empty' | 'too_long';
 
 /** 送ってよいか（null＝よい）。`text` は `normalizeUtteranceText` を通した物 */
