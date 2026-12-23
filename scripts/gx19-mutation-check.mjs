@@ -63,7 +63,7 @@ const MUTANTS = [
   { id: 'GX19-45 R26 飾りを読み飛ばさない', file: SPEC, find: String.raw`if (decoration) pos += decoration[0].length;`, replace: String.raw`` },
   { id: 'GX19-46 R28 VND の d の後ろの英字を見ない', file: SPEC, find: String.raw`/^d/i.test(line.slice(pos)) && !isLetter(line[pos + 1]) && !isDigit(line[pos + 1])) {`, replace: String.raw`/^d/i.test(line.slice(pos))) {` },
   { id: 'GX19-47 A1 印の無い数も確かにする', file: SPEC, find: String.raw`if (!prefix && !suffix) return false;`, replace: String.raw`` },
-  { id: 'GX19-48 A2 他の通貨の混ざりを見ない', file: SPEC, find: String.raw`if (e.otherCurrency && !explicit) return false;`, replace: String.raw`` },
+  { id: 'GX19-48 A2 他の通貨の混ざりを見ない', file: SPEC, find: String.raw`if ((e.otherCurrency || nearForeignTerm(e.m, e.beforePrefix, rest)) && !explicit) return false;`, replace: String.raw`` },
   { id: 'GX19-49 A3 左が閉じている事を見ない', file: SPEC, find: "if (!prefix && LEFT_OPEN.test(e.left.replace(LABEL_BREAK, '$1 ').replace(ABBREVIATION, '$1 ').replace(HEADING_END, '$1 '))) return false;", replace: String.raw`` },
   { id: 'GX19-50 A3b 見出しのコロンを区切りと数える', file: SPEC, find: String.raw`e.left.replace(LABEL_BREAK, '$1 ')`, replace: String.raw`e.left` },
   { id: 'GX19-73 A3c 空白つきの横線を数の区切りと数える', file: SPEC, find: "|${HS}+[-\\\\u2013\\\\u2014]${HS}|", replace: '|' },

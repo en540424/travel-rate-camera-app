@@ -693,6 +693,66 @@ test('読める値札を下げない（量・語・見出し・次の数の前�
   paths(['VND'], ['Sale! 45.000đ', '[HOT] 45.000đ', 'Hot] 45.000đ'].map((t) => [t, ['45000']]));
 });
 
+test('他国の語が隣にある裸の `$` は、候補に残して確かにしない（6 通貨で同じ規則）', () => {
+  const texts = ['$15 americanos', '$15 E.U.', '$15 EUA', '$15 EE.UU.', '$15 E U A', 'US CASH $15', 'u.s. cash $15', '15 $ américains', 'BRU $5.90', "M'SIA $12", 'FIJI $12', `美國 $15`, 'PRECIO ESTADOUNIDENSE $15', 'U S $20'];
+  for (const currency of DOLLAR) {
+    for (const text of texts) {
+      paths([currency], [[text, []]]);
+      equal(read(text, currency).length, 1, `候補に残す ${currency} ${text}`);
+    }
+    paths([currency], [['Americano $4.50', ['4.50']], ['2 Americanos $9', ['9.00']], ['Cinco Tacos $5', ['5.00']], ['Bruschetta $14', ['14.00']], ['Bus Pass $10', ['10.00']], ['Indiana Burger $18', ['18.00']]]);
+  }
+  paths(['AUD', 'NZD', 'SGD', 'HKD', 'MXN'], [['$25 canadienses', []], ['Canadian $25', ['25.00']]]);
+  paths(['CAD'], [['Canadian $25', ['25.00']]]);
+  paths(['AUD', 'CAD', 'NZD', 'SGD', 'HKD'], [['$15 dollars', ['15.00']]]);
+  paths(['MXN'], [['$15 dollars', []], ['CAFE SIN AZUCAR $30', ['30.00']]]);
+  paths(['HKD'], [[`大陸價 98${YUAN}`, []]]);
+  confidentOf('AUD', 'FIJI $25 AUD $18', ['18.00']);
+  // 米ドルの額（14）にコードを渡さない
+  for (const [currency, text] of [['CAD', '$12 US $16 CAN $14 US $19 CAN'], ['AUD', '$12 US $18 AUD $14 US $21 AUD']]) {
+    equal(confident(text, currency).includes('14.00'), false, text);
+  }
+  for (const currency of DOLLAR) paths([currency], [['U.S $15', []], ['U.S CASH $15', []], ['E.U $15', []]]);
+});
+
+test('他国の語が金額の隣に無い料理・飲み物の名は下げない', () => {
+  const rows = {
+    AUD: [['Thai Green Curry $18.90', ['18.90']], ['American Burger $15', ['15.00']], ['Japanese Curry $18', ['18.00']]],
+    HKD: [['日本和牛 $288', ['288.00']], ['台灣珍珠奶茶 $28', ['28.00']], ['泰國炒河 $68', ['68.00']], [`內地 98${YUAN} 香港 $108`, ['108.00']]],
+    CAD: [['Mexican Street Corn $9', ['9.00']], ['Singapore Noodles $16', ['16.00']], ['Café americano $45', ['45.00']]],
+    NZD: [['Canadian Bacon $7', ['7.00']], ['Hamburguesa americana $120', ['120.00']], ['Americano $5', ['5.00']]],
+    SGD: [['Hawaiian Pizza $18', ['18.00']], ['Mexican $14', ['14.00']], ['Thai Milk Tea $3.50', ['3.50']]],
+    MXN: [['Hamburguesa americana $120', ['120.00']], ['Café americano $45', ['45.00']], ['Canadian Bacon $70', ['70.00']]],
+  };
+  for (const [currency, list] of Object.entries(rows)) paths([currency], list);
+});
+
+test('国の語の直後に値段・お金の語が続く形と、通貨の名前', () => {
+  paths(['AUD', 'SGD', 'HKD'], [['American price $15', []], ['precio americano $15', []], ['US PRICE: $15', []], ['US Dollar $20', []]]);
+  paths(['HKD'], [[`大陸價 98${YUAN}`, []]]);
+  for (const currency of DOLLAR) paths([currency], [['15 euros $20', ['20.00']], ['Euro $20', []]]);
+  paths(['HKD'], [`大陸售價 98${YUAN}`, '日本定價 $98', '美國售價 $15', '中國零售價 $98', '美國原價 $15'].map((t) => [t, []]));
+  paths(DOLLAR, ['US RETAIL $15', 'American retail price $15', 'US MSRP $15', 'US RRP $15'].map((t) => [t, []]));
+  paths(['AUD', 'CAD'], [['$15 dollars americanos', []]]);
+  paths(['AUD'], [['$15 dollars canadiens', []], ['$15 dollars', ['15.00']], ['$15 americano', []]]);
+  for (const currency of ['AUD', 'NZD', 'SGD', 'CAD']) {
+    confidentOf(currency, 'Latte $5 Americano $4.50', ['5.00', '4.50']);
+    confidentOf(currency, 'Flat White $4.50 Americano $4', ['4.50', '4.00']);
+  }
+});
+
+test('千の単位の断り書きがある行は確かにしない・`đ/c` は印でない', () => {
+  for (const text of ['Harga dalam ribuan Rp 1.350', "IDR 1,350 '000", 'Rp 1.350 (000)', 'Rp 1.350 x1000', 'Rp 1.350 (x 1.000)', 'Rp 1.350 in thousands']) paths(['IDR'], [[text, []]]);
+  paths(['VND'], [['Đơn vị: nghìn đồng 1.500đ', []], ['1.500đ (ngàn đồng)', []], ['25.000đ x1000', []]]);
+  for (const [text, value] of [['1500 đ/c', '1500?'], ['1500 Đ/C Lê Lợi', '1500?'], ['1500 đ/c: 12 Trần Phú', '1500?'], ['15000đ/c', '15000?']]) deepEqual(read(text, 'VND'), [value], text);
+  paths(['VND'], ['25.000đ/kg', '25.000đ/phần', '25.000 đ/ly', '25.000đ/con'].map((t) => [t, ['25000']]));
+  paths(['VND'], [['35 ngàn đồng', ['35000']]]);
+  paths(['IDR'], [['3 x Rp 15.000', ['15000']]]);
+  paths(['VND'], [['125.000đ (một trăm hai mươi lăm nghìn đồng)', ['125000']], ['5 x 1.000đ', ['1000']]]);
+  paths(['CAD'], [['3 x 1,000 $', ['1000.00']]]);
+  paths(['VND'], ['ĐVT: 1.000đ 45.000đ', 'Đơn vị tính: 1.000đ 45.000đ', 'Đơn vị tính: nghìn đồng 45.000đ', 'ĐVT: nghìn đồng 45.000đ', '(x 1.000đ) 25.000đ'].map((t) => [t, []]));
+});
+
 test('見本 620 行（2 回目の検品）：正しい額に無い額を、確かな値にしない', () => {
   const second = JSON.parse(fs.readFileSync(new URL('../../design/gx19-review-samples-2-2026-12.json', import.meta.url), 'utf8'));
   const wrong = [];

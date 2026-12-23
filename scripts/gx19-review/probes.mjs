@@ -45,3 +45,46 @@ export const SAMPLES = {
     ['word', '5 triệu 5', [5500000], []], ['word', '2tr5', [2500000], []], ['word', '2 tr 500', [2500000], []], ['word', '1.200 tr đồng', [1200000000], []], ['word', '35 nghìn', [35000]], ['word', '35 ngàn đồng', [35000]], ['word', '35k', [35000]], ['word', '35K', [35000]], ['word', '35 k', [35000]], ['word', '35kđ', [35000]], ['word', '1.450k', [1450000], []], ['word', '1.450 k VND', [1450000], []], ['word', '35.000 k đ', [], []], ['word', 'VND 35.000 K', [], []], ['word', 'VND 1.500 nghìn', [1500000], []], ['word', '1.500 nghìn đồng', [1500000], []], ['word', '1.500 ngđ', [1500000], []], ['word', '25.000 (nghìn đồng)', [], []], ['word', '1.200 tỷ đồng', [], []], ['word', '1.200 tỷ VND', [], []], ['word', 'VND 1.200 tỷ', [], []], ['word', 'VND 1.200 tỉ', [], []], ['word', 'VND 1.200 ty', [], []], ['word', 'VND 1.200 trieu', [1200000000], []], ['word', 'VND 1.200 nghin', [1200000], []], ['word', 'VND 1.200 trăm', [], []], ['word', 'VND 1.200 vạn', [], []], ['word', 'VND 1.200 tr.', [1200000000], []], ['word', 'VND 1.200 tr.đ', [1200000000], []], ['word', 'VND 1.200 Tr', [1200000000], []], ['word', 'VND 25 triệu', [25000000], []],
     ['plain', '1. Phở bò 45.000đ', [45000]], ['plain', 'Phở bò: 45.000đ', [45000]], ['plain', 'Phở bò - 45.000đ', [45000]], ['plain', 'Phở bò..... 45.000đ', [45000]], ['plain', 'Phở bò ... 45.000đ', [45000]], ['plain', 'Phở bò .45.000đ', [45000]], ['plain', 'Phở (bò) 45.000đ', [45000]], ['plain', 'Phở S 45.000đ', [45000]], ['plain', 'Size S 45.000đ Size L 55.000đ', [45000, 55000]], ['plain', 'S 45.000đ M 50.000đ L 55.000đ', [45000, 50000, 55000]], ['plain', '45.000đ/50.000đ', [45000, 50000]], ['plain', '45.000đ - 50.000đ', [45000, 50000]], ['plain', '45.000 - 50.000đ', [45000, 50000], [45000, 50000]], ['plain', '45.000đ+', [45000]], ['plain', 'giá 45.000đ', [45000]], ['plain', 'Giá: 45.000đ', [45000]], ['plain', 'Giá chỉ 45.000đ', [45000]], ['plain', 'chỉ từ 45.000đ', [45000]], ['plain', '~45.000đ', [45000]], ['plain', '-45.000đ', [45000]], ['plain', 'giảm 45.000đ', [45000]], ['plain', '45.000đồng', [45000]], ['plain', '45.000 đ/kg', [45000]], ['plain', '45.000đ 1kg', [45000]], ['plain', '45.000đ (1kg)', [45000]], ['plain', 'Phở bò tái 45.000Đ', [45000]], ['plain', 'PHỞ BÒ 45.000Đ', [45000]], ['plain', 'PHỞ BÒ 45.000 Đ', [45000]], ['plain', '45.000 VND 1 người', [45000]], ['plain', '45.000 vnd', [45000]], ['plain', 'VND 45.000', [45000]], ['plain', 'đ45.000', [45000]], ['plain', '₫45.000', [45000]], ['plain', '45,000₫', [45000]], ['plain', 'Coca 330ml 15.000đ', [15000]], ['plain', 'Gà 1/2 con 120.000đ', [120000]], ['plain', 'Lẩu 2-3 người 250.000đ', [250000]], ['plain', 'Set 2 người 250.000đ', [250000]], ['plain', 'Combo 1: 99.000đ', [99000]], ['plain', 'Combo 1 - 99.000đ', [99000]], ['plain', 'Tầng 5, 99.000đ', [99000]], ['plain', 'Bia 333 25.000đ', [25000]], ['plain', 'Tiger 25.000đ', [25000]]],
 };
+
+// 他国の語・千の単位の断り書き・住所の略（下げる形と、下げてはいけない品名・単位の形）
+const DOLLARS = ['AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN'];
+for (const c of DOLLARS) {
+  SAMPLES[c].push(
+    ...['$15 americanos', '$15 E.U.', '$15 EUA', '$15 EE.UU.', '$15 E U A', 'US CASH $15', 'u.s. cash $15', '15 $ américains', 'BRU $5.90', "M'SIA $12", 'FIJI $12', '美國 $15', 'PRECIO ESTADOUNIDENSE $15']
+      .map((t) => ['fx', t, []]),
+    ['word', 'Americano $4.50', [4.5]], ['word', '2 Americanos $9', [9]], ['word', 'Cinco Tacos $5', [5]], ['word', 'Bruschetta $14', [14]], ['word', 'Plus Size $20', [20]],
+    ['word', 'Bus Pass $10', [10]], ['word', 'Chinos $45', [45]], ['word', 'Indiana Burger $18', [18]],
+  );
+  if (c !== 'CAD') SAMPLES[c].push(['fx', '$25 canadienses', []], ['word', 'Canadian $25', [25]]);
+}
+for (const c of DOLLARS) SAMPLES[c].push(['fx', 'U.S $15', []], ['fx', 'U.S CASH $15', []], ['fx', 'E.U $15', []]);
+SAMPLES.CAD.push(['fx', '$12 US $16 CAN $14 US $19 CAN', [12, 16, 19], [19]]);
+SAMPLES.AUD.push(['fx', '$12 US $18 AUD $14 US $21 AUD', [12, 18, 21], [18]]);
+SAMPLES.CAD.push(['plain', '3 x 1,000 $', [1000]]);
+SAMPLES.VND.push(
+  ['plain', '125.000đ (một trăm hai mươi lăm nghìn đồng)', [125000]], ['plain', '5 x 1.000đ', [1000]],
+  ...['ĐVT: 1.000đ 45.000đ', 'Đơn vị tính: 1.000đ 45.000đ', 'Đơn vị tính: nghìn đồng 45.000đ', 'ĐVT: nghìn đồng 45.000đ'].map((t) => ['num', t, []]),
+);
+SAMPLES.AUD.push(['word', 'Thai Green Curry $18.90', [18.9]], ['word', 'American Burger $15', [15]], ['word', 'Japanese Curry $18', [18]]);
+SAMPLES.HKD.push(['word', '日本和牛 $288', [288]], ['word', '台灣珍珠奶茶 $28', [28]], ['word', '泰國炒河 $68', [68]], ['fx', '內地 98元 香港 $108', [98, 108], [108]]);
+SAMPLES.CAD.push(['word', 'Mexican Street Corn $9', [9]], ['word', 'Singapore Noodles $16', [16]], ['word', 'Café americano $45', [45]]);
+SAMPLES.NZD.push(['word', 'Canadian Bacon $7', [7]], ['word', 'Hamburguesa americana $120', [120]]);
+SAMPLES.SGD.push(['word', 'Hawaiian Pizza $18', [18]], ['word', 'Mexican $14', [14]]);
+SAMPLES.MXN.push(['word', 'Hamburguesa americana $120', [120]], ['word', 'Café americano $45', [45]]);
+for (const c of DOLLARS) SAMPLES[c].push(['fx', 'American price $15', []], ['fx', 'precio americano $15', []], ['fx', 'US PRICE: $15', []], ['fx', 'Euro $20', []]);
+for (const c of DOLLARS) SAMPLES[c].push(...['US RETAIL $15', 'American retail price $15', 'US MSRP $15', 'US RRP $15'].map((t) => ['fx', t, []]));
+SAMPLES.HKD.push(...['大陸售價 98元', '日本定價 $98', '美國售價 $15', '中國零售價 $98', '美國原價 $15'].map((t) => ['fx', t, []]));
+for (const c of ['AUD', 'CAD']) SAMPLES[c].push(['fx', '$15 dollars americanos', []]);
+SAMPLES.AUD.push(['fx', '$15 dollars canadiens', []]);
+for (const c of ['AUD', 'NZD', 'SGD', 'CAD']) SAMPLES[c].push(['word', 'Latte $5 Americano $4.50', [5, 4.5]], ['word', 'Flat White $4.50 Americano $4', [4.5, 4]]);
+SAMPLES.HKD.push(['fx', '大陸價 98元', []], ['fx', '日本價 $98', []]);
+SAMPLES.MXN.push(['word', 'CAFE SIN AZUCAR $30', [30]], ['word', 'Tacos sin queso $75', [75]]);
+SAMPLES.IDR.push(
+  ...['Rp 1.350 x1000', 'Rp 1.350 (x 1.000)', 'Rp 1.350 in thousands', 'Harga (ribuan) Rp 1.350', "Rp 1.350 ('000)"].map((t) => ['word', t, []]),
+  ['word', '3 x Rp 15.000', [15000]], ['word', 'Rp 15.000 x 1', [15000]],
+);
+SAMPLES.VND.push(
+  ...['Đơn vị: nghìn đồng 1.500đ', '1.500đ (ngàn đồng)', '1500 Đ/C Lê Lợi', '1500 đ/c: 12 Trần Phú', '25.000đ x1000'].map((t) => ['num', t, []]),
+  ['plain', '25.000đ/kg', [25000]], ['plain', '25.000đ/phần', [25000]], ['plain', '25.000 đ/ly', [25000]], ['plain', '25.000đ/con', [25000]], ['plain', '35 ngàn đồng', [35000]],
+);
+
