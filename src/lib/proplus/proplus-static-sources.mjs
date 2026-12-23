@@ -793,6 +793,8 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
     '@/components/ui/SectionCard': ['SectionCard'],
     '@/hooks/use-all-trip-names': ['useAllTripNames'],
+    // 層ごとの件数だけを端末に数える（PP-10 §3-8。打った文・結果は残さない・外へ出ない）
+    '@/hooks/use-ask-search-count': ['useAskSearchCount'],
     '@/hooks/use-debounced-value': ['useDebouncedValue'],
     '@/hooks/use-history-memo-search': ['useHistoryMemoSearch'],
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],

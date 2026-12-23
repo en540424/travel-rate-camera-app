@@ -67,6 +67,7 @@ export const STORAGE_REGISTRY: readonly StorageEntry[] = [
   entry('document', 'proplus/attachments/', 'px06', 'Pro+ attachments'),
   entry('document', 'proplus/ai-consent-v1.json', 'gate', 'device consent'),
   entry('document', 'proplus/ai-itinerary-consent-v1.json', 'gate', 'device consent'),
+  entry('document', 'proplus/ai-assistant-consent-v1.json', 'gate', 'device consent'),
 
   // Caches
   entry('cache', '*.csv', 'gate', 'exported CSV copies directly under the cache directory'),
@@ -87,6 +88,7 @@ export const STORAGE_REGISTRY: readonly StorageEntry[] = [
   kv('csv_format_v1', 'gate', 'device setting'),
   kv('smart_camera_enabled_v1', 'gate', 'device setting'),
   kv('tts_voice_preferences_v1', 'gate', 'device setting'),
+  kv('ask_route_counts_v1', 'gate', 'on-device usage counts, no trip data'),
   kv(LOCAL_LANGUAGE_STORAGE_KEY, 'gate', 'trip id to language'),
   kv('trip_delete_pending_v1', 'gate', 'PX-07 marker', web('trip_delete_pending_v1')),
   kv('all_data_delete_pending_v1', 'gate_last', 'PX-08 marker'),
@@ -128,6 +130,7 @@ export const STORAGE_CODE_FILES = {
     'src/lib/hard-delete/all-delete.ts',
     'src/lib/hard-delete/trip-delete.native.ts',
     'src/lib/home-currency-default.ts',
+    'src/lib/proplus/ask-count-storage.ts',
     'src/lib/proplus/proplus-storage.ts',
     'src/lib/smart-camera-preferences.ts',
     'src/lib/trip-local-language-preferences.ts',
@@ -140,6 +143,7 @@ export const STORAGE_CODE_FILES = {
     'src/app/(tabs)/index.tsx',
     'src/app/trip-record-add.tsx',
     'src/hooks/use-photo-translation.ts',
+    'src/lib/ai/ai-assistant-consent.ts',
     'src/lib/ai/ai-consent.ts',
     'src/lib/ai/ai-itinerary-consent.ts',
     'src/lib/csv-export-service.ts',

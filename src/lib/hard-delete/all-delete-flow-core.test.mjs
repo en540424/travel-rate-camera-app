@@ -44,6 +44,16 @@ describe('普通の流れ', () => {
     });
   }
 
+  test('相談の同意の記録（PP-09）も消える', async () => {
+    const dev = device(started());
+    const consent = CONSENT.replace('ai-consent-v1', 'ai-assistant-consent-v1');
+    dev.files.set(consent, { text: J({ version: 1 }), mtimeMs: Date.parse(AT) });
+    const h = await launch(dev);
+    equal((await runGate(h)).end, 'done');
+    ok(!dev.files.has(consent));
+    deepEqual(leftovers(dev), []);
+  });
+
   test('旅行 0 件・記録 0 件・上限 0 でも通る', async () => {
     const dev = device(marker({ maxTripId: 0, maxHistoryId: 0 }));
     dev.raw.exec('DELETE FROM trips; DELETE FROM conversion_history');

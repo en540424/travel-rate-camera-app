@@ -1,0 +1,434 @@
+/**
+ * PP-09 AI への相談の、振り分け・通信・同意・残り回数・冪等キー・保存の口を画面の状態に結ぶ hook（W2。設計書 pp09 §3・§5-2）。
+ * 判断は `lib/proplus/assist-flow-core.ts`・`assist-read-core.ts` の純粋関数にあり、ここは道具を渡すだけ。
+ * - 保存は自分でしない：`assist-apply-core` の操作を作って、呼ぶ側の `save`（`flow.run`）へ渡すだけ。利用者の「選ぶ → 確認 → 追加」からだけ
+ * - 送るのは利用者が押した時だけ（自動の再送はしない）。画面を離れた後に届いた答えは捨てる
+ * - **同意の前は通信を 1 つもしない**。照会は同意の後で、送る内容の確認へ進んだ時と送る時だけ（端末の答えでは通信しない）
+ * - 公開の門が閉じている Build では、何も読まず・通信せず・数えない
+ * - 問いと答えはメモリにだけ持つ。端末に保存しない・ログに出さない
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_AI_ASSISTANT } from '@/config/feature-flags';
+import type { ApplyFlow } from '@/hooks/use-apply-flow';
+import { useNow } from '@/hooks/use-now';
+import { useAppLanguage, useT } from '@/i18n';
+import { hasAiAssistantConsent, saveAiAssistantConsent } from '@/lib/ai/ai-assistant-consent';
+import { getAiGateway } from '@/lib/ai/ai-gateway-client';
+import type { AssistAskResult } from '@/lib/ai/ai-gateway-types';
+import type { AiQuota } from '@/lib/ai/ai-translation-core';
+import type { AskCount } from '@/lib/proplus/ask-count-events-core';
+import { recordAskCount } from '@/lib/proplus/ask-count-storage';
+import { askEntrances, matchPlaces, routeConsult, settleRoute, type AskHub } from '@/lib/proplus/ask-route-core';
+import { assistDraftProblems, draftsFromPlaceMatches } from '@/lib/proplus/assist-answer-core';
+import { buildAssistApplyOp, buildAssistUndoOp, savedAssistKeys, type AssistSaveLedger, type AssistUndone } from '@/lib/proplus/assist-apply-core';
+import { buildAssistContext, type AssistContextInput } from '@/lib/proplus/assist-context-core';
+import type { AssistApplied, AssistDraft, AssistUse } from '@/lib/proplus/assist-contract-core';
+import {
+  addApplied, addRebased, ASSIST_FLOW_START, ASSIST_QUOTA_UNKNOWN, assistDrafts, assistGateOf, assistOfferBlock, backToConfirm, beginSend, chosenDrafts,
+  closeConsent, closeSaveConfirm, contextFailed, isSavableDraft, needsLeaveConfirm, openConsent, openSaveConfirm, receiveAnswer, resetAssist,
+  retryNeedsConfirm, sendablePlan, showConfirm, showMatches, stillSaved, stopSend, submitQuestion, syncAssist, toggleDraft, undoableApplied,
+  type AssistFlow, type AssistGateInput, type AssistPlan, type AssistQuota,
+} from '@/lib/proplus/assist-flow-core';
+import { assistPreflight, judgeAssistFailure, reusesAssistKey } from '@/lib/proplus/assist-read-core';
+import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
+import { newLocalId } from '@/lib/proplus/proplus-store-core';
+import type { ProPlusLoadStatus, ProPlusStateV2 } from '@/lib/proplus/proplus-v2-core';
+import { createTapGate } from '@/lib/proplus/screen-flow-core';
+import type { HistorySearchState } from '@/lib/proplus/search-screen-core';
+import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
+
+const FLAGS = { showFlag: SHOW_AI_ASSISTANT, devPreview: DEV_PRO_PLUS_PREVIEW, qa: PRO_PLUS_QA };
+/** 開発と検証用の Build は公開フラグが偽でも入口を出し得る。中継の `services.assistant` はどの Build でも見る */
+const GATE_OPEN = SHOW_AI_ASSISTANT || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
+
+export type AssistantArgs = {
+  access: ProPlusAccess;
+  loadStatus: ProPlusLoadStatus;
+  deleteIncomplete: boolean;
+  data: ProPlusStateV2;
+  /** 開いている旅行 */
+  tripId: number | null;
+  /** その旅行の行の値。読めていない間は null（送る内容を作らない） */
+  trip: AssistContextInput['trip'] | null;
+  tripEnded: boolean;
+  /** 書ける状態（権利と旅行） */
+  editable: boolean;
+  records: AssistContextInput['records'];
+  hub: AskHub;
+  /** いま打っている文の、記録のメモの検索の状態 */
+  history: HistorySearchState;
+  /** 分からなければ省く（送った結果が `offline` になる） */
+  online?: boolean;
+  /** 保存の途中 */
+  saving: boolean;
+  /** `useApplyFlow().run` */
+  save: ApplyFlow['run'];
+};
+
+export function useAssistant(args: AssistantArgs) {
+  const { access, data, tripId, editable } = args;
+  const t = useT();
+  const lang = useAppLanguage();
+  const now = useNow();
+  const deleted = useDeletedTripsStore((s) => s.ids);
+  const open = GATE_OPEN && askEntrances(access, args.loadStatus, args.deleteIncomplete).consult && !(tripId !== null && deleted.has(tripId));
+  const online = args.online ?? true;
+  const writable = open && editable;
+
+  const [flow, setFlow] = useState<AssistFlow>(ASSIST_FLOW_START);
+  // 押した瞬間の判定と、後から届く答えは、再描画を待たずに最新の状態を使う
+  const flowRef = useRef(ASSIST_FLOW_START);
+  const update = useCallback((next: (s: AssistFlow) => AssistFlow) => {
+    const value = next(flowRef.current);
+    if (value === flowRef.current) return;
+    flowRef.current = value;
+    setFlow(value);
+  }, []);
+  const [quota, setQuota] = useState<AssistQuota>(ASSIST_QUOTA_UNKNOWN);
+  const quotaRef = useRef(ASSIST_QUOTA_UNKNOWN);
+  function updateQuota(change: (q: AssistQuota) => AssistQuota) {
+    quotaRef.current = change(quotaRef.current);
+    setQuota(quotaRef.current);
+  }
+  const [consented, setConsented] = useState<boolean | null>(null);
+  const askingRef = useRef<Promise<void> | null>(null);
+  const [checking, setChecking] = useState(false);
+  const busyRef = useRef(false);
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => { aliveRef.current = false; };
+  }, []);
+  const latest = useRef({ args, open, online });
+  useEffect(() => { latest.current = { args, open, online }; });
+  // 旅行・権利が変わったら、前の答えと確認を捨てる
+  useEffect(() => { update((s) => syncAssist(s, { tripId, open })); }, [tripId, open, update]);
+  // 答え（名前の一致）1 つにつき 1 つの台帳（`key` は答えが変わると同じ物がまた出る）。選び直しで段の物は作り直るので、`epoch` と答えの番号で分ける
+  const [ledgers] = useState(() => new Map<string, AssistSaveLedger>());
+  const ledgerOf = (s: AssistFlow): AssistSaveLedger => {
+    const id = `${s.epoch}:${s.answerNo}`;
+    let found = ledgers.get(id);
+    if (!found) ledgers.set(id, (found = new Map()));
+    return found;
+  };
+  // 端末の同意の記録（端末の中を読むだけ）。始めの段では読まない
+  const started = open && flow.stage.at !== 'start';
+  useEffect(() => {
+    if (started && consented === null) void hasAiAssistantConsent().then((ok) => { if (aliveRef.current) setConsented(ok); });
+  }, [started, consented]);
+  const saveGate = useRef(createTapGate(Date.now));
+
+  function count(event: AskCount | null) {
+    if (event !== null) void recordAskCount(event);
+  }
+
+  /** 中継への照会。利用者の記号を送るので、同意の後にだけ呼ぶ */
+  function refreshQuota(): Promise<void> {
+    if (askingRef.current !== null) return askingRef.current;
+    updateQuota((q) => ({ ...q, failure: null }));
+    setChecking(true);
+    const asked = getAiGateway().getQuota().catch(() => ({ ok: false as const, code: 'offline' as const })).then((r) => {
+      askingRef.current = null;
+      if (!aliveRef.current) return;
+      setChecking(false);
+      if (r.ok) {
+        updateQuota((q) => merged({
+          ...q, loaded: true, service: r.services?.assistant ?? false, region: r.region?.assistant, units: r.services?.assistantUnits ?? null, failure: null,
+        }, r.quota));
+      } else if (r.code === 'unconfigured') {
+        updateQuota((q) => ({ ...q, loaded: true, service: false }));
+      } else {
+        const failure = judgeAssistFailure(r.code, undefined, false);
+        updateQuota((q) => (q.loaded ? q : { ...q, failure }));
+      }
+    });
+    askingRef.current = asked;
+    return asked;
+  }
+
+  /** 送る内容の確認へ進んだ：同意済みなら、回数と残りを出すために照会する */
+  async function prepare() {
+    const agreed = await hasAiAssistantConsent();
+    if (!aliveRef.current) return;
+    setConsented(agreed);
+    if (agreed && flowRef.current.stage.at === 'confirm') await refreshQuota();
+  }
+
+  function ready(): boolean {
+    if (!open) return false;
+    update((s) => syncAssist(s, { tripId, open }));
+    return flowRef.current.stage.at !== 'sending';
+  }
+
+  function toConfirm(use: AssistUse, o: { question?: string; note?: AssistContextInput['note']; entry: 'consult' | 'button'; layer: 3 | 4; pressed: boolean }) {
+    if (tripId === null || args.trip === null) return;
+    // 名前が一致した予定は端末で足りるので、残りだけを送る
+    let state = data;
+    if (use === 'place_link') {
+      const matched = new Set(matchPlaces(data.events, data.places, tripId).map((m) => m.eventId));
+      state = { ...data, events: data.events.filter((e) => !matched.has(e.id)) };
+    }
+    const built = buildAssistContext({
+      use, lang, question: o.question ?? '', state, tripId, now: new Date(), trip: args.trip, note: o.note ?? null, records: args.records,
+    });
+    if (!built.ok) {
+      update((s) => contextFailed(s, built.reason));
+      return;
+    }
+    const { body, refs, preview, dropped } = built.value;
+    const plan: AssistPlan = { use, tripId, entry: o.entry, layer: o.layer, body, refs, preview, dropped };
+    const next = showConfirm(flowRef.current, plan, o.pressed);
+    update(() => next.state);
+    count(next.count);
+    void prepare();
+  }
+
+  /** 自由な文を送った。端末で振り分けるだけで、通信しない */
+  async function submit(text: string) {
+    if (!ready()) return;
+    const epoch = flowRef.current.epoch;
+    const gate = { access, available: true, regionAllowed: true, online, remaining: null, consented: consented === true };
+    const route = await settleRoute(
+      routeConsult({ text, language: lang, state: data, nowMs: new Date().getTime(), history: args.history, hub: args.hub, ai: gate }), null, 0,
+    );
+    if (!aliveRef.current || flowRef.current.epoch !== epoch) return;
+    const next = submitQuestion(flowRef.current, route, text.trim());
+    update(() => next.state);
+    count(next.count);
+  }
+
+  /** 用途のボタン */
+  function start(use: AssistUse, o: { question?: string; note?: AssistContextInput['note'] } = {}) {
+    if (!ready() || tripId === null) return;
+    if (use === 'place_link') {
+      const next = showMatches(flowRef.current, draftsFromPlaceMatches(matchPlaces(data.events, data.places, tripId), data));
+      if (next.state !== flowRef.current) {
+        update(() => next.state);
+        count(next.count);
+        return;
+      }
+    }
+    toConfirm(use, { ...o, entry: 'button', layer: 4, pressed: true });
+  }
+
+  /** 端末の答え・名前の一致の後の「AI で提案」 */
+  function escalate() {
+    if (!ready()) return;
+    const { stage } = flowRef.current;
+    if (stage.at === 'matches') toConfirm('place_link', { entry: 'button', layer: 4, pressed: false });
+    else if (stage.at === 'local') {
+      const { route, question } = stage;
+      const use = route.kind === 'local' ? route.escalate.use : route.offer.use;
+      toConfirm(use, { question, entry: 'consult', layer: route.kind === 'offer' ? route.layer : 4, pressed: false });
+    }
+  }
+
+  async function send() {
+    if (busyRef.current || !ready() || sendablePlan(flowRef.current) === null) return;
+    // 同じキーで送れない「もう一度」は、確認からやり直す
+    if (retryNeedsConfirm(flowRef.current)) {
+      update(backToConfirm);
+      void prepare();
+      return;
+    }
+    busyRef.current = true;
+    try {
+      const stage = flowRef.current.stage;
+      const agreed = await hasAiAssistantConsent();
+      if (!aliveRef.current || flowRef.current.stage !== stage) return;
+      setConsented(agreed);
+      if (!agreed) {
+        update(openConsent);
+        return;
+      }
+      if (!quotaRef.current.loaded) await refreshQuota();
+      const plan = sendablePlan(flowRef.current);
+      // 照会できなければ理由（`quotaFailure`）を出して止まる
+      if (!aliveRef.current || flowRef.current.stage !== stage || plan === null || !quotaRef.current.loaded) return;
+      const now = latest.current;
+      const { entrance, gate, units } = assistGateOf({ flags: FLAGS, access: now.args.access, online: now.online, consented: agreed, quota: quotaRef.current });
+      const pre = assistPreflight({
+        entrance, sending: flowRef.current.read.sending, gate, use: plan.use, units, resend: reusesAssistKey(flowRef.current.read, plan.body),
+      });
+      if (pre.action !== 'send') {
+        update((s) => stopSend(s, pre));
+        return;
+      }
+      const sent = beginSend(flowRef.current, newLocalId);
+      if (sent === null) return;
+      update(() => sent.state);
+      count(sent.count);
+      let result: AssistAskResult | null = null;
+      try {
+        result = await getAiGateway().askAssistant(sent.plan.body, sent.key);
+      } catch {
+        // 中継の口は例外を投げない作り。投げたら「届いたか分からない」として同じキーを残す
+        result = null;
+      }
+      // 画面を離れた後の答えは捨てる
+      if (!aliveRef.current) return;
+      const current = latest.current;
+      update((s) => receiveAnswer(syncAssist(s, { tripId: current.args.tripId, open: current.open }), sent, result, {
+        state: current.args.data, editable: current.open && current.args.editable, t,
+      }));
+      if (result !== null) updateQuota((q) => merged(q, result.quota));
+      // 届いたか分からない・結果を失った・数えていないと確かめられない・成功の形が合わない時は、残りを取り直す（§5-8）
+      const failed = result === null || (result.ok ? flowRef.current.stage.at === 'failed'
+        : result.code === 'offline' || result.code === 'already_processed'
+          || ((result.code === 'out_of_scope' || result.code === 'need_more') && result.counted !== false));
+      if (failed) void requery(null);
+    } finally {
+      busyRef.current = false;
+    }
+  }
+
+  /** 同意する。記録できなければ false。送らずに確認へ戻り、回数と残りを見せてから「送る」を押してもらう */
+  async function agree(): Promise<boolean> {
+    if (!ready() || !flowRef.current.consentOpen) return true;
+    if (!(await saveAiAssistantConsent())) return false;
+    if (!aliveRef.current) return true;
+    setConsented(true);
+    update(closeConsent);
+    await refreshQuota();
+    return true;
+  }
+
+  /**
+   * 利用者が「送る」を押していない所の照会（やり直し・答えの後の取り直し）。同意のファイルを読み直し、
+   * 画面がある・門が開いている・同意が在る時だけ（読めなければしない）。`stage`＝待つ間に段が替わったらやめる
+   */
+  async function requery(stage: AssistFlow['stage'] | null) {
+    const agreed = await hasAiAssistantConsent();
+    if (!aliveRef.current || !latest.current.open || (stage !== null && flowRef.current.stage !== stage)) return;
+    setConsented(agreed);
+    if (agreed) await refreshQuota();
+  }
+
+  /** 照会のやり直し */
+  async function retryQuota() {
+    if (ready()) await requery(flowRef.current.stage);
+  }
+
+  const current = syncAssist(flow, { tripId, open });
+  const drafts = assistDrafts(current, data);
+  const ledger = ledgerOf(current);
+  const saved = savedAssistKeys(ledger, data);
+  const tripRange = args.trip === null ? undefined : { startDate: args.trip.startDate, endDate: args.trip.endDate };
+  const problemsOf = (draft: AssistDraft, all: readonly AssistDraft[], state: ProPlusStateV2, at: Date) => assistDraftProblems({
+    draft, drafts: all.filter((d) => d.key === draft.key || !saved.has(d.key)), state, tripId: tripId ?? 0, tripRange, editable: writable,
+    now: at, tripEnded: args.tripEnded, t,
+  });
+  const rows = drafts.map((draft) => ({
+    draft,
+    savable: isSavableDraft(draft),
+    saved: saved.has(draft.key),
+    check: saved.has(draft.key) || !isSavableDraft(draft) ? null : problemsOf(draft, drafts, data, now),
+  }));
+  const chosen = chosenDrafts(drafts, saved);
+  const canSave = writable && !args.saving && chosen.length > 0 && rows.every((r) => !chosen.includes(r.draft) || r.check?.errors.length === 0);
+  const undoable = undoableApplied(current, data);
+
+  /** 保存の前の確認を開く */
+  function askSave() {
+    if (ready() && canSave) update(openSaveConfirm);
+  }
+
+  /** 確認の「追加」。今のデータで引き直し、押した後に案や旅行が変わっていれば保存しない */
+  function confirmSave() {
+    if (!ready() || args.saving || !canSave) return;
+    const s = flowRef.current;
+    if (!s.saveConfirm || tripId === null) return;
+    const now = assistDrafts(s, data);
+    const picked = chosenDrafts(now, saved);
+    const at = new Date();
+    if (picked.length === 0 || picked.some((d) => problemsOf(d, now, data, at).errors.length > 0)) return;
+    if (!saveGate.current.tap()) return;
+    setUndone(null);
+    const { epoch, stage } = s;
+    const op = buildAssistApplyOp({ tripId, drafts: picked, tripRange, saved: ledgerOf(s) });
+    args.save((state, c) => {
+      const still = flowRef.current;
+      if (still.epoch !== epoch || still.stage !== stage || latest.current.args.tripId !== tripId || !latest.current.open) {
+        return { ok: false, errors: [c.t('proplus.assist.error.changed')] };
+      }
+      if (!latest.current.args.editable) {
+        update(closeSaveConfirm);
+        return { ok: false, errors: [c.t('proplus.error.readOnly')] };
+      }
+      const r = op(state, c);
+      if (r.ok) update((f) => addApplied(f, epoch, r.value));
+      return r;
+    }, { requireTripId: tripId });
+  }
+
+  const [undone, setUndone] = useState<{ epoch: number; answerNo: number; applied: AssistApplied; result: Pick<AssistUndone, 'undone' | 'kept'> } | null>(null);
+  function undo() {
+    if (!ready() || args.saving || tripId === null) return;
+    const s = flowRef.current;
+    const applied = undoableApplied(s, data);
+    if (applied === null || !saveGate.current.tap()) return;
+    const { epoch, answerNo } = s;
+    // 取り消すと保存できる状態に戻る。開いたままの「保存の前の確認」は閉じる
+    update(closeSaveConfirm);
+    const op = buildAssistUndoOp(applied, ledgerOf(s));
+    args.save((state, c) => {
+      const r = op(state, c);
+      if (r.ok) {
+        update((f) => addRebased(f, epoch, r.value.rebased));
+        setUndone({ epoch, answerNo, applied, result: { undone: r.value.undone, kept: r.value.kept } });
+      }
+      return r;
+    }, { requireTripId: applied.tripId });
+  }
+
+  const gateInput: AssistGateInput = { flags: FLAGS, access, online, consented, quota };
+  const { stage } = current;
+  const offeredUse: AssistUse | null = stage.at === 'local' ? (stage.route.kind === 'local' ? stage.route.escalate.use : stage.route.offer.use)
+    : stage.at === 'matches' ? 'place_link' : stage.at === 'confirm' || stage.at === 'failed' ? stage.plan.use : null;
+
+  return {
+    /** 入口を出すか（偽の間は何もしない） */
+    offered: open,
+    stage,
+    notice: current.notice,
+    consentOpen: current.consentOpen,
+    checking,
+    quota: { units: quota.units, remaining: quota.remaining, periodEnd: quota.periodEnd },
+    quotaFailure: quota.loaded ? null : quota.failure,
+    /** AI の提案・「送る」が使えない理由（`consent` は押すと同意へ進む） */
+    block: offeredUse === null ? null : assistOfferBlock(gateInput, offeredUse),
+    drafts: rows,
+    canSave,
+    saveConfirm: current.saveConfirm && canSave,
+    savedCount: rows.filter((r) => r.saved).length,
+    canUndo: writable && !args.saving && undoable !== null,
+    /** この答えの取り消しの結果。端末に書けなかった（戻した行がまだある）間は出さない */
+    undone: undone !== null && undone.epoch === current.epoch && undone.answerNo === current.answerNo
+      && !stillSaved(undone.applied, data, undone.result.kept.map((k) => k.id)) ? undone.result : null,
+    /** 捨てた前の要求の返事を、まだ待っている（その間は送れない） */
+    waitingPrevious: current.read.sending && stage.at !== 'sending',
+    needsLeaveConfirm: needsLeaveConfirm(current),
+    submit,
+    start,
+    escalate,
+    send,
+    agree,
+    closeConsent: () => update(closeConsent),
+    retryQuota,
+    toggle: (key: string) => { if (ready()) update((s) => toggleDraft(s, key)); },
+    askSave,
+    cancelSave: () => update(closeSaveConfirm),
+    confirmSave,
+    undo,
+    reset: () => { if (ready()) update(resetAssist); },
+  };
+}
+
+const merged = (q: AssistQuota, next: Partial<AiQuota> | undefined): AssistQuota => ({
+  ...q,
+  remaining: next?.textRemaining ?? q.remaining,
+  periodEnd: next?.periodEnd ?? q.periodEnd,
+});
+
+export type Assistant = ReturnType<typeof useAssistant>;

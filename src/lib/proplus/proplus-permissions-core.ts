@@ -19,10 +19,10 @@ import type { ProPlusLoadStatus } from './proplus-v2-core';
 
 /**
  * 版 2 のデータの種類（§6-2 の行）。`place` は場所と記録との紐付け、`widget` はウィジェット B・C の中身、`watch` は Watch の中身と操作。
- * `search` は横断検索、`deleteAll` は PX-06。
+ * `search` は横断検索、`deleteAll` は PX-06、`assistant` は AI への相談（G7・PP-09）。
  */
 export const PROPLUS_DATA_KINDS = [
-  'place', 'event', 'note', 'packing', 'shopping', 'reminder', 'attachment', 'search', 'widget', 'watch', 'deleteAll',
+  'place', 'event', 'note', 'packing', 'shopping', 'reminder', 'attachment', 'search', 'widget', 'watch', 'deleteAll', 'assistant',
 ] as const;
 export type ProPlusDataKind = (typeof PROPLUS_DATA_KINDS)[number];
 
@@ -47,6 +47,8 @@ const UPSELL: ProPlusCapability = { ...NONE, entry: 'upsell' };
 /** §6-2 の表。`access` × `dataKind` */
 export function proPlusCapability(access: ProPlusAccess, kind: ProPlusDataKind): ProPlusCapability {
   if (access === 'hidden') return NONE;
+  // AI への相談（pp09 §3-7）：Pro+ だけ。無料版・Pro には購入の案内も出さず、閲覧のみにも出さない
+  if (kind === 'assistant') return access === 'full' ? { ...NONE, entry: 'open', view: true } : NONE;
   if (access === 'upsell') return UPSELL;
   const full = access === 'full';
   const open: ProPlusCapability = { ...NONE, entry: 'open' };
