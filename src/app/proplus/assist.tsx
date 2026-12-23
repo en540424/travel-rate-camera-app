@@ -140,13 +140,14 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
     if (pending === null || asked === null || asked.n !== pending || sent.current === pending) return;
     // 待っている間に確認などへ進んでいたら、後から端末の答えで上書きしない
     if (stage.at !== 'start' && stage.at !== 'local') return;
-    // 記録のメモを使うのは、検索になる答えだけ。端末の値で答える質問は待たない
-    const probe = routeConsult({
+    // 下見の振り分け：読み込み中の値で答えない。記録のメモを待つのは検索になる答えだけ
+    const probe = slow !== pending ? routeConsult({
       text: asked.text, language, state: data, nowMs: Date.now(), history: { status: 'idle' }, hub,
       ai: { access, available: true, regionAllowed: true, online: true, remaining: null, consented: false },
-    });
-    const needsHistory = probe.kind === 'undecided' || (probe.kind === 'local' && probe.answer.rule === null);
-    if (slow !== pending && ((needsHistory && history.status === 'loading') || hub.categories.state === 'loading')) return;
+    }) : null;
+    const waitsHub = probe?.kind === 'local' && probe.answer.facts.some((f) => f.kind === 'unreadable' && f.state === 'loading');
+    const needsHistory = probe !== null && (probe.kind === 'undecided' || (probe.kind === 'local' && probe.answer.rule === null));
+    if (slow !== pending && (waitsHub || (needsHistory && history.status === 'loading') || hub.categories.state === 'loading')) return;
     sent.current = pending;
     const missing = history.status === 'loading' || history.status === 'failed';
     const cut = history.status === 'ready' && history.scanCapped;

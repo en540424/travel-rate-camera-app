@@ -45,7 +45,7 @@ const TRIP_ROW = {
   auto_rate_home: null, auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null,
 };
 
-async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false } = {}) {
+async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false, tripGate = null } = {}) {
   const log = { press: new Map(), inputs: new Map(), views: 0, pushes: [], redirects: [], reads: [], opened: 0, searches: [], sent: [], quota: 0, guard: null, alerts: [] };
   const env = { consented, saveFails: false, ask: null, quota: null, expanded: new Map() };
   const mock = Mock.createMockGateway({});
@@ -84,7 +84,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
   });
   const activeTrip = activeTripId === null ? null : { id: activeTripId, name: 'パリの旅', archived_at: null };
   const readers = {
-    readTrip: async (id) => { log.reads.push(id); if (tripFails) throw new Error('x'); return id === 7 ? TRIP_ROW : id === 9 ? { ...TRIP_ROW, id: 9, name: 'ローマの旅' } : null; },
+    readTrip: async (id) => { log.reads.push(id); if (tripFails) throw new Error('x'); if (tripGate) await tripGate; return id === 7 ? TRIP_ROW : id === 9 ? { ...TRIP_ROW, id: 9, name: 'ローマの旅' } : null; },
     readTotals: async () => ({ purchasedCount: 1, candidateCount: 0, purchasedTotalJpy: 3000, candidateTotalJpy: 0 }),
     readCategoryTotals: async () => null,
   };
@@ -643,4 +643,46 @@ test('中1：別の旅行の記録の行にも、別の旅行と付ける', asyn
   const s = await mount({ names: { status: 'failed', trips: [] }, search: async () => found });
   await ask(s, 'パン屋の記録');
   assert.match(s.text(), new RegExp(`角のパン屋の記録[^\n]*${t('proplus.assist.local.otherTrip')}`));
+});
+
+// ─── 確認の検品の残り ──────────────────────────────────────────────────────
+const MILK = () => {
+  const item = (id, tripId, checked) => ({ id, listKind: 'shopping', tripId, title: '牛乳', quantity: null, category: null, phase: null, checked, checkedAt: checked ? meta.createdAt : null, placeId: null, memo: '', sortKey: 1, sourceItemId: null, ...meta });
+  return { ...DATA(), listItems: [item('m1', 7, true), item('m2', null, false)] };
+};
+
+test('この旅行と日常の物が混じる時は、行に所属を付け、範囲の文も両方を言う', async () => {
+  const s = await mount({ data: MILK() });
+  await ask(s, '牛乳は入れた？');
+  const daily = t('proplus.lists.scope.daily');
+  assert.ok(s.has('牛乳|パリの旅'), s.text());
+  assert.ok(s.has(`牛乳|${daily}`), s.text());
+  assert.ok(s.has(t('proplus.ui.listJoin', { a: t('proplus.assist.local.scope.trip'), b: daily })), s.text());
+});
+
+test('旅行の行を読んでいる間に聞いても、読めたら答える（「読み込み中」で固まらない）', async () => {
+  let release;
+  const s = await mount({ tripGate: new Promise((r) => { release = r; }) });
+  await ask(s, '次の予定は？');
+  assert.equal(s.has(t('proplus.assist.local.heading')), false, s.text());
+  await s.run(() => release());
+  assert.ok(s.has('ルーブル見学'), s.text());
+  assert.equal(s.has(t('proplus.ui.loading')), false, s.text());
+});
+
+test('旅行の行が 1.5 秒たっても読めなければ、読み込み中のまま答える', async () => {
+  const s = await mount({ tripGate: new Promise(() => {}) });
+  await ask(s, '次の予定は？');
+  await sleep(1600);
+  assert.ok(s.has(t('proplus.assist.local.heading')), s.text());
+});
+
+test('本当に停止中の時は「AI に聞く」を押せず、理由を出す', async () => {
+  const s = await mount({ consented: true });
+  s.env.quota = async (mock) => { const r = await mock.getQuota(); return { ...r, services: { ...r.services, assistant: false } }; };
+  await s.tap(t('proplus.assist.use.packing_missing'));
+  await s.tap(t('proplus.assist.stop'));
+  await ask(s, '次の予定は？');
+  assert.equal(s.canTap(t('proplus.assist.offer.button')), false, s.text());
+  assert.ok(s.has(t('proplus.ask.blocked.unavailable')), s.text());
 });

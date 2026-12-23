@@ -275,12 +275,16 @@ export function localView(c: AssistViewContext, question: string, answer: LocalA
   const other = (id: number | null) => id !== null && id !== c.tripId;
   const mixed = answer.facts.some((f) => other(f.tripId)) || [...trips.values()].some(other);
   const asked = askedDates(c, question, answer);
+  // 旅行に属さない物。旅行の行が読めない時の「読めていない」などは数えない
+  const isDaily = (f: AskFact & { tripId: number | null }) => f.tripId === null && (f.kind === 'item' || (f.kind === 'count' && f.of === 'shopping_daily'));
+  const daily = !searching && answer.facts.length > 0 && answer.facts.every(isDaily);
+  const withDaily = !searching && !daily && answer.facts.some(isDaily);
   const lines: AssistLine[] = [];
   if (asked.empty) lines.push({ kind: 'text', key: 'none', text: t('proplus.assist.local.noEvents') });
   else {
     // 規則の無い答えの「読めていない」は、下の 1 行で言う
     answer.facts.forEach((fact, n) => {
-      if (!(searching && fact.kind === 'unreadable')) lines.push(...factLines(c, fact, answer.rule, `f${n}`, mixed));
+      if (!(searching && fact.kind === 'unreadable')) lines.push(...factLines(c, fact, answer.rule, `f${n}`, mixed || withDaily));
     });
   }
   const hits = answer.hits;
@@ -289,11 +293,10 @@ export function localView(c: AssistViewContext, question: string, answer: LocalA
   if (searching && (historyUnread || hits?.history.status === 'loading' || hits?.history.status === 'failed')) {
     lines.push({ kind: 'text', key: 'history', text: t('proplus.assist.local.historyUnread'), muted: true });
   }
-  const daily = answer.facts.length > 0
-    && answer.facts.every((f) => f.tripId === null && (f.kind === 'item' || (f.kind === 'count' && f.of === 'shopping_daily')));
   const scope = searching || mixed ? t('proplus.assist.local.scope.allTrips')
     : daily ? t('proplus.lists.scope.daily')
-      : asked.dates.length > 0 ? t('proplus.assist.local.scope.day', { date: join(asked.dates.map((d) => dayLabel(c, d)), t) })
+      : withDaily ? join([t('proplus.assist.local.scope.trip'), t('proplus.lists.scope.daily')], t)
+        : asked.dates.length > 0 ? t('proplus.assist.local.scope.day', { date: join(asked.dates.map((d) => dayLabel(c, d)), t) })
         : t('proplus.assist.local.scope.trip');
   return { heading: t('proplus.assist.local.heading'), tripName: daily || searching || mixed ? null : tripNameOf(c, answer.tripId), scope, lines };
 }

@@ -271,3 +271,27 @@ test('中6：記録の分類で送るのは、未分類の記録のメモの 1 �
   assert.ok(body.includes('クロワッサン'), body);
   for (const hidden of ['SECONDLINE', 'CATEGORISED', '98765', 'SHOPNAME', '2026-12-01', 'PHOTOPATH']) assert.equal(body.includes(hidden), false, hidden);
 });
+
+test('旅行の買い物と日常の買い物が混じる答えは、範囲に日常も言う', () => {
+  const facts = [{ tripId: 1, kind: 'count', of: 'shopping_trip', value: 1 }, { tripId: null, kind: 'count', of: 'shopping_daily', value: 2 }];
+  const view = C.localView(ctx, '買い物の残りは？', { rule: 'shopping_left', facts, hits: null, tripId: 1 }, false);
+  assert.equal(view.scope, t('proplus.ui.listJoin', { a: t('proplus.assist.local.scope.trip'), b: t('proplus.lists.scope.daily') }));
+});
+
+test('日を聞いていない重なりの質問に、日の範囲を出さない', () => {
+  const view = C.localView(ctx, '重なっている予定は？', { rule: 'overlaps', facts: [{ tripId: 1, kind: 'not_registered' }], hits: null, tripId: 1 }, false);
+  assert.equal(view.scope, t('proplus.assist.local.scope.trip'));
+  assert.equal(view.lines.some((l) => l.text === t('proplus.assist.local.noEvents')), false);
+});
+
+test('消えた持ち物・消えた場所は「もとにした項目」に出さない', () => {
+  const gone = { ...meta, deletedAt: meta.createdAt };
+  const d = {
+    ...data,
+    listItems: [{ id: 'gi', listKind: 'packing', tripId: 1, title: '消えた物', checked: false, ...gone }],
+    places: [{ id: 'gp', tripId: 1, name: '消えた場所', ...gone }],
+  };
+  assert.deepEqual(C.linkLines({ ...ctx, data: d }, [{ kind: 'listItem', id: 'gi' }, { kind: 'place', id: 'gp' }]), []);
+  const live = { ...data, listItems: [{ ...d.listItems[0], ...meta, deletedAt: null }], places: [{ ...d.places[0], ...meta, deletedAt: null }] };
+  assert.equal(C.linkLines({ ...ctx, data: live }, [{ kind: 'listItem', id: 'gi' }, { kind: 'place', id: 'gp' }]).length, 2);
+});

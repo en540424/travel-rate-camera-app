@@ -1006,7 +1006,7 @@ export const es: Record<MessageKey, DictValue> = {
   'proplus.assist.offer.notSent': 'Todavía no se ha enviado nada',
   'proplus.assist.offer.button': 'Preguntar a la IA',
   'proplus.assist.matches.heading': 'Lugares y eventos con nombres coincidentes',
-  'proplus.assist.matches.rest': 'Preguntar a la IA por el resto',
+  'proplus.assist.matches.rest': 'Pedir el resto a la IA',
   'proplus.assist.confirm.heading': 'Lo que se enviará',
   'proplus.assist.confirm.notSent': 'No se envían los campos de nombre del viaje, importe, tipo de cambio, nota, dirección ni foto. Lo escrito en títulos o nombres sí se envía',
   'proplus.assist.confirm.notSentNote': 'Se envían el título y el texto de la nota elegida, incluidos los importes o direcciones escritos en ella. No se envían otras notas ni fotos',

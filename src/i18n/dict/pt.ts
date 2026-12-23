@@ -982,7 +982,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.assist.start.noPlace': 'Eventos sem local: {count}',
   'proplus.assist.start.destinationSub': 'Escreva o destino e pergunte',
   'proplus.assist.start.destinationLabel': 'Destino (opcional, até 500 caracteres)',
-  'proplus.assist.start.destinationSend': 'Conferir o que será enviado',
+  'proplus.assist.start.destinationSend': 'Ver o que será enviado',
   'proplus.assist.start.noteSub': 'Escolha uma nota',
   'proplus.assist.remaining': 'Restam este mês: {count} (compartido com a tradução por IA)',
   'proplus.assist.local.heading': 'Respondido com as informações deste aparelho',
