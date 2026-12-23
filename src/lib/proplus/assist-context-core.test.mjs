@@ -287,6 +287,12 @@ test('空の題は項目ごと外し、番号は詰める', () => {
   assert.deepEqual(v.dropped, []);
 });
 
+test('予定の終わりは、始まりの時刻帯の時刻に直して送る（到着地の時刻帯が違う便）', () => {
+  const flight = { startsLocal: '2026-12-29T23:55', tz: 'Asia/Tokyo', endsLocal: '2026-12-30T05:00', endsTz: 'Asia/Bangkok' };
+  const [e] = ok(input('schedule_improve', { state: state({ events: [event('f', flight)] }) })).body.events;
+  assert.deepEqual([e.start, e.end, e.tz], ['2026-12-29T23:55', '2026-12-30T07:00', 'Asia/Tokyo']);
+});
+
 test('日付：逆さの旅行の日付は両方空・実在しない日付は空。予定の壊れた開始は外し、終わりは空にする', () => {
   const trip = (startDate, endDate) => ok(input('packing_missing', {
     trip: { startDate, endDate, tz: 'Europe/Paris', currency: 'EUR', regions: ['r'] },
