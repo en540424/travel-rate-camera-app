@@ -1998,6 +1998,7 @@ export const id: Record<MessageKey, DictValue> = {
   'hardDelete.trip.confirm': 'Hapus permanen',
   'hardDelete.running': 'Sedang menghapus',
   'hardDelete.trip.done': 'Perjalanan dihapus',
+  'hardDelete.trip.doneLeft': 'Beberapa file atau notifikasi terjadwal mungkin masih ada di perangkat ini.',
   'hardDelete.trip.slow.partial': 'Perjalanan sudah dihapus. Sedang menghapus data yang tersisa.',
   'hardDelete.trip.failed.notReady': 'Saat ini tidak dapat dihapus. Buka kembali aplikasi lalu coba lagi.',
   'hardDelete.trip.failed.invalid': 'Data Pro+ rusak sehingga perjalanan ini tidak dapat dihapus sendiri. Setelah menjalankan “Hapus data Pro+” di Pengaturan, perjalanan dapat dihapus, tetapi data Pro+ semua perjalanan akan terhapus.',

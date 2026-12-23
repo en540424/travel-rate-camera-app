@@ -1998,6 +1998,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'hardDelete.trip.confirm': 'Apagar definitivamente',
   'hardDelete.running': 'Apagando',
   'hardDelete.trip.done': 'Viagem apagada',
+  'hardDelete.trip.doneLeft': 'Alguns arquivos ou notificações agendadas ainda podem estar neste aparelho.',
   'hardDelete.trip.slow.partial': 'A viagem foi apagada. Apagando os dados restantes.',
   'hardDelete.trip.failed.notReady': 'Não é possível apagar agora. Abra o app novamente e tente outra vez.',
   'hardDelete.trip.failed.invalid': 'Os dados do Pro+ estão danificados, por isso não é possível apagar só esta viagem. Depois de usar “Apagar dados do Pro+” nos Ajustes será possível, mas os dados do Pro+ de todas as viagens serão apagados.',

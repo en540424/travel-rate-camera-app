@@ -85,7 +85,7 @@ export default function TripRecordsScreen() {
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   // 切替・削除の連打で同じ記録へ並行して書き込まない
   const busyRef = useRef(false);
-  // 旅行の削除の確認に出す件数は、この画面が読めた合計から作る。読めるまで赤い行を出さない（「0 件」と言わない）
+  // この画面の合計が読めるまで、旅行の削除の赤い行を出さない（確認の件数は、押した時に `useTripDelete` が読み直す）
   const [deleteTotals, setDeleteTotals] = useState(NO_TOTALS);
 
   const load = useCallback(async () => {
@@ -111,7 +111,7 @@ export default function TripRecordsScreen() {
     }
   }, [db, id]);
 
-  const tripDelete = useTripDelete({ totals: deleteTotals, reload: load, busy: () => busyRef.current });
+  const tripDelete = useTripDelete({ reload: load, busy: () => busyRef.current });
   const isDeleted = useDeletedTripsStore((s) => s.ids.has(id));
 
   useFocusEffect(

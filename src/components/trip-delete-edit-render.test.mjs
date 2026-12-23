@@ -113,7 +113,10 @@ async function mount({ trips = [A(), B()], id = 2, moves = true, deletedBefore =
     ...base,
     '@/hooks/use-hard-delete-db': { useHardDeleteDb: () => ({}) },
     '@/hooks/use-proplus': { useProPlusEntryVisible: () => false },
-    '@/lib/hard-delete/trip-delete': { tripDeleteFor: () => FLOW.createTripDelete(ports, FLOW.createTripDeleteQueue()) },
+    '@/lib/hard-delete/trip-delete': {
+      readTripRecordCount: async (_db, tripId) => world.counts.get(tripId) ?? 0,
+      tripDeleteFor: () => FLOW.createTripDelete(ports, FLOW.createTripDeleteQueue()),
+    },
     '@/lib/hard-delete/trip-delete-screen-core': load('lib/hard-delete/trip-delete-screen-core.ts'),
     '@/lib/trip-csv-export': { exportTripCsv: async () => ({ status: 'shared' }) },
     '@/stores/proplus-store': { useProPlusStore: { getState: () => proPlus } },
@@ -172,6 +175,13 @@ test('編集画面の件数が 1 回目の確認に出る。2 回目の確定ま
   ok(s.view.text().includes('(覆い)'));
   ok(!s.view.text().includes(s.t('tripEdit.notFound')));
   deepEqual(s.log.behind, { scroll: 'none', footer: 'none' });
+});
+
+test('画面の合計が古くても、確認には押した時の件数が出る', async () => {
+  const s = await mount();
+  s.world.counts.set(2, 601);
+  await s.press(ROW(s));
+  ok(s.last().body.includes(s.t('hardDelete.trip.first.body', { count: 601 })), s.last().body);
 });
 
 test('終了した旅行は、終了した旅行の案内を出す', async () => {

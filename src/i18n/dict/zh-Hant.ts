@@ -1998,6 +1998,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'hardDelete.trip.confirm': '永久刪除',
   'hardDelete.running': '正在刪除',
   'hardDelete.trip.done': '已刪除旅行',
+  'hardDelete.trip.doneLeft': '部分檔案或已排程的通知可能仍保留在這部裝置上。',
   'hardDelete.trip.slow.partial': '旅行已刪除。正在刪除剩餘資料。',
   'hardDelete.trip.failed.notReady': '目前無法刪除。請重新開啟 App 後再試一次。',
   'hardDelete.trip.failed.invalid': 'Pro+ 資料已損毀，無法只刪除此旅行。在設定中執行「刪除 Pro+ 資料」後即可刪除，但所有旅行的 Pro+ 資料都會被刪除。',

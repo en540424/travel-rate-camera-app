@@ -5,7 +5,7 @@
  * `overlay` の下になる中身（スクロール・フッター）に `behind` を渡す（覆いの下を触れない・読み上げない）。`leaving` の間は別表示に切り替えない。
  */
 import { useNavigation } from 'expo-router';
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Alert, BackHandler, Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -14,13 +14,12 @@ import { useHardDeleteDb } from '@/hooks/use-hard-delete-db';
 import { useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
-import { tripDeleteFor } from '@/lib/hard-delete/trip-delete';
+import { readTripRecordCount, tripDeleteFor } from '@/lib/hard-delete/trip-delete';
 import { createTripDeleteScreen, overlayTexts, type Msg, type TripDeleteScreenPorts } from '@/lib/hard-delete/trip-delete-screen-core';
 import { exportTripCsv } from '@/lib/trip-csv-export';
 import { markTripsDeleted } from '@/stores/deleted-trips-store';
 import { useProPlusStore } from '@/stores/proplus-store';
 import { color, spacing, typography } from '@/theme/tokens';
-import type { BudgetTotals } from '@/utils/budget-core';
 
 /** この旅行の Pro+ の行が在るか。まだ読めていない時は、Pro+ の入口が出る Build だけ「在り得る」にする（確認の前に読み込みは始めない） */
 function hasProPlusRows(tripId: number, entryVisible: boolean): boolean {
@@ -44,8 +43,8 @@ function toTripList(state: StackState) {
   return { type: 'RESET' as const, payload: { ...state, index: 1, routes: [keep('(tabs)'), keep('trip-list')] } };
 }
 
-/** `busy`：この画面の記録の切り替え・削除が動いている（押した時に呼ぶ。真の間は旅行の削除を始めない） */
-export function useTripDelete({ totals, reload, busy }: { totals: ReadonlyMap<number, BudgetTotals>; reload: () => Promise<void>; busy?: () => boolean }) {
+/** `busy`：この画面の記録の切り替え・削除が動いている（押した時に呼ぶ。真の間は旅行の削除を始めず、そう知らせる） */
+export function useTripDelete({ reload, busy }: { reload: () => Promise<void>; busy?: () => boolean }) {
   const t = useT();
   // Web は null（DB は無い。流れは localStorage を使い、CSV は出さない）
   const db = useHardDeleteDb();
@@ -53,17 +52,22 @@ export function useTripDelete({ totals, reload, busy }: { totals: ReadonlyMap<nu
   const proPlusVisible = useProPlusEntryVisible();
   const navigation = useNavigation();
   const [screen] = useState(createTripDeleteScreen);
+  /** 押してから件数を読み終わるまで（二度押しを止める） */
+  const opening = useRef(false);
+  const mounted = useRef(true);
   const { phase, slow } = useSyncExternalStore(screen.subscribe, screen.getState, screen.getState);
   const running = phase === 'running';
 
   useEffect(() => {
     screen.attach();
+    mounted.current = true;
     const unsubscribe = navigation.addListener('beforeRemove', (e) => {
       if (screen.blocksLeaving()) e.preventDefault();
     });
     return () => {
       unsubscribe();
       screen.detach();
+      mounted.current = false;
     };
   }, [screen, navigation]);
 
@@ -89,11 +93,36 @@ export function useTripDelete({ totals, reload, busy }: { totals: ReadonlyMap<nu
     if (message) AccessibilityInfo.announceForAccessibility(message);
   }, [message]);
 
-  function open(trip: TripRow, readOnly: boolean) {
-    if (busy?.()) return;
+  const notice = (trip: TripRow, key: 'hardDelete.all.failed.busy' | 'hardDelete.failed.notStarted') =>
+    Alert.alert(t('hardDelete.trip.name', { name: trip.name }), t(key), [{ text: t('common.ok') }]);
+
+  function blockedByBusy(trip: TripRow): boolean {
+    if (!busy?.()) return false;
+    notice(trip, 'hardDelete.all.failed.busy');
+    return true;
+  }
+
+  /** 確認に出す件数は、押した時に読み直す（画面が持つ合計は古い事がある）。読めなければ確認へ進まない */
+  async function open(trip: TripRow, readOnly: boolean) {
+    if (opening.current || screen.getState().phase !== 'idle' || blockedByBusy(trip)) return;
+    opening.current = true;
+    Keyboard.dismiss();
+    let recordCount: number | null = null;
+    try {
+      recordCount = await readTripRecordCount(db!, trip.id);
+    } catch (e) {
+      console.warn('[trip delete count]', e);
+    } finally {
+      opening.current = false;
+    }
+    // 読む間に画面を離れた・記録の操作が始まった時は、確認を出さない
+    if (!mounted.current || !navigation.isFocused()) return;
+    if (recordCount === null) {
+      notice(trip, 'hardDelete.failed.notStarted');
+      return;
+    }
+    if (blockedByBusy(trip)) return;
     const say = (m: Msg) => t(m.key, m.params as never);
-    const counts = totals.get(trip.id);
-    const recordCount = counts ? counts.candidateCount + counts.purchasedCount : 0;
     const ports: TripDeleteScreenPorts = {
       alert: (title, body, buttons, onDismiss) =>
         Alert.alert(
@@ -114,7 +143,6 @@ export function useTripDelete({ totals, reload, busy }: { totals: ReadonlyMap<nu
       },
       stayed: () => void reload().catch((e) => console.warn('[trip delete reload]', e)),
     };
-    Keyboard.dismiss();
     screen.open(
       {
         id: trip.id,
@@ -130,7 +158,7 @@ export function useTripDelete({ totals, reload, busy }: { totals: ReadonlyMap<nu
   }
 
   const row = (trip: TripRow, { readOnly = false }: { readOnly?: boolean } = {}): ReactNode => (
-    <Pressable onPress={() => open(trip, readOnly)} accessibilityRole="button" style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+    <Pressable onPress={() => void open(trip, readOnly)} accessibilityRole="button" style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
       <ThemedText style={styles.rowText}>{t('hardDelete.trip.row')}</ThemedText>
     </Pressable>
   );

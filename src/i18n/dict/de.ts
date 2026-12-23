@@ -1998,6 +1998,7 @@ export const de: Record<MessageKey, DictValue> = {
   'hardDelete.trip.confirm': 'Endgültig löschen',
   'hardDelete.running': 'Wird gelöscht',
   'hardDelete.trip.done': 'Reise gelöscht',
+  'hardDelete.trip.doneLeft': 'Einige Dateien oder geplante Mitteilungen befinden sich möglicherweise noch auf diesem Gerät.',
   'hardDelete.trip.slow.partial': 'Die Reise wurde gelöscht. Die restlichen Daten werden gelöscht.',
   'hardDelete.trip.failed.notReady': 'Löschen ist gerade nicht möglich. Öffne die App erneut und versuche es noch einmal.',
   'hardDelete.trip.failed.invalid': 'Die Pro+-Daten sind beschädigt, daher kann diese Reise nicht einzeln gelöscht werden. Nach „Pro+-Daten löschen“ in den Einstellungen ist das möglich, dabei werden aber die Pro+-Daten aller Reisen gelöscht.',

@@ -4,6 +4,7 @@
  * `localStorage.clear()` は使わない（同じ場所の別の物を消さない）。消すキーは登録簿（`storage-registry-core.ts`）から作る。
  */
 import type { SQLiteDatabase } from 'expo-sqlite';
+import { Storage } from 'expo-sqlite/kv-store';
 
 import type { IdCeiling } from '@/db/queries/hard-delete';
 import { createDeviceFxErasers } from '@/lib/fx/fx-storage-erase';
@@ -108,6 +109,19 @@ const item = (key: string): AllDeleteItem => ({
 const webKeys = (deletedBy: 'gate' | 'px06'): string[] =>
   STORAGE_REGISTRY.filter((e) => e.store === 'kv' && e.deletedBy === deletedBy && !e.fxKey).flatMap((e) => e.webKeys ?? []);
 
+/** `travelrate:` の写しを持たない kv の行。Web でも `expo-sqlite/kv-store`（localStorage とは別の保存先）に在る */
+const kvStoreItems: AllDeleteItem[] = STORAGE_REGISTRY.filter((e) => e.store === 'kv' && e.deletedBy === 'gate' && !e.fxKey && !e.webKeys).map(
+  ({ name }) => ({
+    name,
+    async remove() {
+      await Storage.removeItemAsync(name);
+    },
+    async exists() {
+      return (await Storage.getItemAsync(name)) !== null;
+    },
+  }),
+);
+
 let instance: ReturnType<typeof createAllDelete> | null = null;
 
 export function allDeleteFor(_db: SQLiteDatabase | null) {
@@ -141,6 +155,7 @@ export function allDeleteFor(_db: SQLiteDatabase | null) {
     caches: [],
     kvItems: [
       ...webKeys('gate').map(item),
+      ...kvStoreItems,
       ...createDeviceFxErasers().map((e) => ({ name: e.field, remove: e.remove, exists: e.exists })),
     ],
     px06Items: webKeys('px06').map(item),

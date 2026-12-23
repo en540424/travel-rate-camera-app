@@ -125,6 +125,7 @@ export const STORAGE_CODE_FILES = {
     'src/lib/fx/fx-storage-erase.ts',
     'src/lib/fx/fx-storage.ts',
     'src/lib/hard-delete/all-delete.native.ts',
+    'src/lib/hard-delete/all-delete.ts',
     'src/lib/hard-delete/trip-delete.native.ts',
     'src/lib/home-currency-default.ts',
     'src/lib/proplus/proplus-storage.ts',

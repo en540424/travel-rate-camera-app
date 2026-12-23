@@ -2001,6 +2001,7 @@ export const ja = {
   'hardDelete.trip.confirm': '完全に削除',
   'hardDelete.running': '削除しています',
   'hardDelete.trip.done': '旅行を削除しました',
+  'hardDelete.trip.doneLeft': '一部のファイルや通知の予約が、この端末に残っている場合があります。',
   'hardDelete.trip.slow.partial': '旅行は削除しました。残りのデータを消しています。',
   'hardDelete.trip.failed.notReady': '今は削除できません。アプリを開き直してから、もう一度お試しください。',
   'hardDelete.trip.failed.invalid': 'Pro+のデータが壊れているため、この旅行だけを削除できません。設定の「Pro+のデータを削除」を行うと削除できますが、すべての旅行のPro+のデータが消えます。',

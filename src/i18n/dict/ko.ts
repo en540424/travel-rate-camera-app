@@ -1998,6 +1998,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'hardDelete.trip.confirm': '완전히 삭제',
   'hardDelete.running': '삭제하는 중입니다',
   'hardDelete.trip.done': '여행을 삭제했습니다',
+  'hardDelete.trip.doneLeft': '일부 파일이나 예약된 알림이 이 기기에 남아 있을 수 있습니다.',
   'hardDelete.trip.slow.partial': '여행은 삭제했습니다. 남은 데이터를 삭제하고 있습니다.',
   'hardDelete.trip.failed.notReady': '지금은 삭제할 수 없습니다. 앱을 다시 연 뒤 다시 시도해 주세요.',
   'hardDelete.trip.failed.invalid': 'Pro+ 데이터가 손상되어 이 여행만 삭제할 수 없습니다. 설정의 “Pro+ 데이터 삭제”를 실행하면 삭제할 수 있지만, 모든 여행의 Pro+ 데이터가 삭제됩니다.',
