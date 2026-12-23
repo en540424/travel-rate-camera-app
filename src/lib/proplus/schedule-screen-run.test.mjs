@@ -580,6 +580,7 @@ test('地図の部品を実行：場所の指定（center）だけならその�
 });
 
 // ─── U8 の確認の検品・中A：アプリのビルドと同じ React Compiler を通した画面 ────────────────────────
+// Expo を上げる時の注意：`@babel/core` と `babel-plugin-react-compiler` は `babel-preset-expo` を通して入る（直接の依存ではない）。置き場所が変わるとここが落ちる
 
 test('React Compiler を通した画面でも、端末の時刻帯を変えて時計を読み直すと「今日」が変わる', () => {
   const require_ = createRequire(import.meta.url);
