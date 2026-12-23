@@ -155,6 +155,8 @@ const SETTLES: Record<AiErrorCode, boolean> = {
   busy: false, rate_limited: false, provider_error: false, budget_stop: false, not_entitled: false, pending_link: false, unknown: false,
   region_unavailable: false, unconfigured: false, consent_required: false, input_too_long: false, unsupported_language: false,
   resume_rejected: false, offline: false,
+  // 相談の口だけの語。取り込みでは返らない（unknown と同じ扱い）
+  out_of_scope: false, need_more: false,
 };
 
 /** この本文を送るなら、今のキーを使い続けるか（前の要求の結果がまだ確かでない） */
@@ -228,6 +230,8 @@ function noticeOf(failure: ItineraryFailure, counted: boolean | undefined, lost:
     // 表に無い答え（音声の再開の拒否・言語の不対応を含む）
     case 'resume_rejected':
     case 'unsupported_language':
+    case 'out_of_scope':
+    case 'need_more':
     case 'unknown': return say('unknown', true);
     default: {
       const never: never = failure;

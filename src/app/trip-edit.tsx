@@ -40,7 +40,7 @@ const RATE_CHECK_ENABLED = SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW;
 export default function TripEditScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
-  const { tripMap, totalsByTrip, reload } = useAllHistory();
+  const { tripMap, reload } = useAllHistory();
   const { activeTrip, editTrip, switchTrip, removeTrip, restoreTrip, isReadOnlyTrip, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency } = useTrips();
   const isPro = useIsPro();
   const { saveRate } = useRates();
@@ -72,7 +72,7 @@ export default function TripEditScreen() {
   // この画面で旅行を終了した直後（戻る途中）。終了で閲覧のみになった旅行の案内を一瞬出さない
   const [isLeaving, setIsLeaving] = useState(false);
   // 旅行の完全削除（赤い行・確認・覆い）。消している間と消した後は、下の「見つかりません」「閲覧のみ」に切り替えない（覆いが消える）
-  const tripDelete = useTripDelete({ totals: totalsByTrip, reload });
+  const tripDelete = useTripDelete({ reload });
   // 完全に削除した旅行（読み直しの前は `tripMap` に残る）。保存・終了・再開・もう一度の削除をさせない
   const isDeleted = useDeletedTripsStore((s) => s.ids.has(id));
   const deletedNow = () => useDeletedTripsStore.getState().ids.has(id);

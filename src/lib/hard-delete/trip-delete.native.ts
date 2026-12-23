@@ -9,7 +9,7 @@ import { Storage } from 'expo-sqlite/kv-store';
 import {
   activateTripIfNoneActive, deleteTripRow, moveActiveTrip, readSurvivingHistoryRecords, readTripPresence, sweepTripHistory,
 } from '@/db/queries/hard-delete';
-import { getImageUris } from '@/db/queries/history';
+import { getHistoryCountForTrip, getImageUris } from '@/db/queries/history';
 import { getActiveTrips, getTripById, type TripRow } from '@/db/queries/trips';
 import { clearImageCache, removeCsvTempFiles } from '@/lib/hard-delete/temp-files';
 import { createTripDelete, createTripDeleteQueue, TRIP_DELETE_WAIT_AFTER_MS } from '@/lib/hard-delete/trip-delete-flow-core';
@@ -35,6 +35,11 @@ async function readOutside<T>(db: SQLiteDatabase, read: () => Promise<T>): Promi
     return value;
   }
   throw new Error('hard delete: inside a transaction');
+}
+
+/** 確認に出す記録の件数（読めなければ投げる） */
+export function readTripRecordCount(db: SQLiteDatabase, tripId: number): Promise<number> {
+  return getHistoryCountForTrip(db, tripId);
 }
 
 export function tripDeleteFor(db: SQLiteDatabase) {

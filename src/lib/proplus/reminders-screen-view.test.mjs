@@ -1101,11 +1101,13 @@ test('静的：入口（_layout・index）と型：2画面の Stack.Screen・ま
   assert.match(index, /countLiveReminders\(data\)/);
   assert.match(index, /router\.push\('\/proplus\/reminders'\)/);
   assert.match(index, /t\('proplus\.reminders\.home\.count', \{ count: countLiveReminders\(data\) \}\)/);
-  for (const f of ['places.tsx', 'place-edit.tsx', 'events.tsx', 'event-edit.tsx', 'schedule.tsx']) {
+  // 期待の変更の理由（PP-02 の日ごとの流れ）：予定の画面（schedule.tsx）は、選んだ日のリマインダーを出して押すと一覧へ移る（読むだけ）。登録・編集は足していない
+  for (const f of ['places.tsx', 'place-edit.tsx', 'events.tsx', 'event-edit.tsx']) {
     const p = `src/app/proplus/${f}`;
     if (!fs.existsSync(p)) continue;
     assert.equal(/reminders/.test(read(p)), false, `${f}: リマインダーを足していない`);
   }
+  assert.equal(/reminders-edit|addReminder|updateReminder|deleteReminder/.test(read('src/app/proplus/schedule.tsx')), false, 'schedule.tsx: リマインダーの登録・編集を足していない');
   // 共有の4ファイルは「リマインダーの登録」以外を変えていない（規則の本体は同じ）
   const sources = read('src/lib/proplus/proplus-static-sources.mjs');
   assert.match(sources, /export const FLOW_SCREEN_PREFIXES = \['notes', 'lists', 'reminders', 'attachments', 'event-edit', 'place-edit'\];/);

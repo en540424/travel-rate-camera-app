@@ -228,7 +228,8 @@ test('B2a-6 通し（追加の3画面）：引数なし・終了した旅行・�
       ['小数', '1.0', A5, IDLE, { kind: 'tripNotFound', tripId: null, banner: NOT_FOUND_BANNER, backParams: undefined }],
       ['配列', ['5'], A5, IDLE, { kind: 'tripNotFound', tripId: null, banner: NOT_FOUND_BANNER, backParams: undefined }],
       ['空文字', '', A5, IDLE, { kind: 'tripNotFound', tripId: null, banner: NOT_FOUND_BANNER, backParams: undefined }],
-      ['桁あふれ', '99999999999', A5, IDLE, { kind: 'tripNotFound', tripId: null, banner: NOT_FOUND_BANNER, backParams: undefined }],
+      ['桁あふれ', '99999999999999999', A5, IDLE, { kind: 'tripNotFound', tripId: null, banner: NOT_FOUND_BANNER, backParams: undefined }],
+      ['安全な整数を超える', '9007199254740992', A5, IDLE, { kind: 'tripNotFound', tripId: null, banner: NOT_FOUND_BANNER, backParams: undefined }],
       ['形が違う・使用中なし', 'x', null, IDLE, { kind: 'tripNotFound', tripId: null, banner: NOT_FOUND_BANNER, backParams: undefined }],
     ];
     for (const [label, raw, active, loaded, want] of table) {
@@ -236,7 +237,7 @@ test('B2a-6 通し（追加の3画面）：引数なし・終了した旅行・�
       assert.deepEqual({ kind: got.kind, tripId: got.tripId, banner: got.banner, backParams: got.backParams }, want, `${name}: ${label}`);
     }
     // 形が違う引数は、使用中の旅行へ追加させない（どの経路でも、使用中の旅行の id が保存先に出ない）
-    for (const raw of ['0', '-1', '1.0', ' 1', '1e3', '１', '', null, ['5'], '99999999999']) {
+    for (const raw of ['0', '-1', '1.0', ' 1', '1e3', '１', '', null, ['5'], '99999999999999999', '9007199254740992']) {
       assert.notEqual(addScreen(resolve, raw, A5, IDLE).kind, F, `${name}: ${JSON.stringify(raw)}`);
     }
     // 見るだけの人は、終了した旅行へ追加の画面を開いても入力欄を出さない（denied。旅行の読み込みより先）

@@ -188,7 +188,7 @@ test('B3a-6 routeAddParams：基の引数に、経路で旅行を開いた時（
   const frozen = Object.freeze({ ...base });
   assert.deepEqual(Core.routeAddParams(Core.parseRouteTripId('9'), base), { mode: 'image', tripId: '9' });
   assert.deepEqual(Core.routeAddParams(Core.parseRouteTripId(undefined), base), { mode: 'image' });
-  for (const raw of ['0', '-1', '1.0', ' 1', '1e3', '１', '', ['5'], '99999999999', 'x', null]) {
+  for (const raw of ['0', '-1', '1.0', ' 1', '1e3', '１', '', ['5'], '99999999999999999', '9007199254740992', 'x', null]) {
     const got = Core.routeAddParams(Core.parseRouteTripId(raw), base);
     assert.deepEqual(got, { mode: 'image' }, `形が違う：${JSON.stringify(raw)}`);
     assert.equal(Object.hasOwn(got, 'tripId'), false, `形が違うのに tripId がある：${JSON.stringify(raw)}`);
@@ -237,7 +237,7 @@ const FAILED = { status: 'failed', trip: null };
 const ENDED_BANNER = { key: 'proplus.openedTrip.ended', params: { name: 'ローマ' } };
 const OTHER_BANNER = { key: 'proplus.openedTrip.other', params: { name: 'パリ' } };
 const NOT_FOUND_BANNER = { key: 'proplus.openedTrip.notFound' };
-const BAD_RAWS = ['0', '-1', '1.0', ' 1', '1e3', '１', '', ['5'], '99999999999', 'x', null];
+const BAD_RAWS = ['0', '-1', '1.0', ' 1', '1e3', '１', '', ['5'], '99999999999999999', '9007199254740992', 'x', null];
 
 /**
  * 一覧の画面（reminders・attachments・lists）が組む通りに、経路の引数から状態を決める（画面の中の式を独立に書き直したもの。静的な試験が画面と同じ形かを見る）。

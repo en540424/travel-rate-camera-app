@@ -125,6 +125,11 @@ const webDb: TripDeletePorts<TripRow>['db'] = {
   },
 };
 
+/** 確認に出す記録の件数（読めなければ投げる） */
+export async function readTripRecordCount(_db: SQLiteDatabase | null, tripId: number): Promise<number> {
+  return readRows(HISTORY_KEY).filter((h) => h.trip_id === tripId).length;
+}
+
 const queue = createTripDeleteQueue();
 
 export function tripDeleteFor(_db: SQLiteDatabase | null) {

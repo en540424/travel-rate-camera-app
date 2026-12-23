@@ -123,12 +123,14 @@
 | `proplus/attachments/` | X の添付だけ | 全部 | |
 | `proplus/ai-consent-v1.json` | 残す | 消す | 端末の同意 |
 | `proplus/ai-itinerary-consent-v1.json`（PP-09-A が作る） | 残す | 消す | 同上 |
+| `proplus/ai-assistant-consent-v1.json`（PP-09 の相談） | 残す | 消す | 同上 |
 | 共有の受け箱 `share-inbox/`（PP-09-C が作る） | 残す | 消す | 旅行に結び付いていない |
 | kv `translation_local_language_v1` | X の行だけ消す | 消す | H-X32 の決定 |
 | kv `fx_settings_v1`（同意・定期更新） | 残す（§8・H-X53） | **消す** | 完了条件 |
 | kv `fx_snapshot_v1` | 残す | 消す | 端末で共通の相場 |
 | kv `fx_state_v1` | 残す | 消す | X の番号・時刻・理由の種類だけが残り得る。中身は無く、次の取得で上書きされる |
 | kv `home_currency_v1`・`currency_recent_v1`・`csv_format_v1`・`smart_camera_enabled_v1`・`tts_voice_preferences_v1` | 残す | 消す | 端末の設定 |
+| kv `ask_route_counts_v1`（PP-10 の層ごとの件数） | 残す | 消す | 件数だけで、旅行の情報が無い |
 | kv `proplus_notifications_v1` | X のリマインダーのうち、取り消しに成功した分だけ外す | 消す（PX-06 の手順） | 通知の対応表 |
 | kv `proplus_watch_ops_v1` | 残す | 消す（PX-06 の手順） | 操作の番号だけ |
 | kv `proplus_delete_pending_v1` | 残す | PX-06 の手順に任せる | PX-06 の印 |
@@ -609,7 +611,7 @@ DELETE FROM exchange_rates;
 
 | 誰が消すか | kv のキー |
 |---|---|
-| 門（手順 8） | `fx_snapshot_v1`・`fx_state_v1`・`fx_settings_v1`・`currency_recent_v1`・`home_currency_v1`・`csv_format_v1`・`smart_camera_enabled_v1`・`tts_voice_preferences_v1`・`translation_local_language_v1`・`trip_delete_pending_v1` |
+| 門（手順 8） | `fx_snapshot_v1`・`fx_state_v1`・`fx_settings_v1`・`currency_recent_v1`・`home_currency_v1`・`csv_format_v1`・`smart_camera_enabled_v1`・`tts_voice_preferences_v1`・`translation_local_language_v1`・`trip_delete_pending_v1`・`ask_route_counts_v1` |
 | PX-06 の手順 | `proplus_delete_pending_v1`・`proplus_notifications_v1`・`proplus_watch_ops_v1`。門は触れない。`derived_left` の時だけ、手順 9 で残っていてよい |
 | 門（手順 10） | `all_data_delete_pending_v1` |
 | 消さない | `dev_plan_override_v1` |

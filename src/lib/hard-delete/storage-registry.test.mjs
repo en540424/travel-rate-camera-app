@@ -333,6 +333,7 @@ const DESIGN_TABLE = [
   ['document', 'proplus/attachments/', 'px06'],
   ['document', 'proplus/ai-consent-v1.json', 'gate'],
   ['document', 'proplus/ai-itinerary-consent-v1.json', 'gate'],
+  ['document', 'proplus/ai-assistant-consent-v1.json', 'gate'],
   ['cache', '*.csv', 'gate'],
   ['cache', 'expo-image', 'gate'],
   ['cache', 'Camera', 'gate'],
@@ -347,6 +348,7 @@ const DESIGN_TABLE = [
   ['kv', 'csv_format_v1', 'gate'],
   ['kv', 'smart_camera_enabled_v1', 'gate'],
   ['kv', 'tts_voice_preferences_v1', 'gate'],
+  ['kv', 'ask_route_counts_v1', 'gate'],
   ['kv', 'translation_local_language_v1', 'gate'],
   ['kv', 'trip_delete_pending_v1', 'gate', 'travelrate:trip_delete_pending_v1'],
   ['kv', 'all_data_delete_pending_v1', 'gate_last'],
@@ -366,7 +368,7 @@ test('登録簿の全部の行（置き場・名前・誰が消すか・Web の�
 test('§3-10 の表：誰がどの kv のキーを消すか', () => {
   const by = (who) => STORAGE_REGISTRY.filter((e) => e.store === 'kv' && e.deletedBy === who).map((e) => kvKeyOf(e, FX_KV_KEYS)).sort();
   deepEqual(gateKvKeys(FX_KV_KEYS).sort(), [
-    'csv_format_v1', 'currency_recent_v1', 'fx_settings_v1', 'fx_snapshot_v1', 'fx_state_v1', 'home_currency_v1',
+    'ask_route_counts_v1', 'csv_format_v1', 'currency_recent_v1', 'fx_settings_v1', 'fx_snapshot_v1', 'fx_state_v1', 'home_currency_v1',
     'smart_camera_enabled_v1', 'translation_local_language_v1', 'trip_delete_pending_v1', 'tts_voice_preferences_v1',
   ]);
   deepEqual(by('px06'), ['proplus_delete_pending_v1', 'proplus_notifications_v1', 'proplus_watch_ops_v1']);

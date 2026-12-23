@@ -22,6 +22,7 @@ const C = await import('./ai-translation-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { APP_LANGUAGES, createTranslator } = await import('../../i18n/i18n-core.ts');
 
+const { shouldEndConversationOnLanguageChange } = await import('./ai-conversation-screen-core.ts');
 const SCREEN_URL = new URL('../../app/proplus/ai-translate.tsx', import.meta.url);
 const SCREEN = parseSource(SCREEN_URL);
 const TEN = ['en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'vi', 'fr', 'de', 'es', 'it'];
@@ -205,23 +206,23 @@ test('画面：送る形（要求・冪等キーの元・音声の引数）は�
   assert.equal(req.length, 1);
   assert.equal(norm(req[0].initializer), '{ text, direction, partnerLang: partner, ...(requestPair ? { pair: requestPair } : {}) }');
   assert.equal(norm(variableInitializer(translate, 'body')), 'aiIdempotencyBody({ text, direction, partnerLang: partner, pair: requestPair })');
-  const sessionCall = callsOf(SCREEN, 'useVoiceSession');
+  // 会話（PX-04 A6）へ渡すのは画面の選択の組。中継の向き（direction・partner）は渡さない
+  const sessionCall = callsOf(SCREEN, 'useConversationSession');
   assert.equal(sessionCall.length, 1);
-  const props = sessionCall[0].arguments[0].properties.map((p) => p.name?.getText() ?? p.getText());
-  assert.deepEqual(props.slice(0, 4), ['gateway', 'direction', 'partnerLang', 'voiceRegion']);
+  assert.equal(norm(sessionCall[0].arguments[0]), '{ gateway, onQuota: onVoiceQuota, self, partner: uiPartner }');
+  assert.equal(callsOf(SCREEN, 'useVoiceSession').length, 0, 'PCM の音声は画面から外した');
   // direction・partner を useState の戻りとして宣言していない
   assert.equal(findAll(SCREEN, (n) => ts.isArrayBindingPattern(n) && n.elements.some((e) => ['direction', 'partner'].includes(e.name?.getText()))).length, 0);
   assert.equal(findAll(SCREEN, (n) => ts.isIdentifier(n) && ['setDirection', 'setPartner', 'AI_PARTNER_LANGS'].includes(n.text)).length, 0, '古い state・固定の一覧を使わない');
 });
 
-test('画面：送信のボタンと音声の開始のボタンを aiBlocked で押せなくし、案内を出す', () => {
+test('画面：送信のボタンと会話の開始を aiBlocked で押せなくし、案内を出す', () => {
   const buttons = jsxElements(SCREEN, 'PrimaryButton');
   const send = buttons.filter((b) => b.attrs.get('title') === "t('aiTranslate.text.translate')");
-  const start = buttons.filter((b) => b.attrs.get('title') === "t('aiTranslate.voice.start')");
   assert.equal(send.length, 1);
-  assert.equal(start.length, 1);
   assert.equal(send[0].attrs.get('disabled'), '!usable || !textOffered || busy || n === 0 || aiBlocked');
-  assert.equal(start[0].attrs.get('disabled'), '!usable || !offered || !voiceReady || aiBlocked');
+  // 開始のボタンの出し分けは ai-conversation-screen-core（試験 S-7）。画面は aiBlocked を渡す
+  assert.match(SCREEN.text, /self, partner: uiPartner, usable, offered, blocked: aiBlocked, consent, quota: shownQuota,/);
   const notices = findAll(SCREEN, (n) => ts.isJsxExpression(n) && norm(n).startsWith('{aiBlocked &&') && norm(n).includes("t('aiTranslate.selfUnsupported')"));
   assert.equal(notices.length, 1);
   assert.match(norm(notices[0]), /^\{aiBlocked && <Notice>\{t\('aiTranslate\.selfUnsupported'\)\}<\/Notice>\}$/);
@@ -239,15 +240,15 @@ test('画面：向きのチップ。自分が ja の時は今のキー（fromJa�
   assert.equal(callsOf(SCREEN, 'effectiveAiPartner').length, 1);
 });
 
-test('画面：自分の言語は表示言語（useAppLanguage）から。中継の入口の呼び方（gateway.translateText・session.start）は2か所だけ', () => {
+test('画面：自分の言語は表示言語（useAppLanguage）から。中継の入口の呼び方（gateway.translateText・conversation.start）は2か所だけ', () => {
   assert.equal(callsOf(SCREEN, 'useAppLanguage').length, 1);
-  const relayCalls = findAll(SCREEN, (n) => ts.isCallExpression(n) && /^(gateway\.(translateText|openVoice)|session\.start)$/.test(n.expression.getText()));
-  assert.deepEqual(relayCalls.map((n) => n.expression.getText()).sort(), ['gateway.translateText', 'session.start']);
+  const relayCalls = findAll(SCREEN, (n) => ts.isCallExpression(n) && /^(gateway\.(translateText|openVoice|openConversation)|conversation\.start)$/.test(n.expression.getText()));
+  assert.deepEqual(relayCalls.map((n) => n.expression.getText()).sort(), ['conversation.start', 'gateway.translateText']);
   const inside = (call, fn) => call.pos >= fn.pos && call.end <= fn.end;
   const t1 = relayCalls.find((c) => c.expression.getText() === 'gateway.translateText');
-  const t2 = relayCalls.find((c) => c.expression.getText() === 'session.start');
+  const t2 = relayCalls.find((c) => c.expression.getText() === 'conversation.start');
   assert.ok(inside(t1, fnDecl(SCREEN, 'translate')), 'translateText は translate の中だけ');
-  assert.ok(inside(t2, fnDecl(SCREEN, 'startVoice')), 'session.start は startVoice の中だけ');
+  assert.ok(inside(t2, fnDecl(SCREEN, 'startVoice')), 'conversation.start は startVoice の中だけ');
 });
 
 // ─── ③実行：画面の関数の本体と描く時の式を取り出して動かす ───────────────────────────────
@@ -313,6 +314,9 @@ async function runTranslate(state, { transform = (s) => s } = {}) {
     keyRef,
     newLocalId: () => 'key-1',
     stopSpeech: () => {},
+    voiceActive: false,
+    conversationRef: { current: { started: 0, live: false } },
+    withoutVoice: (q) => q,
     setBusy: () => {},
     setResult: () => {},
     setQuota: () => {},
@@ -343,12 +347,16 @@ function runStartVoice(state, { transform = (s) => s } = {}) {
   const startedSelfRef = state.startedSelfRef ?? { current: null };
   const compiled = compile(transform(fn.getText()), {
     self: 'ja',
+    uiPartner: 'en',
     ...state,
     startedSelfRef,
+    conversationRef: { current: { started: 0, live: false } },
+    setVoiceUnknown: () => {},
     consent: true,
     setError: (e) => errors.push(e),
     stopSpeech: () => {},
-    session: { start: () => { relay.start += 1; return Promise.resolve(); } },
+    voiceActive: false,
+    conversation: { start: () => { relay.start += 1; } },
   });
   compiled();
   return { relay, errors, startedSelfRef };
@@ -529,21 +537,21 @@ test('shouldStopVoiceOnLanguageChange：設計の場面（ja→en・en→pt・�
 
 // 画面の effect を構文木から取り出し、React と同じ「依存の値が変わった時だけ走る」で動かす
 function voiceStopEffect() {
-  const effects = findAll(SCREEN, (n) => ts.isCallExpression(n) && n.expression.getText() === 'useEffect' && n.arguments[0].getText().includes('shouldStopVoiceOnLanguageChange'));
+  const effects = findAll(SCREEN, (n) => ts.isCallExpression(n) && n.expression.getText() === 'useEffect' && n.arguments[0].getText().includes('shouldEndConversationOnLanguageChange'));
   assert.equal(effects.length, 1, '会話を止める effect は1つ');
   return effects[0];
 }
 
 function effectHarness(initial) {
   const call = voiceStopEffect();
-  const state = { voice: { phase: 'idle' }, self: 'ja', aiBlocked: false, startedSelfRef: { current: null }, ...initial };
+  const state = { link: 'idle', self: 'ja', aiBlocked: false, startedSelfRef: { current: null }, ...initial };
   const counts = { stop: 0, relayOpen: 0, relayTranslate: 0, effectRuns: 0 };
   const stopVoice = () => { counts.stop += 1; }; // React の useCallback と同じく、描画をまたいで同じ関数
   const scope = () => ({
-    get voice() { return state.voice; }, get self() { return state.self; }, get aiBlocked() { return state.aiBlocked; },
+    get link() { return state.link; }, get self() { return state.self; }, get aiBlocked() { return state.aiBlocked; },
     startedSelfRef: state.startedSelfRef,
     stopVoice,
-    shouldStopVoiceOnLanguageChange: L.shouldStopVoiceOnLanguageChange,
+    shouldEndConversationOnLanguageChange,
   });
   let prevDeps = null;
   const render = (patch = {}) => {
@@ -557,11 +565,11 @@ function effectHarness(initial) {
       compile(call.arguments[0].getText(), sc)();
     }
   };
-  /** 画面の startVoice（本物の本体）で会話を始める：始めた時の自分の言語が記録され、phase が進む */
-  const begin = (phase = 'active') => {
+  /** 画面の startVoice（本物の本体）で会話を始める：始めた時の自分の言語が記録され、link が進む */
+  const begin = (link = 'active') => {
     const started = runStartVoice({ aiBlocked: state.aiBlocked, self: state.self, startedSelfRef: state.startedSelfRef });
     assert.equal(started.relay.start, 1);
-    render({ voice: { phase } });
+    render({ link });
   };
   return { state, counts, render, begin };
 }
@@ -572,21 +580,21 @@ test('実行：画面の effect（構文木から取り出す）。表示 ja の
   h.begin('active');
   // 向き・相手のチップを変えても（依存に入っていない・値も変わらない）止めない。同じ値での再描画も 0 回
   for (let i = 0; i < 3; i += 1) h.render({ way: 'partner_to_self', partner: 'ko' });
-  h.render({ voice: { phase: 'active' } });
-  h.render({ voice: { phase: 'reconnecting' } });
-  h.render({ voice: { phase: 'active' } });
+  h.render({ link: 'active' });
+  h.render({ link: 'reconnecting' });
+  h.render({ link: 'active' });
   assert.equal(h.counts.stop, 0);
   assert.ok(h.counts.effectRuns >= 3, 'effect 自体は走っている（試験の仕組みの確認）');
 });
 
-test('実行：画面の effect。ja → en で 1 回・en → pt で 1 回（止めた後の draining・closed では増えない）', () => {
+test('実行：画面の effect。ja → en で 1 回・en → pt で 1 回（止めた後の draining・ended では増えない）', () => {
   const a = effectHarness({});
   a.render();
   a.begin('active');
   a.render({ self: 'en' });
   assert.equal(a.counts.stop, 1, 'ja → en');
-  a.render({ voice: { phase: 'draining' } });
-  a.render({ voice: { phase: 'closed' } });
+  a.render({ link: 'draining' });
+  a.render({ link: 'ended' });
   a.render({ self: 'ja' });
   assert.equal(a.counts.stop, 1, '止めた後は増えない');
 
@@ -595,26 +603,26 @@ test('実行：画面の effect。ja → en で 1 回・en → pt で 1 回（�
   b.begin('active');
   b.render({ self: 'pt', aiBlocked: true });
   assert.equal(b.counts.stop, 1, 'en → pt');
-  b.render({ voice: { phase: 'draining' } });
+  b.render({ link: 'draining' });
   assert.equal(b.counts.stop, 1);
 });
 
-test('実行：画面の effect。つないでいる途中・再接続の途中でも ja → en で 1 回。動いていない時（idle・closed・error・draining）に言語が変わっても 0 回', () => {
-  for (const phase of ['connecting', 'reconnecting']) {
+test('実行：画面の effect。準備中・つないでいる途中・再接続の途中でも ja → en で 1 回。動いていない時（idle・ended・draining）に言語が変わっても 0 回', () => {
+  for (const link of ['preparing', 'connecting', 'reconnecting']) {
     const h = effectHarness({});
     h.render();
-    h.begin(phase);
+    h.begin(link);
     h.render({ self: 'en' });
-    assert.equal(h.counts.stop, 1, phase);
+    assert.equal(h.counts.stop, 1, link);
   }
-  for (const phase of ['idle', 'closed', 'error', 'draining']) {
+  for (const link of ['idle', 'ended', 'draining']) {
     const h = effectHarness({});
     h.render();
     h.begin('active'); // 一度始めた記録は残る（前の会話の記録）
-    h.render({ voice: { phase } });
+    h.render({ link });
     h.render({ self: 'en' });
     h.render({ self: 'pt', aiBlocked: true });
-    assert.equal(h.counts.stop, 0, phase);
+    assert.equal(h.counts.stop, 0, link);
   }
   // 一度も始めていない
   const never = effectHarness({});
@@ -630,24 +638,24 @@ test('実行：画面の effect。新しい会話は新しい自分の言語を�
   h.begin('active');
   h.render({ self: 'en' });
   assert.equal(h.counts.stop, 1);
-  h.render({ voice: { phase: 'closed' } });
+  h.render({ link: 'ended' });
   h.begin('active'); // en で始め直す
-  h.render({ voice: { phase: 'active' } });
+  h.render({ link: 'active' });
   assert.equal(h.state.startedSelfRef.current, 'en');
   assert.equal(h.counts.stop, 1, 'en のまま → 増えない');
 });
 
-test('画面（構文木）：effect の依存は voice.phase・self・aiBlocked・stopVoice。startVoice が始めた時の自分の言語を記録する。use-voice-session.ts は変えない', () => {
+test('画面（構文木）：effect の依存は link・self・aiBlocked・stopVoice。startVoice が始めた時の自分の言語を記録する', () => {
   const call = voiceStopEffect();
-  assert.equal(norm(call.arguments[1]), '[voice.phase, self, aiBlocked, stopVoice]');
-  assert.equal(norm(variableInitializer(SCREEN, 'stopVoice')), 'session.stop');
+  assert.equal(norm(call.arguments[1]), '[link, self, aiBlocked, stopVoice]');
+  assert.equal(norm(variableInitializer(SCREEN, 'stopVoice')), 'conversation.end');
   const statements = fnDecl(SCREEN, 'startVoice').body.statements.map(norm);
   const at = statements.indexOf('startedSelfRef.current = self;');
   assert.ok(at > 0, '記録する文がある');
-  assert.equal(statements[at + 1], 'void session.start();', '記録は開始の直前');
+  assert.match(statements[at + 1], /conversation\.start\(self, uiPartner\);$/, '記録は開始の直前');
   assert.ok(at > statements.indexOf('stopSpeech();'));
   assert.equal(findAll(SCREEN, (n) => ts.isBinaryExpression(n) && norm(n.left) === 'startedSelfRef.current').length, 1, '記録する所は startVoice の1か所だけ');
-  assert.equal(norm(callsOf(SCREEN, 'shouldStopVoiceOnLanguageChange')[0].arguments[0]), '{ phase: voice.phase, startedSelf: startedSelfRef.current, self, blocked: aiBlocked }');
+  assert.equal(norm(callsOf(SCREEN, 'shouldEndConversationOnLanguageChange')[0].arguments[0]), '{ link, startedSelf: startedSelfRef.current, self, blocked: aiBlocked }');
   // 向き・相手の変更では止めない：effect の依存に way・uiPartner・direction・partner を入れない
   const depNames = norm(call.arguments[1]);
   for (const n of ['way', 'uiPartner', 'direction', 'partner', 'chosenPartner']) assert.ok(!new RegExp(`[\\[ ,]${n}[,\\]]`).test(depNames), `依存に ${n} を入れない`);
@@ -758,8 +766,8 @@ test('チップ：会話の最中（つないでいる途中・動いている�
     const idle = pressChip(chip, { voiceActive: false, w: 'self_to_partner' });
     assert.ok(idle.length === 2 && idle[0][0] === 'stopSpeech', '止まっている時は押せる');
   }
-  // 会話中の判定は4つの状態（終了中を含む）
-  assert.equal(norm(variableInitializer(SCREEN, 'voiceActive')), "voice.phase === 'active' || voice.phase === 'connecting' || voice.phase === 'reconnecting' || voice.phase === 'draining'");
+  // 会話中の判定は isConversationLive（準備中・終了中を含む。試験 S-9）
+  assert.equal(norm(variableInitializer(SCREEN, 'voiceActive')), 'isConversationLive(link)');
   // 向き・相手の変更が会話に及ばない根拠：chip 以外に setWay・setUiPartner を呼ぶ所が無い
   const setters = findAll(SCREEN, (n) => ts.isCallExpression(n) && ['setWay', 'setUiPartner'].includes(n.expression.getText()));
   assert.equal(setters.length, 4, 'setWay ×3（ja のチップ2・ja 以外のチップ1）・setUiPartner ×1（相手のチップ）');
@@ -810,11 +818,9 @@ async function voiceUrlVia(gw, log, { direction, partnerLang, target }) {
   return { url: log.sockets[before].url, opts };
 }
 
-/** 画面が音声（useVoiceSession）へ渡す `target` の式を、その表示言語・選択で実行して得る（U9b：日本語を含む組は undefined＝旧形式） */
+/** PCM の音声の `target`（画面からは外した。hook の引数へ渡す式は `aiVoiceTarget`） */
 function screenVoiceTarget(s, caps = L.AI_RELAY_CAPS_NOW) {
-  const call = findAll(SCREEN, (n) => ts.isCallExpression(n) && n.expression.getText() === 'useVoiceSession')[0];
-  const prop = call.arguments[0].properties.find((x) => x.name.getText() === 'target');
-  return compile(prop.initializer.getText(), { wire: s.wire, aiVoiceTarget: L.aiVoiceTarget, AI_RELAY_CAPS_NOW: caps });
+  return L.aiVoiceTarget(s.wire, caps);
 }
 
 const PARTNER_JUNK = ['', 'xx', 'zh', 'EN', 'En', 'ZH-HANS', '__proto__', 'constructor', 'toString', ' en', 'en ', ['en'], null, undefined, 3, {}];
@@ -1139,9 +1145,7 @@ test('U9 同意・利用枠：pt・id の人にも同意の画面の文が13言�
   const exprs = findAll(SCREEN, (n) => ts.isJsxExpression(n) && norm(n).startsWith('{consent === false'));
   assert.equal(exprs.length, 1);
   assert.doesNotMatch(norm(exprs[0]), /self|aiBlocked|requestPair|uiPartner/, '同意の欄は自分の言語に依らない');
-  const quotaText = findAll(SCREEN, (n) => ts.isJsxExpression(n) && norm(n).includes('formatQuota(quota, t)'));
-  assert.equal(quotaText.length, 1);
-  assert.doesNotMatch(norm(quotaText[0]), /self|aiBlocked|requestPair/);
+  assert.equal(norm(variableInitializer(SCREEN, 'quotaLine')), 'conversationQuotaLine(shownQuota, link, t)');
   // 'any_pair' では pt・id でも案内（selfUnsupported）は出ない（止まらない）。今の Build では出る
   for (const d of ['pt', 'id']) {
     assert.equal(derive(d, 'ja', 'self_to_partner').aiBlocked, true, `${d}：今の Build では止まる`);
@@ -1210,9 +1214,7 @@ test('U9 core の小さな関数：aiRequestPair（null・ja_pairs は null）�
   assert.equal(C.isAiRelayPair({ source: 'ja', target: 'en' }), true);
 });
 
-test('U9 画面と hook の固定（静的）：音声の target・結果の組・要求の組・読み上げの組は、導いた値だけを使う。hook の open は target を依存に持つ', () => {
-  const voiceCall = findAll(SCREEN, (n) => ts.isCallExpression(n) && n.expression.getText() === 'useVoiceSession')[0];
-  assert.equal(norm(voiceCall.arguments[0].properties.find((p) => p.name.getText() === 'target')), 'target: aiVoiceTarget(wire, AI_RELAY_CAPS_NOW)');
+test('U9 画面と hook の固定（静的）：結果の組・要求の組・読み上げの組は、導いた値だけを使う。hook の open は target を依存に持つ', () => {
   const setResults = findAll(SCREEN, (n) => ts.isCallExpression(n) && n.expression.getText() === 'setResult' && n.arguments[0]?.kind === ts.SyntaxKind.ObjectLiteralExpression);
   assert.equal(setResults.length, 1);
   assert.equal(norm(setResults[0].arguments[0]), '{ text: r.translation, source: text.trim(), direction, partner, ...(requestPair ? { pair: requestPair } : {}) }');

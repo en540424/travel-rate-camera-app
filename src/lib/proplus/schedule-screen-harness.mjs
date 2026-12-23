@@ -33,7 +33,13 @@ const real = {
   opened: await import('./opened-trip-core.ts'),
   proplusNav: await import('./proplus-nav-core.ts'),
   mapLink: await import('./map-link-core.ts'),
+  // PP-02 の日ごとの流れ（本物の核）
+  dayFlow: await import('./schedule-day-flow-core.ts'),
+  hub: await import('./trip-hub-core.ts'),
 };
+// 日ごとの流れの入力を作る hook は、**本物のソース**を同じ偽物の React で動かす（偽物にすると、画面との配線の誤りが見えない）
+const HUB_HOOK_SRC = fs.readFileSync(new URL('../../hooks/use-trip-hub-shared.ts', import.meta.url), 'utf8');
+const EMPTY_PROPLUS = { places: [], events: [], reminders: [], listItems: [], notes: [], attachments: [] };
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
 
@@ -105,7 +111,8 @@ export function loadMapCanvas(source) {
 }
 
 /**
- * 画面を 1 つ立ち上げる。`state` は描く時に毎回読む（`access`・`blocked`・`status`〈保存の読み込み。無ければ `'ready'`〉・`data`・`activeTrip`・`params`・`deviceTz`・`nowMs`）。
+ * 画面を 1 つ立ち上げる。`state` は描く時に毎回読む（`access`・`blocked`・`status`〈保存の読み込み。無ければ `'ready'`〉・`data`・`activeTrip`・`params`・`deviceTz`・`nowMs`・`saveUnknown`・
+ * `trips`〈終了した旅行の一覧の読み取りが返す行 `{ id, ended }`。'failed' で失敗。読み取りは非同期なので、待ってから描き直す〉）。
  * 返す：`render()`（描き直して木を返す）・`focus()`（画面に戻って来た動き。前の後片付けを呼んでから `useFocusEffect` の関数を呼び、描き直す）・`pushes`（`router.push` へ渡した値）・
  * `scrolls`（横のチップの並びへ送った `scrollTo` の引数）・`calls.tripTimeZone`（core の `tripTimeZone` へ渡した引数の記録）・
  * `appState`（`emit(next)`：`change` の購読へ配る／`active`：外していない購読の数）・`unmount()`（effect・`useFocusEffect` の後片付けを呼ぶ）
@@ -210,11 +217,44 @@ export function mountScreen(source, state) {
     // 本物の core。`tripTimeZone` だけ、呼ばれた引数を記録して本物へ渡す（memo が効いているか・依存が足りているかを、呼ばれた回数で見る）
     '@/lib/proplus/schedule-nav-core': { ...real.nav, tripTimeZone: (a) => { calls.tripTimeZone.push(a); return real.nav.tripTimeZone(a); } },
     '@/lib/proplus/screen-flow-core': real.flow,
+    '@/lib/proplus/schedule-day-flow-core': real.dayFlow,
     '@/lib/proplus/trip-events-core': real.tripEvents,
     '@/i18n/weekday-keys': real.weekday,
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: state.activeTrip }) },
     ...(state.requireOverrides ?? {}),
   };
+  // 予定の画面の日ごとの流れ：本物の hook（`useHubPlusInput`）と、その import の偽物。store の値は、入力が同じなら同じ物を返す
+  const dataOf = new WeakMap();
+  const loads = new Map();
+  const loadStatusOf = () => {
+    const key = state.blocked ? `blocked:${state.blocked}` : (state.status ?? 'ready') === 'ready' ? 'ok' : 'loading';
+    if (!loads.has(key)) loads.set(key, state.blocked ? { status: 'blocked', reason: state.blocked } : { status: key });
+    return loads.get(key);
+  };
+  const storeData = () => {
+    const d = state.data;
+    if (!dataOf.has(d)) dataOf.set(d, { ...EMPTY_PROPLUS, ...d });
+    return dataOf.get(d);
+  };
+  const readAllTrips = async () => {
+    const trips = state.trips;
+    if (trips === 'failed') throw new Error('trips');
+    return trips ?? [];
+  };
+  requireMap['@/hooks/use-trip-hub-shared'] = loadExports(HUB_HOOK_SRC, {
+    ...requireMap,
+    '@/config/feature-flags': { SHOW_PRO: true },
+    '@/config/limits': { isTripReadOnly: () => false },
+    '@/hooks/use-now': { useNow: () => new Date(state.nowMs) },
+    '@/hooks/use-purchases': { useIsPro: () => true },
+    '@/hooks/use-trip-reader': { useTripReader: () => ({ readAllTrips }) },
+    '@/lib/proplus/trip-hub-core': real.hub,
+    '@/stores/deleted-trips-store': { useDeletedTripsStore: (sel) => sel({ ids: new Set() }) },
+    '@/stores/fx-store': { useStaleConfirmed: () => false },
+    '@/stores/proplus-store': {
+      useProPlusStore: (sel) => sel({ data: storeData(), loadStatus: loadStatusOf(), deleteIncomplete: false, saveUnknown: state.saveUnknown ?? false }),
+    },
+  });
   // 本物の hook を同じ偽物の React で動かす時（PP-09-A）：組み上げた表を受けて、足す偽物を返す
   if (state.extendRequire) Object.assign(requireMap, state.extendRequire(requireMap));
   // 時計：画面の `Date.now()` だけを差し替える（画面は `new Date` を使わない）
@@ -300,14 +340,17 @@ export function readSource(url) {
   return fs.readFileSync(url, 'utf8').replace(/\r\n/g, '\n');
 }
 
-/** 描いた木から、一覧の要約を取る：日ごとの見出しと行（題・副）。空の日の案内・空の案内・日の並び（チップの文字）・矢印の状態・目立たせた行 */
+/** 描いた木から、一覧の要約を取る：日ごとの見出しと行（題・副）。空きの文（`gaps`。日ごとの流れ）。空の日の案内・空の案内・日の並び（チップの文字）・矢印の状態・目立たせた行 */
 export function summarize(tree) {
   const sections = findAll(tree, 'SectionCard').map((card) => {
     const head = findAll(card, 'ThemedText').find((n) => n.props.style === 'h2');
+    const gapViews = findAll(card, 'View').filter((v) => v.props.accessible);
+    const inGap = new Set(gapViews.flatMap((v) => findAll(v, 'ThemedText')));
     return {
       heading: head ? textOf(head) : null,
+      gaps: gapViews.map(textOf),
       rows: [...findAll(card, 'Row'), ...findAll(card, 'LinkRow')].map((r) => ({ title: r.props.title, sub: r.props.sub })),
-      note: findAll(card, 'ThemedText').filter((n) => n.props.style === 'muted').map(textOf),
+      note: findAll(card, 'ThemedText').filter((n) => n.props.style === 'muted' && !inGap.has(n)).map(textOf),
     };
   });
   return {

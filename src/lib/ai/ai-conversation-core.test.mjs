@@ -219,7 +219,7 @@ test('始められない答え：使えない言語は黙って別の方式へ�
     m.send({ type: 'listen', side: 'partner' });
     const fx = m.send({ type: 'mic_refused', mic: 2, reason });
     assert.deepEqual(types(fx), ['send_stop', 'close']);
-    assert.equal(m.state.end.issue, 'no_language_available');
+    assert.equal(m.state.end.issue, 'languages_lost');
   }
   const m = toActive();
   m.send({ type: 'listen', side: 'self' });
@@ -492,6 +492,44 @@ test('再開：答えが無ければ期限で諦める・断られたら終え�
   first.send({ type: 'socket_closed', conn: 1 });
   assert.equal(first.state.end.issue, 'cannot_connect', '最初の接続は自動でやり直さない');
   assert.equal(first.state.end.code, null, '通信の断と言い切らない');
+});
+
+test('C-1 つなぎ直しの接続の一時的な失敗は、再開の材料を残して窓の中で試し直す。期限が切れたら、その失敗の理由で終える', () => {
+  for (const code of ['offline', 'busy', 'rate_limited', 'budget_stop']) {
+    const m = toReconnecting();
+    const lost = m.now;
+    const opens = [];
+    while (m.state.link === 'reconnecting') {
+      m.now += 250;
+      const open = m.send({ type: 'tick' }).find((e) => e.type === 'open');
+      if (!open) continue;
+      opens.push(open);
+      m.send({ type: 'open_failed', conn: open.conn, code });
+    }
+    assert.ok(opens.length >= 4, `${code} ${opens.length}`);
+    assert.ok(opens.every((o) => o.resume.resumeToken === '0123456789abcdef'), code);
+    assert.ok(m.now - lost <= C.CONVERSATION_RESUME_WINDOW_MS, code);
+    assert.deepEqual([m.state.end.reason, m.state.end.code], ['error', code]);
+  }
+  const back = toReconnecting();
+  back.wait(500);
+  back.send({ type: 'open_failed', conn: back.state.conn, code: 'rate_limited' });
+  back.wait(2_000);
+  back.open();
+  back.server(SESSION);
+  assert.deepEqual([back.state.link, back.state.resumeError], ['active', null]);
+});
+
+test('C-2 つなぎ直しの接続の決まった失敗（権利・地域・同意・未設定・不明）は、試し直さずに終える', () => {
+  for (const code of ['not_entitled', 'region_unavailable', 'consent_required', 'unconfigured', 'quota_exceeded', 'pending_link', 'unknown']) {
+    const m = toReconnecting();
+    m.wait(500);
+    m.send({ type: 'open_failed', conn: m.state.conn, code });
+    assert.deepEqual([m.state.link, m.state.end.code], ['ended', code]);
+  }
+  const first = toConnecting();
+  first.send({ type: 'open_failed', conn: 1, code: 'busy' });
+  assert.equal(first.state.link, 'ended', '最初の接続は今までどおり');
 });
 
 // ── 状態 × 出来事の総当たりと、無作為の列 ──
@@ -803,7 +841,7 @@ test('両方の言語が使えなくなったら、その場で終える（認�
   m.send({ type: 'listen', side: 'partner' });
   const fx = m.send({ type: 'mic_error', mic: 2, code: 'language_not_supported' });
   assert.deepEqual(types(fx), ['mic_abort', 'send_stop', 'close']);
-  assert.equal(m.state.end.issue, 'no_language_available');
+  assert.equal(m.state.end.issue, 'languages_lost');
 });
 
 test('聞き取れた文は、「声が無い」の失敗でも送る。側の切り替えは送信にする。捨てる時は知らせる', () => {
@@ -817,8 +855,10 @@ test('聞き取れた文は、「声が無い」の失敗でも送る。側の�
   const s = toListening();
   s.send({ type: 'mic_text', mic: 1, text: 'トイレは', final: true });
   assert.deepEqual(types(s.send({ type: 'listen', side: 'partner' })), ['mic_stop']);
-  assert.deepEqual([s.state.notice, s.state.listenStop, s.state.listenRefused], ['sent_before_switch', 'side_switch', 'finishing_previous']);
+  // まだ送る前は「送りました」と言わない
+  assert.deepEqual([s.state.notice, s.state.listenStop, s.state.listenRefused], [null, 'side_switch', 'finishing_previous']);
   assert.ok(types(s.send({ type: 'mic_end', mic: 1 })).includes('send_utterance'));
+  assert.deepEqual([s.state.notice, s.state.listenRefused], ['sent_before_switch', null], '送った後に「送りました」');
 
   for (const event of [{ type: 'server', conn: 1, message: { type: 'draining' } }, { type: 'server', conn: 1, message: { type: 'closed', reason: 'idle' } }]) {
     const d = toListening();
@@ -886,4 +926,137 @@ test('放置・離れる・背面は stop を送る。終わった後に再開�
   const i = toListening();
   assert.deepEqual(types(i.send({ type: 'app', app: 'inactive' })), ['mic_abort']);
   assert.equal(i.state.notice, 'interrupted');
+});
+
+// ── 独立検品の直し ──
+
+test('F-3 終わりの原因：許可の時間切れ・最後の訳が来ない・接続の時間切れを分ける。停止・予算は停止の文', () => {
+  const permission = toPreparing();
+  permission.send({ type: 'checked', run: 1, consent: true, gate: GATE, self: null, partner: null });
+  permission.wait(C.CONVERSATION_TIMING.permissionMs);
+  assert.deepEqual([permission.state.end.reason, permission.state.end.issue, permission.state.end.code], ['timeout', 'permission_timeout', null]);
+
+  const connect = toConnecting();
+  connect.wait(C.CONVERSATION_TIMING.connectMs);
+  assert.equal(connect.state.end.issue, 'cannot_connect');
+
+  for (const [wait, stop] of [[C.CONVERSATION_TIMING.drainMs, true], [C.CONVERSATION_TIMING.replyMs, true], [C.CONVERSATION_TIMING.drainMs, false]]) {
+    const m = toTranslating();
+    m.send(stop ? { type: 'end' } : { type: 'server', conn: 1, message: { type: 'draining' } });
+    m.wait(wait);
+    assert.deepEqual([m.state.link, m.state.end.issue, m.state.end.code, m.state.entries[0].status], ['ended', 'last_reply_missing', null, 'lost'], `${wait} ${stop}`);
+  }
+  const quiet = toActive();
+  quiet.send({ type: 'end' });
+  quiet.wait(C.CONVERSATION_TIMING.drainMs);
+  assert.deepEqual([quiet.state.end.reason, quiet.state.end.issue], ['stopped', null]);
+
+  for (const [reason, code] of [['kill_switch', 'budget_stop'], ['budget', 'budget_stop'], ['unconfigured', 'unconfigured'], ['budget_unset', 'unconfigured'], ['other', 'unconfigured'], [undefined, 'unconfigured']]) {
+    const m = toPreparing();
+    m.send({ type: 'checked', run: 1, consent: true, gate: { ...GATE, service: false, reason }, self: null, partner: null });
+    assert.equal(m.state.end.code, code, String(reason));
+  }
+});
+
+test('F-3b 中継の失敗の後に通信の断へ戻ったら、期限の理由は通信の失敗', () => {
+  const m = toReconnecting();
+  m.wait(500);
+  m.send({ type: 'open_failed', conn: m.state.conn, code: 'rate_limited' });
+  assert.equal(m.state.resumeError, 'rate_limited');
+  m.wait(2_000);
+  m.send({ type: 'socket_closed', conn: m.state.conn });
+  assert.equal(m.state.resumeError, null);
+  while (m.state.link === 'reconnecting') {
+    m.now += 250;
+    const open = m.send({ type: 'tick' }).find((e) => e.type === 'open');
+    if (open) m.send({ type: 'socket_closed', conn: open.conn });
+  }
+  assert.equal(m.state.end.code, 'offline');
+});
+
+test('F-8 中継へ届いた交換の失敗は、1 つの窓で 4 回まで。間隔は延ばす', () => {
+  for (const code of ['budget_stop', 'rate_limited', 'provider_error', 'busy']) {
+    const m = toReconnecting();
+    const at = [];
+    while (m.state.link === 'reconnecting') {
+      m.now += 250;
+      const open = m.send({ type: 'tick' }).find((e) => e.type === 'open');
+      if (!open) continue;
+      at.push(m.now);
+      m.send({ type: 'open_failed', conn: open.conn, code });
+    }
+    assert.deepEqual(at.slice(1).map((x, i) => x - at[i]), [2_000, 4_000, 8_000], code);
+    assert.equal(m.state.end.code, code);
+  }
+  // つなぎ直せたら数え直す
+  const back = toReconnecting();
+  back.wait(500);
+  back.send({ type: 'open_failed', conn: back.state.conn, code: 'busy' });
+  assert.equal(back.state.relayFailures, 1);
+  back.wait(2_000);
+  back.open();
+  back.server(SESSION);
+  assert.equal(back.state.relayFailures, 0);
+});
+
+test('F-4 新しく始めても前の行は残り、id は重ならない。200 行まで。画面を離れたら消える', () => {
+  const m = toSpeaking();
+  m.send({ type: 'end' });
+  m.send({ type: 'server', conn: 1, message: { type: 'closed', reason: 'normal' } });
+  assert.equal(m.state.link, 'ended');
+  const next = toSpeaking(toTranslating(toListening(toActive(m))));
+  assert.equal(next.state.entries.length, 2);
+  assert.equal(new Set(next.state.entries.map((e) => e.id)).size, 2);
+  const old = Array.from({ length: 200 }, (_, i) => ({ ...next.state.entries[0], id: `old-${i}` }));
+  const full = toTranslating(toListening(toActive(machine({ ...C.CONVERSATION_IDLE, entries: old }))));
+  assert.equal(full.state.entries.length, 200);
+  assert.equal(full.state.entries[0].id, 'old-1', '古い物から消す');
+  next.send({ type: 'leave' });
+  assert.deepEqual(next.state.entries, []);
+});
+
+test('F-13 側を替えた時：送る前は「送りました」と言わず、送った後に知らせる', () => {
+  const m = toListening();
+  m.send({ type: 'mic_text', mic: 1, text: 'abc', final: true });
+  m.send({ type: 'listen', side: 'partner' });
+  assert.deepEqual([m.state.notice, m.state.listenRefused], [null, 'finishing_previous']);
+  m.send({ type: 'mic_end', mic: 1 });
+  assert.deepEqual([m.state.notice, m.state.listenRefused], ['sent_before_switch', null]);
+  // 送れなかったら取り下げる
+  m.send({ type: 'send_failed', conn: m.state.conn, utteranceId: m.state.turn.utteranceId });
+  assert.deepEqual([m.state.notice, m.state.entries.at(-1).status], [null, 'failed']);
+});
+
+test('F-14 確かめられない側の知らせ。権利が無くなったら終える', () => {
+  for (const reason of ['on_device_unverified', 'native_unavailable']) {
+    const m = toActive();
+    m.send({ type: 'listen', side: 'self' });
+    m.send({ type: 'mic_refused', mic: m.state.mic, reason });
+    assert.equal(m.state.notice, 'language_unverified', reason);
+  }
+  for (const make of [toPreparing, toActive, toTranslating]) {
+    const m = make();
+    m.send({ type: 'revoke' });
+    assert.deepEqual([m.state.link, m.state.end.code], ['ended', 'not_entitled']);
+  }
+  const idle = machine();
+  idle.send({ type: 'revoke' });
+  assert.equal(idle.state.link, 'idle');
+});
+
+test('G-3b 端末の確認の前に終わった始め直しは、同じ組の時だけ前の回の使えない側を引き継ぐ', () => {
+  const lost = () => {
+    const m = toActive();
+    m.send({ type: 'listen', side: 'self' });
+    m.send({ type: 'mic_refused', mic: m.state.mic, reason: 'on_device_unsupported' });
+    m.send({ type: 'end' });
+    m.send({ type: 'server', conn: 1, message: { type: 'closed', reason: 'normal' } });
+    return m;
+  };
+  for (const [partner, want] of [['en', 'on_device_unsupported'], ['ko', null]]) {
+    const m = lost();
+    m.send({ type: 'start', self: 'ja', partner, idPrefix: 'x', enabled: true });
+    m.send({ type: 'checked', run: m.state.run, consent: true, gate: { ok: false, code: 'offline' }, self: null, partner: null });
+    assert.deepEqual([m.state.link, m.state.unavailable.self], ['ended', want], partner);
+  }
 });

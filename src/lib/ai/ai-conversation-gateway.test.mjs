@@ -469,7 +469,16 @@ test('中継の実物とつないで：始める → 訳 → 発話ごとの失�
     close() { this.readyState = 3; this.hangUp(); }
     hangUp() { if (this.relay && !this.relay.closed) { this.relay.closed = true; for (const fn of this.relay.closers) fn(); } }
   };
-  const wait = async () => { for (let i = 0; i < 5; i += 1) { await settle(60); await w0.pump?.(); } };
+  // 中継の実物は暗号などの本物の非同期を使うので、回数でなく「そうなるまで」待つ（負荷が高い時に足りなかった）
+  const until = async (done) => {
+    for (const end = Date.now() + 30_000; !done() && Date.now() < end;) {
+      await settle(5);
+      await w0.pump?.();
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  const settled = (n) => () => w.state().entries.length === n && w.state().entries.at(-1).status !== 'translating';
+  const suspended = () => [...w0.ledgers.values()].some((e) => e.rows('SELECT state FROM sessions WHERE session_id = ?', w.state().resume?.sessionId ?? '')[0]?.state === 'suspended');
 
   const http = getAiGateway();
   const app = [];
@@ -484,20 +493,20 @@ test('中継の実物とつないで：始める → 訳 → 発話ごとの失�
   };
   const w = world({ gateway });
   w.runner.start('ja', 'en');
-  await wait();
+  await until(() => w.state().link === 'ended' || (w.state().link === 'active' && w.state().remainingMs > 0));
   assert.equal(w.state().link, 'active', JSON.stringify(w.state().end));
   assert.equal(w.state().remainingMs > 0, true);
 
   w0.advance(1_000);
   await w.say('こんにちは');
-  await wait();
+  await until(settled(1));
   assert.equal(w.state().entries[0].status, 'done', JSON.stringify(w.state().entries[0]));
   assert.ok(w.state().entries[0].translation.length > 0);
   w.speaking(null);
 
   w0.advance(6_000);
   await w.say('だめ');
-  await wait();
+  await until(settled(2));
   assert.deepEqual([w.state().entries.at(-1).status, w.state().entries.at(-1).error, w.state().link], ['failed', 'translation_rejected', 'active']);
 
   // 切断 → 再開（中継は suspended で待つ）
@@ -506,30 +515,47 @@ test('中継の実物とつないで：始める → 訳 → 発話ごとの失�
   for (const fn of first.closers) fn();
   first.app.readyState = 3;
   first.app.onclose();
-  await wait();
+  // 中継が切断を処理し終えて、台帳が再開を待つまで
+  await until(suspended);
+  assert.equal(suspended(), true);
   assert.equal(w.state().link, 'reconnecting');
   w0.advance(600);
   w.now += 600;
   w.runner.tick();
-  await wait();
+  await until(() => w.state().link !== 'reconnecting');
   assert.equal(w.state().link, 'active', JSON.stringify(w.state().end));
   w0.advance(1_000);
   await w.say('もう一度');
-  await wait();
+  await until(settled(3));
   assert.equal(w.state().entries.at(-1).status, 'done', JSON.stringify(w.state().entries.at(-1)));
   w.speaking(null);
 
   w.runner.end();
-  await wait();
+  await until(() => w.state().link === 'ended');
   assert.equal(w.state().link, 'ended');
   assert.equal(w.state().end.reason, 'stopped', JSON.stringify(w.state().end));
   delete globalThis.__token;
 });
 
+test('会話が使えない理由は、中継の services.voice.reason を読んで渡す', async () => {
+  const before = globalThis.fetch;
+  globalThis.__token = { ok: true, token: 'x' };
+  const reply = (voice) => { globalThis.fetch = async () => new Response(JSON.stringify({ quota: {}, services: { text: { available: true }, voice } }), { status: 200 }); };
+  try {
+    reply({ available: false, reason: 'kill_switch' });
+    assert.equal((await getAiGateway().getQuota()).services.voiceReason, 'kill_switch');
+    reply({ available: true, reason: null });
+    assert.equal((await getAiGateway().getQuota()).services.voiceReason, undefined);
+  } finally {
+    globalThis.fetch = before;
+    delete globalThis.__token;
+  }
+});
+
 // ── ソースの検査（§2-4：クラウドの認識・音声の口へ行かない／中身を保存しない・ログに出さない） ──
 
 const SRC = new URL('../../', import.meta.url);
-const FILES = ['lib/ai/ai-conversation-protocol.ts', 'lib/ai/ai-conversation-core.ts', 'lib/ai/ai-conversation-runner.ts', 'hooks/use-conversation-session.ts'];
+const FILES = ['lib/ai/ai-conversation-protocol.ts', 'lib/ai/ai-conversation-core.ts', 'lib/ai/ai-conversation-runner.ts', 'hooks/use-conversation-session.ts', 'lib/ai/ai-conversation-screen-core.ts', 'lib/ai/ai-conversation-dev-recognition.ts', 'components/proplus/conversation-panel.tsx'];
 
 function tokens(file) {
   const sf = ts.createSourceFile(file, readFileSync(new URL(file, SRC), 'utf8'), ts.ScriptTarget.Latest, true);
@@ -575,13 +601,27 @@ test('hook が native の認識モジュールに頼むのは、マイクの許�
   assert.deepEqual(uses, ['import', 'requestMicrophonePermissionsAsync']);
 });
 
-test('公開のフラグは偽。会話の hook はどの画面からも使っていない', () => {
+test('公開のフラグは偽。会話の hook を使う画面は AI 翻訳の画面だけ', () => {
   assert.match(readFileSync(new URL('config/ai-gateway.ts', SRC), 'utf8'), /export const AI_CONVERSATION_READY = false;/);
-  assert.match(readFileSync(new URL('hooks/use-conversation-session.ts', SRC), 'utf8'), /enabled: AI_CONVERSATION_READY \|\| gateway\.kind === 'mock',/);
+  assert.match(readFileSync(new URL('hooks/use-conversation-session.ts', SRC), 'utf8'), /const ready = AI_CONVERSATION_READY \|\| gateway\.kind === 'mock';/);
   const walk = (dir) => readdirSync(new URL(dir, SRC), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}${e.name}/`) : [`${dir}${e.name}`]));
+  const users = [];
   for (const f of [...walk('app/'), ...walk('components/')]) {
-    assert.doesNotMatch(readFileSync(new URL(f, SRC), 'utf8'), /use-conversation-session|ai-conversation-runner|openConversation/, f);
+    const text = readFileSync(new URL(f, SRC), 'utf8');
+    if (/use-conversation-session/.test(text)) users.push(f);
+    assert.doesNotMatch(text, /ai-conversation-runner|openConversation/, f);
   }
+  assert.deepEqual(users, ['app/proplus/ai-translate.tsx']);
+});
+
+test('http：トークンの交換の上限は、会話のつなぎ直しの時だけ付ける（核の 1 回の接続の期限より短い）', async () => {
+  globalThis.__tokenOptions = 'unset';
+  await connect();
+  assert.equal(globalThis.__tokenOptions, undefined);
+  await connect({ sessionId: 'sess-0001', resumeToken: '0123456789abcdef' });
+  const { maxWaitMs } = globalThis.__tokenOptions;
+  const { CONVERSATION_TIMING } = await import('./ai-conversation-core.ts');
+  assert.ok(maxWaitMs > 0 && maxWaitMs < CONVERSATION_TIMING.resumeAttemptMs, String(maxWaitMs));
 });
 
 // ── 独立検品（2026-12-23）の直し ──

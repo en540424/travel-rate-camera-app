@@ -20,6 +20,7 @@ const CSV_CORE = 'src/lib/trip-csv-export-screen-core.ts';
 const CSV_SCREEN = 'src/app/trip-csv-export.tsx';
 const HISTORY = 'src/db/queries/history.ts';
 const TRIP_CSV = 'src/lib/trip-csv-export.ts';
+const FLOW = 'src/lib/hard-delete/trip-delete-flow-core.ts';
 
 const TESTS = [
   'src/components/trip-delete-records-render.test.mjs',
@@ -27,13 +28,14 @@ const TESTS = [
   'src/components/all-delete-render.test.mjs',
   'src/lib/hard-delete/trip-delete-screen-core.test.mjs',
   'src/lib/hard-delete/all-delete-screen-core.test.mjs',
+  'src/lib/hard-delete/trip-delete-px08-marker.test.mjs',
 ];
 
 const MUTANTS = [
   { id: 'HD12-01 閲覧のみでない旅行にも赤い行を出す', file: RECORDS, find: '<>{readOnly && deleteTotals.has', replace: '<>{deleteTotals.has' },
   { id: 'HD12-02 合計が読めなくても赤い行を出す', file: RECORDS, find: 'readOnly && deleteTotals.has(trip.id) && ', replace: 'readOnly && ' },
   { id: 'HD12-03 読み直しの失敗で前の合計を残す', file: RECORDS, find: '      setDeleteTotals(NO_TOTALS);\n      throw e;', replace: '      throw e;' },
-  { id: 'HD12-04 記録の操作中でも削除を始める', file: PART, find: '    if (busy?.()) return;\n', replace: '' },
+  { id: 'HD12-04 記録の操作中でも削除を始める', file: PART, find: '    if (!busy?.()) return false;', replace: '    return false;' },
   { id: 'HD12-05 記録の画面が操作中を知らせない', file: RECORDS, find: 'busy: () => busyRef.current', replace: 'busy: () => false' },
   { id: 'HD12-06 見ている旅行でなく別の id を消す', file: PART, find: '        id: trip.id,\n', replace: '        id: 1,\n' },
   { id: 'HD12-07 消えた旅行の記録一覧を隠さない', file: RECORDS, find: '(isDeleted && !tripDelete.leaving)', replace: 'false' },
@@ -58,6 +60,8 @@ const MUTANTS = [
   { id: 'HD13-14 旅行に入っていない記録に 500 件の上限を掛ける', file: HISTORY, find: "WHERE ${WITHOUT_TRIP_WHERE_SQL} ORDER BY created_at DESC`", replace: "WHERE ${WITHOUT_TRIP_WHERE_SQL} ORDER BY created_at DESC LIMIT 500`" },
   { id: 'HD13-15 Pro でない人にも一覧を出す', file: CSV_SCREEN, find: " || !isPro) return", replace: ') return' },
   { id: 'HD13-16 Web でも一覧を出す', file: CSV_SCREEN, find: " || Platform.OS === 'web'", replace: '' },
+  { id: 'HD11-01 全データの削除の印が在っても旅行の削除を始める', file: FLOW, find: "if (allDataMarkerHoldsProPlus(await readAllDataDeleteMarker(kv))) return { kind: 'not_ready' };", replace: '' },
+  { id: 'HD11-02 全データの削除の印が在っても Pro+ に書く', file: FLOW, find: 'if (allDataMarkerHoldsProPlus(await readAllDataDeleteMarker(kv))) return false;', replace: '' },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });

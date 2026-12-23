@@ -7,7 +7,7 @@
  *
  * 決めること：
  * 1. `parseRouteTripId`：経路の引数を**厳密に**読む。`none`（引数が無い）・`{ id }`・`invalid`（あるが形が違う）。
- *    許す形は `/^[1-9]\d{0,9}$/` かつ安全な整数だけ。配列・空・`0`・符号・小数・指数・空白・全角・アラビア数字・桁あふれは `invalid`
+ *    許す形は `/^[1-9]\d{0,15}$/` かつ安全な整数だけ（Web の旅行の id は `Date.now()` から採番するので 13 桁）。配列・空・`0`・符号・小数・指数・空白・全角・アラビア数字・桁あふれは `invalid`
  *    （外からの `scheme://proplus/notes?tripId=…` もそのまま画面に届くので、検査は画面の側で行う）
  * 2. `pinOpenedTripId`：追加・写す画面が使う旅行。優先は 経路の旅行 → 形が違えば **null（使用中の旅行へ落とさない）** → 引数が無ければ今まで通り「開いた時に固定した旅行 ?? 使用中の旅行」
  * 3. `screenTripId`：一覧の画面が出す旅行（経路の旅行 → 形が違えば null → 引数が無ければ使用中の旅行）
@@ -29,12 +29,12 @@ export type RouteTripId = { kind: 'none' } | { kind: 'id'; id: number } | { kind
 export const ROUTE_TRIP_NONE: RouteTripId = Object.freeze({ kind: 'none' } as const);
 const ROUTE_TRIP_INVALID: RouteTripId = Object.freeze({ kind: 'invalid' } as const);
 
-/** 旅行の id として許す形：先頭が 1〜9 の ASCII の数字で、10桁まで（`\d` は ASCII の 0〜9 だけ。`$` は文字列の終わりだけ） */
-const ROUTE_TRIP_ID_PATTERN = /^[1-9]\d{0,9}$/;
+/** 旅行の id として許す形：先頭が 1〜9 の ASCII の数字で、16桁まで（`\d` は ASCII の 0〜9 だけ。`$` は文字列の終わりだけ）。端末は 1・2・3…、Web は `Date.now()` から採番した 13 桁。16 桁には安全な整数でない値もあるので、下の `Number.isSafeInteger` で丸め（別の旅行の id になる）を断る */
+const ROUTE_TRIP_ID_PATTERN = /^[1-9]\d{0,15}$/;
 
 /**
  * 経路の引数 `tripId`（`useLocalSearchParams` の値：文字・文字の配列・無い）を厳密に読む。
- * `undefined`（引数が無い）だけが `none`。それ以外は、許す形の文字でなければ `invalid`（`null`・数・配列・空文字・`"0"`・`"-1"`・`"1.0"`・`" 1"`・`"1e3"`・`"０１"`・`"١"`・11桁以上）
+ * `undefined`（引数が無い）だけが `none`。それ以外は、許す形の文字でなければ `invalid`（`null`・数・配列・空文字・`"0"`・`"-1"`・`"1.0"`・`" 1"`・`"1e3"`・`"０１"`・`"١"`・17桁以上・安全な整数を超える値）
  */
 export function parseRouteTripId(raw: unknown): RouteTripId {
   if (raw === undefined) return ROUTE_TRIP_NONE;

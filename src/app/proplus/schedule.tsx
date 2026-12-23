@@ -20,6 +20,9 @@
  * 日付が変わった・旅行を切り替えた時は新しい組＝決め直し、選ばれた日のチップへ送る。外から来る `date`・`event` は毎回検査して自動の選びより優先し、利用者が自分で選んだ日はさらに優先する。
  * 時計は、開いた時・画面に戻って来た時（`useFocusEffect`）・背景から前面に戻った時（`AppState` の `change` が `active`）に読む。タイマーは使わない。
  *
+ * 日を 1 つ選んだ時は、その日のカードを「日ごとの流れ」にする（続いている予定 → 終日 → 時刻の順に予定・60 分以上の空き・リマインダー）。並びは `lib/proplus/schedule-day-flow-core.ts`、
+ * 値は旅行ハブと同じ `buildDayDigest`。要約が開けない時と「すべて」は今までの行のまま。
+ *
  * 直していない点（Human が実機で見て決める。TEST_CHECKLIST #146）：予定 ↔ 地図の行き来は `router.push` で積むので、行き来するほど同じ画面が重なり、戻るの回数が増える。
  */
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -36,6 +39,7 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { useOpenMapLink } from '@/hooks/use-open-map-link';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
+import { useHubPlusInput } from '@/hooks/use-trip-hub-shared';
 import { useAppLanguage, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
 import { continuingUntil, formatEventTimeLocal } from '@/utils/locale-date-core';
@@ -46,8 +50,9 @@ import {
   buildScheduleView, formatDayLabel, navGate, paramKey, resolveScheduleScreen, routeMapHref, scheduleAutoKey, scheduleOverlaps, scheduleRevealKey, scheduleRowExtras, scheduleTripSpan, todayInTimeZone, tripTimeZone,
   type DaySelection,
 } from '@/lib/proplus/schedule-nav-core';
+import { buildScheduleDayFlow, dayFlowNow, dayFlowTrip, type DayFlowItem } from '@/lib/proplus/schedule-day-flow-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
-import { eventKindLabel, eventZoneNote, groupEventsByDay, type TripEvent } from '@/lib/proplus/trip-events-core';
+import { eventKindLabel, eventZoneNote, groupEventsByDay, timeZoneNote, type TripEvent } from '@/lib/proplus/trip-events-core';
 import { useTripStore } from '@/stores/trip-store';
 import { spacing } from '@/theme/tokens';
 
@@ -70,6 +75,7 @@ export default function ScheduleScreen() {
   const shownTripId = screen.kind === 'ready' ? screen.tripId : null;
   const addParams = routeTripParams(route);
   const importParams = routeTripParams(route);
+  const reminderParams = routeTripParams(route);
   const banner = openedTripBannerMessage(opened.banner);
   const editable = canEditProPlusData(access) && !blockedReason && shownTripId !== null;
   const days = useMemo(() => (shownTripId !== null ? groupEventsByDay(data.events, shownTripId) : []), [data.events, shownTripId]);
@@ -94,13 +100,15 @@ export default function ScheduleScreen() {
   // 「今日」（開いている旅行の時刻帯）：予定 1 件ごとに時刻帯を調べる（`Intl` の生成）ので、毎回の描画では求めない。依存は式の中で使う値の全部（予定・旅行・終了の印・時計）。
   // 終了した旅行は今日を決めない（null）：自動の選びは「すべて」で、組の印（`autoKey`）に今日の日付が入らない＝日付が変わっても決め直さない
   // 端末の時刻帯（`tz`）はこの中で読む：引数の無い呼び出しを描画の直下に置くと、React Compiler が最初の 1 回だけの計算にする（端末の時刻帯が変わっても古いまま）
-  const { today, tz } = useMemo(() => {
+  // `dayToday` は日ごとの流れの要約へ渡す「今日」と時刻帯（上の `today` と同じ時刻帯。終了した旅行は端末の時刻帯の形だけの値）
+  const { today, tz, dayToday } = useMemo(() => {
     const tz = deviceTimeZone();
-    return {
-      today: shownTripId !== null && !span.ended ? todayInTimeZone(nowMs, tripTimeZone({ events: data.events, tripId: shownTripId, nowMs, deviceTz: tz })) : null,
-      tz,
-    };
+    const zone = shownTripId !== null && !span.ended ? tripTimeZone({ events: data.events, tripId: shownTripId, nowMs, deviceTz: tz }) : null;
+    const today = zone === null ? null : todayInTimeZone(nowMs, zone);
+    return { today, tz, dayToday: { date: today ?? todayInTimeZone(nowMs, tz), tz: zone ?? tz } };
   }, [data.events, shownTripId, span.ended, nowMs]);
+  const now = useMemo(() => dayFlowNow(nowMs), [nowMs]);
+  const flowTrip = useMemo(() => dayFlowTrip(shownTripId, span.ended), [shownTripId, span.ended]);
   const autoKey = scheduleAutoKey(shownTripId, today);
   const [picked, setPicked] = useState<{ key: string; selection: DaySelection } | null>(null);
   // 覚えた自動の選び（今日／すべて）。旅行と今日の組（`autoKey`）ごとに 1 回だけ決め、予定の増減では動かさない
@@ -121,6 +129,12 @@ export default function ScheduleScreen() {
   // まだ覚えていない組の自動の選びを、描画の途中で 1 回だけ覚える（React の「前の描画の情報を持つ」書き方。覚えた後の描き直しでは settle が false になり止まる）。
   // 読み込みが済む前・門が閉じている時・旅行が無い時は core が settle を false にする（決め打ちしない）
   if (view.settle) setAuto({ key: autoKey, selection: view.auto });
+  // 日ごとの流れ：日を 1 つ選んだ時だけ（「すべて」は null＝今までの一覧）
+  const flowDate = view.selection.kind === 'day' ? view.selection.date : null;
+  // 終了した旅行の一覧は、日ごとの流れのリマインダーだけが使う（「すべて」の間は読まない）
+  const plusInput = useHubPlusInput({ tripId: shownTripId, trip: flowTrip, today: dayToday, now, skipEndedTrips: flowDate === null });
+  const flow = useDayFlow(plusInput, flowDate);
+  const continuing = flow?.continuing ?? view.continuing;
 
   // 日の並びの横スクロール：選んだ日が見える所へ（チップの位置は onLayout で覚える）。
   // 自動で（利用者が選ぶ前に）選ばれた日は、その組（旅行・今日・外から来る値）ごとに送る＝最初の表示・読み込みが済んだ時・日付が変わった時・リンクで入り直した時。
@@ -200,6 +214,52 @@ export default function ScheduleScreen() {
     );
   };
 
+  // 始まりの日の行（「すべて」と日ごとの流れで同じ）
+  const startRow = (e: TripEvent) => {
+    const isTarget = e.id === view.targetEventId;
+    return eventRow(e, formatEventTimeLocal(e, t, REGION_FORMAT.clock, language), isTarget, overlapIds.has(e.id));
+  };
+  // 現地の壁時計 `YYYY-MM-DDTHH:mm` → 予定の行と同じ書き方の時刻（12・24 時間）
+  const clockText = (local: string, zone: string) => {
+    const at = { allDay: false, startsLocal: local, endsLocal: null, tz: zone, endsTz: null };
+    return formatEventTimeLocal(at, t, REGION_FORMAT.clock, language);
+  };
+
+  const flowRow = (item: DayFlowItem, zone: string) => {
+    if (item.kind === 'event') return startRow(item.event);
+    if (item.kind === 'reminder') {
+      return (
+        <LinkRow
+          key={`reminder-${item.id}`}
+          title={t('proplus.event.rowTitle', { time: clockText(item.local, item.tz), title: item.title })}
+          sub={joinSubParts([t('proplus.reminders.title'), timeZoneNote(item.tz, tz, t)], t)}
+          onPress={() => router.push({ pathname: '/proplus/reminders', params: reminderParams })}
+        />
+      );
+    }
+    const hours = Math.floor(item.minutes / 60);
+    const minutes = item.minutes % 60;
+    const duration = minutes === 0 ? t('proplus.schedule.gap.hours', { hours }) : t('proplus.schedule.gap.hoursMinutes', { hours, minutes });
+    return (
+      <View key={`gap-${item.afterId}-${item.beforeId}`} accessible style={{ paddingVertical: spacing.sm }}>
+        <ThemedText style={pp.muted}>
+          {item.times === null
+            ? t('proplus.schedule.gap.untimed', { duration })
+            : t('proplus.schedule.gap.timed', { from: clockText(item.times.from, zone), to: clockText(item.times.to, zone), duration })}
+        </ThemedText>
+        {item.endAssumed && <ThemedText style={pp.muted}>{t('proplus.schedule.gap.assumed')}</ThemedText>}
+      </View>
+    );
+  };
+  // 日ごとの流れの、終日の予定と時刻の流れ（予定の無い日はリマインダーだけ）
+  const flowBody = flow === null ? null : (
+    <>
+      {flow.allDay.map(startRow)}
+      {flow.timeline.map((item) => flowRow(item, flow.tz))}
+      {flow.remindersFailed && <ThemedText style={pp.muted}>{t('proplus.schedule.reminders.failed')}</ThemedText>}
+    </>
+  );
+
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
       <AccessNotice access={access} blocked={blockedReason} />
@@ -236,6 +296,7 @@ export default function ScheduleScreen() {
         <SectionCard>
           <ThemedText style={pp.h2}>{formatDayLabel(view.emptyDay, t)}</ThemedText>
           <ThemedText style={pp.muted}>{t('proplus.schedule.day.empty')}</ThemedText>
+          {flowBody}
         </SectionCard>
       ) : days.length === 0 ? (
         shownTripId !== null && <EmptyState title={t('proplus.schedule.empty.title')} body={t('proplus.schedule.empty.body')} />
@@ -243,21 +304,24 @@ export default function ScheduleScreen() {
         view.visibleDays.map((d) => (
           <SectionCard key={d.date}>
             <ThemedText style={pp.h2}>{formatDayLabel(d.date, t)}</ThemedText>
-            {view.continuing.length > 0 && (
-              <View style={d.events.length > 0 ? { marginBottom: spacing.md } : undefined}>
+            {continuing.length > 0 && (
+              <View style={d.events.length > 0 || (flow !== null && flow.timeline.length > 0) ? { marginBottom: spacing.md } : undefined}>
                 <ThemedText style={pp.muted}>{t('proplus.event.continuing.heading')}</ThemedText>
-                {view.continuing.map((e) => eventRow(e, continuingUntil(e, d.date, t, REGION_FORMAT.clock, language), false, overlapIds.has(e.id)))}
+                {continuing.map((e) => eventRow(e, continuingUntil(e, d.date, t, REGION_FORMAT.clock, language), false, overlapIds.has(e.id)))}
               </View>
             )}
-            <View>
-              {d.events.map((e) => {
-                const isTarget = e.id === view.targetEventId;
-                return eventRow(e, formatEventTimeLocal(e, t, REGION_FORMAT.clock, language), isTarget, overlapIds.has(e.id));
-              })}
-            </View>
+            <View>{flow === null ? d.events.map(startRow) : flowBody}</View>
           </SectionCard>
         ))
       )}
     </ScrollView>
   );
+}
+
+/**
+ * 日ごとの流れの要約。別の hook の中の `useMemo` で覚える（入力と選んだ日が同じ描き直しでは計算しない）。
+ * 画面の中に直に `useMemo` を書くと、`view` から取った値が依存になり、React Compiler が画面全体の最適化をやめる
+ */
+function useDayFlow(input: ReturnType<typeof useHubPlusInput>, date: string | null) {
+  return useMemo(() => (date === null ? null : buildScheduleDayFlow({ ...input, date })), [input, date]);
 }

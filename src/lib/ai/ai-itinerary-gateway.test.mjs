@@ -42,6 +42,7 @@ const RELAY_APP_ERROR_CODES = [
   'not_entitled', 'quota_exceeded', 'busy', 'budget_stop', 'provider_error', 'pending_link', 'resume_rejected',
   'rate_limited', 'input_too_long', 'offline', 'unconfigured', 'consent_required',
   'unsupported_language', 'translation_rejected', 'region_unavailable', 'no_items', 'already_processed',
+  'out_of_scope', 'need_more',
 ];
 const RELAY_ITEM = {
   kind: 'meal', title: '夕食', year: 0, month: 1, day: 5, day_number: 0, date_line: 1, start: '18:30', end: '',

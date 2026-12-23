@@ -87,8 +87,11 @@ export function tripDeleteOutcome(target: { id: number; name: string }, result: 
   const unsettled: TripDeleteOutcome = { leave: true, gone, alert: { title: name, body: [msg('hardDelete.trip.failed.unsettled')] } };
   if (result === null) return unsettled;
   switch (result.kind) {
-    case 'done':
-      return { leave: true, gone: [...gone, target.id], alert: { title: msg('hardDelete.trip.done'), body: [] } };
+    case 'done': {
+      // 触らなかった写真・片付けられなかった添付と通知。いつ消えるとは言わない
+      const left = result.droppedPhotos > 0 || result.left.length > 0;
+      return { leave: true, gone: [...gone, target.id], alert: { title: msg('hardDelete.trip.done'), body: left ? [msg('hardDelete.trip.doneLeft')] : [] } };
+    }
     case 'partial':
       return { leave: true, gone: [...gone, target.id], alert: { title: name, body: partialTexts(result.remaining) } };
     case 'unsettled':

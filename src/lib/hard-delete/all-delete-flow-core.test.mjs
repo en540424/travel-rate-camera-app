@@ -44,6 +44,16 @@ describe('普通の流れ', () => {
     });
   }
 
+  test('相談の同意の記録（PP-09）も消える', async () => {
+    const dev = device(started());
+    const consent = CONSENT.replace('ai-consent-v1', 'ai-assistant-consent-v1');
+    dev.files.set(consent, { text: J({ version: 1 }), mtimeMs: Date.parse(AT) });
+    const h = await launch(dev);
+    equal((await runGate(h)).end, 'done');
+    ok(!dev.files.has(consent));
+    deepEqual(leftovers(dev), []);
+  });
+
   test('旅行 0 件・記録 0 件・上限 0 でも通る', async () => {
     const dev = device(marker({ maxTripId: 0, maxHistoryId: 0 }));
     dev.raw.exec('DELETE FROM trips; DELETE FROM conversion_history');
@@ -1013,6 +1023,10 @@ describe('Web の実体', () => {
         getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => void ls.set(k, String(v)), removeItem: (k) => void ls.delete(k),
       };
       const dev = device(null);
+      // `travelrate:` の写しを持たないキーは、Web でも kv-store に在る
+      const kvOnly = ['currency_recent_v1', 'csv_format_v1', 'smart_camera_enabled_v1', 'tts_voice_preferences_v1', 'translation_local_language_v1'];
+      for (const key of kvOnly) dev.kv.set(key, 'x');
+      dev.kv.set('dev_plan_override_v1', 'keep');
       await launch(dev);
       const webPlatform = await import('../proplus/proplus-storage.web.ts');
       const engine = E.createProPlusEngine({
@@ -1030,6 +1044,8 @@ describe('Web の実体', () => {
       deepEqual([...ls.keys()].sort(), ['elsewhere', 'travelrate:history', 'travelrate:other', 'travelrate:trips']);
       deepEqual(JSON.parse(ls.get('travelrate:trips')), keep ? [{ id: 10, is_active: 1 }] : []);
       deepEqual(JSON.parse(ls.get('travelrate:history')), keep ? [{ id: 20, trip_id: 10 }] : []);
+      deepEqual(kvOnly.filter((k) => dev.kv.has(k)), []);
+      equal(dev.kv.get('dev_plan_override_v1'), 'keep');
       delete globalThis.localStorage;
     }
   });

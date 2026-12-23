@@ -1,15 +1,16 @@
 /**
- * Pro+ AI翻訳（テキスト・リアルタイム音声）。既存の翻訳タブ（端末内・無料）とは別の画面で、明示操作でのみ動く。
+ * Pro+ AI翻訳（テキスト・リアルタイム音声＝会話）。既存の翻訳タブ（端末内・無料）とは別の画面で、明示操作でのみ動く。
  * - 利用量はサーバーが正。この画面は残量を表示するだけで、上限の判定をしない
  * - 初回は送信先と内容の同意を取る。同意しなければ送信しない
  * - 枠切れ・停止・通信不可のときは、通常の翻訳（端末内）へ案内する
- * - リアルタイム音声は use-voice-session（マイク → 中継 → 訳の音声の再生）。release では AI_VOICE_CAPTURE_READY が真に
- *   なるまで「準備中」（実機で確かめる前に利用可と見せない）。操作方式（H-P9）は未確定で、今の「始める・終了」は仮の形
+ * - リアルタイム音声は会話（use-conversation-session：端末内の認識の文字だけを中継へ送る）。出す物は
+ *   ai-conversation-screen-core が決める。実機で確かめるまで（AI_CONVERSATION_READY）は、模擬の中継以外では「準備中」
  */
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, ScrollView, View } from 'react-native';
 
+import { ConversationPanel } from '@/components/proplus/conversation-panel';
 import { AccessNotice, Chip, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
@@ -18,23 +19,22 @@ import { GhostButton } from '@/components/ui/GhostButton';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
-import { AI_VOICE_CAPTURE_READY } from '@/config/ai-gateway';
 import { EXTERNAL_LINKS } from '@/config/external-links';
 import { resolveTtsRate, resolveVoiceSelection } from '@/config/speech-locales';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
+import { useConversationSession } from '@/hooks/use-conversation-session';
 import { useProPlusAccess } from '@/hooks/use-proplus';
-import { useVoiceSession } from '@/hooks/use-voice-session';
-import { useT, type MessageKey } from '@/i18n';
-import { useAppLanguage } from '@/i18n';
+import { useAppLanguage, useT } from '@/i18n';
 import { hasAiConsent, saveAiConsent } from '@/lib/ai/ai-consent';
+import { buildConversationView, conversationQuotaLine, isConversationLive, shouldEndConversationOnLanguageChange } from '@/lib/ai/ai-conversation-screen-core';
 import { getAiGateway } from '@/lib/ai/ai-gateway-client';
 import {
-  AI_RELAY_CAPS_NOW, aiIdempotencyBody, aiPartnerChoices, aiRequestPair, aiResultRequest, aiSelfLanguage, aiVoiceTarget, aiWayPair, effectiveAiPartner, initialAiPartner, shouldStopVoiceOnLanguageChange, toAiWire, type AiWay,
+  AI_RELAY_CAPS_NOW, aiIdempotencyBody, aiPartnerChoices, aiRequestPair, aiResultRequest, aiSelfLanguage, aiWayPair, effectiveAiPartner, initialAiPartner, toAiWire, type AiWay,
 } from '@/lib/ai/ai-language-core';
 import { AI_SPEECH_IDLE, aiSpeechPressAction, aiSpeechReducer, isAiSpeechActive, type AiSpeechEvent } from '@/lib/ai/ai-speech-core';
 import {
-  countChars, DEFAULT_TEXT_MAX_CHARS, describeAiError, describeClosedReason, describeVoiceIssue, formatDurationMs, formatQuota, languagePair, mergeQuota,
-  keepIdempotencyKey, shouldRecheckService, shouldRetryText, speechForResult, textAvailability, textRetryDelayMs, speechVoiceCode, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type AiPair, type AiRegionStatus, type VoicePhase,
+  countChars, DEFAULT_TEXT_MAX_CHARS, describeAiError, languagePair, mergeQuota,
+  keepIdempotencyKey, shouldRecheckService, shouldRetryText, speechForResult, textAvailability, textRetryDelayMs, speechVoiceCode, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type AiPair, type AiQuota, type AiRegionStatus,
 } from '@/lib/ai/ai-translation-core';
 import { openExternalUrl } from '@/lib/proplus/device-services';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
@@ -44,16 +44,8 @@ import { getVoicePreferences } from '@/lib/tts-voice-preferences';
 
 const KEYBOARD_BAR_ID = 'proplus-ai-translate';
 
-/** 音声の状態（voice.phase）→ 表示の辞書キー。phase の値そのもの（状態遷移）は変えない */
-const VOICE_PHASE_KEYS: Record<VoicePhase, MessageKey> = {
-  idle: 'aiTranslate.voice.phase.idle',
-  connecting: 'aiTranslate.voice.phase.connecting',
-  active: 'aiTranslate.voice.phase.active',
-  draining: 'aiTranslate.voice.phase.draining',
-  reconnecting: 'aiTranslate.voice.phase.reconnecting',
-  closed: 'aiTranslate.voice.phase.closed',
-  error: 'aiTranslate.voice.phase.error',
-};
+/** 音声の残りを除いた枠（`mergeQuota` は undefined の欄を前のまま残す） */
+const withoutVoice = (q: Partial<AiQuota>): Partial<AiQuota> => ({ ...q, voiceRemainingMs: undefined });
 
 export default function AiTranslateScreen() {
   const t = useT();
@@ -90,22 +82,31 @@ export default function AiTranslateScreen() {
   // 今つないでいる回線の場所から見た可否（`/v1/quota` の region。2026-12-03）。'unavailable'＝事業者の対応地域の外。分からない（undefined）・'available' は今までどおり。
   // 旅行先から戻った後は、次に quota を読んだ時の値で上書きされる（古い値を残さない）
   const [textRegion, setTextRegion] = useState<AiRegionStatus | undefined>(undefined);
-  const [voiceRegion, setVoiceRegion] = useState<AiRegionStatus | undefined>(undefined);
   const [quota, setQuota] = useState(UNKNOWN_QUOTA);
-  const session = useVoiceSession({
-    gateway, direction, partnerLang: partner, voiceRegion, target: aiVoiceTarget(wire, AI_RELAY_CAPS_NOW),
-    onQuota: (m) => setQuota((q) => mergeQuota(q, { voiceRemainingMs: m.remaining_user_ms, periodEnd: m.period_end })),
-  });
-  const voice = session.voice;
-  // 音声の会話を始めた時の自分の言語。会話の最中に表示言語が変わった時（再接続は最新の direction・partner で open するため、
-  // 向きが黙って逆になる／使えない組で続く）・使えない組（aiBlocked）になった時は、会話を止める。チップを変えただけでは止めない（会話中はチップが押せない）
-  const startedSelfRef = useRef<string | null>(null);
-  const stopVoice = session.stop;
+  const onVoiceQuota = useCallback((q: Partial<AiQuota>) => setQuota((prev) => mergeQuota(prev, q)), []);
+  const conversation = useConversationSession({ gateway, onQuota: onVoiceQuota, self, partner: uiPartner });
+  const link = conversation.state.link;
+  const voiceActive = isConversationLive(link);
+  const run = conversation.state.run;
+  // 会話を始めたら音声の残りは「分からない」。終わった後に始めた照会の答えだけで出す（会話中の値は予約を引いた値）
+  const [voiceUnknown, setVoiceUnknown] = useState(false);
+  const conversationRef = useRef({ started: 0, live: false });
+  // 照会の通し番号と、最後に反映した番号（後の照会が失敗しても、先の良い答えは使う）
+  const quotaSeqRef = useRef({ sent: 0, applied: 0 });
   useEffect(() => {
-    if (shouldStopVoiceOnLanguageChange({ phase: voice.phase, startedSelf: startedSelfRef.current, self, blocked: aiBlocked })) stopVoice();
-  }, [voice.phase, self, aiBlocked, stopVoice]);
-  // release では実機で確かめるまで音声を出さない（開発の build と模擬の中継では状態を確かめられる）
-  const voiceReady = AI_VOICE_CAPTURE_READY || __DEV__;
+    conversationRef.current.live = voiceActive;
+  }, [voiceActive, run]);
+  // 会話の最中に権利が無くなった：アプリの側でも終える
+  const revokeVoice = conversation.revoke;
+  useEffect(() => {
+    if (voiceActive && !usable) revokeVoice();
+  }, [voiceActive, usable, revokeVoice]);
+  // 会話を始めた時の自分の言語。会話の最中に表示言語が変わった時・使えない組（aiBlocked）になった時は、会話を終える。チップは会話中は押せない
+  const startedSelfRef = useRef<string | null>(null);
+  const stopVoice = conversation.end;
+  useEffect(() => {
+    if (shouldEndConversationOnLanguageChange({ link, startedSelf: startedSelfRef.current, self, blocked: aiBlocked })) stopVoice();
+  }, [link, self, aiBlocked, stopVoice]);
   // 同じ本文の再送は同じキー（サーバーで二重に消費されない）。本文が変わったら新しいキー
   const keyRef = useRef<{ body: string; key: string } | null>(null);
   // 訳文の読み上げ（ai-speech-core）。押した瞬間の判定に使うため、最新の状態は ref に持ち、表示用に state へ写す
@@ -134,17 +135,34 @@ export default function AiTranslateScreen() {
   // （契約の無い利用者が照会すると、中継に「Pro+ でない」と覚えさせる経路になる。2026-11-25 検収 S4）
   const refreshQuota = useCallback(() => {
     if (!consent || !usable) return;
+    const seq = ++quotaSeqRef.current.sent;
+    const { started, live } = conversationRef.current;
     void gateway.getQuota().then((r) => {
-      if (!r.ok) return;
-      setQuota((q) => mergeQuota(q, r.quota));
+      // 最後に反映した番号より新しい答えだけを使う（古い答えで上書きしない）
+      if (!r.ok || seq < quotaSeqRef.current.applied) return;
+      quotaSeqRef.current.applied = seq;
+      const knowsVoice = !live && started === conversationRef.current.started;
+      setQuota((q) => mergeQuota(q, knowsVoice ? r.quota : withoutVoice(r.quota)));
+      if (knowsVoice && r.quota.voiceRemainingMs !== undefined) setVoiceUnknown(false);
       setTextService(r.services?.text);
       setTextRegion(r.region?.text);
-      setVoiceRegion(r.region?.voice);
     });
   }, [consent, usable, gateway]);
   useEffect(() => {
     refreshQuota();
   }, [refreshQuota]);
+  // 終わった後に取り直して「今月の残り」を出す（すぐ終わった回も取り直せるように会話の番号も見る）
+  useEffect(() => {
+    if (link === 'ended') refreshQuota();
+  }, [link, run, refreshQuota]);
+  // 会話を 1 回でもした後は、画面へ戻った時・前面に戻った時にも取り直す（終わった直後の答えは、中継が予約を戻す前の値のことがある）
+  useFocusEffect(useCallback(() => {
+    if (conversationRef.current.started > 0 && !conversationRef.current.live) refreshQuota();
+  }, [refreshQuota]));
+  const returned = conversation.returned;
+  useEffect(() => {
+    if (returned > 0 && conversationRef.current.started > 0) refreshQuota();
+  }, [returned, refreshQuota]);
 
   async function agree() {
     if (await saveAiConsent()) setConsent(true);
@@ -162,17 +180,23 @@ export default function AiTranslateScreen() {
     inFlightRef.current = true;
     const body = aiIdempotencyBody({ text, direction, partnerLang: partner, pair: requestPair });
     if (keyRef.current?.body !== body) keyRef.current = { body, key: newLocalId() };
-    // 前の訳文の読み上げは止める（新しい訳文が出た後に前の文を読み続けない）
-    stopSpeech();
+    // 前の訳文の読み上げは止める（新しい訳文が出た後に前の文を読み続けない）。会話の間は止めない（同じ OS の口で会話の訳を読んでいる。訳文の読み上げは始められない）
+    if (!voiceActive) stopSpeech();
     setBusy(true);
     setError(null);
     // 前の訳文は消す（失敗した時に前の訳文を今回の結果と取り違えない。成功・失敗・枠切れを画面で区別する）
     setResult(null);
+    const before = { ...conversationRef.current };
     try {
       let attempt = 0;
       for (;;) {
         const r = await gateway.translateText(req, keyRef.current.key);
-        if (r.quota) setQuota((q) => mergeQuota(q, r.quota!));
+        if (r.quota) {
+          // 会話にかかった間の音声の残りは使わない
+          const clear = !before.live && !conversationRef.current.live && before.started === conversationRef.current.started;
+          const got = clear ? r.quota : withoutVoice(r.quota);
+          setQuota((q) => mergeQuota(q, got));
+        }
         // 同じキーを使い続けるのは、届いたか分からない時（offline）と中継で処理中の時（busy）だけ。答えが返った後は新しいキーにする
         // （中継は同じキーの再送に 409 を返すので、失敗の後に同じキーでは二度と通らない。2026-11-25 検収 B2）
         if (!keepIdempotencyKey(r.ok ? 'success' : r.code)) keyRef.current = { body, key: newLocalId() };
@@ -231,12 +255,20 @@ export default function AiTranslateScreen() {
     if (aiBlocked) return;
     if (!consent) { setError('consent_required'); return; }
     stopSpeech();
+    conversationRef.current = { started: conversationRef.current.started + 1, live: true };
+    setVoiceUnknown(true);
     startedSelfRef.current = self;
-    void session.start();
+    // 相手は画面の選択（partner は中継の向きで入れ替わるので使わない）
+    conversation.start(self, uiPartner);
   }
 
-  const err = error ? describeAiError(error, t) : voice.localIssue ? describeVoiceIssue(voice.localIssue, t) : voice.error ? describeAiError(voice.error, t) : null;
-  const voiceActive = voice.phase === 'active' || voice.phase === 'connecting' || voice.phase === 'reconnecting' || voice.phase === 'draining';
+  const err = error ? describeAiError(error, t) : null;
+  const shownQuota = voiceUnknown ? { ...quota, voiceRemainingMs: null } : quota;
+  const quotaLine = conversationQuotaLine(shownQuota, link, t);
+  const conversationView = buildConversationView({
+    state: conversation.state, availability: conversation.availability, devSample: conversation.devSample, ready: conversation.ready,
+    self, partner: uiPartner, usable, offered, blocked: aiBlocked, consent, quota: shownQuota,
+  }, t);
   const n = countChars(text.trim());
   const speaking = isAiSpeechActive(speech);
   // テキストを送れるか：中継が設定済みで、中継が「テキストは提供できない」「今の場所では使えない」と答えていない（規則は textAvailability）
@@ -256,7 +288,7 @@ export default function AiTranslateScreen() {
       {offered && <ThemedText style={pp.muted}>{t('aiTranslate.intro')}</ThemedText>}
       {gateway.kind === 'mock' && <Notice>{t('aiTranslate.dev.mock')}</Notice>}
       {gateway.kind === 'unconfigured' && <Notice>{t('aiTranslation.error.unconfigured')}</Notice>}
-      <ThemedText style={pp.muted}>{formatQuota(quota, t)}</ThemedText>
+      {quotaLine && <ThemedText style={pp.muted}>{quotaLine}</ThemedText>}
 
       {consent === false && offered && (
         <SectionCard>
@@ -345,29 +377,27 @@ export default function AiTranslateScreen() {
       )}
 
       <ThemedText style={pp.h2}>{t('aiTranslate.voice.heading')}</ThemedText>
-      <ThemedText style={pp.muted}>
-        {voice.sessionRemainingMs != null && voiceActive
-          ? t('aiTranslate.voice.statusRemaining', { phase: t(VOICE_PHASE_KEYS[voice.phase]), remaining: formatDurationMs(voice.sessionRemainingMs, t) })
-          : t('aiTranslate.voice.status', { phase: t(VOICE_PHASE_KEYS[voice.phase]) })}
-      </ThemedText>
-      {!voiceReady && <Notice>{t('aiTranslate.voice.notReady')}</Notice>}
-      {voice.phase === 'active' && <ThemedText style={pp.muted}>{voice.playing ? t('aiTranslate.voice.playing') : t('aiTranslate.voice.listening')}</ThemedText>}
-      {voice.provisional && voiceActive && <Notice>{t('aiTranslate.voice.provisional')}</Notice>}
-      {voice.warningRemainingMs != null && <Notice>{t('aiTranslation.voice.warn', { remaining: formatDurationMs(voice.warningRemainingMs, t) })}</Notice>}
-      {voice.phase === 'closed' && <ThemedText style={pp.muted}>{describeClosedReason(voice.closedReason, t)}</ThemedText>}
-      {voiceActive ? (
-        <SecondaryButton title={t('aiTranslate.voice.stop')} onPress={session.stop} disabled={voice.phase === 'draining'} />
-      ) : (
-        <PrimaryButton title={t('aiTranslate.voice.start')} onPress={startVoice} disabled={!usable || !offered || !voiceReady || aiBlocked} />
-      )}
-      {voice.playing && <GhostButton title={t('aiTranslate.voice.stopPlayback')} tone="primary" onPress={session.stopPlayback} />}
+      <ConversationPanel
+        view={conversationView}
+        onStart={startVoice}
+        onEnd={conversation.end}
+        onTalk={conversation.listen}
+        onDoneTalking={conversation.doneTalking}
+        onStopSpeech={conversation.stopSpeech}
+        onRecovery={(kind) => {
+          if (kind === 'translation') router.push('/translation');
+          else if (kind === 'restore') router.push('/purchase-restore');
+          // 「もう一度」は始めるのと同じ（同じ門。始められない時はボタンを出さない）
+          else if (conversationView.start && !conversationView.start.disabled) startVoice();
+        }}
+      />
 
       {err && (
         <SectionCard>
           <ThemedText style={pp.error}>{err.message}</ThemedText>
           {err.recovery === 'use_device_translation' && <GhostButton title={t('aiTranslate.recovery.openTranslation')} tone="primary" onPress={() => router.push('/translation')} />}
           {err.recovery === 'restore_purchase' && <GhostButton title={t('plan.restore')} tone="primary" onPress={() => router.push('/purchase-restore')} />}
-          {(err.recovery === 'retry' || err.recovery === 'retry_later') && <GhostButton title={t('aiTranslate.recovery.retry')} tone="primary" onPress={() => { setError(null); session.reset(); }} />}
+          {(err.recovery === 'retry' || err.recovery === 'retry_later') && <GhostButton title={t('aiTranslate.recovery.retry')} tone="primary" onPress={() => setError(null)} />}
         </SectionCard>
       )}
     </ScrollView>

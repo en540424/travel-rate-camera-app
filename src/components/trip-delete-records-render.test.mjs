@@ -21,7 +21,7 @@ const DB = {};
 
 /** 見ている旅行は 2（経路の引数）。使用中の旅行は 1 */
 async function mount({ readOnly = true, archived = true, counts = [1, 2], moves = true, deletedBefore = [] } = {}) {
-  const log = { alerts: [], removed: [], nav: [], press: new Map(), behind: {}, warns: [] };
+  const log = { reads: 0, alerts: [], removed: [], nav: [], press: new Map(), behind: {}, warns: [] };
   const world = {
     trip: { id: 2, name: '台北', archived_at: archived ? '2026-01-01' : null, base_currency: 'TWD', started_at: null, ended_at: null },
     fail: false,
@@ -37,7 +37,7 @@ async function mount({ readOnly = true, archived = true, counts = [1, 2], moves 
   const navigation = {
     addListener: () => () => {},
     setOptions: () => {},
-    isFocused: () => true,
+    isFocused: () => world.focused !== false,
     getState: () => state,
     dispatch: (action) => {
       log.nav.push(`${action.type}:${action.payload.routes.map((r) => r.name).join(',')}`);
@@ -86,6 +86,12 @@ async function mount({ readOnly = true, archived = true, counts = [1, 2], moves 
     '@/hooks/use-purchases': { useIsPro: () => false },
     '@/i18n': { useT: () => t },
     '@/lib/hard-delete/trip-delete': {
+      readTripRecordCount: async () => {
+        log.reads += 1;
+        if (world.countHold) await world.countHold.promise;
+        if (world.countFail) throw new Error('count');
+        return world.freshCount ?? total;
+      },
       tripDeleteFor: () => ({
         deleteTrip: (id) => {
           log.removed.push(id);
@@ -221,7 +227,8 @@ test('記録の切り替え・記録の削除が動いている間は、旅行�
     await start(s);
     const shown = s.log.alerts.length;
     await s.press(ROW);
-    equal(s.log.alerts.length, shown);
+    equal(s.log.alerts.length, shown + 1);
+    deepEqual([s.last().title, s.last().body, s.log.reads], ['hardDelete.trip.name{"name":"台北"}', 'hardDelete.all.failed.busy', 0]);
     await s.act(() => s.world.write.resolve());
     await s.press(ROW);
     equal(s.last().title, 'hardDelete.trip.first.title{"name":"台北"}');
@@ -237,4 +244,54 @@ test('消えた旅行の記録一覧は「見つかりません」。移れず�
   await s.alertPress('hardDelete.trip.confirm');
   await s.act(() => s.world.settle({ kind: 'done', droppedPhotos: 0, left: [] }));
   ok(s.view.text().includes('tripEdit.notFound') && !s.hasRow() && !s.view.text().includes('(覆い)'), s.view.text());
+});
+
+test('確認の件数は、押した時に読み直した数（画面の合計が古くても）', async () => {
+  const s = await mount();
+  s.world.freshCount = 8;
+  await s.press(ROW);
+  ok(s.last().body.startsWith('hardDelete.trip.first.body{"count":8}'), s.last().body);
+});
+
+test('件数を読めない時は確認へ進まない。もう一度押せる', async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const s = await mount();
+    s.world.countFail = true;
+    await s.press(ROW);
+    deepEqual([s.log.alerts.length, s.last().body], [1, 'hardDelete.failed.notStarted']);
+    s.world.countFail = false;
+    await s.press(ROW);
+    equal(s.last().title, 'hardDelete.trip.first.title{"name":"台北"}');
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test('件数を読んでいる間の 2 度目の押しは読まない。確認は 1 つ', async () => {
+  const s = await mount();
+  s.world.countHold = deferred();
+  await s.press(ROW);
+  await s.press(ROW);
+  deepEqual([s.log.reads, s.log.alerts.length], [1, 0]);
+  await s.act(() => s.world.countHold.resolve());
+  equal(s.log.alerts.length, 1);
+});
+
+test('件数を読む間に画面を離れた・記録の操作が始まった時は、確認を出さない', async () => {
+  const away = await mount();
+  away.world.countHold = deferred();
+  await away.press(ROW);
+  away.world.focused = false;
+  await away.act(() => away.world.countHold.resolve());
+  equal(away.log.alerts.length, 0);
+
+  const s = await mount();
+  s.world.countHold = deferred();
+  s.world.write = deferred();
+  await s.press(ROW);
+  await s.press('converter.status.candidate');
+  await s.act(() => s.world.countHold.resolve());
+  deepEqual([s.log.alerts.length, s.last().body], [1, 'hardDelete.all.failed.busy']);
 });

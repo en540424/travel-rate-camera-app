@@ -44,6 +44,12 @@ export default function ProPlusHome() {
       {devPlanNotice != null && <Notice>{devPlanNotice}</Notice>}
       {PRO_PLUS_QA && <Notice>{t('proplus.home.qaNotice')}</Notice>}
       <AccessNotice access={access} blocked={blockedReason} />
+      {/* 旅のしおり（PP-01 の旅行ハブ）。使用中の旅行がある時だけ */}
+      {activeTrip != null && (
+        <SectionCard padding={0}>
+          <SettingRow label={t('proplus.hub.title')} value={activeTrip.name} shrinkValue onPress={() => router.push('/proplus/trip-hub')} />
+        </SectionCard>
+      )}
       {/* 使用中の旅行が無い時だけ：案内と、新しい旅行を作る・旅行の一覧（終了した旅行を含む）への道（旅行は選ばない。H-X28 3-A） */}
       {showHomeNoTripGuide(activeTrip?.id ?? null) && <NoTripGuide />}
       {/* Pro+ の機能（説明と状態つき。押すとその画面へ）。状態は共通の hook から（2026-12-02 Pro+ の総点検） */}
