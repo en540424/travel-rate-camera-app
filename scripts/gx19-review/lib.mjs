@@ -1,0 +1,18 @@
+// 独立検品の道具（GX-19）。既定はこの repo の src。別の版を測る時は GX19_SRC=file:///C:/…/src/ を付ける（最後の / が要る）
+// 使い方：node onechar.mjs [例の数]（1 か所の崩れ。合格の条件は全通貨 0）／node measure.mjs <出力の path> false（891 行）
+// 画面のつなぎ方（HEAD：currency を渡す）に合わせた自分用の入口
+import { register } from 'node:module';
+globalThis.__DEV__ = false;
+export const ROOT = process.env.GX19_SRC ?? new URL('../../src/', import.meta.url).href;
+register(ROOT + 'lib/proplus/ts-resolve-hook.mjs');
+export const X = await import(ROOT + 'utils/extract-prices.ts');
+export const S = await import(ROOT + 'utils/price-reading-spec.ts');
+export const L = await import(ROOT + 'lib/live-text-core.ts');
+export const main = (text, c) => X.extractPriceReadings(L.blankForeignCurrencyLines(text, c), c);
+export const box = (y = 0.4, x = 0.3, width = 0.3, height = 0.05) => ({ x, y, width, height });
+export const track = (text, i = 0, b = box(0.1 + i * 0.1)) => ({ id: 'l' + i, text, box: b, confidence: 1, hits: 5, firstSeenAt: 0, lastSeenAt: 0 });
+export const conf = (c) => (v) => X.extractConfidentPriceCandidates(v, c);
+export const smart = (lines, c, opt = {}) =>
+  L.buildSmartCameraEntries(L.excludeForeignCurrencyLines(lines, c), conf(c), { ...L.DEFAULT_SMART_CAMERA_OPTIONS, maxEntries: 10, currency: c, ...opt });
+export const tab = (text, c) => L.extractTranslationPrices(text, c, conf(c));
+export const same = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
