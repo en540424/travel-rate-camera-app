@@ -468,7 +468,7 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xDay: /มะรืน|เมื่อวาน|สัปดาห์|อาทิตย์|เดือน|ครั้งก่อน|วันจันทร์|วันอังคาร|วันพุธ|วันพฤหัส|วันศุกร์|วันเสาร์/.source,
     xWhere: /ที่ไหน|ตรงไหน/.source,
     xTime: /เวลา|ชั่วโมง|นาที|กี่วัน|เน็ต/.source,
-    xPlan: /แผนที่|แผนก|รถไฟ|รถเมล์|รถบัส|เรือ|พิพิธภัณฑ์/.source,
+    xPlan: /แผนที่|รถไฟ|รถเมล์|รถบัส|เรือ|พิพิธภัณฑ์/.source,
     xRate: /เรทติ้ง|ห้อง|โรงแรม|ค่าธรรมเนียม/.source,
     xBudget: /สงบ/.source,
     xSpent: /ควร/.source,
@@ -660,69 +660,133 @@ const codesNamed = (word: string): readonly CurrencyCode[] => CURRENCY_CODES.fil
   ruleText(DICTIONARIES.en[`currency.name.${c}`] as string).includes(word)
 ));
 
-/** 国を言わない呼び方（13 言語）と記号。どれか 1 つが旅行の通貨なら、その旅行の話とみなす */
-const CURRENCY_FAMILIES: readonly (readonly [RegExp, readonly CurrencyCode[]])[] = [
-  [/ドル|dollar|dollars|dolar|dolares|dollaro|dollari|달러|美金|ดอลลาร์|đô la|\$/, codesNamed('dollar')],
-  [/ユーロ|euro|euros|유로|欧元|歐元|ยูโร|€/, ['EUR']],
-  [/ポンド|pound|pounds|libra|libras|livre|pfund|sterlina|파운드|英镑|英鎊|ปอนด์|bảng|£/, ['GBP', 'EGP']],
-  [/ウォン|원화|韩元|韓元|วอน|₩/, ['KRW']],
-  [/円|yen|yens|iene|ienes|yên|엔화|เยน|¥/, ['JPY']],
-  [/¥/, ['CNY']],
-  [/バーツ|baht|바트|泰铢|泰銖|บาท|฿/, ['THB']],
-  [/フラン|franc|franken|franco|프랑|法郎/, ['CHF']],
-  [/ペソ|peso|pesos|페소|比索|披索/, ['MXN', 'PHP']],
-  [/ルピー|rupee|rupees|루피|卢比|盧比|รูปี|rupia|rupias|roupie|rupie/, ['INR', 'IDR']],
-  [/ルピア|rupiah|루피아|รูเปียห์/, ['IDR']],
-  [/元|yuan|renminbi|위안|หยวน|nhân dân tệ/, ['CNY', 'TWD', 'HKD']],
-  [/won|원 환|ウォン|วอน/, ['KRW']],
-  [/盾|dong|ドン|ด่ง|việt nam đồng|동 환율/, ['VND', 'IDR']],
-  [/リラ|lira|lire|里拉|리라|ลีรา/, ['TRY']],
-  [/レアル|雷亚尔|雷亞爾|헤알|เรอัล|reais|do real|del real|du real|real today/, ['BRL']],
-  [/リンギット|ringgit|林吉特|令吉|링깃|ริงกิต/, ['MYR']],
-  [/ディルハム|dirham|dirhams|迪拉姆|디르함|เดอร์แฮม/, ['AED']],
-  [/クローネ|クローナ|コルナ|krone|kroner|krona|kronor|koruna|couronne|corona|coroa|克朗|크로네|크로나|코루나|โครน|โครูนา/, ['DKK', 'NOK', 'SEK', 'CZK']],
-  [/ズウォティ|zloty|złoty|esloti|兹罗提|茲羅提|즈워티|ซลอตี/, ['PLN']],
-  [/フォリント|forint|florim|fiorino|福林|포린트|โฟรินต์/, ['HUF']],
-  [/ランド|rand|兰特|蘭特|랜드|แรนด์/, ['ZAR']],
-  [/シェケル|shekel|shekels|sheqel|谢克尔|謝克爾|셰켈|เชเกล/, ['ILS']],
-  [/リヤル|riyal|riyals|rial|里亚尔|里亞爾|리얄|ริยาล/, ['SAR']],
+type CurrencyGroup =
+  | 'dollar' | 'euro' | 'pound' | 'krw' | 'jpy' | 'cny' | 'twd' | 'hkd' | 'aud' | 'thb' | 'chf' | 'peso' | 'rupee' | 'idr' | 'lira'
+  | 'brl' | 'myr' | 'aed' | 'krone' | 'pln' | 'huf' | 'zar' | 'ils' | 'sar' | 'vnd';
+
+const GROUP_CODES: Readonly<Record<CurrencyGroup, readonly CurrencyCode[]>> = {
+  dollar: codesNamed('dollar'), euro: ['EUR'], pound: ['GBP', 'EGP'], krw: ['KRW'], jpy: ['JPY'], cny: ['CNY'], twd: ['TWD'], hkd: ['HKD'], aud: ['AUD'],
+  thb: ['THB'], chf: ['CHF'], peso: ['MXN', 'PHP'], rupee: ['INR', 'IDR'], idr: ['IDR'], lira: ['TRY'], brl: ['BRL'], myr: ['MYR'], aed: ['AED'],
+  krone: ['DKK', 'NOK', 'SEK', 'CZK'], pln: ['PLN'], huf: ['HUF'], zar: ['ZAR'], ils: ['ILS'], sar: ['SAR'], vnd: ['VND'],
+};
+
+/**
+ * 通貨の呼び方（通貨の辞書の名前の外）。画面の言語と英語の表だけを見る。**紛れない言い方だけ**：見落としは害が小さい（画面は通貨の組を必ず出す）が、
+ * 普通の語に当たると正しい問いの答えが消える（フランス・프랑스・元のレート・won・livre・Rand・Bảng tỷ giá）
+ */
+const CURRENCY_WORDS: Readonly<Record<AppLanguage, Partial<Record<CurrencyGroup, RegExp>>>> = {
+  ja: {
+    dollar: /ドル/, euro: /ユーロ/, pound: /ポンド/, krw: /ウォン/, cny: /中国元/, twd: /台湾元|台湾ドル/, thb: /バーツ/, peso: /ペソ/, rupee: /ルピー/,
+    idr: /ルピア/, brl: /レアル/, myr: /リンギット/, aed: /ディルハム/, krone: /クローネ|クローナ|コルナ/, pln: /ズウォティ/, huf: /フォリント/, ils: /シェケル/, sar: /リヤル/,
+  },
+  en: {
+    dollar: /dollar|dollars/, euro: /euro|euros/, pound: /pound|pounds/, krw: /korean won/, jpy: /yen/, cny: /yuan|renminbi/, thb: /baht/, chf: /swiss franc/,
+    peso: /peso|pesos/, rupee: /rupee|rupees/, idr: /rupiah/, lira: /lira/, brl: /reais/, myr: /ringgit/, aed: /dirham|dirhams/,
+    krone: /krone|kroner|krona|kronor|koruna/, pln: /zloty/, huf: /forint/, zar: /south african rand/, ils: /shekel|shekels/, sar: /riyal|riyals/,
+  },
+  ko: {
+    dollar: /달러/, euro: /유로/, pound: /파운드/, krw: /원화/, jpy: /엔화|일본 엔/, cny: /위안화/, thb: /바트/, peso: /페소/, rupee: /루피/, idr: /루피아/,
+    lira: /리라/, brl: /헤알/, myr: /링깃/, aed: /디르함/, krone: /크로네|크로나|코루나/, pln: /즈워티/, huf: /포린트/, ils: /셰켈/, sar: /리얄/,
+  },
+  'zh-Hans': {
+    dollar: /美元|美金/, euro: /欧元/, pound: /英镑/, krw: /韩元|韩币/, jpy: /日元|日币/, cny: /人民币/, twd: /台币/, hkd: /港币/, aud: /澳币/, thb: /泰铢|泰币/,
+    chf: /瑞士法郎/, peso: /比索/, rupee: /卢比/, lira: /里拉/, brl: /雷亚尔/, myr: /林吉特|令吉/, aed: /迪拉姆/, krone: /克朗/, pln: /兹罗提/, huf: /福林/,
+    zar: /兰特/, ils: /谢克尔/, sar: /里亚尔/,
+  },
+  'zh-Hant': {
+    dollar: /美元|美金/, euro: /歐元/, pound: /英鎊/, krw: /韓元|韓幣/, jpy: /日圓|日幣/, cny: /人民幣/, twd: /臺幣|台幣/, hkd: /港幣/, aud: /澳幣/, thb: /泰銖|泰幣/,
+    chf: /瑞士法郎/, peso: /披索/, rupee: /盧比/, lira: /里拉/, brl: /雷亞爾/, myr: /林吉特|令吉/, aed: /迪拉姆/, krone: /克朗/, pln: /茲羅提/, huf: /福林/,
+    zar: /蘭特/, ils: /謝克爾/, sar: /里亞爾/,
+  },
+  th: {
+    dollar: /ดอลลาร์/, euro: /ยูโร/, pound: /ปอนด์/, jpy: /เยน/, cny: /หยวน/, thb: /บาท/, peso: /เปโซ/, rupee: /รูปี/, idr: /รูเปียห์/, lira: /ลีรา/, brl: /เรอัล/,
+    myr: /ริงกิต/, aed: /เดอร์แฮม/, krone: /โครน|โครูนา/, pln: /ซลอตี/, huf: /โฟรินต์/, zar: /แรนด์/, ils: /เชเกล/, sar: /ริยาล/,
+  },
+  es: {
+    dollar: /dolar|dolares/, euro: /euro|euros/, pound: /libra|libras/, jpy: /yen|yenes/, cny: /yuan/, peso: /peso|pesos/, rupee: /rupia|rupias/, lira: /lira/,
+    krone: /corona|coronas/,
+  },
+  fr: {
+    dollar: /dollar|dollars/, euro: /euro|euros/, pound: /livre sterling|livres sterling/, jpy: /yen|yens/, cny: /yuan/, chf: /francs suisses/, peso: /peso|pesos/,
+    rupee: /roupie|roupies/, krone: /couronne|couronnes/,
+  },
+  de: {
+    dollar: /dollar/, euro: /euro/, pound: /pfund/, jpy: /yen/, cny: /yuan/, peso: /peso/, rupee: /rupie/, lira: /lira/, krone: /krone|kronen/, pln: /zloty/, huf: /forint/,
+  },
+  pt: {
+    dollar: /dolar|dolares/, euro: /euro|euros/, pound: /libra|libras/, jpy: /iene|ienes/, cny: /yuan/, peso: /peso|pesos/, rupee: /rupia|rupias/, lira: /lira/,
+    brl: /reais/, krone: /coroa|coroas/,
+  },
+  id: {
+    dollar: /dolar/, euro: /euro/, pound: /pound/, jpy: /yen/, cny: /yuan/, thb: /baht/, peso: /peso/, rupee: /rupee/, idr: /rupiah/, lira: /lira/, myr: /ringgit/,
+    aed: /dirham/, sar: /riyal/,
+  },
+  vi: { dollar: /đô la/, euro: /euro/, pound: /bảng anh/, jpy: /yên nhật/, cny: /nhân dân tệ/, thb: /baht/, rupee: /rupee/, idr: /rupiah/ },
+  it: {
+    dollar: /dollaro|dollari/, euro: /euro/, pound: /sterlina|sterline/, jpy: /yen/, cny: /yuan/, chf: /franchi svizzeri/, peso: /peso|pesos/, rupee: /rupia/, lira: /lira/,
+    krone: /corona|corone/,
+  },
+};
+/** 通貨の記号（どの言語でも） */
+const CURRENCY_SIGNS: readonly (readonly [string, readonly CurrencyCode[]])[] = [
+  ['$', GROUP_CODES.dollar], ['€', ['EUR']], ['£', ['GBP', 'EGP']], ['₩', ['KRW']], ['¥', ['JPY', 'CNY']], ['฿', ['THB']],
 ];
-/** 地名の中に出る短いカタカナ（ロンドン・アイルランド）は、前がカタカナなら数えない */
-const KATAKANA_TAILS = /^(?:ドン|ランド|リラ)$/;
+/** 通貨の辞書の名前のうち、それだけでは普通の語の中に出る物（오늘엔・yên tâm）。呼び方の表の形で数える */
+const AMBIGUOUS_NAMES = /^(?:엔|yên)$/;
 /** 小文字で打っても通貨コードとみなさない（英語の try・フランス語の ils） */
 const CODE_WORDS: ReadonlySet<string> = new Set(['try', 'ils']);
 
 type Mention = { from: number; to: number; codes: readonly CurrencyCode[] };
 
+/** カタカナだけの呼び方は、後ろがカタカナなら別の語（ドルトムント・ユーロスター）。「ドルレート」は数える */
+const KATAKANA_ONLY = /^[ァ-ヿ]+$/;
+const RATE_AFTER = /^レート/;
+/** ベトナム語の画面で印の無い文では数えない（yen tâm の yen・đó là の do la と分けられない） */
+const UNMARKED_VI = /^(?:yen|do la)$/;
+
+/** `subject` の中の `word`。英字の語は前後の境目を見る（複数形の s は許す） */
 function spansOf(subject: string, word: string, codes: readonly CurrencyCode[]): Mention[] {
-  // アクセントなしで比べる（dólar と dolar）。文の側も落として渡す
-  const bareWord = stripAccents(word);
-  const edge = LATIN_WORD.test(bareWord);
+  const edge = LATIN_WORD.test(stripAccents(word));
   const out: Mention[] = [];
-  for (let at = subject.indexOf(bareWord); at !== -1; at = subject.indexOf(bareWord, at + 1)) {
-    const end = at + bareWord.length;
+  for (let at = subject.indexOf(word); at !== -1; at = subject.indexOf(word, at + 1)) {
+    const end = at + word.length;
     const after = subject.charAt(end) === 's' ? subject.charAt(end + 1) : subject.charAt(end);
-    if (edge && (LATIN_LETTER.test(subject.charAt(at - 1)) || LATIN_LETTER.test(after))) continue;
-    if (KATAKANA_TAILS.test(word) && KATAKANA.test(subject.charAt(at - 1))) continue;
+    if (edge && (LATIN_LETTER.test(stripAccents(subject.charAt(at - 1))) || LATIN_LETTER.test(stripAccents(after)))) continue;
+    if (KATAKANA_ONLY.test(word) && KATAKANA.test(subject.charAt(end)) && !RATE_AFTER.test(subject.slice(end))) continue;
     out.push({ from: at, to: end, codes });
   }
   return out;
 }
 
-/** 文が名指しした通貨（1 つの呼び方ごとに、あり得るコードの並び）。コード・画面の言語と英語の通貨名・国を言わない呼び方 */
+/** 文が名指しした通貨（1 つの呼び方ごとに、あり得るコードの並び）。コード・記号と、画面の言語と英語の通貨名・呼び方 */
 export function mentionedCurrencies(text: string, language: AppLanguage): readonly (readonly CurrencyCode[])[] {
-  const typed = stripAccents(ruleText(text));
+  const typed = ruleText(text);
+  const plain = stripAccents(typed);
+  // ベトナム語の画面は、文に印があれば印ごと比べる（đó là と đô la・yên tâm と yen を分ける。英語の表の語も同じ）
+  const marked = plain !== typed;
   const found: Mention[] = [];
+  const screen = isAppLanguage(language) ? language : 'en';
+  const languages = [...new Set<AppLanguage>([screen, 'en'])];
+  const look = (word: string, codes: readonly CurrencyCode[]) => {
+    const keep = screen === 'vi' && marked;
+    const compared = keep ? ruleText(word) : stripAccents(ruleText(word));
+    if (screen === 'vi' && !marked && UNMARKED_VI.test(compared)) return;
+    found.push(...spansOf(keep ? typed : plain, compared, codes));
+  };
   for (const code of CURRENCY_CODES) {
     const lower = code.toLowerCase();
-    if (!CODE_WORDS.has(lower) || new RegExp(`(^|[^A-Za-z])${code}($|[^A-Za-z])`).test(text)) found.push(...spansOf(typed, lower, [code]));
-    for (const l of [isAppLanguage(language) ? language : 'en', 'en'] as const) {
-      found.push(...spansOf(typed, ruleText(DICTIONARIES[l][`currency.name.${code}`] as string), [code]));
+    if (!CODE_WORDS.has(lower) || new RegExp(`(^|[^A-Za-z])${code}($|[^A-Za-z])`).test(text)) found.push(...spansOf(plain, lower, [code]));
+    for (const l of languages) {
+      const name = DICTIONARIES[l][`currency.name.${code}`] as string;
+      if (!AMBIGUOUS_NAMES.test(ruleText(name))) look(name, [code]);
     }
   }
-  for (const [pattern, codes] of CURRENCY_FAMILIES) {
-    for (const word of pattern.source.split('|')) found.push(...spansOf(typed, ruleText(word.replace('\\', '')), codes));
+  for (const l of languages) {
+    for (const [group, pattern] of Object.entries(CURRENCY_WORDS[l]) as [CurrencyGroup, RegExp][]) {
+      for (const word of pattern.source.split('|')) look(word, GROUP_CODES[group]);
+    }
   }
+  for (const [sign, codes] of CURRENCY_SIGNS) found.push(...spansOf(plain, sign, codes));
   // 通貨の名前を先に見つけた順に採る（「豪ドル」の中の「ドル」は数えない）。同じ所は、あり得るコードを足す
   const taken: Mention[] = [];
   for (const m of found) {
@@ -837,14 +901,17 @@ function dayFacts(input: ConsultInput, plus: Extract<TripHubPlus, { kind: 'ready
 
 /**
  * 次の予定：ハブの時刻つきの予定と、今日から後で最初に終日の予定がある日の終日の予定（ハブの `nextEvent` は終日を含まない）。
- * どちらも無い時だけ「無い」
+ * 終日は、時刻つきの予定の日かそれより前の物だけ。並びは日付の順（同じ日は終日が先）。どちらも無い時だけ「無い」
  */
 function nextEventFacts(input: ConsultInput, plus: Extract<TripHubPlus, { kind: 'ready' }>, tripId: number | null): readonly FactBody[] {
   const s = plus.sections;
   const today = plus.today?.date;
-  const day = today === undefined || tripId === null ? undefined
-    : groupEventsByDay(input.state.events.filter((e) => isLive(e)), tripId).find((d) => d.date >= today && d.events.some((e) => e.allDay));
-  const ids = [...(s.nextEvent === null ? [] : [s.nextEvent.id]), ...(day?.events.filter((e) => e.allDay).map((e) => e.id) ?? [])];
+  const days = tripId === null ? [] : groupEventsByDay(input.state.events.filter((e) => isLive(e)), tripId);
+  const timedId = s.nextEvent?.id;
+  const timedDate = days.find((d) => d.events.some((e) => e.id === timedId))?.date;
+  const day = today === undefined ? undefined : days.find((d) => d.date >= today && d.events.some((e) => e.allDay));
+  const allDay = day !== undefined && (timedDate === undefined || day.date <= timedDate) ? day.events.filter((e) => e.allDay).map((e) => e.id) : [];
+  const ids = [...allDay, ...(timedId === undefined ? [] : [timedId])];
   if (ids.length > 0) return ids.map((id) => ({ kind: 'event', id }));
   return s.events === 0 ? NOT_REGISTERED : NONE_UPCOMING;
 }
@@ -874,6 +941,9 @@ function hubFacts(match: RuleMatch, input: ConsultInput): readonly AskFact[] | n
   }
   const plus = input.hub.plus;
   if (plus.kind !== 'ready') {
+    // 保存の結果が分からない間は「未登録」「0 件」と言わない
+    const unsaved = plus.kind === 'no_trip' && plus.notice === 'saveUnknown';
+    if (unsaved && !(rule === 'shopping_left' && plus.dailyShoppingUnchecked > 0)) return ofTrip(unreadable('failed'), tripId);
     if (plus.kind === 'no_trip' && rule === 'shopping_left' && plus.dailyShoppingTotal > 0) {
       return ofTrip([{ kind: 'count', of: 'shopping_daily', value: plus.dailyShoppingUnchecked }], null);
     }

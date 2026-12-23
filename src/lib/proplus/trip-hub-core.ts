@@ -173,7 +173,7 @@ export type TripHubPlus =
   | { kind: 'upsell' }
   | { kind: 'blocked'; reason: ProPlusBlockedReason | 'deleteIncomplete' }
   /** `dailyShoppingTotal`＝日常の買い物の登録の数（0 件の「全部済み」と「登録が無い」を分ける） */
-  | { kind: 'no_trip'; dailyShoppingUnchecked: number; dailyShoppingTotal: number }
+  | { kind: 'no_trip'; dailyShoppingUnchecked: number; dailyShoppingTotal: number; notice: 'saveUnknown' | null }
   /** 旅行の行が無い（消えた）。0 件のハブに見せない */
   | { kind: 'missing' }
   /** 旅行の行が読めない */
@@ -524,7 +524,8 @@ function plusGate(i: HubPlusInput): PlusGate {
   const s = hubTripState(i.tripId, i.trip);
   if (s.kind === 'no_trip') {
     const daily = uncheckedCount(listItemsOf(i.state, 'shopping', null));
-    return shut({ kind: 'no_trip', dailyShoppingUnchecked: daily.unchecked, dailyShoppingTotal: daily.total });
+    const notice = i.saveUnknown ? 'saveUnknown' : null;
+    return shut({ kind: 'no_trip', dailyShoppingUnchecked: daily.unchecked, dailyShoppingTotal: daily.total, notice });
   }
   return s.kind === 'row' ? { open: true, row: s.row } : shut({ kind: s.kind });
 }
