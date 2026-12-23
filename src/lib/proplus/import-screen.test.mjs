@@ -4,13 +4,14 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire, register } from 'node:module';
 import { test } from 'node:test';
 
 import { allowListViolations, readSource as readRepo, stripComments } from './proplus-static-sources.mjs';
 import { findAll, loadExports, mountScreen, readSource, textOf } from './schedule-screen-harness.mjs';
 import { clock, seeded } from './proplus-v2-fixtures.mjs';
 
+register('./ts-resolve-hook.mjs', import.meta.url);
 const S = await import('./import-screen-core.ts');
 const C = await import('./import-core.ts');
 const Opened = await import('./opened-trip-core.ts');
@@ -18,6 +19,9 @@ const Flow = await import('./screen-flow-core.ts');
 const Events = await import('./events-screen-core.ts');
 const TripEvents = await import('./trip-events-core.ts');
 const Common = await import('./edit-screen-common-core.ts');
+const ItineraryScreen = await import('./itinerary-screen-core.ts');
+const ItineraryDraft = await import('./itinerary-draft-core.ts');
+const ItineraryRead = await import('./itinerary-read-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator, APP_LANGUAGES } = await import('../../i18n/i18n-core.ts');
 
@@ -549,7 +553,24 @@ function screen(o = {}) {
     '@/lib/proplus/opened-trip-core': Opened,
     '@/lib/proplus/screen-flow-core': Flow,
     '@/lib/proplus/trip-events-core': TripEvents,
+    '@/components/proplus/itinerary-read-panel': names('ItineraryReadPanel'),
+    '@/components/proplus/itinerary-review': names('ItineraryReview'),
+    '@/lib/proplus/itinerary-screen-core': ItineraryScreen,
   };
+  // PP-09-A の hook は本物を、公開フラグが偽の Build として動かす：中継も同意も呼ばれたら失敗する
+  const forbidden = () => { throw new Error('公開フラグが偽の時は呼ばない'); };
+  state.extendRequire = (map) => ({
+    '@/hooks/use-itinerary-import': loadExports(readSource(new URL('../../hooks/use-itinerary-import.ts', import.meta.url)), {
+      ...map,
+      '@/config/feature-flags': { SHOW_ITINERARY_IMPORT: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
+      '@/lib/ai/ai-gateway-client': { getAiGateway: forbidden },
+      '@/lib/ai/ai-itinerary-consent': { hasAiItineraryConsent: forbidden, saveAiItineraryConsent: forbidden },
+      '@/lib/proplus/itinerary-draft-core': ItineraryDraft,
+      '@/lib/proplus/itinerary-read-core': ItineraryRead,
+      '@/lib/proplus/itinerary-screen-core': ItineraryScreen,
+      '@/lib/proplus/proplus-store-core': { newLocalId: forbidden },
+    }),
+  });
   const m = mountScreen(EXPANDED, state);
   const view = {
     state, runs, alerts, guard,

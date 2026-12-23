@@ -1,5 +1,7 @@
 /**
- * PP-09-B「貼り付けて追加」：地図のリンクを貼り、確認して、場所（と予定）を 1 回の保存で登録する。旅程の読み取りは無い。
+ * PP-09-B「貼り付けて追加」：地図のリンクを貼り、確認して、場所（と予定）を 1 回の保存で登録する。
+ * PP-09-A の旅程の読み取り（AI）は `hooks/use-itinerary-import.ts`・`components/proplus/itinerary-*.tsx`。公開の門（`SHOW_ITINERARY_IMPORT`）が閉じた Build では、この画面の動きは変わらない。
+ * 読み取った下書きの保存も、ここの `flow.run` だけ（利用者が「追加」を押した時）
  * - 経路の引数は `tripId` と入り口の固定の値 `from=map` だけ。貼る文・URL は経路で受けない
  * - クリップボードは公式の貼り付けボタンを押した時だけ受ける（開いただけでは読まない）。URL の文字は、取り込んだ後は画面に出さない
  * - 状態・入力の直し方・押せるかは `lib/proplus/import-screen-core.ts`、保存の形は `import-core.ts`、結果から「戻る・残って理由を出す」は `useApplyFlow`
@@ -11,6 +13,8 @@ import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
+import { ItineraryReadPanel } from '@/components/proplus/itinerary-read-panel';
+import { ItineraryReview } from '@/components/proplus/itinerary-review';
 import { MapLinkPasteButton } from '@/components/proplus/map-link-paste-button';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
@@ -20,17 +24,19 @@ import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useDiscardGuard } from '@/hooks/use-discard-guard';
+import { useItineraryImport } from '@/hooks/use-itinerary-import';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { EDIT_WRITE_NOTICE_KEYS } from '@/lib/proplus/edit-screen-common-core';
 import { eventFormTrip, eventLastTz, eventLengthLine, eventPreviousZones, eventTripRange, openEventDraft, showEndZone, todayLocalDate } from '@/lib/proplus/events-screen-core';
-import { buildImportOp, linkFormAllDay, linkFormHasMemo, linkFormTimes, linkFormTitle, type ImportEntry } from '@/lib/proplus/import-core';
+import { buildImportOp, importDraftProblems, linkFormAllDay, linkFormHasMemo, linkFormTimes, linkFormTitle, type ImportEntry } from '@/lib/proplus/import-core';
 import {
   applyImportPatch, EMPTY_IMPORT_DRAFT, importActiveForm, importControls, importHasInput, importLeaveNeedsConfirm, importNameCandidate, importPlaceView, importScreenView, importSubmit, importTextIssues,
   linkChoices, parseImportEntry, resolveImportEdit, type ImportEditState, type ImportPatch, type ImportScreenDraft,
 } from '@/lib/proplus/import-screen-core';
+import { itineraryHasWork, itineraryLeaveGuard, type ItineraryForward } from '@/lib/proplus/itinerary-screen-core';
 import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner, type OpenedTripLoad,
 } from '@/lib/proplus/opened-trip-core';
@@ -79,7 +85,9 @@ type FormProps = {
   flow: ApplyFlow;
 };
 
-function ImportForm({ state, tripId, entry, banner, openedLoad, flow }: FormProps) {
+function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, flow }: FormProps) {
+  // 開いた時に固定した旅行。下の部品へは `openedTripId` の名前のまま渡す
+  const tripId = openedTripId;
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
@@ -90,9 +98,30 @@ function ImportForm({ state, tripId, entry, banner, openedLoad, flow }: FormProp
   const [draft, setDraft] = useState<ImportScreenDraft>(EMPTY_IMPORT_DRAFT);
   // 一度「追加」を押した後は、足りない所の理由を出し続ける
   const [checked, setChecked] = useState(false);
-  const view = importScreenView(state, importHasInput(draft));
+  const formTrip = tripId === null ? null : eventFormTrip({ formTripId: tripId, activeTrip, loaded: openedLoad });
+  const tripRange = tripId === null ? undefined : eventTripRange({ formTripId: tripId, activeTrip: formTrip });
+  const deviceTz = deviceTimeZone();
+  const lastTz = eventLastTz(data.events, tripId);
+  const context = tripId === null ? null : {
+    entry,
+    eventBase: openEventDraft({ event: null, dateParam: undefined, formTrip, lastTz, deviceTz, today }),
+    tripId,
+    places: data.places,
+  };
+  const writable = state.kind === 'form' && state.editable;
+  const itinerary = useItineraryImport({
+    writable, saving: flow.busy, tripId, activeTrip, openedLoad, draft, forward, events: data.events, places: data.places, today, deviceTz, check: importDraftProblems,
+  });
+  const view = importScreenView(state, importHasInput(draft) || itineraryHasWork(itinerary.screen));
   // 下の早い return より前で呼ぶ（書けなくなって入力を残している間も確認する）
-  useDiscardGuard(importLeaveNeedsConfirm(draft, flow.busy), { title: 'proplus.import.discard.title', body: 'proplus.import.discard.body' });
+  const guard = itineraryLeaveGuard(itinerary.screen, importLeaveNeedsConfirm(draft, flow.busy), flow.busy, itinerary.reading);
+  useDiscardGuard(guard.active, guard.keys);
+
+  /** 読み取りの対象でない文は、今までどおり「貼り付けて追加」の下書きへ */
+  function forward(input: NonNullable<ItineraryForward>) {
+    if (input.kind === 'type') setDraft((d) => applyImportPatch(d, { kind: 'type', text: input.text }, writable));
+    else setDraft((d) => applyImportPatch(d, { kind: 'paste', text: input.text, context, at: input.at }, writable));
+  }
 
   if (view.kind === 'hidden') return null;
   if (view.kind === 'loading') return <View style={pp.content}><ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText></View>;
@@ -108,17 +137,9 @@ function ImportForm({ state, tripId, entry, banner, openedLoad, flow }: FormProp
   }
 
   const lock = view.lock;
-  const formTrip = tripId === null ? null : eventFormTrip({ formTripId: tripId, activeTrip, loaded: openedLoad });
-  const tripRange = tripId === null ? undefined : eventTripRange({ formTripId: tripId, activeTrip: formTrip });
-  const deviceTz = deviceTimeZone();
-  const lastTz = eventLastTz(data.events, tripId);
-  const context = tripId === null ? null : {
-    entry,
-    eventBase: openEventDraft({ event: null, dateParam: undefined, formTrip, lastTz, deviceTz, today }),
-    tripId,
-    places: data.places,
-  };
-  const form = importActiveForm(draft);
+  // 画面が読み取りの対象の文を持っている間は、リンクの登録の欄を出さない
+  const held = itinerary.screen.held;
+  const form = held === null ? importActiveForm(draft) : null;
   const previousZones = eventPreviousZones(data.events, tripId, deviceTz);
   // 終わりの欄の出し分けと長さの行は、下書きと同じ「終日かどうか」で見る
   const times = form === null ? null : linkFormTimes(form);
@@ -130,6 +151,10 @@ function ImportForm({ state, tripId, entry, banner, openedLoad, flow }: FormProp
   const choices = linkChoices(draft.pasted);
   const candidate = importNameCandidate(draft.pasted, draft.url);
   const openedBanner = openedTripBannerMessage(banner);
+  const inputLabel = t(itinerary.offered ? 'proplus.itinerary.input.label' : 'proplus.import.input.label');
+  const inputEditable = controls.fieldsEditable && !itinerary.reading;
+  // 旅程として読み取れる時は、「地図のリンクが見つかりません」を出さない
+  const textIssues = held === null ? importTextIssues(draft).filter((k) => !(itinerary.readView.show && k === 'proplus.mapLink.none')) : [];
 
   function commit() {
     if (!controls.saveEnabled) return;
@@ -153,6 +178,36 @@ function ImportForm({ state, tripId, entry, banner, openedLoad, flow }: FormProp
     ]);
   }
 
+  /** 読み取った下書きの追加。直している行の反映と、押せるかの確かめは `pressAdd` */
+  function addItinerary() {
+    if (!writable || flow.busy || tripId === null) return;
+    const drafts = itinerary.pressAdd();
+    if (drafts === null) return;
+    flow.run(buildImportOp({ tripId, drafts, tripRange: itinerary.tripRange }), { leaveOnSuccess: true, requireTripId: tripId });
+  }
+
+  if (itinerary.view !== null && openedTripId !== null) {
+    return (
+      <>
+      <ScrollView
+        style={pp.screen}
+        contentContainerStyle={pp.content}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+        keyboardDismissMode="interactive">
+        {lock?.kind === 'blocked' ? <AccessNotice access={access} blocked={lock.reason} /> : <AccessNotice access={access} />}
+        {lock?.kind === 'writeBlocked' && <Notice tone="danger">{t(EDIT_WRITE_NOTICE_KEYS[lock.notice])}</Notice>}
+        {lock?.kind === 'tripNotFound' && <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>}
+        {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
+        <ItineraryReview itinerary={itinerary} view={itinerary.view} places={data.places} tripId={openedTripId} deviceTz={deviceTz} previousTz={lastTz}
+          editable={writable} busy={flow.busy} keyboardBarId={KEYBOARD_BAR_ID} onAdd={addItinerary} />
+        {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+      </ScrollView>
+      <KeyboardDoneBar id={KEYBOARD_BAR_ID} />
+      </>
+    );
+  }
+
   return (
     <>
     <ScrollView
@@ -165,12 +220,13 @@ function ImportForm({ state, tripId, entry, banner, openedLoad, flow }: FormProp
       {lock?.kind === 'writeBlocked' && <Notice tone="danger">{t(EDIT_WRITE_NOTICE_KEYS[lock.notice])}</Notice>}
       {lock?.kind === 'tripNotFound' && <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>}
       {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
-      <FormInput label={t('proplus.import.input.label')} accessibilityLabel={t('proplus.import.input.label')} value={draft.text} onChangeText={(v) => change({ kind: 'type', text: v })} onBlur={() => change({ kind: 'commit', context })}
-        editable={controls.fieldsEditable} placeholder={t('proplus.import.input.placeholder')} multiline autoCapitalize="none" autoCorrect={false} inputAccessoryViewID={KEYBOARD_BAR_ID} />
-      {controls.fieldsEditable && <MapLinkPasteButton onPaste={(text) => change({ kind: 'paste', text, context, at: Date.now() })} />}
-      {importTextIssues(draft).map((k) => <ThemedText key={k} style={pp.error}>{t(k)}</ThemedText>)}
-      {draft.notices.map((k) => <ThemedText key={k} style={pp.muted}>{t(k)}</ThemedText>)}
-      {draft.text.trim() === '' && choices.length > 1 && (
+      <FormInput label={inputLabel} accessibilityLabel={inputLabel} value={held ?? draft.text} onChangeText={(v) => itinerary.input({ kind: 'type', text: v })} onBlur={() => { if (held === null) change({ kind: 'commit', context }); }}
+        editable={inputEditable} placeholder={t('proplus.import.input.placeholder')} multiline autoCapitalize="none" autoCorrect={false} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      {inputEditable && <MapLinkPasteButton onPaste={(text) => itinerary.input({ kind: 'paste', text, at: Date.now() })} />}
+      <ItineraryReadPanel itinerary={itinerary} tripId={openedTripId} />
+      {textIssues.map((k) => <ThemedText key={k} style={pp.error}>{t(k)}</ThemedText>)}
+      {held === null && draft.notices.map((k) => <ThemedText key={k} style={pp.muted}>{t(k)}</ThemedText>)}
+      {held === null && draft.text.trim() === '' && choices.length > 1 && (
         <>
           <ThemedText style={pp.h2}>{t('proplus.mapLink.many')}</ThemedText>
           <View style={pp.chips}>

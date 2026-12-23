@@ -51,8 +51,8 @@ const EXPECTED_RUNS = {
   // 単位3：予定は保存と削除（2）・場所は保存と削除と記録の紐付け（3）
   'src/app/proplus/event-edit.tsx': 2,
   'src/app/proplus/place-edit.tsx': 3,
-  // PP-09-B：貼り付けて追加は保存1つ
-  'src/app/proplus/import.tsx': 1,
+  // PP-09-B：貼り付けて追加の保存1つ。PP-09-A：読み取った下書きの保存1つ（利用者が「追加」を押した時だけ）
+  'src/app/proplus/import.tsx': 2,
 };
 
 const codeOf = (p) => stripComments(readSource(p));

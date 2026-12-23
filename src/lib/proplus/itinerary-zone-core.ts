@@ -48,9 +48,9 @@ function offsetOf(zone: string, date: string): number | null {
 
 /**
  * 根拠の語 `zoneText` が、時刻帯 `zone`（IANA の名前として確かめ済み）の根拠になるか。`date` は時差を照らす日。
- * 知っている地名・略号・時差と食い違えば false。どれでもない語は、地名かもしれないので認める（時刻・種類・「現地」の語だけは除く）
+ * 知っている地名・略号・時差と食い違えば false、合えば true。どれでもない語は、地名かもしれないので 'unsure'（時刻・種類・「現地」の語だけは false）
  */
-export function zoneTextSupports(zoneText: string, zone: string, date: string): boolean {
+export function zoneTextSupports(zoneText: string, zone: string, date: string): boolean | 'unsure' {
   if (zoneText.length > ZONE_TEXT_MAX) return false;
   const s = fold(zoneText).trim();
   const offset = offsetOf(zone, date);
@@ -71,5 +71,5 @@ export function zoneTextSupports(zoneText: string, zone: string, date: string): 
   if (LOCAL_WORD.test(s)) return false;
   const rest = s.replace(GENERIC, ' ').replace(SYMBOLS, '');
   // 1 字だけ・短い英字（略号らしい物）は、地名と認めない
-  return [...rest].length >= 2 && !/^[a-z]{1,3}$/.test(rest) && !/^(?:ist|cst|bst)$/.test(rest);
+  return [...rest].length >= 2 && !/^[a-z]{1,3}$/.test(rest) && !/^(?:ist|cst|bst)$/.test(rest) ? 'unsure' : false;
 }

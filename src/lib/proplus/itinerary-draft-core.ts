@@ -146,8 +146,8 @@ export function parseItineraryResponse(raw: unknown, lineCount: number): Itinera
 export type ItineraryTrip = { startDate: string | null; endDate: string | null };
 
 const DAY_MS = 86_400_000;
-/** 終了日の無い旅行で、`/` の 2 通りの読み方を 1 つに絞る時に、旅行中とみなす日数 */
-const OPEN_TRIP_DAYS = 60;
+/** 旅行の開始より、この日数まで前の年つきの日付は、前の日の出発などかもしれない */
+const BEFORE_TRIP_DAYS = 7;
 /** 旅行の終わりから、この日数より後の年つきの日付は、予定の日付とみなさない（旅券の期限など） */
 const AFTER_TRIP_DAYS = 31;
 
@@ -193,7 +193,7 @@ type DateVerdict = { date: string; check: boolean; missing: boolean; estimated: 
 const NO_DATE: DateVerdict = { date: '', check: false, missing: true, estimated: false, evidenceLine: null };
 const BAD_DATE: DateVerdict = { date: '', check: true, missing: false, estimated: false, evidenceLine: null };
 
-function judgeDate(item: ItineraryItem, text: LineReader, trip: ItineraryTrip, today: string, time: { nextDay: boolean; given: boolean }): DateVerdict {
+function judgeDate(item: ItineraryItem, text: LineReader, trip: ItineraryTrip, today: string, time: { nextDay: boolean; given: boolean; wraps: boolean }): DateVerdict {
   const claimsDay = item.month > 0 && item.day > 0;
   if (!claimsDay && item.dayNumber === 0) return NO_DATE;
 
@@ -275,15 +275,17 @@ function judgeDate(item: ItineraryItem, text: LineReader, trip: ItineraryTrip, t
       if (item.year !== 0) {
         // 旅行の題・月の見出しに書いてある年は使う。ほかの所にだけある年は、使うが確かめてもらう。文に無い年は使わない
         const all = Array.from({ length: text.count }, (_, i) => text.read(i + 1));
-        const titled = all.some((r) => r.monthHeading?.year === item.year || r.dates.some((c) => c.atStart && c.year === item.year));
+        const titled = all.some((r) => (r.monthHeading?.atStart && r.monthHeading.year === item.year)
+          || r.dates.some((c) => c.atStart && c.year === item.year));
         const somewhere = titled || all.some((r) => r.dates.some((c) => c.year === item.year));
         // AI の年が推定と同じなら、題に書いてある時だけ「推定」を外す
         if (somewhere && (titled || item.year !== yearOfMs(ms))) {
           const v = dayMs(item.year, item.month, item.day);
           if (v === null || Math.abs(v - base) > 366 * DAY_MS) return BAD_DATE;
+          // 期間の無い旅行では、作成日や旅券の期限の年かもしれないので、推定と違う年は確かめてもらう
+          check = !titled || (!period && item.year !== yearOfMs(ms));
           ms = v;
           estimated = false;
-          check = !titled;
         }
       }
     }
@@ -304,8 +306,8 @@ function judgeDate(item: ItineraryItem, text: LineReader, trip: ItineraryTrip, t
     // `/`・`.` の 2 つの数は、もう一方の読み方も旅行に入り得る時は確かめてもらう
     const other = hit.cand.readings.find((r) => r.m !== written.m || r.d !== written.d);
     if (hit.cand.readings.length === 2 && other) {
-      const limit = end ?? (start === null ? null : start + OPEN_TRIP_DAYS * DAY_MS);
-      const during = (v: number | null) => v !== null && start !== null && limit !== null && v >= start && v <= limit;
+      // 終了日の無い旅行では、曜日で決まらなければ確かめてもらう
+      const during = (v: number | null) => v !== null && start !== null && end !== null && v >= start && v <= end;
       const y = yearOfMs(writtenMs);
       const otherMs = dayMs(y, other.m, other.d);
       const byTrip = during(writtenMs) && !during(otherMs) && !during(dayMs(y + 1, other.m, other.d));
@@ -341,6 +343,9 @@ function judgeDate(item: ItineraryItem, text: LineReader, trip: ItineraryTrip, t
     if (time.nextDay) check = true;
   }
 
+  // 同じ行の前に遅い時刻がある：日付をまたいだかもしれない
+  if (shift === 0 && time.wraps) check = true;
+
   // 根拠の行の後ろと予定の行に、別の日付・n 日目・読めない日付があれば、確かめた事にしない
   const agreeing = [monthDayOf(ms), monthDayOf(ms - shift * DAY_MS)];
   const later = lineNumbers(range && range.to > evidenceLine ? { from: evidenceLine + 1, to: range.to } : null);
@@ -353,9 +358,10 @@ function judgeDate(item: ItineraryItem, text: LineReader, trip: ItineraryTrip, t
     if (line.nth.some((x) => nthMs(x.n) !== ms)) check = true;
     for (const c of line.dates) {
       if (c.readings.some((r) => agreeing.some((a) => r.d === a.d && (r.m === a.m || r.m === 0)))) continue;
-      // 行の途中の、年つきで、旅行より前か、終わりから 31 日より後の日付（予約日・期限など）は、この予定の日付とみなさない
-      // 旅行より後の日付（帰りの便など）は、見逃さない
-      const away = (v: number | null) => v !== null && (v < start! || v > end! + AFTER_TRIP_DAYS * DAY_MS);
+      // 行の途中の、年つきで、旅行の開始の 7 日より前か、終わりから 31 日より後の日付（予約日・期限など）は、この予定の日付とみなさない
+      // 前の日の出発・帰りの便の日付は、見逃さない
+      const away = (v: number | null) => v !== null
+        && (v < start! - BEFORE_TRIP_DAYS * DAY_MS || v > end! + AFTER_TRIP_DAYS * DAY_MS);
       if (!c.atStart && c.year !== 0 && period && c.readings.every((r) => away(dayMs(c.year, r.m, r.d)))) continue;
       check = true;
     }
@@ -370,12 +376,12 @@ function clockOf(s: string): string | null {
   return m && Number(m[1]) <= 23 && Number(m[2]) <= 59 ? `${m[1].padStart(2, '0')}:${m[2]}` : null;
 }
 
-type TimeVerdict = { allDay: boolean; time: string; endTime: string; timeCheck: boolean; endCheck: boolean; nextDay: boolean };
+type TimeVerdict = { allDay: boolean; time: string; endTime: string; timeCheck: boolean; endCheck: boolean; nextDay: boolean; wraps: boolean };
 
 /** AI の時刻を、予定の行に書いてある時刻と照らす */
 function judgeTime(item: ItineraryItem, reads: readonly LineRead[]): TimeVerdict {
   const written = reads.flatMap((r) => r.times);
-  const out: TimeVerdict = { allDay: false, time: '', endTime: '', timeCheck: false, endCheck: false, nextDay: false };
+  const out: TimeVerdict = { allDay: false, time: '', endTime: '', timeCheck: false, endCheck: false, nextDay: false, wraps: false };
   if (item.start === '') {
     // 文に時刻が書いてあるのに終日
     return { ...out, allDay: true, timeCheck: written.some((t) => t.strong), endCheck: item.end !== '' };
@@ -384,8 +390,9 @@ function judgeTime(item: ItineraryItem, reads: readonly LineRead[]): TimeVerdict
   if (time === null) return { ...out, timeCheck: true };
   out.time = time;
   const same = written.filter((t) => t.value === time);
-  out.timeCheck = same.every((t) => t.rangeEnd);
+  out.timeCheck = same.every((t) => t.rangeEnd || t.doubt);
   out.nextDay = same.length > 0 && same.every((t) => t.nextDay);
+  out.wraps = same.length > 0 && same.every((t) => t.wraps && !t.nextDay);
   if (item.end === '') return out;
 
   const end = clockOf(item.end);
@@ -417,12 +424,13 @@ function ianaZone(zone: string): string | null {
   return resolved.toLowerCase() === zone.toLowerCase() ? resolved : zone;
 }
 
-/** 根拠の語が `zone_line` の行に本当に書いてあり、時刻帯の名前と合う時だけ、その時刻帯。それ以外は null */
-function zoneEvidence(item: ItineraryItem, lines: readonly string[], date: string): string | null {
+/** 根拠の語が `zone_line` の行に本当に書いてあり、時刻帯の名前と食い違わない時だけ。`unsure` は語を照らせなかった */
+function zoneEvidence(item: ItineraryItem, lines: readonly string[], date: string): { tz: string; unsure: boolean } | null {
   if (!inRange(item.zoneLine, lines.length) || item.zoneText === '') return null;
   const zone = ianaZone(item.zone);
-  if (zone === null || !zoneTextSupports(item.zoneText, zone, date)) return null;
-  return fold(lines[item.zoneLine - 1]).includes(fold(item.zoneText).trim()) ? zone : null;
+  const support = zone === null ? false : zoneTextSupports(item.zoneText, zone, date);
+  if (zone === null || support === false || !fold(lines[item.zoneLine - 1]).includes(fold(item.zoneText).trim())) return null;
+  return { tz: zone, unsure: support === 'unsure' };
 }
 
 export type ItineraryZone = { tz: string; source: 'previous' | 'device' };
@@ -441,20 +449,24 @@ export type ItineraryMeta = {
   seq: number;
   /** evidence＝行の根拠／shared＝根拠が無く「この旅程の時刻帯」に付いて行く／edited＝利用者が行で直した */
   zoneSource: 'evidence' | 'shared' | 'edited';
+  /** 根拠の語を時刻帯の名前と照らせなかった（時刻帯の確かめを省かない） */
+  zoneUnsure: boolean;
   /** 根拠の行にあった地図のリンク（1 つでも、2 つ以上でも）。2 つ以上の時は付けずに、画面で選ぶ */
   links: readonly string[];
   /** 開始の時刻が元の文と合わない（`ImportFlag` に無いので、ここに持つ。表示は `itineraryMarks`） */
   timeCheck: boolean;
   /** その日のその時刻帯に無い時刻（日付・時刻・時刻帯が変わるたびに見直す） */
   clockCheck: boolean;
-  /** 最初に貼った文の番号（続きの文を読んでも同じ）と、その文での行番号 */
+  /** 最初に貼った文の番号（続きの文を読んでも同じ）と、その文での予定の行番号（日付の根拠の行は除く） */
   rootTextId: string;
-  originLine: number | null;
+  originLines: readonly number[];
   /** 読み取った時の開始（終日は空）。同じ行の同じ予定を見分ける */
   readStart: string;
+  /** 読み取った時の題（直しても変えない。同じ行の別の予定と組を取り違えない） */
+  readTitle: string;
   /** 利用者が直した */
   edited: boolean;
-  /** 題・日付・時刻を直した（直した後は、元の行が同じでも「同じ予定」にしない） */
+  /** 題・日付・時刻を直した（直した行は、元の行が同じでも後から「同じ予定」にしない。直した行と同じ元の行の、後の行は同じ予定のまま） */
   keyEdited: boolean;
 };
 
@@ -509,7 +521,12 @@ function placeOf(args: { name: string; link: string | null; places: readonly Pla
 }
 
 /** 読み取った文が「続きの文」の時の、最初の文との対応（`keptContinuation` の返り値） */
-export type ItineraryOrigin = { rootTextId: string; lineNumbers: readonly number[] };
+export type ItineraryOrigin = {
+  rootTextId: string;
+  lineNumbers: readonly number[];
+  /** 先頭のこの行数までに、読めない見出しかもしれない行がある。根拠がこの中の予定は日付を確かめてもらう */
+  carriedDoubt?: number;
+};
 
 /**
  * 検査した `items` を下書きにする。題も場所の名前も無い物は捨てて数える。
@@ -552,15 +569,15 @@ export function itineraryDrafts(args: {
 
     const own = range ? lineNumbers(range) : dateCandidates(item, lines.length);
     const time = judgeTime(item, own.map(text.read));
-    const date = judgeDate(item, text, trip, today, { nextDay: time.nextDay, given: time.time !== '' });
+    const date = judgeDate(item, text, trip, today, { nextDay: time.nextDay, given: time.time !== '', wraps: time.wraps });
     if (date.missing) flags.add('dateMissing');
-    if (date.check) flags.add('dateCheck');
+    if (date.check || (date.evidenceLine !== null && date.evidenceLine <= (origin?.carriedDoubt ?? 0))) flags.add('dateCheck');
     if (date.estimated) flags.add('yearEstimated');
     if (time.endCheck) flags.add('endCheck');
 
     const evidence = zoneEvidence(item, lines, date.date || trip.startDate || today);
     if (evidence !== null) flags.add('timeZoneCandidate');
-    const tz = evidence ?? args.zone;
+    const tz = evidence?.tz ?? args.zone;
 
     drafts.push({
       key: `it${seq}-${index}`,
@@ -575,11 +592,15 @@ export function itineraryDrafts(args: {
       itinerary: {
         textId, seq, links,
         zoneSource: evidence !== null ? 'evidence' : 'shared',
+        zoneUnsure: evidence?.unsure ?? false,
         timeCheck: time.timeCheck,
         clockCheck: missingClockTime(date.date, time.time, tz),
         rootTextId: origin?.rootTextId ?? textId,
-        originLine: range ? origin?.lineNumbers[range.from - 1] ?? range.from : null,
+        originLines: lineNumbers(range)
+          .filter((n) => n !== item.dateLine && n !== date.evidenceLine || range!.from === range!.to)
+          .map((n) => origin?.lineNumbers[n - 1] ?? n),
         readStart: time.time,
+        readTitle: title,
         edited: false,
         keyEdited: false,
       },
@@ -595,15 +616,18 @@ export type ItineraryContinuation =
   | { kind: 'none' }
   /** 全部は読めていないが、続きの文を作れない（「全部は読めていません」を出す） */
   | { kind: 'unavailable' }
-  /** `addedLines` は先頭に足した行（`lines` の先頭と同じ物）。`startLine` は元の文の何行目からの続きか */
-  | { kind: 'continue'; lines: string[]; text: string; addedLines: string[]; startLine: number; origin: ItineraryOrigin };
+  /**
+   * `addedLines` は先頭に足した行（`lines` の先頭と同じ物）。`startLine` は元の文の何行目からの続きか。
+   * `skippedLine` は、次の行から始めた時だけ付く、飛ばした予定の行（今の文の行番号。画面はその行の文を見せる）
+   */
+  | { kind: 'continue'; lines: string[]; text: string; addedLines: string[]; startLine: number; skippedLine?: number; origin: ItineraryOrigin };
 
 const HEADING_MAX = 40;
 
 /**
- * 「続きの文」。始まりは、配列で最後に受け取った予定（行番号のある物）の行の次。`lastLine` より後ろへは進めない
- * （中継の `last_line` がまだ予定の無い見出しを指していても落とさない。行の最大で決めると、範囲の広い予定がある時に読み残しが消える）。
- * 先頭に、それより前で一番近い日付の読める見出しの行と、時刻帯の根拠の行を足す。
+ * 「続きの文」。始まりは、配列で最後に受け取った予定（行番号のある物）の行の頭（同じ行の 2 件目を落とさない。重なりは「同じ予定」で外れる）。
+ * 行の頭からでは前へ進めず、その行の時刻の数だけ予定を受け取っている時は、次の行から。`lastLine` より後ろへは進めない。元の文で必ず前へ進めない時は作らない。
+ * 先頭に足すのは、最後に受け取った予定の日付の根拠の行・それより後ろの日付の行・時刻帯の根拠の行。
  */
 export function itineraryContinuation(args: {
   lines: readonly string[];
@@ -620,38 +644,86 @@ export function itineraryContinuation(args: {
 }): ItineraryContinuation {
   const { lines, items, more, lastLine, carried, textId, origin, trip, today } = args;
   if (!more) return { kind: 'none' };
-  if (lastLine === null) return { kind: 'unavailable' };
   const numbered = items.filter((i) => rangeOf(i.from, i.to, lines.length) !== null);
-  const read = numbered.length === 0 ? 0 : Math.min(lastLine, numbered[numbered.length - 1].to);
-  const received = numbered.filter((i) => i.to <= read).sort((a, b) => a.from - b.from);
-  // 新しく読めた行が無ければ、同じ文の繰り返しになる
-  if (read <= carried || read >= lines.length) return { kind: 'unavailable' };
-
+  const final = numbered[numbered.length - 1];
+  if (lastLine === null || final === undefined) return { kind: 'unavailable' };
+  const read = Math.min(lastLine, final.to);
   const text = lineReader(lines);
-  // 一番近い短い見出し。それより後ろの日付で始まる長い行（メモ）も足して、元の文と同じように食い違いが分かるようにする
-  const headings: number[] = [];
-  for (let n = read; n >= 1; n -= 1) {
-    const line = text.read(n);
-    if (!line.dates.some((c) => c.atStart) && !line.nth.some((x) => x.atStart)) continue;
-    headings.push(n);
-    if (lines[n - 1].trim().length <= HEADING_MAX) break;
-  }
-  let zoneLine = 0;
-  for (const item of received) {
-    if (zoneEvidence(item, lines, trip.startDate || today) !== null && item.zoneLine <= read) zoneLine = item.zoneLine;
-  }
-  const added = [...new Set([...headings, zoneLine])].filter((n) => n > 0).sort((a, b) => a - b);
-  const numbers = [...added, ...lineNumbers({ from: read + 1, to: lines.length })];
-  // 足した行を含めて元の文と同じ長さになるなら、もう一度送っても進まない
-  if (numbers.length >= lines.length) return { kind: 'unavailable' };
+  const received = numbered.filter((i) => i.to <= read).sort((a, b) => a.from - b.from);
+  /** `start` 行目からの続き。元の文より短くできず、前へ進めない時は null */
+  const planFrom = (start: number) => {
+    // 足してあった行の次の行より後ろから始められなければ、同じ文の繰り返しになる
+    if (start <= carried + 1 || start > lines.length) return null;
+    const isDated = (n: number) => text.read(n).dates.some((c) => c.atStart) || text.read(n).nth.some((x) => x.atStart);
+    let dated: ItineraryItem | null = null;
+    // 読み終えた行より後ろまで範囲がある予定も数える（その予定の見出しを落とさない）
+    for (const item of [...numbered].sort((a, b) => a.from - b.from)) if (item.from <= start && inRange(item.dateLine, item.to)) dated = item;
+
+    const headings: number[] = [];
+    if (dated) {
+      if (dated.dateLine < start) headings.push(dated.dateLine);
+      // 根拠の予定の始まりより後ろの日付の行と、日付だけの行を足す（元の文と同じように食い違いが分かるようにする。
+      // 範囲の中でも足すのは、AI が次の見出しまで範囲に入れたのかもしれないため）
+      // 読めない日付の行（最終日など）も足す（落とすと、後ろの予定が前の日のまま印なしで通る）
+      for (let n = dated.dateLine + 1; n < start; n += 1) {
+        if (text.read(n).unknown || (isDated(n) && (n >= dated.from || text.read(n).bare))) headings.push(n);
+      }
+    } else {
+      // 一番近い短い見出し。それより後ろの日付で始まる長い行（メモ）も足す
+      for (let n = start - 1; n >= 1; n -= 1) {
+        if (!isDated(n)) continue;
+        headings.push(n);
+        if (lines[n - 1].trim().length <= HEADING_MAX) break;
+      }
+    }
+    // 予定の無い短い行は、読めない見出しかもしれない
+    const doubtful: number[] = [];
+    // 予定の範囲は次の見出しまではみ出すことがあるので、範囲の終わりの行（始まりの行は除く）から調べる
+    for (let n = dated ? Math.max(dated.from + 1, dated.to) : (headings[headings.length - 1] ?? 0) + 1; n < start; n += 1) {
+      const line = text.read(n);
+      const short = lines[n - 1].trim().length <= HEADING_MAX && /\p{L}/u.test(lines[n - 1]);
+      // 予定の始まりの行は候補にしない。ただし日付のある行は、AI が見出しまで範囲に入れたのかもしれないので候補にする
+      const eventStart = line.dates.length === 0 && line.nth.length === 0 && numbered.some((i) => i.from === n);
+      if (short && !headings.includes(n) && line.times.length === 0 && !eventStart) doubtful.push(n);
+    }
+    // 日付で始まるメモを足すと、AI が見出しと取り違えても元の文と照らして分からない
+    const memoHeading = headings.some((n) => n !== dated?.dateLine && !text.read(n).bare && !text.read(n).unknown);
+    let zoneLine = 0;
+    for (const item of received) {
+      if (zoneEvidence(item, lines, trip.startDate || today) !== null && item.zoneLine < start) zoneLine = item.zoneLine;
+    }
+    const added = [...new Set([...headings, ...doubtful, zoneLine])].filter((n) => n > 0 && n < start).sort((a, b) => a - b);
+    const numbers = [...added, ...lineNumbers({ from: start, to: lines.length })];
+    // 足した行を含めて元の文と同じ長さになるなら、もう一度送っても進まない
+    // 足す見出しが最後の予定の根拠でない時（その予定に根拠が無い等）は、間の見出しが落ちたかもしれないので、足した行を根拠に読んだ予定は確かめてもらう
+    return numbers.length >= lines.length ? null : { start, dated, added, numbers, doubt: doubtful.length > 0 || memoHeading || dated !== final };
+  };
+  // 予定の行の頭から。進めない時は次の行から（その行の時刻より受け取った予定が少ないと、別の予定を黙って落とすので作らない）
+  // 飛ばすのは、最後の予定の始まりの行（足した行がそこまである時は、その次の行まで）。調べるのはその行だけ（後ろは送り直す）
+  const skipTo = Math.max(final.from, carried + 1);
+  const times = lineNumbers({ from: final.from, to: skipTo }).reduce((n, i) => n + text.read(i).times.filter((t) => t.strong).length, 0);
+  // 読み終えた行が予定の始まりより前という答えは信じない（間の行を黙って飛ばさない）
+  const allRead = read >= final.from && times <= Math.max(1, numbered.filter((i) => i.from >= final.from && i.from <= skipTo).length);
+  // 次の行は、最後の予定の始まりの行（足した行がそこまである時は、その次）のすぐ後ろ。読んだ行の後ろまで飛ばすと、範囲に入った次の日の見出しが落ちる
+  const same = planFrom(Math.min(final.from, read + 1));
+  const plan = same ?? (allRead ? planFrom(skipTo + 1) : null);
+  if (plan === null) return { kind: 'unavailable' };
+  const { start, dated, added, numbers } = plan;
   const next = numbers.map((n) => lines[n - 1]);
+  // 前の続きの文の疑いは、足した行を根拠に読んだ間は持ち越す
+  const inherited = dated !== null && dated.dateLine <= (origin?.carriedDoubt ?? 0);
   return {
     kind: 'continue',
     lines: next,
     text: next.join('\n'),
     addedLines: added.map((n) => lines[n - 1]),
-    startLine: read + 1,
-    origin: { rootTextId: origin?.rootTextId ?? textId, lineNumbers: numbers.map((n) => origin?.lineNumbers[n - 1] ?? n) },
+    startLine: start,
+    ...(same ? {} : { skippedLine: start - 1 }),
+    origin: {
+      rootTextId: origin?.rootTextId ?? textId,
+      lineNumbers: numbers.map((n) => origin?.lineNumbers[n - 1] ?? n),
+      ...(plan.doubt || inherited ? { carriedDoubt: added.length } : {}),
+    },
   };
 }
 
@@ -701,18 +773,66 @@ function asEvent(draft: ItineraryDraft, tripId: number): TripEvent | null {
 }
 
 /**
+ * 元の文の同じ行を読み直した下書き（後から読んだ側）のキー。AI が行の範囲を毎回同じに返すとは限らないので、行が重なり開始が同じなら候補にする
+ * （終日どうしは重なりだけでは決められないので、始まりの行が同じ時だけ）。同じ行・同じ開始に別の予定があり得るので、1 回の読み取りの中では
+ * 先の予定 1 件につき 1 件だけを組にする（題が同じ物が先、次に片方の題がもう片方を含む物。AI は読み直すと語を足し引きする）。
+ * 組から余った下書きを別の予定とみなすのは、候補の先の予定がどれも題で組になった時だけ（題で決まらなければ、余りも同じ予定にして二重に選ばない）
+ */
+function repeatedKeys(drafts: readonly ItineraryDraft[]): Set<string> {
+  type Source = { title: string; rootTextId: string; readStart: string; head: number | undefined; lines: Set<number> };
+  const known: Source[] = [];
+  const repeated = new Set<string>();
+  const overlaps = (s: Source, d: ItineraryMeta) => s.rootTextId === d.rootTextId && s.readStart === d.readStart
+    && (d.readStart === '' ? d.originLines[0] !== undefined && s.head === d.originLines[0] : d.originLines.some((n) => s.lines.has(n)));
+  for (const seq of [...new Set(drafts.map((d) => d.itinerary.seq))].sort((a, b) => a - b)) {
+    const batch = drafts.filter((d) => d.itinerary.seq === seq);
+    const taken = new Map<Source, ItineraryDraft>();
+    const paired = new Set<ItineraryDraft>();
+    const near = (a: string, b: string) => a === b || (a !== '' && b !== '' && (a.includes(b) || b.includes(a)));
+    for (const fits of [(a: string, b: string) => a === b, near, () => true]) {
+      const fixed = new Set(taken.keys());
+      // 組の数が最も多くなるように、先に取った組は別の相手へ移せる（題で決めた組は動かさない）
+      const take = (d: ItineraryDraft, seen: Set<Source>): boolean => known.some((s) => {
+        if (fixed.has(s) || seen.has(s) || !overlaps(s, d.itinerary) || !fits(s.title, d.itinerary.readTitle)) return false;
+        seen.add(s);
+        const holder = taken.get(s);
+        if (holder && !take(holder, seen)) return false;
+        taken.set(s, d);
+        return true;
+      });
+      for (const d of batch) if (!paired.has(d) && take(d, new Set())) paired.add(d);
+    }
+    for (const [s, d] of taken) {
+      for (const n of d.itinerary.originLines) s.lines.add(n);
+      if (!d.itinerary.keyEdited) repeated.add(d.key);
+    }
+    const added: Source[] = [];
+    for (const d of batch) {
+      if (paired.has(d)) continue;
+      const { readTitle, rootTextId, readStart, originLines } = d.itinerary;
+      // どの下書きがその予定か、題で分からない相手がある
+      // 組の題が完全には同じでなく、相手の題が組の題を含むなら、相手はまとめた予定で、余りがその中の 1 件かもしれない
+      const unsure = [...taken].some(([s, holder]) => overlaps(s, d.itinerary) && (!near(s.title, holder.itinerary.readTitle)
+        || (s.title !== holder.itinerary.readTitle && s.title.includes(holder.itinerary.readTitle))));
+      if (!unsure) added.push({ title: readTitle, rootTextId, readStart, head: originLines[0], lines: new Set(originLines) });
+      else if (!d.itinerary.keyEdited) repeated.add(d.key);
+    }
+    known.push(...added);
+  }
+  return repeated;
+}
+
+/**
  * 「同じ予定」の印を付け直す。比べる相手は、保存済みの予定と、先に読み取った文の下書き（題と時刻。または、最初の文の同じ行と同じ開始）。
  * 新しく同じになった行だけ選びを外す（利用者が選び直した行は、そのまま）。同じでなくなったら印だけ消す
  */
 function markDuplicates(drafts: readonly ItineraryDraft[], ctx: ItineraryContext): ItineraryDraft[] {
   const shaped = drafts.map((d) => ({ seq: d.itinerary.seq, key: d.key, event: asEvent(d, ctx.tripId) }));
+  const repeated = repeatedKeys(drafts);
   return drafts.map((d, i) => {
     const own = shaped[i].event;
     const earlier = shaped.filter((o) => o.key !== d.key && o.seq < d.itinerary.seq).flatMap((o) => (o.event ? [o.event] : []));
-    const sameLine = d.itinerary.originLine !== null && !d.itinerary.keyEdited && drafts.some((o) => o.itinerary.seq < d.itinerary.seq
-      && !o.itinerary.keyEdited && o.itinerary.rootTextId === d.itinerary.rootTextId && o.itinerary.originLine === d.itinerary.originLine
-      && o.itinerary.readStart === d.itinerary.readStart);
-    const same = sameLine || (own !== null && findDuplicate([...ctx.events, ...earlier], own) !== null);
+    const same = repeated.has(d.key) || (own !== null && findDuplicate([...ctx.events, ...earlier], own) !== null);
     const marked = d.flags.includes('duplicate');
     if (same === marked) return d;
     return same
@@ -721,9 +841,9 @@ function markDuplicates(drafts: readonly ItineraryDraft[], ctx: ItineraryContext
   });
 }
 
-/** 時刻つきで、根拠が無いまま「この旅程の時刻帯」に付いている行があるか */
+/** 時刻つきで、根拠が無いか照らせないままの行があるか */
 const hasSharedTimed = (drafts: readonly ItineraryDraft[]): boolean =>
-  drafts.some((d) => d.itinerary.zoneSource === 'shared' && !d.event.allDay);
+  drafts.some((d) => (d.itinerary.zoneSource === 'shared' || (d.itinerary.zoneSource === 'evidence' && d.itinerary.zoneUnsure)) && !d.event.allDay);
 
 /**
  * 1 回の読み取りの結果を足す（前の下書きは残す）。既定の選びは、同じ予定・日付なし・確かめられない印・誤りのある行を外す。

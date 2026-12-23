@@ -1,0 +1,153 @@
+/**
+ * PP-09-A：確認の画面（設計書 pp09 §5-5）。描くだけ。何を出すか・押せるかは `lib/proplus/itinerary-screen-core.ts`。
+ * 保存の部品を持たない：「追加」は `onAdd` を呼ぶだけで、保存は画面が行う（§5-1）。
+ */
+import { useCallback, useState } from 'react';
+import { View } from 'react-native';
+
+import { ItineraryReadPanel } from '@/components/proplus/itinerary-read-panel';
+import { ItineraryRowView } from '@/components/proplus/itinerary-row';
+import { joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
+import { ThemedText } from '@/components/themed-text';
+import { FormInput } from '@/components/ui/FormInput';
+import { GhostButton } from '@/components/ui/GhostButton';
+import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { SecondaryButton } from '@/components/ui/SecondaryButton';
+import type { ItineraryImport } from '@/hooks/use-itinerary-import';
+import { useT, type TypedTranslator } from '@/i18n';
+import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
+import {
+  applyItineraryZone, itineraryAddEnabled, itineraryCanLoadContinuation, itineraryZonePending, loadItineraryContinuation, openItineraryZone, pressItinerarySelect, pressItineraryZoneOk, restartItinerary, toggleItineraryRow,
+  typeItineraryZone, type ItineraryLine, type ItineraryReviewView,
+} from '@/lib/proplus/itinerary-screen-core';
+import type { Place } from '@/lib/proplus/places-core';
+
+function dayLabel(date: string, t: TypedTranslator): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!m) return t('proplus.itinerary.noDate');
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return t('date.yearMonthDayWeekday', { year, month, day, weekday: t(WEEKDAY_SHORT_KEYS[weekday]) });
+}
+
+type Props = {
+  itinerary: ItineraryImport;
+  view: ItineraryReviewView;
+  places: readonly Place[];
+  tripId: number;
+  deviceTz: string;
+  previousTz: string | undefined;
+  /** 書ける状態（Pro+ が失効・読み込みの停止などでは偽。下書きは残して、理由は画面が出す） */
+  editable: boolean;
+  busy: boolean;
+  keyboardBarId: string;
+  onAdd: () => void;
+};
+
+export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, previousTz, editable, busy, keyboardBarId, onAdd }: Props) {
+  const t = useT();
+  const { screen, change, reading } = itinerary;
+  const [showSource, setShowSource] = useState(false);
+  const rowsEditable = editable && !busy;
+  const onToggle = useCallback((key: string) => change((s, c) => toggleItineraryRow(s, key, c)), [change]);
+  const onSelect = useCallback((key: string) => change((s, c) => pressItinerarySelect(s, key, c)), [change]);
+  const { review, add } = view;
+  const zoneSource = review.zoneSource === 'device' ? 'proplus.itinerary.tz.fromDevice' : review.zoneSource === 'previous' ? 'proplus.itinerary.tz.fromPrevious' : 'proplus.itinerary.tz.fromUser';
+
+  const lines = (heading: string, list: readonly ItineraryLine[]) => list.length > 0 && (
+    <>
+      <ThemedText style={pp.h2} accessibilityRole="header">{heading}</ThemedText>
+      {list.map((l) => <ThemedText key={`${l.rootTextId}:${l.line}`} style={pp.muted}>{`${l.line}  ${l.text}`}</ThemedText>)}
+    </>
+  );
+
+  return (
+    <>
+      <ThemedText style={pp.h2} accessibilityRole="header" accessibilityLiveRegion="polite">{t('proplus.itinerary.result', { count: view.count })}</ThemedText>
+      {view.count === 0 && screen.continuation.kind !== 'continue' && (
+        <>
+          <Notice tone="danger">{t('proplus.itinerary.error.rejected')}</Notice>
+          <SecondaryButton title={t('proplus.itinerary.restart')} disabled={!rowsEditable} onPress={() => change(restartItinerary)} />
+        </>
+      )}
+      <GhostButton title={t(showSource ? 'proplus.itinerary.source.hide' : 'proplus.itinerary.source.show')} tone="primary" onPress={() => setShowSource(!showSource)} />
+      {showSource && Object.entries(screen.texts).map(([textId, text]) => (
+        <ThemedText key={textId} style={pp.muted} selectable>{text.lines.map((l, i) => `${text.lineNumbers[i] ?? i + 1}  ${l}`).join('\n')}</ThemedText>
+      ))}
+
+      <ThemedText>{joinSubParts([t('proplus.itinerary.tz.label', { tz: review.zone }), t(zoneSource)], t)}</ThemedText>
+      <GhostButton title={t('proplus.itinerary.tz.change')} tone="primary" disabled={!rowsEditable} onPress={() => change(openItineraryZone)} />
+      {screen.zoneInput !== null && (
+        <>
+          <FormInput label={t('proplus.event.tz.label')} accessibilityLabel={t('proplus.event.tz.label')} value={screen.zoneInput} onChangeText={(v) => change((s) => typeItineraryZone(s, v))}
+            editable={rowsEditable} autoCapitalize="none" autoCorrect={false} placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={keyboardBarId}
+            error={screen.zoneInvalid ? t('proplus.event.error.tzInvalid') : undefined} />
+          <SecondaryButton title={t('proplus.event.tz.device', { tz: deviceTz })} disabled={!rowsEditable} onPress={() => change((s, c) => applyItineraryZone(s, deviceTz, c))} />
+          {previousTz !== undefined && previousTz !== deviceTz && (
+            <SecondaryButton title={t('proplus.event.tz.previous', { tz: previousTz })} disabled={!rowsEditable} onPress={() => change((s, c) => applyItineraryZone(s, previousTz, c))} />
+          )}
+          <SecondaryButton title={t('proplus.itinerary.tz.apply')} disabled={!rowsEditable} onPress={() => change((s, c) => applyItineraryZone(s, s.zoneInput ?? '', c))} />
+        </>
+      )}
+      {add.needsZoneCheck && (
+        <>
+          <Notice>{t('proplus.itinerary.tz.check')}</Notice>
+          <SecondaryButton title={t('proplus.itinerary.tz.confirm')} disabled={!rowsEditable} onPress={() => change(pressItineraryZoneOk)} />
+        </>
+      )}
+
+      {view.groups.map((g) => (
+        <View key={g.date}>
+          <ThemedText style={pp.h2} accessibilityRole="header">{dayLabel(g.date, t)}</ThemedText>
+          {g.rows.map((row) => {
+            const open = screen.editing?.key === row.key;
+            return (
+              <ItineraryRowView key={row.key} row={row} buffer={open ? screen.editing : null} places={open ? places : null} tripId={tripId} deviceTz={deviceTz}
+                previousTz={previousTz} editable={rowsEditable} keyboardBarId={keyboardBarId} onToggle={onToggle} onSelect={onSelect} change={change} />
+            );
+          })}
+        </View>
+      ))}
+
+      {review.dropped > 0 && <Notice>{t('proplus.itinerary.dropped', { count: review.dropped })}</Notice>}
+      {lines(t('proplus.itinerary.skipped'), screen.skipped)}
+      {lines(t('proplus.itinerary.unused'), view.unused)}
+      {screen.continuation.kind === 'unavailable' && <Notice>{t('proplus.itinerary.incomplete')}</Notice>}
+      {screen.continuation.kind === 'unavailable' && lines(t('proplus.itinerary.remainder'), screen.remainder)}
+      {screen.continuation.kind === 'continue' && itineraryCanLoadContinuation(screen) && !reading && (
+        <>
+          <Notice>{t('proplus.itinerary.continueFrom', { line: screen.continuation.origin.lineNumbers[screen.continuation.addedLines.length] ?? screen.continuation.startLine })}</Notice>
+          <SecondaryButton title={t('proplus.itinerary.continueLoad')} disabled={!rowsEditable} onPress={() => change(loadItineraryContinuation)} />
+        </>
+      )}
+      {screen.held !== null && (
+        <FormInput label={t('proplus.itinerary.continueText')} accessibilityLabel={t('proplus.itinerary.continueText')} value={screen.held}
+          onChangeText={(v) => itinerary.input({ kind: 'type', text: v })} editable={rowsEditable && !reading} multiline autoCapitalize="none" autoCorrect={false}
+          inputAccessoryViewID={keyboardBarId} />
+      )}
+      <ItineraryReadPanel itinerary={itinerary} tripId={tripId} />
+
+      <ThemedText style={pp.muted}>{t('proplus.itinerary.aiNote')}</ThemedText>
+      {add.blocks.includes('nothingSelected') && <ThemedText style={pp.muted}>{t('proplus.itinerary.block.nothingSelected')}</ThemedText>}
+      {add.blocks.includes('rowErrors') && <ThemedText style={pp.error}>{t('proplus.itinerary.block.rowErrors', { titles: view.errorTitles.reduce((a, b) => (a === '' ? b : joinSubParts([a, b], t)), '') })}</ThemedText>}
+      {add.blocks.includes('linkConflict') && <ThemedText style={pp.error}>{t('proplus.itinerary.linkConflict')}</ThemedText>}
+      {add.blocks.includes('timeZoneUnconfirmed') && <ThemedText style={pp.error}>{t('proplus.itinerary.tz.check')}</ThemedText>}
+      {screen.hold !== null && (
+        <View accessibilityLiveRegion="polite">
+          {screen.hold.applied && <Notice>{t('proplus.itinerary.held.applied')}</Notice>}
+          {view.groups.flatMap((g) => g.rows).filter((r) => screen.hold?.keys.includes(r.key)).map((r) => (
+            <View key={r.key}>
+              {!r.selected && <ThemedText style={pp.warn}>{t('proplus.itinerary.held.unselected', { title: r.title })}</ThemedText>}
+              {[...(r.marks.includes('duplicate') ? [t('proplus.itinerary.flag.duplicate')] : []), ...r.errors, ...r.warnings].map((w) => (
+                <ThemedText key={w} style={pp.warn}>{joinSubParts([r.title, w], t)}</ThemedText>
+              ))}
+            </View>
+          ))}
+          {screen.hold.left && <Notice>{t('proplus.itinerary.held.left')}</Notice>}
+        </View>
+      )}
+      <PrimaryButton title={t('proplus.import.save', { count: add.selectedCount })} onPress={onAdd} loading={busy}
+        disabled={!itineraryAddEnabled({ writable: editable, busy, reading, canAdd: add.canAdd, pending: screen.editing !== null || itineraryZonePending(screen) })} />
+    </>
+  );
+}
