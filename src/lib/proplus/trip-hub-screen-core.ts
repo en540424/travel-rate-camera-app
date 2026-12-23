@@ -27,6 +27,7 @@ export type HubHref =
   | ScheduleHref
   | { pathname: '/proplus/schedule'; params: { date?: string; tripId: string } }
   | { pathname: '/proplus/reminders'; params: { tripId: string } }
+  | { pathname: '/proplus/assist'; params: { tripId: string } }
   | { pathname: '/proplus/lists'; params: { kind: 'shopping'; scope: 'daily' } }
   | '/proplus/plans';
 
@@ -88,6 +89,8 @@ export type HubScreenInput = {
   /** 予定の題・場所・リマインダーの題を引く（読むだけ） */
   data: ProPlusStateV2;
   introHidden: boolean;
+  /** AI に相談を開けるか（`canConsult`。省くと出さない） */
+  consult?: boolean;
   deviceTz: string;
   t: TypedTranslator;
   /** 予定の時刻の文と「〜まで」の文。表示の書式は画面が渡す（Pro+ の核は書式の核を読まない決まり） */
@@ -338,11 +341,14 @@ function rowsOf(i: HubScreenInput, base: TripBase): HubSection {
     kind: 'rows',
     heading: t('proplus.lists.scope.trip'),
     loading: plus.kind === 'loading' ? t('proplus.ui.loading') : null,
-    rows: ROW_ORDER.flatMap((key) => {
-      const d = destinations.find((x) => x.key === key);
-      const c = d ? content(key) : null;
-      return d && c ? [{ key, ...c, href: d.href }] : [];
-    }),
+    rows: [
+      ...ROW_ORDER.flatMap((key) => {
+        const d = destinations.find((x) => x.key === key);
+        const c = d ? content(key) : null;
+        return d && c ? [{ key, ...c, href: d.href }] : [];
+      }),
+      ...(i.consult === true ? [{ key: 'assist', label: t('proplus.assist.title'), value: null, sub: null, href: { pathname: '/proplus/assist' as const, params: { tripId: String(base.trip.id) } } }] : []),
+    ],
   };
 }
 

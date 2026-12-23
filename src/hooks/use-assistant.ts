@@ -9,6 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { canConsult } from '@/config/assist-gate';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_AI_ASSISTANT } from '@/config/feature-flags';
 import type { ApplyFlow } from '@/hooks/use-apply-flow';
 import { useNow } from '@/hooks/use-now';
@@ -19,7 +20,7 @@ import type { AssistAskResult } from '@/lib/ai/ai-gateway-types';
 import type { AiQuota } from '@/lib/ai/ai-translation-core';
 import type { AskCount } from '@/lib/proplus/ask-count-events-core';
 import { recordAskCount } from '@/lib/proplus/ask-count-storage';
-import { askEntrances, matchPlaces, routeConsult, settleRoute, type AskHub } from '@/lib/proplus/ask-route-core';
+import { matchPlaces, routeConsult, settleRoute, type AskHub } from '@/lib/proplus/ask-route-core';
 import { assistDraftProblems, draftsFromPlaceMatches } from '@/lib/proplus/assist-answer-core';
 import { buildAssistApplyOp, buildAssistUndoOp, savedAssistKeys, type AssistSaveLedger, type AssistUndone } from '@/lib/proplus/assist-apply-core';
 import { buildAssistContext, type AssistContextInput } from '@/lib/proplus/assist-context-core';
@@ -39,8 +40,6 @@ import type { HistorySearchState } from '@/lib/proplus/search-screen-core';
 import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
 
 const FLAGS = { showFlag: SHOW_AI_ASSISTANT, devPreview: DEV_PRO_PLUS_PREVIEW, qa: PRO_PLUS_QA };
-/** 開発と検証用の Build は公開フラグが偽でも入口を出し得る。中継の `services.assistant` はどの Build でも見る */
-const GATE_OPEN = SHOW_AI_ASSISTANT || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
 
 export type AssistantArgs = {
   access: ProPlusAccess;
@@ -72,7 +71,7 @@ export function useAssistant(args: AssistantArgs) {
   const lang = useAppLanguage();
   const now = useNow();
   const deleted = useDeletedTripsStore((s) => s.ids);
-  const open = GATE_OPEN && askEntrances(access, args.loadStatus, args.deleteIncomplete).consult && !(tripId !== null && deleted.has(tripId));
+  const open = canConsult(access, args.loadStatus, args.deleteIncomplete) && !(tripId !== null && deleted.has(tripId));
   const online = args.online ?? true;
   const writable = open && editable;
 

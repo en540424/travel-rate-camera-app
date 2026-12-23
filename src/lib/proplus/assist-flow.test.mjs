@@ -25,6 +25,7 @@ const tick = async () => { for (let i = 0; i < 8; i += 1) await new Promise((r) 
 const HOOK = readSource(new URL('../../hooks/use-assistant.ts', import.meta.url));
 const SEARCH_HOOK = readSource(new URL('../../hooks/use-ask-search-count.ts', import.meta.url));
 const STORAGE = readSource(new URL('./ask-count-storage.ts', import.meta.url));
+const GATE = readSource(new URL('../../config/assist-gate.ts', import.meta.url));
 const PROBE = `import { useProbe } from 'probe';
 export default function Screen() { return useProbe(); }
 `;
@@ -122,6 +123,7 @@ function world(o = {}) {
     hook = loadExports(HOOK, {
       ...map,
       '@/config/feature-flags': flags,
+      '@/config/assist-gate': loadExports(GATE, { './feature-flags': flags, '@/lib/proplus/ask-route-core': real.Route }),
       '@/hooks/use-now': { useNow: () => NOW },
       '@/lib/ai/ai-assistant-consent': {
         hasAiAssistantConsent: async () => { counts.consentRead += 1; return env.consented; },
