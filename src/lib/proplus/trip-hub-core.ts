@@ -508,10 +508,12 @@ function todayTimedOf(events: readonly TripEvent[], starting: readonly TripEvent
     .flatMap((e) => { const ms = e.allDay ? undefined : startOf(e); return ms === undefined ? [] : [{ e, ms }]; })
     .sort((a, b) => a.ms - b.ms || a.e.id.localeCompare(b.e.id));
   const shown = new Set(continuing.map((e) => e.id));
+  // 時刻帯の差は 1 日までなので、終わりの日が 2 日より前なら計算しなくても過ぎている（終わりの計算は重い）
+  const recent = new Date(now.getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
   return {
     continuingNow: continuing.filter((e) => !endedBy(e)).map((e) => e.id),
     todayNow: byStart(events)
-      .filter(({ e, ms }) => !shown.has(e.id) && ms <= now.getTime() && hasUsableEnd(e) && (eventRange(e)?.end.getTime() ?? 0) > now.getTime())
+      .filter(({ e, ms }) => !shown.has(e.id) && ms <= now.getTime() && e.endsLocal !== null && dayOf(e.endsLocal) >= recent && hasUsableEnd(e) && (eventRange(e)?.end.getTime() ?? 0) > now.getTime())
       .map(({ e }) => e.id),
     todayUpcoming: byStart(starting).filter(({ ms }) => ms > now.getTime()).map(({ e }) => e.id),
   };

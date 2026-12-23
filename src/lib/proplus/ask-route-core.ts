@@ -742,7 +742,7 @@ type Mention = { from: number; to: number; codes: readonly CurrencyCode[] };
 const KATAKANA_ONLY = /^[ァ-ヿ]+$/;
 const RATE_AFTER = /^レート/;
 /** 末尾が「ドル」の普通の語。辞書に無い国のドル（ジャマイカドルなど）は通貨のまま数えるので、前がカタカナかでは決めない */
-const NOT_DOLLAR = /(?:キャン|アイ|ハン|バン|ニー|ハー|プー|ヌー|サ|ミ|パ|リ)ドル$/;
+const NOT_DOLLAR = /(?:キャン|アイ|ハン|バン|スピン|ニー|ハー|プー|ヌー|シー|ガー|レー|サ|ミ|パ|リ)ドル$/;
 /** ベトナム語の画面で印の無い文では数えない（yen tâm の yen・đó là の do la と分けられない） */
 const UNMARKED_VI = /^(?:yen|do la)$/;
 

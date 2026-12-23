@@ -1305,6 +1305,8 @@ const MUTANTS = [
   { id: "HUBS-53 終日の主役に時刻帯の注記を出す", file: "src/lib/proplus/trip-hub-screen-core.ts", find: "e.allDay ? null : eventZoneNote(e, i.deviceTz, t)", replace: "eventZoneNote(e, i.deviceTz, t)", tests: ["src/lib/proplus/trip-hub-screen-core.test.mjs"] },
   { id: "HUBS-54 ちょうど今始まる予定を「いま」に入れない", file: "src/lib/proplus/trip-hub-core.ts", find: "!shown.has(e.id) && ms <= now.getTime()", replace: "!shown.has(e.id) && ms < now.getTime()", tests: ["src/lib/proplus/trip-hub-screen-core.test.mjs"] },
   { id: "HUBS-55 ちょうど今始まる予定を「これから」に入れる", file: "src/lib/proplus/trip-hub-core.ts", find: "filter(({ ms }) => ms > now.getTime()).map", replace: "filter(({ ms }) => ms >= now.getTime()).map", tests: ["src/lib/proplus/trip-hub-screen-core.test.mjs"] },
+  { id: "HUBS-56 買い物の行の「日常」を描かない", file: "src/app/proplus/trip-hub.tsx", find: "{row.sub !== null && <ThemedText style={[pp.muted, styles.rowSub]}>{row.sub}</ThemedText>}", replace: "{null}", tests: ["src/lib/proplus/trip-hub-screen-run.test.mjs"] },
+  { id: "HUBS-57 終わりの日が今日より前の「いま」の予定を落とす", file: "src/lib/proplus/trip-hub-core.ts", find: "now.getTime() - 2 * 86_400_000", replace: "now.getTime() + 86_400_000", tests: ["src/lib/proplus/trip-hub-screen-core.test.mjs"] },
 ];
 
 const args = process.argv.slice(2);
