@@ -1840,6 +1840,6 @@ export const de: Record<MessageKey, DictValue> = {
   'hardDelete.all.failed.unreadable': 'Löschen ist gerade nicht möglich. Öffne die App erneut und versuche es noch einmal. Falls das weiterhin passiert, führe zuerst in den Einstellungen „Pro+-Daten löschen“ aus.',
   'hardDelete.all.failed.notStartedAfter': 'Ein neuer Löschvorgang konnte nicht gestartet werden. Durch den früher begonnenen Löschvorgang wurden möglicherweise schon Daten gelöscht. Der Rest wird eventuell beim nächsten Öffnen der App gelöscht.',
   'hardDelete.all.failed.reopen': 'Der vorherige Löschvorgang wird noch vorbereitet, daher wurde kein neuer gestartet. Ein zuvor bestätigtes Löschen steht noch aus und beginnt möglicherweise beim nächsten Öffnen der App. Beende die App und öffne sie erneut.',
-  'hardDelete.all.failed.busy': 'Versuche es erneut, sobald der andere Vorgang abgeschlossen ist. Falls das weiterhin passiert, öffne die App erneut.',
+  'hardDelete.all.failed.busy': 'Versuche es erneut, sobald der andere Vorgang abgeschlossen ist. Falls das weiterhin passiert, beende die App und öffne sie erneut.',
   'hardDelete.all.writeSlow': 'Das dauert etwas länger. Falls es nicht fertig wird, beende die App, öffne sie erneut und lösche noch einmal, falls deine Daten noch da sind.',
 };

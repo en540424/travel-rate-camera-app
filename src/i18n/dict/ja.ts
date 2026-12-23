@@ -1843,7 +1843,7 @@ export const ja = {
   'hardDelete.all.failed.unreadable': '今は削除できません。アプリを開き直してからお試しください。続く場合は、先に設定の「Pro+のデータを削除」を行ってください。',
   'hardDelete.all.failed.notStartedAfter': '新しく削除を始められませんでした。前に始めた削除で、一部のデータは、すでに消えている場合があります。次に開いた時に、続きを削除することがあります。',
   'hardDelete.all.failed.reopen': '前の削除の準備が終わっていないため、新しくは始めていません。前に確認した削除が残っていて、次に開いた時に始まることがあります。アプリを閉じて、開き直してください。',
-  'hardDelete.all.failed.busy': 'ほかの処理が終わってからお試しください。続く場合は、アプリを開き直してください。',
+  'hardDelete.all.failed.busy': 'ほかの処理が終わってからお試しください。続く場合は、アプリを閉じて、開き直してください。',
   'hardDelete.all.writeSlow': '時間がかかっています。終わらない場合は、アプリを閉じて開き直し、データが残っていれば、もう一度削除してください。',
 } as const satisfies Dictionary;
 
