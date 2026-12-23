@@ -34,6 +34,7 @@ function setup({ results = [], focused = true, exported = 'shared' } = {}) {
     leave: () => {
       log.blockedAtLeave = screen.blocksLeaving();
       log.left += 1;
+      if (env.moved === 'throw') throw new Error('boom');
       return env.moved !== false;
     },
     stayed: () => (log.stayed += 1),
@@ -309,14 +310,25 @@ test('ボタンを押さずに閉じられた（Android の onDismiss）：idle 
   deepEqual(s.log.removed, [7]);
 });
 
-test('移れなかった（leave が false）：finished に留めず idle（覆いを外す）。結果の文は出す', async () => {
-  const s = setup();
-  s.env.moved = false;
-  confirm(s);
-  s.env.pending[0].resolve({ kind: 'done', ...counts });
-  await tick();
-  equal(s.screen.getState().phase, 'idle');
-  equal(s.last().title.key, 'hardDelete.trip.done');
+test('移れなかった（leave が false・投げる）：idle（覆いを外す）で読み直し、結果の文は出す', async () => {
+  for (const moved of [false, 'throw']) {
+    for (const [result, title] of [
+      [{ kind: 'done', ...counts }, 'hardDelete.trip.done'],
+      [{ kind: 'unsettled' }, 'hardDelete.trip.name'],
+      [{ kind: 'trip_missing' }, 'tripEdit.notFound'],
+    ]) {
+      const s = setup();
+      s.env.moved = moved;
+      confirm(s);
+      s.env.pending[0].resolve(result);
+      await tick();
+      const label = `${moved} ${result.kind}`;
+      equal(s.screen.getState().phase, 'idle', label);
+      equal(s.screen.blocksLeaving(), false, label);
+      equal(s.log.stayed, 1, label);
+      equal(s.last().title.key, title, label);
+    }
+  }
 });
 
 test('起動の続き：消えたと分かった旅行だけを返す', () => {

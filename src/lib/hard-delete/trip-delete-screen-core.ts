@@ -226,12 +226,20 @@ export function createTripDeleteScreen() {
     }
     const outcome = tripDeleteOutcome(target, result);
     if (outcome.gone.length > 0) ports.markGone(outcome.gone);
-    // 移る前に段を進める（自分の移動は止めない）
+    // 移る前に段を進める（自分の移動は止めない）。移れなかった（止められた・投げた）時は覆いを外して、この画面を読み直す
+    //（消えた旅行なら「見つかりません」、結果が分からない・旅行が無い時は今の中身）
     set({ phase: outcome.leave ? 'finished' : 'idle', slow: null });
     if (alive) {
-      if (!outcome.leave) ports.stayed();
-      // 移れなかった時は覆いを外す（残った編集画面は「見つかりません」になる）
-      else if (!ports.leave()) set({ phase: 'idle' });
+      let moved = false;
+      if (outcome.leave) {
+        try {
+          moved = ports.leave();
+        } catch {
+          moved = false;
+        }
+        if (!moved) set({ phase: 'idle' });
+      }
+      if (!moved) ports.stayed();
     }
     if (outcome.alert) ports.alert(outcome.alert.title, outcome.alert.body, [OK]);
   }

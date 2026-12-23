@@ -107,6 +107,9 @@ async function run({ below = ['trip-list'], above = [], first = false, guard = f
     await push('proplus', { screen: above[0] });
     for (const name of above.slice(1)) await push(name);
   }
+  /** 消す前から在る、残すはずの画面の key（作り直すと変わる） */
+  const kept = () => Object.fromEntries(ref.getRootState().routes.filter((r) => r.name === '(tabs)' || r.name === 'trip-list').map((r) => [r.name, r.key]));
+  const before = kept();
   await view.act(async () => {
     settle({ kind: 'done', droppedPhotos: 0, left: [] });
     await tick();
@@ -116,7 +119,8 @@ async function run({ below = ['trip-list'], above = [], first = false, guard = f
     routes: show(),
     edit: view.text().split('|').filter((x) => x.startsWith('EDIT') || x === '(覆い)').join(' '),
     alert: alerts.at(-1).title,
-    first: ref.getRootState().routes[0].key,
+    before,
+    after: kept(),
   };
   await view.unmount();
   return out;
@@ -133,6 +137,7 @@ test('どこから来ても、終わった後は「タブ → 旅行一覧」だ
   ]) {
     const out = await run(options);
     equal(out.routes, '(tabs) > trip-list', label);
+    for (const [name, key] of Object.entries(out.before)) equal(out.after[name], key, `${label}：${name} を作り直さない`);
     equal(out.edit, '', label);
     equal(out.alert, 'hardDelete.trip.done', label);
   }

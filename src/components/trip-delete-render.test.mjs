@@ -202,6 +202,11 @@ test('Pro+ の 1 行：この旅行の生きた行が在る時。読めていな
     [{ proPlus: { loadStatus: { status: 'loading' }, data: data([]) } }, false],
     [{ proPlus: { loadStatus: { status: 'loading' }, data: data([]) }, visible: true }, true],
     [{ visible: true }, false],
+    // 6 種類の行のどれか 1 つでも在れば出す
+    ...['places', 'events', 'notes', 'listItems', 'reminders', 'attachments'].map((name) => [
+      { proPlus: { loadStatus: { status: 'ok' }, data: { ...data([]), [name]: [{ tripId: 7, deletedAt: null }] } } },
+      true,
+    ]),
   ]) {
     const s = await mount(options);
     await s.open();

@@ -180,7 +180,9 @@ describe('コミットの前に断る（I-2）', () => {
 
   // 前の旅行（2）の残りの種類ごと：写真・Pro+ のファイルが残った時だけ `filesLeft`
   for (const [title, fault, expected] of [
-    ['Pro+ が残る', { sticky: /^io\.(write|move|rename|copy)/ }, { kind: 'previous_pending', filesLeft: true }],
+    ['Pro+ の控えを消せない', { sticky: /^io\.remove/ }, { kind: 'previous_pending', filesLeft: true }],
+    ['Pro+ の本体を書けない（purge が止まる。ファイルは試していない）', { sticky: /^io\.(write|move|rename|copy)/ }, { kind: 'previous_pending', filesLeft: undefined }],
+    ['Pro+ が残る記録を読めない（history_unreadable）', { sticky: /^db:SELECT h\.id AS id/ }, { kind: 'previous_pending', filesLeft: undefined }],
     ['使用中の付け替えだけが残る', { active: true }, { kind: 'previous_pending', filesLeft: undefined }],
     ['記録（DB）が残る', { sticky: /^db:DELETE FROM conversion_history/ }, { kind: 'previous_pending', filesLeft: undefined }],
     ['写真と付け替えが残る', { sticky: /^fs\.delete:.*\/z\.jpg$/, active: true }, { kind: 'previous_pending', filesLeft: true }],
@@ -202,6 +204,29 @@ describe('コミットの前に断る（I-2）', () => {
       deepEqual([result.kind, result.settled?.tripId, result.settled?.filesLeft], [expected.kind, 2, expected.filesLeft], J(result));
     });
   }
+  test('前の旅行の残り：旅行の在否が途中から分からない（何も試していない）→ 「入れ直し」の条件を付けない', async () => {
+    let reads = 0;
+    const kv = new Map([[PKEY, marker({ photos: ['z.jpg'] })]]);
+    const flow = F.createTripDelete({
+      kv: { get: async (k) => kv.get(k) ?? null, set: async (k, v) => void kv.set(k, v), remove: async (k) => void kv.delete(k) },
+      now: () => new Date(),
+      schedule: (f) => (f(), () => {}),
+      db: {
+        presence: async (x) => (x !== 2 ? { kind: 'present', isActive: false } : reads++ === 0 ? { kind: 'absent' } : { kind: 'unknown' }),
+        sweep: async () => ({ kind: 'done' }),
+        surviving: async () => ({ kind: 'ok', records: [] }),
+        imageUris: async () => [],
+        liveTrips: async () => [],
+      },
+      activeStore: { activeTripId: () => null, setActiveTrip: () => {}, setSelectedCurrency: () => {} },
+      proPlus: { load: async () => {}, view: () => ({ status: 'ok', loadStatus: { status: 'empty' }, blockedReason: null, deleteIncomplete: false, saveUnknown: false }), scan: async () => 'clear', purge: async () => ({ status: 'done' }) },
+      files: { docsDir: DOC, removePhoto: async () => {}, clearImageCache: async () => {}, removeCsvTempFiles: async () => {} },
+      localLanguage: { remove: async () => true },
+    }, F.createTripDeleteQueue());
+    const result = await flow.deleteTrip(1);
+    deepEqual([result.kind, result.settled?.tripId, result.settled?.filesLeft], ['previous_pending', 2, undefined], J(result));
+  });
+
   test('前の旅行の残り：思わぬ失敗（unexpected）は `settled` を付けず、始めない', async () => {
     const dev = await device();
     dev.raw.prepare('DELETE FROM trips WHERE id = 2').run();

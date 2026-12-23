@@ -647,7 +647,7 @@ DELETE FROM exchange_rates;
 | `not_ready` | PX-07 の 0：Pro+ の読み込み中・読めない・保存の結果が不明・正しい PX-08 の印が在る・その印が読めない | `hardDelete.trip.failed.notReady` | 変わらない |
 | `newer_version` | 両方の 0。PX-08 の印が新しい版の時の、PX-08 の 0 も | `hardDelete.failed.newerVersion` | 変わらない |
 | `proplus_invalid` | PX-07 の 0：Pro+ のデータが壊れている | `hardDelete.trip.failed.invalid` | 変わらない |
-| `previous_pending` | PX-07 の 0：前の削除が終わらない | `hardDelete.trip.failed.previous`。もう一度流しても前の旅行のファイル（写真・Pro+）が残ったと確かめた時（`settled.filesLeft`）だけ `hardDelete.trip.failed.persist` を足す。使用中の付け替え・記録だけの残り、分からない時は足さない | X は変わらない |
+| `previous_pending` | PX-07 の 0：前の削除が終わらない | `hardDelete.trip.failed.previous`。もう一度流して、前の旅行のファイルを消そうとして残った時（写真の削除が失敗した・Pro+ の purge が控えを消せずに残した。`settled.filesLeft`）だけ `hardDelete.trip.failed.persist` を足す。使用中の付け替え・記録だけの残り、分からない時は足さない | X は変わらない |
 | `not_started` | PX-07 の 0（取引が終わらない）・1・2、PX-08 の 1 | `hardDelete.failed.notStarted` | 変わらない |
 | `not_started_after` | PX-08 の 1：前の印が `started` か読めない | `hardDelete.all.failed.notStartedAfter` | 前の削除で一部が消えた場合がある |
 | `unsettled` | PX-07 の 2：成否が分からない | `hardDelete.trip.failed.unsettled` | 次の起動で決まる |
