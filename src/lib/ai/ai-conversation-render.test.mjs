@@ -8,7 +8,7 @@ import { createRequire, register } from 'node:module';
 import { afterEach, test } from 'node:test';
 
 register('../proplus/ts-resolve-hook.mjs', import.meta.url);
-register('./ai-conversation-render-test-hook.mjs', import.meta.url);
+register('./ai-conversation-render-kit.test.mjs', import.meta.url);
 globalThis.__DEV__ = false;
 
 // react-dom が要る最小の DOM（描く中身は持たない）

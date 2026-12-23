@@ -1,4 +1,4 @@
-// テスト専用：画面（ai-translate.tsx）・会話の節・hook を React Compiler を通して読み、端末の部品を偽の物に差し替える。偽の部品の状態は `globalThis.__hook`
+// 試験の部品（試験は持たない。為替の静的な検査が製品のコードと見ないよう、名前を `.test.mjs` にしている）：画面（ai-translate.tsx）・会話の節・hook を React Compiler を通して読み、端末の部品を偽の物に差し替える。偽の部品の状態は `globalThis.__hook`
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
