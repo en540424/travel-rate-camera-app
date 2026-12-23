@@ -503,3 +503,42 @@ test('同意の文：保存され得る・学習に使わないのは「送っ�
   }
   assert.match(DICTIONARIES.es['proplus.itinerary.tz.check'], /del destino/);
 });
+
+test('追加：時刻帯の反映で選びが外れた行も、止めた理由の行に入る（直した行が無くても）', () => {
+  const ctx = ctxOf();
+  const got = zoneOk(reviewed());
+  // 2 行目を、パリでは存在しない時刻にする（夏時間の始まり）。時刻帯を変えると選びが外れる
+  const drafts = got.review.drafts.map((d, i) => (i === 1 ? { ...d, event: { ...d.event, date: '2027-03-28', time: '02:30' } } : d));
+  const typed = S.typeItineraryZone(S.openItineraryZone({ ...got, review: { ...got.review, drafts } }, ctx), 'Europe/Paris');
+  const out = S.pressItineraryAdd(typed, ctx).screen;
+  assert.equal(out.review.drafts[1].selected, false);
+  assert.deepEqual(out.hold.keys, [drafts[1].key]);
+});
+
+test('短くて日時の無い文の判定：日付だけがある短い文は、店名として渡さない', () => {
+  const out = S.routeItineraryInput(S.ITINERARY_SCREEN_EMPTY, { kind: 'paste', text: '12月10日 浅草', at: 0 }, true, true);
+  assert.equal(out.screen.held, '12月10日 浅草');
+});
+
+test('リンク 2 つの文を持っている時：読み取れる時は同じリンクを無視し、読み取れない時は渡す', () => {
+  const two = `店A\n${G}\nhttps://maps.app.goo.gl/XyZ789`;
+  const s = S.routeItineraryInput(S.ITINERARY_SCREEN_EMPTY, { kind: 'paste', text: two, at: 0 }, true, false).screen;
+  assert.equal(s.held, two);
+  assert.equal(S.routeItineraryInput(s, { kind: 'paste', text: G, at: 1 }, true, false).forward, null);
+  const off = S.routeItineraryInput(s, { kind: 'paste', text: G, at: 1 }, false, false);
+  assert.deepEqual([off.screen.held, off.forward], [null, { kind: 'paste', text: G, at: 1 }]);
+});
+
+test('店名が先・リンクが後：店名とリンクをいっしょに「貼り付けて追加」へ渡す', () => {
+  const name = S.routeItineraryInput(S.ITINERARY_SCREEN_EMPTY, { kind: 'paste', text: '寿司A', at: 0 }, true, false).screen;
+  const out = S.routeItineraryInput(name, { kind: 'paste', text: G, at: 1 }, true, false);
+  assert.deepEqual([out.screen.held, out.forward], [null, { kind: 'paste', text: `寿司A\n${G}`, at: 1 }]);
+  // 打った文・リンクの無い文・日時のある持ち主の文は、そのまま
+  assert.equal(S.routeItineraryInput(name, { kind: 'type', text: G }, true, false).forward.text, G);
+  assert.equal(S.routeItineraryInput(held(), { kind: 'paste', text: G, at: 1 }, true, false).forward.text, G);
+});
+
+test('文の回数の直書きは、使う枠の定数と合う（13 言語）', async () => {
+  const { ITINERARY_TEXT_UNITS } = await import('../ai/ai-translation-core.ts');
+  for (const lang of APP_LANGUAGES) assert.ok(DICTIONARIES[lang]['proplus.itinerary.leaveReading'].includes(String(ITINERARY_TEXT_UNITS)), lang);
+});

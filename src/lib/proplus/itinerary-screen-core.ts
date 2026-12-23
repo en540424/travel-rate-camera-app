@@ -133,7 +133,7 @@ export function routeItineraryInput(screen: ItineraryScreen, input: ItineraryInp
     // 「貼り付けて追加」の欄には残さない（同じ欄に 2 つの持ち主を作らない）
     return { screen: { ...screen, held: text, message: null }, forward: { kind: 'type', text: '' } };
   }
-  if (kind === 'paste' && screen.held !== null) {
+  if (active && kind === 'paste' && screen.held !== null) {
     const links = findMapLinks(text);
     const mine = new Set(findMapLinks(screen.held).map((l) => l.url));
     if (links.length > 0 && links.every((l) => mine.has(l.url))) return { screen, forward: null };
@@ -141,7 +141,10 @@ export function routeItineraryInput(screen: ItineraryScreen, input: ItineraryInp
   // 確認の画面では、入力欄は続きの文だけ（「貼り付けて追加」へは渡さない）
   if (screen.review !== null) return { screen: { ...screen, held: text, message: null }, forward: null };
   if (screen.held === null && screen.message === null) return { screen, forward: input };
-  return { screen: { ...screen, held: null, message: null, consentOpen: false }, forward: input };
+  // 店名が先・リンクが後：持っていた店名を捨てずに、いっしょに「貼り付けて追加」へ渡す（名前の候補になる）
+  const name = kind === 'paste' && screen.held !== null && isShortUndated(screen.held) && findMapLinks(screen.held).length === 0 && findMapLinks(text).length > 0
+    ? screen.held : null;
+  return { screen: { ...screen, held: null, message: null, consentOpen: false }, forward: name === null ? input : { ...input, text: `${name}\n${text}` } };
 }
 
 /** 持っている文を「貼り付けて追加」へ返す（「リンクだけ登録する」） */

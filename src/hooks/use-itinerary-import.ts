@@ -24,6 +24,7 @@ import {
   beginItineraryRead, buildItineraryRequest, finishItineraryRead, ITINERARY_READ_IDLE, itineraryEntrance, itineraryPreflight, judgeItineraryFailure,
   readItineraryResult, reusesItineraryKey,
 } from '@/lib/proplus/itinerary-read-core';
+import { createTapGate } from '@/lib/proplus/screen-flow-core';
 import {
   closeItineraryConsent, ITINERARY_SCREEN_EMPTY, itineraryHasTakenLink, itineraryReadView, itineraryReviewView, itinerarySourceText, pressItineraryAdd, receiveItineraryAnswer,
   releaseItineraryText, routeItineraryInput, startItineraryRead, stopItineraryRead,
@@ -180,6 +181,9 @@ export function useItineraryImport(args: {
     if (wantsQuota && quotaRef.current.failure === null) void refreshQuota();
   });
 
+  // 「追加」の素早い二度押しで、止めた理由を読まないまま保存しない
+  const addGate = useRef(createTapGate(Date.now));
+
   async function read() {
     if (busyRef.current || saving || !open || !tripReady) return;
     busyRef.current = true;
@@ -289,6 +293,8 @@ export function useItineraryImport(args: {
     pressAdd: () => {
       // 読み取りの途中は保存しない（画面を離れると、答えと回数を失う）
       if (busyRef.current) return null;
+      // 直前の「追加」の直後は受けない（画面は変えないので、止めた理由は出たまま）
+      if (!addGate.current.tap()) return null;
       const pressed = pressItineraryAdd(screenRef.current, ctxRef.current);
       update(() => pressed.screen);
       return pressed.drafts;
