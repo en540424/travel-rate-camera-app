@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-const {main,smart,tab,track,same}=await import(new URL('../lib.mjs', import.meta.url).href);
+const {main,same}=await import(new URL('../lib.mjs', import.meta.url).href);
 const extra=(await import('./extra.mjs')).default;const has=(l,v)=>l.some(x=>same(x,v));
 const CONF={0:'OoDQ',1:'lI|i!',2:'Zz',3:'BE',4:'A',5:'Ss',6:'Gb',7:'T/',8:'B',9:'gq'};
 const SEP=[' ','·',':',';','-',"'",'_','•','。','、','..','. ',' .','/','"','*','~','…','’','،','‚','∙'];
@@ -20,7 +20,7 @@ function* ops(t){
 const T={},bad=[];
 for(const c of ['aud','cad','nzd','sgd','hkd','mxn','idr','vnd']){const C=c.toUpperCase();
  const rows=[...(await import('./'+c+'.mjs')).default,...extra[c]].filter(r=>'pc'.includes(r[0]));
- for(const [k,t,all] of rows){const base=main(t,C).filter(r=>!r.uncertain).map(r=>+r.value);const seen=new Set([t]);
+ for(const [k,t,all] of rows){const seen=new Set([t]);
   for(const [op,x] of ops(t)){if(seen.has(op+x))continue;seen.add(op+x);const g=((T[op]??={})[C]??={n:0,bad:0});g.n++;
    const mc=main(x,C).filter(r=>!r.uncertain).map(r=>+r.value).filter(v=>!has(all,v));
    if(mc.length){g.bad++;bad.push([op,C,k,t,x,mc]);}}}}

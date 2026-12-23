@@ -11,8 +11,15 @@ export const L = await import(ROOT + 'lib/live-text-core.ts');
 export const main = (text, c) => X.extractPriceReadings(L.blankForeignCurrencyLines(text, c), c);
 export const box = (y = 0.4, x = 0.3, width = 0.3, height = 0.05) => ({ x, y, width, height });
 export const track = (text, i = 0, b = box(0.1 + i * 0.1)) => ({ id: 'l' + i, text, box: b, confidence: 1, hits: 5, firstSeenAt: 0, lastSeenAt: 0 });
-export const conf = (c) => (v) => X.extractConfidentPriceCandidates(v, c);
+export const conf = (c, options) => (v) => X.extractConfidentPriceCandidates(v, c, options);
+// 画面と同じ渡し方。前の版には単位の見出しのファイルが無い
+const U = await import(ROOT + 'utils/price-unit-note.ts').catch((error) => {
+  if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+  return null;
+});
+const note = (texts, c) => U?.screenHasUnitNote(texts, c) ?? false;
 export const smart = (lines, c, opt = {}) =>
-  L.buildSmartCameraEntries(L.excludeForeignCurrencyLines(lines, c), conf(c), { ...L.DEFAULT_SMART_CAMERA_OPTIONS, maxEntries: 10, currency: c, ...opt });
-export const tab = (text, c) => L.extractTranslationPrices(text, c, conf(c));
+  L.buildSmartCameraEntries(L.excludeForeignCurrencyLines(lines, c), conf(c, { unitNote: note(lines.map((l) => l.text), c), firstOnly: true }),
+    { ...L.DEFAULT_SMART_CAMERA_OPTIONS, maxEntries: 10, currency: c, ...opt });
+export const tab = (text, c) => L.extractTranslationPrices(text, c, conf(c, { unitNote: note([text], c) }));
 export const same = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;

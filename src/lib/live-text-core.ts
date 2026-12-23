@@ -1760,7 +1760,8 @@ export function extractTranslationPrices(text: string, tripCurrency: string, ext
     const amount = Number(candidate);
     if (!Number.isFinite(amount) || amount <= 0) continue;
     if (inWholeLine !== null && !inWholeLine.some((value) => sameAmount(value, amount))) continue;
-    if (!tokenValues.some((value) => sameAmount(value, amount))) continue;
+    // 追加通貨は倍の語（`Rp 12K`）があるので、行の全文の確かな額との一致で見る
+    if (inWholeLine === null && !tokenValues.some((value) => sameAmount(value, amount))) continue;
     if (amounts.some((existing) => sameAmount(existing, amount))) continue;
     amounts.push(amount);
   }

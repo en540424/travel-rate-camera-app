@@ -2,7 +2,7 @@
  * OCRテキストから価格候補・メモ候補行を抽出する
  */
 
-import { isSpecPriceOnlyLine, readSpecPrices } from './price-reading-spec';
+import { isSpecPriceOnlyLine, readSpecPrices, type SpecReadOptions } from './price-reading-spec';
 
 // 開発ビルドでのみ出力する診断ログ。本番では何もしない（P0-06）。
 // 呼び出し箇所・引数・ロジックは変更せず、console.log の宛先だけをこの関数に差し替える。
@@ -265,10 +265,10 @@ export function ocrPriceReadingEnabled(currency: unknown): boolean {
  * - AUD・CAD・NZD・SGD・HKD・MXN・IDR・VND: `price-reading-spec.ts` の表で読む
  * - それ以外: 空の配列（OCR の門。`ocrPriceReadingEnabled`）
  */
-export function extractPriceReadings(text: string, currency: string = 'USD'): PriceReading[] {
+export function extractPriceReadings(text: string, currency: string = 'USD', options?: SpecReadOptions): PriceReading[] {
   // OCR の門：読み取りを有効にしていない通貨は、USD 型の解析に落とさず空にする（誤った価格の候補を出さない）
   if (!ocrPriceReadingEnabled(currency)) return [];
-  if (!OWN_PARSER_CURRENCIES.has(currency)) return readSpecPrices(text, currency);
+  if (!OWN_PARSER_CURRENCIES.has(currency)) return readSpecPrices(text, currency, options);
 
   // [診断ログ] OCR候補抽出前 — リリース前に削除
   dbg('[OCR Candidate Input]', JSON.stringify(text.substring(0, 300)));
@@ -381,8 +381,8 @@ export function extractPriceCandidates(text: string, currency: string = 'USD'): 
  * 表記から1つに決められる価格候補だけ。スマートカメラ・翻訳画面のように、利用者の確認なしに
  * 円換算を出す所で使う（`€1.250`・`$3.999`・`$1,250,00`等は出さない）。
  */
-export function extractConfidentPriceCandidates(text: string, currency: string = 'USD'): string[] {
-  return extractPriceReadings(text, currency)
+export function extractConfidentPriceCandidates(text: string, currency: string = 'USD', options?: SpecReadOptions): string[] {
+  return extractPriceReadings(text, currency, options)
     .filter((r) => !r.uncertain)
     .map((r) => r.value);
 }

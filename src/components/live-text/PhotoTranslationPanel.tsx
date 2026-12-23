@@ -20,6 +20,7 @@ import { type MessageKey, useT } from '@/i18n';
 import { color, radius, shadow, spacing } from '@/theme/tokens';
 import type { ShownConversion } from '@/utils/conversion-display-core';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
+import { screenHasUnitNote } from '@/utils/price-unit-note';
 
 const TRANSLATION_ERROR_MESSAGE_KEYS: Partial<Record<MemoTranslationErrorCode, MessageKey>> = {
   unsupported_os: 'photoTranslation.error.unsupportedOs',
@@ -91,8 +92,9 @@ export function PhotoTranslationPanel({
   const blockPrices = useMemo(() => {
     if (conversion == null) return null;
     const currency = conversion.local;
+    const unitNote = screenHasUnitNote(blocks.map((block) => block.original), currency);
     return annotatePhotoBlockPrices(blocks, (text) =>
-      extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency)),
+      extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency, { unitNote })),
       currency,
     );
   }, [blocks, conversion]);

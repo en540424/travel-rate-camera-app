@@ -1,4 +1,4 @@
-const {main,same}=await import(new URL('../lib.mjs', import.meta.url).href);
+const {main}=await import(new URL('../lib.mjs', import.meta.url).href);
 const labels={USD:['USD','US','U.S.','USA','United States','America','American','US Dollar'],AUD:['AUD','AU','AUS','AUST','Aust.','Australia','Australian','Aussie'],NZD:['NZD','NZ','N.Z.','New Zealand','Kiwi'],CAD:['CAD','CDN','CAN','Can.','CA','Canada','Canadian'],SGD:['SGD','SG','Singapore',"S'pore"],HKD:['HKD','HK','H.K.','Hong Kong'],MXN:['MXN','MEX','Mexico','MX'],TWD:['TWD','NTD','NT','Taiwan'],FJD:['FJD','FJ','Fiji'],GBP:['UK']};
 const forms={'X $n':x=>x+' $25.00','X: $n':x=>x+': $25.00','X - $n':x=>x+' - $25.00','X price $n':x=>x+' price $25.00','X Price: $n':x=>x+' Price: $25.00','X RRP $n':x=>x+' RRP $25.00','RRP X $n':x=>'RRP '+x+' $25.00','(X) $n':x=>'('+x+') $25.00','$n X':x=>'$25.00 '+x,'$n (X)':x=>'$25.00 ('+x+')','$nX':x=>'$25.00'+x,'X: n':x=>x+': 25.00'};
 const cur=['AUD','CAD','NZD','SGD','HKD','MXN'];const T={};let n=0,b=0;

@@ -150,7 +150,7 @@ test('静的：extractPriceReadings の最初の文が門で、extractPriceCandi
   ok(/^\s*if \(!ocrPriceReadingEnabled\(currency\)\) return \[\];/.test(body('extractPriceReadings')), '門が extractPriceReadings の最初の文');
   for (const name of ['extractPriceCandidates', 'extractConfidentPriceCandidates']) {
     const b = body(name);
-    ok(/extractPriceReadings\(text, currency\)/.test(b), `${name} は extractPriceReadings を呼ぶ`);
+    ok(/extractPriceReadings\(text, currency(?:, options)?\)/.test(b), `${name} は extractPriceReadings を呼ぶ`);
     equal(/\bextract(?:Jpy|Krw|Thb|Twd|Gbp|Eur)PriceCandidates\b/.test(b), false, `${name} は個別の解析を直接呼ばない`);
   }
   // 個別の解析（extractJpyPriceCandidates など）を呼ぶのは extractPriceReadings の中だけ
