@@ -76,7 +76,6 @@ export default function ScheduleScreen() {
   const overlaps = useMemo(() => scheduleOverlaps(days), [days]);
   const overlapIds = new Set(overlaps.flat().map((e) => e.id));
   const placeName = (id: string | null) => (id ? data.places.find((p) => p.id === id && p.deletedAt === null)?.name ?? null : null);
-  const tz = deviceTimeZone();
   const openMapLink = useOpenMapLink();
 
   // 日の切り替え：門 → 検査 → 日の並び・選び（すべて core）。「今日」は旅行の時刻帯（今に一番近い予定の時刻帯 → 端末）。
@@ -92,12 +91,16 @@ export default function ScheduleScreen() {
   const gate = navGate(access, blockedReason);
   // 利用者が選んだ日の組の印には、開いている旅行も入れる（旅行を変えて同じ画面で開き直しても、前の旅行で選んだ日を使わない）
   const key = paramKey(params.date, params.event, shownTripId);
-  // 「今日」（開いている旅行の時刻帯）：予定 1 件ごとに時刻帯を調べる（`Intl` の生成）ので、毎回の描画では求めない。依存は式の中で使う値の全部（予定・旅行・終了の印・時計・端末の時刻帯）。
+  // 「今日」（開いている旅行の時刻帯）：予定 1 件ごとに時刻帯を調べる（`Intl` の生成）ので、毎回の描画では求めない。依存は式の中で使う値の全部（予定・旅行・終了の印・時計）。
   // 終了した旅行は今日を決めない（null）：自動の選びは「すべて」で、組の印（`autoKey`）に今日の日付が入らない＝日付が変わっても決め直さない
-  const today = useMemo(
-    () => (shownTripId !== null && !span.ended ? todayInTimeZone(nowMs, tripTimeZone({ events: data.events, tripId: shownTripId, nowMs, deviceTz: tz })) : null),
-    [data.events, shownTripId, span.ended, nowMs, tz],
-  );
+  // 端末の時刻帯（`tz`）はこの中で読む：引数の無い呼び出しを描画の直下に置くと、React Compiler が最初の 1 回だけの計算にする（端末の時刻帯が変わっても古いまま）
+  const { today, tz } = useMemo(() => {
+    const tz = deviceTimeZone();
+    return {
+      today: shownTripId !== null && !span.ended ? todayInTimeZone(nowMs, tripTimeZone({ events: data.events, tripId: shownTripId, nowMs, deviceTz: tz })) : null,
+      tz,
+    };
+  }, [data.events, shownTripId, span.ended, nowMs]);
   const autoKey = scheduleAutoKey(shownTripId, today);
   const [picked, setPicked] = useState<{ key: string; selection: DaySelection } | null>(null);
   // 覚えた自動の選び（今日／すべて）。旅行と今日の組（`autoKey`）ごとに 1 回だけ決め、予定の増減では動かさない

@@ -578,7 +578,7 @@ const M = [
   ['B3b-21 予定：書けるかに、旅行が出ていることを入れない（旅行が無い・見つからない時も追加が出る）', SCHED, [["canEditProPlusData(access) && !blockedReason && shownTripId !== null", "canEditProPlusData(access) && !blockedReason"]], { by: ['B3b-4'] }],
   ['B3b-22 予定：日の並びを使用中の旅行の予定から作る', SCHED, [["(shownTripId !== null ? groupEventsByDay(data.events, shownTripId) : [])", "(activeTripId !== null ? groupEventsByDay(data.events, activeTripId) : [])"]], { by: ['B3b-4', 'B3b-S1'] }],
   ['B3b-23 予定：選んだ日の組の印に旅行を入れない', SCHED, [["const key = paramKey(params.date, params.event, shownTripId);", "const key = paramKey(params.date, params.event);"]], { by: ['B3b-6'] }],
-  ['B3b-24 予定：終了した旅行でも今日を決める（自動で今日を選ぶ）', SCHED, [["() => (shownTripId !== null && !span.ended ? todayInTimeZone(", "() => (shownTripId !== null ? todayInTimeZone("]], { by: ['B3b-5'] }],
+  ['B3b-24 予定：終了した旅行でも今日を決める（自動で今日を選ぶ）', SCHED, [["today: shownTripId !== null && !span.ended ? todayInTimeZone(", "today: shownTripId !== null ? todayInTimeZone("]], { by: ['B3b-5'] }],
   ['B3b-25 予定：自動の組の印に、旅行の時刻帯でなく端末の時刻帯の今日の日付を入れる（終了の印を見ない）', SCHED, [["const autoKey = scheduleAutoKey(shownTripId, today);", "const autoKey = scheduleAutoKey(shownTripId, todayInTimeZone(nowMs, tz));"]], { by: ['予定の画面（検品の小1）', 'B3b-5'] }],
   ['B3b-26 予定：日程（期間）を渡さない', SCHED, [["    range: span.range,", "    range: null,"]], { by: ['B3b-4'] }],
   ['B3b-27 予定：追加の画面へ経路の旅行を渡さない', SCHED, [["router.push({ pathname: '/proplus/event-edit', params: addParams })", "router.push({ pathname: '/proplus/event-edit', params: {} })"]], { by: ['B3b-4', 'B3b-S1'] }],

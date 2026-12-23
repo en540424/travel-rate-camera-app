@@ -283,17 +283,20 @@ const findCalls = (sf, name) => {
   return out;
 };
 
-test('予定の画面（検品の中2）：「今日」（tripTimeZone）は useMemo の中。依存は式の中で使う値の全部（予定・旅行・時計・端末の時刻帯）。毎回の描画では求めない', () => {
+test('予定の画面（検品の中2）：「今日」（tripTimeZone）は useMemo の中。依存は式の中で使う値の全部（予定・旅行・時計。端末の時刻帯は式の中で読む）。毎回の描画では求めない', () => {
   const sf = parseScreen('schedule');
   const memos = findCalls(sf, 'useMemo');
   const todayMemo = memos.filter((c) => c.arguments[0].getText(sf).includes('tripTimeZone('));
   assert.equal(todayMemo.length, 1, 'tripTimeZone を呼ぶ useMemo は 1 つ');
   const call = todayMemo[0];
-  assert.ok(ts.isVariableDeclaration(call.parent) && call.parent.name.getText(sf) === 'today', '結果は today');
+  assert.ok(ts.isVariableDeclaration(call.parent) && call.parent.name.getText(sf) === '{ today, tz }', '結果は today と、同じ時に読んだ端末の時刻帯');
   const deps = call.arguments[1];
   assert.ok(deps && ts.isArrayLiteralExpression(deps), '依存の配列がある（無いと毎回求め直す）');
   // 期待の変更の理由（B3b）：旅行は `shownTripId`・終了の印（`span.ended`）が入力に加わった（依存は式の中で使う値の全部のまま）
-  assert.deepEqual(deps.elements.map((e) => e.getText(sf)).sort(), ['data.events', 'nowMs', 'shownTripId', 'span.ended', 'tz']);
+  // 期待の変更の理由（U8 の確認の検品・中A）：端末の時刻帯は依存でなく式の中で読む（描画の直下の `deviceTimeZone()` は React Compiler が最初の 1 回だけの計算にする）
+  assert.deepEqual(deps.elements.map((e) => e.getText(sf)).sort(), ['data.events', 'nowMs', 'shownTripId', 'span.ended']);
+  assert.equal(findCalls(sf, 'deviceTimeZone').length, 1);
+  assert.ok(call.arguments[0].getText(sf).includes('deviceTimeZone()'));
   // tripTimeZone を呼ぶのは、この useMemo の中の 1 か所だけ
   assert.equal(findCalls(sf, 'tripTimeZone').length, 1);
   // 予定の増減でも変わらない他の memo の依存も固定（days は予定と旅行・overlaps は days）

@@ -161,6 +161,7 @@ export const STORAGE_CODE_FILES = {
     'src/hooks/use-opened-trip.ts',
     'src/hooks/use-rates.web.ts',
     'src/hooks/use-trip-reader.ts',
+    'src/hooks/use-trip-hub.ts',
     'src/hooks/use-trips.ts',
     'src/lib/fx/fx-storage-erase.web.ts',
     'src/lib/fx/fx-storage.web.ts',
