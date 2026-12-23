@@ -1,0 +1,110 @@
+/**
+ * H-X66：保存されなかった記録の写しを片付ける核（`unsaved-photo-core.ts`）。消してよい物と、消してはいけない物。
+ * 記録の `image_uri` は本物の DB（node:sqlite）を本物の `getImageUris` で読む。消す口だけが偽物。
+ */
+import { deepEqual, equal } from 'node:assert/strict';
+import { register } from 'node:module';
+import { test } from 'node:test';
+
+globalThis.__DEV__ = false;
+register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
+const { openExpoSqliteCompat } = await import('../../tools/store-assets/engine/fixtures/expo-sqlite-node.mjs');
+const { migrateDatabase } = await import('../db/schema.ts');
+const T = await import('../db/queries/trips.ts');
+const { getImageUris } = await import('../db/queries/history.ts');
+const { discardUnsavedPhoto } = await import('./unsaved-photo-core.ts');
+
+const DOCS = 'file:///var/mobile/Containers/Data/Application/NEW/Documents/';
+const OLD = 'file:///var/mobile/Containers/Data/Application/OLD/Documents/';
+const COPY = `${DOCS}photos/5000.jpg`;
+
+/** `records`：`[trip_id, image_uri]` の並び */
+async function setup(records = []) {
+  const db = openExpoSqliteCompat(':memory:');
+  await migrateDatabase(db);
+  const trip = () => T.insertTrip(db, { name: 't', budget_jpy: 0, base_currency: 'USD', target_currency: 'JPY', manual_rate: 150 });
+  const trips = { current: await trip(), other: await trip(), finished: await trip(), none: null };
+  await db.runAsync("UPDATE trips SET archived_at = '2026-01-01 00:00:00' WHERE id = ?", trips.finished);
+  for (const [where, uri] of records) {
+    await db.runAsync(
+      "INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id, image_uri) VALUES ('USD', 1, 150, 150, ?, ?)",
+      trips[where],
+      uri,
+    );
+  }
+  const deleted = [];
+  const deps = { docsDir: DOCS, readImageUris: () => getImageUris(db, null), deletePhoto: async (uri) => void deleted.push(uri) };
+  return { deps, deleted };
+}
+
+test('消す：どの記録も使っていない写し（ほかの写真を指す記録があっても、渡した写しだけ）', async () => {
+  const { deps, deleted } = await setup([['current', `${DOCS}photos/111.jpg`], ['other', `${OLD}photos/222.jpg`], ['none', null]]);
+  equal(await discardUnsavedPhoto(deps, COPY), 'removed');
+  deepEqual(deleted, [COPY]);
+});
+
+const IN_USE = [
+  ['同じ旅行', 'current', COPY],
+  ['ほかの旅行', 'other', COPY],
+  ['旅行なし', 'none', COPY],
+  ['終了した旅行', 'finished', COPY],
+  ['大小文字違い', 'current', `${DOCS}photos/5000.JPG`],
+  ['古いコンテナのパス', 'current', `${OLD}photos/5000.jpg`],
+  ['ファイル名だけ', 'current', '5000.jpg'],
+];
+for (const [name, where, uri] of IN_USE) {
+  test(`残す：別の記録が同じ名前を指す（${name}）`, async () => {
+    const { deps, deleted } = await setup([[where, uri]]);
+    equal(await discardUnsavedPhoto(deps, COPY), 'kept');
+    deepEqual(deleted, []);
+  });
+}
+
+test('残す：photos/ の直下の名前でない物は、DB も読まない', async () => {
+  const { deps, deleted } = await setup();
+  let reads = 0;
+  deps.readImageUris = async () => {
+    reads += 1;
+    return [];
+  };
+  for (const uri of [
+    'file:///var/mobile/Containers/Data/Application/NEW/Library/Caches/ImagePicker/pick.jpg',
+    `${DOCS}5000.jpg`,
+    `${DOCS}photos/sub/5000.jpg`,
+    `${DOCS}photos/../5000.jpg`,
+    `${DOCS}photos/..`,
+    `${DOCS}photos/`,
+    'content://photos/5000.jpg',
+  ]) {
+    equal(await discardUnsavedPhoto(deps, uri), 'kept', uri);
+  }
+  equal(await discardUnsavedPhoto({ ...deps, docsDir: null }, COPY), 'kept');
+  equal(reads, 0);
+  deepEqual(deleted, []);
+});
+
+test('残す：DB を読めない。例外は外へ出ない', async () => {
+  const { deps, deleted } = await setup();
+  deps.readImageUris = async () => {
+    throw new Error('read failed');
+  };
+  equal(await discardUnsavedPhoto(deps, COPY), 'kept');
+  deepEqual(deleted, []);
+});
+
+test('消すのに失敗しても例外は外へ出ない', async () => {
+  const { deps } = await setup();
+  deps.deletePhoto = async () => {
+    throw new Error('delete failed');
+  };
+  equal(await discardUnsavedPhoto(deps, COPY), 'kept');
+});
+
+test('写しが無ければ何もしない', async () => {
+  const { deps, deleted } = await setup();
+  deps.readImageUris = async () => {
+    throw new Error('読まない');
+  };
+  for (const uri of [undefined, '']) equal(await discardUnsavedPhoto(deps, uri), 'none');
+  deepEqual(deleted, []);
+});

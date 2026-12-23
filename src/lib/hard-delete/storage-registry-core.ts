@@ -142,6 +142,7 @@ export const STORAGE_CODE_FILES = {
     'src/app/(tabs)/history/item-edit.tsx',
     'src/app/(tabs)/index.tsx',
     'src/app/trip-record-add.tsx',
+    'src/hooks/use-discard-unsaved-photo.ts',
     'src/hooks/use-photo-translation.ts',
     'src/lib/ai/ai-assistant-consent.ts',
     'src/lib/ai/ai-consent.ts',
