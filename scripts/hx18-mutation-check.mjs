@@ -57,7 +57,7 @@ const ZONE = 'src/lib/device-time-zone.ts';
 const DC = 'src/utils/history-date-core.ts';
 const RS = 'src/utils/rate-source-core.ts';
 const CSVC = 'src/lib/csv-export-core.ts';
-const DM = 'src/app/data-management.tsx';
+const DM = 'src/lib/trip-csv-export.ts';
 const WEB = 'src/hooks/use-history.web.ts';
 const WEBALL = 'src/hooks/use-all-history.web.ts';
 /** Web の行の読み込み・組み立て・書き換え（2つのフックが呼ぶ共有の純粋な関数。H-X18 の独立検品〈中-2〉） */
@@ -157,8 +157,8 @@ const M = [
   ['H64 記録の詳細の取得日時の既定（時差を渡さない呼び方）が、端末の時刻帯でなく UTC になる（`formatFetchedAt`）', RS, [['export function formatFetchedAt(iso: unknown, offsetAt: OffsetMinutesAt = deviceOffsetMinutesAt): string | null {', 'export function formatFetchedAt(iso: unknown, offsetAt: OffsetMinutesAt = () => 0): string | null {']], { by: ['D-7'] }],
   ['H65 v8 の列の確認が「4列かつ2列」でなく「4列または2列」（4列だけの DB でも v8 の INSERT を使い、no such column で落ちる）', HIST, [['ready = HISTORY_V8_COLUMNS.every((c) => names.has(c)) && HISTORY_LOCAL_TIME_COLUMNS.every((c) => names.has(c));', 'ready = HISTORY_V8_COLUMNS.every((c) => names.has(c)) || HISTORY_LOCAL_TIME_COLUMNS.every((c) => names.has(c));']], { by: ['S-5', 'T-2'] }],
   // 配線（フックと画面が共有の関数を正しく呼ぶこと）：関数の振る舞いでなく、呼び方の文字列の一致で止まる
-  ['H66 画面が2つのセル（現地の保存日時・UTCとの時差）を CSV の行へ渡さない（配線・静的）', DM, [['              ...savedLocalCsvCells(row),\n', '']], { by: ['C-5'] }],
-  ['H67 画面が名前（#13）を CSV の行へ渡す（配線・静的）', DM, [['              ...savedLocalCsvCells(row),\n', '              ...savedLocalCsvCells(row),\n              timeZone: row.created_time_zone,\n']], { by: ['C-5'] }],
+  ['H66 画面が2つのセル（現地の保存日時・UTCとの時差）を CSV の行へ渡さない（配線・静的）', DM, [['          ...savedLocalCsvCells(row),\n', '']], { by: ['C-5'] }],
+  ['H67 画面が名前（#13）を CSV の行へ渡す（配線・静的）', DM, [['          ...savedLocalCsvCells(row),\n', '          ...savedLocalCsvCells(row),\n          timeZone: row.created_time_zone,\n']], { by: ['C-5'] }],
   ['H68 Web の保存が端末の名前の読み取りを渡さない（配線・静的）', WEB, [['              new Date(),\n              readDeviceTimeZoneName,\n', '              new Date(),\n              () => null,\n']], { by: ['W-5', 'S-7'] }],
   ['H69 Web の保存が現在でない Date を渡す（配線・静的）', WEB, [['              new Date(),\n              readDeviceTimeZoneName,\n', '              new Date(0),\n              readDeviceTimeZoneName,\n']], { by: ['W-5', 'S-7'] }],
   ['H70 Web（`use-history.web.ts`）の読み込みが共有の関数の結果の時差を NULL に戻す（フックの関数を実行して止まる）', WEB, [['.map((r) => storedHistoryRowFromJson(r))', '.map((r) => ({ ...storedHistoryRowFromJson(r), created_utc_offset_min: null }))']], { by: ['W-2'] }],

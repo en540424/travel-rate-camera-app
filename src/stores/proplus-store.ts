@@ -15,7 +15,7 @@ import { create } from 'zustand';
 import { getT } from '@/i18n';
 import {
   createProPlusEngine, proPlusOps as proPlusOpsV2, type AddAttachmentRequest, type AttachmentResult, type DeleteAllResult,
-  type OpResultV2, type ProPlusEngineState, type ProPlusStatus,
+  type OpResultV2, type ProPlusEngineState, type ProPlusStatus, type PurgeTripResult, type ReadSurvivingHistory, type ResetAllResult,
 } from '@/lib/proplus/proplus-engine-core';
 import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
 import type { NotificationPlan, ScheduledMap } from '@/lib/proplus/proplus-notifications-core';
@@ -49,6 +49,10 @@ type ProPlusStore = Pick<ProPlusEngineState, 'loadStatus' | 'access' | 'deleteIn
   setAccess: (access: ProPlusAccess) => void;
   /** PX-06。**確認の画面の後の利用者の操作からだけ**呼ぶ（自動で呼ばない） */
   deleteAllData: (confirm: { confirmed: true }) => Promise<DeleteAllResult>;
+  /** PX-08：Pro+ のデータを全部消す。**起動の門からだけ**呼ぶ（`started` の印を engine が読み直す。権利は条件にしない） */
+  resetAllData: (confirm: { confirmed: true }) => Promise<ResetAllResult>;
+  /** PX-07：旅行 1 件の Pro+ のデータを消す（`stale_memory` の時は `load` してからもう 1 回）。**旅行の完全削除の流れからだけ**呼ぶ（権利は条件にしない） */
+  purgeTrip: (tripId: number, readSurvivingHistory: ReadSurvivingHistory) => Promise<PurgeTripResult>;
   addAttachmentFile: (req: AddAttachmentRequest) => Promise<AttachmentResult>;
   deleteAttachmentFile: (id: string) => ReturnType<typeof engine.deleteAttachmentFile>;
   /** 添付の掃除（読み込みが `ok` の時だけ・同じ起動で24時間に1回まで） */

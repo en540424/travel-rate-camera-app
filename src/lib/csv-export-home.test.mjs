@@ -125,8 +125,8 @@ test('roundInHomeCurrency：基準通貨の桁で丸め、7通貨に無い値は
   equal(C.roundInHomeCurrency(12.345, 'XYZ'), 12);
 });
 
-test('配線：データ管理は記録の基準通貨・丸め・辞書の見出しを渡す', () => {
-  const src = readFileSync(new URL('../app/data-management.tsx', import.meta.url), 'utf8');
+test('配線：データ管理の CSV の組み立て（trip-csv-export）は記録の基準通貨・丸め・辞書の見出しを渡す', () => {
+  const src = readFileSync(new URL('./trip-csv-export.ts', import.meta.url), 'utf8');
   ok(src.includes('homeCurrency: row.home_currency'));
   ok(src.includes('roundInHome: roundInHomeCurrency'));
   // 円以外の基準通貨の2列の見出しも、ほかの見出しと同じ表示言語の t から（H-GX12。csvLabelsFromTranslator が csv.header.convertedAmount・convertedCurrency を引く）
@@ -197,7 +197,7 @@ test('混在 CSV の中の基準通貨が JPY の行は今と同じ Math.round�
 });
 
 test('配線：CSV の組み立ての失敗は「書き出せませんでした」へ流す（未処理の Promise にしない）', () => {
-  const src = readFileSync(new URL('../app/data-management.tsx', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('./trip-csv-export.ts', import.meta.url), 'utf8');
   ok(src.includes("result = { status: 'error' };"));
   ok(/try \{\s*const csv = withUtf8Bom\(/.test(src));
 });

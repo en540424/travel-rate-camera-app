@@ -15,6 +15,7 @@ import { RecordPlaceRow } from '@/components/proplus/proplus-shortcut';
 import { useHistory } from '@/hooks/use-history';
 import { useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { useTrips } from '@/hooks/use-trips';
+import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
@@ -104,7 +105,10 @@ export default function ItemDetailScreen() {
     };
   }, [id, history, db]);
 
-  const item = history.find((r) => r.id === id) ?? fallbackItem ?? undefined;
+  const deletedTripIds = useDeletedTripsStore((s) => s.ids);
+  const found = history.find((r) => r.id === id) ?? fallbackItem ?? undefined;
+  // 完全削除した旅行の記録は「見つかりません」にする（読んだ記録を画面が持ち続けるため。設計書 §6-1）
+  const item = found?.trip_id != null && deletedTripIds.has(found.trip_id) ? undefined : found;
 
   if (!item) {
     return (

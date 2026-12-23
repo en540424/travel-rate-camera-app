@@ -15,6 +15,7 @@ const CORE = 'src/lib/csv-export-core.ts';
 const PREF = 'src/lib/csv-format-preference.ts';
 const SERVICE = 'src/lib/csv-export-service.ts';
 const SCREEN = 'src/app/data-management.tsx';
+const TRIP_CSV = 'src/lib/trip-csv-export.ts';
 const REGION = 'src/i18n/region-format.ts';
 const JA = 'src/i18n/dict/ja.ts';
 const EN = 'src/i18n/dict/en.ts';
@@ -61,7 +62,7 @@ const MUTANTS = [
   { id: 'G7-28 選び：保存のキーを変える', file: PREF, find: "export const CSV_FORMAT_STORAGE_KEY = 'csv_format_v1';", replace: "export const CSV_FORMAT_STORAGE_KEY = 'csv_format';" },
   { id: 'G7-29 画面：選びの表示をフラグで絞らない', file: SCREEN, find: "{REGIONAL_FORMATS && SHOW_PRO && Platform.OS !== 'web' && (\n          <View>", replace: "{SHOW_PRO && Platform.OS !== 'web' && (\n          <View>" },
   { id: 'G7-30 画面：選びの object の enabled を常に真にする', file: SCREEN, find: 'createCsvFormatChoice(REGIONAL_FORMATS, REGION_FORMAT.separators.decimal)', replace: 'createCsvFormatChoice(true, REGION_FORMAT.separators.decimal)' },
-  { id: 'G7-31 画面：書き出しの format を渡さない', file: SCREEN, find: '              format,\n', replace: '' },
+  { id: 'G7-31 画面：書き出しの format を渡さない', file: TRIP_CSV, find: '          format,\n', replace: '' },
   { id: 'G7-32 画面：選びの読み込みをフラグで絞らない', file: SCREEN, find: 'if (REGIONAL_FORMATS) void csvChoice.load()', replace: 'void csvChoice.load()' },
   { id: 'G7-33 CSV に表示用の数の書式を使う（toLocaleString）', file: CORE, find: 'const text = String(value);', replace: "const text = value.toLocaleString('en-US');" },
   { id: 'G7-34 CSV の書き出し層に Date を持ち込む', file: SERVICE, find: "return { status: 'shared' };", replace: "return { status: 'shared', at: new Date() } as CsvShareResult;" },

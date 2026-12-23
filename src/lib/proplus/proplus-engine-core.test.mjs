@@ -638,6 +638,9 @@ test('PX-06 が通る組は canDeleteAllProPlusData と同じ（4 × 6）。通�
     for (const kind of Object.keys(LOAD_KINDS)) {
       const { e, engine } = await prepared(kind, access);
       fillAll(e);
+      // 読めないファイルは、消せれば「無い」と確かめられる（消した後の `exists` は投げない）
+      const remove = e.io.remove;
+      e.io.remove = async (p) => { await remove(p); e.ctl.failRead.delete(p); };
       e.resetCount();
       const before = e.snapshot();
       // 第2.4版：`upsell` でも Pro+ のファイル・添付が残っていれば通す（`fillAll` で残っている）。`newer_version` は新しい版の検査で拒む
@@ -662,6 +665,13 @@ test('PX-06 が通る組は canDeleteAllProPlusData と同じ（4 × 6）。通�
     }
   }
   assert.equal(allowedCount, 12, 'full・read_only・upsell（ファイルが残っている時）× (ok・empty・invalid・read_error)。newer_version・読み込み中・hidden は不可');
+});
+
+test('PX-06：消した後も「無い」と確かめられないファイルが在る間は、成功と言わず印を残す', async () => {
+  const { e, engine } = await prepared('blocked:read_error', 'full');
+  assert.deepEqual(await engine.deleteAll({ confirmed: true }), { ok: false, reason: 'failed' });
+  assert.equal(e.kvStore.has(C.PROPLUS_KV_KEYS.deletePending), true);
+  assert.equal(engine.getState().deleteIncomplete, true);
 });
 
 test('PX-06：確認（confirmed: true）が無い呼び出しは動かない。自動で動く経路は印の続き（読み込みの先頭）だけ', async () => {
@@ -751,9 +761,10 @@ test('起動の時：印が無ければ何も書かない（hidden の本番も�
 
 // ─── store の静的な形（画面が今までの名前で使う） ────────────────────────────────────────
 
+// `purgeTrip`（PX-07）は公開の名前に足した。INV-24（書き込みは full だけ）の例外：旅行の完全削除の一部なので権利を見ない（`proplus-purge-trip.test.mjs` が全部の権利で確かめる）
 test('store：今までの名前（status・blockedReason・data・load・apply・reconcileAllRecords・proPlusOps）を保ち、loadStatus・access が増える', () => {
   const text = fs.readFileSync(new URL('../../stores/proplus-store.ts', import.meta.url), 'utf8');
-  for (const name of ['status', 'blockedReason', 'data', 'load', 'apply', 'reconcileAllRecords', 'loadStatus', 'access', 'setAccess', 'deleteAllData', 'proPlusOps']) {
+  for (const name of ['status', 'blockedReason', 'data', 'load', 'apply', 'reconcileAllRecords', 'loadStatus', 'access', 'setAccess', 'deleteAllData', 'purgeTrip', 'proPlusOps']) {
     assert.ok(new RegExp(`\\b${name}\\b`).test(text), name);
   }
 });

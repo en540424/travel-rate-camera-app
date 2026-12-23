@@ -732,7 +732,7 @@ test('保存の順：遅い保存の最中にもう1つ選んでも、後から�
   equal(state.value, '{"5":"de"}', '最後の選択が残る');
 });
 
-test('kv が投げても、読み・選択は例外を出さない（選択は今の起動の間は効く）。選択を消す操作は無い', async () => {
+test('kv が投げても、読み・選択は例外を出さない（選択は今の起動の間は効く）。読み・選択の失敗は行を消さない', async () => {
   for (const failing of [['get'], ['set'], ['get', 'set']]) {
     const fake = fakeKv('{"5":"fr"}', new Set(failing));
     const store = lc.createTripLocalLanguageStore(fake.kv);
@@ -747,7 +747,7 @@ test('kv が投げても、読み・選択は例外を出さない（選択は�
   const snap = await store.load();
   equal(snap.loaded, true, '読みが失敗した時は空で loaded（無限に待たない）');
   equal(snap.map.size, 0);
-  deepEqual(Object.keys(store).sort(), ['choose', 'getSnapshot', 'load', 'subscribe'], '消す操作（forget）を持たない');
+  deepEqual(Object.keys(store).sort(), ['choose', 'getSnapshot', 'load', 'remove', 'subscribe'], '消す操作は 1 行の remove だけ（旅行の完全削除）');
 });
 
 test('Web（kv なし）：読まず書かず、いつも空で loaded。選んでも例外を出さない（今の起動の間は効く）。読みの予約もしない', async () => {
@@ -1051,14 +1051,15 @@ test('配線：画面の hook は、選択を読むか・行を出すかをフ�
   equal(literals.length, 0);
 });
 
-test('旅行のアーカイブ・記録の全削除は、選択（translation_local_language_v1）に触れない（今の削除の処理のまま）。削除用のファイル・関数は無い', () => {
+test('旅行のアーカイブ・記録の全削除は、選択（translation_local_language_v1）に触れない。1 行を消すのは旅行の完全削除（lib/hard-delete）だけ・キーごとは消さない', () => {
   for (const rel of ['../app/trip-edit.tsx', '../app/data-management.tsx']) {
     const code = read(rel);
     equal(/trip-local-language|tripLocalLanguage|forget|LocalLanguage|translation_local_language/.test(code), false, rel);
   }
   equal(existsSync(new URL('./trip-local-language-forget.ts', import.meta.url)), false, '削除用のファイルは無い');
   const core = read('./trip-local-language-core.ts');
-  equal(/forget|withoutTrip|localLanguageForgetAllowed|localLanguageFeatureActive|removeItem|\.remove\(/.test(core), false);
+  equal(/withoutTrip|localLanguageForgetAllowed|localLanguageFeatureActive|removeItem/.test(core), false);
+  for (const rel of ['../hooks/use-trips.ts', '../hooks/use-trips.native.ts']) equal(/LocalLanguage/.test(read(rel)), false, rel);
   const prefs = read('./trip-local-language-preferences.ts');
   equal(/removeItemAsync|remove:/.test(prefs), false);
 });

@@ -287,6 +287,10 @@ test('reconcileWithRecordsV2：変わらない時は同じ参照・記録が消�
 
 // ─── INV-16：記録と混ぜない（静的） ─────────────────────────────────────────────────────
 
+test('INV-16・規約：engine が値を借りる印の部品は、何も import しない', () => {
+  assert.equal(/^\s*(import|export)\b[^;]*?\bfrom\s+'/m.test(fs.readFileSync(new URL('../hard-delete/marker-core.ts', import.meta.url), 'utf8')), false);
+});
+
 test('INV-16・規約：版 2 の core は記録（db）・react-native・expo・辞書の値を import しない', () => {
   const dir = new URL('.', import.meta.url);
   const files = fs.readdirSync(dir).filter((f) => /^proplus-.*-core\.ts$/.test(f) && !['proplus-access-core.ts', 'proplus-nav-core.ts', 'proplus-purchase-core.ts', 'proplus-store-core.ts'].includes(f));
@@ -295,7 +299,9 @@ test('INV-16・規約：版 2 の core は記録（db）・react-native・expo�
     const src = fs.readFileSync(new URL(f, dir), 'utf8');
     for (const m of src.matchAll(/^import\s+(?!type\b)[^;]*?from\s+'([^']+)'/gms)) {
       const spec = m[1];
-      assert.ok(spec.startsWith('./') || spec.startsWith('@/config/'), `${f} が値を import している：${spec}`);
+      // 例外は 1 つ：engine は PX-08 の印の読み取り（何も import しない純粋な部品）を使う（`design/px07-08-hard-delete-design-2026-12.md` §3-6）
+      const marker = f === 'proplus-engine-core.ts' && spec === '../hard-delete/marker-core';
+      assert.ok(marker || spec.startsWith('./') || spec.startsWith('@/config/'), `${f} が値を import している：${spec}`);
       assert.ok(!/db|history|react|expo|i18n/.test(spec.replace('@/config/', '')), `${f}：${spec}`);
     }
     // 保存・読み込み・PX-06 の手順（W-13）は入出力の口（ProPlusIoPort）を await で呼ぶ非同期の手順。import の検査は同じに受ける（expo・react-native を import しない）

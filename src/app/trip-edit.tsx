@@ -5,6 +5,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
+import { useTripDelete } from '@/components/trip-delete';
 import type { CurrencyCode } from '@/constants/currencies';
 import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature-flags';
 import { getRateInputExampleForHome, isCurrencyCode } from '@/constants/currencies';
@@ -38,7 +39,7 @@ const RATE_CHECK_ENABLED = SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW;
 export default function TripEditScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
-  const { tripMap } = useAllHistory();
+  const { tripMap, totalsByTrip, reload } = useAllHistory();
   const { activeTrip, editTrip, switchTrip, removeTrip, restoreTrip, isReadOnlyTrip, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency } = useTrips();
   const isPro = useIsPro();
   const { saveRate } = useRates();
@@ -69,6 +70,8 @@ export default function TripEditScreen() {
   const [showTripLimitSheet, setShowTripLimitSheet] = useState(false);
   // この画面で旅行を終了した直後（戻る途中）。終了で閲覧のみになった旅行の案内を一瞬出さない
   const [isLeaving, setIsLeaving] = useState(false);
+  // 旅行の完全削除（赤い行・確認・覆い）。消している間と消した後は、下の「見つかりません」「閲覧のみ」に切り替えない（覆いが消える）
+  const tripDelete = useTripDelete({ totals: totalsByTrip, reload });
   const initedRef = useRef<number | null>(null);
   // 初期値を入れ終えた旅行（描画で読む用。ref は描画中に読めない）：入れ終えるまで、選び中の通貨でなく保存済みの通貨を出す（W-10b2・小-5）
   const [initedTripId, setInitedTripId] = useState<number | null>(null);
@@ -132,7 +135,7 @@ export default function TripEditScreen() {
 
   // 無料版で記録対象以外の旅行（終了済み・Proで記録していた他の旅行）は、旅行の編集・再開はさせず記録一覧へ案内する
   // （保存済みの記録の編集は記録一覧から行える）
-  if (isReadOnlyTrip(trip.id) && !isLeaving) {
+  if (isReadOnlyTrip(trip.id) && !isLeaving && !tripDelete.leaving) {
     return (
       <View style={[styles.screen, styles.center]}>
         <ThemedText style={styles.missingText}>{t('tripEdit.readOnly.title')}</ThemedText>
@@ -474,6 +477,9 @@ export default function TripEditScreen() {
             </View>
           </Pressable>
         )}
+
+        {/* 完全削除の入口は、固定のフッターでなくスクロールの一番下（保存・アーカイブと並べない） */}
+        {tripDelete.row(trip)}
       </ScrollView>
 
       <View style={styles.footer}>
@@ -499,6 +505,7 @@ export default function TripEditScreen() {
         onClose={() => setShowTripLimitSheet(false)}
         onUpgrade={() => { setShowTripLimitSheet(false); router.push('/pro'); }}
       />
+      {tripDelete.overlay}
     </View>
   );
 }

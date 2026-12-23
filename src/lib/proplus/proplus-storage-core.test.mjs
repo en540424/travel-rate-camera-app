@@ -540,3 +540,84 @@ test('kv の通知の控えの読み方：形の合う項目だけ（読めな�
   assert.deepEqual(C.parseScheduledMap('[]'), {});
   assert.deepEqual(C.parseScheduledMap(JSON.stringify({ a: { osId: 'o', fireAt: 'f' }, b: { osId: 1 }, c: null })), { a: { osId: 'o', fireAt: 'f' } });
 });
+
+// ─── 移行の保存の前の見直し（HD-04a の再検品の小・probe4） ─────────────────────────────
+
+const { makeFaultEnv } = await import('./proplus-fault-io.mjs');
+
+/** 本体に新しい状態・版 1 も残っている端末 */
+function migrationEnv() {
+  const e = makeFaultEnv();
+  e.put(P.v2.main, t2(stateC));
+  e.put(P.v1.main, v1Text);
+  return e;
+}
+
+test('probe4：本体の exists が 1 回だけ「無い」と答えても、版 1 で書き潰さない（blocked read_error・何も書かない）。読み直せば本体が読める', async () => {
+  const e = migrationEnv();
+  e.st.faults = [{ op: 'exists', nth: 1, mode: 'lie' }];
+  const before = e.snap();
+  const r = await C.loadProPlusStateV2(e.io, L);
+  assert.deepEqual([r.status, r.reason], ['blocked', 'read_error']);
+  assert.equal(e.st.muts.length, 0);
+  assert.deepEqual(e.snap(), before);
+  e.revive();
+  const again = await C.loadProPlusStateV2(e.io, L);
+  assert.equal(again.source, 'v2');
+  same(again.state, stateC);
+});
+
+test('見直し：本体・.bak が在る・確かめる exists が投げる、のどれでも何も書かない。版 1 だけの端末は今まで通り移行する', async () => {
+  // 読み込みの順は v2 の本体 → .tmp → .bak → v1。3 回目の exists が .bak、その後の v1 の本体が 4 回目、見直しは 5・6 回目
+  const cases = [
+    ['.bak が最初だけ見えない', { [P.v2.bak]: t2(stateC) }, { op: 'exists', nth: 3, mode: 'lie' }],
+    ['見直しの本体が投げる', {}, { op: 'exists', nth: 5, mode: 'throw-before' }],
+    ['見直しの .bak が投げる', {}, { op: 'exists', nth: 6, mode: 'throw-before' }],
+  ];
+  for (const [name, files, fault] of cases) {
+    const e = makeFaultEnv();
+    for (const [p, text] of Object.entries({ [P.v1.main]: v1Text, ...files })) e.put(p, text);
+    e.st.faults = [fault];
+    const r = await C.loadProPlusStateV2(e.io, L);
+    assert.ok(e.st.faultHit, name);
+    assert.deepEqual([r.status, r.reason], ['blocked', 'read_error'], name);
+    assert.equal(e.st.muts.length, 0, name);
+  }
+  const e = makeFaultEnv();
+  e.put(P.v1.main, v1Text);
+  const r = await C.loadProPlusStateV2(e.io, L);
+  assert.deepEqual([r.status, r.source, r.migrationSaved], ['ok', 'v1', true]);
+  assert.equal(e.files.has(P.v2.main), true);
+});
+
+test('見直し：.tmp が正しい版・新しい版なら何も書かない（exists が 1 回だけ「無い」と答えた）。読み直せば本当の状態になる。壊れた .tmp では止めない', async () => {
+  // 3 回目までは v2 の本体 → .tmp → .bak。2 回目が .tmp
+  for (const [name, text, next] of [['正しい版', t2(stateC), ['ok', 'v2_tmp']], ['新しい版', t2({ ...stateC, version: 9 }), ['blocked', 'newer_version']]]) {
+    const e = makeFaultEnv();
+    e.put(P.v1.main, v1Text);
+    e.put(P.v2.tmp, text);
+    e.st.faults = [{ op: 'exists', nth: 2, mode: 'lie' }];
+    const before = e.snap();
+    const r = await C.loadProPlusStateV2(e.io, L);
+    assert.deepEqual([r.status, r.reason], ['blocked', 'read_error'], name);
+    assert.equal(e.st.muts.length, 0, name);
+    assert.deepEqual(e.snap(), before, name);
+    e.revive();
+    const again = await C.loadProPlusStateV2(e.io, L);
+    assert.deepEqual([again.status, again.source ?? again.reason], next, name);
+  }
+  for (const text of ['{x', JSON.stringify({ version: 2, places: 'x', links: [], events: [] })]) {
+    const e = makeFaultEnv();
+    e.put(P.v1.main, v1Text);
+    e.put(P.v2.tmp, text);
+    const r = await C.loadProPlusStateV2(e.io, L);
+    assert.deepEqual([r.status, r.source, r.migrationSaved], ['ok', 'v1', true], text);
+  }
+  // 見直しの .tmp の確かめが投げる（7 回目の exists）
+  const e = makeFaultEnv();
+  e.put(P.v1.main, v1Text);
+  e.st.faults = [{ op: 'exists', nth: 7, mode: 'throw-before' }];
+  const r = await C.loadProPlusStateV2(e.io, L);
+  assert.ok(e.st.faultHit?.args[0] === P.v2.tmp);
+  assert.deepEqual([r.status, r.reason, e.st.muts.length], ['blocked', 'read_error', 0]);
+});

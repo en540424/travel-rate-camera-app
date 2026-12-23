@@ -465,7 +465,8 @@ test('(H) 静的：data-management.tsx の配線（フラグが真の時だけ�
   ok(src.includes('createCsvFormatChoice(REGIONAL_FORMATS, REGION_FORMAT.separators.decimal)'), 'enabled は公開フラグ・端末の小数点は起動の時に決まる定数から');
   ok(src.includes('if (REGIONAL_FORMATS) void csvChoice.load()'), '読むのはフラグが真の時だけ');
   ok(src.includes('const format = REGIONAL_FORMATS ? await csvChoice.formatForExport() : csvChoice.current();'), '書き出しの形式：フラグが真なら読みの終わりを待つ・偽なら待たない');
-  ok(/^\s+format,$/m.test(src), 'buildHistoryCsv の format は上の値');
+  ok(src.includes('await shareHistoryCsv(history, activeTrip.name, t, format)'), '上の形式を組み立てへ渡す');
+  ok(/^\s+format,$/m.test(read('lib', 'trip-csv-export.ts')), 'buildHistoryCsv の format は渡された値');
   ok(src.includes("{REGIONAL_FORMATS && SHOW_PRO && Platform.OS !== 'web' && ("), '選びの表示はフラグが真の時だけ');
   for (const k of ['title', 'comma', 'semicolon', 'hint']) equal((src.match(new RegExp(`dataManagement\\.csvFormat\\.${k}`, 'g')) ?? []).length, 1, k);
   ok(!/Storage|expo-sqlite|loadCsvFormat|saveCsvFormat|resolveCsvFormat/.test(src), '画面は kv・保存・既定の決め方を直に触らない（選びの object を通す）');

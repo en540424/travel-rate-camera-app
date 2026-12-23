@@ -15,6 +15,7 @@ import { CURRENCIES } from '@/constants/currencies';
 import type { HistoryRow } from '@/db/queries/history';
 import { getHistoryById } from '@/db/queries/history';
 import { useHistory } from '@/hooks/use-history';
+import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { initialAmountText, previewHomeAmount, resolveEditedAmount } from '@/utils/edit-amount-core';
@@ -167,7 +168,14 @@ export default function ItemEditScreen() {
     };
   }, [id, history, db]);
 
-  const item = history.find((r) => r.id === id) ?? fallbackItem ?? undefined;
+  const deletedTripIds = useDeletedTripsStore((s) => s.ids);
+  const found = history.find((r) => r.id === id) ?? fallbackItem ?? undefined;
+  /** 下書きを作った記録の旅行。読み直しで記録が一覧から消えた後も、旅行が消えたと分かるように持つ */
+  const [draftTripId, setDraftTripId] = useState<number | null>(null);
+  const shownTripId = found ? found.trip_id : draftTripId;
+  // 完全削除した旅行の記録は「見つかりません」にする（下書きを持ち続けて保存すると、写真だけが残るため。設計書 §6-1）
+  const tripGone = shownTripId != null && deletedTripIds.has(shownTripId);
+  const item = tripGone ? undefined : found;
   // 桁の上限に達した時は端末側で入力を止める（iOS のちらつき防止・2026-12-02）。早期 return より前で呼ぶ
   const amountGuard = useAmountInputGuard(amount, { decimalSeparator: deviceDecimalSeparator(), maxFractionDigits: item ? editAmountDecimals(item) : 0 });
 
@@ -177,6 +185,7 @@ export default function ItemEditScreen() {
       refreshDraftOnNextItemRef.current && !savingRef.current && !hasUnsavedChangesRef.current;
     if (initedRef.current !== item.id || refresh) {
       initedRef.current = item.id;
+      setDraftTripId(item.trip_id);
       refreshDraftOnNextItemRef.current = false;
       // JPYは整数円で表示・編集する（一覧の`formatJpy`と同じ`Math.round`）。DBに小数JPYが残っている既存記録でも
       // 欄には丸めた値を出し、金額を触らなければ`resolveEditedAmount`が同値と判定してDBの値は書き換えない。
@@ -215,12 +224,14 @@ export default function ItemEditScreen() {
   // 写真も他項目と同じ「初期値との比較」で判定する（専用フラグは持たない）。そのため
   // 元と同じ状態へ戻せば自然にfalseへ戻る。
   // 下タブ移動の確認Alert判定に使うstoreへ同期し、画面を離れる時は必ず解除する。
+  // 旅行が消えた記録の下書きは、守る物が無い（戻る時に確認を出さない）
   const hasUnsavedChanges =
-    amount !== originalAmountRef.current ||
-    memo !== originalMemoRef.current ||
-    isPurchased !== originalIsPurchasedRef.current ||
-    category !== originalCategory ||
-    draftPhotoUri !== originalPhotoUri;
+    !tripGone &&
+    (amount !== originalAmountRef.current ||
+      memo !== originalMemoRef.current ||
+      isPurchased !== originalIsPurchasedRef.current ||
+      category !== originalCategory ||
+      draftPhotoUri !== originalPhotoUri);
 
   useEffect(() => {
     hasUnsavedChangesRef.current = hasUnsavedChanges;
@@ -326,6 +337,11 @@ export default function ItemEditScreen() {
       void cleanupCreatedFiles();
     };
   }, [cleanupCreatedFiles]);
+
+  // 旅行が消えた時は、まだどの記録も指していない下書きの写真をここで消す
+  useEffect(() => {
+    if (tripGone && !savingRef.current) void cleanupCreatedFiles();
+  }, [tripGone, cleanupCreatedFiles]);
 
   if (!item) {
     return (
