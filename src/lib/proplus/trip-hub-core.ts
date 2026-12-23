@@ -513,7 +513,7 @@ function todayTimedOf(events: readonly TripEvent[], starting: readonly TripEvent
   return {
     continuingNow: continuing.filter((e) => !endedBy(e)).map((e) => e.id),
     todayNow: byStart(events)
-      .filter(({ e, ms }) => !shown.has(e.id) && ms <= now.getTime() && e.endsLocal !== null && dayOf(e.endsLocal) >= recent && hasUsableEnd(e) && (eventRange(e)?.end.getTime() ?? 0) > now.getTime())
+      .filter(({ e, ms }) => !shown.has(e.id) && ms <= now.getTime() && hasUsableEnd(e) && dayOf(e.endsLocal ?? '') >= recent && (eventRange(e)?.end.getTime() ?? 0) > now.getTime())
       .map(({ e }) => e.id),
     todayUpcoming: byStart(starting).filter(({ ms }) => ms > now.getTime()).map(({ e }) => e.id),
   };
