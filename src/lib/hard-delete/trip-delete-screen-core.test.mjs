@@ -359,7 +359,7 @@ test('起動の続き：消えたと分かった旅行だけを返す', () => {
 
 test('13 言語：この画面が使うキーが全部在り、差し込みの名前がそろう。引用するボタンの名前は、その言語のボタンと同じ', () => {
   const keys = Object.keys(DICTIONARIES.ja).filter((k) => /^hardDelete\.(trip|note)\.|^hardDelete\.(exportCsv|next|running)$/.test(k));
-  equal(keys.length, 27);
+  equal(keys.length, 28);
   equal(Object.keys(DICTIONARIES).length, 13);
   const text = (v) => (typeof v === 'string' ? v : v.other);
   for (const [lang, dict] of Object.entries(DICTIONARIES)) {
@@ -374,4 +374,12 @@ test('13 言語：この画面が使うキーが全部在り、差し込みの�
     ok(dict['hardDelete.trip.second.body'].includes(dict['common.cancel']), lang);
     ok(dict['hardDelete.trip.second.bodyArchived'].includes(dict['common.cancel']), lang);
   }
+});
+
+test('done でも、触らなかった写真・片付けられなかった物が在れば 1 行足す。無ければ足さない', () => {
+  const body = (over) => CORE.tripDeleteOutcome({ id: 7, name: 'A' }, { kind: 'done', droppedPhotos: 0, left: [], ...over }).alert.body.map((m) => m.key);
+  deepEqual(body({}), []);
+  deepEqual(body({ droppedPhotos: 1 }), ['hardDelete.trip.doneLeft']);
+  deepEqual(body({ left: ['attachments'] }), ['hardDelete.trip.doneLeft']);
+  deepEqual(body({ left: ['notifications'] }), ['hardDelete.trip.doneLeft']);
 });

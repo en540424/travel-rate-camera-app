@@ -50,7 +50,7 @@ async function run({ below = ['trip-list'], above = [], first = false, guard = f
     '@/hooks/use-proplus': { useProPlusEntryVisible: () => false },
     '@/hooks/use-purchases': { useIsPro: () => true },
     '@/i18n': { useT: () => (key) => key },
-    '@/lib/hard-delete/trip-delete': { tripDeleteFor: () => ({ deleteTrip: () => new Promise((r) => (settle = r)) }) },
+    '@/lib/hard-delete/trip-delete': { readTripRecordCount: async () => 0, tripDeleteFor: () => ({ deleteTrip: () => new Promise((r) => (settle = r)) }) },
     '@/lib/hard-delete/trip-delete-screen-core': load('lib/hard-delete/trip-delete-screen-core.ts'),
     '@/lib/trip-csv-export': {},
     '@/stores/deleted-trips-store': load('stores/deleted-trips-store.ts'),
@@ -59,7 +59,7 @@ async function run({ below = ['trip-list'], above = [], first = false, guard = f
   });
   const named = (name) => () => h('x', null, name);
   const Edit = () => {
-    const del = useTripDelete({ totals: new Map(), reload: async () => {} });
+    const del = useTripDelete({ reload: async () => {} });
     return h('x', null, `EDIT(leaving=${del.leaving})`, del.row({ id: 7, name: 'A', archived_at: null }), del.overlay);
   };
   /** 未保存の確認のように、外される事を止める画面 */
@@ -96,7 +96,10 @@ async function run({ below = ['trip-list'], above = [], first = false, guard = f
     for (const name of below) await push(name);
     await push('trip-edit');
   }
-  await view.act(() => rowPress());
+  await view.act(async () => {
+    rowPress();
+    await tick();
+  });
   await view.act(() => alerts.at(-1).buttons.find((b) => b.text === 'hardDelete.next').onPress());
   await view.act(async () => {
     alerts.at(-1).buttons.find((b) => b.text === 'hardDelete.trip.confirm').onPress();

@@ -1941,6 +1941,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'hardDelete.trip.confirm': '彻底删除',
   'hardDelete.running': '正在删除',
   'hardDelete.trip.done': '已删除旅行',
+  'hardDelete.trip.doneLeft': '部分文件或已预定的通知可能仍保留在此设备上。',
   'hardDelete.trip.slow.partial': '旅行已删除。正在删除剩余数据。',
   'hardDelete.trip.failed.notReady': '现在无法删除。请重新打开 App 后再试一次。',
   'hardDelete.trip.failed.invalid': 'Pro+ 数据已损坏，无法只删除此旅行。在设置中执行“删除 Pro+ 数据”后即可删除，但所有旅行的 Pro+ 数据都会被删除。',

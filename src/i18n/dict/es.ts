@@ -1944,6 +1944,7 @@ export const es: Record<MessageKey, DictValue> = {
   'hardDelete.trip.confirm': 'Eliminar para siempre',
   'hardDelete.running': 'Eliminando',
   'hardDelete.trip.done': 'Viaje eliminado',
+  'hardDelete.trip.doneLeft': 'Es posible que algunos archivos o notificaciones programadas sigan en este dispositivo.',
   'hardDelete.trip.slow.partial': 'El viaje se ha eliminado. Eliminando los datos restantes.',
   'hardDelete.trip.failed.notReady': 'Ahora no se puede eliminar. Vuelve a abrir la app e inténtalo de nuevo.',
   'hardDelete.trip.failed.invalid': 'Los datos de Pro+ están dañados, así que no se puede eliminar solo este viaje. Podrás eliminarlo si usas “Eliminar datos de Pro+” en Ajustes, pero se eliminarán los datos de Pro+ de todos los viajes.',

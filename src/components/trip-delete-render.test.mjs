@@ -60,6 +60,7 @@ async function mount({ pro = true, records = 3, db = { id: 'db' }, os = 'ios', p
     '@/hooks/use-purchases': { useIsPro: () => pro },
     '@/i18n': { useT: () => t },
     '@/lib/hard-delete/trip-delete': {
+      readTripRecordCount: async () => records,
       tripDeleteFor: (given) => {
         log.flows.push(given);
         return {
@@ -82,11 +83,10 @@ async function mount({ pro = true, records = 3, db = { id: 'db' }, os = 'ios', p
     '@/stores/proplus-store': { useProPlusStore: { getState: () => proPlus } },
     '@/theme/tokens': { color: {}, spacing: {}, typography: { bodyLg: {} } },
   });
-  const totals = new Map([[7, { candidateCount: records > 0 ? 1 : 0, purchasedCount: Math.max(records - 1, 0) }]]);
   const trip = { id: 7, name: '台北', archived_at: null };
   let leavingNow = false;
   const Screen = ({ shown }) => {
-    const del = useTripDelete({ totals, reload: async () => void (log.reloads += 1) });
+    const del = useTripDelete({ reload: async () => void (log.reloads += 1) });
     leavingNow = del.leaving;
     return h('screen', null, h(rn.View, del.behind, del.row(shown)), del.overlay);
   };
@@ -99,7 +99,10 @@ async function mount({ pro = true, records = 3, db = { id: 'db' }, os = 'ios', p
   return {
     log, env, view, alert, press, store, Screen, trip,
     leaving: () => leavingNow,
-    open: () => view.act(() => log.row()),
+    open: () => view.act(async () => {
+      log.row();
+      await tick();
+    }),
     settle: (result) => view.act(async () => {
       env.settle(result);
       await tick();

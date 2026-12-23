@@ -1941,6 +1941,7 @@ export const th: Record<MessageKey, DictValue> = {
   'hardDelete.trip.confirm': 'ลบอย่างถาวร',
   'hardDelete.running': 'กำลังลบ',
   'hardDelete.trip.done': 'ลบทริปแล้ว',
+  'hardDelete.trip.doneLeft': 'ไฟล์หรือการแจ้งเตือนที่ตั้งเวลาไว้บางส่วนอาจยังอยู่ในอุปกรณ์นี้',
   'hardDelete.trip.slow.partial': 'ลบทริปแล้ว กำลังลบข้อมูลที่เหลือ',
   'hardDelete.trip.failed.notReady': 'ตอนนี้ลบไม่ได้ โปรดเปิดแอปใหม่แล้วลองอีกครั้ง',
   'hardDelete.trip.failed.invalid': 'ข้อมูล Pro+ เสียหาย จึงลบเฉพาะทริปนี้ไม่ได้ หากใช้ “ลบข้อมูล Pro+” ในการตั้งค่าแล้วจะลบได้ แต่ข้อมูล Pro+ ของทุกทริปจะถูกลบ',

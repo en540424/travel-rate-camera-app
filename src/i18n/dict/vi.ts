@@ -1943,6 +1943,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'hardDelete.trip.confirm': 'Xóa vĩnh viễn',
   'hardDelete.running': 'Đang xóa',
   'hardDelete.trip.done': 'Đã xóa chuyến đi',
+  'hardDelete.trip.doneLeft': 'Một số tệp hoặc thông báo đã lên lịch có thể vẫn còn trên thiết bị này.',
   'hardDelete.trip.slow.partial': 'Đã xóa chuyến đi. Đang xóa dữ liệu còn lại.',
   'hardDelete.trip.failed.notReady': 'Hiện chưa thể xóa. Hãy mở lại ứng dụng rồi thử lại.',
   'hardDelete.trip.failed.invalid': 'Dữ liệu Pro+ bị hỏng nên không thể chỉ xóa chuyến đi này. Sau khi dùng “Xóa dữ liệu Pro+” trong Cài đặt thì xóa được, nhưng dữ liệu Pro+ của mọi chuyến đi sẽ bị xóa.',

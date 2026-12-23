@@ -1941,6 +1941,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'hardDelete.trip.confirm': 'Supprimer définitivement',
   'hardDelete.running': 'Suppression en cours',
   'hardDelete.trip.done': 'Voyage supprimé',
+  'hardDelete.trip.doneLeft': 'Certains fichiers ou notifications programmées peuvent encore se trouver sur cet appareil.',
   'hardDelete.trip.slow.partial': 'Le voyage est supprimé. Suppression des données restantes.',
   'hardDelete.trip.failed.notReady': 'Suppression impossible pour le moment. Rouvrez l’app et réessayez.',
   'hardDelete.trip.failed.invalid': 'Les données Pro+ sont endommagées : ce voyage ne peut pas être supprimé seul. Il pourra l’être après « Supprimer les données Pro+ » dans les réglages, mais les données Pro+ de tous les voyages seront supprimées.',

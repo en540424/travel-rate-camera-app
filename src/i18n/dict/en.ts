@@ -1944,6 +1944,7 @@ export const en: Record<MessageKey, DictValue> = {
   'hardDelete.trip.confirm': 'Delete permanently',
   'hardDelete.running': 'Deleting',
   'hardDelete.trip.done': 'Trip deleted',
+  'hardDelete.trip.doneLeft': 'Some files or scheduled notifications may still be on this device.',
   'hardDelete.trip.slow.partial': 'The trip has been deleted. Deleting the remaining data.',
   'hardDelete.trip.failed.notReady': 'It can’t be deleted right now. Reopen the app and try again.',
   'hardDelete.trip.failed.invalid': 'The Pro+ data is damaged, so this trip can’t be deleted on its own. You can delete it after using “Delete Pro+ data” in Settings, but that deletes the Pro+ data of all trips.',
