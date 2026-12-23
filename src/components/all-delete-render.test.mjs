@@ -116,7 +116,7 @@ async function mount(dev, { sheet = true, busy = () => false, csv = true, readOn
     'react-native': reactNative, 'react-native-safe-area-context': insets, '@/i18n': i18n, '@/theme/tokens': tokens,
   });
   const { AllDataDelete } = load('components/domain/AllDataDeleteSheet.tsx', {
-    'expo-router': { useNavigation: () => ({ isFocused: focused }) },
+    'expo-router': { router: { push: (href) => (log.pushed ??= []).push(href) }, useNavigation: () => ({ isFocused: focused }) },
     'react-native': reactNative,
     'react-native-safe-area-context': insets,
     '@/components/themed-text': { ThemedText: ({ children, selectable }) => (log.texts.push({ text: children, selectable: !!selectable }), h('text', null, children)) },
@@ -176,7 +176,7 @@ test('行 → 1 回目の確認（CSV の案内）→ シート。語が合う�
   await g.act(() => g.log.rows[t('hardDelete.all.row')]());
   equal(g.log.alerts[0].title, ja['hardDelete.all.first.title']);
   equal(g.log.alerts[0].body, `${ja['hardDelete.all.first.body']}\n\n${ja['hardDelete.all.first.csv']}`);
-  deepEqual(g.log.alerts[0].buttons.map((b) => b.text), [ja['common.cancel'], ja['hardDelete.next']]);
+  deepEqual(g.log.alerts[0].buttons.map((b) => b.text), [ja['common.cancel'], ja['hardDelete.exportCsv'], ja['hardDelete.next']]);
   equal(g.log.modal.visible, false);
   await g.alert(ja['hardDelete.next']);
   equal(g.log.modal.visible, true);
@@ -197,6 +197,16 @@ test('行 → 1 回目の確認（CSV の案内）→ シート。語が合う�
   // 直して書き戻さない
   equal(g.log.inputs.at(-1).value, ' 削除 ');
   deepEqual([dev.log.writes, dev.log.reloads, dev.kv.size, dev.flow.view().kind], [0, 0, 0, 'open']);
+});
+
+test('1 回目の確認の「CSVを書き出す」は旅行ごとの一覧を開くだけ。何も書かず、シートは出ない', async () => {
+  const dev = device();
+  const g = await mount(dev);
+  await React.act(async () => g.log.rows[t('hardDelete.all.row')]());
+  await settle();
+  await React.act(async () => g.log.alerts.at(-1).buttons.find((b) => b.text === t('hardDelete.exportCsv')).onPress());
+  await settle();
+  deepEqual([g.log.pushed, dev.log.writes, g.log.alerts.length, g.log.modal?.visible ?? false], [['/trip-csv-export'], 0, 1, false]);
 });
 
 test('背景・Android の戻るでは閉じず、背景は「閉じる」と読ませない。「キャンセル」で閉じて入力が消える', async () => {

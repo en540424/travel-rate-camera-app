@@ -48,6 +48,7 @@ export default function RootLayout() {
               }}
             />
             <Stack.Screen name="data-management" options={{ headerShown: true, title: t('settings.row.dataManagement') }} />
+            <Stack.Screen name="trip-csv-export" options={{ headerShown: true, title: t('hardDelete.exportCsv') }} />
             <Stack.Screen name="help" options={{ headerShown: true, title: t('settings.row.help') }} />
             <Stack.Screen name="app-info" options={{ headerShown: true, title: t('settings.row.about') }} />
             <Stack.Screen name="pro" options={{ headerShown: true, title: t('nav.pro') }} />

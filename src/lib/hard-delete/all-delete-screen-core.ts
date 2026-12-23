@@ -1,6 +1,6 @@
 /**
  * PX-08 の確認の画面の決め（HD-10。設計書 `design/px07-08-hard-delete-design-2026-12.md` §4・§6-2・§6-3）。React を使わない純粋な部品：
- * 行を押す → 検査 → 1 回目の確認 → シート（語の入力）→ 流れの `confirm` → 案内か結果。文はキーで持ち、出す・消すは全部呼び手の口。
+ * 行を押す → 検査 → 1 回目の確認 → シート（語の入力）→ 流れの `confirm` → 案内か結果。1 回目の確認から CSV の一覧へも出られる（H-X55。段は idle へ戻す）。文はキーで持ち、出す・消すは全部呼び手の口。
  *
  * 決まり：
  * - 流れの `confirm` を呼ぶのは、シートの「すべて削除」の 1 か所だけ。語が合う時だけで、同じ確認からは 1 回だけ
@@ -13,9 +13,9 @@ import type { AllDeleteConfirm, AllDeletePrecheck } from './all-delete-flow-core
 import { matchesConfirmWord } from './confirm-word-core';
 
 export type AllDeleteTarget = {
-  /** この画面に CSV の書き出しの行がある人（Pro 以上。H-X55 (a)） */
+  /** この画面に CSV の書き出しの行がある人（Pro 以上。H-X55）。1 回目の確認に CSV の案内とボタンを出す */
   csv: boolean;
-  /** 無料版：閲覧のみの旅行は、1 件ずつは削除できない（H-X52 の入口が編集画面だけの間） */
+  /** 無料版：閲覧のみの旅行は「旅行の記録」の一番下から 1 件ずつ削除できる（H-X52） */
   readOnlyNote: boolean;
 };
 
@@ -32,6 +32,8 @@ export type AllDeleteScreenPorts = {
   precheck(): Promise<AllDeletePrecheck>;
   /** 手順 0〜2。**シートの「すべて削除」の後だけ呼ばれる** */
   confirm(onSlow: () => void): Promise<AllDeleteConfirm>;
+  /** 旅行ごとの CSV の一覧へ移る（H-X55）。戻った後に、確認は出し直さない */
+  openCsv(): void;
 };
 
 /**
@@ -120,6 +122,15 @@ export function createAllDeleteScreen() {
       firstTexts(target),
       [
         { label: 'common.cancel', style: 'cancel', onPress: cancel },
+        ...(target.csv
+          ? [{
+              label: 'hardDelete.exportCsv' as const,
+              onPress: only(id, 'first', ports, () => {
+                set(IDLE);
+                ports.openCsv();
+              }),
+            }]
+          : []),
         { label: 'hardDelete.next', onPress: only(id, 'first', ports, () => set({ ...IDLE, phase: 'second' })) },
       ],
       cancel,

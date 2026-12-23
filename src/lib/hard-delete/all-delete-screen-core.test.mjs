@@ -20,7 +20,7 @@ const deferred = () => {
 };
 
 function ports(over = {}) {
-  const log = { alerts: [], precheck: 0, confirm: 0, onSlow: null };
+  const log = { alerts: [], precheck: 0, confirm: 0, onSlow: null, csv: 0 };
   const state = { focused: true, busy: false };
   return {
     log,
@@ -28,6 +28,7 @@ function ports(over = {}) {
     alert: (title, body, buttons, onDismiss) => log.alerts.push({ title, body, buttons, onDismiss }),
     focused: () => state.focused,
     busy: () => state.busy,
+    openCsv: () => void (log.csv += 1),
     precheck: over.precheck ?? (async () => (log.precheck++, 'ok')),
     confirm: over.confirm ?? (async (onSlow) => ((log.confirm++), (log.onSlow = onSlow), { kind: 'reloading' })),
   };
@@ -271,6 +272,39 @@ test('1 回目の文：CSV の案内は書き出せる人だけ、閲覧のみ�
   deepEqual(firstTexts({ csv: false, readOnlyNote: false }), ['hardDelete.all.first.body']);
   deepEqual(firstTexts({ csv: true, readOnlyNote: false }), ['hardDelete.all.first.body', 'hardDelete.all.first.csv']);
   deepEqual(firstTexts({ csv: false, readOnlyNote: true }), ['hardDelete.all.first.body', 'hardDelete.all.first.readOnlyTrips']);
+});
+
+test('CSV のボタンは書き出せる人だけ。押すと段は idle に戻って一覧を開き、確認は出し直さず、古いボタンは効かない', async () => {
+  const labels = (p) => p.log.alerts.at(-1).buttons.map((b) => b.label);
+  const without = ports();
+  await createAllDeleteScreen().open(target, without);
+  deepEqual(labels(without), ['common.cancel', 'hardDelete.next']);
+
+  const p = ports();
+  const screen = createAllDeleteScreen();
+  await screen.open({ csv: true, readOnlyNote: false }, p);
+  deepEqual(labels(p), ['common.cancel', 'hardDelete.exportCsv', 'hardDelete.next']);
+  const old = p.log.alerts.at(-1);
+  press(p, 'hardDelete.exportCsv');
+  deepEqual([screen.getState().phase, p.log.csv, p.log.alerts.length, p.log.confirm], ['idle', 1, 1, 0]);
+  for (const b of old.buttons) b.onPress();
+  deepEqual([screen.getState().phase, p.log.csv], ['idle', 1]);
+
+  // 手前でない時は開かない
+  await screen.open({ csv: true, readOnlyNote: false }, p);
+  p.state.focused = false;
+  press(p, 'hardDelete.exportCsv');
+  deepEqual([screen.getState().phase, p.log.csv], ['idle', 1]);
+});
+
+test('辞書 13 言語：CSV の案内はボタンの語を、閲覧のみの注記は記録の画面の名前を、そのまま含む', () => {
+  for (const [language, dict] of Object.entries(DICTIONARIES)) {
+    ok(dict['hardDelete.all.first.csv'].includes(dict['hardDelete.exportCsv']), `${language} csv`);
+    ok(dict['hardDelete.all.first.readOnlyTrips'].includes(dict['nav.tripRecords']), `${language} readOnly`);
+    for (const key of ['hardDelete.trip.first.readOnly', 'tripCsvExport.note', 'tripCsvExport.empty', 'tripCsvExport.orphan', 'tripCsvExport.failed', 'tripCsvExport.retry']) {
+      ok(typeof dict[key] === 'string' && dict[key] !== '', `${language} ${key}`);
+    }
+  }
 });
 
 test('辞書 13 言語：画面の全部のキーが在り、語は設計書 §6-3 の表のとおりで、案内の {word} に入る', () => {
