@@ -61,12 +61,13 @@ function device(options = {}) {
 }
 
 /** 門を 1 つ描き、中にデータ管理の一番下の部品を置く。同じ `dev` でもう一度呼ぶと、作り直し */
-async function mount(dev, { sheet = true, busy = () => false, csv = true, readOnlyNote = false } = {}) {
-  const log = { alerts: [], announced: [], buttons: {}, rows: {}, inputs: [], modal: null, inner: null, back: new Set(), childMounts: 0 };
+async function mount(dev, { sheet = true, busy = () => false, csv = true, readOnlyNote = false, focused = () => true } = {}) {
+  const log = { alerts: [], announced: [], buttons: {}, rows: {}, rowBusy: false, inputs: [], texts: [], modal: null, inner: null, overlayStyle: null, back: new Set(), childMounts: 0 };
   const reactNative = {
     Platform: { OS: 'android' },
-    View: ({ children, pointerEvents, accessibilityElementsHidden, importantForAccessibility }) => {
+    View: ({ children, style, pointerEvents, accessibilityElementsHidden, importantForAccessibility, accessibilityViewIsModal }) => {
       if (pointerEvents) log.inner = { pointerEvents, accessibilityElementsHidden, importantForAccessibility };
+      if (accessibilityViewIsModal) log.overlayStyle = style;
       return h('view', null, children);
     },
     Text: host('text'),
@@ -81,7 +82,7 @@ async function mount(dev, { sheet = true, busy = () => false, csv = true, readOn
       if (accessibilityLabel) log.buttons[accessibilityLabel] = { onPress, disabled: !!disabled, accessible };
       return h('btn', null, typeof children === 'function' ? children({ pressed: false }) : children);
     },
-    StyleSheet: { create: (o) => o, absoluteFill: {} },
+    StyleSheet: { create: (o) => o, absoluteFill: 'absolute-fill' },
     Alert: { alert: (title, body, buttons) => log.alerts.push({ title, body, buttons }) },
     Keyboard: { dismiss: () => {} },
     AccessibilityInfo: { announceForAccessibility: (m) => log.announced.push(m) },
@@ -115,14 +116,14 @@ async function mount(dev, { sheet = true, busy = () => false, csv = true, readOn
     'react-native': reactNative, 'react-native-safe-area-context': insets, '@/i18n': i18n, '@/theme/tokens': tokens,
   });
   const { AllDataDelete } = load('components/domain/AllDataDeleteSheet.tsx', {
-    'expo-router': { useNavigation: () => ({ isFocused: () => true }) },
+    'expo-router': { useNavigation: () => ({ isFocused: focused }) },
     'react-native': reactNative,
     'react-native-safe-area-context': insets,
-    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/themed-text': { ThemedText: ({ children, selectable }) => (log.texts.push({ text: children, selectable: !!selectable }), h('text', null, children)) },
     '@/components/ui': {
       ActionSheet,
       FormInput: (props) => (log.inputs.push(props), h('field', null, `[${props.value}]`)),
-      SettingRow: ({ label, onPress }) => ((log.rows[label] = onPress), h('row', null, label)),
+      SettingRow: ({ label, onPress, busy }) => ((log.rows[label] = onPress), (log.rowBusy = !!busy), h('row', null, label)),
       SettingSection: ({ title, children }) => h('section', null, title, children),
     },
     '@/hooks/use-hard-delete-db': { useHardDeleteDb: () => ({}) },
@@ -354,10 +355,90 @@ test('ほかの処理が動いている・無料版の注記・CSV の案内な�
   const dev = device();
   const g = await mount(dev, { busy: () => true });
   await g.act(() => g.log.rows[t('hardDelete.all.row')]());
-  equal(g.log.alerts.at(-1).body, ja['hardDelete.failed.notStarted']);
+  equal(g.log.alerts.at(-1).body, ja['hardDelete.all.failed.busy']);
   await g.unmount();
   const free = await mount(dev, { csv: false, readOnlyNote: true });
   await free.act(() => free.log.rows[t('hardDelete.all.row')]());
   equal(free.log.alerts.at(-1).body, `${ja['hardDelete.all.first.body']}\n\n${ja['hardDelete.all.first.readOnlyTrips']}`);
   equal(dev.log.writes, 0);
+});
+
+test('語は、語だけの行を写せる（文の行は選べない。13 言語の語順はそのまま）', async () => {
+  const g = await mount(device());
+  await g.toSheet();
+  const selectable = g.log.texts.filter((x) => x.selectable).map((x) => x.text);
+  deepEqual([...new Set(selectable)], [ja['hardDelete.all.word']]);
+  ok(g.log.texts.some((x) => x.text === t('hardDelete.all.prompt', { word: '削除' }) && !x.selectable));
+});
+
+test('キーボードの「完了」では消し始めない', async () => {
+  const dev = device();
+  const g = await mount(dev);
+  await g.toSheet();
+  await g.type('削除');
+  await g.act(() => g.log.inputs.at(-1).onSubmitEditing?.({ nativeEvent: { text: '削除' } }));
+  deepEqual([dev.log.writes, dev.flow.view().kind], [0, 'open']);
+});
+
+test('手前でない画面では、確認を出さない（部品の focused の結線）', async () => {
+  const g = await mount(device(), { focused: () => false });
+  await g.act(() => g.log.rows[t('hardDelete.all.row')]());
+  deepEqual([g.log.alerts.length, g.log.modal.visible], [0, false]);
+});
+
+test('覆いは画面いっぱい', async () => {
+  const g = await mount(device());
+  await g.toSheet();
+  await g.type('削除');
+  await g.press(ja['hardDelete.all.confirm']);
+  equal(g.log.overlayStyle, 'absolute-fill');
+});
+
+test('ActionSheet：頼まないシートは、キーボードを避ける部品を使わない（今までのシートを変えない）', async () => {
+  const seen = [];
+  const { ActionSheet } = load('components/ui/ActionSheet.tsx', {
+    'react-native': {
+      KeyboardAvoidingView: ({ children }) => (seen.push('avoid'), h('avoid', null, children)),
+      View: host('view'), Modal: host('modal'), Pressable: host('btn'), StyleSheet: { create: (o) => o, absoluteFill: {} },
+    },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
+    '@/i18n': { useT: () => t },
+    '@/theme/tokens': { color: {}, radius: {}, shadow: {}, spacing: {} },
+  });
+  await render(h(ActionSheet, { visible: true, onClose: () => {} }, 'x'));
+  deepEqual(seen, []);
+});
+
+test('検査の間は、行が busy になって読み上げる。二重押しは効かない。終われば戻る', async () => {
+  const dev = device();
+  let calls = 0;
+  let release;
+  dev.flow.precheck = () => (calls++, new Promise((r) => (release = r)));
+  const g = await mount(dev);
+  equal(g.log.rowBusy, false);
+  await g.act(() => g.log.rows[t('hardDelete.all.row')]());
+  equal(g.log.rowBusy, true);
+  ok(g.log.announced.includes(ja['hardDelete.all.gate.checking']));
+  await g.act(() => g.log.rows[t('hardDelete.all.row')]());
+  equal(calls, 1);
+  await g.act(() => release('ok'));
+  deepEqual([g.log.rowBusy, g.log.alerts.length], [false, 1]);
+});
+
+test('本物の SettingRow：busy は回る印・押せない・読み上げの状態。busy を渡さない行は今までどおり', async () => {
+  let pressable;
+  const { SettingRow } = load('components/ui/SettingRow.tsx', {
+    'react-native': {
+      ActivityIndicator: () => h('spinner', null, '(spinner)'), View: host('view'), StyleSheet: { create: (o) => o },
+      Pressable: (props) => ((pressable = props), h('btn', null, props.children)),
+    },
+    '@/components/themed-text': { ThemedText: host('text') },
+    '@/theme/tokens': { color: {}, radius: {} },
+  });
+  const busy = await render(h(SettingRow, { label: 'x', onPress: () => {}, busy: true }));
+  ok(busy.text().includes('(spinner)'));
+  deepEqual([pressable.disabled, pressable.accessibilityState], [true, { busy: true, disabled: true }]);
+  const idle = await render(h(SettingRow, { label: 'x', onPress: () => {} }));
+  ok(!idle.text().includes('(spinner)'));
+  deepEqual([pressable.disabled, pressable.accessibilityState], [false, undefined]);
 });

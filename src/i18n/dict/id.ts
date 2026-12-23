@@ -1840,5 +1840,6 @@ export const id: Record<MessageKey, DictValue> = {
   'hardDelete.all.failed.unreadable': 'Saat ini tidak dapat dihapus. Buka kembali aplikasi lalu coba lagi. Jika terus terjadi, jalankan dulu “Hapus data Pro+” di Pengaturan.',
   'hardDelete.all.failed.notStartedAfter': 'Penghapusan baru tidak dapat dimulai. Sebagian data mungkin sudah terhapus oleh penghapusan yang dimulai sebelumnya. Sisanya mungkin dihapus saat aplikasi dibuka berikutnya.',
   'hardDelete.all.failed.reopen': 'Persiapan penghapusan sebelumnya belum selesai, jadi penghapusan baru tidak dimulai. Penghapusan yang dikonfirmasi sebelumnya masih tertunda dan mungkin dimulai saat aplikasi dibuka berikutnya. Tutup aplikasi lalu buka kembali.',
+  'hardDelete.all.failed.busy': 'Coba lagi setelah proses lain selesai. Jika terus terjadi, buka kembali aplikasi.',
   'hardDelete.all.writeSlow': 'Prosesnya cukup lama. Jika tidak selesai, tutup aplikasi, buka kembali, dan jika data masih ada, hapus lagi.',
 };

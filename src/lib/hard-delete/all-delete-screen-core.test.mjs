@@ -185,12 +185,12 @@ describe('確認の前に何も呼ばない', () => {
     a.state.busy = true;
     const screen = createAllDeleteScreen();
     await screen.open(target, a);
-    deepEqual([screen.getState().phase, a.log.precheck, a.log.alerts[0].body], ['idle', 0, ['hardDelete.failed.notStarted']]);
+    deepEqual([screen.getState().phase, a.log.precheck, a.log.alerts[0].body], ['idle', 0, ['hardDelete.all.failed.busy']]);
     const b = await at('second');
     b.screen.type('削除');
     b.p.state.busy = true;
     await b.screen.submit('削除', b.p);
-    deepEqual([b.screen.getState().phase, b.screen.getState().message, b.p.log.confirm], ['result', 'hardDelete.failed.notStarted', 0]);
+    deepEqual([b.screen.getState().phase, b.screen.getState().message, b.p.log.confirm], ['result', 'hardDelete.all.failed.busy', 0]);
   });
 });
 
@@ -280,7 +280,7 @@ test('辞書 13 言語：画面の全部のキーが在り、語は設計書 §6
   };
   const keys = [
     ...['section', 'row', 'first.title', 'first.body', 'first.readOnlyTrips', 'first.csv', 'second.title', 'second.body', 'note.outside',
-      'note.plan', 'prompt', 'word', 'confirm', 'reopen', 'failed.unreadable', 'failed.notStartedAfter', 'failed.reopen', 'writeSlow']
+      'note.plan', 'prompt', 'word', 'confirm', 'reopen', 'failed.unreadable', 'failed.notStartedAfter', 'failed.reopen', 'failed.busy', 'writeSlow']
       .map((k) => `hardDelete.all.${k}`),
     'hardDelete.note.subscription', 'hardDelete.note.photos', 'hardDelete.next', 'hardDelete.failed.notStarted', 'hardDelete.failed.newerVersion',
     'hardDelete.all.gate.reopenHint', 'common.cancel', 'common.close', 'common.ok',
@@ -294,6 +294,6 @@ test('辞書 13 言語：画面の全部のキーが在り、語は設計書 §6
     // 削除を始める前の入口の名前は、門の聞き直しが引く名前と同じ
     ok(dict['hardDelete.all.gate.askBefore'].includes(dict['hardDelete.all.row']), `${language} row`);
     // 日本語の「終了」は旅行の終了なので、開き直しの案内は「閉じて」
-    if (language === 'ja') for (const k of ['reopen', 'failed.reopen', 'writeSlow']) ok(!dict[`hardDelete.all.${k}`].includes('終了'), k);
+    if (language === 'ja') for (const k of ['reopen', 'failed.reopen', 'failed.busy', 'writeSlow']) ok(!dict[`hardDelete.all.${k}`].includes('終了'), k);
   }
 });

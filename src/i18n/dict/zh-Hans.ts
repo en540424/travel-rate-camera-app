@@ -1840,5 +1840,6 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'hardDelete.all.failed.unreadable': '目前无法删除。请重新打开 App 后再试。如果问题持续，请先在设置中执行“删除 Pro+ 数据”。',
   'hardDelete.all.failed.notStartedAfter': '无法开始新的删除。之前开始的删除可能已经删除了部分数据。下次打开 App 时可能会继续删除其余数据。',
   'hardDelete.all.failed.reopen': '上一次删除的准备尚未完成，因此没有开始新的删除。之前确认的删除尚未执行，下次打开 App 时可能会开始。请退出 App 后重新打开。',
+  'hardDelete.all.failed.busy': '请等其他处理完成后再试。如果问题持续，请重新打开 App。',
   'hardDelete.all.writeSlow': '耗时较长。如果一直没有完成，请退出 App 后重新打开；如果数据仍在，请再删除一次。',
 };

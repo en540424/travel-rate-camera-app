@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { color, radius } from '@/theme/tokens';
@@ -15,20 +15,24 @@ export interface SettingRowProps {
   onPress?: () => void;
   /** 破壊的アクション（全削除など）は赤字に */
   danger?: boolean;
+  /** 押した後の待ち：回る印を出し、押せなくして、読み上げの状態も busy にする */
+  busy?: boolean;
 }
 
 /** 設定・データ管理の1行（左ラベル / 右に値・バッジ・シェブロン）。SettingSection 内で使用。 */
-export function SettingRow({ label, value, badge, icon, onPress, danger }: SettingRowProps) {
+export function SettingRow({ label, value, badge, icon, onPress, danger, busy = false }: SettingRowProps) {
   return (
     <Pressable
       onPress={onPress}
-      disabled={onPress == null}
+      disabled={onPress == null || busy}
+      accessibilityState={busy ? { busy: true, disabled: true } : undefined}
       style={({ pressed }) => [styles.row, pressed && onPress != null && styles.pressed]}>
       {icon != null && <View style={styles.icon}>{icon}</View>}
       <ThemedText style={[styles.label, danger && styles.labelDanger]} numberOfLines={1}>
         {label}
       </ThemedText>
       <View style={styles.right}>
+        {busy && <ActivityIndicator size="small" color={color.primary} />}
         {badge != null && (
           <View style={styles.badge}>
             <ThemedText style={styles.badgeText}>{badge}</ThemedText>

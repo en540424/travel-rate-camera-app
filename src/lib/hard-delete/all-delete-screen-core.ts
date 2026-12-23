@@ -138,7 +138,7 @@ export function createAllDeleteScreen() {
     /** 赤い行を押した。確認の途中は何もしない（二重押し） */
     async open(target: AllDeleteTarget, ports: AllDeleteScreenPorts): Promise<void> {
       if (state.phase !== 'idle' || !alive) return;
-      if (ports.busy()) return tell(ports, 'hardDelete.failed.notStarted');
+      if (ports.busy()) return tell(ports, 'hardDelete.all.failed.busy');
       session += 1;
       const id = session;
       set({ phase: 'checking' });
@@ -171,7 +171,7 @@ export function createAllDeleteScreen() {
     /** 「すべて削除」。`word`：今の表示言語の語 */
     async submit(word: string, ports: AllDeleteScreenPorts): Promise<void> {
       if (state.phase !== 'second' || !alive || !ports.focused() || !matchesConfirmWord(state.input, word)) return;
-      if (ports.busy()) return set({ phase: 'result', input: '', message: 'hardDelete.failed.notStarted' });
+      if (ports.busy()) return set({ phase: 'result', input: '', message: 'hardDelete.all.failed.busy' });
       // 呼ぶ前に同期で進める（連打で 2 回流さない。ここから戻れない）
       set({ phase: 'running', input: '', slow: false, message: null });
       let result: AllDeleteConfirm;

@@ -1842,5 +1842,6 @@ export const vi: Record<MessageKey, DictValue> = {
   'hardDelete.all.failed.unreadable': 'Hiện chưa thể xóa. Hãy mở lại ứng dụng rồi thử lại. Nếu vẫn vậy, trước hết hãy dùng “Xóa dữ liệu Pro+” trong Cài đặt.',
   'hardDelete.all.failed.notStartedAfter': 'Không thể bắt đầu lần xóa mới. Lần xóa đã bắt đầu trước đó có thể đã xóa một phần dữ liệu. Phần còn lại có thể được xóa vào lần mở ứng dụng tiếp theo.',
   'hardDelete.all.failed.reopen': 'Việc chuẩn bị cho lần xóa trước chưa xong nên chưa bắt đầu lần mới. Lần xóa bạn đã xác nhận trước đó vẫn đang chờ và có thể bắt đầu vào lần mở ứng dụng tiếp theo. Hãy thoát ứng dụng rồi mở lại.',
+  'hardDelete.all.failed.busy': 'Hãy thử lại sau khi tác vụ khác hoàn tất. Nếu vẫn vậy, hãy mở lại ứng dụng.',
   'hardDelete.all.writeSlow': 'Đang mất nhiều thời gian. Nếu không hoàn tất, hãy thoát ứng dụng rồi mở lại, và nếu dữ liệu vẫn còn, hãy xóa lần nữa.',
 };

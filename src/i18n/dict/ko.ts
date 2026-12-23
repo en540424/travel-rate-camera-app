@@ -1840,5 +1840,6 @@ export const ko: Record<MessageKey, DictValue> = {
   'hardDelete.all.failed.unreadable': '지금은 삭제할 수 없습니다. 앱을 다시 연 뒤 시도해 주세요. 계속되면 먼저 설정의 “Pro+ 데이터 삭제”를 실행해 주세요.',
   'hardDelete.all.failed.notStartedAfter': '새 삭제를 시작하지 못했습니다. 이전에 시작한 삭제로 일부 데이터는 이미 삭제되었을 수 있습니다. 다음에 앱을 열 때 나머지를 삭제할 수 있습니다.',
   'hardDelete.all.failed.reopen': '이전 삭제 준비가 끝나지 않아 새로 시작하지 않았습니다. 이전에 확인한 삭제가 남아 있어 다음에 앱을 열 때 시작될 수 있습니다. 앱을 종료한 뒤 다시 열어 주세요.',
+  'hardDelete.all.failed.busy': '다른 작업이 끝난 뒤에 다시 시도해 주세요. 계속되면 앱을 다시 열어 주세요.',
   'hardDelete.all.writeSlow': '시간이 걸리고 있습니다. 끝나지 않으면 앱을 종료한 뒤 다시 열고, 데이터가 남아 있으면 다시 삭제해 주세요.',
 };

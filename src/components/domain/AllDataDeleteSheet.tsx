@@ -37,6 +37,12 @@ export function AllDataDelete({ busy, ...target }: AllDeleteTarget & { busy: () 
     return () => screen.detach();
   }, [screen]);
 
+  // 検査の間（押した事が分かるように、行に回る印を出して読み上げる）
+  const checking = phase === 'checking' ? t('hardDelete.all.gate.checking') : '';
+  useEffect(() => {
+    if (checking) AccessibilityInfo.announceForAccessibility(checking);
+  }, [checking]);
+
   // 結果の読み上げ。進行の文は、中を覆う門が読み上げる
   const result = phase === 'result' && state.message ? t(state.message) : '';
   useEffect(() => {
@@ -60,7 +66,7 @@ export function AllDataDelete({ busy, ...target }: AllDeleteTarget & { busy: () 
   return (
     <>
       <SettingSection title={t('hardDelete.all.section')}>
-        <SettingRow label={t('hardDelete.all.row')} danger onPress={() => void screen.open(target, ports())} />
+        <SettingRow label={t('hardDelete.all.row')} danger busy={phase === 'checking'} onPress={() => void screen.open(target, ports())} />
       </SettingSection>
       {/* 背景と Android の戻るでは閉じない（閉じるのは「キャンセル」だけ） */}
       <ActionSheet visible={visible} onClose={() => {}} closeOnBackdropPress={false} avoidKeyboard style={[styles.sheet, { marginTop: insets.top }]}>
@@ -74,7 +80,9 @@ export function AllDataDelete({ busy, ...target }: AllDeleteTarget & { busy: () 
           ))}
           {phase === 'second' && (
             <>
-              <ThemedText style={styles.prompt} selectable>{prompt}</ThemedText>
+              <ThemedText style={styles.prompt}>{prompt}</ThemedText>
+              {/* iOS の長押しは Text の全文を写すので、写せる語は語だけの行にする */}
+              <ThemedText style={styles.word} selectable>{word}</ThemedText>
               <FormInput
                 value={input}
                 onChangeText={(text) => screen.type(text)}
@@ -125,6 +133,7 @@ const styles = StyleSheet.create({
   title: { ...typography.title, color: color.text, textAlign: 'center' },
   text: { ...typography.bodyLg, color: color.body },
   prompt: { ...typography.bodyLg, color: color.text },
+  word: { ...typography.title, color: color.text, textAlign: 'center' },
   button: {
     minHeight: button.primary.height,
     borderRadius: button.primary.radius,

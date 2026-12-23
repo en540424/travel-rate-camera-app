@@ -692,6 +692,10 @@ describe('静的な守り', () => {
     ok(!/\bModal\b/.test(gate));
   });
 
+  test('部品：中の包みは平らにさせない（覆う時に native の木を付け直さない）', () => {
+    ok(/<View\s+style=\{styles\.inner\}(\s*\/\/[^\n]*\n)*\s*collapsable=\{false\}/.test(gate));
+  });
+
   test('部品：スプラッシュを消す・戻るを止めるのは、門の画面を出した時だけ', () => {
     ok(/const blocking = screen !== null;/.test(gate));
     ok(/if \(blocking\) void SplashScreen\.hideAsync\(\);/.test(gate));

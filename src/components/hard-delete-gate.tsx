@@ -58,6 +58,8 @@ export function HardDeleteGate({ children }: { children: ReactNode }) {
     <>
       <View
         style={styles.inner}
+        // 平らにさせない：覆う時に属性が付くと、native の木が付け直しになる（Fabric。開いているシートと画面がちらつく）
+        collapsable={false}
         pointerEvents={screen ? 'none' : 'auto'}
         accessibilityElementsHidden={screen !== null}
         importantForAccessibility={screen ? 'no-hide-descendants' : 'auto'}>

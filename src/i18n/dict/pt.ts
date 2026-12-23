@@ -1840,5 +1840,6 @@ export const pt: Record<MessageKey, DictValue> = {
   'hardDelete.all.failed.unreadable': 'Não é possível apagar agora. Abra o app novamente e tente de novo. Se continuar, use antes “Apagar dados do Pro+” nos Ajustes.',
   'hardDelete.all.failed.notStartedAfter': 'Não foi possível iniciar uma nova exclusão. A exclusão iniciada antes pode já ter apagado parte dos dados. O restante poderá ser apagado na próxima vez que você abrir o app.',
   'hardDelete.all.failed.reopen': 'O pedido anterior para apagar ainda está sendo preparado, por isso um novo não foi iniciado. Um pedido para apagar confirmado antes está pendente e pode começar na próxima vez que você abrir o app. Encerre o app e abra-o novamente.',
+  'hardDelete.all.failed.busy': 'Tente de novo depois que a outra tarefa terminar. Se continuar, abra o app novamente.',
   'hardDelete.all.writeSlow': 'Está demorando. Se não terminar, encerre o app, abra-o novamente e, se os dados ainda estiverem lá, apague de novo.',
 };

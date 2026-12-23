@@ -1840,5 +1840,6 @@ export const fr: Record<MessageKey, DictValue> = {
   'hardDelete.all.failed.unreadable': 'Suppression impossible pour le moment. Rouvrez l’app et réessayez. Si cela persiste, utilisez d’abord « Supprimer les données Pro+ » dans les réglages.',
   'hardDelete.all.failed.notStartedAfter': 'Impossible de lancer une nouvelle suppression. La suppression lancée précédemment a peut-être déjà effacé une partie des données. Le reste pourra être supprimé à la prochaine ouverture de l’app.',
   'hardDelete.all.failed.reopen': 'La suppression précédente est encore en préparation : aucune nouvelle suppression n’a été lancée. Une suppression confirmée précédemment est en attente et pourrait commencer à la prochaine ouverture de l’app. Fermez l’app puis rouvrez-la.',
+  'hardDelete.all.failed.busy': 'Réessayez une fois l’autre opération terminée. Si cela persiste, rouvrez l’app.',
   'hardDelete.all.writeSlow': 'Cela prend du temps. Si cela ne se termine pas, fermez l’app, rouvrez-la et, si vos données sont toujours là, supprimez-les à nouveau.',
 };
