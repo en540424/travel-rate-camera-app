@@ -20,7 +20,7 @@ import {
 } from './proplus-v2-core';
 import { openableMapUrl } from './map-link-core';
 import type { Place } from './places-core';
-import { eventRange, hasUsableEnd, parseLocal, type TripEvent } from './trip-events-core';
+import { eventRange, hasUsableEnd, isValidTimeZone, parseLocal, type TripEvent } from './trip-events-core';
 import { normalizeForSearch, searchNeedle } from './search-normalize-core';
 import { fieldHasTerm, isNameTerm, MATCH_TIERS, matchSearchFields, parseSearchTerms, type ParsedSearch } from './search-terms-core';
 
@@ -118,6 +118,8 @@ function localMs(local: string, allDay: boolean): number | null {
 function whenOf(nowMs: number | undefined): When<TripEvent> {
   if (nowMs === undefined) return { upcoming: () => false, group: () => 0, start: () => 0 };
   const cache = new Map<TripEvent, { group: number; start: number }>();
+  const zones = new Map<string, boolean>();
+  const zoneOk = (tz: string) => zones.get(tz) ?? zones.set(tz, isValidTimeZone(tz)).get(tz)!;
   const of = (e: TripEvent) => {
     let v = cache.get(e);
     if (v) return v;
@@ -126,7 +128,9 @@ function whenOf(nowMs: number | undefined): When<TripEvent> {
       v = { group: 2, start: 0 };
     } else {
       // 逆順の行で「終わった」にしないように、始まりと終わりの遅い方を見る
-      const last = Math.max(start, (e.endsLocal === null ? null : localMs(e.endsLocal, e.allDay)) ?? start);
+      let last = Math.max(start, (e.endsLocal === null ? null : localMs(e.endsLocal, e.allDay)) ?? start);
+      // 終わりの時刻帯が読めない予定は、遠くても終わりを使わない（名前だけ確かめる。`hasUsableEnd` と同じ扱い）
+      if (last > start && !e.allDay && e.endsTz && !zoneOk(e.endsTz)) last = start;
       let upcoming = last > nowMs;
       if (Math.abs(last - nowMs) <= ZONE_WINDOW_MS) {
         // 使えない終わり（逆順・読めない）は、終わりなしと同じ長さで決める

@@ -16,6 +16,7 @@ import { Limits, V2 } from './proplus-v2-fixtures.mjs';
 
 const Q = await import('./proplus-search-core.ts');
 const S = await import('./search-screen-core.ts');
+const { formatEventTimeLocal } = await import('../../utils/locale-date-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator, placeholdersOf, APP_LANGUAGES } = await import('../../i18n/i18n-core.ts');
 
@@ -443,4 +444,26 @@ test('W-17：添付の見出しの件数は「以上」にしない（記録の�
   assert.deepEqual(v.groups.filter((g) => g.countIsLowerBound).map((g) => g.kind), ['history']);
   // 添付の行は、添付の詳細へ行く（id を渡す）。押せない行（予定・場所）とは違う
   assert.deepEqual(att.rows[0].target, { kind: 'route', pathname: '/proplus/attachments-detail', params: { id: att.rows[0].key.slice('attachments:'.length) } });
+});
+
+test('画面の行：終わりの時刻帯がある予定は、地名と開始・終了の注記が出る（行の組み立てが endsTz を渡す）', () => {
+  const flight = event('f', 'flight', '', 1, { startsLocal: '2026-12-20T23:55', endsLocal: '2026-12-21T05:00', tz: 'Asia/Tokyo', endsTz: 'Asia/Bangkok' });
+  const [row] = groupOf(viewOf(stateOf({ events: [flight] }), 'flight'), 'events').rows;
+  const timeOf = (e) => formatEventTimeLocal(e, tJa, '24h', 'ja');
+  const text = S.factText(row.fact, tJa, { deviceTz: 'Asia/Tokyo', timeOf });
+  assert.ok(text.includes('（Bangkok）') && text.includes(tJa('proplus.event.timeZonesNote', { start: 'Asia/Tokyo', end: 'Asia/Bangkok' })), text);
+});
+
+test('時期：2 日以内の逆順の行は、終わりなしの長さで決める。終わりの時刻帯が読めない予定は、終わりが遠くても始まりで決める', () => {
+  const nowMs = Date.parse('2026-12-20T12:00:00Z');
+  const order = (e) => {
+    const later = event('later', 'ホテル の 予約', '', 1, { startsLocal: '2027-02-01T10:00', tz: 'UTC' });
+    return Q.searchProPlus(stateOf({ events: [later, e] }), 'ホテル予約', { language: 'ja', nowMs }).events.items.map((x) => x.id);
+  };
+  // 30 分前に始まった逆順の行は、既定の 60 分で「まだ」
+  assert.deepEqual(order(event('rev', 'ホテルの予約', '', 1, { startsLocal: '2026-12-20T11:30', endsLocal: '2026-12-19T09:00', tz: 'UTC' })), ['rev', 'later']);
+  for (const endsLocal of ['2026-12-21T05:00', '2027-03-01T05:00']) {
+    const broken = event('broken', 'ホテルの予約', '', 1, { startsLocal: '2026-12-01T10:00', endsLocal, tz: 'UTC', endsTz: 'No/Zone' });
+    assert.deepEqual(order(broken), ['later', 'broken'], endsLocal);
+  }
 });

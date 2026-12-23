@@ -905,10 +905,14 @@ export function editItineraryDraft(review: ItineraryReview, key: string, patch: 
     if ((fields.time !== undefined || fields.endTime !== undefined) && fields.allDay === undefined) {
       event.allDay = event.time.trim() === '' && event.endTime.trim() === '';
     }
+    // 終日の行の下書きには時刻を入れない
+    if (event.allDay) Object.assign(event, { time: '', endTime: '' });
+    // 時刻と終日は、値が変わった時だけ印と「直した」を動かす（画面は 3 つをまとめて渡す）
+    const timeChanged = event.time !== d.event.time || event.allDay !== d.event.allDay;
     const gone = new Set<ImportFlag>();
     if (fields.title !== undefined || place !== undefined) gone.add('titleFromPlace');
     if (fields.date !== undefined) gone.add('dateMissing').add('yearEstimated').add('dateCheck');
-    if ([fields.endTime, fields.endDate, fields.endsTz].some((v) => v !== undefined)) gone.add('endCheck');
+    if (event.endTime !== d.event.endTime || fields.endDate !== undefined || fields.endsTz !== undefined) gone.add('endCheck');
     if (fields.tz !== undefined) gone.add('timeZoneCandidate');
     return withClockCheck({
       ...d,
@@ -918,8 +922,8 @@ export function editItineraryDraft(review: ItineraryReview, key: string, patch: 
       itinerary: {
         ...d.itinerary,
         edited: true,
-        keyEdited: d.itinerary.keyEdited || [fields.title, fields.date, fields.time, fields.allDay].some((v) => v !== undefined) || event.allDay !== d.event.allDay,
-        timeCheck: d.itinerary.timeCheck && fields.time === undefined && fields.allDay === undefined,
+        keyEdited: d.itinerary.keyEdited || fields.title !== undefined || fields.date !== undefined || timeChanged,
+        timeCheck: d.itinerary.timeCheck && !timeChanged,
         zoneSource: fields.tz !== undefined ? 'edited' : d.itinerary.zoneSource,
       },
     });

@@ -411,8 +411,13 @@ test('1 行の部品：直す欄の終了日と終了のタイムゾーンは、
   const chip = findAll(editor(), 'Chip').find((n) => n.props.accessibilityLabel === `${t('proplus.event.endTz.label')}・${t('proplus.event.tz.previous', { tz: 'Europe/Paris' })}`);
   chip.props.onPress();
   assert.deepEqual([screen.editing.endsTz, screen.editing.tz], ['Europe/Paris', 'Asia/Tokyo']);
-  screen = { editing: { ...screen.editing, allDay: true, time: '', endTime: '' } };
-  assert.equal(input('proplus.event.endTz.label'), undefined);
+  // 終日の間は時刻と終了のタイムゾーンの欄を隠す（予定の編集画面と同じ）。終了日は出す。OFF に戻すと残した値の欄が出る
+  const times = () => ['proplus.event.start.label', 'proplus.event.end.label', 'proplus.event.endTz.label'].map((k) => input(k)?.props.value);
+  screen = { editing: { ...screen.editing, allDay: true } };
+  assert.deepEqual(times(), [undefined, undefined, undefined]);
+  assert.equal(input('proplus.event.endDate.label').props.value, '2026-12-11');
+  screen = { editing: { ...screen.editing, allDay: false } };
+  assert.deepEqual(times(), ['10:00', '12:00', 'Europe/Paris']);
   assert.equal(input('proplus.event.endDate.label').props.value, '2026-12-11');
 });
 
@@ -430,6 +435,11 @@ test('1 行の部品：終了日と到着地の時刻帯が行の文に出る。
   assert.ok(days.includes(t('proplus.event.allDayUntil', { date: monthDay })), days);
   assert.ok(textsOf({ endDate: 'abc', endsTz: 'x' }).includes('23:55'));
   assert.ok(textsOf({ date: '' }).includes('23:55'));
+  // 時刻が欠けた行は終日と出さず、入っている値を出す
+  for (const [over, shown] of [[{ time: '', endDate: '', endsTz: '' }, '05:00'], [{ endTime: '', endsTz: '' }, `23:55`], [{ endTime: '', endsTz: '' }, monthDay], [{ time: '', endTime: '', endsTz: '' }, monthDay]]) {
+    const text = textsOf(over);
+    assert.ok(text.includes(shown) && !text.includes(t('proplus.event.allDay')), `${JSON.stringify(over)} ${text}`);
+  }
 });
 
 test('1 行の部品：時刻のある行に時刻帯・元の行・選ぶと直すは別の部品', async () => {

@@ -422,11 +422,15 @@ const bufferOf = (d: ItineraryDraft): ItineraryEditBuffer => ({
 
 const EDIT_FIELDS = ['title', 'date', 'time', 'endTime', 'endDate', 'endsTz', 'allDay', 'kind', 'tz', 'memo'] as const;
 
-/** 利用者が変えた欄だけ（変えていない欄の印は消さない） */
+/**
+ * 利用者が変えた欄だけ（変えていない欄の印は消さない）。終日のスイッチと 2 つの時刻は、どれかが変わったら 3 つとも欄のとおりに渡す
+ * （下書きの側で終日を決め直さない。スイッチが OFF で時刻が空なら、検査の誤りで止まる）
+ */
 function patchOf(d: ItineraryDraft, buffer: ItineraryEditBuffer): ItineraryPatch {
   const before = bufferOf(d);
   const changed: Record<string, unknown> = {};
   for (const f of EDIT_FIELDS) if (buffer[f] !== before[f]) changed[f] = buffer[f];
+  if (['time', 'endTime', 'allDay'].some((f) => f in changed)) Object.assign(changed, { time: buffer.time, endTime: buffer.endTime, allDay: buffer.allDay });
   if (JSON.stringify(buffer.place) !== JSON.stringify(before.place)) changed.place = buffer.place;
   return changed as ItineraryPatch;
 }
@@ -458,12 +462,11 @@ export function cancelItineraryEdit(screen: ItineraryScreen): ItineraryScreen {
   return { ...screen, editing: null };
 }
 
-/** 直す欄へ打つ（下書きは変えない）。時刻を打ったら、開始と終了の両方が空の時だけ終日・終日にしたら時刻を消す（終了日は残す） */
+/** 直す欄へ打つ（下書きは変えない）。時刻を打ったら、開始と終了の両方が空の時だけ終日。終日のスイッチでは時刻も終了日も消さない（OFF に戻すと元のまま。反映の時に時刻を外す） */
 export function typeItineraryEdit(screen: ItineraryScreen, patch: Partial<Omit<ItineraryEditBuffer, 'key'>>): ItineraryScreen {
   if (screen.editing === null) return screen;
   let editing = { ...screen.editing, ...patch };
-  if (patch.allDay === true) editing = { ...editing, time: '', endTime: '' };
-  else if (patch.allDay === undefined && (patch.time !== undefined || patch.endTime !== undefined)) {
+  if (patch.allDay === undefined && (patch.time !== undefined || patch.endTime !== undefined)) {
     editing = { ...editing, allDay: editing.time.trim() === '' && editing.endTime.trim() === '' };
   }
   return { ...screen, editing };

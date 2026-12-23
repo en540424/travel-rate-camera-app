@@ -189,3 +189,31 @@ test('旅程の画面：直す欄の 2 欄は反映で下書きに入り、行�
   assert.equal(allDay.editing.allDay, true);
   assert.deepEqual(Screen.commitItineraryEdit(allDay, ctx).review, allDay.review);
 });
+
+test('相談の案：到着地の時刻が出発地の夏時間の抜けに当たる便は、誤りにしない', () => {
+  // シカゴは 3/14 の 02 時台が無い。到着地のフェニックスには有る
+  const night = ev('n', { kind: 'transport', startsLocal: '2027-03-14T00:30', endsLocal: '2027-03-14T02:00', tz: 'America/Chicago', endsTz: 'America/Phoenix' });
+  const { after } = ask(night, { start: '00:45' }).drafts[0].change;
+  assert.equal(after.endsLocal, '2027-03-14T02:15');
+  assert.deepEqual(problems(night, after).errors, []);
+});
+
+test('相談へ送る終わり：直した値が 9999 年を越える時は送らない', () => {
+  const last = ev('y', { startsLocal: '9999-12-31T20:00', endsLocal: '9999-12-31T23:00', endsTz: 'Pacific/Honolulu' });
+  const r = Context.buildAssistContext({
+    use: 'schedule_improve', lang: 'ja', question: '', state: stateOf([last]), tripId: 1,
+    now: new Date('2026-12-28T00:00:00Z'), trip: { startDate: null, endDate: null, tz: 'Asia/Tokyo', currency: 'THB', regions: [] },
+    note: null, records: [],
+  });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.value.body.events[0].end, '');
+});
+
+test('旅程の直し：終了の時刻だけを直しても、開始の時刻の印は消えない（3 つをまとめて渡しても、変わった値だけで決める）', () => {
+  const r = review('1月5日 10:00 便', { start: '11:00', end: '12:00' });
+  assert.equal(only(r).itinerary.timeCheck, true);
+  let s = Screen.toggleItineraryRow({ review: r, editing: null, hold: null, texts: {}, processed: [] }, only(r).key, ctx);
+  s = Screen.commitItineraryEdit(Screen.typeItineraryEdit(s, { endTime: '13:00' }), ctx);
+  const after = s.review.drafts[0];
+  assert.deepEqual([after.event.time, after.event.endTime, after.itinerary.timeCheck, after.itinerary.keyEdited], ['11:00', '13:00', true, false]);
+});

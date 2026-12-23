@@ -48,13 +48,18 @@ function Row({ row, buffer, places, tripId, deviceTz, previousZones, editable, k
   const dated = parseLocal(row.date, true) !== null;
   const day = dated ? row.date : '2000-01-01';
   const endDay = dated && parseLocal(row.endDate, true) !== null ? row.endDate : '';
-  const allDay = row.allDay || row.time === '';
+  const { allDay } = row;
   const times = {
     startsLocal: allDay ? day : `${day}T${row.time}`,
-    endsLocal: allDay ? endDay || null : row.endTime === '' ? null : `${endDay || day}T${row.endTime}`,
+    endsLocal: allDay ? endDay || null : row.endTime !== '' ? `${endDay || day}T${row.endTime}` : endDay ? `${endDay}T` : null,
     allDay, tz: row.tz, endsTz: row.endsTz || null,
   };
-  const time = formatEventTimeLocal(times, t, REGION_FORMAT.clock, language);
+  const clock = (value: string) => (value === '' ? '' : formatEventTimeLocal({ ...times, startsLocal: `${day}T${value}`, endsLocal: null }, t, REGION_FORMAT.clock, language));
+  // 開始か終了の時刻が欠けた行は、入っている値だけを出す（終日とは出さない）
+  const missing = !allDay && (row.time === '' || (row.endTime === '' && endDay !== ''));
+  const endText = [endDay === '' ? '' : t('date.monthDayShort', { month: endDay.slice(5, 7), day: endDay.slice(8, 10) }), clock(row.endTime)].filter(Boolean).join(' ');
+  const time = !missing ? formatEventTimeLocal(times, t, REGION_FORMAT.clock, language)
+    : endText === '' ? '' : t('proplus.event.timeRange', { start: clock(row.time), end: endText });
   const startZone = row.sharedZone ? t('proplus.itinerary.tz.shared', { tz: row.tz }) : row.tz;
   // 終わりの時刻帯が違う行は、開始と終了の両方を出す
   const endNote = eventZoneNote(times, row.tz, t);
@@ -127,10 +132,14 @@ function Editor({ buffer, row, places, tripId, deviceTz, previousZones, editable
         <ThemedText style={styles.grow}>{t('proplus.event.allDay')}</ThemedText>
         <Switch value={buffer.allDay} onValueChange={(v) => set({ allDay: v })} disabled={!editable} accessibilityLabel={t('proplus.event.allDay')} />
       </View>
-      <FormInput label={t('proplus.event.start.label')} accessibilityLabel={t('proplus.event.start.label')} value={buffer.time} onChangeText={(v) => set({ time: v })}
-        keyboardType="numbers-and-punctuation" placeholder="HH:MM" {...input} />
-      <FormInput label={t('proplus.event.end.label')} accessibilityLabel={t('proplus.event.end.label')} value={buffer.endTime} onChangeText={(v) => set({ endTime: v })}
-        keyboardType="numbers-and-punctuation" placeholder="HH:MM" {...input} />
+      {!buffer.allDay && (
+        <>
+          <FormInput label={t('proplus.event.start.label')} accessibilityLabel={t('proplus.event.start.label')} value={buffer.time} onChangeText={(v) => set({ time: v })}
+            keyboardType="numbers-and-punctuation" placeholder="HH:MM" {...input} />
+          <FormInput label={t('proplus.event.end.label')} accessibilityLabel={t('proplus.event.end.label')} value={buffer.endTime} onChangeText={(v) => set({ endTime: v })}
+            keyboardType="numbers-and-punctuation" placeholder="HH:MM" {...input} />
+        </>
+      )}
       <FormInput label={t('proplus.event.endDate.label')} accessibilityLabel={t('proplus.event.endDate.label')} value={buffer.endDate} onChangeText={(v) => set({ endDate: v })}
         keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" {...input} />
       <View style={pp.chips}>

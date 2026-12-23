@@ -226,12 +226,37 @@ test('直す：打っている間は下書きを変えない。追加を押す�
   assert.equal(viewOf(pressed.screen).errorTitles.length, 1);
 });
 
-test('直す：終日は時刻を消し、時刻を入れると終日でなくなる。取り消しは下書きを変えない', () => {
+test('直す：終日にしても欄の時刻と終了日は残り、戻すと元のまま。反映の時は終日の行に時刻を入れない。OFF で時刻が空なら止まる', () => {
+  const ctx = ctxOf();
+  let s = reviewed();
+  const key = rows(s)[0].key;
+  const draft = (x) => x.review.drafts.find((d) => d.key === key);
+  const open = (x) => S.toggleItineraryRow(x, key, ctx);
+  s = S.typeItineraryEdit(open(s), { time: '10:00', endTime: '11:00', endDate: '2026-12-12' });
+  s = S.typeItineraryEdit(s, { allDay: true });
+  assert.deepEqual([s.editing.time, s.editing.endTime, s.editing.endDate], ['10:00', '11:00', '2026-12-12']);
+  const back = S.typeItineraryEdit(s, { allDay: false });
+  assert.deepEqual([back.editing.allDay, back.editing.time, back.editing.endTime, back.editing.endDate], [false, '10:00', '11:00', '2026-12-12']);
+  const saved = draft(S.commitItineraryEdit(s, ctx)).event;
+  assert.deepEqual([saved.allDay, saved.time, saved.endTime, saved.endDate], [true, '', '', '2026-12-12']);
+  // 終日で反映した行を OFF にすると、時刻は空：終日のまま保存しない
+  s = S.typeItineraryEdit(open(S.commitItineraryEdit(s, ctx)), { allDay: false });
+  s = S.commitItineraryEdit(s, ctx);
+  assert.deepEqual([draft(s).event.allDay, draft(s).event.time], [false, '']);
+  assert.ok(viewOf(s).add.errorKeys.includes(key));
+  // 時刻を 2 つとも消して終日になった後に OFF へ戻しても、終日にはしない
+  let t2 = S.typeItineraryEdit(open(reviewed()), { time: '10:00', endTime: '' });
+  t2 = S.commitItineraryEdit(t2, ctx);
+  t2 = S.typeItineraryEdit(open(t2), { time: '' });
+  t2 = S.commitItineraryEdit(S.typeItineraryEdit(t2, { allDay: false }), ctx);
+  assert.deepEqual([draft(t2).event.allDay, draft(t2).event.time], [false, '']);
+});
+
+test('直す：時刻を入れると終日でなくなる。取り消しは下書きを変えない', () => {
   const ctx = ctxOf();
   let s = reviewed();
   s = S.toggleItineraryRow(s, rows(s)[0].key, ctx);
   s = S.typeItineraryEdit(s, { allDay: true });
-  assert.deepEqual([s.editing.time, s.editing.endTime], ['', '']);
   s = S.typeItineraryEdit(s, { time: '11:00' });
   assert.equal(s.editing.allDay, false);
   const cancelled = S.cancelItineraryEdit(s);

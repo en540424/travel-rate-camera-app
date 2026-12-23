@@ -161,7 +161,8 @@ function eventCandidates(i: AssistContextInput, today: string, withoutPlaceOnly:
     const name = oneLine(e.title);
     if (name === '' || !parseLocal(e.startsLocal, e.allDay)) continue;
     // 中継の予定は時刻帯が 1 つなので、終わりは始まりの時刻帯の壁時計に直して送る。
-    // 夏時間の終わりで直した値が始まりより前の字になる時は、送らない（中継へは「終わり ≥ 始まり」だけ）
+    // 直した値が始まりより前の字になる時（夏時間の終わり・年が 9999 を越える）は、送らない。
+    // 中継は終わりの形だけを見て、前後は検査しない（「終わり ≥ 始まり」を守るのはアプリの側）
     const converted = hasUsableEnd(e) ? endInStartZone(e) ?? '' : '';
     const end = converted >= e.startsLocal ? converted : '';
     sources.push({ e, title: name, end, upcoming: (end || e.startsLocal).slice(0, 10) >= today });
