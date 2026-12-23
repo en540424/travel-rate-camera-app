@@ -41,7 +41,7 @@ const same = (a, b) => a !== undefined && a.length === b.length && a.every((x, i
 function mount({ platform = 'native', db, env: over = {} }) {
   const env = {
     access: 'full', isPro: true, activeTrip: null, data: EMPTY_PROPLUS_STATE_V2, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false,
-    deletedIds: new Set(), staleAsked: [], staleConfirmed: false, ...over,
+    deletedIds: new Set(), staleAsked: [], now: NOW, staleConfirmed: false, ...over,
   };
   const slots = [];
   let cursor = 0;
@@ -70,10 +70,11 @@ function mount({ platform = 'native', db, env: over = {} }) {
   };
   const modules = {
     ...REAL,
+    '@/config/feature-flags': { SHOW_PRO: env.showPro ?? true },
     react,
     'expo-router': { useFocusEffect: (fn) => { const i = cursor++; effects.push([i, fn]); } },
     'expo-sqlite': { useSQLiteContext: () => db },
-    '@/hooks/use-now': { useNow: () => NOW },
+    '@/hooks/use-now': { useNow: () => env.now },
     '@/hooks/use-proplus': { useProPlusAccess: () => env.access },
     '@/hooks/use-purchases': { useIsPro: () => env.isPro },
     '@/hooks/use-trip-reader': { useTripReader: () => ({ readAllTrips }) },
@@ -386,6 +387,172 @@ test('Web：キーが無ければ空・壊れた保存は failed（0 にしな�
     assert.equal((await webHub({ 'travelrate:trips': bad }, 1, {})).base.kind, 'failed');
   }
   assert.equal((await webHub({}, 1, {})).base.kind, 'missing');
+});
+
+test('Web とネイティブは、小数の通貨の旅行でも終了した旅行でも同じ値（合計・分類別・自動のレート）', async () => {
+  const s = await seeded();
+  await s.db.runAsync("UPDATE trips SET target_currency = 'USD', base_currency = 'EUR', budget_jpy = 100.5 WHERE id = ?", s.a);
+  await s.db.runAsync('UPDATE conversion_history SET jpy_amount = jpy_amount + 0.33 WHERE trip_id = ?', s.a);
+  await s.db.runAsync("UPDATE trips SET archived_at = datetime('now'), is_active = 0 WHERE id = ?", s.b);
+  const data = await dump(s.db);
+  const storage = { 'travelrate:trips': JSON.stringify(data.trips), 'travelrate:history': JSON.stringify(data.history) };
+  for (const id of [s.a, s.b]) {
+    const web = await webHub(storage, id, {});
+    const native = await settle(mount({ db: s.db }), id, { categories: true });
+    assert.deepEqual(web.base, native.base);
+    assert.deepEqual(web.categories, native.categories);
+    assert.equal(web.categories.value.tripId, id);
+  }
+  const usd = await webHub(storage, s.a, {});
+  assert.equal(usd.categories.value.currency, 'USD');
+  assert.equal(usd.base.budget.value.purchased, usd.categories.value.purchasedTotal);
+  assert.equal((await webHub(storage, s.b, {})).base.trip.ended, true);
+  const auto = [{
+    id: 5, name: 'w', budget_jpy: 0, base_currency: 'USD', target_currency: 'EUR', manual_rate: 0, rate_mode: 'auto', auto_rate: 0.9,
+    auto_rate_local: 'USD', auto_rate_home: 'EUR', auto_rate_date: '2026-12-22', auto_rate_provider: 'frankfurter', auto_rate_fetched_at: '2026-12-22T06:00:00.000Z',
+  }];
+  assert.equal((await webHub({ 'travelrate:trips': JSON.stringify(auto) }, 5, {})).base.rate.value.storedRate, 0.9);
+});
+
+test('Web：null の要素は飛ばす・同じ id の行が重なれば後の行', async () => {
+  const trips = JSON.stringify([null, { id: 1, name: 'old', target_currency: 'JPY' }, 3, { id: 1, name: 'new', target_currency: 'USD' }]);
+  const history = JSON.stringify([null, { id: 1, trip_id: 1, jpy_amount: 1.25, is_purchased: 1 }]);
+  const hub = await webHub({ 'travelrate:trips': trips, 'travelrate:history': history }, 1, {});
+  assert.equal(hub.base.trip.name, 'new');
+  assert.equal(hub.base.records.value.purchasedTotal, 1.25);
+  assert.equal(hub.categories.value.currency, 'USD');
+});
+
+test('無料：終了した使用中の旅行は記録対象にしない・SHOW_PRO が偽なら Pro でも locked', async () => {
+  const s = await seeded();
+  await s.db.runAsync("UPDATE trips SET archived_at = datetime('now') WHERE id = ?", s.a);
+  const free = await settle(mount({ db: s.db, env: { isPro: false, access: 'upsell', activeTrip: await s.row(s.a) } }), s.a, undefined);
+  assert.equal(free.base.trip.recordable, false);
+  const ro = readOnlyDb(s.db);
+  const off = await settle(mount({ db: ro.db, env: { showPro: false } }), s.a, { categories: true });
+  assert.deepEqual(off.categories, { state: 'locked' });
+  assert.equal(ro.sql.some((q) => /category FROM/.test(q)), false);
+});
+
+test('一度読めた後の読み直しが失敗したら failed（前の値を残さない）', async () => {
+  const s = await seeded();
+  let broken = false;
+  const flaky = (name) => async (text, ...p) => { if (broken) throw new Error('x'); return s.db[name](text, ...p); };
+  const h = mount({ db: { getAllAsync: flaky('getAllAsync'), getFirstAsync: flaky('getFirstAsync') } });
+  assert.equal((await settle(h, s.a, { categories: true })).base.kind, 'trip');
+  broken = true;
+  h.blur();
+  h.focus();
+  await flush();
+  const hub = h.render();
+  assert.equal(hub.base.kind, 'failed');
+  assert.deepEqual(hub.categories, { state: 'failed' });
+  broken = false;
+  const failTotals = (name) => async (text, ...p) => { if (broken && /SUM\(ROUND/.test(text)) throw new Error('x'); return s.db[name](text, ...p); };
+  const t = mount({ db: { getAllAsync: failTotals('getAllAsync'), getFirstAsync: failTotals('getFirstAsync') } });
+  await settle(t, s.a, undefined);
+  broken = true;
+  t.blur();
+  t.focus();
+  await flush();
+  assert.deepEqual(t.render().base.budget, { state: 'failed' });
+});
+
+test('行と合計は 1 回で入れる（基準通貨が変わった旅行で、行だけ新しい・合計は古いを出さない）', async () => {
+  const s = await seeded();
+  const held = [];
+  let holding = false;
+  const slow = (name) => async (text, ...p) => {
+    if (holding && /SUM\(ROUND/.test(text)) await new Promise((resolve) => held.push(resolve));
+    return s.db[name](text, ...p);
+  };
+  const h = mount({ db: { getAllAsync: slow('getAllAsync'), getFirstAsync: slow('getFirstAsync') } });
+  await settle(h, s.a, undefined);
+  h.blur();
+  await s.db.runAsync("UPDATE trips SET target_currency = 'USD' WHERE id = ?", s.a);
+  holding = true;
+  h.focus();
+  await flush();
+  assert.equal(h.render().base.budget.value.currency, 'JPY');
+  holding = false;
+  held.shift()();
+  await flush();
+  assert.equal(h.render().base.budget.value.currency, 'USD');
+});
+
+test('形の違う旅行の id は missing（読まない・無限に読み直さない）', async () => {
+  const s = await seeded();
+  for (const bad of [NaN, 0, -1, 1.5, Infinity]) {
+    const ro = readOnlyDb(s.db);
+    const h = mount({ db: ro.db });
+    const hub = await settle(h, bad, { categories: true });
+    assert.equal(hub.base.kind, 'missing', String(bad));
+    assert.equal(hub.plus.kind, 'missing', String(bad));
+    assert.deepEqual(hub.categories, { state: 'none' });
+    assert.equal(ro.sql.some((q) => /WHERE/.test(q) && /trip_id|trips WHERE id/.test(q)), false);
+    assert.equal(h.render(), hub);
+  }
+});
+
+test('閲覧のみでも「今日」は予定の時刻帯', async () => {
+  const s = await seeded();
+  const data = stateFor(s.a);
+  data.events = [{ ...data.events[0], tz: 'Pacific/Honolulu', startsLocal: '2026-12-22T20:00' }];
+  const hub = await settle(mount({ db: s.db, env: { data, access: 'read_only' } }), s.a, undefined);
+  assert.equal(hub.plus.today.date, '2026-12-22');
+});
+
+test('消した旅行は、画面に戻っても読まない', async () => {
+  const s = await seeded();
+  const ro = readOnlyDb(s.db);
+  const h = mount({ db: ro.db });
+  await settle(h, s.a, { categories: true });
+  h.env.deletedIds = new Set([s.a]);
+  h.render();
+  h.blur();
+  ro.sql.length = 0;
+  h.focus();
+  await flush();
+  assert.equal(ro.sql.some((q) => /WHERE (trip_id|id) = \?/.test(q)), false);
+});
+
+test('同じ入力の描画し直しは、読み直さず、同じ物を返す。変わった入力（時刻・予定・権限・削除）は反映する', async () => {
+  const s = await seeded();
+  const ro = readOnlyDb(s.db);
+  const h = mount({ db: ro.db, env: { data: stateFor(s.a) } });
+  const hub = await settle(h, s.a, { categories: true });
+  const reads = ro.sql.length;
+  const again = h.render(s.a, { categories: true });
+  await flush();
+  assert.equal(ro.sql.length, reads);
+  assert.equal(again, hub);
+  for (const key of ['base', 'plus', 'categories', 'dayDigest']) assert.equal(h.render()[key], hub[key], key);
+
+  assert.equal(hub.plus.today.date, '2026-12-23');
+  assert.deepEqual(hub.plus.sections.nextEvent?.id, 'e1');
+  h.env.now = new Date('2026-12-23T18:00:00.000Z');
+  const later = h.render();
+  assert.equal(later.plus.today.date, '2026-12-24');
+  assert.equal(later.plus.sections.nextEvent, null);
+  assert.deepEqual(later.plus.sections.todayEvents, []);
+  h.env.data = { ...h.env.data, events: [] };
+  const edited = h.render();
+  assert.equal(edited.plus.sections.events, 0);
+  assert.equal(edited.dayDigest('2026-12-23').digest.events.length, 0);
+  h.env.access = 'upsell';
+  assert.equal(h.render().plus.kind, 'upsell');
+  assert.equal(h.render().dayDigest('2026-12-23').kind, 'upsell');
+  h.env.isPro = false;
+  assert.equal(h.render().base.trip.recordable, false);
+  assert.deepEqual(h.render().categories, { state: 'locked' });
+});
+
+test('旅行を切り替えた直後は、前の旅行の行でレートの確認を見ない', async () => {
+  const s = await seeded();
+  const h = mount({ db: s.db });
+  await settle(h, s.a, undefined);
+  h.render(s.b, undefined);
+  assert.equal(h.env.staleAsked.at(-1), undefined);
 });
 
 test('構文：選ぶ・読み込む・書く呼び出しが無い', () => {

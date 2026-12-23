@@ -1,5 +1,6 @@
 /**
  * PP-01 旅行ハブの読み取り（U8・Web。iOS／Android は `use-trip-hub.native.ts`）。localStorage を**読むだけ**。
+ * 同じ id の行が重なった壊れた一覧は**後の行**（`trip-stats.ts`〈`homeCurrencyOfTrip`〉と同じ向き）。
  * 保存が無い（キーが無い）は空。**読めない（JSON でない・一覧でない）は投げる**（0 件・0 円にしない）。値の形と決めは `use-trip-hub-shared.ts`
  */
 import { summarizeTripCategories } from '@/db/queries/trip-category-totals';
@@ -23,7 +24,7 @@ function storedRows(key: string): Record<string, unknown>[] {
 
 /** 欄の既定値と旧い欄の名前（`currency`・`rate`）は `use-trips.ts` の `loadAll` と同じ */
 function tripRow(id: number): HubTripRow | null {
-  const found = storedRows(TRIPS_KEY).find((r) => r.id === id);
+  const found = storedRows(TRIPS_KEY).filter((r) => r.id === id).at(-1);
   if (!found) return null;
   const t = found as Partial<HubTripRow> & { currency?: string; rate?: number };
   return {
@@ -55,7 +56,7 @@ const READERS: TripHubReaders = {
   readTotals: async (id) => budgetTotalsForHome(tripRecords(id), tripRow(id)?.target_currency),
   readCategoryTotals: async (id) => {
     const trip = tripRow(id);
-    return trip ? summarizeTripCategories(tripRecords(id), trip.target_currency) : null;
+    return trip ? summarizeTripCategories(id, tripRecords(id), trip.target_currency) : null;
   },
 };
 

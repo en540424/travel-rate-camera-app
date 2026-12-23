@@ -126,6 +126,7 @@ const ALLOWED_FILES = new Map([
   ['hooks/use-trips.ts', '旅行の行の読み書き（Web）'],
   ['hooks/use-all-history.web.ts', '旅行の行を localStorage から読んで型に合わせる（Web の読み込み）'],
   ['hooks/use-active-trip-reader.ts', '旅行の行を localStorage から読んで型に合わせる（Web の読み込み・読むだけ）'],
+  ['hooks/use-trip-hub.ts', '旅行の行を localStorage から読んで型に合わせる（Web の読み込み・読むだけ）'],
 ]);
 
 function srcFiles(dir, out = []) {

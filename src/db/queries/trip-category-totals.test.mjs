@@ -69,6 +69,7 @@ test('分類別の合計が分析の画面と同じ（乱数の記録・円と�
   for (const { id, home } of trips) {
     const got = await Q.getTripCategoryTotals(db, id);
     const want = await analyticsWay(db, id);
+    assert.equal(got.tripId, id, home);
     assert.equal(got.currency, want.home, home);
     assert.deepEqual(got.rows, want.rows.map(({ id: c, total, count, share }) => ({ id: c, total, count, share })), home);
     assert.equal(got.purchasedTotal, want.summary.purchasedTotal, home);
@@ -100,7 +101,7 @@ test('記録が無い旅行は空・旅行の行が無ければ null・読めな
   const db = openExpoSqliteCompat(':memory:');
   await migrateDatabase(db);
   const id = await newTrip(db, 'JPY');
-  assert.deepEqual(await Q.getTripCategoryTotals(db, id), { currency: 'JPY', rows: [], purchasedTotal: 0, purchasedCount: 0, uncategorizedCount: 0 });
+  assert.deepEqual(await Q.getTripCategoryTotals(db, id), { tripId: id, currency: 'JPY', rows: [], purchasedTotal: 0, purchasedCount: 0, uncategorizedCount: 0 });
   assert.equal(await Q.getTripCategoryTotals(db, 999), null);
   await db.execAsync('DROP TABLE conversion_history');
   await assert.rejects(Q.getTripCategoryTotals(db, id));
