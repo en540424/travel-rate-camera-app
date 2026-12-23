@@ -21,8 +21,8 @@ export const AI_GATEWAY_URL: string | null = null;
 /**
  * リアルタイム音声翻訳の端末側（マイクのPCMの連続取得・訳の音声の連続再生）を release で使ってよいか。**実機で確かめるまで false。**
  * 2026-11-26：取り込み・再生のコード（react-native-audio-api 1.0.1・src/lib/ai/voice-audio.native.ts）と中継との手順は入ったが、
- * ネイティブ依存で Build が要り、実機（TEST_CHECKLIST #100〜#105）が未確認。false の間、release の画面は音声を「準備中」にする。
- * Pro+ の購入画面はこの値で音声を「準備中」と表示する（使えない機能を利用可と書かない）。
+ * ネイティブ依存で Build が要り、実機（TEST_CHECKLIST #100〜#105）が未確認。
+ * 2026-12：この PCM の音声はどの画面も使わない（画面は会話＝`AI_CONVERSATION_READY` に入れ替えた。コードは閉じて残す）。
  * true にする時は、同意文（`aiTranslate.consent.body`・今は音声を「準備中」と説明）に音声の送り先を書き、`AI_CONSENT_VERSION`（`src/lib/ai/ai-consent.ts`）を上げる
  * （音声は同意の版2だけを見て始まるため。2026-12-02 独立監査 N7）。
  */
@@ -38,6 +38,6 @@ export const AI_VOICE_HALF_DUPLEX = true;
 /**
  * AI 音声翻訳の会話（PX-04 案B：端末内の認識の文字だけを中継へ送る）を使ってよいか。**実機で確かめるまで false。**
  * true にする前に、**同意文と版（A8）・端末内の認識の確認（A2）・実機の確認**が要る。
- * `AI_VOICE_CAPTURE_READY`（PCM の音声・閉じたまま）とは別。今これを読むのは `use-conversation-session.ts` だけで、どの画面もまだ使わない。
+ * `AI_VOICE_CAPTURE_READY`（PCM の音声・閉じたまま）とは別。読むのは `use-conversation-session.ts`（AI 翻訳の画面の会話）と `use-proplus.ts`（購入画面の「準備中」）。
  */
 export const AI_CONVERSATION_READY = false;

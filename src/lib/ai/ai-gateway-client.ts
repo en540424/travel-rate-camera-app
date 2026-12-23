@@ -31,6 +31,8 @@ import { closeEvent, helloMessage, parseServerMessage, STOP_MESSAGE, voiceUrlFor
 const TIMEOUT_MS = 20_000;
 /** 旅程の取り込みだけの時間切れ。中継の事業者の時間切れ（25 秒）より長くする（設計書 pp09 §5-2） */
 const ITINERARY_TIMEOUT_MS = 35_000;
+/** 会話のつなぎ直しだけの、トークンの交換の待ちの上限（核の 1 回の接続の期限 `resumeAttemptMs` より短くする） */
+const RESUME_TOKEN_WAIT_MS = 6_000;
 // session を受ける前に閉じた接続が続いた回数。upgrade の 401（トークンの期限・失効）と通信の断は端末から区別できないので、
 // 2回続いた時だけトークンを捨てる（1回の通信の断でトークンの交換を挟み、圏外で再開が尽きないように。2026-11-26 検収）
 let sessionlessCloses = 0;
@@ -54,10 +56,11 @@ function quotaFromJson(q: Record<string, unknown> | undefined): Partial<AiQuota>
 
 /** `services: { text: { available }, voice: { available } }` → 真偽だけ（形が違えば undefined＝不明） */
 function servicesFromJson(v: unknown): AiServices {
-  const s = (v && typeof v === 'object' ? v : {}) as Record<string, { available?: unknown } | undefined>;
+  const s = (v && typeof v === 'object' ? v : {}) as Record<string, { available?: unknown; reason?: unknown } | undefined>;
   const flag = (x: { available?: unknown } | undefined) => (typeof x?.available === 'boolean' ? x.available : undefined);
   const itinerary = flag(s.itinerary);
-  return { text: flag(s.text), voice: flag(s.voice), ...(itinerary === undefined ? {} : { itinerary }) };
+  const why = s.voice?.available === false && typeof s.voice.reason === 'string' ? s.voice.reason : undefined;
+  return { text: flag(s.text), voice: flag(s.voice), ...(why === undefined ? {} : { voiceReason: why }), ...(itinerary === undefined ? {} : { itinerary }) };
 }
 
 /** `unreadable`：本文を読めなかった（受信の途中の切断・時間切れ・JSON でない）。body は {} */
@@ -246,7 +249,7 @@ function createHttpGateway(base: string): AiGateway {
       if (!id) return { error: 'not_entitled' };
       const url = conversationUrlFor(base, { allowInsecure: __DEV__ });
       if (!url) return { error: 'unknown' };
-      const tok = await getGatewayToken(base, id);
+      const tok = await getGatewayToken(base, id, opts.resume ? { maxWaitMs: RESUME_TOKEN_WAIT_MS } : undefined);
       if (!tok.ok) return { error: tok.code };
       const gate = createConversationGate();
       let ws: WebSocket;

@@ -439,21 +439,20 @@ test('GX-07 G4：AI 翻訳の処理部の文の ja は置き換え前と同じ�
   equal(ja('aiTranslation.voice.warn', { remaining: '1分00秒' }), '今月の音声の残りが1分00秒です');
 });
 
-test('GX-07 G4：AI 翻訳の画面の配線（部品は useT・音声の状態は phase→キーの表・表示の文は処理部へ t を渡して作る）', () => {
+test('GX-07 G4：AI 翻訳の画面の配線（部品は useT・会話の文は処理部が出す・表示の文は処理部へ t を渡して作る）', () => {
   const screen = src('../app/proplus/ai-translate.tsx');
-  ok(screen.includes("import { useT, type MessageKey } from '@/i18n';"));
+  ok(screen.includes("import { useT } from '@/i18n';"));
   ok(screen.includes('const t = useT();'));
-  // 音声の状態の表：キーは phase の値と一対一（phase そのもの＝状態遷移は変えない）
-  for (const phase of ['idle', 'connecting', 'active', 'draining', 'reconnecting', 'closed', 'error']) {
-    ok(screen.includes(`  ${phase}: 'aiTranslate.voice.phase.${phase}',`), phase);
-  }
-  ok(screen.includes('t(VOICE_PHASE_KEYS[voice.phase])'));
+  // 会話の状態の文：phase → キーの表は処理部（ai-conversation-screen-core）が持つ
+  const view = src('../lib/ai/ai-conversation-screen-core.ts');
+  for (const phase of ['connecting', 'active', 'draining', 'reconnecting']) ok(view.includes(`  ${phase}: 'aiTranslate.voice.phase.${phase}',`), phase);
+  ok(view.includes('t(PHASE_KEYS[state.link])'));
+  ok(!view.includes('useT(') && !view.includes('getT(') && view.includes("import type { MessageKey, TypedTranslator } from '@/i18n';"));
   // 処理部の関数へは t を渡す
   ok(screen.includes('validateTextRequest(req, t)'));
-  ok(screen.includes('describeAiError(error, t)') && screen.includes('describeVoiceIssue(voice.localIssue, t)') && screen.includes('describeAiError(voice.error, t)'));
-  ok(screen.includes('formatQuota(quota, t)'));
-  ok(screen.includes('describeClosedReason(voice.closedReason, t)'));
-  ok(screen.includes("t('aiTranslation.voice.warn', { remaining: formatDurationMs(voice.warningRemainingMs, t) })"));
+  ok(screen.includes('describeAiError(error, t)'));
+  ok(screen.includes('conversationQuotaLine(shownQuota, link, t)'));
+  ok(screen.includes('buildConversationView({') && screen.includes('}, t);'));
   ok(screen.includes("t('aiTranslate.text.label', { count: n, max: DEFAULT_TEXT_MAX_CHARS })"));
   // 既存のキーを再利用
   ok(screen.includes("title={t('translation.speak.label')}"));
@@ -480,8 +479,8 @@ test('GX-07 G4：AI 翻訳の画面の配線（部品は useT・音声の状態�
 });
 
 test('AI 翻訳の画面：残りの警告は数が null でない時だけ出す（0 で出ないのを防ぐ・Fable 5.2 の監査 N1）', () => {
-  const screen = src('../app/proplus/ai-translate.tsx');
-  ok(screen.includes('voice.warningRemainingMs != null &&'));
+  const view = src('../lib/ai/ai-conversation-screen-core.ts');
+  ok(view.includes('state.warnRemainingMs !== null && !quota.trial) view.notes.push('));
 });
 
 test('CSV の共有の題：データ管理の CSV の共有（trip-csv-export）が dataManagement.export.dialogTitle を渡し、ja は従来の「CSVを書き出す」（Fable 5.2 の監査 nit 1）', () => {

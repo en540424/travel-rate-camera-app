@@ -95,7 +95,7 @@ export function createConversationRunner(ports: ConversationPorts) {
       if (state.run !== run_ || state.link !== 'preparing') return;
       if (q.ok) {
         for (const l of quotaListeners) l(q.quota);
-        gate = { ok: true, remainingMs: q.quota.voiceRemainingMs ?? null, periodEnd: q.quota.periodEnd ?? null, region: q.region?.voice, service: q.services?.voice };
+        gate = { ok: true, remainingMs: q.quota.voiceRemainingMs ?? null, periodEnd: q.quota.periodEnd ?? null, region: q.region?.voice, service: q.services?.voice, reason: q.services?.voiceReason };
       } else gate = { ok: false, code: q.code };
       const unverified: StrictGateResult = { ok: false, reason: 'on_device_unverified' };
       [a, b] = await Promise.all([self, partner].map((l) => ports.checkRecognition(l).catch(() => unverified)));
@@ -224,6 +224,8 @@ export function createConversationRunner(ports: ConversationPorts) {
     doneTalking: () => dispatch({ type: 'done_talking' }),
     stopSpeech: () => dispatch({ type: 'stop_speech' }),
     end: () => dispatch({ type: 'end' }),
+    /** 権利が無くなった：会話を終える */
+    revoke: () => dispatch({ type: 'revoke' }),
     /** 画面を離れた。認識の入口は、JS の上で閉じた後も動いていることがあるので、必ず破棄する */
     leave() {
       dispatch({ type: 'leave' });

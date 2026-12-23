@@ -76,11 +76,9 @@ function derive(display, chosenPartner, way) {
   })();
 }
 
-/** 画面が音声へ渡す target の式 */
+/** PCM の音声の訳す先（画面からは外した。hook の引数へ渡す式は `aiVoiceTarget`） */
 function screenVoiceTarget(s) {
-  const call = findAll(SCREEN, (n) => ts.isCallExpression(n) && n.expression.getText() === 'useVoiceSession')[0];
-  const prop = call.arguments[0].properties.find((x) => x.name.getText() === 'target');
-  return compile(prop.initializer.getText(), { wire: s.wire, aiVoiceTarget: L.aiVoiceTarget, AI_RELAY_CAPS_NOW: L.AI_RELAY_CAPS_NOW });
+  return L.aiVoiceTarget(s.wire, L.AI_RELAY_CAPS_NOW);
 }
 
 /** 送信の関数（画面の本体そのもの）を実行して、画面が作る要求・冪等キーの元を得る */
@@ -102,9 +100,12 @@ async function runTranslate(state, text = 'hello') {
     keyRef,
     newLocalId: () => 'key-1',
     stopSpeech: () => {},
+    voiceActive: false,
     setBusy: () => {},
     setResult: () => {},
     setQuota: () => {},
+    conversationRef: { current: { started: 0, live: false } },
+    withoutVoice: (q) => q,
     mergeQuota: (q) => q,
     keepIdempotencyKey: () => true,
     shouldRetryText: () => false,

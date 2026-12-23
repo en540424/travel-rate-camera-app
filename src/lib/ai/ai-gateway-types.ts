@@ -88,6 +88,8 @@ export type ConversationConnection = {
 export type AiServices = {
   text?: boolean;
   voice?: boolean;
+  /** 会話が使えない時の中継の理由（`kill_switch`・`budget`・`unconfigured` など） */
+  voiceReason?: string;
   /** 旅程の取り込み。欄が無い（古い中継）時は「使えない」（文章・音声と違い、true の時だけ入口を出す） */
   itinerary?: boolean;
 };
