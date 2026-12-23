@@ -141,7 +141,8 @@ export function formatEventTimeLocal(
     return several ? t('proplus.event.allDayUntil', { date: monthDayOf(last, t) }) : t('proplus.event.allDay');
   }
   const s = clockOfLocal(e.startsLocal, t, clock, language);
-  if (!e.endsLocal) return s;
+  // 読み込みの検査は終わりの型を見ないので、文字列でない終わりは無い物として扱う
+  if (typeof e.endsLocal !== 'string' || !e.endsLocal) return s;
   const zone = otherZone(e);
   if (zone !== null && !isZone(zone)) return s;
   const sameDay = e.endsLocal.slice(0, 10) === e.startsLocal.slice(0, 10);

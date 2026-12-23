@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>旅レートカメラ PP-01 旅行ハブの並べ方 3案（模型）</title>
+<!--
+  PP-01 旅行ハブの「画面の中の並べ方」を比べる静的な試作。1ファイルで開ける（外部の読み込みなし・画像なし）。
+  中身は架空のデータの模型で、実際のアプリの画面ではない。App Store・LP の素材には使えない。
+  出す値：src/lib/proplus/trip-hub-core.ts（buildTripHubBase / buildTripHubPlus / buildDayDigest / hubDestinations）に在る物だけ。
+  言葉：src/i18n/dict/ja.ts。辞書に無い言葉は画面の下の「仮の言葉」に並べた。
+  置き場所（下タブ）の3案は別の試作：design/ux01-preview/index.html（H-X05）。ここでは扱わない。
+-->
+<style>
+:root{
+  /* src/theme/tokens.ts L7-78 color（L番号は 2026-12-23 時点） */
+  --primary:#0E9488;--primaryDark:#0A766E;--primarySoft:#E7F5F2;--primarySoft2:#F0FAF7;--primaryBorder:#D7EDE7;--primaryAccent:#7FD8CC; /* L9-14 */
+  --candidateText:#9A6516;--candidateSoft:#FBF1DE;--candidateSoft2:#FDFAF3;--candidateBorder:#F0E6CF; /* L18-22 */
+  --pro:#B5731A;--proSoft:#FBF1DE; /* L31-32 */
+  --dark:#11201E;--darkMuted:#8FA39E;--darkSub:#A9BAB5;--productShutter:#36443F; /* L37-41 */
+  --text:#16211F;--body:#5B6764;--muted:#7E8986;--faint:#939E9B;--faint2:#A6AEAB; /* L44-48 */
+  --bg:#EAEEEC;--bgScreen:#F4F6F5;--card:#FFFFFF;--line:#ECEFED;--line2:#EEF1F0;--line3:#F2F4F3;--inputBorder:#DCE3E0; /* L51-57 */
+  --danger:#C2543F;--dangerSoft:#FBF3F1;--dangerBorder:#F0D9D4; /* L60-63 */
+  /* L96 spacing */
+  --s-xs:4px;--s-sm:8px;--s-md:12px;--s-lg:15px;--s-xl:18px;--s-xxl:24px;
+  /* L98-106 radius */
+  --r-pill:999px;--r-chip:12px;--r-card:16px;--r-cardLg:18px;--r-button:15px;--r-phone:38px;
+  --fs:1;
+  /* L108-138 shadow */
+  --sh-card:0 1px 2px rgba(16,33,31,.04);--sh-raised:0 18px 40px rgba(16,33,31,.16);
+  --font:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo",system-ui,sans-serif;
+}
+/* L80-94 typography。--fs は文字の大きさの切り替え。端末ごとに計算し直すため .phone でも宣言する（:root だけだと 1 倍のまま継承される） */
+:root,.phone{
+  --t-h1:calc(var(--fs)*31px);--t-h2:calc(var(--fs)*19px);--t-title:calc(var(--fs)*17px);--t-lg:calc(var(--fs)*15px);--t-body:calc(var(--fs)*13px);--t-label:calc(var(--fs)*12px);--t-cap:calc(var(--fs)*10.5px);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}
+button{font-family:inherit;color:inherit}
+button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+
+/* ---- 端末の外（説明） ---- */
+.page{max-width:1480px;margin:0 auto;padding:20px 20px 60px}
+.warn{background:var(--dangerSoft);border:1px solid var(--dangerBorder);color:var(--danger);border-radius:var(--r-chip);padding:10px 14px;font-size:13px;line-height:1.6;font-weight:600}
+h1{font-size:22px;margin:16px 0 6px;letter-spacing:-.3px}
+h2{font-size:18px;margin:28px 0 8px}
+.lead{font-size:13px;color:var(--body);margin:0 0 14px;line-height:1.7}
+.opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.opt{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:12px 14px;font-size:12.5px;line-height:1.65;color:var(--body)}
+.opt.rec{border-color:var(--primary)}
+.opt h3{margin:0 0 4px;font-size:15px;color:var(--text)}
+.opt p{margin:4px 0}
+.opt b{color:var(--text)}
+.rectag{font-size:11px;font-weight:700;color:var(--card);background:var(--primary);border-radius:var(--r-pill);padding:1px 8px;margin-left:6px}
+.controls{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:10px 14px;position:sticky;top:0;z-index:5;margin-top:14px}
+.ctl{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);font-weight:700}
+.seg{display:inline-flex;flex-wrap:wrap;background:var(--line3);border-radius:10px;padding:2px}
+.seg button{border:0;background:transparent;font-size:12.5px;font-weight:600;color:var(--body);padding:7px 10px;border-radius:8px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--primaryDark);box-shadow:var(--sh-card)}
+.say{background:var(--candidateSoft2);border:1px solid var(--candidateBorder);color:var(--candidateText);border-radius:var(--r-chip);padding:10px 14px;font-size:12.5px;line-height:1.7;margin-top:12px}
+.stage{display:flex;gap:24px;align-items:flex-start;margin-top:16px;overflow-x:auto;padding-bottom:12px}
+.col{flex:none;margin:0 auto}
+.cap{font-size:13px;font-weight:700;text-align:center;margin-bottom:8px}
+.frame{background:var(--dark);padding:10px;border-radius:calc(var(--r-phone) + 10px)}
+.phone{position:relative;overflow:hidden;border-radius:var(--r-phone);background:var(--bgScreen);display:flex;flex-direction:column}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.note{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:12px 14px;font-size:12.5px;line-height:1.7;color:var(--body)}
+.note h3{margin:0 0 4px;font-size:14px;color:var(--text)}
+.note ul,.note ol{margin:0;padding-left:18px}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--card);font-size:12.5px}
+th,td{border-bottom:1px solid var(--line2);padding:8px 10px;text-align:left;vertical-align:top;line-height:1.55}
+th{background:var(--line3);color:var(--muted)}
+@media(max-width:900px){.opts,.cols{grid-template-columns:1fr}}
+
+/* ---- 端末の中 ---- */
+.stat{flex:none;display:flex;justify-content:space-between;padding:12px 24px 4px;font-size:12px;font-weight:700}
+.nav{flex:none;min-height:44px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:var(--t-title);border-bottom:1px solid var(--line)}
+.scr{flex:1;overflow-y:auto;padding:var(--s-lg) var(--s-xl) 40px;display:flex;flex-direction:column;gap:var(--s-md);scrollbar-width:none}
+.scr::-webkit-scrollbar{width:0}
+.scr>*{flex:none}
+.mock{position:absolute;bottom:8px;right:18px;font-size:9px;font-weight:700;color:var(--card);background:var(--danger);padding:1px 7px;border-radius:var(--r-pill);pointer-events:none}
+.toast{position:absolute;left:14px;right:14px;bottom:28px;background:var(--dark);color:var(--card);border-radius:var(--r-chip);padding:10px 12px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--sh-card);overflow:hidden}
+.pad{padding:14px;display:flex;flex-direction:column;gap:10px}
+.sec{font-size:var(--t-label);font-weight:700;color:var(--muted);letter-spacing:.3px;padding:4px 4px 0;margin-bottom:-4px}
+.t2{font-size:var(--t-label);color:var(--muted);line-height:1.5}
+.num{font-variant-numeric:tabular-nums}
+.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nm{font-size:var(--t-title);font-weight:700;overflow-wrap:anywhere}
+.bdg{font-size:var(--t-cap);font-weight:700;border-radius:var(--r-pill);padding:2px 8px;background:var(--line2);color:var(--muted);white-space:nowrap}
+.bdg.live{background:var(--primarySoft);color:var(--primaryDark)}
+.bdg.next{background:var(--primary);color:var(--card)}
+.kari{font-size:var(--t-cap);font-weight:700;border:1px dashed var(--candidateText);color:var(--candidateText);border-radius:6px;padding:0 4px;white-space:nowrap}
+.hero .kari{border-color:var(--primaryAccent);color:var(--primaryAccent)}
+.press{display:block;width:100%;border:0;background:transparent;text-align:left;padding:0;cursor:pointer}
+.row{display:flex;align-items:center;gap:10px;width:100%;min-height:54px;border:0;background:transparent;text-align:left;padding:12px 16px;cursor:pointer}
+.row+.row,.ev+.ev,.row+.ev,.ev+.row{border-top:1px solid var(--line2)}
+.row .l{flex:1 0 auto;font-size:var(--t-lg);font-weight:600}
+.row .v{flex:0 1 auto;font-size:var(--t-body);color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.chev{color:var(--faint2);font-size:20px;line-height:1}
+.big .row{flex-wrap:wrap}
+.big .row .l{flex:1 1 60%}
+.big .row .v{flex-basis:100%;order:3;text-align:left}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btn{flex:1 1 130px;min-height:44px;border:1.5px solid var(--inputBorder);background:var(--card);border-radius:var(--r-button);font-size:var(--t-body);font-weight:700;cursor:pointer;padding:8px 10px}
+.btn.wide{flex-basis:100%;font-size:var(--t-lg);min-height:50px}
+.hero{background:var(--dark);color:var(--card);border-radius:var(--r-cardLg);padding:var(--s-xl);display:flex;flex-direction:column;gap:14px;box-shadow:var(--sh-raised)}
+.hero .t2{color:var(--darkSub)}
+.hero .bdg{background:var(--primaryAccent);color:var(--dark)}
+.hero .btn{background:var(--productShutter);border-color:var(--productShutter);color:var(--card)}
+.hero .lab{font-size:var(--t-label);font-weight:700;color:var(--primaryAccent)}
+.hero .star{font-size:var(--t-h1);font-weight:700;letter-spacing:-.6px;line-height:1.25;font-variant-numeric:tabular-nums}
+.hero .ttl{font-size:var(--t-h2);font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.hero hr{border:0;border-top:1px solid var(--productShutter);margin:0;width:100%}
+.boxes{display:flex;gap:10px;flex-wrap:wrap}
+.box{flex:1 1 120px;border-radius:var(--r-chip);padding:10px 12px;font-size:var(--t-label);font-weight:700;color:var(--body)}
+.box b{display:block;font-size:var(--t-lg);font-variant-numeric:tabular-nums}
+.box.c{background:var(--candidateSoft)}.box.c b{color:var(--candidateText)}
+.box.p{background:var(--primarySoft)}.box.p b{color:var(--primaryDark)}
+.kv{display:flex;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;font-size:var(--t-body);color:var(--body)}
+.kv b{color:var(--text);font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:var(--r-pill);background:var(--line2);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--primary)}
+.notice{background:var(--primarySoft);color:var(--primaryDark);border-radius:var(--r-card);padding:12px;font-size:var(--t-body);line-height:1.5}
+.intro{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--primaryBorder);border-radius:var(--r-card);padding:4px 4px 4px 14px}
+.intro .press{flex:1;font-size:var(--t-body);line-height:1.6;color:var(--body);padding:8px 0}
+.intro .x{border:0;background:transparent;min-width:44px;min-height:44px;font-size:18px;color:var(--muted);cursor:pointer}
+.plus{font-size:var(--t-cap);font-weight:700;background:var(--primarySoft);color:var(--primaryDark);border-radius:6px;padding:2px 6px}
+.ev{display:flex;gap:10px;width:100%;border:0;background:transparent;text-align:left;padding:12px 14px;cursor:pointer}
+.ev .tm{flex:0 0 calc(var(--fs)*46px);font-size:var(--t-body);font-weight:700;color:var(--primaryDark);font-variant-numeric:tabular-nums;padding-top:1px}
+.ev .bd{flex:1;min-width:0}
+.ev .bd b{font-size:var(--t-lg);font-weight:600;overflow-wrap:anywhere}
+.ev.on{background:var(--primarySoft2)}
+.ev.cont{background:var(--line3)}
+.ev.rem{padding:8px 14px}
+.ev.rem b{font-size:var(--t-body)}
+.gap{font-size:var(--t-label);color:var(--muted);padding:6px 14px 6px calc(var(--fs)*46px + 24px);border-top:1px dashed var(--inputBorder);border-bottom:1px dashed var(--inputBorder);background:var(--bgScreen)}
+.days{display:flex;gap:8px;align-items:center}
+.strip{display:flex;gap:8px;overflow-x:auto;flex:1;scrollbar-width:none}
+.chip{flex:none;min-height:44px;border:1px solid var(--inputBorder);background:var(--card);border-radius:var(--r-chip);padding:7px 12px;font-size:var(--t-body);color:var(--body);cursor:pointer;white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--card);font-weight:700}
+.chip:disabled{opacity:.4;cursor:default}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.big.w375 .tiles{grid-template-columns:1fr}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--sh-card);padding:12px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:3px;min-height:96px}
+.tile .tn{font-size:var(--t-body);font-weight:700;color:var(--body)}
+.tile .tv{font-size:var(--t-h2);font-weight:700;font-variant-numeric:tabular-nums}
+.ic{display:inline-block;width:1em;height:1em;vertical-align:-.12em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="warn">模型（架空のデータ）です。実際の「旅レートカメラ」の画面ではありません。App Store・LP・広告の素材には使えません。</div>
+  <h1>旅行ハブ（旅行管理・旅のしおり）の並べ方　3案</h1>
+  <p class="lead">
+    旅行の画面の<strong>中の並べ方だけ</strong>を比べます。どのタブに置くか（H-X05 の案A・B・C）は別の試作 <code>design/ux01-preview/index.html</code> で選びます。混ざらないように、こちらは<strong>案1・案2・案3</strong>と呼びます。<br>
+    端末の中の行やボタンを押すと、行き先の画面の名前が下に出ます（先の画面は作っていません）。
+  </p>
+  <div class="opts" id="opts"></div>
+  <div class="controls" id="controls"></div>
+  <div class="say" id="say"></div>
+  <div class="stage" id="stage"></div>
+
+  <h2>選んでほしい事</h2>
+  <div class="note">
+    <ol>
+      <li><strong>並べ方：案1・案2・案3 のどれにするか</strong>（推奨は案1）</li>
+      <li><strong>日常の買い物リスト</strong>（旅行に属さない分）の未購入の数を、旅行の画面にも出すか。推奨：この旅行の分と分けて、小さく並べる（試作の形）。ほかの形：この旅行の分だけ出す／足して 1 つの数にする</li>
+      <li><strong>連泊のような長い予定と、その間の予定との「重なり」</strong>を注意に出すか。推奨：出さない（ホテルに泊まっている間の予定は全部重なるため）。長い予定どうし・短い予定どうしの扱いは今のまま</li>
+    </ol>
+  </div>
+
+  <h2>何がどこに出るか（Pro+・旅行中）</h2>
+  <div class="tw"><table>
+    <thead><tr><th>中身</th><th>案1　今と次</th><th>案2　日ごとのしおり</th><th>案3　機能のタイル</th></tr></thead>
+    <tbody>
+      <tr><td>次の予定</td><td>一番上に大きく</td><td>その日の列の中に「次」の印</td><td>予定のタイルに小さく 1 行</td></tr>
+      <tr><td>今日の予定</td><td>次から 3 件まで。残りは件数</td><td>全部。空き時間・リマインダーも同じ列</td><td>今日の件数だけ</td></tr>
+      <tr><td>ほかの日の予定</td><td>予定の画面へ</td><td>日付を押すと見られる</td><td>予定の画面へ</td></tr>
+      <tr><td>続いている予定（連泊・夜の便）</td><td>今日の一番上に 1 行</td><td>その日の一番上に 1 行</td><td>出さない</td></tr>
+      <tr><td>残り予算・レートの時点</td><td>お金のカード</td><td>上のカードに短く</td><td>上のカード</td></tr>
+      <tr><td>持ち物・買い物リスト・メモ・添付・地図</td><td>行（件数つき）</td><td>行（件数つき）</td><td>タイル（件数を大きく）</td></tr>
+      <tr><td>旅行の時期で主役が替わる</td><td>替わる（旅行前＝持ち物、終了後＝使った額）</td><td>選ばれる日だけ替わる</td><td>替わらない</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>この試作の決まり</h2>
+  <div class="cols">
+    <div class="note"><h3>出していない物</h3><ul>
+      <li><strong>国・地域</strong>：入力してもらうかが未定（H-PP02 の判断待ち）で、値がまだ無い。決まったら旅行名の下の期間の行に足せる（どの案でも同じ）</li>
+      <li><strong>AI に相談・検索</strong>：今回の値の部品に無いので描いていない。置き場所は UX-01 の文書 §6-6</li>
+      <li><strong>Pro+ の契約が切れた後</strong>：Pro+ と同じ並びで「閲覧のみ」の帯が付き、リマインダーは「契約が無い間は鳴りません」になる</li>
+      <li><strong>PDF の添付の件数</strong>：数える欄はあるが、今の追加の画面は画像と URL だけなので見本に入れていない</li>
+    </ul></div>
+    <div class="note"><h3>仮の物（<span class="kari">仮</span> の印と、辞書に無い言葉）</h3><ul>
+      <li><strong>到着側の現地時間</strong>：今の予定は時刻帯を 1 つしか持てない。「終わりの日」の設計（H-X56）が決まるまでの仮の見せ方</li>
+      <li><strong>仮の言葉</strong>：次の予定・続いている予定・空き・未購入・今日の予定・この旅行・お金・旅行の予定を開く・「から／まで」・Pro+ の紹介の 1 行</li>
+      <li>空き時間は 60 分以上だけ出した（値の部品は 0 分から返す）。今日の予定を 3 件までにしたのも仮</li>
+      <li>空き時間の計算に連泊は入らない（ホテルに居る時間は空きに見える）</li>
+    </ul></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ===== 見本のデータ（すべて架空） ===== */
+var BKK = 'Asia/Bangkok', TYO = 'Asia/Tokyo';
+var OFFSET = {}; OFFSET[BKK] = 7; OFFSET[TYO] = 9; // どちらも夏時間なし
+var TRIP = { id: 12, name: 'バンコク 2027', start: '2027-03-10', end: '2027-03-14', local: 'THB', budget: 60000 };
+// etz＝到着側の時刻帯。今の TripEvent に無い欄（H-X56 の設計待ちの仮）
+var EVENTS = [
+  { id: 'e1', kind: '移動', title: '羽田 → バンコク（夜の便）', s: '2027-03-10T23:00', e: '2027-03-11T04:00', tz: TYO, etz: BKK },
+  { id: 'e2', kind: '観光', title: '朝の市場を歩く', s: '2027-03-11T08:00', e: '2027-03-11T10:00', tz: BKK },
+  { id: 'e3', kind: '予約', title: 'ホテル（3泊）', s: '2027-03-11T15:00', e: '2027-03-14T09:00', tz: BKK, place: '川沿いのホテル' },
+  { id: 'e4', kind: '食事', title: '川沿いで夕食', s: '2027-03-11T18:00', e: '2027-03-11T19:30', tz: BKK },
+  { id: 'e5', kind: 'その他', title: '市場の開催日', s: '2027-03-12', e: null, tz: BKK, allDay: true },
+  { id: 'e6', kind: '観光', title: '寺院の見学', s: '2027-03-12T09:00', e: '2027-03-12T11:00', tz: BKK, place: '川向こうの寺院' },
+  { id: 'e7', kind: '食事', title: '屋台で昼食', s: '2027-03-12T12:00', e: '2027-03-12T13:00', tz: BKK },
+  { id: 'e8', kind: '買い物', title: 'お土産の買い物', s: '2027-03-12T14:00', e: '2027-03-12T16:00', tz: BKK, place: '駅前のモール' },
+  { id: 'e9', kind: '予約', title: 'マッサージの予約', s: '2027-03-12T15:30', e: '2027-03-12T16:30', tz: BKK },
+  { id: 'e10', kind: '予約', title: '夕食の予約', s: '2027-03-12T19:00', e: null, tz: BKK },
+  { id: 'e11', kind: '買い物', title: '週末の市場', s: '2027-03-13T10:00', e: '2027-03-13T13:00', tz: BKK },
+  { id: 'e12', kind: '移動', title: 'バンコク → 成田（昼の便）', s: '2027-03-14T12:00', e: '2027-03-14T20:00', tz: BKK, etz: TYO }
+];
+var REMINDERS = [
+  { title: '持ち物の確認', at: '2027-03-09T20:00', tz: TYO },
+  { title: '空港へ出発', at: '2027-03-10T19:30', tz: TYO, ev: 'e1' },
+  { title: 'マッサージの店へ', at: '2027-03-12T15:00', tz: BKK, ev: 'e9' },
+  { title: '夕食の店へ', at: '2027-03-12T18:30', tz: BKK, ev: 'e10' },
+  { title: '忘れ物の確認', at: '2027-03-14T07:30', tz: BKK }
+];
+var BEFORE = { now: '2027-03-07T10:00', dev: TYO, ended: false, cand: [0, 0], buy: [0, 0], rateDate: '3/5',
+  pack: [[8, 11], [0, 3], [1, 2]], shop: [5, 6], daily: [2, 4], notes: 4, places: 5, img: 2, url: 2, events: true };
+function vary(over) { return Object.assign({}, BEFORE, over); }
+var STATES = {
+  before: BEFORE,
+  during: vary({ now: '2027-03-12T13:20', dev: BKK, cand: [3, 7940], buy: [4, 18620], rateDate: '3/11', pack: [[11, 11], [0, 3], [2, 2]], shop: [3, 6], img: 3 }),
+  after: vary({ now: '2027-03-20T10:00', ended: true, cand: [3, 7940], buy: [6, 43850], rateDate: '3/12', pack: [[11, 11], [3, 3], [2, 2]], shop: [1, 6], notes: 5, img: 4 }),
+  empty: vary({ events: false }),
+  none: null
+};
+var STATE_NAMES = { before: '旅行前', during: '旅行中', after: '終了後', empty: '予定が空', none: '旅行なし' };
+var PLAN_NAMES = { free: '無料', pro: 'Pro', plus: 'Pro+' };
+var OPT_NAMES = { 1: '案1　今と次', 2: '案2　日ごとのしおり', 3: '案3　機能のタイル' };
+
+/* ===== 値を作る（trip-hub-core.ts の決めを、見本の範囲で写した物） ===== */
+function ms(local, tz) {
+  var t = local.length === 10 ? local + 'T00:00' : local;
+  return Date.parse(t + ':00Z') - OFFSET[tz] * 3600000;
+}
+function dayOf(l) { return l.slice(0, 10); }
+function hm(l) { return l.slice(11, 16); }
+function md(d) { var p = d.split('-'); return Number(p[1]) + '/' + Number(p[2]); }
+function dayLabel(d) { var p = d.split('-').map(Number); return p[1] + '月' + p[2] + '日（' + '日月火水木金土'[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()] + '）'; }
+function yen(n) { return '¥' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function endMs(e) { return e.e ? ms(e.e, e.etz || e.tz) : ms(e.s, e.tz) + 3600000; } // 終わりが無ければ 60 分の仮
+function spanning(e) { return !e.allDay && e.kind !== '移動' && !!e.e && dayOf(e.e) > dayOf(e.s) && endMs(e) - ms(e.s, e.tz) >= 16 * 3600000; }
+function overlapPairs(events) {
+  var t = events.filter(function (e) { return !e.allDay; }).sort(function (a, b) { return ms(a.s, a.tz) - ms(b.s, b.tz); });
+  var out = [];
+  t.forEach(function (a, i) { t.slice(i + 1).forEach(function (b) { if (ms(b.s, b.tz) < endMs(a)) out.push([a, b]); }); });
+  return out;
+}
+function byStart(a, b) { return (a.allDay ? 0 : 1) - (b.allDay ? 0 : 1) || (a.s < b.s ? -1 : 1); }
+function dayDigest(m, date) {
+  var starting = m.events.filter(function (e) { return dayOf(e.s) === date; }).sort(byStart);
+  var cont = m.events.filter(function (e) { return dayOf(e.s) < date && e.e && e.e > date + 'T00:00'; });
+  var timed = cont.concat(starting).filter(function (e) { return !e.allDay && !spanning(e); }).sort(function (a, b) { return ms(a.s, a.tz) - ms(b.s, b.tz); });
+  var gaps = {}, last = null;
+  timed.forEach(function (e) {
+    if (last && ms(e.s, e.tz) >= endMs(last)) gaps[e.id] = { from: endMs(last), tz: e.tz, to: hm(e.s), min: Math.round((ms(e.s, e.tz) - endMs(last)) / 60000), assumed: !last.e };
+    if (!last || endMs(e) > endMs(last)) last = e;
+  });
+  var rem = m.ended ? [] : m.reminders.filter(function (r) { return dayOf(r.at) === date; });
+  return { date: date, starting: starting, cont: cont, gaps: gaps, reminders: rem };
+}
+function model(state, plan) {
+  var s = STATES[state];
+  if (!s) return { kind: 'no_trip', plan: plan, daily: BEFORE.daily };
+  var now = ms(s.now, s.dev);
+  var events = s.events ? EVENTS : [];
+  var reminders = s.events ? REMINDERS : REMINDERS.filter(function (r) { return !r.ev; });
+  var m = { kind: 'trip', plan: plan, state: state, ended: s.ended, nowLocal: s.now, dev: s.dev, today: s.ended ? null : dayOf(s.now),
+    cand: s.cand, buy: s.buy, remain: Math.max(0, TRIP.budget - s.buy[1]),
+    rate: plan === 'free' ? { text: '1 THB = ¥4.2', from: '手動' } : { text: '1 THB = ¥4.21', from: '自動取得（欧州中央銀行・' + s.rateDate + '）' },
+    recordable: !(plan === 'free' && s.ended), events: events, reminders: reminders, raw: s };
+  if (plan !== 'plus') return m;
+  m.next = s.ended ? null : events.filter(function (e) { return !e.allDay && ms(e.s, e.tz) > now; }).sort(function (a, b) { return ms(a.s, a.tz) - ms(b.s, b.tz); })[0] || null;
+  m.nextRem = s.ended ? null : reminders.filter(function (r) { var f = ms(r.at, r.tz); return f > now && f < now + 14 * 86400000; })[0] || null;
+  m.pairs = overlapPairs(events);
+  m.warnPairs = m.pairs.filter(function (p) { return spanning(p[0]) === spanning(p[1]); });
+  m.packAll = s.pack.reduce(function (a, p) { return [a[0] + p[0], a[1] + p[1]]; }, [0, 0]);
+  var days = {};
+  for (var t = Date.parse(TRIP.start + 'T00:00Z'); t <= Date.parse(TRIP.end + 'T00:00Z'); t += 86400000) days[new Date(t).toISOString().slice(0, 10)] = 1;
+  events.forEach(function (e) { days[dayOf(e.s)] = 1; });
+  m.days = Object.keys(days).sort();
+  m.autoDay = m.today && m.days.indexOf(m.today) >= 0 ? m.today : m.next ? dayOf(m.next.s) : m.days[0];
+  return m;
+}
+
+/* ===== 行き先（trip-hub-core.ts の hubDestinations と同じ 9 つ） ===== */
+var DEST = {
+  edit: ['旅行を編集', '/trip-edit?id=12'],
+  records: ['旅行の記録', '/trip-records?id=12'],
+  notes: ['旅行メモ', '/proplus/notes?tripId=12'],
+  schedule: ['旅行の予定', '/proplus/schedule?tripId=12'],
+  map: ['買い物マップ', '/proplus/map?tripId=12'],
+  lists: ['持ち物リスト', '/proplus/lists?tripId=12&kind=packing&scope=trip'],
+  shopping: ['買い物リスト', '/proplus/lists?tripId=12&kind=shopping&scope=trip'],
+  reminders: ['リマインダー', '/proplus/reminders?tripId=12'],
+  attachments: ['添付', '/proplus/attachments?tripId=12'],
+  // ここから下は、旅行ごとの行き先の表には無い（今ある画面・シート）
+  'switch': ['旅行を切り替える', '今の切り替えのシート'],
+  plans: ['Pro+のプラン', '/proplus/plans'],
+  create: ['新しい旅行を作る', '/trip-create'],
+  list: ['旅行の一覧（終了した旅行を含む）', '/trip-list'],
+  daily: ['買い物リスト（日常）', '/proplus/lists?kind=shopping&scope=daily']
+};
+
+/* ===== 部品 ===== */
+function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function go(k) { return ' type="button" data-go="' + k + '"'; }
+var BELL = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>';
+var KARI = '<span class="kari">仮</span>';
+function card(h) { return '<div class="card">' + h + '</div>'; }
+function pad(h) { return '<div class="card"><div class="pad">' + h + '</div></div>'; }
+function sec(t) { return '<div class="sec">' + esc(t) + '</div>'; }
+function row(k, label, val) { return '<button class="row"' + go(k) + '><span class="l">' + esc(label || DEST[k][0]) + '</span>' + (val ? '<span class="v">' + esc(val) + '</span>' : '') + '<span class="chev" aria-hidden="true">›</span></button>'; }
+function btn(k, label, wide) { return '<button class="btn' + (wide ? ' wide' : '') + '"' + go(k) + '>' + esc(label || DEST[k][0]) + '</button>'; }
+function editLabel(m) { return m.ended ? '旅行の編集・再開' : '旅行を編集'; }
+function actions(m) { return '<div class="btns">' + (m.recordable ? btn('edit', editLabel(m)) : '') + btn('switch') + '</div>'; }
+function badge(m) { return m.ended ? '<span class="bdg">終了</span>' : '<span class="bdg live">使用中</span>'; }
+function period() { return md(TRIP.start) + ' – ' + md(TRIP.end); }
+function readOnlyNote(m) { return m.recordable ? '' : '<div class="t2">Freeプランでは、この旅行に新しい記録は追加できません。保存済みの記録は編集できます。</div>'; }
+function boxes(m) {
+  return '<div class="boxes"><div class="box c">候補 ' + m.cand[0] + '<b>' + yen(m.cand[1]) + '</b></div><div class="box p">購入済み ' + m.buy[0] + '<b>' + yen(m.buy[1]) + '</b></div></div>';
+}
+function budgetKv(m) { return '<div class="kv"><span>残り予算</span><b>' + yen(m.remain) + '（予算 ' + yen(TRIP.budget) + '）</b></div>'; }
+function rateKv(m) { return '<div class="kv"><span>' + esc(m.rate.text) + '</span><span>' + esc(m.rate.from) + '</span></div>'; }
+function intro(m, x) {
+  if (m.plan === 'plus' || x.introHidden) return '';
+  return '<div class="intro"><button class="press"' + go('plans') + '><span class="plus">Pro+</span> では、この旅行の予定・持ち物・買い物リストなどをここにまとめられます ›</button><button class="x" type="button" data-act="intro" aria-label="閉じる">×</button></div>';
+}
+function endText(e) { return !e.e ? '' : dayOf(e.e) === dayOf(e.s) ? hm(e.e) : md(dayOf(e.e)) + ' ' + hm(e.e); }
+function tzNote(m, e) { return e.tz === m.dev ? '' : '現地時間（' + e.tz + '）'; }
+function join(a) { return a.filter(Boolean).join('・'); }
+function arrive(e) { return e.etz ? '<div class="t2">到着 ' + md(dayOf(e.e)) + ' ' + hm(e.e) + '・現地時間（' + e.etz + '） ' + KARI + '</div>' : ''; }
+function eventRow(m, e) {
+  var on = m.next && m.next.id === e.id;
+  var hit = m.warnPairs.some(function (p) { return p[0].id === e.id || p[1].id === e.id; });
+  var until = e.e && !e.etz ? '〜' + endText(e) : '';
+  return '<button class="ev' + (on ? ' on' : '') + '"' + go('schedule') + '><span class="tm">' + (e.allDay ? '終日' : hm(e.s)) + '</span><span class="bd"><b>' + esc(e.title) + '</b>' + (on ? ' <span class="bdg next">次</span>' : '') +
+    '<div class="t2">' + esc(join([until, e.kind, e.place, tzNote(m, e), hit ? '時間が重なっています' : ''])) + '</div>' + arrive(e) + '</span></button>';
+}
+function contRow(e) {
+  return '<button class="ev cont"' + go('schedule') + '><span class="tm">続き</span><span class="bd"><b>' + esc(e.title) + '</b><div class="t2">' + md(dayOf(e.s)) + ' ' + hm(e.s) + ' から ' + md(dayOf(e.e)) + ' ' + hm(e.e) + ' まで' + (e.etz ? ' ' + KARI : '') + '</div></span></button>';
+}
+function remText(r) { return '次に鳴る：' + r.title + '（' + md(dayOf(r.at)) + ' ' + hm(r.at) + '・' + r.tz + '）'; }
+function overlapNotice(m, date) {
+  var n = m.warnPairs.filter(function (p) { return !date || dayOf(p[0].s) === date || dayOf(p[1].s) === date; }).length;
+  return n ? '<div class="notice">時間が重なっている予定があります（' + n + '組）。</div>' : '';
+}
+function shopText(m) { return 'この旅行 未購入' + m.raw.shop[0] + '・日常 未購入' + m.raw.daily[0]; }
+function recText(m) { return '候補' + m.cand[0] + '・購入' + m.buy[0]; }
+function attText(m) { return '画像' + m.raw.img + '・URL' + m.raw.url; }
+function packText(p) { return p[0] + '/' + p[1] + '件チェック済み'; }
+/* 件数つきの行（案1・案2 の下の部分）。無料・Pro は全プランの行だけ */
+function rows(m, skip) {
+  var r = { schedule: m.events.length + '件', reminders: m.ended ? '終了した旅行は鳴りません' : m.reminders.length + '件', lists: m.packAll ? packText(m.packAll) : '',
+    shopping: shopText(m), notes: m.raw.notes + '件', attachments: attText(m), map: m.raw.places + 'か所', records: recText(m) };
+  var keys = m.plan === 'plus' ? ['schedule', 'reminders', 'lists', 'shopping', 'notes', 'attachments', 'map', 'records'] : ['records'];
+  return sec('この旅行') + card(keys.filter(function (k) { return k !== skip; }).map(function (k) { return row(k, null, r[k]); }).join(''));
+}
+
+/* ===== 案1：今と次 ===== */
+function star(m) {
+  if (m.plan !== 'plus') {
+    return m.ended ? '<div><div class="lab">購入済み</div><div class="star">' + yen(m.buy[1]) + '</div><div class="t2 num">残り予算 ' + yen(m.remain) + '</div></div>'
+      : '<div><div class="lab">残り予算</div><div class="star">' + yen(m.remain) + '</div><div class="t2 num">予算 ' + yen(TRIP.budget) + '</div></div>';
+  }
+  if (m.ended) return '<button class="press"' + go('records') + '><div class="lab">購入済み</div><div class="star">' + yen(m.buy[1]) + '</div><div class="t2">残り予算 ' + yen(m.remain) + '</div></button>';
+  var rem = m.nextRem ? '<button class="press t2"' + go('reminders') + '>' + BELL + ' ' + esc(remText(m.nextRem)) + '</button>' : '';
+  if (!m.next) return '<div><div class="ttl">予定はまだありません</div><div class="t2">観光・食事・予約などの予定を登録し、端末のカレンダーへ追加できます。</div></div><div class="btns">' + btn('schedule', '旅行の予定を開く') + '</div>' + rem;
+  var e = m.next, today = dayOf(e.s) === m.today;
+  return '<button class="press"' + go('schedule') + '><div class="lab">次の予定　' + (today ? '今日' : dayLabel(dayOf(e.s))) + '</div><div class="star">' + hm(e.s) + '</div><div class="ttl">' + esc(e.title) + '</div><div class="t2">' +
+    esc(join([e.e && !e.etz ? '〜' + endText(e) : '', e.kind, e.place, tzNote(m, e)])) + '</div>' + arrive(e) + '</button>' + rem;
+}
+function todayCard(m) {
+  var d = dayDigest(m, m.today), i = d.starting.indexOf(m.next);
+  var list = d.starting.filter(function (e) { return e.allDay; }).concat(i < 0 ? [] : d.starting.slice(i, i + 3));
+  return sec('今日 ' + dayLabel(m.today)) + card(d.cont.map(contRow).join('') + list.map(function (e) { return eventRow(m, e); }).join('') + row('schedule', '今日の予定', d.starting.length + '件')) + overlapNotice(m);
+}
+function packCard(m) {
+  var p = m.raw.pack[0];
+  return sec('持ち物リスト') + card('<button class="press"' + go('lists') + '><div class="pad"><div class="kv"><span>出発前</span><b>' + packText(p) + '</b></div><div class="bar"><i style="width:' + Math.round(p[0] / p[1] * 100) + '%"></i></div></div></button>');
+}
+function view1(m, x) {
+  var h = '<div class="hero"><div><div class="top"><span class="nm">' + esc(TRIP.name) + '</span>' + badge(m) + '</div><div class="t2 num">' + period() + '・THB → JPY</div></div><hr>' + star(m) + '<hr>' + actions(m) + '</div>' + readOnlyNote(m);
+  if (m.plan === 'plus') h += m.state === 'during' ? todayCard(m) : m.ended ? '' : packCard(m);
+  h += sec('お金') + pad((m.plan === 'plus' && !m.ended ? budgetKv(m) : '') + boxes(m) + rateKv(m));
+  return h + intro(m, x) + rows(m);
+}
+
+/* ===== 案2：日ごとのしおり ===== */
+function gapRow(g) {
+  var h = Math.floor(g.min / 60), n = g.min % 60;
+  var from = new Date(g.from + OFFSET[g.tz] * 3600000).toISOString().slice(11, 16);
+  return '<div class="gap">空き ' + from + '〜' + g.to + '（' + (h ? h + '時間' : '') + (n ? n + '分' : '') + '）' + (g.assumed ? '（前の予定の終わりは仮に1時間）' : '') + '</div>';
+}
+function timeline(m, date) {
+  var d = dayDigest(m, date);
+  if (!d.starting.length && !d.cont.length && !d.reminders.length) return pad('<div class="nm">' + dayLabel(date) + '</div><div class="t2">この日の予定はありません</div>');
+  // 空きは、空きが始まる時刻の所に置く（同じ時刻なら予定が先）
+  var gaps = Object.keys(d.gaps).map(function (id) { return d.gaps[id]; }).filter(function (g) { return g.min >= 60; });
+  var items = d.starting.filter(function (e) { return !e.allDay; }).map(function (e) {
+    return { at: ms(e.s, e.tz), html: eventRow(m, e) };
+  }).concat(gaps.map(function (g) { return { at: g.from, html: gapRow(g) }; }), d.reminders.map(function (r) {
+    return { at: ms(r.at, r.tz), html: '<button class="ev rem"' + go('reminders') + '><span class="tm">' + hm(r.at) + '</span><span class="bd"><b>' + BELL + ' ' + esc(r.title) + '</b></span></button>' };
+  })).sort(function (a, b) { return a.at - b.at; });
+  return sec((date === m.today ? '今日 ' : '') + dayLabel(date)) + card(d.cont.map(contRow).join('') + d.starting.filter(function (e) { return e.allDay; }).map(function (e) { return eventRow(m, e); }).join('') + items.map(function (i) { return i.html; }).join(''));
+}
+function view2(m, x) {
+  var h = pad('<div class="top"><span class="nm">' + esc(TRIP.name) + '</span>' + badge(m) + '</div><div class="t2 num">' + period() + '・THB → JPY</div>' +
+    (m.ended ? '<div class="kv"><span>購入済み</span><b>' + yen(m.buy[1]) + '</b></div>' : '') + budgetKv(m) + rateKv(m) + actions(m)) + readOnlyNote(m);
+  if (m.plan === 'plus') {
+    var date = m.days.indexOf(x.day) >= 0 ? x.day : m.autoDay, i = m.days.indexOf(date);
+    var step = function (to, label, name) { return '<button class="chip" type="button" aria-label="' + name + '"' + (m.days[to] ? ' data-day="' + m.days[to] + '"' : ' disabled') + '>' + label + '</button>'; };
+    h += '<div class="days">' + step(i - 1, '‹', '前の日') + '<div class="strip">' + m.days.map(function (d) { return '<button class="chip" type="button" aria-pressed="' + (d === date) + '" data-day="' + d + '">' + dayLabel(d) + '</button>'; }).join('') + '</div>' + step(i + 1, '›', '次の日') + '</div>' + timeline(m, date) + overlapNotice(m, date);
+  }
+  return h + intro(m, x) + rows(m);
+}
+
+/* ===== 案3：機能のタイル（今の旅行の記録の画面の上のカード＋タイル） ===== */
+function tile(k, val, sub, name) { return '<button class="tile"' + go(k) + '><span class="tn">' + esc(name || DEST[k][0]) + '</span><span class="tv">' + esc(val) + '</span>' + (sub ? '<span class="t2">' + esc(sub) + '</span>' : '') + '</button>'; }
+function view3(m, x) {
+  var h = pad('<div class="top"><span class="nm">' + esc(TRIP.name) + '</span>' + badge(m) + '</div><div class="t2 num">THB・' + period() + '</div>' + boxes(m) + budgetKv(m) + rateKv(m) + actions(m)) + readOnlyNote(m) + intro(m, x);
+  var t = '';
+  if (m.plan === 'plus') {
+    var n = m.next, r = m.nextRem, todayN = m.today ? dayDigest(m, m.today).starting.length : 0;
+    t = tile('schedule', m.events.length + '件', n ? '次 ' + (dayOf(n.s) === m.today ? '' : md(dayOf(n.s)) + ' ') + hm(n.s) + ' ' + n.title + (todayN ? '・今日の予定 ' + todayN + '件' : '') : m.events.length ? '' : '予定はまだありません') +
+      tile('reminders', m.reminders.length + '件', m.ended ? '終了した旅行は鳴りません' : r ? '次に鳴る ' + md(dayOf(r.at)) + ' ' + hm(r.at) : '') +
+      tile('lists', m.packAll[0] + '/' + m.packAll[1], '出発前 ' + m.raw.pack[0].join('/') + '・帰国前 ' + m.raw.pack[1].join('/')) +
+      tile('shopping', '未購入 ' + m.raw.shop[0], '日常 未購入' + m.raw.daily[0]) +
+      tile('notes', m.raw.notes + '件') + tile('attachments', (m.raw.img + m.raw.url) + '件', attText(m)) + tile('map', m.raw.places + 'か所');
+  }
+  return h + '<div class="tiles">' + t + tile('records', (m.cand[0] + m.buy[0]) + '件', recText(m)) + '</div>' + (m.plan === 'plus' ? overlapNotice(m) : '');
+}
+
+/* ===== 1 台分 ===== */
+function noTrip(m) {
+  return '<div class="notice">進行中（使用中）の旅行がありません。</div><div class="btns">' + btn('create', null, true) + btn('list', null, true) + '</div>' +
+    (m.plan === 'plus' ? card(row('daily', null, '未購入' + m.daily[0])) : '');
+}
+/** 端末の中の HTML（文字列だけ。DOM に触らない） */
+function renderPhone(opt, state, plan, width, size, x) {
+  x = x || {};
+  var m = model(state, plan);
+  var body = m.kind === 'no_trip' ? noTrip(m) : opt === 1 ? view1(m, x) : opt === 2 ? view2(m, x) : view3(m, x);
+  var clock = m.kind === 'no_trip' ? '10:00' : hm(m.nowLocal);
+  return '<div class="phone w' + width + (size === 'big' ? ' big' : '') + '" style="width:' + width + 'px;height:' + (width === 375 ? 812 : 932) + 'px;--fs:' + (size === 'big' ? 1.35 : 1) + '">' +
+    '<div class="stat"><span>' + clock + '</span><span>' + (m.kind === 'no_trip' ? '' : md(dayOf(m.nowLocal))) + '</span></div><div class="nav">旅行</div><div class="scr">' + body + '</div>' +
+    (x.toast ? '<div class="toast" role="status">行き先：' + esc(DEST[x.toast][0]) + '<br>' + esc(DEST[x.toast][1]) + '</div>' : '') + '<span class="mock">模型</span></div>';
+}
+var OPT_CARDS = [
+  { n: 1, rec: true, what: '一番上の黒いカードに「次の予定」を大きく出す。旅行前は持ち物、終了後は使った額へ主役が替わる。下に各機能の行。', good: '旅行中に、開いてすぐ次の時刻と場所を見たい時。', weak: 'ほかの日の流れは見えない（予定の画面へ 1 タップ）。状態ごとに出し分けるので、確かめる組み合わせが増える。', size: '中' },
+  { n: 2, what: '日付を選ぶと、その日の予定・続いている予定・空き時間・リマインダーが 1 本の時系列に並ぶ。', good: '日ごとの流れを紙のしおりのように読みたい時。旅行前の見直しにも向く。', weak: '今ある「旅行の予定」の画面と役目が重なる。メモ・買い物・記録は日付ごとの値が無く、時系列に入れられない（下の行に置いた）。予定が無いと空に見える。', size: '大' },
+  { n: 3, what: '今の「旅行の記録」の上のカードに、各機能のタイルを足す。タイルに件数と 1 行だけ。', good: 'どの機能も同じ重さで、迷わず入りたい時。', weak: '次に何をするかが目立たない。旅行の時期が変わっても見え方が同じ。文字を大きくすると縦に長い。', size: '小' }
+];
+function optCards() {
+  return OPT_CARDS.map(function (o) {
+    return '<div class="opt' + (o.rec ? ' rec' : '') + '"><h3>' + OPT_NAMES[o.n] + (o.rec ? '<span class="rectag">AI の推奨</span>' : '') + '</h3><p>' + o.what + '</p><p><b>向いている使い方</b>：' + o.good + '</p><p><b>弱い所</b>：' + o.weak + '</p><p><b>作る量</b>：' + o.size + '</p>' +
+      (o.rec ? '<p><b>推奨の理由</b>：旅行中にすぐ知りたい「次は何時にどこ」が 0 タップで分かり、今ある値だけで作れる。日ごとの流れは今の「旅行の予定」の画面が受け持つので、役目が重ならない。UX-01 の文書にある「次の予定＋タイル」の形（案3 に近い）から、次の予定を主役に育てた形。</p>' : '') + '</div>';
+  }).join('');
+}
+function sayText(state, plan) {
+  if (state === 'none') return '旅行が無い時は、3案とも今の案内（新しい旅行を作る・旅行の一覧）と同じです。旅行を勝手に選びません。Pro+ だけ、旅行に属さない日常の買い物リストの数が出ます。';
+  var a = { before: '旅行前（3/7・日本に居る）。', during: '旅行中（3/12 13:20・バンコクに居る）。夜の便は 3/10、連泊は 3/11〜3/14。案2 で日付を押すと、その日の見え方が分かります。',
+    after: '終了後（利用者が「終了」にした旅行）。「今日」と「次の予定」は出ず、リマインダーは鳴りません。', empty: '予定が 0 件（旅行前）。持ち物・メモなどは入っている状態です。' }[state];
+  if (plan === 'plus') return a;
+  return a + PLAN_NAMES[plan] + 'では、使えない機能を鍵つきで並べません。閉じられる紹介の 1 行だけ出します。そのため 3案の差は小さくなります。' +
+    (plan === 'free' && state === 'after' ? '無料版の終了した旅行は、編集・再開と新しい記録の追加ができないので、編集のボタンを出しません（記録の画面は開けます）。' : '');
+}
+
+/* ===== ブラウザの中だけ ===== */
+if (typeof document !== 'undefined') {
+  var ui = { opt: 0, state: 'during', plan: 'plus', width: 375, size: 'std', phones: { 1: {}, 2: {}, 3: {} } };
+  var CTL = [
+    ['opt', '案', [[0, '3案を並べる'], [1, '案1'], [2, '案2'], [3, '案3']]],
+    ['state', '旅行の状態', Object.keys(STATE_NAMES).map(function (k) { return [k, STATE_NAMES[k]]; })],
+    ['plan', 'プラン', Object.keys(PLAN_NAMES).map(function (k) { return [k, PLAN_NAMES[k]]; })],
+    ['width', '幅', [[375, '375'], [430, '430']]],
+    ['size', '文字', [['std', '標準'], ['big', '大']]]
+  ];
+  var $ = function (id) { return document.getElementById(id); };
+  var draw = function () {
+    $('controls').innerHTML = CTL.map(function (c) {
+      return '<div class="ctl"><span>' + c[1] + '</span><span class="seg">' + c[2].map(function (o, i) { return '<button type="button" data-ctl="' + c[0] + '" data-i="' + i + '" aria-pressed="' + (ui[c[0]] === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</span></div>';
+    }).join('');
+    $('say').textContent = sayText(ui.state, ui.plan);
+    var tops = {};
+    document.querySelectorAll('.col').forEach(function (c) { tops[c.dataset.opt] = c.querySelector('.scr').scrollTop; });
+    $('stage').innerHTML = [1, 2, 3].filter(function (n) { return !ui.opt || ui.opt === n; }).map(function (n) {
+      return '<div class="col" data-opt="' + n + '"><div class="cap">' + OPT_NAMES[n] + '</div><div class="frame">' + renderPhone(n, ui.state, ui.plan, ui.width, ui.size, ui.phones[n]) + '</div></div>';
+    }).join('');
+    document.querySelectorAll('.col').forEach(function (c) {
+      c.querySelector('.scr').scrollTop = tops[c.dataset.opt] || 0;
+      var on = c.querySelector('.strip [aria-pressed=true]');
+      if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - 48;
+    });
+  };
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest('button');
+    if (!b) return;
+    if (b.dataset.ctl) {
+      var c = CTL.filter(function (q) { return q[0] === b.dataset.ctl; })[0];
+      ui[c[0]] = c[2][Number(b.dataset.i)][0];
+      [1, 2, 3].forEach(function (n) { ui.phones[n].toast = null; if (c[0] === 'state') ui.phones[n].day = null; });
+      draw();
+      var again = document.querySelector('[data-ctl="' + b.dataset.ctl + '"][data-i="' + b.dataset.i + '"]');
+      if (again) again.focus();
+      return;
+    }
+    var col = b.closest('.col');
+    if (!col) return;
+    var p = ui.phones[col.dataset.opt];
+    p.toast = b.dataset.go || null;
+    if (b.dataset.day) p.day = b.dataset.day;
+    if (b.dataset.act === 'intro') p.introHidden = true;
+    draw();
+  });
+  $('opts').innerHTML = optCards();
+  draw();
+}
+</script>
+</body>
+</html>

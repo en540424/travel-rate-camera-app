@@ -1,6 +1,7 @@
 /**
  * 横断検索（PP-08・W-18）。予定・場所・メモ・持ち物と買い物・リマインダー・添付（Pro+ のデータ。端末のメモリの中）と、記録のメモ（DB の読み取りだけ）を、
- * 全部の旅行にまたがって探す。語は NFKC で正規化して小文字にし、部分一致。結果は種類ごとにまとめ、各 50 件まで（超えた分は「ほか n 件」）。行に旅行の名前を出す。
+ * 全部の旅行にまたがって探す。語は NFKC で正規化して小文字にし、語のままの部分一致を先頭に、分けた語の一致を後ろに並べる（`search-terms-core`）。
+ * 結果は種類ごとにまとめ、各 50 件まで（超えた分は「ほか n 件」）。行に旅行の名前を出し、予定は日付と時刻、持ち物と買い物はチェックの状態も出す。
  * 状態の決め・結果のまとめ・抜粋・行き先・旅行の名前・古い結果を捨てる門は `lib/proplus/search-screen-core.ts`、画面はそれを描くだけ。
  * **書き込みは1つも無い**（`flow.run`・store の `apply` を使わない）。通信なし・AI なし。`access` は案内の部品（`AccessNotice`）へ渡すだけ
  * （静的テストで固定：`proplus-static-sources.mjs` の `proplusScreenViolations`＋`readOnlyScreenViolations`）。
@@ -21,17 +22,22 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useHistoryMemoSearch } from '@/hooks/use-history-memo-search';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useSearchView } from '@/hooks/use-search-view';
-import { useT } from '@/i18n';
+import { useAppLanguage, useT } from '@/i18n';
+import { REGION_FORMAT } from '@/i18n/region-format';
+import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { createTapGate, internalHref } from '@/lib/proplus/screen-flow-core';
 import {
-  groupHeadingCountKey, pickSearchTerm, resolveSearchScreen, scopeText, SEARCH_DEBOUNCE_MS, SEARCH_GROUP_HEADINGS, SEARCH_NOTICE_KEYS, SEARCH_QUERY_MAX_LENGTH,
+  factText, groupHeadingCountKey, pickSearchTerm, resolveSearchScreen, scopeText, SEARCH_DEBOUNCE_MS, SEARCH_GROUP_HEADINGS, SEARCH_NOTICE_KEYS, SEARCH_QUERY_MAX_LENGTH,
   type SearchRow,
 } from '@/lib/proplus/search-screen-core';
+import { formatEventTimeLocal } from '@/utils/locale-date-core';
 
 const KEYBOARD_BAR_ID = 'proplus-search';
 
 export default function SearchScreen() {
   const t = useT();
+  const language = useAppLanguage();
+  const deviceTz = deviceTimeZone();
   const access = useProPlusAccess();
   const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const [query, setQuery] = useState('');
@@ -61,6 +67,8 @@ export default function SearchScreen() {
   const open = (row: SearchRow) => {
     if (row.target.kind === 'route' && tapGate.current.tap()) router.push(internalHref({ pathname: row.target.pathname, params: row.target.params }));
   };
+
+  const timeOf = (e: Parameters<typeof formatEventTimeLocal>[0]) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language);
 
   return (
     <>
@@ -95,7 +103,7 @@ export default function SearchScreen() {
                     <Row
                       key={row.key}
                       title={row.title}
-                      sub={joinSubParts([row.excerpt, scopeText(row.scope, t)], t)}
+                      sub={joinSubParts([factText(row.fact, t, { deviceTz, timeOf }), scopeText(row.scope, t), row.excerpt], t)}
                       onPress={row.target.kind === 'route' ? () => open(row) : undefined}
                     />
                   ))}
