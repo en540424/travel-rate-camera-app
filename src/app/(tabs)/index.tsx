@@ -32,6 +32,7 @@ import { memoTranslationRequests, resolveSmartCameraWiring } from '@/lib/transla
 import { getSmartCameraEnabled, SMART_CAMERA_DEFAULT_ENABLED, setSmartCameraEnabled } from '@/lib/smart-camera-preferences';
 import type { MemoCandidate } from '@/lib/translation-types';
 import { useHistory } from '@/hooks/use-history';
+import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
 import { useScreenTranslation } from '@/hooks/use-screen-translation';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useRates } from '@/hooks/use-rates';
@@ -233,6 +234,7 @@ export default function CameraScreen() {
   const { selectedCurrency } = useSettingsStore();
   const isPro = useIsPro();
   const { history, totalCount, budgetTotals, addEntry, reload } = useHistory();
+  const discardUnsavedPhoto = useDiscardUnsavedPhoto();
   const { activeTrip } = useTrips();
   const t = useT();
   const rateLabels = useRateLabels();
@@ -936,9 +938,13 @@ export default function CameraScreen() {
       );
       if (result.blocked) {
         setShowSaveLimitSheet(true);
+        await discardUnsavedPhoto(savedPhotoUri); // 保存されなかった写しは残さない（H-X66）
         return; // 入力値を保持したまま終了
       }
-      if (result.busy) return; // 別の保存が進行中。成功扱いにせず入力値を保持する
+      if (result.busy) {
+        await discardUnsavedPhoto(savedPhotoUri);
+        return; // 別の保存が進行中。成功扱いにせず入力値を保持する
+      }
     } catch (e) {
       console.warn('[save error]', e);
       Alert.alert(
@@ -947,6 +953,7 @@ export default function CameraScreen() {
         pickSaveFailureMessage(e, t('home.alert.saveFailed.body'), t('homeCurrency.saveBlocked')),
         [{ text: t('common.ok') }],
       );
+      await discardUnsavedPhoto(savedPhotoUri); // 記録が入っていれば消さない（中で確かめる）
       return; // 入力値を保持したまま終了
     }
     // 保存成功トースト（候補/購入済みの文言はリセット前のsaveAsPurchasedで決める）
