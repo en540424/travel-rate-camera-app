@@ -84,11 +84,11 @@ test('小数の形：通貨ごとの前の印・後ろの印（大文字小文�
   deepEqual(read('12,50 $ CAD', 'CAD'), ['12.50']);
 });
 
-test('小数の形：印の無い数字は USD と同じ（小数 2 桁だけ・9,999.99 まで・% と容量の前は除く・確か）', () => {
+test('小数の形：印の無い数字は小数 2 桁の形だけを読み、必ず確かでない', () => {
   table(DECIMAL, [
-    ['12.50', ['12.50']], ['Coffee 4.99', ['4.99']], ['1,250.00', ['1250.00']], ['12,000.00', []],
+    ['12.50', ['12.50?']], ['Coffee 4.99', ['4.99?']], ['1,250.00', ['1250.00?']], ['12,000.00', []],
     ['12', []], ['12.5', []], ['12,50', []], ['1234.56', []], ['Tax 4.99%', []], ['Water 1.50 L', []], ['1.50ml', []],
-    ['M 10.50 L 12.50', ['10.50', '12.50']], ['12.50X', []], ['A12.50', []], ['1.250.00', ['1250.00?']],
+    ['M 10.50 L 12.50', ['10.50?', '12.50?']], ['12.50X', []], ['A12.50', []], ['1.250.00', ['1250.00?']],
     ['12.50.13.50', ['12.50?', '13.50?']],
   ]);
 });
@@ -111,9 +111,10 @@ test('IDR・VND の印（前と後ろ・大文字小文字）', () => {
   for (const text of ['Rp25.000', 'RP 25.000', 'rp 25.000', 'Rp. 25.000', 'IDR 25.000', 'idr25.000', '25.000 IDR', '25.000 rupiah', 'Harga: Rp25.000/porsi', 'Menu 1 Rp 25.000']) {
     deepEqual(read(text, 'IDR'), ['25000'], text);
   }
-  for (const text of ['25.000₫', '25.000 ₫', '₫25.000', '25.000đ', '25.000 Đ', 'đ 25.000', '25.000 VND', '25.000vnd', '25.000 VNĐ', 'VND25.000', '25.000 đồng', '25.000 đồng'.normalize('NFD'), 'Bàn 12 25.000₫']) {
+  for (const text of ['25.000₫', '25.000 ₫', '₫25.000', '25.000đ', '25.000 Đ', 'đ 25.000', '25.000 VND', '25.000vnd', '25.000 VNĐ', 'VND25.000', '25.000 đồng', '25.000 đồng'.normalize('NFD')]) {
     deepEqual(read(text, 'VND'), ['25000'], text);
   }
+  deepEqual(read('Bàn 12 25.000₫', 'VND'), ['25000?']);
   deepEqual(read('25.000₫ 30.000₫', 'VND'), ['25000', '30000']);
   deepEqual(read('₫ 25.000 ₫ 30.000', 'VND'), ['25000', '30000']);
   // 印でない形：他の語の中の印は印にしない
@@ -150,8 +151,8 @@ test('空白の 3 桁区切り（CAD・IDR・VND）：つないだ値も末尾�
   table(['VND'], [['1 250 000₫', ['1250000?']]]);
 });
 
-test('空白の区切りを持たない通貨：印の付いた並びはどの部分も値にしない。印の無い番号＋価格は USD と同じ', () => {
-  table(['AUD', 'NZD', 'SGD', 'HKD', 'MXN'], [['$1 250.00', []], ['1 250,00 $', []], ['$ 1 250', []], ['Room 101 250.00', ['250.00']]]);
+test('空白の区切りを持たない通貨：印の付いた並びはどの部分も値にしない。印の無い番号＋価格は確かでない', () => {
+  table(['AUD', 'NZD', 'SGD', 'HKD', 'MXN'], [['$1 250.00', []], ['1 250,00 $', []], ['$ 1 250', []], ['Room 101 250.00', ['250.00?']]]);
 });
 
 // ── 3. 誤読の網 ────────────────────────────────────────────────────
@@ -188,8 +189,8 @@ test('1 つの印は 1 つの数にだけ付く（番号・数量・容量を確
 
 test('数の一部を値にしない・倍の表記や量を確かな値にしない', () => {
   table(DECIMAL, [
-    ['$2K', []], ['$1.5M', []], ['$500ml', []], ['$ 12. 50', []], ['$4 ,99', []], ['$4.\n99', []],
-    ['$5%', []], ['$12ea', ['12.00?']], ['$24/10/2026', []], ['$03-1234-5678', []], ['10:30', []],
+    ['$2K', []], ['$1.5M', []], ['$500ml', ['500.00?']], ['$ 12. 50', []], ['$4 ,99', []], ['$4.\n99', []],
+    ['$5%', []], ['$12ea', ['12.00']], ['$24/10/2026', []], ['$03-1234-5678', []], ['10:30', []],
   ]);
   table(INTEGER, [
     ['Rp 25K5', []], ['Rp 2tr5', []], ['₫2tr5', []], ['2tr5', []], ['2 tr 500', []], ['Rp 1.250k', []], ['1.250k', []], ['Rp 25.000K', []],
@@ -206,20 +207,51 @@ test('印の無い整数を読まない行・区切りの無い整数', () => {
   ]);
 });
 
-test('性質：普通の書式で書いた額から、元の額と違う確かな値が出ない', () => {
-  let seed = 1919;
-  const rnd = (n) => {
-    seed = (seed * 1103515245 + 12345) % 2147483648;
-    return Math.floor((seed / 2147483648) * n);
-  };
+const mulberry32 = (seed) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+/** 3 つの経路（メインカメラ・スマートカメラ・翻訳）で出る確かな額 */
+const sureEverywhere = (text, currency) => {
+  const lines = text.split('\n');
+  return [
+    ...confident(text, currency).map(Number),
+    ...L.buildSmartCameraEntries(
+      L.excludeForeignCurrencyLines(lines.map((t, i) => line(`l${i}`, t, 0.3, 0.1 + i * 0.1)), currency),
+      (v) => X.extractConfidentPriceCandidates(v, currency),
+      { ...L.DEFAULT_SMART_CAMERA_OPTIONS, maxEntries: 10, currency },
+    ).filter((e) => e.kind === 'price').map((e) => e.amount),
+    ...lines.flatMap((l) => tabAmounts(l, currency)),
+  ];
+};
+
+/** 乱数の値札を作り、元の額と違う確かな値が出た文を集める */
+function propertyRun(seed, count) {
+  const random = mulberry32(seed);
+  const failures = [];
+  const rnd = (n) => Math.floor(random() * n);
   const pick = (a) => a[rnd(a.length)];
   const group = (n, sep) => String(n).replace(/\B(?=(\d{3})+$)/g, sep);
   const noise = ['', 'Coffee', 'Nasi Goreng', 'Phở bò', 'Table 12', 'No. 5', '2 pcs', '500ml', '250 g', '2026.10.24', '10:30', 'Set A', '1.5 L', 'x2', 'SKU 4821'];
+  const foreign = ['US$ 7.25', 'USD 7.25', '€ 7.25', '7.25 EUR', 'RMB 92', '¥1,980'];
   const marks = {
     AUD: [['A$', 'AU$', '$', 'AUD '], ['', ' AUD', '$']], CAD: [['CA$', 'C$', '$', 'CAD '], ['', ' CAD', ' $']],
     NZD: [['NZ$', '$', 'NZD '], ['', ' NZD']], SGD: [['S$', '$', 'SGD '], ['', ' SGD']], HKD: [['HK$', '$', 'HKD '], ['', ' HKD', YUAN]],
     MXN: [['MX$', '$', 'MXN '], ['', ' MXN', ' pesos']], IDR: [['Rp', 'Rp ', 'IDR '], ['', ' IDR', ' rupiah', ',-']],
     VND: [['₫', 'đ ', 'VND '], ['', '₫', ' đ', ' VND', ' đồng', 'd']],
+  };
+  const LOOKALIKE = { 0: 'O', 1: 'l', 5: 'S', 8: 'B' };
+  // 崩れを 1 つ入れる。小数点の欠け（`$3.99` → `$399`）は正しい値札と区別できないので作らない
+  const damage = (text) => {
+    const digits = [...text.matchAll(/\d/g)].map((m) => m.index);
+    const at = pick(digits);
+    const kind = rnd(3);
+    if (kind === 0 && LOOKALIKE[text[at]]) return text.slice(0, at) + LOOKALIKE[text[at]] + text.slice(at + 1);
+    if (kind === 1 && /\d/.test(text[at + 1] ?? '')) return `${text.slice(0, at + 1)} ${text.slice(at + 1)}`;
+    return text.replace(/(\d)[,'](?=\d{3})/, '$1');
   };
   let seen = 0;
   for (const currency of ADDED) {
@@ -231,10 +263,8 @@ test('性質：普通の書式で書いた額から、元の額と違う確か�
         const frac = String(rnd(100)).padStart(2, '0');
         const value = Number(`${whole}.${frac}`);
         const forms = [`${whole}.${frac}`, `${whole},${frac}`, `${group(whole, ',')}.${frac}`];
-        // 空白の区切りは CAD の普通の書式だけ（ほかの 5 通貨は USD と同じく、印の無い `42 943.04` の後ろを読む）
         if (currency === 'CAD') forms.push(`${group(whole, ' ')}.${frac}`, `${group(whole, ' ')},${frac}`);
-        const text = pick(forms);
-        return { value, text };
+        return { value, text: pick(forms) };
       }
       const thousands = 1 + pick([rnd(9), rnd(1000), rnd(100000)]);
       const value = thousands * 1000;
@@ -247,18 +277,34 @@ test('性質：普通の書式で書いた額から、元の額と違う確か�
       const suffix = prefix && rnd(2) ? '' : pick(suffixes);
       return { value: a.value, text: prefix + a.text + suffix };
     };
-    for (let i = 0; i < 1500; i++) {
+    for (let i = 0; i < count; i++) {
       const prices = [priced()];
       if (rnd(3) === 0) prices.push(priced());
-      const parts = prices.map((p) => `${pick(noise)}${pick([' ', '\n', '  '])}${p.text}`);
+      const kind = rnd(8);
+      let body = prices.map((p) => p.text);
+      if (kind === 1) body = body.map(damage);
+      if (kind === 2) body.push(pick(foreign));
+      // 倍の語は最後の数の直後に入れる
+      if (kind === 3) body[0] = body[0].replace(/\d(?:K| rb| nghìn)?(?!.*\d)/, `$&${pick([' million', ' mil', ' miliar', ' tỷ', '萬', '億', ' M', 'M'])} `);
+      if (kind === 4 && !integerForm) body = [`$${1 + rnd(99)}${pick(['⁹⁹', ' 99', '·99', '-99'])}`];
+      const parts = body.map((t) => `${pick(noise)}${pick([' ', '\n', '  '])}${t}`);
       const text = parts.join(pick([' ', '\n', ' / '])) + pick(['', ` ${pick(noise)}`, `\n${pick(noise)}`]);
-      for (const value of confident(text, currency)) {
-        ok(prices.some((p) => Math.abs(p.value - Number(value)) < 0.005), `${currency} ${JSON.stringify(text)} → ${value}`);
-        seen += 1;
+      const values = kind === 3 ? prices.slice(1) : kind === 4 && !integerForm ? [] : prices;
+      for (const value of sureEverywhere(text, currency)) {
+        if (values.some((p) => Math.abs(p.value - value) < 0.005)) seen += 1;
+        else failures.push(`${currency} ${JSON.stringify(text)} → ${value}`);
       }
     }
   }
-  ok(seen > 5000, String(seen));
+  return { failures, seen };
+}
+
+test('性質：普通の書式・崩れ・外貨の並記・倍の語・上付きのセントを混ぜても、3 つの経路で元の額と違う確かな値が出ない', () => {
+  for (const seed of [1919, 1, 2, 3, 4]) {
+    const { failures, seen } = propertyRun(seed, 1200);
+    deepEqual(failures, [], `seed ${seed}`);
+    ok(seen > 3000, String(seen));
+  }
 });
 
 test('小数の 6 通貨：`$` の値札は USD と同じ結果（違ってよい形を除く）', () => {
@@ -336,11 +382,11 @@ function walk(dir, out = []) {
   return out;
 }
 
-test('静的：price-reading-spec を import するのは extract-prices だけ・後読みを使わない', () => {
+test('静的：price-reading-spec を import するのは extract-prices と live-text-core の 2 つ・後読みを使わない', () => {
   const importers = walk(srcRoot)
     .filter((p) => /price-reading-spec['"]/.test(fs.readFileSync(p, 'utf8')))
     .map((p) => path.relative(srcRoot, p).split(path.sep).join('/'));
-  deepEqual(importers, ['utils/extract-prices.ts']);
+  deepEqual(importers.sort(), ['lib/live-text-core.ts', 'utils/extract-prices.ts']);
   equal(/\(\?<[=!]/.test(fs.readFileSync(path.join(srcRoot, 'utils/price-reading-spec.ts'), 'utf8')), false);
 });
 
@@ -387,4 +433,180 @@ test('スマートカメラの配線：8 通貨は換算の行を出す', () => 
   const screen = { decided: true, translate: false, plan: null, targetLanguage: null, unsupportedTarget: null, target: null };
   for (const code of ADDED) equal(P.resolveSmartCameraWiring(screen, 'show', code).showConversion, true, code);
   equal(P.resolveSmartCameraWiring(screen, 'show', 'TRY').showConversion, false);
+});
+
+// ── 8. 確かにする条件（設計 §2-A）─────────────────────────────────────
+/** 行の確かな値だけ */
+const sure = (currency, rows) => {
+  for (const [text, expected] of rows) deepEqual(confident(text, currency), expected, `${currency} ${JSON.stringify(text)}`);
+};
+
+test('条件 1〜2：自分の印が要る。他の通貨の印がある行は、その通貨だけを指す印の数だけ確か', () => {
+  sure('AUD', [['12.50', []], ['$12.50', ['12.50']], ['$12.50 USD 9.00', []], ['A$12.50 USD 9.00', ['12.50']], ['$12.50 AUD USD 9.00', ['12.50']]]);
+  table(['AUD'], [['USD $15', []], ['US $25', []]]);
+  table(['CAD'], [['US $25.99 CAN', ['25.99?']]]);
+  table(['HKD'], [[`RMB 92${YUAN}`, []]]);
+  table(['MXN'], [['MXN $250 USD $15', ['250.00']]]);
+  sure('SGD', [['S$12.50 / 8.50 RM', ['12.50']], ['8.50 RM S$12.50', ['12.50']]]);
+  sure('MXN', [['$15 dlls', []], ['$15 dólares', []]]);
+  sure('HKD', [['$92 人民幣', []]]);
+  sure('AUD', [['$35 NZ', []], ['NZ $12.50', []]]);
+});
+
+test('条件 3：後ろの印だけの数は、左が閉じている時だけ確か', () => {
+  sure('VND', [
+    ['500.000đ', ['500000']], ['Combo 1 500.000đ', []], ['1 .500.000đ', []], ['. 500.000đ', []], ['I 500.000đ', []],
+    ['Tổng cộng: 154.000đ', ['154000']],
+    ['Phở bò - 45.000đ', ['45000']],
+    ['Phở bò – 45.000đ', ['45000']],
+    ['Phở bò......45.000đ', ['45000']],
+    ['Phở bò … 45.000đ', ['45000']],
+    ['1 - 500.000đ', []],
+    ['Phở 1.-500.000đ', []],
+  ]);
+});
+
+test('条件 4：右が閉じている時だけ確か', () => {
+  sure('AUD', [
+    ['$24 12', []], ['$12⁹⁹', []], ['$12-99', []], ['$12·99', []], ['$12x', []], ['$1,25O', []], ['$12.', []], ['$5,84l', []], ['$1l4', []], ['$1,25 0', []], ['$7,26 0.39', []], ['4821 AUD l5.56', []],
+    ['$12ea', ['12.00']], ['$12.50 2 pcs', ['12.50']],
+  ]);
+  sure('VND', [['25.000₫ 149', []]]);
+  sure('IDR', [['Rp 1.250.OOO', []], ['Rp 2591 7000', []], ['4821 IDR l rb', []], ['Rp 25.000 Kopi', ['25000']], ['Rp 25.000 KOPI', ['25000']]]);
+  sure('VND', [['25.000₫ TRÀ ĐÁ', ['25000']], ['25.000 VND KEM', ['25000']], ['199.000₫ 149.000₫ -25%', ['199000', '149000']]]);
+});
+
+test('範囲：両側の形がそろう時だけ前の数も確か。大きさの `M` は百万と区別できないので確かにしない', () => {
+  sure('AUD', [
+    ['$8.90-12.90', ['8.90']], ['$8.90 - $12.90', ['8.90', '12.90']], ['$8.90-12', []], ['$20-30', []], ['$8.90-12.9O', []],
+    ['S $3.50 M $4.50 L $5.50', ['4.50', '5.50']], ['$1.2 M $850.00', ['850.00']],
+  ]);
+  sure('IDR', [['Rp 25.000-30.000', ['25000']], ['Rp 25.000-30.00', []], ['Rp 25.000-30', []], ['Rp 25000-30.000', []]]);
+});
+
+test('条件 5：両側が数字の `$` は確かにしない', () => {
+  sure('AUD', [['12$99', []], ['4 $99', ['99.00']]]);
+  sure('CAD', [['4 $99', []], ['4 $99.00', ['99.00']]]);
+});
+
+test('倍の語・`元`・量の単位', () => {
+  table(['AUD'], [['$ 1.5 L $5.05', ['1.50?', '5.05']], ['$1.2 million', []], ['$20 mil', []], ['$2 k', ['2.00?']], ['$35 kg', ['35.00?']], ['$4 lb', ['4.00?']], ['AUD 250 g', []]]);
+  table(['HKD'], [['$380萬', []], ['$2.5億', []], ['$3千', []]]);
+  sure('HKD', [[`2026${YUAN}旦`, []], [`10 ${YUAN}朗大馬路`, []], [`12${YUAN}素`, []], [`92${YUAN}`, ['92.00']], [`92${YUAN}起`, ['92.00']]]);
+});
+
+test('読み落としの直し：日付の区切り・コード＋`$`・個数の記号・ベトナム語の単位の境目', () => {
+  ok(read('$3.50/100g', 'AUD').some((v) => v.startsWith('3.50')));
+  ok(read('$8.90-12', 'AUD').some((v) => v.startsWith('8.90')));
+  for (const text of ['24/12/2026', '2026-12-24', '24.12.2026']) deepEqual(read(text, 'AUD'), [], text);
+  sure('HKD', [['HKD$120', ['120.00']]]);
+  sure('AUD', [['AUD$12.00', ['12.00']], ['AUD $12.00', ['12.00']], ['3x$50', ['50.00']]]);
+  sure('CAD', [['CDN$ 25.00', ['25.00']], ['CAN$25.00', ['25.00']], ['25.00 CDN', ['25.00']], ['$25.99 CAN', ['25.99']], ['25,00 $ CA', ['25.00']]]);
+  ok(read('2 gà rán 85.000', 'VND').includes('85000?'));
+  deepEqual(read('25.000 món', 'VND'), ['25000?']);
+});
+
+test('VND の住所は確かにしない', () => {
+  sure('VND', [['1015 Đ. Trần Hưng Đạo', []], ['1015 Đ Trần', []], ['Số 1234 đ. Láng', []], ['45.000 đ Phở bò', ['45000']]]);
+});
+
+test('値札の端の形（_ と #・0 始まり・前の数の後ろの記号・RM と Rs・量・重複・飾り・`d`）', () => {
+  deepEqual(read('_4.99', 'NZD'), []);
+  deepEqual(read('#5$', 'AUD'), []);
+  deepEqual(read('$0.250', 'AUD'), ['0.25?']);
+  deepEqual(read('$0,250', 'AUD'), ['0.25?']);
+  deepEqual(read('$1 250.00 300', 'CAD'), ['1250.00?', '250.00?']);
+  deepEqual(read(`12.50${YUAN} 4.99`, 'NZD'), ['4.99?']);
+  deepEqual(read('5$ 999.000', 'VND'), ['999000?']);
+  deepEqual(read('4.99 VND5', 'NZD'), ['4.99?']);
+  deepEqual(read('1.55 VND25', 'HKD'), ['1.55?']);
+  deepEqual(read('Rs.5$', 'HKD'), []);
+  deepEqual(read('RM 1.55', 'AUD'), []);
+  deepEqual(read('1.200 m', 'VND'), []);
+  deepEqual(read('25.000.- g', 'VND'), []);
+  deepEqual(read('25.000 ₫25.000', 'VND'), ['25000']);
+  deepEqual(read('₫25 000 00', 'VND'), ['25000?']);
+  deepEqual(read('version 2tr', 'VND'), []);
+  deepEqual(read('25.000_', 'VND'), []);
+  deepEqual(read('Rp 25.000,- IDR', 'IDR'), ['25000']);
+  sure('VND', [['25.000,-₫', ['25000']]]);
+  deepEqual(read('25.000d5', 'VND'), []);
+});
+
+test('値札だけの行の判定：印が重なる長い行でも 50 ms 以内', () => {
+  for (const currency of ADDED) {
+    for (const mark of ['$CAD', '$ CAD', 'CDN$']) {
+      const text = `${mark.repeat(28)}x1`;
+      const started = performance.now();
+      equal(S.isSpecPriceOnlyLine(text, currency), false);
+      ok(performance.now() - started < 50, `${currency} ${mark} ${performance.now() - started}`);
+    }
+  }
+  for (const text of ['$25 CANADA', '$25 CAD', '25,00 $ CA']) equal(S.isSpecPriceOnlyLine(text, 'CAD'), true, text);
+});
+
+// ── 9. 品名（設計 §2-B）────────────────────────────────────────────
+test('品名：仕様の通貨だけ、数字に接した印と倍の語を消す。通貨を渡さない時と 7 通貨は変わらない', () => {
+  const rows = [
+    ['AUD', 'Flat White AU$4.50', 'Flat White'], ['CAD', 'Coffee C$2.19', 'Coffee'], ['CAD', 'Coke can 12', 'Coke can'],
+    ['CAD', 'Pie 8,75 $ CA', 'Pie'], ['VND', 'Phở bò 50.000 đ', 'Phở bò'], ['IDR', 'Kopi Susu Rp 25K', 'Kopi Susu'],
+    ['MXN', 'Agua 25 pesos', 'Agua'], ['SGD', 'Laksa S$5.50', 'Laksa'], ['VND', 'Trà đá 5 tr', 'Trà đá'],
+  ];
+  for (const [currency, text, label] of rows) equal(L.stripPriceTokens(text, currency), label, `${currency} ${text}`);
+  for (const [, text] of rows) {
+    for (const currency of SEVEN) equal(L.stripPriceTokens(text, currency), L.stripPriceTokens(text), `${currency} ${text}`);
+  }
+  equal(L.stripPriceTokens('Flat White AU$4.50'), 'Flat White AU');
+});
+
+const line = (id, text, x, y = 0.4) => ({ id, text, box: { x, y, width: 0.2, height: 0.05 }, confidence: 1, hits: 5, firstSeenAt: 0, lastSeenAt: 0 });
+
+test('品名の通貨は組み立ての 4 つの入口に渡る', () => {
+  const extract = (v) => X.extractConfidentPriceCandidates(v, 'AUD');
+  const options = { ...L.DEFAULT_SMART_CAMERA_OPTIONS, minHits: 1, currency: 'AUD' };
+  const tracked = [line('a', 'Flat White', 0.1), line('b', 'AU$4.50', 0.4)];
+  deepEqual(L.buildSmartCameraEntries(tracked, extract, options).map((e) => [e.kind, e.label]), [['price', 'Flat White']]);
+  deepEqual(L.buildTranslationPriceEntries(tracked, (v) => L.extractTranslationPrices(v, 'AUD', extract), options).map((e) => e.label), ['Flat White']);
+  deepEqual(L.selectOverlayLines(tracked, { ...options, maxEntries: 9 }).map((e) => e.text), ['Flat White']);
+  const blocks = tracked.map((t) => ({ original: t.text, box: t.box }));
+  deepEqual(L.annotatePhotoBlockPrices(blocks, (v) => L.extractTranslationPrices(v, 'AUD', extract), 'AUD').map((b) => b.mergedInto), [null, 0]);
+});
+
+test('画面の配線：旅行の通貨を組み立てに渡す', () => {
+  const read2 = (name) => fs.readFileSync(path.join(srcRoot, 'components/live-text', name), 'utf8').replace(/\r\n/g, '\n');
+  ok(read2('SmartCameraLayer.tsx').includes('\n      currency,\n      visibleRegion'));
+  const camera = read2('LiveTranslationCamera.tsx');
+  equal(camera.split('currency: conversion?.local,').length - 1, 2);
+  ok(camera.includes('\n        currency,\n      },'));
+  ok(read2('PhotoTranslationPanel.tsx').includes('\n      currency,\n    );'));
+});
+
+test('翻訳タブ：量を消した後の文で、行の全文では確かでない額を確かにしない', () => {
+  deepEqual(tabAmounts('$6 99 kg', 'NZD'), []);
+  deepEqual(tabAmounts('$189 90 kg', 'MXN'), []);
+});
+
+// ── 10. 見本の表（独立検品の 891 行）───────────────────────────────
+test('見本の表：メインカメラの確かな値・スマートカメラ・翻訳に、表に無い額が出ない', () => {
+  const samples = JSON.parse(fs.readFileSync(new URL('./price-reading-samples.json', import.meta.url), 'utf8'));
+  const wrong = [];
+  let rows = 0;
+  for (const [currency, list] of Object.entries(samples)) {
+    for (const [, text, amounts] of list) {
+      rows += 1;
+      const lines = text.split('\n');
+      const main = confident(L.blankForeignCurrencyLines(text, currency), currency).map(Number);
+      const tracked = lines.map((t, i) => line(`l${i}`, t, 0.3, 0.1 + i * 0.1));
+      const smart = L.buildSmartCameraEntries(
+        L.excludeForeignCurrencyLines(tracked, currency),
+        (v) => X.extractConfidentPriceCandidates(v, currency),
+        { ...L.DEFAULT_SMART_CAMERA_OPTIONS, maxEntries: 10, currency },
+      ).filter((e) => e.kind === 'price').map((e) => e.amount);
+      const tab = lines.flatMap((l) => tabAmounts(l, currency));
+      const bad = [...main, ...smart, ...tab].filter((v) => !amounts.some((a) => Math.abs(a - v) < 0.005));
+      if (bad.length) wrong.push(`${currency} ${JSON.stringify(text)} → ${bad}`);
+    }
+  }
+  equal(rows, 891);
+  deepEqual(wrong, []);
 });

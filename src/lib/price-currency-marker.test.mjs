@@ -648,14 +648,16 @@ test('静的：全部の入口が同じ関数を通る（メインカメラの�
   equal(read('../utils/extract-prices.ts').includes('ForeignCurrency'), false);
 });
 
-test('静的：旧い印の検査（detectCurrencyMarkers）は src に無い。live-text-core.ts は import を1つも持たず、後読みの正規表現を使わない', () => {
+test('静的：旧い印の検査（detectCurrencyMarkers）は src に無い。live-text-core.ts の import は品名の印の表の 1 つだけ・後読みの正規表現を使わない', () => {
   const name = 'detect' + 'CurrencyMarkers';
   const hits = walk(SRC)
     .filter((p) => !/\.test\./.test(p) && readFileSync(p, 'utf8').includes(name))
     .map((p) => relative(SRC, p).split(sep).join('/'));
   deepEqual(hits, []);
   const raw = read('./live-text-core.ts');
-  equal(/^\s*import\s/m.test(raw), false, 'import の行がある（hook なしで直接読む試験が落ちる）');
+  deepEqual(raw.replace(/\r\n/g, '\n').match(/^\s*import\s.*$/gm)?.map((l) => l.trim()), [
+    "import { isSpecCurrency, stripSpecPriceMarks } from '../utils/price-reading-spec';",
+  ]);
   const code = strip(raw);
   equal(code.includes('(?<'), false, '後読みを使っている');
 });

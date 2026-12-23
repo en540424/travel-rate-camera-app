@@ -224,6 +224,7 @@ export function LiveTranslationCamera({
         minHits: 2,
         visibleRegion: onScreenRegion,
         imageSize: frameSize,
+        currency,
       },
     );
   }, [tracked, frameSize, onScreenRegion, conversion]);
@@ -250,8 +251,9 @@ export function LiveTranslationCamera({
       visibleRegion: attentionRegion,
       imageSize: frameSize,
       previousIds: previousOverlayIds,
+      currency: conversion?.local,
     });
-  }, [tracked, attentionRegion, frameSize, previousOverlayIds]);
+  }, [tracked, attentionRegion, frameSize, previousOverlayIds, conversion]);
   const overlayIdsKey = overlayEntries.map((entry) => entry.id).join('|');
   const [previousOverlayKey, setPreviousOverlayKey] = useState('');
   if (previousOverlayKey !== overlayIdsKey) {
@@ -268,8 +270,9 @@ export function LiveTranslationCamera({
       minHits: 2,
       visibleRegion: onScreenRegion,
       imageSize: frameSize,
+      currency: conversion?.local,
     });
-  }, [tracked, onScreenRegion, frameSize]);
+  }, [tracked, onScreenRegion, frameSize, conversion]);
 
   // 翻訳を送る順：帯の商品名 → 訳を重ねる行 → 残りの価格の商品名・説明 → 先に訳しておく行（同じ文字は1回だけ）
   const translationItems = useMemo(

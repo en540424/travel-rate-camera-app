@@ -2,7 +2,8 @@
  * スマートカメラ（メインカメラのリアルタイム翻訳・円換算）と、翻訳ページの
  * 写真翻訳・リアルタイムカメラ翻訳で共有する純粋ロジック。
  *
- * **react-native・nativeモジュール・`@/`エイリアス・相対importを一切持たない。**
+ * **react-native・nativeモジュール・`@/`エイリアスを一切持たない。** 相対 import は品名の印の表（`price-reading-spec.ts`・
+ * これも import を持たない）の 1 つだけ。直接読む試験は `ts-resolve-hook.mjs` を登録する。
  * `node --test`から直接importして検証できる自己完結モジュールにするため
  * （`csv-export-core.ts`と同じ規律）。価格抽出（`extractPriceCandidates`）は引数で受け取る。
  *
@@ -14,6 +15,8 @@
  *
  * 座標はすべて「正立画像に対する0〜1の比率・左上原点」で扱う。
  */
+
+import { isSpecCurrency, stripSpecPriceMarks } from '../utils/price-reading-spec';
 
 // MARK: - 型
 
@@ -69,10 +72,12 @@ const CJK_OR_HANGUL = /[぀-ヿ㐀-䶿一-鿿豈-﫿가-힯฀-๿]/;
 /**
  * 価格・数字・通貨記号を取り除いた「ラベル部分」を返す。
  * 例: "Garlic Grilled Chicken ₩18,000" → "Garlic Grilled Chicken"、"18,000원" → ""
+ *
+ * `currency`（旅行の通貨）が値札の仕様の表にある時は、数字に接したその通貨の印と倍の語も先に消す。
  */
-export function stripPriceTokens(text: string): string {
+export function stripPriceTokens(text: string, currency?: string): string {
   return normalizeRecognizedText(
-    text
+    (currency === undefined ? text : stripSpecPriceMarks(text, currency))
       // 数字の並び（前後の通貨記号・通貨単位ごと）
       .replace(
         /(?:NT\$|US\$|[₩$€£¥฿￦＄￥])?\s*\d[\d,.\s]*(?:\s*(?:원|元|円|บาท|baht|won|krw|usd|eur|gbp|jpy|thb|twd|ntd))?/gi,
@@ -849,6 +854,8 @@ export type SmartCameraEntryOptions = {
   minHits: number;
   /** プレビューに写っている範囲。範囲外の行は使わない */
   visibleRegion: NormalizedBox;
+  /** 旅行の通貨。品名から値札の印を消すのに使う（値札の仕様の通貨だけ） */
+  currency?: string;
   /** 認識した画像の大きさ(px)。行の傾きの推定に使う（無ければ縦横同じ比率として扱う） */
   imageSize?: Size;
 };
@@ -1004,7 +1011,7 @@ export type PriceLabelAssignment = {
 export function assignPriceLabels(
   priceLines: readonly TrackedLine[],
   textLines: readonly TrackedLine[],
-  options: { maxTextLength: number; imageSize?: Size },
+  options: { maxTextLength: number; imageSize?: Size; currency?: string },
 ): Map<string, PriceLabelAssignment> {
   const image = options.imageSize ?? UNIT_SIZE;
   // 傾きの推定は画像の大きさ(px)が分かる時だけ（正規化座標のままでは「まっすぐ並んでいるか」を判定できない）
@@ -1017,7 +1024,7 @@ export function assignPriceLabels(
       : 0;
   const sameRow = (a: NormalizedBox, b: NormalizedBox) => rowOverlapRatio(a, b, slope, image) >= ROW_OVERLAP;
   const ownLabelOf = (price: TrackedLine): string | null => {
-    const ownText = stripPriceTokens(price.text);
+    const ownText = stripPriceTokens(price.text, options.currency);
     return isTranslatableText(ownText, options.maxTextLength) ? ownText : null;
   };
 
@@ -1169,7 +1176,7 @@ export function buildSmartCameraEntries(
     const amount = prices.length > 0 ? Number(prices[0]) : NaN;
     if (Number.isFinite(amount) && amount > 0) {
       priceLines.push({ line, amount });
-    } else if (isTranslatableText(stripPriceTokens(line.text), options.maxTextLength)) {
+    } else if (isTranslatableText(stripPriceTokens(line.text, options.currency), options.maxTextLength)) {
       textLines.push(line);
     }
   }
@@ -1251,6 +1258,7 @@ export type OverlaySelectionOptions = {
   maxTextLength: number;
   minHits: number;
   visibleRegion: NormalizedBox;
+  currency?: string;
   /** 認識した画像の大きさ(px)。あれば画面上の距離で測る（無ければ正規化座標のまま＝従来） */
   imageSize?: Size;
   /** 前回選んだ行の識別子 */
@@ -1266,8 +1274,8 @@ function overlayDistance(box: NormalizedBox, region: NormalizedBox, image: Size 
 }
 
 /** 価格・数字だけの行（訳さない。品目の区切りに使う） */
-function isPriceOnlyLine(line: TrackedLine): boolean {
-  return /\d/.test(line.text) && stripPriceTokens(line.text) === '';
+function isPriceOnlyLine(line: TrackedLine, currency?: string): boolean {
+  return /\d/.test(line.text) && stripPriceTokens(line.text, currency) === '';
 }
 
 /**
@@ -1305,8 +1313,8 @@ export function selectOverlayLines(tracked: readonly TrackedLine[], options: Ove
   const visible = tracked.filter(
     (line) => isStableLine(line, options.minHits) && isBoxInRegion(line.box, options.visibleRegion),
   );
-  const priceLines = visible.filter(isPriceOnlyLine);
-  const candidates = visible.filter((line) => isTranslatableText(stripPriceTokens(line.text), options.maxTextLength));
+  const priceLines = visible.filter((line) => isPriceOnlyLine(line, options.currency));
+  const candidates = visible.filter((line) => isTranslatableText(stripPriceTokens(line.text, options.currency), options.maxTextLength));
   const medianHeight = candidates.length >= 3 ? median(candidates.map((line) => line.box.height)) : null;
 
   return candidates
@@ -1745,10 +1753,13 @@ export function extractTranslationPrices(text: string, tripCurrency: string, ext
   const masked = maskNonPriceNumbers(text);
   if (!/\d/.test(masked) || BROKEN_DECIMAL.test(masked)) return [];
   const tokenValues = numericTokenValues(masked);
+  // 値札の仕様の通貨は、行の全文でも確かな額だけ（量を消すと `$6 99 kg` が `$6` に見える）
+  const inWholeLine = isSpecCurrency(tripCurrency) ? extractPrices(text).map(Number) : null;
   const amounts: number[] = [];
   for (const candidate of extractPrices(masked)) {
     const amount = Number(candidate);
     if (!Number.isFinite(amount) || amount <= 0) continue;
+    if (inWholeLine !== null && !inWholeLine.some((value) => sameAmount(value, amount))) continue;
     if (!tokenValues.some((value) => sameAmount(value, amount))) continue;
     if (amounts.some((existing) => sameAmount(existing, amount))) continue;
     amounts.push(amount);
@@ -1756,8 +1767,8 @@ export function extractTranslationPrices(text: string, tripCurrency: string, ext
   return amounts;
 }
 
-function hasTranslatableLabel(text: string): boolean {
-  return isTranslatableText(stripPriceTokens(text), Number.POSITIVE_INFINITY);
+function hasTranslatableLabel(text: string, currency?: string): boolean {
+  return isTranslatableText(stripPriceTokens(text, currency), Number.POSITIVE_INFINITY);
 }
 
 function addAmounts(target: number[], amounts: readonly number[]): void {
@@ -1797,7 +1808,7 @@ export function buildTranslationPriceEntries(
     const amounts = extractAmounts(line.text);
     if (amounts.length > 0) {
       priceLines.push({ line, amounts });
-    } else if (isTranslatableText(stripPriceTokens(line.text), options.maxTextLength)) {
+    } else if (isTranslatableText(stripPriceTokens(line.text, options.currency), options.maxTextLength)) {
       textLines.push(line);
     }
   }
@@ -1846,9 +1857,10 @@ export type PhotoBlockPrices = {
 export function annotatePhotoBlockPrices(
   blocks: readonly PhotoPriceBlock[],
   extractAmounts: PriceAmountExtractor,
+  currency?: string,
 ): PhotoBlockPrices[] {
   const own = blocks.map((block) => extractAmounts(block.original));
-  const priceOnly = blocks.map((block, index) => own[index].length > 0 && !hasTranslatableLabel(block.original));
+  const priceOnly = blocks.map((block, index) => own[index].length > 0 && !hasTranslatableLabel(block.original, currency));
   const result: PhotoBlockPrices[] = blocks.map((_, index) => ({
     amounts: [...own[index]],
     priceOnly: priceOnly[index],
@@ -1856,7 +1868,7 @@ export function annotatePhotoBlockPrices(
   }));
 
   const isLabel = (index: number) =>
-    own[index].length === 0 && blocks[index].box != null && hasTranslatableLabel(blocks[index].original);
+    own[index].length === 0 && blocks[index].box != null && hasTranslatableLabel(blocks[index].original, currency);
 
   blocks.forEach((block, index) => {
     const priceBox = block.box;

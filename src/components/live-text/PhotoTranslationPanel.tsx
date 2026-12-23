@@ -93,6 +93,7 @@ export function PhotoTranslationPanel({
     const currency = conversion.local;
     return annotatePhotoBlockPrices(blocks, (text) =>
       extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency)),
+      currency,
     );
   }, [blocks, conversion]);
 

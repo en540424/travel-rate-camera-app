@@ -104,6 +104,7 @@ export function SmartCameraLayer({
     // 隣の価格の品名（label）の候補にも、翻訳の対象にもならない
     return buildSmartCameraEntries(excludeForeignCurrencyLines(tracked, currency), (text) => extractConfidentPriceCandidates(text, currency), {
       ...DEFAULT_SMART_CAMERA_OPTIONS,
+      currency,
       visibleRegion: visibleRegionInImage(frameSize, viewSize),
       imageSize: frameSize,
     });
