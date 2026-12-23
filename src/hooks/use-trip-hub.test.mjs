@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { register } from 'node:module';
+import { createRequire, register } from 'node:module';
 import { test } from 'node:test';
 
 import ts from 'typescript';
@@ -24,8 +24,20 @@ for (const spec of [
 ]) REAL[spec] = await import(new URL(`../${spec.slice(2)}.ts`, import.meta.url));
 
 const sourceOf = (name) => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
-function evaluate(name, modules) {
-  const js = ts.transpileModule(sourceOf(name), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+const require_ = createRequire(import.meta.url);
+/** アプリのビルドと同じ React Compiler（`app.json` の `reactCompiler`）を通す */
+function reactCompiled(name) {
+  const events = [];
+  const { code } = require_('@babel/core').transformSync(sourceOf(name), {
+    filename: name, babelrc: false, configFile: false, parserOpts: { plugins: ['typescript', 'jsx'] },
+    plugins: [[require_.resolve('babel-plugin-react-compiler'), { logger: { logEvent: (_file, e) => events.push(e.kind) } }]],
+  });
+  assert.ok(events.includes('CompileSuccess'), `Compiler を通っていない：${name}`);
+  return code;
+}
+
+function evaluate(name, modules, source = sourceOf(name)) {
+  const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
   const exports = {};
   new Function('require', 'exports', js)((spec) => {
     assert.ok(spec in modules, `偽物も本物も無い import：${spec}`);
@@ -38,10 +50,10 @@ const NOW = new Date('2026-12-23T03:00:00.000Z');
 const same = (a, b) => a !== undefined && a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
 
 /** 偽の React と画面のフォーカス。`render()` で hook を呼び直し、依存が変わった読み取りをやり直す */
-function mount({ platform = 'native', db, env: over = {} }) {
+function mount({ platform = 'native', db, env: over = {}, compiled = false }) {
   const env = {
     access: 'full', isPro: true, activeTrip: null, data: EMPTY_PROPLUS_STATE_V2, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false,
-    deletedIds: new Set(), staleAsked: [], now: NOW, staleConfirmed: false, ...over,
+    deletedIds: new Set(), staleAsked: [], now: NOW, deviceTz: 'Asia/Tokyo', staleConfirmed: false, ...over,
   };
   const slots = [];
   let cursor = 0;
@@ -62,6 +74,14 @@ function mount({ platform = 'native', db, env: over = {} }) {
     useMemo: memo,
     useCallback: (fn, deps) => memo(() => fn, deps),
   };
+  // Compiler の出力が使う覚え書き（呼び出しの順ごとに 1 つ・描画をまたいで残る）
+  const compilerRuntime = {
+    c: (size) => {
+      const i = cursor++;
+      slots[i] ??= Array(size).fill(Symbol.for('react.memo_cache_sentinel'));
+      return slots[i];
+    },
+  };
   const useProPlusStore = (select) => select({ data: env.data, loadStatus: env.loadStatus, deleteIncomplete: env.deleteIncomplete, saveUnknown: env.saveUnknown });
   const readAllTrips = async () => {
     env.tripListReads = (env.tripListReads ?? 0) + 1;
@@ -72,19 +92,20 @@ function mount({ platform = 'native', db, env: over = {} }) {
     ...REAL,
     '@/config/feature-flags': { SHOW_PRO: env.showPro ?? true },
     react,
+    'react/compiler-runtime': compilerRuntime,
     'expo-router': { useFocusEffect: (fn) => { const i = cursor++; effects.push([i, fn]); } },
     'expo-sqlite': { useSQLiteContext: () => db },
     '@/hooks/use-now': { useNow: () => env.now },
     '@/hooks/use-proplus': { useProPlusAccess: () => env.access },
     '@/hooks/use-purchases': { useIsPro: () => env.isPro },
     '@/hooks/use-trip-reader': { useTripReader: () => ({ readAllTrips }) },
-    '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
+    '@/lib/proplus/device-services': { deviceTimeZone: () => env.deviceTz },
     '@/stores/deleted-trips-store': { useDeletedTripsStore: (select) => select({ ids: env.deletedIds }) },
     '@/stores/fx-store': { useStaleConfirmed: (row) => { env.staleAsked.push(row?.id); return env.staleConfirmed; } },
     '@/stores/proplus-store': { useProPlusStore },
     '@/stores/trip-store': { useTripStore: (select) => select({ activeTrip: env.activeTrip }) },
   };
-  modules['@/hooks/use-trip-hub-shared'] = evaluate('use-trip-hub-shared.ts', modules);
+  modules['@/hooks/use-trip-hub-shared'] = evaluate('use-trip-hub-shared.ts', modules, compiled ? reactCompiled('use-trip-hub-shared.ts') : undefined);
   const { useTripHub: readHub } = evaluate(platform === 'native' ? 'use-trip-hub.native.ts' : 'use-trip-hub.ts', modules);
   const running = new Map();
   let args = [null, undefined];
@@ -553,6 +574,35 @@ test('旅行を切り替えた直後は、前の旅行の行でレートの確�
   await settle(h, s.a, undefined);
   h.render(s.b, undefined);
   assert.equal(h.env.staleAsked.at(-1), undefined);
+});
+
+test('React Compiler を通した出力でも、端末の時刻帯を変えて時計を進めると「今日」が変わる', async () => {
+  const s = await seeded();
+  const h = mount({ db: s.db, compiled: true });
+  const first = await settle(h, s.a, undefined);
+  assert.deepEqual(first.plus.today, { date: '2026-12-23', tz: 'Asia/Tokyo' });
+  h.env.deviceTz = 'Pacific/Honolulu';
+  h.env.now = new Date(NOW.getTime() + 60_000);
+  assert.deepEqual(h.render().plus.today, { date: '2026-12-22', tz: 'Pacific/Honolulu' });
+});
+
+test('React Compiler の出力で、端末の時刻帯の読み取りが「最初の 1 回だけ」にならず、時計（nowMs）で読み直す（予定の画面とハブ）', () => {
+  for (const name of ['../app/proplus/schedule.tsx', 'use-trip-hub-shared.ts']) {
+    const out = ts.createSourceFile('x.tsx', reactCompiled(name), ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
+    const conditions = [];
+    const visit = (node, condition) => {
+      if (ts.isCallExpression(node) && node.expression.getText(out) === 'deviceTimeZone') conditions.push(condition);
+      if (ts.isIfStatement(node)) {
+        visit(node.thenStatement, node.expression.getText(out));
+        if (node.elseStatement) visit(node.elseStatement, condition);
+        return;
+      }
+      ts.forEachChild(node, (child) => visit(child, condition));
+    };
+    visit(out, 'なし');
+    assert.ok(conditions.length > 0, name);
+    for (const condition of conditions) assert.match(condition, /\bnowMs\b/, name);
+  }
 });
 
 test('構文：選ぶ・読み込む・書く呼び出しが無い', () => {

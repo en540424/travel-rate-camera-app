@@ -154,9 +154,9 @@ export function useTripHubFrom(readers: TripHubReaders, tripId: number | null | 
   const nowMs = now.getTime();
   const canView = access === 'full' || access === 'read_only';
   const events = canView && loadStatus.status === 'ok' ? data.events : NO_EVENTS;
-  const deviceTz = deviceTimeZone();
-  // 予定 1 件ごとに時刻帯を調べるので、毎回の描画では求めない（予定の画面 `schedule.tsx` と同じ）
-  const tz = useMemo(() => tripTimeZone({ events, tripId: id, nowMs, deviceTz }), [events, id, nowMs, deviceTz]);
+  // 予定 1 件ごとに時刻帯を調べるので、毎回の描画では求めない（予定の画面 `schedule.tsx` と同じ）。
+  // 端末の時刻帯はこの中で読む：引数の無い呼び出しを描画の直下に置くと、React Compiler が最初の 1 回だけの計算にする（端末の時刻帯が変わっても古いまま）
+  const tz = useMemo(() => tripTimeZone({ events, tripId: id, nowMs, deviceTz: deviceTimeZone() }), [events, id, nowMs]);
   const date = todayInTimeZone(nowMs, tz);
   const today = useMemo(() => ({ date, tz }), [date, tz]);
 

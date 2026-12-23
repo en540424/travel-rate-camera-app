@@ -5,12 +5,13 @@
  *  - 門が閉じている時は、params の有無・内容によらず変更前と同じ一覧で、日の並び・印・導線は出ない
  * 単位 8 の検品の直し（2026-12-06）：
  *  - 中1 地図の部品：場所の指定（center）で開いた後に現在地（here）が取れたら、両方が入る範囲（部品を実行して `initialRegion` を見る）
- *  - 中2 「今日」の時刻帯は memo（同じ状態で何度描いても 1 回・予定／旅行／時計／端末の時刻帯の変化では求め直す。ハーネスの `useMemo` は依存を見る）
+ *  - 中2 「今日」の時刻帯は memo（同じ状態で何度描いても 1 回・予定／旅行／時計の変化では求め直す。端末の時刻帯は時計を読み直した時に読む。ハーネスの `useMemo` は依存を見る）
  *  - 小1 自動の選び（今日／すべて）は旅行と今日の組ごとに 1 回だけ。予定が増減しても動かさない・読み込みが済む前は決めない・日付が変わったら決め直してそのチップへ送る
  *  - 小2 背景から前面に戻った時（AppState の active）に時計を読み直す。購読は外れる
  * 変更前の画面は `schedule-screen-8360130.fixture.txt`（8360130 の `schedule.tsx` の写し）。
  */
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 import { findAll, loadMapCanvas, mountScreen, readSource, summarize } from './schedule-screen-harness.mjs';
@@ -319,7 +320,7 @@ test('旅行が無い（activeTrip が null）時だけ、共通の案内 NoTrip
 
 const selected = (tree) => summarize(tree).chips.filter((c) => c.selected).map((c) => c.label);
 
-test('今日（tripTimeZone）は memo：同じ状態で何度描いても 1 回（予定が 300 件でも）。予定・旅行・時計・端末の時刻帯のどれかが変わった時だけ求め直す', () => {
+test('今日（tripTimeZone）は memo：同じ状態で何度描いても 1 回（予定が 300 件でも）。予定・旅行・時計のどれかが変わった時だけ求め直す（端末の時刻帯はその時に読む）', () => {
   const events = Array.from({ length: 300 }, (_, i) => ev(`2026-12-${String(1 + (i % 28)).padStart(2, '0')}`, '10:00', { id: `m${i}` }));
   const s = scene({ events, nowMs: tokyo('2026-12-08T10:00:00') });
   const m = mountScreen(NEW_SRC, s);
@@ -339,9 +340,11 @@ test('今日（tripTimeZone）は memo：同じ状態で何度描いても 1 回
   s.nowMs = tokyo('2026-12-09T10:00:00');
   m.focus();
   assert.equal(m.calls.tripTimeZone.length, 3, '時計');
-  // 端末の時刻帯が変わった
+  // 端末の時刻帯が変わった：時計を読み直した時（画面に戻って来た・前面に戻った）に読み直す。
+  // 期待の変更の理由（U8 の確認の検品・中A）：端末の時刻帯は memo の中で読む（描画の直下の読み取りは、React Compiler を通すと最初の 1 回だけになり、古いままだった）
   s.deviceTz = 'America/New_York';
-  m.render();
+  s.nowMs = tokyo('2026-12-09T10:01:00');
+  m.focus();
   assert.equal(m.calls.tripTimeZone.length, 4, '端末の時刻帯');
   assert.equal(m.calls.tripTimeZone[3].deviceTz, 'America/New_York');
   // 旅行（別のオブジェクト）が変わった
@@ -375,6 +378,8 @@ test('今日の memo の依存（結果で確かめる）：予定の組・端�
     const m = mountScreen(NEW_SRC, s);
     assert.deepEqual(selected(m.render()), ['12月4日（金）']);
     s.deviceTz = 'America/New_York';
+    s.nowMs = t0 + 60_000;
+    m.focus();
     assert.deepEqual(selected(m.render()), ['12月3日（木）']);
   }
   // 旅行：別の旅行は、その旅行の予定の時刻帯で今日を決める
@@ -572,4 +577,26 @@ test('地図の部品を実行：場所の指定（center）だけならその�
   // 極の近く：緯度の範囲が ±90 に収まる
   const n = mapView({ here: { lat: -80, lng: 20 }, center: { lat: 85, lng: 10 } }).props.initialRegion;
   assert.ok(n.latitude - n.latitudeDelta / 2 >= -90 && n.latitude + n.latitudeDelta / 2 <= 90 && n.latitudeDelta <= 180, JSON.stringify(n));
+});
+
+// ─── U8 の確認の検品・中A：アプリのビルドと同じ React Compiler を通した画面 ────────────────────────
+
+test('React Compiler を通した画面でも、端末の時刻帯を変えて時計を読み直すと「今日」が変わる', () => {
+  const require_ = createRequire(import.meta.url);
+  const kinds = [];
+  const { code } = require_('@babel/core').transformSync(NEW_SRC, {
+    filename: 'schedule.tsx', babelrc: false, configFile: false, parserOpts: { plugins: ['typescript', 'jsx'] },
+    plugins: [[require_.resolve('babel-plugin-react-compiler'), { logger: { logEvent: (_file, e) => kinds.push(e.kind) } }]],
+  });
+  assert.ok(kinds.includes('CompileSuccess'), 'Compiler を通っていない');
+  const t0 = Date.parse('2026-12-03T20:00:00Z'); // 東京 12/4 05:00・ニューヨーク 12/3 15:00
+  const s = scene({ events: [ev('2026-12-03', '22:00', { tz: 'Not/AZone' }), ev('2026-12-04', '09:00', { tz: 'Not/AZone' })], nowMs: t0, deviceTz: 'Asia/Tokyo' });
+  // Compiler の出力が使う覚え書き（描き直しをまたいで残る）は、偽の React の useMemo に持たせる
+  s.extendRequire = ({ react }) => ({ 'react/compiler-runtime': { c: (size) => react.useMemo(() => Array(size).fill(Symbol.for('react.memo_cache_sentinel')), []) } });
+  const m = mountScreen(code, s);
+  assert.deepEqual(selected(m.render()), ['12月4日（金）']);
+  s.deviceTz = 'America/New_York';
+  s.nowMs = t0 + 60_000;
+  m.focus();
+  assert.deepEqual(selected(m.render()), ['12月3日（木）']);
 });
