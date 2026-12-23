@@ -123,7 +123,8 @@ test('B1-4 通し（メモの一覧）：引数なし・終了した旅行・終
     ['小数', '1.0', A5, IDLE, { kind: 'tripNotFound', tripId: null, name: null, banner: NF, addParams: undefined }],
     ['配列', ['5'], A5, IDLE, { kind: 'tripNotFound', tripId: null, name: null, banner: NF, addParams: undefined }],
     ['空文字', '', A5, IDLE, { kind: 'tripNotFound', tripId: null, name: null, banner: NF, addParams: undefined }],
-    ['桁あふれ', '99999999999', A5, IDLE, { kind: 'tripNotFound', tripId: null, name: null, banner: NF, addParams: undefined }],
+    ['桁あふれ', '99999999999999999', A5, IDLE, { kind: 'tripNotFound', tripId: null, name: null, banner: NF, addParams: undefined }],
+    ['安全な整数を超える', '9007199254740992', A5, IDLE, { kind: 'tripNotFound', tripId: null, name: null, banner: NF, addParams: undefined }],
     ['形が違う・使用中なし', 'x', null, IDLE, { kind: 'tripNotFound', tripId: null, name: null, banner: NF, addParams: undefined }],
   ];
   for (const [name, raw, active, loaded, want] of table) {
@@ -131,7 +132,7 @@ test('B1-4 通し（メモの一覧）：引数なし・終了した旅行・終
     assert.deepEqual({ kind: got.kind, tripId: got.tripId, name: got.name, banner: got.banner, addParams: got.addParams }, want, name);
   }
   // 形が違う引数は、使用中の旅行のメモを出さない（どの権限でも ready にならない）
-  for (const raw of ['0', '-1', '1.0', ' 1', '1e3', '１', '', null, ['5'], '99999999999']) for (const access of ['read_only', 'full']) {
+  for (const raw of ['0', '-1', '1.0', ' 1', '1e3', '１', '', null, ['5'], '99999999999999999', '9007199254740992']) for (const access of ['read_only', 'full']) {
     assert.notEqual(listOf(raw, A5, IDLE, access).kind, 'ready', `${JSON.stringify(raw)}/${access}`);
   }
   // 見るだけの人も終了した旅行のメモを見られる（書けない）

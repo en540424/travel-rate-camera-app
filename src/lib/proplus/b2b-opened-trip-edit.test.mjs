@@ -65,7 +65,7 @@ const FAILED = { status: 'failed', trip: null };
 const ENDED_BANNER = { key: 'proplus.openedTrip.ended', params: { name: 'ローマ' } };
 const OTHER_BANNER = { key: 'proplus.openedTrip.other', params: { name: 'パリ' } };
 const NOT_FOUND_BANNER = { key: 'proplus.openedTrip.notFound' };
-const INVALID_RAWS = ['0', '012', '-1', '1.0', '1.5', ' 1', '1e3', '１', 'abc', '', null, ['5'], '99999999999', '12345678901'];
+const INVALID_RAWS = ['0', '012', '-1', '1.0', '1.5', ' 1', '1e3', '１', 'abc', '', null, ['5'], '99999999999999999', '9007199254740992'];
 
 // ─── 予定：状態の表 ─────────────────────────────────────────────────────────────────────
 
@@ -539,7 +539,8 @@ test('B2b-13 D11（場所の入口の旅行の読み方の変更）：形が違�
     ['9', 9, 'form'], // 正しい形：同じ旅行（旅行の行を読み終えれば開く）
     ['0', 0, 'tripNotFound'], // 旧：存在しない旅行 0 へ保存を始めた
     ['012', 12, 'tripNotFound'], // 旧：先頭の 0 を読み捨てて旅行 12 へ（別の旅行へ追加）
-    ['12345678901', 12345678901, 'tripNotFound'], // 旧：桁あふれの id（存在しない旅行）
+    ['99999999999999999', 100000000000000000, 'tripNotFound'], // 旧：桁あふれ（丸めた別の数の旅行へ保存を始めた）
+    ['9007199254740993', 9007199254740992, 'tripNotFound'], // 旧：安全な整数でない（丸めると別の id になる）
     ['1.5', 5, 'tripNotFound'], // 旧：形が違うので使用中の旅行 5 へ落ちた
     ['abc', 5, 'tripNotFound'], // 同上
     ['', 5, 'tripNotFound'], // 同上

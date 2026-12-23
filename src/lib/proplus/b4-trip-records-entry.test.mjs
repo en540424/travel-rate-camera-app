@@ -89,7 +89,7 @@ test('B4-2 「記録を追加」：isPro × 終了 × 閲覧のみ の8通り（
 });
 
 test('B4-3 行き先の形：6行の並び・題のキー・日本語の題・画面が決めた通り。引数は tripId だけ（文字）で、一覧が読み戻すと同じ旅行（routeTripParams と同じ形）', () => {
-  for (const id of [1, 7, 42, 2147483647, 9999999999]) {
+  for (const id of [1, 7, 42, 2147483647, 9999999999, 1766480000000, 9007199254740991]) {
     const rows = E.tripRecordsEntry({ access: 'full', tripId: id, ended: true, readOnly: false, isPro: true }).proPlusRows;
     assert.deepEqual(rows, wantRows(id), `id=${id}`);
     assert.deepEqual(rows.map((r) => r.key), WANT_ROWS.map((r) => r[0]), '並び');
@@ -132,7 +132,7 @@ test('B4-4 公開フラグが偽の本番：どのプラン・どの状態でも
 });
 
 test('B4-5 旅行の id が正しい形でない時（0・負・小数・NaN・無限・桁あふれ・安全でない整数）：行も「記録を追加」も出さない（形の違う引数を作らない）', () => {
-  for (const tripId of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 10_000_000_000, 2 ** 53, 1e21]) {
+  for (const tripId of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, 1e16, 1e21]) {
     for (const access of ACCESS) {
       assert.deepEqual(E.tripRecordsEntry({ access, tripId, ended: true, readOnly: false, isPro: true }), { proPlusRows: [], canAddRecord: false }, `${tripId}/${access}`);
     }
