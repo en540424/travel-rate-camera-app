@@ -340,3 +340,19 @@ test('V-6 終わった後も同じ組の間は使えない側を重ねる。確�
   assert.equal(v.start.disabled, true);
   assert.ok(!v.notes.includes(t('aiTranslate.conv.issue.noLanguage')), '「始められません」は出さない');
 });
+
+test('G-3 確かめ直しで使えると分かった側の「文字にできません」は出さない', () => {
+  for (const notice of ['language_unavailable', 'language_unverified']) {
+    const state = ended({}, { notice, unavailable: { self: null, partner: 'on_device_unsupported' } });
+    const text = t(S.NOTICE_KEYS[notice]);
+    assert.ok(!view(state).notes.includes(text), notice);
+    for (const availability of [{ self: null, partner: 'on_device_unsupported' }, null]) assert.ok(view(state, { availability }).notes.includes(text), notice);
+    assert.ok(view(active({ notice, unavailable: state.unavailable })).notes.includes(text), '会話中は出す');
+  }
+});
+
+test('G-4 体験の人には「今月の」残り少ないの文を出さない', () => {
+  const text = t('aiTranslate.conv.monthLow');
+  assert.ok(view(active({ warnRemainingMs: 50_000 })).notes.includes(text));
+  assert.ok(!view(active({ warnRemainingMs: 50_000 }), { quota: { ...QUOTA, trial: true } }).notes.includes(text));
+});

@@ -661,6 +661,8 @@ function apply(d: Draft, e: ConversationEvent): void {
         run: s.run + 1, conn: s.conn, mic: s.mic, speech: s.speech, seq: s.seq, foreground: s.foreground,
         idPrefix: `${e.idPrefix.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'u'}-${s.run + 1}`,
         languages: { self: e.self, partner: e.partner },
+        // 同じ組なら、前の回で使えなかった側を引き継ぐ（端末の確認の前に終わっても消さない。確認の結果が来れば置き換わる）
+        unavailable: e.self === s.languages.self && e.partner === s.languages.partner ? s.unavailable : CONVERSATION_IDLE.unavailable,
         // 前の会話の行は残して下に続ける（id は run と seq で重ならない）
         entries: s.entries,
         link: 'preparing', step: 'check', deadline: d.now + CONVERSATION_TIMING.checkMs,

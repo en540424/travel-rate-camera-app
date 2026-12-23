@@ -35,8 +35,19 @@ const h = (globalThis.__hook = { app: 'active', appSubs: new Set(), log: [], con
 const { useConversationSession } = await import('../../hooks/use-conversation-session.ts');
 const { createMockGateway } = await import('./ai-gateway-mock.ts');
 
-const pause = (ms = 15) => new Promise((r) => setTimeout(r, ms));
-const act = (f) => React.act(async () => { await f?.(); await pause(); });
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const act = (f) => React.act(async () => { await f?.(); await pause(0); });
+/** 確かめる事がそろうまで待つ（上限つき）。`performance` の時計は、試験が `Date.now` を飛ばしても進み方が変わらない */
+async function eventually(check) {
+  for (const end = performance.now() + 5_000; ;) {
+    try {
+      return check();
+    } catch (e) {
+      if (performance.now() > end) throw e;
+    }
+    await act(() => pause(2));
+  }
+}
 
 async function mount() {
   Object.assign(h, { app: 'active', log: [], consent: true, mic: null });
@@ -48,11 +59,21 @@ async function mount() {
   view.unmount = () => act(() => root.unmount());
   view.app = (next) => act(() => { h.app = next; for (const f of [...h.appSubs]) f(next); });
   view.say = async (side, text) => {
+    const [mic, rows] = [h.mic, view.cur.state.entries.length];
     await act(() => view.cur.listen(side));
+    await eventually(() => assert.notEqual(h.mic, mic));
     await act(() => { h.mic.onFinal(text); view.cur.doneTalking(); });
+    await eventually(() => {
+      assert.equal(view.cur.state.entries.length, rows + 1);
+      assert.ok(!['mic', 'translating'].includes(view.cur.state.turn.kind), view.cur.state.turn.kind);
+      // 偽の読み上げは終わらないので、読み上げが始まるか、読まないと決まるまで
+      if (view.cur.state.turn.kind === 'speaking') assert.ok(h.log.some((l) => l.startsWith('speak')), h.log.join());
+      else assert.notEqual(view.cur.state.entries.at(-1).speech, 'pending');
+    });
   };
   await view.render(true);
   await act(() => view.cur.start('ja', 'en'));
+  await eventually(() => assert.equal(view.cur.state.link, 'active'));
   return view;
 }
 
@@ -97,13 +118,13 @@ test('時計を回す（無音で区切る）。端末の日時が飛んでも�
   try {
     const v = await mount();
     jumped = 3_600_000;
+    // 時刻が飛んだ後に時計の 1 回分が回るのを待つ（起きない事を見る）
     await act(() => pause(400));
     assert.equal(v.cur.state.link, 'active');
     await act(() => v.cur.listen('self'));
+    await eventually(() => assert.ok(h.mic));
     await act(() => h.mic.onFinal('こんにちは'));
-    await act(() => pause(2_300));
-    assert.ok(h.log.includes('mic-stop'), h.log.join());
-    assert.equal(v.cur.state.entries.length, 1);
+    await eventually(() => assert.deepEqual([h.log.includes('mic-stop'), v.cur.state.entries.length], [true, 1]));
     await v.unmount();
   } finally {
     Date.now = real;
@@ -119,7 +140,7 @@ test('同意が無ければ始めない', async () => {
   await act(() => root.render(React.createElement(Screen)));
   h.consent = false;
   await act(() => cur.start('ja', 'en'));
-  assert.deepEqual([cur.state.link, cur.state.end.code], ['ended', 'consent_required']);
+  await eventually(() => assert.deepEqual([cur.state.link, cur.state.end?.code], ['ended', 'consent_required']));
   await act(() => root.unmount());
 });
 
@@ -194,10 +215,11 @@ test('H-4 開発の Build の模擬の中継：見本の認識で始まり、端
     await v.render('ja', 'en');
     assert.deepEqual([v.cur.devSample, v.cur.ready], [true, true]);
     await act(() => v.cur.start('ja', 'en'));
+    await eventually(() => assert.equal(v.cur.state.link, 'active'));
     await act(() => v.cur.listen('self'));
-    await act(() => pause(1_800));
+    await eventually(() => assert.ok((v.cur.state.turn.interim || v.cur.state.turn.final)?.endsWith('station')));
     await act(() => v.cur.doneTalking());
-    assert.ok(v.cur.state.entries[0].text.startsWith('[sample:ja]'), v.cur.state.entries[0]?.text);
+    await eventually(() => assert.ok(v.cur.state.entries[0]?.text.startsWith('[sample:ja]'), v.cur.state.entries[0]?.text));
     assert.equal(h.mic, null);
     await v.unmount();
   } finally {

@@ -20,8 +20,9 @@ const TIMEOUT_MS = 20_000;
 
 let cached: { appUserId: string; token: GatewayToken } | null = null;
 let inflight: { appUserId: string; promise: Promise<TokenResult> } | null = null;
-// 交換の通し番号。最後に始めた交換だけが保存する（遅れて届いた古い答えで上書きしない）
+// 交換の通し番号と、最後に保存した番号。それより新しい交換だけが保存する（遅れて届いた古い答えで上書きしない）
 let exchangeSeq = 0;
+let savedSeq = 0;
 
 export type TokenResult = { ok: true; token: string } | { ok: false; code: AiErrorCode };
 
@@ -53,7 +54,10 @@ async function exchange(base: string, appUserId: string, resume = false): Promis
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     const out = exchangeOutcome(res.status, body);
     if (!out.ok) return resume && body === null && res.status >= 500 ? { ok: false, code: 'provider_error' } : out;
-    if (seq === exchangeSeq) cached = { appUserId, token: out.token };
+    if (seq > savedSeq) {
+      savedSeq = seq;
+      cached = { appUserId, token: out.token };
+    }
     return { ok: true, token: out.token.token };
   } catch {
     return { ok: false, code: 'offline' };

@@ -232,7 +232,7 @@ const M = [
   ['PA125 自分で終えた時も失敗の色にする', VIEW, [["state.end?.reason === 'stopped' || state.end?.reason === 'left'", 'false']], { by: ['S-1'] }],
   // ── 独立検品の直し ──
   ['PA126 会話を始めた後も音声の残りを出す', SCREEN, [['const shownQuota = voiceUnknown ? { ...quota, voiceRemainingMs: null } : quota;', 'const shownQuota = quota;']], { by: ['F-1'] }],
-  ['PA127 先に始めた照会の遅い答えも使う', SCREEN, [['if (seq !== quotaSeqRef.current || !r.ok) return;', 'if (!r.ok) return;']], { by: ['F-1c'] }],
+  ['PA127 先に始めた照会の遅い答えも使う', SCREEN, [['if (!r.ok || seq < quotaSeqRef.current.applied) return;', 'if (!r.ok) return;']], { by: ['F-1c'] }],
   ['PA128 終わった後に使えない側を重ねない', VIEW, [['if (fresh || state.link !== \'ended\'', 'if (true || state.link !== \'ended\'']], { by: ['V-6'] }],
   ['PA129 確かめ直した後も重ねたままにする', HOOK, [['checked.endedRun === state.run)', 'false)']], { by: ['F-2'] }],
   ['PA130 前面に戻っても確かめ直さない', HOOK, [['setReturned((n) => n + 1);', 'setReturned((n) => n);']], { by: ['F-2'] }],
@@ -244,7 +244,7 @@ const M = [
   ['PA136 新しく始めると前の行を捨てる', CONV, [['        entries: s.entries,\n', '']], { by: ['F-4'] }],
   ['PA137 画面を離れても行を残す', CONV, [['if (d.s.entries.length > 0) d.s.entries = [];', '']], { by: ['F-4'] }],
   ['PA138 本文を読めない 5xx を決まった失敗にする', AUTH, [['return resume && body === null && res.status >= 500', 'return false && resume']], { by: ['A-5'] }],
-  ['PA139 遅れて届いた前の交換が上書きする', AUTH, [['if (seq === exchangeSeq) cached', 'cached']], { by: ['A-6'] }],
+  ['PA139 遅れて届いた前の交換が上書きする', AUTH, [['if (seq > savedSeq) {', 'if (true) {']], { by: ['A-6'] }],
   ['PA140 中継へ届いた失敗を何回でも試す', CONV, [['>= CONVERSATION_RELAY_FAILURE_MAX) return giveUp(d);', '>= 99) return giveUp(d);']], { by: ['F-8'] }],
   ['PA141 中継へ届いた失敗の後の待ちを延ばさない', CONV, [['const delay = s.resumeError !== null ?', 'const delay = false ?']], { by: ['F-8'] }],
   ['PA142 体験の人にも月の上限の文', VIEW, [['if (trial) return t(\'aiTranslate.conv.limit.trial\');\n', '']], { by: ['V-5'] }],
@@ -264,6 +264,15 @@ const M = [
   ['PA156 画面：終了で状態を消すだけにする', SCREEN, [['onEnd={conversation.end}', 'onEnd={conversation.reset}']], { by: ['N-3'] }],
   ['PA157 送れなくても「送りました」を残す', CONV, [["if (s.notice === 'sent_before_switch' || s.notice === 'input_trimmed') s.notice = null;", '']], { by: ['F-13'] }],
   ['PA158 「送りました。もう一度押して」を押せない段でも出す', VIEW, [["'interrupted', 'sent_before_switch'];", "'interrupted'];"]], { by: ['V-4'] }],
+  ['PA159 画面へ戻った時に取り直さない', SCREEN, [['if (conversationRef.current.started > 0 && !conversationRef.current.live) refreshQuota();', '']], { by: ['G-1'] }],
+  ['PA160 前面に戻った時に取り直さない', SCREEN, [['if (returned > 0 && conversationRef.current.started > 0) refreshQuota();', '']], { by: ['G-1'] }],
+  ['PA161 後の照会が失敗すると先の良い答えも捨てる', SCREEN, [['seq < quotaSeqRef.current.applied', 'seq !== quotaSeqRef.current.sent']], { by: ['G-2'] }],
+  ['PA162 後の交換が失敗すると先の良いトークンも捨てる', AUTH, [['if (seq > savedSeq) {', 'if (seq === exchangeSeq) {']], { by: ['A-7'] }],
+  ['PA163 使えると分かった側の古い知らせを出す', VIEW, [['if (state.notice && !recovered &&', 'if (state.notice &&']], { by: ['G-3'] }],
+  ['PA164 始め直しで使えない側を引き継がない', CONV, [['? s.unavailable : CONVERSATION_IDLE.unavailable', '? CONVERSATION_IDLE.unavailable : CONVERSATION_IDLE.unavailable']], { by: ['G-3b'] }],
+  ['PA165 体験の人にも「今月の」残り少ないの文', VIEW, [['state.warnRemainingMs !== null && !quota.trial', 'state.warnRemainingMs !== null']], { by: ['G-4'] }],
+  ['PA166 すぐ終わった回の後に取り直さない', SCREEN, [['}, [link, run, refreshQuota]);', '}, [link, refreshQuota]);']], { by: ['G-5a'] }],
+  ['PA167 会話の間に始めた照会の値を使う', SCREEN, [['const knowsVoice = !live && started', 'const knowsVoice = started']], { by: ['G-5b'] }],
 ];
 
 /** `by` の id（`R-4`・`L-2` など）が試験の題の先頭にあるか（`--check`） */

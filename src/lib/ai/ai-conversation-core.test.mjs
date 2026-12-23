@@ -1043,3 +1043,20 @@ test('F-14 確かめられない側の知らせ。権利が無くなったら終
   idle.send({ type: 'revoke' });
   assert.equal(idle.state.link, 'idle');
 });
+
+test('G-3b 端末の確認の前に終わった始め直しは、同じ組の時だけ前の回の使えない側を引き継ぐ', () => {
+  const lost = () => {
+    const m = toActive();
+    m.send({ type: 'listen', side: 'self' });
+    m.send({ type: 'mic_refused', mic: m.state.mic, reason: 'on_device_unsupported' });
+    m.send({ type: 'end' });
+    m.send({ type: 'server', conn: 1, message: { type: 'closed', reason: 'normal' } });
+    return m;
+  };
+  for (const [partner, want] of [['en', 'on_device_unsupported'], ['ko', null]]) {
+    const m = lost();
+    m.send({ type: 'start', self: 'ja', partner, idPrefix: 'x', enabled: true });
+    m.send({ type: 'checked', run: m.state.run, consent: true, gate: { ok: false, code: 'offline' }, self: null, partner: null });
+    assert.deepEqual([m.state.link, m.state.unavailable.self], ['ended', want], partner);
+  }
+});

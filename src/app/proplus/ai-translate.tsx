@@ -92,7 +92,8 @@ export default function AiTranslateScreen() {
   // 会話を始めたら音声の残りは「分からない」。終わった後に始めた照会の答えだけで出す（会話中の値は予約を引いた値）
   const [voiceUnknown, setVoiceUnknown] = useState(false);
   const conversationRef = useRef({ started: 0, live: false });
-  const quotaSeqRef = useRef(0);
+  // 照会の通し番号と、最後に反映した番号（後の照会が失敗しても、先の良い答えは使う）
+  const quotaSeqRef = useRef({ sent: 0, applied: 0 });
   useEffect(() => {
     conversationRef.current.live = voiceActive;
   }, [voiceActive, run]);
@@ -135,11 +136,12 @@ export default function AiTranslateScreen() {
   // （契約の無い利用者が照会すると、中継に「Pro+ でない」と覚えさせる経路になる。2026-11-25 検収 S4）
   const refreshQuota = useCallback(() => {
     if (!consent || !usable) return;
-    const seq = ++quotaSeqRef.current;
+    const seq = ++quotaSeqRef.current.sent;
     const { started, live } = conversationRef.current;
     void gateway.getQuota().then((r) => {
-      // 後から始めた照会の答えだけを使う
-      if (seq !== quotaSeqRef.current || !r.ok) return;
+      // 最後に反映した番号より新しい答えだけを使う（古い答えで上書きしない）
+      if (!r.ok || seq < quotaSeqRef.current.applied) return;
+      quotaSeqRef.current.applied = seq;
       const knowsVoice = !live && started === conversationRef.current.started;
       setQuota((q) => mergeQuota(q, knowsVoice ? r.quota : withoutVoice(r.quota)));
       if (knowsVoice && r.quota.voiceRemainingMs !== undefined) setVoiceUnknown(false);
@@ -154,10 +156,14 @@ export default function AiTranslateScreen() {
   useEffect(() => {
     if (link === 'ended') refreshQuota();
   }, [link, run, refreshQuota]);
-  // 画面に戻った時も、分からなければ取り直す
+  // 会話を 1 回でもした後は、画面へ戻った時・前面に戻った時にも取り直す（終わった直後の答えは、中継が予約を戻す前の値のことがある）
   useFocusEffect(useCallback(() => {
-    if (voiceUnknown && !conversationRef.current.live) refreshQuota();
-  }, [voiceUnknown, refreshQuota]));
+    if (conversationRef.current.started > 0 && !conversationRef.current.live) refreshQuota();
+  }, [refreshQuota]));
+  const returned = conversation.returned;
+  useEffect(() => {
+    if (returned > 0 && conversationRef.current.started > 0) refreshQuota();
+  }, [returned, refreshQuota]);
 
   async function agree() {
     if (await saveAiConsent()) setConsent(true);

@@ -265,7 +265,10 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
       }
     }
   }
-  if (state.notice && (state.link === 'active' || !TALK_AGAIN_NOTICES.includes(state.notice))) view.notes.push(t(NOTICE_KEYS[state.notice]));
+  // 会話の外で、使えなかった側が確かめ直しで使えると分かったら、古い知らせは出さない
+  const recovered = (state.notice === 'language_unavailable' || state.notice === 'language_unverified') && !live && availability !== null
+    && !sides.some((side) => state.unavailable[side] !== null && availability[side] !== null);
+  if (state.notice && !recovered && (state.link === 'active' || !TALK_AGAIN_NOTICES.includes(state.notice))) view.notes.push(t(NOTICE_KEYS[state.notice]));
 
   if (!isConversationLive(state.link)) {
     view.intro = t('aiTranslate.conv.intro');
@@ -314,7 +317,8 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
     }));
   }
   if (state.provisional) view.notes.push(t('aiTranslate.voice.provisional'));
-  if (state.warnRemainingMs !== null) view.notes.push(t('aiTranslate.conv.monthLow'));
+  // 体験の人の枠は月ごとではないので、「今月の」の文は出さない
+  if (state.warnRemainingMs !== null && !quota.trial) view.notes.push(t('aiTranslate.conv.monthLow'));
   if (state.sessionEndingSoon) view.notes.push(t('aiTranslate.conv.sessionSoon'));
   // 断った理由は、まだ当てはまる間だけ
   const refused = state.listenRefused;

@@ -480,7 +480,7 @@ test('GX-07 G4：AI 翻訳の画面の配線（部品は useT・会話の文は�
 
 test('AI 翻訳の画面：残りの警告は数が null でない時だけ出す（0 で出ないのを防ぐ・Fable 5.2 の監査 N1）', () => {
   const view = src('../lib/ai/ai-conversation-screen-core.ts');
-  ok(view.includes('state.warnRemainingMs !== null) view.notes.push('));
+  ok(view.includes('state.warnRemainingMs !== null && !quota.trial) view.notes.push('));
 });
 
 test('CSV の共有の題：データ管理の CSV の共有（trip-csv-export）が dataManagement.export.dialogTitle を渡し、ja は従来の「CSVを書き出す」（Fable 5.2 の監査 nit 1）', () => {

@@ -30,7 +30,18 @@ const h = (globalThis.__hook = { t, Focus: React.createContext(true) });
 const { default: Screen } = await import('../../app/proplus/ai-translate.tsx');
 
 const SESSION = { type: 'session', session_id: 'sess-0001', resume_token: '0123456789abcdef', provisional: false };
-const act = (f, ms = 15) => React.act(async () => { await f?.(); await new Promise((r) => setTimeout(r, ms)); });
+const act = (f) => React.act(async () => { await f?.(); await new Promise((r) => setTimeout(r, 0)); });
+/** 確かめる事がそろうまで待つ（上限つき。そろわなければ最後の失敗を投げる） */
+async function eventually(check) {
+  for (const end = performance.now() + 5_000; ;) {
+    try {
+      return check();
+    } catch (e) {
+      if (performance.now() > end) throw e;
+    }
+    await React.act(() => new Promise((r) => setTimeout(r, 2)));
+  }
+}
 
 /** 手で動かす中継 */
 function relay() {
@@ -74,21 +85,38 @@ async function mount(patch = {}) {
     assert.ok(b, `ボタン「${title}」が無い：${buttons().map((x) => x.title).join('|')}`);
     return b;
   };
-  const press = (title) => act(() => { const b = button(title); assert.equal(b.disabled, false, `「${title}」は押せない`); b.onPress(); });
+  const press = async (title) => {
+    await eventually(() => assert.equal(button(title).disabled, false, `「${title}」は押せない`));
+    await act(() => button(title).onPress());
+  };
   const lines = () => [...find('ThemedText'), ...find('Notice')].map((p) => text(p.children)).filter(Boolean);
   const has = (part) => lines().some((l) => l.includes(part));
   const socket = () => h.gateway.sockets.at(-1);
+  // 中継の知らせは、接続が開いて画面が通訳中になってから送る
+  const connected = () => eventually(() => button(t('aiTranslate.conv.talk', { language: '英語' })));
+  // 始める前の確認（言語の可否と残量）がそろうまで
+  await eventually(() => {
+    assert.ok(!has(t('aiTranslate.conv.language.checking')));
+    if (h.consent && h.access === 'full') assert.ok(h.gateway.calls > 0);
+  });
   return {
     button, buttons, press, lines, has, socket,
     focus: (value) => { focused = value; return draw(); },
-    server: (m) => act(() => socket().handlers.onMessage(m)),
-    drop: () => act(() => socket().handlers.onClosed()),
+    connected,
+    type: (value) => find('FormInput')[0].onChangeText(value),
+    server: async (m) => { await connected(); await act(() => socket().handlers.onMessage(m)); },
+    drop: async () => { await connected(); await act(() => socket().handlers.onClosed()); },
     say: async (side, words) => {
+      const before = h.mic;
       await press(`${side}で話す`);
+      await eventually(() => assert.notEqual(h.mic, before));
       await act(() => h.mic.onFinal(words));
       await press(t('aiTranslate.conv.done'));
     },
-    reply: () => act(() => socket().handlers.onMessage({ type: 'translation', id: socket().sent.at(-1).id, text: 'hello' })),
+    reply: async () => {
+      await eventually(() => assert.ok(socket().sent.length > 0));
+      await act(() => socket().handlers.onMessage({ type: 'translation', id: socket().sent.at(-1).id, text: 'hello' }));
+    },
     app: (value) => act(() => { h.app = value; for (const f of [...h.appSubs]) f(value); }),
     access: (value) => act(() => { h.access = value; for (const f of [...h.accessSubs]) f(); }),
   };
@@ -111,12 +139,12 @@ test('N-2 話すボタン：押した側の言語で聞く。聞いている側�
   const s = await mount();
   await s.press(START);
   await s.press('英語で話す');
-  assert.deepEqual(h.log, ['mic en']);
+  await eventually(() => assert.deepEqual(h.log, ['mic en']));
   assert.equal(s.button('英語で話す').disabled, true);
   assert.equal(s.button('日本語で話す').disabled, false);
   await act(() => h.mic.onFinal('where'));
   await s.press(t('aiTranslate.conv.done'));
-  assert.deepEqual([h.log, s.socket().stopped, s.socket().sent.length], [['mic en', 'mic-stop'], 0, 1]);
+  await eventually(() => assert.deepEqual([h.log, s.socket().stopped, s.socket().sent.length], [['mic en', 'mic-stop'], 0, 1]));
   await s.drop();
   assert.ok(s.has(t('aiTranslate.conv.row.lost')), 'lost の行の状態');
   assert.equal(s.button('英語で話す').disabled, true, 'つなぎ直しの間は押せない');
@@ -207,9 +235,12 @@ test('F-2 終わった後も使えない側を重ね、確かめ直して使え�
   const s = await mount();
   await s.press(START);
   await s.press('英語で話す');
-  await act(() => h.mic.onError('language_not_supported'));
-  await act(() => h.mic.onEnd());
+  await eventually(() => assert.ok(h.mic));
+  const first = h.mic;
+  await act(() => first.onError('language_not_supported'));
+  await act(() => first.onEnd());
   await s.press('日本語で話す');
+  await eventually(() => assert.notEqual(h.mic, first));
   await act(() => h.mic.onError('language_not_supported'));
   assert.ok(s.has(t('aiTranslate.conv.issue.languagesLost')));
   assert.equal(s.button(START).disabled, true);
@@ -238,4 +269,78 @@ test('F-16 会話の途中で権利が無くなったら終える', async () => 
   await s.access('read_only');
   assert.equal(s.socket().stopped, 1);
   assert.ok(s.has(t('aiTranslation.error.notEntitled')));
+});
+
+const translateButton = t('aiTranslate.text.translate');
+const is60 = (s) => assert.ok(voiceLines(s).length > 0 && voiceLines(s).every((l) => l.includes('60分00秒')), voiceLines(s).join());
+
+test('G-1 会話の後は、画面へ戻った時・前面に戻った時に取り直す。会話をしていなければ増やさない', async () => {
+  const idle = await mount();
+  const calls = h.gateway.calls;
+  await idle.focus(false);
+  await idle.focus(true);
+  await idle.app('background');
+  await idle.app('active');
+  assert.equal(h.gateway.calls, calls);
+  await act(() => mounted.unmount());
+
+  for (const [away, back] of [[(s) => s.focus(false), (s) => s.focus(true)], [(s) => s.app('background'), (s) => s.app('active')]]) {
+    const s = await mount();
+    await s.press(START);
+    await s.connected();
+    // 終わった直後は、中継が予約を戻す前の値
+    h.gateway.left = 3_585_000;
+    await away(s);
+    await eventually(() => assert.ok(voiceLines(s).some((l) => l.includes('59分45秒')), voiceLines(s).join()));
+    h.gateway.left = 3_600_000;
+    await back(s);
+    await eventually(() => is60(s));
+    await act(() => mounted.unmount());
+    mounted = null;
+  }
+});
+
+test('G-2 後の照会が失敗しても、先に始めた良い答えは使う', async () => {
+  const s = await mount();
+  await s.press(START);
+  await s.connected();
+  const waiting = [];
+  h.gateway.answer = () => new Promise((resolve) => waiting.push(resolve));
+  await s.server({ type: 'closed', reason: 'idle' });
+  await s.focus(false);
+  await s.focus(true);
+  await eventually(() => assert.equal(waiting.length, 2));
+  await act(() => waiting[1]({ ok: false, code: 'offline' }));
+  await act(() => waiting[0](h.gateway.ok()));
+  await eventually(() => is60(s));
+});
+
+test('G-5a すぐ終わった回の後にも取り直す', async () => {
+  const s = await mount();
+  await s.press(START);
+  h.gateway.answer = () => ({ ok: false, code: 'offline' });
+  await s.server({ type: 'closed', reason: 'idle' });
+  assert.deepEqual(voiceLines(s), []);
+  h.gateway.answer = null;
+  await s.app('inactive');
+  await s.press(START);
+  await eventually(() => is60(s));
+  assert.equal(h.gateway.sockets.length, 1, '2 回目はつながずに終わる');
+});
+
+test('G-5b 会話の間に始めた照会の値は使わない', async () => {
+  const s = await mount();
+  await s.press(START);
+  await s.connected();
+  const waiting = [];
+  h.gateway.answer = () => new Promise((resolve) => waiting.push(resolve));
+  h.gateway.translateText = async () => ({ ok: false, code: 'budget_stop' });
+  await act(() => s.type('おはよう'));
+  await s.press(translateButton);
+  await eventually(() => assert.equal(waiting.length, 1));
+  h.gateway.answer = () => ({ ok: false, code: 'offline' });
+  await s.server({ type: 'closed', reason: 'idle' });
+  h.gateway.left = 3_585_000;
+  await act(() => waiting[0](h.gateway.ok()));
+  assert.deepEqual(voiceLines(s), []);
 });

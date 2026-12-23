@@ -139,6 +139,8 @@ export function useConversationSession({ gateway, onQuota, self, partner }: {
     state,
     ready,
     availability,
+    /** 会話の外でアプリが前面に戻った回数 */
+    returned,
     devSample: recognizer.sample,
     start: runner.start,
     listen: runner.listen,

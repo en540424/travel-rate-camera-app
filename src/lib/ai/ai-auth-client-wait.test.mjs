@@ -120,3 +120,29 @@ test('A-6 遅れて届いた前の交換は、後から始めた交換の答え�
   assert.equal(log.fetches, 2, '前の交換も中継へは届いた');
   assert.equal((await M.getGatewayToken('https://r', 'u')).token, 'tok-1');
 });
+
+test('A-7 後から始めた交換が失敗しても、先に始めた良い答えは保存する', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const release = [];
+  let fetches = 0;
+  globalThis.__proofs = () => Promise.resolve([{ jws: 'j' }]);
+  globalThis.fetch = () => new Promise((resolve) => {
+    fetches += 1;
+    release.push(resolve);
+    // 3 本目（保存されていない時だけ起きる）は待たせない
+    if (fetches > 2) resolve({ status: 503, json: async () => ({ error: 'budget_stop' }) });
+  });
+  const M = await import('./ai-auth-client.ts?a7');
+  const first = await settled(M.getGatewayToken('https://r', 'u', { maxWaitMs: 6_000 }));
+  const second = await settled(M.getGatewayToken('https://r', 'u', { maxWaitMs: 6_000 }));
+  release[1]({ status: 503, json: async () => ({ error: 'budget_stop' }) });
+  await flush();
+  await flush();
+  assert.equal(second().ok, false);
+  release[0]({ status: 200, json: async () => ({ token: 'good', expires_at: new Date(Date.now() + 600_000).toISOString() }) });
+  await flush();
+  await flush();
+  assert.equal(first().token, 'good');
+  assert.equal((await M.getGatewayToken('https://r', 'u')).token, 'good');
+  assert.equal(fetches, 2);
+});
