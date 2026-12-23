@@ -741,6 +741,8 @@ type Mention = { from: number; to: number; codes: readonly CurrencyCode[] };
 /** カタカナだけの呼び方は、後ろがカタカナなら別の語（ドルトムント・ユーロスター）。「ドルレート」は数える */
 const KATAKANA_ONLY = /^[ァ-ヿ]+$/;
 const RATE_AFTER = /^レート/;
+/** 末尾が「ドル」の普通の語。辞書に無い国のドル（ジャマイカドルなど）は通貨のまま数えるので、前がカタカナかでは決めない */
+const NOT_DOLLAR = /(?:キャン|アイ|ハン|バン|ニー|ハー|プー|ヌー|サ|ミ|パ|リ)ドル$/;
 /** ベトナム語の画面で印の無い文では数えない（yen tâm の yen・đó là の do la と分けられない） */
 const UNMARKED_VI = /^(?:yen|do la)$/;
 
@@ -753,6 +755,7 @@ function spansOf(subject: string, word: string, codes: readonly CurrencyCode[]):
     const after = subject.charAt(end) === 's' ? subject.charAt(end + 1) : subject.charAt(end);
     if (edge && (LATIN_LETTER.test(stripAccents(subject.charAt(at - 1))) || LATIN_LETTER.test(stripAccents(after)))) continue;
     if (KATAKANA_ONLY.test(word) && KATAKANA.test(subject.charAt(end)) && !RATE_AFTER.test(subject.slice(end))) continue;
+    if (NOT_DOLLAR.test(subject.slice(0, end))) continue;
     out.push({ from: at, to: end, codes });
   }
   return out;

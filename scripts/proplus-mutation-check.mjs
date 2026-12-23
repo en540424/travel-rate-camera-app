@@ -1216,6 +1216,7 @@ const MUTANTS = [
   { id: "PP10U4-87 dong を単独で数える", file: "src/lib/proplus/ask-route-core.ts", find: "sar: /riyal|riyals/,", replace: "sar: /riyal|riyals/, vnd: /dong/,", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
   { id: "PP10U4-88 カタカナの後ろを見ない", file: "src/lib/proplus/ask-route-core.ts", find: "if (KATAKANA_ONLY.test(word) && KATAKANA.test(subject.charAt(end)) && !RATE_AFTER.test(subject.slice(end))) continue;", replace: "", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
   { id: "PP10U4-89 カタカナの後ろがレートでも数えない", file: "src/lib/proplus/ask-route-core.ts", find: " && !RATE_AFTER.test(subject.slice(end))", replace: "", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
+  { id: "PP10U4-89b 末尾がドルの普通の語を通貨に数える", file: "src/lib/proplus/ask-route-core.ts", find: "if (NOT_DOLLAR.test(subject.slice(0, end))) continue;", replace: "", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
   { id: "PP10U4-90 印の無い vi の yen を数える", file: "src/lib/proplus/ask-route-core.ts", find: "if (screen === 'vi' && !marked && UNMARKED_VI.test(compared)) return;", replace: "", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
 // PP-02 予定の画面の「日ごとの流れ」
   { id: "DAYF-01 空き：60 分ちょうどを出さない", file: "src/lib/proplus/schedule-day-flow-core.ts", find: "g.minutes < DAY_GAP_MIN_MINUTES", replace: "g.minutes <= DAY_GAP_MIN_MINUTES", tests: ["src/lib/proplus/schedule-day-flow-core.test.mjs"] },

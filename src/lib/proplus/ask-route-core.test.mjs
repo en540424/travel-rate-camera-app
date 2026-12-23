@@ -514,6 +514,15 @@ test('紛れる語を含むレートの問いは、答えが消えない', () =>
   ]) assert.equal(consult(text, { language, ...o }).answer?.rule, 'rate_now', text);
   assert.deepEqual(A.mentionedCurrencies('ドルレート', 'ja').length, 1);
   assert.ok(A.mentionedCurrencies('ユーロレート', 'ja')[0].includes('EUR'));
+  // 末尾が「ドル」の普通の語は通貨でない。辞書に無い国のドルは通貨のまま（旅行の通貨のレートを答えない）
+  for (const word of ['キャンドル', 'アイドル', 'ハンドル', 'ヌードル', 'サドル', 'プードル']) {
+    assert.deepEqual(A.mentionedCurrencies(`${word}を買う時のレート`, 'ja'), [], word);
+    assert.equal(consult(`${word}を買う時の為替レートは今いくら？`).answer?.rule, 'rate_now', word);
+  }
+  for (const word of ['ジャマイカドル', 'バルバドスドル', 'ブルネイドル', 'ナミビアドル', 'カナダドル', 'シンガポールドル']) {
+    assert.equal(A.mentionedCurrencies(`${word}のレート`, 'ja').length, 1, word);
+    assert.notEqual(consult(`${word}の為替レートは今いくら？`).answer?.rule, 'rate_now', word);
+  }
   // 単独で紛れる語は数えない（見落としの側へ倒す）
   for (const text of ['フランのレート', '元のレート']) assert.deepEqual(A.mentionedCurrencies(text, 'ja'), [], text);
 });
