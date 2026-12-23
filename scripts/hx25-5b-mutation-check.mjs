@@ -23,7 +23,7 @@
  * - 範囲：tsc・lint は流さない（**型は確かめない**。変異は「その行・規則だけを壊す」書き方で、型が合わない物がある。試験は文字列と実行で見る）。画面を描く試験は
  *   この repo に無い（react-native を `node --test` で描けない）ので、画面の中の描画の分岐（例：`tripNotFound` の枝を `noTrip` の後ろへ回す）は静的な形の検査でしか止められず、変異に入れていない。
  *   **B6 の画面（`trip-record-add.tsx`）の変異は、文の並び（構文木・正規表現）を見る静的な試験 `B6-S1`〜`B6-S11` が止める**。二重押しの印（`B6-S11`）も文の並びを見るだけで、実際の2回押しは動かして確かめていない。保存の途中に離れた後の実際の動き（実機の Router の閉じるアニメーション・写真の file が消える事・離れた後の知らせ）は動かして確かめていない（実機で人が見る：`TEST_CHECKLIST.md` #163〜#168）。
- * - **等価で入れなかった物**（B0〜B4。**B6 は、等価として外した物は無い**。B6 の commit に等価の記述は無く、B6 の見直しでも見つからなかった）：①`Number.isSafeInteger(id)` を外す：桁数を `\d{0,9}`（最大 9999999999＜2^53）で切っているので、外しても結果が同じ（防御の二重化）。
+ * - **等価で入れなかった物**（B0〜B4。**B6 は、等価として外した物は無い**。B6 の commit に等価の記述は無く、B6 の見直しでも見つからなかった）：①許す形の桁数を `\d{0,16}` 以上や `\d*` へ広げる：17 桁以上は `Number.isSafeInteger(id)` が必ず断るので、結果が同じ（`isSafeInteger` を外す方は等価でない：B0-06）。
  *   ②`const trip = loaded.status === 'ready' ? loaded.trip : null;` の `loaded.trip` への置き換え：`failed` の `trip` は常に null で結果が同じ。
  *   ③（B3b）地図の `const shownTripId = screen.kind === 'ready' ? screen.tripId : null;` を `listTripId` にする：旅行が出ていない間（loading・tripNotFound）は早い return で描かず、場所の一覧（`places`）は `screen.kind === 'ready'` で別に空にしているので、見える結果が同じ（防御の二重化。`places` 側を外す変異は B3b-39 で見る）。
  *   ④（B3b）〈取り消し：B4 の検品で等価でないと分かった。変異 B3b-72 に戻し、`const zz = routeAddParams(ROUTE_X, {…}); console.log(zz);` の悪い例を B3b-S3 に足した〉
@@ -141,13 +141,13 @@ const SAME_ACTIVE = "  if (activeTrip !== null && activeTrip.id === route.id) re
 const M = [
   // ── 経路の引数の読み方（parseRouteTripId） ──
   ['B0-01 形が違う引数を invalid でなく none と読む（使用中の旅行へ落ちる）', CORE, [[PARSE, PARSE.replace('ROUTE_TRIP_INVALID', 'ROUTE_TRIP_NONE')]], { by: ['B0-1', 'B0-2', 'B1-4'] }],
-  ['B0-02 許す形を `^[0-9]` にゆるめる（0・先頭 0）', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[0-9]\\d{0,9}$/;']], { by: ['B0-1'] }],
-  ['B0-03 許す形の終わり（$）を外す（`1a`・`1.5`・`1e3`）', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}/;']], { by: ['B0-1'] }],
-  ['B0-04 許す形の初め（^）を外す（` 1`・`-1`・`+1`）', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}$/;', 'const ROUTE_TRIP_ID_PATTERN = /[1-9]\\d{0,9}$/;']], { by: ['B0-1'] }],
-  ['B0-05 桁数を11桁まで許す', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,10}$/;']], { by: ['B0-1'] }],
-  ['B0-06 桁数を切らない（`\\d*`）', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d*$/;']], { by: ['B0-1'] }],
+  ['B0-02 許す形を `^[0-9]` にゆるめる（0・先頭 0）', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,15}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[0-9]\\d{0,15}$/;']], { by: ['B0-1'] }],
+  ['B0-03 許す形の終わり（$）を外す（`1a`・`1.5`・`1e3`）', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,15}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,15}/;']], { by: ['B0-1'] }],
+  ['B0-04 許す形の初め（^）を外す（` 1`・`-1`・`+1`）', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,15}$/;', 'const ROUTE_TRIP_ID_PATTERN = /[1-9]\\d{0,15}$/;']], { by: ['B0-1'] }],
+  ['B0-05 桁数を12桁までにする（Web の 13 桁の旅行の id を断る）', CORE, [['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,15}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,11}$/;']], { by: ['B0-1'] }],
+  ['B0-06 安全な整数の確かめを外す（16 桁の安全でない値が丸めた id になる）', CORE, [["  return Number.isSafeInteger(id) ? { kind: 'id', id } : ROUTE_TRIP_INVALID;", "  return { kind: 'id', id };"]], { by: ['B0-1'] }],
   ['B0-07 数字を ASCII に限らず（\\p{Nd}）、安全な整数の確かめも外す（全角・アラビア数字が NaN の id になる）', CORE, [
-    ['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,9}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[1-9\\p{Nd}][\\p{Nd}]{0,9}$/u;'],
+    ['const ROUTE_TRIP_ID_PATTERN = /^[1-9]\\d{0,15}$/;', 'const ROUTE_TRIP_ID_PATTERN = /^[1-9\\p{Nd}][\\p{Nd}]{0,15}$/u;'],
     ["  return Number.isSafeInteger(id) ? { kind: 'id', id } : ROUTE_TRIP_INVALID;", "  return { kind: 'id', id };"],
   ], { by: ['B0-1'] }],
   ['B0-08 null も「引数が無い」とする', CORE, [['  if (raw === undefined) return ROUTE_TRIP_NONE;', '  if (raw === undefined || raw === null) return ROUTE_TRIP_NONE;']], { by: ['B0-1', 'B0-2'] }],

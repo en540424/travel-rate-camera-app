@@ -2141,12 +2141,12 @@
 ### 167. 形の違う tripId・外からの経路で「見つかりません」・戻るが積み重なる件（H-X25 5-B・2026-12-07・**未実施・実機のみ**）
 - 背景：旅行の指定は、経路の引数 `tripId`（旅行の id）だけで行う。**形が違う・無い・実在しない `tripId` は、使用中の旅行へ落とさず「見つかりません」**にする。外から `<scheme>://…` を開いた時も同じ（`+native-intent` は `/x/…` の外の道だけを書き換え、`proplus/…`・`trip-record-add` の直の道は変えない）。`<scheme>`：正式版 `travelratecameraapp`・DEV版 `travelratecameraappdev`（iPhone では Safari のアドレス欄に打つ）。Pro+ の画面は Pro+ が使える Build（DEV版・`testflight-proplus-qa`）だけ。フラグが偽の Build では Pro+ の道はホームへ戻る（今までどおり）
 - 準備：旅行の id は作った順の 1・2・3…（新しい DB の端末）。分からなければ、旅行の記録の画面から開いた時の動きと見比べる。存在しない id は `99999`
-- [ ] 確認①（Pro+ の画面・形が違う）：`<scheme>://proplus/notes?tripId=abc`・`tripId=0`・`tripId=01`・`tripId=1.5`・`tripId=-1`・`tripId=`（空）・`tripId=99999999999`（11桁）・`tripId=1&tripId=2`（2つ）→ どれも「旅行が見つかりません。」。**使用中の旅行のメモは出ない**。同じ形を `proplus/schedule`・`proplus/lists`・`proplus/reminders`・`proplus/attachments`・`proplus/map` と、追加の画面（`proplus/notes-edit`・`event-edit`・`place-edit`・`lists-edit`・`reminders-edit`・`attachments-add` に `tripId` だけ付けて開く）でも
+- [ ] 確認①（Pro+ の画面・形が違う）：`<scheme>://proplus/notes?tripId=abc`・`tripId=0`・`tripId=01`・`tripId=1.5`・`tripId=-1`・`tripId=`（空）・`tripId=99999999999999999`（17桁）・`tripId=1&tripId=2`（2つ）→ どれも「旅行が見つかりません。」。**使用中の旅行のメモは出ない**。同じ形を `proplus/schedule`・`proplus/lists`・`proplus/reminders`・`proplus/attachments`・`proplus/map` と、追加の画面（`proplus/notes-edit`・`event-edit`・`place-edit`・`lists-edit`・`reminders-edit`・`attachments-add` に `tripId` だけ付けて開く）でも
 - [ ] 確認②（実在しない id）：`tripId=99999` → 同じ「旅行が見つかりません。」（空のフォームにならない・保存の入口が出ない）
 - [ ] 確認③（`tripId` が無い）：`<scheme>://proplus/notes`（`tripId` なし）→ 今までどおり**使用中の旅行**のメモ（「…を開いています。」の案内は出ない）
 - [ ] 確認④（記録を追加）：`<scheme>://trip-record-add?tripId=abc`・（`tripId` なし）・`tripId=99999` → 「旅行が見つかりません」と「戻る」。**`tripId` が無くても使用中の旅行へ追加する画面にならない**。Free で終了した旅行の id、Pro で終了していない旅行の id → 「終了した旅行へ記録を追加できるのは Pro の機能です。この旅行には、ここから追加できません。」と「戻る」（入力の欄は出ない）
 - [ ] 確認⑤（戻るが積み重なる件）：「旅行の記録」→ 旅行の予定 → 地図で見る → 予定 → 地図… と往復した後、戻るを押して**何回で「旅行の記録」へ戻るか**を数えて記録する（#146「直していない点①」と同じ件：行き来のたびに画面を積むので、戻る回数が増える。**積み方・戻り方を変えるかは Human が決める**。この単位は変えていない）。往復しない時は、各画面から戻ると「旅行の記録」へ戻る
-- 実機：必須（Safari から scheme を開く動き）。**自動テストが見張っている範囲**（Node）：`tripId` の読み方（`^[1-9]\d{0,9}$` の形だけが id・配列・空・小数・符号・全角数字・11桁は不正）と、不正は使用中の旅行へ落ちない事・「記録を追加」の門（引数が無い・形が違う・行が無い・読めない・Free・終了していない旅行）
+- 実機：必須（Safari から scheme を開く動き）。**自動テストが見張っている範囲**（Node）：`tripId` の読み方（`^[1-9]\d{0,15}$` の形で安全な整数だけが id・配列・空・小数・符号・全角数字・17桁以上・安全な整数を超える値は不正。11桁などは形が正しく、実在しない id として確認②と同じ文になる）と、不正は使用中の旅行へ落ちない事・「記録を追加」の門（引数が無い・形が違う・行が無い・読めない・Free・終了していない旅行）
 
 ### 168. 5-B の新しい文：13言語で文字が切れない（H-X25 5-B・2026-12-07・**未実施・実機のみ**）
 - 背景：5-B で足した文（`nav.tripRecordAdd`・`tripRecordAdd.*` 14 キー・`proplus.openedTrip.*` 3 キー・`proplus.lists.copy.introTo`・`endedTrip`・`confirm.bodyTo`・`bodyAlreadyTo`・`proplus.reminders.edit.tripEnded`）を13言語で足した。母語の確認は Human（H-X08）
