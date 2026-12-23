@@ -78,7 +78,7 @@ function screen(o = {}) {
       '@/lib/proplus/itinerary-read-core': real.Read,
       '@/lib/proplus/itinerary-screen-core': real.Screen,
       '@/lib/proplus/proplus-store-core': real.Store,
-    }),
+    }, { Date: class extends Date { static now() { return state.nowMs; } } }),
   });
   const m = mountScreen(EXPANDED, state);
   const v = {
@@ -134,6 +134,7 @@ test('追加：1 回の flow.run・開いた時の旅行へ。時刻帯を確か
   await s.read();
   s.review().onAdd();
   assert.equal(s.runs.length, 0);
+  s.state.nowMs += 1000;
   s.review().itinerary.change((x, c) => real.Screen.pressItineraryZoneOk(x, c));
   // 使用中の旅行が替わっても、開いた時の旅行へ
   s.state.activeTrip = { id: 2, name: '次', started_at: '2027-01-01T00:00:00', ended_at: null };
@@ -523,6 +524,10 @@ test('続きを読み取っている間は追加しない（答えと回数を�
   await s.read();
   zoneOk(s);
   const ItineraryReview = reviewPart();
+  // 1 回目は「続きが残っている」で止まる。知らせを済ませてから、読み取り中の門を見る
+  s.review().onAdd();
+  assert.equal(s.runs.length, 0);
+  s.state.nowMs += 1000;
   s.review().itinerary.change((x) => real.Screen.loadItineraryContinuation(x));
   const running = s.review().itinerary.read();
   await tick();
@@ -672,4 +677,81 @@ test('貼り付けた時刻は押した時に決める（状態の更新の中�
   const src = readFileSync(new URL('../../app/proplus/import.tsx', import.meta.url), 'utf8');
   assert.ok(src.includes("itinerary.input({ kind: 'paste', text, at: Date.now() })"));
   assert.equal(/setDraft\([^\n]*Date\.now\(\)/.test(src), false);
+});
+
+test('照会の途中で画面を離れたら送らない', async () => {
+  let finish;
+  const s = await ready({ consented: false, quota: () => new Promise((r) => { finish = r; }) });
+  await s.read();
+  const running = s.panel().agree();
+  await tick();
+  s.m.unmount();
+  finish({ ok: true, quota: { textRemaining: 5 }, services: { itinerary: true }, region: { itinerary: 'available' } });
+  await running;
+  assert.deepEqual([s.counts.quota, s.sent.length], [1, 0]);
+});
+
+test('照会に失敗したら、残りが分からないまま送らない。自動では照会し直さない', async () => {
+  const s = await ready({ quota: () => ({ ok: false, code: 'offline' }) });
+  await s.settle();
+  assert.equal(s.counts.quota, 1, '圏外で繰り返さない');
+  await s.read();
+  await s.settle();
+  assert.deepEqual([s.counts.quota, s.sent.length], [2, 0], '押した時だけもう一度');
+  assert.equal(s.panel().quotaFailure.notice, 'offline');
+});
+
+test('追加の二度押し：止めた直後は受けず、理由は出たまま。間を置いた次の押しで保存する', async () => {
+  const s = await ready();
+  await s.read();
+  zoneOk(s);
+  s.review().itinerary.change((x, c) => real.Screen.toggleItineraryRow(x, s.review().view.groups[0].rows[0].key, c));
+  s.review().itinerary.change((x) => real.Screen.typeItineraryEdit(x, { title: '直した' }));
+  s.review().onAdd();
+  const hold = s.review().itinerary.screen.hold;
+  assert.equal(hold.applied, true);
+  for (const wait of [0, 699]) {
+    s.state.nowMs = 1_000_000 + wait;
+    s.review().onAdd();
+    assert.equal(s.runs.length, 0, String(wait));
+    assert.deepEqual(s.review().itinerary.screen.hold, hold);
+  }
+  s.state.nowMs = 1_000_700;
+  s.review().onAdd();
+  assert.equal(s.runs.length, 1);
+});
+
+test('中継が旅程を扱わないと分かった後：持っている文のリンクを貼っても無反応にしない', async () => {
+  const two = '店A\nhttps://maps.app.goo.gl/AbC123\nhttps://maps.app.goo.gl/XyZ789';
+  const s = await ready({ quota: () => ({ ok: true, quota: { textRemaining: 5 }, services: {} }) }, two);
+  assert.equal(s.panel().entranceNotice.notice, 'unavailable');
+  s.paste('https://maps.app.goo.gl/AbC123');
+  await s.settle();
+  assert.equal(s.panel().screen.held, null);
+  assert.ok(s.input().props.value.includes('AbC123') || findAll(s.tree(), 'FormInput').length > 1, '「貼り付けて追加」が受ける');
+});
+
+test('確認の画面の部品：「合っています」は閲覧のみで押せない', async () => {
+  const s = await ready();
+  await s.read();
+  const ItineraryReview = reviewPart();
+  const confirm = () => findAll(ItineraryReview(s.review()), 'SecondaryButton').find((b) => b.props.title === t('proplus.itinerary.tz.confirm'));
+  assert.equal(confirm().props.disabled, false);
+  s.state.access = 'read_only';
+  assert.equal(confirm().props.disabled, true);
+});
+
+test('読み取りの欄の部品：「確認しています」と、旅行の行を読めない時の理由ともう一度', async () => {
+  const { ItineraryReadPanel } = part('itinerary-read-panel.tsx');
+  const s = await ready();
+  const draw = (over) => ItineraryReadPanel({ itinerary: { ...s.panel(), ...over }, tripId: 1 });
+  const texts = (tree) => findAll(tree, 'ThemedText').map(textOf);
+  const checking = t('proplus.itinerary.checking');
+  assert.equal(texts(draw({})).includes(checking), false);
+  assert.ok(texts(draw({ checking: true })).includes(checking));
+  assert.ok(texts(draw({ tripState: 'loading' })).includes(checking));
+  const failed = draw({ tripState: 'failed' });
+  assert.ok(findAll(failed, 'Notice').map(textOf).includes(t('proplus.itinerary.tripFailed')));
+  assert.ok(findAll(failed, 'SecondaryButton').some((b) => b.props.title === t('aiTranslate.recovery.retry')));
+  assert.equal(findAll(draw({}), 'Notice').map(textOf).includes(t('proplus.itinerary.tripFailed')), false);
 });
