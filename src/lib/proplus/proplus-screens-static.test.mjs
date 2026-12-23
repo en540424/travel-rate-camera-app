@@ -758,9 +758,10 @@ test('hook：記録のメモの読み取りは最新の券だけを使う（古�
   assert.ok(native.includes('const ticket = g.begin();'));
   assert.ok(native.includes('return () => g.cancel();'), '語が変わった・離れた時に飛んでいる読み取りを無効にする');
   assert.ok(native.includes('searchHistoryMemo(db, term, HISTORY_MEMO_LIMIT_DEFAULT, language)'));
-  assert.match(native, /\.catch\(\(\) => \{ if \(g\.isLatest\(ticket\)\) setDone\(\{ term, ok: false \}\); \}\)/);
+  assert.match(native, /\.catch\(\(\) => \{ if \(g\.isLatest\(ticket\)\) setDone\(\{ attempt, term, ok: false \}\); \}\)/);
   assert.equal(/\bINSERT\b|\bUPDATE\s|\bDELETE\s|\.runAsync|execAsync|getAllAsync|getFirstAsync|useTrips|use-trips/.test(native), false, 'hook は SQL を書かず、書かない');
-  assert.ok(native.includes('resolveHistorySearch({ enabled, term, done })'));
+  // PP-09：相談の画面は同じ文の聞き直しでも読み直す。`attempt`（省くと 0）が違う古い結果は使わない
+  assert.ok(native.includes('resolveHistorySearch({ enabled, term, done: done?.attempt === attempt ? done : null })'));
   assert.ok(native.includes("shouldSearchHistory({ enabled, term })"), '読むかの判断は core');
   const web = codeOf('src/hooks/use-history-memo-search.web.ts');
   assert.equal(/expo-sqlite/.test(web), false, 'Web は expo-sqlite を使わない');
@@ -768,7 +769,7 @@ test('hook：記録のメモの読み取りは最新の券だけを使う（古�
   assert.ok(web.includes('selectHistoryMemoHits(loadMemoRows(), searchNeedle(term), HISTORY_MEMO_LIMIT_DEFAULT, false, language)'), 'Web も同じ正規化の関数で選ぶ');
   assert.equal(/setItem|removeItem|localStorage\.clear/.test(web), false, 'Web も読むだけ');
   // 検索欄に打つたびの再描画で、記録のメモの状態の「値の同一性」が変わらない（変わると `useSearchView` が毎回全件を走査し直す）
-  for (const src of [native, web]) assert.ok(src.includes('return useMemo(() => resolveHistorySearch({ enabled, term, done }), [enabled, term, done]);'), 'resolveHistorySearch の結果を memo する');
+  for (const src of [native, web]) assert.ok(src.includes('return useMemo(() => resolveHistorySearch({ enabled, term, done: done?.attempt === attempt ? done : null }), [enabled, term, done, attempt]);'), 'resolveHistorySearch の結果を memo する');
   const deb = codeOf('src/hooks/use-debounced-value.ts');
   assert.ok(deb.includes('return () => clearTimeout(id);'));
 });
@@ -844,7 +845,7 @@ test('F1：記録のメモの hook の `db` は、useSQLiteContext() の宣言�
     ['db を再宣言する', 'const g = gate.current;', 'const g = gate.current;\n    const db = useSQLiteContext();'],
     ['useSQLiteContext を別の名前でもう1つ呼ぶ', 'const gate = useRef(createLatestGate());', 'const gate = useRef(createLatestGate());\n  const other = useSQLiteContext();'],
     ['分割代入で取り出す', 'const g = gate.current;', 'const g = gate.current;\n    const { runSync } = db;'],
-    ['依存配列から db を消す', '[db, term, active, language]', '[term, active, language]'],
+    ['依存配列から db を消す', '[db, term, active, language, attempt]', '[term, active, language]'],
   ];
   for (const [name, from, to] of MUT) {
     assert.ok(real.includes(from), `${name}: 入れ替え元がある`);
@@ -905,9 +906,9 @@ test('F4：画面と記録のメモの hook の import は許可リストだけ�
 });
 
 test('F5：hook の effect の依存配列に語（term）がある（無いと、語を変えても読み直さない）・native と Web の両方', () => {
-  assert.deepEqual(effectDependencyNames(readSource(HOOK_NATIVE), HOOK_NATIVE), ['db', 'term', 'active', 'language']);
-  assert.deepEqual(effectDependencyNames(readSource(HOOK_WEB), HOOK_WEB), ['term', 'active', 'language']);
-  for (const [p, from, to] of [[HOOK_NATIVE, '[db, term, active, language]', '[db, active]'], [HOOK_WEB, '[term, active, language]', '[active]']]) {
+  assert.deepEqual(effectDependencyNames(readSource(HOOK_NATIVE), HOOK_NATIVE), ['db', 'term', 'active', 'language', 'attempt']); // attempt＝PP-09 の聞き直し
+  assert.deepEqual(effectDependencyNames(readSource(HOOK_WEB), HOOK_WEB), ['term', 'active', 'language', 'attempt']);
+  for (const [p, from, to] of [[HOOK_NATIVE, '[db, term, active, language, attempt]', '[db, active]'], [HOOK_WEB, '[term, active, language, attempt]', '[active]']]) {
     const src = readSource(p);
     assert.ok(src.includes(from));
     assert.equal(effectDependencyNames(src.replace(from, to), p).includes('term'), false, '語を外した書き換えは、依存に term が無いと検出できる');

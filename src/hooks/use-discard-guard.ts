@@ -1,5 +1,5 @@
 /**
- * 入力がある画面から戻る時の確認（H-X50・2026-12-22 Human 決定。今は「貼り付けて追加」だけが使う）。
+ * 入力がある画面から戻る時の確認（H-X50・2026-12-22 Human 決定）。ボタンの文は、合わない画面だけ `keep`・`leave` で替える。
  * `usePreventRemove` は、標準の戻るボタン・スワイプ・Android の戻る・`router.back`／`replace` で画面が外れる前に、ここへ戻す。
  * 「破棄」は受け取った action を流す。止めるかの判断は呼ぶ側の純粋関数。
  * - `source: undefined` を先に置く：画面の `dispatch` は、`source` の無い action にこの画面の key を足す。直接開いた時の `router.replace` は外側の Stack が対象で、
@@ -13,13 +13,13 @@ import { Alert } from 'react-native';
 
 import { useT, type MessageKey } from '@/i18n';
 
-export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey }): void {
+export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; keep?: MessageKey; leave?: MessageKey }): void {
   const t = useT();
   const navigation = useNavigation();
   usePreventRemove(active, ({ data }) => {
     Alert.alert(t(keys.title), t(keys.body), [
-      { text: t('itemEdit.alert.discard.keep'), style: 'cancel' },
-      { text: t('itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => { if (navigation.isFocused()) navigation.dispatch({ source: undefined, ...data.action }); } },
+      { text: t(keys.keep ?? 'itemEdit.alert.discard.keep'), style: 'cancel' },
+      { text: t(keys.leave ?? 'itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => { if (navigation.isFocused()) navigation.dispatch({ source: undefined, ...data.action }); } },
     ]);
   });
 }

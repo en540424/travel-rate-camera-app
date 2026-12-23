@@ -25,6 +25,7 @@ const tick = async () => { for (let i = 0; i < 8; i += 1) await new Promise((r) 
 const HOOK = readSource(new URL('../../hooks/use-assistant.ts', import.meta.url));
 const SEARCH_HOOK = readSource(new URL('../../hooks/use-ask-search-count.ts', import.meta.url));
 const STORAGE = readSource(new URL('./ask-count-storage.ts', import.meta.url));
+const GATE = readSource(new URL('../../config/assist-gate.ts', import.meta.url));
 const PROBE = `import { useProbe } from 'probe';
 export default function Screen() { return useProbe(); }
 `;
@@ -122,6 +123,7 @@ function world(o = {}) {
     hook = loadExports(HOOK, {
       ...map,
       '@/config/feature-flags': flags,
+      '@/config/assist-gate': loadExports(GATE, { './feature-flags': flags, '@/lib/proplus/ask-route-core': real.Route }),
       '@/hooks/use-now': { useNow: () => NOW },
       '@/lib/ai/ai-assistant-consent': {
         hasAiAssistantConsent: async () => { counts.consentRead += 1; return env.consented; },
@@ -456,6 +458,7 @@ for (const [name, change] of [
   ['旅行の完全削除', (w) => { w.deleted.ids = new Set([1]); }],
   ['権利が無くなった', (w) => { w.args.access = 'read_only'; }],
   ['削除の途中', (w) => { w.args.deleteIncomplete = true; }],
+  ['「やめる」', (w) => { w.view().release(); }],
 ]) {
   test(`送っている間の${name}：遅れた答えは捨てる（回数は使ったと言う）`, async () => {
     const w = world({ consented: true });
@@ -471,6 +474,44 @@ for (const [name, change] of [
     assert.deepEqual([w.view().stage.at, w.view().notice, w.view().drafts.length], ['start', { kind: 'discarded', quota: 'charged' }, 0]);
   });
 }
+
+test('「やめる」の後：前の要求が終わるまで次を送れず、終われば新しいキーで送れる。失敗は「減っていない」と言わない', async () => {
+  const w = world({ consented: true });
+  let release;
+  w.env.ask = () => new Promise((resolve) => { release = () => resolve({ ok: false, code: 'out_of_scope', counted: false }); });
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => { void a.send(); });
+  await w.do((a) => a.release());
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.send());
+  assert.deepEqual([w.sent.length, w.view().stage.at, w.view().waitingPrevious, w.view().needsLeaveConfirm], [1, 'confirm', true, false]);
+  release();
+  await w.settle();
+  assert.deepEqual([w.view().stage.at, w.view().waitingPrevious, w.view().notice], ['confirm', false, { kind: 'discarded', quota: 'unsaid' }]);
+  w.env.ask = null;
+  await w.do((a) => a.send());
+  assert.deepEqual([w.sent.length, w.view().stage.at], [2, 'answer']);
+  assert.notEqual(w.sent[0].key, w.sent[1].key);
+});
+
+test('「やめる」は送っている間だけ。確認・答えの段では何も変えない', async () => {
+  const w = await answered();
+  const before = w.view().stage;
+  await w.do((a) => a.release());
+  assert.equal(w.view().stage, before);
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.release());
+  assert.equal(w.view().stage.at, 'confirm');
+});
+
+test('中継が同意の版で断った：アプリの更新を言い、同意し直す道も「もう一度」も出さない', async () => {
+  const w = world({ consented: true });
+  w.env.ask = reply('consent_required');
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.send());
+  assert.deepEqual([w.view().stage.at, w.view().stage.judgement, w.view().consentOpen], ['failed', { notice: 'consent', retry: false, quota: 'unsaid' }, false]);
+  assert.equal(real.Read.ASSIST_NOTICE_KEYS.consent, 'proplus.assist.error.update');
+});
 
 test('切り替えて戻っても、前の答えは出さない。失敗は「減っていない」と言わない', async () => {
   const w = world({ consented: true });
@@ -863,4 +904,20 @@ test('静的：hook は保存の操作を作るだけ（store も端末のファ
   const paths = importsOf(new URL('../../hooks/use-assistant.ts', import.meta.url)).filter((m) => !m[1]).map((m) => m[2]);
   assert.equal(paths.some((p) => /proplus-store'|stores\/proplus|use-apply-flow|use-proplus|expo-file-system|proplus-storage|\/db\//.test(p)), false, paths.join());
   assert.equal(/\.apply\(|flow\.run|useProPlusStore|console\./.test(stripComments(HOOK)), false);
+});
+
+test('中3：保存の結果が不明の間に送っても、案は捨てない（保存はできない）。閲覧のみの人には送らない', async () => {
+  const w = world({ consented: true });
+  w.args.editable = false;
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.send());
+  assert.equal(w.view().stage.at, 'answer');
+  assert.ok(w.view().drafts.length > 0);
+  assert.equal(w.view().canSave, false);
+  const ro = world({ consented: true });
+  ro.args.access = 'read_only';
+  ro.args.editable = false;
+  await ro.do((a) => a.start('packing_missing'));
+  assert.equal(ro.view().offered, false);
+  assert.equal(ro.view().stage.at, 'start');
 });

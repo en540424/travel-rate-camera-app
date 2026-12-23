@@ -29,7 +29,7 @@ const tripRow = (id, over = {}) => ({
   auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null, ...over,
 });
 
-async function mount({ params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false } = {}) {
+async function mount({ gate = null, params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false } = {}) {
   const world = { params, access, activeTripId, data, fail, deleted: new Set() };
   const log = { pushes: [], press: new Map(), reads: [], switches: [], notices: [] };
   const trips = new Map([[7, tripRow(7, over)], [9, tripRow(9, { archived_at: '2026-01-01' })]]);
@@ -74,6 +74,8 @@ async function mount({ params = {}, access = 'full', activeTripId = 7, data = EM
     ...REAL,
     'expo-router': { router: { push: (x) => log.pushes.push(x) }, useLocalSearchParams: () => world.params },
     'react-native': rn,
+    // 本物の判定と同じ形（門は開いている・権利と読み込みで決まる）
+    '@/config/assist-gate': gate ?? { canConsult: (a, s, d) => a === 'full' && s.status === 'ok' && !d },
     '@/components/proplus/no-trip-guide': { NoTripGuide: () => h('guide', null, '(案内)') },
     '@/components/proplus/proplus-ui': {
       pp: {},
@@ -88,7 +90,7 @@ async function mount({ params = {}, access = 'full', activeTripId = 7, data = EM
     '@/components/ui/SecondaryButton': { SecondaryButton: ({ title, onPress }) => { press(title, onPress); return h('button', null, title); } },
     '@/components/ui/SectionCard': { SectionCard: host('card') },
     '@/components/ui/SettingRow': { SettingRow: ({ label, value, onPress }) => { press(label, onPress); return h('row', null, `${label}=${value ?? ''}`); } },
-    '@/hooks/use-proplus': { useProPlusData: () => ({ data: world.data }) },
+    '@/hooks/use-proplus': { useProPlusData: () => ({ data: world.data, loadStatus, deleteIncomplete: false }) },
     '@/hooks/use-rate-labels': { useRateLabels: () => labels },
     '@/hooks/use-trip-hub': { useTripHub: (id) => shared.useTripHubFrom(readers, id) },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
@@ -206,7 +208,7 @@ test('読めない：「読めませんでした」とやり直し（押すと�
   const s = await mount({ fail: true });
   assert.match(s.text(), /読めませんでした/);
   s.world.fail = false;
-  await s.tap('やり直し');
+  await s.tap('もう一度');
   assert.deepEqual(s.log.reads, [7, 7]);
   assert.match(s.text(), /旅行7/);
 });
@@ -401,3 +403,17 @@ test('切り替えのシート（本物）：合計を読み終えるまで、�
   assert.ok(app.text().includes(t('home.hero.remaining', { amount: '¥5,000' })), app.text());
 });
 const DB = {};
+
+test('PP-09「AI に相談」の行：相談を開ける時だけ出し、この旅行の id を渡す', async () => {
+  const s = await mount();
+  await s.tap(t('proplus.assist.title'));
+  assert.deepEqual(s.log.pushes, [{ pathname: '/proplus/assist', params: { tripId: '7' } }]);
+  const readOnly = await mount({ access: 'read_only' });
+  assert.equal(readOnly.log.press.has(t('proplus.assist.title')), false);
+  // 公開と同じ旗（全部 false）の本物の門：権利があっても行を出さない
+  const ask = await import('./ask-route-core.ts');
+  const closed = load('config/assist-gate.ts', { './feature-flags': { SHOW_AI_ASSISTANT: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false }, '@/lib/proplus/ask-route-core': ask });
+  assert.equal(closed.canConsult('full', { status: 'ok' }, false), false);
+  const shut = await mount({ gate: closed });
+  assert.equal(shut.log.press.has(t('proplus.assist.title')), false);
+});

@@ -202,7 +202,8 @@ export function readAssistResult(result: AssistAskResult, input: AssistReadInput
 
 export const ASSIST_NOTICE_KEYS: Record<AssistNotice, MessageKey> = {
   region: 'proplus.ask.blocked.region',
-  consent: 'proplus.ask.blocked.consent',
+  // 端末はいつも今のアプリの同意の版を送る。中継が断るのは版が古い時だけなので、同意し直しても通らない
+  consent: 'proplus.assist.error.update',
   offline: 'proplus.itinerary.error.offline',
   busy: 'proplus.assist.error.busy',
   rate_limited: 'proplus.itinerary.error.rateLimited',

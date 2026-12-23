@@ -831,3 +831,9 @@ test('終了した旅行の一覧の変換：idle は読み込み中・失敗は
   assert.deepEqual(H.hubEndedTripsOf({ status: 'failed', trips }), { status: 'failed' });
   assert.deepEqual(H.hubEndedTripsOf({ status: 'ready', trips }), { status: 'ready', ids: new Set([1]) });
 });
+
+test('いまの予定：UTC では前の日に終わる、まだ続いている予定も出す（UTC より遅れた時刻帯）', () => {
+  const pago = { tz: 'Pacific/Pago_Pago' };
+  const s = state({ events: [ev('on', '2026-12-19T22:00', '2026-12-19T23:00', pago), ev('over', '2026-12-19T20:00', '2026-12-19T21:00', pago)] });
+  assert.deepEqual(sections(s, { now: new Date('2026-12-20T09:30:00.000Z') }).todayNow, ['on']);
+});

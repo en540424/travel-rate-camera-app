@@ -157,6 +157,11 @@ export function resetAssist(s: AssistFlow): AssistFlow {
   return busy(s) ? s : enter(s, { at: 'start' });
 }
 
+/** 待つのをやめる。旅行の切り替えと同じ：送った要求は取り消せないので控え（`read`）を残し、後から届いた答えは捨てる */
+export function releaseSend(s: AssistFlow): AssistFlow {
+  return busy(s) ? { ...enter(s, { at: 'start' }, { kind: 'discarded', quota: 'unsaid' }), epoch: s.epoch + 1 } : s;
+}
+
 /** 自由な文を 1 回送った（端末の振り分けの結果。AI へは送らない） */
 export function submitQuestion(s: AssistFlow, route: ConsultRoute, question: string): { state: AssistFlow; count: AskCount | null } {
   if (!usable(s)) return { state: s, count: null };

@@ -49,6 +49,7 @@ export default function ProPlusLayout() {
         <Stack.Screen name="attachments" options={{ title: t('proplus.attachments.title') }} />
         <Stack.Screen name="attachments-add" options={{ title: t('proplus.attachments.add.title') }} />
         <Stack.Screen name="attachments-detail" options={{ title: t('proplus.attachments.detail.title') }} />
+        <Stack.Screen name="assist" options={{ title: t('proplus.assist.title') }} />
         <Stack.Screen name="search" options={{ title: t('proplus.search.title') }} />
         <Stack.Screen name="ai-translate" options={{ title: t('proplus.compare.aiTranslate') }} />
         <Stack.Screen name="plans" options={{ title: t('nav.proplus.plans') }} />

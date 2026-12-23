@@ -9,6 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { canConsult } from '@/config/assist-gate';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_AI_ASSISTANT } from '@/config/feature-flags';
 import type { ApplyFlow } from '@/hooks/use-apply-flow';
 import { useNow } from '@/hooks/use-now';
@@ -19,14 +20,14 @@ import type { AssistAskResult } from '@/lib/ai/ai-gateway-types';
 import type { AiQuota } from '@/lib/ai/ai-translation-core';
 import type { AskCount } from '@/lib/proplus/ask-count-events-core';
 import { recordAskCount } from '@/lib/proplus/ask-count-storage';
-import { askEntrances, matchPlaces, routeConsult, settleRoute, type AskHub } from '@/lib/proplus/ask-route-core';
+import { matchPlaces, routeConsult, settleRoute, type AskHub } from '@/lib/proplus/ask-route-core';
 import { assistDraftProblems, draftsFromPlaceMatches } from '@/lib/proplus/assist-answer-core';
 import { buildAssistApplyOp, buildAssistUndoOp, savedAssistKeys, type AssistSaveLedger, type AssistUndone } from '@/lib/proplus/assist-apply-core';
 import { buildAssistContext, type AssistContextInput } from '@/lib/proplus/assist-context-core';
 import type { AssistApplied, AssistDraft, AssistUse } from '@/lib/proplus/assist-contract-core';
 import {
   addApplied, addRebased, ASSIST_FLOW_START, ASSIST_QUOTA_UNKNOWN, assistDrafts, assistGateOf, assistOfferBlock, backToConfirm, beginSend, chosenDrafts,
-  closeConsent, closeSaveConfirm, contextFailed, isSavableDraft, needsLeaveConfirm, openConsent, openSaveConfirm, receiveAnswer, resetAssist,
+  closeConsent, closeSaveConfirm, contextFailed, isSavableDraft, needsLeaveConfirm, openConsent, openSaveConfirm, receiveAnswer, releaseSend, resetAssist,
   retryNeedsConfirm, sendablePlan, showConfirm, showMatches, stillSaved, stopSend, submitQuestion, syncAssist, toggleDraft, undoableApplied,
   type AssistFlow, type AssistGateInput, type AssistPlan, type AssistQuota,
 } from '@/lib/proplus/assist-flow-core';
@@ -39,8 +40,6 @@ import type { HistorySearchState } from '@/lib/proplus/search-screen-core';
 import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
 
 const FLAGS = { showFlag: SHOW_AI_ASSISTANT, devPreview: DEV_PRO_PLUS_PREVIEW, qa: PRO_PLUS_QA };
-/** 開発と検証用の Build は公開フラグが偽でも入口を出し得る。中継の `services.assistant` はどの Build でも見る */
-const GATE_OPEN = SHOW_AI_ASSISTANT || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
 
 export type AssistantArgs = {
   access: ProPlusAccess;
@@ -72,7 +71,7 @@ export function useAssistant(args: AssistantArgs) {
   const lang = useAppLanguage();
   const now = useNow();
   const deleted = useDeletedTripsStore((s) => s.ids);
-  const open = GATE_OPEN && askEntrances(access, args.loadStatus, args.deleteIncomplete).consult && !(tripId !== null && deleted.has(tripId));
+  const open = canConsult(access, args.loadStatus, args.deleteIncomplete) && !(tripId !== null && deleted.has(tripId));
   const online = args.online ?? true;
   const writable = open && editable;
 
@@ -270,7 +269,8 @@ export function useAssistant(args: AssistantArgs) {
       if (!aliveRef.current) return;
       const current = latest.current;
       update((s) => receiveAnswer(syncAssist(s, { tripId: current.args.tripId, open: current.open }), sent, result, {
-        state: current.args.data, editable: current.open && current.args.editable, t,
+        // 案を作れるか（権利がある）と、保存できるか（`editable`）は分ける。保存の結果が不明の間に送っても、答えの案は捨てない
+        state: current.args.data, editable: current.open, t,
       }));
       if (result !== null) updateQuota((q) => merged(q, result.quota));
       // 届いたか分からない・結果を失った・数えていないと確かめられない・成功の形が合わない時は、残りを取り直す（§5-8）
@@ -422,6 +422,8 @@ export function useAssistant(args: AssistantArgs) {
     confirmSave,
     undo,
     reset: () => { if (ready()) update(resetAssist); },
+    /** 送っている間の「やめる」 */
+    release: () => update(releaseSend),
   };
 }
 

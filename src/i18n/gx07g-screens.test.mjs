@@ -441,7 +441,7 @@ test('GX-07 G4：AI 翻訳の処理部の文の ja は置き換え前と同じ�
 
 test('GX-07 G4：AI 翻訳の画面の配線（部品は useT・会話の文は処理部が出す・表示の文は処理部へ t を渡して作る）', () => {
   const screen = src('../app/proplus/ai-translate.tsx');
-  ok(screen.includes("import { useT } from '@/i18n';"));
+  ok(/import \{[^}]*\buseT\b[^}]*\} from '@\/i18n';/.test(screen));
   ok(screen.includes('const t = useT();'));
   // 会話の状態の文：phase → キーの表は処理部（ai-conversation-screen-core）が持つ
   const view = src('../lib/ai/ai-conversation-screen-core.ts');

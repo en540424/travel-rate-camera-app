@@ -452,3 +452,19 @@ test('本物の SettingRow：busy は回る印・押せない・読み上げの�
   ok(!idle.text().includes('(spinner)'));
   deepEqual([pressable.disabled, pressable.accessibilityState], [false, undefined]);
 });
+
+test('本物の SettingRow：expanded を渡す行だけ、開いているかを読み上げへ渡す', async () => {
+  let pressable;
+  const { SettingRow } = load('components/ui/SettingRow.tsx', {
+    'react-native': {
+      ActivityIndicator: () => h('spinner', null, '(spinner)'), View: host('view'), StyleSheet: { create: (o) => o },
+      Pressable: (props) => ((pressable = props), h('btn', null, props.children)),
+    },
+    '@/components/themed-text': { ThemedText: host('text') },
+    '@/theme/tokens': { color: {}, radius: {} },
+  });
+  for (const expanded of [true, false]) {
+    await render(h(SettingRow, { label: 'x', onPress: () => {}, expanded }));
+    deepEqual(pressable.accessibilityState, { expanded });
+  }
+});

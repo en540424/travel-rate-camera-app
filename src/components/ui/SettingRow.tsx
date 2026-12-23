@@ -19,15 +19,17 @@ export interface SettingRowProps {
   busy?: boolean;
   /** 長い値の時、題を切らずに値の側を折り返す（どちらも切らない） */
   shrinkValue?: boolean;
+  /** 押すと下に開く行：開いているかを読み上げへ渡す */
+  expanded?: boolean;
 }
 
 /** 設定・データ管理の1行（左ラベル / 右に値・バッジ・シェブロン）。SettingSection 内で使用。 */
-export function SettingRow({ label, value, badge, icon, onPress, danger, busy = false, shrinkValue = false }: SettingRowProps) {
+export function SettingRow({ label, value, badge, icon, onPress, danger, busy = false, shrinkValue = false, expanded }: SettingRowProps) {
   return (
     <Pressable
       onPress={onPress}
       disabled={onPress == null || busy}
-      accessibilityState={busy ? { busy: true, disabled: true } : undefined}
+      accessibilityState={busy ? { busy: true, disabled: true } : expanded === undefined ? undefined : { expanded }}
       style={({ pressed }) => [styles.row, pressed && onPress != null && styles.pressed]}>
       {icon != null && <View style={styles.icon}>{icon}</View>}
       <ThemedText style={[styles.label, shrinkValue && styles.labelWhole, danger && styles.labelDanger]} numberOfLines={shrinkValue ? undefined : 1}>
