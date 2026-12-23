@@ -267,6 +267,18 @@ test('取り消しが書けた後は印が下り、置き場の「同意なし�
   ok(checked.ok && checked.settings !== null);
 });
 
+test('取り消しが書けた後の readPeriodicUpdate は、置き場の値を返す（取り消しの後に定期更新だけを書いた時、その値が読める。同意は「なし」のまま）', async () => {
+  const k = scriptedIo({ [SET]: settingsJson({ periodicUpdate: true }) });
+  const st = storageOf(k.io);
+  deepEqual(await done(st.writeConsent(null)), { v: true });
+  for (const v of [true, false]) {
+    deepEqual(await done(st.writePeriodicUpdate(v)), { v: true });
+    equal(await st.readPeriodicUpdate(), v, '書けた取り消しの後は、置き場の値を隠さない（null にするのは、書けたと確かめるまでの間だけ）');
+    equal(await st.readConsentStatus(), 'none', '定期更新だけを書いても、同意は戻らない');
+    equal((await st.readSettings()).consent, null);
+  }
+});
+
 test('書き直しの間も印を保つ：古い同意が届いて書き直しの書き込みが終わるまで、読みは同意なし（書き直しが遅い時）', async () => {
   const k = scriptedIo({ [SET]: JSON.stringify({ consent: null }) }, ['late', 'ok', 'late']);
   const st = storageOf(k.io);

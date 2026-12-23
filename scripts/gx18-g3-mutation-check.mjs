@@ -55,7 +55,7 @@ const MUTANTS = [
   { id: 'G3-13 formatRateNumber のレートの桁（100以上は2桁・未満は4桁）を逆にする', file: MONEY, find: 'const d = rate >= 100 ? 2 : 4;', replace: 'const d = rate >= 100 ? 4 : 2;' },
   { id: 'G3-14 formatMoney の小数の桁（通貨の桁）を落とす', file: MONEY, find: '    minimumFractionDigits: c.decimals,\n    maximumFractionDigits: c.decimals,\n  });\n  return `${value', replace: '    minimumFractionDigits: 0,\n    maximumFractionDigits: 0,\n  });\n  return `${value' },
   // 数の部分以外・一部の関数に当て忘れる
-  { id: 'G3-15 formatRate の通常の分岐に表示の区切りを当てない', file: FORMAT, find: "minimumFractionDigits: 2, maximumFractionDigits: 2 }), displaySeparators)}`;", replace: "minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;" },
+  { id: 'G3-15 formatRate の通常の分岐に表示の区切りを当てない', file: FORMAT, find: "applySeparators(ratePerUnit.toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), displaySeparators)}`;", replace: "ratePerUnit.toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;" },
   { id: 'G3-16 formatShortRate（円の旅行）に表示の区切りを当てない', file: FORMAT, find: "if (home === 'JPY') return `¥${source === 'auto' ? formatRateNumber(rate, displaySeparators) : applySeparators(String(rate), displaySeparators)}`;", replace: "if (home === 'JPY') return `¥${source === 'auto' ? formatRateNumber(rate, displaySeparators) : rate}`;" },
   { id: 'G3-17 縦軸（円）に表示の区切りを渡さない', file: FORMAT, find: "formatAxisLabels(axisMax, units, (numberText) => applySeparators(numberText, displaySeparators))", replace: 'formatAxisLabels(axisMax, units)' },
   { id: 'G3-18 describeRate が区切りを formatRateNumber へ渡さない', file: MONEY, find: 'const shown = formatRateNumber(value, separators);', replace: 'const shown = formatRateNumber(value);' },
