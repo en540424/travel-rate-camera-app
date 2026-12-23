@@ -17,7 +17,7 @@ export interface SettingRowProps {
   danger?: boolean;
   /** 押した後の待ち：回る印を出し、押せなくして、読み上げの状態も busy にする */
   busy?: boolean;
-  /** 長い値の時、題を切らずに値の側を縮める（値は 2 行まで） */
+  /** 長い値の時、題を切らずに値の側を折り返す（どちらも切らない） */
   shrinkValue?: boolean;
 }
 
@@ -41,7 +41,7 @@ export function SettingRow({ label, value, badge, icon, onPress, danger, busy = 
           </View>
         )}
         {value != null && value !== '' && (
-          <ThemedText style={[styles.value, shrinkValue && styles.valueShrink]} numberOfLines={shrinkValue ? 2 : 1}>
+          <ThemedText style={[styles.value, shrinkValue && styles.valueShrink]} numberOfLines={shrinkValue ? undefined : 1}>
             {value}
           </ThemedText>
         )}

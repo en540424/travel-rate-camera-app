@@ -154,6 +154,8 @@ export type HubSections = {
   todayAllDay: readonly string[];
   /** 前の日から続いている予定の id。`todayEvents` と混ぜない */
   continuing: readonly string[];
+  /** `continuing` のうち、入力された終わりの時刻がもう過ぎた物を除いた物（「今日」の欄の行） */
+  continuingNow: readonly string[];
   nextEvent: { id: string; startsAt: string } | null;
   /** 「次」として `nextEvent` より先に出す終日の予定（§2-1）。無ければ null。続いている泊まりは入らない */
   nextAllDay: { id: string } | null;
@@ -329,9 +331,9 @@ function reminderGate(i: HubPlusInput, tripId: number, ended: boolean): Reminder
   return { state: 'open', endedTripIds: ids };
 }
 
-/** ある日のリマインダーの日と時刻を決める時刻帯：予定に付いた物は、リマインダーの画面と同じ（予定の時刻帯）。ほかは `tz` */
+/** ある日のリマインダーの日と時刻を決める時刻帯：リマインダーの画面と同じ（予定に付いた物は予定の、日時で決めた物はその時刻帯）。読めなければ `tz` */
 export function dayReminderZone(state: Pick<ProPlusStateV2, 'events' | 'listItems'>, r: Pick<Reminder, 'target' | 'trigger'>, tz: string): string {
-  return r.target.type === 'event' ? reminderFireView(state, r)?.zone ?? tz : tz;
+  return reminderFireView(state, r)?.zone ?? tz;
 }
 
 // ─── 全プランの部分 ──────────────────────────────────────────────────────────────
@@ -473,12 +475,14 @@ function nextReminderPart(i: HubPlusInput, tripId: number, ended: boolean): HubN
   }
 }
 
+type StartOf = (e: TripEvent) => number | undefined;
+
 /** 開始の時刻だけを見る（終わりは計算しない。終わりが壊れた予定も出る） */
-function nextEventOf(events: readonly TripEvent[], now: Date): HubSections['nextEvent'] {
+function nextEventOf(events: readonly TripEvent[], now: Date, startOf: StartOf): HubSections['nextEvent'] {
   let best: { id: string; ms: number } | null = null;
   for (const e of events) {
     if (e.allDay) continue;
-    const ms = localToDate(e.startsLocal, e.tz, false)?.getTime();
+    const ms = startOf(e);
     if (ms === undefined || ms <= now.getTime()) continue;
     if (best === null || ms < best.ms || (ms === best.ms && e.id.localeCompare(best.id) < 0)) best = { id: e.id, ms };
   }
@@ -498,13 +502,14 @@ function nextAllDayOf(events: readonly TripEvent[], timedId: string | null, toda
 }
 
 /** 「今日」の欄の時刻つきの予定：いま行われている物と、これから始まる今日の物。どちらも実際の時刻（絶対時刻）で決める */
-function todayTimedOf(events: readonly TripEvent[], starting: readonly TripEvent[], continuing: readonly TripEvent[], now: Date) {
-  const startMs = (e: TripEvent) => localToDate(e.startsLocal, e.tz, false)?.getTime();
+function todayTimedOf(events: readonly TripEvent[], starting: readonly TripEvent[], continuing: readonly TripEvent[], now: Date, startOf: StartOf) {
+  const endedBy = (e: TripEvent) => !e.allDay && hasUsableEnd(e) && (eventRange(e)?.end.getTime() ?? Infinity) <= now.getTime();
   const byStart = (list: readonly TripEvent[]) => list
-    .flatMap((e) => { const ms = e.allDay ? undefined : startMs(e); return ms === undefined ? [] : [{ e, ms }]; })
+    .flatMap((e) => { const ms = e.allDay ? undefined : startOf(e); return ms === undefined ? [] : [{ e, ms }]; })
     .sort((a, b) => a.ms - b.ms || a.e.id.localeCompare(b.e.id));
   const shown = new Set(continuing.map((e) => e.id));
   return {
+    continuingNow: continuing.filter((e) => !endedBy(e)).map((e) => e.id),
     todayNow: byStart(events)
       .filter(({ e, ms }) => !shown.has(e.id) && ms <= now.getTime() && hasUsableEnd(e) && (eventRange(e)?.end.getTime() ?? 0) > now.getTime())
       .map(({ e }) => e.id),
@@ -524,9 +529,10 @@ function hubSections(i: HubPlusInput, tripId: number, ended: boolean): HubSectio
   const attachments: Record<AttachmentKind, number> = { image: 0, pdf: 0, file: 0, url: 0 };
   for (const a of i.state.attachments) if (a.tripId === tripId && isLive(a)) attachments[a.kind] += 1;
 
-  const nextEvent = ended ? null : nextEventOf(events, i.now);
+  const startOf = once((e: TripEvent) => localToDate(e.startsLocal, e.tz, false)?.getTime());
+  const nextEvent = ended ? null : nextEventOf(events, i.now, startOf);
   return {
-    ...(ended ? { todayNow: [], todayUpcoming: [] } : todayTimedOf(events, day.starting, day.continuing, i.now)),
+    ...(ended ? { continuingNow: [], todayNow: [], todayUpcoming: [] } : todayTimedOf(events, day.starting, day.continuing, i.now, startOf)),
     todayEvents: day.starting.map((e) => e.id),
     todayAllDay: day.starting.filter((e) => e.allDay).map((e) => e.id),
     continuing: day.continuing.map((e) => e.id),

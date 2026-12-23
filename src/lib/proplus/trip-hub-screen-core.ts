@@ -235,18 +235,20 @@ function todayOf(i: HubScreenInput, base: TripBase, plus: ReadyPlus): HubSection
   });
   const pick = (ids: readonly string[]) => ids.flatMap((id) => byId.get(id) ?? []);
   const startRow = (e: TripEvent) => row(e, i.eventTime(e));
+  // いまの予定の終わりの日が今日より前（日付変更線をこえる便）でも、日付ではなく時刻と地名で出す
+  const endDay = (e: TripEvent) => { const end = (e.endsLocal ?? date).slice(0, 10); return end < date ? end : date; };
   return {
     kind: 'today',
     heading: t('proplus.hub.today', { date: formatDayLabel(date, t) }),
     rows: [
-      ...pick(s.continuing).map((e) => row(e, i.untilText(e, date))),
+      ...pick(s.continuingNow).map((e) => row(e, i.untilText(e, date))),
       ...pick(s.todayAllDay).map(startRow),
-      ...pick(s.todayNow).map((e) => row(e, i.untilText(e, date))),
+      ...pick(s.todayNow).map((e) => row(e, i.untilText(e, endDay(e)))),
       ...pick(s.todayUpcoming.slice(0, HUB_TODAY_NEXT_MAX)).map(startRow),
     ],
     count: {
-      // 今日始まる予定と続いている予定（同じ予定は 1 回）
-      label: t('proplus.hub.todayCount', { count: new Set([...s.todayEvents, ...s.continuing]).size }),
+      // 今日始まる予定・続いている予定・いまの予定（同じ予定は 1 回）
+      label: t('proplus.hub.todayCount', { count: new Set([...s.todayEvents, ...s.continuing, ...s.todayNow]).size }),
       href: { pathname: '/proplus/schedule', params: { date, tripId: String(tripId) } },
     },
   };

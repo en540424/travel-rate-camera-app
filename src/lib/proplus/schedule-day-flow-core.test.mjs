@@ -120,18 +120,20 @@ test('時刻帯が読めない予定は落とさず最後に置く', () => {
   assert.deepEqual(shape(flow({ events })), ['a', 'bad']);
 });
 
-test('リマインダー：その日の分だけを digest の時刻帯の時刻で。予定の前の指定も。無効・完了・消した物は出さない', () => {
+test('リマインダー：その日の分だけを、それぞれの時刻帯の日と時刻で。予定の前の指定も。無効・完了・消した物は出さない', () => {
   const events = [ev('a', '12:00')];
   const reminders = [
     reminder('rel', { kind: 'relative', offsetMinutes: 30 }, { target: { type: 'event', eventId: 'a' }, title: '出発' }),
     at('08:00', { id: 'off', enabled: false }), at('08:00', { id: 'done', doneAt: STAMP }), at('08:00', { id: 'del', deletedAt: STAMP }),
     at('08:00', { id: 'other', date: '2026-12-09' }),
-    // ニューヨークの 12/7 20:00 ＝ 東京の 12/8 10:00
-    reminder('ny', { kind: 'absolute', atLocal: '2026-12-07T20:00', tz: 'America/New_York' }),
+    // ニューヨークの 12/8 08:00 ＝ 東京の 12/8 22:00。並びは実際の時刻の順。12/7 20:00（東京の 12/8 10:00）は 12/7 の日
+    reminder('ny', { kind: 'absolute', atLocal: '2026-12-08T08:00', tz: 'America/New_York' }),
+    reminder('ny7', { kind: 'absolute', atLocal: '2026-12-07T20:00', tz: 'America/New_York' }),
   ];
   const f = flow({ events, reminders });
-  assert.deepEqual(shape(f), ['R 10:00 ny', 'R 11:30 rel', 'a']);
-  assert.equal(f.timeline[1].title, '出発');
+  assert.deepEqual(shape(f), ['R 11:30 rel', 'a', 'R 08:00 ny']);
+  assert.equal(f.timeline[0].title, '出発');
+  assert.deepEqual(shape(flow({ events, reminders, date: '2026-12-07' })), ['R 20:00 ny7']);
 });
 
 test('リマインダーの状態：閲覧のみ・終了・0 件・一覧の読み込み中は何も出さない。読めない（保存が不明・一覧の失敗）は failed', () => {
@@ -191,16 +193,18 @@ test('旅行の行を 2 欄だけにしても、要約は全部の欄を持つ�
   assert.deepEqual(dayFlowTrip(null, false), { status: 'idle' });
 });
 
-test('リマインダーの日：予定に付いた物は予定の時刻帯（リマインダーの画面と同じ日・時刻）。付いていない物は流れの時刻帯', async () => {
+test('リマインダーの日：予定に付いた物は予定の、付いていない物は自分の時刻帯（どちらもリマインダーの画面と同じ日・時刻）', async () => {
   const { reminderFireView } = await import('./reminders-screen-core.ts');
   const events = [ev('hnl', '18:00', { tz: 'Pacific/Honolulu' })];
   const attached = reminder('d', { kind: 'relative', offsetMinutes: 30 }, { target: { type: 'event', eventId: 'hnl' } });
   // 東京の 12/9 12:30（ホノルルの 12/8 17:30）
   const free = at('12:30', { id: 'f', date: '2026-12-09' });
+  // 出発前に入れた、行き先の時刻のリマインダー（東京の 12/9 12:30）
+  const away = at('17:30', { id: 'w', tz: 'Pacific/Honolulu' });
   const view = reminderFireView({ events, listItems: [] }, attached);
   assert.deepEqual([view.date, view.time], [DATE, '17:30']);
-  const reminders = [attached, free];
+  const reminders = [attached, free, away];
   const items = (date) => flow({ events, reminders, date }).timeline.filter((x) => x.kind === 'reminder').map((x) => [x.id, x.local, x.tz]);
-  assert.deepEqual(items(DATE), [['d', `${DATE}T17:30`, 'Pacific/Honolulu']]);
+  assert.deepEqual(items(DATE), [['d', `${DATE}T17:30`, 'Pacific/Honolulu'], ['w', `${DATE}T17:30`, 'Pacific/Honolulu']]);
   assert.deepEqual(items('2026-12-09'), [['f', '2026-12-09T12:30', 'Asia/Tokyo']]);
 });

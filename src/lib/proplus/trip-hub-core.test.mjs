@@ -320,7 +320,7 @@ test('Plus：契約切れ・保存の結果が分からない・空のデータ'
 
 test('0 件：全部の欄が 0・null・空', () => {
   assert.deepEqual(sections(state()), {
-    todayEvents: [], todayAllDay: [], continuing: [], nextEvent: null, nextAllDay: null, todayNow: [], todayUpcoming: [], overlaps: [], events: 0, reminders: 0, nextReminder: { state: 'none' },
+    todayEvents: [], todayAllDay: [], continuing: [], continuingNow: [], nextEvent: null, nextAllDay: null, todayNow: [], todayUpcoming: [], overlaps: [], events: 0, reminders: 0, nextReminder: { state: 'none' },
     packing: {
       checked: 0, total: 0,
       byPhase: { before_departure: { checked: 0, total: 0 }, before_return: { checked: 0, total: 0 }, none: { checked: 0, total: 0 } },
@@ -647,8 +647,8 @@ test('ある日の要約：読めない日付は空・不正な時刻帯は UTC'
   for (const date of ['x', '', '2026-11-31', '2026-12-32']) assert.deepEqual(digestResult(s, { date }), { kind: 'invalid_date' });
   const d = digest(s, { tz: 'No/Where' });
   assert.equal(d.tz, 'UTC');
-  assert.deepEqual(d.reminders, { state: 'none' }, 'パリの 00:30 は UTC では前の日');
-  assert.equal(digest(s, { tz: 'No/Where', date: '2026-12-19' }).reminders.value.length, 1);
+  assert.equal(d.reminders.value.length, 1, 'リマインダーの日は、要約の時刻帯ではなく自分の時刻帯（パリ）で決める');
+  assert.deepEqual(digest(s, { tz: 'No/Where', date: '2026-12-19' }).reminders, { state: 'none' });
 });
 
 // ─── リマインダー ───

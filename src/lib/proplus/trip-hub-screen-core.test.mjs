@@ -366,6 +366,42 @@ test('今日の欄は実際の時刻で決める：時刻帯をまたぐ日も�
   assert.deepEqual(ids(today(akl, `${TODAY}T18:00:00+09:00`)), ['late']);
   // 終わりを入れていない予定は「いま」に残さない
   assert.deepEqual(ids(today([ev('open', '08:00')], `${TODAY}T09:00:00+09:00`)), []);
+  // ちょうど今始まる予定・ちょうど今終わる予定
+  assert.match(today([ev('just', '09:00', { endsLocal: `${TODAY}T10:00` })], `${TODAY}T09:00:00+09:00`).rows[0].title, /10:00まで/);
+  assert.deepEqual(ids(today([ev('just', '09:00')], `${TODAY}T09:00:00+09:00`)), []);
+  assert.deepEqual(ids(today([ev('done', '08:00', { endsLocal: `${TODAY}T09:00` })], `${TODAY}T09:00:00+09:00`)), []);
+});
+
+test('日付変更線をこえる夜の便：機内で日付が変わっても、終わりの時刻と地名で出し、件数に入れる', () => {
+  // 東京 12/7 22:00 → ホノルル 12/7 10:00（東京の 12/8 05:00）
+  const events = [ev('flight', '2026-12-07T22:00', { endsLocal: '2026-12-07T10:00', endsTz: 'Pacific/Honolulu', kind: 'transport' }), ev('lunch', '2026-12-07T13:00', HNL)];
+  const s = today(events, `${TODAY}T01:00:00+09:00`);
+  assert.deepEqual(ids(s), ['flight']);
+  assert.match(s.rows[0].title, /10:00.*Honolulu.*まで/);
+  assert.equal(s.count.label, '今日の予定 1件');
+  // 明日までの便は、終わりの月日
+  assert.match(today([ev('x', '08:00', { endsLocal: '2026-12-09T02:00' })], `${TODAY}T09:00:00+09:00`).rows[0].title, /12\/0?9まで/);
+});
+
+test('続いている予定：入力された終わりの時刻が過ぎたら行に残さない（件数は予定の画面の今日と同じ）。終日と、終わりが先の物は残す', () => {
+  const events = [
+    ev('late', '2026-12-07T23:00', { endsLocal: `${TODAY}T02:00` }), ev('bus', '2026-12-07T23:30', { endsLocal: `${TODAY}T11:00` }),
+    allDay('stay', '2026-12-07', { endsLocal: TODAY, kind: 'lodging', tz: 'Pacific/Auckland' }),
+  ];
+  assert.deepEqual(ids(today(events, `${TODAY}T01:00:00+09:00`)).sort(), ['bus', 'late', 'stay']);
+  const s = today(events, `${TODAY}T09:00:00+09:00`);
+  assert.deepEqual(ids(s).sort(), ['bus', 'stay']);
+  assert.equal(s.count.label, '今日の予定 3件');
+  // オークランドの 12/8 は、東京の 20:00 に終わる。終日は日で決めるので残す
+  assert.deepEqual(ids(today(events, `${TODAY}T21:00:00+09:00`)), ['stay']);
+});
+
+test('主役の「〜まで」と時刻帯の注記：終わりのある時刻つきの予定だけ', () => {
+  const hero = (e) => head(screen({ data: data({ events: [e] }) })).hero;
+  assert.match(hero(ev('a', '13:00', { endsLocal: `${TODAY}T15:00` })).sub, /15:00まで/);
+  assert.ok(!hero(ev('a', '13:00')).sub.includes('まで'));
+  const day = hero(allDay('d', '2026-12-09', { endsLocal: '2026-12-10', tz: 'Asia/Bangkok' }));
+  assert.ok(!day.sub.includes('まで') && !day.sub.includes('Bangkok'), day.sub);
 });
 
 test('今日の欄：これから始まる予定が今日でなくても、いま行われている予定があれば旅行前でも出す。件数は今日と続きの合計', () => {

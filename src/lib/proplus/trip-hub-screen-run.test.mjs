@@ -161,6 +161,7 @@ test('出発前の持ち物・旅行が無い時の「日常」の行を押す�
   const none = await mount({ activeTripId: null, data: { ...EMPTY_PROPLUS_STATE_V2, listItems: [listItem('d', 'shopping', { tripId: null })] } });
   await none.tap(t('proplus.lists.shopping.title'));
   assert.deepEqual(none.log.pushes, [{ pathname: '/proplus/lists', params: { kind: 'shopping', scope: 'daily' } }]);
+  assert.ok(none.text().includes(t('proplus.hub.shoppingDaily', { count: 1 })));
 });
 
 test('tripId の 3 通り：無い＝使用中・正しい＝その旅行（切り替えを置かない）・形が違う＝見つからない（使用中の旅行を読まない）', async () => {

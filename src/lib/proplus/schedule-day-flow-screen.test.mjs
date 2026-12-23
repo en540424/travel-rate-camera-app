@@ -223,4 +223,7 @@ test('予定に付いたリマインダーは、予定の時刻帯の時刻と�
   const { tree } = await mounted(scene({ events: [ev('hnl', '18:00', { tz: 'Pacific/Honolulu' })], reminders: [reminder] }));
   const line = cardLines(tree).find((x) => x.includes('通知r'));
   assert.match(line, /^行：17:30　通知r｜リマインダー・.*Honolulu/);
+  // 付いていない物も、自分の時刻帯の注記（流れの時刻帯と違う時）
+  const free = await mounted(scene({ events: [ev('a', '12:00')], reminders: [at('w', '17:30', { tz: 'Pacific/Honolulu' })] }));
+  assert.match(cardLines(free.tree).find((x) => x.includes('通知w')), /^行：17:30　通知w｜リマインダー・.*Honolulu/);
 });
