@@ -269,7 +269,8 @@ export function useAssistant(args: AssistantArgs) {
       if (!aliveRef.current) return;
       const current = latest.current;
       update((s) => receiveAnswer(syncAssist(s, { tripId: current.args.tripId, open: current.open }), sent, result, {
-        state: current.args.data, editable: current.open && current.args.editable, t,
+        // 案を作れるか（権利がある）と、保存できるか（`editable`）は分ける。保存の結果が不明の間に送っても、答えの案は捨てない
+        state: current.args.data, editable: current.open, t,
       }));
       if (result !== null) updateQuota((q) => merged(q, result.quota));
       // 届いたか分からない・結果を失った・数えていないと確かめられない・成功の形が合わない時は、残りを取り直す（§5-8）

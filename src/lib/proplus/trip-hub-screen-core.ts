@@ -16,7 +16,7 @@ import type { ProPlusStateV2 } from './proplus-v2-core';
 import { formatDayLabel, scheduleHref, type ScheduleHref } from './schedule-nav-core';
 import { eventKindLabel, eventZoneNote, hasUsableEnd, type TripEvent } from './trip-events-core';
 import {
-  hubDestinations, type HubDestination, type HubPart, type HubRecords, type TripHubBase, type TripHubPlus,
+  hubDestinations, type HubDestination, type HubPart, type HubRate, type HubRecords, type TripHubBase, type TripHubPlus,
 } from './trip-hub-core';
 
 /** 「今日」の欄に出す、これから始まる予定の件数 */
@@ -290,17 +290,22 @@ function moneyOf(i: HubScreenInput, base: TripBase): HubSection {
     const key: MessageKey = base.rate.reason === 'domestic' ? 'rateSetup.hero.domestic' : base.rate.reason === 'unset' ? 'converter.rateUnset' : 'fx.provenance.autoMissing';
     rate.push(t(key));
   } else {
-    const v = base.rate.value;
-    const format = v.mode === 'manual' ? formatManualRate : formatTripRate;
-    rate.push(format(v.storedRate, v.local as CurrencyCode, v.home, i.rateLabels));
-    rate.push(v.mode === 'manual' || v.date === null
-      ? t('record.rateSource.manual')
-      : t('fx.provenance.auto', { provider: t(providerKeyOf(v.provider) as MessageKey), date: v.date }));
-    // 換算に使えない値は、その理由を添える。終了した旅行は古さの印を付けない（`staleness` が null。値の核の決め）
-    if (!v.usable && v.staleness !== null) rate.push(t(v.staleness === 'needs_confirmation' ? 'fx.state.needsConfirmation' : 'fx.state.unavailable'));
-    else if (v.staleness === 'stale' || v.staleness === 'needs_confirmation') rate.push(t('fx.state.stale'));
+    rate.push(...hubRateLines(base.rate.value, t, i.rateLabels));
   }
   return { kind: 'money', heading: t('proplus.hub.money'), budget, records, rate };
+}
+
+/** 旅行のレートの行（値・出どころ・古さ）。「AI に相談」の端末の答えも同じ物を出す */
+export function hubRateLines(v: HubRate, t: TypedTranslator, rateLabels: RateLabels): string[] {
+  const format = v.mode === 'manual' ? formatManualRate : formatTripRate;
+  const lines = [format(v.storedRate, v.local as CurrencyCode, v.home, rateLabels)];
+  lines.push(v.mode === 'manual' || v.date === null
+    ? t('record.rateSource.manual')
+    : t('fx.provenance.auto', { provider: t(providerKeyOf(v.provider) as MessageKey), date: v.date }));
+  // 換算に使えない値は、その理由を添える。終了した旅行は古さの印を付けない（`staleness` が null。値の核の決め）
+  if (!v.usable && v.staleness !== null) lines.push(t(v.staleness === 'needs_confirmation' ? 'fx.state.needsConfirmation' : 'fx.state.unavailable'));
+  else if (v.staleness === 'stale' || v.staleness === 'needs_confirmation') lines.push(t('fx.state.stale'));
+  return lines;
 }
 
 const ROW_ORDER = ['schedule', 'reminders', 'lists', 'shopping', 'notes', 'attachments', 'map', 'records'] as const;

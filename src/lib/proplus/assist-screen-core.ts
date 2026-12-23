@@ -4,12 +4,11 @@
  * 読み込み中・読めない値を 0 件・「無い」にしない。問い・答え・送る内容は受け取って返すだけで、残さない。
  */
 import { categoryLabelKey } from '@/config/categories';
-import type { CurrencyCode } from '@/constants/currencies';
 import type { AppLanguage, MessageKey, TypedTranslator } from '@/i18n';
 
-import { formatHomeAmount, formatManualRate, formatTripRate, type RateLabels } from '../../utils/format';
+import { formatHomeAmount, type RateLabels } from '../../utils/format';
 import { formatTripPeriod } from '../../utils/trip-period-core';
-import { AI_BLOCK_KEYS, askFactKey, ASK_PROMPT_KEY, ASK_TOO_LONG_KEY, HANDOFF_KEYS, type AiBlock, type AskFact, type LocalAnswer } from './ask-route-core';
+import { AI_BLOCK_KEYS, askFactKey, ASK_PROMPT_KEY, ASK_TOO_LONG_KEY, HANDOFF_KEYS, matchRule, type AiBlock, type AskFact, type LocalAnswer } from './ask-route-core';
 import type { AssistDropped, AssistPreview, AssistPreviewField } from './assist-context-core';
 import type { AssistDraft, AssistRef, AssistRequestBody, AssistSection, AssistUse, EventTimes as DraftTimes } from './assist-contract-core';
 import type { AssistFlowNotice, AssistQuota, AssistStage } from './assist-flow-core';
@@ -23,7 +22,9 @@ import {
   buildSearchView, factText, groupHeadingCountKey, SEARCH_GROUP_HEADINGS, scopeText, type SearchTarget, type TripNamesInput,
 } from './search-screen-core';
 import { EVENT_KIND_KEYS, type EventKind, type EventTimes, type TripEvent } from './trip-events-core';
-import type { TripHubBase, TripHubPlus } from './trip-hub-core';
+import type { HubCategories } from '../../hooks/use-trip-hub-shared';
+import { nextLocalDate, type HubRate, type TripHubBase, type TripHubPlus } from './trip-hub-core';
+import { hubRateLines } from './trip-hub-screen-core';
 
 // ─── 画面の門 ────────────────────────────────────────────────────────────────
 
@@ -99,6 +100,9 @@ export type AssistViewContext = {
   /** ハブの今の旅行の名前と「今日」 */
   tripName: string | null;
   today: string | null;
+  /** ハブの今のレートと分類別の合計（答えを作った後に届く分もある） */
+  hubRate: HubRate | null;
+  categories: HubCategories;
 };
 
 const join = (parts: (string | null)[], t: TypedTranslator): string =>
@@ -114,13 +118,15 @@ const eventWhen = (c: AssistViewContext, e: TripEvent): string => factText(
 ) ?? '';
 
 const eventRow = (c: AssistViewContext, e: TripEvent, key: string, extra: string | null = null): AssistLine => ({
-  kind: 'row', key, title: e.title, sub: join([eventWhen(c, e), extra], c.t), href: scheduleHref(e, e.tripId, c.activeTripId),
+  kind: 'row', key, title: e.title, sub: join([extra, eventWhen(c, e)], c.t), href: scheduleHref(e, e.tripId, c.activeTripId),
 });
 
-const itemRow = (c: AssistViewContext, id: string, key: string): AssistLine[] => {
+const itemRow = (c: AssistViewContext, id: string, key: string, extra: string | null = null): AssistLine[] => {
   const x = liveItem(c.data, id);
   if (!x) return [];
-  return [{ kind: 'row', key, title: x.title, sub: c.t(x.checked ? 'proplus.lists.row.checked' : 'proplus.lists.row.unchecked'), href: { pathname: '/proplus/lists-edit', params: { id } } }];
+  // 所属は前に置く（行は 2 行で切れる）
+  const sub = join([extra, c.t(x.checked ? 'proplus.lists.row.checked' : 'proplus.lists.row.unchecked')], c.t);
+  return [{ kind: 'row', key, title: x.title, sub, href: { pathname: '/proplus/lists-edit', params: { id } } }];
 };
 
 const tripNameOf = (c: AssistViewContext, tripId: number | null): string | null => {
@@ -129,23 +135,34 @@ const tripNameOf = (c: AssistViewContext, tripId: number | null): string | null 
   return c.names.status === 'ready' ? c.names.trips.find((x) => x.id === tripId)?.name ?? null : null;
 };
 
+/** 別の旅行の物が混じる答えで、行に付ける所属。名前を読めなくても、黙って今の旅行の物に見せない */
+const tripLabel = (c: AssistViewContext, tripId: number | null): string => {
+  if (tripId === null) return c.t('proplus.lists.scope.daily');
+  return tripNameOf(c, tripId) ?? c.t(tripId === c.tripId ? 'proplus.assist.local.scope.trip' : 'proplus.assist.local.otherTrip');
+};
+
+const OVERLAP_PAIRS_MAX = 20;
+
 // ─── 端末の答え ──────────────────────────────────────────────────────────────
 
 const dayLabel = (c: AssistViewContext, date: string): string => (date === c.today ? c.t('date.today') : formatDayLabel(date, c.t));
 
 function overlapLines(c: AssistViewContext, pairs: readonly { ids: [string, string] }[], keyBase: string): AssistLine[] {
-  return pairs.flatMap((p, n) => {
+  const live = pairs.flatMap((p) => {
     const [a, b] = p.ids.map((id) => liveEvent(c.data, id));
-    if (!a || !b) return [];
-    return [
-      { kind: 'text' as const, key: `${keyBase}:${n}`, text: c.t('proplus.assist.local.overlap', { a: a.title, b: b.title }) },
-      eventRow(c, a, `${keyBase}:${n}:a`), eventRow(c, b, `${keyBase}:${n}:b`),
-    ];
+    return a && b ? [{ a, b }] : [];
   });
+  const out: AssistLine[] = live.slice(0, OVERLAP_PAIRS_MAX).flatMap(({ a, b }, n): AssistLine[] => [
+    { kind: 'text', key: `${keyBase}:${n}`, text: c.t('proplus.assist.local.overlap', { a: a.title, b: b.title }) },
+    eventRow(c, a, `${keyBase}:${n}:a`), eventRow(c, b, `${keyBase}:${n}:b`),
+  ]);
+  const rest = live.length - OVERLAP_PAIRS_MAX;
+  if (rest > 0) out.push({ kind: 'text', key: `${keyBase}:more`, text: c.t('proplus.assist.local.moreOverlaps', { count: rest }), muted: true });
+  return out;
 }
 
 /** 1 つの事実を行に。消えた項目は出さない */
-export function factLines(c: AssistViewContext, fact: AskFact, rule: LocalAnswer['rule'], key: string): AssistLine[] {
+export function factLines(c: AssistViewContext, fact: AskFact, rule: LocalAnswer['rule'], key: string, mixed = false): AssistLine[] {
   const { t } = c;
   const state = askFactKey(fact);
   if (state !== null) {
@@ -154,9 +171,9 @@ export function factLines(c: AssistViewContext, fact: AskFact, rule: LocalAnswer
   switch (fact.kind) {
     case 'event': {
       const e = liveEvent(c.data, fact.id);
-      return e ? [eventRow(c, e, key, fact.tripId === c.tripId ? null : tripNameOf(c, fact.tripId))] : [];
+      return e ? [eventRow(c, e, key, mixed ? tripLabel(c, fact.tripId) : null)] : [];
     }
-    case 'item': return itemRow(c, fact.id, key);
+    case 'item': return itemRow(c, fact.id, key, mixed ? tripLabel(c, fact.tripId) : null);
     case 'reminder': {
       const r = c.data.reminders.find((x) => x.id === fact.id);
       const fire = r ? reminderFireView(c.data, r) : null;
@@ -174,17 +191,9 @@ export function factLines(c: AssistViewContext, fact: AskFact, rule: LocalAnswer
         : fact.of === 'shopping_daily' ? t('proplus.hub.shoppingDaily', { count: fact.value })
           : t('proplus.assist.local.packingLeft', { count: fact.value }),
     }];
-    case 'rate': {
-      const format = fact.mode === 'manual' ? formatManualRate : formatTripRate;
-      const date = fact.date ?? fact.fetchedAt?.slice(0, 10) ?? null;
-      const lines: AssistLine[] = [{ kind: 'text', key, text: format(fact.storedRate, fact.local as CurrencyCode, fact.home, c.rateLabels) }];
-      // 取得日の分からない自動のレートを「手動」と言わない
-      if (fact.mode === 'manual') lines.push({ kind: 'text', key: `${key}:d`, muted: true, text: t('record.rateSource.manual') });
-      else if (date !== null) lines.push({ kind: 'text', key: `${key}:d`, muted: true, text: t('proplus.assist.local.rateAuto', { date }) });
-      // 換算に使えない値を、使えるように見せない
-      if (!fact.usable) lines.push({ kind: 'text', key: `${key}:u`, text: t('fx.state.unavailable') });
-      return lines;
-    }
+    case 'rate':
+      // 文と古さの決めは旅のしおりと同じ
+      return c.hubRate === null ? [{ kind: 'text', key, text: t('proplus.ask.unreadable') }] : hubRateLines(c.hubRate, t, c.rateLabels).map((text, n) => ({ kind: 'text', key: `${key}:${n}`, text, muted: n > 0 }));
     case 'day': {
       const { digest, gaps } = fact;
       const ids = [...digest.continuing, ...digest.events];
@@ -215,7 +224,11 @@ export function factLines(c: AssistViewContext, fact: AskFact, rule: LocalAnswer
         { kind: 'text', key, text: join([t('converter.status.purchased'), money(fact.purchased)], t) },
         { kind: 'text', key: `${key}:c`, text: join([t('converter.status.candidate'), money(fact.candidate)], t) },
       ];
-      const part = fact.byCategory;
+      let part = fact.byCategory;
+      // 待ち切れずに答えた後で届いた分を使う
+      if (part.state === 'loading' && c.categories.state === 'ready' && c.categories.value.tripId === fact.tripId) {
+        part = { state: 'ready', rows: c.categories.value.rows };
+      } else if (part.state === 'loading' && c.categories.state === 'failed') part = { state: 'failed' };
       if (part.state === 'ready') {
         for (const row of part.rows) out.push({ kind: 'text', key: `${key}:${row.id}`, text: join([t(categoryLabelKey(row.id)), money(row.total)], t), muted: true });
       } else if (part.state === 'loading' || part.state === 'failed') {
@@ -229,38 +242,77 @@ export function factLines(c: AssistViewContext, fact: AskFact, rule: LocalAnswer
 
 export type AssistLocalView = { heading: string; tripName: string | null; scope: string | null; lines: AssistLine[] };
 
+/** 聞かれた日。予定が無くて日の事実が 1 つも無い時も、範囲に出せるようにする */
+function askedDates(c: AssistViewContext, question: string, answer: LocalAnswer): { dates: string[]; empty: boolean } {
+  const days = answer.facts.flatMap((f) => (f.kind === 'day' ? [f.digest.date] : []));
+  if (days.length > 0) return { dates: days, empty: false };
+  const none = { dates: [], empty: false };
+  if (c.today === null || answer.facts.length === 0 || answer.facts.some((f) => f.kind !== 'not_registered')) return none;
+  const match = matchRule(question, c.language);
+  if (match === null) return none;
+  const byDay = match.rule === 'day_events' || match.rule === 'gaps' || (match.rule === 'overlaps' && (match.today || match.tomorrow));
+  if (!byDay) return none;
+  const next = match.tomorrow ? nextLocalDate(c.today) : null;
+  return { dates: [...(match.today || !match.tomorrow ? [c.today] : []), ...(next === null ? [] : [next])], empty: true };
+}
+
+/** 答えに出る物の旅行（検索の当たりを含む） */
+function hitTrips(answer: LocalAnswer): Map<string, number | null> {
+  const found = new Map<string, number | null>();
+  if (answer.rule !== null || answer.hits === null) return found;
+  for (const [kind, group] of Object.entries(answer.hits.data)) {
+    for (const x of group.items as readonly { id: string; tripId: number | null }[]) found.set(`${kind}:${x.id}`, x.tripId);
+  }
+  if (answer.hits.history.status === 'ready') for (const h of answer.hits.history.rows) found.set(`history:${h.id}`, h.trip_id);
+  return found;
+}
+
 /** 端末の答えの箱。`historyUnread`＝押した時の文の記録のメモを読めていなかった */
 export function localView(c: AssistViewContext, question: string, answer: LocalAnswer, historyUnread: boolean): AssistLocalView {
   const { t } = c;
   const searching = answer.rule === null;
+  const trips = hitTrips(answer);
+  const other = (id: number | null) => id !== null && id !== c.tripId;
+  const mixed = answer.facts.some((f) => other(f.tripId)) || [...trips.values()].some(other);
+  const asked = askedDates(c, question, answer);
   const lines: AssistLine[] = [];
-  // 規則の無い答えの「読めていない」は、下の 1 行で言う
-  answer.facts.forEach((fact, n) => {
-    if (!(searching && fact.kind === 'unreadable')) lines.push(...factLines(c, fact, answer.rule, `f${n}`));
-  });
+  if (asked.empty) lines.push({ kind: 'text', key: 'none', text: t('proplus.assist.local.noEvents') });
+  else {
+    // 規則の無い答えの「読めていない」は、下の 1 行で言う
+    answer.facts.forEach((fact, n) => {
+      if (!(searching && fact.kind === 'unreadable')) lines.push(...factLines(c, fact, answer.rule, `f${n}`, mixed));
+    });
+  }
   const hits = answer.hits;
-  if (searching && hits !== null) lines.push(...hitLines(c, question, hits.history));
-  if ((searching && historyUnread) || hits?.history.status === 'loading' || hits?.history.status === 'failed') {
+  if (searching && hits !== null) lines.push(...hitLines(c, question, hits.history, mixed ? trips : null));
+  // 記録のメモを使うのは、規則の無い答えだけ
+  if (searching && (historyUnread || hits?.history.status === 'loading' || hits?.history.status === 'failed')) {
     lines.push({ kind: 'text', key: 'history', text: t('proplus.assist.local.historyUnread'), muted: true });
   }
-  const daily = answer.facts.length > 0 && answer.facts.every((f) => f.tripId === null);
-  const day = answer.facts.find((f) => f.kind === 'day');
-  const scope = daily ? t('proplus.lists.scope.daily')
-    : searching ? t('proplus.assist.local.scope.allTrips')
-      : day?.kind === 'day' ? t('proplus.assist.local.scope.day', { date: dayLabel(c, day.digest.date) })
+  const daily = answer.facts.length > 0
+    && answer.facts.every((f) => f.tripId === null && (f.kind === 'item' || (f.kind === 'count' && f.of === 'shopping_daily')));
+  const scope = searching || mixed ? t('proplus.assist.local.scope.allTrips')
+    : daily ? t('proplus.lists.scope.daily')
+      : asked.dates.length > 0 ? t('proplus.assist.local.scope.day', { date: join(asked.dates.map((d) => dayLabel(c, d)), t) })
         : t('proplus.assist.local.scope.trip');
-  return { heading: t('proplus.assist.local.heading'), tripName: daily || searching ? null : tripNameOf(c, answer.tripId), scope, lines };
+  return { heading: t('proplus.assist.local.heading'), tripName: daily || searching || mixed ? null : tripNameOf(c, answer.tripId), scope, lines };
 }
 
 /** 検索に当たった行。まとめ方・抜粋・行き先は横断検索と同じ */
-function hitLines(c: AssistViewContext, question: string, history: Parameters<typeof buildSearchView>[0]['history']): AssistLine[] {
+function hitLines(
+  c: AssistViewContext, question: string, history: Parameters<typeof buildSearchView>[0]['history'], trips: ReadonlyMap<string, number | null> | null,
+): AssistLine[] {
   const view = buildSearchView({ state: c.data, term: question, names: c.names, history, language: c.language, nowMs: c.nowMs });
   if (view.kind !== 'results') return [];
   return view.groups.flatMap((g): AssistLine[] => [
     { kind: 'heading', key: `h:${g.kind}`, text: c.t(groupHeadingCountKey(g), { label: c.t(SEARCH_GROUP_HEADINGS[g.kind]), count: g.count }) },
     ...g.rows.map((row): AssistLine => ({
       kind: 'row', key: row.key, title: row.title,
-      sub: join([factText(row.fact, c.t, { deviceTz: c.deviceTz, timeOf: c.timeOf }), row.excerpt, scopeText(row.scope, c.t)], c.t),
+      sub: join([
+        factText(row.fact, c.t, { deviceTz: c.deviceTz, timeOf: c.timeOf }),
+        row.scope.kind === 'none' && trips !== null && typeof trips.get(row.key) === 'number' ? tripLabel(c, trips.get(row.key) as number) : scopeText(row.scope, c.t),
+        row.excerpt,
+      ], c.t),
       href: row.target.kind === 'route' ? row.target : null,
     })),
     ...(g.more.kind === 'none' ? [] : [{
@@ -332,6 +384,10 @@ export function noticeText(notice: AssistFlowNotice, t: TypedTranslator): string
     case 'discarded': return t(ASSIST_CHARGE_KEYS[notice.quota]);
   }
 }
+
+/** 照会に失敗しただけの「停止中」では止めない（確認の画面に理由と「もう一度」がある） */
+export const offerBlock = (block: AiBlock | null, quotaFailure: AssistJudgement | null): AiBlock | null =>
+  (quotaFailure !== null && block === 'unavailable' ? null : block);
 
 /** `consent` は理由でなく、押すと同意へ進む */
 export const blockText = (block: AiBlock | null, t: TypedTranslator): string | null =>

@@ -48,13 +48,15 @@ export function AssistAskBox({ label, value, onChange, onAsk, busy, blank, keybo
 }
 
 /** AI の提案の箱（端末の答えと同じ目立ち方） */
-export function AssistOfferBox({ button, reason, disabled, onPress }: { button: string; reason: string | null; disabled: boolean; onPress: () => void }) {
+export function AssistOfferBox({ button, untouched, reason, disabled, onPress }: {
+  button: string; untouched: boolean; reason: string | null; disabled: boolean; onPress: () => void;
+}) {
   const t = useT();
   return (
     <SectionCard style={styles.card}>
       <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.offer.title')}</ThemedText>
       <ThemedText style={pp.muted}>{t('proplus.assist.offer.preview')}</ThemedText>
-      <ThemedText style={pp.muted}>{t('proplus.assist.offer.notSent')}</ThemedText>
+      {untouched && <ThemedText style={pp.muted}>{t('proplus.assist.offer.notSent')}</ThemedText>}
       {reason !== null && <ThemedText style={pp.error}>{reason}</ThemedText>}
       <SecondaryButton title={button} onPress={onPress} disabled={disabled} />
     </SectionCard>

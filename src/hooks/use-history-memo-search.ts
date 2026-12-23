@@ -14,11 +14,12 @@ import {
   type HistoryDone, type HistorySearchState,
 } from '@/lib/proplus/search-screen-core';
 
-export function useHistoryMemoSearch(term: string, enabled: boolean): HistorySearchState {
+/** `attempt`＝同じ語を読み直したい時に進める番号（前の番号の結果は使わない） */
+export function useHistoryMemoSearch(term: string, enabled: boolean, attempt = 0): HistorySearchState {
   const db = useSQLiteContext();
   const language = useAppLanguage();
   const gate = useRef(createLatestGate());
-  const [done, setDone] = useState<HistoryDone | null>(null);
+  const [done, setDone] = useState<(HistoryDone & { attempt: number }) | null>(null);
   const active = shouldSearchHistory({ enabled, term });
   useEffect(() => {
     const g = gate.current;
@@ -28,10 +29,10 @@ export function useHistoryMemoSearch(term: string, enabled: boolean): HistorySea
     }
     const ticket = g.begin();
     searchHistoryMemo(db, term, HISTORY_MEMO_LIMIT_DEFAULT, language)
-      .then((r) => { if (g.isLatest(ticket)) setDone({ term, ok: true, rows: r.rows, hasMore: r.hasMore, scanCapped: r.scanCapped }); })
-      .catch(() => { if (g.isLatest(ticket)) setDone({ term, ok: false }); });
+      .then((r) => { if (g.isLatest(ticket)) setDone({ attempt, term, ok: true, rows: r.rows, hasMore: r.hasMore, scanCapped: r.scanCapped }); })
+      .catch(() => { if (g.isLatest(ticket)) setDone({ attempt, term, ok: false }); });
     return () => g.cancel();
-  }, [db, term, active, language]);
+  }, [db, term, active, language, attempt]);
   // 同じ入力なら同じ値（画面の再描画のたびに新しい値を作らない：`useSearchView` の再計算を、入力が変わった時だけにする）
-  return useMemo(() => resolveHistorySearch({ enabled, term, done }), [enabled, term, done]);
+  return useMemo(() => resolveHistorySearch({ enabled, term, done: done?.attempt === attempt ? done : null }), [enabled, term, done, attempt]);
 }

@@ -905,3 +905,19 @@ test('静的：hook は保存の操作を作るだけ（store も端末のファ
   assert.equal(paths.some((p) => /proplus-store'|stores\/proplus|use-apply-flow|use-proplus|expo-file-system|proplus-storage|\/db\//.test(p)), false, paths.join());
   assert.equal(/\.apply\(|flow\.run|useProPlusStore|console\./.test(stripComments(HOOK)), false);
 });
+
+test('中3：保存の結果が不明の間に送っても、案は捨てない（保存はできない）。閲覧のみの人には送らない', async () => {
+  const w = world({ consented: true });
+  w.args.editable = false;
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.send());
+  assert.equal(w.view().stage.at, 'answer');
+  assert.ok(w.view().drafts.length > 0);
+  assert.equal(w.view().canSave, false);
+  const ro = world({ consented: true });
+  ro.args.access = 'read_only';
+  ro.args.editable = false;
+  await ro.do((a) => a.start('packing_missing'));
+  assert.equal(ro.view().offered, false);
+  assert.equal(ro.view().stage.at, 'start');
+});

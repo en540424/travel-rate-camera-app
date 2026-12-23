@@ -33,10 +33,10 @@ import { useRateLabels } from '@/hooks/use-rate-labels';
 import { useTripHub } from '@/hooks/use-trip-hub';
 import { useAppLanguage, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
-import { matchRule } from '@/lib/proplus/ask-route-core';
+import { matchRule, routeConsult } from '@/lib/proplus/ask-route-core';
 import {
   assistOpenedKind, assistScreenGate, assistTripOf, blocksAsk, blockText, draftViews, failureView, handoffRow, leaveKeys, linkLines, localView, noteChoices,
-  noticeText, previewView, remainingText, sendView, startHead, startUseRows, type AssistStartUse, type AssistViewContext,
+  noticeText, offerBlock, previewView, remainingText, sendView, startHead, startUseRows, type AssistStartUse, type AssistViewContext,
 } from '@/lib/proplus/assist-screen-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { EDIT_WRITE_NOTICE_KEYS } from '@/lib/proplus/edit-screen-common-core';
@@ -109,13 +109,14 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   const [pending, setPending] = useState<number | null>(null);
   const [slow, setSlow] = useState<number | null>(null);
   const [unread, setUnread] = useState(false);
+  const [capped, setCapped] = useState(false);
   const [draft, setDraft] = useState('');
   const [destination, setDestination] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [consentFailed, setConsentFailed] = useState(false);
 
   const hub = useTripHub(tripId, { categories: asked !== null && matchRule(asked.text, language)?.rule === 'record_totals' });
-  const history = useHistoryMemoSearch(asked?.text ?? '', asked !== null && [...asked.text].length <= 500);
+  const history = useHistoryMemoSearch(asked?.text ?? '', asked !== null && [...asked.text].length <= 500, asked?.n);
   const names = useAllTripNames();
   // 端末の時刻帯はこの中で読む（描画の直下に置くと、React Compiler が最初の値に固める）
   const { trip, deviceTz } = useMemo(() => {
@@ -139,11 +140,19 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
     if (pending === null || asked === null || asked.n !== pending || sent.current === pending) return;
     // 待っている間に確認などへ進んでいたら、後から端末の答えで上書きしない
     if (stage.at !== 'start' && stage.at !== 'local') return;
-    if (slow !== pending && (history.status === 'loading' || hub.categories.state === 'loading')) return;
+    // 記録のメモを使うのは、検索になる答えだけ。端末の値で答える質問は待たない
+    const probe = routeConsult({
+      text: asked.text, language, state: data, nowMs: Date.now(), history: { status: 'idle' }, hub,
+      ai: { access, available: true, regionAllowed: true, online: true, remaining: null, consented: false },
+    });
+    const needsHistory = probe.kind === 'undecided' || (probe.kind === 'local' && probe.answer.rule === null);
+    if (slow !== pending && ((needsHistory && history.status === 'loading') || hub.categories.state === 'loading')) return;
     sent.current = pending;
     const missing = history.status === 'loading' || history.status === 'failed';
+    const cut = history.status === 'ready' && history.scanCapped;
     void assistant.submit(asked.text).then(() => {
       setUnread(missing);
+      setCapped(cut);
       setPending((current) => (current === asked.n ? null : current));
     });
   });
@@ -213,18 +222,31 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
     leaveAsk(() => assistant.start(use));
   }
 
+  const hubRate = hub.base.kind === 'trip' && hub.base.rate.state === 'ready' ? hub.base.rate.value : null;
+  const tripName = hub.base.kind === 'trip' ? hub.base.trip.name : null;
+  const today = hub.plus.kind === 'ready' ? hub.plus.today?.date ?? null : null;
+  const { categories } = hub;
+  const view = useMemo<AssistViewContext>(() => ({
+    data, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names: { status: names.status, trips: names.trips },
+    timeOf: (e: Parameters<typeof formatEventTimeLocal>[0]) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language),
+    tripName, today, hubRate, categories,
+  }), [data, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names.status, names.trips, tripName, today, hubRate, categories]);
+  // 打つたびには作り直さない
+  const answerView = useMemo(
+    () => (stage.at === 'local' && stage.route.kind === 'local' ? localView(view, stage.question, stage.route.answer, unread) : null),
+    [view, stage, unread],
+  );
+
   if (hub.base.kind === 'missing') return <View style={pp.content}><Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice></View>;
 
-  const view: AssistViewContext = {
-    data, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names,
-    timeOf: (e: Parameters<typeof formatEventTimeLocal>[0]) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language),
-    tripName: hub.base.kind === 'trip' ? hub.base.trip.name : null,
-    today: hub.plus.kind === 'ready' ? hub.plus.today?.date ?? null : null,
-  };
   const openedBanner = openedTripBannerMessage(banner);
-  const reason = blockText(assistant.block, t);
-  // 旅行の行が読めるまでは、送る内容を作れない
-  const offerDisabled = trip === null || blocksAsk(assistant.block);
+  const offered = offerBlock(assistant.block, assistant.quotaFailure);
+  // 旅行の行が読めるまでは、送る内容を作れない。押せない理由も出す
+  const offerDisabled = trip === null || blocksAsk(offered);
+  const reason = blockText(offered, t)
+    ?? (trip !== null ? null : t(hub.base.kind === 'failed' ? 'proplus.ask.unreadable' : 'proplus.ui.loading'));
+  // 前の相談の返事を待っている・届いた後は、「まだ何も送っていません」と言わない
+  const untouched = !assistant.waitingPrevious && assistant.notice?.kind !== 'discarded';
   const notice = assistant.notice;
   // 使えない理由の文をその段が出している時だけ、同じ知らせを重ねない
   const reasonShown = stage.at === 'local' || stage.at === 'matches' || stage.at === 'confirm';
@@ -274,7 +296,9 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
             <SectionCard padding={0}>
               {startUseRows(hub.plus, data, tripId, t).map((row) => (
                 <View key={row.use}>
-                  <SettingRow label={row.label} shrinkValue onPress={trip === null ? undefined : () => start(row.use)} />
+                  <SettingRow label={row.label} shrinkValue onPress={trip === null ? undefined : () => start(row.use)}
+                    expanded={row.use === 'packing_destination' ? destination !== null
+                      : row.use === 'note_tidy' && noteChoices(data, tripId).length > 0 ? picking : undefined} />
                   {row.sub !== null && <ThemedText style={[pp.muted, { paddingHorizontal: spacing.lg }]}>{row.sub}</ThemedText>}
                   {row.use === 'packing_destination' && destination !== null && (
                     <View style={pp.content}>
@@ -299,7 +323,8 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
       }
       case 'local': {
         const { route, question } = stage;
-        const answer = route.kind === 'local' ? localView(view, question, route.answer, unread) : null;
+        const answer = answerView;
+        const searched = route.kind !== 'local' || route.answer.rule === null;
         const handoff = handoffRow(route.handoff, tripId, t);
         return (
           <>
@@ -317,11 +342,13 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
                   <AssistLines lines={answer.lines} />
                 </>
               )}
+              {capped && searched && <ThemedText style={pp.muted}>{t('proplus.search.history.scanCapped')}</ThemedText>}
             </SectionCard>
-            <AssistOfferBox button={t('proplus.assist.offer.button')} reason={reason} disabled={offerDisabled} onPress={() => leaveAsk(assistant.escalate)} />
+            <AssistOfferBox button={t('proplus.assist.offer.button')} untouched={untouched} reason={reason} disabled={offerDisabled} onPress={() => leaveAsk(assistant.escalate)} />
             {handoff !== null && <AssistLines lines={[handoff]} />}
             {noticeBox}
             {askBox(t('proplus.assist.ask.followUp'))}
+            {again}
           </>
         );
       }
@@ -330,7 +357,7 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
           <>
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.matches.heading')}</ThemedText>
             <AssistDraftList drafts={draftViews(view, assistant.drafts.map((r) => r.draft))} />
-            <AssistOfferBox button={t('proplus.assist.matches.rest')} reason={reason} disabled={offerDisabled} onPress={() => leaveAsk(assistant.escalate)} />
+            <AssistOfferBox button={t('proplus.assist.matches.rest')} untouched={untouched} reason={reason} disabled={offerDisabled} onPress={() => leaveAsk(assistant.escalate)} />
             {again}
           </>
         );

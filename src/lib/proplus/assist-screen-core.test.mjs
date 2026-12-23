@@ -35,6 +35,7 @@ const data = {
 const ctx = {
   data, tripId: 1, activeTripId: 1, t, language: 'ja', deviceTz: 'Asia/Tokyo', nowMs: Date.parse('2026-12-28T06:00:00Z'), timeOf: () => '10:00',
   rateLabels: { noConversion: '変換なし', rateUnset: 'レート未設定' }, names: { status: 'ready', trips: [] }, tripName: 'パリの旅', today: '2026-12-28',
+  hubRate: null, categories: { state: 'idle' },
 };
 
 test('画面の門：閉じている・非表示・権利が無い時は戻す。読み込み中は戻さない', () => {
@@ -42,9 +43,9 @@ test('画面の門：閉じている・非表示・権利が無い時は戻す�
   assert.equal(gate({}), 'open');
   assert.equal(gate({ gateOpen: false }), 'redirect');
   assert.equal(gate({ access: 'hidden' }), 'redirect');
-  assert.equal(gate({ access: 'none' }), 'redirect');
-  assert.equal(gate({ access: 'lapsed' }), 'redirect');
-  assert.equal(gate({ access: 'lapsed', loadStatus: { status: 'loading' } }), 'loading');
+  assert.equal(gate({ access: 'upsell' }), 'redirect');
+  assert.equal(gate({ access: 'read_only' }), 'redirect');
+  assert.equal(gate({ access: 'read_only', loadStatus: { status: 'loading' } }), 'loading');
   assert.equal(gate({ loadStatus: { status: 'blocked', reason: 'read_error' } }), 'blocked');
   assert.equal(gate({ deleteIncomplete: true }), 'blocked');
 });
@@ -89,18 +90,21 @@ test('事実：どの種類も文にする。消えた項目は出さない', ()
     { kind: 'totals', purchased: 100, candidate: 50, currency: 'JPY', byCategory: { state: 'failed' } },
     { kind: 'none_upcoming' }, { kind: 'no_reminder_soon', days: 7 }, { kind: 'not_registered' },
   ];
-  for (const fact of facts) assert.ok(C.factLines(ctx, { tripId: 1, ...fact }, null, 'k').length > 0, fact.kind);
+  const withRate = { ...ctx, hubRate: { usable: true, staleness: null, storedRate: 160, date: '2026-12-28', fetchedAt: null, local: 'EUR', home: 'JPY', mode: 'auto', provider: 'frankfurter' } };
+  for (const fact of facts) assert.ok(C.factLines(withRate, { tripId: 1, ...fact }, null, 'k').length > 0, fact.kind);
   assert.equal(C.factLines(ctx, { tripId: 1, kind: 'event', id: 'gone' }, null, 'k').length, 0);
   assert.equal(C.factLines(ctx, { tripId: 1, kind: 'reminder', id: 'none', fireAt: 0 }, null, 'k').length, 0);
 });
 
 test('レート：通貨の組と、手動か取得日かを出す。使えない値はそう言う', () => {
-  const rate = (over) => C.factLines(ctx, { tripId: 1, kind: 'rate', usable: true, storedRate: 160, date: '2026-12-28', fetchedAt: null, local: 'EUR', home: 'JPY', mode: 'auto', ...over }, 'rate_now', 'k').map((l) => l.text);
+  const rate = (over) => {
+    const hubRate = { usable: true, staleness: null, storedRate: 160, date: '2026-12-28', fetchedAt: null, local: 'EUR', home: 'JPY', mode: 'auto', provider: 'frankfurter', ...over };
+    return C.factLines({ ...ctx, hubRate }, { tripId: 1, kind: 'rate', ...hubRate }, 'rate_now', 'k').map((l) => l.text);
+  };
   assert.ok(rate({})[0].includes('EUR'), rate({})[0]);
   assert.ok(rate({})[1].includes('2026-12-28'));
   assert.equal(rate({ mode: 'manual' })[1], t('record.rateSource.manual'));
-  assert.ok(rate({ usable: false }).includes(t('fx.state.unavailable')));
-  assert.equal(rate({ date: null }).length, 1, '取得日の分からない自動のレートを手動と言わない');
+  assert.ok(rate({ usable: false, staleness: 'needs_confirmation' }).includes(t('fx.state.needsConfirmation')));
 });
 
 test('知らせ：どの種類も文になる', () => {
@@ -206,4 +210,64 @@ test('画面・部品・決め：保存・リンク・写し取り・記録の�
 test('入口：ホームと旅のしおりは、同じ門で出し分ける', () => {
   assert.match(code('src/app/proplus/index.tsx'), /\{canConsult\(access, loadStatus, deleteIncomplete\) && <SettingRow label=\{t\('proplus\.assist\.title'\)\}/);
   assert.match(code('src/app/proplus/trip-hub.tsx'), /const consult = canConsult\(hub\.access, loadStatus, deleteIncomplete\);/);
+});
+
+// ─── 検品の指摘（単位 A の直し 1 回目） ─────────────────────────────────────
+test('中5：「やめる」は「追加しない」でなく、送るのを止める語', () => {
+  const want = { ja: 'やめる', en: 'Cancel', ko: '그만두기', 'zh-Hans': '取消', 'zh-Hant': '取消', th: 'ยกเลิก', es: 'Cancelar', fr: 'Annuler', de: 'Abbrechen', pt: 'Cancelar', id: 'Batal', vi: 'Hủy', it: 'Annulla' };
+  for (const language of APP_LANGUAGES) assert.equal(DICTIONARIES[language]['proplus.assist.stop'], want[language], language);
+});
+
+test('中6：送らない物の文は欄の話と分かる事実の文。メモを整える時は、中に書いた金額や住所も送ると言う', () => {
+  assert.equal(t('proplus.assist.confirm.notSent'), '旅行名・金額・レート・メモ・住所・写真の欄は送りません。題や名前に書いた事は送ります');
+  assert.equal(t('proplus.assist.confirm.notSentNote'), '選んだメモの題と本文を送ります。中に書いた金額や住所も送ります。ほかのメモと写真は送りません');
+  assert.equal(t('proplus.assist.confirm.notSentRecords'), '未分類の記録のメモの1行目を送ります。金額・店・日付・写真の欄は送りません');
+  for (const language of APP_LANGUAGES) {
+    for (const k of ['notSent', 'notSentNote', 'notSentRecords']) assert.ok(DICTIONARIES[language][`proplus.assist.confirm.${k}`].length > 20, `${language} ${k}`);
+  }
+});
+
+test('中8：レートの古さは、旅のしおりと同じ文', async () => {
+  const HUB = await import('./trip-hub-screen-core.ts');
+  const hubRate = { usable: true, staleness: 'stale', storedRate: 160, date: '2026-12-20', fetchedAt: null, local: 'EUR', home: 'JPY', mode: 'auto', provider: 'frankfurter' };
+  const lines = C.factLines({ ...ctx, hubRate }, { tripId: 1, kind: 'rate', ...hubRate }, 'rate_now', 'k').map((l) => l.text);
+  assert.deepEqual(lines, HUB.hubRateLines(hubRate, t, ctx.rateLabels));
+  assert.ok(lines.includes(t('fx.state.stale')), lines.join('/'));
+});
+
+test('小：重なりは 20 組まで。残りは組数で言う', () => {
+  const events = Array.from({ length: 50 }, (_, n) => event(`p${n}`, `予定${n}`, '2026-12-29T10:00'));
+  const pairs = Array.from({ length: 25 }, (_, n) => ({ ids: [`p${n}`, `p${n + 25}`], spanning: 'none' }));
+  const lines = C.factLines({ ...ctx, data: { ...data, events } }, { tripId: 1, kind: 'overlaps', pairs }, 'overlaps', 'k');
+  assert.equal(lines.filter((l) => l.kind === 'row').length, 40);
+  assert.equal(lines.at(-1).text, t('proplus.assist.local.moreOverlaps', { count: 5 }));
+});
+
+test('小：分類別の合計が後から届いたら、読み込み中のままにしない', () => {
+  const fact = { tripId: 1, kind: 'totals', purchased: 100, candidate: 0, currency: 'JPY', byCategory: { state: 'loading' } };
+  const categories = { state: 'ready', value: { tripId: 1, rows: [{ id: 'food', total: 100, count: 1, share: 1 }] } };
+  const lines = C.factLines({ ...ctx, categories }, fact, 'record_totals', 'k').map((l) => l.text);
+  assert.equal(lines.includes(t('proplus.ui.loading')), false, lines.join('/'));
+  assert.equal(lines.length, 3);
+});
+
+test('小：旅行の行を読めない時、範囲を「日常」にしない', () => {
+  const view = C.localView(ctx, '残り予算は？', { rule: 'budget_left', facts: [{ tripId: null, kind: 'unreadable', state: 'failed' }], hits: null, tripId: null }, false);
+  assert.equal(view.scope, t('proplus.assist.local.scope.trip'));
+});
+
+test('中6：記録の分類で送るのは、未分類の記録のメモの 1 行目だけ', async () => {
+  const { buildAssistContext } = await import('./assist-context-core.ts');
+  const r = buildAssistContext({
+    use: 'record_category', lang: 'ja', question: '', state: data, tripId: 1, now: new Date('2026-12-28T00:00:00Z'),
+    trip: { startDate: null, endDate: null, tz: 'Europe/Paris', currency: 'EUR', regions: [] }, note: null,
+    records: [
+      { id: 1, tripId: 1, memo: 'クロワッサン\nSECONDLINE', category: null, amount: 98765, shop: 'SHOPNAME', date: '2026-12-01', photo: 'PHOTOPATH' },
+      { id: 2, tripId: 1, memo: 'CATEGORISED', category: 'food' },
+    ],
+  });
+  assert.equal(r.ok, true, r.reason);
+  const body = JSON.stringify(r.value);
+  assert.ok(body.includes('クロワッサン'), body);
+  for (const hidden of ['SECONDLINE', 'CATEGORISED', '98765', 'SHOPNAME', '2026-12-01', 'PHOTOPATH']) assert.equal(body.includes(hidden), false, hidden);
 });

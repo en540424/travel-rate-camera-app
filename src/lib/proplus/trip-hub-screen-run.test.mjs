@@ -408,8 +408,8 @@ test('PP-09「AI に相談」の行：相談を開ける時だけ出し、この
   const s = await mount();
   await s.tap(t('proplus.assist.title'));
   assert.deepEqual(s.log.pushes, [{ pathname: '/proplus/assist', params: { tripId: '7' } }]);
-  const lapsed = await mount({ access: 'lapsed' });
-  assert.equal(lapsed.log.press.has(t('proplus.assist.title')), false);
+  const readOnly = await mount({ access: 'read_only' });
+  assert.equal(readOnly.log.press.has(t('proplus.assist.title')), false);
   // 公開と同じ旗（全部 false）の本物の門：権利があっても行を出さない
   const ask = await import('./ask-route-core.ts');
   const closed = load('config/assist-gate.ts', { './feature-flags': { SHOW_AI_ASSISTANT: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false }, '@/lib/proplus/ask-route-core': ask });
