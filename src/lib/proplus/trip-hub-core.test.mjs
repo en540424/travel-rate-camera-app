@@ -277,7 +277,9 @@ test('Plus：旅行なしは日常の買い物の未購入だけ', () => {
     ],
     events: [ev('e', '2026-12-20T10:00')],
   });
-  assert.deepEqual(plus({ state: s, tripId: null, trip: { status: 'idle' } }), { kind: 'no_trip', dailyShoppingUnchecked: 1 });
+  assert.deepEqual(plus({ state: s, tripId: null, trip: { status: 'idle' } }), { kind: 'no_trip', dailyShoppingUnchecked: 1, dailyShoppingTotal: 2 });
+  const done = state({ listItems: [item('d', 'shopping', null, { checked: true })] });
+  assert.deepEqual(plus({ state: done, tripId: null, trip: { status: 'idle' } }), { kind: 'no_trip', dailyShoppingUnchecked: 0, dailyShoppingTotal: 1 });
 });
 
 test('Plus：契約切れ・保存の結果が分からない・空のデータ', () => {

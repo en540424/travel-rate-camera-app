@@ -148,7 +148,7 @@ G1〜G3 の確かめ方：`searchProPlus` を Node で動かし、予定 2・場
 
 | 入口 | 第 1 層 | 第 2 層 | 第 3 層 | 第 4 層 |
 |---|---|---|---|---|
-| 検索の欄（PP-08） | ○ | ○（時刻・チェックの答え） | × | **×（型の上でも返せない）** |
+| 検索の欄（PP-08） | ○ | ○（**時刻とチェックの答えの 2 つだけ**。ハブの値の規則は流さない） | × | **×（型の上でも返せない）** |
 | 相談の欄（PP-09 の自由な文） | ○ | ○ | 口だけ | 提案まで |
 | 用途のボタン（「AI で提案」） | − | ○（端末で終わる用途） | − | 提案まで（用途が決まっているので判定が要らない） |
 
@@ -179,38 +179,51 @@ G1〜G3 の確かめ方：`searchProPlus` を Node で動かし、予定 2・場
 ```ts
 type RuleId = 'event_time' | 'item_checked' | 'overlaps' | 'gaps' | 'budget_left' | 'next_reminder'
   | 'next_event' | 'day_events' | 'rate_now' | 'record_totals' | 'shopping_left' | 'packing_left';
-type AskFact =
+// どの事実も `tripId: number | null` を持つ（その答えがどの旅行の物か。null＝日常の買い物・旅行が無い）
+type AskFact = { tripId: number | null } & (
   | { kind: 'event'; id: string } | { kind: 'item'; id: string; checked: boolean }
+  | { kind: 'unreadable'; state: 'loading' | 'failed' }
   | { kind: 'reminder'; id: string; fireAt: string } | { kind: 'rings_off' }        // 契約切れ・終了した旅行は鳴らない
-  | { kind: 'budget'; remaining: number; currency: string }
+  | { kind: 'budget'; remaining: number; budget: number; purchased: number; currency: string }
   | { kind: 'count'; of: 'shopping_trip' | 'shopping_daily' | 'packing'; value: number }
-  | { kind: 'rate'; usable: boolean; storedRate: number; date: string | null }
-  | { kind: 'day'; digest: DayDigest }                       // 明日の要約・重なり・空き時間（§4-3）
-  | { kind: 'totals'; purchased: number; candidate: number; byCategory: readonly CategoryTotal[] | null; currency: string }
-  | { kind: 'not_registered' };
-type LocalAnswer = { rule: RuleId | null; facts: readonly AskFact[]; hits: SearchHits | null };
+  | { kind: 'rate'; usable: boolean; storedRate: number; date: string | null; fetchedAt: string | null; local: string; home: string; mode: 'manual' | 'auto' }
+  | { kind: 'rate_not_fetched' } | { kind: 'domestic' }
+  | { kind: 'day'; digest: DayDigest; gaps: 'some' | 'full' | 'too_few' }           // 明日の要約・重なり・空き時間（§4-3）
+  | { kind: 'overlaps'; pairs: readonly HubOverlap[] }
+  | { kind: 'totals'; purchased: number; candidate: number; byCategory: CategoryPart; currency: string }
+  | { kind: 'none_upcoming' } | { kind: 'no_reminder_soon'; days: number } | { kind: 'not_registered' });
+type CategoryPart = { state: 'ready'; rows: readonly CategoryTotal[] } | { state: 'locked' | 'loading' | 'failed' | 'not_read' };
+type LocalAnswer = { rule: RuleId | null; facts: readonly AskFact[]; hits: SearchHits | null; tripId: number | null };
+type SearchAnswer = { rule: 'event_time' | 'item_checked' | null; facts: readonly /* event・item・unreadable */ AskFact[]; hits: SearchHits | null };
 type AiBlock = 'entitlement' | 'unavailable' | 'region' | 'offline' | 'quota' | 'consent';
 type AiOffer = { use: AssistUse; blocked: AiBlock | null };  // AssistUse は U0（§5-4）
 type Handoff = 'map_link' | 'itinerary' | null;
 
 type SearchRoute = { kind: 'prompt' } | { kind: 'too_long'; max: number } | { kind: 'none' }
-  | { kind: 'local'; layer: 1 | 2; answer: LocalAnswer };    // AI の道が型に無い
-type ConsultRoute = { kind: 'prompt' } | { kind: 'too_long'; max: number }
+  | { kind: 'local'; layer: 1 | 2; answer: SearchAnswer };    // AI の道が型に無い（中の事実まで型で見張る）
+type ConsultRoute = { kind: 'prompt' } | { kind: 'too_long'; max: number; handoff: Handoff }
   | { kind: 'local'; layer: 1 | 2; answer: LocalAnswer; escalate: AiOffer; handoff: Handoff }
   | { kind: 'offer'; layer: 3 | 4; offer: AiOffer; handoff: Handoff };
-// PlaceMatch は U0。AskInput・SearchHits（検索の結果の束）・AskCounts・AskCountEvent は U4 の着手の時に決める（ほかの単位は使わない）
+type UndecidedRoute = { kind: 'undecided'; text: string; handoff: Handoff; ai: AiGate; history: 'loading' | 'failed' | null };
 type SmallJudge = (q: { text: string; uses: readonly AssistUse[] }) => Promise<AssistUse | null>;  // 通信しない物だけ
 
-function routeSearch(i: AskInput): SearchRoute;                                    // 純粋・同期
-function routeConsult(i: AskInput): ConsultRoute | { kind: 'undecided'; text: string; handoff: Handoff };
+type SearchInput = { text; language; state: ProPlusStateV2; nowMs: number; history: HistorySearchState };
+// hub は `useTripHub` の戻りをそのまま渡せる形（`categories`＝分類別の合計の状態）
+type ConsultInput = SearchInput & { hub: { base; plus; categories: HubCategories; dayDigest }; ai: AiGate };
+
+function routeSearch(i: SearchInput): SearchRoute;                                   // 純粋・同期
+function routeConsult(i: ConsultInput): ConsultRoute | UndecidedRoute;
 async function settleRoute(r, judge: SmallJudge | null, timeoutMs: number): Promise<ConsultRoute>;
-function matchPlaces(events, places): readonly PlaceMatch[];
-function countAsk(counts: AskCounts, e: AskCountEvent): AskCounts;                 // §3-8
+function askEntrances(access, loadStatus, deleteIncomplete): { search; consult; buttons };  // §3-7
+function matchPlaces(events, places, tripId): readonly PlaceMatch[];
+function countAsk(counts: unknown, e: AskCountEvent): AskCounts;                     // §3-8
 ```
 
 - **「送る」関数を置かない**。通信・同意・kv・store を import しない事を構文木の試験で固定する（今の `P/static-ast-rules.mjs` の型）
 - 第 3 層の試験：「null」「例外」「時間切れ」「表に無い値」の 4 通りが同じ結果になる
-- 計算の持ち主：日ごとの要約＝U1、分類別の合計＝U8。このファイルが持つのは名前の一致 `matchPlaces` だけ（場所の無い予定の題に、スポットの名前〈2 字以上・`normalizeForSearch` の後〉が入っているか。2 つ以上なら全部返し、1 つを選ばない）。**ボタンからだけ**使う（文の規則には入れない）
+- 計算の持ち主：日ごとの要約＝U1、分類別の合計＝U8。このファイルが持つのは名前の一致 `matchPlaces` だけ（渡した旅行の、場所の無い予定の題に、その旅行と旅行なしのスポットの名前〈2 字以上・`normalizeForSearch` の後〉が入っているか。2 つ以上なら全部返し、1 つを選ばない）。**ボタンからだけ**使う（文の規則には入れない）
+- 次の予定は、ハブの時刻つきの予定に加えて、今日から後で最初に終日の予定がある日の終日の予定も返す（`groupEventsByDay`）。両方無い時だけ `none_upcoming`。次のリマインダーが通知の予約の範囲（`notificationWindowDays`）に無い時は `no_reminder_soon`
+- 時刻・チェックの答えは、相談の欄では開いている旅行（リストは日常の分も）を先に使い、そこに無い時だけほかの旅行の物（`tripId` で分かる）。検索の欄は横断
 
 ### 3-4. 検索の直し（G1〜G3）
 
@@ -255,11 +268,11 @@ function countAsk(counts: AskCounts, e: AskCountEvent): AskCounts;              
 |---|---|---|---|---|
 | `overlaps` | S | overlap | xDay・xPlan | `DayDigest.overlaps`。日の語が無ければ旅行の全部 |
 | `gaps` | S・today・tomorrow | free | xDay・xPlan | `DayDigest.gaps`。日の語が無ければ今日 |
-| `budget_left` | B | left | xDay・xWhere・xTime・xBudget | ハブの残り予算 |
-| `next_reminder` | R | next・when | xDay・xRemind | ハブの次のリマインダー |
-| `next_event` | S | next | xDay・xPlan | ハブの次の予定 |
+| `budget_left` | B | left | today・tomorrow・xDay・xWhere・xTime・xBudget・xCat | ハブの残り予算 |
+| `next_reminder` | R | next・when | today・tomorrow・xDay・xRemind | ハブの次のリマインダー |
+| `next_event` | S | next | xDay・xPlan・xThing | ハブの次の予定 |
 | `day_events` | S | today・tomorrow | xDay・xPlan | `DayDigest` |
-| `rate_now` | X | now・much | xDay・xWhere・xRate | ハブのレート（`usable` が偽なら時点つきで「確認が要る」） |
+| `rate_now` | X | now・much | tomorrow・xDay・xWhere・xRate（旅行の local・home でない通貨を名指した文も答えない） | ハブのレート（`usable` が偽なら時点つきで「確認が要る」） |
 | `record_totals` | C | much | today・tomorrow・xDay・xWhere・xTime・xSpent（日ごとの合計は持っていない） | 記録の合計・分類別 |
 | `shopping_left` | H | left・undone | xDay・xWhere・xTime・xShop | 未購入の数（旅行と日常を分けて） |
 | `packing_left` | P | left・undone | xDay・xWhere・xTime・xPack | 済んでいない数 |
@@ -284,22 +297,22 @@ function countAsk(counts: AskCounts, e: AskCountEvent): AskCounts;              
 [it] S: programma/itinerario/appuntamento/appuntamenti/miei eventi/eventi che si sovrappongono  B: budget  H: acquisti/comprare/non comprato  P: valigia/bagaglio/bagagli  R: promemoria  X: tasso di cambio  C: ho speso/abbiamo speso/mie spese/spesa totale  today: oggi  tomorrow: domani  next: prossimo/prossima  overlap: sovrappongono/sovrapposizione/conflitto  free: tempo libero  now: attuale/adesso  left: rimane/rimasto/rimangono/manca/mancano/resta  much: quanto/quanta/qual e  when: quando/a che ora/che ora  undone: non comprato/da comprare
 ```
 
-除く語の表（xDay＝今日・明日・次 で答えられない日や期間、xWhere＝場所を聞く文、xTime＝お金でも個数でもない量、xPlan＝自分の予定でない物、ほかは規則ごと）：
+除く語の表（xDay＝今日・明日・次 で答えられない日や期間、xWhere＝場所を聞く文、xTime＝お金でも個数でもない量、xPlan＝自分の予定でない物、**xOther＝ほかの旅行・何日目・何年（全部の規則）**、xThing＝便やホテルなど種類を指した「次」（`next_event`）、xCat＝分類の名前（`budget_left`。今の辞書の分類名を含む）、ほかは規則ごと）：
 
 ```text
-[ja] xDay: 明後日/あさって/明々後日/しあさって/昨日/一昨日/おととい/週/曜/先月/今月/来月/前回/前の旅行  xWhere: どこ  xTime: 時間/何日/ギガ/データ  xPlan: 電車/列車/バス/フェリー/スケジュール帳  xRate: ホテル/部屋/手数料  xSpent: 使ったら  xShop: お金/いくら  xPack: 預/重さ/重量/キロ/届
-[en] xDay: day after/yesterday/week/weeks/weekend/month/last/previous/monday/tuesday/wednesday/thursday/friday/saturday/sunday  xWhere: where  xTime: time/hours/minutes/days/data  xPlan: train/bus/ferry/metro/subway/shuttle/museum/theater/theatre  xRate: hotel/room/fee  xSpent: should  xShop: money/cash/how much/turn left/left of/on the left/mall  xPack: left luggage/turn left/left of/on the left/weight/allowance/check in/how much
-[ko] xDay: 모레/어제/그제/그저께/주말/다음 주/다음주/이번 주/이번주/지난/요일/다음 달/이번 달  xWhere: 어디/곳  xTime: 시간/며칠/데이터  xPlan: 기차/버스/지하철/열차/박물관  xRate: 호텔/수수료/우대  xSpent: 쓰면  xShop: 돈/얼마  xPack: 맡기/맡길/보관/부치/부칠/무게/짐작
-[zh-Hans] xDay: 后天/昨天/前天/周/星期/礼拜/上次/上个/下个月/这个月  xWhere: 哪里/哪儿/在哪  xTime: 时间/小时/分钟/几天/多少天/流量  xPlan: 火车/公交/地铁/巴士/博物馆/怎么/如何  xRate: 酒店/房/手续费  xSpent: 应该  xShop: 钱/多少/购物袋  xPack: 寄存/托运/重量/公斤/额度/位置
-[zh-Hant] xDay: 後天/昨天/前天/週/周/星期/禮拜/上次/上個/下個月/這個月  xWhere: 哪裡/哪裏/哪兒/在哪  xTime: 時間/小時/分鐘/幾天/多少天/流量  xPlan: 火車/公車/捷運/地鐵/巴士/博物館/怎麼/如何  xRate: 飯店/酒店/房/手續費  xSpent: 應該  xShop: 錢/多少/購物袋  xPack: 寄存/託運/托運/重量/公斤/額度/位置
-[th] xDay: มะรืน/เมื่อวาน/สัปดาห์/อาทิตย์/เดือน/ครั้งก่อน/วันจันทร์/วันอังคาร/วันพุธ/วันพฤหัส/วันศุกร์/วันเสาร์  xWhere: ที่ไหน/ตรงไหน  xTime: เวลา/ชั่วโมง/นาที/กี่วัน/เน็ต  xPlan: แผนที่/แผนก/รถไฟ/รถเมล์/รถบัส/เรือ/พิพิธภัณฑ์  xRate: เรทติ้ง/ห้อง/โรงแรม/ค่าธรรมเนียม  xBudget: สงบ  xSpent: ควร  xShop: เงิน/เท่าไหร่/เท่าไร  xPack: โหลด/น้ำหนัก/ฝาก
-[es] xDay: pasado manana/la manana/esta manana/cada manana/ayer/anteayer/semana/mes/lunes/martes/miercoles/jueves/viernes/sabado/domingo/ultimo viaje/viaje anterior  xWhere: donde  xTime: tiempo/horas/minutos/dias/datos  xPlan: tren/autobus/metro/ferry/museo/teatro/cultural  xRate: hotel/habitacion/comision  xSpent: deberia  xShop: dinero/cuanto  xPack: falta mi/falta una/falta la/peso/facturar
-[fr] xDay: apres-demain/apres demain/hier/avant-hier/semaine/week-end/weekend/mois/dernier/precedent/lundi/mardi/mercredi/jeudi/vendredi/samedi/dimanche  xWhere: ou est/ou sont/ou puis-je/ou acheter/ou se trouve  xTime: temps/heures/minutes/jours/donnees  xPlan: train/bus/metro/ferry/musee/theatre/cinema/tele/tv  xRate: hotel/chambre/tva/commission  xSpent: devrais  xShop: argent/combien  xPack: poids/enregistrer/consigne/combien  xRemind: vaccin
-[de] xDay: ubermorgen/am morgen/heute morgen/jeden morgen/gestern/vorgestern/morgen fruh/woche/wochenende/monat/letzte/letzten/montag/dienstag/mittwoch/donnerstag/freitag/samstag/sonntag  xWhere: wo  xTime: zeit/stunden/minuten/tage/daten  xPlan: zug/bus/fahre/u-bahn/museum/theater/kino/konzert  xRate: hotel/zimmer/gebuhr  xSpent: sollte  xShop: geld/wie viel/wieviel  xPack: gepack fehlt/koffer fehlt/gewicht/aufgeben/wie viel
-[pt] xDay: depois de amanha/ontem/anteontem/semana/mes/passada/passado/anterior/segunda/terca/quarta/quinta/sexta/sabado/domingo  xWhere: onde  xTime: tempo/horas/minutos/dias/dados  xPlan: trem/onibus/metro/ferry/museu/teatro/cultural  xRate: hotel/quarto/taxa de servico  xSpent: deveria  xShop: dinheiro/quanto  xPack: falta minha/falta a mala/falta uma/peso/despachar
-[id] xDay: lusa/kemarin/minggu/akhir pekan/bulan/lalu/sebelumnya/senin/selasa/rabu/kamis/jumat/sabtu  xWhere: di mana/dimana/mana  xTime: waktu/jam/menit/lama/kuota/data  xPlan: kereta/bus/feri/museum/bioskop  xRate: hotel/kamar/biaya  xSpent: sebaiknya  xShop: uang/berapa  xPack: berat/bagasi/titip/berapa
-[vi] xDay: ngày kia/ngày mốt/hôm qua/hôm kia/tuần/tháng/lần trước/chuyến trước/thứ hai/thứ ba/thứ tư/thứ năm/thứ sáu/thứ bảy/chủ nhật  xWhere: đâu  xTime: thời gian/tiếng/phút/mấy ngày/dữ liệu  xPlan: tàu/xe buýt/phà/bảo tàng  xRate: khách sạn/phòng/phí  xSpent: nên  xShop: tiền/bao nhiêu/trời  xPack: ký gửi/cân nặng/gửi/bao nhiêu
-[it] xDay: dopodomani/dopo domani/ieri/altro ieri/settimana/fine settimana/mese/scorso/scorsa/precedente/lunedi/martedi/mercoledi/giovedi/venerdi/sabato/domenica  xWhere: dove  xTime: tempo/ore/minuti/giorni/dati  xPlan: treno/autobus/metro/traghetto/museo/teatro/cinema  xRate: hotel/camera/commissione  xSpent: dovrei  xShop: soldi/quanto  xPack: manca la/manca una/manca il/peso/imbarcare
+[ja] xDay: 明後日/あさって/明々後日/しあさって/昨日/一昨日/おととい/週/曜/先月/今月/来月/前回/前の旅行  xWhere: どこ  xTime: 時間/何日/ギガ/データ  xPlan: 電車/列車/バス/フェリー/スケジュール帳  xRate: ホテル/部屋/手数料  xSpent: 使ったら  xShop: お金/いくら  xPack: 預/重さ/重量/キロ/届  xOther: 次の旅行/日目/日間/去年/昨年/来年  xThing: フライト/飛行機/便/ホテル  xCat: 食費/食事/飲食/お土産/土産/衣類/服/交通/娯楽/宿泊費/ホテル代
+[en] xDay: day after/yesterday/week/weeks/weekend/month/last/previous/monday/tuesday/wednesday/thursday/friday/saturday/sunday  xWhere: where  xTime: time/hours/minutes/days/data  xPlan: train/bus/ferry/metro/subway/shuttle/museum/theater/theatre  xRate: hotel/room/fee  xSpent: should  xShop: money/cash/how much/turn left/left of/on the left/mall  xPack: left luggage/turn left/left of/on the left/weight/allowance/check in/how much  xOther: next trip/first day/second day/third day/last year/next year  xThing: flight/hotel/restaurant  xCat: food/meal/meals/dining/souvenir/souvenirs/gift/gifts/clothing/clothes/transport/transportation/entertainment
+[ko] xDay: 모레/어제/그제/그저께/주말/다음 주/다음주/이번 주/이번주/지난/요일/다음 달/이번 달  xWhere: 어디/곳  xTime: 시간/며칠/데이터  xPlan: 기차/버스/지하철/열차/박물관  xRate: 호텔/수수료/우대  xSpent: 쓰면  xShop: 돈/얼마  xPack: 맡기/맡길/보관/부치/부칠/무게/짐작  xOther: 다음 여행/째 날/일간/작년/내년  xThing: 비행기/항공/호텔  xCat: 식사/식비/기념품/선물/의류/옷/교통/오락
+[zh-Hans] xDay: 后天/昨天/前天/周/星期/礼拜/上次/上个/下个月/这个月  xWhere: 哪里/哪儿/在哪  xTime: 时间/小时/分钟/几天/多少天/流量  xPlan: 火车/公交/地铁/巴士/博物馆/怎么/如何  xRate: 酒店/房/手续费  xSpent: 应该  xShop: 钱/多少/购物袋  xPack: 寄存/托运/重量/公斤/额度/位置  xOther: 下一个旅行/下次旅行/第一天/第二天/第三天/去年/明年  xThing: 航班/飞机/酒店  xCat: 餐饮/餐费/伙食/吃饭/纪念品/特产/服装/衣服/交通/娱乐
+[zh-Hant] xDay: 後天/昨天/前天/週/周/星期/禮拜/上次/上個/下個月/這個月  xWhere: 哪裡/哪裏/哪兒/在哪  xTime: 時間/小時/分鐘/幾天/多少天/流量  xPlan: 火車/公車/捷運/地鐵/巴士/博物館/怎麼/如何  xRate: 飯店/酒店/房/手續費  xSpent: 應該  xShop: 錢/多少/購物袋  xPack: 寄存/託運/托運/重量/公斤/額度/位置  xOther: 下一個旅行/下次旅行/第一天/第二天/第三天/去年/明年  xThing: 航班/飛機/飯店/酒店  xCat: 餐飲/餐費/伙食/吃飯/伴手禮/紀念品/服飾/衣服/交通/娛樂
+[th] xDay: มะรืน/เมื่อวาน/สัปดาห์/อาทิตย์/เดือน/ครั้งก่อน/วันจันทร์/วันอังคาร/วันพุธ/วันพฤหัส/วันศุกร์/วันเสาร์  xWhere: ที่ไหน/ตรงไหน  xTime: เวลา/ชั่วโมง/นาที/กี่วัน/เน็ต  xPlan: แผนที่/แผนก/รถไฟ/รถเมล์/รถบัส/เรือ/พิพิธภัณฑ์  xRate: เรทติ้ง/ห้อง/โรงแรม/ค่าธรรมเนียม  xBudget: สงบ  xSpent: ควร  xShop: เงิน/เท่าไหร่/เท่าไร  xPack: โหลด/น้ำหนัก/ฝาก  xOther: ทริปถัดไป/ทริปหน้า/วันที่/ปีที่แล้ว/ปีหน้า  xThing: เที่ยวบิน/โรงแรม  xCat: อาหาร/ของฝาก/เสื้อผ้า/การเดินทาง/ค่าเดินทาง/ความบันเทิง
+[es] xDay: pasado manana/la manana/esta manana/cada manana/ayer/anteayer/semana/mes/lunes/martes/miercoles/jueves/viernes/sabado/domingo/ultimo viaje/viaje anterior  xWhere: donde  xTime: tiempo/horas/minutos/dias/datos  xPlan: tren/autobus/metro/ferry/museo/teatro/cultural  xRate: hotel/habitacion/comision  xSpent: deberia  xShop: dinero/cuanto  xPack: falta mi/falta una/falta la/peso/facturar  xOther: proximo viaje/primer dia/segundo dia/tercer dia/ano pasado  xThing: vuelo/hotel/restaurante  xCat: comida/comidas/recuerdos/regalos/ropa/transporte/ocio
+[fr] xDay: apres-demain/apres demain/hier/avant-hier/semaine/week-end/weekend/mois/dernier/precedent/lundi/mardi/mercredi/jeudi/vendredi/samedi/dimanche  xWhere: ou est/ou sont/ou puis-je/ou acheter/ou se trouve  xTime: temps/heures/minutes/jours/donnees  xPlan: train/bus/metro/ferry/musee/theatre/cinema/tele/tv  xRate: hotel/chambre/tva/commission  xSpent: devrais  xShop: argent/combien  xPack: poids/enregistrer/consigne/combien  xRemind: vaccin  xOther: prochain voyage/premier jour/deuxieme jour/troisieme jour/annee derniere  xThing: vol/hotel/restaurant  xCat: repas/nourriture/souvenir/souvenirs/cadeau/cadeaux/vetements/transport/transports/loisirs
+[de] xDay: ubermorgen/am morgen/heute morgen/jeden morgen/gestern/vorgestern/morgen fruh/woche/wochenende/monat/letzte/letzten/montag/dienstag/mittwoch/donnerstag/freitag/samstag/sonntag  xWhere: wo  xTime: zeit/stunden/minuten/tage/daten  xPlan: zug/bus/fahre/u-bahn/museum/theater/kino/konzert  xRate: hotel/zimmer/gebuhr  xSpent: sollte  xShop: geld/wie viel/wieviel  xPack: gepack fehlt/koffer fehlt/gewicht/aufgeben/wie viel  xOther: nachste reise/nachsten reise/ersten tag/zweiten tag/dritten tag/letztes jahr  xThing: flug/hotel/restaurant  xCat: essen/souvenir/souvenirs/geschenke/kleidung/transport/unterhaltung
+[pt] xDay: depois de amanha/ontem/anteontem/semana/mes/passada/passado/anterior/segunda/terca/quarta/quinta/sexta/sabado/domingo  xWhere: onde  xTime: tempo/horas/minutos/dias/dados  xPlan: trem/onibus/metro/ferry/museu/teatro/cultural  xRate: hotel/quarto/taxa de servico  xSpent: deveria  xShop: dinheiro/quanto  xPack: falta minha/falta a mala/falta uma/peso/despachar  xOther: proxima viagem/primeiro dia/segundo dia/terceiro dia/ano passado  xThing: voo/hotel/restaurante  xCat: refeicao/refeicoes/comida/alimentacao/lembrancas/presentes/roupa/roupas/transporte/lazer
+[id] xDay: lusa/kemarin/minggu/akhir pekan/bulan/lalu/sebelumnya/senin/selasa/rabu/kamis/jumat/sabtu  xWhere: di mana/dimana/mana  xTime: waktu/jam/menit/lama/kuota/data  xPlan: kereta/bus/feri/museum/bioskop  xRate: hotel/kamar/biaya  xSpent: sebaiknya  xShop: uang/berapa  xPack: berat/bagasi/titip/berapa  xOther: perjalanan berikutnya/hari pertama/hari kedua/hari ketiga/tahun lalu  xThing: penerbangan/hotel/restoran  xCat: makanan/makan/oleh-oleh/pakaian/baju/transportasi/hiburan
+[vi] xDay: ngày kia/ngày mốt/hôm qua/hôm kia/tuần/tháng/lần trước/chuyến trước/thứ hai/thứ ba/thứ tư/thứ năm/thứ sáu/thứ bảy/chủ nhật  xWhere: đâu  xTime: thời gian/tiếng/phút/mấy ngày/dữ liệu  xPlan: tàu/xe buýt/phà/bảo tàng  xRate: khách sạn/phòng/phí  xSpent: nên  xShop: tiền/bao nhiêu/trời  xPack: ký gửi/cân nặng/gửi/bao nhiêu  xOther: chuyến đi tiếp theo/ngày thứ/năm ngoái/năm sau  xThing: chuyến bay/khách sạn  xCat: ăn uống/đồ ăn/quà/quần áo/di chuyển/đi lại/giải trí
+[it] xDay: dopodomani/dopo domani/ieri/altro ieri/settimana/fine settimana/mese/scorso/scorsa/precedente/lunedi/martedi/mercoledi/giovedi/venerdi/sabato/domenica  xWhere: dove  xTime: tempo/ore/minuti/giorni/dati  xPlan: treno/autobus/metro/traghetto/museo/teatro/cinema  xRate: hotel/camera/commissione  xSpent: dovrei  xShop: soldi/quanto  xPack: manca la/manca una/manca il/peso/imbarcare  xOther: prossimo viaggio/primo giorno/secondo giorno/terzo giorno/anno scorso  xThing: volo/hotel/ristorante  xCat: pasto/pasti/cibo/souvenir/regali/abiti/vestiti/trasporto/trasporti/intrattenimento
 ```
 
 - **数字を含む文は、どの規則にも当てない**（「3 日目」「100 ユーロ」の条件を規則は読めない）。`event_time`・`item_checked` は別（検索が当たった行で答える）
@@ -307,12 +320,16 @@ function countAsk(counts: AskCounts, e: AskCountEvent): AskCounts;              
 - 比べ方：英字の語は語の境目を見る。ほかは部分一致。**カタカナで始まる・終わる語は、前・後ろがカタカナなら当てない**（チョコ**レート**・**スケジュール**アプリ）。対象と聞き方が同じ字に重なってもよい（「買ってない」）
 - アクセントは外して比べる。**vi だけは、文に印があれば印ごと比べる**（mua＝買う・mưa＝雨・mùa＝季節）。印の無い文は外して比べる
 - 書き方：**正規表現リテラルの `.source`**（日本語の直書きの検査に数えられない。画面に出る文は置かない）
-- 試作（scratchpad の台本。`normalizeForSearch` は実物）：13 言語 × 10 規則の問い 130 件と、当たるのが正しい文 29 件が期待の規則に当たり、**紛らわしい文 181 件（検品者の 40 件を含む）がどれも当たらない**。除く語の表を外すと 72 件が落ちる（表が効いている）。文は AI の作文で、**母語話者の確認は無い**（GX-17 と同じ扱い）
+- 試作（scratchpad の台本。`normalizeForSearch` は実物）：13 言語 × 10 規則の問い 130 件と、当たるのが正しい文 29 件が期待の規則に当たり、紛らわしい文 181 件がどれも当たらない（実装前の試作の数。台本の文は残っていない）。文は AI の作文で、**母語話者の確認は無い**（GX-17 と同じ扱い）
+- 独立検品の後の測り（`matchRule`・検品者の文）：当たるべき文 260／260、条件が違う問い 78 は規則の語で 65 件、残り 13 件（ドルのレート）は通貨の見分けで答えない、普通の質問 208 はどれも当たらない。依頼・相談の文（「今日の予定を立てて」など）は 143 件中 116 件・別の 65 件中 58 件が規則に当たる（端末の答え＋`escalate` になる。依頼の語は足さない＝新しい言い方に効かないと測れている）
+- 通貨の見分け（`mentionedCurrencies`）：通貨コード・画面の言語と英語の通貨名・国を言わない呼び方（ドル・$・원화 など）。通貨の名前は今の辞書 `currency.name.<CODE>`
 - 試験の合格の条件：上の全部の文・検索の正本の 4 例 × 13 言語・普通の質問文を各言語 3 つ以上（U2）
 
 ### 3-6. 間違えた時の損
 
 どれも費用は 0。要らないのに AI を提案した＝ボタンが 1 つ余計に出るだけ。要るのに端末の答えで止まった＝`escalate` を 1 回押す。端末の答えが間違い（別の予定の時刻など）＝利用者が誤解し得るので、答えに**元の行と日付を必ず付け**、押すと開ける。1 件に決まらない時は一覧で見せ、1 つを選ばない。
+
+**画面（S2）への申し送り**：答えに見出し（「登録済みの今日の予定」「この旅行の全体」と旅行名〈`tripId`〉など）を付け、AI の提案を答えと同じ目立ち方で並べる（依頼・相談の文にも端末の答えが出るので、提案が埋もれないように）。`UndecidedRoute.history` が null でない時は「記録のメモはまだ読めていない」を添える。
 
 ### 3-7. プラン・圏外・停止中
 
@@ -323,11 +340,15 @@ function countAsk(counts: AskCounts, e: AskCountEvent): AskCounts;              
 | 契約が切れてデータあり（閲覧のみ） | 第 1・2 層（今と同じ） | 出さない（UX-01 §6-2 の案） | 出さない |
 | 公開フラグ偽 | 出さない | 出さない | 出さない |
 | 圏外・中継が停止・地域の外 | 使える | 第 1・2 層。提案は理由つき | 端末で終わる用途は使える |
-| Pro+ のデータが読めない（`blocked`） | 案内（今と同じ） | 出さない | 出さない |
+| Pro+ のデータが読めない（`blocked`）・**削除の途中**（`deleteIncomplete`） | 案内（今と同じ） | 出さない | 出さない |
+| **保存の結果が不明**（`saveUnknown`） | 使える（今の知らせ） | 「無い」「0 件」になる答えは `unreadable` にする | 使える |
+| AI の 1 回分の数が未定（`units` が null） | 使える | 第 1・2 層。提案は停止中（`unavailable`） | 端末で終わる用途は使える |
 
 ### 3-8. 記録に残す物
 
-`{ 月, 入口, 層(1〜4), 規則か用途の id, 結果 } → 件数` だけ。結果は `answered`（端末で答えた）・`empty`（0 件・未登録）・`offered`（AI を提案した）・`sent`（利用者が押して送った）。**第 4 層を使った数は `sent` だけで数える**。
+`{ 月, 入口, 層(1〜4), 規則か用途の id, 結果 } → 件数` だけ。形は `{ "YYYY-MM": { "入口|層|id|結果": 件数 } }`（入口＝`search`・`consult`・`button`。id が無い時は `none`）。結果は `answered`（端末で答えた）・`empty`（0 件・未登録）・`offered`（AI を提案した）・`sent`（利用者が押して送った）。**第 4 層を使った数は `sent` だけで数える**。
+
+数える組：第 3・4 層＝用途の id で `offered`・`sent`／第 1 層＝`none` で `answered`・`empty`／第 2 層＝規則の id（ボタンは端末で終わる用途の id も）で `answered`・`empty`／検索の欄は第 2 層まで（規則は `event_time`・`item_checked`）／ボタンは第 1・3 層を通らない。ほかの組は数えない。
 
 - 入れない：打った文・結果・旅行の id・時刻。端末の外へ送らない
 - 数える時：相談は 1 回の送信、ボタンは 1 押し、検索は画面を離れた時か行を開いた時に 1 回（打つたびに数えない）
@@ -382,7 +403,7 @@ type TripHubBase = { kind: 'no_trip' } | { kind: 'loading' } | { kind: 'missing'
 };
 type TripHubPlus =
   | { kind: 'hidden' } | { kind: 'loading' } | { kind: 'upsell' } | { kind: 'blocked'; reason: ProPlusBlockedReason | 'deleteIncomplete' }
-  | { kind: 'missing' } | { kind: 'failed' } | { kind: 'no_trip'; dailyShoppingUnchecked: number }
+  | { kind: 'missing' } | { kind: 'failed' } | { kind: 'no_trip'; dailyShoppingUnchecked: number; dailyShoppingTotal: number }
   | { kind: 'ready'; editable: boolean; notice: 'saveUnknown' | null; today: { date: string; tz: string } | null; sections: HubSections };  // today の null＝終了した旅行
 type HubSections = {
   todayEvents: readonly string[]; todayAllDay: readonly string[]; continuing: readonly string[];  // 予定の id。todayAllDay は todayEvents の中の終日
@@ -446,7 +467,12 @@ Human に聞くのは「**入力してもらうか・1 つか複数か**」（�
 
 `getTripById`・`getBudgetTotalsForTrip` を開いた時に読む。分類別の合計は聞かれた時だけ（新 `src/db/queries/trip-category-totals.ts`・SELECT だけ・件数の上限なし）。結果に旅行 id を付け、**切り替えた後に届いた前の旅行の結果を捨てる**（`P/opened-trip-core.ts:146` と同じ型）。Web は `localStorage` の行から（`src/utils/trip-stats.ts:97` と同じ道。ただし壊れた保存は空にせず `failed`）。読み直しは画面のフォーカスで足りる。
 
-U8 の実物：`useTripHub(tripId, { categories? })`（共通は `use-trip-hub-shared.ts`）→ `{ base, plus, categories, access, dayDigest(date) }`。`tripId` は呼ぶ側が決める（`null`＝旅行なし・`undefined`＝まだ決まらない→`loading`）。`categories`＝`idle`（聞かれていない）・`locked`（無料。分析の画面と同じ Pro の境目）・`none`（旅行なし・消えた）・`loading`・`failed`・`ready`（`CategoryTotal` = `{ id, total, count, share }`・購入済みだけ）。Pro+ のデータは store を読むだけ（`load` を呼ばない。読めなかった時の読み直しは画面の `useProPlusData`）。
+U8 の実物：`useTripHub(tripId, { categories? })`（共通は `use-trip-hub-shared.ts`）→ `{ base, plus, categories, access, dayDigest(date) }`。`tripId` は呼ぶ側が決める（`null`＝旅行なし・`undefined`＝まだ決まらない→`loading`）。`categories`＝`idle`（聞かれていない）・`locked`（無料の時と `SHOW_PRO` が偽の時。分析の画面と同じ Pro の境目）・`none`（旅行なし・消えた）・`loading`・`failed`・`ready`（`CategoryTotal` = `{ id, total, count, share }`・購入済みだけ）。Pro+ のデータは store を読むだけ（`load` を呼ばない。読めなかった時の読み直しは画面の `useProPlusData`）。
+
+- 使用中の旅行が決まるまで、呼ぶ側は `tripId` に `undefined` を渡す（`null` は「旅行なし」）。正の安全な整数でない値は `missing`。経路の引数の形の違いは、呼ぶ側が先に扱う
+- 一度読めた後の読み直しの失敗も `failed`（前の値を残さない）。旅行の行と記録の合計は、両方が終わってから 1 回で入れる
+- 「分析の画面と同じ」は数え方（購入済み・丸め・通貨）の事。期間は違う（分析は選んだ期間・ハブは旅行の全部）
+- `TripCategoryTotals` は `tripId` を持つ（§3 の相談の入力 `{ tripId, rows }` へそのまま渡せる）。Web で同じ id の行が 2 つある時は後の行
 
 ## 5. PP-09：相談
 

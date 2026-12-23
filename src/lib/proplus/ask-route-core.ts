@@ -5,15 +5,21 @@
  * - 相談の欄（`routeConsult` → `settleRoute`）：端末の答えは必ず `escalate` を持つ。AI は「提案」まで（ここには送る関数が無い）
  * - 検索と規則は同じ問いに両方流して、1 つの答えにする
  * - ハブの値は `trip-hub-core` の結果（`use-trip-hub` が返す `base`・`plus`・`dayDigest`）をそのまま読む。日付・「今」「次」はここで計算しない
- * - 値が無い＝`not_registered`、読み込み中・読めない＝`unreadable`。混ぜない
+ * - 値が無い＝`not_registered`、読み込み中・読めない＝`unreadable`。混ぜない（保存の結果が分からない間は「無い」と言わない）
+ * - 答えは旅行の id を持つ（画面が旅行名と「この旅行の全体」を出す）
  *
  * 語の表は設計書 §3-5 の表から作った（試験が設計書と突き合わせる）。母語話者の確認の前。
  */
+import { PROPLUS_LIMITS } from '@/config/proplus-limits';
+
+import { CURRENCY_CODES, type CurrencyCode } from '../../constants/currencies';
 import type { CategoryTotal } from '../../db/queries/trip-category-totals';
+import type { HubCategories } from '../../hooks/use-trip-hub-shared';
 import type { MessageKey } from '../../i18n';
+import { DICTIONARIES } from '../../i18n/dict/index';
 import { isAppLanguage, type AppLanguage } from '../../i18n/i18n-core';
 
-import { ASSIST_LIMITS, ASSIST_USES, assistCharCount, type AssistUse, type PlaceMatch } from './assist-contract-core';
+import { ASSIST_LIMITS, ASSIST_USES, assistCharCount, assistHasVisible, type AssistUse, type PlaceMatch } from './assist-contract-core';
 import { findMapLinks, hasHttpMapLink } from './map-link-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import { proPlusCapability } from './proplus-permissions-core';
@@ -22,7 +28,7 @@ import { isLive, type ProPlusLoadStatus, type ProPlusStateV2 } from './proplus-v
 import { SEARCH_QUERY_MAX_LENGTH, type HistorySearchState } from './search-screen-core';
 import { normalizeForSearch, searchNeedle } from './search-normalize-core';
 import { parseSearchTerms, stripAccents, type ParsedSearch } from './search-terms-core';
-import type { TripEvent } from './trip-events-core';
+import { groupEventsByDay, type TripEvent } from './trip-events-core';
 import {
   nextLocalDate, type DayDigest, type DayDigestResult, type HubOverlap, type HubRate, type TripHubBase, type TripHubPlus,
 } from './trip-hub-core';
@@ -39,31 +45,47 @@ export type HitRuleId = 'event_time' | 'item_checked';
 /** ハブの値で答える規則（相談の欄だけ）。並びは当てる順 */
 export type HubRuleId = Exclude<RuleId, HitRuleId>;
 
-export type HitFact = { kind: 'event'; id: string } | { kind: 'item'; id: string; checked: boolean };
-export type UnreadableFact = { kind: 'unreadable'; state: 'loading' | 'failed' };
-export type AskFact =
-  | HitFact
-  | UnreadableFact
+/** `tripId`＝その答えがどの旅行の物か。null＝日常の買い物・旅行が無い */
+type OfTrip = { tripId: number | null };
+type HitBody = { kind: 'event'; id: string } | { kind: 'item'; id: string; checked: boolean };
+type UnreadableBody = { kind: 'unreadable'; state: 'loading' | 'failed' };
+export type HitFact = HitBody & OfTrip;
+export type UnreadableFact = UnreadableBody & OfTrip;
+/** 分類別の合計。`not_read`＝読んでいない（聞かれていない・旅行が無い） */
+export type CategoryPart =
+  | { state: 'ready'; rows: readonly CategoryTotal[] }
+  | { state: 'locked' | 'loading' | 'failed' | 'not_read' };
+/** 時刻つきの予定の間の空き。`full`＝2 件以上あって空きが無い・`too_few`＝空きを測れる予定が 2 件に満たない */
+export type GapStatus = 'some' | 'full' | 'too_few';
+type FactBody =
+  | HitBody
+  | UnreadableBody
   | { kind: 'reminder'; id: string; fireAt: string }
   /** 契約切れ・終了した旅行は鳴らない */
   | { kind: 'rings_off' }
-  | { kind: 'budget'; remaining: number; currency: string }
+  | { kind: 'budget'; remaining: number; budget: number; purchased: number; currency: string }
   | { kind: 'count'; of: 'shopping_trip' | 'shopping_daily' | 'packing'; value: number }
   | ({ kind: 'rate' } & Pick<HubRate, 'usable' | 'storedRate' | 'date' | 'fetchedAt' | 'local' | 'home' | 'mode'>)
+  /** 自動のレートをまだ一度も取っていない */
+  | { kind: 'rate_not_fetched' }
   /** 国内の旅行は換算のレートが要らない */
   | { kind: 'domestic' }
   /** 明日の要約・重なり・空き時間。`overlaps` は、宿泊と日中の予定のような片方だけ長い組を除いた後 */
-  | { kind: 'day'; digest: DayDigest }
+  | { kind: 'day'; digest: DayDigest; gaps: GapStatus }
   /** 日の語が無い「重なり」：旅行の全部 */
   | { kind: 'overlaps'; pairs: readonly HubOverlap[] }
-  | { kind: 'totals'; purchased: number; candidate: number; byCategory: readonly CategoryTotal[] | null; currency: string }
-  /** 登録はあるが、この後に当てはまる物が無い（次の予定は終日を除く・次のリマインダーは通知の予約の範囲だけ） */
+  | { kind: 'totals'; purchased: number; candidate: number; byCategory: CategoryPart; currency: string }
+  /** 予定の登録はあるが、この後の予定が無い */
   | { kind: 'none_upcoming' }
+  /** リマインダーの登録はあるが、通知を予約する範囲（`days` 日）に鳴る物が無い */
+  | { kind: 'no_reminder_soon'; days: number }
   | { kind: 'not_registered' };
+export type AskFact = FactBody & OfTrip;
 
 /** 検索の結果の束。記録のメモは非同期なので、読み取りの状態ごと受ける */
 export type SearchHits = { data: SearchResult; history: HistorySearchState };
-export type LocalAnswer = { rule: RuleId | null; facts: readonly AskFact[]; hits: SearchHits | null };
+/** `tripId`＝開いている旅行（規則の答えはこの旅行の物）。無ければ null */
+export type LocalAnswer = { rule: RuleId | null; facts: readonly AskFact[]; hits: SearchHits | null; tripId: number | null };
 export type SearchAnswer = { rule: HitRuleId | null; facts: readonly (HitFact | UnreadableFact)[]; hits: SearchHits | null };
 
 export type AiBlock = 'entitlement' | 'unavailable' | 'region' | 'offline' | 'quota' | 'consent';
@@ -83,7 +105,7 @@ export type AiGate = {
 };
 
 /** `use-trip-hub` の結果はそのまま渡せる */
-export type AskHub = { base: TripHubBase; plus: TripHubPlus; dayDigest: (date: string) => DayDigestResult };
+export type AskHub = { base: TripHubBase; plus: TripHubPlus; categories: HubCategories; dayDigest: (date: string) => DayDigestResult };
 
 export type SearchInput = {
   text: string;
@@ -94,8 +116,6 @@ export type SearchInput = {
 };
 export type ConsultInput = SearchInput & {
   hub: AskHub;
-  /** 分類別の合計。読んでいなければ null。旅行が違う値は使わない */
-  categoryTotals: { tripId: number; rows: readonly CategoryTotal[] } | null;
   ai: AiGate;
 };
 
@@ -110,7 +130,8 @@ export type ConsultRoute =
   | { kind: 'too_long'; max: number; handoff: Handoff }
   | { kind: 'local'; layer: 1 | 2; answer: LocalAnswer; escalate: AiOffer; handoff: Handoff }
   | { kind: 'offer'; layer: 3 | 4; offer: AiOffer; handoff: Handoff };
-export type UndecidedRoute = { kind: 'undecided'; text: string; handoff: Handoff; ai: AiGate };
+/** `history`＝記録のメモが読み込み中・読めないまま 0 件（「無い」ではない） */
+export type UndecidedRoute = { kind: 'undecided'; text: string; handoff: Handoff; ai: AiGate; history: 'loading' | 'failed' | null };
 
 /** 第 3 層の口。**通信しない物だけ**を入れる（入れると、文が押さないうちに外へ出る） */
 export type SmallJudge = (q: { text: string; uses: readonly AssistUse[] }) => Promise<AssistUse | null>;
@@ -118,9 +139,11 @@ export type SmallJudge = (q: { text: string; uses: readonly AssistUse[] }) => Pr
 // 型の上の約束：検索の欄の答えに AI の道は無い（足すと tsc が落ちる）
 type Nothing<T extends never> = T;
 type KeysOfUnion<T> = T extends unknown ? keyof T : never;
+type AiKeys = 'offer' | 'escalate' | 'blocked' | 'use';
 export type SearchRouteHasNoAi = [
-  Nothing<Extract<KeysOfUnion<SearchRoute>, 'offer' | 'escalate'>>,
+  Nothing<Extract<KeysOfUnion<SearchRoute>, AiKeys>>,
   Nothing<Extract<SearchRoute['kind'], 'offer' | 'undecided'>>,
+  Nothing<Extract<KeysOfUnion<SearchAnswer> | KeysOfUnion<SearchAnswer['facts'][number]> | keyof SearchHits, AiKeys>>,
 ];
 
 // ─── 語の表（§3-5） ──────────────────────────────────────────────────────────────
@@ -385,6 +408,9 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xSpent: /使ったら/.source,
     xShop: /お金|いくら/.source,
     xPack: /預|重さ|重量|キロ|届/.source,
+    xOther: /次の旅行|日目|日間|去年|昨年|来年/.source,
+    xThing: /フライト|飛行機|便|ホテル/.source,
+    xCat: /食費|食事|飲食|お土産|土産|衣類|服|交通|娯楽|宿泊費|ホテル代/.source,
   },
   en: {
     xDay: /day after|yesterday|week|weeks|weekend|month|last|previous|monday|tuesday|wednesday|thursday|friday|saturday|sunday/.source,
@@ -395,6 +421,9 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xSpent: /should/.source,
     xShop: /money|cash|how much|turn left|left of|on the left|mall/.source,
     xPack: /left luggage|turn left|left of|on the left|weight|allowance|check in|how much/.source,
+    xOther: /next trip|first day|second day|third day|last year|next year/.source,
+    xThing: /flight|hotel|restaurant/.source,
+    xCat: /food|meal|meals|dining|souvenir|souvenirs|gift|gifts|clothing|clothes|transport|transportation|entertainment/.source,
   },
   ko: {
     xDay: /모레|어제|그제|그저께|주말|다음 주|다음주|이번 주|이번주|지난|요일|다음 달|이번 달/.source,
@@ -405,6 +434,9 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xSpent: /쓰면/.source,
     xShop: /돈|얼마/.source,
     xPack: /맡기|맡길|보관|부치|부칠|무게|짐작/.source,
+    xOther: /다음 여행|째 날|일간|작년|내년/.source,
+    xThing: /비행기|항공|호텔/.source,
+    xCat: /식사|식비|기념품|선물|의류|옷|교통|오락/.source,
   },
   'zh-Hans': {
     xDay: /后天|昨天|前天|周|星期|礼拜|上次|上个|下个月|这个月/.source,
@@ -415,6 +447,9 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xSpent: /应该/.source,
     xShop: /钱|多少|购物袋/.source,
     xPack: /寄存|托运|重量|公斤|额度|位置/.source,
+    xOther: /下一个旅行|下次旅行|第一天|第二天|第三天|去年|明年/.source,
+    xThing: /航班|飞机|酒店/.source,
+    xCat: /餐饮|餐费|伙食|吃饭|纪念品|特产|服装|衣服|交通|娱乐/.source,
   },
   'zh-Hant': {
     xDay: /後天|昨天|前天|週|周|星期|禮拜|上次|上個|下個月|這個月/.source,
@@ -425,6 +460,9 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xSpent: /應該/.source,
     xShop: /錢|多少|購物袋/.source,
     xPack: /寄存|託運|托運|重量|公斤|額度|位置/.source,
+    xOther: /下一個旅行|下次旅行|第一天|第二天|第三天|去年|明年/.source,
+    xThing: /航班|飛機|飯店|酒店/.source,
+    xCat: /餐飲|餐費|伙食|吃飯|伴手禮|紀念品|服飾|衣服|交通|娛樂/.source,
   },
   th: {
     xDay: /มะรืน|เมื่อวาน|สัปดาห์|อาทิตย์|เดือน|ครั้งก่อน|วันจันทร์|วันอังคาร|วันพุธ|วันพฤหัส|วันศุกร์|วันเสาร์/.source,
@@ -436,6 +474,9 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xSpent: /ควร/.source,
     xShop: /เงิน|เท่าไหร่|เท่าไร/.source,
     xPack: /โหลด|น้ำหนัก|ฝาก/.source,
+    xOther: /ทริปถัดไป|ทริปหน้า|วันที่|ปีที่แล้ว|ปีหน้า/.source,
+    xThing: /เที่ยวบิน|โรงแรม/.source,
+    xCat: /อาหาร|ของฝาก|เสื้อผ้า|การเดินทาง|ค่าเดินทาง|ความบันเทิง/.source,
   },
   es: {
     xDay: /pasado manana|la manana|esta manana|cada manana|ayer|anteayer|semana|mes|lunes|martes|miercoles|jueves|viernes|sabado|domingo|ultimo viaje|viaje anterior/.source,
@@ -446,6 +487,9 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xSpent: /deberia/.source,
     xShop: /dinero|cuanto/.source,
     xPack: /falta mi|falta una|falta la|peso|facturar/.source,
+    xOther: /proximo viaje|primer dia|segundo dia|tercer dia|ano pasado/.source,
+    xThing: /vuelo|hotel|restaurante/.source,
+    xCat: /comida|comidas|recuerdos|regalos|ropa|transporte|ocio/.source,
   },
   fr: {
     xDay: /apres-demain|apres demain|hier|avant-hier|semaine|week-end|weekend|mois|dernier|precedent|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche/.source,
@@ -457,6 +501,9 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xShop: /argent|combien/.source,
     xPack: /poids|enregistrer|consigne|combien/.source,
     xRemind: /vaccin/.source,
+    xOther: /prochain voyage|premier jour|deuxieme jour|troisieme jour|annee derniere/.source,
+    xThing: /vol|hotel|restaurant/.source,
+    xCat: /repas|nourriture|souvenir|souvenirs|cadeau|cadeaux|vetements|transport|transports|loisirs/.source,
   },
   de: {
     xDay: /ubermorgen|am morgen|heute morgen|jeden morgen|gestern|vorgestern|morgen fruh|woche|wochenende|monat|letzte|letzten|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag/.source,
@@ -467,6 +514,9 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xSpent: /sollte/.source,
     xShop: /geld|wie viel|wieviel/.source,
     xPack: /gepack fehlt|koffer fehlt|gewicht|aufgeben|wie viel/.source,
+    xOther: /nachste reise|nachsten reise|ersten tag|zweiten tag|dritten tag|letztes jahr/.source,
+    xThing: /flug|hotel|restaurant/.source,
+    xCat: /essen|souvenir|souvenirs|geschenke|kleidung|transport|unterhaltung/.source,
   },
   pt: {
     xDay: /depois de amanha|ontem|anteontem|semana|mes|passada|passado|anterior|segunda|terca|quarta|quinta|sexta|sabado|domingo/.source,
@@ -477,6 +527,9 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xSpent: /deveria/.source,
     xShop: /dinheiro|quanto/.source,
     xPack: /falta minha|falta a mala|falta uma|peso|despachar/.source,
+    xOther: /proxima viagem|primeiro dia|segundo dia|terceiro dia|ano passado/.source,
+    xThing: /voo|hotel|restaurante/.source,
+    xCat: /refeicao|refeicoes|comida|alimentacao|lembrancas|presentes|roupa|roupas|transporte|lazer/.source,
   },
   id: {
     xDay: /lusa|kemarin|minggu|akhir pekan|bulan|lalu|sebelumnya|senin|selasa|rabu|kamis|jumat|sabtu/.source,
@@ -487,6 +540,9 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xSpent: /sebaiknya/.source,
     xShop: /uang|berapa/.source,
     xPack: /berat|bagasi|titip|berapa/.source,
+    xOther: /perjalanan berikutnya|hari pertama|hari kedua|hari ketiga|tahun lalu/.source,
+    xThing: /penerbangan|hotel|restoran/.source,
+    xCat: /makanan|makan|oleh-oleh|pakaian|baju|transportasi|hiburan/.source,
   },
   vi: {
     xDay: /ngày kia|ngày mốt|hôm qua|hôm kia|tuần|tháng|lần trước|chuyến trước|thứ hai|thứ ba|thứ tư|thứ năm|thứ sáu|thứ bảy|chủ nhật/.source,
@@ -497,6 +553,9 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xSpent: /nên/.source,
     xShop: /tiền|bao nhiêu|trời/.source,
     xPack: /ký gửi|cân nặng|gửi|bao nhiêu/.source,
+    xOther: /chuyến đi tiếp theo|ngày thứ|năm ngoái|năm sau/.source,
+    xThing: /chuyến bay|khách sạn/.source,
+    xCat: /ăn uống|đồ ăn|quà|quần áo|di chuyển|đi lại|giải trí/.source,
   },
   it: {
     xDay: /dopodomani|dopo domani|ieri|altro ieri|settimana|fine settimana|mese|scorso|scorsa|precedente|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica/.source,
@@ -507,6 +566,9 @@ const EXCLUDES: Record<AppLanguage, Record<string, string>> = {
     xSpent: /dovrei/.source,
     xShop: /soldi|quanto/.source,
     xPack: /manca la|manca una|manca il|peso|imbarcare/.source,
+    xOther: /prossimo viaggio|primo giorno|secondo giorno|terzo giorno|anno scorso/.source,
+    xThing: /volo|hotel|ristorante/.source,
+    xCat: /pasto|pasti|cibo|souvenir|regali|abiti|vestiti|trasporto|trasporti|intrattenimento/.source,
   },
 };
 
@@ -515,11 +577,11 @@ const DAY_WORDS = ['today', 'tomorrow'] as const;
 const RULES: readonly Rule[] = [
   { id: 'overlaps', target: ['S'], ask: ['overlap'], not: ['xDay', 'xPlan'] },
   { id: 'gaps', target: ['S', ...DAY_WORDS], ask: ['free'], not: ['xDay', 'xPlan'] },
-  { id: 'budget_left', target: ['B'], ask: ['left'], not: ['xDay', 'xWhere', 'xTime', 'xBudget'] },
-  { id: 'next_reminder', target: ['R'], ask: ['next', 'when'], not: ['xDay', 'xRemind'] },
-  { id: 'next_event', target: ['S'], ask: ['next'], not: ['xDay', 'xPlan'] },
+  { id: 'budget_left', target: ['B'], ask: ['left'], not: [...DAY_WORDS, 'xDay', 'xWhere', 'xTime', 'xBudget', 'xCat'] },
+  { id: 'next_reminder', target: ['R'], ask: ['next', 'when'], not: [...DAY_WORDS, 'xDay', 'xRemind'] },
+  { id: 'next_event', target: ['S'], ask: ['next'], not: ['xDay', 'xPlan', 'xThing'] },
   { id: 'day_events', target: ['S'], ask: DAY_WORDS, not: ['xDay', 'xPlan'] },
-  { id: 'rate_now', target: ['X'], ask: ['now', 'much'], not: ['xDay', 'xWhere', 'xRate'] },
+  { id: 'rate_now', target: ['X'], ask: ['now', 'much'], not: ['tomorrow', 'xDay', 'xWhere', 'xRate'] },
   { id: 'record_totals', target: ['C'], ask: ['much'], not: [...DAY_WORDS, 'xDay', 'xWhere', 'xTime', 'xSpent'] },
   { id: 'shopping_left', target: ['H'], ask: ['left', 'undone'], not: ['xDay', 'xWhere', 'xTime', 'xShop'] },
   { id: 'packing_left', target: ['P'], ask: ['left', 'undone'], not: ['xDay', 'xWhere', 'xTime', 'xPack'] },
@@ -584,7 +646,7 @@ export function matchRule(text: string, language: AppLanguage): RuleMatch | null
   const languages: AppLanguage[] = [...new Set<AppLanguage>([isAppLanguage(language) ? language : 'en', 'en'])];
   for (const l of languages) {
     for (const rule of RULES) {
-      if (has(l, rule.target) && has(l, rule.ask) && !languages.some((x) => has(x, rule.not))) {
+      if (has(l, rule.target) && has(l, rule.ask) && !languages.some((x) => has(x, ['xOther', ...rule.not]))) {
         return { rule: rule.id, today: languages.some((x) => has(x, ['today'])), tomorrow: languages.some((x) => has(x, ['tomorrow'])) };
       }
     }
@@ -592,14 +654,104 @@ export function matchRule(text: string, language: AppLanguage): RuleMatch | null
   return null;
 }
 
+// ─── 文の中の通貨 ────────────────────────────────────────────────────────────────
+
+const codesNamed = (word: string): readonly CurrencyCode[] => CURRENCY_CODES.filter((c) => (
+  ruleText(DICTIONARIES.en[`currency.name.${c}`] as string).includes(word)
+));
+
+/** 国を言わない呼び方（13 言語）と記号。どれか 1 つが旅行の通貨なら、その旅行の話とみなす */
+const CURRENCY_FAMILIES: readonly (readonly [RegExp, readonly CurrencyCode[]])[] = [
+  [/ドル|dollar|dollars|dolar|dolares|dollaro|dollari|달러|美金|ดอลลาร์|đô la|\$/, codesNamed('dollar')],
+  [/ユーロ|euro|euros|유로|欧元|歐元|ยูโร|€/, ['EUR']],
+  [/ポンド|pound|pounds|libra|libras|livre|pfund|sterlina|파운드|英镑|英鎊|ปอนด์|bảng|£/, ['GBP', 'EGP']],
+  [/ウォン|원화|韩元|韓元|วอน|₩/, ['KRW']],
+  [/円|yen|yens|iene|ienes|yên|엔화|เยน|¥/, ['JPY']],
+  [/¥/, ['CNY']],
+  [/バーツ|baht|바트|泰铢|泰銖|บาท|฿/, ['THB']],
+  [/フラン|franc|franken|franco|프랑|法郎/, ['CHF']],
+  [/ペソ|peso|pesos|페소|比索|披索/, ['MXN', 'PHP']],
+  [/ルピー|rupee|rupees|루피|卢比|盧比|รูปี|rupia|rupias|roupie|rupie/, ['INR', 'IDR']],
+  [/ルピア|rupiah|루피아|รูเปียห์/, ['IDR']],
+  [/元|yuan|renminbi|위안|หยวน|nhân dân tệ/, ['CNY', 'TWD', 'HKD']],
+  [/won|원 환|ウォン|วอน/, ['KRW']],
+  [/盾|dong|ドン|ด่ง|việt nam đồng|동 환율/, ['VND', 'IDR']],
+  [/リラ|lira|lire|里拉|리라|ลีรา/, ['TRY']],
+  [/レアル|雷亚尔|雷亞爾|헤알|เรอัล|reais|do real|del real|du real|real today/, ['BRL']],
+  [/リンギット|ringgit|林吉特|令吉|링깃|ริงกิต/, ['MYR']],
+  [/ディルハム|dirham|dirhams|迪拉姆|디르함|เดอร์แฮม/, ['AED']],
+  [/クローネ|クローナ|コルナ|krone|kroner|krona|kronor|koruna|couronne|corona|coroa|克朗|크로네|크로나|코루나|โครน|โครูนา/, ['DKK', 'NOK', 'SEK', 'CZK']],
+  [/ズウォティ|zloty|złoty|esloti|兹罗提|茲羅提|즈워티|ซลอตี/, ['PLN']],
+  [/フォリント|forint|florim|fiorino|福林|포린트|โฟรินต์/, ['HUF']],
+  [/ランド|rand|兰特|蘭特|랜드|แรนด์/, ['ZAR']],
+  [/シェケル|shekel|shekels|sheqel|谢克尔|謝克爾|셰켈|เชเกล/, ['ILS']],
+  [/リヤル|riyal|riyals|rial|里亚尔|里亞爾|리얄|ริยาล/, ['SAR']],
+];
+/** 地名の中に出る短いカタカナ（ロンドン・アイルランド）は、前がカタカナなら数えない */
+const KATAKANA_TAILS = /^(?:ドン|ランド|リラ)$/;
+/** 小文字で打っても通貨コードとみなさない（英語の try・フランス語の ils） */
+const CODE_WORDS: ReadonlySet<string> = new Set(['try', 'ils']);
+
+type Mention = { from: number; to: number; codes: readonly CurrencyCode[] };
+
+function spansOf(subject: string, word: string, codes: readonly CurrencyCode[]): Mention[] {
+  // アクセントなしで比べる（dólar と dolar）。文の側も落として渡す
+  const bareWord = stripAccents(word);
+  const edge = LATIN_WORD.test(bareWord);
+  const out: Mention[] = [];
+  for (let at = subject.indexOf(bareWord); at !== -1; at = subject.indexOf(bareWord, at + 1)) {
+    const end = at + bareWord.length;
+    const after = subject.charAt(end) === 's' ? subject.charAt(end + 1) : subject.charAt(end);
+    if (edge && (LATIN_LETTER.test(subject.charAt(at - 1)) || LATIN_LETTER.test(after))) continue;
+    if (KATAKANA_TAILS.test(word) && KATAKANA.test(subject.charAt(at - 1))) continue;
+    out.push({ from: at, to: end, codes });
+  }
+  return out;
+}
+
+/** 文が名指しした通貨（1 つの呼び方ごとに、あり得るコードの並び）。コード・画面の言語と英語の通貨名・国を言わない呼び方 */
+export function mentionedCurrencies(text: string, language: AppLanguage): readonly (readonly CurrencyCode[])[] {
+  const typed = stripAccents(ruleText(text));
+  const found: Mention[] = [];
+  for (const code of CURRENCY_CODES) {
+    const lower = code.toLowerCase();
+    if (!CODE_WORDS.has(lower) || new RegExp(`(^|[^A-Za-z])${code}($|[^A-Za-z])`).test(text)) found.push(...spansOf(typed, lower, [code]));
+    for (const l of [isAppLanguage(language) ? language : 'en', 'en'] as const) {
+      found.push(...spansOf(typed, ruleText(DICTIONARIES[l][`currency.name.${code}`] as string), [code]));
+    }
+  }
+  for (const [pattern, codes] of CURRENCY_FAMILIES) {
+    for (const word of pattern.source.split('|')) found.push(...spansOf(typed, ruleText(word.replace('\\', '')), codes));
+  }
+  // 通貨の名前を先に見つけた順に採る（「豪ドル」の中の「ドル」は数えない）。同じ所は、あり得るコードを足す
+  const taken: Mention[] = [];
+  for (const m of found) {
+    const same = taken.find((x) => x.from === m.from && x.to === m.to);
+    if (same) same.codes = [...same.codes, ...m.codes];
+    else if (!taken.some((x) => m.from < x.to && x.from < m.to)) taken.push({ ...m });
+  }
+  return taken.map((m) => m.codes);
+}
+
+/** 文の通貨が、旅行の通貨（local・home）でない物を含む。旅行の通貨が分からない時は偽（値は答えない状態なので） */
+function asksOtherCurrency(input: ConsultInput): boolean {
+  const base = input.hub.base;
+  if (base.kind !== 'trip') return false;
+  const own = base.rate.state === 'ready' ? [base.rate.value.local, base.rate.value.home]
+    : base.rate.reason === 'domestic' && base.records.state === 'ready' ? [base.records.value.currency] : null;
+  return own !== null && mentionedCurrencies(input.text, input.language).some((codes) => !codes.some((c) => own.includes(c)));
+}
+
 // ─── ハブの値の答え ──────────────────────────────────────────────────────────────
 
-const NOT_REGISTERED: readonly AskFact[] = [{ kind: 'not_registered' }];
-const NONE_UPCOMING: readonly AskFact[] = [{ kind: 'none_upcoming' }];
-const unreadable = (state: 'loading' | 'failed'): UnreadableFact[] => [{ kind: 'unreadable', state }];
+const NOT_REGISTERED: readonly FactBody[] = [{ kind: 'not_registered' }];
+const NONE_UPCOMING: readonly FactBody[] = [{ kind: 'none_upcoming' }];
+const unreadable = (state: 'loading' | 'failed'): UnreadableBody[] => [{ kind: 'unreadable', state }];
+const ofTrip = <T extends FactBody>(facts: readonly T[], tripId: number | null): (T & OfTrip)[] => facts.map((f) => ({ ...f, tripId }));
+const hubTripId = (input: ConsultInput): number | null => (input.hub.base.kind === 'trip' ? input.hub.base.trip.id : null);
 
 /** `ready` でないハブの状態 → 答え。null＝この規則では答えない（権利が無い） */
-function closedFacts(kind: Exclude<TripHubPlus['kind'], 'ready'>): readonly AskFact[] | null {
+function closedFacts(kind: Exclude<TripHubPlus['kind'], 'ready'>): readonly FactBody[] | null {
   switch (kind) {
     case 'loading': return unreadable('loading');
     case 'failed':
@@ -614,13 +766,16 @@ function closedFacts(kind: Exclude<TripHubPlus['kind'], 'ready'>): readonly AskF
 /** 宿泊と日中の予定のような、片方だけ長い組は「重なり」と答えない（`isNotableOverlap` と同じ決め） */
 const notable = (pairs: readonly HubOverlap[]) => pairs.filter((p) => p.spanning !== 'one');
 
-function baseFacts(rule: 'budget_left' | 'rate_now' | 'record_totals', input: ConsultInput): readonly AskFact[] {
+function baseFacts(rule: 'budget_left' | 'rate_now' | 'record_totals', input: ConsultInput): readonly FactBody[] {
   const base = input.hub.base;
   if (base.kind === 'loading') return unreadable('loading');
   if (base.kind === 'failed') return unreadable('failed');
   if (base.kind !== 'trip') return NOT_REGISTERED;
   if (rule === 'rate_now') {
-    if (base.rate.state === 'none') return base.rate.reason === 'domestic' ? [{ kind: 'domestic' }] : NOT_REGISTERED;
+    if (base.rate.state === 'none') {
+      if (base.rate.reason === 'domestic') return [{ kind: 'domestic' }];
+      return base.rate.reason === 'notFetched' ? [{ kind: 'rate_not_fetched' }] : NOT_REGISTERED;
+    }
     const { usable, storedRate, date, fetchedAt, local, home, mode } = base.rate.value;
     return [{ kind: 'rate', usable, storedRate, date, fetchedAt, local, home, mode }];
   }
@@ -628,57 +783,115 @@ function baseFacts(rule: 'budget_left' | 'rate_now' | 'record_totals', input: Co
     const part = base.budget;
     if (part.state === 'none') return NOT_REGISTERED;
     if (part.state !== 'ready') return unreadable(part.state);
-    return [{ kind: 'budget', remaining: part.value.remaining, currency: part.value.currency }];
+    const { remaining, budget, purchased, currency } = part.value;
+    return [{ kind: 'budget', remaining, budget, purchased, currency }];
   }
   const part = base.records;
   if (part.state === 'none') return NOT_REGISTERED;
   if (part.state !== 'ready') return unreadable(part.state);
   const r = part.value;
   if (r.purchasedCount + r.candidateCount === 0) return NOT_REGISTERED;
-  const byCategory = input.categoryTotals?.tripId === base.trip.id ? input.categoryTotals.rows : null;
-  return [{ kind: 'totals', purchased: r.purchasedTotal, candidate: r.candidateTotal, byCategory, currency: r.currency }];
+  return [{ kind: 'totals', purchased: r.purchasedTotal, candidate: r.candidateTotal, byCategory: categoryPart(input.hub.categories, base.trip.id), currency: r.currency }];
 }
 
-/** 指定した日の要約。その日に何も無ければ null */
-function dayFact(digest: DayDigest): AskFact | null {
-  if (digest.events.length + digest.continuing.length === 0) return null;
-  return { kind: 'day', digest: { ...digest, overlaps: notable(digest.overlaps) } };
+/** 分類別の合計。ほかの旅行の値は「読み込み中」（前の旅行の値を出さない） */
+function categoryPart(categories: HubCategories, tripId: number): CategoryPart {
+  switch (categories.state) {
+    case 'ready': return categories.value.tripId === tripId ? { state: 'ready', rows: categories.value.rows } : { state: 'loading' };
+    case 'idle':
+    case 'none': return { state: 'not_read' };
+    default: return { state: categories.state };
+  }
 }
 
-/** 「今日」「明日」の要約。終了した旅行には今日も明日も無い */
-function dayFacts(input: ConsultInput, plus: Extract<TripHubPlus, { kind: 'ready' }>, match: RuleMatch): readonly AskFact[] {
+/** 空きの意味。空きは、長い滞在でない時刻つきの予定の間で測る（`buildDayDigest`） */
+function gapStatus(digest: DayDigest, allDayIds: ReadonlySet<string>): GapStatus {
+  if (digest.gaps.length > 0) return 'some';
+  const timed = [...digest.continuing, ...digest.events].filter((id) => !allDayIds.has(id) && !digest.spanning.includes(id));
+  return timed.length >= 2 ? 'full' : 'too_few';
+}
+
+const allDayIdsOf = (input: ConsultInput): ReadonlySet<string> => new Set(input.state.events.filter((e) => e.allDay).map((e) => e.id));
+
+/** 「今日」「明日」の要約。終了した旅行には今日も明日も無い。2 日を聞かれた時は、空の日も「0 件の日」として並べる（どちらの日かが分かる） */
+function dayFacts(input: ConsultInput, plus: Extract<TripHubPlus, { kind: 'ready' }>, match: RuleMatch): readonly FactBody[] {
   if (plus.today === null) return plus.sections.events === 0 ? NOT_REGISTERED : NONE_UPCOMING;
   const dates = [
     ...(match.today || !match.tomorrow ? [plus.today.date] : []),
     ...(match.tomorrow ? [nextLocalDate(plus.today.date)] : []),
   ];
-  const facts: AskFact[] = [];
+  const allDay = allDayIdsOf(input);
+  const facts: FactBody[] = [];
   let any = false;
   for (const date of dates) {
     if (date === null) return unreadable('failed');
     const result = input.hub.dayDigest(date);
     if (result.kind === 'invalid_date') return unreadable('failed');
     if (result.kind !== 'ready') return closedFacts(result.kind) ?? NOT_REGISTERED;
-    const fact = dayFact(result.digest);
-    any ||= fact !== null;
-    // 2 日を聞かれた時は、空の日も「0 件の日」として並べる（どちらの日かが分かる）
-    facts.push({ kind: 'day', digest: fact?.kind === 'day' ? fact.digest : result.digest });
+    const digest = { ...result.digest, overlaps: notable(result.digest.overlaps) };
+    any ||= digest.events.length + digest.continuing.length > 0;
+    facts.push({ kind: 'day', digest, gaps: gapStatus(digest, allDay) });
   }
   return any ? facts : NOT_REGISTERED;
 }
 
+/**
+ * 次の予定：ハブの時刻つきの予定と、今日から後で最初に終日の予定がある日の終日の予定（ハブの `nextEvent` は終日を含まない）。
+ * どちらも無い時だけ「無い」
+ */
+function nextEventFacts(input: ConsultInput, plus: Extract<TripHubPlus, { kind: 'ready' }>, tripId: number | null): readonly FactBody[] {
+  const s = plus.sections;
+  const today = plus.today?.date;
+  const day = today === undefined || tripId === null ? undefined
+    : groupEventsByDay(input.state.events.filter((e) => isLive(e)), tripId).find((d) => d.date >= today && d.events.some((e) => e.allDay));
+  const ids = [...(s.nextEvent === null ? [] : [s.nextEvent.id]), ...(day?.events.filter((e) => e.allDay).map((e) => e.id) ?? [])];
+  if (ids.length > 0) return ids.map((id) => ({ kind: 'event', id }));
+  return s.events === 0 ? NOT_REGISTERED : NONE_UPCOMING;
+}
+
+/** 「無い」「0 件」と言っている答え（保存の結果が分からない間は言わない） */
+function saysNone(fact: FactBody, rule: HubRuleId): boolean {
+  switch (fact.kind) {
+    case 'not_registered':
+    case 'none_upcoming':
+    case 'no_reminder_soon': return true;
+    case 'count': return fact.value === 0;
+    case 'overlaps': return fact.pairs.length === 0;
+    case 'day':
+      return fact.digest.events.length + fact.digest.continuing.length === 0
+        || (rule === 'overlaps' && fact.digest.overlaps.length === 0) || (rule === 'gaps' && fact.gaps !== 'some');
+    default: return false;
+  }
+}
+
 function hubFacts(match: RuleMatch, input: ConsultInput): readonly AskFact[] | null {
   const rule = match.rule;
-  if (rule === 'budget_left' || rule === 'rate_now' || rule === 'record_totals') return baseFacts(rule, input);
+  const tripId = hubTripId(input);
+  if (rule === 'budget_left' || rule === 'rate_now' || rule === 'record_totals') {
+    // ほかの通貨のレートを聞かれた時は、この旅行のレートを答えない
+    if (rule === 'rate_now' && asksOtherCurrency(input)) return null;
+    return ofTrip(baseFacts(rule, input), tripId);
+  }
   const plus = input.hub.plus;
   if (plus.kind !== 'ready') {
-    if (plus.kind === 'no_trip' && rule === 'shopping_left' && plus.dailyShoppingUnchecked > 0) {
-      return [{ kind: 'count', of: 'shopping_daily', value: plus.dailyShoppingUnchecked }];
+    if (plus.kind === 'no_trip' && rule === 'shopping_left' && plus.dailyShoppingTotal > 0) {
+      return ofTrip([{ kind: 'count', of: 'shopping_daily', value: plus.dailyShoppingUnchecked }], null);
     }
-    return closedFacts(plus.kind);
+    const closed = closedFacts(plus.kind);
+    return closed === null ? null : ofTrip(closed, tripId);
   }
+  const facts = plusFacts(match, input, plus, tripId);
+  if (facts === null) return null;
+  if (plus.notice === 'saveUnknown' && facts.some((f) => saysNone(f, rule))) return ofTrip(unreadable('failed'), tripId);
+  // 日常の買い物は、どの旅行の物でもない
+  return facts.map((f) => ({ ...f, tripId: f.kind === 'count' && f.of === 'shopping_daily' ? null : tripId }));
+}
+
+function plusFacts(
+  match: RuleMatch, input: ConsultInput, plus: Extract<TripHubPlus, { kind: 'ready' }>, tripId: number | null,
+): readonly FactBody[] | null {
   const s = plus.sections;
-  switch (rule) {
+  switch (match.rule) {
     case 'overlaps':
       if (match.today || match.tomorrow) return dayFacts(input, plus, match);
       return s.events === 0 ? NOT_REGISTERED : [{ kind: 'overlaps', pairs: notable(s.overlaps) }];
@@ -686,8 +899,7 @@ function hubFacts(match: RuleMatch, input: ConsultInput): readonly AskFact[] | n
     case 'day_events':
       return dayFacts(input, plus, match);
     case 'next_event':
-      if (s.nextEvent !== null) return [{ kind: 'event', id: s.nextEvent.id }];
-      return s.events === 0 ? NOT_REGISTERED : NONE_UPCOMING;
+      return nextEventFacts(input, plus, tripId);
     case 'next_reminder': {
       const next = s.nextReminder;
       switch (next.state) {
@@ -696,12 +908,12 @@ function hubFacts(match: RuleMatch, input: ConsultInput): readonly AskFact[] | n
         case 'failed': return unreadable(next.state);
         case 'ringsOff':
         case 'ended': return s.reminders === 0 ? NOT_REGISTERED : [{ kind: 'rings_off' }];
-        case 'none': return s.reminders === 0 ? NOT_REGISTERED : NONE_UPCOMING;
+        case 'none': return s.reminders === 0 ? NOT_REGISTERED : [{ kind: 'no_reminder_soon', days: PROPLUS_LIMITS.notificationWindowDays }];
       }
       break;
     }
     case 'shopping_left': {
-      const facts: AskFact[] = [];
+      const facts: FactBody[] = [];
       const { trip, daily } = s.shopping;
       if (trip.total > 0) facts.push({ kind: 'count', of: 'shopping_trip', value: trip.unchecked });
       if (daily.total > 0) facts.push({ kind: 'count', of: 'shopping_daily', value: daily.unchecked });
@@ -727,37 +939,57 @@ function hitAnswer(parsed: ParsedSearch, hits: SearchHits | null): { rule: HitRu
   const asked = (...kinds: string[]) => parsed.questions.some((q) => kinds.includes(q.kind));
   const { events, listItems } = hits.data;
   if (asked('time', 'date') && events.total > 0) {
-    return { rule: 'event_time', facts: events.items.map((e) => ({ kind: 'event', id: e.id })) };
+    return { rule: 'event_time', facts: events.items.map((e) => ({ kind: 'event', id: e.id, tripId: e.tripId })) };
   }
   if (asked('checked', 'unchecked') && listItems.total > 0) {
-    return { rule: 'item_checked', facts: listItems.items.map((x) => ({ kind: 'item', id: x.id, checked: x.checked })) };
+    return { rule: 'item_checked', facts: listItems.items.map((x) => ({ kind: 'item', id: x.id, checked: x.checked, tripId: x.tripId })) };
   }
   return null;
 }
 
-/** 記録のメモがまだ読めていない・読めない */
-const historyFacts = (history: HistorySearchState): UnreadableFact[] => (
-  history.status === 'loading' || history.status === 'failed' ? unreadable(history.status) : []
+/** 開いている旅行の予定とリスト（日常の分も）だけで答える。無ければ null */
+function ownAnswer(input: ConsultInput, parsed: ParsedSearch, tripId: number | null): ReturnType<typeof hitAnswer> {
+  if (tripId === null) return null;
+  const state = {
+    ...input.state,
+    events: input.state.events.filter((e) => e.tripId === tripId),
+    listItems: input.state.listItems.filter((x) => x.tripId === tripId || x.tripId === null),
+  };
+  return hitAnswer(parsed, searchHits({ ...input, state, history: { status: 'idle' } }));
+}
+
+const waitingOf = (history: HistorySearchState): 'loading' | 'failed' | null => (
+  history.status === 'loading' || history.status === 'failed' ? history.status : null
 );
+/** 記録のメモがまだ読めていない・読めない */
+const historyFacts = (history: HistorySearchState, tripId: number | null): UnreadableFact[] => {
+  const state = waitingOf(history);
+  return state === null ? [] : ofTrip(unreadable(state), tripId);
+};
 
 /** 検索の欄。`none` は、記録のメモも読み終えて 0 件の時だけ。権利と読み込みの状態の門は画面（`resolveSearchScreen`） */
 export function routeSearch(input: SearchInput): SearchRoute {
-  if (searchNeedle(input.text) === '') return { kind: 'prompt' };
+  if (searchNeedle(input.text) === '' || !assistHasVisible(input.text)) return { kind: 'prompt' };
   if (input.text.trim().length > SEARCH_QUERY_MAX_LENGTH) return { kind: 'too_long', max: SEARCH_QUERY_MAX_LENGTH };
   const hits = searchHits(input);
   const answer = hitAnswer(parseSearchTerms(input.text, input.language), hits);
   if (answer) return { kind: 'local', layer: 2, answer: { ...answer, hits } };
-  const waiting = historyFacts(input.history);
+  const waiting = historyFacts(input.history, null);
   if (hits === null && waiting.length === 0) return { kind: 'none' };
   return { kind: 'local', layer: 1, answer: { rule: null, facts: waiting, hits } };
 }
 
 // ─── 相談の欄 ────────────────────────────────────────────────────────────────────
 
-/** 日付か時刻らしい並び */
+/** 日付か時刻らしい並び（`normalizeForSearch` の後で見る） */
 const DATE_OR_TIME = new RegExp([
-  /\d{1,2}:\d{2}/, /\d{1,2} ?(?:時|点|點|시|am\b|pm\b)/, /\d{1,2} ?(?:月|월) ?\d{1,2} ?(?:日|号|號|일)/, /\d{4}-\d{1,2}-\d{1,2}/,
-  /(?:^|[^\d])\d{1,2}\/\d{1,2}(?!\d)/, /\bday ?\d/, /\d ?日目/,
+  /\d{1,2}:\d{2}/, /\d{1,2} ?(?:時|点|點|시|am\b|pm\b)/, /\b\d{1,2}h\d{2}/, /\d{1,2} ?(?:月|월) ?\d{1,2} ?(?:日|号|號|일)/,
+  /\d{4}-\d{1,2}-\d{1,2}/, /\b\d{1,2}\.\d{1,2}\.(?!\d)/, /\b(?:day|tag|jour|d[ií]a) ?\d/, /\d ?日目/, /第 ?[0-9一二三四五六七八九十]+ ?天/, /\d ?일 ?차/,
+  /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.? ?\d{1,2}(?!\d)/,
+  // 年つきの斜線は前後どちらでも。行の頭の n/m は日付、行の途中は分数の形（1/2・1/3・1/4・2/3・3/4）を除く
+  /\d{4}\/\d{1,2}\/\d{1,2}/, /\d{1,2}\/\d{1,2}\/\d{4}/,
+  /^[\s・\-*•(\[【]{0,3}\d{1,2}\/\d{1,2}(?!\d)/,
+  /(?:^|[^\d\/])(?!(?:1\/[234]|2\/3|3\/4)(?!\d))\d{1,2}\/\d{1,2}(?![\d\/])/,
 ].map((r) => r.source).join('|'));
 
 /** 地図のリンク・旅程らしい文（3 行以上で、日付か時刻のある行が 2 行以上）→「取り込みで開く」の案内。止めない */
@@ -768,13 +1000,14 @@ export function handoffOf(text: string): Handoff {
 }
 
 /** 使えない理由。順：権限 → 停止中 → 地域 → 圏外 → 枠 → 同意（送れないと分かる物の同意は取らない） */
-export function aiBlockOf(gate: AiGate, use: AssistUse): AiBlock | null {
+export function aiBlockOf(gate: AiGate, use: AssistUse, units: number | null = ASSIST_LIMITS[use].units): AiBlock | null {
   if (gate.access !== 'full') return 'entitlement';
-  if (!gate.available) return 'unavailable';
+  // 1 回分の数が未定の間は、中継が開かないので停止中と同じ
+  if (!gate.available || units === null) return 'unavailable';
   if (!gate.regionAllowed) return 'region';
   if (!gate.online) return 'offline';
-  // 1 回分の数は未定（null）の間は 1
-  if (typeof gate.remaining === 'number' && gate.remaining < (ASSIST_LIMITS[use].units ?? 1)) return 'quota';
+  // 残りが分からない（null・undefined）時は止めない。数でない値（NaN）は足りない側
+  if (typeof gate.remaining === 'number' && !(gate.remaining >= units)) return 'quota';
   return gate.consented ? null : 'consent';
 }
 
@@ -782,7 +1015,7 @@ const offerOf = (gate: AiGate, use: AssistUse): AiOffer => ({ use, blocked: aiBl
 
 /** 相談の欄の振り分け。端末で答えられない時は `undecided`（`settleRoute` へ） */
 export function routeConsult(input: ConsultInput): ConsultRoute | UndecidedRoute {
-  if (searchNeedle(input.text) === '') return { kind: 'prompt' };
+  if (searchNeedle(input.text) === '' || !assistHasVisible(input.text)) return { kind: 'prompt' };
   const text = input.text.trim();
   const handoff = handoffOf(text);
   const max = ASSIST_LIMITS.trip_question.question_max_chars;
@@ -791,14 +1024,19 @@ export function routeConsult(input: ConsultInput): ConsultRoute | UndecidedRoute
   const hits = searchHits(input);
   const match = matchRule(text, input.language);
   const facts = match === null ? null : hubFacts(match, input);
-  const hit = facts === null ? hitAnswer(parseSearchTerms(text, input.language), hits) : null;
-  const local = (layer: 1 | 2, answer: LocalAnswer): ConsultRoute => (
-    { kind: 'local', layer, answer, escalate: offerOf(input.ai, 'trip_question'), handoff }
+  const tripId = hubTripId(input);
+  let hit: ReturnType<typeof hitAnswer> = null;
+  if (facts === null) {
+    const parsed = parseSearchTerms(text, input.language);
+    hit = ownAnswer(input, parsed, tripId) ?? hitAnswer(parsed, hits);
+  }
+  const local = (layer: 1 | 2, answer: Omit<LocalAnswer, 'tripId'>): ConsultRoute => (
+    { kind: 'local', layer, answer: { ...answer, tripId }, escalate: offerOf(input.ai, 'trip_question'), handoff }
   );
   if (match !== null && facts !== null) return local(2, { rule: match.rule, facts, hits });
   if (hit !== null) return local(2, { ...hit, hits });
-  if (hits !== null) return local(1, { rule: null, facts: historyFacts(input.history), hits });
-  return { kind: 'undecided', text, handoff, ai: input.ai };
+  if (hits !== null) return local(1, { rule: null, facts: historyFacts(input.history, tripId), hits });
+  return { kind: 'undecided', text, handoff, ai: input.ai, history: waitingOf(input.history) };
 }
 
 /** 第 3 層を呼んで決める。答えが null・失敗・時間切れ・表に無い値なら、どれも同じ「簡易相談」の提案（第 4 層） */
@@ -824,8 +1062,9 @@ export async function settleRoute(
 export type AskEntrances = { search: boolean; consult: boolean; buttons: boolean };
 
 /** 出してよい入口。圏外・停止中・地域の外は入口を閉じない（`AiOffer.blocked` で理由を出す） */
-export function askEntrances(access: ProPlusAccess, loadStatus: ProPlusLoadStatus): AskEntrances {
-  const readable = loadStatus.status === 'ok' || loadStatus.status === 'empty';
+export function askEntrances(access: ProPlusAccess, loadStatus: ProPlusLoadStatus, deleteIncomplete: boolean): AskEntrances {
+  // 削除の途中は読めないのと同じ（`resolveSearchScreen`）
+  const readable = !deleteIncomplete && (loadStatus.status === 'ok' || loadStatus.status === 'empty');
   const search = readable && proPlusCapability(access, 'search').view;
   const ai = readable && access === 'full';
   return { search, consult: ai, buttons: ai };
@@ -838,6 +1077,9 @@ export function askFactKey(fact: AskFact): MessageKey | null {
   switch (fact.kind) {
     case 'not_registered': return 'proplus.ask.notRegistered';
     case 'none_upcoming': return 'proplus.ask.noneUpcoming';
+    /** `{days}` を渡す */
+    case 'no_reminder_soon': return 'proplus.reminders.next.none';
+    case 'rate_not_fetched': return 'fx.settings.status.none';
     case 'rings_off': return 'proplus.ask.ringsOff';
     case 'domestic': return 'proplus.ask.domestic';
     case 'unreadable': return fact.state === 'loading' ? 'proplus.ui.loading' : 'proplus.ask.unreadable';
@@ -863,14 +1105,15 @@ export const ASK_TOO_LONG_KEY: MessageKey = 'proplus.ask.tooLong';
 
 // ─── 名前の一致（ボタンからだけ使う） ────────────────────────────────────────────
 
-/** 場所の無い予定の題に、スポットの名前（整えた後 2 字以上）が入っている組。2 つ以上なら全部返し、選ばない */
+/** その旅行の場所の無い予定の題に、スポット（その旅行と旅行なしの物）の名前（整えた後 2 字以上）が入っている組。2 つ以上なら全部返し、選ばない */
 export function matchPlaces(
-  events: readonly TripEvent[], places: readonly { id: string; name: string; deletedAt: string | null }[],
+  events: readonly TripEvent[], places: readonly { id: string; tripId: number | null; name: string; deletedAt: string | null }[],
+  tripId: number,
 ): readonly PlaceMatch[] {
-  const names = places.filter((p) => isLive(p))
+  const names = places.filter((p) => isLive(p) && (p.tripId === tripId || p.tripId === null))
     .map((p) => ({ id: p.id, name: normalizeForSearch(p.name).trim() }))
     .filter((p) => Array.from(p.name).length >= 2);
-  return events.filter((e) => isLive(e) && !e.placeId).flatMap((e) => {
+  return events.filter((e) => e.tripId === tripId && isLive(e) && !e.placeId).flatMap((e) => {
     const title = normalizeForSearch(e.title);
     const placeIds = names.filter((p) => title.includes(p.name)).map((p) => p.id);
     return placeIds.length > 0 ? [{ eventId: e.id, placeIds }] : [];
@@ -899,9 +1142,26 @@ const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const COUNT_IDS: readonly string[] = [...RULE_IDS, ...ASSIST_USES, 'none'];
 const isCountKey = (key: string) => {
   const [entry, layer, id, result, ...rest] = key.split('|');
-  return rest.length === 0 && (ASK_ENTRIES as readonly string[]).includes(entry) && ASK_LAYERS.some((l) => String(l) === layer)
-    && COUNT_IDS.includes(id) && (ASK_RESULTS as readonly string[]).includes(result);
+  if (rest.length !== 0 || !(ASK_ENTRIES as readonly string[]).includes(entry) || !ASK_LAYERS.some((l) => String(l) === layer)
+    || !COUNT_IDS.includes(id) || !(ASK_RESULTS as readonly string[]).includes(result)) return false;
+  return isPossible(entry, Number(layer), id, result);
 };
+
+const HIT_RULE_IDS: readonly string[] = ['event_time', 'item_checked'] satisfies HitRuleId[];
+const isUse = (id: string) => (ASSIST_USES as readonly string[]).includes(id);
+/**
+ * あり得る組：第 3・4 層＝用途の提案と送信。第 1 層＝id なしで答えた・0 件。第 2 層＝規則（ボタンは端末で終わる用途も）。
+ * 検索の欄は第 2 層まで（規則は 2 つ）。ボタンは第 1・3 層を通らない
+ */
+function isPossible(entry: string, layer: number, id: string, result: string): boolean {
+  if (entry === 'search' && layer > 2) return false;
+  if (entry === 'button' && (layer === 1 || layer === 3)) return false;
+  if (layer >= 3) return isUse(id) && (result === 'offered' || result === 'sent');
+  if (result !== 'answered' && result !== 'empty') return false;
+  if (layer === 1) return id === 'none';
+  if (entry === 'search') return HIT_RULE_IDS.includes(id);
+  return (RULE_IDS as readonly string[]).includes(id) || (entry === 'button' && isUse(id));
+}
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function previousMonth(month: string): string {
