@@ -153,14 +153,16 @@ export const UNKNOWN_QUOTA: AiQuota = { textRemaining: null, textLimit: null, vo
  * 中継は 'available'／'unavailable' の2つだけを返す。欄が無い（古い中継・模擬）・形が違う時は undefined＝分からない
  */
 export type AiRegionStatus = 'available' | 'unavailable';
-export type AiRegion = { text?: AiRegionStatus; voice?: AiRegionStatus };
+export type AiRegion = { text?: AiRegionStatus; voice?: AiRegionStatus; itinerary?: AiRegionStatus };
 
 /** `quota` 応答の `region` を読む。欄が無い・null・配列・形が違う値は、その機能を「分からない」（undefined）にする（作り話の値を足さない） */
 export function regionFromJson(v: unknown): AiRegion {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return { text: undefined, voice: undefined };
   const o = v as Record<string, unknown>;
   const status = (x: unknown): AiRegionStatus | undefined => (x === 'available' || x === 'unavailable' ? x : undefined);
-  return { text: status(o.text), voice: status(o.voice) };
+  // itinerary（旅程の取り込み）は読めた時だけ欄を作る。欄が無ければ、取り込みの側は「使えない」と読む（itinerary-read-core）
+  const itinerary = status(o.itinerary);
+  return { text: status(o.text), voice: status(o.voice), ...(itinerary ? { itinerary } : {}) };
 }
 
 /**
@@ -229,6 +231,8 @@ export type AiErrorCode =
   | 'translation_rejected'
   /** 要求元の国・地域が、事業者の対応地域の外（中継が 451 で断る。2026-12-03）。送り直さない・利用枠は減らない */
   | 'region_unavailable'
+  /** 旅程の取り込み（PP-09-A）だけの 2 語（設計書 pp09 §5-8）：予定が 1 件も無い（回数に数えない）・処理済みの冪等キー（答えの `counted` で数えたかが分かる） */
+  | 'no_items' | 'already_processed'
   | 'unknown';
 
 export type AiRecovery = 'retry' | 'retry_later' | 'use_device_translation' | 'restore_purchase' | 'shorten' | 'reconnect' | 'consent' | 'none';
@@ -274,12 +278,21 @@ export function isAiErrorResumable(code: AiErrorCode): boolean {
 const KNOWN_CODES = new Set<AiErrorCode>([
   'not_entitled', 'quota_exceeded', 'busy', 'budget_stop', 'provider_error', 'pending_link', 'resume_rejected',
   'rate_limited', 'input_too_long', 'offline', 'unconfigured', 'consent_required', 'unsupported_language', 'translation_rejected',
-  'region_unavailable',
+  'region_unavailable', 'no_items', 'already_processed',
 ]);
 
 export function normalizeErrorCode(code: unknown): AiErrorCode {
   return typeof code === 'string' && KNOWN_CODES.has(code as AiErrorCode) ? (code as AiErrorCode) : 'unknown';
 }
+
+/** 翻訳（文章・音声）の入口で使う語彙：旅程の取り込みだけの 2 語は、足す前と同じ `unknown` として扱う */
+export function toTranslationErrorCode(code: unknown): AiErrorCode {
+  const c = normalizeErrorCode(code);
+  return c === 'no_items' || c === 'already_processed' ? 'unknown' : c;
+}
+
+/** 旅程の取り込み 1 回が使う、文章翻訳の回数（Human 決定 H-X47。中継の台帳の `units` と同じ値） */
+export const ITINERARY_TEXT_UNITS = 2;
 
 /**
  * テキスト翻訳の再試行の方針。再試行するのは通信の揺れ（offline・provider_error）だけで、回数は最大2回。
@@ -427,7 +440,7 @@ export function voiceReducer(s: VoiceState, e: VoiceEvent): VoiceState {
           if (m.reason === 'client_disconnected' && s.phase !== 'draining') return voiceReducer(s, { type: 'socket_lost' });
           return { ...s, phase: 'closed', closedReason: s.closedReason === 'background' ? 'background' : (m.reason ?? null), resumeToken: null, playing: false };
         case 'error': {
-          const code = normalizeErrorCode(m.code);
+          const code = toTranslationErrorCode(m.code);
           return { ...s, phase: 'error', error: code, resumeToken: isAiErrorResumable(code) ? s.resumeToken : null };
         }
       }

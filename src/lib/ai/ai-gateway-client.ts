@@ -15,21 +15,27 @@
  */
 import { RESOLVED_AI_GATEWAY_URL } from '@/config/ai-gateway-resolved';
 import { DEV_PRO_PLUS_PREVIEW } from '@/config/feature-flags';
-import { normalizeErrorCode, regionFromJson, textLanguagesOf, type AiErrorCode, type AiQuota } from '@/lib/ai/ai-translation-core';
+import { normalizeErrorCode, regionFromJson, textLanguagesOf, toTranslationErrorCode, type AiErrorCode, type AiQuota } from '@/lib/ai/ai-translation-core';
 import { usePurchasesStore } from '@/stores/purchases-store';
 
 import { shouldReexchangeAfterDenied, shouldRefreshAfter } from './ai-auth-core';
 import { AI_CONSENT_VERSION } from './ai-consent';
+import { CONVERSATION_SPEAKING_MESSAGE, CONVERSATION_STOP_MESSAGE, conversationHello, conversationUrlFor, createConversationGate, utteranceMessage } from './ai-conversation-protocol';
+import { AI_ITINERARY_CONSENT_VERSION } from './ai-itinerary-consent';
 import { aiGuardAnyPair } from './ai-language-core';
 import { forgetGatewayToken, getGatewayToken, reexchangeAfterDenied } from './ai-auth-client';
-import type { AiGateway, AiServices, TextTranslateResult, VoiceConnection } from './ai-gateway-types';
+import type { AiGateway, AiServices, ConversationConnection, ItineraryExtractResult, TextTranslateResult, VoiceConnection } from './ai-gateway-types';
 import { createMockGateway } from './ai-gateway-mock';
 import { closeEvent, helloMessage, parseServerMessage, STOP_MESSAGE, voiceUrlFor } from './voice-protocol-core';
 
 const TIMEOUT_MS = 20_000;
+/** 旅程の取り込みだけの時間切れ。中継の事業者の時間切れ（25 秒）より長くする（設計書 pp09 §5-2） */
+const ITINERARY_TIMEOUT_MS = 35_000;
 // session を受ける前に閉じた接続が続いた回数。upgrade の 401（トークンの期限・失効）と通信の断は端末から区別できないので、
 // 2回続いた時だけトークンを捨てる（1回の通信の断でトークンの交換を挟み、圏外で再開が尽きないように。2026-11-26 検収）
 let sessionlessCloses = 0;
+// 会話の口：**開かないまま**閉じた接続が続いた回数（開けば認証は通っている）。2 回目の 1 度だけトークンを捨てる（音声の口の数えとは混ぜない）
+let unopenedConversationCloses = 0;
 
 function appUserId(): string | null {
   return usePurchasesStore.getState().customerInfo?.originalAppUserId ?? null;
@@ -50,16 +56,24 @@ function quotaFromJson(q: Record<string, unknown> | undefined): Partial<AiQuota>
 function servicesFromJson(v: unknown): AiServices {
   const s = (v && typeof v === 'object' ? v : {}) as Record<string, { available?: unknown } | undefined>;
   const flag = (x: { available?: unknown } | undefined) => (typeof x?.available === 'boolean' ? x.available : undefined);
-  return { text: flag(s.text), voice: flag(s.voice) };
+  const itinerary = flag(s.itinerary);
+  return { text: flag(s.text), voice: flag(s.voice), ...(itinerary === undefined ? {} : { itinerary }) };
 }
 
-async function fetchJson(url: string, init: RequestInit): Promise<{ status: number; body: Record<string, unknown> } | null> {
+/** `unreadable`：本文を読めなかった（受信の途中の切断・時間切れ・JSON でない）。body は {} */
+type HttpReply = { status: number; body: Record<string, unknown>; unreadable?: true };
+
+async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Promise<HttpReply | null> {
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, { ...init, signal: ctrl.signal });
-    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    return { status: res.status, body };
+    let unreadable = false;
+    const body = (await res.json().catch(() => {
+      unreadable = true;
+      return {};
+    })) as Record<string, unknown>;
+    return { status: res.status, body, ...(unreadable ? { unreadable: true as const } : {}) };
   } catch {
     return null;
   } finally {
@@ -72,8 +86,8 @@ function createHttpGateway(base: string): AiGateway {
    * トークン付きで送る。401 ならトークンを取り直して1回だけ送り直す。
    * @returns 応答、または送る前の失敗（利用者のIDが無い・証拠が取れない）の語彙
    */
-  type Authed = { early: AiErrorCode } | { response: { status: number; body: Record<string, unknown> } | null };
-  async function authed(path: string, init: RequestInit & { headers?: Record<string, string> }): Promise<Authed> {
+  type Authed = { early: AiErrorCode } | { response: HttpReply | null };
+  async function authed(path: string, init: RequestInit & { headers?: Record<string, string> }, timeoutMs: number = TIMEOUT_MS): Promise<Authed> {
     const id = appUserId();
     if (!id) return { early: 'not_entitled' };
     for (let attempt = 0; ; attempt += 1) {
@@ -82,7 +96,7 @@ function createHttpGateway(base: string): AiGateway {
       const r = await fetchJson(`${base}${path}`, {
         ...init,
         headers: { 'content-type': 'application/json', ...(init.headers ?? {}), 'x-app-user-id': id, authorization: `Bearer ${tok.token}` },
-      });
+      }, timeoutMs);
       if (r && shouldRefreshAfter(r.status, attempt)) {
         forgetGatewayToken();
         continue;
@@ -94,7 +108,7 @@ function createHttpGateway(base: string): AiGateway {
           const again = await fetchJson(`${base}${path}`, {
             ...init,
             headers: { 'content-type': 'application/json', ...(init.headers ?? {}), 'x-app-user-id': id, authorization: `Bearer ${fresh.token}` },
-          });
+          }, timeoutMs);
           return { response: again };
         }
       }
@@ -121,7 +135,28 @@ function createHttpGateway(base: string): AiGateway {
       if (r.status === 200 && typeof r.body.translation === 'string') {
         return { ok: true, translation: r.body.translation, quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
       }
-      return { ok: false, code: normalizeErrorCode(r.body.error), quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
+      return { ok: false, code: toTranslationErrorCode(r.body.error), quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
+    },
+    async extractItinerary(req, key): Promise<ItineraryExtractResult> {
+      // 送る欄はここで組み直す（呼ぶ側の値に余分な欄があっても送らない）
+      const trip = req.trip ? { start: req.trip.start, end: req.trip.end } : undefined;
+      const a = await authed('/v1/itinerary/extract', {
+        method: 'POST',
+        headers: { 'idempotency-key': key, 'x-ai-itinerary-consent-version': String(AI_ITINERARY_CONSENT_VERSION) },
+        body: JSON.stringify({ lines: req.lines, lang: req.lang, ...(trip ? { trip } : {}) }),
+      }, ITINERARY_TIMEOUT_MS);
+      if ('early' in a) return { ok: false, code: a.early };
+      const r = a.response;
+      // 応答の本文を読めなかった（どの状態でも）：中継の答えは必ず JSON なので、手前の層の画面か受信の途中の切断。中継は数えた後かもしれない。
+      // 「届いたか分からない」として同じキーで送り直せるようにする（新しいキーにすると 2 回目の分を使う）
+      if (!r || r.unreadable) return { ok: false, code: 'offline' };
+      const body = r.body as Record<string, unknown> | null;
+      const quota = quotaFromJson(body?.quota as Record<string, unknown> | undefined);
+      if (r.status === 200) return { ok: true, body, quota };
+      // 中継の断りは必ず `error` の文字列を持つ。無い JSON は手前の層の答えで、中継が数えたかは分からない
+      if (typeof body?.error !== 'string') return { ok: false, code: 'offline' };
+      const counted = body.counted;
+      return { ok: false, code: normalizeErrorCode(body.error), ...(typeof counted === 'boolean' ? { counted } : {}), quota };
     },
     async getQuota() {
       const a = await authed('/v1/quota', { method: 'GET' });
@@ -206,14 +241,90 @@ function createHttpGateway(base: string): AiGateway {
       };
       return conn;
     },
+    async openConversation(opts, h) {
+      const id = appUserId();
+      if (!id) return { error: 'not_entitled' };
+      const url = conversationUrlFor(base, { allowInsecure: __DEV__ });
+      if (!url) return { error: 'unknown' };
+      const tok = await getGatewayToken(base, id);
+      if (!tok.ok) return { error: tok.code };
+      const gate = createConversationGate();
+      let ws: WebSocket;
+      try {
+        ws = new (WebSocket as unknown as new (u: string, p: string[] | undefined, o: { headers: Record<string, string> }) => WebSocket)(
+          url, undefined, { headers: { authorization: `Bearer ${tok.token}`, 'x-app-user-id': id, 'x-ai-consent-version': String(AI_CONSENT_VERSION) } },
+        );
+      } catch {
+        return { error: 'offline' };
+      }
+      let closedByUs = false;
+      const send = (text: string): boolean => {
+        if (closedByUs || gate.finished || ws.readyState !== WebSocket.OPEN) return false;
+        try {
+          ws.send(text);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      let opened = false;
+      ws.onopen = () => {
+        if (closedByUs) return;
+        opened = true;
+        unopenedConversationCloses = 0;
+        send(conversationHello(opts.resume));
+        h.onOpen();
+      };
+      ws.onmessage = (ev: MessageEvent) => {
+        if (closedByUs) return;
+        const m = gate.accept(ev.data);
+        if (!m) return;
+        h.onMessage(m);
+      };
+      ws.onerror = () => {
+        // onclose が続く
+      };
+      ws.onclose = () => {
+        // upgrade で断られた（451・401・403・503）か通信の断かは端末から区別できない。開かないまま 2 回続いた時だけトークンを捨てる（始める前の getQuota の 401 は別に取り直す）
+        if (!opened && !closedByUs) {
+          unopenedConversationCloses += 1;
+          if (unopenedConversationCloses === 2) forgetGatewayToken();
+        }
+        if (!closedByUs && !gate.finished) h.onClosed();
+      };
+      const conn: ConversationConnection = {
+        sendUtterance: (u) => {
+          const text = utteranceMessage(u);
+          if (text === null || closedByUs || ws.readyState !== WebSocket.OPEN || !gate.registerSend(u.id)) return false;
+          return send(text);
+        },
+        sendSpeaking: () => {
+          if (gate.hasSession) send(CONVERSATION_SPEAKING_MESSAGE);
+        },
+        stop: () => {
+          send(CONVERSATION_STOP_MESSAGE);
+        },
+        close: () => {
+          closedByUs = true;
+          try {
+            ws.close(1000);
+          } catch {
+            // 既に閉じている
+          }
+        },
+      };
+      return conn;
+    },
   };
 }
 
 const unconfigured: AiGateway = {
   kind: 'unconfigured',
   async translateText() { return { ok: false, code: 'unconfigured' }; },
+  async extractItinerary() { return { ok: false, code: 'unconfigured' }; },
   async getQuota() { return { ok: false, code: 'unconfigured' }; },
   async openVoice() { return { error: 'unconfigured' }; },
+  async openConversation() { return { error: 'unconfigured' }; },
 };
 
 let cached: AiGateway | null = null;

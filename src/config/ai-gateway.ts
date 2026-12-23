@@ -34,3 +34,10 @@ export const AI_VOICE_CAPTURE_READY = false;
  * 端末のエコー対策（iOS の voice processing）だけで足りるかは実機で確かめる。
  */
 export const AI_VOICE_HALF_DUPLEX = true;
+
+/**
+ * AI 音声翻訳の会話（PX-04 案B：端末内の認識の文字だけを中継へ送る）を使ってよいか。**実機で確かめるまで false。**
+ * true にする前に、**同意文と版（A8）・端末内の認識の確認（A2）・実機の確認**が要る。
+ * `AI_VOICE_CAPTURE_READY`（PCM の音声・閉じたまま）とは別。今これを読むのは `use-conversation-session.ts` だけで、どの画面もまだ使わない。
+ */
+export const AI_CONVERSATION_READY = false;
