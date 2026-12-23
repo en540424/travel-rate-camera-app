@@ -9,7 +9,15 @@
 2. `.claude/design-sync-v2-plan.md` — 現行デザイン移行方針（v2トークン移行・触ってはいけないロジック一覧・ロールアウト計画）
 3. このファイルの「絶対に勝手に触らないもの」「作業前に確認すること」
 
-## 開発ブランチ（2026-11-28 から）
+## 開発ブランチ
+
+**今どの branch・どの commit が基準かは、Vault の索引 `旅レートカメラ_全正式仕様完成_Human決定の反映・全要求追跡索引_2026-12-03` の §0（現在地）だけが正**（ここに commit の番号を写さない。古くなるため）。2026-12-24 の形：
+
+- 統合用＝`feat/next-integration`。新しい機能は 1 単位ずつ別の branch（worktree）で作り、独立検品に合格してから統合用へ入れる
+- `feat/i18n-multicurrency`・`feat/fx-db-v8` は、統合用の元になった版。変異の検査が終わるまで動かさない
+- main は公開済みの Build の版。取り込みは Human の判断（H-P12）
+
+### 2026-11-28 の決め（経緯。上と食い違う所は上が正）
 
 - **旅レートカメラの開発（Pro+・多言語・多通貨とも）は `feat/i18n-multicurrency` を基準にする**（H-GX01 の結果）。この branch は `feat/proplus-core-and-store-assets`（`bba5ccb`）の全 commit を含む直系の子孫で、merge は不要だった（Fable 5.2 の独立検証・blocker 0）
 - `feat/proplus-core-and-store-assets` は **`bba5ccb` で凍結・保持**（削除しない・commit しない）。そこから作業を再開しない。もし誰かが commit した時は、`feat/i18n-multicurrency` から `integrate/proplus-i18n` を作って取り込む
