@@ -451,7 +451,7 @@ test('GX-07 G4：AI 翻訳の画面の配線（部品は useT・会話の文は�
   // 処理部の関数へは t を渡す
   ok(screen.includes('validateTextRequest(req, t)'));
   ok(screen.includes('describeAiError(error, t)'));
-  ok(screen.includes('conversationQuotaLine(quota, link, t)'));
+  ok(screen.includes('conversationQuotaLine(shownQuota, link, t)'));
   ok(screen.includes('buildConversationView({') && screen.includes('}, t);'));
   ok(screen.includes("t('aiTranslate.text.label', { count: n, max: DEFAULT_TEXT_MAX_CHARS })"));
   // 既存のキーを再利用

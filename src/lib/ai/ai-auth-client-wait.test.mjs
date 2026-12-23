@@ -74,3 +74,49 @@ test('A-3 上限あり：自分の交換が固まれば、上限ちょうどで�
   assert.equal(next().token, 'tok-1');
   assert.equal(log.proofs, 2);
 });
+
+/** すぐ返る証拠と、状態・本文を指定できる中継 */
+function quick(reply) {
+  const log = { fetches: 0 };
+  globalThis.__proofs = () => Promise.resolve([{ jws: 'j' }]);
+  globalThis.fetch = async () => {
+    log.fetches += 1;
+    return reply?.(log.fetches) ?? { status: 200, json: async () => ({ token: `tok-${log.fetches}`, expires_at: new Date(Date.now() + 600_000).toISOString() }) };
+  };
+  return log;
+}
+
+test('A-4 上限あり：使えるトークンがあれば交換しない。別の利用者のトークンは使わない', async () => {
+  const log = quick();
+  const M = await import('./ai-auth-client.ts?a4');
+  assert.equal((await M.getGatewayToken('https://r', 'u')).token, 'tok-1');
+  assert.equal((await M.getGatewayToken('https://r', 'u', { maxWaitMs: 6_000 })).token, 'tok-1');
+  assert.equal(log.fetches, 1);
+  assert.equal((await M.getGatewayToken('https://r', 'v', { maxWaitMs: 6_000 })).token, 'tok-2');
+});
+
+test('A-5 本文を読めない 5xx：つなぎ直し（上限あり）だけ一時的な失敗。ほかの入口の答えは変えない', async () => {
+  quick(() => ({ status: 502, json: async () => { throw new Error('html'); } }));
+  const M = await import('./ai-auth-client.ts?a5');
+  assert.deepEqual(await M.getGatewayToken('https://r', 'u', { maxWaitMs: 6_000 }), { ok: false, code: 'provider_error' });
+  assert.deepEqual(await M.getGatewayToken('https://r', 'u'), { ok: false, code: 'unknown' });
+  quick(() => ({ status: 404, json: async () => { throw new Error('html'); } }));
+  assert.deepEqual(await M.getGatewayToken('https://r', 'u', { maxWaitMs: 6_000 }), { ok: false, code: 'unknown' });
+});
+
+test('A-6 遅れて届いた前の交換は、後から始めた交換の答えを上書きしない', async (ctx) => {
+  const log = setup(ctx);
+  const M = await import('./ai-auth-client.ts?a6');
+  const first = await settled(M.getGatewayToken('https://r', 'u', { maxWaitMs: 6_000 }));
+  ctx.mock.timers.tick(6_000);
+  await flush();
+  assert.equal(first().ok, false);
+  const second = await settled(M.getGatewayToken('https://r', 'u', { maxWaitMs: 6_000 }));
+  assert.equal(second().token, 'tok-1');
+  log.release[0]([{ jws: 'old' }]);
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(log.fetches, 2, '前の交換も中継へは届いた');
+  assert.equal((await M.getGatewayToken('https://r', 'u')).token, 'tok-1');
+});

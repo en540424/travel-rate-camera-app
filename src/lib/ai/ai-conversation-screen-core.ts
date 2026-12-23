@@ -30,7 +30,8 @@ export const END_REASON_KEYS: Record<ConversationEndReason, MessageKey> = {
   budget: 'aiTranslation.closed.killSwitch',
   relay_closed: 'aiTranslation.closed.default',
   error: 'aiTranslation.closed.default',
-  timeout: 'aiTranslation.closed.timeout',
+  // 終了の途中の期限で、待っていた訳が無い時（通信の文は接続の時間切れだけ）
+  timeout: 'aiTranslation.closed.default',
   unavailable: 'aiTranslation.closed.default',
   resume_lost: 'aiTranslate.conv.end.resumeLost',
 };
@@ -44,6 +45,9 @@ export const ISSUE_KEYS: Record<ConversationIssue, MessageKey> = {
   recognition_network: 'aiTranslate.conv.issue.recognitionNetwork',
   cannot_connect: 'aiTranslate.conv.issue.cannotConnect',
   busy_wait: 'aiTranslate.conv.issue.busyWait',
+  permission_timeout: 'aiTranslate.conv.issue.permissionTimeout',
+  last_reply_missing: 'aiTranslate.conv.issue.lastReplyMissing',
+  languages_lost: 'aiTranslate.conv.issue.languagesLost',
 };
 
 export const NOTICE_KEYS: Record<ConversationNotice, MessageKey> = {
@@ -51,6 +55,7 @@ export const NOTICE_KEYS: Record<ConversationNotice, MessageKey> = {
   mic_failed: 'aiTranslate.conv.notice.micFailed',
   interrupted: 'aiTranslate.conv.notice.interrupted',
   language_unavailable: 'aiTranslate.conv.notice.languageUnavailable',
+  language_unverified: 'aiTranslate.conv.notice.languageUnverified',
   input_trimmed: 'aiTranslate.conv.notice.inputTrimmed',
   not_sent: 'aiTranslate.conv.notice.notSent',
   sent_before_switch: 'aiTranslate.conv.notice.sentBeforeSwitch',
@@ -81,9 +86,22 @@ const ISSUE_RECOVERY: Record<ConversationIssue, Recovery> = {
   disabled: 'use_device_translation', language_pair: 'use_device_translation', no_language_available: 'use_device_translation',
   mic_denied: 'none', audio_unavailable: 'use_device_translation', recognition_network: 'use_device_translation',
   cannot_connect: 'use_device_translation', busy_wait: 'none',
+  permission_timeout: 'none', last_reply_missing: 'none', languages_lost: 'use_device_translation',
 };
 
 const REASON_RECOVERY: Partial<Record<ConversationEndReason, Recovery>> = { kill_switch: 'use_device_translation', budget: 'use_device_translation' };
+
+/**
+ * 終わった後も同じ組の間は、会話で使えなくなった側を重ねる（始めるボタンも同じ判定）。
+ * `fresh`＝終わった後に確かめ直した結果（それで使えれば外す）
+ */
+export function availabilityAfterEnd(checked: ConversationAvailability, state: ConversationState, pair: { self: string; partner: string }, fresh: boolean): ConversationAvailability {
+  if (fresh || state.link !== 'ended' || state.languages.self !== pair.self || state.languages.partner !== pair.partner) return checked;
+  return { self: checked.self ?? state.unavailable.self, partner: checked.partner ?? state.unavailable.partner };
+}
+
+/** もう一度押して話す事を求める知らせ：話すボタンが押せる段だけで出す */
+const TALK_AGAIN_NOTICES: readonly ConversationNotice[] = ['no_speech', 'mic_failed', 'interrupted', 'sent_before_switch'];
 
 /** 会話が動いている段（準備中を含む）。この間は向き・相手の言語を変えられず、訳文の読み上げを始めない */
 export function isConversationLive(link: ConversationLink): link is Exclude<ConversationLink, 'idle' | 'ended'> {
@@ -103,7 +121,8 @@ export function conversationQuotaLine(quota: AiQuota, link: ConversationLink, t:
   return quota.textRemaining === null ? null : formatQuota({ ...quota, voiceRemainingMs: null }, t);
 }
 
-function monthLimitText(periodEnd: string | null, t: TypedTranslator): string {
+function monthLimitText(periodEnd: string | null, trial: boolean, t: TypedTranslator): string {
+  if (trial) return t('aiTranslate.conv.limit.trial');
   const d = periodEnd ? new Date(periodEnd) : null;
   return d && !Number.isNaN(d.getTime())
     ? t('aiTranslate.conv.limit.monthRenews', { month: d.getMonth() + 1, day: d.getDate() })
@@ -111,28 +130,33 @@ function monthLimitText(periodEnd: string | null, t: TypedTranslator): string {
 }
 
 /** 会話で出す失敗の文。上限（`quota_exceeded`）は「使い切った」と書かない */
-function errorText(code: AiErrorCode, periodEnd: string | null, t: TypedTranslator): { message: string; recovery: Recovery } {
-  if (code === 'quota_exceeded') return { message: monthLimitText(periodEnd, t), recovery: 'use_device_translation' };
+function errorText(code: AiErrorCode, periodEnd: string | null, trial: boolean, t: TypedTranslator): { message: string; recovery: Recovery } {
+  if (code === 'quota_exceeded') return { message: monthLimitText(periodEnd, trial, t), recovery: 'use_device_translation' };
   return describeAiError(code, t);
 }
 
-function limitText(limit: ConversationLimit, periodEnd: string | null, t: TypedTranslator): { message: string; recovery: Recovery } {
+function limitText(limit: ConversationLimit, periodEnd: string | null, trial: boolean, t: TypedTranslator): { message: string; recovery: Recovery } {
   const byKind: Record<ConversationLimit, { message: () => string; recovery: Recovery }> = {
     session: { message: () => t('aiTranslation.closed.sessionLimit'), recovery: 'none' },
-    month: { message: () => monthLimitText(periodEnd, t), recovery: 'use_device_translation' },
+    month: { message: () => monthLimitText(periodEnd, trial, t), recovery: 'use_device_translation' },
     other: { message: () => t('aiTranslation.closed.limit'), recovery: 'use_device_translation' },
   };
   return { message: byKind[limit].message(), recovery: byKind[limit].recovery };
 }
 
 /** 終わった理由の文。受け取れなかったつなぎ直し → 端末側の理由 → 失敗の種類 → 上限の種類 → 理由の順 */
-export function describeConversationEnd(state: ConversationState, periodEnd: string | null, t: TypedTranslator): { message: string; recovery: Recovery } | null {
+export function describeConversationEnd(state: ConversationState, periodEnd: string | null, t: TypedTranslator, trial = false): { message: string; recovery: Recovery } | null {
   const end = state.end;
   if (!end) return null;
-  if (end.reason === 'resume_lost') return { message: t(END_REASON_KEYS.resume_lost), recovery: 'none' };
+  if (end.reason === 'resume_lost') {
+    // 「直前の発話は届いたか分からない」は、この会話の最後の発話が lost の時だけ
+    const last = state.entries.at(-1);
+    const lost = last?.status === 'lost' && last.id.startsWith(`${state.idPrefix}-`);
+    return { message: t(lost ? END_REASON_KEYS.resume_lost : 'aiTranslation.error.resumeRejected'), recovery: 'none' };
+  }
   if (end.issue) return { message: t(ISSUE_KEYS[end.issue], { app: t('app.name') }), recovery: ISSUE_RECOVERY[end.issue] };
-  if (end.code) return errorText(end.code, periodEnd, t);
-  if (end.limit) return limitText(end.limit, periodEnd, t);
+  if (end.code) return errorText(end.code, periodEnd, trial, t);
+  if (end.limit) return limitText(end.limit, periodEnd, trial, t);
   return { message: t(END_REASON_KEYS[end.reason]), recovery: REASON_RECOVERY[end.reason] ?? 'none' };
 }
 
@@ -198,10 +222,10 @@ function recoveryButton(recovery: Recovery, t: TypedTranslator): ConversationVie
   return null;
 }
 
-function row(e: ConversationEntry, periodEnd: string | null, t: TypedTranslator): ConversationRow {
+function row(e: ConversationEntry, periodEnd: string | null, trial: boolean, t: TypedTranslator): ConversationRow {
   const status = e.status === 'translating' ? t('aiTranslate.text.translating')
     : e.status === 'lost' ? t('aiTranslate.conv.row.lost')
-      : e.status === 'failed' ? errorText(e.error ?? 'unknown', periodEnd, t).message
+      : e.status === 'failed' ? errorText(e.error ?? 'unknown', periodEnd, trial, t).message
         : null;
   const speech = e.speech === 'no_voice' ? t('aiTranslate.conv.row.noVoice') : e.speech === 'failed' ? t('translation.tts.failed') : null;
   return {
@@ -219,7 +243,7 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
   };
   const live = isConversationLive(state.link);
   const periodEnd = state.periodEnd ?? quota.periodEnd;
-  view.rows = [...state.entries].reverse().map((e) => row(e, periodEnd, t));
+  view.rows = [...state.entries].reverse().map((e) => row(e, periodEnd, quota.trial, t));
   // 偽の Build：準備中の文と、押せないボタンだけ
   if (!ready) {
     view.notes.push(t('aiTranslate.voice.notReady'));
@@ -241,7 +265,7 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
       }
     }
   }
-  if (state.notice) view.notes.push(t(NOTICE_KEYS[state.notice]));
+  if (state.notice && (state.link === 'active' || !TALK_AGAIN_NOTICES.includes(state.notice))) view.notes.push(t(NOTICE_KEYS[state.notice]));
 
   if (!isConversationLive(state.link)) {
     view.intro = t('aiTranslate.conv.intro');
@@ -252,11 +276,13 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
       label: t('aiTranslate.voice.start'),
       disabled: !input.usable || !input.offered || blocked || input.consent !== true || availability === null || none,
     };
-    const ended = describeConversationEnd(state, periodEnd, t);
+    const ended = describeConversationEnd(state, periodEnd, t, quota.trial);
     view.error = ended?.message ?? null;
     view.endedByUser = state.end?.reason === 'stopped' || state.end?.reason === 'left';
     if (ended) view.recovery = recoveryButton(ended.recovery, t);
-    if (none && state.end?.issue !== 'no_language_available') view.notes.push(t('aiTranslate.conv.issue.noLanguage'));
+    // 「もう一度」は始めるのと同じ門：始められない時は出さない
+    if (view.recovery?.kind === 'retry' && view.start.disabled) view.recovery = null;
+    if (none && state.end?.issue !== 'no_language_available' && state.end?.issue !== 'languages_lost') view.notes.push(t('aiTranslate.conv.issue.noLanguage'));
     // 片側でも使えない時は、端末内の翻訳への案内を出す（押した時だけ移る）
     if (!view.recovery && !blocked && availability && sides.some((s) => availability[s] !== null)) view.recovery = recoveryButton('use_device_translation', t);
     return view;
@@ -283,7 +309,8 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
     view.talk = sides.map((side) => ({
       side,
       label: t('aiTranslate.conv.talk', { language: name(side) }),
-      disabled: state.link !== 'active' || state.unavailable[side] !== null,
+      // 聞いている側（止めている間を含む）は、押しても何も起きないので押せなくする
+      disabled: state.link !== 'active' || state.unavailable[side] !== null || (turn.kind === 'mic' && turn.side === side),
     }));
   }
   if (state.provisional) view.notes.push(t('aiTranslate.voice.provisional'));

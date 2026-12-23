@@ -222,7 +222,7 @@ test('画面：送信のボタンと会話の開始を aiBlocked で押せなく
   assert.equal(send.length, 1);
   assert.equal(send[0].attrs.get('disabled'), '!usable || !textOffered || busy || n === 0 || aiBlocked');
   // 開始のボタンの出し分けは ai-conversation-screen-core（試験 S-7）。画面は aiBlocked を渡す
-  assert.match(SCREEN.text, /self, partner: uiPartner, usable, offered, blocked: aiBlocked, consent, quota,/);
+  assert.match(SCREEN.text, /self, partner: uiPartner, usable, offered, blocked: aiBlocked, consent, quota: shownQuota,/);
   const notices = findAll(SCREEN, (n) => ts.isJsxExpression(n) && norm(n).startsWith('{aiBlocked &&') && norm(n).includes("t('aiTranslate.selfUnsupported')"));
   assert.equal(notices.length, 1);
   assert.match(norm(notices[0]), /^\{aiBlocked && <Notice>\{t\('aiTranslate\.selfUnsupported'\)\}<\/Notice>\}$/);
@@ -315,6 +315,8 @@ async function runTranslate(state, { transform = (s) => s } = {}) {
     newLocalId: () => 'key-1',
     stopSpeech: () => {},
     voiceActive: false,
+    conversationRef: { current: { started: 0, live: false } },
+    withoutVoice: (q) => q,
     setBusy: () => {},
     setResult: () => {},
     setQuota: () => {},
@@ -348,6 +350,8 @@ function runStartVoice(state, { transform = (s) => s } = {}) {
     uiPartner: 'en',
     ...state,
     startedSelfRef,
+    conversationRef: { current: { started: 0, live: false } },
+    setVoiceUnknown: () => {},
     consent: true,
     setError: (e) => errors.push(e),
     stopSpeech: () => {},
@@ -1141,7 +1145,7 @@ test('U9 同意・利用枠：pt・id の人にも同意の画面の文が13言�
   const exprs = findAll(SCREEN, (n) => ts.isJsxExpression(n) && norm(n).startsWith('{consent === false'));
   assert.equal(exprs.length, 1);
   assert.doesNotMatch(norm(exprs[0]), /self|aiBlocked|requestPair|uiPartner/, '同意の欄は自分の言語に依らない');
-  assert.equal(norm(variableInitializer(SCREEN, 'quotaLine')), 'conversationQuotaLine(quota, link, t)');
+  assert.equal(norm(variableInitializer(SCREEN, 'quotaLine')), 'conversationQuotaLine(shownQuota, link, t)');
   // 'any_pair' では pt・id でも案内（selfUnsupported）は出ない（止まらない）。今の Build では出る
   for (const d of ['pt', 'id']) {
     assert.equal(derive(d, 'ja', 'self_to_partner').aiBlocked, true, `${d}：今の Build では止まる`);

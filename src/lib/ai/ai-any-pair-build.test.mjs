@@ -104,6 +104,8 @@ async function runTranslate(state, text = 'hello') {
     setBusy: () => {},
     setResult: () => {},
     setQuota: () => {},
+    conversationRef: { current: { started: 0, live: false } },
+    withoutVoice: (q) => q,
     mergeQuota: (q) => q,
     keepIdempotencyKey: () => true,
     shouldRetryText: () => false,

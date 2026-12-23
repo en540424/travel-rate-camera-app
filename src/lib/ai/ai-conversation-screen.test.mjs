@@ -50,8 +50,8 @@ test('S-1 理由・知らせ・断り・開始の失敗の全部の値に、13�
   const core = 'lib/ai/ai-conversation-core.ts';
   const tables = [
     [S.END_REASON_KEYS, unionOf(core, 'ConversationEndReason'), 13],
-    [S.ISSUE_KEYS, unionOf(core, 'ConversationIssue'), 8],
-    [S.NOTICE_KEYS, unionOf(core, 'ConversationNotice'), 7],
+    [S.ISSUE_KEYS, unionOf(core, 'ConversationIssue'), 11],
+    [S.NOTICE_KEYS, unionOf(core, 'ConversationNotice'), 8],
     [S.REFUSAL_KEYS, unionOf(core, 'ConversationListenRefusal'), 5],
     [S.START_FAILURE_KEYS, unionOf('lib/ai/ai-voice-recognition-core.ts', 'StrictStartFailure'), 7],
   ];
@@ -164,7 +164,8 @@ test('S-6 上限の文は「使い切った」と書かない（原価の上限�
   assert.equal(view(ended({ reason: 'limit', limit: 'session' })).error, t('aiTranslation.closed.sessionLimit'));
   assert.equal(view(ended({ reason: 'limit', limit: 'other' })).error, t('aiTranslation.closed.limit'));
   assert.ok(view(ended({ reason: 'error', issue: 'busy_wait', code: 'busy' })).error.includes('1分ほど'));
-  assert.equal(view(ended({ reason: 'resume_lost', code: 'offline' })).error, t('aiTranslate.conv.end.resumeLost'));
+  const lost = entry({ id: 'u-1-1', status: 'lost' });
+  assert.equal(view(ended({ reason: 'resume_lost', code: 'offline' }, { idPrefix: 'u-1', entries: [lost] })).error, t('aiTranslate.conv.end.resumeLost'));
   assert.equal(view(ended({ reason: 'error', code: 'region_unavailable' })).error, t('aiTranslation.error.regionUnavailable'));
   assert.equal(view(ended({ reason: 'error', code: 'not_entitled' })).recovery.kind, 'restore');
   assert.equal(view(ended({ reason: 'error', code: 'provider_error' })).recovery.kind, 'retry');
@@ -240,13 +241,13 @@ test('D-2 見本の認識：少しずつ返す。止めると確定と終わり�
 
 test('W-1 画面の配線：開始は画面の選択の組・始めた言語の記録・読み上げの停止・終わった後の残りの取り直し', () => {
   const screen = src('app/proplus/ai-translate.tsx');
-  assert.match(screen, /if \(aiBlocked\) return;\s*if \(!consent\) \{ setError\('consent_required'\); return; \}\s*stopSpeech\(\);\s*startedSelfRef\.current = self;\s*(\/\/.*\n\s*)?conversation\.start\(self, uiPartner\);/);
+  assert.match(screen, /if \(aiBlocked\) return;\s*if \(!consent\) \{ setError\('consent_required'\); return; \}\s*stopSpeech\(\);[\s\S]{0,160}?startedSelfRef\.current = self;\s*(\/\/.*\n\s*)?conversation\.start\(self, uiPartner\);/);
   assert.match(screen, /useConversationSession\(\{ gateway, onQuota: onVoiceQuota, self, partner: uiPartner \}\)/);
   assert.match(screen, /if \(link === 'ended'\) refreshQuota\(\);/);
   assert.match(screen, /const voiceActive = isConversationLive\(link\);/);
   // 会話の間に文章を翻訳しても、会話の訳の読み上げを止めない
   assert.match(screen, /if \(!voiceActive\) stopSpeech\(\);\s*setBusy\(true\);/);
-  assert.match(screen, /conversationQuotaLine\(quota, link, t\)/);
+  assert.match(screen, /conversationQuotaLine\(shownQuota, link, t\)/);
   assert.doesNotMatch(screen, /formatQuota/);
 });
 
@@ -267,4 +268,75 @@ test('W-2 PCM の音声の道・Apple のサーバーの認識の道を、どの
   for (const file of ['lib/ai/ai-conversation-screen-core.ts', 'lib/ai/ai-conversation-dev-recognition.ts', 'hooks/use-conversation-session.ts', 'components/proplus/conversation-panel.tsx']) {
     assert.doesNotMatch(code(file), /use-voice-session|voice-audio|openVoice|speech-recognition-service|requiresOnDeviceRecognition: false/, file);
   }
+});
+
+// ── 独立検品の直し ──
+
+test('V-1 知らせ・終わりの理由の文は取り違えない', () => {
+  const same = (state, key) => assert.ok(view(state).notes.includes(t(key)), key);
+  same(active({ notice: 'sent_before_switch' }), 'aiTranslate.conv.notice.sentBeforeSwitch');
+  same(active({ notice: 'language_unverified' }), 'aiTranslate.conv.notice.languageUnverified');
+  assert.equal(view(ended({ reason: 'superseded' })).error, t('aiTranslation.closed.superseded'));
+  assert.equal(view(ended({ reason: 'error', issue: 'cannot_connect' })).error, t('aiTranslate.conv.issue.cannotConnect'));
+  assert.equal(view(ended({ reason: 'timeout' })).error, t('aiTranslation.closed.default'));
+  for (const [issue, key] of [['permission_timeout', 'permissionTimeout'], ['last_reply_missing', 'lastReplyMissing'], ['languages_lost', 'languagesLost']]) {
+    assert.equal(view(ended({ reason: 'timeout', issue })).error, t(`aiTranslate.conv.issue.${key}`));
+  }
+  for (const reason of ['kill_switch', 'budget']) assert.equal(view(ended({ reason })).recovery.kind, 'translation', reason);
+});
+
+test('V-2 ボタン：終わった理由の案内を片側の案内で上書きしない。「もう一度」は始められる時だけ。聞いている側は押せない', () => {
+  const oneSide = { self: 'on_device_unsupported', partner: null };
+  assert.equal(view(ended({ reason: 'error', code: 'not_entitled' }), { availability: oneSide }).recovery.kind, 'restore');
+  const retry = ended({ reason: 'error', code: 'provider_error' });
+  assert.equal(view(retry).recovery.kind, 'retry');
+  for (const patch of [{ consent: false }, { usable: false }, { blocked: true }, { availability: null }]) assert.notEqual(view(retry, patch).recovery?.kind, 'retry', JSON.stringify(patch));
+  for (const phase of ['starting', 'listening', 'stopping']) {
+    const v = view(active({ turn: { kind: 'mic', mic: 1, side: 'partner', phase, final: '', interim: '' } }));
+    assert.deepEqual(v.talk.map((b) => b.disabled), [false, true], phase);
+  }
+});
+
+test('V-3 表示：使う枠の説明・この回の残り・言語の可否・断りは、当てはまる段だけ', () => {
+  assert.ok(view(make()).usage.includes(t('aiTranslate.conv.usage')));
+  for (const link of ['preparing', 'connecting']) assert.ok(!view(make({ link, sessionRemainingMs: 60_000 })).status.includes('残り'), link);
+  assert.ok(view(active({ sessionRemainingMs: 60_000 })).status.includes('残り'));
+  const lost = view(active({ unavailable: { self: null, partner: 'on_device_unsupported' } }));
+  assert.equal(lost.languages.length, 1, '会話中は使えない側だけを出す');
+  assert.ok(lost.languages[0].includes('英語'), lost.languages[0]);
+  const refused = t('aiTranslate.conv.refused.finishingPrevious');
+  assert.ok(view(active({ listenRefused: 'finishing_previous', turn: { kind: 'translating' } })).notes.includes(refused));
+  assert.ok(!view(active({ listenRefused: 'finishing_previous' })).notes.includes(refused));
+});
+
+test('V-4 もう一度押す知らせは、話すボタンが押せる段だけ。送った事の知らせは終わった後も出す', () => {
+  for (const notice of ['no_speech', 'mic_failed', 'interrupted', 'sent_before_switch']) {
+    const text = t(S.NOTICE_KEYS[notice]);
+    assert.ok(view(active({ notice })).notes.includes(text), notice);
+    for (const state of [ended({}, { notice }), make({ link: 'reconnecting', notice }), make({ link: 'draining', notice })]) assert.ok(!view(state).notes.includes(text), `${notice} ${state.link}`);
+  }
+  assert.ok(view(ended({}, { notice: 'not_sent' })).notes.includes(t('aiTranslate.conv.notice.notSent')));
+});
+
+test('V-5 体験の人の上限は無料体験の言い方。resume_lost は届いたか分からない発話がある時だけそう言う', () => {
+  const trial = { quota: { ...QUOTA, trial: true } };
+  for (const end of [{ reason: 'limit', limit: 'month' }, { reason: 'error', code: 'quota_exceeded' }]) assert.equal(view(ended(end), trial).error, t('aiTranslate.conv.limit.trial'));
+  assert.equal(view(active({ entries: [entry({ status: 'failed', error: 'quota_exceeded' })] }), trial).rows[0].status, t('aiTranslate.conv.limit.trial'));
+  const gone = (entries) => view(ended({ reason: 'resume_lost', code: 'offline' }, { idPrefix: 'u-2', entries })).error;
+  for (const entries of [[], [entry({ id: 'u-2-1' })], [entry({ id: 'u-1-1', status: 'lost' })], [entry({ id: 'u-2-1', status: 'lost' }), entry({ id: 'u-2-2' })]]) {
+    assert.equal(gone(entries), t('aiTranslation.error.resumeRejected'), JSON.stringify(entries.map((e) => [e.id, e.status])));
+  }
+  assert.equal(gone([entry({ id: 'u-2-1', status: 'lost' })]), t('aiTranslate.conv.end.resumeLost'));
+});
+
+test('V-6 終わった後も同じ組の間は使えない側を重ねる。確かめ直した後と、別の組には重ねない', () => {
+  const state = ended({}, { unavailable: { self: null, partner: 'on_device_unsupported' } });
+  const pair = { self: 'ja', partner: 'en' };
+  assert.deepEqual(S.availabilityAfterEnd(OK, state, pair, false), { self: null, partner: 'on_device_unsupported' });
+  assert.deepEqual(S.availabilityAfterEnd(OK, state, pair, true), OK);
+  assert.deepEqual(S.availabilityAfterEnd(OK, state, { self: 'ja', partner: 'ko' }, false), OK);
+  const both = ended({ reason: 'unavailable', issue: 'languages_lost' }, { unavailable: { self: 'on_device_unsupported', partner: 'on_device_unsupported' } });
+  const v = view(both, { availability: S.availabilityAfterEnd(OK, both, pair, false) });
+  assert.equal(v.start.disabled, true);
+  assert.ok(!v.notes.includes(t('aiTranslate.conv.issue.noLanguage')), '「始められません」は出さない');
 });

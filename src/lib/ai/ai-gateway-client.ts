@@ -56,10 +56,11 @@ function quotaFromJson(q: Record<string, unknown> | undefined): Partial<AiQuota>
 
 /** `services: { text: { available }, voice: { available } }` → 真偽だけ（形が違えば undefined＝不明） */
 function servicesFromJson(v: unknown): AiServices {
-  const s = (v && typeof v === 'object' ? v : {}) as Record<string, { available?: unknown } | undefined>;
+  const s = (v && typeof v === 'object' ? v : {}) as Record<string, { available?: unknown; reason?: unknown } | undefined>;
   const flag = (x: { available?: unknown } | undefined) => (typeof x?.available === 'boolean' ? x.available : undefined);
   const itinerary = flag(s.itinerary);
-  return { text: flag(s.text), voice: flag(s.voice), ...(itinerary === undefined ? {} : { itinerary }) };
+  const why = s.voice?.available === false && typeof s.voice.reason === 'string' ? s.voice.reason : undefined;
+  return { text: flag(s.text), voice: flag(s.voice), ...(why === undefined ? {} : { voiceReason: why }), ...(itinerary === undefined ? {} : { itinerary }) };
 }
 
 /** `unreadable`：本文を読めなかった（受信の途中の切断・時間切れ・JSON でない）。body は {} */

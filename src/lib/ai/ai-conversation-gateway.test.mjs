@@ -469,7 +469,16 @@ test('中継の実物とつないで：始める → 訳 → 発話ごとの失�
     close() { this.readyState = 3; this.hangUp(); }
     hangUp() { if (this.relay && !this.relay.closed) { this.relay.closed = true; for (const fn of this.relay.closers) fn(); } }
   };
-  const wait = async () => { for (let i = 0; i < 5; i += 1) { await settle(60); await w0.pump?.(); } };
+  // 中継の実物は暗号などの本物の非同期を使うので、回数でなく「そうなるまで」待つ（負荷が高い時に足りなかった）
+  const until = async (done) => {
+    for (const end = Date.now() + 30_000; !done() && Date.now() < end;) {
+      await settle(5);
+      await w0.pump?.();
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  const settled = (n) => () => w.state().entries.length === n && w.state().entries.at(-1).status !== 'translating';
+  const suspended = () => [...w0.ledgers.values()].some((e) => e.rows('SELECT state FROM sessions WHERE session_id = ?', w.state().resume?.sessionId ?? '')[0]?.state === 'suspended');
 
   const http = getAiGateway();
   const app = [];
@@ -484,20 +493,20 @@ test('中継の実物とつないで：始める → 訳 → 発話ごとの失�
   };
   const w = world({ gateway });
   w.runner.start('ja', 'en');
-  await wait();
+  await until(() => w.state().link === 'ended' || (w.state().link === 'active' && w.state().remainingMs > 0));
   assert.equal(w.state().link, 'active', JSON.stringify(w.state().end));
   assert.equal(w.state().remainingMs > 0, true);
 
   w0.advance(1_000);
   await w.say('こんにちは');
-  await wait();
+  await until(settled(1));
   assert.equal(w.state().entries[0].status, 'done', JSON.stringify(w.state().entries[0]));
   assert.ok(w.state().entries[0].translation.length > 0);
   w.speaking(null);
 
   w0.advance(6_000);
   await w.say('だめ');
-  await wait();
+  await until(settled(2));
   assert.deepEqual([w.state().entries.at(-1).status, w.state().entries.at(-1).error, w.state().link], ['failed', 'translation_rejected', 'active']);
 
   // 切断 → 再開（中継は suspended で待つ）
@@ -506,24 +515,41 @@ test('中継の実物とつないで：始める → 訳 → 発話ごとの失�
   for (const fn of first.closers) fn();
   first.app.readyState = 3;
   first.app.onclose();
-  await wait();
+  // 中継が切断を処理し終えて、台帳が再開を待つまで
+  await until(suspended);
+  assert.equal(suspended(), true);
   assert.equal(w.state().link, 'reconnecting');
   w0.advance(600);
   w.now += 600;
   w.runner.tick();
-  await wait();
+  await until(() => w.state().link !== 'reconnecting');
   assert.equal(w.state().link, 'active', JSON.stringify(w.state().end));
   w0.advance(1_000);
   await w.say('もう一度');
-  await wait();
+  await until(settled(3));
   assert.equal(w.state().entries.at(-1).status, 'done', JSON.stringify(w.state().entries.at(-1)));
   w.speaking(null);
 
   w.runner.end();
-  await wait();
+  await until(() => w.state().link === 'ended');
   assert.equal(w.state().link, 'ended');
   assert.equal(w.state().end.reason, 'stopped', JSON.stringify(w.state().end));
   delete globalThis.__token;
+});
+
+test('会話が使えない理由は、中継の services.voice.reason を読んで渡す', async () => {
+  const before = globalThis.fetch;
+  globalThis.__token = { ok: true, token: 'x' };
+  const reply = (voice) => { globalThis.fetch = async () => new Response(JSON.stringify({ quota: {}, services: { text: { available: true }, voice } }), { status: 200 }); };
+  try {
+    reply({ available: false, reason: 'kill_switch' });
+    assert.equal((await getAiGateway().getQuota()).services.voiceReason, 'kill_switch');
+    reply({ available: true, reason: null });
+    assert.equal((await getAiGateway().getQuota()).services.voiceReason, undefined);
+  } finally {
+    globalThis.fetch = before;
+    delete globalThis.__token;
+  }
 });
 
 // ── ソースの検査（§2-4：クラウドの認識・音声の口へ行かない／中身を保存しない・ログに出さない） ──

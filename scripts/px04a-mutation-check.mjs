@@ -42,6 +42,7 @@ const TESTS = [
   'src/lib/ai/ai-conversation-core.test.mjs',
   'src/lib/ai/ai-conversation-hook.test.mjs',
   'src/lib/ai/ai-auth-client-wait.test.mjs',
+  'src/lib/ai/ai-conversation-render.test.mjs',
 ];
 const TIMEOUT_MS = 300_000;
 
@@ -53,6 +54,8 @@ const CONV = 'src/lib/ai/ai-conversation-core.ts';
 const HOOK = 'src/hooks/use-conversation-session.ts';
 const SAMPLE = 'src/lib/ai/ai-conversation-dev-recognition.ts';
 const AUTH = 'src/lib/ai/ai-auth-client.ts';
+const SCREEN = 'src/app/proplus/ai-translate.tsx';
+const PANEL = 'src/components/proplus/conversation-panel.tsx';
 const J = (...lines) => lines.join('\n');
 
 /**
@@ -213,20 +216,54 @@ const M = [
   ['PA110 離脱の abort の後、AVAudioSession を解放しない', ENTRY, [['    abortNativeAndWaitForEnd(speech);\n    await closing;\n    releaseAudioSession(speech);', '    abortNativeAndWaitForEnd(speech);\n    await closing;']], { by: ['R-36'] }],
   // ── 会話の画面（A6）：出し分け・残り・上限の文・見本の認識・始める前の確認・つなぎ直し ──
   ['PA111 片側だけ使えない時に、始められなくする（両方止める）', VIEW, [['availability.self !== null && availability.partner !== null;', 'availability.self !== null || availability.partner !== null;']], { by: ['S-3'] }],
-  ['PA112 使えない側の話すボタンを有効にする', VIEW, [["      disabled: state.link !== 'active' || state.unavailable[side] !== null,", "      disabled: state.link !== 'active',"]], { by: ['S-3'] }],
+  ['PA112 使えない側の話すボタンを有効にする', VIEW, [["state.link !== 'active' || state.unavailable[side] !== null ||", "state.link !== 'active' ||"]], { by: ['S-3'] }],
   ['PA113 lost の行を失敗と同じ文にする', VIEW, [["    : e.status === 'lost' ? t('aiTranslate.conv.row.lost')", "    : e.status === 'lost' ? errorText('offline', periodEnd, t).message"]], { by: ['S-4'] }],
   ['PA114 接続中にも今月の音声の残りを出す', VIEW, [['  if (!isConversationLive(link)) return formatQuota(quota, t);', '  return formatQuota(quota, t);']], { by: ['S-5'] }],
   ['PA115 両側とも使えないのに始められる', VIEW, [['availability === null || none,', 'availability === null,']], { by: ['S-3'] }],
   ['PA116 見本の認識を release か本物の中継でも使う', SAMPLE, [["env.dev === true && env.gatewayKind === 'mock'", "env.dev === true || env.gatewayKind === 'mock'"]], { by: ['D-1'] }],
   ['PA117 遅れた確認の結果を使う', HOOK, [['      if (!stale) setChecked(', '      setChecked(']], { by: ['H-1'] }],
   ['PA118 つなぎ直しで決まった失敗も試し直す', CONV, [["      if (s.link === 'reconnecting' && RESUME_TEMPORARY.includes(e.code)) {", "      if (s.link === 'reconnecting') {"]], { by: ['C-2'] }],
-  ['PA119 つなぎ直しの一時的な失敗ですぐ終わる', CONV, [["['offline', 'busy', 'rate_limited', 'budget_stop'];", "['offline'];"]], { by: ['C-1'] }],
+  ['PA119 つなぎ直しの一時的な失敗ですぐ終わる', CONV, [["['offline', 'busy', 'rate_limited', 'budget_stop', 'provider_error'];", "['offline'];"]], { by: ['C-1'] }],
   ['PA120 公開フラグが偽なのに始められる（画面）', VIEW, [['  if (!ready) {', '  if (ready === undefined) {']], { by: ['S-7'] }],
   ['PA121 公開フラグが偽なのに始められる（hook）', HOOK, [["  const ready = AI_CONVERSATION_READY || gateway.kind === 'mock';", '  const ready = true;']], { by: ['H-3'] }],
-  ['PA122 固まったトークンの交換を引き継ぐ（上限を付けない）', AUTH, [['  if (maxWaitMs !== undefined) return within(exchange(base, appUserId), maxWaitMs);\n', '']], { by: ['A-2', 'A-3'] }],
-  ['PA123 月の上限の文を「使い切った」にする', VIEW, [["  if (code === 'quota_exceeded') return { message: monthLimitText(periodEnd, t), recovery: 'use_device_translation' };\n", '']], { by: ['S-6'] }],
+  ['PA122 固まったトークンの交換を引き継ぐ（上限を付けない）', AUTH, [['  if (maxWaitMs !== undefined) return within(exchange(base, appUserId, true), maxWaitMs);\n', '']], { by: ['A-2', 'A-3'] }],
+  ['PA123 月の上限の文を「使い切った」にする', VIEW, [["  if (code === 'quota_exceeded') return { message: monthLimitText(periodEnd, trial, t), recovery: 'use_device_translation' };\n", '']], { by: ['S-6'] }],
   ['PA124 準備中の段では、表示言語が変わっても終えない', VIEW, [["  if (!isConversationLive(input.link) || input.link === 'draining') return false;", "  if (!isConversationLive(input.link) || input.link === 'draining' || input.link === 'preparing') return false;"]], { by: ['S-9'] }],
   ['PA125 自分で終えた時も失敗の色にする', VIEW, [["state.end?.reason === 'stopped' || state.end?.reason === 'left'", 'false']], { by: ['S-1'] }],
+  // ── 独立検品の直し ──
+  ['PA126 会話を始めた後も音声の残りを出す', SCREEN, [['const shownQuota = voiceUnknown ? { ...quota, voiceRemainingMs: null } : quota;', 'const shownQuota = quota;']], { by: ['F-1'] }],
+  ['PA127 先に始めた照会の遅い答えも使う', SCREEN, [['if (seq !== quotaSeqRef.current || !r.ok) return;', 'if (!r.ok) return;']], { by: ['F-1c'] }],
+  ['PA128 終わった後に使えない側を重ねない', VIEW, [['if (fresh || state.link !== \'ended\'', 'if (true || state.link !== \'ended\'']], { by: ['V-6'] }],
+  ['PA129 確かめ直した後も重ねたままにする', HOOK, [['checked.endedRun === state.run)', 'false)']], { by: ['F-2'] }],
+  ['PA130 前面に戻っても確かめ直さない', HOOK, [['setReturned((n) => n + 1);', 'setReturned((n) => n);']], { by: ['F-2'] }],
+  ['PA131 許可の時間切れを通信の文にする', CONV, [['s.step === \'permission\' ? { issue: \'permission_timeout\' } : { code: \'offline\' }', '{ code: \'offline\' }']], { by: ['F-3'] }],
+  ['PA132 最後の訳が来ない事を知らせない', CONV, [['waiting ? { issue: \'last_reply_missing\', sendStop: true } : {}', '{}']], { by: ['F-3'] }],
+  ['PA133 停止・予算の理由を「準備中」にする', CONV, [['g.reason === \'kill_switch\' || g.reason === \'budget\' ? \'budget_stop\' : \'unconfigured\'', '\'unconfigured\'']], { by: ['F-3'] }],
+  ['PA134 通信の断に戻っても前の失敗の理由を残す', CONV, [['    s.resumeError = null;\n    return scheduleRetry(d);', '    return scheduleRetry(d);']], { by: ['F-3b'] }],
+  ['PA135 「もう一度」が行を捨てるだけにする', SCREEN, [['else if (conversationView.start && !conversationView.start.disabled) startVoice();', 'else conversation.reset();']], { by: ['F-4'] }],
+  ['PA136 新しく始めると前の行を捨てる', CONV, [['        entries: s.entries,\n', '']], { by: ['F-4'] }],
+  ['PA137 画面を離れても行を残す', CONV, [['if (d.s.entries.length > 0) d.s.entries = [];', '']], { by: ['F-4'] }],
+  ['PA138 本文を読めない 5xx を決まった失敗にする', AUTH, [['return resume && body === null && res.status >= 500', 'return false && resume']], { by: ['A-5'] }],
+  ['PA139 遅れて届いた前の交換が上書きする', AUTH, [['if (seq === exchangeSeq) cached', 'cached']], { by: ['A-6'] }],
+  ['PA140 中継へ届いた失敗を何回でも試す', CONV, [['>= CONVERSATION_RELAY_FAILURE_MAX) return giveUp(d);', '>= 99) return giveUp(d);']], { by: ['F-8'] }],
+  ['PA141 中継へ届いた失敗の後の待ちを延ばさない', CONV, [['const delay = s.resumeError !== null ?', 'const delay = false ?']], { by: ['F-8'] }],
+  ['PA142 体験の人にも月の上限の文', VIEW, [['if (trial) return t(\'aiTranslate.conv.limit.trial\');\n', '']], { by: ['V-5'] }],
+  ['PA143 話すボタンが無い段でも「もう一度押して」', VIEW, [['(state.link === \'active\' || !TALK_AGAIN_NOTICES.includes(state.notice))', 'true']], { by: ['V-4'] }],
+  ['PA144 lost が無くても「届いたか分かりません」', VIEW, [['t(lost ? END_REASON_KEYS.resume_lost : \'aiTranslation.error.resumeRejected\')', 't(END_REASON_KEYS.resume_lost)']], { by: ['V-5'] }],
+  ['PA145 聞いている側も押せる', VIEW, [[' || (turn.kind === \'mic\' && turn.side === side),', ',']], { by: ['V-2'] }],
+  ['PA146 送った後に知らせない', CONV, [['else if (s.listenStop === \'side_switch\') s.notice = \'sent_before_switch\';', '']], { by: ['F-13'] }],
+  ['PA147 確かめられない側を「文字にできません」の知らせ', CONV, [['? \'language_unverified\' : \'language_unavailable\';', '? \'language_unavailable\' : \'language_unavailable\';']], { by: ['F-14'] }],
+  ['PA148 権利が無くなっても会話を続ける', SCREEN, [['if (voiceActive && !usable) revokeVoice();', '']], { by: ['F-16'] }],
+  ['PA149 部品：話すボタンの disabled を外す', PANEL, [['              disabled={b.disabled}\n', '']], { by: ['N-2'] }],
+  ['PA150 部品：話す側を逆にする', PANEL, [['onPress={() => onTalk(b.side)}', 'onPress={() => onTalk(b.side === \'self\' ? \'partner\' : \'self\')}']], { by: ['N-2'] }],
+  ['PA151 部品：終了ボタンの disabled を外す', PANEL, [['onPress={onEnd} disabled={view.end.disabled}', 'onPress={onEnd}']], { by: ['N-3'] }],
+  ['PA152 部品：話し終わるを終了につなぐ', PANEL, [['title={view.doneTalking} onPress={onDoneTalking}', 'title={view.doneTalking} onPress={onEnd}']], { by: ['N-2'] }],
+  ['PA153 部品：行の状態を描かない', PANEL, [['          {r.status && <ThemedText style={pp.warn}>{r.status}</ThemedText>}\n', '']], { by: ['N-2'] }],
+  ['PA154 部品：言語ごとの可否を描かない', PANEL, [['      {view.languages.map((line, i) => <ThemedText key={`${i}-${line}`} style={pp.muted}>{line}</ThemedText>)}\n', '']], { by: ['N-4'] }],
+  ['PA155 部品：始めるボタンの disabled を外す', PANEL, [['onPress={onStart} disabled={view.start.disabled}', 'onPress={onStart}']], { by: ['N-1'] }],
+  ['PA156 画面：終了で状態を消すだけにする', SCREEN, [['onEnd={conversation.end}', 'onEnd={conversation.reset}']], { by: ['N-3'] }],
+  ['PA157 送れなくても「送りました」を残す', CONV, [["if (s.notice === 'sent_before_switch' || s.notice === 'input_trimmed') s.notice = null;", '']], { by: ['F-13'] }],
+  ['PA158 「送りました。もう一度押して」を押せない段でも出す', VIEW, [["'interrupted', 'sent_before_switch'];", "'interrupted'];"]], { by: ['V-4'] }],
 ];
 
 /** `by` の id（`R-4`・`L-2` など）が試験の題の先頭にあるか（`--check`） */

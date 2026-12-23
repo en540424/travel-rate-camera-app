@@ -18,7 +18,7 @@ import { resolveTtsRate, resolveVoiceSelection } from '@/config/speech-locales';
 import { hasAiConsent } from '@/lib/ai/ai-consent';
 import { createSampleRecognition, selectConversationRecognition, type ConversationRecognitionParts } from '@/lib/ai/ai-conversation-dev-recognition';
 import { createConversationRunner } from '@/lib/ai/ai-conversation-runner';
-import type { ConversationAvailability } from '@/lib/ai/ai-conversation-screen-core';
+import { availabilityAfterEnd, type ConversationAvailability } from '@/lib/ai/ai-conversation-screen-core';
 import type { AiGateway } from '@/lib/ai/ai-gateway-types';
 import type { AiQuota } from '@/lib/ai/ai-translation-core';
 import { abortStrictRecognition, checkStrictRecognitionAvailability, startStrictRecognition, stopStrictRecognition } from '@/lib/ai/ai-voice-recognition';
@@ -87,23 +87,30 @@ export function useConversationSession({ gateway, onQuota, self, partner }: {
   useEffect(() => (onQuota ? runner.subscribeQuota(onQuota) : undefined), [runner, onQuota]);
 
   // 始める前の可否。答えは確かめた組と一緒に持ち、今の組と違えば「確認中」
-  const [checked, setChecked] = useState<{ self: string; partner: string; result: ConversationAvailability } | null>(null);
+  // `endedRun`：会話の外で確かめた時の会話の番号（その会話が終わった後の結果か、を見る）
+  const [checked, setChecked] = useState<{ self: string; partner: string; endedRun: number; returned: number; result: ConversationAvailability } | null>(null);
+  // アプリが前面に戻った回数（会話の外なら確かめ直す）
+  const [returned, setReturned] = useState(0);
   useFocusEffect(useCallback(() => {
     if (!ready) return;
     let stale = false;
+    const at = runner.getState();
+    const endedRun = at.link === 'ended' || at.link === 'idle' ? at.run : -1;
     const check = (language: string) => recognizer.parts.checkRecognition(language)
       .then((r) => (r.ok ? null : r.reason), () => 'on_device_unverified' as const);
     void Promise.all([check(self), check(partner)]).then(([a, b]) => {
-      if (!stale) setChecked({ self, partner, result: { self: a, partner: b } });
+      if (!stale) setChecked({ self, partner, endedRun, returned, result: { self: a, partner: b } });
     });
     return () => {
       stale = true;
       setChecked(null);
     };
-  }, [ready, recognizer, self, partner]));
-  const availability = checked && checked.self === self && checked.partner === partner ? checked.result : null;
+  }, [ready, recognizer, runner, self, partner, returned]));
 
   const state = useSyncExternalStore(runner.subscribe, runner.getState, runner.getState);
+  const availability = checked && checked.self === self && checked.partner === partner
+    ? availabilityAfterEnd(checked.result, state, checked, checked.endedRun === state.run)
+    : null;
 
   // 期限の時計。会話が動いている間だけ回す
   const live = state.link !== 'idle' && state.link !== 'ended';
@@ -117,7 +124,11 @@ export function useConversationSession({ gateway, onQuota, self, partner }: {
     // 起動直後の 'unknown' などは前面とみなす（以後の change で直る）
     const apply = (next: string) => runner.appState(next === 'background' ? 'background' : next === 'inactive' ? 'inactive' : 'active');
     apply(AppState.currentState);
-    const sub = AppState.addEventListener('change', apply);
+    const sub = AppState.addEventListener('change', (next) => {
+      apply(next);
+      const { link } = runner.getState();
+      if (next === 'active' && (link === 'idle' || link === 'ended')) setReturned((n) => n + 1);
+    });
     return () => sub.remove();
   }, [runner]);
 
@@ -134,6 +145,7 @@ export function useConversationSession({ gateway, onQuota, self, partner }: {
     doneTalking: runner.doneTalking,
     stopSpeech: runner.stopSpeech,
     end: runner.end,
+    revoke: runner.revoke,
     reset: runner.reset,
   };
 }

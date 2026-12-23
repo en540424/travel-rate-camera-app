@@ -93,7 +93,7 @@ test('AI翻訳の画面：中継が未設定（release）の間は入力・同�
   assert.match(src, /editable=\{usable && offered\}/);
   assert.match(src, /disabled=\{!usable \|\| !textOffered \|\| busy \|\| n === 0 \|\| aiBlocked\}/, '翻訳ボタン（GX-09 U7：自分の言語が使えない時も押せない）');
   assert.match(src, /const textGate = textAvailability\(\{ offered, service: textService, region: textRegion \}\);\s*const textOffered = textGate\.canSend;/, '翻訳ボタンの textOffered は offered（中継の設定）・停止中・地域の外を含む（規則は core の textAvailability）');
-  assert.match(src, /usable, offered, blocked: aiBlocked, consent, quota,/, '会話の開始の可否の材料（出し分けは ai-conversation-screen の試験 S-7）');
+  assert.match(src, /usable, offered, blocked: aiBlocked, consent, quota: shownQuota,/, '会話の開始の可否の材料（出し分けは ai-conversation-screen の試験 S-7）');
 });
 
 test('AI翻訳の画面：二重送信の防止・前の訳文を消す・待ってから送り直す・停止の後の取り直し（2026-12-02 独立監査 N-4・SF-3・N-5）', () => {

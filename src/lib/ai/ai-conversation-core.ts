@@ -29,11 +29,15 @@ export const CONVERSATION_RESUME_DELAYS_MS = [500, 1_000, 2_000, 4_000] as const
 export const CONVERSATION_RESUME_WINDOW_MS = 25_000;
 /** 期限の手前この時間より後には、新しい接続を始めない */
 const RESUME_LAST_START_MS = 1_000;
+/** 1 つの窓で、中継へ届いた交換の失敗（混み合い・停止・5xx）はこの回数で諦める */
+export const CONVERSATION_RELAY_FAILURE_MAX = 4;
+/** 中継へ届いた失敗の後の待ち（事業者側の失敗に続けて当てない） */
+const RELAY_FAILURE_DELAYS_MS = [2_000, 4_000, 8_000] as const;
 const RESUME_MIN_DELAY_MS = 500;
 /** 開始が `busy`（前の会話が中継に残っている）の時、この間を置いて 1 回だけ試し直す */
 export const CONVERSATION_BUSY_RETRY_MS = 5_000;
 /** つなぎ直しの接続で、試し直す失敗（通信の断・混み合い・回数の上限・一時停止）。ほかの答えは決まった失敗として終える */
-const RESUME_TEMPORARY: readonly AiErrorCode[] = ['offline', 'busy', 'rate_limited', 'budget_stop'];
+const RESUME_TEMPORARY: readonly AiErrorCode[] = ['offline', 'busy', 'rate_limited', 'budget_stop', 'provider_error'];
 /** 会話の区切り（中継の 5 分）の残りがこれ以下になったら予告する */
 export const CONVERSATION_SESSION_WARN_MS = 60_000;
 /** 中継が終えた時の区切りの残りがこれ以下なら、5 分の区切りで終えたとみなす（中継は区切りの 3 秒前に入力を止める） */
@@ -64,7 +68,7 @@ export const CONVERSATION_TIMING = Object.freeze({
 /** 認識の途中の文がここまで来たら区切る（上限の手前） */
 const CUT_CHARS = 150;
 const CUT_BYTES = 450;
-const MAX_ENTRIES = 50;
+const MAX_ENTRIES = 200;
 
 export type ConversationSide = 'self' | 'partner';
 export type ConversationLink = 'idle' | 'preparing' | 'connecting' | 'active' | 'reconnecting' | 'draining' | 'ended';
@@ -110,12 +114,18 @@ export type ConversationIssue =
   | 'disabled' | 'language_pair' | 'no_language_available' | 'mic_denied' | 'audio_unavailable' | 'recognition_network'
   /** 接続できない（通信の断か、中継が接続の前に断ったかは端末から区別できない） */
   | 'cannot_connect'
+  /** マイクの許可の答えを待ったまま時間切れ */
+  | 'permission_timeout'
+  /** 終了の途中で、最後の訳が来ないまま期限 */
+  | 'last_reply_missing'
+  /** 会話の途中で、両側の認識が使えなくなった */
+  | 'languages_lost'
   /** 前の会話が中継に残っている。少し待てば始められる */
   | 'busy_wait';
 
 /** 会話は続くが、直前の回で起きた事（画面の一言） */
 export type ConversationNotice =
-  | 'no_speech' | 'mic_failed' | 'interrupted' | 'language_unavailable'
+  | 'no_speech' | 'mic_failed' | 'interrupted' | 'language_unavailable' | 'language_unverified'
   /** 上限を超えた分を切って送った */
   | 'input_trimmed'
   /** 聞き取った文を送らずに捨てた */
@@ -157,6 +167,8 @@ export type ConversationState = {
   resumeUnanswered: boolean;
   /** つなぎ直しで試し直している一時的な失敗の種類（期限が切れた時の理由にする。通信の断は null） */
   resumeError: AiErrorCode | null;
+  /** この窓で、中継へ届いた交換の失敗の回数 */
+  relayFailures: number;
   busyRetried: boolean;
   /** 接続は閉じた。読み上げが終わったら、この理由で `ended` にする */
   closing: ConversationEnd | null;
@@ -193,13 +205,13 @@ export const CONVERSATION_IDLE: ConversationState = Object.freeze({
   languages: { self: 'ja', partner: 'en' }, unavailable: { self: null, partner: null }, socket: false, resume: null, resumeCount: 0, attempt: 0,
   lostAt: null, retryAt: null, userStopped: false, lastActivityAt: 0, lastSpeakingAt: null, turn: { kind: 'none' }, entries: [],
   remainingMs: null, sessionRemainingMs: null, periodEnd: null, warnRemainingMs: null, provisional: false, notice: null, end: null,
-  opened: false, resumeUnanswered: false, resumeError: null, busyRetried: false, closing: null, drainAt: null, sessionEndsAt: null, sessionEndingSoon: false,
+  opened: false, resumeUnanswered: false, resumeError: null, relayFailures: 0, busyRetried: false, closing: null, drainAt: null, sessionEndsAt: null, sessionEndingSoon: false,
   listenStop: null, listenRefused: null,
 } as ConversationState);
 
 /** 始める前の中継への確認（`getQuota`）の結果 */
 export type ConversationGateCheck =
-  | { ok: true; remainingMs: number | null; periodEnd: string | null; region: AiRegionStatus | undefined; service: boolean | undefined }
+  | { ok: true; remainingMs: number | null; periodEnd: string | null; region: AiRegionStatus | undefined; service: boolean | undefined; reason?: string }
   | { ok: false; code: AiErrorCode };
 
 type EventBody =
@@ -221,6 +233,8 @@ type EventBody =
   | { type: 'speech_done'; token: number; issue: 'unsupported' | 'failed' | null }
   | { type: 'stop_speech' }
   | { type: 'end' }
+  /** 会話の途中で権利が無くなった（アプリの側の判定） */
+  | { type: 'revoke' }
   | { type: 'leave' }
   | { type: 'app'; app: 'active' | 'inactive' | 'background' }
   | { type: 'tick' }
@@ -333,7 +347,10 @@ function scheduleRetry(d: Draft): void {
   s.opened = false;
   const room = (s.lostAt ?? d.now) + CONVERSATION_RESUME_WINDOW_MS - RESUME_LAST_START_MS - d.now;
   if (s.resumeCount >= CONVERSATION_MAX_RESUMES || room <= RESUME_MIN_DELAY_MS) return giveUp(d);
-  s.retryAt = d.now + Math.min(room, CONVERSATION_RESUME_DELAYS_MS[Math.min(s.attempt, CONVERSATION_RESUME_DELAYS_MS.length - 1)]);
+  const usual = CONVERSATION_RESUME_DELAYS_MS[Math.min(s.attempt, CONVERSATION_RESUME_DELAYS_MS.length - 1)];
+  // 中継へ届いた失敗の後は長く待つ（通信の断に戻ったら、いつもの待ち）
+  const delay = s.resumeError !== null ? Math.max(usual, RELAY_FAILURE_DELAYS_MS[Math.min(s.relayFailures, RELAY_FAILURE_DELAYS_MS.length) - 1] ?? 0) : usual;
+  s.retryAt = d.now + Math.min(room, delay);
   s.deadline = null;
 }
 
@@ -341,7 +358,10 @@ function socketLost(d: Draft): void {
   const s = d.s;
   if (s.link === 'connecting') return finish(d, 'error', { issue: 'cannot_connect' });
   if (s.link === 'draining') return finish(d, s.userStopped ? 'stopped' : 'relay_closed');
-  if (s.link === 'reconnecting') return scheduleRetry(d);
+  if (s.link === 'reconnecting') {
+    s.resumeError = null;
+    return scheduleRetry(d);
+  }
   if (s.link !== 'active') return;
   // 聞いている途中の文は送らない。訳の途中の発話は、中継が訳して数えたかもしれないので送り直さない
   dropMic(d, 'interrupted');
@@ -350,6 +370,8 @@ function socketLost(d: Draft): void {
   s.link = 'reconnecting';
   s.lostAt = d.now;
   s.attempt = 0;
+  s.resumeError = null;
+  s.relayFailures = 0;
   scheduleRetry(d);
 }
 
@@ -384,6 +406,7 @@ function onServer(d: Draft, m: ConversationServerMessage): void {
       s.opened = false;
       s.resumeUnanswered = false;
       s.resumeError = null;
+      s.relayFailures = 0;
       s.resume = { sessionId: m.session_id, resumeToken: m.resume_token };
       s.provisional = m.provisional;
       s.lastActivityAt = d.now;
@@ -478,7 +501,6 @@ function startListening(d: Draft, side: ConversationSide): void {
     // 聞いた文がある：側の切り替えは「話し終わり」にして送る
     if (hasHeard(s.turn)) {
       stopListening(d, 'side_switch');
-      s.notice = 'sent_before_switch';
       return refuse('finishing_previous');
     }
     dropMic(d);
@@ -542,6 +564,9 @@ function submit(d: Draft): void {
     return;
   }
   if (sent !== text) s.notice = 'input_trimmed';
+  else if (s.listenStop === 'side_switch') s.notice = 'sent_before_switch';
+  // 側の切り替えで断った一言は、送った後は知らせに替える
+  if (s.listenStop === 'side_switch') s.listenRefused = null;
   addEntry(d, entry);
   s.turn = { kind: 'translating', utteranceId: id, deadline: d.now + CONVERSATION_TIMING.replyMs };
   d.fx.push({ type: 'send_utterance', conn: s.conn, utterance });
@@ -565,6 +590,11 @@ function onMicText(d: Draft, text: string, final: boolean): void {
   if ([...length].length >= CUT_CHARS || utf8Length(length) >= CUT_BYTES) stopListening(d, 'length');
 }
 
+/** 終了の途中の期限。待っていた訳があれば、受け取れなかったと分かる理由にする */
+function finishDrain(d: Draft, reason: 'stopped' | 'timeout', waiting: boolean): void {
+  finish(d, reason, waiting ? { issue: 'last_reply_missing', sendStop: true } : {});
+}
+
 function onTick(d: Draft): void {
   const s = d.s;
   const due = (at: number | null) => at !== null && d.now >= at;
@@ -579,6 +609,7 @@ function onTick(d: Draft): void {
   } else if (t.kind === 'translating') {
     // 答えが来ない：気づかない切断（half-open）かもしれないので、切断と同じに扱う（その発話は送り直さない。stop は送らない）
     if (due(t.deadline)) {
+      if (s.link === 'draining') return finishDrain(d, 'timeout', true);
       if (s.link !== 'active') return finish(d, 'timeout', { code: 'offline', sendStop: true });
       dropSocket(d, false);
       return socketLost(d);
@@ -588,7 +619,7 @@ function onTick(d: Draft): void {
   }
 
   if (s.link === 'preparing') {
-    if (due(s.deadline)) finish(d, 'timeout', { code: 'offline' });
+    if (due(s.deadline)) finish(d, 'timeout', s.step === 'permission' ? { issue: 'permission_timeout' } : { code: 'offline' });
   } else if (s.link === 'connecting') {
     if (due(s.deadline)) finish(d, 'timeout', { issue: 'cannot_connect' });
     else if (!s.socket && due(s.retryAt)) {
@@ -600,7 +631,10 @@ function onTick(d: Draft): void {
   } else if (s.link === 'reconnecting') {
     if (s.lostAt !== null && d.now - s.lostAt >= CONVERSATION_RESUME_WINDOW_MS) return giveUp(d);
     if (s.socket) {
-      if (due(s.deadline)) scheduleRetry(d);
+      if (due(s.deadline)) {
+        s.resumeError = null;
+        scheduleRetry(d);
+      }
     } else if (due(s.retryAt)) {
       s.conn += 1;
       s.socket = true;
@@ -610,7 +644,7 @@ function onTick(d: Draft): void {
       d.fx.push({ type: 'open', conn: s.conn, resume: s.resume });
     }
   } else if (s.link === 'draining') {
-    if (!s.closing && due(s.deadline)) finish(d, s.userStopped ? 'stopped' : 'timeout');
+    if (!s.closing && due(s.deadline)) finishDrain(d, s.userStopped ? 'stopped' : 'timeout', s.turn.kind === 'translating');
   } else if (s.link === 'active' && s.turn.kind === 'none' && d.now - s.lastActivityAt >= CONVERSATION_TIMING.idleMs) {
     finish(d, 'idle', { sendStop: true });
   }
@@ -627,6 +661,8 @@ function apply(d: Draft, e: ConversationEvent): void {
         run: s.run + 1, conn: s.conn, mic: s.mic, speech: s.speech, seq: s.seq, foreground: s.foreground,
         idPrefix: `${e.idPrefix.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || 'u'}-${s.run + 1}`,
         languages: { self: e.self, partner: e.partner },
+        // 前の会話の行は残して下に続ける（id は run と seq で重ならない）
+        entries: s.entries,
         link: 'preparing', step: 'check', deadline: d.now + CONVERSATION_TIMING.checkMs,
       };
       d.s = next;
@@ -646,7 +682,8 @@ function apply(d: Draft, e: ConversationEvent): void {
       s.periodEnd = g.periodEnd;
       if (g.region === 'unavailable') return fail(d, 'region_unavailable');
       // 中継が「会話を提供できる」と答えた時だけ進む（分からない時も始めない）
-      if (g.service !== true) return fail(d, 'unconfigured');
+      // 停止・予算の理由は停止の文（「準備中」は公開前と知らない理由だけ）
+      if (g.service !== true) return fail(d, g.reason === 'kill_switch' || g.reason === 'budget' ? 'budget_stop' : 'unconfigured');
       if (g.remainingMs === 0) return fail(d, 'quota_exceeded');
       s.unavailable = { self: e.self, partner: e.partner };
       if (e.self !== null && e.partner !== null) return finish(d, 'unavailable', { issue: 'no_language_available' });
@@ -680,6 +717,7 @@ function apply(d: Draft, e: ConversationEvent): void {
       s.socket = false;
       if (s.link === 'reconnecting' && RESUME_TEMPORARY.includes(e.code)) {
         s.resumeError = e.code === 'offline' ? null : e.code;
+        if (e.code !== 'offline' && (s.relayFailures += 1) >= CONVERSATION_RELAY_FAILURE_MAX) return giveUp(d);
         return scheduleRetry(d);
       }
       return fail(d, e.code);
@@ -695,6 +733,8 @@ function apply(d: Draft, e: ConversationEvent): void {
       if (e.conn !== s.conn || t.kind !== 'translating' || t.utteranceId !== e.utteranceId) return;
       patchEntry(d, e.utteranceId, { status: 'failed', error: 'offline', speech: 'skipped' });
       s.turn = NONE;
+      // 送れなかったので、「送りました」の知らせは取り下げる
+      if (s.notice === 'sent_before_switch' || s.notice === 'input_trimmed') s.notice = null;
       return;
     }
     case 'listen':
@@ -715,7 +755,7 @@ function apply(d: Draft, e: ConversationEvent): void {
       }
       // この言語は端末内で認識できない：その側を止める。**別の方式へは行かない**
       s.unavailable = { ...s.unavailable, [t.side]: e.reason };
-      s.notice = 'language_unavailable';
+      s.notice = e.reason === 'on_device_unverified' || e.reason === 'native_unavailable' ? 'language_unverified' : 'language_unavailable';
       return endIfNoLanguage(d);
     }
     case 'mic_text':
@@ -766,8 +806,13 @@ function apply(d: Draft, e: ConversationEvent): void {
       s.deadline = d.now + CONVERSATION_TIMING.drainMs;
       d.fx.push({ type: 'send_stop', conn: s.conn });
       return;
+    case 'revoke':
+      if (live && s.link !== 'draining') finish(d, 'error', { code: 'not_entitled', sendStop: true });
+      return;
     case 'leave':
       if (live) finish(d, 'left', { sendStop: true });
+      // 画面を離れたら行は消える（保存しない）
+      if (d.s.entries.length > 0) d.s.entries = [];
       return;
     case 'app':
       s.foreground = e.app === 'active';
@@ -791,7 +836,7 @@ function apply(d: Draft, e: ConversationEvent): void {
 /** 両方の言語が端末内で認識できなければ、会話を終える */
 function endIfNoLanguage(d: Draft): void {
   const u = d.s.unavailable;
-  if (u.self !== null && u.partner !== null) finish(d, 'unavailable', { issue: 'no_language_available', sendStop: true });
+  if (u.self !== null && u.partner !== null) finish(d, 'unavailable', { issue: 'languages_lost', sendStop: true });
 }
 
 /** どの出来事の後にも確かめること */
