@@ -2036,7 +2036,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'tripCsvExport.empty': '没有记录',
   'tripCsvExport.orphan': '不属于任何旅行的记录',
   'tripCsvExport.failed': '读取失败',
-  'tripCsvExport.retry': '重试',
+  'tripCsvExport.retry': '再试一次',
   'hardDelete.all.second.title': '最后确认',
   'hardDelete.all.second.body': '此操作无法撤销。已结束（归档）的旅行也会全部删除。',
   'hardDelete.all.note.outside': '已添加到日历的日程和已导出的文件不会被删除。',

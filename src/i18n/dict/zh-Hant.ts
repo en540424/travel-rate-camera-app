@@ -2036,7 +2036,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'tripCsvExport.empty': '沒有記錄',
   'tripCsvExport.orphan': '不屬於任何旅行的記錄',
   'tripCsvExport.failed': '讀取失敗',
-  'tripCsvExport.retry': '重試',
+  'tripCsvExport.retry': '再試一次',
   'hardDelete.all.second.title': '最後確認',
   'hardDelete.all.second.body': '此操作無法復原。已結束（封存）的旅行也會全部刪除。',
   'hardDelete.all.note.outside': '已新增至日曆的行程和已匯出的檔案不會被刪除。',
