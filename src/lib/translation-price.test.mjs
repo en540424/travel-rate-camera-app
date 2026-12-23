@@ -11,10 +11,13 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { register } from 'node:module';
 
 // extract-prices.ts の dbg() が __DEV__ を参照するため、読み込み前に定義する
 globalThis.__DEV__ = false;
 
+// extract-prices.ts は price-reading-spec を拡張子なしで import する
+register('./proplus/ts-resolve-hook.mjs', import.meta.url);
 const { extractPriceCandidates, extractConfidentPriceCandidates } = await import('../utils/extract-prices.ts');
 const { convert } = await import('../utils/currency.ts');
 const core = await import('./live-text-core.ts');

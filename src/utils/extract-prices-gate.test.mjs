@@ -1,7 +1,7 @@
 /**
  * OCR の門（W-02・設計書 `design/world-data-architecture-2026-12.md` §2-7・D-23）。
  *
- * 1. `ocrPriceReadingEnabled` は今の7通貨だけ true。7通貨の解析の結果は門を入れる前と同じ（既存の `extract-prices*.test.mjs` が全件）
+ * 1. `ocrPriceReadingEnabled` は7通貨と GX-19 の8通貨だけ true。7通貨の解析の結果は門を入れる前と同じ（既存の `extract-prices*.test.mjs` が全件）
  * 2. 読み取りを有効にしていない通貨（表に無い・表にあっても有効でない）では、`extractPriceReadings`・`extractPriceCandidates`・
  *    `extractConfidentPriceCandidates` が空の配列（USD 型の解析に落とさない。`Rp25.000` を 25 と読まない）
  * 3. 静的：価格の解析を呼ぶ所（6ファイル・7か所）は、`extract-prices` の2つの関数の経由でだけ呼ぶ。門は `extractPriceReadings` の
@@ -23,6 +23,8 @@ const X = await import('./extract-prices.ts');
 const C = await import('../constants/currencies.ts');
 
 const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
+/** 読み取りを有効にしている通貨（7通貨＋GX-19 単位1の8通貨） */
+const ENABLED = [...SEVEN, 'AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN', 'IDR', 'VND'];
 const srcRoot = path.resolve(import.meta.dirname, '..');
 const readSrc = (rel) => fs.readFileSync(path.join(srcRoot, rel), 'utf8');
 
@@ -40,13 +42,13 @@ function walk(dir, out = []) {
 const rel = (p) => path.relative(srcRoot, p).split(path.sep).join('/');
 
 // ── 1. 門の判定 ─────────────────────────────────────────────────────────
-test('ocrPriceReadingEnabled：今の7通貨だけ true', () => {
-  deepEqual([...X.OCR_PRICE_READING_CURRENCIES], SEVEN);
-  for (const c of SEVEN) equal(X.ocrPriceReadingEnabled(c), true, c);
+test('ocrPriceReadingEnabled：有効な15通貨だけ true', () => {
+  deepEqual([...X.OCR_PRICE_READING_CURRENCIES], ENABLED);
+  for (const c of ENABLED) equal(X.ocrPriceReadingEnabled(c), true, c);
 });
 
 test('ocrPriceReadingEnabled：表に無い・大文字小文字の違い・文字列でない・組み込みの名前は false', () => {
-  for (const c of ['IDR', 'VND', 'CNY', 'TRY', 'BRL', 'AUD', 'usd', 'Usd', ' USD', 'USD ', '', '?', 'toString', '__proto__', 'constructor', 'hasOwnProperty']) {
+  for (const c of ['DKK', 'PHP', 'CNY', 'TRY', 'BRL', 'INR', 'usd', 'Usd', ' USD', 'USD ', '', '?', 'toString', '__proto__', 'constructor', 'hasOwnProperty']) {
     equal(X.ocrPriceReadingEnabled(c), false, JSON.stringify(c));
   }
   for (const c of [undefined, null, 0, 1, true, {}, [], ['USD'], Symbol('USD')]) {
@@ -88,8 +90,8 @@ const GATED_TEXTS = [
   'Total 12.50', '298', '12.99\n24.50', '',
 ];
 
-test('有効でない通貨（IDR・VND ほか・表に無いコード）：3つの関数とも空の配列', () => {
-  for (const code of ['IDR', 'VND', 'CNY', 'TRY', 'BRL', 'DKK', 'AUD', 'XXX', 'usd', '', 'toString', '__proto__']) {
+test('有効でない通貨（TRY・BRL・DKK ほか・表に無いコード）：3つの関数とも空の配列', () => {
+  for (const code of ['MYR', 'PHP', 'CNY', 'TRY', 'BRL', 'DKK', 'CHF', 'XXX', 'usd', '', 'toString', '__proto__']) {
     for (const text of GATED_TEXTS) {
       deepEqual(X.extractPriceReadings(text, code), [], `readings ${code} ${JSON.stringify(text)}`);
       deepEqual(X.extractPriceCandidates(text, code), [], `candidates ${code} ${JSON.stringify(text)}`);
@@ -98,15 +100,11 @@ test('有効でない通貨（IDR・VND ほか・表に無いコード）：3つ
   }
 });
 
-test('IDR：USD 型の解析なら候補が出る文字列でも、門で空になる（誤った価格の候補を出さない）', () => {
-  // 門の効果の確認：同じ文字列を USD として読むと候補が出る（＝門が無ければ IDR にも USD 型の候補が出ていた）。
-  // 注：`Rp25.000` 自体は、今の USD 型の解析でも候補にならない（設計書 §2-7 の「25 と読まれる」は HEAD では再現しない）。門は、
-  // 「.」の使い方が USD と違う通貨の値札を USD 型の規則で読まないための安全側の線で、どの形が誤読になるかは W-20 が通貨ごとに決める
-  ok(X.extractPriceCandidates('Rp 12.50', 'USD').length > 0, 'USD 型の解析は候補を出す');
-  deepEqual(X.extractPriceCandidates('Rp 12.50', 'IDR'), []);
-  deepEqual(X.extractConfidentPriceCandidates('Rp 12.50', 'IDR'), []);
-  deepEqual(X.extractPriceCandidates('Rp25.000', 'IDR'), []);
-  deepEqual(X.extractConfidentPriceCandidates('Rp25.000', 'IDR'), []);
+test('TRY：USD 型の解析なら候補が出る文字列でも、門で空になる（誤った価格の候補を出さない）', () => {
+  // 門の効果の確認：同じ文字列を USD として読むと候補が出る（＝門が無ければ TRY にも USD 型の候補が出ていた）
+  ok(X.extractPriceCandidates('TL 12.50', 'USD').length > 0, 'USD 型の解析は候補を出す');
+  deepEqual(X.extractPriceCandidates('TL 12.50', 'TRY'), []);
+  deepEqual(X.extractConfidentPriceCandidates('TL 12.50', 'TRY'), []);
 });
 
 test('通貨の表に今ある通貨のうち、有効でない通貨は全部空（W-03 で表が増えても、W-20 が1通貨ずつ有効にするまで）', () => {
@@ -320,11 +318,11 @@ test('画面：メインカメラは、読み取りに使った通貨（ocrResul
   ok(/title=\{t\('home\.ocrFail\.manual'\)\}/.test(code) && /title=\{t\('home\.ocrFail\.savePhoto'\)\}/.test(code));
 });
 
-test('案内の出し分け（ocrFailView）：今の7通貨は今までの文と「もう一度読み取る」あり・それ以外の通貨は対応外の案内でボタンなし', async () => {
+test('案内の出し分け（ocrFailView）：有効な通貨は今までの文と「もう一度読み取る」あり・それ以外の通貨は対応外の案内でボタンなし', async () => {
   const { ocrFailView } = await import('./ocr-fail-view.ts');
-  for (const c of SEVEN) deepEqual(ocrFailView(c), { unsupported: false, showRescan: true }, c);
+  for (const c of ENABLED) deepEqual(ocrFailView(c), { unsupported: false, showRescan: true }, c);
   for (const c of C.CURRENCY_CODES) {
-    if (SEVEN.includes(c)) continue;
+    if (ENABLED.includes(c)) continue;
     deepEqual(ocrFailView(c), { unsupported: true, showRescan: false }, c);
   }
   for (const c of [undefined, null, '', 'usd', 'toString', 5]) deepEqual(ocrFailView(c), { unsupported: true, showRescan: false }, String(c));

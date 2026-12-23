@@ -629,7 +629,7 @@ function walk(dir, out = []) {
 test('静的：全部の入口が同じ関数を通る（メインカメラの候補・スマートカメラ・翻訳タブ）。メモの候補・OCR 比較の道具・価格の解析は変えない', () => {
   const index = strip(read('../app/(tabs)/index.tsx'));
   ok(/prices: extractPriceCandidates\(blankForeignCurrencyLines\(raw, readCurrency\), readCurrency\),/.test(index), 'メインカメラの価格の候補');
-  ok(/memoLines: extractMemoLines\(raw\),/.test(index), 'メモの候補は今のまま raw');
+  ok(/memoLines: extractMemoLines\(raw, readCurrency\),/.test(index), 'メモの候補は今のまま raw');
   ok(/import \{ blankForeignCurrencyLines \} from '@\/lib\/live-text-core';/.test(index));
   // extractPriceCandidates( の呼び出しは候補の1か所だけで、第1引数は必ず印を通した文字列
   const calls = [...index.matchAll(/extractPriceCandidates\(([^,)]+)/g)].map((m) => m[1]);
@@ -724,6 +724,7 @@ test('N-1：翻訳タブで「旧と同じに隠す形」と「新のまま出�
 test('N-1 合格の線 (a)：翻訳タブの入口で、自分の印＋他の通貨の弱い印が並ぶ全組（33通貨の自分の印 × 弱い印 × 並びの形）のうち、旧（変更前の翻訳タブ）が隠していた組は、2つの抽出のどちらでも空', (t) => {
   const WEAK = [...CURRENCY_CODES, 'usd', 'eur', 'gbp', 'baht', 'NTD', cpOf(0x5143), 'Ft', 'RM', 'Rs', 'kr', 'Rp', 'Kč', 'zł'];
   const NUMS = ['4', '8.50', '1,200'];
+  const DOLLAR_OPENED = new Set(['AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN']);
   let n = 0;
   let oldHidden = 0;
   let shownNotInOld = 0;
@@ -731,13 +732,20 @@ test('N-1 合格の線 (a)：翻訳タブの入口で、自分の印＋他の通
   for (const own of CURRENCY_CODES) {
     const ownForms = [...new Set(samplesOf(own).filter((x) => x.owners.includes(own)).map((x) => x.text))].slice(0, 3);
     for (const mark of WEAK) {
+      // 旧の検査は `$` を米ドル（台湾の旅行は台湾ドル）の印とみなしていた。値札の読み取りを開けた `$` の通貨（GX-19）は、
+      // 自分の `$` の値札を出すのが正しいので、旧の判定から `$` を除いて、語とコードの規則だけを比べる。
+      // 香港ドルは `元` も自分の印（旧は台湾ドルの印とみなしていた）
+      const forOld = (line) => {
+        const noDollar = DOLLAR_OPENED.has(own) ? line.replace(/\$/g, ' ') : line;
+        return own === 'HKD' ? noDollar.replaceAll(cpOf(0x5143), ' ') : noDollar;
+      };
       for (const ownText of ownForms) {
         for (const num of NUMS) {
           for (const line of [mark + ' ' + num + ' ' + ownText, ownText + ' ' + mark + ' ' + num, mark + ' ' + num + ' / ' + ownText, num + ' ' + mark + ' ' + ownText, ownText + ' (' + mark + ' ' + num + ')', mark + num + ' ' + ownText, ownText + ' / ' + num + ' ' + mark]) {
             n += 1;
             const a = translationTabAmounts(line, own);
             const b = translationTabAmountsPlain(line, own);
-            if (oldHides(line, own)) {
+            if (oldHides(forOld(line), own)) {
               oldHidden += 1;
               if (a.length > 0 || b.length > 0) bad.push(own + ':' + line);
             } else if (a.length > 0) shownNotInOld += 1;

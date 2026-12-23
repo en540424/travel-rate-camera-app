@@ -2,6 +2,8 @@
  * OCRテキストから価格候補・メモ候補行を抽出する
  */
 
+import { isSpecPriceOnlyLine, readSpecPrices } from './price-reading-spec';
+
 // 開発ビルドでのみ出力する診断ログ。本番では何もしない（P0-06）。
 // 呼び出し箇所・引数・ロジックは変更せず、console.log の宛先だけをこの関数に差し替える。
 function dbg(...args: unknown[]): void {
@@ -227,11 +229,17 @@ const isQuantityAfter = (text: string, end: number): boolean => NOT_PRICE_AFTER_
 
 /**
  * 値札の読み取りを有効にしている通貨（OCR の門・設計書 world-data-architecture §2-7・D-23）。
- * 今は専用の解析（JPY・KRW・THB・TWD・GBP・EUR）か USD 型の解析を持つ7通貨だけ。
+ * 専用の解析（JPY・KRW・THB・TWD・GBP・EUR）か USD 型の解析を持つ7通貨と、`price-reading-spec.ts` の表で読む8通貨。
  * 通貨を表に足しても、ここに足すまでは読み取らない（「.」を3桁の区切りに使う通貨を USD 型で読み、
  * `Rp25.000` を 25 と誤って候補に出さないため）。1通貨ずつ、実際の値札の文字列の見本のテストを置いてから足す（W-20）。
  */
-export const OCR_PRICE_READING_CURRENCIES: readonly string[] = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
+export const OCR_PRICE_READING_CURRENCIES: readonly string[] = [
+  'USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY',
+  'AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN', 'IDR', 'VND',
+];
+
+/** このファイルの解析を通る通貨。これ以外は `price-reading-spec.ts` で読む（USD 型の解析に落とさない） */
+const OWN_PARSER_CURRENCIES: ReadonlySet<string> = new Set(['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY']);
 
 const OCR_PRICE_READING_SET: ReadonlySet<string> = new Set(OCR_PRICE_READING_CURRENCIES);
 
@@ -254,11 +262,13 @@ export function ocrPriceReadingEnabled(currency: unknown): boolean {
  * - 'TWD': NT$120 / 120元 / TWD 120 などの整数台湾ドル価格
  * - 'GBP': £4.99 / 4,99 GBP / 4/99 などの小数ポンド価格
  * - 'USD'(デフォルト): $XX.XX / XX.XX の小数価格（USD特化）
- * - 上の7通貨以外: 空の配列（OCR の門。`ocrPriceReadingEnabled`）
+ * - AUD・CAD・NZD・SGD・HKD・MXN・IDR・VND: `price-reading-spec.ts` の表で読む
+ * - それ以外: 空の配列（OCR の門。`ocrPriceReadingEnabled`）
  */
 export function extractPriceReadings(text: string, currency: string = 'USD'): PriceReading[] {
   // OCR の門：読み取りを有効にしていない通貨は、USD 型の解析に落とさず空にする（誤った価格の候補を出さない）
   if (!ocrPriceReadingEnabled(currency)) return [];
+  if (!OWN_PARSER_CURRENCIES.has(currency)) return readSpecPrices(text, currency);
 
   // [診断ログ] OCR候補抽出前 — リリース前に削除
   dbg('[OCR Candidate Input]', JSON.stringify(text.substring(0, 300)));
@@ -1274,8 +1284,9 @@ function extractJpyPriceCandidates(text: string): string[] {
  *       商品コード（SKU/ITEM NO等）・単独時刻・短すぎ・長すぎ
  * ティア: 0=商品名, 1=商品情報（カロリー・容量・重量・栄養・賞味期限）, 2=文字数字混在, 3=数字多め
  *       （商品情報はノイズではないため除外せず、商品名より下・その他行より上へ安定ソートする）
+ * currency が `price-reading-spec.ts` の表の通貨の時は、値札だけの行も除外する
  */
-export function extractMemoLines(text: string): string[] {
+export function extractMemoLines(text: string, currency?: string): string[] {
   // 行単体が価格パターン（$7.99 / 7.99 など）
   const PRICE_LINE     = /^(\$\s*)?\d{1,4}([.,]\d{1,2})?$/;
   // 数字のみの行（バーコード・価格残欠など）
@@ -1346,6 +1357,7 @@ export function extractMemoLines(text: string): string[] {
     if (SYSTEM_NAME.test(line)) continue;
     if (CODE_LABEL.test(line)) continue;
     if (STANDALONE_TIME.test(line)) continue;
+    if (currency !== undefined && isSpecPriceOnlyLine(line, currency)) continue;
 
     const key = line.toUpperCase();
     if (seen.has(key)) continue;
