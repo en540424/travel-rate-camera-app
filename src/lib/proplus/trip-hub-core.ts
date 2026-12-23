@@ -225,7 +225,7 @@ export type HubDestination =
   | { key: 'records'; href: { pathname: '/trip-records'; params: { id: string } } }
   | { key: 'lists'; href: ListsDestination<'packing'> }
   | { key: 'shopping'; href: ListsDestination<'shopping'> }
-  | { key: Exclude<TripRecordsProPlusRow['key'], 'lists'>; href: TripRecordsProPlusRow['href'] };
+  | { key: Exclude<TripRecordsProPlusRow['key'], 'lists' | 'hub'>; href: TripRecordsProPlusRow['href'] };
 
 // ─── 予定の共通の部分 ────────────────────────────────────────────────────────────
 
@@ -608,7 +608,8 @@ export function hubDestinations(tripId: number, access: ProPlusAccess): readonly
   return [
     { key: 'edit', href: { pathname: '/trip-edit', params: { id } } },
     { key: 'records', href: { pathname: '/trip-records', params: { id } } },
-    ...rows.flatMap((r): HubDestination[] => (r.key === 'lists'
+    // ハブの中に、ハブへの行は出さない
+    ...rows.flatMap((r): HubDestination[] => (r.key === 'hub' ? [] : r.key === 'lists'
       ? [
         { key: 'lists', href: { pathname: '/proplus/lists', params: { tripId: id, kind: 'packing', scope: 'trip' } } },
         { key: 'shopping', href: { pathname: '/proplus/lists', params: { tripId: id, kind: 'shopping', scope: 'trip' } } },

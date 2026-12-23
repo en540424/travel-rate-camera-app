@@ -768,8 +768,9 @@ test('行き先：正本の全要素に行き先がある・引数の名前・�
     assert.equal(ListsScreen.parseListScope(byKey[key].params.scope), 'trip');
   }
   const table = Records.tripRecordsEntry({ access: 'full', tripId: 7, ended: true, readOnly: false, isPro: true }).proPlusRows;
-  assert.deepEqual(full.filter((d) => !['edit', 'records', 'shopping'].includes(d.key)).map((d) => d.key), table.map((r) => r.key));
-  for (const r of table) {
+  assert.deepEqual(full.filter((d) => !['edit', 'records', 'shopping'].includes(d.key)).map((d) => d.key), table.filter((r) => r.key !== 'hub').map((r) => r.key));
+  // ハブの中に、ハブへの行は出さない
+  for (const r of table.filter((x) => x.key !== 'hub')) {
     if (r.key !== 'lists') assert.deepEqual(byKey[r.key], r.href);
     else assert.deepEqual([byKey.lists.pathname, byKey.lists.params.tripId], [r.href.pathname, r.href.params.tripId]);
   }

@@ -1,0 +1,302 @@
+/**
+ * PP-01 旅行ハブの画面（`app/proplus/trip-hub.tsx`）と切り替えの部品（`components/proplus/trip-hub-switch.tsx`）を、偽の部品で実際に描いて動かす。
+ * 画面・読み取りの hook（`use-trip-hub-shared.ts`）・核は本物。偽物は端末の部品・store・読み方（DB）。
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
+import { test } from 'node:test';
+
+import { h, host, load, React, render } from '../../../tools/test-helpers/mini-render.mjs';
+
+globalThis.__DEV__ = false;
+register('./ts-resolve-hook.mjs', import.meta.url);
+
+const REAL = {};
+for (const spec of ['@/lib/proplus/trip-hub-core', '@/lib/proplus/trip-hub-screen-core', '@/lib/proplus/opened-trip-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/schedule-nav-core', '@/utils/locale-date-core']) {
+  REAL[spec] = await import(new URL(`../../${spec.slice(2)}.ts`, import.meta.url));
+}
+const { EMPTY_PROPLUS_STATE_V2 } = await import('./proplus-v2-core.ts');
+const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+const { createTranslator } = await import('../../i18n/i18n-core.ts');
+const t = createTranslator(DICTIONARIES, 'ja');
+
+const flush = () => React.act(() => new Promise((r) => setTimeout(r, 5)));
+const textOf = (node) => (node == null || typeof node === 'boolean' ? '' : Array.isArray(node) ? node.map(textOf).join('') : typeof node === 'object' ? textOf(node.props?.children) : String(node));
+const tripRow = (id, over = {}) => ({
+  id, name: `旅行${id}`, base_currency: 'THB', target_currency: 'JPY', manual_rate: 4.5, budget_jpy: 1000,
+  started_at: null, ended_at: null, archived_at: null, rate_mode: null, auto_rate: null, auto_rate_local: null, auto_rate_home: null,
+  auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null, ...over,
+});
+
+async function mount({ params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {} } = {}) {
+  const world = { params, access, activeTripId, data, fail, deleted: new Set() };
+  const log = { pushes: [], press: new Map(), reads: [], switches: [], notices: [] };
+  const trips = new Map([[7, tripRow(7, over)], [9, tripRow(9, { archived_at: '2026-01-01' })]]);
+  const readers = {
+    readTrip: async (id) => { log.reads.push(id); if (world.fail) throw new Error('x'); return trips.get(id) ?? null; },
+    readTotals: async () => ({ purchasedCount: 1, candidateCount: 0, purchasedTotalJpy: 100, candidateTotalJpy: 0 }),
+    readCategoryTotals: async () => null,
+  };
+  const press = (name, fn) => log.press.set(name, fn);
+  const rn = {
+    ScrollView: host('scroll'),
+    View: host('view'),
+    Pressable: ({ children, onPress, accessibilityLabel }) => {
+      press(accessibilityLabel ?? textOf(children), onPress);
+      return h('btn', null, children);
+    },
+    StyleSheet: { create: (o) => o },
+  };
+  const loadStatus = { status: 'ok' };
+  const shared = load('hooks/use-trip-hub-shared.ts', {
+    ...REAL,
+    'expo-router': { useFocusEffect: (run) => React.useEffect(() => run(), [run]) },
+    '@/config/feature-flags': { SHOW_PRO: true },
+    '@/config/limits': { isTripReadOnly: () => false },
+    '@/hooks/use-now': { useNow: () => NOW },
+    '@/hooks/use-proplus': { useProPlusAccess: () => world.access },
+    '@/hooks/use-purchases': { useIsPro: () => true },
+    '@/hooks/use-trip-reader': { useTripReader: () => ({ readAllTrips: ALL_TRIPS }) },
+    '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
+    '@/stores/deleted-trips-store': { useDeletedTripsStore: (sel) => sel({ ids: world.deleted }) },
+    '@/stores/fx-store': { useStaleConfirmed: () => false },
+    '@/stores/proplus-store': { useProPlusStore: (sel) => sel({ data: world.data, loadStatus, deleteIncomplete: false, saveUnknown: false }) },
+    '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: activeTrip() }) },
+  });
+  let active = null;
+  function activeTrip() {
+    if (world.activeTripId === null) return null;
+    if (active?.id !== world.activeTripId) active = { id: world.activeTripId, archived_at: null };
+    return active;
+  }
+  const labels = { noConversion: '変換なし', rateUnset: 'レート未設定' };
+  const screen = load('app/proplus/trip-hub.tsx', {
+    ...REAL,
+    'expo-router': { router: { push: (x) => log.pushes.push(x) }, useLocalSearchParams: () => world.params },
+    'react-native': rn,
+    '@/components/proplus/no-trip-guide': { NoTripGuide: () => h('guide', null, '(案内)') },
+    '@/components/proplus/proplus-ui': {
+      pp: {},
+      AccessNotice: ({ blocked }) => h('access', null, `(blocked:${blocked})`),
+      Notice: host('notice'),
+      LinkRow: ({ title, sub, onPress }) => { press(title, onPress); return h('row', null, `${title}|${sub ?? ''}`); },
+    },
+    '@/components/proplus/trip-hub-switch': {
+      TripHubSwitch: ({ visible }) => { log.switches.push(visible); return h('switch', null, visible ? '(切り替え中)' : '(切り替え)'); },
+    },
+    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/ui/SecondaryButton': { SecondaryButton: ({ title, onPress }) => { press(title, onPress); return h('button', null, title); } },
+    '@/components/ui/SectionCard': { SectionCard: host('card') },
+    '@/components/ui/SettingRow': { SettingRow: ({ label, value, onPress }) => { press(label, onPress); return h('row', null, `${label}=${value ?? ''}`); } },
+    '@/hooks/use-proplus': { useProPlusData: () => ({ data: world.data }) },
+    '@/hooks/use-rate-labels': { useRateLabels: () => labels },
+    '@/hooks/use-trip-hub': { useTripHub: (id) => shared.useTripHubFrom(readers, id) },
+    '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
+    '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
+    '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
+    '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: activeTrip() }) },
+    '@/theme/tokens': { color: {}, radius: {}, spacing: {} },
+  }).default;
+  const app = await render(h(screen));
+  await flush();
+  return {
+    log, world,
+    text: () => app.text(),
+    tap: async (name) => { const fn = log.press.get(name); assert.ok(fn, `押せる物が無い：${name}（${[...log.press.keys()].join(' / ')}）`); await app.act(fn); await flush(); },
+    rerender: async () => { await app.rerender(h(screen)); await flush(); },
+  };
+}
+const NOW = new Date('2026-12-08T00:00:00.000Z');
+const ALL_TRIPS = async () => [];
+const lastSwitch = (s) => s.log.switches.at(-1);
+
+test('使用中の旅行：読んで出す・行と欄を押すと行き先へ・切り替えのボタンで部品を開く', async () => {
+  const s = await mount();
+  assert.deepEqual(s.log.reads, [7]);
+  assert.match(s.text(), /旅行7/);
+  await s.tap('旅行を編集');
+  await s.tap('旅行の記録');
+  await s.tap('旅行の予定を開く');
+  await s.tap(t('proplus.lists.shopping.title'));
+  assert.deepEqual(s.log.pushes, [
+    { pathname: '/trip-edit', params: { id: '7' } },
+    { pathname: '/trip-records', params: { id: '7' } },
+    { pathname: '/proplus/schedule', params: { tripId: '7' } },
+    { pathname: '/proplus/lists', params: { tripId: '7', kind: 'shopping', scope: 'trip' } },
+  ]);
+  assert.equal(lastSwitch(s), false);
+  await s.tap(t('settings.hero.switch'));
+  assert.equal(lastSwitch(s), true);
+});
+
+const meta = { createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', deletedAt: null };
+const event = {
+  id: 'a', tripId: 7, kind: 'sightseeing', title: '寺院', placeId: null, memo: '', startsLocal: '2026-12-08T13:00', endsLocal: null, tz: 'Asia/Tokyo', endsTz: null, allDay: false, ...meta,
+};
+const listItem = (id, listKind, over) => ({
+  id, listKind, tripId: 7, title: id, quantity: null, category: null, phase: null, checked: false, checkedAt: null, placeId: null, memo: '', sortKey: 1, sourceItemId: null, ...meta, ...over,
+});
+
+test('旅行中：主役の次の予定・次に鳴る・今日の予定の行と件数の行を押すと、その旅行の行き先へ', async () => {
+  const reminder = { id: 'r', tripId: 7, target: { type: 'none' }, title: '集合', trigger: { kind: 'absolute', atLocal: '2026-12-08T12:00', tz: 'Asia/Tokyo' }, enabled: true, doneAt: null, ...meta };
+  const s = await mount({ over: { started_at: '2026-12-07', ended_at: '2026-12-10' }, data: { ...EMPTY_PROPLUS_STATE_V2, events: [event], reminders: [reminder] } });
+  const find = (part) => { const name = [...s.log.press.keys()].find((k) => part(k)); assert.ok(name, [...s.log.press.keys()].join(' / ')); return name; };
+  const rowTitle = t('proplus.event.rowTitle', { time: '13:00', title: '寺院' });
+  await s.tap(find((k) => k.startsWith(t('proplus.hub.next', { date: t('date.today') }))));
+  await s.tap(find((k) => k.includes('集合')));
+  await s.tap(rowTitle);
+  await s.tap(t('proplus.hub.todayCount', { count: 1 }));
+  assert.deepEqual(s.log.pushes, [
+    { pathname: '/proplus/schedule', params: { date: '2026-12-08', event: 'a' } },
+    { pathname: '/proplus/reminders', params: { tripId: '7' } },
+    { pathname: '/proplus/schedule', params: { date: '2026-12-08', event: 'a' } },
+    { pathname: '/proplus/schedule', params: { date: '2026-12-08', tripId: '7' } },
+  ]);
+});
+
+test('出発前の持ち物・旅行が無い時の「日常」の行を押すと行き先へ', async () => {
+  const before = await mount({ over: { started_at: '2026-12-20', ended_at: '2026-12-22' }, data: { ...EMPTY_PROPLUS_STATE_V2, listItems: [listItem('p', 'packing', { phase: 'before_departure' })] } });
+  await before.tap(t('proplus.hub.packing', { checked: 0, total: 1 }));
+  assert.deepEqual(before.log.pushes, [{ pathname: '/proplus/lists', params: { tripId: '7', kind: 'packing', scope: 'trip' } }]);
+  const none = await mount({ activeTripId: null, data: { ...EMPTY_PROPLUS_STATE_V2, listItems: [listItem('d', 'shopping', { tripId: null })] } });
+  await none.tap(t('proplus.lists.shopping.title'));
+  assert.deepEqual(none.log.pushes, [{ pathname: '/proplus/lists', params: { kind: 'shopping', scope: 'daily' } }]);
+});
+
+test('tripId の 3 通り：無い＝使用中・正しい＝その旅行（切り替えを置かない）・形が違う＝見つからない（使用中の旅行を読まない）', async () => {
+  const other = await mount({ params: { tripId: '9' } });
+  assert.deepEqual(other.log.reads, [9]);
+  assert.match(other.text(), /旅行9/);
+  assert.ok(!other.text().includes('(切り替え'));
+  assert.ok(!other.text().includes(t('settings.hero.switch')));
+  // 使用中の旅行を引数で開いた時も置かない
+  const same = await mount({ params: { tripId: '7' } });
+  assert.ok(!same.text().includes('(切り替え'));
+  for (const tripId of ['abc', '0', ['7', '9'], '']) {
+    const bad = await mount({ params: { tripId } });
+    assert.match(bad.text(), /旅行が見つかりません/);
+    assert.deepEqual(bad.log.reads, []);
+    assert.ok(!bad.text().includes('(案内)'));
+  }
+});
+
+test('使用中の旅行が無い：案内を出し、切り替えの部品を置かない', async () => {
+  const s = await mount({ activeTripId: null });
+  assert.match(s.text(), /\(案内\)/);
+  assert.ok(!s.text().includes('(切り替え'));
+});
+
+test('開いている間に完全削除された旅行は「旅行が見つかりません」（引数あり・使用中の両方）', async () => {
+  for (const params of [{ tripId: '9' }, {}]) {
+    const s = await mount({ params });
+    const id = params.tripId ? 9 : 7;
+    assert.match(s.text(), new RegExp(`旅行${id}`));
+    s.world.deleted = new Set([id]);
+    await s.rerender();
+    assert.match(s.text(), /旅行が見つかりません/);
+    assert.ok(!s.text().includes(`旅行${id}`));
+  }
+});
+
+test('読めない：「読めませんでした」とやり直し（押すと読み直す）', async () => {
+  const s = await mount({ fail: true });
+  assert.match(s.text(), /読めませんでした/);
+  s.world.fail = false;
+  await s.tap('やり直し');
+  assert.deepEqual(s.log.reads, [7, 7]);
+  assert.match(s.text(), /旅行7/);
+});
+
+test('紹介の「×」：画面を開いている間だけ閉じる（押すと Pro+ のプラン）', async () => {
+  const s = await mount({ access: 'upsell' });
+  const upsell = `${t('proplus.hub.upsell')} ›`;
+  await s.tap(upsell);
+  assert.deepEqual(s.log.pushes, ['/proplus/plans']);
+  await s.tap(t('common.close'));
+  assert.ok(!s.text().includes(t('proplus.hub.upsell')));
+  await s.rerender();
+  assert.ok(!s.text().includes(t('proplus.hub.upsell')));
+  assert.ok((await mount({ access: 'upsell' })).text().includes(t('proplus.hub.upsell')));
+});
+
+// ─── 切り替えの部品 ──────────────────────────────────────────────────────────────
+
+async function mountSwitch({ os = 'ios', readOnly = false, blocked = false, failLoad = false } = {}) {
+  const log = { calls: [], alerts: [], closed: 0, sheet: null, limit: null, pushes: [] };
+  const api = {
+    activeTrip: { id: 7, name: '旅行7' },
+    loadTrips: async () => { log.calls.push('load'); if (failLoad) throw new Error('x'); return [{ id: 7 }, { id: 8 }]; },
+    switchTrip: async (id) => { log.calls.push(`switch:${id}`); return { blocked }; },
+    endCurrentAndSwitchTrip: async (id) => { log.calls.push(`end:${id}`); },
+    isReadOnlyTrip: () => readOnly,
+  };
+  const { TripHubSwitch } = load('components/proplus/trip-hub-switch.tsx', {
+    'expo-router': { router: { push: (x) => log.pushes.push(x) } },
+    'react-native': { Platform: { OS: os }, Alert: { alert: (...a) => log.alerts.push(a) } },
+    '@/components/domain/ActiveTripSwitchSheet': { ActiveTripSwitchSheet: (p) => { log.sheet = p; return null; } },
+    '@/components/domain/TripLimitSheet': { TripLimitSheet: (p) => { log.limit = p; return null; } },
+    '@/hooks/use-trips': { useTrips: () => api },
+    '@/i18n': { useT: () => t },
+  });
+  const onClose = () => { log.closed += 1; };
+  const app = await render(h(TripHubSwitch, { visible: false, onClose }));
+  const show = async (visible) => { await app.rerender(h(TripHubSwitch, { visible, onClose })); await flush(); };
+  const act = async (fn) => { await app.act(fn); await flush(); };
+  return { log, show, act };
+}
+
+test('切り替え：開いた時に読んでシートを出し、選んだ旅行へ切り替える', async () => {
+  const s = await mountSwitch();
+  await s.show(false);
+  assert.deepEqual(s.log.calls, []);
+  assert.equal(s.log.sheet, null);
+  await s.show(true);
+  assert.equal(s.log.sheet.visible, true);
+  assert.deepEqual(s.log.sheet.trips.map((x) => x.id), [7, 8]);
+  assert.equal(s.log.sheet.activeTripId, 7);
+  await s.act(() => s.log.sheet.onSelect(8));
+  assert.deepEqual(s.log.calls, ['load', 'switch:8']);
+  assert.equal(s.log.closed, 1);
+  assert.equal(s.log.limit.visible, false);
+});
+
+test('切り替え：記録対象でない旅行は切り替えず上限のシート（iOS は閉じ切った後・Android はすぐ）', async () => {
+  const ios = await mountSwitch({ readOnly: true });
+  await ios.show(true);
+  await ios.act(() => ios.log.sheet.onSelect(8));
+  assert.equal(ios.log.limit.visible, false);
+  await ios.act(() => ios.log.sheet.onDismiss());
+  assert.equal(ios.log.limit.visible, true);
+  assert.deepEqual(ios.log.calls, ['load']);
+  await ios.act(() => ios.log.limit.onEndCurrent());
+  assert.deepEqual(ios.log.calls, ['load', 'end:8']);
+  const android = await mountSwitch({ os: 'android', readOnly: true });
+  await android.show(true);
+  await android.act(() => android.log.sheet.onSelect(8));
+  assert.equal(android.log.limit.visible, true);
+  assert.deepEqual(android.log.calls, ['load']);
+});
+
+test('切り替え：止められたら上限のシート・読めなければ知らせて閉じる', async () => {
+  const blocked = await mountSwitch({ blocked: true });
+  await blocked.show(true);
+  await blocked.act(() => blocked.log.sheet.onSelect(8));
+  assert.equal(blocked.log.limit.visible, true);
+  const failed = await mountSwitch({ failLoad: true });
+  await failed.show(true);
+  assert.equal(failed.log.sheet, null);
+  assert.equal(failed.log.closed, 1);
+  assert.equal(failed.log.alerts.length, 1);
+});
+
+// ─── 入口と登録 ──────────────────────────────────────────────────────────────────
+
+const source = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+
+test('入口：Pro+ の layout に題つきで登録・ホームは使用中の旅行がある時だけ「使える機能」の上の 1 行（旅行の記録の行は b4 の試験）', () => {
+  assert.match(source('app/proplus/_layout.tsx'), /<Stack\.Screen name="trip-hub" options=\{\{ title: t\('proplus\.hub\.title'\) \}\} \/>/);
+  const home = source('app/proplus/index.tsx');
+  assert.match(home, /\{activeTrip != null && \(\s*<SectionCard padding=\{0\}>\s*<SettingRow label=\{t\('proplus\.hub\.title'\)\} value=\{activeTrip\.name\} onPress=\{\(\) => router\.push\('\/proplus\/trip-hub'\)\} \/>/);
+  assert.ok(home.indexOf("'/proplus/trip-hub'") < home.indexOf("t('proplusHome.section.features')"));
+});

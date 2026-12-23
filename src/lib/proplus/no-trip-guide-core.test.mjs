@@ -6,7 +6,7 @@
  * - 辞書（13言語）の3つの文と、使わなくなった旧い文が辞書に残っていないこと
  * - 各 core の `noTripMessageKey`（4つ）が、権限（`editable`）に依らず同じ新しい文のキーを返すこと。`noTrip` の判定の順は今まで通り（詳しい全組は各 core の試験）
  * - 静的：12画面の `noTrip` の枝が共通の部品を使い、古い道（`/trip-list` だけの1ボタン）・古い文のキーが残っていないこと／ホームは門の中で、使用中の旅行を読むだけで出し分けること
- * - **選ばない・書かない**：新しい core・部品・ホーム・13画面が、旅行を選ぶ・store や DB へ書く・通貨に触れる道を持たないこと（`useTripStore` は `(s) => s.activeTrip` を読むだけ）
+ * - **選ばない・書かない**：新しい core・部品・ホーム・14画面が、旅行を選ぶ・store や DB へ書く・通貨に触れる道を持たないこと（`useTripStore` は `(s) => s.activeTrip` を読むだけ）
  * 部品が画面に描く様子（ボタンの見た目）は実機の確認の後。変異は `scripts/proplus-mutation-check.mjs` の `HX28-`。
  */
 import assert from 'node:assert/strict';
@@ -207,15 +207,16 @@ const WITH_CORE_KEY = {
   [`${A}lists-edit.tsx`]: 'noTripMessageKey(true)',
   [`${A}reminders-edit.tsx`]: 'noTripMessageKey(true)',
 };
-const WITHOUT_KEY = [`${A}schedule.tsx`, `${A}event-edit.tsx`, `${A}attachments-add.tsx`, `${A}attachments-detail.tsx`, `${A}notes-edit.tsx`, `${A}import.tsx`];
+const WITHOUT_KEY = [`${A}schedule.tsx`, `${A}event-edit.tsx`, `${A}attachments-add.tsx`, `${A}attachments-detail.tsx`, `${A}notes-edit.tsx`, `${A}import.tsx`, `${A}trip-hub.tsx`];
 const SCREEN_FILES = [...Object.keys(WITH_CORE_KEY), ...WITHOUT_KEY];
 const HOME = `${A}index.tsx`;
 const COMPONENT = 'src/components/proplus/no-trip-guide.tsx';
 const CORE = 'src/lib/proplus/no-trip-guide-core.ts';
 
 // 期待の変更の理由（PP-09-B）：「貼り付けて追加」（`import.tsx`）も旅行が要る画面なので、同じ案内の部品を使う（12 → 13）
-test('13画面の noTrip の枝は共通の部品 NoTripGuide を使う（core の文のキーを持つ画面は messageKey で渡し、持たない画面は渡さない）。古い1ボタンの道・古い文のキーは残らない', () => {
-  assert.equal(SCREEN_FILES.length, 13);
+// PP-01 の旅行ハブ（`trip-hub.tsx`）の「使用中の旅行が無い」も同じ案内の部品（13 → 14）
+test('14画面の noTrip の枝は共通の部品 NoTripGuide を使う（core の文のキーを持つ画面は messageKey で渡し、持たない画面は渡さない）。古い1ボタンの道・古い文のキーは残らない', () => {
+  assert.equal(SCREEN_FILES.length, 14);
   for (const f of SCREEN_FILES) {
     const code = codeOf(f);
     assert.match(code, /import \{ NoTripGuide \} from '@\/components\/proplus\/no-trip-guide';/, f);
@@ -256,10 +257,11 @@ test('Pro+ のホーム：使用中の旅行が無い時だけ、案内を featu
   const at = code.indexOf(guide);
   assert.ok(code.indexOf('<AccessNotice') < at, 'AccessNotice の後');
   assert.ok(at < code.indexOf("t('proplusHome.section.features')"), '機能の一覧より上');
-  assert.ok(at < code.indexOf('<SectionCard'), '件数の一覧より上');
+  // PP-01：案内より上に、使用中の旅行がある時だけの「旅のしおり」のカードがある（案内とは同時に出ない）。件数の一覧は地図の行で見分ける
+  assert.ok(at < code.indexOf("t('proplus.feature.map.title')"), '件数の一覧より上');
 });
 
-test('選ばない・書かない：新しい core・部品・ホーム・13画面は、旅行を選ぶ・store や DB へ書く・通貨に触れる道を持たない（useTripStore は activeTrip を読むだけ）', () => {
+test('選ばない・書かない：新しい core・部品・ホーム・14画面は、旅行を選ぶ・store や DB へ書く・通貨に触れる道を持たない（useTripStore は activeTrip を読むだけ）', () => {
   const FORBIDDEN = /\buseTrips\b|hooks\/use-trips|use-trip-boot|\buseTripBoot\b|\bsetActiveTrip\b|\bswitchTrip\b|settings-store|\buseSettingsStore\b|\bsetSelectedCurrency\b|\.runAsync|\.execAsync|\bINSERT\b|\bUPDATE |\bDELETE |localStorage\.setItem|\.getState\(\)|\bapply\(/;
   for (const f of [CORE, COMPONENT, HOME, ...SCREEN_FILES]) {
     const code = codeOf(f);
@@ -270,7 +272,7 @@ test('選ばない・書かない：新しい core・部品・ホーム・13画�
   }
   // core と部品は trip-store を import すらしない（旅行の id はホームが読んで渡す）
   for (const f of [CORE, COMPONENT]) assert.equal(/trip-store/.test(codeOf(f)), false, f);
-  // 案内の部品を使うのは、ホームと13画面だけ（旅行を選ぶ・書く道に使われない）
+  // 案内の部品を使うのは、ホームと14画面だけ（旅行を選ぶ・書く道に使われない）
   const importers = [];
   const walk = (dir) => {
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
