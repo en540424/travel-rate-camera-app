@@ -108,3 +108,12 @@ test('写しが無ければ何もしない', async () => {
   for (const uri of [undefined, '']) equal(await discardUnsavedPhoto(deps, uri), 'none');
   deepEqual(deleted, []);
 });
+
+test('残す：記録の名前と大文字・小文字だけが違う', async () => {
+  for (const [copy, used] of [['5000.JPG', '5000.jpg'], ['5000.jpg', '5000.JPG']]) {
+    const { deps, deleted } = await setup();
+    deps.readImageUris = async () => [`${deps.docsDir}photos/${used}`];
+    equal(await discardUnsavedPhoto(deps, `${deps.docsDir}photos/${copy}`), 'kept', copy);
+    deepEqual(deleted, []);
+  }
+});
