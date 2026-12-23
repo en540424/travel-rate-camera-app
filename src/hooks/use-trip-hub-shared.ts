@@ -63,11 +63,11 @@ export type TripHub = {
 
 type CategoriesRead = { tripId: number; status: 'ready'; value: TripCategoryTotals | null } | { tripId: number; status: 'failed' };
 
-type Reads = { trip: HubTripLoad; totals: HubTotalsLoad; categories: CategoriesRead | null; endedTrips: HubEndedTrips };
+type Reads = { trip: HubTripLoad; totals: HubTotalsLoad; categories: CategoriesRead | null };
 
 const NO_EVENTS: ProPlusStateV2['events'] = [];
 
-const NOTHING_READ: Reads = { trip: { status: 'loading' }, totals: { status: 'loading' }, categories: null, endedTrips: { status: 'loading' } };
+const NOTHING_READ: Reads = { trip: { status: 'loading' }, totals: { status: 'loading' }, categories: null };
 
 /** 画面にいる間の 1 回の読み取り。離れた後・入力が変わった後の結果は捨てる */
 function readWhileFocused<T>(read: () => Promise<T>, done: (value: T) => void, failed: () => void): () => void {
@@ -77,6 +77,38 @@ function readWhileFocused<T>(read: () => Promise<T>, done: (value: T) => void, f
     () => { if (alive) failed(); },
   );
   return () => { alive = false; };
+}
+
+/**
+ * Pro+ の入力（`HubPlusInput`）を作る部分。ハブと、予定の画面の日ごとの流れが使う（記録の合計は読まない）。旅行の行・「今日」・時計は呼ぶ側が渡す。
+ * 読むのは、今の Pro+ の store と、終了した旅行の一覧（通知が鳴る権利の時だけ）。返す値は、入力が同じなら同じ物
+ */
+export function useHubPlusInput({ tripId, trip, today, now }: Pick<HubPlusInput, 'tripId' | 'trip' | 'today' | 'now'>): HubPlusInput {
+  const access = useProPlusAccess();
+  const data = useProPlusStore((s) => s.data);
+  const loadStatus = useProPlusStore((s) => s.loadStatus);
+  const deleteIncomplete = useProPlusStore((s) => s.deleteIncomplete);
+  const saveUnknown = useProPlusStore((s) => s.saveUnknown);
+  const { readAllTrips } = useTripReader();
+  const [endedTrips, setEndedTrips] = useState<HubEndedTrips>({ status: 'loading' });
+  // 終了した旅行の一覧を使うのは、通知が鳴る権利の時だけ
+  const wantsEndedTrips = access === 'full';
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!wantsEndedTrips) return undefined;
+      return readWhileFocused(
+        readAllTrips,
+        (trips) => setEndedTrips(hubEndedTripsOf({ status: 'ready', trips })),
+        () => setEndedTrips({ status: 'failed' }),
+      );
+    }, [readAllTrips, wantsEndedTrips]),
+  );
+
+  return useMemo<HubPlusInput>(
+    () => ({ access, loadStatus, deleteIncomplete, saveUnknown, state: data, tripId, trip, today, now, endedTrips }),
+    [access, loadStatus, deleteIncomplete, saveUnknown, data, tripId, trip, today, now, endedTrips],
+  );
 }
 
 /**
@@ -90,9 +122,6 @@ export function useTripHubFrom(readers: TripHubReaders, tripId: number | null | 
   const activeTrip = useTripStore((s) => s.activeTrip);
   const data = useProPlusStore((s) => s.data);
   const loadStatus = useProPlusStore((s) => s.loadStatus);
-  const deleteIncomplete = useProPlusStore((s) => s.deleteIncomplete);
-  const saveUnknown = useProPlusStore((s) => s.saveUnknown);
-  const { readAllTrips } = useTripReader();
   const now = useNow();
 
   // 形の違う id（NaN・小数・0 以下など）は 0 にする：どの旅行でもないので「旅行が無い」になる。NaN をそのまま依存に持つと、毎回「変わった」になり得る
@@ -103,8 +132,6 @@ export function useTripHubFrom(readers: TripHubReaders, tripId: number | null | 
   const wantsCategories = options.categories === true;
   const categoriesUnlocked = SHOW_PRO && isPro;
   const categoriesId = wantsCategories && categoriesUnlocked ? readId : null;
-  // 終了した旅行の一覧を使うのは、通知が鳴る権利の時だけ
-  const wantsEndedTrips = access === 'full';
 
   useFocusEffect(
     useCallback(() => {
@@ -130,17 +157,6 @@ export function useTripHubFrom(readers: TripHubReaders, tripId: number | null | 
       );
     }, [readers, categoriesId]),
   );
-  useFocusEffect(
-    useCallback(() => {
-      if (!wantsEndedTrips) return undefined;
-      return readWhileFocused(
-        readAllTrips,
-        (trips) => setReads((r) => ({ ...r, endedTrips: hubEndedTripsOf({ status: 'ready', trips }) })),
-        () => setReads((r) => ({ ...r, endedTrips: { status: 'failed' } })),
-      );
-    }, [readAllTrips, wantsEndedTrips]),
-  );
-
   // 消した旅行は、読んだ値が残っていても「旅行が無い」
   const trip = useMemo<HubTripLoad>(() => {
     if (tripId === undefined) return { status: 'loading' };
@@ -167,10 +183,7 @@ export function useTripHubFrom(readers: TripHubReaders, tripId: number | null | 
     () => buildTripHubBase({ tripId: id, trip, totals: reads.totals, activeTripId, recordable, today: today.date, now, staleConfirmed }),
     [id, trip, reads.totals, activeTripId, recordable, today, now, staleConfirmed],
   );
-  const plusInput = useMemo<HubPlusInput>(
-    () => ({ access, loadStatus, deleteIncomplete, saveUnknown, state: data, tripId: id, trip, today, now, endedTrips: reads.endedTrips }),
-    [access, loadStatus, deleteIncomplete, saveUnknown, data, id, trip, today, now, reads.endedTrips],
-  );
+  const plusInput = useHubPlusInput({ tripId: id, trip, today, now });
   const plus = useMemo(() => buildTripHubPlus(plusInput), [plusInput]);
   const dayDigest = useCallback((day: string) => buildDayDigest({ ...plusInput, date: day }), [plusInput]);
 

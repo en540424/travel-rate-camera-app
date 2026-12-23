@@ -74,8 +74,10 @@ test('今日に予定が 1 件以上ある時だけ、最初から今日を選�
   assert.equal(v.sections[0].rows.length, 2);
   assert.deepEqual(v.chips.filter((c) => c.selected).map((c) => c.label), ['12月8日（火）']);
   // その日の行は、変更前の同じ日の行と同じ
+  // 期待の変更の理由（PP-02 の日ごとの流れ）：日を選んだ時は、行の間に空きの文が足される。見出し・行・案内は変更前と同じ
   const oldDay = old(s).sections.find((x) => x.heading === '12月8日（火）');
-  assert.deepEqual(v.sections[0], oldDay);
+  assert.deepEqual({ ...v.sections[0], gaps: [] }, oldDay);
+  assert.equal(v.sections[0].gaps.length, 1);
 });
 
 test('外から `date` で日を指定された時は、その日に予定が無くてもその日を見せる（今日に予定が無くても）', () => {
@@ -116,7 +118,8 @@ test('変更前と同じ一覧：params なし・今日の位置（日程の内�
     } else {
       sawDay += 1;
       assert.equal(v.sections.length, 1, `#${i}`);
-      assert.deepEqual(v.sections[0], o.sections.find((x) => x.heading === v.sections[0].heading), `#${i}`);
+      // 期待の変更の理由（PP-02）：日を選んだ時は空きの文が足される。行は絶対時刻の順（この試験はすべて東京なので今までの順と同じ）
+      assert.deepEqual({ ...v.sections[0], gaps: [] }, o.sections.find((x) => x.heading === v.sections[0].heading), `#${i}`);
       assert.ok(v.sections[0].rows.length > 0, `#${i}: 予定の無い日を、params なしで最初から選ばない`);
       // 検品の小3(a)：日が選ばれた時、選ばれた日は「今日」。この試験の予定の時刻帯・端末はすべて東京なので、今日は東京の `2026-12-DD`（独立に求める）
       const weekday = '日月火水木金土'[new Date(Date.UTC(2026, 11, day)).getUTCDay()];
@@ -225,7 +228,8 @@ test('時計：画面に戻って来た時（useFocusEffect）に読み直す。
   const m = mountScreen(NEW_SRC, s);
   let v = summarize(m.render());
   assert.deepEqual(v.chips.filter((c) => c.selected).map((c) => c.label), ['12月3日（木）']);
-  assert.equal(m.focusCount, 1);
+  // 期待の変更の理由（PP-02）：時計の読み直しと、終了した旅行の一覧の読み取り（日ごとの流れのリマインダー）の 2 つ
+  assert.equal(m.focusCount, 2);
   // 開いたまま日付が変わっても、描き直しだけでは変わらない（戻って来た時に読む）
   s.nowMs = tokyo('2026-12-04T00:30:00');
   v = summarize(m.render());
