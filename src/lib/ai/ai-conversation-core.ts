@@ -32,6 +32,8 @@ const RESUME_LAST_START_MS = 1_000;
 const RESUME_MIN_DELAY_MS = 500;
 /** 開始が `busy`（前の会話が中継に残っている）の時、この間を置いて 1 回だけ試し直す */
 export const CONVERSATION_BUSY_RETRY_MS = 5_000;
+/** つなぎ直しの接続で、試し直す失敗（通信の断・混み合い・回数の上限・一時停止）。ほかの答えは決まった失敗として終える */
+const RESUME_TEMPORARY: readonly AiErrorCode[] = ['offline', 'busy', 'rate_limited', 'budget_stop'];
 /** 会話の区切り（中継の 5 分）の残りがこれ以下になったら予告する */
 export const CONVERSATION_SESSION_WARN_MS = 60_000;
 /** 中継が終えた時の区切りの残りがこれ以下なら、5 分の区切りで終えたとみなす（中継は区切りの 3 秒前に入力を止める） */
@@ -153,6 +155,8 @@ export type ConversationState = {
   opened: boolean;
   /** 開いたのに返事を受け取れなかった再開がある */
   resumeUnanswered: boolean;
+  /** つなぎ直しで試し直している一時的な失敗の種類（期限が切れた時の理由にする。通信の断は null） */
+  resumeError: AiErrorCode | null;
   busyRetried: boolean;
   /** 接続は閉じた。読み上げが終わったら、この理由で `ended` にする */
   closing: ConversationEnd | null;
@@ -189,7 +193,7 @@ export const CONVERSATION_IDLE: ConversationState = Object.freeze({
   languages: { self: 'ja', partner: 'en' }, unavailable: { self: null, partner: null }, socket: false, resume: null, resumeCount: 0, attempt: 0,
   lostAt: null, retryAt: null, userStopped: false, lastActivityAt: 0, lastSpeakingAt: null, turn: { kind: 'none' }, entries: [],
   remainingMs: null, sessionRemainingMs: null, periodEnd: null, warnRemainingMs: null, provisional: false, notice: null, end: null,
-  opened: false, resumeUnanswered: false, busyRetried: false, closing: null, drainAt: null, sessionEndsAt: null, sessionEndingSoon: false,
+  opened: false, resumeUnanswered: false, resumeError: null, busyRetried: false, closing: null, drainAt: null, sessionEndsAt: null, sessionEndingSoon: false,
   listenStop: null, listenRefused: null,
 } as ConversationState);
 
@@ -318,7 +322,7 @@ const fail = (d: Draft, code: AiErrorCode, sendStop = false) => finish(d, 'error
 /** つなぎ直しを諦める。開いた接続の返事を受け取れなかった時は、そうと分かる理由にする */
 function giveUp(d: Draft): void {
   if (d.s.resumeUnanswered || d.s.opened) return finish(d, 'resume_lost', { code: 'offline' });
-  fail(d, 'offline');
+  fail(d, d.s.resumeError ?? 'offline');
 }
 
 /** 次のつなぎ直しを予定する。回数・期限が尽きていれば終える */
@@ -379,6 +383,7 @@ function onServer(d: Draft, m: ConversationServerMessage): void {
       s.attempt = 0;
       s.opened = false;
       s.resumeUnanswered = false;
+      s.resumeError = null;
       s.resume = { sessionId: m.session_id, resumeToken: m.resume_token };
       s.provisional = m.provisional;
       s.lastActivityAt = d.now;
@@ -505,7 +510,7 @@ function stopListening(d: Draft, why: ConversationListenStop): void {
  * 聞き取った文の全体。確定（入口が組み立てた全文）の後に途中の文が続くことがある。途中の文は、全文の続きのことも、次の断片だけのこともあるので、
  * 翻訳タブと同じ組み立て（前方一致なら置き換え、違えば後ろに足す）で合わせる
  */
-function heard(final: string, interim: string): string {
+export function heard(final: string, interim: string): string {
   return joinTranscript(accumulateFinalTranscript(accumulateFinalTranscript(EMPTY_TRANSCRIPT_ACCUMULATOR, final), interim));
 }
 
@@ -673,7 +678,10 @@ function apply(d: Draft, e: ConversationEvent): void {
     case 'open_failed':
       if (!s.socket || e.conn !== s.conn) return;
       s.socket = false;
-      if (s.link === 'reconnecting' && e.code === 'offline') return scheduleRetry(d);
+      if (s.link === 'reconnecting' && RESUME_TEMPORARY.includes(e.code)) {
+        s.resumeError = e.code === 'offline' ? null : e.code;
+        return scheduleRetry(d);
+      }
       return fail(d, e.code);
     case 'server':
       if (!s.socket || e.conn !== s.conn || !live) return;

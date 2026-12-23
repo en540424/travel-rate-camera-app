@@ -58,10 +58,27 @@ async function exchange(base: string, appUserId: string): Promise<TokenResult> {
   }
 }
 
-/** 使えるトークン。無い・期限が近い・`force` なら取り直す（同時の要求は1本にまとめる） */
-export async function getGatewayToken(base: string, appUserId: string, { force = false } = {}): Promise<TokenResult> {
+/** `maxWaitMs` だけ待つ。過ぎたら通信の失敗（交換は止めない：後で届けばトークンは残る） */
+function within(promise: Promise<TokenResult>, maxWaitMs: number): Promise<TokenResult> {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve({ ok: false, code: 'offline' }), maxWaitMs);
+    void promise
+      .catch((): TokenResult => ({ ok: false, code: 'offline' }))
+      .then((r) => {
+        clearTimeout(t);
+        resolve(r);
+      });
+  });
+}
+
+/**
+ * 使えるトークン。無い・期限が近い・`force` なら取り直す（同時の要求は1本にまとめる）。
+ * `maxWaitMs`（会話のつなぎ直しだけ）：固まった交換を引き継がないように自分の交換をして、この時間で打ち切る
+ */
+export async function getGatewayToken(base: string, appUserId: string, { force = false, maxWaitMs }: { force?: boolean; maxWaitMs?: number } = {}): Promise<TokenResult> {
   if (!force && cached && cached.appUserId === appUserId && tokenUsable(cached.token, Date.now())) return { ok: true, token: cached.token.token };
   if (force) cached = null;
+  if (maxWaitMs !== undefined) return within(exchange(base, appUserId), maxWaitMs);
   // 同時の要求は同じ利用者の間だけ1本にまとめる（利用者が変わった直後に前の利用者の結果を使わない）
   if (!inflight || inflight.appUserId !== appUserId) {
     const promise = exchange(base, appUserId).finally(() => {

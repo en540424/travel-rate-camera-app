@@ -529,7 +529,7 @@ test('中継の実物とつないで：始める → 訳 → 発話ごとの失�
 // ── ソースの検査（§2-4：クラウドの認識・音声の口へ行かない／中身を保存しない・ログに出さない） ──
 
 const SRC = new URL('../../', import.meta.url);
-const FILES = ['lib/ai/ai-conversation-protocol.ts', 'lib/ai/ai-conversation-core.ts', 'lib/ai/ai-conversation-runner.ts', 'hooks/use-conversation-session.ts'];
+const FILES = ['lib/ai/ai-conversation-protocol.ts', 'lib/ai/ai-conversation-core.ts', 'lib/ai/ai-conversation-runner.ts', 'hooks/use-conversation-session.ts', 'lib/ai/ai-conversation-screen-core.ts', 'lib/ai/ai-conversation-dev-recognition.ts', 'components/proplus/conversation-panel.tsx'];
 
 function tokens(file) {
   const sf = ts.createSourceFile(file, readFileSync(new URL(file, SRC), 'utf8'), ts.ScriptTarget.Latest, true);
@@ -575,13 +575,27 @@ test('hook が native の認識モジュールに頼むのは、マイクの許�
   assert.deepEqual(uses, ['import', 'requestMicrophonePermissionsAsync']);
 });
 
-test('公開のフラグは偽。会話の hook はどの画面からも使っていない', () => {
+test('公開のフラグは偽。会話の hook を使う画面は AI 翻訳の画面だけ', () => {
   assert.match(readFileSync(new URL('config/ai-gateway.ts', SRC), 'utf8'), /export const AI_CONVERSATION_READY = false;/);
-  assert.match(readFileSync(new URL('hooks/use-conversation-session.ts', SRC), 'utf8'), /enabled: AI_CONVERSATION_READY \|\| gateway\.kind === 'mock',/);
+  assert.match(readFileSync(new URL('hooks/use-conversation-session.ts', SRC), 'utf8'), /const ready = AI_CONVERSATION_READY \|\| gateway\.kind === 'mock';/);
   const walk = (dir) => readdirSync(new URL(dir, SRC), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}${e.name}/`) : [`${dir}${e.name}`]));
+  const users = [];
   for (const f of [...walk('app/'), ...walk('components/')]) {
-    assert.doesNotMatch(readFileSync(new URL(f, SRC), 'utf8'), /use-conversation-session|ai-conversation-runner|openConversation/, f);
+    const text = readFileSync(new URL(f, SRC), 'utf8');
+    if (/use-conversation-session/.test(text)) users.push(f);
+    assert.doesNotMatch(text, /ai-conversation-runner|openConversation/, f);
   }
+  assert.deepEqual(users, ['app/proplus/ai-translate.tsx']);
+});
+
+test('http：トークンの交換の上限は、会話のつなぎ直しの時だけ付ける（核の 1 回の接続の期限より短い）', async () => {
+  globalThis.__tokenOptions = 'unset';
+  await connect();
+  assert.equal(globalThis.__tokenOptions, undefined);
+  await connect({ sessionId: 'sess-0001', resumeToken: '0123456789abcdef' });
+  const { maxWaitMs } = globalThis.__tokenOptions;
+  const { CONVERSATION_TIMING } = await import('./ai-conversation-core.ts');
+  assert.ok(maxWaitMs > 0 && maxWaitMs < CONVERSATION_TIMING.resumeAttemptMs, String(maxWaitMs));
 });
 
 // ── 独立検品（2026-12-23）の直し ──

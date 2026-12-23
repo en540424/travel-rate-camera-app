@@ -5,7 +5,7 @@
 import { useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 
-import { AI_VOICE_CAPTURE_READY } from '@/config/ai-gateway';
+import { AI_CONVERSATION_READY } from '@/config/ai-gateway';
 import { RESOLVED_AI_GATEWAY_URL } from '@/config/ai-gateway-resolved';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
@@ -128,7 +128,7 @@ export function useProPlusEntryVisible(): boolean {
 export function useProPlusFeatures(): { features: ProPlusFeature[]; comparison: ComparisonRow[] } {
   const t = useT();
   const features = proPlusFeatures(
-    { aiGatewayConfigured: RESOLVED_AI_GATEWAY_URL !== null, voiceReady: AI_VOICE_CAPTURE_READY, devMockGateway: DEV_PRO_PLUS_PREVIEW },
+    { aiGatewayConfigured: RESOLVED_AI_GATEWAY_URL !== null, voiceReady: AI_CONVERSATION_READY, devMockGateway: DEV_PRO_PLUS_PREVIEW },
     t,
   );
   // 比較表の「AI翻訳」はテキストと音声の弱い方（片方だけ使える時に「○」と見せない・監査 S4）

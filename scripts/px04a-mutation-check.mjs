@@ -37,12 +37,22 @@ const TESTS = [
   'src/config/speech-locales.test.mjs',
   'src/lib/ai/ai-voice-recognition-core.test.mjs',
   'src/lib/ai/ai-voice-recognition.test.mjs',
+  // 会話の画面（A6）の変異 PA111 から
+  'src/lib/ai/ai-conversation-screen.test.mjs',
+  'src/lib/ai/ai-conversation-core.test.mjs',
+  'src/lib/ai/ai-conversation-hook.test.mjs',
+  'src/lib/ai/ai-auth-client-wait.test.mjs',
 ];
 const TIMEOUT_MS = 300_000;
 
 const CORE = 'src/lib/ai/ai-voice-recognition-core.ts';
 const ENTRY = 'src/lib/ai/ai-voice-recognition.ts';
 const LOC = 'src/config/speech-locales.ts';
+const VIEW = 'src/lib/ai/ai-conversation-screen-core.ts';
+const CONV = 'src/lib/ai/ai-conversation-core.ts';
+const HOOK = 'src/hooks/use-conversation-session.ts';
+const SAMPLE = 'src/lib/ai/ai-conversation-dev-recognition.ts';
+const AUTH = 'src/lib/ai/ai-auth-client.ts';
 const J = (...lines) => lines.join('\n');
 
 /**
@@ -201,6 +211,22 @@ const M = [
   ['PA108 別の abort の end を待っている最中にも、離脱の abort が native へ重ねて出す', ENTRY, [['  const speech = forceNative && abortsInFlight === 0 ? nativeMayBeRunning : null;', '  const speech = forceNative ? nativeMayBeRunning : null;']], { by: ['R-36', 'R-37'] }],
   ['PA109 end 待ちが済んでも、待っている数を減らさない（次の離脱の abort が native を呼べなくなる）', ENTRY, [['    done = true;\n    abortsInFlight -= 1;\n', '    done = true;\n']], { by: ['R-36'] }],
   ['PA110 離脱の abort の後、AVAudioSession を解放しない', ENTRY, [['    abortNativeAndWaitForEnd(speech);\n    await closing;\n    releaseAudioSession(speech);', '    abortNativeAndWaitForEnd(speech);\n    await closing;']], { by: ['R-36'] }],
+  // ── 会話の画面（A6）：出し分け・残り・上限の文・見本の認識・始める前の確認・つなぎ直し ──
+  ['PA111 片側だけ使えない時に、始められなくする（両方止める）', VIEW, [['availability.self !== null && availability.partner !== null;', 'availability.self !== null || availability.partner !== null;']], { by: ['S-3'] }],
+  ['PA112 使えない側の話すボタンを有効にする', VIEW, [["      disabled: state.link !== 'active' || state.unavailable[side] !== null,", "      disabled: state.link !== 'active',"]], { by: ['S-3'] }],
+  ['PA113 lost の行を失敗と同じ文にする', VIEW, [["    : e.status === 'lost' ? t('aiTranslate.conv.row.lost')", "    : e.status === 'lost' ? errorText('offline', periodEnd, t).message"]], { by: ['S-4'] }],
+  ['PA114 接続中にも今月の音声の残りを出す', VIEW, [['  if (!isConversationLive(link)) return formatQuota(quota, t);', '  return formatQuota(quota, t);']], { by: ['S-5'] }],
+  ['PA115 両側とも使えないのに始められる', VIEW, [['availability === null || none,', 'availability === null,']], { by: ['S-3'] }],
+  ['PA116 見本の認識を release か本物の中継でも使う', SAMPLE, [["env.dev === true && env.gatewayKind === 'mock'", "env.dev === true || env.gatewayKind === 'mock'"]], { by: ['D-1'] }],
+  ['PA117 遅れた確認の結果を使う', HOOK, [['      if (!stale) setChecked(', '      setChecked(']], { by: ['H-1'] }],
+  ['PA118 つなぎ直しで決まった失敗も試し直す', CONV, [["      if (s.link === 'reconnecting' && RESUME_TEMPORARY.includes(e.code)) {", "      if (s.link === 'reconnecting') {"]], { by: ['C-2'] }],
+  ['PA119 つなぎ直しの一時的な失敗ですぐ終わる', CONV, [["['offline', 'busy', 'rate_limited', 'budget_stop'];", "['offline'];"]], { by: ['C-1'] }],
+  ['PA120 公開フラグが偽なのに始められる（画面）', VIEW, [['  if (!ready) {', '  if (ready === undefined) {']], { by: ['S-7'] }],
+  ['PA121 公開フラグが偽なのに始められる（hook）', HOOK, [["  const ready = AI_CONVERSATION_READY || gateway.kind === 'mock';", '  const ready = true;']], { by: ['H-3'] }],
+  ['PA122 固まったトークンの交換を引き継ぐ（上限を付けない）', AUTH, [['  if (maxWaitMs !== undefined) return within(exchange(base, appUserId), maxWaitMs);\n', '']], { by: ['A-2', 'A-3'] }],
+  ['PA123 月の上限の文を「使い切った」にする', VIEW, [["  if (code === 'quota_exceeded') return { message: monthLimitText(periodEnd, t), recovery: 'use_device_translation' };\n", '']], { by: ['S-6'] }],
+  ['PA124 準備中の段では、表示言語が変わっても終えない', VIEW, [["  if (!isConversationLive(input.link) || input.link === 'draining') return false;", "  if (!isConversationLive(input.link) || input.link === 'draining' || input.link === 'preparing') return false;"]], { by: ['S-9'] }],
+  ['PA125 自分で終えた時も失敗の色にする', VIEW, [["state.end?.reason === 'stopped' || state.end?.reason === 'left'", 'false']], { by: ['S-1'] }],
 ];
 
 /** `by` の id（`R-4`・`L-2` など）が試験の題の先頭にあるか（`--check`） */

@@ -79,7 +79,8 @@ test('AI翻訳の画面：読み上げ中は「読み上げを停止」、離れ
   const src = readFileSync(new URL('../../app/proplus/ai-translate.tsx', import.meta.url), 'utf8');
   assert.match(src, /useFocusEffect\(useCallback\(\(\) => \(\) => stopSpeech\(\), \[stopSpeech\]\)\)/, '画面がフォーカスを失う・閉じる時に止める');
   assert.match(src, /stopSpeech\(\);\s*setBusy\(true\);/, '新しい訳文を取りに行く前に止める');
-  assert.match(src, /function startVoice\(\) \{[\s\S]*?stopSpeech\(\);[\s\S]*?session\.start\(\)/, 'リアルタイム音声を始める前に止める');
+  assert.match(src, /function startVoice\(\) \{[\s\S]*?stopSpeech\(\);[\s\S]*?conversation\.start\(/, 'リアルタイム音声（会話）を始める前に止める');
+  assert.match(src, /disabled=\{voiceActive\}/, '会話の間は訳文の読み上げを始めない');
   assert.match(src, /t\('translation\.speak\.stopLabel'\)/, '読み上げ中は停止のボタン');
   assert.match(src, /resolveVoiceSelection\(code,/, '声は翻訳タブと同じ入口で選ぶ（zh-Hans → zh-CN 等）');
   assert.doesNotMatch(src, /onStart: \(\) => \{\}/, '通知を捨てない（停止の表示が戻らなくなる）');
@@ -92,7 +93,7 @@ test('AI翻訳の画面：中継が未設定（release）の間は入力・同�
   assert.match(src, /editable=\{usable && offered\}/);
   assert.match(src, /disabled=\{!usable \|\| !textOffered \|\| busy \|\| n === 0 \|\| aiBlocked\}/, '翻訳ボタン（GX-09 U7：自分の言語が使えない時も押せない）');
   assert.match(src, /const textGate = textAvailability\(\{ offered, service: textService, region: textRegion \}\);\s*const textOffered = textGate\.canSend;/, '翻訳ボタンの textOffered は offered（中継の設定）・停止中・地域の外を含む（規則は core の textAvailability）');
-  assert.match(src, /disabled=\{!usable \|\| !offered \|\| !voiceReady \|\| aiBlocked\}/, 'リアルタイム音声の開始（GX-09 U7：自分の言語が使えない時も押せない）');
+  assert.match(src, /usable, offered, blocked: aiBlocked, consent, quota,/, '会話の開始の可否の材料（出し分けは ai-conversation-screen の試験 S-7）');
 });
 
 test('AI翻訳の画面：二重送信の防止・前の訳文を消す・待ってから送り直す・停止の後の取り直し（2026-12-02 独立監査 N-4・SF-3・N-5）', () => {

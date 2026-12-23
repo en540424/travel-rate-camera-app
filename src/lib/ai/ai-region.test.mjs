@@ -132,9 +132,9 @@ test('音声：始める前の規則（トークンの交換・マイク・接�
   const guard = start.indexOf('voiceStartBlock(voiceRegionRef.current)');
   assert.ok(guard > 0);
   for (const later of ['starting.current = true', 'createVoiceAudio()', 'requestPermission()', 'await open(null)']) assert.ok(guard < start.indexOf(later), `${later} より前`);
-  const screen = src('../../app/proplus/ai-translate.tsx');
-  assert.match(screen, /gateway, direction, partnerLang: partner, voiceRegion,/);
-  assert.match(screen, /setVoiceRegion\(r\.region\?\.voice\);/);
+  // 画面は会話に入れ替えた（PX-04 A6）：地域の外は会話の核が `getQuota` の region を見て、マイクの許可の前に止める
+  const core = src('../../lib/ai/ai-conversation-core.ts');
+  assert.match(core, /if \(g\.region === 'unavailable'\) return fail\(d, 'region_unavailable'\);[\s\S]*request_permission/);
   // 根拠：RN の WebSocket は upgrade の失敗の HTTP の状態を専用の欄で JS へ渡さない（JS とネイティブの橋のソースがあれば確かめる。SocketRocket の文言の中身は確かめていない）
   const wsJs = new URL('../../../node_modules/react-native/Libraries/WebSocket/WebSocket.js', import.meta.url);
   const wsMm = new URL('../../../node_modules/react-native/React/CoreModules/RCTWebSocketModule.mm', import.meta.url);

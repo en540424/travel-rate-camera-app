@@ -10,7 +10,8 @@ import { test } from 'node:test';
 
 register('../proplus/ts-resolve-hook.mjs', import.meta.url);
 register('./conversation-hook-test-hook.mjs', import.meta.url);
-globalThis.__DEV__ = true;
+// 開発の Build の模擬の中継は見本の認識を使うので、端末の部品の配線は __DEV__ なしで見る（模擬の中継なら公開フラグが偽でも動く）
+globalThis.__DEV__ = false;
 
 class Node_ {
   constructor(type, name) { Object.assign(this, { nodeType: type, nodeName: name, childNodes: [], style: {} }); }
@@ -41,7 +42,7 @@ async function mount() {
   Object.assign(h, { app: 'active', log: [], consent: true, mic: null });
   const gateway = createMockGateway();
   const view = {};
-  const Screen = () => { view.cur = useConversationSession({ gateway }); return null; };
+  const Screen = () => { view.cur = useConversationSession({ gateway, self: 'ja', partner: 'en' }); return null; };
   const root = createRoot(doc.createElement('div'));
   view.render = (focused) => act(() => root.render(React.createElement(h.Focus.Provider, { value: focused }, React.createElement(Screen))));
   view.unmount = () => act(() => root.unmount());
@@ -113,11 +114,93 @@ test('同意が無ければ始めない', async () => {
   Object.assign(h, { app: 'active', log: [] });
   const gateway = createMockGateway();
   let cur;
-  const Screen = () => { cur = useConversationSession({ gateway }); return null; };
+  const Screen = () => { cur = useConversationSession({ gateway, self: 'ja', partner: 'en' }); return null; };
   const root = createRoot(doc.createElement('div'));
   await act(() => root.render(React.createElement(Screen)));
   h.consent = false;
   await act(() => cur.start('ja', 'en'));
   assert.deepEqual([cur.state.link, cur.state.end.code], ['ended', 'consent_required']);
   await act(() => root.unmount());
+});
+
+/** 選んだ組・中継の種類を変えて描く */
+function host(gateway) {
+  const view = {};
+  const Screen = ({ self, partner }) => { view.cur = useConversationSession({ gateway, self, partner }); return null; };
+  const root = createRoot(doc.createElement('div'));
+  view.render = (self, partner, focused = true) => act(() => root.render(React.createElement(h.Focus.Provider, { value: focused }, React.createElement(Screen, { self, partner }))));
+  view.unmount = () => act(() => root.unmount());
+  return view;
+}
+
+function deferredChecks() {
+  const waits = [];
+  h.check = (language) => new Promise((resolve) => waits.push({ language, resolve: (reason) => resolve(reason ? { ok: false, reason } : { ok: true }) }));
+  return waits;
+}
+
+test('H-1 始める前の確認：途中は null。言語を替えた後に届いた前の答えは使わない。認識も許可も始めない', async () => {
+  Object.assign(h, { app: 'active', log: [] });
+  const waits = deferredChecks();
+  const v = host(createMockGateway());
+  await v.render('ja', 'en');
+  assert.equal(v.cur.availability, null);
+  await v.render('ja', 'ko');
+  assert.deepEqual(waits.map((w) => w.language), ['ja', 'en', 'ja', 'ko']);
+  await act(() => { waits[2].resolve(null); waits[3].resolve('on_device_unsupported'); });
+  assert.deepEqual(v.cur.availability, { self: null, partner: 'on_device_unsupported' });
+  await act(() => { waits[0].resolve('on_device_unverified'); waits[1].resolve(null); });
+  assert.deepEqual(v.cur.availability, { self: null, partner: 'on_device_unsupported' });
+  assert.deepEqual(h.log, []);
+  h.check = null;
+  await v.unmount();
+});
+
+test('H-2 画面を離れた後の答えは使わず、戻ったら確かめ直す', async () => {
+  Object.assign(h, { app: 'active', log: [] });
+  const waits = deferredChecks();
+  const v = host(createMockGateway());
+  await v.render('ja', 'en');
+  await v.render('ja', 'en', false);
+  await act(() => { waits[0].resolve(null); waits[1].resolve(null); });
+  assert.equal(v.cur.availability, null);
+  await v.render('ja', 'en', true);
+  assert.equal(waits.length, 4);
+  await act(() => { waits[2].resolve(null); waits[3].resolve(null); });
+  assert.deepEqual(v.cur.availability, { self: null, partner: null });
+  h.check = null;
+  await v.unmount();
+});
+
+test('H-3 公開フラグが偽：模擬でない中継では、確認も開始もしない', async () => {
+  Object.assign(h, { app: 'active', log: [], consent: true });
+  let checks = 0;
+  h.check = async () => { checks += 1; return { ok: true }; };
+  const gateway = { ...createMockGateway(), kind: 'http' };
+  const v = host(gateway);
+  await v.render('ja', 'en');
+  assert.deepEqual([v.cur.ready, v.cur.availability, checks], [false, null, 0]);
+  await act(() => v.cur.start('ja', 'en'));
+  assert.deepEqual([v.cur.state.link, v.cur.state.end.issue], ['ended', 'disabled']);
+  h.check = null;
+  await v.unmount();
+});
+
+test('H-4 開発の Build の模擬の中継：見本の認識で始まり、端末の認識・マイクの許可を使わない', async () => {
+  globalThis.__DEV__ = true;
+  try {
+    Object.assign(h, { app: 'active', log: [], consent: true, mic: null });
+    const v = host(createMockGateway());
+    await v.render('ja', 'en');
+    assert.deepEqual([v.cur.devSample, v.cur.ready], [true, true]);
+    await act(() => v.cur.start('ja', 'en'));
+    await act(() => v.cur.listen('self'));
+    await act(() => pause(1_800));
+    await act(() => v.cur.doneTalking());
+    assert.ok(v.cur.state.entries[0].text.startsWith('[sample:ja]'), v.cur.state.entries[0]?.text);
+    assert.equal(h.mic, null);
+    await v.unmount();
+  } finally {
+    globalThis.__DEV__ = false;
+  }
 });

@@ -494,6 +494,44 @@ test('再開：答えが無ければ期限で諦める・断られたら終え�
   assert.equal(first.state.end.code, null, '通信の断と言い切らない');
 });
 
+test('C-1 つなぎ直しの接続の一時的な失敗は、再開の材料を残して窓の中で試し直す。期限が切れたら、その失敗の理由で終える', () => {
+  for (const code of ['offline', 'busy', 'rate_limited', 'budget_stop']) {
+    const m = toReconnecting();
+    const lost = m.now;
+    const opens = [];
+    while (m.state.link === 'reconnecting') {
+      m.now += 250;
+      const open = m.send({ type: 'tick' }).find((e) => e.type === 'open');
+      if (!open) continue;
+      opens.push(open);
+      m.send({ type: 'open_failed', conn: open.conn, code });
+    }
+    assert.ok(opens.length >= 4, `${code} ${opens.length}`);
+    assert.ok(opens.every((o) => o.resume.resumeToken === '0123456789abcdef'), code);
+    assert.ok(m.now - lost <= C.CONVERSATION_RESUME_WINDOW_MS, code);
+    assert.deepEqual([m.state.end.reason, m.state.end.code], ['error', code]);
+  }
+  const back = toReconnecting();
+  back.wait(500);
+  back.send({ type: 'open_failed', conn: back.state.conn, code: 'rate_limited' });
+  back.wait(1_000);
+  back.open();
+  back.server(SESSION);
+  assert.deepEqual([back.state.link, back.state.resumeError], ['active', null]);
+});
+
+test('C-2 つなぎ直しの接続の決まった失敗（権利・地域・同意・未設定・不明）は、試し直さずに終える', () => {
+  for (const code of ['not_entitled', 'region_unavailable', 'consent_required', 'unconfigured', 'quota_exceeded', 'pending_link', 'unknown']) {
+    const m = toReconnecting();
+    m.wait(500);
+    m.send({ type: 'open_failed', conn: m.state.conn, code });
+    assert.deepEqual([m.state.link, m.state.end.code], ['ended', code]);
+  }
+  const first = toConnecting();
+  first.send({ type: 'open_failed', conn: 1, code: 'busy' });
+  assert.equal(first.state.link, 'ended', '最初の接続は今までどおり');
+});
+
 // ── 状態 × 出来事の総当たりと、無作為の列 ──
 
 const STATES = {
