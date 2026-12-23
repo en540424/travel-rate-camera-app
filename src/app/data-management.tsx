@@ -201,7 +201,7 @@ export default function DataManagementScreen() {
 
         {/* 書き出し（Pro）。「バックアップについて」の直後に置き、
             端末内だけに残るデータを手元へ持ち出す手段としてつなげる。
-            CSV導線はアプリ内でここ1か所だけにする（複数画面へ重複配置しない）。 */}
+            日常のCSV導線はここ1か所だけにする（複数画面へ重複配置しない。例外は完全削除の前の書き出し：旅行の削除の確認と、全データの削除の確認から開く一覧 `trip-csv-export`）。 */}
         {SHOW_PRO && Platform.OS !== 'web' && (
           <SettingSection title={t('dataManagement.section.export')}>
             <SettingRow

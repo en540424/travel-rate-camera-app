@@ -261,7 +261,7 @@ test('B6-S7 旅行の記録の画面：「記録を追加」は核の entry.canA
   // 置き場所：Pro+ の行の後・閲覧のみの案内の前（ヘッダーの中）。フッターの外
   assert.ok(trec.indexOf('entry.canAddRecord') > trec.indexOf('entry.proPlusRows.length > 0'));
   assert.ok(trec.indexOf('entry.canAddRecord') < trec.indexOf('{readOnly && ('));
-  assert.ok(trec.indexOf('entry.canAddRecord') < trec.indexOf('<View style={styles.footer}>'));
+  assert.ok(trec.indexOf('entry.canAddRecord') < trec.indexOf('<View {...tripDelete.behind} style={styles.footer}>'));
   // 「終了を解く」道・使用中の旅行を選ぶ道を足していない（B4-S2 の確かめと同じ名前）
   for (const bad of ['activeTrip', 'setActiveTrip', 'switchTrip', 'restoreTrip', 'editTrip']) assert.equal(trec.includes(bad), false, bad);
 });

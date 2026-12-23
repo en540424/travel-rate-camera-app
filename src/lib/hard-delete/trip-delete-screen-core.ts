@@ -15,6 +15,8 @@ export type TripDeleteTarget = {
   name: string;
   /** 終了（アーカイブ）した旅行 */
   archived: boolean;
+  /** 無料版で閲覧のみの旅行（H-X52）。終了していなければアーカイブができないので、案内を替える */
+  readOnly: boolean;
   recordCount: number;
   /** この旅行の Pro+ の行が在る（または在るか分からない） */
   proPlus: boolean;
@@ -158,7 +160,7 @@ export function createTripDeleteScreen() {
     set({ phase: 'first' });
     const body = [
       msg('hardDelete.trip.first.body', { count: target.recordCount }),
-      msg(target.archived ? 'hardDelete.trip.first.archived' : 'hardDelete.trip.first.archive'),
+      msg(target.archived ? 'hardDelete.trip.first.archived' : target.readOnly ? 'hardDelete.trip.first.readOnly' : 'hardDelete.trip.first.archive'),
       ...(target.proPlus ? [msg('hardDelete.trip.first.proPlus')] : []),
     ];
     const csv: AlertButton[] = target.canExport
@@ -201,7 +203,7 @@ export function createTripDeleteScreen() {
     ports.alert(
       msg('hardDelete.trip.second.title', { name: target.name }),
       [
-        msg(target.archived ? 'hardDelete.trip.second.bodyArchived' : 'hardDelete.trip.second.body'),
+        msg(target.archived || target.readOnly ? 'hardDelete.trip.second.bodyArchived' : 'hardDelete.trip.second.body'),
         msg('hardDelete.note.subscription'),
         msg('hardDelete.note.photos'),
       ],
