@@ -420,10 +420,10 @@ test('2 回目の見本：決まった間違え方 1,840 件のうち、無印�
 });
 const SILENT_MAX = { 終日: 9, 分ずれ: 1, 隣の予定の時刻: 17, 隣の予定の日: 1 };
 
-if (process.env.ITINERARY_REPORT) {
-  console.log(JSON.stringify(Object.fromEntries(Object.entries(OTHER_TRIPS).map(([k, v]) => [k, `${lostOf(v).length}/${v.length}`]))));
-  console.log(JSON.stringify({ right: rightAll.length, wrong: wrongAll.length, silentRight: silentlyWrong(rightAll).length, silentWrong: silentlyWrong(wrongAll).length, lost: lost.length }));
-  console.log(lost.map((r) => `LOST ${r.name} | ${r.got} [${r.marks}]`).join('\n'));
-  console.log(silentlyWrong(wrongAll).slice(0, 60).join('\n'));
-  console.log(silentlyWrong(rightAll).join('\n'));
-}
+if (process.env.ITINERARY_REPORT) test('見本の数の出力', (t) => {
+  t.diagnostic(JSON.stringify(Object.fromEntries(Object.entries(OTHER_TRIPS).map(([k, v]) => [k, `${lostOf(v).length}/${v.length}`]))));
+  t.diagnostic(JSON.stringify({ right: rightAll.length, wrong: wrongAll.length, silentRight: silentlyWrong(rightAll).length, silentWrong: silentlyWrong(wrongAll).length, lost: lost.length }));
+  t.diagnostic(lost.map((r) => `LOST ${r.name} | ${r.got} [${r.marks}]`).join('\n'));
+  t.diagnostic(silentlyWrong(wrongAll).slice(0, 60).join('\n'));
+  t.diagnostic(silentlyWrong(rightAll).join('\n'));
+});

@@ -56,6 +56,8 @@ export type ItineraryEditBuffer = {
   date: string;
   time: string;
   endTime: string;
+  endDate: string;
+  endsTz: string;
   allDay: boolean;
   kind: EventKind;
   tz: string;
@@ -410,11 +412,12 @@ export function chooseItineraryLink(buffer: ItineraryEditBuffer, url: string): I
 // ─── 直す ─────────────────────────────────────────────────────────────────────
 
 const bufferOf = (d: ItineraryDraft): ItineraryEditBuffer => ({
-  key: d.key, title: d.event.title, date: d.event.date, time: d.event.time, endTime: d.event.endTime, allDay: d.event.allDay, kind: d.event.kind,
+  key: d.key, title: d.event.title, date: d.event.date, time: d.event.time, endTime: d.event.endTime, endDate: d.event.endDate, endsTz: d.event.endsTz,
+  allDay: d.event.allDay, kind: d.event.kind,
   tz: d.event.tz, memo: d.event.memo, place: d.place,
 });
 
-const EDIT_FIELDS = ['title', 'date', 'time', 'endTime', 'allDay', 'kind', 'tz', 'memo'] as const;
+const EDIT_FIELDS = ['title', 'date', 'time', 'endTime', 'endDate', 'endsTz', 'allDay', 'kind', 'tz', 'memo'] as const;
 
 /** 利用者が変えた欄だけ（変えていない欄の印は消さない） */
 function patchOf(d: ItineraryDraft, buffer: ItineraryEditBuffer): ItineraryPatch {
@@ -452,12 +455,14 @@ export function cancelItineraryEdit(screen: ItineraryScreen): ItineraryScreen {
   return { ...screen, editing: null };
 }
 
-/** 直す欄へ打つ（下書きは変えない）。時刻を入れたら終日でない・終日にしたら時刻を消す */
+/** 直す欄へ打つ（下書きは変えない）。時刻を打ったら、開始と終了の両方が空の時だけ終日・終日にしたら時刻を消す（終了日は残す） */
 export function typeItineraryEdit(screen: ItineraryScreen, patch: Partial<Omit<ItineraryEditBuffer, 'key'>>): ItineraryScreen {
   if (screen.editing === null) return screen;
   let editing = { ...screen.editing, ...patch };
   if (patch.allDay === true) editing = { ...editing, time: '', endTime: '' };
-  else if (patch.time !== undefined && patch.time.trim() !== '') editing = { ...editing, allDay: false };
+  else if (patch.allDay === undefined && (patch.time !== undefined || patch.endTime !== undefined)) {
+    editing = { ...editing, allDay: editing.time.trim() === '' && editing.endTime.trim() === '' };
+  }
   return { ...screen, editing };
 }
 
@@ -554,9 +559,15 @@ export type ItineraryRow = {
   selected: boolean;
   title: string;
   allDay: boolean;
+  /** 日付が無ければ '' */
+  date: string;
   time: string;
   endTime: string;
+  /** 終了日（'' は開始と同じ日） */
+  endDate: string;
   tz: string;
+  /** 終了のタイムゾーン（'' は開始と同じ） */
+  endsTz: string;
   /** 「この旅程の時刻帯」に付いて行く行 */
   sharedZone: boolean;
   kind: EventKind;
@@ -609,7 +620,7 @@ export function itineraryReviewView(screen: Pick<ItineraryScreen, 'review' | 'te
   if (screen.review === null) return null;
   const review = syncItineraryPlaces(screen.review, ctx.places, ctx.tripId);
   const add = itineraryAddState(review, ctx);
-  const rows = review.drafts.map((d): ItineraryRow & { date: string } => {
+  const rows = review.drafts.map((d): ItineraryRow => {
     const marks = itineraryMarks(d);
     const found = add.problems[d.key];
     let place: ItineraryRow['place'] = { mode: 'none' };
@@ -630,7 +641,8 @@ export function itineraryReviewView(screen: Pick<ItineraryScreen, 'review' | 'te
       if (d.lines.dateLine !== null) numbers.add(d.lines.dateLine);
     }
     return {
-      key: d.key, selected: d.selected, title: d.event.title, allDay: d.event.allDay, time: d.event.time, endTime: d.event.endTime, tz: d.event.tz,
+      key: d.key, selected: d.selected, title: d.event.title, allDay: d.event.allDay, time: d.event.time, endTime: d.event.endTime,
+      endDate: d.event.endDate, tz: d.event.tz, endsTz: d.event.endsTz,
       sharedZone: d.itinerary.zoneSource === 'shared', kind: d.event.kind, place, links: d.itinerary.links, marks,
       errors: found.errors,
       // 「同じ予定」は印で出すので、警告の同じ文は重ねない

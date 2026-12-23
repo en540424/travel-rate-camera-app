@@ -332,6 +332,7 @@ const DESIGN_TABLE = [
   ['document', 'proplus/proplus-v1.json.bak', 'px06', 'travelrate:proplus_v1.bak'],
   ['document', 'proplus/attachments/', 'px06'],
   ['document', 'proplus/ai-consent-v1.json', 'gate'],
+  ['document', 'proplus/ai-itinerary-consent-v1.json', 'gate'],
   ['cache', '*.csv', 'gate'],
   ['cache', 'expo-image', 'gate'],
   ['cache', 'Camera', 'gate'],

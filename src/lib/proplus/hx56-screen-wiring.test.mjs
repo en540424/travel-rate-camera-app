@@ -6,9 +6,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { findAll, mountScreen, readSource } from './schedule-screen-harness.mjs';
+import { findAll, loadExports, mountScreen, readSource } from './schedule-screen-harness.mjs';
 
 const S = await import('./import-screen-core.ts');
+const ItineraryScreen = await import('./itinerary-screen-core.ts');
+const ItineraryDraft = await import('./itinerary-draft-core.ts');
+const ItineraryRead = await import('./itinerary-read-core.ts');
 const C = await import('./import-core.ts');
 const Events = await import('./events-screen-core.ts');
 const EventOps = await import('./events-ops-core.ts');
@@ -57,7 +60,26 @@ export default function Expanded() { const el = ${component}(); return el.type(e
     '@/lib/proplus/opened-trip-core': Opened,
     '@/lib/proplus/screen-flow-core': Flow,
     '@/lib/proplus/trip-events-core': TripEvents,
+    '@/components/proplus/itinerary-read-panel': names('ItineraryReadPanel'),
+    '@/components/proplus/itinerary-review': names('ItineraryReview'),
+    '@/lib/proplus/itinerary-screen-core': ItineraryScreen,
   };
+  // 旅程の hook は本物を、公開フラグが偽の Build として動かす（`import-screen.test.mjs` と同じ）
+  const forbidden = () => { throw new Error('公開フラグが偽の時は呼ばない'); };
+  if (name === 'import') {
+    state.extendRequire = (map) => ({
+      '@/hooks/use-itinerary-import': loadExports(readSource(new URL('../../hooks/use-itinerary-import.ts', import.meta.url)), {
+        ...map,
+        '@/config/feature-flags': { SHOW_ITINERARY_IMPORT: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
+        '@/lib/ai/ai-gateway-client': { getAiGateway: forbidden },
+        '@/lib/ai/ai-itinerary-consent': { hasAiItineraryConsent: forbidden, saveAiItineraryConsent: forbidden },
+        '@/lib/proplus/itinerary-draft-core': ItineraryDraft,
+        '@/lib/proplus/itinerary-read-core': ItineraryRead,
+        '@/lib/proplus/itinerary-screen-core': ItineraryScreen,
+        '@/lib/proplus/proplus-store-core': { newLocalId: forbidden },
+      }),
+    });
+  }
   const m = mountScreen(expanded, state);
   const all = (type) => findAll(m.render(), type);
   return {

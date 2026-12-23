@@ -320,7 +320,8 @@ test('(D) 静的：locale-date-core は画面・翻訳の入口だけが使う�
     .sort();
   // 画面（履歴・記録の詳細・分析・カレンダー・Pro+ の予定）と翻訳の入口（i18n/index.ts）
   // W-10c：為替の文の `{time}`（今日 15:10）を作る表示用の核 utils/instant-text-core.ts も使う（記録の詳細の formatSavedAt と同じ部品。保存・計算へは入らない）
-  for (const u of users) ok(/^(app\/|i18n\/index\.ts$|utils\/instant-text-core\.ts$)/.test(u), `想定外の import 元: ${u}`);
+  // PP-09-A：旅程の確認の 1 行（予定の画面と同じ時刻の文を出す部品）
+  for (const u of users) ok(/^(app\/|i18n\/index\.ts$|utils\/instant-text-core\.ts$|components\/proplus\/itinerary-row\.tsx$)/.test(u), `想定外の import 元: ${u}`);
   for (const forbidden of [/^db\//, /csv/, /save-values/, /decimal-input/, /^lib\/proplus\//, /extract-prices/, /^lib\/fx\//, /translation/, /live-text/, /^lib\/ai\//]) {
     ok(!users.some((u) => forbidden.test(u)), `${forbidden} が locale-date-core を import している`);
   }

@@ -360,6 +360,7 @@ const part = (file, extra) => loadExports(readSource(new URL(`../../components/p
   '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
   '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
   '@/i18n/weekday-keys': weekday,
+  '@/lib/proplus/events-screen-core': eventsScreen,
   '@/lib/proplus/itinerary-screen-core': real.Screen,
   '@/lib/proplus/trip-events-core': real.TripEvents,
   '@/utils/locale-date-core': localeDate,
@@ -367,6 +368,7 @@ const part = (file, extra) => loadExports(readSource(new URL(`../../components/p
   ...extra,
 });
 const weekday = await import('../../i18n/weekday-keys.ts');
+const eventsScreen = await import('./events-screen-core.ts');
 const localeDate = await import('../../utils/locale-date-core.ts');
 const tokens = await import('../../theme/tokens.ts');
 const titles = (tree) => ['PrimaryButton', 'SecondaryButton', 'GhostButton'].flatMap((type) => findAll(tree, type).map((n) => n.props.title));
@@ -389,13 +391,53 @@ test('確認の画面の部品：件数・時刻帯の確かめ・追加の件�
   assert.equal(findAll(ItineraryReview({ ...s.review(), busy: true }), 'PrimaryButton')[0].props.disabled, true);
 });
 
+test('1 行の部品：直す欄の終了日と終了のタイムゾーンは、その欄に入る。終日では終了のタイムゾーンを出さない', async () => {
+  const s = await ready();
+  await s.read();
+  const { ItineraryRowView } = part('itinerary-row.tsx');
+  const row = s.review().view.groups[0].rows[0];
+  let screen = { editing: { key: row.key, title: 'x', date: '2026-12-10', time: '10:00', endTime: '12:00', endDate: '', endsTz: '', allDay: false, kind: 'other', tz: 'Asia/Tokyo', memo: '', place: { mode: 'none' } } };
+  const editor = () => {
+    const tree = ItineraryRowView({ row, buffer: screen.editing, places: [], tripId: 1, deviceTz: 'Asia/Tokyo', previousZones: ['Europe/Paris'], editable: true, keyboardBarId: 'k', onToggle() {}, onSelect() {}, change: (next) => { screen = next(screen); } });
+    const [el] = [tree].flatMap(function find(n) { return n === null || typeof n !== 'object' ? [] : typeof n.type === 'function' ? [n] : (n.children ?? []).flatMap(find); });
+    return el.type(el.props);
+  };
+  const input = (key) => findAll(editor(), 'FormInput').find((n) => n.props.label === t(key));
+  input('proplus.event.endDate.label').props.onChangeText('2026-12-11');
+  input('proplus.event.endTz.label').props.onChangeText('Asia/Bangkok');
+  assert.deepEqual([screen.editing.endDate, screen.editing.endsTz, screen.editing.date, screen.editing.tz], ['2026-12-11', 'Asia/Bangkok', '2026-12-10', 'Asia/Tokyo']);
+  assert.ok(findAll(editor(), 'ThemedText').map(textOf).includes(t('proplus.event.length.time', { hours: 28, minutes: 0 })));
+  const chip = findAll(editor(), 'Chip').find((n) => n.props.accessibilityLabel === `${t('proplus.event.endTz.label')}・${t('proplus.event.tz.previous', { tz: 'Europe/Paris' })}`);
+  chip.props.onPress();
+  assert.deepEqual([screen.editing.endsTz, screen.editing.tz], ['Europe/Paris', 'Asia/Tokyo']);
+  screen = { editing: { ...screen.editing, allDay: true, time: '', endTime: '' } };
+  assert.equal(input('proplus.event.endTz.label'), undefined);
+  assert.equal(input('proplus.event.endDate.label').props.value, '2026-12-11');
+});
+
+test('1 行の部品：終了日と到着地の時刻帯が行の文に出る。形の合わない終了日・日付なしでも落ちない', async () => {
+  const s = await ready();
+  await s.read();
+  const { ItineraryRowView } = part('itinerary-row.tsx');
+  const row = { ...s.review().view.groups[0].rows[0], date: '2026-12-10', time: '23:55', endTime: '05:00', endDate: '2026-12-11', tz: 'Asia/Tokyo', endsTz: 'Asia/Bangkok', allDay: false, sharedZone: false };
+  const textsOf = (over) => findAll(ItineraryRowView({ row: { ...row, ...over }, buffer: null, places: null, tripId: 1, deviceTz: 'Asia/Tokyo', previousZones: null, editable: true, keyboardBarId: 'k', onToggle() {}, onSelect() {}, change() {} }), 'ThemedText').map(textOf).join('\n');
+  const monthDay = t('date.monthDayShort', { month: '12', day: '11' });
+  const flight = textsOf({});
+  assert.ok(flight.includes(`${monthDay} 05:00`) && flight.includes('（Bangkok）'), flight);
+  assert.ok(flight.includes(t('proplus.event.timeZonesNote', { start: 'Asia/Tokyo', end: 'Asia/Bangkok' })), flight);
+  const days = textsOf({ allDay: true, time: '', endTime: '', endsTz: '' });
+  assert.ok(days.includes(t('proplus.event.allDayUntil', { date: monthDay })), days);
+  assert.ok(textsOf({ endDate: 'abc', endsTz: 'x' }).includes('23:55'));
+  assert.ok(textsOf({ date: '' }).includes('23:55'));
+});
+
 test('1 行の部品：時刻のある行に時刻帯・元の行・選ぶと直すは別の部品', async () => {
   const s = await ready();
   await s.read();
   const { ItineraryRowView } = part('itinerary-row.tsx');
   const row = s.review().view.groups[0].rows[0];
   const calls = [];
-  const tree = ItineraryRowView({ row, buffer: null, places: null, tripId: 1, deviceTz: 'Asia/Tokyo', previousTz: undefined, editable: true, keyboardBarId: 'k', onToggle: () => calls.push('edit'), onSelect: () => calls.push('select'), change: () => {} });
+  const tree = ItineraryRowView({ row, buffer: null, places: null, tripId: 1, deviceTz: 'Asia/Tokyo', previousZones: [], editable: true, keyboardBarId: 'k', onToggle: () => calls.push('edit'), onSelect: () => calls.push('select'), change: () => {} });
   const all = findAll(tree, 'ThemedText').map(textOf).join('\n');
   assert.ok(all.includes('Asia/Tokyo'));
   assert.ok(all.includes('1  12/10 10:00 羽田空港に集合'));
@@ -538,7 +580,7 @@ test('1 行の部品：形の合わない時刻を反映しても、落ちずに
   const { ItineraryRowView } = part('itinerary-row.tsx');
   const row = s.review().view.groups[0].rows[0];
   for (const [time, endTime] of [['9時', ''], ['25:99', ''], ['9:00', ''], ['10:00', 'よる'], ['', '']]) {
-    const tree = ItineraryRowView({ row: { ...row, time, endTime }, buffer: null, places: null, tripId: 1, deviceTz: 'Asia/Tokyo', previousTz: undefined, editable: true, keyboardBarId: 'k', onToggle() {}, onSelect() {}, change() {} });
+    const tree = ItineraryRowView({ row: { ...row, time, endTime }, buffer: null, places: null, tripId: 1, deviceTz: 'Asia/Tokyo', previousZones: [], editable: true, keyboardBarId: 'k', onToggle() {}, onSelect() {}, change() {} });
     const all = findAll(tree, 'ThemedText').map(textOf).join('\n');
     assert.equal(/NaN|undefined|Invalid/.test(all), false, `${time} ${endTime} ${all}`);
     for (const v of [time, endTime]) if (v !== '') assert.ok(all.includes(v), `${v}: ${all}`);
@@ -572,7 +614,7 @@ test('1 行の部品：印・誤り・相手・直したが選んでいない事
   await s.read();
   const { ItineraryRowView } = part('itinerary-row.tsx');
   const row = { ...s.review().view.groups[0].rows[0], marks: ['duplicate'], errors: ['誤りの文'], warnings: ['警告の文'], partners: [{ title: '相手', start: '2026-12-10 10:00' }], editedUnselected: true, linkConflict: true };
-  const tree = ItineraryRowView({ row, buffer: null, places: null, tripId: 1, deviceTz: 'Asia/Tokyo', previousTz: undefined, editable: true, keyboardBarId: 'k', onToggle() {}, onSelect() {}, change() {} });
+  const tree = ItineraryRowView({ row, buffer: null, places: null, tripId: 1, deviceTz: 'Asia/Tokyo', previousZones: [], editable: true, keyboardBarId: 'k', onToggle() {}, onSelect() {}, change() {} });
   const texts = findAll(tree, 'ThemedText').map(textOf);
   for (const v of [`⚠ ${t('proplus.itinerary.flag.duplicate')}`, '誤りの文', '⚠ 警告の文', t('proplus.itinerary.partner', { title: '相手', start: '2026-12-10 10:00' }), t('proplus.itinerary.editedUnselected'), t('proplus.itinerary.linkConflict')]) assert.ok(texts.includes(v), v);
 });

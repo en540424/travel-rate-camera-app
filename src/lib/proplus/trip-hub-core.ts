@@ -25,7 +25,9 @@ import {
 } from './proplus-v2-core';
 import { buildNextRingsView, endedTripIdsOf } from './reminders-screen-core';
 import { isRealDate, todayInTimeZone } from './schedule-nav-core';
-import { eventRange, findOverlaps, groupEventsByDay, isValidTimeZone, localToDate, parseLocal, type TripEvent } from './trip-events-core';
+import {
+  continuingOn, endZone, eventRange, findOverlaps, groupEventsByDay, hasUsableEnd, isLongStay, isValidTimeZone, localToDate, type TripEvent,
+} from './trip-events-core';
 import { isEndedTrip, type TripNamesStatus } from './trip-names-core';
 import { tripRecordsEntry, type TripRecordsProPlusRow } from '../trip-records-entry-core';
 
@@ -129,7 +131,7 @@ export type HubBaseInput = {
 export type HubCount = { checked: number; total: number };
 export type HubUnchecked = { unchecked: number; total: number };
 
-/** 重なりの組。`spanning`＝日をまたぐ長い予定（`SPANNING_MIN_HOURS`）が組の中に無い・片方・両方 */
+/** 重なりの組。`spanning`＝日をまたぐ長い滞在（`isLongStay`）が組の中に無い・片方・両方 */
 export type HubOverlap = { ids: [string, string]; spanning: 'none' | 'one' | 'both' };
 
 /**
@@ -226,32 +228,17 @@ export type HubDestination =
 
 // ─── 予定の共通の部分 ────────────────────────────────────────────────────────────
 
-/** 日をまたぐ時刻つきの予定（移動を除く）を、空き時間の計算から外す長さ（時間・候補の値） */
-export const SPANNING_MIN_HOURS = 16;
-
 const dayOf = (local: string): string => local.slice(0, 10);
 
 function tripEvents(state: Pick<ProPlusStateV2, 'events'>, tripId: number): TripEvent[] {
   return state.events.filter((e) => e.tripId === tripId && isLive(e));
 }
 
-/** 終わりが読めて、開始より前でない。欄が無い・壊れた値は「終わりが分からない」 */
-function hasReadableEnd(e: TripEvent): e is TripEvent & { endsLocal: string } {
-  return typeof e.endsLocal === 'string' && parseLocal(e.endsLocal, e.allDay) !== null && e.endsLocal >= e.startsLocal;
-}
-
-/** 前の日から続いているか。時刻つきは、その日の 00:00 より後に終わる物だけ（終日は最後の日も） */
-function continuesInto(e: TripEvent, date: string): boolean {
-  if (parseLocal(e.startsLocal, e.allDay) === null || !hasReadableEnd(e)) return false;
-  return e.allDay ? e.endsLocal >= date : e.endsLocal > `${date}T00:00`;
-}
-
 /** ある日の予定：開始日がその日（予定の画面と同じ）と、前の日から続いている予定 */
 function eventsOfDay(events: TripEvent[], date: string): { starting: TripEvent[]; continuing: TripEvent[] } {
-  const days = groupEventsByDay(events);
   return {
-    starting: days.find((d) => d.date === date)?.events ?? [],
-    continuing: days.filter((d) => d.date < date).flatMap((d) => d.events.filter((e) => continuesInto(e, date))),
+    starting: groupEventsByDay(events).find((d) => d.date === date)?.events ?? [],
+    continuing: continuingOn(events, date),
   };
 }
 
@@ -266,15 +253,6 @@ function once<K, V>(f: (key: K) => V): (key: K) => V {
   };
 }
 
-/**
- * 日をまたぐ長い予定（宿泊など）。移動は数えないので、何日も続く移動の予定（レンタカーの借用など）は、その間の空きを消す
- */
-function isSpanning(e: TripEvent, range: RangeOf): boolean {
-  if (e.allDay || e.kind === 'transport' || !hasReadableEnd(e) || dayOf(e.endsLocal) <= dayOf(e.startsLocal)) return false;
-  const r = range(e);
-  return r !== null && r.end.getTime() - r.start.getTime() >= SPANNING_MIN_HOURS * 3_600_000;
-}
-
 /** 重なりの組。予定の画面と同じ並びで `findOverlaps` へ渡す（同じ組・同じ順） */
 function overlapsOf(events: TripEvent[]): [TripEvent, TripEvent][] {
   return findOverlaps(groupEventsByDay(events).flatMap((d) => d.events));
@@ -285,15 +263,15 @@ function toOverlap([a, b]: [TripEvent, TripEvent], spanning: (e: TripEvent) => b
   return { ids: [a.id, b.id], spanning: n === 0 ? 'none' : n === 1 ? 'one' : 'both' };
 }
 
-/** 重なっている時間が、その日（どちらかの予定の時刻帯の日付）に掛かるか。長さ 0 の重なりは、その時刻の日 */
+/** 重なっている時間が、その日（どちらかの予定の始まりか終わりの時刻帯の日付）に掛かるか。長さ 0 の重なりは、その時刻の日 */
 function overlapTouches([a, b]: [TripEvent, TripEvent], range: RangeOf, dayIn: (tz: string) => ReturnType<typeof eventRange>): boolean {
   const x = range(a);
   const y = range(b);
   if (!x || !y) return false;
   const from = Math.max(x.start.getTime(), y.start.getTime());
   const to = Math.max(Math.min(x.end.getTime(), y.end.getTime()), from + 1);
-  return [a, b].some((e) => {
-    const day = dayIn(e.tz);
+  return [a.tz, endZone(a), b.tz, endZone(b)].some((zone) => {
+    const day = dayIn(zone);
     return day !== null && from < day.end.getTime() && to > day.start.getTime();
   });
 }
@@ -307,7 +285,7 @@ function gapsOf(events: readonly TripEvent[], range: RangeOf): DayGap[] {
   const timed = events
     .filter((e) => !e.allDay)
     .flatMap((e) => {
-      const assumed = !hasReadableEnd(e);
+      const assumed = !hasUsableEnd(e);
       const r = assumed ? eventRange({ ...e, endsLocal: null }) : range(e);
       return r ? [{ id: e.id, assumed, start: r.start.getTime(), end: r.end.getTime() }] : [];
     })
@@ -496,7 +474,7 @@ function nextEventOf(events: readonly TripEvent[], now: Date): HubSections['next
 }
 
 function hubSections(i: HubPlusInput, tripId: number, ended: boolean): HubSections {
-  const spanning = once((e: TripEvent) => isSpanning(e, eventRange));
+  const spanning = once((e: TripEvent) => isLongStay(e));
   const events = tripEvents(i.state, tripId);
   // 終了した旅行は「今日」も「次」も無い（予定の画面と同じ）
   const day = ended ? { starting: [], continuing: [] } : eventsOfDay(events, i.today.date);
@@ -594,8 +572,8 @@ export function buildDayDigest(i: HubPlusInput & { date: string }): DayDigestRes
   const ofDay = [...day.continuing, ...day.starting];
   const inDay = new Set(ofDay);
   const range = once(eventRange);
-  const spanning = once((e: TripEvent) => isSpanning(e, range));
-  const dayIn = once((eventTz: string) => eventRange({ startsLocal: i.date, endsLocal: null, tz: eventTz, allDay: true }));
+  const spanning = once((e: TripEvent) => isLongStay(e, range));
+  const dayIn = once((eventTz: string) => eventRange({ startsLocal: i.date, endsLocal: null, tz: eventTz, endsTz: null, allDay: true }));
   return {
     kind: 'ready',
     ended,

@@ -12,13 +12,14 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { useAppLanguage, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
+import { eventLengthLine, showEndZone } from '@/lib/proplus/events-screen-core';
 import type { ItineraryContext } from '@/lib/proplus/itinerary-draft-core';
 import {
   chooseItineraryLink, chooseItineraryPlace, ITINERARY_MARK_KEYS, itineraryPlaceOptions, typeItineraryEdit, updateItineraryEdit,
   type ItineraryEditBuffer, type ItineraryRow, type ItineraryScreen,
 } from '@/lib/proplus/itinerary-screen-core';
 import type { Place } from '@/lib/proplus/places-core';
-import { EVENT_KIND_KEYS, EVENT_KINDS } from '@/lib/proplus/trip-events-core';
+import { EVENT_KIND_KEYS, EVENT_KINDS, eventZoneNote, parseLocal } from '@/lib/proplus/trip-events-core';
 import { formatEventTimeLocal } from '@/utils/locale-date-core';
 import { color, spacing } from '@/theme/tokens';
 
@@ -31,7 +32,8 @@ type Props = {
   places: readonly Place[] | null;
   tripId: number;
   deviceTz: string;
-  previousTz: string | undefined;
+  /** 「前の予定」のチップの候補（直している行にだけ渡す） */
+  previousZones: readonly string[] | null;
   editable: boolean;
   keyboardBarId: string;
   onToggle: (key: string) => void;
@@ -39,16 +41,24 @@ type Props = {
   change: ItineraryChange;
 };
 
-function Row({ row, buffer, places, tripId, deviceTz, previousTz, editable, keyboardBarId, onToggle, onSelect, change }: Props) {
+function Row({ row, buffer, places, tripId, deviceTz, previousZones, editable, keyboardBarId, onToggle, onSelect, change }: Props) {
   const t = useT();
   const language = useAppLanguage();
-  // 日付の無い行も時刻は出す（日付の所は使わないので、仮の日を置く）
-  const day = '2000-01-01';
-  const time = formatEventTimeLocal(
-    { startsLocal: `${day}T${row.time}`, endsLocal: row.endTime === '' ? null : `${day}T${row.endTime}`, allDay: row.allDay || row.time === '' },
-    t, REGION_FORMAT.clock, language,
-  );
-  const zone = row.allDay ? null : row.sharedZone ? t('proplus.itinerary.tz.shared', { tz: row.tz }) : row.tz;
+  // 日付の無い行も時刻は出す（仮の日を置く。終了日は、日付がある時だけ使う）
+  const dated = parseLocal(row.date, true) !== null;
+  const day = dated ? row.date : '2000-01-01';
+  const endDay = dated && parseLocal(row.endDate, true) !== null ? row.endDate : '';
+  const allDay = row.allDay || row.time === '';
+  const times = {
+    startsLocal: allDay ? day : `${day}T${row.time}`,
+    endsLocal: allDay ? endDay || null : row.endTime === '' ? null : `${endDay || day}T${row.endTime}`,
+    allDay, tz: row.tz, endsTz: row.endsTz || null,
+  };
+  const time = formatEventTimeLocal(times, t, REGION_FORMAT.clock, language);
+  const startZone = row.sharedZone ? t('proplus.itinerary.tz.shared', { tz: row.tz }) : row.tz;
+  // 終わりの時刻帯が違う行は、開始と終了の両方を出す
+  const endNote = eventZoneNote(times, row.tz, t);
+  const zone = row.allDay ? null : endNote === null ? startZone : row.sharedZone ? joinSubParts([startZone, endNote], t) : endNote;
   let placeText: string | null = null;
   if (row.place.mode === 'new') placeText = joinSubParts([t('proplus.itinerary.place.new'), row.place.name], t);
   else if (row.place.mode === 'existing') placeText = joinSubParts([t('proplus.itinerary.place.existing'), row.place.name], t);
@@ -87,7 +97,7 @@ function Row({ row, buffer, places, tripId, deviceTz, previousTz, editable, keyb
         </Pressable>
       </View>
       {buffer !== null && places !== null && (
-        <Editor buffer={buffer} row={row} places={places} tripId={tripId} deviceTz={deviceTz} previousTz={previousTz} editable={editable}
+        <Editor buffer={buffer} row={row} places={places} tripId={tripId} deviceTz={deviceTz} previousZones={previousZones} editable={editable}
           keyboardBarId={keyboardBarId} onToggle={onToggle} change={change} />
       )}
     </View>
@@ -99,12 +109,14 @@ export const ItineraryRowView = memo(Row);
 type EditorProps = Omit<Props, 'buffer' | 'places' | 'onSelect'> & { buffer: ItineraryEditBuffer; places: readonly Place[] };
 
 /** 打った文字は手元に持つだけ。下書きへの反映（「同じ予定」の計算）は、閉じる時・選ぶ時・追加の時 */
-function Editor({ buffer, row, places, tripId, deviceTz, previousTz, editable, keyboardBarId, onToggle, change }: EditorProps) {
+function Editor({ buffer, row, places, tripId, deviceTz, previousZones, editable, keyboardBarId, onToggle, change }: EditorProps) {
   const t = useT();
   const set = (patch: Partial<Omit<ItineraryEditBuffer, 'key'>>) => change((s) => typeItineraryEdit(s, patch));
   const options = itineraryPlaceOptions({ buffer, links: row.links, places, tripId });
   const choose = (choice: Parameters<typeof chooseItineraryPlace>[1]) => change((s) => updateItineraryEdit(s, (b) => chooseItineraryPlace(b, choice, { links: row.links, places })));
   const input = { editable, inputAccessoryViewID: keyboardBarId };
+  const zones = previousZones ?? [];
+  const length = eventLengthLine(buffer, t);
 
   return (
     <View style={styles.editor}>
@@ -119,6 +131,8 @@ function Editor({ buffer, row, places, tripId, deviceTz, previousTz, editable, k
         keyboardType="numbers-and-punctuation" placeholder="HH:MM" {...input} />
       <FormInput label={t('proplus.event.end.label')} accessibilityLabel={t('proplus.event.end.label')} value={buffer.endTime} onChangeText={(v) => set({ endTime: v })}
         keyboardType="numbers-and-punctuation" placeholder="HH:MM" {...input} />
+      <FormInput label={t('proplus.event.endDate.label')} accessibilityLabel={t('proplus.event.endDate.label')} value={buffer.endDate} onChangeText={(v) => set({ endDate: v })}
+        keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" {...input} />
       <View style={pp.chips}>
         {EVENT_KINDS.map((k) => <Chip key={k} label={t(EVENT_KIND_KEYS[k])} selected={buffer.kind === k} onPress={() => set({ kind: k })} />)}
       </View>
@@ -126,8 +140,20 @@ function Editor({ buffer, row, places, tripId, deviceTz, previousTz, editable, k
         autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} {...input} />
       <View style={pp.chips}>
         <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} selected={buffer.tz === deviceTz} onPress={() => set({ tz: deviceTz })} />
-        {previousTz !== undefined && previousTz !== deviceTz && <Chip label={t('proplus.event.tz.previous', { tz: previousTz })} selected={buffer.tz === previousTz} onPress={() => set({ tz: previousTz })} />}
+        {zones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} selected={buffer.tz === z} onPress={() => set({ tz: z })} />)}
       </View>
+      {showEndZone(buffer) && (
+        <>
+          <FormInput label={t('proplus.event.endTz.label')} accessibilityLabel={t('proplus.event.endTz.label')} value={buffer.endsTz} onChangeText={(v) => set({ endsTz: v })}
+            autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} {...input} />
+          <View style={pp.chips}>
+            <Chip label={t('proplus.event.endTz.same')} selected={buffer.endsTz === ''} onPress={() => set({ endsTz: '' })} />
+            <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.device', { tz: deviceTz })], t)} selected={buffer.endsTz === deviceTz} onPress={() => set({ endsTz: deviceTz })} />
+            {zones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.previous', { tz: z })], t)} selected={buffer.endsTz === z} onPress={() => set({ endsTz: z })} />)}
+          </View>
+        </>
+      )}
+      {length !== null && <ThemedText style={pp.muted}>{length}</ThemedText>}
       <FormInput label={t('proplus.place.memo.label')} accessibilityLabel={t('proplus.place.memo.label')} value={buffer.memo} onChangeText={(v) => set({ memo: v })} multiline {...input} />
       <ThemedText style={pp.h2}>{t('proplus.event.place.heading')}</ThemedText>
       <View style={pp.chips}>

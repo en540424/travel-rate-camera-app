@@ -74,8 +74,8 @@ export type AssistUndone = {
 /** 予定の今の値を全部入れた入力。`updateEvent` は渡さない欄を既定の値にするので、ここで全部渡す */
 function eventInput(e: TripEvent, over: Partial<EventInput>): EventInput {
   return {
-    tripId: e.tripId, kind: e.kind, title: e.title, startsLocal: e.startsLocal, endsLocal: e.endsLocal, tz: e.tz, allDay: e.allDay,
-    placeId: e.placeId, memo: e.memo, ...over,
+    tripId: e.tripId, kind: e.kind, title: e.title, startsLocal: e.startsLocal, endsLocal: e.endsLocal, tz: e.tz, endsTz: e.endsTz ?? null,
+    allDay: e.allDay, placeId: e.placeId, memo: e.memo, ...over,
   };
 }
 

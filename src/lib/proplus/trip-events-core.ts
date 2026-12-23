@@ -294,13 +294,18 @@ export function isNotableOverlap(a: TripEvent, b: TripEvent, rangeOf: RangeOf = 
   return isLongStay(a, rangeOf) === isLongStay(b, rangeOf);
 }
 
+/** 絶対時刻を、その時刻帯の壁時計（`YYYY-MM-DDTHH:mm`）にする。時刻帯は呼ぶ側が確かめる */
+export function wallTextAt(ms: number, tz: string): string {
+  return new Date(wallClockMs(ms, tz)).toISOString().slice(0, 16);
+}
+
 /** 終わりを、始まりの時刻帯の壁時計に直す（同じ時刻帯なら値のまま）。終わりが無い・読めない時は null */
 export function endInStartZone(e: TripEvent | EventTimes): string | null {
   if (!e.endsLocal) return null;
   const zone = endZone(e);
   if (zone === e.tz) return e.endsLocal;
   const end = localToDate(e.endsLocal, zone);
-  return end && isValidTimeZone(e.tz) ? new Date(wallClockMs(end.getTime(), e.tz)).toISOString().slice(0, 16) : null;
+  return end && isValidTimeZone(e.tz) ? wallTextAt(end.getTime(), e.tz) : null;
 }
 
 /** 時間が重なる予定の組（終日の予定は除く）。予定一覧で注意を出す用。 */

@@ -946,7 +946,7 @@ test('組の決め方：題が同じ物が先で後から動かさない・数�
  * 1 回目の答えは、範囲のはみ出し（2 行まで）・date_line 0・last_line のずれを組み合わせる（more は true。全部読めていても true の形を含む）。続きを 2 回重ねる。
  * 見出しは、日付で始まる形・途中に日付・日付だけ・読めない形・時刻のある形で、直後にメモを挟む物も作る
  */
-test('続き：総当たり。行の頭から・次の行から・足した行がある時のどれでも、日付が黙って変わらない', () => {
+test('続き：総当たり。行の頭から・次の行から・足した行がある時のどれでも、日付が黙って変わらない', (t) => {
   const open = () => X.openItineraryReview({ events: [], tripId: 1, deviceTz: 'Asia/Tokyo' });
   const ctx = context();
   const stat = { layouts: 0, firsts: 0, seconds: 0, next: 0, carried: 0, checked: 0 };
@@ -1041,7 +1041,7 @@ test('続き：総当たり。行の頭から・次の行から・足した行�
       }
     }
   }
-  if (process.env.ITINERARY_REPORT) console.log(JSON.stringify(stat), bad.length, JSON.stringify(bad.slice(0, 3)));
+  if (process.env.ITINERARY_REPORT) t.diagnostic(`${JSON.stringify(stat)} ${bad.length} ${JSON.stringify(bad.slice(0, 3))}`);
   assert.ok(stat.next > 1000 && stat.seconds > 10000 && stat.checked > 1000, JSON.stringify(stat));
   assert.deepEqual(bad.slice(0, 3), [], `${bad.length}`);
 });
@@ -1303,7 +1303,7 @@ test('捨てた件数は足していく', () => {
   assert.equal(add(['1月5日'], [raw({ title: '' })], ctx, first, { dropped: 2 }).dropped, 4);
 });
 
-test('1 行が長くても漢数字が多くても、すぐ返る', () => {
+test('1 行が長くても漢数字が多くても、すぐ返る', (t) => {
   const cases = [
     Array(1).fill('一二三四五六七八九十'.repeat(200)), Array(120).fill('十'.repeat(16)), Array(1).fill('1/'.repeat(1000)), Array(1).fill('1月'.repeat(1000)),
     Array(120).fill('10:00-11:00 Jan 5'), Array(1).fill(' '.repeat(2000)), Array(1).fill('Jan 5, '.repeat(285)), Array(1).fill('1 '.repeat(1000)),
@@ -1314,7 +1314,7 @@ test('1 行が長くても漢数字が多くても、すぐ返る', () => {
     const start = performance.now();
     add(lines, items);
     const ms = performance.now() - start;
-    if (process.env.ITINERARY_REPORT) console.log('ms', ms.toFixed(1), lines[0].slice(0, 12), lines.length);
+    if (process.env.ITINERARY_REPORT) t.diagnostic(`ms ${ms.toFixed(1)} ${lines[0].slice(0, 12)} ${lines.length}`);
     assert.ok(ms < 2000, `${ms} ${lines[0].slice(0, 20)}`);
   }
 });

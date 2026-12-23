@@ -199,7 +199,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
         {lock?.kind === 'writeBlocked' && <Notice tone="danger">{t(EDIT_WRITE_NOTICE_KEYS[lock.notice])}</Notice>}
         {lock?.kind === 'tripNotFound' && <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>}
         {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
-        <ItineraryReview itinerary={itinerary} view={itinerary.view} places={data.places} tripId={openedTripId} deviceTz={deviceTz} previousTz={lastTz}
+        <ItineraryReview itinerary={itinerary} view={itinerary.view} places={data.places} tripId={openedTripId} deviceTz={deviceTz} previousZones={previousZones}
           editable={writable} busy={flow.busy} keyboardBarId={KEYBOARD_BAR_ID} onAdd={addItinerary} />
         {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
       </ScrollView>

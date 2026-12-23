@@ -20,7 +20,7 @@ import {
 } from './proplus-v2-core';
 import { openableMapUrl } from './map-link-core';
 import type { Place } from './places-core';
-import { eventRange, parseLocal, type TripEvent } from './trip-events-core';
+import { eventRange, hasUsableEnd, parseLocal, type TripEvent } from './trip-events-core';
 import { normalizeForSearch, searchNeedle } from './search-normalize-core';
 import { fieldHasTerm, isNameTerm, MATCH_TIERS, matchSearchFields, parseSearchTerms, type ParsedSearch } from './search-terms-core';
 
@@ -125,10 +125,12 @@ function whenOf(nowMs: number | undefined): When<TripEvent> {
     if (start === null) {
       v = { group: 2, start: 0 };
     } else {
-      const last = (e.endsLocal === null ? null : localMs(e.endsLocal, e.allDay)) ?? start;
+      // 逆順の行で「終わった」にしないように、始まりと終わりの遅い方を見る
+      const last = Math.max(start, (e.endsLocal === null ? null : localMs(e.endsLocal, e.allDay)) ?? start);
       let upcoming = last > nowMs;
       if (Math.abs(last - nowMs) <= ZONE_WINDOW_MS) {
-        const range = eventRange(e);
+        // 使えない終わり（逆順・読めない）は、終わりなしと同じ長さで決める
+        const range = eventRange(hasUsableEnd(e) ? e : { ...e, endsLocal: null });
         if (range !== null) upcoming = range.end.getTime() > nowMs;
       }
       v = upcoming ? { group: 0, start } : { group: 1, start: -start };

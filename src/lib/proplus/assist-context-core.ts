@@ -17,7 +17,7 @@ import {
 import { assistUrlSpans, createLinkMasker } from './assist-links-core';
 import { localDateIn } from './proplus-projection-core';
 import { isLive, type ListItem, type ProPlusStateV2 } from './proplus-v2-core';
-import { isValidTimeZone, parseLocal, type TripEvent } from './trip-events-core';
+import { endInStartZone, hasUsableEnd, isValidTimeZone, parseLocal, type TripEvent } from './trip-events-core';
 
 export type AssistContextInput = {
   use: AssistUse;
@@ -160,7 +160,10 @@ function eventCandidates(i: AssistContextInput, today: string, withoutPlaceOnly:
     if (withoutPlaceOnly && e.placeId !== null) continue;
     const name = oneLine(e.title);
     if (name === '' || !parseLocal(e.startsLocal, e.allDay)) continue;
-    const end = e.endsLocal !== null && parseLocal(e.endsLocal, e.allDay) && e.endsLocal >= e.startsLocal ? e.endsLocal : '';
+    // 中継の予定は時刻帯が 1 つなので、終わりは始まりの時刻帯の壁時計に直して送る。
+    // 夏時間の終わりで直した値が始まりより前の字になる時は、送らない（中継へは「終わり ≥ 始まり」だけ）
+    const converted = hasUsableEnd(e) ? endInStartZone(e) ?? '' : '';
+    const end = converted >= e.startsLocal ? converted : '';
     sources.push({ e, title: name, end, upcoming: (end || e.startsLocal).slice(0, 10) >= today });
   }
   sources.sort((a, b) => compare(a.e.startsLocal, b.e.startsLocal) || compare(a.title, b.title) || compare(a.e.id, b.e.id));

@@ -626,5 +626,7 @@ test('PX-06：印が無い時の書き込みの列は今まで通り（口を付
 test('静的（I-13）：resetAll・resetAllData の語が在るのは engine と store の配線だけ（HD-06 の実体を足す時にここへ加える）', () => {
   const files = (re) => listSources().filter((f) => re.test(f.code)).map((f) => f.path).sort();
   assert.deepEqual(files(/\bresetAll\b/), ['src/lib/proplus/proplus-engine-core.ts', 'src/lib/proplus/proplus-store-actions-core.ts']);
-  assert.deepEqual(files(/\bresetAllData\b/), ['src/lib/proplus/proplus-store-actions-core.ts', 'src/stores/proplus-store.ts']);
+  assert.deepEqual(files(/\bresetAllData\b/), [
+    'src/lib/hard-delete/all-delete.native.ts', 'src/lib/hard-delete/all-delete.ts', 'src/lib/proplus/proplus-store-actions-core.ts', 'src/stores/proplus-store.ts',
+  ]);
 });

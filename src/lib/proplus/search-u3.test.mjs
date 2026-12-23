@@ -499,7 +499,7 @@ function queriesOf(rnd, texts, count) {
   });
 }
 
-test('総当たり（メモリ）：直す前の結果が、新しい結果の先頭に同じ順で在る。total は減らない', () => {
+test('総当たり（メモリ）：直す前の結果が、新しい結果の先頭に同じ順で在る。total は減らない', (t) => {
   const rnd = random(20261223);
   const stamp = () => `2026-0${1 + rnd(9)}-1${rnd(10)}T00:00:00.000Z`;
   const over = () => ({ updatedAt: stamp(), deletedAt: rnd(12) === 0 ? T0 : null, tripId: 1 + rnd(2) });
@@ -536,7 +536,7 @@ test('総当たり（メモリ）：直す前の結果が、新しい結果の�
   // ちょうど 50 件
   const fifty = stateOf({ notes: [...many(50, (id) => note(id, 'ホテル予約')), note('z', 'ホテル の 予約')] });
   assert.deepEqual(ids(search(fifty, 'ホテル予約', 'ja').notes), oldPick(fifty.notes, 'ホテル予約', OLD_FIELDS.notes).items.map((x) => x.id));
-  console.log(`総当たり（メモリ）compared=${compared} ${JSON.stringify(buckets)}`);
+  t.diagnostic(`総当たり（メモリ）compared=${compared} ${JSON.stringify(buckets)}`);
   assert.ok(compared > 7000 && buckets.zero > 500 && buckets.some > 500 && buckets.over > 100 && buckets.added > 500, `${compared} ${JSON.stringify(buckets)}`);
 });
 
@@ -551,7 +551,7 @@ function bruteHistory(rows, q, lang, limit) {
   return { ids: all.slice(0, limit).map((r) => r.id), hasMore: all.length > limit };
 }
 
-test('総当たり（記録のメモ）：直す前の結果が先頭のまま。SQL の結果は、全部の行に段の判定を当てた物と同じ', async () => {
+test('総当たり（記録のメモ）：直す前の結果が先頭のまま。SQL の結果は、全部の行に段の判定を当てた物と同じ', async (t) => {
   const rnd = random(8);
   let compared = 0;
   let added = 0;
@@ -572,7 +572,7 @@ test('総当たり（記録のメモ）：直す前の結果が先頭のまま�
       if (gotIds.length > old.ids.length) added++;
     }
   }
-  console.log(`総当たり（記録のメモ）compared=${compared} added=${added}`);
+  t.diagnostic(`総当たり（記録のメモ）compared=${compared} added=${added}`);
   assert.ok(compared > 600 && added > 100, `${compared} ${added}`);
 });
 

@@ -511,7 +511,7 @@ test('日をまたぐ長い予定（移動でない・16 時間以上）は空�
   assert.deepEqual(d.continuing, ['hotel']);
   assert.deepEqual(d.overlaps, [{ ids: ['hotel', 'am'], spanning: 'one' }, { ids: ['hotel', 'pm'], spanning: 'one' }]);
   const spanningOf = (start, end, o) => digest(state({ events: [ev('x', start, end, o)] })).spanning;
-  assert.equal(H.SPANNING_MIN_HOURS, 16);
+  assert.equal(Events.LONG_STAY_MIN_HOURS, 16);
   assert.deepEqual(spanningOf('2026-12-20T18:00', '2026-12-21T10:00'), ['x'], '16 時間ちょうど');
   assert.deepEqual(spanningOf('2026-12-20T18:00', '2026-12-21T09:59'), []);
   assert.deepEqual(spanningOf('2026-12-20T06:00', '2026-12-20T23:00'), [], '日をまたがない');

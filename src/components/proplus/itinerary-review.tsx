@@ -36,7 +36,8 @@ type Props = {
   places: readonly Place[];
   tripId: number;
   deviceTz: string;
-  previousTz: string | undefined;
+  /** 「前の予定」の時刻帯の候補（開始と到着地） */
+  previousZones: readonly string[];
   /** 書ける状態（Pro+ が失効・読み込みの停止などでは偽。下書きは残して、理由は画面が出す） */
   editable: boolean;
   busy: boolean;
@@ -44,7 +45,7 @@ type Props = {
   onAdd: () => void;
 };
 
-export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, previousTz, editable, busy, keyboardBarId, onAdd }: Props) {
+export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, previousZones, editable, busy, keyboardBarId, onAdd }: Props) {
   const t = useT();
   const { screen, change, reading } = itinerary;
   const [showSource, setShowSource] = useState(false);
@@ -83,9 +84,7 @@ export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, pre
             editable={rowsEditable} autoCapitalize="none" autoCorrect={false} placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={keyboardBarId}
             error={screen.zoneInvalid ? t('proplus.event.error.tzInvalid') : undefined} />
           <SecondaryButton title={t('proplus.event.tz.device', { tz: deviceTz })} disabled={!rowsEditable} onPress={() => change((s, c) => applyItineraryZone(s, deviceTz, c))} />
-          {previousTz !== undefined && previousTz !== deviceTz && (
-            <SecondaryButton title={t('proplus.event.tz.previous', { tz: previousTz })} disabled={!rowsEditable} onPress={() => change((s, c) => applyItineraryZone(s, previousTz, c))} />
-          )}
+          {previousZones.map((z) => <SecondaryButton key={z} title={t('proplus.event.tz.previous', { tz: z })} disabled={!rowsEditable} onPress={() => change((s, c) => applyItineraryZone(s, z, c))} />)}
           <SecondaryButton title={t('proplus.itinerary.tz.apply')} disabled={!rowsEditable} onPress={() => change((s, c) => applyItineraryZone(s, s.zoneInput ?? '', c))} />
         </>
       )}
@@ -103,7 +102,7 @@ export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, pre
             const open = screen.editing?.key === row.key;
             return (
               <ItineraryRowView key={row.key} row={row} buffer={open ? screen.editing : null} places={open ? places : null} tripId={tripId} deviceTz={deviceTz}
-                previousTz={previousTz} editable={rowsEditable} keyboardBarId={keyboardBarId} onToggle={onToggle} onSelect={onSelect} change={change} />
+                previousZones={open ? previousZones : null} editable={rowsEditable} keyboardBarId={keyboardBarId} onToggle={onToggle} onSelect={onSelect} change={change} />
             );
           })}
         </View>

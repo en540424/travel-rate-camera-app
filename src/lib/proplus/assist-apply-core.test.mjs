@@ -181,7 +181,7 @@ test('失敗：1 件でもあれば全部やめる（state を返さない）', 
     ['消えたメモから', goneNote, [good, addNote(s)], no('gone', 'proplus.notes.error.notFound')],
     ['持ち物の題が空', s, [good, addItem('  ')], WRITE('proplus.lists.error.titleRequired')],
     ['持ち物の分類が外', s, [good, addItem('a', 'zzz')], WRITE('proplus.lists.error.categoryInvalid')],
-    ['終わりが始まりより前', s, [good, move('e1', { startsLocal: '2026-12-29T14:00', endsLocal: '2026-12-29T13:00' })], WRITE('proplus.event.error.endBeforeStart')],
+    ['終わりが始まりより前', s, [good, move('e1', { startsLocal: '2026-12-29T14:00', endsLocal: '2026-12-29T13:00' })], WRITE('proplus.event.error.endBeforeStartHint')],
     ['時刻の形', s, [good, move('e1', { startsLocal: '2026-12-29', endsLocal: null })], WRITE('proplus.event.error.startFormat')],
   ];
   for (const [name, state, drafts, expected] of cases) {

@@ -25,7 +25,7 @@ import { proPlusCapability } from './proplus-permissions-core';
 import { normalizeForSearch, parseSearchQuery, SEARCH_FIELDS, searchNeedle, searchProPlus, type SearchGroup } from './proplus-search-core';
 import type { ProPlusBlockedReason, ProPlusLoadStatus, ProPlusStateV2 } from './proplus-v2-core';
 import { findTermSpan, type ParsedSearch } from './search-terms-core';
-import { isValidTimeZone, parseLocal, timeZoneNote, type TripEvent } from './trip-events-core';
+import { eventZoneNote, isValidTimeZone, parseLocal, type EventTimes } from './trip-events-core';
 
 // ─── 画面の状態 ────────────────────────────────────────────────────────────────────
 
@@ -258,7 +258,7 @@ export type SearchRow = {
 };
 
 export type SearchFact =
-  | ({ kind: 'event_time' } & Pick<TripEvent, 'startsLocal' | 'endsLocal' | 'allDay' | 'tz'>)
+  | ({ kind: 'event_time' } & EventTimes)
   | { kind: 'checked'; value: boolean };
 
 /**
@@ -273,12 +273,12 @@ function factDate(local: unknown, t: TypedTranslator): string | null {
 }
 
 /**
- * 行の補足の先頭に足す文（無ければ null）。予定は「日付・時刻（予定の時刻帯の現地の時刻）・端末と時刻帯が違えば現地時間の注記」。
+ * 行の補足の先頭に足す文（無ければ null）。予定は「日付・時刻（予定の時刻帯の現地の時刻）・端末と時刻帯が違えば現地時間の注記（終わりの時刻帯が違えば開始と終了の両方）」。
  * 時刻の文は画面が作る（`timeOf`＝`formatEventTimeLocal`。表示用の書式は `lib/proplus` から import しない）
  */
 export function factText(
   fact: SearchFact | null, t: TypedTranslator,
-  opts: { deviceTz: string; timeOf: (e: Pick<TripEvent, 'startsLocal' | 'endsLocal' | 'allDay'>) => string },
+  opts: { deviceTz: string; timeOf: (e: EventTimes) => string },
 ): string | null {
   if (fact === null) return null;
   if (fact.kind === 'checked') return t(fact.value ? 'proplus.lists.row.checked' : 'proplus.lists.row.unchecked');
@@ -289,8 +289,10 @@ export function factText(
   // 読めない所は出さない：時刻が壊れていれば日付だけ・終わりが壊れていれば開始だけ・時刻帯が壊れていれば注記なし
   const timed = fact.allDay || parseLocal(fact.startsLocal, false) !== null;
   const endsLocal = typeof fact.endsLocal === 'string' && parseLocal(fact.endsLocal, fact.allDay === true) !== null ? fact.endsLocal : null;
-  const time = timed ? opts.timeOf({ startsLocal: fact.startsLocal, endsLocal, allDay: fact.allDay }) : null;
-  const note = typeof fact.tz === 'string' && isValidTimeZone(fact.tz) ? timeZoneNote(fact.tz, opts.deviceTz, t) : null;
+  const times = { startsLocal: fact.startsLocal, endsLocal, allDay: fact.allDay, tz: fact.tz, endsTz: fact.endsTz };
+  // 終日の複数日は日付の側で「開始日〜終了日」を出すので、時刻の文へは終わりを渡さない
+  const time = timed ? opts.timeOf(fact.allDay ? { ...times, endsLocal: null } : times) : null;
+  const note = typeof fact.tz === 'string' && isValidTimeZone(fact.tz) ? eventZoneNote(times, opts.deviceTz, t) : null;
   const dates = lastDay === null ? date : t('proplus.event.timeRange', { start: date, end: lastDay });
   return [dates, time, note].reduce<string>((text, part) => (part === null ? text : text === '' ? part : t('proplus.ui.listJoin', { a: text, b: part })), '');
 }
@@ -387,7 +389,7 @@ export function buildSearchView(i: {
   const F = SEARCH_FIELDS;
   const byKind: Record<Exclude<SearchGroupKind, 'history'>, SearchGroupView> = {
     events: groupOf('events', r.events, r.events.items.map((e) => rowOf('events', e.id, e.title, F.events(e), [e.memo], e.tripId, names, parsed,
-      { kind: 'event_time', startsLocal: e.startsLocal, endsLocal: e.endsLocal, allDay: e.allDay, tz: e.tz }))),
+      { kind: 'event_time', startsLocal: e.startsLocal, endsLocal: e.endsLocal, allDay: e.allDay, tz: e.tz, endsTz: e.endsTz }))),
     places: groupOf('places', r.places, r.places.items.map((p) => rowOf('places', p.id, p.name, F.places(p), [p.memo], p.tripId, names, parsed))),
     notes: groupOf('notes', r.notes, r.notes.items.map((n) => rowOf('notes', n.id, n.title, F.notes(n), [n.body], n.tripId, names, parsed))),
     listItems: groupOf('listItems', r.listItems, r.listItems.items.map((x) => rowOf('listItems', x.id, x.title, F.listItems(x), [x.memo], x.tripId, names, parsed,

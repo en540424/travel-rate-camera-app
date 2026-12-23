@@ -24,7 +24,7 @@ import { checkDraft } from './notes-screen-core';
 import { isReminderActive, reminderFireAt } from './proplus-reminders-core';
 import { isLive, type ProPlusIssue, type ProPlusStateV2, type TripNote } from './proplus-v2-core';
 import {
-  eventRange, findDuplicate, localToDate, parseLocal, validateEventInput,
+  endZone, eventRange, findDuplicate, hasUsableEnd, isNotableOverlap, localToDate, parseLocal, validateEventInput, wallTextAt,
   type EventInput, type TripEvent,
 } from './trip-events-core';
 
@@ -282,6 +282,8 @@ function existsInZone(local: string, tz: string): boolean {
  * 欄の形（`YYYY-MM-DD`・`HH:mm`）は、組み立てた文字列を `parseLocal` に通して確かめる。
  * `move_event` の欄（空＝今のまま）から、変えた後の時刻を作る。作れなければ null。
  * 終わりが空＝今の長さ（壁時計の差）を保つ。終わりが無い予定は無いまま。終日は日付だけを使い、日数を保つ。
+ * 終わりの時刻帯が違う予定（H-X56）：終わりの指定がある案は作らない（どちらの時刻帯の時刻か決められない）。指定が無ければ絶対時刻の長さを保ち、
+ * 終わりの時刻帯の壁時計に戻す。今の終わりが使えない予定は作らない。
  * 終わりが指定された時：今の長さが 24 時間未満（終わりが無い物も）なら「始まりの次に来るその時刻」。24 時間以上なら今の日付の差を保つ。 翌日へ送るのは、元が日をまたぐか、送った後が 12 時間未満の時だけ（ほかは捨てる）。
  */
 function movedTimes(e: TripEvent, p: Pick<AssistProposal, 'date' | 'start' | 'end'>): EventTimes | null {
@@ -298,7 +300,15 @@ function movedTimes(e: TripEvent, p: Pick<AssistProposal, 'date' | 'start' | 'en
   const start = wallMinutes(startsLocal, e.allDay);
   if (start === null) return null;
   let endsLocal: string | null = null;
-  if (explicitEnd) {
+  const zone = endZone(e);
+  if (zone !== e.tz) {
+    if (explicitEnd) return null;
+    if (startsLocal === e.startsLocal) return { startsLocal, endsLocal: e.endsLocal };
+    const range = hasUsableEnd(e) ? eventRange(e) : null;
+    const from = localToDate(startsLocal, e.tz);
+    if (!range || !from) return null;
+    endsLocal = wallTextAt(from.getTime() + (range.end.getTime() - range.start.getTime()), zone);
+  } else if (explicitEnd) {
     const long = oldEnd !== null && oldEnd - oldStart >= DAY_MIN;
     const days = long ? dayNumber(e.endsLocal as string) - dayNumber(e.startsLocal) : 0;
     endsLocal = `${wallText((dayNumber(startsLocal) + days) * DAY_MIN, true)}T${p.end}`;
@@ -325,7 +335,7 @@ function timesProblem(e: TripEvent, after: EventTimes): 'gap' | 'order' | null {
   if (e.allDay) return null;
   if (after.startsLocal !== e.startsLocal && !existsInZone(after.startsLocal, e.tz)) return 'gap';
   if (after.endsLocal === null) return null;
-  if (after.endsLocal !== e.endsLocal && !existsInZone(after.endsLocal, e.tz)) return 'gap';
+  if (after.endsLocal !== e.endsLocal && !existsInZone(after.endsLocal, endZone(e))) return 'gap';
   const range = eventRange({ ...e, ...after });
   return range === null || range.end.getTime() < range.start.getTime() ? 'order' : null;
 }
@@ -333,7 +343,7 @@ function timesProblem(e: TripEvent, after: EventTimes): 'gap' | 'order' | null {
 function movedInput(e: TripEvent, after: EventTimes): EventInput {
   return {
     tripId: e.tripId, kind: e.kind, title: e.title, startsLocal: after.startsLocal, endsLocal: after.endsLocal, tz: e.tz,
-    allDay: e.allDay, placeId: e.placeId, memo: e.memo,
+    endsTz: e.endsTz ?? null, allDay: e.allDay, placeId: e.placeId, memo: e.memo,
   };
 }
 
@@ -531,7 +541,7 @@ function rangeOf(e: TripEvent): ReturnType<typeof eventRange> {
 /** 前後の日の予定だけと比べる（時刻帯の差の分、2 日の余裕を取る） */
 const NEAR_DAYS = 2;
 
-/** 時間の重なり（`findOverlaps` と同じ決め：終日は見ない）。`moved` とほかの 1 件ずつを比べる */
+/** 時間の重なり（`findOverlaps` と同じ決め：終日は見ない。予定の画面と同じく `isNotableOverlap` の組だけ）。`moved` とほかの 1 件ずつを比べる */
 function overlapsAny(moved: TripEvent, events: readonly TripEvent[]): boolean {
   if (moved.allDay) return false;
   const from = dayNumber(moved.startsLocal) - NEAR_DAYS;
@@ -542,7 +552,7 @@ function overlapsAny(moved: TripEvent, events: readonly TripEvent[]): boolean {
     if (o.id === moved.id || o.allDay || dayNumber(o.startsLocal) > to || dayNumber(o.endsLocal ?? o.startsLocal) < from) return false;
     const r = rangeOf(o);
     // 始まりの早い方の終わりより前に、遅い方が始まれば重なる
-    return r !== null && (mine.start <= r.start ? r.start < mine.end : mine.start < r.end);
+    return r !== null && (mine.start <= r.start ? r.start < mine.end : mine.start < r.end) && isNotableOverlap(moved, o, rangeOf);
   });
 }
 

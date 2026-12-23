@@ -534,7 +534,7 @@ test('problems：直した値の検査・期間の外・重なり・同じ予定
   const other = event('e2', { title: 'e1', startsLocal: '2026-12-29T13:00', endsLocal: '2026-12-29T14:00' });
   const state = stateOf({ events: [e, other] });
   const to = (s, x) => moveDraft('m', e, after(s, x), true);
-  assert.ok(check(to('2026-12-29T13:00', '2026-12-29T12:00'), state).errors.includes(t('proplus.event.error.endBeforeStart')));
+  assert.ok(check(to('2026-12-29T13:00', '2026-12-29T12:00'), state).errors.includes(t('proplus.event.error.endBeforeStartHint')));
   assert.ok(check(to('bad', null), state).errors.length > 0);
   assert.deepEqual(check(to('2027-03-28T02:30', null), state).errors, [t('proplus.assist.error.timeNotExist')], '存在しない時刻');
   const range = { startDate: '2026-12-28', endDate: '2026-12-30' };
@@ -753,7 +753,10 @@ test('重なり：何日も続く予定・時刻帯の違う予定も見る。30
     const e = event('e1');
     return codesOf(e, after('2026-12-29T13:00', '2026-12-29T14:00'), {}, { events: [e, other] }).warnings.length;
   };
-  assert.equal(overlap(event('long', { startsLocal: '2026-12-01T00:00', endsLocal: '2027-01-31T00:00' })), 1);
+  const long = { startsLocal: '2026-12-01T00:00', endsLocal: '2027-01-31T00:00' };
+  assert.equal(overlap(event('long', { ...long, kind: 'transport' })), 1);
+  // 長い滞在（日をまたぐ 16 時間以上の移動でない予定）と、短い予定の組は警告しない（予定の画面と同じ。H-X56 §8）
+  assert.equal(overlap(event('long', long)), 0);
   assert.equal(overlap(event('far', { tz: 'Pacific/Kiritimati', startsLocal: '2026-12-30T02:00', endsLocal: '2026-12-30T03:00' })), 1);
   assert.equal(overlap(event('stay', { allDay: true, startsLocal: '2026-12-29', endsLocal: null })), 0);
   const events = Array.from({ length: 300 }, (_, k) => {
@@ -832,7 +835,9 @@ test('保存の部品・store・DB・通信を import しない（直接の取�
     './lists-screen-core': ['checkListDraft', 'EMPTY_LIST_DRAFT'],
     './notes-screen-core': ['checkDraft'],
     './proplus-v2-core': ['isLive', 'ProPlusIssue', 'ProPlusStateV2', 'TripNote'],
-    './trip-events-core': ['eventRange', 'findDuplicate', 'localToDate', 'parseLocal', 'validateEventInput', 'EventInput', 'TripEvent'],
+    './trip-events-core': [
+      'endZone', 'eventRange', 'findDuplicate', 'hasUsableEnd', 'isNotableOverlap', 'localToDate', 'parseLocal', 'validateEventInput', 'wallTextAt', 'EventInput', 'TripEvent',
+    ],
   };
   assert.ok(!source.includes('\\p{'), 'Hermes：Unicode のプロパティの正規表現を使わない');
   assert.deepEqual(importAllowViolations(source, allow, 'x.ts'), []);

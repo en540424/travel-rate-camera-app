@@ -586,6 +586,8 @@ export function itineraryDrafts(args: {
       event: {
         title, kind: item.kind, allDay: time.allDay, date: date.date, time: time.time, endTime: time.endTime, tz, placeId: null,
         memo: memoOf(item, lines),
+        // 終了日と終了のタイムゾーンは AI の答えに無いので、推測で埋めない（確認の画面で手で入れる）
+        endDate: '', endsTz: '',
       },
       flags: [...flags],
       lines: range ? { textId, from: range.from, to: range.to, dateLine: date.evidenceLine } : null,
@@ -891,7 +893,7 @@ export function confirmItineraryZone(review: ItineraryReview): ItineraryReview {
   return { ...review, zoneConfirmed: true };
 }
 
-export type ItineraryPatch = Partial<Pick<EventDraft, 'title' | 'date' | 'time' | 'endTime' | 'allDay' | 'kind' | 'tz' | 'memo'>> & { place?: ImportPlace };
+export type ItineraryPatch = Partial<Pick<EventDraft, 'title' | 'date' | 'time' | 'endTime' | 'allDay' | 'kind' | 'tz' | 'memo' | 'endDate' | 'endsTz'>> & { place?: ImportPlace };
 
 /** 行を直す。`patch` には利用者が変えた欄だけを入れる（直した欄の印は消える。値が `undefined` の欄は無いのと同じ） */
 export function editItineraryDraft(review: ItineraryReview, key: string, patch: ItineraryPatch, ctx: ItineraryContext): ItineraryReview {
@@ -899,12 +901,14 @@ export function editItineraryDraft(review: ItineraryReview, key: string, patch: 
     if (d.key !== key) return d;
     const { place, ...fields } = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as ItineraryPatch;
     const event: EventDraft = { ...d.event, ...fields };
-    // 時刻を入れたら終日ではない・時刻を消したら終日
-    if (fields.time !== undefined && fields.allDay === undefined) event.allDay = fields.time.trim() === '';
+    // 時刻を入れたら終日ではない。開始と終了の時刻が両方空の時だけ終日（貼り付けと同じ。終了の時刻だけが残る時は、検査で理由を出す）
+    if ((fields.time !== undefined || fields.endTime !== undefined) && fields.allDay === undefined) {
+      event.allDay = event.time.trim() === '' && event.endTime.trim() === '';
+    }
     const gone = new Set<ImportFlag>();
     if (fields.title !== undefined || place !== undefined) gone.add('titleFromPlace');
     if (fields.date !== undefined) gone.add('dateMissing').add('yearEstimated').add('dateCheck');
-    if (fields.endTime !== undefined) gone.add('endCheck');
+    if ([fields.endTime, fields.endDate, fields.endsTz].some((v) => v !== undefined)) gone.add('endCheck');
     if (fields.tz !== undefined) gone.add('timeZoneCandidate');
     return withClockCheck({
       ...d,
@@ -914,7 +918,7 @@ export function editItineraryDraft(review: ItineraryReview, key: string, patch: 
       itinerary: {
         ...d.itinerary,
         edited: true,
-        keyEdited: d.itinerary.keyEdited || [fields.title, fields.date, fields.time, fields.allDay].some((v) => v !== undefined),
+        keyEdited: d.itinerary.keyEdited || [fields.title, fields.date, fields.time, fields.allDay].some((v) => v !== undefined) || event.allDay !== d.event.allDay,
         timeCheck: d.itinerary.timeCheck && fields.time === undefined && fields.allDay === undefined,
         zoneSource: fields.tz !== undefined ? 'edited' : d.itinerary.zoneSource,
       },
