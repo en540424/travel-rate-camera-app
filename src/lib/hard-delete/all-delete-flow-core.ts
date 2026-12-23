@@ -3,6 +3,7 @@
  * 純粋な流れ：DB・kv・ファイル・Pro+・為替・時計は全部引数の口。利用者に見える文は持たず、画面の状態（`AllDeleteView`）だけを返す。
  *
  * 入口は 2 つ：**画面**（`precheck`・`confirm`＝手順 0〜2。HD-10）と**起動の門**（`start`・`choose`・`onForeground`＝2-1〜11。HD-07）。
+ * `confirm` の間と読み直しを呼んだ後は、画面の状態が `handoff`（門が中を覆う。JS が生きている間 1 つの流れが持つので、作り直しの後の門も同じ）。
  *
  * 決まり：
  * - 削除は、正しい印が在る時だけ。印を `started` に書けて読み直せるまで、何も消さない
@@ -100,6 +101,11 @@ export type AllDeleteView =
    * `preparing`：この挑戦ではまだ消し始めていない（上限と後の物の確かめ・門の検査・段階の書き換え）。SQLite の削除に入る直前に外す
    */
   | { kind: 'running'; slow: boolean; preparing?: true }
+  /**
+   * 確認の後（HD-10）：印を書いている間と、読み直しを呼んだ後。門が中を覆って操作させない。**読み直しを呼んだ後は、この JS の間ずっと戻らない**
+   * （印が残ったまま中を使うと、足した記録が次の起動で聞かずに消える）。`slow`：印の書き込みが 30 秒返らない
+   */
+  | { kind: 'handoff'; slow: boolean }
   /** 聞き直し */
   | { kind: 'ask'; stage: AllDataDeleteStage; actions: AllDeleteAction[] }
   | {
@@ -542,10 +548,20 @@ export function createAllDelete(ports: AllDeletePorts) {
   /** 手順 0〜2（画面） */
   async function confirm(onSlow?: () => void): Promise<AllDeleteConfirm> {
     if (confirming) return { kind: 'busy' };
+    // 読み直しを呼んだ後（効かなかった）：何も書き直さず、同じ案内のまま
+    if (view.kind === 'handoff') return { kind: 'reloading' };
     confirming = true;
+    /** 始めなかった時に戻す画面。印を書く前に中を覆う（設計書 §12「印を書く前に操作を止める」） */
+    const before = view;
+    show({ kind: 'handoff', slow: false });
+    const slowNotice = () => {
+      show({ kind: 'handoff', slow: true });
+      onSlow?.();
+    };
     const resumable = cancelRetry.active;
     /** 始めなかった時は、止めた取り消しのやり直しを戻す */
     const refuse = (kind: 'newer_version' | 'unreadable' | 'not_started' | 'not_started_after' | 'reopen'): AllDeleteConfirm => {
+      show(before);
       if (resumable) {
         cancelRetry.active = true;
         void retryCancel();
@@ -567,7 +583,7 @@ export function createAllDelete(ports: AllDeletePorts) {
         const read = await limited(() => db.ceiling(ALL_DELETE_CEILING_WAIT_MS), ALL_DELETE_STEP_MS);
         if (read.kind === 'ok') {
           const marker: AllDataDeleteMarker = { v: 1, startedAt: ports.now().toISOString(), stage: nextStage, ...read.ceiling };
-          failed = (await slowly(onSlow, () => writeMarker(marker))) !== 'written';
+          failed = (await slowly(slowNotice, () => writeMarker(marker))) !== 'written';
         }
       } catch {
         // 下の失敗の扱い
@@ -575,11 +591,14 @@ export function createAllDelete(ports: AllDeletePorts) {
       if (failed) {
         if (!mayClearAfterFailedConfirmation(previous)) return refuse('not_started_after');
         // 消せたか分からなければ、読み直しへ進む（始められなかったと言った後に、聞かずに消さない）
-        if ((await slowly(onSlow, () => clearMarker())) !== 'failed') {
+        if ((await slowly(slowNotice, () => clearMarker())) !== 'failed') {
+          show(before);
           void reloadProPlus();
           return { kind: 'not_started' };
         }
       }
+      // ここから先は戻さない（想定外の例外でも覆ったままにする：`show(before)` は始めなかった道だけ）
+      show({ kind: 'handoff', slow: false });
       try {
         await ports.reload();
       } catch {

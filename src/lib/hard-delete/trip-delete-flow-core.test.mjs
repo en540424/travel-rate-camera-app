@@ -178,6 +178,71 @@ describe('コミットの前に断る（I-2）', () => {
     equal(JSON.parse(dev.kv.get(PKEY)).tripId, 2);
   });
 
+  // 前の旅行（2）の残りの種類ごと：写真・Pro+ のファイルが残った時だけ `filesLeft`
+  for (const [title, fault, expected] of [
+    ['Pro+ の控えを消せない', { sticky: /^io\.remove/ }, { kind: 'previous_pending', filesLeft: true }],
+    ['Pro+ の本体を書けない（purge が止まる。ファイルは試していない）', { sticky: /^io\.(write|move|rename|copy)/ }, { kind: 'previous_pending', filesLeft: undefined }],
+    ['Pro+ が残る記録を読めない（history_unreadable）', { sticky: /^db:SELECT h\.id AS id/ }, { kind: 'previous_pending', filesLeft: undefined }],
+    ['使用中の付け替えだけが残る', { active: true }, { kind: 'previous_pending', filesLeft: undefined }],
+    ['記録（DB）が残る', { sticky: /^db:DELETE FROM conversion_history/ }, { kind: 'previous_pending', filesLeft: undefined }],
+    ['写真と付け替えが残る', { sticky: /^fs\.delete:.*\/z\.jpg$/, active: true }, { kind: 'previous_pending', filesLeft: true }],
+    // 写真だけなら止めずに始める（名前を引き継ぐ）
+    ['写真だけが残る', { sticky: /^fs\.delete:.*\/z\.jpg$/ }, { kind: 'partial', filesLeft: true }],
+  ]) {
+    test(`前の旅行の残り：${title}`, async () => {
+      const dev = await device();
+      dev.raw.prepare('DELETE FROM trips WHERE id = 2').run();
+      if (fault.active) dev.raw.exec('UPDATE trips SET is_active = 0');
+      dev.files.set(photo('z'), { text: 'z', mtimeMs: 0 });
+      dev.kv.set(PKEY, marker({ photos: ['z.jpg'], wasActive: Boolean(fault.active) }));
+      const hooks = fault.active
+        ? { before: (sql, raw) => { if (/^SELECT \* FROM trips WHERE archived_at IS NULL/.test(sql)) raw.exec('UPDATE trips SET is_active = 0'); } }
+        : {};
+      const h = await launch(dev, makeController(), { hooks });
+      h.ctl.sticky = fault.sticky ? [{ match: fault.sticky }] : [];
+      const result = await h.flow.deleteTrip(1);
+      deepEqual([result.kind, result.settled?.tripId, result.settled?.filesLeft], [expected.kind, 2, expected.filesLeft], J(result));
+    });
+  }
+  test('前の旅行の残り：旅行の在否が途中から分からない（何も試していない）→ 「入れ直し」の条件を付けない', async () => {
+    let reads = 0;
+    const kv = new Map([[PKEY, marker({ photos: ['z.jpg'] })]]);
+    const flow = F.createTripDelete({
+      kv: { get: async (k) => kv.get(k) ?? null, set: async (k, v) => void kv.set(k, v), remove: async (k) => void kv.delete(k) },
+      now: () => new Date(),
+      schedule: (f) => (f(), () => {}),
+      db: {
+        presence: async (x) => (x !== 2 ? { kind: 'present', isActive: false } : reads++ === 0 ? { kind: 'absent' } : { kind: 'unknown' }),
+        sweep: async () => ({ kind: 'done' }),
+        surviving: async () => ({ kind: 'ok', records: [] }),
+        imageUris: async () => [],
+        liveTrips: async () => [],
+      },
+      activeStore: { activeTripId: () => null, setActiveTrip: () => {}, setSelectedCurrency: () => {} },
+      proPlus: { load: async () => {}, view: () => ({ status: 'ok', loadStatus: { status: 'empty' }, blockedReason: null, deleteIncomplete: false, saveUnknown: false }), scan: async () => 'clear', purge: async () => ({ status: 'done' }) },
+      files: { docsDir: DOC, removePhoto: async () => {}, clearImageCache: async () => {}, removeCsvTempFiles: async () => {} },
+      localLanguage: { remove: async () => true },
+    }, F.createTripDeleteQueue());
+    const result = await flow.deleteTrip(1);
+    deepEqual([result.kind, result.settled?.tripId, result.settled?.filesLeft], ['previous_pending', 2, undefined], J(result));
+  });
+
+  test('前の旅行の残り：思わぬ失敗（unexpected）は `settled` を付けず、始めない', async () => {
+    const dev = await device();
+    dev.raw.prepare('DELETE FROM trips WHERE id = 2').run();
+    dev.kv.set(PKEY, marker());
+    const h = await launch(dev);
+    const real = useTripStore.getState;
+    useTripStore.getState = () => {
+      throw new Error('boom');
+    };
+    try {
+      deepEqual(await h.flow.deleteTrip(1), { kind: 'not_started' });
+    } finally {
+      useTripStore.getState = real;
+    }
+  });
+
   test('前の旅行が在る印・形の違う印は消して始める（I-1）', async () => {
     for (const text of [marker({ done: true }), marker(), '{', J({ v: 1, tripId: 0 })]) {
       const dev = await device();
@@ -209,6 +274,37 @@ describe('起動の続きと印（I-1）', () => {
       deepEqual(userData(snapshot(dev)), userData(before), String(text));
       equal(dev.kv.get(PKEY) ?? null, expected === 'waiting' ? text : null);
     }
+  });
+});
+
+describe('起動の続きが途中で投げた時の id（画面が「消えた」と扱う物）', () => {
+  const resumeWith = (override) => {
+    const kv = new Map([[PKEY, J({ v: 1, tripId: 2, startedAt: AT, wasActive: false, photos: [], done: false })]]);
+    const flow = F.createTripDelete({
+      kv: { get: async (k) => kv.get(k) ?? null, set: async (k, v) => void kv.set(k, v), remove: async (k) => void kv.delete(k) },
+      now: () => new Date(),
+      schedule: (f) => (f(), () => {}),
+      db: { presence: async () => ({ kind: 'absent' }), sweep: async () => ({ kind: 'done' }), surviving: async () => ({ kind: 'ok', records: [] }), imageUris: async () => [], liveTrips: async () => [] },
+      activeStore: { activeTripId: () => null, setActiveTrip: () => {}, setSelectedCurrency: () => {} },
+      proPlus: { load: async () => {}, view: () => ({ status: 'ok', loadStatus: { status: 'empty' } }), scan: async () => 'clear', purge: async () => ({ status: 'done' }) },
+      files: null,
+      localLanguage: { remove: async () => true },
+      ...override,
+    }, F.createTripDeleteQueue());
+    return flow.resume();
+  };
+  const boom = () => {
+    throw new Error('boom');
+  };
+
+  test('旅行の行が無いと確かめる前に落ちた：id を返さない', async () => {
+    const r = await resumeWith({ db: { presence: async () => boom() } });
+    deepEqual([r.kind, r.tripId, r.remaining], ['partial', null, ['unexpected']]);
+  });
+
+  test('確かめた後に落ちた：その id を返す', async () => {
+    const r = await resumeWith({ activeStore: { activeTripId: boom, setActiveTrip: () => {}, setSelectedCurrency: () => {} } });
+    deepEqual([r.kind, r.tripId, r.remaining], ['partial', 2, ['unexpected']]);
   });
 });
 
@@ -415,7 +511,7 @@ describe('消せない写真があっても、次の削除を止めない', () =
     ok(dev.image > 0, '画像のキャッシュ');
     ok(h.ctl.log.some((op) => op.startsWith('fs.readDirectory:')), 'CSV の写し');
     const second = await h.flow.deleteTrip(2);
-    deepEqual([second.kind, second.remaining, second.settled], ['partial', ['photos'], { tripId: 1, droppedPhotos: 0, left: [] }]);
+    deepEqual([second.kind, second.remaining, second.settled], ['partial', ['photos'], { tripId: 1, droppedPhotos: 0, left: [], filesLeft: true }]);
     deepEqual([marker(dev).tripId, marker(dev).photos.includes('a1.jpg')], [2, true]);
     equal(dev.files.has(photo('b')), false);
     h.ctl.sticky = [];

@@ -1,6 +1,6 @@
 /**
  * PX-08 の実体（iOS・Android）：流れ（`all-delete-flow-core.ts`）に DB・kv・ファイル・Pro+・為替の消す口を結ぶだけ。Web は `all-delete.ts`。
- * 呼んでよいのは、確認の後の画面（`precheck`・`confirm`。HD-10）と起動の門（`start`・`choose`・`onForeground`。HD-07）だけ。今の呼び手は起動の門（`use-hard-delete-resume.ts`）だけで、確認の口はまだ呼ばない。
+ * 呼んでよいのは、確認の後の画面（`precheck`・`confirm`。HD-10）と起動の門（`start`・`choose`・`onForeground`。HD-07）だけ。呼び手は起動の門（`use-hard-delete-resume.ts`）と確認の画面の部品（`components/domain/AllDataDeleteSheet.tsx`）。
  * **JS が生きている間 1 つ**（画面の確認と門が、取り消しのやり直しを共有する。Android の Activity の作り直しで DB の接続が替わっても、
  * 「やめる」を押した記憶と取り消しのやり直しを失わず、流れを 2 本並べない。DB の口は、呼んだ時の最後の接続を使う）。
  * 消すファイル・キーの一覧は登録簿（`storage-registry-core.ts`）から作る。

@@ -218,7 +218,7 @@ SQLite は消した行の跡を、`travelrate.db` の空き領域と `travelrate
 | `done`・`swept`・`partial` | 残りが済んだ・掃きが済んだ・まだ残っている。`tripId` は消えた旅行（印を読む前に落ちた `unexpected` だけ null） |
 
 - `done`・`partial`・`front_done`・`swept` は、`droppedPhotos` と `left` を持つ。`left` は、もう一度流しても探せない Pro+ の残り（`notifications`・`attachments`。失敗にはしない。片付く道は 3-3）。
-- 削除の結果の `settled` は、今回の前に続きを流した**前の旅行**の分（`tripId`・`droppedPhotos`・`left`）。その旅行は消えているが、残りの片付けが終わったとは限らない。
+- 削除の結果の `settled` は、今回の前に続きを流した**前の旅行**の分（`tripId`・`droppedPhotos`・`left`・ファイルを消せずに残した時だけ `filesLeft`）。その旅行は消えているが、残りの片付けが終わったとは限らない。
 
 ### 3-2. PX-07 の手順
 
@@ -413,7 +413,7 @@ DELETE FROM conversion_history
 
 ### 3-7. PX-08 の手順
 
-**作った所と、まだの所**：手順 3 の DB の文（`deleteAllDbData` ほか。HD-02）と、手順 4 の `engine.resetAll`（HD-04b）は実装と独立検品まで済み。流れと実体（`all-delete-flow-core.ts`・`all-delete.native.ts`・`all-delete.ts`。HD-06）は実装済み。起動の門（HD-07）は実装済みで、起動の時の流れだけを呼ぶ。確認の画面（HD-10）はまだ無い。
+**作った所と、まだの所**：手順 3 の DB の文（`deleteAllDbData` ほか。HD-02）と、手順 4 の `engine.resetAll`（HD-04b）は実装と独立検品まで済み。流れと実体（`all-delete-flow-core.ts`・`all-delete.native.ts`・`all-delete.ts`。HD-06）は実装済み。起動の門（HD-07）は実装済みで、起動の時の流れを呼ぶ。確認の画面（HD-10。`AllDataDeleteSheet.tsx`・`all-delete-screen-core.ts`）は実装済みで、確認の後は流れの `handoff` の間、門が中を覆う。実機は未確認。
 
 | 手順 | 場所 | する事 | 失敗した時 |
 |---|---|---|---|
@@ -642,16 +642,16 @@ DELETE FROM exchange_rates;
 
 | 種類 | 起きる所 | 文のキー | データの状態 |
 |---|---|---|---|
-| `busy` | 二重押し | 出さない | 変わらない |
+| `busy` | 二重押し・別の削除が動いている | `hardDelete.trip.failed.previous` | 変わらない |
 | `trip_missing` | PX-07 の 0 | `tripEdit.notFound`（今ある文） | 変わらない |
 | `not_ready` | PX-07 の 0：Pro+ の読み込み中・読めない・保存の結果が不明・正しい PX-08 の印が在る・その印が読めない | `hardDelete.trip.failed.notReady` | 変わらない |
 | `newer_version` | 両方の 0。PX-08 の印が新しい版の時の、PX-08 の 0 も | `hardDelete.failed.newerVersion` | 変わらない |
 | `proplus_invalid` | PX-07 の 0：Pro+ のデータが壊れている | `hardDelete.trip.failed.invalid` | 変わらない |
-| `previous_pending` | PX-07 の 0：前の削除が終わらない | `hardDelete.trip.failed.previous` | X は変わらない |
+| `previous_pending` | PX-07 の 0：前の削除が終わらない | `hardDelete.trip.failed.previous`。もう一度流して、前の旅行のファイルを消そうとして残った時（写真の削除が失敗した・Pro+ の purge が控えを消せずに残した。`settled.filesLeft`）だけ `hardDelete.trip.failed.persist` を足す。使用中の付け替え・記録だけの残り、分からない時は足さない | X は変わらない |
 | `not_started` | PX-07 の 0（取引が終わらない）・1・2、PX-08 の 1 | `hardDelete.failed.notStarted` | 変わらない |
 | `not_started_after` | PX-08 の 1：前の印が `started` か読めない | `hardDelete.all.failed.notStartedAfter` | 前の削除で一部が消えた場合がある |
 | `unsettled` | PX-07 の 2：成否が分からない | `hardDelete.trip.failed.unsettled` | 次の起動で決まる |
-| `partial` | PX-07 の 3〜9 | `hardDelete.trip.failed.partial` | X は消えた。残りは次に開いた時 |
+| `partial` | PX-07 の 3〜9 | 記録が残り得る時は `hardDelete.trip.failed.partial`、使用中の付け替えだけが残った時は `hardDelete.trip.failed.activeOnly`、ほかは `hardDelete.trip.failed.partialOther`。入れ直しは案内しない | X は消えた。残りは次に開いた時 |
 | `unreadable` | PX-08 の 0：Pro+ のファイルを読めない | `hardDelete.all.failed.unreadable`（続くなら先に「Pro+ のデータを削除」を案内） | 変わらない |
 | `gate_before` | 門・`requested` の失敗 | `hardDelete.all.gate.failedBefore`。新しい版なら `hardDelete.failed.newerVersion` | 何も消えていない |
 | `gate_after` | 門・`started` の失敗 | `hardDelete.all.gate.failedAfter`。新しい版なら `hardDelete.failed.newerVersion` も足す | 一部が消えた場合がある |
@@ -708,7 +708,7 @@ DELETE FROM exchange_rates;
    - CSV の後は、同じ 1 回目の確認へ戻る。
 2. **2 回目（Alert）**：**元に戻せない事と、残したいならアーカイブ（終了済みならこのまま）を、もう一度**。サブスク・写真アプリの写真。ボタンは「キャンセル」「完全に削除」。文字の入力は付けない（決まっているのは全データの削除だけ）。
 3. **消している間**：編集画面の中に、全面を覆う `View`（`Modal` ではない）で「削除しています」。戻る操作・スワイプ・ボタンを止める。
-4. **終わり**：`router.dismissAll()` → 旅行一覧へ。「削除しました」を 1 回出す。`partial`・`unsettled` なら §4 の文を出して、同じく旅行一覧へ。
+4. **終わり**：この画面の stack を「タブ → 旅行一覧」に畳む（消している間のリンクで上に積まれた画面も外す。覆いは離れるまで出す。移れなかった時は編集画面が「見つかりません」になる）。「削除しました」を 1 回出す。`partial`・`unsettled` なら §4 の文を出して、同じく旅行一覧へ。
 
 - 編集中の入力は保存しない。未保存の確認も出さない。
 - `isLeaving` を先に真にし、「見つかりません」の表示がちらつくのを防ぐ。
@@ -729,7 +729,7 @@ DELETE FROM exchange_rates;
 1. **1 回目（Alert）**：消える物の一覧・元に戻せない事。**「終了（アーカイブ）した旅行も消えます」と、残したい旅行が在る人は旅行を 1 件ずつ消す方を使う案内**。Pro 以上には CSV の案内（範囲は H-X55）。
 2. **2 回目（下から出るシート。`ActionSheet`）**：
    - **元に戻せない事・終了した旅行も消える事をもう一度**。サブスク・写真アプリの写真・カレンダーと書き出したファイル・購入はそのままである事。
-   - 「続けるには「{word}」と入力してください」と入力欄。語は長押しで選んで写せる（`selectable`）。
+   - 「続けるには「{word}」と入力してください」と入力欄。写せるように、語だけの行を下に出す（`selectable`。iOS の長押しは Text の全文を写すため、文の側は選べなくする）。
    - 「すべて削除」は、語が合うまで押せない。
    - 背景を押しても閉じない。閉じるのは「キャンセル」だけ。閉じたら入力を消す。
 3. **「すべて削除」の後**：**同じシートの中身を**「アプリを開き直します…」の案内に替える。別の `Modal` を重ねない（iOS では出ない事が在る）。以後は戻れない。
@@ -894,7 +894,7 @@ X の為替の自動の値そのものは、A でも旅行の行と一緒に消�
 
 **db-guardian に見せる観点**：WHERE の抜け・上限の抜け・`NOT EXISTS`・`sqlite_sequence`・ほかの取引との混ざり・版 7 と版 8 の差・Web との差。
 
-**実機の確認（`TEST_CHECKLIST.md` の #179 から）**：使用中／使用中でない／終了済み／最後の 1 件・無料と Pro・写真つき・消した直後の履歴とカレンダー（記録の編集を開いたまま）・途中でアプリを終了・機内モード・全データの削除の後の購入の状態・13 言語の入力・小さい端末のキーボード。
+**実機の確認（`TEST_CHECKLIST.md` の #186〜#189。HD-09＝#186・HD-10＝#187〜#189）**：使用中／使用中でない／終了済み／最後の 1 件・無料と Pro・写真つき・消した直後の履歴とカレンダー（記録の編集を開いたまま）・途中でアプリを終了・機内モード・全データの削除の後の購入の状態・13 言語の入力・小さい端末のキーボード。
 
 ---
 
@@ -902,7 +902,7 @@ X の為替の自動の値そのものは、A でも旅行の行と一緒に消�
 
 担当は sonnet、独立検品は別の opus。
 
-**状態（2026-12-23・`feat/px07-hard-delete` `58c2baf`）**：HD-01・HD-02・HD-03・HD-04a・HD-04b・HD-05・HD-08 は実装と独立検品まで済み。**削除を始める口は、まだ画面から呼ばれない**（起動の門と起動の続きは HD-07 が呼ぶ）（今の画面に効くのは、PX-06 の 2 つの直し〈3-7〉・`load` と PX-06 の削除が PX-08 の印を見る事・移行の守り〈3-3〉・CSV の共有の関数〈HD-08〉・`removeTrip` の後半の切り出し〈動きは同じ〉だけ）。HD-06 は実装済み（独立検品の指摘の直しまで。再検品は未）。HD-07 は実装済み（独立検品は未）。HD-09・HD-10・HD-11 は未着手。変異の全件・アプリの全体の試験・build・実機は未実施。
+**状態（2026-12-23・`feat/px07-hard-delete` `58c2baf`）**：HD-01・HD-02・HD-03・HD-04a・HD-04b・HD-05・HD-08 は実装と独立検品まで済み。起動の門と起動の続きは HD-07 が呼ぶ（HD-08 までで今の画面に効くのは、PX-06 の 2 つの直し〈3-7〉・`load` と PX-06 の削除が PX-08 の印を見る事・移行の守り〈3-3〉・CSV の共有の関数〈HD-08〉・`removeTrip` の後半の切り出し〈動きは同じ〉だけ）。HD-06・HD-07 は検品まで済み。HD-09（旅行の削除の画面）は検品の指摘の直しまで済み。**HD-10（全データの削除の画面）は実装済み（独立検品はこれから）**＝削除を始める口は、旅行の編集画面とデータ管理の画面から呼ばれる。HD-11（通しの監査）は未着手。変異の全件・アプリの全体の試験・build・実機は未実施。
 
 | 単位 | 中身 | 担当ファイル | 依存 | 完了の条件 |
 |---|---|---|---|---|
@@ -934,11 +934,11 @@ X の為替の自動の値そのものは、A でも旅行の行と一緒に消�
 - 流れの `running` に `preparing`（この挑戦ではまだ消し始めていない）を足した。SQLite の削除に入る直前に外す。順・印・待ち・結果は変えていない。門はその間「確認しています。」と回る印を出す（30 秒を超えた時だけ、§3-7 の `gate.slow` を足す）。
 - 「このまま開くと…」の文（`failedAfterOpen`）は、「今回だけ開く」が在る時だけ。
 - §3-6 の「PX-07 の開始と続きも、同じ間は動かさない」は、続きでは Pro+ への書き込みだけを止める（HD-05 の流れのまま。記録の掃き・使用中の付け替え・写真は進む。消すのは消した旅行の物だけ）。
-- **HD-09・HD-10 への申し送り**：削除の確認の口（`confirm`・`precheck`）と `deleteTrip` は、まだ呼び手が無い。画面は `allDeleteFor(db)`（JS が生きている間 1 つ）と `tripDeleteFor(db)`（列は 1 本）を使う。`reopen`・`writeSlow` の文と 13 言語は HD-10（§13 の文は、用語表の「終了」＝旅行の終了に当たらないよう「閉じて」に直した）。起動の続きで消えた旅行の id（`front_done`・`done`・`swept`・`partial`）は今は捨てている。HD-09 の `deleted-trips-store` に要るなら `gate-core.ts` の `front`・`back` から渡す。
+- **HD-09・HD-10 への申し送り**：（済み。HD-09・HD-10 が呼ぶ。）画面は `allDeleteFor(db)`（JS が生きている間 1 つ）と `tripDeleteFor(db)`（列は 1 本）を使う。`reopen`・`writeSlow` の文と 13 言語は HD-10（§13 の文は、用語表の「終了」＝旅行の終了に当たらないよう「閉じて」に直した）。起動の続きで消えた旅行の id（`front_done`・`done`・`swept`・`partial`）は今は捨てている。HD-09 の `deleted-trips-store` に要るなら `gate-core.ts` の `front`・`back` から渡す。
 
 - **流れは JS が生きている間 1 つ**（`all-delete.native.ts`）。`SQLiteProvider` は外れる時に接続を閉じ、作り直すと新しい接続になる。流れを接続ごとに持つと、Android の Activity の作り直しで「やめる」の記憶と取り消しのやり直しが消えるので、流れは 1 つにして、DB の口は呼んだ時の最後の接続を使う。「アプリを開く」を押した完了の画面は、後から作る門には出し直さない。外れた門は流れを聞くのをやめる。作り直しは模した試験だけで、実機は未確認。接続が閉じる時に消している最中の場合は試していない。**HD-10**：確認の画面も同じ `allDeleteFor(db)` を使う。`tripDeleteFor(db)` は呼ぶたびに作る（列だけ 1 本）。
 - `slow` の時は「アプリを閉じないでください」（`gate.keepOpen`）を出さない。
-- **HD-10 で必ず守る（作り直し）**：同じ JS での 2 回目の `start()` は印を読み直さない。`confirm` が印を書いた後は読み直し（reload）が効かず、そこへ Android の作り直しが来ると、中が開いて印は残り、次の本当の起動で 2 分以内なら聞かずに消える（その間に足した物も）。HD-10 は「`confirm` が印を書いた後は、読み直すまで中を操作させない画面」を必ず付け、作り直しの後もその画面に戻る。`start()` で読み直す形にするなら、`acknowledged` が 2 回目の `done` を隠すので一緒に直す。
+- **HD-10 で必ず守る（作り直し）**：同じ JS での 2 回目の `start()` は印を読み直さない。`confirm` が印を書いた後は読み直し（reload）が効かず、そこへ Android の作り直しが来ると、中が開いて印は残り、次の本当の起動で 2 分以内なら聞かずに消える（その間に足した物も）。HD-10 は「`confirm` が印を書いた後は、読み直すまで中を操作させない画面」を必ず付け、作り直しの後もその画面に戻る。`start()` で読み直す形にするなら、`acknowledged` が 2 回目の `done` を隠すので一緒に直す。**実装（2026-12-23）**：流れの画面の状態 `handoff`。`confirm` の最初の `await` より前に入り、始めなかった時だけ元へ戻す。読み直しを呼んだ後は、JS が生きている間は戻らない。中を描いた後の門も、中を外さずに覆う（触れない・読み上げない・戻るを止める）。
 - **HD-10・実機の項目**：起動の青い幕（`AnimatedSplashOverlay`）は門の中に在るので、門の画面の後で中を初めて描く時に流れる。完了の「アプリを開く」・「やめる」の後の見え方を実機で確かめる。Android の Activity の作り直し（聞き直しの画面で起こす）も同じ。
 
 **HD-05 の小さい直し（独立検品の小）。①② は対応済み（`e6d7bbb`）**
@@ -1014,7 +1014,7 @@ INV-17（添付は保存の後に消す）は守れるので、例外は要ら�
 | `hardDelete.trip.first.archived` | 記録を残したい場合は、このままにしてください。終了した旅行はいつでも見られます。 |
 | `hardDelete.exportCsv` | CSVを書き出す |
 | `hardDelete.next` | 次へ |
-| `hardDelete.trip.second.title` | 本当に削除しますか？ |
+| `hardDelete.trip.second.title` | 「{name}」を本当に削除しますか？ |
 | `hardDelete.trip.second.body` | 削除した旅行は元に戻せません。残したい場合は「キャンセル」を押して、アーカイブを使ってください。 |
 | `hardDelete.trip.second.bodyArchived` | 削除した旅行は元に戻せません。残したい場合は「キャンセル」を押して、このままにしてください。 |
 | `hardDelete.note.subscription` | サブスクリプションは解約されません。解約はApp Storeで行ってください。 |
@@ -1028,6 +1028,7 @@ INV-17（添付は保存の後に消す）は守れるので、例外は要ら�
 | `hardDelete.trip.failed.invalid` | Pro+のデータが壊れているため、この旅行だけを削除できません。設定の「Pro+のデータを削除」を行うと削除できますが、すべての旅行のPro+のデータが消えます。 |
 | `hardDelete.trip.failed.previous` | 前の削除がまだ終わっていません。アプリを開き直してから、もう一度お試しください。 |
 | `hardDelete.trip.failed.partial` | 旅行を削除しました。一部のデータが残っているため、合計や検索に表示されることがあります。次にアプリを開いた時に消します。 |
+| `hardDelete.trip.failed.activeOnly` | 旅行を削除しました。使用中の旅行の切り替えが終わっていません。次にアプリを開いた時に切り替えます。 |
 | `hardDelete.trip.failed.unsettled` | 削除できたか確認できませんでした。アプリを開き直して、旅行一覧を確認してください。 |
 | `hardDelete.all.section` | アプリのデータの削除 |
 | `hardDelete.all.row` | すべてのデータを削除 |
@@ -1045,6 +1046,7 @@ INV-17（添付は保存の後に消す）は守れるので、例外は要ら�
 | `hardDelete.all.confirm` | すべて削除 |
 | `hardDelete.all.reopen` | アプリを開き直して、削除を始めます。画面が変わらない場合は、アプリを閉じて、開き直してください。 |
 | `hardDelete.all.failed.reopen` | 前の削除の準備が終わっていないため、新しくは始めていません。前に確認した削除が残っていて、次に開いた時に始まることがあります。アプリを閉じて、開き直してください。 |
+| `hardDelete.all.failed.busy` | ほかの処理が終わってからお試しください。続く場合は、アプリを開き直してください。（HD-10 で追加：CSV の書き出し・履歴の削除・記録の保存が動いている間は始めない） |
 | `hardDelete.all.writeSlow` | 時間がかかっています。終わらない場合は、アプリを閉じて開き直し、データが残っていれば、もう一度削除してください。 |
 | `hardDelete.all.gate.running` | データを削除しています。 |
 | `hardDelete.all.gate.keepOpen` | アプリを閉じないでください。（HD-07：`slow` の時は出さないので分けた） |

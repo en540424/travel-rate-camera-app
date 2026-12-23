@@ -231,6 +231,8 @@ const SAME_JA_EXCLUDED_KEYS = {
     keys: ['currency.name.JPY'],
     why: 'currency.name.JPY は通貨の名前（Yen／엔・文頭が大文字。W-03 で「国内」を currency.label.domestic へ分けた素の名前）。他の3キー（converter.yen など）は金額の後ろに付く単位の語（yen・小文字）',
   },
+  // PX-08（HD-10）：入力の語は設計書 §6-3 の表（en は大文字の DELETE）。ボタンの文と分けるために別のキー
+  '削除': { keys: ['hardDelete.all.word'], why: 'hardDelete.all.word は確認で打つ語（設計書 §6-3 の表。en は DELETE）で、ボタンの common.delete とは別' },
   '場所': { keys: ['proplus.search.group.places'], why: 'proplus.search.group.places は横断検索の結果の種類の見出し（Places：複数の場所）で、項目名（Place）とは単数・複数が違う' },
   'メモ': { keys: ['proplus.search.group.notes'], why: 'proplus.search.group.notes は横断検索の結果の種類の見出し（Notes：複数のメモ）で、項目名（Note）とは単数・複数が違う' },
   // G6：英語の日付の並び（日/月）用の date.dmy.* は、元のキーと ja の値が同じ。英語だけ並びが違う（他の12言語は元のキーと同じ文字列）

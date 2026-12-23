@@ -6,6 +6,7 @@ import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import { useTripDelete } from '@/components/trip-delete';
+import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
 import type { CurrencyCode } from '@/constants/currencies';
 import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature-flags';
 import { getRateInputExampleForHome, isCurrencyCode } from '@/constants/currencies';
@@ -72,6 +73,9 @@ export default function TripEditScreen() {
   const [isLeaving, setIsLeaving] = useState(false);
   // 旅行の完全削除（赤い行・確認・覆い）。消している間と消した後は、下の「見つかりません」「閲覧のみ」に切り替えない（覆いが消える）
   const tripDelete = useTripDelete({ totals: totalsByTrip, reload });
+  // 完全に削除した旅行（読み直しの前は `tripMap` に残る）。保存・終了・再開・もう一度の削除をさせない
+  const isDeleted = useDeletedTripsStore((s) => s.ids.has(id));
+  const deletedNow = () => useDeletedTripsStore.getState().ids.has(id);
   const initedRef = useRef<number | null>(null);
   // 初期値を入れ終えた旅行（描画で読む用。ref は描画中に読めない）：入れ終えるまで、選び中の通貨でなく保存済みの通貨を出す（W-10b2・小-5）
   const [initedTripId, setInitedTripId] = useState<number | null>(null);
@@ -122,13 +126,15 @@ export default function TripEditScreen() {
     }
   }, [trip]);
 
-  if (!trip) {
+  if (!trip || (isDeleted && !tripDelete.leaving)) {
     return (
       <View style={[styles.screen, styles.center]}>
         <ThemedText style={styles.missingText}>{t('tripEdit.notFound')}</ThemedText>
         <Pressable onPress={() => router.back()} style={styles.missingBtn}>
           <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
         </Pressable>
+        {/* 消した直後の読み直しで旅行が先に無くなっても、離れるまで覆う */}
+        {tripDelete.overlay}
       </View>
     );
   }
@@ -214,6 +220,8 @@ export default function TripEditScreen() {
   }
 
   async function doSave(rateConfirmed = false) {
+    // 開いたままの確認（通貨の変更・レート）の後から押された時
+    if (deletedNow()) return;
     const nm = name.trim();
     if (!nm) return;
     const cur = currency;
@@ -327,6 +335,7 @@ export default function TripEditScreen() {
           text: t('tripEdit.alert.archive.confirm'),
           style: 'destructive',
           onPress: async () => {
+            if (deletedNow()) return;
             try {
               setIsLeaving(true);
               await removeTrip(id);
@@ -351,6 +360,7 @@ export default function TripEditScreen() {
         {
           text: t('tripEdit.alert.restore.confirm'),
           onPress: async () => {
+            if (deletedNow()) return;
             try {
               const result = await restoreTrip(id);
               if (result.blocked) {
@@ -371,7 +381,7 @@ export default function TripEditScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView {...tripDelete.behind} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.field}>
           <ThemedText style={styles.label}>{t('trip.form.name.label')}</ThemedText>
           <TextInput style={styles.input} value={name} onChangeText={setName} placeholder={t('trip.form.name.label')} placeholderTextColor={color.faint2} />
@@ -482,7 +492,7 @@ export default function TripEditScreen() {
         {tripDelete.row(trip)}
       </ScrollView>
 
-      <View style={styles.footer}>
+      <View {...tripDelete.behind} style={styles.footer}>
         <Pressable
           onPress={handleSave}
           disabled={!canSave}

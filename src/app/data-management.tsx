@@ -2,9 +2,12 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, View } from 'react-native';
 
+import { AllDataDelete } from '@/components/domain/AllDataDeleteSheet';
 import { ThemedText } from '@/components/themed-text';
 import { SettingRow, SettingSection } from '@/components/ui';
 import { SHOW_PRO } from '@/config/feature-flags';
+import { DATA_WORK_MARK } from '@/hooks/data-work-mark';
+import { HISTORY_SAVE_MARK } from '@/hooks/history-save-mark';
 import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
@@ -123,6 +126,7 @@ export default function DataManagementScreen() {
     if (activeTrip == null) return;
 
     setIsExporting(true);
+    DATA_WORK_MARK.current += 1;
     try {
       // 形式：フラグが偽なら待たずに comma。真なら、選びの読み込みが終わっていなければ終わりを待ってから決める（読みは失敗しても例外にならない）
       const format = REGIONAL_FORMATS ? await csvChoice.formatForExport() : csvChoice.current();
@@ -138,6 +142,7 @@ export default function DataManagementScreen() {
         ]);
       }
     } finally {
+      DATA_WORK_MARK.current -= 1;
       setIsExporting(false);
     }
   }
@@ -153,6 +158,7 @@ export default function DataManagementScreen() {
           text: t('common.delete'),
           style: 'destructive',
           onPress: async () => {
+            DATA_WORK_MARK.current += 1;
             try {
               const { imageUris } = await clearAll();
               await deleteHistoryPhotos(imageUris);
@@ -161,6 +167,8 @@ export default function DataManagementScreen() {
               Alert.alert(t('dataManagement.alert.clearFailed.title'), t('dataManagement.alert.clearFailed.body'), [
                 { text: t('common.ok') },
               ]);
+            } finally {
+              DATA_WORK_MARK.current -= 1;
             }
           },
         },
@@ -232,6 +240,13 @@ export default function DataManagementScreen() {
             onPress={handleClearAll}
           />
         </SettingSection>
+
+        {/* すべてのデータを削除（PX-08。どのプランでも）。今の旅行の履歴の削除とは別の節 */}
+        <AllDataDelete
+          csv={SHOW_PRO && Platform.OS !== 'web' && isPro}
+          readOnlyNote={!isPro}
+          busy={() => DATA_WORK_MARK.current > 0 || HISTORY_SAVE_MARK.current}
+        />
 
         <ThemedText style={styles.footerHint} onPress={() => router.back()}>
           {t('dataManagement.back')}

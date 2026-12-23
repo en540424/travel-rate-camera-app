@@ -18,7 +18,7 @@ function setup({ results = [], focused = true, exported = 'shared' } = {}) {
   const env = { focused, exported, pending: [] };
   const screen = CORE.createTripDeleteScreen();
   const ports = {
-    alert: (title, body, buttons) => log.alerts.push({ title, body, buttons }),
+    alert: (title, body, buttons, onDismiss) => log.alerts.push({ title, body, buttons, onDismiss }),
     focused: () => env.focused,
     remove: (id, onSlow) => {
       log.removed.push(id);
@@ -34,6 +34,8 @@ function setup({ results = [], focused = true, exported = 'shared' } = {}) {
     leave: () => {
       log.blockedAtLeave = screen.blocksLeaving();
       log.left += 1;
+      if (env.moved === 'throw') throw new Error('boom');
+      return env.moved !== false;
     },
     stayed: () => (log.stayed += 1),
   };
@@ -169,6 +171,7 @@ const STAY = {
   newer_version: ['hardDelete.failed.newerVersion'],
   proplus_invalid: ['hardDelete.trip.failed.invalid'],
   previous_pending: ['hardDelete.trip.failed.previous'],
+  busy: ['hardDelete.trip.failed.previous'],
   not_started: ['hardDelete.failed.notStarted'],
 };
 
@@ -179,7 +182,6 @@ test('結果ごとの次の動き・文・消えたと見せる物（全部の�
     [{ kind: 'unsettled' }, true, [], 'hardDelete.trip.name', ['hardDelete.trip.failed.unsettled']],
     [{ kind: 'trip_missing' }, true, [], 'tripEdit.notFound', []],
     ...Object.entries(STAY).map(([kind, body]) => [{ kind }, false, [], 'hardDelete.trip.name', body]),
-    [{ kind: 'busy' }, false, [], null, []],
   ];
   for (const [result, leave, gone, title, body] of table) {
     for (const settled of [undefined, { tripId: 3, ...counts }]) {
@@ -194,15 +196,28 @@ test('結果ごとの次の動き・文・消えたと見せる物（全部の�
       equal(s.screen.getState().phase, leave ? 'finished' : 'idle', label);
       equal(s.screen.blocksLeaving(), false, label);
       if (leave) equal(s.log.blockedAtLeave, false, '自分の移動は止めない');
-      if (title === null) equal(s.log.alerts.length, before, label);
-      else {
+      {
         equal(s.log.alerts.length, before + 1, label);
         equal(s.last().title.key, title, label);
-        // 前の旅行の残りが済まないと確かめた時だけ、入れ直し（全部消える）を案内する
-        const persist = result.kind === 'previous_pending' && settled ? ['hardDelete.trip.failed.persist'] : [];
-        deepEqual(s.last().body.map((m) => m.key), [...body, ...persist], label);
+        // ここの `settled` はファイルの残りが無い物：入れ直し（全部消える）を案内しない
+        deepEqual(s.last().body.map((m) => m.key), body, label);
       }
     }
+  }
+});
+
+test('入れ直し（全部消える）の案内は、previous_pending で前の旅行のファイルが残ったと分かった時だけ', async () => {
+  for (const [result, persist] of [
+    [{ kind: 'previous_pending', settled: { tripId: 3, ...counts, filesLeft: true } }, true],
+    [{ kind: 'previous_pending', settled: { tripId: 3, ...counts } }, false],
+    [{ kind: 'previous_pending' }, false],
+    [{ kind: 'not_started', settled: { tripId: 3, ...counts, filesLeft: true } }, false],
+  ]) {
+    const s = setup();
+    confirm(s);
+    s.env.pending[0].resolve(result);
+    await tick();
+    equal(s.last().body.some((m) => m.key === 'hardDelete.trip.failed.persist'), persist, JSON.stringify(result));
   }
 });
 
@@ -215,15 +230,17 @@ test('口が投げた時は unsettled と同じ（始められなかったと言
   deepEqual([s.log.left, s.log.gone], [1, []]);
 });
 
-test('partial の中身ごと：記録が残り得る時だけ「合計や検索に」・ファイルが残る時は続く時の出口を足す', () => {
+test('partial の中身ごと：記録が残り得る時だけ「合計や検索に」・使用中の付け替えだけなら残ったデータと言わない・入れ直しは言わない', () => {
   const keys = (remaining) => CORE.partialTexts(remaining).map((m) => m.key.replace('hardDelete.trip.failed.', ''));
   deepEqual(keys(['history']), ['partial']);
   deepEqual(keys(['unexpected']), ['partial']);
-  deepEqual(keys(['active']), ['partialOther']);
+  deepEqual(keys(['active']), ['activeOnly']);
   deepEqual(keys(['language']), ['partialOther']);
-  deepEqual(keys(['photos']), ['partialOther', 'persist']);
-  deepEqual(keys(['proplus']), ['partialOther', 'persist']);
-  deepEqual(keys(['history', 'photos']), ['partial', 'persist']);
+  deepEqual(keys(['photos']), ['partialOther']);
+  deepEqual(keys(['proplus']), ['partialOther']);
+  deepEqual(keys(['history', 'photos']), ['partial']);
+  deepEqual(keys(['history', 'active']), ['partial']);
+  deepEqual(keys(['active', 'photos']), ['partialOther']);
 });
 
 test('消している間は戻れない。30 秒の知らせは覆いの文を替えるだけで、id は入れない。終わった後の知らせは無視', async () => {
@@ -257,6 +274,63 @@ test('消している間に画面が外れても、消えた旅行は覚えて�
   equal(s.last().title.key, 'hardDelete.trip.done');
 });
 
+test('2 回目の確認の題にも、行を押した時の旅行名（長い名前もそのまま）', () => {
+  const s = setup();
+  const name = 'とても長い旅行の名前'.repeat(10);
+  s.screen.open({ ...TARGET, name }, s.ports);
+  s.press('hardDelete.next');
+  deepEqual(s.last().title, { key: 'hardDelete.trip.second.title', params: { name } });
+});
+
+test('ボタンを押さずに閉じられた（Android の onDismiss）：idle に戻り、もう一度開ける。CSV の失敗の文なら 1 回目の確認へ', async () => {
+  const s = setup({ exported: 'error' });
+  s.screen.open(TARGET, s.ports);
+  s.last().onDismiss();
+  equal(s.screen.getState().phase, 'idle');
+  s.screen.open(TARGET, s.ports);
+  const first = s.last();
+  s.press('hardDelete.next');
+  // 前の段の遅れた知らせは、今の段を戻さない
+  first.onDismiss();
+  equal(s.screen.getState().phase, 'second');
+  s.last().onDismiss();
+  equal(s.screen.getState().phase, 'idle');
+  s.screen.open(TARGET, s.ports);
+  s.press('hardDelete.exportCsv');
+  await tick();
+  s.last().onDismiss();
+  equal(s.last().title.key, 'hardDelete.trip.first.title');
+  equal(s.screen.getState().phase, 'first');
+  // 消している間に届いた古い知らせは何もしない
+  s.press('hardDelete.next');
+  const second = s.last();
+  s.press('hardDelete.trip.confirm');
+  second.onDismiss();
+  equal(s.screen.getState().phase, 'running');
+  deepEqual(s.log.removed, [7]);
+});
+
+test('移れなかった（leave が false・投げる）：idle（覆いを外す）で読み直し、結果の文は出す', async () => {
+  for (const moved of [false, 'throw']) {
+    for (const [result, title] of [
+      [{ kind: 'done', ...counts }, 'hardDelete.trip.done'],
+      [{ kind: 'unsettled' }, 'hardDelete.trip.name'],
+      [{ kind: 'trip_missing' }, 'tripEdit.notFound'],
+    ]) {
+      const s = setup();
+      s.env.moved = moved;
+      confirm(s);
+      s.env.pending[0].resolve(result);
+      await tick();
+      const label = `${moved} ${result.kind}`;
+      equal(s.screen.getState().phase, 'idle', label);
+      equal(s.screen.blocksLeaving(), false, label);
+      equal(s.log.stayed, 1, label);
+      equal(s.last().title.key, title, label);
+    }
+  }
+});
+
 test('起動の続き：消えたと分かった旅行だけを返す', () => {
   for (const [result, ids] of [
     [{ kind: 'nothing' }, []],
@@ -272,13 +346,14 @@ test('起動の続き：消えたと分かった旅行だけを返す', () => {
 
 test('13 言語：この画面が使うキーが全部在り、差し込みの名前がそろう。引用するボタンの名前は、その言語のボタンと同じ', () => {
   const keys = Object.keys(DICTIONARIES.ja).filter((k) => /^hardDelete\.(trip|note)\.|^hardDelete\.(exportCsv|next|running)$/.test(k));
-  equal(keys.length, 25);
+  equal(keys.length, 26);
   equal(Object.keys(DICTIONARIES).length, 13);
   const text = (v) => (typeof v === 'string' ? v : v.other);
   for (const [lang, dict] of Object.entries(DICTIONARIES)) {
     for (const key of keys) ok(dict[key] && text(dict[key]).length > 0, `${lang} ${key}`);
     ok(text(dict['hardDelete.trip.name']).includes('{name}'), lang);
     ok(dict['hardDelete.trip.first.title'].includes('{name}'), lang);
+    ok(dict['hardDelete.trip.second.title'].includes('{name}'), lang);
     ok(text(dict['hardDelete.trip.first.body']).includes('{count}'), lang);
     const archiveLabel = dict['tripEdit.button.archive'].replace('🗄 ', '');
     ok(dict['hardDelete.trip.first.archive'].includes(archiveLabel), `${lang} ${archiveLabel}`);

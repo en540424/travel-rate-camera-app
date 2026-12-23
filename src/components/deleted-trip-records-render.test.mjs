@@ -16,7 +16,10 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
   const listeners = new Set();
   const store = load('stores/deleted-trips-store.ts');
   const unsaved = load('stores/unsaved-changes-store.ts');
-  const write = (name) => async () => void log.writes.push(name);
+  const write = (name) => async () => {
+    log.writes.push(name);
+    if (env.hold) await env.hold;
+  };
   const rn = {
     Platform: { OS: 'ios' },
     View: host('view'),
@@ -134,6 +137,28 @@ test('item-edit：直しかけ（未保存）のまま旅行が消える → 保
     equal(s.unsaved(), false, String(emptied));
     deepEqual(s.log.writes, []);
   }
+});
+
+test('item-edit：保存の途中で旅行が消えても、書き込み中の写真は消さない', async () => {
+  const s = await mount('item-edit');
+  const tick = () => new Promise((r) => setImmediate(r));
+  await s.view.act(async () => {
+    s.log.pick();
+    await tick();
+  });
+  let done;
+  s.env.hold = new Promise((r) => (done = r));
+  await s.view.act(async () => {
+    s.log.presses['itemEdit.save.action']();
+    await tick();
+  });
+  deepEqual(s.log.writes, ['photo']);
+  await s.gone([7]);
+  deepEqual(s.log.deleted, []);
+  await s.view.act(async () => {
+    done();
+    await tick();
+  });
 });
 
 test('item-edit：まだ保存していない写真の下書きは、旅行が消えた時に消す（指す記録が無いまま残さない）', async () => {
