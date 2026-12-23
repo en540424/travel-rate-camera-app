@@ -206,7 +206,7 @@ test('読めない：「読めませんでした」とやり直し（押すと�
   const s = await mount({ fail: true });
   assert.match(s.text(), /読めませんでした/);
   s.world.fail = false;
-  await s.tap('やり直し');
+  await s.tap('もう一度');
   assert.deepEqual(s.log.reads, [7, 7]);
   assert.match(s.text(), /旅行7/);
 });
