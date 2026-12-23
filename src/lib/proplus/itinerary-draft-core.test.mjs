@@ -557,8 +557,10 @@ test('直した欄の印だけが消える', () => {
   assert.deepEqual(flags(), ['sourceUnverified']);
   assert.equal(review.drafts[0].itinerary.zoneSource, 'edited');
   assert.equal(review.drafts[0].event.allDay, false);
+  // 時刻を空にしても終日にしない（開始の誤りで止まる）
   edit({ time: '' });
-  assert.equal(review.drafts[0].event.allDay, true);
+  assert.equal(review.drafts[0].event.allDay, false);
+  assert.deepEqual(ctx.problemsOf(review.drafts[0]).errors, [tJa('proplus.event.error.startFormat')]);
 });
 
 // ─── リンク・場所・メモ ──────────────────────────────────────────────────────────

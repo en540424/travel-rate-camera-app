@@ -244,7 +244,7 @@ test('直す：終日にしても欄の時刻と終了日は残り、戻すと�
   s = S.commitItineraryEdit(s, ctx);
   assert.deepEqual([draft(s).event.allDay, draft(s).event.time], [false, '']);
   assert.ok(viewOf(s).add.errorKeys.includes(key));
-  // 時刻を 2 つとも消して終日になった後に OFF へ戻しても、終日にはしない
+  // 時刻を 2 つとも消しても終日にならない。反映した後も OFF のまま
   let t2 = S.typeItineraryEdit(open(reviewed()), { time: '10:00', endTime: '' });
   t2 = S.commitItineraryEdit(t2, ctx);
   t2 = S.typeItineraryEdit(open(t2), { time: '' });

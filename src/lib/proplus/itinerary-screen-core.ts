@@ -462,13 +462,11 @@ export function cancelItineraryEdit(screen: ItineraryScreen): ItineraryScreen {
   return { ...screen, editing: null };
 }
 
-/** 直す欄へ打つ（下書きは変えない）。時刻を打ったら、開始と終了の両方が空の時だけ終日。終日のスイッチでは時刻も終了日も消さない（OFF に戻すと元のまま。反映の時に時刻を外す） */
+/** 直す欄へ打つ（下書きは変えない）。時刻を打ったら終日でなくなる。打って空にしても終日にはしない（終日にするのはスイッチだけ）。終日のスイッチでは時刻も終了日も消さない（OFF に戻すと元のまま。反映の時に時刻を外す） */
 export function typeItineraryEdit(screen: ItineraryScreen, patch: Partial<Omit<ItineraryEditBuffer, 'key'>>): ItineraryScreen {
   if (screen.editing === null) return screen;
   let editing = { ...screen.editing, ...patch };
-  if (patch.allDay === undefined && (patch.time !== undefined || patch.endTime !== undefined)) {
-    editing = { ...editing, allDay: editing.time.trim() === '' && editing.endTime.trim() === '' };
-  }
+  if (patch.allDay === undefined && (patch.time?.trim() || patch.endTime?.trim())) editing = { ...editing, allDay: false };
   return { ...screen, editing };
 }
 

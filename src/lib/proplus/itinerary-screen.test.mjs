@@ -421,6 +421,33 @@ test('1 行の部品：直す欄の終了日と終了のタイムゾーンは、
   assert.equal(input('proplus.event.endDate.label').props.value, '2026-12-11');
 });
 
+test('1 行の部品：時刻を 1 字ずつ消しても終日へ切り替わらず、欄が残って打ち直せる（開始だけ・終了だけ・両方）', async () => {
+  const s = await ready();
+  await s.read();
+  const { ItineraryRowView } = part('itinerary-row.tsx');
+  const row = s.review().view.groups[0].rows[0];
+  const labels = { time: 'proplus.event.start.label', endTime: 'proplus.event.end.label' };
+  for (const start of [{ time: '12:00', endTime: '' }, { time: '', endTime: '13:00' }, { time: '12:00', endTime: '13:00' }]) {
+    let screen = { editing: { key: row.key, title: 'x', date: '2026-12-10', endDate: '', endsTz: '', allDay: false, kind: 'other', tz: 'Asia/Tokyo', memo: '', place: { mode: 'none' }, ...start } };
+    const input = (field) => {
+      const tree = ItineraryRowView({ row, buffer: screen.editing, places: [], tripId: 1, deviceTz: 'Asia/Tokyo', previousZones: [], editable: true, keyboardBarId: 'k', onToggle() {}, onSelect() {}, change: (next) => { screen = next(screen); } });
+      const [el] = [tree].flatMap(function find(n) { return n === null || typeof n !== 'object' ? [] : typeof n.type === 'function' ? [n] : (n.children ?? []).flatMap(find); });
+      const found = findAll(el.type(el.props), 'FormInput').find((n) => n.props.label === t(labels[field]));
+      assert.ok(found, `${JSON.stringify(start)} の ${field} の欄が無い`);
+      return found.props;
+    };
+    const filled = Object.keys(labels).filter((field) => start[field] !== '');
+    for (const field of filled) {
+      while (input(field).value !== '') input(field).onChangeText(input(field).value.slice(0, -1));
+    }
+    assert.deepEqual([screen.editing.allDay, input('time').value, input('endTime').value], [false, '', '']);
+    for (const field of filled) {
+      for (let i = 1; i <= start[field].length; i += 1) input(field).onChangeText(start[field].slice(0, i));
+    }
+    assert.deepEqual([screen.editing.allDay, input('time').value, input('endTime').value], [false, start.time, start.endTime]);
+  }
+});
+
 test('1 行の部品：終了日と到着地の時刻帯が行の文に出る。形の合わない終了日・日付なしでも落ちない', async () => {
   const s = await ready();
   await s.read();

@@ -901,10 +901,8 @@ export function editItineraryDraft(review: ItineraryReview, key: string, patch: 
     if (d.key !== key) return d;
     const { place, ...fields } = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as ItineraryPatch;
     const event: EventDraft = { ...d.event, ...fields };
-    // 時刻を入れたら終日ではない。開始と終了の時刻が両方空の時だけ終日（貼り付けと同じ。終了の時刻だけが残る時は、検査で理由を出す）
-    if ((fields.time !== undefined || fields.endTime !== undefined) && fields.allDay === undefined) {
-      event.allDay = event.time.trim() === '' && event.endTime.trim() === '';
-    }
+    // 時刻を入れたら終日ではない。空にしても終日にはしない（終日にするのは欄のスイッチだけ。開始が空のままなら検査で理由を出す）
+    if (fields.allDay === undefined && (fields.time?.trim() || fields.endTime?.trim())) event.allDay = false;
     // 終日の行の下書きには時刻を入れない
     if (event.allDay) Object.assign(event, { time: '', endTime: '' });
     // 時刻と終日は、値が変わった時だけ印と「直した」を動かす（画面は 3 つをまとめて渡す）

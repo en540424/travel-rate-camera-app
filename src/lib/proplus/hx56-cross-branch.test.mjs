@@ -163,13 +163,14 @@ test('旅程：手で入れた終了日と終了のタイムゾーンは保存�
   assert.deepEqual([input.startsLocal, input.endsLocal, input.endsTz], ['2027-01-05T23:00', '2027-01-06T05:00', 'Asia/Bangkok']);
 });
 
-test('旅程：開始の時刻だけを消しても終了の時刻は残り、理由が出る。両方を消すと終日（終了日は残る）', () => {
+test('旅程：開始の時刻だけを消しても終了の時刻は残り、理由が出る。両方を消しても終日にしない（終日はスイッチだけ）', () => {
   const full = review('1月5日 10:00-11:00 便', { start: '10:00', end: '11:00' });
   const noStart = only(edit(full, { time: '' }));
   assert.deepEqual([noStart.event.allDay, noStart.event.endTime], [false, '11:00']);
   assert.deepEqual(ctx.problemsOf(noStart).errors, [t('proplus.event.error.startTimeRequired')]);
   const none = only(edit(full, { time: '', endTime: '', endDate: '2027-01-07' }));
-  assert.deepEqual([none.event.allDay, none.event.endDate], [true, '2027-01-07']);
+  assert.deepEqual([none.event.allDay, none.event.endDate], [false, '2027-01-07']);
+  assert.deepEqual(ctx.problemsOf(none).errors, [t('proplus.event.error.startFormat'), t('proplus.event.error.endTimeRequired')]);
 });
 
 test('旅程の画面：直す欄の 2 欄は反映で下書きに入り、行にも出る。終日の行で終了の時刻を打つと終日でなくなる', () => {
@@ -184,9 +185,10 @@ test('旅程の画面：直す欄の 2 欄は反映で下書きに入り、行�
   let allDay = open(review('1月5日 便', { start: '', end: '' }));
   allDay = Screen.typeItineraryEdit(allDay, { endTime: '11:00' });
   assert.equal(allDay.editing.allDay, false);
-  // 打って消すと終日に戻り、下書きは変わらない
+  // 打って消しても終日には戻らない。終日にするのはスイッチだけで、戻せば下書きは変わらない
   allDay = Screen.typeItineraryEdit(allDay, { endTime: '' });
-  assert.equal(allDay.editing.allDay, true);
+  assert.equal(allDay.editing.allDay, false);
+  allDay = Screen.typeItineraryEdit(allDay, { allDay: true });
   assert.deepEqual(Screen.commitItineraryEdit(allDay, ctx).review, allDay.review);
 });
 
