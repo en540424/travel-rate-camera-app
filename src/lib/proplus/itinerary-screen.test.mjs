@@ -344,6 +344,22 @@ test('公開の門が閉じた Build：旅程の文を貼っても、照会も�
   assert.equal(s.panel().screen.held, null);
 });
 
+test('閲覧のみ：貼る口を出さない。貼った後に Pro+ が切れたら、読み取りの口を閉じ、照会も送信もしない', async () => {
+  const s = screen({ consented: false });
+  s.tree();
+  s.paste(TEXT);
+  await s.settle();
+  assert.equal(s.panel().readView.show, true);
+  s.state.access = 'read_only';
+  await s.settle();
+  assert.equal(findAll(s.tree(), 'MapLinkPasteButton').length, 0);
+  assert.equal(s.panel()?.readView.show ?? false, false);
+  await s.panel()?.read();
+  await s.panel()?.agree();
+  await s.settle();
+  assert.deepEqual([s.counts.quota, s.sent.length], [0, 0]);
+});
+
 // ─── 部品を描く ───────────────────────────────────────────────────────────────
 
 const pureReact = { useState: (v) => [v, () => {}], useCallback: (f) => f };
