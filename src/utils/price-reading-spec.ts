@@ -179,7 +179,7 @@ const COUNTRY_LABELS: readonly CountryLabel[] = [
   // `MY PRICE $15` の MY は「私の」
   { own: [], name: /malaysia|m['’‘´]\s?sia/, adjective: /malaysian/, abbr: /MY(?!\s*[Pp][Rr][Ii][Cc][Ee])/, han: /馬來西亞|马来西亚/ },
   { own: [], name: /macau|macao/ },
-  { own: [], name: /china/, adjective: /chinese/, han: /中國|中国|大陸|大陆|內地|内地/ },
+  { own: [], name: /china/, adjective: /chinese/, han: /中國|中国|大陸|大陆|內地|内地|國內|国内/ },
   { own: [], name: /japan|japon/, adjective: /japanese|japon(?:es|esa|eses|ais|aise)/, han: /日本/ },
   { own: [], name: /korea/, adjective: /korean/, han: /韓國|韩国/ },
   { own: [], name: /thailand/, adjective: /thai/, han: /泰國|泰国/ },
@@ -273,7 +273,7 @@ function findLabels(m: Matchers, line: string, folded: string): Label[] {
 
 type AmountLabels = { before?: Label; after?: Label };
 /** direction が null の行は対象外（額が 1 つ、またはラベルが 1 つ・全部自分の物） */
-type LineSides = { direction: 'before' | 'after' | 'none' | null; amounts: Map<number, AmountLabels> };
+type LineSides = { direction: 'before' | 'after' | 'outer' | 'none' | null; amounts: Map<number, AmountLabels> };
 
 /** 行に 1 回だけ：額ごとの隣のラベルと、印がどの額の物かの向き（設計 §2-C） */
 function lineSides(m: Matchers, line: string, numbers: readonly { start: number; end: number }[]): LineSides {
@@ -281,7 +281,7 @@ function lineSides(m: Matchers, line: string, numbers: readonly { start: number;
   const folded = fold(line);
   const lower = folded.toLowerCase();
   const labels = findLabels(m, line, folded);
-  const counted: (AmountLabels & { start: number })[] = [];
+  const counted: (AmountLabels & { start: number; end: number })[] = [];
   for (const [i, { start, end }] of numbers.entries()) {
     const own: AmountLabels = {};
     for (const label of labels) {
@@ -316,13 +316,17 @@ function lineSides(m: Matchers, line: string, numbers: readonly { start: number;
     // 記号の無い数は、コードが付くか、額の形（小数・桁区切り）の時だけ額に数える（`Size AU 10 US 6`）
     const money = marked || own.before?.kind === 'code' || own.after?.kind === 'code' || /[.,]\d{2,3}$/.test(line.slice(start, end));
     if (!money) amounts.delete(start);
-    else if ((own.before || own.after || marked) && !QUANTITY_TOUCHING.test(right)) counted.push({ ...own, start });
+    else if ((own.before || own.after || marked) && !QUANTITY_TOUCHING.test(right)) counted.push({ ...own, start, end });
   }
   const used = new Set(counted.flatMap((a) => [a.before, a.after]).filter((l): l is Label => l !== undefined));
   if (counted.length < 2 || used.size < 2 || [...used].every((l) => l.own)) return { direction: null, amounts };
   const first = counted[0].before !== undefined;
   const last = counted[counted.length - 1].after !== undefined;
-  return { direction: first && !last ? 'before' : !first && last ? 'after' : 'none', amounts };
+  // 額が 2 つで、間に語が無く、外側だけにラベルがある（`USD 5 / 120.000 VND`）：それぞれのラベルで決まる
+  const [head, tail] = counted;
+  const outer = first && last && counted.length === 2
+    && !/[^\s:=/()\-\u2013\u2014\uff1a\uff1d\uff0f\uff08\uff09|,;$€£¥₱₩₫]/.test(line.slice(head.end, tail.start));
+  return { direction: outer ? 'outer' : first && !last ? 'before' : !first && last ? 'after' : 'none', amounts };
 }
 
 /** その通貨だけを指す記号の印（向きを見る行では、これだけが明示の印） */
@@ -877,7 +881,7 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     }
 
     const near = sides.amounts.get(start) ?? {};
-    const direction = sides.direction;
+    const direction = sides.direction === 'outer' ? (near.before ? 'before' : 'after') : sides.direction;
     // 後ろのラベルの次がすぐ数の時、記号の無い数はそのラベルを印にしない（`Table 12  CAD 0,90`）
     const bareBeforeNumber = direction === 'after' && near.after !== undefined && /^\s*\d/.test(line.slice(near.after.end))
       && !/[$€£¥₱₩₫]\s*$/.test(line.slice(0, start)) && !/^[^\S\r\n]*[$€£¥₱₩₫]/.test(line.slice(end));
@@ -993,7 +997,10 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     );
     // VND の住所（`1015 Đ. Trần`・`1015 Đ Trần`）：区切りの無い数＋`Đ.`・`đ`＋大文字の語
     const address = spec === PRICE_READING_SPECS.VND && /^\d+$/.test(token) && isStreetAbbreviation(line.slice(end));
-    const uncertainBase = mark.ambiguous || cluster.parts.length > 1 || scaleLetter || disputed || address || addressMark;
+    // `mil 200 pesos` は 1,200。簡体の `价` と `元` の行は人民元の定価（`定价 58.00元`）
+    const otherScale = (m.currency === 'MXN' && /(?:^|[^a-zà-ÿ])mil\s+$/i.test(line.slice(0, start)))
+      || (m.currency === 'HKD' && suffixText === YUAN && /\u4ef7/.test(line) && !/\u6e2f/.test(line));
+    const uncertainBase = mark.ambiguous || cluster.parts.length > 1 || scaleLetter || disputed || address || addressMark || otherScale;
     const evidence: Omit<Evidence, 'digits'> = {
       m, spec, prefix: prefixText, suffix: suffixText, beforePrefix, left: line.slice(0, start), rest, otherCurrency, thousandsNote, perLitre,
       side: direction === null ? null : ownSide ? direction : 'none',

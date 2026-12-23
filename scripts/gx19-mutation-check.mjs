@@ -115,6 +115,11 @@ const MUTANTS = [
   { id: 'GX19-98 2-C 単位の見出しを見ない', file: NOTE, find: "if (currency !== 'IDR' && currency !== 'VND') return false;", replace: 'return false;' },
   { id: 'GX19-99 ラベルだけの数の形を見ない', file: SPEC, find: "!e.codeLabel && (!/[.,]/.test(digits) ||", replace: "!e.codeLabel && (false ||" },
   { id: 'GX19-100 ラベルだけの数の $ の読み違いを見ない', file: SPEC, find: "(e.dollarOnLine && /^[58]/.test(digits))", replace: 'false' },
+  { id: 'GX19-101 2-C 外側のラベルの間の語を見ない', file: SPEC, find: 'first && last && counted.length === 2', replace: 'first && last' },
+  { id: 'GX19-102 2-C 外側のラベルを使わない', file: SPEC, find: "direction: outer ? 'outer' : first", replace: 'direction: first' },
+  { id: 'GX19-103 8-5 mil の付いた額を確かにする', file: SPEC, find: "(m.currency === 'MXN' && /(?:^", replace: "(false && /(?:^" },
+  { id: 'GX19-104 8-5 簡体の定価を確かにする', file: SPEC, find: "(m.currency === 'HKD' && suffixText === YUAN", replace: "(false && suffixText === YUAN" },
+  { id: 'GX19-105 8-5 國內をラベルにしない', file: SPEC, find: '|內地|内地|國內|国内/', replace: '|內地|内地/' },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });
