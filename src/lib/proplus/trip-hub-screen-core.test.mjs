@@ -250,7 +250,7 @@ test('読み込み中・失敗を 0 件や 0 円に見せない', () => {
 
 test('旅行の読み込み中・失敗・消えた・形の違う引数', () => {
   assert.deepEqual(screen({ trip: { status: 'loading' } }), { kind: 'loading', text: '読み込み中…' });
-  assert.deepEqual(screen({ trip: { status: 'failed', tripId: 7 } }), { kind: 'failed', text: '読めませんでした', retry: 'やり直し' });
+  assert.deepEqual(screen({ trip: { status: 'failed', tripId: 7 } }), { kind: 'failed', text: '読めませんでした', retry: 'もう一度' });
   const missing = { kind: 'notFound', text: '旅行が見つかりません。' };
   assert.deepEqual(screen({ row: null }), missing);
   // 形の違う引数は、旅行が読めていても使わない

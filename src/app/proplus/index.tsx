@@ -15,6 +15,7 @@ import { AccessNotice, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { SettingRow } from '@/components/ui/SettingRow';
+import { canConsult } from '@/config/assist-gate';
 import { PRO_PLUS_QA } from '@/config/feature-flags';
 import { useProPlusAccess, useProPlusData, useProPlusFeatures, useProPlusSimulated } from '@/hooks/use-proplus';
 import { usePlanTier } from '@/hooks/use-purchases';
@@ -34,7 +35,7 @@ export default function ProPlusHome() {
   const devPlanNotice = useDevPlanNoticeText();
   const planTier = usePlanTier(); // 本物の契約（開発ビルドの「契約を装う」ではない）
   const { features } = useProPlusFeatures();
-  const { data, blockedReason } = useProPlusData();
+  const { data, blockedReason, loadStatus, deleteIncomplete } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const places = data.places.filter((p) => p.deletedAt === null).length;
   const events = data.events.filter((e) => e.deletedAt === null).length;
@@ -48,6 +49,7 @@ export default function ProPlusHome() {
       {activeTrip != null && (
         <SectionCard padding={0}>
           <SettingRow label={t('proplus.hub.title')} value={activeTrip.name} shrinkValue onPress={() => router.push('/proplus/trip-hub')} />
+          {canConsult(access, loadStatus, deleteIncomplete) && <SettingRow label={t('proplus.assist.title')} onPress={() => router.push('/proplus/assist')} />}
         </SectionCard>
       )}
       {/* 使用中の旅行が無い時だけ：案内と、新しい旅行を作る・旅行の一覧（終了した旅行を含む）への道（旅行は選ばない。H-X28 3-A） */}

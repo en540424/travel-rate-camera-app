@@ -447,6 +447,17 @@ test('戻る時の確認の hook：止めるかはそのまま渡す。呼ばれ
   assert.ok(Object.hasOwn(g.dispatched[0], 'source'), 'source の欄を明示して渡す（無いと画面の key が足される）');
 });
 
+test('戻る時の確認のボタンの文：渡した画面だけ替わる（動きは同じ）', () => {
+  const alerts = [];
+  const g = loadGuard(alerts);
+  g.module.useDiscardGuard(true, { ...KEYS, keep: 'common.cancel', leave: 'common.ok' });
+  g.calls[0].callback({ data: { action: { type: 'GO_BACK' } } });
+  const buttons = alerts[0][2];
+  assert.deepEqual(buttons.map((b) => [b.text, b.style]), [[t('common.cancel'), 'cancel'], [t('common.ok'), 'destructive']]);
+  buttons[1].onPress();
+  assert.equal(g.dispatched.length, 1);
+});
+
 test('戻る時の確認の「破棄」：元の source はそのまま。前面でない時は流さない', () => {
   const alerts = [];
   const g = loadGuard(alerts);
