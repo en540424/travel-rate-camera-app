@@ -55,31 +55,59 @@ const EXPECTED_RUNS = {
   'src/app/proplus/import.tsx': 2,
 };
 
+/**
+ * 操作の流れの `run` を hook へ渡すだけの画面（PP-09 の相談）。案の操作を作って流すのは `use-assistant` で、画面は `flow.run(` を呼ばないので、
+ * 「画面が操作を組んで流す」前提の下の一般の規則は当てず、専用の試験で固定する。ここへ足すのは、同じ作りの画面だけ
+ */
+const HANDOFF_SCREENS = ['src/app/proplus/assist.tsx'];
+const ownFlowScreens = () => flowScreenPaths().filter((p) => !HANDOFF_SCREENS.includes(p));
+
 const codeOf = (p) => stripComments(readSource(p));
 const rulesOf = (code) => [...new Set(proplusScreenViolations(code).map((v) => v.rule))].sort();
 
 test('対象の画面：notes*・lists*・use-apply-flow を使う画面の全部。1つも漏れない', () => {
-  const paths = flowScreenPaths();
+  const paths = ownFlowScreens();
   assert.deepEqual(paths, Object.keys(EXPECTED_RUNS).sort(), '画面を足したら、EXPECTED_RUNS（`flow.run(` の数）にも足す');
   // use-apply-flow・notes-/lists- の core を import する画面は、必ず対象に入っている
   const dir = 'src/app/proplus';
   for (const name of fs.readdirSync(dir)) {
     if (!name.endsWith('.tsx')) continue;
     const raw = readSource(`${dir}/${name}`);
-    if (/@\/hooks\/use-apply-flow/.test(raw)) assert.ok(paths.includes(`${dir}/${name}`), `${name} が対象に入っていない`);
+    if (/@\/hooks\/use-apply-flow/.test(raw)) assert.ok(flowScreenPaths().includes(`${dir}/${name}`), `${name} が対象に入っていない`);
   }
 });
 
 test('全画面：誤った書き方が1つも無い（access・store・apply・data・結果・離れる動き・展開・操作の入力・下書き・保存の入口）', () => {
-  for (const p of flowScreenPaths()) assert.deepEqual(proplusScreenViolations(codeOf(p)), [], p);
+  for (const p of ownFlowScreens()) assert.deepEqual(proplusScreenViolations(codeOf(p)), [], p);
 });
 
 test('`flow.run(` を呼ぶ所の数を画面ごとに固定する（入口を足すとここが落ちる＝B10）', () => {
   for (const [p, n] of Object.entries(EXPECTED_RUNS)) assert.equal(flowRunCount(codeOf(p)), n, p);
 });
 
+test('flow の run を hook へ渡すだけの画面（相談）：自分で流さない・離れる動きを付けない・残る違反は作りの分だけ', () => {
+  assert.deepEqual(flowScreenPaths().filter((p) => HANDOFF_SCREENS.includes(p)), HANDOFF_SCREENS);
+  for (const p of HANDOFF_SCREENS) {
+    const code = codeOf(p);
+    assert.equal(flowRunCount(code), 0, p);
+    assert.equal([...code.matchAll(/\buseApplyFlow\(\)/g)].length, 1, `${p}: 戻り先などの引数を渡さない`);
+    assert.equal([...code.matchAll(/\bflow\.run\b/g)].length, 1, p);
+    assert.match(code, /saving: flow\.busy, save: flow\.run,/, p);
+    assert.equal(/leaveOnSuccess|useNavigation|router\.|proplus-store|(?<!use-)\bapply\b|build\w+Op/.test(code), false, p);
+    // 残るのは：権利と保存の結果を hook と核へ値で渡す（access・stateArg）・案の元のデータを核へ渡す（data）・相談の送信の待ち（result）・文字数の数え方（spread）。
+    // 件数も固定する（同じ種類の書き方が増えたら、ここで落ちる）
+    const counts = {};
+    for (const v of proplusScreenViolations(code)) counts[v.rule] = (counts[v.rule] ?? 0) + 1;
+    assert.deepEqual(counts, { access: 4, data: 7, result: 2, spread: 1, stateArg: 7 }, p);
+  }
+  // hook が渡す指定は、旅行の確かめだけ（成功しても離れない）
+  const hook = codeOf('src/hooks/use-assistant.ts');
+  assert.deepEqual([...hook.matchAll(/\{ requireTripId: [\w.]+ \}/g)].length, 2);
+  assert.equal(/leaveOnSuccess|intent:/.test(hook), false);
+});
+
 test('画面は flow を `useApplyFlow` からだけ得る。`apply` の結果を読む道具（旅行の読み込み・遷移）は hook の中', () => {
-  for (const p of flowScreenPaths()) {
+  for (const p of ownFlowScreens()) {
     const code = codeOf(p);
     assert.ok(EXPECTED_RUNS[p] === 0 || /useApplyFlow\(/.test(code) || /flow: ApplyFlow/.test(code), `${p}: flow の出どころ（書かない画面は flow を持たない）`);
     if (EXPECTED_RUNS[p] === 0) assert.equal(/\bflow\.|\buseApplyFlow\b|\bApplyFlow\b/.test(code), false, `${p}: 書かない画面は flow を持たない`);
@@ -240,7 +268,7 @@ test('下書きの setter の名前：3つの編集画面とも `const [draft, s
     assert.equal([...renamed.matchAll(/const \[draft, setDraft\] = useState/g)].length, 0, `${p}: 名前を変えると宣言の検査が外れる`);
   }
   // 画面から離れる動きを、別の関数・useEffect の中へ移した書き換え（back・replace・dismiss）は、画面ごとの検査（useNavigation|router.back|…）が止める
-  for (const p of flowScreenPaths()) {
+  for (const p of ownFlowScreens()) {
     const code = codeOf(p);
     for (const bad of ['const close = () => router.dismiss();', 'useEffect(() => { router.back(); });', "const go = () => router.replace('/proplus');"]) {
       assert.ok(/useNavigation|router\.back|router\.replace|router\.dismiss/.test(`${code}
@@ -606,7 +634,7 @@ test('改行に依存しない：書き換え元・先が CRLF でも、画面�
   assert.deepEqual(rulesOf(mutate(NOTES_EDIT, crlfFrom, '')), ['saveGuard']);
   assert.deepEqual(rulesOf(mutate(NOTES_EDIT, crlfFrom, `${crlfFrom}    router.back();\r\n`)).includes('handlerRouter'), true);
   // 画面のソースを CRLF にしても、読む側が LF に揃える（`readSource`・`listSources`）。CRLF のソースを直接渡した時も、規則の結果は同じ
-  for (const p of flowScreenPaths()) {
+  for (const p of ownFlowScreens()) {
     const lfCode = codeOf(p);
     const crlfCode = stripComments(lfCode.replace(/\n/g, '\r\n'));
     assert.deepEqual(rulesOf(crlfCode), rulesOf(lfCode), p);
@@ -712,10 +740,10 @@ test('読むだけの画面：登録した画面の全部に一般の規則（pr
     assert.deepEqual(proplusScreenViolations(code), [], p);
     assert.deepEqual(readOnlyScreenViolations(code), [], p);
     assert.equal(flowRunCount(code), 0, `${p}: 書き込みの流れを持たない`);
-    assert.equal(flowScreenPaths().includes(p), false, `${p}: 操作の流れの画面ではない（EXPECTED_RUNS に入れない）`);
+    assert.equal(ownFlowScreens().includes(p), false, `${p}: 操作の流れの画面ではない（EXPECTED_RUNS に入れない）`);
   }
   // 操作の流れを使う画面は、読むだけの画面ではない（二重に登録しない）
-  for (const p of flowScreenPaths()) assert.equal(READ_ONLY_SCREEN_PATHS.includes(p), false, p);
+  for (const p of ownFlowScreens()) assert.equal(READ_ONLY_SCREEN_PATHS.includes(p), false, p);
   // 画面を足した時にここへ足し忘れない：flow を使わない proplus の画面のうち、検索の画面は登録済み
   assert.ok(fs.existsSync(SEARCH));
 });

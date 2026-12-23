@@ -5,14 +5,16 @@
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
-import { LinkRow, Notice, pp } from '@/components/proplus/proplus-ui';
+import { Chip, joinSubParts, LinkRow, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { GhostButton } from '@/components/ui/GhostButton';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
-import { useT } from '@/i18n';
+import { PACKING_CATEGORIES } from '@/config/proplus-limits';
+import { useT, type MessageKey } from '@/i18n';
+import type { AssistDraftPatch } from '@/lib/proplus/assist-flow-core';
 import type { AssistDraftView, AssistHref, AssistLine, AssistPreviewView, AssistSendView } from '@/lib/proplus/assist-screen-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
 import { spacing } from '@/theme/tokens';
@@ -119,18 +121,109 @@ export function AssistConsentBox({ failed, onAgree, onDecline }: { failed: boole
   );
 }
 
-export function AssistDraftList({ drafts }: { drafts: readonly AssistDraftView[] }) {
+function DraftMessages({ view }: { view: AssistDraftView }) {
+  return (
+    <>
+      {view.notes.map((text, n) => <ThemedText key={`n${n}`} style={pp.muted}>{text}</ThemedText>)}
+      {view.warnings.map((text, n) => <ThemedText key={`w${n}`} style={pp.warn}>{text}</ThemedText>)}
+      {view.errors.map((text, n) => <ThemedText key={`e${n}`} style={pp.error}>{text}</ThemedText>)}
+    </>
+  );
+}
+
+/** 案の一覧。選ぶ印は、保存できて未保存の案だけ */
+export function AssistDraftList({ drafts, onToggle }: { drafts: readonly AssistDraftView[]; onToggle: (key: string) => void }) {
   const t = useT();
   if (drafts.length === 0) return null;
   return (
     <>
       <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.answer.proposals')}</ThemedText>
-      {drafts.map((d) => (
-        <SectionCard key={d.key}>
-          {d.lines.map((line, n) => <ThemedText key={n} style={n === 0 ? pp.muted : undefined}>{line}</ThemedText>)}
-        </SectionCard>
-      ))}
+      {drafts.map((d) => {
+        const mark = t(d.selected ? 'proplus.assist.draft.selected' : 'proplus.assist.draft.select');
+        return (
+          <SectionCard key={d.key} style={styles.card}>
+            <ThemedText style={pp.muted}>{d.head}</ThemedText>
+            {d.lines.map((line, n) => <ThemedText key={n}>{line}</ThemedText>)}
+            <DraftMessages view={d} />
+            {d.done !== null && <ThemedText style={pp.muted}>{d.done}</ThemedText>}
+            {d.selectable && (
+              <View style={pp.chips}>
+                <Chip label={mark} accessibilityLabel={joinSubParts([mark, d.head, d.name], t)} selected={d.selected} onPress={() => onToggle(d.key)} />
+              </View>
+            )}
+          </SectionCard>
+        );
+      })}
     </>
+  );
+}
+
+const CATEGORY_KEY = (v: string) => `proplus.lists.category.${v}` as MessageKey;
+
+/** 保存の前の確認：選んだ案だけ。持ち物の題と分類、メモの題と本文は直せる */
+export function AssistSaveConfirm({ drafts, saveLabel, canSave, busy, keyboardBarId, onEdit, onSave, onBack }: {
+  drafts: readonly AssistDraftView[]; saveLabel: string; canSave: boolean; busy: boolean; keyboardBarId: string;
+  onEdit: (key: string, patch: AssistDraftPatch) => void; onSave: () => void; onBack: () => void;
+}) {
+  const t = useT();
+  return (
+    <>
+      <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.save.heading')}</ThemedText>
+      {drafts.map((d) => {
+        const { edit } = d;
+        return (
+          <SectionCard key={d.key} style={styles.card}>
+            <ThemedText style={pp.muted}>{d.head}</ThemedText>
+            {edit === null && d.lines.map((line, n) => <ThemedText key={n}>{line}</ThemedText>)}
+            {edit?.kind === 'add_item' && (
+              <>
+                <FormInput label={t('proplus.lists.field.title')} accessibilityLabel={t('proplus.lists.field.title')} value={edit.title}
+                  onChangeText={(title) => onEdit(d.key, { title })} editable={!busy} inputAccessoryViewID={keyboardBarId} />
+                <ThemedText style={pp.muted}>{t('proplus.lists.field.category')}</ThemedText>
+                <View style={pp.chips}>
+                  <Chip label={t('proplus.lists.category.none')} selected={edit.category === ''} onPress={() => onEdit(d.key, { category: null })} />
+                  {PACKING_CATEGORIES.map((c) => <Chip key={c} label={t(CATEGORY_KEY(c))} selected={edit.category === c} onPress={() => onEdit(d.key, { category: c })} />)}
+                </View>
+              </>
+            )}
+            {edit?.kind === 'add_note' && (
+              <>
+                <FormInput label={t('proplus.notes.field.title')} accessibilityLabel={t('proplus.notes.field.title')} value={edit.title}
+                  onChangeText={(title) => onEdit(d.key, { title })} editable={!busy} inputAccessoryViewID={keyboardBarId} />
+                <FormInput label={t('proplus.notes.field.body')} accessibilityLabel={t('proplus.notes.field.body')} value={edit.body}
+                  onChangeText={(body) => onEdit(d.key, { body })} editable={!busy} multiline inputAccessoryViewID={keyboardBarId} />
+              </>
+            )}
+            <DraftMessages view={d} />
+          </SectionCard>
+        );
+      })}
+      <PrimaryButton title={saveLabel} onPress={onSave} loading={busy} disabled={!canSave} />
+      <GhostButton title={t('proplus.assist.save.back')} tone="primary" onPress={onBack} disabled={busy} />
+    </>
+  );
+}
+
+/** 保存の後：入れた物・取り消し・行き先・取り消しの結果 */
+export function AssistSavedBox({ added, canUndo, destinations, undone, onUndo }: {
+  added: readonly string[]; canUndo: boolean; destinations: readonly { key: string; title: string; href: AssistHref }[]; undone: readonly string[]; onUndo: () => void;
+}) {
+  const t = useT();
+  if (added.length === 0 && destinations.length === 0 && undone.length === 0) return null;
+  return (
+    <SectionCard style={styles.card}>
+      <View accessibilityLiveRegion="polite" style={styles.card}>
+        {undone.map((text, n) => <ThemedText key={`u${n}`}>{text}</ThemedText>)}
+        {added.map((text, n) => <ThemedText key={`a${n}`}>{text}</ThemedText>)}
+      </View>
+      {canUndo && (
+        <>
+          <SecondaryButton title={t('proplus.assist.saved.undo')} onPress={onUndo} />
+          <ThemedText style={pp.muted}>{t('proplus.assist.saved.undoNote')}</ThemedText>
+        </>
+      )}
+      {destinations.map((d) => <LinkRow key={d.key} title={d.title} sub="" onPress={() => openAssistHref(d.href)} />)}
+    </SectionCard>
   );
 }
 

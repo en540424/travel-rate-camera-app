@@ -170,7 +170,7 @@ test('最初の画面：読めていない間・保存の結果が不明の間�
   assert.deepEqual(C.noteChoices(data, 1), [{ id: 'n1', title: '一行目' }]);
 });
 
-test('案：文字だけ。消えた予定・場所を指す案は出さない。理由は切らない', () => {
+test('案：相手が消えた案も行は残す（理由を見せて外せるように）。理由は切らない', () => {
   const drafts = [
     { key: 'a', reason: '雨の日に要る', change: { kind: 'add_item', listKind: 'packing', title: '傘', category: null } },
     { key: 'b', reason: '', change: { kind: 'add_note', title: '題', body: '本文' } },
@@ -178,9 +178,97 @@ test('案：文字だけ。消えた予定・場所を指す案は出さない�
     { key: 'd', reason: '', change: { kind: 'link_place', eventId: 'e1', placeId: 'p1' } },
     { key: 'e', reason: '', change: { kind: 'link_place', eventId: 'gone', placeId: 'p1' } },
   ];
-  const views = C.draftViews(ctx, drafts);
-  assert.deepEqual(views.map((v) => v.key), ['a', 'b', 'c', 'd']);
-  assert.equal(views[0].lines.at(-1), '雨の日に要る');
+  const rows = drafts.map((draft) => ({ draft: { selected: false, ...draft }, savable: true, saved: false, check: { errors: [], warnings: [], codes: [] } }));
+  const views = C.draftViews(ctx, rows);
+  assert.deepEqual(views.map((v) => v.key), ['a', 'b', 'c', 'd', 'e']);
+  assert.deepEqual(views[0].notes, ['雨の日に要る']);
+  assert.deepEqual([views[4].lines, views[4].selectable], [[], true]);
+});
+
+const row = (change, { draft = {}, ...over } = {}) => ({
+  draft: { key: 'k', selected: true, reason: '', change, ...draft }, savable: true, saved: false,
+  check: { errors: [], warnings: [], codes: [] }, ...over,
+});
+const move = (baseUpdatedAt) => ({
+  kind: 'move_event', eventId: 'e1', baseUpdatedAt,
+  before: { startsLocal: '2026-12-29T09:00', endsLocal: null }, after: { startsLocal: '2026-12-29T12:00', endsLocal: null },
+});
+
+test('案：変える前 → 変えた後。案の後に直された予定は、前の日時を見せず今の日時を出す', () => {
+  const [fresh] = C.draftViews(ctx, [row(move(meta.updatedAt))]);
+  assert.match(fresh.lines[1], / → /);
+  const [stale] = C.draftViews(ctx, [row(move('2026-10-01T00:00:00.000Z'))]);
+  assert.equal(stale.lines[1].includes('→'), false, stale.lines[1]);
+  assert.ok(stale.lines[1].startsWith(t('proplus.assist.draft.current', { time: '' })), stale.lines[1]);
+  // 保存した後は、何をしたかの前後を出す
+  const [done] = C.draftViews(ctx, [row(move('2026-10-01T00:00:00.000Z'), { saved: true, check: null })]);
+  assert.match(done.lines[1], / → /);
+});
+
+test('案：印だけの検査は文にする。期間・同じ持ち物は検査の文のまま 1 回', () => {
+  const codes = ['past', 'reminder_moves', 'reminder_past', 'reminder_again', 'reminder_fixed', 'period', 'duplicate_item', 'changed'];
+  const [v] = C.draftViews(ctx, [row(move(meta.updatedAt), { check: { errors: ['E'], warnings: ['期間の文'], codes } })]);
+  assert.deepEqual(v.warnings, ['期間の文', t('proplus.assist.warn.past'), t('proplus.assist.warn.reminderMoves'), t('proplus.assist.warn.reminderPast'),
+    t('proplus.assist.warn.reminderAgain'), t('proplus.assist.warn.reminderFixed')]);
+  assert.deepEqual(v.errors, ['E']);
+});
+
+test('案：保存済みの印と選ぶ印。保存できない種類は印を出さない。結果が不明なら「追加済み」を言わない', () => {
+  const item = { kind: 'add_item', title: '傘', category: null };
+  const saved = row(item, { saved: true, check: null });
+  const done = C.draftViews(ctx, [saved])[0];
+  assert.deepEqual([done.done, done.selectable], [t('proplus.assist.draft.added'), false]);
+  assert.equal(C.draftViews(ctx, [row(move(meta.updatedAt), { saved: true, check: null })])[0].done, t('proplus.assist.draft.changed'));
+  assert.equal(C.draftViews(ctx, [saved], true)[0].done, null);
+  const category = C.draftViews(ctx, [row({ kind: 'set_category', historyId: 1, before: null, after: 'food' }, { savable: false, check: null })])[0];
+  assert.deepEqual([category.selectable, category.edit], [false, null]);
+});
+
+test('案：メモは全部の文と「元のメモは残ります」。URL は直した後の文に無い物だけ知らせる', () => {
+  const change = { kind: 'add_note', fromNoteId: 'n1', title: '題', body: '本文 https://a.example/x' };
+  const draft = { missingLinks: ['https://a.example/x', 'https://b.example/y'] };
+  const [v] = C.draftViews(ctx, [row(change, { draft })]);
+  assert.deepEqual(v.lines, ['題', '本文 https://a.example/x']);
+  assert.deepEqual(v.notes, [t('proplus.assist.draft.keepSource'), t('proplus.assist.draft.missingLinks'), 'https://b.example/y']);
+});
+
+test('保存のボタンの文・保存の後の件数と行き先・取り消しの結果', () => {
+  const item = row({ kind: 'add_item', title: '傘', category: null });
+  assert.equal(C.saveLabelKey([item]), 'proplus.assist.save.add');
+  assert.equal(C.saveLabelKey([row(move(meta.updatedAt))]), 'proplus.assist.save.change');
+  const applied = {
+    tripId: 1, created: [{ kind: 'listItem', id: 'i1', updatedAt: 'x' }, { kind: 'note', id: 'n1', updatedAt: 'x' }],
+    changed: [
+      { eventId: 'e1', before: { startsLocal: '2026-12-29T09:00', endsLocal: null, placeId: null }, updatedAt: 'x' },
+      { eventId: 'e2', before: { startsLocal: '2026-12-29T10:00', endsLocal: null, placeId: null }, updatedAt: 'x' },
+    ],
+  };
+  assert.deepEqual(C.appliedLines(ctx, applied), ['items', 'notes', 'times', 'places'].map((k) => t(`proplus.assist.saved.${k}`, { count: 1 })));
+  const done = (change) => row(change, { saved: true, check: null });
+  const all = [done(item.draft.change), done({ kind: 'add_note', title: 'a', body: 'b' }), done(move(meta.updatedAt))];
+  assert.deepEqual(C.savedDestinations(all, 1, t).map((d) => d.href), [
+    { pathname: '/proplus/lists', params: { tripId: '1', kind: 'packing', scope: 'trip' } },
+    { pathname: '/proplus/notes', params: { tripId: '1' } },
+    { pathname: '/proplus/schedule', params: { tripId: '1' } },
+  ]);
+  assert.deepEqual(C.savedDestinations([item], 1, t), [], '保存していない案の行き先は出さない');
+  const kept = [{ id: 'i1', reason: 'edited' }, { id: 'e1', reason: 'attached' }, { id: 'x', reason: 'gone' }, { id: 'e2', reason: 'failed' }];
+  const join = (a, b) => t('proplus.ui.listJoin', { a, b });
+  assert.deepEqual(C.undoneLines(ctx, { undone: 2, kept }), [
+    t('proplus.assist.undo.done', { count: 2 }), join('充電器', t('proplus.assist.undo.keptEdited')), join('ルーブル見学', t('proplus.assist.undo.keptAttached')),
+    t('proplus.assist.undo.keptGone'), join('朝食', t('proplus.assist.undo.keptFailed')),
+  ]);
+});
+
+test('押せない理由の 1 行：保存の結果が不明は、画面の上の知らせだけ。離れる時の文は段で替える', () => {
+  assert.equal(C.writeBlockText(null, t), null);
+  assert.equal(C.writeBlockText('saveUnknown', t), null);
+  assert.equal(C.writeBlockText('unreadable', t), t('proplus.ask.unreadable'));
+  assert.equal(C.writeBlockText('tripGone', t), t('proplus.error.tripGone'));
+  assert.equal(C.writeBlockText('entitlement', t), t('proplus.error.readOnly'));
+  assert.equal(C.leaveKeys('matches').title, 'proplus.assist.leave.draftsTitle');
+  assert.equal(C.leaveKeys('answer').title, 'proplus.assist.leave.answerTitle');
+  assert.equal(C.leaveKeys('sending').body, 'proplus.assist.leave.sendingBody');
 });
 
 test('もとにした項目：生きている項目だけ、元の画面へ', () => {
@@ -197,14 +285,11 @@ test('辞書：画面のキーは 13 言語にそろっている', () => {
 const FILES = ['src/app/proplus/assist.tsx', 'src/components/proplus/assist-parts.tsx', 'src/lib/proplus/assist-screen-core.ts'];
 const code = (p) => stripComments(readSource(p));
 
-test('画面・部品・決め：保存・リンク・写し取り・記録の出力を持たない', () => {
-  for (const file of FILES) {
-    assert.doesNotMatch(
-      code(file),
-      /useApplyFlow|use-apply-flow|flow\.run|\bapply\(|askSave|confirmSave|\.toggle\(|Linking|dataDetectorType|Clipboard|console\.|numberOfLines|truncate|Markdown|setItem|expo-sqlite\/kv-store/,
-      file,
-    );
-  }
+test('画面・部品・決め：保存の直呼び・リンク・写し取り・記録の出力を持たない', () => {
+  const never = /\bapply\(|flow\.run\s*\(|Linking|dataDetectorType|Clipboard|console\.|numberOfLines|truncate|Markdown|setItem|expo-sqlite\/kv-store/;
+  for (const file of FILES) assert.doesNotMatch(code(file), never, file);
+  // 保存の道を持つのは画面だけ（単位 B）。部品と決めは、流れも保存の口も持たない
+  for (const file of FILES.slice(1)) assert.doesNotMatch(code(file), /useApplyFlow|use-apply-flow|askSave|confirmSave|\.toggle\(/, file);
 });
 
 test('入口：ホームと旅のしおりは、同じ門で出し分ける', () => {

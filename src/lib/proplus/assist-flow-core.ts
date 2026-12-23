@@ -9,6 +9,7 @@
  */
 import type { AssistAskResult } from '@/lib/ai/ai-gateway-types';
 import type { AiRegionStatus } from '@/lib/ai/ai-translation-core';
+import type { MessageKey } from '@/i18n';
 
 import { consultCount, type AskCount } from './ask-count-events-core';
 import { aiBlockOf, type AiBlock, type AiGate, type ConsultRoute } from './ask-route-core';
@@ -19,7 +20,8 @@ import {
   ASSIST_READ_IDLE, assistEntrance, beginAssistRead, finishAssistRead, judgeAssistFailure, readAssistResult, reusesAssistKey,
   type AssistCharge, type AssistContextResultReason, type AssistEntrance, type AssistJudgement, type AssistPreflight, type AssistReadState,
 } from './assist-read-core';
-import { isLive, type ProPlusStateV2 } from './proplus-v2-core';
+import type { ProPlusAccess } from './proplus-access-core';
+import { isLive, type ProPlusLoadStatus, type ProPlusStateV2 } from './proplus-v2-core';
 
 // ─── 中継の状態と、AI の提案が使えない理由 ──────────────────────────────────
 
@@ -259,6 +261,29 @@ export function receiveAnswer(
   };
 }
 
+// ─── 書けるか ──────────────────────────────────────────────────────────────
+
+/** 保存できない理由。終了した旅行は、ほかの Pro+ の画面と同じく書ける（H-X25 5-B）ので、ここに無い */
+export type AssistWriteBlock = 'entitlement' | 'unreadable' | 'tripGone' | 'saveUnknown';
+
+export const ASSIST_WRITE_BLOCK_KEYS: Record<AssistWriteBlock, MessageKey> = {
+  entitlement: 'proplus.error.readOnly',
+  unreadable: 'proplus.ask.unreadable',
+  tripGone: 'proplus.error.tripGone',
+  saveUnknown: 'proplus.notes.saveUnknown',
+};
+
+/** 上から順に、最初に当たった理由。null＝書ける。`tripReady`＝旅行の行を読めている（読めないと期間の警告が出ない） */
+export function assistWriteBlock(i: {
+  access: ProPlusAccess; loadStatus: ProPlusLoadStatus; deleteIncomplete: boolean; tripGone: boolean; saveUnknown: boolean; tripReady: boolean;
+}): AssistWriteBlock | null {
+  if (i.access !== 'full') return 'entitlement';
+  if (i.loadStatus.status === 'loading' || i.loadStatus.status === 'blocked' || i.deleteIncomplete) return 'unreadable';
+  if (i.tripGone) return 'tripGone';
+  if (i.saveUnknown) return 'saveUnknown';
+  return i.tripReady ? null : 'unreadable';
+}
+
 // ─── 案を選ぶ・保存の前・取り消し ──────────────────────────────────────────
 
 /** 記録の分類は DB の記録なので、この流れでは保存しない（別の単位 W5）。案は見せるだけ */
@@ -282,6 +307,27 @@ export function toggleDraft(s: AssistFlow, key: string): AssistFlow {
   const hit = stage.drafts.find((d) => d.key === key);
   if (!hit || !isSavableDraft(hit)) return s;
   return { ...s, stage: { ...stage, drafts: toggleAssistDraft(stage.drafts, key) }, saveConfirm: false };
+}
+
+export type AssistDraftPatch = { title?: string; category?: string | null; body?: string };
+
+/**
+ * 保存の前の確認で直す。直せるのは、確認が開いている時の、選んだ・まだ保存していない案の、持ち物の題と分類・メモの題と本文だけ。
+ * `key` と選びは変えない。段が替われば確認の印が落ちるので、前の答えへの直しは入らない
+ */
+export function editDraft(s: AssistFlow, key: string, patch: AssistDraftPatch, saved: ReadonlySet<string> = new Set()): AssistFlow {
+  const { stage } = s;
+  if ((stage.at !== 'answer' && stage.at !== 'matches') || !s.saveConfirm || saved.has(key)) return s;
+  const hit = stage.drafts.find((d) => d.key === key);
+  if (!hit?.selected) return s;
+  const { title, category, body } = patch;
+  let { change } = hit;
+  if (change.kind === 'add_item') {
+    change = { ...change, title: title ?? change.title, category: category === undefined ? change.category : category || null };
+  } else if (change.kind === 'add_note') {
+    change = { ...change, title: title ?? change.title, body: body ?? change.body };
+  } else return s;
+  return { ...s, stage: { ...stage, drafts: stage.drafts.map((d) => (d.key === key ? { ...d, change } : d)) } };
 }
 
 /** 保存の対象：選んだ・保存できる種類・まだ保存していない案 */

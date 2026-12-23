@@ -9,9 +9,11 @@ import type { AppLanguage, MessageKey, TypedTranslator } from '@/i18n';
 import { formatHomeAmount, type RateLabels } from '../../utils/format';
 import { formatTripPeriod } from '../../utils/trip-period-core';
 import { AI_BLOCK_KEYS, askFactKey, ASK_PROMPT_KEY, ASK_TOO_LONG_KEY, HANDOFF_KEYS, matchRule, type AiBlock, type AskFact, type LocalAnswer } from './ask-route-core';
+import type { AssistDraftCheck, AssistProblemCode } from './assist-answer-core';
+import type { AssistKeptReason, AssistUndone } from './assist-apply-core';
 import type { AssistDropped, AssistPreview, AssistPreviewField } from './assist-context-core';
-import type { AssistDraft, AssistRef, AssistRequestBody, AssistSection, AssistUse, EventTimes as DraftTimes } from './assist-contract-core';
-import type { AssistFlowNotice, AssistQuota, AssistStage } from './assist-flow-core';
+import type { AssistApplied, AssistDraft, AssistRef, AssistRequestBody, AssistSection, AssistUse, EventTimes as DraftTimes } from './assist-contract-core';
+import { ASSIST_WRITE_BLOCK_KEYS, type AssistFlowNotice, type AssistQuota, type AssistStage, type AssistWriteBlock } from './assist-flow-core';
 import { ASSIST_CHARGE_KEYS, ASSIST_CONTEXT_KEYS, ASSIST_NOTICE_KEYS, type AssistJudgement, type AssistNotice } from './assist-read-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import type { OpenedTripGate } from './opened-trip-core';
@@ -78,7 +80,8 @@ export type AssistHref =
   | ScheduleHref
   | Extract<SearchTarget, { kind: 'route' }>
   | { pathname: '/proplus/lists-edit' | '/proplus/place-edit'; params: { id: string } }
-  | { pathname: '/proplus/reminders' | '/proplus/import'; params: { tripId: string } };
+  | { pathname: '/proplus/reminders' | '/proplus/import' | '/proplus/notes' | '/proplus/schedule'; params: { tripId: string } }
+  | { pathname: '/proplus/lists'; params: { tripId: string; kind: 'packing'; scope: 'trip' } };
 
 export type AssistLine =
   | { kind: 'text'; key: string; text: string; muted?: boolean }
@@ -553,43 +556,180 @@ export function linkLines(c: AssistViewContext, links: readonly AssistRef[]): As
   });
 }
 
-/** 案は文字だけ（選ぶ・保存は次の単位）。自由な文字は切らない */
-export type AssistDraftView = { key: string; lines: string[] };
+// ─── 案を選ぶ・直す・保存する・取り消す ──────────────────────────────────────
 
-export function draftViews(c: AssistViewContext, drafts: readonly AssistDraft[]): AssistDraftView[] {
+/** hook の案の 1 行 */
+export type AssistRow = { draft: AssistDraft; savable: boolean; saved: boolean; check: AssistDraftCheck | null };
+
+export type AssistDraftEdit =
+  | { kind: 'add_item'; title: string; category: string }
+  | { kind: 'add_note'; title: string; body: string };
+
+export type AssistDraftView = {
+  key: string;
+  /** 何をする案か */
+  head: string;
+  /** 読み上げで、どの案の印かを言うための名前 */
+  name: string;
+  /** 何が変わるか。自由な文字は切らない */
+  lines: string[];
+  /** AI の理由など */
+  notes: string[];
+  errors: string[];
+  warnings: string[];
+  selectable: boolean;
+  selected: boolean;
+  /** 保存済みの印の文。null＝まだ */
+  done: string | null;
+  /** 保存の前の確認で直せる欄 */
+  edit: AssistDraftEdit | null;
+};
+
+/** 印だけで文の無い物。期間・同じ持ち物・消えた場所は、検査が文を入れている */
+const CODE_KEYS: Partial<Record<AssistProblemCode, MessageKey>> = {
+  past: 'proplus.assist.warn.past',
+  reminder_moves: 'proplus.assist.warn.reminderMoves',
+  reminder_past: 'proplus.assist.warn.reminderPast',
+  reminder_again: 'proplus.assist.warn.reminderAgain',
+  reminder_fixed: 'proplus.assist.warn.reminderFixed',
+};
+
+/**
+ * `hideSaved`＝保存の結果が不明（入ったとも入っていないとも言わない：「追加済み」を出さない）。
+ * 相手が消えた案も行は残す（選ばれたままだと押せなくなるので、理由を見せて外せるようにする）
+ */
+export function draftViews(c: AssistViewContext, rows: readonly AssistRow[], hideSaved = false): AssistDraftView[] {
   const { t } = c;
-  return drafts.flatMap((d): AssistDraftView[] => {
-    const { change } = d;
-    const lines = ((): string[] | null => {
-      switch (change.kind) {
-        case 'add_item':
-          return [t('proplus.assist.draft.addItem'), change.title, ...(change.category === null ? [] : [t(categoryKey(change.category))])];
-        case 'add_note': return [t('proplus.assist.draft.addNote'), change.title, change.body];
-        case 'move_event': {
-          const e = liveEvent(c.data, change.eventId);
-          if (!e) return null;
-          const at = (x: DraftTimes) => eventWhen(c, { ...e, startsLocal: x.startsLocal, endsLocal: x.endsLocal });
-          return [t('proplus.assist.draft.moveEvent'), e.title, t('proplus.assist.draft.change', { before: at(change.before), after: at(change.after) })];
-        }
-        case 'link_place': {
-          const e = liveEvent(c.data, change.eventId);
-          const p = livePlace(c.data, change.placeId);
-          return e && p ? [t('proplus.assist.draft.linkPlace'), t('proplus.assist.draft.change', { before: e.title, after: p.name })] : null;
-        }
-        case 'set_category': return [t('proplus.assist.draft.setCategory'), t(categoryLabelKey(change.after))];
+  return rows.map(({ draft, savable, saved, check }): AssistDraftView => {
+    const { change } = draft;
+    const notes: string[] = [];
+    let head: string;
+    let name = '';
+    let lines: string[] = [];
+    let edit: AssistDraftEdit | null = null;
+    switch (change.kind) {
+      case 'add_item':
+        head = t('proplus.assist.draft.addItem');
+        name = change.title;
+        lines = [change.title, ...(change.category === null ? [] : [t(categoryKey(change.category))])];
+        edit = { kind: 'add_item', title: change.title, category: change.category ?? '' };
+        break;
+      case 'add_note': {
+        head = t('proplus.assist.draft.addNote');
+        name = change.title;
+        lines = [change.title, change.body];
+        edit = { kind: 'add_note', title: change.title, body: change.body };
+        notes.push(t('proplus.assist.draft.keepSource'));
+        const missing = (draft.missingLinks ?? []).filter((url) => !change.title.includes(url) && !change.body.includes(url));
+        if (missing.length > 0) notes.push(t('proplus.assist.draft.missingLinks'), ...missing);
+        break;
       }
-    })();
-    return lines === null ? [] : [{ key: d.key, lines: d.reason === '' ? lines : [...lines, d.reason] }];
+      case 'move_event': {
+        head = t('proplus.assist.draft.moveEvent');
+        const e = liveEvent(c.data, change.eventId);
+        if (!e) break;
+        name = e.title;
+        const at = (x: DraftTimes) => eventWhen(c, { ...e, startsLocal: x.startsLocal, endsLocal: x.endsLocal });
+        // 案を作った後に直された予定は、前の日時を「今」に見せない
+        lines = [e.title, !saved && e.updatedAt !== change.baseUpdatedAt
+          ? t('proplus.assist.draft.current', { time: eventWhen(c, e) })
+          : t('proplus.assist.draft.change', { before: at(change.before), after: at(change.after) })];
+        break;
+      }
+      case 'link_place': {
+        head = t('proplus.assist.draft.linkPlace');
+        const e = liveEvent(c.data, change.eventId);
+        const p = livePlace(c.data, change.placeId);
+        name = e?.title ?? '';
+        lines = e && p ? [t('proplus.assist.draft.change', { before: e.title, after: p.name })] : e ? [e.title] : [];
+        break;
+      }
+      case 'set_category':
+        head = t('proplus.assist.draft.setCategory');
+        name = t(categoryLabelKey(change.after));
+        lines = [name];
+        break;
+    }
+    if (draft.reason !== '') notes.push(draft.reason);
+    const codes = (check?.codes ?? []).flatMap((code) => {
+      const key = CODE_KEYS[code];
+      return key === undefined ? [] : [t(key)];
+    });
+    const done = saved && !hideSaved
+      ? t(change.kind === 'add_item' || change.kind === 'add_note' ? 'proplus.assist.draft.added' : 'proplus.assist.draft.changed') : null;
+    return {
+      key: draft.key, head, name, lines, notes, errors: check?.errors ?? [], warnings: [...(check?.warnings ?? []), ...codes],
+      selectable: savable && !saved, selected: draft.selected, done, edit,
+    };
   });
 }
 
-/** 離れる時の確認の文。送っている間と、答えがある時で替える */
+/** 保存のボタンの文。足すだけなら「追加する」 */
+export function saveLabelKey(rows: readonly AssistRow[]): MessageKey {
+  const chosen = rows.filter((r) => r.draft.selected && r.savable && !r.saved);
+  return chosen.every((r) => r.draft.change.kind === 'add_item' || r.draft.change.kind === 'add_note') ? 'proplus.assist.save.add' : 'proplus.assist.save.change';
+}
+
+/** 「取り消す」で戻る保存 1 回分の、何を何件入れたか */
+export function appliedLines(c: AssistViewContext, applied: AssistApplied): string[] {
+  const moved = applied.changed.filter(({ eventId, before }) => {
+    const e = c.data.events.find((x) => x.id === eventId);
+    return e !== undefined && (e.startsLocal !== before.startsLocal || e.endsLocal !== before.endsLocal);
+  }).length;
+  const counts: [number, MessageKey][] = [
+    [applied.created.filter((m) => m.kind === 'listItem').length, 'proplus.assist.saved.items'],
+    [applied.created.filter((m) => m.kind === 'note').length, 'proplus.assist.saved.notes'],
+    [moved, 'proplus.assist.saved.times'],
+    [applied.changed.length - moved, 'proplus.assist.saved.places'],
+  ];
+  return counts.flatMap(([count, key]) => (count > 0 ? [c.t(key, { count })] : []));
+}
+
+/** 保存した物の行き先 */
+export function savedDestinations(rows: readonly AssistRow[], tripId: number, t: TypedTranslator): { key: string; title: string; href: AssistHref }[] {
+  const kinds = new Set(rows.filter((r) => r.saved).map((r) => r.draft.change.kind));
+  const id = String(tripId);
+  const out: { key: string; title: string; href: AssistHref }[] = [];
+  if (kinds.has('add_item')) out.push({ key: 'packing', title: t('proplus.assist.saved.openPacking'), href: { pathname: '/proplus/lists', params: { tripId: id, kind: 'packing', scope: 'trip' } } });
+  if (kinds.has('add_note')) out.push({ key: 'notes', title: t('proplus.assist.saved.openNotes'), href: { pathname: '/proplus/notes', params: { tripId: id } } });
+  if (kinds.has('move_event') || kinds.has('link_place')) out.push({ key: 'schedule', title: t('proplus.assist.saved.openSchedule'), href: { pathname: '/proplus/schedule', params: { tripId: id } } });
+  return out;
+}
+
+const KEPT_KEYS: Record<AssistKeptReason, MessageKey> = {
+  edited: 'proplus.assist.undo.keptEdited',
+  attached: 'proplus.assist.undo.keptAttached',
+  gone: 'proplus.assist.undo.keptGone',
+  failed: 'proplus.assist.undo.keptFailed',
+};
+
+/** 取り消しの結果。残した物は、名前が分かれば名前と理由 */
+export function undoneLines(c: AssistViewContext, result: Pick<AssistUndone, 'undone' | 'kept'>): string[] {
+  const rows: readonly { id: string; title: string }[] = [...c.data.listItems, ...c.data.notes, ...c.data.events];
+  return [
+    c.t('proplus.assist.undo.done', { count: result.undone }),
+    ...result.kept.map(({ id, reason }) => join([rows.find((x) => x.id === id)?.title ?? null, c.t(KEPT_KEYS[reason])], c.t)),
+  ];
+}
+
+/** 押せない理由の 1 行。保存の結果が不明の知らせは、画面の上に出ている */
+export const writeBlockText = (block: AssistWriteBlock | null, t: TypedTranslator): string | null =>
+  (block === null || block === 'saveUnknown' ? null : t(ASSIST_WRITE_BLOCK_KEYS[block]));
+
+/** 離れる時の確認の文。送っている間・答えがある時・名前の一致で選びがある時で替える */
 export function leaveKeys(stage: AssistStage['at']): { title: MessageKey; body: MessageKey; keep: MessageKey; leave: MessageKey } {
   const sending = stage === 'sending';
+  const matches = stage === 'matches';
   return {
-    title: sending ? 'proplus.assist.leave.sendingTitle' : 'proplus.assist.leave.answerTitle',
+    title: sending ? 'proplus.assist.leave.sendingTitle' : matches ? 'proplus.assist.leave.draftsTitle' : 'proplus.assist.leave.answerTitle',
     body: sending ? 'proplus.assist.leave.sendingBody' : 'proplus.assist.leave.answerBody',
     keep: 'proplus.assist.leave.keep',
     leave: 'proplus.assist.leave.leave',
   };
 }
+
+/** 名前の一致で選びがある時に「残りを AI に聞く」を押した（画面は離れないが、選びは外れる） */
+export const DROP_DRAFTS_KEYS = {
+  title: 'proplus.assist.leave.draftsTitle', body: 'proplus.assist.leave.draftsBody',
+  keep: 'proplus.assist.leave.keep', leave: 'proplus.assist.leave.continue',
+} as const satisfies Record<string, MessageKey>;
