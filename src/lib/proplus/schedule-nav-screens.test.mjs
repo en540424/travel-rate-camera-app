@@ -62,7 +62,9 @@ test('「すべて」の行：始まりの日の行へ渡す時刻の文・重�
   assert.ok(squash(text).includes(squash(`onPress={() => ${OLD_EDIT_PUSH}}`)), '行を押すと予定の編集へ（変更前と同じ）');
   // 一覧の元：「すべて」の時は渡された days そのもの（buildScheduleView の visibleDays）を回す。画面で並べ替え・絞り込みをしない
   assert.ok(text.includes('view.visibleDays.map((d) =>'));
-  assert.ok(text.includes('{d.events.map((e) => {'));
+  // 期待の変更の理由（PP-02 の日ごとの流れ）：始まりの日の行の式を `startRow` にまとめた（「すべて」と日ごとの流れで同じ行）。「すべて」は d.events の順のまま回す
+  assert.ok(text.includes('const startRow = (e: TripEvent) => {'));
+  assert.ok(text.includes('<View>{flow === null ? d.events.map(startRow) : flowBody}</View>'));
   for (const bad of ['.sort(', '.filter(', '.slice(', '.reverse(', '.toSorted(']) assert.equal(text.includes(bad), false, `画面で ${bad} を使わない`);
   // 日の見出しは formatDayLabel（core）を通す。画面に日付の手組み・toLocale は無い
   assert.ok(text.includes('formatDayLabel(d.date, t)'));
@@ -271,7 +273,9 @@ test('予定の画面：リンクで入り直したら前の操作の選びを�
   // 今日は旅行の時刻帯（今に一番近い予定の時刻帯 → 端末）。時計を読むのは 3 か所（開いた時・画面に戻って来た時・背景から前面に戻った時）
   // 期待の変更の理由（2026-12-06 の検品・小2）：以前は 2 か所（背景から前面に戻った時を読まなかった）。3 つ目は下の「AppState」の検査が形を固定する
   // 期待の変更の理由（B3b）：旅行は画面に出す旅行（`shownTripId`）。終了した旅行は今日を決めない（`!span.ended` の時だけ求める）
-  assert.ok(text.includes('todayInTimeZone(nowMs, tripTimeZone({ events: data.events, tripId: shownTripId, nowMs, deviceTz: tz }))'));
+  // 期待の変更の理由（PP-02）：時刻帯は日ごとの流れの要約にも渡すので、1 回だけ求めた `zone` を「今日」と要約の両方に使う
+  assert.ok(text.includes('const zone = shownTripId !== null && !span.ended ? tripTimeZone({ events: data.events, tripId: shownTripId, nowMs, deviceTz: tz }) : null;'));
+  assert.ok(text.includes('const today = zone === null ? null : todayInTimeZone(nowMs, zone);'));
   assert.equal((text.match(/Date\.now\(\)/g) ?? []).length, 3);
   assert.ok(text.includes('useState(() => Date.now())'));
 });
@@ -289,7 +293,7 @@ test('予定の画面（検品の中2）：「今日」（tripTimeZone）は use
   const todayMemo = memos.filter((c) => c.arguments[0].getText(sf).includes('tripTimeZone('));
   assert.equal(todayMemo.length, 1, 'tripTimeZone を呼ぶ useMemo は 1 つ');
   const call = todayMemo[0];
-  assert.ok(ts.isVariableDeclaration(call.parent) && call.parent.name.getText(sf) === '{ today, tz }', '結果は today と、同じ時に読んだ端末の時刻帯');
+  assert.ok(ts.isVariableDeclaration(call.parent) && call.parent.name.getText(sf) === '{ today, tz, dayToday }', '結果は today と、同じ時に読んだ端末の時刻帯（と、日ごとの流れへ渡す今日）');
   const deps = call.arguments[1];
   assert.ok(deps && ts.isArrayLiteralExpression(deps), '依存の配列がある（無いと毎回求め直す）');
   // 期待の変更の理由（B3b）：旅行は `shownTripId`・終了の印（`span.ended`）が入力に加わった（依存は式の中で使う値の全部のまま）

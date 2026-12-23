@@ -79,6 +79,9 @@ export function useAllHistory(options: UseAllHistoryOptions = {}) {
   // 旅行ごとの集計（native版のSQL集計と同じ形。全行から作る）
   const [totalsByTrip, setTotalsByTrip] = useState<Map<number, BudgetTotals>>(new Map());
 
+  /** 一度読み終えたか。偽の間の `totalsByTrip` の空は「使った分 0」ではない */
+  const [loaded, setLoaded] = useState(false);
+
   const load = useCallback(() => {
     const rows = loadAllHistory();
     const trips = loadAllTrips();
@@ -95,6 +98,7 @@ export function useAllHistory(options: UseAllHistoryOptions = {}) {
     setTripMap(new Map(trips.map((t) => [t.id, t])));
     // 旅行ごとの合計：基準通貨が0桁の旅行は1行ずつ Math.round（変更前と同じ）・小数の基準通貨の旅行は最小単位で足す（GX-06 段階 c-2）
     setTotalsByTrip(budgetTotalsByTripFromRows(rows, trips));
+    setLoaded(true);
   }, [rangeFrom, rangeTo]);
 
   useEffect(() => {
@@ -113,5 +117,5 @@ export function useAllHistory(options: UseAllHistoryOptions = {}) {
     load();
   }
 
-  return { history, tripMap, totalsByTrip, reload: load, togglePurchased, removeEntry };
+  return { history, tripMap, totalsByTrip, loaded, reload: load, togglePurchased, removeEntry };
 }
