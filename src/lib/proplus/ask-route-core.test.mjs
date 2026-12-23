@@ -21,6 +21,7 @@ const { V2, deepFreeze } = await import('./proplus-v2-fixtures.mjs');
 // ─── 見本 ─────────────────────────────────────────────────────────────────────────
 
 const NOW = new Date('2026-12-20T12:00:00.000Z'); // Paris 13:00
+const codesOfDollar = ['USD', 'TWD', 'AUD', 'CAD', 'HKD', 'NZD', 'SGD'];
 const TODAY = { date: '2026-12-20', tz: 'Europe/Paris' };
 const STAMP = '2026-11-01T00:00:00.000Z';
 const base = (id, tripId = 1) => ({ id, tripId, createdAt: STAMP, updatedAt: STAMP, deletedAt: null });
@@ -385,7 +386,11 @@ test('次の予定：終日の予定も返す（終日だけなら終日）。�
   const s = state({ events: [day('past', '2026-12-19'), day('a1', '2026-12-22'), day('a2', '2026-12-23')] });
   assert.deepEqual(facts('次の予定は？', { state: s }), [{ kind: 'event', id: 'a1' }]);
   const both = state({ events: [...s.events, ev('t', 'x', '2026-12-24T10:00')] });
-  assert.deepEqual(facts('次の予定は？', { state: both }), [{ kind: 'event', id: 't' }, { kind: 'event', id: 'a1' }]);
+  assert.deepEqual(facts('次の予定は？', { state: both }), [{ kind: 'event', id: 'a1' }, { kind: 'event', id: 't' }]);
+  const sameDay = state({ events: [day('a', '2026-12-22'), ev('t', 'x', '2026-12-22T10:00')] });
+  assert.deepEqual(facts('次の予定は？', { state: sameDay }), [{ kind: 'event', id: 'a' }, { kind: 'event', id: 't' }]);
+  const later = state({ events: [day('a', '2026-12-23'), ev('t', 'x', '2026-12-22T10:00')] });
+  assert.deepEqual(facts('次の予定は？', { state: later }), [{ kind: 'event', id: 't' }]);
   assert.deepEqual(facts('次の予定は？', { state: state({ events: [day('now', '2026-12-20')] }) }), [{ kind: 'event', id: 'now' }]);
 });
 
@@ -430,21 +435,99 @@ test('レート：旅行の通貨でない通貨を聞かれたら答えない',
   for (const [text, lang] of [['¿Cuál es el tipo de cambio del dólar ahora?', 'es'], ['Qual é a cotação do dólar agora?', 'pt']]) {
     assert.notEqual(consult(text, { language: lang }).answer?.rule, 'rate_now', text);
   }
-  for (const [name, code] of [
-    ['ルピア', 'IDR'], ['リラ', 'TRY'], ['リンギット', 'MYR'], ['元', 'CNY'], ['ドン', 'VND'], ['レアル', 'BRL'], ['ディルハム', 'AED'], ['クローネ', 'NOK'],
-    ['ズウォティ', 'PLN'], ['フォリント', 'HUF'], ['ランド', 'ZAR'], ['シェケル', 'ILS'], ['リヤル', 'SAR'], ['ウォン', 'KRW'], ['ルピー', 'INR'],
-  ]) {
-    const text = `${name}のレートは今いくら？`;
-    assert.equal(A.matchRule(text, 'ja')?.rule, 'rate_now', text);
-    assert.ok(A.mentionedCurrencies(text, 'ja').some((codes) => codes.includes(code)), text);
-    assert.notEqual(rate(text), 'rate_now', text);
-  }
-  for (const w of ['yuan', 'won', 'rupiah', 'lira']) assert.notEqual(rate(`What is the ${w} exchange rate now?`), 'rate_now', w);
-  for (const text of ['ロンドンの為替レートは今いくら？', 'アイルランドの為替レートは今いくら？']) assert.deepEqual(A.mentionedCurrencies(text, 'ja'), [], text);
+  // 紛れない呼び方は、旅行の通貨でなければ答えない
+  for (const [lang, name, code] of [
+    ['ja', 'ルピア', 'IDR'], ['ja', 'トルコリラ', 'TRY'], ['ja', 'リンギット', 'MYR'], ['ja', '人民元', 'CNY'], ['ja', '中国元', 'CNY'], ['ja', '台湾元', 'TWD'],
+    ['ja', 'ベトナムドン', 'VND'], ['ja', 'レアル', 'BRL'], ['ja', 'ディルハム', 'AED'], ['ja', 'クローネ', 'NOK'], ['ja', 'ズウォティ', 'PLN'],
+    ['ja', 'フォリント', 'HUF'], ['ja', '南アフリカランド', 'ZAR'], ['ja', 'シェケル', 'ILS'], ['ja', 'リヤル', 'SAR'], ['ja', '韓国ウォン', 'KRW'], ['ja', 'ルピー', 'INR'],
+    ['ja', 'スイスフラン', 'CHF'], ['en', 'korean won', 'KRW'], ['en', 'swiss franc', 'CHF'], ['en', 'yuan', 'CNY'], ['en', 'rupiah', 'IDR'], ['en', 'lira', 'TRY'],
+    ['en', 'south african rand', 'ZAR'], ['ko', '스위스 프랑', 'CHF'], ['ko', '일본 엔', 'JPY'], ['fr', 'livre sterling', 'GBP'], ['fr', 'franc suisse', 'CHF'],
+    ['es', 'yenes', 'JPY'], ['de', 'Kronen', 'NOK'], ['it', 'corone', 'CZK'], ['vi', 'bảng anh', 'GBP'], ['vi', 'yên nhật', 'JPY'], ['vi', 'đô la', 'USD'],
+    ['zh-Hans', '韩币', 'KRW'], ['zh-Hans', '泰币', 'THB'], ['zh-Hans', '港币', 'HKD'], ['zh-Hans', '台币', 'TWD'], ['zh-Hans', '澳币', 'AUD'], ['zh-Hans', '日币', 'JPY'],
+    ['zh-Hant', '日幣', 'JPY'], ['zh-Hant', '韓幣', 'KRW'], ['zh-Hant', '港幣', 'HKD'], ['zh-Hant', '臺幣', 'TWD'], ['zh-Hant', '澳幣', 'AUD'], ['zh-Hant', '泰幣', 'THB'],
+  ]) assert.ok(A.mentionedCurrencies(name, lang).some((codes) => codes.includes(code)), `${lang} ${name}`);
+  for (const text of ['ルピアのレートは今いくら？', '人民元のレートは今いくら？', 'スイスフランのレートは今いくら？']) assert.notEqual(rate(text), 'rate_now', text);
+  // ほかの言語の呼び方は見ない
+  assert.deepEqual(A.mentionedCurrencies('ドル', 'en'), []);
+  assert.deepEqual(A.mentionedCurrencies('dollar', 'ja'), [codesOfDollar]);
   assert.deepEqual(A.mentionedCurrencies('I will try the rate', 'en'), []);
   assert.deepEqual(A.mentionedCurrencies('Taux du réal brésilien maintenant', 'fr'), [['BRL']]);
   assert.deepEqual(A.mentionedCurrencies('dollar néo-zélandais', 'fr'), [['NZD']]);
   assert.deepEqual(A.mentionedCurrencies('豪ドルのレートは？', 'ja'), [['AUD']]);
+});
+
+// 普通の語（国名・「元の」・won・livre など）は通貨に数えない。どれも EUR と JPY の旅行の正しい問い
+const PLAIN_TEXTS = {
+  ja: ['フランスの為替レートは今いくら？', 'ニュージーランドの為替レートは今いくら？', 'ロンドンの為替レートは今いくら？', 'アイルランドの為替レートは今いくら？', '手元の現金はレートで今いくら？', '元のレートは今いくら？', '地元の為替レートは今いくら？', 'グランドホテル前の為替レートは今いくら？', 'リラックスして見たい、今のレートはいくら？'],
+  en: ['What is the exchange rate now in France?', 'What is the exchange rate now in New Zealand?', 'I won the lottery, what is the exchange rate now?', 'What is the rate now near the Rand museum?', 'Frank asked for the exchange rate now'],
+  ko: ['프랑스 환율 지금 얼마야?', '프랑크푸르트 환율 지금 얼마야?', '뉴질랜드 환율 지금 얼마야?', '아일랜드 환율 지금 얼마야?', '오늘엔 환율 지금 얼마야?', '유럽엔 환율 지금 얼마야?', '동네 환율 지금 얼마야?', '원래 환율 지금 얼마야?'],
+  'zh-Hans': ['单元里的汇率现在是多少？', '法国现在的汇率是多少？', '现在的汇率一元是多少？'],
+  'zh-Hant': ['單元裡的匯率現在是多少？', '法國現在的匯率是多少？', '現在的匯率一元是多少？'],
+  th: ['ขอวอนบอกเรทตอนนี้เท่าไหร่', 'เรทตอนนี้ที่ฝรั่งเศสเท่าไหร่', 'แบรนด์นี้ใช้เรทตอนนี้เท่าไหร่'],
+  es: ['¿Cuál es el tipo de cambio ahora en Francia?', 'Franco pregunta el tipo de cambio ahora'],
+  fr: ['Quel est le taux de change maintenant en France ?', 'Dans le livre, quel est le taux de change maintenant ?', 'Franchement, le taux de change maintenant ?'],
+  de: ['Wie ist der Wechselkurs jetzt am Rand der Stadt?', 'Wie ist der Wechselkurs jetzt in Franken?', 'Wie ist der Wechselkurs jetzt in Frankreich?'],
+  pt: ['Qual é a cotação agora na França?', 'O Franco pergunta a cotação agora'],
+  id: ['Kurs sekarang di Prancis berapa?', 'Kurs won sekarang berapa?'],
+  vi: ['Bảng tỷ giá bây giờ là bao nhiêu?', 'Tỷ giá đó là bao nhiêu bây giờ?', 'Yên tâm, tỷ giá bây giờ là bao nhiêu?', 'Tỷ giá bây giờ ở Pháp là bao nhiêu?'],
+  it: ['Qual è il tasso di cambio adesso in Francia?', 'Franco chiede il tasso di cambio adesso'],
+};
+
+const COUNTRIES = {
+  ja: 'フランス/ニュージーランド/アイルランド/オランダ/ポーランド/アイスランド/フィンランド/スイス',
+  en: 'France/New Zealand/Ireland/the Netherlands/Poland/Iceland/Finland/Switzerland',
+  ko: '프랑스/뉴질랜드/아일랜드/네덜란드/폴란드/아이슬란드/핀란드/스위스',
+  'zh-Hans': '法国/新西兰/爱尔兰/荷兰/波兰/冰岛/芬兰/瑞士',
+  'zh-Hant': '法國/紐西蘭/愛爾蘭/荷蘭/波蘭/冰島/芬蘭/瑞士',
+  th: 'ฝรั่งเศส/นิวซีแลนด์/ไอร์แลนด์/เนเธอร์แลนด์/โปแลนด์/ไอซ์แลนด์/ฟินแลนด์/สวิตเซอร์แลนด์',
+  es: 'Francia/Nueva Zelanda/Irlanda/Países Bajos/Polonia/Islandia/Finlandia/Suiza',
+  fr: 'France/Nouvelle-Zélande/Irlande/Pays-Bas/Pologne/Islande/Finlande/Suisse',
+  de: 'Frankreich/Neuseeland/Irland/Niederlande/Polen/Island/Finnland/Schweiz',
+  pt: 'França/Nova Zelândia/Irlanda/Países Baixos/Polônia/Islândia/Finlândia/Suíça',
+  id: 'Prancis/Selandia Baru/Irlandia/Belanda/Polandia/Islandia/Finlandia/Swiss',
+  vi: 'Pháp/New Zealand/Ireland/Hà Lan/Ba Lan/Iceland/Phần Lan/Thụy Sĩ',
+  it: 'Francia/Nuova Zelanda/Irlanda/Paesi Bassi/Polonia/Islanda/Finlandia/Svizzera',
+};
+
+test('国の名前を添えたレートの問いは、通貨に数えない（13 言語 × 8 国）', () => {
+  for (const lang of APP_LANGUAGES) {
+    for (const country of COUNTRIES[lang].split('/')) {
+      const text = `${country} ${ASKS[lang][ORDER.indexOf('rate_now')]}`;
+      assert.deepEqual(A.mentionedCurrencies(text, lang), [], `${lang} ${text}`);
+      assert.equal(consult(text, { language: lang }).answer?.rule, 'rate_now', `${lang} ${text}`);
+    }
+  }
+});
+
+test('通貨の見分けは普通の語に当たらない（13 言語）', () => {
+  for (const lang of APP_LANGUAGES) {
+    for (const text of PLAIN_TEXTS[lang]) assert.deepEqual(A.mentionedCurrencies(text, lang), [], `${lang} ${text}`);
+  }
+});
+
+test('紛れる語を含むレートの問いは、答えが消えない', () => {
+  const usd = { hubOptions: { r: row({ target_currency: 'USD', base_currency: 'KRW' }) } };
+  for (const [text, language, o] of [
+    ['What is the exchange rate now in Myeong-dong?', 'en', usd], ['ドルトムントの為替レートは今いくら？', 'ja'],
+    ['¿Cuál es el tipo de cambio ahora cerca del Real Alcázar?', 'es'], ['เย็นนี้เรทตอนนี้เท่าไหร่', 'th'], ['เรทตอนนี้ที่ยุโรปเท่าไหร่', 'th'],
+    ['Yen tam, ty gia bay gio la bao nhieu?', 'vi'], ['Ty gia do la bao nhieu bay gio?', 'vi'],
+  ]) assert.equal(consult(text, { language, ...o }).answer?.rule, 'rate_now', text);
+  assert.deepEqual(A.mentionedCurrencies('ドルレート', 'ja').length, 1);
+  assert.ok(A.mentionedCurrencies('ユーロレート', 'ja')[0].includes('EUR'));
+  // 単独で紛れる語は数えない（見落としの側へ倒す）
+  for (const text of ['フランのレート', '元のレート']) assert.deepEqual(A.mentionedCurrencies(text, 'ja'), [], text);
+});
+
+test('旅行が無い時も、保存の結果が分からない間は「未登録」「0 件」と言わない', () => {
+  const none = (listItems, text = '買い物で買ってない物は？') => {
+    const s = state({ listItems });
+    const hub = hubOf({ s, tripId: null });
+    return facts(text, { state: s, hub: { ...hub, plus: { ...hub.plus, notice: 'saveUnknown' } } });
+  };
+  const daily = (o) => [item('d', 'shopping', 'x', { tripId: null, ...o })];
+  for (const listItems of [[], daily({ checked: true })]) assert.deepEqual(none(listItems), [{ kind: 'unreadable', state: 'failed' }]);
+  assert.deepEqual(none(daily()), [{ kind: 'count', of: 'shopping_daily', value: 1 }]);
+  assert.deepEqual(none(daily(), '持ち物の残りは？'), [{ kind: 'unreadable', state: 'failed' }]);
 });
 
 test('答えは旅行の id を持つ。日常の買い物は null。時刻とチェックは開いている旅行を先に使う', () => {
@@ -553,6 +636,10 @@ test('2 日を聞かれたら、空の日も 0 件の日として並べる', () 
   const s = state({ events: [ev('e', '散歩', '2026-12-20T18:00')] });
   const days = facts('今日と明日の予定', { state: s });
   assert.deepEqual(days.map((f) => [f.digest.date, f.digest.events.length]), [['2026-12-20', 1], ['2026-12-21', 0]]);
+});
+
+test('th：แผนการ（予定）は、除く語 แผนก（部署）に当たらない', () => {
+  assert.equal(A.matchRule('แผนการวันนี้', 'th')?.rule, 'day_events');
 });
 
 test('旅程らしい文の形（言語ごと）。分数は日付に数えない', () => {

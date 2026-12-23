@@ -222,7 +222,7 @@ function countAsk(counts: unknown, e: AskCountEvent): AskCounts;                
 - **「送る」関数を置かない**。通信・同意・kv・store を import しない事を構文木の試験で固定する（今の `P/static-ast-rules.mjs` の型）
 - 第 3 層の試験：「null」「例外」「時間切れ」「表に無い値」の 4 通りが同じ結果になる
 - 計算の持ち主：日ごとの要約＝U1、分類別の合計＝U8。このファイルが持つのは名前の一致 `matchPlaces` だけ（渡した旅行の、場所の無い予定の題に、その旅行と旅行なしのスポットの名前〈2 字以上・`normalizeForSearch` の後〉が入っているか。2 つ以上なら全部返し、1 つを選ばない）。**ボタンからだけ**使う（文の規則には入れない）
-- 次の予定は、ハブの時刻つきの予定に加えて、今日から後で最初に終日の予定がある日の終日の予定も返す（`groupEventsByDay`）。両方無い時だけ `none_upcoming`。次のリマインダーが通知の予約の範囲（`notificationWindowDays`）に無い時は `no_reminder_soon`
+- 次の予定は、ハブの時刻つきの予定に加えて、今日から後で最初に終日の予定がある日の終日の予定も返す（`groupEventsByDay`）。終日は時刻つきの予定の日かそれより前の物だけで、並びは日付の順。両方無い時だけ `none_upcoming`。次のリマインダーが通知の予約の範囲（`notificationWindowDays`）に無い時は `no_reminder_soon`
 - 時刻・チェックの答えは、相談の欄では開いている旅行（リストは日常の分も）を先に使い、そこに無い時だけほかの旅行の物（`tripId` で分かる）。検索の欄は横断
 
 ### 3-4. 検索の直し（G1〜G3）
@@ -305,7 +305,7 @@ function countAsk(counts: unknown, e: AskCountEvent): AskCounts;                
 [ko] xDay: 모레/어제/그제/그저께/주말/다음 주/다음주/이번 주/이번주/지난/요일/다음 달/이번 달  xWhere: 어디/곳  xTime: 시간/며칠/데이터  xPlan: 기차/버스/지하철/열차/박물관  xRate: 호텔/수수료/우대  xSpent: 쓰면  xShop: 돈/얼마  xPack: 맡기/맡길/보관/부치/부칠/무게/짐작  xOther: 다음 여행/째 날/일간/작년/내년  xThing: 비행기/항공/호텔  xCat: 식사/식비/기념품/선물/의류/옷/교통/오락
 [zh-Hans] xDay: 后天/昨天/前天/周/星期/礼拜/上次/上个/下个月/这个月  xWhere: 哪里/哪儿/在哪  xTime: 时间/小时/分钟/几天/多少天/流量  xPlan: 火车/公交/地铁/巴士/博物馆/怎么/如何  xRate: 酒店/房/手续费  xSpent: 应该  xShop: 钱/多少/购物袋  xPack: 寄存/托运/重量/公斤/额度/位置  xOther: 下一个旅行/下次旅行/第一天/第二天/第三天/去年/明年  xThing: 航班/飞机/酒店  xCat: 餐饮/餐费/伙食/吃饭/纪念品/特产/服装/衣服/交通/娱乐
 [zh-Hant] xDay: 後天/昨天/前天/週/周/星期/禮拜/上次/上個/下個月/這個月  xWhere: 哪裡/哪裏/哪兒/在哪  xTime: 時間/小時/分鐘/幾天/多少天/流量  xPlan: 火車/公車/捷運/地鐵/巴士/博物館/怎麼/如何  xRate: 飯店/酒店/房/手續費  xSpent: 應該  xShop: 錢/多少/購物袋  xPack: 寄存/託運/托運/重量/公斤/額度/位置  xOther: 下一個旅行/下次旅行/第一天/第二天/第三天/去年/明年  xThing: 航班/飛機/飯店/酒店  xCat: 餐飲/餐費/伙食/吃飯/伴手禮/紀念品/服飾/衣服/交通/娛樂
-[th] xDay: มะรืน/เมื่อวาน/สัปดาห์/อาทิตย์/เดือน/ครั้งก่อน/วันจันทร์/วันอังคาร/วันพุธ/วันพฤหัส/วันศุกร์/วันเสาร์  xWhere: ที่ไหน/ตรงไหน  xTime: เวลา/ชั่วโมง/นาที/กี่วัน/เน็ต  xPlan: แผนที่/แผนก/รถไฟ/รถเมล์/รถบัส/เรือ/พิพิธภัณฑ์  xRate: เรทติ้ง/ห้อง/โรงแรม/ค่าธรรมเนียม  xBudget: สงบ  xSpent: ควร  xShop: เงิน/เท่าไหร่/เท่าไร  xPack: โหลด/น้ำหนัก/ฝาก  xOther: ทริปถัดไป/ทริปหน้า/วันที่/ปีที่แล้ว/ปีหน้า  xThing: เที่ยวบิน/โรงแรม  xCat: อาหาร/ของฝาก/เสื้อผ้า/การเดินทาง/ค่าเดินทาง/ความบันเทิง
+[th] xDay: มะรืน/เมื่อวาน/สัปดาห์/อาทิตย์/เดือน/ครั้งก่อน/วันจันทร์/วันอังคาร/วันพุธ/วันพฤหัส/วันศุกร์/วันเสาร์  xWhere: ที่ไหน/ตรงไหน  xTime: เวลา/ชั่วโมง/นาที/กี่วัน/เน็ต  xPlan: แผนที่/รถไฟ/รถเมล์/รถบัส/เรือ/พิพิธภัณฑ์  xRate: เรทติ้ง/ห้อง/โรงแรม/ค่าธรรมเนียม  xBudget: สงบ  xSpent: ควร  xShop: เงิน/เท่าไหร่/เท่าไร  xPack: โหลด/น้ำหนัก/ฝาก  xOther: ทริปถัดไป/ทริปหน้า/วันที่/ปีที่แล้ว/ปีหน้า  xThing: เที่ยวบิน/โรงแรม  xCat: อาหาร/ของฝาก/เสื้อผ้า/การเดินทาง/ค่าเดินทาง/ความบันเทิง
 [es] xDay: pasado manana/la manana/esta manana/cada manana/ayer/anteayer/semana/mes/lunes/martes/miercoles/jueves/viernes/sabado/domingo/ultimo viaje/viaje anterior  xWhere: donde  xTime: tiempo/horas/minutos/dias/datos  xPlan: tren/autobus/metro/ferry/museo/teatro/cultural  xRate: hotel/habitacion/comision  xSpent: deberia  xShop: dinero/cuanto  xPack: falta mi/falta una/falta la/peso/facturar  xOther: proximo viaje/primer dia/segundo dia/tercer dia/ano pasado  xThing: vuelo/hotel/restaurante  xCat: comida/comidas/recuerdos/regalos/ropa/transporte/ocio
 [fr] xDay: apres-demain/apres demain/hier/avant-hier/semaine/week-end/weekend/mois/dernier/precedent/lundi/mardi/mercredi/jeudi/vendredi/samedi/dimanche  xWhere: ou est/ou sont/ou puis-je/ou acheter/ou se trouve  xTime: temps/heures/minutes/jours/donnees  xPlan: train/bus/metro/ferry/musee/theatre/cinema/tele/tv  xRate: hotel/chambre/tva/commission  xSpent: devrais  xShop: argent/combien  xPack: poids/enregistrer/consigne/combien  xRemind: vaccin  xOther: prochain voyage/premier jour/deuxieme jour/troisieme jour/annee derniere  xThing: vol/hotel/restaurant  xCat: repas/nourriture/souvenir/souvenirs/cadeau/cadeaux/vetements/transport/transports/loisirs
 [de] xDay: ubermorgen/am morgen/heute morgen/jeden morgen/gestern/vorgestern/morgen fruh/woche/wochenende/monat/letzte/letzten/montag/dienstag/mittwoch/donnerstag/freitag/samstag/sonntag  xWhere: wo  xTime: zeit/stunden/minuten/tage/daten  xPlan: zug/bus/fahre/u-bahn/museum/theater/kino/konzert  xRate: hotel/zimmer/gebuhr  xSpent: sollte  xShop: geld/wie viel/wieviel  xPack: gepack fehlt/koffer fehlt/gewicht/aufgeben/wie viel  xOther: nachste reise/nachsten reise/ersten tag/zweiten tag/dritten tag/letztes jahr  xThing: flug/hotel/restaurant  xCat: essen/souvenir/souvenirs/geschenke/kleidung/transport/unterhaltung
@@ -322,14 +322,14 @@ function countAsk(counts: unknown, e: AskCountEvent): AskCounts;                
 - 書き方：**正規表現リテラルの `.source`**（日本語の直書きの検査に数えられない。画面に出る文は置かない）
 - 試作（scratchpad の台本。`normalizeForSearch` は実物）：13 言語 × 10 規則の問い 130 件と、当たるのが正しい文 29 件が期待の規則に当たり、紛らわしい文 181 件がどれも当たらない（実装前の試作の数。台本の文は残っていない）。文は AI の作文で、**母語話者の確認は無い**（GX-17 と同じ扱い）
 - 独立検品の後の測り（`matchRule`・検品者の文）：当たるべき文 260／260、条件が違う問い 78 は規則の語で 65 件、残り 13 件（ドルのレート）は通貨の見分けで答えない、普通の質問 208 はどれも当たらない。依頼・相談の文（「今日の予定を立てて」など）は 143 件中 116 件・別の 65 件中 58 件が規則に当たる（端末の答え＋`escalate` になる。依頼の語は足さない＝新しい言い方に効かないと測れている）
-- 通貨の見分け（`mentionedCurrencies`）：通貨コード・画面の言語と英語の通貨名・国を言わない呼び方（ドル・$・원화 など）。通貨の名前は今の辞書 `currency.name.<CODE>`
+- 通貨の見分け（`mentionedCurrencies`）：**紛れない言い方だけを見る**（見落としは害が小さい＝画面は通貨の組を必ず出す。答えが消える方を先に無くす）。通貨コード・記号と、**画面の言語と英語の分**の通貨名（今の辞書 `currency.name.<CODE>`）と呼び方の表。ベトナム語は文に印があれば印ごと比べる。単独で紛れる語（フラン・元・ランド・ドン・リラ・won・livre・franc・franco・rand・엔・랜드・프랑・yên・bảng・dong・del real・do real・du réal）は数えず、複合の形（スイスフラン・人民元・korean won・livre sterling・엔화・스위스 프랑・yên nhật・bảng anh）だけ数える。中国語は 2 字以上の名前（日元・美元・港币・台幣 など）だけ。カタカナの呼び方は後ろがカタカナなら数えない（ドルトムント。「ドルレート」は数える）。ベトナム語の画面の印なしの文では yen・do la を数えない
 - 試験の合格の条件：上の全部の文・検索の正本の 4 例 × 13 言語・普通の質問文を各言語 3 つ以上（U2）
 
 ### 3-6. 間違えた時の損
 
 どれも費用は 0。要らないのに AI を提案した＝ボタンが 1 つ余計に出るだけ。要るのに端末の答えで止まった＝`escalate` を 1 回押す。端末の答えが間違い（別の予定の時刻など）＝利用者が誤解し得るので、答えに**元の行と日付を必ず付け**、押すと開ける。1 件に決まらない時は一覧で見せ、1 つを選ばない。
 
-**画面（S2）への申し送り**：答えに見出し（「登録済みの今日の予定」「この旅行の全体」と旅行名〈`tripId`〉など）を付け、AI の提案を答えと同じ目立ち方で並べる（依頼・相談の文にも端末の答えが出るので、提案が埋もれないように）。`UndecidedRoute.history` が null でない時は「記録のメモはまだ読めていない」を添える。
+**画面（S2）への申し送り**：答えに見出し（「登録済みの今日の予定」「この旅行の全体」と旅行名〈`tripId`〉など）を付け、AI の提案を答えと同じ目立ち方で並べる（依頼・相談の文にも端末の答えが出るので、提案が埋もれないように）。`UndecidedRoute.history` が null でない時は「記録のメモはまだ読めていない」を添える。リマインダーと予定の答えは、必ず題を出す。
 
 ### 3-7. プラン・圏外・停止中
 
@@ -403,7 +403,7 @@ type TripHubBase = { kind: 'no_trip' } | { kind: 'loading' } | { kind: 'missing'
 };
 type TripHubPlus =
   | { kind: 'hidden' } | { kind: 'loading' } | { kind: 'upsell' } | { kind: 'blocked'; reason: ProPlusBlockedReason | 'deleteIncomplete' }
-  | { kind: 'missing' } | { kind: 'failed' } | { kind: 'no_trip'; dailyShoppingUnchecked: number; dailyShoppingTotal: number }
+  | { kind: 'missing' } | { kind: 'failed' } | { kind: 'no_trip'; dailyShoppingUnchecked: number; dailyShoppingTotal: number; notice: 'saveUnknown' | null }
   | { kind: 'ready'; editable: boolean; notice: 'saveUnknown' | null; today: { date: string; tz: string } | null; sections: HubSections };  // today の null＝終了した旅行
 type HubSections = {
   todayEvents: readonly string[]; todayAllDay: readonly string[]; continuing: readonly string[];  // 予定の id。todayAllDay は todayEvents の中の終日
