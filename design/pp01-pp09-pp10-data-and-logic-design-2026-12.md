@@ -370,40 +370,42 @@ function countAsk(counts: AskCounts, e: AskCountEvent): AskCounts;              
 
 ```ts
 type HubPart<T> = { state: 'loading' } | { state: 'failed' } | { state: 'none' } | { state: 'ready'; value: T };
-type TripHubBase = { kind: 'no_trip' } | { kind: 'loading' } | { kind: 'missing' } | {
+type TripHubBase = { kind: 'no_trip' } | { kind: 'loading' } | { kind: 'missing' } | { kind: 'failed' } | {
   kind: 'trip';
   trip: { id: number; name: string; startDate: string | null; endDate: string | null; ended: boolean; inUse: boolean; recordable: boolean };
   phase: 'before' | 'during' | 'after' | 'unknown';
   budget: HubPart<{ budget: number; purchased: number; candidate: number; remaining: number; currency: string }>;
   records: HubPart<{ purchasedCount: number; candidateCount: number; purchasedTotal: number; candidateTotal: number; currency: string }>;
-  rate: HubPart<{ usable: boolean; storedRate: number; local: string; home: string; mode: 'manual' | 'auto';
-    date: string | null; fetchedAt: string | null; provider: FxProvider | null; staleness: FxStaleness | null }>;
+  rate: { state: 'none'; reason: 'domestic' | 'unset' | 'notFetched' } | { state: 'ready'; value: { usable: boolean; storedRate: number; local: string; home: string; mode: 'manual' | 'auto';
+    date: string | null; fetchedAt: string | null; provider: FxProvider | null; staleness: FxStaleness | null } };
   region: readonly string[] | null;
 };
 type TripHubPlus =
   | { kind: 'hidden' } | { kind: 'loading' } | { kind: 'upsell' } | { kind: 'blocked'; reason: ProPlusBlockedReason | 'deleteIncomplete' }
-  | { kind: 'missing' } | { kind: 'no_trip'; dailyShoppingUnchecked: number }
+  | { kind: 'missing' } | { kind: 'failed' } | { kind: 'no_trip'; dailyShoppingUnchecked: number }
   | { kind: 'ready'; editable: boolean; notice: 'saveUnknown' | null; today: { date: string; tz: string } | null; sections: HubSections };  // today の null＝終了した旅行
 type HubSections = {
   todayEvents: readonly string[]; todayAllDay: readonly string[]; continuing: readonly string[];  // 予定の id。todayAllDay は todayEvents の中の終日
   nextEvent: { id: string; startsAt: string } | null;                        // 終了した旅行では、上の 3 つは空・これは null
-  overlaps: readonly [string, string][]; events: number;
+  overlaps: readonly HubOverlap[]; events: number;                            // HubOverlap = { ids: [string, string]; spanning: 'none' | 'one' | 'both' }
   nextReminder: { state: 'loading' | 'failed' | 'none' | 'ringsOff' | 'ended' } | { state: 'ready'; value: { id: string; fireAt: string } }; reminders: number;
   packing: HubCount & { byPhase: Record<PackingPhase | 'none', HubCount> };  // HubCount = { checked, total }
   shopping: { trip: HubUnchecked; daily: HubUnchecked };                     // HubUnchecked = { unchecked, total }
   notes: number; places: number; attachments: Record<AttachmentKind, number>;
 };
 type DayDigest = {
-  date: string; tz: string; events: readonly string[]; continuing: readonly string[]; overlaps: readonly [string, string][];
+  date: string; tz: string; events: readonly string[]; continuing: readonly string[]; overlaps: readonly HubOverlap[];
+  spanning: readonly string[];                                              // 空き時間の計算から外した、日をまたぐ長い予定
   gaps: readonly { afterId: string; beforeId: string; minutes: number; endAssumed: boolean }[];
-  reminders: readonly { id: string; fireAt: string }[] | null;               // null＝終了した旅行の一覧が未読
+  reminders: { state: 'loading' | 'failed' | 'none' | 'ringsOff' | 'ended' } | { state: 'ready'; value: readonly { id: string; fireAt: string }[] };
 };
-function buildDayDigest(i: { state: ProPlusStateV2; tripId: number; date: string; tz: string; endedTripIds: ReadonlySet<number> | null }): DayDigest;
+// 入力は buildTripHubPlus と同じ + 日付（同じ門を通す）。ready 以外の状態は TripHubPlus と同じ
+function buildDayDigest(i: HubPlusInput & { date: string }): Exclude<TripHubPlus, { kind: 'ready' }> | { kind: 'invalid_date' } | { kind: 'ready'; ended: boolean; digest: DayDigest };
 ```
 
 - **空き時間は「それまでの一番遅い終わり」（前の日から続く時刻つきの予定を含む）から次の始まりまで**。隣どうしで測ると、9〜17 時・10〜11 時・18 時で 11→18 時を空きと返す。`afterId` は一番遅い終わりを持つ予定。終わりが無い予定が決めた時は `endAssumed: true`（60 分の仮・`P/trip-events-core.ts:189`）
 - 「今日」は呼ぶ側が 1 回だけ決め、Base（時期）と Plus（今日の予定）の両方へ渡す。明日はその日付 + 1 日
-- 終了した旅行の一覧が読めない間は `null` を渡す（空の集合で代えない・`P/reminders-screen-core.ts:374`）
+- 終了した旅行の一覧が読めない間は `loading`・`failed` を渡す（空の集合で代えない・`P/reminders-screen-core.ts:374`）
 
 **行き先の表**（正本 PP-01 の全要素に 1 つ以上の行き先がある事を試験で固定する）：
 
@@ -442,7 +444,9 @@ Human に聞くのは「**入力してもらうか・1 つか複数か**」（�
 
 ### 4-6. 実データの読み取り（U8・新 `src/hooks/use-trip-hub.ts`・`.native.ts`）
 
-`getTripById`・`getBudgetTotalsForTrip` を開いた時に読む。分類別の合計は聞かれた時だけ（新 `src/db/queries/trip-category-totals.ts`・SELECT だけ・件数の上限なし）。結果に旅行 id を付け、**切り替えた後に届いた前の旅行の結果を捨てる**（`P/opened-trip-core.ts:146` と同じ型）。Web は `localStorage` の行から（`src/utils/trip-stats.ts:97` と同じ道）。読み直しは画面のフォーカスで足りる。
+`getTripById`・`getBudgetTotalsForTrip` を開いた時に読む。分類別の合計は聞かれた時だけ（新 `src/db/queries/trip-category-totals.ts`・SELECT だけ・件数の上限なし）。結果に旅行 id を付け、**切り替えた後に届いた前の旅行の結果を捨てる**（`P/opened-trip-core.ts:146` と同じ型）。Web は `localStorage` の行から（`src/utils/trip-stats.ts:97` と同じ道。ただし壊れた保存は空にせず `failed`）。読み直しは画面のフォーカスで足りる。
+
+U8 の実物：`useTripHub(tripId, { categories? })`（共通は `use-trip-hub-shared.ts`）→ `{ base, plus, categories, access, dayDigest(date) }`。`tripId` は呼ぶ側が決める（`null`＝旅行なし・`undefined`＝まだ決まらない→`loading`）。`categories`＝`idle`（聞かれていない）・`locked`（無料。分析の画面と同じ Pro の境目）・`none`（旅行なし・消えた）・`loading`・`failed`・`ready`（`CategoryTotal` = `{ id, total, count, share }`・購入済みだけ）。Pro+ のデータは store を読むだけ（`load` を呼ばない。読めなかった時の読み直しは画面の `useProPlusData`）。
 
 ## 5. PP-09：相談
 
@@ -679,7 +683,7 @@ type AssistContextInput = { use: AssistUse; lang: AppLanguage; question: string;
 | 実装中 | **U3a 検索（メモリと結果の行）** | `P/proplus-search-core.ts`・`P/search-screen-core.ts`・`src/app/proplus/search.tsx`・試験・`scripts/proplus-mutation-check.mjs` の錨 | U2 | 今の一致が減らない・段の順・50 件で切る前・予定の並び・去年の便の日付・`nowMs` の境目 | 要（PP-08 の再検品） |
 | 実装中 | **U3b 検索（記録のメモの SQL）** | `src/db/queries/history-search.ts`・`src/hooks/use-history-memo-search.ts`（`.web.ts`）・試験・錨 | U2（画面の合わせは U3a の後） | 語のままの古い行が残る・SELECT だけ・Web と同じ結果 | 要（DB の番人の観点） |
 | 4 | **U4 振り分け**（§3-3・§3-5・§3-8） | 新 `P/ask-route-core.ts`・試験 | U0・U1・U2・U3a（`SearchHits` の型） | 検索の入口で AI が返らない（型と実行）・§3-5 の全部の文・数字を含む文・値が無い時も `escalate`・第 3 層 4 通り・通信の import 0 | 要 |
-| 5 | **U8 ハブの読み取り**（§4-6） | 新 `src/hooks/use-trip-hub.ts`・`.native.ts`・新 `src/db/queries/trip-category-totals.ts`・試験 | U1（`CategoryTotal` の型は U8 のファイルが持ち、U4 は型だけ取る） | 書き込み 0・分類別の合計が分析の画面と同じ・遅れて届いた前の旅行を捨てる | 要 |
+| 5 | **U8 ハブの読み取り**（§4-6） | 新 `src/hooks/use-trip-hub.ts`・`.native.ts`・`use-trip-hub-shared.ts`・新 `src/db/queries/trip-category-totals.ts`・試験 | U1（`CategoryTotal` の型は U8 のファイルが持ち、U4 は型だけ取る） | 書き込み 0・分類別の合計が分析の画面と同じ・遅れて届いた前の旅行を捨てる | 要 |
 
 - **並べてよい組**：U0 の後の U5・U6・U7・U9。U3a と U3b は U2 の後（変異の道具だけ同じファイルなので、取り込みは順に）。U8 は U1 の後なら U4 より先でもよい
 - U5〜U7・U9 は H-PP02・H-X09 の答えを待たない。答えが変わった時に直す所：相談の範囲＝用途の表、記録の分類＝`records` の区画と `record_category`、旅程の作成＝設定 `assistant_new_trip`、利用枠＝設定だけ
