@@ -1260,6 +1260,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.event.endTz.same': '与开始相同',
   'proplus.event.error.endDateFormat': '请按 YYYY-MM-DD 输入结束日期',
   'proplus.event.error.endTimeRequired': '填写结束日期或结束时区时，请同时填写结束时间。不确定时间时请设为全天日程（开始时间也留空，或选择“全天”）',
+  'proplus.event.error.endTimeRequiredSwitch': '填写结束日期或结束时区时，请同时填写结束时间。不确定时间时请设为全天日程（选择“全天”）',
   'proplus.event.error.startTimeRequired': '只填写了结束时间。请填写开始时间，或清除结束时间',
   'proplus.event.error.endBeforeStartHint': '结束时间早于开始时间。若在之后的日期结束，请填写结束日期；若到达地时间不同，请填写结束时区',
   'proplus.event.error.endTzInvalid': '结束时区无效',

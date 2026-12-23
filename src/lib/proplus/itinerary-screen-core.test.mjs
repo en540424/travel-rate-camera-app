@@ -252,6 +252,19 @@ test('直す：終日にしても欄の時刻と終了日は残り、戻すと�
   assert.deepEqual([draft(t2).event.allDay, draft(t2).event.time], [false, '']);
 });
 
+test('直す：終日の行で OFF → 時刻を打つ → ON で反映すると、終日のまま時刻は入らない', () => {
+  const ctx = ctxOf();
+  let s = reviewed();
+  const key = rows(s)[0].key;
+  const open = (x) => S.toggleItineraryRow(x, key, ctx);
+  s = S.commitItineraryEdit(S.typeItineraryEdit(open(s), { allDay: true }), ctx);
+  s = S.typeItineraryEdit(open(s), { allDay: false });
+  s = S.typeItineraryEdit(s, { time: '09:00' });
+  s = S.commitItineraryEdit(S.typeItineraryEdit(s, { allDay: true }), ctx);
+  const { event } = s.review.drafts.find((d) => d.key === key);
+  assert.deepEqual([event.allDay, event.time], [true, '']);
+});
+
 test('直す：時刻を入れると終日でなくなる。取り消しは下書きを変えない', () => {
   const ctx = ctxOf();
   let s = reviewed();

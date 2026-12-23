@@ -1263,6 +1263,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.event.endTz.same': 'Come l’inizio',
   'proplus.event.error.endDateFormat': 'Inserisci la data di fine come YYYY-MM-DD',
   'proplus.event.error.endTimeRequired': 'Se indichi la data di fine o il fuso di fine, inserisci anche l’ora di fine. Se non c’è un orario, rendi l’evento di tutto il giorno (lascia vuoto anche l’inizio oppure scegli “Tutto il giorno”)',
+  'proplus.event.error.endTimeRequiredSwitch': 'Se indichi la data di fine o il fuso di fine, inserisci anche l’ora di fine. Se non c’è un orario, rendi l’evento di tutto il giorno (scegli “Tutto il giorno”)',
   'proplus.event.error.startTimeRequired': 'È indicata solo l’ora di fine. Inserisci l’ora di inizio o cancella l’ora di fine',
   'proplus.event.error.endBeforeStartHint': 'La fine precede l’inizio. Se termina in un giorno successivo, inserisci la data di fine. Se a destinazione l’ora è diversa, inserisci il fuso di fine',
   'proplus.event.error.endTzInvalid': 'Il fuso orario di fine non è valido',

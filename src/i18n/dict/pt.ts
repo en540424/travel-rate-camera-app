@@ -1260,6 +1260,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.event.endTz.same': 'Igual ao início',
   'proplus.event.error.endDateFormat': 'Digite a data de término como AAAA-MM-DD',
   'proplus.event.error.endTimeRequired': 'Para informar a data de término ou o fuso de término, informe também o horário de término. Se não houver horário definido, deixe o evento para o dia inteiro (deixe também o início vazio ou escolha “Dia inteiro”)',
+  'proplus.event.error.endTimeRequiredSwitch': 'Para informar a data de término ou o fuso de término, informe também o horário de término. Se não houver horário definido, deixe o evento para o dia inteiro (escolha “Dia inteiro”)',
   'proplus.event.error.startTimeRequired': 'Só o horário de término foi preenchido. Informe o horário de início ou apague o de término',
   'proplus.event.error.endBeforeStartHint': 'O término é antes do início. Se termina em outro dia, informe a data de término. Se o horário no destino é diferente, informe o fuso do término',
   'proplus.event.error.endTzInvalid': 'O fuso horário do término não é válido',

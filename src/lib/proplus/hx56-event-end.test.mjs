@@ -148,10 +148,10 @@ test('同じ時刻帯は翌日に送らない・補わない：理由の文（�
   assert.equal(check({ startsLocal: '2026-12-20T23:00', endsLocal: '2026-12-21T01:00' }).ok, true);
   assert.deepEqual(check({ startsLocal: '2026-12-20T23:00', endsLocal: '2026-12-20T01:00', endsTz: 'Asia/Tokyo' }).errors, ['終了は開始より後にしてください']);
   assert.deepEqual(check({ allDay: true, startsLocal: '2026-12-22', endsLocal: '2026-12-20' }).errors, ['終了は開始より後にしてください']);
-  assert.deepEqual(check({ endsLocal: '2026-12-21T' }).errors, [tJa('proplus.event.error.endTimeRequired')]);
-  assert.deepEqual(check({ endsLocal: '2026-12-21T', endsTz: 'Asia/Bangkok' }).errors, [tJa('proplus.event.error.endTimeRequired')]);
+  assert.deepEqual(check({ endsLocal: '2026-12-21T' }).errors, [tJa('proplus.event.error.endTimeRequiredSwitch')]);
+  assert.deepEqual(check({ endsLocal: '2026-12-21T', endsTz: 'Asia/Bangkok' }).errors, [tJa('proplus.event.error.endTimeRequiredSwitch')]);
   assert.deepEqual(check({ endsLocal: '2026-13-01T12:00' }).errors, [tJa('proplus.event.error.endDateFormat')]);
-  assert.deepEqual(check({ endsLocal: '2026-13-01T' }).errors, [tJa('proplus.event.error.endTimeRequired'), tJa('proplus.event.error.endDateFormat')]);
+  assert.deepEqual(check({ endsLocal: '2026-13-01T' }).errors, [tJa('proplus.event.error.endTimeRequiredSwitch'), tJa('proplus.event.error.endDateFormat')]);
   // 開始日の誤りを、入れていない終了日の誤りとして出さない
   assert.deepEqual(check({ startsLocal: '2026/12/20T10:00', endsLocal: '2026/12/20T11:00' }).errors, [tJa('proplus.event.error.startFormat'), tJa('proplus.event.error.endFormat')]);
   assert.deepEqual(check({ allDay: true, startsLocal: '2026-12-20', endsLocal: '2026/12/22' }).errors, [tJa('proplus.event.error.endDateFormat')]);
@@ -361,7 +361,7 @@ test('下書き → 保存の入力：終了日・終了のタイムゾーンが
   assert.equal(S.eventFormInput(draft({ endDate: '', endsTz: '', endTime: ' ' }), 1).endsLocal, null);
   for (const o of [{ endTime: '', endDate: '' }, { endTime: '', endsTz: '' }, { endTime: '  ' }]) {
     const got = T.validateEventInput(S.eventFormInput(draft(o), 1), tJa);
-    assert.deepEqual(got.errors, [tJa('proplus.event.error.endTimeRequired')], JSON.stringify(o));
+    assert.deepEqual(got.errors, [tJa('proplus.event.error.endTimeRequiredSwitch')], JSON.stringify(o));
   }
 });
 
@@ -416,6 +416,10 @@ test('初期値は始まりの tz のまま：往路 → 復路 → 現地の予
 const LINK = { app: 'google', url: 'https://www.google.com/maps/place/Cafe' };
 const linkForm = (o = {}) => ({ ...I.openLinkForm({ link: LINK, entry: 'schedule', eventBase: openOf(null), tripId: 1, places: [] }), name: 'Cafe', date: '2026-12-20', tz: 'Asia/Tokyo', ...o });
 const submit = (form) => Screen.importSubmit({ form, tripId: 1, places: [], events: [], tripRange: undefined, t: tJa });
+
+test('貼り付けの画面（終日のスイッチが無い）の案内は、開始の時刻を空にすれば終日になる方の文', () => {
+  assert.deepEqual(submit(linkForm({ time: '10:00', endTime: '', endDate: '2026-12-21' })).errors, [tJa('proplus.event.error.endTimeRequired')]);
+});
 
 test('貼り付けて追加：終了日と到着側の時刻帯を入れて保存できる', () => {
   const form = linkForm({ time: '23:55', endTime: '05:00', endDate: '2026-12-21', endsTz: 'Asia/Bangkok' });

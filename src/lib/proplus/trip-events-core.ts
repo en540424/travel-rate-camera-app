@@ -180,7 +180,7 @@ export function validateEventInput(
       const cut = allDay ? -1 : endsLocal.lastIndexOf('T');
       const endDate = cut < 0 ? endsLocal : endsLocal.slice(0, cut);
       const startDate = input.startsLocal.split('T')[0];
-      if (timeMissing) errors.push(t('proplus.event.error.endTimeRequired'));
+      if (timeMissing) errors.push(t('proplus.event.error.endTimeRequiredSwitch'));
       // 開始と同じ日付の誤りは、開始の側の文だけ（入れていない終了日の誤りを出さない）
       // 日付の部分を持たない形（時刻ありで `T` が無い）は、形の文のまま
       if ((allDay || cut >= 0) && parseLocal(endDate, true) === null && endDate !== startDate) errors.push(t('proplus.event.error.endDateFormat'));

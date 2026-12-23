@@ -170,7 +170,7 @@ test('旅程：開始の時刻だけを消しても終了の時刻は残り、�
   assert.deepEqual(ctx.problemsOf(noStart).errors, [t('proplus.event.error.startTimeRequired')]);
   const none = only(edit(full, { time: '', endTime: '', endDate: '2027-01-07' }));
   assert.deepEqual([none.event.allDay, none.event.endDate], [false, '2027-01-07']);
-  assert.deepEqual(ctx.problemsOf(none).errors, [t('proplus.event.error.startFormat'), t('proplus.event.error.endTimeRequired')]);
+  assert.deepEqual(ctx.problemsOf(none).errors, [t('proplus.event.error.startFormat'), t('proplus.event.error.endTimeRequiredSwitch')]);
 });
 
 test('旅程の画面：直す欄の 2 欄は反映で下書きに入り、行にも出る。終日の行で終了の時刻を打つと終日でなくなる', () => {

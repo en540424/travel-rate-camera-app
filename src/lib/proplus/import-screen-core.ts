@@ -365,7 +365,9 @@ export function importSubmit(args: {
   const problems = importDraftProblems({ draft, otherDrafts: drafts, tripId, events, tripRange, t });
   // 題が名前に付いて行く間に名前が空なら、直すのは名前だけなので、題の誤りは重ねない
   const followsEmptyName = draft.place.mode === 'new' && form.title === null && form.name.trim() === '';
-  const errors = followsEmptyName ? problems.errors.filter((e) => e !== t('proplus.event.error.titleRequired')) : problems.errors;
+  // 貼り付けの画面には終日のスイッチが無く、時刻を空にすれば終日になるので、案内の文を替える
+  const errors = (followsEmptyName ? problems.errors.filter((e) => e !== t('proplus.event.error.titleRequired')) : problems.errors)
+    .map((e) => (e === t('proplus.event.error.endTimeRequiredSwitch') ? t('proplus.event.error.endTimeRequired') : e));
   const event = draft.event;
   const dup = event === null ? null : eventDuplicate({ draft: event, tripId, events, eventId: null });
   const hasWork = importHasWork(drafts);

@@ -200,7 +200,7 @@ H-X18 との関係：過去の記録は「UTC＋保存した時の時差」、�
 |---|---|
 | 追加・編集（`event-edit.tsx`） | 上の欄。`openEventDraft`・`eventFormInput` を直す（§9 の不具合の直しを含む） |
 | 貼り付けて追加（`import.tsx`・`LinkForm`：`P/import-core.ts:64-78` `[N]`） | 同じ欄。**開始と終了の時刻が両方空の時だけ終日**にし、終了日は落とさない（下の決め）。`linkFormDirty`（`:130-136`）にも足す |
-| 旅程の取り込みの確認（画面は未実装。下書きは `P/itinerary-draft-core.ts` `[A]`） | `ItineraryPatch:894` に 2 つの欄を足す。終わりのどれかを直したら印 `endCheck` を消す（`:907`）。旅程の直す欄では、終日はスイッチで決める（時刻を打つと OFF。打って空にしても ON にしない。開始が空のままなら `error.startTimeRequired`） |
+| 旅程の取り込みの確認（画面は未実装。下書きは `P/itinerary-draft-core.ts` `[A]`） | `ItineraryPatch:894` に 2 つの欄を足す。終わりのどれかを直したら印 `endCheck` を消す（`:907`）。旅程の直す欄では、終日はスイッチで決める（時刻を打つと OFF。打って空にしても ON にしない。開始と終了の時刻が両方空なら `error.startFormat`、終了の時刻だけが在る時は `error.startTimeRequired`） |
 
 - **貼り付けで、終了の時刻があるのに開始の時刻を消した時**：今は `linkFormDraft`（`:119-124`）が終了の時刻を黙って捨て、欄も隠す（`import.tsx:235`）。終了の時刻に値がある間は欄を残し、下書きは時刻ありのまま渡して、保存の前に理由を出す（`error.startTimeRequired`）。値は利用者が消すまで残る
 - **旅程の「翌日」**（`judgeTime:382-406` `[A]`）：終了日を自動で入れない。今の「終わりを空にして印を付ける」を保ち、確認の画面で利用者が 2 つの欄を入れる

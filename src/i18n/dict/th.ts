@@ -1260,6 +1260,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.event.endTz.same': 'เหมือนเวลาเริ่ม',
   'proplus.event.error.endDateFormat': 'กรอกวันที่สิ้นสุดในรูปแบบ YYYY-MM-DD',
   'proplus.event.error.endTimeRequired': 'หากกรอกวันที่สิ้นสุดหรือเขตเวลาสิ้นสุด กรุณากรอกเวลาสิ้นสุดด้วย หากไม่กำหนดเวลา ให้ตั้งเป็นกำหนดการทั้งวัน (เว้นเวลาเริ่มให้ว่างด้วย หรือเลือก “ทั้งวัน”)',
+  'proplus.event.error.endTimeRequiredSwitch': 'หากกรอกวันที่สิ้นสุดหรือเขตเวลาสิ้นสุด กรุณากรอกเวลาสิ้นสุดด้วย หากไม่กำหนดเวลา ให้ตั้งเป็นกำหนดการทั้งวัน (เลือก “ทั้งวัน”)',
   'proplus.event.error.startTimeRequired': 'กรอกไว้เฉพาะเวลาสิ้นสุด กรุณากรอกเวลาเริ่ม หรือลบเวลาสิ้นสุด',
   'proplus.event.error.endBeforeStartHint': 'เวลาสิ้นสุดอยู่ก่อนเวลาเริ่ม หากสิ้นสุดในวันถัดไปให้กรอกวันที่สิ้นสุด หากปลายทางใช้เวลาต่างกันให้กรอกเขตเวลาสิ้นสุด',
   'proplus.event.error.endTzInvalid': 'เขตเวลาสิ้นสุดไม่ถูกต้อง',
