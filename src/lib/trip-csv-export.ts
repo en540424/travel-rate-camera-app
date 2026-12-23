@@ -1,12 +1,12 @@
 /**
  * 旅行 1 件の記録の CSV を組み立てて共有する（PX-07 の単位 HD-08・`design/px07-08-hard-delete-design-2026-12.md` §6-1・§12）。
- * データ管理の画面と、旅行の削除の前の書き出しが同じ道を通る。ここは画面を出さない（Alert は呼び手）。Pro の判定も呼び手がする。
+ * データ管理の画面と、旅行の削除の前の書き出し、全データの削除の前の旅行ごとの一覧（H-X55）が同じ道を通る。ここは画面を出さない（Alert は呼び手）。Pro の判定も呼び手がする。
  * CSV の文字列の決めは `csv-export-core.ts`、ファイルと共有は `csv-export-service.ts`。
  */
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { categoryLabelKey } from '@/config/categories';
-import { getHistoryForTrip, type HistoryRow } from '@/db/queries/history';
+import { getHistoryForTrip, getHistoryWithoutTrip, type HistoryRow } from '@/db/queries/history';
 import type { TypedTranslator } from '@/i18n';
 import { REGION_FORMAT, REGIONAL_FORMATS } from '@/i18n/region-format';
 import {
@@ -90,15 +90,24 @@ export async function exportTripCsv(
   trip: { id: number; name: string },
   t: TypedTranslator,
 ): Promise<CsvShareResult> {
+  return readAndShare(() => getHistoryForTrip(db, trip.id, ALL_ROWS), trip.name, t);
+}
+
+/** 旅行に入っていない記録（H-X55）の全件を CSV にして共有する。`name` はファイル名と「旅行名」の列に出る。読み取りだけ */
+export async function exportWithoutTripCsv(db: SQLiteDatabase, name: string, t: TypedTranslator): Promise<CsvShareResult> {
+  return readAndShare(() => getHistoryWithoutTrip(db), name, t);
+}
+
+async function readAndShare(read: () => Promise<HistoryRow[]>, name: string, t: TypedTranslator): Promise<CsvShareResult> {
   const choice = createCsvFormatChoice(REGIONAL_FORMATS, REGION_FORMAT.separators.decimal);
   void choice.load();
   const format = await choice.formatForExport();
   let history: HistoryRow[];
   try {
-    history = await getHistoryForTrip(db, trip.id, ALL_ROWS);
+    history = await read();
   } catch (e) {
     console.warn('[csv export]', e);
     return { status: 'error' };
   }
-  return shareHistoryCsv(history, trip.name, t, format);
+  return shareHistoryCsv(history, name, t, format);
 }

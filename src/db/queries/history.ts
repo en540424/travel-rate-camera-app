@@ -79,6 +79,27 @@ function withHomeRows(rows: (StoredHistoryRow & { home_currency: unknown })[]): 
   return rows.map((r) => withHomeCurrency(r, r.home_currency));
 }
 
+/**
+ * 旅行に入っていない記録（`trip_id` が無い・その旅行の行が無い）の条件（H-X55）。初版の保存は `trip_id` が NULL。
+ * 旅行の行が無い記録は、旅行の完全削除が途中で止まった時などに残り得る。読むだけに使う
+ */
+const WITHOUT_TRIP_WHERE_SQL = 'trip_id IS NULL OR NOT EXISTS (SELECT 1 FROM trips WHERE trips.id = conversion_history.trip_id)';
+
+/** 旅行に入っていない記録の全件（新しい順・上限なし。CSV の書き出し用） */
+export async function getHistoryWithoutTrip(db: SQLiteDatabase): Promise<HistoryRow[]> {
+  return withHomeRows(await db.getAllAsync<StoredHistoryRow & { home_currency: unknown }>(
+    `${SELECT_HISTORY_SQL} WHERE ${WITHOUT_TRIP_WHERE_SQL} ORDER BY created_at DESC`,
+  ));
+}
+
+/** 旅行に入っていない記録の件数 */
+export async function getHistoryCountWithoutTrip(db: SQLiteDatabase): Promise<number> {
+  const result = await db.getFirstAsync<{ count: number }>(
+    `SELECT COUNT(*) as count FROM conversion_history WHERE ${WITHOUT_TRIP_WHERE_SQL}`,
+  );
+  return result?.count ?? 0;
+}
+
 /** 無料版の最大保存件数（config/limits.ts の FREE_LIMITS.saves を正とする） */
 export const FREE_HISTORY_LIMIT = FREE_LIMITS.saves;
 

@@ -3,7 +3,7 @@
  * 決めは `lib/hard-delete/all-delete-screen-core.ts`。ここは口を結んで描くだけ。
  * 消すのは起動の門（`confirm` が印を書いて読み直した後）。確認の後に中を覆うのも門（流れの `handoff`）。
  */
-import { useNavigation } from 'expo-router';
+import { router, useNavigation } from 'expo-router';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Alert, Keyboard, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -61,6 +61,7 @@ export function AllDataDelete({ busy, ...target }: AllDeleteTarget & { busy: () 
     busy,
     precheck: () => allDeleteFor(db!).precheck(),
     confirm: (onSlow) => allDeleteFor(db!).confirm(onSlow),
+    openCsv: () => router.push('/trip-csv-export'),
   });
 
   return (

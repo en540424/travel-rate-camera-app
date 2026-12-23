@@ -11,7 +11,7 @@ const CORE = await import('./trip-delete-screen-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 
 const tick = () => new Promise((r) => setImmediate(r));
-const TARGET = { id: 7, name: '台北', archived: false, recordCount: 3, proPlus: false, canExport: true };
+const TARGET = { id: 7, name: '台北', archived: false, readOnly: false, recordCount: 3, proPlus: false, canExport: true };
 
 function setup({ results = [], focused = true, exported = 'shared' } = {}) {
   const log = { alerts: [], removed: [], exported: [], gone: [], left: 0, stayed: 0 };
@@ -51,6 +51,19 @@ function confirm(s, target = TARGET) {
   s.press('hardDelete.next');
   s.press('hardDelete.trip.confirm');
 }
+
+test('閲覧のみの旅行（H-X52）：終了していなければアーカイブを案内しない。終了した旅行は今の文のまま', () => {
+  for (const [archived, first, second] of [
+    [false, 'hardDelete.trip.first.readOnly', 'hardDelete.trip.second.bodyArchived'],
+    [true, 'hardDelete.trip.first.archived', 'hardDelete.trip.second.bodyArchived'],
+  ]) {
+    const s = setup();
+    s.screen.open({ ...TARGET, archived, readOnly: true }, s.ports);
+    equal(s.last().body[1].key, first);
+    s.press('hardDelete.next');
+    equal(s.last().body[0].key, second);
+  }
+});
 
 test('2 回目の確認の「完全に削除」までは、消す口を 1 度も呼ばない。どこでキャンセルしても何も起きない', () => {
   const s = setup();
@@ -346,7 +359,7 @@ test('起動の続き：消えたと分かった旅行だけを返す', () => {
 
 test('13 言語：この画面が使うキーが全部在り、差し込みの名前がそろう。引用するボタンの名前は、その言語のボタンと同じ', () => {
   const keys = Object.keys(DICTIONARIES.ja).filter((k) => /^hardDelete\.(trip|note)\.|^hardDelete\.(exportCsv|next|running)$/.test(k));
-  equal(keys.length, 26);
+  equal(keys.length, 27);
   equal(Object.keys(DICTIONARIES).length, 13);
   const text = (v) => (typeof v === 'string' ? v : v.other);
   for (const [lang, dict] of Object.entries(DICTIONARIES)) {
