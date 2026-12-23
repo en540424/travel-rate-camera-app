@@ -34,7 +34,7 @@ function state(places = [FULL]) {
 }
 
 const BASE = {
-  title: '', kind: 'sightseeing', allDay: false, date: '2027-01-05', time: '10:00', endTime: '11:00', tz: 'Asia/Tokyo', placeId: 'stale', memo: 'stale',
+  title: '', kind: 'sightseeing', allDay: false, date: '2027-01-05', time: '10:00', endTime: '11:00', endDate: '', endsTz: '', tz: 'Asia/Tokyo', placeId: 'stale', memo: 'stale',
 };
 const event = (over = {}) => ({ ...BASE, title: 'Lunch', allDay: true, time: '', endTime: '', placeId: null, memo: '', ...over });
 const spot = (over = {}) => ({ mode: 'new', name: 'Cafe', mapUrl: G2, memo: '', ...over });
@@ -144,7 +144,7 @@ test('2 つの下書きが同じ場所へ：同じリンクなら付くのは 1 
 
 test('別のリンクで失敗した時は何も書かれず、今の場所の一覧から作り直した下書きで 2 回目が通る', async () => {
   const { e, engine } = await loaded('full', (env) => env.put(L.v2.main, JSON.stringify(state())));
-  const eventBase = { title: '', kind: 'sightseeing', allDay: false, date: '2027-01-05', time: '10:00', endTime: '', tz: 'Asia/Tokyo', placeId: null, memo: '' };
+  const eventBase = { title: '', kind: 'sightseeing', allDay: false, date: '2027-01-05', time: '10:00', endTime: '', endDate: '', endsTz: '', tz: 'Asia/Tokyo', placeId: null, memo: '' };
   const form = {
     ...I.openLinkForm({ link: { app: 'google', url: G2 }, entry: 'schedule', eventBase, tripId: 1, places: engine.getState().data.places }),
     placeChoice: { kind: 'existing', placeId: 'pl1' }, memo: 'keep',
@@ -350,7 +350,7 @@ const existing = (placeId) => ({ kind: 'existing', placeId });
 test('openLinkForm：入力は空・予定はスケジュールから来た時だけ・時刻は空', () => {
   const want = {
     link, useEvent: false, placeChoice: NEW, name: '', memo: '', title: null,
-    date: '2027-01-05', time: '', endTime: '', kind: 'sightseeing', tz: 'Asia/Tokyo',
+    date: '2027-01-05', time: '', endTime: '', endDate: '', endsTz: '', kind: 'sightseeing', tz: 'Asia/Tokyo',
   };
   assert.deepEqual(open('map'), want);
   assert.deepEqual(open('schedule'), { ...want, useEvent: true });
@@ -358,7 +358,7 @@ test('openLinkForm：入力は空・予定はスケジュールから来た時�
     key: 'k', selected: true, place: { mode: 'new', name: '', mapUrl: G2, memo: '' }, event: null, flags: [], lines: null,
   });
   assert.deepEqual(toDraft(open('schedule'), []).event, {
-    title: '', kind: 'sightseeing', allDay: true, date: '2027-01-05', time: '', endTime: '', tz: 'Asia/Tokyo', placeId: null, memo: '',
+    title: '', kind: 'sightseeing', allDay: true, date: '2027-01-05', time: '', endTime: '', endDate: '', endsTz: '', tz: 'Asia/Tokyo', placeId: null, memo: '',
   });
 });
 
@@ -400,7 +400,7 @@ test('題：直すまで名前に付いて行く。直した後は、名前が�
 test('切り替えを何度行き来しても、入力は全部残る', () => {
   const typed = {
     ...open('schedule', PLACES), placeChoice: NEW, name: '寿司屋', memo: '予約', title: '昼の寿司',
-    date: '2027-01-09', time: '12:00', endTime: '13:00', kind: 'meal', tz: 'Europe/Paris',
+    date: '2027-01-09', time: '12:00', endTime: '13:00', endDate: '', endsTz: '', kind: 'meal', tz: 'Europe/Paris',
   };
   const first = toDraft(typed);
   let f = typed;
@@ -413,7 +413,7 @@ test('切り替えを何度行き来しても、入力は全部残る', () => {
   assert.deepEqual(f, typed);
   assert.deepEqual(toDraft(f), first);
   assert.deepEqual(first.event, {
-    title: '昼の寿司', kind: 'meal', allDay: false, date: '2027-01-09', time: '12:00', endTime: '13:00', tz: 'Europe/Paris', placeId: null, memo: '予約',
+    title: '昼の寿司', kind: 'meal', allDay: false, date: '2027-01-09', time: '12:00', endTime: '13:00', endDate: '', endsTz: '', tz: 'Europe/Paris', placeId: null, memo: '予約',
   });
   assert.deepEqual(first.place, { mode: 'new', name: '寿司屋', mapUrl: G2, memo: '' });
   assert.equal(toDraft({ ...typed, useEvent: false }).place.memo, '予約');
@@ -424,10 +424,12 @@ test('メモの欄は、今ある場所で予定なしの時だけ隠す', () =>
   for (const [useEvent, placeChoice, want] of cases) assert.equal(I.linkFormHasMemo({ ...open('map'), useEvent, placeChoice }), want);
 });
 
-test('時刻が空白だけなら終日で、終わりの時刻なし', () => {
-  const e = toDraft({ ...open('schedule'), time: '  ', endTime: '13:00' }, []).event;
+test('開始と終了の時刻が両方空白だけなら終日。終了の時刻だけがある時は、時刻ありのまま渡す（黙って捨てない。H-X56）', () => {
+  const e = toDraft({ ...open('schedule'), time: '  ', endTime: '  ' }, []).event;
   assert.deepEqual([e.allDay, e.time, e.endTime], [true, '', '']);
   assert.equal(Screen.eventFormInput(e, 1).startsLocal, '2027-01-05');
+  const half = toDraft({ ...open('schedule'), time: '  ', endTime: '13:00' }, []).event;
+  assert.deepEqual([half.allDay, half.time, half.endTime], [false, '', '13:00']);
   const timed = toDraft({ ...open('schedule'), time: ' 12:00 ', endTime: '13:00' }, []).event;
   assert.deepEqual([timed.allDay, timed.time, timed.endTime], [false, '12:00', '13:00']);
 });
@@ -436,7 +438,7 @@ test('linkFormDirty：利用者の入力の 1 つずつで true、元へ戻せ�
   const initial = open('schedule', PLACES);
   assert.equal(I.linkFormDirty({ ...initial }, initial), false);
   const patches = {
-    useEvent: false, placeChoice: NEW, name: 'a', memo: 'm', title: '', date: '2027-02-01', time: '10:00', endTime: '11:00', kind: 'meal', tz: 'Europe/Paris',
+    useEvent: false, placeChoice: NEW, name: 'a', memo: 'm', title: '', date: '2027-02-01', time: '10:00', endTime: '11:00', endDate: '2027-02-02', endsTz: 'Asia/Bangkok', kind: 'meal', tz: 'Europe/Paris',
   };
   for (const [k, v] of Object.entries(patches)) assert.equal(I.linkFormDirty({ ...initial, [k]: v }, initial), true, k);
   assert.equal(I.linkFormDirty({ ...initial, placeChoice: existing('pl2') }, initial), true);

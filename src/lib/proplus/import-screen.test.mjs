@@ -27,7 +27,7 @@ const G = 'https://maps.app.goo.gl/AbC123';
 const G2 = 'https://maps.app.goo.gl/Zz9';
 const A = 'https://maps.apple.com/place?id=1';
 
-const BASE = { title: '', kind: 'sightseeing', allDay: false, date: '2026-12-08', time: '10:00', endTime: '', tz: 'Asia/Tokyo', placeId: null, memo: '' };
+const BASE = { title: '', kind: 'sightseeing', allDay: false, date: '2026-12-08', time: '10:00', endTime: '', endDate: '', endsTz: '', tz: 'Asia/Tokyo', placeId: null, memo: '' };
 const place = (id, o = {}) => ({
   id, name: o.name ?? `場所${id}`, lat: null, lng: null, coordSource: null, applePlaceId: null, memo: '', tripId: o.tripId ?? 1,
   createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', deletedAt: o.deletedAt ?? null, mapUrl: o.mapUrl ?? null,

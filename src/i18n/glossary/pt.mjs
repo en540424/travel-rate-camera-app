@@ -101,6 +101,13 @@ export default {
       'smartCamera.toggle.off': '「翻訳・円換算 OFF」＝Traduzir e ienes: desativado（同上）',
     },
     '終了(?!日)': {
+      'proplus.event.endTz.label': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.error.endTimeRequired': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.error.startTimeRequired': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.error.endBeforeStartHint': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.error.endTzInvalid': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.timeZonesNote': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.calendarEndNote': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
       'proplus.intro.free': '「終了後は」＝Depois（期間の終わりを指す言い換え。gx17-agreement が守る文）',
       'proplus.intro.paid': '同上',
       'proplus.intro.paidPerPeriod': '同上',

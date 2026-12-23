@@ -150,7 +150,9 @@ export function addEvent(
   const placeErrors = checkEventPlace(s, v.value.placeId, clock.t);
   if (placeErrors.length) return { ok: false, errors: placeErrors };
   const now = clock.now();
-  const ev: TripEvent = { ...v.value, id: clock.newId(), createdAt: now, updatedAt: now, deletedAt: null };
+  // 終わりの時刻帯は、値がある時だけ欄を書く
+  const { endsTz, ...value } = v.value;
+  const ev: TripEvent = { ...value, ...(endsTz === null ? {} : { endsTz }), id: clock.newId(), createdAt: now, updatedAt: now, deletedAt: null };
   return { ok: true, state: { ...s, events: [...s.events, ev] }, value: ev, warnings: v.warnings };
 }
 
@@ -163,7 +165,9 @@ export function updateEvent(
   if (!v.ok) return v;
   const placeErrors = checkEventPlace(s, v.value.placeId, clock.t);
   if (placeErrors.length) return { ok: false, errors: placeErrors };
-  const next: TripEvent = { ...cur, ...v.value, updatedAt: clock.now() };
+  // 欄の無い行に null を書き足さない（今ある行の形を変えない）。欄のある行は null も書いて古い値を消す
+  const { endsTz, ...value } = v.value;
+  const next: TripEvent = { ...cur, ...value, ...(endsTz !== null || 'endsTz' in cur ? { endsTz } : {}), updatedAt: clock.now() };
   return { ok: true, state: { ...s, events: s.events.map((e) => (e.id === id ? next : e)) }, value: next, warnings: v.warnings };
 }
 
@@ -183,7 +187,7 @@ export function exportForMigration(s: ProPlusState) {
     record_places: s.links.map((l) => ({ history_id: l.historyId, place_uuid: l.placeId })),
     trip_events: s.events.map((e) => ({
       uuid: e.id, trip_id: e.tripId, kind: e.kind, title: e.title, starts_local: e.startsLocal, ends_local: e.endsLocal,
-      tz_iana: e.tz, all_day: e.allDay ? 1 : 0, place_uuid: e.placeId, memo: e.memo,
+      tz_iana: e.tz, ends_tz_iana: e.endsTz ?? null, all_day: e.allDay ? 1 : 0, place_uuid: e.placeId, memo: e.memo,
       created_at: e.createdAt, updated_at: e.updatedAt, deleted_at: e.deletedAt,
     })),
   };

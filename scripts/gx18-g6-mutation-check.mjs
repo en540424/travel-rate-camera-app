@@ -47,7 +47,7 @@ const MUTANTS = [
   { id: 'G6-14 formatClockTime：分を0で埋めない', file: LDC, find: 'const minute = pad2(minutes);', replace: 'const minute = String(minutes);' },
   { id: 'G6-15 formatClockTime：24時（範囲外）を通す', file: LDC, find: 'hours > 23', replace: 'hours > 24' },
   { id: 'G6-16 formatClockTime：24時間の時を0で埋めない', file: LDC, find: "`${pad2(hours)}:${minute}`;\n  const rest", replace: "`${hours}:${minute}`;\n  const rest" },
-  { id: 'G6-17 formatEventTimeLocal：終了の時刻を12時間にしない', file: LDC, find: '? clockOf(e.endsLocal)', replace: '? e.endsLocal.slice(11, 16)' },
+  { id: 'G6-17 formatEventTimeLocal：終了の時刻を12時間にしない', file: LDC, find: '? clockOfLocal(e.endsLocal, t, clock, language)', replace: '? e.endsLocal.slice(11, 16)' },
   { id: 'G6-18 formatEventTimeLocal：同じ日かの判定を逆にする', file: LDC, find: 'e.endsLocal.slice(0, 10) === e.startsLocal.slice(0, 10)', replace: 'e.endsLocal.slice(0, 10) !== e.startsLocal.slice(0, 10)' },
   { id: 'G6-19 createTranslator：置き換えの表のキーを置き換えない', file: CORE, find: 'Object.hasOwn(keyAlias, key) ? keyAlias[key] : key', replace: 'key' },
   { id: 'G6-20 createTranslator：表が無い時も表を引く（既定の関数が変わる）', file: CORE, find: 'if (!keyAlias) return (key, params) => translate(dicts, language, key, params);', replace: 'if (!keyAlias) return (key, params) => translate(dicts, language, key, { ...params });' },

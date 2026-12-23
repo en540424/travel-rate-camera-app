@@ -909,7 +909,7 @@ export const SEARCH_IMPORT_ALLOW = {
   // 予定・場所の編集（単位3）：画面と、端末の機能へ出る2つの hook（`EDIT_ALLOW_PATHS`）
   'src/app/proplus/event-edit.tsx': {
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
-    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'Notice', 'pp'],
+    '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp'],
     '@/components/themed-text': ['ThemedText'],
     '@/components/ui/FormInput': ['FormInput'],
     '@/components/ui/GhostButton': ['GhostButton'],
@@ -926,7 +926,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/device-services': ['deviceTimeZone'],
     '@/lib/proplus/edit-screen-common-core': ['editOtherTripNotice', 'EDIT_WRITE_NOTICE_KEYS', 'EditWriteNotice'],
     '@/lib/proplus/events-ops-core': ['buildRemoveEventOp', 'buildSaveEventOp'],
-    '@/lib/proplus/events-screen-core': ['applyEventDraftPatch', 'calendarAlertFor', 'duplicateParams', 'eventCalendarRequest', 'eventDuplicate', 'eventFormControls', 'eventFormTrip', 'eventFormTripRoute', 'eventLastTz', 'eventPlaceChoices', 'eventSaveWarnings', 'eventTripRange', 'GOOGLE_CALENDAR_FAILED_KEY', 'liveEventById', 'openEventDraft', 'resolveEventEdit', 'todayLocalDate', 'EventDraft'],
+    '@/lib/proplus/events-screen-core': ['applyEventDraftPatch', 'calendarAlertFor', 'duplicateParams', 'eventCalendarRequest', 'eventDuplicate', 'eventFormControls', 'eventFormTrip', 'eventFormTripRoute', 'eventLastTz', 'eventLengthLine', 'eventPlaceChoices', 'eventPreviousZones', 'eventSaveWarnings', 'eventTripRange', 'GOOGLE_CALENDAR_FAILED_KEY', 'liveEventById', 'openEventDraft', 'resolveEventEdit', 'showEndZone', 'todayLocalDate', 'EventDraft'],
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'OpenedTripLoad'],
     '@/lib/proplus/schedule-nav-core': ['openableLinkPlace', 'placeMapHref'],
     '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],
@@ -957,8 +957,8 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/i18n': ['useT'],
     '@/lib/proplus/device-services': ['deviceTimeZone'],
     '@/lib/proplus/edit-screen-common-core': ['EDIT_WRITE_NOTICE_KEYS'],
-    '@/lib/proplus/events-screen-core': ['eventFormTrip', 'eventLastTz', 'eventTripRange', 'openEventDraft', 'todayLocalDate'],
-    '@/lib/proplus/import-core': ['buildImportOp', 'linkFormHasMemo', 'linkFormTitle', 'ImportEntry'],
+    '@/lib/proplus/events-screen-core': ['eventFormTrip', 'eventLastTz', 'eventLengthLine', 'eventPreviousZones', 'eventTripRange', 'openEventDraft', 'showEndZone', 'todayLocalDate'],
+    '@/lib/proplus/import-core': ['buildImportOp', 'linkFormAllDay', 'linkFormHasMemo', 'linkFormTimes', 'linkFormTitle', 'ImportEntry'],
     '@/lib/proplus/import-screen-core': [
       'applyImportPatch', 'EMPTY_IMPORT_DRAFT', 'importActiveForm', 'importControls', 'importHasInput', 'importLeaveNeedsConfirm', 'importNameCandidate', 'importPlaceView', 'importScreenView',
       'importSubmit', 'importTextIssues', 'linkChoices', 'parseImportEntry', 'resolveImportEdit', 'ImportEditState', 'ImportPatch', 'ImportScreenDraft',
@@ -1151,8 +1151,8 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
     '@/lib/proplus/reminders-ops-core': ['buildRemoveReminderOp', 'buildSaveReminderOp'],
     '@/lib/proplus/reminders-screen-core': [
-      'allDayRelativeMessageKey', 'applyReminderDraftPatch', 'checkReminderDraft', 'lastEventTz', 'localYmd', 'noTripMessageKey', 'OFFSET_UNIT_KEYS', 'OFFSET_UNITS',
-      'openReminderDraft', 'openReminderRow', 'previewReminderFire', 'REMINDER_ITEM_KIND_KEYS', 'reminderEventChoices', 'reminderFormControls', 'reminderItemChoices',
+      'allDayRelativeMessageKey', 'applyReminderDraftPatch', 'checkReminderDraft', 'localYmd', 'noTripMessageKey', 'OFFSET_UNIT_KEYS', 'OFFSET_UNITS',
+      'openReminderDraft', 'openReminderRow', 'reminderPreviousZones', 'previewReminderFire', 'REMINDER_ITEM_KIND_KEYS', 'reminderEventChoices', 'reminderFormControls', 'reminderItemChoices',
       'reminderOtherTripNotice', 'reminderPartTexts', 'reminderTripEnded', 'REMINDERS_WRITE_NOTICE_KEYS', 'resolveReminderEdit', 'selectedTargetChoice', 'newReminderDraft',
       'offsetUnitMax', 'ReminderActions', 'ReminderDefaults', 'ReminderDraft', 'RemindersWriteNotice',
     ],
@@ -1242,13 +1242,14 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'screenTripId'],
     '@/lib/proplus/proplus-access-core': ['canEditProPlusData'],
     '@/lib/proplus/schedule-nav-core': [
-      'buildScheduleView', 'formatDayLabel', 'navGate', 'paramKey', 'resolveScheduleScreen', 'routeMapHref', 'scheduleAutoKey', 'scheduleRevealKey', 'scheduleRowExtras', 'scheduleTripSpan',
+      'buildScheduleView', 'formatDayLabel', 'navGate', 'paramKey', 'resolveScheduleScreen', 'routeMapHref', 'scheduleAutoKey', 'scheduleOverlaps', 'scheduleRevealKey', 'scheduleRowExtras', 'scheduleTripSpan',
       'todayInTimeZone', 'tripTimeZone', 'DaySelection',
     ],
     '@/lib/proplus/screen-flow-core': ['internalHref'],
-    '@/lib/proplus/trip-events-core': ['eventKindLabel', 'findOverlaps', 'groupEventsByDay', 'timeZoneNote'],
+    '@/lib/proplus/trip-events-core': ['eventKindLabel', 'eventZoneNote', 'groupEventsByDay', 'TripEvent'],
     '@/stores/trip-store': ['useTripStore'],
-    '@/utils/locale-date-core': ['formatEventTimeLocal'],
+    '@/theme/tokens': ['spacing'],
+    '@/utils/locale-date-core': ['continuingUntil', 'formatEventTimeLocal'],
   },
   // H-X25 5-B B3b：買い物マップ。外のアプリ（経路案内）と現在地へ出る入口は、`device-services` の `openExternalUrl`・`getCurrentLocation` だけ（今まで通り。利用者が押した時だけ）
   'src/app/proplus/map.tsx': {

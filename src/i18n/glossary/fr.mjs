@@ -135,6 +135,13 @@ export default {
       'totals.otherHome.title': '「上の合計に含みません」＝non inclus ci-dessus（動詞で言い換え）',
     },
     '終了(?!日|の形式|は開始|（任意）|時|後は)': {
+      'proplus.event.endTz.label': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.error.endTimeRequired': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.error.startTimeRequired': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.error.endBeforeStartHint': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.error.endTzInvalid': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.timeZonesNote': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.calendarEndNote': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
       'aiTranslate.voice.phase.draining': '「終了中…」＝Fin en cours…（状態の表示。terminer の進行形は不自然）',
     },
     '追加': {

@@ -1,6 +1,6 @@
 /**
  * PP-02 予定の画面の日付の切り替え・予定 ↔ 地図の導線：画面の静的な決まり（構文木で見る）。
- *  - 「すべて」の行の文字は、8360130（変更前）の式と同じ（式を構文木で取り出して、変更前の式の写しと比べる）
+ *  - 「すべて」の行の式を構文木で取り出して固定する（始まりの日の行へ渡す時刻の文と重なりの印は 8360130〈変更前〉と同じ式。描いた結果が同じ事は schedule-screen-run.test.mjs が見る）
  *  - 外から来る値（`useLocalSearchParams`）は、検査の関数（`paramKey`・`parsePlaceParam`・`buildScheduleView` の引数）にしか渡らない
  *  - 門（`navGate`）の引数は 2 つだけで、params を含まない
  *  - `router.push` へ渡すのは、固定の文字・固定の経路の組、または core が組んだ値（`internalHref(…)`）だけ（URL の連結・テンプレート文字列は無い）
@@ -30,6 +30,11 @@ const SCREENS = ['schedule', 'map', 'event-edit', 'place-edit'];
 // 8360130 の `schedule.tsx` の `<Row title={…} sub={…} />` の式の写し（独立に埋め込む）
 const OLD_TITLE = "t('proplus.event.rowTitle', { time: formatEventTimeLocal(e, t, REGION_FORMAT.clock, language), title: e.title })";
 const OLD_SUB = "joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), timeZoneNote(e.tz, tz, t), overlapIds.has(e.id) ? t('proplus.schedule.overlapRow') : null], t)";
+// 期待の変更の理由（H-X56 E3）：行の描き方を `eventRow(e, time, isTarget, overlapped)` にまとめた（途中の日の「続いている予定」の行と共通）。時刻の文と重なりの印は呼び出し側が渡す。
+// 副の文の並びは、重なりの印を時刻帯の補足より前にした（行の副の文は 2 行で切れる。E3 の検品の中）。補足が無い予定の文は変更前と同じ。始まりの日の行が渡す値は下で固定する。時刻帯の補足は `eventZoneNote`（終わりの時刻帯が違う予定だけ文が変わる。それ以外は `timeZoneNote` と同じ文＝hx56-schedule.test.mjs）
+const NEW_TITLE = "t('proplus.event.rowTitle', { time, title: e.title })";
+const NEW_SUB = "joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), overlapped ? t('proplus.schedule.overlapRow') : null, eventZoneNote(e, tz, t)], t)";
+const START_DAY_ROW = "return eventRow(e, formatEventTimeLocal(e, t, REGION_FORMAT.clock, language), isTarget, overlapIds.has(e.id));";
 const OLD_PLACE_NAME = "(id: string | null) => (id ? data.places.find((p) => p.id === id && p.deletedAt === null)?.name ?? null : null)";
 const OLD_DAYS = "useMemo(() => (activeTrip ? groupEventsByDay(data.events, activeTrip.id) : []), [data.events, activeTrip])";
 // 期待の変更の理由（H-X25 5-B B3b）：日の並びの元の旅行を、使用中の旅行（`activeTrip`）から「画面に出す旅行」（`shownTripId`＝経路の `tripId` があればその旅行・無ければ使用中の旅行）へ変えた。
@@ -43,11 +48,14 @@ function initializerOf(sf, varName) {
   return found;
 }
 
-test('「すべて」の行：題・副の文字と行を押した時の行き先の式が、変更前（8360130）と1文字も違わない。並びは groupEventsByDay の結果のまま', () => {
+test('「すべて」の行：始まりの日の行へ渡す時刻の文・重なりの印と、行を押した時の行き先の式は変更前（8360130）と同じ。並びは groupEventsByDay の結果のまま', () => {
   const text = screen('schedule');
   const sf = parse(text, 'schedule.tsx');
-  assert.equal(squash(initializerOf(sf, 'title')), squash(OLD_TITLE));
-  assert.equal(squash(initializerOf(sf, 'sub')), squash(OLD_SUB));
+  assert.equal(squash(initializerOf(sf, 'title')), squash(NEW_TITLE));
+  assert.equal(squash(initializerOf(sf, 'sub')), squash(NEW_SUB));
+  assert.ok(squash(text).includes(squash(START_DAY_ROW)), '始まりの日の行：時刻の文と重なりの印は変更前と同じ式');
+  assert.notEqual(squash(NEW_TITLE), squash(OLD_TITLE));
+  assert.notEqual(squash(NEW_SUB), squash(OLD_SUB));
   assert.equal(squash(initializerOf(sf, 'placeName')), squash(OLD_PLACE_NAME));
   assert.equal(squash(initializerOf(sf, 'days')), squash(NEW_DAYS));
   assert.notEqual(squash(NEW_DAYS), squash(OLD_DAYS), 'OLD_DAYS は変更前の写し（B3b で旅行の取り方だけを変えた）');

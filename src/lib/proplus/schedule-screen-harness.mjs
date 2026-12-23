@@ -202,6 +202,7 @@ export function mountScreen(source, state) {
     '@/hooks/use-open-map-link': { useOpenMapLink: () => (place) => mapLinkOpens.push(place) },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
+    '@/theme/tokens': real.tokens,
     '@/utils/locale-date-core': real.localeDate,
     '@/lib/proplus/proplus-access-core': real.access,
     '@/lib/proplus/device-services': { deviceTimeZone: () => state.deviceTz },

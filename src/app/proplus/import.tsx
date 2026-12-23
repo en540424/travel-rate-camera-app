@@ -25,8 +25,8 @@ import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { EDIT_WRITE_NOTICE_KEYS } from '@/lib/proplus/edit-screen-common-core';
-import { eventFormTrip, eventLastTz, eventTripRange, openEventDraft, todayLocalDate } from '@/lib/proplus/events-screen-core';
-import { buildImportOp, linkFormHasMemo, linkFormTitle, type ImportEntry } from '@/lib/proplus/import-core';
+import { eventFormTrip, eventLastTz, eventLengthLine, eventPreviousZones, eventTripRange, openEventDraft, showEndZone, todayLocalDate } from '@/lib/proplus/events-screen-core';
+import { buildImportOp, linkFormAllDay, linkFormHasMemo, linkFormTimes, linkFormTitle, type ImportEntry } from '@/lib/proplus/import-core';
 import {
   applyImportPatch, EMPTY_IMPORT_DRAFT, importActiveForm, importControls, importHasInput, importLeaveNeedsConfirm, importNameCandidate, importPlaceView, importScreenView, importSubmit, importTextIssues,
   linkChoices, parseImportEntry, resolveImportEdit, type ImportEditState, type ImportPatch, type ImportScreenDraft,
@@ -119,6 +119,10 @@ function ImportForm({ state, tripId, entry, banner, openedLoad, flow }: FormProp
     places: data.places,
   };
   const form = importActiveForm(draft);
+  const previousZones = eventPreviousZones(data.events, tripId, deviceTz);
+  // 終わりの欄の出し分けと長さの行は、下書きと同じ「終日かどうか」で見る
+  const times = form === null ? null : linkFormTimes(form);
+  const length = times === null ? null : eventLengthLine(times, t);
   const submit = form === null || tripId === null ? null : importSubmit({ form, tripId, places: data.places, events: data.events, tripRange, t });
   const placeView = form === null || tripId === null ? null : importPlaceView(form, data.places, tripId, flow.busy);
   const controls = importControls({ editable: view.editable, busy: flow.busy, hasWork: submit?.hasWork === true, blocked: placeView !== null && placeView.issue !== null });
@@ -232,17 +236,31 @@ function ImportForm({ state, tripId, entry, banner, openedLoad, flow }: FormProp
               <View style={pp.rowButtons}>
                 <FormInput label={t('proplus.event.start.label')} accessibilityLabel={t('proplus.event.start.label')} value={form.time} onChangeText={(v) => change({ kind: 'form', patch: { time: v } })} editable={controls.fieldsEditable}
                   keyboardType="numbers-and-punctuation" placeholder="HH:MM" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
-                {form.time.trim() !== '' && (
+                {!linkFormAllDay(form) && (
                   <FormInput label={t('proplus.event.end.label')} accessibilityLabel={t('proplus.event.end.label')} value={form.endTime} onChangeText={(v) => change({ kind: 'form', patch: { endTime: v } })} editable={controls.fieldsEditable}
                     keyboardType="numbers-and-punctuation" placeholder="HH:MM" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
                 )}
               </View>
+              <FormInput label={t('proplus.event.endDate.label')} accessibilityLabel={t('proplus.event.endDate.label')} value={form.endDate} onChangeText={(v) => change({ kind: 'form', patch: { endDate: v } })} editable={controls.fieldsEditable}
+                keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
               <FormInput label={t('proplus.event.tz.label')} accessibilityLabel={t('proplus.event.tz.label')} value={form.tz} onChangeText={(v) => change({ kind: 'form', patch: { tz: v } })} editable={controls.fieldsEditable}
                 autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
               <View style={pp.chips}>
                 <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} selected={form.tz === deviceTz} onPress={() => change({ kind: 'form', patch: { tz: deviceTz } })} />
-                {lastTz && lastTz !== deviceTz && <Chip label={t('proplus.event.tz.previous', { tz: lastTz })} selected={form.tz === lastTz} onPress={() => change({ kind: 'form', patch: { tz: lastTz } })} />}
+                {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} selected={form.tz === z} onPress={() => change({ kind: 'form', patch: { tz: z } })} />)}
               </View>
+              {times !== null && showEndZone(times) && (
+                <>
+                  <FormInput label={t('proplus.event.endTz.label')} accessibilityLabel={t('proplus.event.endTz.label')} value={form.endsTz} onChangeText={(v) => change({ kind: 'form', patch: { endsTz: v } })} editable={controls.fieldsEditable}
+                    autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+                  <View style={pp.chips}>
+                    <Chip label={t('proplus.event.endTz.same')} selected={form.endsTz === ''} onPress={() => change({ kind: 'form', patch: { endsTz: '' } })} />
+                    <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.device', { tz: deviceTz })], t)} selected={form.endsTz === deviceTz} onPress={() => change({ kind: 'form', patch: { endsTz: deviceTz } })} />
+                    {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.previous', { tz: z })], t)} selected={form.endsTz === z} onPress={() => change({ kind: 'form', patch: { endsTz: z } })} />)}
+                  </View>
+                </>
+              )}
+              {length !== null && <ThemedText style={pp.muted}>{length}</ThemedText>}
             </>
           )}
           <ThemedText style={pp.muted}>{t('proplus.mapLink.note')}</ThemedText>

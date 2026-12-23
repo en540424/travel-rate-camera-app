@@ -8,7 +8,8 @@
  * **終了した旅行に「今日」は無い**ので、今日の自動の選びと `scheduleAutoKey`（今日の日付を含む組の印）を切る（`today` を null にする：日付が変わっても決め直さず、最初は「すべて」）。
  * 追加の画面・地図へは、経路で開いた時に `tripId` を渡す（`routeTripParams`・`routeMapHref`。渡さないと使用中の旅行へ入る・使用中の旅行の地図が開く）。
  *
- * 日の切り替え（PP-02）：上に日の並び（旅行の日程の日＋予定のある日）と「すべて」。選んだ日の予定だけを時刻順に出す（「すべて」は今までの一覧と同じ）。
+ * 日の切り替え（PP-02）：上に日の並び（旅行の日程の日＋予定のある日＋予定が続いている日）と「すべて」。選んだ日の予定だけを時刻順に出す（「すべて」は今までの一覧と同じ）。
+ * 日をまたぐ予定（H-X56）は、始まりの日の行が今までの行。途中の日・終わりの日は、その日のカードの先頭の「続いている予定」に「〜まで」の行で出す（重なりの印は続いている行にも出す。目立たせる印は始まりの日の行だけ）。
  * 最初の日は、外から来る `date`・`event`（ウィジェット・Watch・場所の画面のリンク）→ 今日 → 「すべて」。外から来る値は信用しない：
  * 検査・日の並び・選びの決めは `lib/proplus/schedule-nav-core.ts`（`buildScheduleView`）がすべて行い、この画面は返った値を描くだけ。
  * 門（`navGate`）が閉じている時（Pro+ でない・読み込みが止まっている）は、日の並び・リンクの反映・目立たせる印・導線を出さない（案内の部品は今のまま）。
@@ -37,17 +38,18 @@ import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useAppLanguage, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
-import { formatEventTimeLocal } from '@/utils/locale-date-core';
+import { continuingUntil, formatEventTimeLocal } from '@/utils/locale-date-core';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
 import {
-  buildScheduleView, formatDayLabel, navGate, paramKey, resolveScheduleScreen, routeMapHref, scheduleAutoKey, scheduleRevealKey, scheduleRowExtras, scheduleTripSpan, todayInTimeZone, tripTimeZone,
+  buildScheduleView, formatDayLabel, navGate, paramKey, resolveScheduleScreen, routeMapHref, scheduleAutoKey, scheduleOverlaps, scheduleRevealKey, scheduleRowExtras, scheduleTripSpan, todayInTimeZone, tripTimeZone,
   type DaySelection,
 } from '@/lib/proplus/schedule-nav-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
-import { eventKindLabel, findOverlaps, groupEventsByDay, timeZoneNote } from '@/lib/proplus/trip-events-core';
+import { eventKindLabel, eventZoneNote, groupEventsByDay, type TripEvent } from '@/lib/proplus/trip-events-core';
 import { useTripStore } from '@/stores/trip-store';
+import { spacing } from '@/theme/tokens';
 
 export default function ScheduleScreen() {
   const t = useT();
@@ -71,7 +73,7 @@ export default function ScheduleScreen() {
   const banner = openedTripBannerMessage(opened.banner);
   const editable = canEditProPlusData(access) && !blockedReason && shownTripId !== null;
   const days = useMemo(() => (shownTripId !== null ? groupEventsByDay(data.events, shownTripId) : []), [data.events, shownTripId]);
-  const overlaps = useMemo(() => findOverlaps(days.flatMap((d) => d.events)), [days]);
+  const overlaps = useMemo(() => scheduleOverlaps(days), [days]);
   const overlapIds = new Set(overlaps.flat().map((e) => e.id));
   const placeName = (id: string | null) => (id ? data.places.find((p) => p.id === id && p.deletedAt === null)?.name ?? null : null);
   const tz = deviceTimeZone();
@@ -164,6 +166,37 @@ export default function ScheduleScreen() {
     );
   };
 
+  // 予定の 1 行。`time`：始まりの日は時刻の文・続いている日は「〜まで」
+  const eventRow = (e: TripEvent, time: string, isTarget: boolean, overlapped: boolean) => {
+    const title = t('proplus.event.rowTitle', { time, title: e.title });
+    const sub = joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), overlapped ? t('proplus.schedule.overlapRow') : null, eventZoneNote(e, tz, t)], t);
+    const mapHref = gate.open && shownTripId !== null ? routeMapHref(e.placeId, data.places, route, shownTripId) : null;
+    // 短いメモと「地図で開く」（外の地図。リンクのある場所だけ）。右の「地図で見る」の条件は別
+    const { note, linkPlace } = scheduleRowExtras({ open: gate.open, placeId: e.placeId, memo: e.memo, places: data.places });
+    return (
+      <LinkRow
+        key={e.id}
+        title={title}
+        sub={sub}
+        note={note ?? undefined}
+        highlighted={isTarget}
+        badge={t('proplus.schedule.target')}
+        accessibilityLabel={isTarget ? joinSubParts([title, sub, note, t('proplus.schedule.target')], t) : undefined}
+        onPress={() => router.push({ pathname: '/proplus/event-edit', params: { id: e.id } })}
+        action={mapHref ? {
+          label: t('proplus.schedule.openMap'),
+          accessibilityLabel: t('proplus.schedule.openMap.a11y', { name: placeName(e.placeId) ?? '' }),
+          onPress: () => router.push(internalHref(mapHref)),
+        } : undefined}
+        footer={linkPlace ? {
+          label: t('proplus.mapLink.open'),
+          accessibilityLabel: t('proplus.mapLink.open.a11y', { name: linkPlace.name }),
+          onPress: () => openMapLink(linkPlace),
+        } : undefined}
+      />
+    );
+  };
+
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
       <AccessNotice access={access} blocked={blockedReason} />
@@ -207,36 +240,16 @@ export default function ScheduleScreen() {
         view.visibleDays.map((d) => (
           <SectionCard key={d.date}>
             <ThemedText style={pp.h2}>{formatDayLabel(d.date, t)}</ThemedText>
+            {view.continuing.length > 0 && (
+              <View style={d.events.length > 0 ? { marginBottom: spacing.md } : undefined}>
+                <ThemedText style={pp.muted}>{t('proplus.event.continuing.heading')}</ThemedText>
+                {view.continuing.map((e) => eventRow(e, continuingUntil(e, d.date, t, REGION_FORMAT.clock, language), false, overlapIds.has(e.id)))}
+              </View>
+            )}
             <View>
               {d.events.map((e) => {
-                const title = t('proplus.event.rowTitle', { time: formatEventTimeLocal(e, t, REGION_FORMAT.clock, language), title: e.title });
-                const sub = joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), timeZoneNote(e.tz, tz, t), overlapIds.has(e.id) ? t('proplus.schedule.overlapRow') : null], t);
                 const isTarget = e.id === view.targetEventId;
-                const mapHref = gate.open && shownTripId !== null ? routeMapHref(e.placeId, data.places, route, shownTripId) : null;
-                // 短いメモと「地図で開く」（外の地図。リンクのある場所だけ）。右の「地図で見る」の条件は別
-                const { note, linkPlace } = scheduleRowExtras({ open: gate.open, placeId: e.placeId, memo: e.memo, places: data.places });
-                return (
-                  <LinkRow
-                    key={e.id}
-                    title={title}
-                    sub={sub}
-                    note={note ?? undefined}
-                    highlighted={isTarget}
-                    badge={t('proplus.schedule.target')}
-                    accessibilityLabel={isTarget ? joinSubParts([title, sub, note, t('proplus.schedule.target')], t) : undefined}
-                    onPress={() => router.push({ pathname: '/proplus/event-edit', params: { id: e.id } })}
-                    action={mapHref ? {
-                      label: t('proplus.schedule.openMap'),
-                      accessibilityLabel: t('proplus.schedule.openMap.a11y', { name: placeName(e.placeId) ?? '' }),
-                      onPress: () => router.push(internalHref(mapHref)),
-                    } : undefined}
-                    footer={linkPlace ? {
-                      label: t('proplus.mapLink.open'),
-                      accessibilityLabel: t('proplus.mapLink.open.a11y', { name: linkPlace.name }),
-                      onPress: () => openMapLink(linkPlace),
-                    } : undefined}
-                  />
-                );
+                return eventRow(e, formatEventTimeLocal(e, t, REGION_FORMAT.clock, language), isTarget, overlapIds.has(e.id));
               })}
             </View>
           </SectionCard>

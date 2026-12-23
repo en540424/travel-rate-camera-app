@@ -38,8 +38,10 @@ export type TripEvent = {
   startsLocal: string;
   /** 終了（任意）。形式はstartsLocalと同じ */
   endsLocal: string | null;
-  /** IANAタイムゾーン（例：Europe/Paris） */
+  /** IANAタイムゾーン（例：Europe/Paris）。始まりの時刻帯 */
   tz: string;
+  /** 終わりの IANA タイムゾーン（H-X56）。無い・null は `tz` と同じ。値がある時だけ書く（古い行には欄が無い） */
+  endsTz?: string | null;
   allDay: boolean;
   placeId: string | null;
   memo: string;
@@ -47,6 +49,12 @@ export type TripEvent = {
   updatedAt: string;
   deletedAt: string | null;
 };
+
+/**
+ * 時刻の計算・表示へ渡す、組み立てた値の形。`endsTz` の欄は**必須**（値は null・undefined でもよい）：
+ * 保存の行（`TripEvent`）はそのまま渡せ、組み立てた値で `endsTz` を落とすと型で止まる。
+ */
+export type EventTimes = Pick<TripEvent, 'startsLocal' | 'endsLocal' | 'allDay' | 'tz'> & { endsTz: string | null | undefined };
 
 export const EVENT_TITLE_MAX = 80;
 export const EVENT_MEMO_MAX = 1000;
@@ -121,13 +129,16 @@ export type EventInput = {
   startsLocal: string;
   endsLocal?: string | null;
   tz: string;
+  /** 終わりのタイムゾーン（H-X56）。**必須**（渡し忘れを型で止める）。始まりと同じなら null */
+  endsTz: string | null;
   allDay?: boolean;
   placeId?: string | null;
   memo?: string;
 };
 
 export type EventValidation =
-  | { ok: true; value: Omit<TripEvent, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>; warnings: string[] }
+  /** `value.endsTz` は正規化した値（要らない時は null）。行へ欄を書くかは保存の側（`addEvent`・`updateEvent`）が決める */
+  | { ok: true; value: Omit<TripEvent, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt' | 'endsTz'> & { endsTz: string | null }; warnings: string[] }
   | { ok: false; errors: string[] };
 
 /**
@@ -150,24 +161,59 @@ export function validateEventInput(
   if (!EVENT_KINDS.includes(kind)) errors.push(t('proplus.event.error.kindInvalid'));
   if (!isValidTimeZone(input.tz)) errors.push(t('proplus.event.error.tzInvalid'));
   const start = parseLocal(input.startsLocal, allDay);
-  if (!start) errors.push(allDay ? t('proplus.event.error.dateFormat') : t('proplus.event.error.startFormat'));
-  const endsLocal = input.endsLocal?.trim() ? input.endsLocal.trim() : null;
+  let endsLocal = input.endsLocal?.trim() ? input.endsLocal.trim() : null;
+  const rawEndsTz = input.endsTz?.trim() || null;
+  // 終日・終わりなし・始まりと同じ時刻帯は null に揃える（H-X56 §2-1）。大文字小文字だけの違いも同じ時刻帯（別名〈Asia/Kolkata と Asia/Calcutta〉は揃えない）
+  const sameZone = rawEndsTz !== null && rawEndsTz.toLowerCase() === input.tz?.toLowerCase();
+  const endsTz = allDay || endsLocal === null || sameZone ? null : rawEndsTz;
+  if (!start) {
+    // 開始の時刻だけが空（`日付T`）で終わりの時刻がある時は、形の文の代わりに理由を出す
+    const startTimeMissing = !allDay && input.startsLocal.endsWith('T') && /T./.test(endsLocal ?? '');
+    errors.push(allDay ? t('proplus.event.error.dateFormat') : startTimeMissing ? t('proplus.event.error.startTimeRequired') : t('proplus.event.error.startFormat'));
+  }
+  if (endsTz !== null && !isValidTimeZone(endsTz)) errors.push(t('proplus.event.error.endTzInvalid'));
   if (endsLocal !== null) {
     const end = parseLocal(endsLocal, allDay);
-    if (!end) errors.push(t('proplus.event.error.endFormat'));
-    else if (start && endsLocal < input.startsLocal) errors.push(t('proplus.event.error.endBeforeStart'));
+    if (!end) {
+      // `日付T`＝終了日か終了のタイムゾーンがあるのに、終了の時刻が空（0:00 などを補わない）
+      const timeMissing = !allDay && endsLocal.endsWith('T');
+      const cut = allDay ? -1 : endsLocal.lastIndexOf('T');
+      const endDate = cut < 0 ? endsLocal : endsLocal.slice(0, cut);
+      const startDate = input.startsLocal.split('T')[0];
+      if (timeMissing) errors.push(t('proplus.event.error.endTimeRequired'));
+      // 開始と同じ日付の誤りは、開始の側の文だけ（入れていない終了日の誤りを出さない）
+      // 日付の部分を持たない形（時刻ありで `T` が無い）は、形の文のまま
+      if ((allDay || cut >= 0) && parseLocal(endDate, true) === null && endDate !== startDate) errors.push(t('proplus.event.error.endDateFormat'));
+      else if (!timeMissing) errors.push(t('proplus.event.error.endFormat'));
+    } else if (start) {
+      if (endsTz === null) {
+        // 同じ時刻帯は文字で比べる（翌日へ送らない）
+        if (endsLocal < input.startsLocal) errors.push(!allDay && rawEndsTz === null ? t('proplus.event.error.endBeforeStartHint') : t('proplus.event.error.endBeforeStart'));
+      } else {
+        // 時刻帯が違う時は瞬間で比べる（前の日の日付に着く便がある）
+        const from = localToDate(input.startsLocal, input.tz);
+        const to = localToDate(endsLocal, endsTz);
+        // 終わりの日付が始まりと同じなら、終了日の入れ忘れが多い（東京 23:55 → バンコク 05:00）ので、終了日の案内を出す
+        if (from && to && to.getTime() < from.getTime()) {
+          errors.push(endsLocal.slice(0, 10) === input.startsLocal.slice(0, 10) ? t('proplus.event.error.endBeforeStartHint') : t('proplus.event.error.endBeforeStart'));
+        }
+      }
+    }
   }
   if (errors.length) return { ok: false, errors };
+  // 終日の終了日が開始日と同じなら、終了日なしと同じ
+  if (allDay && endsLocal === input.startsLocal) endsLocal = null;
 
   const warnings: string[] = [];
   const day = input.startsLocal.slice(0, 10);
   if (trip?.startDate && day < trip.startDate) warnings.push(t('proplus.event.warning.beforeTrip'));
-  if (trip?.endDate && day > trip.endDate) warnings.push(t('proplus.event.warning.afterTrip'));
+  // 終わりの現地の日が旅行の後でも同じ文（二重には出さない）
+  if (trip?.endDate && (day > trip.endDate || (endsLocal !== null && endsLocal.slice(0, 10) > trip.endDate))) warnings.push(t('proplus.event.warning.afterTrip'));
   return {
     ok: true,
     warnings,
     value: {
-      tripId: input.tripId, kind, title, startsLocal: input.startsLocal, endsLocal, tz: input.tz, allDay,
+      tripId: input.tripId, kind, title, startsLocal: input.startsLocal, endsLocal, tz: input.tz, endsTz, allDay,
       placeId: input.placeId ?? null, memo,
     },
   };
@@ -185,8 +231,13 @@ export function findDuplicate(events: TripEvent[], candidate: Pick<TripEvent, 't
     e.startsLocal === candidate.startsLocal && e.tz === candidate.tz && normalizeTitle(e.title) === t) ?? null;
 }
 
-/** 予定の開始・終了（絶対時刻）。終了が無ければ時刻ありは既定の長さ、終日は翌日0時。 */
-export function eventRange(e: Pick<TripEvent, 'startsLocal' | 'endsLocal' | 'tz' | 'allDay'>): { start: Date; end: Date } | null {
+/** 終わりの時刻帯。終日は `tz`（行に `endsTz` が残っていても見ない）。終わりの変換は全部これを通す */
+export function endZone(e: TripEvent | EventTimes): string {
+  return e.allDay ? e.tz : e.endsTz ?? e.tz;
+}
+
+/** 予定の開始・終了（絶対時刻）。終了が無ければ時刻ありは既定の長さ、終日は翌日0時。読めない値（終わりの時刻帯を含む）は null */
+export function eventRange(e: TripEvent | EventTimes): { start: Date; end: Date } | null {
   const start = localToDate(e.startsLocal, e.tz, e.allDay);
   if (!start) return null;
   if (e.allDay) {
@@ -197,8 +248,59 @@ export function eventRange(e: Pick<TripEvent, 'startsLocal' | 'endsLocal' | 'tz'
     const next = new Date(Date.UTC(y, mo - 1, d + 1)).toISOString().slice(0, 10);
     return { start, end: localToDate(next, e.tz, true) ?? new Date(lastStart.getTime() + 86400_000) };
   }
-  const end = e.endsLocal ? localToDate(e.endsLocal, e.tz) : new Date(start.getTime() + DEFAULT_DURATION_MIN * 60_000);
+  const end = e.endsLocal ? localToDate(e.endsLocal, endZone(e)) : new Date(start.getTime() + DEFAULT_DURATION_MIN * 60_000);
   return end ? { start, end } : null;
+}
+
+/** 終わりが読めて、始まりより前でない。欄が無い・壊れた値・逆順は「終わりが分からない」 */
+export function hasUsableEnd(e: TripEvent | EventTimes): boolean {
+  if (typeof e.endsLocal !== 'string' || parseLocal(e.endsLocal, e.allDay) === null) return false;
+  const zone = endZone(e);
+  if (zone === e.tz) return e.endsLocal >= e.startsLocal;
+  const start = localToDate(e.startsLocal, e.tz);
+  const end = localToDate(e.endsLocal, zone);
+  return start !== null && end !== null && end.getTime() >= start.getTime();
+}
+
+/** 始まりの日が `date` より前で、その日に続いているか。時刻ありは、その日の 00:00 より後に終わる物だけ（終日は最後の日も） */
+export function continuesInto(e: TripEvent | EventTimes, date: string): boolean {
+  if (parseLocal(e.startsLocal, e.allDay) === null || e.startsLocal.slice(0, 10) >= date || typeof e.endsLocal !== 'string') return false;
+  // 文字の比較（終わりが `date` に届くか）を先にする。届かない予定では時刻帯の計算（`hasUsableEnd`）をしない（予定の画面は日を選ぶたびに全部の予定を見る）
+  const reaches = e.allDay ? e.endsLocal >= date : e.endsLocal > `${date}T00:00`;
+  return reaches && hasUsableEnd(e);
+}
+
+/** その日の「続いている予定」（始まりの順）。削除済みは除く */
+export function continuingOn(events: readonly TripEvent[], date: string, tripId?: number): TripEvent[] {
+  return events
+    .filter((e) => e.deletedAt === null && (tripId === undefined || e.tripId === tripId) && continuesInto(e, date))
+    .sort((x, y) => x.startsLocal.localeCompare(y.startsLocal) || x.title.localeCompare(y.title));
+}
+
+/** 日をまたぐ長い滞在（宿泊など）と数える長さ（時間） */
+export const LONG_STAY_MIN_HOURS = 16;
+
+type RangeOf = (e: TripEvent) => ReturnType<typeof eventRange>;
+
+/** 日をまたぐ 16 時間以上の、移動でない時刻つきの予定 */
+export function isLongStay(e: TripEvent, rangeOf: RangeOf = eventRange): boolean {
+  if (e.allDay || e.kind === 'transport' || !hasUsableEnd(e) || e.endsLocal!.slice(0, 10) <= e.startsLocal.slice(0, 10)) return false;
+  const r = rangeOf(e);
+  return r !== null && r.end.getTime() - r.start.getTime() >= LONG_STAY_MIN_HOURS * 3_600_000;
+}
+
+/** 重なりの注意を出す組か。片方だけが長い滞在の組は出さない（両方・どちらでもない組は出す） */
+export function isNotableOverlap(a: TripEvent, b: TripEvent, rangeOf: RangeOf = eventRange): boolean {
+  return isLongStay(a, rangeOf) === isLongStay(b, rangeOf);
+}
+
+/** 終わりを、始まりの時刻帯の壁時計に直す（同じ時刻帯なら値のまま）。終わりが無い・読めない時は null */
+export function endInStartZone(e: TripEvent | EventTimes): string | null {
+  if (!e.endsLocal) return null;
+  const zone = endZone(e);
+  if (zone === e.tz) return e.endsLocal;
+  const end = localToDate(e.endsLocal, zone);
+  return end && isValidTimeZone(e.tz) ? new Date(wallClockMs(end.getTime(), e.tz)).toISOString().slice(0, 16) : null;
 }
 
 /** 時間が重なる予定の組（終日の予定は除く）。予定一覧で注意を出す用。 */
@@ -234,22 +336,57 @@ export function groupEventsByDay(events: TripEvent[], tripId?: number): EventDay
   }));
 }
 
-/** 表示用の時刻（例：「10:00〜11:30」「終日」。ja の場合）。 */
-export function formatEventTime(e: Pick<TripEvent, 'startsLocal' | 'endsLocal' | 'allDay'>, t: TypedTranslator): string {
-  if (e.allDay) return t('proplus.event.allDay');
+/** 時刻帯の表示に使う地名（IANA の最後の区切りの後ろ。`_` は空白） */
+export function zoneName(tz: string): string {
+  return tz.slice(tz.lastIndexOf('/') + 1).replace(/_/g, ' ');
+}
+
+/** 月日（並びは辞書 `date.monthDayShort`。0 埋めの「06」「15」は文字列のまま渡す） */
+function monthDay(local: string, t: TypedTranslator): string {
+  return t('date.monthDayShort', { month: local.slice(5, 7), day: local.slice(8, 10) });
+}
+
+/**
+ * 表示用の時刻（例：「10:00〜11:30」「終日」「終日（12/22まで）」。ja の場合）。終わりの時刻帯が違う時は終わりに地名を付ける。
+ * 終わりの時刻帯が読めない時は、終わりを出さない。
+ */
+export function formatEventTime(e: TripEvent | EventTimes, t: TypedTranslator): string {
+  if (e.allDay) {
+    const last = e.endsLocal;
+    const several = !!last && parseLocal(last, true) !== null && parseLocal(e.startsLocal, true) !== null && last > e.startsLocal;
+    return several ? t('proplus.event.allDayUntil', { date: monthDay(last, t) }) : t('proplus.event.allDay');
+  }
   const s = e.startsLocal.slice(11, 16);
   if (!e.endsLocal) return s;
+  const zone = endZone(e);
+  if (zone !== e.tz && !isValidTimeZone(zone)) return s;
   const sameDay = e.endsLocal.slice(0, 10) === e.startsLocal.slice(0, 10);
-  return t('proplus.event.timeRange', {
-    start: s,
-    // 日をまたぐ終了は「月日 時刻」。月日の並びは辞書（date.monthDayShort）が持つ。0 埋めの「06」「15」は文字列のまま渡して ja の出力（06/15 10:00）を変えない
-    end: sameDay ? e.endsLocal.slice(11, 16) : `${t('date.monthDayShort', { month: e.endsLocal.slice(5, 7), day: e.endsLocal.slice(8, 10) })} ${e.endsLocal.slice(11, 16)}`,
-  });
+  // 日をまたぐ終了は「月日 時刻」
+  const end = sameDay ? e.endsLocal.slice(11, 16) : `${monthDay(e.endsLocal, t)} ${e.endsLocal.slice(11, 16)}`;
+  return t('proplus.event.timeRange', { start: s, end: zone === e.tz ? end : t('proplus.event.endZoned', { end, zone: zoneName(zone) }) });
 }
 
 /** 端末のタイムゾーンと予定のタイムゾーンが違う時に出す注記（例：「現地時間（Europe/Paris）」）。 */
 export function timeZoneNote(eventTz: string, deviceTz: string, t: TypedTranslator): string | null {
   return eventTz === deviceTz ? null : t('proplus.event.timeZoneNote', { tz: eventTz });
+}
+
+/** 予定の行の時刻帯の補足。終わりの時刻帯が違う予定は、端末の時刻帯に関わらず開始と終了の両方を出す */
+export function eventZoneNote(e: TripEvent | EventTimes, deviceTz: string, t: TypedTranslator): string | null {
+  const zone = endZone(e);
+  return e.endsLocal && zone !== e.tz && isValidTimeZone(zone) ? t('proplus.event.timeZonesNote', { start: e.tz, end: zone }) : timeZoneNote(e.tz, deviceTz, t);
+}
+
+/** 到着側の時刻帯のうち、候補に足す物（終日・始まりと同じ・読めない値は null） */
+function otherEndZone(e: TripEvent): string | null {
+  const zone = endZone(e);
+  return zone !== e.tz && isValidTimeZone(zone) ? zone : null;
+}
+
+/** 「前の予定」のチップの候補：その予定の開始と終了の時刻帯（端末の時刻帯と重なる物は除く） */
+export function previousZoneChoices(last: TripEvent | null, deviceTz: string): string[] {
+  if (last === null) return [];
+  return [...new Set([last.tz, otherEndZone(last)])].filter((z): z is string => !!z && z !== deviceTz);
 }
 
 export type CalendarPayload = {
@@ -283,6 +420,11 @@ export function toCalendarPayload(e: TripEvent, placeName: string | null, t: Typ
     startDate = new Date(s.y, s.mo - 1, s.d);
     endDate = new Date(l.y, l.mo - 1, l.d);
   }
+  // 端末のカレンダーは時刻帯が 1 つ（iOS）なので、終わりの現地の時刻はメモに残す
+  const zone = endZone(e);
+  const endNote = e.endsLocal && zone !== e.tz
+    ? t('proplus.event.calendarEndNote', { end: `${monthDay(e.endsLocal, t)} ${e.endsLocal.slice(11, 16)}`, tz: zone })
+    : '';
   return {
     title: e.title,
     startDate,
@@ -290,7 +432,7 @@ export function toCalendarPayload(e: TripEvent, placeName: string | null, t: Typ
     allDay: e.allDay,
     timeZone: e.allDay ? null : e.tz,
     location: placeName,
-    notes: [e.memo, t('proplus.event.calendarNotes', { app: t('app.name'), kind: eventKindLabel(e.kind, t) })].filter(Boolean).join('\n'),
+    notes: [e.memo, endNote, t('proplus.event.calendarNotes', { app: t('app.name'), kind: eventKindLabel(e.kind, t) })].filter(Boolean).join('\n'),
   };
 }
 
@@ -311,7 +453,10 @@ export function googleCalendarUrl(e: TripEvent, placeName: string | null): strin
     const [y, mo, d] = last.split('-').map(Number);
     endLocal = new Date(Date.UTC(y, mo - 1, d + 1)).toISOString().slice(0, 10);
   } else if (e.endsLocal) {
-    endLocal = e.endsLocal;
+    // `ctz` は 1 つなので、終わりは始まりの時刻帯の壁時計に直して渡す
+    const end = endInStartZone(e);
+    if (end === null) return null;
+    endLocal = end;
   } else {
     // 壁時計どうしの足し算（UTCの計算器として使うだけで、タイムゾーンの変換はしない）
     const p = parseLocal(e.startsLocal, false)!;

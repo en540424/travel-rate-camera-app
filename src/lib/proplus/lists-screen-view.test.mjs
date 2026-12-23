@@ -817,7 +817,9 @@ test('静的：入口（_layout・index）と型：3画面の Stack.Screen・ま
   for (const f of ['places.tsx', 'place-edit.tsx', 'events.tsx', 'event-edit.tsx', 'schedule.tsx']) {
     const p = `src/app/proplus/${f}`;
     if (!fs.existsSync(p)) continue;
-    assert.equal(/<Chip[^>]*\b(accessibilityLabel|hitSlop)=/.test(read(p)), false, f);
+    // 期待の変更の理由（H-X56 の検品）：予定の編集の**終了側**のチップ（この端末・前の予定）だけは、開始側と聞き分けられるように読み上げの名前を付けた。その行だけを除いて、今まで通り
+    const rest = read(p).split('\n').filter((line) => !(f === 'event-edit.tsx' && line.includes('selected={draft.endsTz === ') && line.includes('accessibilityLabel={joinSubParts('))).join('\n');
+    assert.equal(/<Chip[^>]*\b(accessibilityLabel|hitSlop)=/.test(rest), false, f);
   }
 });
 

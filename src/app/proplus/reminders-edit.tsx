@@ -37,7 +37,7 @@ import {
 } from '@/lib/proplus/opened-trip-core';
 import { buildRemoveReminderOp, buildSaveReminderOp } from '@/lib/proplus/reminders-ops-core';
 import {
-  allDayRelativeMessageKey, applyReminderDraftPatch, checkReminderDraft, lastEventTz, localYmd, noTripMessageKey, OFFSET_UNIT_KEYS, OFFSET_UNITS, openReminderDraft, openReminderRow,
+  allDayRelativeMessageKey, applyReminderDraftPatch, checkReminderDraft, localYmd, noTripMessageKey, OFFSET_UNIT_KEYS, OFFSET_UNITS, openReminderDraft, openReminderRow, reminderPreviousZones,
   previewReminderFire, REMINDER_ITEM_KIND_KEYS, reminderEventChoices, reminderFormControls, reminderItemChoices, reminderOtherTripNotice, reminderPartTexts, reminderTripEnded,
   REMINDERS_WRITE_NOTICE_KEYS, resolveReminderEdit, selectedTargetChoice, newReminderDraft, offsetUnitMax,
   type ReminderActions, type ReminderDefaults, type ReminderDraft, type RemindersWriteNotice,
@@ -163,7 +163,7 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
   const events = reminderEventChoices(data.events, tripId, draft.trigger === 'relative');
   const items = reminderItemChoices({ state: data, tripId });
   const selectedTarget = selectedTargetChoice(draft, events, items);
-  const previousTz = lastEventTz(data.events, tripId);
+  const previousZones = reminderPreviousZones(data.events, tripId, defaults.deviceTz);
 
   // 別の旅行のものを開いた時（id で直接）は、その旅行の名前を出す（名前を引けない〈消えた〉時は名前なしの案内）。
   // 同じ読み込みから、このフォームの旅行が終了しているかも決める（D7：終了した旅行のリマインダーは追加・編集できるが鳴らない。使用中の旅行と同じ旅行は読まない＝終了していない）
@@ -304,9 +304,7 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
                 />
                 <View style={pp.chips}>
                   <Chip label={t('proplus.event.tz.device', { tz: defaults.deviceTz })} selected={draft.tz === defaults.deviceTz} onPress={() => set({ tz: defaults.deviceTz })} />
-                  {previousTz !== null && previousTz !== defaults.deviceTz && (
-                    <Chip label={t('proplus.event.tz.previous', { tz: previousTz })} selected={draft.tz === previousTz} onPress={() => set({ tz: previousTz })} />
-                  )}
+                  {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} selected={draft.tz === z} onPress={() => set({ tz: z })} />)}
                 </View>
               </>
             )}

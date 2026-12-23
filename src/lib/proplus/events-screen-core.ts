@@ -7,7 +7,7 @@
  * - 追加は**開いた時の旅行**へ保存する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）。他の旅行の予定を id で直接開いた時は、その旅行の名前を出す
  * H-X25 5-B（B2b）：追加の旅行は、経路の引数 `tripId` で開いた旅行（終了した旅行でもよい）が先。その旅行の行が見つからない（形が違う・消えた・読めない）時は `tripNotFound`
  * （使用中の旅行へ落とさない）。新しい予定の既定の日・旅行の期間の外の警告は、**フォームの旅行の行**（`eventFormTrip`）から出す（使用中の旅行の行ではなく）
- * 予定の保存・削除・値（`trip-events-core`・engine・保存の形）は今までと同じ。入力の組み立て（`eventFormInput`）は今までの画面の式のまま
+ * 予定の保存・削除・値（`trip-events-core`・engine・保存の形）は今までと同じ。入力の組み立て（`eventFormInput`）は、H-X56 で終了日と終了のタイムゾーンを足した（どちらも空なら今までの画面の式と同じ結果）
  * （`events-screen-core.test.mjs` が、昔の式を写して同じ結果になることを確かめる）。
  */
 import type { MessageKey, TypedTranslator } from '@/i18n';
@@ -18,7 +18,7 @@ import type { ProPlusAccess } from './proplus-access-core';
 import { isLive, type ProPlusBlockedReason, type ProPlusLoadStatus } from './proplus-v2-core';
 import type { Place } from './places-core';
 import {
-  findDuplicate, googleCalendarUrl, toCalendarPayload, validateEventInput,
+  eventRange, findDuplicate, googleCalendarUrl, hasUsableEnd, parseLocal, previousZoneChoices, toCalendarPayload, validateEventInput,
   type CalendarPayload, type EventInput, type EventKind, type TripEvent,
 } from './trip-events-core';
 
@@ -79,6 +79,10 @@ export function resolveEventEdit(i: EventEditInput): EventEditState {
 
 export type EventDraft = {
   title: string; kind: EventKind; allDay: boolean; date: string; time: string; endTime: string; tz: string; placeId: string | null; memo: string;
+  /** 終了日（空＝開始と同じ日。H-X56） */
+  endDate: string;
+  /** 終了のタイムゾーン（空＝開始と同じ） */
+  endsTz: string;
 };
 
 /** 旅行の期間（日付の初期値・期間の外の警告だけに使う。旅行の選び直し・通貨には触れない）。使用中の旅行の行も、開いている旅行の行（`OpenedTripRow`）もこの形 */
@@ -131,6 +135,14 @@ export function eventLastTz(events: readonly TripEvent[], tripId: number | null)
   return events.filter((e) => e.tripId === tripId && isLive(e)).at(-1)?.tz;
 }
 
+/**
+ * タイムゾーンの欄の「前の予定」のチップの候補（`eventLastTz` と同じ予定の、開始と終了の時刻帯。H-X56）。
+ * **欄の初期値は `eventLastTz` のまま**（到着地は候補に足すだけ）
+ */
+export function eventPreviousZones(events: readonly TripEvent[], tripId: number | null, deviceTz: string): string[] {
+  return previousZoneChoices(events.filter((x) => x.tripId === tripId && isLive(x)).at(-1) ?? null, deviceTz);
+}
+
 /** 生きている予定（無ければ null） */
 export function liveEventById(events: readonly TripEvent[], eventId: string | null): TripEvent | null {
   return eventId === null ? null : events.find((e) => e.id === eventId && isLive(e)) ?? null;
@@ -145,6 +157,8 @@ export function openEventDraft(args: {
 }): EventDraft {
   const cur = args.event;
   const initialDate = parseEventDateParam(args.dateParam, cur === null ? null : cur.id);
+  // 終わりの日は、始まりの日と違う時だけ欄に出す（保存で始まりの日に付け直して捨てないように、ここで保つ）
+  const endDate = cur?.endsLocal?.slice(0, 10) ?? '';
   return {
     title: cur?.title ?? '',
     kind: cur?.kind ?? 'sightseeing',
@@ -155,6 +169,8 @@ export function openEventDraft(args: {
     tz: cur?.tz ?? args.lastTz ?? args.deviceTz,
     placeId: cur?.placeId ?? null,
     memo: cur?.memo ?? '',
+    endDate: cur && endDate !== cur.startsLocal.slice(0, 10) ? endDate : '',
+    endsTz: cur?.endsLocal && !cur.allDay ? cur.endsTz ?? '' : '',
   };
 }
 
@@ -163,14 +179,23 @@ export function applyEventDraftPatch(draft: EventDraft, patch: Partial<EventDraf
   return fieldsEditable ? { ...draft, ...patch } : draft;
 }
 
-// ─── 入力の組み立て（今までの画面の式のまま） ──────────────────────────────────────────
+// ─── 入力の組み立て ──────────────────────────────────────────────────────────────
 
-/** 保存する入力。今までの画面の `buildInput` の式：終日は日付だけ・終了は終日でない時だけ・日付と時刻と tz の前後の空白は除く */
+/**
+ * 保存する入力。日付と時刻と tz の前後の空白は除く。終日は日付だけ（終了日があれば終わりにする）。
+ * 時刻ありの終わりは「終了日（空なら開始の日）＋終了の時刻」。終了日か終了のタイムゾーンがあるのに終了の時刻が空なら `日付T` を渡し、検査で理由を出す（黙って捨てない）
+ */
 export function eventFormInput(draft: EventDraft, tripId: number): EventInput {
-  const startsLocal = draft.allDay ? draft.date.trim() : `${draft.date.trim()}T${draft.time.trim()}`;
-  const endsLocal = draft.allDay || !draft.endTime.trim() ? null : `${draft.date.trim()}T${draft.endTime.trim()}`;
+  const date = draft.date.trim();
+  const endDate = draft.endDate.trim();
+  const startsLocal = draft.allDay ? date : `${date}T${draft.time.trim()}`;
+  const endTime = draft.endTime.trim();
+  const endsTz = draft.allDay ? null : draft.endsTz.trim() || null;
+  let endsLocal: string | null;
+  if (draft.allDay) endsLocal = endDate || null;
+  else endsLocal = endTime || endDate || endsTz !== null ? `${endDate || date}T${endTime}` : null;
   return {
-    tripId, kind: draft.kind, title: draft.title, startsLocal, endsLocal, tz: draft.tz.trim(), allDay: draft.allDay, placeId: draft.placeId, memo: draft.memo,
+    tripId, kind: draft.kind, title: draft.title, startsLocal, endsLocal, tz: draft.tz.trim(), endsTz, allDay: draft.allDay, placeId: draft.placeId, memo: draft.memo,
   };
 }
 
@@ -206,6 +231,35 @@ export function eventSaveWarnings(args: {
 }): string[] {
   const v = validateEventInput(eventFormInput(args.draft, args.tripId), args.t, args.tripRange);
   return v.ok ? v.warnings : [];
+}
+
+// ─── 終わりの欄（H-X56） ──────────────────────────────────────────────────────────────
+
+/** 終了のタイムゾーンの欄を出すか：時刻ありで、終了の時刻か終了のタイムゾーンに値がある時 */
+export function showEndZone(draft: Pick<EventDraft, 'allDay' | 'endTime' | 'endsTz'>): boolean {
+  return !draft.allDay && (draft.endTime.trim() !== '' || draft.endsTz.trim() !== '');
+}
+
+/**
+ * 確かめの 1 行（長さ）。終了日か終了のタイムゾーンが入り、終わりが使え、**瞬間の長さが 0 以上の時だけ**（それ以外は null）。
+ * 時刻ありは「長さ n時間m分」・終日は「n日間」
+ */
+export function eventLengthLine(draft: Pick<EventDraft, 'allDay' | 'date' | 'time' | 'endTime' | 'endDate' | 'tz' | 'endsTz'>, t: TypedTranslator): string | null {
+  if (draft.endDate.trim() === '' && (draft.allDay || draft.endsTz.trim() === '')) return null;
+  const input = eventFormInput({ ...draft, title: '', kind: 'other', placeId: null, memo: '' }, 0);
+  const range = {
+    startsLocal: input.startsLocal, endsLocal: input.endsLocal ?? null, allDay: draft.allDay, tz: input.tz,
+    endsTz: input.endsTz === input.tz ? null : input.endsTz,
+  };
+  if (range.endsLocal === null || parseLocal(range.startsLocal, range.allDay) === null || !hasUsableEnd(range)) return null;
+  if (range.allDay) {
+    const count = (Date.parse(`${range.endsLocal}T00:00:00Z`) - Date.parse(`${range.startsLocal}T00:00:00Z`)) / 86_400_000 + 1;
+    return t('proplus.event.length.days', { count });
+  }
+  const r = eventRange(range);
+  if (r === null) return null;
+  const minutes = Math.round((r.end.getTime() - r.start.getTime()) / 60_000);
+  return minutes < 0 ? null : t('proplus.event.length.time', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
 }
 
 // ─── 部品の出し分け ───────────────────────────────────────────────────────────────────
