@@ -1956,6 +1956,6 @@ export const en: Record<MessageKey, DictValue> = {
   'hardDelete.all.failed.unreadable': 'It can’t be deleted right now. Reopen the app and try again. If this continues, first use “Delete Pro+ data” in Settings.',
   'hardDelete.all.failed.notStartedAfter': 'A new deletion couldn’t be started. Some data may already have been deleted by the deletion you started earlier. The rest may be deleted the next time you open the app.',
   'hardDelete.all.failed.reopen': 'The previous deletion is still being prepared, so a new one hasn’t been started. A deletion you confirmed earlier is still pending and may start the next time you open the app. Close the app and open it again.',
-  'hardDelete.all.failed.busy': 'Try again after the other task has finished. If this continues, reopen the app.',
+  'hardDelete.all.failed.busy': 'Try again after the other task has finished. If this continues, close the app and open it again.',
   'hardDelete.all.writeSlow': 'This is taking a while. If it doesn’t finish, close the app, open it again, and if your data is still there, delete it again.',
 };

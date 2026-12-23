@@ -1956,6 +1956,6 @@ export const es: Record<MessageKey, DictValue> = {
   'hardDelete.all.failed.unreadable': 'Ahora no se puede eliminar. Vuelve a abrir la app e inténtalo de nuevo. Si sigue ocurriendo, usa antes “Eliminar datos de Pro+” en Ajustes.',
   'hardDelete.all.failed.notStartedAfter': 'No se pudo iniciar una nueva eliminación. Es posible que la eliminación que iniciaste antes ya haya borrado algunos datos. El resto podría eliminarse la próxima vez que abras la app.',
   'hardDelete.all.failed.reopen': 'La eliminación anterior aún se está preparando, así que no se ha iniciado una nueva. Queda pendiente una eliminación que confirmaste antes y podría empezar la próxima vez que abras la app. Cierra la app y vuelve a abrirla.',
-  'hardDelete.all.failed.busy': 'Inténtalo de nuevo cuando termine la otra tarea. Si sigue ocurriendo, vuelve a abrir la app.',
+  'hardDelete.all.failed.busy': 'Inténtalo de nuevo cuando termine la otra tarea. Si sigue ocurriendo, cierra la app y vuelve a abrirla.',
   'hardDelete.all.writeSlow': 'Está tardando. Si no termina, cierra la app, vuelve a abrirla y, si tus datos siguen ahí, elimínalos de nuevo.',
 };

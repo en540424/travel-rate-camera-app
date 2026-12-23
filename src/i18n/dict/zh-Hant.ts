@@ -1953,6 +1953,6 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'hardDelete.all.failed.unreadable': '目前無法刪除。請重新開啟 App 後再試。如果問題持續，請先在設定中執行「刪除 Pro+ 資料」。',
   'hardDelete.all.failed.notStartedAfter': '無法開始新的刪除。先前開始的刪除可能已經刪除了部分資料。下次開啟 App 時可能會繼續刪除其餘資料。',
   'hardDelete.all.failed.reopen': '上一次刪除的準備尚未完成，因此沒有開始新的刪除。先前確認的刪除尚未執行，下次開啟 App 時可能會開始。請結束 App 後重新開啟。',
-  'hardDelete.all.failed.busy': '請等其他處理完成後再試。如果問題持續，請重新開啟 App。',
+  'hardDelete.all.failed.busy': '請等其他處理完成後再試。如果問題持續，請結束 App 後重新開啟。',
   'hardDelete.all.writeSlow': '花費時間較長。如果一直沒有完成，請結束 App 後重新開啟；如果資料仍在，請再刪除一次。',
 };
