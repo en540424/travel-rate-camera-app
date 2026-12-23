@@ -48,11 +48,11 @@ function screen(o = {}) {
   const trip = o.trip ?? { status: 'ready', tripId, row: o.row === undefined ? row(o.over) : o.row };
   const base = buildTripHubBase({
     tripId, trip, totals: o.totals ?? { status: 'ready', tripId, totals: TOTALS }, activeTripId: 'activeTripId' in o ? o.activeTripId : 7,
-    recordable: o.recordable ?? true, today: TODAY, now: NOW, staleConfirmed: false,
+    recordable: o.recordable ?? true, today: TODAY, now: o.now ?? NOW, staleConfirmed: o.staleConfirmed ?? false,
   });
   const plus = buildTripHubPlus({
     access, loadStatus: o.loadStatus ?? { status: 'ok' }, deleteIncomplete: o.deleteIncomplete ?? false, saveUnknown: o.saveUnknown ?? false, state, tripId, trip,
-    today: { date: TODAY, tz: 'Asia/Tokyo' }, now: NOW, endedTrips: o.endedTrips ?? { status: 'ready', ids: new Set() },
+    today: { date: TODAY, tz: 'Asia/Tokyo' }, now: o.now ?? NOW, endedTrips: o.endedTrips ?? { status: 'ready', ids: new Set() },
   });
   return buildTripHubScreen({
     route: parseRouteTripId(o.route), base, plus, access, activeTripId: 'activeTripId' in o ? o.activeTripId : 7, data: state,
@@ -109,14 +109,14 @@ test('次の予定：今日の時刻・題・行き先（その予定を目立�
   assert.deepEqual(later.href, scheduleAt({ date: '2026-12-09', event: 'b', tripId: '7' }));
 });
 
-test('予定が 0 件は「まだありません」。予定はあるが次が無い時は「これからの予定はありません」（「まだありません」と言わない）', () => {
+test('予定が 0 件は「まだありません」。予定はあるが次が無い時は「これから始まる予定はありません」（「まだありません」と言わない）', () => {
   const none = head(screen()).hero;
   assert.equal(none.kind, 'noEvents');
   assert.equal(none.title, '予定はまだありません');
   assert.deepEqual(none.button, { label: '旅行の予定を開く', href: scheduleAt({ tripId: '7' }) });
   const past = screen({ data: data({ events: [ev('a', '08:00')] }) });
   assert.equal(head(past).hero.kind, 'noUpcoming');
-  assert.equal(head(past).hero.title, 'これからの予定はありません');
+  assert.equal(head(past).hero.title, 'これから始まる予定はありません');
   assert.equal(head(past).hero.body, null);
   assert.ok(!allText(past).includes('まだありません'));
 });
@@ -141,7 +141,7 @@ test('今日の欄：続いている予定・終日・次の予定から 3 件�
   const today = part(s, 'today');
   assert.equal(today.heading, '今日 12月8日（火）');
   assert.deepEqual(today.rows.map((r) => r.id), ['cont', 'all', 'a', 'b', 'c']);
-  assert.equal(today.count.label, '今日の予定 6件');
+  assert.equal(today.count.label, '今日の予定 7件');
   assert.deepEqual(today.count.href, scheduleAt({ date: TODAY, tripId: '7' }));
   assert.deepEqual(today.rows[2].href, scheduleAt({ date: TODAY, event: 'a' }));
 });
@@ -312,7 +312,7 @@ test('保存の結果が分からない時は今の文', () => {
 
 test('使用中の旅行が無い：日常の買い物の数の 1 行（登録がある時だけ）', () => {
   const none = { tripId: null, trip: { status: 'idle' }, activeTripId: null };
-  assert.deepEqual(screen(none), { kind: 'noTrip', blocked: null, saveUnknown: null, daily: null });
+  assert.deepEqual(screen(none), { kind: 'noTrip', accessNotice: false, blocked: null, saveUnknown: null, daily: null });
   const s = screen({ ...none, data: data({ listItems: [item('d', 'shopping', { tripId: null })] }) });
   assert.equal(s.daily.value, '日常 未購入1');
   assert.deepEqual(s.daily.href, { pathname: '/proplus/lists', params: { kind: 'shopping', scope: 'daily' } });
@@ -325,4 +325,92 @@ test('お金：国内の旅行・自動の値がまだ無い旅行・手動の�
   assert.deepEqual(part(screen({ over: { rate_mode: 'auto', manual_rate: 0 } }), 'money').rate, ['自動取得のレートがまだありません']);
   // 画面に出る文に、辞書のキーがそのまま残らない
   for (const s of [screen(), screen({ over: { rate_mode: 'auto' } }), screen({ access: 'upsell' })]) assert.ok(!/"(fx|proplus|trip|converter|record)\.[a-z]/i.test(allText(s).replace(/"(kind|key|id|pathname)":"[^"]*"/g, '')));
+});
+
+const allDay = (id, date, over = {}) => ev(id, date, { startsLocal: date, allDay: true, ...over });
+
+test('次の予定は終日も見る：明日以降の終日が時刻つきより前の日なら終日。時刻つきが無ければ今日以降の一番早い終日。続いている泊まりは入れない', () => {
+  const next = (events) => head(screen({ data: data({ events }) })).hero;
+  const only = next([allDay('y', '2026-12-10'), allDay('x', '2026-12-09', { placeId: 'pl', kind: 'sightseeing' })]);
+  assert.deepEqual([only.kind, only.label, only.time, only.title], ['next', '次の予定 12月9日（水）', '終日', '予定x']);
+  assert.deepEqual(only.href, scheduleAt({ date: '2026-12-09', event: 'x' }));
+  assert.equal(next([allDay('x', '2026-12-09'), ev('t', '2026-12-10T10:00')]).title, '予定x');
+  assert.equal(next([allDay('x', '2026-12-09'), ev('t', '2026-12-09T10:00')]).title, '予定t');
+  // 今日の終日は、時刻つきの次があれば後ろ。時刻つきが無ければ今日の終日
+  assert.equal(next([allDay('x', TODAY), ev('t', '2026-12-10T10:00')]).title, '予定t');
+  assert.equal(next([allDay('x', TODAY), allDay('y', '2026-12-09'), ev('t', '2026-12-10T10:00')]).title, '予定y');
+  assert.equal(next([allDay('x', TODAY), allDay('y', '2026-12-09')]).label, '次の予定 今日');
+  const stay = next([allDay('h', '2026-12-07', { endsLocal: '2026-12-10', kind: 'lodging' })]);
+  assert.deepEqual([stay.kind, stay.title], ['noUpcoming', 'これから始まる予定はありません']);
+});
+
+const today = (events, now) => part(screen({ data: data({ events }), now: new Date(now) }), 'today');
+const ids = (s) => s.rows.map((r) => r.id);
+const HNL = { tz: 'Pacific/Honolulu' };
+const flight = [
+  ev('narita', '10:00', { endsLocal: `${TODAY}T12:00` }),
+  ev('flight', '20:00', { endsLocal: `${TODAY}T08:00`, endsTz: 'Pacific/Honolulu', kind: 'transport' }),
+  ev('lunch', '12:00', HNL), ev('dinner', '18:00', HNL),
+];
+
+test('今日の欄は実際の時刻で決める：時刻帯をまたぐ日も、いまの予定 → これからの順で、過ぎた予定を残さない', () => {
+  assert.deepEqual(ids(today(flight, `${TODAY}T09:00:00+09:00`)), ['narita', 'flight', 'lunch']);
+  assert.deepEqual(ids(today(flight, `${TODAY}T13:00:00+09:00`)), ['flight', 'lunch', 'dinner']);
+  const night = today(flight, `${TODAY}T21:00:00+09:00`);
+  assert.deepEqual(ids(night), ['flight', 'lunch', 'dinner']);
+  assert.match(night.rows[0].title, /08:00.*まで/);
+  // 東京 10:00 とバンコク 09:00（東京の 11:00）
+  assert.deepEqual(ids(today([ev('bkk', '09:00', { tz: 'Asia/Bangkok' }), ev('tyo', '10:00')], `${TODAY}T09:00:00+09:00`)), ['tyo', 'bkk']);
+  // 次の予定がオークランドの明日の日付でも、今日の残りは出す
+  const akl = [ev('noon', '17:30'), ev('akl', '2026-12-09T00:30', { tz: 'Pacific/Auckland' }), ev('late', '22:00')];
+  assert.deepEqual(ids(today(akl, `${TODAY}T18:00:00+09:00`)), ['late']);
+  // 終わりを入れていない予定は「いま」に残さない
+  assert.deepEqual(ids(today([ev('open', '08:00')], `${TODAY}T09:00:00+09:00`)), []);
+});
+
+test('今日の欄：これから始まる予定が今日でなくても、いま行われている予定があれば旅行前でも出す。件数は今日と続きの合計', () => {
+  const over = { started_at: '2026-12-20', ended_at: '2026-12-22' };
+  const running = ev('r', '2026-12-09T01:00', { tz: 'Pacific/Auckland', endsLocal: '2026-12-09T03:00' });
+  assert.deepEqual(ids(part(screen({ over, data: data({ events: [running] }), now: new Date(`${TODAY}T22:00:00+09:00`) }), 'today')), ['r']);
+  const cont = ev('c', '2026-12-07T22:00', { endsLocal: `${TODAY}T11:00` });
+  assert.equal(today([cont, ev('a', '13:00')], `${TODAY}T09:00:00+09:00`).count.label, '今日の予定 2件');
+});
+
+test('主役と今日の行の注記：重なり・場所・時刻帯。消した場所の名前は出さない', () => {
+  const places = [{ id: 'p', tripId: 7, name: '寺院', ...meta }, { id: 'gone', tripId: 7, name: '消した所', ...meta, deletedAt: STAMP }];
+  const events = [ev('a', '13:00', { placeId: 'p', tz: 'Asia/Bangkok', endsLocal: `${TODAY}T15:00` }), ev('b', '15:30', { placeId: 'gone', endsLocal: `${TODAY}T16:30` })];
+  const s = screen({ data: data({ events, places }) });
+  const hero = head(s).hero;
+  const [a, b] = part(s, 'today').rows;
+  for (const sub of [hero.sub, a.sub]) {
+    assert.match(sub, /寺院/);
+    assert.match(sub, /時間が重なっています/);
+    assert.match(sub, /Bangkok/);
+  }
+  assert.ok(!b.sub.includes('消した所'), b.sub);
+});
+
+test('契約切れ（閲覧のみ）：頭に案内を出し、予定が 0 件でも登録を勧めない', () => {
+  const s = screen({ access: 'read_only' });
+  assert.equal(s.accessNotice, true);
+  assert.deepEqual([head(s).hero.kind, head(s).hero.body], ['noEvents', null]);
+  assert.equal(screen().accessNotice, false);
+  assert.equal(screen({ access: 'upsell' }).accessNotice, false);
+  assert.equal(screen({ loadStatus: { status: 'blocked', reason: 'read_error' } }).accessNotice, true);
+});
+
+test('レートの古い・確認が必要の文', () => {
+  const auto = (date) => ({ rate_mode: 'auto', manual_rate: 0, auto_rate: 4.4, auto_rate_local: 'THB', auto_rate_home: 'JPY', auto_rate_date: date, auto_rate_provider: 'ecb', auto_rate_fetched_at: `${date}T00:00:00.000Z` });
+  const notes = (date) => part(screen({ over: auto(date) }), 'money').rate.slice(2);
+  assert.deepEqual(notes('2026-12-04'), [t('fx.state.stale')]);
+  assert.deepEqual(notes('2026-11-28'), [t('fx.state.needsConfirmation')]);
+  // 利用者が確認して使っている値は、古いと伝える
+  assert.deepEqual(part(screen({ over: auto('2026-11-28'), staleConfirmed: true }), 'money').rate.slice(2), [t('fx.state.stale')]);
+});
+
+test('旅行が無い時の保存の結果が不明・終了した旅行の残り予算の読み込み中', () => {
+  const none = { tripId: null, trip: { status: 'idle' }, activeTripId: null };
+  assert.equal(screen({ ...none, saveUnknown: true }).saveUnknown, t('proplus.notes.saveUnknown'));
+  const ended = head(screen({ over: { archived_at: STAMP }, totals: { status: 'loading' } })).hero;
+  assert.equal(ended.sub, t('proplus.ui.listJoin', { a: '残り予算', b: '読み込み中…' }));
 });

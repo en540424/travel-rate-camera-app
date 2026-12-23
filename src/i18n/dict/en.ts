@@ -1319,7 +1319,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.schedule.reminders.failed': 'Couldn’t load reminders',
   'proplus.hub.title': 'Trip guide',
   'proplus.hub.openSchedule': 'Open trip schedule',
-  'proplus.hub.noUpcoming': 'No upcoming events',
+  'proplus.hub.noUpcoming': 'No more upcoming events',
   'proplus.hub.today': 'Today, {date}',
   'proplus.hub.todayCount': { one: '{count} event today', other: '{count} events today' },
   'proplus.hub.next': 'Next event: {date}',

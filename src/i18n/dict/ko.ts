@@ -1316,7 +1316,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.schedule.reminders.failed': '리마인더를 읽지 못했습니다',
   'proplus.hub.title': '여행 안내서',
   'proplus.hub.openSchedule': '여행 일정 열기',
-  'proplus.hub.noUpcoming': '예정된 일정이 없습니다',
+  'proplus.hub.noUpcoming': '앞으로 시작하는 일정이 없습니다',
   'proplus.hub.today': '오늘 {date}',
   'proplus.hub.todayCount': { other: '오늘 일정 {count}건' },
   'proplus.hub.next': '다음 일정 {date}',

@@ -2,7 +2,7 @@
  * 予定の画面の「日ごとの流れ」（PP-02。設計書 design/pp01-hub-screen-and-pp02-day-flow-design-2026-12.md §3）。純粋関数。
  * 値の決め（空き・その日のリマインダー・門）は `buildDayDigest` のまま。ここは、選んだ日の「続いている予定・終日・時刻の流れ」を描く順に並べるだけ。
  */
-import { buildDayDigest, type HubPlusInput, type HubTripLoad, type HubTripRow } from './trip-hub-core';
+import { buildDayDigest, dayReminderZone, type HubPlusInput, type HubTripLoad, type HubTripRow } from './trip-hub-core';
 import { endZone, eventRange, localToDate, wallTextAt, type TripEvent } from './trip-events-core';
 
 /** この長さ以上の空きだけを出す */
@@ -12,11 +12,11 @@ export type DayFlowItem =
   | { kind: 'event'; event: TripEvent }
   /** `times` が null＝前の予定の終わりと次の予定の始まりの時刻帯が違う（時刻を出さない）。値は現地の壁時計 `YYYY-MM-DDTHH:mm` */
   | { kind: 'gap'; afterId: string; beforeId: string; minutes: number; times: { from: string; to: string } | null; endAssumed: boolean }
-  /** `local` は `DayFlow.tz` の壁時計 */
-  | { kind: 'reminder'; id: string; title: string; local: string };
+  /** `local` は `tz` の壁時計（予定に付いた物は予定の時刻帯、ほかは `DayFlow.tz`） */
+  | { kind: 'reminder'; id: string; title: string; local: string; tz: string };
 
 export type DayFlow = {
-  /** リマインダーの時刻を出す時刻帯（`digest.tz`） */
+  /** その日の計算に使った時刻帯（`digest.tz`） */
   tz: string;
   continuing: readonly TripEvent[];
   allDay: readonly TripEvent[];
@@ -75,7 +75,8 @@ export function buildScheduleDayFlow(input: HubPlusInput & { date: string }): Da
       const row = input.state.reminders.find((x) => x.id === r.id);
       if (!row) continue;
       const ms = Date.parse(r.fireAt);
-      entries.push({ ms, item: { kind: 'reminder', id: r.id, title: row.title, local: wallTextAt(ms, digest.tz) } });
+      const tz = dayReminderZone(input.state, row, digest.tz);
+      entries.push({ ms, item: { kind: 'reminder', id: r.id, title: row.title, local: wallTextAt(ms, tz), tz } });
     }
   }
 

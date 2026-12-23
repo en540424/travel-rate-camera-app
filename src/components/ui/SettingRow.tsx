@@ -17,10 +17,12 @@ export interface SettingRowProps {
   danger?: boolean;
   /** 押した後の待ち：回る印を出し、押せなくして、読み上げの状態も busy にする */
   busy?: boolean;
+  /** 長い値の時、題を切らずに値の側を縮める（値は 2 行まで） */
+  shrinkValue?: boolean;
 }
 
 /** 設定・データ管理の1行（左ラベル / 右に値・バッジ・シェブロン）。SettingSection 内で使用。 */
-export function SettingRow({ label, value, badge, icon, onPress, danger, busy = false }: SettingRowProps) {
+export function SettingRow({ label, value, badge, icon, onPress, danger, busy = false, shrinkValue = false }: SettingRowProps) {
   return (
     <Pressable
       onPress={onPress}
@@ -28,10 +30,10 @@ export function SettingRow({ label, value, badge, icon, onPress, danger, busy = 
       accessibilityState={busy ? { busy: true, disabled: true } : undefined}
       style={({ pressed }) => [styles.row, pressed && onPress != null && styles.pressed]}>
       {icon != null && <View style={styles.icon}>{icon}</View>}
-      <ThemedText style={[styles.label, danger && styles.labelDanger]} numberOfLines={1}>
+      <ThemedText style={[styles.label, shrinkValue && styles.labelWhole, danger && styles.labelDanger]} numberOfLines={shrinkValue ? undefined : 1}>
         {label}
       </ThemedText>
-      <View style={styles.right}>
+      <View style={[styles.right, shrinkValue && styles.rightShrink]}>
         {busy && <ActivityIndicator size="small" color={color.primary} />}
         {badge != null && (
           <View style={styles.badge}>
@@ -39,7 +41,7 @@ export function SettingRow({ label, value, badge, icon, onPress, danger, busy = 
           </View>
         )}
         {value != null && value !== '' && (
-          <ThemedText style={styles.value} numberOfLines={1}>
+          <ThemedText style={[styles.value, shrinkValue && styles.valueShrink]} numberOfLines={shrinkValue ? 2 : 1}>
             {value}
           </ThemedText>
         )}
@@ -75,6 +77,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: color.text,
   },
+  labelWhole: {
+    flexGrow: 1,
+    flexShrink: 0,
+    flexBasis: 'auto',
+    maxWidth: '70%',
+  },
   labelDanger: {
     color: color.danger,
   },
@@ -83,6 +91,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     flexShrink: 0,
+  },
+  rightShrink: {
+    flexShrink: 1,
+  },
+  valueShrink: {
+    flexShrink: 1,
+    textAlign: 'right',
   },
   value: {
     fontSize: 13,

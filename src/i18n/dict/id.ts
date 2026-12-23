@@ -1316,7 +1316,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.schedule.reminders.failed': 'Tidak dapat memuat pengingat',
   'proplus.hub.title': 'Panduan perjalanan',
   'proplus.hub.openSchedule': 'Buka jadwal perjalanan',
-  'proplus.hub.noUpcoming': 'Tidak ada acara mendatang',
+  'proplus.hub.noUpcoming': 'Tidak ada acara yang akan dimulai',
   'proplus.hub.today': 'Hari ini, {date}',
   'proplus.hub.todayCount': { other: '{count} acara hari ini' },
   'proplus.hub.next': 'Acara berikutnya: {date}',

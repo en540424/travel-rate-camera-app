@@ -17,6 +17,7 @@ import { test } from 'node:test';
 import { findAll, loadMapCanvas, mountScreen, readSource, summarize } from './schedule-screen-harness.mjs';
 
 const NEW_SRC = readSource(new URL('../../app/proplus/schedule.tsx', import.meta.url));
+const dayFlowCore = await import('./schedule-day-flow-core.ts');
 const OLD_SRC = readSource(new URL('./schedule-screen-8360130.fixture.txt', import.meta.url));
 
 let seq = 0;
@@ -604,4 +605,28 @@ test('React Compiler を通した画面でも、端末の時刻帯を変えて�
   s.nowMs = t0 + 60_000;
   m.focus();
   assert.deepEqual(selected(m.render()), ['12月3日（木）']);
+});
+
+test('React Compiler を通した画面：選んだ日の流れは、何も変わらない描き直しで計算し直さない（画面の最適化もやめない）', () => {
+  const require_ = createRequire(import.meta.url);
+  const logged = [];
+  const { code } = require_('@babel/core').transformSync(NEW_SRC, {
+    filename: 'schedule.tsx', babelrc: false, configFile: false, parserOpts: { plugins: ['typescript', 'jsx'] },
+    plugins: [[require_.resolve('babel-plugin-react-compiler'), { logger: { logEvent: (_file, e) => logged.push(e) } }]],
+  });
+  assert.deepEqual(logged.filter((e) => e.kind !== 'CompileSuccess').map((e) => e.kind), [], '画面も hook も最適化できている');
+  assert.deepEqual(logged.map((e) => e.fnName).sort(), ['ScheduleScreen', 'useDayFlow']);
+  let calls = 0;
+  const s = scene({ events: [ev('2026-12-08', '12:00')], nowMs: tokyo('2026-12-08T10:00:00') });
+  s.requireOverrides = { '@/lib/proplus/schedule-day-flow-core': { ...dayFlowCore, buildScheduleDayFlow: (input) => { calls += 1; return dayFlowCore.buildScheduleDayFlow(input); } } };
+  s.extendRequire = ({ react }) => ({ 'react/compiler-runtime': { c: (size) => react.useMemo(() => Array(size).fill(Symbol.for('react.memo_cache_sentinel')), []) } });
+  const m = mountScreen(code, s);
+  m.render();
+  m.render();
+  const settled = calls;
+  assert.ok(settled > 0);
+  m.render();
+  m.render();
+  m.render();
+  assert.equal(calls, settled);
 });

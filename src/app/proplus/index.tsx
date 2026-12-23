@@ -47,7 +47,7 @@ export default function ProPlusHome() {
       {/* 旅のしおり（PP-01 の旅行ハブ）。使用中の旅行がある時だけ */}
       {activeTrip != null && (
         <SectionCard padding={0}>
-          <SettingRow label={t('proplus.hub.title')} value={activeTrip.name} onPress={() => router.push('/proplus/trip-hub')} />
+          <SettingRow label={t('proplus.hub.title')} value={activeTrip.name} shrinkValue onPress={() => router.push('/proplus/trip-hub')} />
         </SectionCard>
       )}
       {/* 使用中の旅行が無い時だけ：案内と、新しい旅行を作る・旅行の一覧（終了した旅行を含む）への道（旅行は選ばない。H-X28 3-A） */}

@@ -1316,7 +1316,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.schedule.reminders.failed': '无法读取提醒',
   'proplus.hub.title': '旅行手册',
   'proplus.hub.openSchedule': '打开旅行行程',
-  'proplus.hub.noUpcoming': '没有接下来的日程',
+  'proplus.hub.noUpcoming': '没有即将开始的日程',
   'proplus.hub.today': '今天 {date}',
   'proplus.hub.todayCount': { other: '今天的日程 {count} 项' },
   'proplus.hub.next': '下一个日程 {date}',

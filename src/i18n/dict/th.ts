@@ -1316,7 +1316,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.schedule.reminders.failed': 'อ่านการแจ้งเตือนไม่ได้',
   'proplus.hub.title': 'สมุดคู่มือทริป',
   'proplus.hub.openSchedule': 'เปิดกำหนดการทริป',
-  'proplus.hub.noUpcoming': 'ไม่มีกำหนดการที่กำลังจะมาถึง',
+  'proplus.hub.noUpcoming': 'ไม่มีกำหนดการที่จะเริ่มต่อจากนี้',
   'proplus.hub.today': 'วันนี้ {date}',
   'proplus.hub.todayCount': { other: 'กำหนดการวันนี้ {count} รายการ' },
   'proplus.hub.next': 'กำหนดการถัดไป {date}',

@@ -83,7 +83,9 @@ function readWhileFocused<T>(read: () => Promise<T>, done: (value: T) => void, f
  * Pro+ の入力（`HubPlusInput`）を作る部分。ハブと、予定の画面の日ごとの流れが使う（記録の合計は読まない）。旅行の行・「今日」・時計は呼ぶ側が渡す。
  * 読むのは、今の Pro+ の store と、終了した旅行の一覧（通知が鳴る権利の時だけ）。返す値は、入力が同じなら同じ物
  */
-export function useHubPlusInput({ tripId, trip, today, now }: Pick<HubPlusInput, 'tripId' | 'trip' | 'today' | 'now'>): HubPlusInput {
+export function useHubPlusInput(
+  { tripId, trip, today, now, skipEndedTrips = false }: Pick<HubPlusInput, 'tripId' | 'trip' | 'today' | 'now'> & { skipEndedTrips?: boolean },
+): HubPlusInput {
   const access = useProPlusAccess();
   const data = useProPlusStore((s) => s.data);
   const loadStatus = useProPlusStore((s) => s.loadStatus);
@@ -91,8 +93,8 @@ export function useHubPlusInput({ tripId, trip, today, now }: Pick<HubPlusInput,
   const saveUnknown = useProPlusStore((s) => s.saveUnknown);
   const { readAllTrips } = useTripReader();
   const [endedTrips, setEndedTrips] = useState<HubEndedTrips>({ status: 'loading' });
-  // 終了した旅行の一覧を使うのは、通知が鳴る権利の時だけ
-  const wantsEndedTrips = access === 'full';
+  // 終了した旅行の一覧を使うのは、通知が鳴る権利の時だけ（呼ぶ側が使わないと言う間も読まない）
+  const wantsEndedTrips = access === 'full' && !skipEndedTrips;
 
   useFocusEffect(
     useCallback(() => {

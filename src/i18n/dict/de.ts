@@ -1316,7 +1316,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.schedule.reminders.failed': 'Erinnerungen konnten nicht geladen werden',
   'proplus.hub.title': 'Reiseheft',
   'proplus.hub.openSchedule': 'Reiseplan öffnen',
-  'proplus.hub.noUpcoming': 'Keine anstehenden Termine',
+  'proplus.hub.noUpcoming': 'Keine weiteren Termine',
   'proplus.hub.today': 'Heute, {date}',
   'proplus.hub.todayCount': { one: '{count} Termin heute', other: '{count} Termine heute' },
   'proplus.hub.next': 'Nächster Termin: {date}',

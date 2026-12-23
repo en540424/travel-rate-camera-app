@@ -44,6 +44,9 @@ export function useAllHistory(options: UseAllHistoryOptions = {}) {
    */
   const [totalsByTrip, setTotalsByTrip] = useState<Map<number, BudgetTotals>>(new Map());
 
+  /** 一度読み終えたか。偽の間の `totalsByTrip` の空は「使った分 0」ではない */
+  const [loaded, setLoaded] = useState(false);
+
   const load = useCallback(async () => {
     const [rows, trips, totals] = await Promise.all([
       rangeFrom !== undefined && rangeTo !== undefined
@@ -55,6 +58,7 @@ export function useAllHistory(options: UseAllHistoryOptions = {}) {
     setHistory(rows);
     setTripMap(new Map(trips.map((t) => [t.id, t])));
     setTotalsByTrip(totals);
+    setLoaded(true);
   }, [db, rangeFrom, rangeTo]);
 
   useEffect(() => {
@@ -80,5 +84,5 @@ export function useAllHistory(options: UseAllHistoryOptions = {}) {
     await reloadAfterWrite();
   }
 
-  return { history, tripMap, totalsByTrip, reload: load, togglePurchased, removeEntry };
+  return { history, tripMap, totalsByTrip, loaded, reload: load, togglePurchased, removeEntry };
 }

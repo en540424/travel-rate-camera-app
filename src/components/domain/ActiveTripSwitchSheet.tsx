@@ -31,7 +31,7 @@ export interface ActiveTripSwitchSheetProps {
  * 残り予算＝予算−購入済み合計（候補は差し引かない）。集計はSQL（totalsByTrip）で表示上限に依存しない。
  */
 export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, onSelect, onDismiss }: ActiveTripSwitchSheetProps) {
-  const { totalsByTrip } = useAllHistory();
+  const { totalsByTrip, loaded } = useAllHistory();
   const { height: windowHeight } = useWindowDimensions();
   // このファイルでは旅行の行を `t` と呼ぶ（TripRow）ため、翻訳関数は `tr`
   const tr = useT();
@@ -55,7 +55,10 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
           const used = totals.purchasedTotalJpy;
           const remaining = computeBudgetStatsFromTotals(totals, t.budget_jpy, budgetUnitsForHome(t.target_currency)).remainingBudget;
           const ratePart = isDomesticTrip(t) ? tr('rateSetup.hero.domestic') : tripShortRateText(t, rateNow, rateLabels);
-          const moneyPart = archived
+          // 合計を読み終えるまで、使った分に依る金額は出さない（0 とみなした残り予算を見せない）
+          const moneyPart = !loaded && (archived || t.budget_jpy > 0)
+            ? null
+            : archived
             ? tr('trip.used', { amount: formatHomeAmount(used, tripHomeCurrency(t)) })
             : t.budget_jpy > 0
               ? tr('home.hero.remaining', { amount: formatHomeAmount(remaining, tripHomeCurrency(t)) })
@@ -85,7 +88,7 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
                 <View style={styles.rowSubLine}>
                   <CurrencyFlagImage currency={t.base_currency} size={13} outlined />
                   <ThemedText style={styles.rowSub} numberOfLines={1}>
-                    {tr('tripSwitch.rowSub', { rate: ratePart, money: moneyPart })}
+                    {moneyPart === null ? ratePart : tr('tripSwitch.rowSub', { rate: ratePart, money: moneyPart })}
                   </ThemedText>
                 </View>
               </View>

@@ -190,3 +190,17 @@ test('旅行の行を 2 欄だけにしても、要約は全部の欄を持つ�
   }
   assert.deepEqual(dayFlowTrip(null, false), { status: 'idle' });
 });
+
+test('リマインダーの日：予定に付いた物は予定の時刻帯（リマインダーの画面と同じ日・時刻）。付いていない物は流れの時刻帯', async () => {
+  const { reminderFireView } = await import('./reminders-screen-core.ts');
+  const events = [ev('hnl', '18:00', { tz: 'Pacific/Honolulu' })];
+  const attached = reminder('d', { kind: 'relative', offsetMinutes: 30 }, { target: { type: 'event', eventId: 'hnl' } });
+  // 東京の 12/9 12:30（ホノルルの 12/8 17:30）
+  const free = at('12:30', { id: 'f', date: '2026-12-09' });
+  const view = reminderFireView({ events, listItems: [] }, attached);
+  assert.deepEqual([view.date, view.time], [DATE, '17:30']);
+  const reminders = [attached, free];
+  const items = (date) => flow({ events, reminders, date }).timeline.filter((x) => x.kind === 'reminder').map((x) => [x.id, x.local, x.tz]);
+  assert.deepEqual(items(DATE), [['d', `${DATE}T17:30`, 'Pacific/Honolulu']]);
+  assert.deepEqual(items('2026-12-09'), [['f', '2026-12-09T12:30', 'Asia/Tokyo']]);
+});

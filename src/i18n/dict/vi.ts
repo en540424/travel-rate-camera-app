@@ -1318,7 +1318,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.schedule.reminders.failed': 'Không thể đọc lời nhắc',
   'proplus.hub.title': 'Sổ tay chuyến đi',
   'proplus.hub.openSchedule': 'Mở lịch trình chuyến đi',
-  'proplus.hub.noUpcoming': 'Không có sự kiện sắp tới',
+  'proplus.hub.noUpcoming': 'Không còn sự kiện nào sắp bắt đầu',
   'proplus.hub.today': 'Hôm nay, {date}',
   'proplus.hub.todayCount': { other: '{count} sự kiện hôm nay' },
   'proplus.hub.next': 'Sự kiện tiếp theo: {date}',

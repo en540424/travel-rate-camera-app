@@ -15,19 +15,23 @@ import { useT } from '@/i18n';
 export function TripHubSwitch({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const t = useT();
   const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip } = useTrips();
-  const [trips, setTrips] = useState<TripRow[] | null>(null);
+  // 開いた回ごとに、一覧を読み直してシートを作り直す（シートが持つ合計も読み直る）。閉じただけでは外さない（iOS の `onDismiss` が要る）
+  const [opening, setOpening] = useState({ visible: false, count: 0 });
+  if (opening.visible !== visible) setOpening({ visible, count: visible ? opening.count + 1 : opening.count });
+  const [read, setRead] = useState<{ count: number; trips: TripRow[] } | null>(null);
+  const count = opening.count;
   const [limitTargetId, setLimitTargetId] = useState<number | null>(null);
   const pendingLimitTargetRef = useRef<number | null>(null);
   const endingRef = useRef(false);
 
   const failed = () => Alert.alert(t('trip.alert.switchFailed.title'), t('tripEdit.alert.tryAgain'), [{ text: t('common.ok') }]);
 
-  // 開くたびに読み直す（読めるまでシートを出さない）
+  // 読めるまでシートを出さない（前の回の一覧を見せない）
   useEffect(() => {
     if (!visible) return undefined;
     let alive = true;
     loadTrips().then(
-      (rows) => { if (alive) setTrips(rows); },
+      (rows) => { if (alive) setRead({ count, trips: rows }); },
       (err) => {
         console.warn('[trip-hub switch load]', err);
         if (!alive) return;
@@ -36,7 +40,7 @@ export function TripHubSwitch({ visible, onClose }: { visible: boolean; onClose:
       },
     );
     return () => { alive = false; };
-  }, [visible, loadTrips, onClose, t]);
+  }, [visible, count, loadTrips, onClose, t]);
 
   async function handleSwitch(id: number) {
     try {
@@ -82,11 +86,12 @@ export function TripHubSwitch({ visible, onClose }: { visible: boolean; onClose:
 
   return (
     <>
-      {trips !== null && (
+      {read !== null && read.count === count && (
         <ActiveTripSwitchSheet
+          key={read.count}
           visible={visible}
           onClose={onClose}
-          trips={trips}
+          trips={read.trips}
           activeTripId={activeTrip?.id ?? null}
           onSelect={handleSelect}
           onDismiss={handleDismiss}

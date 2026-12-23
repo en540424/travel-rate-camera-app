@@ -320,7 +320,7 @@ test('Plus：契約切れ・保存の結果が分からない・空のデータ'
 
 test('0 件：全部の欄が 0・null・空', () => {
   assert.deepEqual(sections(state()), {
-    todayEvents: [], todayAllDay: [], continuing: [], nextEvent: null, overlaps: [], events: 0, reminders: 0, nextReminder: { state: 'none' },
+    todayEvents: [], todayAllDay: [], continuing: [], nextEvent: null, nextAllDay: null, todayNow: [], todayUpcoming: [], overlaps: [], events: 0, reminders: 0, nextReminder: { state: 'none' },
     packing: {
       checked: 0, total: 0,
       byPhase: { before_departure: { checked: 0, total: 0 }, before_return: { checked: 0, total: 0 }, none: { checked: 0, total: 0 } },

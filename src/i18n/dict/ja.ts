@@ -1319,7 +1319,7 @@ export const ja = {
   'proplus.schedule.reminders.failed': 'リマインダーを読めませんでした',
   'proplus.hub.title': '旅のしおり',
   'proplus.hub.openSchedule': '旅行の予定を開く',
-  'proplus.hub.noUpcoming': 'これからの予定はありません',
+  'proplus.hub.noUpcoming': 'これから始まる予定はありません',
   'proplus.hub.today': '今日 {date}',
   'proplus.hub.todayCount': { other: '今日の予定 {count}件' },
   'proplus.hub.next': '次の予定 {date}',

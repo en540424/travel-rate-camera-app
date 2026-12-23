@@ -80,7 +80,7 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
 
   const navRow = (row: HubNavRow) => (
     <View key={row.key}>
-      <SettingRow label={row.label} value={row.value ?? undefined} onPress={() => open(row.href)} />
+      <SettingRow label={row.label} value={row.value ?? undefined} shrinkValue onPress={() => open(row.href)} />
       {row.sub !== null && <ThemedText style={[pp.muted, styles.rowSub]}>{row.sub}</ThemedText>}
     </View>
   );
@@ -227,7 +227,7 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
       {(screen.kind === 'trip' || screen.kind === 'noTrip') && (
         <>
-          {screen.blocked !== null && <AccessNotice access={hub.access} blocked={screen.blocked} />}
+          {screen.accessNotice && <AccessNotice access={hub.access} blocked={screen.blocked} />}
           {screen.saveUnknown !== null && <Notice tone="danger">{screen.saveUnknown}</Notice>}
         </>
       )}

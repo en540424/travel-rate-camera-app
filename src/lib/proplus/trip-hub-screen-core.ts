@@ -19,7 +19,7 @@ import {
   hubDestinations, type HubDestination, type HubPart, type HubRecords, type TripHubBase, type TripHubPlus,
 } from './trip-hub-core';
 
-/** 「今日」の欄に出す、次の予定からの件数 */
+/** 「今日」の欄に出す、これから始まる予定の件数 */
 export const HUB_TODAY_NEXT_MAX = 3;
 
 export type HubHref =
@@ -37,7 +37,7 @@ export type HubHero =
   | { kind: 'failed'; text: string }
   /** 次の予定 */
   | { kind: 'next'; label: string; time: string; title: string; sub: string; href: HubHref; reminder: HubLine | null }
-  /** 予定が 0 件（`noEvents`）・予定はあるが、これからの時刻つきの予定が無い（`noUpcoming`） */
+  /** 予定が 0 件（`noEvents`）・予定はあるが、これから始まる予定が時刻つきも終日も無い（`noUpcoming`） */
   | { kind: 'noEvents' | 'noUpcoming'; title: string; body: string | null; button: { label: string; href: HubHref }; reminder: HubLine | null }
   /** `big` が偽＝値が読み込み中・失敗（大きく出さない） */
   | { kind: 'money'; label: string; value: string; big: boolean; sub: string | null; href: HubHref | null };
@@ -75,8 +75,8 @@ export type HubScreen =
   | { kind: 'notFound'; text: string }
   | { kind: 'failed'; text: string; retry: string }
   /** 使用中の旅行が無い。案内は画面の `NoTripGuide` */
-  | { kind: 'noTrip'; blocked: string | null; saveUnknown: string | null; daily: HubNavRow | null }
-  | { kind: 'trip'; tripId: number; blocked: string | null; saveUnknown: string | null; sections: HubSection[] };
+  | { kind: 'noTrip'; accessNotice: boolean; blocked: string | null; saveUnknown: string | null; daily: HubNavRow | null }
+  | { kind: 'trip'; tripId: number; accessNotice: boolean; blocked: string | null; saveUnknown: string | null; sections: HubSection[] };
 
 export type HubScreenInput = {
   /** 経路の引数 `tripId` の読み結果 */
@@ -129,14 +129,14 @@ function reminderLine(i: HubScreenInput, plus: ReadyPlus, tripId: number): HubLi
 function nextHero(i: HubScreenInput, plus: ReadyPlus, tripId: number, e: TripEvent): HubHero {
   const { t } = i;
   const date = e.startsLocal.slice(0, 10);
-  const until = hasUsableEnd(e) ? i.untilText(e, date) : null;
+  const until = !e.allDay && hasUsableEnd(e) ? i.untilText(e, date) : null;
   return {
     kind: 'next',
     // 「今日」かは、要約の「今日」と比べる（端末の日付で比べない）
     label: t('proplus.hub.next', { date: date === plus.today?.date ? t('date.today') : formatDayLabel(date, t) }),
-    time: i.eventTime({ ...e, endsLocal: null }),
+    time: e.allDay ? t('proplus.event.allDay') : i.eventTime({ ...e, endsLocal: null }),
     title: e.title,
-    sub: join([until, eventKindLabel(e.kind, t), placeName(i.data, e.placeId), overlapIdsOf(plus).has(e.id) ? t('proplus.schedule.overlapRow') : null, eventZoneNote(e, i.deviceTz, t)], t),
+    sub: join([until, eventKindLabel(e.kind, t), placeName(i.data, e.placeId), overlapIdsOf(plus).has(e.id) ? t('proplus.schedule.overlapRow') : null, e.allDay ? null : eventZoneNote(e, i.deviceTz, t)], t),
     href: scheduleHref(e, tripId, i.activeTripId),
     reminder: reminderLine(i, plus, tripId),
   };
@@ -181,14 +181,16 @@ function heroOf(i: HubScreenInput, base: TripBase): HubHero {
     const records = hubDestinations(tripId, i.access).find((d) => d.key === 'records');
     return purchasedHero(base.records, remainingText(base, t), records?.href ?? null, t);
   }
-  const next = plus.sections.nextEvent;
+  // 終日の候補があれば、時刻つきの次より先（選び方は値の核。§2-1）
+  const next = plus.sections.nextAllDay ?? plus.sections.nextEvent;
   const event = next === null ? undefined : i.data.events.find((e) => e.id === next.id);
   if (event) return nextHero(i, plus, tripId, event);
   const none = plus.sections.events === 0;
   return {
     kind: none ? 'noEvents' : 'noUpcoming',
     title: t(none ? 'proplus.schedule.empty.title' : 'proplus.hub.noUpcoming'),
-    body: none ? t('proplus.schedule.empty.body') : null,
+    // 契約切れ（閲覧のみ）には、登録を勧めない
+    body: none && i.access !== 'read_only' ? t('proplus.schedule.empty.body') : null,
     button: { label: t('proplus.hub.openSchedule'), href: { pathname: '/proplus/schedule', params: { tripId: String(tripId) } } },
     reminder: reminderLine(i, plus, tripId),
   };
@@ -220,7 +222,7 @@ function todayOf(i: HubScreenInput, base: TripBase, plus: ReadyPlus): HubSection
   const { t } = i;
   const s = plus.sections;
   if (plus.today === null) return null;
-  if (base.phase !== 'during' && s.todayEvents.length === 0 && s.continuing.length === 0) return null;
+  if (base.phase !== 'during' && s.todayEvents.length === 0 && s.continuing.length === 0 && s.todayNow.length === 0) return null;
   const { date } = plus.today;
   const tripId = base.trip.id;
   const byId = new Map(i.data.events.map((e) => [e.id, e]));
@@ -232,8 +234,6 @@ function todayOf(i: HubScreenInput, base: TripBase, plus: ReadyPlus): HubSection
     href: scheduleHref(e, tripId, i.activeTripId),
   });
   const pick = (ids: readonly string[]) => ids.flatMap((id) => byId.get(id) ?? []);
-  const timed = pick(s.todayEvents.filter((id) => !s.todayAllDay.includes(id)));
-  const from = timed.findIndex((e) => e.id === s.nextEvent?.id);
   const startRow = (e: TripEvent) => row(e, i.eventTime(e));
   return {
     kind: 'today',
@@ -241,10 +241,12 @@ function todayOf(i: HubScreenInput, base: TripBase, plus: ReadyPlus): HubSection
     rows: [
       ...pick(s.continuing).map((e) => row(e, i.untilText(e, date))),
       ...pick(s.todayAllDay).map(startRow),
-      ...(from < 0 ? [] : timed.slice(from, from + HUB_TODAY_NEXT_MAX)).map(startRow),
+      ...pick(s.todayNow).map((e) => row(e, i.untilText(e, date))),
+      ...pick(s.todayUpcoming.slice(0, HUB_TODAY_NEXT_MAX)).map(startRow),
     ],
     count: {
-      label: t('proplus.hub.todayCount', { count: s.todayEvents.length }),
+      // 今日始まる予定と続いている予定（同じ予定は 1 回）
+      label: t('proplus.hub.todayCount', { count: new Set([...s.todayEvents, ...s.continuing]).size }),
       href: { pathname: '/proplus/schedule', params: { date, tripId: String(tripId) } },
     },
   };
@@ -354,6 +356,8 @@ export function buildTripHubScreen(i: HubScreenInput): HubScreen {
   // 削除の途中（`deleteIncomplete`）は、メモなどの画面と同じ理由の語にする
   const blocked = plus.kind !== 'blocked' ? null : plus.reason === 'deleteIncomplete' ? 'read_error' : plus.reason;
   const saveUnknown = (plus.kind === 'ready' || plus.kind === 'no_trip') && plus.notice === 'saveUnknown' ? t('proplus.notes.saveUnknown') : null;
+  // 頭の `AccessNotice`：読めない時と、契約切れ（閲覧のみ。予定の画面と同じ案内）
+  const accessNotice = blocked !== null || i.access === 'read_only';
   if (base.kind === 'no_trip') {
     const daily: HubNavRow | null = plus.kind === 'no_trip' && plus.dailyShoppingTotal > 0
       ? {
@@ -361,7 +365,7 @@ export function buildTripHubScreen(i: HubScreenInput): HubScreen {
         href: { pathname: '/proplus/lists', params: { kind: 'shopping', scope: 'daily' } },
       }
       : null;
-    return { kind: 'noTrip', blocked, saveUnknown, daily };
+    return { kind: 'noTrip', accessNotice, blocked, saveUnknown, daily };
   }
 
   const ready = plus.kind === 'ready' ? plus : null;
@@ -374,5 +378,5 @@ export function buildTripHubScreen(i: HubScreenInput): HubScreen {
     plus.kind === 'upsell' && !i.introHidden ? { kind: 'intro', text: t('proplus.hub.upsell'), href: '/proplus/plans' } : null,
     rowsOf(i, base),
   ];
-  return { kind: 'trip', tripId: base.trip.id, blocked, saveUnknown, sections: sections.filter((x): x is HubSection => x !== null) };
+  return { kind: 'trip', tripId: base.trip.id, accessNotice, blocked, saveUnknown, sections: sections.filter((x): x is HubSection => x !== null) };
 }

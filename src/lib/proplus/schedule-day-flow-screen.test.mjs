@@ -208,3 +208,19 @@ test('門が閉じている時は、日を指定されても空き・リマイ�
     assert.equal(v.sections.flatMap((x) => x.rows).some((r) => r.title.includes('通知')), false, JSON.stringify(o));
   }
 });
+
+test('「すべて」の間は、終了した旅行の一覧を読まない（日を選ぶと読む）', async () => {
+  const all = scene({ params: {}, events: [ev('a', '12:00', { date: '2026-12-09' })] });
+  await mounted(all);
+  assert.equal(all.tripReads, 0);
+  const day = scene({ events: [ev('a', '12:00')] });
+  await mounted(day);
+  assert.ok(day.tripReads > 0);
+});
+
+test('予定に付いたリマインダーは、予定の時刻帯の時刻と注記で出す', async () => {
+  const reminder = { ...at('r', '00:00'), target: { type: 'event', eventId: 'hnl' }, trigger: { kind: 'relative', offsetMinutes: 30 } };
+  const { tree } = await mounted(scene({ events: [ev('hnl', '18:00', { tz: 'Pacific/Honolulu' })], reminders: [reminder] }));
+  const line = cardLines(tree).find((x) => x.includes('通知r'));
+  assert.match(line, /^行：17:30　通知r｜リマインダー・.*Honolulu/);
+});

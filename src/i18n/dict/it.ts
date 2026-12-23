@@ -1319,7 +1319,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.schedule.reminders.failed': 'Impossibile caricare i promemoria',
   'proplus.hub.title': 'Guida di viaggio',
   'proplus.hub.openSchedule': 'Apri il programma del viaggio',
-  'proplus.hub.noUpcoming': 'Nessun evento in arrivo',
+  'proplus.hub.noUpcoming': 'Nessun evento ancora da iniziare',
   'proplus.hub.today': 'Oggi, {date}',
   'proplus.hub.todayCount': { one: '{count} evento oggi', other: '{count} eventi oggi' },
   'proplus.hub.next': 'Prossimo evento: {date}',

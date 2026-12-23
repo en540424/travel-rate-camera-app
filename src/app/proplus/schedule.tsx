@@ -109,7 +109,6 @@ export default function ScheduleScreen() {
   }, [data.events, shownTripId, span.ended, nowMs]);
   const now = useMemo(() => dayFlowNow(nowMs), [nowMs]);
   const flowTrip = useMemo(() => dayFlowTrip(shownTripId, span.ended), [shownTripId, span.ended]);
-  const plusInput = useHubPlusInput({ tripId: shownTripId, trip: flowTrip, today: dayToday, now });
   const autoKey = scheduleAutoKey(shownTripId, today);
   const [picked, setPicked] = useState<{ key: string; selection: DaySelection } | null>(null);
   // 覚えた自動の選び（今日／すべて）。旅行と今日の組（`autoKey`）ごとに 1 回だけ決め、予定の増減では動かさない
@@ -132,8 +131,9 @@ export default function ScheduleScreen() {
   if (view.settle) setAuto({ key: autoKey, selection: view.auto });
   // 日ごとの流れ：日を 1 つ選んだ時だけ（「すべて」は null＝今までの一覧）
   const flowDate = view.selection.kind === 'day' ? view.selection.date : null;
-  // 手書きの memo にしない：`view` から取った値を依存にすると、React Compiler が画面全体の最適化をやめる（覚えるのは Compiler に任せる）
-  const flow = flowDate === null ? null : buildScheduleDayFlow({ ...plusInput, date: flowDate });
+  // 終了した旅行の一覧は、日ごとの流れのリマインダーだけが使う（「すべて」の間は読まない）
+  const plusInput = useHubPlusInput({ tripId: shownTripId, trip: flowTrip, today: dayToday, now, skipEndedTrips: flowDate === null });
+  const flow = useDayFlow(plusInput, flowDate);
   const continuing = flow?.continuing ?? view.continuing;
 
   // 日の並びの横スクロール：選んだ日が見える所へ（チップの位置は onLayout で覚える）。
@@ -231,8 +231,8 @@ export default function ScheduleScreen() {
       return (
         <LinkRow
           key={`reminder-${item.id}`}
-          title={t('proplus.event.rowTitle', { time: clockText(item.local, zone), title: item.title })}
-          sub={joinSubParts([t('proplus.reminders.title'), timeZoneNote(zone, tz, t)], t)}
+          title={t('proplus.event.rowTitle', { time: clockText(item.local, item.tz), title: item.title })}
+          sub={joinSubParts([t('proplus.reminders.title'), timeZoneNote(item.tz, tz, t)], t)}
           onPress={() => router.push({ pathname: '/proplus/reminders', params: reminderParams })}
         />
       );
@@ -316,4 +316,12 @@ export default function ScheduleScreen() {
       )}
     </ScrollView>
   );
+}
+
+/**
+ * 日ごとの流れの要約。別の hook の中の `useMemo` で覚える（入力と選んだ日が同じ描き直しでは計算しない）。
+ * 画面の中に直に `useMemo` を書くと、`view` から取った値が依存になり、React Compiler が画面全体の最適化をやめる
+ */
+function useDayFlow(input: ReturnType<typeof useHubPlusInput>, date: string | null) {
+  return useMemo(() => (date === null ? null : buildScheduleDayFlow({ ...input, date })), [input, date]);
 }

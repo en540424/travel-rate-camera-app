@@ -21,9 +21,9 @@ import { canApplyProPlusOp, proPlusCapability } from './proplus-permissions-core
 import { isReminderActive, reminderFireAt } from './proplus-reminders-core';
 import {
   isLive, type AttachmentKind, type ListItem, type PackingPhase, type ProPlusBlockedReason, type ProPlusLoadStatus,
-  type ProPlusStateV2,
+  type ProPlusStateV2, type Reminder,
 } from './proplus-v2-core';
-import { buildNextRingsView, endedTripIdsOf } from './reminders-screen-core';
+import { buildNextRingsView, endedTripIdsOf, reminderFireView } from './reminders-screen-core';
 import { isRealDate, todayInTimeZone } from './schedule-nav-core';
 import {
   continuingOn, endZone, eventRange, findOverlaps, groupEventsByDay, hasUsableEnd, isLongStay, isValidTimeZone, localToDate, type TripEvent,
@@ -155,6 +155,12 @@ export type HubSections = {
   /** 前の日から続いている予定の id。`todayEvents` と混ぜない */
   continuing: readonly string[];
   nextEvent: { id: string; startsAt: string } | null;
+  /** 「次」として `nextEvent` より先に出す終日の予定（§2-1）。無ければ null。続いている泊まりは入らない */
+  nextAllDay: { id: string } | null;
+  /** いま行われている時刻つきの予定（始まっていて、入力された終わりがまだ先。続いている予定は除く） */
+  todayNow: readonly string[];
+  /** これから始まる今日の時刻つきの予定（実際の時刻の順） */
+  todayUpcoming: readonly string[];
   overlaps: readonly HubOverlap[];
   events: number;
   /** この旅行の生きているリマインダーの数（完了・無効も含む。リマインダーの画面の行の数） */
@@ -323,6 +329,11 @@ function reminderGate(i: HubPlusInput, tripId: number, ended: boolean): Reminder
   return { state: 'open', endedTripIds: ids };
 }
 
+/** ある日のリマインダーの日と時刻を決める時刻帯：予定に付いた物は、リマインダーの画面と同じ（予定の時刻帯）。ほかは `tz` */
+export function dayReminderZone(state: Pick<ProPlusStateV2, 'events' | 'listItems'>, r: Pick<Reminder, 'target' | 'trigger'>, tz: string): string {
+  return r.target.type === 'event' ? reminderFireView(state, r)?.zone ?? tz : tz;
+}
+
 // ─── 全プランの部分 ──────────────────────────────────────────────────────────────
 
 type HubTripState =
@@ -474,6 +485,33 @@ function nextEventOf(events: readonly TripEvent[], now: Date): HubSections['next
   return best === null ? null : { id: best.id, startsAt: new Date(best.ms).toISOString() };
 }
 
+/**
+ * 時刻つきの次（`timedId`）より先に出す終日の予定：明日以降に始まり、その予定の日より前の一番早い物。時刻つきの次が無ければ、今日以降の一番早い終日
+ */
+function nextAllDayOf(events: readonly TripEvent[], timedId: string | null, today: string): HubSections['nextAllDay'] {
+  const timed = events.find((e) => e.id === timedId);
+  const first = events
+    .filter((e) => e.allDay && isRealDate(dayOf(e.startsLocal)))
+    .filter((e) => (timed ? dayOf(e.startsLocal) > today && dayOf(e.startsLocal) < dayOf(timed.startsLocal) : dayOf(e.startsLocal) >= today))
+    .sort((a, b) => a.startsLocal.localeCompare(b.startsLocal) || a.id.localeCompare(b.id))[0];
+  return first ? { id: first.id } : null;
+}
+
+/** 「今日」の欄の時刻つきの予定：いま行われている物と、これから始まる今日の物。どちらも実際の時刻（絶対時刻）で決める */
+function todayTimedOf(events: readonly TripEvent[], starting: readonly TripEvent[], continuing: readonly TripEvent[], now: Date) {
+  const startMs = (e: TripEvent) => localToDate(e.startsLocal, e.tz, false)?.getTime();
+  const byStart = (list: readonly TripEvent[]) => list
+    .flatMap((e) => { const ms = e.allDay ? undefined : startMs(e); return ms === undefined ? [] : [{ e, ms }]; })
+    .sort((a, b) => a.ms - b.ms || a.e.id.localeCompare(b.e.id));
+  const shown = new Set(continuing.map((e) => e.id));
+  return {
+    todayNow: byStart(events)
+      .filter(({ e, ms }) => !shown.has(e.id) && ms <= now.getTime() && hasUsableEnd(e) && (eventRange(e)?.end.getTime() ?? 0) > now.getTime())
+      .map(({ e }) => e.id),
+    todayUpcoming: byStart(starting).filter(({ ms }) => ms > now.getTime()).map(({ e }) => e.id),
+  };
+}
+
 function hubSections(i: HubPlusInput, tripId: number, ended: boolean): HubSections {
   const spanning = once((e: TripEvent) => isLongStay(e));
   const events = tripEvents(i.state, tripId);
@@ -486,11 +524,14 @@ function hubSections(i: HubPlusInput, tripId: number, ended: boolean): HubSectio
   const attachments: Record<AttachmentKind, number> = { image: 0, pdf: 0, file: 0, url: 0 };
   for (const a of i.state.attachments) if (a.tripId === tripId && isLive(a)) attachments[a.kind] += 1;
 
+  const nextEvent = ended ? null : nextEventOf(events, i.now);
   return {
+    ...(ended ? { todayNow: [], todayUpcoming: [] } : todayTimedOf(events, day.starting, day.continuing, i.now)),
     todayEvents: day.starting.map((e) => e.id),
     todayAllDay: day.starting.filter((e) => e.allDay).map((e) => e.id),
     continuing: day.continuing.map((e) => e.id),
-    nextEvent: ended ? null : nextEventOf(events, i.now),
+    nextEvent,
+    nextAllDay: ended ? null : nextAllDayOf(events, nextEvent?.id ?? null, i.today.date),
     overlaps: overlapsOf(events).map((p) => toOverlap(p, spanning)),
     events: events.length,
     reminders: i.state.reminders.filter((r) => r.tripId === tripId && isLive(r)).length,
@@ -552,7 +593,7 @@ function dayReminders(i: HubPlusInput, tripId: number, ended: boolean, date: str
     .filter((r) => r.tripId === tripId && isReminderActive(i.state, r))
     .flatMap((r) => {
       const fire = reminderFireAt(i.state, r);
-      return fire && todayInTimeZone(fire.getTime(), tz) === date ? [{ id: r.id, ms: fire.getTime() }] : [];
+      return fire && todayInTimeZone(fire.getTime(), dayReminderZone(i.state, r, tz)) === date ? [{ id: r.id, ms: fire.getTime() }] : [];
     })
     .sort((a, b) => a.ms - b.ms || a.id.localeCompare(b.id))
     .map(({ id, ms }) => ({ id, fireAt: new Date(ms).toISOString() }));
