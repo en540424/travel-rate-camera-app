@@ -456,6 +456,7 @@ for (const [name, change] of [
   ['旅行の完全削除', (w) => { w.deleted.ids = new Set([1]); }],
   ['権利が無くなった', (w) => { w.args.access = 'read_only'; }],
   ['削除の途中', (w) => { w.args.deleteIncomplete = true; }],
+  ['「やめる」', (w) => { w.view().release(); }],
 ]) {
   test(`送っている間の${name}：遅れた答えは捨てる（回数は使ったと言う）`, async () => {
     const w = world({ consented: true });
@@ -471,6 +472,44 @@ for (const [name, change] of [
     assert.deepEqual([w.view().stage.at, w.view().notice, w.view().drafts.length], ['start', { kind: 'discarded', quota: 'charged' }, 0]);
   });
 }
+
+test('「やめる」の後：前の要求が終わるまで次を送れず、終われば新しいキーで送れる。失敗は「減っていない」と言わない', async () => {
+  const w = world({ consented: true });
+  let release;
+  w.env.ask = () => new Promise((resolve) => { release = () => resolve({ ok: false, code: 'out_of_scope', counted: false }); });
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => { void a.send(); });
+  await w.do((a) => a.release());
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.send());
+  assert.deepEqual([w.sent.length, w.view().stage.at, w.view().waitingPrevious, w.view().needsLeaveConfirm], [1, 'confirm', true, false]);
+  release();
+  await w.settle();
+  assert.deepEqual([w.view().stage.at, w.view().waitingPrevious, w.view().notice], ['confirm', false, { kind: 'discarded', quota: 'unsaid' }]);
+  w.env.ask = null;
+  await w.do((a) => a.send());
+  assert.deepEqual([w.sent.length, w.view().stage.at], [2, 'answer']);
+  assert.notEqual(w.sent[0].key, w.sent[1].key);
+});
+
+test('「やめる」は送っている間だけ。確認・答えの段では何も変えない', async () => {
+  const w = await answered();
+  const before = w.view().stage;
+  await w.do((a) => a.release());
+  assert.equal(w.view().stage, before);
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.release());
+  assert.equal(w.view().stage.at, 'confirm');
+});
+
+test('中継が同意の版で断った：アプリの更新を言い、同意し直す道も「もう一度」も出さない', async () => {
+  const w = world({ consented: true });
+  w.env.ask = reply('consent_required');
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.send());
+  assert.deepEqual([w.view().stage.at, w.view().stage.judgement, w.view().consentOpen], ['failed', { notice: 'consent', retry: false, quota: 'unsaid' }, false]);
+  assert.equal(real.Read.ASSIST_NOTICE_KEYS.consent, 'proplus.assist.error.update');
+});
 
 test('切り替えて戻っても、前の答えは出さない。失敗は「減っていない」と言わない', async () => {
   const w = world({ consented: true });

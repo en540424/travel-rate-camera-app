@@ -953,6 +953,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.assist.error.rejected': '无法回答此内容。请换一种说法或缩短后再试',
   'proplus.assist.error.temporary': '因暂时故障未能收到回答',
   'proplus.assist.error.unknown': '无法咨询',
+  'proplus.assist.error.update': '无法咨询。请将 App 更新到最新版本',
   'proplus.assist.error.nothingToSend': '没有可发送的内容',
   'proplus.assist.charge.charged': '已使用AI次数',
   'proplus.assist.charge.unchanged': 'AI次数没有减少',

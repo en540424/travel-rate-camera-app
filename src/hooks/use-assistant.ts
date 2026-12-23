@@ -26,7 +26,7 @@ import { buildAssistContext, type AssistContextInput } from '@/lib/proplus/assis
 import type { AssistApplied, AssistDraft, AssistUse } from '@/lib/proplus/assist-contract-core';
 import {
   addApplied, addRebased, ASSIST_FLOW_START, ASSIST_QUOTA_UNKNOWN, assistDrafts, assistGateOf, assistOfferBlock, backToConfirm, beginSend, chosenDrafts,
-  closeConsent, closeSaveConfirm, contextFailed, isSavableDraft, needsLeaveConfirm, openConsent, openSaveConfirm, receiveAnswer, resetAssist,
+  closeConsent, closeSaveConfirm, contextFailed, isSavableDraft, needsLeaveConfirm, openConsent, openSaveConfirm, receiveAnswer, releaseSend, resetAssist,
   retryNeedsConfirm, sendablePlan, showConfirm, showMatches, stillSaved, stopSend, submitQuestion, syncAssist, toggleDraft, undoableApplied,
   type AssistFlow, type AssistGateInput, type AssistPlan, type AssistQuota,
 } from '@/lib/proplus/assist-flow-core';
@@ -422,6 +422,8 @@ export function useAssistant(args: AssistantArgs) {
     confirmSave,
     undo,
     reset: () => { if (ready()) update(resetAssist); },
+    /** 送っている間の「やめる」 */
+    release: () => update(releaseSend),
   };
 }
 

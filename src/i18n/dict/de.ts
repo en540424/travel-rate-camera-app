@@ -953,6 +953,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.assist.error.rejected': 'Darauf konnte die KI nicht antworten. Formuliere es anders oder kürzer',
   'proplus.assist.error.temporary': 'Ein vorübergehendes Problem hat die Antwort verhindert',
   'proplus.assist.error.unknown': 'Die Anfrage war nicht möglich',
+  'proplus.assist.error.update': 'Die Anfrage war nicht möglich. Bitte aktualisiere die App',
   'proplus.assist.error.nothingToSend': 'Es gibt nichts zu senden',
   'proplus.assist.charge.charged': 'Dein KI-Kontingent wurde belastet',
   'proplus.assist.charge.unchanged': 'Dein Kontingent wurde nicht belastet',

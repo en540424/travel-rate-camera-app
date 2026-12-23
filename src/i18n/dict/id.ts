@@ -953,6 +953,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.assist.error.rejected': 'AI tidak bisa menjawab ini. Coba ubah kalimatnya atau persingkat',
   'proplus.assist.error.temporary': 'Gangguan sementara, jawaban tidak diterima',
   'proplus.assist.error.unknown': 'Tidak bisa bertanya',
+  'proplus.assist.error.update': 'Tidak bisa bertanya. Perbarui aplikasi ke versi terbaru',
   'proplus.assist.error.nothingToSend': 'Tidak ada yang bisa dikirim',
   'proplus.assist.charge.charged': 'Jatah AI sudah terpakai',
   'proplus.assist.charge.unchanged': 'Jatah AI tidak berkurang',

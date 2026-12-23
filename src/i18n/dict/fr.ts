@@ -953,6 +953,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.assist.error.rejected': 'L’IA n’a pas pu répondre. Essayez de reformuler ou de raccourcir',
   'proplus.assist.error.temporary': 'Un problème temporaire a empêché la réponse',
   'proplus.assist.error.unknown': 'Impossible de demander à l’IA',
+  'proplus.assist.error.update': 'Impossible de demander à l’IA. Mettez l’application à jour',
   'proplus.assist.error.nothingToSend': 'Il n’y a rien à envoyer',
   'proplus.assist.charge.charged': 'Votre quota d’IA a été décompté',
   'proplus.assist.charge.unchanged': 'Rien n’a été décompté',

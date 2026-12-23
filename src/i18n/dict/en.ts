@@ -956,6 +956,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.assist.error.rejected': 'AI couldn’t answer this. Try rephrasing or shortening it',
   'proplus.assist.error.temporary': 'A temporary problem prevented an answer',
   'proplus.assist.error.unknown': 'Couldn’t ask AI',
+  'proplus.assist.error.update': 'Couldn’t ask AI. Please update the app to the latest version',
   'proplus.assist.error.nothingToSend': 'There is nothing to send',
   'proplus.assist.charge.charged': 'Your allowance was used',
   'proplus.assist.charge.unchanged': 'Your allowance was not used',

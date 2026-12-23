@@ -953,6 +953,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.assist.error.rejected': '이 내용에는 답할 수 없었습니다. 표현을 바꾸거나 짧게 줄여서 시도해 주세요',
   'proplus.assist.error.temporary': '일시적인 장애로 답변을 받지 못했습니다',
   'proplus.assist.error.unknown': '상담하지 못했습니다',
+  'proplus.assist.error.update': '상담하지 못했습니다. 앱을 최신 버전으로 업데이트해 주세요',
   'proplus.assist.error.nothingToSend': '보낼 내용이 없습니다',
   'proplus.assist.charge.charged': 'AI 횟수를 사용했습니다',
   'proplus.assist.charge.unchanged': 'AI 횟수는 줄지 않았습니다',

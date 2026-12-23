@@ -955,6 +955,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.assist.error.rejected': 'AI không trả lời được nội dung này. Hãy thử diễn đạt khác hoặc rút ngắn',
   'proplus.assist.error.temporary': 'Không nhận được câu trả lời do sự cố tạm thời',
   'proplus.assist.error.unknown': 'Không hỏi được AI',
+  'proplus.assist.error.update': 'Không hỏi được AI. Hãy cập nhật ứng dụng lên phiên bản mới nhất',
   'proplus.assist.error.nothingToSend': 'Không có nội dung để gửi',
   'proplus.assist.charge.charged': 'Lượt dùng AI đã bị trừ',
   'proplus.assist.charge.unchanged': 'Lượt dùng AI không bị trừ',

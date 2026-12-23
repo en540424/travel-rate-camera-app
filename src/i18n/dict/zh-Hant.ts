@@ -953,6 +953,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.assist.error.rejected': '無法回答此內容。請換個說法或縮短後再試',
   'proplus.assist.error.temporary': '因暫時故障未能收到回答',
   'proplus.assist.error.unknown': '無法諮詢',
+  'proplus.assist.error.update': '無法諮詢。請將 App 更新到最新版本',
   'proplus.assist.error.nothingToSend': '沒有可傳送的內容',
   'proplus.assist.charge.charged': '已使用AI次數',
   'proplus.assist.charge.unchanged': 'AI次數沒有減少',

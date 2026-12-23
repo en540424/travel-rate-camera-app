@@ -956,6 +956,7 @@ export const ja = {
   'proplus.assist.error.rejected': 'この内容には答えられませんでした。言い方を変えるか、短くしてお試しください',
   'proplus.assist.error.temporary': '一時的な障害で、答えを受け取れませんでした',
   'proplus.assist.error.unknown': '相談できませんでした',
+  'proplus.assist.error.update': '相談できませんでした。アプリを最新の版に更新してください',
   'proplus.assist.error.nothingToSend': '送る内容がありません',
   'proplus.assist.charge.charged': 'AIの回数を使いました',
   'proplus.assist.charge.unchanged': 'AIの回数は減っていません',

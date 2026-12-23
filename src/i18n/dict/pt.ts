@@ -953,6 +953,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.assist.error.rejected': 'A IA não conseguiu responder. Tente dizer de outra forma ou encurtar',
   'proplus.assist.error.temporary': 'Um problema temporário impediu a resposta',
   'proplus.assist.error.unknown': 'Não foi possível consultar',
+  'proplus.assist.error.update': 'Não foi possível consultar. Atualize o app para a versão mais recente',
   'proplus.assist.error.nothingToSend': 'Não há nada para enviar',
   'proplus.assist.charge.charged': 'Sua cota de IA foi descontada',
   'proplus.assist.charge.unchanged': 'Nada foi descontado',

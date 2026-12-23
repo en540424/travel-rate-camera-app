@@ -956,6 +956,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.assist.error.rejected': 'L’IA non ha potuto rispondere. Prova a riformulare o ad accorciare',
   'proplus.assist.error.temporary': 'Un problema temporaneo ha impedito la risposta',
   'proplus.assist.error.unknown': 'Impossibile chiedere all’IA',
+  'proplus.assist.error.update': 'Impossibile chiedere all’IA. Aggiorna l’app all’ultima versione',
   'proplus.assist.error.nothingToSend': 'Non c’è nulla da inviare',
   'proplus.assist.charge.charged': 'La tua quota IA è stata scalata',
   'proplus.assist.charge.unchanged': 'Non è stato scalato nulla',

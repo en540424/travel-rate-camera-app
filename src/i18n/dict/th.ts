@@ -953,6 +953,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.assist.error.rejected': 'ตอบเนื้อหานี้ไม่ได้ โปรดลองเปลี่ยนคำหรือทำให้สั้นลง',
   'proplus.assist.error.temporary': 'เกิดปัญหาชั่วคราว ไม่ได้รับคำตอบ',
   'proplus.assist.error.unknown': 'ปรึกษาไม่ได้',
+  'proplus.assist.error.update': 'ปรึกษาไม่ได้ โปรดอัปเดตแอปเป็นเวอร์ชันล่าสุด',
   'proplus.assist.error.nothingToSend': 'ไม่มีเนื้อหาที่จะส่ง',
   'proplus.assist.charge.charged': 'ใช้โควตา AI แล้ว',
   'proplus.assist.charge.unchanged': 'โควตา AI ไม่ได้ลดลง',
