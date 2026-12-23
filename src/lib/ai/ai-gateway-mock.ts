@@ -164,7 +164,7 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
       return { ok: true, body: { ...mockAssistAnswer(req), quota: { text_remaining: quota().textRemaining } }, quota: quota() };
     },
     async getQuota() {
-      return { ok: true, quota: quota(), services: { text: true, voice: true, itinerary: true, assistant: true }, region: { itinerary: 'available', assistant: 'available' } };
+      return { ok: true, quota: quota(), services: { text: true, voice: true, itinerary: true, assistant: true, assistantUnits: MOCK_ASSISTANT_UNITS }, region: { itinerary: 'available', assistant: 'available' } };
     },
     async openVoice(_o: VoiceOpenOptions, h: VoiceHandlers): Promise<VoiceConnection | { error: 'quota_exceeded' }> {
       if (state.voiceUsedMs >= voiceLimitMs) return { error: 'quota_exceeded' };

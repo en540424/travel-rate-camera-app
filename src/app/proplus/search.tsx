@@ -18,6 +18,7 @@ import { FormInput } from '@/components/ui/FormInput';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
+import { useAskSearchCount } from '@/hooks/use-ask-search-count';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useHistoryMemoSearch } from '@/hooks/use-history-memo-search';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
@@ -52,6 +53,8 @@ export default function SearchScreen() {
   const names = useAllTripNames(ready);
   const history = useHistoryMemoSearch(term, ready);
   const view = useSearchView({ ready, state: data, term, names, history });
+  // 件数の記録（離れる時か行を開いた時に 1 回。打つたびには数えない）
+  const countSearch = useAskSearchCount({ ready, state: data, term, history });
 
   if (screen.kind === 'hidden') return null;
   if (screen.kind === 'loading') {
@@ -65,6 +68,7 @@ export default function SearchScreen() {
   }
 
   const open = (row: SearchRow) => {
+    countSearch();
     if (row.target.kind === 'route' && tapGate.current.tap()) router.push(internalHref({ pathname: row.target.pathname, params: row.target.params }));
   };
 

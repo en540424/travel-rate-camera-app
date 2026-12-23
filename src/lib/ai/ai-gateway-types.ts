@@ -102,6 +102,8 @@ export type AiServices = {
   itinerary?: boolean;
   /** AI への相談。取り込みと同じで、欄が無い時は「使えない」 */
   assistant?: boolean;
+  /** 相談 1 回で使う回数（正は中継の `services.assistant.units`）。読めない・形が違う時は欄を作らない（分からない＝送れない） */
+  assistantUnits?: number;
 };
 
 export interface AiGateway {

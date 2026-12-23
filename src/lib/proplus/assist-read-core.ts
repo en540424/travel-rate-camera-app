@@ -17,12 +17,15 @@ import { aiBlockOf, type AiBlock, type AiGate } from './ask-route-core';
 
 // ─── 入口 ────────────────────────────────────────────────────────────────────
 
-/** 'hidden'＝AI の入口を出さない。'region'＝対応地域の外の文を出し、送らない */
-export type AssistEntrance = 'hidden' | 'region' | 'ready';
+/**
+ * 'hidden'＝公開の門が閉じている（画面ごと出さない）。'unavailable'＝中継が使えない・欄が無い・まだ読めていない（端末の答えは使え、AI の提案だけ止める）。
+ * 'region'＝対応地域の外の文を出し、送らない
+ */
+export type AssistEntrance = 'hidden' | 'unavailable' | 'region' | 'ready';
 
 /**
  * 公開フラグ（開発と検証用の Build は偽でも可）と、中継の `services.assistant`・`region.assistant`。
- * **中継の 2 つの欄は、どの Build でも必ず見る**。欄が無い（古い中継・quota を読めていない）時は出さない
+ * **中継の 2 つの欄は、どの Build でも必ず見る**。欄が無い（古い中継・quota を読めていない）時は送らない（§3-7：画面は消さない）
  */
 export function assistEntrance(args: {
   showFlag: boolean;
@@ -31,16 +34,17 @@ export function assistEntrance(args: {
   service: boolean | undefined;
   region: AiRegionStatus | undefined;
 }): AssistEntrance {
-  if (!(args.showFlag || args.devPreview || args.qa) || args.service !== true) return 'hidden';
+  if (!(args.showFlag || args.devPreview || args.qa)) return 'hidden';
+  if (args.service !== true) return 'unavailable';
   if (args.region === 'unavailable') return 'region';
-  return args.region === 'available' ? 'ready' : 'hidden';
+  return args.region === 'available' ? 'ready' : 'unavailable';
 }
 
 // ─── 送る前 ──────────────────────────────────────────────────────────────────
 
 export type AssistPreflight =
   | { action: 'send' }
-  /** 何もしない（入口が無い・送っている最中） */
+  /** 何もしない（公開の門が閉じている・送っている最中） */
   | { action: 'ignore' }
   | { action: 'consent' }
   /** 文は `AI_BLOCK_KEYS[block]`（ask-route-core） */
@@ -62,6 +66,7 @@ export function assistPreflight(args: {
   if (args.entrance === 'hidden' || args.sending) return { action: 'ignore' };
   const gate: AiGate = {
     ...args.gate,
+    available: args.gate.available && args.entrance !== 'unavailable',
     regionAllowed: args.gate.regionAllowed && args.entrance !== 'region',
     remaining: args.resend ? null : args.gate.remaining,
   };
@@ -218,6 +223,8 @@ export const ASSIST_CHARGE_KEYS: Record<AssistCharge, MessageKey> = {
   unchanged: 'proplus.assist.charge.unchanged',
   unsaid: 'proplus.assist.charge.unsaid',
 };
+
+export type AssistContextResultReason = Extract<AssistContextResult, { ok: false }>['reason'];
 
 /** 送る本文を作れなかった時（`buildAssistContext`）の文 */
 export const ASSIST_CONTEXT_KEYS: Record<Extract<AssistContextResult, { ok: false }>['reason'], MessageKey> = {

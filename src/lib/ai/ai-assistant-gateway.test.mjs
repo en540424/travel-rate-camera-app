@@ -229,6 +229,21 @@ test('quota：services.assistant と region.assistant。欄が無い・形が違
   }
 });
 
+test('quota：services.assistant.units は正の整数だけを読む。ほかの形は欄を作らない（送れないと読む側）', async () => {
+  const gw = getAiGateway();
+  const read = async (assistant) => {
+    fakeFetch({ status: 200, body: { quota: {}, services: { assistant }, region: { assistant: 'available' } } });
+    return (await gw.getQuota()).services;
+  };
+  assert.equal((await read({ available: true, units: 1 })).assistantUnits, 1);
+  assert.equal((await read({ available: true, units: 3 })).assistantUnits, 3);
+  for (const units of [0, -1, 1.5, '1', null, undefined, Number.MAX_SAFE_INTEGER + 2]) {
+    const got = await read({ available: true, units });
+    assert.ok(!('assistantUnits' in got), String(units));
+    assert.equal(got.assistant, true, String(units));
+  }
+});
+
 // ─── 模擬 ──────────────────────────────────────────────────────────────────
 
 const AT = '2026-12-01T00:00:00.000Z';

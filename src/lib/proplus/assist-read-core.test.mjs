@@ -29,17 +29,20 @@ test('入口：公開フラグか開発・検証。中継の 2 つの欄はど�
   assert.equal(at({}), 'hidden');
   for (const flag of ['showFlag', 'devPreview', 'qa']) {
     assert.equal(at({ [flag]: true }), 'ready', flag);
-    assert.equal(at({ [flag]: true, service: false }), 'hidden', flag);
-    assert.equal(at({ [flag]: true, service: undefined }), 'hidden', flag);
-    assert.equal(at({ [flag]: true, region: undefined }), 'hidden', flag);
+    assert.equal(at({ [flag]: true, service: false }), 'unavailable', flag);
+    assert.equal(at({ [flag]: true, service: undefined }), 'unavailable', flag);
+    assert.equal(at({ [flag]: true, region: undefined }), 'unavailable', flag);
     assert.equal(at({ [flag]: true, region: 'unavailable' }), 'region', flag);
-    assert.equal(at({ [flag]: true, region: 'unavailable', service: false }), 'hidden', flag);
+    assert.equal(at({ [flag]: true, region: 'unavailable', service: false }), 'unavailable', flag);
   }
 });
 
 test('送る前：権限 → 停止中 → 地域 → 圏外 → 残り → 同意の順', () => {
   assert.deepEqual(preflight(), { action: 'send' });
   assert.deepEqual(preflight({ entrance: 'hidden' }), { action: 'ignore' });
+  // 中継が使えない入口は停止中。権限が先
+  assert.deepEqual(preflight({ entrance: 'unavailable' }), { action: 'stop', block: 'unavailable' });
+  assert.deepEqual(preflight({ entrance: 'unavailable' }, { access: 'read_only' }), { action: 'stop', block: 'entitlement' });
   assert.deepEqual(preflight({ sending: true }), { action: 'ignore' });
   const bad = { access: 'read_only', available: false, regionAllowed: false, online: false, remaining: 0, consented: false };
   const steps = [['entitlement', 'access'], ['unavailable', 'available'], ['region', 'regionAllowed'], ['offline', 'online'], ['quota', 'remaining']];

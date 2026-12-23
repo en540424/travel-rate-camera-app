@@ -64,10 +64,12 @@ function servicesFromJson(v: unknown): AiServices {
   const flag = (x: { available?: unknown } | undefined) => (typeof x?.available === 'boolean' ? x.available : undefined);
   const itinerary = flag(s.itinerary);
   const assistant = flag(s.assistant);
+  const units = (s.assistant as { units?: unknown } | undefined)?.units;
   return {
     text: flag(s.text), voice: flag(s.voice),
     ...(itinerary === undefined ? {} : { itinerary }),
     ...(assistant === undefined ? {} : { assistant }),
+    ...(typeof units === 'number' && Number.isSafeInteger(units) && units > 0 ? { assistantUnits: units } : {}),
   };
 }
 
