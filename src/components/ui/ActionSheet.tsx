@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useT } from '@/i18n';
@@ -19,6 +19,11 @@ export interface ActionSheetProps {
    * 競合して無言で失敗するため、その起動タイミングを取るために使う。
    */
   onDismiss?: () => void;
+  /**
+   * キーボードの高さだけシートを持ち上げる（入力欄のあるシート）。避ける部品は画面いっぱいの根に置く
+   * （下端のシートの中に置くと、位置の計算が合わない）
+   */
+  avoidKeyboard?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -30,24 +35,28 @@ export function ActionSheet({
   dimmed = true,
   closeOnBackdropPress = true,
   onDismiss,
+  avoidKeyboard = false,
   style,
 }: ActionSheetProps) {
   const insets = useSafeAreaInsets();
   const t = useT();
+  const Root = avoidKeyboard ? KeyboardAvoidingView : View;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onDismiss={onDismiss}>
-      <View style={styles.root}>
+      <Root style={styles.root} {...(avoidKeyboard ? { behavior: 'padding' as const } : null)}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('common.close')}
+          // 閉じない背景は、「閉じる」ボタンとして読ませない
+          accessible={closeOnBackdropPress}
           style={[StyleSheet.absoluteFill, dimmed && styles.backdropDimmed]}
           onPress={closeOnBackdropPress ? onClose : undefined}
         />
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }, style]}>
           {children}
         </View>
-      </View>
+      </Root>
     </Modal>
   );
 }

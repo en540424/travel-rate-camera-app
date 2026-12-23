@@ -1825,6 +1825,25 @@ export const ja = {
   'hardDelete.trip.failed.activeOnly': '旅行を削除しました。使用中の旅行の切り替えが終わっていません。次にアプリを開いた時に切り替えます。',
   'hardDelete.trip.failed.persist': '開き直しても同じ表示が続く場合は、アプリを削除して入れ直してください。入れ直すと、この端末のこのアプリのデータはすべて消えます。',
   'hardDelete.trip.failed.unsettled': '削除できたか確認できませんでした。アプリを開き直して、旅行一覧を確認してください。',
+  // --- hardDelete.all (HD-10) ---
+  'hardDelete.all.section': 'アプリのデータの削除',
+  'hardDelete.all.row': 'すべてのデータを削除',
+  'hardDelete.all.first.title': 'すべてのデータを削除しますか？',
+  'hardDelete.all.first.body': 'すべての旅行・記録・写真・Pro+のデータ・設定を、この端末から消します。元に戻せません。終了（アーカイブ）した旅行も消えます。残したい旅行がある場合は、消したい旅行だけを、旅行の編集画面から1件ずつ削除してください。',
+  'hardDelete.all.first.readOnlyTrips': '無料版で閲覧のみの旅行は、1件ずつは削除できません。',
+  'hardDelete.all.first.csv': '記録を手元に残したい場合は、先にこの画面でCSVを書き出してください。書き出せるのは、使用中の旅行の記録だけです。',
+  'hardDelete.all.second.title': '最後の確認です',
+  'hardDelete.all.second.body': '元に戻せません。終了（アーカイブ）した旅行も、すべて消えます。',
+  'hardDelete.all.note.outside': 'カレンダーに追加した予定と、書き出したファイルは消えません。',
+  'hardDelete.all.note.plan': '購入とプランはそのままです。',
+  'hardDelete.all.prompt': '続けるには「{word}」と入力してください',
+  'hardDelete.all.word': '削除',
+  'hardDelete.all.confirm': 'すべて削除',
+  'hardDelete.all.reopen': 'アプリを開き直して、削除を始めます。画面が変わらない場合は、アプリを閉じて、開き直してください。',
+  'hardDelete.all.failed.unreadable': '今は削除できません。アプリを開き直してからお試しください。続く場合は、先に設定の「Pro+のデータを削除」を行ってください。',
+  'hardDelete.all.failed.notStartedAfter': '新しく削除を始められませんでした。前に始めた削除で、一部のデータは、すでに消えている場合があります。次に開いた時に、続きを削除することがあります。',
+  'hardDelete.all.failed.reopen': '前の削除の準備が終わっていないため、新しくは始めていません。前に確認した削除が残っていて、次に開いた時に始まることがあります。アプリを閉じて、開き直してください。',
+  'hardDelete.all.writeSlow': '時間がかかっています。終わらない場合は、アプリを閉じて開き直し、データが残っていれば、もう一度削除してください。',
 } as const satisfies Dictionary;
 
 export type MessageKey = keyof typeof ja;

@@ -601,6 +601,8 @@ describe('確認の画面（手順 0〜2）と印の上書き', () => {
         const before = snapshot(dev);
         const { value: result } = await drive(h.ctl, h.flow.confirm());
         deepEqual(snapshot(dev), before, '画面は何も消さない');
+        // 読み直しを呼んだ時だけ覆ったまま。始めなかった時は、元の画面に戻る
+        equal(last(h).kind, result.kind === 'reloading' ? 'handoff' : 'checking');
         if (p === '新しい版') {
           equal(result.kind, 'newer_version');
           return equal(dev.kv.get(AKEY), value);
@@ -631,6 +633,20 @@ describe('確認の画面（手順 0〜2）と印の上書き', () => {
     const h = await launch(dev);
     h.ctl.sticky = [{ match: new RegExp(`^kv\\.(set|remove):${AKEY}`) }];
     deepEqual((await drive(h.ctl, h.flow.confirm())).value, { kind: 'reloading' });
+    // 印が残り得るので、中を使わせない
+    deepEqual(last(h), { kind: 'handoff', slow: false });
+    deepEqual((await drive(h.ctl, h.flow.confirm())).value, { kind: 'reloading' });
+  });
+
+  test('前の画面が done の時に断られたら、done に戻る', async () => {
+    const dev = device(marker());
+    const h = await launch(dev);
+    await runGate(h);
+    equal(last(h).kind, 'done');
+    const done = last(h);
+    dev.files.set(LAYOUT.v2.tmp, { text: J({ version: 99 }), mtimeMs: 0 });
+    deepEqual((await drive(h.ctl, h.flow.confirm())).value, { kind: 'newer_version' });
+    equal(last(h), done);
   });
 
   test('手順 0：新しい版・読めないファイルは始めない。読み直しが投げても reloading。二重押しは busy', async () => {
@@ -764,8 +780,10 @@ describe('独立検品の直し', () => {
       await drive(h.ctl, h.flow.start());
       const n = h.ctl.log.length;
       if (next === 'confirm') {
+        const shown = last(h);
         deepEqual((await drive(h.ctl, h.flow.confirm())).value, { kind: 'reopen' });
         equal(dev.reloads, 0);
+        equal(last(h), shown, '元の画面に戻る');
       } else {
         await drive(h.ctl, h.flow.choose('retry'));
         deepEqual([last(h).kind, last(h).reopen], ['failed', true]);
@@ -963,12 +981,13 @@ describe('呼び手と登録簿', () => {
   const filesWith = (re) => [...CODE].filter(([, code]) => re.test(code)).map(([name]) => name).sort();
   const impls = ['src/lib/hard-delete/all-delete.native.ts', 'src/lib/hard-delete/all-delete.ts'];
 
-  test('I-13：流れを呼ぶのは起動の門の結線（HD-07）だけ（HD-10 が確認の画面を足す時に、ここへ足す）', () => {
+  test('I-13：流れを呼ぶのは起動の門の結線（HD-07）と確認の画面の部品（HD-10）だけ', () => {
     ok(CODE.size > 200);
     const hook = 'src/hooks/use-hard-delete-resume.ts';
-    deepEqual(filesWith(/\ballDeleteFor\b/), [hook, ...impls]);
+    const sheet = 'src/components/domain/AllDataDeleteSheet.tsx';
+    deepEqual(filesWith(/\ballDeleteFor\b/), [sheet, hook, ...impls]);
     deepEqual(filesWith(/\bcreateAllDelete\b/), ['src/lib/hard-delete/all-delete-flow-core.ts', ...impls].sort());
-    deepEqual(filesWith(/from\s+['"][^'"]*hard-delete\/all-delete(\.native)?['"]/), [hook]);
+    deepEqual(filesWith(/from\s+['"][^'"]*hard-delete\/all-delete(\.native)?['"]/), [sheet, hook]);
     deepEqual(filesWith(/\bresetAllData\(\{ confirmed: true \}\)/), impls);
   });
 

@@ -685,7 +685,9 @@ describe('静的な守り', () => {
   const gate = read('src/components/hard-delete-gate.tsx');
 
   test('部品：中は mounted の時だけ。出す画面が無い間は何も描かない。Modal を使わない', () => {
-    ok(/if \(mounted\) return <>\{children\}<\/>;\s*if \(!screen\) return null;/.test(gate));
+    ok(/if \(!mounted\) return face;/.test(gate));
+    // 中の包みは 1 つで、いつも同じ形（覆う時も中を外さない）
+    ok(/<View\s+style=\{styles\.inner\}[^>]*>\s*\{children\}\s*<\/View>\s*\{screen && \(/.test(gate));
     equal((gate.match(/\{children\}/g) ?? []).length, 1);
     ok(!/\bModal\b/.test(gate));
   });
@@ -736,7 +738,7 @@ describe('静的な守り', () => {
     ok(/useSyncExternalStore\(gate\.subscribe, gate\.getState, gate\.getState\)/.test(hook));
   });
 
-  test('旅行の削除を始める口は旅行の削除の部品だけ（HD-09）。全データの確認の口は、まだどこからも呼ばない（HD-10 で）', () => {
+  test('旅行の削除を始める口は旅行の削除の部品だけ（HD-09）。全データの確認の口を呼ぶのは確認の部品だけ（HD-10）', () => {
     ok(CODE.size > 200);
     deepEqual(filesWith(/\.deleteTrip\(/), ['src/components/trip-delete.tsx']);
     // 分割代入（`const { deleteTrip } = tripDeleteFor(db)`）も：削除の実体を手にするファイルには、この名前を書かない
@@ -751,8 +753,12 @@ describe('静的な守り', () => {
     for (const file of ['src/hooks/use-hard-delete-resume.ts', 'src/lib/hard-delete/gate-core.ts', 'src/components/hard-delete-gate.tsx']) {
       ok(!/\b(confirm|precheck|deleteTrip)\b/.test(CODE.get(file)), file);
     }
+    // 全データの確認の口：呼ぶのは部品の 1 つで、呼び出しは口 `confirm` の 1 か所。画面の決めがそれを呼ぶのも 1 か所
+    deepEqual(filesWith(/\ballDeleteFor\([^)]*\)\.(confirm|precheck)\(/), ['src/components/domain/AllDataDeleteSheet.tsx']);
+    equal(CODE.get('src/components/domain/AllDataDeleteSheet.tsx').match(/\.confirm\(/g).length, 1);
+    equal(CODE.get('src/lib/hard-delete/all-delete-screen-core.ts').match(/ports\.confirm\(/g).length, 1);
     deepEqual(filesWith(/\b(allDeleteFor|tripDeleteFor)\b/), [
-      'src/components/trip-delete.tsx', 'src/hooks/use-hard-delete-resume.ts', 'src/lib/hard-delete/all-delete.native.ts', 'src/lib/hard-delete/all-delete.ts',
+      'src/components/domain/AllDataDeleteSheet.tsx', 'src/components/trip-delete.tsx', 'src/hooks/use-hard-delete-resume.ts', 'src/lib/hard-delete/all-delete.native.ts', 'src/lib/hard-delete/all-delete.ts',
       'src/lib/hard-delete/trip-delete.native.ts', 'src/lib/hard-delete/trip-delete.ts',
     ]);
     deepEqual(filesWith(/\bHardDeleteGate\b/), ['src/app/_layout.tsx', 'src/components/hard-delete-gate.tsx']);

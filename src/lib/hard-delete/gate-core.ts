@@ -64,6 +64,10 @@ const CHECKING: GateScreen = { busy: true, texts: [{ key: 'hardDelete.all.gate.c
  * `notice`：1 秒を超えた、または門の画面を一度出した（その後は、空の画面に戻さない）
  */
 export function gateScreen(view: AllDeleteView, lastAction: GateAction | null, notice = false): GateScreen | null {
+  // 確認の後（HD-10）：印を書いている・読み直しを呼んだ。出口は無い（読み直すか、閉じて開き直す）
+  if (view.kind === 'handoff') {
+    return { busy: true, texts: [{ key: view.slow ? 'hardDelete.all.writeSlow' : 'hardDelete.all.reopen' }], buttons: [] };
+  }
   if (view.kind === 'checking' || view.kind === 'open') return notice ? CHECKING : null;
   // 「アプリを開く」を押した後は、中を描くまで回る印
   if (view.kind === 'done' && lastAction === 'open_app') return CHECKING;
@@ -83,6 +87,15 @@ export function gateScreen(view: AllDeleteView, lastAction: GateAction | null, n
   }
   if (view.kind === 'failed') return { busy: false, texts: failedTexts(view), buttons: buttonsOf(view.actions) };
   return { busy: false, texts: doneTexts(view), buttons: [{ action: 'open_app', labelKey: 'hardDelete.all.gate.open', tone: 'primary' }] };
+}
+
+/**
+ * 部品が今出す門の画面。中を描く前は `gateScreen`。**中を描いた後も、確認の後（`handoff`）だけは覆いとして出す**
+ * （確認のシートが外れても、中を操作させない。中は外さない）
+ */
+export function gateShown(state: Pick<GateState, 'view' | 'lastAction' | 'mounted' | 'notice'>): GateScreen | null {
+  if (state.mounted && state.view.kind !== 'handoff') return null;
+  return gateScreen(state.view, state.lastAction, state.notice);
 }
 
 export type GatePorts = {
