@@ -1,7 +1,7 @@
 /**
- * PX-07 の画面の部品（HD-09。設計書 §6-1）：編集画面の一番下の赤い行 → 確認 2 回 → 消している間の覆い → 旅行一覧と結果の文。
+ * PX-07 の画面の部品（HD-09。設計書 §6-1）：編集画面（閲覧のみの旅行は記録一覧・H-X52）の一番下の赤い行 → 確認 2 回 → 消している間の覆い → 旅行一覧と結果の文。
  * 決めは `lib/hard-delete/trip-delete-screen-core.ts`。ここは口を結んで描くだけ。
- * 使う画面は `row(trip)` をスクロールの中の一番下に、`overlay` を画面の一番外の最後に置き（早期の別表示にも置く）、
+ * 使う画面は `row(trip)`（閲覧のみの旅行は `row(trip, { readOnly: true })`）をスクロールの中の一番下に、`overlay` を画面の一番外の最後に置き（早期の別表示にも置く）、
  * `overlay` の下になる中身（スクロール・フッター）に `behind` を渡す（覆いの下を触れない・読み上げない）。`leaving` の間は別表示に切り替えない。
  */
 import { useNavigation } from 'expo-router';
@@ -44,7 +44,8 @@ function toTripList(state: StackState) {
   return { type: 'RESET' as const, payload: { ...state, index: 1, routes: [keep('(tabs)'), keep('trip-list')] } };
 }
 
-export function useTripDelete({ totals, reload }: { totals: ReadonlyMap<number, BudgetTotals>; reload: () => Promise<void> }) {
+/** `busy`：この画面の記録の切り替え・削除が動いている（押した時に呼ぶ。真の間は旅行の削除を始めない） */
+export function useTripDelete({ totals, reload, busy }: { totals: ReadonlyMap<number, BudgetTotals>; reload: () => Promise<void>; busy?: () => boolean }) {
   const t = useT();
   // Web は null（DB は無い。流れは localStorage を使い、CSV は出さない）
   const db = useHardDeleteDb();
@@ -88,7 +89,8 @@ export function useTripDelete({ totals, reload }: { totals: ReadonlyMap<number, 
     if (message) AccessibilityInfo.announceForAccessibility(message);
   }, [message]);
 
-  function open(trip: TripRow) {
+  function open(trip: TripRow, readOnly: boolean) {
+    if (busy?.()) return;
     const say = (m: Msg) => t(m.key, m.params as never);
     const counts = totals.get(trip.id);
     const recordCount = counts ? counts.candidateCount + counts.purchasedCount : 0;
@@ -118,6 +120,7 @@ export function useTripDelete({ totals, reload }: { totals: ReadonlyMap<number, 
         id: trip.id,
         name: trip.name,
         archived: trip.archived_at != null,
+        readOnly,
         recordCount,
         proPlus: hasProPlusRows(trip.id, proPlusVisible),
         canExport: isPro && recordCount > 0 && db !== null,
@@ -126,8 +129,8 @@ export function useTripDelete({ totals, reload }: { totals: ReadonlyMap<number, 
     );
   }
 
-  const row = (trip: TripRow): ReactNode => (
-    <Pressable onPress={() => open(trip)} accessibilityRole="button" style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+  const row = (trip: TripRow, { readOnly = false }: { readOnly?: boolean } = {}): ReactNode => (
+    <Pressable onPress={() => open(trip, readOnly)} accessibilityRole="button" style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
       <ThemedText style={styles.rowText}>{t('hardDelete.trip.row')}</ThemedText>
     </Pressable>
   );

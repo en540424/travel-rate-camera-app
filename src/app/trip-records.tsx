@@ -7,6 +7,7 @@ import { CurrencyFlagImage } from '@/components/domain';
 import { PhotoModal } from '@/components/photo-modal';
 import { ResilientPhoto } from '@/components/resilient-photo';
 import { ThemedText } from '@/components/themed-text';
+import { useTripDelete } from '@/components/trip-delete';
 import { PrimaryButton, SecondaryButton, SettingRow, SettingSection } from '@/components/ui';
 import type { HistoryRow } from '@/db/queries/history';
 import {
@@ -22,6 +23,7 @@ import { useProPlusAccess } from '@/hooks/use-proplus';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
 import { TRIP_RECORD_ADD_PATHNAME, tripRecordsEntry } from '@/lib/trip-records-entry-core';
+import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
 import { color, radius, shadow, statusColor } from '@/theme/tokens';
 import { EMPTY_BUDGET_TOTALS, type BudgetTotals } from '@/utils/budget-core';
 import { formatForeign, formatHomeAmount } from '@/utils/format';
@@ -33,6 +35,9 @@ import { formatTripPeriod } from '@/utils/trip-period-core';
 
 /** 表示する記録の上限（履歴タブと同じ500件。合計はSQL集計で全件から出す） */
 const RECORDS_LIMIT = 500;
+
+/** 旅行の削除に渡す合計が無い（読めていない・読めなかった） */
+const NO_TOTALS: ReadonlyMap<number, BudgetTotals> = new Map();
 
 /** 記録の日付（「6月12日」）。保存日の指定があればそれを使う（履歴タブのカード副題と同じ基準） */
 function formatRecordDate(row: HistoryRow, t: TypedTranslator): string {
@@ -59,6 +64,7 @@ function formatPeriod(trip: TripRow, t: TypedTranslator): string | null {
  * （Pro・Pro+ で終了した旅行だけ。無料版は常に出さない＝D1）が真の時だけ出し、旅行の id（`tripId`）を経路の引数で渡して開く（終了を解かない・使用中の旅行を選ばない）。
  * 記録の編集は履歴タブと同じ編集画面を、ルートStackの`trip-record-edit`として開く（履歴タブ内のStackへは遷移しない）。
  * 写真の拡大・切替・削除はこの画面で完結させる。
+ * 閲覧のみの旅行は、一覧の一番下に旅行の完全削除の行を置く（H-X52。部品と流れは編集画面と同じ `useTripDelete`。閲覧のみでない旅行は編集画面だけ）。
  * 注意（既存・H-X25 §1-6）：`useTrips()` を呼ぶ（初回の描画で使用中の旅行が無ければ、生きている旅行を store へ入れる）。ここは変えない。
  */
 export default function TripRecordsScreen() {
@@ -79,23 +85,34 @@ export default function TripRecordsScreen() {
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   // 切替・削除の連打で同じ記録へ並行して書き込まない
   const busyRef = useRef(false);
+  // 旅行の削除の確認に出す件数は、この画面が読めた合計から作る。読めるまで赤い行を出さない（「0 件」と言わない）
+  const [deleteTotals, setDeleteTotals] = useState(NO_TOTALS);
 
   const load = useCallback(async () => {
     if (Number.isNaN(id)) {
       setTrip(null);
       return;
     }
-    const [t, list, count, sums] = await Promise.all([
-      getTripById(db, id),
-      getHistoryForTrip(db, id, RECORDS_LIMIT),
-      getHistoryCountForTrip(db, id),
-      getBudgetTotalsForTrip(db, id),
-    ]);
-    setTrip(t);
-    setRows(list);
-    setTotalCount(count);
-    setTotals(sums);
+    try {
+      const [t, list, count, sums] = await Promise.all([
+        getTripById(db, id),
+        getHistoryForTrip(db, id, RECORDS_LIMIT),
+        getHistoryCountForTrip(db, id),
+        getBudgetTotalsForTrip(db, id),
+      ]);
+      setTrip(t);
+      setRows(list);
+      setTotalCount(count);
+      setTotals(sums);
+      setDeleteTotals(t ? new Map([[t.id, sums]]) : NO_TOTALS);
+    } catch (e) {
+      setDeleteTotals(NO_TOTALS);
+      throw e;
+    }
   }, [db, id]);
+
+  const tripDelete = useTripDelete({ totals: deleteTotals, reload: load, busy: () => busyRef.current });
+  const isDeleted = useDeletedTripsStore((s) => s.ids.has(id));
 
   useFocusEffect(
     useCallback(() => {
@@ -150,13 +167,14 @@ export default function TripRecordsScreen() {
     return <View style={styles.screen} />;
   }
 
-  if (trip === null) {
+  if (trip === null || (isDeleted && !tripDelete.leaving)) {
     return (
       <View style={[styles.screen, styles.center]}>
         <ThemedText style={styles.missingText}>{t('tripEdit.notFound')}</ThemedText>
         <Pressable onPress={() => router.back()} style={styles.missingBtn}>
           <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
         </Pressable>
+        {tripDelete.overlay}
       </View>
     );
   }
@@ -283,16 +301,18 @@ export default function TripRecordsScreen() {
   return (
     <View style={styles.screen}>
       <FlatList
+        {...tripDelete.behind}
         data={rows}
         keyExtractor={(r) => String(r.id)}
         renderItem={renderItem}
         ListHeaderComponent={header}
         ListEmptyComponent={<ThemedText style={styles.empty}>{t('tripRecords.empty')}</ThemedText>}
+        ListFooterComponent={<>{readOnly && deleteTotals.has(trip.id) && tripDelete.row(trip, { readOnly })}</>}
         ItemSeparatorComponent={() => <View style={styles.cardGap} />}
         contentContainerStyle={styles.list}
       />
 
-      <View style={styles.footer}>
+      <View {...tripDelete.behind} style={styles.footer}>
         {readOnly ? (
           <SecondaryButton title={t('tripRecords.proCta')} onPress={() => router.push('/pro')} />
         ) : (
@@ -304,6 +324,7 @@ export default function TripRecordsScreen() {
       </View>
 
       <PhotoModal uri={photoUri} onClose={() => setPhotoUri(null)} />
+      {tripDelete.overlay}
     </View>
   );
 }
