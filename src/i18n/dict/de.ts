@@ -1805,7 +1805,7 @@ export const de: Record<MessageKey, DictValue> = {
   'hardDelete.trip.first.archived': 'Wenn du deine Einträge behalten möchtest, lass die Reise, wie sie ist. Beendete Reisen kannst du jederzeit ansehen.',
   'hardDelete.exportCsv': 'CSV exportieren',
   'hardDelete.next': 'Weiter',
-  'hardDelete.trip.second.title': 'Wirklich löschen?',
+  'hardDelete.trip.second.title': '„{name}“ wirklich löschen?',
   'hardDelete.trip.second.body': 'Eine gelöschte Reise kann nicht wiederhergestellt werden. Wenn du sie behalten möchtest, tippe auf „Abbrechen“ und archiviere sie.',
   'hardDelete.trip.second.bodyArchived': 'Eine gelöschte Reise kann nicht wiederhergestellt werden. Wenn du sie behalten möchtest, tippe auf „Abbrechen“ und lass sie, wie sie ist.',
   'hardDelete.note.subscription': 'Dein Abo wird nicht gekündigt. Kündige es im App Store.',
@@ -1819,6 +1819,7 @@ export const de: Record<MessageKey, DictValue> = {
   'hardDelete.trip.failed.previous': 'Ein früherer Löschvorgang ist noch nicht abgeschlossen. Öffne die App erneut und versuche es noch einmal.',
   'hardDelete.trip.failed.partial': 'Die Reise wurde gelöscht. Einige Daten sind noch vorhanden und können in Summen oder in der Suche erscheinen. Sie werden beim nächsten Öffnen der App gelöscht.',
   'hardDelete.trip.failed.partialOther': 'Die Reise wurde gelöscht. Einige Daten sind noch vorhanden. Sie werden beim nächsten Öffnen der App gelöscht.',
+  'hardDelete.trip.failed.activeOnly': 'Die Reise wurde gelöscht. Der Wechsel der aktiven Reise ist noch nicht abgeschlossen. Die App holt ihn beim nächsten Öffnen nach.',
   'hardDelete.trip.failed.persist': 'Wenn die Meldung nach erneutem Öffnen weiter erscheint, lösche die App und installiere sie neu. Dabei werden alle Daten dieser App auf diesem Gerät gelöscht.',
   'hardDelete.trip.failed.unsettled': 'Ob gelöscht wurde, konnte nicht bestätigt werden. Öffne die App erneut und prüfe die Reiseliste.',
 };

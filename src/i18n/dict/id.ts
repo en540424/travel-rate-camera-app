@@ -1805,7 +1805,7 @@ export const id: Record<MessageKey, DictValue> = {
   'hardDelete.trip.first.archived': 'Jika ingin menyimpan catatan, biarkan saja. Perjalanan yang sudah selesai dapat dilihat kapan saja.',
   'hardDelete.exportCsv': 'Ekspor CSV',
   'hardDelete.next': 'Berikutnya',
-  'hardDelete.trip.second.title': 'Yakin ingin menghapus?',
+  'hardDelete.trip.second.title': 'Yakin ingin menghapus “{name}”?',
   'hardDelete.trip.second.body': 'Perjalanan yang dihapus tidak dapat dipulihkan. Jika ingin menyimpannya, ketuk “Batal” lalu arsipkan.',
   'hardDelete.trip.second.bodyArchived': 'Perjalanan yang dihapus tidak dapat dipulihkan. Jika ingin menyimpannya, ketuk “Batal” dan biarkan saja.',
   'hardDelete.note.subscription': 'Langganan tidak akan dibatalkan. Batalkan di App Store.',
@@ -1819,6 +1819,7 @@ export const id: Record<MessageKey, DictValue> = {
   'hardDelete.trip.failed.previous': 'Penghapusan sebelumnya belum selesai. Buka kembali aplikasi lalu coba lagi.',
   'hardDelete.trip.failed.partial': 'Perjalanan telah dihapus. Sebagian data masih tersisa dan dapat muncul di total atau pencarian. Data akan dihapus saat Anda membuka aplikasi berikutnya.',
   'hardDelete.trip.failed.partialOther': 'Perjalanan telah dihapus. Sebagian data masih tersisa. Data akan dihapus saat Anda membuka aplikasi berikutnya.',
+  'hardDelete.trip.failed.activeOnly': 'Perjalanan sudah dihapus. Pergantian perjalanan aktif belum selesai. Aplikasi akan menggantinya saat dibuka lagi.',
   'hardDelete.trip.failed.persist': 'Jika pesan ini tetap muncul setelah dibuka kembali, hapus aplikasi lalu pasang lagi. Tindakan itu menghapus semua data aplikasi ini di perangkat ini.',
   'hardDelete.trip.failed.unsettled': 'Tidak dapat memastikan apakah sudah dihapus. Buka kembali aplikasi dan periksa daftar perjalanan.',
 };

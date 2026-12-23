@@ -1805,7 +1805,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'hardDelete.trip.first.archived': 'Se quiser manter seus registros, deixe como está. Viagens encerradas podem ser vistas a qualquer momento.',
   'hardDelete.exportCsv': 'Exportar CSV',
   'hardDelete.next': 'Avançar',
-  'hardDelete.trip.second.title': 'Quer mesmo apagar?',
+  'hardDelete.trip.second.title': 'Apagar mesmo “{name}”?',
   'hardDelete.trip.second.body': 'Uma viagem apagada não pode ser recuperada. Para mantê-la, toque em “Cancelar” e arquive.',
   'hardDelete.trip.second.bodyArchived': 'Uma viagem apagada não pode ser recuperada. Para mantê-la, toque em “Cancelar” e deixe como está.',
   'hardDelete.note.subscription': 'Sua assinatura não será cancelada. Cancele na App Store.',
@@ -1819,6 +1819,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'hardDelete.trip.failed.previous': 'Uma ação de apagar anterior ainda não terminou. Abra o app novamente e tente outra vez.',
   'hardDelete.trip.failed.partial': 'A viagem foi apagada. Restam alguns dados, que podem aparecer nos totais ou na busca. Eles serão apagados na próxima vez que você abrir o app.',
   'hardDelete.trip.failed.partialOther': 'A viagem foi apagada. Restam alguns dados. Eles serão apagados na próxima vez que você abrir o app.',
+  'hardDelete.trip.failed.activeOnly': 'A viagem foi apagada. A troca da viagem ativa ainda não terminou. O app fará a troca na próxima vez que for aberto.',
   'hardDelete.trip.failed.persist': 'Se a mensagem continuar após reabrir, apague o app e instale-o novamente. Isso apaga todos os dados deste app neste aparelho.',
   'hardDelete.trip.failed.unsettled': 'Não foi possível confirmar se foi apagada. Abra o app novamente e confira a lista de viagens.',
 };

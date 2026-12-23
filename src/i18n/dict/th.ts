@@ -1805,7 +1805,7 @@ export const th: Record<MessageKey, DictValue> = {
   'hardDelete.trip.first.archived': 'หากต้องการเก็บรายการไว้ โปรดปล่อยไว้ตามเดิม ดูทริปที่สิ้นสุดแล้วได้ทุกเมื่อ',
   'hardDelete.exportCsv': 'ส่งออก CSV',
   'hardDelete.next': 'ถัดไป',
-  'hardDelete.trip.second.title': 'ยืนยันการลบจริงหรือไม่',
+  'hardDelete.trip.second.title': 'ยืนยันการลบ “{name}” จริงหรือไม่',
   'hardDelete.trip.second.body': 'ทริปที่ลบแล้วกู้คืนไม่ได้ หากต้องการเก็บไว้ โปรดแตะ “ยกเลิก” แล้วใช้การเก็บถาวร',
   'hardDelete.trip.second.bodyArchived': 'ทริปที่ลบแล้วกู้คืนไม่ได้ หากต้องการเก็บไว้ โปรดแตะ “ยกเลิก” แล้วปล่อยไว้ตามเดิม',
   'hardDelete.note.subscription': 'การสมัครสมาชิกจะไม่ถูกยกเลิก โปรดยกเลิกใน App Store',
@@ -1819,6 +1819,7 @@ export const th: Record<MessageKey, DictValue> = {
   'hardDelete.trip.failed.previous': 'การลบครั้งก่อนยังไม่เสร็จ โปรดเปิดแอปใหม่แล้วลองอีกครั้ง',
   'hardDelete.trip.failed.partial': 'ลบทริปแล้ว แต่ยังมีข้อมูลบางส่วนเหลืออยู่ จึงอาจแสดงในยอดรวมหรือการค้นหา จะลบเมื่อเปิดแอปครั้งถัดไป',
   'hardDelete.trip.failed.partialOther': 'ลบทริปแล้ว แต่ยังมีข้อมูลบางส่วนเหลืออยู่ จะลบเมื่อเปิดแอปครั้งถัดไป',
+  'hardDelete.trip.failed.activeOnly': 'ลบทริปแล้ว แต่การสลับทริปที่ใช้งานอยู่ยังไม่เสร็จ แอปจะสลับให้เมื่อเปิดครั้งถัดไป',
   'hardDelete.trip.failed.persist': 'หากเปิดแอปใหม่แล้วยังเห็นข้อความเดิม โปรดลบแอปแล้วติดตั้งใหม่ การติดตั้งใหม่จะลบข้อมูลทั้งหมดของแอปนี้ในอุปกรณ์นี้',
   'hardDelete.trip.failed.unsettled': 'ยืนยันไม่ได้ว่าลบแล้วหรือไม่ โปรดเปิดแอปใหม่แล้วตรวจสอบรายการทริป',
 };

@@ -11,7 +11,7 @@ import { h, host, load, render } from '../../tools/test-helpers/mini-render.mjs'
 const tick = () => new Promise((r) => setImmediate(r));
 const { makeEnv, loadScreen, tripRow } = await import('../../tools/test-helpers/screen-env-w10b.mjs');
 
-async function mount({ pro = true, records = 3, db = { id: 'db' }, os = 'ios', proPlus = { loadStatus: { status: 'empty' }, data: {} }, visible = false, canDismiss = true } = {}) {
+async function mount({ pro = true, records = 3, db = { id: 'db' }, os = 'ios', proPlus = { loadStatus: { status: 'empty' }, data: {} }, visible = false, blocked = false } = {}) {
   const log = { alerts: [], flows: [], removed: [], exports: [], options: [], back: new Set(), nav: [], listeners: new Set(), announced: [], reloads: 0, row: null };
   const env = { focused: true, settle: null };
   /** 画面が外れる操作は、beforeRemove を通る */
@@ -24,23 +24,26 @@ async function mount({ pro = true, records = 3, db = { id: 'db' }, os = 'ios', p
     addListener: (_, f) => (log.listeners.add(f), () => log.listeners.delete(f)),
     setOptions: (o) => log.options.push(o),
     isFocused: () => env.focused,
+    getState: () => env.state,
+    dispatch: (action) => {
+      leaving(`${action.type}:${action.payload.routes.map((r) => r.name).join(',')}`);
+      if (!blocked) env.state = { ...action.payload };
+    },
   };
-  const router = {
-    canDismiss: () => canDismiss,
-    dismissAll: () => leaving('dismissAll'),
-    navigate: (to) => log.nav.push(`navigate:${to}`),
-    replace: (to) => leaving(`replace:${to}`),
-  };
+  env.state = { key: 'root', index: 2, routes: [{ key: 't', name: '(tabs)' }, { key: 'l', name: 'trip-list' }, { key: 'e', name: 'trip-edit' }] };
   const rn = {
     Platform: { OS: os },
-    View: host('view'),
+    View: ({ children, pointerEvents, accessibilityElementsHidden, importantForAccessibility }) => {
+      if (pointerEvents !== undefined) log.behind = [pointerEvents, accessibilityElementsHidden, importantForAccessibility];
+      return h('view', null, children);
+    },
     Pressable: ({ children, onPress }) => {
       log.row = onPress;
       return h('btn', null, children);
     },
     ActivityIndicator: () => h('spinner', null, '(spinner)'),
     StyleSheet: { create: (o) => o, absoluteFill: {} },
-    Alert: { alert: (title, body, buttons) => log.alerts.push({ title, body, buttons }) },
+    Alert: { alert: (title, body, buttons, options) => log.alerts.push({ title, body, buttons, options }) },
     BackHandler: { addEventListener: (_, f) => (log.back.add(f), { remove: () => log.back.delete(f) }) },
     Keyboard: { dismiss: () => {} },
     AccessibilityInfo: { announceForAccessibility: (m) => log.announced.push(m) },
@@ -49,7 +52,7 @@ async function mount({ pro = true, records = 3, db = { id: 'db' }, os = 'ios', p
   const core = load('lib/hard-delete/trip-delete-screen-core.ts');
   const store = load('stores/deleted-trips-store.ts');
   const { useTripDelete } = load('components/trip-delete.tsx', {
-    'expo-router': { router, useNavigation: () => navigation },
+    'expo-router': { useNavigation: () => navigation },
     'react-native': rn,
     '@/components/themed-text': { ThemedText: host('text') },
     '@/hooks/use-hard-delete-db': { useHardDeleteDb: () => db },
@@ -68,7 +71,13 @@ async function mount({ pro = true, records = 3, db = { id: 'db' }, os = 'ios', p
       },
     },
     '@/lib/hard-delete/trip-delete-screen-core': core,
-    '@/lib/trip-csv-export': { exportTripCsv: async (given, trip) => (log.exports.push([given, trip]), { status: 'shared' }) },
+    '@/lib/trip-csv-export': {
+      exportTripCsv: async (given, trip) => {
+        log.exports.push([given, trip]);
+        if (env.holdExport) await new Promise((resolve) => (env.finishExport = resolve));
+        return { status: 'shared' };
+      },
+    },
     '@/stores/deleted-trips-store': store,
     '@/stores/proplus-store': { useProPlusStore: { getState: () => proPlus } },
     '@/theme/tokens': { color: {}, spacing: {}, typography: { bodyLg: {} } },
@@ -79,7 +88,7 @@ async function mount({ pro = true, records = 3, db = { id: 'db' }, os = 'ios', p
   const Screen = ({ shown }) => {
     const del = useTripDelete({ totals, reload: async () => void (log.reloads += 1) });
     leavingNow = del.leaving;
-    return h('screen', null, del.row(shown), del.overlay);
+    return h('screen', null, h(rn.View, del.behind, del.row(shown)), del.overlay);
   };
   const view = await render(h(Screen, { shown: trip }));
   const alert = () => log.alerts.at(-1);
@@ -109,6 +118,7 @@ test('赤い行 → 確認 2 回 → 覆い → 旅行一覧と結果の文。2 
   ok(s.alert().body.startsWith('hardDelete.trip.first.body{"count":3}\n\n'));
   await s.press('hardDelete.next');
   deepEqual([s.log.flows, s.log.removed, s.log.options, s.log.back.size], [[], [], [], 0]);
+  deepEqual(s.log.behind, ['auto', false, 'auto']);
   equal(s.view.text(), 'hardDelete.trip.row');
 
   const second = s.alert();
@@ -122,10 +132,13 @@ test('赤い行 → 確認 2 回 → 覆い → 旅行一覧と結果の文。2 
   s.leave('back');
   equal(s.log.nav.at(-1), 'blocked:back');
   deepEqual(s.log.announced, ['hardDelete.running']);
+  deepEqual(s.log.behind, ['none', true, 'no-hide-descendants'], '覆いの下は Android でも触れない・読み上げない');
 
   await s.settle({ kind: 'done', ...counts });
-  deepEqual(s.log.nav.slice(1), ['dismissAll', 'navigate:/trip-list']);
-  deepEqual(s.log.options.at(-1), { gestureEnabled: true, headerBackVisible: true });
+  deepEqual(s.log.nav.slice(1), ['RESET:(tabs),trip-list']);
+  deepEqual(s.log.options.at(-1), { gestureEnabled: undefined, headerBackVisible: undefined });
+  equal(s.view.text(), 'hardDelete.trip.row|(spinner)', '離れるまで覆う');
+  deepEqual(s.log.behind, ['none', true, 'no-hide-descendants']);
   equal(s.log.back.size, 0);
   equal(s.alert().title, 'hardDelete.trip.done');
   equal(s.leaving(), true, '移り終わるまで、下の別表示に切り替えない');
@@ -196,13 +209,42 @@ test('Pro+ の 1 行：この旅行の生きた行が在る時。読めていな
   }
 });
 
-test('下に画面が無い時は、旅行一覧へ置き換える', async () => {
-  const s = await mount({ canDismiss: false });
+test('移れなかった（ほかの画面が止めた）時は、覆いを残さない', async () => {
+  const s = await mount({ blocked: true });
   await s.open();
   await s.press('hardDelete.next');
   await s.press('hardDelete.trip.confirm');
   await s.settle({ kind: 'done', ...counts });
-  deepEqual(s.log.nav, ['replace:/trip-list']);
+  equal(s.view.text(), 'hardDelete.trip.row');
+  equal(s.leaving(), false);
+  deepEqual(s.log.behind, ['auto', false, 'auto']);
+});
+
+test('CSV の書き出し中：覆いに文を出して読み上げ、下は触れない。終われば外す', async () => {
+  const s = await mount({ os: 'android' });
+  await s.open();
+  s.env.holdExport = true;
+  await s.press('hardDelete.exportCsv');
+  equal(s.view.text(), 'hardDelete.trip.row|(spinner)|dataManagement.export.running');
+  deepEqual(s.log.announced, ['dataManagement.export.running']);
+  deepEqual(s.log.behind, ['none', true, 'no-hide-descendants']);
+  await s.view.act(async () => {
+    s.env.finishExport();
+    await tick();
+  });
+  equal(s.view.text(), 'hardDelete.trip.row');
+});
+
+test('確認の Alert には onDismiss を渡す（Android で閉じられたら idle。行をもう一度押せる）', async () => {
+  const s = await mount({ os: 'android' });
+  await s.open();
+  await s.view.act(() => s.alert().options.onDismiss());
+  await s.open();
+  equal(s.log.alerts.length, 2);
+  await s.press('hardDelete.next');
+  await s.view.act(() => s.alert().options.onDismiss());
+  await s.open();
+  equal(s.log.alerts.length, 4);
 });
 
 test('編集画面：無料版で使用中が移って「閲覧のみ」になっても、消している間は編集画面のまま（覆いが消えない）', async () => {

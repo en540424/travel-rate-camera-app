@@ -1805,7 +1805,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'hardDelete.trip.first.archived': '如需保留記錄，請維持原狀。已結束的旅行隨時可以查看。',
   'hardDelete.exportCsv': '匯出 CSV',
   'hardDelete.next': '下一步',
-  'hardDelete.trip.second.title': '確定要刪除嗎？',
+  'hardDelete.trip.second.title': '確定要刪除「{name}」嗎？',
   'hardDelete.trip.second.body': '刪除的旅行無法復原。如需保留，請點「取消」，改用封存。',
   'hardDelete.trip.second.bodyArchived': '刪除的旅行無法復原。如需保留，請點「取消」，維持原狀。',
   'hardDelete.note.subscription': '訂閱不會取消。請在 App Store 取消訂閱。',
@@ -1819,6 +1819,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'hardDelete.trip.failed.previous': '上一次刪除尚未完成。請重新開啟 App 後再試一次。',
   'hardDelete.trip.failed.partial': '旅行已刪除。部分資料仍有殘留，可能會出現在合計或搜尋中。下次開啟 App 時會刪除。',
   'hardDelete.trip.failed.partialOther': '旅行已刪除。部分資料仍有殘留。下次開啟 App 時會刪除。',
+  'hardDelete.trip.failed.activeOnly': '旅行已刪除。使用中旅行的切換尚未完成。下次開啟 App 時會完成切換。',
   'hardDelete.trip.failed.persist': '如果重新開啟後仍然顯示此訊息，請刪除 App 後重新安裝。重新安裝會刪除此裝置上本 App 的所有資料。',
   'hardDelete.trip.failed.unsettled': '無法確認是否已刪除。請重新開啟 App，查看旅行清單。',
 };

@@ -1808,7 +1808,7 @@ export const it: Record<MessageKey, DictValue> = {
   'hardDelete.trip.first.archived': 'Se vuoi conservare le registrazioni, lascialo com’è. I viaggi terminati si possono vedere in qualsiasi momento.',
   'hardDelete.exportCsv': 'Esporta CSV',
   'hardDelete.next': 'Avanti',
-  'hardDelete.trip.second.title': 'Vuoi davvero eliminarlo?',
+  'hardDelete.trip.second.title': 'Eliminare davvero “{name}”?',
   'hardDelete.trip.second.body': 'Un viaggio eliminato non si può recuperare. Per conservarlo, tocca “Annulla” e archivialo.',
   'hardDelete.trip.second.bodyArchived': 'Un viaggio eliminato non si può recuperare. Per conservarlo, tocca “Annulla” e lascialo com’è.',
   'hardDelete.note.subscription': 'L’abbonamento non verrà annullato. Annullalo nell’App Store.',
@@ -1822,6 +1822,7 @@ export const it: Record<MessageKey, DictValue> = {
   'hardDelete.trip.failed.previous': 'Un’eliminazione precedente non è ancora terminata. Riapri l’app e riprova.',
   'hardDelete.trip.failed.partial': 'Il viaggio è stato eliminato. Restano alcuni dati, che possono comparire nei totali o nella ricerca. Verranno eliminati alla prossima apertura dell’app.',
   'hardDelete.trip.failed.partialOther': 'Il viaggio è stato eliminato. Restano alcuni dati. Verranno eliminati alla prossima apertura dell’app.',
+  'hardDelete.trip.failed.activeOnly': 'Il viaggio è stato eliminato. Il cambio del viaggio attivo non è ancora terminato. L’app lo completerà alla prossima apertura.',
   'hardDelete.trip.failed.persist': 'Se il messaggio continua dopo la riapertura, elimina l’app e reinstallala. In questo modo si cancellano tutti i dati di questa app su questo dispositivo.',
   'hardDelete.trip.failed.unsettled': 'Non è stato possibile confermare l’eliminazione. Riapri l’app e controlla l’elenco dei viaggi.',
 };

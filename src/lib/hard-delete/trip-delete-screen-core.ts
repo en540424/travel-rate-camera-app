@@ -27,8 +27,8 @@ export type AlertButton = { label: Msg; style?: 'cancel' | 'destructive'; onPres
 export type ExportStatus = 'shared' | 'unavailable' | 'error';
 
 export type TripDeleteScreenPorts = {
-  /** `body` の各要素は改行でつなぐ */
-  alert(title: Msg, body: Msg[], buttons: AlertButton[]): void;
+  /** `body` の各要素は改行でつなぐ。`onDismiss` は、ボタンを押さずに閉じられた時（Android） */
+  alert(title: Msg, body: Msg[], buttons: AlertButton[], onDismiss?: () => void): void;
   /** この画面が手前に在る */
   focused(): boolean;
   /** 旅行の完全削除。**2 回目の確認の後だけ呼ばれる** */
@@ -36,8 +36,8 @@ export type TripDeleteScreenPorts = {
   exportCsv(trip: { id: number; name: string }): Promise<ExportStatus>;
   /** 消えた旅行の id（開いたままの記録の画面のため） */
   markGone(tripIds: number[]): void;
-  /** 旅行一覧へ移る（下の画面は外す） */
-  leave(): void;
+  /** 旅行一覧へ移る（この画面も、上下に積まれた画面も外す）。`false` は移れなかった（ほかの画面が止めた） */
+  leave(): boolean;
   /** この画面に残る時の読み直し */
   stayed(): void;
 };
@@ -56,14 +56,14 @@ export function overlayTexts(slow: TripDeleteSlow | null): MessageKey[] {
   return ['hardDelete.running', 'hardDelete.all.gate.slow'];
 }
 
-/** 旅行が消えた後に残りがある時の文。記録が残り得る時だけ「合計や検索に」と言う。ファイルが残る時は、続く時の出口を足す */
+/**
+ * 旅行が消えた後に残りがある時の文。記録が残り得る時だけ「合計や検索に」と言う。使用中の付け替えだけが残った時は、
+ * 残ったデータは無いので、そう言わない。「入れ直す」はここでは言わない（次の起動で消せる事がある。`previous_pending` を参照）
+ */
 export function partialTexts(remaining: readonly TripDeleteStep[]): Msg[] {
+  if (remaining.length > 0 && remaining.every((step) => step === 'active')) return [msg('hardDelete.trip.failed.activeOnly')];
   const records = remaining.includes('history') || remaining.includes('unexpected');
-  const files = remaining.includes('photos') || remaining.includes('proplus');
-  return [
-    msg(records ? 'hardDelete.trip.failed.partial' : 'hardDelete.trip.failed.partialOther'),
-    ...(files ? [msg('hardDelete.trip.failed.persist')] : []),
-  ];
+  return [msg(records ? 'hardDelete.trip.failed.partial' : 'hardDelete.trip.failed.partialOther')];
 }
 
 export type TripDeleteOutcome = {
@@ -93,18 +93,18 @@ export function tripDeleteOutcome(target: { id: number; name: string }, result: 
       return unsettled;
     case 'trip_missing':
       return { leave: true, gone, alert: { title: msg('tripEdit.notFound'), body: [] } };
-    case 'busy':
-      return { leave: false, gone, alert: null };
     case 'not_ready':
       return stay([msg('hardDelete.trip.failed.notReady')]);
     case 'newer_version':
       return stay([msg('hardDelete.failed.newerVersion')]);
     case 'proplus_invalid':
       return stay([msg('hardDelete.trip.failed.invalid')]);
+    case 'busy':
+      return stay([msg('hardDelete.trip.failed.previous')]);
     case 'previous_pending':
-      // 「入れ直す（全部消える）」を足すのは、前の旅行の残りが済まないと確かめた時（`settled`）だけ。
-      // 印が新しい版・読めない・前の旅行が在るか分からない時は、更新や開き直しで直り得る
-      return stay([msg('hardDelete.trip.failed.previous'), ...(result.settled ? [msg('hardDelete.trip.failed.persist')] : [])]);
+      // 「入れ直す（全部消える）」を足すのは、前の旅行のファイル（写真・Pro+）が残ったと確かめた時だけ。
+      // 使用中の付け替え・記録の残りや、印が新しい版・読めない・前の旅行が在るか分からない時は、更新や開き直しで直り得る
+      return stay([msg('hardDelete.trip.failed.previous'), ...(result.settled?.filesLeft ? [msg('hardDelete.trip.failed.persist')] : [])]);
     case 'not_started':
       return stay([msg('hardDelete.failed.notStarted')]);
     default: {
@@ -164,11 +164,17 @@ export function createTripDeleteScreen() {
     const csv: AlertButton[] = target.canExport
       ? [{ label: msg('hardDelete.exportCsv'), onPress: only(id, 'first', ports, () => void exportThenBack(id, target, ports)) }]
       : [];
-    ports.alert(msg('hardDelete.trip.first.title', { name: target.name }), body, [
-      { label: msg('common.cancel'), style: 'cancel', onPress: only(id, 'first', ports, () => set({ phase: 'idle' })) },
-      ...csv,
-      { label: msg('hardDelete.next'), onPress: only(id, 'first', ports, () => second(id, target, ports)) },
-    ]);
+    const cancel = only(id, 'first', ports, () => set({ phase: 'idle' }));
+    ports.alert(
+      msg('hardDelete.trip.first.title', { name: target.name }),
+      body,
+      [
+        { label: msg('common.cancel'), style: 'cancel', onPress: cancel },
+        ...csv,
+        { label: msg('hardDelete.next'), onPress: only(id, 'first', ports, () => second(id, target, ports)) },
+      ],
+      cancel,
+    );
   }
 
   /** 書き出しの後は 1 回目の確認へ戻る。共有を取り消しても分からないので、「書き出し済み」とは扱わない */
@@ -186,22 +192,24 @@ export function createTripDeleteScreen() {
       return;
     }
     const kind = status === 'unavailable' ? 'unavailable' : 'exportFailed';
-    ports.alert(msg(`dataManagement.alert.${kind}.title`), [msg(`dataManagement.alert.${kind}.body`)], [{ ...OK, onPress: back }]);
+    ports.alert(msg(`dataManagement.alert.${kind}.title`), [msg(`dataManagement.alert.${kind}.body`)], [{ ...OK, onPress: back }], back);
   }
 
   function second(id: number, target: TripDeleteTarget, ports: TripDeleteScreenPorts): void {
     set({ phase: 'second' });
+    const cancel = only(id, 'second', ports, () => set({ phase: 'idle' }));
     ports.alert(
-      msg('hardDelete.trip.second.title'),
+      msg('hardDelete.trip.second.title', { name: target.name }),
       [
         msg(target.archived ? 'hardDelete.trip.second.bodyArchived' : 'hardDelete.trip.second.body'),
         msg('hardDelete.note.subscription'),
         msg('hardDelete.note.photos'),
       ],
       [
-        { label: msg('common.cancel'), style: 'cancel', onPress: only(id, 'second', ports, () => set({ phase: 'idle' })) },
+        { label: msg('common.cancel'), style: 'cancel', onPress: cancel },
         { label: msg('hardDelete.trip.confirm'), style: 'destructive', onPress: only(id, 'second', ports, () => void run(target, ports)) },
       ],
+      cancel,
     );
   }
 
@@ -221,8 +229,9 @@ export function createTripDeleteScreen() {
     // 移る前に段を進める（自分の移動は止めない）
     set({ phase: outcome.leave ? 'finished' : 'idle', slow: null });
     if (alive) {
-      if (outcome.leave) ports.leave();
-      else ports.stayed();
+      if (!outcome.leave) ports.stayed();
+      // 移れなかった時は覆いを外す（残った編集画面は「見つかりません」になる）
+      else if (!ports.leave()) set({ phase: 'idle' });
     }
     if (outcome.alert) ports.alert(outcome.alert.title, outcome.alert.body, [OK]);
   }

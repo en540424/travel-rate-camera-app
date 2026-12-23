@@ -218,7 +218,7 @@ SQLite は消した行の跡を、`travelrate.db` の空き領域と `travelrate
 | `done`・`swept`・`partial` | 残りが済んだ・掃きが済んだ・まだ残っている。`tripId` は消えた旅行（印を読む前に落ちた `unexpected` だけ null） |
 
 - `done`・`partial`・`front_done`・`swept` は、`droppedPhotos` と `left` を持つ。`left` は、もう一度流しても探せない Pro+ の残り（`notifications`・`attachments`。失敗にはしない。片付く道は 3-3）。
-- 削除の結果の `settled` は、今回の前に続きを流した**前の旅行**の分（`tripId`・`droppedPhotos`・`left`）。その旅行は消えているが、残りの片付けが終わったとは限らない。
+- 削除の結果の `settled` は、今回の前に続きを流した**前の旅行**の分（`tripId`・`droppedPhotos`・`left`・ファイルを消せずに残した時だけ `filesLeft`）。その旅行は消えているが、残りの片付けが終わったとは限らない。
 
 ### 3-2. PX-07 の手順
 
@@ -642,16 +642,16 @@ DELETE FROM exchange_rates;
 
 | 種類 | 起きる所 | 文のキー | データの状態 |
 |---|---|---|---|
-| `busy` | 二重押し | 出さない | 変わらない |
+| `busy` | 二重押し・別の削除が動いている | `hardDelete.trip.failed.previous` | 変わらない |
 | `trip_missing` | PX-07 の 0 | `tripEdit.notFound`（今ある文） | 変わらない |
 | `not_ready` | PX-07 の 0：Pro+ の読み込み中・読めない・保存の結果が不明・正しい PX-08 の印が在る・その印が読めない | `hardDelete.trip.failed.notReady` | 変わらない |
 | `newer_version` | 両方の 0。PX-08 の印が新しい版の時の、PX-08 の 0 も | `hardDelete.failed.newerVersion` | 変わらない |
 | `proplus_invalid` | PX-07 の 0：Pro+ のデータが壊れている | `hardDelete.trip.failed.invalid` | 変わらない |
-| `previous_pending` | PX-07 の 0：前の削除が終わらない | `hardDelete.trip.failed.previous` | X は変わらない |
+| `previous_pending` | PX-07 の 0：前の削除が終わらない | `hardDelete.trip.failed.previous`。もう一度流しても前の旅行のファイル（写真・Pro+）が残ったと確かめた時（`settled.filesLeft`）だけ `hardDelete.trip.failed.persist` を足す。使用中の付け替え・記録だけの残り、分からない時は足さない | X は変わらない |
 | `not_started` | PX-07 の 0（取引が終わらない）・1・2、PX-08 の 1 | `hardDelete.failed.notStarted` | 変わらない |
 | `not_started_after` | PX-08 の 1：前の印が `started` か読めない | `hardDelete.all.failed.notStartedAfter` | 前の削除で一部が消えた場合がある |
 | `unsettled` | PX-07 の 2：成否が分からない | `hardDelete.trip.failed.unsettled` | 次の起動で決まる |
-| `partial` | PX-07 の 3〜9 | `hardDelete.trip.failed.partial` | X は消えた。残りは次に開いた時 |
+| `partial` | PX-07 の 3〜9 | 記録が残り得る時は `hardDelete.trip.failed.partial`、使用中の付け替えだけが残った時は `hardDelete.trip.failed.activeOnly`、ほかは `hardDelete.trip.failed.partialOther`。入れ直しは案内しない | X は消えた。残りは次に開いた時 |
 | `unreadable` | PX-08 の 0：Pro+ のファイルを読めない | `hardDelete.all.failed.unreadable`（続くなら先に「Pro+ のデータを削除」を案内） | 変わらない |
 | `gate_before` | 門・`requested` の失敗 | `hardDelete.all.gate.failedBefore`。新しい版なら `hardDelete.failed.newerVersion` | 何も消えていない |
 | `gate_after` | 門・`started` の失敗 | `hardDelete.all.gate.failedAfter`。新しい版なら `hardDelete.failed.newerVersion` も足す | 一部が消えた場合がある |
@@ -708,7 +708,7 @@ DELETE FROM exchange_rates;
    - CSV の後は、同じ 1 回目の確認へ戻る。
 2. **2 回目（Alert）**：**元に戻せない事と、残したいならアーカイブ（終了済みならこのまま）を、もう一度**。サブスク・写真アプリの写真。ボタンは「キャンセル」「完全に削除」。文字の入力は付けない（決まっているのは全データの削除だけ）。
 3. **消している間**：編集画面の中に、全面を覆う `View`（`Modal` ではない）で「削除しています」。戻る操作・スワイプ・ボタンを止める。
-4. **終わり**：`router.dismissAll()` → 旅行一覧へ。「削除しました」を 1 回出す。`partial`・`unsettled` なら §4 の文を出して、同じく旅行一覧へ。
+4. **終わり**：この画面の stack を「タブ → 旅行一覧」に畳む（消している間のリンクで上に積まれた画面も外す。覆いは離れるまで出す。移れなかった時は編集画面が「見つかりません」になる）。「削除しました」を 1 回出す。`partial`・`unsettled` なら §4 の文を出して、同じく旅行一覧へ。
 
 - 編集中の入力は保存しない。未保存の確認も出さない。
 - `isLeaving` を先に真にし、「見つかりません」の表示がちらつくのを防ぐ。
@@ -1014,7 +1014,7 @@ INV-17（添付は保存の後に消す）は守れるので、例外は要ら�
 | `hardDelete.trip.first.archived` | 記録を残したい場合は、このままにしてください。終了した旅行はいつでも見られます。 |
 | `hardDelete.exportCsv` | CSVを書き出す |
 | `hardDelete.next` | 次へ |
-| `hardDelete.trip.second.title` | 本当に削除しますか？ |
+| `hardDelete.trip.second.title` | 「{name}」を本当に削除しますか？ |
 | `hardDelete.trip.second.body` | 削除した旅行は元に戻せません。残したい場合は「キャンセル」を押して、アーカイブを使ってください。 |
 | `hardDelete.trip.second.bodyArchived` | 削除した旅行は元に戻せません。残したい場合は「キャンセル」を押して、このままにしてください。 |
 | `hardDelete.note.subscription` | サブスクリプションは解約されません。解約はApp Storeで行ってください。 |
@@ -1028,6 +1028,7 @@ INV-17（添付は保存の後に消す）は守れるので、例外は要ら�
 | `hardDelete.trip.failed.invalid` | Pro+のデータが壊れているため、この旅行だけを削除できません。設定の「Pro+のデータを削除」を行うと削除できますが、すべての旅行のPro+のデータが消えます。 |
 | `hardDelete.trip.failed.previous` | 前の削除がまだ終わっていません。アプリを開き直してから、もう一度お試しください。 |
 | `hardDelete.trip.failed.partial` | 旅行を削除しました。一部のデータが残っているため、合計や検索に表示されることがあります。次にアプリを開いた時に消します。 |
+| `hardDelete.trip.failed.activeOnly` | 旅行を削除しました。使用中の旅行の切り替えが終わっていません。次にアプリを開いた時に切り替えます。 |
 | `hardDelete.trip.failed.unsettled` | 削除できたか確認できませんでした。アプリを開き直して、旅行一覧を確認してください。 |
 | `hardDelete.all.section` | アプリのデータの削除 |
 | `hardDelete.all.row` | すべてのデータを削除 |

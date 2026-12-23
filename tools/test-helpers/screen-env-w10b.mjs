@@ -166,7 +166,9 @@ export async function makeEnv(rawScn) {
     '@/components/domain': comps('CurrencyFlagImage'),
     '@/components/domain/TripLimitSheet': comps('TripLimitSheet'),
     // 旅行の完全削除の入口（HD-09）は為替と無関係なので何も描かない。`scn.tripDeleteLeaving`：消している間
-    '@/components/trip-delete': { useTripDelete: () => ({ row: () => null, overlay: null, leaving: scn.tripDeleteLeaving === true }) },
+    '@/components/trip-delete': { useTripDelete: () => ({ row: () => null, overlay: null, behind: {}, leaving: scn.tripDeleteLeaving === true }) },
+    // 完全に削除した旅行は無い（編集画面の「見つかりません」は為替と無関係）
+    '@/stores/deleted-trips-store': { useDeletedTripsStore: Object.assign((select) => select({ ids: new Set() }), { getState: () => ({ ids: new Set() }) }) },
     '@/components/number-input-error': comps('NumberInputError'),
     '@/constants/currencies': CUR,
     '@/config/feature-flags': FLAGS,

@@ -1807,7 +1807,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'hardDelete.trip.first.archived': 'Nếu muốn giữ lại bản ghi, hãy để nguyên. Bạn có thể xem chuyến đi đã kết thúc bất cứ lúc nào.',
   'hardDelete.exportCsv': 'Xuất CSV',
   'hardDelete.next': 'Tiếp',
-  'hardDelete.trip.second.title': 'Bạn chắc chắn muốn xóa?',
+  'hardDelete.trip.second.title': 'Bạn có chắc muốn xóa “{name}”?',
   'hardDelete.trip.second.body': 'Chuyến đi đã xóa không thể khôi phục. Nếu muốn giữ lại, hãy chạm “Hủy” và lưu trữ.',
   'hardDelete.trip.second.bodyArchived': 'Chuyến đi đã xóa không thể khôi phục. Nếu muốn giữ lại, hãy chạm “Hủy” và để nguyên.',
   'hardDelete.note.subscription': 'Gói đăng ký sẽ không bị hủy. Hãy hủy trong App Store.',
@@ -1821,6 +1821,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'hardDelete.trip.failed.previous': 'Lần xóa trước chưa hoàn tất. Hãy mở lại ứng dụng rồi thử lại.',
   'hardDelete.trip.failed.partial': 'Đã xóa chuyến đi. Một số dữ liệu vẫn còn và có thể xuất hiện trong tổng hoặc kết quả tìm kiếm. Sẽ xóa vào lần mở ứng dụng tiếp theo.',
   'hardDelete.trip.failed.partialOther': 'Đã xóa chuyến đi. Một số dữ liệu vẫn còn. Sẽ xóa vào lần mở ứng dụng tiếp theo.',
+  'hardDelete.trip.failed.activeOnly': 'Đã xóa chuyến đi. Việc chuyển chuyến đi đang dùng chưa hoàn tất. Ứng dụng sẽ chuyển vào lần mở tiếp theo.',
   'hardDelete.trip.failed.persist': 'Nếu mở lại vẫn thấy thông báo này, hãy xóa ứng dụng rồi cài đặt lại. Làm vậy sẽ xóa toàn bộ dữ liệu của ứng dụng này trên thiết bị.',
   'hardDelete.trip.failed.unsettled': 'Không xác nhận được đã xóa hay chưa. Hãy mở lại ứng dụng và kiểm tra danh sách chuyến đi.',
 };

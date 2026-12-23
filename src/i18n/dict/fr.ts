@@ -1805,7 +1805,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'hardDelete.trip.first.archived': 'Pour conserver vos enregistrements, laissez le voyage tel quel. Les voyages terminés restent consultables à tout moment.',
   'hardDelete.exportCsv': 'Exporter en CSV',
   'hardDelete.next': 'Suivant',
-  'hardDelete.trip.second.title': 'Voulez-vous vraiment supprimer ?',
+  'hardDelete.trip.second.title': 'Voulez-vous vraiment supprimer « {name} » ?',
   'hardDelete.trip.second.body': 'Un voyage supprimé ne peut pas être récupéré. Pour le conserver, touchez « Annuler » et archivez-le.',
   'hardDelete.trip.second.bodyArchived': 'Un voyage supprimé ne peut pas être récupéré. Pour le conserver, touchez « Annuler » et laissez-le tel quel.',
   'hardDelete.note.subscription': 'Votre abonnement ne sera pas résilié. Résiliez-le dans l’App Store.',
@@ -1819,6 +1819,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'hardDelete.trip.failed.previous': 'Une suppression précédente n’est pas encore terminée. Rouvrez l’app et réessayez.',
   'hardDelete.trip.failed.partial': 'Le voyage a été supprimé. Des données restent et peuvent apparaître dans les totaux ou la recherche. Elles seront supprimées à la prochaine ouverture de l’app.',
   'hardDelete.trip.failed.partialOther': 'Le voyage a été supprimé. Des données restent. Elles seront supprimées à la prochaine ouverture de l’app.',
+  'hardDelete.trip.failed.activeOnly': 'Le voyage a été supprimé. Le changement de voyage actif n’est pas encore terminé. L’application le fera à la prochaine ouverture.',
   'hardDelete.trip.failed.persist': 'Si ce message revient après réouverture, supprimez l’app puis réinstallez-la. Cela efface toutes les données de cette app sur cet appareil.',
   'hardDelete.trip.failed.unsettled': 'Impossible de confirmer la suppression. Rouvrez l’app et vérifiez la liste des voyages.',
 };

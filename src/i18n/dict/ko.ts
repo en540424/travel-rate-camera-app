@@ -1805,7 +1805,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'hardDelete.trip.first.archived': '기록을 남기려면 그대로 두세요. 종료한 여행은 언제든지 볼 수 있습니다.',
   'hardDelete.exportCsv': 'CSV 내보내기',
   'hardDelete.next': '다음',
-  'hardDelete.trip.second.title': '정말 삭제할까요?',
+  'hardDelete.trip.second.title': '“{name}” 여행을 정말 삭제할까요?',
   'hardDelete.trip.second.body': '삭제한 여행은 되돌릴 수 없습니다. 남기려면 “취소”를 누르고 보관 기능을 사용해 주세요.',
   'hardDelete.trip.second.bodyArchived': '삭제한 여행은 되돌릴 수 없습니다. 남기려면 “취소”를 누르고 그대로 두세요.',
   'hardDelete.note.subscription': '구독은 해지되지 않습니다. 해지는 App Store에서 해 주세요.',
@@ -1819,6 +1819,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'hardDelete.trip.failed.previous': '이전 삭제가 아직 끝나지 않았습니다. 앱을 다시 연 뒤 다시 시도해 주세요.',
   'hardDelete.trip.failed.partial': '여행을 삭제했습니다. 일부 데이터가 남아 있어 합계나 검색에 표시될 수 있습니다. 다음에 앱을 열 때 삭제합니다.',
   'hardDelete.trip.failed.partialOther': '여행을 삭제했습니다. 일부 데이터가 남아 있습니다. 다음에 앱을 열 때 삭제합니다.',
+  'hardDelete.trip.failed.activeOnly': '여행을 삭제했습니다. 사용 중인 여행의 전환이 아직 끝나지 않았습니다. 다음에 앱을 열면 전환합니다.',
   'hardDelete.trip.failed.persist': '다시 열어도 같은 표시가 계속되면 앱을 삭제한 뒤 다시 설치해 주세요. 다시 설치하면 이 기기에 있는 이 앱의 데이터가 모두 삭제됩니다.',
   'hardDelete.trip.failed.unsettled': '삭제되었는지 확인하지 못했습니다. 앱을 다시 열고 여행 목록을 확인해 주세요.',
 };

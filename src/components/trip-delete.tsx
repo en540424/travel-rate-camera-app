@@ -1,9 +1,10 @@
 /**
  * PX-07 の画面の部品（HD-09。設計書 §6-1）：編集画面の一番下の赤い行 → 確認 2 回 → 消している間の覆い → 旅行一覧と結果の文。
  * 決めは `lib/hard-delete/trip-delete-screen-core.ts`。ここは口を結んで描くだけ。
- * 使う画面は `row(trip)` をスクロールの中の一番下に、`overlay` を画面の一番外の最後に置き、`leaving` の間は早期の別表示にしない。
+ * 使う画面は `row(trip)` をスクロールの中の一番下に、`overlay` を画面の一番外の最後に置き（早期の別表示にも置く）、
+ * `overlay` の下になる中身（スクロール・フッター）に `behind` を渡す（覆いの下を触れない・読み上げない）。`leaving` の間は別表示に切り替えない。
  */
-import { router, useNavigation } from 'expo-router';
+import { useNavigation } from 'expo-router';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Alert, BackHandler, Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
 
@@ -29,6 +30,18 @@ function hasProPlusRows(tripId: number, entryVisible: boolean): boolean {
   return [data.places, data.events, data.notes, data.listItems, data.reminders, data.attachments].some((rows) =>
     rows.some((row) => row.tripId === tripId && row.deletedAt == null),
   );
+}
+
+/** この画面の stack（root）の今の形。必要な分だけ */
+type StackState = { index: number; routes: { key?: string; name: string }[] };
+
+/**
+ * この画面の stack を「タブ → 旅行一覧」に畳む。消した旅行の編集画面と、その上下に積まれた画面（消している間の
+ * リンクで開いた物も）は全部外れる。在るタブ・旅行一覧は作り直さない
+ */
+function toTripList(state: StackState) {
+  const keep = (name: string) => state.routes.find((route) => route.name === name) ?? { name };
+  return { type: 'RESET' as const, payload: { ...state, index: 1, routes: [keep('(tabs)'), keep('trip-list')] } };
 }
 
 export function useTripDelete({ totals, reload }: { totals: ReadonlyMap<number, BudgetTotals>; reload: () => Promise<void> }) {
@@ -60,11 +73,16 @@ export function useTripDelete({ totals, reload }: { totals: ReadonlyMap<number, 
     const back = Platform.OS === 'android' ? BackHandler.addEventListener('hardwareBackPress', () => true) : null;
     return () => {
       back?.remove();
-      navigation.setOptions({ gestureEnabled: true, headerBackVisible: true });
+      navigation.setOptions({ gestureEnabled: undefined, headerBackVisible: undefined });
     };
   }, [running, navigation]);
 
-  const texts = running ? overlayTexts(slow).map((key) => t(key)) : [];
+  const covered = running || phase === 'exporting' || phase === 'finished';
+  const texts = running
+    ? overlayTexts(slow).map((key) => t(key))
+    : phase === 'exporting'
+      ? [t('dataManagement.export.running')]
+      : [];
   const message = texts.join('\n');
   useEffect(() => {
     if (message) AccessibilityInfo.announceForAccessibility(message);
@@ -75,23 +93,22 @@ export function useTripDelete({ totals, reload }: { totals: ReadonlyMap<number, 
     const counts = totals.get(trip.id);
     const recordCount = counts ? counts.candidateCount + counts.purchasedCount : 0;
     const ports: TripDeleteScreenPorts = {
-      alert: (title, body, buttons) =>
+      alert: (title, body, buttons, onDismiss) =>
         Alert.alert(
           say(title),
           body.length > 0 ? body.map(say).join('\n\n') : undefined,
           buttons.map((b) => ({ text: say(b.label), style: b.style, onPress: b.onPress })),
+          onDismiss ? { onDismiss } : undefined,
         ),
       focused: () => navigation.isFocused(),
       remove: (tripId, onSlow) => tripDeleteFor(db!).deleteTrip(tripId, { onSlow }),
       exportCsv: async (target) => (await exportTripCsv(db!, target, t)).status,
       markGone: markTripsDeleted,
+      // `router` でなくこの画面の navigation を使う（`router` は、手前の入れ子の stack に効く）
       leave: () => {
-        if (router.canDismiss()) {
-          router.dismissAll();
-          router.navigate('/trip-list');
-        } else {
-          router.replace('/trip-list');
-        }
+        const before = navigation.getState() as StackState;
+        navigation.dispatch({ ...toTripList(before), target: (before as StackState & { key?: string }).key });
+        return (navigation.getState() as StackState | undefined) !== before;
       },
       stayed: () => void reload().catch((e) => console.warn('[trip delete reload]', e)),
     };
@@ -116,7 +133,7 @@ export function useTripDelete({ totals, reload }: { totals: ReadonlyMap<number, 
   );
 
   const overlay: ReactNode =
-    running || phase === 'exporting' ? (
+    covered ? (
       <View style={[StyleSheet.absoluteFill, styles.overlay]} accessibilityViewIsModal>
         <ActivityIndicator size="large" color={color.primary} />
         {texts.map((text) => (
@@ -125,7 +142,14 @@ export function useTripDelete({ totals, reload }: { totals: ReadonlyMap<number, 
       </View>
     ) : null;
 
-  return { row, overlay, leaving: running || phase === 'finished' };
+  // 覆いの下：Android は `accessibilityViewIsModal` が無いので、下の側で触れない・読み上げないにする
+  const behind = {
+    pointerEvents: covered ? ('none' as const) : ('auto' as const),
+    accessibilityElementsHidden: covered,
+    importantForAccessibility: covered ? ('no-hide-descendants' as const) : ('auto' as const),
+  };
+
+  return { row, overlay, behind, leaving: running || phase === 'finished' };
 }
 
 const styles = StyleSheet.create({

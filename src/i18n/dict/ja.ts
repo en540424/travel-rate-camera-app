@@ -1808,7 +1808,7 @@ export const ja = {
   'hardDelete.trip.first.archived': '記録を残したい場合は、このままにしてください。終了した旅行はいつでも見られます。',
   'hardDelete.exportCsv': 'CSVを書き出す',
   'hardDelete.next': '次へ',
-  'hardDelete.trip.second.title': '本当に削除しますか？',
+  'hardDelete.trip.second.title': '「{name}」を本当に削除しますか？',
   'hardDelete.trip.second.body': '削除した旅行は元に戻せません。残したい場合は「キャンセル」を押して、アーカイブを使ってください。',
   'hardDelete.trip.second.bodyArchived': '削除した旅行は元に戻せません。残したい場合は「キャンセル」を押して、このままにしてください。',
   'hardDelete.note.subscription': 'サブスクリプションは解約されません。解約はApp Storeで行ってください。',
@@ -1822,6 +1822,7 @@ export const ja = {
   'hardDelete.trip.failed.previous': '前の削除がまだ終わっていません。アプリを開き直してから、もう一度お試しください。',
   'hardDelete.trip.failed.partial': '旅行を削除しました。一部のデータが残っているため、合計や検索に表示されることがあります。次にアプリを開いた時に消します。',
   'hardDelete.trip.failed.partialOther': '旅行を削除しました。一部のデータが残っています。次にアプリを開いた時に消します。',
+  'hardDelete.trip.failed.activeOnly': '旅行を削除しました。使用中の旅行の切り替えが終わっていません。次にアプリを開いた時に切り替えます。',
   'hardDelete.trip.failed.persist': '開き直しても同じ表示が続く場合は、アプリを削除して入れ直してください。入れ直すと、この端末のこのアプリのデータはすべて消えます。',
   'hardDelete.trip.failed.unsettled': '削除できたか確認できませんでした。アプリを開き直して、旅行一覧を確認してください。',
 } as const satisfies Dictionary;

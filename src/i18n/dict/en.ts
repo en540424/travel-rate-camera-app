@@ -1808,7 +1808,7 @@ export const en: Record<MessageKey, DictValue> = {
   'hardDelete.trip.first.archived': 'If you want to keep your records, leave the trip as it is. You can view ended trips at any time.',
   'hardDelete.exportCsv': 'Export CSV',
   'hardDelete.next': 'Next',
-  'hardDelete.trip.second.title': 'Are you sure you want to delete?',
+  'hardDelete.trip.second.title': 'Really delete “{name}”?',
   'hardDelete.trip.second.body': 'A deleted trip can’t be restored. If you want to keep it, tap “Cancel” and archive it instead.',
   'hardDelete.trip.second.bodyArchived': 'A deleted trip can’t be restored. If you want to keep it, tap “Cancel” and leave it as it is.',
   'hardDelete.note.subscription': 'Your subscription won’t be canceled. Cancel it in the App Store.',
@@ -1822,6 +1822,7 @@ export const en: Record<MessageKey, DictValue> = {
   'hardDelete.trip.failed.previous': 'A previous deletion hasn’t finished yet. Reopen the app and try again.',
   'hardDelete.trip.failed.partial': 'The trip was deleted. Some data remains and may still appear in totals or search. It will be deleted the next time you open the app.',
   'hardDelete.trip.failed.partialOther': 'The trip was deleted. Some data remains. It will be deleted the next time you open the app.',
+  'hardDelete.trip.failed.activeOnly': 'The trip was deleted. Switching the active trip is not finished yet. The app will switch it the next time you open it.',
   'hardDelete.trip.failed.persist': 'If you keep seeing this after reopening, delete the app and install it again. Doing so erases all of this app’s data on this device.',
   'hardDelete.trip.failed.unsettled': 'We couldn’t confirm that it was deleted. Reopen the app and check your trip list.',
 };
