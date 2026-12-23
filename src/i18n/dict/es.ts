@@ -946,7 +946,7 @@ export const es: Record<MessageKey, DictValue> = {
   // --- proplus.assist (PP-09) ---
   'proplus.assist.consent.title': 'Antes de consultar a la IA',
   'proplus.assist.consent.body': 'Al consultar a la IA, solo el texto que esta pantalla muestra como contenido que se enviará pasa, a través del servidor intermediario de {app}, a una IA de Anthropic (Claude). Si los títulos de tus eventos, equipaje o lista de compras, o la nota que elijas, incluyen nombres de acompañantes o números de reserva, también se envían. Borra los números de pasaporte, de tarjeta y las contraseñas antes de enviar.\nEl servidor intermediario no guarda el texto ni la respuesta. Para gestionar el número de usos y detectar abusos, también se envía un código de usuario sin nombre ni datos de contacto. Anthropic puede conservar el texto durante un tiempo limitado para detectar abusos, pero no se usa para entrenar la IA.\nLas respuestas pueden ser erróneas. Las sugerencias no se agregan a tus eventos ni listas hasta que las confirmes. Si tienes menos de 18 años, lee esta explicación con tu padre, madre o tutor antes de usarlo.',
-  'proplus.assist.consent.agree': 'Aceptar y enviar',
+  'proplus.assist.consent.agree': 'Acepto',
   'proplus.assist.error.busy': 'Aún se está procesando la consulta anterior. Espera un momento',
   'proplus.assist.error.resultLost': 'No se recibió el resultado. Si vuelves a enviar, se volverá a descontar',
   'proplus.assist.error.notRead': 'No se pudo recibir la respuesta',

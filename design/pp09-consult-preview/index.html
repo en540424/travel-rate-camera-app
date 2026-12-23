@@ -295,7 +295,7 @@ var VIEWS = {
       + '<div class="body2">「送る内容」に出ている文章だけを、旅レートカメラの中継サーバー経由で Anthropic 社の AI（Claude）へ送ります。題やメモに同行者の名前や予約番号が入っていれば、それも送られます。</div>'
       + '<div class="body2">中継サーバーは文章と答えを保存しません。Anthropic 社では、不正な使い方を調べるために一定の期間保存されることがありますが、AI の学習には使われません。</div>'
       + '<div class="body2">答えはまちがっていることがあります。提案は、確認するまで予定やリストに入りません。18歳未満の方は、保護者の方といっしょに読んでください。</div>')
-      + '<div class="btns">' + btn('send', '同意しない') + btn('wait', '同意して送る', 'main') + '</div>';
+      + '<div class="btns">' + btn('send', '同意しない') + btn('wait', '同意する', 'main') + '</div>';
   },
   wait: function () {
     return pad('<div class="spin" aria-hidden="true"></div><b class="center">考えています</b><div class="t2 center">20秒ほどかかることがあります</div>')

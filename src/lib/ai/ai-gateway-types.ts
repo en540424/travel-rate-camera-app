@@ -43,7 +43,7 @@ export type ItineraryExtractResult =
 /** 相談 1 回の答え。形は取り込みと同じで、`body` は検査していない値（`readAssistAnswer`〈assist-answer-core〉に通してから使う） */
 export type AssistAskResult =
   | { ok: true; body: unknown; quota: Partial<AiQuota> }
-  /** `counted`：`already_processed` の時だけ、中継が回数に数えたか */
+  /** `counted`：`already_processed` は中継が回数に数えたか。`out_of_scope`・`need_more` は数えていないと中継が確かめた時だけ false */
   | { ok: false; code: AiErrorCode; counted?: boolean; quota?: Partial<AiQuota> };
 
 export type VoiceHandlers = {

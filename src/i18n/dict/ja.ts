@@ -946,7 +946,7 @@ export const ja = {
   // --- proplus.assist（PP-09 の相談。同意の文は法務の確認の前） ---
   'proplus.assist.consent.title': 'AIへの相談を使う前に',
   'proplus.assist.consent.body': 'AI への相談では、この画面に「送る内容」として出ている文章だけを、{app}の中継サーバー経由で Anthropic 社の AI（Claude）へ送ります。予定・持ち物・買い物リストの題や、選んだメモに、同行者の名前や予約番号が入っていれば、それもいっしょに送られます。パスポート番号・カード番号・パスワードは、消してから送ってください。\n中継サーバーは文章と答えを保存しません。利用回数の管理と不正な使い方の確認のため、名前や連絡先を含まない利用者の記号もいっしょに送ります。Anthropic 社では、不正な使い方を調べるために一定の期間保存されることがありますが、AI の学習には使われません。\n答えはまちがっていることがあります。提案は、確認するまで予定やリストに入りません。18歳未満の方は、保護者の方といっしょにこの説明を読んでから使ってください。',
-  'proplus.assist.consent.agree': '同意して送る',
+  'proplus.assist.consent.agree': '同意する',
   'proplus.assist.error.busy': '前の相談を処理しています。少し待ってください',
   'proplus.assist.error.resultLost': '結果を受け取れませんでした。もう一度送ると、あらためて回数を使います',
   'proplus.assist.error.notRead': '答えを受け取れませんでした',

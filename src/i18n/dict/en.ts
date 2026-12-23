@@ -946,7 +946,7 @@ export const en: Record<MessageKey, DictValue> = {
   // --- proplus.assist (PP-09) ---
   'proplus.assist.consent.title': 'Before you ask AI',
   'proplus.assist.consent.body': 'When you ask AI, only the text shown on this screen as what will be sent goes through the {app} relay server to an AI from Anthropic (Claude). If the titles of your events, packing items or shopping list, or the note you chose, include things like companions’ names or booking numbers, they are sent too. Delete passport numbers, card numbers and passwords before you send.\nThe relay server does not save your text or the answer. To manage usage limits and check for misuse, an anonymous user code (with no name or contact details) is also sent. Anthropic may keep the text for a limited time to check for misuse, but it is not used to train AI.\nAnswers can be wrong. Suggestions are not added to your events or lists until you confirm them. If you are under 18, please read this together with a parent or guardian before using it.',
-  'proplus.assist.consent.agree': 'Agree and send',
+  'proplus.assist.consent.agree': 'I agree',
   'proplus.assist.error.busy': 'Your previous question is still being processed. Please wait a moment',
   'proplus.assist.error.resultLost': 'The result couldn’t be received. Sending again uses your allowance again',
   'proplus.assist.error.notRead': 'Couldn’t receive an answer',

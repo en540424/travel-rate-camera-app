@@ -133,6 +133,11 @@ test('失敗：語彙と counted を通す。自動で送り直さない', async
     const r = await gw.askAssistant(REQ, KEY);
     assert.deepEqual([r.code, r.counted], ['already_processed', counted]);
   }
+  for (const code of ['out_of_scope', 'need_more']) {
+    fakeFetch({ status: 422, body: { error: code, counted: false } });
+    const r = await gw.askAssistant(REQ, KEY);
+    assert.deepEqual([r.code, r.counted], [code, false]);
+  }
   fakeFetch({ status: 409, body: { error: 'already_processed', counted: 'yes' } });
   assert.ok(!('counted' in (await gw.askAssistant(REQ, KEY))));
   fakeFetch({ status: 500, body: { error: 'something_new' } });
@@ -294,7 +299,8 @@ test('模擬：同じキーは already_processed・上限・対象外と情報�
   assert.equal((await gw.askAssistant(body, 'key-two')).code, 'quota_exceeded');
   for (const code of ['out_of_scope', 'need_more']) {
     const failing = createMockGateway({ failNext: () => code });
-    assert.equal((await failing.askAssistant(body, 'key-x')).code, code);
+    const refused = await failing.askAssistant(body, 'key-x');
+    assert.deepEqual([refused.code, refused.counted], [code, false]);
     assert.equal(failing.state.textUsed, 0);
   }
   const big = createMockGateway();

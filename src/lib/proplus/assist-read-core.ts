@@ -131,7 +131,8 @@ export function finishAssistRead(state: AssistReadState, result: AssistAskResult
 
 /**
  * 回数の減り。'unsaid'＝分からないので、減ったとも減っていないとも言い切らない。
- * 'unsaid' は同意・権限・残りの断りにも付くので、`ASSIST_CHARGE_KEYS.unsaid` の文は、結果を失ったかもしれない時（offline・busy・temporary・unknown）だけ出す
+ * 'unsaid' は同意・権限・残りの断りにも付くので、`ASSIST_CHARGE_KEYS.unsaid` の文は、結果を失ったかもしれない時（offline・busy・temporary・unknown）と、
+ * 中継が数えていないと確かめられなかった out_of_scope・need_more だけで出す
  */
 export type AssistCharge = 'charged' | 'unchanged' | 'unsaid';
 
@@ -149,7 +150,7 @@ export type AssistJudgement = {
 /** 中継へ送った後の失敗。`'invalid_response'`＝成功の応答が形の検査を通らない */
 export type AssistFailure = AiErrorCode | 'invalid_response';
 
-/** `counted`：`already_processed` の時の中継の値。`lost`＝この本文の結果を前に失っている */
+/** `counted`：`already_processed`・`out_of_scope`・`need_more` の時の中継の値。`lost`＝この本文の結果を前に失っている */
 export function judgeAssistFailure(failure: AssistFailure, counted: boolean | undefined, lost: boolean): AssistJudgement {
   const say = (notice: AssistNotice, retry: boolean, quota: AssistCharge = 'unsaid') => ({ notice, retry, quota });
   switch (failure) {
@@ -166,8 +167,9 @@ export function judgeAssistFailure(failure: AssistFailure, counted: boolean | un
     case 'pending_link': return say('pending_link', true);
     case 'quota_exceeded': return say('quota_short', false);
     case 'input_too_long': return say('too_long', false);
-    case 'out_of_scope': return say('out_of_scope', false, 'unchanged');
-    case 'need_more': return say('need_more', false, 'unchanged');
+    // 中継の精算が届かなければ予約の期限で数えられ得る：数えていないと言うのは、中継が確かめた時だけ
+    case 'out_of_scope': return say('out_of_scope', false, counted === false ? 'unchanged' : 'unsaid');
+    case 'need_more': return say('need_more', false, counted === false ? 'unchanged' : 'unsaid');
     case 'translation_rejected': return say('rejected', false);
     case 'provider_error': return say('temporary', true);
     case 'budget_stop':

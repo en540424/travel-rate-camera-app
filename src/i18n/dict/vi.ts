@@ -945,7 +945,7 @@ export const vi: Record<MessageKey, DictValue> = {
   // --- proplus.assist (PP-09) ---
   'proplus.assist.consent.title': 'Trước khi hỏi AI',
   'proplus.assist.consent.body': 'Khi hỏi AI, chỉ văn bản được hiển thị trên màn hình này là nội dung sẽ gửi mới được chuyển qua máy chủ trung gian của {app} đến AI của Anthropic (Claude). Nếu tiêu đề sự kiện, hành lý, danh sách mua sắm hoặc ghi chú bạn chọn có tên người đi cùng hay mã đặt chỗ, những thông tin đó cũng được gửi. Hãy xóa số hộ chiếu, số thẻ và mật khẩu trước khi gửi.\nMáy chủ trung gian không lưu văn bản và câu trả lời. Để quản lý số lượt dùng và kiểm tra việc sử dụng sai mục đích, một mã người dùng không kèm tên hay thông tin liên hệ cũng được gửi. Anthropic có thể lưu văn bản trong một thời gian để kiểm tra việc sử dụng sai mục đích, nhưng không dùng để huấn luyện AI.\nCâu trả lời có thể sai. Đề xuất chưa được đưa vào lịch trình hay danh sách cho đến khi bạn xác nhận. Nếu bạn dưới 18 tuổi, hãy đọc phần giải thích này cùng người giám hộ trước khi dùng.',
-  'proplus.assist.consent.agree': 'Đồng ý và gửi',
+  'proplus.assist.consent.agree': 'Đồng ý',
   'proplus.assist.error.busy': 'Câu hỏi trước vẫn đang được xử lý. Vui lòng đợi một chút',
   'proplus.assist.error.resultLost': 'Không nhận được kết quả. Gửi lại sẽ dùng thêm lượt',
   'proplus.assist.error.notRead': 'Không nhận được câu trả lời',

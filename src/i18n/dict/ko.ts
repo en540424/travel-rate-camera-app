@@ -943,7 +943,7 @@ export const ko: Record<MessageKey, DictValue> = {
   // --- proplus.assist (PP-09) ---
   'proplus.assist.consent.title': 'AI 상담을 사용하기 전에',
   'proplus.assist.consent.body': 'AI 상담에서는 이 화면에 ‘보낼 내용’으로 표시된 글만 {app}의 중계 서버를 거쳐 Anthropic사의 AI(Claude)로 보냅니다. 일정, 짐, 쇼핑 목록의 제목이나 선택한 메모에 동행자 이름이나 예약 번호가 있으면 그것도 함께 전송됩니다. 여권 번호, 카드 번호, 비밀번호는 지운 뒤 보내세요.\n중계 서버는 글과 답변을 저장하지 않습니다. 이용 횟수 관리와 부정 사용 확인을 위해 이름이나 연락처가 없는 사용자 기호도 함께 보냅니다. Anthropic사는 부정 사용을 조사하기 위해 일정 기간 보관할 수 있지만 AI 학습에는 사용하지 않습니다.\n답변은 틀릴 수 있습니다. 제안은 확인하기 전에는 일정이나 목록에 들어가지 않습니다. 18세 미만은 보호자와 함께 이 설명을 읽은 뒤 사용하세요.',
-  'proplus.assist.consent.agree': '동의하고 보내기',
+  'proplus.assist.consent.agree': '동의하기',
   'proplus.assist.error.busy': '이전 상담을 처리하고 있습니다. 잠시 기다려 주세요',
   'proplus.assist.error.resultLost': '결과를 받지 못했습니다. 다시 보내면 횟수를 새로 사용합니다',
   'proplus.assist.error.notRead': '답변을 받지 못했습니다',

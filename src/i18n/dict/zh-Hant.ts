@@ -943,7 +943,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   // --- proplus.assist (PP-09) ---
   'proplus.assist.consent.title': '使用AI諮詢之前',
   'proplus.assist.consent.body': 'AI諮詢只會將本畫面中作為「傳送內容」顯示的文字，經由{app}的中繼伺服器傳送給 Anthropic 公司的 AI（Claude）。如果行程、行李、購物清單的標題或所選備註中包含同行者姓名、訂位編號等，也會一併傳送。請先刪除護照號碼、卡號和密碼再傳送。\n中繼伺服器不會儲存文字和回答。為管理使用次數並檢查不當使用，也會一併傳送不含姓名和聯絡方式的使用者代碼。Anthropic 公司可能為調查不當使用而儲存一段時間，但不會用於訓練 AI。\n回答可能有誤。在您確認之前，建議不會加入行程或清單。未滿 18 歲的使用者，請與監護人一起閱讀本說明後再使用。',
-  'proplus.assist.consent.agree': '同意並傳送',
+  'proplus.assist.consent.agree': '同意',
   'proplus.assist.error.busy': '上一次諮詢仍在處理中。請稍候',
   'proplus.assist.error.resultLost': '未能收到結果。再次傳送會另外使用次數',
   'proplus.assist.error.notRead': '未能收到回答',

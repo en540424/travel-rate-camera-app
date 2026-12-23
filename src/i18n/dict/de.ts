@@ -943,7 +943,7 @@ export const de: Record<MessageKey, DictValue> = {
   // --- proplus.assist (PP-09) ---
   'proplus.assist.consent.title': 'Bevor du die KI fragst',
   'proplus.assist.consent.body': 'Wenn du die KI fragst, wird nur der Text, der auf diesem Bildschirm als zu sendender Inhalt angezeigt wird, über den Relay-Server von {app} an eine KI von Anthropic (Claude) gesendet. Enthalten die Titel deiner Termine, deines Gepäcks oder deiner Einkaufsliste oder die gewählte Notiz Namen von Mitreisenden oder Buchungsnummern, werden diese mitgesendet. Lösche Passnummern, Kartennummern und Passwörter, bevor du sendest.\nDer Relay-Server speichert weder Text noch Antwort. Zur Verwaltung der Nutzungsmenge und zur Prüfung auf Missbrauch wird außerdem ein Nutzerkennzeichen ohne Namen oder Kontaktdaten mitgesendet. Anthropic speichert den Text möglicherweise für einen begrenzten Zeitraum, um auf Missbrauch zu prüfen, verwendet ihn aber nicht zum Training der KI.\nAntworten können falsch sein. Vorschläge werden erst nach deiner Bestätigung in deine Planung oder Listen übernommen. Wenn du unter 18 bist, lies diese Erklärung bitte gemeinsam mit deinen Eltern oder Erziehungsberechtigten, bevor du die Funktion nutzt.',
-  'proplus.assist.consent.agree': 'Zustimmen und senden',
+  'proplus.assist.consent.agree': 'Zustimmen',
   'proplus.assist.error.busy': 'Deine vorige Anfrage wird noch bearbeitet. Bitte warte kurz',
   'proplus.assist.error.resultLost': 'Das Ergebnis ist nicht angekommen. Erneutes Senden belastet dein Kontingent noch einmal',
   'proplus.assist.error.notRead': 'Die Antwort konnte nicht empfangen werden',

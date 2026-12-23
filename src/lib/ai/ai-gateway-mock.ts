@@ -153,7 +153,8 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
     async askAssistant(req, key) {
       if (asked.has(key)) return { ok: false, code: 'already_processed', counted: true, quota: quota() };
       const injected = opts.failNext?.();
-      if (injected) return { ok: false, code: injected as never, quota: quota() };
+      // 対象外・情報不足は、中継が数えていないと確かめた形（`counted: false`）
+      if (injected) return { ok: false, code: injected as never, ...(injected === 'out_of_scope' || injected === 'need_more' ? { counted: false } : {}), quota: quota() };
       const limits = ASSIST_LIMITS[req.use];
       if (assistCharCount(req.question) > limits.question_max_chars || assistBodyBytes(req) > limits.max_bytes) {
         return { ok: false, code: 'input_too_long', quota: quota() };

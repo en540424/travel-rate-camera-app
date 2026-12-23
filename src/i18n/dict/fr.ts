@@ -943,7 +943,7 @@ export const fr: Record<MessageKey, DictValue> = {
   // --- proplus.assist (PP-09) ---
   'proplus.assist.consent.title': 'Avant de demander à l’IA',
   'proplus.assist.consent.body': 'Quand vous demandez à l’IA, seul le texte affiché sur cet écran comme contenu à envoyer est transmis, via le serveur relais de {app}, à une IA d’Anthropic (Claude). Si les titres de vos événements, de vos bagages ou de votre liste de courses, ou la note choisie, contiennent des noms d’accompagnants ou des numéros de réservation, ils sont aussi envoyés. Supprimez les numéros de passeport, de carte et les mots de passe avant d’envoyer.\nLe serveur relais n’enregistre ni le texte ni la réponse. Pour gérer le nombre d’utilisations et détecter les abus, un code utilisateur sans nom ni coordonnées est également envoyé. Anthropic peut conserver le texte pendant une durée limitée pour détecter les abus, mais il ne sert pas à entraîner l’IA.\nLes réponses peuvent être erronées. Les suggestions ne sont ajoutées à votre programme ou à vos listes qu’après votre confirmation. Si vous avez moins de 18 ans, lisez ces explications avec un parent ou un tuteur avant d’utiliser la fonction.',
-  'proplus.assist.consent.agree': 'Accepter et envoyer',
+  'proplus.assist.consent.agree': 'J’accepte',
   'proplus.assist.error.busy': 'La demande précédente est encore en cours. Patientez un instant',
   'proplus.assist.error.resultLost': 'Le résultat n’a pas pu être reçu. Un nouvel envoi sera de nouveau décompté',
   'proplus.assist.error.notRead': 'Impossible de recevoir la réponse',

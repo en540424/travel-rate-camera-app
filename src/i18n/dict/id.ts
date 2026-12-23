@@ -943,7 +943,7 @@ export const id: Record<MessageKey, DictValue> = {
   // --- proplus.assist (PP-09) ---
   'proplus.assist.consent.title': 'Sebelum bertanya ke AI',
   'proplus.assist.consent.body': 'Saat bertanya ke AI, hanya teks yang ditampilkan di layar ini sebagai isi yang akan dikirim yang diteruskan melalui server perantara {app} ke AI milik Anthropic (Claude). Jika judul acara, barang bawaan, daftar belanja, atau memo yang Anda pilih berisi nama teman seperjalanan atau nomor pemesanan, itu juga ikut terkirim. Hapus nomor paspor, nomor kartu, dan kata sandi sebelum mengirim.\nServer perantara tidak menyimpan teks maupun jawabannya. Untuk mengelola jumlah pemakaian dan memeriksa penyalahgunaan, kode pengguna tanpa nama atau kontak juga dikirim. Anthropic mungkin menyimpan teks selama jangka waktu tertentu untuk memeriksa penyalahgunaan, tetapi tidak dipakai untuk melatih AI.\nJawaban bisa salah. Saran tidak masuk ke acara atau daftar sebelum Anda mengonfirmasi. Jika Anda berusia di bawah 18 tahun, bacalah penjelasan ini bersama orang tua atau wali sebelum memakainya.',
-  'proplus.assist.consent.agree': 'Setuju dan kirim',
+  'proplus.assist.consent.agree': 'Setuju',
   'proplus.assist.error.busy': 'Pertanyaan sebelumnya masih diproses. Tunggu sebentar',
   'proplus.assist.error.resultLost': 'Hasil tidak diterima. Mengirim lagi akan memakai jatah lagi',
   'proplus.assist.error.notRead': 'Tidak bisa menerima jawaban',

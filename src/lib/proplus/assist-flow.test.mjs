@@ -375,17 +375,29 @@ test('圏外・停止中・地域の外・回数が足りない・1 回分が分
   }
 });
 
-test('対象外・情報不足：回数は減っていないと言い、「もう一度」を出さない', async () => {
+test('対象外・情報不足：「減っていない」は中継が確かめた時だけ。確かめられなければ残りを取り直す。「もう一度」は出さない', async () => {
   for (const code of ['out_of_scope', 'need_more']) {
-    const w = world({ consented: true });
-    w.env.ask = reply(code);
-    await w.do((a) => a.start('packing_missing'));
-    await w.do((a) => a.send());
-    assert.deepEqual(w.view().stage.judgement, { notice: code, retry: false, quota: 'unchanged' });
-    await w.do((a) => a.send());
-    assert.equal(w.sent.length, 1);
-    assert.equal(w.view().needsLeaveConfirm, false);
+    for (const [counted, quota, asked] of [[false, 'unchanged', 1], [undefined, 'unsaid', 2], [true, 'unsaid', 2]]) {
+      const w = world({ consented: true });
+      w.env.ask = reply(code, counted === undefined ? {} : { counted });
+      await w.do((a) => a.start('packing_missing'));
+      await w.do((a) => a.send());
+      assert.deepEqual(w.view().stage.judgement, { notice: code, retry: false, quota }, `${code} ${counted}`);
+      assert.equal(w.counts.quota, asked, `${code} ${counted}`);
+      await w.do((a) => a.send());
+      assert.equal(w.sent.length, 1);
+      assert.equal(w.view().needsLeaveConfirm, false);
+    }
   }
+});
+
+test('形の合わない成功：回数は使ったと言い、残りを取り直す', async () => {
+  const w = world({ consented: true });
+  w.env.ask = async () => ({ ok: true, body: { answer: 1 }, quota: {} });
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.send());
+  assert.deepEqual(w.view().stage.judgement, { notice: 'result_lost', retry: true, quota: 'charged' });
+  assert.equal(w.counts.quota, 2);
 });
 
 test('結果を失った後の「もう一度」：同じ本文を同じキーで。データや旅行の値が変わっても作り直さない', async () => {
@@ -463,7 +475,7 @@ for (const [name, change] of [
 test('切り替えて戻っても、前の答えは出さない。失敗は「減っていない」と言わない', async () => {
   const w = world({ consented: true });
   let release;
-  w.env.ask = () => new Promise((resolve) => { release = () => resolve({ ok: false, code: 'out_of_scope' }); });
+  w.env.ask = () => new Promise((resolve) => { release = () => resolve({ ok: false, code: 'out_of_scope', counted: false }); });
   await w.do((a) => a.start('packing_missing'));
   await w.do((a) => { void a.send(); });
   w.args.tripId = 2;
@@ -649,6 +661,142 @@ test('検索：打つたびには数えない。行を開く時と離れる時�
   m.render();
   m.unmount();
   assert.deepEqual(recorded, ['answered', 'empty']);
+});
+
+test('検索：数える用意ができていない間は数えない', async () => {
+  const recorded = [];
+  const args = { ready: false, state: seed(), term: 'ルーブル', history: { status: 'idle' } };
+  let open = null;
+  let hook = null;
+  const state = { nowMs: NOW.getTime() };
+  state.extendRequire = (map) => {
+    hook = loadExports(SEARCH_HOOK, {
+      ...map,
+      '@/lib/proplus/ask-count-events-core': real.Counts,
+      '@/lib/proplus/ask-count-storage': { recordAskCount: async (c) => { recorded.push(c.result); } },
+      '@/lib/proplus/ask-route-core': real.Route,
+    }, { Date: fakeDate(state) });
+    return { probe: { useProbe: () => { open = hook.useAskSearchCount(args); return null; } } };
+  };
+  const m = mountScreen(PROBE, state);
+  m.render();
+  open();
+  m.unmount();
+  assert.deepEqual(recorded, []);
+});
+
+// ─── 守り（監査の後） ────────────────────────────────────────────────────────
+
+/** 照会などを途中で止めて、後から進める */
+const hold = () => { let release; const p = new Promise((r) => { release = r; }); return { p, release }; };
+/** 持ち物の案が 2 件の答え。どちらも選んでいない状態 */
+async function twoRows() {
+  const w = world({ consented: true });
+  w.env.ask = async (req, key, mock) => {
+    const r = await mock.askAssistant(req, key);
+    const [first] = r.body.proposals;
+    return { ...r, body: { ...r.body, proposals: [first, { ...first, title: `${first.title} 2` }] } };
+  };
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.send());
+  for (const row of w.view().drafts) if (row.draft.selected) await w.do((a) => a.toggle(row.draft.key));
+  assert.equal(w.view().drafts.length, 2);
+  return w;
+}
+
+test('「送る」の照会を待つ間に別の用途の確認へ移ったら、どちらも送らない', async () => {
+  const w = world({ consented: true });
+  const h = hold();
+  w.env.quota = async (mock) => { await h.p; return mock.getQuota(); };
+  await w.do((a) => a.start('packing_missing'));
+  void w.view().send();
+  await w.settle();
+  await w.do((a) => a.reset());
+  await w.do((a) => a.start('schedule_improve'));
+  h.release();
+  await w.settle();
+  assert.deepEqual([w.sent.length, w.view().stage.at, w.view().stage.plan.use], [0, 'confirm', 'schedule_improve']);
+});
+
+test('振り分けを待つ間に旅行が変わったら、前の旅行の答えを出さない', async () => {
+  const w = world({ consented: true });
+  const pending = w.view().submit('残り予算は？');
+  w.args.tripId = 2;
+  w.m.render();
+  await pending;
+  await w.settle();
+  assert.equal(w.view().stage.at, 'start');
+});
+
+test('書けない状態では保存の確認も保存もしない', async () => {
+  const w = await answered();
+  w.args.editable = false;
+  await w.settle();
+  await w.save(w.view().drafts[0].draft.key);
+  assert.deepEqual([w.view().canSave, w.view().saveConfirm, w.runs.length], [false, false, 0]);
+});
+
+test('保存：押した後、書く前に書けない状態になったら書かない', async () => {
+  const w = await answered();
+  await w.do((a) => a.toggle(a.drafts[0].draft.key));
+  await w.do((a) => a.askSave());
+  w.env.deferSave = [];
+  await w.do((a) => a.confirmSave());
+  w.args.editable = false;
+  await w.settle();
+  const before = w.args.data;
+  w.env.deferSave[0]();
+  assert.equal(w.args.data, before);
+  assert.deepEqual([w.runs[0].ok, w.runs[0].errors], [false, [t('proplus.assist.error.changed')]]);
+});
+
+test('保存の確認を開いた後に案を選び足したら、確認を閉じて保存しない', async () => {
+  const w = await twoRows();
+  await w.do((a) => a.toggle(a.drafts[0].draft.key));
+  await w.do((a) => a.askSave());
+  assert.equal(w.view().saveConfirm, true);
+  await w.do((a) => a.toggle(a.drafts[1].draft.key));
+  assert.equal(w.view().saveConfirm, false);
+  w.state.nowMs += 1000;
+  await w.do((a) => a.confirmSave());
+  assert.equal(w.runs.length, 0);
+});
+
+test('保存の後に段や旅行を替えたら、前の答えの取り消しを出さない', async () => {
+  for (const [name, change] of [
+    ['最初へ戻る', async (w) => { await w.do((a) => a.reset()); }],
+    ['旅行の切り替え', async (w) => { w.args.tripId = 2; await w.settle(); }],
+  ]) {
+    const w = await answered();
+    await w.save(w.view().drafts[0].draft.key);
+    assert.equal(w.view().canUndo, true, name);
+    await change(w);
+    assert.equal(w.view().canUndo, false, name);
+    w.state.nowMs += 1000;
+    await w.do((a) => a.undo());
+    assert.equal(w.runs.length, 1, name);
+  }
+});
+
+test('照会のやり直し：同意のファイルを読み直し、無ければ照会しない', async () => {
+  const w = world({ consented: true });
+  w.env.quota = reply('offline');
+  await w.do((a) => a.start('packing_missing'));
+  assert.equal(w.counts.quota, 1);
+  await w.do((a) => a.retryQuota());
+  assert.equal(w.counts.quota, 2, '同意があれば照会する');
+  w.env.consented = false;
+  await w.do((a) => a.retryQuota());
+  assert.equal(w.counts.quota, 2);
+  assert.equal(w.view().block, 'consent');
+});
+
+test('「送る」の直前にも同意のファイルを読み直す。無くなっていれば送らず、同意の画面を出す', async () => {
+  const w = world({ consented: true });
+  await w.do((a) => a.start('packing_missing'));
+  w.env.consented = false;
+  await w.do((a) => a.send());
+  assert.deepEqual([w.sent.length, w.view().consentOpen], [0, true]);
 });
 
 // ─── 静的 ────────────────────────────────────────────────────────────────────

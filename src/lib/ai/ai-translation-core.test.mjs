@@ -102,7 +102,7 @@ test('模擬の中継：一覧の外の言語は unsupported_language（成功�
   const q = await gw.getQuota();
   assert.ok(q.ok);
   assert.equal(q.quota.textLimit, 100);
-  assert.deepEqual(q.services, { text: true, voice: true, itinerary: true, assistant: true });
+  assert.deepEqual(q.services, { text: true, voice: true, itinerary: true, assistant: true, assistantUnits: 1 });
   const small = createMockGateway({ textLimit: 1 });
   assert.ok((await small.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'en' }, 'k-q-1')).ok);
   const over = await small.translateText({ text: 'b', direction: 'from_ja', partnerLang: 'en' }, 'k-q-2');

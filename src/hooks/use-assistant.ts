@@ -273,8 +273,10 @@ export function useAssistant(args: AssistantArgs) {
         state: current.args.data, editable: current.open && current.args.editable, t,
       }));
       if (result !== null) updateQuota((q) => merged(q, result.quota));
-      // 届いたか分からない・結果を失った時は、残りを取り直す（§5-8）
-      const failed = result === null || (!result.ok && (result.code === 'offline' || result.code === 'already_processed'));
+      // 届いたか分からない・結果を失った・数えていないと確かめられない・成功の形が合わない時は、残りを取り直す（§5-8）
+      const failed = result === null || (result.ok ? flowRef.current.stage.at === 'failed'
+        : result.code === 'offline' || result.code === 'already_processed'
+          || ((result.code === 'out_of_scope' || result.code === 'need_more') && result.counted !== false));
       if (failed) void refreshQuota();
     } finally {
       busyRef.current = false;
@@ -290,6 +292,16 @@ export function useAssistant(args: AssistantArgs) {
     update(closeConsent);
     await refreshQuota();
     return true;
+  }
+
+  /** 照会のやり直し。`send` の前と同じく同意のファイルを読み直す（読めない・同意が無い時は照会しない） */
+  async function retryQuota() {
+    if (!ready()) return;
+    const { stage } = flowRef.current;
+    const agreed = await hasAiAssistantConsent();
+    if (!aliveRef.current || flowRef.current.stage !== stage) return;
+    setConsented(agreed);
+    if (agreed) await refreshQuota();
   }
 
   const current = syncAssist(flow, { tripId, open });
@@ -331,7 +343,7 @@ export function useAssistant(args: AssistantArgs) {
     const op = buildAssistApplyOp({ tripId, drafts: picked, tripRange, saved: ledgerOf(s) });
     args.save((state, c) => {
       const still = flowRef.current;
-      if (still.epoch !== epoch || still.stage !== stage || latest.current.args.tripId !== tripId || !latest.current.open) {
+      if (still.epoch !== epoch || still.stage !== stage || latest.current.args.tripId !== tripId || !latest.current.open || !latest.current.args.editable) {
         return { ok: false, errors: [c.t('proplus.assist.error.changed')] };
       }
       const r = op(state, c);
@@ -393,7 +405,7 @@ export function useAssistant(args: AssistantArgs) {
     send,
     agree,
     closeConsent: () => update(closeConsent),
-    retryQuota: () => { if (ready() && consented === true) void refreshQuota(); },
+    retryQuota,
     toggle: (key: string) => { if (ready()) update((s) => toggleDraft(s, key)); },
     askSave,
     cancelSave: () => update(closeSaveConfirm),
