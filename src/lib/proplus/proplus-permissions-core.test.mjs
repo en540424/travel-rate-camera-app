@@ -12,7 +12,7 @@ const { getProPlusAccess } = await import('./proplus-access-core.ts');
 const Store = await import('./proplus-store-core.ts');
 
 const ACCESS = ['hidden', 'upsell', 'read_only', 'full'];
-const KINDS = ['place', 'event', 'note', 'packing', 'shopping', 'reminder', 'attachment', 'search', 'widget', 'watch', 'deleteAll'];
+const KINDS = ['place', 'event', 'note', 'packing', 'shopping', 'reminder', 'attachment', 'search', 'widget', 'watch', 'deleteAll', 'assistant'];
 
 // §6-2 の表を「アクセス × データ」の4つの値の組で書く。[entry, view, edit, notify, deliver, delete]
 const NONE = ['none', false, false, false, false, false];
@@ -20,7 +20,8 @@ const UP = ['upsell', false, false, false, false, false];
 const f = (entry, view, edit, notify, deliver, del) => [entry, view, edit, notify, deliver, del];
 const EXPECT = {
   hidden: Object.fromEntries(KINDS.map((k) => [k, NONE])),
-  upsell: Object.fromEntries(KINDS.map((k) => [k, UP])),
+  // AI への相談は、無料版・Pro に購入の案内も出さない（pp09 §3-7）
+  upsell: { ...Object.fromEntries(KINDS.map((k) => [k, UP])), assistant: NONE },
   // 場所・予定・メモ・持ち物・買い物・添付：Pro+（full）は見る・作る・編集（チェック・足す・消す・カレンダー追加・記録として保存・前の旅行から写す を含む）
   full: {
     place: f('open', true, true, false, false, false),
@@ -34,6 +35,7 @@ const EXPECT = {
     widget: f('open', true, false, false, true, false),     // 中身を出す
     watch: f('open', true, false, false, true, false),      // 見る・チェックとその取り消し・完了とその取り消し
     deleteAll: f('open', true, false, false, false, true),  // PX-06
+    assistant: f('open', true, false, false, false, false), // AI への相談（G7）。保存は元の種類の行が決める
   },
   // 失効後：見るだけ（チェックも不可・導線も出さない・通知しない・中身を出さない）。検索はできる。データの削除はできる
   read_only: {
@@ -48,10 +50,11 @@ const EXPECT = {
     widget: f('open', false, false, false, false, false),
     watch: f('open', false, false, false, false, false),
     deleteAll: f('open', true, false, false, false, true),
+    assistant: NONE, // 閲覧のみには出さない
   },
 };
 
-test('§6-2 の全セル：アクセス4状態 × データの種類（44 セル）', () => {
+test('§6-2 の全セル：アクセス4状態 × データの種類（48 セル）', () => {
   assert.deepEqual([...P.PROPLUS_DATA_KINDS].sort(), [...KINDS].sort());
   let cells = 0;
   for (const a of ACCESS) {
@@ -61,7 +64,7 @@ test('§6-2 の全セル：アクセス4状態 × データの種類（44 セル
       cells++;
     }
   }
-  assert.equal(cells, 44);
+  assert.equal(cells, 48);
 });
 
 test('失効後（read_only）と full の差：書ける・通知・中身を出すは full だけ', () => {

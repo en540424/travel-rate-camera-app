@@ -333,6 +333,7 @@ const DESIGN_TABLE = [
   ['document', 'proplus/attachments/', 'px06'],
   ['document', 'proplus/ai-consent-v1.json', 'gate'],
   ['document', 'proplus/ai-itinerary-consent-v1.json', 'gate'],
+  ['document', 'proplus/ai-assistant-consent-v1.json', 'gate'],
   ['cache', '*.csv', 'gate'],
   ['cache', 'expo-image', 'gate'],
   ['cache', 'Camera', 'gate'],

@@ -312,9 +312,10 @@ test('静的：公開フラグ SHOW_REGIONAL_FORMATS は false で足しただ�
   ok(/^export const PRO_PLUS_QA = process\.env\.EXPO_PUBLIC_PRO_PLUS_QA === '1';$/m.test(flags));
   ok(/^export const SHOW_MULTILINGUAL_UI = false;$/m.test(flags));
   ok(/^export const DEV_MULTILINGUAL_PREVIEW = __DEV__;$/m.test(flags));
-  // フラグの宣言の数（GX-18 で足した 1 つと、後の PP-09-A の SHOW_ITINERARY_IMPORT で 9 つ）
+  // フラグの宣言の数（GX-18 で足した 1 つと、後の PP-09-A の SHOW_ITINERARY_IMPORT・PP-09 の SHOW_AI_ASSISTANT で 10）
   ok(/^export const SHOW_ITINERARY_IMPORT = false;$/m.test(flags));
-  equal((flags.match(/^export const /gm) ?? []).length, 9);
+  ok(/^export const SHOW_AI_ASSISTANT = false;$/m.test(flags));
+  equal((flags.match(/^export const /gm) ?? []).length, 10);
 });
 
 test('静的：GX-18 の G3 のファイルは DB・保存・課金・OCR を import しない（INV-GX18-01・02）', () => {

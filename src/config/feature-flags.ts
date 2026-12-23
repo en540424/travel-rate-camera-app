@@ -68,3 +68,10 @@ export const SHOW_REGIONAL_FORMATS = false;
  * どの Build でも中継の `services.itinerary` は必ず見る（判定は `lib/proplus/itinerary-read-core.ts` の `itineraryEntrance`）。
  */
 export const SHOW_ITINERARY_IMPORT = false;
+
+/**
+ * SHOW_AI_ASSISTANT: AI への相談（PP-09）の入口を出すか。**公開の Build で true にするのは、中継の本番の反映・本物の API の試験の後**。
+ * 開発の Build と検証用の Build（`DEV_PRO_PLUS_PREVIEW`・`PRO_PLUS_QA`）では false でも入口を出して試せる。
+ * どの Build でも中継の `services.assistant` は必ず見る（判定は `lib/proplus/assist-read-core.ts` の `assistEntrance`）。
+ */
+export const SHOW_AI_ASSISTANT = false;

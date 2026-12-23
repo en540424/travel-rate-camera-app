@@ -67,6 +67,7 @@ export const STORAGE_REGISTRY: readonly StorageEntry[] = [
   entry('document', 'proplus/attachments/', 'px06', 'Pro+ attachments'),
   entry('document', 'proplus/ai-consent-v1.json', 'gate', 'device consent'),
   entry('document', 'proplus/ai-itinerary-consent-v1.json', 'gate', 'device consent'),
+  entry('document', 'proplus/ai-assistant-consent-v1.json', 'gate', 'device consent'),
 
   // Caches
   entry('cache', '*.csv', 'gate', 'exported CSV copies directly under the cache directory'),
@@ -139,6 +140,7 @@ export const STORAGE_CODE_FILES = {
     'src/app/(tabs)/index.tsx',
     'src/app/trip-record-add.tsx',
     'src/hooks/use-photo-translation.ts',
+    'src/lib/ai/ai-assistant-consent.ts',
     'src/lib/ai/ai-consent.ts',
     'src/lib/ai/ai-itinerary-consent.ts',
     'src/lib/csv-export-service.ts',

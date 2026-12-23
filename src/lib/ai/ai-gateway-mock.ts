@@ -8,7 +8,9 @@
  * 訳文は「［模擬］」を付けた入力の写しで、翻訳ではない（実翻訳と誤認させない）。
  * 旅程の取り込みの予定は、時刻が書いてある行を「[mock] 」付きで写すだけで、読み取りではない。回数は文章翻訳と同じ枠から 2 回分を使い、
  * 処理済みのキーには本物の中継と同じく結果を返し直さず `already_processed` を返す。
+ * 相談（PP-09）の答えは、用途ごとの形だけを合わせた「[mock] 」付きの見本で、相談ではない。`failNext` で `out_of_scope`・`need_more` などを起こせる。
  */
+import { ASSIST_LIMITS, assistBodyBytes, assistCharCount, type AssistProposal, type AssistRequestBody } from '../proplus/assist-contract-core';
 import { createConversationGate, utteranceMessage, type ConversationServerMessage } from './ai-conversation-protocol';
 import { countChars, isAiRelayPair, isSupportedPartnerLang, ITINERARY_TEXT_UNITS, languagePair, textRequestIssues, toTranslationErrorCode, type AiQuota } from './ai-translation-core';
 import type { AiGateway, ConversationConnection, ConversationHandlers, ItineraryExtractRequest, TextTranslateResult, VoiceConnection, VoiceHandlers, VoiceOpenOptions } from './ai-gateway-types';
@@ -25,6 +27,53 @@ export type MockOptions = {
   /** 会話の模擬が答えを届ける順送り（テストで差し替える） */
   defer?: (fn: () => void) => void;
 };
+
+/** 相談 1 回で使う回数の**模擬だけの仮の数**。本当の数は未定（約束の `units` は null のまま。H-X09） */
+export const MOCK_ASSISTANT_UNITS = 1;
+
+/** 用途ごとの見本の形の答え。番号は送られた行から取る */
+function mockAssistAnswer(req: AssistRequestBody) {
+  const limits = ASSIST_LIMITS[req.use];
+  const row = (over: Partial<AssistProposal> & Pick<AssistProposal, 'kind'>): AssistProposal => ({
+    ref: 0, ref2: 0, title: '', date: '', start: '', end: '', category: '', text: '', reason: '[mock]', ...over,
+  });
+  const proposals: AssistProposal[] = [];
+  const event = req.events[0];
+  switch (req.use) {
+    case 'packing_missing':
+    case 'packing_destination':
+      proposals.push(row({ kind: 'add_item', title: '[mock] item', category: 'other' }));
+      break;
+    case 'schedule_improve': {
+      if (!event) break;
+      // 時刻のある予定は始まりを 1 時間ずらす。終日は次の日へ
+      if (event.all_day) {
+        const next = new Date(Date.parse(`${event.start}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+        proposals.push(row({ kind: 'move_event', ref: event.n, date: next }));
+      } else {
+        const hour = Number(event.start.slice(11, 13));
+        const start = `${String(hour < 23 ? hour + 1 : hour - 1).padStart(2, '0')}${event.start.slice(13, 16)}`;
+        proposals.push(row({ kind: 'move_event', ref: event.n, start }));
+      }
+      break;
+    }
+    case 'note_tidy': {
+      const text = `[mock] ${Array.from(req.note.body).slice(0, limits.text_max_chars - 10).join('')}`;
+      proposals.push(row({ kind: 'add_note', title: '[mock] note', text }));
+      break;
+    }
+    case 'place_link':
+      if (event && req.places[0]) proposals.push(row({ kind: 'link_place', ref: event.n, ref2: req.places[0].n }));
+      break;
+    case 'record_category':
+      for (const r of req.records) proposals.push(row({ kind: 'set_category', ref: r.n, category: 'other' }));
+      break;
+    case 'trip_question':
+      break;
+  }
+  const first = event?.n ?? req.items[0]?.n;
+  return { answer: `[mock] ${req.use}`, refs: first === undefined ? [] : [first], proposals: proposals.slice(0, limits.proposals_max), discarded: 0 };
+}
 
 /** 時刻が書いてある行だけを予定にする。日付は行にある「月/日」だけ（読めなければ 0＝画面で入れる） */
 function mockItineraryItems(req: ItineraryExtractRequest) {
@@ -50,6 +99,7 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
   const state = { textUsed: 0, voiceUsedMs: 0 };
   const done = new Map<string, { bodyKey: string; result: TextTranslateResult }>();
   const extracted = new Set<string>();
+  const asked = new Set<string>();
   const setTimer = opts.setTimer ?? ((fn: () => void, ms: number) => setInterval(fn, ms));
   const clearTimer = opts.clearTimer ?? ((h: unknown) => clearInterval(h as ReturnType<typeof setInterval>));
 
@@ -100,8 +150,21 @@ export function createMockGateway(opts: MockOptions = {}): AiGateway & { state: 
         quota: quota(),
       };
     },
+    async askAssistant(req, key) {
+      if (asked.has(key)) return { ok: false, code: 'already_processed', counted: true, quota: quota() };
+      const injected = opts.failNext?.();
+      if (injected) return { ok: false, code: injected as never, quota: quota() };
+      const limits = ASSIST_LIMITS[req.use];
+      if (assistCharCount(req.question) > limits.question_max_chars || assistBodyBytes(req) > limits.max_bytes) {
+        return { ok: false, code: 'input_too_long', quota: quota() };
+      }
+      if (textLimit - state.textUsed < MOCK_ASSISTANT_UNITS) return { ok: false, code: 'quota_exceeded', quota: quota() };
+      state.textUsed += MOCK_ASSISTANT_UNITS;
+      asked.add(key);
+      return { ok: true, body: { ...mockAssistAnswer(req), quota: { text_remaining: quota().textRemaining } }, quota: quota() };
+    },
     async getQuota() {
-      return { ok: true, quota: quota(), services: { text: true, voice: true, itinerary: true }, region: { itinerary: 'available' } };
+      return { ok: true, quota: quota(), services: { text: true, voice: true, itinerary: true, assistant: true }, region: { itinerary: 'available', assistant: 'available' } };
     },
     async openVoice(_o: VoiceOpenOptions, h: VoiceHandlers): Promise<VoiceConnection | { error: 'quota_exceeded' }> {
       if (state.voiceUsedMs >= voiceLimitMs) return { error: 'quota_exceeded' };

@@ -9,6 +9,8 @@
  * 合わせて送る。中継が 401 を返したらトークンを取り直して1回だけ送り直す。音声の WebSocket もヘッダで同じものを送る
  * （トークン・再開トークンを URL に載せない）。音声の手順は voice-protocol-core.ts。
  *
+ * AI への相談（PP-09）の同意の版は `x-ai-assistant-consent-version`（`ai-assistant-consent.ts`）。
+ *
  * 同意の版（2026-12-02）：テキストの翻訳には、この端末が同意した版（`AI_CONSENT_VERSION`）を見出し `x-ai-consent-version` で付ける。
  * 中継は、今の送り先の事業者へ送ってよい版でなければ、事業者を呼ぶ前に `consent_required` で断る（中継の設定だけで事業者を替えても、
  * 古い同意文のままの利用者の文を新しい事業者へ送らない）。同意文の送り先の事業者を変える時は、版を上げる（`ai-consent.ts`）
@@ -16,21 +18,25 @@
 import { RESOLVED_AI_GATEWAY_URL } from '@/config/ai-gateway-resolved';
 import { DEV_PRO_PLUS_PREVIEW } from '@/config/feature-flags';
 import { normalizeErrorCode, regionFromJson, textLanguagesOf, toTranslationErrorCode, type AiErrorCode, type AiQuota } from '@/lib/ai/ai-translation-core';
+import type { AssistRequestBody } from '@/lib/proplus/assist-contract-core';
 import { usePurchasesStore } from '@/stores/purchases-store';
 
+import { AI_ASSISTANT_CONSENT_VERSION } from './ai-assistant-consent';
 import { shouldReexchangeAfterDenied, shouldRefreshAfter } from './ai-auth-core';
 import { AI_CONSENT_VERSION } from './ai-consent';
 import { CONVERSATION_SPEAKING_MESSAGE, CONVERSATION_STOP_MESSAGE, conversationHello, conversationUrlFor, createConversationGate, utteranceMessage } from './ai-conversation-protocol';
 import { AI_ITINERARY_CONSENT_VERSION } from './ai-itinerary-consent';
 import { aiGuardAnyPair } from './ai-language-core';
 import { forgetGatewayToken, getGatewayToken, reexchangeAfterDenied } from './ai-auth-client';
-import type { AiGateway, AiServices, ConversationConnection, ItineraryExtractResult, TextTranslateResult, VoiceConnection } from './ai-gateway-types';
+import type { AiGateway, AiServices, AssistAskResult, ConversationConnection, ItineraryExtractResult, TextTranslateResult, VoiceConnection } from './ai-gateway-types';
 import { createMockGateway } from './ai-gateway-mock';
 import { closeEvent, helloMessage, parseServerMessage, STOP_MESSAGE, voiceUrlFor } from './voice-protocol-core';
 
 const TIMEOUT_MS = 20_000;
 /** 旅程の取り込みだけの時間切れ。中継の事業者の時間切れ（25 秒）より長くする（設計書 pp09 §5-2） */
 const ITINERARY_TIMEOUT_MS = 35_000;
+/** 相談だけの時間切れ。中継の締め切り（27 秒）より長くする（取り込みと同じ考え） */
+const ASSISTANT_TIMEOUT_MS = 35_000;
 // session を受ける前に閉じた接続が続いた回数。upgrade の 401（トークンの期限・失効）と通信の断は端末から区別できないので、
 // 2回続いた時だけトークンを捨てる（1回の通信の断でトークンの交換を挟み、圏外で再開が尽きないように。2026-11-26 検収）
 let sessionlessCloses = 0;
@@ -57,7 +63,12 @@ function servicesFromJson(v: unknown): AiServices {
   const s = (v && typeof v === 'object' ? v : {}) as Record<string, { available?: unknown } | undefined>;
   const flag = (x: { available?: unknown } | undefined) => (typeof x?.available === 'boolean' ? x.available : undefined);
   const itinerary = flag(s.itinerary);
-  return { text: flag(s.text), voice: flag(s.voice), ...(itinerary === undefined ? {} : { itinerary }) };
+  const assistant = flag(s.assistant);
+  return {
+    text: flag(s.text), voice: flag(s.voice),
+    ...(itinerary === undefined ? {} : { itinerary }),
+    ...(assistant === undefined ? {} : { assistant }),
+  };
 }
 
 /** `unreadable`：本文を読めなかった（受信の途中の切断・時間切れ・JSON でない）。body は {} */
@@ -79,6 +90,40 @@ async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Pro
   } finally {
     clearTimeout(t);
   }
+}
+
+/**
+ * 相談の本文を、約束の欄だけで組み直す（呼ぶ側の値に余分な欄があっても送らない）。
+ * 中継は欄の過不足を断るので、空の欄も省かない
+ */
+function assistRequestOf(r: AssistRequestBody): AssistRequestBody {
+  return {
+    use: r.use,
+    lang: r.lang,
+    question: r.question,
+    trip: { start: r.trip.start, end: r.trip.end, today: r.trip.today, tz: r.trip.tz, currency: r.trip.currency, regions: r.trip.regions.map((x) => x) },
+    events: r.events.map((e) => ({ n: e.n, title: e.title, kind: e.kind, start: e.start, end: e.end, all_day: e.all_day, tz: e.tz, place: e.place })),
+    items: r.items.map((i) => ({ n: i.n, list: i.list, title: i.title, category: i.category, checked: i.checked })),
+    places: r.places.map((p) => ({ n: p.n, name: p.name })),
+    note: { title: r.note.title, body: r.note.body },
+    records: r.records.map((x) => ({ n: x.n, memo: x.memo })),
+  };
+}
+
+/**
+ * 回数を数える口（取り込み・相談）の応答の読み方。
+ * 本文を読めなかった（どの状態でも）：中継の答えは必ず JSON なので、手前の層の画面か受信の途中の切断。中継は数えた後かもしれない。
+ * 「届いたか分からない」として同じキーで送り直せるようにする（新しいキーにすると 2 回目の分を使う）
+ */
+function countedResult(r: HttpReply | null): AssistAskResult {
+  if (!r || r.unreadable) return { ok: false, code: 'offline' };
+  const body = r.body as Record<string, unknown> | null;
+  const quota = quotaFromJson(body?.quota as Record<string, unknown> | undefined);
+  if (r.status === 200) return { ok: true, body, quota };
+  // 中継の断りは必ず `error` の文字列を持つ。無い JSON は手前の層の答えで、中継が数えたかは分からない
+  if (typeof body?.error !== 'string') return { ok: false, code: 'offline' };
+  const counted = body.counted;
+  return { ok: false, code: normalizeErrorCode(body.error), ...(typeof counted === 'boolean' ? { counted } : {}), quota };
 }
 
 function createHttpGateway(base: string): AiGateway {
@@ -146,17 +191,16 @@ function createHttpGateway(base: string): AiGateway {
         body: JSON.stringify({ lines: req.lines, lang: req.lang, ...(trip ? { trip } : {}) }),
       }, ITINERARY_TIMEOUT_MS);
       if ('early' in a) return { ok: false, code: a.early };
-      const r = a.response;
-      // 応答の本文を読めなかった（どの状態でも）：中継の答えは必ず JSON なので、手前の層の画面か受信の途中の切断。中継は数えた後かもしれない。
-      // 「届いたか分からない」として同じキーで送り直せるようにする（新しいキーにすると 2 回目の分を使う）
-      if (!r || r.unreadable) return { ok: false, code: 'offline' };
-      const body = r.body as Record<string, unknown> | null;
-      const quota = quotaFromJson(body?.quota as Record<string, unknown> | undefined);
-      if (r.status === 200) return { ok: true, body, quota };
-      // 中継の断りは必ず `error` の文字列を持つ。無い JSON は手前の層の答えで、中継が数えたかは分からない
-      if (typeof body?.error !== 'string') return { ok: false, code: 'offline' };
-      const counted = body.counted;
-      return { ok: false, code: normalizeErrorCode(body.error), ...(typeof counted === 'boolean' ? { counted } : {}), quota };
+      return countedResult(a.response);
+    },
+    async askAssistant(req, key): Promise<AssistAskResult> {
+      const a = await authed('/v1/assistant/ask', {
+        method: 'POST',
+        headers: { 'idempotency-key': key, 'x-ai-assistant-consent-version': String(AI_ASSISTANT_CONSENT_VERSION) },
+        body: JSON.stringify(assistRequestOf(req)),
+      }, ASSISTANT_TIMEOUT_MS);
+      if ('early' in a) return { ok: false, code: a.early };
+      return countedResult(a.response);
     },
     async getQuota() {
       const a = await authed('/v1/quota', { method: 'GET' });
@@ -322,6 +366,7 @@ const unconfigured: AiGateway = {
   kind: 'unconfigured',
   async translateText() { return { ok: false, code: 'unconfigured' }; },
   async extractItinerary() { return { ok: false, code: 'unconfigured' }; },
+  async askAssistant() { return { ok: false, code: 'unconfigured' }; },
   async getQuota() { return { ok: false, code: 'unconfigured' }; },
   async openVoice() { return { error: 'unconfigured' }; },
   async openConversation() { return { error: 'unconfigured' }; },
