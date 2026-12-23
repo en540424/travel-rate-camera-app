@@ -747,7 +747,10 @@ test('保存：押した後、書く前に書けない状態になったら書�
   const before = w.args.data;
   w.env.deferSave[0]();
   assert.equal(w.args.data, before);
-  assert.deepEqual([w.runs[0].ok, w.runs[0].errors], [false, [t('proplus.assist.error.changed')]]);
+  assert.deepEqual([w.runs[0].ok, w.runs[0].errors], [false, [t('proplus.error.readOnly')]]);
+  w.args.editable = true;
+  await w.settle();
+  assert.deepEqual([w.view().canSave, w.view().saveConfirm], [true, false], '確認は閉じたまま');
 });
 
 test('保存の確認を開いた後に案を選び足したら、確認を閉じて保存しない', async () => {
@@ -798,6 +801,52 @@ test('「送る」の直前にも同意のファイルを読み直す。無く�
   await w.do((a) => a.send());
   assert.deepEqual([w.sent.length, w.view().consentOpen], [0, true]);
 });
+
+for (const [name, leave] of [
+  ['画面を離れた', (w) => { w.m.unmount(); }],
+  ['旅行が変わった', (w) => { w.args.tripId = 2; w.m.render(); }],
+]) {
+  test(`照会のやり直し：同意の読み取りを待つ間に${name}ら照会しない`, async () => {
+    const w = world({ consented: true });
+    w.env.quota = reply('offline');
+    await w.do((a) => a.start('packing_missing'));
+    const pending = w.view().retryQuota();
+    leave(w);
+    await pending;
+    await tick();
+    assert.equal(w.counts.quota, 1);
+  });
+}
+
+test('形の合う成功の後は照会しない', async () => {
+  const w = await answered();
+  assert.equal(w.counts.quota, 1);
+});
+
+for (const [name, change] of [
+  ['同意が消えた', (w) => { w.env.consented = false; }],
+  ['全データの削除の途中', (w) => { w.args.deleteIncomplete = true; }],
+  ['開いている旅行が削除の印に入った', (w) => { w.deleted.ids = new Set([1]); }],
+  ['閲覧のみになった', (w) => { w.args.access = 'read_only'; }],
+  ['権利が無くなった', (w) => { w.args.access = 'upsell'; }],
+]) {
+  test(`答えを待つ間に${name}ら、残りの取り直しをしない`, async () => {
+    for (const result of [{ ok: false, code: 'offline' }, { ok: false, code: 'out_of_scope' }, { ok: false, code: 'need_more' }]) {
+      const w = world({ consented: true });
+      const h = hold();
+      w.env.ask = async () => { await h.p; return result; };
+      await w.do((a) => a.start('packing_missing'));
+      void w.view().send();
+      await w.settle();
+      assert.equal(w.sent.length, 1);
+      change(w);
+      await w.settle();
+      h.release();
+      await w.settle();
+      assert.equal(w.counts.quota, 1, result.code);
+    }
+  });
+}
 
 // ─── 静的 ────────────────────────────────────────────────────────────────────
 

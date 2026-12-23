@@ -277,7 +277,7 @@ export function useAssistant(args: AssistantArgs) {
       const failed = result === null || (result.ok ? flowRef.current.stage.at === 'failed'
         : result.code === 'offline' || result.code === 'already_processed'
           || ((result.code === 'out_of_scope' || result.code === 'need_more') && result.counted !== false));
-      if (failed) void refreshQuota();
+      if (failed) void requery(null);
     } finally {
       busyRef.current = false;
     }
@@ -294,14 +294,20 @@ export function useAssistant(args: AssistantArgs) {
     return true;
   }
 
-  /** 照会のやり直し。`send` の前と同じく同意のファイルを読み直す（読めない・同意が無い時は照会しない） */
-  async function retryQuota() {
-    if (!ready()) return;
-    const { stage } = flowRef.current;
+  /**
+   * 利用者が「送る」を押していない所の照会（やり直し・答えの後の取り直し）。同意のファイルを読み直し、
+   * 画面がある・門が開いている・同意が在る時だけ（読めなければしない）。`stage`＝待つ間に段が替わったらやめる
+   */
+  async function requery(stage: AssistFlow['stage'] | null) {
     const agreed = await hasAiAssistantConsent();
-    if (!aliveRef.current || flowRef.current.stage !== stage) return;
+    if (!aliveRef.current || !latest.current.open || (stage !== null && flowRef.current.stage !== stage)) return;
     setConsented(agreed);
     if (agreed) await refreshQuota();
+  }
+
+  /** 照会のやり直し */
+  async function retryQuota() {
+    if (ready()) await requery(flowRef.current.stage);
   }
 
   const current = syncAssist(flow, { tripId, open });
@@ -343,8 +349,12 @@ export function useAssistant(args: AssistantArgs) {
     const op = buildAssistApplyOp({ tripId, drafts: picked, tripRange, saved: ledgerOf(s) });
     args.save((state, c) => {
       const still = flowRef.current;
-      if (still.epoch !== epoch || still.stage !== stage || latest.current.args.tripId !== tripId || !latest.current.open || !latest.current.args.editable) {
+      if (still.epoch !== epoch || still.stage !== stage || latest.current.args.tripId !== tripId || !latest.current.open) {
         return { ok: false, errors: [c.t('proplus.assist.error.changed')] };
+      }
+      if (!latest.current.args.editable) {
+        update(closeSaveConfirm);
+        return { ok: false, errors: [c.t('proplus.error.readOnly')] };
       }
       const r = op(state, c);
       if (r.ok) update((f) => addApplied(f, epoch, r.value));

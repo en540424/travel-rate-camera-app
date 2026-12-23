@@ -238,7 +238,7 @@ var SCENES = [['start', '最初の画面'], ['local', '端末の答え'], ['send
 var SAY = {
   start: '相談を開いた時の画面。ここだけが案ごとに違います。',
   local: '「次の予定は？」のように端末で分かる事は、通信をせずに答えます。足りない時だけ、下の「AI に聞く」を押します。',
-  send: 'AI へ送る前に、送る文字の全部と使う回数を見せます。「送る」を押すまで通信しません。',
+  send: 'AI へ送る前に、送る文字の全部を見せます（使う回数と今月の残りは、同意の後だけ）。「送る」を押すまで通信しません。',
   consent: '初めて使う時だけ、同意の説明を出します。翻訳や旅程の取り込みの同意とは別です。',
   wait: '待っている間。「やめる」を押しても、送った後は回数が減る事があります。',
   answer: '答えと提案。選んだ提案だけを次の画面へ渡します。',
@@ -246,7 +246,7 @@ var SAY = {
   saved: '保存した後。画面を開いている間は「取り消す」で元に戻せます。',
   trouble: '使えない時や、答えが出せない時の見え方。端末でできる事はそのまま使えます。'
 };
-var S = { opt: 'A', scene: 'start', w: 375, fs: 1, all: false };
+var S = { opt: 'A', scene: 'start', w: 375, fs: 1, all: false, agreed: false };
 var KARI = '<span class="kari">仮</span>';
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 function to(k) { return ' type="button" data-to="' + k + '"'; }
@@ -287,15 +287,15 @@ var VIEWS = {
     return pad('<b>送る内容</b><div class="t2">この文字だけを AI に送ります</div>'
       + '<div class="sendbox"><p><b>用途</b> 持ち物の不足を見る</p><p><b>旅行</b> 3月10日〜3月14日・今日 3月12日・THB</p><p><b>予定</b> 11件<br>朝の市場を歩く（観光・3月11日 8:00〜10:00）<br>ホテル（3泊）（予約・3月11日 15:00〜・川沿いのホテル）<br>川沿いで夕食（食事・3月11日 18:00〜19:30）<br>寺院の見学（観光・3月12日 9:00〜11:00）<br>…ほか 7件（下に続く）</p><p><b>持ち物</b> 11件<br>パスポート（書類・済み）<br>充電器（電化製品）<br>薬（薬）<br>…ほか 8件（下に続く）</p></div>'
       + '<div class="t2">旅行名・金額・レート・メモ・住所・写真は送りません</div>')
-      + pad('<div class="kv"><span>使う回数</span><b>1回分 ' + KARI + '</b></div><div class="kv"><span>今月の残り</span><b>あと 182回</b></div>')
-      + '<div class="btns">' + btn('start', 'やめる') + btn('consent', '送る', 'main') + '</div>';
+      + (S.agreed ? pad('<div class="kv"><span>使う回数</span><b>1回分 ' + KARI + '</b></div><div class="kv"><span>今月の残り</span><b>あと 182回</b></div>') : '')
+      + '<div class="btns">' + btn('start', 'やめる') + btn(S.agreed ? 'wait' : 'consent', '送る', 'main') + '</div>';
   },
   consent: function () {
     return pad('<b>AI への相談について</b>' + KARI
       + '<div class="body2">「送る内容」に出ている文章だけを、旅レートカメラの中継サーバー経由で Anthropic 社の AI（Claude）へ送ります。題やメモに同行者の名前や予約番号が入っていれば、それも送られます。</div>'
       + '<div class="body2">中継サーバーは文章と答えを保存しません。Anthropic 社では、不正な使い方を調べるために一定の期間保存されることがありますが、AI の学習には使われません。</div>'
       + '<div class="body2">答えはまちがっていることがあります。提案は、確認するまで予定やリストに入りません。18歳未満の方は、保護者の方といっしょに読んでください。</div>')
-      + '<div class="btns">' + btn('send', '同意しない') + btn('wait', '同意する', 'main') + '</div>';
+      + '<div class="btns">' + btn('send', '同意しない') + '<button class="btn main" data-agree' + to('send') + '>同意する</button>' + '</div>';
   },
   wait: function () {
     return pad('<div class="spin" aria-hidden="true"></div><b class="center">考えています</b><div class="t2 center">20秒ほどかかることがあります</div>')
@@ -330,13 +330,16 @@ var VIEWS = {
       + pad('<b>答えを受け取れませんでした</b><div class="t2">回数が減ったかは分かりません。同じ内容なら、もう一度送っても二重には数えません</div><div class="btns">' + btn('wait', 'もう一度', 'soft') + '</div>');
   }
 };
-function left() { return '<div class="t2 center">今月の残り あと 182回（翻訳と共通）</div>'; }
+function left() { return S.agreed ? '<div class="t2 center">今月の残り あと 182回（翻訳と共通）</div>' : ''; }
 var TITLES = { start: 'AI に相談', local: 'AI に相談', send: '送る内容の確認', consent: '送る内容の確認', wait: 'AI に相談', answer: 'AI の答え', confirm: '保存の前の確認', saved: 'AI に相談', trouble: '使えない時の例' };
 function phone(o) {
   return '<div class="col"><div class="cap">' + OPTS[o][0] + '</div><div class="frame"><div class="phone' + (S.fs > 1 ? ' big' : '') + '" style="width:' + S.w + 'px;height:760px;--fs:' + S.fs + '"><div class="stat"><span>13:20</span><span>圏内</span></div><div class="nav">' + TITLES[S.scene] + '</div><div class="scr">' + VIEWS[S.scene](o) + '</div><div class="mock">模型</div></div></div></div>';
 }
 function seg(name, items, cur) { return '<div class="ctl">' + name + '<div class="seg">' + items.map(function (i) { return '<button type="button" data-k="' + i[0] + '" data-n="' + name + '" aria-pressed="' + (String(i[0]) === String(cur)) + '">' + i[1] + '</button>'; }).join('') + '</div></div>'; }
 function draw() {
+  // 同意の画面は「まだ同意していない」場面。送った後の場面は同意の後
+  if (S.scene === 'consent') S.agreed = false;
+  if (['wait', 'answer', 'confirm', 'saved'].indexOf(S.scene) >= 0) S.agreed = true;
   document.getElementById('opts').innerHTML = Object.keys(OPTS).map(function (k) { return '<div class="opt' + (k === 'A' ? ' rec' : '') + '"><h3>' + OPTS[k][0] + (k === 'A' ? '<span class="rectag">推奨</span>' : '') + '</h3><p>' + OPTS[k][1] + '</p></div>'; }).join('');
   document.getElementById('controls').innerHTML = seg('案', [['A', 'A'], ['B', 'B'], ['C', 'C'], ['all', '3つ並べる']], S.all ? 'all' : S.opt) + seg('場面', SCENES, S.scene) + seg('幅', [[375, '375'], [430, '430']], S.w) + seg('文字', [[1, '標準'], [1.35, '大きい']], S.fs);
   document.getElementById('say').textContent = SAY[S.scene];
@@ -344,7 +347,7 @@ function draw() {
 }
 document.addEventListener('click', function (ev) {
   var b = ev.target.closest('button'); if (!b) return;
-  if (b.dataset.to) { S.scene = b.dataset.to; draw(); return; }
+  if (b.dataset.to) { if ('agree' in b.dataset) S.agreed = true; S.scene = b.dataset.to; draw(); return; }
   if (!b.dataset.n) return;
   var k = b.dataset.k, n = b.dataset.n;
   if (n === '案') { S.all = k === 'all'; if (!S.all) S.opt = k; }
