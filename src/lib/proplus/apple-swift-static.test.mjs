@@ -45,7 +45,6 @@ test('定数：版・大きさの上限・outbox の上限・opId の形・フ�
   assert.equal(Number(constant('watchMaxBytes')), APPLE_COMPANION.watchMaxBytes);
   assert.equal(Number(constant('outboxMax')), APPLE_COMPANION_NATIVE.watchOpsLogMax);
   assert.equal(Number(constant('ackMax')), APPLE_COMPANION.watchMaxAck);
-  assert.equal(Number(constant('widgetMaxEvents')), APPLE_COMPANION.widgetMaxEvents);
   assert.match(code, /ops\.prefix\(TabirateLimits\.ackMax\)/);
   assert.equal(constant('ackOpIdPattern'), JSON.stringify(APPLE_COMPANION.ackOpIdPattern));
   assert.equal(constant('widgetSnapshot'), JSON.stringify(APPLE_COMPANION_NATIVE.widgetFile));
@@ -124,7 +123,20 @@ test('型：Optional の欄は、null の見本（または欄の無い見本）
 test('中身を読む関数は、`visible` が返す型だけを受ける（射影や読み取りの結果を直に受けない）', () => {
   const functions = [...code.matchAll(/func (\w+)(?:<[^>]*>)?\(([^)]*(?:\([^)]*\))?[^)]*)\)/g)].map((m) => ({ name: m[1], params: m[2] }));
   // 中身を返さない物：状態の判定・入口・entry の時刻・outbox の受け口・読み取り
-  const allowed = ['state', 'visible', 'timelineDates', 'receive', 'read', 'map'];
+  const allowed = ['state', 'visible', 'timelineDates', 'lockedMessage', 'receive', 'read', 'map'];
+  // 射影の型を引数に取るジェネリック（`<T: TabirateProjection>`）は、中身を返さない決めた物だけ
+  const generic = [...code.matchAll(/func (\w+)<[^>]*TabirateProjection[^>]*>/g)].map((m) => m[1]);
+  assert.deepEqual(generic.sort(), ['lockedMessage', 'read', 'state', 'visible']);
+  // 中身を引数に直に取る部品は `private` のまま
+  for (const name of ['next', 'reminders', 'checked', 'done', 'uncheckedCount', 'applied', 'ordered']) {
+    const declared = [...code.matchAll(new RegExp(`^ *([\\w ]*)func ${name}\\b`, 'gm'))];
+    assert.ok(declared.length > 0, name);
+    for (const m of declared) assert.match(m[1], /\bprivate\b/, name);
+  }
+  // 案内の文の鍵は、JS が locked の射影に入れる鍵と同じ
+  for (const key of ['locked.upsell', 'locked.expired', 'locked.hidden']) {
+    assert.ok(P.LABEL_KEYS.includes(key) && code.includes(`p.labels["${key}"]`), key);
+  }
   for (const { name, params } of functions) {
     if (allowed.includes(name)) continue;
     assert.doesNotMatch(params, /(?<!TabirateVisible<)Tabirate(?:WidgetSnapshot|WatchContext|Read)\b|\[Tabirate(?:Watch)?Event\]/, name);

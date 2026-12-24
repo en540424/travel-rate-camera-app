@@ -67,7 +67,7 @@ const laterDays = () => stateOf({
     event(1, { startsLocal: '2026-12-20T19:00' }), event(2, { startsLocal: '2026-12-22T19:00' }), event(3, { startsLocal: '2026-12-23T09:00', tz: 'Asia/Tokyo' }),
     event(4, { startsLocal: '2026-12-24T19:00' }),
   ],
-  reminders: [reminder(1)],
+  reminders: [reminder(1), reminder(2, { trigger: { kind: 'absolute', atLocal: '2026-12-23T15:00', tz: TZ } })],
   listItems: [item(1, 'packing')],
 });
 /** 予定が 1 日 4 件 × 4 日（ウィジェットは 10 件まで：3 日目は途中で切れる） */
@@ -78,6 +78,8 @@ const crowded = () => stateOf({
 const farTail = () => stateOf({
   events: [...range(10).map((i) => event(i, { startsLocal: `2026-12-${i <= 5 ? 20 : 21}T${10 + ((i - 1) % 5) * 2}:00` })), event(11, { startsLocal: '2026-12-29T10:00' })],
 });
+/** パリの 0:30（12-21）に作った射影：時計が少し戻ると、作った日より前になる */
+const MIDNIGHT = { now: new Date('2026-12-20T23:30:00.000Z') };
 /** 夏時間の始まる日（パリは 2027-03-28。その日は 23 時間） */
 const DST = { now: new Date('2027-03-27T07:00:00.000Z'), trip: { ...TRIP, startDate: '2027-03-27', endDate: '2027-03-30' } };
 const dst = () => stateOf({
@@ -125,6 +127,8 @@ const CASES = [
   { file: 'widget-dst-ja', kind: 'widget', now: '2027-03-27T07:00:00.000Z', state: 'full', nextEventId: 'e1' },
   { file: 'widget-no-fraction', kind: 'widget', now: NOW, state: 'full', nextEventId: 'e1' },
   { file: 'widget-far-tail-ja', kind: 'widget', now: NOW, state: 'full', nextEventId: 'e1' },
+  { file: 'widget-midnight-ja', kind: 'widget', now: '2026-12-20T23:30:00.000Z', state: 'full', nextEventId: null },
+  { file: 'widget-no-trip-ja', kind: 'widget', now: NOW, state: 'full', nextEventId: null },
   // 時計が戻された（残りが 7 日と 1 時間を越える）
   { file: 'widget-full-ja', kind: 'widget', now: '2026-12-20T05:59:59.000Z', state: 'expired', nextEventId: null },
   { file: 'widget-full-ja', kind: 'widget', now: '2026-12-20T06:00:00.000Z', state: 'full', nextEventId: 'e1' },
@@ -172,6 +176,8 @@ export function buildFixtures() {
     'widget-crowded-ja': widget('ja', { state: crowded() }),
     'widget-dst-ja': widget('ja', { ...DST, state: dst() }),
     'widget-far-tail-ja': widget('ja', { state: farTail() }),
+    'widget-midnight-ja': widget('ja', MIDNIGHT),
+    'widget-no-trip-ja': widget('ja', { trip: null }),
     'watch-edge-ja': watch('ja', { state: edge() }),
     'watch-full-ja': watch('ja'),
     'watch-full-en': watch('en'),

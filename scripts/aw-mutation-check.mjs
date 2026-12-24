@@ -434,7 +434,7 @@ const MUTANTS = [
   { id: "AW01G-02 A：二度目以降の確かめを、求め直した窓でなく一度目の窓で行う", file: PROJ, find: "x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.add(", replace: "x.startMs >= dayStart && !new Set(watchWindowDays(todayDate, startDate, endDate, dateLocals, APPLE_COMPANION.watchMaxDays)).has(dateOf(x))) addedDates.add(", tests: [PROJT] },
   // ─── AW-10 の検品の直し ───
   { id: 'AW10-01 件数の上限で落ちた予定を trimmed に出さない（ウィジェット）', file: PROJ, find: "events: eventsCut || work.events.length < before.events, reminders: work.reminders.length < before.reminders,\n      packing: work.packing.items.length", replace: "events: work.events.length < before.events, reminders: work.reminders.length < before.reminders,\n      packing: work.packing.items.length", tests: [PROJT] },
-  { id: 'AW10-02 落ちた予定の境目を validUntil ちょうどにする', file: PROJ, find: "start >= dayStart && start < lastDayEnd;", replace: "start >= dayStart && start < Date.parse(validUntil);", tests: [PROJT] },
+  { id: 'AW10-02 落ちた予定の境目を validUntil ちょうどにする', file: PROJ, find: "e.start >= dayStart && e.start < lastDayEnd);", replace: "e.start >= dayStart && e.start < Date.parse(validUntil));", tests: [PROJT] },
   { id: 'AW10-03 件数の上限で落ちた予定を trimmed に出さない（Watch）', file: PROJ, find: "const eventsCut = eventsTotal > before.events;", replace: "const eventsCut = false;", tests: [PROJT] },
   { id: 'AW10-04 半端なサロゲートを残す', file: PROJ, find: "? wellFormed(clipRaw(s, max)) : '';", replace: "? clipRaw(s, max) : '';", tests: [PROJT] },
   { id: 'AW10-05 進んだ時計：同じ回の後の操作を勝たせない', file: WOPS, find: "return eff > field || (prev !== undefined && raw > prev && eff >= field);", replace: "return eff > field;", tests: [WOPST] },
@@ -445,6 +445,16 @@ const MUTANTS = [
   { id: 'AW10-10 全部 stale の回に読み直しを頼まない', file: BRIDGE, find: "reloadOwed = true;", replace: "reloadOwed = false;", tests: [WINDOWT] },
   { id: 'AW10-11 読み直しを毎回頼む（印を下ろさない）', file: BRIDGE, find: "        reloadOwed = false;\n        reload(prev, r.snapshot);\n      }", replace: "        reload(prev, r.snapshot);\n      }", tests: [WINDOWT] },
   { id: 'AW10-12 変わった回の後にも読み直しの借りを残す', file: BRIDGE, find: "    reloadOwed = false;\n    reload(prev, r.snapshot);\n  }", replace: "    reload(prev, r.snapshot);\n  }", tests: [WINDOWT] },
+  { id: 'AW10-13 作った日より前の予定も落ちた物に数える', file: PROJ, find: "e.start >= dayStart && e.start < lastDayEnd);", replace: "e.start < lastDayEnd);", tests: [PROJT] },
+  { id: 'AW10-14 落ちた物にほかの旅行・削除した予定も数える', file: PROJ, find: ".filter((e: TripEvent) => isLive(e) && e.tripId === base.trip!.id)\n    .map(", replace: ".filter((e: TripEvent) => Boolean(e))\n    .map(", tests: [PROJT] },
+  { id: 'AW10-15 ウィジェットの upcoming を立てない', file: PROJ, find: "upcoming: work.events.filter((e) => Date.parse(e.startsAt) > nowMs).length < upcomingTotal,\n      events: eventsCut || work.events.length < before.events, reminders: work.reminders.length < before.reminders,\n      packing: work.packing.items.length", replace: "upcoming: false,\n      events: eventsCut || work.events.length < before.events, reminders: work.reminders.length < before.reminders,\n      packing: work.packing.items.length", tests: [PROJT] },
+  { id: 'AW10-16 upcoming に始まった予定も数える（ウィジェット）', file: PROJ, find: "const upcomingTotal = tripStarts.filter((e) => e.start > nowMs).length;", replace: "const upcomingTotal = tripStarts.length;", tests: [PROJT] },
+  { id: 'AW10-17 Watch の upcoming で日付の窓の外を数えない', file: PROJ, find: "upcomingTotal = rows.filter((x) => x.startMs > nowMs).length;", replace: "upcomingTotal = 0;", tests: [PROJT] },
+  { id: 'AW10-18 Watch の upcoming に始まった予定も数える', file: PROJ, find: "upcomingTotal = rows.filter((x) => x.startMs > nowMs).length;", replace: "upcomingTotal = rows.length;", tests: [PROJT] },
+  { id: 'AW10-19 laterReminderAt に今日の分も入れる', file: PROJ, find: ".filter((ms) => ms >= dayEnd && ms < lastDayEnd);", replace: ".filter((ms) => ms < lastDayEnd);", tests: [PROJT] },
+  { id: 'AW10-20 laterReminderAt に期限の日より後も入れる', file: PROJ, find: ".filter((ms) => ms >= dayEnd && ms < lastDayEnd);", replace: ".filter((ms) => ms >= dayEnd);", tests: [PROJT] },
+  { id: 'AW10-21 laterReminderAt を一番遅い物にする', file: PROJ, find: "new Date(Math.min(...later))", replace: "new Date(Math.max(...later))", tests: [PROJT] },
+  { id: 'AW10-22 終了した旅行でも laterReminderAt を出す', file: PROJ, find: "base.trip === null || input.endedTripIds.has(base.trip.id) ? [] :", replace: "base.trip === null ? [] :", tests: [PROJT] },
 ];
 
 const args = process.argv.slice(2);

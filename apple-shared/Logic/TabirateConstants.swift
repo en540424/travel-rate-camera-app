@@ -11,8 +11,6 @@ enum TabirateLimits {
     static let outboxMax = 500
     /// 射影の `ack` に載る件数。`ack` を待つ操作は、この数までしか送らない
     static let ackMax = 100
-    /// ウィジェットの射影に載る予定の件数の上限
-    static let widgetMaxEvents = 10
     static let ackOpIdPattern = "^[A-Za-z0-9_.:-]{1,64}$"
     /// 射影の期限は、作った時刻からこの日数まで（`APPLE_COMPANION.projectionMaxAgeDays`）
     static let validDaysMax = 7

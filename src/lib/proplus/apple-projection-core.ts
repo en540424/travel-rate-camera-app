@@ -156,7 +156,11 @@ export type ProjectionEnvelope = {
  * **`events` だけは件数の上限で切れた時も true**（受け手は、後の日の一覧が全部そろっているかをこれで決める）。ウィジェットは `validUntil` を含む日（`today.tz`）の
  * 終わりより前に始まる予定が落ちた時、Watch は件数の上限で1件でも落ちた時
  */
-export type TrimmedKinds = { events: boolean; reminders: boolean; packing: boolean; shopping: boolean };
+export type TrimmedKinds = {
+  events: boolean; reminders: boolean; packing: boolean; shopping: boolean;
+  /** 作った時刻より後に始まる予定が、射影に載っていない（理由は件数・大きさの上限・Watch の日付の窓のどれでも）。受け手が「次の予定は無い」と言えるかを決める */
+  upcoming: boolean;
+};
 export type WatchTrimmed = TrimmedKinds & { memo: boolean };
 
 /** Watch：種類ごとの全件数（件数の上限・大きさの削りの前の数。削っても残る欄。locked の時は入れない＝件数も Pro+ の中身） */
@@ -177,6 +181,8 @@ export type WidgetSnapshotV1 = ProjectionEnvelope & {
   packing: ProjList;
   shopping: ProjList;
   timelineHints: string[];
+  /** 作った日（`today`）より後で、最初に鳴るリマインダーの時刻（`validUntil` を含む日の終わりまで）。無ければ null。受け手は、この日より前の後の日を「ありません」と言える */
+  laterReminderAt: string | null;
   trimmed: TrimmedKinds;
 };
 
@@ -634,7 +640,7 @@ function linkReminders(reminders: readonly ProjReminder[], events: readonly { id
   return reminders.map((r) => (r.eventId !== null && !ids.has(r.eventId) ? { ...r, eventId: null } : r));
 }
 
-const NONE_TRIMMED: TrimmedKinds = { events: false, reminders: false, packing: false, shopping: false };
+const NONE_TRIMMED: TrimmedKinds = { events: false, reminders: false, packing: false, shopping: false, upcoming: false };
 
 /** 入力の欄を読む（入力が null・オブジェクトでない時は空の入れ物。投げる getter は undefined） */
 function recordOf(input: unknown): Partial<AppleProjectionInput> & { ack?: unknown } {
@@ -662,7 +668,7 @@ export function buildAppleWidgetSnapshot(input: AppleProjectionInput): AppleProj
   if (mode === 'locked') {
     const snapshot: WidgetSnapshotV1 = {
       ...lockedEnvelope(input, access, 'widget'), kind: 'widget', quickLaunch: true, trip: null, today: null,
-      events: [], reminders: [], packing: { items: [], total: 0, unchecked: 0 }, shopping: { items: [], total: 0, unchecked: 0 }, timelineHints: [],
+      events: [], reminders: [], packing: { items: [], total: 0, unchecked: 0 }, shopping: { items: [], total: 0, unchecked: 0 }, timelineHints: [], laterReminderAt: null,
       trimmed: { ...NONE_TRIMMED },
     };
     return { write: true, snapshot, trimmed: false };
@@ -719,11 +725,19 @@ function widgetContent(input: AppleProjectionInput, access: ProPlusAccess, mode:
   // 件数の上限などで載らなかった予定。比べる境目は `validUntil` を含む日の終わり（期限の日の一覧も「全部そろっている」と言えるようにするため）
   const shownIds = new Set(work.events.map((e) => e.id));
   const lastDayEnd = localToDate(`${nextDate(localDateIn(Date.parse(validUntil), tz))}T00:00`, tz)?.getTime() ?? Date.parse(validUntil);
-  const eventsCut = base.trip !== null && state.events.some((e: TripEvent) => {
-    if (!isLive(e) || e.tripId !== base.trip!.id || shownIds.has(e.id)) return false;
-    const start = eventRange(e)?.start.getTime();
-    return start !== undefined && start >= dayStart && start < lastDayEnd;
-  });
+  const tripStarts = base.trip === null ? [] : state.events
+    .filter((e: TripEvent) => isLive(e) && e.tripId === base.trip!.id)
+    .map((e: TripEvent) => ({ id: e.id, start: eventRange(e)?.start.getTime() ?? Number.NaN }));
+  const eventsCut = tripStarts.some((e) => !shownIds.has(e.id) && e.start >= dayStart && e.start < lastDayEnd);
+  const nowMs = input.now.getTime();
+  const upcomingTotal = tripStarts.filter((e) => e.start > nowMs).length;
+  // 後の日に鳴る最初のリマインダー（鳴るかの判定は W-12 の「今日の分」と同じ）
+  const dayEnd = localToDate(`${nextDate(todayDate)}T00:00`, tz)?.getTime() ?? dayStart + 86_400_000;
+  const later = base.trip === null || input.endedTripIds.has(base.trip.id) ? [] : state.reminders
+    .filter((r) => r.tripId === base.trip!.id && isReminderActive(state, r))
+    .map((r) => reminderFireAt(state, r)?.getTime() ?? Number.NaN)
+    .filter((ms) => ms >= dayEnd && ms < lastDayEnd);
+  const laterReminderAt = later.length > 0 ? new Date(Math.min(...later)).toISOString() : null;
   const labelParams = (): Partial<Record<LabelKey, LabelParams>> => ({
     'list.packing.unchecked': { count: base.packing.unchecked }, 'list.shopping.unchecked': { count: base.shopping.unchecked },
   });
@@ -740,7 +754,9 @@ function widgetContent(input: AppleProjectionInput, access: ProPlusAccess, mode:
     today: base.today,
     events: work.events, reminders: linkReminders(work.reminders, work.events), packing: work.packing, shopping: work.shopping,
     timelineHints: buildTimelineHints(input.now, validUntil, work.events.map((e) => e.startsAt), tz),
+    laterReminderAt,
     trimmed: {
+      upcoming: work.events.filter((e) => Date.parse(e.startsAt) > nowMs).length < upcomingTotal,
       events: eventsCut || work.events.length < before.events, reminders: work.reminders.length < before.reminders,
       packing: work.packing.items.length < before.packing, shopping: work.shopping.items.length < before.shopping,
     },
@@ -870,6 +886,7 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
   let days: { dateLocal: string; label: string }[] = [];
   let eventRows: EventRow[] = [];
   let eventsTotal = 0;
+  let upcomingTotal = 0; // 作った時刻より後に始まる予定（日付の窓の外も数える）
   let startDate: string | null = null;
   let endDate: string | null = null;
   if (trip) {
@@ -883,6 +900,7 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
       if (!r) continue;
       rows.push({ e, startMs: r.start.getTime(), endIso: e.endsLocal && hasUsableEnd(e) ? (localToDate(e.endsLocal, endZone(e), e.allDay)?.toISOString() ?? null) : null });
     }
+    upcomingTotal = rows.filter((x) => x.startMs > nowMs).length;
     const dateOf = (x: EventRow) => x.e.startsLocal.slice(0, 10);
     // この端末の時刻帯での開始の日付。行ごとに1回だけ求める（呼ぶたびに `Intl.DateTimeFormat` を作るので、呼ぶ数を増やさない）
     const deviceDateOf = (x: EventRow): string => {
@@ -998,6 +1016,7 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
       reminders: linkReminders(work.reminders, work.events), packing: work.packing, shopping: work.shopping, ack,
       totals,
       trimmed: {
+        upcoming: work.events.filter((e) => Date.parse(e.startsAt) > nowMs).length < upcomingTotal,
         events: eventsCut || work.events.length < before.events, reminders: work.reminders.length < before.reminders,
         packing: work.packing.length < before.packing, shopping: work.shopping.length < before.shopping,
         memo: events.some((e, i) => e.memo !== work.events[i].memo),

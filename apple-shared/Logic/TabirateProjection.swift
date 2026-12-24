@@ -78,6 +78,7 @@ struct TabirateTrimmed: Codable, Equatable {
     let reminders: Bool
     let packing: Bool
     let shopping: Bool
+    let upcoming: Bool
 }
 
 struct TabirateWatchTrimmed: Codable, Equatable {
@@ -86,6 +87,7 @@ struct TabirateWatchTrimmed: Codable, Equatable {
     let packing: Bool
     let shopping: Bool
     let memo: Bool
+    let upcoming: Bool
 }
 
 struct TabirateDay: Codable, Equatable {
@@ -119,6 +121,7 @@ protocol TabirateProjection: Codable {
     var access: String { get }
     var locked: Bool { get }
     var lockedReason: String { get }
+    var labels: [String: String] { get }
 }
 
 struct TabirateWidgetSnapshot: TabirateProjection, Equatable {
@@ -144,6 +147,7 @@ struct TabirateWidgetSnapshot: TabirateProjection, Equatable {
     var packing: TabirateList
     var shopping: TabirateList
     let timelineHints: [String]
+    let laterReminderAt: String?
     let trimmed: TabirateTrimmed
 }
 

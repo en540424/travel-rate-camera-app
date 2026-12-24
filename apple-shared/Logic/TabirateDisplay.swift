@@ -43,6 +43,17 @@ enum TabirateDisplay {
         return TabirateVisible(value: p, now: now)
     }
 
+    /// 中身を出せない時（未契約・期限切れ後の閲覧のみ・非公開）に画面が出す文。射影の `labels` の案内の 1 文だけを返し、ほかの状態と文が無い時は nil
+    static func lockedMessage<T: TabirateProjection>(_ read: TabirateRead<T>, now: Date) -> String? {
+        guard case .ok(let p) = read else { return nil }
+        switch state(read, now: now) {
+        case .upsell: return p.labels["locked.upsell"]
+        case .readOnly: return p.labels["locked.expired"]
+        case .hidden: return p.labels["locked.hidden"]
+        case .noSnapshot, .newerVersion, .expired, .full: return nil
+        }
+    }
+
     /// 中身を出すのは `access == full`・`locked == false`・`validUntil` が読めて今がそれより前で、残りが上限（7 日と余り）以内の時だけ。
     /// 本体が無い・壊れている・大きすぎる時は「同期の前」（中身なし）。§3-8 の「前の表示を保つ」は、画面の側（AW-07）で扱う
     static func state<T: TabirateProjection>(_ read: TabirateRead<T>, now: Date) -> TabirateDisplayState {
@@ -88,17 +99,16 @@ enum TabirateDisplay {
     }
 
     /// 次の予定：開始がこれからの物の中で最も早い 1 件（始まった予定は出さない：§3-6）。終日の予定は開始が 0:00 なので、その日の前は出る。
-    /// 1 件も無く、ほかの予定が在るかもしれない時は `outdated`。`trimmed.events` は `validUntil` の日より後だけが落ちた時は false なので、
-    /// ウィジェットは件数の上限まで載っている時も「在るかもしれない」とみる
+    /// 1 件も無く、これから始まる予定が射影に載っていない（`trimmed.upcoming`）時は `outdated`。落ちたのが過去の予定だけなら「ありません」
     static func nextEvent(_ v: TabirateVisible<TabirateWidgetSnapshot>) -> TabirateDayList<TabirateEvent> {
-        next(v.value.events, now: v.now, trimmed: v.value.trimmed.events || v.value.events.count >= TabirateLimits.widgetMaxEvents)
+        next(v.value.events, now: v.now, missing: v.value.trimmed.upcoming)
     }
 
     static func nextEvent(_ v: TabirateVisible<TabirateWatchContext>) -> TabirateDayList<TabirateWatchEvent> {
-        next(v.value.events, now: v.now, trimmed: v.value.trimmed.events)
+        next(v.value.events, now: v.now, missing: v.value.trimmed.upcoming)
     }
 
-    private static func next<Event: TabirateStarting & Equatable>(_ events: [Event], now: Date, trimmed: Bool) -> TabirateDayList<Event> {
+    private static func next<Event: TabirateStarting & Equatable>(_ events: [Event], now: Date, missing: Bool) -> TabirateDayList<Event> {
         let time = TabirateTime()
         var best: (event: Event, start: Date)?
         for e in events {
@@ -107,7 +117,7 @@ enum TabirateDisplay {
             best = (e, start)
         }
         if let found = best { return .listed([found.event]) }
-        return trimmed ? .outdated : .listed([])
+        return missing ? .outdated : .listed([])
     }
 
     /// ウィジェットの今日の予定：開始の日付が、射影の `today.tz`（JS が「今日」と日付の変わり目を決めた時刻帯）で今日の物。
@@ -125,10 +135,17 @@ enum TabirateDisplay {
         return complete ? .listed(dated.filter { $0.day == today }.map { $0.event }) : .outdated
     }
 
-    /// ウィジェットの今日のリマインダー：射影が持つのは作った日の分だけなので、ほかの日は `outdated`
+    /// ウィジェットの今日のリマインダー。旅行が無ければ空の一覧。射影が持つのは作った日の分だけなので、後の日は、
+    /// 次に鳴る日（`laterReminderAt`）より前（または後の分が無い）なら空の一覧、それ以後は `outdated`。作った日より前も `outdated`
     static func todayReminders(_ v: TabirateVisible<TabirateWidgetSnapshot>) -> TabirateDayList<TabirateReminder> {
-        guard let made = v.value.today, let zone = TimeZone(identifier: made.tz), TabirateTime.localDate(v.now, in: zone) == made.dateLocal else { return .outdated }
-        return .listed(reminders(v.value.reminders, on: made.dateLocal, madeDay: made.dateLocal, zone: zone))
+        if v.value.trip == nil { return .listed([]) }
+        guard let made = v.value.today, let zone = TimeZone(identifier: made.tz) else { return .outdated }
+        let today = TabirateTime.localDate(v.now, in: zone)
+        if today == made.dateLocal { return .listed(reminders(v.value.reminders, on: today, madeDay: today, zone: zone)) }
+        guard today > made.dateLocal else { return .outdated }
+        guard let text = v.value.laterReminderAt else { return .listed([]) }
+        guard let next = TabirateTime().parse(text), today < TabirateTime.localDate(next, in: zone) else { return .outdated }
+        return .listed([])
     }
 
     /// Watch の今日のリマインダー。context に時刻帯の欄が無いので、時刻帯は呼び手が渡す（H-AW18）。
@@ -158,7 +175,8 @@ enum TabirateDisplay {
     /// Watch の日ごとの並び（§3-4 の例外の規則）：`dateLocal` が `days` に在ればその日。無ければ開始の端末の日付の日。
     /// どちらも無ければ、`dateLocal` に暦でいちばん近い日（同じ近さなら前の日）。`days` は連続と限らない。
     /// nil は、その id の予定が無いか `days` が空の時だけ。
-    /// 呼び手の決まり：`trimmed.events` が true で、ある日より後の予定が context に無い時、その空の日を「予定はありません」と言わない（`apple.expired`）
+    /// 呼び手の決まり：`trimmed.events` が true の時、空の日を「予定はありません」と言えるのは、その日より後の日の予定が context に在り、
+    /// かつ、その日が作った日（`generatedAt`）以後か、その日より前の日の予定も在る時だけ。ほかは `apple.expired`
     static func dayKey(eventId: String, in v: TabirateVisible<TabirateWatchContext>, zone: TimeZone) -> String? {
         guard let event = v.value.events.first(where: { $0.id == eventId }) else { return nil }
         let days = v.value.days.map { $0.dateLocal }

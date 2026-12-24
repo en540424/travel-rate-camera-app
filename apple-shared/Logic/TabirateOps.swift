@@ -175,7 +175,8 @@ struct TabirateOutbox: Codable, Equatable {
 
     /// 枠の中で、まだ送っていない操作（送った扱いにする）
     mutating func takeUnsent() -> [TabirateWatchOp] {
-        let next = window.filter { !sent.contains($0.opId) }
+        // `window` は `ArraySlice` で、`filter` も `ArraySlice` を返す。型を書いて配列にする
+        let next: [TabirateWatchOp] = window.filter { !sent.contains($0.opId) }
         sent.formUnion(next.map { $0.opId })
         return next
     }
@@ -183,7 +184,7 @@ struct TabirateOutbox: Codable, Equatable {
     /// 送り直し（起動・前面・context を受けた後）：枠の中で、OS の未配達の一覧（`outstandingUserInfoTransfers`）に無い操作。
     /// 届いたのに `ack` が来ない物も含む（iPhone は同じ `opId` を反映せず、`ack` を返し直す）
     mutating func takeResend(outstanding: Set<String>) -> [TabirateWatchOp] {
-        let next = window.filter { !outstanding.contains($0.opId) }
+        let next: [TabirateWatchOp] = window.filter { !outstanding.contains($0.opId) }
         sent.formUnion(window.map { $0.opId })
         return next
     }

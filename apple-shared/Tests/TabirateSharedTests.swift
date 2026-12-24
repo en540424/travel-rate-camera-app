@@ -126,8 +126,18 @@ final class TabirateSharedTests: XCTestCase {
         XCTAssertEqual(TabirateDisplay.nextEvent(try visibleWidget("widget-far-tail-ja", "2026-12-23T00:00:00.000Z")), .outdated)
         XCTAssertEqual(try events("widget-far-tail-ja", "2026-12-23T00:00:00.000Z"), [])
         // リマインダーは作った日の分だけ
-        XCTAssertEqual(ids(TabirateDisplay.todayReminders(try visibleWidget("widget-days-ja"))) { $0.id }, ["r1"])
-        XCTAssertEqual(TabirateDisplay.todayReminders(try visibleWidget("widget-days-ja", "2026-12-21T12:00:00.000Z")), .outdated)
+        func rems(_ name: String, _ now: String) throws -> [String]? { ids(TabirateDisplay.todayReminders(try visibleWidget(name, now))) { $0.id } }
+        XCTAssertEqual(try rems("widget-days-ja", "2026-12-20T07:00:00.000Z"), ["r1"])
+        // 次に鳴る日（12-23）より前は「ありません」、それ以後は出せない
+        XCTAssertEqual(try rems("widget-days-ja", "2026-12-22T12:00:00.000Z"), [])
+        XCTAssertNil(try rems("widget-days-ja", "2026-12-23T12:00:00.000Z"))
+        XCTAssertNil(try rems("widget-days-ja", "2026-12-24T12:00:00.000Z"))
+        // 後の分が無い・旅行が無い
+        XCTAssertEqual(try rems("widget-full-ja", "2026-12-21T12:00:00.000Z"), [])
+        XCTAssertEqual(try rems("widget-no-trip-ja", "2026-12-21T12:00:00.000Z"), [])
+        // 作った日より前（射影はパリの 12-21 0:30 に作った。今は 12-20 23:45）
+        XCTAssertNil(try events("widget-midnight-ja", "2026-12-20T22:45:00.000Z"))
+        XCTAssertNil(try rems("widget-midnight-ja", "2026-12-20T22:45:00.000Z"))
     }
 
     func testMidnightsOnTheTimeline() throws {
@@ -149,6 +159,43 @@ final class TabirateSharedTests: XCTestCase {
         // 鳴る時刻の無い完了済みは、作った日にだけ
         XCTAssertEqual(try reminders("2026-12-20T07:00:00.000Z"), ["r2", "r1"])
         XCTAssertEqual(try reminders("2026-12-21T07:00:00.000Z"), [])
+        // 全部は載っていず後の分も無い後の日・作った日より前（アリゾナの 0:00 に作り、今は前の日の 23:30）
+        let short: TabirateRead<TabirateWatchContext> = TabirateReader.read(try rewritten("watch-edge-ja", "\"reminders\":2,", "\"reminders\":3,"))
+        let later = try XCTUnwrap(TabirateDisplay.visible(short, now: try date("2026-12-21T07:00:00.000Z")))
+        XCTAssertEqual(TabirateDisplay.todayReminders(later, zone: zone), .outdated)
+        let phoenix = try XCTUnwrap(TimeZone(identifier: "America/Phoenix"))
+        XCTAssertEqual(TabirateDisplay.todayReminders(try visibleWatch("watch-edge-ja", "2026-12-20T06:30:00.000Z"), zone: phoenix), .outdated)
+    }
+
+    /// 次の予定が「無い」と言えるのは、これから始まる予定が落ちていない時だけ
+    func testNextEventOutdated() throws {
+        let past: TabirateRead<TabirateWatchContext> = TabirateReader.read(try rewritten("watch-full-ja", "\"upcoming\":false", "\"upcoming\":true"))
+        let now = try date("2026-12-21T12:00:00.000Z")
+        XCTAssertEqual(TabirateDisplay.nextEvent(try XCTUnwrap(TabirateDisplay.visible(past, now: now))), .outdated)
+        XCTAssertEqual(TabirateDisplay.nextEvent(try visibleWatch("watch-full-ja", "2026-12-21T12:00:00.000Z")), .listed([]))
+    }
+
+    func testWatchOverlaySortsAndAccepts() throws {
+        let v = try visibleWatch("watch-full-ja")
+        let at = try date("2026-12-20T07:00:00.000Z")
+        let check = TabirateOps.make(.checkListItem, targetId: "p1", at: at, deviceId: "watch-x", opId: UUID())
+        let uncheck = TabirateOps.make(.uncheckListItem, targetId: "p1", at: at.addingTimeInterval(1), deviceId: "watch-x", opId: UUID())
+        // 渡す順に依らず、後の時刻の操作が勝つ
+        XCTAssertEqual(TabirateOps.overlay(v, pending: [uncheck, check]).value.packing.first { $0.id == "p1" }?.checked, false)
+        XCTAssertTrue(TabirateOps.canAccept(.checkListItem, targetId: "p1", in: v))
+        XCTAssertTrue(TabirateOps.canAccept(.completeReminder, targetId: "r1", in: v))
+        XCTAssertFalse(TabirateOps.canAccept(.completeReminder, targetId: "p1", in: v))
+        XCTAssertFalse(TabirateOps.canAccept(.checkListItem, targetId: "gone", in: v))
+    }
+
+    func testLockedMessage() throws {
+        let now = try date("2026-12-20T07:00:00.000Z")
+        for (name, key) in [("widget-upsell-en", "locked.upsell"), ("widget-read-only-de", "locked.expired"), ("widget-hidden-ja", "locked.hidden")] {
+            guard case .ok(let s) = try widget(name) else { return XCTFail(name) }
+            XCTAssertNotNil(s.labels[key], name)
+            XCTAssertEqual(TabirateDisplay.lockedMessage(try widget(name), now: now), s.labels[key], name)
+        }
+        XCTAssertNil(TabirateDisplay.lockedMessage(try widget("widget-full-ja"), now: now))
     }
 
     /// `state` が `full` でなければ、中身の入口は何も返さない。欄の片方だけが違う物・種類が違う物も同じ

@@ -28,6 +28,7 @@
 | 第2.9版 | 2026-12-24 | AW-04（JS の橋渡し）の独立検品の反映。**§番号は変えていない**。直した節：§3-8（知らせの口を `addListener('onOps', cb)` に・AW-05〜AW-08 への約束を足した） |
 | 第2.10版 | 2026-12-24 | AW-10（Swift の共通の論理と見本）。**§番号は変えていない**。親の決定：共通の置き場を `targets/` の外の `apple-shared/` に・`ack` を待つ操作は一度に 100 件まで・ウィジェットの overlay は `ops/` の残りから作る。直した節：§3-3・§3-7・§4-3・§5-5・§5-6・§6-1・§6-2・§7-1・§8（H-AW15〜H-AW18） |
 | 第2.11版 | 2026-12-24 | AW-10 の独立検品（条件つき合格）の直し。**§番号は変えていない**。日付が変わった後の「今日」・中身の入口を 1 つに（`visible`）・件数の上限で予定が落ちた時も `trimmed.events`・半端なサロゲート・進んだ時計の操作の順・取り込んだ回の読み直し。直した節：§3-2・§3-4・§3-6・§3-7・§4-3・§8（H-AW15・H-AW17・H-AW18） |
+| 第2.12版 | 2026-12-25 | AW-10 の確認の検品（条件つき合格）の直し。**§番号は変えていない**。`trimmed.upcoming` と `laterReminderAt` の欄（射影の版は 1 のまま：まだ Build に入れていない）・Watch の空の日の決まり・「一部だけ表示」を出す時は AW-07 で決める。直した節：§3-2・§3-3・§3-4・§3-6・§4-3 |
 
 第2版で直した節（world-data の第2版の決め。分担は world-data D-27・§5-5：射影の型の細部〈欄・件数・大きさ・`validUntil`・`labels`・`links`・`timelineHints`・`ack`〉の正本は本書 §3-2〜§3-5、権限・入れないもの・止める条件〈INV-19・INV-23〉・操作の種類・競合の規則の正本は world-data §5-5）：
 
@@ -328,7 +329,8 @@ export type WidgetSnapshotV1 = ProjectionEnvelope & {
   packing: { items: ProjListItem[]; total: number; unchecked: number };   // 未チェックを先に最大 10
   shopping: { items: ProjListItem[]; total: number; unchecked: number };  // 同上（旅行の分＋日常の分）
   timelineHints: string[];         // UTC ISO。ウィジェットが entry を置く時刻（予定の開始・日付の変わり目・validUntil）最大 24。多い時は予定を早い方から残し、日付の変わり目と validUntil は必ず残す
-  trimmed: TrimmedKinds;           // 大きさの上限で削った種類。events は件数の上限で落ちた時も true（下の注）。locked は全部 false
+  laterReminderAt: string | null;  // 作った日より後で最初に鳴るリマインダーの時刻（validUntil を含む日の終わりまで）。無い・locked は null
+  trimmed: TrimmedKinds;           // 大きさの上限で削った種類。events は件数の上限で落ちた時も true（下の注）。upcoming は作った時刻より後に始まる予定が載っていない時 true。locked は全部 false
 };
 
 export type TrimmedKinds = { events: boolean; reminders: boolean; packing: boolean; shopping: boolean };
@@ -344,7 +346,7 @@ export type WatchContextV1 = ProjectionEnvelope & {
   shopping: ProjListItem[];        // 旅行の買い物＋日常の買い物（最大 300）
   ack: { opId: string; result: 'applied' | 'stale' | 'rejected_locked' | 'missing' }[]; // 直近 100 件。opId は長さ 1〜64・英数字と _ . : - だけ（形の合わない物は入れない）
   totals: WatchTotals | null;      // 種類ごとの全件数（件数の上限・大きさの削りの前の数。削っても残る欄）。locked の時は null（件数も Pro+ の中身）
-  trimmed: TrimmedKinds & { memo: boolean }; // 大きさの上限で削った種類（events は件数の上限も）。memo は予定のメモを 100 文字へ縮めたか
+  trimmed: TrimmedKinds & { memo: boolean }; // 大きさの上限で削った種類（events は件数の上限も・upcoming はウィジェットと同じで、日付の窓の外も数える）。memo は予定のメモを 100 文字へ縮めたか
 };
 
 export type WatchTotals = {
@@ -395,8 +397,8 @@ export type WatchTotals = {
   "reminders": [ { "id": "r1", "title": "集合 ホテルのロビー", "fireAt": "2026-12-20T07:45:00.000Z", "timeText": "08:45", "done": false, "eventId": "e1" } ],
   "packing": { "items": [ { "id": "p1", "title": "充電器", "listKind": "packing", "checked": false, "category": "電子機器", "phase": "before_return", "tripId": 12 } ], "total": 18, "unchecked": 3 },
   "shopping": { "items": [], "total": 0, "unchecked": 0 },
-  "timelineHints": [ "2026-12-20T08:30:00.000Z", "2026-12-20T23:00:00.000Z", "2026-12-27T00:10:00.000Z" ],
-  "trimmed": { "events": false, "reminders": false, "packing": false, "shopping": false }
+  "laterReminderAt": null, "timelineHints": [ "2026-12-20T08:30:00.000Z", "2026-12-20T23:00:00.000Z", "2026-12-27T00:10:00.000Z" ],
+  "trimmed": { "events": false, "reminders": false, "packing": false, "shopping": false, "upcoming": false }
 }
 ```
 
@@ -405,7 +407,7 @@ Watch の context で新しい欄だけ（持ち物と買い物が大きさの�
 ```json
 { "kind": "watch", "packing": [ "…250件…" ], "shopping": [ "…250件…" ],
   "totals": { "events": 100, "reminders": 50, "packing": { "total": 300, "unchecked": 300 }, "shopping": { "total": 300, "unchecked": 300 } },
-  "trimmed": { "events": false, "reminders": false, "packing": true, "shopping": true, "memo": false },
+  "trimmed": { "events": false, "reminders": false, "packing": true, "shopping": true, "memo": false, "upcoming": false },
   "labels": { "trimmed.partial": "一部だけ表示" } }
 ```
 
@@ -425,7 +427,7 @@ Watch の context で新しい欄だけ（持ち物と買い物が大きさの�
               "locked.expired": "Open the app to view your Pro+ data" },
   "quickLaunch": true, "trip": null, "today": null, "events": [], "reminders": [],
   "packing": { "items": [], "total": 0, "unchecked": 0 }, "shopping": { "items": [], "total": 0, "unchecked": 0 },
-  "timelineHints": [], "trimmed": { "events": false, "reminders": false, "packing": false, "shopping": false }
+  "laterReminderAt": null, "timelineHints": [], "trimmed": { "events": false, "reminders": false, "packing": false, "shopping": false, "upcoming": false }
 }
 ```
 
@@ -462,6 +464,7 @@ Watch からの操作（world-data §5-5 の `WatchOp` の形のまま。`kind` 
 
 - 段 5 の割合：長い方の件数を基準に `残す件数 = ceil(件数 × p / 基準)` とし、収まる最大の `p` を二分探索で決め、余りは持ち物・買い物の順に1件ずつ足す。**両方が空になっても収まらない時は、片方だけを残さず**次の段（リマインダー）へ進む。`reminders`・`events` の段は新しい方（後ろ）から削り、収まる最大の件数で止める
 - 削った種類は `trimmed`（機械が読む欄）に出る。削った時は `labels` に「一部だけ表示」（`trimmed.partial`）の文を入れる。削らず、予定が件数の上限で落ちてもいない時は、`trimmed` が全部 `false`・この文は無い。`totals`（Watch）は削る前の全件数なので、「0 件」と「削られて 0 件」を見分けられる
+- 「一部だけ表示」の文（`labels['trimmed.partial']`）を画面のどこで・いつ出すかは AW-07 で決める（件数の上限で予定が落ちただけの時も文は入る）
 - **文字（第2.11版）**：射影に入れる文字の半端なサロゲート（対にならない片方）は U+FFFD にする（残すと受け手の JSON の読み取りが射影の全体を失敗にする）
 - **受け手の期限の見方（第2.11版）**：`validUntil` までの残りが上限（7日）と1時間を越える時は、端末の時計が戻されたとみて期限切れにする
 - 全部削っても上限に収まらない時は書かない（`too_large`・前の射影を残す）
@@ -546,6 +549,7 @@ Watch からの操作（world-data §5-5 の `WatchOp` の形のまま。`kind` 
 - **残り時間の文の選び方（AW-01d 小-3）**：ネイティブ（Swift）は、予定の開始までの残りを**分に切り捨てて**次のとおり選ぶ。残りが 60 分未満 → `apple.inMinutes`（`{count}` は 1〜59。**0 分にはしない**：残りが 1 分未満でも `count: 1`〈始まっていれば「次の予定」に出さない〉）。60 分以上 → `apple.inHoursMinutes`（`{h}` は時間・`{m}` は 0〜59 の分）。**ちょうど「2 時間」の時は `m: 0` で「あと 2 時間 0 分」になる**。専用の文（`apple.inHours`）は**足さない**と決めた：文字の増えは小さく（13言語 × 1文・辞書の鍵が18になり固定の試験・幅の試験が増える）、読めば意味は取れるため。言い回しを整えたい時は H-X08 で決める。`{time}` を取る `apple.lastSync` は**時刻だけ**（例「12:30」）を入れる。日付は入れない（「最後の同期」が今日でない時の見せ方は実機の確認〈UX-03〉）。
 - **文字を切る規則（AW-01d 小-5）**：題名・メモなどを上限の文字数で切る時（`clipChars`）は、絵文字の連なり・国旗・肌色・keycap・結合記号・ヴィラーマ（インド系の子音の結合）・ハングルの結合・タイ文字の母音記号などの**途中で切らず、手前の安全な所へ戻る**。末尾に `ZWJ` や片方だけの国旗を残さない。**1つの連なりが上限より長い時**（最初の字が「国旗の片方」や ZWJ で、手前へ戻り切って空になる時など）は、割って切るが、末尾の `ZWJ`・片方の国旗は、**落とせる物が無くなるまで繰り返して**落とす（国旗の片方を落とすと、その手前の ZWJ が末尾に出る事があるため：`clipChars('a\u200d🇯🇵', 3)` は `'a'`。AW-01e 新-4）。その結果、**上限が 1 以上でも空になる事がある**。空になるのは、**最初の字が ZWJ か国旗の片方で、先頭から続く ZWJ・国旗の字が上限を覆う時だけ**（普通の字で始まる入力が空になる形は無い。全列挙〈字 7 種・長さ 6 まで・1,075,181 回〉で、空になった出力は全部この形）。例：上限 1 で最初が国旗の字・ZWJ／上限 2 の「国旗の片方＋ZWJ」・「ZWJ 2 つ」。現実の入力で起きるのは「上限 1 で国旗で始まる」だけで、上限 1 を使う所は無い。検品者の測定では、実際の上限（30・80・100・120・300）で空になるのは、ZWJ が上限の数だけ先頭に並ぶ入力（悪意の入力・見えない字）だけだった。「上限 1 以上で空にならない」より「壊れた字を出さない」を優先すると決めた（試験で固定）。`Intl.Segmenter` は使わない：Hermes（React Native の JS エンジン）に無い、または端末で差があるため。代わりに結合の範囲の表を持ち、**確かめた範囲を端ごとに固定**している（範囲の両端は続き・1つ外は続きでない）。範囲はインド系・タイ・ラオ・アラビア・ヘブライ・ベンガル・タミルまで広げた。ここにない文字体系の結合は途中で切れる事がある（限界）。
 - 13言語の文字切れ（UX-03）は Web の試作の格子（`#lang=`・ux01 §9 と同じ方式）で先に見て、実機で確かめる
+- 日付が変わった後の表示と「ありません」と言える条件（第2.11・2.12版）は §4-3
 
 ### 3-7. Watch への送り方・iPhone が近くに無い時・競合の規則（PP-16）
 
@@ -643,10 +647,11 @@ export type AppleCompanion = {
 
 - timeline には、`today.tz` の 0:00 を `validUntil` まで全部置く（暦で求める。86400 秒を足さない）
 - 予定：射影を作った日（`today.dateLocal`）は載っている物を出す。後の日は、**その日の予定が全部載っていると言える時だけ**一覧を出す（`trimmed.events` が `false`、または、その日より後の日の予定が射影に在る：予定は開始の順に載る）
-- リマインダー：`fireAt` がその日の物だけ。ウィジェットの射影は作った日の分しか持たないので、後の日は出せない。`fireAt` の無い完了済み（Watch）は作った日にだけ出す
-- 出せない日は「ありません」ではなく `apple.expired`（アプリを開いて最新に）。「次の予定」が無く、`trimmed.events` が `true` か、ウィジェットで件数の上限（10件）まで載っている時も同じ（`validUntil` の日より後だけが落ちた時、印は `false` のため）
-- Watch の日ごとの予定：`trimmed.events` が `true` で、その日より後の予定が context に無い空の日は「ありません」と言わない（呼び手の決まり。AW-08）
+- リマインダー：`fireAt` がその日の物だけ。ウィジェットの射影は作った日の分しか持たない。後の日は、旅行が無い・後の分が無い（`laterReminderAt` が `null`）・次に鳴る日より前なら「ありません」、それ以後は `apple.expired`。旅行が無い時はどの日も空の一覧。`fireAt` の無い完了済み（Watch）は作った日にだけ出す
+- 出せない日は「ありません」ではなく `apple.expired`（アプリを開いて最新に）。「次の予定」が無く `trimmed.upcoming` が `true` の時も同じ（落ちたのが過去の予定だけなら「ありません」）
+- Watch の日ごとの予定：`trimmed.events` が `true` の時、空の日を「ありません」と言えるのは、その日より後の日の予定が context に在り、かつ、その日が作った日（`generatedAt`）以後か、その日より前の日の予定も在る時だけ（過去の予定は古い方から落ちるため。呼び手の決まり。AW-08）
 - 中身を読む関数は、`full` の時だけ返る値（`TabirateVisible`）だけを受ける（`state` を見ずに中身を出せない形）
+- 中身を出せない状態の案内の文は `lockedMessage` で取る（画面は読み取りの結果を自分で開かない）
 
 ### 4-4. プランごとの表示・空の状態
 
