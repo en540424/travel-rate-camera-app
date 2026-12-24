@@ -239,8 +239,8 @@ test('保存のボタンの文・保存の後の件数と行き先・取り消�
   const applied = {
     tripId: 1, created: [{ kind: 'listItem', id: 'i1', updatedAt: 'x' }, { kind: 'note', id: 'n1', updatedAt: 'x' }],
     changed: [
-      { eventId: 'e1', before: { startsLocal: '2026-12-29T09:00', endsLocal: null, placeId: null }, updatedAt: 'x' },
-      { eventId: 'e2', before: { startsLocal: '2026-12-29T10:00', endsLocal: null, placeId: null }, updatedAt: 'x' },
+      { eventId: 'e1', before: { startsLocal: '2026-12-29T09:00', endsLocal: null, placeId: null }, updatedAt: meta.updatedAt },
+      { eventId: 'e2', before: { startsLocal: '2026-12-29T10:00', endsLocal: null, placeId: null }, updatedAt: meta.updatedAt },
     ],
   };
   assert.deepEqual(C.appliedLines(ctx, applied), ['items', 'notes', 'times', 'places'].map((k) => t(`proplus.assist.saved.${k}`, { count: 1 })));

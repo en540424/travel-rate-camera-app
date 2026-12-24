@@ -27,7 +27,7 @@ import { buildAssistContext, type AssistContextInput } from '@/lib/proplus/assis
 import type { AssistApplied, AssistDraft, AssistUse } from '@/lib/proplus/assist-contract-core';
 import {
   addApplied, addRebased, ASSIST_FLOW_START, ASSIST_QUOTA_UNKNOWN, ASSIST_WRITE_BLOCK_KEYS, assistDrafts, assistGateOf, assistOfferBlock, assistWriteBlock,
-  backToConfirm, beginSend, chosenDrafts, closeConsent, closeSaveConfirm, contextFailed, editDraft, isSavableDraft, needsLeaveConfirm, openConsent,
+  backToConfirm, beginSend, chosenDrafts, closeConsent, addKept, closeSaveConfirm, contextFailed, deselectDrafts, editDraft, listedApplied, isSavableDraft, needsLeaveConfirm, openConsent,
   openSaveConfirm, receiveAnswer, releaseSend, resetAssist, retryNeedsConfirm, sendablePlan, showConfirm, showMatches, stillSaved, stopSend, submitQuestion,
   syncAssist, toggleDraft, undoableApplied, type AssistDraftPatch, type AssistFlow, type AssistGateInput, type AssistPlan, type AssistQuota,
 } from '@/lib/proplus/assist-flow-core';
@@ -66,7 +66,12 @@ export type AssistantArgs = {
 };
 
 export function useAssistant(args: AssistantArgs) {
-  const { access, data, tripId } = args;
+  const { access, tripId } = args;
+  // 本物の `apply` は、ファイルへ書く前に状態を替える。書いている間は押した時のデータを見せ続ける（「追加済み」を先に言わない・確認を閉じない）
+  const [held, setHeld] = useState<AssistantArgs['data'] | null>(null);
+  const data = args.saving && held !== null ? held : args.data;
+  /** 最後に押したのが取り消しか（失敗の文を分ける） */
+  const [undoing, setUndoing] = useState(false);
   const t = useT();
   const lang = useAppLanguage();
   const now = useNow();
@@ -165,17 +170,21 @@ export function useAssistant(args: AssistantArgs) {
     return flowRef.current.stage.at !== 'sending';
   }
 
-  function toConfirm(use: AssistUse, o: { question?: string; note?: AssistContextInput['note']; entry: 'consult' | 'button'; layer: 3 | 4; pressed: boolean }) {
-    if (tripId === null || args.trip === null) return;
+  function contextOf(use: AssistUse, tripId: number, trip: NonNullable<AssistantArgs['trip']>, o: { question?: string; note?: AssistContextInput['note'] }) {
     // 名前が一致した予定は端末で足りるので、残りだけを送る
     let state = data;
     if (use === 'place_link') {
       const matched = new Set(matchPlaces(data.events, data.places, tripId).map((m) => m.eventId));
       state = { ...data, events: data.events.filter((e) => !matched.has(e.id)) };
     }
-    const built = buildAssistContext({
-      use, lang, question: o.question ?? '', state, tripId, now: new Date(), trip: args.trip, note: o.note ?? null, records: args.records,
+    return buildAssistContext({
+      use, lang, question: o.question ?? '', state, tripId, now: new Date(), trip, note: o.note ?? null, records: args.records,
     });
+  }
+
+  function toConfirm(use: AssistUse, o: { question?: string; note?: AssistContextInput['note']; entry: 'consult' | 'button'; layer: 3 | 4; pressed: boolean }) {
+    if (tripId === null || args.trip === null) return;
+    const built = contextOf(use, tripId, args.trip, o);
     if (!built.ok) {
       update((s) => contextFailed(s, built.reason));
       return;
@@ -325,12 +334,23 @@ export function useAssistant(args: AssistantArgs) {
     draft, drafts: all.filter((d) => d.key === draft.key || !saved.has(d.key)), state, tripId: tripId ?? 0, tripRange, editable: true,
     now: at, tripEnded: args.tripEnded, t,
   });
+  const checkOf = (draft: AssistDraft) => {
+    const check = problemsOf(draft, drafts, data, now);
+    // 一度保存した後で相手が直された案は、「相談のあとで」ではなく、その通りに言う
+    if (!current.written.has(draft.key) || current.rebased.has(draft.key)) return check;
+    return { ...check, errors: check.errors.map((e) => (e === t('proplus.assist.error.changed') ? t('proplus.assist.error.changedAfterSave') : e)) };
+  };
   const rows = drafts.map((draft) => ({
     draft,
     savable: isSavableDraft(draft),
     saved: saved.has(draft.key),
-    check: saved.has(draft.key) || !isSavableDraft(draft) ? null : problemsOf(draft, drafts, data, now),
+    check: saved.has(draft.key) || !isSavableDraft(draft) ? null : checkOf(draft),
   }));
+  const justSaved = args.saving ? '' : drafts.filter((d) => d.selected && saved.has(d.key)).map((d) => d.key).join('\n');
+  useEffect(() => {
+    if (justSaved === '') return;
+    update((s) => deselectDrafts(s, new Set(justSaved.split('\n'))));
+  }, [justSaved, update]);
   const chosen = chosenDrafts(drafts, saved);
   const writable = open && writeBlock === null;
   const canAsk = writable && !args.saving && chosen.length > 0;
@@ -372,8 +392,11 @@ export function useAssistant(args: AssistantArgs) {
     if (picked.length === 0 || picked.some((d) => problemsOf(d, now, data, at).errors.length > 0)) return;
     if (!saveGate.current.tap()) return;
     setUndone(null);
+    setHeld(args.data);
+    setUndoing(false);
     const { epoch, stage } = s;
-    const op = buildAssistApplyOp({ tripId, drafts: picked, tripRange, saved: ledgerOf(s) });
+    // 選んでいない案も渡す（同じ予定への別の案が、取り消した後にまた使える）。足す・変えるのは選んだ物だけ
+    const op = buildAssistApplyOp({ tripId, drafts: now.filter((d) => isSavableDraft(d) && !saved.has(d.key)), tripRange, saved: ledgerOf(s) });
     args.save((state, c) => {
       const no = refusal(epoch, stage, tripId, c.t);
       if (no !== null) return { ok: false, errors: [no] };
@@ -392,6 +415,8 @@ export function useAssistant(args: AssistantArgs) {
     const { epoch, answerNo } = s;
     // 取り消すと保存できる状態に戻る。開いたままの「保存の前の確認」は閉じる
     update(closeSaveConfirm);
+    setHeld(args.data);
+    setUndoing(true);
     const { stage } = flowRef.current;
     const op = buildAssistUndoOp(applied, ledgerOf(s));
     args.save((state, c) => {
@@ -399,7 +424,7 @@ export function useAssistant(args: AssistantArgs) {
       if (no !== null) return { ok: false, errors: [no] };
       const r = op(state, c);
       if (r.ok) {
-        update((f) => addRebased(f, epoch, r.value.rebased));
+        update((f) => addKept(addRebased(f, epoch, r.value.rebased), epoch, applied, r.value.kept.map((k) => k.id)));
         setUndone({ epoch, answerNo, applied, result: { undone: r.value.undone, kept: r.value.kept } });
       }
       return r;
@@ -411,7 +436,16 @@ export function useAssistant(args: AssistantArgs) {
   const offeredUse: AssistUse | null = stage.at === 'local' ? (stage.route.kind === 'local' ? stage.route.escalate.use : stage.route.offer.use)
     : stage.at === 'matches' ? 'place_link' : stage.at === 'confirm' || stage.at === 'failed' ? stage.plan.use : null;
 
+  // 名前の一致の「残りを AI に聞く」で、送る物が在るか（無ければ、選びを捨てる確認を出さない）
+  const restReady = () => tripId === null || args.trip === null || contextOf('place_link', tripId, args.trip, {}).ok;
+
   return {
+    /** 画面が見せるデータ（書いている間は、押した時の物） */
+    data,
+    restReady,
+    undoing,
+    /** 件数を言う保存 1 回分 */
+    listed: listedApplied(current, data),
     /** 入口を出すか（偽の間は何もしない） */
     offered: open,
     stage,

@@ -628,8 +628,9 @@ export function draftViews(c: AssistViewContext, rows: readonly AssistRow[], hid
         head = t('proplus.assist.draft.moveEvent');
         const e = liveEvent(c.data, change.eventId);
         if (!e) break;
-        name = e.title;
         const at = (x: DraftTimes) => eventWhen(c, { ...e, startsLocal: x.startsLocal, endsLocal: x.endsLocal });
+        // 同じ予定への 2 案を、読み上げで区別できる名前にする
+        name = join([e.title, at(change.after)], t);
         // 案を作った後に直された予定は、前の日時を「今」に見せない
         lines = [e.title, !saved && e.updatedAt !== change.baseUpdatedAt
           ? t('proplus.assist.draft.current', { time: eventWhen(c, e) })
@@ -640,7 +641,7 @@ export function draftViews(c: AssistViewContext, rows: readonly AssistRow[], hid
         head = t('proplus.assist.draft.linkPlace');
         const e = liveEvent(c.data, change.eventId);
         const p = livePlace(c.data, change.placeId);
-        name = e?.title ?? '';
+        name = join([e?.title ?? null, p?.name ?? null], t);
         lines = e && p ? [t('proplus.assist.draft.change', { before: e.title, after: p.name })] : e ? [e.title] : [];
         break;
       }
@@ -672,15 +673,18 @@ export function saveLabelKey(rows: readonly AssistRow[]): MessageKey {
 
 /** 「取り消す」で戻る保存 1 回分の、何を何件入れたか */
 export function appliedLines(c: AssistViewContext, applied: AssistApplied): string[] {
-  const moved = applied.changed.filter(({ eventId, before }) => {
-    const e = c.data.events.find((x) => x.id === eventId);
-    return e !== undefined && (e.startsLocal !== before.startsLocal || e.endsLocal !== before.endsLocal);
-  }).length;
+  // 今も残っている物だけを数える（一部だけ取り消した後は、戻した分を言わない）
+  const created = applied.created.filter((m) => (m.kind === 'listItem' ? c.data.listItems : c.data.notes).some((x) => x.id === m.id && x.deletedAt === null));
+  const changed = applied.changed.flatMap((x) => {
+    const e = c.data.events.find((v) => v.id === x.eventId && v.deletedAt === null && v.updatedAt === x.updatedAt);
+    return e === undefined ? [] : [{ e, before: x.before }];
+  });
+  const moved = changed.filter(({ e, before }) => e.startsLocal !== before.startsLocal || e.endsLocal !== before.endsLocal).length;
   const counts: [number, MessageKey][] = [
-    [applied.created.filter((m) => m.kind === 'listItem').length, 'proplus.assist.saved.items'],
-    [applied.created.filter((m) => m.kind === 'note').length, 'proplus.assist.saved.notes'],
+    [created.filter((m) => m.kind === 'listItem').length, 'proplus.assist.saved.items'],
+    [created.filter((m) => m.kind === 'note').length, 'proplus.assist.saved.notes'],
     [moved, 'proplus.assist.saved.times'],
-    [applied.changed.length - moved, 'proplus.assist.saved.places'],
+    [changed.length - moved, 'proplus.assist.saved.places'],
   ];
   return counts.flatMap(([count, key]) => (count > 0 ? [c.t(key, { count })] : []));
 }
@@ -726,6 +730,12 @@ export function leaveKeys(stage: AssistStage['at']): { title: MessageKey; body: 
     keep: 'proplus.assist.leave.keep',
     leave: 'proplus.assist.leave.leave',
   };
+}
+
+/** 名前の一致の段で捨てる前の確認の文。保存した後は、「取り消す」が消える事を言う */
+export function dropKeys(chosen: boolean, undo: boolean): { title: MessageKey; body: MessageKey; keep: MessageKey; leave: MessageKey } {
+  if (!undo) return DROP_DRAFTS_KEYS;
+  return chosen ? { ...DROP_DRAFTS_KEYS, body: 'proplus.assist.leave.undoBody' } : { ...DROP_DRAFTS_KEYS, title: 'proplus.assist.leave.undoTitle' };
 }
 
 /** 名前の一致で選びがある時に「残りを AI に聞く」を押した（画面は離れないが、選びは外れる） */

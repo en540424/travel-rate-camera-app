@@ -128,7 +128,9 @@ export type AssistFlow = {
   /** 保存の前の確認を開いている */
   saveConfirm: boolean;
   /** この答え（名前の一致）で流した保存。取り消せるかは今のデータから決める */
-  applied: readonly AssistApplied[];
+  applied: readonly AssistSavedBatch[];
+  /** この答えで、ファイルへの保存まで通った案の鍵 */
+  written: ReadonlySet<string>;
   /** 取り消した後の案の `key` → 新しい `baseUpdatedAt` */
   rebased: ReadonlyMap<string, string>;
   read: AssistReadState;
@@ -136,12 +138,12 @@ export type AssistFlow = {
 
 export const ASSIST_FLOW_START: AssistFlow = {
   context: { tripId: null, open: false }, epoch: 0, answerNo: 0, stage: { at: 'start' }, notice: null, consentOpen: false, saveConfirm: false,
-  applied: [], rebased: new Map(), read: ASSIST_READ_IDLE,
+  applied: [], written: new Set(), rebased: new Map(), read: ASSIST_READ_IDLE,
 };
 
 /** 段を替える（前の段の確認・保存の控えは捨てる） */
 function enter(s: AssistFlow, stage: AssistStage, notice: AssistFlowNotice | null = null): AssistFlow {
-  return { ...s, stage, answerNo: s.answerNo + 1, notice, consentOpen: false, saveConfirm: false, applied: [], rebased: new Map() };
+  return { ...s, stage, answerNo: s.answerNo + 1, notice, consentOpen: false, saveConfirm: false, applied: [], written: new Set(), rebased: new Map() };
 }
 
 const busy = (s: AssistFlow): boolean => s.stage.at === 'sending';
@@ -343,6 +345,22 @@ export function closeSaveConfirm(s: AssistFlow): AssistFlow {
   return s.saveConfirm ? { ...s, saveConfirm: false } : s;
 }
 
+/** 保存 1 回分。`kept`＝取り消しで残した行の id（もう取り消しの対象にしない。行は保存されたまま） */
+export type AssistSavedBatch = AssistApplied & { kept?: readonly string[] };
+
+/** 取り消しの操作が通った。ファイルへ書けず戻った時も、残さない行は保存のままなので「取り消す」は残る */
+export function addKept(s: AssistFlow, epoch: number, batch: AssistSavedBatch, ids: readonly string[]): AssistFlow {
+  if (epoch !== s.epoch || ids.length === 0) return s;
+  return { ...s, applied: s.applied.map((a) => (a === batch ? { ...a, kept: [...(a.kept ?? []), ...ids] } : a)) };
+}
+
+/** 保存できた案の選びを外し（後で直した・消した時に「選択中」へ戻さない）、保存できた事を覚える */
+export function deselectDrafts(s: AssistFlow, keys: ReadonlySet<string>): AssistFlow {
+  const { stage } = s;
+  if ((stage.at !== 'answer' && stage.at !== 'matches') || !stage.drafts.some((d) => d.selected && keys.has(d.key))) return s;
+  return { ...s, written: new Set([...s.written, ...keys]), stage: { ...stage, drafts: stage.drafts.map((d) => (d.selected && keys.has(d.key) ? { ...d, selected: false } : d)) } };
+}
+
 /** 保存の操作が通った（ファイルへの保存はこの後で失敗し得るので、「保存した」はデータから決める） */
 export function addApplied(s: AssistFlow, epoch: number, applied: AssistApplied): AssistFlow {
   return epoch === s.epoch ? { ...s, applied: [...s.applied, applied] } : s;
@@ -360,8 +378,13 @@ export function stillSaved(a: AssistApplied, data: ProPlusStateV2, except: reado
 }
 
 /** 取り消せる保存（新しい物から） */
-export function undoableApplied(s: AssistFlow, data: ProPlusStateV2): AssistApplied | null {
-  return [...s.applied].reverse().find((a) => stillSaved(a, data)) ?? null;
+export function undoableApplied(s: AssistFlow, data: ProPlusStateV2): AssistSavedBatch | null {
+  return [...s.applied].reverse().find((a) => stillSaved(a, data, a.kept)) ?? null;
+}
+
+/** 件数を言う保存：取り消せる物。無ければ、取り消しで残した物が在る一番新しい保存 */
+export function listedApplied(s: AssistFlow, data: ProPlusStateV2): AssistSavedBatch | null {
+  return undoableApplied(s, data) ?? [...s.applied].reverse().find((a) => stillSaved(a, data)) ?? null;
 }
 
 /** 回数を使った答えがある（送っている最中を含む）間は、離れる前に確かめる */

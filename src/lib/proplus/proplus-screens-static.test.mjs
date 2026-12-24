@@ -98,7 +98,7 @@ test('flow の run を hook へ渡すだけの画面（相談）：自分で流�
     // 件数も固定する（同じ種類の書き方が増えたら、ここで落ちる）
     const counts = {};
     for (const v of proplusScreenViolations(code)) counts[v.rule] = (counts[v.rule] ?? 0) + 1;
-    assert.deepEqual(counts, { access: 4, data: 7, result: 2, spread: 1, stateArg: 7 }, p);
+    assert.deepEqual(counts, { access: 4, data: 6, result: 2, spread: 1, stateArg: 7 }, p);
   }
   // hook が渡す指定は、旅行の確かめだけ（成功しても離れない）
   const hook = codeOf('src/hooks/use-assistant.ts');

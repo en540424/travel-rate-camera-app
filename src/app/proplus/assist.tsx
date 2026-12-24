@@ -39,7 +39,7 @@ import { useAppLanguage, useT, type MessageKey } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
 import { matchRule, routeConsult } from '@/lib/proplus/ask-route-core';
 import {
-  appliedLines, assistOpenedKind, assistScreenGate, assistTripOf, blocksAsk, blockText, draftViews, DROP_DRAFTS_KEYS, failureView, handoffRow, leaveKeys, linkLines,
+  appliedLines, assistOpenedKind, assistScreenGate, assistTripOf, blocksAsk, blockText, draftViews, dropKeys, failureView, handoffRow, leaveKeys, linkLines,
   localView, noteChoices, noticeText, offerBlock, previewView, remainingText, saveLabelKey, savedDestinations, sendView, startHead, startUseRows, undoneLines,
   writeBlockText, type AssistStartUse, type AssistViewContext,
 } from '@/lib/proplus/assist-screen-core';
@@ -187,6 +187,8 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   // 案や段が替わったら、前の保存の失敗の理由を消す
   const { clearErrors } = flow;
   useEffect(() => { clearErrors(); }, [stage, clearErrors]);
+  // 結果が不明だった保存は、読み直しで決まる。前の失敗の文は残さない
+  useEffect(() => { if (!saveUnknown) clearErrors(); }, [saveUnknown, clearErrors]);
 
   // 保存の途中は、離れる確認を重ねない
   useDiscardGuard(assistant.needsLeaveConfirm && !flow.busy, leaveKeys(stage.at));
@@ -207,7 +209,8 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   }
   /** 答えは残らないので、捨てる前に 1 回確かめる */
   function another() {
-    if (assistant.needsLeaveConfirm) confirmDrop(leaveKeys(stage.at), reset);
+    if (stage.at === 'matches' && assistant.canUndo) confirmDrop(dropKeys(assistant.chosenCount > 0, true), reset);
+    else if (assistant.needsLeaveConfirm) confirmDrop(leaveKeys(stage.at), reset);
     else reset();
   }
 
@@ -220,7 +223,8 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   /** 名前の一致の後の「残りを AI に聞く」は、選びを捨てる */
   function askRest() {
     const run = () => leaveAsk(assistant.escalate);
-    if (assistant.chosenCount > 0) confirmDrop(DROP_DRAFTS_KEYS, run);
+    // 送る物が無ければ、何も捨てないので確かめない
+    if (assistant.restReady() && (assistant.chosenCount > 0 || assistant.canUndo)) confirmDrop(dropKeys(assistant.chosenCount > 0, assistant.canUndo), run);
     else run();
   }
 
@@ -242,11 +246,13 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   const tripName = hub.base.kind === 'trip' ? hub.base.trip.name : null;
   const today = hub.plus.kind === 'ready' ? hub.plus.today?.date ?? null : null;
   const { categories } = hub;
+  // 案と保存の結果は、hook が見ているデータで描く（書いている間は、押した時の物）
+  const shown = assistant.data;
   const view = useMemo<AssistViewContext>(() => ({
-    data, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names: { status: names.status, trips: names.trips },
+    data: shown, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names: { status: names.status, trips: names.trips },
     timeOf: (e: Parameters<typeof formatEventTimeLocal>[0]) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language),
     tripName, today, hubRate, categories,
-  }), [data, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names.status, names.trips, tripName, today, hubRate, categories]);
+  }), [shown, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names.status, names.trips, tripName, today, hubRate, categories]);
   // 打つたびには作り直さない
   const answerView = useMemo(
     () => (stage.at === 'local' && stage.route.kind === 'local' ? localView(view, stage.question, stage.route.answer, unread) : null),
@@ -279,20 +285,24 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   );
   const again = <GhostButton title={t('proplus.assist.another')} tone="primary" onPress={another} disabled={flow.busy} />;
   // 保存の結果が不明の間は、知らせは画面の上の 1 つだけ
-  const saveErrors = saveUnknown ? null : flow.errors.map((e) => <Notice key={e} tone="danger">{e}</Notice>);
+  const saveErrors = saveUnknown ? null : flow.errors.map((e) => (
+    <Notice key={e} tone="danger">{assistant.undoing && e === t('proplus.error.saveFailed') ? t('proplus.assist.undo.failed') : e}</Notice>
+  ));
+  // 書いている間・結果が不明の間は、入ったとも戻ったとも言わない
+  const unsettled = saveUnknown || flow.busy;
 
   /** 案の一覧と、その下の保存の道（答え・名前の一致で同じ） */
   function proposals() {
     const rows = assistant.drafts;
-    const views = draftViews(view, rows, saveUnknown);
+    const views = draftViews(view, rows, unsettled);
     const selectable = views.some((v) => v.selectable);
     const reason = selectable || assistant.savedCount > 0 ? writeBlockText(assistant.writeBlock, t) : null;
-    const { undoable, undone } = assistant;
+    const { listed, undone } = assistant;
     return (
       <>
-        {!saveUnknown && (
+        {!unsettled && (
           <AssistSavedBox
-            added={undoable === null ? [] : appliedLines(view, undoable)}
+            added={listed === null ? [] : appliedLines(view, listed)}
             canUndo={assistant.canUndo}
             destinations={savedDestinations(rows, tripId, t)}
             undone={undone === null ? [] : undoneLines(view, undone)}
@@ -323,9 +333,10 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
       const rows = assistant.drafts.filter((r) => r.draft.selected && r.savable && !r.saved);
       return (
         <>
+          {openedBanner === null && tripId !== activeTripId && tripName !== null && <Notice>{t('proplus.openedTrip.other', { name: tripName })}</Notice>}
           {saveErrors}
           <AssistSaveConfirm
-            drafts={draftViews(view, rows, saveUnknown)}
+            drafts={draftViews(view, rows, unsettled)}
             saveLabel={t(saveLabelKey(rows))}
             canSave={assistant.canSave}
             busy={flow.busy}

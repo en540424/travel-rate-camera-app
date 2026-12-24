@@ -236,7 +236,9 @@ for (const [use, startArgs, probe] of CASES) {
     await w.do((a) => a.undo());
     assert.deepEqual(probe(w.args.data), before);
     assert.deepEqual([w.view().savedCount, w.view().canUndo, w.view().undone.undone, w.view().saveConfirm], [0, false, 1, false], '取り消しで確認は開き直さない');
-    // 取り消した後は、また保存できる
+    // 保存した案の選びは外れている。取り消した後は、選び直せばまた保存できる
+    assert.deepEqual([w.view().drafts[0].draft.selected, w.view().canSave], [false, false]);
+    await w.do((a) => a.toggle(row.draft.key));
     assert.equal(w.view().canSave, true);
     w.state.nowMs += 1000;
     await w.do((a) => a.askSave());
@@ -1081,8 +1083,9 @@ test('保存していない選びが在る間は、離れる前に確かめる�
   await w.do((a) => a.askSave());
   await w.do((a) => a.confirmSave());
   assert.equal(w.view().needsLeaveConfirm, false);
+  assert.equal(w.view().drafts[0].draft.selected, false, '保存した案の選びは外す');
   await w.do((a) => a.toggle(key));
-  assert.equal(w.view().drafts[0].draft.selected, true, '保存した案の選びは変えない');
+  assert.equal(w.view().drafts[0].draft.selected, false, '保存した案は選び直せない');
 });
 
 test('別の案の確認を開いたまま取り消したら、確認を閉じる（戻った案を足した一覧で開き直さない）', async () => {
