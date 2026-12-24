@@ -49,7 +49,7 @@
 | `FX_RELAY_URL` | `help.faq.plans.a`（`help.tsx:39`） | 為替の自動取得が無い | 付録の `plansFx`（Pro+ も開いていれば `plansBoth`） |
 | `FX_RELAY_URL` | 購入画面の `INCLUDED`（`src/app/purchase-confirm.tsx:40-46`） | 為替の行が無い（コメントの「未実装」も直す） | `{ labelKey: 'fx.settings.title', valueKey: 'plan.value.available' }` を足す |
 | `FX_RELAY_URL` | 購入の完了 `UNLOCKED`（`src/app/purchase-complete.tsx:11-16`）・`purchaseComplete.body` | 為替が無い | 同じ項目を足す。本文に足すかは Human |
-| `FX_RELAY_URL` | Pro の紹介 `FEATURES`（`src/app/pro.tsx:37`）・比較表（`src/app/pro-features.tsx:23-29`）・Pro+ の比較表（`src/lib/proplus/proplus-purchase-core.ts:242-244`） | 為替の行が無い | `fx.settings.title` の行（無料は —、Pro 以上は ○） |
+| `FX_RELAY_URL` | Pro の紹介 `FEATURES`（`src/app/pro.tsx`）・比較表 `ROWS`（`src/app/pro-features.tsx`）・Pro+ の比較表 `planComparison`（`src/lib/proplus/proplus-purchase-core.ts`） | 為替の行が無い | `fx.settings.title` の行（無料は —、Pro 以上は ○） |
 | `FX_RELAY_URL` | `currentPlan.pro.body`・`bodyMonthly`・`bodyAnnual` | 保存無制限・複数の旅行を同時に管理、カテゴリー分析・CSV | 為替を足すかは Human（漏れで、誤りではない） |
 | `FX_RELAY_URL` | `plan.scopeNote` | 高性能OCRなどのクラウド機能は、今回のProには含まれません。 | 通信する為替が Pro に入るので、紛らわしくないかを Human が確認 |
 | `FX_RELAY_URL` が開で `SHOW_PRO_PLUS` が閉 | `fx.settings.periodicProPlusOnly`（`src/lib/fx/fx-screen-core.ts:894`） | 定期的な自動更新は Pro+ で使えます。 | 買えないプランの案内になる。Pro の人に出さない形へ直すか、段 2 を先に開ける |
@@ -88,7 +88,7 @@
    |---|---|---|
    | Pro+（`SHOW_PRO_PLUS`） | `src/i18n/gx07g-screens.test.mjs` | 保存と通信の 4 つの文を事実に合わせて 13 言語で直し、試験の `SHOW_PRO_PLUS = false` の行を直す。「料金とレートの文と購入の画面の項目も直す」の試験も、料金の FAQ を直すまで落ちる |
    | | `src/i18n/region-format.test.mjs`・`src/lib/proplus/proplus-entry.test.mjs` | 「公開フラグは false」を固定している行を新しい値にする |
-   | 相談・旅程・会話・多言語（`SHOW_AI_ASSISTANT`・`SHOW_ITINERARY_IMPORT`・`AI_CONVERSATION_READY`・`SHOW_MULTILINGUAL_UI`） | `src/i18n/gx07g-screens.test.mjs` | 上の「文の行ごとの一覧」の文（相談：FAQ の保存と通信・`dataManagement.note.local.body`／旅程：FAQ の保存と通信／会話：`aiTranslate.consent.body` の「準備中」／多言語：`help.step2.*`・`appInfo.tagline` の円）を直すと通る。目印の語で見るので、言い方を変えたら意味を確かめる |
+   | 相談・旅程・会話・多言語（`SHOW_AI_ASSISTANT`・`SHOW_ITINERARY_IMPORT`・`AI_CONVERSATION_READY`・`SHOW_MULTILINGUAL_UI`） | `src/i18n/gx07g-screens.test.mjs` | 上の「文の行ごとの一覧」の文（相談：FAQ の保存と通信・`dataManagement.note.local.body`／旅程：FAQ の保存と通信／会話：`aiTranslate.consent.body` の「準備中」／多言語：`help.step2.*`・`appInfo.tagline` の円）を直すと通る。目印の語で見るので、言い方を変えたら意味を確かめる。`help.faq.network.a` に行を足す時は、同じファイルの「行数 8」（と `slice(1, 7)`）と ja の固定も直す（`help.faq.data.a` の ja も固定されている） |
    | 為替（`FX_RELAY_URL`） | `src/config/fx.test.mjs`・`src/hooks/use-fx-wiring-w10b.test.mjs`・`src/lib/fx/fx-static-w09.test.mjs` | 「URL は空」を固定している行を、決めた URL にする |
    | | `src/lib/fx/fx-source-w09.test.mjs`（2 件） | 同上。「URL が空なら通信しない」の試験は、空の URL を明示して渡す形にして残す |
    | | `src/i18n/gx07g-screens.test.mjs` | 「外部と通信する機能」の文に為替を足し（13 言語）、試験の行を直す。「料金とレートの文と購入の画面の項目も直す」の試験（2026-12-25 追加）も落ちる（文と `INCLUDED`・`UNLOCKED` を直すと通る）。同じファイルの、ja の `help.faq.rate.a`・`plans.q`・`plans.a`・`network.a` を丸ごと固定した行、行数 8 と `slice(1, 7)`、閉の値を固定した行も同じ commit で直す |

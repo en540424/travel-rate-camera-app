@@ -50,8 +50,11 @@ function world(ctx, mode) {
   globalThis.__user = `user-${users}`;
   globalThis.__proofs = () => Promise.resolve([{ jws: 'j' }]);
   ctx.mock.method(Date, 'now', () => w.now);
-  globalThis.fetch = async (url) => {
-    let reply = { status: 403, body: { error: 'not_entitled' } };
+  globalThis.fetch = async (url, init) => {
+    // 取り直した後のトークンで送り直せば「一時停止」（新しいトークンが使われた事が画面の文で分かる）
+    let reply = init.headers.authorization && init.headers.authorization !== `Bearer tok-${users}-1`
+      ? { status: 503, body: { error: 'budget_stop' } }
+      : { status: 403, body: { error: 'not_entitled' } };
     if (String(url).endsWith('/v1/auth/session')) {
       w.sessions += 1;
       reply = w.sessions === 1 || w.mode === 'ok'
@@ -111,6 +114,8 @@ async function assistText() {
 
 const NO_CONTRACT = [t('aiTranslation.error.notEntitled'), t('proplus.itinerary.error.proPlus')];
 
+const RESENT = ['aiTranslation.error.budgetStop', 'proplus.itinerary.error.unavailable', 'proplus.ask.blocked.unavailable'];
+
 // [道, 押す, 交換の失敗 → [1 回目の文, 間隔の中の文]]
 const ROADS = [
   ['文章の翻訳', pressTranslate, {
@@ -149,8 +154,9 @@ for (const [road, press, cases] of ROADS) {
       // 間隔が過ぎて通信が直れば、もう一度交換する
       w.now += 60_000;
       w.mode = 'ok';
-      await press();
+      const later = await press();
       assert.equal(w.sessions, 3, mode);
+      assert.ok(RESENT.map((key) => t(key)).includes(later), `${mode}：新しいトークンで送り直す（${later}）`);
     }
   });
 
@@ -161,6 +167,12 @@ for (const [road, press, cases] of ROADS) {
     const two = await press();
     for (const text of [one, two]) assert.ok(NO_CONTRACT.includes(text), text);
     assert.equal(w.sessions, 2);
+    // 復元・購入の後（交換が通る）：60 秒の間隔の後の押しは、同じトークンでももう一度確かめて通る
+    w.now += 60_000;
+    w.mode = 'ok';
+    const later = await press();
+    assert.equal(w.sessions, 3);
+    assert.ok(RESENT.map((key) => t(key)).includes(later), later);
   });
 }
 
@@ -188,4 +200,30 @@ test('文章の翻訳：圏外の 1 回の押しは自動の送り直しの後�
   assert.equal(text, t('aiTranslation.error.offline'));
   assert.deepEqual(keys, [KEY, KEY, KEY]);
   assert.equal(w.sessions, 2);
+});
+
+// 1 回の押し。送り直しの待ちと中継の往復の分だけ偽の時計を進める
+async function slowPress(w, roundTrip, patch = {}) {
+  const relay = globalThis.fetch;
+  globalThis.fetch = (url, init) => { w.now += roundTrip; return relay(url, init); };
+  return pressTranslate({ textRetryDelayMs: (attempt) => { w.now += C.textRetryDelayMs(attempt); return 0; }, ...patch });
+}
+
+test('文章の翻訳：往復が遅く送り直しが 5 秒を越えても、1 回の押しは最初の失敗の文で終わる', async (ctx) => {
+  for (const roundTrip of [1_100, 4_000, 20_000]) {
+    const w = world(ctx, 'offline');
+    assert.equal(await slowPress(w, roundTrip), t('aiTranslation.error.offline'), String(roundTrip));
+  }
+});
+
+test('文章の翻訳：送り直しの途中で中継そのものが 429 を返したら、それを出す', async (ctx) => {
+  const w = world(ctx, 'offline');
+  let sends = 0;
+  const relay = globalThis.fetch;
+  globalThis.fetch = (url, init) => {
+    if (String(url).endsWith('/v1/text/translate') && ++sends > 1) return Promise.resolve({ status: 429, json: async () => ({ error: 'rate_limited' }) });
+    return relay(url, init);
+  };
+  assert.equal(await slowPress(w, 100), t('aiTranslation.error.rateLimited'));
+  assert.equal(sends, 2);
 });

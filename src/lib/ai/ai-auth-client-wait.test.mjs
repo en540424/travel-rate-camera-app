@@ -249,6 +249,31 @@ test('A-17 失敗から 5 秒未満は最初の失敗の種類のまま。5 秒�
   }
 });
 
+test('A-18 同時の 3 つは 1 本の交換し直しを分け合い、同じ答えを受ける（通る時・通信の失敗の時）', async (ctx) => {
+  for (const [n, fetch, expected] of [
+    ['a18', async () => ({ status: 200, json: async () => ({ token: 'fresh', expires_at: new Date(Date.now() + 600_000).toISOString() }) }), { ok: true, token: 'fresh' }],
+    ['a18b', async () => { throw new Error('network'); }, { ok: false, code: 'offline' }],
+  ]) {
+    let fetches = 0;
+    globalThis.__proofs = () => Promise.resolve([{ jws: 'j' }]);
+    globalThis.fetch = (...args) => { fetches += 1; return fetch(...args); };
+    const M = await import(`./ai-auth-client.ts?${n}`);
+    const all = await Promise.all([1, 2, 3].map(() => M.reexchangeAfterDenied('https://r', 'u', 'old')));
+    assert.deepEqual([all, fetches], [[expected, expected, expected], 1], n);
+  }
+});
+
+test('A-19 契約が本当に無い人が 10 分押し続けても、交換し直しは 60 秒に 1 回（10 回。中継の上限は 10 分で 20 回）', async (ctx) => {
+  let now = 1_000_000;
+  ctx.mock.method(Date, 'now', () => now);
+  let fetches = 0;
+  globalThis.__proofs = () => Promise.resolve([{ jws: 'j' }]);
+  globalThis.fetch = async () => { fetches += 1; return { status: 403, json: async () => ({ error: 'not_entitled' }) }; };
+  const M = await import('./ai-auth-client.ts?a19');
+  for (const start = now; now < start + 600_000; now += 1_000) assert.equal(await M.reexchangeAfterDenied('https://r', 'u', 'old'), null);
+  assert.equal(fetches, 10);
+});
+
 test('A-16 確定した拒否の後と、交換が通った後は、間隔の中でも失敗を持ち越さない', async (ctx) => {
   let now = 1_000_000;
   ctx.mock.method(Date, 'now', () => now);

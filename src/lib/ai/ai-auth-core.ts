@@ -58,10 +58,10 @@ export function shouldReexchangeAfterDenied(status: number, error: unknown, atte
 export const REEXCHANGE_MIN_INTERVAL_MS = 60_000;
 
 /**
- * 403 の後に交換し直してよいか。`deniedFor` は交換が not_entitled で確定して断られたトークン、`lastAt` は前の交換し直しの時刻
+ * 403 の後に交換し直してよいか。`lastAt` は前の交換し直しの時刻。結果（確定した拒否を含む）によらず、間隔の後はもう一度許す。
+ * 押し続けても 10 分のトークンの寿命の間に 10 回で、中継の上限（10 分で 20 回）に当たらない
  */
-export function reexchangeAllowed(p: { deniedToken: string; deniedFor: string | null; lastAt: number | null; now: number; minIntervalMs?: number }): boolean {
-  if (p.deniedFor !== null && p.deniedFor === p.deniedToken) return false;
+export function reexchangeAllowed(p: { lastAt: number | null; now: number; minIntervalMs?: number }): boolean {
   return p.lastAt === null || p.now - p.lastAt >= (p.minIntervalMs ?? REEXCHANGE_MIN_INTERVAL_MS);
 }
 

@@ -690,9 +690,46 @@ test('残量の答えで同意の版が合わないと分かっている時は�
   // 中継が新しい版を受けるようになった
   h.gateway.answer = null;
   await s.press(TRANSLATE);
+  assert.equal(sent, 2, '印がある間の押しは送らず、照会だけする');
   await s.press(TRANSLATE);
-  await eventually(() => assert.equal(sent >= 3, true));
+  await eventually(() => assert.equal(sent, 3));
   assert.ok(!s.has(t('apple.newerVersion')));
+});
+
+/** 版が合わないと分かった状態にする（停止の断りで残量を取り直させる） */
+async function outdated() {
+  const count = { sent: 0 };
+  const s = await mount();
+  h.gateway.answer = () => ({ ...h.gateway.ok(), textConsentRefused: true });
+  h.gateway.translateText = async () => { count.sent += 1; return { ok: false, code: 'budget_stop', sent: false }; };
+  await act(() => s.type('おはよう'));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has(describeAiError('budget_stop', t).message)));
+  h.gateway.translateText = async () => { count.sent += 1; return { ok: true, translation: 'hello', quota: {} }; };
+  return { s, count };
+}
+
+test('版の印：残量の照会が失敗したら下ろす（次の押しは送り、中継の判断に任せる）', async () => {
+  const { s, count } = await outdated();
+  h.gateway.answer = () => ({ ok: false, code: 'offline' });
+  await s.press(TRANSLATE);
+  assert.equal(count.sent, 1);
+  await s.press(TRANSLATE);
+  await eventually(() => assert.equal(count.sent, 2));
+});
+
+test('版の印：印がある間の連打で、照会を重ねない', async () => {
+  const { s, count } = await outdated();
+  const waiting = [];
+  h.gateway.answer = () => new Promise((resolve) => waiting.push(resolve));
+  const calls = h.gateway.calls;
+  await s.press(TRANSLATE);
+  await s.press(TRANSLATE);
+  await s.press(TRANSLATE);
+  assert.deepEqual([h.gateway.calls - calls, count.sent], [1, 1]);
+  await act(() => waiting[0](h.gateway.ok()));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.equal(count.sent, 2));
 });
 
 test('同意の版が分からない時（照会の失敗・欄が無い）は、今までどおり送る', async () => {
