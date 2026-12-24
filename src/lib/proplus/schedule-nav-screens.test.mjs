@@ -312,7 +312,7 @@ test('予定の画面（検品の中2）：「今日」（tripTimeZone）は use
 
 test('予定の画面（検品の小1）：自動の選びは旅行と今日の組ごとに 1 回だけ覚える（読み込みが済んでから）。覚える・使う・決める式は core の値だけ', () => {
   const text = screen('schedule');
-  assert.ok(text.includes('const { data, blockedReason, status } = useProPlusData();'));
+  assert.ok(text.includes('const { data, blockedReason, status, deleteIncomplete } = useProPlusData();'));
   // 期待の変更の理由（B3b）：組の印の旅行は画面に出す旅行（`shownTripId`）。`today` は終了した旅行で null（日付が組の印に入らない）
   assert.ok(text.includes('const autoKey = scheduleAutoKey(shownTripId, today);'));
   assert.ok(text.includes('auto: auto !== null && auto.key === autoKey ? auto.selection : null,'));

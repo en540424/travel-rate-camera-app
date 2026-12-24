@@ -73,7 +73,7 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
   const detail = {
     '@/constants/currencies': { getRecordCurrencyText: () => 'USD' },
     '@/components/proplus/proplus-shortcut': { RecordPlaceRow: nothing },
-    '@/hooks/use-proplus': { useProPlusEntryVisible: () => false },
+    '@/hooks/use-proplus': { useProPlusEntryVisible: () => false, useProPlusShortcutBodyKey: (key) => key },
     '@/hooks/use-trips': { useTrips: () => ({ activeTrip: null, isReadOnlyTrip: () => false }) },
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
     '@/utils/history-date-core': { deviceOffsetMinutesAt: () => 0, monthDayOfKey: () => ({ month: 12, day: 1 }), recordClock: () => ({ hours: 0, minutes: 0 }), recordDateKey: () => '2026-12-01', relativeDay: () => 'other', toDateKey: () => '2026-12-02' },

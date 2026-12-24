@@ -15,6 +15,7 @@ import type { TypedTranslator } from '@/i18n';
 import { eventFormTrip, eventTripRange, type EventFormTrip } from './events-screen-core';
 import { routeAddParams, screenTripId, type OpenedTripGate, type OpenedTripLoad, type RouteTripId } from './opened-trip-core';
 import { openableMapUrl } from './map-link-core';
+import { proPlusCapability } from './proplus-permissions-core';
 import { canViewProPlusData, type ProPlusAccess } from './proplus-access-core';
 import { hasCoordinate, type Place } from './places-core';
 import { localDateIn } from './proplus-projection-core';
@@ -78,6 +79,14 @@ export function parsePlaceParam(raw: unknown, places: readonly Place[], activeTr
  */
 export function navGate(access: ProPlusAccess, blockedReason: string | null | undefined): { open: boolean } {
   return { open: canViewProPlusData(access) && !blockedReason };
+}
+
+/**
+ * 予定・地図の画面で、案内だけを出す時（権限の表の入口が `upsell`）。順はほかの画面と同じ：読み込みの途中・読めない時は今の表示のまま、
+ * 開いた旅行の判定より先。読み込みが済むまで決めない（契約切れの人も、読み込みの前はデータ無し＝`upsell` に見える）
+ */
+export function navUpsellOnly(a: { access: ProPlusAccess; status: string; blockedReason: string | null | undefined; deleteIncomplete: boolean | undefined }): boolean {
+  return a.status === 'ready' && !a.blockedReason && !a.deleteIncomplete && proPlusCapability(a.access, 'event').entry === 'upsell';
 }
 
 // ─── 予定の行の短いメモと「地図で開く」（PP-09-B・設計書 pp09 §4-5） ──────────────────────

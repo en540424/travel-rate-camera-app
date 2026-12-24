@@ -196,7 +196,10 @@ test('座標の説明の文：昔の入れ子の式と全組で同じ', () => {
     ? pickedOnMap ? 'proplus.place.coord.fromMap' : coordSource === 'device_gps' ? 'proplus.place.coordFromDevice' : 'proplus.place.coord.set'
     : editable ? 'proplus.place.coord.none' : 'proplus.place.coord.noneReadOnly');
   for (const chosen of [false, true]) for (const pickedOnMap of [false, true]) for (const coordSource of [null, 'manual', 'device_gps']) for (const editable of [false, true]) {
-    assert.equal(S.coordNoteKey({ chosen, pickedOnMap, coordSource, editable }), old(chosen, pickedOnMap, coordSource, editable), `${chosen}/${pickedOnMap}/${coordSource}/${editable}`);
+    const was = old(chosen, pickedOnMap, coordSource, editable);
+    // 違うのは、見るだけの人に長押しを促していた2つの文だけ（出さない）
+    const now = !editable && (was === 'proplus.place.coord.set' || was === 'proplus.place.coord.fromMap') ? null : was;
+    assert.equal(S.coordNoteKey({ chosen, pickedOnMap, coordSource, editable }), now, `${chosen}/${pickedOnMap}/${coordSource}/${editable}`);
   }
 });
 

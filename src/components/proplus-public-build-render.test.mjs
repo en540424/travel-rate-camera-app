@@ -293,7 +293,7 @@ async function aiScreen(build, gateway) {
   const Screen = load('app/proplus/ai-translate.tsx', {
     ...common,
     ...cores,
-    'expo-router': { router: {}, useFocusEffect: () => {} },
+    'expo-router': { router: {}, useFocusEffect: () => {}, Redirect: ({ href }) => h('redirect', null, `戻る:${href}`) },
     '@/components/proplus/conversation-panel': panel,
     '@/components/ui/FormInput': part('FormInput'),
     '@/components/ui/KeyboardDoneBar': { KeyboardDoneBar: () => null },
@@ -326,8 +326,20 @@ test('AI翻訳の画面：公開用で音声が準備中なら、音声の節も
   const has = (text, words) => words.map((x) => text.includes(x));
 
   const none = await aiScreen('public', 'none');
-  ok(none.includes(t('aiTranslation.error.unconfigured')), `中継なしの「準備中」の案内は残す: ${none}`);
-  deepEqual(has(none, [heading, start, notReady, voiceLeft]), [false, false, false, false], none);
+  // 期待の変更：設定の行が出ない組（公開用・中継なし）は、直の URL で開いても画面を出さず Pro+ のホームへ戻す
+  equal(none, '戻る:/proplus');
+  // 開発用と検証用の Build は行が出るので、中継が無くても今までどおり開く
+  for (const build of ['dev', 'qa']) ok((await aiScreen(build, 'none')).includes(t('aiTranslation.error.unconfigured')), build);
+  // 画面が開くのは、設定の行が出る組だけ
+  for (const build of Object.keys(BUILDS)) {
+    for (const gateway of Object.keys(GATEWAYS)) {
+      const row = world(build, gateway);
+      let shown = false;
+      const Probe = () => { shown = row.hook.useProPlusFeatures().features.some((f) => f.key === 'aiText'); return null; };
+      await (await render(h(Probe))).unmount();
+      equal((await aiScreen(build, gateway)) !== '戻る:/proplus', shown, `${build}/${gateway}`);
+    }
+  }
 
   const textOnly = await aiScreen('public', 'text');
   deepEqual(has(textOnly, [t('aiTranslate.text.heading'), textLeft]), [true, true], textOnly);

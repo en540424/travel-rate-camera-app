@@ -40,7 +40,9 @@ for (const [file, key] of [['schedule', 'proplus.schedule'], ['map', 'proplus.ma
   };
   test(`${file}：書ける時は今までどおり促す文、閲覧のみ・権利なしは閲覧のみ用の文`, () => {
     assert.deepEqual(draw().empty, [[t(`${key}.empty.title`), t(`${key}.empty.body`)]]);
-    for (const access of ['read_only', 'upsell']) assert.deepEqual(draw({ access }).empty, [[t(`${key}.empty.title`), t(`${key}.empty.readOnly`)]], access);
+    assert.deepEqual(draw({ access: 'read_only' }).empty, [[t(`${key}.empty.title`), t(`${key}.empty.readOnly`)]]);
+    // 期待の変更：権利もデータも無い人には案内だけ（空の表示も出さない）
+    assert.deepEqual(draw({ access: 'upsell' }).empty, []);
   });
   test(`${file}：読み込み中は読み込みの表示だけ。読めなかった時は空の文も読み込みの表示も出さない`, () => {
     for (const status of ['idle', 'loading']) assert.deepEqual(draw({ status }), { empty: [], loading: true }, status);

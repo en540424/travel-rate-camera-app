@@ -329,11 +329,15 @@ export function placeFormControls(a: { mode: 'create' | 'edit'; editable: boolea
   };
 }
 
-/** 座標の下の説明の文（地図で選んだ → 現在地から → 設定済み。無ければ、書ける人には選び方・見るだけの人には「ありません」） */
-export function coordNoteKey(a: { chosen: boolean; pickedOnMap: boolean; coordSource: CoordSource | null; editable: boolean }): MessageKey {
+/**
+ * 座標の下の説明の文（地図で選んだ → 現在地から → 設定済み。無ければ、書ける人には選び方・見るだけの人には「ありません」）。
+ * 見るだけの人には、長押しで位置を変える事を言う文を出さない（null）
+ */
+export function coordNoteKey(a: { chosen: boolean; pickedOnMap: boolean; coordSource: CoordSource | null; editable: boolean }): MessageKey | null {
   if (!a.chosen) return a.editable ? 'proplus.place.coord.none' : 'proplus.place.coord.noneReadOnly';
-  if (a.pickedOnMap) return 'proplus.place.coord.fromMap';
-  return a.coordSource === 'device_gps' ? 'proplus.place.coordFromDevice' : 'proplus.place.coord.set';
+  if (!a.pickedOnMap && a.coordSource === 'device_gps') return 'proplus.place.coordFromDevice';
+  if (!a.editable) return null;
+  return a.pickedOnMap ? 'proplus.place.coord.fromMap' : 'proplus.place.coord.set';
 }
 
 /** 現在地を取った結果。`ok` なら座標・そうでなければ案内の題と本文の辞書のキー（許可されなかった時と、取れなかった時で題を変える） */

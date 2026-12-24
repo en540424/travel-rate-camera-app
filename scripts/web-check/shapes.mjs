@@ -46,6 +46,10 @@ const PUBLIC_WEB_SKIP = { 'fx-settings': 'Web の本番（__DEV__ でない）�
 const isProPlusScreen = (s) => !s.root;
 const readOnly = k('proplus.ui.access.readOnly');
 const upsell = k('proplus.ui.access.upsell');
+/** 下タブの Pro+ のカードの、権利もデータも無い人の文 */
+const shortcutUpsell = k('itemDetail.place.upsell');
+/** 中継が無い公開の形では AI翻訳の行が出ないので、直の道で開いても Pro+ のホームへ戻る */
+const aiTranslateAway = { titleKey: null, expect: [k('proplusHome.section.features')], expectPath: '/proplus' };
 const without = (expect, names) => expect.filter((e) => !names.includes(e));
 
 /** P0：Pro+ の画面は最初の画面へ戻るのが正しい。どの画面にも Pro+ と表示言語の節が出ない */
@@ -65,9 +69,8 @@ function p1(s) {
     calendar: [k('calendar.proPlus.body'), k('calendar.proPlus.add')],
     'pro-features': [k('proplusCallout.title')],
   }[s.name] ?? [];
-  // 中継が無い公開の形では音声を出さないので、この画面の題は「AIテキスト翻訳」
-  const titleKey = s.name === 'ai-translate' ? 'proplus.feature.aiText.title' : s.titleKey;
-  return { titleKey, expect: [...s.expect, ...add] };
+  if (s.name === 'ai-translate') return aiTranslateAway;
+  return { titleKey: s.titleKey, expect: [...s.expect, ...add] };
 }
 
 /** P2：契約切れ。見られるが、追加・保存・編集は出ない */
@@ -79,8 +82,8 @@ function p2(s) {
   if (!isProPlusScreen(s)) {
     const add = {
       settings: [k('settings.row.proPlus'), k('proplus.dataDelete.row')],
-      history: [k('history.proPlusMap.title')],
-      calendar: [k('calendar.proPlus.body'), k('calendar.proPlus.view')],
+      history: [k('history.proPlusMap.title'), readOnly],
+      calendar: [readOnly, k('calendar.proPlus.view')],
       'pro-features': [k('proplusCallout.title')],
     }[s.name] ?? [];
     return { expect: [...s.expect, ...add], forbid: s.name === 'calendar' ? [k('calendar.proPlus.add')] : [], forbidControls: ['calendar.proPlus.add'] };
@@ -91,7 +94,7 @@ function p2(s) {
     case 'attachments-add': case 'import': case 'lists-copy': return { ...base, expect: [readOnly] };
     case 'trip-hub': return { expect: [...s.expect, readOnly], forbidControls: TRIP_HUB_CONTROLS };
     case 'plans': return { ...base };
-    case 'ai-translate': return { ...base, titleKey: 'proplus.feature.aiText.title', expect: [readOnly] };
+    case 'ai-translate': return { ...base, ...aiTranslateAway };
     default: return { ...base, expect: [...s.expect, readOnly] };
   }
 }
@@ -103,8 +106,8 @@ function upsellOnly(s) {
     if (s.name === 'history' || s.name === 'analytics') return { skip: 'データなしの同じ画面は states の -empty で見る' };
     const add = {
       settings: [k('settings.row.proPlus'), k('proplusHome.compare')],
-      'history-empty': [k('history.proPlusMap.title')],
-      calendar: [k('calendar.proPlus.body'), k('calendar.proPlus.view')],
+      'history-empty': [k('history.proPlusMap.title'), shortcutUpsell],
+      calendar: [shortcutUpsell, k('calendar.proPlus.view')],
       'pro-features': [k('proplusCallout.title')],
     }[s.name] ?? [];
     return {
@@ -122,7 +125,7 @@ function upsellOnly(s) {
     case 'trip-hub': return { ...base, forbidControls: TRIP_HUB_CONTROLS, expect: [noTrip ? k('proplus.ui.noTrip.create') : k('proplus.hub.upsell')] };
     case 'assist': return { ...base, titleKey: null, expect: [k('proplusHome.section.features')], expectPath: '/proplus' };
     case 'plans': return { ...base, expect: s.expect };
-    case 'ai-translate': return { ...base, titleKey: 'proplus.feature.aiText.title', expect: [upsell] };
+    case 'ai-translate': return { ...base, ...aiTranslateAway };
     default: return { ...base, expect: [upsell] };
   }
 }

@@ -188,6 +188,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   // 地図：今の座標（入力の文字列から読めた時だけ）と、同じ旅行のほかの場所（位置の目安）
   const chosen = chosenCoord(draft);
   const otherPins = placeOtherPins(data.places, placeId, tripId);
+  const coordNote = coordNoteKey({ chosen: chosen !== null, pickedOnMap, coordSource: draft.coordSource, editable: controls.fieldsEditable });
   // 地図のリンク：保存済みの値は文字を出さず、種類の名前だけ。入力欄は空から始まる（クリップボードは読まない）
   const storedLink = livePlaceById(data.places, placeId)?.mapUrl;
   const link = placeLinkView(draft, storedLink);
@@ -296,9 +297,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
         draftPin={placeDraftPin(chosen, draft.name, t('proplus.map.draft.pin'))}
         onLongPress={controls.fieldsEditable ? pickOnMap : undefined}
       />
-      <ThemedText style={pp.muted}>
-        {t(coordNoteKey({ chosen: chosen !== null, pickedOnMap, coordSource: draft.coordSource, editable: controls.fieldsEditable }))}
-      </ThemedText>
+      {coordNote !== null && <ThemedText style={pp.muted}>{t(coordNote)}</ThemedText>}
       {controls.showLocationTools && <SecondaryButton title={t('proplus.place.fillHere')} onPress={fillHere} />}
       {/* 緯度・経度の手入力は任意（通常は地図の長押しか現在地）。開いた時だけ出す */}
       {controls.showLocationTools && (
@@ -331,7 +330,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
       {controls.showRecords && (
         <>
           <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.place.records.heading')}</ThemedText>
-          <ThemedText style={pp.muted}>{t('proplus.place.records.help')}</ThemedText>
+          {controls.toggleLinkEnabled && <ThemedText style={pp.muted}>{t('proplus.place.records.help')}</ThemedText>}
           {records.length === 0 ? (
             <ThemedText style={pp.muted}>{t('proplus.place.records.empty')}</ThemedText>
           ) : (
@@ -346,6 +345,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
                   })}
                   selected={linked.has(h.id)}
                   onPress={() => toggleLink(h.id)}
+                  disabled={!controls.toggleLinkEnabled}
                 />
               ))}
             </View>
