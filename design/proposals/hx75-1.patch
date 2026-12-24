@@ -17,10 +17,10 @@ index 9e5814b..1b795e8 100644
      .replace(/\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?(?:\s*[ap]\.?m\.?)?/gi, ' ')
      .replace(/\d[\d.,]*\s*%/g, ' ')
 diff --git a/src/lib/translation-price.test.mjs b/src/lib/translation-price.test.mjs
-index 3edbafd..9c1e7ca 100644
+index 3edbafd..c8eefed 100644
 --- a/src/lib/translation-price.test.mjs
 +++ b/src/lib/translation-price.test.mjs
-@@ -333,3 +333,33 @@ test('曖昧な価格は、スマートカメラ・翻訳画面で円換算を
+@@ -333,3 +333,38 @@ test('曖昧な価格は、スマートカメラ・翻訳画面で円換算を
      assert.deepEqual(prices('Pasta €12,50', 'EUR'), [12.5]);
    });
  });
@@ -31,6 +31,11 @@ index 3edbafd..9c1e7ca 100644
 +  }
 +  for (const text of ['$12,345.00/100g', '$12,345.00/10000g']) assert.deepEqual(prices(text, 'USD'), [12345], text);
 +  assert.deepEqual(prices('$1,299.0/100g', 'USD'), [1299]);
++  // 20xx の額は、月と日の形でなければ年ではない
++  assert.deepEqual(prices('$2,050.50/12', 'USD'), [2050.5]);
++  assert.deepEqual(prices('$2,050.10/100g', 'USD'), [2050.1]);
++  // 印の無い単価
++  assert.deepEqual(prices('1,299.00/100g', 'USD'), [1299]);
 +  // 分母の数は値段に出さない（後ろに印や単位が続いても）
 +  assert.deepEqual(prices('€1,299.00/100 €', 'EUR'), [1299]);
 +  assert.deepEqual(prices('£1,299.00/12 £4.50', 'GBP'), [1299, 4.5]);
