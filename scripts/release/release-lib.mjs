@@ -5,8 +5,8 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -37,10 +37,21 @@ const isPushed = (git, rev) => {
 };
 const NOT_PUSHED = '（手元の origin の記録で見ている。git fetch してから流し直す）';
 
-/** 検査が読む元：作業フォルダーか、ある commit の中身。読めない時は投げる */
+// Expo は app.config.ts を app.config.js より先に読む（在れば、今の守りごと置き換わる）
+const OTHER_APP_CONFIGS = ['ts', 'mts', 'cts', 'mjs', 'cjs'].map((ext) => `app.config.${ext}`);
+const LISTED_DIRS = ['src/config', 'src/utils'];
+
+/** 検査が読む元：作業フォルダーか、ある commit の中身。読めない時は投げる。一覧はファイルだけ（commit の一覧と同じ） */
 const workSource = (root) => ({
   read: (file) => readText(root, file),
-  list: () => ['src/config', 'src/utils'].flatMap((dir) => readdirSync(join(root, dir), { recursive: true }).map((n) => `${dir}/${n.replaceAll('\\', '/')}`)),
+  list: () => [
+    ...LISTED_DIRS.flatMap((dir) =>
+      readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+        .filter((e) => !e.isDirectory())
+        .map((e) => relative(root, join(e.parentPath, e.name)).replaceAll('\\', '/')),
+    ),
+    ...OTHER_APP_CONFIGS.filter((file) => existsSync(join(root, file))),
+  ],
 });
 const commitSource = (git, hash) => {
   const run = (args) => {
@@ -50,7 +61,7 @@ const commitSource = (git, hash) => {
   };
   return {
     read: (file) => run(['show', `${hash}:${file}`]).replace(/^\uFEFF/, ''),
-    list: () => run(['ls-tree', '-r', '-z', '--name-only', hash, '--', 'src/config', 'src/utils']).split('\0').filter(Boolean),
+    list: () => run(['ls-tree', '-r', '-z', '--name-only', hash, '--', ...LISTED_DIRS, ...OTHER_APP_CONFIGS]).split('\0').filter(Boolean),
   };
 };
 
@@ -87,10 +98,12 @@ export function checkBuildNumber({ list, build, version, git }) {
     problems.push('一覧の形が違います（eas build:list --json の配列ではありません）');
     return done();
   }
-  if (list.length === 50) notes.push('注意：一覧がちょうど 50 件です。続きがあるかもしれません（--offset 50 でも同じ番号が無いか確かめる）');
+  // eas build:list は --limit が無ければ 10 件、多くても 50 件
+  if (list.length === 10 || list.length === 50) notes.push(`注意：一覧がちょうど ${list.length} 件です。続きがあるかもしれません（--limit 50 と --app-build-version ${build} で絞って書き出し直す）`);
 
-  // 内部配布・失敗・取り消しの Build は審査に出せない
-  const cannotSubmit = (r) => lower(r.distribution) === 'internal' || ['errored', 'canceled'].includes(lower(r.status));
+  // 内部配布・シミュレーター用・失敗・取り消しの Build は審査に出せない
+  const notForStore = (r) => ['internal', 'simulator'].includes(lower(r.distribution)) || r.isForIosSimulator === true;
+  const cannotSubmit = (r) => notForStore(r) || ['errored', 'canceled'].includes(lower(r.status));
   const found = [];
   const unclear = [];
   for (const row of list) {
@@ -104,15 +117,15 @@ export function checkBuildNumber({ list, build, version, git }) {
   }
   const main = found.filter((r) => !cannotSubmit(r));
   const single = main.length === 1 && lower(main[0].distribution) === 'store';
-  // 出せる STORE の行がちょうど 1 つの時だけ、内部配布の「読めない行」を外す
-  const blocking = unclear.filter((r) => !(single && lower(r.distribution) === 'internal'));
+  // 出せる STORE の行がちょうど 1 つの時だけ、内部配布・シミュレーター用の「読めない行」を外す
+  const blocking = unclear.filter((r) => !(single && notForStore(r)));
   if (blocking.length > 0) problems.push(`番号か版が読めない行が ${blocking.length} つあり、指定の Build と区別できません`);
   if (found.length === 0) {
     problems.push(`Build ${build}（版 ${version}）は一覧に無い（もっと前の Build かもしれない。--offset で続きを書き出してください）`);
     return done();
   }
   if (main.length === 0) {
-    problems.push('番号と版の合う行は、内部配布・失敗・取り消しの Build だけです');
+    problems.push('番号と版の合う行は、内部配布・シミュレーター用・失敗・取り消しの Build だけです');
     return done();
   }
   if (main.length > 1) {
@@ -120,7 +133,7 @@ export function checkBuildNumber({ list, build, version, git }) {
     return done();
   }
   const others = found.length - main.length + unclear.length - blocking.length;
-  if (others > 0) notes.push(`注意：同じ番号の内部配布・失敗・取り消しの Build が ${others} つあります（審査には出せない物）`);
+  if (others > 0) notes.push(`注意：同じ番号の内部配布・シミュレーター用・失敗・取り消しの Build が ${others} つあります（審査には出せない物）`);
 
   const row = main[0];
   const need = (ok, label, value) => {
@@ -245,7 +258,8 @@ export const FIXED_STATEMENTS = [
 /** 名前は公開フラグに似るが、公開の範囲を変えない物 */
 const NOT_A_GATE = ['DEV_ISOLATED_VARIANT'];
 const GATE_NAME = /^(?:SHOW|DEV|ENABLE|PREVIEW)_|_(?:READY|OPEN|QA|ENABLED|SOURCE|URL|PREVIEW)$/;
-const HOW_TO_FIX = 'わざと変えたのなら scripts/release/release-lib.mjs の FIXED（固定の一覧）を直す。公開の範囲が変わるなら Human の決定のうえで release-scope.json と design/t05 の表も';
+const HOW_TO_FIX =
+  'わざと変えたのなら scripts/release/release-lib.mjs の FIXED・FIXED_STATEMENTS（固定の一覧）を直し、src/config/release-check.test.mjs を流す。公開の範囲が変わるなら Human の決定のうえで、SETTINGS・release-scope.json・design/t05 の表にも足す（承認は取り直し）';
 
 /** 固定の式・知らない公開フラグ・設定ファイルの横のファイル（.native などは実機でそちらが使われる） */
 function checkFixed(source) {
@@ -276,6 +290,7 @@ function checkFixed(source) {
     }
     if (!body.includes(statement)) problems.push(`${name}：${file} の文が固定と違うか読めません。${HOW_TO_FIX}`);
   }
+  for (const file of files.filter((f) => OTHER_APP_CONFIGS.includes(f))) problems.push(`${file}：app.config.js の代わりに読まれ得る設定があります（消す）`);
   for (const file of files) {
     const side = /^src\/config\//.test(file) ? !/(?:\.test\.mjs|(?<!\.(?:ios|android|native|web))\.(?:ts|json))$/.test(file) : /^src\/utils\/price-reading-spec\.(?!ts$|test\.mjs$)/.test(file);
     if (side) problems.push(`${file}：設定の横のファイルがあります（.ios・.native・.android・.js などは、実機でそちらが使われ得る）。${HOW_TO_FIX}`);
@@ -287,6 +302,7 @@ function checkFixed(source) {
       problems.push(`${file} が読めません`);
       continue;
     }
+    if (/^\s*export\s*(?:\{|\*|default\b)/m.test(body)) problems.push(`${file}：export {…}・export *・export default は、中の公開フラグを確かめられません（export const で書く）`);
     for (const [, exported, name, rest] of body.matchAll(/^(export\s+)?(?:const|let|var)\s+(\w+)([^;]*)/gm)) {
       if (known.has(`${file}:${name}`) || NOT_A_GATE.includes(name)) continue;
       // export しない物は __DEV__・env を読む時だけ（手元の状態の変数は数えない）
@@ -338,6 +354,14 @@ function compareSource(source) {
   return { problems, scope };
 }
 
+/** eas.json の build.production に許す物 */
+const PRODUCTION_RULE = {
+  keys: ['distribution', 'autoIncrement', 'env', 'ios'],
+  ios: ['resourceClass'],
+  distribution: 'store',
+  env: { EXPO_PUBLIC_PRO_PLUS_QA: '0', EXPO_PUBLIC_AI_GATEWAY_QA_URL: 'off' },
+};
+
 /** eas.json の build.production は、知っている欄だけ。違えば理由 */
 function productionProblem(source) {
   const only = (o, keys) => o !== null && typeof o === 'object' && Object.keys(o).every((k) => keys.includes(k));
@@ -348,15 +372,14 @@ function productionProblem(source) {
     p = undefined;
   }
   const ok =
-    only(p, ['distribution', 'autoIncrement', 'env', 'ios']) &&
-    p.distribution === 'store' &&
-    (p.ios === undefined || only(p.ios, ['resourceClass'])) &&
-    only(p.env, ['EXPO_PUBLIC_PRO_PLUS_QA', 'EXPO_PUBLIC_AI_GATEWAY_QA_URL']) &&
-    p.env.EXPO_PUBLIC_PRO_PLUS_QA === '0' &&
-    p.env.EXPO_PUBLIC_AI_GATEWAY_QA_URL === 'off';
+    only(p, PRODUCTION_RULE.keys) &&
+    p.distribution === PRODUCTION_RULE.distribution &&
+    (p.ios === undefined || only(p.ios, PRODUCTION_RULE.ios)) &&
+    only(p.env, Object.keys(PRODUCTION_RULE.env)) &&
+    Object.entries(PRODUCTION_RULE.env).every(([name, value]) => p.env[name] === value);
   return ok
     ? null
-    : 'eas.json の production が決まった形ではありません（distribution "store"・env は QA の 2 つが "0" と "off" だけ・知らない欄は不可。欄を足すのなら scripts/release/release-lib.mjs の productionProblem を直す）';
+    : 'eas.json の production が決まった形ではありません（distribution "store"・env は QA の 2 つが "0" と "off" だけ・知らない欄は不可。欄を足すのなら scripts/release/release-lib.mjs の PRODUCTION_RULE を直す）';
 }
 
 function isDate(text) {
@@ -365,10 +388,11 @@ function isDate(text) {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
 }
 
-/** 承認した中身の指紋。版か値を変えると、前の承認は使えない */
+/** 承認した中身の指紋。版・値・この道具が持つ決め（固定の一覧など）のどれを変えても、前の承認は使えない */
 export function scopeFingerprint(scope) {
   const values = SETTINGS.map(([name]) => `${name}=${canon(scope.settings[name])}`);
-  return createHash('sha256').update([scope.version, ...values].join('\n')).digest('hex').slice(0, 16);
+  const rules = JSON.stringify([BUNDLE_ID, SETTINGS, FIXED, FIXED_STATEMENTS, NOT_A_GATE, GATE_NAME.source, PRODUCTION_RULE, OTHER_APP_CONFIGS]);
+  return createHash('sha256').update([scope.version, ...values, rules].join('\n')).digest('hex').slice(0, 16);
 }
 
 /** 公開の中身の検査（作業フォルダーにも、Build の commit にも同じ物を通す） */
@@ -387,7 +411,7 @@ function checkRelease(source) {
     const a = scope.humanApproval;
     const print = scopeFingerprint(scope);
     const approved = a?.status === '済' && typeof a.by === 'string' && [...a.by.trim()].length >= 2 && isDate(a.date) && a.fingerprint === print;
-    if (!approved) problems.push(`${problems.length === 0 ? '合っているが、' : ''}まだ Human の承認が無い（承認する時は humanApproval を status "済"・by（2 文字以上）・date（在る日付）・fingerprint "${print}" にする）`);
+    if (!approved) problems.push(`${problems.length === 0 ? '合っているが、' : ''}まだ Human の承認が無い（承認する時は humanApproval を status "済"・by（2 文字以上）・date（在る日付）・fingerprint "${print}" にする。書いたら commit・push し、その commit から Build を作る。承認の前の commit の Build は、後で承認しても不合格のまま）`);
   }
   return { problems, scope };
 }

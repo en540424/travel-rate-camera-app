@@ -259,7 +259,7 @@ export function checkIpa({ buf, root }) {
       need(lproj.length === 0, '多言語を閉じているのに InfoPlist.strings があります', lproj);
     }
     // 内部配布（ad hoc）の profile には端末の一覧がある。preview・開発の Build は設定が本番と同じことがある
-    if (zip.read(`${dir}embedded.mobileprovision`)?.includes('<key>ProvisionedDevices</key>')) notes.push('注意：内部配布（ad hoc）の ipa です（preview・開発の Build かもしれない）。審査に出す物ではありません');
+    if (zip.read(`${dir}embedded.mobileprovision`)?.includes('<key>ProvisionedDevices</key>')) problems.push('内部配布（ad hoc）の ipa です（preview・開発の Build かもしれない）。審査に出せる物ではありません');
 
     const config = zip.read(`${dir}EXConstants.bundle/app.config`);
     if (config === null) notes.push('参考：埋め込みの設定 app.config はありません（appVariant は見ていません）');

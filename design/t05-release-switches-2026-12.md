@@ -42,6 +42,19 @@
 
 1. 設定を 1 つ変えた commit を作る（ほかの直しを混ぜない）。同じ commit で決めの表 `scripts/release/release-scope.json` の値も直し、Human の承認を取り直す（Build の前に commit・push。提出の前の検査は Build の commit の中身を読む。`RELEASE_PREP.md` §3-1）
 2. `npm test`。**設定を開けると落ちる試験が在る**：「端末内だけ」などの文が事実と合わなくなると知らせる試験・2 つの設定の組の試験・写しの試験。落ちた試験は消さず、文や写しを直す
+
+   公開の値に変えると落ちる試験（2026-12-24 に写しで値を変え、設定に関わる試験の 45 ファイルを流して確かめた。全体の試験は流していない）：
+
+   | 開ける物 | 落ちる試験 | 直し方 |
+   |---|---|---|
+   | Pro+（`SHOW_PRO_PLUS`） | `src/i18n/gx07g-screens.test.mjs` | 保存と通信の 4 つの文を事実に合わせて 13 言語で直し、試験の `SHOW_PRO_PLUS = false` の行を直す |
+   | | `src/i18n/region-format.test.mjs`・`src/lib/proplus/proplus-entry.test.mjs` | 「公開フラグは false」を固定している行を新しい値にする |
+   | 為替（`FX_RELAY_URL`） | `src/config/fx.test.mjs`・`src/hooks/use-fx-wiring-w10b.test.mjs`・`src/lib/fx/fx-static-w09.test.mjs` | 「URL は空」を固定している行を、決めた URL にする |
+   | | `src/lib/fx/fx-source-w09.test.mjs`（2 件） | 同上。「URL が空なら通信しない」の試験は、空の URL を明示して渡す形にして残す |
+   | | `src/i18n/gx07g-screens.test.mjs` | 「外部と通信する機能」の文に為替を足し（13 言語）、試験の行を直す |
+   | 多言語（`SHOW_MULTILINGUAL_UI`・写し・`SHOW_REGIONAL_FORMATS`） | `src/i18n/region-format.test.mjs`・`src/i18n/device-number-format.test.mjs`・`src/utils/rate-check-core.test.mjs` | 「公開フラグは false」を固定している行を新しい値にする |
+   | | `src/lib/csv-export-i18n.test.mjs` | 「本番の表示言語は常に ja」が前提の試験。CSV の互換（H-GX12）をどうするかを確かめてから直す |
+
 3. 全体の試験・型・lint（基準 19）
 4. Build（Human の GO）→ 表の実機の項目 → 結果を `TEST_CHECKLIST.md` へ
 5. 前の版からの更新で、記録・旅行・写真が残る事を実機で見る
