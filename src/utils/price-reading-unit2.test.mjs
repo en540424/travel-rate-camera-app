@@ -30,7 +30,7 @@ test('追加の 7 通貨と HKD：変更前（5a0266b）の 5 つの出力の要
 });
 
 // ── ここから下は、門を通さない関数で MYR・PHP を読ませる（門は検品の後に開ける） ──
-const { L: LL, main, smart, tab, track, same, S: X } = await import('../../scripts/gx19-review/lib.mjs');
+const { L: LL, main, smart, tab, track, same, X } = await import('../../scripts/gx19-review/lib.mjs');
 const { photo } = await import('../../scripts/gx19-review/photo.mjs');
 
 const UNIT2 = ['MYR', 'PHP'];
