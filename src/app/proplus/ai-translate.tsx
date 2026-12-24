@@ -22,8 +22,9 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { EXTERNAL_LINKS } from '@/config/external-links';
 import { resolveTtsRate, resolveVoiceSelection } from '@/config/speech-locales';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
+import { Announce } from '@/hooks/use-announce';
 import { useConversationSession } from '@/hooks/use-conversation-session';
-import { useProPlusAccess } from '@/hooks/use-proplus';
+import { useProPlusAccess, useProPlusFeatures } from '@/hooks/use-proplus';
 import { useAppLanguage, useT } from '@/i18n';
 import { hasAiConsent, saveAiConsent } from '@/lib/ai/ai-consent';
 import { buildConversationView, conversationQuotaLine, isConversationLive, shouldEndConversationOnLanguageChange } from '@/lib/ai/ai-conversation-screen-core';
@@ -50,6 +51,8 @@ const withoutVoice = (q: Partial<AiQuota>): Partial<AiQuota> => ({ ...q, voiceRe
 export default function AiTranslateScreen() {
   const t = useT();
   const access = useProPlusAccess();
+  // 公開用の Build で音声が準備中の間は、音声の節と音声の残りを出さない（判定は Pro+ の機能一覧と同じ1か所）
+  const { hasVoice } = useProPlusFeatures();
   const gateway = getAiGateway();
   const usable = canEditProPlusData(access);
   // 送り直しの待ちの後に使う今の権利（`translate` は押した時の描画の値を持ち続けるので、ref で引き直す）
@@ -270,7 +273,7 @@ export default function AiTranslateScreen() {
   }
 
   const err = error ? describeAiError(error, t) : null;
-  const shownQuota = voiceUnknown ? { ...quota, voiceRemainingMs: null } : quota;
+  const shownQuota = voiceUnknown || !hasVoice ? { ...quota, voiceRemainingMs: null } : quota;
   const quotaLine = conversationQuotaLine(shownQuota, link, t);
   const conversationView = buildConversationView({
     state: conversation.state, availability: conversation.availability, devSample: conversation.devSample, ready: conversation.ready,
@@ -299,7 +302,7 @@ export default function AiTranslateScreen() {
 
       {consent === false && offered && (
         <SectionCard>
-          <ThemedText style={pp.h2}>{t('aiTranslate.consent.title')}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{t('aiTranslate.consent.title')}</ThemedText>
           <ThemedText style={pp.muted}>{t('aiTranslate.consent.body', { app: t('app.name') })}</ThemedText>
           <PrimaryButton title={t('aiTranslate.consent.agree')} onPress={agree} disabled={!usable} />
         </SectionCard>
@@ -326,7 +329,7 @@ export default function AiTranslateScreen() {
       </View>
       {aiBlocked && <Notice>{t('aiTranslate.selfUnsupported')}</Notice>}
 
-      <ThemedText style={pp.h2}>{t('aiTranslate.text.heading')}</ThemedText>
+      <ThemedText style={pp.h2} accessibilityRole="header">{t('aiTranslate.text.heading')}</ThemedText>
       <FormInput
         label={t('aiTranslate.text.label', { count: n, max: DEFAULT_TEXT_MAX_CHARS })}
         value={text}
@@ -342,6 +345,7 @@ export default function AiTranslateScreen() {
       {textGate.notice === 'service' && <Notice>{t('aiTranslate.text.serviceUnavailable')}</Notice>}
       <PrimaryButton title={t('aiTranslate.text.translate')} onPress={() => { Keyboard.dismiss(); void translate(); }} loading={busy} disabled={!usable || !textOffered || busy || n === 0 || aiBlocked} />
       {busy && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('aiTranslate.text.translating')}</ThemedText>}
+      {busy && <Announce message={t('aiTranslate.text.translating')} quiet={conversationView.voiceBusy} />}
       {result && (
         <SectionCard>
           {/* 結果の見出し：向き（日本語 → 英語 等）。模擬の時は「翻訳ではない」ことを本文と分けて先に出す */}
@@ -352,7 +356,7 @@ export default function AiTranslateScreen() {
             })}
           </ThemedText>
           {gateway.kind === 'mock' && <Notice>{t('aiTranslate.result.mockNote')}</Notice>}
-          <ThemedText style={pp.h2}>{gateway.kind === 'mock' ? t('aiTranslate.result.mockHeading') : t('aiTranslate.result.heading')}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{gateway.kind === 'mock' ? t('aiTranslate.result.mockHeading') : t('aiTranslate.result.heading')}</ThemedText>
           <ThemedText selectable style={{ fontSize: 18, lineHeight: 26 }}>
             {gateway.kind === 'mock' ? speechForResult(result.text, aiResultRequest(result), true).text : result.text}
           </ThemedText>
@@ -377,14 +381,16 @@ export default function AiTranslateScreen() {
               disabled={voiceActive}
             />
           )}
+          {/* 読み上げの失敗は、声が止まった後に 1 回読む */}
+          <Announce message={!speaking && speech.issue ? t(speech.issue === 'unsupported' ? 'translation.tts.unsupported' : 'translation.tts.failed') : null} hold={conversationView.voiceBusy} />
           {!speaking && speech.issue && (
             <ThemedText style={pp.muted}>{t(speech.issue === 'unsupported' ? 'translation.tts.unsupported' : 'translation.tts.failed')}</ThemedText>
           )}
         </SectionCard>
       )}
 
-      <ThemedText style={pp.h2}>{t('aiTranslate.voice.heading')}</ThemedText>
-      <ConversationPanel
+      {hasVoice && <ThemedText style={pp.h2} accessibilityRole="header">{t('aiTranslate.voice.heading')}</ThemedText>}
+      {hasVoice && <ConversationPanel
         view={conversationView}
         onStart={startVoice}
         onEnd={conversation.end}
@@ -397,8 +403,11 @@ export default function AiTranslateScreen() {
           // 「もう一度」は始めるのと同じ（同じ門。始められない時はボタンを出さない）
           else if (conversationView.start && !conversationView.start.disabled) startVoice();
         }}
-      />
+      />}
 
+      {/* 訳せた・失敗を 1 回ずつ（訳の文そのものは読まない） */}
+      <Announce message={result ? t('translation.done') : null} quiet={conversationView.voiceBusy} />
+      <Announce message={err?.message ?? null} hold={conversationView.voiceBusy} />
       {err && (
         <SectionCard>
           <ThemedText style={pp.error}>{err.message}</ThemedText>

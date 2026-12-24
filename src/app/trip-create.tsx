@@ -278,6 +278,7 @@ export default function TripCreateScreen() {
           <TextInput
             style={styles.input}
             value={name}
+            accessibilityLabel={t('trip.form.name.label')}
             onChangeText={setName}
             placeholder={t('tripCreate.name.placeholder')}
             placeholderTextColor={color.faint2}
@@ -294,7 +295,9 @@ export default function TripCreateScreen() {
                 <Pressable
                   key={code}
                   style={[styles.chip, styles.chipRow, selected && styles.chipSelected]}
-                  onPress={() => handleCurrencyChange(code)}>
+                  onPress={() => handleCurrencyChange(code)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}>
                   <CurrencyFlagImage currency={code} size={14} outlined />
                   <ThemedText style={[styles.chipText, selected && styles.chipTextSelected]}>
                     {code}
@@ -338,6 +341,7 @@ export default function TripCreateScreen() {
               <TextInput
                 style={styles.rateInput}
                 value={rate}
+                accessibilityLabel={t('trip.form.rate.label')}
                 onChangeText={setRate}
                 // 通貨ごとの桁感に合わせた入力例。実勢レートではないため「例」と明示する
                 placeholder={t('trip.form.rate.example', { example: localizeForInputField(getRateInputExampleForHome(currency, home), deviceDecimalSeparator()) })}
@@ -367,6 +371,7 @@ export default function TripCreateScreen() {
             <TextInput
               style={styles.budgetInput}
               value={budget}
+              accessibilityLabel={t('trip.form.budget.label')}
               onChangeText={setBudget}
               // 入力例は基準通貨が円の時だけ（今までどおり 60000）。円以外・未選択では出さない（円の桁の例を別の通貨に出さない）
               placeholder={home === 'JPY' ? '60000' : ''}
@@ -385,6 +390,7 @@ export default function TripCreateScreen() {
             <TextInput
               style={[styles.input, styles.dateInput]}
               value={startDate}
+              accessibilityLabel={t('trip.form.startDate.placeholder')}
               onChangeText={setStartDate}
               placeholder={t('trip.form.startDate.placeholder')}
               placeholderTextColor={color.faint2}
@@ -393,6 +399,7 @@ export default function TripCreateScreen() {
             <TextInput
               style={[styles.input, styles.dateInput]}
               value={endDate}
+              accessibilityLabel={t('trip.form.endDate.placeholder')}
               onChangeText={setEndDate}
               placeholder={t('trip.form.endDate.placeholder')}
               placeholderTextColor={color.faint2}
@@ -400,7 +407,7 @@ export default function TripCreateScreen() {
             />
           </View>
           {endDate.trim() !== '' && (
-            <Pressable onPress={() => setEndDate('')} style={styles.clearDateBtn}>
+            <Pressable onPress={() => setEndDate('')} accessibilityRole="button" style={styles.clearDateBtn} hitSlop={{ top: 4, bottom: 16 }}>
               <ThemedText style={styles.clearDateText}>{t('trip.form.endDate.clear')}</ThemedText>
             </Pressable>
           )}
@@ -412,6 +419,7 @@ export default function TripCreateScreen() {
       <View style={styles.footer}>
         <Pressable
           onPress={() => { void handleCreate(); }}
+          accessibilityRole="button"
           disabled={!canCreate || isCreating}
           style={({ pressed }) => [
             styles.createBtn,

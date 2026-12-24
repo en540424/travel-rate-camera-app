@@ -379,6 +379,7 @@ export default function RateSetupScreen() {
                   <TextInput
                     style={styles.rateInput}
                     value={rate}
+                    accessibilityLabel={t('rateSetup.change.label')}
                     onChangeText={setRate}
                     keyboardType="decimal-pad"
                     placeholder={t('trip.form.rate.example', { example: localizeForInputField(getRateInputExampleForHome(currency, homeCurrency), deviceDecimalSeparator()) })}
@@ -447,6 +448,7 @@ export default function RateSetupScreen() {
         <View style={styles.footer}>
           <Pressable
             onPress={handleSavePress}
+            accessibilityRole="button"
             disabled={!backOnly && !validRate}
             style={({ pressed }) => [
               styles.saveBtn,

@@ -30,8 +30,8 @@ export default function PurchaseCompleteScreen() {
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.checkWrap}>
-          <View style={styles.check}><ThemedText style={styles.checkMark}>✓</ThemedText></View>
-          <View style={styles.star}><ThemedText style={styles.starMark}>★</ThemedText></View>
+          <View style={styles.check}><ThemedText style={styles.checkMark} accessible={false}>✓</ThemedText></View>
+          <View style={styles.star}><ThemedText style={styles.starMark} accessible={false}>★</ThemedText></View>
         </View>
 
         <ThemedText style={styles.title}>{t('purchaseComplete.title')}</ThemedText>
@@ -44,7 +44,7 @@ export default function PurchaseCompleteScreen() {
             <View key={u.labelKey}>
               {i > 0 && <View style={styles.sep} />}
               <View style={styles.row}>
-                <ThemedText style={styles.rowIcon}>🔓</ThemedText>
+                <ThemedText style={styles.rowIcon} accessible={false}>🔓</ThemedText>
                 <ThemedText style={styles.rowLabel}>{t(u.labelKey)}</ThemedText>
                 <ThemedText style={styles.rowValue}>{t(u.valueKey)}</ThemedText>
               </View>

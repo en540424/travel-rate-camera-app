@@ -21,15 +21,18 @@ export interface SettingRowProps {
   shrinkValue?: boolean;
   /** 押すと下に開く行：開いているかを読み上げへ渡す */
   expanded?: boolean;
+  /** 並びの中から 1 つ選ぶ行：選ばれているかを読み上げへ渡す */
+  selected?: boolean;
 }
 
 /** 設定・データ管理の1行（左ラベル / 右に値・バッジ・シェブロン）。SettingSection 内で使用。 */
-export function SettingRow({ label, value, badge, icon, onPress, danger, busy = false, shrinkValue = false, expanded }: SettingRowProps) {
+export function SettingRow({ label, value, badge, icon, onPress, danger, busy = false, shrinkValue = false, expanded, selected }: SettingRowProps) {
   return (
     <Pressable
       onPress={onPress}
       disabled={onPress == null || busy}
-      accessibilityState={busy ? { busy: true, disabled: true } : expanded === undefined ? undefined : { expanded }}
+      accessibilityRole={onPress != null ? 'button' : undefined}
+      accessibilityState={busy ? { busy: true, disabled: true } : expanded !== undefined ? { expanded } : selected === undefined ? undefined : { selected }}
       style={({ pressed }) => [styles.row, pressed && onPress != null && styles.pressed]}>
       {icon != null && <View style={styles.icon}>{icon}</View>}
       <ThemedText style={[styles.label, shrinkValue && styles.labelWhole, danger && styles.labelDanger]} numberOfLines={shrinkValue ? undefined : 1}>
@@ -47,7 +50,7 @@ export function SettingRow({ label, value, badge, icon, onPress, danger, busy = 
             {value}
           </ThemedText>
         )}
-        {onPress != null && !danger && <ThemedText style={styles.chevron}>›</ThemedText>}
+        {onPress != null && !danger && <ThemedText style={styles.chevron} accessibilityElementsHidden>›</ThemedText>}
       </View>
     </Pressable>
   );

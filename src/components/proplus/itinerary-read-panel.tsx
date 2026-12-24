@@ -11,6 +11,7 @@ import { GhostButton } from '@/components/ui/GhostButton';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { Announce } from '@/hooks/use-announce';
 import type { ItineraryImport } from '@/hooks/use-itinerary-import';
 import { useT } from '@/i18n';
 import { itineraryNoticeView, type ItineraryMessage } from '@/lib/proplus/itinerary-screen-core';
@@ -32,6 +33,7 @@ export function ItineraryReadPanel({ itinerary, tripId }: { itinerary: Itinerary
         {/* 結果と失敗は読み上げでも知らせる */}
         <View accessibilityLiveRegion="polite">
           <Notice tone="danger">{t(view.key, view.params)}</Notice>
+          <Announce message={t(view.key, view.params)} />
         </View>
         {view.retry && <SecondaryButton title={t('aiTranslate.recovery.retry')} onPress={onRetry} />}
         {view.restore && <GhostButton title={t('plan.restore')} tone="primary" onPress={() => router.push('/purchase-restore')} />}
@@ -73,7 +75,9 @@ export function ItineraryReadPanel({ itinerary, tripId }: { itinerary: Itinerary
         </SectionCard>
       )}
       {(checking || tripState === 'loading') && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('proplus.itinerary.checking')}</ThemedText>}
+      {(checking || tripState === 'loading') && <Announce message={t('proplus.itinerary.checking')} />}
       {reading && !checking && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('proplus.itinerary.reading')}</ThemedText>}
+      {reading && !checking && <Announce message={t('proplus.itinerary.reading')} />}
       {tripState === 'failed' && (
         <>
           <Notice tone="danger">{t('proplus.itinerary.tripFailed')}</Notice>

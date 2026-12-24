@@ -41,11 +41,14 @@ export function Notice({ children, tone = 'info' }: { children: ReactNode; tone?
   );
 }
 
+// 既定の押せる広さは上下だけ 4。`pp.chips` の間（8）の半分なので、隣の行と重ならない
+const CHIP_HIT_SLOP = { top: 4, bottom: 4 };
+
 /**
- * `accessibilityLabel`・`hitSlop` は省略できる（省略した画面の見た目・動きは変わらない）。同じ文字の小さなボタンが並ぶ一覧（メモの固定・上へ・下へ）で、
+ * `accessibilityLabel`・`hitSlop` は省略できる（`hitSlop` を省略すると `CHIP_HIT_SLOP`。見た目は変わらない）。同じ文字の小さなボタンが並ぶ一覧（メモの固定・上へ・下へ）で、
  * 読み上げに対象の名前を足し、押せる範囲を広げる時に使う
  */
-export function Chip({ label, selected, onPress, accessibilityLabel, hitSlop }: {
+export function Chip({ label, selected, onPress, accessibilityLabel, hitSlop = CHIP_HIT_SLOP }: {
   label: string; selected?: boolean; onPress: () => void; accessibilityLabel?: string; hitSlop?: PressableProps['hitSlop'];
 }) {
   return (
@@ -63,7 +66,7 @@ export function Chip({ label, selected, onPress, accessibilityLabel, hitSlop }: 
 
 export function Row({ title, sub, right, onPress }: { title: string; sub?: string; right?: ReactNode; onPress?: () => void }) {
   return (
-    <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
+    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined} style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
       <View style={{ flex: 1 }}>
         <ThemedText style={styles.rowTitle} numberOfLines={1}>{title}</ThemedText>
         {sub ? <ThemedText style={styles.rowSub} numberOfLines={2}>{sub}</ThemedText> : null}
@@ -105,6 +108,7 @@ export function LinkRow({ title, sub, note, onPress, highlighted, badge, accessi
     <Pressable
       onPress={onPress}
       disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={accessibilityLabel}
       accessibilityState={highlighted ? { selected: true } : undefined}
       style={({ pressed }) => [footer ? null : { flex: 1 }, pressed && { opacity: 0.6 }]}>

@@ -26,7 +26,7 @@ async function mount({ isPro = true, share, clearAll } = {}) {
     'expo-router': { router: { push: () => {}, back: () => {} }, useFocusEffect: () => {} },
     'react-native': {
       Alert: { alert: (title, body, buttons) => log.alerts.push(buttons) },
-      Platform: { OS: 'ios' }, ScrollView: host('scroll'), View: host('view'), StyleSheet: { create: (o) => o },
+      Platform: { OS: 'ios' }, ScrollView: host('scroll'), View: host('view'), Pressable: host('pressable'), StyleSheet: { create: (o) => o },
     },
     '@/components/domain/AllDataDeleteSheet': { AllDataDelete: (props) => ((log.props = props), log.order.push('delete-all'), null) },
     '@/components/themed-text': { ThemedText: host('text') },

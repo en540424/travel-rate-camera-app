@@ -273,7 +273,8 @@ export default function ConverterScreen() {
           ) : (
             <Pressable
               style={({ pressed }) => [styles.tripCard, pressed && styles.pressed]}
-              onPress={() => router.push('/rate-setup')}>
+              onPress={() => router.push('/rate-setup')}
+              accessibilityRole="button">
               <CurrencyFlagImage currency={currency} size={20} outlined />
               <View style={styles.tripTextWrap}>
                 <ThemedText style={styles.tripName} numberOfLines={1}>
@@ -297,14 +298,18 @@ export default function ConverterScreen() {
             <View style={styles.segment}>
               <Pressable
                 style={[styles.segBtn, !isReverse && styles.segBtnActive]}
-                onPress={() => switchDirection('TO_JPY')}>
+                onPress={() => switchDirection('TO_JPY')}
+                accessibilityRole="button"
+                accessibilityState={{ selected: !isReverse }}>
                 <ThemedText style={[styles.segBtnText, !isReverse && styles.segBtnTextActive]}>
                   {t('converter.direction', { a: currency, b: homeLabel })}
                 </ThemedText>
               </Pressable>
               <Pressable
                 style={[styles.segBtn, isReverse && styles.segBtnActive]}
-                onPress={() => switchDirection('FROM_JPY')}>
+                onPress={() => switchDirection('FROM_JPY')}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isReverse }}>
                 <ThemedText style={[styles.segBtnText, isReverse && styles.segBtnTextActive]}>
                   {t('converter.direction', { a: homeLabel, b: currency })}
                 </ThemedText>
@@ -324,6 +329,11 @@ export default function ConverterScreen() {
             {/* testID：ストア素材の撮影で、金額を実際の画面操作で入力するための目印（tools/store-assets。表示・動作は変わらない） */}
             <TextInput
               testID="converter-amount-input"
+              accessibilityLabel={isReverse
+                ? homeCurrency === 'JPY'
+                  ? t('converter.reverseInputLabel.jpy')
+                  : t('converter.reverseInputLabel', { currency: homeCurrency })
+                : t('converter.inputLabel')}
               style={[
                 styles.amountInput,
                 Platform.OS === 'web' && ({ outlineStyle: 'none' } as object),
@@ -417,7 +427,8 @@ export default function ConverterScreen() {
                 // カメラの金額欄は現地通貨の桁まで（0桁の通貨〈KRW・TWD〉に小数を渡さない・監査 B1）
                 setPendingCameraAmount(amountTextForInput(result, currency));
                 router.navigate('/');
-              }}>
+              }}
+              accessibilityRole="button">
               <ThemedText style={styles.useToCameraBtnText}>
                 {t('converter.useInCamera')}
               </ThemedText>
@@ -433,12 +444,12 @@ export default function ConverterScreen() {
                   style={styles.converterThumb}
                   contentFit="cover"
                 />
-                <Pressable onPress={() => setSelectedImageUri(null)} hitSlop={8} style={styles.removeImageBtn}>
+                <Pressable onPress={() => setSelectedImageUri(null)} accessibilityRole="button" hitSlop={8} style={styles.removeImageBtn}>
                   <ThemedText style={styles.removeImageText}>{t('converter.image.remove')}</ThemedText>
                 </Pressable>
               </View>
             ) : (
-              <Pressable style={({ pressed }) => [styles.imagePickerBtn, pressed && styles.pressed]} onPress={pickImage}>
+              <Pressable style={({ pressed }) => [styles.imagePickerBtn, pressed && styles.pressed]} onPress={pickImage} accessibilityRole="button" hitSlop={{ top: 6, bottom: 6 }}>
                 <ThemedText style={styles.imagePickerBtnText}>{t('converter.image.add')}</ThemedText>
               </Pressable>
             )
@@ -451,14 +462,18 @@ export default function ConverterScreen() {
               <View style={styles.segment}>
                 <Pressable
                   style={[styles.segBtn, !saveAsPurchased && styles.segBtnCandidate]}
-                  onPress={() => setSaveAsPurchased(false)}>
+                  onPress={() => setSaveAsPurchased(false)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: !saveAsPurchased }}>
                   <ThemedText style={[styles.segBtnText, !saveAsPurchased && styles.segBtnTextCandidate]}>
                     {t('converter.status.candidate')}
                   </ThemedText>
                 </Pressable>
                 <Pressable
                   style={[styles.segBtn, saveAsPurchased && styles.segBtnPurchased]}
-                  onPress={() => setSaveAsPurchased(true)}>
+                  onPress={() => setSaveAsPurchased(true)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: saveAsPurchased }}>
                   <ThemedText style={[styles.segBtnText, saveAsPurchased && styles.segBtnTextPurchased]}>
                     {t('converter.status.purchased')}
                   </ThemedText>

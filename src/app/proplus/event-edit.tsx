@@ -257,7 +257,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       </View>
       <View style={[pp.rowButtons, { alignItems: 'center' }]}>
         <ThemedText style={{ flex: 1 }}>{t('proplus.event.allDay')}</ThemedText>
-        <Switch value={draft.allDay} onValueChange={(v) => set({ allDay: v })} disabled={!controls.fieldsEditable} />
+        <Switch accessibilityLabel={t('proplus.event.allDay')} value={draft.allDay} onValueChange={(v) => set({ allDay: v })} disabled={!controls.fieldsEditable} />
       </View>
       <FormInput label={t('proplus.event.date.label')} value={draft.date} onChangeText={(v) => set({ date: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       {controls.showTimes && (
@@ -285,7 +285,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       {length !== null && <ThemedText style={pp.muted}>{length}</ThemedText>}
       {places.length > 0 && (
         <>
-          <ThemedText style={pp.h2}>{t('proplus.event.place.heading')}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.event.place.heading')}</ThemedText>
           <View style={pp.chips}>
             <Chip label={t('proplus.event.place.none')} selected={draft.placeId === null} onPress={() => set({ placeId: null })} />
             {places.map((p) => <Chip key={p.id} label={p.name} selected={draft.placeId === p.id} onPress={() => set({ placeId: p.id })} />)}

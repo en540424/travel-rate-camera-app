@@ -46,6 +46,8 @@ import { PhotoZoomViewer } from '@/components/live-text/PhotoZoomViewer';
 import { TranslationHost, isTranslationPlatformSupported } from '@/components/translation-host';
 import { EmptyState, ErrorMessage, GhostButton, PrimaryButton, SectionCard, Toast } from '@/components/ui';
 import { VoiceSelectSheet } from '@/components/domain/VoiceSelectSheet';
+import { Announce } from '@/hooks/use-announce';
+import { canRetryPhotoTranslation } from '@/lib/photo-translation-core';
 import {
   resolveSpeechLocale,
   resolveTtsRate,
@@ -193,6 +195,14 @@ export default function TranslationScreen() {
     }, [reloadSupportedLanguages]),
   );
   const [isScreenFocused, setIsScreenFocused] = useState(false);
+  // 読み上げ用：このタブを離れている間は知らせを読まず、戻った時にまだ出ていれば 1 回読む（isScreenFocused は翻訳の使える端末だけで立つので流用しない）
+  const [away, setAway] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setAway(false);
+      return () => setAway(true);
+    }, []),
+  );
 
   // UI
   const [toast, setToast] = useState<string | null>(null);
@@ -810,7 +820,8 @@ export default function TranslationScreen() {
           <View style={styles.langBar}>
             <Pressable
               style={({ pressed }) => [styles.langCard, pressed && styles.pressed]}
-              onPress={() => openLanguageSelect('source')}>
+              onPress={() => openLanguageSelect('source')}
+              accessibilityRole="button">
               <ThemedText style={styles.langLabel}>{t('translation.lang.source')}</ThemedText>
               <ThemedText style={styles.langName} numberOfLines={1}>
                 {source ? getLanguageDisplayName(source, t) : '—'}
@@ -821,6 +832,7 @@ export default function TranslationScreen() {
             <Pressable
               style={({ pressed }) => [styles.swapBtn, pressed && styles.pressed]}
               onPress={handleSwap}
+              accessibilityRole="button"
               accessibilityLabel={t('translation.lang.swap')}
               hitSlop={6}>
               <SymbolView
@@ -832,7 +844,8 @@ export default function TranslationScreen() {
 
             <Pressable
               style={({ pressed }) => [styles.langCard, pressed && styles.pressed]}
-              onPress={() => openLanguageSelect('target')}>
+              onPress={() => openLanguageSelect('target')}
+              accessibilityRole="button">
               <ThemedText style={styles.langLabel}>{t('translation.lang.target')}</ThemedText>
               <ThemedText style={styles.langName} numberOfLines={1}>
                 {target ? getLanguageDisplayName(target, t) : '—'}
@@ -851,7 +864,7 @@ export default function TranslationScreen() {
 
           {/* OSは対応しているが対応言語一覧を取得できなかった場合。CTAが無効な理由を示す */}
           {osSupported === true && supportedLanguages != null && supportedLanguages.length === 0 && (
-            <ErrorMessage message={t('translation.lang.loadFailed')} />
+            <ErrorMessage message={t('translation.lang.loadFailed')} hold={away} />
           )}
 
           {/* 入力方法の切替（テキスト・音声／写真／ライブ翻訳）。メインカメラのモード切替と同じ見た目 */}
@@ -863,6 +876,7 @@ export default function TranslationScreen() {
                   key={item.mode}
                   style={[styles.modeSegmentBtn, selected && styles.modeSegmentBtnActive]}
                   onPress={() => handleChangeInputMode(item.mode)}
+                  hitSlop={{ top: 2, bottom: 2 }}
                   accessibilityRole="tab"
                   accessibilityState={{ selected }}>
                   <SymbolView
@@ -892,6 +906,7 @@ export default function TranslationScreen() {
                 value={inputText}
                 onChangeText={handleChangeInput}
                 placeholder={t('translation.input.placeholder')}
+                accessibilityLabel={t('translation.input.placeholder')}
                 placeholderTextColor={color.faint2}
                 multiline
                 textAlignVertical="top"
@@ -912,6 +927,7 @@ export default function TranslationScreen() {
                       pressed && styles.pressed,
                     ]}
                     onPress={() => void handleMicPress()}
+                    hitSlop={{ bottom: 8 }}
                     disabled={!canUseMic && !isListening}
                     accessibilityRole="button"
                     accessibilityLabel={isListening ? t('translation.mic.stopLabel') : t('translation.mic.startLabel')}
@@ -970,6 +986,7 @@ export default function TranslationScreen() {
             {speechError != null && (
               <View style={styles.errorWrap}>
                 <ErrorMessage
+                  hold={away || isListening || isSpeaking}
                   message={
                     speechError.kind === 'permission_blocked'
                       ? t('translation.speechError.permissionDenied')
@@ -1004,7 +1021,7 @@ export default function TranslationScreen() {
 
             {errorCode != null && errorCode !== 'cancelled' && (
               <View style={styles.errorWrap}>
-                <ErrorMessage message={t(ERROR_MESSAGE_KEYS[errorCode])} />
+                <ErrorMessage message={t(ERROR_MESSAGE_KEYS[errorCode])} hold={away || isListening || isSpeaking} />
                 {(errorCode === 'host_unavailable' || errorCode === 'translation_failed') && (
                   <GhostButton title={t('translation.retry')} tone="primary" onPress={handleTranslate} />
                 )}
@@ -1046,6 +1063,7 @@ export default function TranslationScreen() {
                         pressed && styles.pressed,
                       ]}
                       onPress={() => void handleSpeakerPress()}
+                      hitSlop={{ top: 2, bottom: 2 }}
                       disabled={!canSpeak && !isSpeaking}
                       accessibilityRole="button"
                       accessibilityLabel={isSpeaking ? t('translation.speak.stopLabel') : t('translation.speak.startLabel')}
@@ -1075,6 +1093,7 @@ export default function TranslationScreen() {
                     <Pressable
                       style={({ pressed }) => [styles.voiceSettingsBtn, pressed && styles.pressed]}
                       onPress={() => void handleOpenVoiceSettings()}
+                      hitSlop={4}
                       accessibilityRole="button"
                       accessibilityLabel={t('translation.voiceSettings')}>
                       <SymbolView
@@ -1087,7 +1106,9 @@ export default function TranslationScreen() {
 
                   <Pressable
                     style={({ pressed }) => [styles.copyBtn, pressed && styles.pressed]}
-                    onPress={() => void handleCopy()}>
+                    onPress={() => void handleCopy()}
+                    hitSlop={{ top: 2, bottom: 2 }}
+                    accessibilityRole="button">
                     <SymbolView
                       name={{ ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }}
                       tintColor={color.primaryDark}
@@ -1122,6 +1143,7 @@ export default function TranslationScreen() {
                   : undefined
               }
               isSpeaking={isSpeaking}
+              away={away}
               speakFailed={speakFailed}
               conversion={conversion}
               onOpenPhoto={handleOpenPhoto}
@@ -1144,7 +1166,21 @@ export default function TranslationScreen() {
         </ScrollView>
       </SafeAreaView>
 
-      <Toast message={toast} onHide={handleToastHide} style={{ top: insets.top + 8 }} />
+      <Toast message={toast} onHide={handleToastHide} style={{ top: insets.top + 8 }} quiet={away || isListening || isSpeaking} />
+      {/* 始まりと結果を 1 回ずつ（失敗は ErrorMessage が読む）。結果の文そのものは読まない */}
+      <Announce
+        message={isTranslating ? t('translation.translating') : resultText && errorCode == null ? t('translation.done') : null}
+        quiet={isListening || isSpeaking}
+        hold={away}
+      />
+      <Announce
+        message={photo.state.phase === 'recognizing'
+          ? t('photoTranslation.recognizing')
+          : photo.state.phase === 'done' && photo.state.errorCode == null && !canRetryPhotoTranslation(photo.state.errorCode, photo.state.blocks) && photo.state.blocks.some((block) => block.translated != null) ? t('translation.done') : null}
+        quiet={isListening || isSpeaking}
+        hold={away}
+      />
+      <Announce message={speakFailed ? t('translation.tts.failed') : null} hold={away || isListening || isSpeaking} />
 
       <VoiceSelectSheet
         visible={voiceSheetVisible}

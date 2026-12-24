@@ -225,12 +225,12 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
               error={check.titleOver ? counter(check.titleRemaining) : undefined}
             />
             {controls.showCounters && !check.titleOver && <ThemedText style={pp.muted}>{counter(check.titleRemaining)}</ThemedText>}
-            <ThemedText style={pp.h2}>{t('proplus.reminders.field.trigger')}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.reminders.field.trigger')}</ThemedText>
             <View style={pp.chips}>
               <Chip label={t('proplus.reminders.trigger.relative')} selected={draft.trigger === 'relative'} onPress={() => set({ trigger: 'relative' })} />
               <Chip label={t('proplus.reminders.trigger.absolute')} selected={draft.trigger === 'absolute'} onPress={() => set({ trigger: 'absolute' })} />
             </View>
-            <ThemedText style={pp.h2}>{draft.trigger === 'relative' ? t('proplus.reminders.field.event') : t('proplus.reminders.field.target')}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{draft.trigger === 'relative' ? t('proplus.reminders.field.event') : t('proplus.reminders.field.target')}</ThemedText>
             <View style={pp.chips}>
               {showNone && <Chip label={t('proplus.reminders.target.none')} selected={draft.targetType === 'none'} onPress={() => set({ targetType: 'none', targetId: null })} />}
               {events.map((c) => (
@@ -310,7 +310,7 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
             )}
             <View style={[pp.rowButtons, { alignItems: 'center' }]}>
               <ThemedText style={{ flex: 1 }}>{t('proplus.reminders.field.enabled')}</ThemedText>
-              <Switch value={draft.enabled} onValueChange={(v) => set({ enabled: v })} disabled={!controls.fieldsEditable} />
+              <Switch accessibilityLabel={t('proplus.reminders.field.enabled')} value={draft.enabled} onValueChange={(v) => set({ enabled: v })} disabled={!controls.fieldsEditable} />
             </View>
             {preview.kind === 'fire' && (
               <>

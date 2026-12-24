@@ -57,7 +57,7 @@ export default function TripRecordAddScreen() {
         <ThemedText style={styles.missingText}>
           {add.gate.kind === 'notFound' ? t('tripEdit.notFound') : t('tripRecordAdd.notAllowed')}
         </ThemedText>
-        <Pressable onPress={() => router.back()} style={styles.missingBtn}>
+        <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.missingBtn}>
           <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
         </Pressable>
       </View>
@@ -316,7 +316,7 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
           <View style={styles.photoRow}>
             <View style={styles.thumbSlot}>
               {photoUri !== null ? (
-                <FitPhoto uri={photoUri} surface="editThumb" saved borderRadius={radius.chip} onPress={() => setPhotoOpen(true)} />
+                <FitPhoto uri={photoUri} surface="editThumb" saved borderRadius={radius.chip} onPress={() => setPhotoOpen(true)} accessibilityLabel={t('photoTranslation.zoom.a11y')} />
               ) : (
                 <View style={styles.thumb}>
                   <View style={styles.thumbPlaceholder}>
@@ -331,6 +331,8 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
             </View>
             <Pressable
               onPress={() => { if (!add.saving) setShowPhotoSheet(true); }}
+              accessibilityRole="button"
+              hitSlop={{ top: 6, bottom: 6 }}
               disabled={add.saving}
               style={({ pressed }) => [styles.photoBtn, pressed && styles.pressed, add.saving && styles.disabled]}>
               <ThemedText style={styles.photoBtnText}>{photoUri !== null ? t('itemEdit.photo.change') : t('itemEdit.photo.add')}</ThemedText>
@@ -345,6 +347,7 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
                 testID="trip-record-add-amount"
                 style={styles.amountInput}
                 value={amountText}
+                accessibilityLabel={domestic ? t('itemEdit.amount.label') : t('itemEdit.amount.foreign')}
                 onChangeText={(next) =>
                   setAmountText((prev) =>
                     acceptAmountTextChange(prev, next, { decimalSeparator, maxFractionDigits: amountDecimals }) ? next : prev,
@@ -375,6 +378,7 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
                   testID="trip-record-add-rate"
                   style={styles.amountInput}
                   value={rateText}
+                  accessibilityLabel={t('tripRecordAdd.rate.label')}
                   onChangeText={setRateText}
                   placeholder="0"
                   placeholderTextColor={color.faint2}
@@ -413,6 +417,7 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
             <TextInput
               style={styles.memoInput}
               value={memo}
+              accessibilityLabel={t('itemEdit.memo.label')}
               onChangeText={setMemo}
               placeholder={t('itemEdit.memo.placeholder')}
               placeholderTextColor={color.faint2}
@@ -431,10 +436,10 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
           <View style={styles.field}>
             <ThemedText style={styles.label}>{t('itemEdit.status.label')}</ThemedText>
             <View style={styles.toggle}>
-              <Pressable style={[styles.toggleBtn, !isPurchased && styles.toggleBtnCandidate]} onPress={() => setIsPurchased(false)}>
+              <Pressable style={[styles.toggleBtn, !isPurchased && styles.toggleBtnCandidate]} onPress={() => setIsPurchased(false)} accessibilityRole="button" accessibilityState={{ selected: !isPurchased }}>
                 <ThemedText style={[styles.toggleText, !isPurchased && styles.toggleTextCandidate]}>{t('converter.status.candidate')}</ThemedText>
               </Pressable>
-              <Pressable style={[styles.toggleBtn, isPurchased && styles.toggleBtnPurchased]} onPress={() => setIsPurchased(true)}>
+              <Pressable style={[styles.toggleBtn, isPurchased && styles.toggleBtnPurchased]} onPress={() => setIsPurchased(true)} accessibilityRole="button" accessibilityState={{ selected: isPurchased }}>
                 <ThemedText style={[styles.toggleText, isPurchased && styles.toggleTextPurchased]}>{t('converter.status.purchased')}</ThemedText>
               </Pressable>
             </View>

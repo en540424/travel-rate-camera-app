@@ -127,7 +127,7 @@ function AttachmentDetail({ attachment, activeTripId, actions, notice, flow }: D
       {detail.urlText !== null && <ThemedText selectable>{detail.urlText}</ThemedText>}
       {detail.openRefused && <Notice tone="danger">{t('proplus.attachments.error.openRefused')}</Notice>}
       {detail.imageRelPath !== null && (imageUri !== null
-        ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: 320 }} contentFit="contain" accessibilityLabel={attachment.title} />
+        ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: 320 }} contentFit="contain" accessible accessibilityLabel={attachment.title} />
         : <Notice>{t('proplus.attachments.detail.imageUnavailable')}</Notice>)}
       {urlOpener.error !== null && <ThemedText style={pp.error}>{urlOpener.error}</ThemedText>}
       {openUrl !== null && <PrimaryButton title={t('proplus.attachments.detail.open')} onPress={() => urlOpener.open(openUrl)} />}

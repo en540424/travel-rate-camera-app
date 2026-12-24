@@ -10,6 +10,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { Announce } from '@/hooks/use-announce';
 import { LiveTextScanner, type LiveTextScannerStatus } from '@/components/live-text/LiveTextScanner';
 import { LocalLanguageRow } from '@/components/live-text/LocalLanguageRow';
 import type { CurrencyCode } from '@/constants/currencies';
@@ -64,6 +65,8 @@ export type SmartCameraLayerProps = {
   cameraReady: boolean;
   /** 撮影・OCR処理中／他タブ表示中。フレームを捨てて表示を畳むだけで、出力の付け外しはしない */
   paused: boolean;
+  /** カメラの画面を離れている（読み上げの「読んだ」の覚えを捨てる） */
+  away?: boolean;
 };
 
 type DisplayRow = {
@@ -89,10 +92,13 @@ export function SmartCameraLayer({
   onToggle,
   cameraReady,
   paused,
+  away,
 }: SmartCameraLayerProps) {
   const t = useT();
   const [viewSize, setViewSize] = useState<Size | null>(null);
   const [scannerStatus, setScannerStatus] = useState<LiveTextScannerStatus>('off');
+  // 読み上げ：知らせを押してやり直した回数。回ごとに「読んだ」の覚えを新しくして、また失敗した時にも読む（UX-03 中1）
+  const [noticeRetries, setNoticeRetries] = useState(0);
   // 映像出力をsessionへ付けておくか（利用者のON/OFFとカメラ準備だけで決め、タブ切替では付け外ししない）
   const attached = enabled && cameraReady;
   // 認識結果を表示・翻訳するか
@@ -167,6 +173,14 @@ export function SmartCameraLayer({
   const labels = smartCameraToggleLabels(conversion, plan != null);
   const fallbackNote = fallbackNotice(plan, fallbackFrom);
 
+  const noticeLine = notice == null
+    ? null
+    : notice.status === 'unsupported'
+      ? noticeText(unsupportedNotice(plan, notice.sourceLanguage, supported), t)
+      : notice.status === 'needs_download'
+        ? t('liveTranslation.notice.needsDownload', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
+        : t('liveTranslation.notice.failed', { language: getLanguageDisplayName(notice.sourceLanguage, t) });
+
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={handleLayout}>
       <LiveTextScanner
@@ -198,6 +212,8 @@ export function SmartCameraLayer({
         </ThemedText>
       </Pressable>
 
+      {/* 使えない・失敗だけを読む（映る行は読まない） */}
+      <Announce key={noticeRetries} message={active ? noticeLine : null} onceEach forget={away} />
       {active && (
         <View style={styles.bottomArea} pointerEvents="box-none">
           {unsupportedTarget != null && (
@@ -218,16 +234,14 @@ export function SmartCameraLayer({
             <Pressable
               style={({ pressed }) => [styles.notice, pressed && notice.status !== 'unsupported' && styles.pressed]}
               onPress={() => {
-                if (notice.status !== 'unsupported') activate(notice.sourceLanguage);
+                if (notice.status === 'unsupported') return;
+                setNoticeRetries((n) => n + 1);
+                activate(notice.sourceLanguage);
               }}
               disabled={notice.status === 'unsupported'}
               accessibilityRole="button">
               <ThemedText style={styles.noticeText} numberOfLines={2}>
-                {notice.status === 'unsupported'
-                  ? noticeText(unsupportedNotice(plan, notice.sourceLanguage, supported), t)
-                  : notice.status === 'needs_download'
-                    ? t('liveTranslation.notice.needsDownload', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
-                    : t('liveTranslation.notice.failed', { language: getLanguageDisplayName(notice.sourceLanguage, t) })}
+                {noticeLine}
               </ThemedText>
             </Pressable>
           )}

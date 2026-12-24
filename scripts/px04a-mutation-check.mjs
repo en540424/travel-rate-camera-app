@@ -231,7 +231,7 @@ const M = [
   ['PA124 準備中の段では、表示言語が変わっても終えない', VIEW, [["  if (!isConversationLive(input.link) || input.link === 'draining') return false;", "  if (!isConversationLive(input.link) || input.link === 'draining' || input.link === 'preparing') return false;"]], { by: ['S-9'] }],
   ['PA125 自分で終えた時も失敗の色にする', VIEW, [["state.end?.reason === 'stopped' || state.end?.reason === 'left'", 'false']], { by: ['S-1'] }],
   // ── 独立検品の直し ──
-  ['PA126 会話を始めた後も音声の残りを出す', SCREEN, [['const shownQuota = voiceUnknown ? { ...quota, voiceRemainingMs: null } : quota;', 'const shownQuota = quota;']], { by: ['F-1'] }],
+  ['PA126 会話を始めた後も音声の残りを出す', SCREEN, [['const shownQuota = voiceUnknown || !hasVoice ? { ...quota, voiceRemainingMs: null } : quota;', 'const shownQuota = !hasVoice ? { ...quota, voiceRemainingMs: null } : quota;']], { by: ['F-1'] }],
   ['PA127 先に始めた照会の遅い答えも使う', SCREEN, [['if (!r.ok || seq < quotaSeqRef.current.applied) return;', 'if (!r.ok) return;']], { by: ['F-1c'] }],
   ['PA128 終わった後に使えない側を重ねない', VIEW, [['if (fresh || state.link !== \'ended\'', 'if (true || state.link !== \'ended\'']], { by: ['V-6'] }],
   ['PA129 確かめ直した後も重ねたままにする', HOOK, [['checked.endedRun === state.run)', 'false)']], { by: ['F-2'] }],

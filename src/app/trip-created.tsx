@@ -48,7 +48,7 @@ export default function TripCreatedScreen() {
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.checkWrap}>
-          <View style={styles.check}><ThemedText style={styles.checkMark}>✓</ThemedText></View>
+          <View style={styles.check}><ThemedText style={styles.checkMark} accessible={false}>✓</ThemedText></View>
         </View>
 
         <ThemedText style={styles.title}>

@@ -1,6 +1,7 @@
 import { Dimensions, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { ResilientPhoto } from '@/components/resilient-photo';
+import { useT } from '@/i18n';
 
 interface Props {
   uri: string | null;
@@ -10,6 +11,7 @@ interface Props {
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 
 export function PhotoModal({ uri, onClose }: Props) {
+  const t = useT();
   if (uri == null) return null;
 
   return (
@@ -31,7 +33,9 @@ export function PhotoModal({ uri, onClose }: Props) {
           style={styles.closeBtn}
           onPress={onClose}
           hitSlop={12}
-          activeOpacity={0.75}>
+          activeOpacity={0.75}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.close')}>
           <Text style={styles.closeBtnText}>✕</Text>
         </TouchableOpacity>
       </View>

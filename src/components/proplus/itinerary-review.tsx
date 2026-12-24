@@ -13,6 +13,7 @@ import { FormInput } from '@/components/ui/FormInput';
 import { GhostButton } from '@/components/ui/GhostButton';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
+import { Announce } from '@/hooks/use-announce';
 import type { ItineraryImport } from '@/hooks/use-itinerary-import';
 import { useT, type TypedTranslator } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
@@ -62,9 +63,20 @@ export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, pre
     </>
   );
 
+  // 足せなかった行の知らせ（下の枠に出す文と同じ順）
+  const held = screen.hold === null ? '' : [
+    ...(screen.hold.applied ? [t('proplus.itinerary.held.applied')] : []),
+    ...view.groups.flatMap((g) => g.rows).filter((r) => screen.hold?.keys.includes(r.key)).flatMap((r) => [
+      ...(r.selected ? [] : [t('proplus.itinerary.held.unselected', { title: r.title })]),
+      ...[...(r.marks.includes('duplicate') ? [t('proplus.itinerary.flag.duplicate')] : []), ...r.errors, ...r.warnings].map((w) => joinSubParts([r.title, w], t)),
+    ]),
+    ...(screen.hold.left ? [t('proplus.itinerary.held.left')] : []),
+  ].join('\n');
+
   return (
     <>
       <ThemedText style={pp.h2} accessibilityRole="header" accessibilityLiveRegion="polite">{t('proplus.itinerary.result', { count: view.count })}</ThemedText>
+      <Announce message={t('proplus.itinerary.result', { count: view.count })} />
       {view.count === 0 && screen.continuation.kind !== 'continue' && (
         <>
           <Notice tone="danger">{t('proplus.itinerary.error.rejected')}</Notice>
@@ -143,6 +155,7 @@ export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, pre
             </View>
           ))}
           {screen.hold.left && <Notice>{t('proplus.itinerary.held.left')}</Notice>}
+          <Announce message={held} />
         </View>
       )}
       <PrimaryButton title={t('proplus.import.save', { count: add.selectedCount })} onPress={onAdd} loading={busy}

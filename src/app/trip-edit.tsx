@@ -132,7 +132,7 @@ export default function TripEditScreen() {
     return (
       <View style={[styles.screen, styles.center]}>
         <ThemedText style={styles.missingText}>{t('tripEdit.notFound')}</ThemedText>
-        <Pressable onPress={() => router.back()} style={styles.missingBtn}>
+        <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.missingBtn}>
           <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
         </Pressable>
         {/* 消した直後の読み直しで旅行が先に無くなっても、離れるまで覆う */}
@@ -150,6 +150,7 @@ export default function TripEditScreen() {
         <ThemedText style={styles.readOnlyBody}>{t('tripEdit.readOnly.body')}</ThemedText>
         <Pressable
           onPress={() => router.replace({ pathname: '/trip-records', params: { id: String(trip.id) } })}
+          accessibilityRole="button"
           style={styles.missingBtn}>
           <ThemedText style={styles.missingBtnText}>{t('tripEdit.readOnly.viewRecords')}</ThemedText>
         </Pressable>
@@ -408,7 +409,7 @@ export default function TripEditScreen() {
       <ScrollView {...tripDelete.behind} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.field}>
           <ThemedText style={styles.label}>{t('trip.form.name.label')}</ThemedText>
-          <TextInput style={styles.input} value={name} onChangeText={setName} placeholder={t('trip.form.name.label')} placeholderTextColor={color.faint2} />
+          <TextInput style={styles.input} value={name} onChangeText={setName} accessibilityLabel={t('trip.form.name.label')} placeholder={t('trip.form.name.label')} placeholderTextColor={color.faint2} />
         </View>
 
         <View style={styles.field}>
@@ -417,7 +418,7 @@ export default function TripEditScreen() {
             {popularCodes.map((code) => {
               const selected = currency === code;
               return (
-                <Pressable key={code} style={[styles.chip, styles.chipRow, selected && styles.chipSelected]} onPress={() => handleCurrencyChange(code)}>
+                <Pressable key={code} style={[styles.chip, styles.chipRow, selected && styles.chipSelected]} onPress={() => handleCurrencyChange(code)} accessibilityRole="button" accessibilityState={{ selected }}>
                   <CurrencyFlagImage currency={code} size={14} outlined />
                   <ThemedText style={[styles.chipText, selected && styles.chipTextSelected]}>{code}</ThemedText>
                 </Pressable>
@@ -435,7 +436,7 @@ export default function TripEditScreen() {
             <ThemedText style={styles.label}>{t('tripCreated.summary.rate')}</ThemedText>
             <ThemedText style={styles.autoSummary}>{fxLine(fxs.editSummaryFor(initedTripId === trip.id ? currency : trip.base_currency) ?? fxs.editPlan.summary)}</ThemedText>
             {fxs.editPlan.toRateSetup !== null && (
-              <Pressable onPress={() => router.push('/rate-setup')} accessibilityRole="button" style={styles.clearDateBtn}>
+              <Pressable onPress={() => router.push('/rate-setup')} accessibilityRole="button" style={styles.clearDateBtn} hitSlop={{ top: 10, bottom: 10 }}>
                 <ThemedText style={styles.clearDateText}>{fxLine(fxs.editPlan.toRateSetup)}</ThemedText>
               </Pressable>
             )}
@@ -448,7 +449,7 @@ export default function TripEditScreen() {
             <View style={styles.rateRow}>
               <ThemedText style={styles.ratePrefix}>1 {currency} =</ThemedText>
               {/* 通貨ごとの桁感に合わせた入力例。実勢レートではないため「例」と明示する */}
-              <TextInput style={styles.rateInput} value={rate} onChangeText={setRate} placeholder={t('trip.form.rate.example', { example: localizeForInputField(getRateInputExampleForHome(currency, homeCurrency), deviceDecimalSeparator()) })} placeholderTextColor={color.faint2} keyboardType="decimal-pad" />
+              <TextInput style={styles.rateInput} value={rate} onChangeText={setRate} accessibilityLabel={t('trip.form.rate.label')} placeholder={t('trip.form.rate.example', { example: localizeForInputField(getRateInputExampleForHome(currency, homeCurrency), deviceDecimalSeparator()) })} placeholderTextColor={color.faint2} keyboardType="decimal-pad" />
               <ThemedText style={styles.rateSuffix}>{homeCurrency === 'JPY' ? t('trip.form.rate.suffix.jpy') : homeCurrency}</ThemedText>
             </View>
             <NumberInputError result={rateParse} text={rate} />
@@ -464,7 +465,7 @@ export default function TripEditScreen() {
           <ThemedText style={styles.label}>{t('trip.form.budget.label')}</ThemedText>
           <View style={styles.budgetRow}>
             <ThemedText style={styles.budgetPrefix}>{homeSymbol(tripHomeCurrency(trip))}</ThemedText>
-            <TextInput style={styles.budgetInput} value={budget} onChangeText={setBudget} placeholder="60000" placeholderTextColor={color.faint2} keyboardType="number-pad" />
+            <TextInput style={styles.budgetInput} value={budget} onChangeText={setBudget} accessibilityLabel={t('trip.form.budget.label')} placeholder="60000" placeholderTextColor={color.faint2} keyboardType="number-pad" />
           </View>
           <NumberInputError result={budgetParse} text={budget} integerOnly />
         </View>
@@ -475,6 +476,7 @@ export default function TripEditScreen() {
             <TextInput
               style={[styles.input, styles.dateInput]}
               value={startDate}
+              accessibilityLabel={t('trip.form.startDate.placeholder')}
               onChangeText={setStartDate}
               placeholder={t('trip.form.startDate.placeholder')}
               placeholderTextColor={color.faint2}
@@ -483,6 +485,7 @@ export default function TripEditScreen() {
             <TextInput
               style={[styles.input, styles.dateInput]}
               value={endDate}
+              accessibilityLabel={t('trip.form.endDate.placeholder')}
               onChangeText={setEndDate}
               placeholder={t('trip.form.endDate.placeholder')}
               placeholderTextColor={color.faint2}
@@ -490,7 +493,7 @@ export default function TripEditScreen() {
             />
           </View>
           {endDate.trim() !== '' && (
-            <Pressable onPress={() => setEndDate('')} style={styles.clearDateBtn}>
+            <Pressable onPress={() => setEndDate('')} accessibilityRole="button" style={styles.clearDateBtn} hitSlop={{ top: 4, bottom: 16 }}>
               <ThemedText style={styles.clearDateText}>{t('trip.form.endDate.clear')}</ThemedText>
             </Pressable>
           )}
@@ -501,7 +504,9 @@ export default function TripEditScreen() {
         {trip.archived_at == null && (
           <Pressable
             onPress={() => !isAlreadyActive && setMakeActive((v) => !v)}
-            style={styles.activeToggle}>
+            style={styles.activeToggle}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: makeActive || isAlreadyActive, disabled: isAlreadyActive }}>
             <View style={styles.activeToggleText}>
               <ThemedText style={styles.activeToggleTitle}>{t('tripEdit.active.title')}</ThemedText>
               <ThemedText style={styles.activeToggleSub}>{t('tripEdit.active.sub')}</ThemedText>
@@ -519,16 +524,17 @@ export default function TripEditScreen() {
       <View {...tripDelete.behind} style={styles.footer}>
         <Pressable
           onPress={handleSave}
+          accessibilityRole="button"
           disabled={!canSave}
           style={({ pressed }) => [styles.saveBtn, !canSave && styles.saveBtnDisabled, pressed && canSave && styles.pressed]}>
           <ThemedText style={[styles.saveBtnText, !canSave && styles.saveBtnTextDisabled]}>{t('tripEdit.button.save')}</ThemedText>
         </Pressable>
         {trip.archived_at == null ? (
-          <Pressable onPress={handleArchive} style={styles.archiveBtn}>
+          <Pressable onPress={handleArchive} accessibilityRole="button" style={styles.archiveBtn} hitSlop={{ top: 4, bottom: 10 }}>
             <ThemedText style={styles.archiveText}>{t('tripEdit.button.archive')}</ThemedText>
           </Pressable>
         ) : (
-          <Pressable onPress={handleRestore} style={styles.archiveBtn}>
+          <Pressable onPress={handleRestore} accessibilityRole="button" style={styles.archiveBtn} hitSlop={{ top: 4, bottom: 10 }}>
             <ThemedText style={styles.archiveText}>{t('tripEdit.button.restore')}</ThemedText>
           </Pressable>
         )}

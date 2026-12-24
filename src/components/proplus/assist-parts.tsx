@@ -13,6 +13,7 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { PACKING_CATEGORIES } from '@/config/proplus-limits';
+import { Announce } from '@/hooks/use-announce';
 import { useT, type MessageKey } from '@/i18n';
 import type { AssistDraftPatch } from '@/lib/proplus/assist-flow-core';
 import type { AssistDraftView, AssistHref, AssistLine, AssistPreviewView, AssistSendView } from '@/lib/proplus/assist-screen-core';
@@ -29,7 +30,7 @@ export function AssistLines({ lines }: { lines: readonly AssistLine[] }) {
           const href = line.href;
           return <LinkRow key={line.key} title={line.title} sub={line.sub} onPress={href === null ? undefined : () => openAssistHref(href)} />;
         }
-        return <ThemedText key={line.key} style={line.kind === 'heading' ? pp.h2 : line.muted ? pp.muted : undefined}>{line.text}</ThemedText>;
+        return <ThemedText key={line.key} accessibilityRole={line.kind === 'heading' ? 'header' : undefined} style={line.kind === 'heading' ? pp.h2 : line.muted ? pp.muted : undefined}>{line.text}</ThemedText>;
       })}
     </>
   );
@@ -94,6 +95,7 @@ export function AssistSendBox({ view, onCancel, onSend, onRetryQuota }: { view: 
   return (
     <>
       {view.quota !== null && <View accessibilityLiveRegion="polite">{view.quota.map((text, n) => <ThemedText key={n} style={pp.muted}>{text}</ThemedText>)}</View>}
+      {view.quota !== null && <Announce message={view.quota.join('\n')} />}
       {view.check && <SecondaryButton title={t('proplus.assist.quota.check')} onPress={onRetryQuota} />}
       {view.failure !== null && (
         <>
@@ -103,6 +105,7 @@ export function AssistSendBox({ view, onCancel, onSend, onRetryQuota }: { view: 
       )}
       {view.reason !== null && <Notice tone="danger">{view.reason}</Notice>}
       {view.waiting && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('proplus.assist.error.busy')}</ThemedText>}
+      {view.waiting && <Announce message={t('proplus.assist.error.busy')} />}
       <PrimaryButton title={t('proplus.assist.send')} onPress={onSend} disabled={!view.enabled} />
       <GhostButton title={t('proplus.assist.stop')} tone="primary" onPress={onCancel} />
     </>
@@ -217,6 +220,7 @@ export function AssistSavedBox({ added, canUndo, destinations, undone, onUndo }:
         {undone.map((text, n) => <ThemedText key={`u${n}`}>{text}</ThemedText>)}
         {added.map((text, n) => <ThemedText key={`a${n}`}>{text}</ThemedText>)}
       </View>
+      <Announce message={[...undone, ...added].join('\n')} />
       {canUndo && (
         <>
           <SecondaryButton title={t('proplus.assist.saved.undo')} onPress={onUndo} />
