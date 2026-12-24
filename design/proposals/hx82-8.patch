@@ -1,8 +1,8 @@
 diff --git a/src/lib/proplus/proplus-projection-core.ts b/src/lib/proplus/proplus-projection-core.ts
-index 2d1e2c6..092aac3 100644
+index 2d1e2c6..9d74ca9 100644
 --- a/src/lib/proplus/proplus-projection-core.ts
 +++ b/src/lib/proplus/proplus-projection-core.ts
-@@ -177,12 +177,15 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshotR
+@@ -177,12 +177,19 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshotR
    const reminders: ProjReminder[] = [];
    let packing = EMPTY_LIST();
    if (trip) {
@@ -15,33 +15,31 @@ index 2d1e2c6..092aac3 100644
 -      .slice(0, APPLE_COMPANION.widgetMaxEvents);
 +      .sort((a, b) => a.r.start.getTime() - b.r.start.getTime() || a.e.id.localeCompare(b.e.id));
 +    const evs = all.slice(0, APPLE_COMPANION.widgetMaxEvents);
-+    // 先頭の上限まで全部が始まっている時は、末尾の 1 件を次の予定へ替える（H-X82 ⑧）。飛ばすのは始まった予定だけなので、後の日の一覧は欠けない
++    // 先頭の上限まで全部が始まっている時は、次の予定を足す（H-X82 ⑧）。落とすのは終わった物のいちばん古い 1 件（進行中の予定を残す。全部が進行中なら先頭）。
++    // 落とすのは始まった予定だけなので、後の日の一覧は欠けない
 +    const next = all.find((x) => x.r.start.getTime() > now.getTime());
-+    if (next && !evs.includes(next)) evs[evs.length - 1] = next;
++    if (next && !evs.includes(next)) {
++      evs.splice(Math.max(0, evs.findIndex((x) => x.r.end.getTime() <= now.getTime())), 1);
++      evs.push(next);
++    }
      for (const { e, r } of evs) {
        events.push({
          id: e.id, title: e.title, startsAt: r.start.toISOString(),
 diff --git a/src/lib/proplus/apple-projection-core.ts b/src/lib/proplus/apple-projection-core.ts
-index b25a336..f8ddda6 100644
+index b25a336..87ed850 100644
 --- a/src/lib/proplus/apple-projection-core.ts
 +++ b/src/lib/proplus/apple-projection-core.ts
-@@ -882,13 +882,14 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
-   const dayLabel = (d: string) => textOr(() => (input.formatDayLabel ? input.formatDayLabel(d) : d), d, APPLE_COMPANION.labelMaxChars);
- 
-   // 旅行の期間の予定と日付の一覧
--  type EventRow = { e: TripEvent; startMs: number; endIso: string | null; dev?: string };
-+  type EventRow = { e: TripEvent; startMs: number; endIso: string | null; dev?: string; dateOnly?: boolean };
-   let days: { dateLocal: string; label: string }[] = [];
-   let eventRows: EventRow[] = [];
-   let eventsTotal = 0;
+@@ -889,7 +889,9 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
    let upcomingTotal = 0; // 作った時刻より後に始まる予定（日付の窓の外も数える）
    let startDate: string | null = null;
    let endDate: string | null = null;
-+  let farDay: string | null = null; // 窓の外から足した日
++  const dateOnlyIds = new Set<string>(); // 窓の外から足した日の予定
    if (trip) {
++    let farDay: string | null = null; // 窓の外から足した日
      startDate = validDate(trip.startDate) ? trip.startDate : null;
      endDate = validDate(trip.endDate) ? trip.endDate : null;
-@@ -924,11 +925,22 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
+     if (startDate && endDate && startDate > endDate) { startDate = null; endDate = null; }
+@@ -924,11 +926,22 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
        dayList = watchWindowDays(todayDate, startDate, endDate, [...dateLocals, ...addedDates], APPLE_COMPANION.watchMaxDays);
        daySet = new Set(dayList);
      }
@@ -49,10 +47,8 @@ index b25a336..f8ddda6 100644
 +    // 窓の中にこれから始まる予定が 1 件も無い時（旅行の期間が窓より長い時）は、窓の最後の日を、いちばん近い先の予定の日へ替える（H-X82 ⑧）。
 +    // その日の予定は日付と題だけを渡す（時刻の文・終わり・場所・メモは渡さない。`startsAt` は「次」を選ぶのに要る）
      // 窓に入れるか：予定の日付が窓の中、または**この端末の時刻帯での日付**（ウィジェットの「今日」の決め方）が窓の中
--    const inWindow = (x: EventRow) => daySet.has(dateOf(x)) || daySet.has(deviceDateOf(x));
--    const inPeriod = rows.filter(inWindow).sort((a, b) => a.startMs - b.startMs || a.e.id.localeCompare(b.e.id));
-+    const inWindowOf = (x: EventRow) => daySet.has(dateOf(x)) || daySet.has(deviceDateOf(x));
-+    if (!rows.some((x) => x.startMs > nowMs && inWindowOf(x))) {
+     const inWindow = (x: EventRow) => daySet.has(dateOf(x)) || daySet.has(deviceDateOf(x));
++    if (!rows.some((x) => x.startMs > nowMs && inWindow(x))) {
 +      const far = rows.filter((x) => x.startMs > nowMs).sort((a, b) => a.startMs - b.startMs || a.e.id.localeCompare(b.e.id))[0];
 +      if (far) {
 +        dayList = [...dayList.slice(0, APPLE_COMPANION.watchMaxDays - 1), dateOf(far)].sort();
@@ -61,36 +57,27 @@ index b25a336..f8ddda6 100644
 +      }
 +    }
 +    days = dayList.map((d) => ({ dateLocal: d, label: dayLabel(d) }));
-+    const inPeriod = rows.filter(inWindowOf).sort((a, b) => a.startMs - b.startMs || a.e.id.localeCompare(b.e.id));
+     const inPeriod = rows.filter(inWindow).sort((a, b) => a.startMs - b.startMs || a.e.id.localeCompare(b.e.id));
      eventsTotal = inPeriod.length;
-+    if (farDay !== null) for (const x of inPeriod) if (dateOf(x) === farDay || deviceDateOf(x) === farDay) x.dateOnly = true;
++    if (farDay !== null) for (const x of inPeriod) if (dateOf(x) === farDay || deviceDateOf(x) === farDay) dateOnlyIds.add(x.e.id);
      if (inPeriod.length <= APPLE_COMPANION.watchMaxEvents) eventRows = inPeriod;
      else {
        // 多い時は今日以降（ウィジェットと同じ：開始の時刻が今日の始まり以降）を先に残し、足りない分を今日より前の新しい方から足す
-@@ -939,12 +951,12 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
-   }
-   const placeNames = new Map<string, string>();
-   for (const p of state.places) if (isLive(p) && typeof p.name === 'string') placeNames.set(p.id, clipChars(p.name, APPLE_COMPANION.projTitleMaxChars));
--  const baseEvents = eventRows.map(({ e, endIso }) => ({
--    id: e.id, title: clipChars(e.title, APPLE_COMPANION.projTitleMaxChars), startsAt: localToDate(e.startsLocal, e.tz, e.allDay)!.toISOString(), endsAt: endIso, allDay: e.allDay,
--    timeText: textOr(() => input.formatEventTime({ startsLocal: e.startsLocal, endsLocal: e.endsLocal, allDay: e.allDay, tz: e.tz, endsTz: e.endsTz }), '', APPLE_COMPANION.labelMaxChars),
-+  const baseEvents = eventRows.map(({ e, endIso, dateOnly }) => ({
-+    id: e.id, title: clipChars(e.title, APPLE_COMPANION.projTitleMaxChars), startsAt: localToDate(e.startsLocal, e.tz, e.allDay)!.toISOString(), endsAt: dateOnly ? null : endIso, allDay: e.allDay,
-+    timeText: dateOnly ? '' : textOr(() => input.formatEventTime({ startsLocal: e.startsLocal, endsLocal: e.endsLocal, allDay: e.allDay, tz: e.tz, endsTz: e.endsTz }), '', APPLE_COMPANION.labelMaxChars),
-     dateLocal: e.startsLocal.slice(0, 10), tz: e.tz, link: buildEventLink(variant, e.startsLocal.slice(0, 10), e.id),
--    placeName: e.placeId !== null ? (placeNames.get(e.placeId) ?? null) : null,
--    memo: clipChars(e.memo, APPLE_COMPANION.watchMemoMaxChars),
-+    placeName: !dateOnly && e.placeId !== null ? (placeNames.get(e.placeId) ?? null) : null,
-+    memo: dateOnly ? '' : clipChars(e.memo, APPLE_COMPANION.watchMemoMaxChars),
+@@ -946,6 +959,8 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
+     placeName: e.placeId !== null ? (placeNames.get(e.placeId) ?? null) : null,
+     memo: clipChars(e.memo, APPLE_COMPANION.watchMemoMaxChars),
    }));
++  // 窓の外から足した日の予定は、日付と題だけ（H-X82 ⑧）
++  for (const b of baseEvents) if (dateOnlyIds.has(b.id)) Object.assign(b, { timeText: '', endsAt: null, placeName: null, memo: '' });
  
    // リマインダー：今日以降の鳴るものと、今日完了したもの
+   const remRows: { r: ProjReminder; sortMs: number }[] = [];
 diff --git a/src/lib/proplus/apple-next-event.test.mjs b/src/lib/proplus/apple-next-event.test.mjs
 new file mode 100644
-index 0000000..8a787e9
+index 0000000..5a74459
 --- /dev/null
 +++ b/src/lib/proplus/apple-next-event.test.mjs
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,98 @@
 +/**
 + * H-X82 ⑧：「次の予定」を渡す。ウィジェットは今日の先頭 10 件が全部始まっている時、Watch は予定が日付の窓（60 日）より先にだけ在る時。
 + */
@@ -116,13 +103,13 @@ index 0000000..8a787e9
 +const widget = (events) => P.buildAppleWidgetSnapshot(input(events)).snapshot;
 +const watch = (events, endDate) => P.buildWatchContext(input(events, endDate)).snapshot;
 +
-+test('ウィジェット：今日の先頭が全部始まっていれば、末尾の 1 件を次の予定（今日の 11 件目・翌日より後）へ替える', () => {
++test('ウィジェット：今日の先頭が全部始まっていれば、終わったいちばん古い 1 件を落として次の予定（今日の 11 件目・翌日より後）を足す', () => {
 +  const max = APPLE_COMPANION.widgetMaxEvents;
 +  for (const startsLocal of ['2026-12-20T18:00', '2026-12-21T09:00', '2027-05-01T09:00']) {
 +    const s = widget([...started(max), ev('next', startsLocal), ev('later', '2027-06-01T09:00')]);
 +    assert.equal(next(s), 'next', startsLocal);
 +    assert.equal(s.events.length, max);
-+    assert.deepEqual(s.events.map((e) => e.id), [...started(max - 1).map((e) => e.id), 'next']);
++    assert.deepEqual(s.events.map((e) => e.id), [...started(max).slice(1).map((e) => e.id), 'next']);
 +    assert.equal(s.trimmed.events, true);
 +    assert.equal(s.trimmed.upcoming, true); // 'later' は載っていない
 +  }
@@ -167,6 +154,27 @@ index 0000000..8a787e9
 +  assert.deepEqual(far.map(pick), [['far', '2027-06-01', '', null, null, ''], ['same', '2027-06-01', '', null, null, '']]);
 +  const near = run([ev('near', '2026-12-21T09:00', { ...secret, endsLocal: '2026-12-21T10:00' })]);
 +  assert.deepEqual(near.map(pick), [['near', '2026-12-21', 'TIME', '2026-12-21T09:00:00.000Z', 'PLACE', 'MEMO']]);
++});
++
++test('ウィジェット：進行中の予定は落とさない（朝の終わった物から落とす）。全部が進行中なら先頭', () => {
++  const max = APPLE_COMPANION.widgetMaxEvents;
++  // 先頭の 1 件は終日（進行中）、2 件目は朝に終わった物、最後の 1 件は長い予定（進行中）
++  const events = [ev('allday', '2026-12-20', { allDay: true }), ...started(max - 2), ev('now', '2026-12-20T12:00', { endsLocal: '2026-12-20T18:00' }), ev('next', '2026-12-21T09:00')];
++  assert.deepEqual(widget(events).events.map((e) => e.id), ['allday', ...started(max - 2).slice(1).map((e) => e.id), 'now', 'next']);
++  const long = Array.from({ length: max }, (_, i) => ev(`o${i}`, `2026-12-20T00:0${i}`, { endsLocal: '2026-12-20T23:00' }));
++  assert.deepEqual(widget([...long, ev('next', '2026-12-21T09:00')]).events.map((e) => e.id), [...long.slice(1).map((e) => e.id), 'next']);
++});
++
++test('Watch：今日の始まった予定と、窓より先の予定。今日の分は今と同じで、先の分だけ日付と題', () => {
++  const secret = { memo: 'MEMO', endsLocal: null };
++  const s = watch([ev('today', '2026-12-20T09:00', secret), ev('far', '2027-06-01T09:00', secret)], LONG);
++  assert.deepEqual(s.events.map((e) => [e.id, e.memo, e.timeText]), [['today', 'MEMO', 'TIME'], ['far', '', '']]);
++});
++
++test('Watch：端末の日付だけが足した日に当たる予定も、日付と題だけ（メモを渡さない）', () => {
++  // オークランドの 6/2 8:00 は、この端末（パリ）の 6/1
++  const s = watch([ev('far', '2027-06-01T09:00', { memo: 'MEMO' }), ev('nz', '2027-06-02T08:00', { tz: 'Pacific/Auckland', memo: 'SECRET' })], LONG);
++  assert.deepEqual(s.events.map((e) => [e.id, e.dateLocal, e.memo, e.timeText]).sort(), [['far', '2027-06-01', '', ''], ['nz', '2027-06-02', '', '']]);
 +});
 diff --git a/src/lib/proplus/apple-projection-core.test.mjs b/src/lib/proplus/apple-projection-core.test.mjs
 index 6f3e502..7376805 100644

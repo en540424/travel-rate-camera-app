@@ -177,7 +177,7 @@ index 4431773..c3ba0ce 100644
    equal(n, 3);
  });
 diff --git a/src/lib/translation-language-select.test.mjs b/src/lib/translation-language-select.test.mjs
-index 9c01935..b6cf620 100644
+index 9c01935..fa9da2d 100644
 --- a/src/lib/translation-language-select.test.mjs
 +++ b/src/lib/translation-language-select.test.mjs
 @@ -103,11 +103,11 @@ test('hook（構文木）：翻訳タブと同じ入れ物を使い、開いた
@@ -194,7 +194,51 @@ index 9c01935..b6cf620 100644
    // 戻り値は core の関数
    const returns = findAll(sf, ts.isReturnStatement).filter((node) => node.expression && /languageListForSelect/.test(node.expression.getText()));
    equal(returns.length, 1);
-@@ -298,19 +298,14 @@ test('読み込み中に開いた時：最初の読みを待ち（重ねて読
+@@ -143,10 +143,10 @@ async function oldLanguagesAfterOpen(env) {
+ }
+ 
+ /** 今の画面が見る languages（共有の入れ物に1回読んだ後・画面を開いた時の判断を通した後の値） */
+-async function newLanguagesAfterOpen(env, display = 'ja', dev = false) {
++async function newLanguagesAfterOpen(env) {
+   const store = createSupportedLanguagesStore(async () => env);
+   await store.load();
+-  await store.reloadIfNeeded((snapshot) => shouldReloadSupportedLanguages(snapshot, display, dev));
++  await store.reloadIfNeeded(shouldReloadSupportedLanguages);
+   return languageListForSelect(store.getSnapshot(), false);
+ }
+ 
+@@ -192,7 +192,7 @@ test('13の表示言語：一覧・絞り込み・並びの式は変更前と同
+   for (const display of APP_LANGUAGES) {
+     for (const [name, env] of SUCCESS_ENVS) {
+       const oldLanguages = await oldLanguagesAfterOpen(env);
+-      const newLanguages = await newLanguagesAfterOpen(env, display, true);
++      const newLanguages = await newLanguagesAfterOpen(env);
+       deepEqual(newLanguages, oldLanguages, `${display} ${name}`);
+       for (const query of QUERIES) deepEqual(resultsOf(NEW_RESULTS, newLanguages, query, display), resultsOf(before.OLD_SELECT_RESULTS, oldLanguages, query, display), `${display} ${name} 「${query}」`);
+     }
+@@ -202,10 +202,10 @@ test('13の表示言語：一覧・絞り込み・並びの式は変更前と同
+ // ─── 3. 開いた時の読み込み：失敗・空は変更前（開くたびに読み直す）と同じか、よりよい ─────────────────────
+ 
+ /** 画面を開く（hook と同じ手順）。開いた直後に画面が見る一覧（null＝読み込み中）と、読み直しが終わった後の一覧 */
+-async function openNew(store, display = 'ja', dev = false) {
++async function openNew(store) {
+   const first = store.getSnapshot();
+-  const initial = languageListForSelect(first, selectScreenReloading(first, display, dev));
+-  await store.reloadIfNeeded((snapshot) => shouldReloadSupportedLanguages(snapshot, display, dev));
++  const initial = languageListForSelect(first, selectScreenReloading(first));
++  await store.reloadIfNeeded(shouldReloadSupportedLanguages);
+   return { initial, settled: languageListForSelect(store.getSnapshot(), false) };
+ }
+ 
+@@ -291,26 +291,21 @@ test('読み込み中に開いた時：最初の読みを待ち（重ねて読
+   const { read, counter } = sequencedRead([OK]);
+   const store = createSupportedLanguagesStore(read);
+   const first = store.getSnapshot();
+-  equal(languageListForSelect(first, selectScreenReloading(first, 'ja', false)), null, '読み込み前は読み込み中');
++  equal(languageListForSelect(first, selectScreenReloading(first)), null, '読み込み前は読み込み中');
+   const [a, b] = await Promise.all([openNew(store), openNew(store)]);
+   equal(counter.reads, 1);
+   deepEqual(a.settled, OK.supportedLanguages);
    deepEqual(b.settled, OK.supportedLanguages);
  });
  

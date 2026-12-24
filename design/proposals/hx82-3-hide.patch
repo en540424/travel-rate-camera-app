@@ -31,10 +31,10 @@ index 0000000..c56febe
 +}
 diff --git a/src/lib/proplus/record-delete-cleanup.test.mjs b/src/lib/proplus/record-delete-cleanup.test.mjs
 new file mode 100644
-index 0000000..8a07e76
+index 0000000..f1ac4ab
 --- /dev/null
 +++ b/src/lib/proplus/record-delete-cleanup.test.mjs
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,172 @@
 +/**
 + * 記録を消した後の、場所との結び付きの片付け（H-X82 ③）。本物の engine・`history.ts` の削除・合図を、偽のファイルと偽の DB で動かす。
 + */
@@ -174,6 +174,39 @@ index 0000000..8a07e76
 +  off();
 +  assert.match(readFileSync('src/stores/proplus-store.ts', 'utf8'), /onRecordsDeleted\(\(read\) => useProPlusStore\.getState\(\)\.reconcileAllRecords\(read\)\.catch\(/);
 +});
++
++test('控え（`.bak`）から読んだ起動では動かさない：DB も読まず、何も書かない（控えが本体にならない）', async () => {
++  const w = await world();
++  w.off();
++  // 2 回目の保存で控えができる。本体を失わせて、控えから読み直す
++  await w.engine.apply((s) => ({ ok: true, state: { ...s }, value: null }));
++  w.env.files.delete(L.v2.main);
++  let n = 0;
++  const engine = E.createProPlusEngine({
++    io: w.env.io, kv: w.env.kv, layout: L, attachmentsEnabled: false, now: () => new Date(), newId: () => `b${++n}`, getT: () => createTranslator(DICTIONARIES, 'ja'),
++  });
++  engine.setAccess('full');
++  await engine.load();
++  assert.equal(engine.getState().source, 'v2_bak');
++  assert.equal(engine.getState().data.links.length, 5);
++  const before = JSON.stringify([...w.env.files]);
++  let reads = 0;
++  await engine.reconcileAllRecords(async () => (reads++, []));
++  await engine.reconcileAllRecords(new Set());
++  assert.deepEqual([reads, engine.getState().source, engine.getState().data.links.length, JSON.stringify([...w.env.files]) === before], [0, 'v2_bak', 5, true]);
++});
++
++test('結び付きが 500 件を超えても、区切って全部を読む（生きている記録の結び付きは外れない）', async (t) => {
++  const w = await world();
++  t.after(w.off);
++  const ids = Array.from({ length: 1203 }, (_, i) => i + 1);
++  await w.engine.apply((s) => ({ ok: true, state: { ...s, links: ids.map((historyId) => ({ historyId, placeId: 'manual' })) }, value: null }));
++  const db = fakeDb(ids);
++  await H.deleteHistory(db, 501);
++  assert.deepEqual(await w.done(), ['fulfilled']);
++  assert.deepEqual(w.linked(), ids.filter((id) => id !== 501));
++  assert.equal(db.reads, 3);
++});
 diff --git a/src/db/queries/history.ts b/src/db/queries/history.ts
 index 258293c..877f8ce 100644
 --- a/src/db/queries/history.ts
@@ -225,10 +258,10 @@ index 258293c..877f8ce 100644
  
  /** 画像URIを更新（null で画像削除） */
 diff --git a/src/lib/proplus/proplus-engine-core.ts b/src/lib/proplus/proplus-engine-core.ts
-index 9215b81..300abb0 100644
+index 9215b81..efe034c 100644
 --- a/src/lib/proplus/proplus-engine-core.ts
 +++ b/src/lib/proplus/proplus-engine-core.ts
-@@ -668,13 +668,24 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
+@@ -668,13 +668,25 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
  
      /**
       * 記録の削除後に、消えた記録への紐付けを整理する（版 2 の `reconcileWithRecordsV2`）。**全旅行の記録IDを渡すこと**
@@ -240,7 +273,9 @@ index 9215b81..300abb0 100644
 -    reconcileAllRecords(allHistoryIds: ReadonlySet<number>): Promise<void> {
 +    reconcileAllRecords(records: ReadonlySet<number> | ((linked: number[]) => Promise<number[]>)): Promise<void> {
        return enqueue(async () => {
-         if (gate(deps.getT()) !== null) return;
+-        if (gate(deps.getT()) !== null) return;
++        // 控え（`.bak`）から読んだ起動では動かさない：ここで保存すると、記録を消しただけで古い控えが本体になり、知らせが消え、控えに無い添付のファイルが掃除される
++        if (gate(deps.getT()) !== null || state.source === 'v2_bak') return;
 +        let existing: ReadonlySet<number>;
 +        if (typeof records === 'function') {
 +          const linked = [...new Set(state.data.links.map((l) => l.historyId))];

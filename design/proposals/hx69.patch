@@ -7,7 +7,7 @@ index 946e1c1..837019b 100644
  import { useAllHistory } from '@/hooks/use-all-history';
  import { ProPlusShortcut } from '@/components/proplus/proplus-shortcut';
 +import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
- import { useProPlusAccess, useProPlusEntryVisible } from '@/hooks/use-proplus';
+ import { useProPlusAccess, useProPlusEntryVisible, useProPlusShortcutBodyKey } from '@/hooks/use-proplus';
  import { useTrips } from '@/hooks/use-trips';
  import { type TypedTranslator, useT } from '@/i18n';
 @@ -31,7 +32,6 @@ import {

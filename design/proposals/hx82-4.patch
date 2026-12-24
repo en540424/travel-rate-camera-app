@@ -1,8 +1,8 @@
 diff --git a/src/lib/proplus/search-normalize-core.ts b/src/lib/proplus/search-normalize-core.ts
-index d4f22ad..8496ab6 100644
+index d4f22ad..1dfdd06 100644
 --- a/src/lib/proplus/search-normalize-core.ts
 +++ b/src/lib/proplus/search-normalize-core.ts
-@@ -8,13 +8,40 @@
+@@ -8,13 +8,62 @@
   * 小文字化（`toLowerCase`）の癖を2つ揃える（独立検品 P の指摘）：
   * - 語末のシグマ：`Σ` は語末で `ς`、それ以外で `σ` に小文字化される（`ΟΣ` → `ος`・`ΟΣΑ` → `οσα`）。`ς` → `σ` に揃え、`ΟΣ` が `ΟΣΑ` で見つかる
   * - `İ`（ドット付きの大文字 I）は `i` + U+0307（結合ドット）に小文字化される。`i` の後の U+0307 を外し、`İSTANBUL` が `istanbul` で見つかる
@@ -22,15 +22,37 @@ index d4f22ad..8496ab6 100644
 + * 元の比べ方に**足して**使う（畳んだ比べ方だけにしない）ので、前に当たった物は必ず当たる
 + */
 +export function foldForSearch(s: string): string {
-+  return s.replace(/[\u00c0-\u017f]/g, (c) => {
-+    if (c === '\u00df') return 'ss';
-+    const base = c.normalize('NFD').charAt(0);
-+    return base >= 'a' && base <= 'z' ? base : c;
-+  });
++  if (!FOLDABLE.test(s)) return s;
++  let folded = foldedCache.get(s);
++  if (folded === undefined) {
++    folded = s.replace(FOLDABLE_ALL, (c) => FOLDED[c.charCodeAt(0) - 0xc0]);
++    if (foldedCache.size >= FOLDED_CACHE_MAX) foldedCache.clear();
++    foldedCache.set(s, folded);
++  }
++  return folded;
 +}
 +
++/** 畳んだ欄の控え（1 つの行を分けた語の数だけ畳み直さない）。行の欄の数より十分に大きく、溜め続けない */
++const foldedCache = new Map<string, string>();
++const FOLDED_CACHE_MAX = 16;
++
++const FOLDABLE = /[\u00c0-\u017f]/;
++const FOLDABLE_ALL = /[\u00c0-\u017f]/g;
++/** U+00C0〜U+017F の置き換え先（1 回だけ作る。行ごとに分解し直さない） */
++const FOLDED: readonly string[] = Array.from({ length: 0x17f - 0xc0 + 1 }, (_, i) => {
++  const c = String.fromCharCode(0xc0 + i);
++  if (c === '\u00df') return 'ss';
++  const base = c.normalize('NFD').charAt(0);
++  return base >= 'a' && base <= 'z' ? base : c;
++});
++
 +export type SearchFold = (s: string) => string;
-+const foldSharpS: SearchFold = (s) => s.replace(/\u00df/g, 'ss');
++const foldSharpS: SearchFold = (s) => (s.includes('\u00df') ? s.replace(/\u00df/g, 'ss') : s);
++
++/** 語にも欄にも畳む字が無ければ、畳んでも比べる文字は変わらない（畳んだ比べ方を省いてよい） */
++export function foldChangesNothing(needle: string, field: string): boolean {
++  return !FOLDABLE.test(needle) && !FOLDABLE.test(field);
++}
 +
 +/**
 + * 元の比べ方で当たらない時に、順に試す組（欄に掛ける畳み・探す語）。語に記号が無ければ、記号を外した欄も探す（`cafe` → `Café`）。
@@ -46,7 +68,7 @@ index d4f22ad..8496ab6 100644
   * 検索語から「比べる語」を作る（正規化 → 前後の空白を除く）。**メモリの検索・記録のメモの検索・空かどうかの判定は、すべてこの1つを使う**
   * （片方だけ正規化する・別々に作ると、全角の空白だけの語・全角の英数の語の扱いが画面ごとにずれる）。文字列でなければ空。空なら「検索しない」
 diff --git a/src/lib/proplus/search-terms-core.ts b/src/lib/proplus/search-terms-core.ts
-index 994bd17..b21467f 100644
+index 994bd17..b7aabe5 100644
 --- a/src/lib/proplus/search-terms-core.ts
 +++ b/src/lib/proplus/search-terms-core.ts
 @@ -22,7 +22,7 @@
@@ -54,7 +76,7 @@ index 994bd17..b21467f 100644
  import { isAppLanguage, type AppLanguage } from '../../i18n/i18n-core';
  
 -import { normalizeForSearch, searchNeedle } from './search-normalize-core';
-+import { foldTries, normalizeForSearch, searchNeedle, type SearchFold } from './search-normalize-core';
++import { foldChangesNothing, foldTries, normalizeForSearch, searchNeedle, type SearchFold } from './search-normalize-core';
  import type { EventKind } from './trip-events-core';
  
  export const SEARCH_TERMS_MAX = 4;
@@ -87,40 +109,43 @@ index 994bd17..b21467f 100644
  }
  
  /** `field` は `normalizeForSearch` を通した後の文字 */
- export function fieldHasTerm(field: string, term: TermMatcher): boolean {
+-export function fieldHasTerm(field: string, term: TermMatcher): boolean {
 -  return term.loose ? contains(stripAccents(field), stripAccents(term.text), term.match) : contains(field, term.text, term.match);
++export function fieldHasTerm(field: string, term: TermMatcher, fold = true): boolean {
 +  if (term.loose ? contains(stripAccents(field), stripAccents(term.text), term.match) : contains(field, term.text, term.match)) return true;
-+  return hasFolded(field, term);
++  return fold && hasFolded(field, term);
 +}
 +
 +/** 畳めば欄に語があるか。短い語は畳まない（`LOOSE_MIN` と同じ理由：別の語になる） */
 +function hasFolded(field: string, term: TermMatcher): boolean {
-+  return term.text.length >= LOOSE_MIN && foldTries(term.text).some(([fold, text]) => contains(fold(field), text, term.match));
++  return term.text.length >= LOOSE_MIN && !foldChangesNothing(term.text, field) && foldTries(term.text).some(([fold, text]) => contains(fold(field), text, term.match));
  }
  
  /**
-@@ -951,9 +969,11 @@ export function matchSearchFields(
+@@ -947,13 +965,17 @@ export function fieldHasTerm(field: string, term: TermMatcher): boolean {
+  */
+ export function matchSearchFields(
+   fields: readonly (string | null | undefined)[], parsed: ParsedSearch, eventKind?: EventKind,
++  /** false：アクセント・`ß` を畳む比べ方（H-X82 ④）を使わない。呼び手は「畳んで当たるだけの行」を後ろへ回すのに使う */
++  fold = true,
+ ): MatchTier | null {
    if (parsed.phrase === '') return null;
    const texts = fields.filter((f): f is string => typeof f === 'string').map(normalizeForSearch);
    if (texts.some((t) => t.includes(parsed.phrase))) return 'phrase';
-+  if (foldTries(parsed.phrase).some(([fold, phrase]) => texts.some((t) => fold(t).includes(phrase)))) return 'phrase';
++  if (fold && foldTries(parsed.phrase).some(([f, phrase]) => texts.some((t) => !foldChangesNothing(parsed.phrase, t) && f(t).includes(phrase)))) return 'phrase';
    // アクセントを外した欄は、要る時に 1 回だけ作る（記録のメモは件数が多い）
    let plain: string[] | undefined;
    const has = (m: TermMatcher) => {
-+    if (texts.some((t) => hasFolded(t, m))) return true;
++    if (fold && texts.some((t) => hasFolded(t, m))) return true;
      if (!m.loose) return texts.some((t) => contains(t, m.text, m.match));
      plain ??= texts.map(stripAccents);
      const text = stripAccents(m.text);
 diff --git a/src/lib/proplus/proplus-search-core.ts b/src/lib/proplus/proplus-search-core.ts
-index 068886d..1b1f336 100644
+index 068886d..ec1ffef 100644
 --- a/src/lib/proplus/proplus-search-core.ts
 +++ b/src/lib/proplus/proplus-search-core.ts
-@@ -21,10 +21,10 @@ import {
- import { openableMapUrl } from './map-link-core';
- import type { Place } from './places-core';
- import { eventRange, hasUsableEnd, isValidTimeZone, parseLocal, type TripEvent } from './trip-events-core';
--import { normalizeForSearch, searchNeedle } from './search-normalize-core';
-+import { foldForSearch, foldTries, normalizeForSearch, searchNeedle } from './search-normalize-core';
+@@ -24,7 +24,7 @@ import { eventRange, hasUsableEnd, isValidTimeZone, parseLocal, type TripEvent }
+ import { normalizeForSearch, searchNeedle } from './search-normalize-core';
  import { fieldHasTerm, isNameTerm, MATCH_TIERS, matchSearchFields, parseSearchTerms, type ParsedSearch } from './search-terms-core';
  
 -export { normalizeForSearch, searchNeedle } from './search-normalize-core';
@@ -133,31 +158,68 @@ index 068886d..1b1f336 100644
  
  // `whole`：分野でない語が全部ある（出すかの判定）。`named`：名指し（地名・便名）が全部ある行は 0、ほかは 1（並びの判定だけ）
 -type Hit<T> = { row: T; rank: number; whole: boolean; named: number };
-+// `folded`：語のままの一致のうち、畳んで（`foldForSearch`）はじめて当たった行は 1
++// `folded`：畳んで（アクセント・`ß`。H-X82 ④）はじめて出る行は 1。畳まない時の結果の後ろに足す
 +type Hit<T> = { row: T; rank: number; whole: boolean; named: number; folded: number };
  // メソッドの形にする（`pick` の行の型から予定の型へ、そのまま渡せる）
  type When<T> = { upcoming(row: T): boolean; group(row: T): number; start(row: T): number };
  
-@@ -77,7 +78,10 @@ function pick<T extends { id: string; updatedAt: string; deletedAt: string | nul
+@@ -69,26 +70,38 @@ function pick<T extends { id: string; updatedAt: string; deletedAt: string | nul
+   let hits: Hit<T>[] = [];
+   const others = parsed.terms.filter((x) => !x.domain);
+   const names = others.filter(isNameTerm);
+-  const hasAll = (row: T, terms: typeof others) => {
++  const hasAll = (row: T, terms: typeof others, fold: boolean) => {
+     if (terms.length === 0) return false;
+     const texts = fields(row).filter((f): f is string => typeof f === 'string').map(normalizeForSearch);
+-    return terms.every((m) => texts.some((f) => fieldHasTerm(f, m)));
++    return terms.every((m) => texts.some((f) => fieldHasTerm(f, m, fold)));
+   };
    for (const row of rows) {
      if (row.deletedAt !== null || (tripId !== undefined && tripOf(row) !== tripId)) continue;
-     const tier = matchSearchFields(fields(row), parsed, event?.kindOf(row));
+-    const tier = matchSearchFields(fields(row), parsed, event?.kindOf(row));
 -    if (tier !== null) hits.push({ row, rank: MATCH_TIERS.indexOf(tier), whole: hasAll(row, others), named: hasAll(row, names) ? 0 : 1 });
-+    if (tier !== null) {
-+      const folded = tier === 'phrase' && !fields(row).some((f) => typeof f === 'string' && normalizeForSearch(f).includes(parsed.phrase)) ? 1 : 0;
-+      hits.push({ row, rank: MATCH_TIERS.indexOf(tier), whole: hasAll(row, others), named: hasAll(row, names) ? 0 : 1, folded });
-+    }
++    // 畳まない比べ方で当たる行の段・並びは、畳む比べ方を足す前と同じにする
++    // 畳んでも当たらない行は、畳まなくても当たらない
++    const any = matchSearchFields(fields(row), parsed, event?.kindOf(row));
++    if (any === null) continue;
++    const plain = matchSearchFields(fields(row), parsed, event?.kindOf(row), false);
++    const tier = plain ?? any;
++    const fold = plain === null;
++    hits.push({ row, rank: MATCH_TIERS.indexOf(tier), whole: hasAll(row, others, fold), named: hasAll(row, names, fold) ? 0 : 1, folded: fold ? 1 : 0 });
    }
    // 上の段がある時、種類だけの一致は、分野でない語が全部ある予定と、広い分野の語の、まだ終わっていない予定だけ
-   if (event && hits.some((h) => h.rank < KIND_RANK)) {
-@@ -89,6 +93,7 @@ function pick<T extends { id: string; updatedAt: string; deletedAt: string | nul
+-  if (event && hits.some((h) => h.rank < KIND_RANK)) {
+-    hits = hits.filter((h) => h.rank < KIND_RANK || h.whole || (parsed.wideKinds.includes(event.kindOf(h.row)) && event.when.upcoming(h.row)));
++  if (event && hits.some((h) => h.folded === 0 && h.rank < KIND_RANK)) {
++    hits = hits.flatMap((h) => {
++      if (h.rank < KIND_RANK || h.whole || (parsed.wideKinds.includes(event.kindOf(h.row)) && event.when.upcoming(h.row))) return [h];
++      // ここで落ちる種類だけの一致でも、畳めば中身が当たる行は、畳んで当たる行として後ろへ足す
++      const rank = MATCH_TIERS.indexOf(matchSearchFields(fields(h.row), parsed, event.kindOf(h.row)) ?? 'kind');
++      return rank < KIND_RANK ? [{ ...h, rank, folded: 1 }] : [];
++    });
    }
-   // 語のままの一致が先頭。次に分野でない語が全部ある行（終わった予定でも上）。予定の残りは、終わっていない物が先（段の順 → 近い順）
-   hits.sort((a, b) => Number(a.rank > 0) - Number(b.rank > 0)
-+    || a.folded - b.folded
+   // まだ終わっていない予定に名指しの行があれば、終わった名指しの行は上げない（出す・出さないは変えない）
+-  if (event && hits.some((h) => h.named === 0 && event.when.upcoming(h.row))) {
++  if (event && hits.some((h) => h.folded === 0 && h.named === 0 && event.when.upcoming(h.row))) {
+     for (const h of hits) if (!event.when.upcoming(h.row)) h.named = 1;
+   }
+-  // 語のままの一致が先頭。次に分野でない語が全部ある行（終わった予定でも上）。予定の残りは、終わっていない物が先（段の順 → 近い順）
+-  hits.sort((a, b) => Number(a.rank > 0) - Number(b.rank > 0)
++  // 畳んで当たるだけの行はいつも後ろ。その中と前の行は、それぞれ次の順：語のままの一致が先頭。次に分野でない語が全部ある行（終わった予定でも上）。予定の残りは、終わっていない物が先（段の順 → 近い順）
++  hits.sort((a, b) => a.folded - b.folded
++    || Number(a.rank > 0) - Number(b.rank > 0)
      || (a.rank > 0 ? a.named - b.named : 0)
      || (a.rank > 0 && event ? event.when.group(a.row) - event.when.group(b.row) : 0)
      || a.rank - b.rank
+@@ -98,7 +111,7 @@ function pick<T extends { id: string; updatedAt: string; deletedAt: string | nul
+   const group: SearchGroup<T> = { items: toKnown ? items.map(toKnown) : items, total: hits.length };
+   // 時・日を聞いている時と、分野でない語が全部ある予定がある時は、予定が答えなので後ろへ回さない
+   const asksWhen = parsed.questions.some((x) => x.kind === 'time' || x.kind === 'date');
+-  if (event && !asksWhen && parsed.wideKinds.length === 0 && hits.length > 0 && hits.every((h) => h.rank === KIND_RANK && !h.whole)) group.kindOnly = true;
++  if (event && !asksWhen && parsed.wideKinds.length === 0 && hits.length > 0 && hits[0].folded === 0 && hits.every((h) => h.folded === 1 || (h.rank === KIND_RANK && !h.whole))) group.kindOnly = true;
+   return group;
+ }
+ 
 diff --git a/src/lib/proplus/search-screen-core.ts b/src/lib/proplus/search-screen-core.ts
 index d272fda..84760ea 100644
 --- a/src/lib/proplus/search-screen-core.ts
@@ -218,7 +280,7 @@ index d272fda..84760ea 100644
      if (typeof f !== 'string') continue;
      const x = buildTermExcerpt(f, parsed);
 diff --git a/src/db/queries/history-search.ts b/src/db/queries/history-search.ts
-index 6583ec4..a852220 100644
+index 6583ec4..fbfd994 100644
 --- a/src/db/queries/history-search.ts
 +++ b/src/db/queries/history-search.ts
 @@ -28,7 +28,7 @@
@@ -242,7 +304,7 @@ index 6583ec4..a852220 100644
      // ほかの値を含む長い値は要らない（`airplane` は `plane` の LIKE が拾う）
      const needed = texts.filter((x) => !texts.some((y) => y !== x && x.includes(y)));
      if (needed.length === 0) return null;
-@@ -136,7 +139,13 @@ function newestMatches(rows: readonly HistoryMemoHit[], match: (memo: string) =>
+@@ -136,12 +139,31 @@ function newestMatches(rows: readonly HistoryMemoHit[], match: (memo: string) =>
    return hits.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : b.id - a.id));
  }
  
@@ -254,21 +316,55 @@ index 6583ec4..a852220 100644
 +  const n = normalizeForSearch(memo);
 +  return foldTries(needle).some(([fold, word]) => fold(n).includes(word));
 +};
++
++/** 畳む比べ方まで当てて、当たり得る行だけにする（大半の当たらない行を、組ごとに比べ直さない。畳まずに当たる行は、畳んでも当たる） */
++function candidates(rows: readonly HistoryMemoHit[], needle: string, parsed: ParsedSearch | null): HistoryMemoHit[] {
++  return rows.filter((r) => typeof r.memo === 'string' && (includesPhrase(r.memo, needle) || (parsed !== null && matchSearchFields([r.memo], parsed) !== null)));
++}
  
- /** 語のままではないが、分けた語で当たる行（新しい順）。`exact`（語のままの結果）の記録は入れない（読む間に書き換わると、両方に当たり得る） */
- function termMatches(rows: readonly HistoryMemoHit[], parsed: ParsedSearch, exact: readonly HistoryMemoHit[]): HistoryMemoHit[] {
-@@ -153,7 +162,9 @@ export function selectHistoryMemoHits(
+-/** 語のままではないが、分けた語で当たる行（新しい順）。`exact`（語のままの結果）の記録は入れない（読む間に書き換わると、両方に当たり得る） */
+-function termMatches(rows: readonly HistoryMemoHit[], parsed: ParsedSearch, exact: readonly HistoryMemoHit[]): HistoryMemoHit[] {
+-  const taken = new Set(exact.map((r) => r.id));
+-  return newestMatches(rows, (memo) => !includesPhrase(memo, parsed.phrase) && matchSearchFields([memo], parsed) !== null).filter((r) => !taken.has(r.id));
++/** 語のままではないが、分けた語で当たる行（新しい順）。`taken` の記録は入れない（読む間に書き換わると、両方に当たり得る） */
++function termMatches(rows: readonly HistoryMemoHit[], parsed: ParsedSearch, taken: readonly HistoryMemoHit[]): HistoryMemoHit[] {
++  const ids = new Set(taken.map((r) => r.id));
++  return newestMatches(rows, (memo) => !includesExact(memo, parsed.phrase) && matchSearchFields([memo], parsed, undefined, false) !== null).filter((r) => !ids.has(r.id));
++}
++
++/** 畳んではじめて当たる行（新しい順。H-X82 ④）。いつも語のまま・分けた語の行の後ろに足す */
++function foldedMatches(rows: readonly HistoryMemoHit[], needle: string, parsed: ParsedSearch | null, taken: readonly HistoryMemoHit[]): HistoryMemoHit[] {
++  const ids = new Set(taken.map((r) => r.id));
++  // `rows` は `candidates` を通した物（畳めば当たる）
++  return newestMatches(rows, (memo) => !includesExact(memo, needle) && (parsed === null || matchSearchFields([memo], parsed, undefined, false) === null))
++    .filter((r) => !ids.has(r.id));
+ }
+ 
+ /**
+@@ -153,8 +175,11 @@ export function selectHistoryMemoHits(
  ): HistoryMemoSearchResult {
    if (needle === '') return { rows: [], hasMore: false, scanCapped: false };
    const parsed = language === undefined ? null : parseSearchTerms(needle, language);
 -  const hits = newestMatches(rows, (memo) => includesPhrase(memo, needle));
-+  // 打ったとおりに当たる行が先。畳んではじめて当たる行は、その後ろ（件数の上限で、前から出ていた行を押し出さない）
-+  const hits = newestMatches(rows, (memo) => includesExact(memo, needle));
-+  hits.push(...newestMatches(rows, (memo) => !includesExact(memo, needle) && includesPhrase(memo, needle)));
-   if (parsed !== null && addsMatches(parsed)) hits.push(...termMatches(rows, parsed, hits));
+-  if (parsed !== null && addsMatches(parsed)) hits.push(...termMatches(rows, parsed, hits));
++  const terms = parsed !== null && addsMatches(parsed) ? parsed : null;
++  const found = candidates(rows, needle, terms);
++  const hits = newestMatches(found, (memo) => includesExact(memo, needle));
++  if (terms !== null) hits.push(...termMatches(found, terms, hits));
++  hits.push(...foldedMatches(found, needle, terms, hits));
    return { rows: hits.slice(0, limit), hasMore: hits.length > limit, scanCapped };
  }
-@@ -174,7 +185,8 @@ export async function searchHistoryMemo(
+ 
+@@ -166,7 +191,7 @@ export function clampHistoryMemoLimit(limit: unknown): number {
+ 
+ /**
+  * 記録のメモを検索する（読み取りだけ）。語は `searchNeedle`（NFKC → 小文字 → 前後の空白を除く）で作り、空なら何も読まない。
+- * 結果は語のままの一致（新しい順）→ 分けた語の一致（新しい順。`language` を渡した時だけ）の順で `limit` 件まで（`limit + 1` 件目があれば `hasMore`）
++ * 結果は語のままの一致（新しい順）→ 分けた語の一致（新しい順。`language` を渡した時だけ）→ 畳んで当たるだけの行（新しい順）の順で `limit` 件まで（`limit + 1` 件目があれば `hasMore`）
+  */
+ export async function searchHistoryMemo(
+   db: Pick<SQLiteDatabase, 'getAllAsync'>, query: string, limit: number = HISTORY_MEMO_LIMIT_DEFAULT, language?: AppLanguage,
+@@ -174,13 +199,14 @@ export async function searchHistoryMemo(
    const needle = searchNeedle(query);
    if (needle === '') return { rows: [], hasMore: false, scanCapped: false };
    const max = clampHistoryMemoLimit(limit);
@@ -277,13 +373,35 @@ index 6583ec4..a852220 100644
 +  const asciiRows = await db.getAllAsync<HistoryMemoHit>(HISTORY_MEMO_LIKE_SQL, `%${escapeLike(foldForSearch(needle))}%`, max + 1);
    const otherRows = await db.getAllAsync<HistoryMemoHit>(HISTORY_MEMO_SCAN_SQL, HISTORY_MEMO_SCAN_MAX + 1);
    const merged = capHistoryMemoRows(asciiRows, otherRows, HISTORY_MEMO_SCAN_MAX);
-   const exact = selectHistoryMemoHits(merged.rows, needle, max, merged.scanCapped);
+-  const exact = selectHistoryMemoHits(merged.rows, needle, max, merged.scanCapped);
+-  if (language === undefined || exact.hasMore) return exact;
+-  const parsed = parseSearchTerms(needle, language);
+-  if (!addsMatches(parsed)) return exact;
++  const exact = newestMatches(merged.rows, (memo) => includesExact(memo, needle));
++  const parsed = language === undefined ? null : parseSearchTerms(needle, language);
++  // 打ったとおりの行だけで上限を超えるなら、分けた語は読まない。畳んで当たる行は後ろなので、ここでは数えない
++  if (parsed === null || !addsMatches(parsed) || exact.length > max) return selectHistoryMemoHits(merged.rows, needle, max, merged.scanCapped, language);
+ 
+   const params = historyTermParams(parsed);
+   const read = params === null
+@@ -191,6 +217,9 @@ export async function searchHistoryMemo(
+   const ascii = truncated ? read.slice(0, HISTORY_MEMO_SCAN_MAX) : read;
+   const pool = capHistoryMemoRows(ascii, otherRows, HISTORY_MEMO_SCAN_MAX);
+   const rows = truncated ? pool.rows.filter((r) => !isOlderHistoryRow(r, ascii[ascii.length - 1])) : pool.rows;
+-  const all = [...exact.rows, ...termMatches(rows, parsed, exact.rows)];
+-  return { rows: all.slice(0, max), hasMore: all.length > max, scanCapped: exact.scanCapped || truncated };
++  const found = candidates(rows, needle, parsed);
++  const all = [...exact, ...termMatches(found, parsed, exact)];
++  const seenFrom = truncated ? merged.rows.filter((r) => !isOlderHistoryRow(r, ascii[ascii.length - 1])) : merged.rows;
++  all.push(...foldedMatches([...candidates(seenFrom, needle, parsed), ...found], needle, parsed, all));
++  return { rows: all.slice(0, max), hasMore: all.length > max, scanCapped: merged.scanCapped || truncated };
+ }
 diff --git a/src/lib/proplus/search-fold.test.mjs b/src/lib/proplus/search-fold.test.mjs
 new file mode 100644
-index 0000000..fc6f37d
+index 0000000..d51f7d0
 --- /dev/null
 +++ b/src/lib/proplus/search-fold.test.mjs
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,97 @@
 +/**
 + * H-X82 ④：`cafe` と `Café`・`ß` と `ss` を同じ物として探す。記号は片方に無い時だけ同じにする。日本語の濁点・ハングル・タイ文字は変えない。
 + */
@@ -345,6 +463,41 @@ index 0000000..fc6f37d
 +  const db = { getAllAsync: async (sql, ...p) => { if (sql === H.HISTORY_MEMO_LIKE_SQL) likes.push(p[0]); return []; } };
 +  for (const q of ['café', 'Straße', 'cafe', '渋谷']) await H.searchHistoryMemo(db, q);
 +  assert.deepEqual(likes, ['%cafe%', '%strasse%', '%cafe%', '%渋谷%']);
++});
++
++const event = (id, kind, title) => ({ id, tripId: 1, kind, title, startsLocal: '2026-12-29T10:00', endsLocal: null, tz: 'Europe/Paris', allDay: false, placeId: null, memo: '', createdAt: T0, updatedAt: T0, deletedAt: null });
++const NOW_MS = Date.parse('2026-12-20T00:00:00.000Z');
++
++test('畳んだ一致が増えても、種類だけで出ていた予定は消えない（一覧の全体）', () => {
++  for (const [q, lang, kind, word] of [['train', 'ja', 'transport', 'Entraînement'], ['train', 'en', 'transport', 'Entraînement'], ['cafe', 'en', 'meal', 'Caféhaus'], ['cafe', 'ja', 'meal', 'Caféhaus']]) {
++    const events = [event('a', kind, '移動と食事'), event('b', kind, 'xyz')];
++    const run = (list) => Q.searchProPlus({ ...V.EMPTY_PROPLUS_STATE_V2, events: list }, q, { language: lang, nowMs: NOW_MS }).events;
++    const before = run(events);
++    assert.deepEqual(before.items.map((e) => e.id), ['a', 'b'], `${q} ${lang}`);
++    const after = run([...events, event('z', 'other', word)]);
++    assert.deepEqual(after.items.map((e) => e.id), ['a', 'b', 'z'], `${q} ${lang}`);
++    assert.equal(after.kindOnly, before.kindOnly);
++  }
++});
++
++test('畳んで当たるだけの行は、分けた語で当たる行より後ろ（記録のメモ・Pro+ のデータ）', async () => {
++  const row = (id, memo) => ({ id, memo, trip_id: 1, created_at: `2026-01-01 00:00:${String(id).padStart(2, '0')}`, entry_date: null });
++  const rows = [row(1, 'Ticket museum'), row(2, 'travel pass'), row(3, 'beverage')];
++  assert.deepEqual(H.selectHistoryMemoHits(rows, 'vé', 50, false, 'vi').rows.map((r) => r.id), [1, 3, 2]);
++  const s = { ...V.EMPTY_PROPLUS_STATE_V2, notes: [note('t', 'Ticket museum'), note('p', 'travel pass', '2026-12-21T00:00:00.000Z')] };
++  assert.deepEqual(Q.searchProPlus(s, 'vé', { language: 'vi' }).notes.items.map((n) => n.id), ['t', 'p']);
++  // 60 件の畳んだだけの行が在っても、分けた語の行は 50 件から落ちない
++  const many = [...Array.from({ length: 60 }, (_, i) => ({ ...row(1, `travel pass ${i}`), id: 100 + i, created_at: '2026-02-01 00:00:00' })), row(1, 'Ticket museum')];
++  const db = {
++    getAllAsync: async (sql, ...p) => {
++      const like = (memo, x) => memo.toLowerCase().includes(x.replace(/^%|%$/g, ''));
++      if (sql === H.HISTORY_MEMO_SCAN_SQL) return [];
++      if (sql === H.HISTORY_MEMO_LIKE_SQL) return many.filter((r) => like(r.memo, p[0])).slice(0, p[1]);
++      return many.filter((r) => p.slice(0, -1).some((x) => like(r.memo, x)));
++    },
++  };
++  const found = await H.searchHistoryMemo(db, 'vé', 50, 'vi');
++  assert.deepEqual([found.rows.length, found.rows[0].memo, found.hasMore], [50, 'Ticket museum', true]);
 +});
 diff --git a/src/db/queries/history-search.test.mjs b/src/db/queries/history-search.test.mjs
 index 0905730..407caf6 100644
@@ -480,7 +633,7 @@ index 3d522cd..fa9a729 100644
    // 2 字の語は外さない（vé と về、où と ou）
    assert.equal(match('vé', 'vi', 'về nhà'), null);
 diff --git a/src/lib/proplus/search-u3.test.mjs b/src/lib/proplus/search-u3.test.mjs
-index 37d7803..0dd66d9 100644
+index 37d7803..6c6c439 100644
 --- a/src/lib/proplus/search-u3.test.mjs
 +++ b/src/lib/proplus/search-u3.test.mjs
 @@ -546,8 +546,10 @@ function bruteHistory(rows, q, lang, limit) {
@@ -489,10 +642,69 @@ index 37d7803..0dd66d9 100644
    const exact = sorted.filter((r) => Q.normalizeForSearch(r.memo).includes(needle));
 -  const rest = sorted.filter((r) => !exact.includes(r) && T.matchSearchFields([r.memo], parsed) !== null);
 -  const all = [...exact, ...rest];
-+  // 畳んではじめて当たる語のままの行（`phrase` の段）は、打ったとおりの行の次
-+  const folded = sorted.filter((r) => !exact.includes(r) && T.matchSearchFields([r.memo], parsed) === 'phrase');
-+  const rest = sorted.filter((r) => !exact.includes(r) && !folded.includes(r) && T.matchSearchFields([r.memo], parsed) !== null);
-+  const all = [...exact, ...folded, ...rest];
++  // 分けた語の行は、畳まない比べ方で当たる物。畳んではじめて当たる行は、いちばん後ろ
++  const rest = sorted.filter((r) => !exact.includes(r) && T.matchSearchFields([r.memo], parsed, undefined, false) !== null);
++  const folded = sorted.filter((r) => !exact.includes(r) && !rest.includes(r) && T.matchSearchFields([r.memo], parsed) !== null);
++  const all = [...exact, ...rest, ...folded];
    return { ids: all.slice(0, limit).map((r) => r.id), hasMore: all.length > limit };
  }
  
+diff --git a/scripts/proplus-mutation-check.mjs b/scripts/proplus-mutation-check.mjs
+index 9bf1b2c..bcff0c4 100644
+--- a/scripts/proplus-mutation-check.mjs
++++ b/scripts/proplus-mutation-check.mjs
+@@ -225,7 +225,7 @@ const MUTANTS = [
+   { id: 'W18-13 記録のメモの上限（limit 件）を外す', file: HISTC, find: 'rows: hits.slice(0, limit)', replace: 'rows: hits', tests: [HISTT] },
+   { id: 'W18-14 読む件数の上限に達しても scanCapped を立てない', file: HISTC, find: 'const scanCapped = otherRowsRead.length > scanMax;', replace: 'const scanCapped = false;', tests: [HISTT] },
+   { id: 'W18-15 空の語でも DB を読む', file: HISTC, find: "  const needle = searchNeedle(query);\n  if (needle === '') return { rows: [], hasMore: false, scanCapped: false };\n  const max", replace: '  const needle = searchNeedle(query);\n  const max', tests: [HISTT] },
+-  { id: 'W18-16 SQL の読む件数を limit + 1 から limit へ（「ほか」が分からない）', file: HISTC, find: '`%${escapeLike(needle)}%`, max + 1)', replace: '`%${escapeLike(needle)}%`, max)', tests: [HISTT] },
++  { id: 'W18-16 SQL の読む件数を limit + 1 から limit へ（「ほか」が分からない）', file: HISTC, find: '`%${escapeLike(foldForSearch(needle))}%`, max + 1)', replace: '`%${escapeLike(foldForSearch(needle))}%`, max)', tests: [HISTT] },
+   { id: 'W18-17 新しい順を古い順にする', file: HISTC, find: "const ORDER = 'ORDER BY created_at DESC, id DESC';", replace: "const ORDER = 'ORDER BY created_at ASC, id ASC';", tests: [HISTT] },
+   { id: 'W18-18 upsell でも画面を出す（権限の確かめを外す）', file: SCOREC, find: "if (!proPlusCapability(i.access, 'search').view) return { kind: 'upsell' };", replace: '', tests: [SCORET] },
+   { id: 'W18-19 read_only では検索できなくする（編集の権限を見る）', file: SCOREC, find: "proPlusCapability(i.access, 'search').view", replace: "proPlusCapability(i.access, 'search').edit", tests: [SCORET] },
+@@ -964,15 +964,15 @@ const MUTANTS = [
+   { id: 'U3S-14 チェックの状態を逆にする', file: SCOREC, find: 'fact.value ? \'proplus.lists.row.checked\' : \'proplus.lists.row.unchecked\'', replace: 'fact.value ? \'proplus.lists.row.unchecked\' : \'proplus.lists.row.checked\'', tests: [SEARCHU, SCORET] },
+   { id: 'U3S-15 画面が行の日付と状態を出さない', file: SEARCHS, find: 'factText(row.fact, t, { deviceTz, timeOf }), ', replace: '', tests: [SEARCHU] },
+   { id: 'U3S-16 分けた語の ① を limit で切る（語の境目の外れで古い本物が落ちる）', file: HISTC, find: '...params, HISTORY_MEMO_SCAN_MAX + 1);', replace: '...params, max + 1);', tests: [SEARCHU, HISTT] },
+-  { id: 'U3S-17 分けた語の行から語のままの行を除かない', file: HISTC, find: '!includesPhrase(memo, parsed.phrase) && matchSearchFields', replace: 'matchSearchFields', tests: [SEARCHU, HISTT] },
++  { id: 'U3S-17 分けた語の行から語のままの行を除かない', file: HISTC, find: '!includesExact(memo, parsed.phrase) && matchSearchFields', replace: 'matchSearchFields', tests: [SEARCHU, HISTT] },
+   { id: 'U3S-18 ① が上限を超えても古い ② の行を混ぜる', file: HISTC, find: 'const rows = truncated ? pool.rows.filter((r) => !isOlderHistoryRow(r, ascii[ascii.length - 1])) : pool.rows;', replace: 'const rows = pool.rows;', tests: [SEARCHU, HISTT] },
+-  { id: 'U3S-19 ① が上限を超えても scanCapped を立てない', file: HISTC, find: 'scanCapped: exact.scanCapped || truncated', replace: 'scanCapped: exact.scanCapped', tests: [SEARCHU, HISTT] },
+-  { id: 'U3S-20 SQL の絞りでアクセントを外さない', file: HISTC, find: '(m.loose ? stripAccents(m.text) : m.text)).filter', replace: 'm.text).filter', tests: [SEARCHU, HISTT] },
++  { id: 'U3S-19 ① が上限を超えても scanCapped を立てない', file: HISTC, find: 'scanCapped: merged.scanCapped || truncated', replace: 'scanCapped: merged.scanCapped', tests: [SEARCHU, HISTT] },
++  { id: 'U3S-20 SQL の絞りでアクセントを外さない', file: HISTC, find: 'const plain = m.loose ? stripAccents(m.text) : m.text;', replace: 'const plain = m.text;', tests: [SEARCHU, HISTT] },
+   { id: 'U3S-21 SQL の絞りに同じ物の語を入れない', file: HISTC, find: 'domain.map((t) => [t, ...t.synonyms])', replace: 'domain.map((t) => [t])', tests: [SEARCHU, HISTT] },
+   { id: 'U3S-22 分野の語があっても全部の語を AND にする', file: HISTC, find: 'domain.length > 0 ? domain.map', replace: 'domain.length < 0 ? domain.map', tests: [SEARCHU, HISTT] },
+   { id: 'U3S-23 言い換えがあっても分けた語の文を読まない', file: HISTC, find: ' || first.loose === true || first.synonyms.length > 0', replace: '', tests: [SEARCHU, HISTT] },
+-  { id: 'U3S-24 選び方で分けた語の行を足さない（Web）', file: HISTC, find: 'if (parsed !== null && addsMatches(parsed)) hits.push', replace: 'if (false) hits.push', tests: [SEARCHU, HISTT] },
+-  { id: 'U3S-25 分けた語の行を語のままの行より前へ', file: HISTC, find: 'const all = [...exact.rows, ...termMatches(rows, parsed, exact.rows)];', replace: 'const all = [...termMatches(rows, parsed, exact.rows), ...exact.rows];', tests: [SEARCHU, HISTT] },
++  { id: 'U3S-24 選び方で分けた語の行を足さない（Web）', file: HISTC, find: 'if (terms !== null) hits.push', replace: 'if (false) hits.push', tests: [SEARCHU, HISTT] },
++  { id: 'U3S-25 分けた語の行を語のままの行より前へ', file: HISTC, find: 'const all = [...exact, ...termMatches(found, parsed, exact)];', replace: 'const all = [...termMatches(found, parsed, exact), ...exact];', tests: [SEARCHU, HISTT] },
+   { id: 'U3S-26 抜粋の位置でアクセントを外さない', file: SEARCHT2, find: 'const text = m.loose ? stripAccents(m.text) : m.text;\n      const at = indexIn(m.loose ? (plain ??= stripAccents(field)) : field,', replace: 'const text = m.text;\n      const at = indexIn(field,', tests: [SEARCHU] },
+   { id: 'U3S-27 広い分野でない語でも、これからの予定を足す', file: SEARCHC, find: 'parsed.wideKinds.includes(', replace: 'parsed.eventKinds.includes(', tests: [SEARCHU] },
+   { id: 'U3S-28 終わった予定も足す', file: SEARCHC, find: ')) && event.when.upcoming(h.row)', replace: '))', tests: [SEARCHU] },
+@@ -989,7 +989,7 @@ const MUTANTS = [
+   { id: 'U3S-39 かに・ももをつなぎの語として消す', file: SEARCHT2, find: ' && !KEEP_HIRA.test(run.text)', replace: '', tests: [SEARCHU] },
+   { id: 'U3S-40 インドネシア語の語尾を外さない', file: SEARCHT2, find: 'languages.includes(\'id\') ? chunk.text', replace: 'false ? chunk.text', tests: [SEARCHU] },
+   { id: 'U3S-41 表に無い語の語尾も外す', file: SEARCHT2, find: ' && words.includes(stem)', replace: '', tests: [SEARCHU] },
+-  { id: 'U3S-42 書き換わった記録を 2 回出す', file: HISTC, find: '.filter((r) => !taken.has(r.id))', replace: '', tests: [SEARCHU, HISTT] },
++  { id: 'U3S-42 書き換わった記録を 2 回出す', file: HISTC, find: 'false) !== null).filter((r) => !ids.has(r.id))', replace: 'false) !== null)', tests: [SEARCHU, HISTT] },
+   { id: 'U3S-43 壊れた開始時刻をそのまま時刻にする', file: SCOREC, find: 'fact.allDay || parseLocal(fact.startsLocal, false) !== null', replace: 'true', tests: [SEARCHU] },
+   { id: 'U3S-44 壊れた終わりをそのまま渡す', file: SCOREC, find: 'const endsLocal = typeof fact.endsLocal === \'string\' && parseLocal(fact.endsLocal, fact.allDay === true) !== null ? fact.endsLocal : null;', replace: 'const endsLocal = fact.endsLocal;', tests: [SEARCHU] },
+   { id: 'U3S-45 壊れた時刻帯で注記を作る', file: SCOREC, find: 'typeof fact.tz === \'string\' && isValidTimeZone(fact.tz) ?', replace: 'true ?', tests: [SEARCHU] },
+@@ -1002,13 +1002,13 @@ const MUTANTS = [
+   { id: 'U3S-52 地名の一部だけでも先にする', file: SEARCHC, find: 'return terms.every(', replace: 'return terms.some(', tests: [SEARCHU] },
+   { id: 'U3S-53 時・順番の語も名指しに数える', file: SEARCHC, find: 'const names = others.filter(isNameTerm);', replace: 'const names = others;', tests: [SEARCHU] },
+   { id: 'U3S-54 これからの名指しがあっても終わった行を上げる', file: SEARCHC, find: 'if (!event.when.upcoming(h.row)) h.named = 1;', replace: ';', tests: [SEARCHU] },
+-  { id: 'U3S-55 これからの名指しが無くても終わった行を上げない', file: SEARCHC, find: 'hits.some((h) => h.named === 0 && event.when.upcoming(h.row))', replace: 'hits.length > 0', tests: [SEARCHU] },
++  { id: 'U3S-55 これからの名指しが無くても終わった行を上げない', file: SEARCHC, find: 'hits.some((h) => h.folded === 0 && h.named === 0 && event.when.upcoming(h.row))', replace: 'hits.length > 0', tests: [SEARCHU] },
+   { id: 'U3S-56 出すかの判定も名指しの語だけにする', file: SEARCHC, find: '|| h.whole ||', replace: '|| h.named === 0 ||', tests: [SEARCHU] },
+   { id: 'U3S-57 チケットを、ほかの分野の語があっても残す', file: SEARCHT2, find: 'groups.filter((i) => i !== 3)', replace: 'groups', tests: [SEARCHU] },
+   { id: 'U3S-58 「搭乗前」を分野の語に分ける', file: SEARCHT2, find: '(?:出発|搭乗|チェックイン)前', replace: '(?:出発|チェックイン)前', tests: [SEARCHU] },
+   { id: 'U3S-59 種類だけの予定を後ろに置かない', file: SCOREC, find: 'if (weak !== -1) groups.push(...groups.splice(weak, 1));', replace: '', tests: [SEARCHU] },
+   { id: 'U3S-60 広い語でも後ろに置く', file: SEARCHC, find: 'parsed.wideKinds.length === 0 && ', replace: '', tests: [SEARCHU] },
+-  { id: 'U3S-61 語で当たる予定があっても後ろに置く', file: SEARCHC, find: 'hits.every((h) => h.rank === KIND_RANK && !h.whole)', replace: 'hits.some((h) => h.rank === KIND_RANK && !h.whole)', tests: [SEARCHU] },
++  { id: 'U3S-61 語で当たる予定があっても後ろに置く', file: SEARCHC, find: 'hits.every((h) => h.folded === 1 || (h.rank === KIND_RANK && !h.whole))', replace: 'hits.some((h) => h.folded === 1 || (h.rank === KIND_RANK && !h.whole))', tests: [SEARCHU] },
+   { id: 'U3S-62 時を聞いている時も後ろに置く', file: SEARCHC, find: 'event && !asksWhen && ', replace: 'event && ', tests: [SEARCHU] },
+   { id: 'U3S-63 名指しの予定があっても後ろに置く', file: SEARCHC, find: 'h.rank === KIND_RANK && !h.whole)', replace: 'h.rank === KIND_RANK)', tests: [SEARCHU] },
+   // ─── PX-07 HD-04a：旅行 1 件の Pro+ のデータを消す手順（engine の purgeTrip） ───
