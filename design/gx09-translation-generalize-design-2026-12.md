@@ -278,8 +278,8 @@
 
 **決めた内容（規則を1つに。第2版で改めた）**：**翻訳が要る ⇔ 現地の言語（U8 で選んだ言語を含む）が使う文字種のうち、「その旅行の OCR が読む文字種」のどれかで、§2-2 の行ごとの訳元が null でない**。legacy の表が効く所（表示 ja×7通貨）では「主な訳元が null でない」（JPY だけ偽。今と同じ）。
 
-- 「OCR が読む文字種」は `getOcrLanguagesForCurrency(L)`（`src/config/ocr-languages.ts:23-27`）の言語から引く（§4-3 の `OCR_LANGUAGE_SCRIPTS`）。今は7通貨が専用の言語＋`en-US`、26通貨は `en-US`（ラテン文字）だけ。**GX-19（W-20）で OCR の言語の表に足せば、要否はコードを変えずに自動で真になる**
-- 第1版は OCR を見ていなかったので、漢字・アラビア文字・ヘブライ文字・デーヴァナーガリーの行しか理由の無い組で、何も訳さない「翻訳」の切り替えを出していた（56組：ja×CNY・en×HKD・en×INR・全表示言語×EGP・ILS・SAR など。全部の一覧は §6-1 の数の表）。第2版でこれらは「不要」になる
+- 「OCR が読む文字種」は `getOcrLanguagesForCurrency(L)`（`src/config/ocr-languages.ts`）の言語から引く（§4-3 の `OCR_LANGUAGE_SCRIPTS`）。今は7通貨と HKD（2026-12-24・H-X68）が専用の言語＋`en-US`、ほかの25通貨は `en-US`（ラテン文字）だけ。**GX-19（W-20）で OCR の言語の表に足せば、要否はコードを変えずに自動で真になる**
+- 第1版は OCR を見ていなかったので、漢字・アラビア文字・ヘブライ文字・デーヴァナーガリーの行しか理由の無い組で、何も訳さない「翻訳」の切り替えを出していた（56組：ja×CNY・en×HKD・en×INR・全表示言語×EGP・ILS・SAR など。全部の一覧は §6-1 の数の表）。第2版でこれらは「不要」になる（en×HKD は 2026-12-24・H-X68 で繁体字を読むようになり「要る」へ戻った。表の #13）
 - ja×7通貨で今出ている物は1つも消えない（legacy の分岐。§6 で全組を確かめた：ja×7通貨の要否の差0）
 - **基準通貨（H）は翻訳の要否に関係しない**（換算の要否だけに関係する：§2-4）
 
@@ -299,7 +299,7 @@
 | 10 | en | USD | JPY（訪日） | 要 | ja | − | USD | both |
 | 11 | en | USD | CAD | 不要（英語は自分の言語。フランス語の行は落とす） | null | 出す | CAD の値札は読まない | 出さない（案内は翻訳タブに出す） |
 | 12 | en | USD | SGD | 不要（英語は自分の言語・漢字の行は OCR が読まない） | zh-Hans | 出す（ms） | SGD の値札は読まない | 出さない（案内は翻訳タブ） |
-| 13 | en | USD | HKD | 不要（漢字の行は OCR が読まない） | zh-Hant | − | HKD の値札は読まない | 出さない |
+| 13 | en | USD | HKD | 要（2026-12-24・H-X68 で OCR が漢字を読む。それまでは不要） | zh-Hant | − | HKD の値札は読まない（門は閉じたまま） | translate（それまでは出さない） |
 | 14 | ko | KRW | KRW（国内） | 不要 | null | − | 不要 | 出さない |
 | 15 | ko | KRW | JPY | 要 | ja | − | KRW | both |
 | 16 | de | EUR | EUR（国内） | 不要（ドイツ語は自分の言語。fr・es・it・nl・pt の行は落とす） | null | 出す | 不要（国内） | 出さない（案内は翻訳タブ） |
@@ -660,7 +660,7 @@ export function memoSourceGroups(lines: readonly string[], plan: TranslationPlan
 | EUR | en | general(EUR) | true | fr | false |
 | CAD | en | general(en,fr) | false | **null** | **true** |
 | SGD | en | general(en,zh-Hans,ms) | **false** | zh-Hans | **true** |
-| HKD | en | general(zh-Hant,en) | **false** | zh-Hant | false |
+| HKD | en | general(zh-Hant,en) | true（H-X68 から。それまでは **false**） | zh-Hant | false |
 | INR | en | general(en,hi) | **false** | hi | false |
 | MYR | en | general(en,ms,zh-Hans) | **false** | zh-Hans | **true** |
 | KRW | ko | general(ko) | false | null | false |
@@ -672,7 +672,7 @@ export function memoSourceGroups(lines: readonly string[], plan: TranslationPlan
 
 （太字は第1版から変わった値。第1版は primary を「languages のうち訳先と違う最初の言語」と定義していたので、要否が偽の CAD・EUR(fr)・CHF(de) でも fr・es・fr を返していた）
 
-注：`primarySource` は「要否」と独立に返す（翻訳タブの初期値には、要否が false でも訳先と違う言語を出したい。例：英語の利用者の香港で、打ち込んだ中国語を訳す）。スマートカメラ・メモの翻訳は `needsTranslation` が false なら翻訳しない。
+注：`primarySource` は「要否」と独立に返す（翻訳タブの初期値には、要否が false でも訳先と違う言語を出したい。例：英語の利用者の中国〈人民元は今 en-US だけ＝漢字を読まない〉で、打ち込んだ中国語を訳す。香港ドルは H-X68 で要否も true になった）。スマートカメラ・メモの翻訳は `needsTranslation` が false なら翻訳しない。
 
 **メモの組の例（`memoSourceGroups`）**：表示 en・L＝JPY、行 `['チーズ','CHEESE','牛肉','떡볶이']` → `[{ source:'ja', lineIndexes:[0,2] }, { source:'ko', lineIndexes:[3] }]`（`CHEESE` は英語＝訳先なので送らない）。表示 ko・L＝JPY → `[{ ja:[0,2] }, { en:[1] }]`（`떡볶이` は韓国語＝訳先なので送らない）。表示 en・L＝SGD → `[]`（要否が偽。第1版は英語の行も zh-Hans として送っていた）。legacy（表示 ja・L＝USD）→ 全行を `en` の1組（今と同じ）。
 
