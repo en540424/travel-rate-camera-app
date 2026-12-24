@@ -292,7 +292,7 @@ const M = [
   // ── 検品の直し（中-1・小-1〜小-3）：S-pin の重複・追加の画面の戻り先・案内の文・移動の呼び出し ──
   ['B1-63 追加：戻り先から経路の旅行を外す（直接開いて保存すると使用中の旅行の一覧へ移る）', NEDIT, [["useApplyFlow({ fallback: { pathname: '/proplus/notes', params: routeTripParams(route) } })", "useApplyFlow({ fallback: '/proplus/notes' })"]], { by: ['正しい書き方は止めない'] }],
   // B2a で、戻り先の確かめは `useApplyFlow` に限らず、`fallback` を取る流れの hook の呼び出し全部へ当たる形になった（下の B2a-60〜63）。この行は、その新しい文を外す
-  ['B1-64 tripPin：戻り先が経路の旅行を持つ規則を外す', STATIC, [["if (inner === null || !FALLBACK_ARG.test(inner)) add('tripPin', `${hook} fallback does not carry the route trip: ${inner}`);", 'void 0;']], { by: ['誤った書き方を実際の画面（メモ'] }],
+  ['B1-64 tripPin：戻り先が経路の旅行を持つ規則を外す', STATIC, [["if (inner === null || !fallbackArg.test(inner)) add('tripPin', `${hook} fallback does not carry the route trip: ${inner}`);", 'void 0;']], { by: ['誤った書き方を実際の画面（メモ'] }],
   ['B1-65 tripPin：旧い形の「pinOpenedTripId を使う」規則を外す（他の確かめと重ならない）', STATIC, [['if (!usesPin) add(', 'if (false) add(']], { by: ['誤った書き方を実際の画面（メモ', '規則の個別の例'] }],
   ['B1-66 tripPin：旧い形の細かい確かめを pinOpenedTripId を使わない画面にも重ねて出す', STATIC, [['if (usesPin) {', 'if (true) {']], { by: ['規則の個別の例'] }],
   ['B1-67 listPin：移動の呼び出しの表から replace を外す', STATIC, [["const NAV = 'push|navigate|replace|dismissTo|prefetch|setParams';", "const NAV = 'push|navigate|dismissTo|prefetch|setParams';"]], { by: ['B1-S2', 'B1-S3'] }],
@@ -358,8 +358,8 @@ const M = [
   // ── 添付の追加・詳細の画面 ──
   ['B2a-43 添付の追加：URL の保存の時の旅行の確かめを使用中の旅行にする', AADD, [['{ leaveOnSuccess: true, requireTripId: tripId });', '{ leaveOnSuccess: true, requireTripId: useTripStore.getState().activeTrip?.id ?? null });']], { by: ['B2a-14'] }],
   ['B2a-44 添付の追加：画像の追加へ使用中の旅行を渡す', AADD, [['imageAdd.add({ tripId, owner, title: draft.title })', 'imageAdd.add({ tripId: useTripStore.getState().activeTrip?.id ?? tripId, owner, title: draft.title })']], { by: ['B2a-14'] }],
-  ['B2a-45 添付の追加：画像の追加の戻り先から経路の旅行を外す', AADD, [["useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } })", "useAttachmentImageAdd({ fallback: '/proplus/attachments' })"]], { by: ['B2a-14', '正しい書き方は止めない', 'W-17：添付の画面の規則は空振りしていない'] }],
-  ['B2a-46 添付の追加：URL の追加の戻り先から経路の旅行を外す', AADD, [["const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", "const flow = useApplyFlow({ fallback: '/proplus/attachments' });"]], { by: ['B2a-14', '正しい書き方は止めない', 'W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-45 添付の追加：画像の追加の戻り先から経路の旅行を外す', AADD, [["useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } })", "useAttachmentImageAdd({ fallback: '/proplus/attachments' })"]], { by: ['B2a-14', '正しい書き方は止めない', 'W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-46 添付の追加：URL の追加の戻り先から経路の旅行を外す', AADD, [["const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });", "const flow = useApplyFlow({ fallback: '/proplus/attachments' });"]], { by: ['B2a-14', '正しい書き方は止めない', 'W-17：添付の画面の規則は空振りしていない'] }],
   ['B2a-47 添付の追加：経路の引数を読まない（引数なしと同じ）', AADD, [['const route = parseRouteTripId(tripParam);', 'const route = parseRouteTripId(undefined);']], { by: ['B2a-14'] }],
   ['B2a-48 添付の追加：旅行の行の読み込みを状態の決めへ渡さない', AADD, [['tripId: openedTripId, openedGate: opened.gate, attachmentId: null', 'tripId: openedTripId, attachmentId: null']], { by: ['B2a-14', 'W-17：添付の画面の規則は空振りしていない'] }],
   ['B2a-49 添付の追加：フォームへ状態の決めが返した旅行でなく使用中の旅行を渡す', AADD, [['tripId={state.tripId} owner={state.owner}', 'tripId={activeTripId} owner={state.owner}']], { by: ['B2a-14', 'W-17：添付の画面の規則は空振りしていない'] }],

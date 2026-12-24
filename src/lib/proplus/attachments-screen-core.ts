@@ -18,7 +18,7 @@
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey, Params } from '@/i18n';
 
-import { findOwnerRow, type AttachmentTarget, type ItemOwner, type OwnerRowsState } from './attachment-owner-core';
+import { countOwnerAttachments, findOwnerRow, ownerListParams, type AttachmentTarget, type ItemOwner, type OwnerRowsState } from './attachment-owner-core';
 import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
 import type { OpenedTripGate } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
@@ -606,4 +606,29 @@ export async function runImageAdd(deps: ImageAddDeps, args: { tripId: number; ow
   if (result.ok) return { ok: true };
   const lines = result.issues && result.issues.length > 0 ? result.issues.map((i) => attachmentIssueMessage(i, t)) : result.errors;
   return { ok: false, errors: lines };
+}
+
+/** 持ち主の編集画面に出す物。出さない／保存した後に付けられるの案内／入口（件数と一覧への引数） */
+export type AttachmentEntryView =
+  | { kind: 'none' }
+  | { kind: 'saveFirst' }
+  | { kind: 'entry'; count: number; params: { tripId: string; owner: string } };
+
+/**
+ * PP-07：編集画面の入口の出し分け（設計 §1・§2）。`ownerId` が null は追加の画面（書ける人にだけ案内。日常の買い物には出さない）。
+ * 編集の画面は、書ける人には 0 件でも出し、見るだけの人には 1 件以上の時だけ。消えた持ち主・日常の買い物には出さない
+ */
+export function attachmentEntryView(args: {
+  access: ProPlusAccess; loadStatus: ProPlusLoadStatus; deleteIncomplete: boolean; saveUnknown: boolean;
+  state: OwnerRowsState & Pick<ProPlusStateV2, 'attachments'>;
+  ownerType: ItemOwner['type']; ownerId: string | null; daily: boolean;
+}): AttachmentEntryView {
+  const editable = canEditAttachments(args.access, args.loadStatus, args.deleteIncomplete, args.saveUnknown);
+  if (args.ownerId === null) return editable && !args.daily ? { kind: 'saveFirst' } : { kind: 'none' };
+  if (!proPlusCapability(args.access, 'attachment').view) return { kind: 'none' };
+  const owner: ItemOwner = { type: args.ownerType, id: args.ownerId };
+  const params = ownerListParams(args.state, owner);
+  const count = countOwnerAttachments(args.state.attachments, owner);
+  if (params === null || (count === 0 && !editable)) return { kind: 'none' };
+  return { kind: 'entry', count, params };
 }

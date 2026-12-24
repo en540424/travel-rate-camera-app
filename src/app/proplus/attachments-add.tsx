@@ -27,7 +27,7 @@ import { useAttachmentImageAdd } from '@/hooks/use-attachment-image-add';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
-import { attachmentOwnerKey, parseRouteOwner, resolveAttachmentTarget } from '@/lib/proplus/attachment-owner-core';
+import { attachmentOwnerKey, ownerFallbackParams, parseRouteOwner, resolveAttachmentTarget } from '@/lib/proplus/attachment-owner-core';
 import { buildSaveUrlOp } from '@/lib/proplus/attachments-ops-core';
 import {
   applyAttachmentPatch, ATTACHMENT_WRITE_NOTICE_KEYS, attachmentAddControls, attachmentBlockParams, attachmentLimitView,
@@ -35,7 +35,7 @@ import {
   type AttachmentAddMode, type AttachmentDraft,
 } from '@/lib/proplus/attachments-screen-core';
 import {
-  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
+  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
 } from '@/lib/proplus/opened-trip-core';
 import type { AttachmentOwner } from '@/lib/proplus/proplus-v2-core';
 import { useTripStore } from '@/stores/trip-store';
@@ -61,9 +61,9 @@ export default function AttachmentAddScreen() {
   if (settledPin !== pin) setPin(settledPin);
   const openedTripId = settledPin.tripId;
   // 戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる（URL の追加の流れも、画像の追加の流れも）
-  const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });
-  const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });
   const ownerRoute = parseRouteOwner(ownerParam);
+  const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });
+  const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });
   const target = resolveAttachmentTarget({ state: data, route, ownerRoute });
   const state = resolveAttachmentEdit({
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, attachmentId: null, attachments: data.attachments, deleting: flow.deleting, target,

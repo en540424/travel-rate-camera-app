@@ -14,6 +14,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
+import { AttachmentEntry } from '@/components/proplus/attachment-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -297,6 +298,7 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
         {/* 保存・削除に失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
         {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
         {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={save} loading={flow.busy} disabled={!controls.saveEnabled} />}
+        <AttachmentEntry ownerType="listItem" ownerId={itemId} daily={tripId === null} locked={flow.busy} />
         {controls.showDelete && <GhostButton title={t('proplus.lists.delete.button')} tone="danger" disabled={!controls.deleteEnabled} onPress={remove} />}
       </ScrollView>
       <KeyboardDoneBar id={KEYBOARD_BAR_ID} />

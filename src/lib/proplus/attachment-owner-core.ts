@@ -4,7 +4,8 @@
  * **別の物に付けない**のが一番の決まり：引数の形が違う・持ち主が消えた・旅行を持たない（日常の買い物）・`tripId` が無い・持ち主の旅行と `tripId` が違う時は、
  * 全部 `ownerNotFound`（「付ける先が見つかりません」）。旅行の添付（`{ type: 'trip' }`）へ落とすのは、引数 `owner` が**無い**時だけ。
  */
-import type { RouteTripId } from './opened-trip-core';
+import type { MessageKey } from '@/i18n';
+import { routeTripParams, type RouteTripId } from './opened-trip-core';
 import { isLive, type Attachment, type AttachmentOwner, type ProPlusStateV2 } from './proplus-v2-core';
 
 export type ItemOwner = Exclude<AttachmentOwner, { type: 'trip' }>;
@@ -75,4 +76,36 @@ export function ownerListParams(state: OwnerRowsState, owner: ItemOwner): { trip
 /** 持ち主1つに付いた、生きている添付の数（入口と一覧の行の「n件」） */
 export function countOwnerAttachments(attachments: readonly Attachment[], owner: ItemOwner): number {
   return attachments.filter((a) => isLive(a) && a.owner.type !== 'trip' && a.owner.type === owner.type && a.owner.id === owner.id).length;
+}
+
+/**
+ * 追加の画面の戻り先の引数（一覧を経ずに直接開かれた時）。持ち主が無ければ今まで通り（`routeTripParams`）・持ち主が在ればその持ち主の一覧。
+ * 正しくない持ち主も旅行の一覧へ落とさない（`ownerAddParams` と同じ形）
+ */
+export function ownerFallbackParams(route: RouteTripId, ownerRoute: RouteOwner): { tripId?: string; owner?: string } | undefined {
+  return ownerRoute.kind === 'none' ? routeTripParams(route) : ownerAddParams(route, ownerRoute, {});
+}
+
+/** 一覧の行の印（「添付n件」）。0 件は null（行は今と 1 文字も変えない） */
+export function attachmentRowPart(attachments: readonly Attachment[], owner: ItemOwner): { key: MessageKey; params: { count: number } } | null {
+  const count = countOwnerAttachments(attachments, owner);
+  return count > 0 ? { key: 'proplus.attachments.row.count', params: { count } } : null;
+}
+
+/** 予定の削除の確認の本文。数えるのは、その予定が持ち主の添付だけ（結び付いたメモの添付は残るので数えない）。0 件は今の文 */
+export function eventDeleteMessage(attachments: readonly Attachment[], eventId: string): { key: MessageKey; params?: { count: number } } {
+  const count = countOwnerAttachments(attachments, { type: 'event', id: eventId });
+  return count > 0 ? { key: 'proplus.event.delete.bodyAttachments', params: { count } } : { key: 'proplus.event.delete.body' };
+}
+
+/** 写せる元の旅行の持ち物（写される物）のどれかに添付が在るか（写す画面の「添付は写りません」を出すか） */
+export function copySourcesHaveAttachments(args: {
+  state: Pick<ProPlusStateV2, 'listItems' | 'attachments'>;
+  sources: readonly { tripId: number }[];
+}): boolean {
+  const { state } = args;
+  const from = new Set(args.sources.map((s) => s.tripId));
+  return state.listItems.some(
+    (i) => isLive(i) && i.listKind === 'packing' && i.tripId !== null && from.has(i.tripId) && countOwnerAttachments(state.attachments, { type: 'listItem', id: i.id }) > 0,
+  );
 }

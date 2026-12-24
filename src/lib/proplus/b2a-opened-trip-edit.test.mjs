@@ -392,8 +392,8 @@ test('B2a-13 リストの追加・編集の画面：経路の旅行で追加・�
 
 test('B2a-14 添付の追加の画面：経路の旅行で追加・案内・見つからない旅行。URL の追加も画像の追加も、保存先・保存の時の旅行の確かめ・戻り先が同じ開いている旅行', () => {
   assertAddWiring('attachments-add', ADD, '\\{ mode\\?: string; tripId\\?: string \\| string\\[\\]; owner\\?: string \\| string\\[\\] \\}', /tripId: openedTripId, openedGate: opened\.gate, attachmentId: null/);
-  assert.match(ADD, /const flow = useApplyFlow\(\{ fallback: \{ pathname: '\/proplus\/attachments', params: routeTripParams\(route\) \} \}\);/, 'URL の追加の戻り先');
-  assert.match(ADD, /const imageAdd = useAttachmentImageAdd\(\{ fallback: \{ pathname: '\/proplus\/attachments', params: routeTripParams\(route\) \} \}\);/, '画像の追加の戻り先も開いている旅行');
+  assert.match(ADD, /const flow = useApplyFlow\(\{ fallback: \{ pathname: '\/proplus\/attachments', params: ownerFallbackParams\(route, ownerRoute\) \} \}\);/, 'URL の追加の戻り先');
+  assert.match(ADD, /const imageAdd = useAttachmentImageAdd\(\{ fallback: \{ pathname: '\/proplus\/attachments', params: ownerFallbackParams\(route, ownerRoute\) \} \}\);/, '画像の追加の戻り先も開いている旅行');
   assert.match(ADD, /key=\{`\$\{mode \?\? 'image'\}:\$\{attachmentOwnerKey\(state\.owner\)\}:\$\{settledPin\.key\}`\}/);
   assert.match(ADD, /tripId=\{state\.tripId\} owner=\{state\.owner\} banner=\{opened\.banner\}/, 'フォームの旅行は状態の決めが返した旅行（開いている旅行）');
   assert.match(ADD, /flow\.run\(buildSaveUrlOp\(\{ tripId, owner, draft \}\), \{ leaveOnSuccess: true, requireTripId: tripId \}\)/, 'URL：保存先も確かめもフォームの旅行');

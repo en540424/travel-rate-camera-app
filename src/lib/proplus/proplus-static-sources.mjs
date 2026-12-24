@@ -132,6 +132,11 @@ const ALLOWED_DATA_FIELDS = new Set(['data', 'loadStatus', 'deleteIncomplete', '
 const ALLOWED_RUN_OPTIONS = new Set(['leaveOnSuccess', 'intent', 'requireTripId']);
 
 /**
+ * PP-07：持ち主つきの追加の画面（`parseRouteOwner` を使う）の戻り先は、この形**だけ**（`routeTripParams` は持ち主が落ちて旅行の添付の一覧になる）
+ */
+const OWNER_FALLBACK_ARG = /^\s*\{\s*fallback\s*:\s*\{\s*pathname\s*:\s*'[^']+'\s*,\s*params\s*:\s*ownerFallbackParams\(\s*route\s*,\s*ownerRoute\s*\)\s*,?\s*\}\s*,?\s*\}\s*$/;
+
+/**
  * 経路の旅行を持つ戻り先（H-X25 5-B）：流れの hook の引数は `{ fallback: … }` だけで、`…` は
  * `{ pathname: '…', params: routeTripParams(route) }`（`route` は `parseRouteTripId` の結果）か、`listEditFallback({ …, route })`（`route` は省略形の1つの欄）
  */
@@ -256,10 +261,11 @@ export function proplusScreenViolations(code) {
       // 戻り先も経路の旅行を持つ（一覧を経ずに開かれて保存した時、使用中の旅行の一覧へ移らない）。`fallback` を取る流れの hook の呼び出しは**全部**：
       // 保存・削除の流れ（`useApplyFlow`）も、画像の追加の流れ（`useAttachmentImageAdd`）も。形は `{ fallback: { pathname: '…', params: routeTripParams(route) } }`、
       // または `{ fallback: listEditFallback({ …, route }) }`（リストの編集は種類・範囲の引数も持つので、経路の旅行は `listEditFallback` の `route` が足す）
+      const fallbackArg = /\bparseRouteOwner\s*\(/.test(body) ? OWNER_FALLBACK_ARG : FALLBACK_ARG;
       for (const hook of ['useApplyFlow', 'useAttachmentImageAdd']) {
         for (const m of body.matchAll(new RegExp(`\\b${hook}\\s*\\(`, 'g'))) {
           const inner = balancedInner(body, m.index + m[0].length - 1);
-          if (inner === null || !FALLBACK_ARG.test(inner)) add('tripPin', `${hook} fallback does not carry the route trip: ${inner}`);
+          if (inner === null || !fallbackArg.test(inner)) add('tripPin', `${hook} fallback does not carry the route trip: ${inner}`);
         }
       }
     } else {
@@ -770,6 +776,8 @@ export const ATTACHMENT_ALLOW_PATHS = [
   'src/hooks/use-attachment-image-add.ts',
   'src/hooks/use-open-attachment-url.ts',
   'src/hooks/attachment-file-uri.ts',
+  // PP-07：持ち主の編集画面の入口（添付の一覧を開くだけ）
+  'src/components/proplus/attachment-entry.tsx',
 ];
 
 /**
@@ -824,6 +832,20 @@ export const OPENED_TRIP_ALLOW_PATHS = [
  * （`internalHref` は、検索語を外のアプリへ渡す経路を作らないための検査の関数。検索の許可リストへ足したのはこれだけ）
  */
 export const SEARCH_IMPORT_ALLOW = {
+  'src/components/proplus/attachment-entry.tsx': {
+    'expo-router': ['router'],
+    react: ['useRef'],
+    '@/components/proplus/proplus-ui': ['pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/SectionCard': ['SectionCard'],
+    '@/components/ui/SettingRow': ['SettingRow'],
+    '@/hooks/use-proplus': ['useProPlusAccess'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachment-owner-core': ['ItemOwner'],
+    '@/lib/proplus/attachments-screen-core': ['attachmentEntryView'],
+    '@/lib/proplus/screen-flow-core': ['createTapGate'],
+    '@/stores/proplus-store': ['useProPlusStore'],
+  },
   'src/app/proplus/search.tsx': {
     'expo-router': ['router'],
     react: ['useRef', 'useState'],
@@ -889,14 +911,14 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/hooks/use-opened-trip': ['useOpenedTrip'],
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
     '@/i18n': ['useT'],
-    '@/lib/proplus/attachment-owner-core': ['attachmentOwnerKey', 'parseRouteOwner', 'resolveAttachmentTarget'],
+    '@/lib/proplus/attachment-owner-core': ['attachmentOwnerKey', 'ownerFallbackParams', 'parseRouteOwner', 'resolveAttachmentTarget'],
     '@/lib/proplus/proplus-v2-core': ['AttachmentOwner'],
     '@/lib/proplus/attachments-ops-core': ['buildSaveUrlOp'],
     '@/lib/proplus/attachments-screen-core': [
       'applyAttachmentPatch', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentAddControls', 'attachmentBlockParams', 'attachmentLimitView',
       'checkAttachmentDraft', 'EMPTY_ATTACHMENT_DRAFT', 'parseAddMode', 'resolveAttachmentEdit', 'AttachmentAddMode', 'AttachmentDraft',
     ],
-    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
+    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
     '@/stores/trip-store': ['useTripStore'],
   },
   'src/app/proplus/attachments-detail.tsx': {
@@ -962,6 +984,8 @@ export const SEARCH_IMPORT_ALLOW = {
   },
   // 予定・場所の編集（単位3）：画面と、端末の機能へ出る2つの hook（`EDIT_ALLOW_PATHS`）
   'src/app/proplus/event-edit.tsx': {
+    '@/lib/proplus/attachment-owner-core': ['eventDeleteMessage'],
+    '@/components/proplus/attachment-entry': ['AttachmentEntry'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp'],
     '@/components/themed-text': ['ThemedText'],
@@ -1064,6 +1088,7 @@ export const SEARCH_IMPORT_ALLOW = {
   // H-X25 5-B：経路の引数 tripId で旅行を開く画面（メモの一覧・追加）と、旅行の行を読むだけの hook（`OPENED_TRIP_ALLOW_PATHS`）。
   // hook が取り出せるのは、旅行を1件読む `getTripById`（書く関数・store・設定・`useTrips` は取り出せない）
   'src/app/proplus/notes.tsx': {
+    '@/lib/proplus/attachment-owner-core': ['attachmentRowPart'],
     'expo-router': ['router', 'useLocalSearchParams'],
     'react-native': ['ScrollView', 'View'],
     react: ['useRef', 'useState'],
@@ -1142,6 +1167,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/theme/tokens': ['spacing'],
   },
   'src/app/proplus/lists-copy.tsx': {
+    '@/lib/proplus/attachment-owner-core': ['copySourcesHaveAttachments'],
     'expo-router': ['useLocalSearchParams'],
     react: ['useState'],
     'react-native': ['Alert', 'ScrollView', 'View'],
@@ -1162,6 +1188,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/stores/trip-store': ['useTripStore'],
   },
   'src/app/proplus/notes-edit.tsx': {
+    '@/components/proplus/attachment-entry': ['AttachmentEntry'],
     'expo-router': ['useLocalSearchParams'],
     react: ['useMemo', 'useState'],
     'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
@@ -1221,6 +1248,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/theme/tokens': ['spacing'],
   },
   'src/app/proplus/lists-edit.tsx': {
+    '@/components/proplus/attachment-entry': ['AttachmentEntry'],
     'expo-router': ['useLocalSearchParams'],
     react: ['useMemo', 'useState'],
     'react-native': ['Alert', 'ScrollView', 'View'],
@@ -1284,6 +1312,7 @@ export const SEARCH_IMPORT_ALLOW = {
   },
   // H-X25 5-B B3b：予定の画面（日の並び・時計・予定 ↔ 地図の導線。端末の時刻帯を読むだけ）
   'src/app/proplus/schedule.tsx': {
+    '@/lib/proplus/attachment-owner-core': ['attachmentRowPart'],
     'expo-router': ['router', 'useFocusEffect', 'useLocalSearchParams'],
     react: ['useCallback', 'useEffect', 'useMemo', 'useRef', 'useState'],
     'react-native': ['AppState', 'ScrollView', 'View'],

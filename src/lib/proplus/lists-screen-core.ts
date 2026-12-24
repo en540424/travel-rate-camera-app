@@ -21,6 +21,7 @@ import { PACKING_CATEGORIES, PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey } from '@/i18n';
 import { sanitizeHandoffName } from '@/utils/record-name-handoff-core';
 
+import { attachmentRowPart } from './attachment-owner-core';
 import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
 import { OPENED_TRIP_NO_BANNER, ROUTE_TRIP_NONE, routeTripParams, type OpenedTripBanner, type OpenedTripGate, type RouteTripId } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
@@ -335,7 +336,7 @@ export function placeNameOf(placeId: string | null, places: readonly Place[]): s
   return p && p.name.trim() !== '' ? p.name : null;
 }
 
-export function buildListRow(item: ListItem, places: readonly Place[]): ListRow {
+export function buildListRow(item: ListItem, places: readonly Place[], attachments: readonly Attachment[] = []): ListRow {
   const parts: ListRowPart[] = [];
   if (item.checked) parts.push({ key: 'proplus.lists.row.checked' });
   if (item.phase !== null) parts.push({ key: PACKING_PHASE_KEYS[item.phase] });
@@ -346,6 +347,9 @@ export function buildListRow(item: ListItem, places: readonly Place[]): ListRow 
   if (item.quantity !== null) parts.push({ key: 'proplus.lists.row.quantity', params: { quantity: item.quantity } });
   const place = placeNameOf(item.placeId, places);
   if (place !== null) parts.push({ key: 'proplus.lists.row.place', params: { name: place } });
+  // 添付の印は一覧からだけ渡す（編集の画面の `openListRow` は渡さない：入口の行と二重に出さない）
+  const mark = attachmentRowPart(attachments, { type: 'listItem', id: item.id });
+  if (mark) parts.push(mark);
   const memo = memoPreview(item.memo);
   if (memo !== '') parts.push({ text: memo });
   return { item, parts };
@@ -398,10 +402,10 @@ export type ListsView = {
  * 並べ替えの計画（`afterId`）はここで作る。権限が無ければ操作は1つも出ない
  */
 export function buildListsView(args: {
-  state: Pick<ProPlusStateV2, 'listItems' | 'places'>; list: ListKind; tripId: number | null; actions: ListActions;
+  state: Pick<ProPlusStateV2, 'listItems' | 'places' | 'attachments'>; list: ListKind; tripId: number | null; actions: ListActions;
 }): ListsView {
   const ordered = listItemsOf(args.state, args.list, args.tripId);
-  const rows = ordered.map((i) => buildListRow(i, args.state.places));
+  const rows = ordered.map((i) => buildListRow(i, args.state.places, args.state.attachments));
   const items = rows.map((row): ListItemView => ({
     row,
     check: args.actions.check

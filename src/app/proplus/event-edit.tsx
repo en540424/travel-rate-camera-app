@@ -19,6 +19,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
+import { AttachmentEntry } from '@/components/proplus/attachment-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -34,6 +35,7 @@ import { useOpenMapLink } from '@/hooks/use-open-map-link';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
+import { eventDeleteMessage } from '@/lib/proplus/attachment-owner-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
 import { buildRemoveEventOp, buildSaveEventOp } from '@/lib/proplus/events-ops-core';
@@ -230,7 +232,8 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
 
   function remove() {
     if (eventId === null) return;
-    Alert.alert(t('proplus.event.delete.title'), t('proplus.event.delete.body'), [
+    const body = eventDeleteMessage(data.attachments, eventId);
+    Alert.alert(t('proplus.event.delete.title'), t(body.key, body.params), [
       { text: t('common.cancel'), style: 'cancel' },
       { text: t('common.delete'), style: 'destructive', onPress: () => flow.run(buildRemoveEventOp(eventId), { leaveOnSuccess: true, intent: 'delete' }) },
     ]);
@@ -300,6 +303,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       {/* 保存・削除に失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
       {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
       {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={confirmSave} loading={flow.busy} disabled={!controls.saveEnabled} />}
+      <AttachmentEntry ownerType="event" ownerId={eventId} locked={flow.busy} />
       {controls.showCalendar && (
         <>
           <SecondaryButton title={t('proplus.event.calendar.addDevice')} onPress={addToCalendar} />

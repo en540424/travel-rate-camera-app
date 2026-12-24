@@ -23,6 +23,7 @@ import { useApplyFlow } from '@/hooks/use-apply-flow';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
+import { copySourcesHaveAttachments } from '@/lib/proplus/attachment-owner-core';
 import { buildCopyPackingOp } from '@/lib/proplus/lists-ops-core';
 import { buildCopyView, canPickCopySource, copyConfirmMessage, copyDestName, copyIntroMessage, LISTS_WRITE_NOTICE_KEYS, noTripMessageKey, resolveListCopy, type CopySource, type ListsWriteNotice } from '@/lib/proplus/lists-screen-core';
 import {
@@ -144,6 +145,7 @@ function ListCopyForm({ tripId, editable, notice, banner, route }: CopyFormProps
       {notice !== null && <Notice tone="danger">{t(LISTS_WRITE_NOTICE_KEYS[notice])}</Notice>}
       {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
       <ThemedText style={pp.muted}>{t(intro.key, intro.params)}</ThemedText>
+      {copySourcesHaveAttachments({ state: data, sources: view.sources }) && <ThemedText style={pp.muted}>{t('proplus.lists.copy.noAttachments')}</ThemedText>}
       {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
       {!view.loaded && !view.failed && <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>}
       {view.failed && <Notice tone="danger">{t('proplus.lists.copy.loadFailed')}</Notice>}
