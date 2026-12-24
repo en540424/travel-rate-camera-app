@@ -515,3 +515,12 @@ test('時刻帯の整形器は時刻帯ごとに 1 回だけ作る（相談の�
     Intl.DateTimeFormat = real;
   }
 });
+
+test('0 時台の予定は、その日のまま（整形器の 24 時間の書き方は h23）', async () => {
+  const E = await import('./trip-events-core.ts');
+  assert.equal(E.localToDate('2027-01-05T00:00', 'Asia/Tokyo').toISOString(), '2027-01-04T15:00:00.000Z');
+  assert.equal(E.localToDate('2027-01-05T00:30', 'Europe/Paris').toISOString(), '2027-01-04T23:30:00.000Z');
+  // 前後 1 日の時差を調べる時刻が、現地の 0 時台になる形（ここで 24 時と書くと 1 日ずれる）
+  assert.equal(E.localToDate('2027-01-05T15:00', 'Asia/Tokyo').toISOString(), '2027-01-05T06:00:00.000Z');
+  assert.equal(E.localToDate('2027-01-05T23:30', 'Europe/Paris').toISOString(), '2027-01-05T22:30:00.000Z');
+});

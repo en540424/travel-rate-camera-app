@@ -203,3 +203,20 @@ test('静的：通信・同意・kv・store・保存の部品へつながらな�
     assert.deepEqual(reachable(start).filter((f) => /(^stores\/|^db\/|^hooks\/|proplus-storage|proplus-engine|store-actions|assist-apply-core)/.test(f)), [], start);
   }
 });
+
+test('送っていないと分かる失敗：回数が減ったか分からないとは言わず、結果を失った扱いにもしない', () => {
+  const body = { use: 'trip_question' };
+  for (const [code, notice] of [['unknown', 'unknown'], ['offline', 'offline'], ['busy', 'busy'], ['provider_error', 'temporary']]) {
+    const began = R.beginAssistRead(R.ASSIST_READ_IDLE, body, () => 'k');
+    const result = { ok: false, code, sent: false };
+    assert.equal(R.finishAssistRead(began.state, result).lost, false, code);
+    const a = R.readAssistResult(result, {}, { lost: false });
+    assert.deepEqual([a.notice, a.quota], [notice, 'unchanged'], code);
+    // 前の結果を失っていれば、言い切らない
+    assert.equal(R.readAssistResult(result, {}, { lost: true }).quota, 'unsaid', code);
+  }
+  const lost = { ...R.beginAssistRead(R.ASSIST_READ_IDLE, body, () => 'k').state, lost: true };
+  const kept = R.finishAssistRead(lost, { ok: false, code: 'unknown', sent: false });
+  assert.deepEqual([kept.key, kept.lost], ['k', true]);
+  assert.equal(R.readAssistResult({ ok: false, code: 'offline' }, {}, { lost: false }).quota, 'unsaid', '送ったかもしれない offline は今までどおり');
+});

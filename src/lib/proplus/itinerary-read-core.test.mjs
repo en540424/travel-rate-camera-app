@@ -259,3 +259,12 @@ test('静的：中継の口と送る流れの判断から、保存の部品へ�
   const direct = [...readFileSync(new URL('./itinerary-read-core.ts', import.meta.url), 'utf8').matchAll(/^import[^;]*from '([^']+)';/gm)].map((m) => m[1]);
   assert.deepEqual(direct, ['@/lib/ai/ai-gateway-types', '@/lib/ai/ai-translation-core', './itinerary-draft-core']);
 });
+
+test('送っていないと分かる offline は、結果を失った扱いにしない', async () => {
+  const M = await import('./itinerary-read-core.ts');
+  const state = M.beginItineraryRead(M.ITINERARY_READ_IDLE, { lines: ['a'], lang: 'ja' }, () => 'k').state;
+  assert.equal(M.finishItineraryRead(state, { ok: false, code: 'offline', sent: false }).lost, false);
+  assert.equal(M.finishItineraryRead(state, { ok: false, code: 'offline' }).lost, true);
+  const kept = M.finishItineraryRead({ ...state, lost: true }, { ok: false, code: 'unknown', sent: false });
+  assert.deepEqual([kept.key, kept.lost], ['k', true]);
+});

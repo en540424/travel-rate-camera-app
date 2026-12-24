@@ -619,3 +619,32 @@ test('T48 小2：初めから 451 は今の文のまま。次は新しいキー'
   await eventually(() => assert.equal(keys.length, 2));
   assert.notEqual(keys[0], keys[1]);
 });
+
+test('届いたか分からない送信の後に、送る前の失敗が挟まっても、同じ文は同じキーで送る', async () => {
+  const answers = [
+    { code: 'offline' }, { code: 'offline' }, { code: 'offline' },
+    { code: 'unknown', sent: false }, { code: 'region_unavailable' },
+  ];
+  const s = await mount();
+  const keys = [];
+  h.gateway.translateText = async (_req, key) => { keys.push(key); return { ok: false, ...answers[keys.length - 1] }; };
+  await act(() => s.type('おはよう'));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has(OFFLINE)));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.equal(keys.length, 4));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has(REGION_TEXT)));
+  assert.equal(new Set(keys).size, 1, keys.join());
+});
+
+test('送る前の offline だけなら、結果を失った扱いにしない（次の 451 は回数が減っていないと言う）', async () => {
+  const s = await mount();
+  let n = 0;
+  h.gateway.translateText = async () => { n += 1; return n <= 3 ? { ok: false, code: 'offline', sent: false } : { ok: false, code: 'region_unavailable' }; };
+  await act(() => s.type('おはよう'));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has(OFFLINE)));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has(UNCHANGED)));
+});

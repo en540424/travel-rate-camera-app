@@ -44,7 +44,7 @@ export const ISSUE_KEYS: Record<ConversationIssue, MessageKey> = {
   audio_unavailable: 'aiTranslation.voiceIssue.audioUnavailable',
   recognition_network: 'aiTranslate.conv.issue.recognitionNetwork',
   cannot_connect: 'aiTranslate.conv.issue.cannotConnect',
-  // 端末はいつも今のアプリの同意の版を送る。中継が断るのは版が古い時だけなので、同意し直しても通らない
+  // 端末はいつも今のアプリの同意の版を送る。断られるのは版が古い時か、中継の登録表が新しい版をまだ知らない時（中継を先に出す）。同意し直しでは通らない
   update_required: 'apple.newerVersion',
   busy_wait: 'aiTranslate.conv.issue.busyWait',
   permission_timeout: 'aiTranslate.conv.issue.permissionTimeout',

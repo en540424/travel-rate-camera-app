@@ -47,7 +47,7 @@ test('A-1 上限なし：同時の要求は 1 本の交換を共有し、証拠�
   await flush();
   await flush();
   // 契約が無いとは言わない（not_entitled ではない）。送っていない
-  assert.deepEqual([one(), two(), log.fetches], [{ ok: false, code: 'unknown' }, { ok: false, code: 'unknown' }, 0]);
+  assert.deepEqual([one(), two(), log.fetches], [{ ok: false, code: 'unknown', unverified: true }, { ok: false, code: 'unknown', unverified: true }, 0]);
   // 止まった 1 回が次の回を止めない。遅れて届いた証拠では交換しない
   const next = await settled(M.getGatewayToken('https://r', 'u'));
   assert.deepEqual([next().token, log.proofs], ['tok-1', 2]);
@@ -185,4 +185,81 @@ test('A-8 証拠と通信は合わせて 20 秒：証拠に 9 秒かかれば、
   await flush();
   await flush();
   assert.deepEqual(got(), { ok: false, code: 'offline' });
+});
+
+test('A-10 403 の後の交換し直しで証拠が返らない：契約が無いとは言わず、60 秒の間隔も使わない。証拠が直ればすぐ交換し直す', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  let stall = true;
+  let fetches = 0;
+  globalThis.__proofs = () => (stall ? new Promise(() => {}) : Promise.resolve([{ jws: 'j' }]));
+  globalThis.fetch = async () => { fetches += 1; return { status: 200, json: async () => ({ token: 'fresh', expires_at: new Date(Date.now() + 600_000).toISOString() }) }; };
+  const M = await import('./ai-auth-client.ts?a10');
+  const got = await settled(M.reexchangeAfterDenied('https://r', 'u', 'old'));
+  ctx.mock.timers.tick(10_000);
+  await flush();
+  await flush();
+  await flush();
+  assert.deepEqual([got(), fetches], [{ ok: false, code: 'unknown' }, 0]);
+  stall = false;
+  assert.deepEqual(await M.reexchangeAfterDenied('https://r', 'u', 'old'), { ok: true, token: 'fresh' });
+  assert.equal(fetches, 1);
+});
+
+test('A-11 証拠の読み取りが投げた時も、403 の後は契約が無いと言わない。通信した交換の失敗は今までどおり null で間隔を使う', async () => {
+  let throws = true;
+  let fetches = 0;
+  globalThis.__proofs = () => (throws ? Promise.reject(new Error('native')) : Promise.resolve([{ jws: 'j' }]));
+  globalThis.fetch = async () => { fetches += 1; return { status: 503, json: async () => ({ error: 'budget_stop' }) }; };
+  const M = await import('./ai-auth-client.ts?a11');
+  assert.deepEqual(await M.reexchangeAfterDenied('https://r', 'u', 'old'), { ok: false, code: 'unknown' });
+  throws = false;
+  assert.equal(await M.reexchangeAfterDenied('https://r', 'u', 'old'), null);
+  assert.equal(await M.reexchangeAfterDenied('https://r', 'u', 'old'), null);
+  assert.equal(fetches, 1);
+});
+
+test('A-12 別の利用者の交換は、前の利用者の固まった交換に乗らず、前の交換の終わりで共有を外されない', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  let proofs = 0;
+  globalThis.__proofs = () => { proofs += 1; return new Promise(() => {}); };
+  const M = await import('./ai-auth-client.ts?a12');
+  const a = await settled(M.getGatewayToken('https://r', 'a'));
+  ctx.mock.timers.tick(5_000);
+  await flush();
+  const b = await settled(M.getGatewayToken('https://r', 'b'));
+  assert.equal(proofs, 2);
+  ctx.mock.timers.tick(5_000);
+  await flush();
+  await flush();
+  await flush();
+  assert.deepEqual([a()?.ok, b()], [false, undefined]);
+  void M.getGatewayToken('https://r', 'b');
+  await flush();
+  await flush();
+  assert.equal(proofs, 2, 'b の交換は共有のまま');
+});
+
+test('A-13 時計は後に残さない：成功・証拠なし・通信の失敗のどれでも', async () => {
+  const realSet = globalThis.setTimeout;
+  const realClear = globalThis.clearTimeout;
+  const live = new Set();
+  globalThis.setTimeout = (fn, ms, ...rest) => { const id = realSet(fn, ms, ...rest); if (ms >= 1_000) live.add(id); return id; };
+  globalThis.clearTimeout = (id) => { live.delete(id); realClear(id); };
+  try {
+    const M = await import('./ai-auth-client.ts?a13');
+    for (const [list, fetch] of [
+      [[{ jws: 'j' }], async () => ({ status: 200, json: async () => ({ token: 't', expires_at: new Date(Date.now() + 600_000).toISOString() }) })],
+      [[], async () => { throw new Error('x'); }],
+      [[{ jws: 'j' }], async () => { throw new Error('x'); }],
+    ]) {
+      globalThis.__proofs = () => Promise.resolve(list);
+      globalThis.fetch = fetch;
+      await M.getGatewayToken('https://r', 'u', { force: true });
+      assert.equal(live.size, 0);
+    }
+  } finally {
+    for (const id of live) realClear(id);
+    globalThis.setTimeout = realSet;
+    globalThis.clearTimeout = realClear;
+  }
 });

@@ -235,7 +235,9 @@ test('確認：同意・中継の答え・地域・提供・残り・言語・�
     assert.ok(!types(m.log).includes('request_permission') && !types(m.log).includes('open'));
     return m.state.end;
   };
-  assert.equal(run({ consent: false, gate: null }).code, 'consent_required');
+  const denied = run({ consent: false, gate: null });
+  // 端末の未同意には、アプリの更新の印を付けない
+  assert.deepEqual([denied.code, denied.issue], ['consent_required', null]);
   assert.equal(run({ gate: { ok: false, code: 'offline' } }).code, 'offline');
   assert.equal(run({ gate: { ...GATE, region: 'unavailable' } }).code, 'region_unavailable');
   assert.equal(run({ gate: { ...GATE, service: false } }).code, 'unconfigured');

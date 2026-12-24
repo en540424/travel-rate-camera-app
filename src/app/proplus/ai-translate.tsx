@@ -250,16 +250,18 @@ export default function AiTranslateScreen() {
         // 同じキーを使い続けるのは、届いたか分からない時（offline）と中継で処理中の時（busy）だけ。答えが返った後は新しいキーにする
         // （中継は同じキーの再送に 409 を返すので、失敗の後に同じキーでは二度と通らない。2026-11-25 検収 B2）
         const sent: { body: string; key: string; lost?: boolean } = keyRef.current;
-        if (!r.ok && keepIdempotencyKey(r.code)) sent.lost = true;
+        // 中継が受け付けていないと分かる失敗は、結果を失った扱いにしない。前に失っていれば、そのキーは捨てない（捨てると 2 回数えられ得る）
+        const unsent = !r.ok && r.sent === false;
+        if (!r.ok && !unsent && keepIdempotencyKey(r.code)) sent.lost = true;
         // 届いたか分からない送信の後の地域の断りは、前の送信の結果が分からないまま。キーは捨てない（同じ文は同じキーで送る）
         const uncounted = !r.ok && r.code === 'region_unavailable' && sent.lost === true;
         if (!keepIdempotencyKey(r.ok ? 'success' : r.code)) keyRef.current = { body, key: newLocalId() };
-        if (uncounted) keyRef.current = sent;
+        if (uncounted || (unsent && sent.lost)) keyRef.current = sent;
         if (r.ok) { setResult({ text: r.translation, source: text.trim(), direction, partner, ...(requestPair ? { pair: requestPair } : {}) }); break; }
         if (!shouldRetryText(r.code, attempt)) {
           setError(r.code);
           if (uncounted) setError('region_uncounted');
-          // 端末はいつも今のアプリの同意の版を送る。中継が断るのは版が古い時だけなので、アプリの更新を案内する
+          // 端末はいつも今のアプリの同意の版を送る。断られるのは版が古い時か、中継の登録表が新しい版をまだ知らない時（中継を先に出す：ai-consent.ts の冒頭）。同意し直しでは通らない
           if (r.code === 'consent_required') setError('update_required');
           // 停止・予算・未設定の後は、テキストを提供できるかを取り直す（停止の切り替えの後もボタンが前のまま残らない。N-5）
           if (shouldRecheckService(r.code)) refreshQuota();

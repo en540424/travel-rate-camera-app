@@ -1115,3 +1115,16 @@ test('別の案の確認を開いたまま取り消したら、確認を閉じ�
   await w.do((a) => a.undo());
   assert.deepEqual([w.view().savedCount, w.view().saveConfirm], [0, false]);
 });
+
+test('「やめる」の後に届いた、送っていない失敗は「回数は減っていません」と言う', async () => {
+  const w = world({ consented: true });
+  let release;
+  w.env.ask = () => new Promise((resolve) => { release = () => resolve({ ok: false, code: 'unknown', sent: false }); });
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => { void a.send(); });
+  w.view().release();
+  await w.settle();
+  release();
+  await w.settle();
+  assert.deepEqual(w.view().notice, { kind: 'discarded', quota: 'unchanged' });
+});
