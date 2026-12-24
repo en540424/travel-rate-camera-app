@@ -198,11 +198,10 @@ describe('本人認証のトークン（端末）', () => {
     assert.equal(A.shouldReexchangeAfterDenied(429, 'rate_limited', 0), false, '交換の回数の上限で交換を重ねない');
   });
 
-  test('交換し直しの許可：確定して断られたトークンでは2回目なし、一時的な失敗は間隔の後にもう1回、端末全体で間隔に1回（検収 RV-3・RV-12）', () => {
-    const base = { deniedToken: 't1', deniedFor: null, lastAt: null, now: 1_000_000 };
+  test('交換し直しの許可：確定した拒否の後も一時的な失敗の後も、間隔の後にもう1回、間隔に1回（検収 RV-3・RV-12）', () => {
+    const base = { lastAt: null, now: 1_000_000 };
     assert.equal(A.reexchangeAllowed(base), true);
-    assert.equal(A.reexchangeAllowed({ ...base, deniedFor: 't1' }), false, '確定して断られたトークン');
-    assert.equal(A.reexchangeAllowed({ ...base, deniedFor: 't0', lastAt: base.now - A.REEXCHANGE_MIN_INTERVAL_MS }), true, '別のトークン・間隔の後');
+    assert.equal(A.reexchangeAllowed({ ...base, lastAt: base.now - A.REEXCHANGE_MIN_INTERVAL_MS }), true, '間隔の後');
     assert.equal(A.reexchangeAllowed({ ...base, lastAt: base.now - A.REEXCHANGE_MIN_INTERVAL_MS + 1 }), false, '間隔の内（一時的な失敗の直後・交換が通っても 403 が続く時）');
     assert.equal(A.REEXCHANGE_MIN_INTERVAL_MS, 60_000);
   });

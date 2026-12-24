@@ -108,7 +108,8 @@ function AiTranslateScreen() {
   const regionRef = useRef<AiRegionStatus | undefined>(undefined);
   const pendingRef = useRef(0);
   // 直近の残量の答えで、中継がこの版の同意を受けないと分かっている（分からない時は false：今までどおり送る）
-  const consentRefusedRef = useRef(false);
+  // 'by_send'＝文の送信を中継が断った。照会の失敗では下ろさず、照会が成功して「合う」と分かれば下ろす
+  const consentRefusedRef = useRef<boolean | 'by_send'>(false);
   const [quota, setQuota] = useState(UNKNOWN_QUOTA);
   const onVoiceQuota = useCallback((q: Partial<AiQuota>) => setQuota((prev) => mergeQuota(prev, q)), []);
   const conversation = useConversationSession({ gateway, onQuota: onVoiceQuota, self, partner: uiPartner });
@@ -182,10 +183,11 @@ function AiTranslateScreen() {
       // 照会も失敗したら、通信の失敗の文のまま
       // 次の回を始めた後に届いた前の回の答えは使わない
       if (lossRun !== null && lossRun === runRef.current) setLossCheck({ run: lossRun, refused: r.ok && r.region?.text === 'unavailable', outdated: r.ok && r.textConsentRefused === true });
+      // 版の印は、照会が失敗したら下ろす（分からない時は送り、中継の断りに任せる）
+      if (seq >= quotaSeqRef.current.applied && (r.ok || consentRefusedRef.current !== 'by_send')) consentRefusedRef.current = r.ok && r.textConsentRefused === true;
       // 最後に反映した番号より新しい答えだけを使う（古い答えで上書きしない）
       if (!r.ok || seq < quotaSeqRef.current.applied) return;
       quotaSeqRef.current.applied = seq;
-      consentRefusedRef.current = r.textConsentRefused === true;
       const knowsVoice = !live && started === conversationRef.current.started;
       setQuota((q) => mergeQuota(q, knowsVoice ? r.quota : withoutVoice(r.quota)));
       if (knowsVoice && r.quota.voiceRemainingMs !== undefined) setVoiceUnknown(false);
@@ -250,11 +252,13 @@ function AiTranslateScreen() {
     const before = { ...conversationRef.current };
     try {
       let attempt = 0;
+      // この押しの最初の失敗の種類
+      let firstCode: AiErrorCode | null = null;
       for (;;) {
         // 送る直前に今の権利を引き直す（送り直しの待ちの間に失効したら送らない。PX-05 A-6）
         if (!usableRef.current) { setError('not_entitled'); break; }
         // 版が合わないと分かっていれば文を送らない（会話と同じ文）。取り直して、中継が直れば次の押しで送る
-        if (consentRefusedRef.current) { setError('update_required'); refreshQuota(); break; }
+        if (consentRefusedRef.current) { setError('update_required'); if (pendingRef.current === 0) refreshQuota(); break; }
         const r = await gateway.translateText(req, keyRef.current.key);
         if (r.quota) {
           // 会話にかかった間の音声の残りは使わない
@@ -273,11 +277,16 @@ function AiTranslateScreen() {
         if (!keepIdempotencyKey(r.ok ? 'success' : r.code)) keyRef.current = { body, key: newLocalId() };
         if (uncounted || (unsent && sent.lost)) keyRef.current = sent;
         if (r.ok) { setResult({ text: r.translation, source: text.trim(), direction, partner, ...(requestPair ? { pair: requestPair } : {}) }); break; }
+        firstCode ??= r.code;
         if (!shouldRetryText(r.code, attempt)) {
           setError(r.code);
           if (uncounted) setError('region_uncounted');
           // 端末はいつも今のアプリの同意の版を送る。断られるのは版が古い時か、中継の登録表が新しい版をまだ知らない時（中継を先に出す：ai-consent.ts の冒頭）。同意し直しでは通らない
           if (r.code === 'consent_required') setError('update_required');
+          // 中継の断り（送る前の端末の失敗 `sent: false` は除く。端末の未同意は、上の送る前の検査で別の印）
+          if (r.code === 'consent_required' && r.sent !== false) consentRefusedRef.current = 'by_send';
+          // 送り直しが端末の交換の間隔に当たった「少し待って」（送っていない）は、最初の失敗のまま出す。中継の 429 はそのまま
+          if (r.sent === false && r.code === 'rate_limited') setError(firstCode);
           // 停止・予算・未設定の後は、テキストを提供できるかを取り直す（停止の切り替えの後もボタンが前のまま残らない。N-5）
           if (shouldRecheckService(r.code)) refreshQuota();
           break;

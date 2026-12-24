@@ -259,6 +259,13 @@ export const FIXED_STATEMENTS = [
     RESOLVED,
     'const QA_GATEWAY_URL_OVERRIDE: string | null = resolveQaGatewayUrl({ qa: PRO_PLUS_QA, isDev: __DEV__, variant: APP_VARIANT, raw: process.env.EXPO_PUBLIC_AI_GATEWAY_QA_URL, });',
   ],
+  // 値札の読み取りの入口：固定した一覧から作った集まりと、判定の本体
+  ['OCR_PRICE_READING_SET', 'src/utils/extract-prices.ts', 'const OCR_PRICE_READING_SET: ReadonlySet<string> = new Set(OCR_PRICE_READING_CURRENCIES);'],
+  [
+    'ocrPriceReadingEnabled',
+    'src/utils/extract-prices.ts',
+    "export function ocrPriceReadingEnabled(currency: unknown): boolean { return typeof currency === 'string' && OCR_PRICE_READING_SET.has(currency); }",
+  ],
 ];
 /** 名前は公開フラグに似るが、公開の範囲を変えない物 */
 const NOT_A_GATE = ['DEV_ISOLATED_VARIANT'];
