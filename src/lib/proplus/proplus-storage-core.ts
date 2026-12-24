@@ -347,10 +347,13 @@ export type ProPlusDeleteHooks = {
   /** 手順 6：App Group の射影を消して、`projectionWriteMode` に従う射影を書く（`snapshot` は書く中身） */
   replaceProjection?: (snapshot: WidgetSnapshotV1) => Promise<void>;
   /** 手順 6：App Group の `ops/` の中を消す・Watch へ中身の無い context を送り Watch の控えを消させる */
-  clearWatchData?: () => Promise<void>;
+  /** `resume`：途中で止まった削除の続きの回だけ渡す（削除を始めた時刻）。1 回目は渡さない */
+  clearWatchData?: (resume?: { startedAt: string }) => Promise<void>;
 };
 
 export type ProPlusDeleteDeps = {
+  /** 続きの回だけ：削除の印の時刻（手順 6 の口へ渡す） */
+  resumedSince?: string;
   io: ProPlusIoPort;
   kv: ProPlusKvPort;
   layout: ProPlusLayout;
@@ -447,7 +450,8 @@ export async function runProPlusDeleteSteps(deps: ProPlusDeleteDeps, done?: Set<
     if (r.write) await hooks?.replaceProjection?.(r.snapshot);
   }
   done?.add('projection');
-  await hooks?.clearWatchData?.();
+  if (deps.resumedSince === undefined) await hooks?.clearWatchData?.();
+  else await hooks?.clearWatchData?.({ startedAt: deps.resumedSince });
   await kv.remove(PROPLUS_KV_KEYS.watchOps);
   done?.add('watch');
   // 印を消す前に、2〜4 が本当に効いた事を確かめる（削除が黙って効かないと、印の無いまま本文が残る）。残る・確かめられないなら投げる＝印が残り、続きが流れる
@@ -501,13 +505,18 @@ export async function deleteAllProPlusFiles(deps: ProPlusDeleteDeps): Promise<vo
   await runProPlusDeleteSteps(deps);
 }
 
-/** 起動の時の印の読み取り。`marker`：印がある。`none`：無い・値が印の形でない（削除を走らせない）。`unreadable`：kv の読み取りが例外（**分からない**：データを使わせない） */
-export async function readDeleteMarker(kv: ProPlusKvPort): Promise<'marker' | 'none' | 'unreadable'> {
+async function readDeleteMarkerAt(kv: ProPlusKvPort): Promise<{ startedAt: string } | 'none' | 'unreadable'> {
   try {
-    return parseDeleteMarker(await kv.get(PROPLUS_KV_KEYS.deletePending)) ? 'marker' : 'none';
+    return parseDeleteMarker(await kv.get(PROPLUS_KV_KEYS.deletePending)) ?? 'none';
   } catch {
     return 'unreadable';
   }
+}
+
+/** 起動の時の印の読み取り。`marker`：印がある。`none`：無い・値が印の形でない（削除を走らせない）。`unreadable`：kv の読み取りが例外（**分からない**：データを使わせない） */
+export async function readDeleteMarker(kv: ProPlusKvPort): Promise<'marker' | 'none' | 'unreadable'> {
+  const m = await readDeleteMarkerAt(kv);
+  return typeof m === 'string' ? m : 'marker';
 }
 
 /** v1・v2 の6つのファイルに、この Build が知らない版（新しい版）のものがあるか。読めないファイルがあれば `unreadable`（新しい版でないと言い切れない） */
@@ -538,14 +547,14 @@ export type ResumeResult = 'none' | 'resumed' | 'failed' | 'unreadable' | 'newer
  * - 流している途中で失敗 → `failed`（印は残る。呼び手はデータを使わない）
  */
 export async function resumeProPlusDelete(deps: ProPlusDeleteDeps): Promise<ResumeResult> {
-  const m = await readDeleteMarker(deps.kv);
+  const m = await readDeleteMarkerAt(deps.kv);
   if (m === 'none') return 'none';
   if (m === 'unreadable') return 'unreadable';
   const scan = await scanForNewerVersionFile(deps.io, deps.layout);
   if (scan === 'newer') return 'newer_version';
   if (scan === 'unreadable') return 'unreadable';
   try {
-    await runProPlusDeleteSteps(deps);
+    await runProPlusDeleteSteps({ ...deps, resumedSince: m.startedAt });
     return 'resumed';
   } catch {
     return 'failed';

@@ -1279,7 +1279,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.import.save': { one: '{count} ausgewählten Termin hinzufügen', other: '{count} ausgewählte Termine hinzufügen' },
   'proplus.import.leave.title': 'Ohne Hinzufügen zurückgehen?',
   'proplus.import.leave.body': 'Das Gescannte wird nicht behalten',
-  'shareInbox.notice': { one: '{count} geteilter Ort', other: '{count} geteilte Orte' },
+  'shareInbox.notice': { one: '{count} geteilter Ort zum Prüfen', other: '{count} geteilte Orte zum Prüfen' },
   'shareInbox.discard': 'Verwerfen',
   'shareInbox.discard.title': 'Diesen geteilten Ort verwerfen?',
   'shareInbox.discard.body': 'Dieser Eintrag kann nicht wiederhergestellt werden.',

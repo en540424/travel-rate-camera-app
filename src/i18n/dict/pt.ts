@@ -1279,7 +1279,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.import.save': { one: 'Adicionar {count} selecionado', other: 'Adicionar {count} selecionados' },
   'proplus.import.leave.title': 'Voltar sem adicionar?',
   'proplus.import.leave.body': 'O conteúdo lido não será mantido',
-  'shareInbox.notice': { one: '{count} local compartilhado', other: '{count} locais compartilhados' },
+  'shareInbox.notice': { one: '{count} local compartilhado para conferir', other: '{count} locais compartilhados para conferir' },
   'shareInbox.discard': 'Descartar',
   'shareInbox.discard.title': 'Descartar este local compartilhado?',
   'shareInbox.discard.body': 'Este item não pode ser recuperado.',

@@ -85,7 +85,7 @@ export function useItineraryImport(args: {
   const t = useT();
   const lang = useAppLanguage();
   const [screen, setScreen] = useState<ItineraryScreen>(ITINERARY_SCREEN_EMPTY);
-  // 押した瞬間の判定と、後から届く答えは、再描画を待たずに最新の状態を使う（書くのは押した時と答えの中だけ）
+  // 押した瞬間の判定と、後から届く答えは、再描画を待たずに最新の状態を使う（書くのは押した時・答えの中・受け箱の 1 件を画面が描画中に入れる `input` だけ）
   const screenRef = useRef(ITINERARY_SCREEN_EMPTY);
   const update = useCallback((next: (s: ItineraryScreen) => ItineraryScreen) => {
     screenRef.current = next(screenRef.current);

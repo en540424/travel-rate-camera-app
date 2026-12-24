@@ -1279,7 +1279,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.import.save': { other: '添加所选 {count} 项' },
   'proplus.import.leave.title': '不添加就返回吗？',
   'proplus.import.leave.body': '识别的内容不会保留',
-  'shareInbox.notice': { other: '有 {count} 个分享来的店铺' },
+  'shareInbox.notice': { other: '有 {count} 个分享来的店铺待确认' },
   'shareInbox.discard': '丢弃',
   'shareInbox.discard.title': '要丢弃这个分享来的店铺吗？',
   'shareInbox.discard.body': '丢弃后无法恢复。',

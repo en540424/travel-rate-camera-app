@@ -6,15 +6,18 @@
 import type * as FileSystem from 'expo-file-system';
 
 import { appleSharedNative, findAppGroup } from './apple-shared-location';
-import { SHARE_INBOX_DIR, SHARE_INBOX_MAX_BYTES, type InboxFile } from './share-inbox-core';
+import { inboxDeletedBy, SHARE_INBOX_DIR, SHARE_INBOX_MAX_BYTES, type InboxFile } from './share-inbox-core';
 
 export type ShareInboxPort = {
   /** 直下のファイル。一覧が取れない時は null（分からない） */
   read(): InboxFile[] | null;
   /** 直下の 1 ファイルを消す。無ければ何もしない。消せなければ投げる */
   remove(name: string): void;
-  /** 全部消す（利用者の全データ・Pro+ のデータの削除だけ）。消せなければ投げる */
-  removeAll(): void;
+  /**
+   * 全部消す（利用者の全データ・Pro+ のデータの削除だけ）。`startedAt`（削除の続きの回）を渡すと、それより前に受け取った物だけ。
+   * 1 つ消せなくても残りを試し、最後に投げる
+   */
+  removeAll(startedAt?: number): void;
 };
 
 let cached: ShareInboxPort | null | undefined;
@@ -69,9 +72,19 @@ function createPort(fs: typeof FileSystem, root: FileSystem.Directory): ShareInb
     remove(name) {
       for (const file of files()) if (file.name === name) file.delete();
     },
-    removeAll() {
+    removeAll(startedAt) {
       const dir = directory();
-      if (dir.exists) for (const entry of dir.list()) entry.delete();
+      if (!dir.exists) return;
+      let failed: { error: unknown } | null = null;
+      for (const entry of dir.list()) {
+        try {
+          if (startedAt !== undefined && entry instanceof fs.File && !inboxDeletedBy(readOne(entry), startedAt)) continue;
+          entry.delete();
+        } catch (error) {
+          failed ??= { error };
+        }
+      }
+      if (failed) throw failed.error;
     },
   };
 }

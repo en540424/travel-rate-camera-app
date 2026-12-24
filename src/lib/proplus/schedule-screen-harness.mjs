@@ -192,7 +192,7 @@ export function mountScreen(source, state) {
     '@/components/ui/EmptyState': { EmptyState: 'EmptyState' },
     '@/components/ui/PrimaryButton': { PrimaryButton: 'PrimaryButton' },
     '@/components/ui/SecondaryButton': { SecondaryButton: 'SecondaryButton' },
-    // PP-09-C：受け箱の案内（中身の試験は share-inbox-screen.test.mjs）
+    // PP-09-C：受け箱の案内（中身の試験は share-inbox.test.mjs）
     '@/components/proplus/share-inbox-notice': { ShareInboxNotice: 'ShareInboxNotice' },
     '@/lib/proplus/share-inbox-core': real.inbox,
     '@/stores/share-inbox-store': {

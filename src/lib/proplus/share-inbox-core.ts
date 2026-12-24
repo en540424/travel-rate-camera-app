@@ -6,6 +6,7 @@
  * ■ 中身は外から来る：自分の欄だけを読む・例外を投げない・ログに出さない
  * ■ アプリが消すのは 3 つだけ（保存が成功した後・利用者の「捨てる」・14 日の期限）と、利用者の全データ／Pro+ のデータの削除。
  *   形の違うファイルは出さず・数えず、見つけた時には消さない（期限で消える）。読み取りに失敗したファイルは期限でも消さない
+ * ■ 期限は端末の時計で見る：時計が 14 日より先へ進んだ状態で起動すると消える（設計どおりの決まり・§6-4）
  */
 import { findMapLinks } from './map-link-core';
 import { canApplyProPlusOp } from './proplus-permissions-core';
@@ -104,14 +105,27 @@ export function expiredInboxNames(files: readonly InboxFile[], now: number): str
   }).map((file) => file.name);
 }
 
+/**
+ * 利用者の削除の**続きの回**で消すか：削除を始めた時刻より前に受け取った物だけ（後から共有した物は残す）。
+ * 時刻が分からない物は消す（削除の約束を優先）
+ */
+export function inboxDeletedBy(file: InboxFile, startedAt: number): boolean {
+  const time = parseFile(file)?.at ?? file.mtime;
+  return time === null || !Number.isFinite(time) || time < startedAt;
+}
+
 /** 確認の画面へ入れる文：URL が先、無ければ文 */
 export function inboxInputText(item: InboxItem): string {
   return item.url ?? item.text ?? '';
 }
 
-/** 保存する地図のリンクが、受け箱のこの 1 件の物か（別のリンクに貼り替えた保存では、受け箱を消さない） */
-export function inboxItemHasLink(item: InboxItem, url: string): boolean {
-  return findMapLinks(inboxInputText(item)).some((l) => l.url === url);
+/**
+ * 保存する地図のリンクが、受け箱のこの 1 件の**ただ 1 つの**リンクか。別のリンクに貼り替えた保存や、1 件に地図のリンクが
+ * 2 つ以上ある時（残りが在る）は、受け箱を消さない
+ */
+export function inboxItemOnlyLink(item: InboxItem, url: string): boolean {
+  const links = new Set([item.url, item.text].flatMap((s) => (s === null ? [] : findMapLinks(s).map((l) => l.url))));
+  return links.size === 1 && links.has(url) && findMapLinks(inboxInputText(item)).some((l) => l.url === url);
 }
 
 /** 経路の引数 `from` が、受け箱から入る固定の値か */

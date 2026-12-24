@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { h, host, load, React, render, require as req } from '../../../tools/test-helpers/mini-render.mjs';
 import { clock, seeded } from './proplus-v2-fixtures.mjs';
 import { createFakeEnv } from './proplus-fake-io.mjs';
+import { findAll, mountScreen, readSource } from './schedule-screen-harness.mjs';
 
 register('./ts-resolve-hook.mjs', import.meta.url);
 const Core = await import('./share-inbox-core.ts');
@@ -112,9 +113,13 @@ test('入れる文は URL が先。保存するリンクがこの 1 件の物か
   const item = { id: name(1), url: G, text: `店\n${G2}`, order: NOW };
   assert.equal(Core.inboxInputText(item), G);
   assert.equal(Core.inboxInputText({ ...item, url: null }), `店\n${G2}`);
-  assert.equal(Core.inboxItemHasLink(item, G), true);
-  assert.equal(Core.inboxItemHasLink(item, G2), false);
-  assert.equal(Core.inboxItemHasLink({ ...item, url: null }, G2), true);
+  assert.equal(Core.inboxItemOnlyLink({ ...item, text: '店' }, G), true);
+  assert.equal(Core.inboxItemOnlyLink({ ...item, text: G }, G), true, '同じリンクは 1 つ');
+  assert.equal(Core.inboxItemOnlyLink({ ...item, url: null }, G2), true);
+  assert.equal(Core.inboxItemOnlyLink(item, G), false, '文にもう 1 つある');
+  assert.equal(Core.inboxItemOnlyLink({ ...item, url: null, text: `${G}\n${G2}` }, G), false);
+  assert.equal(Core.inboxItemOnlyLink({ ...item, text: null }, G2), false);
+  assert.equal(Core.inboxItemOnlyLink({ ...item, url: 'https://example.com/', text: G2 }, G2), false, '画面に入れた物に無い');
   assert.deepEqual([Core.isShareEntry('share'), Core.isShareEntry('map'), Core.isShareEntry(['share']), Core.isShareEntry(undefined)], [true, false, false, false]);
 });
 
@@ -133,7 +138,7 @@ test('文言：13 言語にあり、件数の文は {count} を持つ', () => {
 function world(opts = {}) {
   const files = new Map();
   const log = [];
-  const fail = { list: false, delete: false, read: new Set() };
+  const fail = { list: false, delete: false, only: null, read: new Set() };
   const calls = { fileSystem: 0 };
   const DIR = 'grp/share-inbox';
   class Entry {
@@ -149,7 +154,7 @@ function world(opts = {}) {
       return files.get(this.uri).raw;
     }
     delete() {
-      if (fail.delete) throw new Error('EIO delete');
+      if (fail.delete || fail.only === this.name) throw new Error('EIO delete');
       log.push(`delete ${this.name}`);
       files.delete(this.uri);
     }
@@ -417,8 +422,8 @@ async function screen(w, o = {}) {
     '@/components/ui/PrimaryButton': names('PrimaryButton'),
     '@/components/ui/SecondaryButton': names('SecondaryButton'),
     '@/hooks/use-apply-flow': useApplyFlow,
-    '@/hooks/use-discard-guard': { useDiscardGuard: () => {} },
-    '@/hooks/use-itinerary-import': useItineraryImport,
+    '@/hooks/use-discard-guard': { useDiscardGuard: (active) => { ctl.guard = active; } },
+    '@/hooks/use-itinerary-import': o.itinerary ? { useItineraryImport: () => o.itinerary } : useItineraryImport,
     '@/hooks/use-opened-trip': { useOpenedTrip },
     '@/hooks/use-proplus': { useProPlusAccess: () => rights((s) => s.access), useProPlusData: () => ({ data: data.current, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
     '@/i18n': i18n,
@@ -440,6 +445,7 @@ async function screen(w, o = {}) {
   const find = (type, key, value) => all(type).find((p) => p[key] === value);
   const api = {
     view, saves, ctl, nav, alerts, rights,
+    texts: () => all('ThemedText').map((p) => p.children),
     act: (run) => view.act(async () => { run(); await flush(); }),
     nameInput: () => find('FormInput', 'label', t('proplus.place.name.label')),
     input: () => find('FormInput', 'label', t('proplus.import.input.label')),
@@ -604,6 +610,281 @@ test('画面：最後の 1 件を捨てた後に手で打った物は、次の�
   assert.deepEqual(w.names(), [name(2)]);
 });
 
+// ─── 一部だけの保存では消さない ───────────────────────────────────────────────────
+
+test('画面：地図のリンクが 2 つある共有は、片方を保存しても消さずに戻る', async (tc) => {
+  clockAt(tc);
+  const w = world();
+  w.put(name(1), body({ url: null, text: `A ${G}\nB ${G2}` }));
+  w.put(name(2), body({ url: 'https://maps.app.goo.gl/next' }));
+  w.store.refreshShareInbox(true);
+  const s = await screen(w);
+  await s.act(() => s.all('Chip').find((p) => p.label.includes('1')).onPress());
+  await s.type('店');
+  await s.save();
+  assert.equal(s.saves.length, 1);
+  assert.deepEqual([w.names(), w.deletes(), s.nav.backs], [[name(1), name(2)], [], 1]);
+});
+
+function fakeItinerary(drafts, extra = {}) {
+  const it = {
+    screen: ItineraryScreen.ITINERARY_SCREEN_EMPTY, view: null, offered: false, reading: false, readView: { show: false },
+    input: () => { it.view = {}; }, pressAdd: () => drafts, tripRange: undefined, ...extra,
+  };
+  return it;
+}
+const draft = (selected = true) => ({ key: 'k', selected, lines: null, itinerary: { originLines: [], rootTextId: 't', readStart: '' }, event: { time: '', endTime: '' } });
+const review = (s) => s.all('ItineraryReview')[0];
+
+test('画面（旅程の確認）：読み取った行を全部追加した時だけ消す。「捨てる」も在り、読み取りの途中は押せない', async (tc) => {
+  for (const [drafts, gone] of [[[draft(), draft()], true], [[draft(), draft(false)], false]]) {
+    tc.mock.timers.reset();
+    const w = filled(tc, [[name(1), G]]);
+    const s = await screen(w, { itinerary: fakeItinerary(drafts) });
+    assert.ok(s.discard(), '確認の画面にも捨てる');
+    await s.act(() => review(s).onAdd());
+    assert.equal(s.saves.length, 1);
+    assert.deepEqual([w.names(), s.nav.backs], [gone ? [] : [name(1)], 1], String(gone));
+    await s.view.unmount();
+  }
+  tc.mock.timers.reset();
+  const w = filled(tc, [[name(1), G]]);
+  const s = await screen(w, { itinerary: fakeItinerary([draft()], { reading: true }) });
+  assert.equal(s.discard().disabled, true);
+  await s.act(() => s.discard().onPress());
+  assert.equal(s.alerts.length, 0);
+});
+
+test('画面：欄を打ち直した後の旅程の追加では消さない', async (tc) => {
+  const w = filled(tc, [[name(1), G]]);
+  const it = fakeItinerary([draft()], { input: () => {} });
+  const s = await screen(w, { itinerary: it });
+  await s.act(() => { it.view = {}; s.input().onChangeText('別の旅程'); });
+  await s.act(() => w.store.refreshShareInbox(true));
+  await s.act(() => review(s).onAdd());
+  assert.deepEqual([w.names(), s.nav.backs], [[name(1)], 1]);
+});
+
+test('全部追加したか：選んでいない行・続き・飛ばした行・予定にしなかった行が在れば違う', () => {
+  const base = ItineraryScreen.ITINERARY_SCREEN_EMPTY;
+  const all = (screenState, drafts = [draft()]) => ItineraryScreen.itineraryTookAll(screenState, drafts);
+  const line = { rootTextId: 't', line: 1, text: '寿司' };
+  assert.equal(all(base), true);
+  assert.equal(all(base, [draft(false)]), false);
+  assert.equal(all({ ...base, continuation: { kind: 'unavailable' } }), false);
+  assert.equal(all({ ...base, remainder: [line] }), false);
+  assert.equal(all({ ...base, skipped: [line] }), false);
+  assert.equal(all({ ...base, processed: [line] }), false);
+});
+
+// ─── 画面が 2 枚・開き直し ─────────────────────────────────────────────────────────
+
+test('画面が 2 枚：片方で最後の 1 件を保存すると、もう片方のフォームも空になる', async (tc) => {
+  const w = filled(tc, [[name(1), G]]);
+  const a = await screen(w);
+  const b = await screen(w);
+  await a.type('店');
+  await a.save();
+  await b.act(() => {});
+  assert.deepEqual([b.add(), b.nameInput(), b.discard()], [undefined, undefined, undefined]);
+  assert.equal(a.nameInput().value, '店', '保存して戻る側は作り直さない');
+  assert.equal(a.nav.backs, 1);
+});
+
+test('保存の途中で戻って開き直す：保存が済むと、開き直した画面の 1 件は消える', async (tc) => {
+  const w = filled(tc, [[name(1), G]]);
+  const a = await screen(w);
+  await a.type('店');
+  a.ctl.hold = true;
+  await a.save();
+  await a.view.unmount();
+  const b = await screen(w);
+  assert.ok(b.nameInput());
+  await b.act(() => a.saves[0].finish({ ok: true }));
+  assert.deepEqual([b.add(), b.nameInput()], [undefined, undefined]);
+});
+
+test('2 件以上で、保存の途中に一覧が読めなくなっても、保存済みのフォームは残らない', async (tc) => {
+  const w = filled(tc, [[name(1), G], [name(2), G2]]);
+  const s = await screen(w);
+  await s.type('店');
+  s.ctl.hold = true;
+  await s.save();
+  w.fail.list = true;
+  await s.act(() => w.store.refreshShareInbox(true));
+  await s.act(() => s.saves[0].finish({ ok: true }));
+  assert.deepEqual([s.add(), s.nameInput(), s.nav.backs], [undefined, undefined, 0]);
+});
+
+test('画面：失敗の文は、捨てた後の次の 1 件に残らない', async (tc) => {
+  const w = filled(tc, [[name(1), G], [name(2), G2]]);
+  const s = await screen(w);
+  await s.type('店');
+  s.ctl.result = { ok: false, errors: ['保存できません'] };
+  await s.save();
+  assert.ok(s.texts().includes('保存できません'));
+  await s.act(() => s.discard().onPress());
+  await s.act(() => s.alerts[0][2][1].onPress());
+  assert.ok(!s.texts().includes('保存できません'));
+  assert.ok(s.nameInput());
+});
+
+test('画面：開いた後に書けなくなったら「捨てる」を出さない', async (tc) => {
+  const w = filled(tc, [[name(1), G]]);
+  const s = await screen(w);
+  await s.type('店');
+  await s.act(() => s.rights.setState({ access: 'read_only' }));
+  assert.equal(s.discard(), undefined);
+  assert.equal(w.names().length, 1);
+});
+
+test('画面：共有の 1 件を開いて何も変えなければ、戻る時に聞かない。変えたら聞く', async (tc) => {
+  const w = filled(tc, [[name(1), G]]);
+  const s = await screen(w);
+  assert.equal(s.ctl.guard, false);
+  await s.act(() => s.input().onBlur());
+  assert.equal(s.ctl.guard, false, '欄を離れただけ');
+  await s.type('あ');
+  assert.equal(s.ctl.guard, true);
+  tc.mock.timers.reset();
+  const other = filled(tc, [[name(2), G]]);
+  const b = await screen(other);
+  await b.act(() => b.input().onChangeText('x'));
+  assert.equal(b.ctl.guard, true);
+  tc.mock.timers.reset();
+  const plain = filled(tc, [[name(3), G]]);
+  const c = await screen(plain, { from: 'map' });
+  assert.equal(c.ctl.guard, false);
+  await c.act(() => c.input().onChangeText('x'));
+  assert.equal(c.ctl.guard, true, '受け箱でない時は今のまま');
+});
+
+// ─── 読み直し・削除の続き ───────────────────────────────────────────────────────────
+
+test('消せなかった物は、読み直しの時にもう一度消す', (tc) => {
+  clockAt(tc);
+  const w = world();
+  w.put(name(1));
+  w.put(name(2), body({ url: G2 }));
+  w.store.refreshShareInbox(true);
+  w.fail.delete = true;
+  w.store.consumeSharedItem(name(1));
+  w.store.refreshShareInbox(true);
+  assert.equal(w.names().length, 2);
+  w.fail.delete = false;
+  w.store.refreshShareInbox(false);
+  assert.equal(w.names().length, 2, '読んでよくない間は触らない');
+  w.store.refreshShareInbox(true);
+  assert.deepEqual([w.names(), w.ids()], [[name(2)], [name(2)]]);
+});
+
+test('削除の続き：始めた時刻より前に受け取った物だけ。時刻の分からない物は消す。消せない物が在っても残りは消して、投げる', () => {
+  const w = world();
+  w.put(name(1), body({ at: NOW - 1 }));
+  w.put(name(2), body({ at: NOW }));
+  w.put(name(3), body({ at: NOW + 1000 }), NOW - DAY);
+  w.put(name(4), 'broken', null);
+  w.put(name(5), 'broken', NOW - 1);
+  w.put(name(6), 'broken', NOW + 1);
+  w.portModule.shareInbox().removeAll(NOW);
+  assert.deepEqual(w.names(), [name(2), name(3), name(6)]);
+  w.fail.only = name(2);
+  assert.throws(() => w.portModule.shareInbox().removeAll());
+  assert.deepEqual(w.names(), [name(2)]);
+});
+
+test('削除（本物の engine）：1 回目は全部。続きの回は、削除を始めた後に共有した物を残す', async () => {
+  for (const kind of ['px06', 'px08']) {
+    const w = world();
+    const env = createFakeEnv();
+    const layout = Storage.makeNativeLayout('file:///doc/');
+    env.put(layout.v2.main, JSON.stringify(V2.EMPTY_PROPLUS_STATE_V2));
+    let clockNow = NOW;
+    const make = () => E.createProPlusEngine({
+      io: env.io, kv: env.kv, layout, attachmentsEnabled: true, now: () => new Date(clockNow), newId: () => 'id', getT: () => t, hooks: storeHooks(w, null),
+    });
+    const engine = make();
+    await engine.load();
+    engine.setAccess('full');
+    if (kind === 'px08') env.kvStore.set('all_data_delete_pending_v1', JSON.stringify({ v: 1, startedAt: new Date(NOW).toISOString(), stage: 'started', maxTripId: 3, maxHistoryId: 9 }));
+    const run = () => (kind === 'px06' ? engine.deleteAll({ confirmed: true }) : engine.resetAll({ confirmed: true }));
+    w.put(name(1), body({ at: NOW - DAY }));
+    w.put(name(2), body({ at: NOW + DAY }));
+    w.fail.only = name(1);
+    await run();
+    assert.deepEqual(w.names(), [name(1)], `${kind}：1 回目は未来の時刻の物も消す`);
+    w.put(name(3), body({ at: NOW + 1000 }));
+    w.fail.only = null;
+    clockNow = NOW + 5000;
+    if (kind === 'px06') await make().load();
+    else await run();
+    assert.deepEqual(w.names(), [name(3)], kind);
+  }
+});
+
+test('起動：データが変わった時・削除の途中や保存の不明が変わった時に読み直す。期限の片付けは起動の 1 回だけ', async (tc) => {
+  clockAt(tc);
+  const w = world();
+  w.put(name(1));
+  const b = await boot(w);
+  w.put(name(2), body({ url: G2 }));
+  await b.view.act(() => b.proplus.setState({ data: {} }));
+  assert.deepEqual(w.ids(), [name(1), name(2)]);
+  await b.view.act(() => b.proplus.setState({ deleteIncomplete: true }));
+  assert.deepEqual(w.ids(), []);
+  await b.view.act(() => b.proplus.setState({ deleteIncomplete: false }));
+  assert.equal(w.ids().length, 2);
+  w.put(name(3), body({ at: NOW - 30 * DAY }));
+  await b.emit('background');
+  await b.emit('active');
+  await b.view.act(() => b.proplus.setState({ data: {} }));
+  await b.view.act(() => b.purchases.setState({ isInitialized: false }));
+  await b.view.act(() => b.purchases.setState({ isInitialized: true }));
+  assert.deepEqual([w.deletes(), w.names().length], [[], 3]);
+  await b.view.unmount();
+});
+
+test('App Group は公開版が先', () => {
+  const { appGroups } = Companion.APPLE_COMPANION_NATIVE;
+  const location = load('lib/proplus/apple-shared-location.ts', { '@/config/apple-companion': Companion, expo: {}, 'react-native': {} });
+  assert.deepEqual(location.findAppGroup({ [appGroups['dev-isolated']]: 'd', [appGroups.prod]: 'p' }), { root: 'p', variant: 'prod' });
+  assert.deepEqual(location.findAppGroup({ [appGroups['dev-isolated']]: 'd' }), { root: 'd', variant: 'dev-isolated' });
+});
+
+// ─── 案内の置き場 ─────────────────────────────────────────────────────────────────
+
+test('案内の置き場：ホームに 1 つ。予定は書ける時だけで、開いている旅行を渡す', async () => {
+  const names = (...n) => Object.fromEntries(n.map((x) => [x, host(x)]));
+  const fn = () => 0;
+  const Home = load('app/proplus/index.tsx', {
+    'expo-router': { router: {} }, 'react-native': { ScrollView: host('scroll') },
+    '@/components/domain/DevPlanSection': { useDevPlanNoticeText: () => null },
+    '@/components/proplus/no-trip-guide': names('NoTripGuide'),
+    '@/components/proplus/plan-compare': { PRO_PLUS_FEATURE_ROUTES: {}, ...names('ProPlusFeatureList') },
+    '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Notice'), pp: {} },
+    '@/components/proplus/share-inbox-notice': { ShareInboxNotice: () => h('view', null, 'INBOX') },
+    '@/components/themed-text': names('ThemedText'), '@/components/ui/SectionCard': names('SectionCard'), '@/components/ui/SettingRow': names('SettingRow'),
+    '@/config/assist-gate': { canConsult: () => false }, '@/config/feature-flags': { PRO_PLUS_QA: false },
+    '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => ({ data: { places: [], events: [] }, loadStatus: { status: 'ok' } }), useProPlusFeatures: () => ({ features: [] }), useProPlusSimulated: () => false },
+    '@/hooks/use-purchases': { usePlanTier: () => 'proplus' }, '@/i18n': { useT: () => t },
+    '@/lib/proplus/attachments-screen-core': { countLiveAttachments: fn }, '@/lib/proplus/lists-screen-core': { countLiveListItems: fn },
+    '@/lib/proplus/no-trip-guide-core': { showHomeNoTripGuide: () => false }, '@/lib/proplus/notes-screen-core': { countLiveNotes: fn },
+    '@/lib/proplus/reminders-screen-core': { countLiveReminders: fn }, '@/lib/proplus/proplus-purchase-core': { tierLabel: () => '' },
+    '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: null }) },
+  }).default;
+  const home = await render(h(Home));
+  assert.equal(home.text().split('INBOX').length, 2);
+
+  const source = readSource(new URL('../../app/proplus/schedule.tsx', import.meta.url));
+  const notices = (o) => findAll(mountScreen(source, {
+    access: 'full', blocked: null, status: 'ready', deviceTz: 'Asia/Tokyo', nowMs: NOW, params: {}, data: { events: [], places: [] },
+    activeTrip: { id: 1, name: '旅', started_at: null, ended_at: null }, ...o,
+  }).render(), 'ShareInboxNotice');
+  assert.equal(notices().length, 1);
+  assert.deepEqual(notices({ params: { tripId: '7' }, openedRows: { 7: { id: 7, name: '終', started_at: null, ended_at: '2026-12-01T00:00:00' } } }).map((n) => n.props.query), [{ tripId: '7' }]);
+  for (const access of ['read_only', 'upsell']) assert.equal(notices({ access }).length, 0, access);
+});
+
 // ─── 案内 ─────────────────────────────────────────────────────────────────────────
 
 test('案内：0 件なら何も描かない。件数を出し、押すと固定の値だけを持って確認の画面へ', async (tc) => {
@@ -615,6 +896,7 @@ test('案内：0 件なら何も描かない。件数を出し、押すと固定
     'expo-router': { router: { push: (x) => pushes.push(x) } },
     '@/components/ui/SecondaryButton': { SecondaryButton: (p) => { buttons.push(p); return h('button', null, p.title); } },
     '@/i18n': { useT: () => t },
+    '@/lib/proplus/screen-flow-core': Flow,
     '@/stores/share-inbox-store': w.store,
   });
   const view = await render(h(notice.ShareInboxNotice, { query: { tripId: '7' } }));
@@ -623,6 +905,7 @@ test('案内：0 件なら何も描かない。件数を出し、押すと固定
   w.put(name(2), body({ url: G2 }));
   await view.act(() => w.store.refreshShareInbox(true));
   assert.equal(view.text(), t('shareInbox.notice', { count: 2 }));
+  buttons.at(-1).onPress();
   buttons.at(-1).onPress();
   assert.deepEqual(pushes, [{ pathname: '/proplus/import', params: { tripId: '7', from: 'share' } }]);
   assert.deepEqual(w.deletes(), []);

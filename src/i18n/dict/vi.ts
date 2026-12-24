@@ -1281,7 +1281,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.import.save': { other: 'Thêm {count} sự kiện đã chọn' },
   'proplus.import.leave.title': 'Quay lại mà không thêm?',
   'proplus.import.leave.body': 'Nội dung đã đọc sẽ không được giữ lại',
-  'shareInbox.notice': { other: 'Có {count} địa điểm được chia sẻ' },
+  'shareInbox.notice': { other: 'Có {count} địa điểm được chia sẻ cần kiểm tra' },
   'shareInbox.discard': 'Bỏ',
   'shareInbox.discard.title': 'Bỏ địa điểm được chia sẻ này?',
   'shareInbox.discard.body': 'Không thể khôi phục mục này.',

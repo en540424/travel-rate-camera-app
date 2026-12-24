@@ -22,6 +22,15 @@ export function refreshShareInbox(canRead: boolean): void {
   if (!port) return;
   const files = canRead ? port.read() : null;
   const { consumed } = useShareInboxStore.getState();
+  // 前に消せなかった物は、もう一度消す
+  for (const { name } of files ?? []) {
+    if (!consumed.has(name)) continue;
+    try {
+      port.remove(name);
+    } catch {
+      // 次の読み直しで
+    }
+  }
   useShareInboxStore.setState({ items: files ? inboxItems(files, Date.now()).filter((i) => !consumed.has(i.id)) : [] });
 }
 

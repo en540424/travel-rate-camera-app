@@ -41,9 +41,10 @@ const engine: ProPlusEngine = createProPlusEngine({
   hooks: companion || inbox ? {
     replaceProjection: companion ? (snapshot) => companion.replaceProjection(snapshot.access, engine.getState().data) : undefined,
     // 受け箱が失敗しても橋渡しは試し、失敗は投げる（印が残り、続きが流れる）。受け箱が先（Watch への送りは待つ事がある）
-    clearWatchData: async () => {
+    // `resume`：削除の続きの回。受け箱は、削除を始めた後に共有された物を残す
+    clearWatchData: async (resume) => {
       try {
-        inbox?.removeAll();
+        inbox?.removeAll(resume ? Date.parse(resume.startedAt) : undefined);
       } finally {
         await companion?.clearWatchData();
       }

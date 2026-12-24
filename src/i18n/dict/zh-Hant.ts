@@ -1279,7 +1279,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.import.save': { other: '新增所選 {count} 項' },
   'proplus.import.leave.title': '不新增就返回嗎？',
   'proplus.import.leave.body': '讀取的內容不會保留',
-  'shareInbox.notice': { other: '有 {count} 間分享來的店家' },
+  'shareInbox.notice': { other: '有 {count} 間分享來的店家待確認' },
   'shareInbox.discard': '捨棄',
   'shareInbox.discard.title': '要捨棄這間分享來的店家嗎？',
   'shareInbox.discard.body': '捨棄後無法復原。',

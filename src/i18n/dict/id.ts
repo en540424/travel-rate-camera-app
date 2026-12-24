@@ -1279,7 +1279,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.import.save': { other: 'Tambahkan {count} yang dipilih' },
   'proplus.import.leave.title': 'Kembali tanpa menambahkan?',
   'proplus.import.leave.body': 'Hasil pindaian tidak akan disimpan',
-  'shareInbox.notice': { other: '{count} tempat dibagikan' },
+  'shareInbox.notice': { other: '{count} tempat dibagikan untuk diperiksa' },
   'shareInbox.discard': 'Buang',
   'shareInbox.discard.title': 'Buang tempat yang dibagikan ini?',
   'shareInbox.discard.body': 'Item ini tidak dapat dipulihkan.',

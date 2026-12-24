@@ -1279,7 +1279,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.import.save': { other: 'เพิ่ม {count} รายการที่เลือก' },
   'proplus.import.leave.title': 'กลับโดยไม่เพิ่มหรือไม่',
   'proplus.import.leave.body': 'เนื้อหาที่อ่านได้จะไม่ถูกเก็บไว้',
-  'shareInbox.notice': { other: 'มีร้านที่แชร์มา {count} รายการ' },
+  'shareInbox.notice': { other: 'มีร้านที่แชร์มา {count} รายการ รอตรวจสอบ' },
   'shareInbox.discard': 'ทิ้ง',
   'shareInbox.discard.title': 'ทิ้งร้านที่แชร์มานี้ไหม',
   'shareInbox.discard.body': 'รายการนี้จะกู้คืนไม่ได้',

@@ -1282,7 +1282,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.import.save': { one: 'Add {count} selected event', other: 'Add {count} selected events' },
   'proplus.import.leave.title': 'Go back without adding?',
   'proplus.import.leave.body': 'What was scanned will not be kept',
-  'shareInbox.notice': { one: '{count} shared place', other: '{count} shared places' },
+  'shareInbox.notice': { one: '{count} shared place to review', other: '{count} shared places to review' },
   'shareInbox.discard': 'Discard',
   'shareInbox.discard.title': 'Discard this shared place?',
   'shareInbox.discard.body': 'This item cannot be restored.',

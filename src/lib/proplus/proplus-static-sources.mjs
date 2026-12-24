@@ -963,7 +963,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/ui/PrimaryButton': ['PrimaryButton'],
     '@/components/ui/SecondaryButton': ['SecondaryButton'],
     // PP-09-C：受け箱の 1 件目を読む・利用者の「捨てる」で 1 件を消す
-    '@/lib/proplus/share-inbox-core': ['inboxInputText', 'inboxItemHasLink', 'isShareEntry', 'InboxItem'],
+    '@/lib/proplus/share-inbox-core': ['inboxInputText', 'inboxItemOnlyLink', 'isShareEntry', 'InboxItem'],
     '@/stores/share-inbox-store': ['consumeSharedItem', 'useShareInboxStore'],
     '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
     '@/hooks/use-discard-guard': ['useDiscardGuard'],
@@ -979,7 +979,7 @@ export const SEARCH_IMPORT_ALLOW = {
       'applyImportPatch', 'EMPTY_IMPORT_DRAFT', 'importActiveForm', 'importControls', 'importHasInput', 'importLeaveNeedsConfirm', 'importNameCandidate', 'importPlaceView', 'importScreenView',
       'importSubmit', 'importTextIssues', 'linkChoices', 'parseImportEntry', 'resolveImportEdit', 'ImportEditState', 'ImportPatch', 'ImportScreenDraft',
     ],
-    '@/lib/proplus/itinerary-screen-core': ['itineraryHasWork', 'itineraryLeaveGuard', 'ItineraryForward'],
+    '@/lib/proplus/itinerary-screen-core': ['itineraryHasWork', 'itineraryLeaveGuard', 'itineraryTookAll', 'ItineraryForward'],
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'OpenedTripLoad'],
     '@/lib/proplus/screen-flow-core': ['createTapGate'],
     '@/lib/proplus/trip-events-core': ['EVENT_KIND_KEYS', 'EVENT_KINDS'],

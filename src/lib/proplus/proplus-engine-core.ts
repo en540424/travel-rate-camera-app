@@ -244,7 +244,7 @@ function limitHooks(read: () => ProPlusDeleteHooks | undefined, ms: number): Pro
     },
     get clearWatchData() {
       const h = read();
-      return h?.clearWatchData && (() => withTimeLimit(() => h.clearWatchData!(), ms));
+      return h?.clearWatchData && ((resume?: { startedAt: string }) => withTimeLimit(() => (resume ? h.clearWatchData!(resume) : h.clearWatchData!()), ms));
     },
   };
 }
@@ -553,6 +553,8 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
     if (read.kind === 'unreadable') return fail('marker_unreadable');
     if (read.kind !== 'ok' || read.marker.stage !== 'started') return fail('not_marked');
     if (await anyNewerVersionFile(io, layout)) return fail('newer_version'); // 読めないだけのファイルは進む（全部消すので読めなくてよい）
+    // 前の回の Pro+ の印が在る＝続きの回（印は書き直されるので、時刻は全データの削除の印の物を使う）
+    const resumedSince = (await readDeleteMarker(kv)) === 'none' ? undefined : read.marker.startedAt;
     const marker = await writeDeleteMarker(deleteDeps());
     if (marker === 'not_written') return fail('marker_failed');
     if (marker === 'unsettled') return fail('marker_unsettled');
@@ -565,7 +567,7 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
     const done = new Set<ProPlusDeletePart>();
     let error: unknown;
     try {
-      await runProPlusDeleteSteps(deleteDeps(), done);
+      await runProPlusDeleteSteps({ ...deleteDeps(), resumedSince }, done);
     } catch (e) {
       error = e;
     }
