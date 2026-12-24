@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { useAnnounce } from '@/hooks/use-announce';
 import { color, radius, shadow } from '@/theme/tokens';
 
 export interface ToastProps {
@@ -15,14 +16,17 @@ export interface ToastProps {
   duration?: number;
   /** 画面ごとに表示位置（top/bottomなど）を指定する */
   style?: StyleProp<ViewStyle>;
+  /** マイクや声が開いている間は真（読まずに済ませる） */
+  quiet?: boolean;
 }
 
 const FADE_MS = 180;
 const DEFAULT_DURATION = 1500;
 
 /** Alertを使わない軽量な保存通知。OKボタンなし・一定時間で自動的に消える。 */
-export function Toast({ message, caption, onHide, duration = DEFAULT_DURATION, style }: ToastProps) {
+export function Toast({ message, caption, onHide, duration = DEFAULT_DURATION, style, quiet }: ToastProps) {
   const opacity = useRef(new Animated.Value(0)).current;
+  useAnnounce(message && [message, caption].filter(Boolean).join('\n'), { quiet });
 
   useEffect(() => {
     if (!message) return;

@@ -1,7 +1,7 @@
 import { Redirect, router } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
-import { ProPlusPlanCallout } from '@/components/proplus/plan-compare';
+import { compareRowLabel, ProPlusPlanCallout } from '@/components/proplus/plan-compare';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton } from '@/components/ui';
 import { SHOW_PRO } from '@/config/feature-flags';
@@ -49,7 +49,8 @@ export default function ProFeaturesScreen() {
             <ThemedText style={[styles.headCell, styles.colPro, styles.headPro]}>Pro</ThemedText>
           </View>
           {ROWS.map((r, i) => (
-            <View key={r.labelKey} style={[styles.row, i % 2 === 1 && styles.rowAlt]}>
+            <View key={r.labelKey} style={[styles.row, i % 2 === 1 && styles.rowAlt]} accessible
+              accessibilityLabel={compareRowLabel(t, t(r.labelKey), [[t('proFeatures.head.free'), cell(r.free)], ['Pro', cell(r.pro)]])}>
               <ThemedText style={styles.featureCell}>{t(r.labelKey)}</ThemedText>
               <ThemedText style={[styles.valueCell, styles.colFree]}>{cell(r.free)}</ThemedText>
               <ThemedText style={[styles.valueCell, styles.colPro, styles.valuePro]}>{cell(r.pro)}</ThemedText>

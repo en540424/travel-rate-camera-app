@@ -175,7 +175,9 @@ test('辞書：新しい3つのキーが13言語にあり、ja は「使えま�
   assert.match(ja['aiTranslate.consent.body'], /^AI翻訳では、入力した文章を/);
   // 画面の配線：購入前の注記は既存の注記と同じ見た目（styles.note）で、既存の注記の直後
   const plans = src('../../app/proplus/plans.tsx');
-  assert.match(plans, /<ThemedText style=\{styles\.note\}>\{t\('proplusPlans\.features\.note'\)\}<\/ThemedText>\s*<ThemedText style=\{styles\.note\}>\{t\('proplusPlans\.features\.regionNote'\)\}<\/ThemedText>/);
+  assert.match(plans, /<ThemedText style=\{styles\.note\}>\{featuresNote\}<\/ThemedText>\}\s*\{hasAi && <ThemedText style=\{styles\.note\}>\{t\('proplusPlans\.features\.regionNote'\)\}<\/ThemedText>\}/);
+  // 既存の注記は、AI を出さない時・使えない行が無い時に替わる（T09）。使えない行がある時は今の文
+  assert.match(plans, /const featuresNote = hasPreparing \? t\('proplusPlans\.features\.note'\) : hasAi \? t\('proplusPlans\.features\.quotaNote'\) : null;/);
   // 画面の配線：地域の案内は textAvailability の結果で出し、translate の再試行の規則は変えない
   const screen = src('../../app/proplus/ai-translate.tsx');
   assert.match(screen, /textGate\.notice === 'region' && <Notice>\{t\('aiTranslate\.text\.regionUnavailable'\)\}<\/Notice>/);

@@ -137,6 +137,7 @@ export default function HistoryScreen() {
       <Pressable
         style={[styles.card, { borderLeftColor: tone.dot }]}
         onPress={() => openDetail(item.id)}
+        accessibilityRole="button"
         android_ripple={{ color: color.line2 }}>
         <View style={styles.thumb}>
           {item.image_uri ? (
@@ -218,7 +219,7 @@ export default function HistoryScreen() {
 
       {/* 初回MVPはPro未実装・保存上限も表示しないためSHOW_PROで非表示（P0-01/P0-03） */}
       {SHOW_PRO && isLimited && (
-        <TouchableOpacity style={styles.proBanner} onPress={() => router.push('/pro')}>
+        <TouchableOpacity style={styles.proBanner} onPress={() => router.push('/pro')} accessibilityRole="button">
           <ThemedText style={styles.proBannerText}>
             {t('history.proBanner', { limit: FREE_HISTORY_LIMIT })}
           </ThemedText>
@@ -243,6 +244,9 @@ export default function HistoryScreen() {
                 key={mode}
                 style={[styles.segmentBtn, active && styles.segmentBtnActive]}
                 onPress={() => setFilterMode(mode)}
+                accessibilityRole="button"
+                hitSlop={{ top: 3, bottom: 3 }}
+                accessibilityState={{ selected: active }}
                 activeOpacity={0.8}>
                 <ThemedText style={[styles.segmentText, active && styles.segmentTextActive]}>
                   {t(labelKey)}
@@ -263,6 +267,9 @@ export default function HistoryScreen() {
           <TouchableOpacity
             style={[styles.categoryFilterChip, categoryFilter === null && styles.categoryFilterChipActive]}
             onPress={() => setCategoryFilter(null)}
+            accessibilityRole="button"
+            hitSlop={{ top: 3, bottom: 3 }}
+            accessibilityState={{ selected: categoryFilter === null }}
             activeOpacity={0.8}>
             <ThemedText
               style={[styles.categoryFilterText, categoryFilter === null && styles.categoryFilterTextActive]}>
@@ -276,6 +283,9 @@ export default function HistoryScreen() {
                 key={c.id}
                 style={[styles.categoryFilterChip, active && styles.categoryFilterChipActive]}
                 onPress={() => setCategoryFilter(active ? null : c.id)}
+                accessibilityRole="button"
+                hitSlop={{ top: 3, bottom: 3 }}
+                accessibilityState={{ selected: active }}
                 activeOpacity={0.8}>
                 <ThemedText style={[styles.categoryFilterText, active && styles.categoryFilterTextActive]}>
                   {t(c.labelKey)}

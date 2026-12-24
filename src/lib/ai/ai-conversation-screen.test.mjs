@@ -98,6 +98,22 @@ test('S-2 段ごとのボタンと状態の文', () => {
   assert.deepEqual([closing.end.disabled, Boolean(closing.stopSpeech)], [false, true]);
 });
 
+test('UX-03 読み上げ：マイクと声の間は黙る印・読み上げる失敗の知らせ', () => {
+  const mic = { kind: 'mic', mic: 1, side: 'self', phase: 'listening', final: '', interim: '' };
+  const speaking = { kind: 'speaking', token: 1, utteranceId: 'u', deadline: 0 };
+  assert.equal(view(active({ turn: mic })).voiceBusy, true);
+  assert.equal(view(active({ turn: speaking })).voiceBusy, true);
+  assert.equal(view(active()).voiceBusy, false);
+  assert.ok(view(active({ notice: 'mic_failed' })).failureSpoken);
+  assert.equal(view(active({ notice: 'input_trimmed' })).failureSpoken, null);
+  // 画面に出していない知らせは読まない（終わった後の「もう一度押して」）・終わった理由がある時は理由だけ
+  assert.equal(view(ended({ reason: 'limit' }, { notice: 'mic_failed' })).failureSpoken, null);
+  const none = view(ended({ reason: 'limit' }), { availability: { self: 'permission_denied', partner: 'permission_denied' } });
+  assert.ok(none.error);
+  assert.equal(none.failureSpoken, null);
+  assert.ok(view(make(), { availability: { self: 'permission_denied', partner: 'permission_denied' } }).failureSpoken);
+});
+
 test('S-3 片側が使えない：その側だけ止める。両側なら始められず、理由と端末内の翻訳への案内を出す', () => {
   const one = { self: null, partner: 'on_device_unsupported' };
   const idle = view(make(), { availability: one });

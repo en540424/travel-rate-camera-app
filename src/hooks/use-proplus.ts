@@ -15,7 +15,7 @@ import { useDevPlanOverride } from '@/lib/dev-plan-override';
 import { resolveProPlusFlags, type ProPlusAccess } from '@/lib/proplus/proplus-access-core';
 import { deleteFailureMessageKey, proPlusDataDeleteRow, shouldLoadOnScreenOpen, shouldLoadProPlusOnBoot, shouldRunCleanupOnBoot } from '@/lib/proplus/proplus-boot-core';
 import { resolveProPlusAccess } from '@/lib/proplus/proplus-permissions-core';
-import { planComparison, proPlusFeatures, weakerStatus, type ComparisonRow, type ProPlusFeature } from '@/lib/proplus/proplus-purchase-core';
+import { planComparison, proPlusFeatures, shownProPlusFeatures, type ComparisonRow, type ProPlusFeature } from '@/lib/proplus/proplus-purchase-core';
 import { hasAnyProPlusData } from '@/lib/proplus/proplus-store-core';
 import { useProPlusStore } from '@/stores/proplus-store';
 
@@ -122,17 +122,19 @@ export function useProPlusEntryVisible(): boolean {
 
 /**
  * Pro+ の機能と状態（使える／準備中／開発用の模擬）と3プランの比較。Pro+ のホーム・プラン・設定・Pro の画面で同じ値を使う
- * （画面ごとに書き分けない）。AI 翻訳の模擬は `lib/ai/ai-gateway-client.ts` の `getAiGateway` と同じ条件
+ * （画面ごとに書き分けない）。公開用の Build で準備中の機能を外すのは、ここで1回だけ（`shownProPlusFeatures`）。AI 翻訳の模擬は `lib/ai/ai-gateway-client.ts` の `getAiGateway` と同じ条件
  * （中継の URL が無く、開発の Build で Pro+ の入口を出している時）
  */
-export function useProPlusFeatures(): { features: ProPlusFeature[]; comparison: ComparisonRow[] } {
+export function useProPlusFeatures(): { features: ProPlusFeature[]; comparison: ComparisonRow[]; hasAi: boolean; hasPreparing: boolean } {
   const t = useT();
   const features = proPlusFeatures(
     { aiGatewayConfigured: RESOLVED_AI_GATEWAY_URL !== null, voiceReady: AI_CONVERSATION_READY, devMockGateway: DEV_PRO_PLUS_PREVIEW },
     t,
   );
-  // 比較表の「AI翻訳」はテキストと音声の弱い方（片方だけ使える時に「○」と見せない・監査 S4）
-  return { features, comparison: planComparison(FREE_LIMITS, t, weakerStatus(features[2].status, features[3].status)) };
+  const shown = shownProPlusFeatures(features, { devPreview: DEV_PRO_PLUS_PREVIEW, qa: PRO_PLUS_QA }, t);
+  // 比較表の AI の行は、出す機能の弱い方（使えない物まで「○」と見せない・監査 S4）
+  const comparison = planComparison(FREE_LIMITS, t, shown.ai?.status ?? null, shown.ai?.label);
+  return { features: shown.features, comparison, hasAi: shown.hasAi, hasPreparing: shown.hasPreparing };
 }
 
 /**

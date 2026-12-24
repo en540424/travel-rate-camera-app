@@ -11,13 +11,24 @@ import { ThemedText } from '@/components/themed-text';
 import { GhostButton } from '@/components/ui';
 import { SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { useProPlusEntryVisible, useProPlusFeatures } from '@/hooks/use-proplus';
-import { useT } from '@/i18n';
-import type { ComparisonRow, FeatureStatus, ProPlusFeature } from '@/lib/proplus/proplus-purchase-core';
+import { type TypedTranslator, useT } from '@/i18n';
+import type { ComparisonRow, FeatureStatus, ProPlusFeature, ProPlusFeatureKey } from '@/lib/proplus/proplus-purchase-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
 import { color, radius, shadow } from '@/theme/tokens';
 
-/** 機能一覧の各行から開く画面（Pro+ のホーム用）。並びは `proPlusFeatures` と同じ */
-export const PRO_PLUS_FEATURE_ROUTES: readonly Href[] = ['/proplus/map', '/proplus/schedule', '/proplus/ai-translate', '/proplus/ai-translate'];
+/** 機能一覧の各行から開く画面（Pro+ のホーム用）。機能の鍵で引く */
+export const PRO_PLUS_FEATURE_ROUTES: Readonly<Record<ProPlusFeatureKey, Href>> = {
+  map: '/proplus/map',
+  schedule: '/proplus/schedule',
+  aiText: '/proplus/ai-translate',
+  aiVoice: '/proplus/ai-translate',
+};
+
+/** 比較の表の 1 行を、読み上げで「項目・列名 値・…」の 1 文にする。記号（○・—）は言葉にする */
+export function compareRowLabel(t: TypedTranslator, label: string, cells: readonly (readonly [column: string, value: string])[]): string {
+  const spoken = (value: string) => (value === '○' ? t('plan.value.available') : value === '—' ? t('plan.value.unavailable') : value);
+  return cells.reduce((acc, [column, value]) => t('proplus.ui.listJoin', { a: acc, b: `${column} ${spoken(value)}` }), label);
+}
 
 export function PlanComparisonTable({ rows }: { rows: ComparisonRow[] }) {
   const t = useT();
@@ -30,7 +41,8 @@ export function PlanComparisonTable({ rows }: { rows: ComparisonRow[] }) {
         <ThemedText style={[styles.td, styles.th, styles.thPlus]}>Pro+</ThemedText>
       </View>
       {rows.map((row) => (
-        <View key={row.label} style={styles.tr}>
+        <View key={row.label} style={styles.tr} accessible
+          accessibilityLabel={compareRowLabel(t, row.label, [[t('proplusPlans.head.free'), row.free], ['Pro', row.pro], ['Pro+', row.proPlus]])}>
           <ThemedText style={[styles.td, styles.tdLabel]}>{row.label}</ThemedText>
           <ThemedText style={styles.td}>{row.free}</ThemedText>
           <ThemedText style={styles.td}>{row.pro}</ThemedText>
@@ -49,13 +61,13 @@ export function useFeatureStatusLabel(): (status: FeatureStatus) => string {
 }
 
 /** Pro+ の機能一覧。`routes` を渡すと各行を押してその画面を開ける（準備中の機能も、案内のある画面を開く） */
-export function ProPlusFeatureList({ features, routes }: { features: ProPlusFeature[]; routes?: readonly Href[] }) {
+export function ProPlusFeatureList({ features, routes }: { features: ProPlusFeature[]; routes?: Readonly<Record<ProPlusFeatureKey, Href>> }) {
   const t = useT();
   const statusLabel = useFeatureStatusLabel();
   return (
     <View style={styles.featureCard}>
       {features.map((f, i) => {
-        const route = routes?.[i];
+        const route = routes?.[f.key];
         const body = (
           <View style={styles.featureRow}>
             <View style={styles.featureText}>
@@ -94,12 +106,12 @@ export function ProPlusFeatureList({ features, routes }: { features: ProPlusFeat
 export function ProPlusPlanCallout() {
   const t = useT();
   const visible = useProPlusEntryVisible();
-  const { comparison } = useProPlusFeatures();
+  const { comparison, hasPreparing } = useProPlusFeatures();
   if (!visible) return null;
   return (
     <View style={styles.callout}>
       <ThemedText style={styles.calloutTitle}>{t('proplusCallout.title')}</ThemedText>
-      <ThemedText style={styles.calloutBody}>{t('proplusCallout.body')}</ThemedText>
+      <ThemedText style={styles.calloutBody}>{t(hasPreparing ? 'proplusCallout.body' : 'proplusCallout.bodyAllAvailable')}</ThemedText>
       {/* 公開前の間だけ（本番で Pro+ を出したら消える＝固定の「開発中」の文を出し続けない・監査 nit） */}
       {!SHOW_PRO_PLUS && <ThemedText style={styles.calloutBody}>{t('proplusCallout.devNote')}</ThemedText>}
       <PlanComparisonTable rows={comparison} />

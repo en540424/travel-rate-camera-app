@@ -15,7 +15,7 @@ export function SettingSection({ title, children }: SettingSectionProps) {
   const items = Children.toArray(children);
   return (
     <View style={styles.wrap}>
-      {title != null && <ThemedText style={styles.title}>{title}</ThemedText>}
+      {title != null && <ThemedText style={styles.title} accessibilityRole="header">{title}</ThemedText>}
       <View style={styles.card}>
         {items.map((child, i) => (
           <View key={i}>

@@ -70,6 +70,8 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
             <Pressable
               key={t.id}
               onPress={() => onSelect(t.id)}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
               style={({ pressed }) => [
                 styles.row,
                 selected && styles.rowSelected,
@@ -102,6 +104,7 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
 
       <Pressable
         onPress={onClose}
+        accessibilityRole="button"
         style={({ pressed }) => [styles.closeBtn, pressed && styles.rowPressed]}>
         <ThemedText style={styles.closeText}>{tr('common.close')}</ThemedText>
       </Pressable>
