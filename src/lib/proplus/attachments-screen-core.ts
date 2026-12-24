@@ -247,7 +247,7 @@ export function urlHost(url: string | null): string | null {
 
 /** 持ち主が同じか（旅行の持ち主は、行の旅行は呼ぶ側で見る） */
 function sameOwner(a: AttachmentOwner, b: ItemOwner): boolean {
-  return a.type === b.type && a.type !== 'trip' && a.id === b.id;
+  return a.type !== 'trip' && a.type === b.type && a.id === b.id;
 }
 
 /**

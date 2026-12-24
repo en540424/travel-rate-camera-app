@@ -94,6 +94,7 @@ function world(build, gateway, old = false, lang = 'ja') {
         return h('row', null, label, value ?? '');
       },
     },
+    '@/components/proplus/share-inbox-notice': { ShareInboxNotice: () => null },
     '@/config/assist-gate': { canConsult: () => false },
     '@/config/feature-flags': flags,
     '@/hooks/use-proplus': hook,
@@ -331,7 +332,7 @@ test('AI翻訳の画面の題：音声翻訳を出さない版では「AIテキ�
     const w = world(build, gateway);
     const titles = {};
     const Stack = ({ children }) => h('stack', null, children);
-    Stack.Screen = ({ name, options }) => { titles[name] = options.title; return null; };
+    Stack.Screen = function Screen({ name, options }) { titles[name] = options.title; return null; };
     const Layout = load('app/proplus/_layout.tsx', {
       'expo-router': { Redirect: () => null, Stack },
       '@/components/proplus/proplus-back-button': { ProPlusBackButton: () => null },

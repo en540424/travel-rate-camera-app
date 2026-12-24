@@ -130,6 +130,7 @@ function Running({ bridge }: { bridge: NotificationScheduler }): null {
   }, [access, settled, storeAccess, data, loadState, unsure, activeTrip, poke]);
 
   useEffect(() => {
+    const retrying = retry.current; // 中身だけを書き換え、入れ替えない
     let last = AppState.currentState;
     const app = AppState.addEventListener('change', (next) => {
       const back = last !== 'active' && next === 'active';
@@ -163,7 +164,7 @@ function Running({ bridge }: { bridge: NotificationScheduler }): null {
       stopTap();
       cancelWaiting();
       cancelRetry();
-      retry.current.last = null;
+      retrying.last = null;
     };
   }, [bridge, run, poke, cancelWaiting, cancelRetry]);
 
