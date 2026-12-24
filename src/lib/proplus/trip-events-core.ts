@@ -231,16 +231,21 @@ export function validateEventInput(
   };
 }
 
+/** 並び・重複の確認に使う題。保存のファイルの題が欠けた・文字でない予定でも落とさない（値は直さず、そのまま保存し直せる） */
+function titleText(e: Pick<TripEvent, 'title'>): string {
+  return typeof e.title === 'string' ? e.title : '';
+}
+
 function normalizeTitle(s: string): string {
   return s.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 /** 同じ旅行・同じ開始・同じタイトル（表記ゆれを除く）の予定。重複登録の確認に使う。 */
 export function findDuplicate(events: TripEvent[], candidate: Pick<TripEvent, 'tripId' | 'title' | 'startsLocal' | 'tz'>, excludeId?: string): TripEvent | null {
-  const t = normalizeTitle(candidate.title);
+  const t = normalizeTitle(titleText(candidate));
   return events.find((e) =>
     e.deletedAt === null && e.id !== excludeId && e.tripId === candidate.tripId &&
-    e.startsLocal === candidate.startsLocal && e.tz === candidate.tz && normalizeTitle(e.title) === t) ?? null;
+    e.startsLocal === candidate.startsLocal && e.tz === candidate.tz && normalizeTitle(titleText(e)) === t) ?? null;
 }
 
 /** 終わりの時刻帯。終日は `tz`（行に `endsTz` が残っていても見ない）。終わりの変換は全部これを通す */
@@ -261,7 +266,9 @@ export function eventRange(e: TripEvent | EventTimes): { start: Date; end: Date 
     return { start, end: localToDate(next, e.tz, true) ?? new Date(lastStart.getTime() + 86400_000) };
   }
   const end = e.endsLocal ? localToDate(e.endsLocal, endZone(e)) : new Date(start.getTime() + DEFAULT_DURATION_MIN * 60_000);
-  return end ? { start, end } : null;
+  // 夏時間で無い時刻に始まる予定は、始まりが先の時刻へ進む（02:30 → 03:30）。壁時計では順の正しい終わり（03:00）が始まりより前になる時は、長さ 0 にする。
+  // 壁時計でも逆の行（`hasUsableEnd` が false）はそのまま＝「終わりが分からない」の扱いを変えない
+  return end ? { start, end: end < start && hasUsableEnd(e) ? start : end } : null;
 }
 
 /** 終わりが読めて、始まりより前でない。欄が無い・壊れた値・逆順は「終わりが分からない」 */
@@ -286,7 +293,7 @@ export function continuesInto(e: TripEvent | EventTimes, date: string): boolean 
 export function continuingOn(events: readonly TripEvent[], date: string, tripId?: number): TripEvent[] {
   return events
     .filter((e) => e.deletedAt === null && (tripId === undefined || e.tripId === tripId) && continuesInto(e, date))
-    .sort((x, y) => x.startsLocal.localeCompare(y.startsLocal) || x.title.localeCompare(y.title));
+    .sort((x, y) => x.startsLocal.localeCompare(y.startsLocal) || titleText(x).localeCompare(titleText(y)));
 }
 
 /** 日をまたぐ長い滞在（宿泊など）と数える長さ（時間） */
@@ -336,7 +343,11 @@ export function findOverlaps(events: TripEvent[]): [TripEvent, TripEvent][] {
 
 export type EventDay = { date: string; events: TripEvent[] };
 
-/** 日別（現地の日付）にまとめる。日付の昇順、各日の中は終日→開始時刻の順。削除済みは除く。 */
+/**
+ * 日別（現地の日付）にまとめる。日付の昇順、各日の中は終日→始まりの**瞬間**の順（日ごとの流れと同じ。読めない始まりは最後）。削除済みは除く。
+ * 見出しは現地の日付のまま（日を選ぶ・旅行の日程との対応が日付で決まる）で、同じ日付は 1 つにまとめ、昇順に並べる。
+ * そのため日付変更線を東へ越えて前の日付に着く旅（東京 2/10 00:30 発 → ホノルル 2/9 着）では、見出しをまたぐ順は瞬間の順にならない。
+ */
 export function groupEventsByDay(events: TripEvent[], tripId?: number): EventDay[] {
   const map = new Map<string, TripEvent[]>();
   for (const e of events) {
@@ -346,11 +357,16 @@ export function groupEventsByDay(events: TripEvent[], tripId?: number): EventDay
     list.push(e);
     map.set(day, list);
   }
-  return [...map.keys()].sort().map((date) => ({
-    date,
-    events: map.get(date)!.sort((a, b) =>
-      Number(b.allDay) - Number(a.allDay) || a.startsLocal.localeCompare(b.startsLocal) || a.title.localeCompare(b.title)),
-  }));
+  return [...map.keys()].sort().map((date) => {
+    const list = map.get(date)!;
+    // 時刻帯の計算は重いので 1 予定につき 1 回。比べる相手の無い日と終日の予定は計算しない
+    const at = new Map(list.map((e) => [e, list.length < 2 || e.allDay ? 0 : localToDate(e.startsLocal, e.tz)?.getTime() ?? Number.MAX_SAFE_INTEGER]));
+    return {
+      date,
+      events: list.sort((a, b) =>
+        Number(b.allDay) - Number(a.allDay) || at.get(a)! - at.get(b)! || a.startsLocal.localeCompare(b.startsLocal) || titleText(a).localeCompare(titleText(b))),
+    };
+  });
 }
 
 /** 時刻帯の表示に使う地名（IANA の最後の区切りの後ろ。`_` は空白） */

@@ -184,9 +184,12 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshotR
       .sort((a, b) => a.r.start.getTime() - b.r.start.getTime() || a.e.id.localeCompare(b.e.id))
       .slice(0, APPLE_COMPANION.widgetMaxEvents);
     for (const { e, r } of evs) {
+      const startsAt = r.start.toISOString();
+      const endsAt = e.endsLocal && hasUsableEnd(e) ? (localToDate(e.endsLocal, endZone(e), e.allDay)?.toISOString() ?? null) : null;
       events.push({
-        id: e.id, title: e.title, startsAt: r.start.toISOString(),
-        endsAt: e.endsLocal && hasUsableEnd(e) ? (localToDate(e.endsLocal, endZone(e), e.allDay)?.toISOString() ?? null) : null,
+        id: e.id, title: e.title, startsAt,
+        // 夏時間で無い時刻の始まりは先の時刻へ進むので、終わりを始まりより前にしない（`eventRange` と同じ）
+        endsAt: endsAt !== null && endsAt < startsAt ? startsAt : endsAt,
         allDay: e.allDay, dateLocal: e.startsLocal.slice(0, 10), tz: e.tz,
       });
     }

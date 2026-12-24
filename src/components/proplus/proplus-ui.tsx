@@ -5,16 +5,22 @@ import { Pressable, StyleSheet, View, type PressableProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { useAnnounce, useAnnounceTogether } from '@/hooks/use-announce';
+import { useRetryRights, useRightsSettled, useRightsState } from '@/hooks/use-proplus';
 import { useT, type TypedTranslator } from '@/i18n';
 import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
 import { color, radius, spacing } from '@/theme/tokens';
 
 export function AccessNotice({ access, blocked }: { access: ProPlusAccess; blocked?: string | null }) {
   const t = useT();
+  const rights = useRightsState();
+  // 読めない時の案内は保存のファイルの話なので、権利の確認を待たない
   if (blocked) {
     return <Notice tone="danger">{t('proplus.ui.access.blocked', { reason: blocked })}</Notice>;
   }
   if (access === 'read_only' || access === 'upsell') {
+    // 契約の有無を言う帯は、権利の確認が済んでから（下タブのカードと同じ条件）。それまでは確認中か失敗を言い、プラン画面への道は出さない（設定の札と同じ）
+    if (rights === 'checking') return <ThemedText style={styles.noticeText}>{t('currentPlan.checking')}</ThemedText>;
+    if (rights === 'failed') return <RightsFailed />;
     // 案内から Pro+ のプラン画面へ移れるようにする（カレンダー・設定から来た時の行き止まりを防ぐ・2026-12-02 監査 S1）
     return (
       <View style={styles.notice}>
@@ -28,6 +34,20 @@ export function AccessNotice({ access, blocked }: { access: ProPlusAccess; block
   return null;
 }
 
+/** 契約の情報を取れなかった時の文と再試行（「契約が無い」とは言わない） */
+function RightsFailed() {
+  const t = useT();
+  const retry = useRetryRights();
+  return (
+    <View style={styles.notice}>
+      <ThemedText style={styles.noticeText}>{t('currentPlan.failed.title')}</ThemedText>
+      <Pressable onPress={retry} accessibilityRole="button" hitSlop={8}>
+        <ThemedText style={styles.noticeLink}>{t('currentPlan.retry')}</ThemedText>
+      </Pressable>
+    </View>
+  );
+}
+
 /** 行の補足を「A・B・C」の形に連ねる。空（null・空文字）は飛ばし、1つ以上あれば連ねた文、無ければ空文字。区切りは辞書の `proplus.ui.listJoin`（言語ごと） */
 export function joinSubParts(parts: (string | null | undefined)[], t: TypedTranslator): string {
   const items = parts.filter((x): x is string => Boolean(x));
@@ -36,11 +56,14 @@ export function joinSubParts(parts: (string | null | undefined)[], t: TypedTrans
 
 /**
  * 注意書き。失敗（`danger`）の文は、出た時と文が替わった時に VoiceOver で 1 回読む（`ErrorMessage` と同じ決まり）。案内（`info`）は読まない。
- * `quiet`：同じ知らせを呼ぶ側が別に読んでいる所（二重に読まない）。前面に無い間の失敗は読まず、戻っても読まない
+ * `quiet`：同じ知らせを呼ぶ側が別に読んでいる所（二重に読まない）。前面に無い間の失敗は読まず、戻っても読まない。
+ * `contract`：契約の有無を言う案内。権利の確認が済むまで出さない（`AccessNotice` と同じ条件。`info` だけで使う）
  */
-export function Notice({ children, tone = 'info', quiet = false }: { children: ReactNode; tone?: 'info' | 'danger'; quiet?: boolean }) {
+export function Notice({ children, tone = 'info', quiet = false, contract = false }: { children: ReactNode; tone?: 'info' | 'danger'; quiet?: boolean; contract?: boolean }) {
   const away = !useIsFocused();
+  const settled = useRightsSettled();
   useAnnounce(tone === 'danger' && typeof children === 'string' ? children : null, { quiet: quiet || away });
+  if (contract && !settled) return null;
   return (
     <View style={[styles.notice, tone === 'danger' && styles.noticeDanger]}>
       <ThemedText style={[styles.noticeText, tone === 'danger' && { color: color.danger }]}>{children}</ThemedText>

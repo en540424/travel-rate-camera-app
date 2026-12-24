@@ -10,14 +10,14 @@ import { RESOLVED_AI_GATEWAY_URL } from '@/config/ai-gateway-resolved';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
 import { useT, type MessageKey } from '@/i18n';
-import { useHasTier } from '@/hooks/use-purchases';
+import { useHasTier, usePurchases } from '@/hooks/use-purchases';
 import { useDevPlanOverride } from '@/lib/dev-plan-override';
 import { canEditProPlusData, canViewProPlusData, resolveProPlusFlags, type ProPlusAccess } from '@/lib/proplus/proplus-access-core';
 import { deleteFailureMessageKey, proPlusDataDeleteRow, shouldLoadOnScreenOpen, shouldLoadProPlusOnBoot, shouldRunCleanupOnBoot } from '@/lib/proplus/proplus-boot-core';
 import { resolveProPlusAccess } from '@/lib/proplus/proplus-permissions-core';
 import { planComparison, proPlusFeatures, shownProPlusFeatures, type ComparisonRow, type ProPlusFeature } from '@/lib/proplus/proplus-purchase-core';
 import { hasAnyProPlusData } from '@/lib/proplus/proplus-store-core';
-import { rightsSettled } from '@/lib/rights-settled-core';
+import { rightsSettled, rightsState, type RightsState } from '@/lib/rights-settled-core';
 import { useProPlusStore } from '@/stores/proplus-store';
 import { usePurchasesStore } from '@/stores/purchases-store';
 
@@ -120,6 +120,22 @@ export function useProPlusDataDelete(): { visible: boolean; run: () => void } {
  */
 export function useProPlusEntryVisible(): boolean {
   return useProPlusAccess() !== 'hidden';
+}
+
+/** 購入の権利の確認が済んだか。済む前は契約中の人も `free` に見えるので、契約の有無を言う文は出さない（書き込みの守りには使わない） */
+export function useRightsSettled(): boolean {
+  return usePurchasesStore(rightsSettled);
+}
+
+/** 確認中・取得の失敗・確認済みの言い分け（画面の文を選ぶ用） */
+export function useRightsState(): RightsState {
+  return usePurchasesStore(rightsState);
+}
+
+/** 契約の情報の取り直し（設定の「現在のプラン」の札の再試行と同じ呼び出し）。失敗の文を出している部品の中だけで使う */
+export function useRetryRights(): () => void {
+  const { refreshCustomerInfo } = usePurchases();
+  return () => void refreshCustomerInfo();
 }
 
 /**

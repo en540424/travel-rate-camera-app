@@ -530,6 +530,7 @@ test('画面（受け箱の確認）：保存の失敗は、本物の部品で 1
     'react-native': { Pressable: host('pressable'), View: host('view'), StyleSheet: { create: (x) => x } },
     '@/components/themed-text': { ThemedText: host('text') },
     '@/hooks/use-announce': announce,
+    '@/hooks/use-proplus': { useRightsSettled: () => true, useRightsState: () => 'settled' },
     '@/i18n': { useT: () => t },
     '@/theme/tokens': { color: {}, radius: {}, spacing: {} },
   });
@@ -1006,7 +1007,7 @@ test('案内の置き場：ホームに 1 つ。予定は書ける時だけで�
     '@/components/proplus/share-inbox-notice': { ShareInboxNotice: () => h('view', null, 'INBOX') },
     '@/components/themed-text': names('ThemedText'), '@/components/ui/SectionCard': names('SectionCard'), '@/components/ui/SettingRow': names('SettingRow'),
     '@/config/assist-gate': { canConsult: () => false }, '@/config/feature-flags': { PRO_PLUS_QA: false },
-    '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => ({ data: { places: [], events: [] }, loadStatus: { status: 'ok' } }), useProPlusFeatures: () => ({ features: [] }), useProPlusSimulated: () => false },
+    '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => ({ data: { places: [], events: [] }, loadStatus: { status: 'ok' } }), useProPlusFeatures: () => ({ features: [] }), useProPlusSimulated: () => false, useRightsSettled: () => true, useRightsState: () => 'settled' },
     '@/hooks/use-purchases': { usePlanTier: () => 'proplus' }, '@/i18n': { useT: () => t },
     '@/lib/proplus/attachments-screen-core': { countLiveAttachments: fn }, '@/lib/proplus/lists-screen-core': { countLiveListItems: fn },
     '@/lib/proplus/no-trip-guide-core': { showHomeNoTripGuide: () => false }, '@/lib/proplus/notes-screen-core': { countLiveNotes: fn },

@@ -65,8 +65,8 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}) {
     '@/lib/proplus/proplus-purchase-core': core,
     '@/lib/proplus/proplus-store-core': { hasAnyProPlusData: () => false },
     '@/stores/proplus-store': { useProPlusStore: (pick) => (pick ? pick({ data: {}, loadStatus: 'ok' }) : { data: { places: [], events: [] }, loadStatus: 'ok' }) },
-    '@/lib/rights-settled-core': { rightsSettled: () => true },
-    '@/stores/purchases-store': { usePurchasesStore: () => true },
+    '@/lib/rights-settled-core': { rightsSettled: () => true, rightsState: () => 'settled' },
+    '@/stores/purchases-store': { usePurchasesStore: (pick) => pick({}) },
   }, source('hooks/use-proplus.ts'));
   const ui = { ThemedText: host('text') };
   const compare = load('components/proplus/plan-compare.tsx', {

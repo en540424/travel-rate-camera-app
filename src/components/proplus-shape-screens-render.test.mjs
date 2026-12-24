@@ -176,7 +176,7 @@ async function drawEdit(file, o = {}, old = NOW_OLD) {
     '@/hooks/use-open-map-link': { useOpenMapLink: () => () => {} },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => openedCore.OPENED_TRIP_IDLE },
     '@/hooks/use-place-location': { usePlaceLocation: () => ({ locating: false, locate() {} }) },
-    '@/hooks/use-proplus': { useProPlusAccess: () => s.access, useProPlusData: () => ({ data, loadStatus: s.loadStatus ?? { status: 'ok' }, deleteIncomplete: false, saveUnknown: s.saveUnknown ?? false }) },
+    '@/hooks/use-proplus': { useRightsSettled: () => true, useRightsState: () => 'settled', useProPlusAccess: () => s.access, useProPlusData: () => ({ data, loadStatus: s.loadStatus ?? { status: 'ok' }, deleteIncomplete: false, saveUnknown: s.saveUnknown ?? false }) },
     '@/hooks/use-trip-records': { useTripRecords: () => s.records ?? RECORDS },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
@@ -301,7 +301,7 @@ test('地図・予定：削除の途中（deleteIncomplete）は、権利もデ�
   equal(navUpsellOnly({ ...base, deleteIncomplete: false }), true);
   equal(navUpsellOnly({ ...base, deleteIncomplete: true }), false);
   const data = { events: [], places: [], links: [] };
-  const useProPlus = { useProPlusAccess: () => 'upsell', useProPlusData: () => ({ data: { ...data, reminders: [], listItems: [], notes: [], attachments: [] }, blockedReason: null, status: 'ready', deleteIncomplete: true }) };
+  const useProPlus = { useRightsSettled: () => true, useRightsState: () => 'settled', useProPlusAccess: () => 'upsell', useProPlusData: () => ({ data: { ...data, reminders: [], listItems: [], notes: [], attachments: [] }, blockedReason: null, status: 'ready', deleteIncomplete: true }) };
   for (const file of ['map', 'schedule']) {
     const tree = drawScreen(file, { access: 'upsell', data, requireOverrides: { ...(file === 'map' ? MAP_OVERRIDES : {}), '@/hooks/use-proplus': useProPlus } });
     ok(types(tree).length > 2, file);
@@ -402,4 +402,57 @@ test('履歴とカレンダーは、カードの説明だけをその hook の�
 test('イタリア語の「さらに n件」は、予定にも記録にも使えるよう性の無い言い方', () => {
   const it = createTranslator(DICTIONARIES, 'it');
   for (const count of [1, 3]) equal(it('proplus.place.events.more', { count }), `Ancora ${count}`);
+});
+
+// ─── 案内の帯：確認中・取得の失敗・確認済み（本物の use-proplus・proplus-ui・購入の store） ──────────────
+
+test('案内の帯：確認中 → 失敗（再試行・プランへの道なし）→ 再試行が失敗のまま → 圏外から戻ると、その場で帯に替わる', async () => {
+  usePurchasesStore.setState({ isConfigured: true, isInitialized: false, isLoading: true, customerInfo: null, planTier: 'free', isPro: false });
+  let online = false;
+  let calls = 0;
+  const refreshCustomerInfo = async () => {
+    calls += 1;
+    if (online) usePurchasesStore.setState({ customerInfo: {}, error: null });
+    else usePurchasesStore.setState({ error: 'revenuecat_refresh_customer_info_failed' });
+  };
+  const hook = await loadScreen('hooks/use-proplus.ts', {
+    'react-native': { Alert: {} }, '@/config/ai-gateway': {}, '@/config/ai-gateway-resolved': {}, '@/config/feature-flags': {}, '@/config/limits': {}, '@/i18n': {},
+    '@/hooks/use-purchases': { useHasTier: () => false, usePurchases: () => ({ refreshCustomerInfo }) },
+    '@/lib/dev-plan-override': {}, '@/lib/proplus/proplus-boot-core': {}, '@/lib/proplus/proplus-purchase-core': {}, '@/stores/proplus-store': {},
+  }, false);
+  let retry = null;
+  const pushed = [];
+  const ui = await loadScreen('components/proplus/proplus-ui.tsx', {
+    'expo-router': { router: { push: (p) => pushed.push(p) }, useIsFocused: () => true },
+    'react-native': { Pressable: ({ onPress, children }) => { retry = onPress; return h('pressable', null, children); }, View: host('view'), StyleSheet: { create: (x) => x } },
+    '@/components/themed-text': { ThemedText: host('text') },
+    '@/hooks/use-announce': { useAnnounce: () => {}, useAnnounceTogether: () => {} },
+    '@/hooks/use-proplus': hook,
+    '@/i18n': { useT: () => (key) => key },
+    '@/theme/tokens': { color: {}, radius: {}, spacing: {} },
+  }, false);
+  for (const access of ['read_only', 'upsell']) {
+    usePurchasesStore.setState({ isInitialized: false, isLoading: true, customerInfo: null, error: null });
+    online = false;
+    const r = await render(h(ui.AccessNotice, { access }));
+    equal(r.text(), 'currentPlan.checking', access);
+    await r.act(() => usePurchasesStore.setState({ isInitialized: true, isLoading: false, error: 'revenuecat_init_failed' }));
+    equal(r.text(), 'currentPlan.failed.title|currentPlan.retry', access);
+    const before = calls;
+    await r.act(() => retry());
+    equal(calls, before + 1, '再試行は札と同じ取り直しを呼ぶ');
+    equal(r.text(), 'currentPlan.failed.title|currentPlan.retry', '圏外のままなら失敗のまま');
+    online = true;
+    await r.act(() => retry());
+    equal(r.text(), `proplus.ui.access.${access === 'read_only' ? 'readOnly' : 'upsell'}|nav.proplus.plans| ›`, access);
+    await r.unmount();
+  }
+  // 再試行を押さなくても、復帰の時の取り直し（情報だけが届く）で替わる
+  usePurchasesStore.setState({ isInitialized: true, isLoading: false, customerInfo: null, error: 'revenuecat_init_failed' });
+  const r = await render(h(ui.AccessNotice, { access: 'upsell' }));
+  equal(r.text(), 'currentPlan.failed.title|currentPlan.retry');
+  await r.act(() => usePurchasesStore.setState({ customerInfo: {} }));
+  equal(r.text(), 'proplus.ui.access.upsell|nav.proplus.plans| ›');
+  await r.unmount();
+  deepEqual(pushed, [], '確認の前にプラン画面へは進んでいない');
 });
