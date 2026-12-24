@@ -78,6 +78,10 @@ export type Strict = {
   nextAmount?: RegExp;
   /** `19:90 kr` のコロンは小数（SEK） */
   colonDecimal?: boolean;
+  /** `29:` で行が終わる画面は、下の行の後ろの印の整数の頭がそこにあるかもしれない */
+  colonSplit?: boolean;
+  /** 年にも読める数は確かにしない */
+  yearLike?: RegExp;
 };
 
 type NextLine = { lineStart: RegExp; ownEnd: RegExp; headEnd: RegExp; nextOwn: RegExp; nextHead: RegExp };
@@ -176,7 +180,7 @@ const COUNT_WORDS = String.raw`(?:unidade|unid|und|un|styck|stykk|styk|stk|st|sz
 const UNIT2_WORDS = 'per|up|onwards|each|ea|only|nett?|sahaja|shj|seorang|lang|lamang|kada';
 
 /** `before`・`behind`＝自分の前の印と後ろの印。`decimal`・`group`＝小数と桁の区切りの記号（正規表現） */
-const nextLine = (before: string, behind: string, decimal: string, group: string, words: string): NextLine => {
+const nextLine = (before: string, behind: string, decimal: string, group: string, words: string, names = '', spellings = ''): NextLine => {
   const dash = String.raw`(?:${HS}?[.,:;][-\u2013\u2014])?`;
   const mark = `${dash}${HS}?(?:${behind})(?![${LETTER}])`;
   const start = `(?:^|[^${LETTER}])(?:${before})${HS}?`;
@@ -185,7 +189,7 @@ const nextLine = (before: string, behind: string, decimal: string, group: string
     ownEnd: new RegExp(`${start}\\d{1,3}(?:[.\\s]\\d{3})*\\s*$`, 'i'),
     headEnd: new RegExp(`${start}(\\d{1,3})\\s*$`, 'i'),
     nextOwn: new RegExp(`^\\s*[.,]?\\s*(\\d{3}(?:${decimal}\\d{2})?)${mark}`, 'i'),
-    nextHead: new RegExp(`^\\s*\\d{3}(?:${decimal}\\d{2})?(?!\\d)(?:${HS}*(?:${words}|${behind})(?![${LETTER}])|(?!${HS}*[${LETTER}%])(?!,${HS}*[${LETTER}]))`, 'i'),
+    nextHead: new RegExp(`^\\s*\\d{3}(?:${decimal}\\d{2})?(?!\\d)(?:${HS}*(?:${words}|${behind}${spellings && `|${spellings}`})(?![${LETTER}])|(?!${HS}*[${LETTER}${names}%])(?!,${HS}*[${LETTER}${names}]))`, 'i'),
   };
 };
 
@@ -223,10 +227,14 @@ function brokenDigits(n: NextLine, lines: readonly string[]): Set<string> {
   return broken;
 }
 
-/** 単位 2 の 5 通貨の欄（設計 単位 3 §13）：`2 桁＋小さい単位` で始まる行と、次の行との組 */
-const splitFields = (before: string, behind: string, minor: string): Pick<Strict, 'cents' | 'nextLine'> => ({
+/**
+ * 単位 2 の 5 通貨の欄（設計 単位 3 §13）：`2 桁＋小さい単位` で始まる行と、次の行との組。
+ * `names`＝次の行の品名の字（`LETTER` に無い漢字・ヘブライ文字）。続けば「表に無い語」として組にしない。
+ * `spellings`＝その字で書く自分の通貨の語（これが続けば組にする）
+ */
+const splitFields = (before: string, behind: string, minor: string, names = '', spellings = ''): Pick<Strict, 'cents' | 'nextLine'> => ({
   cents: new RegExp(`^\\s*\\d{2}\\s*(?:${minor})(?![${LETTER}])`, 'i'),
-  nextLine: nextLine(before, behind, String.raw`\.`, ',', UNIT2_WORDS),
+  nextLine: nextLine(before, behind, String.raw`\.`, ',', UNIT2_WORDS, names, spellings),
 });
 
 // ── 単位 3（小数の記号がコンマの 8 通貨。設計 単位 3 §4-2） ──
@@ -243,9 +251,11 @@ type Comma = {
   /** 別の行の倍の語・見出しの断り書きを見る */
   heads: boolean;
   codeNeedsTwoDecimals?: boolean; rival?: readonly RegExp[]; huf?: boolean;
+  /** コロンも小数の区切り（`29:`⏎`90 kr`） */
+  colonSplit?: boolean;
 };
 
-function comma({ explicit, shared, symbol, before, behind, scale, minor, heads, codeNeedsTwoDecimals = false, rival = [], huf = false }: Comma): Strict {
+function comma({ explicit, shared, symbol, before, behind, scale, minor, heads, codeNeedsTwoDecimals = false, rival = [], huf = false, colonSplit = false }: Comma): Strict {
   const end = `(?![${LETTER}])`;
   const never = /(?!)/;
   const words = scales({ words: scale, marks: behind, minor: minor ?? '(?!)', letters: LETTER });
@@ -253,6 +263,9 @@ function comma({ explicit, shared, symbol, before, behind, scale, minor, heads, 
   const ownAfter = `(?:(?:${before})${HS}*\\d|\\d${HS}*(?:${behind})${end})`;
   return {
     decimalMark: ',',
+    colonSplit,
+    // HUF：区切りの無い 2020〜2039 は年かもしれない
+    yearLike: huf ? /^20[23]\d(?:[.,]\d{2})?$/ : undefined,
     explicit, shared, symbol, rival, codeNeedsTwoDecimals,
     weak: huf ? HUF_WEAK : COMMA_WEAK,
     weakNeedsTwoDigits: false,
@@ -291,7 +304,8 @@ const ICELANDIC = 'isländska|isländsk|isländskt|islandske|islandsk|íslenskar
 
 export const STRICT: Readonly<Record<string, Strict>> = {
   CNY: {
-    ...splitFields(/\u00a5|\uffe5|RMB|CNY/.source, /\u5143|\u5757|RMB|CNY/.source, /\u89d2|\u5206/.source),
+    ...splitFields(/\u00a5|\uffe5|RMB|CNY/.source, /\u5143|\u5757|RMB|CNY/.source, /\u89d2|\u5206/.source,
+      /\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff/.source, /\u4eba\u6c11\u5e01/.source),
     explicit: /^(?:cn\u00a5|rmb|cny|\u4eba\u6c11\u5e01|\u5757\u94b1)$/,
     // `¥`・`￥`・`元` は円・香港ドルほかと分け合う。`块` はどちらでもないので確かにならない
     shared: /^(?:\u00a5|\uffe5|\u5143)$/,
@@ -420,7 +434,7 @@ export const STRICT: Readonly<Record<string, Strict>> = {
     ...own({ before: '\u20b9|\u20a8|Rs\\.?|INR', behind: 'INR|rupees?', words: 'onwards|mrp|incl|gst', tail: `\\/[^\\S\\r\\n][-=](?!\\d)` }),
   },
   ILS: {
-    ...splitFields(/\u20aa|ILS|NIS/.source, /\u20aa|ILS|NIS/.source, 'agorot|agora'),
+    ...splitFields(/\u20aa|ILS|NIS/.source, /\u20aa|ILS|NIS/.source, 'agorot|agora', /\u05d0-\u05ea/.source, /\u05e9["\u05f4]?\u05d7/.source),
     explicit: /^(?:\u20aa|ils|nis|\u05e9["\u05f4]?\u05d7)$/,
     weak: /(?!)/,
     weakNeedsTwoDigits: false,
@@ -460,20 +474,21 @@ export const STRICT: Readonly<Record<string, Strict>> = {
       rival: krRival('NOK|DKK|ISK', '[ndi]', `${NORWEGIAN}|${DANISH}|${ICELANDIC}`, 'NO|DK|IS'),
     }),
     colonDecimal: true,
+    colonSplit: true,
   },
   NOK: comma({
     explicit: /^nok$/, shared: /^(?:kr\.?|kroner)$/, symbol: /^(?:kr\.?|kroner)$/, before: String.raw`kr\.?|NOK`, behind: String.raw`kr\.?|NOK|kroner`,
-    scale: 'tusen|mill|million|millioner|milliard|milliarder|mrd', minor: 'øre', heads: true,
+    scale: 'tusen|mill|million|millioner|milliard|milliarder|mrd', minor: 'øre', heads: true, colonSplit: true,
     rival: [...krRival('SEK|DKK|ISK', '[sdi]', `${SWEDISH}|${DANISH}|${ICELANDIC}`, 'SE|DK|IS'), COLON_KR],
   }),
   DKK: comma({
     explicit: /^dkk$/, shared: /^(?:kr\.?|kroner)$/, symbol: /^(?:kr\.?|kroner)$/, before: String.raw`kr\.?|DKK`, behind: String.raw`kr\.?|DKK|kroner`,
-    scale: String.raw`tusind|mio|mia|million|millioner|milliard|milliarder|t\.? ?kr`, minor: 'øre', heads: true,
+    scale: String.raw`tusind|mio|mia|million|millioner|milliard|milliarder|t\.? ?kr`, minor: 'øre', heads: true, colonSplit: true,
     rival: [...krRival('SEK|NOK|ISK', '[sni]', `${SWEDISH}|${NORWEGIAN}|${ICELANDIC}`, 'SE|NO|IS'), COLON_KR],
   }),
   CZK: comma({
     explicit: /^(?:kč|kc|czk|korun)$/, symbol: /^(?:kč|kc|korun)$/, before: 'Kč|CZK', behind: 'Kč|Kc|CZK|korun',
-    scale: 'tis|tisíc|tisíce|mil|milion|miliony|milionů|mld|miliarda|miliardy|miliard', minor: 'haléř|haléře|haléřů|hal', heads: true,
+    scale: 'tis|tisíc|tisíce|mil|milion|miliony|milionů|mld|miliarda|miliardy|miliard', minor: 'haléř|haléře|haléřů|hal', heads: true, colonSplit: true,
   }),
   PLN: comma({
     explicit: /^(?:zł|zl|pln|złoty|złote|złotych)$/, symbol: /^(?:zł|zl|złoty|złote|złotych)$/, before: 'PLN', behind: 'zł|zl|PLN|złoty|złote|złotych',
@@ -518,7 +533,7 @@ export function strictScreen(currency: string, lines: readonly string[]): Strict
   return {
     rival: lines.some((line) => s.rival.some((re) => re.test(line))),
     splitCents: !comma && lines.some((line) => CENTS_LINE.test(line)),
-    splitWhole: lines.some((line) => whole.test(line)),
+    splitWhole: lines.some((line) => whole.test(line) || (s.colonSplit === true && /\d\s?:\s*$/.test(line))),
     cents: s.cents !== undefined && lines.some((line) => s.cents!.test(line)),
     broken: s.nextLine === undefined ? new Set() : brokenDigits(s.nextLine, lines),
   };
@@ -585,7 +600,7 @@ export function strictOk(currency: string, a: StrictAmount, screen: StrictScreen
   // `₱ 1. Adobo` の 1 は、品の番号かもしれない
   if (/^\d{1,2}$/.test(a.digits) && /^\.\s+[A-Za-z]/.test(a.rest)) return false;
   if (s.scaleNear.test(a.rest) || s.scaleLeft?.test(a.before) === true) return false;
-  if (!s.token.test(a.digits)) return false;
+  if (!s.token.test(a.digits) || s.yearLike?.test(a.digits) === true) return false;
   if (s.codeNeedsTwoDecimals && marks.every((mark) => /^[a-z]{3}$/.test(mark)) && /^\d$|\.\d$/.test(a.digits)) return false;
   if (s.oneWay && !sameWay(s.oneWay, a.line)) return false;
   // `/`＋数字だけは、飾りの読み崩れかもしれない

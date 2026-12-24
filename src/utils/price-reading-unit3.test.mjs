@@ -207,6 +207,24 @@ test('§9-3 の 1：桁の区切り・小数・印の境目で改行と空白を
   ]);
 });
 
+/** コロンを小数に使い得る 4 通貨で、`19:90` の札が行で割れた形（同じ行の `19 :90` はここに入れない） */
+test('§9-3 の 1：`19:90` の札が行で割れても、違う額は確かにならない', () => {
+  const bad = [];
+  for (const currency of ['SEK', 'NOK', 'DKK', 'CZK']) {
+    const marks = MARKS[currency];
+    for (const tag of [...marks.before.map((m) => `${m}19:90`), ...marks.after.map((m) => `19:90${m}`)]) {
+      for (let at = 1; at < tag.length; at++) {
+        if (/\d/.test(tag[at - 1]) && /\d/.test(tag[at])) continue;
+        for (const gap of ['\n', '\n ', ' \n']) {
+          const text = `${tag.slice(0, at)}${gap}${tag.slice(at)}`;
+          for (const r of S.readSpecPrices(text, currency)) if (!r.uncertain && Number(r.value) !== 19.9) bad.push(`${currency} ${JSON.stringify(text)} ${r.value}`);
+        }
+      }
+    }
+  }
+  deepEqual(bad, []);
+});
+
 test('§9-3 の 2：後読みを使わない・`currency ===` を足さない・§3 の共有の物が変わっていない', () => {
   const source = (name) => fs.readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const spec = source('./price-reading-spec.ts');
@@ -222,4 +240,107 @@ test('§9-3 の 2：後読みを使わない・`currency ===` を足さない・
     ...['END', 'CENTS_LINE', 'COMMON_WORDS', 'SHORT_OR_GROUPED', 'ENGLISH_SCALE'].map((name) => shared(strict, name)),
   ];
   equal(crypto.createHash('sha256').update(list.join('\n')).digest('hex'), SHARED_SHA);
+});
+
+// ── 検品の後の決め（設計「検品の後の決め」） ──
+/** 4 画面（メイン・スマートカメラ・翻訳タブ・写真翻訳）の出力。組み立ては各画面と同じ */
+function screens(text, currency) {
+  const texts = text.split('\n');
+  const tracks = texts.map((t, i) => ({ id: `l${i}`, text: t, box: { x: 0.1, y: 0.05 + i * 0.045, width: 0.5, height: 0.035 }, confidence: 1, hits: 5, firstSeenAt: 0, lastSeenAt: 0 }));
+  const ordered = L.linesInEvidenceOrder(tracks).map((l) => l.text);
+  const evidence = U.orderedScreenEvidence(texts, ordered, currency);
+  const sure = (options) => (value) => S.readSpecPrices(value, currency, options).filter((r) => !r.uncertain).map((r) => r.value);
+  const main = S.readSpecPrices(L.blankForeignCurrencyLines(text, currency), currency);
+  const smart = L.buildSmartCameraEntries(L.excludeForeignCurrencyLines(tracks, currency), sure({ ...evidence, firstOnly: true }),
+    { ...L.DEFAULT_SMART_CAMERA_OPTIONS, maxEntries: 60, minHits: 1, currency }).filter((e) => e.kind === 'price').map((e) => e.amount);
+  const tab = L.excludeForeignCurrencyLines(tracks, currency, L.TRANSLATION_TAB_MARKER_OPTIONS).flatMap((l) => L.extractTranslationPrices(l.text, currency, sure(evidence)));
+  const hasPrice = (t) => L.extractTranslationPrices(t, currency, (v) => S.readSpecPrices(v, currency).map((r) => r.value)).length > 0;
+  const blocks = L.groupLinesIntoBlocks(tracks, hasPrice).slice(0, 60).map((b) => ({ original: b.text, box: b.box }));
+  const photoEvidence = U.photoScreenEvidence(blocks.map((b) => b.original), texts, currency, ordered);
+  const photo = L.annotatePhotoBlockPrices(blocks, (t) => L.extractTranslationPrices(t, currency, sure(photoEvidence)), currency).flatMap((x) => x.amounts);
+  const values = (list) => [...new Set(list.map((v) => Number(typeof v === 'object' ? v.amount ?? v.value : v)))].sort((a, b) => a - b);
+  return { main: values(main.filter((r) => !r.uncertain)), smart: values(smart), tab: values(tab), photo: values(photo) };
+}
+const NONE = { main: [], smart: [], tab: [], photo: [] };
+const all = (list) => ({ main: list, smart: list, tab: list, photo: list });
+
+test('検品の後の決め 1：HUF の、区切りの無い 2020〜2039 は 4 画面とも候補だけ', () => {
+  for (const text of ['Árlista 2026 HUF', 'Price HUF 2026', 'Árlista HUF\n2026', 'Árlista 2026\nHUF', '2026\nPrice HUF', '2026 Ft', 'Ft 2026',
+    '2026,00 Ft', '2026.- Ft', '2026,- Ft', '2020 Ft', 'HUF 2039,-']) deepEqual(screens(text, 'HUF'), NONE, text);
+  deepEqual(shown('2026 Ft', 'HUF'), ['△2026']);
+  // 範囲の外と、区切りの在る形は今のまま
+  for (const [text, value] of [['2019 Ft', 2019], ['2040 Ft', 2040], ['1990 Ft', 1990], ['2.026 Ft', 2026], ['12026 Ft', 12026]]) deepEqual(screens(text, 'HUF'), all([value]), text);
+});
+
+test('検品の後の決め 2：SEK・NOK・DKK・CZK は、数＋コロンで終わる行が在れば下の行の後ろの印の整数を確かにしない', () => {
+  for (const [currency, mark] of [['SEK', 'kr'], ['NOK', 'kr'], ['DKK', 'kr'], ['CZK', 'Kč']]) {
+    for (const head of ['29:', '29 :', 'Fotel 29:', '129:', 'Meny 3:']) deepEqual(screens(`${head}\n90 ${mark}`, currency), NONE, `${currency} ${head}`);
+    for (const head of ['Pris:', 'Öppet:']) deepEqual(screens(`${head}\n90 ${mark}`, currency), all([90]), `${currency} ${head}`);
+  }
+  // コロンを小数に使わない通貨は変えない
+  for (const [currency, mark] of [['TRY', 'TL'], ['BRL', 'reais'], ['PLN', 'zł'], ['HUF', 'Ft']]) deepEqual(screens(`Meny 3:\n90 ${mark}`, currency), all([90]), currency);
+});
+
+test('検品の後の決め 3：CNY の漢字・ILS のヘブライ文字の品名は「表に無い語」（次の行との組にしない）', () => {
+  for (const [currency, text] of [['CNY', '¥5\n299 牛肉面'], ['CNY', '¥5\n299牛肉面'], ['ILS', '₪5\n299 בורגר']]) {
+    ok(shown(text, currency).includes('◎5'), text);
+  }
+  // 自分の後ろの印（その字で書く語も）が続けば、今までどおり組にする
+  for (const [currency, text] of [['CNY', '¥1\n299元'], ['CNY', '¥1\n299元起'], ['CNY', '¥1\n299 人民币'], ['CNY', '¥1\n299'], ['ILS', '₪1\n299 ש"ח'], ['ILS', '₪1\n299 ₪']]) {
+    ok(shown(text, currency).includes('△1'), text);
+  }
+});
+
+test('守りの境目（独立検品で足した 7 つ）', () => {
+  deepEqual(shown('123456 Ft', 'HUF'), ['△123456']);
+  deepEqual(shown('R$ 5.899 cada litro', 'BRL'), ['△5899']);
+  for (const [currency, text] of [['NOK', '99 kr\nIS 299 kr'], ['DKK', '99 kr\n19:90 kr'], ['SEK', '99 kr\nIkr 500'], ['NOK', '99 kr\nIkr 500'], ['DKK', '99 kr\nIkr 500']]) {
+    deepEqual(shown(text, currency).filter((v) => v.startsWith('◎')), [], `${currency} ${text}`);
+  }
+  deepEqual(shown('kr 29\n(90)', 'NOK'), ['△29']);
+  deepEqual(shown('R$ 29\n(90)', 'BRL'), ['△29']);
+  // BRL は空白の桁を使わない
+  for (const text of ['R$ 1 299,90', '1 299,90 BRL', '1 299 reais']) deepEqual(shown(text, 'BRL'), [], text);
+});
+
+test('写真翻訳の配線：読む順は、控え・翻訳中・完了のどれでも渡り、変われば値段を読み直す', () => {
+  const source = (name) => fs.readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const hook = source('../hooks/use-photo-translation.ts');
+  const panel = source('../components/live-text/PhotoTranslationPanel.tsx');
+  for (const line of [
+    'let orderedLines = reused?.orderedLines ?? [];',
+    'ocrCacheRef.current = { key: ocrKey, blocks, lines, orderedLines };',
+    "setState({ phase: 'translating', uri, blocks: current, lines, orderedLines, needsDownload: false, slow: false });",
+    "setState({ phase: 'done', uri, blocks: finalizePhotoBlocks(current), lines, orderedLines, errorCode });",
+    'orderedLines: prev.orderedLines,',
+  ]) ok(hook.includes(line), line);
+  for (const line of [
+    "const orderedLines = state.phase === 'translating' || state.phase === 'done' ? state.orderedLines : EMPTY_LINES;",
+    'photoScreenEvidence(blocks.map((block) => block.original), lines, currency, orderedLines)',
+    '}, [blocks, lines, orderedLines, conversion]);',
+  ]) ok(panel.includes(line), line);
+});
+
+/** 渡す組（320 枚＋24 画面）で、4 画面が確かで当てた数（2026-12-24 の値）。並びは メイン・スマートカメラ・翻訳タブ・写真翻訳 */
+const SURE_HITS = {
+  TRY: [55, 52, 54, 54], BRL: [62, 59, 61, 61], SEK: [26, 25, 25, 25], NOK: [27, 27, 25, 25],
+  DKK: [33, 30, 33, 33], CZK: [37, 36, 38, 38], PLN: [43, 43, 44, 44], HUF: [34, 33, 35, 35],
+};
+test('渡す組：4 画面のどれも間違いの確かは 0 で、確かで当たる数は通貨ごとに下がらない', () => {
+  const hits = {};
+  const wrong = [];
+  for (const [currency, text, truth] of SAMPLES.flatMap(([name]) => json(name))) {
+    const want = new Set(truth.map(([value]) => Number(value)));
+    Object.entries(screens(text, currency)).forEach(([screen, values], i) => {
+      hits[currency] ??= [0, 0, 0, 0];
+      for (const value of values) {
+        if (want.has(value)) hits[currency][i]++;
+        else wrong.push([currency, screen, value]);
+      }
+    });
+  }
+  deepEqual(wrong, []);
+  for (const [currency, floor] of Object.entries(SURE_HITS)) {
+    floor.forEach((count, i) => ok(hits[currency][i] >= count, `${currency} ${i}: ${hits[currency][i]} < ${count}`));
+  }
 });
