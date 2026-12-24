@@ -100,7 +100,8 @@ test('場所の記録の札：開いた時の紐付きが先・残りは区切�
   assert.deepEqual(view({ linked: new Set() }).rows, first.rows);
   assert.deepEqual(view({ linked: new Set([3, 199]) }).rows, first.rows);
   const ro = view({ access: 'read_only', linked: new Set(records.map((r) => r.id)) });
-  assert.deepEqual([ro.rows.length, ro.more], [60, 0]);
+  assert.deepEqual([ro.rows.length, ro.more], [60, 140]);
+  assert.deepEqual([view({ access: 'read_only', linked: new Set(records.map((r) => r.id)), pages: 4 }).rows.length], [200]);
 });
 
 test('場所の画面：開いた時の紐付きと区切りを渡し、残りが在る時だけ「さらに n 件」', () => {
@@ -114,9 +115,7 @@ test('契約の有無を言う画面の文は、権利の確認が済んでか�
   const read = (p) => readFileSync(new URL(`../../app/proplus/${p}.tsx`, import.meta.url), 'utf8');
   assert.match(read('reminders'), /rings\.ringsOff && <Notice contract>/);
   assert.match(read('plans'), /\{rights !== 'settled' \? \(\s*<View style=\{styles\.currentCard\}>/);
-  assert.match(read('index'), /onPress=\{rights === 'settled' \? \(\) => router\.push\('\/proplus\/plans'\) : undefined\}/);
-  assert.match(read('trip-hub'), /introHidden: introHidden \|\| !settled,/);
-  assert.match(read('trip-hub'), /\[[^\]]*introHidden, settled, [^\]]*\],/);
+  assert.match(read('index'), /onPress=\{rights === 'checking' \? undefined : \(\) => router\.push\('\/proplus\/plans'\)\}/);
 });
 
 test('題の欠けた予定：検索・通知の予約・Watch とウィジェットの写し・重複の確認が落ちず、ほかの操作の後も保存できる', async () => {
@@ -155,4 +154,71 @@ test('夏時間で無い時刻に始まる予定：リマインダー・次の�
   assert.deepEqual([hub(at).nextEvent, hub(at).todayUpcoming, hub(at).todayNow], [null, [], []]);
   const around = ev('around', '2026-03-08T03:00', { tz, endsLocal: '2026-03-08T04:00' });
   assert.deepEqual(Nav.scheduleOverlaps(E.groupEventsByDay([gap, around], 1)).map((p) => p.map((e) => e.id)), [['around', 'gap']]);
+});
+
+test('確認の言い分け：初期化の前は確認中。確認を終えて情報が無ければ失敗。「済み」の意味は変えない', async () => {
+  const { rightsSettled, rightsState } = await import('../rights-settled-core.ts');
+  const s = (o) => ({ isConfigured: true, isInitialized: true, isLoading: false, customerInfo: null, ...o });
+  assert.equal(rightsState(s({ isInitialized: false })), 'checking');
+  assert.equal(rightsState(s({ isLoading: true })), 'checking');
+  assert.equal(rightsState(s({})), 'failed');
+  assert.equal(rightsState(s({ customerInfo: {} })), 'settled');
+  assert.equal(rightsState(s({ isConfigured: false })), 'settled');
+  assert.equal(rightsSettled(s({ isInitialized: false, customerInfo: {} })), false);
+  assert.equal(rightsState(s({ isInitialized: false, customerInfo: {} })), 'checking');
+});
+
+test('題の無い・null の予定：相談の入口・行・重なりの文・Google の URL・端末のカレンダーが落ちず、{title} の記号も undefined も出さない', async () => {
+  const Ask = await import('./ask-route-core.ts');
+  const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+  const { createTranslator } = await import('../../i18n/i18n-core.ts');
+  const ja = createTranslator(DICTIONARIES, 'ja');
+  assert.equal(typeof Ask.matchPlaces, 'function');
+  for (const title of [undefined, null]) {
+    const e = ev('a', '2027-02-10T10:00', { title, placeId: 'p', endsLocal: '2027-02-10T11:00' });
+    const state = stateOf([e]);
+    state.places = [{ id: 'p', name: '駅前の店', lat: null, lng: null, coordSource: null, applePlaceId: null, memo: '', tripId: 1, createdAt: STAMP, updatedAt: STAMP, deletedAt: null }];
+    Ask.matchPlaces([{ ...e, placeId: null }], state.places, 1);
+    const section = Nav.placeEventsSection({ events: [e], placeId: 'p', activeTripId: 1, t: ja, timeOf: () => '10:00' });
+    assert.ok(!/[{}]|undefined|null/.test(section.rows[0].title), section.rows[0].title);
+    assert.equal(new URL(E.googleCalendarUrl(e, null)).searchParams.get('text'), '');
+    assert.equal(E.toCalendarPayload(e, null, ja).title, '');
+    assert.equal(Screen.duplicateParams(e).title, '');
+    assert.equal(E.validateEventInput({ tripId: 1, title, startsLocal: e.startsLocal, tz: e.tz, endsTz: null }, t).ok, false);
+  }
+  assert.equal(E.validateEventInput({ tripId: 1, title: 5, startsLocal: '2027-02-10T10:00', tz: 'Asia/Tokyo', endsTz: null }, t).ok, false, '文字でない題でも落ちない');
+});
+
+test('今日の予定と重なり：その日だけを並べても、全部を並べた時と同じ答え（乱数）・時刻帯の計算は増やさない', () => {
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  const zones = ['Asia/Tokyo', 'Pacific/Honolulu', 'America/New_York', 'Europe/Paris'];
+  const two = (n) => String(n).padStart(2, '0');
+  for (let round = 0; round < 60; round++) {
+    const events = Array.from({ length: 30 }, (_, i) => {
+      const day = two(8 + rnd(4));
+      const allDay = rnd(8) === 0;
+      const start = allDay ? `2027-03-${day}` : rnd(15) === 0 ? `2027-03-${day}Txx` : `2027-03-${day}T${two(rnd(4) + 1)}:${rnd(2) ? '00' : '30'}`;
+      return ev(`e${i}`, start, { allDay, tz: zones[rnd(4)], title: ['a', 'b', undefined][rnd(3)], endsLocal: allDay || rnd(2) ? null : `2027-03-${day}T23:00`, deletedAt: rnd(12) === 0 ? STAMP : null });
+    });
+    const date = '2027-03-09';
+    const live = events.filter((e) => e.deletedAt === null);
+    const all = E.groupEventsByDay(live);
+    const got = Hub.buildTripHubPlus(hubInput(stateOf(events), date, 'Asia/Tokyo', '2027-03-09T00:00:00Z')).sections;
+    assert.deepEqual(got.todayEvents, (all.find((d) => d.date === date)?.events ?? []).map((e) => e.id), `round ${round}`);
+    const want = E.findOverlaps(all.flatMap((d) => d.events)).map((p) => p.map((e) => e.id));
+    assert.deepEqual(got.overlaps.map((o) => o.ids), want, `round ${round}`);
+  }
+  // 1 日 2 件ずつ 100 日：今日の分の計算は、ほかの日の件数に依らない
+  const spread = Array.from({ length: 200 }, (_, i) => ev(`s${i}`, `2027-${two(1 + Math.floor(i / 56))}-${two(1 + (Math.floor(i / 2) % 28))}T${two(9 + (i % 2) * 3)}:00`, { tz: 'Asia/Tokyo' }));
+  const original = Intl.DateTimeFormat.prototype;
+  const descriptor = Object.getOwnPropertyDescriptor(original, 'formatToParts');
+  let calls = 0;
+  Object.defineProperty(original, 'formatToParts', { configurable: true, writable: true, value(d) { calls += 1; return descriptor.value.call(this, d); } });
+  try {
+    Flow.buildScheduleDayFlow(hubInput(stateOf(spread), '2027-01-01', 'Asia/Tokyo', '2027-01-01T00:00:00Z'));
+  } finally {
+    Object.defineProperty(original, 'formatToParts', descriptor);
+  }
+  assert.ok(calls < 1200, `formatToParts ${calls}`);
 });

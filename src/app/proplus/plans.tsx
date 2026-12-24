@@ -19,7 +19,7 @@ import { EXTERNAL_LINKS } from '@/config/external-links';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_AI_ASSISTANT, SHOW_ITINERARY_IMPORT } from '@/config/feature-flags';
 import { DevPlanNotice } from '@/components/domain/DevPlanSection';
 import { PlanComparisonTable, ProPlusFeatureList } from '@/components/proplus/plan-compare';
-import { useProPlusFeatures, useProPlusSimulated, useRightsState } from '@/hooks/use-proplus';
+import { useProPlusFeatures, useProPlusSimulated, useRetryRights, useRightsState } from '@/hooks/use-proplus';
 import { usePlanTier, useProPlanDetails, useProPlusOffering, usePurchases } from '@/hooks/use-purchases';
 import { useT, type TypedTranslator } from '@/i18n';
 import { classifyPlanChange, type PlanProduct } from '@/lib/plan-change-core';
@@ -61,7 +61,8 @@ export default function ProPlusPlansScreen() {
   const showsAiBeyondTranslation = DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA || (hasAi && (SHOW_ITINERARY_IMPORT || SHOW_AI_ASSISTANT));
   const regionNote = showsAiBeyondTranslation ? t('proplusPlans.features.regionNoteAll') : hasAi ? t('proplusPlans.features.regionNote') : null;
   const offering = useProPlusOffering();
-  const { isPurchasing, isRestoring, purchase, restore, refreshCustomerInfo } = usePurchases();
+  const { isPurchasing, isRestoring, purchase, restore } = usePurchases();
+  const { busy: retrying, retry } = useRetryRights();
   const planTier = usePlanTier();
   const rights = useRightsState(); // 済むまでは契約中の人も Free に見えるので、現在の契約の札は確認中か失敗を言う
   const simulated = useProPlusSimulated();
@@ -160,9 +161,9 @@ export default function ProPlusPlansScreen() {
         {/* 現在の契約（本物の CustomerInfo） */}
         {rights !== 'settled' ? (
           <View style={styles.currentCard}>
-            <ThemedText style={styles.currentTitle}>{t(rights === 'checking' ? 'currentPlan.checking' : 'currentPlan.failed.title')}</ThemedText>
+            <ThemedText style={styles.currentTitle}>{t(rights === 'checking' || retrying ? 'currentPlan.checking' : 'currentPlan.failed.title')}</ThemedText>
             {rights === 'failed' && (
-              <Pressable onPress={() => refreshCustomerInfo()} hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }} accessibilityRole="button">
+              <Pressable onPress={retry} disabled={retrying} hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }} accessibilityRole="button" accessibilityState={{ disabled: retrying, busy: retrying }}>
                 <ThemedText style={styles.link}>{t('currentPlan.retry')}</ThemedText>
               </Pressable>
             )}

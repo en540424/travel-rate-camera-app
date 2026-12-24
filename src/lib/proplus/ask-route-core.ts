@@ -1187,7 +1187,7 @@ export function matchPlaces(
     .map((p) => ({ id: p.id, name: normalizeForSearch(p.name).trim() }))
     .filter((p) => Array.from(p.name).length >= 2);
   return events.filter((e) => e.tripId === tripId && isLive(e) && !e.placeId).flatMap((e) => {
-    const title = normalizeForSearch(e.title);
+    const title = normalizeForSearch(typeof e.title === 'string' ? e.title : '');
     const placeIds = names.filter((p) => title.includes(p.name)).map((p) => p.id);
     return placeIds.length > 0 ? [{ eventId: e.id, placeIds }] : [];
   });

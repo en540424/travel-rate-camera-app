@@ -187,7 +187,7 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshotR
       const startsAt = r.start.toISOString();
       const endsAt = e.endsLocal && hasUsableEnd(e) ? (localToDate(e.endsLocal, endZone(e), e.allDay)?.toISOString() ?? null) : null;
       events.push({
-        id: e.id, title: e.title, startsAt,
+        id: e.id, title: e.title ?? '', startsAt,
         // 夏時間で無い時刻の始まりは先の時刻へ進むので、終わりを始まりより前にしない（`eventRange` と同じ）
         endsAt: endsAt !== null && endsAt < startsAt ? startsAt : endsAt,
         allDay: e.allDay, dateLocal: e.startsLocal.slice(0, 10), tz: e.tz,

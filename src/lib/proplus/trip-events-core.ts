@@ -164,7 +164,7 @@ export function validateEventInput(
 ): EventValidation {
   const errors: string[] = [];
   const allDay = input.allDay ?? false;
-  const title = (input.title ?? '').trim();
+  const title = titleText(input).trim();
   if (title === '') errors.push(t('proplus.event.error.titleRequired'));
   if (title.length > EVENT_TITLE_MAX) errors.push(t('proplus.event.error.titleTooLong', { max: EVENT_TITLE_MAX }));
   const memo = (input.memo ?? '').trim();
@@ -459,7 +459,7 @@ export function toCalendarPayload(e: TripEvent, placeName: string | null, t: Typ
     ? t('proplus.event.calendarEndNote', { end: `${monthDay(e.endsLocal, t)} ${e.endsLocal.slice(11, 16)}`, tz: zone })
     : '';
   return {
-    title: e.title,
+    title: titleText(e),
     startDate,
     endDate,
     allDay: e.allDay,
@@ -497,7 +497,7 @@ export function googleCalendarUrl(e: TripEvent, placeName: string | null): strin
   }
   const params = new URLSearchParams({
     action: 'TEMPLATE',
-    text: e.title,
+    text: titleText(e),
     dates: `${compact(e.startsLocal, e.allDay)}/${compact(endLocal, e.allDay)}`,
     ctz: e.tz,
   });

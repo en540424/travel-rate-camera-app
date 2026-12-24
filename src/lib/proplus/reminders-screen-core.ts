@@ -305,7 +305,7 @@ function targetPart(state: Pick<ProPlusStateV2, 'events' | 'listItems'>, r: Remi
   if (r.target.type === 'none') return null;
   if (r.target.type === 'event') {
     const ev = eventOfTarget(state, r.target);
-    return ev ? { key: 'proplus.reminders.row.event', params: { title: ev.title } } : { key: 'proplus.reminders.row.targetGone' };
+    return ev ? { key: 'proplus.reminders.row.event', params: { title: ev.title ?? '' } } : { key: 'proplus.reminders.row.targetGone' };
   }
   const it = targetListItem(state, r.target);
   return it ? { key: 'proplus.reminders.row.item', params: { title: it.title } } : { key: 'proplus.reminders.row.targetGone' };
@@ -518,7 +518,7 @@ export function reminderEventChoices(events: readonly TripEvent[], tripId: numbe
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(e.startsLocal);
     if (!m) continue;
     const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-    out.push({ id: e.id, title: e.title, month: mo, day: d, weekday: new Date(Date.UTC(y, mo - 1, d)).getUTCDay(), startsLocal: e.startsLocal, allDay: e.allDay, tz: e.tz });
+    out.push({ id: e.id, title: e.title ?? '', month: mo, day: d, weekday: new Date(Date.UTC(y, mo - 1, d)).getUTCDay(), startsLocal: e.startsLocal, allDay: e.allDay, tz: e.tz });
   }
   return out.sort((a, b) => (a.startsLocal < b.startsLocal ? -1 : a.startsLocal > b.startsLocal ? 1 : a.id.localeCompare(b.id)));
 }

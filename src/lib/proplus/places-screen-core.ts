@@ -300,14 +300,15 @@ export const PLACE_RECORD_CHIPS_MAX = 60;
 /**
  * 場所の画面に並べる記録。閲覧のみ（見られるが書けない）の人には、この場所に紐付いた物だけ（押せない札が並ぶと、全部が紐付いて見える）。
  * ほかは旅行の記録の全部で、この場所に紐付いた物（`pinned`＝画面を開いた時の紐付き。押すたびに札が動かないように）を先に並べ、
- * `pages` 回ぶんの上限まで出す。`more` はまだ出していない件数（閲覧のみは続きを出さないので 0）
+ * `pages` 回ぶんの上限まで出す。`more` はまだ出していない件数（閲覧のみの紐付いた物も同じ区切り）
  */
 export function buildPlaceRecordsView<R extends { id: number }>(a: {
   access: ProPlusAccess; records: readonly R[]; linked: ReadonlySet<number>; pinned: ReadonlySet<number>; pages: number;
 }): { rows: R[]; more: number } {
   const can = proPlusCapability(a.access, 'place');
-  if (can.view && !can.edit) return { rows: a.records.filter((h) => a.linked.has(h.id)).slice(0, PLACE_RECORD_CHIPS_MAX), more: 0 };
-  const ordered = [...a.records.filter((h) => a.pinned.has(h.id)), ...a.records.filter((h) => !a.pinned.has(h.id))];
+  const ordered = can.view && !can.edit
+    ? a.records.filter((h) => a.linked.has(h.id))
+    : [...a.records.filter((h) => a.pinned.has(h.id)), ...a.records.filter((h) => !a.pinned.has(h.id))];
   const rows = ordered.slice(0, PLACE_RECORD_CHIPS_MAX * a.pages);
   return { rows, more: ordered.length - rows.length };
 }

@@ -410,8 +410,10 @@ test('案内の帯：確認中 → 失敗（再試行・プランへの道なし
   usePurchasesStore.setState({ isConfigured: true, isInitialized: false, isLoading: true, customerInfo: null, planTier: 'free', isPro: false });
   let online = false;
   let calls = 0;
+  let hold = null;
   const refreshCustomerInfo = async () => {
     calls += 1;
+    if (hold) await hold;
     if (online) usePurchasesStore.setState({ customerInfo: {}, error: null });
     else usePurchasesStore.setState({ error: 'revenuecat_refresh_customer_info_failed' });
   };
@@ -447,6 +449,20 @@ test('案内の帯：確認中 → 失敗（再試行・プランへの道なし
     equal(r.text(), `proplus.ui.access.${access === 'read_only' ? 'readOnly' : 'upsell'}|nav.proplus.plans| ›`, access);
     await r.unmount();
   }
+  // 押している間は「確認中」で押せない（取得を重ねない）
+  usePurchasesStore.setState({ isInitialized: true, isLoading: false, customerInfo: null, error: 'revenuecat_init_failed' });
+  online = false;
+  let release;
+  hold = new Promise((resolve) => { release = resolve; });
+  const busy = await render(h(ui.AccessNotice, { access: 'upsell' }));
+  const start = calls;
+  await busy.act(() => { retry(); retry(); });
+  equal(calls, start + 1);
+  equal(busy.text(), 'currentPlan.checking|currentPlan.retry');
+  await busy.act(async () => { release(); });
+  equal(busy.text(), 'currentPlan.failed.title|currentPlan.retry');
+  await busy.unmount();
+  hold = null;
   // 再試行を押さなくても、復帰の時の取り直し（情報だけが届く）で替わる
   usePurchasesStore.setState({ isInitialized: true, isLoading: false, customerInfo: null, error: 'revenuecat_init_failed' });
   const r = await render(h(ui.AccessNotice, { access: 'upsell' }));
@@ -455,4 +471,27 @@ test('案内の帯：確認中 → 失敗（再試行・プランへの道なし
   equal(r.text(), 'proplus.ui.access.upsell|nav.proplus.plans| ›');
   await r.unmount();
   deepEqual(pushed, [], '確認の前にプラン画面へは進んでいない');
+});
+
+test('記録の詳細の「場所（Pro+）」の行：確認が済むまで「Pro+ の機能」と言わず、プラン画面へ進ませない', async () => {
+  const pushed = [];
+  let rights = 'checking';
+  let row = null;
+  const { RecordPlaceRow } = await loadScreen('components/proplus/proplus-shortcut.tsx', {
+    'expo-router': { router: { push: (p) => pushed.push(p) } },
+    'react-native': { Pressable: (props) => { row = props; return h('pressable', null, typeof props.children === 'function' ? props.children({ pressed: false }) : props.children); }, View: host('view'), StyleSheet: { create: (x) => x } },
+    '@/components/themed-text': { ThemedText: host('text') },
+    '@/hooks/use-proplus': { useProPlusAccess: () => 'upsell', useProPlusData: () => ({ data: { places: [], links: [] }, status: 'ready' }), useRightsState: () => rights },
+    '@/i18n': { useT: () => (key) => key },
+    '@/theme/tokens': { color: {}, radius: {}, spacing: {}, typography: {}, shadow: {} },
+  }, false);
+  for (const [state, text] of [['checking', 'currentPlan.checking'], ['failed', 'currentPlan.failed.title'], ['settled', 'itemDetail.place.upsell']]) {
+    rights = state;
+    const r = await render(h(RecordPlaceRow, { historyId: 1, tripId: 1 }));
+    ok(r.text().includes(text), `${state}: ${r.text()}`);
+    equal(r.text().includes('itemDetail.place.upsell'), state === 'settled');
+    equal(Boolean(row.disabled), state !== 'settled');
+    await r.unmount();
+  }
+  deepEqual(pushed, []);
 });

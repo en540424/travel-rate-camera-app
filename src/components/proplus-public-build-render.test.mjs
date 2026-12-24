@@ -18,6 +18,8 @@ const { DICTIONARIES } = await import('../i18n/dict/index.ts');
 const { createTranslator } = await import('../i18n/i18n-core.ts');
 const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-helpers/settings-tab-env-w10c.mjs');
 const t = createTranslator(DICTIONARIES, 'ja');
+const rightsCore = await import('../lib/rights-settled-core.ts');
+const { create } = await import('zustand');
 
 const BEFORE = '652b7c0';
 const before = (path) => execFileSync('git', ['show', `${BEFORE}:src/${path}`], { encoding: 'utf8', maxBuffer: 1 << 24 });
@@ -33,7 +35,8 @@ const BUILDS = { public: { dev: false, qa: false }, dev: { dev: true, qa: false 
 const GATEWAYS = { none: { url: null, voice: false }, text: { url: 'https://relay.example', voice: false }, voice: { url: 'https://relay.example', voice: true } };
 
 /** 1 つの Build・中継の組で、Pro+ の hook・部品・ホームを読み込む。`old` は直す前の版 */
-function world(build, gateway, old = false, lang = 'ja', extraFlags = {}) {
+/** `rights`：購入の権利の確認の形（本物の判定と store）。渡さなければ確認済み */
+function world(build, gateway, old = false, lang = 'ja', extraFlags = {}, rights = null) {
   const t = createTranslator(DICTIONARIES, lang);
   const { dev, qa } = BUILDS[build];
   const source = (path) => (old ? before(path) : undefined);
@@ -43,7 +46,7 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}) {
   const rn = {
     Alert: { alert: () => {} }, View: host('view'), ScrollView: host('scroll'), StyleSheet: { create: (s) => s, hairlineWidth: 1 },
     Pressable: ({ onPress, accessibilityLabel, children }) => {
-      presses.push({ label: accessibilityLabel, run: onPress });
+      presses.push({ label: accessibilityLabel, run: onPress, child: children?.props?.children });
       return h('pressable', null, typeof children === 'function' ? children({ pressed: false }) : children);
     },
   };
@@ -57,7 +60,7 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}) {
     '@/config/feature-flags': flags,
     '@/config/limits': { FREE_LIMITS: { saves: 10, trips: 1 } },
     '@/i18n': i18n,
-    '@/hooks/use-purchases': { useHasTier: () => true },
+    '@/hooks/use-purchases': { useHasTier: () => true, usePurchases: () => ({ refreshCustomerInfo: rights?.refresh }) },
     '@/lib/dev-plan-override': { useDevPlanOverride: () => null },
     '@/lib/proplus/proplus-access-core': { resolveProPlusFlags: () => ({ flagEnabled: true, simulateEntitlement: false }) },
     '@/lib/proplus/proplus-boot-core': { shouldLoadOnScreenOpen: () => false },
@@ -65,8 +68,8 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}) {
     '@/lib/proplus/proplus-purchase-core': core,
     '@/lib/proplus/proplus-store-core': { hasAnyProPlusData: () => false },
     '@/stores/proplus-store': { useProPlusStore: (pick) => (pick ? pick({ data: {}, loadStatus: 'ok' }) : { data: { places: [], events: [] }, loadStatus: 'ok' }) },
-    '@/lib/rights-settled-core': { rightsSettled: () => true, rightsState: () => 'settled' },
-    '@/stores/purchases-store': { usePurchasesStore: (pick) => pick({}) },
+    '@/lib/rights-settled-core': rights ? rightsCore : { rightsSettled: () => true, rightsState: () => 'settled' },
+    '@/stores/purchases-store': { usePurchasesStore: rights ? rights.store : (pick) => pick({}) },
   }, source('hooks/use-proplus.ts'));
   const ui = { ThemedText: host('text') };
   const compare = load('components/proplus/plan-compare.tsx', {
@@ -128,7 +131,7 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}) {
       useProPlanDetails: () => ({}),
       // 商品は取れている（取れない時の「準備中」は購入の状態で、機能の行ではない）
       useProPlusOffering: () => ({ isConfigured: true, isInitialized: true, state: 'loaded', monthly: { product: { priceString: 'm' } }, annual: { product: { priceString: 'y' } } }),
-      usePurchases: () => ({ isPurchasing: false, isRestoring: false }),
+      usePurchases: () => ({ isPurchasing: false, isRestoring: false, refreshCustomerInfo: rights?.refresh }),
     },
     '@/i18n': i18n,
     '@/lib/plan-change-core': { classifyPlanChange: () => ({ kind: 'new', timing: 'immediate' }) },
@@ -415,4 +418,32 @@ test('感度：直す前の版は、公開用・中継なしで「準備中」�
     for (const name of ['home', 'table', 'callout', 'plans']) ok(hasWords(lang, old[name].text), `${lang} ${name}`);
   }
   equal(aiRow(await settings(world('public', 'none', true), true)).length, 1);
+});
+
+test('ホームとプラン画面：確認中と取得の失敗を描く。プランの名前を出さず、再試行は押している間は重ねない', async () => {
+  const store = create(() => ({ isConfigured: true, isInitialized: false, isLoading: true, customerInfo: null }));
+  let calls = 0;
+  let finish = null;
+  const refresh = () => { calls += 1; return new Promise((resolve) => { finish = resolve; }); };
+  const w = world('public', 'none', false, 'ja', {}, { store, refresh });
+  const home = await render(h(w.home));
+  const planRow = () => { const p = w.presses.filter((x) => x.label === t('nav.proplus.plans')).at(-1); return p.run; };
+  ok(home.text().includes(`${t('nav.proplus.plans')}|${t('currentPlan.checking')}`), home.text());
+  equal(planRow(), undefined, '確認中は押せない');
+  await home.act(() => store.setState({ isInitialized: true, isLoading: false }));
+  ok(home.text().includes(`${t('nav.proplus.plans')}|${t('currentPlan.failed.title')}`), home.text());
+  equal(typeof planRow(), 'function', '失敗の時はプラン画面（再試行が在る）へ行ける');
+  await home.unmount();
+
+  const plans = await render(h(w.plans));
+  const retry = () => w.presses.filter((x) => x.child === t('currentPlan.retry')).at(-1)?.run;
+  ok(plans.text().includes(t('currentPlan.failed.title')), plans.text());
+  await plans.act(() => { retry()(); retry()(); });
+  equal(calls, 1, '取得を重ねない');
+  ok(plans.text().includes(t('currentPlan.checking')) && !plans.text().includes(t('currentPlan.failed.title')), plans.text());
+  await plans.act(async () => { finish(); });
+  ok(plans.text().includes(t('currentPlan.failed.title')), '取れないままなら失敗に戻る');
+  await plans.act(() => store.setState({ customerInfo: {} }));
+  ok(!plans.text().includes(t('currentPlan.failed.title')) && !plans.text().includes(t('currentPlan.retry')), plans.text());
+  await plans.unmount();
 });

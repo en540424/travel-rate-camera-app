@@ -29,7 +29,7 @@ const tripRow = (id, over = {}) => ({
   auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null, ...over,
 });
 
-async function mount({ gate = null, params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false } = {}) {
+async function mount({ gate = null, params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false, settled = true } = {}) {
   const world = { params, access, activeTripId, data, fail, deleted: new Set() };
   const log = { pushes: [], press: new Map(), reads: [], switches: [], notices: [] };
   const trips = new Map([[7, tripRow(7, over)], [9, tripRow(9, { archived_at: '2026-01-01' })]]);
@@ -90,7 +90,7 @@ async function mount({ gate = null, params = {}, access = 'full', activeTripId =
     '@/components/ui/SecondaryButton': { SecondaryButton: ({ title, onPress }) => { press(title, onPress); return h('button', null, title); } },
     '@/components/ui/SectionCard': { SectionCard: host('card') },
     '@/components/ui/SettingRow': { SettingRow: ({ label, value, onPress }) => { press(label, onPress); return h('row', null, `${label}=${value ?? ''}`); } },
-    '@/hooks/use-proplus': { useRightsSettled: () => true, useRightsState: () => 'settled', useProPlusData: () => ({ data: world.data, loadStatus, deleteIncomplete: false }) },
+    '@/hooks/use-proplus': { useRightsSettled: () => settled, useRightsState: () => (settled ? 'settled' : 'checking'), useProPlusData: () => ({ data: world.data, loadStatus, deleteIncomplete: false }) },
     '@/hooks/use-rate-labels': { useRateLabels: () => labels },
     '@/hooks/use-trip-hub': { useTripHub: (id) => shared.useTripHubFrom(readers, id) },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
@@ -417,4 +417,12 @@ test('PP-09「AI に相談」の行：相談を開ける時だけ出し、この
   assert.equal(closed.canConsult('full', { status: 'ok' }, false), false);
   const shut = await mount({ gate: closed });
   assert.equal(shut.log.press.has(t('proplus.assist.title')), false);
+});
+
+test('確認が済んでいない間：Pro+ の紹介の場所は黙って消さず、確認中・失敗の帯（AccessNotice）を出す', async () => {
+  const before = await mount({ access: 'upsell', settled: false });
+  assert.ok(before.text().includes('(blocked:undefined)'), before.text());
+  assert.ok(!before.text().includes(t('proplus.hub.upsell')), before.text());
+  const after = await mount({ access: 'upsell' });
+  assert.ok(after.text().includes(t('proplus.hub.upsell')) && !after.text().includes('(blocked:'), after.text());
 });

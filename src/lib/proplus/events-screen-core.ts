@@ -219,7 +219,7 @@ export function eventDuplicate(args: { draft: EventDraft; tripId: number; events
 
 /** 重複の確認の文の値（開始は `T` を空白にして出す） */
 export function duplicateParams(dup: Pick<TripEvent, 'title' | 'startsLocal'>): { title: string; start: string } {
-  return { title: dup.title, start: dup.startsLocal.replace('T', ' ') };
+  return { title: dup.title ?? '', start: dup.startsLocal.replace('T', ' ') };
 }
 
 /**

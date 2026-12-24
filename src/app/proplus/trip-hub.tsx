@@ -64,7 +64,7 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
   const t = useT();
   const language = useAppLanguage();
   const rateLabels = useRateLabels();
-  const settled = useRightsSettled(); // 済むまでは契約中の人も案内の対象に見えるので、紹介を出さない
+  const settled = useRightsSettled(); // 済むまでは契約中の人も紹介の対象に見えるので、紹介の場所に確認中・失敗の帯を出す
   // 形が違う引数は 0（どの旅行でもない＝何も読まない）
   const hub = useTripHub(route.kind === 'invalid' ? 0 : screenTripId(route, activeTripId));
   // 予定の題などを引く。Pro+ の保存を読み込んでいなければ、ここで読み込む
@@ -73,12 +73,12 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
   // 端末の時刻帯はこの中で読む（引数の無い呼び出しを描画の直下に置くと、React Compiler が最初の 1 回だけの計算にする）
   const screen = useMemo(
     () => buildTripHubScreen({
-      route, base: hub.base, plus: hub.plus, access: hub.access, activeTripId, data, introHidden: introHidden || !settled, consult,
+      route, base: hub.base, plus: hub.plus, access: hub.access, activeTripId, data, introHidden, consult,
       deviceTz: deviceTimeZone(), t, rateLabels,
       eventTime: (e) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language),
       untilText: (e, date) => continuingUntil(e, date, t, REGION_FORMAT.clock, language),
     }),
-    [route, hub.base, hub.plus, hub.access, activeTripId, data, introHidden, settled, consult, t, language, rateLabels],
+    [route, hub.base, hub.plus, hub.access, activeTripId, data, introHidden, consult, t, language, rateLabels],
   );
 
   const navRow = (row: HubNavRow) => (
@@ -203,6 +203,8 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
           </View>
         );
       case 'intro':
+        // 確認中・失敗の帯（再試行）は `AccessNotice` が描く
+        if (!settled) return <AccessNotice key={s.kind} access={hub.access} />;
         return (
           <SectionCard key={s.kind}>
             <View style={styles.intro}>

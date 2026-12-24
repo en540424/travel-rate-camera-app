@@ -18,7 +18,7 @@ export function AccessNotice({ access, blocked }: { access: ProPlusAccess; block
     return <Notice tone="danger">{t('proplus.ui.access.blocked', { reason: blocked })}</Notice>;
   }
   if (access === 'read_only' || access === 'upsell') {
-    // 契約の有無を言う帯は、権利の確認が済んでから（下タブのカードと同じ条件）。それまでは確認中か失敗を言い、プラン画面への道は出さない（設定の札と同じ）
+    // 契約の有無を言う帯は、権利の確認が済んでから（下タブのカードと同じ条件）。それまでは確認中か失敗を言い、この帯からプラン画面への道は出さない
     if (rights === 'checking') return <ThemedText style={styles.noticeText}>{t('currentPlan.checking')}</ThemedText>;
     if (rights === 'failed') return <RightsFailed />;
     // 案内から Pro+ のプラン画面へ移れるようにする（カレンダー・設定から来た時の行き止まりを防ぐ・2026-12-02 監査 S1）
@@ -37,11 +37,11 @@ export function AccessNotice({ access, blocked }: { access: ProPlusAccess; block
 /** 契約の情報を取れなかった時の文と再試行（「契約が無い」とは言わない） */
 function RightsFailed() {
   const t = useT();
-  const retry = useRetryRights();
+  const { busy, retry } = useRetryRights();
   return (
     <View style={styles.notice}>
-      <ThemedText style={styles.noticeText}>{t('currentPlan.failed.title')}</ThemedText>
-      <Pressable onPress={retry} accessibilityRole="button" hitSlop={8}>
+      <ThemedText style={styles.noticeText}>{t(busy ? 'currentPlan.checking' : 'currentPlan.failed.title')}</ThemedText>
+      <Pressable onPress={retry} disabled={busy} accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} hitSlop={8}>
         <ThemedText style={styles.noticeLink}>{t('currentPlan.retry')}</ThemedText>
       </Pressable>
     </View>

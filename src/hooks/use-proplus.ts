@@ -2,7 +2,7 @@
  * Pro+の入口・権利の判定と、Pro+のデータ（場所・予定）の読み込み。
  * 判定は `lib/proplus/proplus-access-core.ts`。公開フラグが無効なら、どのプランでも 'hidden'。
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 
 import { AI_CONVERSATION_READY } from '@/config/ai-gateway';
@@ -133,9 +133,20 @@ export function useRightsState(): RightsState {
 }
 
 /** 契約の情報の取り直し（設定の「現在のプラン」の札の再試行と同じ呼び出し）。失敗の文を出している部品の中だけで使う */
-export function useRetryRights(): () => void {
+export function useRetryRights(): { busy: boolean; retry: () => void } {
   const { refreshCustomerInfo } = usePurchases();
-  return () => void refreshCustomerInfo();
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false); // 描き直しの前の 2 回目の押下でも、取得を重ねない
+  const retry = () => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    void Promise.resolve(refreshCustomerInfo()).finally(() => {
+      running.current = false;
+      setBusy(false);
+    });
+  };
+  return { busy, retry };
 }
 
 /**
