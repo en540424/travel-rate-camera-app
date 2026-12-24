@@ -819,6 +819,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplusPlans.hero.title': '旅途中的購物與移動，一個 App 就搞定。',
   'proplusPlans.hero.body': '保留 Pro 的所有功能，並新增購物地圖、旅行行程與 AI 翻譯。',
   'proplusPlans.hero.bodyNoAi': '保留 Pro 的所有功能，並新增購物地圖與旅行行程。',
+  'proplusPlans.hero.bodyTextOnly': '保留 Pro 的所有功能，並新增購物地圖、旅行行程與 AI 文字翻譯。',
   'proplusPlans.current.title': '目前方案：{plan}',
   'proplusPlans.current.period': '期間：{period}',
   'proplusPlans.section.compare': '方案比較',

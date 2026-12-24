@@ -24,7 +24,7 @@ import { resolveTtsRate, resolveVoiceSelection } from '@/config/speech-locales';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
 import { Announce } from '@/hooks/use-announce';
 import { useConversationSession } from '@/hooks/use-conversation-session';
-import { useProPlusAccess } from '@/hooks/use-proplus';
+import { useProPlusAccess, useProPlusFeatures } from '@/hooks/use-proplus';
 import { useAppLanguage, useT } from '@/i18n';
 import { hasAiConsent, saveAiConsent } from '@/lib/ai/ai-consent';
 import { buildConversationView, conversationQuotaLine, isConversationLive, shouldEndConversationOnLanguageChange } from '@/lib/ai/ai-conversation-screen-core';
@@ -51,6 +51,8 @@ const withoutVoice = (q: Partial<AiQuota>): Partial<AiQuota> => ({ ...q, voiceRe
 export default function AiTranslateScreen() {
   const t = useT();
   const access = useProPlusAccess();
+  // 公開用の Build で音声が準備中の間は、音声の節と音声の残りを出さない（判定は Pro+ の機能一覧と同じ1か所）
+  const { hasVoice } = useProPlusFeatures();
   const gateway = getAiGateway();
   const usable = canEditProPlusData(access);
   // 送り直しの待ちの後に使う今の権利（`translate` は押した時の描画の値を持ち続けるので、ref で引き直す）
@@ -271,7 +273,7 @@ export default function AiTranslateScreen() {
   }
 
   const err = error ? describeAiError(error, t) : null;
-  const shownQuota = voiceUnknown ? { ...quota, voiceRemainingMs: null } : quota;
+  const shownQuota = voiceUnknown || !hasVoice ? { ...quota, voiceRemainingMs: null } : quota;
   const quotaLine = conversationQuotaLine(shownQuota, link, t);
   const conversationView = buildConversationView({
     state: conversation.state, availability: conversation.availability, devSample: conversation.devSample, ready: conversation.ready,
@@ -387,8 +389,8 @@ export default function AiTranslateScreen() {
         </SectionCard>
       )}
 
-      <ThemedText style={pp.h2} accessibilityRole="header">{t('aiTranslate.voice.heading')}</ThemedText>
-      <ConversationPanel
+      {hasVoice && <ThemedText style={pp.h2} accessibilityRole="header">{t('aiTranslate.voice.heading')}</ThemedText>}
+      {hasVoice && <ConversationPanel
         view={conversationView}
         onStart={startVoice}
         onEnd={conversation.end}
@@ -401,7 +403,7 @@ export default function AiTranslateScreen() {
           // 「もう一度」は始めるのと同じ（同じ門。始められない時はボタンを出さない）
           else if (conversationView.start && !conversationView.start.disabled) startVoice();
         }}
-      />
+      />}
 
       {/* 訳せた・失敗を 1 回ずつ（訳の文そのものは読まない） */}
       <Announce message={result ? t('translation.done') : null} quiet={conversationView.voiceBusy} />

@@ -819,6 +819,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplusPlans.hero.title': '여행 중 쇼핑과 이동을, 하나의 앱으로.',
   'proplusPlans.hero.body': 'Pro의 모든 기능은 그대로 두고, 쇼핑 지도·여행 일정·AI 번역이 더해집니다.',
   'proplusPlans.hero.bodyNoAi': 'Pro의 모든 기능은 그대로 두고, 쇼핑 지도·여행 일정이 더해집니다.',
+  'proplusPlans.hero.bodyTextOnly': 'Pro의 모든 기능은 그대로 두고, 쇼핑 지도·여행 일정·AI 텍스트 번역이 더해집니다.',
   'proplusPlans.current.title': '현재 플랜: {plan}',
   'proplusPlans.current.period': '기간: {period}',
   'proplusPlans.section.compare': '플랜 비교',

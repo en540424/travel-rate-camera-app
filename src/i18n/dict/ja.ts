@@ -822,6 +822,7 @@ export const ja = {
   'proplusPlans.hero.title': '旅の買い物と移動を、ひとつのアプリで。',
   'proplusPlans.hero.body': 'Proの機能はすべてそのままに、買い物マップ・旅行の予定・AI翻訳が加わります。',
   'proplusPlans.hero.bodyNoAi': 'Proの機能はすべてそのままに、買い物マップ・旅行の予定が加わります。',
+  'proplusPlans.hero.bodyTextOnly': 'Proの機能はすべてそのままに、買い物マップ・旅行の予定・AIテキスト翻訳が加わります。',
   'proplusPlans.current.title': '現在のプラン：{plan}',
   'proplusPlans.current.period': '期間：{period}',
   'proplusPlans.section.compare': 'プランの比較',

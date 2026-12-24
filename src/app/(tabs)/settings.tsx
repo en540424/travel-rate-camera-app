@@ -48,7 +48,7 @@ export default function SettingsScreen() {
   const scrollRef = useRef<ScrollView>(null);
   const proPlusAccess = useProPlusAccess();
   const proPlusDelete = useProPlusDataDelete();
-  const { features: proPlusFeatureList } = useProPlusFeatures();
+  const { features: proPlusFeatureList, hasVoice: proPlusHasVoice } = useProPlusFeatures();
   const aiTextFeature = proPlusFeatureList.find((f) => f.key === 'aiText');
   const featureStatusLabel = useFeatureStatusLabel();
   useEffect(() => {
@@ -332,7 +332,7 @@ export default function SettingsScreen() {
               {/* 公開用の Build では、AI テキスト翻訳が準備中の間は行が無い */}
               {aiTextFeature && (
                 <SettingRow
-                  label={t('proplus.compare.aiTranslate')}
+                  label={proPlusHasVoice ? t('proplus.compare.aiTranslate') : aiTextFeature.label}
                   value={aiTextFeature.status === 'available' ? undefined : featureStatusLabel(aiTextFeature.status)}
                   onPress={() => router.push('/proplus/ai-translate')}
                 />

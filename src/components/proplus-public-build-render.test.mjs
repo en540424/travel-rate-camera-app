@@ -216,7 +216,11 @@ test('公開用の Build・中継あり：テキスト翻訳が出る。音声�
       const preparing = w.t('proplusPlans.badge.preparing').toLowerCase();
       for (const { text } of Object.values(drawn)) ok(!text.toLowerCase().includes(preparing), `${lang} ${gateway}: ${text}`);
       deepEqual(noteTexts(w), [w.t('proplusPlans.features.quotaNote'), w.t('proplusPlans.features.regionNote')], `${lang} ${gateway}`);
-      ok(drawn.plans.text.includes(w.t('proplusPlans.hero.body')), lang);
+      // テキストだけの組は、AI を「AIテキスト翻訳」と呼ぶ（「AI翻訳」だと音声も使えると読める）
+      const hero = w.t(gateway === 'voice' ? 'proplusPlans.hero.body' : 'proplusPlans.hero.bodyTextOnly');
+      ok(drawn.plans.text.includes(hero), `${lang} ${gateway}: ${drawn.plans.text}`);
+      // テキストだけの前置きは、機能の名前（AIテキスト翻訳）で言う
+      if (gateway === 'text') ok(hero.toLowerCase().includes(w.t('proplus.feature.aiText.title').toLowerCase()), `${lang}: ${hero}`);
       ok(drawn.home.text.includes(w.t('proplusHome.introAllAvailable')), lang);
       ok(drawn.callout.text.includes(w.t('proplusCallout.bodyAllAvailable')), lang);
       const voice = w.t('proplus.feature.aiVoice.title');
@@ -225,8 +229,100 @@ test('公開用の Build・中継あり：テキスト翻訳が出る。音声�
       const label = gateway === 'voice' ? w.t('proplus.compare.aiTranslate') : w.t('proplus.feature.aiText.title');
       ok(drawn.table.text.endsWith(`${label}|—|—|○`), `${gateway}: ${drawn.table.text}`);
       const view = await settings(w);
-      deepEqual(view.filter((x) => x.t === 'SettingRow' && x.label === w.t('proplus.compare.aiTranslate')).map((x) => x.value), [null], gateway);
+      deepEqual(view.filter((x) => x.t === 'SettingRow' && x.label === label).map((x) => x.value), [null], gateway);
+      if (gateway === 'text') {
+        const whole = w.t('proplus.compare.aiTranslate');
+        // 言語によっては「AIテキスト翻訳」の中に「AI翻訳」の綴りが入る（it など）。テキストの名前を除いてから探す
+        const said = (text) => text.split(label).join('').includes(whole);
+        for (const name of ['home', 'table', 'callout']) ok(!said(drawn[name].text), `${lang} ${name}: ${drawn[name].text}`);
+        ok(!said(bodyOf(view)), `${lang} 設定`);
+        ok(!drawn.plans.text.includes(w.t('proplusPlans.hero.body')), lang);
+      }
     }
+  }
+});
+
+const cores = {
+  '@/lib/ai/ai-conversation-screen-core': await import('../lib/ai/ai-conversation-screen-core.ts'),
+  '@/lib/ai/ai-language-core': await import('../lib/ai/ai-language-core.ts'),
+  '@/lib/ai/ai-speech-core': await import('../lib/ai/ai-speech-core.ts'),
+  '@/lib/ai/ai-translation-core': await import('../lib/ai/ai-translation-core.ts'),
+  '@/lib/proplus/proplus-access-core': await import('../lib/proplus/proplus-access-core.ts'),
+};
+const { CONVERSATION_IDLE } = await import('../lib/ai/ai-conversation-core.ts');
+
+/** AI翻訳の画面を描く（会話の節と文の判定は本物・端末と中継は偽物）。中継なしは 'unconfigured' */
+async function aiScreen(build, gateway) {
+  const w = world(build, gateway);
+  const ready = GATEWAYS[gateway].voice;
+  const part = (name) => ({ [name]: ({ title, label, message, children }) => h(name.toLowerCase(), null, title ?? label ?? message ?? children ?? null) });
+  const ui = { ...part('AccessNotice'), ...part('Chip'), ...part('Notice'), pp: {} };
+  const rn = { Alert: { alert: () => {} }, Keyboard: { dismiss: () => {} }, ScrollView: host('scroll'), View: host('view'), Pressable: host('pressable'), Text: host('text'), StyleSheet: { create: (s) => s } };
+  const common = {
+    'react-native': rn,
+    '@/components/proplus/proplus-ui': ui,
+    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/ui/GhostButton': part('GhostButton'),
+    '@/components/ui/PrimaryButton': part('PrimaryButton'),
+    '@/components/ui/SecondaryButton': part('SecondaryButton'),
+    '@/components/ui/SectionCard': { SectionCard: host('card') },
+    '@/hooks/use-announce': { Announce: () => null },
+  };
+  const panel = load('components/proplus/conversation-panel.tsx', { ...common, '@/theme/tokens': { button: new Proxy({}, { get: () => ({}) }), spacing: {}, typography: {}, color: {}, radius: {} } });
+  const relay = {
+    kind: gateway === 'none' ? 'unconfigured' : 'relay',
+    getQuota: async () => ({ ok: true, quota: { textRemaining: 9, voiceRemainingMs: 600_000 }, services: { text: true, voice: true } }),
+  };
+  const Screen = load('app/proplus/ai-translate.tsx', {
+    ...common,
+    ...cores,
+    'expo-router': { router: {}, useFocusEffect: () => {} },
+    '@/components/proplus/conversation-panel': panel,
+    '@/components/ui/FormInput': part('FormInput'),
+    '@/components/ui/KeyboardDoneBar': { KeyboardDoneBar: () => null },
+    '@/config/external-links': { EXTERNAL_LINKS: {} },
+    '@/config/speech-locales': {},
+    '@/config/translation-language-names': { getLanguageDisplayName: (l) => l },
+    '@/hooks/use-conversation-session': { useConversationSession: () => ({ state: CONVERSATION_IDLE, availability: null, devSample: false, ready, returned: 0, end: () => {}, revoke: () => {} }) },
+    '@/hooks/use-proplus': { ...w.hook, useProPlusAccess: () => 'full' },
+    '@/i18n': { useT: () => w.t, useAppLanguage: () => 'ja' },
+    '@/lib/ai/ai-consent': { hasAiConsent: async () => true, saveAiConsent: async () => true },
+    '@/lib/ai/ai-gateway-client': { getAiGateway: () => relay },
+    '@/lib/proplus/device-services': {},
+    '@/lib/proplus/proplus-store-core': {},
+    '@/lib/speech-synthesis-service': { stopSpeaking: async () => {} },
+    '@/lib/tts-voice-preferences': {},
+  }).default;
+  const r = await render(h(Screen));
+  for (let i = 0; i < 3; i += 1) await r.act(() => new Promise((done) => setTimeout(done, 0)));
+  const text = r.text();
+  await r.unmount();
+  return text;
+}
+
+test('AI翻訳の画面：公開用で音声が準備中なら、音声の節も音声の残りも出さない。音声まで使える時と開発用は出す', async () => {
+  const heading = t('aiTranslate.voice.heading');
+  const start = t('aiTranslate.voice.start');
+  const notReady = t('aiTranslate.voice.notReady');
+  const textLeft = t('aiTranslation.quota.text', { count: 9 });
+  const voiceLeft = t('aiTranslation.quota.voice', { duration: cores['@/lib/ai/ai-translation-core'].formatDurationMs(600_000, t) });
+  const has = (text, words) => words.map((x) => text.includes(x));
+
+  const none = await aiScreen('public', 'none');
+  ok(none.includes(t('aiTranslation.error.unconfigured')), `中継なしの「準備中」の案内は残す: ${none}`);
+  deepEqual(has(none, [heading, start, notReady, voiceLeft]), [false, false, false, false], none);
+
+  const textOnly = await aiScreen('public', 'text');
+  deepEqual(has(textOnly, [t('aiTranslate.text.heading'), textLeft]), [true, true], textOnly);
+  deepEqual(has(textOnly, [heading, start, notReady, voiceLeft]), [false, false, false, false], textOnly);
+  ok(!textOnly.includes(PREPARING), textOnly);
+
+  const voice = await aiScreen('public', 'voice');
+  deepEqual(has(voice, [heading, start, notReady, textLeft, voiceLeft]), [true, true, false, true, true], voice);
+
+  for (const build of ['dev', 'qa']) {
+    const kept = await aiScreen(build, 'text');
+    deepEqual(has(kept, [heading, start, notReady, textLeft, voiceLeft]), [true, true, true, true, true], `${build}: ${kept}`);
   }
 });
 

@@ -819,6 +819,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplusPlans.hero.title': 'Compras e deslocamentos da viagem, tudo em um só app.',
   'proplusPlans.hero.body': 'Tudo o que há no Pro continua igual, e são acrescentados o mapa de compras, a agenda da viagem e a tradução por IA.',
   'proplusPlans.hero.bodyNoAi': 'Tudo o que há no Pro continua igual, e são acrescentados o mapa de compras e a agenda da viagem.',
+  'proplusPlans.hero.bodyTextOnly': 'Tudo o que há no Pro continua igual, e são acrescentados o mapa de compras, a agenda da viagem e a tradução de texto por IA.',
   'proplusPlans.current.title': 'Plano atual: {plan}',
   'proplusPlans.current.period': 'Período: {period}',
   'proplusPlans.section.compare': 'Comparar planos',

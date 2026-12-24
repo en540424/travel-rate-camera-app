@@ -822,6 +822,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplusPlans.hero.title': 'Acquisti e spostamenti in viaggio, in un’unica app.',
   'proplusPlans.hero.body': 'Tutte le funzioni di Pro restano invariate e si aggiungono la mappa acquisti, il programma di viaggio e la traduzione IA.',
   'proplusPlans.hero.bodyNoAi': 'Tutte le funzioni di Pro restano invariate e si aggiungono la mappa acquisti e il programma di viaggio.',
+  'proplusPlans.hero.bodyTextOnly': 'Tutte le funzioni di Pro restano invariate e si aggiungono la mappa acquisti, il programma di viaggio e la traduzione IA di testi.',
   'proplusPlans.current.title': 'Piano attuale: {plan}',
   'proplusPlans.current.period': 'Periodo: {period}',
   'proplusPlans.section.compare': 'Confronto dei piani',

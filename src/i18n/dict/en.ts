@@ -822,6 +822,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplusPlans.hero.title': 'Shopping and getting around on your trip, all in one app.',
   'proplusPlans.hero.body': 'Everything in Pro stays as it is, and the shopping map, trip schedule, and AI translation are added.',
   'proplusPlans.hero.bodyNoAi': 'Everything in Pro stays as it is, and the shopping map and trip schedule are added.',
+  'proplusPlans.hero.bodyTextOnly': 'Everything in Pro stays as it is, and the shopping map, trip schedule, and AI text translation are added.',
   'proplusPlans.current.title': 'Current plan: {plan}',
   'proplusPlans.current.period': 'Period: {period}',
   'proplusPlans.section.compare': 'Compare plans',

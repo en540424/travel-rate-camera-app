@@ -343,6 +343,7 @@ test('公開用の Build では準備中の機能を出さない。開発用と�
         const shown = shownProPlusFeatures(features, build, t);
         const rows = planComparison({ saves: 10, trips: 1 }, t, shown.ai?.status ?? null, shown.ai?.label);
         // 説明の文の出し分けの2つ：AI を出すのは公開用では中継がある時だけ。使えない行が出るのは開発用・検証用で全部は使えない時だけ
+        equal(shown.hasVoice, name === 'public' ? aiGatewayConfigured && voiceReady : true, at);
         deepEqual([shown.hasAi, shown.hasPreparing], name === 'public' ? [aiGatewayConfigured, false] : [true, !(aiGatewayConfigured && voiceReady)], at);
         if (name !== 'public') {
           // 今までと同じ：4つ全部・行の名前は「AI翻訳」・状態はテキストと音声の弱い方

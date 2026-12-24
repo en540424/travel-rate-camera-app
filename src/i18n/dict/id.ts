@@ -819,6 +819,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplusPlans.hero.title': 'Belanja dan bepergian selama perjalanan, semua dalam satu aplikasi.',
   'proplusPlans.hero.body': 'Semua fitur Pro tetap ada, dan ditambah peta belanja, jadwal perjalanan, serta terjemahan AI.',
   'proplusPlans.hero.bodyNoAi': 'Semua fitur Pro tetap ada, dan ditambah peta belanja serta jadwal perjalanan.',
+  'proplusPlans.hero.bodyTextOnly': 'Semua fitur Pro tetap ada, dan ditambah peta belanja, jadwal perjalanan, serta terjemahan teks AI.',
   'proplusPlans.current.title': 'Paket saat ini: {plan}',
   'proplusPlans.current.period': 'Periode: {period}',
   'proplusPlans.section.compare': 'Bandingkan paket',

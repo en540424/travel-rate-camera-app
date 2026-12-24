@@ -819,6 +819,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplusPlans.hero.title': 'ช้อปปิ้งและเดินทางระหว่างทริป ในแอปเดียว',
   'proplusPlans.hero.body': 'ฟีเจอร์ของ Pro ยังอยู่ครบ และเพิ่มแผนที่ช้อปปิ้ง กำหนดการทริป และการแปลด้วย AI',
   'proplusPlans.hero.bodyNoAi': 'ฟีเจอร์ของ Pro ยังอยู่ครบ และเพิ่มแผนที่ช้อปปิ้งและกำหนดการทริป',
+  'proplusPlans.hero.bodyTextOnly': 'ฟีเจอร์ของ Pro ยังอยู่ครบ และเพิ่มแผนที่ช้อปปิ้ง กำหนดการทริป และการแปลข้อความด้วย AI',
   'proplusPlans.current.title': 'แพ็กเกจปัจจุบัน: {plan}',
   'proplusPlans.current.period': 'ระยะเวลา: {period}',
   'proplusPlans.section.compare': 'เปรียบเทียบแพ็กเกจ',

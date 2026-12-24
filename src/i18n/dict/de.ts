@@ -819,6 +819,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplusPlans.hero.title': 'Einkaufen und Unterwegssein auf Reisen – in einer App.',
   'proplusPlans.hero.body': 'Alles aus Pro bleibt, und es kommen Einkaufskarte, Reiseplan und KI-Übersetzung dazu.',
   'proplusPlans.hero.bodyNoAi': 'Alles aus Pro bleibt, und es kommen Einkaufskarte und Reiseplan dazu.',
+  'proplusPlans.hero.bodyTextOnly': 'Alles aus Pro bleibt, und es kommen Einkaufskarte, Reiseplan und KI-Textübersetzung dazu.',
   'proplusPlans.current.title': 'Aktueller Tarif: {plan}',
   'proplusPlans.current.period': 'Zeitraum: {period}',
   'proplusPlans.section.compare': 'Tarife vergleichen',

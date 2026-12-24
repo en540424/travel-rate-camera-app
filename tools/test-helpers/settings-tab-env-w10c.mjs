@@ -42,7 +42,7 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
     '@/hooks/use-proplus': {
       useProPlusAccess: () => scn.proPlusAccess ?? 'hidden',
       useProPlusDataDelete: () => ({ visible: (scn.proPlusAccess ?? 'hidden') !== 'hidden', run: () => {} }),
-      useProPlusFeatures: () => ({ features: [{ key: 'map', status: 'available' }, { key: 'schedule', status: 'available' }, { key: 'aiText', status: 'soon' }] }),
+      useProPlusFeatures: () => ({ features: [{ key: 'map', status: 'available' }, { key: 'schedule', status: 'available' }, { key: 'aiText', status: 'soon' }, { key: 'aiVoice', status: 'soon' }], hasVoice: true }),
     },
     '@/hooks/use-history': { useHistory: () => ({ totalCount: 3, budgetTotals: {} }) },
     // 毎回同じ物を返す（`useFocusEffect` のコールバックの deps が変わらないように）

@@ -52,7 +52,7 @@ async function openUrl(t: TypedTranslator, label: string, url: string) {
 export default function ProPlusPlansScreen() {
   const t = useT();
   // 機能の状態と比較表は共通の hook から（AI 翻訳は中継が無ければ「準備中」、開発の Build の模擬は「開発用の模擬」・比較表も同じ状態）
-  const { features, comparison, hasAi, hasPreparing } = useProPlusFeatures();
+  const { features, comparison, hasAi, hasVoice, hasPreparing } = useProPlusFeatures();
   // 出していない機能は説明の文にも書かない（H-R2）。利用枠の残りは AI翻訳の画面が出す
   const featuresNote = hasPreparing ? t('proplusPlans.features.note') : hasAi ? t('proplusPlans.features.quotaNote') : null;
   const offering = useProPlusOffering();
@@ -147,7 +147,7 @@ export default function ProPlusPlansScreen() {
             <ThemedText style={styles.tagText}>PRO+</ThemedText>
           </View>
           <ThemedText style={styles.heroTitle}>{t('proplusPlans.hero.title')}</ThemedText>
-          <ThemedText style={styles.heroBody}>{t(hasAi ? 'proplusPlans.hero.body' : 'proplusPlans.hero.bodyNoAi')}</ThemedText>
+          <ThemedText style={styles.heroBody}>{t(!hasAi ? 'proplusPlans.hero.bodyNoAi' : hasVoice ? 'proplusPlans.hero.body' : 'proplusPlans.hero.bodyTextOnly')}</ThemedText>
         </View>
 
         {/* 現在の契約（本物の CustomerInfo） */}

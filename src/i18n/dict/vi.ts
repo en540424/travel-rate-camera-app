@@ -821,6 +821,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplusPlans.hero.title': 'Mua sắm và di chuyển trong chuyến đi, gói gọn trong một ứng dụng.',
   'proplusPlans.hero.body': 'Giữ nguyên mọi tính năng của Pro, và bổ sung bản đồ mua sắm, lịch trình chuyến đi và dịch bằng AI.',
   'proplusPlans.hero.bodyNoAi': 'Giữ nguyên mọi tính năng của Pro, và bổ sung bản đồ mua sắm và lịch trình chuyến đi.',
+  'proplusPlans.hero.bodyTextOnly': 'Giữ nguyên mọi tính năng của Pro, và bổ sung bản đồ mua sắm, lịch trình chuyến đi và dịch văn bản bằng AI.',
   'proplusPlans.current.title': 'Gói hiện tại: {plan}',
   'proplusPlans.current.period': 'Kỳ hạn: {period}',
   'proplusPlans.section.compare': 'So sánh các gói',

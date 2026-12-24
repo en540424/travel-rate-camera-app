@@ -606,7 +606,8 @@ test('公開のフラグは偽。会話の hook を使う画面は AI 翻訳の�
   assert.match(readFileSync(new URL('hooks/use-conversation-session.ts', SRC), 'utf8'), /const ready = AI_CONVERSATION_READY \|\| gateway\.kind === 'mock';/);
   const walk = (dir) => readdirSync(new URL(dir, SRC), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}${e.name}/`) : [`${dir}${e.name}`]));
   const users = [];
-  for (const f of [...walk('app/'), ...walk('components/')]) {
+  // 製品の画面と部品だけを見る（`components/` の試験は、描くために hook の偽物を名前で差し替える）
+  for (const f of [...walk('app/'), ...walk('components/')].filter((name) => !name.endsWith('.test.mjs'))) {
     const text = readFileSync(new URL(f, SRC), 'utf8');
     if (/use-conversation-session/.test(text)) users.push(f);
     assert.doesNotMatch(text, /ai-conversation-runner|openConversation/, f);
