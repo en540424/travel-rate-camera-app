@@ -64,6 +64,8 @@ export const EXTERNAL_ROUTES: readonly ExternalRoute[] = [
   { path: 'calendar', to: '/calendar', fixedQuery: '', proPlus: false, query: [] },
   { path: 'plans', to: '/proplus/plans', fixedQuery: '', proPlus: true, query: [] },
   { path: 'trip/schedule', to: '/proplus/schedule', fixedQuery: '', proPlus: true, query: ['date', 'event'] },
+  // 共有メニューの受け箱の確認（PP-09-C）。中身は受け取らず、画面が受け箱から読む
+  { path: 'trip/import', to: '/proplus/import', fixedQuery: 'from=share', proPlus: true, query: [] },
   { path: 'trip/reminders', to: '/proplus/reminders', fixedQuery: '', proPlus: true, query: [] },
   { path: 'trip/packing', to: '/proplus/lists', fixedQuery: 'kind=packing', proPlus: true, query: [] },
   { path: 'trip/shopping', to: '/proplus/lists', fixedQuery: 'kind=shopping', proPlus: true, query: ['list'] },

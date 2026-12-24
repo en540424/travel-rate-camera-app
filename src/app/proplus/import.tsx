@@ -8,6 +8,7 @@
  * - 旅行の決め方は予定の追加と同じ（経路の旅行が先・開いた時の旅行に固定・終了した旅行にも追加できる）
  * - 入力がある間は、権利の失効・読み込みの停止などでもフォームを畳まない
  * - 入力がある時に戻ると「破棄しますか？」を聞く（H-X50・`useDiscardGuard`）
+ * - 共有の受け箱から開いた時（`from=share`・PP-09-C）は、1 件目を貼り付けと同じ道で入れる。その 1 件は、保存が成功した後か「捨てる」で消して次へ
  */
 import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -22,6 +23,7 @@ import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useDiscardGuard } from '@/hooks/use-discard-guard';
 import { useItineraryImport } from '@/hooks/use-itinerary-import';
@@ -41,7 +43,9 @@ import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner, type OpenedTripLoad,
 } from '@/lib/proplus/opened-trip-core';
 import { createTapGate } from '@/lib/proplus/screen-flow-core';
+import { inboxInputText, inboxItemHasLink, isShareEntry, type InboxItem } from '@/lib/proplus/share-inbox-core';
 import { EVENT_KIND_KEYS, EVENT_KINDS } from '@/lib/proplus/trip-events-core';
+import { consumeSharedItem, useShareInboxStore } from '@/stores/share-inbox-store';
 import { useTripStore } from '@/stores/trip-store';
 
 const KEYBOARD_BAR_ID = 'proplus-import';
@@ -62,10 +66,18 @@ export default function ImportScreen() {
   const openedTripId = settledPin.tripId;
   const flow = useApplyFlow({ fallback: { pathname: '/proplus/schedule', params: routeTripParams(route) } });
   const state = resolveImportEdit({ access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate });
+  // 受け箱の次の 1 件へは、フォームを作り直して進む。最後の 1 件の保存の後は作り直さない（戻る途中で空の画面にしない）
+  const fromShare = isShareEntry(from);
+  const consumedCount = useShareInboxStore((s) => s.consumed.size);
+  const sharedLeft = useShareInboxStore((s) => s.items.length);
+  const [round, setRound] = useState({ consumed: consumedCount, form: 0 });
+  if (fromShare && round.consumed !== consumedCount) setRound({ consumed: consumedCount, form: sharedLeft > 0 ? round.form + 1 : round.form });
 
   return (
     <ImportForm
-      key={`import:${settledPin.key}`}
+      key={`import:${settledPin.key}:${round.form}`}
+      fromShare={fromShare}
+      onDiscarded={() => setRound((r) => ({ consumed: r.consumed, form: r.form + 1 }))}
       state={state}
       tripId={openedTripId}
       entry={parseImportEntry(from)}
@@ -83,9 +95,11 @@ type FormProps = {
   banner: OpenedTripBanner;
   openedLoad: OpenedTripLoad;
   flow: ApplyFlow;
+  fromShare: boolean;
+  onDiscarded: () => void;
 };
 
-function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, flow }: FormProps) {
+function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, flow, fromShare, onDiscarded }: FormProps) {
   // 開いた時に固定した旅行。下の部品へは `openedTripId` の名前のまま渡す
   const tripId = openedTripId;
   const t = useT();
@@ -98,6 +112,13 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
   const [draft, setDraft] = useState<ImportScreenDraft>(EMPTY_IMPORT_DRAFT);
   // 一度「追加」を押した後は、足りない所の理由を出し続ける
   const [checked, setChecked] = useState(false);
+  // このフォームに入れた受け箱の 1 件と、その後に利用者が欄を打ち替えたか
+  const [shared, setShared] = useState<InboxItem | null>(null);
+  const [retyped, setRetyped] = useState(false);
+  const sharedItems = useShareInboxStore((s) => s.items);
+  const sharedNext = sharedItems[0];
+  const consumed = useShareInboxStore((s) => s.consumed);
+  const sharedWaiting = shared !== null && !consumed.has(shared.id);
   const formTrip = tripId === null ? null : eventFormTrip({ formTripId: tripId, activeTrip, loaded: openedLoad });
   const tripRange = tripId === null ? undefined : eventTripRange({ formTripId: tripId, activeTrip: formTrip });
   const deviceTz = deviceTimeZone();
@@ -121,6 +142,31 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
   function forward(input: NonNullable<ItineraryForward>) {
     if (input.kind === 'type') setDraft((d) => applyImportPatch(d, { kind: 'type', text: input.text }, writable));
     else setDraft((d) => applyImportPatch(d, { kind: 'paste', text: input.text, context, at: input.at }, writable));
+  }
+
+  // 書けるようになってから、貼り付けと同じ道で 1 回だけ入れる。利用者の入力がある時は入れない
+  if (fromShare && shared === null && sharedNext !== undefined && writable && context !== null && !flow.busy && !importHasInput(draft) && !itineraryHasWork(itinerary.screen)) {
+    setShared(sharedNext);
+    itinerary.input({ kind: 'paste', text: inboxInputText(sharedNext), at: 0 });
+  }
+
+  /** この保存で消す受け箱の 1 件（入れた物でない内容の保存では null） */
+  function sharedIdFor(matches: boolean): string | null {
+    return shared !== null && sharedWaiting && matches ? shared.id : null;
+  }
+
+  /** 次の 1 件があれば、戻らずにこの画面で続ける */
+  function moreShared(id: string | null): boolean {
+    return id !== null && sharedItems.some((i) => i.id !== id);
+  }
+
+  function confirmDiscard() {
+    if (shared === null || flow.busy) return;
+    const id = shared.id;
+    Alert.alert(t('shareInbox.discard.title'), t('shareInbox.discard.body'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('shareInbox.discard'), style: 'destructive', onPress: () => { consumeSharedItem(id); onDiscarded(); } },
+    ]);
   }
 
   if (view.kind === 'hidden') return null;
@@ -160,7 +206,9 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
     if (!controls.saveEnabled) return;
     if (tripId === null || submit === null) return;
     const drafts = submit.drafts;
-    flow.run(buildImportOp({ tripId, drafts, tripRange }), { leaveOnSuccess: true, requireTripId: tripId });
+    const sharedItemId = sharedIdFor(shared !== null && form !== null && inboxItemHasLink(shared, form.link.url));
+    const leaveOnSuccess = !moreShared(sharedItemId);
+    flow.run(buildImportOp({ tripId, drafts, tripRange }), { leaveOnSuccess, requireTripId: tripId, sharedItemId });
     if (submit.warnings.length > 0 && warnGate.current.tap()) Alert.alert(t('proplus.event.warning.title'), submit.warnings.join('\n'));
   }
 
@@ -183,8 +231,12 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
     if (!writable || flow.busy || tripId === null) return;
     const drafts = itinerary.pressAdd();
     if (drafts === null) return;
-    flow.run(buildImportOp({ tripId, drafts, tripRange: itinerary.tripRange }), { leaveOnSuccess: true, requireTripId: tripId });
+    const sharedItemId = sharedIdFor(!retyped);
+    const leaveOnSuccess = !moreShared(sharedItemId);
+    flow.run(buildImportOp({ tripId, drafts, tripRange: itinerary.tripRange }), { leaveOnSuccess, requireTripId: tripId, sharedItemId });
   }
+
+  const discardButton = sharedWaiting && <SecondaryButton title={t('shareInbox.discard')} onPress={confirmDiscard} disabled={flow.busy} />;
 
   if (itinerary.view !== null && openedTripId !== null) {
     return (
@@ -202,6 +254,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
         <ItineraryReview itinerary={itinerary} view={itinerary.view} places={data.places} tripId={openedTripId} deviceTz={deviceTz} previousZones={previousZones}
           editable={writable} busy={flow.busy} keyboardBarId={KEYBOARD_BAR_ID} onAdd={addItinerary} />
         {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+        {discardButton}
       </ScrollView>
       <KeyboardDoneBar id={KEYBOARD_BAR_ID} />
       </>
@@ -220,9 +273,9 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
       {lock?.kind === 'writeBlocked' && <Notice tone="danger">{t(EDIT_WRITE_NOTICE_KEYS[lock.notice])}</Notice>}
       {lock?.kind === 'tripNotFound' && <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>}
       {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
-      <FormInput label={inputLabel} accessibilityLabel={inputLabel} value={held ?? draft.text} onChangeText={(v) => itinerary.input({ kind: 'type', text: v })} onBlur={() => { if (held === null) change({ kind: 'commit', context }); }}
+      <FormInput label={inputLabel} accessibilityLabel={inputLabel} value={held ?? draft.text} onChangeText={(v) => { setRetyped(true); itinerary.input({ kind: 'type', text: v }); }} onBlur={() => { if (held === null) change({ kind: 'commit', context }); }}
         editable={inputEditable} placeholder={t('proplus.import.input.placeholder')} multiline autoCapitalize="none" autoCorrect={false} inputAccessoryViewID={KEYBOARD_BAR_ID} />
-      {inputEditable && <MapLinkPasteButton onPaste={(text) => itinerary.input({ kind: 'paste', text, at: Date.now() })} />}
+      {inputEditable && <MapLinkPasteButton onPaste={(text) => { setRetyped(true); itinerary.input({ kind: 'paste', text, at: Date.now() }); }} />}
       <ItineraryReadPanel itinerary={itinerary} tripId={openedTripId} />
       {textIssues.map((k) => <ThemedText key={k} style={pp.error}>{t(k)}</ThemedText>)}
       {held === null && draft.notices.map((k) => <ThemedText key={k} style={pp.muted}>{t(k)}</ThemedText>)}
@@ -327,6 +380,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
       {/* 保存に失敗した理由は、押せなくなっても・確認の欄が隠れても残す */}
       {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
       {form !== null && <PrimaryButton title={t('proplus.ui.add')} onPress={confirmSave} loading={flow.busy} disabled={!controls.saveEnabled} />}
+      {discardButton}
     </ScrollView>
     <KeyboardDoneBar id={KEYBOARD_BAR_ID} />
     </>

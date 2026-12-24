@@ -86,6 +86,8 @@ export function createCompanionWorld(load, opts = {}) {
     'react-native': { Platform: { OS: opts.os ?? 'ios' } },
     '@/i18n': { getAppLanguage: () => lang.value, getT: () => createTranslator(DICTIONARIES, lang.value) },
   };
+  let shared;
+  Object.defineProperty(stubs, './apple-shared-location', { enumerable: true, get: () => (shared ??= load('lib/proplus/apple-shared-location.ts', stubs)) });
   let runtime;
   Object.defineProperty(stubs, './widget-bridge-runtime', {
     enumerable: true,

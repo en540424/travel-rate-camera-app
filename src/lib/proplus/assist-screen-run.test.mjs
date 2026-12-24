@@ -238,6 +238,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     '@/hooks/use-trip-reader': { useTripReader: () => ({ readAllTrips: TRIPS }) },
     '@/i18n': i18n,
     '@/stores/proplus-store': { useProPlusStore: (sel) => sel({ apply }) },
+    '@/stores/share-inbox-store': { consumeSharedItem: () => {} },
   });
   const parts = load('components/proplus/assist-parts.tsx', {
     ...REAL,

@@ -21,6 +21,7 @@ import { buildAppleLabels } from './apple-labels-core';
 import {
   buildAppleWidgetSnapshot, buildWatchContext, type AppleProjectionInput, type AppleProjectionTrip, type ProjectionVariant,
 } from './apple-projection-core';
+import { findAppGroup } from './apple-shared-location';
 import { formatDayLabel } from './schedule-nav-core';
 import { formatEventTime } from './trip-events-core';
 import type { ProPlusAccess } from './proplus-access-core';
@@ -62,12 +63,8 @@ const NO_ENDED_TRIPS: ReadonlySet<number> = new Set<number>();
 
 /** 共有の場所（App Group）が在れば橋を作る。無ければ null */
 export function createAppleCompanion(native: AppleCompanionNative): AppleCompanion | null {
-  const containers = Paths.appleSharedContainers;
-  for (const variant of ['prod', 'dev-isolated'] as const) {
-    const root = containers[APPLE_COMPANION_NATIVE.appGroups[variant]];
-    if (root) return createCompanion(native, root, variant);
-  }
-  return null;
+  const group = findAppGroup(Paths.appleSharedContainers);
+  return group ? createCompanion(native, group.root, group.variant) : null;
 }
 
 // ─── 同じ中身かの比較 ────────────────────────────────────────────────────────────────

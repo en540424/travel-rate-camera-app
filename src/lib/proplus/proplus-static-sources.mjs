@@ -129,7 +129,7 @@ function splitFirstArg(inner) {
 const GUARDED_IMPORT = /(?:^|\/)(?:hooks\/use-proplus[\w-]*|stores\/[\w-]+|hooks\/use-apply-flow)$/;
 
 const ALLOWED_DATA_FIELDS = new Set(['data', 'loadStatus', 'deleteIncomplete', 'saveUnknown']);
-const ALLOWED_RUN_OPTIONS = new Set(['leaveOnSuccess', 'intent', 'requireTripId']);
+const ALLOWED_RUN_OPTIONS = new Set(['leaveOnSuccess', 'intent', 'requireTripId', 'sharedItemId']);
 
 /**
  * 経路の旅行を持つ戻り先（H-X25 5-B）：流れの hook の引数は `{ fallback: … }` だけで、`…` は
@@ -961,6 +961,10 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/ui/FormInput': ['FormInput'],
     '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
     '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    // PP-09-C：受け箱の 1 件目を読む・利用者の「捨てる」で 1 件を消す
+    '@/lib/proplus/share-inbox-core': ['inboxInputText', 'inboxItemHasLink', 'isShareEntry', 'InboxItem'],
+    '@/stores/share-inbox-store': ['consumeSharedItem', 'useShareInboxStore'],
     '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
     '@/hooks/use-discard-guard': ['useDiscardGuard'],
     '@/hooks/use-itinerary-import': ['useItineraryImport'],
@@ -1245,6 +1249,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/proplus/assist-entry': ['AssistEntry'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'LinkRow', 'Notice', 'pp', 'StepButton'],
+    '@/components/proplus/share-inbox-notice': ['ShareInboxNotice'],
     '@/components/themed-text': ['ThemedText'],
     '@/components/ui/EmptyState': ['EmptyState'],
     '@/components/ui/PrimaryButton': ['PrimaryButton'],
