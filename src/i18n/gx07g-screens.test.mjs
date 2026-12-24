@@ -197,31 +197,40 @@ test('ヘルプ：6ステップと5つの質問のキーが並び、ja は従来
   equal(ja('help.faq.status.a'), '「候補」は買うか迷っているもの、「購入済み」は買ったものです。残り予算は購入済みの合計だけを差し引いて表示します（候補は差し引きません）。');
   equal(ja('help.faq.rate.a'), '旅行ごとに手入力したレートで換算します。レートを変えても、保存済みの記録は保存時のレートを維持します。');
   equal(ja('help.faq.data.a'), '旅行・記録・写真は、この端末の中に保存します。開発元のサーバーへは送りません。端末のバックアップ（iCloudなど）を使っている場合は、その中に入ることがあります。値札の文字認識や翻訳も端末上で処理します。');
-  equal(ja('help.faq.network.a'), 'あります。主に次の時です。\n・契約の確認：アプリを開いた時などに、契約の状態と価格を、App Storeと課金管理サービス（RevenueCat）に確認することがあります。無料版でも行います。\n・購入と復元：操作した時に、App StoreとRevenueCatが購入情報を処理します。\n・音声入力：翻訳ページではAppleの音声認識を使います。端末内で処理できない場合は、話した声がAppleのサーバーで処理されることがあります。\n・翻訳の言語データ：端末に無い時に、Appleから取り寄せます。\n・CSVの書き出し：共有先に選んだアプリや相手へ渡します。\n・プライバシーポリシー・利用規約・お問い合わせなどのページ：開いた時に、公式サイトやAppleのページにつながります。\n詳しくはプライバシーポリシーをご覧ください。');
+  equal(ja('help.faq.network.a'), 'あります。主に次の時です。\n・契約の確認：アプリを開いた時などに、契約の状態と価格を、App Storeと課金管理サービス（RevenueCat）に確認することがあります。無料版でも行います。\n・購入と復元：操作した時に、App StoreとRevenueCatが購入情報を処理します。\n・音声入力：翻訳ページではAppleの音声認識を使います。端末内で処理できない場合は、話した声がAppleのサーバーで処理されることがあります。\n・翻訳の言語データ：端末に無い時に、Appleから取り寄せます。\n・CSVの書き出し：共有先に選んだアプリや相手へ渡します。\n・プライバシーポリシー、利用規約、お問い合わせなどのページ：開いた時に、公式サイトやAppleのページにつながります。\n詳しくはプライバシーポリシーをご覧ください。');
   // 英語の本文に数の補間が残っている（無料版の上限が変わっても文が合う）
   ok(en('help.faq.plans.a', { saves: 10, trips: 1 }).includes('up to 10 records'));
 });
 
 // ─── 保存の場所と通信の文は、実際の動きに合わせる（2026-12-24 Human の決定）────────────
 
-test('保存と通信の 4 つの文：どの言語も「この端末だけ」と言い切らず、バックアップ（iCloud）と、契約の確認が購入の時だけでない事を書く', () => {
+test('保存と通信の 4 つの文：どの言語も「この端末だけ」と言い切らず、バックアップ（iCloud）と、開発元のサーバーへ送らない事・契約の確認は無料版でも行う事を書く', () => {
   const ONLY = {
     ja: /のみ|だけ|すべて/, en: /\bonly\b|\bnothing\b|\bnever\b/i, ko: /만 저장|모두/, 'zh-Hant': /只|僅|所有/, 'zh-Hans': /只|仅|都只/, th: /เท่านั้น|ทั้งหมด/,
-    es: /\bsolo\b|\bnunca\b|\bnada\b/i, fr: /uniquement|seulement|jamais|\brien\b/i, de: /\bnur\b|\bnichts\b/i, pt: /somente|apenas|\bnunca\b|\bnada\b/i,
-    id: /\bhanya\b/i, vi: /(?<!\p{L})chỉ(?!\p{L})|toàn bộ/iu, it: /\bsolo\b|\bmai\b/i,
+    es: /\bs[oó]lo\b|únicamente|exclusivamente|\bnunca\b|\bnada\b/i, fr: /uniquement|exclusivement|seulement|jamais|\brien\b/i, de: /\bnur\b|ausschließlich|\bnichts\b/i, pt: /somente|apenas|exclusivamente|(?<!\p{L})só(?!\p{L})|\bnunca\b|\bnada\b/iu,
+    id: /\bhanya\b/i, vi: /(?<!\p{L})chỉ(?!\p{L})|toàn bộ/iu, it: /\bsolo\b|soltanto|esclusivamente|\bmai\b/i,
   };
-  deepEqual(Object.keys(ONLY).sort(), Object.keys(DICTIONARIES).sort());
+  // 「開発元のサーバーへは送りません」と「無料版でも」。言い方を変えたら、意味が残っている事を見てから直す
+  const SAYS = {
+    ja: ['開発元のサーバーへは送りません', '無料版でも'], en: ['not sent to the developer’s servers', 'also happens on the free plan'], ko: ['개발사 서버로는 전송하지 않습니다', '무료 버전에서도'],
+    'zh-Hant': ['不會傳送到開發者的伺服器', '免費版也會'], 'zh-Hans': ['不会发送到开发者的服务器', '免费版也会'], th: ['ไม่มีการส่งไปยังเซิร์ฟเวอร์ของผู้พัฒนา', 'เวอร์ชันฟรีด้วย'],
+    es: ['No se envían a los servidores del desarrollador', 'También ocurre en el plan gratuito'], fr: ['ne sont pas envoyés aux serveurs du développeur', 'aussi le cas avec la version gratuite'],
+    de: ['An Server des Entwicklers werden sie nicht gesendet', 'auch für die Gratisversion'], pt: ['não são enviados aos servidores do desenvolvedor', 'também acontece no plano gratuito'],
+    id: ['tidak dikirim ke server pengembang', 'juga berlaku pada versi gratis'], vi: ['không được gửi đến máy chủ của nhà phát triển', 'Bản miễn phí cũng vậy'], it: ['Non vengono inviat', 'anche con la versione gratuita'],
+  };
+  for (const words of [ONLY, SAYS]) deepEqual(Object.keys(words).sort(), Object.keys(DICTIONARIES).sort());
   for (const lang of Object.keys(ONLY)) {
     const text = (key) => translate(DICTIONARIES, lang, key);
     for (const key of ['dataManagement.note.local.body', 'help.faq.data.a']) {
       ok(!ONLY[lang].test(text(key)), `${lang} ${key}：言い切り`);
       ok(text(key).includes('iCloud'), `${lang} ${key}：バックアップ`);
+      ok(text(key).includes(SAYS[lang][0]), `${lang} ${key}：サーバーへ送らない`);
     }
     equal(text('dataManagement.note.backup.body').split('\n').length, 3, lang);
     const lines = text('help.faq.network.a').split('\n');
     equal(lines.length, 8, lang);
     ok(lines.slice(1, 7).every((l) => l.startsWith(lang === 'ja' ? '・' : '• ')), lang);
-    ok(lines[1].includes('RevenueCat') && lines[1].includes('App Store'), lang);
+    ok(lines[1].includes('RevenueCat') && lines[1].includes('App Store') && lines[1].includes(SAYS[lang][1]), `${lang}：契約の確認`);
   }
 });
 
@@ -232,7 +241,9 @@ test('保存と通信の 4 つの文の根拠：公開の設定では、AI と�
   // 契約の確認は、起動した時と画面へ戻った時に、プランを見ずに行う
   const purchases = src('../hooks/use-purchases.ts').replaceAll('\r', '');
   const init = purchases.slice(purchases.indexOf('export function usePurchasesInit()'), purchases.indexOf('export function usePurchases()'));
+  ok(/^\s*usePurchasesInit\(\);/m.test(src('../app/_layout.tsx')));
   equal(init.split('fetchCustomerInfo()').length - 1, 2);
+  equal(init.split('loadOfferingsOnce()').length - 1, 2);
   ok(init.includes("AppState.addEventListener('change'"));
   ok(!/planTier|isPro/.test(init), 'プランを見て止めるなら、「無料版でも行います」を直す');
 });
