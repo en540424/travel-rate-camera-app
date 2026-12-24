@@ -11,7 +11,7 @@ import { ThemedText } from '@/components/themed-text';
 import { GhostButton } from '@/components/ui';
 import { SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { useProPlusEntryVisible, useProPlusFeatures } from '@/hooks/use-proplus';
-import { useT } from '@/i18n';
+import { type TypedTranslator, useT } from '@/i18n';
 import type { ComparisonRow, FeatureStatus, ProPlusFeature, ProPlusFeatureKey } from '@/lib/proplus/proplus-purchase-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
 import { color, radius, shadow } from '@/theme/tokens';
@@ -24,6 +24,12 @@ export const PRO_PLUS_FEATURE_ROUTES: Readonly<Record<ProPlusFeatureKey, Href>> 
   aiVoice: '/proplus/ai-translate',
 };
 
+/** 比較の表の 1 行を、読み上げで「項目・列名 値・…」の 1 文にする。記号（○・—）は言葉にする */
+export function compareRowLabel(t: TypedTranslator, label: string, cells: readonly (readonly [column: string, value: string])[]): string {
+  const spoken = (value: string) => (value === '○' ? t('plan.value.available') : value === '—' ? t('plan.value.unavailable') : value);
+  return cells.reduce((acc, [column, value]) => t('proplus.ui.listJoin', { a: acc, b: `${column} ${spoken(value)}` }), label);
+}
+
 export function PlanComparisonTable({ rows }: { rows: ComparisonRow[] }) {
   const t = useT();
   return (
@@ -35,7 +41,8 @@ export function PlanComparisonTable({ rows }: { rows: ComparisonRow[] }) {
         <ThemedText style={[styles.td, styles.th, styles.thPlus]}>Pro+</ThemedText>
       </View>
       {rows.map((row) => (
-        <View key={row.label} style={styles.tr}>
+        <View key={row.label} style={styles.tr} accessible
+          accessibilityLabel={compareRowLabel(t, row.label, [[t('proplusPlans.head.free'), row.free], ['Pro', row.pro], ['Pro+', row.proPlus]])}>
           <ThemedText style={[styles.td, styles.tdLabel]}>{row.label}</ThemedText>
           <ThemedText style={styles.td}>{row.free}</ThemedText>
           <ThemedText style={styles.td}>{row.pro}</ThemedText>

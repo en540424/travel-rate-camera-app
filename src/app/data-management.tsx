@@ -220,11 +220,13 @@ export default function DataManagementScreen() {
               <SettingRow
                 label={t('dataManagement.csvFormat.comma')}
                 value={csvFormat === 'comma' ? '✓' : undefined}
+                selected={csvFormat === 'comma'}
                 onPress={() => chooseCsvFormat('comma')}
               />
               <SettingRow
                 label={t('dataManagement.csvFormat.semicolon')}
                 value={csvFormat === 'semicolon' ? '✓' : undefined}
+                selected={csvFormat === 'semicolon'}
                 onPress={() => chooseCsvFormat('semicolon')}
               />
             </SettingSection>
@@ -248,7 +250,7 @@ export default function DataManagementScreen() {
           busy={() => DATA_WORK_MARK.current > 0 || HISTORY_SAVE_MARK.current}
         />
 
-        <ThemedText style={styles.footerHint} onPress={() => router.back()}>
+        <ThemedText style={styles.footerHint} onPress={() => router.back()} accessibilityRole="button" hitSlop={{ top: 6, bottom: 6 }}>
           {t('dataManagement.back')}
         </ThemedText>
       </ScrollView>

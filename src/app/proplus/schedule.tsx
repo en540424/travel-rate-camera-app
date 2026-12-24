@@ -296,7 +296,7 @@ export default function ScheduleScreen() {
       {overlaps.length > 0 && <Notice>{t('proplus.schedule.overlapNotice', { count: overlaps.length })}</Notice>}
       {view.emptyDay !== null ? (
         <SectionCard>
-          <ThemedText style={pp.h2}>{formatDayLabel(view.emptyDay, t)}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{formatDayLabel(view.emptyDay, t)}</ThemedText>
           <ThemedText style={pp.muted}>{t('proplus.schedule.day.empty')}</ThemedText>
           {flowBody}
         </SectionCard>
@@ -310,7 +310,7 @@ export default function ScheduleScreen() {
       ) : (
         view.visibleDays.map((d) => (
           <SectionCard key={d.date}>
-            <ThemedText style={pp.h2}>{formatDayLabel(d.date, t)}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{formatDayLabel(d.date, t)}</ThemedText>
             {continuing.length > 0 && (
               <View style={d.events.length > 0 || (flow !== null && flow.timeline.length > 0) ? { marginBottom: spacing.md } : undefined}>
                 <ThemedText style={pp.muted}>{t('proplus.event.continuing.heading')}</ThemedText>

@@ -60,6 +60,7 @@ export function PhotoChangeSheet({ visible, onClose, hasPhoto, onTakePhoto, onPi
       <View style={styles.list}>
         <Pressable
           onPress={() => closeThen(onTakePhoto)}
+          accessibilityRole="button"
           style={({ pressed }) => [styles.row, styles.rowPrimary, pressed && styles.pressed]}>
           <SymbolView
             name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }}
@@ -70,6 +71,7 @@ export function PhotoChangeSheet({ visible, onClose, hasPhoto, onTakePhoto, onPi
         </Pressable>
         <Pressable
           onPress={() => closeThen(onPickLibrary)}
+          accessibilityRole="button"
           style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
           <SymbolView
             name={{ ios: 'photo', android: 'image', web: 'image' }}
@@ -81,6 +83,7 @@ export function PhotoChangeSheet({ visible, onClose, hasPhoto, onTakePhoto, onPi
         {hasPhoto && (
           <Pressable
             onPress={() => closeThen(onDelete)}
+            accessibilityRole="button"
             style={({ pressed }) => [styles.row, styles.rowDanger, pressed && styles.pressed]}>
             <SymbolView
               name={{ ios: 'trash', android: 'delete', web: 'delete' }}
@@ -92,6 +95,7 @@ export function PhotoChangeSheet({ visible, onClose, hasPhoto, onTakePhoto, onPi
         )}
         <Pressable
           onPress={onClose}
+          accessibilityRole="button"
           style={({ pressed }) => [styles.row, styles.rowCancel, styles.rowCenter, pressed && styles.pressed]}>
           <ThemedText style={styles.rowText}>{t('common.cancel')}</ThemedText>
         </Pressable>

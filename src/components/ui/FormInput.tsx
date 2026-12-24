@@ -10,6 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import { useAnnounce } from '@/hooks/use-announce';
 import { color, radius, spacing, typography } from '@/theme/tokens';
 
 export interface FormInputProps extends Omit<TextInputProps, 'style' | 'value' | 'onChangeText'> {
@@ -46,9 +47,11 @@ export function FormInput({
   multiline,
   onFocus,
   onBlur,
+  accessibilityLabel,
   ...rest
 }: FormInputProps) {
   const [focused, setFocused] = useState(false);
+  useAnnounce(error, { onAppear: true });
 
   const isNumeric = keyboardType === 'numeric' || keyboardType === 'decimal-pad' || keyboardType === 'number-pad';
   const borderColor = error != null ? color.danger : focused ? color.primary : color.inputBorder;
@@ -73,6 +76,7 @@ export function FormInput({
             onBlur?.(e);
           }}
           {...rest}
+          accessibilityLabel={accessibilityLabel ?? label}
         />
         {suffix != null && <Text style={styles.suffix}>{suffix}</Text>}
       </View>

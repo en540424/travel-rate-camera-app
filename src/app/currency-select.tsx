@@ -86,7 +86,7 @@ export default function CurrencySelectScreen() {
       return (
         <View key={code}>
           {i > 0 && <View style={styles.sep} />}
-          <Pressable onPress={() => pick(code)} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+          <Pressable onPress={() => pick(code)} accessibilityRole="button" style={({ pressed }) => [styles.row, pressed && styles.pressed]} accessibilityState={{ selected: isSel }}>
             <View style={styles.flagBox}>
               <CurrencyFlagImage currency={code} size={22} outlined />
             </View>
@@ -110,6 +110,7 @@ export default function CurrencySelectScreen() {
         <TextInput
           style={styles.search}
           value={query}
+          accessibilityLabel={t('currencySelect.search.placeholder')}
           onChangeText={setQuery}
           placeholder={t('currencySelect.search.placeholder')}
           placeholderTextColor={color.faint2}

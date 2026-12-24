@@ -285,7 +285,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       {length !== null && <ThemedText style={pp.muted}>{length}</ThemedText>}
       {places.length > 0 && (
         <>
-          <ThemedText style={pp.h2}>{t('proplus.event.place.heading')}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.event.place.heading')}</ThemedText>
           <View style={pp.chips}>
             <Chip label={t('proplus.event.place.none')} selected={draft.placeId === null} onPress={() => set({ placeId: null })} />
             {places.map((p) => <Chip key={p.id} label={p.name} selected={draft.placeId === p.id} onPress={() => set({ placeId: p.id })} />)}

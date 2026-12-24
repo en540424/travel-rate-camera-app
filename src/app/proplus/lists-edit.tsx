@@ -233,14 +233,14 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
         )}
         {controls.showPackingFields && (
           <>
-            <ThemedText style={pp.h2}>{t('proplus.lists.field.category')}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.lists.field.category')}</ThemedText>
             <View style={pp.chips}>
               <Chip label={t('proplus.lists.category.none')} selected={draft.category === ''} onPress={() => set({ category: '' })} />
               {PACKING_CATEGORIES.map((c) => (
                 <Chip key={c} label={t(PACKING_CATEGORY_KEYS[c])} selected={draft.category === c} onPress={() => set({ category: c })} />
               ))}
             </View>
-            <ThemedText style={pp.h2}>{t('proplus.lists.field.phase')}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.lists.field.phase')}</ThemedText>
             <View style={pp.chips}>
               <Chip label={t('proplus.lists.phase.none')} selected={draft.phase === null} onPress={() => set({ phase: null })} />
               {PHASES.map((p) => (
@@ -262,7 +262,7 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
             />
             {places.length > 0 && (
               <>
-                <ThemedText style={pp.h2}>{t('proplus.lists.field.place')}</ThemedText>
+                <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.lists.field.place')}</ThemedText>
                 <View style={pp.chips}>
                   <Chip label={t('proplus.lists.place.none')} selected={selectedPlace === null} onPress={() => set({ placeId: null })} />
                   {places.map((p) => (

@@ -267,7 +267,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
               <MapLinkPasteButton onPaste={(text) => { const at = receivedAt(); setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text, at, storedLink), controls.fieldsEditable)); }} />
             </>
           ) : (
-            <ThemedText style={pp.h2}>{t('proplus.mapLink.label')}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.mapLink.label')}</ThemedText>
           )}
           {link.issue !== null && <ThemedText style={pp.error}>{t(link.issue)}</ThemedText>}
           {controls.fieldsEditable && draft.linkNotice != null && <ThemedText style={pp.muted}>{t(draft.linkNotice)}</ThemedText>}
@@ -285,7 +285,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
           {controls.fieldsEditable && <ThemedText style={pp.muted}>{t('proplus.mapLink.note.place')}</ThemedText>}
         </>
       )}
-      <ThemedText style={pp.h2}>{t('proplus.place.coord.heading')}</ThemedText>
+      <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.place.coord.heading')}</ThemedText>
       {/* 地図を長押しして位置を選ぶ（選んだ地点は青いピン）。保存は下の「追加」「保存」を押した時だけ */}
       <MapCanvas
         key={mapEpoch}
@@ -320,7 +320,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
 
       {placeEvents.total > 0 && (
         <>
-          <ThemedText style={pp.h2}>{t('proplus.place.events.title', { count: placeEvents.total })}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.place.events.title', { count: placeEvents.total })}</ThemedText>
           <View>
             {placeEvents.rows.map((r) => <Row key={r.id} title={r.title} sub={r.sub} onPress={() => router.push(internalHref(r.href))} />)}
           </View>
@@ -330,7 +330,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
 
       {controls.showRecords && (
         <>
-          <ThemedText style={pp.h2}>{t('proplus.place.records.heading')}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.place.records.heading')}</ThemedText>
           <ThemedText style={pp.muted}>{t('proplus.place.records.help')}</ThemedText>
           {records.length === 0 ? (
             <ThemedText style={pp.muted}>{t('proplus.place.records.empty')}</ThemedText>

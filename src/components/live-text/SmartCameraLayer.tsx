@@ -10,6 +10,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { Announce } from '@/hooks/use-announce';
 import { LiveTextScanner, type LiveTextScannerStatus } from '@/components/live-text/LiveTextScanner';
 import { LocalLanguageRow } from '@/components/live-text/LocalLanguageRow';
 import type { CurrencyCode } from '@/constants/currencies';
@@ -167,6 +168,14 @@ export function SmartCameraLayer({
   const labels = smartCameraToggleLabels(conversion, plan != null);
   const fallbackNote = fallbackNotice(plan, fallbackFrom);
 
+  const noticeLine = notice == null
+    ? null
+    : notice.status === 'unsupported'
+      ? noticeText(unsupportedNotice(plan, notice.sourceLanguage, supported), t)
+      : notice.status === 'needs_download'
+        ? t('liveTranslation.notice.needsDownload', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
+        : t('liveTranslation.notice.failed', { language: getLanguageDisplayName(notice.sourceLanguage, t) });
+
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={handleLayout}>
       <LiveTextScanner
@@ -198,6 +207,8 @@ export function SmartCameraLayer({
         </ThemedText>
       </Pressable>
 
+      {/* 使えない・失敗だけを読む（映る行は読まない） */}
+      <Announce message={active ? noticeLine : null} />
       {active && (
         <View style={styles.bottomArea} pointerEvents="box-none">
           {unsupportedTarget != null && (
@@ -223,11 +234,7 @@ export function SmartCameraLayer({
               disabled={notice.status === 'unsupported'}
               accessibilityRole="button">
               <ThemedText style={styles.noticeText} numberOfLines={2}>
-                {notice.status === 'unsupported'
-                  ? noticeText(unsupportedNotice(plan, notice.sourceLanguage, supported), t)
-                  : notice.status === 'needs_download'
-                    ? t('liveTranslation.notice.needsDownload', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
-                    : t('liveTranslation.notice.failed', { language: getLanguageDisplayName(notice.sourceLanguage, t) })}
+                {noticeLine}
               </ThemedText>
             </Pressable>
           )}

@@ -248,12 +248,14 @@ export default function SettingsScreen() {
                   <TouchableOpacity
                     style={styles.heroBtn}
                     onPress={() => router.push({ pathname: '/trip-edit', params: { id: String(activeTrip.id) } })}
+                    accessibilityRole="button"
                     activeOpacity={0.8}>
                     <ThemedText style={styles.heroBtnText}>{t('trip.action.edit')}</ThemedText>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={styles.heroBtn}
                     onPress={() => setShowSwitch(true)}
+                    accessibilityRole="button"
                     activeOpacity={0.8}>
                     <ThemedText style={styles.heroBtnText}>{t('settings.hero.switch')}</ThemedText>
                   </TouchableOpacity>
@@ -268,6 +270,7 @@ export default function SettingsScreen() {
                 <TouchableOpacity
                   style={styles.heroBtn}
                   onPress={() => router.push('/trip-create')}
+                  accessibilityRole="button"
                   activeOpacity={0.8}>
                   <ThemedText style={styles.heroBtnText}>{t('settings.hero.empty.create')}</ThemedText>
                 </TouchableOpacity>

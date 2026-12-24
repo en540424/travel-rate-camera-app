@@ -161,7 +161,7 @@ export default function ProPlusPlansScreen() {
                   {details.willRenew === true ? t('pro.contract.nextRenewal', { date: expiration }) : details.willRenew === false ? t('pro.contract.expiryAutoRenewOff', { date: expiration }) : t('pro.contract.expiry', { date: expiration })}
                 </ThemedText>
               )}
-              <Pressable onPress={() => openUrl(t, manageLabel, manageUrl)} hitSlop={6}>
+              <Pressable onPress={() => openUrl(t, manageLabel, manageUrl)} hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }} accessibilityRole="link">
                 <ThemedText style={styles.link}>{t('pro.manage.button')}</ThemedText>
               </Pressable>
             </>
@@ -220,11 +220,11 @@ export default function ProPlusPlansScreen() {
         <View style={styles.noteCard}>
           <ThemedText style={styles.noteText}>{t('purchaseConfirm.autoRenew.note')}</ThemedText>
           <View style={styles.legalRow}>
-            <Pressable onPress={() => openUrl(t, t('purchaseConfirm.legal.terms'), EXTERNAL_LINKS.terms)} hitSlop={6}>
+            <Pressable onPress={() => openUrl(t, t('purchaseConfirm.legal.terms'), EXTERNAL_LINKS.terms)} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} accessibilityRole="link">
               <ThemedText style={styles.link}>{t('purchaseConfirm.legal.terms')}</ThemedText>
             </Pressable>
             <ThemedText style={styles.legalSep}>{t('purchaseConfirm.legal.separator')}</ThemedText>
-            <Pressable onPress={() => openUrl(t, t('purchaseConfirm.legal.privacy'), EXTERNAL_LINKS.privacyPolicy)} hitSlop={6}>
+            <Pressable onPress={() => openUrl(t, t('purchaseConfirm.legal.privacy'), EXTERNAL_LINKS.privacyPolicy)} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} accessibilityRole="link">
               <ThemedText style={styles.link}>{t('purchaseConfirm.legal.privacy')}</ThemedText>
             </Pressable>
           </View>

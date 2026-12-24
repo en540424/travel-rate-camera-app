@@ -116,6 +116,7 @@ export default function ItemDetailScreen() {
         <ThemedText style={styles.missingText}>{t('itemDetail.notFound')}</ThemedText>
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace(itemExitPathFor(pathname)))}
+          accessibilityRole="button"
           style={styles.missingBtn}>
           <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
         </Pressable>
@@ -187,6 +188,7 @@ export default function ItemDetailScreen() {
             saved
             borderRadius={radius.cardLg}
             onPress={() => setPhotoOpen(true)}
+            accessibilityLabel={t('photoTranslation.zoom.a11y')}
           />
         ) : (
           <View style={styles.photo}>
@@ -280,11 +282,14 @@ export default function ItemDetailScreen() {
       <View style={styles.footer}>
         <Pressable
           onPress={handleDelete}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.delete')}
           style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}>
           <ThemedText style={styles.deleteIcon}>🗑</ThemedText>
         </Pressable>
         <Pressable
           onPress={() => router.push({ pathname: itemEditPathnameFor(pathname), params: { id: String(item.id) } })}
+          accessibilityRole="button"
           style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}>
           <ThemedText style={styles.editBtnText}>{t('itemDetail.edit')}</ThemedText>
         </Pressable>

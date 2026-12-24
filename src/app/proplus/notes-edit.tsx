@@ -258,7 +258,7 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
         </View>
         {choices.length > 0 && (
           <>
-            <ThemedText style={pp.h2}>{t('proplus.notes.field.event')}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.notes.field.event')}</ThemedText>
             <View style={pp.chips}>
               <Chip label={t('proplus.notes.event.none')} selected={selectedEvent === null} onPress={() => set({ eventId: null })} />
               {choices.map((c) => (

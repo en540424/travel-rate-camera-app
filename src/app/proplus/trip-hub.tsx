@@ -156,7 +156,7 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
       case 'today':
         return (
           <View key={s.kind}>
-            <ThemedText style={pp.h2}>{s.heading}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{s.heading}</ThemedText>
             <SectionCard>
               {s.rows.map((row) => <LinkRow key={row.id} title={row.title} sub={row.sub} onPress={() => open(row.href)} />)}
               <LinkRow title={s.count.label} onPress={() => open(s.count.href)} />
@@ -177,7 +177,7 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
       case 'money':
         return (
           <View key={s.kind}>
-            <ThemedText style={pp.h2}>{s.heading}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{s.heading}</ThemedText>
             <SectionCard style={styles.card}>
               {s.budget !== null && (
                 <View style={styles.line}>
@@ -217,7 +217,7 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
       case 'rows':
         return (
           <View key={s.kind}>
-            <ThemedText style={pp.h2}>{s.heading}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{s.heading}</ThemedText>
             {s.loading !== null && <ThemedText style={pp.muted}>{s.loading}</ThemedText>}
             <SectionCard padding={0}>{s.rows.map(navRow)}</SectionCard>
           </View>

@@ -219,6 +219,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     '@/config/assist-gate': gate,
     '@/config/feature-flags': flags,
     '@/hooks/use-now': { useNow: () => NOW },
+    '@/hooks/use-announce': { Announce: () => null },
     '@/i18n': i18n,
     '@/lib/ai/ai-assistant-consent': {
       hasAiAssistantConsent: async () => { if (consentHold) await consentHold; return env.consented; },
@@ -236,6 +237,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
       useNavigation: () => NAVIGATION,
     },
     '@/hooks/use-trip-reader': { useTripReader: () => ({ readAllTrips: TRIPS }) },
+    '@/hooks/use-announce': { Announce: () => null },
     '@/i18n': i18n,
     '@/stores/proplus-store': { useProPlusStore: (sel) => sel({ apply }) },
   });
@@ -250,6 +252,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     '@/components/ui/PrimaryButton': { PrimaryButton: button },
     '@/components/ui/SecondaryButton': { SecondaryButton: button },
     '@/components/ui/SectionCard': { SectionCard: host('card') },
+    '@/hooks/use-announce': { Announce: () => null },
     '@/i18n': i18n,
     '@/theme/tokens': { spacing: {} },
   });
@@ -289,6 +292,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     // 本物はメモ化している（同じ物を返す）
     '@/hooks/use-rate-labels': { useRateLabels: () => RATE_LABELS },
     '@/hooks/use-trip-hub': { useTripHub: (id, options) => shared.useTripHubFrom(readers, id, options) },
+    '@/hooks/use-announce': { Announce: () => null },
     '@/i18n': i18n,
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
     '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
