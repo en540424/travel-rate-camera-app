@@ -71,8 +71,8 @@ function list(value, all, label) {
  * `--名前 値`。知らない指定は投げる（打ち間違いで全部流れないように）。`screens` は表の行（`name`・`group`）。
  * `--group` を省くと `proplus`。ただし `--screens` で名前を指した時は全部の組から選べる
  */
-export function parseArgs(argv, { languages, screens }) {
-  const valued = ['dist', 'out', 'lang', 'width', 'group', 'screens', 'part', 'limit-ms'];
+export function parseArgs(argv, { languages, screens, shapeRows }) {
+  const valued = ['dist', 'out', 'lang', 'width', 'group', 'screens', 'part', 'limit-ms', 'shape'];
   const got = {};
   for (let i = 0; i < argv.length; i += 1) {
     const name = argv[i].replace(/^--/, '');
@@ -88,9 +88,12 @@ export function parseArgs(argv, { languages, screens }) {
   }
   const limitMs = got['limit-ms'] === undefined ? 55000 : Number(got['limit-ms']);
   if (!Number.isFinite(limitMs) || limitMs <= 0) throw new Error(`--limit-ms は正の数: ${got['limit-ms']}`);
-  let groups = got.screens === undefined ? ['proplus'] : [...GROUPS];
+  // `--shape` は公開する形の表（`shapes.mjs`）で行を上書きする。省くと組は全部
+  const shape = got.shape ?? null;
+  const rows = shape === null ? screens : shapeRows(shape, screens).rows;
+  let groups = got.screens === undefined && shape === null ? ['proplus'] : [...GROUPS];
   if (got.group !== undefined) groups = got.group === 'all' ? [...GROUPS] : list(got.group, GROUPS, '--group');
-  const pool = screens.filter((s) => groups.includes(s.group)).map((s) => s.name);
+  const pool = rows.filter((s) => groups.includes(s.group)).map((s) => s.name);
   return {
     dist: got.dist ?? null,
     out: got.out ?? null,
@@ -98,6 +101,8 @@ export function parseArgs(argv, { languages, screens }) {
     widths: list(got.width, WIDTHS.map(String), '--width').map(Number),
     groups,
     screens: list(got.screens, pool, '--screens'),
+    shape,
+    rows,
     part,
     limitMs,
     shots: got.shots === true,
@@ -146,6 +151,8 @@ export function problemsOf(row) {
   if (row.overflow.length > 0) out.push('overflow');
   if (row.clipped.length > 0) out.push('clipped');
   if (row.hidden) out.push('hidden');
+  // `--shape` の行だけが持つ
+  if (row.forbidden?.length > 0) out.push('forbidden');
   return out;
 }
 
@@ -156,6 +163,8 @@ export function problemsOf(row) {
 export const reviewOf = (row) => [
   ...new Set((row.omitted ?? []).filter((o) => !o.name && !o.tab).map((o) => o.text)),
   ...(row.timedOut ? ['(待ちの時間切れ)'] : []),
+  ...(row.deadEnd ? ['(押せる物が無い)'] : []),
+  ...(row.editableInputs?.length > 0 ? [`(書き込める入力欄: ${row.editableInputs.join(' / ')})`] : []),
 ];
 
 /** 下のタブの名前と、上の帯の戻るの字の省略（Web の字の幅・部品は実機と違うので、別の区分） */

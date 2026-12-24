@@ -47,6 +47,32 @@ Web は配布していない検証用の画面。実機の前に、画面（`src
 
 `node scripts/web-check/commands.mjs --dist <書き出した場所> --out <結果の場所>`
 
+## 公開する形（`--shape`・開発の印なし）
+
+`--dev` の書き出しは開発の印が真で契約を装うので、公開する形は別に見る。写し（`git archive HEAD`・repo の外）を書き替えて、`--dev` を付けずに書き出す。アプリの中身（`src/`）は変えない。
+
+| 形 | 写し | 書き替え | 見本 |
+| --- | --- | --- | --- |
+| `P0` 今のままの公開の形・無料 | `public` | なし（表示は日本語だけ） | 行のまま |
+| `P1` Pro+ の契約中 | `contract` | 印 4 つ＋契約 | 行のまま |
+| `P2` 契約切れ（データあり） | `open` | 印 4 つ | `full`・`owners` |
+| `P3` 無料・データなし | `open`（P2 と同じ書き出し） | 同上 | `empty`・`noTrip` |
+| `PR` Pro の契約中・データなし | `pro` | 印 4 つ＋契約 | `empty`・`noTrip` |
+
+- 書き替えは `variants.mjs`（当て先が 1 回だけ在る事を試験が見張る）。印 4 つ＝`feature-flags.ts` の `SHOW_PRO_PLUS`・`SHOW_MULTILINGUAL_UI`・`SHOW_REGIONAL_FORMATS` と `multilingual-ui-flag.json`。AI の相談・旅程の取り込みの印は閉じたまま
+- 契約＝`stores/purchases-store.ts` の初期値 `planTier`・`isPro`（Web は購入の SDK が無く、初期値が残る）。**差し替えた所（購入の SDK からの権利の取得）は見ていない**。`customerInfo` は無いので、契約の期間・更新日の表示も見ていない
+- `P3`・`PR` の Pro+ の画面と Pro+ の外の画面は、見本の `travelrate:proplus_v2` を消す（`freshProPlus`。空の状態を書くと「ファイルがある」扱いになり、データ削除の行が出る）
+- `EXPO_PUBLIC_PRO_PLUS_QA=1` は使わない（AI の相談・旅程の取り込みの門と検証用の札が出て、公開の形にならない）
+- 「出るはず」「出てはいけない」の表は `shapes.mjs`。出てはいけない文・押せるボタンは `forbidden`（失敗）、押せる物が無い画面・書き込めない形で書き込める入力欄は「要確認」。結果の行に画面の全文（`text`）と押せる物（`controls`）が残る
+
+1. `node scripts/web-check/variant.mjs <public|contract|open|pro> <写しの場所>`
+2. 写しの場所で `npx expo export --platform web --max-workers 2 --output-dir <書き出す場所>`（専用の `TEMP`/`TMP`）
+3. `node scripts/web-check/stamp.mjs <書き出す場所> --variant <写しの場所>`
+4. `node scripts/web-check/run.mjs --dist <書き出す場所> --out <形ごとの結果の場所> --shape P1 --lang ja --width 393`（`--group` を省くと全部の組）
+5. `node scripts/web-check/merge.mjs --out <結果の場所> --shape P1`
+
+写しを消す時は、先に `node_modules` の junction だけを外す（中身を再帰で消すと、本物の `node_modules` が消える）。
+
 ## 1 画面ごとに見る物
 
 - 落ちていない（`crashed`）・「見つかりません」でない（`notFound`）・外への通信 0（`external`。通信は止める）
@@ -77,8 +103,8 @@ Web は配布していない検証用の画面。実機の前に、画面（`src
 
 - 端末の DB を直に読む画面（記録の一覧・詳細・編集）と、`UNSUPPORTED` のほかの画面（理由は `screens.mjs`。`translation-poc` は開発用の確かめの画面なので対象外）
 - カメラの画面（`camera-web` は Web だけの別の実装）・翻訳タブと翻訳の言語の一覧の中身（Web は端末の対応言語が無く、「使えない」「取得できない」の表示だけ見る）
-- 失効・無料の時の Pro+ の画面（閲覧のみ・案内）：今の書き出しは契約を装うので常に全部使える扱いで、プランの切り替えは iOS 専用。URL と見本だけでは作れない。`EXPO_PUBLIC_PRO_PLUS_QA=1` を付けた別の書き出し（`--dev` のまま）なら契約を装わず、データありで閲覧のみ・データなしで案内になる見込み（未確認。今の `expect` は全部使える時の物なので、専用の行が要る）
-- 無料版の上限の案内（開発の書き出しは上限を無視する）・Pro の契約中の画面
+- 失効・無料の時と Pro の契約中の画面は、下の「公開する形」で見る（`--dev` の書き出しでは見られない）
+- 無料版の上限の案内（押すと出る。台本は押さない）
 - 地図そのもの（Web は代わりの表示）・位置・外の地図アプリ
 - 写真の選択・ファイルの添付・文字の読み取り・音声・読み上げ
 - 通知の予約・Apple Watch・端末のカレンダー・ウィジェット

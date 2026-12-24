@@ -45,6 +45,17 @@ export function commitOf(paths) {
 
 export const toolCommit = () => commitOf(['scripts/web-check']);
 
+/** 書き出しの場所で流せる形の印（`stamp.mjs --variant` が書く） */
+export const SHAPES_FILE = 'web-check-shapes.txt';
+
+export function exportShapes(dist) {
+  try {
+    return readFileSync(path.join(dist, SHAPES_FILE), 'utf8').trim().split(',').filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 export function exportCommit(dist) {
   try {
     return readFileSync(path.join(dist, STAMP_FILE), 'utf8').trim() || '不明';
