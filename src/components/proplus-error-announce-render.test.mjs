@@ -234,7 +234,7 @@ test('本物の useOpenAttachmentUrl と同意の箱：同じ失敗を 3 回と�
 });
 
 test('相談の保存の確認：案の誤りは 1 つの知らせにまとめる。増えた時だけ読み直す', async () => {
-  const { said, ui } = kit();
+  const { said, ui, focus } = kit();
   const parts = assistParts(ui);
   const draft = (key, errors) => ({ key, head: key, name: key, lines: [], notes: [], warnings: [], errors, edit: null });
   const at = (...drafts) => h(parts.AssistSaveConfirm, { drafts, saveLabel: 's', canSave: false, busy: false, keyboardBarId: 'k', onEdit() {}, onSave() {}, onBack() {} });
@@ -244,6 +244,17 @@ test('相談の保存の確認：案の誤りは 1 つの知らせにまとめ�
   equal(said.length, 1);
   await screen.rerender(at(draft('a', ['題が要る']), draft('b', ['日付が違う'])));
   deepEqual(said.slice(1), ['題が要る\n日付が違う']);
+  // 全部消えて、同じ誤りが戻ったら読む
+  await screen.rerender(at(draft('a', []), draft('b', [])));
+  await screen.rerender(at(draft('a', ['題が要る']), draft('b', ['日付が違う'])));
+  deepEqual(said.slice(2), ['題が要る\n日付が違う']);
+  // 裏に居る間に増えた分は、戻って 1 回読む
+  await screen.act(() => focus.set(false));
+  await screen.rerender(at(draft('a', ['題が要る']), draft('b', ['日付が違う', '場所が無い'])));
+  equal(said.length, 3);
+  await screen.act(() => focus.set(true));
+  await screen.rerender(at(draft('a', ['題が要る']), draft('b', ['日付が違う', '場所が無い'])));
+  deepEqual(said.slice(3), ['題が要る\n日付が違う\n場所が無い']);
   await screen.unmount();
 });
 

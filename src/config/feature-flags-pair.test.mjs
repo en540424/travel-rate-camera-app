@@ -166,7 +166,7 @@ function notificationProblems(flagsSource, pkg, adapterSource) {
   if (declaredValue(flagsSource, 'SHOW_PRO_PLUS') === 'false') return [];
   const missing = [
     'expo-notifications' in (pkg.dependencies ?? {}) ? null : 'package.json の依存 expo-notifications',
-    makesPort(adapterSource) ? null : 'createNotificationPort() の実体（口が返らない）',
+    makesPort(adapterSource) ? null : 'createNotificationPort() の実体（口が返らない。口の中で expo-notifications と react-native の Platform 以外を import しても、代役が無くてここで落ちる）',
   ].filter(Boolean);
   if (missing.length === 0) return [];
   return [`SHOW_PRO_PLUS を開ける前に、リマインダーの通知の予約（W-16b・H-X04）を入れる。足りない物：${missing.join('・')}。design/t05-release-switches-2026-12.md の段 2（Pro+）の「開ける前に要る事」・書く形は design/world-data-architecture-2026-12.md §5-4 の追記`];
@@ -220,6 +220,7 @@ test('PRE-3 検査の関数が、足りない組を検出する', () => {
     [dep, port('const port = null; return port;')],
     [dep, port('if (Math.PI > 3) return null; return null;')],
     [dep, port('return { schedule: () => null };')],
+    [dep, `import Constants from 'expo-constants';\n${real.replace('return {', 'Constants.load(); return {')}`],
     [dep, `// from 'expo-notifications'\n${none}`],
   ]) {
     const found = notificationProblems(opened, pkg, adapter);
