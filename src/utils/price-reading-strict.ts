@@ -305,7 +305,7 @@ const ICELANDIC = 'isländska|isländsk|isländskt|islandske|islandsk|íslenskar
 export const STRICT: Readonly<Record<string, Strict>> = {
   CNY: {
     ...splitFields(/\u00a5|\uffe5|RMB|CNY/.source, /\u5143|\u5757|RMB|CNY/.source, /\u89d2|\u5206/.source,
-      /\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff/.source, /\u4eba\u6c11\u5e01/.source),
+      /\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff/.source, /\u4eba\u6c11\u5e01|\u4eba\u6c11\u5e63|\u5706|\u5713/.source),
     explicit: /^(?:cn\u00a5|rmb|cny|\u4eba\u6c11\u5e01|\u5757\u94b1)$/,
     // `¥`・`￥`・`元` は円・香港ドルほかと分け合う。`块` はどちらでもないので確かにならない
     shared: /^(?:\u00a5|\uffe5|\u5143)$/,
@@ -434,7 +434,7 @@ export const STRICT: Readonly<Record<string, Strict>> = {
     ...own({ before: '\u20b9|\u20a8|Rs\\.?|INR', behind: 'INR|rupees?', words: 'onwards|mrp|incl|gst', tail: `\\/[^\\S\\r\\n][-=](?!\\d)` }),
   },
   ILS: {
-    ...splitFields(/\u20aa|ILS|NIS/.source, /\u20aa|ILS|NIS/.source, 'agorot|agora', /\u05d0-\u05ea/.source, /\u05e9["\u05f4]?\u05d7/.source),
+    ...splitFields(/\u20aa|ILS|NIS/.source, /\u20aa|ILS|NIS/.source, 'agorot|agora', /\u05d0-\u05ea/.source, /\u05e9["\u05f4]?\u05d7|\u05e9\u05e7\u05dc(?:\u05d9\u05dd)?/.source),
     explicit: /^(?:\u20aa|ils|nis|\u05e9["\u05f4]?\u05d7)$/,
     weak: /(?!)/,
     weakNeedsTwoDigits: false,
@@ -511,20 +511,29 @@ export type StrictScreen = {
   splitCents: boolean;
   /** 4 桁までの数（コンマで終わってもよい）だけの行か、小数の印で終わる行（後ろの印の整数の頭かもしれない） */
   splitWhole: boolean;
+  /** 数＋コロンで終わる行が在る（後ろの印の 2 桁の整数は、その数の小数かもしれない） */
+  splitColon: boolean;
   /** 欄 `cents` に当たる行が在る（前・後ろのどちらの印の整数も確かにしない） */
   cents: boolean;
   /** 次の行との組で分かれた額の数字（その額だけ確かにしない） */
   broken: ReadonlySet<string>;
 };
 
-/** 単位 3：`19:90 kr` のコロンは小数（後ろに `kr`・`SEK` が接し、数が続かず、前が `kl` でない時だけ） */
-const COLON_DECIMAL = new RegExp(`(^|[^:\\d])(\\d{1,3}(?:[ \\u00a0]\\d{3})?):(\\d{2})(?=${HS}?(?:kr\\.?|SEK)(?![A-Za-z\\u00c0-\\u024f])(?!${HS}*\\d))`, 'g');
+/** 数＋コロン（全角・小さい形も）で終わる行。下の行の 2 桁は、この数の小数かもしれない */
+const COLON_END = /\d\s*[:\uff1a\ufe55]\s*$/;
+
+const KRONA = String.raw`(?:kr\.?|kronor|SEK)(?![A-Za-z\u00c0-\u024f])`;
+/**
+ * 単位 3：`19:90 kr` のコロンは小数（後ろに自分の印 `kr`・`kronor`・`SEK` が接し、前が `kl` でない時だけ）。
+ * 後ろに数が続けば読まない。続くのが同じ形の値段（`39:90 kr`）の時は読む
+ */
+const COLON_DECIMAL = new RegExp(`(^|[^:\\d])(\\d{1,3}(?:[ \\u00a0\\u2009\\u202f\\u3000]\\d{3})?|\\d{4,5}):(\\d{2})(?=${HS}?${KRONA}(?:(?!${HS}*\\d)|(?=${HS}*\\d{1,5}:\\d{2}${HS}?${KRONA})))`, 'g');
 export const colonAsDecimal = (line: string): string => line.replace(COLON_DECIMAL, (all, before: string, whole: string, cents: string, at: number) =>
   (/(?:^|[^a-z])kl\.?\s*$/i.test(line.slice(0, at + before.length)) ? all : `${before}${whole},${cents}`));
 
 export function strictScreen(currency: string, lines: readonly string[]): StrictScreen {
   const s = STRICT[currency];
-  if (s === undefined) return { rival: false, splitCents: false, splitWhole: false, cents: false, broken: new Set() };
+  if (s === undefined) return { rival: false, splitCents: false, splitWhole: false, splitColon: false, cents: false, broken: new Set() };
   const comma = s.decimalMark !== undefined;
   // コロンの小数は、行の証拠を見る前にも置き換える（`Fotel 1`⏎`299:50 kr`）
   if (s.colonDecimal === true) lines = lines.map(colonAsDecimal);
@@ -533,7 +542,8 @@ export function strictScreen(currency: string, lines: readonly string[]): Strict
   return {
     rival: lines.some((line) => s.rival.some((re) => re.test(line))),
     splitCents: !comma && lines.some((line) => CENTS_LINE.test(line)),
-    splitWhole: lines.some((line) => whole.test(line) || (s.colonSplit === true && /\d\s?:\s*$/.test(line))),
+    splitWhole: lines.some((line) => whole.test(line)),
+    splitColon: s.colonSplit === true && lines.some((line) => COLON_END.test(line)),
     cents: s.cents !== undefined && lines.some((line) => s.cents!.test(line)),
     broken: s.nextLine === undefined ? new Set() : brokenDigits(s.nextLine, lines),
   };
@@ -593,6 +603,7 @@ export function strictOk(currency: string, a: StrictAmount, screen: StrictScreen
   if (screen.broken.has(a.digits) || (whole && screen.cents)) return false;
   if (comma) {
     // 後ろの印だけの額は、頭の組が別の行かもしれない（2 桁の整数と、頭の組が 3 桁の額）
+    if (a.prefix === '' && screen.splitColon && /^\d{2}$/.test(a.digits)) return false;
     if (a.prefix === '' && screen.splitWhole && /^(?:\d{2}|\d{3}(?:\.\d{3})*(?:[.,]\d{2})?)$/.test(a.digits)) return false;
     if (s.token !== HUF_TOKEN && /\.\d{3}$/.test(a.digits) && COMMA_PER_LITRE.test(a.rest)) return false;
   } else if (whole && (a.prefix !== '' ? screen.splitCents : screen.splitWhole)) return false;

@@ -66,6 +66,7 @@ export function photoScreenEvidence(blocks: readonly string[], lines: readonly s
     rival: joined.rival || raw.rival,
     splitCents: joined.splitCents || raw.splitCents,
     splitWhole: joined.splitWhole || raw.splitWhole,
+    splitColon: joined.splitColon || raw.splitColon,
     cents: joined.cents || raw.cents,
     broken: new Set([...joined.broken, ...raw.broken]),
   };
