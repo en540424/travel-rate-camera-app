@@ -296,7 +296,7 @@ const krRival = (codes: string, short: string, adjectives: string, tags: string)
   new RegExp(`(?:^|[^${LETTER}])(?:${adjectives})${HS}+(?:kronor|kronur|kroner|krona|krone|krónur|króna|kr)(?![${LETTER}])`, 'i'),
 ];
 /** NOK・DKK の旅行では、`19:90 kr`（コロンの小数はスウェーデンの書き方）も証拠 */
-/** \`19:90 kr\` の形は \`COLON_DECIMAL\` と同じ（4〜5 桁・\`kronor\`。桁の空白は、後ろの 3 桁で当たる） */
+/** `19:90 kr` の形は `COLON_DECIMAL` と同じ（4〜5 桁・`kronor`。桁の空白は、後ろの 3 桁で当たる） */
 const COLON_KR = new RegExp(`(?:^|[^\\d:])(?:\\d{1,3}|\\d{4,5}):\\d{2}${HS}?(?:kr|kronor)(?![${LETTER}])(?!\\.?${HS}*\\d)`, 'i');
 const SWEDISH = 'svenska|svensk|svenske|svenskt|swedish';
 const NORWEGIAN = 'norska|norsk|norske|norskt|norwegian';
@@ -522,7 +522,7 @@ export type StrictScreen = {
 
 /** 数＋コロン（全角・小さい形も）で終わる行。下の行の 2 桁は、この数の小数かもしれない */
 const COLON_END = /\d\s*[:\uff1a\ufe55]\s*$/;
-/** 数＋コロンだけの行（\`1:\`）。桁の区切りがコロンに読まれた頭の組かもしれない */
+/** 数＋コロンだけの行（`1:`）。桁の区切りがコロンに読まれた頭の組かもしれない */
 const COLON_ONLY = /^\s*\d[\d.\s]*[:\uff1a\ufe55]\s*$/;
 
 const KRONA = String.raw`(?:kr\.?|kronor|SEK)(?![A-Za-z\u00c0-\u024f])`;
