@@ -35,7 +35,7 @@ import {
 } from '@/lib/proplus/assist-flow-core';
 import { assistPreflight, judgeAssistFailure, reusesAssistKey } from '@/lib/proplus/assist-read-core';
 import {
-  addRecordSave, addRecordUndo, EMPTY_RECORD_LOG, recordStillOurs, undoableRecords, type AssistRecordLog, type AssistRecordOutcome,
+  addRecordSave, addRecordSettled, addRecordUndo, recordResultUnknown, EMPTY_RECORD_LOG, recordStillOurs, undoableRecords, type AssistRecordLog, type AssistRecordOutcome,
 } from '@/lib/proplus/assist-records-core';
 import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
 import { newLocalId } from '@/lib/proplus/proplus-store-core';
@@ -80,8 +80,9 @@ function recordLinesOf(plan: AssistPlan, rows: AssistRecords['rows'] | null): Ma
     if (ref?.kind === 'record') lines.set(ref.id, sent.memo);
   }
   for (const r of rows ?? []) {
+    if (!lines.has(r.id)) continue;
     const line = assistMemoLine(r.memo);
-    if (lines.has(r.id) && line !== '') lines.set(r.id, line);
+    if (line !== '') lines.set(r.id, line);
   }
   return lines;
 }
@@ -400,9 +401,11 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
     update((s) => deselectDrafts(s, new Set(justSaved.split('\n'))));
   }, [justSaved, update]);
   const chosen = chosenDrafts(drafts, saved).filter((d) => !unavailable.has(d.key));
+  // 記録を書けたか分からない間（決め直しの途中も）は、次の「付ける」「取り消す」を受けない
+  const recordUnknown = recordPlan !== null && recordResultUnknown(recordLog);
   const writable = open && writeBlock === null;
   const saving = args.saving || recordBusy;
-  const canAsk = writable && !saving && chosen.length > 0;
+  const canAsk = writable && !saving && !recordUnknown && chosen.length > 0;
   const canSave = canAsk && rows.every((r) => !chosen.includes(r.draft) || r.check?.errors.length === 0);
   // 確認の画面は、エラーが在っても出す（直すため）。書けない・選んだ案が無くなったら閉じる
   const confirmShown = current.saveConfirm && writable && (chosen.length > 0 || recordBusy);
@@ -411,7 +414,7 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
 
   /** 保存の前の確認を開く */
   function askSave() {
-    if (ready() && canAsk) update(openSaveConfirm);
+    if (ready() && canAsk && unknownRef.current !== answerId) update(openSaveConfirm);
   }
 
   /** 保存の前の確認で直す。描いた時と答えが違えば捨てる */
@@ -433,7 +436,10 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
     if (kind === 'undo') update(closeSaveConfirm);
     try {
       const outcomes = await recordStore.write(kind, items);
-      setRecordState({ id, log: kind === 'add' ? addRecordSave(before, outcomes, keys) : addRecordUndo(before, outcomes), wrote: true });
+      const log = kind === 'add' ? addRecordSave(before, outcomes, keys) : addRecordUndo(before, outcomes);
+      // 描き直しの前に押されても受けないように、ここで印を付ける
+      if (recordResultUnknown(log)) unknownRef.current = id;
+      setRecordState({ id, log, wrote: true });
     } finally {
       recordBusyRef.current = false;
       setRecordBusy(false);
@@ -442,9 +448,11 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
   }
   // 結果の分からなかった物は、記録を読み直せた時に決め直す（書かない）
   const settling = useRef(false);
+  /** 書けたか分からない物が残る答えの `answerId` */
+  const unknownRef = useRef<string | null>(null);
   useEffect(() => {
     const { last } = recordLog;
-    if (!recordStore || recordRows === null || settling.current || !last?.outcomes.some((o) => o.status === 'unknown')) return;
+    if (!recordStore || recordRows === null || settling.current || !last || !recordResultUnknown(recordLog)) return;
     settling.current = true;
     void recordStore.settle(last.kind, last.outcomes).then((outcomes: AssistRecordOutcome[]) => {
       settling.current = false;
@@ -452,10 +460,9 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
       const keys = new Map(drafts.flatMap((d) => (d.change.kind === 'set_category' ? [[`${d.change.historyId}:${d.change.after}`, d.key] as const] : [])));
       setRecordState((s) => {
         if (s.id !== answerId || s.log.last !== last) return s;
-        // 前の結果で控えに入れた物は入れ直さず、新しく分かった物だけを足す
-        const found = outcomes.filter((o, n) => last.outcomes[n].status === 'unknown');
-        const next = last.kind === 'add' ? addRecordSave(s.log, found, keys) : addRecordUndo(s.log, found);
-        return { ...s, log: { ...next, last: { kind: last.kind, outcomes } } };
+        const next = addRecordSettled(s.log, outcomes, keys);
+        if (!recordResultUnknown(next)) unknownRef.current = null;
+        return { ...s, log: next };
       });
     });
   });
@@ -475,6 +482,7 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
     const s = flowRef.current;
     if (!s.saveConfirm || tripId === null) return;
     if (recordPlan !== null) {
+      if (unknownRef.current === answerId) return;
       // 記録の分類の答えは、記録の分類の案だけ。混ざっていたら何も書かない
       const picked = chosenDrafts(assistDrafts(s, data), saved).filter((d) => !unavailable.has(d.key));
       if (picked.length === 0 || picked.some((d) => d.change.kind !== 'set_category') || !saveGate.current.tap()) return;
@@ -511,6 +519,7 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
     if (!ready() || !writable || tripId === null) return;
     const s = flowRef.current;
     if (recordPlan !== null) {
+      if (unknownRef.current === answerId) return;
       const items = undoableRecords(recordLog, recordRows);
       if (items.length > 0 && saveGate.current.tap()) void writeRecords('undo', items, new Map());
       return;
@@ -573,7 +582,10 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
     savedCount: rows.filter((r) => r.saved).length,
     /** 「取り消す」で戻る、一番新しい保存 1 回分 */
     undoable,
-    canUndo: writable && !saving && (undoable !== null || (recordPlan !== null && undoableRecords(recordLog, recordRows).length > 0)),
+    canUndo: writable && !saving && !recordUnknown && (undoable !== null || (recordPlan !== null && undoableRecords(recordLog, recordRows).length > 0)),
+    /** 記録を書けたか分からないまま。一覧を読み直せると決め直す */
+    recordUnknown,
+    reloadRecords: () => recordStore?.reload(),
     /** 記録の分類を書いている */
     recordBusy,
     /** この画面で記録へ書いた（ほかの読み取りは古いかもしれない） */

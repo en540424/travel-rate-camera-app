@@ -23,6 +23,11 @@ const HOOK = 'src/hooks/use-assistant.ts';
 const COUNTS = 'src/lib/proplus/ask-count-events-core.ts';
 const COUNT_STORE = 'src/lib/proplus/ask-count-storage.ts';
 const SEARCH_COUNT = 'src/hooks/use-ask-search-count.ts';
+const RECORD_SQL = 'src/db/queries/history-category-suggest.ts';
+const RECORD_CORE = 'src/lib/proplus/assist-records-core.ts';
+const RECORD_HOOK = 'src/hooks/use-assist-records-shared.ts';
+const CONTEXT = 'src/lib/proplus/assist-context-core.ts';
+const APPLY = 'src/lib/proplus/assist-apply-core.ts';
 
 const TESTS = [
   'src/lib/ai/ai-assistant-gateway.test.mjs',
@@ -31,6 +36,9 @@ const TESTS = [
   'src/lib/proplus/proplus-permissions-core.test.mjs',
   'src/lib/hard-delete/storage-registry.test.mjs',
   'src/lib/proplus/assist-flow.test.mjs',
+  'src/lib/proplus/assist-apply-core.test.mjs',
+  'src/db/queries/history-category-suggest.test.mjs',
+  'src/lib/proplus/assist-screen-run.test.mjs',
 ];
 
 const MUTANTS = [
@@ -70,11 +78,11 @@ const MUTANTS = [
   { id: "ASKF-12 同じキーの送り直しも数える", file: FLOW, find: "count: resend ? null : {", replace: "count: {" },
   { id: "ASKF-13 送っている最中に別の操作を受ける", file: FLOW, find: "const usable = (s: AssistFlow): boolean => s.context.open && !busy(s);", replace: "const usable = (s: AssistFlow): boolean => s.context.open;" },
   { id: "ASKF-14 名前が一致した予定も AI へ送る", file: HOOK, find: "events: data.events.filter((e) => !matched.has(e.id)) };", replace: "events: data.events };" },
-  { id: "ASKF-15 記録の分類を保存できる", file: FLOW, find: "d.change.kind !== 'set_category';", replace: "d.change.kind.length > 0;" },
+  { id: "ASKF-15 記録の分類の答えを Pro+ の保存へ流す", file: HOOK, find: "if (unknownRef.current === answerId) return;\n      // 記録の分類の答えは", replace: "return;\n      // 記録の分類の答えは" },
   { id: "ASKF-16 押した後の変化を見ない", file: HOOK, find: "if (still.epoch !== epoch || still.stage !== stage || ", replace: "if (" },
   { id: "ASKF-17 二度押しの門が無い", file: HOOK, find: "if (!saveGate.current.tap()) return;\n    setHeld(args.data);", replace: "setHeld(args.data);" },
   { id: "ASKF-18 旅行の指定なしで保存する", file: HOOK, find: "    }, { requireTripId: tripId });", replace: "    }, {} as { requireTripId: number });" },
-  { id: "ASKF-19 保存した案をもう一度対象にする", file: FLOW, find: "isSavableDraft(d) && !saved.has(d.key));", replace: "isSavableDraft(d));" },
+  { id: "ASKF-19 保存した案をもう一度保存できる", file: APPLY, find: "if (chosen.some((d) => done.has(d.key))) return", replace: "if (chosen.length < 0) return" },
   { id: "ASKF-20 取り消した案の版を入れ直さない", file: FLOW, find: "return restored ? { ...d, change: { ...change, baseUpdatedAt: next } } : d;", replace: "return d;" },
   { id: "ASKF-21 答えがあっても確かめずに離れる", file: FLOW, find: "return s.stage.at === 'sending' || s.stage.at === 'answer';", replace: "return s.stage.at === 'sending';" },
   { id: "ASKF-22 同意の前を停止中にする", file: FLOW, find: "if (i.consented === false) return 'consent';", replace: "if (i.consented === false) return 'unavailable';" },
@@ -112,6 +120,24 @@ const MUTANTS = [
   { id: "ASKF-54 答えの後の取り直しが同意と門を見ない", file: HOOK, find: "if (failed) void requery(null);", replace: "if (failed) void refreshQuota();" },
   { id: "ASKF-55 書けないで断った後も保存の確認を残す", file: HOOK, find: "  useEffect(() => { if (flow.saveConfirm && !confirmShown) update(closeSaveConfirm); }, [flow.saveConfirm, confirmShown, update]);\n", replace: "" },
   { id: "ASKF-56 書けない時の文を内容の変化にする", file: HOOK, find: "if (block !== null) return say(ASSIST_WRITE_BLOCK_KEYS[block]);", replace: "if (block !== null) return say('proplus.assist.error.changed');" },
+  { id: "ASKC-01 分類がある記録にも付ける", file: RECORD_SQL, find: " AND (category IS NULL OR category = '')", replace: "" },
+  { id: "ASKC-02 別の旅行の記録にも付ける", file: RECORD_SQL, find: "AND trip_id = ? AND (category IS NULL", replace: "AND ? IS NOT NULL AND (category IS NULL" },
+  { id: "ASKC-03 直された分類も空へ戻す", file: RECORD_SQL, find: "AND trip_id = ? AND category = ?", replace: "AND trip_id = ? AND ? IS NOT NULL" },
+  { id: "ASKC-04 権利を見ずに記録を書く", file: RECORD_HOOK, find: "plus.access === 'full' && ", replace: "" },
+  { id: "ASKC-05 読めない Pro+ のデータのまま記録を書く", file: RECORD_HOOK, find: " && (plus.loadStatus.status === 'ok' || plus.loadStatus.status === 'empty')", replace: "" },
+  { id: "ASKC-06 完全削除の途中でも記録を書く", file: RECORD_HOOK, find: " && !plus.deleteIncomplete", replace: "" },
+  { id: "ASKC-07 保存の結果が不明の間も記録を書く", file: RECORD_HOOK, find: "!plus.saveUnknown && ", replace: "" },
+  { id: "ASKC-08 削除した旅行の記録を書く", file: RECORD_HOOK, find: " && !useDeletedTripsStore.getState().ids.has(tripId)", replace: "" },
+  { id: "ASKC-09 閲覧のみの旅行の記録を書く", file: RECORD_HOOK, find: "&& !isTripReadOnly(isProRef.current, tripId,", replace: "&& !void (isProRef.current, tripId," },
+  { id: "ASKC-10 書く直前の確かめをしない", file: RECORD_CORE, find: "if (!mayWrite()) status = 'blocked';", replace: "if (false) status = 'blocked';" },
+  { id: "ASKC-11 不明の間も確認を開ける・付けられる", file: HOOK, find: "!saving && !recordUnknown && chosen.length > 0", replace: "!saving && chosen.length > 0" },
+  { id: "ASKC-12 不明の間も取り消せる", file: HOOK, find: "!saving && !recordUnknown && (", replace: "!saving && (" },
+  { id: "ASKC-13 前に描いた時のボタンで取り消しを受ける", file: HOOK, find: "if (unknownRef.current === answerId) return;\n      const items", replace: "const items" },
+  { id: "ASKC-14 決め直しで分かった物を別の 1 回分にする", file: RECORD_CORE, find: "const own = last.outcomes.some", replace: "const own = false && last.outcomes.some" },
+  { id: "ASKC-15 例外を「書けていない」にする", file: RECORD_CORE, find: "status = await settleRecord(io, kind, tripId, item, stamp, true);\n      }", replace: "status = 'failed';\n      }" },
+  { id: "ASKC-16 時刻を見ずにこの操作で付けたと言う", file: RECORD_CORE, find: "const ours = threw && row.updated_at === stamp;", replace: "const ours = threw;" },
+  { id: "ASKC-17 読み直せないのを「書けていない」にする", file: RECORD_CORE, find: "return threw ? 'unknown' : 'failed';", replace: "return 'failed';" },
+  { id: "ASKC-18 メモの全部の行を送る", file: CONTEXT, find: ".map((r) => ({ r, memo: firstLine(r.memo) }))", replace: ".map((r) => ({ r, memo: String(r.memo ?? '').trim() }))" },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });

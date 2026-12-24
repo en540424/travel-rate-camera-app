@@ -125,6 +125,28 @@ export function addRecordUndo(log: AssistRecordLog, outcomes: readonly AssistRec
   return { batches, last: { kind: 'undo', outcomes } };
 }
 
+/** 最後の操作に、書けたか分からない物が残っている（その間は次の「付ける」「取り消す」を受けない） */
+export const recordResultUnknown = (log: AssistRecordLog): boolean => log.last?.outcomes.some((o) => o.status === 'unknown') ?? false;
+
+/**
+ * 決め直した結果を控えへ。`before`＝決め直す前の `log.last.outcomes`。前に入れた物は入れ直さず、新しく分かった物だけを足す。
+ * 追加で分かった物は、**その保存と同じ 1 回分**に入れる（不明の間は次の操作を受けないので、最後の 1 回分がその保存）
+ */
+export function addRecordSettled(
+  log: AssistRecordLog, outcomes: readonly AssistRecordOutcome[], keys: ReadonlyMap<string, string>,
+): AssistRecordLog {
+  const last = log.last;
+  if (last === null) return log;
+  const found = outcomes.filter((_, n) => last.outcomes[n].status === 'unknown');
+  const settled = { kind: last.kind, outcomes };
+  if (last.kind === 'undo') return { ...addRecordUndo(log, found), last: settled };
+  const added = addRecordSave(EMPTY_RECORD_LOG, found, keys).batches.flat();
+  const own = last.outcomes.some((o) => o.status === 'done');
+  const batches = added.length === 0 ? log.batches
+    : own ? [...log.batches.slice(0, -1), [...log.batches[log.batches.length - 1], ...added]] : [...log.batches, added];
+  return { batches, last: settled };
+}
+
 /** 「取り消す」で戻る、一番新しい保存 1 回分のうち、今も付けたままの物 */
 export function undoableRecords(log: AssistRecordLog, rows: readonly AssistRecordRow[] | null): AssistRecordItem[] {
   for (let n = log.batches.length - 1; n >= 0; n -= 1) {

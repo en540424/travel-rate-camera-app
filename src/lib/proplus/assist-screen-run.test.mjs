@@ -80,11 +80,12 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
       ...recordIo,
       list: async (id) => { if (env.listHold) await env.listHold; if (env.listFails) throw new Error('x'); return recordIo.list(id); },
       set: async (...a) => { log.sets += 1; if (env.hold) await env.hold; return env.set ? env.set(recordIo, ...a) : recordIo.set(...a); },
-      clear: async (...a) => { if (env.hold) await env.hold; return recordIo.clear(...a); },
-      read: async (id) => { if (env.readFails) throw new Error('x'); return recordIo.read(id); },
+      clear: async (...a) => { log.clears += 1; if (env.hold) await env.hold; return env.clear ? env.clear(recordIo, ...a) : recordIo.clear(...a); },
+      read: async (id) => { if (env.readHold) await env.readHold; if (env.readFails) throw new Error('x'); return recordIo.read(id); },
     }),
   };
   log.sets = 0;
+  log.clears = 0;
   // 書き換えて描き直せる偽の store（本物の `apply` と同じく、失敗なら元のまま・結果が不明なら `saveUnknown`）
   const store = { data, access, loadStatus, saveUnknown, activeTrip: null, focus: 0, deleted: NONE, version: 0, listeners: new Set() };
   const subscribe = (run) => { store.listeners.add(run); return () => store.listeners.delete(run); };
@@ -180,7 +181,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
   store.activeTrip = activeTripId === null ? null : { id: activeTripId, name: 'パリの旅', archived_at: null };
   const recordStores = {
     '@/stores/deleted-trips-store': { useDeletedTripsStore: Object.assign((sel) => sel({ ids: useStore().deleted }), { getState: () => ({ ids: store.deleted }) }) },
-    '@/stores/proplus-store': { useProPlusStore: { getState: () => ({ ...store, deleteIncomplete: false }) } },
+    '@/stores/proplus-store': { useProPlusStore: { getState: () => ({ deleteIncomplete: false, ...store }) } },
     '@/stores/trip-store': { useTripStore: Object.assign((sel) => sel({ activeTrip: useStore().activeTrip }), { getState: () => ({ activeTrip: store.activeTrip }) }) },
   };
   const recordShared = load('hooks/use-assist-records-shared.ts', {
@@ -1616,7 +1617,9 @@ test('記録の分類：書いている間は確認の画面のまま・「済�
   assert.ok(s.has(t('proplus.assist.records.saved', { count: 2 })), s.text());
 });
 
-for (const [name, patch] of [['権利が切れた', { access: 'read_only' }], ['旅行が完全削除の一覧に入った', { deleted: new Set([7]) }]]) {
+for (const [name, patch] of [['権利が切れた', { access: 'read_only' }], ['旅行が完全削除の一覧に入った', { deleted: new Set([7]) }],
+  ['Pro+ の保存の結果が不明になった', { saveUnknown: true }], ['Pro+ の完全削除が途中になった', { deleteIncomplete: true }],
+  ['Pro+ のデータが読めなくなった', { loadStatus: { status: 'unreadable' } }]]) {
   test(`記録の分類：書いている途中に${name} → 残りは書かない`, async () => {
     const s = await recordAnswer();
     await chooseBoth(s);
@@ -1734,4 +1737,154 @@ test('記録の分類の取り消し：書いている間は「戻しました�
     assert.equal(s.canTap(UNDO), false);
   });
   assert.ok(s.has(undone(2)), s.text());
+});
+
+// ─── 単位 C の独立検品：書けたか分からない間は、次の「付ける」「取り消す」を受けない ───
+const RELOAD = t('proplus.ui.tripLoadRetry');
+const saidUnknown = (s, kind, count) => s.has(t(kind === 'add' ? 'proplus.assist.records.unknown' : 'proplus.assist.records.undoUnknown', { count }));
+/** 本物の SQL で書いた後に投げ、行の読み直しと一覧の読み直しも失敗させる */
+const loseResult = (s, key, only = () => true) => {
+  s.env[key] = async (io, ...a) => { const n = await io[key](...a); if (!only(a[0])) return n; s.env.readFails = true; s.env.listFails = true; throw new Error('after'); };
+};
+const recover = async (s) => {
+  s.env.set = null; s.env.clear = null; s.env.readFails = false; s.env.listFails = false;
+  await s.tap(RELOAD);
+  await s.fresh();
+};
+const gate = async (s) => { await sleep(750); await s.rerender(); };
+/** 押せるなら押す（押せてしまった時に、事実と違う文が出るのを見るため） */
+const tapIf = async (s, name) => { const can = s.canTap(name); if (can) await s.tap(name); return can; };
+
+test('検品 中：付ける → 不明 → もう一度は受けない。読み直せたら「付けた」と言う', async () => {
+  const s = await recordAnswer();
+  await s.tap(recordName('クロワッサン', food));
+  await s.tap(review(1));
+  const oldSave = s.log.press.get(CHANGE);
+  loseResult(s, 'set');
+  await s.tap(CHANGE);
+  await s.fresh();
+  s.env.set = null;
+  await gate(s);
+  if (await tapIf(s, review(1))) await tapIf(s, CHANGE);
+  await s.run(() => oldSave());
+  assert.equal(s.has(t('proplus.assist.records.skippedFailed', { count: 1 })), false, s.text());
+  assert.ok(saidUnknown(s, 'add', 1), s.text());
+  assert.equal(s.canTap(review(1)), false);
+  assert.equal(s.log.sets, 1);
+  // 読み直しも失敗：同じ表示のまま
+  await s.tap(RELOAD);
+  await s.fresh();
+  assert.ok(saidUnknown(s, 'add', 1), s.text());
+  assert.equal(s.has(t('proplus.assist.records.skippedFailed', { count: 1 })), false, s.text());
+  await recover(s);
+  assert.ok(s.has(t('proplus.assist.records.saved', { count: 1 })), s.text());
+  assert.equal(saidUnknown(s, 'add', 1), false);
+  assert.equal(s.has(RELOAD), false);
+});
+
+test('検品 中：取り消す → 不明 → もう一度は受けない。読み直せたら「戻した」と言う', async () => {
+  const s = await recordsAdded();
+  const oldUndo = s.log.press.get(UNDO);
+  loseResult(s, 'clear');
+  await s.tap(UNDO);
+  await s.fresh();
+  s.env.clear = null;
+  await gate(s);
+  await tapIf(s, UNDO);
+  const clears = s.log.clears;
+  await gate(s);
+  await s.run(() => oldUndo());
+  assert.equal(s.log.clears, clears, '前に描いた時のボタンでも書かない');
+  assert.equal(s.has(t('proplus.assist.records.keptFailed', { count: 2 })), false, s.text());
+  assert.equal(s.has(t('proplus.assist.records.keptFailed', { count: 1 })), false, s.text());
+  assert.ok(saidUnknown(s, 'undo', 2), s.text());
+  assert.equal(s.canTap(UNDO), false);
+  await recover(s);
+  assert.equal(saidUnknown(s, 'undo', 2), false, s.text());
+  assert.ok(s.has(undone(2)), s.text());
+});
+
+test('検品 中：1 件は付き 1 件は不明 → 取り消しは受けない。決め直した物は同じ 1 回分に入り、1 回で両方戻る', async () => {
+  const s = await recordAnswer();
+  await chooseBoth(s);
+  // 記録 1（クロワッサン）の書き込みだけ結果を失う
+  loseResult(s, 'set', (id) => id === 1);
+  await s.tap(CHANGE);
+  await s.fresh();
+  await gate(s);
+  await tapIf(s, UNDO);
+  assert.deepEqual(await categories(s), ['food', 'transport', 'souvenir', null, null]);
+  assert.equal(s.canTap(UNDO), false);
+  assert.ok(saidUnknown(s, 'add', 1) && s.has(t('proplus.assist.records.saved', { count: 1 })), s.text());
+  await recover(s);
+  assert.ok(s.has(t('proplus.assist.records.saved', { count: 2 })), s.text());
+  await gate(s);
+  await s.tap(UNDO);
+  assert.deepEqual(await categories(s), [null, null, 'souvenir', null, null]);
+  assert.ok(s.has(undone(2)), s.text());
+  assert.equal(s.canTap(UNDO), false);
+});
+
+test('検品 中：決め直しの途中も、次の操作を受けない', async () => {
+  const s = await recordAnswer();
+  await chooseBoth(s);
+  loseResult(s, 'set', (id) => id === 1);
+  await s.tap(CHANGE);
+  await s.fresh();
+  let release;
+  s.env.readHold = new Promise((r) => { release = r; });
+  await recover(s);
+  await gate(s);
+  assert.equal(s.canTap(UNDO), false, s.text());
+  assert.equal(s.canTap(review(1)), false, s.text());
+  await s.run(async () => { release(); await sleep(20); });
+  s.env.readHold = null;
+  await s.fresh();
+  assert.ok(s.canTap(UNDO), s.text());
+});
+
+test('記録の分類：書いた後の「別の相談」は本体を作り直して読み直す。書いていなければ読み直さない', async () => {
+  const another = async (s) => {
+    await s.tap(t('proplus.assist.another'));
+    await s.run(() => s.log.alerts.at(-1).buttons[1].onPress());
+    await s.fresh();
+  };
+  const unwritten = await recordAnswer();
+  const before = unwritten.log.reads.length;
+  await another(unwritten);
+  assert.equal(unwritten.log.reads.length, before);
+  const s = await recordsAdded();
+  const reads = s.log.reads.length;
+  await another(s);
+  assert.ok(s.log.reads.length > reads, String(s.log.reads.length));
+});
+
+test('記録の分類：16 件以上は、最初の件数は全部・確認は「16件のうち15件」', async () => {
+  const s = await mount({ consented: true, records: Array.from({ length: 16 }, (_, n) => [n + 10, 7, `メモ${n}`, null]) });
+  assert.ok(s.has(t('proplus.assist.start.uncategorized', { count: 16 })), s.text());
+  await s.tap(USE);
+  assert.ok(s.has(t('proplus.assist.dropped', { section: t('proplus.assist.section.records'), used: 15, total: 16 })), s.text());
+});
+
+test('記録の分類：案の横のメモは今の値（1 行目）', async () => {
+  const s = await recordAnswer();
+  await s.db.runAsync("UPDATE conversion_history SET memo = '直したメモ' || char(10) || '2行目' WHERE id = 1");
+  await s.change({ focus: 1 });
+  await s.fresh();
+  assert.ok(s.has(draftLine('直したメモ', food)), s.text());
+  assert.equal(s.has(draftLine('クロワッサン', food)), false);
+  assert.equal(s.has('2行目'), false);
+});
+
+test('取り消しで残した予定：戻した件数と残した予定を言い、失敗にしない', async () => {
+  const data = DATA();
+  data.events.push(event('e2', '朝食', '2026-12-30T08:00'));
+  const s = await answered('schedule_improve', { engine: true, data, answer: [{ kind: 'move_event', ref: 1, start: '12:00' }, { kind: 'move_event', ref: 2, start: '09:00' }] });
+  await saveNth(s, 0, 1);
+  await s.edit((st) => ({ ...st, events: st.events.map((e) => (e.id === 'e2' ? { ...e, updatedAt: '2027-01-01T00:00:00.000Z' } : e)) }));
+  await s.fresh();
+  await s.tap(UNDO);
+  await wait(s);
+  assert.ok(s.has('朝食') && s.has(t('proplus.assist.undo.done', { count: 1 })), s.text());
+  assert.equal(s.has(t('proplus.error.saveFailed')) || s.has(t('proplus.assist.undo.failed')), false, s.text());
 });

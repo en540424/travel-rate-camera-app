@@ -1073,7 +1073,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.assist.start.uncategorized': { one: '{count} nota sem categoria', other: '{count} notas sem categoria' },
   'proplus.assist.records.saved': { one: 'Categoria definida em {count} registro', other: 'Categoria definida em {count} registros' },
   'proplus.assist.records.skippedAlready': { one: '{count} registro já tinha categoria e não foi alterado', other: '{count} registros já tinham categoria e não foram alterados' },
-  'proplus.assist.records.skippedGone': { one: '{count} registro não existia mais e ficou sem definir', other: '{count} registros não existiam mais e ficaram sem definir' },
+  'proplus.assist.records.skippedGone': { one: 'A categoria não foi aplicada a {count} registro porque ele não existe mais', other: 'A categoria não foi aplicada a {count} registros porque eles não existem mais' },
   'proplus.assist.records.skippedFailed': { one: 'Não foi possível salvar {count} registro', other: 'Não foi possível salvar {count} registros' },
   'proplus.assist.records.skippedBlocked': { one: '{count} registro não pode ser alterado agora', other: '{count} registros não podem ser alterados agora' },
   'proplus.assist.records.unknown': { one: 'Não foi possível confirmar se {count} registro recebeu categoria', other: 'Não foi possível confirmar se {count} registros receberam categoria' },

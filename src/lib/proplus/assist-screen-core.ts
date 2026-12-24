@@ -11,11 +11,11 @@ import { formatTripPeriod } from '../../utils/trip-period-core';
 import { AI_BLOCK_KEYS, askFactKey, ASK_PROMPT_KEY, ASK_TOO_LONG_KEY, HANDOFF_KEYS, matchRule, type AiBlock, type AskFact, type LocalAnswer } from './ask-route-core';
 import type { AssistDraftCheck, AssistProblemCode } from './assist-answer-core';
 import type { AssistKeptReason, AssistUndone } from './assist-apply-core';
-import { assistRecordTargets, type AssistDropped, type AssistPreview, type AssistPreviewField } from './assist-context-core';
+import { type AssistDropped, type AssistPreview, type AssistPreviewField } from './assist-context-core';
 import type { AssistApplied, AssistDraft, AssistRef, AssistRequestBody, AssistSection, AssistUse, EventTimes as DraftTimes } from './assist-contract-core';
 import { ASSIST_WRITE_BLOCK_KEYS, type AssistFlowNotice, type AssistQuota, type AssistStage, type AssistWriteBlock } from './assist-flow-core';
 import { ASSIST_CHARGE_KEYS, ASSIST_CONTEXT_KEYS, ASSIST_NOTICE_KEYS, type AssistJudgement, type AssistNotice } from './assist-read-core';
-import { assistContextRecords, type AssistRecordKind, type AssistRecordOutcome, type AssistRecordRow, type AssistRecordStatus } from './assist-records-core';
+import { type AssistRecordKind, type AssistRecordOutcome, type AssistRecordStatus } from './assist-records-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import type { OpenedTripGate } from './opened-trip-core';
 import { isLive, type ProPlusLoadStatus, type ProPlusStateV2 } from './proplus-v2-core';
@@ -352,7 +352,8 @@ export type AssistStartUse = (typeof ASSIST_START_USES)[number];
 export type AssistUseRow = { use: AssistStartUse; label: string; sub: string | null; disabled: boolean };
 
 /** 記録の読み取りの状態（`use-assist-records`） */
-export type AssistStartRecords = { status: 'loading' | 'failed' | 'ready'; rows: readonly AssistRecordRow[]; readOnly: boolean };
+/** `count`＝分類の候補を頼める記録の件数（`ready` の時だけ使う。記録の一覧が変わった時にだけ数える） */
+export type AssistStartRecords = { status: 'loading' | 'failed' | 'ready'; count: number; readOnly: boolean };
 
 /**
  * 件数は端末の値が読めている時だけ（読めていない・保存の結果が不明の間は出さない）。
@@ -360,7 +361,7 @@ export type AssistStartRecords = { status: 'loading' | 'failed' | 'ready'; rows:
  */
 export function startUseRows(plus: TripHubPlus, data: ProPlusStateV2, tripId: number, t: TypedTranslator, records: AssistStartRecords): AssistUseRow[] {
   const s = plus.kind === 'ready' && plus.notice === null ? plus.sections : null;
-  const targets = records.status === 'ready' ? assistRecordTargets(assistContextRecords(records.rows), tripId).length : null;
+  const targets = records.status === 'ready' ? records.count : null;
   const subOf = (use: AssistStartUse): string | null => {
     if (use === 'record_category') {
       if (records.status !== 'ready') return t(records.status === 'loading' ? 'proplus.ui.loading' : 'proplus.ask.unreadable');

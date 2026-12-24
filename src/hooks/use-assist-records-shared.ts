@@ -26,6 +26,7 @@ export type AssistRecords = {
   readOnly: boolean;
   write: (kind: AssistRecordKind, items: readonly AssistRecordItem[]) => Promise<AssistRecordOutcome[]>;
   settle: (kind: AssistRecordKind, outcomes: readonly AssistRecordOutcome[]) => Promise<AssistRecordOutcome[]>;
+  reload: () => void;
 };
 
 type Read = { tripId: number; revision: number } & ({ status: 'ready'; rows: AssistRecordRow[] } | { status: 'failed' });
@@ -39,7 +40,7 @@ export function useAssistRecordsFrom(io: AssistRecordIo, tripId: number): Assist
   const isProRef = useRef(isPro);
   useEffect(() => { isProRef.current = isPro; }, [isPro]);
   const [read, setRead] = useState<Read | null>(null);
-  /** 書くたびに進める。前の番号の読み取りは古い */
+  /** 書くたび・読み直しを頼むたびに進める。前の番号の読み取りは古い */
   const [revision, setRevision] = useState(0);
 
   useFocusEffect(
@@ -71,9 +72,12 @@ export function useAssistRecordsFrom(io: AssistRecordIo, tripId: number): Assist
     [io, tripId],
   );
 
+  /** 一覧をもう一度読む（書かない） */
+  const reload = useCallback(() => setRevision((n) => n + 1), []);
+
   const current = read !== null && read.tripId === tripId && read.revision === revision ? read : null;
   const status = current === null ? 'loading' : current.status;
   const rows = current?.status === 'ready' ? current.rows : NONE;
   const readOnly = isTripReadOnly(isPro, tripId, recordingTripId);
-  return useMemo(() => ({ status, rows, readOnly, write, settle }), [status, rows, readOnly, write, settle]);
+  return useMemo(() => ({ status, rows, readOnly, write, settle, reload }), [status, rows, readOnly, write, settle, reload]);
 }

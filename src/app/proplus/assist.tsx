@@ -40,6 +40,7 @@ import { useTripHub } from '@/hooks/use-trip-hub';
 import { useAppLanguage, useT, type MessageKey } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
 import { matchRule, routeConsult } from '@/lib/proplus/ask-route-core';
+import { assistRecordTargets } from '@/lib/proplus/assist-context-core';
 import { assistContextRecords } from '@/lib/proplus/assist-records-core';
 import {
   appliedLines, assistOpenedKind, assistScreenGate, assistTripOf, blocksAsk, blockText, draftViews, dropKeys, failureView, handoffRow, leaveKeys, linkLines,
@@ -111,6 +112,9 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   const nowMs = now.getTime();
   const flow = useApplyFlow();
   const recordStore = useAssistRecords(tripId);
+  // 打つたびに全部の記録を作り直さない・数え直さない
+  const records = useMemo(() => assistContextRecords(recordStore.rows), [recordStore.rows]);
+  const uncategorized = useMemo(() => assistRecordTargets(records, tripId).length, [records, tripId]);
 
   // 押した文。記録のメモの読み取りはこの文だけ
   const [asked, setAsked] = useState<{ text: string; n: number } | null>(null);
@@ -134,7 +138,7 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   const ended = hub.base.kind === 'trip' && hub.base.trip.ended;
   const assistant = useAssistant({
     access, loadStatus, deleteIncomplete, data, tripId, trip, tripEnded: ended, editable: access === 'full' && !saveUnknown, saveUnknown,
-    records: assistContextRecords(recordStore.rows), hub, history, saving: flow.busy, save: flow.run,
+    records, hub, history, saving: flow.busy, save: flow.run,
   }, recordStore);
   const { stage, recordLines } = assistant;
   // Pro+ のデータか記録を書いている
@@ -323,6 +327,7 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
           />
         )}
         {saveErrors}
+        {assistant.recordUnknown && <SecondaryButton title={t('proplus.ui.tripLoadRetry')} onPress={assistant.reloadRecords} />}
         <AssistDraftList drafts={views} onToggle={(key) => { clearErrors(); assistant.toggle(key); }} />
         {reason !== null && <Notice tone="danger">{reason}</Notice>}
         {selectable && (
@@ -382,7 +387,7 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
             )}
             <ThemedText style={pp.h2}>{t('proplus.assist.intro.heading')}</ThemedText>
             <SectionCard padding={0}>
-              {startUseRows(hub.plus, data, tripId, t, recordStore).map((row) => (
+              {startUseRows(hub.plus, data, tripId, t, { status: recordStore.status, count: uncategorized, readOnly: recordStore.readOnly }).map((row) => (
                 <View key={row.use}>
                   <SettingRow label={row.label} shrinkValue onPress={trip === null || row.disabled ? undefined : () => start(row.use)}
                     expanded={row.use === 'packing_destination' ? destination !== null
