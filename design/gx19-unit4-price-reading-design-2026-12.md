@@ -1,4 +1,6 @@
-# GX-19 単位 4：CHF・ZAR・AED・SAR・EGP の値札の読み取り（設計だけ）
+# GX-19 単位 4：CHF・ZAR・AED・SAR・EGP の値札の読み取り（実装済み・門は閉じたまま）
+
+**実装済み。5 通貨とも門は閉じたまま（`OPEN_SPEC_CURRENCIES` に足していない）。** 実装後の独立検品の直しと決定は §0-3。下の §0-1・§0-2・§9-2 は、設計の時の記録。
 
 | 版 | 日付 | 内容 |
 |---|---|---|
@@ -101,6 +103,39 @@
 数える時の変え方は付録 B の終わりに書いた。
 
 **直さずに残した事**：`Uhr` で始まる行を証拠に数える式のため、時計の値札（`Uhr Tissot`）が在ると画面の `Fr.` が全部下がる。`Uhr` だけの行に狭めると、`Konzert Fr. 20.00`⏎`Uhr Eintritt Fr. 12.–` の 20 が確かになったので、狭めない（§8-1）
+
+### 0-3. 実装後の独立検品の直し（2026-12-25）
+
+検品の結果：CHF は合格・AED・SAR・EGP は規則の合格（門は閉じる）・ZAR は直してから。伏せた見本の間違いの確かは 5 通貨とも 0、既存 28 通貨の差 0。
+
+**直した（向きは「確か → 候補だけ」だけ。語と式の正は付録 A）**
+
+1. ZAR：タイヤの大きさの `/` が落ちた形・空白の形・`65-R15`（`TYRE_BEFORE`。印のすぐ前だけ）
+2. ZAR：`rival` に `acceptability`（規則の証明書の番号）
+3. ZAR：`entrance`・`entry`・`access`・`min`・`mins`・`km` と `from` が同じ行に在れば `rivalLine`（道の `from` が値段の証拠に化けるため）。`on the R62`・`along the R62` も
+4. CHF・ZAR：量の証拠の式は大文字と小文字を分ける（`5G`・`3 G` を量にしない）。`g`・`ml`・`mL`・`dl`・`dL` は今までどおり。大文字の `G`（`500G`）は量に数えなくなる
+5. CHF：`rivalBefore` に休みの語（`geschlossen`・`betriebsferien`・`ferien`・`fermé`・`chiuso`。額との間の `ab` などは 16 字まで）
+6. ZAR：`inverter`・`refrigerant`・`aircon`・`btu` の在る行の、`R`＋1〜3 桁は値段に数えない（`numbered.anyLine`。同じ行の 4 桁の額は下げない）
+7. CHF：`N.–`（`.-`・`.—` も）のすぐ後ろに数字が続く額（`Fr. 24.–28.`・`Fr. 4.–50`）は、候補だけ（`dashTouching`）。空白を挟んだ形は対象外
+
+**消した**（動きが変わらない事を確かめた）：EGP の弱い印の `£`・右の半分の行の「2 桁だけ」（`cents4`）。検品が挙げた `Fr` の後ろの `Uhr`／`h` は、`Fr 8 h Fr. 12.–` の 8 が確かになるので**消していない**。
+
+**決定（変えない）**
+
+- CHF `Turnen Kinder Fr. 16.30`⏎`Turnen Erwachsene Fr. 19.30` が両方確か：§8-2 の 3 として許す
+- ZAR の `Exit`・`Queue here`・`Burger R89` だけの札が候補だけ・CHF の営業時間の在る献立・`AED 99 only` が候補だけ：今のまま（安全の側）
+- AED・SAR・EGP の `border` の札で、値が正しい確か：今のまま
+- 外貨の行を消した後の文で証拠を作るので、メインだけ確かになる事が在る：メインは今は候補しか使わないので、動きは変えない
+
+**規則の不足（直していない）**：印の無いコンマの小数（`26,00/kg`・`9,50`）は、候補にも出ない（検品で 2 額）。
+
+### 0-4. 門を開ける時に直す試験
+
+- `src/utils/extract-prices-gate.test.mjs`：4 件（閉じている例）
+- `src/utils/price-reading-spec.test.mjs`：1 件
+- `src/utils/price-reading-unit4.test.mjs`：§10 の 1 件（門は閉じたまま）
+- 翻訳の配線の試験（`translation-wiring`）：1 件
+- **EGP を開ける時だけ** `src/lib/price-currency-marker.test.mjs` の N-1 (a)：前は隠していた `USD4 E£12.50` を翻訳タブが出すようになる。**開ける前に決めが要る**
 
 ## 1. 値札の書き方（資料で確かめた物）
 
@@ -240,13 +275,13 @@
 
 ### 4-2. `STRICT`
 
-作り手 `dot()` を 1 つ作る（単位 3 の `comma()` と同じ役割。小数の記号が点の 5 通貨用）。**語の一覧と式の正は付録 A**（試作で動いた物そのまま。これで全部で、続きは無い）。下の表は読むための要約。
+作り手 `dot()` を 1 つ作る（単位 3 の `comma()` と同じ役割。小数の記号が点の 5 通貨用）。**語の一覧と式の正は付録 A**（これで全部で、続きは無い）。下の表は読むための要約。
 
 | 欄 | CHF | ZAR | AED | SAR | EGP |
 |---|---|---|---|---|---|
 | `explicit` | `chf` `sfr.` | `zar` `rand` | `aed` | `sar` | `egp` `e£` `£e` `l.e.` |
 | `shared` | `fr.` `franken` `francs` `franchi` | `r` | `dhs` `dh` `dirhams` | `sr` `s.r.` `riyals` | `le` |
-| `weak`（書いてある形） | `FR`・`fr`・`FR.` | `r` | `dhs`・`dh`（小文字） | `sr`・`Sr` | `£`・`le`・`Le` |
+| `weak`（書いてある形） | `FR`・`fr`・`FR.` | `r` | `dhs`・`dh`（小文字） | `sr`・`Sr` | `le`・`Le` |
 | `symbol` | `fr.` `sfr.` と語 | `r` `rand` | `dhs` `dh` と語 | `sr` と語 | `e£` `£e` `le` `£` |
 | `token` | 5 通貨とも同じ `DOT_TOKEN`（§5-1） | 〃 | 〃 | 〃 | 〃 |
 | `scale` | `Mio` `Mrd` `Mia` `Tsd` `tausend` `Million(en)` `Milliarde(n)` `mille`（`Mille-feuille` は除く） `milliers` `millions` `milliard(s)` `mila` `milione/i` `miliardi` | `million` `mil` `mill` `mn` `bn` `billion` `thousand` `miljoen` `miljard` `duisend` | `mn` `bn` `thousand`＋共通の英語 | 〃 | 〃 |
@@ -255,10 +290,11 @@
 | `proof`（値段の側の証拠。§5-2b） | `Fr.` の、時刻か日付に読める小数 | `R`＋1〜3 桁の整数 | — | — | — |
 | `rival`（画面） | 曜日が 2 つ並ぶ（空白で並ぶ略した曜日も）・`Fr` のほかの曜日＋時刻か日付・略した曜日だけの行・月の名だけの行（略した月も）・時刻の形・開館時間の語・CFA とポリネシアなどのフラン（§5-3） | `N1`・`M5` の形・道路と標識の語・距離・矢印・**道の名だけの行**・**番号の見出しだけの行**・年齢の制限・規則・整理券の語（§5-4） | `MAD`・モロッコの名前 | `QAR` `QR` `OMR` `YER` `IRR` `SCR`・国の形容詞・番号の見出しだけの行 | `GBP`・`UK`・`sterling`・仏語の日付・番号の見出しだけの行 |
 | `rivalLine`（行） | — | 番地・大きさ・型番の語 | — | — | — |
+| 実装後に足した語 | §0-3 の 5（`rivalBefore`） | §0-3 の 2・3（`rival`・`rivalLine`） | — | — | — |
 | `rivalDecimal` | — | 小数 2 桁の額には、`rival`・`rivalLine` の代わりに**すぐ前の語だけ**を見る（`Route` `Exit` `Model` `Size` `Ref` `Reg.` など） | — | — | — |
-| `rivalBefore` | `bis`・`jeden`・`am`・**曜日のすぐ後ろの**横線と `/` で終わる | — | — | — | — |
+| `rivalBefore` | `bis`・`jeden`・`am`・休みの語（§0-3 の 5）・**曜日のすぐ後ろの**横線と `/` で終わる | — | — | — | — |
 | `rivalAfter` | `.`＋空白か終わり（`24.12.`）・`Uhr`・`h`・横線＋時刻の形か 1〜2 桁の整数 | — | — | — | — |
-| `numbered` | — | `R`：直前が見出しの語かタイヤの `195/65`（3 桁まで）・行に部屋かタイヤの語（2 桁まで） | — | `SR`：直前が見出しの語（3 桁まで。`Ticket` `Table` など値段の見出しにもなる語は除く） | `LE`：同じ |
+| `numbered` | — | `R`：直前が見出しの語かタイヤの大きさ（`195/65`・`195 65`・`65-R15`。3 桁まで）・行に部屋かタイヤの語（2 桁まで）・行に冷媒の語（`inverter` など。3 桁まで） | — | `SR`：直前が見出しの語（3 桁まで。`Ticket` `Table` など値段の見出しにもなる語は除く） | `LE`：同じ |
 | `note` | 5 通貨とも「印＋倍の語」「in＋倍の語」「印＋`'000`」「`in CHF 1'000`・`CHF in 1000`・`(R000)`」「百万・十億の語で始まる行」 | ＋`Rand thousands`・`Rm` だけの行・`in Rm` | ＋アラビア文字の千・百万の語 | 〃 | 〃 |
 | `quantity` | 5 通貨とも同じ量の語（§5-1） | 〃 | 〃 | 〃 | 〃 |
 | `quoteGroup` | `'` `’` 以外の引用符＋3 桁（§5-3） | — | — | — | — |
@@ -327,7 +363,7 @@
 
 ### 5-2. 行が分かれた形
 
-- **右の半分の行**：画面に「区切り（`.` `,` `:` `·` と、全角・小さい形のコロン）＋2 桁」「`(90)`」「**2 桁だけ**」「`9 9`」「上付きの数字だけ（`⁹⁹`）」「上付き 2 字＋語（`⁹⁹ each`）」「2 桁＋`/`・語・小さい単位」で始まる行が在れば、その画面の**整数を確かにしない**（単位 3 の `cents` と同じ形。棚札の上付きの小数が別の行になる国なので、2 桁だけの行も入れる）
+- **右の半分の行**：画面に「区切り（`.` `,` `:` `·` と、全角・小さい形のコロン）＋2 桁」「`(90)`」「**2 桁だけ**（これは単位 2 の `CENTS_LINE` と `splitWhole` が止めるので、`cents4` には書かない）」「`9 9`」「上付きの数字だけ（`⁹⁹`）」「上付き 2 字＋語（`⁹⁹ each`）」「2 桁＋`/`・語・小さい単位」で始まる行が在れば、その画面の**整数を確かにしない**（単位 3 の `cents` と同じ形。棚札の上付きの小数が別の行になる国なので、2 桁だけの行も入れる）
 - **左の半分の行**：画面に「数＋コロン（全角・小さい形も）」で終わる行が在れば、**後ろの印だけの、ちょうど 2 桁の整数**を確かにしない（`4:`⏎`50 CHF`＝4.50 の読み崩れ。`a13914f` の `splitColon`）。3 桁の整数・小数・前の印の額は下げない（`4:`⏎`120 CHF`・`4:`⏎`12.50 CHF` は確か）
 - **上付きのセントが次の行の語とつながる形**（`R12`⏎`99 White Bread`・`R1 299`⏎`99 WAS R1 599`）：前の印＋整数で終わる行の次の行が、**ちょうど 2 桁**で始まる時、**その額だけ**確かにしない（`pairCents`）。2 桁の後ろが `%`・`.`／`,`／`:`／`/`／`-`＋数字なら数えない（`R99`⏎`50% OFF`・`10:00 - 17:00` は 99 が確かのまま）。**ZAR と CHF だけ**。AED・SAR・EGP は残る動き（§8-2 の 12）。仕組みは今の `brokenDigits` の組に 1 行足すので、同じ画面に同じ書き方の額がもう 1 つ在れば、それも候補だけになる
 - `CHF 12.`⏎`50` は前だけを値にしない（今のまま）。`R`⏎`129.99`・`AED`⏎`199` は印が付かない（候補だけ・出ない）
@@ -351,7 +387,7 @@
 | 「品名＋額」で終わる、**ちがう行が 2 つ以上** | `Suppe Fr. 7.50`⏎`Salat Fr. 8.50` | −13 | `Cappuccino R38`⏎`Flat White R42` | −44 |
 | 額のすぐ前の語 | `statt`（−2）・`au lieu de`（−2）・`Eintritt`・`Entrée`・`Ingresso`・`Erwachsene`・`Adulte(s)`・`Portion`（−1 ずつ） | −10 | `from`（−1）・`was`（−2）・数＋`for`（`2 for R50`。−2） | −5 |
 | 額のすぐ後ろの語 | `pro`（−2）・`par`（−1）・`inkl`（−1）・`/単位`（`/kg` `/100 g` `/Std.` など。−2） | −6 | `each`（−2）・`per`（−6）・`pp`（−4）・`p.p.`（−2）・`incl`（−1）・`/単位`（−1） | −16 |
-| 画面のどこかの量 | 数＋`g`（−5）・`dl`（−2） | −7 | 数＋`g`（−8）・`ml`（−2） | −10 |
+| 画面のどこかの量（大文字と小文字を分ける。§0-3 の 4） | 数＋`g`（−5）・`dl`（−2） | −7 | 数＋`g`（−8）・`ml`（−2） | −10 |
 | 全部を外す | | −84 | | −82 |
 
 - **「品名＋額」の行の数え方**：行の終わりが印＋数で、前に 3 字以上続く文字が在る行。同じ文の行は 1 つと数える。次の行は数えない：番地・大きさ・型番の語の在る行（`rivalLine`。この行は、ほかの証拠にも使わない）、額のすぐ前が見出しの語（`Room R12`）か、`bis`・`jeden`・曜日＋横線（`Jeden Fr. 19.00`）の行、行に部屋かタイヤの語の在る行
@@ -885,13 +921,14 @@
 
 ## 付録 A. `STRICT` の 5 通貨の表（この節が、語の一覧と式の正）
 
-試作で動いた物そのまま（第 3 版）。**値段の側の証拠の表は `CHF_PROOF`・`ZAR_PROOF`、見出しの語の表は `PLACE_HEADS`・`NUMBER_HEADS`**。`HS`・`LETTER`・`UNIT2_WORDS`・`ENGLISH_SCALE`・`scales()`・`own()`・`nextLine()` は `a13914f` の `price-reading-strict.ts` に在る物。実装では、名前と置き場は変えてよいが、語を足す・外す時はこの節と §9-1 を先に直す。型の検査（`tsc`）はしていない（写しは node の型を外す読み込みで動かした）。
+実装の版（§0-3 の直しを含む）。**値段の側の証拠の表は `CHF_PROOF`・`ZAR_PROOF`、見出しの語の表は `PLACE_HEADS`・`NUMBER_HEADS`**。`HS`・`LETTER`・`UNIT2_WORDS`・`ENGLISH_SCALE`・`scales()`・`own()`・`nextLine()` は `a13914f` の `price-reading-strict.ts` に在る物。実装では、名前と置き場は変えてよいが、語を足す・外す時はこの節と §9-1 を先に直す。
 
 ```ts
-// ── 単位 4 ──
+// ── 単位 4（小数の記号が点の 5 通貨。設計 単位 4 §4-2・付録 A） ──
+type Rewrite = readonly [RegExp, string | ((found: string, ...groups: string[]) => string)];
 const DOT_TOKEN = /^(?:[1-9]\d{0,2}|(?:0|[1-9]\d{0,4})[.,]\d{2}|[1-9]\d{0,2}(?:,\d{3})+(?:\.\d{2})?|[1-9]\d{0,2}(?:\.\d{3})+,\d{2})$/;
-/** 右の半分だけの行（区切り＋2 桁・`(90)`・2 桁だけ・`9 9`・上付きの数字だけ・2 桁＋`/`・語・小さい単位） */
-const cents4 = (minor: string): RegExp => new RegExp(`^\\s*(?:[.,:\\u00b7\\uff1a\\ufe55]\\s*\\d{2}(?!\\d)|\\(\\s*\\d{2}\\s*\\)\\s*$|\\d\\s\\d\\s*$|[\\u2070\\u00b9\\u00b2\\u00b3\\u2074-\\u2079]{2}(?![\\d\\u2070-\\u2079])|[\\u2070\\u00b9\\u00b2\\u00b3\\u2074-\\u2079]\\s*$|\\d{2}\\s*(?:$|\\/|(?:${UNIT2_WORDS}|${minor})(?![${LETTER}])))`, 'i');
+/** 右の半分だけの行（区切り＋2 桁・`(90)`・`9 9`・上付きの数字だけ・2 桁＋`/`・語・小さい単位） */
+const cents4 = (minor: string): RegExp => new RegExp(`^\\s*(?:[.,:\\u00b7\\uff1a\\ufe55]\\s*\\d{2}(?!\\d)|\\(\\s*\\d{2}\\s*\\)\\s*$|\\d\\s\\d\\s*$|[\\u2070\\u00b9\\u00b2\\u00b3\\u2074-\\u2079]{2}(?![\\d\\u2070-\\u2079])|[\\u2070\\u00b9\\u00b2\\u00b3\\u2074-\\u2079]\\s*$|\\d{2}\\s*(?:\\/|(?:${UNIT2_WORDS}|${minor})(?![${LETTER}])))`, 'i');
 
 /** 止めるためだけに見るアラビア文字（読む印ではない）：千・百万・十億の語（前後がアラビア文字でない時だけ。`الفطور` は朝食）と、小さい単位 */
 const ARABIC_SCALE = String.raw`(?:^|[^\u0621-\u064a])[\u0628\u0644\u0648]?(?:[\u0627\u0623]\u0644\u0641|[\u0627\u0622]\u0644\u0627\u0641|\u0645\u0644\u064a\u0648\u0646|\u0645\u0644\u0627\u064a\u064a\u0646|\u0645\u0644\u064a\u0627\u0631)(?![\u0621-\u064a])`;
@@ -904,7 +941,6 @@ const FILS = '\\u0641\\u0644\\u0633', HALALA = '\\u0647\\u0644\\u0644(?:\\u0629|
  */
 const DIGIT_RUN = /[\d\u0660-\u0669\u06f0-\u06f9.,'\u2019\u066b\u066c\u060c:\/-]+(?:[^\S\r\n]\d{3}(?![\d\u0660-\u0669\u06f0-\u06f9\u066b\u066c\u060c])(?:[.,]\d{1,2})?)*/g;
 const FOREIGN_DIGITS = /[\u0660-\u0669\u06f0-\u06f9]|\d[\u066b\u066c\u060c]\d/;
-type Rewrite = readonly [RegExp, string | ((found: string, ...groups: string[]) => string)];
 const NOT_MONEY: readonly Rewrite[] = [
   [DIGIT_RUN, (run) => (FOREIGN_DIGITS.test(run) ? " ' " : run)],
   [/%\d[\d.,]*/g, ' ) '],
@@ -919,8 +955,10 @@ const QUANTITY_4 = new RegExp(`^${HS}*(?:(?:ml|cl|dl|l|g|gr|kg|oz|pcs?|pieces?|s
 type Dot = {
   explicit: RegExp; shared: RegExp; weak: RegExp; symbol: RegExp; before: string; behind: string; words: string; under?: string; scale: string; minor: string; note?: string;
   rival: readonly RegExp[]; rivalLine?: RegExp; rivalBefore?: RegExp; rivalAfter?: RegExp; rivalDecimal?: RegExp; numbered?: Strict['numbered'];
-  rewrite?: readonly Rewrite[]; quoteGroup?: RegExp; spaced?: boolean; pairCents?: boolean; proof?: Strict['proof'];
+  rewrite?: readonly Rewrite[]; quoteGroup?: RegExp; spaced?: boolean; pairCents?: boolean; proof?: Strict['proof']; dashTouching?: RegExp;
 };
+/** 品名から消す横線（`28.–`・`28.-`・`28.—`）。`24.–28.` のように数が続く形は残す */
+const END_DASH = /(\d)\.[-\u2013\u2014]{1,2}(?![\d\-\u2013\u2014])/g;
 const dot = (d: Dot): Strict => ({
   explicit: d.explicit, shared: d.shared, weak: d.weak, weakNeedsTwoDigits: false, symbol: d.symbol, token: DOT_TOKEN,
   scale: new RegExp(`^${HS}*(?:[-\\u2010-\\u2015\\u2212]${HS}*)?(?:${d.scale})\\.?(?![${LETTER}])`, 'i'),
@@ -941,7 +979,7 @@ const dot = (d: Dot): Strict => ({
   ...own({ before: d.before, behind: d.behind, words: d.words }),
   cents: cents4(d.minor), colonSplit: true,
   nextLine: { ...nextLine(d.before, d.behind, '[.,]', ',', d.under ? `${UNIT2_WORDS}|${d.under}` : UNIT2_WORDS), pairCents: d.pairCents ? new RegExp(`(?:^|[^${LETTER}])(?:${d.before})${HS}?(\\d{1,3}(?:[,\\s]\\d{3})*)\\s*$`, 'i') : undefined },
-  rewrite: d.rewrite, quoteGroup: d.quoteGroup, spacedGroups: d.spaced, keepBoth: true, quantity: QUANTITY_4, proof: d.proof,
+  rewrite: d.rewrite, quoteGroup: d.quoteGroup, spacedGroups: d.spaced, keepBoth: true, quantity: QUANTITY_4, proof: d.proof, endDash: END_DASH, dashTouching: d.dashTouching,
 });
 
 /** 番号の見出しの語。語を足す・外すのは、この 2 つの表だけ。所ごとに除く語は、使う所に書く */
@@ -955,6 +993,8 @@ const headed = (mark: RegExp): Strict['numbered'] => ({ mark, before: new RegExp
 
 /** タイヤの大きさ（`195/65`・`195 / 65`・`31x10.5`） */
 const TYRE = String.raw`\d{3}\s?\/\s?\d{2}|\d{2}x\d{1,2}(?:\.\d{1,2})?`;
+/** 区切りが落ちた・崩れたタイヤの大きさ（`195 65`・`19565`・`195/65-`）。幅は末尾 5。印のすぐ前だけに使う（行だけの証拠には使わない） */
+const TYRE_BEFORE = String.raw`(?:^|[^\d])[1-3]\d5[^\S\r\n]?\/?[^\S\r\n]?[2-9][05][^\S\r\n]?-?`;
 /** 番号の見出しだけの行（`Room`・`Ticket No.`・`Reg.`・`195/65`）。次の行の番号が値段でないと分かる。値段の表の見出しにもなる語を除く */
 const LINE_EXCEPT = ['unit', 'stand', 'table', 'bus', 'size', 'sz', 'type', 'no', 'nr', 'under'];
 const LABEL_LINE = new RegExp(`^\\s*(?:(?:${heads([...PLACE_HEADS, ...NUMBER_HEADS], LINE_EXCEPT)}|(?:no\\s+)?under|tyres?|tires?|rims?|alloys?|mags?)${HS}*(?:no|nr|number)?${HS}*[.:#]*|${TYRE})\\s*$`, 'i');
@@ -968,7 +1008,8 @@ const PER_UNIT = String.raw`\/[^\S\r\n]*(?:100|kg|l|st|stk|p|pers|person|std|h|h
 const priceWords = (mark: string, before: readonly string[], after: readonly string[], units: string): RegExp[] => [
   new RegExp(`(?:^|[^${LETTER}])(?:${before.join('|')})${HS}*:?${HS}*(?:${mark})${HS}?\\d`, 'i'),
   new RegExp(`(?:^|[^${LETTER}])(?:${mark})${HS}?\\d[\\d.,'\\u2019\\-\\u2013]*${HS}*(?:(?:${after.join('|')})(?![${LETTER}])|${PER_UNIT})`, 'i'),
-  new RegExp(`\\d${HS}?(?:${units})(?![${LETTER}])`, 'i'),
+  // 大文字と小文字を分ける：`5G`・`3 G` は回線や階の名
+  new RegExp(`\\d${HS}?(?:${units})(?![${LETTER}])`),
 ];
 /** 時刻（0〜24 時・0〜59 分）でも日付（1〜31 日・1〜12 月）でもない小数 2 桁の数 */
 const NOT_CLOCK = String.raw`(?:\d{1,2}[.,][6-9]\d|(?:3[2-9]|[4-9]\d|\d{3,}|\d['\u2019]\d{3})[.,]\d{2}|(?:2[5-9]|3[01])[.,](?:00|1[3-9]|[2-5]\d))(?!\d)`;
@@ -978,7 +1019,7 @@ const CHF_PROOF: Strict['proof'] = {
   line: [
     // まぎらわしくない `Fr.` の額（`Fr. 12.–`・`Fr. –.50`・`Fr. 4.80`・`Fr. 42.50`）
     new RegExp(`(?:^|[^${LETTER}])Fr\\.?${HS}?(?:[-\\u2010-\\u2015\\u2212]${HS}?[.,]\\d{2}(?!\\d)|\\d[\\d'\\u2019]*\\.?[-\\u2010-\\u2015\\u2212](?!${HS}*\\d)|${NOT_CLOCK})|(?:^|[^\\d.,])(?:\\d[\\d'\\u2019]*\\.[-\\u2010-\\u2015\\u2212]|${NOT_CLOCK})${HS}?Fr\\.?(?![${LETTER}])`),
-    ...priceWords('Fr\\.?', ['statt', 'au lieu de', 'eintritt', 'entr[eé]e', 'ingresso', 'erwachsene', 'adultes?', 'portion'], ['pro', 'par', 'inkl'], 'g|dl'),
+    ...priceWords('Fr\\.?', ['statt', 'au lieu de', 'eintritt', 'entr[eé]e', 'ingresso', 'erwachsene', 'adultes?', 'portion'], ['pro', 'par', 'inkl'], 'g|[dD][lL]'),
   ],
   row: new RegExp(`(?:^|[^${LETTER}])Fr\\.?${HS}?\\d[\\d.,]*\\s*$`),
 };
@@ -988,7 +1029,7 @@ const ZAR_PROOF: Strict['proof'] = {
   line: [
     // まぎらわしくない `R` の額（`R129.99`・`R1 299`）
     new RegExp(`(?:^|[^${LETTER}])R${HS}?(?:\\d[\\d ,]*[.,]\\d{2}(?![\\d.,])|\\d{1,3}(?:[ ,]\\d{3})+(?!\\d))`),
-    ...priceWords('R', ['from', 'was', `\\d${HS}+for`], ['each', 'per', 'pp', 'p\\.p\\.?', 'incl'], 'g|ml'),
+    ...priceWords('R', ['from', 'was', `\\d${HS}+for`], ['each', 'per', 'pp', 'p\\.p\\.?', 'incl'], 'g|[mM][lL]'),
   ],
   row: new RegExp(`(?:^|[^${LETTER}])R${HS}?\\d{1,3}\\s*$`),
 };
@@ -996,12 +1037,15 @@ const DAY = String.raw`(?:mo|di|mi|do|fr|sa|so|lu|ma|me|je|ve|gio|ven|sab|dom|lu
 /** `Fr` のほかの曜日（ドイツ語。`Fr` が金曜になるのはドイツ語だけ）。略した物だけと、略さない物も（`Freitag` を含む） */
 const SHORT_DAY = '(?:mo|di|mi|do|sa|so)';
 const OTHER_DAY = '(?:mo|di|mi|do|sa|so|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)';
+/** 単位 4 の 5 通貨（小数の記号は点）。語の一覧と式の正は設計 単位 4 の付録 A */
 const UNIT4: Readonly<Record<string, Strict>> = {
   CHF: dot({
     explicit: /^(?:chf|sfr\.?)$/, shared: /^(?:fr\.?|franken|francs|franchi)$/, weak: /^(?:FR|fr|FR\.)$/, symbol: /^(?:s?fr\.?|franken|francs|franchi)$/,
     before: String.raw`CHF|SFr\.?|Fr\.?`, behind: String.raw`CHF|SFr\.?|Fr\.?|Franken|francs|franchi`, words: String.raw`pro|per|p\.|par|la|le|die|das|der|pi[eè]ce|st[uü]ck|stk|al|all|il|statt|jetzt|nur|inkl`,
     scale: String.raw`mio|mrd|mia|tsd|tausend|millionen|million|milliarden|milliarde|mille(?![-\s]?feuille)|milliers|millions|milliard|milliards|milioni|milione|miliardi|mila`,
     minor: String.raw`rp\.?|rappen|cts?\.?|centimes?|centesimi`, spaced: true, pairCents: true, proof: CHF_PROOF,
+    // `24.–28.`・`4.–50`：横線の後ろに数字が続く額は、日付の範囲や別の額かもしれない（自分の印でも確かにしない）
+    dashTouching: /^\.[-\u2013\u2014]{1,2}\d/,
     // 桁の間の `'` `’` の代わりに読まれうる引用符。桁としてつなぐが、その行の桁の区切りの在る額は確かにしない
     quoteGroup: /\d[\u2018\u201b\u201c\u201d\u201e"\u00b4`\u02bc\u02c8\u02d9\u2032\u2033\uff07\u00b0^]\d{3}(?!\d)/,
     rewrite: [
@@ -1029,7 +1073,7 @@ const UNIT4: Readonly<Record<string, Strict>> = {
       /(?:^|[^A-Za-z])(?:F?\.?CFA|CFP|XOF|XAF|XPF|GNF|RWF|FRw|FBu|CDF|DJF|KMF)(?![A-Za-z])/,
     ],
     // 横線と `/` は、曜日のすぐ後ろだけ（`Mo–Fr.`）。`Rösti – Fr. 19.50` は値段
-    rivalBefore: new RegExp(`(?:(?:^|[^A-Za-z])(?:jeden|am)|bis|(?:^|[^${LETTER}])${DAY}\\.?\\s*[-\\u2013\\u2014\\/])\\s*$`, 'i'),
+    rivalBefore: new RegExp(`(?:(?:^|[^A-Za-z])(?:jeden|am)|(?:^|[^${LETTER}])(?:geschlossen|betriebsferien|ferien|ferm\\u00e9|chiuso)(?![${LETTER}])[^\\d\\r\\n]{0,16}|bis|(?:^|[^${LETTER}])${DAY}\\.?\\s*[-\\u2013\\u2014\\/])\\s*$`, 'i'),
     rivalAfter: /^(?:\.(?:\s|$)|[^\S\r\n]*(?:uhr|h)(?![A-Za-z])|[^\S\r\n]*[-\u2013\u2014][^\S\r\n]*\d{1,2}(?:[.:]\d{2})?(?!\d))/i,
   }),
   ZAR: dot({
@@ -1049,14 +1093,15 @@ const UNIT4: Readonly<Record<string, Strict>> = {
       /(?:^|[^A-Za-z])not?(?![A-Za-z])[^\d]{0,40}under[^\S\r\n]+(?:the[^\S\r\n]+age[^\S\r\n]+of[^\S\r\n]+)?\d{1,2}(?!\d)/i,
       // 道の名だけの行（`West Coast Road`。番地の数字の在る行は数えない）
       /^[^\d]*[A-Za-z][^\S\r\n]+(?:road|rd)\.?\s*$/i,
-      /(?:^|[^A-Za-z])(?:age[^\S\r\n]+restrict(?:ion|ed)|gov(?:ernmen)?t\.?[^\S\r\n]+notice|regulations?|now[^\S\r\n]+serving|queue|your[^\S\r\n]+(?:(?:queue|ticket)[^\S\r\n]+)?number)(?![A-Za-z])/i,
+      /(?:^|[^A-Za-z])(?:age[^\S\r\n]+restrict(?:ion|ed)|gov(?:ernmen)?t\.?[^\S\r\n]+notice|regulations?|now[^\S\r\n]+serving|queue|your[^\S\r\n]+(?:(?:queue|ticket)[^\S\r\n]+)?number|acceptability)(?![A-Za-z])/i,
     ],
-    rivalLine: /(?:^|[^A-Za-z])(?:road|rd|street|size|sz|serial|ref|part|model|sku|gauge|grade)(?![A-Za-z])/i,
+    rivalLine: /(?:^|[^A-Za-z])(?:road|rd|street|size|sz|serial|ref|part|model|sku|gauge|grade)(?![A-Za-z])|^(?=[^]*?(?:^|[^A-Za-z])from(?![A-Za-z]))[^]*?(?:^|[^A-Za-z])(?:entrance|entry|access|mins?|km)(?![A-Za-z])|(?:^|[^A-Za-z])(?:on|along)[^\S\r\n]+the[^\S\r\n]+R[^\S\r\n]?\d{1,3}(?!\d)/i,
     numbered: {
       mark: /^r$/,
       // タイヤの大きさ（`195/65 R15`）と、番号の見出しの語
-      before: new RegExp(`(?:${TYRE})${HS}*$|(?:^|[^A-Za-z])(?:${heads([...PLACE_HEADS, ...NUMBER_HEADS])})${HEAD_END}`, 'i'),
+      before: new RegExp(`(?:${TYRE}|${TYRE_BEFORE})${HS}*$|(?:^|[^A-Za-z])(?:${heads([...PLACE_HEADS, ...NUMBER_HEADS])})${HEAD_END}`, 'i'),
       line: /(?:^|[^A-Za-z])(?:(?:room|unit|gate|stand|kamer|locker|bay|tyres?|tires?|rims?|alloys?|mags?)(?![A-Za-z])|(?:bed|shelf|bin|court|suite|flat|house|class|lot)[^\S\r\n]+R[^\S\r\n]?\d{1,2}(?!\d))/i,
+      anyLine: /(?:^|[^A-Za-z])(?:inverter|refrigerant|aircon|btu)(?![A-Za-z])/i,
     },
   }),
   AED: dot({
@@ -1075,7 +1120,7 @@ const UNIT4: Readonly<Record<string, Strict>> = {
     rewrite: NOT_MONEY,
   }),
   EGP: dot({
-    explicit: /^(?:egp|e\u00a3|\u00a3e|l\.e\.?)$/, shared: /^le$/, weak: /^(?:le|Le|\u00a3)$/, symbol: /^(?:e\u00a3|\u00a3e|l\.?e\.?|\u00a3)$/,
+    explicit: /^(?:egp|e\u00a3|\u00a3e|l\.e\.?)$/, shared: /^le$/, weak: /^(?:le|Le)$/, symbol: /^(?:e\u00a3|\u00a3e|l\.?e\.?|\u00a3)$/,
     before: String.raw`EGP|E\u00a3|\u00a3E|L\.?E\.?|\u00a3`, behind: String.raw`EGP|E\u00a3|\u00a3E|L\.?E\.?|\u00a3`, words: 'only|onwards|per|adult|student|foreigners?|egyptians?|incl|inclusive|vat',
     scale: 'mn|bn|thousand', minor: `pt|p\\.?t\\.?|piast(?:er|re)s?|${QIRSH}`, note: ARABIC_SCALE,
     numbered: headed(/^le$/),

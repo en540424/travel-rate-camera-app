@@ -77,18 +77,19 @@ const oneParagraph = (text, currency) => opened(() => {
   return L.extractTranslationPrices(joined, currency, (v) => sureOf(S.readSpecPrices(v, currency, evidence)).map(String)).map(Number);
 });
 
-test('§9-1：4 画面。ほかの画面だけで確かになる額は無い（段落につないだ形の 3 つを除く）', () => {
-  const { rows } = json('./price-reading-unit4-forms.json');
-  const more = [];
+test('§9-1：4 画面の確かな値は同じ。違う札は一覧（screenDiffs）に固定・段落につないだ形の 3 つだけが増える', () => {
+  const { rows, screenExtra, screenDiffs } = json('./price-reading-unit4-forms.json');
+  const diffs = [];
   const joinedMore = [];
-  for (const [currency, text] of rows) {
+  for (const [currency, text] of [...rows, ...screenExtra]) {
     const found = screens(text, currency);
-    for (const screen of ['smart', 'tab', 'photo']) {
-      if (found[screen].some((v) => !found.main.includes(v))) more.push([screen, currency, text, found.main, found[screen]]);
-    }
+    const other = Object.fromEntries(['smart', 'tab', 'photo'].filter((screen) => JSON.stringify(found[screen]) !== JSON.stringify(found.main)).map((screen) => [screen, found[screen]]));
+    if (Object.keys(other).length) diffs.push([currency, text, found.main, other]);
     if (oneParagraph(text, currency).some((v) => !found.main.includes(v))) joinedMore.push(text);
   }
-  deepEqual(more, []);
+  deepEqual(diffs, screenDiffs);
+  // 一覧の差は、メインより少ない向きだけ。メインだけが確かになる形（外貨の行にだけ値段でない側の証拠が在る）は screenExtra
+  for (const [, text, main, other] of diffs) for (const values of Object.values(other)) ok(values.every((v) => main.includes(v)), text);
   // 値は正しい（設計 §9-2）
   deepEqual(joinedMore, ['R\n129.99', 'R 1\n299.99', 'Fr. 15.– bis 20.–\nFr. 9.50']);
 });
@@ -140,7 +141,7 @@ test('§7：値札だけの行はメモに残さない・品名から印と `.�
 
 test('長い行（2,000 字）でも固まらない', { timeout: 120_000 }, () => {
   const fill = (unit) => unit.repeat(Math.ceil(2000 / unit.length)).slice(0, 2000);
-  const units = ['1 ', '1 000 ', "1'000", '000 000 ', '1.000', '12 ', 'CHF 1 ', 'Fr. 12.50 ', 'R 1 ', 'R129 ', '12.– ', '12 – ', 'Mo ', 'a R', 'LE 5 ', 'SAR 45 ', 'cal 4 ', '4% ', '٤ ', '1,', '-', '% ', 'energy: ', 'under ', 'no ', 'road '];
+  const units = ['1 ', '1 000 ', "1'000", '000 000 ', '1.000', '12 ', 'CHF 1 ', 'Fr. 12.50 ', 'R 1 ', 'R129 ', '12.– ', '12 – ', 'Mo ', 'a R', 'LE 5 ', 'SAR 45 ', 'cal 4 ', '4% ', '٤ ', '1,', '-', '% ', 'energy: ', 'under ', 'no ', 'road ', 'km from ', 'km ', '195 ', 'ferien ', 'on the R'];
   for (const currency of UNIT4) {
     for (const unit of units) {
       const text = `${fill(unit)}x\n${fill('000 ')}1\n299`;
@@ -176,4 +177,66 @@ test('§9-4：欄ごとの守り（表の 581 行だけでは、壊しても落�
   ]) {
     deepEqual(shown(text, currency), wanted(want), `${currency} ${JSON.stringify(text)}`);
   }
+});
+
+const cards = (list) => {
+  for (const [currency, text, want] of list) deepEqual(shown(text, currency), wanted(want), `${currency} ${JSON.stringify(text)}`);
+};
+
+test('検品の直し 1〜3（ZAR）：崩れたタイヤの大きさ・規則の証明書・道の from は確かにしない', () => {
+  cards([
+    ['ZAR', '195 65 R15\nR899.99', ['△15', '◎899.99']], ['ZAR', '19565 R15\nR899.99', ['△15', '◎899.99']], ['ZAR', '195/65-R15\nR899.99', ['△15', '◎899.99']],
+    ['ZAR', 'Certificate of Acceptability R638\nPie R35.00', ['△638', '◎35']],
+    ['ZAR', 'Entrance from R44', ['△44']], ['ZAR', 'Entry from R44', ['△44']], ['ZAR', 'Access from R304 only', ['△304']], ['ZAR', '5 min from R44', ['△44']], ['ZAR', 'From R44 at the entrance', ['△44']],
+    ['ZAR', 'Burgers from R45', ['◎45']],
+  ]);
+});
+
+test('検品の直し 4（CHF・ZAR）：`5G`・`3 G` は量の証拠にしない・小文字の g と ml・dl は今までどおり', () => {
+  cards([
+    ['CHF', 'Swisscom 5G\nFr. 20.15', ['△20.15']], ['CHF', 'Halle 3 G\nFr. 19.30', ['△19.3']], ['ZAR', 'Vodacom 5G\nR44', ['△44']],
+    ['CHF', '5 g\nFr. 19.30', ['◎19.3']], ['CHF', '2 dl\nFr. 19.30', ['◎19.3']], ['CHF', '2 dL\nFr. 19.30', ['◎19.3']],
+    ['ZAR', '250 g\nR44', ['◎44']], ['ZAR', '500 ml\nR44', ['◎44']], ['ZAR', '500 mL\nR44', ['◎44']], ['ZAR', 'R44 /KG', ['◎44']], ['ZAR', 'R44 /Kg', ['◎44']],
+  ]);
+});
+
+test('検品の直し 5（CHF）：休みの語のすぐ後ろの日付は確かにしない', () => {
+  cards(['Betriebsferien ab', 'Geschlossen:', 'Ferien bis zum', 'Fermé le', 'Chiuso dal'].map((head) => ['CHF', `${head} Fr. 24.12\nKaffee Fr. 4.80`, ['△24.12', '◎4.8']]));
+  cards([['CHF', 'Ferienpass Fr. 24.12\nKaffee Fr. 4.80', ['◎24.12', '◎4.8']]]);
+});
+
+test('検品の直し 6（ZAR）：冷媒の番号と「on the R62」は確かにしない・同じ行の 4 桁の額は下げない', () => {
+  cards([
+    ['ZAR', 'Samsung 12000 BTU Inverter R32\nR8 999', ['△32', '◎8999']], ['ZAR', 'Refrigerant R32\nR899.99', ['△32', '◎899.99']],
+    ['ZAR', 'Inverter R8 999', ['◎8999']],
+    ['ZAR', 'Farm stall on the R62\nPies R45.00', ['△62', '◎45']], ['ZAR', 'Stop along the R62\nPies R45.00', ['△62', '◎45']],
+  ]);
+  for (const text of ['Aircon R410A\nR89.99', 'BTU R134a\nR89.99']) ok(shown(text, 'ZAR').every((v) => v === '◎89.99' || v[0] === '△'), text);
+  // 冷媒の行は、品名＋額の行に数えない
+  cards([['ZAR', 'Inverter R32\nAircon R410\nPie R62', ['△32', '△410', '△62']]]);
+});
+
+test('検品の直し 7（CHF）：横線のすぐ後ろに数字が続く額は確かにしない・普通の札は変えない', () => {
+  for (const [text, value] of [['Fr. 24.–28.\nFr. 4.80', '24'], ['CHF 24.–28.', '24'], ['Fr. 4.–50\nFr. 4.80', '4'], ['CHF 24.-28.', '24'], ['CHF 24.—28.', '24']]) {
+    ok(shown(text, 'CHF').includes(`△${value}`) && !shown(text, 'CHF').includes(`◎${value}`), text);
+  }
+  // `/` で並べた形は、直し 7 の前から候補だけ
+  cards([['CHF', 'Fr. 24.–', ['◎24']], ['CHF', 'Fr. 24.– / 28.–', ['△24', '△28']], ['CHF', 'Fr. 24.–\nFr. 28.–', ['◎24', '◎28']]]);
+});
+
+test('検品の変異で見逃していた守り', () => {
+  cards([
+    ['CHF', 'CHF 12 - Mio.', []], ['CHF', 'in Mio.\nCHF 12.50', ['△12.5']], ['CHF', 'CHF 5 milioni', []], ['CHF', 'CHF 50 centesimi', []],
+    ['CHF', 'Öffnungszeiten\nFr. 14.00\nFr. 4.80', ['△14', '△4.8']], ['CHF', 'Horaires\nFr. 14.00\nFr. 4.80', ['△14', '△4.8']],
+    ['CHF', 'Orari\nFr. 14.00\nFr. 4.80', ['△14', '△4.8']], ['CHF', 'Einlass\nFr. 14.00\nFr. 4.80', ['△14', '△4.8']],
+    ['CHF', 'bis Fr. 24.12\nFr. 4.80', ['△24.12', '◎4.8']], ['CHF', 'Fr. 19.30 / 100 ml', ['◎19.3']], ['CHF', 'Fr. 19.30 Franken', ['◎19.3']],
+    ['CHF', "CHF 1'250'000.–", ['◎1250000']], ['CHF', 'Fr 8 h Fr. 12.–', ['△8', '◎12']],
+    ['ZAR', 'r45\nR89.99', ['△45', '◎89.99']], ['ZAR', 'Turn left R62\nR89.99', ['△62', '◎89.99']], ['ZAR', 'Shelf R12\nR89.99', ['△12', '◎89.99']],
+    ['ZAR', 'Route 62 R45.00', ['△45']], ['ZAR', 'Grade R12\nR89.99', ['△12', '◎89.99']], ['ZAR', 'Gauge R12\nR89.99', ['△12', '◎89.99']],
+    ['SAR', 'S.r. 45', ['△45']], ['EGP', 'EGP 50 piastres', []], ['AED', '4 AED\n95 / kg', ['△4']],
+  ]);
+  // 端の横線の後ろが日付（`24.– 28.`）の時は、額に書き直さない
+  cards([['CHF', 'Fr. 24.– 28. Dezember\nFr. 4.80', ['△24', '◎4.8']], ['EGP', 'Le 250', ['△250']]]);
+  // 数の続く形（`24.–28.`）は書き直さないので、前の額が候補に残る（書き直すと `24.0028.` になって消える）
+  ok(shown('CHF 24.–28.', 'CHF').some((v) => v.slice(1) === '24'), '24.–28.');
 });

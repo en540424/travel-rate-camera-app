@@ -582,5 +582,34 @@
   ["SAR","QAR\nSR 25",["△25"]],
   ["SAR","Qatari Riyal\nSR 25",["△25"]],
   ["EGP","UK\nLE 25",["△25"]]
- ]
+ ],
+"screenExtra": [
+["CHF","Do. 19.30 Eintritt € 25\nFr. 20.00\nFr. 4.80"],
+["CHF","Öffnungszeiten (EUR/CHF)\nFr. 14.00\nFr. 4.80"],
+["ZAR","Route R44 (USD 5)\nR62\nR89.99"],
+["EGP","GBP\nLE 25"]
+],
+"screenDiffs": [
+["CHF","Adulte 13 CHF / AVS 8 CHF",[8,13],{"smart":[13]}],
+["CHF","CHF 199.- statt CHF 399.-",[199,399],{"smart":[199]}],
+["CHF","CHF 12.50 / EUR 11.90",[12.5],{"tab":[],"photo":[]}],
+["ZAR","Was R199.99 Now R149.99",[149.99,199.99],{"smart":[199.99]}],
+["EGP","Adult: EGP 1000/ Student: EGP 500",[500],{"smart":[]}],
+["SAR","25 SAR 100% Arabica",[25],{"tab":[],"photo":[]}],
+["SAR","SAR 45 Cal. 451",[45],{"tab":[],"photo":[]}],
+["ZAR","R15 Alloy rims from R4 999",[4999],{"smart":[]}],
+["AED","6 x 330 ml AED 12",[12],{"tab":[],"photo":[]}],
+["AED","Latte S AED 18 M AED 21 L AED 24",[24],{"smart":[]}],
+["SAR","SAR 115 %15 VAT",[115],{"tab":[],"photo":[]}],
+["SAR","SAR 50 %15",[50],{"tab":[],"photo":[]}],
+["CHF","CHF 12 : 50",[12],{"tab":[],"photo":[]}],
+["ZAR","Weet-Bix R 450 g R39.99",[39.99,450],{"smart":[450],"tab":[39.99],"photo":[39.99]}],
+["CHF","EUR/CHF 12.50",[12.5],{"tab":[],"photo":[]}],
+["SAR","SR20 Speaker SR 199",[20,199],{"smart":[20]}],
+["CHF","100 g CHF 3 200 g CHF 5",[5],{"smart":[]}],
+["CHF","Do. 19.30 Eintritt € 25\nFr. 20.00\nFr. 4.80",[4.8,20],{"smart":[],"tab":[],"photo":[]}],
+["CHF","Öffnungszeiten (EUR/CHF)\nFr. 14.00\nFr. 4.80",[4.8,14],{"smart":[],"tab":[],"photo":[]}],
+["ZAR","Route R44 (USD 5)\nR62\nR89.99",[62,89.99],{"smart":[89.99],"tab":[89.99],"photo":[89.99]}],
+["EGP","GBP\nLE 25",[25],{"smart":[],"tab":[],"photo":[]}]
+]
 }
