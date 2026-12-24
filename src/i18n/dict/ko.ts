@@ -635,6 +635,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'translation.voiceSettings': '읽어 주기 설정',
   'translation.copy': '복사',
   'translation.done': '번역이 끝났습니다',
+  'translation.translating': '번역하는 중…',
   'translation.tts.unsupported': '이 언어는 읽어 주기를 지원하지 않습니다',
   'translation.tts.failed': '읽어 주지 못했습니다',
   'translation.camera.iphoneOnly': '실시간 번역은 iPhone에서만 사용할 수 있습니다. 사진으로 번역해 보세요.',

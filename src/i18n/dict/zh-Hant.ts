@@ -635,6 +635,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'translation.voiceSettings': '朗讀設定',
   'translation.copy': '複製',
   'translation.done': '翻譯完成',
+  'translation.translating': '正在翻譯…',
   'translation.tts.unsupported': '這個語言不支援朗讀',
   'translation.tts.failed': '無法朗讀',
   'translation.camera.iphoneOnly': '即時翻譯僅適用於 iPhone。請改試從照片翻譯。',

@@ -635,6 +635,7 @@ export const id: Record<MessageKey, DictValue> = {
   'translation.voiceSettings': 'Pengaturan pembacaan',
   'translation.copy': 'Salin',
   'translation.done': 'Terjemahan siap',
+  'translation.translating': 'Menerjemahkan…',
   'translation.tts.unsupported': 'Pembacaan tidak didukung untuk bahasa ini',
   'translation.tts.failed': 'Tidak dapat membacakan',
   'translation.camera.iphoneOnly': 'Terjemahan langsung hanya tersedia di iPhone. Coba terjemahkan dari foto.',

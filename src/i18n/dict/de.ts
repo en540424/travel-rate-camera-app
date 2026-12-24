@@ -635,6 +635,7 @@ export const de: Record<MessageKey, DictValue> = {
   'translation.voiceSettings': 'Vorlese-Einstellungen',
   'translation.copy': 'Kopieren',
   'translation.done': 'Übersetzung fertig',
+  'translation.translating': 'Wird übersetzt …',
   'translation.tts.unsupported': 'Vorlesen wird für diese Sprache nicht unterstützt',
   'translation.tts.failed': 'Vorlesen nicht möglich',
   'translation.camera.iphoneOnly': 'Die Live-Übersetzung gibt es nur auf dem iPhone. Versuche stattdessen die Übersetzung aus einem Foto.',

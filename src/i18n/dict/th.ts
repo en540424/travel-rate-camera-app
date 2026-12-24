@@ -635,6 +635,7 @@ export const th: Record<MessageKey, DictValue> = {
   'translation.voiceSettings': 'ตั้งค่าการอ่านออกเสียง',
   'translation.copy': 'คัดลอก',
   'translation.done': 'แปลเสร็จแล้ว',
+  'translation.translating': 'กำลังแปล…',
   'translation.tts.unsupported': 'ไม่รองรับการอ่านออกเสียงภาษานี้',
   'translation.tts.failed': 'อ่านออกเสียงไม่สำเร็จ',
   'translation.camera.iphoneOnly': 'แปลสดใช้ได้เฉพาะบน iPhone ลองแปลจากรูปภาพแทน',

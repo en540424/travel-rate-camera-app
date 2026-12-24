@@ -467,7 +467,7 @@ export function LiveTranslationCamera({
     <View style={styles.root}>
       <Announce message={translationShown ? t('translation.done') : null} once />
       <Announce message={scannerStatus === 'unavailable' ? t('liveTranslation.status.unavailable') : translationSupported === false ? t('liveTranslation.status.iosRequired') : null} />
-      <Announce message={noticeLine} />
+      <Announce message={noticeLine} onceEach />
       <Announce message={captureFailed ? t('liveTranslation.captureFailed') : null} />
       {/* ピンチ・ダブルタップは枠の中だけ。1本指のスクロールはページのまま */}
       <GestureDetector gesture={zoomGesture}>

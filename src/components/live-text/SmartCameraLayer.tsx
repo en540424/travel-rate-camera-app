@@ -65,6 +65,8 @@ export type SmartCameraLayerProps = {
   cameraReady: boolean;
   /** 撮影・OCR処理中／他タブ表示中。フレームを捨てて表示を畳むだけで、出力の付け外しはしない */
   paused: boolean;
+  /** カメラの画面を離れている（読み上げの「読んだ」の覚えを捨てる） */
+  away?: boolean;
 };
 
 type DisplayRow = {
@@ -90,6 +92,7 @@ export function SmartCameraLayer({
   onToggle,
   cameraReady,
   paused,
+  away,
 }: SmartCameraLayerProps) {
   const t = useT();
   const [viewSize, setViewSize] = useState<Size | null>(null);
@@ -208,7 +211,7 @@ export function SmartCameraLayer({
       </Pressable>
 
       {/* 使えない・失敗だけを読む（映る行は読まない） */}
-      <Announce message={active ? noticeLine : null} />
+      <Announce message={active ? noticeLine : null} onceEach forget={away} />
       {active && (
         <View style={styles.bottomArea} pointerEvents="box-none">
           {unsupportedTarget != null && (

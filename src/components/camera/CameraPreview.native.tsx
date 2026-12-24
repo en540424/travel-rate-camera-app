@@ -154,7 +154,7 @@ export function CameraPreview({
         <ThemedText style={styles.permissionText}>
           {t('camera.permission.required')}
         </ThemedText>
-        <Announce message={t('camera.permission.required')} />
+        <Announce message={t('camera.permission.required')} hold={!active} />
         {alreadyDenied ? (
           <TouchableOpacity style={styles.permissionBtn} onPress={() => Linking.openSettings()} accessibilityRole="button">
             <ThemedText style={styles.permissionBtnText}>{t('camera.permission.openSettings')}</ThemedText>
@@ -281,6 +281,7 @@ export function CameraPreview({
             onToggle={smartCamera.onToggle}
             cameraReady={cameraReady}
             paused={isBusy || !active}
+            away={!active}
           />
         )}
 
@@ -304,7 +305,7 @@ export function CameraPreview({
       </GestureDetector>
 
       {/* 始まりだけを読む。結果と失敗は、受け取る画面が読む */}
-      <Announce message={isBusy ? t('camera.processing') : null} />
+      <Announce message={isBusy ? t('camera.processing') : null} quiet={!active} />
 
       {/* 読み取るCTA（カメラ枠の外・下の大きい teal ボタン） */}
       <TouchableOpacity
