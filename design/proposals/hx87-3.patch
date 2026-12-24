@@ -1,5 +1,5 @@
 diff --git a/design/pp01-pp09-pp10-data-and-logic-design-2026-12.md b/design/pp01-pp09-pp10-data-and-logic-design-2026-12.md
-index 0caccd0..8f09c1d 100644
+index 0caccd0a..8f09c1da 100644
 --- a/design/pp01-pp09-pp10-data-and-logic-design-2026-12.md
 +++ b/design/pp01-pp09-pp10-data-and-logic-design-2026-12.md
 @@ -373,7 +373,7 @@ function countAsk(counts: unknown, e: AskCountEvent): AskCounts;
@@ -12,7 +12,7 @@ index 0caccd0..8f09c1d 100644
  | 持ち物 | 済み／全部。時期（出発前・帰国前）ごとも | 0 |
  | 買い物リスト | **この旅行の分**と**日常の分**を分けて返す | 0 |
 diff --git a/design/world-data-architecture-2026-12.md b/design/world-data-architecture-2026-12.md
-index 0bcc72a..63cdc02 100644
+index 0bcc72a9..63cdc020 100644
 --- a/design/world-data-architecture-2026-12.md
 +++ b/design/world-data-architecture-2026-12.md
 @@ -1523,12 +1523,12 @@ export type ProPlusStateV2 = {
@@ -40,7 +40,7 @@ index 0bcc72a..63cdc02 100644
  | D-18 | 買い物リストを「買った」にしても記録を作らない。保存の画面への導線だけ | INV-16・H-PP05 の推奨（確認の区分） | 自動で記録を作る（`FREE_LIMITS` と保存時レートの規則を迂回する） |
  | D-19 | 横断検索は端末の中・AI なし・Pro+ の機能 | PP-08・PP-10 の最初の層 | 索引の表を作る（今の量では要らない） |
 diff --git a/scripts/proplus-mutation-check.mjs b/scripts/proplus-mutation-check.mjs
-index 79fc2d2..136fed5 100644
+index 79fc2d20..136fed57 100644
 --- a/scripts/proplus-mutation-check.mjs
 +++ b/scripts/proplus-mutation-check.mjs
 @@ -1156,7 +1156,7 @@ const MUTANTS = [
@@ -53,7 +53,7 @@ index 79fc2d2..136fed5 100644
    { id: "PP10U4-32 分類の予算に全体を答える", file: "src/lib/proplus/ask-route-core.ts", find: "'xTime', 'xBudget', 'xCat'] },", replace: "'xTime', 'xBudget'] },", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
    { id: "PP10U4-33 今日の予算に全体を答える", file: "src/lib/proplus/ask-route-core.ts", find: "not: [...DAY_WORDS, 'xDay', 'xWhere', 'xTime', 'xBudget', 'xCat']", replace: "not: ['xDay', 'xWhere', 'xTime', 'xBudget', 'xCat']", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
 diff --git a/src/app/proplus/reminders.tsx b/src/app/proplus/reminders.tsx
-index 31df16f..93f358a 100644
+index 31df16f3..93f358a3 100644
 --- a/src/app/proplus/reminders.tsx
 +++ b/src/app/proplus/reminders.tsx
 @@ -112,7 +112,10 @@ export default function RemindersScreen() {
@@ -69,7 +69,7 @@ index 31df16f..93f358a 100644
        {opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.reminders.subtitle', { name: opened.name })}</ThemedText>}
        {view.showAdd && <PrimaryButton title={t('proplus.reminders.add')} onPress={openNew} />}
 diff --git a/src/config/proplus-limits.ts b/src/config/proplus-limits.ts
-index 2d1058e..439ba01 100644
+index 2d1058e4..439ba017 100644
 --- a/src/config/proplus-limits.ts
 +++ b/src/config/proplus-limits.ts
 @@ -35,7 +35,6 @@ export const PROPLUS_LIMITS = {
@@ -81,7 +81,7 @@ index 2d1058e..439ba01 100644
    /** 横断検索：種類ごとの最大件数 */
    searchPerKindMax: 50,
 diff --git a/src/i18n/dict/de.ts b/src/i18n/dict/de.ts
-index ec5fefa..99f1d63 100644
+index ec5fefa7..44f9c90c 100644
 --- a/src/i18n/dict/de.ts
 +++ b/src/i18n/dict/de.ts
 @@ -1877,7 +1877,8 @@ export const de: Record<MessageKey, DictValue> = {
@@ -90,12 +90,12 @@ index ec5fefa..99f1d63 100644
    'proplus.reminders.next.more': { one: 'Als Nächstes: {title} ({date} {time}, {tz}) und {count} weitere', other: 'Als Nächstes: {title} ({date} {time}, {tz}) und {count} weitere' },
 -  'proplus.reminders.next.none': 'In den nächsten {days} Tagen ist keine Erinnerung fällig.',
 +  'proplus.reminders.next.none': 'Keine Erinnerungen sind zur Benachrichtigung vorgemerkt.',
-+  'proplus.reminders.next.overflow': 'Es werden bis zu {limit} Benachrichtigungen geplant, die nächsten zuerst. Noch nicht geplante Erinnerungen dieser Reise: {count} (sie folgen nach und nach, wenn Sie die App öffnen).',
++  'proplus.reminders.next.overflow': 'Es werden bis zu {limit} Benachrichtigungen geplant, die nächsten zuerst. Noch nicht geplante Erinnerungen dieser Reise: {count} (sie folgen nach und nach, wenn du die App öffnest).',
    'proplus.reminders.status.done': 'Erledigt',
    'proplus.reminders.status.disabled': 'Aus',
    'proplus.reminders.status.targetGone': 'Ertönt nicht: Der zugehörige Termin oder Eintrag ist nicht mehr vorhanden',
 diff --git a/src/i18n/dict/en.ts b/src/i18n/dict/en.ts
-index f5c1dba..c337747 100644
+index f5c1dba4..c3377478 100644
 --- a/src/i18n/dict/en.ts
 +++ b/src/i18n/dict/en.ts
 @@ -1880,7 +1880,8 @@ export const en: Record<MessageKey, DictValue> = {
@@ -109,7 +109,7 @@ index f5c1dba..c337747 100644
    'proplus.reminders.status.disabled': 'Off',
    'proplus.reminders.status.targetGone': 'Will not sound: the linked event or item is gone',
 diff --git a/src/i18n/dict/es.ts b/src/i18n/dict/es.ts
-index a5460d2..19567ee 100644
+index a5460d24..19567eec 100644
 --- a/src/i18n/dict/es.ts
 +++ b/src/i18n/dict/es.ts
 @@ -1880,7 +1880,8 @@ export const es: Record<MessageKey, DictValue> = {
@@ -123,7 +123,7 @@ index a5460d2..19567ee 100644
    'proplus.reminders.status.disabled': 'Desactivado',
    'proplus.reminders.status.targetGone': 'No sonará: ya no existe el evento o elemento vinculado',
 diff --git a/src/i18n/dict/fr.ts b/src/i18n/dict/fr.ts
-index 746d419..fadf929 100644
+index 746d4198..fadf9293 100644
 --- a/src/i18n/dict/fr.ts
 +++ b/src/i18n/dict/fr.ts
 @@ -1877,7 +1877,8 @@ export const fr: Record<MessageKey, DictValue> = {
@@ -137,7 +137,7 @@ index 746d419..fadf929 100644
    'proplus.reminders.status.disabled': 'Désactivé',
    'proplus.reminders.status.targetGone': 'Ne sonnera pas : sa cible n’existe plus',
 diff --git a/src/i18n/dict/id.ts b/src/i18n/dict/id.ts
-index c0650d4..44fb593 100644
+index c0650d44..44fb593a 100644
 --- a/src/i18n/dict/id.ts
 +++ b/src/i18n/dict/id.ts
 @@ -1877,7 +1877,8 @@ export const id: Record<MessageKey, DictValue> = {
@@ -151,7 +151,7 @@ index c0650d4..44fb593 100644
    'proplus.reminders.status.disabled': 'Nonaktif',
    'proplus.reminders.status.targetGone': 'Tidak akan berbunyi: acara atau item terkait sudah tidak ada',
 diff --git a/src/i18n/dict/it.ts b/src/i18n/dict/it.ts
-index 9510967..a458db9 100644
+index 9510967c..a458db9a 100644
 --- a/src/i18n/dict/it.ts
 +++ b/src/i18n/dict/it.ts
 @@ -1880,7 +1880,8 @@ export const it: Record<MessageKey, DictValue> = {
@@ -165,7 +165,7 @@ index 9510967..a458db9 100644
    'proplus.reminders.status.disabled': 'Disattivato',
    'proplus.reminders.status.targetGone': 'Non suonerà: l’evento o l’elemento collegato non c’è più',
 diff --git a/src/i18n/dict/ja.ts b/src/i18n/dict/ja.ts
-index ea47a15..50e7008 100644
+index ea47a153..50e70083 100644
 --- a/src/i18n/dict/ja.ts
 +++ b/src/i18n/dict/ja.ts
 @@ -1880,7 +1880,8 @@ export const ja = {
@@ -179,7 +179,7 @@ index ea47a15..50e7008 100644
    'proplus.reminders.status.disabled': 'オフ',
    'proplus.reminders.status.targetGone': '対象が無いため鳴りません',
 diff --git a/src/i18n/dict/ko.ts b/src/i18n/dict/ko.ts
-index 0c3ab51..20eebc8 100644
+index 0c3ab515..20eebc83 100644
 --- a/src/i18n/dict/ko.ts
 +++ b/src/i18n/dict/ko.ts
 @@ -1877,7 +1877,8 @@ export const ko: Record<MessageKey, DictValue> = {
@@ -193,7 +193,7 @@ index 0c3ab51..20eebc8 100644
    'proplus.reminders.status.disabled': '꺼짐',
    'proplus.reminders.status.targetGone': '울리지 않음: 대상이 없습니다',
 diff --git a/src/i18n/dict/pt.ts b/src/i18n/dict/pt.ts
-index b0b1d01..25fa21b 100644
+index b0b1d014..25fa21bf 100644
 --- a/src/i18n/dict/pt.ts
 +++ b/src/i18n/dict/pt.ts
 @@ -1877,7 +1877,8 @@ export const pt: Record<MessageKey, DictValue> = {
@@ -207,7 +207,7 @@ index b0b1d01..25fa21b 100644
    'proplus.reminders.status.disabled': 'Desligado',
    'proplus.reminders.status.targetGone': 'Não tocará: o evento ou item vinculado não existe mais',
 diff --git a/src/i18n/dict/th.ts b/src/i18n/dict/th.ts
-index 4004c4f..213f234 100644
+index 4004c4fa..213f2341 100644
 --- a/src/i18n/dict/th.ts
 +++ b/src/i18n/dict/th.ts
 @@ -1877,7 +1877,8 @@ export const th: Record<MessageKey, DictValue> = {
@@ -221,7 +221,7 @@ index 4004c4f..213f234 100644
    'proplus.reminders.status.disabled': 'ปิด',
    'proplus.reminders.status.targetGone': 'จะไม่ดัง: ไม่มีกำหนดการหรือรายการที่ผูกไว้แล้ว',
 diff --git a/src/i18n/dict/vi.ts b/src/i18n/dict/vi.ts
-index 73a24e3..c5119bc 100644
+index 73a24e39..c5119bc2 100644
 --- a/src/i18n/dict/vi.ts
 +++ b/src/i18n/dict/vi.ts
 @@ -1879,7 +1879,8 @@ export const vi: Record<MessageKey, DictValue> = {
@@ -235,7 +235,7 @@ index 73a24e3..c5119bc 100644
    'proplus.reminders.status.disabled': 'Tắt',
    'proplus.reminders.status.targetGone': 'Sẽ không kêu: không còn đối tượng',
 diff --git a/src/i18n/dict/zh-Hans.ts b/src/i18n/dict/zh-Hans.ts
-index cdae459..5ae2553 100644
+index cdae459b..5ae25535 100644
 --- a/src/i18n/dict/zh-Hans.ts
 +++ b/src/i18n/dict/zh-Hans.ts
 @@ -1877,7 +1877,8 @@ export const zhHans: Record<MessageKey, DictValue> = {
@@ -249,7 +249,7 @@ index cdae459..5ae2553 100644
    'proplus.reminders.status.disabled': '已关闭',
    'proplus.reminders.status.targetGone': '不会响：对象已不存在',
 diff --git a/src/i18n/dict/zh-Hant.ts b/src/i18n/dict/zh-Hant.ts
-index cd1deb9..f72c638 100644
+index cd1deb93..f72c6380 100644
 --- a/src/i18n/dict/zh-Hant.ts
 +++ b/src/i18n/dict/zh-Hant.ts
 @@ -1877,7 +1877,8 @@ export const zhHant: Record<MessageKey, DictValue> = {
@@ -263,7 +263,7 @@ index cd1deb9..f72c638 100644
    'proplus.reminders.status.disabled': '已關閉',
    'proplus.reminders.status.targetGone': '不會響：對象已不存在',
 diff --git a/src/lib/proplus/ask-route-core.test.mjs b/src/lib/proplus/ask-route-core.test.mjs
-index 9478fbc..2e97770 100644
+index 9478fbc6..2e977702 100644
 --- a/src/lib/proplus/ask-route-core.test.mjs
 +++ b/src/lib/proplus/ask-route-core.test.mjs
 @@ -314,7 +314,7 @@ test('0 と未登録を分ける・当てはまる物が無い・国内', () =>
@@ -285,7 +285,7 @@ index 9478fbc..2e97770 100644
      './proplus-access-core', './proplus-permissions-core', './proplus-search-core', './proplus-v2-core', './search-normalize-core',
      './search-screen-core', './search-terms-core', './trip-events-core', './trip-hub-core',
 diff --git a/src/lib/proplus/ask-route-core.ts b/src/lib/proplus/ask-route-core.ts
-index e1400b5..55c13a7 100644
+index e1400b57..55c13a77 100644
 --- a/src/lib/proplus/ask-route-core.ts
 +++ b/src/lib/proplus/ask-route-core.ts
 @@ -10,7 +10,6 @@
@@ -315,7 +315,7 @@ index e1400b5..55c13a7 100644
        break;
      }
 diff --git a/src/lib/proplus/assist-screen-core.test.mjs b/src/lib/proplus/assist-screen-core.test.mjs
-index 0d15d03..07160c3 100644
+index 0d15d03b..07160c3a 100644
 --- a/src/lib/proplus/assist-screen-core.test.mjs
 +++ b/src/lib/proplus/assist-screen-core.test.mjs
 @@ -89,7 +89,7 @@ test('事実：どの種類も文にする。消えた項目は出さない', ()
@@ -328,7 +328,7 @@ index 0d15d03..07160c3 100644
    const withRate = { ...ctx, hubRate: { usable: true, staleness: null, storedRate: 160, date: '2026-12-28', fetchedAt: null, local: 'EUR', home: 'JPY', mode: 'auto', provider: 'frankfurter' } };
    for (const fact of facts) assert.ok(C.factLines(withRate, { tripId: 1, ...fact }, null, 'k').length > 0, fact.kind);
 diff --git a/src/lib/proplus/assist-screen-core.ts b/src/lib/proplus/assist-screen-core.ts
-index 53a4354..5a3f340 100644
+index 53a43546..5a3f3406 100644
 --- a/src/lib/proplus/assist-screen-core.ts
 +++ b/src/lib/proplus/assist-screen-core.ts
 @@ -172,7 +172,7 @@ export function factLines(c: AssistViewContext, fact: AskFact, rule: LocalAnswer
@@ -341,7 +341,7 @@ index 53a4354..5a3f340 100644
    switch (fact.kind) {
      case 'event': {
 diff --git a/src/lib/proplus/proplus-ended-trip-reminders.test.mjs b/src/lib/proplus/proplus-ended-trip-reminders.test.mjs
-index 0bb1610..eeaa8f5 100644
+index 0bb1610c..eeaa8f5f 100644
 --- a/src/lib/proplus/proplus-ended-trip-reminders.test.mjs
 +++ b/src/lib/proplus/proplus-ended-trip-reminders.test.mjs
 @@ -170,7 +170,7 @@ test('必須の引数のまま：核・engine・store の型は ReadonlySet<numb
@@ -354,7 +354,7 @@ index 0bb1610..eeaa8f5 100644
    assert.match(screen, /scheduled: \{\}, endedTripIds: i\.endedTripIds \}\)/);
    // 画面の計画の呼び手は、集合をそのまま渡す（planForScreen へ null を渡さない）
 diff --git a/src/lib/proplus/proplus-notifications-core.test.mjs b/src/lib/proplus/proplus-notifications-core.test.mjs
-index 5b98b53..8dff337 100644
+index 5b98b534..8dff337f 100644
 --- a/src/lib/proplus/proplus-notifications-core.test.mjs
 +++ b/src/lib/proplus/proplus-notifications-core.test.mjs
 @@ -51,13 +51,13 @@ test('full でも読み込みが ok でない時（empty・blocked・loading）
@@ -438,7 +438,7 @@ index 5b98b53..8dff337 100644
  
  test('H-X25：終了した旅行のものは枠（notificationMaxScheduled 件）を使わない（終了した旅行に早い時刻の物が50件以上あっても、終了していない旅行の物が予約される）', () => {
 diff --git a/src/lib/proplus/proplus-notifications-core.ts b/src/lib/proplus/proplus-notifications-core.ts
-index 4025a91..1569254 100644
+index 4025a911..1569254d 100644
 --- a/src/lib/proplus/proplus-notifications-core.ts
 +++ b/src/lib/proplus/proplus-notifications-core.ts
 @@ -10,7 +10,7 @@
@@ -481,7 +481,7 @@ index 4025a91..1569254 100644
    }));
  }
 diff --git a/src/lib/proplus/reminders-screen-core.ts b/src/lib/proplus/reminders-screen-core.ts
-index 9f0772e..82acab2 100644
+index 9f0772ed..82acab2a 100644
 --- a/src/lib/proplus/reminders-screen-core.ts
 +++ b/src/lib/proplus/reminders-screen-core.ts
 @@ -30,7 +30,7 @@ import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
@@ -526,7 +526,7 @@ index 9f0772e..82acab2 100644
  
  export type RemindersView = {
 diff --git a/src/lib/proplus/reminders-screen-view.test.mjs b/src/lib/proplus/reminders-screen-view.test.mjs
-index b8e32a1..bbfdf51 100644
+index b8e32a19..bbfdf51e 100644
 --- a/src/lib/proplus/reminders-screen-view.test.mjs
 +++ b/src/lib/proplus/reminders-screen-view.test.mjs
 @@ -262,7 +262,7 @@ test('行の状態：核の isReminderActive・reminderFireAt と一致する（
@@ -590,7 +590,7 @@ index b8e32a1..bbfdf51 100644
  });
  
 diff --git a/src/lib/proplus/trip-hub-core.test.mjs b/src/lib/proplus/trip-hub-core.test.mjs
-index 163b6ee..b907d6d 100644
+index 163b6ee4..b907d6d5 100644
 --- a/src/lib/proplus/trip-hub-core.test.mjs
 +++ b/src/lib/proplus/trip-hub-core.test.mjs
 @@ -682,10 +682,10 @@ test('リマインダー：鳴る条件と件数・今の画面（次に鳴る
@@ -608,7 +608,7 @@ index 163b6ee..b907d6d 100644
  });
  
 diff --git a/src/lib/proplus/trip-hub-core.ts b/src/lib/proplus/trip-hub-core.ts
-index b0cab1f..bccfb9e 100644
+index b0cab1f8..bccfb9ec 100644
 --- a/src/lib/proplus/trip-hub-core.ts
 +++ b/src/lib/proplus/trip-hub-core.ts
 @@ -135,7 +135,7 @@ export type HubUnchecked = { unchecked: number; total: number };

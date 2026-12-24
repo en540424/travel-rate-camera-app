@@ -1,5 +1,5 @@
 diff --git a/src/app/proplus/event-edit.tsx b/src/app/proplus/event-edit.tsx
-index 013d7ce..bb5b4b9 100644
+index 013d7ce5..2e99465d 100644
 --- a/src/app/proplus/event-edit.tsx
 +++ b/src/app/proplus/event-edit.tsx
 @@ -41,7 +41,8 @@ import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, type EditWriteNotice } fro
@@ -12,7 +12,16 @@ index 013d7ce..bb5b4b9 100644
    type EventDraft,
  } from '@/lib/proplus/events-screen-core';
  import {
-@@ -172,7 +173,14 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
+@@ -162,6 +163,8 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
+   const openMapLink = useOpenMapLink();
+   // 警告の案内は、押しが続けて来ても（再描画の前の2回目）1回だけ出す（保存そのものの二重の押下は flow の門が止める）
+   const warnGate = useRef(createTapGate(Date.now));
++  // 時刻帯の確かめも 1 回だけ出す（保存の二重押し）
++  const zoneAskGate = useRef(createTapGate(Date.now));
+ 
+   // フォームの旅行の行（追加は開いている旅行・編集はその予定自身の旅行。使用中の旅行とは限らない）。新しい予定の既定の日・旅行の期間の外の警告は、この行から出す。
+   // 使用中の旅行・経路の旅行の行がフォームの旅行と合わない時（終了した旅行の予定を id だけで開いた時）は、その予定自身の旅行の行を読む（読むだけ）
+@@ -172,7 +175,14 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
      event: liveEventById(data.events, eventId), dateParam, formTrip, lastTz: eventLastTz(data.events, tripId), deviceTz: deviceTimeZone(), today: todayLocalDate(new Date()),
    }));
    const controls = eventFormControls({ mode, editable, busy: flow.busy, draft });
@@ -28,7 +37,7 @@ index 013d7ce..bb5b4b9 100644
    const places = eventPlaceChoices(data.places, tripId, draft.placeId);
    // 選んだ場所を地図で開く導線（座標のある・フォームの旅行〈予定の保存先〉の場所だけ。フォームの旅行が使用中と違う時は行き先に tripId を足す。行き先は core が組む）
    const mapHref = placeMapHref(draft.placeId, data.places, tripId, activeTripId);
-@@ -199,6 +207,18 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
+@@ -199,6 +209,19 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
  
    function confirmSave() {
      if (!controls.saveEnabled) return;
@@ -36,6 +45,7 @@ index 013d7ce..bb5b4b9 100644
 +      confirmDuplicate();
 +      return;
 +    }
++    if (!zoneAskGate.current.tap()) return;
 +    Alert.alert(t('proplus.event.tzCheck.title'), t('proplus.event.tzCheck.body', { tz: deviceTz }), [
 +      // 欄を空にして入力の位置を移す（地名を打てば候補の札が出る。選ばずに保存すると、時刻帯の入力の誤りになる）
 +      { text: t('proplus.event.tzCheck.choose'), style: 'cancel', onPress: () => { set({ tz: '' }); tzInput.current?.focus(); } },
@@ -47,7 +57,7 @@ index 013d7ce..bb5b4b9 100644
      const dup = eventDuplicate({ draft, tripId, events: data.events, eventId });
      if (dup === null) {
        commit();
-@@ -270,15 +290,17 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
+@@ -270,15 +293,18 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
          </View>
        )}
        <FormInput label={t('proplus.event.endDate.label')} accessibilityLabel={t('proplus.event.endDate.label')} value={draft.endDate} onChangeText={(v) => set({ endDate: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
@@ -58,6 +68,7 @@ index 013d7ce..bb5b4b9 100644
          <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} selected={draft.tz === deviceTz} disabled={!controls.fieldsEditable} onPress={() => set({ tz: deviceTz })} />
          {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} selected={draft.tz === z} disabled={!controls.fieldsEditable} onPress={() => set({ tz: z })} />)}
        </View>
++      {controls.fieldsEditable && <ThemedText style={pp.muted}>{t('proplus.event.tz.hint')}</ThemedText>}
        {showEndZone(draft) && (
          <>
 -          <FormInput label={t('proplus.event.endTz.label')} accessibilityLabel={t('proplus.event.endTz.label')} value={draft.endsTz} onChangeText={(v) => set({ endsTz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
@@ -67,8 +78,28 @@ index 013d7ce..bb5b4b9 100644
              <Chip label={t('proplus.event.endTz.same')} selected={draft.endsTz === ''} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: '' })} />
              <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.device', { tz: deviceTz })], t)} selected={draft.endsTz === deviceTz} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: deviceTz })} />
              {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.previous', { tz: z })], t)} selected={draft.endsTz === z} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: z })} />)}
+diff --git a/src/components/proplus-shape-screens-render.test.mjs b/src/components/proplus-shape-screens-render.test.mjs
+index 3d36adb6..d3390816 100644
+--- a/src/components/proplus-shape-screens-render.test.mjs
++++ b/src/components/proplus-shape-screens-render.test.mjs
+@@ -229,7 +229,14 @@ for (const [file, count] of [['event-edit', 9], ['notes-edit', 2], ['place-edit'
+   test(`${file}：契約中と公開していない形の画面は、直す前と同じ`, async () => {
+     for (const access of ['full', 'hidden']) {
+       for (const coordSource of ['manual', 'device_gps']) {
+-        deepEqual(snapshot(await drawEdit(file, { access, coordSource })), snapshot(await drawEdit(file, { access, coordSource }, true)), `${access} ${coordSource}`);
++        const now = await drawEdit(file, { access, coordSource });
++        // H-X87：予定の時刻帯の欄の下に 1 行足した。その 1 行だけを完全一致で外してから比べる
++        if (file === 'event-edit' && access === 'full') {
++          const hint = `|${t('proplus.event.tz.hint')}`;
++          equal(now.text.split(hint).length, 2, '足した 1 行は 1 か所');
++          now.text = now.text.replace(hint, '');
++        }
++        deepEqual(snapshot(now), snapshot(await drawEdit(file, { access, coordSource }, true)), `${access} ${coordSource}`);
+       }
+     }
+   });
 diff --git a/src/components/ui/FormInput.tsx b/src/components/ui/FormInput.tsx
-index ddc230a..81218f1 100644
+index ddc230a5..81218f12 100644
 --- a/src/components/ui/FormInput.tsx
 +++ b/src/components/ui/FormInput.tsx
 @@ -23,6 +23,8 @@ export interface FormInputProps extends Omit<TextInputProps, 'style' | 'value' |
@@ -99,30 +130,32 @@ index ddc230a..81218f1 100644
            onChangeText={onChangeText}
            keyboardType={keyboardType}
 diff --git a/src/i18n/dict/de.ts b/src/i18n/dict/de.ts
-index ec5fefa..7e3e187 100644
+index ec5fefa7..503b53f6 100644
 --- a/src/i18n/dict/de.ts
 +++ b/src/i18n/dict/de.ts
-@@ -1495,6 +1495,11 @@ export const de: Record<MessageKey, DictValue> = {
+@@ -1495,6 +1495,12 @@ export const de: Record<MessageKey, DictValue> = {
    'proplus.event.tz.placeholder': 'z. B. Europe/Paris',
    'proplus.event.tz.device': 'Dieses Gerät ({tz})',
    'proplus.event.tz.previous': 'Vorheriger Termin ({tz})',
 +  'proplus.event.tz.placeholderPlace': 'z. B. Paris, Europe/Paris',
++  'proplus.event.tz.hint': 'Tippe auf einen Ortsvorschlag oder gib, falls keiner erscheint, die Zeitzone in der Form Asia/Dubai ein',
 +  'proplus.event.tzCheck.title': 'Zeitzone prüfen',
-+  'proplus.event.tzCheck.body': 'Dieser Termin wird mit der Uhrzeit von „{tz}“ gespeichert. Wenn Ihr Reiseziel ein anderes ist, geben Sie im Feld „Zeitzone“ einen Ortsnamen ein und wählen Sie ihn aus.',
++  'proplus.event.tzCheck.body': 'Dieser Termin wird mit der Uhrzeit von „{tz}“ gespeichert. Wenn dein Reiseziel ein anderes ist, gib im Feld „Zeitzone“ einen Ortsnamen ein und wähle ihn aus.',
 +  'proplus.event.tzCheck.choose': 'Den Ort wählen',
 +  'proplus.event.tzCheck.keep': 'So speichern',
    'proplus.event.place.heading': 'Ort (optional)',
    'proplus.event.place.none': 'Keiner',
    'proplus.event.calendar.addDevice': 'Zum Gerätekalender hinzufügen',
 diff --git a/src/i18n/dict/en.ts b/src/i18n/dict/en.ts
-index f5c1dba..3efd408 100644
+index f5c1dba4..18aefe84 100644
 --- a/src/i18n/dict/en.ts
 +++ b/src/i18n/dict/en.ts
-@@ -1498,6 +1498,11 @@ export const en: Record<MessageKey, DictValue> = {
+@@ -1498,6 +1498,12 @@ export const en: Record<MessageKey, DictValue> = {
    'proplus.event.tz.placeholder': 'e.g. Europe/Paris',
    'proplus.event.tz.device': 'This device ({tz})',
    'proplus.event.tz.previous': 'Previous event ({tz})',
 +  'proplus.event.tz.placeholderPlace': 'e.g. Paris, Europe/Paris',
++  'proplus.event.tz.hint': 'Tap a suggested place, or if none appears, enter it in the form Asia/Dubai',
 +  'proplus.event.tzCheck.title': 'Check the time zone',
 +  'proplus.event.tzCheck.body': 'This event will be saved in “{tz}” time. If your trip is somewhere else, enter a place name in the time zone field and choose it.',
 +  'proplus.event.tzCheck.choose': 'Choose place',
@@ -131,14 +164,15 @@ index f5c1dba..3efd408 100644
    'proplus.event.place.none': 'None',
    'proplus.event.calendar.addDevice': 'Add to device calendar',
 diff --git a/src/i18n/dict/es.ts b/src/i18n/dict/es.ts
-index a5460d2..908fd4d 100644
+index a5460d24..c3c209c7 100644
 --- a/src/i18n/dict/es.ts
 +++ b/src/i18n/dict/es.ts
-@@ -1498,6 +1498,11 @@ export const es: Record<MessageKey, DictValue> = {
+@@ -1498,6 +1498,12 @@ export const es: Record<MessageKey, DictValue> = {
    'proplus.event.tz.placeholder': 'p. ej., Europe/Paris',
    'proplus.event.tz.device': 'Este dispositivo ({tz})',
    'proplus.event.tz.previous': 'Evento anterior ({tz})',
 +  'proplus.event.tz.placeholderPlace': 'p. ej., Paris, Europe/Paris',
++  'proplus.event.tz.hint': 'Toca un lugar sugerido o, si no aparece, escríbelo con el formato Asia/Dubai',
 +  'proplus.event.tzCheck.title': 'Comprueba la zona horaria',
 +  'proplus.event.tzCheck.body': 'Este evento se guardará con la hora de «{tz}». Si tu viaje es a otro lugar, escribe un nombre de lugar en el campo de zona horaria y selecciónalo.',
 +  'proplus.event.tzCheck.choose': 'Elegir lugar',
@@ -147,14 +181,15 @@ index a5460d2..908fd4d 100644
    'proplus.event.place.none': 'Ninguno',
    'proplus.event.calendar.addDevice': 'Agregar al calendario',
 diff --git a/src/i18n/dict/fr.ts b/src/i18n/dict/fr.ts
-index 746d419..3e62a7f 100644
+index 746d4198..2490f66f 100644
 --- a/src/i18n/dict/fr.ts
 +++ b/src/i18n/dict/fr.ts
-@@ -1495,6 +1495,11 @@ export const fr: Record<MessageKey, DictValue> = {
+@@ -1495,6 +1495,12 @@ export const fr: Record<MessageKey, DictValue> = {
    'proplus.event.tz.placeholder': 'Ex. : Europe/Paris',
    'proplus.event.tz.device': 'Cet appareil ({tz})',
    'proplus.event.tz.previous': 'Événement précédent ({tz})',
 +  'proplus.event.tz.placeholderPlace': 'Ex. : Paris, Europe/Paris',
++  'proplus.event.tz.hint': 'Touchez un lieu proposé ou, s’il n’y en a pas, saisissez-le au format Asia/Dubai',
 +  'proplus.event.tzCheck.title': 'Vérifiez le fuseau horaire',
 +  'proplus.event.tzCheck.body': 'Cet événement sera enregistré à l’heure de « {tz} ». Si votre voyage se déroule ailleurs, saisissez un nom de lieu dans le champ du fuseau horaire, puis choisissez-le.',
 +  'proplus.event.tzCheck.choose': 'Choisir le lieu',
@@ -163,14 +198,15 @@ index 746d419..3e62a7f 100644
    'proplus.event.place.none': 'Aucun',
    'proplus.event.calendar.addDevice': 'Ajouter au calendrier de l’appareil',
 diff --git a/src/i18n/dict/id.ts b/src/i18n/dict/id.ts
-index c0650d4..d084bb8 100644
+index c0650d44..2fe09fe6 100644
 --- a/src/i18n/dict/id.ts
 +++ b/src/i18n/dict/id.ts
-@@ -1495,6 +1495,11 @@ export const id: Record<MessageKey, DictValue> = {
+@@ -1495,6 +1495,12 @@ export const id: Record<MessageKey, DictValue> = {
    'proplus.event.tz.placeholder': 'mis. Europe/Paris',
    'proplus.event.tz.device': 'Perangkat ini ({tz})',
    'proplus.event.tz.previous': 'Acara sebelumnya ({tz})',
 +  'proplus.event.tz.placeholderPlace': 'mis. Paris, Europe/Paris',
++  'proplus.event.tz.hint': 'Ketuk saran tempat, atau jika tidak muncul, masukkan dalam format Asia/Dubai',
 +  'proplus.event.tzCheck.title': 'Periksa zona waktu',
 +  'proplus.event.tzCheck.body': 'Acara ini akan disimpan dengan waktu “{tz}”. Jika perjalanan Anda ke tempat lain, ketik nama tempat di kolom zona waktu lalu pilih.',
 +  'proplus.event.tzCheck.choose': 'Pilih tempat',
@@ -179,14 +215,15 @@ index c0650d4..d084bb8 100644
    'proplus.event.place.none': 'Tidak ada',
    'proplus.event.calendar.addDevice': 'Tambahkan ke kalender perangkat',
 diff --git a/src/i18n/dict/it.ts b/src/i18n/dict/it.ts
-index 9510967..3aca44d 100644
+index 9510967c..f9911fc1 100644
 --- a/src/i18n/dict/it.ts
 +++ b/src/i18n/dict/it.ts
-@@ -1498,6 +1498,11 @@ export const it: Record<MessageKey, DictValue> = {
+@@ -1498,6 +1498,12 @@ export const it: Record<MessageKey, DictValue> = {
    'proplus.event.tz.placeholder': 'es. Europe/Paris',
    'proplus.event.tz.device': 'Questo dispositivo ({tz})',
    'proplus.event.tz.previous': 'Evento precedente ({tz})',
 +  'proplus.event.tz.placeholderPlace': 'es. Paris, Europe/Paris',
++  'proplus.event.tz.hint': 'Tocca un luogo suggerito o, se non compare, inseriscilo nel formato Asia/Dubai',
 +  'proplus.event.tzCheck.title': 'Controlla il fuso orario',
 +  'proplus.event.tzCheck.body': 'Questo evento verrà salvato con l’ora di «{tz}». Se il tuo viaggio è altrove, inserisci il nome di un luogo nel campo del fuso orario e selezionalo.',
 +  'proplus.event.tzCheck.choose': 'Scegli il luogo',
@@ -195,14 +232,15 @@ index 9510967..3aca44d 100644
    'proplus.event.place.none': 'Nessuno',
    'proplus.event.calendar.addDevice': 'Aggiungi al calendario',
 diff --git a/src/i18n/dict/ja.ts b/src/i18n/dict/ja.ts
-index ea47a15..d239a34 100644
+index ea47a153..a49ae95b 100644
 --- a/src/i18n/dict/ja.ts
 +++ b/src/i18n/dict/ja.ts
-@@ -1498,6 +1498,11 @@ export const ja = {
+@@ -1498,6 +1498,12 @@ export const ja = {
    'proplus.event.tz.placeholder': '例：Europe/Paris',
    'proplus.event.tz.device': 'この端末（{tz}）',
    'proplus.event.tz.previous': '前の予定（{tz}）',
 +  'proplus.event.tz.placeholderPlace': '例：パリ、Europe/Paris',
++  'proplus.event.tz.hint': '出てきた地名を押すか、出てこない時は Asia/Dubai の形で入れてください',
 +  'proplus.event.tzCheck.title': 'タイムゾーンの確認',
 +  'proplus.event.tzCheck.body': 'この予定は「{tz}」の時刻で保存します。旅行先が違う場合は、タイムゾーンの欄に地名を入れて選んでください。',
 +  'proplus.event.tzCheck.choose': '場所を選ぶ',
@@ -211,14 +249,15 @@ index ea47a15..d239a34 100644
    'proplus.event.place.none': 'なし',
    'proplus.event.calendar.addDevice': '端末のカレンダーに追加',
 diff --git a/src/i18n/dict/ko.ts b/src/i18n/dict/ko.ts
-index 0c3ab51..e392f4a 100644
+index 0c3ab515..ae8779b0 100644
 --- a/src/i18n/dict/ko.ts
 +++ b/src/i18n/dict/ko.ts
-@@ -1495,6 +1495,11 @@ export const ko: Record<MessageKey, DictValue> = {
+@@ -1495,6 +1495,12 @@ export const ko: Record<MessageKey, DictValue> = {
    'proplus.event.tz.placeholder': '예: Europe/Paris',
    'proplus.event.tz.device': '이 기기({tz})',
    'proplus.event.tz.previous': '이전 일정({tz})',
 +  'proplus.event.tz.placeholderPlace': '예: 파리, Europe/Paris',
++  'proplus.event.tz.hint': '제안된 지명을 누르거나, 없으면 Asia/Dubai 형식으로 입력해 주세요',
 +  'proplus.event.tzCheck.title': '시간대 확인',
 +  'proplus.event.tzCheck.body': '이 일정은 ‘{tz}’ 시간으로 저장됩니다. 여행지가 다르면 시간대 입력란에 지명을 입력해 선택하세요.',
 +  'proplus.event.tzCheck.choose': '장소 선택',
@@ -227,14 +266,15 @@ index 0c3ab51..e392f4a 100644
    'proplus.event.place.none': '없음',
    'proplus.event.calendar.addDevice': '기기 캘린더에 추가',
 diff --git a/src/i18n/dict/pt.ts b/src/i18n/dict/pt.ts
-index b0b1d01..225d562 100644
+index b0b1d014..443a57b9 100644
 --- a/src/i18n/dict/pt.ts
 +++ b/src/i18n/dict/pt.ts
-@@ -1495,6 +1495,11 @@ export const pt: Record<MessageKey, DictValue> = {
+@@ -1495,6 +1495,12 @@ export const pt: Record<MessageKey, DictValue> = {
    'proplus.event.tz.placeholder': 'ex.: Europe/Paris',
    'proplus.event.tz.device': 'Este aparelho ({tz})',
    'proplus.event.tz.previous': 'Evento anterior ({tz})',
 +  'proplus.event.tz.placeholderPlace': 'ex.: Paris, Europe/Paris',
++  'proplus.event.tz.hint': 'Toque em um local sugerido ou, se não aparecer, digite no formato Asia/Dubai',
 +  'proplus.event.tzCheck.title': 'Verifique o fuso horário',
 +  'proplus.event.tzCheck.body': 'Este evento será salvo no horário de “{tz}”. Se a sua viagem for em outro lugar, digite o nome de um lugar no campo de fuso horário e selecione-o.',
 +  'proplus.event.tzCheck.choose': 'Escolher local',
@@ -243,14 +283,15 @@ index b0b1d01..225d562 100644
    'proplus.event.place.none': 'Nenhum',
    'proplus.event.calendar.addDevice': 'Adicionar ao calendário do aparelho',
 diff --git a/src/i18n/dict/th.ts b/src/i18n/dict/th.ts
-index 4004c4f..0630961 100644
+index 4004c4fa..a0b81b30 100644
 --- a/src/i18n/dict/th.ts
 +++ b/src/i18n/dict/th.ts
-@@ -1495,6 +1495,11 @@ export const th: Record<MessageKey, DictValue> = {
+@@ -1495,6 +1495,12 @@ export const th: Record<MessageKey, DictValue> = {
    'proplus.event.tz.placeholder': 'เช่น Europe/Paris',
    'proplus.event.tz.device': 'อุปกรณ์นี้ ({tz})',
    'proplus.event.tz.previous': 'กำหนดการก่อนหน้า ({tz})',
 +  'proplus.event.tz.placeholderPlace': 'เช่น Paris, Europe/Paris',
++  'proplus.event.tz.hint': 'แตะสถานที่ที่แนะนำ หากไม่พบ ให้ป้อนในรูปแบบ Asia/Dubai',
 +  'proplus.event.tzCheck.title': 'ตรวจสอบเขตเวลา',
 +  'proplus.event.tzCheck.body': 'กำหนดการนี้จะบันทึกตามเวลาของ “{tz}” หากทริปของคุณอยู่ที่อื่น ให้พิมพ์ชื่อสถานที่ในช่องเขตเวลาแล้วเลือก',
 +  'proplus.event.tzCheck.choose': 'เลือกสถานที่',
@@ -259,14 +300,15 @@ index 4004c4f..0630961 100644
    'proplus.event.place.none': 'ไม่มี',
    'proplus.event.calendar.addDevice': 'เพิ่มลงปฏิทินของอุปกรณ์',
 diff --git a/src/i18n/dict/vi.ts b/src/i18n/dict/vi.ts
-index 73a24e3..6591834 100644
+index 73a24e39..ac1c3b76 100644
 --- a/src/i18n/dict/vi.ts
 +++ b/src/i18n/dict/vi.ts
-@@ -1497,6 +1497,11 @@ export const vi: Record<MessageKey, DictValue> = {
+@@ -1497,6 +1497,12 @@ export const vi: Record<MessageKey, DictValue> = {
    'proplus.event.tz.placeholder': 'Ví dụ: Europe/Paris',
    'proplus.event.tz.device': 'Thiết bị này ({tz})',
    'proplus.event.tz.previous': 'Sự kiện trước ({tz})',
 +  'proplus.event.tz.placeholderPlace': 'Ví dụ: Paris, Europe/Paris',
++  'proplus.event.tz.hint': 'Chạm vào địa điểm được gợi ý, nếu không có hãy nhập theo dạng Asia/Dubai',
 +  'proplus.event.tzCheck.title': 'Kiểm tra múi giờ',
 +  'proplus.event.tzCheck.body': 'Sự kiện này sẽ được lưu theo giờ “{tz}”. Nếu chuyến đi của bạn ở nơi khác, hãy nhập địa danh vào ô múi giờ rồi chọn.',
 +  'proplus.event.tzCheck.choose': 'Chọn địa điểm',
@@ -275,14 +317,15 @@ index 73a24e3..6591834 100644
    'proplus.event.place.none': 'Không có',
    'proplus.event.calendar.addDevice': 'Thêm vào Lịch trên thiết bị',
 diff --git a/src/i18n/dict/zh-Hans.ts b/src/i18n/dict/zh-Hans.ts
-index cdae459..67862f4 100644
+index cdae459b..f8a02683 100644
 --- a/src/i18n/dict/zh-Hans.ts
 +++ b/src/i18n/dict/zh-Hans.ts
-@@ -1495,6 +1495,11 @@ export const zhHans: Record<MessageKey, DictValue> = {
+@@ -1495,6 +1495,12 @@ export const zhHans: Record<MessageKey, DictValue> = {
    'proplus.event.tz.placeholder': '例：Europe/Paris',
    'proplus.event.tz.device': '此设备（{tz}）',
    'proplus.event.tz.previous': '上一个日程（{tz}）',
 +  'proplus.event.tz.placeholderPlace': '例：巴黎、Europe/Paris',
++  'proplus.event.tz.hint': '请点按建议的地点；如没有，请按 Asia/Dubai 的格式输入',
 +  'proplus.event.tzCheck.title': '确认时区',
 +  'proplus.event.tzCheck.body': '此日程将按“{tz}”的时间保存。如果旅行目的地不同，请在时区栏输入地名并选择。',
 +  'proplus.event.tzCheck.choose': '选择地点',
@@ -291,14 +334,15 @@ index cdae459..67862f4 100644
    'proplus.event.place.none': '无',
    'proplus.event.calendar.addDevice': '添加到设备的日历',
 diff --git a/src/i18n/dict/zh-Hant.ts b/src/i18n/dict/zh-Hant.ts
-index cd1deb9..5e04d7b 100644
+index cd1deb93..29a9dac8 100644
 --- a/src/i18n/dict/zh-Hant.ts
 +++ b/src/i18n/dict/zh-Hant.ts
-@@ -1495,6 +1495,11 @@ export const zhHant: Record<MessageKey, DictValue> = {
+@@ -1495,6 +1495,12 @@ export const zhHant: Record<MessageKey, DictValue> = {
    'proplus.event.tz.placeholder': '例如：Europe/Paris',
    'proplus.event.tz.device': '此裝置（{tz}）',
    'proplus.event.tz.previous': '上一個行程（{tz}）',
 +  'proplus.event.tz.placeholderPlace': '例如：巴黎、Europe/Paris',
++  'proplus.event.tz.hint': '請點按建議的地點；如沒有，請按 Asia/Dubai 的格式輸入',
 +  'proplus.event.tzCheck.title': '確認時區',
 +  'proplus.event.tzCheck.body': '此行程將以「{tz}」的時間儲存。如果旅行目的地不同，請在時區欄位輸入地名並選擇。',
 +  'proplus.event.tzCheck.choose': '選擇地點',
@@ -307,7 +351,7 @@ index cd1deb9..5e04d7b 100644
    'proplus.event.place.none': '無',
    'proplus.event.calendar.addDevice': '新增到裝置日曆',
 diff --git a/src/lib/proplus/events-screen-core.ts b/src/lib/proplus/events-screen-core.ts
-index 5d536a5..1bb297b 100644
+index 9e5c9c2b..8f483a85 100644
 --- a/src/lib/proplus/events-screen-core.ts
 +++ b/src/lib/proplus/events-screen-core.ts
 @@ -15,6 +15,7 @@ import type { MessageKey, TypedTranslator } from '@/i18n';
@@ -348,7 +392,7 @@ index 5d536a5..1bb297b 100644
  
  /** 終了のタイムゾーンの欄を出すか：時刻ありで、終了の時刻か終了のタイムゾーンに値がある時 */
 diff --git a/src/lib/proplus/itinerary-zone-core.ts b/src/lib/proplus/itinerary-zone-core.ts
-index a5b0767..33258cf 100644
+index a5b07674..fe2fa30f 100644
 --- a/src/lib/proplus/itinerary-zone-core.ts
 +++ b/src/lib/proplus/itinerary-zone-core.ts
 @@ -40,6 +40,17 @@ const LOCAL_WORD = /現地|local|locaux|locali|locais|locales|lokal|ortszeit|set
@@ -357,20 +401,20 @@ index a5b0767..33258cf 100644
  
 +/**
 + * 予定の時刻帯の欄に打った地名の候補（上の表を使う。H-X87）。欄の今の値と同じ時刻帯は出さない。
-+ * 表に在る地名を含む時だけ出る（打ちかけの「Par」は出ない）。候補は札で出すだけで、押すまで欄は変えない
++ * **打った字の全部が表の語と一致した時だけ**出る（打ちかけの「Par」、語を含むだけの「タイペイ」「中国地方」は出ない。取り込みの照合は今までどおり含むかで見る）。候補は札で出すだけで、押すまで欄は変えない
 + */
 +export function zoneCandidates(input: string): string[] {
 +  const value = input.trim();
 +  if (value === '' || value.length > ZONE_TEXT_MAX) return [];
 +  const s = fold(value);
-+  return [...new Set(PLACES.filter(([re]) => re.test(s)).map(([, z]) => z))].filter((z) => z !== value);
++  return [...new Set(PLACES.filter(([re]) => new RegExp(`^(?:${re.source})$`, re.flags).test(s)).map(([, z]) => z))].filter((z) => z !== value);
 +}
 +
  /** その日の正午の、UTC との差（分） */
  function offsetOf(zone: string, date: string): number | null {
    const d = localToDate(`${date}T12:00`, zone);
 diff --git a/src/lib/proplus/proplus-static-sources.mjs b/src/lib/proplus/proplus-static-sources.mjs
-index 41666c4..e1c767b 100644
+index 41666c4a..e1c767b8 100644
 --- a/src/lib/proplus/proplus-static-sources.mjs
 +++ b/src/lib/proplus/proplus-static-sources.mjs
 @@ -1004,7 +1004,7 @@ export const SEARCH_IMPORT_ALLOW = {
@@ -384,10 +428,10 @@ index 41666c4..e1c767b 100644
      '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],
 diff --git a/src/lib/proplus/hx87-event-zone.test.mjs b/src/lib/proplus/hx87-event-zone.test.mjs
 new file mode 100644
-index 0000000..46f9ddc
+index 00000000..8261f61b
 --- /dev/null
 +++ b/src/lib/proplus/hx87-event-zone.test.mjs
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,164 @@
 +/**
 + * H-X87：予定の時刻帯。地名の候補の札と、「この端末」の既定のままの新しい予定を保存の前に 1 回確かめる事。画面は本物のソースで描く。
 + */
@@ -415,15 +459,17 @@ index 0000000..46f9ddc
 +
 +test('地名の候補：打った地名の時刻帯が出る。今の値と同じ物・打ちかけ・空・長すぎる字は出ない', () => {
 +  for (const word of ['パリ', 'Paris', ' paris ', '巴黎', '파리', 'ＰＡＲＩＳ']) assert.deepEqual(zoneCandidates(word), ['Europe/Paris'], word);
-+  assert.deepEqual(zoneCandidates('東京からパリ'), ['Asia/Tokyo', 'Europe/Paris']);
++  // 表の語を含むだけの字は出さない（違う土地の札が出る）
++  for (const word of ['タイペイ', 'タイナン', 'タイムズスクエア', '中国地方', '東京からパリ', 'パリ 1 区']) assert.deepEqual(zoneCandidates(word), [], word);
++  for (const [word, zone] of [['タイ', 'Asia/Bangkok'], ['台北', 'Asia/Taipei'], ['中国', 'Asia/Shanghai'], ['Roma', 'Europe/Rome'], ['Hong Kong', 'Asia/Hong_Kong'], ['New York', 'America/New_York']]) assert.deepEqual(zoneCandidates(word), [zone], word);
 +  for (const word of ['', '   ', 'Par', 'Europe/Paris', 'Asia/Tokyo', 'Europe/Rome', `パリ${'a'.repeat(60)}`]) assert.deepEqual(zoneCandidates(word), [], word);
 +});
 +
 +test('地名の候補：13 言語の入力の見本に書いた地名は、その言語でも候補になる', () => {
 +  for (const [lang, dict] of Object.entries(DICTIONARIES)) {
 +    const sample = dict['proplus.event.tz.placeholderPlace'];
-+    const word = sample.replace(/Europe\/Paris/, '');
-+    assert.ok(zoneCandidates(word).includes('Europe/Paris'), `${lang}: ${word}`);
++    const words = sample.replace(/Europe\/Paris/, '').split(/[\s,、：:.()（）]+/);
++    assert.ok(words.some((w) => zoneCandidates(w).includes('Europe/Paris')), `${lang}: ${sample}`);
 +  }
 +});
 +
@@ -533,5 +579,20 @@ index 0000000..46f9ddc
 +  assert.equal(s.w.values.get(t('proplus.event.endTz.label')), 'Asia/Seoul');
 +  await s.save();
 +  assert.equal(s.w.alerts[0]?.title, CHECK);
++  await s.app.unmount();
++});
++
++test('保存を続けて 2 回押しても、確かめは 1 枚', async () => {
++  const s = await titled();
++  await s.save();
++  await s.save();
++  assert.deepEqual([s.w.alerts.length, s.w.runs.length], [1, 0]);
++  await s.app.unmount();
++});
++
++test('時刻帯の欄の下に、札が出ない時の入れ方の 1 行（13 言語）', async () => {
++  const s = await open();
++  assert.ok(s.app.text().includes(t('proplus.event.tz.hint')));
++  for (const [lang, dict] of Object.entries(DICTIONARIES)) assert.ok(dict['proplus.event.tz.hint'].includes('Asia/Dubai'), lang);
 +  await s.app.unmount();
 +});

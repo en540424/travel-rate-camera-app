@@ -1,5 +1,5 @@
 diff --git a/scripts/web-check/screens.mjs b/scripts/web-check/screens.mjs
-index 6bbd3d1..29650d7 100644
+index 6bbd3d1e..29650d7c 100644
 --- a/scripts/web-check/screens.mjs
 +++ b/scripts/web-check/screens.mjs
 @@ -116,6 +116,7 @@ export const SCREENS = [...inGroup('proplus', PROPLUS), ...inGroup('core', CORE)
@@ -11,28 +11,36 @@ index 6bbd3d1..29650d7 100644
    { file: 'item-edit', reason: '履歴タブの画面の再 export。端末の DB を直に読むので Web では開けない' },
    { file: '(tabs)/history/item-detail', root: true, reason: '端末の DB（useSQLiteContext）を直に読むので Web では開けない' },
 diff --git a/src/app/(tabs)/settings.tsx b/src/app/(tabs)/settings.tsx
-index aec9728..2a95002 100644
+index aec9728c..03cd4733 100644
 --- a/src/app/(tabs)/settings.tsx
 +++ b/src/app/(tabs)/settings.tsx
 @@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
  import { ThemedText } from '@/components/themed-text';
  import { SettingRow, SettingSection } from '@/components/ui';
  import { ActiveTripSwitchSheet } from '@/components/domain/ActiveTripSwitchSheet';
-+import { AiConsentsRow } from '@/components/domain/AiConsentsRow';
++import { AiConsentsRow, useAiConsentsRowVisible } from '@/components/domain/AiConsentsRow';
  import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
  import { CurrentPlanCard } from '@/components/domain/CurrentPlanCard';
  import { DevPlanSection } from '@/components/domain/DevPlanSection';
-@@ -321,6 +322,8 @@ export default function SettingsScreen() {
+@@ -63,6 +64,7 @@ export default function SettingsScreen() {
+   const { selectedCurrency } = useSettingsStore();
+   const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip, hasAnyTripData } = useTrips();
+   const t = useT();
++  const showAiConsents = useAiConsentsRowVisible();
+   const rateLabels = useRateLabels();
+   const { totalCount, budgetTotals } = useHistory();
+   // 使うレート（自動の旅行は自動の値。手動・国内の旅行は今の `manual_rate` と同じ値。設計書 §4-2-3）。自動の値は丸めて出す（`source: 'auto'`）
+@@ -321,6 +323,8 @@ export default function SettingsScreen() {
                value={t('settings.row.savedCount', { count: totalCount })}
                onPress={() => router.push('/data-management')}
              />
 +            {/* AI の同意の取り消し（H-X87）。同意が残っている人か AI の機能が開いている人にだけ出る */}
-+            <AiConsentsRow />
++            {showAiConsents && <AiConsentsRow />}
            </SettingSection>
  
            {/* Pro+（買い物マップ・旅行の予定・AI翻訳）。公開フラグが無効の間は出さない（本番の初期値）。 */}
 diff --git a/src/app/_layout.tsx b/src/app/_layout.tsx
-index 7efa4db..30a70eb 100644
+index 7efa4dbf..30a70eb8 100644
 --- a/src/app/_layout.tsx
 +++ b/src/app/_layout.tsx
 @@ -54,6 +54,7 @@ export default function RootLayout() {
@@ -44,7 +52,7 @@ index 7efa4db..30a70eb 100644
              <Stack.Screen name="help" options={{ headerShown: true, title: t('settings.row.help') }} />
              <Stack.Screen name="app-info" options={{ headerShown: true, title: t('settings.row.about') }} />
 diff --git a/src/app/proplus/ai-translate.tsx b/src/app/proplus/ai-translate.tsx
-index 968fe2e..7549cec 100644
+index 968fe2e1..152130f2 100644
 --- a/src/app/proplus/ai-translate.tsx
 +++ b/src/app/proplus/ai-translate.tsx
 @@ -255,6 +255,8 @@ function AiTranslateScreen() {
@@ -56,8 +64,30 @@ index 968fe2e..7549cec 100644
          // 送る直前に今の権利を引き直す（送り直しの待ちの間に失効したら送らない。PX-05 A-6）
          if (!usableRef.current) { setError('not_entitled'); break; }
          // 版が合わないと分かっていれば文を送らない（会話と同じ文）。取り直して、中継が直れば次の押しで送る
+@@ -283,6 +285,8 @@ function AiTranslateScreen() {
+           if (uncounted) setError('region_uncounted');
+           // 端末はいつも今のアプリの同意の版を送る。断られるのは版が古い時か、中継の登録表が新しい版をまだ知らない時（中継を先に出す：ai-consent.ts の冒頭）。同意し直しでは通らない
+           if (r.code === 'consent_required') setError('update_required');
++          // 端末が送る直前に止めた（同意が取り消された）時は、同意の画面へ戻す
++          if (r.code === 'consent_required' && r.sent === false) { setConsent(false); setError(null); }
+           // 中継の断り（送る前の端末の失敗 `sent: false` は除く。端末の未同意は、上の送る前の検査で別の印）
+           if (r.code === 'consent_required' && r.sent !== false) consentRefusedRef.current = 'by_send';
+           // 送り直しが端末の交換の間隔に当たった「少し待って」（送っていない）は、最初の失敗のまま出す。中継の 429 はそのまま
+diff --git a/src/config/ai-gateway-dev-url.test.mjs b/src/config/ai-gateway-dev-url.test.mjs
+index 4c510c60..11538233 100644
+--- a/src/config/ai-gateway-dev-url.test.mjs
++++ b/src/config/ai-gateway-dev-url.test.mjs
+@@ -72,7 +72,7 @@ test('優先順位：公開の URL が先、無ければ上書き。getAiGateway
+ test('テキストの翻訳の要求は、同意の版を見出し x-ai-consent-version で付ける（中継の登録表の anthropic の版 2 と同じ・2026-12-02）', () => {
+   const client = read('src/lib/ai/ai-gateway-client.ts');
+   ok(/headers: \{ 'idempotency-key': key, 'x-ai-consent-version': String\(AI_CONSENT_VERSION\) \}/.test(client));
+-  ok(/import \{ AI_CONSENT_VERSION \} from '\.\/ai-consent';/.test(client));
++  ok(/import \{ AI_CONSENT_VERSION, hasAiConsent \} from '\.\/ai-consent';/.test(client));
+   // 中継 tabirate-ai-gateway の src/provider/registry.mjs（anthropic の consent_versions: [2]）と同じ版。版を上げる時は中継の登録表も同じ commit の組で変える
+   ok(/export const AI_CONSENT_VERSION = 2;/.test(read('src/lib/ai/ai-consent.ts')));
+ });
 diff --git a/src/i18n/dict/de.ts b/src/i18n/dict/de.ts
-index ec5fefa..5d5ae75 100644
+index ec5fefa7..eb54bca8 100644
 --- a/src/i18n/dict/de.ts
 +++ b/src/i18n/dict/de.ts
 @@ -2154,6 +2154,15 @@ export const de: Record<MessageKey, DictValue> = {
@@ -70,14 +100,14 @@ index ec5fefa..5d5ae75 100644
 +  'aiConsents.state.none': 'Keine Einwilligung',
 +  'aiConsents.state.unknown': 'Der Einwilligungseintrag konnte nicht gelesen werden',
 +  'aiConsents.confirm.title': 'Einwilligung widerrufen?',
-+  'aiConsents.confirm.body': 'Ihre Einwilligung für „{name}“ wird widerrufen. Bei der nächsten Nutzung beginnt es wieder mit dem Einwilligungsbildschirm. Bereits gesendete Inhalte lassen sich nicht zurückholen.',
++  'aiConsents.confirm.body': 'Deine Einwilligung für „{name}“ wird widerrufen. Bei der nächsten Nutzung beginnt es wieder mit dem Einwilligungsbildschirm. Bereits gesendete Inhalte lassen sich nicht zurückholen.',
 +  'aiConsents.failed.title': 'Einwilligung konnte nicht widerrufen werden',
-+  'aiConsents.failed.body': 'Ihre Einwilligung besteht weiterhin. Bitte versuchen Sie es erneut.',
++  'aiConsents.failed.body': 'Der Eintrag konnte nicht gelöscht werden. Bitte versuche es erneut.',
    'fx.result.needsPlan': 'Der automatische Abruf ist ab Pro verfügbar',
    'fx.result.applyFailed': 'Der Kurs konnte nicht auf die Reise angewendet werden',
    'fx.refetch.waitGeneric': 'Bitte warte einen Moment und versuche es erneut',
 diff --git a/src/i18n/dict/en.ts b/src/i18n/dict/en.ts
-index f5c1dba..95acf10 100644
+index f5c1dba4..f86143fc 100644
 --- a/src/i18n/dict/en.ts
 +++ b/src/i18n/dict/en.ts
 @@ -2157,6 +2157,15 @@ export const en: Record<MessageKey, DictValue> = {
@@ -92,12 +122,12 @@ index f5c1dba..95acf10 100644
 +  'aiConsents.confirm.title': 'Withdraw consent?',
 +  'aiConsents.confirm.body': 'This withdraws your consent for “{name}”. The next time you use it, you’ll start from the consent screen. Content already sent can’t be taken back.',
 +  'aiConsents.failed.title': 'Couldn’t withdraw consent',
-+  'aiConsents.failed.body': 'Your consent is still in place. Please try again.',
++  'aiConsents.failed.body': 'The record couldn’t be deleted. Please try again.',
    'fx.result.needsPlan': 'Automatic fetching is available with Pro or higher',
    'fx.result.applyFailed': 'Couldn’t apply the rate to the trip',
    'fx.refetch.waitGeneric': 'Please wait a moment and try again',
 diff --git a/src/i18n/dict/es.ts b/src/i18n/dict/es.ts
-index a5460d2..0b75731 100644
+index a5460d24..f1d1ec21 100644
 --- a/src/i18n/dict/es.ts
 +++ b/src/i18n/dict/es.ts
 @@ -2157,6 +2157,15 @@ export const es: Record<MessageKey, DictValue> = {
@@ -112,12 +142,12 @@ index a5460d2..0b75731 100644
 +  'aiConsents.confirm.title': '¿Retirar el consentimiento?',
 +  'aiConsents.confirm.body': 'Se retirará tu consentimiento para «{name}». La próxima vez que lo uses, empezarás desde la pantalla de consentimiento. El contenido ya enviado no se puede recuperar.',
 +  'aiConsents.failed.title': 'No se pudo retirar el consentimiento',
-+  'aiConsents.failed.body': 'Tu consentimiento sigue activo. Inténtalo de nuevo.',
++  'aiConsents.failed.body': 'No se pudo borrar el registro. Inténtalo de nuevo.',
    'fx.result.needsPlan': 'La obtención automática está disponible con Pro o superior',
    'fx.result.applyFailed': 'No se pudo aplicar el tipo de cambio al viaje',
    'fx.refetch.waitGeneric': 'Espera un momento e inténtalo de nuevo',
 diff --git a/src/i18n/dict/fr.ts b/src/i18n/dict/fr.ts
-index 746d419..7c07afc 100644
+index 746d4198..bde939ce 100644
 --- a/src/i18n/dict/fr.ts
 +++ b/src/i18n/dict/fr.ts
 @@ -2154,6 +2154,15 @@ export const fr: Record<MessageKey, DictValue> = {
@@ -132,12 +162,12 @@ index 746d419..7c07afc 100644
 +  'aiConsents.confirm.title': 'Retirer le consentement ?',
 +  'aiConsents.confirm.body': 'Vous retirez votre consentement pour « {name} ». À la prochaine utilisation, vous repartirez de l’écran de consentement. Le contenu déjà envoyé ne peut pas être repris.',
 +  'aiConsents.failed.title': 'Impossible de retirer le consentement',
-+  'aiConsents.failed.body': 'Votre consentement est toujours actif. Veuillez réessayer.',
++  'aiConsents.failed.body': 'Impossible de supprimer l’enregistrement. Veuillez réessayer.',
    'fx.result.needsPlan': 'La récupération automatique est disponible à partir de Pro',
    'fx.result.applyFailed': 'Impossible d’appliquer le taux au voyage',
    'fx.refetch.waitGeneric': 'Patientez un instant, puis réessayez',
 diff --git a/src/i18n/dict/id.ts b/src/i18n/dict/id.ts
-index c0650d4..ea96074 100644
+index c0650d44..2bcb776b 100644
 --- a/src/i18n/dict/id.ts
 +++ b/src/i18n/dict/id.ts
 @@ -2154,6 +2154,15 @@ export const id: Record<MessageKey, DictValue> = {
@@ -152,12 +182,12 @@ index c0650d4..ea96074 100644
 +  'aiConsents.confirm.title': 'Tarik persetujuan?',
 +  'aiConsents.confirm.body': 'Persetujuan untuk “{name}” akan ditarik. Saat dipakai lagi, Anda mulai dari layar persetujuan. Isi yang sudah dikirim tidak bisa ditarik kembali.',
 +  'aiConsents.failed.title': 'Persetujuan tidak dapat ditarik',
-+  'aiConsents.failed.body': 'Persetujuan Anda masih berlaku. Silakan coba lagi.',
++  'aiConsents.failed.body': 'Catatan tidak dapat dihapus. Silakan coba lagi.',
    'fx.result.needsPlan': 'Pengambilan otomatis tersedia di Pro atau lebih tinggi',
    'fx.result.applyFailed': 'Kurs tidak bisa diterapkan ke perjalanan',
    'fx.refetch.waitGeneric': 'Tunggu sebentar lalu coba lagi',
 diff --git a/src/i18n/dict/it.ts b/src/i18n/dict/it.ts
-index 9510967..439a205 100644
+index 9510967c..cd2c455a 100644
 --- a/src/i18n/dict/it.ts
 +++ b/src/i18n/dict/it.ts
 @@ -2157,6 +2157,15 @@ export const it: Record<MessageKey, DictValue> = {
@@ -172,12 +202,12 @@ index 9510967..439a205 100644
 +  'aiConsents.confirm.title': 'Revocare il consenso?',
 +  'aiConsents.confirm.body': 'Il consenso per «{name}» verrà revocato. Al prossimo utilizzo si ripartirà dalla schermata del consenso. I contenuti già inviati non possono essere ritirati.',
 +  'aiConsents.failed.title': 'Impossibile revocare il consenso',
-+  'aiConsents.failed.body': 'Il consenso è ancora attivo. Riprova.',
++  'aiConsents.failed.body': 'Impossibile eliminare la registrazione. Riprova.',
    'fx.result.needsPlan': 'L’acquisizione automatica è disponibile con Pro o superiore',
    'fx.result.applyFailed': 'Impossibile applicare il tasso al viaggio',
    'fx.refetch.waitGeneric': 'Attendi un momento e riprova',
 diff --git a/src/i18n/dict/ja.ts b/src/i18n/dict/ja.ts
-index ea47a15..16d5f0f 100644
+index ea47a153..a7326675 100644
 --- a/src/i18n/dict/ja.ts
 +++ b/src/i18n/dict/ja.ts
 @@ -2157,6 +2157,15 @@ export const ja = {
@@ -192,12 +222,12 @@ index ea47a15..16d5f0f 100644
 +  'aiConsents.confirm.title': '同意を取り消しますか？',
 +  'aiConsents.confirm.body': '「{name}」への同意を取り消します。次に使う時は、同意の画面から始まります。すでに送った内容は取り消せません。',
 +  'aiConsents.failed.title': '同意を取り消せませんでした',
-+  'aiConsents.failed.body': '同意は残っています。もう一度お試しください。',
++  'aiConsents.failed.body': '記録を消せませんでした。もう一度お試しください。',
    'fx.result.needsPlan': '自動取得は Pro 以上で使えます',
    'fx.result.applyFailed': 'レートを旅行に反映できませんでした',
    'fx.refetch.waitGeneric': '少し時間をおいてから、もう一度お試しください',
 diff --git a/src/i18n/dict/ko.ts b/src/i18n/dict/ko.ts
-index 0c3ab51..f0ce4a6 100644
+index 0c3ab515..238dd008 100644
 --- a/src/i18n/dict/ko.ts
 +++ b/src/i18n/dict/ko.ts
 @@ -2154,6 +2154,15 @@ export const ko: Record<MessageKey, DictValue> = {
@@ -212,12 +242,12 @@ index 0c3ab51..f0ce4a6 100644
 +  'aiConsents.confirm.title': '동의를 철회할까요?',
 +  'aiConsents.confirm.body': '‘{name}’에 대한 동의를 철회합니다. 다음에 사용할 때는 동의 화면부터 시작합니다. 이미 보낸 내용은 되돌릴 수 없습니다.',
 +  'aiConsents.failed.title': '동의를 철회하지 못했습니다',
-+  'aiConsents.failed.body': '동의는 그대로 남아 있습니다. 다시 시도해 주세요.',
++  'aiConsents.failed.body': '기록을 삭제하지 못했습니다. 다시 시도해 주세요.',
    'fx.result.needsPlan': '자동 가져오기는 Pro 이상에서 사용할 수 있습니다',
    'fx.result.applyFailed': '환율을 여행에 반영하지 못했습니다',
    'fx.refetch.waitGeneric': '잠시 후 다시 시도해 주세요',
 diff --git a/src/i18n/dict/pt.ts b/src/i18n/dict/pt.ts
-index b0b1d01..19746e3 100644
+index b0b1d014..e04efd8d 100644
 --- a/src/i18n/dict/pt.ts
 +++ b/src/i18n/dict/pt.ts
 @@ -2154,6 +2154,15 @@ export const pt: Record<MessageKey, DictValue> = {
@@ -229,15 +259,15 @@ index b0b1d01..19746e3 100644
 +  'aiConsents.state.given': 'Consentimento dado',
 +  'aiConsents.state.none': 'Consentimento não dado',
 +  'aiConsents.state.unknown': 'Não foi possível ler o registro do consentimento',
-+  'aiConsents.confirm.title': 'Revogar o consentimento?',
-+  'aiConsents.confirm.body': 'O consentimento para “{name}” será revogado. No próximo uso, você começará pela tela de consentimento. O conteúdo já enviado não pode ser recuperado.',
-+  'aiConsents.failed.title': 'Não foi possível revogar o consentimento',
-+  'aiConsents.failed.body': 'O consentimento continua ativo. Tente novamente.',
++  'aiConsents.confirm.title': 'Retirar o consentimento?',
++  'aiConsents.confirm.body': 'O consentimento para “{name}” será retirado. No próximo uso, você começará pela tela de consentimento. O conteúdo já enviado não pode ser recuperado.',
++  'aiConsents.failed.title': 'Não foi possível retirar o consentimento',
++  'aiConsents.failed.body': 'Não foi possível apagar o registro. Tente novamente.',
    'fx.result.needsPlan': 'A obtenção automática está disponível no Pro ou superior',
    'fx.result.applyFailed': 'Não foi possível aplicar a taxa à viagem',
    'fx.refetch.waitGeneric': 'Aguarde um momento e tente novamente',
 diff --git a/src/i18n/dict/th.ts b/src/i18n/dict/th.ts
-index 4004c4f..c871aff 100644
+index 4004c4fa..5fefcc0a 100644
 --- a/src/i18n/dict/th.ts
 +++ b/src/i18n/dict/th.ts
 @@ -2154,6 +2154,15 @@ export const th: Record<MessageKey, DictValue> = {
@@ -249,15 +279,15 @@ index 4004c4f..c871aff 100644
 +  'aiConsents.state.given': 'ให้ความยินยอมแล้ว',
 +  'aiConsents.state.none': 'ยังไม่ได้ให้ความยินยอม',
 +  'aiConsents.state.unknown': 'อ่านรายการความยินยอมไม่ได้',
-+  'aiConsents.confirm.title': 'ถอนความยินยอมหรือไม่?',
-+  'aiConsents.confirm.body': 'จะถอนความยินยอมสำหรับ “{name}” ครั้งต่อไปที่ใช้จะเริ่มจากหน้าจอขอความยินยอม เนื้อหาที่ส่งไปแล้วเรียกคืนไม่ได้',
-+  'aiConsents.failed.title': 'ถอนความยินยอมไม่ได้',
-+  'aiConsents.failed.body': 'ความยินยอมยังคงอยู่ โปรดลองอีกครั้ง',
++  'aiConsents.confirm.title': 'เพิกถอนความยินยอมหรือไม่?',
++  'aiConsents.confirm.body': 'จะเพิกถอนความยินยอมสำหรับ “{name}” ครั้งต่อไปที่ใช้จะเริ่มจากหน้าจอขอความยินยอม เนื้อหาที่ส่งไปแล้วเรียกคืนไม่ได้',
++  'aiConsents.failed.title': 'เพิกถอนความยินยอมไม่ได้',
++  'aiConsents.failed.body': 'ลบรายการไม่ได้ โปรดลองอีกครั้ง',
    'fx.result.needsPlan': 'การดึงอัตโนมัติใช้ได้ตั้งแต่ Pro ขึ้นไป',
    'fx.result.applyFailed': 'นำอัตรานี้ไปใช้กับทริปไม่สำเร็จ',
    'fx.refetch.waitGeneric': 'โปรดรอสักครู่แล้วลองอีกครั้ง',
 diff --git a/src/i18n/dict/vi.ts b/src/i18n/dict/vi.ts
-index 73a24e3..3b1a957 100644
+index 73a24e39..c76a3541 100644
 --- a/src/i18n/dict/vi.ts
 +++ b/src/i18n/dict/vi.ts
 @@ -2156,6 +2156,15 @@ export const vi: Record<MessageKey, DictValue> = {
@@ -272,12 +302,12 @@ index 73a24e3..3b1a957 100644
 +  'aiConsents.confirm.title': 'Rút lại sự đồng ý?',
 +  'aiConsents.confirm.body': 'Sẽ rút lại sự đồng ý cho “{name}”. Lần dùng tiếp theo sẽ bắt đầu từ màn hình đồng ý. Nội dung đã gửi không thể lấy lại.',
 +  'aiConsents.failed.title': 'Không rút lại được sự đồng ý',
-+  'aiConsents.failed.body': 'Sự đồng ý vẫn còn. Vui lòng thử lại.',
++  'aiConsents.failed.body': 'Không thể xóa bản ghi. Vui lòng thử lại.',
    'fx.result.needsPlan': 'Tự động lấy dùng được từ gói Pro trở lên',
    'fx.result.applyFailed': 'Không thể áp dụng tỷ giá cho chuyến đi',
    'fx.refetch.waitGeneric': 'Vui lòng đợi một lát rồi thử lại',
 diff --git a/src/i18n/dict/zh-Hans.ts b/src/i18n/dict/zh-Hans.ts
-index cdae459..1b48d02 100644
+index cdae459b..f55bd70d 100644
 --- a/src/i18n/dict/zh-Hans.ts
 +++ b/src/i18n/dict/zh-Hans.ts
 @@ -2154,6 +2154,15 @@ export const zhHans: Record<MessageKey, DictValue> = {
@@ -289,15 +319,15 @@ index cdae459..1b48d02 100644
 +  'aiConsents.state.given': '已同意',
 +  'aiConsents.state.none': '未同意',
 +  'aiConsents.state.unknown': '无法读取同意记录',
-+  'aiConsents.confirm.title': '要撤回同意吗？',
-+  'aiConsents.confirm.body': '将撤回对“{name}”的同意。下次使用时将从同意页面开始。已发送的内容无法撤回。',
-+  'aiConsents.failed.title': '无法撤回同意',
-+  'aiConsents.failed.body': '同意仍然保留。请重试。',
++  'aiConsents.confirm.title': '要撤销同意吗？',
++  'aiConsents.confirm.body': '将撤销对“{name}”的同意。下次使用时将从同意页面开始。已发送的内容无法撤销。',
++  'aiConsents.failed.title': '无法撤销同意',
++  'aiConsents.failed.body': '无法删除记录。请重试。',
    'fx.result.needsPlan': '自动获取需要 Pro 或更高版本',
    'fx.result.applyFailed': '无法将汇率应用到旅行',
    'fx.refetch.waitGeneric': '请稍后再试',
 diff --git a/src/i18n/dict/zh-Hant.ts b/src/i18n/dict/zh-Hant.ts
-index cd1deb9..6870f8a 100644
+index cd1deb93..cfa1296e 100644
 --- a/src/i18n/dict/zh-Hant.ts
 +++ b/src/i18n/dict/zh-Hant.ts
 @@ -2154,6 +2154,15 @@ export const zhHant: Record<MessageKey, DictValue> = {
@@ -309,15 +339,15 @@ index cd1deb9..6870f8a 100644
 +  'aiConsents.state.given': '已同意',
 +  'aiConsents.state.none': '未同意',
 +  'aiConsents.state.unknown': '無法讀取同意記錄',
-+  'aiConsents.confirm.title': '要撤回同意嗎？',
-+  'aiConsents.confirm.body': '將撤回對「{name}」的同意。下次使用時將從同意畫面開始。已傳送的內容無法撤回。',
-+  'aiConsents.failed.title': '無法撤回同意',
-+  'aiConsents.failed.body': '同意仍然保留。請再試一次。',
++  'aiConsents.confirm.title': '要撤銷同意嗎？',
++  'aiConsents.confirm.body': '將撤銷對「{name}」的同意。下次使用時將從同意畫面開始。已傳送的內容無法撤銷。',
++  'aiConsents.failed.title': '無法撤銷同意',
++  'aiConsents.failed.body': '無法刪除記錄。請再試一次。',
    'fx.result.needsPlan': '自動取得需要 Pro 或更高方案',
    'fx.result.applyFailed': '無法將匯率套用到旅行',
    'fx.refetch.waitGeneric': '請稍後再試',
 diff --git a/src/lib/ai/ai-any-pair-build.test.mjs b/src/lib/ai/ai-any-pair-build.test.mjs
-index 8b46013..b6fc27f 100644
+index 8b46013a..b6fc27f5 100644
 --- a/src/lib/ai/ai-any-pair-build.test.mjs
 +++ b/src/lib/ai/ai-any-pair-build.test.mjs
 @@ -95,7 +95,7 @@ async function runTranslate(state, text = 'hello') {
@@ -330,7 +360,7 @@ index 8b46013..b6fc27f 100644
      setError: () => {},
      inFlightRef: { current: false },
 diff --git a/src/lib/ai/ai-assistant-consent.ts b/src/lib/ai/ai-assistant-consent.ts
-index 179cf97..78131cb 100644
+index 179cf97e..78131cb5 100644
 --- a/src/lib/ai/ai-assistant-consent.ts
 +++ b/src/lib/ai/ai-assistant-consent.ts
 @@ -6,6 +6,8 @@
@@ -343,7 +373,7 @@ index 179cf97..78131cb 100644
  export const AI_ASSISTANT_CONSENT_VERSION = 1;
  
 diff --git a/src/lib/ai/ai-consent.ts b/src/lib/ai/ai-consent.ts
-index 8e80c22..ff5d86e 100644
+index 8e80c222..ff5d86e8 100644
 --- a/src/lib/ai/ai-consent.ts
 +++ b/src/lib/ai/ai-consent.ts
 @@ -5,6 +5,8 @@
@@ -373,7 +403,7 @@ index 8e80c22..ff5d86e 100644
    try {
      const dir = FILE.slice(0, FILE.lastIndexOf('/') + 1);
 diff --git a/src/lib/ai/ai-conversation-render.test.mjs b/src/lib/ai/ai-conversation-render.test.mjs
-index ccddefb..f1e334a 100644
+index ccddefb5..f1e334a8 100644
 --- a/src/lib/ai/ai-conversation-render.test.mjs
 +++ b/src/lib/ai/ai-conversation-render.test.mjs
 @@ -774,3 +774,16 @@ test('版の印：新しい照会が成功した後に、古い照会の断り
@@ -393,8 +423,78 @@ index ccddefb..f1e334a 100644
 +  await eventually(() => assert.ok(s.has(t('aiTranslate.consent.title'))));
 +  assert.equal(sent, 1);
 +});
+diff --git a/src/lib/ai/ai-gateway-client.ts b/src/lib/ai/ai-gateway-client.ts
+index 53f8ef7d..6c0eee29 100644
+--- a/src/lib/ai/ai-gateway-client.ts
++++ b/src/lib/ai/ai-gateway-client.ts
+@@ -21,11 +21,11 @@ import { normalizeErrorCode, regionFromJson, textLanguagesOf, toTranslationError
+ import type { AssistRequestBody } from '@/lib/proplus/assist-contract-core';
+ import { usePurchasesStore } from '@/stores/purchases-store';
+ 
+-import { AI_ASSISTANT_CONSENT_VERSION } from './ai-assistant-consent';
++import { AI_ASSISTANT_CONSENT_VERSION, hasAiAssistantConsent } from './ai-assistant-consent';
+ import { shouldReexchangeAfterDenied, shouldRefreshAfter } from './ai-auth-core';
+-import { AI_CONSENT_VERSION } from './ai-consent';
++import { AI_CONSENT_VERSION, hasAiConsent } from './ai-consent';
+ import { CONVERSATION_SPEAKING_MESSAGE, CONVERSATION_STOP_MESSAGE, conversationHello, conversationUrlFor, createConversationGate, utteranceMessage } from './ai-conversation-protocol';
+-import { AI_ITINERARY_CONSENT_VERSION } from './ai-itinerary-consent';
++import { AI_ITINERARY_CONSENT_VERSION, hasAiItineraryConsent } from './ai-itinerary-consent';
+ import { aiGuardAnyPair } from './ai-language-core';
+ import { forgetGatewayToken, getGatewayToken, reexchangeAfterDenied } from './ai-auth-client';
+ import type { AiGateway, AiServices, AssistAskResult, ConversationConnection, ItineraryExtractResult, TextTranslateResult, VoiceConnection } from './ai-gateway-types';
+@@ -147,12 +147,14 @@ function createHttpGateway(base: string): AiGateway {
+    * @returns 応答、または送る前の失敗（利用者のIDが無い・証拠が取れない）の語彙
+    */
+   type Authed = { early: AiErrorCode } | { response: HttpReply | null };
+-  async function authed(path: string, init: RequestInit & { headers?: Record<string, string> }, timeoutMs: number = TIMEOUT_MS): Promise<Authed> {
++  async function authed(path: string, init: RequestInit & { headers?: Record<string, string> }, timeoutMs: number = TIMEOUT_MS, consented?: () => Promise<boolean>): Promise<Authed> {
+     const id = appUserId();
+     if (!id) return { early: 'not_entitled' };
+     for (let attempt = 0; ; attempt += 1) {
+       const tok = await getGatewayToken(base, id, { force: attempt > 0 });
+       if (!tok.ok) return { early: tok.code };
++      // 本文を送る直前に同意を読み直す（トークンの待ちの間・401 の後の送り直しの前に取り消され得る。H-X87）
++      if (consented && !(await consented())) return { early: 'consent_required' };
+       const r = await fetchJson(`${base}${path}`, {
+         ...init,
+         headers: { 'content-type': 'application/json', ...(init.headers ?? {}), 'x-app-user-id': id, authorization: `Bearer ${tok.token}` },
+@@ -167,6 +169,7 @@ function createHttpGateway(base: string): AiGateway {
+         // 交換し直せなかったが、拒否と確定していない（証拠・通信・一時停止など）：中継の「契約が無い」をそのまま出さない
+         if (fresh?.ok === false) return { early: fresh.code };
+         if (fresh) {
++          if (consented && !(await consented())) return { early: 'consent_required' };
+           const again = await fetchJson(`${base}${path}`, {
+             ...init,
+             headers: { 'content-type': 'application/json', ...(init.headers ?? {}), 'x-app-user-id': id, authorization: `Bearer ${fresh.token}` },
+@@ -190,7 +193,7 @@ function createHttpGateway(base: string): AiGateway {
+         method: 'POST',
+         headers: { 'idempotency-key': key, 'x-ai-consent-version': String(AI_CONSENT_VERSION) },
+         body: JSON.stringify({ text: req.text, source, target }),
+-      });
++      }, TIMEOUT_MS, hasAiConsent);
+       if ('early' in a) return { ok: false, code: a.early, sent: false };
+       const r = a.response;
+       if (!r) return { ok: false, code: 'offline' };
+@@ -206,7 +209,7 @@ function createHttpGateway(base: string): AiGateway {
+         method: 'POST',
+         headers: { 'idempotency-key': key, 'x-ai-itinerary-consent-version': String(AI_ITINERARY_CONSENT_VERSION) },
+         body: JSON.stringify({ lines: req.lines, lang: req.lang, ...(trip ? { trip } : {}) }),
+-      }, ITINERARY_TIMEOUT_MS);
++      }, ITINERARY_TIMEOUT_MS, hasAiItineraryConsent);
+       if ('early' in a) return { ok: false, code: a.early, sent: false };
+       return countedResult(a.response);
+     },
+@@ -215,7 +218,7 @@ function createHttpGateway(base: string): AiGateway {
+         method: 'POST',
+         headers: { 'idempotency-key': key, 'x-ai-assistant-consent-version': String(AI_ASSISTANT_CONSENT_VERSION) },
+         body: JSON.stringify(assistRequestOf(req)),
+-      }, ASSISTANT_TIMEOUT_MS);
++      }, ASSISTANT_TIMEOUT_MS, hasAiAssistantConsent);
+       if ('early' in a) return { ok: false, code: a.early, sent: false };
+       return countedResult(a.response);
+     },
 diff --git a/src/lib/ai/ai-itinerary-consent.ts b/src/lib/ai/ai-itinerary-consent.ts
-index 16cbc9e..1549079 100644
+index 16cbc9ed..15490795 100644
 --- a/src/lib/ai/ai-itinerary-consent.ts
 +++ b/src/lib/ai/ai-itinerary-consent.ts
 @@ -6,6 +6,8 @@
@@ -416,7 +516,7 @@ index 16cbc9e..1549079 100644
    try {
      await FileSystem.deleteAsync(FILE, { idempotent: true });
 diff --git a/src/lib/ai/ai-language-core.test.mjs b/src/lib/ai/ai-language-core.test.mjs
-index 372ed70..b89fec4 100644
+index 372ed704..b89fec4e 100644
 --- a/src/lib/ai/ai-language-core.test.mjs
 +++ b/src/lib/ai/ai-language-core.test.mjs
 @@ -309,7 +309,7 @@ async function runTranslate(state, { transform = (s) => s } = {}) {
@@ -438,7 +538,7 @@ index 372ed70..b89fec4 100644
      stopSpeech: () => {},
      voiceActive: false,
 diff --git a/src/lib/ai/ai-reexchange-screen.test.mjs b/src/lib/ai/ai-reexchange-screen.test.mjs
-index 9e5f07b..868e9c4 100644
+index 9e5f07bd..712f4ca8 100644
 --- a/src/lib/ai/ai-reexchange-screen.test.mjs
 +++ b/src/lib/ai/ai-reexchange-screen.test.mjs
 @@ -78,7 +78,7 @@ async function pressTranslate(patch = {}) {
@@ -450,8 +550,94 @@ index 9e5f07b..868e9c4 100644
      setQuota: () => {}, mergeQuota: (q) => q, withoutVoice: (q) => q, keepIdempotencyKey: C.keepIdempotencyKey, shouldRetryText: C.shouldRetryText,
      shouldRecheckService: C.shouldRecheckService, refreshQuota: () => {}, textRetryDelayMs: () => 0, ...patch,
    };
+@@ -176,6 +176,67 @@ for (const [road, press, cases] of ROADS) {
+   });
+ }
+ 
++// H-X87：同意の取り消しの後は本文を送らない（トークンの待ちの後・401 や 403 の後の送り直しの前にも読み直す）
++const SENDS = [
++  ['translate', '/v1/text/translate', (g) => g.translateText({ text: 'hello', direction: 'from_ja', partnerLang: 'en' }, KEY)],
++  ['itinerary', '/v1/itinerary/', (g) => g.extractItinerary({ lines: ['x'], lang: 'ja' }, KEY)],
++  ['assistant', '/v1/assistant/ask', (g) => g.askAssistant(ASK, KEY)],
++];
++
++test('同意の取り消し：401・403 の後の送り直しの前に読み直し、本文を 2 回目は送らない（翻訳・読み取り・相談）', async (ctx) => {
++  ctx.after(() => { globalThis.__revoked = undefined; });
++  for (const status of [401, 403]) {
++    for (const [kind, path, send] of SENDS) {
++      world(ctx, 'ok');
++      const relay = globalThis.fetch;
++      let sends = 0;
++      globalThis.__revoked = undefined;
++      globalThis.fetch = (url, init) => {
++        if (!String(url).includes(path)) return relay(url, init);
++        sends += 1;
++        globalThis.__revoked = kind;
++        return Promise.resolve({ status, json: async () => ({ error: status === 401 ? 'unauthorized' : 'not_entitled' }) });
++      };
++      const r = await send(getAiGateway());
++      assert.deepEqual([sends, r.code, r.sent], [1, 'consent_required', false], `${status} ${kind}`);
++    }
++  }
++});
++
++test('同意の取り消し：本人確認のトークンを待つ間に取り消されたら、本文を 1 回も送らない', async (ctx) => {
++  ctx.after(() => { globalThis.__revoked = undefined; });
++  for (const [kind, path, send] of SENDS) {
++    world(ctx, 'ok');
++    const relay = globalThis.fetch;
++    let sends = 0;
++    globalThis.__revoked = undefined;
++    globalThis.fetch = (url, init) => {
++      if (String(url).includes(path)) sends += 1;
++      else globalThis.__revoked = kind;
++      return relay(url, init);
++    };
++    const r = await send(getAiGateway());
++    assert.deepEqual([sends, r.code, r.sent], [0, 'consent_required', false], kind);
++  }
++});
++
++test('文章の翻訳：自動の送り直しのたびに同意を読み直し、取り消した後は送らない', async () => {
++  let sends = 0;
++  let consent = true;
++  const gateway = { translateText: async () => { sends += 1; consent = false; return { ok: false, code: 'offline' }; } };
++  const seen = [];
++  await pressTranslate({ gateway, hasAiConsent: async () => consent, setConsent: (v) => seen.push(v) });
++  assert.equal(sends, 1);
++  assert.deepEqual(seen, [false]);
++});
++
++test('文章の翻訳：端末が送る直前に止めた時は「アプリの更新」と言わず、同意の画面へ戻す', async () => {
++  const seen = [];
++  const text = await pressTranslate({ gateway: answering({ ok: false, code: 'consent_required', sent: false }), setConsent: (v) => seen.push(v), setResult: () => {} });
++  assert.equal(text, null);
++  assert.deepEqual(seen, [false]);
++});
++
+ test('画面が先に残量を照会して間隔を使った後の 1 回目の押しも、「契約が無い」と出さない（取り込み・相談）', async (ctx) => {
+   for (const [press, key] of [[itineraryText, 'proplus.itinerary.error.rateLimited'], [assistText, 'proplus.itinerary.error.rateLimited']]) {
+     const w = world(ctx, 'offline');
+diff --git a/src/lib/ai/gateway-client-test-hook.mjs b/src/lib/ai/gateway-client-test-hook.mjs
+index 5d2ebdf2..8f60db3a 100644
+--- a/src/lib/ai/gateway-client-test-hook.mjs
++++ b/src/lib/ai/gateway-client-test-hook.mjs
+@@ -5,10 +5,10 @@ const STUBS = {
+   '@/config/ai-gateway-resolved': "export const RESOLVED_AI_GATEWAY_URL = globalThis.__noRelay ? null : 'https://relay.test';",
+   '@/config/feature-flags': 'export const DEV_PRO_PLUS_PREVIEW = false;',
+   '@/stores/purchases-store': "export const usePurchasesStore = { getState: () => ({ customerInfo: { originalAppUserId: 'user-test' } }) };",
+-  './ai-consent': 'export const AI_CONSENT_VERSION = 1;',
++  './ai-consent': 'export const AI_CONSENT_VERSION = 1; export async function hasAiConsent() { return globalThis.__revoked !== "translate"; }',
+   // 翻訳の版と違う数にして、見出しの取り違えが分かるようにする
+-  './ai-itinerary-consent': 'export const AI_ITINERARY_CONSENT_VERSION = 7;',
+-  './ai-assistant-consent': 'export const AI_ASSISTANT_CONSENT_VERSION = 9;',
++  './ai-itinerary-consent': 'export const AI_ITINERARY_CONSENT_VERSION = 7; export async function hasAiItineraryConsent() { return globalThis.__revoked !== "itinerary"; }',
++  './ai-assistant-consent': 'export const AI_ASSISTANT_CONSENT_VERSION = 9; export async function hasAiAssistantConsent() { return globalThis.__revoked !== "assistant"; }',
+   './ai-auth-client': [
+     "export async function getGatewayToken(_base, _id, options) { globalThis.__tokenOptions = options; globalThis.__tokenCalls = (globalThis.__tokenCalls ?? 0) + 1; return globalThis.__token ?? { ok: true, token: 'tok-test' }; }",
+     'export function forgetGatewayToken() { globalThis.__forgets = (globalThis.__forgets ?? 0) + 1; }',
 diff --git a/src/lib/hard-delete/gate-core.test.mjs b/src/lib/hard-delete/gate-core.test.mjs
-index a5af7cf..8f8053b 100644
+index a5af7cf7..8f8053ba 100644
 --- a/src/lib/hard-delete/gate-core.test.mjs
 +++ b/src/lib/hard-delete/gate-core.test.mjs
 @@ -676,7 +676,7 @@ describe('静的な守り', () => {
@@ -464,7 +650,7 @@ index a5af7cf..8f8053b 100644
        'trip-created', 'purchase-complete', 'purchase-restore',
      ]);
 diff --git a/src/lib/hard-delete/storage-registry-core.ts b/src/lib/hard-delete/storage-registry-core.ts
-index 88e889a..aa2ae2f 100644
+index 88e889a7..aa2ae2fc 100644
 --- a/src/lib/hard-delete/storage-registry-core.ts
 +++ b/src/lib/hard-delete/storage-registry-core.ts
 @@ -148,6 +148,7 @@ export const STORAGE_CODE_FILES = {
@@ -476,7 +662,7 @@ index 88e889a..aa2ae2f 100644
      'src/lib/csv-export-service.ts',
      'src/lib/hard-delete/all-delete.native.ts',
 diff --git a/tools/test-helpers/settings-tab-env-w10c.mjs b/tools/test-helpers/settings-tab-env-w10c.mjs
-index cab35c2..ed09d5c 100644
+index cab35c23..134efa6e 100644
 --- a/tools/test-helpers/settings-tab-env-w10c.mjs
 +++ b/tools/test-helpers/settings-tab-env-w10c.mjs
 @@ -33,6 +33,8 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
@@ -484,16 +670,16 @@ index cab35c2..ed09d5c 100644
      '@/components/ui': comps('SettingRow', 'SettingSection'),
      '@/components/domain/ActiveTripSwitchSheet': comps('ActiveTripSwitchSheet'),
 +    // 「AIの同意」の行（H-X87）は為替の比べの外（行の出し分けは hx87-ai-consents.test.mjs）。何も描かない
-+    '@/components/domain/AiConsentsRow': { AiConsentsRow: () => null },
++    '@/components/domain/AiConsentsRow': { AiConsentsRow: () => null, useAiConsentsRowVisible: () => false },
      '@/components/domain/CurrencyFlagImage': comps('CurrencyFlagImage'),
      '@/components/domain/CurrentPlanCard': comps('CurrentPlanCard'),
      '@/components/domain/DevPlanSection': comps('DevPlanSection'),
 diff --git a/src/app/ai-consents.tsx b/src/app/ai-consents.tsx
 new file mode 100644
-index 0000000..57fd5bf
+index 00000000..f2f5a5ac
 --- /dev/null
 +++ b/src/app/ai-consents.tsx
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,82 @@
 +/**
 + * AI の同意を確かめて取り消す画面（H-X87）。設定の「AIの同意」から開く。同意はここでは書かない（同意は各機能の画面で取る）。
 + * 作りは為替の設定の画面（`fx-settings.tsx`）に合わせる
@@ -502,6 +688,7 @@ index 0000000..57fd5bf
 +import { useCallback, useRef, useState } from 'react';
 +import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 +
++import { useAiConsentEntrances } from '@/components/domain/AiConsentsRow';
 +import { ThemedText } from '@/components/themed-text';
 +import { useT } from '@/i18n';
 +import { AI_CONSENT_KINDS, readAiConsentStates, revokeAiConsent, type AiConsentKind, type AiConsentState, type AiConsentStates } from '@/lib/ai/ai-consents';
@@ -512,6 +699,7 @@ index 0000000..57fd5bf
 +
 +export default function AiConsentsScreen() {
 +  const t = useT();
++  const open = useAiConsentEntrances();
 +  const [states, setStates] = useState<AiConsentStates | null>(null);
 +  const [busy, setBusy] = useState(false);
 +  const busyRef = useRef(false);
@@ -543,7 +731,7 @@ index 0000000..57fd5bf
 +  return (
 +    <View style={styles.screen}>
 +      <ScrollView contentContainerStyle={styles.scroll}>
-+        {states !== null && AI_CONSENT_KINDS.map((kind) => (
++        {states !== null && AI_CONSENT_KINDS.filter((kind) => states[kind] !== 'none' || open[kind]).map((kind) => (
 +          <View key={kind} style={styles.card}>
 +            <ThemedText style={styles.name}>{t(NAME_KEYS[kind])}</ThemedText>
 +            <ThemedText style={styles.line}>{t(STATE_KEYS[states[kind]])}</ThemedText>
@@ -576,38 +764,51 @@ index 0000000..57fd5bf
 +});
 diff --git a/src/components/domain/AiConsentsRow.tsx b/src/components/domain/AiConsentsRow.tsx
 new file mode 100644
-index 0000000..4645c75
+index 00000000..3a294998
 --- /dev/null
 +++ b/src/components/domain/AiConsentsRow.tsx
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,38 @@
 +/**
 + * 設定の「AIの同意」の行（H-X87）。どれかに同意している人（記録を読めない時を含む）か、AI の機能が開いている人に出す。
-+ * 契約が切れた人も、同意が残っていれば取り消せる
++ * 契約が切れた人も、同意が残っていれば取り消せる。Web では出さない。
++ * **出すかは呼ぶ側（設定の画面）が `useAiConsentsRowVisible` で決める**（`SettingSection` は子の数で区切り線を引くので、中で null を返すと線が残る）
 + */
 +import { router, useFocusEffect } from 'expo-router';
 +import { useCallback, useState } from 'react';
++import { Platform } from 'react-native';
 +
 +import { SettingRow } from '@/components/ui';
++import { ASSIST_GATE_OPEN } from '@/config/assist-gate';
++import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_ITINERARY_IMPORT } from '@/config/feature-flags';
 +import { useProPlusAccess, useProPlusFeatures } from '@/hooks/use-proplus';
 +import { useT } from '@/i18n';
-+import { AI_CONSENT_KINDS, readAiConsentStates } from '@/lib/ai/ai-consents';
++import { AI_CONSENT_KINDS, readAiConsentStates, type AiConsentKind } from '@/lib/ai/ai-consents';
 +
-+export function AiConsentsRow() {
-+  const t = useT();
-+  const access = useProPlusAccess();
++/** 機能の入口が開いている同意（記録が無い物は、これが真の物だけを画面に並べる） */
++export function useAiConsentEntrances(): Record<AiConsentKind, boolean> {
++  const full = useProPlusAccess() === 'full';
 +  const { hasAi } = useProPlusFeatures();
++  return { translate: full && hasAi, assistant: full && ASSIST_GATE_OPEN, itinerary: full && (SHOW_ITINERARY_IMPORT || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA) };
++}
++
++export function useAiConsentsRowVisible(): boolean {
++  const open = useAiConsentEntrances();
 +  const [recorded, setRecorded] = useState(false);
 +  useFocusEffect(useCallback(() => {
 +    let alive = true;
 +    void readAiConsentStates().then((s) => { if (alive) setRecorded(AI_CONSENT_KINDS.some((k) => s[k] !== 'none')); });
 +    return () => { alive = false; };
 +  }, []));
-+  if (!recorded && !(access === 'full' && hasAi)) return null;
++  return Platform.OS !== 'web' && (recorded || AI_CONSENT_KINDS.some((k) => open[k]));
++}
++
++export function AiConsentsRow() {
++  const t = useT();
 +  return <SettingRow label={t('aiConsents.title')} onPress={() => router.push('/ai-consents')} />;
 +}
 diff --git a/src/lib/ai/ai-consents.ts b/src/lib/ai/ai-consents.ts
 new file mode 100644
-index 0000000..b2a39b8
+index 00000000..b2a39b83
 --- /dev/null
 +++ b/src/lib/ai/ai-consents.ts
 @@ -0,0 +1,41 @@
@@ -654,10 +855,10 @@ index 0000000..b2a39b8
 +export const revokeAiConsent = (kind: AiConsentKind): Promise<boolean> => RECORDS[kind].remove();
 diff --git a/src/lib/ai/hx87-ai-consents.test.mjs b/src/lib/ai/hx87-ai-consents.test.mjs
 new file mode 100644
-index 0000000..8ab1b6c
+index 00000000..88732829
 --- /dev/null
 +++ b/src/lib/ai/hx87-ai-consents.test.mjs
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,173 @@
 +/**
 + * H-X87：AI の同意の取り消し。記録の読み取りと削除・取り消しの画面・設定の行の出し分け。記録の置き場は偽のファイル。
 + */
@@ -723,13 +924,14 @@ index 0000000..8ab1b6c
 +  }
 +});
 +
-+async function openScreen(w) {
++async function openScreen(w, open = { translate: false, assistant: false, itinerary: false }) {
 +  const alerts = [];
 +  let buttons = [];
 +  const component = load('app/ai-consents.tsx', {
 +    'expo-router': { useFocusEffect: (cb) => w.React.useEffect(cb, [cb]) },
 +    'react-native': { Alert: { alert: (title, body, b) => alerts.push({ title, body, buttons: b }) }, ScrollView: host('scroll'), View: host('view'), StyleSheet: { create: (x) => x }, Pressable: ({ children, onPress, accessibilityLabel }) => { buttons.push({ label: accessibilityLabel, onPress }); return h('button', null, children); } },
 +    '@/components/themed-text': { ThemedText: host('text') },
++    '@/components/domain/AiConsentsRow': { useAiConsentEntrances: () => open },
 +    '@/i18n': { useT: () => t },
 +    '@/lib/ai/ai-consents': w.all,
 +    '@/theme/tokens': theme,
@@ -776,30 +978,57 @@ index 0000000..8ab1b6c
 +  await s.app.unmount();
 +});
 +
-+test('設定の行：同意が残っていれば契約が切れた人にも出る。同意が無ければ AI の機能が開いている人だけ', async () => {
++test('画面：記録の無い物は、入口が開いている機能だけを並べる', async () => {
++  const w = { ...world(), React };
++  await w.save.itinerary();
++  const names = (s) => ['proplus.compare.aiTranslate', 'proplus.assist.title', 'aiConsents.itinerary'].filter((k) => s.shown().includes(t(k)));
++  let s = await openScreen(w);
++  await s.app.act(settle);
++  assert.deepEqual(names(s), ['aiConsents.itinerary']);
++  await s.app.unmount();
++  s = await openScreen(w, { translate: true, assistant: false, itinerary: false });
++  await s.app.act(settle);
++  assert.deepEqual(names(s), ['proplus.compare.aiTranslate', 'aiConsents.itinerary']);
++  await s.app.unmount();
++});
++
++test('設定の行を出すか：同意が残っていれば契約が切れた人にも。同意が無ければ入口が開いている人だけ。Web では出さない', async () => {
++  const off = { gate: false, flags: false, os: 'ios' };
 +  const cases = [
-+    ['hidden', true, false, false], ['upsell', true, false, false], ['read_only', true, false, false], ['full', false, false, false], ['full', true, false, true],
-+    ['hidden', false, true, true], ['upsell', false, true, true], ['read_only', true, true, true],
++    ['hidden', true, false, off, false], ['upsell', true, false, off, false], ['read_only', true, false, off, false], ['full', false, false, off, false],
++    ['full', true, false, off, true], ['full', false, false, { ...off, gate: true }, true], ['full', false, false, { ...off, flags: true }, true],
++    ['hidden', false, true, off, true], ['upsell', false, true, off, true], ['read_only', true, true, off, true], ['full', true, true, { ...off, os: 'web' }, false],
 +  ];
-+  for (const [access, hasAi, consented, shown] of cases) {
++  for (const [access, hasAi, consented, env, shown] of cases) {
 +    const w = world();
 +    if (consented) await w.save.translate();
++    let visible = null;
 +    const pushed = [];
 +    let row = null;
-+    const { AiConsentsRow } = load('components/domain/AiConsentsRow.tsx', {
++    const lib = load('components/domain/AiConsentsRow.tsx', {
 +      'expo-router': { router: { push: (x) => pushed.push(x) }, useFocusEffect: (cb) => React.useEffect(cb, [cb]) },
++      'react-native': { Platform: { OS: env.os } },
 +      '@/components/ui': { SettingRow: (p) => { row = p; return h('row', null, p.label); } },
++      '@/config/assist-gate': { ASSIST_GATE_OPEN: env.gate },
++      '@/config/feature-flags': { SHOW_ITINERARY_IMPORT: env.flags, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
 +      '@/hooks/use-proplus': { useProPlusAccess: () => access, useProPlusFeatures: () => ({ hasAi }) },
 +      '@/i18n': { useT: () => t },
 +      '@/lib/ai/ai-consents': w.all,
 +    });
-+    const app = await render(h(AiConsentsRow));
++    const Probe = () => { visible = lib.useAiConsentsRowVisible(); return h(lib.AiConsentsRow); };
++    const app = await render(h(Probe));
 +    await app.act(settle);
-+    assert.equal(row !== null, shown, `${access}/${hasAi}/${consented}`);
-+    if (row !== null) {
-+      row.onPress();
-+      assert.deepEqual([row.label, pushed], [t('aiConsents.title'), ['/ai-consents']]);
-+    }
++    assert.equal(visible, shown, `${access}/${hasAi}/${consented}/${env.os}`);
++    row.onPress();
++    assert.deepEqual([row.label, pushed], [t('aiConsents.title'), ['/ai-consents']]);
 +    await app.unmount();
 +  }
++});
++
++test('設定の画面：行は出す時だけ子にする（区切り線が余らない）', async () => {
++  const { readFileSync } = await import('node:fs');
++  const screen = readFileSync(new URL('../../app/(tabs)/settings.tsx', import.meta.url), 'utf8');
++  assert.match(screen, /const showAiConsents = useAiConsentsRowVisible\(\);/);
++  assert.match(screen, /\{showAiConsents && <AiConsentsRow \/>\}/);
++  assert.equal(screen.split('<AiConsentsRow').length - 1, 1);
 +});
