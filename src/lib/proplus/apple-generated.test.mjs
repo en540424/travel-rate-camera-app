@@ -3,6 +3,7 @@
  * Xcode が `.xcstrings` を読む事は見ない。
  */
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
 import { test } from 'node:test';
 
