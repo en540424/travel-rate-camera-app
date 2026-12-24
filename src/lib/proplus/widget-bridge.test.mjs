@@ -50,12 +50,13 @@ function setup(t, opts) {
 }
 const snapshot = (w, path = FILE) => JSON.parse(w.files.get(path));
 
-test('iOS 以外・module が無い・App Group が無い時は null（ファイル・native の呼び出しが0回。iOS 以外と module 無しでは expo-file-system を読み込まない）', (t) => {
+test('iOS 以外・module が無い・App Group が無い時は null（ファイル・native の呼び出しが0回。iOS 以外と module 無しでは本体も expo-file-system も読み込まない）', (t) => {
   for (const opts of [{ os: 'android' }, { os: 'web' }, { native: null }, { containers: {} }]) {
     const w = createCompanionWorld(load, opts);
     assert.equal(w.module().appleCompanion(), null, JSON.stringify(opts));
     assert.deepEqual(w.log, []);
     assert.equal(w.calls.fileSystem, opts.containers ? 1 : 0);
+    assert.equal(w.calls.runtime, opts.containers ? 1 : 0);
     if (opts.os) assert.equal(w.calls.requireModule, 0, 'iOS 以外は module も探さない');
     if (opts.native === null) assert.equal(w.calls.containers, 0, 'module が無ければ共有の場所も見ない');
   }
@@ -141,7 +142,7 @@ test('置き換えの途中で失敗しても、壊れた本体を残さない�
   await w.publish(locked());
   assert.equal(w.files.has(FILE), false, '消してから移すので本体は無くなり得る（半端な内容は残らない）');
   assert.equal(snapshot(w, `${FILE}.tmp`).locked, true);
-  assert.equal(w.calls.reload.length, 1, '書けていないので読み直しを頼まない');
+  assert.equal(w.calls.reload.length, 2, 'locked を書けない時は、本体が無い事を読み直させる');
   w.fail.move = false;
   await w.publish(locked());
   assert.equal(snapshot(w).locked, true);
@@ -185,6 +186,147 @@ test('DEV の App Group しか無い Build は、DEV の scheme', async (t) => {
   await w.publish();
   assert.equal(snapshot(w).variant, 'dev-isolated');
   assert.ok(snapshot(w).links.camera.startsWith('travelratecameraappdev://'));
+});
+
+// ─── 独立検品の直し ──────────────────────────────────────────────────────────────
+
+for (const [name, broken] of [
+  ['reject', async () => { throw new Error('WCErrorDomain'); }],
+  ['例外', () => { throw new Error('x'); }],
+  ['返らない', () => new Promise(() => {})],
+]) {
+  test(`全データの削除：Watch への送りが${name}でも失敗にしない。上限の時計を片付け、次の契機で送り直す`, async (t) => {
+    const w = setup(t);
+    await w.publish();
+    t.mock.timers.reset();
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
+    const real = w.native.updateWatchContext;
+    w.native.updateWatchContext = broken;
+    const cleared = [];
+    const clear = globalThis.clearTimeout;
+    t.mock.method(globalThis, 'clearTimeout', (id) => { cleared.push(id); clear(id); });
+    let done = false;
+    const p = w.bridge.clearWatchData().then(() => { done = true; });
+    for (let i = 0; i < 5; i++) await flush();
+    if (name === '返らない') {
+      t.mock.timers.tick(N.watchSendTimeoutMs - 1);
+      await flush();
+      assert.equal(done, false);
+      t.mock.timers.tick(1);
+    }
+    await p;
+    assert.ok(N.watchSendTimeoutMs < 10_000);
+    assert.equal(cleared.filter((id) => id !== undefined).length, 1);
+    w.native.updateWatchContext = real;
+    const n = w.calls.watch.length;
+    await w.publish();
+    assert.equal(w.calls.watch.length, n + 1);
+  });
+}
+
+test('全データの削除：操作のファイルを消せなければ失敗にする', async (t) => {
+  const w = setup(t);
+  w.files.set('grp/ops/1-o1.json', '{}');
+  w.fail.delete = true;
+  await assert.rejects(w.bridge.clearWatchData());
+});
+
+test('locked の本体を書けない時：古い本体を消して読み直しを頼む。消せなければ次の契機でやり直す', async (t) => {
+  for (const failing of ['write', 'move']) {
+    const w = setup(t);
+    await w.publish();
+    const n = w.calls.reload.length;
+    w.fail[failing] = true;
+    await w.publish(locked());
+    assert.equal(w.files.has(FILE), false, failing);
+    assert.equal(w.calls.reload.length, n + 1, failing);
+    t.mock.timers.reset();
+  }
+  const w = setup(t);
+  await w.publish();
+  const n = w.calls.reload.length;
+  w.fail.write = true;
+  w.fail.delete = true;
+  await w.publish(locked());
+  assert.ok(w.files.get(FILE).includes('TITLE-a'));
+  assert.equal(w.calls.reload.length, n);
+  w.fail.write = false;
+  w.fail.delete = false;
+  await w.publish(locked());
+  assert.ok(!w.files.get(FILE).includes('TITLE-a'));
+});
+
+test('full の本体を書けない時は、古い本体を残す', async (t) => {
+  const w = setup(t);
+  await w.publish();
+  const old = w.files.get(FILE);
+  w.fail.write = true;
+  await w.publish(facts({ state: stateOf([item('b')]) }));
+  assert.equal(w.files.get(FILE), old);
+});
+
+test('locked が同じで書かない時も、残った .tmp を消す', async (t) => {
+  const w = setup(t);
+  await w.publish(locked());
+  w.files.set(`${FILE}.tmp`, 'TITLE-a');
+  w.log.length = 0;
+  await w.publish(locked());
+  assert.deepEqual(w.log, [`delete ${FILE}.tmp`]);
+});
+
+test('書き込みは直列：前の回の材料が揃うまで、次の回の材料を読まない。後の回が残る', async (t) => {
+  const w = setup(t);
+  let release;
+  let second = false;
+  const a = w.bridge.publish(w.env.kv, () => new Promise((r) => { release = () => r(facts()); }));
+  const b = w.bridge.publish(w.env.kv, async () => { second = true; return locked(); });
+  for (let i = 0; i < 5; i++) await flush();
+  assert.equal(second, false);
+  release();
+  await Promise.all([a, b]);
+  assert.equal(snapshot(w).locked, true);
+});
+
+test('控えが読めない時も、locked は書いて送る', async (t) => {
+  const w = setup(t);
+  w.env.ctl.failKvGet = true;
+  await w.publish(locked());
+  assert.equal(snapshot(w).locked, true);
+  assert.equal(w.calls.watch.length, 1);
+});
+
+test('ops：控えを書けない時はファイルを消さず、再送は反映せず結果だけ返す。書けたら消す', async (t) => {
+  const w = await withEngine(t);
+  let broken = true;
+  const kv = { ...w.env.kv, set: async (k, v) => { if (broken) throw new Error('kv'); return w.env.kv.set(k, v); } };
+  const deps = { ...w.deps, kv };
+  w.put('1-o1.json', op({ at: '2027-01-01T00:00:00Z' }));
+  assert.equal(await w.bridge.drainOps(deps), true);
+  assert.deepEqual(w.opFiles(), ['1-o1.json']);
+  await w.engine.apply((s) => ({ ok: true, state: { ...s, listItems: [item('a')] }, value: null }));
+  await w.bridge.drainOps(deps);
+  assert.equal(w.drained.length, 1);
+  await w.bridge.publish(kv, async () => facts({ state: w.engine.getState().data }));
+  assert.deepEqual(JSON.parse(w.calls.watch.at(-1)).ack, [{ opId: 'o1', result: 'applied' }]);
+  broken = false;
+  await w.bridge.drainOps(deps);
+  assert.equal(w.drained.length, 1);
+  assert.deepEqual(w.opFiles(), []);
+  assert.deepEqual(w.log(), [{ opId: 'o1', result: 'applied' }]);
+  assert.equal(w.engine.getState().data.listItems[0].checked, false);
+});
+
+test('module に addListener が無い時：開発の Build でだけ知らせる', (t) => {
+  const warned = [];
+  t.mock.method(console, 'warn', (m) => warned.push(m));
+  const w = setup(t);
+  delete w.native.addListener;
+  w.bridge.addOpsListener(() => {})();
+  assert.equal(warned.length, 0);
+  globalThis.__DEV__ = true;
+  t.after(() => delete globalThis.__DEV__);
+  w.bridge.addOpsListener(() => {})();
+  assert.deepEqual(warned, ['[companion] native module has no addListener']);
 });
 
 // ─── ops/ の取り込み（engine は本物） ─────────────────────────────────────────────────

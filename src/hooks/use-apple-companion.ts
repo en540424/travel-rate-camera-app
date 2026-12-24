@@ -84,14 +84,24 @@ function Running({ companion }: { companion: AppleCompanion }): null {
     if (took) publish(); // 全部 `stale` でも、`ack` を返す
   }, [companion, publish]);
 
+  /** 待っている書き込み（無ければ null） */
+  const waiting = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // 中身を出せる間は、保存が続く分をまとめる。出せなくなった時はすぐ書く
   useEffect(() => {
     if (access !== 'full') {
       publish();
       return;
     }
-    const timer = setTimeout(publish, APPLE_COMPANION_NATIVE.saveDebounceMs);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => {
+      waiting.current = null;
+      publish();
+    }, APPLE_COMPANION_NATIVE.saveDebounceMs);
+    waiting.current = timer;
+    return () => {
+      clearTimeout(timer);
+      waiting.current = null;
+    };
   }, [access, settled, expirationDate, data, loadState, unsure, activeTrip, language, publish]);
 
   useEffect(() => {
@@ -103,6 +113,12 @@ function Running({ companion }: { companion: AppleCompanion }): null {
     const app = AppState.addEventListener('change', (next) => {
       const back = last !== 'active' && next === 'active';
       last = next;
+      // 背景へ移ると timer が止まるので、待っている分を1回だけ流す
+      if (next === 'background' && waiting.current !== null) {
+        clearTimeout(waiting.current);
+        waiting.current = null;
+        publish();
+      }
       if (!back) return;
       void drain();
       publish();

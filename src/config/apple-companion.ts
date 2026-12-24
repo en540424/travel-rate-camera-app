@@ -72,6 +72,10 @@ export const APPLE_COMPANION_NATIVE = {
   moduleName: 'TabirateAppleCompanion',
   /** H-AW03 の案。Build の entitlement に在る方を使う（在る方で links の variant も決まる） */
   appGroups: { prod: 'group.com.estep.travelratecamera', 'dev-isolated': 'group.com.estep.travelratecamera.dev' },
+  /** `ops/` に届いた事の知らせ（module の `addListener` のイベント名・§3-8） */
+  opsEvent: 'onOps',
+  /** 削除の時に Watch への送りを待つ上限（engine の手順の上限 10 秒より短くする） */
+  watchSendTimeoutMs: 5000,
   widgetFile: 'widget-snapshot-v1.json',
   opsDir: 'ops',
   /** 中身だけが変わった時に読み直すウィジェット（§3-8：A は言語・プランが変わった時だけ） */

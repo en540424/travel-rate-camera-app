@@ -153,7 +153,7 @@ export const STORAGE_CODE_FILES = {
     'src/lib/hard-delete/temp-files.native.ts',
     'src/lib/hard-delete/trip-delete.native.ts',
     'src/lib/proplus/proplus-storage.ts',
-    'src/lib/proplus/widget-bridge.ts',
+    'src/lib/proplus/widget-bridge-runtime.ts',
     'src/utils/resolve-image-uri.ts',
   ],
   /** `expo-sqlite` で DB を開く（新しい DB ファイルは `db` の行も足す） */

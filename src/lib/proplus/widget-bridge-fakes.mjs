@@ -26,7 +26,7 @@ export function createCompanionWorld(load, opts = {}) {
   const files = new Map();
   const log = [];
   const fail = { write: false, move: false, delete: false };
-  const calls = { reload: [], watch: [], requireModule: 0, containers: 0, fileSystem: 0 };
+  const calls = { reload: [], watch: [], requireModule: 0, containers: 0, fileSystem: 0, runtime: 0 };
   const listeners = new Set();
   const reply = { value: 'sent' };
   const lang = { value: 'ja' };
@@ -66,7 +66,11 @@ export function createCompanionWorld(load, opts = {}) {
   const native = opts.native === null ? null : {
     reloadWidgets: (kinds) => calls.reload.push(kinds),
     updateWatchContext: async (json) => { calls.watch.push(json); return reply.value; },
-    addOpsListener: (cb) => { listeners.add(cb); return { remove: () => listeners.delete(cb) }; },
+    addListener: (event, cb) => {
+      if (event !== N.opsEvent) return { remove: () => {} };
+      listeners.add(cb);
+      return { remove: () => listeners.delete(cb) };
+    },
   };
   const containers = opts.containers ?? { [N.appGroups.prod]: 'grp' };
   const stubs = {
@@ -82,6 +86,14 @@ export function createCompanionWorld(load, opts = {}) {
     'react-native': { Platform: { OS: opts.os ?? 'ios' } },
     '@/i18n': { getAppLanguage: () => lang.value, getT: () => createTranslator(DICTIONARIES, lang.value) },
   };
+  let runtime;
+  Object.defineProperty(stubs, './widget-bridge-runtime', {
+    enumerable: true,
+    get: () => {
+      calls.runtime++;
+      return (runtime ??= load('lib/proplus/widget-bridge-runtime.ts', stubs));
+    },
+  });
   let loaded;
   const module = () => (loaded ??= load('lib/proplus/widget-bridge.ts', stubs));
   return { files, log, fail, calls, listeners, reply, lang, native, module };

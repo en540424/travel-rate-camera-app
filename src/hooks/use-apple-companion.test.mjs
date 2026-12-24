@@ -174,6 +174,33 @@ test('材料：読んでいる間に権利が失われたら、読んだ後の�
   assert.equal((await w.facts()).access, 'read_only');
 });
 
+test('背景へ移る時に、待っている書き込みを1回だけ流す', async (t) => {
+  const w = await world(t);
+  assert.equal(w.calls.publish.length, 0);
+  await w.app('inactive');
+  assert.equal(w.calls.publish.length, 0);
+  await w.app('background');
+  assert.equal(w.calls.publish.length, 1);
+  await w.tick(DEBOUNCE * 2);
+  await w.app('background');
+  assert.equal(w.calls.publish.length, 1, '流した timer は残らず、待ちが無ければ何もしない');
+});
+
+test('権利の期限を材料に入れる', async (t) => {
+  const w = await world(t);
+  await w.view.act(() => w.rights.setState({ expirationDate: '2026-12-30T00:00:00.000Z' }));
+  await w.tick();
+  assert.equal((await w.facts()).entitlementExpiresAt, '2026-12-30T00:00:00.000Z');
+});
+
+test('権利の確認が終わったら書き直す', async (t) => {
+  const w = await world(t, { access: 'upsell' });
+  await w.view.act(() => w.purchases.setState({ isInitialized: false }));
+  const n = w.calls.publish.length;
+  await w.view.act(() => w.purchases.setState({ isInitialized: true }));
+  assert.equal(w.calls.publish.length, n + 1);
+});
+
 // ─── store の配線 ─────────────────────────────────────────────────────────────────────
 
 function loadStore(companion) {
