@@ -193,7 +193,7 @@ test('保存する値＝開く値＝href：core の addAttachment・操作（tri
     assert.equal(r.ok, true, input);
     assert.equal(r.value.url, href, `core の保存: ${input}`);
     // 操作：前後の空白を除いてから core へ。保存する値は href
-    const op = O.buildSaveUrlOp({ tripId: 1, draft: { title: 't', url: `  ${input}  ` } })(s0, ctx());
+    const op = O.buildSaveUrlOp({ tripId: 1, owner: { type: 'trip' }, draft: { title: 't', url: `  ${input}  ` } })(s0, ctx());
     assert.equal(op.ok, true, input);
     assert.equal(op.value.url, href, `操作の保存: ${input}`);
     // 下書きの検査（画面）：通る
@@ -226,7 +226,7 @@ test('断る値は、保存も下書きも開く直前も同じく断る（理�
     assert.equal(calls.length, 0, `通らない値は canOpen も open も呼ばない: ${why}`);
     // 画面の下書き：前後の空白を除いても通らない物は断る（前後だけに空白がある物は下で別に確かめる）
     if (input === input.trim()) {
-      const op = O.buildSaveUrlOp({ tripId: 1, draft: { title: 't', url: input } })(s0, ctx());
+      const op = O.buildSaveUrlOp({ tripId: 1, owner: { type: 'trip' }, draft: { title: 't', url: input } })(s0, ctx());
       assert.equal(op.ok, false, why);
       assert.equal(S.checkAttachmentDraft({ title: 't', url: input }, 'url').canSave, input === '' ? false : false, why);
     }
@@ -234,7 +234,7 @@ test('断る値は、保存も下書きも開く直前も同じく断る（理�
   // 前後だけの空白：core は断る（trim は画面の側）。下書き・操作は trim してから core の規則に当てる
   assert.equal(Attachments.isHttpsUrl('  https://example.com/  '), false);
   assert.equal(S.checkAttachmentDraft({ title: 't', url: '  https://example.com/  ' }, 'url').canSave, true);
-  assert.equal(O.buildSaveUrlOp({ tripId: 1, draft: { title: 't', url: '  https://example.com/  ' } })(s0, ctx()).value.url, 'https://example.com/');
+  assert.equal(O.buildSaveUrlOp({ tripId: 1, owner: { type: 'trip' }, draft: { title: 't', url: '  https://example.com/  ' } })(s0, ctx()).value.url, 'https://example.com/');
   // trim しても断る物（中に空白）
   assert.equal(S.checkAttachmentDraft({ title: 't', url: '  https://exa mple.com/  ' }, 'url').canSave, false);
 });
@@ -244,7 +244,7 @@ test('一覧・詳細のホスト名＝開く先（href）のホスト名：user
     assert.equal(S.urlHost(input), host, input);
     assert.equal(S.urlHost(href), host, `href から: ${href}`);
     assert.equal(S.urlHost(input), new URL(href).host, `開く先のホスト名と同じ: ${input}`);
-    const rows = S.buildAttachmentRows(stateWith([att('u', { url: input })]), 1);
+    const rows = S.buildAttachmentRows(stateWith([att('u', { url: input })]), 1, { type: 'trip' });
     assert.equal(rows[0].host, host, `一覧: ${input}`);
     assert.equal(rows[0].host, new URL(S.buildAttachmentDetail(att('u', { url: input }), S.ATTACHMENT_ACTIONS_ALL).openUrl).host, `一覧のホスト = 開く先のホスト: ${input}`);
   }
@@ -262,10 +262,10 @@ test('一覧・詳細のホスト名＝開く先（href）のホスト名：user
   // userinfo・\\ で見せかけたホストは、ホスト名を出さない（そもそも保存も開くのも断る）
   for (const bad of ['https://good.example@evil.example/', `https://good.example${BS}@evil.example/`, 'https://good.example:80@evil.example/', `https://good.example${BS}.evil.example/`, 'https://user:pass@good.example/']) {
     assert.equal(S.urlHost(bad), null, bad);
-    assert.equal(S.buildAttachmentRows(stateWith([att('u', { url: bad })]), 1)[0].host, null, `一覧: ${bad}`);
+    assert.equal(S.buildAttachmentRows(stateWith([att('u', { url: bad })]), 1, { type: 'trip' })[0].host, null, `一覧: ${bad}`);
   }
   // URL でない行・null
-  assert.equal(S.buildAttachmentRows(stateWith([att('f', { kind: 'image', url: null, relPath: 'attachments/f.png', byteSize: 5 })]), 1)[0].host, null);
+  assert.equal(S.buildAttachmentRows(stateWith([att('f', { kind: 'image', url: null, relPath: 'attachments/f.png', byteSize: 5 })]), 1, { type: 'trip' })[0].host, null);
   assert.equal(S.urlHost(null), null);
 });
 
@@ -276,7 +276,7 @@ test('保存してある古い値（今の規則に通らない）：一覧・�
   ];
   for (const url of LEGACY) {
     const a = att('old', { url });
-    const row = S.buildAttachmentRows(stateWith([a]), 1)[0];
+    const row = S.buildAttachmentRows(stateWith([a]), 1, { type: 'trip' })[0];
     assert.equal(row.host, null, `ホストは出さない: ${url}`);
     assert.equal(row.attachment, a, '行は一覧に残る');
     const d = S.buildAttachmentDetail(a, S.ATTACHMENT_ACTIONS_ALL);

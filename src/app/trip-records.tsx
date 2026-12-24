@@ -171,7 +171,7 @@ export default function TripRecordsScreen() {
     return (
       <View style={[styles.screen, styles.center]}>
         <ThemedText style={styles.missingText}>{t('tripEdit.notFound')}</ThemedText>
-        <Pressable onPress={() => router.back()} style={styles.missingBtn}>
+        <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.missingBtn}>
           <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
         </Pressable>
         {tripDelete.overlay}
@@ -193,13 +193,18 @@ export default function TripRecordsScreen() {
     const sub = !isDomesticRecord(item)
       ? t('history.cardSub.foreign', { foreign: formatForeign(item.foreign_amount, item.currency), date: formatRecordDate(item, t) })
       : formatRecordDate(item, t);
+    // 読み上げ用：同じ名前のボタンが並ぶので、どの記録かを足す（メモが無ければ金額）
+    const recordName = hasMemo ? item.memo!.trim() : formatHomeAmount(item.jpy_amount, item.home_currency);
+    const actionFor = (action: string) => t('common.actionFor', { action, name: recordName });
 
     return (
       <View style={[styles.card, { borderLeftColor: tone.dot }]}>
         <Pressable
           style={styles.thumb}
           disabled={!item.image_uri}
-          onPress={() => item.image_uri && setPhotoUri(item.image_uri)}>
+          onPress={() => item.image_uri && setPhotoUri(item.image_uri)}
+          accessibilityRole={item.image_uri ? 'button' : undefined}
+          accessibilityLabel={item.image_uri ? actionFor(t('photoTranslation.zoom.a11y')) : undefined}>
           {item.image_uri ? (
             <ResilientPhoto uri={item.image_uri} style={styles.thumbImage} contentFit="cover" />
           ) : (
@@ -217,6 +222,8 @@ export default function TripRecordsScreen() {
           <View style={styles.cardActions}>
             <Pressable
               onPress={() => { void handleToggle(item); }}
+              accessibilityRole="button"
+              accessibilityLabel={actionFor(isPurchased ? t('calendar.badge.purchased') : t('converter.status.candidate'))}
               hitSlop={6}
               style={[styles.statusBtn, { backgroundColor: tone.badgeBg }]}>
               <ThemedText style={[styles.statusBtnText, { color: tone.text }]}>
@@ -225,10 +232,12 @@ export default function TripRecordsScreen() {
             </Pressable>
             <Pressable
               onPress={() => router.push({ pathname: '/trip-record-edit', params: { id: String(item.id) } })}
+              accessibilityRole="button"
+              accessibilityLabel={actionFor(t('common.edit'))}
               hitSlop={8}>
               <ThemedText style={styles.editLink}>{t('common.edit')}</ThemedText>
             </Pressable>
-            <Pressable onPress={() => handleDelete(item)} hitSlop={8}>
+            <Pressable onPress={() => handleDelete(item)} accessibilityRole="button" hitSlop={8} accessibilityLabel={actionFor(t('common.delete'))}>
               <ThemedText style={styles.deleteLink}>{t('common.delete')}</ThemedText>
             </Pressable>
           </View>

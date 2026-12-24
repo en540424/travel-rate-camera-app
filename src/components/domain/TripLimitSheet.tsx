@@ -64,7 +64,7 @@ export function TripLimitSheet({
   if (confirming && onEndCurrent) {
     return (
       <ActionSheet visible={visible} onClose={close}>
-        <View style={styles.iconWrap}><ThemedText style={styles.icon}>🗄</ThemedText></View>
+        <View style={styles.iconWrap}><ThemedText style={styles.icon} accessible={false}>🗄</ThemedText></View>
         <ThemedText style={styles.title}>{currentTripName ? t('tripLimit.confirm.title.named', { name: currentTripName }) : t('tripLimit.confirm.title.current')}</ThemedText>
         <ThemedText style={styles.body}>{t('tripLimit.confirm.body')}</ThemedText>
         <View style={styles.actions}>
@@ -77,7 +77,7 @@ export function TripLimitSheet({
 
   return (
     <ActionSheet visible={visible} onClose={close}>
-      <View style={styles.iconWrap}><ThemedText style={styles.icon}>🧳</ThemedText></View>
+      <View style={styles.iconWrap}><ThemedText style={styles.icon} accessible={false}>🧳</ThemedText></View>
       {/* 「累積1件」ではなく「記録中（非アーカイブ）の旅行が1件」。終了した旅行は件数に関係なく残り、閲覧できる */}
       <ThemedText style={styles.title}>{t('tripLimit.title', { limit: FREE_LIMITS.trips })}</ThemedText>
       <ThemedText style={styles.body}>

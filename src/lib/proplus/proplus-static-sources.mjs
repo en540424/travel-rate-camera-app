@@ -129,7 +129,12 @@ function splitFirstArg(inner) {
 const GUARDED_IMPORT = /(?:^|\/)(?:hooks\/use-proplus[\w-]*|stores\/[\w-]+|hooks\/use-apply-flow)$/;
 
 const ALLOWED_DATA_FIELDS = new Set(['data', 'loadStatus', 'deleteIncomplete', 'saveUnknown']);
-const ALLOWED_RUN_OPTIONS = new Set(['leaveOnSuccess', 'intent', 'requireTripId']);
+const ALLOWED_RUN_OPTIONS = new Set(['leaveOnSuccess', 'intent', 'requireTripId', 'sharedItemId', 'sharedLink']);
+
+/**
+ * PP-07：持ち主つきの追加の画面（`parseRouteOwner` を使う）の戻り先は、この形**だけ**（`routeTripParams` は持ち主が落ちて旅行の添付の一覧になる）
+ */
+const OWNER_FALLBACK_ARG = /^\s*\{\s*fallback\s*:\s*\{\s*pathname\s*:\s*'[^']+'\s*,\s*params\s*:\s*ownerFallbackParams\(\s*route\s*,\s*ownerRoute\s*\)\s*,?\s*\}\s*,?\s*\}\s*$/;
 
 /**
  * 経路の旅行を持つ戻り先（H-X25 5-B）：流れの hook の引数は `{ fallback: … }` だけで、`…` は
@@ -256,10 +261,11 @@ export function proplusScreenViolations(code) {
       // 戻り先も経路の旅行を持つ（一覧を経ずに開かれて保存した時、使用中の旅行の一覧へ移らない）。`fallback` を取る流れの hook の呼び出しは**全部**：
       // 保存・削除の流れ（`useApplyFlow`）も、画像の追加の流れ（`useAttachmentImageAdd`）も。形は `{ fallback: { pathname: '…', params: routeTripParams(route) } }`、
       // または `{ fallback: listEditFallback({ …, route }) }`（リストの編集は種類・範囲の引数も持つので、経路の旅行は `listEditFallback` の `route` が足す）
+      const fallbackArg = /\bparseRouteOwner\s*\(/.test(body) ? OWNER_FALLBACK_ARG : FALLBACK_ARG;
       for (const hook of ['useApplyFlow', 'useAttachmentImageAdd']) {
         for (const m of body.matchAll(new RegExp(`\\b${hook}\\s*\\(`, 'g'))) {
           const inner = balancedInner(body, m.index + m[0].length - 1);
-          if (inner === null || !FALLBACK_ARG.test(inner)) add('tripPin', `${hook} fallback does not carry the route trip: ${inner}`);
+          if (inner === null || !fallbackArg.test(inner)) add('tripPin', `${hook} fallback does not carry the route trip: ${inner}`);
         }
       }
     } else {
@@ -285,6 +291,25 @@ export function proplusScreenViolations(code) {
     }
   }
   for (const m of body.matchAll(/\btoTripId\s*:\s*([^,}\n]*)/g)) if (m[1].trim() !== 'tripId') add('tripPin', m[0]);
+
+  // PP-07：持ち主つきの添付。持ち主は経路の引数から決めて状態の決めへ渡し、保存に使うのは状態の決めが返した `owner` だけ（旅行の直書きで落とさない）
+  for (const m of body.matchAll(/\btype\s*:\s*(['"`])trip\1/g)) add('attachOwner', body.slice(Math.max(0, m.index - 30), m.index + 20));
+  for (const m of body.matchAll(/\bowner=\{([^}]*)\}/g)) if (m[1].trim() !== 'state.owner') add('attachOwner', m[0]);
+  for (const m of body.matchAll(/\b(?:buildSaveUrlOp|imageAdd\.add)\s*\(/g)) {
+    const inner = balancedInner(body, m.index + m[0].length - 1) ?? '';
+    if (!/[{,]\s*owner\s*[,}]/.test(inner)) add('attachOwner', m[0] + inner);
+  }
+  if (/\bresolveAttachmentEdit\s*\(/.test(body) && /\battachmentId\s*:\s*null\b/.test(body)) {
+    if (!/\bconst\s+ownerRoute\s*=\s*parseRouteOwner\(\s*ownerParam\s*\)\s*;/.test(body)) add('attachOwner', 'ownerRoute is not parseRouteOwner(ownerParam)');
+    if (!/\bconst\s+target\s*=\s*resolveAttachmentTarget\(\s*\{\s*state:\s*data\s*,\s*route\s*,\s*ownerRoute\s*\}\s*\)\s*;/.test(body)) add('attachOwner', 'target is not resolveAttachmentTarget({ state: data, route, ownerRoute })');
+    if (!/\bowner=\{state\.owner\}/.test(body)) add('attachOwner', 'the form does not get owner={state.owner}');
+    // 状態の決めへ渡す持ち主は、上の `target` の省略形だけ（`target: { … }` の直書きで旅行にしない）。同じ名前の別の宣言も置かない
+    for (const m of body.matchAll(/\bresolveAttachmentEdit\s*\(/g)) {
+      if (!/[{,]\s*target\s*(?=[,}])/.test(balancedInner(body, m.index + m[0].length - 1) ?? '')) add('attachOwner', 'target is not passed to resolveAttachmentEdit');
+    }
+    const declared = bindingCounts(ts.createSourceFile('screen.tsx', body, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX));
+    for (const name of ['ownerRoute', 'target']) if (declared.get(name) !== 1) add('attachOwner', `${name} is declared ${declared.get(name) ?? 0} times`);
+  }
 
   // 保存・削除の処理の中に router を置かない（失敗しても離れる書き方を止める）
   for (const text of handlerRouterUses(code)) add('handlerRouter', text);
@@ -328,6 +353,8 @@ export function listPinOptionsOf(path) {
   const base = { listsActions: path === 'src/app/proplus/lists.tsx' };
   if (path === 'src/app/proplus/schedule.tsx') return { ...base, navScreen: 'schedule' };
   if (path === 'src/app/proplus/map.tsx') return { ...base, navScreen: 'map' };
+  // PP-07：添付の一覧だけ、追加の画面へ行く引数を `ownerAddParams`（持ち主を必ず引き継ぐ）にする
+  if (path === 'src/app/proplus/attachments.tsx') return { ...base, ownerParams: true };
   return base;
 }
 
@@ -359,7 +386,9 @@ export function listPinOptionsOf(path) {
  *   予定の「地図で開く」`router.push(internalHref(mapHref))` だけを例外として許す：`mapHref` の宣言がファイルに1つだけで、
  *   `const mapHref = gate.open && shownTripId !== null ? routeMapHref(e.placeId, data.places, route, shownTripId) : null;`（経路の旅行を `tripId` で渡す核の関数）の形、使うのは1回だけ
  * @param {string} code コメントを除いた画面のソース
- * @param {{ listsActions?: boolean, navScreen?: 'schedule' | 'map' }} [opts]
+ * - `opts.ownerParams`（添付の一覧だけ。PP-07）：持ち主は `const ownerRoute = parseRouteOwner(ownerParam);`・`const target = resolveAttachmentTarget({ state: data, route, ownerRoute });` で決めて状態の決めへ `target` を渡し、
+ *   追加の画面への引数は `ownerAddParams(route, ownerRoute, { … })` で作った物**だけ**（`routeAddParams`・`routeTripParams` は持ち主が落ちて旅行の添付になるので断る）。他の画面では `ownerAddParams` を断る
+ * @param {{ listsActions?: boolean, navScreen?: 'schedule' | 'map', ownerParams?: boolean }} [opts]
  * @returns {{ rule: string, text: string }[]}
  */
 export function listPinViolations(code, opts = {}) {
@@ -422,9 +451,27 @@ export function listPinViolations(code, opts = {}) {
   if (!/\bscreen\.kind\s*===\s*'tripNotFound'/.test(body) || !/t\(\s*'proplus\.openedTrip\.notFound'\s*\)/.test(body)) add('tripNotFound state is not shown');
 
   // 追加の画面への道：経路で開いた時は tripId を渡す。引数の変数は `routeTripParams(route)`・`routeAddParams(route, { … })` で作ったものだけ（`route` は上の経路の引数の読み結果）
-  const PARAM_DECL = (name) => new RegExp(`\\bconst\\s+${name}\\s*=\\s*(?:routeTripParams\\(\\s*route\\s*\\)|routeAddParams\\(\\s*route\\s*,\\s*\\{[^{}]*\\}\\s*\\))\\s*;`, 'g');
-  const paramVars = new Set([...body.matchAll(/\bconst\s+(\w+)\s*=\s*(?:routeTripParams\(\s*route\s*\)|routeAddParams\(\s*route\s*,\s*\{[^{}]*\}\s*\))\s*;/g)].map((x) => x[1]));
+  const BUILDER = opts.ownerParams
+    ? 'ownerAddParams\\(\\s*route\\s*,\\s*ownerRoute\\s*,\\s*\\{[^{}]*\\}\\s*\\)'
+    : '(?:routeTripParams\\(\\s*route\\s*\\)|routeAddParams\\(\\s*route\\s*,\\s*\\{[^{}]*\\}\\s*\\))';
+  const PARAM_DECL = (name) => new RegExp(`\\bconst\\s+${name}\\s*=\\s*${BUILDER}\\s*;`, 'g');
+  const paramVars = new Set([...body.matchAll(new RegExp(`\\bconst\\s+(\\w+)\\s*=\\s*${BUILDER}\\s*;`, 'g'))].map((x) => x[1]));
   if (paramVars.size === 0) add('addParams is not routeTripParams(route) / routeAddParams(route, { … })');
+  if (opts.ownerParams) {
+    // PP-07：持ち主は経路の引数から決めた物だけ。`routeAddParams`・`routeTripParams` は持ち主が落ちるので使わない
+    if (!once(/\bparseRouteOwner\s*\(/g) || !/\bconst\s+ownerRoute\s*=\s*parseRouteOwner\(\s*ownerParam\s*\)\s*;/.test(body)) add('ownerRoute is not parseRouteOwner(ownerParam) once');
+    if (!/\bowner:\s*ownerParam\b[^{}]*\}\s*=\s*useLocalSearchParams</.test(body)) add('owner param is not read from useLocalSearchParams');
+    if (!once(/\bresolveAttachmentTarget\s*\(/g) || !/\bconst\s+target\s*=\s*resolveAttachmentTarget\(\s*\{\s*state:\s*data\s*,\s*route\s*,\s*ownerRoute\s*\}\s*\)\s*;/.test(body)) add('target is not resolveAttachmentTarget({ state: data, route, ownerRoute }) once');
+    for (const name of ['ownerRoute', 'target']) if (bindings.get(name) !== 1) add(`${name} is declared ${bindings.get(name) ?? 0} times`);
+    for (const m of resolves) if (!/[{,]\s*target\s*(?:[,}]|$)/.test(balancedInner(body, m.index + m[0].length - 1) ?? '')) add('target is not passed to the resolver');
+    for (const m of body.matchAll(/\b(?:routeAddParams|routeTripParams)\b/g)) add(`${m[0]} drops the owner`);
+    for (const m of body.matchAll(/\bownerAddParams\s*\(/g)) {
+      const [first, rest] = splitFirstArg(balancedInner(body, m.index + m[0].length - 1) ?? '');
+      const [second, baseArg] = splitFirstArg(rest.replace(/^\s*,/, ''));
+      if (!/^\s*route\s*$/.test(first) || !/^\s*ownerRoute\s*$/.test(second)) add(`ownerAddParams(${first.trim()}, ${second.trim()}, …)`);
+      if (/\b(?:tripId|owner)\b|\.\.\.|\[/.test(baseArg)) add(`ownerAddParams base has tripId/owner/spread/computed key: ${baseArg.trim()}`);
+    }
+  } else if (/\bownerAddParams\b/.test(body)) add('ownerAddParams outside the attachments list');
   // 基の引数に `tripId`（別の旅行の id の直書き）・展開・計算した欄の名前を入れない：`tripId` は `routeAddParams` が足す唯一の欄（経路で開いた旅行だけ）
   for (const m of body.matchAll(/\brouteAddParams\s*\(/g)) {
     const inner = balancedInner(body, m.index + m[0].length - 1) ?? '';
@@ -729,6 +776,8 @@ export const ATTACHMENT_ALLOW_PATHS = [
   'src/hooks/use-attachment-image-add.ts',
   'src/hooks/use-open-attachment-url.ts',
   'src/hooks/attachment-file-uri.ts',
+  // PP-07：持ち主の編集画面の入口（添付の一覧を開くだけ）
+  'src/components/proplus/attachment-entry.tsx',
 ];
 
 /**
@@ -783,6 +832,20 @@ export const OPENED_TRIP_ALLOW_PATHS = [
  * （`internalHref` は、検索語を外のアプリへ渡す経路を作らないための検査の関数。検索の許可リストへ足したのはこれだけ）
  */
 export const SEARCH_IMPORT_ALLOW = {
+  'src/components/proplus/attachment-entry.tsx': {
+    'expo-router': ['router'],
+    react: ['useRef'],
+    '@/components/proplus/proplus-ui': ['pp'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/SectionCard': ['SectionCard'],
+    '@/components/ui/SettingRow': ['SettingRow'],
+    '@/hooks/use-proplus': ['useProPlusAccess'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachment-owner-core': ['ItemOwner'],
+    '@/lib/proplus/attachments-screen-core': ['attachmentEntryView'],
+    '@/lib/proplus/screen-flow-core': ['createTapGate'],
+    '@/stores/proplus-store': ['useProPlusStore'],
+  },
   'src/app/proplus/search.tsx': {
     'expo-router': ['router'],
     react: ['useRef', 'useState'],
@@ -824,10 +887,11 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/hooks/use-opened-trip': ['useOpenedTrip'],
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
     '@/i18n': ['useT'],
+    '@/lib/proplus/attachment-owner-core': ['ownerAddParams', 'parseRouteOwner', 'resolveAttachmentTarget'],
     '@/lib/proplus/attachments-screen-core': [
-      'ATTACHMENT_BLOCK_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentBlockParams', 'attachmentsNoTripMessageKey', 'buildAttachmentsListView', 'resolveAttachmentsScreen',
+      'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentBlockParams', 'attachmentsNoTripMessageKey', 'buildAttachmentsListView', 'resolveAttachmentsScreen',
     ],
-    '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeAddParams', 'screenTripId'],
+    '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'screenTripId'],
     '@/lib/proplus/screen-flow-core': ['createTapGate'],
     '@/stores/trip-store': ['useTripStore'],
     '@/utils/format': ['formatDisplayNumberText'],
@@ -847,12 +911,14 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/hooks/use-opened-trip': ['useOpenedTrip'],
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
     '@/i18n': ['useT'],
+    '@/lib/proplus/attachment-owner-core': ['attachmentOwnerKey', 'ownerFallbackParams', 'parseRouteOwner', 'resolveAttachmentTarget'],
+    '@/lib/proplus/proplus-v2-core': ['AttachmentOwner'],
     '@/lib/proplus/attachments-ops-core': ['buildSaveUrlOp'],
     '@/lib/proplus/attachments-screen-core': [
-      'applyAttachmentPatch', 'ATTACHMENT_BLOCK_KEYS', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentAddControls', 'attachmentBlockParams', 'attachmentLimitView',
+      'applyAttachmentPatch', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentAddControls', 'attachmentBlockParams', 'attachmentLimitView',
       'checkAttachmentDraft', 'EMPTY_ATTACHMENT_DRAFT', 'parseAddMode', 'resolveAttachmentEdit', 'AttachmentAddMode', 'AttachmentDraft',
     ],
-    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
+    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
     '@/stores/trip-store': ['useTripStore'],
   },
   'src/app/proplus/attachments-detail.tsx': {
@@ -888,6 +954,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/hooks/use-trip-reader': ['useTripReader'],
     '@/i18n': ['useT'],
     '@/lib/proplus/attachments-screen-core': ['runImageAdd'],
+    '@/lib/proplus/proplus-v2-core': ['AttachmentOwner'],
     '@/lib/proplus/screen-flow-core': ['buildApplyFlowDeps', 'createBusyGate', 'createLeaveDeferral', 'resumeDeferredLeave', 'runApplyFlow', 'FlowTools'],
     '@/stores/proplus-store': ['useProPlusStore'],
   },
@@ -917,6 +984,8 @@ export const SEARCH_IMPORT_ALLOW = {
   },
   // 予定・場所の編集（単位3）：画面と、端末の機能へ出る2つの hook（`EDIT_ALLOW_PATHS`）
   'src/app/proplus/event-edit.tsx': {
+    '@/lib/proplus/attachment-owner-core': ['eventDeleteMessage'],
+    '@/components/proplus/attachment-entry': ['AttachmentEntry'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp'],
     '@/components/themed-text': ['ThemedText'],
@@ -961,6 +1030,10 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/ui/FormInput': ['FormInput'],
     '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
     '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    // PP-09-C：受け箱の 1 件目を読む・利用者の「捨てる」で 1 件を消す
+    '@/lib/proplus/share-inbox-core': ['inboxInputText', 'inboxItemLinks', 'inboxLinkCompletes', 'isShareEntry', 'InboxItem'],
+    '@/stores/share-inbox-store': ['consumeSharedItem', 'useShareInboxStore'],
     '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
     '@/hooks/use-discard-guard': ['useDiscardGuard'],
     '@/hooks/use-itinerary-import': ['useItineraryImport'],
@@ -975,13 +1048,13 @@ export const SEARCH_IMPORT_ALLOW = {
       'applyImportPatch', 'EMPTY_IMPORT_DRAFT', 'importActiveForm', 'importControls', 'importHasInput', 'importLeaveNeedsConfirm', 'importNameCandidate', 'importPlaceView', 'importScreenView',
       'importSubmit', 'importTextIssues', 'linkChoices', 'parseImportEntry', 'resolveImportEdit', 'ImportEditState', 'ImportPatch', 'ImportScreenDraft',
     ],
-    '@/lib/proplus/itinerary-screen-core': ['itineraryHasWork', 'itineraryLeaveGuard', 'ItineraryForward'],
+    '@/lib/proplus/itinerary-screen-core': ['itineraryHasWork', 'itineraryLeaveGuard', 'itineraryTookAll', 'ItineraryForward'],
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'OpenedTripLoad'],
     '@/lib/proplus/screen-flow-core': ['createTapGate'],
     '@/lib/proplus/trip-events-core': ['EVENT_KIND_KEYS', 'EVENT_KINDS'],
     '@/stores/trip-store': ['useTripStore'],
     'expo-router': ['useLocalSearchParams'],
-    react: ['useRef', 'useState'],
+    react: ['useEffect', 'useRef', 'useState'],
     'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
   },
   'src/app/proplus/place-edit.tsx': {
@@ -1019,6 +1092,7 @@ export const SEARCH_IMPORT_ALLOW = {
   // H-X25 5-B：経路の引数 tripId で旅行を開く画面（メモの一覧・追加）と、旅行の行を読むだけの hook（`OPENED_TRIP_ALLOW_PATHS`）。
   // hook が取り出せるのは、旅行を1件読む `getTripById`（書く関数・store・設定・`useTrips` は取り出せない）
   'src/app/proplus/notes.tsx': {
+    '@/lib/proplus/attachment-owner-core': ['attachmentRowPart'],
     'expo-router': ['router', 'useLocalSearchParams'],
     'react-native': ['ScrollView', 'View'],
     react: ['useRef', 'useState'],
@@ -1046,6 +1120,8 @@ export const SEARCH_IMPORT_ALLOW = {
     'react-native': ['ScrollView', 'View'],
     '@/config/proplus-limits': ['PROPLUS_LIMITS'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
+    // 通知の許可の案内（W-16b。部品が無い Build では何も描かない）
+    '@/components/proplus/notification-permission-notice': ['NotificationPermissionNotice'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp', 'Row'],
     '@/components/themed-text': ['ThemedText'],
     '@/components/ui/EmptyState': ['EmptyState'],
@@ -1097,6 +1173,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/theme/tokens': ['spacing'],
   },
   'src/app/proplus/lists-copy.tsx': {
+    '@/lib/proplus/attachment-owner-core': ['copySourcesHaveAttachments'],
     'expo-router': ['useLocalSearchParams'],
     react: ['useState'],
     'react-native': ['Alert', 'ScrollView', 'View'],
@@ -1117,6 +1194,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/stores/trip-store': ['useTripStore'],
   },
   'src/app/proplus/notes-edit.tsx': {
+    '@/components/proplus/attachment-entry': ['AttachmentEntry'],
     'expo-router': ['useLocalSearchParams'],
     react: ['useMemo', 'useState'],
     'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
@@ -1176,6 +1254,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/theme/tokens': ['spacing'],
   },
   'src/app/proplus/lists-edit.tsx': {
+    '@/components/proplus/attachment-entry': ['AttachmentEntry'],
     'expo-router': ['useLocalSearchParams'],
     react: ['useMemo', 'useState'],
     'react-native': ['Alert', 'ScrollView', 'View'],
@@ -1239,12 +1318,14 @@ export const SEARCH_IMPORT_ALLOW = {
   },
   // H-X25 5-B B3b：予定の画面（日の並び・時計・予定 ↔ 地図の導線。端末の時刻帯を読むだけ）
   'src/app/proplus/schedule.tsx': {
+    '@/lib/proplus/attachment-owner-core': ['attachmentRowPart'],
     'expo-router': ['router', 'useFocusEffect', 'useLocalSearchParams'],
     react: ['useCallback', 'useEffect', 'useMemo', 'useRef', 'useState'],
     'react-native': ['AppState', 'ScrollView', 'View'],
     '@/components/proplus/assist-entry': ['AssistEntry'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'LinkRow', 'Notice', 'pp', 'StepButton'],
+    '@/components/proplus/share-inbox-notice': ['ShareInboxNotice'],
     '@/components/themed-text': ['ThemedText'],
     '@/components/ui/EmptyState': ['EmptyState'],
     '@/components/ui/PrimaryButton': ['PrimaryButton'],

@@ -16,7 +16,7 @@ import type { PurchasesPackage } from 'react-native-purchases';
 import { ThemedText } from '@/components/themed-text';
 import { ErrorMessage, GhostButton, PrimaryButton } from '@/components/ui';
 import { EXTERNAL_LINKS } from '@/config/external-links';
-import { PRO_PLUS_QA } from '@/config/feature-flags';
+import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_AI_ASSISTANT, SHOW_ITINERARY_IMPORT } from '@/config/feature-flags';
 import { DevPlanNotice } from '@/components/domain/DevPlanSection';
 import { PlanComparisonTable, ProPlusFeatureList } from '@/components/proplus/plan-compare';
 import { useProPlusFeatures, useProPlusSimulated } from '@/hooks/use-proplus';
@@ -52,7 +52,12 @@ async function openUrl(t: TypedTranslator, label: string, url: string) {
 export default function ProPlusPlansScreen() {
   const t = useT();
   // 機能の状態と比較表は共通の hook から（AI 翻訳は中継が無ければ「準備中」、開発の Build の模擬は「開発用の模擬」・比較表も同じ状態）
-  const { features, comparison } = useProPlusFeatures();
+  const { features, comparison, hasAi, hasVoice, hasPreparing } = useProPlusFeatures();
+  // 出していない機能は説明の文にも書かない（H-R2）。利用枠の残りは AI翻訳の画面が出す
+  const featuresNote = hasPreparing ? t('proplusPlans.features.note') : hasAi ? t('proplusPlans.features.quotaNote') : null;
+  // 旅程の読み取り・相談を出す Build では、地域の注記を AI の機能全体の言い方にする（開発・検証用の Build の出し方は各 hook と同じ）
+  const showsAiBeyondTranslation = SHOW_ITINERARY_IMPORT || SHOW_AI_ASSISTANT || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
+  const regionNote = showsAiBeyondTranslation ? t('proplusPlans.features.regionNoteAll') : hasAi ? t('proplusPlans.features.regionNote') : null;
   const offering = useProPlusOffering();
   const { isPurchasing, isRestoring, purchase, restore } = usePurchases();
   const planTier = usePlanTier();
@@ -145,7 +150,7 @@ export default function ProPlusPlansScreen() {
             <ThemedText style={styles.tagText}>PRO+</ThemedText>
           </View>
           <ThemedText style={styles.heroTitle}>{t('proplusPlans.hero.title')}</ThemedText>
-          <ThemedText style={styles.heroBody}>{t('proplusPlans.hero.body')}</ThemedText>
+          <ThemedText style={styles.heroBody}>{t(!hasAi ? 'proplusPlans.hero.bodyNoAi' : hasVoice ? 'proplusPlans.hero.body' : 'proplusPlans.hero.bodyTextOnly')}</ThemedText>
         </View>
 
         {/* 現在の契約（本物の CustomerInfo） */}
@@ -159,7 +164,7 @@ export default function ProPlusPlansScreen() {
                   {details.willRenew === true ? t('pro.contract.nextRenewal', { date: expiration }) : details.willRenew === false ? t('pro.contract.expiryAutoRenewOff', { date: expiration }) : t('pro.contract.expiry', { date: expiration })}
                 </ThemedText>
               )}
-              <Pressable onPress={() => openUrl(t, manageLabel, manageUrl)} hitSlop={6}>
+              <Pressable onPress={() => openUrl(t, manageLabel, manageUrl)} hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }} accessibilityRole="link">
                 <ThemedText style={styles.link}>{t('pro.manage.button')}</ThemedText>
               </Pressable>
             </>
@@ -173,8 +178,8 @@ export default function ProPlusPlansScreen() {
         {/* Pro+ で増える機能（今の Build で使えるか） */}
         <ThemedText style={styles.sectionLabel}>{t('proplusPlans.section.features')}</ThemedText>
         <ProPlusFeatureList features={features} />
-        <ThemedText style={styles.note}>{t('proplusPlans.features.note')}</ThemedText>
-        <ThemedText style={styles.note}>{t('proplusPlans.features.regionNote')}</ThemedText>
+        {featuresNote != null && <ThemedText style={styles.note}>{featuresNote}</ThemedText>}
+        {regionNote != null && <ThemedText style={styles.note}>{regionNote}</ThemedText>}
 
         {/* 月額・年額（StoreKit の価格） */}
         <View style={styles.toggle}>
@@ -218,11 +223,11 @@ export default function ProPlusPlansScreen() {
         <View style={styles.noteCard}>
           <ThemedText style={styles.noteText}>{t('purchaseConfirm.autoRenew.note')}</ThemedText>
           <View style={styles.legalRow}>
-            <Pressable onPress={() => openUrl(t, t('purchaseConfirm.legal.terms'), EXTERNAL_LINKS.terms)} hitSlop={6}>
+            <Pressable onPress={() => openUrl(t, t('purchaseConfirm.legal.terms'), EXTERNAL_LINKS.terms)} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} accessibilityRole="link">
               <ThemedText style={styles.link}>{t('purchaseConfirm.legal.terms')}</ThemedText>
             </Pressable>
             <ThemedText style={styles.legalSep}>{t('purchaseConfirm.legal.separator')}</ThemedText>
-            <Pressable onPress={() => openUrl(t, t('purchaseConfirm.legal.privacy'), EXTERNAL_LINKS.privacyPolicy)} hitSlop={6}>
+            <Pressable onPress={() => openUrl(t, t('purchaseConfirm.legal.privacy'), EXTERNAL_LINKS.privacyPolicy)} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} accessibilityRole="link">
               <ThemedText style={styles.link}>{t('purchaseConfirm.legal.privacy')}</ThemedText>
             </Pressable>
           </View>

@@ -31,11 +31,13 @@ const real = {
   tokens: await import('../../theme/tokens.ts'),
   // H-X25 5-B B3b：経路の引数 `tripId` で旅行を開く（本物の核）と、地図の画面が使う座標の文字（本物）
   opened: await import('./opened-trip-core.ts'),
+  attachmentOwner: await import('./attachment-owner-core.ts'),
   proplusNav: await import('./proplus-nav-core.ts'),
   mapLink: await import('./map-link-core.ts'),
   // PP-02 の日ごとの流れ（本物の核）
   dayFlow: await import('./schedule-day-flow-core.ts'),
   hub: await import('./trip-hub-core.ts'),
+  inbox: await import('./share-inbox-core.ts'),
 };
 // 日ごとの流れの入力を作る hook は、**本物のソース**を同じ偽物の React で動かす（偽物にすると、画面との配線の誤りが見えない）
 const HUB_HOOK_SRC = fs.readFileSync(new URL('../../hooks/use-trip-hub-shared.ts', import.meta.url), 'utf8');
@@ -191,8 +193,15 @@ export function mountScreen(source, state) {
     '@/components/ui/EmptyState': { EmptyState: 'EmptyState' },
     '@/components/ui/PrimaryButton': { PrimaryButton: 'PrimaryButton' },
     '@/components/ui/SecondaryButton': { SecondaryButton: 'SecondaryButton' },
+    // PP-09-C：受け箱の案内（中身の試験は share-inbox.test.mjs）
+    '@/components/proplus/share-inbox-notice': { ShareInboxNotice: 'ShareInboxNotice' },
+    '@/lib/proplus/share-inbox-core': real.inbox,
+    '@/stores/share-inbox-store': {
+      useShareInboxStore: Object.assign((sel) => sel({ items: [], consumed: new Set() }), { getState: () => ({ items: [], consumed: new Set() }) }),
+      consumeSharedItem: () => { throw new Error('not expected while the inbox is empty'); },
+    },
     '@/components/ui/SectionCard': { SectionCard: 'SectionCard' },
-    '@/hooks/use-proplus': { useProPlusAccess: () => state.access, useProPlusData: () => ({ data: state.data, blockedReason: state.blocked ?? null, status: state.status ?? 'ready' }) },
+    '@/hooks/use-proplus': { useProPlusAccess: () => state.access, useProPlusData: () => ({ data: storeData(), blockedReason: state.blocked ?? null, status: state.status ?? 'ready' }) },
     // 旅行の行を読むだけの hook の偽物（本物の状態の決め `resolveOpenedTripLoad` と同じ結果を返す）。経路で旅行を開いていなければ `idle`
     '@/hooks/use-opened-trip': {
       useOpenedTrip: (route) => {
@@ -205,6 +214,7 @@ export function mountScreen(source, state) {
       },
     },
     '@/lib/proplus/opened-trip-core': real.opened,
+    '@/lib/proplus/attachment-owner-core': real.attachmentOwner,
     '@/lib/proplus/proplus-nav-core': real.proplusNav,
     // PP-09-B：地図のリンク。開く hook は、渡された場所を `mapLinkOpens` に記録するだけの偽物（開ける値の決めは本物の core）
     '@/lib/proplus/map-link-core': real.mapLink,

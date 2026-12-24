@@ -14,7 +14,7 @@ register('./ts-resolve-hook.mjs', import.meta.url);
 
 const REAL = {};
 for (const spec of [
-  '@/lib/proplus/ask-route-core', '@/lib/proplus/lists-ops-core', '@/lib/proplus/lists-screen-core', '@/lib/proplus/notes-ops-core', '@/lib/proplus/notes-screen-core',
+  '@/lib/proplus/ask-route-core', '@/lib/proplus/attachment-owner-core', '@/lib/proplus/lists-ops-core', '@/lib/proplus/lists-screen-core', '@/lib/proplus/notes-ops-core', '@/lib/proplus/notes-screen-core',
   '@/lib/proplus/opened-trip-core', '@/lib/proplus/screen-flow-core', '@/i18n/weekday-keys', '@/config/categories', '@/lib/proplus/places-core', '@/theme/tokens', '@/lib/proplus/schedule-nav-core', '@/lib/proplus/assist-screen-core',
 ]) {
   REAL[spec] = await import(new URL(`../../${spec.slice(2)}.ts`, import.meta.url));
@@ -86,6 +86,7 @@ function common(world) {
     ...REAL,
     'expo-router': { router: { push: (x) => world.pushes.push(x), navigate() {} }, useLocalSearchParams: () => world.params },
     '@/components/proplus/assist-entry': world.stubEntry ? { AssistEntry: () => null } : entry(world),
+    '@/components/proplus/attachment-entry': { AttachmentEntry: () => null },
     '@/components/proplus/no-trip-guide': { NoTripGuide: () => null },
     '@/components/proplus/proplus-ui': {
       pp: {}, AccessNotice: () => null, Notice: host('notice'), Chip: ({ label, onPress }) => { world.chips.set(label, onPress); return h('chip', null, label); }, Row: ({ title }) => h('row', null, title),

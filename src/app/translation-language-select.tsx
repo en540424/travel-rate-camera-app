@@ -65,6 +65,7 @@ export default function TranslationLanguageSelectScreen() {
         <TextInput
           style={styles.search}
           value={query}
+          accessibilityLabel={t('translationLanguageSelect.search')}
           onChangeText={setQuery}
           placeholder={t('translationLanguageSelect.search')}
           placeholderTextColor={color.faint2}
@@ -92,6 +93,8 @@ export default function TranslationLanguageSelectScreen() {
                   {i > 0 && <View style={styles.sep} />}
                   <Pressable
                     onPress={() => pick(code)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSel }}
                     style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
                     <View style={styles.rowText}>
                       <ThemedText style={styles.name}>{getLanguageDisplayName(code, t)}</ThemedText>

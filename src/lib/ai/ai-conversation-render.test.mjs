@@ -102,6 +102,7 @@ async function mount(patch = {}) {
   });
   return {
     button, buttons, press, lines, has, socket,
+    announces: () => find('Announce'),
     focus: (value) => { focused = value; return draw(); },
     connected,
     type: (value) => find('FormInput')[0].onChangeText(value),
@@ -369,4 +370,252 @@ test('PX-05 A-6：権利が切れて戻った人は、同じ画面のまま文�
   await act(() => s.type('おはよう'));
   await s.press(translateButton);
   await eventually(() => assert.equal(sent, 1));
+});
+
+// ─── T48：国・地域で断られた後の動き ───────────────────────────────────────
+const REGION_TEXT = t('aiTranslate.text.regionUnavailable');
+const UNCHANGED = t('aiTranslation.error.regionUnavailable');
+const OFFLINE = describeAiError('offline', t).message;
+const TRANSLATE = t('aiTranslate.text.translate');
+const inRegion = (g, text) => () => ({ ...g.ok(), region: { text, voice: text } });
+/** 照会の答えを決めてから画面を開く */
+async function mountRegion(text, patch = {}) {
+  const gateway = relay();
+  gateway.answer = inRegion(gateway, text);
+  return mount({ gateway, ...patch });
+}
+const leaveAndReturn = async (s) => { await s.focus(false); await s.focus(true); };
+
+test('T48 中1：地域で使えない間は、画面へ戻る・前面に戻るたびに 1 回だけ取り直し、使えるに変われば直る。直った後は増やさない', async () => {
+  const s = await mountRegion('unavailable');
+  await eventually(() => assert.ok(s.has(REGION_TEXT)));
+  assert.equal(h.gateway.calls, 1);
+  await leaveAndReturn(s);
+  assert.equal(h.gateway.calls, 2, '戻ると 1 回');
+  await s.app('background');
+  await s.app('active');
+  assert.equal(h.gateway.calls, 3, '前面に戻ると 1 回');
+  h.gateway.answer = inRegion(h.gateway, 'available');
+  await leaveAndReturn(s);
+  assert.equal(h.gateway.calls, 4);
+  assert.ok(!s.has(REGION_TEXT));
+  await act(() => s.type('おはよう'));
+  assert.equal(s.button(TRANSLATE).disabled, false);
+  await leaveAndReturn(s);
+  await s.app('background');
+  await s.app('active');
+  assert.equal(h.gateway.calls, 4, '使える時は今までと同じ回数');
+});
+
+test('T48 中1：分からない時は戻っても照会を増やさない。同意の前・失効の後は 0 回', async () => {
+  const s = await mount();
+  await leaveAndReturn(s);
+  await s.app('active');
+  assert.equal(h.gateway.calls, 1);
+  await act(() => mounted.unmount());
+  const before = await mount({ consent: false });
+  await leaveAndReturn(before);
+  await before.app('active');
+  assert.equal(h.gateway.calls, 0);
+  await act(() => mounted.unmount());
+  const lapsed = await mountRegion('unavailable');
+  await eventually(() => assert.ok(lapsed.has(REGION_TEXT)));
+  await lapsed.access('read_only');
+  await leaveAndReturn(lapsed);
+  await lapsed.app('active');
+  assert.equal(h.gateway.calls, 1);
+});
+
+test('T48 中1：続けて戻っても照会は同時に 1 本。先に始めた遅い答えで、新しい答えを戻さない', async () => {
+  const s = await mountRegion('unavailable');
+  await eventually(() => assert.ok(s.has(REGION_TEXT)));
+  const waiting = [];
+  h.gateway.answer = () => new Promise((r) => waiting.push(r));
+  await leaveAndReturn(s);
+  await leaveAndReturn(s);
+  await s.app('active');
+  assert.deepEqual([h.gateway.calls, waiting.length], [2, 1]);
+  // 権利が切れて戻ると、別の照会が先に答える
+  h.gateway.answer = inRegion(h.gateway, 'available');
+  await s.access('read_only');
+  await s.access('full');
+  await eventually(() => assert.ok(!s.has(REGION_TEXT)));
+  await act(() => waiting[0]({ ...h.gateway.ok(), region: { text: 'unavailable' } }));
+  assert.ok(!s.has(REGION_TEXT), '遅い古い答えで戻らない');
+});
+
+test('T48 中1：送って地域で断られた文は、使える地域へ戻ったら残さない', async () => {
+  const s = await mountRegion('unavailable');
+  await eventually(() => assert.ok(s.has(REGION_TEXT)));
+  h.gateway.answer = inRegion(h.gateway, 'available');
+  await leaveAndReturn(s);
+  h.gateway.translateText = async () => ({ ok: false, code: 'region_unavailable' });
+  await act(() => s.type('おはよう'));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has(UNCHANGED)));
+  // 次の照会で地域の外と分かり、戻って使えるに変わる
+  h.gateway.answer = inRegion(h.gateway, 'unavailable');
+  await s.access('read_only');
+  await s.access('full');
+  await eventually(() => assert.ok(s.has(REGION_TEXT)));
+  h.gateway.answer = inRegion(h.gateway, 'available');
+  await leaveAndReturn(s);
+  assert.ok(!s.has(UNCHANGED));
+});
+
+test('T48 小1：会話の途中のつなぎ直しの失敗も、地域の外なら地域の文。通信でない終わりは、その文のまま', async () => {
+  const { buildConversationView } = await import('./ai-conversation-screen-core.ts');
+  const { CONVERSATION_IDLE } = await import('./ai-conversation-core.ts');
+  const view = (end, extra) => buildConversationView({
+    state: { ...CONVERSATION_IDLE, link: 'ended', run: 1, end: { code: null, issue: null, limit: null, ...end } }, availability: null, devSample: false, ready: true,
+    self: 'ja', partner: 'en', usable: true, offered: true, blocked: false, consent: true, quota: { textRemaining: 1, voiceRemainingMs: 1000 }, ...extra,
+  }, t);
+  const losses = [{ reason: 'error', code: 'offline' }, { reason: 'resume_lost', code: 'offline' }, { reason: 'timeout', issue: 'cannot_connect' }, { reason: 'error', issue: 'cannot_connect' }];
+  for (const end of losses) {
+    assert.equal(view(end, { regionRefused: true }).error, REGION_TEXT, JSON.stringify(end));
+    assert.equal(view(end, { regionRefused: true }).recovery.kind, 'translation');
+    assert.notEqual(view(end, {}).error, REGION_TEXT);
+    assert.equal(view(end, { regionRefused: true, regionBack: true }).error, null);
+    // 通信の失敗の文は、戻った時の印だけでは消さない
+    assert.equal(view(end, { regionBack: true }).error, view(end, {}).error);
+  }
+  const other = { reason: 'idle' };
+  assert.equal(view(other, { regionRefused: true }).error, view(other, {}).error);
+  assert.equal(view(other, { regionBack: true }).error, view(other, {}).error);
+  const atStart = { reason: 'error', code: 'region_unavailable' };
+  assert.equal(view(atStart, {}).error, UNCHANGED);
+  assert.equal(view(atStart, { regionBack: true }).error, null);
+});
+
+/** 接続に失敗して終わる会話を 1 回。照会の答えは、始める前は使える・終わった後は `after` */
+async function lostConversation(after) {
+  const s = await mount();
+  const waiting = [];
+  h.gateway.openConversation = async () => { h.gateway.answer = () => new Promise((r) => waiting.push(r)); return { error: 'offline' }; };
+  const before = h.gateway.calls;
+  await s.press(START);
+  await eventually(() => assert.equal(waiting.length, 1));
+  const failure = () => s.announces().find((p) => p.message === OFFLINE);
+  await eventually(() => assert.ok(failure(), '通信の失敗の文'));
+  assert.equal(failure().hold, true, '確かめている間は読まない');
+  await act(() => waiting[0](after(h.gateway)));
+  // 始める前の確認の 1 回と、終わった後の 1 回だけ
+  assert.equal(h.gateway.calls, before + 2);
+  return s;
+}
+
+test('T48 小1：接続の失敗の後の照会が「地域の外」なら、地域の文（回数に触れない）。戻って使えるに変われば消える', async () => {
+  const s = await lostConversation((g) => ({ ...g.ok(), region: { text: 'unavailable' } }));
+  assert.ok(!s.has(OFFLINE));
+  assert.ok(s.has(REGION_TEXT));
+  assert.ok(!s.has(UNCHANGED));
+  const spoken = s.announces().filter((p) => p.message === REGION_TEXT);
+  assert.deepEqual(spoken.map((p) => p.hold), [false]);
+  h.gateway.answer = inRegion(h.gateway, 'available');
+  await leaveAndReturn(s);
+  assert.ok(!s.has(REGION_TEXT));
+  assert.ok(!s.has(OFFLINE), '前の通信の失敗の文にも戻さない');
+});
+
+test('T48 小1：照会が「使える」・照会も失敗は、通信の失敗の文のまま。後で地域の外と分かっても、終わった回の文は替えない', async () => {
+  for (const after of [(g) => ({ ...g.ok(), region: { text: 'available' } }), () => ({ ok: false, code: 'offline' })]) {
+    const s = await lostConversation(after);
+    assert.ok(s.has(OFFLINE));
+    assert.ok(!s.has(REGION_TEXT));
+    assert.equal(s.announces().find((p) => p.message === OFFLINE).hold, false);
+    h.gateway.answer = inRegion(h.gateway, 'unavailable');
+    await s.access('read_only');
+    await s.access('full');
+    await eventually(() => assert.ok(s.has(REGION_TEXT), '下の欄の知らせは出る'));
+    assert.ok(s.has(OFFLINE));
+    await act(() => mounted.unmount());
+    mounted = null;
+  }
+});
+
+const reasons = (s) => s.announces().filter((p) => p.message === OFFLINE || p.message === REGION_TEXT).map((p) => [p.message, p.hold]);
+
+test('T48 小1：前の回の見分けの遅い答えは、次の回の文を戻さない', async () => {
+  const s = await mount();
+  const waiting = [];
+  h.gateway.openConversation = async () => { h.gateway.answer = () => new Promise((r) => waiting.push(r)); return { error: 'offline' }; };
+  await s.press(START);
+  await eventually(() => assert.equal(waiting.length, 1));
+  h.gateway.answer = () => h.gateway.ok();
+  await s.press(START);
+  await eventually(() => assert.equal(waiting.length, 2));
+  await act(() => waiting[1](inRegion(h.gateway, 'unavailable')()));
+  await act(() => waiting[0]({ ok: false, code: 'offline' }));
+  assert.deepEqual(reasons(s), [[REGION_TEXT, false]]);
+});
+
+test('T48 小1：会話の途中に「使える」が届いた後で地域に断られても、終わった理由を出して読む', async () => {
+  const s = await mountRegion('unavailable');
+  await eventually(() => assert.ok(s.has(REGION_TEXT)));
+  const waiting = [];
+  h.gateway.answer = () => new Promise((r) => waiting.push(r));
+  await leaveAndReturn(s);
+  await eventually(() => assert.equal(waiting.length, 1));
+  h.gateway.answer = inRegion(h.gateway, 'available');
+  let fail = null;
+  h.gateway.openConversation = () => new Promise((r) => { fail = () => r({ error: 'offline' }); });
+  await s.press(START);
+  await eventually(() => assert.ok(fail));
+  await act(() => waiting[0](inRegion(h.gateway, 'available')()));
+  h.gateway.answer = inRegion(h.gateway, 'unavailable');
+  await act(() => fail());
+  await eventually(() => assert.deepEqual(reasons(s), [[REGION_TEXT, false]]));
+});
+
+test('T48 小1：見分けの答えが遅い時は、3 秒で終わった理由を読む。後で地域の外と分かれば、その文に替える', async () => {
+  const s = await mount();
+  const waiting = [];
+  h.gateway.openConversation = async () => { h.gateway.answer = () => new Promise((r) => waiting.push(r)); return { error: 'offline' }; };
+  await s.press(START);
+  await eventually(() => assert.deepEqual(reasons(s), [[OFFLINE, true]]));
+  await eventually(() => assert.deepEqual(reasons(s), [[OFFLINE, false]]));
+  await act(() => waiting[0](inRegion(h.gateway, 'unavailable')()));
+  assert.deepEqual(reasons(s), [[REGION_TEXT, false]]);
+});
+
+/** 文章の翻訳を、答えを順に返す中継で送る */
+async function translating(codes) {
+  const s = await mount();
+  const keys = [];
+  h.gateway.translateText = async (_req, key) => { keys.push(key); const code = codes[keys.length - 1]; return code ? { ok: false, code } : { ok: true, translation: 'hello', quota: {} }; };
+  await act(() => s.type('おはよう'));
+  return { s, keys };
+}
+
+test('T48 小2：届いたか分からない送信の後の 451 は回数に触れない文。同じ文は同じキーで送る', async () => {
+  const { s, keys } = await translating(['offline', 'region_unavailable', 'region_unavailable', null]);
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has(REGION_TEXT)));
+  assert.ok(!s.has(UNCHANGED));
+  assert.equal(keys.length, 2);
+  await s.press(TRANSLATE);
+  await eventually(() => assert.equal(keys.length, 3));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.equal(keys.length, 4));
+  assert.equal(new Set(keys).size, 1, keys.join());
+});
+
+test('T48 小2：3 回とも届いたか分からず、押し直しの初回が 451 でも、回数に触れない', async () => {
+  const { s, keys } = await translating(['offline', 'offline', 'offline', 'region_unavailable']);
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has(OFFLINE)));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has(REGION_TEXT)));
+  assert.ok(!s.has(UNCHANGED));
+  assert.equal(new Set(keys).size, 1, keys.join());
+});
+
+test('T48 小2：初めから 451 は今の文のまま。次は新しいキー', async () => {
+  const { s, keys } = await translating(['region_unavailable', 'region_unavailable']);
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has(UNCHANGED)));
+  assert.ok(!s.has(REGION_TEXT));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.equal(keys.length, 2));
+  assert.notEqual(keys[0], keys[1]);
 });

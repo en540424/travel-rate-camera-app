@@ -21,6 +21,10 @@ import { useProPlusStore } from '@/stores/proplus-store';
 import { usePurchasesStore } from '@/stores/purchases-store';
 import { useTripStore } from '@/stores/trip-store';
 
+/** 権利の確認が終わったか（終わる前は `free` に見える）。通知の予約も同じ条件を使う */
+export const rightsSettled = (s: { isInitialized: boolean; customerInfo: unknown; isConfigured: boolean }): boolean =>
+  s.isInitialized && (s.customerInfo !== null || !s.isConfigured);
+
 export function AppleCompanionBoot(): ReactElement | null {
   const companion = appleCompanion();
   return companion ? createElement(Running, { companion }) : null;
@@ -36,7 +40,7 @@ function storeNow() {
 function Running({ companion }: { companion: AppleCompanion }): null {
   const access = useProPlusAccess();
   // 権利の確認が終わる前は `free` に見える。`full` でない射影は、確認が終わってから書く（起動の直後に locked を書かない）
-  const settled = usePurchasesStore((s) => s.isInitialized && (s.customerInfo !== null || !s.isConfigured));
+  const settled = usePurchasesStore(rightsSettled);
   const { expirationDate } = useProPlanDetails();
   const data = useProPlusStore((s) => s.data);
   const loadState = useProPlusStore((s) => s.loadStatus.status);

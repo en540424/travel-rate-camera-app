@@ -71,6 +71,8 @@ export default function HelpScreen() {
               {i > 0 && <View style={styles.sep} />}
               <Pressable
                 onPress={() => setOpenFaq((cur) => (cur === i ? null : i))}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: openFaq === i }}
                 style={({ pressed }) => [styles.faqRow, pressed && styles.pressed]}>
                 <View style={styles.faqQRow}>
                   <ThemedText style={styles.faqQ}>{t(item.q)}</ThemedText>

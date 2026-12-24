@@ -41,6 +41,8 @@ export type PhotoTranslationPanelProps = {
   /** 読み上げ（翻訳ページ既存のTTS）。voice非対応ならundefined */
   onSpeak?: (text: string) => void;
   isSpeaking: boolean;
+  /** 翻訳タブを離れている（知らせは戻った時に読む） */
+  away?: boolean;
   speakFailed: boolean;
   /** 換算の表示（`planConversionDisplay` が出すと決めた物。国内・旅行なしなどはnull＝換算を出さない） */
   conversion: ShownConversion | null;
@@ -82,6 +84,7 @@ export function PhotoTranslationPanel({
   onUseAsInput,
   onSpeak,
   isSpeaking,
+  away = false,
   speakFailed,
   conversion,
   onOpenPhoto,
@@ -160,11 +163,11 @@ export function PhotoTranslationPanel({
       )}
 
       <View style={styles.photoActions}>
-        <Pressable style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]} onPress={onTakePhoto}>
+        <Pressable style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]} onPress={onTakePhoto} hitSlop={{ top: 4, bottom: 4 }} accessibilityRole="button">
           <SymbolView name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} tintColor={color.primaryDark} size={15} />
           <ThemedText style={styles.smallBtnText}>{t('photoTranslation.retake')}</ThemedText>
         </Pressable>
-        <Pressable style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]} onPress={onPickPhoto}>
+        <Pressable style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]} onPress={onPickPhoto} hitSlop={{ top: 4, bottom: 4 }} accessibilityRole="button">
           <SymbolView name={{ ios: 'photo.on.rectangle', android: 'image', web: 'image' }} tintColor={color.primaryDark} size={15} />
           <ThemedText style={styles.smallBtnText}>{t('photoTranslation.pickPhoto')}</ThemedText>
         </Pressable>
@@ -179,11 +182,12 @@ export function PhotoTranslationPanel({
       )}
 
       {state.phase === 'no_text' && (
-        <ErrorMessage message={t('photoTranslation.noText')} />
+        <ErrorMessage message={t('photoTranslation.noText')} hold={away || isSpeaking} />
       )}
 
       {state.phase === 'error' && (
         <ErrorMessage
+          hold={away || isSpeaking}
           message={
             state.reason === 'ocr_unavailable'
               ? t('photoTranslation.error.ocrUnavailable')
@@ -249,6 +253,7 @@ export function PhotoTranslationPanel({
           {state.phase === 'done' && (state.errorCode != null || canRetry) && (
             <View style={styles.errorWrap}>
               <ErrorMessage
+                hold={away || isSpeaking}
                 message={
                   t(errorMessageKey ?? 'photoTranslation.error.someFailed')
                 }
@@ -263,6 +268,7 @@ export function PhotoTranslationPanel({
               <Pressable
                 style={({ pressed }) => [styles.actionBtn, isSpeaking && styles.actionBtnActive, pressed && styles.pressed]}
                 onPress={() => onSpeak(translatedText)}
+                hitSlop={{ top: 2, bottom: 2 }}
                 accessibilityRole="button"
                 accessibilityLabel={isSpeaking ? t('translation.speak.stopLabel') : t('translation.speak.startLabel')}>
                 <SymbolView
@@ -279,6 +285,7 @@ export function PhotoTranslationPanel({
               <Pressable
                 style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}
                 onPress={() => onCopy(translatedText)}
+                hitSlop={{ top: 2, bottom: 2 }}
                 accessibilityRole="button">
                 <SymbolView name={{ ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }} tintColor={color.primaryDark} size={15} />
                 <ThemedText style={styles.actionBtnText}>{t('translation.copy')}</ThemedText>
@@ -287,6 +294,7 @@ export function PhotoTranslationPanel({
             <Pressable
               style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}
               onPress={() => onUseAsInput(originalText)}
+              hitSlop={{ top: 2, bottom: 2 }}
               accessibilityRole="button"
               accessibilityLabel={t('photoTranslation.useAsInput.a11y')}>
               <SymbolView name={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }} tintColor={color.primaryDark} size={15} />

@@ -573,6 +573,7 @@ function screen(o = {}) {
   state.extendRequire = (map) => ({
     '@/hooks/use-itinerary-import': loadExports(readSource(new URL('../../hooks/use-itinerary-import.ts', import.meta.url)), {
       ...map,
+      'react-native': { AppState: { addEventListener: () => ({ remove() {} }) } },
       '@/config/feature-flags': { SHOW_ITINERARY_IMPORT: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
       '@/lib/ai/ai-gateway-client': { getAiGateway: forbidden },
       '@/lib/ai/ai-itinerary-consent': { hasAiItineraryConsent: forbidden, saveAiItineraryConsent: forbidden },
@@ -622,7 +623,7 @@ test('画面：貼る → 名前を足す → 追加は 1 回・requireTripId �
   assert.equal(s.input('proplus.event.end.label'), undefined, '時刻が空の間は終わりを出さない');
   s.addButton().props.onPress();
   assert.equal(s.runs.length, 1);
-  assert.deepEqual(s.runs[0].opts, { leaveOnSuccess: true, requireTripId: 1 });
+  assert.deepEqual(s.runs[0].opts, { leaveOnSuccess: true, requireTripId: 1, sharedItemId: null, sharedLink: null });
   const r = s.runs[0].op(seeded().s, ctx());
   assert.equal(r.ok, true);
   assert.deepEqual(r.value, { places: 1, events: 1, linksAdded: 0 });

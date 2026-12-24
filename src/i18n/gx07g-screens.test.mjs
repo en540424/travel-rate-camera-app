@@ -89,7 +89,11 @@ test('ルートの Stack：画面の題のキーと、ja が従来の題と同�
 
 test('Pro+ の Stack：題のキーと、ja が従来の題と同じ。フラグが無効なら戻す処理は t の後ろ（フックの順を保つ）', () => {
   const layout = src('../app/proplus/_layout.tsx');
-  const expected = { index: null, map: '買い物マップ', 'place-edit': '場所', schedule: '旅行の予定', 'event-edit': '予定', 'ai-translate': 'AI翻訳', plans: 'Pro+のプラン' };
+  const expected = { index: null, map: '買い物マップ', 'place-edit': '場所', schedule: '旅行の予定', 'event-edit': '予定', plans: 'Pro+のプラン' };
+  // AI 翻訳の題だけは、音声翻訳を出すかで 2 つ（出し分けは proplus-public-build-render が描いて見る）
+  const ai = /name="ai-translate" options=\{\{ title: t\(hasVoice \? '([^']+)' : '([^']+)'\)/.exec(layout);
+  ok(ai, 'ai-translate の題');
+  deepEqual([ja(ai[1]), ja(ai[2])], ['AI翻訳', 'AIテキスト翻訳']);
   for (const [name, title] of Object.entries(expected)) {
     if (title === null) continue;
     const m = new RegExp(`name="${name}" options=\\{\\{ title: t\\('([^']+)'\\)`).exec(layout);

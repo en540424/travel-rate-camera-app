@@ -101,6 +101,52 @@ App Storeは、**同一`version`内で`buildNumber`（CFBundleVersion）が一�
 
 ---
 
+### 3-1. 検証用の Build を審査に出さないための検査（T32・読むだけ）
+
+`testflight-proplus-qa` の Build は、正式版と同じ bundle ID・同じ Build 番号の列に並ぶ。
+
+**上から順に流す。** 命令の中の版 `1.0.0`・番号 `12` は例。その時の値に置き換える。
+
+1. 出したい中身を commit・push し、`git fetch` → `npm test` → `npm run check:release`。**1 回目は不合格で正しい**。理由が「まだ Human の承認が無い」だけになるまで直し、出た指紋（16 文字）を `scripts/release/release-scope.json` の `humanApproval` に Human の決定として書く。記入例：
+
+   ```json
+   "humanApproval": { "status": "済", "by": "えん", "date": "2026-12-24", "fingerprint": "0123456789abcdef" }
+   ```
+
+2. 承認を commit・push し、もう一度 `git fetch` → `npm run check:release`。合格になる事
+3. 合格の結果と `git rev-parse HEAD` の commit の番号を作業ログに残す
+4. **その commit から** Build する（Human）。承認の前の commit で作った Build は、後で承認しても不合格のまま。版・値・道具の固定の一覧のどれかを変えたら、1 からやり直す
+5. 提出の前の検査は、**Build の commit を開いたフォルダー**で流す（Build に使ったフォルダーを動かしていなければそのまま。進めた後なら `git switch --detach` に 3 の番号を付けて戻す）
+6. 一覧を repo の外へ書き出して照合する（Human。Git Bash で。`--limit` を付けないと 10 件しか出ない）
+
+   ```sh
+   git fetch
+   npx eas-cli build:list -p ios --limit 50 --json > ~/trc-build-list.json
+   node scripts/release/check-build-number.mjs ~/trc-build-list.json --build 12 --version 1.0.0
+   ```
+
+7. 「一覧に無い」か「ちょうど 50 件」の時は、番号で絞って書き出し直し、6 の照合をもう一度流す（`--app-build-version` は手元の eas-cli 20.0.0 の `eas build:list --help` で確かめた。`npx` で別の版が動く時はその版の `--help` で確かめる）
+
+   ```sh
+   npx eas-cli build:list -p ios --app-build-version 12 --limit 50 --json > ~/trc-build-list.json
+   ```
+
+8. ipa が手元にある時は `node scripts/release/check-ipa.mjs` にそのファイルを渡す（出た `CFBundleVersion` が 6 の番号と同じ事も見る）。内部配布（ad hoc）の ipa は不合格
+
+見る物：
+
+- `check:release`：公開の設定 11 個が決めの表と一致・開発と検証用でだけ開く物が固定の式のまま・`src/config/` に知らない公開フラグや `export {…}`・`.native` などの横のファイルが無い・`app.config.ts` などの別の設定ファイルが無い・`eas.json` の production が決まった形・版と bundle ID・未 commit や隠れた変更（skip-worktree・assume-unchanged・`.git/info/exclude`）が無い・push 済み・承認
+- `check-build-number`：一覧の行（production・store・完了）に加えて、**その Build の commit の中身に `check:release` と同じ中身の検査**（承認を含む）を通す。この道具が入る前の commit の Build は不合格になる
+- `check-ipa`：bundle ID・版・表示の名前・言語・背景の動作・開発の版の印・JS の束の中の検証用の接続先（在れば不合格）・内部配布でない事
+
+結果の読み方：
+
+- 不合格（終了コード 1）なら、その Build は作らない・出さない。理由の行を直して流し直す。「読めない」「不明」も不合格
+- `check-build-number` の合格に「未 commit の変更が入っていない証拠ではない（E10）」の注意が出たら、Build の直前の `git status` が空だった事を Human が別に確かめる
+- 固定の一覧で落ちた時（普段の開発）：わざと変えたなら `scripts/release/release-lib.mjs` の `FIXED`・`FIXED_STATEMENTS`（eas.json の欄は `PRODUCTION_RULE`）を直し、`src/config/release-check.test.mjs` を流す。公開の範囲が変わるなら Human の決定のうえで `SETTINGS`・決めの表・`design/t05` の表にも足す（どれを直しても承認は取り直し）
+- `check-ipa` の合格は、検証用の Build ではない証拠ではない。見分けるのは `check-build-number`
+- **全部合格でも、審査に出すのは Human**（TestFlight の実機の確認も省かない）
+
 ## 4. RevenueCat（コード側の定義・実設定はHuman確認）
 
 `src/config/revenuecat.ts`:

@@ -101,7 +101,7 @@ export default function SearchScreen() {
             {view.history.scanCapped && <Notice>{t('proplus.search.history.scanCapped')}</Notice>}
             {view.groups.map((g) => (
               <View key={g.kind}>
-                <ThemedText style={pp.h2}>{t(groupHeadingCountKey(g), { label: t(SEARCH_GROUP_HEADINGS[g.kind]), count: g.count })}</ThemedText>
+                <ThemedText style={pp.h2} accessibilityRole="header">{t(groupHeadingCountKey(g), { label: t(SEARCH_GROUP_HEADINGS[g.kind]), count: g.count })}</ThemedText>
                 <SectionCard>
                   {g.rows.map((row) => (
                     <Row

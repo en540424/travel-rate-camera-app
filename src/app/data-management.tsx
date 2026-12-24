@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AllDataDelete } from '@/components/domain/AllDataDeleteSheet';
 import { ThemedText } from '@/components/themed-text';
@@ -220,11 +220,13 @@ export default function DataManagementScreen() {
               <SettingRow
                 label={t('dataManagement.csvFormat.comma')}
                 value={csvFormat === 'comma' ? '✓' : undefined}
+                selected={csvFormat === 'comma'}
                 onPress={() => chooseCsvFormat('comma')}
               />
               <SettingRow
                 label={t('dataManagement.csvFormat.semicolon')}
                 value={csvFormat === 'semicolon' ? '✓' : undefined}
+                selected={csvFormat === 'semicolon'}
                 onPress={() => chooseCsvFormat('semicolon')}
               />
             </SettingSection>
@@ -248,9 +250,12 @@ export default function DataManagementScreen() {
           busy={() => DATA_WORK_MARK.current > 0 || HISTORY_SAVE_MARK.current}
         />
 
-        <ThemedText style={styles.footerHint} onPress={() => router.back()}>
-          {t('dataManagement.back')}
-        </ThemedText>
+        {/* 押せる広さは Pressable の側で足す（Text は hitSlop を受けない）。囲みに style は付けないので、位置と見た目は同じ */}
+        <Pressable onPress={() => router.back()} accessibilityRole="button" hitSlop={{ top: 6, bottom: 6 }}>
+          <ThemedText style={styles.footerHint}>
+            {t('dataManagement.back')}
+          </ThemedText>
+        </Pressable>
       </ScrollView>
     </View>
   );

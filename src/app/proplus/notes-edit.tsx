@@ -14,6 +14,7 @@ import { useMemo, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
 import { AssistEntry } from '@/components/proplus/assist-entry';
+import { AttachmentEntry } from '@/components/proplus/attachment-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -258,7 +259,7 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
         </View>
         {choices.length > 0 && (
           <>
-            <ThemedText style={pp.h2}>{t('proplus.notes.field.event')}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.notes.field.event')}</ThemedText>
             <View style={pp.chips}>
               <Chip label={t('proplus.notes.event.none')} selected={selectedEvent === null} onPress={() => set({ eventId: null })} />
               {choices.map((c) => (
@@ -275,6 +276,7 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
         {/* 保存・削除に失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
         {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
         {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={save} loading={flow.busy} disabled={!controls.saveEnabled} />}
+        <AttachmentEntry ownerType="note" ownerId={noteId} locked={flow.busy} />
         {stored !== null && noteId !== null && <AssistEntry consultTripId={tripId} use="note_tidy" noteId={noteId} noteBody={unsaved ? draft.body : undefined} />}
         {controls.showDelete && <GhostButton title={t('proplus.notes.delete.button')} tone="danger" disabled={!controls.deleteEnabled} onPress={remove} />}
       </ScrollView>

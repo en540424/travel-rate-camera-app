@@ -6,6 +6,7 @@ import { ActivityIndicator, Linking, Platform, StyleSheet, TouchableOpacity, Vie
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { ThemedText } from '@/components/themed-text';
+import { Announce } from '@/hooks/use-announce';
 import { SmartCameraLayer } from '@/components/live-text/SmartCameraLayer';
 import { isLiveTextPlatformSupported } from '@/components/live-text/LiveTextScanner';
 import type { CurrencyCode } from '@/constants/currencies';
@@ -153,12 +154,13 @@ export function CameraPreview({
         <ThemedText style={styles.permissionText}>
           {t('camera.permission.required')}
         </ThemedText>
+        <Announce message={t('camera.permission.required')} hold={!active} />
         {alreadyDenied ? (
-          <TouchableOpacity style={styles.permissionBtn} onPress={() => Linking.openSettings()}>
+          <TouchableOpacity style={styles.permissionBtn} onPress={() => Linking.openSettings()} accessibilityRole="button">
             <ThemedText style={styles.permissionBtnText}>{t('camera.permission.openSettings')}</ThemedText>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity style={styles.permissionBtn} onPress={requestPermission}>
+          <TouchableOpacity style={styles.permissionBtn} onPress={requestPermission} accessibilityRole="button">
             <ThemedText style={styles.permissionBtnText}>{t('camera.permission.allow')}</ThemedText>
           </TouchableOpacity>
         )}
@@ -252,7 +254,12 @@ export function CameraPreview({
 
         {/* ズームボタン（右上）。タップ＝プリセット巡回、表示はプリセット中は1x/2x/3x、
             ピンチで中間倍率の時だけ小数（例: 2.4x）に切り替わる。 */}
-        <TouchableOpacity style={styles.zoomBtn} onPress={cycleZoom} activeOpacity={0.75}>
+        <TouchableOpacity
+          style={styles.zoomBtn}
+          onPress={cycleZoom}
+          activeOpacity={0.75}
+          accessibilityRole="button"
+          accessibilityLabel={t('camera.zoom.a11y', { zoom: zoomLabel(zoom) })}>
           <ThemedText style={styles.zoomBtnText}>{zoomLabel(zoom)}</ThemedText>
         </TouchableOpacity>
 
@@ -274,6 +281,7 @@ export function CameraPreview({
             onToggle={smartCamera.onToggle}
             cameraReady={cameraReady}
             paused={isBusy || !active}
+            away={!active}
           />
         )}
 
@@ -296,12 +304,18 @@ export function CameraPreview({
       </View>
       </GestureDetector>
 
+      {/* 始まりだけを読む。結果と失敗は、受け取る画面が読む */}
+      <Announce message={isBusy ? t('camera.processing') : null} quiet={!active} />
+
       {/* 読み取るCTA（カメラ枠の外・下の大きい teal ボタン） */}
       <TouchableOpacity
         style={[styles.scanCta, isBusy && styles.scanCtaBusy]}
         onPress={handleScan}
         disabled={isBusy}
-        activeOpacity={0.85}>
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel={t('camera.scan')}
+        accessibilityState={{ disabled: isBusy, busy: isBusy }}>
         {isBusy
           ? <ActivityIndicator color="#fff" />
           : <ThemedText style={styles.scanCtaText}>{t('camera.scan')}</ThemedText>

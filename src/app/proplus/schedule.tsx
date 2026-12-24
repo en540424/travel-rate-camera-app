@@ -31,6 +31,7 @@ import { AppState, ScrollView, View } from 'react-native';
 
 import { AssistEntry } from '@/components/proplus/assist-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
+import { ShareInboxNotice } from '@/components/proplus/share-inbox-notice';
 import { AccessNotice, Chip, joinSubParts, LinkRow, Notice, pp, StepButton } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -51,6 +52,7 @@ import {
   buildScheduleView, formatDayLabel, navGate, paramKey, resolveScheduleScreen, routeMapHref, scheduleAutoKey, scheduleOverlaps, scheduleRevealKey, scheduleRowExtras, scheduleTripSpan, todayInTimeZone, tripTimeZone,
   type DaySelection,
 } from '@/lib/proplus/schedule-nav-core';
+import { attachmentRowPart } from '@/lib/proplus/attachment-owner-core';
 import { buildScheduleDayFlow, dayFlowNow, dayFlowTrip, type DayFlowItem } from '@/lib/proplus/schedule-day-flow-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
 import { eventKindLabel, eventZoneNote, groupEventsByDay, timeZoneNote, type TripEvent } from '@/lib/proplus/trip-events-core';
@@ -187,7 +189,8 @@ export default function ScheduleScreen() {
   // 予定の 1 行。`time`：始まりの日は時刻の文・続いている日は「〜まで」
   const eventRow = (e: TripEvent, time: string, isTarget: boolean, overlapped: boolean) => {
     const title = t('proplus.event.rowTitle', { time, title: e.title });
-    const sub = joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), overlapped ? t('proplus.schedule.overlapRow') : null, eventZoneNote(e, tz, t)], t);
+    const mark = attachmentRowPart(data.attachments, { type: 'event', id: e.id });
+    const sub = joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), overlapped ? t('proplus.schedule.overlapRow') : null, mark ? t(mark.key, mark.params) : null, eventZoneNote(e, tz, t)], t);
     const mapHref = gate.open && shownTripId !== null ? routeMapHref(e.placeId, data.places, route, shownTripId) : null;
     // 短いメモと「地図で開く」（外の地図。リンクのある場所だけ）。右の「地図で見る」の条件は別
     const { note, linkPlace } = scheduleRowExtras({ open: gate.open, placeId: e.placeId, memo: e.memo, places: data.places });
@@ -292,11 +295,12 @@ export default function ScheduleScreen() {
       )}
       {editable && <PrimaryButton title={t('proplus.schedule.add')} onPress={() => router.push({ pathname: '/proplus/event-edit', params: addParams })} />}
       {editable && <SecondaryButton title={t('proplus.import.entry')} onPress={() => router.push({ pathname: '/proplus/import', params: importParams })} />}
+      {editable && <ShareInboxNotice query={routeTripParams(route)} />}
       <AssistEntry consultTripId={shownTripId} use="schedule_improve" />
       {overlaps.length > 0 && <Notice>{t('proplus.schedule.overlapNotice', { count: overlaps.length })}</Notice>}
       {view.emptyDay !== null ? (
         <SectionCard>
-          <ThemedText style={pp.h2}>{formatDayLabel(view.emptyDay, t)}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{formatDayLabel(view.emptyDay, t)}</ThemedText>
           <ThemedText style={pp.muted}>{t('proplus.schedule.day.empty')}</ThemedText>
           {flowBody}
         </SectionCard>
@@ -310,7 +314,7 @@ export default function ScheduleScreen() {
       ) : (
         view.visibleDays.map((d) => (
           <SectionCard key={d.date}>
-            <ThemedText style={pp.h2}>{formatDayLabel(d.date, t)}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{formatDayLabel(d.date, t)}</ThemedText>
             {continuing.length > 0 && (
               <View style={d.events.length > 0 || (flow !== null && flow.timeline.length > 0) ? { marginBottom: spacing.md } : undefined}>
                 <ThemedText style={pp.muted}>{t('proplus.event.continuing.heading')}</ThemedText>

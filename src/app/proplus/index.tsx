@@ -12,6 +12,7 @@ import { useDevPlanNoticeText } from '@/components/domain/DevPlanSection';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { PRO_PLUS_FEATURE_ROUTES, ProPlusFeatureList } from '@/components/proplus/plan-compare';
 import { AccessNotice, Notice, pp } from '@/components/proplus/proplus-ui';
+import { ShareInboxNotice } from '@/components/proplus/share-inbox-notice';
 import { ThemedText } from '@/components/themed-text';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { SettingRow } from '@/components/ui/SettingRow';
@@ -34,7 +35,7 @@ export default function ProPlusHome() {
   const simulated = useProPlusSimulated();
   const devPlanNotice = useDevPlanNoticeText();
   const planTier = usePlanTier(); // 本物の契約（開発ビルドの「契約を装う」ではない）
-  const { features } = useProPlusFeatures();
+  const { features, hasPreparing } = useProPlusFeatures();
   const { data, blockedReason, loadStatus, deleteIncomplete } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const places = data.places.filter((p) => p.deletedAt === null).length;
@@ -45,6 +46,7 @@ export default function ProPlusHome() {
       {devPlanNotice != null && <Notice>{devPlanNotice}</Notice>}
       {PRO_PLUS_QA && <Notice>{t('proplus.home.qaNotice')}</Notice>}
       <AccessNotice access={access} blocked={blockedReason} />
+      <ShareInboxNotice />
       {/* 旅のしおり（PP-01 の旅行ハブ）。使用中の旅行がある時だけ */}
       {activeTrip != null && (
         <SectionCard padding={0}>
@@ -55,8 +57,8 @@ export default function ProPlusHome() {
       {/* 使用中の旅行が無い時だけ：案内と、新しい旅行を作る・旅行の一覧（終了した旅行を含む）への道（旅行は選ばない。H-X28 3-A） */}
       {showHomeNoTripGuide(activeTrip?.id ?? null) && <NoTripGuide />}
       {/* Pro+ の機能（説明と状態つき。押すとその画面へ）。状態は共通の hook から（2026-12-02 Pro+ の総点検） */}
-      <ThemedText style={pp.h2}>{t('proplusHome.section.features')}</ThemedText>
-      <ThemedText style={pp.muted}>{t('proplusHome.intro')}</ThemedText>
+      <ThemedText style={pp.h2} accessibilityRole="header">{t('proplusHome.section.features')}</ThemedText>
+      <ThemedText style={pp.muted}>{t(hasPreparing ? 'proplusHome.intro' : 'proplusHome.introAllAvailable')}</ThemedText>
       <ProPlusFeatureList features={features} routes={PRO_PLUS_FEATURE_ROUTES} />
       {/* 保存した件数（今までの行。地図・予定へ直接） */}
       <SectionCard padding={0}>

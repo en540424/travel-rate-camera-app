@@ -51,7 +51,8 @@ test('CameraPreview（native）：SmartCameraLayer へ、smartCamera の同じ�
   }
   equal(attrs.get('currency'), 'currency');
   // 属性は決めた物だけ（足し引きを検知）
-  deepEqual([...attrs.keys()].sort(), ['cameraReady', 'conversion', 'currency', 'enabled', 'fallbackFrom', 'localLanguage', 'onChooseLocalLanguage', 'onToggle', 'paused', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget']);
+  equal(attrs.get('away'), '!active'); // UX-03：カメラの画面を離れたら、読み上げの覚えを捨てる
+  deepEqual([...attrs.keys()].sort(), ['away', 'cameraReady', 'conversion', 'currency', 'enabled', 'fallbackFrom', 'localLanguage', 'onChooseLocalLanguage', 'onToggle', 'paused', 'plan', 'supported', 'targetLanguage', 'unsupportedTarget']);
   // smartCamera の型の実体は SmartCameraOptions（plan・supported・targetLanguage・unsupportedTarget・enabled・onToggle・conversion）
   const decl = findAll(NATIVE, (node) => ts.isTypeAliasDeclaration(node) && node.name.text === 'SmartCameraOptions');
   equal(decl.length, 1);

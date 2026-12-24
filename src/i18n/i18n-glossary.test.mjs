@@ -219,6 +219,9 @@ const SAME_JA_DIFFERENT_TRANSLATION = {
   '終了': 'trip.badge.ended は状態の表示（Ended／已結束）、aiTranslate.voice.stop は動作のボタン（End／結束）',
   '取得中…': 'proplus.map.locating は現在地の取得（Locating…）、proplusPlans.refresh.loading は価格の取得（Loading…）',
   '記録を見る': 'tripEdit.readOnly.viewRecords は旅行の記録の一覧（View records）、proplus.map.card.viewRecord は1件の記録の詳細（View record）で単数・複数が違う',
+  '予定「{title}」の添付': 'proplus.attachments.subtitle.event は持ち主で絞った一覧の題の下（Attachments for…）、ownerOf.event は行・詳細の1件の補足（Attached to…）。ja だけが同じ文（PP-07 設計 §7）',
+  'メモ「{title}」の添付': 'proplus.attachments.subtitle.note は持ち主で絞った一覧の題の下（Attachments for…）、ownerOf.note は行・詳細の1件の補足（Attached to…）。ja だけが同じ文（PP-07 設計 §7）',
+  '項目「{title}」の添付': 'proplus.attachments.subtitle.listItem は持ち主で絞った一覧の題の下（Attachments for…）、ownerOf.listItem は行・詳細の1件の補足（Attached to…）。ja だけが同じ文（PP-07 設計 §7）',
 };
 
 /**

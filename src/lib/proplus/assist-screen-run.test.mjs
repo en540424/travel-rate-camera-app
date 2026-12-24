@@ -70,7 +70,7 @@ const TRIP_ROW = {
 };
 
 async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false, tripGate = null, engine: useEngine = false, tripRow = {}, answer = null, records = null, rowFails = false, consentHold = null } = {}) {
-  const log = { press: new Map(), inputs: new Map(), views: 0, pushes: [], redirects: [], reads: [], opened: 0, searches: [], sent: [], quota: 0, guard: null, alerts: [], writes: [], refused: [] };
+  const log = { press: new Map(), inputs: new Map(), views: 0, pushes: [], redirects: [], reads: [], opened: 0, searches: [], sent: [], quota: 0, guard: null, alerts: [], writes: [], refused: [], appSubs: new Set() };
   const env = { consented, rowFails, saveFails: false, ask: null, quota: null, expanded: new Map(), hold: null, outcome: 'ok', tripReadOnly: false, listFails: false, listHold: null };
   const db = await recordDb(records);
   // 記録の口は本物の SQL。待たせる・読めなくするだけを足す
@@ -152,6 +152,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
   const rn = {
     ScrollView: host('scroll'), View: host('view'), StyleSheet: { create: (o) => o }, Keyboard: { dismiss() {} },
     Alert: { alert: (title, body, buttons) => log.alerts.push({ title, body, buttons }) },
+    AppState: { addEventListener: (_type, fn) => { log.appSubs.add(fn); return { remove: () => log.appSubs.delete(fn) }; } },
   };
   const ui = {
     pp: {},
@@ -216,9 +217,13 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
   const i18n = { useT: () => t, useAppLanguage: () => 'ja' };
   const assistantHook = load('hooks/use-assistant.ts', {
     ...REAL,
+    'react-native': rn,
+    // `store.focus` を進めると、画面に戻った時と同じ
+    'expo-router': { useFocusEffect: (run) => { const { focus } = useStore(); React.useEffect(() => run(), [run, focus]); } },
     '@/config/assist-gate': gate,
     '@/config/feature-flags': flags,
     '@/hooks/use-now': { useNow: () => NOW },
+    '@/hooks/use-announce': { Announce: () => null },
     '@/i18n': i18n,
     '@/lib/ai/ai-assistant-consent': {
       hasAiAssistantConsent: async () => { if (consentHold) await consentHold; return env.consented; },
@@ -236,8 +241,10 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
       useNavigation: () => NAVIGATION,
     },
     '@/hooks/use-trip-reader': { useTripReader: () => ({ readAllTrips: TRIPS }) },
+    '@/hooks/use-announce': { Announce: () => null },
     '@/i18n': i18n,
     '@/stores/proplus-store': { useProPlusStore: (sel) => sel({ apply }) },
+    '@/stores/share-inbox-store': { consumeSharedItem: () => {} },
   });
   const parts = load('components/proplus/assist-parts.tsx', {
     ...REAL,
@@ -250,6 +257,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     '@/components/ui/PrimaryButton': { PrimaryButton: button },
     '@/components/ui/SecondaryButton': { SecondaryButton: button },
     '@/components/ui/SectionCard': { SectionCard: host('card') },
+    '@/hooks/use-announce': { Announce: () => null },
     '@/i18n': i18n,
     '@/theme/tokens': { spacing: {} },
   });
@@ -289,6 +297,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     // 本物はメモ化している（同じ物を返す）
     '@/hooks/use-rate-labels': { useRateLabels: () => RATE_LABELS },
     '@/hooks/use-trip-hub': { useTripHub: (id, options) => shared.useTripHubFrom(readers, id, options) },
+    '@/hooks/use-announce': { Announce: () => null },
     '@/i18n': i18n,
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
     '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
@@ -307,6 +316,8 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     edit: async (next) => { await app.act(async () => { const r = await real.engine.apply((st) => ({ ok: true, state: next(st), value: null })); assert.equal(r.ok, true, JSON.stringify(r)); }); await flush(); },
     reload: async () => { await app.act(async () => { await real.engine.load(); }); await flush(); },
     change: async (patch) => { await app.act(() => change(patch)); await flush(); },
+    back: async () => { await app.act(() => change({ focus: store.focus + 1 })); await flush(); },
+    foreground: async () => { await app.act(() => { for (const fn of [...log.appSubs]) fn('active'); }); await flush(); },
     unmount: () => app.unmount(),
     text: shown,
     has: (part) => shown().includes(part),
@@ -2169,4 +2180,81 @@ const TRIPLESS = () => ({
 test('経路：名前の一致が旅行を決めていない場所だけの予定は、送る物が無い', async () => {
   const s = await mount({ data: TRIPLESS(), params: { tripId: '7', use: 'place_link' } });
   assert.ok(s.has(t(REAL['@/lib/proplus/assist-read-core'].ASSIST_CONTEXT_KEYS.nothing_to_send)), s.text());
+});
+
+// ─── T48：地域で断られた後の動き ───────────────────────────────────────────
+test('T48 中1：地域の外の間は、戻る・前面に戻るで 1 回ずつ取り直し、使えるに変われば「AI に聞く」が押せる。直った後は増やさない', async () => {
+  const s = await mount({ consented: true });
+  let region = 'unavailable';
+  s.env.quota = async (mock) => ({ ...(await mock.getQuota()), region: { assistant: region } });
+  await s.tap(t('proplus.assist.use.packing_missing'));
+  await s.tap(t('proplus.assist.stop'));
+  await ask(s, '次の予定は？');
+  assert.equal(s.canTap(t('proplus.assist.offer.button')), false, s.text());
+  assert.ok(s.has(t('proplus.ask.blocked.region')), s.text());
+  const at = s.log.quota;
+  await s.back();
+  assert.equal(s.log.quota, at + 1);
+  await s.foreground();
+  assert.equal(s.log.quota, at + 2);
+  s.env.consented = false;
+  await s.back();
+  await s.foreground();
+  assert.equal(s.log.quota, at + 2, '同意の記録が無ければ取り直さない');
+  s.env.consented = true;
+  region = 'available';
+  await s.back();
+  assert.equal(s.log.quota, at + 3);
+  assert.equal(s.has(t('proplus.ask.blocked.region')), false, s.text());
+  assert.ok(s.canTap(t('proplus.assist.offer.button')));
+  await s.back();
+  await s.foreground();
+  assert.equal(s.log.quota, at + 3);
+});
+
+test('T48 中1：「もう一度」は取り直した答えで判定し、地域の外なら送らずに知らせる。使えるに変われば知らせを消す', async () => {
+  const s = await mount({ consented: true });
+  let region = 'available';
+  s.env.quota = async (mock) => ({ ...(await mock.getQuota()), region: { assistant: region } });
+  s.env.ask = async () => ({ ok: false, code: 'offline' });
+  await s.tap(t('proplus.assist.use.packing_missing'));
+  region = 'unavailable';
+  await s.tap(t('proplus.assist.send'));
+  // 届いたか分からない送信の後の取り直しで、地域の外と分かる
+  assert.equal(s.log.sent.length, 1);
+  await s.tap(t('aiTranslate.recovery.retry'));
+  assert.equal(s.log.sent.length, 1, '地域の外の間は送らない');
+  assert.ok(s.has(t('proplus.ask.blocked.region')), s.text());
+  region = 'available';
+  await s.back();
+  assert.equal(s.has(t('proplus.ask.blocked.region')), false, s.text());
+  region = 'unavailable';
+  await s.tap(t('aiTranslate.recovery.retry'));
+  assert.equal(s.log.sent.length, 2, '使える時は押した時に取り直さない');
+});
+
+test('T48 中1：「送る」を押した時は、取り直した答えで送る', async () => {
+  const s = await mount({ consented: true });
+  let region = 'available';
+  s.env.quota = async (mock) => ({ ...(await mock.getQuota()), region: { assistant: region } });
+  s.env.ask = async () => ({ ok: false, code: 'offline' });
+  await s.tap(t('proplus.assist.use.packing_missing'));
+  region = 'unavailable';
+  await s.tap(t('proplus.assist.send'));
+  region = 'available';
+  await s.tap(t('aiTranslate.recovery.retry'));
+  assert.equal(s.log.sent.length, 2, s.text());
+});
+
+test('T48 中1：使える時は戻っても照会を増やさない。同意していなければ 0 回', async () => {
+  const s = await mount({ consented: true });
+  await s.tap(t('proplus.assist.use.packing_missing'));
+  const at = s.log.quota;
+  await s.back();
+  await s.foreground();
+  assert.equal(s.log.quota, at);
+  const before = await mount();
+  await before.back();
+  await before.foreground();
+  assert.equal(before.log.quota, 0);
 });

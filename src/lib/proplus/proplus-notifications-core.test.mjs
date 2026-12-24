@@ -112,6 +112,10 @@ test('相対の時刻：対象の予定が生きている時だけ予約し、�
   const p4 = plan({ state: renamed, scheduled });
   assert.equal(p4.cancel.length, 1);
   assert.equal(p4.schedule[0].title, '集合（ロビー）');
+  // 予定の名前も通知の文に入るので、名前だけ変えても予約し直す
+  const renamedEvent = { ...r.state, events: r.state.events.map((e) => ({ ...e, title: 'Lunch' })) };
+  const p5 = plan({ state: renamedEvent, scheduled });
+  assert.deepEqual([p5.cancel.length, p5.schedule.map((d) => d.eventTitle)], [1, ['Lunch']]);
   // sig の無い控え（kv の形が時刻だけ）は時刻だけで比べる
   const noSig = plan({ state: renamed, scheduled: { [r.value.id]: { osId: 'os-1', fireAt: p1.desired[0].fireAt } } });
   assert.deepEqual([noSig.cancel, noSig.schedule], [[], []]);

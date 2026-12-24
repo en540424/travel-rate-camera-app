@@ -210,7 +210,7 @@ export default function ShoppingMapScreen() {
       />
       {draft ? (
         <SectionCard>
-          <ThemedText style={pp.h2}>{t('proplus.map.draft.title')}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.map.draft.title')}</ThemedText>
           <ThemedText style={pp.muted}>{t('proplus.map.draft.body', { lat: coordText(draft.lat), lng: coordText(draft.lng) })}</ThemedText>
           <View style={pp.rowButtons}>
             <SecondaryButton title={t('proplus.map.draft.cancel')} onPress={() => setDraft(null)} style={{ flex: 1 }} />
@@ -331,8 +331,8 @@ function PlaceCard({
         {onOpenLink !== null && (
           <GhostButton title={t('proplus.mapLink.open')} accessibilityLabel={t('proplus.mapLink.open.a11y', { name: place.name })} tone="primary" onPress={onOpenLink} />
         )}
-        <GhostButton title={t('proplus.map.navApple')} tone="primary" onPress={() => onNavigate('apple')} />
-        <GhostButton title={t('proplus.map.navGoogle')} onPress={() => onNavigate('google')} />
+        <GhostButton title={t('proplus.map.navApple')} accessibilityLabel={t('common.actionFor', { action: t('proplus.map.navApple'), name: place.name })} tone="primary" onPress={() => onNavigate('apple')} />
+        <GhostButton title={t('proplus.map.navGoogle')} accessibilityLabel={t('common.actionFor', { action: t('proplus.map.navGoogle'), name: place.name })} onPress={() => onNavigate('google')} />
       </View>
     </View>
   );

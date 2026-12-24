@@ -14,6 +14,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
+import { AttachmentEntry } from '@/components/proplus/attachment-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -233,14 +234,14 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
         )}
         {controls.showPackingFields && (
           <>
-            <ThemedText style={pp.h2}>{t('proplus.lists.field.category')}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.lists.field.category')}</ThemedText>
             <View style={pp.chips}>
               <Chip label={t('proplus.lists.category.none')} selected={draft.category === ''} onPress={() => set({ category: '' })} />
               {PACKING_CATEGORIES.map((c) => (
                 <Chip key={c} label={t(PACKING_CATEGORY_KEYS[c])} selected={draft.category === c} onPress={() => set({ category: c })} />
               ))}
             </View>
-            <ThemedText style={pp.h2}>{t('proplus.lists.field.phase')}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.lists.field.phase')}</ThemedText>
             <View style={pp.chips}>
               <Chip label={t('proplus.lists.phase.none')} selected={draft.phase === null} onPress={() => set({ phase: null })} />
               {PHASES.map((p) => (
@@ -262,7 +263,7 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
             />
             {places.length > 0 && (
               <>
-                <ThemedText style={pp.h2}>{t('proplus.lists.field.place')}</ThemedText>
+                <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.lists.field.place')}</ThemedText>
                 <View style={pp.chips}>
                   <Chip label={t('proplus.lists.place.none')} selected={selectedPlace === null} onPress={() => set({ placeId: null })} />
                   {places.map((p) => (
@@ -297,6 +298,7 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
         {/* 保存・削除に失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
         {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
         {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={save} loading={flow.busy} disabled={!controls.saveEnabled} />}
+        <AttachmentEntry ownerType="listItem" ownerId={itemId} daily={tripId === null} locked={flow.busy} />
         {controls.showDelete && <GhostButton title={t('proplus.lists.delete.button')} tone="danger" disabled={!controls.deleteEnabled} onPress={remove} />}
       </ScrollView>
       <KeyboardDoneBar id={KEYBOARD_BAR_ID} />

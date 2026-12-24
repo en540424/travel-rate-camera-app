@@ -251,11 +251,13 @@ function loadStore(companion) {
   const engine = { subscribe: () => () => {}, getState: () => ({ data: 'DATA' }) };
   load('stores/proplus-store.ts', {
     '@/i18n': { getT: () => () => '' },
+    '@/lib/proplus/notification-bridge': { notificationBridge: () => null },
     '@/lib/proplus/proplus-engine-core': { createProPlusEngine: (d) => { deps = d; return engine; }, proPlusOps: {} },
     '@/lib/proplus/proplus-store-actions-core': { makeProPlusActions: () => ({}) },
     '@/lib/proplus/proplus-storage': { proPlusPlatform: {} },
     '@/lib/proplus/proplus-store-core': { newLocalId: () => 'id' },
     '@/lib/proplus/widget-bridge': { appleCompanion: () => companion },
+    '@/lib/proplus/share-inbox': { shareInbox: () => null },
   });
   return deps;
 }

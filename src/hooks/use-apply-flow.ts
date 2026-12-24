@@ -34,6 +34,7 @@ import {
   type ApplyFlowOptions, type FlowTools,
 } from '@/lib/proplus/screen-flow-core';
 import { useProPlusStore } from '@/stores/proplus-store';
+import { consumeSharedItem } from '@/stores/share-inbox-store';
 
 export type { ApplyFlowOptions };
 
@@ -72,6 +73,7 @@ export function useApplyFlow(args: { fallback?: Href } = {}) {
     setBusy,
     setErrors,
     setDeleting,
+    consumeShared: consumeSharedItem,
   }), [readAllTrips, navigation, fallbackError, unavailableError]);
 
   // 前面でない間に成功した操作：前面に来た時に戻る（戻れなければ押せる状態へ戻す）

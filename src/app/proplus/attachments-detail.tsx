@@ -69,6 +69,7 @@ export default function AttachmentDetailScreen() {
       return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
     case 'writeBlocked':
     case 'create':
+    case 'ownerNotFound':
       return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
     case 'noTrip':
       return (
@@ -99,7 +100,8 @@ type DetailProps = {
 function AttachmentDetail({ attachment, activeTripId, actions, notice, flow }: DetailProps) {
   const t = useT();
   const access = useProPlusAccess();
-  const detail = buildAttachmentDetail(attachment, actions);
+  const { data } = useProPlusData();
+  const detail = buildAttachmentDetail(attachment, actions, { state: data });
   const urlOpener = useOpenAttachmentUrl();
   const openUrl = detail.openUrl;
   const imageUri = attachmentFileUri(detail.imageRelPath);
@@ -122,12 +124,12 @@ function AttachmentDetail({ attachment, activeTripId, actions, notice, flow }: D
       )}
       <ThemedText selectable style={{ fontWeight: '700' }}>{attachment.title}</ThemedText>
       <ThemedText style={pp.muted}>{t(detail.kindKey)}</ThemedText>
-      {detail.ownerKey !== null && <ThemedText style={pp.muted}>{t(detail.ownerKey)}</ThemedText>}
+      {detail.ownerKey !== null && <ThemedText style={pp.muted}>{t(detail.ownerKey, detail.ownerParams)}</ThemedText>}
       {detail.sizeMb !== null && <ThemedText style={pp.muted}>{t('proplus.attachments.row.size', { mb: formatDisplayNumberText(detail.sizeMb) })}</ThemedText>}
       {detail.urlText !== null && <ThemedText selectable>{detail.urlText}</ThemedText>}
       {detail.openRefused && <Notice tone="danger">{t('proplus.attachments.error.openRefused')}</Notice>}
       {detail.imageRelPath !== null && (imageUri !== null
-        ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: 320 }} contentFit="contain" accessibilityLabel={attachment.title} />
+        ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: 320 }} contentFit="contain" accessible accessibilityLabel={attachment.title} />
         : <Notice>{t('proplus.attachments.detail.imageUnavailable')}</Notice>)}
       {urlOpener.error !== null && <ThemedText style={pp.error}>{urlOpener.error}</ThemedText>}
       {openUrl !== null && <PrimaryButton title={t('proplus.attachments.detail.open')} onPress={() => urlOpener.open(openUrl)} />}

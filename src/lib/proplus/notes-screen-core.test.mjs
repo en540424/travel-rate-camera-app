@@ -555,7 +555,8 @@ test('静的：画面は DB・課金・添付・リマインダー・検索・�
     const src = stripComments(raw);
     assert.equal(/@\/db\b|purchases|revenuecat|feature-flags|@\/lib\/fx|\/currencies/i.test(src), false, `${name}: 触れない領域`);
     // 添付は「削除の確認に件数を出す」読み取り（設計書 D-28）だけ。足す・消す・開く機能は持たない
-    const bare = src.replace(/liveAttachmentCount|data\.attachments|bodyAttachments|useLocalSearchParams/g, '');
+    // PP-07 U4：添付の一覧を開く入口（`AttachmentEntry`）と一覧の行の印（`attachmentRowPart`）も読むだけ
+    const bare = src.replace(/liveAttachmentCount|data\.attachments|bodyAttachments|useLocalSearchParams|attachment-owner-core|attachmentRowPart|attachment-entry|AttachmentEntry/g, '');
     assert.equal(/attachment|reminder|search|\blistItems?\b|packing|shopping/i.test(bare), false, `${name}: 他の単位の機能を作らない`);
     assert.equal(/maxLength/.test(src), false, `${name}: maxLength は UTF-16 で数える。コードポイントの検査を使う`);
   }

@@ -341,6 +341,7 @@ const DESIGN_TABLE = [
   ['os', 'scheduled notifications', 'px06'],
   ['os', 'app group and watch copies', 'px06'],
   ['os', 'widget-snapshot-v1.json', 'px06'],
+  ['os', 'share-inbox', 'px06'],
   ['kv', 'fx_snapshot_v1', 'gate'],
   ['kv', 'fx_state_v1', 'gate'],
   ['kv', 'fx_settings_v1', 'gate'],

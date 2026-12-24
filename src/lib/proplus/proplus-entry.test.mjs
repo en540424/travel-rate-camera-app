@@ -65,17 +65,17 @@ test('新しい入口はすべて Pro+ の入口の判定を通る（ソース�
   ok(/if \(access === 'hidden'\) return <Redirect href="\/" \/>;/.test(read('src/app/proplus/_layout.tsx')));
 });
 
-test('機能一覧から開く画面は実在する（並びは proPlusFeatures と同じ：地図・予定・AI テキスト・AI 音声）', () => {
+test('機能一覧から開く画面は実在する（機能の鍵で引く：地図・予定・AI テキスト・AI 音声）', () => {
   const compare = read('src/components/proplus/plan-compare.tsx');
-  const m = /PRO_PLUS_FEATURE_ROUTES: readonly Href\[\] = \[([^\]]+)\]/.exec(compare);
+  const m = /PRO_PLUS_FEATURE_ROUTES: Readonly<Record<ProPlusFeatureKey, Href>> = \{([^}]+)\}/.exec(compare);
   ok(m);
-  const routes = [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
-  deepEqual(routes, ['/proplus/map', '/proplus/schedule', '/proplus/ai-translate', '/proplus/ai-translate']);
-  for (const r of routes) ok(existsSync(new URL(`src/app${r}.tsx`, root)), r);
+  const routes = Object.fromEntries([...m[1].matchAll(/(\w+): '([^']+)'/g)].map((x) => [x[1], x[2]]));
+  deepEqual(routes, { map: '/proplus/map', schedule: '/proplus/schedule', aiText: '/proplus/ai-translate', aiVoice: '/proplus/ai-translate' });
+  for (const r of Object.values(routes)) ok(existsSync(new URL(`src/app${r}.tsx`, root)), r);
 });
 
 test('新しい文言に料金・枠の数値を書かない（4言語）', () => {
-  const keys = ['proplusCallout.title', 'proplusCallout.body', 'proplusCallout.devNote', 'proplusCallout.button', 'proplusHome.section.features', 'proplusHome.compare', 'proplusHome.intro', 'calendar.proPlusSchedule', 'proplusPlans.badge.devMock', 'settings.row.proPlus'];
+  const keys = ['proplusCallout.title', 'proplusCallout.body', 'proplusCallout.devNote', 'proplusCallout.button', 'proplusHome.section.features', 'proplusHome.compare', 'proplusHome.intro', 'proplusHome.introAllAvailable', 'proplusCallout.bodyAllAvailable', 'proplusPlans.hero.bodyNoAi', 'proplusPlans.hero.bodyTextOnly', 'calendar.proPlusSchedule', 'proplusPlans.badge.devMock', 'settings.row.proPlus'];
   for (const [lang, dict] of Object.entries(DICTIONARIES)) {
     for (const k of keys) {
       const v = dict[k];
@@ -85,12 +85,11 @@ test('新しい文言に料金・枠の数値を書かない（4言語）', () =
   }
 });
 
-test('機能の並び（添字）：地図・予定・AI テキスト・AI 音声。画面の行き先と比較表の AI の行がこの添字に依存する', () => {
+test('機能の並びと鍵：地図・予定・AI テキスト・AI 音声', () => {
   const t = createTranslator(DICTIONARIES, 'ja');
   const f = proPlusFeatures({ aiGatewayConfigured: false, voiceReady: false }, t);
   deepEqual(f.map((x) => x.label), [t('proplus.feature.map.title'), t('proplus.feature.schedule.title'), t('proplus.feature.aiText.title'), t('proplus.feature.aiVoice.title')]);
-  // hook は features[2]（テキスト）と features[3]（音声）の弱い方を比較表へ渡す
-  ok(/weakerStatus\(features\[2\]\.status, features\[3\]\.status\)/.test(read('src/hooks/use-proplus.ts')));
+  deepEqual(f.map((x) => x.key), ['map', 'schedule', 'aiText', 'aiVoice']);
 });
 
 test('比較表の AI 翻訳はテキストと音声の弱い方：片方だけ使える時に ○ にしない（4言語の「準備中」）', () => {

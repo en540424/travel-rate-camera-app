@@ -336,7 +336,9 @@ test('resetAll：口が投げる・返らないと derived_left（残りの種�
       const tag = `${port}/${kind}`;
       let broken = true;
       const e = mkEnv(MARKERS.started);
-      const { hooks } = mkPorts({ [port]: () => (broken ? fault() : undefined) });
+      // 1件ずつの取り消しは、全部の取り消しの口が無い時だけ削除を止める（W-16b の (a)。在る時は下の試験）
+      const without = port === 'cancelNotifications' ? { cancelAllNotifications: null } : {};
+      const { hooks } = mkPorts({ ...without, [port]: () => (broken ? fault() : undefined) });
       const r = await within(mkEngine(e, { hooks }).resetAll({ confirmed: true }), tag);
       assert.deepEqual([r.status, r.left], ['derived_left', LEFT[port]], tag);
       assert.equal(r.error instanceof E.ProPlusHookTimeoutError, kind === 'hangs', tag);
@@ -355,6 +357,15 @@ test('resetAll：口が投げる・返らないと derived_left（残りの種�
       assert.deepEqual([next.getState().loadStatus.status, next.getState().deleteIncomplete, (await next.apply(addNote)).ok], ['empty', false, true], tag);
       assert.equal(e.kvStore.has(PX06), false, tag);
     }
+  }
+});
+
+test('resetAll：全部の取り消しの口が在れば、1件ずつの取り消しが投げる・返らなくても done（W-16b の (a)）', async () => {
+  for (const fault of [async () => { throw new Error('os'); }, () => new Promise(() => {})]) {
+    const e = mkEnv(MARKERS.started);
+    const { hooks } = mkPorts({ cancelNotifications: fault });
+    assert.equal((await within(mkEngine(e, { hooks }).resetAll({ confirmed: true }), 'all')).status, 'done');
+    assert.deepEqual([e.kvStore.has(NKEY), e.kvStore.has(PX06)], [false, false]);
   }
 });
 

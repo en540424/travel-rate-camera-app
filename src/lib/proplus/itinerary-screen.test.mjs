@@ -41,6 +41,8 @@ function screen(o = {}) {
   };
   let consented = o.consented ?? true;
   const flags = { SHOW_ITINERARY_IMPORT: false, DEV_PRO_PLUS_PREVIEW: true, PRO_PLUS_QA: false, ...o.flags };
+  const appSubs = new Set();
+  const AppState = { addEventListener: (_type, fn) => { appSubs.add(fn); return { remove: () => appSubs.delete(fn) }; } };
   const state = {
     params: {}, access: 'full', busy: false, errors: [], deviceTz: 'Asia/Tokyo', nowMs: 1_000_000, data: { events: [], places: [] },
     activeTrip: { id: 1, name: '旅', started_at: '2026-12-08T00:00:00', ended_at: '2026-12-31T00:00:00' },
@@ -68,6 +70,7 @@ function screen(o = {}) {
   state.extendRequire = (map) => ({
     '@/hooks/use-itinerary-import': loadExports(HOOK, {
       ...map,
+      'react-native': { AppState },
       '@/config/feature-flags': flags,
       '@/lib/ai/ai-gateway-client': { getAiGateway: () => { counts.gateway += 1; return gateway; } },
       '@/lib/ai/ai-itinerary-consent': {
@@ -83,6 +86,10 @@ function screen(o = {}) {
   const m = mountScreen(EXPANDED, state);
   const v = {
     state, runs, sent, counts, m,
+    foreground: async () => { for (const fn of [...appSubs]) fn('active'); await v.settle(); },
+    back: async () => { m.focus(); await v.settle(); },
+    subscribed: () => appSubs.size,
+    revokeConsent: () => { consented = false; },
     tree: () => m.render(),
     panel: () => findAll(m.render(), 'ItineraryReadPanel')[0]?.props.itinerary,
     review: () => findAll(m.render(), 'ItineraryReview')[0]?.props,
@@ -141,7 +148,7 @@ test('追加：1 回の flow.run・開いた時の旅行へ。時刻帯を確か
   s.state.openedRows = { 1: { id: 1, name: '旅', ended: false, started_at: '2026-12-08T00:00:00', ended_at: '2026-12-31T00:00:00' } };
   s.review().onAdd();
   assert.equal(s.runs.length, 1);
-  assert.deepEqual(s.runs[0].opts, { leaveOnSuccess: true, requireTripId: 1 });
+  assert.deepEqual(s.runs[0].opts, { leaveOnSuccess: true, requireTripId: 1, sharedItemId: null });
   const r = s.runs[0].op(seeded().s, { ...clock(), t });
   assert.equal(r.ok, true);
   assert.equal(r.value.events, 2);
@@ -374,6 +381,7 @@ const part = (file, extra) => loadExports(readSource(new URL(`../../components/p
   '@/components/ui/PrimaryButton': names('PrimaryButton'),
   '@/components/ui/SecondaryButton': names('SecondaryButton'),
   '@/components/ui/SectionCard': names('SectionCard'),
+  '@/hooks/use-announce': names('Announce'),
   '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
   '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
   '@/i18n/weekday-keys': weekday,
@@ -843,4 +851,78 @@ test('PX-05 A-6：権利が切れて戻った人は、同じ画面のまま読�
   await s.panel().read();
   await s.settle();
   assert.equal(s.sent.length, 1);
+});
+
+// ─── T48：地域で断られた後の動き ───────────────────────────────────────────
+const inRegion = (itinerary) => ({ ok: true, quota: { textRemaining: 5 }, services: { itinerary: true }, region: { itinerary } });
+
+test('T48 中1：地域の外の間は、戻る・前面に戻るで 1 回ずつ取り直し、使えるに変われば知らせを消す。直った後は増やさない', async () => {
+  let region = 'unavailable';
+  const s = await ready({ quota: () => inRegion(region) });
+  await s.read();
+  assert.equal(s.panel().screen.message.notice, 'region');
+  assert.deepEqual([s.counts.quota, s.sent.length], [2, 0], '押した時は取り直してから断る');
+  await s.back();
+  assert.equal(s.counts.quota, 3);
+  await s.foreground();
+  assert.equal(s.counts.quota, 4);
+  assert.equal(s.panel().screen.message.notice, 'region');
+  region = 'available';
+  await s.back();
+  assert.equal(s.counts.quota, 5);
+  assert.equal(s.panel().screen.message, null);
+  await s.back();
+  await s.foreground();
+  assert.equal(s.counts.quota, 5);
+  s.m.unmount();
+  assert.equal(s.subscribed(), 0, '購読を外す');
+});
+
+test('T48 中1：「読み取る」を押した時は、取り直した答えで判定して送る', async () => {
+  let region = 'unavailable';
+  const s = await ready({ quota: () => inRegion(region) });
+  region = 'available';
+  await s.read();
+  assert.deepEqual([s.counts.quota, s.sent.length], [2, 1]);
+});
+
+test('T48 中1：使える・分からない時は増やさない。同意の前・失効の後は 0 回', async () => {
+  for (const region of ['available', undefined]) {
+    const s = await ready({ quota: () => inRegion(region) });
+    await s.back();
+    await s.foreground();
+    await s.read();
+    assert.equal(s.counts.quota, 1, String(region));
+  }
+  const before = await ready({ consented: false });
+  await before.back();
+  await before.foreground();
+  assert.equal(before.counts.quota, 0);
+  const lapsed = await ready({ quota: () => inRegion('unavailable') });
+  lapsed.state.access = 'read_only';
+  await lapsed.settle();
+  await lapsed.back();
+  await lapsed.foreground();
+  assert.equal(lapsed.counts.quota, 1);
+  // 同意の記録が無くなっていたら、取り直さない（照会は利用者の記号を送る）
+  const revoked = await ready({ quota: () => inRegion('unavailable') });
+  revoked.revokeConsent();
+  await revoked.back();
+  await revoked.foreground();
+  assert.equal(revoked.counts.quota, 1);
+});
+
+test('T48 中1：続けて戻っても照会は同時に 1 本', async () => {
+  const waiting = [];
+  let first = true;
+  const s = await ready({ quota: () => { if (first) { first = false; return inRegion('unavailable'); } return new Promise((r) => waiting.push(r)); } });
+  await s.back();
+  await s.back();
+  await s.foreground();
+  assert.deepEqual([s.counts.quota, waiting.length], [2, 1]);
+  assert.equal(s.panel().checking, false, '戻った時の取り直しは「確認しています」を出さない（読み上げを増やさない）');
+  waiting[0](inRegion('available'));
+  await s.settle();
+  await s.back();
+  assert.equal(s.counts.quota, 2);
 });

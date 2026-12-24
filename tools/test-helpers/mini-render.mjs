@@ -46,9 +46,9 @@ export const React = require('react');
 const { createRoot } = require('react-dom/client');
 export const h = React.createElement;
 
-/** `src/` の下の TS を読み込む。`react`・`zustand` は本物、ほかは `stubs` */
-export function load(path, stubs = {}) {
-  const code = ts.transpileModule(readFileSync(join(SRC, path), 'utf8'), {
+/** `src/` の下の TS を読み込む。`react`・`zustand` は本物、ほかは `stubs`。`text` を渡すと、その中身を `path` の版として読み込む（旧い版との比べ） */
+export function load(path, stubs = {}, text = readFileSync(join(SRC, path), 'utf8')) {
+  const code = ts.transpileModule(text, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText;
   const module = { exports: {} };

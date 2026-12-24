@@ -17,6 +17,7 @@ const Events = await import('./events-screen-core.ts');
 const EventOps = await import('./events-ops-core.ts');
 const Common = await import('./edit-screen-common-core.ts');
 const Opened = await import('./opened-trip-core.ts');
+const AttachmentOwner = await import('./attachment-owner-core.ts');
 const Flow = await import('./screen-flow-core.ts');
 const TripEvents = await import('./trip-events-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
@@ -42,6 +43,8 @@ export default function Expanded() { const el = ${component}(); return el.type(e
   };
   state.requireOverrides = {
     'react-native': { ...names('ScrollView', 'View', 'Switch'), Alert: { alert: () => {} } },
+    '@/components/proplus/attachment-entry': names('AttachmentEntry'),
+    '@/lib/proplus/attachment-owner-core': AttachmentOwner,
     '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Chip', 'Notice'), pp: {}, joinSubParts: (p) => p.filter(Boolean).join('・') },
     '@/components/proplus/map-link-paste-button': names('MapLinkPasteButton'),
     '@/components/ui/FormInput': names('FormInput'),
@@ -70,6 +73,7 @@ export default function Expanded() { const el = ${component}(); return el.type(e
     state.extendRequire = (map) => ({
       '@/hooks/use-itinerary-import': loadExports(readSource(new URL('../../hooks/use-itinerary-import.ts', import.meta.url)), {
         ...map,
+        'react-native': { AppState: { addEventListener: () => ({ remove() {} }) } },
         '@/config/feature-flags': { SHOW_ITINERARY_IMPORT: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
         '@/lib/ai/ai-gateway-client': { getAiGateway: forbidden },
         '@/lib/ai/ai-itinerary-consent': { hasAiItineraryConsent: forbidden, saveAiItineraryConsent: forbidden },

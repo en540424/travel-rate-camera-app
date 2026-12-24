@@ -67,6 +67,7 @@
     "test:revenue-sim": "node --test \"tools/revenue-sim/**/*.test.mjs\"",
     "revenue-sim": "node tools/revenue-sim/engine/cli.mjs",
     "check:native-abi": "node tools/native-check/expo-prebuilt-abi.mjs",
+    "check:release": "node scripts/release/check-release-config.mjs",
     "test:native-check": "node --test \"tools/native-check/**/*.test.mjs\""
   },
   "private": true

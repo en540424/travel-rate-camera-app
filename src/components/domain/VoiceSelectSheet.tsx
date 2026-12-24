@@ -115,6 +115,8 @@ export function VoiceSelectSheet({
       <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
         <Pressable
           onPress={() => onSelect(null)}
+          accessibilityRole="button"
+          accessibilityState={{ selected: isAutoSelected }}
           style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
           <View style={styles.rowText}>
             <ThemedText style={styles.rowName}>{t('voiceSelect.auto')}</ThemedText>
@@ -132,6 +134,8 @@ export function VoiceSelectSheet({
                 <View style={styles.sep} />
                 <Pressable
                   onPress={() => onSelect(voice.identifier)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSel }}
                   style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
                   <View style={styles.rowText}>
                     <ThemedText style={styles.rowName}>{voice.name}</ThemedText>
@@ -150,7 +154,9 @@ export function VoiceSelectSheet({
       <View style={styles.actions}>
         <Pressable
           onPress={() => void handlePreviewPress()}
+          accessibilityRole="button"
           disabled={!isPreviewing && previewSelection == null}
+          accessibilityState={{ disabled: !isPreviewing && previewSelection == null }}
           style={({ pressed }) => [styles.previewBtn, pressed && styles.pressed]}>
           <SymbolView
             name={{
@@ -165,6 +171,7 @@ export function VoiceSelectSheet({
         </Pressable>
         <Pressable
           onPress={onClose}
+          accessibilityRole="button"
           style={({ pressed }) => [styles.doneBtn, pressed && styles.pressed]}>
           <ThemedText style={styles.doneBtnText}>{t('voiceSelect.done')}</ThemedText>
         </Pressable>

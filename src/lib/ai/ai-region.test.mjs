@@ -151,8 +151,8 @@ test('音声：始める前の規則（トークンの交換・マイク・接�
   }
 });
 
-test('辞書：新しい3つのキーが13言語にあり、ja は「使えません」「利用回数は減っていません」・事業者の名前を出さない・既存の同意の文は変えない', () => {
-  const KEYS = ['aiTranslation.error.regionUnavailable', 'aiTranslate.text.regionUnavailable', 'proplusPlans.features.regionNote'];
+test('辞書：地域の4つのキーが13言語にあり、ja は「使えません」「利用回数は減っていません」・事業者の名前を出さない・既存の同意の文は変えない', () => {
+  const KEYS = ['aiTranslation.error.regionUnavailable', 'aiTranslate.text.regionUnavailable', 'proplusPlans.features.regionNote', 'proplusPlans.features.regionNoteAll'];
   const langs = Object.keys(DICTIONARIES);
   assert.equal(langs.length, 13);
   for (const lang of langs) {
@@ -170,12 +170,20 @@ test('辞書：新しい3つのキーが13言語にあり、ja は「使えま�
   assert.equal(ja['aiTranslation.error.regionUnavailable'], '今いる国・地域では、AI翻訳を使えません（AIの提供元が対応していない地域のため）。通常の翻訳（端末内・無料）はそのまま使えます。利用回数は減っていません。');
   assert.equal(ja['aiTranslate.text.regionUnavailable'], '今いる国・地域では、AI翻訳を使えません（AIの提供元が対応していない地域のため）。通常の翻訳（端末内・無料）をお使いください。');
   assert.equal(ja['proplusPlans.features.regionNote'], 'AI翻訳は、AIの提供元が対応している国・地域でのみ使えます（旅行先によっては使えません）。');
+  assert.equal(ja['proplusPlans.features.regionNoteAll'], 'AIの機能は、AIの提供元が対応している国・地域でのみ使えます（旅行先によっては使えません）。');
+  assert.equal(ja['proplus.ask.blocked.region'], '今いる国・地域では、AIを使えません');
+  assert.equal(ja['proplus.itinerary.error.region'], '今いる国・地域では、旅程の読み取りを使えません');
   // 既存の文は変えない（同意の文・既存の注記）
   assert.equal(ja['proplusPlans.features.note'], '「準備中」の機能は、提供を開始するまで使えません。AI翻訳の毎月の利用枠は、提供開始時にAI翻訳の画面で表示します。');
   assert.match(ja['aiTranslate.consent.body'], /^AI翻訳では、入力した文章を/);
   // 画面の配線：購入前の注記は既存の注記と同じ見た目（styles.note）で、既存の注記の直後
   const plans = src('../../app/proplus/plans.tsx');
-  assert.match(plans, /<ThemedText style=\{styles\.note\}>\{t\('proplusPlans\.features\.note'\)\}<\/ThemedText>\s*<ThemedText style=\{styles\.note\}>\{t\('proplusPlans\.features\.regionNote'\)\}<\/ThemedText>/);
+  assert.match(plans, /<ThemedText style=\{styles\.note\}>\{featuresNote\}<\/ThemedText>\}\s*\{regionNote != null && <ThemedText style=\{styles\.note\}>\{regionNote\}<\/ThemedText>\}/);
+  // 旅程の読み取りか相談を出す Build だけ、AI の機能全体の文。どちらも出さない時（公開用）は今のまま
+  assert.match(plans, /const showsAiBeyondTranslation = SHOW_ITINERARY_IMPORT \|\| SHOW_AI_ASSISTANT \|\| DEV_PRO_PLUS_PREVIEW \|\| PRO_PLUS_QA;/);
+  assert.match(plans, /const regionNote = showsAiBeyondTranslation \? t\('proplusPlans\.features\.regionNoteAll'\) : hasAi \? t\('proplusPlans\.features\.regionNote'\) : null;/);
+  // 既存の注記は、AI を出さない時・使えない行が無い時に替わる（T09）。使えない行がある時は今の文
+  assert.match(plans, /const featuresNote = hasPreparing \? t\('proplusPlans\.features\.note'\) : hasAi \? t\('proplusPlans\.features\.quotaNote'\) : null;/);
   // 画面の配線：地域の案内は textAvailability の結果で出し、translate の再試行の規則は変えない
   const screen = src('../../app/proplus/ai-translate.tsx');
   assert.match(screen, /textGate\.notice === 'region' && <Notice>\{t\('aiTranslate\.text\.regionUnavailable'\)\}<\/Notice>/);

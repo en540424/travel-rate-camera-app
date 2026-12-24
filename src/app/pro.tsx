@@ -147,7 +147,7 @@ export default function ProScreen() {
               {i > 0 && <View style={styles.sep} />}
               <View style={styles.featureRow}>
                 <View style={styles.check}>
-                  <ThemedText style={styles.checkMark}>✓</ThemedText>
+                  <ThemedText style={styles.checkMark} accessible={false}>✓</ThemedText>
                 </View>
                 <View style={styles.featureTextWrap}>
                   <ThemedText style={styles.featureTitle}>{t(f.titleKey)}</ThemedText>

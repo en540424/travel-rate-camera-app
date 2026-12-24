@@ -302,6 +302,8 @@ const [Edit, Opened, Flow, EventsOps, EventsScreen, TripEvents, LocaleDate] = aw
   './edit-screen-common-core.ts', './opened-trip-core.ts', './screen-flow-core.ts', './events-ops-core.ts', './events-screen-core.ts', './trip-events-core.ts', '../../utils/locale-date-core.ts',
 ].map((p) => import(p)));
 
+const AttachmentOwner = await import('./attachment-owner-core.ts');
+
 /** 予定・場所の編集の画面を開く。返す `render` はフォームを描き直す */
 function openForm(path, { data, params, access = 'full' }) {
   const r = rig();
@@ -313,6 +315,8 @@ function openForm(path, { data, params, access = 'full' }) {
     'expo-router': { router: { push() {} }, useLocalSearchParams: () => params },
     '@/components/proplus/map-canvas': names('MapCanvas'),
     '@/components/proplus/map-link-paste-button': names('MapLinkPasteButton'),
+    '@/components/proplus/attachment-entry': names('AttachmentEntry'),
+    '@/lib/proplus/attachment-owner-core': AttachmentOwner,
     '@/components/proplus/no-trip-guide': names('NoTripGuide'),
     '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Chip', 'Notice', 'Row'), pp: {} },
     '@/components/themed-text': names('ThemedText'),

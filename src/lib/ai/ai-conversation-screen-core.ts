@@ -103,6 +103,9 @@ export function availabilityAfterEnd(checked: ConversationAvailability, state: C
 /** もう一度押して話す事を求める知らせ：話すボタンが押せる段だけで出す */
 const TALK_AGAIN_NOTICES: readonly ConversationNotice[] = ['no_speech', 'mic_failed', 'interrupted', 'sent_before_switch'];
 
+/** 読み上げる知らせ（失敗・中断・使えない）。それ以外の知らせは画面の文だけ */
+const FAILURE_NOTICES: readonly ConversationNotice[] = ['no_speech', 'mic_failed', 'interrupted', 'language_unavailable', 'language_unverified'];
+
 /** 会話が動いている段（準備中を含む）。この間は向き・相手の言語を変えられず、訳文の読み上げを始めない */
 export function isConversationLive(link: ConversationLink): link is Exclude<ConversationLink, 'idle' | 'ended'> {
   return link !== 'idle' && link !== 'ended';
@@ -160,6 +163,11 @@ export function describeConversationEnd(state: ConversationState, periodEnd: str
   return { message: t(END_REASON_KEYS[end.reason]), recovery: REASON_RECOVERY[end.reason] ?? 'none' };
 }
 
+/** 通信の失敗で終わったか（接続できなかった・つなぎ直せなかった）。地域の断りと区別できない終わり方 */
+export function isConnectionLoss(end: ConversationState['end']): boolean {
+  return end !== null && (end.code === 'offline' || end.issue === 'cannot_connect');
+}
+
 export type ConversationRow = { id: string; pair: string; text: string; translation: string | null; status: string | null; speech: string | null };
 
 export type ConversationView = {
@@ -168,6 +176,12 @@ export type ConversationView = {
   usage: string[];
   /** 段の状態（接続中はこの回の残りも） */
   status: string | null;
+  /** 読み上げる段の状態（残り時間を入れない） */
+  statusSpoken: string | null;
+  /** マイクが開いているか、訳の声が流れている（この間は知らせを読まない） */
+  voiceBusy: boolean;
+  /** 読み上げる失敗・止まった・許可が無いの知らせ（`voiceBusy` が外れてから読む） */
+  failureSpoken: string | null;
   /** 聞いている・訳している・読み上げている */
   activity: string | null;
   /** 聞いている途中の文 */
@@ -205,6 +219,10 @@ export type ConversationViewInput = {
   quota: AiQuota;
   /** 見本の認識を使っている */
   devSample: boolean;
+  /** この回の終わりの後の照会で、今いる所が地域の外と分かった */
+  regionRefused?: boolean;
+  /** この回の後で、地域が使えるに戻った */
+  regionBack?: boolean;
 };
 
 const PHASE_KEYS: Record<Exclude<ConversationLink, 'idle' | 'ended'>, MessageKey> = {
@@ -238,7 +256,7 @@ function row(e: ConversationEntry, periodEnd: string | null, trial: boolean, t: 
 export function buildConversationView(input: ConversationViewInput, t: TypedTranslator): ConversationView {
   const { state, availability, ready, blocked, quota } = input;
   const view: ConversationView = {
-    intro: null, usage: [], status: null, activity: null, heard: null, notes: [], languages: [], talk: [], doneTalking: null,
+    intro: null, usage: [], status: null, statusSpoken: null, voiceBusy: false, failureSpoken: null, activity: null, heard: null, notes: [], languages: [], talk: [], doneTalking: null,
     stopSpeech: null, start: null, end: null, error: null, endedByUser: false, recovery: null, rows: [],
   };
   const live = isConversationLive(state.link);
@@ -269,6 +287,8 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
   const recovered = (state.notice === 'language_unavailable' || state.notice === 'language_unverified') && !live && availability !== null
     && !sides.some((side) => state.unavailable[side] !== null && availability[side] !== null);
   if (state.notice && !recovered && (state.link === 'active' || !TALK_AGAIN_NOTICES.includes(state.notice))) view.notes.push(t(NOTICE_KEYS[state.notice]));
+  // 画面に出していない知らせは読まない
+  if (state.notice !== null && FAILURE_NOTICES.includes(state.notice) && view.notes.includes(t(NOTICE_KEYS[state.notice]))) view.failureSpoken = t(NOTICE_KEYS[state.notice]);
 
   if (!isConversationLive(state.link)) {
     view.intro = t('aiTranslate.conv.intro');
@@ -279,10 +299,16 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
       label: t('aiTranslate.voice.start'),
       disabled: !input.usable || !input.offered || blocked || input.consent !== true || availability === null || none,
     };
-    const ended = describeConversationEnd(state, periodEnd, t, quota.trial);
+    // 通信の失敗に見えた終わりが地域の断りだった時は地域の文（回数に触れない）。使える地域へ戻った後は、地域で使えないという文を残さない
+    const refused = input.regionRefused === true && isConnectionLoss(state.end);
+    const ended = input.regionBack === true && (refused || state.end?.code === 'region_unavailable') ? null
+      : refused ? { message: t('aiTranslate.text.regionUnavailable'), recovery: 'use_device_translation' as const }
+        : describeConversationEnd(state, periodEnd, t, quota.trial);
     view.error = ended?.message ?? null;
     view.endedByUser = state.end?.reason === 'stopped' || state.end?.reason === 'left';
     if (ended) view.recovery = recoveryButton(ended.recovery, t);
+    // 始められない理由（許可が無い 等）は、言語ごとの行が画面の文。終わった理由がある時はそちらだけ読む（2 つ同時に読まない）
+    if (none && !view.error) view.failureSpoken = view.languages.join(' ');
     // 「もう一度」は始めるのと同じ門：始められない時は出さない
     if (view.recovery?.kind === 'retry' && view.start.disabled) view.recovery = null;
     if (none && state.end?.issue !== 'no_language_available' && state.end?.issue !== 'languages_lost') view.notes.push(t('aiTranslate.conv.issue.noLanguage'));
@@ -295,9 +321,11 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
   view.status = state.sessionRemainingMs !== null && state.link !== 'preparing' && state.link !== 'connecting'
     ? t('aiTranslate.voice.statusRemaining', { phase, remaining: formatDurationMs(state.sessionRemainingMs, t) })
     : t('aiTranslate.voice.status', { phase });
+  view.statusSpoken = t('aiTranslate.voice.status', { phase });
   view.end = { label: t('aiTranslate.voice.stop'), disabled: state.link === 'draining' && state.closing === null };
 
   const turn = state.turn;
+  view.voiceBusy = turn.kind === 'mic' || turn.kind === 'speaking';
   if (turn.kind === 'mic') {
     view.activity = t(turn.phase === 'stopping' ? 'aiTranslate.conv.activity.finishing' : turn.phase === 'starting' ? 'aiTranslate.conv.phase.preparing' : 'aiTranslate.voice.listening');
     view.heard = heard(turn.final, turn.interim).trim() || null;

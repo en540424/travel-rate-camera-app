@@ -62,6 +62,7 @@ test('外の道の行き先は、今あるルートの道だけ（表の `to` �
     ['calendar', '/calendar', '', false, []],
     ['plans', '/proplus/plans', '', true, []],
     ['trip/schedule', '/proplus/schedule', '', true, ['date', 'event']],
+    ['trip/import', '/proplus/import', 'from=share', true, []],
     ['trip/reminders', '/proplus/reminders', '', true, []],
     ['trip/packing', '/proplus/lists', 'kind=packing', true, []],
     ['trip/shopping', '/proplus/lists', 'kind=shopping', true, ['list']],
@@ -130,10 +131,10 @@ test('文字列でない入力は同じ値（参照）のまま返る。例外�
 
 const EXPECT_ON = {
   camera: '/', translate: '/translation', history: '/history', calendar: '/calendar',
-  plans: '/proplus/plans', 'trip/schedule': '/proplus/schedule', 'trip/reminders': '/proplus/reminders',
+  plans: '/proplus/plans', 'trip/import': '/proplus/import?from=share', 'trip/schedule': '/proplus/schedule', 'trip/reminders': '/proplus/reminders',
   'trip/packing': '/proplus/lists?kind=packing', 'trip/shopping': '/proplus/lists?kind=shopping',
 };
-const PLUS = new Set(['plans', 'trip/schedule', 'trip/reminders', 'trip/packing', 'trip/shopping']);
+const PLUS = new Set(['plans', 'trip/import', 'trip/schedule', 'trip/reminders', 'trip/packing', 'trip/shopping']);
 const forms = (p) => [`/x/${p}`, `${PROD}://x/${p}`, `${DEV}://x/${p}`, `${PROD}:///x/${p}`, `${DEV}:///x/${p}`, `${PROD.toUpperCase()}://x/${p}`];
 
 test('行き先の表：全部の外の道が、3つの形（道だけ・scheme://x/・scheme:///x/）・2つの scheme・大文字の scheme で同じ行き先へ', () => {
@@ -173,6 +174,7 @@ test('ctx の読み出しが例外を投げても core は例外を投げず、�
 
 const ALLOWED_RE = [
   /^\/$/, /^\/translation$/, /^\/history$/, /^\/calendar$/, /^\/proplus\/plans$/, /^\/proplus\/reminders$/,
+  /^\/proplus\/import\?from=share$/,
   /^\/proplus\/schedule(\?date=\d{4}-\d{2}-\d{2})?(&event=[A-Za-z0-9_-]{1,64}|\?event=[A-Za-z0-9_-]{1,64})?$/,
   /^\/proplus\/lists\?kind=packing$/, /^\/proplus\/lists\?kind=shopping(&scope=(trip|daily))?$/,
 ];

@@ -40,7 +40,7 @@ test('一覧の状態：アクセス4 × 読み込み6 × deleteIncomplete × sa
   let n = 0;
   for (const access of ACCESS) for (const loadStatus of LOADS) for (const deleteIncomplete of [false, true]) for (const saveUnknown of [false, true]) for (const tripId of [null, 1]) {
     n++;
-    const got = S.resolveAttachmentsScreen({ access, loadStatus, deleteIncomplete, saveUnknown, tripId });
+    const got = S.resolveAttachmentsScreen({ access, loadStatus, deleteIncomplete, saveUnknown, tripId, target: { kind: 'trip' } });
     const label = `${access}/${loadStatus.status}${loadStatus.reason ?? ''}/${deleteIncomplete}/${saveUnknown}/${tripId}`;
     const writable = access === 'full' && (loadStatus.status === 'ok' || loadStatus.status === 'empty');
     let want;
@@ -52,7 +52,7 @@ test('一覧の状態：アクセス4 × 読み込み6 × deleteIncomplete × sa
     else if (tripId === null) want = { kind: 'noTrip', editable: writable };
     else {
       const editable = writable && !saveUnknown;
-      want = { kind: 'ready', tripId: 1, editable, actions: { add: editable, delete: editable }, notice: saveUnknown ? 'saveUnknown' : null };
+      want = { kind: 'ready', tripId: 1, owner: OWNER_TRIP, editable, actions: { add: editable, delete: editable }, notice: saveUnknown ? 'saveUnknown' : null };
     }
     assert.deepEqual(got, want, label);
   }
@@ -62,8 +62,8 @@ test('一覧の状態：アクセス4 × 読み込み6 × deleteIncomplete × sa
 test('権利3段 × 操作：full は追加・削除、read_only は見るだけ（追加・削除の入口なし・行は出る）、upsell は中身なし', () => {
   const ok = { status: 'ok' };
   const view = (access) => {
-    const st = S.resolveAttachmentsScreen({ access, loadStatus: ok, deleteIncomplete: false, saveUnknown: false, tripId: 1 });
-    return st.kind === 'ready' ? S.buildAttachmentsListView({ state: stateWith([att('a')]), tripId: 1, actions: st.actions }) : st;
+    const st = S.resolveAttachmentsScreen({ access, loadStatus: ok, deleteIncomplete: false, saveUnknown: false, tripId: 1, target: { kind: 'trip' } });
+    return st.kind === 'ready' ? S.buildAttachmentsListView({ state: stateWith([att('a')]), tripId: 1, actions: st.actions, owner: { type: 'trip' } }) : st;
   };
   const full = view('full');
   assert.equal(full.showAdd, true);
@@ -89,13 +89,13 @@ test('権利3段 × 操作：full は追加・削除、read_only は見るだけ
 });
 
 test('追加の画面：見るだけは旅行・保存の結果に依らず denied。書ける人は旅行が要る・saveUnknown の間は writeBlocked', () => {
-  const base = { deleteIncomplete: false, saveUnknown: false, attachmentId: null, attachments: [], deleting: false };
+  const base = { deleteIncomplete: false, saveUnknown: false, attachmentId: null, attachments: [], deleting: false, target: { kind: 'trip' } };
   const ok = { status: 'ok' };
   assert.deepEqual(S.resolveAttachmentEdit({ ...base, access: 'read_only', loadStatus: ok, tripId: null }), { kind: 'denied' });
   assert.deepEqual(S.resolveAttachmentEdit({ ...base, access: 'read_only', loadStatus: ok, tripId: 1 }), { kind: 'denied' });
   assert.deepEqual(S.resolveAttachmentEdit({ ...base, access: 'read_only', loadStatus: ok, tripId: 1, saveUnknown: true }), { kind: 'denied' });
   assert.deepEqual(S.resolveAttachmentEdit({ ...base, access: 'full', loadStatus: ok, tripId: null }), { kind: 'noTrip' });
-  assert.deepEqual(S.resolveAttachmentEdit({ ...base, access: 'full', loadStatus: ok, tripId: 1 }), { kind: 'create', tripId: 1 });
+  assert.deepEqual(S.resolveAttachmentEdit({ ...base, access: 'full', loadStatus: ok, tripId: 1 }), { kind: 'create', tripId: 1, owner: OWNER_TRIP });
   assert.deepEqual(S.resolveAttachmentEdit({ ...base, access: 'full', loadStatus: ok, tripId: 1, saveUnknown: true }), { kind: 'writeBlocked', notice: 'saveUnknown' });
   assert.deepEqual(S.resolveAttachmentEdit({ ...base, access: 'upsell', loadStatus: ok, tripId: 1 }), { kind: 'upsell' });
   assert.deepEqual(S.resolveAttachmentEdit({ ...base, access: 'hidden', loadStatus: ok, tripId: 1 }), { kind: 'hidden' });
@@ -144,13 +144,13 @@ test('一覧：使用中の旅行の生きている添付だけ（持ち主を�
     att('other-trip', { tripId: 2 }),
     att('same-time-2', { createdAt: '2026-11-03T00:00:00.000Z', owner: { type: 'note', id: 'n1' } }),
     att('same-time-1', { createdAt: '2026-11-03T00:00:00.000Z', owner: { type: 'event', id: 'e1' } }),
-  ]), 1);
+  ]), 1, { type: 'trip' });
   assert.deepEqual(rows.map((r) => r.attachment.id), ['a', 'b', 'same-time-1', 'same-time-2']);
   assert.deepEqual(rows.map((r) => r.kindKey), ['proplus.attachments.kind.image', 'proplus.attachments.kind.url', 'proplus.attachments.kind.url', 'proplus.attachments.kind.url']);
   assert.deepEqual(rows.map((r) => r.host), [null, 'www.example.com:8443', 'example.com', 'example.com']);
   assert.deepEqual(rows.map((r) => r.sizeMb), ['0.1', null, null, null]);
   assert.deepEqual(rows.map((r) => r.ownerKey), [null, null, 'proplus.attachments.owner.event', 'proplus.attachments.owner.note']);
-  assert.equal(S.buildAttachmentRows(stateWith([att('l', { owner: { type: 'listItem', id: 'x' } })]), 1)[0].ownerKey, 'proplus.attachments.owner.listItem');
+  assert.equal(S.buildAttachmentRows(stateWith([att('l', { owner: { type: 'listItem', id: 'x' } })]), 1, { type: 'trip' })[0].ownerKey, 'proplus.attachments.owner.listItem');
   assert.equal(S.formatMegabytes(MIB), '1.0');
   assert.equal(S.formatMegabytes(MIB + 1), '1.1');
   assert.equal(S.formatMegabytes(Limits.imageMaxBytes), `${Limits.imageMaxBytes / MIB}.0`);
@@ -158,9 +158,9 @@ test('一覧：使用中の旅行の生きている添付だけ（持ち主を�
   assert.equal(S.urlHost(null), null);
   assert.equal(S.countLiveAttachments(stateWith([att('a'), att('b', { deletedAt: T0 }), att('c', { tripId: 3 })])), 2, '全旅行の生きている数');
   // 空の見せ方
-  assert.equal(S.buildAttachmentsListView({ state: stateWith([]), tripId: 1, actions: S.ATTACHMENT_ACTIONS_ALL }).empty, 'invite');
-  assert.equal(S.buildAttachmentsListView({ state: stateWith([]), tripId: 1, actions: S.ATTACHMENT_ACTIONS_NONE }).empty, 'plain');
-  assert.equal(S.buildAttachmentsListView({ state: stateWith([att('a')]), tripId: 1, actions: S.ATTACHMENT_ACTIONS_ALL }).empty, null);
+  assert.equal(S.buildAttachmentsListView({ state: stateWith([]), tripId: 1, actions: S.ATTACHMENT_ACTIONS_ALL, owner: { type: 'trip' } }).empty, 'invite');
+  assert.equal(S.buildAttachmentsListView({ state: stateWith([]), tripId: 1, actions: S.ATTACHMENT_ACTIONS_NONE, owner: { type: 'trip' } }).empty, 'plain');
+  assert.equal(S.buildAttachmentsListView({ state: stateWith([att('a')]), tripId: 1, actions: S.ATTACHMENT_ACTIONS_ALL, owner: { type: 'trip' } }).empty, null);
 });
 
 // ─── 上限（§5-7）の全境目 ─────────────────────────────────────────────────────────
@@ -168,14 +168,14 @@ test('一覧：使用中の旅行の生きている添付だけ（持ち主を�
 test('上限：旅行を持ち主とする添付の数。上限−1 件までは追加できる・ちょうど上限で止まる・他の旅行・削除済み・他の持ち主は数えない', () => {
   const max = Limits.attachmentsPerOwner;
   const many = (n, over = {}) => Array.from({ length: n }, (_, i) => att(`u${i}`, over));
-  assert.equal(S.attachmentLimitView(many(max - 1), 1).block, null);
-  assert.equal(S.attachmentLimitView(many(max), 1).block, 'count');
-  assert.equal(S.attachmentLimitView(many(max + 1), 1).block, 'count');
-  assert.equal(S.attachmentLimitView(many(max, { tripId: 2 }), 1).block, null, '別の旅行は数えない');
-  assert.equal(S.attachmentLimitView(many(max, { deletedAt: T0 }), 1).block, null, '削除済みは数えない');
-  assert.equal(S.attachmentLimitView(many(max, { owner: { type: 'note', id: 'n' } }), 1).block, null, '旅行以外の持ち主は数えない');
-  for (const over of [{ tripId: 2 }, { deletedAt: T0 }, { owner: { type: 'note', id: 'n' } }]) assert.equal(S.attachmentLimitView(many(max, over), 1).count, 0, `表示の数も数えない: ${JSON.stringify(over)}`);
-  const v = S.attachmentLimitView(many(max - 1), 1);
+  assert.equal(S.attachmentLimitView(many(max - 1), 1, { type: 'trip' }).block, null);
+  assert.equal(S.attachmentLimitView(many(max), 1, { type: 'trip' }).block, 'count');
+  assert.equal(S.attachmentLimitView(many(max + 1), 1, { type: 'trip' }).block, 'count');
+  assert.equal(S.attachmentLimitView(many(max, { tripId: 2 }), 1, { type: 'trip' }).block, null, '別の旅行は数えない');
+  assert.equal(S.attachmentLimitView(many(max, { deletedAt: T0 }), 1, { type: 'trip' }).block, null, '削除済みは数えない');
+  assert.equal(S.attachmentLimitView(many(max, { owner: { type: 'note', id: 'n' } }), 1, { type: 'trip' }).block, null, '旅行以外の持ち主は数えない');
+  for (const over of [{ tripId: 2 }, { deletedAt: T0 }, { owner: { type: 'note', id: 'n' } }]) assert.equal(S.attachmentLimitView(many(max, over), 1, { type: 'trip' }).count, 0, `表示の数も数えない: ${JSON.stringify(over)}`);
+  const v = S.attachmentLimitView(many(max - 1), 1, { type: 'trip' });
   assert.equal(v.count, max - 1);
   assert.equal(v.max, max);
   assert.equal(v.imageMaxMb * MIB, Limits.imageMaxBytes);
@@ -199,16 +199,16 @@ test('上限：旅行の合計。合計が上限ちょうどなら止まる（�
     }
     return rows;
   };
-  assert.equal(S.attachmentLimitView(fill(total), 1).block, 'total');
-  assert.equal(S.attachmentLimitView(fill(total - 1), 1).block, null);
-  assert.equal(S.attachmentLimitView(fill(total, { tripId: 2 }), 1).block, null);
-  assert.equal(S.attachmentLimitView(fill(total, { deletedAt: T0 }), 1).block, null);
+  assert.equal(S.attachmentLimitView(fill(total), 1, { type: 'trip' }).block, 'total');
+  assert.equal(S.attachmentLimitView(fill(total - 1), 1, { type: 'trip' }).block, null);
+  assert.equal(S.attachmentLimitView(fill(total, { tripId: 2 }), 1, { type: 'trip' }).block, null);
+  assert.equal(S.attachmentLimitView(fill(total, { deletedAt: T0 }), 1, { type: 'trip' }).block, null);
   // 数と合計の両方なら、数の上限を先に言う
   const five = Array.from({ length: Limits.attachmentsPerOwner }, (_, i) => file(`t${i}`, per));
   const both = [...five, ...fill(total)];
-  assert.equal(S.attachmentLimitView(both, 1).block, 'count');
+  assert.equal(S.attachmentLimitView(both, 1, { type: 'trip' }).block, 'count');
   // 案内の文の値
-  const v = S.attachmentLimitView([], 1);
+  const v = S.attachmentLimitView([], 1, { type: 'trip' });
   assert.deepEqual(S.attachmentBlockParams(v, 'count'), { max: Limits.attachmentsPerOwner });
   assert.deepEqual(S.attachmentBlockParams(v, 'total'), { maxMb: v.tripMaxMb });
 });
@@ -410,7 +410,7 @@ test('URL を開く：https の URL だけ開く（保存してある値でも�
 // ─── 画像の選び方（縮めない・拡張子・上限は engine） ────────────────────────────────
 
 test('画像の選び方：取り消しは何も保存しない・MIME から拡張子・MIME が無ければファイル名の拡張子・知らない形式は断る・大きさが分かれば渡す（縮めない）', () => {
-  const plan = (picked) => S.planImageAdd(picked, { tripId: 1, title: 'T' });
+  const plan = (picked) => S.planImageAdd(picked, { tripId: 1, owner: { type: 'trip' }, title: 'T' });
   assert.deepEqual(plan({ canceled: true, assets: null }), { kind: 'canceled' });
   assert.deepEqual(plan({ canceled: true, assets: [{ uri: 'file:///x.jpg' }] }), { kind: 'canceled' });
   for (const picked of [{ canceled: false, assets: [] }, { canceled: false, assets: null }, { canceled: false }, { canceled: false, assets: [{ uri: '' }] }, { canceled: false, assets: [{ uri: 3 }] }]) {
@@ -439,38 +439,38 @@ test('画像の追加の流れ（runImageAdd）：題名が通らなければ選
   const okAsset = { canceled: false, assets: [{ uri: 'file:///a.png', mimeType: 'image/png', fileSize: 10 }] };
   const mk = (over = {}) => ({ pick: pick(okAsset), add: async (req) => { log.push(['add', req.title, req.byteSize]); return { ok: true, value: att('new') }; }, ...over });
   // 題名が空・長すぎ：選ばない・追加しない
-  let r = await S.runImageAdd(mk(), { tripId: 1, title: '  ' }, tJa);
+  let r = await S.runImageAdd(mk(), { tripId: 1, owner: { type: 'trip' }, title: '  ' }, tJa);
   assert.deepEqual(r, { ok: false, errors: [tJa('proplus.attachments.error.titleRequired')] });
   assert.deepEqual(log, []);
-  r = await S.runImageAdd(mk(), { tripId: 1, title: 'x'.repeat(Limits.attachmentTitleMax + 1) }, tJa);
+  r = await S.runImageAdd(mk(), { tripId: 1, owner: { type: 'trip' }, title: 'x'.repeat(Limits.attachmentTitleMax + 1) }, tJa);
   assert.equal(r.ok, false);
   assert.deepEqual(log, []);
   // 題名が上限ちょうどなら進む
-  r = await S.runImageAdd(mk(), { tripId: 1, title: 'x'.repeat(Limits.attachmentTitleMax) }, tJa);
+  r = await S.runImageAdd(mk(), { tripId: 1, owner: { type: 'trip' }, title: 'x'.repeat(Limits.attachmentTitleMax) }, tJa);
   assert.deepEqual(r, { ok: true });
   log.length = 0;
   // 成功（題名は前後の空白を除いて渡す）
-  r = await S.runImageAdd(mk(), { tripId: 1, title: ' 切符 ' }, tJa);
+  r = await S.runImageAdd(mk(), { tripId: 1, owner: { type: 'trip' }, title: ' 切符 ' }, tJa);
   assert.deepEqual(r, { ok: true });
   assert.deepEqual(log, ['pick', ['add', '切符', 10]]);
   // 取り消し：成功だが画面に残る（stay）・追加しない
   log.length = 0;
-  r = await S.runImageAdd(mk({ pick: pick({ canceled: true, assets: null }) }), { tripId: 1, title: 'T' }, tJa);
+  r = await S.runImageAdd(mk({ pick: pick({ canceled: true, assets: null }) }), { tripId: 1, owner: { type: 'trip' }, title: 'T' }, tJa);
   assert.deepEqual(r, { ok: true, stay: true });
   assert.deepEqual(log, ['pick']);
   // 選べない（投げる）・使えない画像
-  r = await S.runImageAdd(mk({ pick: pick(new Error('x')) }), { tripId: 1, title: 'T' }, tJa);
+  r = await S.runImageAdd(mk({ pick: pick(new Error('x')) }), { tripId: 1, owner: { type: 'trip' }, title: 'T' }, tJa);
   assert.deepEqual(r, { ok: false, errors: [tJa('proplus.attachments.error.pickFailed')] });
-  r = await S.runImageAdd(mk({ pick: pick({ canceled: false, assets: [{ uri: 'file:///a.tif', mimeType: 'image/tiff' }] }) }), { tripId: 1, title: 'T' }, tJa);
+  r = await S.runImageAdd(mk({ pick: pick({ canceled: false, assets: [{ uri: 'file:///a.tif', mimeType: 'image/tiff' }] }) }), { tripId: 1, owner: { type: 'trip' }, title: 'T' }, tJa);
   assert.deepEqual(r, { ok: false, errors: [tJa('proplus.attachments.error.unsupportedImage')] });
   // 追加の失敗：issues があれば具体の文・無ければ errors
-  r = await S.runImageAdd(mk({ add: async () => ({ ok: false, reason: 'issues', errors: ['generic'], issues: [{ code: 'attachment.fileTooLarge', params: { maxBytes: Limits.imageMaxBytes } }] }) }), { tripId: 1, title: 'T' }, tJa);
+  r = await S.runImageAdd(mk({ add: async () => ({ ok: false, reason: 'issues', errors: ['generic'], issues: [{ code: 'attachment.fileTooLarge', params: { maxBytes: Limits.imageMaxBytes } }] }) }), { tripId: 1, owner: { type: 'trip' }, title: 'T' }, tJa);
   assert.deepEqual(r, { ok: false, errors: [tJa('proplus.attachments.error.fileTooLarge', { maxMb: Limits.imageMaxBytes / MIB })] });
-  r = await S.runImageAdd(mk({ add: async () => ({ ok: false, reason: 'file', errors: ['generic file'] }) }), { tripId: 1, title: 'T' }, tJa);
+  r = await S.runImageAdd(mk({ add: async () => ({ ok: false, reason: 'file', errors: ['generic file'] }) }), { tripId: 1, owner: { type: 'trip' }, title: 'T' }, tJa);
   assert.deepEqual(r, { ok: false, errors: ['generic file'] });
-  r = await S.runImageAdd(mk({ add: async () => ({ ok: false, reason: 'issues', errors: ['g'], issues: [] }) }), { tripId: 1, title: 'T' }, tJa);
+  r = await S.runImageAdd(mk({ add: async () => ({ ok: false, reason: 'issues', errors: ['g'], issues: [] }) }), { tripId: 1, owner: { type: 'trip' }, title: 'T' }, tJa);
   assert.deepEqual(r, { ok: false, errors: ['g'] });
-  r = await S.runImageAdd(mk({ add: async () => { throw new Error('boom'); } }), { tripId: 1, title: 'T' }, tJa);
+  r = await S.runImageAdd(mk({ add: async () => { throw new Error('boom'); } }), { tripId: 1, owner: { type: 'trip' }, title: 'T' }, tJa);
   assert.deepEqual(r, { ok: false, errors: [tJa('proplus.error.saveFailed')] });
 });
 
@@ -479,18 +479,18 @@ test('画像の追加の流れ（runImageAdd）：題名が通らなければ選
 test('URL の追加の操作：https の URL を足す（前後の空白は除く）・通らなければ辞書の文・削除はファイルの相対パスを返す（URL の添付は無し）', () => {
   const ctx = () => ({ ...clock(), t: tJa });
   const s0 = deepFreeze(stateWith([]));
-  const r = O.buildSaveUrlOp({ tripId: 1, draft: { title: ' 予約 ', url: ' https://example.com/x ' } })(s0, ctx());
+  const r = O.buildSaveUrlOp({ tripId: 1, owner: { type: 'trip' }, draft: { title: ' 予約 ', url: ' https://example.com/x ' } })(s0, ctx());
   assert.equal(r.ok, true);
   assert.deepEqual([r.value.title, r.value.url, r.value.kind, r.value.owner, r.value.tripId, r.value.relPath, r.value.byteSize], ['予約', 'https://example.com/x', 'url', OWNER_TRIP, 1, null, null]);
   assert.equal(r.state.attachments.length, 1);
   assert.equal(s0.attachments.length, 0, '入力の状態を書き換えない');
-  const bad = O.buildSaveUrlOp({ tripId: 1, draft: { title: 'x', url: 'http://example.com/' } })(s0, ctx());
+  const bad = O.buildSaveUrlOp({ tripId: 1, owner: { type: 'trip' }, draft: { title: 'x', url: 'http://example.com/' } })(s0, ctx());
   assert.deepEqual(bad, { ok: false, errors: [tJa('proplus.attachments.error.urlInvalid', { max: Limits.attachmentUrlMax })] });
-  const two = O.buildSaveUrlOp({ tripId: 1, draft: { title: '', url: 'http://x' } })(s0, ctx());
+  const two = O.buildSaveUrlOp({ tripId: 1, owner: { type: 'trip' }, draft: { title: '', url: 'http://x' } })(s0, ctx());
   assert.equal(two.ok, false);
   assert.equal(two.errors.length, 2, '題名と URL の両方の理由');
   const full = stateWith(Array.from({ length: Limits.attachmentsPerOwner }, (_, i) => att(`s${i}`)));
-  assert.deepEqual(O.buildSaveUrlOp({ tripId: 1, draft: { title: 'x', url: 'https://example.com/' } })(full, ctx()).errors, [tJa('proplus.attachments.error.tooManyForOwner', { max: Limits.attachmentsPerOwner })]);
+  assert.deepEqual(O.buildSaveUrlOp({ tripId: 1, owner: { type: 'trip' }, draft: { title: 'x', url: 'https://example.com/' } })(full, ctx()).errors, [tJa('proplus.attachments.error.tooManyForOwner', { max: Limits.attachmentsPerOwner })]);
   // 削除
   const withFile = deepFreeze(stateWith([file('f', 5), att('u')]));
   const d = O.buildRemoveAttachmentOp('f')(withFile, ctx());

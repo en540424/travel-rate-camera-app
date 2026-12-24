@@ -215,8 +215,8 @@ export class ProPlusHookTimeoutError extends Error {
   }
 }
 
-/** 返らない口で列を止めない。時間切れの後に口が返っても・投げても、結果は使わない */
-function withTimeLimit<T>(run: () => Promise<T>, ms: number): Promise<T> {
+/** 返らない口で列を止めない。時間切れの後に口が返っても・投げても、結果は使わない（通知の予約も使う） */
+export function withTimeLimit<T>(run: () => Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new ProPlusHookTimeoutError()), ms);
@@ -244,7 +244,7 @@ function limitHooks(read: () => ProPlusDeleteHooks | undefined, ms: number): Pro
     },
     get clearWatchData() {
       const h = read();
-      return h?.clearWatchData && (() => withTimeLimit(() => h.clearWatchData!(), ms));
+      return h?.clearWatchData && ((resume?: { startedAt: string }) => withTimeLimit(() => (resume ? h.clearWatchData!(resume) : h.clearWatchData!()), ms));
     },
   };
 }
@@ -540,7 +540,7 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
   }
 
   /** PX-08 の門の手順 4（列の 1 つの job） */
-  async function resetAllJob(confirm: { confirmed: true }): Promise<ResetAllResult> {
+  async function resetAllJob(confirm: { confirmed: true; keepNewShared?: boolean }): Promise<ResetAllResult> {
     const fail = (reason: ResetAllFailure, error?: unknown): ResetAllResult => ({ status: 'failed', reason, error });
     if (confirm?.confirmed !== true) return fail('not_confirmed');
     // 呼び手の言い分でなく、印そのものを確認の証拠にする（I-13）
@@ -553,6 +553,8 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
     if (read.kind === 'unreadable') return fail('marker_unreadable');
     if (read.kind !== 'ok' || read.marker.stage !== 'started') return fail('not_marked');
     if (await anyNewerVersionFile(io, layout)) return fail('newer_version'); // 読めないだけのファイルは進む（全部消すので読めなくてよい）
+    // 後から共有した物を残すかは呼び手（利用者の選び）が決める。線は全データの削除の印の時刻（Pro+ の印は書き直される）
+    const resumedSince = confirm.keepNewShared ? read.marker.startedAt : undefined;
     const marker = await writeDeleteMarker(deleteDeps());
     if (marker === 'not_written') return fail('marker_failed');
     if (marker === 'unsettled') return fail('marker_unsettled');
@@ -565,7 +567,7 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
     const done = new Set<ProPlusDeletePart>();
     let error: unknown;
     try {
-      await runProPlusDeleteSteps(deleteDeps(), done);
+      await runProPlusDeleteSteps({ ...deleteDeps(), resumedSince }, done);
     } catch (e) {
       error = e;
     }
@@ -823,7 +825,7 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
      * PX-08 の門の手順 4：Pro+ のデータを全部消す。**起動の門（HD-06）からだけ**呼ぶ。権利と読み込みの状態に依らない。何度呼んでもよい。
      * `state` は読み込み前（`idle`）のまま・戻す（門の後の `load` が普通に動く）。口の 1 回は 10 秒まで・ファイルと kv が返らない時の上限は無い（門が持つ）
      */
-    resetAll(confirm: { confirmed: true }): Promise<ResetAllResult> {
+    resetAll(confirm: { confirmed: true; keepNewShared?: boolean }): Promise<ResetAllResult> {
       return enqueue(() => resetAllJob(confirm));
     },
 

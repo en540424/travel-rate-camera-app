@@ -42,7 +42,7 @@ export default function PurchaseRestoreScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.card}>
           <View style={styles.iconWrap}>
-            <ThemedText style={styles.icon}>↺</ThemedText>
+            <ThemedText style={styles.icon} accessible={false}>↺</ThemedText>
           </View>
           <ThemedText style={styles.title}>{t('purchaseRestore.title')}</ThemedText>
           <ThemedText style={styles.body}>

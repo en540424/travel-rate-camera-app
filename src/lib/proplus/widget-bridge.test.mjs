@@ -318,7 +318,9 @@ test('ops：控えを書けない時はファイルを消さず、再送は反�
 
 test('module に addListener が無い時：開発の Build でだけ知らせる', (t) => {
   const warned = [];
-  t.mock.method(console, 'warn', (m) => warned.push(m));
+  const warn = console.warn;
+  console.warn = (m) => warned.push(m);
+  t.after(() => { console.warn = warn; });
   const w = setup(t);
   delete w.native.addListener;
   w.bridge.addOpsListener(() => {})();

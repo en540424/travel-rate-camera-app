@@ -48,6 +48,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import { Announce } from '@/hooks/use-announce';
 import { LiveTextScanner, type LiveTextScannerStatus } from '@/components/live-text/LiveTextScanner';
 import { formatTranslationPrice } from '@/components/live-text/translation-price-format';
 import { PrimaryButton } from '@/components/ui';
@@ -149,6 +150,8 @@ export function LiveTranslationCamera({
   const [captureFailed, setCaptureFailed] = useState(false);
   const [viewSize, setViewSize] = useState<Size | null>(null);
   const [scannerStatus, setScannerStatus] = useState<LiveTextScannerStatus>('off');
+  // 読み上げ：知らせを押してやり直した回数。回ごとに「読んだ」の覚えを新しくして、また失敗した時にも読む（UX-03 中1）
+  const [noticeRetries, setNoticeRetries] = useState(0);
   // 枠のうち利用者に見えていない下の部分(pt)。画面の高さによっては、開いた時に枠の下端が下タブの下に入る
   // （iPhone 16 Proの実機で約1割）。見えていない所の文字を中央扱いにしない・帯をタブの上に出すために使う
   const frameRef = useRef<View>(null);
@@ -425,18 +428,29 @@ export function LiveTranslationCamera({
     return (
       <View style={styles.permissionBox}>
         <ThemedText style={styles.permissionText}>{t('liveTranslation.permission.required')}</ThemedText>
+        <Announce message={t('liveTranslation.permission.required')} />
         {alreadyDenied ? (
-          <Pressable style={styles.permissionBtn} onPress={() => void Linking.openSettings()}>
+          <Pressable style={styles.permissionBtn} onPress={() => void Linking.openSettings()} accessibilityRole="button">
             <ThemedText style={styles.permissionBtnText}>{t('camera.permission.openSettings')}</ThemedText>
           </Pressable>
         ) : (
-          <Pressable style={styles.permissionBtn} onPress={() => void requestPermission()}>
+          <Pressable style={styles.permissionBtn} onPress={() => void requestPermission()} accessibilityRole="button">
             <ThemedText style={styles.permissionBtnText}>{t('camera.permission.allow')}</ThemedText>
           </Pressable>
         )}
       </View>
     );
   }
+
+  const noticeLine = notice == null
+    ? null
+    : notice.status === 'unsupported'
+      ? t('liveTranslation.notice.unsupported', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
+      : notice.status === 'needs_download'
+        ? t('liveTranslation.notice.needsDownload', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
+        : t('liveTranslation.notice.failed', { language: getLanguageDisplayName(notice.sourceLanguage, t) });
+  // 読み上げ：訳が最初に出た時の短い知らせ 1 回と、使えない・失敗だけ（行が替わるたびには読まない）
+  const translationShown = !isCapturing && (labels.length > 0 || priceRows.some((row) => row.original != null));
 
   const statusLabel =
     scannerStatus === 'unavailable'
@@ -453,6 +467,10 @@ export function LiveTranslationCamera({
 
   return (
     <View style={styles.root}>
+      <Announce message={translationShown ? t('translation.done') : null} once />
+      <Announce message={scannerStatus === 'unavailable' ? t('liveTranslation.status.unavailable') : translationSupported === false ? t('liveTranslation.status.iosRequired') : null} />
+      <Announce key={noticeRetries} message={noticeLine} onceEach />
+      <Announce message={captureFailed ? t('liveTranslation.captureFailed') : null} />
       {/* ピンチ・ダブルタップは枠の中だけ。1本指のスクロールはページのまま */}
       <GestureDetector gesture={zoomGesture}>
       <View ref={frameRef} style={styles.frame} onLayout={handleLayout}>
@@ -506,16 +524,14 @@ export function LiveTranslationCamera({
               <Pressable
                 style={({ pressed }) => [styles.notice, pressed && notice.status !== 'unsupported' && styles.pressed]}
                 onPress={() => {
-                  if (notice.status !== 'unsupported') activate(notice.sourceLanguage);
+                  if (notice.status === 'unsupported') return;
+                  setNoticeRetries((n) => n + 1);
+                  activate(notice.sourceLanguage);
                 }}
                 disabled={notice.status === 'unsupported'}
                 accessibilityRole="button">
                 <ThemedText style={styles.noticeText} numberOfLines={2}>
-                  {notice.status === 'unsupported'
-                    ? t('liveTranslation.notice.unsupported', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
-                    : notice.status === 'needs_download'
-                      ? t('liveTranslation.notice.needsDownload', { language: getLanguageDisplayName(notice.sourceLanguage, t) })
-                      : t('liveTranslation.notice.failed', { language: getLanguageDisplayName(notice.sourceLanguage, t) })}
+                  {noticeLine}
                 </ThemedText>
               </Pressable>
             )}

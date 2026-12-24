@@ -1,5 +1,5 @@
 /**
- * リマインダー（PP-03）の一覧と中身（W-16a。**通知は予約しない**：W-16b）。使用中の旅行のリマインダーを、鳴る順に出す。
+ * リマインダー（PP-03）の一覧と中身（W-16a。通知の予約は `hooks/use-notification-sync.ts`＝W-16b。ここは許可の案内だけ）。使用中の旅行のリマインダーを、鳴る順に出す。
  * 完了・完了を戻すは一覧で行い、追加・編集・削除は `reminders-edit.tsx`。
  * 状態・並び・行ごとの操作の出し分け（権限）・鳴る時刻の見せ方・次に鳴る時刻は `lib/proplus/reminders-screen-core.ts`、保存の入力は `reminders-ops-core.ts`、
  * 結果から「残る・理由を出す」と二重の押下は `lib/proplus/screen-flow-core.ts`（`hooks/use-apply-flow.ts`）の純粋関数。
@@ -16,6 +16,7 @@ import { ScrollView, View } from 'react-native';
 
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
+import { NotificationPermissionNotice } from '@/components/proplus/notification-permission-notice';
 import { AccessNotice, Chip, joinSubParts, Notice, pp, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -112,6 +113,7 @@ export default function RemindersScreen() {
         </Notice>
       )}
       {rings.kind === 'none' && <ThemedText style={pp.muted}>{t('proplus.reminders.next.none', { days: PROPLUS_LIMITS.notificationWindowDays })}</ThemedText>}
+      {(rings.kind === 'next' || rings.kind === 'none') && view.items.length > 0 && <NotificationPermissionNotice />}
       {opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.reminders.subtitle', { name: opened.name })}</ThemedText>}
       {view.showAdd && <PrimaryButton title={t('proplus.reminders.add')} onPress={openNew} />}
       {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
