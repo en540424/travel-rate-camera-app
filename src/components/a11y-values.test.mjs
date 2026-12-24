@@ -23,12 +23,36 @@ function values(file, tags, names) {
 }
 
 const SPOKEN = ['Announce', 'ErrorMessage', 'Toast'];
-const WHEN = ['message', 'hold', 'quiet', 'once', 'onceEach', 'forget'];
+const WHEN = ['key', 'message', 'hold', 'quiet', 'once', 'onceEach', 'forget'];
+const NAMES = ['accessibilityLabel', 'accessibilityActions', 'onAccessibilityAction'];
+const read = (file) => norm(readFileSync(new URL(file, SRC), 'utf8'));
 const EXPECTED = JSON.parse(readFileSync(new URL('./a11y-values.expected.json', import.meta.url), 'utf8'));
 
 for (const [file, expected] of Object.entries(EXPECTED.spoken)) {
   test(`知らせの文・保留・黙る条件：${file}`, () => assert.deepEqual(values(file, SPOKEN, WHEN), expected));
 }
+// 名前と操作：カードの操作の名前と出す条件（終了した旅行に「使う」は出ない）・日付の候補／購入済み・記録一覧のボタン・入力欄の名前
+for (const [file, expected] of Object.entries(EXPECTED.names)) {
+  test(`読み上げの名前と操作：${file}`, () => assert.deepEqual(values(file, null, NAMES), expected));
+}
+
+test('記録一覧のボタンに足す名前は、メモ（無ければ金額）', () => {
+  const text = read('app/trip-records.tsx');
+  assert.ok(text.includes('const recordName = hasMemo ? item.memo!.trim() : formatHomeAmount(item.jpy_amount, item.home_currency);'));
+  assert.ok(text.includes("const actionFor = (action: string) => t('common.actionFor', { action, name: recordName });"));
+});
+
+test('翻訳タブ：離れたら away を立て、戻ったら下ろし、写真の翻訳にも渡す', () => {
+  assert.ok(read('app/(tabs)/translation.tsx').includes('useFocusEffect( useCallback(() => { setAway(false); return () => setAway(true); }, []), );'));
+  assert.deepEqual(values('app/(tabs)/translation.tsx', ['PhotoTranslationPanel'], ['away']), ['PhotoTranslationPanel away={away}']);
+});
+
+test('かざして翻訳：知らせを押してやり直すたびに、読んだ覚えを新しくする（押せない知らせでは数えない）', () => {
+  for (const file of ['components/live-text/SmartCameraLayer.tsx', 'components/live-text/LiveTranslationCamera.tsx']) {
+    assert.ok(read(file).includes("if (notice.status === 'unsupported') return; setNoticeRetries((n) => n + 1); activate(notice.sourceLanguage);"), file);
+  }
+});
+
 for (const [file, expected] of Object.entries(EXPECTED.state)) {
   test(`読み上げの状態の値：${file}`, () => assert.deepEqual(values(file, null, ['accessibilityState', 'selected']), expected));
 }

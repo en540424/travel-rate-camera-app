@@ -97,6 +97,8 @@ export function SmartCameraLayer({
   const t = useT();
   const [viewSize, setViewSize] = useState<Size | null>(null);
   const [scannerStatus, setScannerStatus] = useState<LiveTextScannerStatus>('off');
+  // 読み上げ：知らせを押してやり直した回数。回ごとに「読んだ」の覚えを新しくして、また失敗した時にも読む（UX-03 中1）
+  const [noticeRetries, setNoticeRetries] = useState(0);
   // 映像出力をsessionへ付けておくか（利用者のON/OFFとカメラ準備だけで決め、タブ切替では付け外ししない）
   const attached = enabled && cameraReady;
   // 認識結果を表示・翻訳するか
@@ -211,7 +213,7 @@ export function SmartCameraLayer({
       </Pressable>
 
       {/* 使えない・失敗だけを読む（映る行は読まない） */}
-      <Announce message={active ? noticeLine : null} onceEach forget={away} />
+      <Announce key={noticeRetries} message={active ? noticeLine : null} onceEach forget={away} />
       {active && (
         <View style={styles.bottomArea} pointerEvents="box-none">
           {unsupportedTarget != null && (
@@ -232,7 +234,9 @@ export function SmartCameraLayer({
             <Pressable
               style={({ pressed }) => [styles.notice, pressed && notice.status !== 'unsupported' && styles.pressed]}
               onPress={() => {
-                if (notice.status !== 'unsupported') activate(notice.sourceLanguage);
+                if (notice.status === 'unsupported') return;
+                setNoticeRetries((n) => n + 1);
+                activate(notice.sourceLanguage);
               }}
               disabled={notice.status === 'unsupported'}
               accessibilityRole="button">

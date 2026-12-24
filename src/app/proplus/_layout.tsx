@@ -14,12 +14,14 @@ import type { ColorValue } from 'react-native';
 
 import { ProPlusBackButton } from '@/components/proplus/proplus-back-button';
 import { ProPlusTripGate } from '@/components/proplus/proplus-trip-gate';
-import { useProPlusAccess } from '@/hooks/use-proplus';
+import { useProPlusAccess, useProPlusFeatures } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { isFirstInStack } from '@/lib/proplus/proplus-nav-core';
 
 export default function ProPlusLayout() {
   const access = useProPlusAccess();
+  // 音声翻訳を出さない版では、AI翻訳の画面の題を設定の行と同じ名前（AIテキスト翻訳）にする
+  const { hasVoice } = useProPlusFeatures();
   const t = useT();
   if (access === 'hidden') return <Redirect href="/" />;
   return (
@@ -51,7 +53,7 @@ export default function ProPlusLayout() {
         <Stack.Screen name="attachments-detail" options={{ title: t('proplus.attachments.detail.title') }} />
         <Stack.Screen name="assist" options={{ title: t('proplus.assist.title') }} />
         <Stack.Screen name="search" options={{ title: t('proplus.search.title') }} />
-        <Stack.Screen name="ai-translate" options={{ title: t('proplus.compare.aiTranslate') }} />
+        <Stack.Screen name="ai-translate" options={{ title: t(hasVoice ? 'proplus.compare.aiTranslate' : 'proplus.feature.aiText.title') }} />
         <Stack.Screen name="plans" options={{ title: t('nav.proplus.plans') }} />
         {/* 買い物マップの場所の一覧から開く記録の詳細・編集（履歴タブと同じ画面の再export。戻ると買い物マップ・2026-12-02） */}
         <Stack.Screen name="item-detail" options={{ title: t('itemDetail.title') }} />

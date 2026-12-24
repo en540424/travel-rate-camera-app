@@ -11,7 +11,7 @@
       "Announce message={speakFailed ? t('translation.tts.failed') : null} hold={away || isListening || isSpeaking}"
     ],
     "app/(tabs)/index.tsx": [
-      "Announce hold={!isCameraFocused} message={scanSpoken.prices > 0 ? t('camera.done') : ocrFailView(scanSpoken.currency).unsupported ? t('camera.ocrUnsupported.title') : t('home.ocrFail.title')}",
+      "Announce key={scanSpoken.id} hold={!isCameraFocused} message={scanSpoken.prices > 0 ? t('camera.done') : ocrFailView(scanSpoken.currency).unsupported ? t('camera.ocrUnsupported.title') : t('home.ocrFail.title')}",
       "Toast message={toastMessage} quiet={!isCameraFocused}"
     ],
     "app/proplus/ai-translate.tsx": [
@@ -29,11 +29,11 @@
       "Announce message={t('liveTranslation.permission.required')}",
       "Announce message={translationShown ? t('translation.done') : null} once",
       "Announce message={scannerStatus === 'unavailable' ? t('liveTranslation.status.unavailable') : translationSupported === false ? t('liveTranslation.status.iosRequired') : null}",
-      "Announce message={noticeLine} onceEach",
+      "Announce key={noticeRetries} message={noticeLine} onceEach",
       "Announce message={captureFailed ? t('liveTranslation.captureFailed') : null}"
     ],
     "components/live-text/SmartCameraLayer.tsx": [
-      "Announce message={active ? noticeLine : null} onceEach forget={away}"
+      "Announce key={noticeRetries} message={active ? noticeLine : null} onceEach forget={away}"
     ],
     "components/camera/CameraPreview.native.tsx": [
       "Announce message={t('camera.permission.required')} hold={!active}",
@@ -75,6 +75,38 @@
       "PlanChip selected={effectivePlan === 'annual'}",
       "PlanChip selected={effectivePlan === 'monthly'}",
       "Pressable accessibilityState={{ selected, disabled }}"
+    ]
+  },
+  "names": {
+    "app/(tabs)/calendar/index.tsx": [
+      "Pressable accessibilityLabel={t('analytics.prev.month')}",
+      "Pressable accessibilityLabel={t('analytics.next.month')}",
+      "Pressable accessibilityLabel={[ formatDateLabel(cell.dateKey, t), isToday ? t('date.today') : null, hasEntries ? t('count.records', { count: rows.length }) : null, hasCandidate ? t('converter.status.candidate') : null, hasPurchased ? t('converter.status.purchased') : null, ].filter(Boolean).join(', ')}",
+      "Pressable accessibilityActions={[ ...(item.image_uri ? [{ name: 'photo', label: t('photoTranslation.zoom.a11y') }] : []), { name: 'status', label: isPurchased ? t('home.saveTarget.candidate') : t('home.saveTarget.purchased') }, { name: 'delete', label: t('common.delete') }, ]} onAccessibilityAction={({ nativeEvent: { actionName } }) => { if (actionName === 'photo') setPhotoModalUri(item.image_uri!); else if (actionName === 'status') togglePurchased(item.id, item.is_purchased ?? 0); else if (actionName === 'delete') handleDeleteItem(item); }}",
+      "Pressable accessibilityLabel={t('photoTranslation.zoom.a11y')}"
+    ],
+    "app/trip-list.tsx": [
+      "Pressable accessibilityActions={archived ? undefined : [{ name: 'use', label: tr('tripList.useTrip') }]} onAccessibilityAction={({ nativeEvent: { actionName } }) => { if (actionName === 'use' && !archived) void handleSwitchTrip(t.id); }}"
+    ],
+    "app/trip-records.tsx": [
+      "Pressable accessibilityLabel={item.image_uri ? actionFor(t('photoTranslation.zoom.a11y')) : undefined}",
+      "Pressable accessibilityLabel={actionFor(isPurchased ? t('calendar.badge.purchased') : t('converter.status.candidate'))}",
+      "Pressable accessibilityLabel={actionFor(t('common.edit'))}",
+      "Pressable accessibilityLabel={actionFor(t('common.delete'))}"
+    ],
+    "app/trip-create.tsx": [
+      "TextInput accessibilityLabel={t('trip.form.name.label')}",
+      "TextInput accessibilityLabel={t('trip.form.rate.label')}",
+      "TextInput accessibilityLabel={t('trip.form.budget.label')}",
+      "TextInput accessibilityLabel={t('trip.form.startDate.placeholder')}",
+      "TextInput accessibilityLabel={t('trip.form.endDate.placeholder')}"
+    ],
+    "app/trip-edit.tsx": [
+      "TextInput accessibilityLabel={t('trip.form.name.label')}",
+      "TextInput accessibilityLabel={t('trip.form.rate.label')}",
+      "TextInput accessibilityLabel={t('trip.form.budget.label')}",
+      "TextInput accessibilityLabel={t('trip.form.startDate.placeholder')}",
+      "TextInput accessibilityLabel={t('trip.form.endDate.placeholder')}"
     ]
   }
 }

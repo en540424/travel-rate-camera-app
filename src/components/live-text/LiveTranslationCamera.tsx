@@ -150,6 +150,8 @@ export function LiveTranslationCamera({
   const [captureFailed, setCaptureFailed] = useState(false);
   const [viewSize, setViewSize] = useState<Size | null>(null);
   const [scannerStatus, setScannerStatus] = useState<LiveTextScannerStatus>('off');
+  // 読み上げ：知らせを押してやり直した回数。回ごとに「読んだ」の覚えを新しくして、また失敗した時にも読む（UX-03 中1）
+  const [noticeRetries, setNoticeRetries] = useState(0);
   // 枠のうち利用者に見えていない下の部分(pt)。画面の高さによっては、開いた時に枠の下端が下タブの下に入る
   // （iPhone 16 Proの実機で約1割）。見えていない所の文字を中央扱いにしない・帯をタブの上に出すために使う
   const frameRef = useRef<View>(null);
@@ -467,7 +469,7 @@ export function LiveTranslationCamera({
     <View style={styles.root}>
       <Announce message={translationShown ? t('translation.done') : null} once />
       <Announce message={scannerStatus === 'unavailable' ? t('liveTranslation.status.unavailable') : translationSupported === false ? t('liveTranslation.status.iosRequired') : null} />
-      <Announce message={noticeLine} onceEach />
+      <Announce key={noticeRetries} message={noticeLine} onceEach />
       <Announce message={captureFailed ? t('liveTranslation.captureFailed') : null} />
       {/* ピンチ・ダブルタップは枠の中だけ。1本指のスクロールはページのまま */}
       <GestureDetector gesture={zoomGesture}>
@@ -522,7 +524,9 @@ export function LiveTranslationCamera({
               <Pressable
                 style={({ pressed }) => [styles.notice, pressed && notice.status !== 'unsupported' && styles.pressed]}
                 onPress={() => {
-                  if (notice.status !== 'unsupported') activate(notice.sourceLanguage);
+                  if (notice.status === 'unsupported') return;
+                  setNoticeRetries((n) => n + 1);
+                  activate(notice.sourceLanguage);
                 }}
                 disabled={notice.status === 'unsupported'}
                 accessibilityRole="button">

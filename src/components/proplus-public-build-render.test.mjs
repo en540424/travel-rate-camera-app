@@ -326,6 +326,32 @@ test('AI翻訳の画面：公開用で音声が準備中なら、音声の節も
   }
 });
 
+test('AI翻訳の画面の題：音声翻訳を出さない版では「AIテキスト翻訳」（設定の行と同じ名前）。開発用・検証用・公開用', async () => {
+  const title = async (build, gateway) => {
+    const w = world(build, gateway);
+    const titles = {};
+    const Stack = ({ children }) => h('stack', null, children);
+    Stack.Screen = ({ name, options }) => { titles[name] = options.title; return null; };
+    const Layout = load('app/proplus/_layout.tsx', {
+      'expo-router': { Redirect: () => null, Stack },
+      '@/components/proplus/proplus-back-button': { ProPlusBackButton: () => null },
+      '@/components/proplus/proplus-trip-gate': { ProPlusTripGate: ({ children }) => h('gate', null, children) },
+      '@/hooks/use-proplus': { ...w.hook, useProPlusAccess: () => 'full' },
+      '@/i18n': { useT: () => w.t },
+      '@/lib/proplus/proplus-nav-core': { isFirstInStack: () => false },
+    }).default;
+    const r = await render(h(Layout));
+    await r.unmount();
+    return titles['ai-translate'];
+  };
+  const voice = t('proplus.compare.aiTranslate');
+  const text = t('proplus.feature.aiText.title');
+  const expected = { dev: [voice, voice, voice], qa: [voice, voice, voice], public: [text, text, voice] };
+  for (const [build, titles] of Object.entries(expected)) {
+    deepEqual([await title(build, 'none'), await title(build, 'text'), await title(build, 'voice')], titles, build);
+  }
+});
+
 /** 使えない行が 1 つも無い時に替わる文（直す前の文 → 今の文） */
 const SHORTENED = [
   ['proplusHome.intro', 'proplusHome.introAllAvailable'],

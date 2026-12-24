@@ -49,6 +49,14 @@ test('離れている間の保留：読んだ文は戻っても読み直さず�
   assert.deepEqual(said, ['結果', '次の結果']);
 });
 
+test('onceEach：やり直しで key を替えると、同じ失敗の文をまた 1 回読む', async () => {
+  const { said, Announce } = kit();
+  const at = (retries, message) => h(Announce, { key: retries, message, onceEach: true });
+  const screen = await render(at(0, '失敗'));
+  for (const [retries, message] of [[0, null], [0, '失敗'], [1, null], [1, '失敗'], [1, null], [1, '失敗']]) await screen.rerender(at(retries, message));
+  assert.deepEqual(said, ['失敗', '失敗']);
+});
+
 test('描いた時に 1 回・同じ文の描き直しでは読まない・文が変われば読む', async () => {
   const { said, show } = kit();
   const screen = await render(show('保存しました'));
