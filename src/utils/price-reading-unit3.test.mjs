@@ -348,7 +348,8 @@ test('渡す組：4 画面のどれも間違いの確かは 0 で、確かで当
 // ── 2 回目の検品の後の決め ──
 test('コロンの別の形：全角・小さいコロンと、前の空白が何個でも、下の行の後ろの印の整数を確かにしない', () => {
   for (const [currency, mark] of [['SEK', 'kr'], ['NOK', 'kr'], ['DKK', 'kr'], ['CZK', 'Kč']]) {
-    for (const head of ['29：', '29﹕', '29 :', '29  :', '29 \u3000：']) deepEqual(screens(`${head}\n90 ${mark}`, currency), NONE, `${currency} ${JSON.stringify(head)}`);
+    // 数だけの行は別の決まりでも下がるので、品名の後のコロンで見る
+    for (const head of ['29：', '29﹕', '29 :', '29  :', '29 \u3000：', 'Fotel 29：', 'Fotel 29﹕', 'Fotel 29 :', 'Fotel 29  \u3000:']) deepEqual(screens(`${head}\n90 ${mark}`, currency), NONE, `${currency} ${JSON.stringify(head)}`);
   }
   // 割れた 2 つの行の間に、別の行が挟まっても下げる（次の行だけには絞らない）
   for (const between of ['Te', 'Te 125 kr']) ok(!screens(`29:\n${between}\n90 kr`, 'SEK').main.includes(90), between);
@@ -392,4 +393,30 @@ test('コロンで終わる行を理由に下げるのは、後ろの印だけ�
   }
   equal(U.photoScreenEvidence(['x'], ['29:'], 'SEK').splitColon, true);
   equal(U.photoScreenEvidence(['29:'], ['x'], 'SEK').splitColon, true);
+});
+
+// ── 差分の検品の後の小さい直し ──
+test('時刻の後ろの `kr. 140`・`kr/pers 140`・`kr 20:30` は、時刻を額にしない', () => {
+  for (const [text, time] of [['Film 19:30 kr. 140', 19.3], ['Lör 14:00\nkr. 95', 14], ['Bio 19:30\nkr/pers 140', 19.3], ['Bio 19:30 kr/person 140', 19.3], ['19:30 kr 20:30', 19.3]]) {
+    for (const [screen, values] of Object.entries(screens(text, 'SEK'))) ok(!values.includes(time), `${screen} ${text}: ${values}`);
+  }
+  // 単位の後ろに別の値段が続く値札は、今までどおり読む
+  for (const [screen, values] of Object.entries(screens('19:50 kr/st 2 för 35 kr', 'SEK'))) ok(values.includes(19.5), screen);
+});
+
+test('NOK・DKK：スウェーデンの札の証拠は、4〜5 桁・`kronor`・空白の桁の `29:90` も', () => {
+  for (const currency of ['NOK', 'DKK']) {
+    for (const other of ['1299:50 kr', '12999:50 kr', '29:90 kronor', '1 299:50 kr', '1\u3000299:50 kr']) {
+      deepEqual(shown(`99 kr\n${other}`, currency).filter((v) => v === '◎99'), [], `${currency} ${other}`);
+    }
+    ok(shown('99 kr\n19:30 kr. 140', currency).includes('◎99'), currency);
+  }
+});
+
+test('数＋コロンだけの行が在る画面は、3 桁の後ろの印の額も候補だけ（語の在る行は 2 桁だけ）', () => {
+  for (const [currency, mark] of [['SEK', 'kr'], ['NOK', 'kr'], ['DKK', 'kr'], ['CZK', 'Kč']]) {
+    for (const head of ['1:', '12:', '129：', ' 3 : ']) deepEqual(screens(`${head}\n299 ${mark}`, currency), NONE, `${currency} ${head}`);
+    deepEqual(screens(`12:\nTe\n990 ${mark}`, currency), NONE, currency);
+    deepEqual(screens(`Lunch vecka 52:\n125 ${mark}`, currency), all([125]), currency);
+  }
 });

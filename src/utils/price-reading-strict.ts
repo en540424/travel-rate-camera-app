@@ -296,7 +296,8 @@ const krRival = (codes: string, short: string, adjectives: string, tags: string)
   new RegExp(`(?:^|[^${LETTER}])(?:${adjectives})${HS}+(?:kronor|kronur|kroner|krona|krone|krónur|króna|kr)(?![${LETTER}])`, 'i'),
 ];
 /** NOK・DKK の旅行では、`19:90 kr`（コロンの小数はスウェーデンの書き方）も証拠 */
-const COLON_KR = new RegExp(`(?:^|[^\\d:])\\d{1,3}:\\d{2}${HS}?kr(?![${LETTER}])(?!\\.?${HS}*\\d)`, 'i');
+/** \`19:90 kr\` の形は \`COLON_DECIMAL\` と同じ（4〜5 桁・\`kronor\`。桁の空白は、後ろの 3 桁で当たる） */
+const COLON_KR = new RegExp(`(?:^|[^\\d:])(?:\\d{1,3}|\\d{4,5}):\\d{2}${HS}?(?:kr|kronor)(?![${LETTER}])(?!\\.?${HS}*\\d)`, 'i');
 const SWEDISH = 'svenska|svensk|svenske|svenskt|swedish';
 const NORWEGIAN = 'norska|norsk|norske|norskt|norwegian';
 const DANISH = 'danska|dansk|danske|danskt|danish';
@@ -521,13 +522,15 @@ export type StrictScreen = {
 
 /** 数＋コロン（全角・小さい形も）で終わる行。下の行の 2 桁は、この数の小数かもしれない */
 const COLON_END = /\d\s*[:\uff1a\ufe55]\s*$/;
+/** 数＋コロンだけの行（\`1:\`）。桁の区切りがコロンに読まれた頭の組かもしれない */
+const COLON_ONLY = /^\s*\d[\d.\s]*[:\uff1a\ufe55]\s*$/;
 
 const KRONA = String.raw`(?:kr\.?|kronor|SEK)(?![A-Za-z\u00c0-\u024f])`;
 /**
  * 単位 3：`19:90 kr` のコロンは小数（後ろに自分の印 `kr`・`kronor`・`SEK` が接し、前が `kl` でない時だけ）。
- * 後ろに数が続けば読まない。続くのが同じ形の値段（`39:90 kr`）の時は読む
+ * 後ろに数が続けば読まない（`kr. 140`・`kr/pers 140` の前は時刻）。続くのが自分の印の付いた同じ形の値段（`39:90 kr`）の時は読む
  */
-const COLON_DECIMAL = new RegExp(`(^|[^:\\d])(\\d{1,3}(?:[ \\u00a0\\u2009\\u202f\\u3000]\\d{3})?|\\d{4,5}):(\\d{2})(?=${HS}?${KRONA}(?:(?!${HS}*\\d)|(?=${HS}*\\d{1,5}:\\d{2}${HS}?${KRONA})))`, 'g');
+const COLON_DECIMAL = new RegExp(`(^|[^:\\d])(\\d{1,3}(?:[ \\u00a0\\u2009\\u202f\\u3000]\\d{3})?|\\d{4,5}):(\\d{2})(?=${HS}?${KRONA}(?!\\.?${HS}*\\/${HS}*pers(?:on)?\\.?${HS}*\\d)(?:(?!\\.?${HS}*\\d)|(?=${HS}*\\d{1,5}:\\d{2}${HS}?${KRONA})))`, 'g');
 export const colonAsDecimal = (line: string): string => line.replace(COLON_DECIMAL, (all, before: string, whole: string, cents: string, at: number) =>
   (/(?:^|[^a-z])kl\.?\s*$/i.test(line.slice(0, at + before.length)) ? all : `${before}${whole},${cents}`));
 
@@ -542,7 +545,7 @@ export function strictScreen(currency: string, lines: readonly string[]): Strict
   return {
     rival: lines.some((line) => s.rival.some((re) => re.test(line))),
     splitCents: !comma && lines.some((line) => CENTS_LINE.test(line)),
-    splitWhole: lines.some((line) => whole.test(line)),
+    splitWhole: lines.some((line) => whole.test(line) || (s.colonSplit === true && COLON_ONLY.test(line))),
     splitColon: s.colonSplit === true && lines.some((line) => COLON_END.test(line)),
     cents: s.cents !== undefined && lines.some((line) => s.cents!.test(line)),
     broken: s.nextLine === undefined ? new Set() : brokenDigits(s.nextLine, lines),
