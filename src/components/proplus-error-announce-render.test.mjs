@@ -29,7 +29,7 @@ function screenFocus() {
   };
 }
 
-function kit({ Text = host('text'), View = host('view'), useIsFocused } = {}) {
+function kit({ Text = host('text'), View = host('view'), useIsFocused, settled = true } = {}) {
   const said = [];
   const focus = screenFocus();
   const announce = load('hooks/use-announce.ts', { 'react-native': { AccessibilityInfo: { announceForAccessibility: (s) => said.push(s) }, Platform: { OS: 'ios' } } });
@@ -38,11 +38,35 @@ function kit({ Text = host('text'), View = host('view'), useIsFocused } = {}) {
     'react-native': { Pressable: host('pressable'), View, StyleSheet: { create: (s) => s } },
     '@/components/themed-text': { ThemedText: Text },
     '@/hooks/use-announce': announce,
+    '@/hooks/use-proplus': { useRightsSettled: () => settled, useRightsState: () => (settled ? 'settled' : 'checking'), useRetryRights: () => () => {} },
     '@/i18n': { useT: () => (key) => key },
     '@/theme/tokens': { color: {}, radius: {}, spacing: {} },
   });
   return { said, ui, focus, announce };
 }
+
+test('AccessNotice：権利の確認が済むまで契約の帯を出さない。読めない時の理由は待たずに出す', async () => {
+  for (const settled of [false, true]) {
+    const { ui } = kit({ settled });
+    for (const [access, key] of [['read_only', 'proplus.ui.access.readOnly'], ['upsell', 'proplus.ui.access.upsell']]) {
+      const screen = await render(h(ui.AccessNotice, { access }));
+      equal(screen.text(), settled ? `${key}|nav.proplus.plans| ›` : 'currentPlan.checking', `${access} ${settled}`);
+      await screen.unmount();
+    }
+    const notice = await render(h(ui.Notice, { contract: true }, '案内'));
+    equal(notice.text(), settled ? '案内' : '');
+    await notice.unmount();
+    const plain = await render(h(ui.Notice, {}, '案内'));
+    equal(plain.text(), '案内');
+    await plain.unmount();
+    const full = await render(h(ui.AccessNotice, { access: 'full' }));
+    equal(full.text(), '');
+    await full.unmount();
+    const blocked = await render(h(ui.AccessNotice, { access: 'read_only', blocked: 'x' }));
+    equal(blocked.text(), 'proplus.ui.access.blocked');
+    await blocked.unmount();
+  }
+});
 
 test('ProPlusError：出た時に 1 回・描き直しでは読まない・消えてまた出たら読む・何行でも 1 回', async () => {
   const { said, ui } = kit();

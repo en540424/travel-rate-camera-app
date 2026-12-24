@@ -230,7 +230,7 @@ export const ATTACHMENT_SUBTITLE_KEYS = {
 function ownerLine(owner: AttachmentOwner, state: Partial<OwnerRowsState> | undefined): { ownerKey: MessageKey | null; ownerParams?: Params } {
   if (owner.type === 'trip') return { ownerKey: null };
   const row = state?.events && state.notes && state.listItems ? findOwnerRow(state as OwnerRowsState, owner) : null;
-  return row ? { ownerKey: ATTACHMENT_OWNER_OF_KEYS[owner.type], ownerParams: { title: row.title } } : { ownerKey: ATTACHMENT_OWNER_KEYS[owner.type] };
+  return row ? { ownerKey: ATTACHMENT_OWNER_OF_KEYS[owner.type], ownerParams: { title: row.title ?? '' } } : { ownerKey: ATTACHMENT_OWNER_KEYS[owner.type] };
 }
 
 export function formatMegabytes(bytes: number): string {
@@ -351,7 +351,7 @@ export function buildAttachmentsListView(args: {
   const limit = attachmentLimitView(args.state.attachments, args.tripId, owner);
   const row = owner.type === 'trip' ? null : findOwnerRow({ events: [], notes: [], listItems: [], ...args.state }, owner);
   return {
-    subtitle: owner.type === 'trip' || row === null ? null : { key: ATTACHMENT_SUBTITLE_KEYS[owner.type], params: { title: row.title } },
+    subtitle: owner.type === 'trip' || row === null ? null : { key: ATTACHMENT_SUBTITLE_KEYS[owner.type], params: { title: row.title ?? '' } },
     readOnlyEmptyKey: owner.type === 'trip' ? 'proplus.attachments.empty.readOnly' : 'proplus.attachments.empty.readOnlyOwner',
     rows,
     limit,

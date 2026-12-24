@@ -65,9 +65,17 @@ test('互換1：欄の無い今のファイルは、読んで保存し直すと�
 
 test('互換2：今ある予定の eventRange・重なり・表示・Google の URL・端末のカレンダーは今と同じ（違うのは終日の複数日の時刻の文だけ）', () => {
   for (const [name, e] of Object.entries(OLD_ROWS)) {
-    assert.deepEqual(T.eventRange(e), Old.eventRange(e), name);
+    // 夏時間で無い時刻に始まる行だけは変えた：今は終わりが始まりより前（負の長さ）になるので、終わりを始まりに揃える
+    let range = Old.eventRange(e);
+    let payload = Old.toCalendarPayload(e, 'P', tJa);
+    if (name === '夏時間で無い時刻') {
+      assert.ok(range.end < range.start);
+      range = { start: range.start, end: range.start };
+      payload = { ...payload, endDate: payload.startDate };
+    }
+    assert.deepEqual(T.eventRange(e), range, name);
     assert.equal(T.googleCalendarUrl(e, 'P'), Old.googleCalendarUrl(e, 'P'), name);
-    assert.deepEqual(T.toCalendarPayload(e, 'P', tJa), Old.toCalendarPayload(e, 'P', tJa), name);
+    assert.deepEqual(T.toCalendarPayload(e, 'P', tJa), payload, name);
     for (const lang of APP_LANGUAGES) {
       const t = createTranslator(DICTIONARIES, lang);
       const want = name === '終日の複数日' ? t('proplus.event.allDayUntil', { date: t('date.monthDayShort', { month: '12', day: '22' }) }) : Old.formatEventTime(e, t);
@@ -83,7 +91,8 @@ test('互換2：今ある予定の eventRange・重なり・表示・Google の 
 test('互換2：射影の終わりは今と同じ（違うのは、始まりより前の終わりを出さない事だけ）', () => {
   for (const [name, e] of Object.entries(OLD_ROWS)) {
     const oldEnd = e.endsLocal ? (Old.localToDate(e.endsLocal, e.tz, e.allDay)?.toISOString() ?? null) : null;
-    const want = name === '逆順' || name === '終日の逆順' ? null : oldEnd;
+    // 夏時間で無い時刻に始まる行は、始まりが先の時刻（03:30）へ進むので、終わりは始まりに揃える
+    const want = name === '逆順' || name === '終日の逆順' ? null : name === '夏時間で無い時刻' ? '2026-03-08T07:30:00.000Z' : oldEnd;
     for (const got of projectedEnds({ ...e, id: 'ev1' })) assert.equal(got, want, name);
   }
 });

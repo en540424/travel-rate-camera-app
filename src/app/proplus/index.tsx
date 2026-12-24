@@ -18,7 +18,7 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { SettingRow } from '@/components/ui/SettingRow';
 import { canConsult } from '@/config/assist-gate';
 import { PRO_PLUS_QA } from '@/config/feature-flags';
-import { useProPlusAccess, useProPlusData, useProPlusFeatures, useProPlusSimulated } from '@/hooks/use-proplus';
+import { useProPlusAccess, useProPlusData, useProPlusFeatures, useProPlusSimulated, useRightsState } from '@/hooks/use-proplus';
 import { usePlanTier } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
 import { countLiveAttachments } from '@/lib/proplus/attachments-screen-core';
@@ -35,6 +35,7 @@ export default function ProPlusHome() {
   const simulated = useProPlusSimulated();
   const devPlanNotice = useDevPlanNoticeText();
   const planTier = usePlanTier(); // 本物の契約（開発ビルドの「契約を装う」ではない）
+  const rights = useRightsState(); // 済むまでは契約中の人も Free に見えるので、プランの名前を出さない。確認中だけ押せない（失敗の時の再試行はプラン画面にも在る）
   const { features, hasPreparing } = useProPlusFeatures();
   const { data, blockedReason, loadStatus, deleteIncomplete } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
@@ -73,7 +74,7 @@ export default function ProPlusHome() {
       </SectionCard>
       {/* 3プランの比較・購入・アップグレード・復元・現在の契約。既存のProの利用者のアップグレードもここから */}
       <SectionCard padding={0}>
-        <SettingRow label={t('nav.proplus.plans')} value={tierLabel(planTier, t)} onPress={() => router.push('/proplus/plans')} />
+        <SettingRow label={t('nav.proplus.plans')} value={rights === 'settled' ? tierLabel(planTier, t) : t(rights === 'checking' ? 'currentPlan.checking' : 'currentPlan.failed.title')} shrinkValue={rights !== 'settled'} onPress={rights === 'checking' ? undefined : () => router.push('/proplus/plans')} />
       </SectionCard>
     </ScrollView>
   );

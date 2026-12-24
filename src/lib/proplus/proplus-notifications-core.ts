@@ -80,7 +80,7 @@ export function desiredNotifications(state: ProPlusStateV2, now: Date, endedTrip
     const ms = fire.getTime();
     if (!(ms > nowMs && ms <= endMs)) continue;
     const ev = r.target.type === 'event' ? state.events.find((e) => e.id === (r.target as { eventId: string }).eventId && isLive(e)) : undefined;
-    const eventTitle = ev ? ev.title : null;
+    const eventTitle = ev ? ev.title ?? '' : null;
     out.push({ reminderId: r.id, fireAt: fire.toISOString(), title: r.title, eventTitle, sig: textSig(r.title, eventTitle), ms });
   }
   out.sort((a, b) => a.ms - b.ms || a.reminderId.localeCompare(b.reminderId));

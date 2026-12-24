@@ -388,7 +388,7 @@ export function buildSearchView(i: {
   const names = i.names;
   const F = SEARCH_FIELDS;
   const byKind: Record<Exclude<SearchGroupKind, 'history'>, SearchGroupView> = {
-    events: groupOf('events', r.events, r.events.items.map((e) => rowOf('events', e.id, e.title, F.events(e), [e.memo], e.tripId, names, parsed,
+    events: groupOf('events', r.events, r.events.items.map((e) => rowOf('events', e.id, e.title ?? '', F.events(e), [e.memo], e.tripId, names, parsed,
       { kind: 'event_time', startsLocal: e.startsLocal, endsLocal: e.endsLocal, allDay: e.allDay, tz: e.tz, endsTz: e.endsTz }))),
     places: groupOf('places', r.places, r.places.items.map((p) => rowOf('places', p.id, p.name, F.places(p), [p.memo], p.tripId, names, parsed))),
     notes: groupOf('notes', r.notes, r.notes.items.map((n) => rowOf('notes', n.id, n.title, F.notes(n), [n.body], n.tripId, names, parsed))),

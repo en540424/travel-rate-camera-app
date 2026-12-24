@@ -103,7 +103,7 @@ export default function RemindersScreen() {
       <AccessNotice access={access} />
       {screen.notice !== null && <Notice tone="danger">{t(REMINDERS_WRITE_NOTICE_KEYS[screen.notice])}</Notice>}
       {banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}
-      {rings.kind === 'hidden' && rings.ringsOff && <Notice>{t('proplus.reminders.ringsOff')}</Notice>}
+      {rings.kind === 'hidden' && rings.ringsOff && <Notice contract>{t('proplus.reminders.ringsOff')}</Notice>}
       {rings.kind === 'ended' && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}
       {rings.kind === 'next' && (
         <Notice>

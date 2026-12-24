@@ -539,7 +539,8 @@ test('記録の紐付けの付け外し（検品 P8）：閲覧のみ・保存�
 
 test('場所の記録の札：閲覧のみは紐付いた物を選んでから上限で切る（新しい順の上限より後の紐付きも出る）', () => {
   const records = Array.from({ length: 70 }, (_, i) => ({ id: i + 1 }));
-  const ids = (access) => S.buildPlaceRecordsView({ access, records, linked: new Set([65]) }).map((r) => r.id);
+  const ids = (access) => S.buildPlaceRecordsView({ access, records, linked: new Set([65]), pinned: new Set([65]), pages: 1 }).rows.map((r) => r.id);
   assert.deepEqual(ids('read_only'), [65]);
-  assert.deepEqual(ids('full'), records.slice(0, S.PLACE_RECORD_CHIPS_MAX).map((r) => r.id));
+  // 書ける人も、紐付いた物が先（残りは新しい順の今までの並び）
+  assert.deepEqual(ids('full'), [65, ...records.slice(0, S.PLACE_RECORD_CHIPS_MAX - 1).map((r) => r.id)]);
 });

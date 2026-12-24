@@ -246,7 +246,8 @@ function tripEvents(state: Pick<ProPlusStateV2, 'events'>, tripId: number): Trip
 /** ある日の予定：開始日がその日（予定の画面と同じ）と、前の日から続いている予定 */
 function eventsOfDay(events: TripEvent[], date: string): { starting: TripEvent[]; continuing: TripEvent[] } {
   return {
-    starting: groupEventsByDay(events).find((d) => d.date === date)?.events ?? [],
+    // その日の予定だけを並べる（全部を渡すと、ほかの日の分まで時刻帯の計算が走る）
+    starting: groupEventsByDay(events.filter((e) => dayOf(e.startsLocal) === date))[0]?.events ?? [],
     continuing: continuingOn(events, date),
   };
 }
@@ -264,7 +265,9 @@ function once<K, V>(f: (key: K) => V): (key: K) => V {
 
 /** 重なりの組。予定の画面と同じ並びで `findOverlaps` へ渡す（同じ組・同じ順） */
 function overlapsOf(events: TripEvent[]): [TripEvent, TripEvent][] {
-  return findOverlaps(groupEventsByDay(events).flatMap((d) => d.events));
+  // `findOverlaps` は始まりの瞬間で並べ直すので、渡す順が効くのは同じ瞬間の組だけ。開始の文字 → 題で足りる（時刻帯の計算を重ねない）
+  const title = (e: TripEvent) => (typeof e.title === 'string' ? e.title : '');
+  return findOverlaps([...events].sort((a, b) => a.startsLocal.localeCompare(b.startsLocal) || title(a).localeCompare(title(b))));
 }
 
 function toOverlap([a, b]: [TripEvent, TripEvent], spanning: (e: TripEvent) => boolean): HubOverlap {

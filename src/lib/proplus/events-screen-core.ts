@@ -160,7 +160,7 @@ export function openEventDraft(args: {
   // 終わりの日は、始まりの日と違う時だけ欄に出す（保存で始まりの日に付け直して捨てないように、ここで保つ）
   const endDate = cur?.endsLocal?.slice(0, 10) ?? '';
   return {
-    title: cur?.title ?? '',
+    title: typeof cur?.title === 'string' ? cur.title : '',
     kind: cur?.kind ?? 'sightseeing',
     allDay: cur?.allDay ?? false,
     date: cur?.startsLocal.slice(0, 10) ?? initialDate ?? args.formTrip?.started_at?.slice(0, 10) ?? args.today,
@@ -219,7 +219,7 @@ export function eventDuplicate(args: { draft: EventDraft; tripId: number; events
 
 /** 重複の確認の文の値（開始は `T` を空白にして出す） */
 export function duplicateParams(dup: Pick<TripEvent, 'title' | 'startsLocal'>): { title: string; start: string } {
-  return { title: dup.title, start: dup.startsLocal.replace('T', ' ') };
+  return { title: dup.title ?? '', start: dup.startsLocal.replace('T', ' ') };
 }
 
 /**
@@ -259,7 +259,9 @@ export function eventLengthLine(draft: Pick<EventDraft, 'allDay' | 'date' | 'tim
   const r = eventRange(range);
   if (r === null) return null;
   const minutes = Math.round((r.end.getTime() - r.start.getTime()) / 60_000);
-  return minutes < 0 ? null : t('proplus.event.length.time', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+  // 夏時間で無い時刻に始まる予定は `eventRange` が長さ 0 にする。違う時刻を入れたのに「0 分」とは出さない
+  const collapsed = minutes === 0 && range.endsTz === null && range.endsLocal !== range.startsLocal;
+  return minutes < 0 || collapsed ? null : t('proplus.event.length.time', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
 }
 
 // ─── 部品の出し分け ───────────────────────────────────────────────────────────────────

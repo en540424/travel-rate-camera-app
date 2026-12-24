@@ -7,7 +7,7 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
+import { useProPlusAccess, useProPlusData, useRightsState } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { placeForRecord } from '@/lib/proplus/places-core';
 import { color, radius } from '@/theme/tokens';
@@ -51,13 +51,23 @@ export function RecordPlaceRow({ historyId, tripId }: { historyId: number; tripI
   const t = useT();
   const access = useProPlusAccess();
   const { data, status } = useProPlusData();
+  const rights = useRightsState();
   if (status !== 'ready') return null;
   const place = placeForRecord(historyId, data.links, data.places);
   // 閲覧のみ（以前の Pro+ のデータ）で場所が無い記録は、行を出さない（登録できないため）
   if (!place && access === 'read_only') return null;
-  const value = place ? place.name : access === 'full' ? t('itemDetail.place.add') : t('itemDetail.place.upsell');
+  // 権利の確認が済むまでは、契約中の人も案内の対象に見える：「Pro+ の機能」と言わず、プラン画面へも進ませない
+  const unsettled = !place && access !== 'full' && rights !== 'settled';
+  const value = place
+    ? place.name
+    : access === 'full'
+      ? t('itemDetail.place.add')
+      : unsettled
+        ? t(rights === 'checking' ? 'currentPlan.checking' : 'currentPlan.failed.title')
+        : t('itemDetail.place.upsell');
   return (
     <Pressable
+      disabled={unsettled}
       onPress={() =>
         place
           ? router.push({ pathname: '/proplus/place-edit', params: { id: place.id } })
@@ -74,7 +84,7 @@ export function RecordPlaceRow({ historyId, tripId }: { historyId: number; tripI
         </View>
       </View>
       <ThemedText style={[styles.rowValue, !place && styles.rowValueAction]} numberOfLines={1}>
-        {value} ›
+        {value}{unsettled ? '' : ' ›'}
       </ThemedText>
     </Pressable>
   );

@@ -31,6 +31,7 @@ function kit() {
     '@/components/themed-text': { ThemedText: rec('ThemedText') },
     '@/theme/tokens': tokens,
     '@/i18n': { useT: () => t },
+    '@/hooks/use-proplus': { useRightsSettled: () => true, useRightsState: () => 'settled' },
     ...extra,
   });
   return { seen, said, of, rec, t, part };

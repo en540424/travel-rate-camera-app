@@ -396,7 +396,7 @@ function realWorld(customerInfo, { restoreTo = null, lang = 'ja' } = {}) {
     '@/config/feature-flags': { SHOW_PRO: true, SHOW_PRO_PLUS: true, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
     '@/config/limits': { FREE_LIMITS: { saves: 10, trips: 1 } },
     '@/hooks/use-purchases': hooks,
-    '@/hooks/use-proplus': { useProPlusFeatures: () => ({ features: [], comparison: [], hasAi: false }), useProPlusSimulated: () => false },
+    '@/hooks/use-proplus': { useProPlusFeatures: () => ({ features: [], comparison: [], hasAi: false }), useProPlusSimulated: () => false, useRightsSettled: () => true, useRightsState: () => 'settled', useRetryRights: () => ({ busy: false, retry() {} }) },
     '@/i18n': { useT: () => t },
     '@/lib/plan-change-core': changeCore,
     '@/lib/plan-tier': planTierModule,

@@ -138,7 +138,7 @@ function nextHero(i: HubScreenInput, plus: ReadyPlus, tripId: number, e: TripEve
     // 「今日」かは、要約の「今日」と比べる（端末の日付で比べない）
     label: t('proplus.hub.next', { date: date === plus.today?.date ? t('date.today') : formatDayLabel(date, t) }),
     time: e.allDay ? t('proplus.event.allDay') : i.eventTime({ ...e, endsLocal: null }),
-    title: e.title,
+    title: e.title ?? '',
     sub: join([until, eventKindLabel(e.kind, t), placeName(i.data, e.placeId), overlapIdsOf(plus).has(e.id) ? t('proplus.schedule.overlapRow') : null, e.allDay ? null : eventZoneNote(e, i.deviceTz, t)], t),
     href: scheduleHref(e, tripId, i.activeTripId),
     reminder: reminderLine(i, plus, tripId),
@@ -232,7 +232,7 @@ function todayOf(i: HubScreenInput, base: TripBase, plus: ReadyPlus): HubSection
   const overlapped = overlapIdsOf(plus);
   const row = (e: TripEvent, time: string): HubEventRow => ({
     id: e.id,
-    title: t('proplus.event.rowTitle', { time, title: e.title }),
+    title: t('proplus.event.rowTitle', { time, title: e.title ?? '' }),
     sub: join([eventKindLabel(e.kind, t), placeName(i.data, e.placeId), overlapped.has(e.id) ? t('proplus.schedule.overlapRow') : null, eventZoneNote(e, i.deviceTz, t)], t),
     href: scheduleHref(e, tripId, i.activeTripId),
   });

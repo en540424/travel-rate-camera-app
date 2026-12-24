@@ -898,7 +898,9 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
       if (!isLive(e) || e.tripId !== trip.id || !validId(e.id)) continue;
       const r = eventRange(e);
       if (!r) continue;
-      rows.push({ e, startMs: r.start.getTime(), endIso: e.endsLocal && hasUsableEnd(e) ? (localToDate(e.endsLocal, endZone(e), e.allDay)?.toISOString() ?? null) : null });
+      const endIso = e.endsLocal && hasUsableEnd(e) ? (localToDate(e.endsLocal, endZone(e), e.allDay)?.toISOString() ?? null) : null;
+      // 夏時間で無い時刻の始まりは先の時刻へ進むので、終わりを始まりより前にしない（`eventRange` と同じ）
+      rows.push({ e, startMs: r.start.getTime(), endIso: endIso !== null && Date.parse(endIso) < r.start.getTime() ? r.start.toISOString() : endIso });
     }
     upcomingTotal = rows.filter((x) => x.startMs > nowMs).length;
     const dateOf = (x: EventRow) => x.e.startsLocal.slice(0, 10);

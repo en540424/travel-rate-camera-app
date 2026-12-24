@@ -615,7 +615,8 @@ test('時刻帯の境目：夏時間の日の空きは実際の長さ・日付�
       ev('arr', '2026-12-20T09:00', null, { tz: 'Pacific/Honolulu' }),
     ],
   }), { tz: 'Asia/Tokyo' });
-  assert.deepEqual(line.events, ['arr', 'dep']);
+  // 今日の予定の並びは瞬間の順（東京 18:00 はホノルル 09:00 より先）。下の空きと同じ順
+  assert.deepEqual(line.events, ['dep', 'arr']);
   assert.deepEqual(line.gaps, [{ afterId: 'dep', beforeId: 'arr', minutes: 540, endAssumed: false }]);
 });
 

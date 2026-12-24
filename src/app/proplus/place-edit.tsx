@@ -177,7 +177,10 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   // 紐付けの候補：この場所の旅行（新規なら開いた時の旅行）の記録。既存の場所は登録時の旅行のまま。記録の詳細から来た時は、その記録の旅行
   const records = useTripRecords(tripId !== null ? [tripId] : []);
   const linked = placeLinkedHistoryIds(data.links, placeId);
-  const shownRecords = buildPlaceRecordsView({ access, records, linked });
+  // 並びは開いた時の紐付きで固定する。続きは押すごとに 1 区切りずつ出す
+  const [pinnedLinks] = useState(() => linked);
+  const [recordPages, setRecordPages] = useState(1);
+  const shownRecords = buildPlaceRecordsView({ access, records, linked, pinned: pinnedLinks, pages: recordPages });
   const linkRecord = linkRecordOf(records, linkHistoryId);
   // 他の旅行の場所を開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
   const otherTrip = editOtherTripNotice({
@@ -334,12 +337,12 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
           {controls.toggleLinkEnabled && <ThemedText style={pp.muted}>{t('proplus.place.records.help')}</ThemedText>}
           {records.length === 0 ? (
             <ThemedText style={pp.muted}>{t('proplus.place.records.empty')}</ThemedText>
-          ) : shownRecords.length === 0 ? (
+          ) : shownRecords.rows.length === 0 ? (
             // 紐付きが在るのに出せないのは、読む上限（新しい順に 500 件）の外など。「無い」とは言わない
             linked.size > 0 ? null : <ThemedText style={pp.muted}>{t('proplus.map.card.noRecords')}</ThemedText>
           ) : (
             <View style={pp.chips}>
-              {shownRecords.map((h) => (
+              {shownRecords.rows.map((h) => (
                 <Chip
                   key={h.id}
                   label={t('proplus.place.record.label', {
@@ -354,6 +357,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
               ))}
             </View>
           )}
+          {shownRecords.more > 0 && <GhostButton title={t('proplus.place.events.more', { count: shownRecords.more })} tone="primary" onPress={() => setRecordPages((n) => n + 1)} />}
           {controls.showDelete && <GhostButton title={t('proplus.place.delete.button')} tone="danger" disabled={!controls.deleteEnabled} onPress={remove} />}
         </>
       )}
