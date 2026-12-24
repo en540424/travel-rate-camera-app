@@ -94,6 +94,7 @@ function world(build, gateway, old = false, lang = 'ja') {
         return h('row', null, label, value ?? '');
       },
     },
+    '@/components/proplus/share-inbox-notice': { ShareInboxNotice: () => null },
     '@/config/assist-gate': { canConsult: () => false },
     '@/config/feature-flags': flags,
     '@/hooks/use-proplus': hook,
