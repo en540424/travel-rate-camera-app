@@ -143,6 +143,8 @@ async function look(context, lang, width, screen, external) {
       const all = [document.body.innerText, ...[...document.querySelectorAll('input, textarea')].flatMap((el) => [el.value, el.placeholder])].join(' ').replace(/\s+/g, ' ').toLowerCase();
       return need.every((n) => all.includes(n)) && !all.includes(loading);
     }, { need: wanted.map(plain), loading: plain(t('proplus.ui.loading')) }, { timeout: SCREEN_TIMEOUT_MS }).catch(() => undefined);
+    // Web の入力欄だけが持つ「中身に合わせた最小の幅」を外す（実機の並べ方〈Yoga〉には無く、`flex: 1` の欄は親の幅まで縮む）。アプリが決めた最小の幅は class なので残る
+    await page.addStyleTag({ content: 'input, textarea { min-width: 0 }' });
     await page.waitForTimeout(300);
     seen = await page.evaluate(measure);
     url = page.url();
