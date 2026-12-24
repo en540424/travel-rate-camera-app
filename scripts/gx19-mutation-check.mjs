@@ -516,6 +516,12 @@ const MUTANTS = [
   { id: "GX19-U4-131 Fr の後ろの Uhr・h", file: STRICT, find: "|[^\\S\\r\\n]*(?:uhr|h)(?![A-Za-z])|", replace: "|" },
   { id: "GX19-U4-132 CHF の倍の語 mio", file: STRICT, find: "scale: String.raw`mio|mrd|", replace: "scale: String.raw`mrd|" },
   { id: "GX19-U4-133 横線の後ろに数字が続く額を確かに", file: STRICT, find: "dashTouching: /^\\.[-\\u2013\\u2014]{1,2}\\d/,", replace: "" },
+  { id: "GX19-U4-134 air conditioner を見ない", file: STRICT, find: "air[\\s-]?con(?:d(?:itioners?|itioning)?)?", replace: "aircon" },
+  { id: "GX19-U4-135 タイヤの区切りの - と |", file: STRICT, find: "[\\/\\-|]?", replace: "\\/?" },
+  { id: "GX19-U4-137 道の mins", file: STRICT, find: "|access|mins?|km)", replace: "|access|min|km)" },
+  { id: "GX19-U4-138 on the の後ろの 3 桁", file: STRICT, find: "the[^\\S\\r\\n]+R[^\\S\\r\\n]?\\d{1,3}(?!\\d)", replace: "the[^\\S\\r\\n]+R[^\\S\\r\\n]?\\d{1,2}(?!\\d)" },
+  { id: "GX19-U4-139 冷媒の btu", file: STRICT, find: "|btu)(?![A-Za-z])", replace: ")(?![A-Za-z])" },
+  { id: "GX19-U4-140 休みの語の前の境目", file: STRICT, find: "(?:^|[^${LETTER}])(?:geschlossen|", replace: "(?:geschlossen|" },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });

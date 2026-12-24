@@ -1,6 +1,6 @@
-# GX-19 単位 4：CHF・ZAR・AED・SAR・EGP の値札の読み取り（実装済み・門は閉じたまま）
+# GX-19 単位 4：CHF・ZAR・AED・SAR・EGP の値札の読み取り（実装済み・独立検品 合格（2026-12-25）・門は閉じたまま）
 
-**実装済み。5 通貨とも門は閉じたまま（`OPEN_SPEC_CURRENCIES` に足していない）。** 実装後の独立検品の直しと決定は §0-3。下の §0-1・§0-2・§9-2 は、設計の時の記録。
+**実装済み・独立検品 合格（2026-12-25）。5 通貨とも門は閉じたまま（`OPEN_SPEC_CURRENCIES` に足していない）。** 実装後の独立検品の直しと決定は §0-3。下の §0-1・§0-2・§9-2 は、設計の時の記録。
 
 | 版 | 日付 | 内容 |
 |---|---|---|
@@ -115,7 +115,7 @@
 3. ZAR：`entrance`・`entry`・`access`・`min`・`mins`・`km` と `from` が同じ行に在れば `rivalLine`（道の `from` が値段の証拠に化けるため）。`on the R62`・`along the R62` も
 4. CHF・ZAR：量の証拠の式は大文字と小文字を分ける（`5G`・`3 G` を量にしない）。`g`・`ml`・`mL`・`dl`・`dL` は今までどおり。大文字の `G`（`500G`）は量に数えなくなる
 5. CHF：`rivalBefore` に休みの語（`geschlossen`・`betriebsferien`・`ferien`・`fermé`・`chiuso`。額との間の `ab` などは 16 字まで）
-6. ZAR：`inverter`・`refrigerant`・`aircon`・`btu` の在る行の、`R`＋1〜3 桁は値段に数えない（`numbered.anyLine`。同じ行の 4 桁の額は下げない）
+6. ZAR：`inverter`・`refrigerant`・`aircon`（`air con`・`air conditioner`・`air conditioning` も）・`btu` の在る行の、`R`＋1〜3 桁は値段に数えない（`numbered.anyLine`。同じ行の 4 桁の額は下げない）
 7. CHF：`N.–`（`.-`・`.—` も）のすぐ後ろに数字が続く額（`Fr. 24.–28.`・`Fr. 4.–50`）は、候補だけ（`dashTouching`）。空白を挟んだ形は対象外
 
 **消した**（動きが変わらない事を確かめた）：EGP の弱い印の `£`・右の半分の行の「2 桁だけ」（`cents4`）。検品が挙げた `Fr` の後ろの `Uhr`／`h` は、`Fr 8 h Fr. 12.–` の 8 が確かになるので**消していない**。
@@ -128,6 +128,18 @@
 - 外貨の行を消した後の文で証拠を作るので、メインだけ確かになる事が在る：メインは今は候補しか使わないので、動きは変えない
 
 **規則の不足（直していない）**：印の無いコンマの小数（`26,00/kg`・`9,50`）は、候補にも出ない（検品で 2 額）。
+
+**締めの直し（2026-12-25）**：冷媒の語を `Air Conditioner` にも当てる・タイヤの区切りが `-`・`|` に化けた形も（`31 10.5 R15` は足さない）。
+
+**残る動き（直していない。数が「確か」になりうる）**
+
+- タイヤ：`195 65`⏎`R15` のように行が切れた形。ZAR：`R 638`⏎`Food premises`（`acceptability` の無い証明書）。冷蔵庫の冷媒 `R600`（値段と区別できないので語を足さない）
+- CHF：休みの語が次の行に分かれた形（`Betriebsferien`⏎`Fr. 24.12`）と、一覧に無い語（`Ruhetag` ほか）
+
+**代償（普通の値段が候補だけになる）**
+
+- ZAR：`Entrance from R45`・`Entry from R45 per person`（道の `from` と見分けない）。大文字の `200G`／`500G` だけが量の証拠の札
+- CHF：`CHF 12.–3 Stk`（横線のすぐ後ろの数字）・`Ferien-Kurs Fr. 45.–`（休みの語）
 
 ### 0-4. 門を開ける時に直す試験
 
@@ -993,8 +1005,8 @@ const headed = (mark: RegExp): Strict['numbered'] => ({ mark, before: new RegExp
 
 /** タイヤの大きさ（`195/65`・`195 / 65`・`31x10.5`） */
 const TYRE = String.raw`\d{3}\s?\/\s?\d{2}|\d{2}x\d{1,2}(?:\.\d{1,2})?`;
-/** 区切りが落ちた・崩れたタイヤの大きさ（`195 65`・`19565`・`195/65-`）。幅は末尾 5。印のすぐ前だけに使う（行だけの証拠には使わない） */
-const TYRE_BEFORE = String.raw`(?:^|[^\d])[1-3]\d5[^\S\r\n]?\/?[^\S\r\n]?[2-9][05][^\S\r\n]?-?`;
+/** 区切りが落ちた・崩れたタイヤの大きさ（`195 65`・`19565`・`195/65-`・`195-65-`・`195|65`）。幅は末尾 5。印のすぐ前だけに使う（行だけの証拠には使わない） */
+const TYRE_BEFORE = String.raw`(?:^|[^\d])[1-3]\d5[^\S\r\n]?[\/\-|]?[^\S\r\n]?[2-9][05][^\S\r\n]?-?`;
 /** 番号の見出しだけの行（`Room`・`Ticket No.`・`Reg.`・`195/65`）。次の行の番号が値段でないと分かる。値段の表の見出しにもなる語を除く */
 const LINE_EXCEPT = ['unit', 'stand', 'table', 'bus', 'size', 'sz', 'type', 'no', 'nr', 'under'];
 const LABEL_LINE = new RegExp(`^\\s*(?:(?:${heads([...PLACE_HEADS, ...NUMBER_HEADS], LINE_EXCEPT)}|(?:no\\s+)?under|tyres?|tires?|rims?|alloys?|mags?)${HS}*(?:no|nr|number)?${HS}*[.:#]*|${TYRE})\\s*$`, 'i');
@@ -1101,7 +1113,7 @@ const UNIT4: Readonly<Record<string, Strict>> = {
       // タイヤの大きさ（`195/65 R15`）と、番号の見出しの語
       before: new RegExp(`(?:${TYRE}|${TYRE_BEFORE})${HS}*$|(?:^|[^A-Za-z])(?:${heads([...PLACE_HEADS, ...NUMBER_HEADS])})${HEAD_END}`, 'i'),
       line: /(?:^|[^A-Za-z])(?:(?:room|unit|gate|stand|kamer|locker|bay|tyres?|tires?|rims?|alloys?|mags?)(?![A-Za-z])|(?:bed|shelf|bin|court|suite|flat|house|class|lot)[^\S\r\n]+R[^\S\r\n]?\d{1,2}(?!\d))/i,
-      anyLine: /(?:^|[^A-Za-z])(?:inverter|refrigerant|aircon|btu)(?![A-Za-z])/i,
+      anyLine: /(?:^|[^A-Za-z])(?:inverter|refrigerant|air[\s-]?con(?:d(?:itioners?|itioning)?)?|btu)(?![A-Za-z])/i,
     },
   }),
   AED: dot({

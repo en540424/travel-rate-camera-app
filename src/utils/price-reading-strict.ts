@@ -398,8 +398,8 @@ const headed = (mark: RegExp): Strict['numbered'] => ({ mark, before: new RegExp
 
 /** タイヤの大きさ（`195/65`・`195 / 65`・`31x10.5`） */
 const TYRE = String.raw`\d{3}\s?\/\s?\d{2}|\d{2}x\d{1,2}(?:\.\d{1,2})?`;
-/** 区切りが落ちた・崩れたタイヤの大きさ（`195 65`・`19565`・`195/65-`）。幅は末尾 5。印のすぐ前だけに使う（行だけの証拠には使わない） */
-const TYRE_BEFORE = String.raw`(?:^|[^\d])[1-3]\d5[^\S\r\n]?\/?[^\S\r\n]?[2-9][05][^\S\r\n]?-?`;
+/** 区切りが落ちた・崩れたタイヤの大きさ（`195 65`・`19565`・`195/65-`・`195-65-`・`195|65`）。幅は末尾 5。印のすぐ前だけに使う（行だけの証拠には使わない） */
+const TYRE_BEFORE = String.raw`(?:^|[^\d])[1-3]\d5[^\S\r\n]?[\/\-|]?[^\S\r\n]?[2-9][05][^\S\r\n]?-?`;
 /** 番号の見出しだけの行（`Room`・`Ticket No.`・`Reg.`・`195/65`）。次の行の番号が値段でないと分かる。値段の表の見出しにもなる語を除く */
 const LINE_EXCEPT = ['unit', 'stand', 'table', 'bus', 'size', 'sz', 'type', 'no', 'nr', 'under'];
 const LABEL_LINE = new RegExp(`^\\s*(?:(?:${heads([...PLACE_HEADS, ...NUMBER_HEADS], LINE_EXCEPT)}|(?:no\\s+)?under|tyres?|tires?|rims?|alloys?|mags?)${HS}*(?:no|nr|number)?${HS}*[.:#]*|${TYRE})\\s*$`, 'i');
@@ -506,7 +506,7 @@ const UNIT4: Readonly<Record<string, Strict>> = {
       // タイヤの大きさ（`195/65 R15`）と、番号の見出しの語
       before: new RegExp(`(?:${TYRE}|${TYRE_BEFORE})${HS}*$|(?:^|[^A-Za-z])(?:${heads([...PLACE_HEADS, ...NUMBER_HEADS])})${HEAD_END}`, 'i'),
       line: /(?:^|[^A-Za-z])(?:(?:room|unit|gate|stand|kamer|locker|bay|tyres?|tires?|rims?|alloys?|mags?)(?![A-Za-z])|(?:bed|shelf|bin|court|suite|flat|house|class|lot)[^\S\r\n]+R[^\S\r\n]?\d{1,2}(?!\d))/i,
-      anyLine: /(?:^|[^A-Za-z])(?:inverter|refrigerant|aircon|btu)(?![A-Za-z])/i,
+      anyLine: /(?:^|[^A-Za-z])(?:inverter|refrigerant|air[\s-]?con(?:d(?:itioners?|itioning)?)?|btu)(?![A-Za-z])/i,
     },
   }),
   AED: dot({
