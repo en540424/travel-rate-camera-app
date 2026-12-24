@@ -77,7 +77,7 @@ test('B3a-2 添付の一覧の状態：openedGate × アクセス × 読み込�
   let n = 0;
   for (const access of ACCESS) for (const loadStatus of LOADS) for (const deleteIncomplete of [false, true]) for (const saveUnknown of [false, true]) for (const tripId of [null, 7]) for (const openedGate of GATES) {
     n++;
-    const got = A.resolveAttachmentsScreen({ access, loadStatus, deleteIncomplete, saveUnknown, tripId, openedGate });
+    const got = A.resolveAttachmentsScreen({ access, loadStatus, deleteIncomplete, saveUnknown, tripId, openedGate, target: { kind: 'trip' } });
     const label = `${access}/${loadStatus.status}${loadStatus.reason ?? ''}/${deleteIncomplete}/${saveUnknown}/${tripId}/${openedGate}`;
     let want = gateWant(access, loadStatus, deleteIncomplete);
     if (want === null) {
@@ -86,7 +86,7 @@ test('B3a-2 添付の一覧の状態：openedGate × アクセス × 読み込�
       else if (tripId === null) want = { kind: 'noTrip', editable: canWrite(access, loadStatus, false) };
       else {
         const editable = canWrite(access, loadStatus, false) && !saveUnknown;
-        want = { kind: 'ready', tripId, editable, actions: editable ? A.ATTACHMENT_ACTIONS_ALL : A.ATTACHMENT_ACTIONS_NONE, notice: saveUnknown ? 'saveUnknown' : null };
+        want = { kind: 'ready', tripId, owner: { type: 'trip' }, editable, actions: editable ? A.ATTACHMENT_ACTIONS_ALL : A.ATTACHMENT_ACTIONS_NONE, notice: saveUnknown ? 'saveUnknown' : null };
       }
     }
     assert.deepEqual(got, want, label);
@@ -254,7 +254,7 @@ function listScreen(resolve, raw, activeTrip, loaded) {
 
 const LIST_RESOLVERS = {
   reminders: (o) => R.resolveRemindersScreen({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, ...o }),
-  attachments: (o) => A.resolveAttachmentsScreen({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, ...o }),
+  attachments: (o) => A.resolveAttachmentsScreen({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, target: { kind: 'trip' }, ...o }),
   lists: (o) => L.resolveListsScreen({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, list: 'packing', scope: 'trip', ...o }),
 };
 
@@ -325,7 +325,7 @@ test('B3a-10 経路の無い利用は今まで通り：openedGate・openedBanner
   for (const access of ACCESS) for (const loadStatus of LOADS) for (const deleteIncomplete of [false, true]) for (const saveUnknown of [false, true]) for (const tripId of [null, 7]) {
     const common = { access, loadStatus, deleteIncomplete, saveUnknown };
     assert.deepEqual(R.resolveRemindersScreen({ ...common, tripId }), R.resolveRemindersScreen({ ...common, tripId, openedGate: 'ready' }));
-    assert.deepEqual(A.resolveAttachmentsScreen({ ...common, tripId }), A.resolveAttachmentsScreen({ ...common, tripId, openedGate: 'ready' }));
+    assert.deepEqual(A.resolveAttachmentsScreen({ ...common, tripId, target: { kind: 'trip' } }), A.resolveAttachmentsScreen({ ...common, tripId, target: { kind: 'trip' }, openedGate: 'ready' }));
     for (const [list, scope] of LIST_SCOPES) {
       assert.deepEqual(L.resolveListsScreen({ ...common, list, scope, tripId }), L.resolveListsScreen({ ...common, list, scope, tripId, openedGate: 'ready', openedBanner: Core.OPENED_TRIP_NO_BANNER }), `${list}/${scope}`);
     }
@@ -461,10 +461,10 @@ test('B3a-14 リマインダーの一覧の画面：経路の旅行で一覧・�
 
 test('B3a-15 添付の一覧の画面：経路の旅行で一覧・追加（画像・URL とも tripId を渡す）・案内・見つからない旅行。詳細は id だけ', () => {
   const code = CODE.attachments;
-  assertListWiring('attachments', code, /const \{ tripId: tripParam \} = useLocalSearchParams<\{ tripId\?: string \| string\[\] \}>\(\);/,
-    /resolveAttachmentsScreen\(\{ access, loadStatus, deleteIncomplete, saveUnknown, tripId: listTripId, openedGate: opened\.gate \}\)/);
-  assert.match(code, /const imageAddParams = routeAddParams\(route, \{ mode: 'image' \}\);/);
-  assert.match(code, /const urlAddParams = routeAddParams\(route, \{ mode: 'url' \}\);/);
+  assertListWiring('attachments', code, /const \{ tripId: tripParam, owner: ownerParam \} = useLocalSearchParams<\{ tripId\?: string \| string\[\]; owner\?: string \| string\[\] \}>\(\);/,
+    /resolveAttachmentsScreen\(\{ access, loadStatus, deleteIncomplete, saveUnknown, tripId: listTripId, openedGate: opened\.gate, target \}\)/);
+  assert.match(code, /const imageAddParams = ownerAddParams\(route, ownerRoute, \{ mode: 'image' \}\);/);
+  assert.match(code, /const urlAddParams = ownerAddParams\(route, ownerRoute, \{ mode: 'url' \}\);/);
   assert.match(code, /router\.push\(\{ pathname: '\/proplus\/attachments-add', params: imageAddParams \}\)/);
   assert.match(code, /router\.push\(\{ pathname: '\/proplus\/attachments-add', params: urlAddParams \}\)/);
   assert.match(code, /router\.push\(\{ pathname: '\/proplus\/attachments-detail', params: \{ id \} \}\)/, '詳細は添付自身の旅行（id だけ）');
@@ -554,9 +554,11 @@ test('B3a-S1 listPin の追加の規則（リストの一覧）：良い例は�
   // 例外はリストの一覧だけ：他の画面（既定の規則）では、案内の形も保存の画面を開く navigate も止まる
   bad(GOOD_LISTS, 'リストの一覧の形は、他の画面の規則では通らない', {});
   assert.deepEqual(listPinOptionsOf('src/app/proplus/lists.tsx'), { listsActions: true });
-  for (const p of ['src/app/proplus/notes.tsx', 'src/app/proplus/reminders.tsx', 'src/app/proplus/attachments.tsx', 'src/app/proplus/lists-copy.tsx', 'src/app/proplus/lists-edit.tsx']) {
+  for (const p of ['src/app/proplus/notes.tsx', 'src/app/proplus/reminders.tsx', 'src/app/proplus/lists-copy.tsx', 'src/app/proplus/lists-edit.tsx']) {
     assert.deepEqual(listPinOptionsOf(p), { listsActions: false }, p);
   }
+  // PP-07：添付の一覧だけ、持ち主を引き継ぐ引数の関数を求める
+  assert.deepEqual(listPinOptionsOf('src/app/proplus/attachments.tsx'), { listsActions: false, ownerParams: true });
   // 保存の画面を開く navigate は `internalHref(h)` の形だけ（push・replace・別の引数・文字列は止める）
   bad(GOOD_LISTS.replace('router.navigate(internalHref(h))', 'router.push(internalHref(h))'), 'push では許さない');
   bad(GOOD_LISTS.replace('router.navigate(internalHref(h))', 'router.replace(internalHref(h))'), 'replace では許さない');
@@ -618,8 +620,18 @@ test('B3a-S2 listPin の規則を、実際の3画面（リマインダー・添�
   // 添付
   bad('attachments', "params: imageAddParams })", "params: { mode: 'image' } })", '画像の追加の引数を直書き（tripId が付かない）');
   bad('attachments', "params: urlAddParams })", "params: { mode: 'url' } })", 'URL の追加の引数を直書き（tripId が付かない）');
-  bad('attachments', "const urlAddParams = routeAddParams(route, { mode: 'url' });", "const urlAddParams = { mode: 'url' };", 'URL の追加の引数を routeAddParams で作らない');
-  bad('attachments', "const imageAddParams = routeAddParams(route, { mode: 'image' });", "const imageAddParams = routeAddParams(ROUTE_TRIP_NONE, { mode: 'image' });", '画像の追加の引数を none から作る');
+  bad('attachments', "const urlAddParams = ownerAddParams(route, ownerRoute, { mode: 'url' });", "const urlAddParams = { mode: 'url' };", 'URL の追加の引数を ownerAddParams で作らない');
+  bad('attachments', "const imageAddParams = ownerAddParams(route, ownerRoute, { mode: 'image' });", "const imageAddParams = ownerAddParams(ROUTE_TRIP_NONE, ownerRoute, { mode: 'image' });", '画像の追加の引数を none から作る');
+  // PP-07：持ち主が落ちる書き方は全部止める
+  const URL_DECL = "const urlAddParams = ownerAddParams(route, ownerRoute, { mode: 'url' });";
+  bad('attachments', URL_DECL, "const urlAddParams = routeAddParams(route, { mode: 'url' });", '持ち主を引き継がない関数（旅行の添付の追加になる）');
+  bad('attachments', URL_DECL, "const urlAddParams = routeTripParams(route);", '持ち主を引き継がない関数');
+  bad('attachments', URL_DECL, "const urlAddParams = ownerAddParams(route, ROUTE_OWNER_NONE, { mode: 'url' });", '持ち主を none にする');
+  bad('attachments', URL_DECL, "const urlAddParams = ownerAddParams(route, ownerRoute, { mode: 'url', owner: 'note:x' });", '別の持ち主を直書き');
+  bad('attachments', 'const ownerRoute = parseRouteOwner(ownerParam);', 'const ownerRoute = parseRouteOwner(undefined);', '持ち主の引数を読まない');
+  bad('attachments', 'const target = resolveAttachmentTarget({ state: data, route, ownerRoute });', "const target = { kind: 'trip' };", '持ち主を旅行にすり替える');
+  bad('attachments', 'openedGate: opened.gate, target });', "openedGate: opened.gate, target: { kind: 'trip' } });", '状態の決めへ旅行を直書き');
+  for (const p of [PATHS.reminders, PATHS.lists]) assert.ok(listPinViolations(`${CODE[Object.keys(PATHS).find((k) => PATHS[k] === p)]}\nconst x = ownerAddParams(route, ownerRoute, {});`, listPinOptionsOf(p)).length > 0, `${p}: 他の画面では新しい関数を断る`);
   bad('attachments', "router.push({ pathname: '/proplus/attachments-detail', params: { id } })", "router.push({ pathname: '/proplus/attachments-detail', params: { id, tripId: String(activeTripId) } })", '詳細へ使用中の旅行を渡す');
   bad('attachments', "t('proplus.attachments.subtitle', { name: opened.name })", "t('proplus.attachments.subtitle', { name: activeTrip.name })", '題を使用中の旅行の名前にする');
   // リスト

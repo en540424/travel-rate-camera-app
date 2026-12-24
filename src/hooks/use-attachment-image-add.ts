@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTripReader } from '@/hooks/use-trip-reader';
 import { useT } from '@/i18n';
 import { runImageAdd } from '@/lib/proplus/attachments-screen-core';
+import type { AttachmentOwner } from '@/lib/proplus/proplus-v2-core';
 import { buildApplyFlowDeps, createBusyGate, createLeaveDeferral, resumeDeferredLeave, runApplyFlow, type FlowTools } from '@/lib/proplus/screen-flow-core';
 import { useProPlusStore } from '@/stores/proplus-store';
 
@@ -60,7 +61,7 @@ export function useAttachmentImageAdd(args: { fallback?: Href } = {}) {
     resumeDeferredLeave(tools());
   }, [tools]));
 
-  const add = useCallback((req: { tripId: number; title: string }): void => {
+  const add = useCallback((req: { tripId: number; owner: AttachmentOwner; title: string }): void => {
     void runApplyFlow(buildApplyFlowDeps(
       tools(),
       () => runImageAdd({ pick: () => launchImageLibraryAsync(PICKER_OPTIONS), add: addAttachmentFile }, req, t),

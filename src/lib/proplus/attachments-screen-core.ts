@@ -4,11 +4,11 @@
  *
  * この単位が作るのは、**画像**（`expo-image-picker`）と **URL** の追加・一覧・開く・削除だけ。PDF・ファイルは `expo-document-picker` が入る Build の後（入口を出さない）。
  * 画像を縮めること（`expo-image-manipulator`）もしない：選んだ画像はそのまま保存し、上限（`PROPLUS_LIMITS.imageMaxBytes`）を超える画像は断る。
- * 添付の持ち主は、この画面から足すものは**旅行**（`owner: { type: 'trip' }`）だけ。予定・メモ・持ち物の添付の追加の入口はこの単位に含めない
- * （既にある行は、一覧に出して開く・削除はできる）。
+ * 添付の持ち主は、旅行（経路の引数 `owner` が無い）か、予定・メモ・リストの項目（`owner` がある）。持ち主の読み取りと確かめは `attachment-owner-core.ts`。
+ * **持ち主を取る関数の引数は省略できない**（省略が旅行の添付にならないように）。
  *
  * 画面の状態（`resolveAttachmentsScreen`・上から順に最初に当たったもの）は、メモの画面と同じ順：`hidden`・`loading`（アクセスより先）・`blocked`
- * （削除の途中も同じ）・`upsell`（中身を出さない）・`noTrip`・`ready`
+ * （削除の途中も同じ）・`upsell`（中身を出さない）・`ownerNotFound`（付ける先が無い）・`noTrip`・`ready`
  * （H-X25 5-B B3a：経路の引数 `tripId` で旅行を開いた時は、`upsell` の次に旅行の行の読み込み〈`openedGate`：`loading`・`tripNotFound`〉が `noTrip` より先）。`editable`（`full` かつ書ける読み込みの状態）の時だけ追加・削除の操作を出す。
  * **書き込みを止めるのは store の入口**（`apply`・`addAttachmentFile`・`deleteAttachmentFile` の `gate`）で、ここの `editable` は表示を決めるだけ。
  *
@@ -18,6 +18,7 @@
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey, Params } from '@/i18n';
 
+import { findOwnerRow, type AttachmentTarget, type ItemOwner, type OwnerRowsState } from './attachment-owner-core';
 import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
 import type { OpenedTripGate } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
@@ -26,7 +27,7 @@ import type { AddAttachmentRequest, AttachmentResult } from './proplus-engine-co
 import { canApplyProPlusOp, proPlusCapability } from './proplus-permissions-core';
 import {
   exceedsMaxChars, isLive, trimmed,
-  type Attachment, type AttachmentKind, type ProPlusBlockedReason, type ProPlusIssue, type ProPlusIssueCode, type ProPlusLoadStatus, type ProPlusStateV2,
+  type Attachment, type AttachmentKind, type AttachmentOwner, type ProPlusBlockedReason, type ProPlusIssue, type ProPlusIssueCode, type ProPlusLoadStatus, type ProPlusStateV2,
 } from './proplus-v2-core';
 
 /** バイト → MiB の換算の単位（上限の数ではない。上限は `PROPLUS_LIMITS`） */
@@ -54,6 +55,8 @@ export type AttachmentsScreenInput = {
    * 追加・詳細の画面（`resolveAttachmentEdit`）は、この欄を**外して**一覧の決めを呼ぶ（追加の時だけ別に見る）
    */
   openedGate?: OpenedTripGate;
+  /** 持ち主（`resolveAttachmentTarget` の結果）。省略できない。渡らなければ `ownerNotFound`（旅行の添付にしない） */
+  target: AttachmentTarget;
 };
 
 export type AttachmentsWriteNotice = 'saveUnknown';
@@ -66,12 +69,20 @@ export type AttachmentsScreenState =
   | { kind: 'upsell' }
   /** 経路で開いた旅行が見つからない（形が違う・消えた・読めない。H-X25 5-B）。`noTrip`（使用中の旅行が無い）とは別。使用中の旅行へ落とさない */
   | { kind: 'tripNotFound' }
+  /** 付ける先（持ち主）が見つからない：引数が正しくない・消えた・旅行を持たない・`tripId` が無い／合わない。旅行の添付へ落とさない */
+  | { kind: 'ownerNotFound' }
   | { kind: 'noTrip'; editable: boolean }
-  | { kind: 'ready'; tripId: number; editable: boolean; actions: AttachmentActions; notice: AttachmentsWriteNotice | null };
+  | { kind: 'ready'; tripId: number; owner: AttachmentOwner; editable: boolean; actions: AttachmentActions; notice: AttachmentsWriteNotice | null };
 
 /** 書ける組か：権限の表（§6-2 の `attachment` の行）と store の入口の組（`canApplyProPlusOp`）の両方を満たし、PX-06 の途中・保存の結果が分からない状態でもない時だけ */
 export function canEditAttachments(access: ProPlusAccess, loadStatus: ProPlusLoadStatus, deleteIncomplete: boolean, saveUnknown: boolean): boolean {
   return !deleteIncomplete && !saveUnknown && proPlusCapability(access, 'attachment').edit && canApplyProPlusOp(access, loadStatus);
+}
+
+/** 持ち主が、この旅行へ付けてよい物か。渡らない・`ownerNotFound`・旅行の食い違いは null */
+function targetOwner(target: AttachmentTarget | undefined, tripId: number | null): AttachmentOwner | null {
+  if (target?.kind === 'trip') return { type: 'trip' };
+  return target?.kind === 'item' && target.tripId === tripId ? target.owner : null;
 }
 
 export function resolveAttachmentsScreen(i: AttachmentsScreenInput): AttachmentsScreenState {
@@ -80,12 +91,15 @@ export function resolveAttachmentsScreen(i: AttachmentsScreenInput): Attachments
   if (i.loadStatus.status === 'blocked') return { kind: 'blocked', reason: i.loadStatus.reason };
   if (i.deleteIncomplete) return { kind: 'blocked', reason: 'read_error' };
   if (i.access === 'upsell') return { kind: 'upsell' };
+  // 持ち主は、読み込み・案内の後、旅行より先に見る（読み込みの途中に「見つかりません」を出さない）
+  const owner = targetOwner(i.target, i.tripId);
+  if (owner === null) return { kind: 'ownerNotFound' };
   // 経路で開いた旅行の行を読んでいる間・見つからない旅行は、使用中の旅行が無い案内（noTrip）より先（形が違う引数は旅行なし〈null〉で来る）
   if (i.openedGate === 'loading') return { kind: 'loading' };
   if (i.openedGate === 'missing') return { kind: 'tripNotFound' };
   if (i.tripId === null) return { kind: 'noTrip', editable: canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, false) };
   const editable = canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);
-  return { kind: 'ready', tripId: i.tripId, editable, actions: editable ? ATTACHMENT_ACTIONS_ALL : ATTACHMENT_ACTIONS_NONE, notice: i.saveUnknown ? 'saveUnknown' : null };
+  return { kind: 'ready', tripId: i.tripId, owner, editable, actions: editable ? ATTACHMENT_ACTIONS_ALL : ATTACHMENT_ACTIONS_NONE, notice: i.saveUnknown ? 'saveUnknown' : null };
 }
 
 /**
@@ -109,37 +123,43 @@ export type AttachmentEditState =
   | { kind: 'hidden' } | { kind: 'loading' } | { kind: 'blocked'; reason: ProPlusBlockedReason } | { kind: 'upsell' } | { kind: 'noTrip' }
   /** 追加の旅行（経路の引数 `tripId` で開いた旅行）が見つからない（形が違う・消えた・読めない。H-X25 5-B）。`noTrip` とは別。使用中の旅行へ落とさない */
   | { kind: 'tripNotFound' }
+  /** 追加の付ける先（持ち主）が見つからない。詳細の画面では出ない（添付は `id` で開く） */
+  | { kind: 'ownerNotFound' }
   | { kind: 'notFound' }
   /** 見るだけの利用者が追加の画面を直接開いた（ディープリンク）。旅行の有無より先に判定する。フォームを出さず、閲覧のみの案内だけ */
   | { kind: 'denied' }
   /** 書ける人が追加の画面を開いたが、保存の結果が分からない間は書き込みが止まっている。理由の案内だけ */
   | { kind: 'writeBlocked'; notice: AttachmentsWriteNotice }
   /** 追加の入力欄を出す（書ける人） */
-  | { kind: 'create'; tripId: number }
+  | { kind: 'create'; tripId: number; owner: AttachmentOwner }
   /** 添付の詳細（開く・削除）。`tripId` は添付自身の旅行 */
   | { kind: 'detail'; attachment: Attachment; tripId: number; editable: boolean; actions: AttachmentActions; notice: AttachmentsWriteNotice | null };
 
 /**
  * 追加（`attachmentId === null`）・詳細（`attachmentId` あり）の画面の状態。
  * - 追加：見るだけの人は、旅行の有無・保存の結果が分からない間に依らず `denied`。旅行が要る（無ければ旅行を選ぶ案内）。
- *   H-X25 5-B：経路で開いた旅行の行の読み込み（`openedGate`）は**追加の時だけ**見る（詳細は添付自身の旅行を使う）。順は denied → writeBlocked → loading・tripNotFound → noTrip
+ *   H-X25 5-B：経路で開いた旅行の行の読み込み（`openedGate`）は**追加の時だけ**見る（詳細は添付自身の旅行を使う）。順は denied → writeBlocked → ownerNotFound → loading・tripNotFound → noTrip
+ *   持ち主（`target`）も追加の時だけ見る（追加は省略できない）。保存に使う持ち主は、返した `owner` だけ
  * - 詳細：添付自身の旅行を使う（旅行が未選択でも開ける）。**生きていない添付（削除済み・無い id）は `notFound`**。
  *   `deleting`：この添付の削除を保存している最中は、削除済みの行も同じ添付として扱い、画面を保つ（失敗した時に理由を出す）
  */
 export function resolveAttachmentEdit(
-  i: AttachmentsScreenInput & { attachmentId: string | null; attachments: readonly Attachment[]; deleting: boolean; openedGate?: OpenedTripGate },
+  i: Omit<AttachmentsScreenInput, 'target'> & { attachments: readonly Attachment[]; deleting: boolean }
+    & ({ attachmentId: null; target: AttachmentTarget } | { attachmentId: string; target?: undefined }),
 ): AttachmentEditState {
-  const { openedGate, ...rest } = i;
-  const base = resolveAttachmentsScreen(rest);
+  const { openedGate, target, ...rest } = i;
+  const base = resolveAttachmentsScreen({ ...rest, target: { kind: 'trip' } });
   if (base.kind !== 'noTrip' && base.kind !== 'ready') return base;
   const notice: AttachmentsWriteNotice | null = i.saveUnknown ? 'saveUnknown' : null;
   if (i.attachmentId === null) {
     if (!canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, false)) return { kind: 'denied' };
     if (notice !== null) return { kind: 'writeBlocked', notice };
+    const owner = targetOwner(target, i.tripId);
+    if (owner === null) return { kind: 'ownerNotFound' };
     if (openedGate === 'loading') return { kind: 'loading' };
     if (openedGate === 'missing') return { kind: 'tripNotFound' };
     if (i.tripId === null) return { kind: 'noTrip' };
-    return { kind: 'create', tripId: i.tripId };
+    return { kind: 'create', tripId: i.tripId, owner };
   }
   const editable = canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, i.saveUnknown);
   const cur = i.attachments.find((a) => a.id === i.attachmentId && (isLive(a) || i.deleting));
@@ -186,9 +206,32 @@ export type AttachmentRow = {
   host: string | null;
   /** ファイルの大きさ（MB を小数1桁に切り上げた文字）。ファイルの添付だけ */
   sizeMb: string | null;
-  /** 持ち主が旅行でない時の持ち主の種類の辞書のキー */
+  /** 持ち主の行の補足の辞書のキー（持ち主で絞った一覧・旅行の持ち主の行は null） */
   ownerKey: MessageKey | null;
+  /** `ownerKey` の文へ入れる値（持ち主の題名） */
+  ownerParams?: Params;
 };
+
+/** 持ち主の題名を出す文の辞書のキー */
+export const ATTACHMENT_OWNER_OF_KEYS = {
+  event: 'proplus.attachments.ownerOf.event',
+  note: 'proplus.attachments.ownerOf.note',
+  listItem: 'proplus.attachments.ownerOf.listItem',
+} as const satisfies Record<ItemOwner['type'], MessageKey>;
+
+/** 持ち主で絞った一覧の題の下の文の辞書のキー */
+export const ATTACHMENT_SUBTITLE_KEYS = {
+  event: 'proplus.attachments.subtitle.event',
+  note: 'proplus.attachments.subtitle.note',
+  listItem: 'proplus.attachments.subtitle.listItem',
+} as const satisfies Record<ItemOwner['type'], MessageKey>;
+
+/** 持ち主の補足：題名が引ければ題名つきの文、引けなければ種類だけの文。旅行の持ち主は無し */
+function ownerLine(owner: AttachmentOwner, state: Partial<OwnerRowsState> | undefined): { ownerKey: MessageKey | null; ownerParams?: Params } {
+  if (owner.type === 'trip') return { ownerKey: null };
+  const row = state?.events && state.notes && state.listItems ? findOwnerRow(state as OwnerRowsState, owner) : null;
+  return row ? { ownerKey: ATTACHMENT_OWNER_OF_KEYS[owner.type], ownerParams: { title: row.title } } : { ownerKey: ATTACHMENT_OWNER_KEYS[owner.type] };
+}
 
 export function formatMegabytes(bytes: number): string {
   return (Math.ceil((bytes / BYTES_PER_MIB) * 10) / 10).toFixed(1);
@@ -202,17 +245,26 @@ export function urlHost(url: string | null): string | null {
   return httpsUrlHost(url);
 }
 
-/** 使用中の旅行の生きている添付（持ち主を問わない）を、作った順に */
-export function buildAttachmentRows(state: Pick<ProPlusStateV2, 'attachments'>, tripId: number): AttachmentRow[] {
+/** 持ち主が同じか（旅行の持ち主は、行の旅行は呼ぶ側で見る） */
+function sameOwner(a: AttachmentOwner, b: ItemOwner): boolean {
+  return a.type === b.type && a.type !== 'trip' && a.id === b.id;
+}
+
+/**
+ * 旅行の生きている添付を、作った順に。`owner` が旅行なら**持ち主を問わず全部**（持ち主つきの行は補足で持ち主を言う）・
+ * 予定などの持ち主なら、その持ち主の行だけ（題の下で持ち主を言うので、行の補足には出さない）
+ */
+export function buildAttachmentRows(state: Pick<ProPlusStateV2, 'attachments'> & Partial<OwnerRowsState>, tripId: number, owner: AttachmentOwner): AttachmentRow[] {
   return state.attachments
     .filter((a) => isLive(a) && a.tripId === tripId)
+    .filter((a) => owner.type === 'trip' || sameOwner(a.owner, owner))
     .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id.localeCompare(b.id)))
     .map((attachment): AttachmentRow => ({
       attachment,
       kindKey: ATTACHMENT_KIND_KEYS[attachment.kind],
       host: attachment.kind === 'url' ? urlHost(attachment.url) : null,
       sizeMb: attachment.kind !== 'url' && typeof attachment.byteSize === 'number' ? formatMegabytes(attachment.byteSize) : null,
-      ownerKey: attachment.owner.type === 'trip' ? null : ATTACHMENT_OWNER_KEYS[attachment.owner.type],
+      ...(owner.type === 'trip' ? ownerLine(attachment.owner, state) : { ownerKey: null }),
     }));
 }
 
@@ -226,7 +278,7 @@ export function countLiveAttachments(state: Pick<ProPlusStateV2, 'attachments'>)
 export type AttachmentAddBlock = 'count' | 'total';
 
 export type AttachmentLimitView = {
-  /** この旅行の、旅行を持ち主とする生きている添付の数 */
+  /** この持ち主の生きている添付の数（旅行の持ち主なら、この旅行に直接付けた物だけ） */
   count: number;
   /** 持ち主1つあたりの上限（`PROPLUS_LIMITS.attachmentsPerOwner`） */
   max: number;
@@ -237,29 +289,37 @@ export type AttachmentLimitView = {
   tripMaxMb: number;
   /** URL の長さの上限（コードポイント） */
   urlMax: number;
+  /** 断る理由ごとの案内の文のキー（旅行の持ち主と、予定などの持ち主で文が違う） */
+  blockKeys: Record<AttachmentAddBlock, MessageKey>;
 };
 
 /**
- * この旅行へ（旅行を持ち主として）添付を足せるか。**判定は core の `checkAttachmentLimits` と同じ関数**で行う（数の上限＝持ち主あたり・合計＝既に上限に達している）。
+ * この持ち主へ添付を足せるか。**判定は core の `checkAttachmentLimits` と同じ関数**で行う（数の上限＝持ち主あたり・合計＝既に上限に達している）。
  * 大きさが分からない追加の前の見立てで、実際の大きさでの判定（1つの上限・合計を超える）は追加の時に core が行う
  */
-export function attachmentLimitView(attachments: readonly Attachment[], tripId: number): AttachmentLimitView {
-  const issues = checkAttachmentLimits({ attachments: [...attachments] }, { tripId, owner: { type: 'trip' }, kind: 'image', byteSize: 1 });
+export function attachmentLimitView(attachments: readonly Attachment[], tripId: number, owner: AttachmentOwner): AttachmentLimitView {
+  const issues = checkAttachmentLimits({ attachments: [...attachments] }, { tripId, owner, kind: 'image', byteSize: 1 });
   const codes = issues.map((i) => i.code);
   const block: AttachmentAddBlock | null = codes.includes('attachment.tooManyForOwner') ? 'count' : codes.includes('attachment.tripTotalTooLarge') ? 'total' : null;
   return {
-    count: attachments.filter((a) => isLive(a) && a.owner.type === 'trip' && a.tripId === tripId).length,
+    count: attachments.filter((a) => isLive(a) && (owner.type === 'trip' ? a.owner.type === 'trip' && a.tripId === tripId : sameOwner(a.owner, owner))).length,
     max: PROPLUS_LIMITS.attachmentsPerOwner,
     block,
     imageMaxMb: Math.floor(PROPLUS_LIMITS.imageMaxBytes / BYTES_PER_MIB),
     tripMaxMb: Math.floor(PROPLUS_LIMITS.attachmentsPerTripMaxBytes / BYTES_PER_MIB),
     urlMax: PROPLUS_LIMITS.attachmentUrlMax,
+    blockKeys: owner.type === 'trip' ? ATTACHMENT_BLOCK_KEYS : ATTACHMENT_OWNER_BLOCK_KEYS,
   };
 }
 
 export const ATTACHMENT_BLOCK_KEYS: Record<AttachmentAddBlock, MessageKey> = {
   count: 'proplus.attachments.limit.count',
   total: 'proplus.attachments.limit.total',
+};
+
+export const ATTACHMENT_OWNER_BLOCK_KEYS: Record<AttachmentAddBlock, MessageKey> = {
+  count: 'proplus.attachments.limit.countOwner',
+  total: 'proplus.attachments.limit.totalOwner',
 };
 
 /** 上限の案内の文に入れる値（辞書の `{max}`・`{maxMb}`） */
@@ -277,12 +337,22 @@ export type AttachmentsListView = {
   addBlock: AttachmentAddBlock | null;
   /** 行ごとの削除を出すか（詳細の画面で出す。一覧では行を押して開く） */
   canDelete: boolean;
+  /** 持ち主で絞った一覧の題の下の文。旅行の一覧は null（画面が旅行の名前を出す） */
+  subtitle: { key: MessageKey; params: Params } | null;
+  /** 見るだけで空の時の本文のキー */
+  readOnlyEmptyKey: MessageKey;
 };
 
-export function buildAttachmentsListView(args: { state: Pick<ProPlusStateV2, 'attachments'>; tripId: number; actions: AttachmentActions }): AttachmentsListView {
-  const rows = buildAttachmentRows(args.state, args.tripId);
-  const limit = attachmentLimitView(args.state.attachments, args.tripId);
+export function buildAttachmentsListView(args: {
+  state: Pick<ProPlusStateV2, 'attachments'> & Partial<OwnerRowsState>; tripId: number; actions: AttachmentActions; owner: AttachmentOwner;
+}): AttachmentsListView {
+  const { owner } = args;
+  const rows = buildAttachmentRows(args.state, args.tripId, owner);
+  const limit = attachmentLimitView(args.state.attachments, args.tripId, owner);
+  const row = owner.type === 'trip' ? null : findOwnerRow({ events: [], notes: [], listItems: [], ...args.state }, owner);
   return {
+    subtitle: owner.type === 'trip' || row === null ? null : { key: ATTACHMENT_SUBTITLE_KEYS[owner.type], params: { title: row.title } },
+    readOnlyEmptyKey: owner.type === 'trip' ? 'proplus.attachments.empty.readOnly' : 'proplus.attachments.empty.readOnlyOwner',
     rows,
     limit,
     empty: rows.length === 0 ? (args.actions.add ? 'invite' : 'plain') : null,
@@ -297,6 +367,9 @@ export function buildAttachmentsListView(args: { state: Pick<ProPlusStateV2, 'at
 /** core の issue code → 辞書のキー（`attachment.<名前>` → `proplus.attachments.error.<名前>`）。知らない code は一般の失敗の文 */
 export const ATTACHMENT_ISSUE_KEYS = {
   'attachment.notFound': 'proplus.attachments.error.notFound',
+  // 保存の時に持ち主が消えていた・旅行が合わない：どちらも同じ「付ける先が見つかりません」
+  'attachment.ownerNotFound': 'proplus.attachments.error.ownerNotFound',
+  'attachment.ownerTripMismatch': 'proplus.attachments.error.ownerNotFound',
   'attachment.titleRequired': 'proplus.attachments.error.titleRequired',
   'attachment.titleTooLong': 'proplus.attachments.error.titleTooLong',
   'attachment.urlInvalid': 'proplus.attachments.error.urlInvalid',
@@ -393,10 +466,12 @@ export type AttachmentDetailView = {
   imageRelPath: string | null;
   sizeMb: string | null;
   ownerKey: MessageKey | null;
+  ownerParams?: Params;
   canDelete: boolean;
 };
 
-export function buildAttachmentDetail(attachment: Attachment, actions: AttachmentActions): AttachmentDetailView {
+/** `owners`：持ち主の題名を引く行（検索から来た人にも、どの予定・メモ・項目の添付かが分かるように） */
+export function buildAttachmentDetail(attachment: Attachment, actions: AttachmentActions, owners?: { state: OwnerRowsState }): AttachmentDetailView {
   const openUrl = attachment.kind === 'url' ? normalizeHttpsUrl(attachment.url) : null;
   return {
     attachment,
@@ -406,7 +481,7 @@ export function buildAttachmentDetail(attachment: Attachment, actions: Attachmen
     openRefused: attachment.kind === 'url' && openUrl === null,
     imageRelPath: attachment.kind === 'image' && isValidAttachmentRelPath(attachment.relPath) ? attachment.relPath : null,
     sizeMb: attachment.kind !== 'url' && typeof attachment.byteSize === 'number' ? formatMegabytes(attachment.byteSize) : null,
-    ownerKey: attachment.owner.type === 'trip' ? null : ATTACHMENT_OWNER_KEYS[attachment.owner.type],
+    ...ownerLine(attachment.owner, owners?.state),
     canDelete: actions.delete,
   };
 }
@@ -483,7 +558,7 @@ export type ImageAddPlan =
   | { kind: 'add'; request: AddAttachmentRequest };
 
 /** 選んだ結果から、追加の依頼を作る。選ばなかった（取り消し）は `canceled`。使える画像でなければ `invalid`。**画像は縮めない**（そのままの大きさ） */
-export function planImageAdd(picked: PickImageResult, args: { tripId: number; title: string }): ImageAddPlan {
+export function planImageAdd(picked: PickImageResult, args: { tripId: number; owner: AttachmentOwner; title: string }): ImageAddPlan {
   if (picked.canceled === true) return { kind: 'canceled' };
   const asset = Array.isArray(picked.assets) ? picked.assets[0] : undefined;
   if (!asset || typeof asset.uri !== 'string' || asset.uri === '') return { kind: 'invalid', messageKey: 'proplus.attachments.error.pickFailed' };
@@ -492,7 +567,7 @@ export function planImageAdd(picked: PickImageResult, args: { tripId: number; ti
   const size = typeof asset.fileSize === 'number' && Number.isInteger(asset.fileSize) && asset.fileSize > 0 ? asset.fileSize : null;
   return {
     kind: 'add',
-    request: { kind: 'image', tripId: args.tripId, owner: { type: 'trip' }, title: args.title, sourceUri: asset.uri, ext: ext.ext, mime: ext.mime, byteSize: size },
+    request: { kind: 'image', tripId: args.tripId, owner: args.owner, title: args.title, sourceUri: asset.uri, ext: ext.ext, mime: ext.mime, byteSize: size },
   };
 }
 
@@ -510,7 +585,7 @@ export type ImageAddDeps = {
  * 画像の追加の一連：題名を確かめる（通らなければ選ばない）→ 選ぶ → 依頼を作る → 追加（上限の判定・置く・行を足して保存は engine）。
  * 失敗の理由は、core の `issues` があればそれを辞書の文にして返す。選ぶのを取り消したら `{ ok: true, stay: true }`（画面に残る・何も保存しない）
  */
-export async function runImageAdd(deps: ImageAddDeps, args: { tripId: number; title: string }, t: Translate): Promise<ImageAddResult> {
+export async function runImageAdd(deps: ImageAddDeps, args: { tripId: number; owner: AttachmentOwner; title: string }, t: Translate): Promise<ImageAddResult> {
   const check = checkAttachmentDraft({ title: args.title, url: '' }, 'image');
   if (!check.canSave) return { ok: false, errors: check.issues.map((i) => attachmentIssueMessage(i, t)) };
   let picked: PickImageResult;
@@ -519,7 +594,7 @@ export async function runImageAdd(deps: ImageAddDeps, args: { tripId: number; ti
   } catch {
     return { ok: false, errors: [t('proplus.attachments.error.pickFailed')] };
   }
-  const plan = planImageAdd(picked, { tripId: args.tripId, title: trimmed(args.title) });
+  const plan = planImageAdd(picked, { tripId: args.tripId, owner: args.owner, title: trimmed(args.title) });
   if (plan.kind === 'canceled') return { ok: true, stay: true };
   if (plan.kind === 'invalid') return { ok: false, errors: [t(plan.messageKey)] };
   let result: AttachmentResult;

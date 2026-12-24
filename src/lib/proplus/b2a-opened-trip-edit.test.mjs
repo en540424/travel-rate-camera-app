@@ -98,7 +98,7 @@ test('B2a-3 添付の追加の状態：openedGate × アクセス × 読み込�
   let n = 0;
   for (const access of ACCESS) for (const loadStatus of LOADS) for (const deleteIncomplete of [false, true]) for (const saveUnknown of [false, true]) for (const tripId of [null, 7]) for (const openedGate of GATES) {
     n++;
-    const got = A.resolveAttachmentEdit({ access, loadStatus, deleteIncomplete, saveUnknown, tripId, openedGate, attachmentId: null, attachments: [], deleting: false });
+    const got = A.resolveAttachmentEdit({ access, loadStatus, deleteIncomplete, saveUnknown, tripId, openedGate, attachmentId: null, attachments: [], deleting: false, target: { kind: 'trip' } });
     const label = `${access}/${loadStatus.status}${loadStatus.reason ?? ''}/${deleteIncomplete}/${saveUnknown}/${tripId}/${openedGate}`;
     let want = gateWant(access, loadStatus, deleteIncomplete);
     if (want === null) {
@@ -107,7 +107,7 @@ test('B2a-3 添付の追加の状態：openedGate × アクセス × 読み込�
       else if (openedGate === 'loading') want = { kind: 'loading' };
       else if (openedGate === 'missing') want = { kind: 'tripNotFound' };
       else if (tripId === null) want = { kind: 'noTrip' };
-      else want = { kind: 'create', tripId };
+      else want = { kind: 'create', tripId, owner: { type: 'trip' } };
     }
     assert.deepEqual(got, want, label);
   }
@@ -150,7 +150,7 @@ test('B2a-5 経路の無い利用は今まで通り：openedGate を省いた呼
     const base = { access, loadStatus, deleteIncomplete: false, saveUnknown, tripId };
     const r = (o) => R.resolveReminderEdit({ ...base, ...o, reminderId: null, reminders: [], deleting: false });
     const l = (o) => L.resolveListEdit({ ...base, ...o, list: 'packing', scope: 'trip', itemId: null, items: [], deleting: false });
-    const a = (o) => A.resolveAttachmentEdit({ ...base, ...o, attachmentId: null, attachments: [], deleting: false });
+    const a = (o) => A.resolveAttachmentEdit({ ...base, ...o, attachmentId: null, attachments: [], deleting: false, target: { kind: 'trip' } });
     for (const f of [r, l, a]) {
       assert.deepEqual(f({}), f({ openedGate: 'ready' }));
       assert.deepEqual(f({}), f({ openedGate: view.gate }));
@@ -204,7 +204,7 @@ function addScreen(resolve, raw, activeTrip, loaded) {
 const ADD_RESOLVERS = {
   reminders: (o) => R.resolveReminderEdit({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, reminderId: null, reminders: [], deleting: false, ...o }),
   lists: (o) => L.resolveListEdit({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, list: 'packing', scope: 'trip', itemId: null, items: [], deleting: false, ...o }),
-  attachments: (o) => A.resolveAttachmentEdit({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, attachmentId: null, attachments: [], deleting: false, ...o }),
+  attachments: (o) => A.resolveAttachmentEdit({ access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, attachmentId: null, attachments: [], deleting: false, target: { kind: 'trip' }, ...o }),
 };
 
 test('B2a-6 通し（追加の3画面）：引数なし・終了した旅行・終了していない別の旅行・使用中と同じ旅行・読み込み中・消えた旅行・読めない・形が違う引数', () => {
@@ -391,13 +391,13 @@ test('B2a-13 リストの追加・編集の画面：経路の旅行で追加・�
 });
 
 test('B2a-14 添付の追加の画面：経路の旅行で追加・案内・見つからない旅行。URL の追加も画像の追加も、保存先・保存の時の旅行の確かめ・戻り先が同じ開いている旅行', () => {
-  assertAddWiring('attachments-add', ADD, '\\{ mode\\?: string; tripId\\?: string \\| string\\[\\] \\}', /tripId: openedTripId, openedGate: opened\.gate, attachmentId: null/);
+  assertAddWiring('attachments-add', ADD, '\\{ mode\\?: string; tripId\\?: string \\| string\\[\\]; owner\\?: string \\| string\\[\\] \\}', /tripId: openedTripId, openedGate: opened\.gate, attachmentId: null/);
   assert.match(ADD, /const flow = useApplyFlow\(\{ fallback: \{ pathname: '\/proplus\/attachments', params: routeTripParams\(route\) \} \}\);/, 'URL の追加の戻り先');
   assert.match(ADD, /const imageAdd = useAttachmentImageAdd\(\{ fallback: \{ pathname: '\/proplus\/attachments', params: routeTripParams\(route\) \} \}\);/, '画像の追加の戻り先も開いている旅行');
-  assert.match(ADD, /key=\{`\$\{mode \?\? 'image'\}:\$\{settledPin\.key\}`\}/);
-  assert.match(ADD, /tripId=\{state\.tripId\} banner=\{opened\.banner\}/, 'フォームの旅行は状態の決めが返した旅行（開いている旅行）');
-  assert.match(ADD, /flow\.run\(buildSaveUrlOp\(\{ tripId, draft \}\), \{ leaveOnSuccess: true, requireTripId: tripId \}\)/, 'URL：保存先も確かめもフォームの旅行');
-  assert.match(ADD, /imageAdd\.add\(\{ tripId, title: draft\.title \}\)/, '画像：同じフォームの旅行を渡す');
+  assert.match(ADD, /key=\{`\$\{mode \?\? 'image'\}:\$\{attachmentOwnerKey\(state\.owner\)\}:\$\{settledPin\.key\}`\}/);
+  assert.match(ADD, /tripId=\{state\.tripId\} owner=\{state\.owner\} banner=\{opened\.banner\}/, 'フォームの旅行は状態の決めが返した旅行（開いている旅行）');
+  assert.match(ADD, /flow\.run\(buildSaveUrlOp\(\{ tripId, owner, draft \}\), \{ leaveOnSuccess: true, requireTripId: tripId \}\)/, 'URL：保存先も確かめもフォームの旅行');
+  assert.match(ADD, /imageAdd\.add\(\{ tripId, owner, title: draft\.title \}\)/, '画像：同じフォームの旅行を渡す');
   assert.match(ADD, /const openedBanner = openedTripBannerMessage\(banner\);/);
   assert.match(ADD, /\{openedBanner !== null && <Notice>\{t\(openedBanner\.key, openedBanner\.params\)\}<\/Notice>\}/);
   // 画像の追加の hook：確かめる旅行は、画面から受けた旅行（req.tripId）だけ。使用中の旅行・store を持たない（本文は hook の固定が止める）

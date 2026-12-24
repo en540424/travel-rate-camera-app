@@ -65,10 +65,10 @@ const attFiles = (e) => [...e.files.keys()].filter((k) => k.startsWith(ATT)).sor
 const savedRows = (e) => V2.parseProPlusStateV2(JSON.parse(e.files.get(MAIN).text)).state.attachments;
 
 /** 画面と同じ道：`runImageAdd` に、選んだ結果（偽）と engine の追加を渡す */
-function imageAdd(engine, over = {}) {
+function imageAdd(engine, over = {}, owner = { type: 'trip' }) {
   return S.runImageAdd(
     { pick: async () => ({ canceled: false, assets: [{ uri: SRC, mimeType: 'image/png', fileSize: 7 }] }), add: (r) => engine.addAttachmentFile(r), ...over },
-    { tripId: 1, title: 'Ticket' },
+    { tripId: 1, owner, title: 'Ticket' },
     tJa,
   );
 }
@@ -92,7 +92,7 @@ test('権利3段 × 操作：full だけが追加・削除できる。hidden・u
       applyRemove: await engine.apply(O.buildRemoveAttachmentOp(seed.value.id)),
       remove: await engine.deleteAttachmentFile(seed2.value.id),
       removeImage: await engine.deleteAttachmentFile(seedImg.value.id),
-      applyUrl: await engine.apply(O.buildSaveUrlOp({ tripId: 1, draft: { title: 'x', url: 'https://example.com/n' } })),
+      applyUrl: await engine.apply(O.buildSaveUrlOp({ tripId: 1, owner: { type: 'trip' }, draft: { title: 'x', url: 'https://example.com/n' } })),
       addUrl: await engine.addAttachmentFile(url('y')),
       addImage: await engine.addAttachmentFile(imageReq),
       imageFlow: await imageAdd(engine),
@@ -140,13 +140,13 @@ test('URL の追加（apply）：保存されて再読み込みでも残る。5�
   const { e, engine } = await ready('full');
   const max = Limits.attachmentsPerOwner;
   for (let i = 0; i < max; i++) {
-    const r = await engine.apply(O.buildSaveUrlOp({ tripId: 1, draft: { title: `L${i}`, url: `https://example.com/${i}` } }));
+    const r = await engine.apply(O.buildSaveUrlOp({ tripId: 1, owner: { type: 'trip' }, draft: { title: `L${i}`, url: `https://example.com/${i}` } }));
     assert.equal(r.ok, true, `${i + 1}件目`);
   }
   assert.equal(savedRows(e).length, max);
-  assert.equal(S.attachmentLimitView(engine.getState().data.attachments, 1).block, 'count');
+  assert.equal(S.attachmentLimitView(engine.getState().data.attachments, 1, { type: 'trip' }).block, 'count');
   e.resetCount();
-  const over = await engine.apply(O.buildSaveUrlOp({ tripId: 1, draft: { title: 'over', url: 'https://example.com/over' } }));
+  const over = await engine.apply(O.buildSaveUrlOp({ tripId: 1, owner: { type: 'trip' }, draft: { title: 'over', url: 'https://example.com/over' } }));
   assert.deepEqual(over, { ok: false, errors: [tJa('proplus.attachments.error.tooManyForOwner', { max })] });
   assert.equal(e.ctl.mut, 0, '止まった追加は書かない');
   const overStore = await engine.addAttachmentFile(url('over2'));
@@ -154,13 +154,13 @@ test('URL の追加（apply）：保存されて再読み込みでも残る。5�
   assert.equal(overStore.reason, 'issues');
   assert.equal(e.ctl.mut, 0);
   // 別の旅行は別に数える
-  const t2 = await engine.apply(O.buildSaveUrlOp({ tripId: 2, draft: { title: 'trip2', url: 'https://example.com/t2' } }));
+  const t2 = await engine.apply(O.buildSaveUrlOp({ tripId: 2, owner: { type: 'trip' }, draft: { title: 'trip2', url: 'https://example.com/t2' } }));
   assert.equal(t2.ok, true);
-  assert.equal(S.attachmentLimitView(engine.getState().data.attachments, 2).count, 1);
-  assert.equal(S.attachmentLimitView(engine.getState().data.attachments, 1).count, max);
+  assert.equal(S.attachmentLimitView(engine.getState().data.attachments, 2, { type: 'trip' }).count, 1);
+  assert.equal(S.attachmentLimitView(engine.getState().data.attachments, 1, { type: 'trip' }).count, max);
   // 一覧は旅行ごと
-  assert.equal(S.buildAttachmentRows(engine.getState().data, 1).length, max);
-  assert.deepEqual(S.buildAttachmentRows(engine.getState().data, 2).map((r) => r.attachment.title), ['trip2']);
+  assert.equal(S.buildAttachmentRows(engine.getState().data, 1, { type: 'trip' }).length, max);
+  assert.deepEqual(S.buildAttachmentRows(engine.getState().data, 2, { type: 'trip' }).map((r) => r.attachment.title), ['trip2']);
   // 開き直しても同じ（版 2 のファイルに保存されている）
   const again = mkEngine(e, { idPrefix: 'again' });
   await again.load();
@@ -367,8 +367,8 @@ test('削除：URL の添付はファイルを消さない（他の添付のフ�
   assert.equal(e.files.has(`${ATT}${img.value.id}.png`), true);
   assert.equal((await engine.deleteAttachmentFile(img.value.id)).ok, true);
   assert.equal(S.countLiveAttachments(engine.getState().data), 0);
-  assert.equal(S.attachmentLimitView(engine.getState().data.attachments, 1).count, 0);
-  assert.deepEqual(S.buildAttachmentRows(engine.getState().data, 1), []);
+  assert.equal(S.attachmentLimitView(engine.getState().data.attachments, 1, { type: 'trip' }).count, 0);
+  assert.deepEqual(S.buildAttachmentRows(engine.getState().data, 1, { type: 'trip' }), []);
 });
 
 // ─── 掃除と追加の同時（deliverable 8：更新日時に頼らない） ──────────────────────────────
@@ -452,4 +452,26 @@ test('掃除：行が無い古いファイル（.part・孤児）は消し、更
   const r = await engine.runCleanup({ force: true });
   assert.deepEqual(r.removed.sort(), ['attachments/old.png', 'attachments/old.png.part']);
   assert.deepEqual(attFiles(e), [`${ATT}fresh.png`, `${ATT}nomtime.png`]);
+});
+
+test('画像の追加（持ち主つき）：写真を選んでいる間に予定が消えたら、行もファイルも残さず「付ける先が見つかりません」（旅行の添付にしない）。消えなければその予定に付く', async () => {
+  // PP-07：engine は変えていない。持ち主の依頼が、そのまま core の持ち主の検査を通る事を見る
+  const EVENT = { id: 'e1', tripId: 1, kind: 'other', title: '夕食', startsLocal: '2026-12-01', endsLocal: null, tz: 'Asia/Tokyo', endsTz: null, placeId: null, memo: '', createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', deletedAt: null };
+  const owner = { type: 'event', id: 'e1' };
+  const picked = { canceled: false, assets: [{ uri: SRC, mimeType: 'image/png', fileSize: 7 }] };
+
+  const kept = await ready('full', { ...V2.EMPTY_PROPLUS_STATE_V2, events: [EVENT] });
+  assert.deepEqual(await imageAdd(kept.engine, {}, owner), { ok: true });
+  assert.deepEqual(liveRows(kept.engine).map((a) => a.owner), [owner]);
+  assert.equal(attFiles(kept.e).length, 1);
+
+  const { e, engine } = await ready('full', { ...V2.EMPTY_PROPLUS_STATE_V2, events: [EVENT] });
+  const pick = async () => {
+    const gone = await engine.apply((s) => ({ ok: true, state: { ...s, events: [{ ...s.events[0], deletedAt: '2026-11-02T00:00:00.000Z' }] }, value: null }));
+    assert.equal(gone.ok, true, '前提：選んでいる間に予定を消せた');
+    return picked;
+  };
+  assert.deepEqual(await imageAdd(engine, { pick }, owner), { ok: false, errors: [tJa('proplus.attachments.error.ownerNotFound')] });
+  assert.deepEqual(engine.getState().data.attachments, []);
+  assert.deepEqual(attFiles(e), []);
 });

@@ -357,13 +357,13 @@ const M = [
 
   // ── 添付の追加・詳細の画面 ──
   ['B2a-43 添付の追加：URL の保存の時の旅行の確かめを使用中の旅行にする', AADD, [['{ leaveOnSuccess: true, requireTripId: tripId });', '{ leaveOnSuccess: true, requireTripId: useTripStore.getState().activeTrip?.id ?? null });']], { by: ['B2a-14'] }],
-  ['B2a-44 添付の追加：画像の追加へ使用中の旅行を渡す', AADD, [['imageAdd.add({ tripId, title: draft.title })', 'imageAdd.add({ tripId: useTripStore.getState().activeTrip?.id ?? tripId, title: draft.title })']], { by: ['B2a-14'] }],
+  ['B2a-44 添付の追加：画像の追加へ使用中の旅行を渡す', AADD, [['imageAdd.add({ tripId, owner, title: draft.title })', 'imageAdd.add({ tripId: useTripStore.getState().activeTrip?.id ?? tripId, owner, title: draft.title })']], { by: ['B2a-14'] }],
   ['B2a-45 添付の追加：画像の追加の戻り先から経路の旅行を外す', AADD, [["useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } })", "useAttachmentImageAdd({ fallback: '/proplus/attachments' })"]], { by: ['B2a-14', '正しい書き方は止めない', 'W-17：添付の画面の規則は空振りしていない'] }],
   ['B2a-46 添付の追加：URL の追加の戻り先から経路の旅行を外す', AADD, [["const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", "const flow = useApplyFlow({ fallback: '/proplus/attachments' });"]], { by: ['B2a-14', '正しい書き方は止めない', 'W-17：添付の画面の規則は空振りしていない'] }],
   ['B2a-47 添付の追加：経路の引数を読まない（引数なしと同じ）', AADD, [['const route = parseRouteTripId(tripParam);', 'const route = parseRouteTripId(undefined);']], { by: ['B2a-14'] }],
   ['B2a-48 添付の追加：旅行の行の読み込みを状態の決めへ渡さない', AADD, [['tripId: openedTripId, openedGate: opened.gate, attachmentId: null', 'tripId: openedTripId, attachmentId: null']], { by: ['B2a-14', 'W-17：添付の画面の規則は空振りしていない'] }],
-  ['B2a-49 添付の追加：フォームへ状態の決めが返した旅行でなく使用中の旅行を渡す', AADD, [['tripId={state.tripId} banner={opened.banner}', 'tripId={activeTripId} banner={opened.banner}']], { by: ['B2a-14', 'W-17：添付の画面の規則は空振りしていない'] }],
-  ['B2a-50 添付の追加：フォームの key から経路の引数の鍵を外す', AADD, [["key={`${mode ?? 'image'}:${settledPin.key}`}", "key={mode ?? 'image'}"]], { by: ['B2a-14', 'W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-49 添付の追加：フォームへ状態の決めが返した旅行でなく使用中の旅行を渡す', AADD, [['tripId={state.tripId} owner={state.owner}', 'tripId={activeTripId} owner={state.owner}']], { by: ['B2a-14', 'W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-50 添付の追加：フォームの key から経路の引数の鍵を外す', AADD, [["key={`${mode ?? 'image'}:${attachmentOwnerKey(state.owner)}:${settledPin.key}`}", "key={`${mode ?? 'image'}:${attachmentOwnerKey(state.owner)}`}"]], { by: ['B2a-14', 'W-17：添付の画面の規則は空振りしていない'] }],
   ['B2a-51 添付の追加：経路の案内を出さない', AADD, [['        {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}\n', '']], { by: ['B2a-14'] }],
   ['B2a-52 添付の詳細：削除の後の戻り先から経路の旅行を外す', ADET, [["useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } })", "useApplyFlow({ fallback: '/proplus/attachments' })"]], { by: ['B2a-15', '正しい書き方は止めない', 'W-17：添付の画面の規則は空振りしていない'] }],
   ['B2a-53 添付の詳細：削除の後の戻り先を使用中の旅行にする', ADET, [["params: routeTripParams(route) } })", "params: { tripId: String(activeTripId) } } })"]], { by: ['B2a-15', '正しい書き方は止めない', 'W-17：添付の画面の規則は空振りしていない'] }],
@@ -510,8 +510,8 @@ const M = [
   // ── 添付の一覧の画面 ──
   ['B3a-47 添付の一覧：画像の追加の引数から tripId を落とす（直書き）', ALIST, [["params: imageAddParams })", "params: { mode: 'image' } })"]], { by: ['B3a-15', 'B3a-S2'] }],
   ['B3a-48 添付の一覧：URL の追加の引数から tripId を落とす（直書き）', ALIST, [["params: urlAddParams })", "params: { mode: 'url' } })"]], { by: ['B3a-15', 'B3a-S2'] }],
-  ['B3a-49 添付の一覧：URL の追加の引数を、種類（mode）なしの経路の引数だけにする', ALIST, [["const urlAddParams = routeAddParams(route, { mode: 'url' });", "const urlAddParams = routeTripParams(route);"]], { by: ['B3a-15', 'B3a-S2'] }],
-  ['B3a-50 添付の一覧：一覧の旅行を使用中の旅行にする', ALIST, [["tripId: listTripId, openedGate: opened.gate })", "tripId: activeTripId, openedGate: opened.gate })"]], { by: ['B3a-15', 'B3a-S2'] }],
+  ['B3a-49 添付の一覧：URL の追加の引数を、種類（mode）なしの経路の引数だけにする', ALIST, [["const urlAddParams = ownerAddParams(route, ownerRoute, { mode: 'url' });", "const urlAddParams = routeTripParams(route);"]], { by: ['B3a-15', 'B3a-S2'] }],
+  ['B3a-50 添付の一覧：一覧の旅行を使用中の旅行にする', ALIST, [["tripId: listTripId, openedGate: opened.gate, target })", "tripId: activeTripId, openedGate: opened.gate, target })"]], { by: ['B3a-15', 'B3a-S2'] }],
   ['B3a-51 添付の一覧：題を使用中の旅行の名前にする', ALIST, [["t('proplus.attachments.subtitle', { name: opened.name })", "t('proplus.attachments.subtitle', { name: activeTrip?.name ?? '' })"]], { by: ['B3a-15', 'B3a-S2'] }],
   ['B3a-52 添付の一覧：詳細へ、使用中の旅行の tripId を足す（添付自身の旅行を使うのに）', ALIST, [["router.push({ pathname: '/proplus/attachments-detail', params: { id } })", "router.push({ pathname: '/proplus/attachments-detail', params: { id, tripId: String(activeTripId) } })"]], { by: ['B3a-15', 'B3a-S2'] }],
   // ── リストの一覧の画面 ──
@@ -540,7 +540,7 @@ const M = [
   ['B3a-72 listPin：リストの一覧が案内の種類（openedBanner）を渡す規則を外す', STATIC, [["    if (opts.listsActions && !bannerKind) add('openedBanner: (none)');\n", ""]], { by: ['B3a-S1', 'B3a-S2'] }],
   ['B3a-73 listPin：案内の種類の値（opened.banner 以外）を止める規則を外す', STATIC, [["if (bannerKind && bannerKind[1].trim() !== 'opened.banner') add(", "if (false) add("]], { by: ['B3a-S1'] }],
   ['B3a-74 listPin：追加の引数の変数が `routeTripParams`・`routeAddParams` で作った物かの確かめを外す', STATIC, [["const ok = handoff || mapLink || (form !== null && (form[1] === undefined || paramVars.has(form[1])));", "const ok = handoff || mapLink || form !== null;"]], { by: ['B3a-S1', 'B3a-S2'] }],
-  ['B3a-75 listPin：`routeAddParams` で作った変数を、追加の引数として数えない', STATIC, [["|routeAddParams\\(\\s*route\\s*,\\s*\\{[^{}]*\\}\\s*\\)", ""]], { by: ['B3a-S2'] }],
+  ['B3a-75 listPin：`routeAddParams` で作った変数を、追加の引数として数えない', STATIC, [["|routeAddParams\\\\(\\\\s*route\\\\s*,\\\\s*\\\\{[^{}]*\\\\}\\\\s*\\\\)", ""]], { by: ['B3a-S2'] }],
   ['B3a-76 listPin：リストの一覧の案内が `listsOpenedBanner` を通す規則を外す', STATIC, [["    if (!/\\bopenedTripBannerMessage\\(\\s*listsOpenedBanner\\(\\s*screen\\.scope\\s*,\\s*opened\\.banner\\s*\\)\\s*\\)/.test(body)) add('banner is not openedTripBannerMessage(listsOpenedBanner(screen.scope, opened.banner))');\n", ""]], { by: ['B3a-S1', 'B3a-S2'] }],
   ['B3a-77 listPin：対象の画面の表からリマインダーの一覧を外す', STATIC, [["export const LIST_PIN_SCREENS = [\n  'src/app/proplus/notes.tsx',\n  'src/app/proplus/reminders.tsx',\n", "export const LIST_PIN_SCREENS = [\n  'src/app/proplus/notes.tsx',\n"]], { by: ['B1-S1', 'B3a-S2'] }],
   ['B3a-78 listPin：対象の画面の表から添付の一覧を外す', STATIC, [["  'src/app/proplus/reminders.tsx',\n  'src/app/proplus/attachments.tsx',\n  'src/app/proplus/lists.tsx',\n  'src/app/proplus/schedule.tsx',\n", "  'src/app/proplus/reminders.tsx',\n  'src/app/proplus/lists.tsx',\n  'src/app/proplus/schedule.tsx',\n"]], { by: ['B1-S1', 'B3a-S2'] }],

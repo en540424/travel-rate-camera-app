@@ -8,6 +8,8 @@
  * - H-X25 5-B：経路の引数 `tripId` があれば、追加はその旅行（終了した旅行でもよい。使用中の旅行・「終了」は変えない）。形が違う・消えた旅行は「旅行が見つかりません」
  *   （使用中の旅行へ落とさない）。使用中と違う旅行へ追加する時は、上に「旅行『…』を開いています」。旅行の行は読むだけ（`useOpenedTrip`）。
  *   URL の追加も画像の追加（`useAttachmentImageAdd`）も、保存先・保存の時の旅行の確かめ（`requireTripId`）・戻り先は、同じ開いた旅行
+ * - PP-07：経路の引数 `owner=<種類>:<id>` があれば、その予定・メモ・項目へ足す。持ち主が正しくない・消えた・旅行と合わない時は「付ける先が見つかりません」
+ *   （旅行の添付へ落とさない）。保存に使う持ち主は、状態を決める関数が返した `state.owner` だけ
  * 題名・URL・選んだ画像をログへ出さない。
  */
 import { useLocalSearchParams } from 'expo-router';
@@ -25,15 +27,17 @@ import { useAttachmentImageAdd } from '@/hooks/use-attachment-image-add';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
+import { attachmentOwnerKey, parseRouteOwner, resolveAttachmentTarget } from '@/lib/proplus/attachment-owner-core';
 import { buildSaveUrlOp } from '@/lib/proplus/attachments-ops-core';
 import {
-  applyAttachmentPatch, ATTACHMENT_BLOCK_KEYS, ATTACHMENT_WRITE_NOTICE_KEYS, attachmentAddControls, attachmentBlockParams, attachmentLimitView,
+  applyAttachmentPatch, ATTACHMENT_WRITE_NOTICE_KEYS, attachmentAddControls, attachmentBlockParams, attachmentLimitView,
   checkAttachmentDraft, EMPTY_ATTACHMENT_DRAFT, parseAddMode, resolveAttachmentEdit,
   type AttachmentAddMode, type AttachmentDraft,
 } from '@/lib/proplus/attachments-screen-core';
 import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
 } from '@/lib/proplus/opened-trip-core';
+import type { AttachmentOwner } from '@/lib/proplus/proplus-v2-core';
 import { useTripStore } from '@/stores/trip-store';
 
 const KEYBOARD_BAR_ID = 'proplus-attachments-add';
@@ -41,7 +45,7 @@ const KEYBOARD_BAR_ID = 'proplus-attachments-add';
 export default function AttachmentAddScreen() {
   const t = useT();
   const access = useProPlusAccess();
-  const { mode, tripId: tripParam } = useLocalSearchParams<{ mode?: string; tripId?: string | string[] }>();
+  const { mode, tripId: tripParam, owner: ownerParam } = useLocalSearchParams<{ mode?: string; tripId?: string | string[]; owner?: string | string[] }>();
   const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
@@ -59,8 +63,10 @@ export default function AttachmentAddScreen() {
   // 戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる（URL の追加の流れも、画像の追加の流れも）
   const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });
   const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });
+  const ownerRoute = parseRouteOwner(ownerParam);
+  const target = resolveAttachmentTarget({ state: data, route, ownerRoute });
   const state = resolveAttachmentEdit({
-    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, attachmentId: null, attachments: data.attachments, deleting: flow.deleting,
+    access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, attachmentId: null, attachments: data.attachments, deleting: flow.deleting, target,
   });
 
   switch (state.kind) {
@@ -93,11 +99,18 @@ export default function AttachmentAddScreen() {
           <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>
         </ScrollView>
       );
+    case 'ownerNotFound':
+      return (
+        <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+          <AccessNotice access={access} />
+          <Notice tone="danger">{t('proplus.attachments.error.ownerNotFound')}</Notice>
+        </ScrollView>
+      );
     case 'notFound':
     case 'detail':
       return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
     case 'create':
-      return <AttachmentAddForm key={`${mode ?? 'image'}:${settledPin.key}`} addMode={parseAddMode(mode)} tripId={state.tripId} banner={opened.banner} flow={flow} imageAdd={imageAdd} />;
+      return <AttachmentAddForm key={`${mode ?? 'image'}:${attachmentOwnerKey(state.owner)}:${settledPin.key}`} addMode={parseAddMode(mode)} tripId={state.tripId} owner={state.owner} banner={opened.banner} flow={flow} imageAdd={imageAdd} />;
   }
 }
 
@@ -105,13 +118,15 @@ type FormProps = {
   addMode: AttachmentAddMode;
   /** この追加の旅行（開いた時の旅行） */
   tripId: number;
+  /** この追加の持ち主（状態を決める関数が返した値） */
+  owner: AttachmentOwner;
   /** 経路で開いた旅行の案内（使用中と違う旅行へ追加する時だけ「旅行『…』を開いています」） */
   banner: OpenedTripBanner;
   flow: ApplyFlow;
   imageAdd: ReturnType<typeof useAttachmentImageAdd>;
 };
 
-function AttachmentAddForm({ addMode, tripId, banner, flow, imageAdd }: FormProps) {
+function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
@@ -120,7 +135,7 @@ function AttachmentAddForm({ addMode, tripId, banner, flow, imageAdd }: FormProp
     addMode === 'image' ? { title: t('proplus.attachments.image.defaultTitle'), url: '' } : EMPTY_ATTACHMENT_DRAFT
   ));
 
-  const limit = attachmentLimitView(data.attachments, tripId);
+  const limit = attachmentLimitView(data.attachments, tripId, owner);
   const check = checkAttachmentDraft(draft, addMode);
   const controls = attachmentAddControls({ mode: addMode, editable: true, busy: flow.busy || imageAdd.busy, draft, block: limit.block });
   const set = (patch: Partial<AttachmentDraft>) => setDraft((d) => applyAttachmentPatch(d, patch, controls.fieldsEditable));
@@ -128,12 +143,12 @@ function AttachmentAddForm({ addMode, tripId, banner, flow, imageAdd }: FormProp
   function save() {
     if (!controls.saveEnabled) return;
     // 開いた時の旅行が保存の時にまだあるかを確かめる（無ければ別の旅行へ保存せず、理由を出して残る）
-    flow.run(buildSaveUrlOp({ tripId, draft }), { leaveOnSuccess: true, requireTripId: tripId });
+    flow.run(buildSaveUrlOp({ tripId, owner, draft }), { leaveOnSuccess: true, requireTripId: tripId });
   }
 
   function pick() {
     if (!controls.saveEnabled) return;
-    imageAdd.add({ tripId, title: draft.title });
+    imageAdd.add({ tripId, owner, title: draft.title });
   }
 
   const counter = (remaining: number) => (remaining >= 0 ? t('proplus.notes.counter.left', { count: remaining }) : t('proplus.notes.counter.over', { count: -remaining }));
@@ -148,7 +163,7 @@ function AttachmentAddForm({ addMode, tripId, banner, flow, imageAdd }: FormProp
         keyboardDismissMode="interactive">
         <AccessNotice access={access} />
         {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
-        {limit.block !== null && <Notice>{t(ATTACHMENT_BLOCK_KEYS[limit.block], attachmentBlockParams(limit, limit.block))}</Notice>}
+        {limit.block !== null && <Notice>{t(limit.blockKeys[limit.block], attachmentBlockParams(limit, limit.block))}</Notice>}
         {/* 文字数は core と同じコードポイントで数える。RN の maxLength は UTF-16 の長さで数えて絵文字を早く止めるので使わない */}
         <FormInput
           label={t('proplus.notes.field.title')}
