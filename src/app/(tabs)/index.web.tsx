@@ -26,7 +26,7 @@ import { amountInputDecimals, amountKeyboard, formatForeign, formatHomeAmount, f
 import { useT } from '@/i18n';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { currencyChipAction } from '@/utils/currency-chip-core';
-import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
+import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { fallbackRateForResolved } from '@/lib/fx/trip-rate-core';
 import { deriveEntryAmounts, entryLocalCurrency, webEntryRate, webHomeSaveValuesResolved } from '@/utils/save-values-core';
 import { getTripStatsForDisplay, tripStatsHomeCurrency } from '@/utils/trip-stats';
@@ -74,7 +74,7 @@ export default function CameraScreen() {
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
   // 使うレートは描画ごとに1回だけ決める（`resolveTripRate`・W-07・設計書 §4-2-3）。換算・保存できるかの判定・保存の4つの値と出所が
   // この同じ `resolved` から出る（保存の時に呼び直さない・時刻を取り直さない：INV-12）。手動・国内の旅行では今の `manual_rate ?? 0` と同じ値
-  const resolved = useResolvedTripRate(activeTrip);
+  const resolved = useActiveTripRate(activeTrip);
   const tripRate = resolved?.rate ?? 0;
   // 記録の現地通貨：旅行があれば旅行の現地通貨（ネイティブと同じ・GX-06 S11）。全体の設定の通貨は旅行が無い時だけ
   const localCurrency = entryLocalCurrency(activeTrip, selectedCurrency);

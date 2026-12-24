@@ -27,7 +27,7 @@ import { NumberInputError } from '@/components/number-input-error';
 import { initialRateDrafts, rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
 import { useT } from '@/i18n';
 import { fxTextToString } from '@/i18n/fx-text';
-import { buildTripEditFields, canSaveTripEdit, describeEditOutcome, FX_KEYS } from '@/lib/fx/fx-screen-core';
+import { buildTripEditFields, canSaveTripEdit, describeEditOutcome, FX_KEYS, isAutoTrip } from '@/lib/fx/fx-screen-core';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -47,7 +47,8 @@ export default function TripEditScreen() {
   const t = useT();
 
   const trip = tripMap.get(id);
-  // 為替の入口（W-10b）。入口を出せない間（無料版・出所が無い Build・Web の本番）は何も読まず・書かず、この画面は今までと同じ
+  // 為替の入口（W-10b）。入口を出せない間（無料版・出所が無い Build・Web の本番）は何も読まず・通信せず、手動・国内の旅行の画面は今までと同じ。
+  // 自動の旅行は、その間もレートの欄を出し、手で入れたら手動へ切り替えて書く（PX-05・設計 :608）
   const fxManualRate = trip?.manual_rate;
   const fxs = useFxTripScreen({
     trip: trip ?? null,
@@ -55,13 +56,14 @@ export default function TripEditScreen() {
     manualRate: fxManualRate,
     ops: { switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency },
   });
-  const autoTrip = fxs.editPlan.auto;
   const fxLine = (text: Parameters<typeof fxTextToString>[1]) => fxTextToString(t, text, deviceDecimalSeparator());
 
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const [rate, setRate] = useState('');
   const [budget, setBudget] = useState('');
+  // 入口が出せない間に開いた画面は、後で出せるようになっても（購入の状態を確かめ終えた）レートの欄を残す（打った値を黙って落とさない）
+  const [openedClosed] = useState(() => !fxs.enabled);
   // 開いた時に欄へ入れた予算の文字列。同じ間は D16 を掛けず、保存済みの値をそのまま保存し直せる
   const [initialBudget, setInitialBudget] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -159,6 +161,9 @@ export default function TripEditScreen() {
   // 基準通貨が円の旅行では旧い「現地通貨が円か」の判定と同じ値（GX-06 旧い国内判定の置き換え）
   const homeCurrency = tripHomeCurrency(trip);
   const isJpy = currency === homeCurrency;
+  // 保存の道は旅行の行だけで決める。`autoSummary`（自動の値の1行を出し、レートの欄を出さない）は入口が出せる時だけ
+  const autoTrip = isAutoTrip(trip);
+  const autoSummary = fxs.editPlan.auto && !openedClosed;
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は保存しない。欄の下に理由を出す）
   const decimalSeparator = deviceDecimalSeparator();
   const rateParse = parseNumberInput(rate, { kind: 'rate', decimalSeparator });
@@ -166,8 +171,16 @@ export default function TripEditScreen() {
   const budgetParse = budgetInput.parsed;
   // 予算は空欄なら 0（今までどおり）。読めない入力の時は作成・保存できない（黙って 0 や途中の値にしない）
   const budgetOk = budgetInput.ok;
+  // 自動の旅行でレートの欄を出している時（入口が出せない）：欄を開いた時のまま空にしておけば、レートには触らない。現地通貨を変える時は要る
+  const openedRateText = formatNumberForInput(fxManualRate ?? 0, decimalSeparator);
+  const currencyChanged = currency !== trip.base_currency;
+  const autoInput = autoTrip && !autoSummary && !isJpy;
+  const validRate = rateParse.ok && rateParse.value > 0;
+  const autoRateUntouched = rate.trim() === '' && openedRateText === '' && !currencyChanged;
+  // 手で入れた値を書くか（開いた時の文字のままなら書かない＝自動に手入力の値が入った行も、触らなければそのまま）
+  const manualEntry = autoInput && validRate && (currencyChanged || rate !== openedRateText);
   // 自動の旅行はレートの条件を外す（名前・予算だけ）。手動は今までと同じ
-  const canSave = canSaveTripEdit({ auto: autoTrip, name, budgetOk, domestic: isJpy, rateOk: rateParse.ok && rateParse.value > 0 });
+  const canSave = canSaveTripEdit({ auto: autoTrip && !autoInput, name, budgetOk, domestic: isJpy, rateOk: validRate || (autoInput && autoRateUntouched) });
   const isAlreadyActive = activeTrip?.id === trip.id;
   // 「よく使う通貨」：既存の7通貨が今の順で先頭、その後ろに選んでいる通貨・この旅行の通貨・最近使った通貨のうち7通貨に無いもの
   const popularCodes = popularCurrencyCodes({
@@ -233,7 +246,7 @@ export default function TripEditScreen() {
     if (dates == null) return;
 
     // レートを触った時（開いた時の文字列・通貨から変えた時）だけ、入力例と桁違いなら保存の前に確認（G1b。公開フラグの後ろ。値は直さない・保存は止めない）
-    if (!autoTrip && !rateConfirmed && cur !== homeCurrency && shouldCheckRate({ rateText: rate, openedRateText: initialRateTextRef.current, currency: cur, openedCurrency: origCurrencyRef.current })) {
+    if ((!autoTrip || manualEntry) && !rateConfirmed && cur !== homeCurrency && shouldCheckRate({ rateText: rate, openedRateText: initialRateTextRef.current, currency: cur, openedCurrency: origCurrencyRef.current })) {
       const prompt = rateCheckPromptFor<CurrencyCode>({
         enabled: RATE_CHECK_ENABLED,
         value: r,
@@ -259,19 +272,20 @@ export default function TripEditScreen() {
     }
 
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（P0-08）。
-    // 保存ロジック本体（editTrip/saveRate/switchTrip）は変更しない（saveRate を呼ぶ条件だけ GX-06 で基準通貨が円の時に限った）。
+    // 予備のレート表（saveRate）は、旅行の保存が通った後にだけ書く（基準通貨が円の時だけ：GX-06）。
     try {
       // 自動の旅行は name・budget_jpy・started_at・ended_at だけ送る（manual_rate・base_currency を送ると auto_trip_rate_locked）。手動の旅行は今までの6列
       const outcome = await editTrip(
         id,
         buildTripEditFields({ auto: autoTrip, name: nm, budget: bud, currency: cur, manualRate: r, startedAt: dates.started_at, endedAt: dates.ended_at }),
       );
+      // 保存の結果は、どの旅行でも見る（書けていないのに前の画面へ戻らない）
+      const edited = describeEditOutcome(outcome);
+      if (edited.noticeKey !== null) {
+        Alert.alert(t('trip.alert.saveFailed.title'), fxLine({ key: edited.noticeKey }), [{ text: t('common.ok') }]);
+        return;
+      }
       if (autoTrip) {
-        const edited = describeEditOutcome(outcome);
-        if (edited.noticeKey !== null) {
-          Alert.alert(t('trip.alert.saveFailed.title'), fxLine({ key: edited.noticeKey }), [{ text: t('common.ok') }]);
-          return;
-        }
         // L を変えた時：自動の値を消して L を変え、保存済みの値から組み直す（古い L の値を新しい L に使わない）
         if (cur !== origCurrencyRef.current) {
           const local = await fxs.changeLocal(cur, makeActive && activeTrip?.id !== id);
@@ -281,11 +295,20 @@ export default function TripEditScreen() {
             else Alert.alert(fxLine(local.notice), undefined, [{ text: t('common.ok') }]);
             return;
           }
-          if (local.notice !== null) Alert.alert(t('tripEdit.alert.currencyChange.title'), fxLine(local.notice), [{ text: t('common.ok') }]);
+          // 手で入れた値をこの後で書く時は、「保存してあるレートから入れ直します」を出さない
+          if (local.notice !== null && !manualEntry) Alert.alert(t('tripEdit.alert.currencyChange.title'), fxLine(local.notice), [{ text: t('common.ok') }]);
+        }
+        if (manualEntry) {
+          // 手で入れた値は、手動へ切り替えて書く（L を変える時は、変えた後）
+          const switched = await fxs.switchToManual(r);
+          if (switched.notice !== null) {
+            Alert.alert(t('trip.alert.saveFailed.title'), fxLine(switched.notice), [{ text: t('common.ok') }]);
+            return;
+          }
         }
       }
       // 予備のレート表（1単位あたりの円）は基準通貨が円の旅行の時だけ書く（設計書 §6・S1）
-      if (!autoTrip && homeCurrency === 'JPY' && cur !== homeCurrency && r > 0) await saveRate(cur, r);
+      if ((!autoTrip || manualEntry) && homeCurrency === 'JPY' && cur !== homeCurrency && r > 0) await saveRate(cur, r);
       if (makeActive && activeTrip?.id !== id) {
         const result = await switchTrip(id);
         if (result.blocked) {
@@ -312,7 +335,7 @@ export default function TripEditScreen() {
     if (currency !== origCurrencyRef.current) {
       Alert.alert(
         t('tripEdit.alert.currencyChange.title'),
-        autoTrip && fxs.editPlan.summary !== null ? fxLine({ key: FX_KEYS.editLocalChangeConfirm }) : t('tripEdit.alert.currencyChange.body'),
+        autoSummary && fxs.editPlan.summary !== null ? fxLine({ key: FX_KEYS.editLocalChangeConfirm }) : t('tripEdit.alert.currencyChange.body'),
         [
           { text: t('common.cancel'), style: 'cancel' },
           { text: t('tripEdit.alert.currencyChange.confirm'), onPress: () => { void doSave(); } },
@@ -405,7 +428,7 @@ export default function TripEditScreen() {
           </View>
         </View>
 
-        {autoTrip && fxs.editPlan.summary !== null && (
+        {autoSummary && fxs.editPlan.summary !== null && (
           <View style={styles.field}>
             {/* 自動の旅行の1行：「（手入力）」でないラベル・選んでいる現地通貨（選び直した通貨・国内になる通貨・R3 は hook が決める：W-10b2・小-5・小-7） */}
             <ThemedText style={styles.label}>{t('tripCreated.summary.rate')}</ThemedText>
@@ -418,7 +441,7 @@ export default function TripEditScreen() {
           </View>
         )}
 
-        {!isJpy && !autoTrip && (
+        {!isJpy && !autoSummary && (
           <View style={styles.field}>
             <ThemedText style={styles.label}>{t('trip.form.rate.label')}</ThemedText>
             <View style={styles.rateRow}>

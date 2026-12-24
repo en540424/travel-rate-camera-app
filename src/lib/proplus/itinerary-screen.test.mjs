@@ -808,3 +808,23 @@ test('読み取りの欄の部品：「確認しています」と、旅行の�
   assert.ok(findAll(failed, 'SecondaryButton').some((b) => b.props.title === t('aiTranslate.recovery.retry')));
   assert.equal(findAll(draw({}), 'Notice').map(textOf).includes(t('proplus.itinerary.tripFailed')), false);
 });
+
+test('PX-05 A-6：読み取りを押した後、残量の照会を待つ間に失効したら送らない（貼った文は残し、今ある知らせを出す）', async () => {
+  let hold = null;
+  const s = screen({ quota: () => new Promise((r) => { const ask = () => r(real.Mock.createMockGateway({}).getQuota()); if (hold === null) hold = ask; else ask(); }) });
+  s.tree();
+  s.paste(TEXT);
+  await s.settle();
+  const running = s.panel().read();
+  await tick();
+  s.state.access = 'read_only';
+  s.tree();
+  await tick();
+  s.tree();
+  hold();
+  await running;
+  await s.settle();
+  assert.equal(s.sent.length, 0);
+  assert.equal(s.panel().screen.message.notice, 'pro_plus');
+  assert.equal(s.input().props.value, TEXT);
+});

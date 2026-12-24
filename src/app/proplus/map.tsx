@@ -62,7 +62,7 @@ const KIND_DOT: Record<MapPin['kind'], string> = { purchased: color.purchased, c
 export default function ShoppingMapScreen() {
   const t = useT();
   const access = useProPlusAccess();
-  const { data, blockedReason } = useProPlusData();
+  const { data, blockedReason, status } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
   const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
@@ -233,11 +233,16 @@ export default function ShoppingMapScreen() {
       </View>
       {here && <ThemedText style={pp.muted}>{t('proplus.map.sortedByDistance')}</ThemedText>}
       {places.length === 0 ? (
-        <EmptyState
-          title={t('proplus.map.empty.title')}
-          body={t('proplus.map.empty.body')}
-          primary={editable ? { title: t('proplus.map.add'), onPress: () => router.push({ pathname: '/proplus/place-edit', params: addParams }) } : undefined}
-        />
+        // 読み込みの途中は「ありません」と言わない。読めなかった時は上の知らせだけ。書けない時は促さない（メモ・リストと同じ形）
+        blockedReason ? null : status !== 'ready' ? (
+          <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>
+        ) : (
+          <EmptyState
+            title={t('proplus.map.empty.title')}
+            body={t(editable ? 'proplus.map.empty.body' : 'proplus.map.empty.readOnly')}
+            primary={editable ? { title: t('proplus.map.add'), onPress: () => router.push({ pathname: '/proplus/place-edit', params: addParams }) } : undefined}
+          />
+        )
       ) : (
         <View style={styles.list} onLayout={(e) => { listY.current = e.nativeEvent.layout.y; listReady.current = true; tryReveal(); }}>
           {places.map((p) => (

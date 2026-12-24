@@ -216,7 +216,8 @@ test('静的：確認は保存の前（保存の DB の関数より前）にあ�
   ok(/value: r,/.test(create) && /value: r,/.test(edit));
   // 確認済みの再入では確認を出さない・国内（レートが無い）では出さない
   ok(/if \(!rateConfirmed && !domestic\) \{/.test(create));
-  ok(/if \(!autoTrip && !rateConfirmed && cur !== homeCurrency && /.test(edit), 'W-10b：自動の旅行（為替の入口を出せる時だけ）は確認を出さない');
+  // PX-05：自動の旅行は、手で入れた値を書く時（入口が出せない間）だけ確認を出す。自動の値の1行だけの時は出さない
+  ok(/if \(\(!autoTrip \|\| manualEntry\) && !rateConfirmed && cur !== homeCurrency && /.test(edit));
   // ボタンから呼ばれるのは確認を通る関数（rate-setup）。trip-create・trip-edit は呼び出しの形が今まで通り
   ok(/onPress=\{handleSavePress\}/.test(setup));
   ok(/onPress=\{\(\) => \{ void handleCreate\(\); \}\}/.test(create));

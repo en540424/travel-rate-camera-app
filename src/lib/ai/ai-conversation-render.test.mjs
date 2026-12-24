@@ -25,6 +25,7 @@ const React = require('react');
 const { createRoot } = require('react-dom/client');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
+const { describeAiError } = await import('./ai-translation-core.ts');
 const t = createTranslator(DICTIONARIES, 'ja');
 const h = (globalThis.__hook = { t, Focus: React.createContext(true) });
 const { default: Screen } = await import('../../app/proplus/ai-translate.tsx');
@@ -104,6 +105,7 @@ async function mount(patch = {}) {
     focus: (value) => { focused = value; return draw(); },
     connected,
     type: (value) => find('FormInput')[0].onChangeText(value),
+    typed: () => find('FormInput')[0].value,
     server: async (m) => { await connected(); await act(() => socket().handlers.onMessage(m)); },
     drop: async () => { await connected(); await act(() => socket().handlers.onClosed()); },
     say: async (side, words) => {
@@ -343,4 +345,17 @@ test('G-5b 会話の間に始めた照会の値は使わない', async () => {
   h.gateway.left = 3_585_000;
   await act(() => waiting[0](h.gateway.ok()));
   assert.deepEqual(voiceLines(s), []);
+});
+
+test('PX-05 A-6：文章の翻訳の送り直しを待つ間に失効したら、送り直さない（本文は残り、権利が無い知らせを出す）', async () => {
+  const s = await mount();
+  let sent = 0;
+  h.gateway.translateText = async () => { sent += 1; return { ok: false, code: 'offline' }; };
+  await act(() => s.type('おはよう'));
+  await s.press(translateButton);
+  await eventually(() => assert.equal(sent, 1));
+  await act(() => { h.access = 'read_only'; h.accessSubs.forEach((f) => f()); });
+  await eventually(() => assert.ok(s.has(describeAiError('not_entitled', t).message)));
+  assert.equal(sent, 1);
+  assert.equal(s.typed(), 'おはよう');
 });

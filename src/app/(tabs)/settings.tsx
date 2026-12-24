@@ -33,7 +33,7 @@ import { defaultHomeAfterSave, type DefaultHome } from '@/lib/home-currency-defa
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
-import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
+import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { formatHomeAmount, formatManualRate, formatShortRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { rateFormatSource } from '@/utils/rate-source-core';
@@ -65,7 +65,7 @@ export default function SettingsScreen() {
   const rateLabels = useRateLabels();
   const { totalCount, budgetTotals } = useHistory();
   // 使うレート（自動の旅行は自動の値。手動・国内の旅行は今の `manual_rate` と同じ値。設計書 §4-2-3）。自動の値は丸めて出す（`source: 'auto'`）
-  const resolvedRate = useResolvedTripRate(activeTrip);
+  const resolvedRate = useActiveTripRate(activeTrip);
   const rateSource = rateFormatSource(resolvedRate);
 
   const [trips, setTrips] = useState<TripRow[]>([]);

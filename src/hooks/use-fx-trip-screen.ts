@@ -3,7 +3,9 @@
  * （画面は `fx-storage-core`・`fx-service`・`fx-storage`・`use-fx-deps*`・`fx-trip-access`・`fx-actions-core` を型でも取り込まない：INV-10・静的試験 `SCREEN_FORBIDDEN`）。
  *
  * - **入口を出してよいのは `enabled`（`useFxActions().canShowFxUi()`）の時だけ**＝この環境で取得を使え・出所が設定されていて・Pro 以上。偽の間は、
- *   この hook は何も読まず・書かず・通信せず、画面は `ed9b431` と同じ（今の利用者に見える物を変えない）
+ *   この hook は何も読まず・通信しない
+ * - **`enabled` に依らない物（PX-05・設計 :608「手動への切り替えは無料版でもできる」）**：自動の旅行（旅行の行の `rate_mode`）の出所の行と「古いことを承知で使う」、
+ *   利用者が手で入れた値を書く `switchToManual` と L を変える `changeLocal`。どれも通信しない。手動・国内の旅行では何も増えない
  * - 取得の契機は `useFx().refresh` だけ（`stored`＝通信しない反映：画面を開いた時・使用中の旅行が変わった時・L を変えた後・旅行を切り替えた後。
  *   手動の取得＝「自動にする」で保存済みの値が使えない時（無い・14日超・8〜13日前）と、自動の旅行の「再取得」を押した時だけ）。**取得を OCR・換算のたびに呼ばない**
  * - `stored` の呼び出しは、この hook の中で**直列**にする（前の呼び出しが終わってから次を始める。サービスは動いている `stored` の完了へ合流するので、
@@ -83,7 +85,7 @@ export type FxTripScreen = {
   enabled: boolean;
   /** 端末の状態を読み終えたか */
   loaded: boolean;
-  /** 7日超を確かめて使うか（`useResolvedTripRate` の第2引数へ渡す。入口が出せない間は false） */
+  /** 7日超を確かめて使うか（レートを読む画面は `useActiveTripRate` が同じ印を渡す） */
   staleConfirmed: boolean;
   busy: boolean;
   /** 「自動にする」の入口（手動の旅行）。R3 の「自動に戻す」は `backToAutoEntry` */
@@ -100,7 +102,7 @@ export type FxTripScreen = {
    * `willBeActive`＝この保存で使用中にする（使用中でない旅行の注は「使用中にした後に入れ直します」）
    */
   changeLocal: (newLocal: CurrencyCode, willBeActive?: boolean) => Promise<{ view: FxLocalChangeView; changed: boolean; failure: boolean; notice: FxText | null }>;
-  /** 手動に切り替える（自動の旅行・R3）。成功なら true */
+  /** 手動に切り替える（自動の旅行・R3。どのプランでも）。書けなければ理由の文 */
   switchToManual: (manualRate: number) => Promise<FxScreenNotice>;
   /** 出所の行（rate-setup の自動の旅行） */
   describeProvenance: (resolved: ResolvedTripRate | null) => FxProvenanceLines | null;
@@ -158,8 +160,9 @@ export function useFxTripScreen(input: {
   const [stored, setStored] = useState<StoredState>(INITIAL_STORED);
   const [busy, setBusy] = useState(false);
   const pending = useFxStore((s) => s.pendingSurge);
-  const confirmedStale = useStaleConfirmed(trip);
-  const staleConfirmed = enabled && confirmedStale;
+  const staleConfirmed = useStaleConfirmed(trip);
+  // 手入力と「古いことを承知で使う」は、プランでなく旅行の行だけで決める（通信する物だけが `enabled`）
+  const autoRow = trip !== null && isAutoTrip(trip);
 
   // 最新の関数を effect から呼ぶ（effect の依存に入れて、描画のたびに通信し直さない）
   const refreshRef = useRef(fx.refresh);
@@ -325,7 +328,7 @@ export function useFxTripScreen(input: {
   async function changeLocal(newLocal: CurrencyCode, willBeActive = false) {
     const home = trip === null ? 'JPY' : normalizeHomeCurrency(trip.target_currency);
     const view = describeLocalChange({ newLocal, home });
-    if (!enabled || trip === null) return { view, changed: false, failure: false, notice: null };
+    if (!(enabled || autoRow) || trip === null) return { view, changed: false, failure: false, notice: null };
     try {
       const changed = await ops.changeAutoTripLocalCurrency(trip.id, newLocal, view.value);
       if (!changed) {
@@ -341,7 +344,7 @@ export function useFxTripScreen(input: {
   }
 
   async function switchToManual(manualRateValue: number): Promise<FxScreenNotice> {
-    if (!enabled || trip === null) return NONE;
+    if (!(enabled || autoRow) || trip === null) return NONE;
     try {
       const changed = await ops.switchTripToManual(trip.id, manualRateValue);
       if (changed) return NONE;
@@ -414,9 +417,9 @@ export function useFxTripScreen(input: {
       trip !== null && editPlan.auto ? describeEditSummary({ local, home: normalizeHomeCurrency(trip.target_currency), mixed: editPlan.mixed }) : null,
     changeLocal,
     switchToManual,
-    describeProvenance: (resolved) => (enabled && resolved !== null ? describeProvenanceLines(resolved, { now: new Date(), staleConfirmed }) : null),
+    describeProvenance: (resolved) => ((enabled || autoRow) && resolved !== null ? describeProvenanceLines(resolved, { now: new Date(), staleConfirmed }) : null),
     confirmStale: (fetchedAt) => {
-      if (!enabled || trip === null || fetchedAt === null) return;
+      if (!(enabled || autoRow) || trip === null || fetchedAt === null) return;
       useFxStore.getState().confirmStale(trip.id, fetchedAt);
     },
     mixed: (resolved) => {

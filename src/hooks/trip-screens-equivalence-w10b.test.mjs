@@ -6,7 +6,8 @@
  * 保存してあるスナップショット 2 × 操作の列（画面ごと 5〜6）。1 つの組・1 つの操作の後ごとに、見える物（文字・押せる物・入力欄・style）と
  * 呼び出し（editTrip・saveRate・router・Alert・Haptics）を比べる。
  *
- * - 入口を出せない（無料・出所が無い Build〈中継の URL が空〉・Web の本番）組：**旧い版と全部同じ**。さらに、置き場の読み書き 0・取得の契機 0・旅行の書き込み（自動への切り替えほか）0
+ * - 入口を出せない（無料・出所が無い Build〈中継の URL が空〉・Web の本番）組の**手動・国内の旅行**：**旧い版と全部同じ**。さらに、置き場の読み書き 0・取得の契機 0・旅行の書き込み（自動への切り替えほか）0
+ * - 入口を出せない組の**自動の旅行**は、PX-05（解約の後の手入力・設計 :608）で意図して変えた。旧い版とは比べず、読み書き 0・通信の契機 0 だけを見る（動きは `use-fx-lapse-px05.test.mjs`）
  * - 入口を出せる組：違いが許されるのは**この組だけ**。手動の旅行は「旧い版の見える物が、今の版の中にそのまま残る（追加だけ）」ことまで固定する
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
@@ -128,12 +129,14 @@ test(`W-10b 画面の同値：入口を出せない組は ${OLD_REV} と全部�
                     const same = JSON.stringify(oldRun.steps) === JSON.stringify(newRun.steps);
                     if (!gateOn) {
                       counts.gateOff += 1;
-                      if (!same) deepEqual(newRun.steps, oldRun.steps, `入口を出せない組で旧い版と違う：${label}`);
+                      const autoRow = tripName.startsWith('auto');
+                      if (!same && !autoRow) deepEqual(newRun.steps, oldRun.steps, `入口を出せない組で旧い版と違う：${label}`);
                       counts.offIdentical += 1;
                       const l = newRun.env.log;
                       equal(l.kvReads + l.kvWrites, 0, `置き場を読み書きした：${label}`);
                       equal(l.refresh.length, 0, `取得の契機を呼んだ：${label}`);
-                      equal(l.switchToAuto.length + l.switchToManual.length + l.changeLocal.length + l.confirmWrites.length + l.confirmStale.length, 0, `旅行を書き換える入口を呼んだ：${label}`);
+                      equal(l.switchToAuto.length + l.confirmWrites.length + l.confirmStale.length, 0, `旅行を書き換える入口を呼んだ：${label}`);
+                      if (!autoRow) equal(l.switchToManual.length + l.changeLocal.length, 0, `手入力の切り替えを呼んだ：${label}`);
                       equal(l.clearPending, 0, `確認待ちを消した：${label}`);
                     } else {
                       counts.gateOn += 1;

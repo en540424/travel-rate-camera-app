@@ -301,7 +301,12 @@ export default function ScheduleScreen() {
           {flowBody}
         </SectionCard>
       ) : days.length === 0 ? (
-        shownTripId !== null && <EmptyState title={t('proplus.schedule.empty.title')} body={t('proplus.schedule.empty.body')} />
+        // 読み込みの途中は「ありません」と言わない。読めなかった時は上の知らせだけ。書けない時は促さない（メモ・リストと同じ形）
+        shownTripId !== null && !blockedReason && (status !== 'ready' ? (
+          <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>
+        ) : (
+          <EmptyState title={t('proplus.schedule.empty.title')} body={t(editable ? 'proplus.schedule.empty.body' : 'proplus.schedule.empty.readOnly')} />
+        ))
       ) : (
         view.visibleDays.map((d) => (
           <SectionCard key={d.date}>

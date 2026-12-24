@@ -36,7 +36,7 @@ import {
 import { useT } from '@/i18n';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { pickSaveFailureMessage } from '@/utils/save-failure-core';
-import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
+import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { fallbackRateForResolved } from '@/lib/fx/trip-rate-core';
 import { converterAmounts, converterSaveValuesResolved } from '@/utils/save-values-core';
 import { deviceDecimalSeparator } from '@/i18n/device-number-format';
@@ -86,7 +86,7 @@ export default function ConverterScreen() {
   const homeCurrency: CurrencyCode = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
   // 使うレートは描画ごとに1回だけ決める（`resolveTripRate`・W-07・設計書 §4-2-3）。換算・保存できるかの判定・保存の4つの値と出所が
   // この同じ `resolved` から出る（保存の時に呼び直さない・時刻を取り直さない：INV-12）。手動・国内の旅行では今の `manual_rate ?? 0` と同じ値
-  const resolved = useResolvedTripRate(activeTrip);
+  const resolved = useActiveTripRate(activeTrip);
   const tripRate = resolved?.rate ?? 0;
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は 0 として扱い保存できない。欄の下に理由を出す）
   // 小数は入れる通貨の桁まで（ホームと同じ。超える入力は丸めずに保存させない・2026-12-02）

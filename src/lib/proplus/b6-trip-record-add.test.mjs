@@ -116,7 +116,7 @@ test('B6-S2 旅行・使用中の旅行・為替・設定を書かない・使�
   }
   // hook の import：保存の流れ・旅行を1行読む関数・読むだけの hook だけ
   assert.deepEqual(importPaths(HOOK, 'h.ts'), [
-    '@/config/limits', '@/db/queries/history-save-flow', '@/db/queries/trips', '@/hooks/history-save-mark', '@/hooks/use-purchases', '@/hooks/use-resolved-trip-rate',
+    '@/config/limits', '@/db/queries/history-save-flow', '@/db/queries/trips', '@/hooks/history-save-mark', '@/hooks/use-purchases', '@/hooks/use-active-trip-rate',
     '@/lib/proplus/opened-trip-core', '@/utils/history-date-core', '@/utils/trip-record-add-core', 'expo-sqlite', 'expo-sqlite', 'react',
   ].sort());
   // 旅行の queries から取るのは `getTripById` だけ

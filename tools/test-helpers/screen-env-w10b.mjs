@@ -182,6 +182,10 @@ export async function makeEnv(rawScn) {
     '@/hooks/use-resolved-trip-rate': {
       useResolvedTripRate: (trip, staleConfirmed = false) => { log.hooks.push(['resolved', staleConfirmed]); return trip == null ? null : CLOCK.resolveForRender(trip, new Date(), staleConfirmed); },
     },
+    // 印を渡して読む所（PX-05）。印はシナリオの `staleConfirmed`
+    '@/hooks/use-active-trip-rate': {
+      useActiveTripRate: (trip) => { log.hooks.push(['resolved', scn.staleConfirmed]); return trip == null ? null : CLOCK.resolveForRender(trip, new Date(), scn.staleConfirmed); },
+    },
     '@/theme/tokens': { color: token.color, radius: token.radius, shadow: { cta: {}, raised: {}, card: {} } },
     '@/utils/format': {
       homeSymbol: (c) => `sym:${c}`, formatFixed2Amount: (n) => `f2:${n}`, formatHomeAmount: (n, c) => `home:${n}:${c}`,

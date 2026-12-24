@@ -11,6 +11,7 @@ import { computeBudgetStatsFromTotals, EMPTY_BUDGET_TOTALS } from '@/utils/budge
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount } from '@/utils/format';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { useStaleOk } from '@/hooks/use-active-trip-rate';
 import { tripShortRateText } from '@/utils/trip-rate-text';
 import { useT } from '@/i18n';
 
@@ -38,6 +39,7 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
   const rateLabels = useRateLabels();
   // 旅行ごとの使うレートは `resolveTripRate` で決める（`manual_rate` を直接読まない：設計書 §4-2-3）。`now` は自動の旅行がある間だけ1分ごとに進む
   const rateNow = useRateNow(trips.some((trip) => trip.rate_mode === 'auto'));
+  const isStaleOk = useStaleOk();
 
   return (
     <ActionSheet visible={visible} onClose={onClose} onDismiss={onDismiss}>
@@ -54,7 +56,7 @@ export function ActiveTripSwitchSheet({ visible, onClose, trips, activeTripId, o
           const totals = totalsByTrip.get(t.id) ?? EMPTY_BUDGET_TOTALS;
           const used = totals.purchasedTotalJpy;
           const remaining = computeBudgetStatsFromTotals(totals, t.budget_jpy, budgetUnitsForHome(t.target_currency)).remainingBudget;
-          const ratePart = isDomesticTrip(t) ? tr('rateSetup.hero.domestic') : tripShortRateText(t, rateNow, rateLabels);
+          const ratePart = isDomesticTrip(t) ? tr('rateSetup.hero.domestic') : tripShortRateText(t, rateNow, rateLabels, isStaleOk(t));
           // 合計を読み終えるまで、使った分に依る金額は出さない（0 とみなした残り予算を見せない）
           const moneyPart = !loaded && (archived || t.budget_jpy > 0)
             ? null
