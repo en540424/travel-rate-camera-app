@@ -15,7 +15,7 @@
 4. `eas.json`：開発の profile に `TABIRATE_SHARE_EXTENSION=1`、`production`・`preview` は `"0"` で固定（eas.json の env が expo.dev の値に勝つ）。`testflight-proplus-qa` は `production` を継ぐので、入れる時はそこで `"1"`
 5. `ios.appleTeamId` を入れる（plugin が署名に使う。値は Human）
 6. **1 回目の Build は Human が自分の PC で対話の `eas build`**（App ID・App Group・署名の登録）。2 回目以降に手元で prebuild する時は `npx expo prebuild --clean`
-7. `src/lib/proplus/share-target-static.test.mjs` の「まだ Build の設定に入っていない」を、入れた形の確認に書き直す
+7. `src/lib/proplus/share-target-static.test.mjs` の「まだ Build の設定に入っていない」を、入れた形の確認に書き直す。手順 3・4 を入れると、設定の形を固定している `src/config/app-variant.test.mjs` の 2 件（正式のアプリの値・DEV）と `src/i18n/gx02-prep.test.mjs` の 1 件（ネイティブの設定）も落ちるので、一緒に直す
 
 ### app.config.js に足すコード
 `withShareExtension` は **variant を適用した後**（`withPermissionLocales` の前）に `out = withShareExtension(out, process.env);` で呼ぶ。`assertNoShareExtensionInReleaseProfile(process.env);` は他の `assert…` と並べて呼ぶ。
@@ -34,9 +34,9 @@ function assertNoShareExtensionInReleaseProfile(env) {
 
 function withShareExtension(config, env) {
   if (env.TABIRATE_SHARE_EXTENSION !== '1') return config;
-  const fs = require('node:fs');
-  const path = require('node:path');
-  if (!fs.existsSync(path.join(__dirname, 'modules', 'apple-companion', 'expo-module.config.json'))) {
+  try {
+    require.resolve('./modules/apple-companion/expo-module.config.json');
+  } catch {
     throw new Error('共有拡張には modules/apple-companion（AW-05）が要る。無いとアプリが受け箱を読めない（app.config.js）');
   }
   const key = 'com.apple.security.application-groups';
@@ -91,7 +91,6 @@ H-AW01（依存）・H-AW02（target と bundle ID）・H-AW03（App Group）・
 - iPad で、共有の画面を外側のタップで閉じた時も `viewDidDisappear` が来て要求が終わるか
 - 本体の entitlements に `group.<bundle ID>` が入っている（拡張と同じ）
 - `ExtensionStorage` が本体に入っていない
-- 版の番号：plugin の `MARKETING_VERSION` は `1.0`、本体は `1.0.0`。提出の検査で警告にならないか
 
 ## 実機で確かめる事（確認表 #209 に足す）
 - U9：Google マップ・Apple マップ・ブラウザの共有メニューに出るか（`NSExtensionActivationDictionaryVersion` は 2・設計 §6-3）

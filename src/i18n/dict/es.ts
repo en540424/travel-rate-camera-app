@@ -1298,7 +1298,7 @@ export const es: Record<MessageKey, DictValue> = {
   'shareInbox.discard': 'Descartar',
   'shareInbox.discard.title': '¿Descartar este lugar compartido?',
   'shareInbox.discard.body': 'Este elemento no se puede recuperar.',
-  'shareInbox.ext.saved': 'Guardado. Abre la app para añadirlo (función de Pro+).',
+  'shareInbox.ext.saved': 'Guardado. Abre la app para agregarlo (función de Pro+).',
   'shareInbox.ext.full': 'No se puede guardar más. Abre la app y agrega los lugares, o ábrela pasados 14 días para liberar espacio.',
   'proplus.itinerary.checking': 'Comprobando…',
   'proplus.itinerary.tripFailed': 'No se pudieron cargar los datos del viaje',
