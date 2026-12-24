@@ -108,3 +108,25 @@ test('規則ごとに、悪い見本は数え、良い見本は数えない', ()
     assert.deepEqual(rules(good), [], good);
   }
 });
+
+test('失敗の文（`pp.error`）は、読み上げる部品 `ProPlusError` の外で直に使わない', () => {
+  // 会話の節の 1 行は、利用者が終わらせた時は地の文の色。読むのは同じ部品の `Announce`（終わった理由・失敗）
+  const ALLOWED = { 'components/proplus/conversation-panel.tsx': '{view.error && <ThemedText style={view.endedByUser ? pp.muted : pp.error}>{view.error}</ThemedText>}' };
+  const used = (file) => {
+    let text = readFileSync(new URL(file, SRC), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    if (ALLOWED[file]) {
+      assert.ok(text.includes(ALLOWED[file]), `${file}: 例外の行が替わった`);
+      assert.ok(text.includes('<Announce message={view.endedByUser ? null : view.error}'), `${file}: 例外の文を読む所が無い`);
+      text = text.replace(ALLOWED[file], '');
+    }
+    return /\bpp\.error\b/.test(text);
+  };
+  assert.deepEqual(files.filter((f) => f !== 'components/proplus/proplus-ui.tsx' && used(f)), []);
+});
+
+test('保存の結果が分からない知らせを出す画面は、続けて出る保存の失敗の文を読まない（先の知らせを打ち消さない）', () => {
+  const screens = files.filter((f) => /WRITE_NOTICE_KEYS\[(screen\.|lock\.)?notice\]/.test(readFileSync(new URL(f, SRC), 'utf8')));
+  const withErrors = screens.filter((f) => readFileSync(new URL(f, SRC), 'utf8').includes('{flow.errors}</ProPlusError>'));
+  assert.equal(withErrors.length, 11, withErrors.join());
+  for (const f of withErrors) assert.ok(!readFileSync(new URL(f, SRC), 'utf8').includes('<ProPlusError>{flow.errors}'), f);
+});

@@ -8,7 +8,7 @@ import { register } from 'node:module';
 import { test } from 'node:test';
 
 register('./ts-resolve-hook.mjs', import.meta.url);
-const { findAll, loadExports, mountScreen, readSource, textOf } = await import('./schedule-screen-harness.mjs');
+const { findAll, loadExports, mountScreen, ProPlusErrorStub, readSource, textOf } = await import('./schedule-screen-harness.mjs');
 const { readSource: readRepo, stripComments } = await import('./proplus-static-sources.mjs');
 const { seeded, clock } = await import('./proplus-v2-fixtures.mjs');
 const real = {};
@@ -53,7 +53,7 @@ function screen(o = {}) {
     '@/components/proplus/map-link-paste-button': names('MapLinkPasteButton'),
     '@/components/proplus/itinerary-read-panel': names('ItineraryReadPanel'),
     '@/components/proplus/itinerary-review': names('ItineraryReview'),
-    '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Chip', 'Notice'), pp: { h2: 'h2', muted: 'muted', error: 'error' }, joinSubParts: (p) => p.filter(Boolean).join('・') },
+    '@/components/proplus/proplus-ui': { ProPlusError: ProPlusErrorStub, ...names('AccessNotice', 'Chip', 'Notice'), pp: { h2: 'h2', muted: 'muted', error: 'error' }, joinSubParts: (p) => p.filter(Boolean).join('・') },
     '@/components/ui/FormInput': names('FormInput'),
     '@/components/ui/KeyboardDoneBar': names('KeyboardDoneBar'),
     '@/hooks/use-proplus': { useProPlusAccess: () => state.access, useProPlusData: () => ({ data: state.data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
@@ -374,7 +374,7 @@ const part = (file, extra) => loadExports(readSource(new URL(`../../components/p
   react: { ...pureReact, memo: (c) => c },
   'react-native': { ...names('View', 'Pressable', 'Switch'), StyleSheet: { create: (x) => x }, Keyboard: { dismiss() {} }, Alert: { alert() {} } },
   'expo-router': { router: { push() {} } },
-  '@/components/proplus/proplus-ui': { ...names('Chip', 'Notice'), pp: { h2: 'h2', muted: 'muted', warn: 'warn', error: 'error' }, joinSubParts: (p) => p.filter(Boolean).join('・') },
+  '@/components/proplus/proplus-ui': { ProPlusError: ProPlusErrorStub, ...names('Chip', 'Notice'), pp: { h2: 'h2', muted: 'muted', warn: 'warn', error: 'error' }, joinSubParts: (p) => p.filter(Boolean).join('・') },
   '@/components/themed-text': names('ThemedText'),
   '@/components/ui/FormInput': names('FormInput'),
   '@/components/ui/GhostButton': names('GhostButton'),

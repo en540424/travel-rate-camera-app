@@ -386,3 +386,16 @@ test('消さない物と、門が Web で消すキー', () => {
     'travelrate:home_currency_v1', 'travelrate:rates', 'travelrate:trip_delete_pending_v1', 'travelrate:trips',
   ]);
 });
+
+/** 保存物のまとめ（読むための写し）の §1 に、名前が無い登録の行 */
+function missingFromRecord(text) {
+  const section = text.slice(text.indexOf('## 1.'), text.indexOf('## 2.'));
+  return STORAGE_REGISTRY.map((e) => e.name).filter((name) => !section.includes(`\`${name}\``));
+}
+
+test('design/pp20-data-record-2026-12.md の §1 に、登録簿の全部の名前が在る（写しが古くなったら落ちる）', () => {
+  const text = readFileSync(join(ROOT, 'design/pp20-data-record-2026-12.md'), 'utf8');
+  deepEqual(missingFromRecord(text), [], 'design/pp20-data-record-2026-12.md の §1 の表へ足す');
+  // 1 つ抜くと見つかる。§1 の外の言及は数えない
+  deepEqual(missingFromRecord(`${text.split('`share-inbox`').join('')}\n\`share-inbox\``), ['share-inbox']);
+});

@@ -55,8 +55,9 @@ export default function ProPlusPlansScreen() {
   const { features, comparison, hasAi, hasVoice, hasPreparing } = useProPlusFeatures();
   // 出していない機能は説明の文にも書かない（H-R2）。利用枠の残りは AI翻訳の画面が出す
   const featuresNote = hasPreparing ? t('proplusPlans.features.note') : hasAi ? t('proplusPlans.features.quotaNote') : null;
-  // 旅程の読み取り・相談を出す Build では、地域の注記を AI の機能全体の言い方にする（開発・検証用の Build の出し方は各 hook と同じ）
-  const showsAiBeyondTranslation = SHOW_ITINERARY_IMPORT || SHOW_AI_ASSISTANT || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
+  // 旅程の読み取り・相談を出す Build では、地域の注記を AI の機能全体の言い方にする（開発・検証用の Build の出し方は各 hook と同じ）。
+  // 公開用は、中継が在る時（`hasAi`）だけ。中継が無ければ AI は動かないので、注記も出さない
+  const showsAiBeyondTranslation = DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA || (hasAi && (SHOW_ITINERARY_IMPORT || SHOW_AI_ASSISTANT));
   const regionNote = showsAiBeyondTranslation ? t('proplusPlans.features.regionNoteAll') : hasAi ? t('proplusPlans.features.regionNote') : null;
   const offering = useProPlusOffering();
   const { isPurchasing, isRestoring, purchase, restore } = usePurchases();

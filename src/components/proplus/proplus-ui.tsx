@@ -1,9 +1,10 @@
 /** Pro+の画面で共通に使う小さな部品（注意書き・チップ・行）。既存の `theme/tokens.ts` の値だけを使う。 */
-import { router } from 'expo-router';
-import type { ReactNode } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type PressableProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { useAnnounce } from '@/hooks/use-announce';
 import { useT, type TypedTranslator } from '@/i18n';
 import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
 import { color, radius, spacing } from '@/theme/tokens';
@@ -33,12 +34,44 @@ export function joinSubParts(parts: (string | null | undefined)[], t: TypedTrans
   return items.length === 0 ? '' : items.reduce((acc, part) => t('proplus.ui.listJoin', { a: acc, b: part }));
 }
 
-export function Notice({ children, tone = 'info' }: { children: ReactNode; tone?: 'info' | 'danger' }) {
+/**
+ * この画面が前面に無い間は真。下に残る画面と前面の画面が同じ失敗を出すので、読むのは前面の 1 か所だけにする（翻訳タブの `away` と同じ形）
+ */
+function useAway(): boolean {
+  const [away, setAway] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setAway(false);
+      return () => setAway(true);
+    }, []),
+  );
+  return away;
+}
+
+/**
+ * 注意書き。失敗（`danger`）の文は、出た時と文が替わった時に VoiceOver で 1 回読む（`ErrorMessage` と同じ決まり）。案内（`info`）は読まない。
+ * `quiet`：同じ知らせを呼ぶ側が別に読んでいる所（二重に読まない）。前面に無い間の失敗は読まず、戻っても読まない
+ */
+export function Notice({ children, tone = 'info', quiet = false }: { children: ReactNode; tone?: 'info' | 'danger'; quiet?: boolean }) {
+  const away = useAway();
+  useAnnounce(tone === 'danger' && typeof children === 'string' ? children : null, { quiet: quiet || away });
   return (
     <View style={[styles.notice, tone === 'danger' && styles.noticeDanger]}>
       <ThemedText style={[styles.noticeText, tone === 'danger' && { color: color.danger }]}>{children}</ThemedText>
     </View>
   );
+}
+
+/**
+ * 失敗の文（`pp.error`）。出た時に VoiceOver で 1 回読む。何行でも知らせは 1 回（1 行ずつ読むと、後の知らせが前を打ち消す）。
+ * 行が無くなってから、また出た時は読む。包む箱は足さない（並びの間隔を変えない）。
+ * 前面に無い間に出た文は、戻った時に 1 回読む。`onAppear`：入力に連れて替わる検証の文（出た時だけ読む）。`quiet`：読まない（呼ぶ側が別に知らせる・行ごとの補足・読み込み中の文）
+ */
+export function ProPlusError({ children, quiet = false, onAppear = false }: { children: string | readonly string[]; quiet?: boolean; onAppear?: boolean }) {
+  const lines = typeof children === 'string' ? [children] : children;
+  const away = useAway();
+  useAnnounce(lines.join('\n'), { quiet, onAppear, hold: away });
+  return <>{lines.map((line, n) => <ThemedText key={`${n}:${line}`} style={pp.error}>{line}</ThemedText>)}</>;
 }
 
 // 既定の押せる広さは上下だけ 4。`pp.chips` の間（8）の半分なので、隣の行と重ならない

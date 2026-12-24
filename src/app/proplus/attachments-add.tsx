@@ -17,7 +17,7 @@ import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
-import { AccessNotice, Notice, pp } from '@/components/proplus/proplus-ui';
+import { AccessNotice, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
@@ -192,8 +192,8 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd }: F
         )}
         {!controls.showUrlField && <ThemedText style={pp.muted}>{t('proplus.attachments.image.hint', { maxMb: limit.imageMaxMb })}</ThemedText>}
         {/* 追加に失敗した時は、入力を残したまま理由を出す */}
-        {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
-        {imageAdd.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+        <ProPlusError>{flow.errors}</ProPlusError>
+        <ProPlusError>{imageAdd.errors}</ProPlusError>
         <PrimaryButton
           title={t(controls.saveLabel)}
           onPress={controls.showUrlField ? save : pick}

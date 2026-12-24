@@ -18,7 +18,7 @@ import { ItineraryReadPanel } from '@/components/proplus/itinerary-read-panel';
 import { ItineraryReview } from '@/components/proplus/itinerary-review';
 import { MapLinkPasteButton } from '@/components/proplus/map-link-paste-button';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
-import { AccessNotice, Chip, joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
+import { AccessNotice, Chip, joinSubParts, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
@@ -287,7 +287,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
         {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
         <ItineraryReview itinerary={itinerary} view={itinerary.view} places={data.places} tripId={openedTripId} deviceTz={deviceTz} previousZones={previousZones}
           editable={writable} busy={flow.busy} keyboardBarId={KEYBOARD_BAR_ID} onAdd={addItinerary} />
-        {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+        <ProPlusError quiet={lock?.kind === 'writeBlocked'}>{flow.errors}</ProPlusError>
         {discardButton}
       </ScrollView>
       <KeyboardDoneBar id={KEYBOARD_BAR_ID} />
@@ -311,7 +311,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
         editable={inputEditable} placeholder={t('proplus.import.input.placeholder')} multiline autoCapitalize="none" autoCorrect={false} inputAccessoryViewID={KEYBOARD_BAR_ID} />
       {inputEditable && <MapLinkPasteButton onPaste={(text) => { setRetyped(true); itinerary.input({ kind: 'paste', text, at: Date.now() }); }} />}
       <ItineraryReadPanel itinerary={itinerary} tripId={openedTripId} />
-      {textIssues.map((k) => <ThemedText key={k} style={pp.error}>{t(k)}</ThemedText>)}
+      <ProPlusError onAppear>{textIssues.map((k) => t(k))}</ProPlusError>
       {held === null && draft.notices.map((k) => <ThemedText key={k} style={pp.muted}>{t(k)}</ThemedText>)}
       {held === null && draft.text.trim() === '' && choices.length > 1 && (
         <>
@@ -346,7 +346,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
                 )}
                 <Chip label={t('proplus.mapLink.duplicate.createNew')} selected={form.placeChoice.kind === 'new'} onPress={() => change({ kind: 'form', patch: { placeChoice: { kind: 'new' } } })} />
               </View>
-              {placeView.issue !== null && <ThemedText style={pp.error}>{t(placeView.issue)}</ThemedText>}
+              {placeView.issue !== null && <ProPlusError onAppear>{t(placeView.issue)}</ProPlusError>}
             </>
           )}
           {form.placeChoice.kind === 'new' && (
@@ -407,12 +407,12 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
             </>
           )}
           <ThemedText style={pp.muted}>{t('proplus.mapLink.note')}</ThemedText>
-          {checked && submit !== null && submit.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+          {checked && submit !== null && <ProPlusError onAppear>{submit.errors}</ProPlusError>}
           {submit !== null && submit.nothingKey !== null && !flow.busy && <ThemedText style={pp.muted}>{t(submit.nothingKey)}</ThemedText>}
         </>
       )}
       {/* 保存に失敗した理由は、押せなくなっても・確認の欄が隠れても残す */}
-      {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+      <ProPlusError quiet={lock?.kind === 'writeBlocked'}>{flow.errors}</ProPlusError>
       {form !== null && <PrimaryButton title={t('proplus.ui.add')} onPress={confirmSave} loading={flow.busy} disabled={!controls.saveEnabled} />}
       {discardButton}
     </ScrollView>

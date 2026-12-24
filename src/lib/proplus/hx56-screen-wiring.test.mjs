@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { findAll, loadExports, mountScreen, readSource } from './schedule-screen-harness.mjs';
+import { findAll, loadExports, mountScreen, readSource, ProPlusErrorStub } from './schedule-screen-harness.mjs';
 
 const S = await import('./import-screen-core.ts');
 const ItineraryScreen = await import('./itinerary-screen-core.ts');
@@ -45,7 +45,7 @@ export default function Expanded() { const el = ${component}(); return el.type(e
     'react-native': { ...names('ScrollView', 'View', 'Switch'), Alert: { alert: () => {} } },
     '@/components/proplus/attachment-entry': names('AttachmentEntry'),
     '@/lib/proplus/attachment-owner-core': AttachmentOwner,
-    '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Chip', 'Notice'), pp: {}, joinSubParts: (p) => p.filter(Boolean).join('・') },
+    '@/components/proplus/proplus-ui': { ProPlusError: ProPlusErrorStub, ...names('AccessNotice', 'Chip', 'Notice'), pp: {}, joinSubParts: (p) => p.filter(Boolean).join('・') },
     '@/components/proplus/map-link-paste-button': names('MapLinkPasteButton'),
     '@/components/ui/FormInput': names('FormInput'),
     '@/components/ui/GhostButton': names('GhostButton'),

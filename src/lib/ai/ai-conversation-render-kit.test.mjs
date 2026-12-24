@@ -12,7 +12,7 @@ const comp = (n) => `export const ${n} = Object.assign((p) => (typeof p.children
 const STUBS = {
   'expo-router': `import React from ${JSON.stringify(REACT)}; export const router = { push: (p) => ${G}.log.push('push ' + p) }; export const useFocusEffect = (cb) => { const focused = React.useContext(${G}.Focus); React.useEffect(() => (focused ? cb() : undefined), [cb, focused]); };`,
   'react-native': `export const AppState = { get currentState() { return ${G}.app; }, addEventListener: (_t, fn) => { ${G}.appSubs.add(fn); return { remove: () => ${G}.appSubs.delete(fn) }; } }; export const Platform = { OS: 'ios' }; export const Alert = { alert: () => {} }; export const Keyboard = { dismiss() {} }; export const StyleSheet = { create: (x) => x }; ${['ScrollView', 'View', 'Pressable', 'Text'].map(comp).join(' ')}`,
-  '@/components/proplus/proplus-ui': `${['AccessNotice', 'Chip', 'Notice'].map(comp).join(' ')} export const pp = new Proxy({}, { get: (_t, k) => String(k) });`,
+  '@/components/proplus/proplus-ui': `${['AccessNotice', 'Chip', 'Notice'].map(comp).join(' ')} export const pp = new Proxy({}, { get: (_t, k) => String(k) }); export const ProPlusError = Object.assign((p) => p.children ?? null, { displayName: 'ThemedText' });`,
   '@/components/themed-text': comp('ThemedText'),
   '@/components/ui/FormInput': comp('FormInput'),
   '@/components/ui/KeyboardDoneBar': comp('KeyboardDoneBar'),

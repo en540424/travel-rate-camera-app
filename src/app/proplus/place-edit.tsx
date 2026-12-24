@@ -23,7 +23,7 @@ import { Alert, ScrollView, View } from 'react-native';
 
 import { MapCanvas } from '@/components/proplus/map-canvas';
 import { MapLinkPasteButton } from '@/components/proplus/map-link-paste-button';
-import { AccessNotice, Chip, Notice, pp, Row } from '@/components/proplus/proplus-ui';
+import { AccessNotice, Chip, Notice, pp, ProPlusError, Row } from '@/components/proplus/proplus-ui';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
@@ -269,7 +269,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
           ) : (
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.mapLink.label')}</ThemedText>
           )}
-          {link.issue !== null && <ThemedText style={pp.error}>{t(link.issue)}</ThemedText>}
+          {link.issue !== null && <ProPlusError onAppear>{t(link.issue)}</ProPlusError>}
           {controls.fieldsEditable && draft.linkNotice != null && <ThemedText style={pp.muted}>{t(draft.linkNotice)}</ThemedText>}
           {controls.fieldsEditable && draft.linkNotice === 'proplus.mapLink.pasteKept' && draft.linkBurst?.http === true && <ThemedText style={pp.muted}>{t('proplus.mapLink.http')}</ThemedText>}
           {link.app !== null && <ThemedText>{t(link.app === 'google' ? 'proplus.mapLink.found.google' : 'proplus.mapLink.found.apple')}</ThemedText>}
@@ -315,7 +315,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
         </View>
       )}
       {/* 保存・削除・紐付けに失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
-      {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+      <ProPlusError quiet={notice !== null}>{flow.errors}</ProPlusError>
       {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={save} loading={flow.busy} disabled={!controls.saveEnabled} />}
 
       {placeEvents.total > 0 && (

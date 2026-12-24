@@ -17,7 +17,7 @@ import { useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
-import { AccessNotice, Chip, joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
+import { AccessNotice, Chip, joinSubParts, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { GhostButton } from '@/components/ui/GhostButton';
@@ -253,7 +253,7 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
             {check.targetGone && <Notice tone="danger">{t('proplus.reminders.edit.targetGone')}</Notice>}
             {draft.trigger === 'relative' && events.length === 0 && <Notice>{t('proplus.reminders.edit.noEvents')}</Notice>}
             {draft.trigger === 'relative' && !check.targetGone && draft.targetId === null && events.length > 0 && <ThemedText style={pp.muted}>{t('proplus.reminders.edit.pickEvent')}</ThemedText>}
-            {allDayKey !== null && <ThemedText style={pp.error}>{t(allDayKey)}</ThemedText>}
+            {allDayKey !== null && <ProPlusError onAppear>{t(allDayKey)}</ProPlusError>}
             {controls.showRelative && (
               <>
                 <FormInput
@@ -322,7 +322,7 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
           </>
         )}
         {/* 保存・削除に失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
-        {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+        <ProPlusError quiet={notice !== null}>{flow.errors}</ProPlusError>
         {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={save} loading={flow.busy} disabled={!controls.saveEnabled} />}
         {controls.showDelete && <GhostButton title={t('proplus.reminders.delete.button')} tone="danger" disabled={!controls.deleteEnabled} onPress={remove} />}
       </ScrollView>

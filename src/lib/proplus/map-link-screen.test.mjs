@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { allowListViolations, readSource, stripComments } from './proplus-static-sources.mjs';
-import { findAll, loadExports, mountScreen, readSource as readUrl } from './schedule-screen-harness.mjs';
+import { findAll, loadExports, mountScreen, readSource as readUrl, ProPlusErrorStub } from './schedule-screen-harness.mjs';
 import { clock, seeded } from './proplus-v2-fixtures.mjs';
 
 const S = await import('./places-screen-core.ts');
@@ -236,6 +236,8 @@ const styleSheet = { create: (x) => x };
 test('LinkRow：footer の有無・入れ子なし・押した先・本体の flex・note', () => {
   const { LinkRow } = loadExports(SRC('components/proplus/proplus-ui.tsx'), {
     'expo-router': { router: {} },
+    react: { useCallback: (f) => f, useState: (v) => [v, () => {}] },
+    '@/hooks/use-announce': { useAnnounce: () => {} },
     'react-native': { ...names('Pressable', 'View'), StyleSheet: styleSheet },
     '@/components/themed-text': names('ThemedText'),
     '@/i18n': { useT: () => t },
@@ -318,7 +320,7 @@ function openForm(path, { data, params, access = 'full' }) {
     '@/components/proplus/attachment-entry': names('AttachmentEntry'),
     '@/lib/proplus/attachment-owner-core': AttachmentOwner,
     '@/components/proplus/no-trip-guide': names('NoTripGuide'),
-    '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Chip', 'Notice', 'Row'), pp: {} },
+    '@/components/proplus/proplus-ui': { ProPlusError: ProPlusErrorStub, ...names('AccessNotice', 'Chip', 'Notice', 'Row'), pp: {} },
     '@/components/themed-text': names('ThemedText'),
     '@/components/ui/FormInput': names('FormInput'),
     '@/components/ui/GhostButton': names('GhostButton'),

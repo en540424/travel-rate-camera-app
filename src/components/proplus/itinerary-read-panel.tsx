@@ -32,7 +32,7 @@ export function ItineraryReadPanel({ itinerary, tripId }: { itinerary: Itinerary
       <>
         {/* 結果と失敗は読み上げでも知らせる */}
         <View accessibilityLiveRegion="polite">
-          <Notice tone="danger">{t(view.key, view.params)}</Notice>
+          <Notice tone="danger" quiet>{t(view.key, view.params)}</Notice>
           <Announce message={t(view.key, view.params)} />
         </View>
         {view.retry && <SecondaryButton title={t('aiTranslate.recovery.retry')} onPress={onRetry} />}

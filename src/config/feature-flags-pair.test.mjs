@@ -10,6 +10,11 @@
  *          （開発の Build の条件〈`DEV_MULTILINGUAL_PREVIEW`〉も同じ）
  *   U4B-3  表示の条件の入口は `region-format.ts` の1か所（フラグを別に読む所が無い）
  *   U4B-4  検査の関数が、食い違いを実際に検出する（片方だけ true・宣言が無い・直書きでない）
+ *
+ * 加えて「前の段が済んでいる事」の守り（段は `design/t05-release-switches-2026-12.md` の §2。値は変えない・読むだけ）。
+ *   PRE-1  旅程の読み取り・相談を開けるなら、中継の公開値 `AI_GATEWAY_URL` が入っている（段 4 が先）
+ *   PRE-2  Pro+ を開けるなら、通知の部品（`expo-notifications` の依存と `createNotificationPort()` の実体）が入っている（段 2）
+ *   PRE-3  検査の関数が、足りない組を実際に検出する
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -99,4 +104,71 @@ test('U4B-4 検査の関数が食い違いを検出する（片方だけ true・
   ok(readPairedFlags(`${flags('false', 'false')}export const SHOW_REGIONAL_FORMATS = false;\n`).error?.includes('2 回'));
   // コメントの中の宣言は数えない
   equal(readPairedFlags(`// export const SHOW_REGIONAL_FORMATS = true;\n${flags('false', 'false')}`).paired, true);
+});
+
+/** `export const NAME`（型の注記つきも可）の右辺。宣言が 1 回でない時は null */
+function declaredValue(source, name) {
+  const decls = [...code(lf(source)).matchAll(new RegExp(`export const ${name}\\b\\s*(?::[^=;]+)?=\\s*([^;]+);`, 'g'))];
+  return decls.length === 1 ? decls[0][1].trim() : null;
+}
+
+/** AI の段の食い違い（空なら良い）。直書きの `false` でない旗は「開いている」と扱う */
+function gatewayProblems(flagsSource, gatewaySource) {
+  const opened = ['SHOW_ITINERARY_IMPORT', 'SHOW_AI_ASSISTANT'].filter((name) => declaredValue(flagsSource, name) !== 'false');
+  const url = declaredValue(gatewaySource, 'AI_GATEWAY_URL');
+  if (opened.length === 0 || /^['"`]https:\/\/[^'"`]+['"`]$/.test(url ?? '')) return [];
+  return [`${opened.join('・')} を開ける前に、中継の本番の URL を src/config/ai-gateway.ts の AI_GATEWAY_URL へ入れる（今は ${url}）。順は design/t05-release-switches-2026-12.md の段 4（AI テキスト翻訳）→ 段 5（旅程の読み取り）・段 6（AI の相談）`];
+}
+
+/** Pro+ の段の食い違い（空なら良い） */
+function notificationProblems(flagsSource, pkg, adapterSource) {
+  if (declaredValue(flagsSource, 'SHOW_PRO_PLUS') === 'false') return [];
+  const adapter = code(lf(adapterSource));
+  const missing = [
+    'expo-notifications' in (pkg.dependencies ?? {}) ? null : 'package.json の依存 expo-notifications',
+    /from 'expo-notifications'/.test(adapter) ? null : 'notification-adapter.ts の expo-notifications の読み込み',
+    /createNotificationPort\([^)]*\)[^{]*\{\s*return null;/.test(adapter) ? 'createNotificationPort() の実体（今は null）' : null,
+  ].filter(Boolean);
+  if (missing.length === 0) return [];
+  return [`SHOW_PRO_PLUS を開ける前に、リマインダーの通知の予約（W-16b・H-X04）を入れる。足りない物：${missing.join('・')}。design/t05-release-switches-2026-12.md の段 2（Pro+）の「開ける前に要る事」・書く形は design/world-data-architecture-2026-12.md §5-4 の追記`];
+}
+
+const pkgJson = () => JSON.parse(readFileSync(join(SRC, '..', 'package.json'), 'utf8'));
+
+test('PRE-1 旅程の読み取り・相談を開けるなら、AI_GATEWAY_URL が入っている', () => {
+  const flags = read('config', 'feature-flags.ts');
+  for (const name of ['SHOW_ITINERARY_IMPORT', 'SHOW_AI_ASSISTANT']) ok(declaredValue(flags, name) !== null, `${name} の宣言が読めない`);
+  ok(declaredValue(read('config', 'ai-gateway.ts'), 'AI_GATEWAY_URL') !== null, 'AI_GATEWAY_URL の宣言が読めない');
+  deepEqual(gatewayProblems(flags, read('config', 'ai-gateway.ts')), []);
+});
+
+test('PRE-2 Pro+ を開けるなら、通知の部品が入っている', () => {
+  const flags = read('config', 'feature-flags.ts');
+  ok(declaredValue(flags, 'SHOW_PRO_PLUS') !== null, 'SHOW_PRO_PLUS の宣言が読めない');
+  deepEqual(notificationProblems(flags, pkgJson(), read('lib', 'proplus', 'notification-adapter.ts')), []);
+});
+
+test('PRE-3 検査の関数が、足りない組を検出する', () => {
+  const flags = (itinerary, assistant, plus = 'false') =>
+    `export const SHOW_ITINERARY_IMPORT = ${itinerary};\nexport const SHOW_AI_ASSISTANT = ${assistant};\nexport const SHOW_PRO_PLUS = ${plus};\n`;
+  const url = (value) => `export const AI_GATEWAY_URL: string | null = ${value};\n`;
+  equal(gatewayProblems(flags('false', 'false'), url('null')).length, 0);
+  for (const [i, a] of [['true', 'false'], ['false', 'true'], ['true', 'true'], ['!__DEV__', 'false']]) {
+    const found = gatewayProblems(flags(i, a), url('null'));
+    equal(found.length, 1, `${i}/${a}`);
+    ok(found[0].includes('AI_GATEWAY_URL') && found[0].includes('段 4'), found[0]);
+    deepEqual(gatewayProblems(flags(i, a), url("'https://relay.example'")), []);
+  }
+  equal(gatewayProblems(flags('true', 'false'), url("''")).length, 1);
+  const none = 'export function createNotificationPort(): NotificationPort | null {\n  return null;\n}\n';
+  const real = "import * as Notifications from 'expo-notifications';\nexport function createNotificationPort(): NotificationPort | null {\n  return { cancel: Notifications.cancelScheduledNotificationAsync };\n}\n";
+  const dep = { dependencies: { 'expo-notifications': '1' } };
+  const opened = flags('false', 'false', 'true');
+  deepEqual(notificationProblems(flags('false', 'false'), {}, none), []);
+  deepEqual(notificationProblems(opened, dep, real), []);
+  for (const [pkg, adapter] of [[{}, real], [dep, none], [{ dependencies: {} }, none], [dep, `// from 'expo-notifications'\n${none}`]]) {
+    const found = notificationProblems(opened, pkg, adapter);
+    equal(found.length, 1);
+    ok(found[0].includes('段 2'), found[0]);
+  }
 });

@@ -16,7 +16,7 @@ import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
-import { AccessNotice, Notice, pp } from '@/components/proplus/proplus-ui';
+import { AccessNotice, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton } from '@/components/ui/GhostButton';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
@@ -131,10 +131,10 @@ function AttachmentDetail({ attachment, activeTripId, actions, notice, flow }: D
       {detail.imageRelPath !== null && (imageUri !== null
         ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: 320 }} contentFit="contain" accessible accessibilityLabel={attachment.title} />
         : <Notice>{t('proplus.attachments.detail.imageUnavailable')}</Notice>)}
-      {urlOpener.error !== null && <ThemedText style={pp.error}>{urlOpener.error}</ThemedText>}
+      {urlOpener.error !== null && <ProPlusError>{urlOpener.error}</ProPlusError>}
       {openUrl !== null && <PrimaryButton title={t('proplus.attachments.detail.open')} onPress={() => urlOpener.open(openUrl)} />}
       {/* 削除に失敗した時は、理由を出して残る（この部品は削除の保存の間も畳まれない） */}
-      {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+      <ProPlusError quiet={notice !== null}>{flow.errors}</ProPlusError>
       {detail.canDelete && <GhostButton title={t(ATTACHMENT_DELETE_KEYS.button)} tone="danger" disabled={flow.busy} onPress={remove} />}
     </ScrollView>
   );

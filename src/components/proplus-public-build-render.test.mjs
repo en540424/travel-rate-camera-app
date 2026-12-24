@@ -33,7 +33,7 @@ const BUILDS = { public: { dev: false, qa: false }, dev: { dev: true, qa: false 
 const GATEWAYS = { none: { url: null, voice: false }, text: { url: 'https://relay.example', voice: false }, voice: { url: 'https://relay.example', voice: true } };
 
 /** 1 つの Build・中継の組で、Pro+ の hook・部品・ホームを読み込む。`old` は直す前の版 */
-function world(build, gateway, old = false, lang = 'ja') {
+function world(build, gateway, old = false, lang = 'ja', extraFlags = {}) {
   const t = createTranslator(DICTIONARIES, lang);
   const { dev, qa } = BUILDS[build];
   const source = (path) => (old ? before(path) : undefined);
@@ -47,7 +47,7 @@ function world(build, gateway, old = false, lang = 'ja') {
       return h('pressable', null, typeof children === 'function' ? children({ pressed: false }) : children);
     },
   };
-  const flags = { DEV_PRO_PLUS_PREVIEW: dev, PRO_PLUS_QA: qa, SHOW_PRO_PLUS: build === 'public' };
+  const flags = { DEV_PRO_PLUS_PREVIEW: dev, PRO_PLUS_QA: qa, SHOW_PRO_PLUS: build === 'public', ...extraFlags };
   const i18n = { useT: () => t };
   const core = load('lib/proplus/proplus-purchase-core.ts', {}, source('lib/proplus/proplus-purchase-core.ts'));
   const hook = load('hooks/use-proplus.ts', {
@@ -240,6 +240,22 @@ test('公開用の Build・中継あり：テキスト翻訳が出る。音声�
         ok(!drawn.plans.text.includes(w.t('proplusPlans.hero.body')), lang);
       }
     }
+  }
+});
+
+test('公開用の Build：旅程の読み取り・相談を開けても、中継が無ければ AI の地域の注記を出さない。中継が在れば AI の機能全体の注記', async () => {
+  for (const extra of [{}, { SHOW_AI_ASSISTANT: true }, { SHOW_ITINERARY_IMPORT: true }]) {
+    for (const lang of Object.keys(DICTIONARIES)) {
+      const w = world('public', 'none', false, lang, extra);
+      const drawn = await draw(w, h(w.plans));
+      deepEqual(noteTexts(w), [], `${lang} ${JSON.stringify(extra)}`);
+      ok(!hasWords(lang, drawn.text), `${lang} ${JSON.stringify(extra)}: ${drawn.text}`);
+    }
+  }
+  for (const extra of [{ SHOW_AI_ASSISTANT: true }, { SHOW_ITINERARY_IMPORT: true }]) {
+    const w = world('public', 'text', false, 'ja', extra);
+    await draw(w, h(w.plans));
+    deepEqual(noteTexts(w), [t('proplusPlans.features.quotaNote'), t('proplusPlans.features.regionNoteAll')], JSON.stringify(extra));
   }
 });
 

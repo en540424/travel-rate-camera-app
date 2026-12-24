@@ -17,7 +17,7 @@ import { ScrollView, View } from 'react-native';
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { NotificationPermissionNotice } from '@/components/proplus/notification-permission-notice';
-import { AccessNotice, Chip, joinSubParts, Notice, pp, Row } from '@/components/proplus/proplus-ui';
+import { AccessNotice, Chip, joinSubParts, Notice, pp, ProPlusError, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
@@ -116,7 +116,7 @@ export default function RemindersScreen() {
       {(rings.kind === 'next' || rings.kind === 'none') && view.items.length > 0 && <NotificationPermissionNotice />}
       {opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.reminders.subtitle', { name: opened.name })}</ThemedText>}
       {view.showAdd && <PrimaryButton title={t('proplus.reminders.add')} onPress={openNew} />}
-      {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+      <ProPlusError quiet={screen.notice !== null}>{flow.errors}</ProPlusError>
       {view.empty !== null ? (
         <EmptyState
           title={t('proplus.reminders.empty.title')}

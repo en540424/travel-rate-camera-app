@@ -5,7 +5,7 @@
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
-import { Chip, joinSubParts, LinkRow, Notice, pp } from '@/components/proplus/proplus-ui';
+import { Chip, joinSubParts, LinkRow, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { GhostButton } from '@/components/ui/GhostButton';
@@ -60,7 +60,7 @@ export function AssistOfferBox({ button, untouched, reason, disabled, onPress }:
       <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.offer.title')}</ThemedText>
       <ThemedText style={pp.muted}>{t('proplus.assist.offer.preview')}</ThemedText>
       {untouched && <ThemedText style={pp.muted}>{t('proplus.assist.offer.notSent')}</ThemedText>}
-      {reason !== null && <ThemedText style={pp.error}>{reason}</ThemedText>}
+      {reason !== null && <ProPlusError quiet={reason === t('proplus.ui.loading')}>{reason}</ProPlusError>}
       <SecondaryButton title={button} onPress={onPress} disabled={disabled} />
     </SectionCard>
   );
@@ -118,19 +118,20 @@ export function AssistConsentBox({ failed, onAgree, onDecline }: { failed: boole
     <SectionCard style={styles.card}>
       <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.consent.title')}</ThemedText>
       <ThemedText style={pp.muted}>{t('proplus.assist.consent.body', { app: t('app.name') })}</ThemedText>
-      {failed && <ThemedText style={pp.error}>{t('proplus.itinerary.consent.saveFailed')}</ThemedText>}
+      {failed && <ProPlusError>{t('proplus.itinerary.consent.saveFailed')}</ProPlusError>}
       <PrimaryButton title={t('proplus.assist.consent.agree')} onPress={onAgree} />
       <GhostButton title={t('proplus.assist.consent.decline')} tone="primary" onPress={onDecline} />
     </SectionCard>
   );
 }
 
-function DraftMessages({ view }: { view: AssistDraftView }) {
+/** 案の下の文。誤りは、結果が届いた時には読まない（件数分が重なる）。`announce`（保存の前の確認）は、直して新しく出た時に読む */
+function DraftMessages({ view, announce = false }: { view: AssistDraftView; announce?: boolean }) {
   return (
     <>
       {view.notes.map((text, n) => <ThemedText key={`n${n}`} style={pp.muted}>{text}</ThemedText>)}
       {view.warnings.map((text, n) => <ThemedText key={`w${n}`} style={pp.warn}>{text}</ThemedText>)}
-      {view.errors.map((text, n) => <ThemedText key={`e${n}`} style={pp.error}>{text}</ThemedText>)}
+      <ProPlusError quiet={!announce} onAppear>{view.errors}</ProPlusError>
     </>
   );
 }
@@ -198,7 +199,7 @@ export function AssistSaveConfirm({ drafts, saveLabel, canSave, busy, keyboardBa
                   onChangeText={(body) => onEdit(d.key, { body })} editable={!busy} multiline inputAccessoryViewID={keyboardBarId} />
               </>
             )}
-            <DraftMessages view={d} />
+            <DraftMessages view={d} announce />
           </SectionCard>
         );
       })}

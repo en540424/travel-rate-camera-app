@@ -5,7 +5,7 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
-import { Chip, joinSubParts, pp } from '@/components/proplus/proplus-ui';
+import { Chip, joinSubParts, pp, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
@@ -94,9 +94,9 @@ function Row({ row, buffer, places, tripId, deviceTz, previousZones, editable, k
           {row.place.mode === 'existing' && row.place.otherLink && <ThemedText style={pp.warn}>{t('proplus.itinerary.place.otherLink')}</ThemedText>}
           {row.marks.map((m) => <ThemedText key={m} style={pp.warn}>{`⚠ ${t(ITINERARY_MARK_KEYS[m])}`}</ThemedText>)}
           {row.partners.map((p, i) => <ThemedText key={i} style={pp.muted}>{t('proplus.itinerary.partner', { title: p.title, start: p.start })}</ThemedText>)}
-          {row.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+          <ProPlusError quiet>{row.errors}</ProPlusError>
           {row.warnings.map((w) => <ThemedText key={w} style={pp.warn}>{`⚠ ${w}`}</ThemedText>)}
-          {row.linkConflict && <ThemedText style={pp.error}>{t('proplus.itinerary.linkConflict')}</ThemedText>}
+          {row.linkConflict && <ProPlusError quiet>{t('proplus.itinerary.linkConflict')}</ProPlusError>}
           {row.editedUnselected && <ThemedText style={pp.muted}>{t('proplus.itinerary.editedUnselected')}</ThemedText>}
           {row.source.map((s) => <ThemedText key={s.line} style={styles.source}>{`${s.line}  ${s.text}`}</ThemedText>)}
         </Pressable>

@@ -7,7 +7,7 @@ import { View } from 'react-native';
 
 import { ItineraryReadPanel } from '@/components/proplus/itinerary-read-panel';
 import { ItineraryRowView } from '@/components/proplus/itinerary-row';
-import { joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
+import { joinSubParts, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { GhostButton } from '@/components/ui/GhostButton';
@@ -76,7 +76,6 @@ export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, pre
   return (
     <>
       <ThemedText style={pp.h2} accessibilityRole="header" accessibilityLiveRegion="polite">{t('proplus.itinerary.result', { count: view.count })}</ThemedText>
-      <Announce message={t('proplus.itinerary.result', { count: view.count })} />
       {view.count === 0 && screen.continuation.kind !== 'continue' && (
         <>
           <Notice tone="danger">{t('proplus.itinerary.error.rejected')}</Notice>
@@ -140,9 +139,13 @@ export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, pre
 
       <ThemedText style={pp.muted}>{t('proplus.itinerary.aiNote')}</ThemedText>
       {add.blocks.includes('nothingSelected') && <ThemedText style={pp.muted}>{t('proplus.itinerary.block.nothingSelected')}</ThemedText>}
-      {add.blocks.includes('rowErrors') && <ThemedText style={pp.error}>{t('proplus.itinerary.block.rowErrors', { titles: view.errorTitles.reduce((a, b) => (a === '' ? b : joinSubParts([a, b], t)), '') })}</ThemedText>}
-      {add.blocks.includes('linkConflict') && <ThemedText style={pp.error}>{t('proplus.itinerary.linkConflict')}</ThemedText>}
-      {add.blocks.includes('timeZoneUnconfirmed') && <ThemedText style={pp.error}>{t('proplus.itinerary.tz.check')}</ThemedText>}
+      <ProPlusError onAppear>{[
+        ...(add.blocks.includes('rowErrors') ? [t('proplus.itinerary.block.rowErrors', { titles: view.errorTitles.reduce((a, b) => (a === '' ? b : joinSubParts([a, b], t)), '') })] : []),
+        ...(add.blocks.includes('linkConflict') ? [t('proplus.itinerary.linkConflict')] : []),
+        ...(add.blocks.includes('timeZoneUnconfirmed') ? [t('proplus.itinerary.tz.check')] : []),
+      ]}</ProPlusError>
+      {/* 件数は、止める理由より後に置く（同時に出た時は、後の知らせが残る）。1 件も無くて断る時は、下の断りの文だけを読む */}
+      <Announce message={view.count === 0 && screen.continuation.kind !== 'continue' ? null : t('proplus.itinerary.result', { count: view.count })} />
       {screen.hold !== null && (
         <View accessibilityLiveRegion="polite">
           {screen.hold.applied && <Notice>{t('proplus.itinerary.held.applied')}</Notice>}

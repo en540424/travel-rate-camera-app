@@ -522,7 +522,7 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
         return (
           <>
             <View accessibilityLiveRegion="polite">
-              <Notice tone="danger">{failure.text}</Notice>
+              <Notice tone="danger" quiet>{failure.text}</Notice>
               <Announce message={failure.text} />
             </View>
             {failure.charge !== null && <ThemedText style={pp.muted}>{failure.charge}</ThemedText>}

@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, ScrollView, View } from 'react-native';
 
 import { ConversationPanel } from '@/components/proplus/conversation-panel';
-import { AccessNotice, Chip, Notice, pp } from '@/components/proplus/proplus-ui';
+import { AccessNotice, Chip, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
@@ -465,7 +465,7 @@ export default function AiTranslateScreen() {
       <Announce message={err?.message ?? null} hold={conversationView.voiceBusy} />
       {err && (
         <SectionCard>
-          <ThemedText style={pp.error}>{err.message}</ThemedText>
+          <ProPlusError quiet>{err.message}</ProPlusError>
           {err.recovery === 'use_device_translation' && <GhostButton title={t('aiTranslate.recovery.openTranslation')} tone="primary" onPress={() => router.push('/translation')} />}
           {err.recovery === 'restore_purchase' && <GhostButton title={t('plan.restore')} tone="primary" onPress={() => router.push('/purchase-restore')} />}
           {(err.recovery === 'retry' || err.recovery === 'retry_later') && <GhostButton title={t('aiTranslate.recovery.retry')} tone="primary" onPress={() => setError(null)} />}
