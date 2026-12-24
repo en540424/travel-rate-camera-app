@@ -78,7 +78,7 @@ import {
 import { useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
-import { screenHasUnitNote } from '@/utils/price-unit-note';
+import { screenEvidence } from '@/utils/price-unit-note';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { type ConversionText, type ShownConversion, conversionListTitle, formatConversionRateLine } from '@/utils/conversion-display-core';
 
@@ -216,11 +216,11 @@ export function LiveTranslationCamera({
   const priceEntries = useMemo(() => {
     if (conversion == null || frameSize == null || onScreenRegion == null) return [];
     const currency = conversion.local;
-    const unitNote = screenHasUnitNote(tracked.map((line) => line.text), currency);
+    const evidence = screenEvidence(tracked.map((line) => line.text), currency);
     // 他の通貨の印のある行は、価格の行にも、近くの価格の品名の候補にもしない（組み立てる前に外す）
     return buildTranslationPriceEntries(
       excludeForeignCurrencyLines(tracked, currency, TRANSLATION_TAB_MARKER_OPTIONS),
-      (text) => extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency, { unitNote })),
+      (text) => extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency, evidence)),
       {
         maxEntries: MAX_PRICE_ENTRIES,
         maxTextLength: MAX_LIVE_TEXT_LENGTH,

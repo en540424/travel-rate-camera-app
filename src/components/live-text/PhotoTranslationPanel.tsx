@@ -20,7 +20,7 @@ import { type MessageKey, useT } from '@/i18n';
 import { color, radius, shadow, spacing } from '@/theme/tokens';
 import type { ShownConversion } from '@/utils/conversion-display-core';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
-import { screenHasUnitNote } from '@/utils/price-unit-note';
+import { photoScreenEvidence } from '@/utils/price-unit-note';
 
 const TRANSLATION_ERROR_MESSAGE_KEYS: Partial<Record<MemoTranslationErrorCode, MessageKey>> = {
   unsupported_os: 'photoTranslation.error.unsupportedOs',
@@ -52,6 +52,7 @@ export type PhotoTranslationPanelProps = {
 };
 
 const EMPTY_BLOCKS: PhotoBlockTranslation[] = [];
+const EMPTY_LINES: string[] = [];
 
 /** 「$12.50（約¥2,038）」の並び。レート未設定なら「（レート未設定）」 */
 function PriceLine({ amounts, conversion }: { amounts: readonly number[]; conversion: ShownConversion }) {
@@ -87,17 +88,18 @@ export function PhotoTranslationPanel({
 }: PhotoTranslationPanelProps) {
   const t = useT();
   const blocks = state.phase === 'translating' || state.phase === 'done' ? state.blocks : EMPTY_BLOCKS;
+  const lines = state.phase === 'translating' || state.phase === 'done' ? state.lines : EMPTY_LINES;
 
   // 段落ごとの価格（原文から読む。翻訳の進み具合とは関係なく、読み取った時点から出す）
   const blockPrices = useMemo(() => {
     if (conversion == null) return null;
     const currency = conversion.local;
-    const unitNote = screenHasUnitNote(blocks.map((block) => block.original), currency);
+    const evidence = photoScreenEvidence(blocks.map((block) => block.original), lines, currency);
     return annotatePhotoBlockPrices(blocks, (text) =>
-      extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency, { unitNote })),
+      extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency, evidence)),
       currency,
     );
-  }, [blocks, conversion]);
+  }, [blocks, lines, conversion]);
 
   if (state.phase === 'idle') {
     return (

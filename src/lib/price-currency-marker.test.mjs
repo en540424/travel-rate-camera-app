@@ -635,7 +635,7 @@ test('静的：全部の入口が同じ関数を通る（メインカメラの�
   const calls = [...index.matchAll(/extractPriceCandidates\(([^,)]+)/g)].map((m) => m[1]);
   deepEqual(calls.filter((c) => !c.startsWith('blankForeignCurrencyLines(')), [], '印を通さない extractPriceCandidates( の呼び出し');
   const layer = strip(read('../components/live-text/SmartCameraLayer.tsx'));
-  ok(/buildSmartCameraEntries\(excludeForeignCurrencyLines\(tracked, currency\), \(text\) => extractConfidentPriceCandidates\(text, currency(?:, \{ unitNote, firstOnly: true \})?\)/.test(layer), 'スマートカメラ');
+  ok(/buildSmartCameraEntries\(excludeForeignCurrencyLines\(tracked, currency\), \(text\) => extractConfidentPriceCandidates\(text, currency(?:, \{ \.\.\.evidence, firstOnly: true \})?\)/.test(layer), 'スマートカメラ');
   equal(layer.includes('lineHasForeignCurrencyMarker'), false, '層は行を外す関数だけを使う');
   const coreSrc = strip(read('./live-text-core.ts'));
   ok(/export function extractTranslationPrices[\s\S]*?if \(lineHasForeignCurrencyMarker\(text, tripCurrency, TRANSLATION_TAB_MARKER_OPTIONS\)\) return \[\];/.test(coreSrc), '翻訳タブ（カメラ翻訳・写真翻訳）は翻訳タブの厳しさ');

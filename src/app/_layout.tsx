@@ -8,6 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { DbProvider } from '@/components/db-provider';
 import { HardDeleteGate } from '@/components/hard-delete-gate';
+import { AppleCompanionBoot } from '@/hooks/use-apple-companion';
 import { FxAutoRefresh } from '@/hooks/use-fx-auto-refresh';
 import { ProPlusBoot } from '@/hooks/use-proplus';
 import { usePurchasesInit } from '@/hooks/use-purchases';
@@ -35,6 +36,7 @@ export default function RootLayout() {
       <HardDeleteGate>
         <ProPlusBoot />
         <FxAutoRefresh />
+        <AppleCompanionBoot />
         <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
           <AnimatedSplashOverlay />
           <Stack screenOptions={{ headerShown: false, headerBackButtonDisplayMode: 'minimal' }}>

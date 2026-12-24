@@ -14,7 +14,7 @@ import { create } from 'zustand';
 
 import { getT } from '@/i18n';
 import {
-  createProPlusEngine, proPlusOps as proPlusOpsV2, type AddAttachmentRequest, type AttachmentResult, type DeleteAllResult,
+  createProPlusEngine, proPlusOps as proPlusOpsV2, type AddAttachmentRequest, type AttachmentResult, type DeleteAllResult, type ProPlusEngine,
   type OpResultV2, type ProPlusEngineState, type ProPlusStatus, type PurgeTripResult, type ReadSurvivingHistory, type ResetAllResult,
 } from '@/lib/proplus/proplus-engine-core';
 import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
@@ -25,12 +25,20 @@ import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
 import { newLocalId, type OpContext } from '@/lib/proplus/proplus-store-core';
 import type { ProPlusStateV2 } from '@/lib/proplus/proplus-v2-core';
 import type { WatchOp, WatchOpAck } from '@/lib/proplus/proplus-watch-ops-core';
+import { appleCompanion } from '@/lib/proplus/widget-bridge';
 
-const engine = createProPlusEngine({
+// ウィジェット・Watch の控えを消す口（PX-06・PX-08 の手順 6）。起動の門の削除は画面より先に動くので、ここで付ける。橋渡しが無い Build では付けない
+const companion = appleCompanion();
+
+const engine: ProPlusEngine = createProPlusEngine({
   ...proPlusPlatform,
   now: () => new Date(),
   newId: newLocalId,
   getT,
+  hooks: companion ? {
+    replaceProjection: (snapshot) => companion.replaceProjection(snapshot.access, engine.getState().data),
+    clearWatchData: () => companion.clearWatchData(),
+  } : undefined,
 });
 
 type ProPlusStore = Pick<ProPlusEngineState, 'loadStatus' | 'access' | 'deleteIncomplete' | 'saveUnknown' | 'filesPresent' | 'source'> & {

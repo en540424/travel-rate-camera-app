@@ -26,9 +26,10 @@ const U = await import(ROOT + 'utils/price-unit-note.ts').catch((error) => {
   if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
   return null;
 });
-const note = (texts, c) => U?.screenHasUnitNote(texts, c) ?? false;
+const evidence = (texts, c) => U?.screenEvidence?.(texts, c) ?? { unitNote: U?.screenHasUnitNote(texts, c) ?? false };
 export const smart = (lines, c, opt = {}) =>
-  L.buildSmartCameraEntries(L.excludeForeignCurrencyLines(lines, c), conf(c, { unitNote: note(lines.map((l) => l.text), c), firstOnly: true }),
+  L.buildSmartCameraEntries(L.excludeForeignCurrencyLines(lines, c), conf(c, { ...evidence(lines.map((l) => l.text), c), firstOnly: true }),
     { ...L.DEFAULT_SMART_CAMERA_OPTIONS, maxEntries: 10, currency: c, ...opt });
-export const tab = (text, c) => L.extractTranslationPrices(text, c, conf(c, { unitNote: note([text], c) }));
+/** `screen`＝画面の全部の行（1 行ずつ読む時も、証拠は全部の行から求める） */
+export const tab = (text, c, screen = [text]) => L.extractTranslationPrices(text, c, conf(c, evidence(screen, c)));
 export const same = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;

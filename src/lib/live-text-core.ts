@@ -3,7 +3,7 @@
  * 写真翻訳・リアルタイムカメラ翻訳で共有する純粋ロジック。
  *
  * **react-native・nativeモジュール・`@/`エイリアスを一切持たない。** 相対 import は品名の印の表（`price-reading-spec.ts`・
- * その import も相対の `price-unit-note.ts` だけ）の 1 つだけ。直接読む試験は `ts-resolve-hook.mjs` を登録する。
+ * その先の import も相対の `price-unit-note.ts`・`price-reading-strict.ts` だけ）の 1 つだけ。直接読む試験は `ts-resolve-hook.mjs` を登録する。
  * `node --test`から直接importして検証できる自己完結モジュールにするため
  * （`csv-export-core.ts`と同じ規律）。価格抽出（`extractPriceCandidates`）は引数で受け取る。
  *
