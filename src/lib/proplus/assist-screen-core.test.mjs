@@ -159,14 +159,22 @@ test('送る内容：全部の行を出し、自由な文字は変えない。�
   assert.equal(view.notSent, t('proplus.assist.confirm.notSentNote'));
 });
 
-test('最初の画面：読めていない間・保存の結果が不明の間は件数を出さない。記録の分類は出さない', () => {
+test('最初の画面：読めていない間・保存の結果が不明の間は件数を出さない。記録の分類は、頼める記録が 0 件なら出さない', () => {
   const sections = { events: 2, packing: { checked: 0, total: 3 }, overlaps: [], reminders: [] };
-  const subs = (plus) => Object.fromEntries(C.startUseRows(plus, data, 1, t).map((r) => [r.use, r.sub]));
+  const none = { status: 'ready', rows: [], readOnly: false };
+  const subs = (plus) => Object.fromEntries(C.startUseRows(plus, data, 1, t, none).map((r) => [r.use, r.sub]));
   assert.ok(subs({ kind: 'ready', notice: null, sections }).packing_missing.includes('3'));
   for (const plus of [{ kind: 'loading' }, { kind: 'ready', notice: 'saveUnknown', sections }]) {
     assert.deepEqual([subs(plus).packing_missing, subs(plus).schedule_improve, subs(plus).place_link], [null, null, null]);
   }
-  assert.equal(C.ASSIST_START_USES.includes('record_category'), false);
+  const recordRow = (records) => C.startUseRows({ kind: 'loading' }, data, 1, t, records).find((r) => r.use === 'record_category');
+  assert.equal(recordRow(none), undefined);
+  const rows = [{ id: 1, trip_id: 1, memo: 'パン', category: null }, { id: 2, trip_id: 1, memo: ' ', category: null }, { id: 3, trip_id: 1, memo: '缶', category: 'food' }];
+  assert.deepEqual([recordRow({ ...none, rows }).sub, recordRow({ ...none, rows }).disabled], [t('proplus.assist.start.uncategorized', { count: 1 }), false]);
+  for (const [records, sub] of [
+    [{ ...none, status: 'loading' }, t('proplus.ui.loading')], [{ ...none, status: 'failed' }, t('proplus.ask.unreadable')],
+    [{ ...none, rows, readOnly: true }, t('proplus.assist.records.tripReadOnly')],
+  ]) assert.deepEqual([recordRow(records).sub, recordRow(records).disabled], [sub, true]);
   assert.deepEqual(C.noteChoices(data, 1), [{ id: 'n1', title: '一行目' }]);
 });
 

@@ -229,12 +229,20 @@ function placeCandidates(i: AssistContextInput): Candidate<'places'>[] {
   }));
 }
 
-/** 未分類の記録のメモの 1 行目だけ */
-function recordCandidates(i: AssistContextInput): Candidate<'records'>[] {
-  const sources = i.records
-    .filter((r) => r.tripId === i.tripId && (r.category === null || r.category === ''))
+/** 記録のメモの 1 行目（無ければ ''） */
+export const assistMemoLine = (memo: string | null): string => firstLine(memo);
+
+/** 分類の候補を頼める記録：この旅行の・分類が無く・メモの 1 行目が在る物（並びは渡した順）。最初の画面の件数もこれ */
+export function assistRecordTargets(records: AssistContextInput['records'], tripId: number) {
+  return records
+    .filter((r) => r.tripId === tripId && (r.category === null || r.category === ''))
     .map((r) => ({ r, memo: firstLine(r.memo) }))
     .filter((x) => x.memo !== '');
+}
+
+/** 未分類の記録のメモの 1 行目だけ */
+function recordCandidates(i: AssistContextInput): Candidate<'records'>[] {
+  const sources = assistRecordTargets(i.records, i.tripId);
   return ranked<'records', (typeof sources)[number]>(sources, () => 0, ({ r, memo }) => ({
     row: { n: 0, memo }, ref: { kind: 'record', id: r.id, category: r.category },
   }));

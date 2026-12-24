@@ -15,7 +15,7 @@ for (const [name, path] of Object.entries({
   Flow: './assist-flow-core.ts', Read: './assist-read-core.ts', Route: './ask-route-core.ts', Answer: './assist-answer-core.ts', Apply: './assist-apply-core.ts',
   Context: './assist-context-core.ts', Store: './proplus-store-core.ts', Screen: './screen-flow-core.ts', Counts: './ask-count-events-core.ts',
   Hub: './trip-hub-core.ts', V2: './proplus-v2-core.ts', Mock: '../ai/ai-gateway-mock.ts', Registry: '../hard-delete/storage-registry-core.ts',
-  Contract: './assist-contract-core.ts',
+  Contract: './assist-contract-core.ts', Records: './assist-records-core.ts',
 })) real[name] = await import(path);
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
@@ -115,7 +115,7 @@ function world(o = {}) {
   let api = null;
   const state = { nowMs: NOW.getTime() };
   state.extendRequire = (map) => ({
-    probe: { useProbe: () => { api = hook.useAssistant({ ...args, hub: hubOf(args.data), save: apply }); return null; } },
+    probe: { useProbe: () => { api = hook.useAssistant({ ...args, hub: hubOf(args.data), save: apply }, o.recordStore); return null; } },
   });
   let hook = null;
   const extend = state.extendRequire;
@@ -134,7 +134,8 @@ function world(o = {}) {
       '@/lib/proplus/ask-route-core': real.Route,
       '@/lib/proplus/assist-answer-core': real.Answer,
       '@/lib/proplus/assist-apply-core': real.Apply,
-      '@/lib/proplus/assist-context-core': { buildAssistContext: (i) => { counts.context += 1; return real.Context.buildAssistContext(i); } },
+      '@/lib/proplus/assist-context-core': { ...real.Context, buildAssistContext: (i) => { counts.context += 1; return real.Context.buildAssistContext(i); } },
+      '@/lib/proplus/assist-records-core': real.Records,
       '@/lib/proplus/assist-flow-core': real.Flow,
       '@/lib/proplus/assist-read-core': real.Read,
       '@/lib/proplus/proplus-store-core': real.Store,
@@ -300,14 +301,26 @@ test('流れの core：送っている最中は、後から届いた振り分け
   assert.equal(F.resetAssist(sending), sending);
 });
 
-test('記録の分類：案は出るが、選べず保存できない', async () => {
-  const w = await answered('record_category');
+test('記録の分類：確認を通して記録の口へだけ渡し、Pro+ のデータの保存には流さない', async () => {
+  const writes = [];
+  const recordStore = {
+    status: 'ready', rows: [{ id: 7, trip_id: 1, memo: 'クレープ', category: null }], readOnly: false,
+    write: async (kind, items) => { writes.push({ kind, items }); return items.map((x) => ({ id: x.id, category: x.category, status: 'done', stamp: '' })); },
+    settle: async (_kind, outcomes) => outcomes,
+  };
+  const w = await answered('record_category', { recordStore });
   const [row] = w.view().drafts;
-  assert.deepEqual([row.draft.change.kind, row.savable, row.check], ['set_category', false, null]);
-  await w.do((a) => a.toggle(row.draft.key));
-  await w.do((a) => a.askSave());
+  assert.deepEqual([row.draft.change.kind, row.savable, row.saved, row.draft.selected], ['set_category', true, false, false]);
   await w.do((a) => a.confirmSave());
-  assert.deepEqual([w.view().drafts[0].draft.selected, w.view().canSave, w.view().saveConfirm, w.runs.length], [false, false, false, 0]);
+  assert.equal(writes.length, 0, '選んでいない・確認を開いていない');
+  await w.do((a) => a.toggle(row.draft.key));
+  await w.do((a) => a.confirmSave());
+  assert.equal(writes.length, 0, '確認を開いていない');
+  await w.do((a) => a.askSave());
+  w.state.nowMs += 1000;
+  await w.do((a) => a.confirmSave());
+  assert.deepEqual(writes, [{ kind: 'add', items: [{ id: 7, category: row.draft.change.after, key: row.draft.key }] }]);
+  assert.equal(w.runs.length, 0);
 });
 
 test('簡易相談：端末の答え → AI で提案 → 答え（案は無い）。問いは確認に出した通り', async () => {

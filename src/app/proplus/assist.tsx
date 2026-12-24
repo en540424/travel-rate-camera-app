@@ -6,6 +6,7 @@
  * - 記録のメモは「相談する」を押した文だけを読む（打っている途中は読まない）。読み終えてから（遅ければ読み込み中のまま）`submit` へ渡す
  * - 問い・答え・送る内容を、端末に保存しない・ログに出さない・経路に入れない
  * - 案の保存・取り消しは hook（`use-assistant`）が操作を作る。ここは `useApplyFlow` の `run` を渡すだけで、自分では流さない（離れる動きも付けない）
+ * - 記録の分類は `useAssistRecords`（読み書き）を hook へ渡すだけ。書いた後の「別の相談をする」は本体を作り直す（分類別の合計を読み直す）
  */
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -26,6 +27,7 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { SettingRow } from '@/components/ui/SettingRow';
 import { ASSIST_GATE_OPEN } from '@/config/assist-gate';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
+import { useAssistRecords } from '@/hooks/use-assist-records';
 import { useApplyFlow } from '@/hooks/use-apply-flow';
 import { useAssistant } from '@/hooks/use-assistant';
 import { useDiscardGuard } from '@/hooks/use-discard-guard';
@@ -38,9 +40,10 @@ import { useTripHub } from '@/hooks/use-trip-hub';
 import { useAppLanguage, useT, type MessageKey } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
 import { matchRule, routeConsult } from '@/lib/proplus/ask-route-core';
+import { assistContextRecords } from '@/lib/proplus/assist-records-core';
 import {
   appliedLines, assistOpenedKind, assistScreenGate, assistTripOf, blocksAsk, blockText, draftViews, dropKeys, failureView, handoffRow, leaveKeys, linkLines,
-  localView, noteChoices, noticeText, offerBlock, previewView, remainingText, saveLabelKey, savedDestinations, sendView, startHead, startUseRows, undoneLines,
+  localView, noteChoices, noticeText, offerBlock, previewView, recordResultLines, remainingText, saveLabelKey, savedDestinations, sendView, startHead, startUseRows, undoneLines,
   writeBlockText, type AssistStartUse, type AssistViewContext,
 } from '@/lib/proplus/assist-screen-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
@@ -107,6 +110,7 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   const now = useNow();
   const nowMs = now.getTime();
   const flow = useApplyFlow();
+  const recordStore = useAssistRecords(tripId);
 
   // 押した文。記録のメモの読み取りはこの文だけ
   const [asked, setAsked] = useState<{ text: string; n: number } | null>(null);
@@ -130,9 +134,11 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   const ended = hub.base.kind === 'trip' && hub.base.trip.ended;
   const assistant = useAssistant({
     access, loadStatus, deleteIncomplete, data, tripId, trip, tripEnded: ended, editable: access === 'full' && !saveUnknown, saveUnknown,
-    records: [], hub, history, saving: flow.busy, save: flow.run,
-  });
-  const { stage } = assistant;
+    records: assistContextRecords(recordStore.rows), hub, history, saving: flow.busy, save: flow.run,
+  }, recordStore);
+  const { stage, recordLines } = assistant;
+  // Pro+ のデータか記録を書いている
+  const busy = flow.busy || assistant.recordBusy;
 
   useEffect(() => {
     if (pending === null) return undefined;
@@ -192,9 +198,14 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   useEffect(() => { if (!saveUnknown && !lost) clearErrors(); }, [saveUnknown, lost, clearErrors]);
 
   // 保存の途中は、離れる確認を重ねない
-  useDiscardGuard(assistant.needsLeaveConfirm && !flow.busy, leaveKeys(stage.at));
+  useDiscardGuard(assistant.needsLeaveConfirm && !busy, leaveKeys(stage.at));
 
   function reset() {
+    // 記録へ書いた後は、本体を作り直して読み直す（分類別の合計が、書く前の値のまま答えに出ないように）
+    if (assistant.recordWrote) {
+      onRetry();
+      return;
+    }
     assistant.reset();
     setAsked(null);
     setPending(null);
@@ -252,8 +263,8 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   const view = useMemo<AssistViewContext>(() => ({
     data: shown, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names: { status: names.status, trips: names.trips },
     timeOf: (e: Parameters<typeof formatEventTimeLocal>[0]) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language),
-    tripName, today, hubRate, categories,
-  }), [shown, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names.status, names.trips, tripName, today, hubRate, categories]);
+    tripName, today, hubRate, categories, recordLines,
+  }), [shown, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names.status, names.trips, tripName, today, hubRate, categories, recordLines]);
   // 打つたびには作り直さない
   const answerView = useMemo(
     () => (stage.at === 'local' && stage.route.kind === 'local' ? localView(view, stage.question, stage.route.answer, unread) : null),
@@ -284,13 +295,13 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   const askBox = (label: string) => (
     <AssistAskBox label={label} value={typed} onChange={setTyped} onAsk={ask} busy={pending !== null} blank={typed.trim() === ''} keyboardBarId={KEYBOARD_BAR_ID} />
   );
-  const again = <GhostButton title={t('proplus.assist.another')} tone="primary" onPress={another} disabled={flow.busy} />;
+  const again = <GhostButton title={t('proplus.assist.another')} tone="primary" onPress={another} disabled={busy} />;
   // 保存の結果が不明の間は、知らせは画面の上の 1 つだけ
   const saveErrors = saveUnknown ? null : flow.errors.map((e) => (
     <Notice key={e} tone="danger">{assistant.undoing && e === t('proplus.error.saveFailed') ? t('proplus.assist.undo.failed') : e}</Notice>
   ));
   // 書いている間・結果が不明の間は、入ったとも戻ったとも言わない
-  const unsettled = saveUnknown || flow.busy;
+  const unsettled = saveUnknown || busy;
 
   /** 案の一覧と、その下の保存の道（答え・名前の一致で同じ） */
   function proposals() {
@@ -298,15 +309,16 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
     const views = draftViews(view, rows, unsettled);
     const selectable = views.some((v) => v.selectable);
     const reason = selectable || assistant.savedCount > 0 ? writeBlockText(assistant.writeBlock, t) : null;
-    const { listed, undone } = assistant;
+    const { listed, undone, recordResult } = assistant;
+    const recordText = recordResult === null ? null : recordResultLines(recordResult, t);
     return (
       <>
         {!unsettled && (
           <AssistSavedBox
-            added={listed === null ? [] : appliedLines(view, listed)}
+            added={recordResult?.kind === 'add' ? recordText ?? [] : listed === null ? [] : appliedLines(view, listed)}
             canUndo={assistant.canUndo}
             destinations={savedDestinations(rows, tripId, t)}
-            undone={undone === null ? [] : undoneLines(view, undone)}
+            undone={recordResult?.kind === 'undo' ? recordText ?? [] : undone === null ? [] : undoneLines(view, undone)}
             onUndo={() => { clearErrors(); assistant.undo(); }}
           />
         )}
@@ -340,7 +352,7 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
             drafts={draftViews(view, rows, unsettled)}
             saveLabel={t(saveLabelKey(rows))}
             canSave={assistant.canSave}
-            busy={flow.busy}
+            busy={busy}
             keyboardBarId={KEYBOARD_BAR_ID}
             onEdit={(key, patch) => { clearErrors(); assistant.edit(key, patch); }}
             onSave={assistant.confirmSave}
@@ -370,9 +382,9 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
             )}
             <ThemedText style={pp.h2}>{t('proplus.assist.intro.heading')}</ThemedText>
             <SectionCard padding={0}>
-              {startUseRows(hub.plus, data, tripId, t).map((row) => (
+              {startUseRows(hub.plus, data, tripId, t, recordStore).map((row) => (
                 <View key={row.use}>
-                  <SettingRow label={row.label} shrinkValue onPress={trip === null ? undefined : () => start(row.use)}
+                  <SettingRow label={row.label} shrinkValue onPress={trip === null || row.disabled ? undefined : () => start(row.use)}
                     expanded={row.use === 'packing_destination' ? destination !== null
                       : row.use === 'note_tidy' && noteChoices(data, tripId).length > 0 ? picking : undefined} />
                   {row.sub !== null && <ThemedText style={[pp.muted, { paddingHorizontal: spacing.lg }]}>{row.sub}</ThemedText>}
@@ -433,7 +445,7 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
           <>
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.matches.heading')}</ThemedText>
             {proposals()}
-            <AssistOfferBox button={t('proplus.assist.matches.rest')} untouched={untouched} reason={reason} disabled={offerDisabled || flow.busy} onPress={askRest} />
+            <AssistOfferBox button={t('proplus.assist.matches.rest')} untouched={untouched} reason={reason} disabled={offerDisabled || busy} onPress={askRest} />
             {again}
           </>
         );

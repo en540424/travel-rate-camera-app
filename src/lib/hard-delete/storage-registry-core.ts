@@ -160,6 +160,7 @@ export const STORAGE_CODE_FILES = {
   localStorage: [
     'src/hooks/use-active-trip-reader.ts',
     'src/hooks/use-all-history.web.ts',
+    'src/hooks/use-assist-records.web.ts',
     'src/hooks/use-fx-deps.ts',
     'src/hooks/use-hard-delete-db.ts',
     'src/hooks/use-history-memo-search.web.ts',

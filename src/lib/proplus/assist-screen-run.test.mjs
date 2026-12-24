@@ -17,7 +17,7 @@ for (const spec of [
   '@/lib/proplus/assist-context-core', '@/lib/proplus/assist-flow-core', '@/lib/proplus/assist-read-core', '@/lib/proplus/assist-screen-core',
   '@/lib/proplus/opened-trip-core', '@/lib/proplus/proplus-store-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/search-screen-core',
   '@/lib/proplus/trip-hub-core', '@/lib/proplus/edit-screen-common-core', '@/utils/locale-date-core', '@/lib/proplus/schedule-nav-core',
-  '@/config/proplus-limits',
+  '@/config/proplus-limits', '@/lib/proplus/assist-records-core',
 ]) {
   REAL[spec] = await import(new URL(`../../${spec.slice(2)}.ts`, import.meta.url));
 }
@@ -29,6 +29,24 @@ const { readSource, stripComments } = await import('./proplus-static-sources.mjs
 const StorageCore = await import('./proplus-storage-core.ts');
 const { createFakeEnv } = await import('./proplus-fake-io.mjs');
 const Mock = await import('../ai/ai-gateway-mock.ts');
+const { openExpoSqliteCompat } = await import('../../../tools/store-assets/engine/fixtures/expo-sqlite-node.mjs');
+const { migrateDatabase } = await import('../../db/schema.ts');
+const RecordQueries = await import('../../db/queries/history-category-suggest.ts');
+
+/** 本物の DB（node:sqlite）。`rows` は `[id, trip_id, memo, category]`（id が大きいほど新しい） */
+async function recordDb(rows) {
+  const db = openExpoSqliteCompat(':memory:');
+  if (rows === null) return db;
+  await migrateDatabase(db);
+  for (const id of [7, 9]) await db.runAsync("INSERT INTO trips (id, name, budget_jpy, base_currency, target_currency, manual_rate) VALUES (?, 't', 0, 'EUR', 'JPY', 160)", id);
+  for (const [id, trip, memo, category] of rows) {
+    await db.runAsync(
+      "INSERT INTO conversion_history (id, currency, foreign_amount, jpy_amount, rate_used, trip_id, memo, category, created_at) VALUES (?, 'EUR', 12.34, 1974, 160, ?, ?, ?, ?)",
+      id, trip, memo, category, `2026-12-2${id} 00:00:00`,
+    );
+  }
+  return db;
+}
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
 const t = createTranslator(DICTIONARIES, 'ja');
@@ -51,9 +69,22 @@ const TRIP_ROW = {
   auto_rate_home: null, auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null,
 };
 
-async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false, tripGate = null, engine: useEngine = false, tripRow = {}, answer = null } = {}) {
+async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false, tripGate = null, engine: useEngine = false, tripRow = {}, answer = null, records = null } = {}) {
   const log = { press: new Map(), inputs: new Map(), views: 0, pushes: [], redirects: [], reads: [], opened: 0, searches: [], sent: [], quota: 0, guard: null, alerts: [], writes: [], refused: [] };
-  const env = { consented, saveFails: false, ask: null, quota: null, expanded: new Map(), hold: null, outcome: 'ok' };
+  const env = { consented, saveFails: false, ask: null, quota: null, expanded: new Map(), hold: null, outcome: 'ok', tripReadOnly: false, listFails: false, listHold: null };
+  const db = await recordDb(records);
+  // 記録の口は本物の SQL。待たせる・読めなくするだけを足す
+  const recordIo = records === null ? { list: async () => [] } : RecordQueries.assistRecordIo(db);
+  const queries = {
+    assistRecordIo: () => ({
+      ...recordIo,
+      list: async (id) => { if (env.listHold) await env.listHold; if (env.listFails) throw new Error('x'); return recordIo.list(id); },
+      set: async (...a) => { log.sets += 1; if (env.hold) await env.hold; return env.set ? env.set(recordIo, ...a) : recordIo.set(...a); },
+      clear: async (...a) => { if (env.hold) await env.hold; return recordIo.clear(...a); },
+      read: async (id) => { if (env.readFails) throw new Error('x'); return recordIo.read(id); },
+    }),
+  };
+  log.sets = 0;
   // 書き換えて描き直せる偽の store（本物の `apply` と同じく、失敗なら元のまま・結果が不明なら `saveUnknown`）
   const store = { data, access, loadStatus, saveUnknown, activeTrip: null, focus: 0, deleted: NONE, version: 0, listeners: new Set() };
   const subscribe = (run) => { store.listeners.add(run); return () => store.listeners.delete(run); };
@@ -147,6 +178,24 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: useStore().activeTrip }) },
   });
   store.activeTrip = activeTripId === null ? null : { id: activeTripId, name: 'パリの旅', archived_at: null };
+  const recordStores = {
+    '@/stores/deleted-trips-store': { useDeletedTripsStore: Object.assign((sel) => sel({ ids: useStore().deleted }), { getState: () => ({ ids: store.deleted }) }) },
+    '@/stores/proplus-store': { useProPlusStore: { getState: () => ({ ...store, deleteIncomplete: false }) } },
+    '@/stores/trip-store': { useTripStore: Object.assign((sel) => sel({ activeTrip: useStore().activeTrip }), { getState: () => ({ activeTrip: store.activeTrip }) }) },
+  };
+  const recordShared = load('hooks/use-assist-records-shared.ts', {
+    ...REAL,
+    ...recordStores,
+    'expo-router': { useFocusEffect: (run) => { const { focus } = useStore(); React.useEffect(() => run(), [run, focus]); } },
+    '@/config/limits': { isTripReadOnly: () => env.tripReadOnly },
+    '@/hooks/use-purchases': { useIsPro: () => true },
+  });
+  const DB_CONTEXT = {};
+  const recordHook = load('hooks/use-assist-records.ts', {
+    'expo-sqlite': { useSQLiteContext: () => DB_CONTEXT },
+    '@/db/queries/history-category-suggest': queries,
+    '@/hooks/use-assist-records-shared': recordShared,
+  });
   const readers = {
     readTrip: async (id) => { log.reads.push(id); if (tripFails || env.rowFails) throw new Error('x'); if (tripGate) await tripGate; return id === 7 ? { ...TRIP_ROW, ...tripRow } : id === 9 ? { ...TRIP_ROW, id: 9, name: 'ローマの旅' } : null; },
     readTotals: async () => ({ purchasedCount: 1, candidateCount: 0, purchasedTotalJpy: 3000, candidateTotalJpy: 0 }),
@@ -223,6 +272,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     '@/config/assist-gate': gate,
     '@/hooks/use-all-trip-names': { useAllTripNames: () => names },
     '@/hooks/use-apply-flow': applyFlow,
+    '@/hooks/use-assist-records': recordHook,
     '@/hooks/use-assistant': assistantHook,
     '@/hooks/use-discard-guard': { useDiscardGuard: (active, keys) => { log.guard = { active, keys }; } },
     '@/hooks/use-history-memo-search': searchHook,
@@ -245,7 +295,8 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
   await flush();
   const shown = () => app.text();
   return {
-    log, env, store, real,
+    log, env, store, real, db,
+    rows: () => db.getAllAsync('SELECT * FROM conversion_history ORDER BY id'),
     /** 押せる物を、今描かれている物だけにする（前の描画の押す口を残さない） */
     fresh: async () => { log.press.clear(); log.inputs.clear(); await app.rerender(h(screen)); await flush(); },
     /** 利用者の別の操作（engine を通して書く） */
@@ -1076,7 +1127,6 @@ const attach = (s, title) => s.edit((st) => ({
 const real = (options = {}) => answered('packing_missing', { engine: true, answer: items2, ...options });
 const alive = (s) => items(s).map((x) => x.title);
 const breakWrite = (s) => { s.env.failWrite = true; };
-const unknownWrite = (s) => { s.env.failWrite = 'unknown'; };
 const held = async (s, label, happen) => {
   let release;
   s.env.holdWrite = new Promise((r) => { release = r; });
@@ -1258,7 +1308,6 @@ test('使用中の旅行が開いた後に替わった時も、確認の画面�
   assert.ok(s.has(t('proplus.openedTrip.other', { name: 'パリの旅' })), s.text());
 });
 
-const move = [{ kind: 'move_event', ref: 1, start: '12:00' }];
 const withReminder = () => {
   const d = DATA();
   d.events[0].startsLocal = '2026-12-29T10:00';
@@ -1400,4 +1449,289 @@ test('N16：取り消しを書いている間は、取り消しを押した時�
     // 押した時には 1 件目は保存済みで、選ぶ印は残り 2 件だけ
     assert.equal(chipNames(s, SELECT).length, 2, s.text());
   });
+});
+
+// ─── 単位 C：記録の分類（本物の DB） ───────────────────────────────────────
+const RECORDS = [
+  [1, 7, 'クロワッサン\n2行目の秘密', null],
+  [2, 7, '地下鉄の切符', ''],
+  [3, 7, 'お土産の缶', 'souvenir'],
+  [4, 9, '別の旅行のメモ', null],
+  [5, 7, null, null],
+];
+const USE = t('proplus.assist.use.record_category');
+const CHANGE = t('proplus.assist.save.change');
+const SELECT_MARK = t('proplus.assist.draft.select');
+const food = t('category.food');
+const transport = t('category.transport');
+const draftLine = (memo, label) => t('proplus.assist.draft.change', { before: memo, after: label });
+const recordName = (memo, label) => [SELECT_MARK, t('proplus.assist.draft.setCategory'), [memo, label].reduce((a, b) => t('proplus.ui.listJoin', { a, b }))].join(' · ');
+// 番号は新しい順：1＝地下鉄（記録 2）・2＝クロワッサン（記録 1）
+const PROPOSALS = [{ kind: 'set_category', ref: 1, category: 'transport' }, { kind: 'set_category', ref: 2, category: 'food' }];
+const categories = async (s) => (await s.rows()).map((r) => r.category);
+const rest = async (s) => (await s.rows()).map(({ category, updated_at, ...others }) => others);
+const START = [null, '', 'souvenir', null, null];
+
+async function recordAnswer(options = {}) {
+  const s = await mount({ consented: true, records: RECORDS, answer: PROPOSALS, ...options });
+  await s.tap(USE);
+  await s.tap(t('proplus.assist.send'));
+  assert.ok(s.has(t('proplus.assist.answer.heading')), s.text());
+  return s;
+}
+const chooseBoth = async (s) => {
+  await s.tap(recordName('地下鉄の切符', transport));
+  await s.tap(recordName('クロワッサン', food));
+  await s.tap(review(2));
+  assert.ok(s.has(t('proplus.assist.save.heading')), s.text());
+};
+/** 書き込みを止めて流し、その間に `happen` を起こす */
+async function writing(s, label, happen) {
+  let release;
+  s.env.hold = new Promise((r) => { release = r; });
+  await s.tap(label);
+  await happen();
+  await React.act(async () => { release(); await new Promise((r) => setTimeout(r, 20)); });
+  s.env.hold = null;
+  await flush();
+}
+
+test('記録の分類：押す → 確認（1 行目だけ）→ 送る → 選ぶ → 付ける → 取り消す → 別の相談で読み直す', async () => {
+  const s = await mount({ consented: true, records: RECORDS, answer: PROPOSALS });
+  const before = await rest(s);
+  assert.ok(s.has(t('proplus.assist.start.uncategorized', { count: 2 })), s.text());
+  await s.tap(USE);
+  assert.ok(s.has(t('proplus.assist.confirm.heading')));
+  assert.ok(s.has('地下鉄の切符') && s.has('クロワッサン'), s.text());
+  assert.ok(s.has(t('proplus.assist.confirm.notSentRecords')));
+  for (const secret of ['2行目の秘密', 'お土産の缶', '別の旅行のメモ', '1974']) assert.equal(s.has(secret), false, secret);
+  await s.tap(t('proplus.assist.send'));
+  assert.deepEqual(s.log.sent[0].req.records, [{ n: 1, memo: '地下鉄の切符' }, { n: 2, memo: 'クロワッサン' }]);
+  assert.doesNotMatch(JSON.stringify(s.log.sent[0].req), /秘密|1974|12\.34|2026|パリの旅|お土産/);
+  assert.ok(s.has(draftLine('地下鉄の切符', transport)), s.text());
+  assert.ok(s.has(draftLine('クロワッサン', food)), s.text());
+  assert.deepEqual(await categories(s), START, '答えが出ただけでは書かない');
+
+  await chooseBoth(s);
+  assert.deepEqual(await categories(s), START, '確認を開いただけでは書かない');
+  await s.tap(CHANGE);
+  assert.deepEqual(await categories(s), ['food', 'transport', 'souvenir', null, null]);
+  assert.deepEqual(await rest(s), before, 'ほかの列は変わらない');
+  assert.equal(s.log.writes.length, 0, 'Pro+ のデータは書かない');
+  assert.ok(s.has(t('proplus.assist.records.saved', { count: 2 })), s.text());
+  assert.ok(s.has(t('proplus.assist.draft.changed')));
+  assert.equal(s.has(t('proplus.assist.save.heading')), false);
+
+  // 二重押しの守りの時間を空ける
+  await sleep(750);
+  await s.rerender();
+  await s.tap(UNDO);
+  assert.deepEqual(await categories(s), [null, null, 'souvenir', null, null]);
+  assert.deepEqual(await rest(s), before);
+  assert.ok(s.has(t('proplus.assist.undo.done', { count: 2 })), s.text());
+  assert.equal(s.has(t('proplus.assist.records.saved', { count: 2 })), false);
+  assert.equal(s.canTap(UNDO), false);
+  assert.ok(s.canTap(recordName('クロワッサン', food)), '戻した後は、また選べる');
+
+  await s.tap(t('proplus.assist.another'));
+  await s.run(() => s.log.alerts.at(-1).buttons[1].onPress());
+  assert.ok(s.has(t('proplus.assist.start.uncategorized', { count: 2 })), s.text());
+});
+
+test('記録の分類：案を見ている間に、分類が付いた・別の旅行へ移った記録は上書きしない。件数を理由ごとに言う', async () => {
+  const s = await recordAnswer();
+  await chooseBoth(s);
+  await s.db.runAsync("UPDATE conversion_history SET category = 'other' WHERE id = 1");
+  await s.db.runAsync('UPDATE conversion_history SET trip_id = 9 WHERE id = 2');
+  await s.tap(CHANGE);
+  assert.deepEqual(await categories(s), ['other', '', 'souvenir', null, null]);
+  assert.ok(s.has(t('proplus.assist.records.skippedAlready', { count: 1 })), s.text());
+  assert.ok(s.has(t('proplus.assist.records.skippedGone', { count: 1 })), s.text());
+  assert.equal(s.has(t('proplus.assist.records.saved', { count: 1 })), false);
+  assert.ok(s.has(t('proplus.assist.records.already')), s.text());
+  assert.ok(s.has(t('proplus.assist.records.missing')), s.text());
+  assert.equal(s.canTap(recordName('クロワッサン', food)), false);
+  assert.equal(s.canTap(UNDO), false);
+});
+
+test('記録の分類：画面に戻って読み直した時、付けられなくなった記録は選びを外す', async () => {
+  const s = await recordAnswer();
+  await s.tap(recordName('クロワッサン', food));
+  assert.ok(s.canTap(review(1)));
+  await s.db.runAsync('DELETE FROM conversion_history WHERE id = 1');
+  await s.change({ focus: 1 });
+  await s.fresh();
+  assert.ok(s.has(t('proplus.assist.records.missing')), s.text());
+  assert.equal(s.canTap(review(1)), false);
+});
+
+test('記録の分類：1 件だけ書けない。入った物は入ったと言い、残りは選んだまま', async () => {
+  const s = await recordAnswer();
+  await s.db.execAsync("CREATE TRIGGER t BEFORE UPDATE ON conversion_history WHEN old.id = 1 BEGIN SELECT RAISE(ABORT, 'disk'); END");
+  await chooseBoth(s);
+  await s.tap(CHANGE);
+  assert.deepEqual(await categories(s), [null, 'transport', 'souvenir', null, null]);
+  assert.ok(s.has(t('proplus.assist.records.saved', { count: 1 })), s.text());
+  assert.ok(s.has(t('proplus.assist.records.skippedFailed', { count: 1 })), s.text());
+  assert.ok(s.canTap(review(1)), s.text());
+  assert.ok(s.canTap(UNDO));
+});
+
+test('記録の分類：書けたか分からない時は、付いたとも付かないとも言わない。読めるようになったら決め直して、取り消せる', async () => {
+  const s = await recordAnswer();
+  await s.tap(recordName('クロワッサン', food));
+  await s.tap(review(1));
+  s.env.set = async (io, ...a) => { await io.set(...a); throw new Error('after'); };
+  s.env.readFails = true;
+  s.env.listFails = true;
+  await s.tap(CHANGE);
+  assert.ok(s.has(t('proplus.assist.records.unknown', { count: 1 })), s.text());
+  assert.equal(s.has(t('proplus.assist.records.saved', { count: 1 })), false);
+  assert.equal(s.has(t('proplus.assist.draft.changed')), false);
+  s.env.readFails = false;
+  s.env.listFails = false;
+  await s.change({ focus: 1 });
+  assert.ok(s.has(t('proplus.assist.records.saved', { count: 1 })), s.text());
+  assert.equal(s.has(t('proplus.assist.records.unknown', { count: 1 })), false);
+  await sleep(750);
+  await s.rerender();
+  await s.tap(UNDO);
+  assert.deepEqual(await categories(s), START.map((c, n) => (n === 0 ? null : c)));
+});
+
+test('記録の分類：書いている間は確認の画面のまま・「済み」と言わない・戻れない。二重に押しても 1 回', async () => {
+  const s = await recordAnswer();
+  await chooseBoth(s);
+  const save = s.log.press.get(CHANGE);
+  await writing(s, CHANGE, async () => {
+    await s.run(() => save());
+    assert.ok(s.has(t('proplus.assist.save.heading')), s.text());
+    assert.equal(s.has(t('proplus.assist.draft.changed')), false);
+    assert.equal(s.has(t('proplus.assist.records.saved', { count: 2 })), false);
+    assert.equal(s.canTap(CHANGE), false);
+    assert.equal(s.canTap(t('proplus.assist.save.back')), false);
+    assert.equal(s.log.guard.active, false);
+  });
+  assert.equal(s.log.sets, 2);
+  assert.ok(s.has(t('proplus.assist.records.saved', { count: 2 })), s.text());
+});
+
+for (const [name, patch] of [['権利が切れた', { access: 'read_only' }], ['旅行が完全削除の一覧に入った', { deleted: new Set([7]) }]]) {
+  test(`記録の分類：書いている途中に${name} → 残りは書かない`, async () => {
+    const s = await recordAnswer();
+    await chooseBoth(s);
+    // 1 件目は SQL へ渡った後。2 件目は、書く直前の確かめで止まる
+    await writing(s, CHANGE, () => s.change(patch));
+    assert.equal(s.log.sets, 1);
+    assert.deepEqual((await categories(s)).filter((c) => c === 'food' || c === 'transport').length, 1);
+  });
+}
+
+test('記録の分類：閲覧のみの旅行は、行を押せず理由を出す。答えの後に閲覧のみになったら書かない', async () => {
+  const s = await recordAnswer();
+  await chooseBoth(s);
+  s.env.tripReadOnly = true;
+  await s.tap(CHANGE);
+  assert.deepEqual([s.log.sets, await categories(s)], [0, START]);
+  assert.ok(s.has(t('proplus.assist.records.skippedBlocked', { count: 2 })), s.text());
+  assert.ok(s.has(t('proplus.assist.records.tripReadOnly')), s.text());
+
+  const o = await mount({ records: RECORDS });
+  o.env.tripReadOnly = true;
+  await o.change({ focus: 1 });
+  assert.ok(o.has(t('proplus.assist.records.tripReadOnly')), o.text());
+  assert.equal(o.canTap(USE), false);
+});
+
+test('記録の分類：読み込み中・読めない時は理由を出して押せない（0 件と言わない）。0 件なら行を出さない', async () => {
+  const s = await mount({ records: RECORDS });
+  s.env.listHold = new Promise(() => {});
+  await s.change({ focus: 1 });
+  assert.ok(s.canTap(USE), '読み直しの間は前の値');
+  const failed = await mount({ records: RECORDS });
+  failed.env.listFails = true;
+  await failed.change({ focus: 1 });
+  assert.ok(failed.has(USE) && failed.has(t('proplus.ask.unreadable')), failed.text());
+  assert.equal(failed.canTap(USE), false);
+  assert.equal(failed.has(t('proplus.assist.start.uncategorized', { count: 0 })), false);
+  const none = await mount({ records: [[3, 7, 'お土産の缶', 'souvenir'], [4, 9, '別の旅行', null]] });
+  assert.equal(none.has(USE), false, none.text());
+});
+
+test('記録の読み取り：旅行が替わったら、前の旅行の結果を出さない。読み終えるまでは loading', async () => {
+  const seen = [];
+  const pending = new Map();
+  const shared = load('hooks/use-assist-records-shared.ts', {
+    ...REAL,
+    'expo-router': { useFocusEffect: (run) => React.useEffect(() => run(), [run]) },
+    '@/config/limits': { isTripReadOnly: () => false },
+    '@/hooks/use-purchases': { useIsPro: () => true },
+    '@/stores/deleted-trips-store': { useDeletedTripsStore: {} },
+    '@/stores/proplus-store': { useProPlusStore: {} },
+    '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: null }) },
+  });
+  const io = { list: (id) => new Promise((resolve) => pending.set(id, resolve)) };
+  function Probe({ id }) {
+    const r = shared.useAssistRecordsFrom(io, id);
+    seen.push([id, r.status, r.rows.map((x) => x.id)]);
+    return null;
+  }
+  const app = await render(h(Probe, { id: 7 }));
+  await app.rerender(h(Probe, { id: 9 }));
+  await app.act(() => pending.get(7)([{ id: 70 }]));
+  assert.deepEqual(seen.at(-1), [9, 'loading', []]);
+  await app.act(() => pending.get(9)([{ id: 90 }]));
+  assert.deepEqual(seen.at(-1), [9, 'ready', [90]]);
+  await app.rerender(h(Probe, { id: 7 }));
+  assert.deepEqual(seen.at(-1), [7, 'loading', []]);
+});
+
+/** 2 件付けて、二重押しの守りの時間を空けた所 */
+async function recordsAdded() {
+  const s = await recordAnswer();
+  await chooseBoth(s);
+  await s.tap(CHANGE);
+  await sleep(750);
+  await s.rerender();
+  return s;
+}
+const undone = (count) => t('proplus.assist.undo.done', { count });
+
+for (const reread of [false, true]) {
+  test(`記録の分類の取り消し：直された記録は戻さない。件数は戻した分だけ（${reread ? '画面に戻って読み直した後' : '読み直す前'}）`, async () => {
+    const s = await recordsAdded();
+    await s.db.runAsync("UPDATE conversion_history SET category = 'other' WHERE id = 1");
+    if (reread) { await s.change({ focus: 1 }); await s.fresh(); assert.ok(s.has(t('proplus.assist.records.already')), s.text()); }
+    await s.tap(UNDO);
+    assert.deepEqual(await categories(s), ['other', null, 'souvenir', null, null]);
+    assert.ok(s.has(undone(1)), s.text());
+    assert.equal(s.has(undone(2)), false);
+    assert.equal(s.has(t('proplus.assist.records.keptChanged', { count: 1 })), !reread, s.text());
+    await s.fresh();
+    assert.equal(s.canTap(UNDO), false);
+  });
+}
+
+test('記録の分類の取り消し：書けない時は「戻しました」と言わず、もう一度取り消せる', async () => {
+  const s = await recordsAdded();
+  await s.db.execAsync("CREATE TRIGGER t BEFORE UPDATE ON conversion_history BEGIN SELECT RAISE(ABORT, 'disk'); END");
+  await s.tap(UNDO);
+  assert.deepEqual(await categories(s), ['food', 'transport', 'souvenir', null, null]);
+  assert.ok(s.has(t('proplus.assist.records.keptFailed', { count: 2 })), s.text());
+  assert.equal(s.has(undone(1)) || s.has(undone(2)), false, s.text());
+  await s.db.execAsync('DROP TRIGGER t');
+  await sleep(750);
+  await s.rerender();
+  await s.tap(UNDO);
+  assert.deepEqual(await categories(s), [null, null, 'souvenir', null, null]);
+  assert.ok(s.has(undone(2)), s.text());
+});
+
+test('記録の分類の取り消し：書いている間は「戻しました」と言わない', async () => {
+  const s = await recordsAdded();
+  await writing(s, UNDO, async () => {
+    assert.equal(s.has(undone(1)) || s.has(undone(2)), false, s.text());
+    assert.equal(s.canTap(UNDO), false);
+  });
+  assert.ok(s.has(undone(2)), s.text());
 });

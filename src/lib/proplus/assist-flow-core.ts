@@ -266,13 +266,15 @@ export function receiveAnswer(
 // ─── 書けるか ──────────────────────────────────────────────────────────────
 
 /** 保存できない理由。終了した旅行は、ほかの Pro+ の画面と同じく書ける（H-X25 5-B）ので、ここに無い */
-export type AssistWriteBlock = 'entitlement' | 'unreadable' | 'tripGone' | 'saveUnknown';
+export type AssistWriteBlock = 'entitlement' | 'unreadable' | 'tripGone' | 'saveUnknown' | 'tripReadOnly';
 
 export const ASSIST_WRITE_BLOCK_KEYS: Record<AssistWriteBlock, MessageKey> = {
   entitlement: 'proplus.error.readOnly',
   unreadable: 'proplus.ask.unreadable',
   tripGone: 'proplus.error.tripGone',
   saveUnknown: 'proplus.notes.saveUnknown',
+  // 記録の分類だけ（閲覧のみの旅行の記録は書かない）
+  tripReadOnly: 'proplus.assist.records.tripReadOnly',
 };
 
 /** 上から順に、最初に当たった理由。null＝書ける。`tripReady`＝旅行の行を読めている（読めないと期間の警告が出ない） */
@@ -288,7 +290,7 @@ export function assistWriteBlock(i: {
 
 // ─── 案を選ぶ・保存の前・取り消し ──────────────────────────────────────────
 
-/** 記録の分類は DB の記録なので、この流れでは保存しない（別の単位 W5）。案は見せるだけ */
+/** Pro+ のデータの保存に入れられる案。記録の分類は DB の記録なので入れない（`assist-records-core` の道で付ける） */
 export const isSavableDraft = (d: AssistDraft): boolean => d.change.kind !== 'set_category';
 
 /** 画面の案。取り消して戻した予定の案は、戻した後の `updatedAt` が今のデータにある時だけ入れ直す */
@@ -307,7 +309,7 @@ export function toggleDraft(s: AssistFlow, key: string): AssistFlow {
   const { stage } = s;
   if (stage.at !== 'answer' && stage.at !== 'matches') return s;
   const hit = stage.drafts.find((d) => d.key === key);
-  if (!hit || !isSavableDraft(hit)) return s;
+  if (!hit) return s;
   return { ...s, stage: { ...stage, drafts: toggleAssistDraft(stage.drafts, key) }, saveConfirm: false };
 }
 
@@ -332,9 +334,9 @@ export function editDraft(s: AssistFlow, key: string, patch: AssistDraftPatch, s
   return { ...s, stage: { ...stage, drafts: stage.drafts.map((d) => (d.key === key ? { ...d, change } : d)) } };
 }
 
-/** 保存の対象：選んだ・保存できる種類・まだ保存していない案 */
+/** 保存の対象：選んだ・まだ保存していない案 */
 export function chosenDrafts(drafts: readonly AssistDraft[], saved: ReadonlySet<string>): AssistDraft[] {
-  return drafts.filter((d) => d.selected && isSavableDraft(d) && !saved.has(d.key));
+  return drafts.filter((d) => d.selected && !saved.has(d.key));
 }
 
 export function openSaveConfirm(s: AssistFlow): AssistFlow {

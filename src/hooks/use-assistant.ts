@@ -2,6 +2,7 @@
  * PP-09 AI への相談の、振り分け・通信・同意・残り回数・冪等キー・保存の口を画面の状態に結ぶ hook（W2。設計書 pp09 §3・§5-2）。
  * 判断は `lib/proplus/assist-flow-core.ts`・`assist-read-core.ts` の純粋関数にあり、ここは道具を渡すだけ。
  * - 保存は自分でしない：`assist-apply-core` の操作を作って、呼ぶ側の `save`（`flow.run`）へ渡すだけ。利用者の「選ぶ → 確認 → 追加」からだけ
+ * - 記録の分類（用途 `record_category`）の答えは、同じ確認を通して `recordStore`（条件つきの 1 文）へ渡す。Pro+ のデータの保存とは混ぜない
  * - 送るのは利用者が押した時だけ（自動の再送はしない）。画面を離れた後に届いた答えは捨てる
  * - **同意の前は通信を 1 つもしない**。照会は同意の後で、送る内容の確認へ進んだ時と送る時だけ（端末の答えでは通信しない）
  * - 公開の門が閉じている Build では、何も読まず・通信せず・数えない
@@ -12,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { canConsult } from '@/config/assist-gate';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_AI_ASSISTANT } from '@/config/feature-flags';
 import type { ApplyFlow } from '@/hooks/use-apply-flow';
+import type { AssistRecords } from '@/hooks/use-assist-records-shared';
 import { useNow } from '@/hooks/use-now';
 import { useAppLanguage, useT, type TypedTranslator } from '@/i18n';
 import { hasAiAssistantConsent, saveAiAssistantConsent } from '@/lib/ai/ai-assistant-consent';
@@ -23,7 +25,7 @@ import { recordAskCount } from '@/lib/proplus/ask-count-storage';
 import { matchPlaces, routeConsult, settleRoute, type AskHub } from '@/lib/proplus/ask-route-core';
 import { assistDraftProblems, draftsFromPlaceMatches } from '@/lib/proplus/assist-answer-core';
 import { buildAssistApplyOp, buildAssistUndoOp, savedAssistKeys, type AssistSaveLedger, type AssistUndone } from '@/lib/proplus/assist-apply-core';
-import { buildAssistContext, type AssistContextInput } from '@/lib/proplus/assist-context-core';
+import { assistMemoLine, buildAssistContext, type AssistContextInput } from '@/lib/proplus/assist-context-core';
 import type { AssistDraft, AssistUse } from '@/lib/proplus/assist-contract-core';
 import {
   addApplied, addRebased, ASSIST_FLOW_START, ASSIST_QUOTA_UNKNOWN, ASSIST_WRITE_BLOCK_KEYS, assistDrafts, assistGateOf, assistOfferBlock, assistWriteBlock,
@@ -32,6 +34,9 @@ import {
   syncAssist, reached, toggleDraft, undoableApplied, type AssistDraftPatch, type AssistFlow, type AssistGateInput, type AssistPlan, type AssistQuota, type LastWrite,
 } from '@/lib/proplus/assist-flow-core';
 import { assistPreflight, judgeAssistFailure, reusesAssistKey } from '@/lib/proplus/assist-read-core';
+import {
+  addRecordSave, addRecordUndo, EMPTY_RECORD_LOG, recordStillOurs, undoableRecords, type AssistRecordLog, type AssistRecordOutcome,
+} from '@/lib/proplus/assist-records-core';
 import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
 import { newLocalId } from '@/lib/proplus/proplus-store-core';
 import type { ProPlusLoadStatus, ProPlusStateV2 } from '@/lib/proplus/proplus-v2-core';
@@ -67,7 +72,21 @@ export type AssistantArgs = {
   save: ApplyFlow['run'];
 };
 
-export function useAssistant(args: AssistantArgs) {
+/** 記録の id → 案の横に出すメモの 1 行目（今の値。読めなければ送った物） */
+function recordLinesOf(plan: AssistPlan, rows: AssistRecords['rows'] | null): Map<number, string> {
+  const lines = new Map<number, string>();
+  for (const sent of plan.body.records) {
+    const ref = plan.refs.byNumber.get(sent.n);
+    if (ref?.kind === 'record') lines.set(ref.id, sent.memo);
+  }
+  for (const r of rows ?? []) {
+    const line = assistMemoLine(r.memo);
+    if (lines.has(r.id) && line !== '') lines.set(r.id, line);
+  }
+  return lines;
+}
+
+export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
   const { access, tripId } = args;
   // 本物の `apply` は、ファイルへ書く前に状態を替える。書いている間は押した時のデータを見せ続ける（「追加済み」を先に言わない・確認を閉じない）
   const [held, setHeld] = useState<AssistantArgs['data'] | null>(null);
@@ -84,7 +103,10 @@ export function useAssistant(args: AssistantArgs) {
     access: a.access, loadStatus: a.loadStatus, deleteIncomplete: a.deleteIncomplete, tripGone: a.tripId !== null && gone.has(a.tripId),
     saveUnknown: !a.editable, tripReady: a.trip !== null,
   });
-  const writeBlock = blockOf(args, deleted);
+  const [recordBusy, setRecordBusy] = useState(false);
+  const recordBusyRef = useRef(false);
+  /** 答え 1 つ分の、記録に付けた物の控え（`id`＝`epoch:answerNo`） */
+  const [recordState, setRecordState] = useState<{ id: string; log: AssistRecordLog; wrote: boolean }>({ id: '', log: EMPTY_RECORD_LOG, wrote: false });
 
   const [flow, setFlow] = useState<AssistFlow>(ASSIST_FLOW_START);
   // 押した瞬間の判定と、後から届く答えは、再描画を待たずに最新の状態を使う
@@ -167,7 +189,7 @@ export function useAssistant(args: AssistantArgs) {
 
   function ready(): boolean {
     // 保存の途中は、案も段も動かさない（保存の控え・取り消しが消える・押した内容と食い違う）
-    if (!open || latest.current.args.saving || args.saving) return false;
+    if (!open || latest.current.args.saving || args.saving || recordBusyRef.current) return false;
     update((s) => syncAssist(s, { tripId, open }));
     return flowRef.current.stage.at !== 'sending';
   }
@@ -216,6 +238,8 @@ export function useAssistant(args: AssistantArgs) {
   /** 用途のボタン */
   function start(use: AssistUse, o: { question?: string; note?: AssistContextInput['note'] } = {}) {
     if (!ready() || tripId === null) return;
+    // 記録を読めていない間は、送る物が「無い」と言わない
+    if (use === 'record_category' && recordStore?.status !== 'ready') return;
     if (use === 'place_link') {
       const next = showMatches(flowRef.current, draftsFromPlaceMatches(matchPlaces(data.events, data.places, tripId), data));
       if (next.state !== flowRef.current) {
@@ -330,6 +354,25 @@ export function useAssistant(args: AssistantArgs) {
   const drafts = assistDrafts(current, data);
   const ledger = ledgerOf(current);
   const saved = savedAssistKeys(ledger, data);
+  // 記録の分類の答え。記録の今の値を読めていない間（書いた後の読み直しを含む）は null
+  const recordPlan = current.stage.at === 'answer' && current.stage.plan.use === 'record_category' ? current.stage.plan : null;
+  const answerId = `${current.epoch}:${current.answerNo}`;
+  const recordLog = recordState.id === answerId ? recordState.log : EMPTY_RECORD_LOG;
+  const recordRows = recordPlan !== null && !recordBusy && recordStore?.status === 'ready' ? recordStore.rows : null;
+  // 記録の分類の答えでない間は undefined（画面の表示の材料を、打つたびに作り直さない）
+  const recordLines = recordPlan === null ? undefined : recordLinesOf(recordPlan, recordRows);
+  /** 付けられない記録の理由（今の値で決める） */
+  const unavailable = new Map<string, 'already' | 'gone'>();
+  if (recordPlan !== null) {
+    for (const batch of recordLog.batches) for (const x of batch) if (recordStillOurs(x, recordRows)) saved.add(x.key);
+    for (const { key, change } of drafts) {
+      if (change.kind !== 'set_category' || saved.has(key) || recordRows === null) continue;
+      const row = recordRows.find((r) => r.id === change.historyId);
+      if (!row) unavailable.set(key, 'gone');
+      else if (row.category !== null && row.category !== '') unavailable.set(key, 'already');
+    }
+  }
+  const writeBlock = blockOf(args, deleted) ?? (recordPlan !== null && recordStore?.readOnly ? 'tripReadOnly' as const : null);
   const tripRange = args.trip === null ? undefined : { startDate: args.trip.startDate, endDate: args.trip.endDate };
   // 書けない理由は案ごとには言わない（`writeBlock` の 1 つだけ）。ここの検査は案の中身だけ
   const problemsOf = (draft: AssistDraft, all: readonly AssistDraft[], state: ProPlusStateV2, at: Date) => assistDraftProblems({
@@ -344,21 +387,25 @@ export function useAssistant(args: AssistantArgs) {
   };
   const rows = drafts.map((draft) => ({
     draft,
-    savable: isSavableDraft(draft),
+    savable: !unavailable.has(draft.key),
     saved: saved.has(draft.key),
-    check: saved.has(draft.key) || !isSavableDraft(draft) ? null : checkOf(draft),
+    unavailable: unavailable.get(draft.key),
+    check: saved.has(draft.key) || unavailable.has(draft.key) ? null : checkOf(draft),
   }));
-  const justSaved = args.saving ? '' : drafts.filter((d) => d.selected && saved.has(d.key)).map((d) => d.key).join('\n');
+  // 保存できた案と、付けられなくなった記録の案は、選びを外す
+  const justSaved = args.saving || recordBusy ? ''
+    : drafts.filter((d) => d.selected && (saved.has(d.key) || unavailable.has(d.key))).map((d) => d.key).join('\n');
   useEffect(() => {
     if (justSaved === '') return;
     update((s) => deselectDrafts(s, new Set(justSaved.split('\n'))));
   }, [justSaved, update]);
-  const chosen = chosenDrafts(drafts, saved);
+  const chosen = chosenDrafts(drafts, saved).filter((d) => !unavailable.has(d.key));
   const writable = open && writeBlock === null;
-  const canAsk = writable && !args.saving && chosen.length > 0;
+  const saving = args.saving || recordBusy;
+  const canAsk = writable && !saving && chosen.length > 0;
   const canSave = canAsk && rows.every((r) => !chosen.includes(r.draft) || r.check?.errors.length === 0);
   // 確認の画面は、エラーが在っても出す（直すため）。書けない・選んだ案が無くなったら閉じる
-  const confirmShown = current.saveConfirm && writable && chosen.length > 0;
+  const confirmShown = current.saveConfirm && writable && (chosen.length > 0 || recordBusy);
   useEffect(() => { if (flow.saveConfirm && !confirmShown) update(closeSaveConfirm); }, [flow.saveConfirm, confirmShown, update]);
   const undoable = undoableApplied(current, data);
 
@@ -374,6 +421,45 @@ export function useAssistant(args: AssistantArgs) {
     update((s) => editDraft(s, key, patch, saved));
   }
 
+  /** 記録の分類を付ける・戻す。書いている間は、ほかの操作を受けない */
+  async function writeRecords(kind: 'add' | 'undo', items: readonly { id: number; category: string }[], keys: ReadonlyMap<string, string>) {
+    if (!recordStore) return;
+    const id = answerId;
+    const before = recordLog;
+    recordBusyRef.current = true;
+    setRecordBusy(true);
+    setRecordState({ id, log: { ...before, last: null }, wrote: true });
+    // 追加の間は確認の画面のまま。取り消しは、開いたままの確認を閉じる
+    if (kind === 'undo') update(closeSaveConfirm);
+    try {
+      const outcomes = await recordStore.write(kind, items);
+      setRecordState({ id, log: kind === 'add' ? addRecordSave(before, outcomes, keys) : addRecordUndo(before, outcomes), wrote: true });
+    } finally {
+      recordBusyRef.current = false;
+      setRecordBusy(false);
+      update(closeSaveConfirm);
+    }
+  }
+  // 結果の分からなかった物は、記録を読み直せた時に決め直す（書かない）
+  const settling = useRef(false);
+  useEffect(() => {
+    const { last } = recordLog;
+    if (!recordStore || recordRows === null || settling.current || !last?.outcomes.some((o) => o.status === 'unknown')) return;
+    settling.current = true;
+    void recordStore.settle(last.kind, last.outcomes).then((outcomes: AssistRecordOutcome[]) => {
+      settling.current = false;
+      if (!aliveRef.current || outcomes.every((o, n) => o.status === last.outcomes[n].status)) return;
+      const keys = new Map(drafts.flatMap((d) => (d.change.kind === 'set_category' ? [[`${d.change.historyId}:${d.change.after}`, d.key] as const] : [])));
+      setRecordState((s) => {
+        if (s.id !== answerId || s.log.last !== last) return s;
+        // 前の結果で控えに入れた物は入れ直さず、新しく分かった物だけを足す
+        const found = outcomes.filter((o, n) => last.outcomes[n].status === 'unknown');
+        const next = last.kind === 'add' ? addRecordSave(s.log, found, keys) : addRecordUndo(s.log, found);
+        return { ...s, log: { ...next, last: { kind: last.kind, outcomes } } };
+      });
+    });
+  });
+
   /** 書く直前の確かめ。断る理由の文。null なら書いてよい */
   function refusal(epoch: number, stage: AssistFlow['stage'], target: number, say: TypedTranslator): string | null {
     const still = flowRef.current;
@@ -388,6 +474,14 @@ export function useAssistant(args: AssistantArgs) {
     if (!ready() || !canSave) return;
     const s = flowRef.current;
     if (!s.saveConfirm || tripId === null) return;
+    if (recordPlan !== null) {
+      // 記録の分類の答えは、記録の分類の案だけ。混ざっていたら何も書かない
+      const picked = chosenDrafts(assistDrafts(s, data), saved).filter((d) => !unavailable.has(d.key));
+      if (picked.length === 0 || picked.some((d) => d.change.kind !== 'set_category') || !saveGate.current.tap()) return;
+      const items = picked.flatMap((d) => (d.change.kind === 'set_category' ? [{ id: d.change.historyId, category: d.change.after, key: d.key }] : []));
+      void writeRecords('add', items, new Map(items.map((x) => [`${x.id}:${x.category}`, x.key])));
+      return;
+    }
     const now = assistDrafts(s, data);
     const picked = chosenDrafts(now, saved);
     const at = new Date();
@@ -398,6 +492,7 @@ export function useAssistant(args: AssistantArgs) {
     const { epoch, stage } = s;
     // 選んでいない案も渡す（同じ予定への別の案が、取り消した後にまた使える）。足す・変えるのは選んだ物だけ
     const op = buildAssistApplyOp({ tripId, drafts: now.filter((d) => isSavableDraft(d) && !saved.has(d.key)), tripRange, saved: ledgerOf(s) });
+    // 記録の分類の案はこの道に来ない（上で分けている）
     args.save((state, c) => {
       const no = refusal(epoch, stage, tripId, c.t);
       if (no !== null) return { ok: false, errors: [no] };
@@ -415,6 +510,11 @@ export function useAssistant(args: AssistantArgs) {
   function undo() {
     if (!ready() || !writable || tripId === null) return;
     const s = flowRef.current;
+    if (recordPlan !== null) {
+      const items = undoableRecords(recordLog, recordRows);
+      if (items.length > 0 && saveGate.current.tap()) void writeRecords('undo', items, new Map());
+      return;
+    }
     const applied = undoableApplied(s, data);
     if (applied === null || !saveGate.current.tap()) return;
     const { epoch, answerNo } = s;
@@ -473,7 +573,14 @@ export function useAssistant(args: AssistantArgs) {
     savedCount: rows.filter((r) => r.saved).length,
     /** 「取り消す」で戻る、一番新しい保存 1 回分 */
     undoable,
-    canUndo: writable && !args.saving && undoable !== null,
+    canUndo: writable && !saving && (undoable !== null || (recordPlan !== null && undoableRecords(recordLog, recordRows).length > 0)),
+    /** 記録の分類を書いている */
+    recordBusy,
+    /** この画面で記録へ書いた（ほかの読み取りは古いかもしれない） */
+    recordWrote: recordState.wrote,
+    /** 記録の分類の、最後の追加・取り消しの結果 */
+    recordResult: recordPlan === null || recordBusy ? null : recordLog.last,
+    recordLines,
     /** この答えの取り消しの結果。戻ったと分かった時だけ */
     undone: lastWrite?.kind === 'undo' && lastWrite.landed && lastWrite.epoch === current.epoch && lastWrite.answerNo === current.answerNo ? lastWrite.result : null,
     /** 最後に押した追加・取り消しが入らなかった（失敗の文を残す） */

@@ -11,10 +11,11 @@ import { formatTripPeriod } from '../../utils/trip-period-core';
 import { AI_BLOCK_KEYS, askFactKey, ASK_PROMPT_KEY, ASK_TOO_LONG_KEY, HANDOFF_KEYS, matchRule, type AiBlock, type AskFact, type LocalAnswer } from './ask-route-core';
 import type { AssistDraftCheck, AssistProblemCode } from './assist-answer-core';
 import type { AssistKeptReason, AssistUndone } from './assist-apply-core';
-import type { AssistDropped, AssistPreview, AssistPreviewField } from './assist-context-core';
+import { assistRecordTargets, type AssistDropped, type AssistPreview, type AssistPreviewField } from './assist-context-core';
 import type { AssistApplied, AssistDraft, AssistRef, AssistRequestBody, AssistSection, AssistUse, EventTimes as DraftTimes } from './assist-contract-core';
 import { ASSIST_WRITE_BLOCK_KEYS, type AssistFlowNotice, type AssistQuota, type AssistStage, type AssistWriteBlock } from './assist-flow-core';
 import { ASSIST_CHARGE_KEYS, ASSIST_CONTEXT_KEYS, ASSIST_NOTICE_KEYS, type AssistJudgement, type AssistNotice } from './assist-read-core';
+import { assistContextRecords, type AssistRecordKind, type AssistRecordOutcome, type AssistRecordRow, type AssistRecordStatus } from './assist-records-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import type { OpenedTripGate } from './opened-trip-core';
 import { isLive, type ProPlusLoadStatus, type ProPlusStateV2 } from './proplus-v2-core';
@@ -106,6 +107,8 @@ export type AssistViewContext = {
   /** ハブの今のレートと分類別の合計（答えを作った後に届く分もある） */
   hubRate: HubRate | null;
   categories: HubCategories;
+  /** 分類の案の、記録の id → メモの 1 行目 */
+  recordLines?: ReadonlyMap<number, string>;
 };
 
 const join = (parts: (string | null)[], t: TypedTranslator): string =>
@@ -342,16 +345,27 @@ export function startHead(base: TripHubBase, tripId: number, t: TypedTranslator)
   };
 }
 
-/** 最初の画面の用途の行。`record_category` は配線するまで出さない */
-export const ASSIST_START_USES = ['packing_missing', 'packing_destination', 'schedule_improve', 'note_tidy', 'place_link'] as const;
+/** 最初の画面の用途の行 */
+export const ASSIST_START_USES = ['packing_missing', 'packing_destination', 'schedule_improve', 'note_tidy', 'place_link', 'record_category'] as const;
 export type AssistStartUse = (typeof ASSIST_START_USES)[number];
 
-export type AssistUseRow = { use: AssistStartUse; label: string; sub: string | null };
+export type AssistUseRow = { use: AssistStartUse; label: string; sub: string | null; disabled: boolean };
 
-/** 件数は端末の値が読めている時だけ（読めていない・保存の結果が不明の間は出さない） */
-export function startUseRows(plus: TripHubPlus, data: ProPlusStateV2, tripId: number, t: TypedTranslator): AssistUseRow[] {
+/** 記録の読み取りの状態（`use-assist-records`） */
+export type AssistStartRecords = { status: 'loading' | 'failed' | 'ready'; rows: readonly AssistRecordRow[]; readOnly: boolean };
+
+/**
+ * 件数は端末の値が読めている時だけ（読めていない・保存の結果が不明の間は出さない）。
+ * 記録の分類の行は、頼める記録が 0 件と分かった時だけ出さない。読み込み中・読めない・閲覧のみは、理由を出して押せない
+ */
+export function startUseRows(plus: TripHubPlus, data: ProPlusStateV2, tripId: number, t: TypedTranslator, records: AssistStartRecords): AssistUseRow[] {
   const s = plus.kind === 'ready' && plus.notice === null ? plus.sections : null;
+  const targets = records.status === 'ready' ? assistRecordTargets(assistContextRecords(records.rows), tripId).length : null;
   const subOf = (use: AssistStartUse): string | null => {
+    if (use === 'record_category') {
+      if (records.status !== 'ready') return t(records.status === 'loading' ? 'proplus.ui.loading' : 'proplus.ask.unreadable');
+      return records.readOnly ? t('proplus.assist.records.tripReadOnly') : t('proplus.assist.start.uncategorized', { count: targets as number });
+    }
     if (use === 'packing_destination') return t('proplus.assist.start.destinationSub');
     if (use === 'note_tidy') return t('proplus.assist.start.noteSub');
     if (s === null) return null;
@@ -364,7 +378,39 @@ export function startUseRows(plus: TripHubPlus, data: ProPlusStateV2, tripId: nu
       case 'place_link': return t('proplus.assist.start.noPlace', { count: data.events.filter((e) => e.tripId === tripId && isLive(e) && e.placeId === null).length });
     }
   };
-  return ASSIST_START_USES.map((use) => ({ use, label: t(ASSIST_USE_KEYS[use]), sub: subOf(use) }));
+  return ASSIST_START_USES.filter((use) => use !== 'record_category' || targets !== 0).map((use) => ({
+    use, label: t(ASSIST_USE_KEYS[use]), sub: subOf(use),
+    disabled: use === 'record_category' && (records.status !== 'ready' || records.readOnly),
+  }));
+}
+
+// ─── 記録の分類の結果 ────────────────────────────────────────────────────────
+
+const RECORD_RESULT_KEYS: Record<AssistRecordKind, Partial<Record<AssistRecordStatus, MessageKey>>> = {
+  add: {
+    done: 'proplus.assist.records.saved',
+    already: 'proplus.assist.records.skippedAlready',
+    gone: 'proplus.assist.records.skippedGone',
+    failed: 'proplus.assist.records.skippedFailed',
+    blocked: 'proplus.assist.records.skippedBlocked',
+    unknown: 'proplus.assist.records.unknown',
+  },
+  undo: {
+    done: 'proplus.assist.undo.done',
+    changed: 'proplus.assist.records.keptChanged',
+    gone: 'proplus.assist.records.keptGone',
+    failed: 'proplus.assist.records.keptFailed',
+    blocked: 'proplus.assist.records.keptFailed',
+    unknown: 'proplus.assist.records.undoUnknown',
+  },
+};
+
+/** 付けた・戻した件数と、そうしなかった件数を理由ごとに */
+export function recordResultLines(result: { kind: AssistRecordKind; outcomes: readonly AssistRecordOutcome[] }, t: TypedTranslator): string[] {
+  return (Object.entries(RECORD_RESULT_KEYS[result.kind]) as [AssistRecordStatus, MessageKey][]).flatMap(([status, key]) => {
+    const count = result.outcomes.filter((o) => o.status === status).length;
+    return count > 0 ? [t(key, { count })] : [];
+  });
 }
 
 /** 整えるメモの候補：この旅行の、本文のあるメモ */
@@ -559,7 +605,7 @@ export function linkLines(c: AssistViewContext, links: readonly AssistRef[]): As
 // ─── 案を選ぶ・直す・保存する・取り消す ──────────────────────────────────────
 
 /** hook の案の 1 行 */
-export type AssistRow = { draft: AssistDraft; savable: boolean; saved: boolean; check: AssistDraftCheck | null };
+export type AssistRow = { draft: AssistDraft; savable: boolean; saved: boolean; check: AssistDraftCheck | null; unavailable?: 'already' | 'gone' };
 
 export type AssistDraftEdit =
   | { kind: 'add_item'; title: string; category: string }
@@ -600,7 +646,7 @@ const CODE_KEYS: Partial<Record<AssistProblemCode, MessageKey>> = {
  */
 export function draftViews(c: AssistViewContext, rows: readonly AssistRow[], hideSaved = false): AssistDraftView[] {
   const { t } = c;
-  return rows.map(({ draft, savable, saved, check }): AssistDraftView => {
+  return rows.map(({ draft, savable, saved, check, unavailable }): AssistDraftView => {
     const { change } = draft;
     const notes: string[] = [];
     let head: string;
@@ -645,11 +691,15 @@ export function draftViews(c: AssistViewContext, rows: readonly AssistRow[], hid
         lines = e && p ? [t('proplus.assist.draft.change', { before: e.title, after: p.name })] : e ? [e.title] : [];
         break;
       }
-      case 'set_category':
+      case 'set_category': {
         head = t('proplus.assist.draft.setCategory');
-        name = t(categoryLabelKey(change.after));
-        lines = [name];
+        const memo = c.recordLines?.get(change.historyId) ?? null;
+        const label = t(categoryLabelKey(change.after));
+        // 同じ分類の案が並ぶので、読み上げの名前にもメモを入れる
+        name = join([memo, label], t);
+        lines = [memo === null ? label : t('proplus.assist.draft.change', { before: memo, after: label })];
         break;
+      }
     }
     if (draft.reason !== '') notes.push(draft.reason);
     const codes = (check?.codes ?? []).flatMap((code) => {
@@ -658,8 +708,10 @@ export function draftViews(c: AssistViewContext, rows: readonly AssistRow[], hid
     });
     const done = saved && !hideSaved
       ? t(change.kind === 'add_item' || change.kind === 'add_note' ? 'proplus.assist.draft.added' : 'proplus.assist.draft.changed') : null;
+    const blocked = unavailable === undefined ? []
+      : [t(unavailable === 'gone' ? 'proplus.assist.records.missing' : 'proplus.assist.records.already')];
     return {
-      key: draft.key, head, name, lines, notes, errors: check?.errors ?? [], warnings: [...(check?.warnings ?? []), ...codes],
+      key: draft.key, head, name, lines, notes, errors: [...blocked, ...(check?.errors ?? [])], warnings: [...(check?.warnings ?? []), ...codes],
       selectable: savable && !saved, selected: draft.selected, done, edit,
     };
   });
