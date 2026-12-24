@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { FREE_LIMITS } from '@/config/limits';
-import { usePurchases, useProPlanDetails } from '@/hooks/use-purchases';
+import { usePlanTier, usePurchases, useProPlanDetails } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 
@@ -14,11 +14,13 @@ import { color, radius, shadow } from '@/theme/tokens';
  * 状態だけを切り替える。カード自体の外観（黒・角丸・影）は無料/Proで変えない。
  * Pro判定はCustomerInfoのpro Entitlement（isPro）を正とし、ローカルの推測は行わない。
  * 状態確認中は「無料」と誤表示せず、取得失敗時も無料と断定しない。
+ * Pro+の時は題・札・文・読み上げをPro+にする（`usePlanTier`＝本物の契約。開発のBuildのプランの切り替えは反映しない）。
  */
 export function CurrentPlanCard() {
   const t = useT();
   const { isPro, isInitialized, isLoading, error, refreshCustomerInfo } = usePurchases();
-  const { planPeriod } = useProPlanDetails();
+  const { planPeriod, productTier, productPeriod } = useProPlanDetails();
+  const isProPlus = usePlanTier() === 'pro_plus';
 
   const checking = !isInitialized || isLoading;
   const failed = !checking && error != null && !isPro;
@@ -34,6 +36,17 @@ export function CurrentPlanCard() {
   } else if (failed) {
     statusTitle = t('currentPlan.failed.title');
     statusBody = t('currentPlan.failed.body');
+  } else if (isProPlus) {
+    // Pro+の商品と分かる時だけ期間を出す
+    const period = productTier === 'pro_plus' ? productPeriod : null;
+    statusTitle = t('currentPlan.proPlus.title');
+    statusBody =
+      period === 'monthly'
+        ? t('currentPlan.proPlus.bodyMonthly')
+        : period === 'annual'
+          ? t('currentPlan.proPlus.bodyAnnual')
+          : t('currentPlan.proPlus.body');
+    actionText = t('currentPlan.pro.action');
   } else if (isPro) {
     statusTitle = t('currentPlan.pro.title');
     statusBody =
@@ -52,10 +65,10 @@ export function CurrentPlanCard() {
 
   const accessibilityLabel =
     actionText != null
-      ? t('currentPlan.a11y.withAction', { title: statusTitle, body: statusBody, action: actionText })
+      ? t(isProPlus ? 'currentPlan.proPlus.a11y.withAction' : 'currentPlan.a11y.withAction', { title: statusTitle, body: statusBody, action: actionText })
       : statusBody
         ? t('currentPlan.a11y.titleBody', { title: statusTitle, body: statusBody })
-        : t('currentPlan.a11y.titleOnly', { title: statusTitle });
+        : t(isProPlus ? 'currentPlan.proPlus.a11y.titleOnly' : 'currentPlan.a11y.titleOnly', { title: statusTitle });
 
   return (
     <View style={styles.group}>
@@ -72,7 +85,7 @@ export function CurrentPlanCard() {
           <ThemedText style={styles.appName}>{t('app.name')}</ThemedText>
           {isPro && (
             <View style={styles.proTag}>
-              <ThemedText style={styles.proTagText}>PRO</ThemedText>
+              <ThemedText style={styles.proTagText}>{isProPlus ? 'PRO+' : 'PRO'}</ThemedText>
             </View>
           )}
         </View>

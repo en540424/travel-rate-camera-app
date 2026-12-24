@@ -127,6 +127,7 @@ test('CurrentPlanCard：取得に失敗した時だけ外側を 1 つの要素�
       '@/hooks/use-purchases': {
         usePurchases: () => ({ isPro: false, isInitialized: true, isLoading: false, error: failed ? 'x' : null, refreshCustomerInfo: noop }),
         useProPlanDetails: () => ({ planPeriod: null }),
+        usePlanTier: () => 'free',
       },
     });
     await render(h(CurrentPlanCard));

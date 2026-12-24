@@ -8,7 +8,7 @@ import { GhostButton, PrimaryButton } from '@/components/ui';
 import { EXTERNAL_LINKS } from '@/config/external-links';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
-import { usePurchases, useProPlanDetails } from '@/hooks/use-purchases';
+import { usePlanTier, usePurchases, useProPlanDetails } from '@/hooks/use-purchases';
 import { type MessageKey, type Params, type TypedTranslator, useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 import { deviceOffsetMinutesAt, isoToLocalDateKey } from '@/utils/history-date-core';
@@ -53,7 +53,8 @@ export default function ProScreen() {
   const t = useT();
   // Hooksは早期returnより前に呼ぶ（SHOW_PRO=falseでも呼び出し順を変えない）
   const { isPro, isInitialized, isLoading, monthlyPackage, annualPackage } = usePurchases();
-  const { planPeriod, expirationDate, willRenew, managementURL } = useProPlanDetails();
+  const { planPeriod, productTier, productPeriod, expirationDate, willRenew, managementURL } = useProPlanDetails();
+  const isProPlus = usePlanTier() === 'pro_plus';
 
   // 初回MVPはPro未実装。ルート直接アクセス（ディープリンク等）でも購入画面へ進めないようガードする（P0-02）
   if (!SHOW_PRO) {
@@ -72,9 +73,11 @@ export default function ProScreen() {
           .join(' / ')
       : t('pro.price.unavailable');
 
-  // Pro有効時：購入を促す画面ではなく、契約状態の確認・管理画面として表示する
+  // Pro・Pro+有効時：購入を促す画面ではなく、契約状態の確認・管理画面として表示する
   if (isPro) {
-    const planLabel = planPeriod === 'monthly' ? t('plan.period.monthly') : planPeriod === 'annual' ? t('plan.period.annual') : null;
+    // Pro+の時は、Pro+の商品と分かる時だけ期間を出す
+    const period = !isProPlus ? planPeriod : productTier === 'pro_plus' ? productPeriod : null;
+    const planLabel = period === 'monthly' ? t('plan.period.monthly') : period === 'annual' ? t('plan.period.annual') : null;
     const expirationLabel = expirationDate ? isoToLocalDateKey(expirationDate, deviceOffsetMinutesAt) : null;
 
     return (
@@ -83,11 +86,11 @@ export default function ProScreen() {
           <DevPlanNotice />
           <View style={styles.hero}>
             <View style={styles.proTag}>
-              <ThemedText style={styles.proTagText}>PRO</ThemedText>
+              <ThemedText style={styles.proTagText}>{isProPlus ? 'PRO+' : 'PRO'}</ThemedText>
             </View>
-            <ThemedText style={styles.heroTitle}>{t('pro.active.title')}</ThemedText>
+            <ThemedText style={styles.heroTitle}>{t(isProPlus ? 'pro.active.proPlus.title' : 'pro.active.title')}</ThemedText>
             <ThemedText style={styles.heroBody}>
-              {t('pro.active.body')}
+              {t(isProPlus ? 'proplus.result.success.body' : 'pro.active.body')}
             </ThemedText>
           </View>
 
@@ -118,8 +121,8 @@ export default function ProScreen() {
             <GhostButton title={t('common.back')} onPress={() => router.back()} />
           </View>
 
-          {/* Pro の契約中も Pro+ との違いを見られる（Pro+ の入口が有効な Build だけ） */}
-          <ProPlusPlanCallout />
+          {/* Pro の契約中も Pro+ との違いを見られる（Pro+ の入口が有効な Build だけ）。Pro+ の契約者には出さない */}
+          {!isProPlus && <ProPlusPlanCallout />}
         </ScrollView>
       </View>
     );
