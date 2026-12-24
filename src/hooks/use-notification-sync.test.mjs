@@ -81,8 +81,9 @@ async function world(t, { bridge: present = true, access = 'full', storeAccess =
   const trips = { rows: [TRIP, { id: 2, name: 'Old', ended: true }], fail: false };
   const appListeners = new Set();
   let tap = null;
+  const results = [];
   const bridge = {
-    sync: async (_kv, facts) => void calls.syncs.push(facts),
+    sync: async (_kv, facts) => (calls.syncs.push(facts), results.shift() ?? true),
     onTap: (cb) => {
       tap = cb;
       return () => (tap = null);
@@ -119,7 +120,7 @@ async function world(t, { bridge: present = true, access = 'full', storeAccess =
   t.after(async () => {
     await view.unmount();
   });
-  return { view, tick, app, facts, calls, trips, rights, purchases, proplus, trip, planned, appListeners, tap: () => tap?.(), data };
+  return { results, view, tick, app, facts, calls, trips, rights, purchases, proplus, trip, planned, appListeners, tap: () => tap?.(), data };
 }
 
 test('部品が無い Build：購読しない・読まない・予約しない。合図が来ても何も起きない', async (t) => {
@@ -139,6 +140,8 @@ test('契機：起動・保存・権利・saveUnknown・使用中の旅行・合
     () => w.proplus.setState({ loadStatus: { status: 'empty' } }),
     () => w.proplus.setState({ saveUnknown: true }),
     () => w.proplus.setState({ saveUnknown: false }),
+    () => w.proplus.setState({ deleteIncomplete: true }),
+    () => w.proplus.setState({ deleteIncomplete: false }),
     () => w.proplus.setState({ access: 'read_only' }),
     () => w.rights.setState({ access: 'read_only' }),
     () => w.purchases.setState({ isInitialized: false }),
@@ -158,6 +161,11 @@ test('契機：起動・保存・権利・saveUnknown・使用中の旅行・合
   await w.app('background');
   await w.app('active');
   assert.equal(w.calls.syncs.length, n + 2);
+  await w.app('inactive');
+  await w.app('active');
+  assert.equal(w.calls.syncs.length, n + 3, 'inactive からの復帰');
+  await w.app('active');
+  assert.equal(w.calls.syncs.length, n + 3);
 });
 
 test('外した後は、合図・前面への復帰・待っていた分のどれでも流さない', async (t) => {
@@ -331,4 +339,102 @@ test('store：部品が在れば取り消しの口を付ける（全部の取り
   await hooks.cancelNotifications(['x']);
   await hooks.cancelAllNotifications();
   assert.deepEqual(calls, [['one', ['x']], ['all', 'DATA']]);
+});
+
+test('済まなかった同期は、間隔を空けて上限まで。合図では数え直さず、保存と前面への復帰で数え直す。済めば止まる', async (t) => {
+  const w = await world(t);
+  const R = 5_000;
+  const count = () => w.calls.syncs.length;
+  w.results.push(...Array(40).fill(false));
+  await w.tick();
+  for (let i = 0; i < 10; i++) await w.tick(R);
+  assert.equal(count(), 4, '最初の1回とやり直し3回');
+  await w.view.act(() => Signal.requestNotificationSync());
+  await w.tick();
+  for (let i = 0; i < 10; i++) await w.tick(R);
+  assert.equal(count(), 5, '合図の分は1回だけ');
+  await w.view.act(() => w.proplus.setState({ data: { reminders: [] } }));
+  await w.tick();
+  for (let i = 0; i < 10; i++) await w.tick(R);
+  assert.equal(count(), 9);
+  await w.app('background');
+  assert.equal(count(), 10, '済んでいない分は背景へ移る時に流す');
+  await w.app('active');
+  for (let i = 0; i < 10; i++) await w.tick(R);
+  assert.equal(count(), 14);
+  w.results.length = 0;
+  await w.app('background');
+  assert.equal(count(), 15);
+  for (let i = 0; i < 10; i++) await w.tick(R);
+  await w.app('active');
+  await w.app('background');
+  assert.equal(count(), 16, '済んだ後は、復帰の1回だけ');
+});
+
+test('外した後は、やり直しもしない', async (t) => {
+  const w = await world(t);
+  w.results.push(false);
+  await w.tick();
+  await w.view.unmount();
+  await w.tick(60_000);
+  assert.equal(w.calls.syncs.length, 1);
+});
+
+test('full で、ファイルが無いと確かめた時：OS に残った予約を全部取り消す（DB は読まない）。blocked・読み込み中・削除の途中・保存の結果が分からない間は何もしない', async (t) => {
+  const w = await world(t);
+  await w.view.act(() => w.proplus.setState({ loadStatus: { status: 'empty' } }));
+  await w.tick();
+  const f = await w.facts();
+  assert.deepEqual(f.plan({ a: { osId: 'proplus-reminder:a', fireAt: '', sig: '' } }), { kind: 'cancel_all', cancel: [{ reminderId: 'a', osId: 'proplus-reminder:a' }] });
+  assert.equal(w.calls.reads, 0);
+  // 画面の「次に鳴る」が使う決めは変えていない
+  assert.equal(Plan.notificationPlanKind('full', { status: 'empty' }), 'keep');
+  for (const state of [{ loadStatus: { status: 'blocked' } }, { loadStatus: { status: 'loading' } }, { deleteIncomplete: true }, { saveUnknown: true }]) {
+    await w.view.act(() => w.proplus.setState({ loadStatus: { status: 'empty' }, deleteIncomplete: false, saveUnknown: false, ...state }));
+    assert.equal(await w.facts(), null, JSON.stringify(state));
+    assert.deepEqual(f.plan({}), { kind: 'keep' });
+  }
+});
+
+test('許可が読めない時は、案内を出さない', async () => {
+  const w = await notice({ permission: null });
+  assert.equal(w.view.text(), '');
+});
+
+test('旅行の終了・再開は、書いた直後に合図を出す（動かして確かめる）。聞き手が投げても止まらない', async (t) => {
+  const log = [];
+  const stubs = Object.fromEntries([...readFileSync('src/hooks/use-trips.native.ts', 'utf8').matchAll(/from '([^']+)'/g)].map((m) => [m[1], {}]));
+  delete stubs.react;
+  Object.assign(stubs, {
+    'expo-sqlite': { useSQLiteContext: () => ({}) },
+    '@/db/queries/trips': { archiveTrip: async () => void log.push('archive'), restoreTrip: async () => void log.push('restore') },
+    '@/db/queries/trip-write-flow': { createDbTripOps: () => ({}) },
+    '@/hooks/use-purchases': { useIsPro: () => true },
+    '@/lib/trip-limit': { canRestoreTrip: () => true },
+    '@/stores/trip-store': { useTripStore: () => ({ activeTrip: { id: 9 }, setActiveTrip: () => {} }) },
+    '@/lib/proplus/notification-signal': Signal,
+  });
+  const source = readFileSync('src/hooks/use-trips.native.ts', 'utf8');
+  const limits = source.match(/import \{[^}]*canRestoreTrip[^}]*\} from '([^']+)'/);
+  if (limits) stubs[limits[1]] = { canRestoreTrip: () => true };
+  const { useTrips } = load('hooks/use-trips.native.ts', stubs);
+  let trips;
+  const view = await render(h(function Probe() {
+    trips = useTrips();
+    return null;
+  }));
+  t.after(async () => {
+    await view.unmount();
+  });
+  const off1 = Signal.onNotificationSyncRequest(() => {
+    throw new Error('listener');
+  });
+  const off2 = Signal.onNotificationSyncRequest(() => log.push('signal'));
+  t.after(() => {
+    off1();
+    off2();
+  });
+  await view.act(() => trips.removeTrip(1));
+  assert.deepEqual(await trips.restoreTrip(1), { blocked: false });
+  assert.deepEqual(log, ['archive', 'signal', 'restore', 'signal']);
 });

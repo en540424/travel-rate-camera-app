@@ -7,6 +7,7 @@
  * - OS の口を触る仕事は1本の列。同期は1つにまとめ、始まる時に最後の材料を使う
  * - **削除（取り消し）を待たせない**：同期は呼び出しの合間に削除の有無を見て降りる。1回の呼び出しは engine の上限（10秒）より短く切る
  * - 全部の取り消しの後、同じ（消す前の）データからは予約し直さない。全部の取り消しが終わるまで新しい予約を始めない
+ * - **OS の中身が正**。予約の `data` に時刻と文の指紋を入れ、一覧で読み返して計画する（対応表は、一覧が読めない時の控えと PX-07 の相手）
  * - 時間切れにした予約が、削除の後で効いたら、その番号を取り消す
  * - 題名・予定の名前はログに出さない
  */
@@ -20,13 +21,13 @@ export type NotificationPermission = 'granted' | 'denied' | 'undetermined';
 
 /** OS の口。実体は `notification-adapter.ts` */
 export type NotificationPort = {
-  /** 同じ `id` の予約は置き換える */
-  schedule: (n: { id: string; title: string; body: string; date: Date }) => Promise<void>;
+  /** 同じ `id` の予約は置き換える。`data` は一覧でそのまま読み返せること */
+  schedule: (n: { id: string; title: string; body: string; date: Date; data: { fireAt: string; sig: string } }) => Promise<void>;
   cancel: (id: string) => Promise<void>;
   /** 予約を全部取り消し、表示済みの通知も消す */
   cancelAll: () => Promise<void>;
-  /** 予約中の番号 */
-  listIds: () => Promise<string[]>;
+  /** 予約中の物。`fireAt`・`sig` は予約の時の `data`（無い・形が違うことがある） */
+  listScheduled: () => Promise<{ id: string; fireAt?: unknown; sig?: unknown }[]>;
   getPermission: () => Promise<NotificationPermission>;
   requestPermission: () => Promise<NotificationPermission>;
   /** 通知が押された時（閉じた状態から開いた時の分は、登録の時に1回だけ） */
@@ -42,6 +43,17 @@ export const notificationId = (reminderId: string): string => `${NOTIFICATION_ID
 /** OS・kv・DB の1回の上限と、削除の口の上限（どちらも engine の 10 秒の中に収める） */
 export const NOTIFICATION_CALL_TIMEOUT_MS = 3_000;
 export const NOTIFICATION_CANCEL_TIMEOUT_MS = 5_000;
+
+/** OS の一覧を、計画の「予約済み」の形にする。自分の番号だけ。中身が分からない物は時刻を空にする（＝計画が予約し直すか取り消す） */
+function scheduledInOs(listed: Awaited<ReturnType<NotificationPort['listScheduled']>>): Record<string, ScheduledEntry> {
+  const out: Record<string, ScheduledEntry> = {};
+  for (const { id, fireAt, sig } of listed) {
+    if (!id.startsWith(NOTIFICATION_ID_PREFIX)) continue;
+    const known = typeof fireAt === 'string' && typeof sig === 'string';
+    out[id.slice(NOTIFICATION_ID_PREFIX.length)] = { osId: id, fireAt: known ? fireAt : '', sig: known ? sig : '' };
+  }
+  return out;
+}
 
 export type NotificationScheduler = ReturnType<typeof createNotificationScheduler>;
 
@@ -62,7 +74,7 @@ function parseMap(raw: string | null): Record<string, ScheduledEntry> {
 
 export function createNotificationScheduler(port: NotificationPort) {
   let tail: Promise<unknown> = Promise.resolve();
-  let queued: Promise<void> | null = null;
+  let queued: Promise<boolean> | null = null;
   let latest: { kv: ProPlusKvPort; facts: () => Promise<NotificationFacts | null> } | null = null;
   /** 削除の口が呼ばれるたびに進む */
   let epoch = 0;
@@ -71,8 +83,6 @@ export function createNotificationScheduler(port: NotificationPort) {
   /** 終わったと分かっていない全部の取り消しの数 */
   let cancellingAll = 0;
   let purged: ProPlusStateV2 | null = null;
-  /** 番号ごとの、最後に始めた予約の呼び出し */
-  const newest = new Map<string, symbol>();
 
   function enqueue<T>(job: () => Promise<T>): Promise<T> {
     const run = tail.then(job, job);
@@ -96,17 +106,16 @@ export function createNotificationScheduler(port: NotificationPort) {
   async function reserve(d: DesiredNotification): Promise<boolean> {
     const id = notificationId(d.reminderId);
     const at = epoch;
-    const mine = Symbol();
-    newest.set(id, mine);
     let call: Promise<void> | null = null;
     try {
-      await limit(() => (call = port.schedule({ id, title: d.title, body: d.eventTitle ?? '', date: new Date(d.fireAt) })));
+      await limit(() => (call = port.schedule({ id, title: d.title, body: d.eventTitle ?? '', date: new Date(d.fireAt), data: { fireAt: d.fireAt, sig: d.sig } })));
       return true;
     } catch (e) {
       if (e instanceof ProPlusHookTimeoutError && call) {
         (call as Promise<void>).then(() => {
-          // 待つ間に削除があった・同じ番号を予約し直した：古い題名・時刻が残るので、取り消してから合わせ直す（番号しか読めず、後からは見分けられない）
-          if (epoch !== at || newest.get(id) !== mine) void enqueue(() => attempt(() => cancelOne(id))).then(requestNotificationSync);
+          // 待つ間に削除があった：消したはずの題名で鳴らさない（削除が未完了の間は同期が動かないので、ここで取り消す）。
+          // 古い時刻・文が後から効いた分は、次の同期が OS の中身を見て直す
+          if (epoch !== at) void enqueue(() => attempt(() => cancelOne(id))).then(requestNotificationSync);
           else requestNotificationSync();
         }, () => undefined);
       }
@@ -114,72 +123,73 @@ export function createNotificationScheduler(port: NotificationPort) {
     }
   }
 
-  async function pass(kv: ProPlusKvPort, facts: () => Promise<NotificationFacts | null>): Promise<void> {
+  /** 1回分。全部済んだら true。何もしなくてよい時も true */
+  async function pass(kv: ProPlusKvPort, facts: () => Promise<NotificationFacts | null>): Promise<boolean> {
     const startedAt = epoch;
     const yielded = () => deleting > 0 || epoch !== startedAt;
-    if (yielded()) return;
+    if (yielded()) return false;
     const f = await limit(facts);
-    if (!f || yielded()) return;
+    if (!f) return true;
+    if (yielded()) return false;
     const raw = await limit(() => kv.get(PROPLUS_KV_KEYS.notifications)).catch(() => null);
-    const map = parseMap(raw);
-    const listed = await limit(() => port.listIds()).catch(() => null);
-    if (yielded()) return;
-    const inOs = listed === null ? null : new Set(listed);
-    // 対応表に在って OS に無い物は外してから計画する（＝予約し直す）
-    const scheduled = inOs === null ? map : Object.fromEntries(Object.entries(map).filter(([, e]) => inOs.has(e.osId)));
+    const listed = await limit(() => port.listScheduled()).catch(() => null);
+    if (yielded()) return false;
+    const scheduled = listed === null ? parseMap(raw) : scheduledInOs(listed);
     const plan = f.plan(scheduled);
-    if (plan.kind === 'keep') return;
+    if (plan.kind === 'keep') return true;
     if (plan.kind === 'sync' && purged !== null) {
-      if (f.data === purged) return;
+      if (f.data === purged) return true;
       purged = null;
     }
-    const mine = (listed ?? []).filter((id) => id.startsWith(NOTIFICATION_ID_PREFIX));
-    const next: Record<string, ScheduledEntry> = { ...(plan.kind === 'sync' ? scheduled : map) };
+    const next: Record<string, ScheduledEntry> = { ...scheduled };
     const drop = (osId: string) => {
       for (const [id, e] of Object.entries(next)) if (e.osId === osId) delete next[id];
     };
+    let complete = listed !== null;
 
     let toSchedule: DesiredNotification[] = [];
-    let targets: string[];
-    if (plan.kind === 'cancel_all') {
-      targets = [...plan.cancel.map((c) => c.osId), ...mine];
-    } else {
-      const granted = (await limit(() => port.getPermission()).catch(() => null)) === 'granted';
-      if (granted && cancellingAll === 0) toSchedule = plan.schedule;
+    let targets = plan.cancel.map((c) => c.osId);
+    if (plan.kind === 'sync') {
+      const permission = await limit(() => port.getPermission()).catch(() => null);
+      if (permission === null) complete = false;
+      if (permission === 'granted') {
+        if (cancellingAll === 0) toSchedule = plan.schedule;
+        else if (plan.schedule.length > 0) complete = false;
+      }
       // 同じ番号で予約し直す物は取り消さない（置き換わる。遅れた取り消しが新しい予約を消さない）
       const replaced = new Set(toSchedule.map((d) => notificationId(d.reminderId)));
-      const mapped = new Set(Object.values(scheduled).map((e) => e.osId));
-      const wanted = new Set(plan.desired.map((d) => notificationId(d.reminderId)));
-      // 自分の番号で対応表に無い物：あるべき集合に在れば残し（上の予約で置き換わる）、無ければ取り消す
-      targets = [...plan.cancel.map((c) => c.osId).filter((id) => !replaced.has(id)), ...mine.filter((id) => !mapped.has(id) && !wanted.has(id))];
+      targets = targets.filter((id) => !replaced.has(id));
     }
-    for (const osId of new Set(targets)) {
-      if (yielded()) return;
+    for (const osId of targets) {
+      if (yielded()) return false;
       if (await attempt(() => cancelOne(osId))) drop(osId);
+      else complete = false;
     }
     for (const d of toSchedule) {
-      if (yielded()) return;
+      if (yielded()) return false;
       const osId = notificationId(d.reminderId);
       if (await reserve(d)) {
         next[d.reminderId] = { osId, fireAt: d.fireAt, sig: d.sig };
-      } else if (next[d.reminderId] && !yielded()) {
+      } else {
+        complete = false;
         // 時刻・文が変わった物を置き換えられない：古い予約は鳴らさない
-        if (await attempt(() => cancelOne(osId))) delete next[d.reminderId];
+        if (next[d.reminderId] && !yielded() && (await attempt(() => cancelOne(osId)))) delete next[d.reminderId];
       }
     }
-    if (yielded()) return;
+    if (yielded()) return false;
     const json = JSON.stringify(next);
-    if (json !== (raw ?? '{}')) await attempt(() => limit(() => kv.set(PROPLUS_KV_KEYS.notifications, json)));
+    if (json !== (raw ?? '{}') && !(await attempt(() => limit(() => kv.set(PROPLUS_KV_KEYS.notifications, json))))) complete = false;
+    return complete;
   }
 
   return {
-    /** 予約を今の状態へ合わせる。待っている同期があれば、それへまとめる。投げない */
-    sync(kv: ProPlusKvPort, facts: () => Promise<NotificationFacts | null>): Promise<void> {
+    /** 予約を今の状態へ合わせる。待っている同期があれば、それへまとめる。全部済んだら true。投げない */
+    sync(kv: ProPlusKvPort, facts: () => Promise<NotificationFacts | null>): Promise<boolean> {
       latest = { kv, facts };
       queued ??= enqueue(async () => {
         queued = null;
         const run = latest!;
-        await pass(run.kv, run.facts).catch(() => undefined);
+        return pass(run.kv, run.facts).catch(() => false);
       });
       return queued;
     },

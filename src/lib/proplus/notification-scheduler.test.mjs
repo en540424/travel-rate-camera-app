@@ -54,10 +54,10 @@ function fakePort() {
     return Promise.resolve(effect());
   };
   const port = {
-    schedule: (n) => run('schedule', n.id, () => void os.set(n.id, { title: n.title, body: n.body, date: n.date.toISOString() })),
+    schedule: (n) => run('schedule', n.id, () => void os.set(n.id, { title: n.title, body: n.body, date: n.date.toISOString(), data: n.data })),
     cancel: (id) => run('cancel', id, () => void os.delete(id)),
     cancelAll: () => run('cancelAll', undefined, () => os.clear()),
-    listIds: () => run('listIds', undefined, () => [...os.keys()]),
+    listScheduled: () => run('listScheduled', undefined, () => [...os].map(([id, v]) => ({ id, ...v.data }))),
     getPermission: () => run('getPermission', undefined, () => permission.value),
     requestPermission: () => run('requestPermission', undefined, () => (permission.value = permission.after)),
     addTapListener: (cb) => {
@@ -232,7 +232,7 @@ test('一覧との照らし合わせ：OS に無ければ予約し直す。対�
   assert.deepEqual(Object.keys(w.map()), [a]);
   w.os.clear();
   w.os.set(osId('gone'), {});
-  w.fail.listIds = true;
+  w.fail.listScheduled = true;
   w.calls.length = 0;
   await w.sync();
   assert.equal(w.count('schedule') + w.count('cancel'), 0);
@@ -357,11 +357,11 @@ test('返らない取り消しが後で効いたら合図を出し、また要�
 test('返らない一覧・許可・kv でも列は止まらない', async (t) => {
   const w = await world(t);
   const a = await w.add(1);
-  w.hang.listIds = true;
+  w.hang.listScheduled = true;
   w.hang.getPermission = true;
   await w.drive(w.scheduler.sync(w.env.kv, w.facts));
   assert.equal(w.os.size, 0);
-  delete w.hang.listIds;
+  delete w.hang.listScheduled;
   delete w.hang.getPermission;
   await w.drive(w.scheduler.sync({ ...w.env.kv, get: () => new Promise(() => {}) }, w.facts));
   assert.deepEqual([...w.os.keys()], [osId(a)]);
@@ -371,19 +371,19 @@ test('返らない一覧・許可・kv でも列は止まらない', async (t) =
 test('同時の契機20回：同期はまとまり、OS への予約は二重にならない。走っている間の変化は最後の状態で流す', async (t) => {
   const w = await world(t);
   const a = await w.add(1);
-  w.hang.listIds = true;
+  w.hang.listScheduled = true;
   const first = w.scheduler.sync(w.env.kv, w.facts);
   await flush();
   const b = await w.add(2);
   const rest = Array.from({ length: 20 }, () => w.scheduler.sync(w.env.kv, w.facts));
   assert.equal(new Set(rest).size, 1);
-  delete w.hang.listIds;
+  delete w.hang.listScheduled;
   w.held[0].land();
   await first;
   await Promise.all(rest);
   assert.equal(w.count(`schedule ${osId(a)}`), 1);
   assert.equal(w.count(`schedule ${osId(b)}`), 1);
-  assert.equal(w.count('listIds'), 2);
+  assert.equal(w.count('listScheduled'), 2);
 });
 
 test('全データの削除：取り消しの後・手順の途中の同期が、消したリマインダーを予約し直さない', async (t) => {
@@ -546,4 +546,138 @@ test('押した時は自分の番号の通知だけ。許可を求めるのは r
   w.permission.after = 'denied';
   assert.equal(await w.scheduler.requestPermission(), 'denied');
   assert.equal(signals, 1);
+});
+
+test('OS の中身が正：対応表と同じでも、OS の時刻・文が違えば予約し直す。data が無い・形が違う予約も予約し直す', async (t) => {
+  const w = await world(t);
+  const a = await w.add(5);
+  await w.sync();
+  const good = { ...w.os.get(osId(a)) };
+  for (const data of [{ ...good.data, fireAt: new Date(NOW + 3_600_000).toISOString() }, { ...good.data, sig: 'old' }, undefined, { fireAt: 5, sig: good.data.sig }, { fireAt: good.data.fireAt }]) {
+    w.os.set(osId(a), { title: 'stale', body: '', date: good.date, data });
+    w.calls.length = 0;
+    await w.sync();
+    assert.deepEqual(w.os.get(osId(a)), good, JSON.stringify(data));
+    assert.equal(w.count('cancel'), 0);
+  }
+  w.env.kvStore.delete(KEY);
+  w.calls.length = 0;
+  await w.sync();
+  assert.equal(w.count('schedule'), 0, '対応表が無くても、OS の中身が合っていれば何もしない');
+  assert.deepEqual(Object.keys(w.map()), [a]);
+});
+
+test('予約の data と対応表に、題名・予定の名前を入れない', async (t) => {
+  const w = await world(t);
+  const a = await w.add(1, { title: 'SECRET-TITLE' });
+  await w.sync();
+  assert.equal(JSON.stringify([w.os.get(osId(a)).data, w.env.kvStore.get(KEY)]).includes('SECRET'), false);
+});
+
+test('sync は全部済んだかを返す', async (t) => {
+  const w = await world(t);
+  await w.add(1);
+  const run = async (f = w.facts, kv = w.env.kv) => {
+    let result;
+    await w.drive(w.scheduler.sync(kv, f).then((r) => (result = r)));
+    return result;
+  };
+  for (const [name, set] of [
+    ['予約の失敗', () => (w.fail.schedule = true)],
+    ['一覧の失敗', () => (w.fail.listScheduled = true)],
+    ['許可が読めない', () => (w.fail.getPermission = true)],
+  ]) {
+    w.os.clear();
+    set();
+    assert.equal(await run(), false, name);
+    delete w.fail.schedule;
+    delete w.fail.listScheduled;
+    delete w.fail.getPermission;
+  }
+  assert.equal(await run(), true);
+  assert.equal(await run(async () => null), true);
+  assert.equal(await run(async () => {
+    throw new Error('db');
+  }), false);
+  w.os.clear();
+  assert.equal(await run(w.facts, { ...w.env.kv, set: () => Promise.reject(new Error('kv')) }), true, '対応表が前と同じなら書かない');
+  w.env.kvStore.delete(KEY);
+  assert.equal(await run(w.facts, { ...w.env.kv, set: () => Promise.reject(new Error('kv')) }), false, '対応表が書けない');
+  assert.equal(await run(w.facts, { ...w.env.kv, set: () => new Promise(() => {}) }), false, '対応表の書き込みが返らない');
+  w.ended.add(1);
+  w.fail.cancel = true;
+  assert.equal(await run(), false, '取り消しの失敗');
+  delete w.fail.cancel;
+  w.permission.value = 'denied';
+  assert.equal(await run(), true, '断られているのは、やり直さない');
+});
+
+test('削除の口が来たら、走っている同期は次の段の前に降りる（材料・一覧の後、取り消しの輪、書く前）。待っている同期も始まらない', async (t) => {
+  for (const stage of ['facts', 'listScheduled', 'cancel', 'kv.set']) {
+    await t.test(stage, async (t2) => {
+      const w = await world(t2);
+      await w.add(1);
+      await w.add(2);
+      await w.sync();
+      w.ended.add(1);
+      w.calls.length = 0;
+      const gate = deferred();
+      let entered = false;
+      const stop = () => {
+        entered = true;
+        return gate.promise;
+      };
+      let kv = w.env.kv;
+      let facts = w.facts;
+      if (stage === 'facts') facts = async () => (await stop(), w.facts());
+      if (stage === 'listScheduled' || stage === 'cancel') w.hang[stage] = true;
+      if (stage === 'kv.set') kv = { ...w.env.kv, set: async (k, v) => (await stop(), w.env.kv.set(k, v)) };
+      const running = w.scheduler.sync(kv, facts);
+      await flush();
+      assert.ok(entered || w.held.length === 1, 'その段で止まっている');
+      const waitingSync = w.scheduler.sync(kv, facts);
+      const removal = w.scheduler.cancel([{ reminderId: 'x', osId: 'x' }]);
+      delete w.hang[stage];
+      gate.resolve();
+      w.held.shift()?.land();
+      await removal;
+      const expected = { facts: [false, 0, 0], listScheduled: [false, 0, 0], cancel: [false, 1, 0], 'kv.set': [true, 2, 0] }[stage];
+      const lists = w.count('listScheduled');
+      assert.deepEqual([await running, w.calls.filter((c) => c.startsWith('cancel proplus')).length, w.count('getPermission') - (stage === 'facts' || stage === 'listScheduled' ? 0 : 1)], expected, stage);
+      assert.equal(await waitingSync, false, '削除を待っている間は始めない');
+      assert.equal(w.count('listScheduled'), lists);
+      if (stage === 'facts') assert.equal(lists, 0);
+    });
+  }
+});
+
+test('削除の口の上限は 5 秒（engine の 10 秒より前に終わる）', async (t) => {
+  const w = await world(t);
+  w.hang.cancel = true;
+  w.hang.cancelAll = true;
+  for (const job of [() => w.scheduler.cancel(Array.from({ length: 9 }, (_, i) => ({ reminderId: `${i}`, osId: `${i}` }))), () => w.scheduler.cancelAll(w.engine.getState().data)]) {
+    let done = false;
+    job().catch(() => (done = true));
+    await w.tick(4_900);
+    assert.equal(done, false);
+    await w.tick(200);
+    assert.equal(done, true);
+  }
+});
+
+test('予約の待ちの間に削除の口が来たら、対応表は書かない。列で待っていた同期は材料も読まない', async (t) => {
+  const w = await world(t);
+  await w.add(1);
+  let reads = 0;
+  const facts = async () => (reads++, w.facts());
+  w.hang.schedule = true;
+  const running = w.scheduler.sync(w.env.kv, facts);
+  await flush();
+  assert.equal(w.held.length, 1, '予約の呼び出しで止まっている');
+  const waiting = w.scheduler.sync(w.env.kv, facts);
+  const removal = w.scheduler.cancel([{ reminderId: 'x', osId: 'x' }]);
+  delete w.hang.schedule;
+  w.held.shift().land();
+  await removal;
+  assert.deepEqual([await running, await waiting, reads, w.env.kvStore.has(KEY)], [false, false, 1, false]);
 });

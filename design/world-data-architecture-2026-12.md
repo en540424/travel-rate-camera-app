@@ -154,7 +154,7 @@
 | INV-20 | 新しい画面の文言は辞書のキーで書く（GX-13） | 既存の `ja-literals.test.mjs`（基準値を増やさない） |
 | INV-21 | **新 Build の書き手は、①`rate_mode='auto'` の行の `manual_rate` を常に 0 に保つ**（自動にする関数は同じ1文で 0 を書き、`updateTrip` は自動の行への `manual_rate`・`base_currency` を拒む）。②自動の値の6列は同じ1文で全部書く（全部に値か全部 NULL）③`rate_mode` が 'auto' でない行の6列は NULL。したがって自動の行で `manual_rate > 0` なのは v8 を知らない書き手（旧 Build）が入れた値で、§4-2-3 の R3 で「手動」と読む | SQL の実行：新 Build の全部の書き手（`insertTrip`・`switchTripToAuto`・`switchTripToManual`・`setTripAutoRate`・`changeAutoTripLocalCurrency`・C2 の関数・`updateTrip`。Web の同じ経路も）を、新 Build が作った行だけから始めて任意の順で流した後、`SELECT COUNT(*) FROM trips WHERE rate_mode = 'auto' AND manual_rate <> 0` が 0、②③を破る行が 0（旧 Build の状態から始める場合は §4-13 T-FX-8） |
 | INV-22 | **自動の値は、その組（`auto_rate_local`・`auto_rate_home`）が旅行の今の `base_currency`・`target_currency` と同じ時だけ使う**。別の組の値は、どの経路で行が変わっても換算・保存に使われない | `resolveTripRate` の性質テスト：§7-7 の全行（旧 Build が書き得る L・H・`manual_rate` の全組）で、組が違う時に `rate === auto_rate` かつ `provenance.source === 'auto'` にならない。M-7（SQL の実行） |
-| INV-23 | Pro+ の添付の掃除・通知の予約（足す側・差分の取り消し）・射影の**中身**の書き出し・Watch の操作の取り込み（`ops/` のファイルを消すこと）は、**読み込みが `ok` の時だけ**動かす（`blocked`・読み込み中は動かさない。`empty` は動かさないが、**アクセスが `full` の `empty` では、中身が空で `locked: false` の射影だけは書く**：§5-5）。全部の取り消しと `locked` の射影は読み込みに依らない。**`empty` は「v1・v2 の本体と `.tmp`・`.bak` が全部無い時」か「PX-06 の直後」だけ**で、読み込みの失敗は必ず `blocked`（`empty` に丸めない） | J-6：`blocked` の各理由で、掃除の後に `attachments/` のファイルが1つも減らない・予約が増えない・射影を書かない・`ops/` を消さない。`empty` で掃除・予約・`ops/` の削除をしない（`canDrainWatchOps` は `full` × `ok` だけ真）。`full` × `empty` の射影は配列が空で `locked: false` |
+| INV-23 | Pro+ の添付の掃除・通知の予約（足す側・差分の取り消し）・射影の**中身**の書き出し・Watch の操作の取り込み（`ops/` のファイルを消すこと）は、**読み込みが `ok` の時だけ**動かす（`blocked`・読み込み中は動かさない。`empty` は動かさないが、**アクセスが `full` の `empty` では、中身が空で `locked: false` の射影を書くこと（§5-5）と、OS に残った自分の番号の通知の予約を全部取り消すこと（§5-4・W-16b・2026-12-24）だけは行う**）。全部の取り消しと `locked` の射影は読み込みに依らない。**`empty` は「v1・v2 の本体と `.tmp`・`.bak` が全部無い時」か「PX-06 の直後」だけ**で、読み込みの失敗は必ず `blocked`（`empty` に丸めない） | J-6：`blocked` の各理由で、掃除の後に `attachments/` のファイルが1つも減らない・予約が増えない・射影を書かない・`ops/` を消さない。`empty` で掃除・予約・`ops/` の削除をしない（`canDrainWatchOps` は `full` × `ok` だけ真）。`full` × `empty` の射影は配列が空で `locked: false` |
 | INV-24 | Pro+ のデータの書き込みは、store の入口（`apply`）でアクセスを検査する（`full` だけ）。例外は PX-06 の全削除（§6-3） | store のテスト：`read_only`・`upsell`・`hidden` で全操作が拒まれ、データとファイルが変わらない |
 
 ## 2. 対応通貨の拡張（GX-16）
@@ -1442,7 +1442,7 @@ export type ProPlusStateV2 = {
 |---|---|---|---|
 | データの書き込み（`apply`） | アクセスが `full` の時（§6-3） | 同左 | **止める**（今の動き） |
 | 添付の掃除（下） | 動かす | **動かさない** | **動かさない** |
-| 通知の予約（足す側）・差分の取り消し（§5-4） | 動かす | 動かさない（予約をそのままにする） | 動かさない（予約をそのままにする） |
+| 通知の予約（足す側）・差分の取り消し（§5-4） | 動かす | 予約は足さない。**アクセスが `full` なら、OS に在る自分の番号を全部取り消し、対応表を空にする**（§5-4・2026-12-24） | 動かさない（予約をそのままにする） |
 | 通知の全部の取り消し（アクセスが `full` でない時：INV-18） | 動かす | 動かす | 動かす |
 | Watch・ウィジェットの操作の取り込み（`applyWatchOps` と `ops/` のファイルの削除。§5-5） | 動かす（アクセスが `full` の時。**ただし削除の途中・保存の結果が分からない間は動かさない**：前の状態へ操作を当てて本体を書き直すと、ファイルにある新しい状態が消える。操作のファイルも消さず、次の読み込みが成功した後に取り込む：N-1） | **動かさない**（空の状態へ当てて「対象が無い」と捨て、ファイルを消すと、操作が失われる） | 動かさない |
 | 射影の中身の書き出し（§5-5。アクセスが `full` の時） | 動かす（中身つき・`locked: false`） | **空の射影を書く**（配列が全部空・`locked: false`・`validUntil` は `ok` の時と同じ決め方。利用者がデータを消した後・まだ作っていない時に、前の射影の古い中身を残さない） | 動かさない（前の射影を残す） |
@@ -1526,14 +1526,16 @@ export type ProPlusStateV2 = {
 - **予約し直す時**：起動・前面復帰・リマインダーと予定の変更の保存の後・アクセスの変化。純粋関数 `planNotifications(state, access, now)` が「あるべき予約の集合」（キー＝`reminderId` と鳴る時刻）を返し、kv `proplus_notifications_v1`（`{ [reminderId]: { osId, fireAt } }`）との差だけを取り消し・予約する
 - **対象が消えた・チェック済みのリマインダーは予約しない（射影にも出さない）**：`isReminderActive(state, reminder)`（1つの関数。通知の予約と射影が同じものを使う）が偽なら対象外。偽になるのは、無効（`enabled: false`）・完了（`doneAt`）・論理削除のほか、**対象（`target`）の予定・持ち物が論理削除されている時**と**対象の持ち物がチェック済みの時**（相対の時刻でも絶対の時刻でも）。**行は消さず**、対象が生き返る・チェックを外すと、また予約・表示される。`target.type === 'none'` は今までどおり。予定を消した時にリマインダーの行を残すのは、予定を戻した時（同期の墓標）に戻すため（D-28）
 - **アクセスが `full` でない時は、あるべき集合は空**（INV-18）＝全部取り消す。データは消さない。全部の取り消しは読み込みの状態に依らない
-- **読み込みが `ok` でない時（`blocked`・`empty`・読み込み中）は差分を取らない**（予約をそのままにし、kv の `proplus_notifications_v1` も書かない。INV-23）。空の状態との差分で、利用者が作ったリマインダーの予約を全部取り消してしまうため。`ok` に戻った時に差分を取り直す
+- **読み込みが `ok` でない時（`blocked`・`empty`・読み込み中）は差分を取らない**（予約をそのままにし、kv の `proplus_notifications_v1` も書かない。INV-23）。空の状態との差分で、利用者が作ったリマインダーの予約を全部取り消してしまうため。`ok` に戻った時に差分を取り直す。**例外（親の決定・2026-12-24）：`full` で読み込みが `empty`（ファイルが無いと確かめた時）の同期は、OS に在る自分の番号（`proplus-reminder:`）を全部取り消し、対応表を空にする**（全削除の後に遅れて効いた予約が、題名ごと残らないように）。`empty` は「無いと確かめた時」だけで、読み込みの失敗は `blocked` なので、読めないデータの予約は消えない。削除が未完了・保存の結果が分からない間は、これもしない。画面の「次に鳴る」の決め（`notificationPlanKind`）は変えない
 - 限界：失効の後にアプリを一度も開かないと、既に予約した分（最長14日）は鳴る。端末の通知の許可が無い時は予約しない（画面に案内）。Watch への通知は iPhone の通知の転送に任せる
 - 通知の文：リマインダーの `title` と予定の名前。翻訳の内容は入れない
 
 #### 5-4 の追記：W-16b の JS の側（2026-12-24。ネイティブの部品はまだ入れていない）
 
 - 置き場：`lib/proplus/notification-scheduler.ts`（実行と OS の口の型 `NotificationPort`）・`notification-bridge.ts`（部品の有無）・`notification-adapter.ts`（口の実体。**今は null**）・`notification-signal.ts`・`hooks/use-notification-sync.ts`（契機）・`components/proplus/notification-permission-notice.tsx`（許可の案内）
-- 番号は `proplus-reminder:<reminderId>`。同期は1本の列。流す前に OS の一覧と対応表を照らす
+- 番号は `proplus-reminder:<reminderId>`。同期は1本の列。**OS の中身が正**：予約の `content.data` に `fireAt` と `sig`（題名・予定の名前の短いハッシュ。文そのものは入れない）を入れ、一覧で読み返して計画する。`data` が無い・形が違う予約は予約し直す。対応表は、一覧が読めない時の控えと PX-07 の相手
+- 済まなかった同期（`sync` が false）は、5 秒おきに 3 回まで（`NOTIFICATION_RETRY_MS`・`NOTIFICATION_RETRY_MAX`）と、背景へ移る時にやり直す。回数は、保存などの契機と前面への復帰で数え直す
+- 旅行の完全削除は、旅行の行を消した直後に合図を出す（後の手順が止まっても、消した旅行の予約を取り消す）
 - 削除：1件ずつの取り消しの失敗は、全部の取り消しの口が在れば握って続ける。全部の取り消しが失敗・時間切れなら削除は未完了。全部の取り消しの後は、消す前のデータから予約し直さない
 - 未確認：閉じた状態から押して開く時の遷移（expo-router の `router.push` は待ち行列に入り、navigator の用意の前に流れると黙って捨てられる作り。実機で確かめる）
 - 限界：全部の取り消しが返らないままなら、アプリを開き直すまで新しい予約をしない
@@ -1559,7 +1561,7 @@ export function createNotificationPort(): NotificationPort | null {
     schedule: async (n) => {
       await channel();
       await Notifications.scheduleNotificationAsync({
-        identifier: n.id, content: { title: n.title, body: n.body },
+        identifier: n.id, content: { title: n.title, body: n.body, data: n.data },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: n.date, channelId: CHANNEL },
       });
     },
@@ -1568,7 +1570,7 @@ export function createNotificationPort(): NotificationPort | null {
       await Notifications.cancelAllScheduledNotificationsAsync();
       await Notifications.dismissAllNotificationsAsync();
     },
-    listIds: async () => (await Notifications.getAllScheduledNotificationsAsync()).map((n) => n.identifier),
+    listScheduled: async () => (await Notifications.getAllScheduledNotificationsAsync()).map((n) => ({ id: n.identifier, fireAt: n.content.data?.fireAt, sig: n.content.data?.sig })),
     getPermission: async () => permission(await Notifications.getPermissionsAsync()),
     requestPermission: async () => {
       await channel(); // Android 13 以降は、チャンネルが無いと確認の窓が出ない
@@ -1576,7 +1578,10 @@ export function createNotificationPort(): NotificationPort | null {
     },
     addTapListener: (cb) => {
       // 先に登録してから、閉じた状態から開いた時の分を1回だけ渡す（読んだら消す）
-      const sub = Notifications.addNotificationResponseReceivedListener((r) => cb(r.notification.request.identifier));
+      const sub = Notifications.addNotificationResponseReceivedListener((r) => {
+        Notifications.clearLastNotificationResponse(); // 開いている間に押した分も残さない（購読し直した時に二度開かない）
+        cb(r.notification.request.identifier);
+      });
       const last = Notifications.getLastNotificationResponse();
       if (last) {
         Notifications.clearLastNotificationResponse();
@@ -1587,6 +1592,8 @@ export function createNotificationPort(): NotificationPort | null {
   };
 }
 ```
+
+- Android で時刻ちょうどに鳴らすには権限 `SCHEDULE_EXACT_ALARM` が要る（v56 の文書）。無いと遅れ得る。入れるかは H-X04 で決める（`app.json` と公開の申告に関わる）
 
 ### 5-5. ウィジェット・Watch とのデータの共有（PP-12〜PP-16）
 
