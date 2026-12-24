@@ -40,7 +40,7 @@ index 0bcc72a..63cdc02 100644
  | D-18 | 買い物リストを「買った」にしても記録を作らない。保存の画面への導線だけ | INV-16・H-PP05 の推奨（確認の区分） | 自動で記録を作る（`FREE_LIMITS` と保存時レートの規則を迂回する） |
  | D-19 | 横断検索は端末の中・AI なし・Pro+ の機能 | PP-08・PP-10 の最初の層 | 索引の表を作る（今の量では要らない） |
 diff --git a/scripts/proplus-mutation-check.mjs b/scripts/proplus-mutation-check.mjs
-index 9bf1b2c..a5cc2cf 100644
+index 79fc2d2..136fed5 100644
 --- a/scripts/proplus-mutation-check.mjs
 +++ b/scripts/proplus-mutation-check.mjs
 @@ -1156,7 +1156,7 @@ const MUTANTS = [
@@ -53,7 +53,7 @@ index 9bf1b2c..a5cc2cf 100644
    { id: "PP10U4-32 分類の予算に全体を答える", file: "src/lib/proplus/ask-route-core.ts", find: "'xTime', 'xBudget', 'xCat'] },", replace: "'xTime', 'xBudget'] },", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
    { id: "PP10U4-33 今日の予算に全体を答える", file: "src/lib/proplus/ask-route-core.ts", find: "not: [...DAY_WORDS, 'xDay', 'xWhere', 'xTime', 'xBudget', 'xCat']", replace: "not: ['xDay', 'xWhere', 'xTime', 'xBudget', 'xCat']", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
 diff --git a/src/app/proplus/reminders.tsx b/src/app/proplus/reminders.tsx
-index a40d6fa..343ec5d 100644
+index 31df16f..93f358a 100644
 --- a/src/app/proplus/reminders.tsx
 +++ b/src/app/proplus/reminders.tsx
 @@ -112,7 +112,10 @@ export default function RemindersScreen() {
@@ -285,7 +285,7 @@ index 9478fbc..2e97770 100644
      './proplus-access-core', './proplus-permissions-core', './proplus-search-core', './proplus-v2-core', './search-normalize-core',
      './search-screen-core', './search-terms-core', './trip-events-core', './trip-hub-core',
 diff --git a/src/lib/proplus/ask-route-core.ts b/src/lib/proplus/ask-route-core.ts
-index 7d07d6d..98e42fb 100644
+index e1400b5..55c13a7 100644
 --- a/src/lib/proplus/ask-route-core.ts
 +++ b/src/lib/proplus/ask-route-core.ts
 @@ -10,7 +10,6 @@
@@ -328,7 +328,7 @@ index 0d15d03..07160c3 100644
    const withRate = { ...ctx, hubRate: { usable: true, staleness: null, storedRate: 160, date: '2026-12-28', fetchedAt: null, local: 'EUR', home: 'JPY', mode: 'auto', provider: 'frankfurter' } };
    for (const fact of facts) assert.ok(C.factLines(withRate, { tripId: 1, ...fact }, null, 'k').length > 0, fact.kind);
 diff --git a/src/lib/proplus/assist-screen-core.ts b/src/lib/proplus/assist-screen-core.ts
-index 9ae0d8a..6e4157b 100644
+index 53a4354..5a3f340 100644
 --- a/src/lib/proplus/assist-screen-core.ts
 +++ b/src/lib/proplus/assist-screen-core.ts
 @@ -172,7 +172,7 @@ export function factLines(c: AssistViewContext, fact: AskFact, rule: LocalAnswer
@@ -438,7 +438,7 @@ index 5b98b53..8dff337 100644
  
  test('H-X25：終了した旅行のものは枠（notificationMaxScheduled 件）を使わない（終了した旅行に早い時刻の物が50件以上あっても、終了していない旅行の物が予約される）', () => {
 diff --git a/src/lib/proplus/proplus-notifications-core.ts b/src/lib/proplus/proplus-notifications-core.ts
-index e8bceee..64c7e21 100644
+index 4025a91..1569254 100644
 --- a/src/lib/proplus/proplus-notifications-core.ts
 +++ b/src/lib/proplus/proplus-notifications-core.ts
 @@ -10,7 +10,7 @@
@@ -471,7 +471,7 @@ index e8bceee..64c7e21 100644
 -    if (!(ms > nowMs && ms <= endMs)) continue;
 +    if (!(ms > nowMs)) continue; // 過ぎた時刻と、時刻にならない値（NaN）はここで除く
      const ev = r.target.type === 'event' ? state.events.find((e) => e.id === (r.target as { eventId: string }).eventId && isLive(e)) : undefined;
-     const eventTitle = ev ? ev.title : null;
+     const eventTitle = ev ? ev.title ?? '' : null;
      out.push({ reminderId: r.id, fireAt: fire.toISOString(), title: r.title, eventTitle, sig: textSig(r.title, eventTitle), ms });
    }
    out.sort((a, b) => a.ms - b.ms || a.reminderId.localeCompare(b.reminderId));
@@ -481,7 +481,7 @@ index e8bceee..64c7e21 100644
    }));
  }
 diff --git a/src/lib/proplus/reminders-screen-core.ts b/src/lib/proplus/reminders-screen-core.ts
-index 4b4f676..41ff3b4 100644
+index 9f0772e..82acab2 100644
 --- a/src/lib/proplus/reminders-screen-core.ts
 +++ b/src/lib/proplus/reminders-screen-core.ts
 @@ -30,7 +30,7 @@ import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
@@ -590,10 +590,10 @@ index b8e32a1..bbfdf51 100644
  });
  
 diff --git a/src/lib/proplus/trip-hub-core.test.mjs b/src/lib/proplus/trip-hub-core.test.mjs
-index 531f492..589de17 100644
+index 163b6ee..b907d6d 100644
 --- a/src/lib/proplus/trip-hub-core.test.mjs
 +++ b/src/lib/proplus/trip-hub-core.test.mjs
-@@ -681,10 +681,10 @@ test('リマインダー：鳴る条件と件数・今の画面（次に鳴る
+@@ -682,10 +682,10 @@ test('リマインダー：鳴る条件と件数・今の画面（次に鳴る
    assert.equal(h.reminders, 8);
  });
  
@@ -608,7 +608,7 @@ index 531f492..589de17 100644
  });
  
 diff --git a/src/lib/proplus/trip-hub-core.ts b/src/lib/proplus/trip-hub-core.ts
-index 64df124..b1f4ab8 100644
+index b0cab1f..bccfb9e 100644
 --- a/src/lib/proplus/trip-hub-core.ts
 +++ b/src/lib/proplus/trip-hub-core.ts
 @@ -135,7 +135,7 @@ export type HubUnchecked = { unchecked: number; total: number };
@@ -620,7 +620,7 @@ index 64df124..b1f4ab8 100644
   * `ended`＝終了した旅行は鳴らない・`failed`＝保存の結果が分からない・終了した旅行の一覧が読めない
   */
  export type HubNextReminder =
-@@ -454,7 +454,7 @@ const checkedCount = (rows: readonly ListItem[]): HubCount => ({ checked: rows.f
+@@ -457,7 +457,7 @@ const checkedCount = (rows: readonly ListItem[]): HubCount => ({ checked: rows.f
  const uncheckedCount = (rows: readonly ListItem[]): HubUnchecked => ({ unchecked: rows.filter((x) => !x.checked).length, total: rows.length });
  
  /**
