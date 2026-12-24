@@ -878,6 +878,40 @@ function amountContinues(m: Matchers, rest: string): boolean {
   return word != null && DIGIT_AFTER_GAP.test(rest.slice(word[0].length));
 }
 
+/** 大きさにも倍にも読める 1 文字 */
+const LONE_LETTER = /^[^\S\r\n]*([kmbt])(?![A-Za-z])/i;
+/** `L` はインドの `lakh` だけ（ほかの通貨では大きさ・容量） */
+const LONE_LETTER_INR = /^[^\S\r\n]*([kmbtl])(?![A-Za-z])/i;
+/** 前の数と後ろの額の前の印の間が範囲だけ（倍の 1 文字と横線まで） */
+const RANGE_ONLY = /^[^\S\r\n]*(?:[kmbtl](?![A-Za-z]))?[^\S\r\n]*[-\u2013\u2014~\u301c][^\S\r\n]*$/i;
+
+/**
+ * 単位 2：`end` で終わる数より後ろの額に、倍の語が付いている（`RM1.2 - RM1.5 juta`）。
+ * 1 文字は、大きさ（`M RM10 L RM12`）と分けるため、範囲でつながるか、前の数にも同じ字が付く時だけ
+ */
+function laterAmountScaled(m: Matchers, line: string, clusters: readonly Cluster[], end: number): boolean {
+  const strict = m.strict!;
+  const lone = m.currency === 'INR' ? LONE_LETTER_INR : LONE_LETTER;
+  const own = lone.exec(line.slice(end))?.[1].toLowerCase();
+  const rangeTo = (at: number): boolean => {
+    const left = line.slice(end, at).replace(TRAILING_HS, '');
+    const mark = prefixStart(m, left);
+    return RANGE_ONLY.test(mark < 0 ? left : left.slice(0, mark));
+  };
+  return clusters.some((c) => {
+    if (c.start < end) return false;
+    let rest = line.slice(c.end);
+    const gap = LEADING_HS.exec(rest)![0].length;
+    const suffix = suffixAt(m, line, c.end + gap);
+    if (suffix) rest = rest.slice(gap + suffix.length);
+    const letter = lone.exec(rest)?.[1].toLowerCase();
+    if (letter !== undefined) {
+      return !m.sizeNext.test(rest) && (letter === own || rangeTo(c.start));
+    }
+    return strict.scale.test(rest) || strict.scaleNear.test(rest) || SCALE_WORD.test(rest);
+  });
+}
+
 /** 1 行を読む */
 function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAllowed: boolean, screen: StrictScreen & { unitNote: boolean }): ItemReading[] {
   const { spec, strict } = m;
@@ -946,7 +980,9 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     const left = line.slice(0, start).replace(TRAILING_HS, '');
     let mark: Mark = { marked: false, ambiguous: false };
     const at = prefixStart(m, left);
-    if (at >= 0 && at >= consumed && at !== blockedPrefixAt) mark = { marked: true, ambiguous: false };
+    // 単位 2：前の数に接して次の数と離れた印（`10RM 2 pc`）は、次の数の印にしない
+    const touchesPrevious = strict !== undefined && isDigit(line[at - 1]) && left.length < start;
+    if (at >= 0 && at >= consumed && at !== blockedPrefixAt && !touchesPrevious) mark = { marked: true, ambiguous: false };
     const ownPrefix = mark.marked;
     let prefixText = ownPrefix ? left.slice(at).toLowerCase() : '';
     // 後ろ向きの行のコードは、前の額のラベル
@@ -1073,7 +1109,8 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     // `Rp` は記号の扱いで上の条件に当たらないので、見出しの文と次の文の数がつながった形だけ別に見る（`Harga dalam Rp 2026 menu`）
     const rpHeading = ownPrefix && /^rp\.?$/.test(prefixText) && /^\d+$/.test(token) && !hasSuffix
       && /(?:^|[^a-z])dalam\s+$/i.test(line.slice(0, at)) && /^\s+[a-z]{2,}/i.test(rest);
-    const uncertainBase = rpHeading || unproven || mark.ambiguous || cluster.parts.length > 1 || scaleLetter || disputed || address || addressMark || otherScale;
+    const uncertainBase = rpHeading || unproven || mark.ambiguous || cluster.parts.length > 1 || scaleLetter || disputed || address || addressMark || otherScale
+      || (strict !== undefined && laterAmountScaled(m, line, clusters, end));
     const evidence: Omit<Evidence, 'digits'> = {
       m, spec, prefix: prefixText, suffix: suffixText, beforePrefix, left: line.slice(0, start), rest, otherCurrency, thousandsNote, perLitre,
       side: direction === null ? null : ownSide ? direction : 'none',
@@ -1178,8 +1215,16 @@ export function readSpecPrices(text: string, currency: string, options: SpecRead
 export function isSpecPriceOnlyLine(line: string, currency: string): boolean {
   const m = matchersFor(currency);
   if (m === null || !/\d/.test(line)) return false;
-  return m.priceOnly.test(withoutDecoration(m, line.normalize('NFC')).trim());
+  let text = withoutDecoration(m, line.normalize('NFC'));
+  // 単位 2：印の在る行は、値札の語・`!`・範囲の横線が残っても値札だけの行（`$` の通貨は `$`＋数字の行を残さない）
+  if (m.strict && (text.search(m.marksBefore) >= 0 || text.search(m.marksAfter) >= 0)) {
+    text = withoutDecoration(m, text.replace(TAG_WORDS_AFTER, '$1').replace(TAG_RANGE, '$1 '));
+  }
+  return m.priceOnly.test(text.trim());
 }
+
+const TAG_WORDS_AFTER = /(\d)[^\S\r\n]*(?:(?:each|ea|pp|pcs?|nett?|per[^\S\r\n]+(?:pax|pc|head|kg)|up|sahaja|shj|seorang|se(?:unit|kilo|keping|biji|bungkus)|lang|lamang|kada(?:[^\S\r\n]+isa)?)(?![A-Za-z])|!+)/gi;
+const TAG_RANGE = /(\d)[^\S\r\n]*[-\u2013\u2014~\u301c](?=[^\S\r\n]*[^\s\d\-]{0,6}[^\S\r\n]?\d)/g;
 
 /** 単位 2 の通貨：印の付いた数の後ろの飾り（`RM68++`・`₱20 only`・`RM50/-`）を消す */
 const withoutDecoration = (m: Matchers, text: string): string => (m.strict ? text.replace(m.strict.decoration, '$1') : text);

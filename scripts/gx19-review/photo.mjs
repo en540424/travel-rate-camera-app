@@ -7,7 +7,7 @@ const U = await import(ROOT + 'utils/price-unit-note.ts');
 export const photo = (ls, c, width = 0.5) => {
   const lines = ls.map((text, i) => ({ text, confidence: 1, box: { x: 0.1, y: 0.05 + i * 0.045, width, height: 0.035 } }));
   const hasPrice = (t) => L.extractTranslationPrices(t, c, (v) => X.extractPriceCandidates(v, c)).length > 0;
-  const blocks = L.groupLinesIntoBlocks(lines, hasPrice).slice(0, 200).map((b) => ({ original: b.text, box: b.box }));
+  const blocks = L.groupLinesIntoBlocks(lines, hasPrice).slice(0, 60).map((b) => ({ original: b.text, box: b.box }));
   const texts = blocks.map((b) => b.original);
   const evidence = U.screenEvidence?.(texts, c) ?? { unitNote: U.screenHasUnitNote(texts, c) };
   const r = L.annotatePhotoBlockPrices(blocks, (t) => L.extractTranslationPrices(t, c, (v) => X.extractConfidentPriceCandidates(v, c, evidence)), c);

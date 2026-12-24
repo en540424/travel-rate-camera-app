@@ -42,7 +42,7 @@ const rows = (currency, list) => {
   for (const [text, expected] of list) deepEqual(read(text, currency), expected, `${currency} ${JSON.stringify(text)}`);
 };
 
-test('§13-9：MYR・PHP：単位 2 の後半の前（c28f055）の 5 つの出力の要約値と同じ', () => {
+test('§13-9：MYR・PHP：固定の 5 つの出力の要約値と同じ（前半の独立検品の直しの後に作り直した）', () => {
   const golden = json('./price-reading-unit2-golden.json');
   ok(golden.corpus.length >= 8000, String(golden.corpus.length));
   deepEqual(golden.block, BLOCK);
@@ -385,6 +385,118 @@ test('§13-2：メモの値札の行と品名の掃除の飾り（INR・ILS・CN
     ['INR', 'Chai Rs 15/-', 'Chai 15'], ['INR', 'Thali ₹220 /-', 'Thali 220'], ['INR', 'Thali ₹220/ -', 'Thali 220'], ['ILS', 'קפה 14 ₪', 'קפה 14'], ['ILS', 'משח 12', 'משח 12'],
   ]) {
     equal(S.stripSpecPriceMarks(line, currency), name, line);
+  }
+});
+
+// ── 独立検品（前半）の直し ──────────────────────────────────────
+/** 候補は在って、どれも確かでない */
+const unsure = (text, currency, value) => {
+  const got = read(text, currency);
+  ok(got.includes(`${value}?`), `${currency} ${JSON.stringify(text)} ${got}`);
+};
+
+test('直し 1：区切りで始まる行・2 桁＋値段の語だけの行・コンマで終わる数の行は、分かれた小数', () => {
+  for (const tail of ['.50', '. 75', ',75', '·75', '.7', '.75 each', '.75/kg', ',995', '90/kg', '90/100g', '75 per kg', '75 per', '75 up', '75++', '75/-', '75 onwards', '90 sekilo', '95 only', '99 lang', '95¢', '50 sen', '75', '00']) {
+    for (const [currency, price, value] of [['MYR', 'RM5', '5.00'], ['PHP', '₱1,499', '1499.00'], ['INR', '₹45', '45.00'], ['ILS', '₪45', '45.00'], ['CNY', '¥45', '45.00']]) {
+      for (const lines of [[price, tail], [tail, price]]) {
+        ok(U.screenEvidence(lines, currency).splitCents, `${currency} ${tail}`);
+        ok(!sure(lines.join('\n'), currency).includes(value), `${currency} ${lines} ${read(lines.join('\n'), currency)}`);
+      }
+    }
+  }
+  // 量の行と品名の行は数えない
+  for (const line of ['90 kg', '10 pcs', '50 ml', '20 pax', '12 Roses', '12/24', '100', '.... Nasi', '90 per cent', '20 pax only']) {
+    equal(U.screenEvidence([line], 'MYR').splitCents, false, line);
+  }
+  for (const [currency, lines] of [['PHP', ['1,', '250 pesos']], ['PHP', ['1', '250 PHP']], ['MYR', ['6', '99 MYR']]]) {
+    ok(U.screenEvidence(lines, currency).splitWhole, lines.join());
+    // 1 行ずつ読む経路も、画面から渡した証拠を使う
+    deepEqual(smart(lines.map((t, i) => track(t, i)), currency).filter((e) => e.kind === 'price'), [], lines.join());
+  }
+});
+
+test('直し 2：後ろの額に倍の語が在れば、前の額も確かにしない（大きさの 1 文字は今のまま）', () => {
+  for (const [currency, text, value] of [
+    ['MYR', 'RM1.2 - RM1.5 juta', '1.20'], ['MYR', 'RM3.2 bil RM5.1 bil', '3.20'], ['MYR', 'RM1 - 2 MYR juta', '1.00'],
+    ['PHP', '₱1.5 M - ₱2.5 M', '1.50'], ['PHP', '₱1.5 M ₱2.5 M', '1.50'], ['PHP', '₱2 - ₱3 M', '2.00'], ['PHP', '₱5 - ₱10 libo', '5.00'], ['PHP', '₱1 - ₱2 (million)', '1.00'],
+    ['INR', '₹1 - ₹2 lakh', '1.00'], ['CNY', '¥1 - ¥2万', '1.00'],
+  ]) {
+    ok(!sure(text, currency).includes(value), `${text} ${read(text, currency)}`);
+    unsure(text, currency, value);
+  }
+  deepEqual(sure('1-2万元', 'CNY'), []);
+  rows('MYR', [['M RM10 L RM12', ['10.00', '12.00']], ['S RM8 M RM10 L RM12', ['8.00', '10.00', '12.00']]]);
+  rows('PHP', [['M ₱180 L ₱200', ['180.00', '200.00']]]);
+  ok(sure('₱40 S ₱50 M', 'PHP').includes('40.00'));
+  // 大きさ・容量の字と、品名をつなぐ横線は、倍の語でない
+  for (const [currency, text, value] of [
+    ['PHP', '₱45 - Coke 1.5L', '45.00'], ['MYR', 'RM5.50 - Air Mineral 1.5 L', '5.50'], ['PHP', '₱180 M - ₱200 L', '180.00'], ['PHP', '₱150 S - ₱180 M', '150.00'],
+    ['PHP', '₱45 - Shake 1 M', '45.00'],
+  ]) {
+    ok(sure(text, currency).includes(value), `${text} ${read(text, currency)}`);
+  }
+  unsure('₹1 - ₹2 L', 'INR', '1.00');
+});
+
+test('直し 2：倍の語だけの行・直後の括弧の倍の語・RM (\'000) は確かにしない。候補は残る', () => {
+  for (const [currency, text, value] of [
+    ['MYR', 'RM2\njuta', '2.00'], ['MYR', 'juta\nRM2', '2.00'], ['PHP', '₱49\nMILLION', '49.00'], ['INR', '₹2\nLakh', '2.00'], ['CNY', '¥2\n万元', '2.00'],
+    ['ILS', '₪2\nאלף', '2.00'], ['ILS', '₪2\nMILLION', '2.00'], ['CNY', 'RMB 5 (million)', '5.00'], ['MYR', 'RM5 (juta)', '5.00'], ['PHP', '₱5 (million)', '5.00'], ['MYR', "RM ('000)\nRM12", '12.00'], ['MYR', "RM12\n(RM ’000)", '12.00'],
+    ['PHP', "PHP ('000)\n₱12", '12.00'],
+  ]) {
+    deepEqual(sure(text, currency), [], `${text} ${read(text, currency)}`);
+    unsure(text, currency, value);
+  }
+  // 大きさの 1 文字だけの行・Bil（番号の列）の行は倍の語でない
+  for (const line of ['M', 'L', 'Bil', 'Ribu Ribu Cafe']) deepEqual(sure(`${line}\nRM2`, 'MYR'), ['2.00'], line);
+  rows('MYR', [['RM12 (M)', ['12.00']]]);
+});
+
+test('直し 3：部屋の語が同じ行に在れば、RM＋3 桁までの整数は確かにしない', () => {
+  for (const text of ['Bilik (RM 12)', 'Bilik Mesyuarat RM 3', 'RM 12 (Bilik Mesyuarat)', 'RM 12 meeting', 'Room rate RM 120']) deepEqual(sure(text, 'MYR'), [], text);
+  rows('MYR', [['Bilik RM12.50', ['12.50']], ['Mushroom Soup RM12', ['12.00']], ['Bilik MYR 12', ['12.00']]]);
+  // 見出しの語の境目
+  for (const text of ['Casino RM 5', 'Piano RM 5', 'Barcode5 Kodak RM 5']) deepEqual(sure(text, 'MYR'), ['5.00'], text);
+});
+
+test('直し 4：前の数に接した印は次の数の印にしない。1〜2 桁＋「. 英字」は確かにしない', () => {
+  rows('MYR', [['10RM 2 pc', []], ['RM10 RM 2', ['10.00', '2.00']]]);
+  rows('PHP', [['₱85₱120', ['85.00', '120.00']], ['₱ 1. Adobo', ['1.00?']], ['₱ 12. Sinigang', ['12.00?']], ['₱120. Good', ['120.00']]]);
+});
+
+test('直し 5：同じ行の Chile は pesos の額を確かにしない', () => {
+  deepEqual(sure('Chile 150 pesos', 'PHP'), []);
+  rows('PHP', [['Chile\n150 pesos', ['150.00']], ['Chile ₱150', ['150.00']]]);
+});
+
+test('直し 7：値札だけの行は、メモの候補に残さない（AUD の同じ形と同じ）', () => {
+  for (const [currency, mark] of [['MYR', 'RM'], ['PHP', '₱']]) {
+    for (const line of [`${mark}12 each`, `${mark}8 - ${mark}30`, `${mark}8~30`, `${mark}99!`, `${mark}12.50 nett`, `${mark}12 per pax`, `${mark}99! only`, `${mark}5 sahaja`, `${mark}12 sekilo`, `${mark}99 lang`, `${mark}12 pc`, `${mark}99 kada isa`]) {
+      equal(S.isSpecPriceOnlyLine(line, currency), true, line);
+    }
+    for (const line of [`${mark}5 Only Shop`, `Nasi Lemak ${mark}12`, `Set 8 - ${mark}30`, '12 each', '8 - 30', '99!']) {
+      equal(S.isSpecPriceOnlyLine(line, currency), false, line);
+    }
+  }
+  // 品名の掃除は変えない
+  equal(S.stripSpecPriceMarks('Roti RM12 each', 'MYR'), 'Roti 12 each');
+});
+
+test('直し 8：倍の語の後ろの数は続き・候補は残る・上限・自国の語・lb・4 桁以上の小数', () => {
+  deepEqual(read('MYR 45M 45 MYR', 'MYR'), []);
+  // 自分の国名・通貨の名前は、よその物と数えない
+  for (const [currency, names] of [['MYR', ['Malaysia', 'Malaysian', 'ringgit']], ['PHP', ['Philippines', 'Filipino']]]) {
+    for (const name of names) ok(sure(`${name} 12 ${currency} 15 ${currency}`, currency).includes('15.00'), name);
+  }
+  unsure('$3 / 150 pesos', 'PHP', '150.00');
+  unsure('150 pesos\nMexican', 'PHP', '150.00');
+  unsure('in thousands\n₱150', 'PHP', '150.00');
+  unsure('in thousands\nRM150', 'MYR', '150.00');
+  for (const [currency, mark] of [['MYR', 'RM'], ['PHP', '₱']]) {
+    rows(currency, [
+      [`${mark}9,999,999.99`, ['9999999.99']], [`${mark}10,000,000`, []],
+      [`${mark}12.00 lb`, ['12.00']], [`${mark}1200.50`, ['1200.50']], [`${mark}12345.50`, ['12345.50']],
+    ]);
   }
 });
 

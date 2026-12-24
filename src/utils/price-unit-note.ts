@@ -36,12 +36,12 @@ const splitLines = (texts: readonly string[]): string[] => texts.flatMap((text) 
 export const lineHasUnitNote = (line: string, currency: string): boolean =>
   NOTES.some(({ re, screen }) => (screen !== true || inThousands(currency)) && re.test(line));
 
-/** 画面（全部の行）に単位の見出しがある。1 行ずつ読む経路は、これを先に求めて読み取りへ渡す */
+/** 画面（全部の行）に単位の見出し（単位 2 は倍の語だけの行も）がある。1 行ずつ読む経路は、これを先に求めて読み取りへ渡す */
 export function screenHasUnitNote(lines: readonly string[], currency: string): boolean {
   const strict = STRICT[currency];
   if (!inThousands(currency) && strict === undefined) return false;
   return splitLines(lines).some((line) => (strict
-    ? strict.note.test(line)
+    ? strict.note.test(line) || strict.scaleLine.test(line)
     : NOTES.some(({ re, screen }) => screen === true && re.test(line))));
 }
 
