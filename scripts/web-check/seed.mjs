@@ -23,6 +23,9 @@ export const NAMES = {
   record: { long: '抹茶と黒糖の生八つ橋の詰め合わせ（十二個入りを三箱まとめ買い）', short: 'コーヒー', ended: '市場の果物' },
 };
 
+/** 利用者が入れる文として省略を数えない物：長い見本だけ（`short`・`ended`・`daily` は短いので、省略されたら要確認に出す） */
+export const USER_TEXTS = Object.values(NAMES).map((n) => n.long);
+
 /** 画面の台本が開く行の id */
 export const IDS = { place: 'pl-long', event: 'ev-long', note: 'nt-long', list: 'li-pack-long', reminder: 'rm-long', attachment: 'at-long' };
 
