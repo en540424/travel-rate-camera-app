@@ -75,12 +75,12 @@ export function createCompanionWorld(load, opts = {}) {
   const containers = opts.containers ?? { [N.appGroups.prod]: 'grp' };
   const stubs = {
     ...real,
-    expo: { requireOptionalNativeModule: (name) => { calls.requireModule++; return name === N.moduleName ? native : null; } },
+    expo: { requireOptionalNativeModule: (name) => { calls.requireModule++; if (opts.throws === 'module') throw new Error('x'); return name === N.moduleName ? native : null; } },
     get 'expo-file-system'() {
       calls.fileSystem++;
       return {
         File, Directory,
-        Paths: { get appleSharedContainers() { calls.containers++; return Object.fromEntries(Object.entries(containers).map(([k, v]) => [k, new Directory(v)])); } },
+        Paths: { get appleSharedContainers() { calls.containers++; if (opts.throws === 'containers') throw new Error('x'); return Object.fromEntries(Object.entries(containers).map(([k, v]) => [k, new Directory(v)])); } },
       };
     },
     'react-native': { Platform: { OS: opts.os ?? 'ios' } },
