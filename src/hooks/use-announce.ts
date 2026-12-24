@@ -69,6 +69,40 @@ export function useAnnounce(message: string | null | undefined, { hold = false, 
   }, [message, hold, quiet, onAppear, once, onceEach, forget, token, kinds]);
 }
 
+export type AnnouncePart = {
+  text: string;
+  /** 文に含まれる物の種類。前に無かった種類が増えた時だけ読む */
+  kinds: readonly string[];
+  /** 今は読まず、次に `hold` でなくなった時に読む */
+  hold?: boolean;
+};
+
+/**
+ * 同じ回に出た複数の文を、1 つの知らせにして読む（別々に呼ぶと、後の知らせが前を打ち消す）。
+ * 部分ごとに、種類が増えた文だけを並んだ順につなぐ。文が空になった部分は覚えを捨てる。`parts` の数と順は変えない
+ */
+export function useAnnounceTogether(parts: readonly AnnouncePart[]): void {
+  const known = useRef<(readonly string[])[]>([]);
+  useEffect(() => {
+    const texts = parts.flatMap(({ text, kinds, hold = false }, n) => {
+      if (text === '') {
+        known.current[n] = [];
+        return [];
+      }
+      if (hold) return [];
+      const grew = kinds.some((k) => !known.current[n]?.includes(k));
+      known.current[n] = kinds;
+      return grew ? [text] : [];
+    });
+    if (texts.length === 0 || Platform.OS !== 'ios') return;
+    try {
+      AccessibilityInfo.announceForAccessibility(texts.join('\n'));
+    } catch {
+      // 読み上げに失敗しても、画面の動きは止めない
+    }
+  }, [parts]);
+}
+
 /** 条件つきで描く所に置く形（何も描かない）。描かれた時と、文が変わった時に読む */
 export function Announce({ message, ...options }: AnnounceOptions & { message: string | null | undefined }) {
   useAnnounce(message, options);
