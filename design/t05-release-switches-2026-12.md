@@ -27,8 +27,8 @@
 | 段 | 開ける設定 | 開ける前に要る事 | 一緒に直す物 |
 |---|---|---|---|
 | 1. 多言語と書式 | `SHOW_MULTILINGUAL_UI`・写し・`SHOW_REGIONAL_FORMATS`（同時） | 実機 #106・#114・#117〜#120・#132・#142・#149（手順は `gx12-language-qa-2026-12.md`）／母語話者の確認の範囲（H-X08）／通貨の決めの確認（H-X12） | アプリ名（T49）・ストアの文 |
-| 2. Pro+（AI なし） | `SHOW_PRO_PLUS` | Pro+ の商品が App Store Connect と RevenueCat に在る（T02〜T04・H-R4）／購入・復元・失効の Sandbox（T10・#88）／価格（PP-17）／Pro+ の各画面の実機／画面の構成（H-X05）／**リマインダーの通知の予約（W-16b）が入っている事**（画面に「次に鳴る」と出るが、今はまだ鳴らない） | 「記録はすべて端末内」などの文は、AI が無い間はそのまま正しい |
-| 3. 為替の自動取得 | `FX_RELAY_URL` | 中継の本番（T07）／同意の画面の確認（GX-14 の 4 点）／実機 #150〜#162・#203 | プライバシーポリシー・App Privacy・FAQ の「通信」の箇条 |
+| 2. Pro+（AI なし） | `SHOW_PRO_PLUS` | Pro+ の商品が App Store Connect と RevenueCat に在る（T02〜T04・H-R4）／購入・復元・失効の Sandbox（T10・#88）／価格（PP-17）／Pro+ の各画面の実機／画面の構成（H-X05）／**リマインダーの通知の予約（W-16b）が入っている事**（画面に「次に鳴る」と出るが、今はまだ鳴らない） | 「記録はすべて端末内」などの文は、AI が無い間はそのまま正しい。料金の FAQ・「通信」の箇条・現在のプランの表示は直す（下の「文の行ごとの一覧」） |
+| 3. 為替の自動取得 | `FX_RELAY_URL` | 中継の本番（T07）／同意の画面の確認（GX-14 の 4 点）／実機 #150〜#162・#203 | プライバシーポリシー・App Privacy・FAQ の「通信」の箇条・レートと料金の FAQ・購入画面の「含まれる機能」（下の「文の行ごとの一覧」） |
 | 4. AI テキスト翻訳 | `AI_GATEWAY_URL` | 中継の本番・予算・停止スイッチ（T07・T27）／**審査の購入（Sandbox）を受ける設定**（T18 §3）／訳の質（T25）／利用枠（H-X09）／18 歳未満の扱い（T23）／地域の制限（T48・#133） | 「端末内」の言い切り・プライバシーポリシー・App Privacy・審査メモの AI の段落 |
 | 5. 旅程の読み取り | `SHOW_ITINERARY_IMPORT` | 4 が済み／中継の `services.itinerary`／同意の文の法務の確認（H-R6・H-C2）／実機 #181〜#185 | 比較表の行 |
 | 6. AI の相談 | `SHOW_AI_ASSISTANT` | 4 が済み／中継の `services.assistant`／実機 #197〜#201 | 比較表の行 |
@@ -37,6 +37,31 @@
 - **1 と 2 は順を入れ替えてよい**（互いに頼らない）。3 と 4 は中継の本番が要るので後になる
 - **未完成の入口は公開版に出さない**（H-R2・決定済み）。今の作りは、2 を 4 より先に開けると、Pro+ のホーム・プランの比較・設定に「準備中」の AI の行が残る。**2 を開ける前に、公開用の Build では動かない機能の行を出さない形へ直す**（T09。開発と検証用の Build では今のまま見せる）
 - 値札の通貨（`OPEN_SPEC_CURRENCIES`）は、どの段とも別に、検品と実機の結果で 1 通貨ずつ開ける
+
+### 文の行ごとの一覧（開ける commit で一緒に直す）
+
+今の設定（全部閉）では今の文のままでよい。**辞書と画面はまだ変えていない**。13 言語の案は `design/fx-release-copy-2026-12.md`（印はその中の見出し）。行の番号は 2026-12-25 の時点。
+
+| 開ける設定 | 鍵・ファイルと行 | 今の文（ja） | 直した後の案 |
+|---|---|---|---|
+| `FX_RELAY_URL` | `help.faq.rate.a`（`src/i18n/dict/ja.ts:1229`・`src/app/help.tsx:37`） | 旅行ごとに手入力したレートで換算します。… | 付録の `rate` |
+| `FX_RELAY_URL` | `help.faq.network.a`（`ja.ts:1235`） | 為替の取得の行が無い | 付録の `net`。行が 8→9 になるので試験の行数も直す |
+| `FX_RELAY_URL` | `help.faq.plans.a`（`ja.ts:1233`・`help.tsx:39`） | 為替の自動取得が無い | 付録の `plansFx`（Pro+ も開いていれば `plansBoth`） |
+| `FX_RELAY_URL` | 購入画面の `INCLUDED`（`src/app/purchase-confirm.tsx:43-49`） | 為替の行が無い（コメントの「未実装」も直す） | `{ labelKey: 'fx.settings.title', valueKey: 'plan.value.available' }` を足す |
+| `FX_RELAY_URL` | 購入の完了 `UNLOCKED`（`src/app/purchase-complete.tsx:11-16`）・`purchaseComplete.body`（`ja.ts:804`） | 為替が無い | 同じ項目を足す。本文に足すかは Human |
+| `FX_RELAY_URL` | Pro の紹介 `FEATURES`（`src/app/pro.tsx:37`）・比較表（`src/app/pro-features.tsx:23-29`）・Pro+ の比較表（`src/lib/proplus/proplus-purchase-core.ts:242-244`） | 為替の行が無い | `fx.settings.title` の行（無料は —、Pro 以上は ○） |
+| `FX_RELAY_URL` | `currentPlan.pro.body`・`bodyMonthly`・`bodyAnnual`（`ja.ts:858-860`） | 保存無制限・複数の旅行を同時に管理、カテゴリー分析・CSV | 為替を足すかは Human（漏れで、誤りではない） |
+| `FX_RELAY_URL` | `plan.scopeNote`（`ja.ts:729`） | 高性能OCRなどのクラウド機能は、今回のProには含まれません。 | 通信する為替が Pro に入るので、紛らわしくないかを Human が確認 |
+| `FX_RELAY_URL` が開で `SHOW_PRO_PLUS` が閉 | `fx.settings.periodicProPlusOnly`（`ja.ts:2138`・`src/lib/fx/fx-screen-core.ts:894`） | 定期的な自動更新は Pro+ で使えます。 | 買えないプランの案内になる。Pro の人に出さない形へ直すか、段 2 を先に開ける |
+| `SHOW_PRO_PLUS` | `help.faq.plans.q`・`.a`（`ja.ts:1232-1233`） | 無料版とProの違いは？（Pro+ が無い） | 付録の `plansPlusQ`・`plansPlus` |
+| `SHOW_PRO_PLUS` | `help.faq.network.a`（`ja.ts:1235`） | 地図・カレンダーの通信が無い | 案は未作成（どの通信が起きるかを確かめてから書く） |
+| `SHOW_PRO_PLUS` | `proFeatures.lead`（`ja.ts:794`）・`purchaseRestore.alert.restored.body`（`ja.ts:810`） | 無料版とProの違い／Proが有効になりました。 | Pro+ に触れるかは Human（誤りではないが Pro+ が出ない） |
+| `SHOW_PRO_PLUS` | `currentPlan.pro.title`・`.body*`（`ja.ts:857-860`・`src/components/domain/CurrentPlanCard.tsx`）・`pro.active.title`・`.body`（`ja.ts:782-783`・`src/app/pro.tsx:76`） | Proをご利用中／Proは有効です（Pro の説明） | どちらも `isPro` だけで分かれ、Pro+ の契約者にも同じ文が出る。Pro+ の表示を分ける（案は未作成） |
+| `AI_GATEWAY_URL` | `help.faq.data.a`・`.network.a`（`ja.ts:1231・1235`） | 値札の文字認識や翻訳も端末上で処理します。／AI の通信の行が無い | AI 翻訳は入力した文を中継へ送る事を書く（案は未作成） |
+| `SHOW_ITINERARY_IMPORT` | `help.faq.network.a`・`.data.a` | 旅程の読み取りの通信が無い | 貼り付けた文を中継へ送る事を足す（案は未作成） |
+| `SHOW_AI_ASSISTANT` | `help.faq.data.a`（`ja.ts:1231`）・`dataManagement.note.local.body`（`ja.ts:1186`） | 旅行・記録…開発元のサーバーへは送りません。 | 相談では題・名前・選んだメモ・未分類の記録のメモの 1 行目を送る（`ja.ts:1026-1028`）。言い切りを直す（案は未作成） |
+
+`help.`・`plan`・`purchase`・`settings`・`rate` の鍵には、`SHOW_MULTILINGUAL_UI` と通貨の拡張の印で事実と違ってくる文は見つからなかった（読んだ範囲）。ただし `help.step2.title`・`.body`（`ja.ts:1215-1216`）の「日本円」は、設定と関係なく、円でない基準通貨を選んだ人には合わない可能性がある（基準通貨の選択は公開フラグの後ろに無い。実機では確かめていない）。
 
 ## 3. 開ける時の手順（1 段ごと）
 
@@ -47,11 +72,11 @@
 
    | 開ける物 | 落ちる試験 | 直し方 |
    |---|---|---|
-   | Pro+（`SHOW_PRO_PLUS`） | `src/i18n/gx07g-screens.test.mjs` | 保存と通信の 4 つの文を事実に合わせて 13 言語で直し、試験の `SHOW_PRO_PLUS = false` の行を直す |
+   | Pro+（`SHOW_PRO_PLUS`） | `src/i18n/gx07g-screens.test.mjs` | 保存と通信の 4 つの文を事実に合わせて 13 言語で直し、試験の `SHOW_PRO_PLUS = false` の行を直す。「料金とレートの文と購入画面の項目も直す」の試験も、料金の FAQ を直すまで落ちる |
    | | `src/i18n/region-format.test.mjs`・`src/lib/proplus/proplus-entry.test.mjs` | 「公開フラグは false」を固定している行を新しい値にする |
    | 為替（`FX_RELAY_URL`） | `src/config/fx.test.mjs`・`src/hooks/use-fx-wiring-w10b.test.mjs`・`src/lib/fx/fx-static-w09.test.mjs` | 「URL は空」を固定している行を、決めた URL にする |
    | | `src/lib/fx/fx-source-w09.test.mjs`（2 件） | 同上。「URL が空なら通信しない」の試験は、空の URL を明示して渡す形にして残す |
-   | | `src/i18n/gx07g-screens.test.mjs` | 「外部と通信する機能」の文に為替を足し（13 言語）、試験の行を直す |
+   | | `src/i18n/gx07g-screens.test.mjs` | 「外部と通信する機能」の文に為替を足し（13 言語）、試験の行を直す。「料金とレートの文と購入画面の項目も直す」の試験（2026-12-25 追加）も落ちる（文と `INCLUDED` を直すと通る）。同じファイルの、ja の `help.faq.rate.a`・`plans.q`・`plans.a`・`network.a` を丸ごと固定した行、行数 8 と `slice(1, 7)`、閉の値を固定した行も同じ commit で直す |
    | 多言語（`SHOW_MULTILINGUAL_UI`・写し・`SHOW_REGIONAL_FORMATS`） | `src/i18n/region-format.test.mjs`・`src/i18n/device-number-format.test.mjs`・`src/utils/rate-check-core.test.mjs` | 「公開フラグは false」を固定している行を新しい値にする |
    | | `src/lib/csv-export-i18n.test.mjs` | 「本番の表示言語は常に ja」が前提の試験。CSV の互換（H-GX12）をどうするかを確かめてから直す |
 

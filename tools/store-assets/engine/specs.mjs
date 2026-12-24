@@ -25,6 +25,12 @@ export const TARGETS = {
     label: 'iPhone 6.1"（Dynamic Island medium）', required: true,
     note: '公式に「At least one screenshot」が必須',
   },
+  // 索引の決め：ストアの画像は 1320×2868 と 1206×2622 の 2 つで足りる。必須の印は上の 6.1（1179×2556）に置いたまま
+  'appstore-iphone-6.3': {
+    kind: 'store', store: 'apple', width: 1206, height: 2622,
+    label: 'iPhone 6.3"（1206×2622）', required: false,
+    note: '実機の撮影の大きさ',
+  },
   'appstore-ipad-13': {
     kind: 'store', store: 'apple', width: 2064, height: 2752,
     label: 'iPad 13"', required: false, note: 'iPad対応アプリのみ必須',
