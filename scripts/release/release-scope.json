@@ -1,0 +1,18 @@
+{
+  "note": "この版で公開する設定の値（design/t05-release-switches-2026-12.md の表の 11 個）。変えるのは Human の決定。値か版を変えたら承認は取り直し",
+  "version": "1.0.0",
+  "humanApproval": { "status": "未", "by": "", "date": "", "fingerprint": "" },
+  "settings": {
+    "SHOW_PRO": true,
+    "SHOW_PRO_PLUS": false,
+    "AI_GATEWAY_URL": null,
+    "SHOW_ITINERARY_IMPORT": false,
+    "SHOW_AI_ASSISTANT": false,
+    "AI_CONVERSATION_READY": false,
+    "AI_VOICE_CAPTURE_READY": false,
+    "SHOW_MULTILINGUAL_UI": false,
+    "SHOW_REGIONAL_FORMATS": false,
+    "FX_RELAY_URL": "",
+    "OPEN_SPEC_CURRENCIES": ["AUD", "CAD", "NZD", "SGD", "MXN", "IDR", "VND", "MYR", "PHP"]
+  }
+}
