@@ -207,11 +207,17 @@ function screenStubs(w, ui) {
     'expo-file-system/legacy': fileSystem,
     'expo-image-picker': {
       launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: SOURCE }] }),
-      requestCameraPermissionsAsync: async () => ({ granted: true }),
-      launchCameraAsync: async () => ({ canceled: false, assets: [{ uri: SOURCE }] }),
+      requestCameraPermissionsAsync: async () => world.permission ?? { granted: true },
+      launchCameraAsync: async () => {
+        world.launched = (world.launched ?? 0) + 1;
+        return { canceled: false, assets: [{ uri: SOURCE }] };
+      },
     },
     'expo-sqlite': { useSQLiteContext: () => w.db },
     'react-native': rn,
+    '@/lib/camera-denied-alert': load('lib/camera-denied-alert.ts', {
+      'react-native': { Alert: rn.Alert, Linking: { openSettings: async () => void (world.settings = (world.settings ?? 0) + 1) } },
+    }),
     '@/components/domain': { CategorySelector: nothing },
     '@/components/domain/PhotoChangeSheet': {
       PhotoChangeSheet: ({ onPickLibrary, onTakePhoto, onDelete }) => {
@@ -981,4 +987,44 @@ test('編集・残す：保存の途中の下タブの破棄は何もしない�
   equal(await imageOf(s, s.id), copyName(5000));
   ok(has(copyName(5000)));
   untouched();
+});
+
+/* ═════════════ カメラを許可していない時の案内 ═════════════ */
+
+for (const [label, mount] of [['編集', mountEdit], ['追加', mountAdd]]) {
+  for (const canAskAgain of [true, false]) {
+    test(`${label}・カメラの不許可（もう一度聞ける=${canAskAgain}）：案内を出し、カメラは開かない`, async () => {
+      const s = await mount();
+      world.permission = { granted: false, canAskAgain };
+      const before = world.alerts.length;
+      await s.take();
+      equal(world.alerts.length, before + 1, '案内は1つ');
+      const alert = world.alerts[before];
+      equal(alert.title, 'home.alert.cameraDenied.title');
+      deepEqual(
+        alert.buttons.map((b) => b.text),
+        canAskAgain ? ['common.ok'] : ['home.alert.cameraDenied.later', 'home.alert.cameraDenied.openSettings'],
+      );
+      equal(world.launched ?? 0, 0);
+      deepEqual(world.copies, []);
+      await s.act(() => alert.buttons.at(-1).onPress?.());
+      equal(world.settings ?? 0, canAskAgain ? 0 : 1, '設定アプリへ');
+    });
+  }
+  test(`${label}・カメラを許可している：案内は出ず、撮った写真を採る`, async () => {
+    const s = await mount();
+    const before = world.alerts.length;
+    await s.take();
+    equal(world.alerts.length, before);
+    equal(world.launched, 1);
+    equal(world.copies.length, 1);
+  });
+}
+
+test('配線：カメラの不許可の案内は、ホーム・記録の編集・記録の追加が同じ部品を通る', () => {
+  for (const path of ['../app/(tabs)/index.tsx', '../app/(tabs)/history/item-edit.tsx', '../app/trip-record-add.tsx']) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+    equal(source.split('showCameraDeniedAlert(t, perm.canAskAgain)').length - 1, 1, path);
+    ok(!source.includes("t('home.alert.cameraDenied."), path);
+  }
 });

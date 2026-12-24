@@ -95,7 +95,11 @@ export default function HistoryScreen() {
     [budgetTotals, tripBudgetJpy, activeTrip?.id, activeTrip?.target_currency],
   );
 
+  // 一覧は新しい 500 件だけ（`useHistory`）。切れている時の件数は、合計の金額と同じ全件から出す
+  const truncated = totalCount > history.length;
+
   const counts = useMemo(() => {
+    if (truncated) return { all: totalCount, candidate: budgetTotals.candidateCount, purchased: budgetTotals.purchasedCount };
     let candidate = 0;
     let purchased = 0;
     for (const r of history) {
@@ -103,7 +107,7 @@ export default function HistoryScreen() {
       else candidate += 1;
     }
     return { all: history.length, candidate, purchased };
-  }, [history]);
+  }, [history, truncated, totalCount, budgetTotals]);
 
   const displayHistory = useMemo(() => {
     let rows = history;
@@ -116,6 +120,13 @@ export default function HistoryScreen() {
     }
     return rows;
   }, [history, filterMode, isPro, categoryFilter]);
+
+  // 切れている知らせの数。購入済み・候補の絞り込みの間は、その状態の「表示中／全件」。
+  // 分類は全件の数が手元に無いので、読んだ範囲（500件／全件）を出す。絞り込みの結果が0件の時も同じ
+  const byStatus =
+    filterMode !== 'all' && !(isPro && categoryFilter !== null) && displayHistory.length > 0;
+  const shownCount = byStatus ? displayHistory.length : history.length;
+  const shownTotal = byStatus ? counts[filterMode] : totalCount;
 
   useFocusEffect(
     useCallback(() => {
@@ -295,6 +306,10 @@ export default function HistoryScreen() {
             );
           })}
         </View>
+      )}
+
+      {truncated && shownTotal > shownCount && (
+        <ThemedText style={styles.limitNote}>{t('tripRecords.limitNote', { shown: shownCount, total: shownTotal })}</ThemedText>
       )}
     </View>
   );
@@ -511,6 +526,8 @@ const styles = StyleSheet.create({
   categoryFilterChipActive: { backgroundColor: color.primaryBorder, borderColor: color.primary },
   categoryFilterText: { fontSize: 12, fontWeight: '600', color: color.muted },
   categoryFilterTextActive: { color: color.primaryDark, fontWeight: '700' },
+
+  limitNote: { fontSize: 12, fontWeight: '500', color: color.muted, lineHeight: 18, paddingHorizontal: 4 },
 
   cardGap: { height: 10 },
   // カレンダー画面の商品カードと同じ思想（白カード＋左端の購入済み/候補アクセント）。

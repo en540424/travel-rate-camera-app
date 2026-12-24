@@ -388,9 +388,40 @@ test('下タブのカード：契約の情報を取れなかった間（customer
   for (const data of [NOTES, EMPTY_PROPLUS_STATE_V2]) deepEqual([...new Set((await arrive([fileReady(data), configured, initialized])).seen)], [KEY]);
 });
 
+/** H-X86（一覧の 500 件の知らせと件数）で替わった行の塊：[後の版, 前の版]。履歴の画面だけ・行の文字の完全一致 */
+const HX86_HISTORY = [
+  [
+    ['', '  // 一覧は新しい 500 件だけ（`useHistory`）。切れている時の件数は、合計の金額と同じ全件から出す', '  const truncated = totalCount > history.length;', ''],
+    [''],
+  ],
+  [
+    ['  const counts = useMemo(() => {', '    if (truncated) return { all: totalCount, candidate: budgetTotals.candidateCount, purchased: budgetTotals.purchasedCount };'],
+    ['  const counts = useMemo(() => {'],
+  ],
+  [
+    ['  }, [history, truncated, totalCount, budgetTotals]);'],
+    ['  }, [history]);'],
+  ],
+  [
+    ['  }, [history, filterMode, isPro, categoryFilter]);', '', '  // 切れている知らせの数。購入済み・候補の絞り込みの間は、その状態の「表示中／全件」。', '  // 分類は全件の数が手元に無いので、読んだ範囲（500件／全件）を出す。絞り込みの結果が0件の時も同じ', '  const byStatus =', '    filterMode !== \'all\' && !(isPro && categoryFilter !== null) && displayHistory.length > 0;', '  const shownCount = byStatus ? displayHistory.length : history.length;', '  const shownTotal = byStatus ? counts[filterMode] : totalCount;'],
+    ['  }, [history, filterMode, isPro, categoryFilter]);'],
+  ],
+  [
+    ['        </View>', '      )}', '', '      {truncated && shownTotal > shownCount && (', '        <ThemedText style={styles.limitNote}>{t(\'tripRecords.limitNote\', { shown: shownCount, total: shownTotal })}</ThemedText>'],
+    ['        </View>'],
+  ],
+  [
+    ['', '  limitNote: { fontSize: 12, fontWeight: \'500\', color: color.muted, lineHeight: 18, paddingHorizontal: 4 },', ''],
+    [''],
+  ],
+];
+const withoutHx86 = (path, code) => (path === 'app/(tabs)/history/index.tsx'
+  ? HX86_HISTORY.reduce((out, [after, before]) => out.replace(`\n${after.join('\n')}\n`, () => `\n${before.join('\n')}\n`), code)
+  : code);
+
 test('履歴とカレンダーは、カードの説明だけをその hook の文にする', () => {
   for (const [path, key] of [['app/(tabs)/history/index.tsx', 'history.proPlusMap.body'], ['app/(tabs)/calendar/index.tsx', 'calendar.proPlus.body']]) {
-    const text = source(path, NOW_OLD);
+    const text = withoutHx86(path, source(path, NOW_OLD));
     ok(text.includes(`const proPlusBodyKey = useProPlusShortcutBodyKey('${key}');`), path);
     ok(text.includes('body={t(proPlusBodyKey)}'), path);
     // ほかの行は直す前と同じ
