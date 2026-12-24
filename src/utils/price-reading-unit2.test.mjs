@@ -60,8 +60,8 @@ test('単位 3 §9-3 の 3：CNY・INR・ILS：固定の 5 つの出力の要約
   for (const currency of currencies) deepEqual(got[currency], golden.expected[currency], currency);
 });
 
-test('§13-9：条件の表は単位 2 の 5 通貨と単位 3 の 8 通貨・import するのは 2 つ・後読みを使わない・門は MYR・PHP だけ開いている', () => {
-  deepEqual(Object.keys(T.STRICT), ['CNY', 'MYR', 'PHP', 'INR', 'ILS', 'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'CZK', 'PLN', 'HUF']);
+test('§13-9：条件の表は単位 2 の 5 通貨・単位 3 の 8 通貨・単位 4 の 5 通貨・import するのは 2 つ・後読みを使わない・門は MYR・PHP だけ開いている', () => {
+  deepEqual(Object.keys(T.STRICT), ['CNY', 'MYR', 'PHP', 'INR', 'ILS', 'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'CZK', 'PLN', 'HUF', 'CHF', 'ZAR', 'AED', 'SAR', 'EGP']);
   const src = new URL('../', import.meta.url);
   const importers = fs.readdirSync(src, { recursive: true }).map((p) => String(p).replace(/\\/g, '/'))
     .filter((p) => /\.tsx?$/.test(p) && /price-reading-strict['"]/.test(fs.readFileSync(new URL(p, src), 'utf8')));

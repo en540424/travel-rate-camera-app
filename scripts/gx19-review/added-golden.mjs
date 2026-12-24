@@ -42,6 +42,25 @@ for (const mark of ['\u20ba', 'TL', 'R$', 'kr', 'kr.', 'K\u010d', 'z\u0142', 'Ft
     `$25 ${mark} 12`, `${mark} 12 $25`, `$12.50 ${mark}`, `A$5 ${mark}5`, `HK$38 ${mark}35`, `Rp 25.000 ${mark} 3`, `RM12 ${mark}`, `\u20b145 ${mark} 9`]) add(line);
 }
 for (const line of ['699:-', '895,-', '299.-', '1 190,\u2013', '12,90', '1.299,90', '$4 699,-']) add(line);
+// 単位 4 の前の、今の 28 通貨（専用の読み 7・表の 21）の固定。`GX19_UNIT4=1` を付けるとこれだけを作る（コードを変える前の src で作った）。
+// 文は単位 3 の表と見本・単位 4 の表・5 通貨の印の行（単位 4 で印の表を触った時に、既存の通貨で落ちる所）
+if (process.env.GX19_UNIT4 === '1') {
+  const lines = [];
+  for (const name of ['unit3-forms', 'unit4-forms']) json(`../../src/utils/price-reading-${name}.json`).rows.forEach((row) => lines.push(row[1]));
+  for (const name of ['unit3-samples-a', 'unit3-menus-a']) json(`../../src/utils/price-reading-${name}.json`).forEach((row) => lines.push(row[1]));
+  for (const mark of ['CHF', 'SFr.', 'Fr.', 'Fr', 'Franken', 'francs', 'franchi', 'R', 'ZAR', 'rand', 'AED', 'Dhs', 'Dh', 'dirhams', 'SAR', 'SR', 'S.R.', 'riyals', 'EGP', 'E\u00a3', '\u00a3E', 'L.E.', 'LE', '\u00a3', 'Rp']) {
+    for (const line of [`${mark} 12`, `${mark}12.50`, `12 ${mark}`, `12.50 ${mark}`, `1 299 ${mark}`, `${mark} 1 299`, `${mark} 12.\u2013`, `Set 2 ${mark} 50`, `4:\n50 ${mark}`, `${mark} 12\n99 White Bread`,
+      `$25 ${mark} 12`, `${mark} 12 $25`, `$12.50 ${mark}`, `A$5 ${mark}5`, `HK$38 ${mark}35`, `Rp 25.000 ${mark} 3`, `RM12 ${mark}`, `\u20b145 ${mark} 9`, `kr 12 ${mark}`, `CAD 4 ${mark} 100`]) lines.push(line);
+  }
+  const all = [...new Set(lines)];
+  const currencies = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN', 'IDR', 'VND', 'MYR', 'PHP', 'CNY', 'INR', 'ILS', 'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'CZK', 'PLN', 'HUF'];
+  fs.writeFileSync(new URL('../../src/utils/price-reading-unit4-golden.json', HERE), JSON.stringify({
+    note: '単位 4 を入れる前の、28 通貨の 5 つの出力。要約値は SHA-256 の先頭 16 桁・200 件ごと。台本は scripts/gx19-review/added-golden.mjs（GX19_UNIT4=1）',
+    block: BLOCK, currencies, expected: addedOutputs({ E, S, L, U }, all, currencies), corpus: all,
+  }) + '\n');
+  console.log('unit4 corpus', all.length, ROOT);
+  process.exit(0);
+}
 if (process.env.GX19_UNIT2 === '1') {
   const lines = [...json('../../src/utils/price-reading-added-golden.json').corpus];
   for (const mark of ['RM', 'MYR', 'Rm', '₱', 'P', 'PHP', 'pesos', 'piso', 'ringgit']) {
