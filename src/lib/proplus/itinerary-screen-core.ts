@@ -332,10 +332,9 @@ export function itineraryUnusedLines(screen: Pick<ItineraryScreen, 'texts' | 'pr
     .sort((a, b) => (a.rootTextId === b.rootTextId ? a.line - b.line : 0));
 }
 
-/** 読み取った行を全部追加するか：全部の下書きが選ばれていて、続き・飛ばした行・予定にしなかった行が無い（受け箱の 1 件を消してよいか） */
-export function itineraryTookAll(screen: Pick<ItineraryScreen, 'texts' | 'processed' | 'continuation' | 'remainder' | 'skipped'>, drafts: readonly ItineraryDraft[]): boolean {
-  return drafts.every((d) => d.selected) && screen.continuation.kind === 'none' && screen.remainder.length === 0 && screen.skipped.length === 0
-    && itineraryUnusedLines(screen, drafts).length === 0;
+/** 読み取った行を全部追加するか：全部の下書きが選ばれていて、続き・残り・飛ばした行が無い（受け箱の 1 件を消してよいか）。予定にしなかった行（題・メモ）は画面に出しているので、残りと数えない */
+export function itineraryTookAll(screen: Pick<ItineraryScreen, 'continuation' | 'remainder' | 'skipped'>, drafts: readonly ItineraryDraft[]): boolean {
+  return drafts.every((d) => d.selected) && screen.continuation.kind === 'none' && screen.remainder.length === 0 && screen.skipped.length === 0;
 }
 
 // ─── 場所 ─────────────────────────────────────────────────────────────────────

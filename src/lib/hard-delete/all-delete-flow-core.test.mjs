@@ -998,7 +998,7 @@ describe('呼び手と登録簿', () => {
     deepEqual(filesWith(/\ballDeleteFor\b/), [sheet, hook, ...impls]);
     deepEqual(filesWith(/\bcreateAllDelete\b/), ['src/lib/hard-delete/all-delete-flow-core.ts', ...impls].sort());
     deepEqual(filesWith(/from\s+['"][^'"]*hard-delete\/all-delete(\.native)?['"]/), [sheet, hook]);
-    deepEqual(filesWith(/\bresetAllData\(\{ confirmed: true \}\)/), impls);
+    deepEqual(filesWith(/\bresetAllData\(\{ confirmed: true, keepNewShared \}\)/), impls);
   });
 
   test('為替の消す口は、消すと在るかだけ（書かない・中身を返さない）。欄は FX_KV_KEYS の全部', () => {
@@ -1048,5 +1048,60 @@ describe('Web の実体', () => {
       equal(dev.kv.get('dev_plan_override_v1'), 'keep');
       delete globalThis.localStorage;
     }
+  });
+});
+
+describe('PP-09-C 新-1：後から共有した物を残すかは、利用者の選びで決まる', () => {
+  const gate = (initial, { ceiling = { maxTripId: 3, maxHistoryId: 6 }, failFirst = false } = {}) => {
+    const asked = [];
+    let value = initial;
+    let fail = failFirst;
+    const ok_ = async () => {};
+    const flow = F.createAllDelete({
+      kv: { get: async (k) => (k === 'all_data_delete_pending_v1' ? value : null), set: async (_k, v) => void (value = v), remove: async () => void (value = null) },
+      now: () => NOW,
+      schedule: () => () => {},
+      db: {
+        ceiling: async () => ({ kind: 'ok', ceiling }),
+        deleteAll: async () => ({ kind: 'cleared' }), allEmpty: async () => ({ kind: 'cleared' }),
+        keptNewer: async () => ({ kind: 'cleared' }), imageUris: async () => [],
+      },
+      proPlus: {
+        scan: async () => 'clear', anyNewer: async () => false, anyFile: async () => false, load: ok_,
+        reset: async (keepNewShared) => {
+          asked.push(keepNewShared);
+          if (!fail) return { status: 'done', notAttached: [] };
+          fail = false;
+          return { status: 'failed', reason: 'files_left' };
+        },
+      },
+      files: [],
+      photos: { docsDir: 'file:///d/', list: async () => [], remove: async () => 'removed', isFolder: async () => false },
+      caches: [], kvItems: [], px06Items: [], reload: ok_,
+    });
+    return { flow, asked };
+  };
+
+  test('1 回目（確認の直後の起動）は全部。始まっていた削除の自動の続きは残す', async () => {
+    const first = gate(marker({ stage: 'requested' }));
+    await first.flow.start();
+    deepEqual(first.asked, [false]);
+    const resumed = gate(started());
+    await resumed.flow.start();
+    deepEqual(resumed.asked, [true]);
+  });
+
+  test('聞き直しの「すべて削除」は全部・「残して終える」は残す・「もう一度」は全部', async () => {
+    for (const [action, want] of [['delete_all', false], ['keep_new', true]]) {
+      const g = gate(started(), { ceiling: { maxTripId: 99, maxHistoryId: 99 } });
+      await g.flow.start();
+      deepEqual(g.asked, []);
+      await g.flow.choose(action);
+      deepEqual(g.asked, [want], action);
+    }
+    const again = gate(started(), { failFirst: true });
+    await again.flow.start();
+    await again.flow.choose('retry');
+    deepEqual(again.asked, [true, false]);
   });
 });

@@ -132,7 +132,7 @@ test('hook：React の状態と結ぶだけ（純粋関数の呼び出しが1つ
   const core = stripComments(readSource('src/lib/proplus/screen-flow-core.ts'));
   const opts = /export type ApplyFlowOptions = \{([\s\S]*?)\n\};/.exec(core);
   assert.ok(opts, 'ApplyFlowOptions がある');
-  assert.deepEqual([...opts[1].matchAll(/^\s*(\w+)\??:/gm)].map((m) => m[1]).sort(), ['intent', 'leaveOnSuccess', 'requireTripId', 'sharedItemId'], '渡せるのはデータだけ（関数を渡す欄が無い）');
+  assert.deepEqual([...opts[1].matchAll(/^\s*(\w+)\??:/gm)].map((m) => m[1]).sort(), ['intent', 'leaveOnSuccess', 'requireTripId', 'sharedItemId', 'sharedLink'], '渡せるのはデータだけ（関数を渡す欄が無い）');
   assert.ok(!/=>\s*void|\(\)\s*=>/.test(opts[1]), 'オプションに関数の型が無い');
   assert.equal(/\.runAsync|execAsync|INSERT|UPDATE |DELETE /.test(src), false, '旅行の確かめは読むだけ（DB へ書かない）');
 });

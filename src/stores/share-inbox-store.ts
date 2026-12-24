@@ -6,15 +6,17 @@
 import { create } from 'zustand';
 
 import { shareInbox } from '@/lib/proplus/share-inbox';
-import { expiredInboxNames, inboxItems, type InboxItem } from '@/lib/proplus/share-inbox-core';
+import { expiredInboxNames, inboxItems, inboxLinkCompletes, type InboxItem } from '@/lib/proplus/share-inbox-core';
 
 type ShareInboxState = {
   items: readonly InboxItem[];
   /** この起動で保存・破棄した物。ファイルを消せなくても、もう出さない */
   consumed: ReadonlySet<string>;
+  /** 2 つ以上のリンクを持つ 1 件の、この起動で保存したリンク（端末には残さない） */
+  savedLinks: ReadonlyMap<string, ReadonlySet<string>>;
 };
 
-export const useShareInboxStore = create<ShareInboxState>(() => ({ items: [], consumed: new Set<string>() }));
+export const useShareInboxStore = create<ShareInboxState>(() => ({ items: [], consumed: new Set<string>(), savedLinks: new Map() }));
 
 /** 読み直す。`canRead` が偽なら、ファイルに触らずに画面の一覧だけを空にする */
 export function refreshShareInbox(canRead: boolean): void {
@@ -47,10 +49,22 @@ export function expireShareInbox(): void {
   }
 }
 
-/** 1 件を消す（保存が成功した後・利用者の「捨てる」）。2 回目は何もしない。投げない */
-export function consumeSharedItem(id: string): void {
-  const { items, consumed } = useShareInboxStore.getState();
+/**
+ * 1 件を消す（保存が成功した後・利用者の「捨てる」）。2 回目は何もしない。投げない。
+ * `link`（まだそろわないリンクの保存）を渡すと覚えて、その 1 件のリンクが全部そろった時だけ消す
+ */
+export function consumeSharedItem(id: string, link?: string | null): void {
+  const { items, consumed, savedLinks } = useShareInboxStore.getState();
   if (consumed.has(id)) return;
+  if (link) {
+    const item = items.find((i) => i.id === id);
+    const saved = savedLinks.get(id);
+    // 一覧に無い時（権利が切れて空にした等）は、残りのリンクが分からないので消さない
+    if (!item || !inboxLinkCompletes(item, link, saved)) {
+      useShareInboxStore.setState({ savedLinks: new Map(savedLinks).set(id, new Set(saved).add(link)) });
+      return;
+    }
+  }
   useShareInboxStore.setState({ items: items.filter((i) => i.id !== id), consumed: new Set(consumed).add(id) });
   try {
     shareInbox()?.remove(id);

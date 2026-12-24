@@ -14,7 +14,7 @@ export function makeProPlusActions(engine: ProPlusEngine) {
     /** PX-06。引数は呼び手のものをそのまま渡す（ここで `{ confirmed: true }` を作らない） */
     deleteAllData: (confirm: { confirmed: true }) => engine.deleteAll(confirm),
     /** PX-08（起動の門だけ）。引数は呼び手のものをそのまま渡す（ここで `{ confirmed: true }` を作らない） */
-    resetAllData: (confirm: { confirmed: true }) => engine.resetAll(confirm),
+    resetAllData: (confirm: { confirmed: true; keepNewShared?: boolean }) => engine.resetAll(confirm),
     /** PX-07。引数は呼び手のものをそのまま渡す（ここで空の対応表を作らない） */
     purgeTrip: (tripId: Parameters<ProPlusEngine['purgeTrip']>[0], readSurvivingHistory: Parameters<ProPlusEngine['purgeTrip']>[1]) => engine.purgeTrip(tripId, readSurvivingHistory),
     addAttachmentFile: (req: Parameters<ProPlusEngine['addAttachmentFile']>[0]) => engine.addAttachmentFile(req),

@@ -113,13 +113,16 @@ test('入れる文は URL が先。保存するリンクがこの 1 件の物か
   const item = { id: name(1), url: G, text: `店\n${G2}`, order: NOW };
   assert.equal(Core.inboxInputText(item), G);
   assert.equal(Core.inboxInputText({ ...item, url: null }), `店\n${G2}`);
-  assert.equal(Core.inboxItemOnlyLink({ ...item, text: '店' }, G), true);
-  assert.equal(Core.inboxItemOnlyLink({ ...item, text: G }, G), true, '同じリンクは 1 つ');
-  assert.equal(Core.inboxItemOnlyLink({ ...item, url: null }, G2), true);
-  assert.equal(Core.inboxItemOnlyLink(item, G), false, '文にもう 1 つある');
-  assert.equal(Core.inboxItemOnlyLink({ ...item, url: null, text: `${G}\n${G2}` }, G), false);
-  assert.equal(Core.inboxItemOnlyLink({ ...item, text: null }, G2), false);
-  assert.equal(Core.inboxItemOnlyLink({ ...item, url: 'https://example.com/', text: G2 }, G2), false, '画面に入れた物に無い');
+  const done = (i, url, saved) => Core.inboxLinkCompletes(i, url, saved && new Set(saved));
+  assert.equal(done({ ...item, text: '店' }, G), true);
+  assert.equal(done({ ...item, text: G }, G), true, '同じリンクは 1 つ');
+  assert.equal(done({ ...item, url: null }, G2), true);
+  assert.equal(done(item, G), false, '文にもう 1 つある');
+  assert.equal(done(item, G, [G2]), true, '残りの 1 つは保存済み');
+  assert.equal(done(item, G, [G]), false, '同じ物を 2 回保存してもそろわない');
+  assert.equal(done({ ...item, text: null }, G2), false, '1 件に無いリンク');
+  assert.equal(done({ ...item, text: null }, G2, [G]), false);
+  assert.deepEqual(Core.inboxItemLinks(item), [G, G2]);
   assert.deepEqual([Core.isShareEntry('share'), Core.isShareEntry('map'), Core.isShareEntry(['share']), Core.isShareEntry(undefined)], [true, false, false, false]);
 });
 
@@ -250,6 +253,22 @@ test('1 件を消す：その名前だけ。2 回目は何もしない。消せ�
   w.store.consumeSharedItem(name(1));
   w.store.refreshShareInbox(true);
   assert.deepEqual([w.ids(), w.names()], [[], [name(1)]]);
+});
+
+test('地図のリンクの保存：1 件のリンクが全部そろうまで消さない。一覧に無い 1 件は、残りが分からないので消さない', (tc) => {
+  clockAt(tc);
+  const w = world();
+  w.put(name(1), body({ url: null, text: `${G}\n${G2}` }));
+  w.store.refreshShareInbox(true);
+  const links = Core.inboxItemLinks(w.store.useShareInboxStore.getState().items[0]);
+  assert.equal(links.length, 2);
+  w.store.refreshShareInbox(false);
+  w.store.consumeSharedItem(name(1), links[0]);
+  assert.deepEqual([w.deletes(), w.names()], [[], [name(1)]]);
+  w.store.refreshShareInbox(true);
+  assert.deepEqual(w.ids(), [name(1)]);
+  w.store.consumeSharedItem(name(1), links[1]);
+  assert.deepEqual([w.deletes(), w.ids()], [[`delete ${name(1)}`], []]);
 });
 
 // ─── 読む契機 ─────────────────────────────────────────────────────────────────────
@@ -612,7 +631,7 @@ test('画面：最後の 1 件を捨てた後に手で打った物は、次の�
 
 // ─── 一部だけの保存では消さない ───────────────────────────────────────────────────
 
-test('画面：地図のリンクが 2 つある共有は、片方を保存しても消さずに戻る', async (tc) => {
+test('画面：地図のリンクが 2 つある共有は、片方では消さず、この起動で両方を保存したら消す', async (tc) => {
   clockAt(tc);
   const w = world();
   w.put(name(1), body({ url: null, text: `A ${G}\nB ${G2}` }));
@@ -624,6 +643,26 @@ test('画面：地図のリンクが 2 つある共有は、片方を保存し�
   await s.save();
   assert.equal(s.saves.length, 1);
   assert.deepEqual([w.names(), w.deletes(), s.nav.backs], [[name(1), name(2)], [], 1]);
+  await s.view.unmount();
+
+  const pick = async (screenNow, url) => {
+    await screenNow.act(() => screenNow.all('Chip').find((p) => p.label.includes(url === G ? '1' : '2')).onPress());
+    await screenNow.type('店');
+    await screenNow.save();
+    assert.equal(urlOf(screenNow), url);
+  };
+  const again = await screen(w);
+  await pick(again, G);
+  assert.equal(w.names().length, 2, '同じ物をもう一度では消えない');
+  await again.view.unmount();
+  const second = await screen(w);
+  second.ctl.result = { ok: false, errors: ['x'] };
+  await pick(second, G2);
+  assert.equal(w.names().length, 2, '失敗は数えない');
+  second.ctl.result = { ok: true };
+  await second.save();
+  assert.deepEqual([w.names(), second.nav.backs], [[name(2)], 0], '全部そろって消え、次の 1 件へ');
+  assert.equal(second.nameInput().value, '');
 });
 
 function fakeItinerary(drafts, extra = {}) {
@@ -665,7 +704,7 @@ test('画面：欄を打ち直した後の旅程の追加では消さない', as
   assert.deepEqual([w.names(), s.nav.backs], [[name(1)], 1]);
 });
 
-test('全部追加したか：選んでいない行・続き・飛ばした行・予定にしなかった行が在れば違う', () => {
+test('全部追加したか：選んでいない行・続き・残り・飛ばした行が在れば違う', () => {
   const base = ItineraryScreen.ITINERARY_SCREEN_EMPTY;
   const all = (screenState, drafts = [draft()]) => ItineraryScreen.itineraryTookAll(screenState, drafts);
   const line = { rootTextId: 't', line: 1, text: '寿司' };
@@ -674,7 +713,7 @@ test('全部追加したか：選んでいない行・続き・飛ばした行�
   assert.equal(all({ ...base, continuation: { kind: 'unavailable' } }), false);
   assert.equal(all({ ...base, remainder: [line] }), false);
   assert.equal(all({ ...base, skipped: [line] }), false);
-  assert.equal(all({ ...base, processed: [line] }), false);
+  assert.equal(all({ ...base, processed: [line] }), true, '予定にしなかった行は数えない');
 });
 
 // ─── 画面が 2 枚・開き直し ─────────────────────────────────────────────────────────
@@ -689,6 +728,64 @@ test('画面が 2 枚：片方で最後の 1 件を保存すると、もう片�
   assert.deepEqual([b.add(), b.nameInput(), b.discard()], [undefined, undefined, undefined]);
   assert.equal(a.nameInput().value, '店', '保存して戻る側は作り直さない');
   assert.equal(a.nav.backs, 1);
+});
+
+test('画面が 2 枚：打ちかけのフォームは、別の画面の保存で消えない。その後の保存は受け箱に印を付けない', async (tc) => {
+  for (const items of [[[name(1), G]], [[name(1), G], [name(2), G2]]]) {
+    tc.mock.timers.reset();
+    const w = filled(tc, items);
+    const a = await screen(w);
+    const b = await screen(w);
+    await b.type('打ちかけ');
+    await a.type('店');
+    await a.save();
+    await b.act(() => {});
+    assert.equal(b.nameInput().value, '打ちかけ', String(items.length));
+    assert.equal(b.discard(), undefined);
+    await b.save();
+    assert.equal(urlOf(b), G);
+    assert.deepEqual(w.names(), items.slice(1).map(([n]) => n), '次の 1 件は消さない');
+    await a.view.unmount();
+    await b.view.unmount();
+  }
+});
+
+test('画面が 2 枚：変えていないフォームは、次の 1 件へ作り直す。失敗した後のフォームも別の画面の保存で消えない', async (tc) => {
+  const w = filled(tc, [[name(1), G], [name(2), G2]]);
+  const a = await screen(w);
+  const b = await screen(w);
+  await a.type('店');
+  await a.save();
+  await b.act(() => {});
+  await b.type('二');
+  await b.save();
+  assert.equal(urlOf(b), G2);
+  assert.deepEqual(w.names(), []);
+
+  tc.mock.timers.reset();
+  const other = filled(tc, [[name(3), G], [name(4), G2]]);
+  const c = await screen(other);
+  const d = await screen(other);
+  await d.type('失敗する');
+  d.ctl.result = { ok: false, errors: ['x'] };
+  await d.save();
+  await c.type('店');
+  await c.save();
+  await d.act(() => {});
+  assert.equal(d.nameInput().value, '失敗する');
+});
+
+test('画面：読み取り中と、読み取った確認の画面は、戻る時に聞く', async (tc) => {
+  const w = filled(tc, [[name(1), G]]);
+  const reading = await screen(w, { itinerary: fakeItinerary([draft()], { reading: true }) });
+  assert.equal(reading.ctl.guard, true);
+  await reading.view.unmount();
+  const it = fakeItinerary([draft()]);
+  const s = await screen(w, { itinerary: it });
+  assert.equal(s.ctl.guard, false);
+  it.screen = { ...ItineraryScreen.ITINERARY_SCREEN_EMPTY, review: { drafts: [] } };
+  await s.act(() => w.store.useShareInboxStore.setState((x) => ({ items: [...x.items] })));
+  assert.equal(s.ctl.guard, true);
 });
 
 test('保存の途中で戻って開き直す：保存が済むと、開き直した画面の 1 件は消える', async (tc) => {
@@ -807,7 +904,7 @@ test('削除（本物の engine）：1 回目は全部。続きの回は、削�
     await engine.load();
     engine.setAccess('full');
     if (kind === 'px08') env.kvStore.set('all_data_delete_pending_v1', JSON.stringify({ v: 1, startedAt: new Date(NOW).toISOString(), stage: 'started', maxTripId: 3, maxHistoryId: 9 }));
-    const run = () => (kind === 'px06' ? engine.deleteAll({ confirmed: true }) : engine.resetAll({ confirmed: true }));
+    const run = (keepNewShared) => (kind === 'px06' ? engine.deleteAll({ confirmed: true }) : engine.resetAll({ confirmed: true, keepNewShared }));
     w.put(name(1), body({ at: NOW - DAY }));
     w.put(name(2), body({ at: NOW + DAY }));
     w.fail.only = name(1);
@@ -817,9 +914,23 @@ test('削除（本物の engine）：1 回目は全部。続きの回は、削�
     w.fail.only = null;
     clockNow = NOW + 5000;
     if (kind === 'px06') await make().load();
-    else await run();
+    else await run(true);
     assert.deepEqual(w.names(), [name(3)], kind);
   }
+});
+
+test('削除（本物の engine）：「すべて削除」は、前の回の Pro+ の印が在っても全部消す', async () => {
+  const w = world();
+  const env = createFakeEnv();
+  const layout = Storage.makeNativeLayout('file:///doc/');
+  env.put(layout.v2.main, JSON.stringify(V2.EMPTY_PROPLUS_STATE_V2));
+  const engine = E.createProPlusEngine({ io: env.io, kv: env.kv, layout, attachmentsEnabled: true, now: () => new Date(NOW), newId: () => 'id', getT: () => t, hooks: storeHooks(w, null) });
+  await engine.load();
+  env.kvStore.set('proplus_delete_pending_v1', JSON.stringify({ startedAt: new Date(NOW - DAY).toISOString() }));
+  env.kvStore.set('all_data_delete_pending_v1', JSON.stringify({ v: 1, startedAt: new Date(NOW).toISOString(), stage: 'started', maxTripId: 3, maxHistoryId: 9 }));
+  w.put(name(1), body({ at: NOW + 1000 }));
+  await engine.resetAll({ confirmed: true, keepNewShared: false });
+  assert.deepEqual(w.names(), []);
 });
 
 test('起動：データが変わった時・削除の途中や保存の不明が変わった時に読み直す。期限の片付けは起動の 1 回だけ', async (tc) => {

@@ -3,6 +3,7 @@
  *
  * ■ 1 件の形（C2 の共有拡張との約束）：ファイル名 `<UUID>.json`（大文字・小文字とも可）・UTF-8 で 4,096 バイトまで・
  *   `{ "v": 1, "url": 文字 | null, "text": 文字 | null, "at": 受け取った時刻（1970 年からのミリ秒の数） }`。`url` と `text` の少なくとも片方に文字がある
+ *   C2 は `url` と `text` の**片方だけ**を書く（同じ店の違う形のリンクが 2 つと数えられないように）
  * ■ 中身は外から来る：自分の欄だけを読む・例外を投げない・ログに出さない
  * ■ アプリが消すのは 3 つだけ（保存が成功した後・利用者の「捨てる」・14 日の期限）と、利用者の全データ／Pro+ のデータの削除。
  *   形の違うファイルは出さず・数えず、見つけた時には消さない（期限で消える）。読み取りに失敗したファイルは期限でも消さない
@@ -119,13 +120,18 @@ export function inboxInputText(item: InboxItem): string {
   return item.url ?? item.text ?? '';
 }
 
+/** この 1 件に入っている地図のリンク（`url` と `text` の両方。同じ物は 1 つ） */
+export function inboxItemLinks(item: InboxItem): string[] {
+  return [...new Set([item.url, item.text].flatMap((t) => (t === null ? [] : findMapLinks(t).map((l) => l.url))))];
+}
+
 /**
- * 保存する地図のリンクが、受け箱のこの 1 件の**ただ 1 つの**リンクか。別のリンクに貼り替えた保存や、1 件に地図のリンクが
- * 2 つ以上ある時（残りが在る）は、受け箱を消さない
+ * このリンクを保存すると、1 件のリンクが全部そろうか（`saved`＝この起動で保存した分）。1 つでも残る時と、
+ * この 1 件に無いリンク（貼り替えた保存）では、受け箱を消さない
  */
-export function inboxItemOnlyLink(item: InboxItem, url: string): boolean {
-  const links = new Set([item.url, item.text].flatMap((s) => (s === null ? [] : findMapLinks(s).map((l) => l.url))));
-  return links.size === 1 && links.has(url) && findMapLinks(inboxInputText(item)).some((l) => l.url === url);
+export function inboxLinkCompletes(item: InboxItem, url: string, saved: ReadonlySet<string> | undefined): boolean {
+  const links = inboxItemLinks(item);
+  return links.includes(url) && links.every((l) => l === url || saved?.has(l) === true);
 }
 
 /** 経路の引数 `from` が、受け箱から入る固定の値か */

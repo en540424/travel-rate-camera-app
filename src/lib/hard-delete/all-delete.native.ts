@@ -99,7 +99,7 @@ function ports(db: () => SQLiteDatabase): AllDeletePorts {
       scan: () => scanForNewerVersionFile(proPlusPlatform.io, proPlusPlatform.layout),
       anyNewer: () => anyNewerVersionFile(proPlusPlatform.io, proPlusPlatform.layout),
       // 門だけがここへ来る。engine は `started` の印を自分で読み直す（I-13）
-      reset: () => useProPlusStore.getState().resetAllData({ confirmed: true }),
+      reset: (keepNewShared) => useProPlusStore.getState().resetAllData({ confirmed: true, keepNewShared }),
       anyFile: () => anyProPlusDataFileExists(proPlusPlatform.io, proPlusPlatform.layout),
       load: () => useProPlusStore.getState().load(),
     },

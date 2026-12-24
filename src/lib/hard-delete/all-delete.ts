@@ -146,7 +146,7 @@ export function allDeleteFor(_db: SQLiteDatabase | null) {
     proPlus: {
       scan: () => scanForNewerVersionFile(proPlusPlatform.io, proPlusPlatform.layout),
       anyNewer: () => anyNewerVersionFile(proPlusPlatform.io, proPlusPlatform.layout),
-      reset: () => useProPlusStore.getState().resetAllData({ confirmed: true }),
+      reset: (keepNewShared) => useProPlusStore.getState().resetAllData({ confirmed: true, keepNewShared }),
       anyFile: () => anyProPlusDataFileExists(proPlusPlatform.io, proPlusPlatform.layout),
       load: () => useProPlusStore.getState().load(),
     },
