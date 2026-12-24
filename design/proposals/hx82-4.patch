@@ -500,7 +500,7 @@ index 0000000..d51f7d0
 +  assert.deepEqual([found.rows.length, found.rows[0].memo, found.hasMore], [50, 'Ticket museum', true]);
 +});
 diff --git a/src/db/queries/history-search.test.mjs b/src/db/queries/history-search.test.mjs
-index 0905730..407caf6 100644
+index 0905730..8e70ad4 100644
 --- a/src/db/queries/history-search.test.mjs
 +++ b/src/db/queries/history-search.test.mjs
 @@ -116,9 +116,10 @@ test('NFKC と大文字小文字：全角英数・合成済みと分解の濁点
@@ -582,6 +582,20 @@ index 0905730..407caf6 100644
      const got = (await S.searchHistoryMemo(db, w, 200)).rows.map((r) => r.id).sort((a, b) => a - b);
      assert.deepEqual(got, expected, `語 ${JSON.stringify(w)}`);
      if (expected.length > 0) compared++;
+@@ -448,3 +461,13 @@ test('capHistoryMemoRows：上限以下なら全部・超えたら ② を上限
+   // ② が空なら、① はそのまま
+   assert.deepEqual(S.capHistoryMemoRows(ascii, [], 3), { rows: ascii, scanCapped: false });
+ });
++
++test('分けた語の SQL の下読みも畳んだ語で読む：アクセントを付けた 2 語で、英数字だけのメモが出る（辞書の語・辞書に無い語）', async () => {
++  const db = await newDb();
++  addRecord(db, 'cafe de paris');
++  addRecord(db, 'zurich muller');
++  addRecord(db, 'paris metro');
++  const memos = async (q) => (await S.searchHistoryMemo(db, q, 50, 'fr')).rows.map((x) => x.memo);
++  assert.deepEqual(await memos('café paris'), ['cafe de paris']);
++  assert.deepEqual(await memos('müller zürich'), ['zurich muller']);
++});
 diff --git a/src/lib/proplus/proplus-search-core.test.mjs b/src/lib/proplus/proplus-search-core.test.mjs
 index 7af1ffb..fbf0f5f 100644
 --- a/src/lib/proplus/proplus-search-core.test.mjs

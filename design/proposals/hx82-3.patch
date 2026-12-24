@@ -31,10 +31,10 @@ index 0000000..c56febe
 +}
 diff --git a/src/lib/proplus/record-delete-cleanup.test.mjs b/src/lib/proplus/record-delete-cleanup.test.mjs
 new file mode 100644
-index 0000000..678abd9
+index 0000000..e12beca
 --- /dev/null
 +++ b/src/lib/proplus/record-delete-cleanup.test.mjs
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,185 @@
 +/**
 + * 記録を消した後の、場所との結び付きの片付け（H-X82 ③）。本物の engine・`history.ts` の削除・合図を、偽のファイルと偽の DB で動かす。
 + */
@@ -80,11 +80,11 @@ index 0000000..678abd9
 +  return db;
 +}
 +
-+async function world() {
++async function world(over = {}) {
 +  const env = createFakeEnv();
 +  let n = 0;
 +  const engine = E.createProPlusEngine({
-+    io: env.io, kv: env.kv, layout: L, attachmentsEnabled: false, now: () => new Date(), newId: () => `id${++n}`, getT: () => createTranslator(DICTIONARIES, 'ja'),
++    io: env.io, kv: env.kv, layout: L, attachmentsEnabled: false, now: () => new Date(), newId: () => `id${++n}`, getT: () => createTranslator(DICTIONARIES, 'ja'), ...over,
 +  });
 +  engine.setAccess('full');
 +  await engine.load();
@@ -207,6 +207,18 @@ index 0000000..678abd9
 +  assert.deepEqual(await w.done(), ['fulfilled']);
 +  assert.deepEqual(w.linked(), ids.filter((id) => id !== 501));
 +  assert.equal(db.reads, 3);
++});
++
++test('DB が返らない時は時間切れにする（後に続く Pro+ の保存を待たせない・何も外さない）', async (t) => {
++  const w = await world({ hookTimeoutMs: 20 });
++  t.after(w.off);
++  const job = w.engine.reconcileAllRecords(() => new Promise(() => {})).then(() => 'done', () => 'timeout');
++  const saved = w.engine.apply((s) => ({ ok: true, state: { ...s }, value: null })).then((r) => r.ok);
++  let timer;
++  const stuck = new Promise((resolve) => (timer = setTimeout(resolve, 2000, 'stuck')));
++  assert.deepEqual(await Promise.race([Promise.all([job, saved]), stuck]), ['timeout', true]);
++  clearTimeout(timer);
++  assert.equal(w.linked().length, 5);
 +});
 diff --git a/src/db/queries/history.ts b/src/db/queries/history.ts
 index 258293c..877f8ce 100644
@@ -373,10 +385,10 @@ index 1aac838..d921a7b 100644
      '@/lib/proplus/notification-bridge': { notificationBridge: () => null },
      '@/lib/proplus/share-inbox': w.portModule,
 diff --git a/src/hooks/use-apple-companion.test.mjs b/src/hooks/use-apple-companion.test.mjs
-index f2cf24f..c41e0e3 100644
+index a19abb4..33abac0 100644
 --- a/src/hooks/use-apple-companion.test.mjs
 +++ b/src/hooks/use-apple-companion.test.mjs
-@@ -255,6 +255,7 @@ function loadStore(companion) {
+@@ -256,6 +256,7 @@ function loadStore(companion) {
      '@/lib/proplus/proplus-engine-core': { createProPlusEngine: (d) => { deps = d; return engine; }, proPlusOps: {} },
      '@/lib/proplus/proplus-store-actions-core': { makeProPlusActions: () => ({}) },
      '@/lib/proplus/proplus-storage': { proPlusPlatform: {} },
@@ -385,10 +397,10 @@ index f2cf24f..c41e0e3 100644
      '@/lib/proplus/widget-bridge': { appleCompanion: () => companion },
      '@/lib/proplus/share-inbox': { shareInbox: () => null },
 diff --git a/src/hooks/use-notification-sync.test.mjs b/src/hooks/use-notification-sync.test.mjs
-index 9ec9659..8f9d14e 100644
+index 5651a96..77035f2 100644
 --- a/src/hooks/use-notification-sync.test.mjs
 +++ b/src/hooks/use-notification-sync.test.mjs
-@@ -326,6 +326,7 @@ test('store：部品が在れば取り消しの口を付ける（全部の取り
+@@ -323,6 +323,7 @@ test('store：部品が在れば取り消しの口を付ける（全部の取り
        '@/lib/proplus/proplus-engine-core': { createProPlusEngine: (d) => ((deps = d), { subscribe: () => () => {}, getState: () => ({ data: 'DATA' }) }), proPlusOps: {} },
        '@/lib/proplus/proplus-store-actions-core': { makeProPlusActions: () => ({}) },
        '@/lib/proplus/proplus-storage': { proPlusPlatform: {} },
