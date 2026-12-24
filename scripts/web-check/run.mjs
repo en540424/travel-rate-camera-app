@@ -11,7 +11,7 @@ import {
 } from './core.mjs';
 import { APP_LANGUAGES, DICTIONARIES, exportCommit, toolCommit, translate } from './load.mjs';
 import { SCREENS, UNSUPPORTED } from './screens.mjs';
-import { NAMES, buildSeed } from './seed.mjs';
+import { USER_TEXTS, buildSeed } from './seed.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const TIME_ZONE = 'Asia/Tokyo';
@@ -61,8 +61,6 @@ const BASE = `http://127.0.0.1:${server.address().port}`;
 const build = String(Math.round(fs.statSync(path.join(DIST, 'index.html')).mtimeMs));
 const today = new Date(new Date().toLocaleString('en-US', { timeZone: TIME_ZONE }));
 const dictKeys = new Set(Object.keys(DICTIONARIES.ja));
-// 利用者が入れる文（見本の長い題と、終わった旅・ふだんの題。短い題は画面の語と重なるので入れない）
-const userTexts = Object.values(NAMES).flatMap((n) => [n.long, n.ended, n.daily]).filter(Boolean);
 const tool = toolCommit();
 const source = exportCommit(DIST);
 const screens = partOf(args.screens, args.part).map((name) => SCREENS.find((s) => s.name === name));
@@ -72,7 +70,7 @@ const rows = [];
 const save = () => fs.writeFileSync(resultFile, JSON.stringify({ build, unsupported: UNSUPPORTED, rows }, null, 2));
 
 /** ページの中で見る：読める文・幅を越える部品・省略の指定が無いまま切れている文 */
-function measure({ headerTitle, headerBottom, backBottom }) {
+function measure({ headerTitle, headerBottom, backBottom, wanted }) {
   // 上の見出しの帯の中の、画面の題そのもの。Web だけの見出しの部品で、実機は iOS の見出しが長い題を「…」に切る（はみ出しに数えない）。
   // 文が同じで、帯の中に収まる物だけ（本文の同じ文・本文の見出しは数える）
   const isHeaderTitle = (el) => headerTitle !== null && el.getBoundingClientRect().bottom <= headerBottom
@@ -140,6 +138,13 @@ function measure({ headerTitle, headerBottom, backBottom }) {
     const hit = document.elementFromPoint(Math.min(Math.max(r.left + r.width / 2, 0), viewport - 1), Math.min(Math.max(r.top + r.height / 2, 0), window.innerHeight - 1));
     return hit !== null && (el.contains(hit) || hit.contains(el));
   };
+  // 下のタブの帯：画面の下の端に付いた、低い `tablist` だけ（本文の中の `tablist` は、下の方に在っても数えない）
+  const inBottomBar = (el) => {
+    const bar = el.closest('[role="tablist"]');
+    if (bar === null) return false;
+    const b = bar.getBoundingClientRect();
+    return b.bottom >= window.innerHeight - 2 && b.height <= 100;
+  };
   let visibleTexts = 0;
   for (const el of document.body.querySelectorAll('*')) {
     if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.getClientRects().length === 0 || hidden(el)) continue;
@@ -157,8 +162,8 @@ function measure({ headerTitle, headerBottom, backBottom }) {
     if ((s.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1)
       || (s.webkitLineClamp !== '' && s.webkitLineClamp !== 'none' && el.scrollHeight > el.clientHeight + 1)) {
       const r = el.getBoundingClientRect();
-      omitted.push({ text: flat(el.innerText).slice(0, 200), // 下のタブと、上の見出しの帯の戻るの字（`Back`）は、Web の字の幅・部品が実機と違うので別の区分
-        tab: (el.closest('[role="tablist"]') !== null && r.top > window.innerHeight - 80) || (r.bottom <= backBottom && flat(el.innerText) === 'Back') });
+      // 下のタブと、上の見出しの帯の戻るの字（`Back`）は、Web の字の幅・部品が実機と違うので別の区分
+      omitted.push({ text: flat(el.innerText).slice(0, 200), tab: inBottomBar(el) || (r.bottom <= backBottom && flat(el.innerText) === 'Back') });
     }
     if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() !== '')) continue;
     if (seenByUser(el)) visibleTexts += 1;
@@ -179,7 +184,42 @@ function measure({ headerTitle, headerBottom, backBottom }) {
     const cut = cutByParent(el, /^(nowrap|pre)$/.test(s.whiteSpace) ? inkOf(el) : el.getBoundingClientRect());
     if (cut !== null) clipped.push({ kind: 'hiddenByParent', text: label(el), parentWidth: Math.round(cut.width), viewport });
   }
+  // 出るはずの文そのものが見えているか（覆いの下・透明なら見えていない）。画面の外の物は送ってから確かめる。ほかの測りの後に行う（送ると位置が変わる）
+  const low = (t) => flat(t).toLowerCase();
+  const textsOf = (el) => (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' ? [el.value, el.getAttribute('placeholder') ?? ''] : [el.innerText ?? '']);
+  const shows = (el) => {
+    if (el.getClientRects().length === 0 || hidden(el)) return false;
+    let opacity = 1;
+    for (let p = el; p; p = p.parentElement) opacity *= Number(getComputedStyle(p).opacity);
+    if (opacity < 0.05) return false;
+    el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    // 字の行ごとの真ん中を見る（1 行でも出ていれば見えている）
+    let rects = [el.getBoundingClientRect()];
+    if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      rects = [...range.getClientRects()];
+    }
+    return rects.some((r) => {
+      if (r.width === 0 || r.height === 0) return false;
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return hit !== null && (el.contains(hit) || hit.contains(el));
+    });
+  };
+  const has = (el, n) => textsOf(el).some((t) => low(t).includes(n));
+  const all = [...document.body.querySelectorAll('*')].filter((el) => el.tagName !== 'SCRIPT' && el.tagName !== 'STYLE');
+  const scrolled = [document.scrollingElement, ...all].filter(Boolean).map((el) => [el, el.scrollLeft, el.scrollTop]);
+  const covered = wanted.filter((w) => {
+    const n = low(w);
+    const smallest = all.filter((el) => has(el, n) && ![...el.children].some((c) => has(c, n)));
+    return smallest.length > 0 && !smallest.some(shows);
+  });
+  for (const [el, left, top] of scrolled) {
+    if (el.scrollLeft !== left) el.scrollLeft = left;
+    if (el.scrollTop !== top) el.scrollTop = top;
+  }
   return {
+    covered,
     text: document.body.innerText, extra: extra.filter(Boolean).join('\n'), aria: aria.join('\n'),
     overflow: overflow.slice(0, 20), clipped: clipped.slice(0, 20), omitted: omitted.slice(0, 60), hidden: visibleTexts === 0,
   };
@@ -205,7 +245,7 @@ async function look(context, lang, width, screen, external) {
   page.on('pageerror', (e) => crashed.push(String(e).slice(0, 300)));
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 200)); });
   page.on('websocket', (ws) => { if (!ws.url().startsWith(BASE.replace('http', 'ws'))) external.push(ws.url().slice(0, 120)); });
-  let seen = { text: '', extra: '', aria: '', overflow: [], clipped: [], omitted: [], hidden: false };
+  let seen = { text: '', extra: '', aria: '', overflow: [], clipped: [], omitted: [], covered: [], hidden: false };
   let timedOut = false;
   let url = '';
   try {
@@ -221,7 +261,7 @@ async function look(context, lang, width, screen, external) {
     await page.addStyleTag({ content: 'input, textarea { min-width: 0 }' });
     await page.waitForTimeout(300);
     const headerTitle = screen.titleKey === null ? null : t(screen.titleKey).replace(/\s+/g, ' ').trim();
-    seen = await page.evaluate(measure, { headerTitle, headerBottom: headerTitle === null ? 0 : HEADER_BOTTOM, backBottom: HEADER_BOTTOM });
+    seen = await page.evaluate(measure, { headerTitle, headerBottom: headerTitle === null ? 0 : HEADER_BOTTOM, backBottom: HEADER_BOTTOM, wanted });
     url = page.url();
     if (args.shots) await page.screenshot({ path: path.join(OUT, 'shots', `${lang}-${width}-${screen.name}.png`) });
   } catch (e) {
@@ -233,6 +273,8 @@ async function look(context, lang, width, screen, external) {
   const all = plain(`${seen.text}\n${seen.extra}`);
   if (/must be used within|Uncaught \w*Error/.test(seen.text)) crashed.push(seen.text.slice(0, 300));
   const missing = wanted.filter((n) => !all.includes(plain(n)));
+  // 文は在るが見えていない（覆い・透明）
+  missing.push(...seen.covered.filter((n) => !missing.includes(n)).map((n) => `${n}（隠れている）`));
   if (all.includes(plain(t('proplus.ui.loading')))) missing.push('(読み込み中のまま)');
   const opened = url ? new URL(url) : null;
   const at = opened ? normalizePath(opened.pathname) : '';
@@ -249,7 +291,7 @@ async function look(context, lang, width, screen, external) {
     overflow: seen.overflow,
     clipped: seen.clipped,
     hidden: seen.hidden,
-    omitted: seen.omitted.map((o) => ({ ...o, name: userTexts.some((n) => o.text.includes(n)) })),
+    omitted: seen.omitted.map((o) => ({ ...o, name: USER_TEXTS.some((n) => o.text.includes(n)) })),
     timedOut,
     console: consoleErrors.slice(0, 10),
   };

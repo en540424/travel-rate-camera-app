@@ -1235,7 +1235,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.ui.tripLoadRetry': 'Muat ulang',
   'proplus.ui.noTrip.message': 'Tidak ada perjalanan yang berlangsung (digunakan).',
   'proplus.ui.noTrip.create': 'Buat perjalanan baru',
-  'proplus.ui.noTrip.list': 'Perjalanan (termasuk selesai)',
+  'proplus.ui.noTrip.list': 'Perjalanan (termasuk yang selesai)',
   'proplus.ui.add': 'Tambah',
   'proplus.ui.location.denied.title': 'Akses lokasi tidak diizinkan',
   'proplus.ui.location.failed.title': 'Lokasi saat ini tidak dapat diambil',

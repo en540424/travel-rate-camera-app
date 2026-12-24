@@ -21,7 +21,7 @@ const rows = fs.readdirSync(out)
 const summary = summarize(rows, args);
 fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify({ ...summary, unsupported: UNSUPPORTED }, null, 2));
 console.log(reportLines(summary).join('\n'));
-if (summary.ignored.length > 0) console.log(`数えていない行 ${summary.ignored.length}（指定の外の組・言語・幅か、表に無い画面。例: ${summary.ignored.slice(0, 5).join(' ')}）`);
+if (summary.ignored.length > 0) console.log(`数えていない行 ${summary.ignored.length}・うち失敗 ${summary.ignoredFailed.length}（指定の外の組・言語・幅か、表に無い画面。例: ${summary.ignored.slice(0, 5).join(' ')}）`);
 console.log(`Web では開かない画面（合格に数えない）: ${UNSUPPORTED.map((u) => u.file).join(', ')}`);
 console.log(`まとめ: ${path.join(out, 'summary.json')}`);
 process.exit(exitCodeOf(summary));

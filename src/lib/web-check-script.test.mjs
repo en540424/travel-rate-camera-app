@@ -7,9 +7,9 @@ import {
   BROWSER_LOCALES, GROUPS, NOT_FOUND_KEYS, commandLines, exitCodeOf, findRawKeys, normalizePath, parseArgs, partOf, reportLines, reviewOf, routeFiles, screenMismatch,
   summarize, tabsOf, urlPathOf,
 } from '../../scripts/web-check/core.mjs';
-import { APP_LANGUAGES, DICTIONARIES, PROPLUS_LIMITS, resolveAppLanguage, translate } from '../../scripts/web-check/load.mjs';
+import { commitOf, fingerprint, APP_LANGUAGES, DICTIONARIES, PROPLUS_LIMITS, resolveAppLanguage, translate } from '../../scripts/web-check/load.mjs';
 import { SCREENS, UNSUPPORTED } from '../../scripts/web-check/screens.mjs';
-import { NAMES, SEED_VARIANTS, buildSeed } from '../../scripts/web-check/seed.mjs';
+import { USER_TEXTS, NAMES, SEED_VARIANTS, buildSeed } from '../../scripts/web-check/seed.mjs';
 
 const files = routeFiles(readdirSync(new URL('../app/', import.meta.url), { recursive: true }));
 const none = { missing: [], extra: [], duplicate: [], both: [] };
@@ -235,4 +235,32 @@ test('Web だけの画面のファイル（.web.tsx）が増えたら気付く',
   const web = readdirSync(new URL('../app/', import.meta.url), { recursive: true }).map((n) => n.replace(/\\/g, '/')).filter((n) => /\.web\.[jt]sx?$/.test(n)).sort();
   // (tabs)/index.web.tsx は camera-web（実機の画面ではない）・trip-record-add.web.tsx は開けない側。増えたら、実機の画面を表すかを決めて表と README を直す
   deepEqual(web, ['(tabs)/index.web.tsx', 'trip-record-add.web.tsx']);
+});
+
+test('省略を数えない見本の文は長い物だけ（短い題・終わった旅の題は要確認に出る）', () => {
+  deepEqual(USER_TEXTS, Object.values(NAMES).map((n) => n.long));
+  ok(USER_TEXTS.every((s) => s.length >= 30));
+  ok(!USER_TEXTS.includes(NAMES.event.ended));
+});
+
+test('印：変わった中身が違えば指紋が違う・順は関係ない・消えたファイルも区別する', () => {
+  const files = { a: 'x', b: 'y' };
+  const read = (map) => (f) => { if (!(f in map)) throw new Error('none'); return map[f]; };
+  const base = fingerprint(['a', 'b'], read(files));
+  ok(/^[0-9a-f]{7}$/.test(base));
+  equal(fingerprint(['b', 'a'], read(files)), base);
+  ok(fingerprint(['a', 'b'], read({ a: 'x', b: 'z' })) !== base);
+  ok(fingerprint(['a', 'b'], read({ a: 'x' })) !== base);
+  ok(/^(不明|[0-9a-f]+(\+未commit:[0-9a-f]{7})?)$/.test(commitOf(['scripts/web-check'])));
+});
+
+test('どの行も印が不明なら知らせる・数えていない行の失敗の数を返す', () => {
+  const full = matrix.langs.flatMap((l) => matrix.screens.map((sc) => row(l, sc)));
+  const unmarked = summarize(full, matrix);
+  deepEqual(unmarked.unknown, ['tool', 'source']);
+  ok(reportLines(unmarked).some((l) => l.includes('不明')));
+  const marked = summarize(full.map((r) => ({ ...r, tool: 'a', source: 'b' })), matrix);
+  deepEqual([marked.unknown, marked.ignoredFailed], [[], []]);
+  const extra = summarize([...full, row('de', 'gone', { hidden: true }), row('de', 'other')], matrix);
+  deepEqual([extra.ignored.length, extra.ignoredFailed], [2, ['de|393|gone']]);
 });

@@ -9,6 +9,6 @@ if (!dist || !fs.existsSync(path.join(dist, 'index.html'))) {
   console.error('使い方: node scripts/web-check/stamp.mjs <書き出した場所>');
   process.exit(2);
 }
-const commit = commitOf(['src', 'modules', 'assets', 'app.json', 'app.config.js', 'package.json']);
+const commit = commitOf(['src', 'modules', 'assets', 'app.json', 'app.config.js', 'package.json', 'package-lock.json', 'metro.config.js', 'locales']);
 fs.writeFileSync(path.join(dist, STAMP_FILE), `${commit}\n`);
 console.log(commit);

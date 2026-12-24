@@ -198,7 +198,10 @@ export function summarize(rows, { langs, widths, screens }) {
   const wanted = new Set(langs.flatMap((l) => widths.flatMap((w) => screens.map((s) => cellKey(l, w, s)))));
   const ignored = [...latest.keys()].filter((key) => !wanted.has(key));
   const mixed = Object.entries(seen).filter(([, v]) => v.size > 1).map(([k]) => k);
-  return { total: langs.length * widths.length * screens.length, passed, failed, review, tabs, notRun, ignored, mixed, mixedBuilds: mixed.length > 0 };
+  // 全部の行で印が取れていない（混ざっていても気付けない）
+  const unknown = ['tool', 'source'].filter((k) => seen[k].size === 1 && seen[k].has('不明'));
+  const ignoredFailed = ignored.filter((key) => problemsOf(latest.get(key)).length > 0);
+  return { total: langs.length * widths.length * screens.length, passed, failed, review, tabs, notRun, ignored, ignoredFailed, mixed, unknown, mixedBuilds: mixed.length > 0 };
 }
 
 /** 終了コード：0 画面は 2・失敗あり 1・流していない物あり（または別の版が混ざった） 3・失敗は無いが要確認あり 4・全部合格 0 */
@@ -220,6 +223,7 @@ export function reportLines(summary) {
     ...summary.failed.map((f) => `NG ${at(f)} ${f.problems.join(',')}`),
     ...summary.review.map((r) => `要確認 ${at(r)} ${r.items.join(' | ')}`),
     ...summary.tabs.map((r) => `タブ ${at(r)} ${r.items.join(' | ')}`),
+    ...(summary.unknown.length > 0 ? [`注意: どの行も印が「不明」（${summary.unknown.join(',')}。書き出しの後の stamp.mjs と git を確かめる。版が混ざっても気付けない）`] : []),
     ...(summary.mixedBuilds ? [`注意: 違う版の結果が混ざっている（${summary.mixed.join(',')}。結果の場所を空にして流し直す）`] : []),
   ];
 }
