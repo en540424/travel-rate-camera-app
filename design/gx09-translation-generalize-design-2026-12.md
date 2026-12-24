@@ -278,7 +278,7 @@
 
 **決めた内容（規則を1つに。第2版で改めた）**：**翻訳が要る ⇔ 現地の言語（U8 で選んだ言語を含む）が使う文字種のうち、「その旅行の OCR が読む文字種」のどれかで、§2-2 の行ごとの訳元が null でない**。legacy の表が効く所（表示 ja×7通貨）では「主な訳元が null でない」（JPY だけ偽。今と同じ）。
 
-- 「OCR が読む文字種」は `getOcrLanguagesForCurrency(L)`（`src/config/ocr-languages.ts:23-27`）の言語から引く（§4-3 の `OCR_LANGUAGE_SCRIPTS`）。今は7通貨が専用の言語＋`en-US`、26通貨は `en-US`（ラテン文字）だけ。**GX-19（W-20）で OCR の言語の表に足せば、要否はコードを変えずに自動で真になる**
+- 「OCR が読む文字種」は `getOcrLanguagesForCurrency(L)`（`src/config/ocr-languages.ts:23-27`）の言語から引く（§4-3 の `OCR_LANGUAGE_SCRIPTS`）。今は7通貨と HKD（2026-12-24・H-X68）が専用の言語＋`en-US`、ほかの25通貨は `en-US`（ラテン文字）だけ。**GX-19（W-20）で OCR の言語の表に足せば、要否はコードを変えずに自動で真になる**
 - 第1版は OCR を見ていなかったので、漢字・アラビア文字・ヘブライ文字・デーヴァナーガリーの行しか理由の無い組で、何も訳さない「翻訳」の切り替えを出していた（56組：ja×CNY・en×HKD・en×INR・全表示言語×EGP・ILS・SAR など。全部の一覧は §6-1 の数の表）。第2版でこれらは「不要」になる
 - ja×7通貨で今出ている物は1つも消えない（legacy の分岐。§6 で全組を確かめた：ja×7通貨の要否の差0）
 - **基準通貨（H）は翻訳の要否に関係しない**（換算の要否だけに関係する：§2-4）
@@ -299,7 +299,7 @@
 | 10 | en | USD | JPY（訪日） | 要 | ja | − | USD | both |
 | 11 | en | USD | CAD | 不要（英語は自分の言語。フランス語の行は落とす） | null | 出す | CAD の値札は読まない | 出さない（案内は翻訳タブに出す） |
 | 12 | en | USD | SGD | 不要（英語は自分の言語・漢字の行は OCR が読まない） | zh-Hans | 出す（ms） | SGD の値札は読まない | 出さない（案内は翻訳タブ） |
-| 13 | en | USD | HKD | 不要（漢字の行は OCR が読まない） | zh-Hant | − | HKD の値札は読まない | 出さない |
+| 13 | en | USD | HKD | 要（2026-12-24・H-X68 で OCR が漢字を読む。それまでは不要） | zh-Hant | − | HKD の値札は読まない（門は閉じたまま） | translate（それまでは出さない） |
 | 14 | ko | KRW | KRW（国内） | 不要 | null | − | 不要 | 出さない |
 | 15 | ko | KRW | JPY | 要 | ja | − | KRW | both |
 | 16 | de | EUR | EUR（国内） | 不要（ドイツ語は自分の言語。fr・es・it・nl・pt の行は落とす） | null | 出す | 不要（国内） | 出さない（案内は翻訳タブ） |
@@ -660,7 +660,7 @@ export function memoSourceGroups(lines: readonly string[], plan: TranslationPlan
 | EUR | en | general(EUR) | true | fr | false |
 | CAD | en | general(en,fr) | false | **null** | **true** |
 | SGD | en | general(en,zh-Hans,ms) | **false** | zh-Hans | **true** |
-| HKD | en | general(zh-Hant,en) | **false** | zh-Hant | false |
+| HKD | en | general(zh-Hant,en) | true（H-X68 から。それまでは **false**） | zh-Hant | false |
 | INR | en | general(en,hi) | **false** | hi | false |
 | MYR | en | general(en,ms,zh-Hans) | **false** | zh-Hans | **true** |
 | KRW | ko | general(ko) | false | null | false |
