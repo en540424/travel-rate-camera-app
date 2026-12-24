@@ -12,7 +12,7 @@ import { Platform } from 'react-native';
 
 import { REVENUECAT_PRO_PLUS_ANNUAL_PRODUCT_ID, REVENUECAT_PRO_PLUS_MONTHLY_PRODUCT_ID } from '@/config/revenuecat';
 
-import { exchangeOutcome, proofBody, proofUnavailableCode, reexchangeAllowed, tokenUsable, type GatewayToken } from './ai-auth-core';
+import { exchangeOutcome, proofBody, proofUnavailableCode, reexchangeAllowed, reexchangeWaitCode, tokenUsable, type GatewayToken } from './ai-auth-core';
 import type { StoreKitProof } from '../../../modules/storekit-proof';
 import type { AiErrorCode } from './ai-translation-core';
 
@@ -121,14 +121,18 @@ export async function getGatewayToken(base: string, appUserId: string, { force =
 
 // 403 not_entitled の後の交換し直し（ai-auth-core の reexchangeAllowed）。確定して断られたトークン・前の時刻・進行中の交換
 let deniedFor: string | null = null;
-let lastReexchange: { appUserId: string; at: number } | null = null;
+// `failed`：その交換し直しが、確定した拒否でない失敗（通信・一時停止・混雑など）で終わった時の種類
+let lastReexchange: { appUserId: string; at: number; deniedToken: string; failed?: { code: AiErrorCode; at: number } } | null = null;
 type Reexchanged = { ok: true; token: string } | { ok: false; code: AiErrorCode } | null;
 let reinflight: { appUserId: string; promise: Promise<Reexchanged> } | null = null;
 
 /**
  * 中継が 403 `not_entitled` を返したトークンについて、新しい証拠で交換し直す（ai-auth-core の shouldReexchangeAfterDenied）。
- * 成功すれば新しいトークン、交換しない・断られた時は null（古いトークンを残す）。同時の呼び出しは進行中の交換を共有する。
- * 端末の証拠を確かめられず交換を送れなかった時は `{ ok: false }`（呼ぶ側は中継の not_entitled を出さない）。間隔は使わない
+ * 成功すれば新しいトークン。null（呼ぶ側は中継の not_entitled を出す）は、確定した拒否（交換が not_entitled）と、交換しない時だけ。
+ * 同時の呼び出しは進行中の交換を共有する。
+ * `{ ok: false }`（呼ぶ側は中継の not_entitled を出さず、この種類の断りにする）：
+ * - 端末の証拠を確かめられず交換を送れなかった。間隔は使わない
+ * - 交換が拒否でない失敗（圏外・503・429・時間切れなど）。間隔は使う。間隔の中の呼び出しには reexchangeWaitCode の種類を返す
  */
 export async function reexchangeAfterDenied(base: string, appUserId: string, deniedToken: string): Promise<Reexchanged> {
   if (reinflight && reinflight.appUserId === appUserId) return reinflight.promise;
@@ -137,9 +141,12 @@ export async function reexchangeAfterDenied(base: string, appUserId: string, den
   if (cached && cached.appUserId === appUserId && cached.token.token !== deniedToken && tokenUsable(cached.token, now)) return { ok: true, token: cached.token.token };
   // 間隔は利用者ごと（利用者を切り替えた直後に前の利用者の間隔で止めない。再検収 NV-5）
   const lastAt = lastReexchange && lastReexchange.appUserId === appUserId ? lastReexchange.at : null;
-  if (!reexchangeAllowed({ deniedToken, deniedFor, lastAt, now })) return null;
+  if (!reexchangeAllowed({ deniedToken, deniedFor, lastAt, now })) {
+    const last = lastReexchange;
+    return last?.failed && last.deniedToken === deniedToken ? { ok: false, code: reexchangeWaitCode(last.failed.code, now - last.failed.at) } : null;
+  }
   const before = lastReexchange;
-  const mine = { appUserId, at: now };
+  const mine: NonNullable<typeof lastReexchange> = { appUserId, at: now, deniedToken };
   lastReexchange = mine;
   const promise = exchange(base, appUserId)
     .then((r): Reexchanged => {
@@ -148,8 +155,12 @@ export async function reexchangeAfterDenied(base: string, appUserId: string, den
         if (lastReexchange === mine) lastReexchange = before;
         return { ok: false, code: proofUnavailableCode('error') };
       }
-      if (r.code === 'not_entitled') deniedFor = deniedToken; // 確定した拒否だけ。圏外・503・429 は間隔の後にもう一度許す
-      return null;
+      if (r.code === 'not_entitled') {
+        deniedFor = deniedToken; // 確定した拒否だけ。圏外・503・429 は間隔の後にもう一度許す
+        return null;
+      }
+      mine.failed = { code: r.code, at: Date.now() };
+      return { ok: false, code: r.code };
     })
     .finally(() => {
       if (reinflight?.promise === promise) reinflight = null;

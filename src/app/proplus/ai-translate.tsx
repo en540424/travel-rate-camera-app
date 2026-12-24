@@ -97,6 +97,8 @@ export default function AiTranslateScreen() {
   // 戻った時の取り直しの判断に使う今の値（依存に入れると、'unavailable' になった瞬間にも照会してしまう）と、答えを待っている照会の数
   const regionRef = useRef<AiRegionStatus | undefined>(undefined);
   const pendingRef = useRef(0);
+  // 直近の残量の答えで、中継がこの版の同意を受けないと分かっている（分からない時は false：今までどおり送る）
+  const consentRefusedRef = useRef(false);
   const [quota, setQuota] = useState(UNKNOWN_QUOTA);
   const onVoiceQuota = useCallback((q: Partial<AiQuota>) => setQuota((prev) => mergeQuota(prev, q)), []);
   const conversation = useConversationSession({ gateway, onQuota: onVoiceQuota, self, partner: uiPartner });
@@ -173,6 +175,7 @@ export default function AiTranslateScreen() {
       // 最後に反映した番号より新しい答えだけを使う（古い答えで上書きしない）
       if (!r.ok || seq < quotaSeqRef.current.applied) return;
       quotaSeqRef.current.applied = seq;
+      consentRefusedRef.current = r.textConsentRefused === true;
       const knowsVoice = !live && started === conversationRef.current.started;
       setQuota((q) => mergeQuota(q, knowsVoice ? r.quota : withoutVoice(r.quota)));
       if (knowsVoice && r.quota.voiceRemainingMs !== undefined) setVoiceUnknown(false);
@@ -240,6 +243,8 @@ export default function AiTranslateScreen() {
       for (;;) {
         // 送る直前に今の権利を引き直す（送り直しの待ちの間に失効したら送らない。PX-05 A-6）
         if (!usableRef.current) { setError('not_entitled'); break; }
+        // 版が合わないと分かっていれば文を送らない（会話と同じ文）。取り直して、中継が直れば次の押しで送る
+        if (consentRefusedRef.current) { setError('update_required'); refreshQuota(); break; }
         const r = await gateway.translateText(req, keyRef.current.key);
         if (r.quota) {
           // 会話にかかった間の音声の残りは使わない

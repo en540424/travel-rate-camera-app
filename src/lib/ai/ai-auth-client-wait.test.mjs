@@ -205,7 +205,7 @@ test('A-10 403 の後の交換し直しで証拠が返らない：契約が無�
   assert.equal(fetches, 1);
 });
 
-test('A-11 証拠の読み取りが投げた時も、403 の後は契約が無いと言わない。通信した交換の失敗は今までどおり null で間隔を使う', async () => {
+test('A-11 証拠の読み取りが投げた時も、403 の後は契約が無いと言わない。通信した交換の失敗も同じで、間隔は使う', async () => {
   let throws = true;
   let fetches = 0;
   globalThis.__proofs = () => (throws ? Promise.reject(new Error('native')) : Promise.resolve([{ jws: 'j' }]));
@@ -213,9 +213,62 @@ test('A-11 証拠の読み取りが投げた時も、403 の後は契約が無�
   const M = await import('./ai-auth-client.ts?a11');
   assert.deepEqual(await M.reexchangeAfterDenied('https://r', 'u', 'old'), { ok: false, code: 'unknown' });
   throws = false;
-  assert.equal(await M.reexchangeAfterDenied('https://r', 'u', 'old'), null);
-  assert.equal(await M.reexchangeAfterDenied('https://r', 'u', 'old'), null);
+  assert.deepEqual(await M.reexchangeAfterDenied('https://r', 'u', 'old'), { ok: false, code: 'budget_stop' });
+  assert.deepEqual(await M.reexchangeAfterDenied('https://r', 'u', 'old'), { ok: false, code: 'budget_stop' });
   assert.equal(fetches, 1);
+});
+
+test('A-15 間隔の中：直前の失敗が通信などなら「少し待って」。別のトークン・別の利用者の失敗は持ち込まない', async (ctx) => {
+  let now = 1_000_000;
+  ctx.mock.method(Date, 'now', () => now);
+  let fetches = 0;
+  globalThis.__proofs = () => Promise.resolve([{ jws: 'j' }]);
+  globalThis.fetch = async () => { fetches += 1; throw new Error('network'); };
+  const M = await import('./ai-auth-client.ts?a15');
+  assert.deepEqual(await M.reexchangeAfterDenied('https://r', 'u', 'old'), { ok: false, code: 'offline' });
+  now += 59_999;
+  assert.deepEqual(await M.reexchangeAfterDenied('https://r', 'u', 'old'), { ok: false, code: 'rate_limited' });
+  assert.equal(await M.reexchangeAfterDenied('https://r', 'u', 'other'), null);
+  assert.equal(fetches, 1);
+  assert.deepEqual(await M.reexchangeAfterDenied('https://r', 'v', 'v-old'), { ok: false, code: 'offline' });
+  assert.equal(fetches, 2);
+});
+
+test('A-17 失敗から 5 秒未満は最初の失敗の種類のまま。5 秒から後と、時計が戻った時は「少し待って」', async (ctx) => {
+  let now = 1_000_000;
+  ctx.mock.method(Date, 'now', () => now);
+  globalThis.__proofs = () => Promise.resolve([{ jws: 'j' }]);
+  // 失敗が返るまでに 20 秒かかる（時間切れ）。5 秒は失敗した時から数える
+  globalThis.fetch = async () => { now += 20_000; throw new Error('network'); };
+  const M = await import('./ai-auth-client.ts?a17');
+  await M.reexchangeAfterDenied('https://r', 'u', 'old');
+  const failedAt = now;
+  for (const [elapsed, code] of [[0, 'offline'], [4_999, 'offline'], [5_000, 'rate_limited'], [-1, 'rate_limited']]) {
+    now = failedAt + elapsed;
+    assert.deepEqual(await M.reexchangeAfterDenied('https://r', 'u', 'old'), { ok: false, code }, String(elapsed));
+  }
+});
+
+test('A-16 確定した拒否の後と、交換が通った後は、間隔の中でも失敗を持ち越さない', async (ctx) => {
+  let now = 1_000_000;
+  ctx.mock.method(Date, 'now', () => now);
+  let reply = 'offline';
+  globalThis.__proofs = () => Promise.resolve([{ jws: 'j' }]);
+  globalThis.fetch = async () => {
+    if (reply === 'offline') throw new Error('network');
+    if (reply === 'denied') return { status: 403, json: async () => ({ error: 'not_entitled' }) };
+    return { status: 200, json: async () => ({ token: 'fresh', expires_at: new Date(now + 600_000).toISOString() }) };
+  };
+  const M = await import('./ai-auth-client.ts?a16');
+  await M.reexchangeAfterDenied('https://r', 'u', 'old');
+  now += 60_000;
+  reply = 'denied';
+  assert.equal(await M.reexchangeAfterDenied('https://r', 'u', 'old'), null);
+  assert.equal(await M.reexchangeAfterDenied('https://r', 'u', 'old'), null);
+  now += 60_000;
+  reply = 'ok';
+  assert.deepEqual(await M.reexchangeAfterDenied('https://r', 'v', 'v-old'), { ok: true, token: 'fresh' });
+  assert.equal(await M.reexchangeAfterDenied('https://r', 'v', 'fresh'), null);
 });
 
 test('A-12 別の利用者の交換は、前の利用者の固まった交換に乗らず、前の交換の終わりで共有を外されない', async (ctx) => {

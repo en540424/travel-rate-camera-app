@@ -16,7 +16,7 @@
  * - **証拠の方式（StoreKit の JWS を使うか）の採用は Human の判断**（2026-11-25 時点で未決定）。中継が方式を登録していなければ
  *   交換は unconfigured になり、AI 翻訳は「準備中」のまま動かない
  */
-import { normalizeErrorCode, type AiErrorCode } from './ai-translation-core';
+import { normalizeErrorCode, textRetryDelayMs, type AiErrorCode } from './ai-translation-core';
 
 export type GatewayToken = { token: string; expiresAtMs: number };
 
@@ -63,6 +63,19 @@ export const REEXCHANGE_MIN_INTERVAL_MS = 60_000;
 export function reexchangeAllowed(p: { deniedToken: string; deniedFor: string | null; lastAt: number | null; now: number; minIntervalMs?: number }): boolean {
   if (p.deniedFor !== null && p.deniedFor === p.deniedToken) return false;
   return p.lastAt === null || p.now - p.lastAt >= (p.minIntervalMs ?? REEXCHANGE_MIN_INTERVAL_MS);
+}
+
+/** 失敗からこの時間の内の呼び出しは、同じ 1 回の押しの自動の送り直しとして扱う（送り直し 2 回の待ちの合計＋通信の余裕＝5 秒） */
+export const REEXCHANGE_SAME_PRESS_MS = textRetryDelayMs(0) + textRetryDelayMs(1) + 2_000;
+
+/**
+ * 交換し直しが拒否でない失敗で終わった後、間隔の中の呼び出しに返す種類。`elapsedMs`＝失敗してからの時間。
+ * 同じ押しの送り直し（`REEXCHANGE_SAME_PRESS_MS` 未満）は最初の失敗のまま。それより後と、時計が戻った時（負）は、
+ * 通信は直っているかもしれないので、圏外・事業者の失敗・不明を「少し待って」（rate_limited）にする。一時停止などはそのまま
+ */
+export function reexchangeWaitCode(code: AiErrorCode, elapsedMs: number): AiErrorCode {
+  if (elapsedMs >= 0 && elapsedMs < REEXCHANGE_SAME_PRESS_MS) return code;
+  return code === 'offline' || code === 'provider_error' || code === 'unknown' ? 'rate_limited' : code;
 }
 
 /**

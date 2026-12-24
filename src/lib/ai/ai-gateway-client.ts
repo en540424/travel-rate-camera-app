@@ -164,7 +164,7 @@ function createHttpGateway(base: string): AiGateway {
       // 403 not_entitled：商品の変更・再購読の後の古い取引のトークンかもしれない。そのトークンにつき1回だけ交換し直して送り直す
       if (r && shouldReexchangeAfterDenied(r.status, r.body?.error, attempt)) {
         const fresh = await reexchangeAfterDenied(base, id, tok.token);
-        // 端末の証拠を確かめられなかった：中継の「契約が無い」をそのまま出さない
+        // 交換し直せなかったが、拒否と確定していない（証拠・通信・一時停止など）：中継の「契約が無い」をそのまま出さない
         if (fresh?.ok === false) return { early: fresh.code };
         if (fresh) {
           const again = await fetchJson(`${base}${path}`, {

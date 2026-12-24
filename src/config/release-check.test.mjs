@@ -818,3 +818,23 @@ test('requireCommit が true でない・commit の src/utils の横のファイ
   });
   deepEqual(result([row()], bom).problems, []);
 });
+
+test('値札の読み取りの入口：実物の extract-prices.ts は固定の式と合い、通貨を直接足す・外す・横のファイルは不合格', () => {
+  const file = 'src/utils/extract-prices.ts';
+  const real = get(ROOT, file).replace(/\r\n/g, '\n');
+  const check = (change) => {
+    const root = fixture();
+    put(root, file, change(real));
+    return compareScope(root).problems.join('\n');
+  };
+  equal(check((s) => s), '');
+  const line = "'USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY',\n  ...OPEN_SPEC_CURRENCIES,";
+  ok(real.includes(line));
+  for (const to of ["'USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY', 'IDR',\n  ...OPEN_SPEC_CURRENCIES,", "'USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY',"]) {
+    match(check((s) => s.replace(line, to)), /OCR_PRICE_READING_CURRENCIES/);
+  }
+  const side = fixture();
+  put(side, file, real);
+  put(side, 'src/utils/extract-prices.native.ts', '');
+  match(compareScope(side).problems.join('\n'), /extract-prices\.native\.ts/);
+});

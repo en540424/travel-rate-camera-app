@@ -668,3 +668,38 @@ test('送る前の offline だけなら、結果を失った扱いにしない�
   await s.press(TRANSLATE);
   await eventually(() => assert.ok(s.has(UNCHANGED)));
 });
+
+test('残量の答えで同意の版が合わないと分かっている時は、文章の翻訳を送らずに「アプリを更新してください」。中継が直れば次の押しで送る', async () => {
+  let sent = 0;
+  const s = await mount();
+  h.gateway.translateText = async () => { sent += 1; return { ok: true, translation: 'hello', quota: {} }; };
+  await act(() => s.type('おはよう'));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has('hello')));
+  // 停止の断りで残量を取り直し、版が合わないと分かる
+  h.gateway.answer = () => ({ ...h.gateway.ok(), textConsentRefused: true });
+  h.gateway.translateText = async () => { sent += 1; return { ok: false, code: 'budget_stop', sent: false }; };
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has(describeAiError('budget_stop', t).message)));
+  h.gateway.translateText = async () => { sent += 1; return { ok: true, translation: 'hello', quota: {} }; };
+  const calls = h.gateway.calls;
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has(t('apple.newerVersion'))));
+  assert.equal(sent, 2, '送っていない');
+  assert.ok(h.gateway.calls > calls, '残量を取り直す');
+  // 中継が新しい版を受けるようになった
+  h.gateway.answer = null;
+  await s.press(TRANSLATE);
+  await s.press(TRANSLATE);
+  await eventually(() => assert.equal(sent >= 3, true));
+  assert.ok(!s.has(t('apple.newerVersion')));
+});
+
+test('同意の版が分からない時（照会の失敗・欄が無い）は、今までどおり送る', async () => {
+  let sent = 0;
+  const s = await mount({ gateway: Object.assign(relay(), { answer: () => ({ ok: false, code: 'offline' }) }) });
+  h.gateway.translateText = async () => { sent += 1; return { ok: true, translation: 'hello', quota: {} }; };
+  await act(() => s.type('おはよう'));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.equal(sent, 1));
+});

@@ -307,3 +307,12 @@ test('403 の後の交換し直しで証拠が確かめられなければ、中�
     delete globalThis.__reexchange;
   }
 });
+
+test('文章の翻訳の要求は、翻訳の同意の版を見出し `x-ai-consent-version` で送る（旅程・相談の版と取り違えない）', async () => {
+  fakeFetch({ status: 200, body: { text: 'x', quota: {} } });
+  await getAiGateway().translateText({ text: 'こんにちは', direction: 'from_ja', partnerLang: 'en' }, KEY);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://relay.test/v1/text/translate');
+  assert.equal(calls[0].init.headers['x-ai-consent-version'], '1');
+  assert.equal(calls[0].init.headers['idempotency-key'], KEY);
+});
