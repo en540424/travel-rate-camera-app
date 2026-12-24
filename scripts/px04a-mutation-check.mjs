@@ -273,6 +273,9 @@ const M = [
   ['PA165 体験の人にも「今月の」残り少ないの文', VIEW, [['state.warnRemainingMs !== null && !quota.trial', 'state.warnRemainingMs !== null']], { by: ['G-4'] }],
   ['PA166 すぐ終わった回の後に取り直さない', SCREEN, [['}, [link, run, end, refreshQuota]);', '}, [link, refreshQuota]);']], { by: ['G-5a'] }],
   ['PA167 会話の間に始めた照会の値を使う', SCREEN, [['const knowsVoice = !live && started', 'const knowsVoice = started']], { by: ['G-5b'] }],
+  ['PA168 前の回の見分けの遅い答えを使う', SCREEN, [['if (lossRun !== null && lossRun === runRef.current) setLossCheck', 'if (lossRun !== null) setLossCheck']], { by: ['T48 小1'] }],
+  ['PA169 動いている会話に「地域が戻った」の印を付ける', SCREEN, [['if (!conversationRef.current.live) setRegionBackRun', 'setRegionBackRun']], { by: ['T48 小1'] }],
+  ['PA170 終わった理由の読み上げを、答えが来るまで待たせる', SCREEN, [[' && lossWaited !== run', '']], { by: ['T48 小1'] }],
 ];
 
 /** `by` の id（`R-4`・`L-2` など）が試験の題の先頭にあるか（`--check`） */

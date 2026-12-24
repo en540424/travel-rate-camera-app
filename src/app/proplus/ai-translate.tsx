@@ -44,6 +44,8 @@ import { getSpeechSynthesisEnvironment, speakText, stopSpeaking } from '@/lib/sp
 import { getVoicePreferences } from '@/lib/tts-voice-preferences';
 
 const KEYBOARD_BAR_ID = 'proplus-ai-translate';
+/** 会話の終わった理由の読み上げを、地域の見分けの答えのために待たせる上限 */
+const LOSS_SPEECH_HOLD_MS = 3_000;
 
 /** 音声の残りを除いた枠（`mergeQuota` は undefined の欄を前のまま残す） */
 const withoutVoice = (q: Partial<AiQuota>): Partial<AiQuota> => ({ ...q, voiceRemainingMs: undefined });
@@ -107,6 +109,8 @@ export default function AiTranslateScreen() {
   const quotaSeqRef = useRef({ sent: 0, applied: 0 });
   // 会話が通信の失敗で終わった時は、終わった後の照会で「地域の断り」かを見分ける（WebSocket は状態の番号を受け取れない）。`run`＝会話の番号
   const [lossCheck, setLossCheck] = useState<{ run: number; refused: boolean } | null>(null);
+  // 見分けを待つ上限が過ぎた会話の番号（終わった理由の読み上げを、それ以上は待たせない）
+  const [lossWaited, setLossWaited] = useState<number | null>(null);
   const lossRunRef = useRef<number | null>(null);
   const lossAskedRef = useRef<number | null>(null);
   // 地域が使えるに戻った時の会話の番号（その回の「使えません」は出したままにしない）
@@ -163,7 +167,8 @@ export default function AiTranslateScreen() {
     pendingRef.current += 1;
     void gateway.getQuota().then((r) => {
       // 照会も失敗したら、通信の失敗の文のまま
-      if (lossRun !== null) setLossCheck({ run: lossRun, refused: r.ok && r.region?.text === 'unavailable' });
+      // 次の回を始めた後に届いた前の回の答えは使わない
+      if (lossRun !== null && lossRun === runRef.current) setLossCheck({ run: lossRun, refused: r.ok && r.region?.text === 'unavailable' });
       // 最後に反映した番号より新しい答えだけを使う（古い答えで上書きしない）
       if (!r.ok || seq < quotaSeqRef.current.applied) return;
       quotaSeqRef.current.applied = seq;
@@ -176,7 +181,8 @@ export default function AiTranslateScreen() {
       setTextRegion(r.region?.text);
       if (!back) return;
       setError((e) => (e === 'region_unavailable' || e === 'region_uncounted' ? null : e));
-      setRegionBackRun(runRef.current);
+      // 動いている会話には付けない（この後で断られて終わった時に、理由の文まで消える）
+      if (!conversationRef.current.live) setRegionBackRun(runRef.current);
     }).finally(() => { pendingRef.current -= 1; });
   }, [consent, usable, gateway]);
   useEffect(() => {
@@ -321,7 +327,12 @@ export default function AiTranslateScreen() {
     regionRefused: lossCheck?.run === run && lossCheck.refused, regionBack: regionBackRun === run,
   }, t);
   // 通信の文と地域の文の 2 回読まないための印
-  const checkingLoss = consent === true && usable && link === 'ended' && isConnectionLoss(end) && lossCheck?.run !== run;
+  const checkingLoss = consent === true && usable && link === 'ended' && isConnectionLoss(end) && lossCheck?.run !== run && lossWaited !== run;
+  useEffect(() => {
+    if (!checkingLoss) return;
+    const id = setTimeout(() => setLossWaited(run), LOSS_SPEECH_HOLD_MS);
+    return () => clearTimeout(id);
+  }, [checkingLoss, run]);
   const n = countChars(text.trim());
   const speaking = isAiSpeechActive(speech);
   // テキストを送れるか：中継が設定済みで、中継が「テキストは提供できない」「今の場所では使えない」と答えていない（規則は textAvailability）

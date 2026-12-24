@@ -533,6 +533,51 @@ test('T48 小1：照会が「使える」・照会も失敗は、通信の失敗
   }
 });
 
+const reasons = (s) => s.announces().filter((p) => p.message === OFFLINE || p.message === REGION_TEXT).map((p) => [p.message, p.hold]);
+
+test('T48 小1：前の回の見分けの遅い答えは、次の回の文を戻さない', async () => {
+  const s = await mount();
+  const waiting = [];
+  h.gateway.openConversation = async () => { h.gateway.answer = () => new Promise((r) => waiting.push(r)); return { error: 'offline' }; };
+  await s.press(START);
+  await eventually(() => assert.equal(waiting.length, 1));
+  h.gateway.answer = () => h.gateway.ok();
+  await s.press(START);
+  await eventually(() => assert.equal(waiting.length, 2));
+  await act(() => waiting[1](inRegion(h.gateway, 'unavailable')()));
+  await act(() => waiting[0]({ ok: false, code: 'offline' }));
+  assert.deepEqual(reasons(s), [[REGION_TEXT, false]]);
+});
+
+test('T48 小1：会話の途中に「使える」が届いた後で地域に断られても、終わった理由を出して読む', async () => {
+  const s = await mountRegion('unavailable');
+  await eventually(() => assert.ok(s.has(REGION_TEXT)));
+  const waiting = [];
+  h.gateway.answer = () => new Promise((r) => waiting.push(r));
+  await leaveAndReturn(s);
+  await eventually(() => assert.equal(waiting.length, 1));
+  h.gateway.answer = inRegion(h.gateway, 'available');
+  let fail = null;
+  h.gateway.openConversation = () => new Promise((r) => { fail = () => r({ error: 'offline' }); });
+  await s.press(START);
+  await eventually(() => assert.ok(fail));
+  await act(() => waiting[0](inRegion(h.gateway, 'available')()));
+  h.gateway.answer = inRegion(h.gateway, 'unavailable');
+  await act(() => fail());
+  await eventually(() => assert.deepEqual(reasons(s), [[REGION_TEXT, false]]));
+});
+
+test('T48 小1：見分けの答えが遅い時は、3 秒で終わった理由を読む。後で地域の外と分かれば、その文に替える', async () => {
+  const s = await mount();
+  const waiting = [];
+  h.gateway.openConversation = async () => { h.gateway.answer = () => new Promise((r) => waiting.push(r)); return { error: 'offline' }; };
+  await s.press(START);
+  await eventually(() => assert.deepEqual(reasons(s), [[OFFLINE, true]]));
+  await eventually(() => assert.deepEqual(reasons(s), [[OFFLINE, false]]));
+  await act(() => waiting[0](inRegion(h.gateway, 'unavailable')()));
+  assert.deepEqual(reasons(s), [[REGION_TEXT, false]]);
+});
+
 /** 文章の翻訳を、答えを順に返す中継で送る */
 async function translating(codes) {
   const s = await mount();
