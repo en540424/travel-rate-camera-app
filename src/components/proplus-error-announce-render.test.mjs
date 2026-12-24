@@ -319,6 +319,33 @@ test('旅程の確認（本物）：件数と止める理由は 1 つの知ら�
     deepEqual(said, ['proplus.itinerary.error.rejected']);
     await empty.unmount();
   }
+  // 続きが在る 0 件は断らない：件数と理由を読む
+  said.length = 0;
+  screen.continuation = { kind: 'continue' };
+  const more = await render(at(0, ['linkConflict']));
+  deepEqual(said, ['proplus.itinerary.result:0\nproplus.itinerary.linkConflict']);
+  ok(!more.text().includes('proplus.itinerary.error.rejected'));
+  await more.unmount();
+});
+
+test('useAnnounceTogether：iOS だけで読む。読み上げが投げても画面は落ちない', async () => {
+  for (const os of ['ios', 'android', 'web', 'throws']) {
+    const said = [];
+    const { useAnnounceTogether } = load('hooks/use-announce.ts', {
+      'react-native': {
+        AccessibilityInfo: { announceForAccessibility: (s) => { said.push(s); if (os === 'throws') throw new Error('読み上げの失敗'); } },
+        Platform: { OS: os === 'throws' ? 'ios' : os },
+      },
+    });
+    const Screen = () => {
+      useAnnounceTogether([{ text: '件数', kinds: ['件数'] }]);
+      return h('text', null, '画面');
+    };
+    const screen = await render(h(Screen));
+    equal(screen.text(), '画面', os);
+    deepEqual(said, os === 'android' || os === 'web' ? [] : ['件数'], os);
+    await screen.unmount();
+  }
 });
 
 /** 本物の `assist-parts.tsx`（画面の部品は何も描かない代役） */

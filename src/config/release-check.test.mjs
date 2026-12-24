@@ -551,11 +551,11 @@ const info = (over = {}) => ({
   CFBundleDisplayName: '旅レートカメラ',
   ...over,
 });
-function ipa({ plist = info(), encode = binaryPlist, appConfig = { extra: {} }, bundle = 'hermes', extra = [] } = {}) {
+function ipa({ plist = info(), encode = binaryPlist, appConfig = { extra: {} }, bundle = 'hermes', extra = [], method } = {}) {
   const files = [[`${APP}Info.plist`, encode(plist)]];
   if (appConfig !== null) files.push([`${APP}EXConstants.bundle/app.config`, typeof appConfig === 'string' ? appConfig : JSON.stringify(appConfig)]);
   if (bundle !== null) files.push([`${APP}main.jsbundle`, bundle]);
-  return zip([...files, ...extra]);
+  return zip([...files, ...extra], { method });
 }
 const inspect = (buf, root = BASE) => checkIpa({ buf, root });
 
@@ -663,7 +663,7 @@ test('壊れた plist は読まない', () => {
   throws(() => parsePlist(Buffer.from('<plist><string>a</string></plist>')), /dict/);
 });
 
-const ext = (path, id) => [`${path}Info.plist`, binaryPlist({ CFBundleIdentifier: id })];
+const ext = (path, id, over = {}) => [`${path}Info.plist`, binaryPlist({ CFBundleIdentifier: id, CFBundleShortVersionString: '1.0.0', CFBundleVersion: '12', ...over })];
 const allowing = (...ids) => {
   const root = fixture();
   putScope(root, { ...scopeOf(root), allowedExtensions: ids });
@@ -680,6 +680,10 @@ test('拡張：許す一覧が空の時は、どこに在っても不合格（�
   match(two, /One\.appex.*a\.one[\s\S]*Two\.appex.*a\.two/);
   for (const loose of ['PlugIns/x.bundle/a', 'Watch/a', 'extensions/a', 'AppClips/x.appex']) match(inspect(ipa({ extra: [[`${APP}${loose}`, 'x']] })).problems.join(), /拡張の置き場/, loose);
   deepEqual(inspect(ipa({ extra: [[`${APP}PlugIns/`, ''], [`${APP}Frameworks/x.framework/x`, 'x']] })).problems, []);
+  // 本体の外の束と、フォルダーの項目だけの束も見る
+  match(inspect(ipa({ extra: [['Payload/two.app/x', 'x']] })).problems.join(), /Info\.plist が読めません：Payload\/two\.app\//);
+  match(inspect(ipa({ extra: [ext('Extra/three.app/', 'a.three')] })).problems.join(), /許していない拡張.*Extra\/three\.app\/.*a\.three/);
+  match(inspect(ipa({ extra: [[`${APP}PlugIns/A.appex/`, '']] })).problems.join(), /Info\.plist が読めません：.*A\.appex/);
 });
 
 test('拡張：一覧の物だけを許す。一覧に在るのに無い・大文字小文字の違い・読めない Info.plist・同じ ID が 2 つは不合格', () => {
@@ -710,10 +714,26 @@ test('App Group の権限：拡張が無い時だけ参考に書く（不合格�
   ok(!inspect(ipa({ plist })).notes.join().includes('application-groups'));
   const shared = inspect(ipa({ extra: [ext(`${APP}PlugIns/Share.appex/`, SHARE), [`${APP}embedded.mobileprovision`, KEY]] }), allowing(SHARE));
   ok(!shared.notes.join().includes('application-groups'));
-  // 読めなくても止めない
-  const bad = ipa({ plist, extra: [[`${APP}app`, 'abc']] });
-  bad[bad.indexOf('abc')] ^= 1;
-  deepEqual(inspect(bad).problems, []);
+  // 読めなくても止めない（壊せるように無圧縮）
+  const bad = ipa({ plist, extra: [[`${APP}app`, 'executable-bytes']], method: 0 });
+  const at = bad.indexOf('executable-bytes');
+  ok(at >= 0);
+  bad[at] ^= 1;
+  const r = inspect(bad);
+  deepEqual(r.problems, []);
+  match(r.notes.join(), /app が読めないので、App Group の権限は見ていません/);
+});
+
+test('許した拡張の版と Build 番号は本体と同じ。違う・無いは不合格（文字列どうしで比べる）', () => {
+  const root = allowing(SHARE);
+  const check = (over, plist) => inspect(ipa({ plist, extra: [ext(`${APP}PlugIns/Share.appex/`, SHARE, over)] }), root).problems;
+  deepEqual(check({}), []);
+  for (const key of ['CFBundleVersion', 'CFBundleShortVersionString']) {
+    for (const value of ['1', ['12']]) match(check({ [key]: value }).join(), new RegExp(`本体と違います.*Share\\.appex.*${key}`), `${key} ${value}`);
+    const missing = { CFBundleIdentifier: SHARE, CFBundleShortVersionString: '1.0.0', CFBundleVersion: '12' };
+    delete missing[key];
+    match(inspect(ipa({ extra: [[`${APP}PlugIns/Share.appex/Info.plist`, binaryPlist(missing)]] }), root).problems.join(), new RegExp(key));
+  }
 });
 
 // ---- 命令の終了コード ----
@@ -744,7 +764,7 @@ test('命令は、引数なし・読めないファイル・余分な引数で�
   const open = real.settings.SHOW_MULTILINGUAL_UI;
   const plist = info({ CFBundleShortVersionString: app.version, CFBundleDisplayName: app.name, ...(open ? { CFBundleLocalizations: LANGUAGES } : {}) });
   const extra = open ? LANGUAGES.map((l) => [`${APP}${l}.lproj/InfoPlist.strings`, 'x']) : [];
-  extra.push(...real.allowedExtensions.map((id, n) => ext(`${APP}PlugIns/${n}.appex/`, id)));
+  extra.push(...real.allowedExtensions.map((id, n) => ext(`${APP}PlugIns/${n}.appex/`, id, { CFBundleShortVersionString: app.version })));
   writeFileSync(join(dir, 'good.ipa'), ipa({ plist, extra }));
   equal(cli('check-ipa.mjs', join(dir, 'good.ipa')).status, 0);
 });
