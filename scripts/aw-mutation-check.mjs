@@ -455,6 +455,9 @@ const MUTANTS = [
   { id: 'AW10-20 laterReminderAt に期限の日より後も入れる', file: PROJ, find: ".filter((ms) => ms >= dayEnd && ms < lastDayEnd);", replace: ".filter((ms) => ms >= dayEnd);", tests: [PROJT] },
   { id: 'AW10-21 laterReminderAt を一番遅い物にする', file: PROJ, find: "new Date(Math.min(...later))", replace: "new Date(Math.max(...later))", tests: [PROJT] },
   { id: 'AW10-22 終了した旅行でも laterReminderAt を出す', file: PROJ, find: "base.trip === null || input.endedTripIds.has(base.trip.id) ? [] :", replace: "base.trip === null ? [] :", tests: [PROJT] },
+  { id: 'AW10-23 期限の日を UTC の日付で求める', file: PROJ, find: "nextDate(localDateIn(Date.parse(validUntil), tz))", replace: "nextDate(validUntil.slice(0, 10))", tests: [PROJT] },
+  { id: 'AW10-24 laterReminderAt に鳴らない物も数える', file: PROJ, find: ".filter((r) => r.tripId === base.trip!.id && isReminderActive(state, r))", replace: ".filter((r) => r.tripId === base.trip!.id)", tests: [PROJT] },
+  { id: 'AW10-25 laterReminderAt にほかの旅行も数える', file: PROJ, find: ".filter((r) => r.tripId === base.trip!.id && isReminderActive(state, r))", replace: ".filter((r) => isReminderActive(state, r))", tests: [PROJT] },
 ];
 
 const args = process.argv.slice(2);

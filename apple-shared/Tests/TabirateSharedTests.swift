@@ -163,6 +163,11 @@ final class TabirateSharedTests: XCTestCase {
         let short: TabirateRead<TabirateWatchContext> = TabirateReader.read(try rewritten("watch-edge-ja", "\"reminders\":2,", "\"reminders\":3,"))
         let later = try XCTUnwrap(TabirateDisplay.visible(short, now: try date("2026-12-21T07:00:00.000Z")))
         XCTAssertEqual(TabirateDisplay.todayReminders(later, zone: zone), .outdated)
+        // 作った日でも、大きさの上限で全部削られた物（件数は 5・一覧は空）は「ありません」と言わない
+        let cut: TabirateRead<TabirateWatchContext> = TabirateReader.read(try rewritten("watch-empty-ja", "\"reminders\":0,", "\"reminders\":5,"))
+        let made = try XCTUnwrap(TabirateDisplay.visible(cut, now: try date("2026-12-20T07:00:00.000Z")))
+        XCTAssertEqual(TabirateDisplay.todayReminders(made, zone: zone), .outdated)
+        XCTAssertEqual(TabirateDisplay.todayReminders(try visibleWatch("watch-empty-ja"), zone: zone), .listed([]))
         let phoenix = try XCTUnwrap(TimeZone(identifier: "America/Phoenix"))
         XCTAssertEqual(TabirateDisplay.todayReminders(try visibleWatch("watch-edge-ja", "2026-12-20T06:30:00.000Z"), zone: phoenix), .outdated)
     }
@@ -186,6 +191,7 @@ final class TabirateSharedTests: XCTestCase {
         XCTAssertTrue(TabirateOps.canAccept(.completeReminder, targetId: "r1", in: v))
         XCTAssertFalse(TabirateOps.canAccept(.completeReminder, targetId: "p1", in: v))
         XCTAssertFalse(TabirateOps.canAccept(.checkListItem, targetId: "gone", in: v))
+        XCTAssertTrue(TabirateOps.canAccept(.checkListItem, targetId: "s1", in: v))
     }
 
     func testLockedMessage() throws {
