@@ -18,6 +18,8 @@ final class TabirateOnDeviceSpeechEngine {
     var engineObserver: NSObjectProtocol?
     var interruptionObserver: NSObjectProtocol?
     var stopping = false
+    /// マイクをつなぎ直した回数
+    var reattachments = 0
 
     init(id: Int, recognizer: SFSpeechRecognizer, request: SFSpeechAudioBufferRecognitionRequest) {
       self.id = id
@@ -30,6 +32,9 @@ final class TabirateOnDeviceSpeechEngine {
     case notOnDevice
     case noInput
   }
+
+  /// 1回の認識でマイクをつなぎ直す上限（つなぎ替えの知らせが続いても、始め直しを繰り返さない）
+  private static let maxReattachments = 5
 
   let queue = DispatchQueue(label: "TabirateOnDeviceSpeech")
   var onEvent: (([String: Any]) -> Void)?
@@ -48,7 +53,10 @@ final class TabirateOnDeviceSpeechEngine {
     queue.async { self.begin(id: id, locale: locale) }
   }
 
-  /// マイクを止め、そこまでの確定の文字を待つ（`end` は、確定か失敗が届いた後）
+  /// マイクを止め、そこまでの確定の文字を待つ（`end` は、確定か失敗が届いた後）。
+  /// 順は「マイクを止める → `endAudio`」。`endAudio` は「もう音声は来ない」の印（Apple の文書）なので、来なくなってから付ける。
+  /// 依存 `expo-speech-recognition` 56.0.3 は逆の順で、`endAudio` からマイクが止まるまでに届いた音が、印の後になる。
+  /// どちらの順でも、まだ届いていない最後の1かたまりの音は入らない（話し終わりと同時に押した時の語尾。実機で見る）
   func stop(id: Int) {
     queue.async {
       guard let run = self.run, run.id == id, !run.stopping else { return }
@@ -201,6 +209,8 @@ final class TabirateOnDeviceSpeechEngine {
       self?.queue.async { [weak self, weak run, weak audioEngine] in
         guard let self, let run, let audioEngine, self.run === run, run.audioEngine === audioEngine else { return }
         self.detachAudio(run)
+        run.reattachments += 1
+        guard run.reattachments <= Self.maxReattachments else { return self.fail(run, "audio-capture") }
         do {
           try self.attachAudio(run)
         } catch {
@@ -255,17 +265,19 @@ final class TabirateOnDeviceSpeechEngine {
   // MARK: - 失敗の名前
 
   /// JS の `normalizeStrictRecognitionError` が読む名前へ直す。
-  /// `kLSRErrorDomain`・`kAFAssistantErrorDomain` の番号は Apple の文書に無い（出典は依存 56.0.3 の注釈。**実機で未確認**）。
-  /// 依存が `network` と呼ぶ 1101・1107 は、端末の中の認識の処理との接続の失敗なので、ここでは `network` にしない
+  /// 番号の意味は Apple の表（https://developer.apple.com/documentation/speech/sfspeechrecognitiontask/error ）。
+  /// 1101・1107 は「音声認識の処理（process）との接続」の失敗で、通信ではない（依存 56.0.3 は `network` と呼ぶ）。
+  /// 300（用意に失敗）・301（取り消し）・203（認識の失敗）・1100（前の認識が動いている）と一緒に `recognition-failed` にする（番号は `detail` で分かる）
   private static func code(for error: Error) -> String {
     if let startError = error as? StartError {
       return startError == .notOnDevice ? "language-not-supported" : "audio-capture"
     }
     let nsError = error as NSError
     switch (nsError.domain, nsError.code) {
-    case ("kLSRErrorDomain", 102), ("kLSRErrorDomain", 201): return "language-not-supported"
+    case ("kLSRErrorDomain", 102): return "language-not-supported" // 言語の資産が入っていない
+    case ("kLSRErrorDomain", 201): return "dictation-disabled" // Siri か音声入力が切
     case ("kAFAssistantErrorDomain", 1110): return "no-speech"
-    case ("kAFAssistantErrorDomain", 1700): return "not-allowed"
+    case ("kAFAssistantErrorDomain", 1700): return "service-not-allowed" // 許可が無い（マイクの許可は始める前に見ているので、音声認識の方）
     case (NSURLErrorDomain, _): return "network"
     default: return "recognition-failed"
     }

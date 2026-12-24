@@ -114,7 +114,7 @@ index 00a3ff115580ed002381aa1bf97fe63384ac3991..c82d316544c160008845f466339fd658
    deepEqual(isNative(native('// PHPhotoLibrary CLLocationManager\nfunc f() {}\n')), []);
    deepEqual(isNative(native('func f() { _ = PHPhotoLibrary.shared() }\n', 'src/native/ZzNew.swift')), []);
 diff --git a/src/lib/ai/ai-voice-recognition-core.test.mjs b/src/lib/ai/ai-voice-recognition-core.test.mjs
-index c047e143e8f5103779e5206b73b9c24b356d428b..56e810189db9927a2770265447619bba615c1ca1 100644
+index c047e143e8f5103779e5206b73b9c24b356d428b..1733083d88010c021e85b1a549d0ad3d32f082e4 100644
 --- a/src/lib/ai/ai-voice-recognition-core.test.mjs
 +++ b/src/lib/ai/ai-voice-recognition-core.test.mjs
 @@ -9,7 +9,7 @@
@@ -126,7 +126,15 @@ index c047e143e8f5103779e5206b73b9c24b356d428b..56e810189db9927a2770265447619bba
   * 入口を実際に動かす試験は `ai-voice-recognition.test.mjs`（偽の native）。
   * R-15 は `node_modules` の中身を読むので、変異検査（`px04a-mutation-check.mjs`）の対象にならない（依存を書き換えられない）。
   */
-@@ -235,7 +235,7 @@ function namesOf(sourceFile) {
+@@ -192,6 +192,7 @@ test('R-9 認識中のエラーの正規化：native のコード → 画面向
+     'not-allowed': 'permission_denied',
+     'service-not-allowed': 'permission_denied',
+     'language-not-supported': 'language_not_supported',
++    'dictation-disabled': 'language_not_supported',
+     'no-speech': 'no_speech',
+     'speech-timeout': 'no_speech',
+     'audio-capture': 'audio_capture',
+@@ -235,7 +236,7 @@ function namesOf(sourceFile) {
    return { identifiers, strings };
  }
  
@@ -135,7 +143,7 @@ index c047e143e8f5103779e5206b73b9c24b356d428b..56e810189db9927a2770265447619bba
  /** 入口・core のどちらにも出てはいけない名前（サーバーへ落とす道・PCM の音声の口・通信・端末の既定 locale の確認・音声の保存） */
  const BANNED_IDENTIFIERS = [
    'openVoice', 'fetch', 'WebSocket', 'XMLHttpRequest',
-@@ -244,12 +244,12 @@ const BANNED_IDENTIFIERS = [
+@@ -244,12 +245,12 @@ const BANNED_IDENTIFIERS = [
    'recordingOptions', 'audioSource', 'androidRecognitionServicePackage', 'iosCategory',
  ];
  
@@ -150,7 +158,7 @@ index c047e143e8f5103779e5206b73b9c24b356d428b..56e810189db9927a2770265447619bba
    assert.deepEqual(entry.required, []);
    for (const specifier of [...core.static, ...entry.static, ...entry.dynamic]) assert.doesNotMatch(specifier, BANNED_IMPORT, specifier);
  });
-@@ -319,11 +319,14 @@ test('R-13 start は入口に1か所だけ：ゲートの options をそのま
+@@ -319,11 +320,14 @@ test('R-13 start は入口に1か所だけ：ゲートの options をそのま
    assert.equal(findAll(runner, (n) => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'runStrictRecognitionStart').length, 0);
  });
  
@@ -169,7 +177,7 @@ index c047e143e8f5103779e5206b73b9c24b356d428b..56e810189db9927a2770265447619bba
    const probeUses = findAll(ENTRY, (n) => ts.isPropertyAssignment(n) && n.name.getText() === 'probe');
    assert.ok(probeUses.length >= 1);
 diff --git a/src/lib/ai/ai-voice-recognition-core.ts b/src/lib/ai/ai-voice-recognition-core.ts
-index 56941d41aa8b4131b1e9d9321426ab7160e964e4..cd968d482843e8123673b9f6adb3021bb7cdd77f 100644
+index 56941d41aa8b4131b1e9d9321426ab7160e964e4..ba3d791644a0272d216f8baef8681a0952769544 100644
 --- a/src/lib/ai/ai-voice-recognition-core.ts
 +++ b/src/lib/ai/ai-voice-recognition-core.ts
 @@ -8,12 +8,10 @@
@@ -206,6 +214,15 @@ index 56941d41aa8b4131b1e9d9321426ab7160e964e4..cd968d482843e8123673b9f6adb3021b
   */
  export type OnDeviceLocaleProbe = (locale: string) => boolean | Promise<boolean>;
  
+@@ -250,6 +248,8 @@ export function normalizeStrictRecognitionError(nativeCode: unknown): StrictReco
+     case 'not-allowed':
+     case 'service-not-allowed':
+       return 'permission_denied';
++    // `dictation-disabled`：端末の設定で Siri か音声入力が切（自作の native の 201）。画面の文は、今在る「この端末の中で文字にできません」を使う
++    case 'dictation-disabled':
+     case 'language-not-supported':
+       return 'language_not_supported';
+     case 'no-speech':
 diff --git a/src/lib/ai/ai-voice-recognition-test-hook.mjs b/src/lib/ai/ai-voice-recognition-test-hook.mjs
 index 86305de1852b969e19d97209eb8c1d6d6ec2a6be..dc573cf8e5f3f7708a7ebe37d29e306098f993c0 100644
 --- a/src/lib/ai/ai-voice-recognition-test-hook.mjs
@@ -260,7 +277,7 @@ index 86305de1852b969e19d97209eb8c1d6d6ec2a6be..dc573cf8e5f3f7708a7ebe37d29e3060
    }
    return next(specifier, context);
 diff --git a/src/lib/ai/ai-voice-recognition.test.mjs b/src/lib/ai/ai-voice-recognition.test.mjs
-index 3603f0740f3634b56a1493e8fa0a61c55711938f..25bdbc14f80eb80f6bbd4fe77043e593425c8333 100644
+index 3603f0740f3634b56a1493e8fa0a61c55711938f..b5e5b25e4cdbd95c49f54390e6d0f77f98169660 100644
 --- a/src/lib/ai/ai-voice-recognition.test.mjs
 +++ b/src/lib/ai/ai-voice-recognition.test.mjs
 @@ -2,10 +2,10 @@
@@ -373,6 +390,14 @@ index 3603f0740f3634b56a1493e8fa0a61c55711938f..25bdbc14f80eb80f6bbd4fe77043e593
  test('R-21 確認が true：購読を付けてから start を1回・オプションは requiresOnDeviceRecognition: true・locale は表のもの（13言語）', HANG_GUARD, async () => {
    for (const code of ALL_LANGUAGES) {
      const asked = [];
+@@ -240,6 +262,7 @@ test('R-23 error の後に始め直さない：native のどのエラーでも s
+   // 翻訳タブの旧い層は、この4つ（language-not-supported・bad-grammar・client・unknown）でサーバーの認識へ落とす。この入口は落とさない
+   const codes = [
+     ['language-not-supported', 'language_not_supported'],
++    ['dictation-disabled', 'language_not_supported'],
+     ['bad-grammar', 'failed'],
+     ['client', 'failed'],
+     ['unknown', 'failed'],
 diff --git a/src/lib/ai/ai-voice-recognition.ts b/src/lib/ai/ai-voice-recognition.ts
 index 1fdb7efb452c2958dabaa12bc934c3480e2bdb52..99166d4f4e1a619a5e11533c1135f88665adf864 100644
 --- a/src/lib/ai/ai-voice-recognition.ts
