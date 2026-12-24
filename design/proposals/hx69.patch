@@ -1,5 +1,5 @@
 diff --git a/src/app/(tabs)/calendar/index.tsx b/src/app/(tabs)/calendar/index.tsx
-index 946e1c1..837019b 100644
+index 831a20c..3d8189d 100644
 --- a/src/app/(tabs)/calendar/index.tsx
 +++ b/src/app/(tabs)/calendar/index.tsx
 @@ -14,6 +14,7 @@ import { FLAG_IMAGES } from '@/constants/flags';
@@ -18,7 +18,7 @@ index 946e1c1..837019b 100644
  import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
  
  // ─── 日付ユーティリティ ──────────────────────────────────────────
-@@ -109,6 +109,7 @@ export default function CalendarScreen() {
+@@ -110,6 +110,7 @@ export default function CalendarScreen() {
    );
    const { history, tripMap, togglePurchased, removeEntry, reload } = useAllHistory({ dateRange });
    const { activeTrip } = useTrips();
@@ -26,7 +26,7 @@ index 946e1c1..837019b 100644
    const [photoModalUri, setPhotoModalUri] = useState<string | null>(null);
  
    useFocusEffect(
-@@ -215,7 +216,7 @@ export default function CalendarScreen() {
+@@ -216,7 +217,7 @@ export default function CalendarScreen() {
                return;
              }
              if (item.image_uri && Platform.OS !== 'web') {
@@ -73,14 +73,14 @@ index debe1a0..029688e 100644
            if (router.canGoBack()) router.back();
            else router.replace(itemExitPathFor(pathname));
 diff --git a/src/app/data-management.tsx b/src/app/data-management.tsx
-index 2a15306..60cbf36 100644
+index 2a15306..7a44de6 100644
 --- a/src/app/data-management.tsx
 +++ b/src/app/data-management.tsx
 @@ -8,6 +8,7 @@ import { SettingRow, SettingSection } from '@/components/ui';
  import { SHOW_PRO } from '@/config/feature-flags';
  import { DATA_WORK_MARK } from '@/hooks/data-work-mark';
  import { HISTORY_SAVE_MARK } from '@/hooks/history-save-mark';
-+import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
++import { useDiscardUnsavedPhotos } from '@/hooks/use-discard-unsaved-photo';
  import { useHistory } from '@/hooks/use-history';
  import { useIsPro } from '@/hooks/use-purchases';
  import { useTrips } from '@/hooks/use-trips';
@@ -96,19 +96,25 @@ index 2a15306..60cbf36 100644
    const { activeTrip, loadTrips } = useTrips();
    const t = useT();
    const isPro = useIsPro();
-+  const discardUnsavedPhoto = useDiscardUnsavedPhoto(); // 写真は、どの記録も使っていない時だけ消す（H-X69）
++  const discardUnsavedPhotos = useDiscardUnsavedPhotos(); // 写真は、どの記録も使っていない時だけ消す（H-X69）。DB を読むのは 1 回
    const [tripCount, setTripCount] = useState(0);
    const [isExporting, setIsExporting] = useState(false);
    // CSV の形式（G7）。公開フラグが偽の間は選びを出さず・kv を読まず・待たず、いつも comma（今のバイト）
-@@ -62,7 +63,7 @@ export default function DataManagementScreen() {
-     await Promise.all(
-       uris.map(async (uri) => {
-         try {
+@@ -59,13 +60,7 @@ export default function DataManagementScreen() {
+    */
+   async function deleteHistoryPhotos(uris: string[]) {
+     if (Platform.OS === 'web') return;
+-    await Promise.all(
+-      uris.map(async (uri) => {
+-        try {
 -          await deleteStoredPhotoFile(uri);
-+          await discardUnsavedPhoto(uri);
-         } catch {}
-       }),
-     );
+-        } catch {}
+-      }),
+-    );
++    await discardUnsavedPhotos(uris);
+   }
+ 
+   /**
 diff --git a/src/app/trip-records.tsx b/src/app/trip-records.tsx
 index b963db5..480a43a 100644
 --- a/src/app/trip-records.tsx
@@ -147,19 +153,19 @@ index b963db5..480a43a 100644
            try { await load(); } catch (e) { console.warn('[trip-records reload]', e); }
          },
 diff --git a/src/components/data-management-delete-all.test.mjs b/src/components/data-management-delete-all.test.mjs
-index 8afd5c9..0a37236 100644
+index 8afd5c9..8e86d67 100644
 --- a/src/components/data-management-delete-all.test.mjs
 +++ b/src/components/data-management-delete-all.test.mjs
 @@ -49,6 +49,7 @@ async function mount({ isPro = true, share, clearAll } = {}) {
      '@/lib/trip-csv-export': { shareHistoryCsv: share },
      '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
      '@/utils/resolve-image-uri': { deleteStoredPhotoFile: async () => {} },
-+    '@/hooks/use-discard-unsaved-photo': { useDiscardUnsavedPhoto: () => async () => 'kept' },
++    '@/hooks/use-discard-unsaved-photo': { useDiscardUnsavedPhotos: () => async () => 0 },
    }).default;
    const ui = await render(h(Screen));
    return { log, ui, act: (run) => React.act(async () => run()) };
 diff --git a/src/components/deleted-trip-records-render.test.mjs b/src/components/deleted-trip-records-render.test.mjs
-index 275a510..76f26a2 100644
+index 47213ea..bb6c306 100644
 --- a/src/components/deleted-trip-records-render.test.mjs
 +++ b/src/components/deleted-trip-records-render.test.mjs
 @@ -67,6 +67,7 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
@@ -172,10 +178,10 @@ index 275a510..76f26a2 100644
    };
 diff --git a/src/components/photo-delete-shared-render.test.mjs b/src/components/photo-delete-shared-render.test.mjs
 new file mode 100644
-index 0000000..7ae1b22
+index 0000000..20381b3
 --- /dev/null
 +++ b/src/components/photo-delete-shared-render.test.mjs
-@@ -0,0 +1,359 @@
+@@ -0,0 +1,398 @@
 +/**
 + * H-X69：記録を消す4か所（旅行の記録・記録の詳細・カレンダー・「この旅行の履歴をすべて削除」）は、どの記録も使っていない写真だけを消す。
 + * 4画面の**本物のソース**を描いて消す（本物の React・node:sqlite・片付けの hook）。偽物はファイル・Alert・表示の部品だけ。
@@ -248,7 +254,16 @@ index 0000000..7ae1b22
 +    );
 +    ids.push(lastInsertRowId);
 +  }
-+  const w = { real, db: { ...real }, trips, ids, files: new Set(FILES), deletes: [], alerts: [], activeTrip: await T.getTripById(real, trips[0]) };
++  const w = { real, db: { ...real }, trips, ids, files: new Set(FILES), deletes: [], alerts: [], backs: 0, reads: 0, failRead: false, activeTrip: await T.getTripById(real, trips[0]) };
++  // 片付けの読み直し（全部の記録）の口。hook にだけ渡すので、SQL の文に頼らず数えて失敗させられる
++  w.cleanupQueries = {
++    ...historyQueries,
++    getImageUris: async (...args) => {
++      w.reads += 1;
++      if (w.failRead) throw new Error('read failed');
++      return historyQueries.getImageUris(...args);
++    },
++  };
 +  w.memos = async () => (await real.getAllAsync('SELECT memo FROM conversion_history ORDER BY id')).map((r) => r.memo);
 +  w.deleted = () => FILES.filter((f) => !w.files.has(f));
 +  return w;
@@ -302,7 +317,7 @@ index 0000000..7ae1b22
 +    '@/constants/flags': { FLAG_IMAGES: {} },
 +    '@/db/queries/history': historyQueries,
 +    '@/db/queries/trips': T,
-+    '@/hooks/use-proplus': { useProPlusAccess: () => 'hidden', useProPlusEntryVisible: () => false },
++    '@/hooks/use-proplus': { useProPlusAccess: () => 'hidden', useProPlusEntryVisible: () => false, useProPlusShortcutBodyKey: (key) => key },
 +    '@/hooks/use-purchases': { useIsPro: () => false },
 +    '@/hooks/use-rate-labels': { useRateLabels: () => ({}) },
 +    '@/hooks/use-trips': { useTrips: () => ({ activeTrip: w.activeTrip, isReadOnlyTrip: () => false, loadTrips: async () => [] }) },
@@ -325,7 +340,7 @@ index 0000000..7ae1b22
 +      return load('hooks/use-discard-unsaved-photo.ts', {
 +        'expo-sqlite': { useSQLiteContext: () => w.db },
 +        'expo-file-system/legacy': fileSystem,
-+        '@/db/queries/history': historyQueries,
++        '@/db/queries/history': w.cleanupQueries,
 +        '@/utils/resolve-image-uri': resolveImageUri,
 +        '@/utils/unsaved-photo-core': load('utils/unsaved-photo-core.ts', { '@/lib/hard-delete/photo-names-core': photoNames }),
 +      });
@@ -368,7 +383,7 @@ index 0000000..7ae1b22
 +    const { stubs, press } = commonStubs(w);
 +    const tripId = (await w.real.getFirstAsync('SELECT trip_id FROM conversion_history WHERE id = ?', w.ids[target])).trip_id;
 +    Object.assign(stubs, {
-+      'expo-router': { router: { back() {}, push() {} }, useFocusEffect: (run) => React.useEffect(() => run(), [run]), useLocalSearchParams: () => ({ id: String(tripId) }) },
++      'expo-router': { router: { back: () => (w.backs += 1), push() {} }, useFocusEffect: (run) => React.useEffect(() => run(), [run]), useLocalSearchParams: () => ({ id: String(tripId) }) },
 +      '@/components/trip-delete': { useTripDelete: () => ({ leaving: false, overlay: null }) },
 +      '@/components/ui': { PrimaryButton: nothing, SecondaryButton: nothing, SettingRow: nothing, SettingSection: host('section') },
 +      '@/lib/trip-records-entry-core': { TRIP_RECORD_ADD_PATHNAME: '/trip-record-add', tripRecordsEntry: () => ({ proPlusRows: [], canAddRecord: false }) },
@@ -383,7 +398,7 @@ index 0000000..7ae1b22
 +    const { stubs, press, realHistory } = commonStubs(w);
 +    Object.assign(stubs, {
 +      'expo-router': {
-+        router: { canGoBack: () => true, back() {}, push() {}, replace() {} },
++        router: { canGoBack: () => true, back: () => (w.backs += 1), push() {}, replace: () => (w.backs += 1) },
 +        useFocusEffect: (run) => React.useEffect(() => run(), [run]),
 +        useLocalSearchParams: () => ({ id: String(w.ids[target]) }),
 +        usePathname: () => '/history/item-detail',
@@ -463,12 +478,9 @@ index 0000000..7ae1b22
 +
 +  test(`${screen}：DB の読み直しが失敗したら、写真は残す（記録は消える）`, async () => {
 +    const w = await openWorld([[A]]);
-+    w.db.getAllAsync = async (sql, ...p) => {
-+      // 「すべて削除」の、消す前の集め（旅行で絞る）は通す。片付けの読み直し（全部の記録）だけ失敗させる
-+      if (/SELECT DISTINCT image_uri FROM conversion_history WHERE image_uri/.test(sql)) throw new Error('read failed');
-+      return w.real.getAllAsync(sql, ...p);
-+    };
++    w.failRead = true;
 +    await run(w, 0);
++    equal(w.reads, 1);
 +    deepEqual(await w.memos(), []);
 +    deepEqual(w.deletes, []);
 +  });
@@ -483,6 +495,39 @@ index 0000000..7ae1b22
 +    await run(w, 0);
 +    deepEqual(await w.memos(), ['r0']);
 +    deepEqual(w.deletes, []);
++    equal(w.backs, 0, '画面を戻らない');
++    equal(w.alerts.at(-1).title, all ? 'dataManagement.alert.clearFailed.title' : 'itemDetail.alert.deleteFailed.title');
++  });
++
++  test(`${screen}：記録が 500 件を超えても、読み直しは欠けない（最初と最後の記録が指す写真も残る）`, async () => {
++    // 残る側：旅行2の、最初の記録と最後の記録。間の 600 件は別の日（カレンダーに描かない）
++    const fillers = Array.from({ length: 600 }, (_, i) => [`${DOCS}photos/f${i}.jpg`, { trip: 2 }]);
++    const records = [[A], [B], [A, { trip: 2 }], ...fillers, [B, { trip: 2 }]];
++    const w = await openWorld(records);
++    await w.real.runAsync("UPDATE conversion_history SET created_at = '2000-01-01 00:00:00' WHERE id BETWEEN ? AND ?", w.ids[3], w.ids[602]);
++    await run(w, 0);
++    if (!all) await run(w, 1);
++    deepEqual((await w.memos()).slice(0, 1), ['r2']);
++    deepEqual(w.deletes, []);
++  });
++}
++
++test('記録の詳細：削除できた時は 1 回だけ画面を戻る', async () => {
++  const w = await openWorld([[A]]);
++  await SCREENS['記録の詳細'](w, 0);
++  equal(w.backs, 1);
++});
++
++for (const failRead of [false, true]) {
++  test(`すべて削除：写真 200 枚でも読み直しは 1 回${failRead ? '。失敗したら 1 枚も消さない' : ''}`, async () => {
++    const photos = Array.from({ length: 200 }, (_, i) => `${DOCS}photos/${1000 + i}.jpg`);
++    const w = await openWorld(photos.map((uri) => [uri]));
++    for (const uri of photos) w.files.add(uri);
++    w.failRead = failRead;
++    await SCREENS['すべて削除'](w, 0);
++    equal(w.reads, 1);
++    deepEqual(await w.memos(), []);
++    deepEqual([...w.deletes].sort(), failRead ? [] : [...photos].sort());
 +  });
 +}
 +
@@ -535,6 +580,20 @@ index 0000000..7ae1b22
 +  }
 +  equal(removed > 0, true);
 +});
+diff --git a/src/components/proplus-shape-screens-render.test.mjs b/src/components/proplus-shape-screens-render.test.mjs
+index 0c701bb..077c5d8 100644
+--- a/src/components/proplus-shape-screens-render.test.mjs
++++ b/src/components/proplus-shape-screens-render.test.mjs
+@@ -394,7 +394,8 @@ test('履歴とカレンダーは、カードの説明だけをその hook の
+     ok(text.includes(`const proPlusBodyKey = useProPlusShortcutBodyKey('${key}');`), path);
+     ok(text.includes('body={t(proPlusBodyKey)}'), path);
+     // ほかの行は直す前と同じ
+-    const changed = /from '@\/hooks\/use-proplus'|ProPlusShortcutBodyKey|proPlusBodyKey|body=\{t\(/;
++    // H-X69（記録を消した後の写真の片付け）で替わった行も除く
++    const changed = /from '@\/hooks\/use-proplus'|ProPlusShortcutBodyKey|proPlusBodyKey|body=\{t\(|[Dd]iscardUnsavedPhoto|deleteStoredPhotoFile/;
+     deepEqual(text.split('\n').filter((l) => !changed.test(l)), source(path, true).split('\n').filter((l) => !changed.test(l)), path);
+   }
+ });
 diff --git a/src/components/trip-delete-records-render.test.mjs b/src/components/trip-delete-records-render.test.mjs
 index 4be7b22..a1deeaf 100644
 --- a/src/components/trip-delete-records-render.test.mjs
@@ -547,3 +606,118 @@ index 4be7b22..a1deeaf 100644
      '@/i18n': { useT: () => t },
      '@/utils/trip-period-core': { formatTripPeriod: () => null },
    }).default;
+diff --git a/src/hooks/use-discard-unsaved-photo.ts b/src/hooks/use-discard-unsaved-photo.ts
+index 0e168c2..a298159 100644
+--- a/src/hooks/use-discard-unsaved-photo.ts
++++ b/src/hooks/use-discard-unsaved-photo.ts
+@@ -3,7 +3,7 @@ import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
+ 
+ import { getImageUris } from '@/db/queries/history';
+ import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
+-import { discardUnsavedPhoto, type DiscardUnsavedPhotoResult } from '@/utils/unsaved-photo-core';
++import { discardUnsavedPhoto, discardUnsavedPhotos, type DiscardUnsavedPhotoDeps, type DiscardUnsavedPhotoResult } from '@/utils/unsaved-photo-core';
+ 
+ type Discard = (uri: string | undefined) => Promise<DiscardUnsavedPhotoResult>;
+ 
+@@ -11,21 +11,25 @@ type Discard = (uri: string | undefined) => Promise<DiscardUnsavedPhotoResult>;
+ // `useCallback` にしないのは、ホームの保存の試験が描画の外で呼ぶため（H-X67）
+ const byDb = new WeakMap<SQLiteDatabase, Discard>();
+ 
++const depsFor = (db: SQLiteDatabase): DiscardUnsavedPhotoDeps => ({
++  docsDir: FileSystem.documentDirectory,
++  readImageUris: () => getImageUris(db, null),
++  deletePhoto: deleteStoredPhotoFile,
++});
++
+ /** 使われていない写しを片付ける関数（H-X66・H-X67）。どの記録も使っていない時だけ消す */
+ export function useDiscardUnsavedPhoto(): Discard {
+   const db = useSQLiteContext();
+   let discard = byDb.get(db);
+   if (!discard) {
+-    discard = (uri) =>
+-      discardUnsavedPhoto(
+-        {
+-          docsDir: FileSystem.documentDirectory,
+-          readImageUris: () => getImageUris(db, null),
+-          deletePhoto: deleteStoredPhotoFile,
+-        },
+-        uri,
+-      );
++    discard = (uri) => discardUnsavedPhoto(depsFor(db), uri);
+     byDb.set(db, discard);
+   }
+   return discard;
+ }
++
++/** 何枚もまとめて片付ける関数（H-X69 の「すべて削除」）。DB を読むのは 1 回だけ */
++export function useDiscardUnsavedPhotos(): (uris: readonly string[]) => Promise<number> {
++  const db = useSQLiteContext();
++  return (uris) => discardUnsavedPhotos(depsFor(db), uris);
++}
+diff --git a/src/hooks/use-discard-unsaved-photo.web.ts b/src/hooks/use-discard-unsaved-photo.web.ts
+index cca8c53..a7dcad9 100644
+--- a/src/hooks/use-discard-unsaved-photo.web.ts
++++ b/src/hooks/use-discard-unsaved-photo.web.ts
+@@ -6,3 +6,9 @@ const discardNothing = async (): Promise<DiscardUnsavedPhotoResult> => 'none';
+ export function useDiscardUnsavedPhoto(): (uri: string | undefined) => Promise<DiscardUnsavedPhotoResult> {
+   return discardNothing;
+ }
++
++const discardNoPhotos = async (): Promise<number> => 0;
++
++export function useDiscardUnsavedPhotos(): (uris: readonly string[]) => Promise<number> {
++  return discardNoPhotos;
++}
+diff --git a/src/utils/unsaved-photo-core.ts b/src/utils/unsaved-photo-core.ts
+index d54fa75..4f5ee8d 100644
+--- a/src/utils/unsaved-photo-core.ts
++++ b/src/utils/unsaved-photo-core.ts
+@@ -16,16 +16,39 @@ export interface DiscardUnsavedPhotoDeps {
+ /** `none`＝写しが無い／`removed`＝消した／`kept`＝残した */
+ export type DiscardUnsavedPhotoResult = 'none' | 'removed' | 'kept';
+ 
+-/** 例外を外へ出さない（元の失敗の知らせと、呼び手の後始末を止めないため） */
+-export async function discardUnsavedPhoto(deps: DiscardUnsavedPhotoDeps, uri: string | undefined): Promise<DiscardUnsavedPhotoResult> {
+-  if (!uri) return 'none';
++/**
++ * 何枚でも、**DB を読むのは 1 回だけ**。`photos/` の直下の名前で、どの記録も同じ名前を使っていない時だけ消す。
++ * 読めなければ 1 枚も消さない。例外は外へ出さない。返すのは消した枚数
++ */
++export async function discardUnsavedPhotos(deps: DiscardUnsavedPhotoDeps, uris: readonly string[]): Promise<number> {
++  let removed = 0;
+   try {
+-    const name = photoFileNameInPhotos(uri, deps.docsDir ?? '');
+-    if (name === null) return 'kept';
+-    if (photoNamesInUse(await deps.readImageUris()).has(photoNameKey(name))) return 'kept';
+-    await deps.deletePhoto(uri);
+-    return 'removed';
++    const candidates = uris.flatMap((uri) => {
++      const name = photoFileNameInPhotos(uri, deps.docsDir ?? '');
++      return name === null ? [] : [{ uri, key: photoNameKey(name) }];
++    });
++    if (candidates.length === 0) return 0;
++    const used = photoNamesInUse(await deps.readImageUris());
++    await Promise.all(
++      candidates
++        .filter(({ key }) => !used.has(key))
++        .map(async ({ uri }) => {
++          try {
++            await deps.deletePhoto(uri);
++            removed += 1;
++          } catch {
++            // 消せなかった物は残す
++          }
++        }),
++    );
+   } catch {
+-    return 'kept';
++    // 迷う時は残す
+   }
++  return removed;
++}
++
++/** 1 枚の片付け。判定は `discardUnsavedPhotos` と同じ。例外を外へ出さない（元の失敗の知らせと、呼び手の後始末を止めないため） */
++export async function discardUnsavedPhoto(deps: DiscardUnsavedPhotoDeps, uri: string | undefined): Promise<DiscardUnsavedPhotoResult> {
++  if (!uri) return 'none';
++  return (await discardUnsavedPhotos(deps, [uri])) === 1 ? 'removed' : 'kept';
+ }
