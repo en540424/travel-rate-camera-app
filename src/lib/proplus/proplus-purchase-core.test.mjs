@@ -24,6 +24,8 @@ import {
   planActionFor,
   planComparison,
   proPlusFeatures,
+  shownProPlusFeatures,
+  weakerStatus,
   resolveProPlusAvailability,
   tierLabel,
 } from './proplus-purchase-core.ts';
@@ -265,10 +267,10 @@ test('ja の文：ラベル・無料体験・比較表・機能一覧が置き�
     { label: 'AI翻訳', free: '—', pro: '—', proPlus: '○' },
   ]);
   deepEqual(proPlusFeatures({ aiGatewayConfigured: true, voiceReady: true }, t), [
-    { label: '買い物マップ', sub: '気になったお店や買った場所を地図に残し、近い順に見られます。', status: 'available' },
-    { label: '旅行の予定', sub: '旅行中の予定を日ごとに管理し、端末のカレンダーへ追加できます。', status: 'available' },
-    { label: 'AIテキスト翻訳', sub: '長めの文章や会話文を、AIで自然な訳にします（毎月の利用枠あり）。', status: 'available' },
-    { label: 'AIリアルタイム音声翻訳', sub: '話した言葉をその場で訳して読み上げます（毎月の利用枠あり）。', status: 'available' },
+    { key: 'map', label: '買い物マップ', sub: '気になったお店や買った場所を地図に残し、近い順に見られます。', status: 'available' },
+    { key: 'schedule', label: '旅行の予定', sub: '旅行中の予定を日ごとに管理し、端末のカレンダーへ追加できます。', status: 'available' },
+    { key: 'aiText', label: 'AIテキスト翻訳', sub: '長めの文章や会話文を、AIで自然な訳にします（毎月の利用枠あり）。', status: 'available' },
+    { key: 'aiVoice', label: 'AIリアルタイム音声翻訳', sub: '話した言葉をその場で訳して読み上げます（毎月の利用枠あり）。', status: 'available' },
   ]);
 });
 
@@ -327,4 +329,37 @@ test('比較表の AI 翻訳は機能一覧と同じ状態：提供できる時�
     deepEqual(rows.slice(0, 5), planComparison({ saves: 10, trips: 1 }, t, 'available').slice(0, 5));
     ok(rows.every((r) => !/[¥円$]|\d{3,}|月額|年額/.test(`${r.free}${r.pro}${r.proPlus}`)), status);
   }
+});
+
+test('公開用の Build では準備中の機能を出さない。開発用と検証用の Build は全部出す（中継の有無×音声の有無×Build・H-R2）', () => {
+  const builds = { public: { devPreview: false, qa: false }, dev: { devPreview: true, qa: false }, qa: { devPreview: false, qa: true } };
+  const all = ['map', 'schedule', 'aiText', 'aiVoice'];
+  const AI = t('proplus.compare.aiTranslate');
+  for (const [name, build] of Object.entries(builds)) {
+    for (const aiGatewayConfigured of [false, true]) {
+      for (const voiceReady of [false, true]) {
+        const at = `${name} gateway=${aiGatewayConfigured} voice=${voiceReady}`;
+        const features = proPlusFeatures({ aiGatewayConfigured, voiceReady, devMockGateway: build.devPreview }, t);
+        const shown = shownProPlusFeatures(features, build, t);
+        const rows = planComparison({ saves: 10, trips: 1 }, t, shown.ai?.status ?? null, shown.ai?.label);
+        if (name !== 'public') {
+          // 今までと同じ：4つ全部・行の名前は「AI翻訳」・状態はテキストと音声の弱い方
+          deepEqual(shown.features, features, at);
+          deepEqual(rows, planComparison({ saves: 10, trips: 1 }, t, weakerStatus(features[2].status, features[3].status)), at);
+          continue;
+        }
+        const expected = !aiGatewayConfigured ? ['map', 'schedule'] : voiceReady ? all : ['map', 'schedule', 'aiText'];
+        deepEqual(shown.features.map((f) => f.key), expected, at);
+        deepEqual(rows.slice(5).map((r) => [r.label, r.proPlus]), !aiGatewayConfigured ? [] : [[voiceReady ? AI : t('proplus.feature.aiText.title'), '○']], at);
+        equal(rows.length, aiGatewayConfigured ? 6 : 5, at);
+      }
+    }
+  }
+});
+
+test('出す機能の一覧は番号に頼らない：並びが変わっても鍵で AI の行を決める', () => {
+  const features = proPlusFeatures({ aiGatewayConfigured: true, voiceReady: false }, t).reverse();
+  const shown = shownProPlusFeatures(features, { devPreview: false, qa: false }, t);
+  deepEqual(shown.features.map((f) => f.key), ['aiText', 'schedule', 'map']);
+  deepEqual(shown.ai, { label: t('proplus.feature.aiText.title'), status: 'available' });
 });

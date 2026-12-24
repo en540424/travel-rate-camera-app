@@ -49,6 +49,7 @@ export default function SettingsScreen() {
   const proPlusAccess = useProPlusAccess();
   const proPlusDelete = useProPlusDataDelete();
   const { features: proPlusFeatureList } = useProPlusFeatures();
+  const aiTextFeature = proPlusFeatureList.find((f) => f.key === 'aiText');
   const featureStatusLabel = useFeatureStatusLabel();
   useEffect(() => {
     return registerTabScrollReset('settings', () => {
@@ -325,11 +326,14 @@ export default function SettingsScreen() {
               {/* Pro+ の機能へ直接（2026-12-02 Pro+ の総点検：以前は「買い物マップ・旅行の予定」の1行だけで見つけにくかった） */}
               <SettingRow label={t('proplus.feature.map.title')} onPress={() => router.push('/proplus/map')} />
               <SettingRow label={t('proplus.feature.schedule.title')} onPress={() => router.push('/proplus/schedule')} />
-              <SettingRow
-                label={t('proplus.compare.aiTranslate')}
-                value={proPlusFeatureList[2].status === 'available' ? undefined : featureStatusLabel(proPlusFeatureList[2].status)}
-                onPress={() => router.push('/proplus/ai-translate')}
-              />
+              {/* 公開用の Build では、AI テキスト翻訳が準備中の間は行が無い */}
+              {aiTextFeature && (
+                <SettingRow
+                  label={t('proplus.compare.aiTranslate')}
+                  value={aiTextFeature.status === 'available' ? undefined : featureStatusLabel(aiTextFeature.status)}
+                  onPress={() => router.push('/proplus/ai-translate')}
+                />
+              )}
               <SettingRow label={t('proplusHome.compare')} onPress={() => router.push('/proplus/plans')} />
               <SettingRow
                 label={t('settings.row.proPlus')}

@@ -12,12 +12,17 @@ import { GhostButton } from '@/components/ui';
 import { SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { useProPlusEntryVisible, useProPlusFeatures } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
-import type { ComparisonRow, FeatureStatus, ProPlusFeature } from '@/lib/proplus/proplus-purchase-core';
+import type { ComparisonRow, FeatureStatus, ProPlusFeature, ProPlusFeatureKey } from '@/lib/proplus/proplus-purchase-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
 import { color, radius, shadow } from '@/theme/tokens';
 
-/** 機能一覧の各行から開く画面（Pro+ のホーム用）。並びは `proPlusFeatures` と同じ */
-export const PRO_PLUS_FEATURE_ROUTES: readonly Href[] = ['/proplus/map', '/proplus/schedule', '/proplus/ai-translate', '/proplus/ai-translate'];
+/** 機能一覧の各行から開く画面（Pro+ のホーム用）。機能の鍵で引く */
+export const PRO_PLUS_FEATURE_ROUTES: Readonly<Record<ProPlusFeatureKey, Href>> = {
+  map: '/proplus/map',
+  schedule: '/proplus/schedule',
+  aiText: '/proplus/ai-translate',
+  aiVoice: '/proplus/ai-translate',
+};
 
 export function PlanComparisonTable({ rows }: { rows: ComparisonRow[] }) {
   const t = useT();
@@ -49,13 +54,13 @@ export function useFeatureStatusLabel(): (status: FeatureStatus) => string {
 }
 
 /** Pro+ の機能一覧。`routes` を渡すと各行を押してその画面を開ける（準備中の機能も、案内のある画面を開く） */
-export function ProPlusFeatureList({ features, routes }: { features: ProPlusFeature[]; routes?: readonly Href[] }) {
+export function ProPlusFeatureList({ features, routes }: { features: ProPlusFeature[]; routes?: Readonly<Record<ProPlusFeatureKey, Href>> }) {
   const t = useT();
   const statusLabel = useFeatureStatusLabel();
   return (
     <View style={styles.featureCard}>
       {features.map((f, i) => {
-        const route = routes?.[i];
+        const route = routes?.[f.key];
         const body = (
           <View style={styles.featureRow}>
             <View style={styles.featureText}>
